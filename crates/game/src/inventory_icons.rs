@@ -17,20 +17,26 @@ pub const GRID: f32 = 12.0;
 /// Grid units across (and down) a class emblem.
 pub const EMBLEM_GRID: f32 = 16.0;
 
-const STEEL: Color = Color::rgb8(178, 182, 190);
-const STEEL_DK: Color = Color::rgb8(108, 112, 122);
-const IRON: Color = Color::rgb8(68, 68, 76);
-const WOOD: Color = Color::rgb8(128, 84, 46);
-const WOOD_DK: Color = Color::rgb8(84, 54, 32);
-const LEATHER: Color = Color::rgb8(116, 76, 50);
-const LEATHER_DK: Color = Color::rgb8(78, 50, 34);
-const GOLD: Color = Color::rgb8(206, 164, 72);
-const BONE: Color = Color::rgb8(224, 212, 184);
-const DARK: Color = Color::rgb8(14, 12, 14);
-const BLOOD: Color = Color::rgb8(150, 22, 26);
-const STONE: Color = Color::rgb8(112, 108, 104);
-const GLASS: Color = Color::rgb8(150, 160, 172);
-const WHITE: Color = Color::rgb8(240, 240, 236);
+// The palette (docs/ART.md 2.3, 2.5): dull steel, dark iron, worn wood and
+// leather, tarnished brass, old bone, blood red and a cold frost blue. The
+// brightest touch is a soft sheen, never pure white.
+const STEEL: Color = Color::rgb8(156, 156, 148);
+const STEEL_DK: Color = Color::rgb8(100, 100, 96);
+const IRON: Color = Color::rgb8(62, 60, 58);
+const WOOD: Color = Color::rgb8(116, 84, 54);
+const WOOD_DK: Color = Color::rgb8(78, 57, 38);
+const LEATHER: Color = Color::rgb8(108, 78, 54);
+const LEATHER_DK: Color = Color::rgb8(72, 52, 38);
+const GOLD: Color = Color::rgb8(172, 140, 80);
+const BONE: Color = Color::rgb8(198, 186, 152);
+const DARK: Color = Color::rgb8(20, 17, 14);
+const BLOOD: Color = Color::rgb8(132, 32, 24);
+const STONE: Color = Color::rgb8(110, 106, 96);
+const GLASS: Color = Color::rgb8(130, 138, 140);
+const WHITE: Color = Color::rgb8(212, 210, 196);
+const HEALTH: Color = Color::rgb8(154, 32, 26);
+const MANA: Color = Color::rgb8(68, 108, 172);
+const FROST_HI: Color = Color::rgb8(152, 178, 206);
 
 /// Something the screen can draw as an icon.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -411,8 +417,8 @@ fn potion(p: &mut Pen, c: Consumable) {
     match c {
         Consumable::HealthPotion(_) | Consumable::ManaPotion(_) => {
             let liquid = match c {
-                Consumable::HealthPotion(_) => Color::rgb8(196, 28, 34),
-                _ => Color::rgb8(46, 90, 224),
+                Consumable::HealthPotion(_) => HEALTH,
+                _ => MANA,
             };
             p.r(4.75, 0.25, 2.5, 1.5, WOOD);
             p.r(5.0, 1.75, 2.0, 2.0, GLASS);
@@ -427,7 +433,7 @@ fn potion(p: &mut Pen, c: Consumable) {
             p.detail(3.25, 7.0, 0.75, 2.0, WHITE.with_alpha(0.7));
         }
         Consumable::SightElixir => {
-            let liquid = Color::rgb8(150, 214, 84);
+            let liquid = Color::rgb8(124, 160, 80);
             p.r(4.75, 0.0, 2.5, 1.25, WOOD);
             p.r(4.25, 1.25, 3.5, 0.75, GLASS);
             p.r(4.5, 2.0, 3.0, 9.0, GLASS);
@@ -445,11 +451,11 @@ fn star(p: &mut Pen) {
     p.r(5.0, 0.5, 2.0, 11.0, GOLD);
     p.r(0.5, 5.0, 11.0, 2.0, GOLD);
     p.r(3.0, 3.0, 6.0, 6.0, GOLD);
-    p.detail(4.5, 4.5, 3.0, 3.0, Color::rgb8(255, 226, 140));
+    p.detail(4.5, 4.5, 3.0, 3.0, Color::rgb8(214, 188, 124));
 }
 
 fn heart(p: &mut Pen) {
-    let red = Color::rgb8(186, 26, 32);
+    let red = HEALTH;
     p.r(2.0, 2.0, 3.0, 1.0, red);
     p.r(7.0, 2.0, 3.0, 1.0, red);
     p.r(1.0, 3.0, 10.0, 4.0, red);
@@ -457,21 +463,21 @@ fn heart(p: &mut Pen) {
     p.r(3.0, 8.0, 6.0, 1.0, red);
     p.r(4.0, 9.0, 4.0, 1.0, red);
     p.r(5.0, 10.0, 2.0, 1.0, red);
-    p.detail(2.5, 3.5, 1.5, 1.0, Color::rgb8(240, 120, 110));
+    p.detail(2.5, 3.5, 1.5, 1.0, Color::rgb8(190, 98, 82));
 }
 
 fn drop(p: &mut Pen) {
-    let blue = Color::rgb8(56, 100, 228);
+    let blue = MANA;
     p.r(5.5, 0.5, 1.0, 1.0, blue);
     p.r(5.0, 1.5, 2.0, 1.5, blue);
     p.r(4.0, 3.0, 4.0, 2.0, blue);
     p.r(3.0, 5.0, 6.0, 4.0, blue);
     p.r(4.0, 9.0, 4.0, 1.5, blue);
-    p.detail(4.0, 6.0, 1.0, 2.0, Color::rgb8(170, 200, 255));
+    p.detail(4.0, 6.0, 1.0, 2.0, FROST_HI);
 }
 
 fn coins(p: &mut Pen) {
-    let dark = Color::rgb8(140, 104, 40);
+    let dark = Color::rgb8(116, 90, 50);
     for i in 0..4 {
         let y = 9.5 - i as f32 * 1.75;
         p.r(1.0, y, 6.0, 1.75, GOLD);
@@ -492,7 +498,7 @@ pub fn draw_emblem(ui: &mut Ui, class: Class, x: f32, y: f32, u: f32, ink: Color
         u,
         mono: None,
     };
-    let hole = Color::rgb8(28, 8, 10);
+    let hole = Color::rgb8(30, 12, 10);
     match class {
         Class::Barbarian => {
             // A horned skull.

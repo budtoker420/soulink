@@ -20,6 +20,7 @@ use std::cell::Cell;
 use engine::{Color, InputState, KeyCode, MouseButton, Ui, glam::Vec2};
 
 use crate::{
+    hud,
     inventory_icons::{self as icons, Icon, Style},
     items::{
         Attribute, BACKPACK_SIZE, BELT_SIZE, Character, InvError, Item, OffHandKind, PerkState,
@@ -41,35 +42,51 @@ const DIM: f32 = 0.62;
 const CELL: f32 = 52.0;
 const GAP: f32 = 6.0;
 
-// The palette: dark stone, blackened iron, dull gold and bronze trim, bone
-// text and a blood-red accent.
-const STONE_MORTAR: Color = Color::rgb8(10, 9, 11);
-const IRON: Color = Color::rgb8(17, 16, 19);
-const IRON_EDGE: Color = Color::rgb8(46, 42, 44);
-const CELL_BG: Color = Color::rgb8(11, 10, 12);
-const CELL_EDGE: Color = Color::rgb8(56, 52, 54);
-const BRONZE: Color = Color::rgb8(128, 96, 54);
-const BRONZE_DK: Color = Color::rgb8(78, 60, 38);
-const GOLD: Color = Color::rgb8(214, 170, 78);
-const BONE: Color = Color::rgb8(226, 214, 188);
-const DIM_TEXT: Color = Color::rgb8(142, 132, 116);
-const FAINT: Color = Color::rgb8(84, 78, 70);
-const BLOOD: Color = Color::rgb8(122, 16, 20);
-const BLOOD_BRIGHT: Color = Color::rgb8(214, 52, 46);
-const GOOD: Color = Color::rgb8(104, 204, 96);
-const BAD: Color = Color::rgb8(226, 76, 64);
-const GLYPH: Color = Color::rgb8(34, 32, 34);
-const GHOST: Color = Color::rgb8(64, 60, 58);
-const BODY: Color = Color::rgb8(50, 45, 48);
+// The palette (docs/ART.md 2.3, 2.6): dark aged wood and leather, trim in
+// tarnished bronze, bone text, a blood-red accent. Item rarity is the only
+// strong colour. No pure black or white.
+/// The gaps between the panel's boards.
+const SOOT: Color = Color::rgb8(18, 15, 12);
+/// Leather plates behind every group of things, and their lit top edge.
+const LEATHER: Color = Color::rgb8(35, 28, 22);
+const LEATHER_EDGE: Color = Color::rgb8(60, 48, 36);
+/// Sunken item cells, and their rim.
+const CELL_BG: Color = Color::rgb8(22, 18, 14);
+const CELL_SHADE: Color = Color::rgb8(12, 10, 8);
+const CELL_EDGE: Color = Color::rgb8(72, 58, 42);
+/// Tarnished bronze trim.
+const BRONZE: Color = Color::rgb8(116, 94, 60);
+const BRONZE_DK: Color = Color::rgb8(70, 56, 38);
+/// Old brass: headings, accents, the trainable perks.
+const GOLD: Color = Color::rgb8(176, 146, 90);
+/// The selection frame: the brightest brass on the screen, so it is found.
+const SELECT: Color = Color::rgb8(206, 174, 108);
+const BONE: Color = Color::rgb8(200, 188, 152);
+const DIM_TEXT: Color = Color::rgb8(146, 132, 106);
+const FAINT: Color = Color::rgb8(92, 80, 62);
+const BLOOD: Color = Color::rgb8(122, 26, 20);
+const BLOOD_BRIGHT: Color = Color::rgb8(184, 62, 44);
+/// Bonuses and penalties: a mossy green and a dull red.
+const GOOD: Color = Color::rgb8(128, 166, 92);
+const BAD: Color = Color::rgb8(188, 82, 60);
+const GLYPH: Color = Color::rgb8(48, 39, 30);
+const GHOST: Color = Color::rgb8(74, 63, 50);
+/// The paper doll's body, the dark line round its shapes, and the pale bone
+/// its gear's edges catch the light towards.
+const BODY: Color = Color::rgb8(56, 46, 38);
+const OUTLINE: Color = Color::rgb8(14, 11, 9);
+const SHEEN: Color = Color::rgb8(214, 204, 178);
 
-/// The standard rarity colours. A cell's border takes its item's.
+/// The standard rarity colours, pulled a little towards the muted palette
+/// so they sit in the scene while staying easy to tell apart. A cell's
+/// border takes its item's.
 pub fn rarity_color(r: Rarity) -> Color {
     match r {
-        Rarity::Common => Color::rgb8(200, 200, 196),
-        Rarity::Uncommon => Color::rgb8(80, 200, 80),
-        Rarity::Rare => Color::rgb8(80, 140, 255),
-        Rarity::Epic => Color::rgb8(176, 92, 236),
-        Rarity::Legendary => Color::rgb8(255, 142, 32),
+        Rarity::Common => Color::rgb8(186, 180, 162),
+        Rarity::Uncommon => Color::rgb8(106, 172, 82),
+        Rarity::Rare => Color::rgb8(86, 134, 212),
+        Rarity::Epic => Color::rgb8(156, 98, 202),
+        Rarity::Legendary => Color::rgb8(224, 138, 50),
     }
 }
 
@@ -658,8 +675,8 @@ impl InventoryScreen {
         let k = l.k();
         if let Some(r) = l.cell(self.selected) {
             let o = r.inset(-3.0 * k);
-            ui.rect_outline(o.x, o.y, o.w, o.h, 2.0 * k, GOLD);
-            corner_ticks(ui, r.inset(-6.0 * k), 7.0 * k, k, GOLD);
+            ui.rect_outline(o.x, o.y, o.w, o.h, 2.0 * k, SELECT);
+            corner_ticks(ui, r.inset(-6.0 * k), 7.0 * k, k, SELECT);
         }
         if let Some(h) = self.hovered.filter(|&h| h != self.selected)
             && let Some(r) = l.cell(h)
@@ -680,13 +697,7 @@ impl InventoryScreen {
                 }
             };
             let r = Rect::new(pos.x.round(), pos.y.round(), size, size);
-            ui.rect(
-                r.x + 4.0 * k,
-                r.y + 5.0 * k,
-                r.w,
-                r.h,
-                Color::BLACK.with_alpha(0.6),
-            );
+            ui.rect(r.x + 4.0 * k, r.y + 5.0 * k, r.w, r.h, SOOT.with_alpha(0.7));
             ui.rect(r.x, r.y, r.w, r.h, CELL_BG);
             draw_item_icon(ui, &l, r, item, Style::Full);
             ui.rect_outline(r.x, r.y, r.w, r.h, 2.0 * k, rarity_color(item.rarity));
@@ -747,12 +758,13 @@ fn corner_ticks(ui: &mut Ui, r: Rect, len: f32, thick: f32, color: Color) {
     ui.rect(x1 - thick, y1 - len, thick, len, color);
 }
 
-/// A blackened-iron plate with a thin bronze trim and corner rivets.
+/// A dark leather plate with a thin tarnished-bronze trim and corner rivets.
 fn plate(ui: &mut Ui, l: &Layout, r: Rect) {
     let k = l.k();
-    ui.rect(r.x, r.y, r.w, r.h, IRON);
+    ui.rect(r.x, r.y, r.w, r.h, LEATHER);
     ui.rect_outline(r.x, r.y, r.w, r.h, k, BRONZE_DK);
-    ui.rect(r.x + k, r.y + k, r.w - 2.0 * k, k, IRON_EDGE);
+    ui.rect(r.x + k, r.y + k, r.w - 2.0 * k, k, LEATHER_EDGE);
+    ui.rect(r.x + k, r.bottom() - 2.0 * k, r.w - 2.0 * k, k, CELL_SHADE);
     for (x, y) in [
         (r.x + 2.0 * k, r.y + 2.0 * k),
         (r.right() - 4.0 * k, r.y + 2.0 * k),
@@ -760,10 +772,11 @@ fn plate(ui: &mut Ui, l: &Layout, r: Rect) {
         (r.right() - 4.0 * k, r.bottom() - 4.0 * k),
     ] {
         ui.rect(x, y, 2.0 * k, 2.0 * k, BRONZE);
+        ui.rect(x, y, k, k, GOLD);
     }
 }
 
-/// A cheap, stable hash for the stone pattern.
+/// A cheap, stable hash for the wood pattern.
 fn hash(a: u32, b: u32) -> u32 {
     let mut h = a.wrapping_mul(0x9E37_79B1) ^ b.wrapping_mul(0x85EB_CA77);
     h ^= h >> 15;
@@ -771,42 +784,55 @@ fn hash(a: u32, b: u32) -> u32 {
     h ^ (h >> 13)
 }
 
-/// The backing panel: dark stone blocks in an iron frame.
+/// The backing panel: dark, aged boards in a worked-iron frame.
 fn draw_panel(ui: &mut Ui, l: &Layout) {
     let k = l.k();
     let p = l.panel;
     let shadow = p.inset(-6.0 * k);
-    ui.rect(
-        shadow.x,
-        shadow.y,
-        shadow.w,
-        shadow.h,
-        Color::BLACK.with_alpha(0.5),
-    );
-    ui.rect(p.x, p.y, p.w, p.h, STONE_MORTAR);
-    // Staggered stone blocks, each a slightly different grey.
-    let (bw, bh) = (64.0 * k, 32.0 * k);
+    ui.rect(shadow.x, shadow.y, shadow.w, shadow.h, SOOT.with_alpha(0.6));
+    ui.rect(p.x, p.y, p.w, p.h, SOOT);
+    // Long boards with staggered joints, each a slightly different brown,
+    // with a lit top edge and a few dark lines of grain.
+    let bh = 24.0 * k;
     let rows = (p.h / bh).ceil() as u32;
-    let cols = (p.w / bw).ceil() as u32 + 1;
     for row in 0..rows {
-        let shift = if row % 2 == 0 { 0.0 } else { -bw / 2.0 };
-        for col in 0..cols {
-            let x0 = (p.x + shift + col as f32 * bw).max(p.x);
-            let x1 = (p.x + shift + (col + 1) as f32 * bw - k).min(p.right());
-            let y0 = p.y + row as f32 * bh;
-            let y1 = (y0 + bh - k).min(p.bottom());
-            if x1 <= x0 || y1 <= y0 {
+        let y0 = p.y + row as f32 * bh;
+        let y1 = (y0 + bh - k).min(p.bottom());
+        if y1 <= y0 {
+            continue;
+        }
+        let mut x = p.x - (hash(row, 99) % 160) as f32 * k;
+        let mut col = 0;
+        while x < p.right() {
+            let len = (180 + hash(row, col) % 140) as f32 * k;
+            let x0 = x.max(p.x);
+            let x1 = (x + len - k).min(p.right());
+            x += len;
+            col += 1;
+            if x1 <= x0 {
                 continue;
             }
-            let v = 25 + (hash(row, col) % 7) as u8;
-            ui.rect(x0, y0, x1 - x0, y1 - y0, Color::rgb8(v, v - 2, v + 1));
-            ui.rect(x0, y0, x1 - x0, k, Color::rgb8(v + 6, v + 4, v + 6));
+            let h = hash(row, col);
+            let v = (h % 9) as u8;
+            let board = Color::rgb8(40 + v, 32 + v, 25 + v * 2 / 3);
+            ui.rect(x0, y0, x1 - x0, y1 - y0, board);
+            ui.rect(x0, y0, x1 - x0, k, Color::rgb8(52 + v, 42 + v, 32 + v));
+            let grain = Color::rgb8(32 + v / 2, 25 + v / 2, 19 + v / 3);
+            for i in 0..2 {
+                let gy = y0 + (5 + (h >> (4 + 3 * i)) % 14) as f32 * k;
+                let gx = x0 + ((h >> (9 + 5 * i)) % 40) as f32 * k;
+                let gw = ((x1 - gx) * 0.6).min(160.0 * k);
+                if gw > 0.0 && gy < y1 - k {
+                    ui.rect(gx, gy, gw, k, grain);
+                }
+            }
         }
     }
-    // Iron frame with a bronze inner line and a blood-red band at the top.
-    ui.rect_outline(p.x, p.y, p.w, p.h, 4.0 * k, IRON_EDGE);
+    // A worked-iron frame with a bronze inner line, a blood-red band at the
+    // top, and bronze bosses on the corners.
+    hud::frame_outline(ui, p, 4.0 * k, k);
     let inner = p.inset(4.0 * k);
-    ui.rect_outline(inner.x, inner.y, inner.w, inner.h, k, BRONZE);
+    ui.rect_outline(inner.x, inner.y, inner.w, inner.h, k, BRONZE_DK);
     ui.rect(p.x + 5.0 * k, p.y + 5.0 * k, p.w - 10.0 * k, 2.0 * k, BLOOD);
     for (x, y) in [
         (p.x, p.y),
@@ -814,8 +840,10 @@ fn draw_panel(ui: &mut Ui, l: &Layout) {
         (p.x, p.bottom() - 10.0 * k),
         (p.right() - 10.0 * k, p.bottom() - 10.0 * k),
     ] {
-        ui.rect(x, y, 10.0 * k, 10.0 * k, BRONZE_DK);
-        ui.rect(x + 3.0 * k, y + 3.0 * k, 4.0 * k, 4.0 * k, GOLD);
+        let boss = Rect::new(x, y, 10.0 * k, 10.0 * k);
+        hud::metal_frame(ui, boss, k);
+        ui.rect(x + 3.0 * k, y + 3.0 * k, 4.0 * k, 4.0 * k, BRONZE);
+        ui.rect(x + 3.0 * k, y + 3.0 * k, 2.0 * k, 2.0 * k, GOLD);
     }
     // Dividers between the halves and above the bottom row.
     let div = l.d(632.0, 28.0, 2.0, 562.0);
@@ -832,8 +860,8 @@ fn draw_header(ui: &mut Ui, l: &Layout, ch: &Character) {
     let band = r.h / 6.0;
     for i in 0..6 {
         let c = mix(
-            Color::rgb8(92, 14, 18),
-            Color::rgb8(30, 6, 8),
+            Color::rgb8(92, 24, 18),
+            Color::rgb8(32, 12, 9),
             i as f32 / 5.0,
         );
         ui.rect(r.x, r.y + i as f32 * band, r.w, band, c);
@@ -849,10 +877,10 @@ fn draw_header(ui: &mut Ui, l: &Layout, ch: &Character) {
         BONE,
         GOLD,
     );
-    ui.rect_outline(r.x, r.y, r.w, r.h, 3.0 * k, IRON_EDGE);
+    hud::frame_outline(ui, r, 3.0 * k, k);
     let inner = r.inset(3.0 * k);
-    ui.rect_outline(inner.x, inner.y, inner.w, inner.h, k, BRONZE);
-    corner_ticks(ui, r.inset(-3.0 * k), 10.0 * k, 2.0 * k, GOLD);
+    ui.rect_outline(inner.x, inner.y, inner.w, inner.h, k, BRONZE_DK);
+    corner_ticks(ui, r.inset(-3.0 * k), 10.0 * k, 2.0 * k, BRONZE);
 
     let x = l.p(146.0, 0.0).x;
     let max_w = l.p(616.0, 0.0).x - x;
@@ -1013,7 +1041,7 @@ fn draw_perks(ui: &mut Ui, l: &Layout, ch: &Character) {
             ui.text_right(right, ty + 5.0 * k, l.t(1), note_color, &note);
         }
         if row + 1 < per_col && i + 1 < shown {
-            ui.rect(x, y + row_h - k, right - x, k, Color::rgb8(30, 28, 30));
+            ui.rect(x, y + row_h - k, right - x, k, CELL_SHADE);
         }
     }
     if shown < ch.perks.len() {
@@ -1096,7 +1124,7 @@ fn gear_parts(slot: Slot) -> &'static [(f32, f32, f32, f32)] {
 
 /// The colour gear takes on the doll: dull metal tinted by its rarity.
 fn gear_tint(item: &Item) -> Color {
-    mix(Color::rgb8(78, 74, 70), rarity_color(item.rarity), 0.4)
+    mix(Color::rgb8(82, 80, 74), rarity_color(item.rarity), 0.4)
 }
 
 /// Centre of the hand holding each weapon slot, at the design size.
@@ -1127,8 +1155,8 @@ fn silhouette(ui: &mut Ui, l: &Layout, parts: &[(f32, f32, f32, f32)], fill: Col
 fn draw_doll(ui: &mut Ui, l: &Layout, ch: &Character, focus: Option<Slot>) {
     let k = l.k();
     plate(ui, l, l.doll);
-    // A dim red glow behind the body and a plinth under the feet.
-    for (i, c) in [(24u8, 16u8, 18u8), (30, 18, 20), (36, 20, 22)]
+    // A dim, warm glow behind the body and a plinth under the feet.
+    for (i, c) in [(40u8, 30u8, 24u8), (46, 33, 26), (52, 36, 28)]
         .into_iter()
         .enumerate()
     {
@@ -1147,7 +1175,7 @@ fn draw_doll(ui: &mut Ui, l: &Layout, ch: &Character, focus: Option<Slot>) {
         BRONZE,
     );
 
-    silhouette(ui, l, &BODY_PARTS, BODY, Color::rgb8(6, 5, 7));
+    silhouette(ui, l, &BODY_PARTS, BODY, OUTLINE);
 
     for slot in Slot::ALL {
         let Some(item) = ch.inventory.equipped(slot) else {
@@ -1156,36 +1184,30 @@ fn draw_doll(ui: &mut Ui, l: &Layout, ch: &Character, focus: Option<Slot>) {
         let parts = gear_parts(slot);
         let jewel = matches!(slot, Slot::RingLeft | Slot::RingRight | Slot::Trinket);
         if jewel {
-            silhouette(
-                ui,
-                l,
-                parts,
-                rarity_color(item.rarity),
-                Color::rgb8(6, 5, 7),
-            );
+            silhouette(ui, l, parts, rarity_color(item.rarity), OUTLINE);
             continue;
         }
         if slot == Slot::Neck {
-            silhouette(ui, l, &parts[..3], GOLD, Color::rgb8(6, 5, 7));
+            silhouette(ui, l, &parts[..3], GOLD, OUTLINE);
             silhouette(ui, l, &parts[3..], rarity_color(item.rarity), GOLD);
             continue;
         }
         let tint = gear_tint(item);
-        silhouette(ui, l, parts, tint, Color::rgb8(6, 5, 7));
+        silhouette(ui, l, parts, tint, OUTLINE);
         // Plate shading: a lit top edge and left side, a shadowed bottom.
         for &(x, y, w, h) in parts {
             let r = l.d(x, y, w, h);
-            ui.rect(r.x, r.y, r.w, k, mix(tint, Color::WHITE, 0.3));
-            ui.rect(r.x, r.y + k, k, r.h - k, mix(tint, Color::WHITE, 0.15));
+            ui.rect(r.x, r.y, r.w, k, mix(tint, SHEEN, 0.3));
+            ui.rect(r.x, r.y + k, k, r.h - k, mix(tint, SHEEN, 0.15));
             ui.rect(
                 r.x,
                 r.bottom() - 2.0 * k,
                 r.w,
                 2.0 * k,
-                mix(tint, Color::BLACK, 0.35),
+                mix(tint, OUTLINE, 0.35),
             );
         }
-        let dark = mix(tint, Color::BLACK, 0.4);
+        let dark = mix(tint, OUTLINE, 0.4);
         match slot {
             Slot::Waist => {
                 let b = l.d(941.0, 201.0, 14.0, 24.0);
@@ -1306,15 +1328,15 @@ fn draw_icon_in(ui: &mut Ui, l: &Layout, r: Rect, icon: Icon, accent: Color, sty
 fn draw_cell(ui: &mut Ui, l: &Layout, ch: &Character, place: Place, r: Rect, ghost: bool) {
     let k = l.k();
     ui.rect(r.x, r.y, r.w, r.h, CELL_BG);
-    ui.rect(r.x, r.y, r.w, 2.0 * k, Color::rgb8(4, 4, 5));
-    ui.rect(r.x, r.y, 2.0 * k, r.h, Color::rgb8(4, 4, 5));
+    ui.rect(r.x, r.y, r.w, 2.0 * k, CELL_SHADE);
+    ui.rect(r.x, r.y, 2.0 * k, r.h, CELL_SHADE);
     let blocked = place == Place::Equipped(Slot::OffHand) && ch.inventory.off_hand_blocked();
     match ch.inventory.get(place) {
         Some(item) if !ghost => {
             let rc = rarity_color(item.rarity);
             // A faint wash of the rarity colour behind the icon.
             let inner = r.inset(2.0 * k);
-            ui.rect(inner.x, inner.y, inner.w, inner.h, rc.with_alpha(0.07));
+            ui.rect(inner.x, inner.y, inner.w, inner.h, rc.with_alpha(0.045));
             draw_item_icon(ui, l, r, item, Style::Full);
             ui.rect_outline(r.x, r.y, r.w, r.h, 2.0 * k, rc.with_alpha(0.9));
         }
@@ -1453,7 +1475,7 @@ fn text_size_h(scale: u32) -> f32 {
 fn draw_close_and_hints(ui: &mut Ui, l: &Layout) {
     let k = l.k();
     let r = l.close;
-    ui.rect(r.x, r.y, r.w, r.h, IRON);
+    ui.rect(r.x, r.y, r.w, r.h, LEATHER);
     ui.rect_outline(r.x, r.y, r.w, r.h, k, BRONZE);
     let inner = r.inset(2.0 * k);
     ui.rect_outline(inner.x, inner.y, inner.w, inner.h, k, BRONZE_DK);
