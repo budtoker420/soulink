@@ -91,6 +91,7 @@ fn run(opts: &Options) -> Result<()> {
                     }
                 };
             }
+            world.inventory_open = opts.inventory;
             let mut scene = engine::Scene::new();
             world.draw_scene(&mut scene, 1.0);
             let mut ui = engine::Ui::new(w, h);

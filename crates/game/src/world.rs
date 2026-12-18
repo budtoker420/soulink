@@ -12,6 +12,8 @@ use crate::{
     actors::{self, ModelSet},
     combat::{Combat, Event},
     floor_mesh, interact,
+    inventory_ui::{self, InventoryScreen, ScreenInput},
+    items::{self, Character},
     player::{EYE_HEIGHT, MoveIntent, Player},
     rng::Rng,
     run::{FLOORS_PER_LAYER, Run},
@@ -87,6 +89,12 @@ pub struct World {
     pub kills: u32,
     /// Uploaded models, once the GPU is ready.
     models: Option<ModelSet>,
+    /// Who the player is: class, attributes, gear.
+    pub character: Character,
+    /// The inventory and character screen.
+    screen: InventoryScreen,
+    /// Whether that screen is up. The dungeon stands still while it is.
+    pub inventory_open: bool,
 }
 
 impl World {
@@ -96,7 +104,9 @@ impl World {
         let player = Player::spawn(&floor, floor.entrance);
         let mut combat = Combat::new();
         combat.populate(&floor, run.seed);
-        Self {
+        // A stand-in character with sample gear until class choice and loot exist.
+        let character = items::sample_character(items::Class::Barbarian, run.seed);
+        let mut world = Self {
             run,
             floor,
             player,
@@ -108,7 +118,43 @@ impl World {
             events: Vec::new(),
             kills: 0,
             models: None,
+            character,
+            screen: InventoryScreen::new(),
+            inventory_open: false,
+        };
+        world.apply_gear();
+        world.combat.fighter.health = world.combat.fighter.max_health;
+        world
+    }
+
+    /// Brings the player's fighting numbers in line with their character and
+    /// what they have equipped: maximum health from attributes, weapon damage
+    /// from the main hand (the middle of its range, until swings roll).
+    pub fn apply_gear(&mut self) {
+        let fighter = &mut self.combat.fighter;
+        fighter.max_health = self.character.max_health().max(1) as f32;
+        fighter.health = fighter.health.min(fighter.max_health);
+        let (low, high) = self.character.inventory.damage();
+        fighter.weapon.damage = ((low + high) as f32 / 2.0).max(1.0);
+    }
+
+    /// One tick of the inventory screen. The dungeon is paused meanwhile.
+    fn tick_inventory(&mut self, input: &InputState, dt: f32) {
+        self.player.prev_pos = self.player.pos;
+        for e in &mut self.combat.enemies {
+            e.prev_pos = e.pos;
         }
+        self.character.health = self.combat.fighter.health.ceil().max(0.0) as u32;
+        let outcome = self
+            .screen
+            .update(&mut self.character, &ScreenInput::from_input(input), dt);
+        // Dropped items are gone for good until things can lie on the floor.
+        drop(outcome.dropped);
+        if outcome.close {
+            self.inventory_open = false;
+        }
+        // Gear may have changed either way.
+        self.apply_gear();
     }
 
     /// Uploads textures and the floor mesh.
@@ -235,8 +281,20 @@ impl World {
     /// One simulation tick.
     pub fn tick(&mut self, input: &InputState, dt: f32) {
         self.time += dt;
-        self.on_floor_for += dt;
         self.events.clear();
+        if self.phase == Phase::Playing {
+            if self.inventory_open {
+                self.tick_inventory(input, dt);
+                return;
+            }
+            if input.was_pressed(inventory_ui::TOGGLE_KEY) {
+                // Opened this tick: the same key press must not close it again.
+                self.inventory_open = true;
+                self.player.prev_pos = self.player.pos;
+                return;
+            }
+        }
+        self.on_floor_for += dt;
         match self.phase {
             Phase::Playing => {
                 self.fight(input, dt);
@@ -379,6 +437,10 @@ impl World {
             ui.fill_screen(Color::rgb8(140, 0, 0).with_alpha(0.35 * hurt));
         }
 
+        if self.inventory_open {
+            self.screen.draw(ui, &self.character);
+        }
+
         if let Phase::Dead { t } = self.phase {
             ui.fill_screen(Color::rgb8(40, 0, 0).with_alpha(0.55 * (t / DEATH_PAUSE).min(1.0)));
             let y = h * 0.3;
@@ -472,6 +534,10 @@ impl engine::Game for World {
 
     fn frame(&self, alpha: f32) -> FrameParams {
         self.frame_params(alpha)
+    }
+
+    fn wants_cursor(&self) -> bool {
+        self.inventory_open
     }
 
     fn scene(&self, scene: &mut Scene, alpha: f32) {
@@ -783,9 +849,10 @@ mod tests {
         // The next floor has its own enemies, and the descent restores some health.
         assert!(!world.combat.enemies.is_empty());
         assert_ne!(world.combat.enemies, first_floor);
+        let max = world.combat.fighter.max_health;
         assert_eq!(
             world.combat.fighter.health,
-            40.0 + STAIRS_HEAL * crate::combat::PLAYER_MAX_HEALTH
+            (40.0 + STAIRS_HEAL * max).min(max)
         );
     }
 
@@ -853,10 +920,7 @@ mod tests {
         assert_eq!(world.run.depth, 1);
         assert_ne!(world.run.seed, 8);
         assert_eq!(world.kills, 0);
-        assert_eq!(
-            world.combat.fighter.health,
-            crate::combat::PLAYER_MAX_HEALTH
-        );
+        assert_eq!(world.combat.fighter.health, world.combat.fighter.max_health);
         assert_eq!(world.player.pos, centre(world.floor.entrance));
         assert!(world.mesh_dirty());
         assert_eq!(world.floor, Run::new(world.run.seed).generate_floor());
@@ -872,6 +936,72 @@ mod tests {
         world.combat.enemies[0].health = 1.0;
         run_ticks(&mut world, &[KeyCode::Space], 30);
         assert_eq!(world.kills, 1);
+    }
+
+    #[test]
+    fn the_inventory_pauses_the_dungeon_and_gear_feeds_the_fight() {
+        let mut world = World::new(Run::new(2));
+        // The character's attributes and weapon set the fighting numbers.
+        assert_eq!(
+            world.combat.fighter.max_health,
+            world.character.max_health() as f32
+        );
+        let (low, high) = world.character.inventory.damage();
+        assert_eq!(
+            world.combat.fighter.weapon.damage,
+            ((low + high) as f32 / 2.0).max(1.0)
+        );
+        assert!(!engine::Game::wants_cursor(&world));
+
+        // Wake the floor, then open the screen: nothing moves while it is up.
+        for e in &mut world.combat.enemies {
+            e.mind = crate::combat::Mind::Chasing;
+        }
+        run_ticks(&mut world, &[inventory_ui::TOGGLE_KEY], 1);
+        assert!(world.inventory_open);
+        assert!(engine::Game::wants_cursor(&world));
+        let frozen = world.combat.enemies.clone();
+        let stood = world.player.pos;
+        let waited = world.on_floor_for;
+        run_ticks(&mut world, &[KeyCode::KeyW, KeyCode::Space], 60);
+        assert!(
+            world.inventory_open,
+            "the opening key press closed it again"
+        );
+        assert_eq!(world.player.pos, stood);
+        assert_eq!(world.on_floor_for, waited);
+        for (a, b) in world.combat.enemies.iter().zip(&frozen) {
+            assert_eq!(a.pos, b.pos);
+        }
+        let mut ui = Ui::new(1280, 720);
+        world.draw_ui(&mut ui);
+        let with_screen = ui.quad_count();
+
+        // Taking the weapon off while it is open changes the fight.
+        let armed = world.combat.fighter.weapon.damage;
+        if world
+            .character
+            .inventory
+            .equipped(items::Slot::MainHand)
+            .is_some()
+            && world
+                .character
+                .inventory
+                .unequip(items::Slot::MainHand)
+                .is_ok()
+        {
+            run_ticks(&mut world, &[], 1);
+            assert!(world.combat.fighter.weapon.damage < armed);
+        }
+
+        // The same key closes it and play resumes.
+        run_ticks(&mut world, &[inventory_ui::TOGGLE_KEY], 1);
+        assert!(!world.inventory_open);
+        ui.reset(1280, 720);
+        world.draw_ui(&mut ui);
+        assert!(ui.quad_count() < with_screen);
+        run_ticks(&mut world, &[KeyCode::KeyW], 30);
+        assert_ne!(world.on_floor_for, waited);
     }
 
     #[test]
