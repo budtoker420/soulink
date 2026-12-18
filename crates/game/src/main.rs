@@ -9,6 +9,7 @@ mod collision;
 mod combat;
 mod floor_mesh;
 mod grid;
+mod hud;
 mod interact;
 mod inventory_icons;
 mod inventory_ui;

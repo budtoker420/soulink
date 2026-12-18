@@ -316,7 +316,15 @@ impl Ui {
         color: impl Into<Color>,
         text: &str,
     ) {
-        self.text_block(center_x, y, scale, spacing, color.into(), text, Align::Center);
+        self.text_block(
+            center_x,
+            y,
+            scale,
+            spacing,
+            color.into(),
+            text,
+            Align::Center,
+        );
     }
 
     /// As [`Ui::text_right`], with `spacing` extra pixels between characters.

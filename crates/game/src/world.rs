@@ -11,7 +11,7 @@ use engine::{
 use crate::{
     actors::{self, ModelSet},
     combat::{self, Combat, Event, ShotKind},
-    floor_mesh, interact,
+    floor_mesh, hud, interact,
     inventory_ui::{self, InventoryScreen, ScreenInput},
     items::{self, Character},
     player::{EYE_HEIGHT, MoveIntent, Player},
@@ -39,13 +39,6 @@ const ATTACK_KEYS: [KeyCode; 2] = [KeyCode::Space, KeyCode::KeyF];
 /// Keys that start a new run from the death screen.
 const RESTART_KEYS: [KeyCode; 3] = [KeyCode::Enter, KeyCode::NumpadEnter, USE_KEY];
 
-const HUD_TEXT: Color = Color::rgb8(222, 210, 180);
-const HUD_DIM: Color = Color::rgb8(150, 140, 120);
-const HUD_BOSS: Color = Color::rgb8(214, 72, 52);
-const HEALTH_FILL: Color = Color::rgb8(150, 22, 22);
-const HEALTH_BACK: Color = Color::rgb8(28, 10, 10);
-const MANA_FILL: Color = Color::rgb8(40, 80, 190);
-const MANA_BACK: Color = Color::rgb8(8, 12, 34);
 /// Seconds the mana bar flashes after a cast fizzles.
 const FIZZLE_TIME: f32 = 0.4;
 
@@ -468,58 +461,37 @@ impl World {
     /// Draws the heads-up display.
     pub fn draw_ui(&self, ui: &mut Ui) {
         let (w, h) = (ui.width() as f32, ui.height() as f32);
-        ui.text_right(w - 12.0, 10.0, 2, HUD_DIM, &self.floor_label());
+        hud::draw_floor_label(ui, &self.floor_label());
 
         let banner = self.banner_alpha();
         if banner > 0.0 {
-            let y = h * 0.22;
-            ui.text_centered(
-                w / 2.0,
-                y,
-                4,
-                HUD_TEXT.with_alpha(banner),
-                &self.floor_label(),
-            );
-            if let Some(kind) = self.floor_kind_label() {
-                ui.text_centered(w / 2.0, y + 56.0, 2, HUD_BOSS.with_alpha(banner), kind);
-            }
+            hud::draw_banner(ui, &self.floor_label(), self.floor_kind_label(), banner);
         }
         if let Some(prompt) = self.prompt() {
-            ui.text_centered(w / 2.0, h - 120.0, 3, HUD_TEXT, prompt);
+            hud::draw_prompt(ui, prompt);
         }
 
-        // Health, bottom left.
+        // The enemy in the player's sights, top centre.
+        if matches!(self.phase, Phase::Playing | Phase::Arriving { .. })
+            && let Some(enemy) = hud::focused_enemy(
+                &self.combat.enemies,
+                &self.floor,
+                self.player.pos,
+                self.player.forward(),
+            )
+        {
+            hud::draw_enemy_bar(ui, enemy);
+        }
+
+        // Health, mana and the weapon in hand, bottom left.
         let fighter = &self.combat.fighter;
-        let (bar_w, bar_h) = (300.0, 26.0);
-        let (bx, by) = (20.0, h - 20.0 - bar_h);
-        let fill = (fighter.health / fighter.max_health).clamp(0.0, 1.0);
-        ui.rect(bx, by, bar_w, bar_h, HEALTH_BACK);
-        ui.rect(bx, by, bar_w * fill, bar_h, HEALTH_FILL);
-        ui.rect_outline(bx, by, bar_w, bar_h, 3.0, HUD_TEXT);
-        let numbers = format!(
-            "{}/{}",
-            fighter.health.ceil() as i64,
-            fighter.max_health.ceil() as i64
-        );
-        ui.text_centered(bx + bar_w / 2.0, by + 4.0, 2, HUD_TEXT, &numbers);
+        let weapon = self.character.inventory.equipped(items::Slot::MainHand);
+        hud::draw_vitals(ui, fighter, self.fizzle > 0.0, weapon);
 
-        // Mana, a thinner bar above it.
-        let (mx, mh) = (bx, 12.0);
-        let my = by - 8.0 - mh;
-        let mana = if fighter.max_mana > 0.0 {
-            (fighter.mana / fighter.max_mana).clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-        ui.rect(mx, my, bar_w, mh, MANA_BACK);
-        ui.rect(mx, my, bar_w * mana, mh, MANA_FILL);
-        let edge = if self.fizzle > 0.0 { HUD_BOSS } else { HUD_DIM };
-        ui.rect_outline(mx, my, bar_w, mh, 2.0, edge);
-
-        // A red wash when hurt.
+        // A blood wash when hurt.
         let hurt = (fighter.hurt / crate::combat::HURT_TIME).clamp(0.0, 1.0);
         if hurt > 0.0 {
-            ui.fill_screen(Color::rgb8(140, 0, 0).with_alpha(0.35 * hurt));
+            ui.fill_screen(hud::BLOOD.with_alpha(0.3 * hurt));
         }
 
         if self.inventory_open {
@@ -527,14 +499,20 @@ impl World {
         }
 
         if let Phase::Dead { t } = self.phase {
-            ui.fill_screen(Color::rgb8(40, 0, 0).with_alpha(0.55 * (t / DEATH_PAUSE).min(1.0)));
-            let y = h * 0.3;
-            ui.text_centered(w / 2.0, y, 6, HUD_BOSS, "YOU DIED");
-            ui.text_centered(w / 2.0, y + 90.0, 2, HUD_TEXT, &self.floor_label());
-            let slain = format!("Enemies slain: {}", self.kills);
-            ui.text_centered(w / 2.0, y + 120.0, 2, HUD_TEXT, &slain);
+            let dark = Color::rgb8(34, 10, 8);
+            ui.fill_screen(dark.with_alpha(0.6 * (t / DEATH_PAUSE).min(1.0)));
+            let y = (h * 0.3).round();
+            let cx = (w / 2.0).round();
+            let s = hud::scale(ui);
+            ui.text_centered_spaced(cx, y, 5 * s, 6 * s, hud::TEXT_BLOOD, "YOU DIED");
+            let label = self.floor_label().to_uppercase();
+            let k = s as f32;
+            ui.text_centered_spaced(cx, y + 80.0 * k, s, 3 * s, hud::TEXT, &label);
+            let slain = format!("ENEMIES SLAIN  {}", self.kills);
+            ui.text_centered_spaced(cx, y + 100.0 * k, s, 3 * s, hud::TEXT_DIM, &slain);
             if t >= DEATH_PAUSE {
-                ui.text_centered(w / 2.0, y + 190.0, 3, HUD_TEXT, "Enter  Begin again");
+                let again = "ENTER  BEGIN AGAIN";
+                ui.text_centered_spaced(cx, y + 150.0 * k, 2 * s, 4 * s, hud::TEXT, again);
             }
         }
     }
