@@ -18,6 +18,7 @@ use crate::{
     rng::Rng,
     run::{FLOORS_PER_LAYER, Run},
     textures,
+    torches::{self, Torch},
 };
 
 /// Radians of turn per unit of mouse motion.
@@ -96,6 +97,8 @@ pub struct World {
     flashes: Vec<(Vec2, f32)>,
     /// Seconds left of the mana bar's out-of-mana flash.
     fizzle: f32,
+    /// The torches on this floor's walls, placed when it was generated.
+    pub torches: Vec<Torch>,
 }
 
 impl World {
@@ -113,6 +116,7 @@ impl World {
         combat.populate(&floor, run.seed);
         // A stand-in character with sample gear until class choice and loot exist.
         let character = items::sample_character(class, run.seed);
+        let torches = torches::place(&floor, run.seed);
         let mut world = Self {
             run,
             floor,
@@ -130,6 +134,7 @@ impl World {
             inventory_open: false,
             flashes: Vec::new(),
             fizzle: 0.0,
+            torches,
         };
         world.apply_gear();
         world.combat.fighter.health = world.combat.fighter.max_health;
@@ -262,6 +267,7 @@ impl World {
     fn descend(&mut self) {
         self.run.descend();
         self.floor = self.run.generate_floor();
+        self.torches = torches::place(&self.floor, self.run.seed);
         let pitch = self.player.pitch;
         self.player = Player::spawn(&self.floor, self.floor.entrance);
         self.player.pitch = pitch;
@@ -442,9 +448,19 @@ impl World {
         (BANNER_TIME - self.on_floor_for).clamp(0.0, 1.0)
     }
 
-    /// Adds everything that moves to `scene`: enemies, chests, the held sword.
+    /// Adds everything that is not the floor itself to `scene`: enemies,
+    /// chests, the held weapon, and the wall torches with their light.
     pub fn draw_scene(&self, scene: &mut Scene, alpha: f32) {
         let Some(models) = &self.models else { return };
+        let p = self.player.interpolated_pos(alpha);
+        torches::draw(
+            scene,
+            models,
+            &self.torches,
+            Vec3::new(p.x, EYE_HEIGHT, p.y),
+            self.time,
+            self.brightness(),
+        );
         let moving = self.player.pos.distance_squared(self.player.prev_pos) > 1e-8;
         actors::draw(
             scene,
@@ -542,8 +558,28 @@ pub fn read_intent(input: &InputState) -> MoveIntent {
     }
 }
 
+// The atmosphere (docs/ART.md 2.4): warm firelight in a cold, murky dark
+// that is never black. Colours are linear RGB.
+
+/// The cold blue-grey light everything gets, lit or not: dim, but enough
+/// that walls and enemies outside any torch stay faintly readable.
+pub const AMBIENT: Vec3 = Vec3::new(0.085, 0.1, 0.13);
+/// What distance fades into, and the colour behind everything: ART.md's
+/// "Night", #232b3a, in linear RGB.
+pub const FOG_COLOR: Vec3 = Vec3::new(0.0168, 0.0242, 0.0423);
+/// Distance at which the haze begins, and where it has swallowed everything.
+/// A long, gentle ramp, so the far end of a room fades rather than cuts off.
+pub const FOG_START: f32 = 1.5;
+pub const FOG_END: f32 = 17.0;
+/// The light the player carries: warm, but weaker and shorter than a wall
+/// torch ([`crate::torches::TORCH_LIGHT`]), so torch-lit stretches of a
+/// floor feel different from the rest.
+pub const CARRIED_LIGHT: Vec3 = Vec3::new(1.0, 0.6, 0.3);
+pub const CARRIED_INTENSITY: f32 = 1.6;
+pub const CARRIED_RADIUS: f32 = 4.5;
+
 /// The camera and lighting for the player's view at `time`. `brightness`
-/// (0 to 1) scales all light, for fades.
+/// (0 to 1) scales all light and the fog, for fades: at 0 the frame is black.
 pub fn frame_params(player: &Player, alpha: f32, time: f32, brightness: f32) -> FrameParams {
     let p = player.interpolated_pos(alpha);
     let camera = Camera {
@@ -552,7 +588,7 @@ pub fn frame_params(player: &Player, alpha: f32, time: f32, brightness: f32) -> 
         pitch: player.pitch,
         ..Default::default()
     };
-    // The torch is held a little to the right of and below the eyes.
+    // The light is held a little to the right of and below the eyes.
     let fwd = Vec2::new(player.yaw.sin(), -player.yaw.cos());
     let right = Vec2::new(player.yaw.cos(), player.yaw.sin());
     let hand = p + right * 0.18 + fwd * 0.12;
@@ -562,12 +598,12 @@ pub fn frame_params(player: &Player, alpha: f32, time: f32, brightness: f32) -> 
         camera,
         lighting: Lighting {
             light_pos: Vec3::new(hand.x, EYE_HEIGHT - 0.12, hand.y),
-            light_radius: 8.0,
-            light_color: Vec3::new(1.0, 0.62, 0.32) * 3.4 * flicker * brightness,
-            ambient: Vec3::new(0.012, 0.011, 0.014) * brightness,
-            fog_color: Vec3::ZERO,
-            fog_start: 1.5,
-            fog_end: 9.0,
+            light_radius: CARRIED_RADIUS,
+            light_color: CARRIED_LIGHT * CARRIED_INTENSITY * flicker * brightness,
+            ambient: AMBIENT * brightness,
+            fog_color: FOG_COLOR * brightness,
+            fog_start: FOG_START,
+            fog_end: FOG_END,
         },
     }
 }
@@ -1149,9 +1185,45 @@ mod tests {
         let dark = frame_params(&player, 1.0, 0.0, 0.0);
         assert_eq!(dark.lighting.light_color, Vec3::ZERO);
         assert_eq!(dark.lighting.ambient, Vec3::ZERO);
+        assert_eq!(dark.lighting.fog_color, Vec3::ZERO);
         let half = frame_params(&player, 1.0, 0.0, 0.5);
         let full = frame_params(&player, 1.0, 0.0, 1.0);
         assert!((half.lighting.light_color * 2.0 - full.lighting.light_color).length() < 1e-5);
+        assert!((half.lighting.fog_color * 2.0 - full.lighting.fog_color).length() < 1e-6);
+    }
+
+    /// 8-bit sRGB to linear light.
+    fn linear(hex: u32) -> Vec3 {
+        let c = |shift: u32| {
+            let v = ((hex >> shift) & 0xff) as f32 / 255.0;
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        Vec3::new(c(16), c(8), c(0))
+    }
+
+    #[test]
+    fn the_dark_is_cold_murky_and_never_black() {
+        // The fog is ART.md's "Night".
+        assert!((FOG_COLOR - linear(0x232b3a)).length() < 1e-3);
+        let f = frame_params(&Player::new(Vec2::new(3.5, 4.5), 0.0), 1.0, 0.0, 1.0);
+        let l = f.lighting;
+        // Cold: more blue than red, in the ambient and the fog alike.
+        for c in [l.ambient, l.fog_color] {
+            assert!(c.min_element() > 0.0, "black: {c}");
+            assert!(c.z > c.y && c.y > c.x, "not cold: {c}");
+        }
+        // The carried light is warm and the fog is a gentle ramp.
+        assert!(l.light_color.x > l.light_color.y && l.light_color.y > l.light_color.z);
+        assert!(l.fog_end - l.fog_start > 10.0);
+        // Weaker and shorter-ranged than a wall torch.
+        const {
+            assert!(CARRIED_RADIUS < crate::torches::TORCH_RADIUS);
+            assert!(CARRIED_INTENSITY < crate::torches::TORCH_INTENSITY);
+        }
     }
 
     impl World {

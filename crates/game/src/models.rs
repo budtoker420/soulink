@@ -51,10 +51,15 @@ pub enum Model {
     Arrow,
     /// A magic bolt in flight, drawn glowing.
     Bolt,
+    /// A wall torch without its flame: an iron bracket holding a wooden
+    /// stick, hung on the wall plane z = 0 and reaching out along -Z.
+    Sconce,
+    /// A torch's flame, drawn glowing; its base is at the origin.
+    Flame,
 }
 
 impl Model {
-    pub const ALL: [Model; 14] = [
+    pub const ALL: [Model; 16] = [
         Model::Skeleton,
         Model::Ghoul,
         Model::Brute,
@@ -69,6 +74,8 @@ impl Model {
         Model::Wand,
         Model::Arrow,
         Model::Bolt,
+        Model::Sconce,
+        Model::Flame,
     ];
 
     pub fn name(self) -> &'static str {
@@ -87,6 +94,8 @@ impl Model {
             Model::Wand => "wand",
             Model::Arrow => "arrow",
             Model::Bolt => "bolt",
+            Model::Sconce => "sconce",
+            Model::Flame => "flame",
         }
     }
 
@@ -204,6 +213,8 @@ pub fn build(model: Model) -> MeshData {
         Model::Wand => wand(&mut art),
         Model::Arrow => arrow(&mut art),
         Model::Bolt => bolt(&mut art),
+        Model::Sconce => sconce(&mut art),
+        Model::Flame => flame(&mut art),
     }
     art.mesh
 }
@@ -2350,6 +2361,82 @@ fn bolt(art: &mut Art) {
     for v in &mut art.mesh.vertices[first..] {
         let n = Vec3::from(v.normal);
         let k = 0.85 + 0.3 * n.y + 0.12 * n.x;
+        v.tint = (Vec3::from(v.tint) * k).to_array();
+    }
+}
+
+/// Where a [`Model::Flame`] sits on a [`Model::Sconce`], in the sconce's
+/// model space: on top of the stick's charred head.
+pub const SCONCE_FLAME_BASE: Vec3 = Vec3::new(0.0, 1.075, -0.196);
+
+/// A wall torch, unlit: a dark iron back plate on the wall, an arm and a
+/// brace holding a ring, and through it a rough wooden stick leaning a
+/// little out from the wall, its head wrapped in charred rag. Hung on the
+/// wall plane z = 0, about a metre up, reaching about 0.2 out along -Z.
+fn sconce(art: &mut Art) {
+    let iron = Mat::new(layer::IRON, 0.55, 0.5, 0.46);
+    let wood = Mat::new(layer::WOOD, 0.72, 0.6, 0.46);
+    let rag = Mat::new(layer::CLOTH, 0.24, 0.19, 0.15);
+    let at = |y: f32, z: f32| Vec3::new(0.0, y, z);
+
+    // Back plate, flat on the wall.
+    art.cuboid(at(0.86, -0.012), Vec3::new(0.045, 0.09, 0.012), iron);
+    // Arm out to the ring, and a brace under it.
+    let bar = Vec2::splat(0.011);
+    art.beam(at(0.93, -0.02), at(0.93, -0.165), bar, bar, iron);
+    art.beam(at(0.79, -0.02), at(0.925, -0.16), bar, bar, iron);
+    art.lathe(
+        along(at(0.905, -0.172), at(0.955, -0.172), 1.0, 1.0),
+        &[(0.0, 0.03), (1.0, 0.036)],
+        6,
+        PI / 6.0,
+        iron,
+    );
+    // The stick, through the ring, and its charred head.
+    art.with_grain(Vec3::new(0.0, 1.0, -0.15), |art| {
+        art.limb(at(0.82, -0.152), at(1.04, -0.19), 0.017, 0.024, 6, wood);
+    });
+    art.limb(at(1.0, -0.184), at(1.08, -0.197), 0.033, 0.028, 6, rag);
+}
+
+/// A torch's flame, drawn glowing (unlit): a bright yellow heart at its
+/// base under two twisted orange tongues. About 0.1 across and 0.26 tall,
+/// its base on the origin. Its faces carry their own shading.
+fn flame(art: &mut Art) {
+    let first = art.mesh.vertices.len();
+    let heart = Mat::new(layer::PLAIN, 1.0, 0.82, 0.46);
+    let tongue = Mat::new(layer::PLAIN, 1.0, 0.45, 0.12);
+    let tip = Mat::new(layer::PLAIN, 0.95, 0.32, 0.07);
+
+    art.lathe(
+        along(Vec3::ZERO, Vec3::new(0.0, 0.26, 0.0), 1.0, 1.0),
+        &[(0.0, 0.022), (0.22, 0.046), (0.55, 0.036), (1.0, 0.0)],
+        5,
+        0.0,
+        tongue,
+    );
+    art.lathe(
+        along(
+            Vec3::new(0.01, 0.03, 0.006),
+            Vec3::new(-0.014, 0.21, -0.01),
+            1.0,
+            1.0,
+        ),
+        &[(0.0, 0.03), (0.35, 0.04), (1.0, 0.0)],
+        5,
+        PI / 5.0,
+        tip,
+    );
+    art.ball(
+        Vec3::new(0.0, 0.066, 0.0),
+        Vec3::new(0.047, 0.06, 0.047),
+        6,
+        3,
+        heart,
+    );
+    // Baked shading: a touch lighter towards the top of each facet.
+    for v in &mut art.mesh.vertices[first..] {
+        let k = 0.9 + 0.1 * v.normal[1];
         v.tint = (Vec3::from(v.tint) * k).to_array();
     }
 }

@@ -20,6 +20,7 @@ mod preview;
 mod rng;
 mod run;
 mod textures;
+mod torches;
 mod world;
 
 use std::process::ExitCode;

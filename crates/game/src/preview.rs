@@ -9,6 +9,7 @@ use crate::{
     models::{self, Model},
     player::EYE_HEIGHT,
     textures::layer,
+    torches, world,
 };
 
 /// The model on a patch of floor in front of a wall, turned `spin_degrees`
@@ -17,7 +18,7 @@ pub fn stage(model: Model, spin_degrees: f32) -> (MeshData, FrameParams) {
     let mut mesh = MeshData::default();
     // The bolt is shown unlit (see below), so its set is darkened to the
     // dim stone it would be seen against.
-    let set_tint = if model == Model::Bolt {
+    let set_tint = if matches!(model, Model::Bolt | Model::Flame) {
         Vec3::splat(0.06)
     } else {
         Vec3::ONE
@@ -81,6 +82,9 @@ pub fn stage(model: Model, spin_degrees: f32) -> (MeshData, FrameParams) {
         Model::Wand => (0.55, true),
         Model::Arrow => (0.6, true),
         Model::Bolt => (0.5, true),
+        // A torch is seen on a wall, a little above the eyes.
+        Model::Sconce => (0.9, false),
+        Model::Flame => (0.5, true),
         _ => (1.8, false),
     };
     let model_mesh = models::build(model);
@@ -108,26 +112,37 @@ pub fn stage(model: Model, spin_degrees: f32) -> (MeshData, FrameParams) {
         .extend(model_mesh.indices.iter().map(|i| i + base));
 
     let eye = Vec3::new(0.0, EYE_HEIGHT, -distance);
-    // The torch is carried at the right hand. A held weapon sits about 0.45
-    // in front of it and a little below, so floating models are lit from
-    // there, as brightly as they will be in play.
-    let light_pos = if floating {
-        Vec3::new(-0.08, EYE_HEIGHT + 0.15, -0.42)
+    // The game's cold ambient and murky fog. Floating models (weapons) are
+    // lit by the light the player carries at the right hand: a held weapon
+    // sits about 0.45 in front of it and a little below, so they are lit
+    // from there, as brightly as they will be in play. Everything else
+    // stands as if a step or so from a wall torch, up and to the right of
+    // the camera, the light it is mostly seen by.
+    let (light_pos, light_color, light_radius) = if floating {
+        (
+            Vec3::new(-0.08, EYE_HEIGHT + 0.15, -0.42),
+            world::CARRIED_LIGHT * world::CARRIED_INTENSITY,
+            world::CARRIED_RADIUS,
+        )
     } else {
-        eye + Vec3::new(0.18, -0.12, 0.12)
+        (
+            eye + Vec3::new(0.9, 0.55, 0.3),
+            torches::TORCH_LIGHT * torches::TORCH_INTENSITY,
+            torches::TORCH_RADIUS,
+        )
     };
     let torch = Lighting {
         light_pos,
-        light_radius: 8.0,
-        light_color: Vec3::new(1.0, 0.62, 0.32) * 3.4,
-        ambient: Vec3::new(0.012, 0.011, 0.014),
-        fog_color: Vec3::ZERO,
-        fog_start: 1.5,
-        fog_end: 9.0,
+        light_radius,
+        light_color,
+        ambient: world::AMBIENT,
+        fog_color: world::FOG_COLOR,
+        fog_start: world::FOG_START,
+        fog_end: world::FOG_END,
     };
-    // The bolt is drawn glowing, unlit: full ambient and no torch shows it
-    // as it will look.
-    let lighting = if model == Model::Bolt {
+    // Glowing models are drawn unlit: full ambient and no torch shows them
+    // as they will look.
+    let lighting = if matches!(model, Model::Bolt | Model::Flame) {
         Lighting {
             light_color: Vec3::ZERO,
             ambient: Vec3::ONE,
