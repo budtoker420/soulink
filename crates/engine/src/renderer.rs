@@ -1,0 +1,428 @@
+//! Forward renderer for static, textured, lit meshes.
+//!
+//! One pipeline: a texture array (one layer per material), one point light,
+//! linear distance fog, a depth buffer. Enough for M0's dungeon walls.
+
+use bytemuck::{Pod, Zeroable};
+use glam::{Mat4, Vec3};
+use wgpu::util::DeviceExt;
+
+use crate::{
+    camera::Camera,
+    gpu::Gpu,
+    image::Image,
+    mesh::{MeshData, Vertex},
+};
+
+const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+
+/// Light and fog for one frame. Colours are linear RGB.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Lighting {
+    pub light_pos: Vec3,
+    /// Distance at which the light fades to nothing.
+    pub light_radius: f32,
+    /// Colour times intensity.
+    pub light_color: Vec3,
+    pub ambient: Vec3,
+    pub fog_color: Vec3,
+    pub fog_start: f32,
+    pub fog_end: f32,
+}
+
+/// Everything the renderer needs to draw one frame.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FrameParams {
+    pub camera: Camera,
+    pub lighting: Lighting,
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Pod, Zeroable)]
+struct Globals {
+    view_proj: [[f32; 4]; 4],
+    camera_pos: [f32; 4],
+    light_pos: [f32; 4],
+    light_color: [f32; 4],
+    ambient: [f32; 4],
+    fog_color: [f32; 4],
+    fog: [f32; 4],
+}
+
+impl Globals {
+    fn new(frame: &FrameParams, aspect: f32) -> Self {
+        let l = &frame.lighting;
+        let view_proj: Mat4 = frame.camera.view_proj(aspect);
+        Self {
+            view_proj: view_proj.to_cols_array_2d(),
+            camera_pos: frame.camera.position.extend(1.0).to_array(),
+            light_pos: l.light_pos.extend(l.light_radius.max(1e-3)).to_array(),
+            light_color: l.light_color.extend(0.0).to_array(),
+            ambient: l.ambient.extend(0.0).to_array(),
+            fog_color: l.fog_color.extend(1.0).to_array(),
+            fog: [l.fog_start, l.fog_end, 0.0, 0.0],
+        }
+    }
+}
+
+struct GpuMesh {
+    vertices: wgpu::Buffer,
+    indices: wgpu::Buffer,
+    index_count: u32,
+}
+
+struct DepthTarget {
+    view: wgpu::TextureView,
+    size: (u32, u32),
+}
+
+/// Draws static meshes into a colour target of one fixed format.
+pub struct Renderer {
+    color_format: wgpu::TextureFormat,
+    pipeline: wgpu::RenderPipeline,
+    globals_buffer: wgpu::Buffer,
+    globals_group: wgpu::BindGroup,
+    material_layout: wgpu::BindGroupLayout,
+    material_group: wgpu::BindGroup,
+    sampler: wgpu::Sampler,
+    meshes: Vec<GpuMesh>,
+    depth: Option<DepthTarget>,
+}
+
+impl Renderer {
+    /// A renderer drawing into targets of `color_format`. Starts with a single
+    /// plain white texture layer until [`Renderer::set_texture_layers`] is called.
+    pub fn new(gpu: &Gpu, color_format: wgpu::TextureFormat) -> Self {
+        let device = &gpu.device;
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("mesh shader"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()),
+        });
+
+        let globals_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("globals layout"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let material_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("material layout"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+
+        let globals_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("globals"),
+            size: std::mem::size_of::<Globals>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let globals_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("globals group"),
+            layout: &globals_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: globals_buffer.as_entire_binding(),
+            }],
+        });
+
+        // Nearest-neighbour everywhere for the chunky retro look; mip levels
+        // still kick in at a distance to stop the far floor shimmering.
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("pixel sampler"),
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            address_mode_w: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Nearest,
+            min_filter: wgpu::FilterMode::Nearest,
+            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+            ..Default::default()
+        });
+
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("mesh pipeline layout"),
+            bind_group_layouts: &[Some(&globals_layout), Some(&material_layout)],
+            immediate_size: 0,
+        });
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("mesh pipeline"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_main"),
+                compilation_options: Default::default(),
+                buffers: &[Some(Vertex::layout())],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: Some(wgpu::Face::Back),
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Less),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_main"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: color_format,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+
+        let white = Image::new(1, 1, [255; 4]);
+        let material_group = Self::make_material_group(gpu, &material_layout, &sampler, &[white]);
+
+        Self {
+            color_format,
+            pipeline,
+            globals_buffer,
+            globals_group,
+            material_layout,
+            material_group,
+            sampler,
+            meshes: Vec::new(),
+            depth: None,
+        }
+    }
+
+    pub fn color_format(&self) -> wgpu::TextureFormat {
+        self.color_format
+    }
+
+    /// Replaces the texture array. Every layer must be the same size; layer
+    /// `i` is what a vertex with `layer == i` samples. Mip levels are built here.
+    pub fn set_texture_layers(&mut self, gpu: &Gpu, layers: &[Image]) {
+        assert!(!layers.is_empty(), "need at least one texture layer");
+        let (w, h) = (layers[0].width, layers[0].height);
+        assert!(
+            layers.iter().all(|l| l.width == w && l.height == h),
+            "texture layers must all be the same size"
+        );
+        self.material_group =
+            Self::make_material_group(gpu, &self.material_layout, &self.sampler, layers);
+    }
+
+    fn make_material_group(
+        gpu: &Gpu,
+        layout: &wgpu::BindGroupLayout,
+        sampler: &wgpu::Sampler,
+        layers: &[Image],
+    ) -> wgpu::BindGroup {
+        let (w, h) = (layers[0].width, layers[0].height);
+        let chains: Vec<Vec<Image>> = layers.iter().map(Image::mip_chain).collect();
+        let mip_count = chains[0].len() as u32;
+        let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("material array"),
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: layers.len() as u32,
+            },
+            mip_level_count: mip_count,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: Some(wgpu::TextureViewDimension::D2Array),
+        });
+        for (layer, chain) in chains.iter().enumerate() {
+            for (mip, img) in chain.iter().enumerate() {
+                gpu.queue.write_texture(
+                    wgpu::TexelCopyTextureInfo {
+                        texture: &texture,
+                        mip_level: mip as u32,
+                        origin: wgpu::Origin3d {
+                            x: 0,
+                            y: 0,
+                            z: layer as u32,
+                        },
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    img.as_bytes(),
+                    wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(img.width * 4),
+                        rows_per_image: Some(img.height),
+                    },
+                    wgpu::Extent3d {
+                        width: img.width,
+                        height: img.height,
+                        depth_or_array_layers: 1,
+                    },
+                );
+            }
+        }
+        let view = texture.create_view(&wgpu::TextureViewDescriptor {
+            label: Some("material array view"),
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            ..Default::default()
+        });
+        gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("material group"),
+            layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(sampler),
+                },
+            ],
+        })
+    }
+
+    /// Uploads a static mesh; it is drawn every frame from now on.
+    pub fn add_static_mesh(&mut self, gpu: &Gpu, mesh: &MeshData) {
+        if mesh.is_empty() {
+            return;
+        }
+        let vertices = gpu
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("static vertices"),
+                contents: bytemuck::cast_slice(&mesh.vertices),
+                usage: wgpu::BufferUsages::VERTEX,
+            });
+        let indices = gpu
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("static indices"),
+                contents: bytemuck::cast_slice(&mesh.indices),
+                usage: wgpu::BufferUsages::INDEX,
+            });
+        self.meshes.push(GpuMesh {
+            vertices,
+            indices,
+            index_count: mesh.indices.len() as u32,
+        });
+    }
+
+    /// Removes every static mesh.
+    pub fn clear_meshes(&mut self) {
+        self.meshes.clear();
+    }
+
+    fn depth_view(&mut self, gpu: &Gpu, size: (u32, u32)) -> &wgpu::TextureView {
+        if self.depth.as_ref().is_none_or(|d| d.size != size) {
+            let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("depth"),
+                size: wgpu::Extent3d {
+                    width: size.0,
+                    height: size.1,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: DEPTH_FORMAT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            });
+            let view = texture.create_view(&Default::default());
+            self.depth = Some(DepthTarget { view, size });
+        }
+        &self.depth.as_ref().expect("depth target just created").view
+    }
+
+    /// Records and submits one frame into `target`, which is `size` pixels and
+    /// of this renderer's colour format.
+    pub fn render(
+        &mut self,
+        gpu: &Gpu,
+        target: &wgpu::TextureView,
+        size: (u32, u32),
+        frame: &FrameParams,
+    ) -> Option<wgpu::SubmissionIndex> {
+        let aspect = size.0 as f32 / size.1.max(1) as f32;
+        gpu.queue.write_buffer(
+            &self.globals_buffer,
+            0,
+            bytemuck::bytes_of(&Globals::new(frame, aspect)),
+        );
+
+        let fog = frame.lighting.fog_color;
+        let clear = wgpu::Color {
+            r: f64::from(fog.x),
+            g: f64::from(fog.y),
+            b: f64::from(fog.z),
+            a: 1.0,
+        };
+        let mut encoder = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("frame"),
+            });
+        {
+            let depth_view = self.depth_view(gpu, size).clone();
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("main pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: target,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(clear),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &depth_view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Discard,
+                    }),
+                    stencil_ops: None,
+                }),
+                ..Default::default()
+            });
+            pass.set_pipeline(&self.pipeline);
+            pass.set_bind_group(0, &self.globals_group, &[]);
+            pass.set_bind_group(1, &self.material_group, &[]);
+            for mesh in &self.meshes {
+                pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..mesh.index_count, 0, 0..1);
+            }
+        }
+        gpu.queue.submit([encoder.finish()])
+    }
+}

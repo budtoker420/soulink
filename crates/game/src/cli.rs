@@ -1,0 +1,119 @@
+//! Command-line options.
+
+use std::path::PathBuf;
+
+use anyhow::{Context, Result, bail};
+
+pub const DEFAULT_SEED: u64 = 1;
+
+pub const USAGE: &str = "\
+usage: game [--seed <u64>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map]
+
+  --seed <u64>          floor seed (default 1)
+  --screenshot <path>   render one 1280x720 frame to a PNG and exit
+  --pos <x> <z>         start position in tile units, e.g. 10.5 4.5 is the
+                        centre of tile (10, 4); default: the floor entrance
+  --yaw <degrees>       facing: 0 north (towards row 0), 90 east, 180 south;
+                        default: the most open direction from the start
+  --map                 print the floor as text and exit
+  -h, --help            show this help";
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Options {
+    pub seed: u64,
+    pub screenshot: Option<PathBuf>,
+    pub pos: Option<(f32, f32)>,
+    pub yaw_degrees: Option<f32>,
+    pub map: bool,
+    pub help: bool,
+}
+
+/// Parses arguments (without the program name).
+pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
+    let mut opts = Options {
+        seed: DEFAULT_SEED,
+        ..Default::default()
+    };
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        let mut value = |name: &str| args.next().with_context(|| format!("{name} needs a value"));
+        match arg.as_str() {
+            "--seed" => {
+                let v = value("--seed")?;
+                opts.seed = v
+                    .parse()
+                    .with_context(|| format!("--seed: {v:?} is not a u64"))?;
+            }
+            "--screenshot" => opts.screenshot = Some(PathBuf::from(value("--screenshot")?)),
+            "--pos" => {
+                let x = parse_f32("--pos x", &value("--pos")?)?;
+                let z = parse_f32("--pos z", &value("--pos")?)?;
+                opts.pos = Some((x, z));
+            }
+            "--yaw" => opts.yaw_degrees = Some(parse_f32("--yaw", &value("--yaw")?)?),
+            "--map" => opts.map = true,
+            "-h" | "--help" => opts.help = true,
+            other => bail!("unknown argument {other:?}"),
+        }
+    }
+    Ok(opts)
+}
+
+fn parse_f32(name: &str, v: &str) -> Result<f32> {
+    let f: f32 = v
+        .parse()
+        .with_context(|| format!("{name}: {v:?} is not a number"))?;
+    if !f.is_finite() {
+        bail!("{name}: {v:?} is not a finite number");
+    }
+    Ok(f)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn p(args: &[&str]) -> Result<Options> {
+        parse(args.iter().map(|s| s.to_string()))
+    }
+
+    #[test]
+    fn defaults() {
+        assert_eq!(
+            p(&[]).unwrap(),
+            Options {
+                seed: DEFAULT_SEED,
+                ..Default::default()
+            }
+        );
+    }
+
+    #[test]
+    fn all_options() {
+        let o = p(&[
+            "--seed",
+            "42",
+            "--screenshot",
+            "out.png",
+            "--pos",
+            "3.5",
+            "-2",
+            "--yaw",
+            "90",
+        ])
+        .unwrap();
+        assert_eq!(o.seed, 42);
+        assert_eq!(o.screenshot, Some(PathBuf::from("out.png")));
+        assert_eq!(o.pos, Some((3.5, -2.0)));
+        assert_eq!(o.yaw_degrees, Some(90.0));
+    }
+
+    #[test]
+    fn errors() {
+        assert!(p(&["--seed"]).is_err());
+        assert!(p(&["--seed", "-1"]).is_err());
+        assert!(p(&["--pos", "1"]).is_err());
+        assert!(p(&["--yaw", "NaN"]).is_err());
+        assert!(p(&["--bogus"]).is_err());
+    }
+}

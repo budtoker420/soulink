@@ -1,4 +1,108 @@
-fn main() {
-    let floor = dungeon::generate(1, &dungeon::GenParams::default());
-    println!("generated a {}x{} floor", floor.width, floor.height);
+//! The game: walk a generated dungeon floor in first person.
+//!
+//! `game --screenshot out.png` renders one frame offscreen and exits, so the
+//! look can be checked without a window or a person at the keyboard.
+
+mod cli;
+mod collision;
+mod floor_mesh;
+mod grid;
+mod player;
+mod textures;
+mod world;
+
+use std::process::ExitCode;
+
+use anyhow::{Context, Result};
+use engine::{AppConfig, Gpu, Renderer, glam::Vec2, offscreen};
+
+use crate::{cli::Options, grid::TileGrid, player::Player, world::World};
+
+const SCREENSHOT_SIZE: (u32, u32) = (1280, 720);
+
+fn main() -> ExitCode {
+    let opts = match cli::parse(std::env::args().skip(1)) {
+        Ok(o) => o,
+        Err(e) => {
+            eprintln!("error: {e:#}\n\n{}", cli::USAGE);
+            return ExitCode::from(2);
+        }
+    };
+    if opts.help {
+        println!("{}", cli::USAGE);
+        return ExitCode::SUCCESS;
+    }
+    match run(&opts) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("error: {e:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(opts: &Options) -> Result<()> {
+    let floor = dungeon::generate(opts.seed, &dungeon::GenParams::default());
+    if opts.map {
+        print!("{}", map_text(&floor));
+        return Ok(());
+    }
+    let player = start_player(&floor, opts);
+    let world = World::new(floor, player);
+    match &opts.screenshot {
+        Some(path) => {
+            let gpu = Gpu::new(Gpu::new_instance(), None)?;
+            let mut renderer = Renderer::new(&gpu, offscreen::OFFSCREEN_FORMAT);
+            world.upload(&gpu, &mut renderer);
+            let frame = world::frame_params(&world.player, 1.0, 0.0);
+            let (w, h) = SCREENSHOT_SIZE;
+            let image = offscreen::render_to_image(&gpu, &mut renderer, w, h, &frame)?;
+            image
+                .save_png(path)
+                .with_context(|| format!("saving {}", path.display()))?;
+            println!("wrote {} ({w}x{h}, {})", path.display(), gpu.backend_name());
+            Ok(())
+        }
+        None => engine::run(AppConfig::default(), world),
+    }
+}
+
+/// The floor as text: `#` wall, `.` floor, `+` door, `S` secret door,
+/// `>` stairs, `@` entrance. Row 0 is north.
+fn map_text(floor: &dungeon::Floor) -> String {
+    use dungeon::Tile;
+    let mut out = String::new();
+    for y in 0..floor.height {
+        for x in 0..floor.width {
+            out.push(if (x, y) == floor.entrance {
+                '@'
+            } else {
+                match floor.tile(x as i32, y as i32) {
+                    Tile::Wall => '#',
+                    Tile::Floor => '.',
+                    Tile::Door => '+',
+                    Tile::SecretDoor => 'S',
+                    Tile::StairsDown => '>',
+                }
+            });
+        }
+        out.push('\n');
+    }
+    out
+}
+
+fn start_player(floor: &dungeon::Floor, opts: &Options) -> Player {
+    let mut player = Player::spawn(floor, floor.entrance);
+    if let Some((x, z)) = opts.pos {
+        player = Player::new(Vec2::new(x, z), player.yaw);
+        if floor.blocks(x.floor() as i32, z.floor() as i32) {
+            eprintln!("warning: --pos {x} {z} is inside a wall");
+        } else if collision::overlaps_wall(floor, player.pos, player::RADIUS) {
+            eprintln!("warning: --pos {x} {z} is too close to a wall to stand at");
+        }
+    }
+    if let Some(deg) = opts.yaw_degrees {
+        player.yaw = deg.to_radians().rem_euclid(std::f32::consts::TAU);
+    }
+    player
 }

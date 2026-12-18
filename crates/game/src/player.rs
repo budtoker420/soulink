@@ -1,0 +1,208 @@
+//! The player's body: position, facing and movement. No rendering here.
+
+use std::f32::consts::FRAC_PI_2;
+
+use engine::glam::Vec2;
+
+use crate::{collision, grid::TileGrid};
+
+/// Collision radius in tiles.
+pub const RADIUS: f32 = 0.28;
+/// Eye height above the floor, in world units (one tile = one unit).
+pub const EYE_HEIGHT: f32 = 0.62;
+/// Walking speed in tiles per second.
+pub const WALK_SPEED: f32 = 2.6;
+/// Running speed in tiles per second.
+pub const RUN_SPEED: f32 = 4.8;
+/// How far up or down the player can look.
+pub const MAX_PITCH: f32 = 85.0 * std::f32::consts::PI / 180.0;
+
+/// Movement wishes for one tick, already read from the keyboard.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct MoveIntent {
+    /// +1 forward, -1 back.
+    pub forward: f32,
+    /// +1 right, -1 left.
+    pub strafe: f32,
+    pub run: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Player {
+    /// Ground position in tile units (`x` east, `y` = floor row, south).
+    pub pos: Vec2,
+    /// Position before the last tick, for smooth rendering between ticks.
+    pub prev_pos: Vec2,
+    /// Radians; 0 faces north (towards row 0), positive turns right (east).
+    pub yaw: f32,
+    /// Radians; positive looks up.
+    pub pitch: f32,
+}
+
+impl Player {
+    pub fn new(pos: Vec2, yaw: f32) -> Self {
+        Self {
+            pos,
+            prev_pos: pos,
+            yaw,
+            pitch: 0.0,
+        }
+    }
+
+    /// Spawns at the centre of `tile`, facing whichever cardinal direction has
+    /// the longest clear run of walkable tiles.
+    pub fn spawn(grid: &impl TileGrid, tile: (u32, u32)) -> Self {
+        let pos = Vec2::new(tile.0 as f32 + 0.5, tile.1 as f32 + 0.5);
+        Self::new(pos, open_facing(grid, tile))
+    }
+
+    /// Unit vector of the facing direction on the ground plane.
+    pub fn forward(&self) -> Vec2 {
+        let (s, c) = self.yaw.sin_cos();
+        Vec2::new(s, -c)
+    }
+
+    /// Unit vector to the right on the ground plane.
+    pub fn right(&self) -> Vec2 {
+        let (s, c) = self.yaw.sin_cos();
+        Vec2::new(c, s)
+    }
+
+    /// Applies mouse look. `delta` is in radians (already scaled by sensitivity).
+    pub fn look(&mut self, delta_yaw: f32, delta_pitch: f32) {
+        self.yaw = (self.yaw + delta_yaw).rem_euclid(std::f32::consts::TAU);
+        self.pitch = (self.pitch + delta_pitch).clamp(-MAX_PITCH, MAX_PITCH);
+    }
+
+    /// One movement tick of `dt` seconds against `grid`.
+    pub fn step(&mut self, grid: &impl TileGrid, intent: MoveIntent, dt: f32) {
+        self.prev_pos = self.pos;
+        let wish = self.forward() * intent.forward + self.right() * intent.strafe;
+        if wish.length_squared() < 1e-6 {
+            return;
+        }
+        let speed = if intent.run { RUN_SPEED } else { WALK_SPEED };
+        let delta = wish.normalize() * speed * dt;
+        self.pos = collision::move_circle(grid, self.pos, delta, RADIUS);
+    }
+
+    /// Position between the last two ticks, `alpha` of the way to the latest.
+    pub fn interpolated_pos(&self, alpha: f32) -> Vec2 {
+        self.prev_pos.lerp(self.pos, alpha.clamp(0.0, 1.0))
+    }
+}
+
+/// The yaw (radians) of the cardinal direction from `tile` with the most
+/// walkable tiles in a straight line. Ties prefer east, south, west, north.
+pub fn open_facing(grid: &impl TileGrid, tile: (u32, u32)) -> f32 {
+    // (dx, dy, yaw): east, south, west, north.
+    let dirs = [
+        (1, 0, FRAC_PI_2),
+        (0, 1, 2.0 * FRAC_PI_2),
+        (-1, 0, 3.0 * FRAC_PI_2),
+        (0, -1, 0.0),
+    ];
+    let (w, h) = grid.size();
+    let limit = w.max(h) as i32 + 1;
+    let run = |dx: i32, dy: i32| {
+        (1..=limit)
+            .take_while(|i| !grid.blocks(tile.0 as i32 + dx * i, tile.1 as i32 + dy * i))
+            .count()
+    };
+    let mut best = (0, dirs[0].2);
+    for (dx, dy, yaw) in dirs {
+        let n = run(dx, dy);
+        if n > best.0 {
+            best = (n, yaw);
+        }
+    }
+    best.1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::grid::AsciiGrid;
+
+    #[test]
+    fn faces_the_open_corridor() {
+        let g = AsciiGrid::new(&["#####", "#.###", "#.###", "#.###", "#####"]);
+        let p = Player::spawn(&g, (1, 1));
+        assert_eq!(p.pos, Vec2::new(1.5, 1.5));
+        assert!(
+            (p.forward() - Vec2::Y).length() < 1e-5,
+            "facing {:?}",
+            p.forward()
+        );
+    }
+
+    #[test]
+    fn w_moves_forward_d_moves_right() {
+        let g = AsciiGrid::new(&["#####", "#...#", "#...#", "#...#", "#####"]);
+        let mut p = Player::new(Vec2::new(2.5, 2.5), 0.0);
+        p.step(
+            &g,
+            MoveIntent {
+                forward: 1.0,
+                ..Default::default()
+            },
+            0.1,
+        );
+        assert!(p.pos.y < 2.5 && (p.pos.x - 2.5).abs() < 1e-5);
+        let before = p.pos;
+        p.step(
+            &g,
+            MoveIntent {
+                strafe: 1.0,
+                ..Default::default()
+            },
+            0.1,
+        );
+        assert!(p.pos.x > before.x);
+    }
+
+    #[test]
+    fn diagonal_is_not_faster_and_run_is() {
+        // Open grid with no walls in reach.
+        let g = AsciiGrid::new(&[
+            ".........",
+            ".........",
+            ".........",
+            ".........",
+            ".........",
+        ]);
+        let start = Vec2::new(4.5, 2.5);
+        let mut a = Player::new(start, 0.0);
+        a.step(
+            &g,
+            MoveIntent {
+                forward: 1.0,
+                strafe: 1.0,
+                run: false,
+            },
+            0.1,
+        );
+        assert!(((a.pos - start).length() - WALK_SPEED * 0.1).abs() < 1e-4);
+        let mut b = Player::new(start, 0.0);
+        b.step(
+            &g,
+            MoveIntent {
+                forward: 1.0,
+                strafe: 0.0,
+                run: true,
+            },
+            0.1,
+        );
+        assert!(((b.pos - start).length() - RUN_SPEED * 0.1).abs() < 1e-4);
+    }
+
+    #[test]
+    fn pitch_is_clamped() {
+        let mut p = Player::new(Vec2::ZERO, 0.0);
+        p.look(0.0, 10.0);
+        assert_eq!(p.pitch, MAX_PITCH);
+        p.look(-7.0, -20.0);
+        assert_eq!(p.pitch, -MAX_PITCH);
+        assert!((0.0..std::f32::consts::TAU).contains(&p.yaw));
+    }
+}
