@@ -92,6 +92,8 @@ no combat.
 ### 4.4 Enemies
 - Placed by the generator according to depth.
 - Simple state-driven behaviour: idle, notice the player, chase, attack.
+- Four tiers, weakest first: **normal, elite, sub-boss, boss**. Elites are
+  tougher versions of normal enemies that can turn up on any floor.
 - Sub-bosses and bosses are placed by the run structure (section 4.1a).
 
 ### 4.5 Loot and gear
@@ -107,8 +109,18 @@ no combat.
   weapons, armour and training. Unwanted items can be sold there for currency.
 
 ### 4.6 Character growth
-- Experience from kills, levels from experience, stat growth from levels.
+- Experience from kills, levels from experience, attribute growth from levels.
 - Power comes from both level and gear, with gear the larger share.
+- **Six attributes**, raised by levelling and by gear:
+
+  | Attribute | Governs |
+  |---|---|
+  | Strength | Damage |
+  | Vitality | Maximum health |
+  | Agility | Movement speed |
+  | Dexterity | Attack speed and stealth |
+  | Intelligence | Spell memory and spell casting speed |
+  | Wisdom | Spell power and cooldown reduction |
 - **Classes**: the player picks a class at the start of a run. A class sets
   the character's base attributes and has its own perks and skills.
 - **Perks and skills are unlocked in two steps.** Reaching a given level makes
@@ -117,6 +129,34 @@ no combat.
   grants nothing but the right to train.
 - Three classes at 1.0: **Barbarian, Ranger, Mage**. **(proposed)** One per
   attack kind: Barbarian for melee, Ranger for ranged, Mage for magic.
+
+  | Class | Identity |
+  |---|---|
+  | Barbarian | Heavy hitter but slow. |
+  | Ranger | Excels with bows. Guns come only with the Steampunk trait. |
+  | Mage | A master of magic but physically incapable. |
+
+- **Traits**: at the start of a run the player may pick one trait for their
+  class, or none. A trait is free, needs no training, and reshapes how the
+  class plays, usually by trading one strength for another.
+- **(proposed)** Traits at 1.0, taken from the class ideas document. Numbers
+  are that document's drafts and will be tuned:
+  - Barbarian, *Bloodinfused*: kills store rage, up to 150. Spending it gives
+    attack speed and life steal that decay.
+  - Barbarian, *Alexithymia*: kills stack bonuses to health, movement speed
+    and attack speed; stacks drop off when the killing stops. The drop-off
+    time needs tuning (the draft's one second is too short between rooms).
+  - Mage, *Powersurge*: each magic kill adds Wisdom and Intelligence, at the
+    cost of 60% of maximum health. Needs a cap, since layers are endless.
+  - Mage, *Believer*: maximum health becomes Wisdom x 0.7 + Vitality, at the
+    cost of 40% of spell power.
+  - Ranger, *Big Game Hunter*: +25% damage to elites and bosses; bosses drop
+    a trophy that can be worn or sold.
+- **After 1.0**: the Ranger's *Steampunk* trait (guns, cogs as a second
+  currency, upgrade stations in the dungeon, pricier merchants). Since guns
+  come only with it, there are no guns at 1.0.
+- **(proposed)** Starting passive for the Mage, *Cracked the Books*: +20%
+  spell memory, spell power and casting speed; -7 Vitality.
 
 ### 4.7 Saves
 - Required. The run in progress can be saved and resumed: floor seed and state,
@@ -191,7 +231,13 @@ currency to the next one.
 ## 9. Open questions
 
 - The town's real name. "[Town]" stays for now.
-- Can each class use every attack kind, or only its own?
+- Can the Barbarian and the Mage use any weapon, or only their own kind? (The
+  Ranger is settled: bows only.)
+- What do "stealth" (Dexterity) and "spell memory" (Intelligence) mean in
+  play? Neither has a system yet.
+- The active skills for all three classes, and the level at which each
+  becomes trainable. The class ideas document has none.
+- Starting passives for the Barbarian and the Ranger. Only the Mage has one.
 - The game's real name. "Dungeon Engine" stays as the working name for now.
 
 ## 10. Build order
