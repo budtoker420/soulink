@@ -1,8 +1,9 @@
 //! Window, input, game loop and renderer for the game.
 //!
 //! The engine exists for one game. It knows nothing about dungeons: the game
-//! hands it meshes, texture layers, a camera and a 2D overlay draw list, and
-//! gets back input and a steady fixed-rate update tick.
+//! hands it meshes, texture layers, a camera, the moving instances to draw
+//! ([`Scene`]) and a 2D overlay draw list, and gets back input and a steady
+//! fixed-rate update tick.
 
 pub mod app;
 pub mod camera;
@@ -13,6 +14,7 @@ pub mod input;
 pub mod mesh;
 pub mod offscreen;
 pub mod renderer;
+pub mod scene;
 pub mod timestep;
 pub mod ui;
 mod ui_pass;
@@ -21,9 +23,10 @@ pub use app::{AppConfig, Game, run};
 pub use camera::Camera;
 pub use gpu::Gpu;
 pub use image::Image;
-pub use input::InputState;
+pub use input::{InputState, MouseButton};
 pub use mesh::{MeshData, Vertex};
 pub use renderer::{FrameParams, Lighting, Renderer};
+pub use scene::{Instance, MeshId, Scene};
 pub use timestep::FixedTimestep;
 pub use ui::{Color, Ui};
 

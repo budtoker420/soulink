@@ -3,6 +3,15 @@
 //!
 //! Mouse capture: clicking the window grabs and hides the cursor; Escape
 //! releases it; Escape with the cursor already free (or closing the window) quits.
+//! Mouse buttons reach the game only while the cursor is grabbed: the click
+//! that grabs it is swallowed, and releasing the grab releases every button.
+//!
+//! Menus: while [`Game::wants_cursor`] is true the cursor is free and
+//! visible, there is no mouse look, clicks and the cursor position go to the
+//! game, and Escape is an ordinary key. When it turns false again the cursor
+//! is grabbed again (if the window has focus; otherwise the next click grabs
+//! it as usual) and mouse motion and button state are dropped, so the view
+//! does not jump and a held menu click does not become an attack.
 
 use std::{
     sync::Arc,
@@ -21,8 +30,13 @@ use winit::{
 };
 
 use crate::{
-    gpu::Gpu, input::InputState, renderer::FrameParams, renderer::Renderer,
-    timestep::FixedTimestep, ui::Ui,
+    gpu::Gpu,
+    input::{self, InputState},
+    renderer::FrameParams,
+    renderer::Renderer,
+    scene::Scene,
+    timestep::FixedTimestep,
+    ui::Ui,
 };
 
 /// How long to wait before asking an occluded surface for a frame again.
@@ -68,6 +82,18 @@ pub trait Game {
     /// for interpolating between the last two simulation states.
     fn frame(&self, alpha: f32) -> FrameParams;
 
+    /// The moving meshes to draw: enemies, items, the weapon in hand.
+    /// Called once per rendered frame, after [`Game::frame`] and before
+    /// [`Game::ui`], with an empty `scene`. `alpha` is as for
+    /// [`Game::frame`]. The default draws nothing.
+    fn scene(&self, _scene: &mut Scene, _alpha: f32) {}
+
+    /// True while the game wants a free, visible mouse cursor (a menu is open)
+    /// instead of mouse look. Checked once per frame.
+    fn wants_cursor(&self) -> bool {
+        false
+    }
+
     /// The 2D overlay drawn over the scene: HUD, prompts, menus, fades.
     /// Called once per rendered frame, after [`Game::frame`], with an empty
     /// `ui` sized to the window's current pixel size. `alpha` is as for
@@ -86,7 +112,10 @@ pub fn run<G: Game + 'static>(config: AppConfig, game: G) -> Result<()> {
         timestep: FixedTimestep::new(60.0, 8),
         last_frame: None,
         grabbed: false,
+        menu_cursor: false,
+        focused: true,
         error: None,
+        scene: Scene::new(),
         ui: Ui::default(),
     };
     app.timestep = FixedTimestep::new(app.config.tick_hz, 8);
@@ -120,7 +149,14 @@ struct App<G: Game> {
     timestep: FixedTimestep,
     last_frame: Option<Instant>,
     grabbed: bool,
+    /// The game asked for a free cursor ([`Game::wants_cursor`]) as of the
+    /// last frame.
+    menu_cursor: bool,
+    /// Whether the window has keyboard focus.
+    focused: bool,
     error: Option<anyhow::Error>,
+    /// The moving instances, refilled every frame; kept to reuse its memory.
+    scene: Scene,
     /// The overlay draw list, refilled every frame; kept to reuse its memory.
     ui: Ui,
 }
@@ -198,9 +234,31 @@ impl<G: Game> App<G> {
             let _ = window.set_cursor_grab(CursorGrabMode::None);
             window.set_cursor_visible(true);
             self.grabbed = false;
+            // Button-up events are not passed on while released, so let go now.
+            self.input.release_mouse_buttons();
         }
         // Drop any motion gathered across the transition.
         self.input.take_mouse_delta();
+    }
+
+    /// Applies a change in [`Game::wants_cursor`]. Called once per frame.
+    fn sync_cursor_mode(&mut self) {
+        let wants = self.game.wants_cursor();
+        if wants == self.menu_cursor {
+            return;
+        }
+        self.menu_cursor = wants;
+        if wants {
+            self.set_grab(false);
+        } else {
+            // Whatever the menu was clicked with must not reach the game as a
+            // fresh press or a hold, and motion over the menu is not look.
+            self.input.release_mouse_buttons();
+            self.input.take_mouse_delta();
+            if self.focused {
+                self.set_grab(true);
+            }
+        }
     }
 
     fn resize(&mut self, size: PhysicalSize<u32>) {
@@ -219,6 +277,10 @@ impl<G: Game> App<G> {
         let elapsed = self.last_frame.map_or(0.0, |t| (now - t).as_secs_f64());
         self.last_frame = Some(now);
 
+        if self.state.is_none() {
+            return Ok(());
+        }
+        self.sync_cursor_mode();
         let Some(state) = &mut self.state else {
             return Ok(());
         };
@@ -240,6 +302,8 @@ impl<G: Game> App<G> {
         self.game.sync(&state.gpu, &mut state.renderer);
         let alpha = self.timestep.alpha();
         let frame = self.game.frame(alpha);
+        self.scene.clear();
+        self.game.scene(&mut self.scene, alpha);
         // Sized from the configured surface, so pixels match after a resize.
         let size = (state.config.width, state.config.height);
         self.ui.reset(size.0, size.1);
@@ -276,7 +340,7 @@ impl<G: Game> App<G> {
         let view = texture.texture.create_view(&Default::default());
         state
             .renderer
-            .render_with_ui(&state.gpu, &view, size, &frame, &self.ui);
+            .render_scene(&state.gpu, &view, size, &frame, &self.scene, &self.ui);
         state.window.pre_present_notify();
         state.gpu.queue.present(texture);
         if reconfigure {
@@ -300,16 +364,26 @@ impl<G: Game> ApplicationHandler for App<G> {
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(size) => self.resize(size),
-            WindowEvent::Focused(false) => {
-                self.input.clear();
-                self.set_grab(false);
+            WindowEvent::Focused(focused) => {
+                self.focused = focused;
+                if !focused {
+                    self.input.clear();
+                    self.set_grab(false);
+                }
             }
-            WindowEvent::MouseInput {
-                state: ElementState::Pressed,
-                button: MouseButton::Left,
-                ..
-            } if !self.grabbed => {
-                self.set_grab(true);
+            WindowEvent::CursorMoved { position, .. } => {
+                self.input
+                    .set_cursor_pos(Some(Vec2::new(position.x as f32, position.y as f32)));
+            }
+            WindowEvent::CursorLeft { .. } => self.input.set_cursor_pos(None),
+            WindowEvent::MouseInput { state, button, .. } => {
+                let pressed = state == ElementState::Pressed;
+                match route_button(self.grabbed, self.menu_cursor, button, pressed) {
+                    ButtonRoute::Game(button) => self.input.mouse_button(button, pressed),
+                    // This click only grabs the cursor; the game never sees it.
+                    ButtonRoute::Grab => self.set_grab(true),
+                    ButtonRoute::Ignore => {}
+                }
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 let PhysicalKey::Code(code) = event.physical_key else {
@@ -317,12 +391,17 @@ impl<G: Game> ApplicationHandler for App<G> {
                 };
                 let down = event.state == ElementState::Pressed;
                 if code == KeyCode::Escape && down && !event.repeat {
-                    if self.grabbed {
-                        self.set_grab(false);
-                    } else {
-                        event_loop.exit();
+                    match route_escape(self.grabbed, self.menu_cursor) {
+                        EscapeAction::ToGame => {}
+                        EscapeAction::Release => {
+                            self.set_grab(false);
+                            return;
+                        }
+                        EscapeAction::Quit => {
+                            event_loop.exit();
+                            return;
+                        }
                     }
-                    return;
                 }
                 self.input.key(code, down);
             }
@@ -354,5 +433,112 @@ impl<G: Game> ApplicationHandler for App<G> {
             event_loop.set_control_flow(ControlFlow::Poll);
             state.window.request_redraw();
         }
+    }
+}
+
+/// Where a mouse button event goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ButtonRoute {
+    /// To the game's [`InputState`].
+    Game(input::MouseButton),
+    /// Grab the cursor; the game does not see this click.
+    Grab,
+    Ignore,
+}
+
+/// Mouse buttons reach the game while the cursor is grabbed or a menu has it.
+/// Otherwise (released with Escape or by losing focus) a left press only
+/// grabs the cursor again. Buttons other than left, right and middle are
+/// ignored.
+fn route_button(grabbed: bool, menu: bool, button: MouseButton, pressed: bool) -> ButtonRoute {
+    if grabbed || menu {
+        match button {
+            MouseButton::Left => ButtonRoute::Game(input::MouseButton::Left),
+            MouseButton::Right => ButtonRoute::Game(input::MouseButton::Right),
+            MouseButton::Middle => ButtonRoute::Game(input::MouseButton::Middle),
+            _ => ButtonRoute::Ignore,
+        }
+    } else if pressed && button == MouseButton::Left {
+        ButtonRoute::Grab
+    } else {
+        ButtonRoute::Ignore
+    }
+}
+
+/// What a fresh Escape press does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EscapeAction {
+    /// An ordinary key for the game (a menu is open and may close on it).
+    ToGame,
+    /// Release the grabbed cursor.
+    Release,
+    Quit,
+}
+
+fn route_escape(grabbed: bool, menu: bool) -> EscapeAction {
+    if menu {
+        EscapeAction::ToGame
+    } else if grabbed {
+        EscapeAction::Release
+    } else {
+        EscapeAction::Quit
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn buttons_reach_the_game_when_grabbed_or_in_a_menu() {
+        for (grabbed, menu) in [(true, false), (false, true)] {
+            assert_eq!(
+                route_button(grabbed, menu, MouseButton::Left, true),
+                ButtonRoute::Game(input::MouseButton::Left)
+            );
+            assert_eq!(
+                route_button(grabbed, menu, MouseButton::Right, false),
+                ButtonRoute::Game(input::MouseButton::Right)
+            );
+            assert_eq!(
+                route_button(grabbed, menu, MouseButton::Middle, true),
+                ButtonRoute::Game(input::MouseButton::Middle)
+            );
+            for other in [
+                MouseButton::Back,
+                MouseButton::Forward,
+                MouseButton::Other(7),
+            ] {
+                assert_eq!(
+                    route_button(grabbed, menu, other, true),
+                    ButtonRoute::Ignore
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn regrab_click_is_swallowed() {
+        assert_eq!(
+            route_button(false, false, MouseButton::Left, true),
+            ButtonRoute::Grab
+        );
+        // Its release, and other buttons, go nowhere.
+        assert_eq!(
+            route_button(false, false, MouseButton::Left, false),
+            ButtonRoute::Ignore
+        );
+        assert_eq!(
+            route_button(false, false, MouseButton::Right, true),
+            ButtonRoute::Ignore
+        );
+    }
+
+    #[test]
+    fn escape_in_a_menu_is_an_ordinary_key() {
+        assert_eq!(route_escape(false, true), EscapeAction::ToGame);
+        assert_eq!(route_escape(true, true), EscapeAction::ToGame);
+        assert_eq!(route_escape(true, false), EscapeAction::Release);
+        assert_eq!(route_escape(false, false), EscapeAction::Quit);
     }
 }

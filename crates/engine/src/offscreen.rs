@@ -5,7 +5,9 @@ use std::{sync::mpsc, time::Duration};
 
 use anyhow::{Context, Result, anyhow, ensure};
 
-use crate::{gpu::Gpu, image::Image, renderer::FrameParams, renderer::Renderer, ui::Ui};
+use crate::{
+    gpu::Gpu, image::Image, renderer::FrameParams, renderer::Renderer, scene::Scene, ui::Ui,
+};
 
 /// Colour format used for offscreen frames. sRGB, so the bytes read back are
 /// ready to write to a PNG as they are.
@@ -23,7 +25,7 @@ pub fn render_to_image(
     height: u32,
     frame: &FrameParams,
 ) -> Result<Image> {
-    render_image(gpu, renderer, width, height, frame, None)
+    render_image(gpu, renderer, width, height, frame, None, None)
 }
 
 /// Like [`render_to_image`], with `ui` drawn over the scene. Build `ui` with
@@ -36,7 +38,21 @@ pub fn render_to_image_with_ui(
     frame: &FrameParams,
     ui: &Ui,
 ) -> Result<Image> {
-    render_image(gpu, renderer, width, height, frame, Some(ui))
+    render_image(gpu, renderer, width, height, frame, None, Some(ui))
+}
+
+/// Like [`render_to_image_with_ui`], with the moving instances in `scene`
+/// drawn too (see [`Renderer::render_scene`]).
+pub fn render_to_image_scene(
+    gpu: &Gpu,
+    renderer: &mut Renderer,
+    width: u32,
+    height: u32,
+    frame: &FrameParams,
+    scene: &Scene,
+    ui: &Ui,
+) -> Result<Image> {
+    render_image(gpu, renderer, width, height, frame, Some(scene), Some(ui))
 }
 
 fn render_image(
@@ -45,6 +61,7 @@ fn render_image(
     width: u32,
     height: u32,
     frame: &FrameParams,
+    scene: Option<&Scene>,
     ui: Option<&Ui>,
 ) -> Result<Image> {
     ensure!(width > 0 && height > 0, "image size must be non-zero");
@@ -69,9 +86,12 @@ fn render_image(
         texture_binding_view_dimension: None,
     });
     let view = texture.create_view(&Default::default());
-    match ui {
-        Some(ui) => renderer.render_with_ui(gpu, &view, (width, height), frame, ui),
-        None => renderer.render(gpu, &view, (width, height), frame),
+    match (scene, ui) {
+        (Some(scene), Some(ui)) => {
+            renderer.render_scene(gpu, &view, (width, height), frame, scene, ui)
+        }
+        (None, Some(ui)) => renderer.render_with_ui(gpu, &view, (width, height), frame, ui),
+        _ => renderer.render(gpu, &view, (width, height), frame),
     };
 
     // Rows in a buffer copy must be padded to a fixed alignment.

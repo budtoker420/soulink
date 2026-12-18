@@ -1,8 +1,11 @@
-//! Forward renderer for static, textured, lit meshes, plus a 2D overlay.
+//! Forward renderer for static, textured, lit meshes, moving mesh instances
+//! and a 2D overlay.
 //!
 //! The 3D pipeline: a texture array (one layer per material), one point light,
-//! linear distance fog, a depth buffer. The overlay ([`Ui`]) is drawn after
-//! the meshes in the same pass, without depth testing.
+//! linear distance fog, a depth buffer. A frame draws, in order: the static
+//! world, world instances from the [`Scene`], held instances (after clearing
+//! depth, so they are never hidden by the world), then the overlay ([`Ui`])
+//! without depth testing.
 
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
@@ -13,11 +16,15 @@ use crate::{
     gpu::Gpu,
     image::Image,
     mesh::{MeshData, Vertex},
+    scene::{self, BatchScratch, HELD_FAR, HELD_NEAR, InstanceRaw, MeshId, Scene},
     ui::Ui,
     ui_pass::UiPass,
 };
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+
+/// Smallest instance buffer, in instances, so a few hundred never reallocate.
+const MIN_INSTANCES: usize = 512;
 
 /// Light and fog for one frame. Colours are linear RGB.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -54,8 +61,23 @@ struct Globals {
 
 impl Globals {
     fn new(frame: &FrameParams, aspect: f32) -> Self {
+        Self::with_view_proj(frame, frame.camera.view_proj(aspect))
+    }
+
+    /// Globals for held instances: the same camera, light and fog, but a
+    /// projection with a near plane close enough for a weapon in hand.
+    fn held(frame: &FrameParams, aspect: f32) -> Self {
+        let projection = glam::camera::rh::proj::directx::perspective(
+            frame.camera.fov_y,
+            aspect.max(1e-3),
+            HELD_NEAR,
+            HELD_FAR,
+        );
+        Self::with_view_proj(frame, projection * frame.camera.view())
+    }
+
+    fn with_view_proj(frame: &FrameParams, view_proj: Mat4) -> Self {
         let l = &frame.lighting;
-        let view_proj: Mat4 = frame.camera.view_proj(aspect);
         Self {
             view_proj: view_proj.to_cols_array_2d(),
             camera_pos: frame.camera.position.extend(1.0).to_array(),
@@ -74,6 +96,12 @@ struct GpuMesh {
     index_count: u32,
 }
 
+/// GPU storage for per-instance data, grown as needed and reused across frames.
+struct InstanceBuffer {
+    buffer: wgpu::Buffer,
+    capacity: usize,
+}
+
 struct DepthTarget {
     view: wgpu::TextureView,
     size: (u32, u32),
@@ -83,12 +111,26 @@ struct DepthTarget {
 pub struct Renderer {
     color_format: wgpu::TextureFormat,
     pipeline: wgpu::RenderPipeline,
+    /// Instanced pipelines for ordinary and mirrored (negative determinant)
+    /// transforms; the mirrored one treats clockwise triangles as front faces.
+    instance_pipeline: wgpu::RenderPipeline,
+    instance_pipeline_mirrored: wgpu::RenderPipeline,
     globals_buffer: wgpu::Buffer,
     globals_group: wgpu::BindGroup,
+    held_globals_buffer: wgpu::Buffer,
+    held_globals_group: wgpu::BindGroup,
     material_layout: wgpu::BindGroupLayout,
     material_group: wgpu::BindGroup,
     sampler: wgpu::Sampler,
     meshes: Vec<GpuMesh>,
+    /// Meshes added with [`Renderer::add_mesh`], indexed by [`MeshId`] slot.
+    /// `None` for meshes that were empty or invalid and draw nothing.
+    dynamic_meshes: Vec<Option<GpuMesh>>,
+    /// Generation stamped into ids from [`Renderer::add_mesh`]; changes on
+    /// [`Renderer::clear_dynamic_meshes`] so old ids stop resolving.
+    mesh_generation: u32,
+    instances: Option<InstanceBuffer>,
+    batch_scratch: BatchScratch,
     depth: Option<DepthTarget>,
     ui: UiPass,
 }
@@ -152,6 +194,20 @@ impl Renderer {
                 resource: globals_buffer.as_entire_binding(),
             }],
         });
+        let held_globals_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("held globals"),
+            size: std::mem::size_of::<Globals>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let held_globals_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("held globals group"),
+            layout: &globals_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: held_globals_buffer.as_entire_binding(),
+            }],
+        });
 
         // Nearest-neighbour everywhere for the chunky retro look; mip levels
         // still kick in at a distance to stop the far floor shimmering.
@@ -171,42 +227,64 @@ impl Renderer {
             bind_group_layouts: &[Some(&globals_layout), Some(&material_layout)],
             immediate_size: 0,
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("mesh pipeline"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_main"),
-                compilation_options: Default::default(),
-                buffers: &[Some(Vertex::layout())],
-            },
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                front_face: wgpu::FrontFace::Ccw,
-                cull_mode: Some(wgpu::Face::Back),
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Less),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_main"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: color_format,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+        let mesh_pipeline =
+            |label, entry_point, buffers: &[Option<wgpu::VertexBufferLayout>], front_face| {
+                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some(label),
+                    layout: Some(&pipeline_layout),
+                    vertex: wgpu::VertexState {
+                        module: &shader,
+                        entry_point: Some(entry_point),
+                        compilation_options: Default::default(),
+                        buffers,
+                    },
+                    primitive: wgpu::PrimitiveState {
+                        topology: wgpu::PrimitiveTopology::TriangleList,
+                        front_face,
+                        cull_mode: Some(wgpu::Face::Back),
+                        ..Default::default()
+                    },
+                    depth_stencil: Some(wgpu::DepthStencilState {
+                        format: DEPTH_FORMAT,
+                        depth_write_enabled: Some(true),
+                        depth_compare: Some(wgpu::CompareFunction::Less),
+                        stencil: Default::default(),
+                        bias: Default::default(),
+                    }),
+                    multisample: Default::default(),
+                    fragment: Some(wgpu::FragmentState {
+                        module: &shader,
+                        entry_point: Some("fs_main"),
+                        compilation_options: Default::default(),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format: color_format,
+                            blend: None,
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                    }),
+                    multiview_mask: None,
+                    cache: None,
+                })
+            };
+        let pipeline = mesh_pipeline(
+            "mesh pipeline",
+            "vs_main",
+            &[Some(Vertex::layout())],
+            wgpu::FrontFace::Ccw,
+        );
+        let instanced_buffers = [Some(Vertex::layout()), Some(InstanceRaw::layout())];
+        let instance_pipeline = mesh_pipeline(
+            "instance pipeline",
+            "vs_instanced",
+            &instanced_buffers,
+            wgpu::FrontFace::Ccw,
+        );
+        let instance_pipeline_mirrored = mesh_pipeline(
+            "mirrored instance pipeline",
+            "vs_instanced",
+            &instanced_buffers,
+            wgpu::FrontFace::Cw,
+        );
 
         let white = Image::new(1, 1, [255; 4]);
         let material_group = Self::make_material_group(gpu, &material_layout, &sampler, &[white]);
@@ -215,12 +293,20 @@ impl Renderer {
         Self {
             color_format,
             pipeline,
+            instance_pipeline,
+            instance_pipeline_mirrored,
             globals_buffer,
             globals_group,
+            held_globals_buffer,
+            held_globals_group,
             material_layout,
             material_group,
             sampler,
             meshes: Vec::new(),
+            dynamic_meshes: Vec::new(),
+            mesh_generation: scene::next_generation(),
+            instances: None,
+            batch_scratch: BatchScratch::default(),
             depth: None,
             ui,
         }
@@ -346,6 +432,125 @@ impl Renderer {
         self.meshes.clear();
     }
 
+    /// Uploads a mesh that can be drawn any number of times per frame at any transform.
+    ///
+    /// Vertices are in model space, in the same format as static meshes.
+    /// An empty mesh, or one with an index past the end of its vertices,
+    /// still gets an id, but drawing it draws nothing. A trailing partial
+    /// triangle is ignored.
+    pub fn add_mesh(&mut self, gpu: &Gpu, mesh: &MeshData) -> MeshId {
+        let slot = self.dynamic_meshes.len() as u32;
+        let index_count = mesh.indices.len() / 3 * 3;
+        let indices = &mesh.indices[..index_count];
+        let vertex_count = mesh.vertices.len();
+        let valid = index_count > 0 && indices.iter().all(|&i| (i as usize) < vertex_count);
+        let gpu_mesh = valid.then(|| {
+            let vertices = gpu
+                .device
+                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("dynamic vertices"),
+                    contents: bytemuck::cast_slice(&mesh.vertices),
+                    usage: wgpu::BufferUsages::VERTEX,
+                });
+            let indices = gpu
+                .device
+                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("dynamic indices"),
+                    contents: bytemuck::cast_slice(indices),
+                    usage: wgpu::BufferUsages::INDEX,
+                });
+            GpuMesh {
+                vertices,
+                indices,
+                index_count: index_count as u32,
+            }
+        });
+        self.dynamic_meshes.push(gpu_mesh);
+        MeshId::new(slot, self.mesh_generation)
+    }
+
+    /// Forgets every mesh added with add_mesh; old MeshIds become invalid and drawing one is ignored, not a panic.
+    pub fn clear_dynamic_meshes(&mut self) {
+        self.dynamic_meshes.clear();
+        self.mesh_generation = scene::next_generation();
+    }
+
+    /// The drawable mesh slot `id` refers to, if it is current and not empty.
+    fn resolve_mesh(&self, id: MeshId) -> Option<u32> {
+        if id.generation() != self.mesh_generation {
+            return None;
+        }
+        self.dynamic_meshes
+            .get(id.slot() as usize)
+            .and_then(Option::as_ref)
+            .map(|_| id.slot())
+    }
+
+    /// Builds this frame's instance batches from `scene` and uploads them.
+    /// Returns false if there is nothing to draw.
+    fn prepare_instances(&mut self, gpu: &Gpu, scene: &Scene, frame: &FrameParams) -> bool {
+        let mut scratch = std::mem::take(&mut self.batch_scratch);
+        let view_to_world = frame.camera.view().inverse();
+        scene::build_batches(
+            scene,
+            |id| self.resolve_mesh(id),
+            view_to_world,
+            &mut scratch,
+        );
+        let count = scratch.instances.len();
+        if count > 0 {
+            if self.instances.as_ref().is_none_or(|b| b.capacity < count) {
+                let capacity = count.next_power_of_two().max(MIN_INSTANCES);
+                let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("instances"),
+                    size: (capacity * std::mem::size_of::<InstanceRaw>()) as u64,
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                self.instances = Some(InstanceBuffer { buffer, capacity });
+            }
+            let buffer = &self.instances.as_ref().expect("buffer just ensured").buffer;
+            gpu.queue
+                .write_buffer(buffer, 0, bytemuck::cast_slice(&scratch.instances));
+        }
+        self.batch_scratch = scratch;
+        count > 0
+    }
+
+    /// Records the prepared batches with `held` set as given.
+    fn draw_instances(&self, pass: &mut wgpu::RenderPass<'_>, held: bool) {
+        let Some(instances) = &self.instances else {
+            return;
+        };
+        let globals = if held {
+            &self.held_globals_group
+        } else {
+            &self.globals_group
+        };
+        let mut bound: Option<bool> = None;
+        for batch in self.batch_scratch.batches.iter().filter(|b| b.held == held) {
+            let Some(Some(mesh)) = self.dynamic_meshes.get(batch.mesh_slot as usize) else {
+                continue;
+            };
+            if bound != Some(batch.mirrored) {
+                pass.set_pipeline(if batch.mirrored {
+                    &self.instance_pipeline_mirrored
+                } else {
+                    &self.instance_pipeline
+                });
+                if bound.is_none() {
+                    pass.set_bind_group(0, globals, &[]);
+                    pass.set_bind_group(1, &self.material_group, &[]);
+                    pass.set_vertex_buffer(1, instances.buffer.slice(..));
+                }
+                bound = Some(batch.mirrored);
+            }
+            pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+            pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..mesh.index_count, 0, batch.instances.clone());
+        }
+    }
+
     fn depth_view(&mut self, gpu: &Gpu, size: (u32, u32)) -> &wgpu::TextureView {
         if self.depth.as_ref().is_none_or(|d| d.size != size) {
             let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
@@ -378,7 +583,7 @@ impl Renderer {
         size: (u32, u32),
         frame: &FrameParams,
     ) -> Option<wgpu::SubmissionIndex> {
-        self.render_frame(gpu, target, size, frame, None)
+        self.render_frame(gpu, target, size, frame, None, None)
     }
 
     /// Like [`Renderer::render`], then draws `ui` over the scene in the same
@@ -393,7 +598,24 @@ impl Renderer {
         frame: &FrameParams,
         ui: &Ui,
     ) -> Option<wgpu::SubmissionIndex> {
-        self.render_frame(gpu, target, size, frame, Some(ui))
+        self.render_frame(gpu, target, size, frame, None, Some(ui))
+    }
+
+    /// As render_with_ui, plus the scene.
+    ///
+    /// Order: static world, world instances, held instances (over the world,
+    /// sorted only against each other), then `ui`. An empty `scene` costs
+    /// nothing and gives exactly the frame [`Renderer::render_with_ui`] would.
+    pub fn render_scene(
+        &mut self,
+        gpu: &Gpu,
+        target: &wgpu::TextureView,
+        size: (u32, u32),
+        frame: &FrameParams,
+        scene: &Scene,
+        ui: &Ui,
+    ) -> Option<wgpu::SubmissionIndex> {
+        self.render_frame(gpu, target, size, frame, Some(scene), Some(ui))
     }
 
     fn render_frame(
@@ -402,9 +624,13 @@ impl Renderer {
         target: &wgpu::TextureView,
         size: (u32, u32),
         frame: &FrameParams,
+        scene: Option<&Scene>,
         ui: Option<&Ui>,
     ) -> Option<wgpu::SubmissionIndex> {
         let ui = ui.filter(|ui| !ui.is_empty());
+        let scene = scene.filter(|s| !s.is_empty());
+        let has_instances = scene.is_some_and(|s| self.prepare_instances(gpu, s, frame));
+        let has_held = has_instances && self.batch_scratch.batches.iter().any(|b| b.held);
         if let Some(ui) = ui {
             self.ui.prepare(gpu, ui, size);
         }
@@ -414,6 +640,13 @@ impl Renderer {
             0,
             bytemuck::bytes_of(&Globals::new(frame, aspect)),
         );
+        if has_held {
+            gpu.queue.write_buffer(
+                &self.held_globals_buffer,
+                0,
+                bytemuck::bytes_of(&Globals::held(frame, aspect)),
+            );
+        }
 
         let fog = frame.lighting.fog_color;
         let clear = wgpu::Color {
@@ -458,6 +691,39 @@ impl Renderer {
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..mesh.index_count, 0, 0..1);
             }
+            if has_instances {
+                self.draw_instances(&mut pass, false);
+            }
+            if ui.is_some() && !has_held {
+                self.ui.draw(&mut pass, &self.material_group);
+            }
+        }
+        if has_held {
+            // A second pass over the same target with depth cleared: held
+            // meshes depth-test only against each other, never the world.
+            let depth_view = self.depth_view(gpu, size).clone();
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("held pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: target,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &depth_view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Discard,
+                    }),
+                    stencil_ops: None,
+                }),
+                ..Default::default()
+            });
+            self.draw_instances(&mut pass, true);
             if ui.is_some() {
                 self.ui.draw(&mut pass, &self.material_group);
             }

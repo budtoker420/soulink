@@ -50,6 +50,34 @@ fn vs_main(v: VsIn) -> VsOut {
     return o;
 }
 
+// Moving instances: the same vertex format plus a per-instance model matrix,
+// normal matrix and tint. The fragment stage is shared with static meshes, so
+// lighting and fog match exactly.
+struct InstIn {
+    @location(5) m0: vec4<f32>,
+    @location(6) m1: vec4<f32>,
+    @location(7) m2: vec4<f32>,
+    @location(8) m3: vec4<f32>,
+    @location(9) n0: vec3<f32>,
+    @location(10) n1: vec3<f32>,
+    @location(11) n2: vec3<f32>,
+    @location(12) tint: vec3<f32>,
+};
+
+@vertex
+fn vs_instanced(v: VsIn, inst: InstIn) -> VsOut {
+    let model = mat4x4<f32>(inst.m0, inst.m1, inst.m2, inst.m3);
+    let world = (model * vec4<f32>(v.position, 1.0)).xyz;
+    var o: VsOut;
+    o.clip = g.view_proj * vec4<f32>(world, 1.0);
+    o.world = world;
+    o.normal = mat3x3<f32>(inst.n0, inst.n1, inst.n2) * v.normal;
+    o.uv = v.uv;
+    o.tint = v.tint * inst.tint;
+    o.layer = v.layer;
+    return o;
+}
+
 @fragment
 fn fs_main(i: VsOut) -> @location(0) vec4<f32> {
     let albedo = textureSample(tex, samp, i.uv, i.layer).rgb * i.tint;

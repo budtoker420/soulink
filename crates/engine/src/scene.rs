@@ -1,0 +1,468 @@
+//! Moving mesh instances: enemies, chests, the weapon in the player's hand.
+//!
+//! The game uploads a mesh once with [`Renderer::add_mesh`](crate::Renderer::add_mesh)
+//! and gets a [`MeshId`]; every frame it fills a [`Scene`] with the instances
+//! to draw. The renderer groups instances by mesh and draws each group with
+//! one instanced draw call.
+//!
+//! Supported transforms: any finite affine transform (rotation, translation,
+//! uniform or non-uniform scale, shear, mirroring). Normals use the
+//! inverse-transpose, so they stay correct under non-uniform scale, and
+//! mirrored transforms are drawn with the opposite winding so they are not
+//! inside-out. Projective transforms (a bottom row other than 0, 0, 0, 1) are
+//! not supported: they are drawn as if the bottom row were 0, 0, 0, 1.
+
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use bytemuck::{Pod, Zeroable};
+use glam::{Mat3, Mat4, Vec3};
+
+/// Largest tint channel accepted. Tints above 1 brighten (a hit flash, say);
+/// anything beyond this is clamped to it.
+pub const MAX_TINT: f32 = 8.0;
+
+/// A mesh uploaded with [`Renderer::add_mesh`](crate::Renderer::add_mesh).
+///
+/// Ids stay valid until [`Renderer::clear_dynamic_meshes`](crate::Renderer::clear_dynamic_meshes)
+/// is called or the renderer is dropped; drawing a stale id, or one from a
+/// different renderer, draws nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct MeshId(u32, u32);
+
+impl MeshId {
+    /// An id that never refers to a mesh, for "nothing loaded yet" slots.
+    pub const INVALID: MeshId = MeshId(u32::MAX, 0);
+
+    pub(crate) fn new(slot: u32, generation: u32) -> Self {
+        Self(slot, generation)
+    }
+
+    pub(crate) fn slot(self) -> u32 {
+        self.0
+    }
+
+    pub(crate) fn generation(self) -> u32 {
+        self.1
+    }
+}
+
+/// Hands out mesh-id generations unique across every renderer in the
+/// process, so an id from one renderer (or from before a clear) never
+/// matches another. Zero is never handed out.
+pub(crate) fn next_generation() -> u32 {
+    static NEXT: AtomicU32 = AtomicU32::new(1);
+    loop {
+        let g = NEXT.fetch_add(1, Ordering::Relaxed);
+        if g != 0 {
+            return g;
+        }
+    }
+}
+
+/// One instance in a [`Scene`], as accepted (tint already clamped).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Instance {
+    pub mesh: MeshId,
+    /// Model to world, or model to view space if `held`.
+    pub transform: Mat4,
+    pub tint: Vec3,
+    /// Added with [`Scene::draw_held`]: fixed to the camera.
+    pub held: bool,
+}
+
+/// The moving things to draw this frame. Filled by the game every frame.
+///
+/// Instances with a non-finite transform or a NaN tint are dropped when
+/// added; tint channels are clamped to `0..=MAX_TINT`.
+#[derive(Debug, Clone, Default)]
+pub struct Scene {
+    instances: Vec<Instance>,
+}
+
+impl Scene {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Removes every instance, keeping the memory for the next frame.
+    pub fn clear(&mut self) {
+        self.instances.clear();
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.instances.is_empty()
+    }
+
+    /// Number of instances accepted so far (world and held together).
+    pub fn len(&self) -> usize {
+        self.instances.len()
+    }
+
+    /// Draw `mesh` in the world with `transform` (model to world), its colours multiplied by `tint`.
+    pub fn draw(&mut self, mesh: MeshId, transform: Mat4, tint: Vec3) {
+        self.push(mesh, transform, tint, false);
+    }
+
+    /// Draw `mesh` fixed to the camera: `transform` is model to VIEW space
+    /// (camera at the origin looking down -Z, +X right, +Y up). Drawn after
+    /// the world and never hidden by it, so a held weapon cannot poke into walls.
+    ///
+    /// Held meshes are lit by the same light and fog as the world (the light
+    /// stays where it is in the world, so turning moves the shading across
+    /// the weapon). They use a near plane of [`HELD_NEAR`] and are clipped
+    /// beyond [`HELD_FAR`].
+    pub fn draw_held(&mut self, mesh: MeshId, transform: Mat4, tint: Vec3) {
+        self.push(mesh, transform, tint, true);
+    }
+
+    fn push(&mut self, mesh: MeshId, transform: Mat4, tint: Vec3, held: bool) {
+        if !transform.is_finite() || tint.is_nan() {
+            return;
+        }
+        self.instances.push(Instance {
+            mesh,
+            transform,
+            tint: tint.clamp(Vec3::ZERO, Vec3::splat(MAX_TINT)),
+            held,
+        });
+    }
+
+    /// Every accepted instance, in the order added.
+    pub fn instances(&self) -> &[Instance] {
+        &self.instances
+    }
+}
+
+/// Near plane of the projection held meshes are drawn with, in units in
+/// front of the eye.
+pub const HELD_NEAR: f32 = 0.01;
+/// Far plane for held meshes.
+pub const HELD_FAR: f32 = 16.0;
+
+/// Per-instance data as the vertex shader reads it.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
+pub(crate) struct InstanceRaw {
+    /// Model to world, column-major.
+    pub model: [[f32; 4]; 4],
+    /// Normal matrix columns (inverse-transpose of the model's 3x3, up to a
+    /// positive scale; the shader normalises).
+    pub normal: [[f32; 3]; 3],
+    pub tint: [f32; 3],
+}
+
+impl InstanceRaw {
+    pub const ATTRIBUTES: [wgpu::VertexAttribute; 8] = wgpu::vertex_attr_array![
+        5 => Float32x4,
+        6 => Float32x4,
+        7 => Float32x4,
+        8 => Float32x4,
+        9 => Float32x3,
+        10 => Float32x3,
+        11 => Float32x3,
+        12 => Float32x3,
+    ];
+
+    pub fn layout() -> wgpu::VertexBufferLayout<'static> {
+        wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<InstanceRaw>() as wgpu::BufferAddress,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &Self::ATTRIBUTES,
+        }
+    }
+}
+
+/// Matrix for transforming normals by `model`: the cofactor matrix of its
+/// upper 3x3 (the inverse-transpose times the determinant), with the sign
+/// fixed so normals keep pointing outwards under mirroring and rescaled so
+/// its largest entry is 1. Unlike the plain inverse-transpose it is defined
+/// for singular matrices too. Also returns whether `model` mirrors (negative
+/// determinant), which flips triangle winding.
+pub(crate) fn normal_matrix(model: &Mat4) -> (Mat3, bool) {
+    let m = Mat3::from_mat4(*model);
+    let (a, b, c) = (m.x_axis, m.y_axis, m.z_axis);
+    let cof = Mat3::from_cols(b.cross(c), c.cross(a), a.cross(b));
+    let det = a.dot(b.cross(c));
+    let mirrored = det < 0.0;
+    let sign = if mirrored { -1.0 } else { 1.0 };
+    let largest = cof
+        .to_cols_array()
+        .iter()
+        .fold(0.0f32, |acc, v| acc.max(v.abs()));
+    let scale = if largest > 0.0 && largest.is_finite() {
+        sign / largest
+    } else {
+        sign
+    };
+    (cof * scale, mirrored)
+}
+
+/// One instanced draw: `mesh_slot` drawn for `instances` (a range into the
+/// instance buffer).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Batch {
+    pub mesh_slot: u32,
+    pub held: bool,
+    pub mirrored: bool,
+    pub instances: std::ops::Range<u32>,
+}
+
+/// Reusable memory for [`build_batches`].
+#[derive(Debug, Default)]
+pub(crate) struct BatchScratch {
+    sorted: Vec<((bool, bool, u32, u32), InstanceRaw)>,
+    pub instances: Vec<InstanceRaw>,
+    pub batches: Vec<Batch>,
+}
+
+/// Turns `scene` into instance data and draw batches, world batches first,
+/// then held ones. `resolve` maps an id to a drawable mesh slot, or `None`
+/// for stale or empty meshes (those instances are dropped). `view_to_world`
+/// places held instances in the world (the inverse of the camera's view).
+/// Within a batch, instances keep the order they were added in.
+pub(crate) fn build_batches(
+    scene: &Scene,
+    resolve: impl Fn(MeshId) -> Option<u32>,
+    view_to_world: Mat4,
+    scratch: &mut BatchScratch,
+) {
+    scratch.sorted.clear();
+    scratch.instances.clear();
+    scratch.batches.clear();
+    for (seq, item) in scene.instances().iter().enumerate() {
+        let Some(slot) = resolve(item.mesh) else {
+            continue;
+        };
+        let model = if item.held {
+            view_to_world * item.transform
+        } else {
+            item.transform
+        };
+        if !model.is_finite() {
+            continue;
+        }
+        let (normal, mirrored) = normal_matrix(&model);
+        if !normal.is_finite() {
+            continue;
+        }
+        let raw = InstanceRaw {
+            model: model.to_cols_array_2d(),
+            normal: normal.to_cols_array_2d(),
+            tint: item.tint.to_array(),
+        };
+        scratch
+            .sorted
+            .push(((item.held, mirrored, slot, seq as u32), raw));
+    }
+    scratch.sorted.sort_unstable_by_key(|(key, _)| *key);
+
+    for (i, &((held, mirrored, slot, _), raw)) in scratch.sorted.iter().enumerate() {
+        let i = i as u32;
+        scratch.instances.push(raw);
+        match scratch.batches.last_mut() {
+            Some(b) if b.held == held && b.mirrored == mirrored && b.mesh_slot == slot => {
+                b.instances.end = i + 1;
+            }
+            _ => scratch.batches.push(Batch {
+                mesh_slot: slot,
+                held,
+                mirrored,
+                instances: i..i + 1,
+            }),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glam::{Quat, Vec4};
+
+    const ID_A: MeshId = MeshId(0, 7);
+    const ID_B: MeshId = MeshId(1, 7);
+
+    fn resolve_gen7(id: MeshId) -> Option<u32> {
+        (id.generation() == 7 && id.slot() < 2).then_some(id.slot())
+    }
+
+    #[test]
+    fn scene_bookkeeping() {
+        let mut s = Scene::new();
+        assert!(s.is_empty());
+        s.draw(ID_A, Mat4::IDENTITY, Vec3::ONE);
+        s.draw_held(ID_B, Mat4::IDENTITY, Vec3::ONE);
+        assert_eq!(s.len(), 2);
+        assert!(!s.is_empty());
+        assert!(!s.instances()[0].held);
+        assert!(s.instances()[1].held);
+        s.clear();
+        assert!(s.is_empty());
+        assert_eq!(s.len(), 0);
+    }
+
+    #[test]
+    fn non_finite_transforms_and_nan_tints_are_skipped() {
+        let mut s = Scene::new();
+        let mut bad = Mat4::IDENTITY;
+        bad.w_axis.x = f32::NAN;
+        s.draw(ID_A, bad, Vec3::ONE);
+        bad.w_axis.x = f32::INFINITY;
+        s.draw_held(ID_A, bad, Vec3::ONE);
+        s.draw(ID_A, Mat4::IDENTITY, Vec3::new(1.0, f32::NAN, 1.0));
+        assert!(s.is_empty());
+    }
+
+    #[test]
+    fn tints_are_clamped() {
+        let mut s = Scene::new();
+        s.draw(ID_A, Mat4::IDENTITY, Vec3::new(-1.0, 2.0, f32::INFINITY));
+        assert_eq!(s.instances()[0].tint, Vec3::new(0.0, 2.0, MAX_TINT));
+    }
+
+    #[test]
+    fn invalid_id_never_resolves() {
+        assert_ne!(MeshId::INVALID, ID_A);
+        assert_eq!(MeshId::INVALID.generation(), 0);
+        let a = next_generation();
+        let b = next_generation();
+        assert!(a != 0 && b != 0 && a != b);
+    }
+
+    #[test]
+    fn normal_matrix_of_rotation_is_the_rotation() {
+        let q = Quat::from_euler(glam::EulerRot::YXZ, 0.7, -0.3, 1.1);
+        let m = Mat4::from_rotation_translation(q, Vec3::new(3.0, -2.0, 5.0));
+        let (n, mirrored) = normal_matrix(&m);
+        assert!(!mirrored);
+        let want = Mat3::from_quat(q);
+        // Same up to a positive scale: compare normalised images of an axis.
+        for v in [Vec3::X, Vec3::Y, Vec3::Z, Vec3::new(1.0, 2.0, -3.0)] {
+            assert!(((n * v).normalize() - (want * v).normalize()).length() < 1e-5);
+        }
+    }
+
+    #[test]
+    fn normal_matrix_handles_non_uniform_scale() {
+        // Squash a 45-degree slope: the normal must stay perpendicular to the
+        // transformed surface.
+        let m = Mat4::from_scale(Vec3::new(4.0, 1.0, 1.0));
+        let (n, _) = normal_matrix(&m);
+        let tangent = Vec3::new(1.0, -1.0, 0.0);
+        let normal = Vec3::new(1.0, 1.0, 0.0);
+        let t = Mat3::from_mat4(m) * tangent;
+        let nn = n * normal;
+        assert!(t.dot(nn).abs() < 1e-5, "normal not perpendicular");
+        assert!(nn.x > 0.0 && nn.y > 0.0);
+    }
+
+    #[test]
+    fn normal_matrix_mirroring_keeps_normals_outward() {
+        let m = Mat4::from_scale(Vec3::new(-2.0, 2.0, 2.0));
+        let (n, mirrored) = normal_matrix(&m);
+        assert!(mirrored);
+        // The +X face of a box ends up on the -X side; its normal must too.
+        assert!((n * Vec3::X).x < 0.0);
+        assert!((n * Vec3::Y).y > 0.0);
+    }
+
+    #[test]
+    fn normal_matrix_of_tiny_and_zero_scale_is_finite() {
+        let (n, _) = normal_matrix(&Mat4::from_scale(Vec3::splat(1e-4)));
+        assert!(n.is_finite());
+        assert!(((n * Vec3::Y).normalize() - Vec3::Y).length() < 1e-5);
+        let (z, mirrored) = normal_matrix(&Mat4::from_scale(Vec3::ZERO));
+        assert!(z.is_finite() && !mirrored);
+    }
+
+    #[test]
+    fn batches_group_by_mesh_with_world_before_held() {
+        let mut s = Scene::new();
+        let at = |x: f32| Mat4::from_translation(Vec3::new(x, 0.0, 0.0));
+        s.draw_held(ID_A, at(9.0), Vec3::ONE);
+        s.draw(ID_B, at(1.0), Vec3::ONE);
+        s.draw(ID_A, at(2.0), Vec3::ONE);
+        s.draw(ID_B, at(3.0), Vec3::ONE);
+        s.draw(ID_A, at(4.0), Vec3::ONE);
+        let mut out = BatchScratch::default();
+        build_batches(&s, resolve_gen7, Mat4::IDENTITY, &mut out);
+        let summary: Vec<_> = out
+            .batches
+            .iter()
+            .map(|b| (b.mesh_slot, b.held, b.instances.clone()))
+            .collect();
+        assert_eq!(
+            summary,
+            vec![(0, false, 0..2), (1, false, 2..4), (0, true, 4..5)]
+        );
+        // Order within a batch is the order of drawing.
+        let xs: Vec<f32> = out.instances.iter().map(|r| r.model[3][0]).collect();
+        assert_eq!(xs, vec![2.0, 4.0, 1.0, 3.0, 9.0]);
+    }
+
+    #[test]
+    fn stale_ids_are_dropped() {
+        let mut s = Scene::new();
+        s.draw(MeshId(0, 6), Mat4::IDENTITY, Vec3::ONE);
+        s.draw(MeshId(5, 7), Mat4::IDENTITY, Vec3::ONE);
+        s.draw(MeshId::INVALID, Mat4::IDENTITY, Vec3::ONE);
+        s.draw(ID_B, Mat4::IDENTITY, Vec3::ONE);
+        let mut out = BatchScratch::default();
+        build_batches(&s, resolve_gen7, Mat4::IDENTITY, &mut out);
+        assert_eq!(out.instances.len(), 1);
+        assert_eq!(out.batches.len(), 1);
+        assert_eq!(out.batches[0].mesh_slot, 1);
+    }
+
+    #[test]
+    fn mirrored_instances_get_their_own_batch() {
+        let mut s = Scene::new();
+        s.draw(ID_A, Mat4::IDENTITY, Vec3::ONE);
+        s.draw(ID_A, Mat4::from_scale(Vec3::new(-1.0, 1.0, 1.0)), Vec3::ONE);
+        s.draw(ID_A, Mat4::IDENTITY, Vec3::ONE);
+        let mut out = BatchScratch::default();
+        build_batches(&s, resolve_gen7, Mat4::IDENTITY, &mut out);
+        assert_eq!(out.batches.len(), 2);
+        assert!(!out.batches[0].mirrored && out.batches[0].instances == (0..2));
+        assert!(out.batches[1].mirrored && out.batches[1].instances == (2..3));
+    }
+
+    #[test]
+    fn held_instances_are_placed_by_the_camera() {
+        let cam = crate::Camera {
+            position: Vec3::new(10.0, 1.0, 4.0),
+            yaw: 90f32.to_radians(),
+            ..Default::default()
+        };
+        let mut s = Scene::new();
+        // Half a unit straight ahead in view space.
+        s.draw_held(
+            ID_A,
+            Mat4::from_translation(Vec3::new(0.0, 0.0, -0.5)),
+            Vec3::ONE,
+        );
+        let mut out = BatchScratch::default();
+        build_batches(&s, resolve_gen7, cam.view().inverse(), &mut out);
+        let p = Mat4::from_cols_array_2d(&out.instances[0].model) * Vec4::W;
+        // Yaw 90 degrees looks east (+X).
+        assert!((p.truncate() - Vec3::new(10.5, 1.0, 4.0)).length() < 1e-5);
+    }
+
+    #[test]
+    fn rebuilding_reuses_and_resets_scratch() {
+        let mut s = Scene::new();
+        s.draw(ID_A, Mat4::IDENTITY, Vec3::ONE);
+        let mut out = BatchScratch::default();
+        build_batches(&s, resolve_gen7, Mat4::IDENTITY, &mut out);
+        build_batches(&s, resolve_gen7, Mat4::IDENTITY, &mut out);
+        assert_eq!(out.instances.len(), 1);
+        assert_eq!(out.batches.len(), 1);
+        s.clear();
+        build_batches(&s, resolve_gen7, Mat4::IDENTITY, &mut out);
+        assert!(out.instances.is_empty() && out.batches.is_empty());
+    }
+
+    #[test]
+    fn instance_layout_matches_struct() {
+        assert_eq!(std::mem::size_of::<InstanceRaw>(), 112);
+    }
+}
