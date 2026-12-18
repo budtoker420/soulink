@@ -129,10 +129,15 @@ fn run(opts: &Options) -> Result<()> {
 
 /// Renders one model on a bare stage to the screenshot path.
 fn model_screenshot(name: &str, opts: &Options) -> Result<()> {
-    let model = models::Model::from_name(name).with_context(|| {
+    // "skeleton-elite" pictures the elite version of the skeleton.
+    let (base, elite) = match name.strip_suffix("-elite") {
+        Some(base) => (base, true),
+        None => (name, false),
+    };
+    let model = models::Model::from_name(base).with_context(|| {
         let names: Vec<_> = models::Model::ALL.iter().map(|m| m.name()).collect();
         format!(
-            "--model: unknown model {name:?} (one of: {})",
+            "--model: unknown model {name:?} (one of: {}, or a creature's name with -elite)",
             names.join(", ")
         )
     })?;
@@ -140,7 +145,7 @@ fn model_screenshot(name: &str, opts: &Options) -> Result<()> {
         .screenshot
         .as_ref()
         .context("--model needs --screenshot <file.png>")?;
-    let (mesh, frame) = preview::stage(model, opts.yaw_degrees.unwrap_or(0.0));
+    let (mesh, frame) = preview::stage(model, elite, opts.yaw_degrees.unwrap_or(0.0));
     let gpu = Gpu::new(Gpu::new_instance(), None)?;
     let mut renderer = Renderer::new(&gpu, offscreen::OFFSCREEN_FORMAT);
     renderer.set_texture_layers(&gpu, &textures::all());

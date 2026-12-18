@@ -24,7 +24,8 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
   --inventory           with --screenshot: picture the inventory screen open
   --swing <0..1>        with --screenshot: picture the sword this far through a swing
   --model <name>        with --screenshot: picture one model on a bare stage
-                        (skeleton, ghoul, brute, lord, chest, sword); --yaw
+                        (skeleton, ghoul, brute, lord, chest, sword, ...;
+                        skeleton-elite, ghoul-elite for elites); --yaw
                         then turns the model instead of the player
   -h, --help            show this help";
 

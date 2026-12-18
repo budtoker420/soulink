@@ -43,8 +43,9 @@ pub fn held_model(kind: WeaponKind) -> Model {
 
 /// How much bigger an elite stands than its ordinary kind.
 const ELITE_SCALE: f32 = 1.15;
-/// An elite's cold cast, against the warm torch.
-const ELITE_TINT: Vec3 = Vec3::new(0.62, 0.74, 1.0);
+/// An elite is told apart by its size and the gear it wears (see
+/// [`models::build_elite`]), not by a recolour: this only darkens it a shade.
+const ELITE_TINT: Vec3 = Vec3::new(0.88, 0.86, 0.84);
 /// The flash of something that has just been hit.
 const HURT_TINT: Vec3 = Vec3::new(1.0, 0.3, 0.3);
 
@@ -52,6 +53,8 @@ const HURT_TINT: Vec3 = Vec3::new(1.0, 0.3, 0.3);
 #[derive(Debug, Clone)]
 pub struct ModelSet {
     ids: [MeshId; Model::ALL.len()],
+    /// Each model's elite version, where its elites wear more.
+    elite_ids: [Option<MeshId>; Model::ALL.len()],
 }
 
 impl ModelSet {
@@ -60,15 +63,27 @@ impl ModelSet {
         renderer.clear_dynamic_meshes();
         Self {
             ids: Model::ALL.map(|m| renderer.add_mesh(gpu, &models::build(m))),
+            elite_ids: Model::ALL
+                .map(|m| models::build_elite(m).map(|mesh| renderer.add_mesh(gpu, &mesh))),
         }
     }
 
-    pub fn id(&self, model: Model) -> MeshId {
-        let index = Model::ALL
+    fn index(model: Model) -> usize {
+        Model::ALL
             .iter()
             .position(|&m| m == model)
-            .expect("every model is listed in Model::ALL");
-        self.ids[index]
+            .expect("every model is listed in Model::ALL")
+    }
+
+    pub fn id(&self, model: Model) -> MeshId {
+        self.ids[Self::index(model)]
+    }
+
+    /// The mesh an elite of `model`'s kind is drawn with: its own if it has
+    /// one, else the ordinary model.
+    pub fn elite_id(&self, model: Model) -> MeshId {
+        let index = Self::index(model);
+        self.elite_ids[index].unwrap_or(self.ids[index])
     }
 }
 
@@ -314,7 +329,13 @@ pub fn draw(
 ) {
     for enemy in &combat.enemies {
         let (transform, tint) = enemy_pose(enemy, alpha, time);
-        scene.draw(models.id(model_of(enemy.kind)), transform, tint);
+        let model = model_of(enemy.kind);
+        let mesh = if enemy.elite {
+            models.elite_id(model)
+        } else {
+            models.id(model)
+        };
+        scene.draw(mesh, transform, tint);
     }
     for &chest in &combat.chests {
         // Chests face out of their corner well enough turned a fixed way

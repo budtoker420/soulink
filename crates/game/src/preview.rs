@@ -12,9 +12,10 @@ use crate::{
     torches, world,
 };
 
-/// The model on a patch of floor in front of a wall, turned `spin_degrees`
-/// to its right, and a camera at the player's eye height facing its front.
-pub fn stage(model: Model, spin_degrees: f32) -> (MeshData, FrameParams) {
+/// The model (its elite version if `elite` and it has one) on a patch of
+/// floor in front of a wall, turned `spin_degrees` to its right, and a
+/// camera at the player's eye height facing its front.
+pub fn stage(model: Model, elite: bool, spin_degrees: f32) -> (MeshData, FrameParams) {
     let mut mesh = MeshData::default();
     // The bolt is shown unlit (see below), so its set is darkened to the
     // dim stone it would be seen against.
@@ -87,7 +88,10 @@ pub fn stage(model: Model, spin_degrees: f32) -> (MeshData, FrameParams) {
         Model::Flame => (0.5, true),
         _ => (1.8, false),
     };
-    let model_mesh = models::build(model);
+    let model_mesh = elite
+        .then(|| models::build_elite(model))
+        .flatten()
+        .unwrap_or_else(|| models::build(model));
     let lift = if floating {
         let (low, high) = model_mesh
             .vertices
@@ -170,9 +174,13 @@ mod tests {
     #[test]
     fn stage_holds_the_set_and_the_model() {
         for m in Model::ALL {
-            let (mesh, frame) = stage(m, 30.0);
+            let (mesh, frame) = stage(m, false, 30.0);
             let set_quads = 16 + 4;
             assert_eq!(mesh.quad_count(), set_quads + models::build(m).quad_count());
+            if let Some(elite) = models::build_elite(m) {
+                let (mesh, _) = stage(m, true, 30.0);
+                assert_eq!(mesh.quad_count(), set_quads + elite.quad_count());
+            }
             let n = mesh.vertices.len() as u32;
             assert!(mesh.indices.iter().all(|&i| i < n));
             // The camera looks towards the model at the origin.

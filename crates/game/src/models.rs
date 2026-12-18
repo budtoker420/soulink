@@ -219,6 +219,21 @@ pub fn build(model: Model) -> MeshData {
     art.mesh
 }
 
+/// The mesh for an elite of `model`'s kind, if its elites wear more than
+/// the ordinary model: the same body plus gear that marks the rank in
+/// silhouette (a helm, a pauldron, horns) and in one accent colour.
+pub fn build_elite(model: Model) -> Option<MeshData> {
+    let gear: fn(&mut Art) = match model {
+        Model::Skeleton => skeleton_elite_gear,
+        Model::Ghoul => ghoul_elite_gear,
+        _ => return None,
+    };
+    let mut art = Art::new(DENSITY);
+    art.mesh = build(model);
+    gear(&mut art);
+    Some(art.mesh)
+}
+
 // ---------------------------------------------------------------------------
 // The modelling kit.
 
@@ -746,6 +761,9 @@ fn front_poly(art: &mut Art, z: f32, corners: &[(f32, f32)], m: Mat) {
 const SOCKET: Mat = Mat::new(layer::PLAIN, 0.016, 0.016, 0.022);
 /// Rank cloth: dull blood red, the accent of elites and the boss.
 const BLOOD_CLOTH: Mat = Mat::new(layer::CLOTH, 0.4, 0.06, 0.045);
+/// Old rust-dark iron on undead gear.
+const RUSTED: Mat = Mat::new(layer::IRON, 0.78, 0.66, 0.56);
+
 const SWORD_STEEL: Mat = Mat::new(layer::STEEL, 0.8, 0.83, 0.92);
 const SWORD_GUARD: Mat = Mat::new(layer::STEEL, 0.4, 0.37, 0.35);
 const SWORD_GRIP: Mat = Mat::new(layer::LEATHER, 0.78, 0.7, 0.62);
@@ -1222,6 +1240,127 @@ fn ghoul_head(art: &mut Art, skin: Mat, dark_skin: Mat, tooth: Mat, maw: Mat, ey
             dark_skin,
         );
     });
+}
+
+/// What an elite skeleton wears over its bones: a rusted crested helm, one
+/// heavy pauldron, and rank cloth in dull blood red (a sash and a tabard).
+fn skeleton_elite_gear(art: &mut Art) {
+    art.scaled(SKULL_PIVOT, SKULL_SCALE, |art| {
+        // The helm sits on the cranium down to the brow, as modelled.
+        let dome = Affine3A::from_scale_rotation_translation(
+            Vec3::new(1.0, 1.0, 1.12),
+            Quat::IDENTITY,
+            Vec3::new(0.0, 0.0, -0.016),
+        );
+        art.lathe(
+            dome,
+            &[(0.884, 0.078), (0.91, 0.074), (0.94, 0.052), (0.962, 0.0)],
+            8,
+            PI / 8.0,
+            RUSTED,
+        );
+        art.revolve(
+            dome,
+            &[(0.878, 0.083), (0.892, 0.083)],
+            8,
+            PI / 8.0,
+            true,
+            RUSTED,
+        );
+        // A nasal guard down over the nose, and a crest front to back.
+        art.beam(
+            Vec3::new(0.0, 0.89, -0.099),
+            Vec3::new(0.0, 0.846, -0.098),
+            Vec2::new(0.008, 0.004),
+            Vec2::new(0.006, 0.004),
+            RUSTED,
+        );
+        art.taper(
+            Affine3A::from_translation(Vec3::new(0.0, 0.0, -0.014)),
+            0.935,
+            Vec2::new(0.008, 0.07),
+            0.99,
+            Vec2::new(0.0, 0.04),
+            RUSTED,
+        );
+    });
+    // One pauldron on the left shoulder, spiked.
+    art.ball(
+        Vec3::new(-0.155, 0.79, 0.005),
+        Vec3::new(0.068, 0.042, 0.072),
+        6,
+        3,
+        RUSTED,
+    );
+    art.cone(
+        Vec3::new(-0.17, 0.82, 0.005),
+        Vec3::new(-0.2, 0.89, 0.01),
+        0.016,
+        4,
+        RUSTED,
+    );
+    // A sash from the right shoulder across the ribs to the left hip, and
+    // a tabard over the loincloth.
+    art.beam(
+        Vec3::new(0.11, 0.775, -0.08),
+        Vec3::new(-0.075, 0.48, -0.095),
+        Vec2::new(0.024, 0.005),
+        Vec2::new(0.022, 0.005),
+        BLOOD_CLOTH,
+    );
+    art.beam(
+        Vec3::new(0.0, 0.485, -0.066),
+        Vec3::new(0.0, 0.3, -0.095),
+        Vec2::new(0.06, 0.006),
+        Vec2::new(0.046, 0.005),
+        BLOOD_CLOTH,
+    );
+}
+
+/// What marks an elite ghoul: horns swept back from the brow, taller spines
+/// along its hunch, and a rusted, spiked iron collar.
+fn ghoul_elite_gear(art: &mut Art) {
+    let horn = Mat::new(layer::BONE, 0.5, 0.44, 0.34);
+    art.scaled(GHOUL_NECK, 1.12, |art| {
+        art.mirrored(|a| {
+            let path = [
+                (Vec3::new(0.036, 0.632, -0.262), 0.019),
+                (Vec3::new(0.068, 0.675, -0.235), 0.015),
+                (Vec3::new(0.09, 0.705, -0.18), 0.01),
+                (Vec3::new(0.085, 0.712, -0.115), 0.0),
+            ];
+            for w in path.windows(2) {
+                let ((p, rp), (q, rq)) = (w[0], w[1]);
+                a.tube(p, q, rp, rq, 5, horn);
+            }
+        });
+    });
+    for (at, dir) in GHOUL_SPINE.into_iter().take(4) {
+        art.cone(at, at + dir.normalize() * 0.075, 0.024, 4, horn);
+    }
+    // The collar round the neck, with three spikes standing out of it.
+    let (a, b) = (Vec3::new(0.0, 0.65, -0.09), Vec3::new(0.0, 0.595, -0.21));
+    let (c0, c1) = (a.lerp(b, 0.2), a.lerp(b, 0.45));
+    art.revolve(
+        along(c0, c1, 1.0, 1.0),
+        &[(0.0, 0.054), (1.0, 0.05)],
+        6,
+        PI / 6.0,
+        false,
+        RUSTED,
+    );
+    let frame = along(c0, c1, 1.0, 1.0);
+    let (sx, sz) = (
+        frame.transform_vector3(Vec3::X).normalize(),
+        frame.transform_vector3(Vec3::Z).normalize(),
+    );
+    let mid = c0.lerp(c1, 0.5);
+    for a in [-1.3, 0.0, 1.3] {
+        // Round the top and sides of the neck, where they show.
+        let out = sx * f32::sin(a) + sz * f32::cos(a);
+        let base = mid + out * 0.048;
+        art.cone(base, base + out * 0.04, 0.012, 3, RUSTED);
+    }
 }
 
 /// An armoured brute in a wide stance, a spiked club raised in its right
@@ -2717,6 +2856,36 @@ mod tests {
             let h = height(m);
             assert!(h >= low && h <= high, "{} is {h} tall", m.name());
         }
+    }
+
+    #[test]
+    fn elites_wear_more_than_the_ordinary_model() {
+        for m in Model::ALL {
+            let Some(elite) = build_elite(m) else {
+                continue;
+            };
+            let plain = build(m);
+            // The ordinary body, unchanged, with gear on top.
+            assert_eq!(elite.vertices[..plain.vertices.len()], plain.vertices[..]);
+            let extra = (elite.indices.len() - plain.indices.len()) / 3;
+            assert!(extra > 20 && extra <= 160, "{}: {extra} more", m.name());
+            // Taller in silhouette, and still a sound mesh in one tile.
+            let (lo, hi) = bounds(&elite);
+            let (_, plain_hi) = bounds(&plain);
+            assert!(hi.y > plain_hi.y, "{}: no taller", m.name());
+            let (env_lo, env_hi) = envelope(m);
+            assert!(lo.cmpge(env_lo).all() && hi.cmple(env_hi).all());
+            for [a, b, c] in triangles(&elite) {
+                let [pa, pb, pc] = [a, b, c].map(|v| Vec3::from(v.position));
+                let n = (pb - pa).cross(pc - pa);
+                assert!(n.length() >= MIN_AREA2, "{}: sliver at {pa}", m.name());
+                assert!(n.normalize().dot(Vec3::from(a.normal)) > 0.99);
+            }
+        }
+        // The enemies that can be elite have the gear.
+        assert!(build_elite(Model::Skeleton).is_some());
+        assert!(build_elite(Model::Ghoul).is_some());
+        assert!(build_elite(Model::Sword).is_none());
     }
 
     #[test]
