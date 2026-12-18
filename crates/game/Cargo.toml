@@ -1,0 +1,9 @@
+[package]
+name = "game"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+dungeon = { path = "../dungeon" }
+engine = { path = "../engine" }
