@@ -32,6 +32,8 @@ character's power through levels and better equipment.
 4. Loot drops, chests and secret rooms; compare and equip gear.
 5. Gain experience, level up, grow stats.
 6. Find the stairs and descend to a harder floor.
+7. Beat the layer's boss on the fifth floor and take the portal to [Town].
+8. Train, trade, then take the portal back down into the next layer.
 
 ## 4. Game systems
 
@@ -51,12 +53,29 @@ character's power through levels and better equipment.
   the floor.
 - Floor 5 of a layer is a **boss** floor. Killing the boss opens the way down
   to the next layer and its five floors.
+- Killing a layer's boss opens a **portal to [Town]** (section 4.1b). A portal
+  in [Town] takes the player back into the dungeon. **(proposed)** It leads to
+  the first floor of the next layer.
 - Layers are **endless**: there is no final layer. Each one is harder than the
   last.
 - **Permadeath**: death ends the run for good. The character, gear and levels
   are lost.
 - **Carry-over**: 5% of the currency held at death passes to the next run.
   Nothing else does.
+
+### 4.1b [Town]
+"[Town]" is a placeholder name. It is the safe hub between layers: no enemies,
+no combat.
+
+- **Arriving**: by portal, after completing a layer.
+- **Training**: the player trains their class skills and upgrades here.
+- **Trading**: the player buys and sells consumables, weapons and armour.
+- **Leaving**: a portal in [Town] returns the player to the dungeon.
+- **(proposed)** A run also starts in [Town], so the currency carried over
+  from the last run can be spent before the first descent.
+- **(proposed)** The run is saved on arriving in [Town].
+- **(proposed)** [Town] is one small hand-laid-out area, not generated. This
+  is the single exception to "no hand-built levels".
 
 ### 4.2 Player
 - First-person camera, mouse look, keyboard movement, collision against the
@@ -80,7 +99,10 @@ character's power through levels and better equipment.
 - Items are generated: a base type, a rarity tier and rolled bonus properties,
   scaled by floor depth.
 - Inventory screen to compare, equip and drop.
-- **Currency** is found during a run. What it buys is open (section 9).
+- **Consumables** (potions and the like) are a third kind of item beside
+  weapons and armour. They are used up.
+- **Currency** is found during a run and spent in [Town] on consumables,
+  weapons, armour and training. Unwanted items can be sold there for currency.
 
 ### 4.6 Character growth
 - Experience from kills, levels from experience, stat growth from levels.
@@ -145,7 +167,7 @@ Rules that keep it testable:
 
 - Multiplayer or any netcode.
 - Accounts, telemetry or anything that contacts a server.
-- Hand-built levels.
+- Hand-built dungeon levels ([Town] is the one hand-laid-out place).
 - A mod or scripting API before 1.0.
 - General-purpose engine features this game does not use.
 
@@ -154,16 +176,20 @@ Rules that keep it testable:
 Stated goal: every system works alongside the others successfully.
 
 **(proposed)** Testable form, given that layers are endless: with each of the
-three classes, a run plays through the whole first layer, beats its boss and
-carries on into the second layer with no known crashes. Along the way floors
+three classes, a run plays through the whole first layer, beats its boss,
+takes the portal to [Town], trains and trades there, and carries on into the
+second layer with no known crashes. Along the way floors
 generate, the player fights, loots, levels up, finds secret rooms, descends,
 and can save and resume at any point. Dying ends the run and passes 5% of the
 currency to the next one.
 
 ## 9. Open questions
 
-- What does currency buy, and where: a shop during the run, something before
-  a run starts, or both?
+- Does a run start in [Town]?
+- Is training paid for with currency?
+- Which grants perks and skills: levelling up, training in [Town], or does
+  levelling unlock them and training improve them?
+- The town's real name.
 - Can each class use every attack kind, or only its own?
 - The game's real name. "Dungeon Engine" stays as the working name for now.
 
@@ -177,5 +203,6 @@ currency to the next one.
 | M3 Loot | Generated items, equipment slots, inventory screen. |
 | M4 Growth | Experience, levels, stats, classes with their perks and skills. |
 | M5 Run structure and saves | Endless layers of five floors, sub-bosses, bosses, currency and its carry-over; save and resume a run. |
+| M5b [Town] | The hub, both portals, training, buying and selling. |
 | M6 Look and sound | Procedural textures, lighting, synthesised sound, HUD polish. |
 | M7 Hardening | Full-run testing, balance, bug fixing toward 1.0. |
