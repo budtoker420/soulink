@@ -14,6 +14,11 @@ pub const DEATH_TIME: f32 = 0.6;
 pub const HURT_TIME: f32 = 0.25;
 /// Collision radius of a chest, in tiles.
 pub const CHEST_RADIUS: f32 = 0.3;
+/// Seconds a chest's lid takes to swing right back once opened.
+pub const CHEST_OPEN_TIME: f32 = 0.4;
+/// Names the stream [`Combat::populate`] rolls loot seeds from, apart from
+/// the one that picks enemies, so adding loot left the floors as they were.
+const LOOT_SEED_SALT: u64 = 0x1007;
 /// How much further than its reach an enemy's blow still lands once it has
 /// committed: a short lunge, so one step back is not always enough.
 const LUNGE: f32 = 0.25;
@@ -165,6 +170,9 @@ pub struct Enemy {
     pub mind: Mind,
     /// Seconds of hurt flash left.
     pub hurt: f32,
+    /// Fixed when the floor is populated: what it drops is rolled from this,
+    /// so the loot does not depend on the order enemies fall in.
+    pub loot_seed: u64,
 }
 
 impl Enemy {
@@ -180,6 +188,7 @@ impl Enemy {
             health: stats.max_health,
             mind: Mind::Idle,
             hurt: 0.0,
+            loot_seed: 0,
         }
     }
 
@@ -200,6 +209,51 @@ impl Enemy {
         if dir.length_squared() > 1e-8 {
             self.yaw = dir.x.atan2(-dir.y);
         }
+    }
+}
+
+/// A chest standing on the floor. Solid, open or shut.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Chest {
+    /// Its centre, in the middle of its tile.
+    pub pos: Vec2,
+    /// The tile it stands on.
+    pub tile: (i32, i32),
+    /// Seconds since it was opened, or `None` while it is still shut.
+    pub opened: Option<f32>,
+    /// Fixed when the floor is populated: what it holds is rolled from this,
+    /// whatever order chests are opened in.
+    pub loot_seed: u64,
+}
+
+impl Chest {
+    /// A shut chest in the middle of `tile`.
+    pub fn new(tile: (i32, i32), loot_seed: u64) -> Self {
+        Self {
+            pos: tile_centre(tile),
+            tile,
+            opened: None,
+            loot_seed,
+        }
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.opened.is_some()
+    }
+
+    /// How far its lid has swung back, 0 (shut) to 1 (thrown right back).
+    pub fn open_amount(&self) -> f32 {
+        self.opened
+            .map_or(0.0, |t| (t / CHEST_OPEN_TIME).clamp(0.0, 1.0))
+    }
+
+    /// Opens it. Returns false, changing nothing, if it was open already.
+    pub fn open(&mut self) -> bool {
+        if self.is_open() {
+            return false;
+        }
+        self.opened = Some(0.0);
+        true
     }
 }
 
@@ -400,13 +454,6 @@ impl Fighter {
         self.health <= 0.0
     }
 
-    /// Restores `fraction` of maximum health, never past full. The dead stay dead.
-    pub fn heal_fraction(&mut self, fraction: f32) {
-        if !self.is_dead() {
-            self.health = (self.health + self.max_health * fraction.max(0.0)).min(self.max_health);
-        }
-    }
-
     /// How far through the whole swing (windup then recovery) the weapon is,
     /// 0 to 1, or `None` when at rest. For animating the held weapon.
     #[cfg(test)]
@@ -433,9 +480,12 @@ pub enum Event {
     EnemyNoticed {
         kind: EnemyKind,
     },
+    /// An enemy was slain at `pos`. Its loot is rolled from `loot_seed`.
     EnemyDied {
         kind: EnemyKind,
         elite: bool,
+        pos: Vec2,
+        loot_seed: u64,
     },
     PlayerHit {
         damage: f32,
@@ -575,6 +625,8 @@ fn strike(
         events.push(Event::EnemyDied {
             kind: enemy.kind,
             elite: enemy.elite,
+            pos: enemy.pos,
+            loot_seed: enemy.loot_seed,
         });
         return;
     }
@@ -595,13 +647,12 @@ fn strike(
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Combat {
     pub enemies: Vec<Enemy>,
-    /// Chests on this floor: solid, not yet openable.
-    pub chests: Vec<Vec2>,
+    /// Chests on this floor, open or shut: solid either way.
+    pub chests: Vec<Chest>,
     pub fighter: Fighter,
     /// Arrows and bolts in flight.
     pub shots: Vec<Shot>,
     flow: Flow,
-    chest_tiles: Vec<(i32, i32)>,
 }
 
 impl Combat {
@@ -611,18 +662,20 @@ impl Combat {
 
     /// Replaces this floor's enemies and chests with the ones `floor` calls
     /// for. The player's own state carries over. Which ordinary enemy stands
-    /// where, and which are elite, is rolled from `seed` and the floor's depth.
+    /// where, and which are elite, is rolled from `seed` and the floor's depth,
+    /// and so is the loot seed of every enemy and chest.
     pub fn populate(&mut self, floor: &Floor, seed: u64) {
         let depth = floor.depth.max(1);
         let mut rng = Rng::for_floor(seed, depth, 0xE1E);
+        let mut loot = Rng::for_floor(seed, depth, LOOT_SEED_SALT);
         self.enemies.clear();
         self.chests.clear();
-        self.chest_tiles.clear();
         self.shots.clear();
         self.flow = Flow::default();
         for spawn in &floor.spawns {
             let pos = Vec2::new(spawn.x as f32 + 0.5, spawn.y as f32 + 0.5);
-            match spawn.kind {
+            let loot_seed = loot.next_u64();
+            let enemy = match spawn.kind {
                 SpawnKind::Enemy => {
                     let kind = if rng.chance(0.35) {
                         EnemyKind::Ghoul
@@ -630,21 +683,17 @@ impl Combat {
                         EnemyKind::Skeleton
                     };
                     let elite = rng.chance(elite_chance(depth));
-                    self.enemies.push(Enemy::new(kind, elite, depth, pos));
+                    Enemy::new(kind, elite, depth, pos)
                 }
-                SpawnKind::SubBoss => {
-                    self.enemies
-                        .push(Enemy::new(EnemyKind::Brute, false, depth, pos));
-                }
-                SpawnKind::Boss => {
-                    self.enemies
-                        .push(Enemy::new(EnemyKind::Lord, false, depth, pos));
-                }
+                SpawnKind::SubBoss => Enemy::new(EnemyKind::Brute, false, depth, pos),
+                SpawnKind::Boss => Enemy::new(EnemyKind::Lord, false, depth, pos),
                 SpawnKind::Chest => {
-                    self.chests.push(pos);
-                    self.chest_tiles.push((spawn.x as i32, spawn.y as i32));
+                    let tile = (spawn.x as i32, spawn.y as i32);
+                    self.chests.push(Chest::new(tile, loot_seed));
+                    continue;
                 }
-            }
+            };
+            self.enemies.push(Enemy { loot_seed, ..enemy });
         }
         // Give each a facing so a room of idle enemies is not a parade.
         for e in &mut self.enemies {
@@ -700,6 +749,12 @@ impl Combat {
         }
         self.enemies
             .retain(|e| !matches!(e.mind, Mind::Dying { t } if t >= DEATH_TIME));
+        // Opened lids finish swinging back the same way.
+        for chest in &mut self.chests {
+            if let Some(t) = &mut chest.opened {
+                *t = (*t + dt).min(CHEST_OPEN_TIME);
+            }
+        }
 
         if self.fighter.is_dead() {
             return;
@@ -712,7 +767,8 @@ impl Combat {
 
         let origin = tile_of(*player_pos);
         if self.flow.origin != Some(origin) {
-            self.flow.rebuild(grid, &self.chest_tiles, origin);
+            let blocked: Vec<(i32, i32)> = self.chests.iter().map(|c| c.tile).collect();
+            self.flow.rebuild(grid, &blocked, origin);
         }
         self.tick_enemies(grid, *player_pos, dt, events);
         self.separate(grid);
@@ -733,7 +789,7 @@ impl Combat {
             .iter()
             .filter(|e| e.is_alive())
             .map(|e| (e.pos, e.stats.radius))
-            .chain(self.chests.iter().map(|&c| (c, CHEST_RADIUS)));
+            .chain(self.chests.iter().map(|c| (c.pos, CHEST_RADIUS)));
         for (centre, radius) in solids {
             let min = radius + player::RADIUS;
             let offset = p - centre;
@@ -897,7 +953,7 @@ impl Combat {
                     || self
                         .chests
                         .iter()
-                        .any(|c| c.distance(next) <= CHEST_RADIUS + SHOT_RADIUS);
+                        .any(|c| c.pos.distance(next) <= CHEST_RADIUS + SHOT_RADIUS);
                 if blocked {
                     // It stops where it was, just short of the obstacle.
                     self.burst(grid, shot, None, events);
@@ -1091,9 +1147,9 @@ impl Combat {
                     push += away * (min - d) * 0.5;
                 }
             }
-            for &chest in &self.chests {
+            for chest in &self.chests {
                 let min = radius + CHEST_RADIUS;
-                let offset = pos - chest;
+                let offset = pos - chest.pos;
                 let d = offset.length();
                 if d < min {
                     push += offset.try_normalize().unwrap_or(Vec2::X) * (min - d);
@@ -1405,25 +1461,10 @@ mod tests {
         assert_eq!(c.fighter.health, 0.0);
         assert_eq!(count(&events, |e| matches!(e, Event::PlayerDied)), 1);
         assert_eq!(count(&events, |e| matches!(e, Event::PlayerHit { .. })), 1);
-        // The dead cannot swing or be healed.
+        // The dead cannot swing.
         let events = run(&mut c, &g, &mut player, NORTH, true, 1.0);
         assert!(events.is_empty());
-        c.fighter.heal_fraction(1.0);
         assert!(c.fighter.is_dead());
-    }
-
-    #[test]
-    fn healing_never_passes_full() {
-        let mut f = Fighter {
-            health: 40.0,
-            ..Fighter::default()
-        };
-        f.heal_fraction(0.3);
-        assert_eq!(f.health, 70.0);
-        f.heal_fraction(5.0);
-        assert_eq!(f.health, PLAYER_MAX_HEALTH);
-        f.heal_fraction(-1.0);
-        assert_eq!(f.health, PLAYER_MAX_HEALTH);
     }
 
     #[test]
@@ -1457,11 +1498,35 @@ mod tests {
     fn chests_are_solid() {
         let g = open_room();
         let mut c = Combat::new();
-        c.chests.push(Vec2::new(5.5, 3.5));
-        c.chest_tiles.push((5, 3));
+        c.chests.push(Chest::new((5, 3), 0));
         let mut player = Vec2::new(5.6, 3.5);
         run(&mut c, &g, &mut player, NORTH, false, 0.1);
         assert!(player.distance(Vec2::new(5.5, 3.5)) >= CHEST_RADIUS + player::RADIUS - 1e-3);
+
+        // Open, it is just as solid.
+        assert!(c.chests[0].open());
+        let mut player = Vec2::new(5.4, 3.5);
+        run(&mut c, &g, &mut player, NORTH, false, 0.1);
+        assert!(player.distance(Vec2::new(5.5, 3.5)) >= CHEST_RADIUS + player::RADIUS - 1e-3);
+    }
+
+    #[test]
+    fn a_chest_opens_once_and_its_lid_swings_back() {
+        let g = open_room();
+        let mut c = Combat::new();
+        c.chests.push(Chest::new((5, 3), 7));
+        assert_eq!(c.chests[0].pos, Vec2::new(5.5, 3.5));
+        assert!(!c.chests[0].is_open());
+        assert_eq!(c.chests[0].open_amount(), 0.0);
+        assert!(c.chests[0].open());
+        assert!(!c.chests[0].open(), "opened twice");
+        let mut player = Vec2::new(2.5, 2.5);
+        run(&mut c, &g, &mut player, NORTH, false, CHEST_OPEN_TIME / 2.0);
+        let half = c.chests[0].open_amount();
+        assert!(half > 0.3 && half < 0.7, "{half}");
+        run(&mut c, &g, &mut player, NORTH, false, CHEST_OPEN_TIME);
+        assert_eq!(c.chests[0].open_amount(), 1.0);
+        assert!(c.chests[0].is_open());
     }
 
     #[test]
@@ -1514,6 +1579,13 @@ mod tests {
                 }
             }
             assert_eq!(c.boss_alive(), boss_kind == Some(EnemyKind::Lord));
+            // Every enemy and chest has its own loot seed, all shut to begin.
+            let mut seeds: Vec<u64> = c.enemies.iter().map(|e| e.loot_seed).collect();
+            seeds.extend(c.chests.iter().map(|ch| ch.loot_seed));
+            seeds.sort_unstable();
+            seeds.dedup();
+            assert_eq!(seeds.len(), hostile + chests);
+            assert!(c.chests.iter().all(|ch| !ch.is_open()));
 
             // The same run gives the same enemies; another run differs.
             let mut again = Combat::new();
@@ -1788,8 +1860,7 @@ mod tests {
     fn a_chest_stops_a_shot() {
         let g = long_hall();
         let mut c = armed(WeaponKind::Bow, 9.0);
-        c.chests.push(Vec2::new(2.5, 6.5));
-        c.chest_tiles.push((2, 6));
+        c.chests.push(Chest::new((2, 6), 0));
         c.enemies.push(dummy(Vec2::new(2.5, 3.0)));
         let mut player = Vec2::new(2.5, 10.0);
         let events = one_attack(&mut c, &g, &mut player, NORTH, 1.5);

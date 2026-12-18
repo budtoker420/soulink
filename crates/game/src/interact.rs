@@ -6,6 +6,54 @@ use crate::grid::TileGrid;
 
 /// How far the player can reach, in tiles, from the centre of their body.
 pub const REACH: f32 = 1.3;
+/// Something counts as in front of the player when it is within this cosine
+/// of straight ahead: about 50 degrees either side.
+pub const FACING_COS: f32 = 0.64;
+/// Something whose centre is this close to the player's counts as in front
+/// whichever way they look: it is at their feet.
+pub const UNDERFOOT: f32 = 0.35;
+
+/// Of `targets` (each a centre and a radius), the one the player at `pos`,
+/// looking along `forward`, is reaching for: its edge within `reach`,
+/// roughly in front, and in plain sight. The nearest and most nearly
+/// straight ahead wins. Returns its index.
+pub fn reaching_for(
+    grid: &impl TileGrid,
+    pos: Vec2,
+    forward: Vec2,
+    reach: f32,
+    targets: impl IntoIterator<Item = (Vec2, f32)>,
+) -> Option<usize> {
+    let forward = forward.try_normalize()?;
+    if !pos.is_finite() || grid.blocks(pos.x.floor() as i32, pos.y.floor() as i32) {
+        return None;
+    }
+    targets
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, (centre, radius))| {
+            let offset = centre - pos;
+            let dist = offset.length();
+            if !dist.is_finite() || dist - radius > reach {
+                return None;
+            }
+            let facing = if dist <= UNDERFOOT {
+                1.0
+            } else {
+                forward.dot(offset / dist)
+            };
+            if facing < FACING_COS {
+                return None;
+            }
+            // Nothing solid between: the same test as a wall in reach.
+            if dist > 1e-5 && facing_tile(grid, pos, offset, dist).is_some() {
+                return None;
+            }
+            Some((i, (dist - radius).max(0.0) * (2.0 - facing)))
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(i, _)| i)
+}
 
 /// The first blocking tile along `dir` from `pos`, if one is within `reach`.
 ///
@@ -116,6 +164,40 @@ mod tests {
         let g = AsciiGrid::new(&["#####", "#.S.#", "#####"]);
         let hit = facing_tile(&g, Vec2::new(1.5, 1.5), Vec2::new(1.0, 0.0), REACH);
         assert_eq!(hit, Some((2, 1)));
+    }
+
+    #[test]
+    fn reaching_for_takes_the_nearest_thing_in_front_in_plain_sight() {
+        let g = AsciiGrid::new(&[
+            "#######", "#.....#", "#.....#", "###.###", "#.....#", "#######",
+        ]);
+        let pos = Vec2::new(3.5, 2.5);
+        let east = Vec2::X;
+        let reach = |targets: &[(Vec2, f32)], forward: Vec2| {
+            reaching_for(&g, pos, forward, REACH, targets.iter().copied())
+        };
+        // Straight ahead in reach, but not behind, too far, or too far round.
+        assert_eq!(reach(&[(Vec2::new(4.5, 2.5), 0.0)], east), Some(0));
+        assert_eq!(reach(&[(Vec2::new(2.5, 2.5), 0.0)], east), None);
+        assert_eq!(reach(&[(Vec2::new(5.5, 1.5), 0.0)], east), None);
+        assert_eq!(reach(&[(Vec2::new(3.6, 1.5), 0.0)], east), None);
+        // A radius counts towards reach.
+        assert_eq!(reach(&[(Vec2::new(4.95, 2.5), 0.3)], east), Some(0));
+        assert_eq!(reach(&[(Vec2::new(4.95, 2.5), 0.0)], east), None);
+        // At the player's feet it counts whichever way they look.
+        assert_eq!(reach(&[(Vec2::new(3.3, 2.5), 0.0)], east), Some(0));
+        // The nearer and the more nearly straight ahead wins.
+        let two = [(Vec2::new(4.6, 2.5), 0.0), (Vec2::new(4.2, 2.5), 0.0)];
+        assert_eq!(reach(&two, east), Some(1));
+        let two = [(Vec2::new(4.3, 2.9), 0.0), (Vec2::new(4.4, 2.5), 0.0)];
+        assert_eq!(reach(&two, east), Some(1));
+        // Through a wall, never: the room below is right there, but walled off.
+        let below = Vec2::new(2.5, 4.5);
+        let from = Vec2::new(2.5, 2.9);
+        assert_eq!(reaching_for(&g, from, Vec2::Y, 2.0, [(below, 0.0)]), None);
+        // Nothing to reach for, or no direction to reach in.
+        assert_eq!(reach(&[], east), None);
+        assert_eq!(reach(&[(Vec2::new(4.5, 2.5), 0.0)], Vec2::ZERO), None);
     }
 
     #[test]

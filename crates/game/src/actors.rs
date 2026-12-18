@@ -337,8 +337,8 @@ pub fn draw(
         };
         scene.draw(mesh, transform, tint);
     }
-    for &chest in &combat.chests {
-        draw_chest(scene, models, chest, 0.0);
+    for chest in &combat.chests {
+        draw_chest(scene, models, chest.pos, chest.open_amount());
     }
     for shot in &combat.shots {
         let transform = shot_pose(shot, alpha, time);

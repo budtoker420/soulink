@@ -11,9 +11,11 @@ use engine::{
 use crate::{
     actors::{self, ModelSet},
     combat::{self, Combat, Event, ShotKind},
-    floor_mesh, hud, interact,
+    floor_mesh,
+    ground::{self, Ground, GroundItem},
+    hud, interact,
     inventory_ui::{self, InventoryScreen, ScreenInput},
-    items::{self, Character, ItemIds},
+    items::{self, Character, Item, ItemId, ItemIds},
     loot,
     player::{EYE_HEIGHT, MoveIntent, Player},
     rng::Rng,
@@ -33,9 +35,6 @@ pub const BANNER_TIME: f32 = 3.0;
 
 /// Seconds after dying before a new run can be started.
 pub const DEATH_PAUSE: f32 = 1.0;
-/// The share of maximum health restored by taking the stairs. A stand-in
-/// until potions exist.
-pub const STAIRS_HEAL: f32 = 0.3;
 /// Keys that attack, besides the left mouse button.
 const ATTACK_KEYS: [KeyCode; 2] = [KeyCode::Space, KeyCode::KeyF];
 /// Keys that start a new run from the death screen.
@@ -64,6 +63,12 @@ pub enum Phase {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Used {
     Nothing,
+    /// Picked up the item with this id from the floor.
+    Took(ItemId),
+    /// Reached for an item on the floor with no room to carry it.
+    PackFull,
+    /// Opened the chest at this index into [`Combat::chests`].
+    OpenedChest(usize),
     /// Started down the stairs.
     Stairs,
     /// Found the secret door at this tile.
@@ -110,6 +115,8 @@ pub struct World {
     notice: Option<(String, f32)>,
     /// Potion effects that last a while, such as the sight elixir.
     pub effects: crate::potions::Effects,
+    /// Items lying on this floor.
+    pub ground: Ground,
 }
 
 impl World {
@@ -149,6 +156,7 @@ impl World {
             ids,
             notice: None,
             effects: crate::potions::Effects::default(),
+            ground: Ground::new(),
         };
         world.apply_gear();
         world.combat.fighter.health = world.combat.fighter.max_health;
@@ -255,8 +263,7 @@ impl World {
         if let Some(cell) = outcome.drink {
             self.drink_belt(cell);
         }
-        // Dropped items are gone for good until things can lie on the floor.
-        drop(outcome.dropped);
+        self.drop_at_feet(outcome.dropped);
         if outcome.close {
             self.inventory_open = false;
         }
@@ -307,11 +314,15 @@ impl World {
         self.tile_underfoot() == Tile::StairsDown
     }
 
-    /// The use key: take the stairs if standing on them, otherwise search the
-    /// wall the player is facing for a secret door.
+    /// The use key, first that applies: take the item on the floor in reach,
+    /// open the chest in reach, take the stairs if standing on them, search
+    /// the wall the player is facing for a secret door.
     pub fn use_key(&mut self) -> Used {
         if self.phase != Phase::Playing {
             return Used::Nothing;
+        }
+        if let Some(used) = self.use_on_loot() {
+            return used;
         }
         if self.on_stairs() {
             if self.combat.boss_alive() {
@@ -348,7 +359,7 @@ impl World {
         self.mesh_dirty = true;
         self.on_floor_for = 0.0;
         self.combat.populate(&self.floor, self.run.seed);
-        self.combat.fighter.heal_fraction(STAIRS_HEAL);
+        self.ground.clear();
     }
 
     /// How bright the scene is, 0 (black) to 1, for the stairs fade.
@@ -402,6 +413,7 @@ impl World {
                 _ => {}
             }
         }
+        self.drop_enemy_loot();
     }
 
     /// Ends this run and starts another from the top, with a new seed.
@@ -490,14 +502,20 @@ impl World {
 
     /// What the use key would do right now, as a prompt for the player.
     /// Secret doors never prompt: finding them is the player's job.
-    pub fn prompt(&self) -> Option<&'static str> {
-        if self.phase != Phase::Playing || !self.on_stairs() {
+    pub fn prompt(&self) -> Option<String> {
+        if self.phase != Phase::Playing {
+            return None;
+        }
+        if let Some(prompt) = self.loot_prompt() {
+            return Some(prompt);
+        }
+        if !self.on_stairs() {
             return None;
         }
         Some(if self.combat.boss_alive() {
-            "The way down is sealed"
+            "The way down is sealed".to_string()
         } else {
-            "E  Descend"
+            "E  Descend".to_string()
         })
     }
 
@@ -553,6 +571,9 @@ impl World {
             self.time,
             moving,
         );
+        for lying in self.ground.items() {
+            actors::draw_ground_item(scene, models, &lying.item, lying.pos, self.time);
+        }
     }
 
     /// Draws the heads-up display.
@@ -565,7 +586,7 @@ impl World {
             hud::draw_banner(ui, &self.floor_label(), self.floor_kind_label(), banner);
         }
         if let Some(prompt) = self.prompt() {
-            hud::draw_prompt(ui, prompt);
+            hud::draw_prompt(ui, &prompt);
         }
         if let Some((text, left)) = &self.notice
             && matches!(self.phase, Phase::Playing | Phase::Arriving { .. })
@@ -625,6 +646,177 @@ impl World {
         frame_params(&self.player, alpha, self.time, self.brightness())
     }
 }
+
+// Loot in the world: what drops, what chests hold, and picking it all up.
+impl World {
+    /// The rng a loot roll on this floor takes, from the `loot_seed` fixed
+    /// for its enemy or chest when the floor was populated.
+    fn loot_rng(&self, loot_seed: u64) -> Rng {
+        Rng::for_floor(self.run.seed, self.run.depth, loot_seed)
+    }
+
+    /// The centres of this floor's chests, which nothing may land in.
+    fn chest_spots(&self) -> Vec<Vec2> {
+        self.combat.chests.iter().map(|c| c.pos).collect()
+    }
+
+    /// Rolls the loot of every enemy slain this tick and lays it where each fell.
+    fn drop_enemy_loot(&mut self) {
+        let slain: Vec<_> = self
+            .events
+            .iter()
+            .filter_map(|e| match *e {
+                Event::EnemyDied {
+                    kind,
+                    elite,
+                    pos,
+                    loot_seed,
+                } => Some((loot::Source::Enemy { kind, elite }, pos, loot_seed)),
+                _ => None,
+            })
+            .collect();
+        for (source, pos, loot_seed) in slain {
+            let mut rng = self.loot_rng(loot_seed);
+            let items = loot::roll(
+                source,
+                self.run.depth,
+                self.character.class,
+                &mut rng,
+                &mut self.ids,
+            );
+            let toward = self.player.pos - pos;
+            self.lay(pos, toward, items);
+        }
+    }
+
+    /// Lays `items` on the floor around `origin`, towards `toward`.
+    fn lay(&mut self, origin: Vec2, toward: Vec2, items: Vec<Item>) -> Vec<Vec2> {
+        let chests = self.chest_spots();
+        self.ground
+            .scatter(&self.floor, &chests, origin, toward, items)
+    }
+
+    /// Puts `items` on the floor just in front of the player, or at their
+    /// feet if a wall is that close.
+    pub fn drop_at_feet(&mut self, items: Vec<Item>) {
+        if items.is_empty() {
+            return;
+        }
+        let pos = self.player.pos;
+        let forward = self.player.forward();
+        let ahead = pos + forward * DROP_AHEAD;
+        let origin =
+            if interact::facing_tile(&self.floor, pos, forward, DROP_AHEAD + ground::CLEARANCE)
+                .is_none()
+            {
+                ahead
+            } else {
+                pos
+            };
+        self.lay(origin, forward, items);
+    }
+
+    /// The shut chest the player is reaching for, as an index into
+    /// [`Combat::chests`].
+    pub fn chest_in_reach(&self) -> Option<usize> {
+        let shut: Vec<usize> = (0..self.combat.chests.len())
+            .filter(|&i| !self.combat.chests[i].is_open())
+            .collect();
+        interact::reaching_for(
+            &self.floor,
+            self.player.pos,
+            self.player.forward(),
+            interact::REACH,
+            shut.iter()
+                .map(|&i| (self.combat.chests[i].pos, combat::CHEST_RADIUS)),
+        )
+        .map(|k| shut[k])
+    }
+
+    /// The item on the floor the player is reaching for, as an index into
+    /// [`Ground::items`].
+    pub fn item_in_reach(&self) -> Option<usize> {
+        self.ground
+            .in_reach(&self.floor, self.player.pos, self.player.forward())
+    }
+
+    /// The use key's first two duties: take an item in reach, else open a
+    /// chest in reach. `None` if neither is there to do.
+    fn use_on_loot(&mut self) -> Option<Used> {
+        if let Some(i) = self.item_in_reach() {
+            return Some(self.pick_up(i));
+        }
+        self.chest_in_reach().map(|i| self.open_chest(i))
+    }
+
+    /// What the use key would do to loot right now, as a prompt.
+    fn loot_prompt(&self) -> Option<String> {
+        if let Some(i) = self.item_in_reach() {
+            let name = self.ground.get(i).map_or("", |g| g.item.name.as_str());
+            return Some(format!("E  Take {name}"));
+        }
+        self.chest_in_reach().map(|_| "E  Open chest".to_string())
+    }
+
+    /// Picks up the item at `index` on the floor: onto the belt if it is a
+    /// consumable and there is room, else into the pack. With no room it
+    /// stays where it lies.
+    pub fn pick_up(&mut self, index: usize) -> Used {
+        let Some(lying) = self.ground.take(index) else {
+            return Used::Nothing;
+        };
+        let (id, pos) = (lying.item.id, lying.pos);
+        let name = lying.item.name.clone();
+        match ground::stow(&mut self.character.inventory, lying.item) {
+            Ok(_) => {
+                self.notify(format!("Took {name}"));
+                Used::Took(id)
+            }
+            Err(item) => {
+                self.ground.put(GroundItem { item, pos });
+                self.notify(items::InvError::BackpackFull.message());
+                Used::PackFull
+            }
+        }
+    }
+
+    /// Opens the chest at `index` and spills what it holds onto the floor
+    /// beside it, on the player's side. A chest opens only once.
+    pub fn open_chest(&mut self, index: usize) -> Used {
+        let Some(chest) = self.combat.chests.get_mut(index) else {
+            return Used::Nothing;
+        };
+        if !chest.open() {
+            return Used::Nothing;
+        }
+        let (pos, tile, loot_seed) = (chest.pos, chest.tile, chest.loot_seed);
+        let secret = self.chest_is_secret(tile);
+        let mut rng = self.loot_rng(loot_seed);
+        let items = loot::roll(
+            loot::Source::Chest { secret },
+            self.run.depth,
+            self.character.class,
+            &mut rng,
+            &mut self.ids,
+        );
+        let toward = (self.player.pos - pos).try_normalize().unwrap_or(Vec2::Y);
+        let beside = pos + toward * (combat::CHEST_RADIUS + ground::CLEARANCE + 0.05);
+        self.lay(beside, toward, items);
+        Used::OpenedChest(index)
+    }
+
+    /// Whether the chest on `tile` stands in a secret room.
+    fn chest_is_secret(&self, tile: (i32, i32)) -> bool {
+        u32::try_from(tile.0)
+            .ok()
+            .zip(u32::try_from(tile.1).ok())
+            .and_then(|(x, y)| self.floor.room_at(x, y))
+            .is_some_and(|room| room.secret)
+    }
+}
+
+/// How far in front of the player an item thrown out of the pack lands.
+const DROP_AHEAD: f32 = 0.6;
 
 /// Reads movement keys: WASD or arrows, Shift to run.
 pub fn read_intent(input: &InputState) -> MoveIntent {
@@ -1005,7 +1197,7 @@ mod tests {
         // No prompt in the open; one on the stairs; none while fading out.
         assert_eq!(world.prompt(), None);
         world.player = Player::new(centre(world.floor.stairs), 0.0);
-        assert_eq!(world.prompt(), Some("E  Descend"));
+        assert_eq!(world.prompt().as_deref(), Some("E  Descend"));
         ui.reset(1280, 720);
         world.draw_ui(&mut ui);
         assert!(ui.quad_count() > plain);
@@ -1020,24 +1212,27 @@ mod tests {
     }
 
     #[test]
-    fn floors_come_with_their_enemies_and_stairs_heal() {
+    fn floors_come_with_their_enemies_and_the_stairs_heal_nothing() {
         let mut world = World::new(Run::new(4));
         assert!(!world.combat.enemies.is_empty());
         let first_floor = world.combat.enemies.clone();
         world.combat.enemies.clear();
         world.combat.fighter.health = 40.0;
+        // Something left lying by the entrance stays behind on this floor.
+        let entrance = centre(world.floor.entrance);
+        let charm = trinket(&mut world.ids);
+        world.lay(entrance, Vec2::Y, vec![charm]);
+        assert_eq!(world.ground.items().len(), 1);
         world.player = Player::new(centre(world.floor.stairs), 0.0);
         run_ticks(&mut world, &[USE_KEY], 1);
         run_ticks(&mut world, &[], ticks_for(FADE_TIME));
         assert_eq!(world.run.depth, 2);
-        // The next floor has its own enemies, and the descent restores some health.
+        // The next floor has its own enemies and a bare floor, and the
+        // descent restores nothing: healing is the potions' job.
         assert!(!world.combat.enemies.is_empty());
         assert_ne!(world.combat.enemies, first_floor);
-        let max = world.combat.fighter.max_health;
-        assert_eq!(
-            world.combat.fighter.health,
-            (40.0 + STAIRS_HEAL * max).min(max)
-        );
+        assert!(world.ground.items().is_empty());
+        assert_eq!(world.combat.fighter.health, 40.0);
     }
 
     #[test]
@@ -1051,13 +1246,13 @@ mod tests {
             .retain(|e| e.kind == crate::combat::EnemyKind::Lord);
         world.combat.enemies[0].pos = centre(world.floor.entrance);
         world.player = Player::new(centre(world.floor.stairs), 0.0);
-        assert_eq!(world.prompt(), Some("The way down is sealed"));
+        assert_eq!(world.prompt().as_deref(), Some("The way down is sealed"));
         assert_eq!(world.use_key(), Used::Sealed);
         assert_eq!(world.phase, Phase::Playing);
 
         // With the boss dead the stairs work again.
         world.combat.enemies.clear();
-        assert_eq!(world.prompt(), Some("E  Descend"));
+        assert_eq!(world.prompt().as_deref(), Some("E  Descend"));
         assert_eq!(world.use_key(), Used::Stairs);
     }
 
@@ -1120,6 +1315,514 @@ mod tests {
         world.combat.enemies[0].health = 1.0;
         run_ticks(&mut world, &[KeyCode::Space], 30);
         assert_eq!(world.kills, 1);
+    }
+
+    // ----- loot in the world ------------------------------------------------
+
+    fn trinket(ids: &mut ItemIds) -> Item {
+        Item {
+            id: ids.next(),
+            name: "Bone Charm".to_string(),
+            rarity: items::Rarity::Common,
+            kind: items::ItemKind::Trinket,
+            bonuses: items::Attributes::ZERO,
+            item_level: 1,
+        }
+    }
+
+    fn potion(ids: &mut ItemIds) -> Item {
+        Item {
+            name: "Health Potion".to_string(),
+            kind: items::ItemKind::Consumable(items::Consumable::HealthPotion(40)),
+            ..trinket(ids)
+        }
+    }
+
+    /// The item as rolled, whatever id it was handed.
+    fn without_id(item: &Item) -> Item {
+        Item {
+            id: ItemId(0),
+            ..item.clone()
+        }
+    }
+
+    /// Everything on the floor lies on open ground: not in or against a
+    /// wall, not in a chest.
+    fn assert_on_open_ground(world: &World) {
+        for lying in world.ground.items() {
+            let p = lying.pos;
+            assert!(
+                world
+                    .floor
+                    .tile(p.x.floor() as i32, p.y.floor() as i32)
+                    .is_walkable(),
+                "{} landed in a wall at {p}",
+                lying.item.name
+            );
+            assert!(
+                !crate::collision::overlaps_wall(&world.floor, p, ground::CLEARANCE),
+                "{} landed against a wall at {p}",
+                lying.item.name
+            );
+            for chest in &world.combat.chests {
+                assert!(
+                    chest.pos.distance(p) >= combat::CHEST_RADIUS + ground::CLEARANCE - 1e-4,
+                    "{} landed in the chest at {}",
+                    lying.item.name,
+                    chest.pos
+                );
+            }
+        }
+    }
+
+    /// Empties the belt, so pickups have somewhere to go.
+    fn clear_belt(world: &mut World) {
+        for i in 0..items::BELT_SIZE {
+            let _ = world.character.inventory.take(items::Place::Belt(i));
+        }
+    }
+
+    /// Lays `item` right in front of the player, inside their reach.
+    fn put_in_front(world: &mut World, item: Item) {
+        let pos = world.player.pos + world.player.forward() * 0.3;
+        world.ground.put(GroundItem { item, pos });
+    }
+
+    /// A shut chest outside any secret room with an open tile beside it that
+    /// can be walked to from the entrance: the chest's index, and where to
+    /// stand facing it.
+    fn chest_to_open(world: &World) -> Option<(usize, Player)> {
+        let reachable = reachable_from_entrance(&world.floor);
+        let chest_tiles: Vec<_> = world.combat.chests.iter().map(|c| c.tile).collect();
+        for (i, chest) in world.combat.chests.iter().enumerate() {
+            if world.chest_is_secret(chest.tile) {
+                continue;
+            }
+            for (ox, oy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                let n = (chest.tile.0 + ox, chest.tile.1 + oy);
+                if n.0 < 0 || n.1 < 0 || chest_tiles.contains(&n) {
+                    continue;
+                }
+                let n = (n.0 as u32, n.1 as u32);
+                if reachable.contains(&n) {
+                    let dir = Vec2::new(-ox as f32, -oy as f32);
+                    return Some((i, Player::new(centre(n), yaw_of(dir))));
+                }
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn a_chest_opens_once_animates_stays_solid_and_spills_within_reach() {
+        let mut checked = 0;
+        for seed in 1..=40 {
+            let mut world = calm(seed);
+            let Some((_, stand)) = chest_to_open(&world) else {
+                continue;
+            };
+            checked += 1;
+            world.player = stand;
+            assert_eq!(world.prompt().as_deref(), Some("E  Open chest"));
+            run_ticks(&mut world, &[USE_KEY], 1);
+            let i = world
+                .combat
+                .chests
+                .iter()
+                .position(|c| c.is_open())
+                .expect("the use key opened no chest");
+            assert_eq!(
+                world.combat.chests.iter().filter(|c| c.is_open()).count(),
+                1
+            );
+            assert!(world.combat.chests[i].open_amount() < 0.1);
+
+            // It spilled at least one thing, on open ground the player can walk to.
+            let spilled = world.ground.items().len();
+            assert!(spilled >= 1, "seed {seed}: the chest was empty");
+            assert!(spilled <= loot::MAX_DROP);
+            assert_on_open_ground(&world);
+            let reachable = reachable_from_entrance(&world.floor);
+            for lying in world.ground.items() {
+                let tile = (lying.pos.x.floor() as u32, lying.pos.y.floor() as u32);
+                assert!(reachable.contains(&tile), "seed {seed}: out of reach");
+            }
+            // The nearest of it is right there to take.
+            assert!(world.item_in_reach().is_some(), "seed {seed}");
+            assert!(world.prompt().is_some_and(|p| p.starts_with("E  Take ")));
+
+            // The lid swings back over a moment, and the chest opens only once.
+            run_ticks(&mut world, &[], ticks_for(combat::CHEST_OPEN_TIME));
+            assert_eq!(world.combat.chests[i].open_amount(), 1.0);
+            assert_eq!(world.open_chest(i), Used::Nothing);
+            assert_eq!(world.ground.items().len(), spilled);
+            world.ground.clear();
+            assert_eq!(world.chest_in_reach(), None);
+            assert_ne!(world.prompt().as_deref(), Some("E  Open chest"));
+            assert!(!matches!(world.use_key(), Used::OpenedChest(_)));
+
+            // Open, it is still solid.
+            let chest = world.combat.chests[i].pos;
+            run_ticks(&mut world, &[KeyCode::KeyW], 60);
+            assert!(
+                world.player.pos.distance(chest)
+                    >= combat::CHEST_RADIUS + crate::player::RADIUS - 1e-3,
+                "seed {seed}: walked into an open chest"
+            );
+        }
+        assert!(checked >= 5, "only {checked} floors had a chest to open");
+    }
+
+    #[test]
+    fn a_secret_room_chest_is_rolled_as_secret() {
+        let (mut secret, mut plain) = (0, 0);
+        for seed in 1..=20 {
+            let mut world = calm(seed);
+            for i in 0..world.combat.chests.len() {
+                let chest = world.combat.chests[i].clone();
+                let room = world
+                    .floor
+                    .room_at(chest.tile.0 as u32, chest.tile.1 as u32)
+                    .expect("chests stand in rooms");
+                let is_secret = world.chest_is_secret(chest.tile);
+                assert_eq!(is_secret, room.secret);
+                if is_secret {
+                    secret += 1;
+                } else {
+                    plain += 1;
+                }
+                // What spills is what that kind of chest rolls from its seed.
+                world.ground.clear();
+                assert_eq!(world.open_chest(i), Used::OpenedChest(i));
+                let expected = loot::roll(
+                    loot::Source::Chest { secret: is_secret },
+                    world.run.depth,
+                    world.character.class,
+                    &mut world.loot_rng(chest.loot_seed),
+                    &mut ItemIds::new(),
+                );
+                let got: Vec<Item> = world
+                    .ground
+                    .items()
+                    .iter()
+                    .map(|g| without_id(&g.item))
+                    .collect();
+                let expected: Vec<Item> = expected.iter().map(without_id).collect();
+                assert_eq!(got, expected);
+            }
+        }
+        assert!(secret > 0 && plain > 0, "{secret} secret, {plain} plain");
+    }
+
+    #[test]
+    fn killing_a_boss_leaves_loot_where_it_fell() {
+        let mut world = World::new(Run::new(2));
+        world.combat.enemies.truncate(1);
+        let here = world.player.pos;
+        world.player.yaw = 0.0;
+        let at = here + Vec2::new(0.0, -0.9);
+        let seed = world.combat.enemies[0].loot_seed;
+        world.combat.enemies[0] = combat::Enemy {
+            health: 1.0,
+            loot_seed: seed,
+            ..combat::Enemy::new(combat::EnemyKind::Lord, false, 1, at)
+        };
+        let mut input = InputState::default();
+        input.key(KeyCode::Space, true);
+        let mut died_at = None;
+        for _ in 0..60 {
+            world.tick(&input, DT);
+            input.end_tick();
+            if let Some(Event::EnemyDied { pos, .. }) = world
+                .events
+                .iter()
+                .find(|e| matches!(e, Event::EnemyDied { .. }))
+            {
+                died_at = Some(*pos);
+                // Dropped at the killing blow, not when the body is gone.
+                assert!(!world.combat.enemies.is_empty());
+                assert!(!world.ground.items().is_empty());
+                break;
+            }
+        }
+        let died_at = died_at.expect("the boss never died");
+        assert_on_open_ground(&world);
+        for lying in world.ground.items() {
+            assert!(lying.pos.distance(died_at) < 2.0);
+        }
+        // Dying wipes the floor clean along with everything else.
+        world.restart();
+        assert!(world.ground.items().is_empty());
+    }
+
+    #[test]
+    fn drops_are_the_same_whatever_the_order_of_kills() {
+        // A sub-boss floor, so something is sure to drop.
+        let run = Run::at_depth(9, 2);
+        let kill_all = |order: &[usize]| {
+            let mut world = World::new(run);
+            let enemies = world.combat.enemies.clone();
+            let mut by_enemy = std::collections::HashMap::new();
+            for &i in order {
+                let e = &enemies[i];
+                let before = world.ground.items().len();
+                world.events = vec![Event::EnemyDied {
+                    kind: e.kind,
+                    elite: e.elite,
+                    pos: e.pos,
+                    loot_seed: e.loot_seed,
+                }];
+                world.drop_enemy_loot();
+                let dropped: Vec<Item> = world.ground.items()[before..]
+                    .iter()
+                    .map(|g| without_id(&g.item))
+                    .collect();
+                by_enemy.insert(i, dropped);
+            }
+            assert_on_open_ground(&world);
+            (by_enemy, world.ground)
+        };
+        let n = World::new(run).combat.enemies.len();
+        let forward: Vec<usize> = (0..n).collect();
+        let backward: Vec<usize> = (0..n).rev().collect();
+        let (a, ground_a) = kill_all(&forward);
+        let (b, _) = kill_all(&backward);
+        assert_eq!(a, b);
+        assert!(a.values().any(|items| !items.is_empty()));
+        // And the same again, exactly, for the same seed and order.
+        let (c, ground_c) = kill_all(&forward);
+        assert_eq!(a, c);
+        assert_eq!(ground_a, ground_c);
+    }
+
+    #[test]
+    fn nothing_lands_inside_a_wall_or_a_chest() {
+        for seed in 1..=8 {
+            let mut world = calm_at(Run::at_depth(seed, 1 + seed as u32 % 5));
+            let mut places: Vec<Vec2> = World::new(world.run)
+                .combat
+                .enemies
+                .iter()
+                .map(|e| e.pos)
+                .collect();
+            // Right on top of each chest, and pressed into the corners of rooms.
+            places.extend(world.combat.chests.iter().map(|c| c.pos));
+            places.extend(
+                world
+                    .floor
+                    .rooms
+                    .iter()
+                    .map(|r| Vec2::new(r.x as f32 + 0.05, r.y as f32 + 0.05)),
+            );
+            places.truncate(30);
+            for (k, &at) in places.iter().enumerate() {
+                let items = (0..loot::MAX_DROP)
+                    .map(|_| trinket(&mut world.ids))
+                    .collect();
+                let toward = Vec2::new((k as f32).cos(), (k as f32).sin());
+                let landed = world.lay(at, toward, items);
+                assert_eq!(landed.len(), loot::MAX_DROP);
+            }
+            assert_eq!(world.ground.items().len(), places.len() * loot::MAX_DROP);
+            assert_on_open_ground(&world);
+        }
+    }
+
+    #[test]
+    fn the_use_key_takes_then_opens_then_descends_and_prompts_to_match() {
+        let mut world = calm(3);
+        clear_belt(&mut world);
+        let stairs = world.floor.stairs;
+        // A chest beside the stairs, the player on the stairs facing it.
+        let (ox, oy) = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+            .into_iter()
+            .find(|&(ox, oy)| {
+                world
+                    .floor
+                    .tile(stairs.0 as i32 + ox, stairs.1 as i32 + oy)
+                    .is_walkable()
+            })
+            .expect("the stairs have an open side");
+        let tile = (stairs.0 as i32 + ox, stairs.1 as i32 + oy);
+        world.combat.chests.push(combat::Chest::new(tile, 77));
+        let chest = world.combat.chests.len() - 1;
+        world.player = Player::new(centre(stairs), yaw_of(Vec2::new(ox as f32, oy as f32)));
+        // And something lying at the player's feet, between them and the chest.
+        let charm = trinket(&mut world.ids);
+        let charm_id = charm.id;
+        put_in_front(&mut world, charm);
+
+        // First the item...
+        assert_eq!(world.prompt().as_deref(), Some("E  Take Bone Charm"));
+        assert_eq!(world.use_key(), Used::Took(charm_id));
+        assert_eq!(world.notice(), Some("Took Bone Charm"));
+        assert!(world.ground.items().is_empty());
+        // ...then the chest...
+        assert_eq!(world.prompt().as_deref(), Some("E  Open chest"));
+        assert_eq!(world.use_key(), Used::OpenedChest(chest));
+        // ...then what it held, one at a time...
+        while !world.ground.items().is_empty() {
+            let prompt = world.prompt().expect("no prompt for the spilled loot");
+            if world.item_in_reach().is_none() {
+                // Out of reach from the stairs: sweep it away for this test.
+                world.ground.clear();
+                break;
+            }
+            assert!(prompt.starts_with("E  Take "), "{prompt}");
+            assert!(matches!(world.use_key(), Used::Took(_)));
+        }
+        // ...then the stairs.
+        assert_eq!(world.prompt().as_deref(), Some("E  Descend"));
+        assert_eq!(world.use_key(), Used::Stairs);
+    }
+
+    #[test]
+    fn an_item_in_reach_comes_before_searching_a_wall() {
+        let mut checked = 0;
+        for seed in 1..=10 {
+            let mut world = calm(seed);
+            let Some(&door) = world.floor.secret_doors().first() else {
+                continue;
+            };
+            checked += 1;
+            let (stand, dir) = approach(&world.floor, door);
+            world.player = Player::new(centre(stand), yaw_of(dir));
+            // Secret doors never prompt.
+            if world.item_in_reach().is_none() && world.chest_in_reach().is_none() {
+                assert_eq!(world.prompt(), None);
+            }
+            world.ground.clear();
+            let charm = trinket(&mut world.ids);
+            let id = charm.id;
+            put_in_front(&mut world, charm);
+            assert_eq!(world.prompt().as_deref(), Some("E  Take Bone Charm"));
+            assert_eq!(world.use_key(), Used::Took(id));
+            assert_eq!(
+                world.floor.tile(door.0 as i32, door.1 as i32),
+                Tile::SecretDoor
+            );
+            if world.chest_in_reach().is_none() {
+                assert_eq!(world.use_key(), Used::SecretDoor(door.0, door.1));
+            }
+        }
+        assert!(checked >= 5);
+    }
+
+    #[test]
+    fn pickups_go_to_the_belt_or_the_pack() {
+        let mut world = calm(2);
+        clear_belt(&mut world);
+        let inv = |w: &World, id: ItemId| {
+            w.character
+                .inventory
+                .items()
+                .find(|(_, it)| it.id == id)
+                .map(|(place, _)| place)
+        };
+        // A potion goes on the belt, first cell first.
+        let flask = potion(&mut world.ids);
+        let flask_id = flask.id;
+        put_in_front(&mut world, flask);
+        assert_eq!(world.use_key(), Used::Took(flask_id));
+        assert_eq!(inv(&world, flask_id), Some(items::Place::Belt(0)));
+        assert_eq!(world.notice(), Some("Took Health Potion"));
+        // Anything else goes in the pack.
+        let charm = trinket(&mut world.ids);
+        let charm_id = charm.id;
+        put_in_front(&mut world, charm);
+        assert_eq!(world.use_key(), Used::Took(charm_id));
+        assert!(matches!(
+            inv(&world, charm_id),
+            Some(items::Place::Backpack(_))
+        ));
+        // With the belt full, a potion goes in the pack too.
+        for _ in 1..items::BELT_SIZE {
+            let p = potion(&mut world.ids);
+            put_in_front(&mut world, p);
+            assert!(matches!(world.use_key(), Used::Took(_)));
+        }
+        let last = potion(&mut world.ids);
+        let last_id = last.id;
+        put_in_front(&mut world, last);
+        assert_eq!(world.use_key(), Used::Took(last_id));
+        assert!(matches!(
+            inv(&world, last_id),
+            Some(items::Place::Backpack(_))
+        ));
+    }
+
+    #[test]
+    fn a_full_pack_refuses_and_leaves_the_item_where_it_lies() {
+        let mut world = calm(2);
+        clear_belt(&mut world);
+        while world.character.inventory.free_backpack_cells() > 0 {
+            let filler = trinket(&mut world.ids);
+            assert!(world.character.inventory.add(filler).is_ok());
+        }
+        let carried = world.character.inventory.clone();
+        let charm = trinket(&mut world.ids);
+        put_in_front(&mut world, charm.clone());
+        assert_eq!(world.use_key(), Used::PackFull);
+        assert_eq!(world.notice(), Some("Your pack is full"));
+        assert_eq!(world.character.inventory, carried);
+        assert_eq!(world.ground.items().len(), 1);
+        assert_eq!(world.ground.items()[0].item, charm);
+        // It is still there to take, and still prompts.
+        assert_eq!(world.prompt().as_deref(), Some("E  Take Bone Charm"));
+
+        // A potion still finds room on the belt, the pack untouched.
+        world.ground.clear();
+        let flask = potion(&mut world.ids);
+        let flask_id = flask.id;
+        put_in_front(&mut world, flask);
+        assert_eq!(world.use_key(), Used::Took(flask_id));
+        assert_eq!(
+            world
+                .character
+                .inventory
+                .get(items::Place::Belt(0))
+                .map(|i| i.id),
+            Some(flask_id)
+        );
+        assert_eq!(world.character.inventory.free_backpack_cells(), 0);
+    }
+
+    #[test]
+    fn dropping_from_the_inventory_puts_it_on_the_floor_to_take_back() {
+        let mut world = calm(2);
+        // Make sure the screen's cursor starts on something known.
+        let _ = world.character.inventory.take(items::Place::Backpack(0));
+        let charm = trinket(&mut world.ids);
+        let id = charm.id;
+        assert_eq!(
+            world.character.inventory.add(charm),
+            Ok(items::Place::Backpack(0))
+        );
+        run_ticks(&mut world, &[inventory_ui::TOGGLE_KEY], 1);
+        run_ticks(&mut world, &[KeyCode::KeyX], 1);
+        run_ticks(&mut world, &[inventory_ui::TOGGLE_KEY], 1);
+        assert!(!world.inventory_open);
+        assert!(
+            world
+                .character
+                .inventory
+                .get(items::Place::Backpack(0))
+                .is_none()
+        );
+        assert_eq!(world.ground.items().len(), 1);
+        assert_eq!(world.ground.items()[0].item.id, id);
+        assert_on_open_ground(&world);
+
+        // It lies in front of the player, to be taken straight back.
+        assert_eq!(world.use_key(), Used::Took(id));
+        assert!(world.ground.items().is_empty());
+        assert!(
+            world
+                .character
+                .inventory
+                .items()
+                .any(|(_, item)| item.id == id)
+        );
     }
 
     #[test]
