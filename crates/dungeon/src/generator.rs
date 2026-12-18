@@ -4,7 +4,9 @@
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
-use crate::{Floor, GenParams, MAX_FLOOR_SIZE, MIN_FLOOR_SIZE, Room, Tile};
+use crate::{
+    Floor, FloorKind, GenParams, MAX_FLOOR_SIZE, MIN_FLOOR_SIZE, Room, Tile, floor_kind, placement,
+};
 
 /// Minimum distance between two rooms' floors along at least one axis:
 /// wall ring, a free lane for corridors, wall ring.
@@ -18,6 +20,28 @@ const NONE: u32 = u32::MAX;
 
 /// Up, right, down, left. `(d + 2) % 4` is the opposite of `d`.
 const DIRS: [(i32, i32); 4] = [(0, -1), (1, 0), (0, 1), (-1, 0)];
+
+/// The eight neighbours of a tile in order around it, starting north and
+/// going clockwise. Each is orthogonally adjacent to the next.
+pub(crate) const RING: [(i32, i32); 8] = [
+    (0, -1),
+    (1, -1),
+    (1, 0),
+    (1, 1),
+    (0, 1),
+    (-1, 1),
+    (-1, 0),
+    (-1, -1),
+];
+
+/// Whether the open tiles around a tile (in [`RING`] order) form at most one
+/// unbroken run, or the whole ring. If so, closing the middle tile can't
+/// disconnect its open neighbours from each other: they still reach each
+/// other around the ring, every step orthogonal. With one run the closed
+/// ring tiles are also one run, so closing it can't join two walls either.
+pub(crate) fn ring_is_one_run(open: &[bool; 8]) -> bool {
+    (0..8).filter(|&i| open[i] && !open[(i + 7) % 8]).count() <= 1
+}
 
 /// Corridor routing costs.
 const COST_NEW: u32 = 5;
@@ -34,7 +58,7 @@ fn mix(mut z: u64) -> u64 {
 
 /// SplitMix64. Tiny, fast, and fully specified here, so floors never change
 /// with a dependency's version.
-struct Rng(u64);
+pub(crate) struct Rng(u64);
 
 impl Rng {
     fn next_u64(&mut self) -> u64 {
@@ -43,7 +67,7 @@ impl Rng {
     }
 
     /// Uniform in `lo..=hi`; `lo` if the range is empty.
-    fn range(&mut self, lo: u32, hi: u32) -> u32 {
+    pub(crate) fn range(&mut self, lo: u32, hi: u32) -> u32 {
         if hi <= lo {
             return lo;
         }
@@ -52,11 +76,11 @@ impl Rng {
     }
 
     /// Uniform index into a slice of length `len` (which must be non-zero).
-    fn index(&mut self, len: usize) -> usize {
+    pub(crate) fn index(&mut self, len: usize) -> usize {
         self.range(0, len.saturating_sub(1) as u32) as usize
     }
 
-    fn shuffle<T>(&mut self, v: &mut [T]) {
+    pub(crate) fn shuffle<T>(&mut self, v: &mut [T]) {
         for i in (1..v.len()).rev() {
             let j = self.range(0, i as u32) as usize;
             v.swap(i, j);
@@ -161,16 +185,50 @@ impl Builder {
 
     // ---- rooms ------------------------------------------------------------
 
+    /// Longest side of an ordinary room on this floor. `w, h >= 12`, so it is
+    /// at most `w - 4`: no room spans the floor.
+    fn max_side(&self) -> u32 {
+        (self.w.min(self.h) / 4 + 1).clamp(MIN_ROOM_SIDE, 12)
+    }
+
+    /// Sides of a boss arena for layout attempt `attempt`: half again the
+    /// longest ordinary room side (at most 18), shrinking to that side by the
+    /// last attempt so cramped floors still fit. Never smaller than any
+    /// ordinary room, and never more than two fifths of the floor.
+    fn arena_size(&mut self, attempt: u32) -> (u32, u32) {
+        let max_side = self.max_side();
+        let big = (max_side + max_side / 2).clamp(max_side, 18);
+        let last = ATTEMPTS - 1;
+        let side = big - (big - max_side) * attempt.min(last) / last;
+        let short = self.rng.range((side * 3 / 4).max(max_side), side);
+        let (a, b) = if self.rng.range(0, 1) == 0 {
+            (side, short)
+        } else {
+            (short, side)
+        };
+        let cap = |n: u32| ((n - 2) * 2 / 5).max(MIN_ROOM_SIDE);
+        (a.min(cap(self.w)), b.min(cap(self.h)))
+    }
+
     /// Scatters rooms at random, or with `pack` just packs two minimum rooms
-    /// into the top-left, which always fits and always connects.
-    fn place_rooms(&mut self, depth: u32, pack: bool) -> Vec<Room> {
+    /// into the top-left, which always fits and always connects. With
+    /// `arena`, a room of that size is placed first, so it is `rooms[0]`.
+    fn place_rooms(&mut self, depth: u32, pack: bool, arena: Option<(u32, u32)>) -> Vec<Room> {
         let (w, h) = (self.w, self.h);
         let area = (w - 2) * (h - 2);
-        // w, h >= 12, so max_side <= w - 4: no room spans the floor.
-        let max_side = (w.min(h) / 4 + 1).clamp(MIN_ROOM_SIDE, 12);
+        let max_side = self.max_side();
         let extra = (depth.min(17) - 1) / 2;
         let target = ((area / 130 + extra) as usize).clamp(2, MAX_ROOMS);
         let mut rooms: Vec<Room> = Vec::new();
+        if let Some((aw, ah)) = arena.filter(|_| !pack) {
+            rooms.push(Room {
+                x: self.rng.range(1, w - 1 - aw),
+                y: self.rng.range(1, h - 1 - ah),
+                w: aw,
+                h: ah,
+                secret: false,
+            });
+        }
         let attempts = if pack { 0 } else { target * 40 };
         for _ in 0..attempts {
             if rooms.len() >= target {
@@ -214,15 +272,16 @@ impl Builder {
     }
 
     /// Flags a few of the smaller rooms as secret, always leaving at least two
-    /// ordinary rooms for the entrance and the stairs.
-    fn choose_secrets(&mut self, rooms: &mut [Room], depth: u32) {
+    /// ordinary rooms for the entrance and the stairs. With `keep_first`,
+    /// `rooms[0]` (a boss arena) is never chosen.
+    fn choose_secrets(&mut self, rooms: &mut [Room], depth: u32, keep_first: bool) {
         let area = (self.w - 2) * (self.h - 2);
         let want = (1 + area / 3000 + (depth.min(13) - 1) / 4).min(4) as usize;
         let want = want.min(rooms.len().saturating_sub(2));
         if want == 0 {
             return;
         }
-        let mut order: Vec<usize> = (0..rooms.len()).collect();
+        let mut order: Vec<usize> = (usize::from(keep_first)..rooms.len()).collect();
         order.sort_by_key(|&i| (rooms[i].w * rooms[i].h, i));
         order.truncate((want * 2).min(rooms.len()));
         self.rng.shuffle(&mut order);
@@ -467,6 +526,64 @@ impl Builder {
         }
     }
 
+    // ---- tidying -----------------------------------------------------------
+
+    /// Narrows corridors where they bulged to two tiles wide at bends and
+    /// junctions: in every 2x2 block of corridor tiles, walls up one tile
+    /// whose removal can't change connectivity or loops (see
+    /// [`ring_is_one_run`]). Tiles beside a door are left alone so every door
+    /// keeps a corridor tile in front of it.
+    fn tidy_corridors(&mut self) {
+        let (w, h) = (self.w, self.h);
+        for _ in 0..4 {
+            let mut changed = false;
+            for y in 1..h - 2 {
+                for x in 1..w - 2 {
+                    let block = [
+                        self.idx(x, y),
+                        self.idx(x + 1, y),
+                        self.idx(x, y + 1),
+                        self.idx(x + 1, y + 1),
+                    ];
+                    if !block.iter().all(|&t| self.is_corridor(t)) {
+                        continue;
+                    }
+                    if let Some(&t) = block.iter().find(|&&t| self.can_wall_up(t)) {
+                        self.set(t, Tile::Wall);
+                        changed = true;
+                    }
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+    }
+
+    /// Whether corridor tile `t` can become rock without cutting anything off,
+    /// opening a door onto rock, or merging two separate walls (which would
+    /// remove a loop).
+    fn can_wall_up(&self, t: u32) -> bool {
+        let beside_door = (0..4).any(|d| {
+            self.step(t, d)
+                .is_some_and(|n| matches!(self.tile(n), Tile::Door | Tile::SecretDoor))
+        });
+        if beside_door {
+            return false;
+        }
+        let (x, y) = ((t % self.w) as i32, (t / self.w) as i32);
+        let open = RING.map(|(dx, dy)| {
+            let (nx, ny) = (x + dx, y + dy);
+            nx >= 0
+                && ny >= 0
+                && nx < self.w as i32
+                && ny < self.h as i32
+                && self.tile(ny as u32 * self.w + nx as u32) != Tile::Wall
+        });
+        // All eight open would leave a pillar: a new loop. Not a bulge fix.
+        !open.iter().all(|&o| o) && ring_is_one_run(&open)
+    }
+
     // ---- reachability -----------------------------------------------------
 
     /// Walking distance from `start` over walkable tiles; `NONE` if unreachable.
@@ -589,22 +706,35 @@ pub(crate) fn generate(seed: u64, params: &GenParams) -> Floor {
     let h = params.height.clamp(MIN_FLOOR_SIZE, MAX_FLOOR_SIZE);
     let depth = params.depth.max(1);
     let mut rng = Rng(mix(seed) ^ mix(u64::from(depth) ^ 0xA076_1D64_78BD_642F));
-    for _ in 0..ATTEMPTS {
-        let (floor, ok) = build(Builder::new(w, h, Rng(rng.next_u64())), depth, false);
+    for attempt in 0..ATTEMPTS {
+        let (floor, ok) = build(
+            Builder::new(w, h, Rng(rng.next_u64())),
+            depth,
+            false,
+            attempt,
+        );
         if ok {
             return floor;
         }
     }
     // Always has two connected rooms; taken whatever it gives regardless.
-    build(Builder::new(w, h, Rng(rng.next_u64())), depth, true).0
+    build(
+        Builder::new(w, h, Rng(rng.next_u64())),
+        depth,
+        true,
+        ATTEMPTS,
+    )
+    .0
 }
 
 /// One layout attempt. The flag is false if fewer than two ordinary rooms
 /// ended up connected, leaving the entrance and stairs sharing a room.
-fn build(mut b: Builder, depth: u32, pack: bool) -> (Floor, bool) {
+fn build(mut b: Builder, depth: u32, pack: bool, attempt: u32) -> (Floor, bool) {
     let (w, h) = (b.w, b.h);
-    let mut rooms = b.place_rooms(depth, pack);
-    b.choose_secrets(&mut rooms, depth);
+    let kind = floor_kind(depth);
+    let arena = (kind == FloorKind::Boss && !pack).then(|| b.arena_size(attempt));
+    let mut rooms = b.place_rooms(depth, pack, arena);
+    b.choose_secrets(&mut rooms, depth, arena.is_some());
     for r in &rooms {
         b.block_room(r);
     }
@@ -614,7 +744,7 @@ fn build(mut b: Builder, depth: u32, pack: bool) -> (Floor, bool) {
     }
     // `place_rooms` always yields a room and `choose_secrets` leaves two
     // ordinary ones (or the only one), so `open` is never empty, and
-    // `connect_open` always keeps `open[0]`.
+    // `connect_open` always keeps `open[0]` (the arena, if there is one).
     let kept = b.connect_open(&open);
     let open: Vec<Room> = open
         .iter()
@@ -629,40 +759,88 @@ fn build(mut b: Builder, depth: u32, pack: bool) -> (Floor, bool) {
             secret.push(*r);
         }
     }
+    b.tidy_corridors();
 
-    // Entrance in a random ordinary room; stairs in the one farthest on foot.
-    let entrance_room = b.rng.index(open.len());
+    let (entrance_room, stairs_room) = if kind == FloorKind::Boss && open.len() >= 2 {
+        // The arena (or, without one, the largest room) is the boss room; the
+        // entrance goes in the room farthest from it on foot.
+        let boss = if arena.is_some() {
+            0
+        } else {
+            (0..open.len())
+                .max_by_key(|&i| (open[i].w * open[i].h, Reverse(i)))
+                .unwrap_or(0)
+        };
+        let (bx, by) = open[boss].center();
+        let from_boss = b.distances((bx, by));
+        let entrance_room = (0..open.len())
+            .filter(|&i| i != boss)
+            .max_by_key(|&i| {
+                let (x, y) = open[i].center();
+                let d = from_boss[b.idx(x, y) as usize];
+                (d != NONE, d, Reverse(i))
+            })
+            .unwrap_or(0);
+        (entrance_room, Some(boss))
+    } else {
+        // Entrance in a random ordinary room; stairs in the one farthest on foot.
+        (b.rng.index(open.len()), None)
+    };
     let entrance = open[entrance_room].center();
     let dist = b.distances(entrance);
-    let far = (0..open.len())
-        .filter(|&i| i != entrance_room)
-        .filter_map(|i| {
-            let (x, y) = open[i].center();
-            let d = dist[b.idx(x, y) as usize];
-            (d != NONE).then_some((d, i))
-        })
-        .max_by_key(|&(d, i)| (d, Reverse(i)));
-    let stairs = match far {
-        Some((_, i)) => open[i].center(),
-        // Only one ordinary room survived: stairs beside the entrance.
-        None => (entrance.0 + 1, entrance.1),
+    let stairs = match stairs_room.filter(|&i| i != entrance_room) {
+        // Boss floor: the arena tile farthest from the entrance, so the boss
+        // stands between the player and the way down.
+        Some(i) => {
+            let r = open[i];
+            (r.y..r.y + r.h)
+                .flat_map(|y| (r.x..r.x + r.w).map(move |x| (x, y)))
+                .filter(|&(x, y)| dist[b.idx(x, y) as usize] != NONE)
+                .max_by_key(|&(x, y)| (dist[b.idx(x, y) as usize], Reverse((y, x))))
+                .unwrap_or(r.center())
+        }
+        None => {
+            let far = (0..open.len())
+                .filter(|&i| i != entrance_room)
+                .filter_map(|i| {
+                    let (x, y) = open[i].center();
+                    let d = dist[b.idx(x, y) as usize];
+                    (d != NONE).then_some((d, i))
+                })
+                .max_by_key(|&(d, i)| (d, Reverse(i)));
+            match far {
+                Some((_, i)) => open[i].center(),
+                // Only one ordinary room survived: stairs beside the entrance.
+                None => (entrance.0 + 1, entrance.1),
+            }
+        }
     };
     let s = b.idx(stairs.0, stairs.1);
     b.set(s, Tile::StairsDown);
 
     let ok = open.len() >= 2;
+    let entrance_rect = open[entrance_room];
+    let boss_rect = stairs_room.map(|i| open[i]);
     let mut all: Vec<Room> = open;
     all.extend(secret);
     all.sort_by_key(|r| (r.y, r.x));
-    (
-        Floor {
-            width: w,
-            height: h,
-            tiles: b.tiles,
-            rooms: all,
-            entrance,
-            stairs,
-        },
-        ok,
-    )
+    let entrance_room = all.iter().position(|r| *r == entrance_rect).unwrap_or(0);
+    let boss_room = boss_rect.and_then(|br| all.iter().position(|r| *r == br));
+    let mut floor = Floor {
+        width: w,
+        height: h,
+        tiles: b.tiles,
+        rooms: all,
+        entrance,
+        stairs,
+        depth,
+        kind,
+        boss_room,
+        sub_boss_room: None,
+        spawns: Vec::new(),
+    };
+    let (spawns, sub_boss_room) = placement::place(&floor, &mut b.rng, entrance_room);
+    floor.spawns = spawns;
+    floor.sub_boss_room = sub_boss_room;
+    (floor, ok)
 }

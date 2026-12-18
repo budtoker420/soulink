@@ -1,0 +1,273 @@
+//! Where enemies, chests, the sub-boss and the boss go on a finished layout.
+//! See [`crate::Spawn`] for the rules every floor keeps.
+
+use std::cmp::Reverse;
+use std::collections::VecDeque;
+
+use crate::generator::{RING, Rng, ring_is_one_run};
+use crate::{Floor, FloorKind, Room, SAFE_DISTANCE, Spawn, SpawnKind, Tile};
+
+const NONE: u32 = u32::MAX;
+const DIRS: [(i32, i32); 4] = [(0, -1), (1, 0), (0, 1), (-1, 0)];
+
+/// One ordinary room in this many gets a chest.
+const CHEST_ONE_IN: u32 = 5;
+/// One room in this many that could hold enemies is left empty.
+const EMPTY_ROOM_ONE_IN: u32 = 4;
+/// Enemies per thousand floor tiles of a room at depth 1...
+const ENEMY_DENSITY_BASE: u32 = 25;
+/// ...plus this many per floor deeper...
+const ENEMY_DENSITY_PER_DEPTH: u32 = 2;
+/// ...counting at most this many floors (so density tops out at depth 61).
+const ENEMY_DENSITY_DEPTH_CAP: u32 = 60;
+/// A secret room at least this large has a chance of a second chest.
+const SECRET_SECOND_CHEST_AREA: u32 = 12;
+
+/// Enemies per thousand room tiles at `depth`.
+pub(crate) fn enemy_density(depth: u32) -> u32 {
+    ENEMY_DENSITY_BASE + ENEMY_DENSITY_PER_DEPTH * (depth.max(1) - 1).min(ENEMY_DENSITY_DEPTH_CAP)
+}
+
+/// Places every spawn on `floor`, whose entrance is in `rooms[entrance_room]`.
+/// Returns the spawns and, on a sub-boss floor, the sub-boss's room.
+pub(crate) fn place(
+    floor: &Floor,
+    rng: &mut Rng,
+    entrance_room: usize,
+) -> (Vec<Spawn>, Option<usize>) {
+    let mut p = Placer::new(floor, rng, entrance_room);
+    let mut sub_boss_room = None;
+    match floor.kind {
+        FloorKind::Boss => p.place_boss(),
+        FloorKind::SubBoss => sub_boss_room = p.place_sub_boss(),
+        FloorKind::Normal => {}
+    }
+    p.place_chests();
+    p.place_enemies();
+    (p.spawns, sub_boss_room)
+}
+
+struct Placer<'a> {
+    f: &'a Floor,
+    rng: &'a mut Rng,
+    entrance_room: usize,
+    /// Walking distance from the entrance; `NONE` if unreachable (secret rooms).
+    dist: Vec<u32>,
+    taken: Vec<bool>,
+    chest: Vec<bool>,
+    spawns: Vec<Spawn>,
+}
+
+impl<'a> Placer<'a> {
+    fn new(f: &'a Floor, rng: &'a mut Rng, entrance_room: usize) -> Self {
+        let n = f.tiles().len();
+        Self {
+            dist: walk_distances(f, f.entrance),
+            f,
+            rng,
+            entrance_room,
+            taken: vec![false; n],
+            chest: vec![false; n],
+            spawns: Vec::new(),
+        }
+    }
+
+    fn idx(&self, x: u32, y: u32) -> usize {
+        (y * self.f.width + x) as usize
+    }
+
+    /// A free plain floor tile, not the entrance and not beside a doorway.
+    /// The caller makes sure it is inside a room.
+    fn free(&self, x: u32, y: u32) -> bool {
+        self.f.tile(x as i32, y as i32) == Tile::Floor
+            && (x, y) != self.f.entrance
+            && !self.taken[self.idx(x, y)]
+            && !DIRS.iter().any(|&(dx, dy)| {
+                matches!(
+                    self.f.tile(x as i32 + dx, y as i32 + dy),
+                    Tile::Door | Tile::SecretDoor
+                )
+            })
+    }
+
+    /// Whether a hostile spawn may stand on `(x, y)` in room `room`.
+    fn hostile_ok(&self, room: usize, x: u32, y: u32) -> bool {
+        let d = self.dist[self.idx(x, y)];
+        room != self.entrance_room
+            && !self.f.rooms[room].secret
+            && self.free(x, y)
+            && d != NONE
+            && d >= SAFE_DISTANCE
+    }
+
+    /// Whether `(x, y)` can be walked (or would be, once secret doors are
+    /// found) and isn't a chest.
+    fn passable(&self, x: i32, y: i32) -> bool {
+        let t = self.f.tile(x, y);
+        (t.is_walkable() || t == Tile::SecretDoor) && !self.chest[self.idx(x as u32, y as u32)]
+    }
+
+    /// Whether a chest on `(x, y)` keeps all passable tiles connected.
+    fn chest_safe(&self, x: u32, y: u32) -> bool {
+        let open = RING.map(|(dx, dy)| self.passable(x as i32 + dx, y as i32 + dy));
+        ring_is_one_run(&open)
+    }
+
+    fn add(&mut self, x: u32, y: u32, kind: SpawnKind) {
+        let i = self.idx(x, y);
+        self.taken[i] = true;
+        if kind.blocks_movement() {
+            self.chest[i] = true;
+        }
+        self.spawns.push(Spawn { x, y, kind });
+    }
+
+    /// The tile of room `room` passing `ok` closest to the room's centre.
+    fn nearest_centre(
+        &self,
+        room: usize,
+        ok: impl Fn(&Self, u32, u32) -> bool,
+    ) -> Option<(u32, u32)> {
+        let r = self.f.rooms[room];
+        let (cx, cy) = r.center();
+        room_tiles(&r)
+            .filter(|&(x, y)| ok(self, x, y))
+            .min_by_key(|&(x, y)| (x.abs_diff(cx) + y.abs_diff(cy), y, x))
+    }
+
+    fn place_boss(&mut self) {
+        let Some(room) = self.f.boss_room else { return };
+        let spot = self
+            .nearest_centre(room, |p, x, y| p.hostile_ok(room, x, y))
+            // Never expected; an arena always has a free middle tile.
+            .or_else(|| self.nearest_centre(room, |p, x, y| p.free(x, y)));
+        if let Some((x, y)) = spot {
+            self.add(x, y, SpawnKind::Boss);
+        }
+    }
+
+    /// Prefers the larger rooms among the farther half from the entrance,
+    /// then the rest of that half, then the nearer half.
+    fn place_sub_boss(&mut self) -> Option<usize> {
+        let f = self.f;
+        let mut rooms: Vec<(u32, u32, usize)> = (0..f.rooms.len())
+            .filter(|&i| i != self.entrance_room && !f.rooms[i].secret)
+            .map(|i| {
+                let r = &f.rooms[i];
+                let (x, y) = r.center();
+                (self.dist[self.idx(x, y)], r.w * r.h, i)
+            })
+            .filter(|&(d, _, _)| d != NONE)
+            .collect();
+        rooms.sort_by_key(|&(d, a, i)| (Reverse(d), Reverse(a), i));
+        let half = rooms.len().div_ceil(2);
+        rooms[..half].sort_by_key(|&(d, a, i)| (Reverse(a), Reverse(d), i));
+        if half > 0 {
+            // A little variety: either of the two largest far rooms.
+            let pick = self.rng.index(half.min(2));
+            rooms.swap(0, pick);
+        }
+        for (_, _, room) in rooms {
+            if let Some((x, y)) = self.nearest_centre(room, |p, x, y| p.hostile_ok(room, x, y)) {
+                self.add(x, y, SpawnKind::SubBoss);
+                return Some(room);
+            }
+        }
+        None
+    }
+
+    fn place_chests(&mut self) {
+        for room in 0..self.f.rooms.len() {
+            let r = self.f.rooms[room];
+            let count = if r.secret {
+                let second = r.w * r.h >= SECRET_SECOND_CHEST_AREA && self.rng.range(0, 2) == 0;
+                1 + u32::from(second)
+            } else {
+                u32::from(self.rng.range(1, CHEST_ONE_IN) == 1)
+            };
+            for _ in 0..count {
+                self.place_chest(&r);
+            }
+        }
+    }
+
+    /// One chest in `r`, in a corner if it can, else against a wall, else
+    /// anywhere, never where it would cut a way through.
+    fn place_chest(&mut self, r: &Room) {
+        let mut best: Vec<(u32, u32)> = Vec::new();
+        let mut best_walls = 0;
+        for (x, y) in room_tiles(r) {
+            if !self.free(x, y) || !self.chest_safe(x, y) {
+                continue;
+            }
+            let walls = DIRS
+                .iter()
+                .filter(|&&(dx, dy)| self.f.tile(x as i32 + dx, y as i32 + dy) == Tile::Wall)
+                .count();
+            if best.is_empty() || walls > best_walls {
+                best.clear();
+                best_walls = walls;
+            }
+            if walls == best_walls {
+                best.push((x, y));
+            }
+        }
+        if !best.is_empty() {
+            let (x, y) = best[self.rng.index(best.len())];
+            self.add(x, y, SpawnKind::Chest);
+        }
+    }
+
+    fn place_enemies(&mut self) {
+        let density = enemy_density(self.f.depth);
+        for room in 0..self.f.rooms.len() {
+            let r = self.f.rooms[room];
+            if r.secret || room == self.entrance_room || Some(room) == self.f.boss_room {
+                continue;
+            }
+            if self.rng.range(1, EMPTY_ROOM_ONE_IN) == 1 {
+                continue;
+            }
+            let area = r.w * r.h;
+            // Rounded at random, so small rooms sometimes get one.
+            let want = (area * density + self.rng.range(0, 999)) / 1000;
+            let mut spots: Vec<(u32, u32)> = room_tiles(&r)
+                .filter(|&(x, y)| self.hostile_ok(room, x, y))
+                .collect();
+            self.rng.shuffle(&mut spots);
+            for &(x, y) in spots.iter().take(want as usize) {
+                self.add(x, y, SpawnKind::Enemy);
+            }
+        }
+    }
+}
+
+fn room_tiles(r: &Room) -> impl Iterator<Item = (u32, u32)> + use<> {
+    let r = *r;
+    (r.y..r.y + r.h).flat_map(move |y| (r.x..r.x + r.w).map(move |x| (x, y)))
+}
+
+/// Walking distance from `start` over walkable tiles; `NONE` if unreachable.
+fn walk_distances(f: &Floor, start: (u32, u32)) -> Vec<u32> {
+    let w = f.width;
+    let mut dist = vec![NONE; f.tiles().len()];
+    if !f.tile(start.0 as i32, start.1 as i32).is_walkable() {
+        return dist;
+    }
+    dist[(start.1 * w + start.0) as usize] = 0;
+    let mut queue = VecDeque::from([start]);
+    while let Some((x, y)) = queue.pop_front() {
+        let d = dist[(y * w + x) as usize];
+        for (dx, dy) in DIRS {
+            let (nx, ny) = (x as i32 + dx, y as i32 + dy);
+            if f.tile(nx, ny).is_walkable() {
+                let i = (ny as u32 * w + nx as u32) as usize;
+                if dist[i] == NONE {
+                    dist[i] = d + 1;
+                    queue.push_back((nx as u32, ny as u32));
+                }
+            }
+        }
+    }
+    dist
+}
