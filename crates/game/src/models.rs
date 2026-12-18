@@ -237,10 +237,10 @@ pub fn build_elite(model: Model) -> Option<MeshData> {
 // ---------------------------------------------------------------------------
 // The modelling kit.
 
-/// Texture repeats per unit on creatures and props: 64 texels per unit,
-/// twice the walls' density, so small parts still show some grain.
+/// Texture repeats per unit on creatures and props: twice the walls'
+/// density, so small parts still show some of the painted detail.
 const DENSITY: f32 = 2.0;
-/// The sword is seen up close, so it gets finer pixels.
+/// The sword is seen up close, so it gets a finer texture.
 const SWORD_DENSITY: f32 = 4.0;
 /// Triangles smaller than this (twice the area) are dropped as degenerate.
 const MIN_AREA2: f32 = 1e-7;
