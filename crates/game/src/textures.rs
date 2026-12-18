@@ -330,8 +330,9 @@ impl Courses {
 // World surfaces.
 
 /// Big, irregular hand-cut stone blocks in courses of differing height:
-/// slate and ash with drifts of ochre and olive, dark soft joints, lit top
-/// edges, and damp and moss gathering low down.
+/// slate-to-ash grey with a slight drift of ochre and olive, separated by
+/// narrow shadowed seams, with lit top edges and blotchy damp and moss
+/// gathering low down. The colour stays cool: the torches bring the warmth.
 pub fn stone_wall() -> Image {
     let courses = Courses::new(4, 0.4, (2, 3), 0.45, 1);
     Image::from_fn(SIZE, SIZE, |px, py| {
@@ -340,48 +341,54 @@ pub fn stone_wall() -> Image {
         let wx = x + 8.0 * (noise(x, y, 4, 2) - 0.5) + 3.0 * (noise(x, y, 16, 14) - 0.5);
         let wy = y + 5.0 * (noise(x, y, 4, 3) - 0.5) + 2.0 * (noise(x, y, 16, 15) - 0.5);
         let cell = courses.locate(wx, wy);
-        // Chipped arrises bite unevenly into each block's edge.
-        let chip = 2.5 * smoothstep(0.45, 0.75, fbm(x, y, 16, 2, 4));
-        let inner = cell.inner(5.0) - chip;
-        let joint = 1.0 - smoothstep(0.6, 1.9, inner);
+        // Chipped arrises bite a little, unevenly, into each block's edge.
+        let chip = smoothstep(0.5, 0.8, fbm(x, y, 16, 2, 4));
+        let inner = cell.inner(1.5) - chip;
+        let joint = 1.0 - smoothstep(-0.2, 1.1, inner);
 
-        // Colour: each block its own shade of slate-to-ash, with slow drifts
-        // of ochre and olive running across the whole wall.
+        // Colour: each block its own shade of slate-to-ash, with slight slow
+        // drifts of ochre and olive across the whole wall.
         let tone = rand(cell.id, 0, 5);
         let drift = fbm(x, y, 2, 2, 6) - 0.5;
-        let mut col = mix(SLATE, ASH, 0.3 + 0.45 * tone + 0.6 * drift);
-        col = mix(col, OCHRE, 0.4 * smoothstep(0.5, 0.72, fbm(x, y, 2, 3, 7)));
-        col = mix(col, OLIVE, 0.45 * smoothstep(0.5, 0.72, fbm(x, y, 4, 3, 8)));
+        let mut col = mix(SLATE, ASH, 0.15 + 0.35 * tone + 0.45 * drift);
+        col = mix(col, OCHRE, 0.14 * smoothstep(0.5, 0.72, fbm(x, y, 2, 3, 7)));
+        col = mix(col, OLIVE, 0.2 * smoothstep(0.5, 0.72, fbm(x, y, 4, 3, 8)));
 
-        // Painted relief: a lumpy face with a few soft pits, a lit top edge
-        // and shaded underside, and shadow pooling into the joints.
-        let mut k = 0.92 + 0.44 * fbm(wx, wy, 8, 4, 9);
-        k *= 1.0 - 0.18 * smoothstep(0.6, 0.74, fbm(x, y, 8, 3, 10));
-        let bevel = |d: f32| 1.0 - smoothstep(1.5, 7.0, d - chip);
-        k += 0.2 * bevel(cell.dt) + 0.08 * bevel(cell.dl)
-            - 0.22 * bevel(cell.db)
-            - 0.1 * bevel(cell.dr);
-        k *= 0.8 + 0.2 * smoothstep(0.5, 8.0, inner);
+        // Painted relief: a lumpy, blotchily weathered face with a few soft
+        // pits, a lit top edge and shaded underside, and a little shadow
+        // gathering along the seams.
+        let mut k = 0.72 + 0.4 * fbm(wx, wy, 8, 4, 9);
+        k *= 0.9 + 0.2 * fbm(wx, wy, 4, 3, 16);
+        k *= 1.0 - 0.15 * smoothstep(0.6, 0.74, fbm(x, y, 8, 3, 10));
+        let bevel = |d: f32| 1.0 - smoothstep(0.5, 5.0, d - chip);
+        k += 0.12 * bevel(cell.dt) + 0.05 * bevel(cell.dl)
+            - 0.14 * bevel(cell.db)
+            - 0.06 * bevel(cell.dr);
+        k *= 0.85 + 0.15 * smoothstep(0.0, 5.0, inner);
 
-        // Damp creeps up from below and runs down in streaks; moss takes
-        // hold where it is wettest. Kept moderate: the texture also repeats
-        // up the upper part of the wall.
-        let v = y / S;
-        let low = smoothstep(0.5, 1.0, v);
-        let streaks = smoothstep(0.55, 0.8, noise2(x, y, 16, 2, 11)) * smoothstep(0.1, 0.9, v);
-        let damp = (0.5 * low + 0.4 * streaks).min(1.0);
-        k *= 1.0 - 0.28 * damp;
+        // Damp creeps up from below in blotches; moss takes hold where it is
+        // wettest. Kept moderate: the texture also repeats up the upper part
+        // of the wall.
+        let low = smoothstep(0.55, 1.0, y / S);
+        let blotch = smoothstep(0.45, 0.7, fbm(x, y, 4, 3, 11));
+        let damp = 0.7 * low * (0.3 + 0.7 * blotch);
+        k *= 1.0 - 0.25 * damp;
         let moss = damp * smoothstep(0.45, 0.65, fbm(x, y, 8, 3, 12));
-        col = mix(col, MOSS, 0.65 * moss);
+        col = mix(col, MOSS, 0.45 * moss);
 
-        let mortar = mix(scale(UMBER, 0.75), scale(MOSS, 0.7), damp);
-        let mortar = mix(scale(SOOT, 1.4), mortar, fbm(x, y, 8, 2, 13));
-        pixel(mix(scale(col, k), mortar, joint))
+        // The seam: the same stone in shadow, a little browner, not black.
+        let face = scale(col, k);
+        let seam = scale(
+            mix(col, UMBER, 0.35),
+            0.55 * (0.9 + 0.2 * fbm(x, y, 8, 2, 13)),
+        );
+        pixel(mix(face, seam, joint))
     })
 }
 
-/// Big, worn, irregular flagstones with rounded edges, grime in the hollows
-/// and dark grimy joints.
+/// Big, worn, irregular flagstones of dark slate with grime in the hollows,
+/// slightly rounded worn edges and narrow grimy seams. A little darker than
+/// the walls.
 pub fn flagstone_floor() -> Image {
     let slabs = Courses::new(3, 0.35, (2, 3), 0.4, 21);
     Image::from_fn(SIZE, SIZE, |px, py| {
@@ -389,34 +396,38 @@ pub fn flagstone_floor() -> Image {
         let wx = x + 9.0 * (noise(x, y, 4, 22) - 0.5) + 3.0 * (noise(x, y, 16, 36) - 0.5);
         let wy = y + 9.0 * (noise(x, y, 4, 23) - 0.5) + 3.0 * (noise(x, y, 16, 37) - 0.5);
         let cell = slabs.locate(wx, wy);
-        let chip = 2.0 * smoothstep(0.45, 0.75, fbm(x, y, 16, 2, 24));
-        let inner = cell.inner(9.0) - chip;
-        let joint = 1.0 - smoothstep(0.4, 1.8, inner);
+        let chip = smoothstep(0.5, 0.8, fbm(x, y, 16, 2, 24));
+        let inner = cell.inner(2.0) - chip;
+        let joint = 1.0 - smoothstep(-0.2, 1.3, inner);
 
         let tone = rand(cell.id, 0, 25);
         let drift = fbm(x, y, 2, 2, 26) - 0.5;
-        let mut col = mix(SLATE, ASH, 0.1 + 0.35 * tone + 0.5 * drift);
-        col = mix(col, OCHRE, 0.3 * smoothstep(0.5, 0.72, fbm(x, y, 2, 3, 27)));
+        let mut col = mix(SLATE, ASH, 0.08 + 0.3 * tone + 0.4 * drift);
+        col = mix(col, OCHRE, 0.1 * smoothstep(0.5, 0.72, fbm(x, y, 2, 3, 27)));
 
         // Grime settles in the hollows; feet polish the rest.
         let relief = fbm(wx, wy, 8, 4, 28);
         let grime = smoothstep(0.5, 0.75, fbm(x, y, 4, 4, 29));
-        col = mix(col, UMBER, 0.55 * grime);
-        let mut k = (0.74 + 0.4 * relief) * (1.0 - 0.2 * grime);
+        col = mix(col, mix(scale(SLATE, 0.6), UMBER, 0.5), 0.45 * grime);
+        let mut k = (0.62 + 0.4 * relief) * (1.0 - 0.15 * grime);
         // Worn, rounded edges catch a little light before dropping into the
-        // joint.
-        k += 0.12 * (1.0 - smoothstep(2.0, 8.0, inner)) * noise(x, y, 8, 30);
-        k *= 0.8 + 0.2 * smoothstep(0.5, 8.0, inner);
+        // seam.
+        k += 0.08 * (1.0 - smoothstep(1.0, 6.0, inner)) * noise(x, y, 8, 30);
+        k *= 0.85 + 0.15 * smoothstep(0.0, 5.0, inner);
 
         // Faint old cracks wandering across some slabs.
         let field = fbm(x + 12.0 * (noise(x, y, 4, 31) - 0.5), y, 2, 3, 32);
         let crack = (1.0 - smoothstep(0.004, 0.016, (field - 0.5).abs()))
             * smoothstep(0.5, 0.62, noise(x, y, 4, 33))
             * if rand(cell.id, 1, 34) > 0.5 { 1.0 } else { 0.0 };
-        k *= 1.0 - 0.4 * crack;
+        k *= 1.0 - 0.25 * crack;
 
-        let joint_col = mix(scale(SOOT, 1.4), scale(UMBER, 0.75), fbm(x, y, 8, 2, 35));
-        pixel(mix(scale(col, k), joint_col, joint))
+        let face = scale(col, k);
+        let seam = scale(
+            mix(col, UMBER, 0.4),
+            0.5 * (0.9 + 0.2 * fbm(x, y, 8, 2, 35)),
+        );
+        pixel(mix(face, seam, joint))
     })
 }
 
@@ -425,12 +436,13 @@ pub fn ceiling() -> Image {
     Image::from_fn(SIZE, SIZE, |px, py| {
         let (x, y) = (px as f32, py as f32);
         let rock = fbm(x, y, 4, 5, 41);
-        // Layered, broken strata: ridged noise stretched sideways.
+        // Layered, broken strata: ridged noise stretched sideways, only
+        // faintly marked.
         let strata = 1.0 - (2.0 * fbm2(x, y, 2, 6, 3, 42) - 1.0).abs();
         let breaks = smoothstep(0.82, 0.95, strata);
-        let mut col = mix(SLATE, UMBER, 0.35 + 0.6 * (fbm(x, y, 2, 2, 43) - 0.5));
-        col = mix(col, OLIVE, 0.2 * smoothstep(0.5, 0.7, fbm(x, y, 4, 2, 44)));
-        let k = (0.6 + 0.4 * rock + 0.1 * (strata - 0.5)) * (1.0 - 0.2 * breaks);
+        let mut col = mix(SLATE, UMBER, 0.35 + 0.3 * (fbm(x, y, 2, 2, 43) - 0.5));
+        col = mix(col, OLIVE, 0.1 * smoothstep(0.5, 0.7, fbm(x, y, 4, 2, 44)));
+        let k = (0.68 + 0.3 * rock + 0.04 * (strata - 0.5)) * (1.0 - 0.07 * breaks);
         pixel(scale(col, k))
     })
 }
@@ -628,27 +640,29 @@ pub fn flesh() -> Image {
     })
 }
 
-/// Dark, dull hammered iron: soft dents, pitting, patches of rust and faint
-/// scratches along the plate.
+/// Dark, dull hammered slate-grey iron: soft dents, pitting, worn patches
+/// and rust in scattered patches over a minority of the surface. No
+/// direction to it, so it never bands.
 pub fn iron() -> Image {
-    const METAL: [f32; 3] = [0.32, 0.32, 0.325];
-    const RUST: [f32; 3] = [0.37, 0.24, 0.15];
+    const METAL: [f32; 3] = [0.29, 0.30, 0.31];
+    const RUST: [f32; 3] = [0.34, 0.24, 0.17];
     Image::from_fn(SIZE, SIZE, |px, py| {
         let (x, y) = (px as f32, py as f32);
-        let (wx, wy) = warp(x, y, 10.0, 90);
-        let mut col = mix(METAL, SLATE, fbm(x, y, 2, 2, 91));
-        let rust = smoothstep(0.52, 0.74, fbm(wx, wy, 4, 4, 92));
-        col = mix(col, RUST, 0.75 * rust);
+        let (wx, wy) = warp(x, y, 12.0, 90);
+        let mut col = mix(METAL, SLATE, 0.6 * fbm(x, y, 2, 2, 91));
+        let rust = smoothstep(0.6, 0.74, fbm(wx, wy, 4, 4, 92));
+        col = mix(col, RUST, 0.7 * rust);
         col = mix(
             col,
             UMBER,
-            0.45 * smoothstep(0.64, 0.8, fbm(wx, wy, 8, 3, 93)),
+            0.4 * rust * smoothstep(0.55, 0.7, fbm(wx, wy, 8, 3, 93)),
         );
         // Hammer dents: soft light and dark patches.
-        let mut k = 0.9 + 0.5 * (fbm(x, y, 8, 2, 94) - 0.5);
+        let mut k = 0.92 + 0.5 * (fbm(x, y, 8, 2, 94) - 0.5);
         // Pitting.
-        k *= 1.0 - 0.2 * smoothstep(0.62, 0.76, fbm(wx, wy, 16, 3, 95));
-        k += 0.12 * smoothstep(0.8, 0.9, noise2(x, y, 3, 40, 96)) * (1.0 - rust);
+        k *= 1.0 - 0.18 * smoothstep(0.62, 0.76, fbm(wx, wy, 16, 3, 95));
+        // Worn, slightly brighter patches where nothing has rusted.
+        k += 0.08 * smoothstep(0.6, 0.75, fbm(x, y, 8, 3, 96)) * (1.0 - rust);
         pixel(scale(col, k))
     })
 }
@@ -687,18 +701,20 @@ pub fn wood() -> Image {
     })
 }
 
-/// Grey steel with a soft brushed sheen along U, dull tarnish and a few
-/// scratches; no mirror highlights.
+/// Grey steel with a soft sheen, the faintest brushing along U and patches
+/// of dull grey tarnish; no mirror highlights and no banding, since dark
+/// tints (the Lord's plate) make any stripes stand out.
 pub fn steel() -> Image {
     const STEEL: [f32; 3] = [0.585, 0.595, 0.615];
-    const TARNISH: [f32; 3] = [0.47, 0.45, 0.40];
+    const TARNISH: [f32; 3] = [0.46, 0.46, 0.45];
     Image::from_fn(SIZE, SIZE, |px, py| {
         let (x, y) = (px as f32, py as f32);
-        let brushed = fbm2(x, y, 2, 32, 2, 121);
+        let brushed = fbm2(x, y, 2, 16, 2, 121);
         let sheen = fbm(x, y, 2, 2, 122);
-        let mut k = (0.92 + 0.16 * brushed) * (0.86 + 0.28 * sheen);
-        k *= 1.0 - 0.15 * smoothstep(0.82, 0.9, noise2(x, y, 2, 40, 123));
-        let tarnish = smoothstep(0.58, 0.78, fbm(x, y, 4, 3, 124));
+        let mut k = (0.97 + 0.06 * brushed) * (0.86 + 0.28 * sheen);
+        k *= 1.0 - 0.08 * smoothstep(0.6, 0.75, fbm(x, y, 8, 3, 123));
+        let (wx, wy) = warp(x, y, 10.0, 125);
+        let tarnish = smoothstep(0.6, 0.78, fbm(wx, wy, 4, 3, 124));
         pixel(scale(mix(STEEL, TARNISH, 0.5 * tarnish), k))
     })
 }
