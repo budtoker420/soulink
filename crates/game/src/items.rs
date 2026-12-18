@@ -11,8 +11,9 @@
 //! - a refused change leaves the inventory exactly as it was.
 //!
 //! [`Character`] wraps an inventory with the class, level and attributes the
-//! character sheet shows, and [`sample_character`] builds a believable one
-//! for the screen until loot generation exists.
+//! character sheet shows. The items themselves, and the kit a character
+//! starts with, are made in `loot`; tests get a fully kitted character from
+//! `sample_character`, built on that same generator.
 
 #![allow(dead_code)]
 
@@ -888,10 +889,12 @@ impl Character {
     }
 }
 
-/// A character with a believable spread of gear, for the screen until loot
-/// exists (M3): roughly two thirds of the slots filled, a dozen backpack
-/// items of mixed rarity and kind (including a two-hander and a ring), three
-/// potions on the belt, a few perks in each state. Deterministic for a seed.
+/// A test fixture: a character well into a run, with a believable spread of
+/// gear from the real loot generator, for testing and looking at the
+/// inventory screen. Roughly two thirds of the slots filled, a dozen
+/// backpack items of mixed rarity and kind (including a two-hander and a
+/// ring), three potions on the belt, a few perks in each state.
+/// Deterministic for a seed.
 ///
 /// What it always contains, for the screen's edge cases:
 /// - equipped: MainHand, Head, Chest and Feet, plus four of the other eight
@@ -902,14 +905,23 @@ impl Character {
 ///   off-hand piece (which displaces a held two-hander), an amulet, a
 ///   trinket, four armour pieces and a Sight Elixir; every rarity appears.
 /// - belt, cells 0 to 2: two health potions and a mana potion.
+#[cfg(test)]
 pub fn sample_character(class: Class, seed: u64) -> Character {
+    use crate::{loot::Smith, rng::Rng};
+
     const NAMES: [&str; 8] = [
         "Varric", "Morwen", "Edric", "Sable", "Corvin", "Ysolde", "Brand", "Hesk",
     ];
-    let mut f = Forge::new(class, seed);
-    let mut c = Character::new(f.rng.pick(&NAMES), class);
+    // Salt by class so one seed gives each class its own character.
+    let mut rng = Rng::for_floor(seed, 0, 0x5A3F_1E00 + class as u64);
+    let mut ids = ItemIds::new();
+    let mut c = Character::new(rng.pick(&NAMES), class);
+    c.level = rng.int(6, 8);
+    let depth = rng.int(4, 8);
+    let mut f = Smith::new(&mut rng, &mut ids, class, depth);
+    // Mostly common and uncommon, legendaries rare.
+    let rarity = |f: &mut Smith<'_>| Rarity::ALL[f.rng.weighted(&[35.0, 30.0, 20.0, 10.0, 5.0])];
 
-    c.level = f.rng.range(6, 8);
     let growth = (c.level as i32 - 1) / 2;
     for a in class.primary_attributes() {
         c.base.set(a, c.base.get(a) + growth);
@@ -919,21 +931,24 @@ pub fn sample_character(class: Class, seed: u64) -> Character {
         Class::Ranger => ["Big Game Hunter", "Big Game Hunter"],
         Class::Mage => ["Powersurge", "Believer"],
     };
-    c.trait_name = f.rng.chance(2, 3).then(|| f.rng.pick(&traits).to_string());
+    c.trait_name = f
+        .rng
+        .chance(2.0 / 3.0)
+        .then(|| f.rng.pick(&traits).to_string());
 
     // Equipped gear.
     let inv = &mut c.inventory;
     let (main, off) = match class {
-        Class::Barbarian if f.rng.chance(1, 2) => (WeaponKind::Greataxe, None),
+        Class::Barbarian if f.rng.chance(0.5) => (WeaponKind::Greataxe, None),
         Class::Barbarian => (WeaponKind::Axe, Some(OffHandKind::Shield)),
         Class::Ranger => (WeaponKind::Bow, None),
-        Class::Mage if f.rng.chance(1, 2) => (WeaponKind::Staff, None),
+        Class::Mage if f.rng.chance(0.5) => (WeaponKind::Staff, None),
         Class::Mage => (WeaponKind::Wand, Some(OffHandKind::Focus)),
     };
-    let r = f.rarity();
+    let r = rarity(&mut f);
     inv.equipped[Slot::MainHand.index()] = Some(f.weapon(main, r));
     if let Some(kind) = off {
-        let r = f.rarity();
+        let r = rarity(&mut f);
         inv.equipped[Slot::OffHand.index()] = Some(f.off_hand(kind, r));
     }
     let mut optional = [
@@ -951,7 +966,7 @@ pub fn sample_character(class: Class, seed: u64) -> Character {
         .into_iter()
         .chain(optional.into_iter().take(4))
     {
-        let r = f.rarity();
+        let r = rarity(&mut f);
         let item = match slot {
             Slot::Neck => f.jewel(ItemKind::Amulet, r),
             Slot::RingLeft | Slot::RingRight => f.jewel(ItemKind::Ring, r),
@@ -965,7 +980,7 @@ pub fn sample_character(class: Class, seed: u64) -> Character {
     // elixir.
     let mut rarities: Vec<Rarity> = Rarity::ALL.to_vec();
     while rarities.len() < 11 {
-        rarities.push(f.rarity());
+        rarities.push(rarity(&mut f));
     }
     f.rng.shuffle(&mut rarities);
     let (two, one, off_piece) = match class {
@@ -992,18 +1007,14 @@ pub fn sample_character(class: Class, seed: u64) -> Character {
     for (i, slot) in armour_slots.into_iter().take(4).enumerate() {
         pack.push(f.armour(slot, rarities[7 + i]));
     }
-    pack.push(f.consumable("Sight Elixir", Consumable::SightElixir));
+    pack.push(f.sight_elixir());
     f.rng.shuffle(&mut pack);
     for (cell, item) in inv.backpack.iter_mut().zip(pack) {
         *cell = Some(item);
     }
 
     // Belt.
-    let belt = [
-        f.consumable("Health Potion", Consumable::HealthPotion(40)),
-        f.consumable("Greater Health Potion", Consumable::HealthPotion(80)),
-        f.consumable("Mana Potion", Consumable::ManaPotion(30)),
-    ];
+    let belt = [f.health_potion(), f.health_potion(), f.mana_potion()];
     for (cell, item) in inv.belt.iter_mut().zip(belt) {
         *cell = Some(item);
     }
@@ -1053,224 +1064,11 @@ pub fn sample_character(class: Class, seed: u64) -> Character {
         .collect();
 
     let need = c.xp_for_next_level();
-    c.xp = need * u64::from(f.rng.range(15, 85)) / 100;
-    c.health = c.max_health() * f.rng.range(55, 100) / 100;
-    c.mana = c.max_mana() * f.rng.range(40, 100) / 100;
-    c.currency = u64::from(f.rng.range(150, 1500));
+    c.xp = need * u64::from(f.rng.int(15, 85)) / 100;
+    c.health = c.max_health() * f.rng.int(55, 100) / 100;
+    c.mana = c.max_mana() * f.rng.int(40, 100) / 100;
+    c.currency = u64::from(f.rng.int(150, 1500));
     c
-}
-
-/// SplitMix64: a tiny, good-enough generator for sample data. Kept local so
-/// this file stands alone.
-struct SplitMix64(u64);
-
-impl SplitMix64 {
-    fn next_u64(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        z ^ (z >> 31)
-    }
-
-    /// Uniform in `lo..=hi`.
-    fn range(&mut self, lo: u32, hi: u32) -> u32 {
-        let span = u64::from(hi - lo) + 1;
-        lo + (self.next_u64() % span) as u32
-    }
-
-    /// True `num` times in `den`.
-    fn chance(&mut self, num: u32, den: u32) -> bool {
-        self.range(0, den - 1) < num
-    }
-
-    fn pick<'a, T>(&mut self, xs: &'a [T]) -> &'a T {
-        &xs[(self.next_u64() % xs.len() as u64) as usize]
-    }
-
-    fn shuffle<T>(&mut self, xs: &mut [T]) {
-        for i in (1..xs.len()).rev() {
-            let j = (self.next_u64() % (i as u64 + 1)) as usize;
-            xs.swap(i, j);
-        }
-    }
-}
-
-/// Makes sample items with unique ids, names and rolled bonuses.
-struct Forge {
-    rng: SplitMix64,
-    class: Class,
-    next_id: u32,
-}
-
-const PLAIN_WORDS: [&str; 6] = ["Rusted", "Tarnished", "Worn", "Chipped", "Mouldy", "Dented"];
-const DARK_WORDS: [&str; 12] = [
-    "Grim", "Bone", "Ashen", "Wraith", "Hollow", "Blighted", "Gloom", "Grave", "Cinder", "Dread",
-    "Bleak", "Raven",
-];
-const SUFFIXES: [&str; 7] = [
-    "of Embers",
-    "of the Crypt",
-    "of Dread",
-    "of the Pale King",
-    "of Ruin",
-    "of Ash",
-    "of Lost Souls",
-];
-
-impl Forge {
-    fn new(class: Class, seed: u64) -> Self {
-        Self {
-            // Salt by class so one seed gives each class its own character.
-            rng: SplitMix64(seed ^ (class as u64 + 1).wrapping_mul(0xA076_1D64_78BD_642F)),
-            class,
-            next_id: 1,
-        }
-    }
-
-    /// Weighted: mostly common and uncommon, legendaries rare.
-    fn rarity(&mut self) -> Rarity {
-        match self.rng.range(0, 99) {
-            0..35 => Rarity::Common,
-            35..65 => Rarity::Uncommon,
-            65..85 => Rarity::Rare,
-            85..95 => Rarity::Epic,
-            _ => Rarity::Legendary,
-        }
-    }
-
-    /// An item level for the sample floor depth.
-    fn item_level(&mut self) -> u32 {
-        self.rng.range(4, 8)
-    }
-
-    fn next_id(&mut self) -> ItemId {
-        let id = ItemId(self.next_id);
-        self.next_id += 1;
-        id
-    }
-
-    /// A new item with a rolled name (from the `base` names) and bonuses.
-    fn make(&mut self, base: &[&str], rarity: Rarity, item_level: u32, kind: ItemKind) -> Item {
-        let id = self.next_id();
-        let base = *self.rng.pick(base);
-        let name = match rarity {
-            Rarity::Common => format!("{} {base}", self.rng.pick(&PLAIN_WORDS)),
-            Rarity::Uncommon | Rarity::Rare => format!("{} {base}", self.rng.pick(&DARK_WORDS)),
-            Rarity::Epic | Rarity::Legendary => format!(
-                "{} {base} {}",
-                self.rng.pick(&DARK_WORDS),
-                self.rng.pick(&SUFFIXES)
-            ),
-        };
-        let bonuses = self.bonuses(rarity, item_level);
-        Item {
-            id,
-            name,
-            rarity,
-            kind,
-            bonuses,
-            item_level,
-        }
-    }
-
-    /// Rarity sets how many attributes get a bonus and how big; the first is
-    /// always one the class leans on.
-    fn bonuses(&mut self, rarity: Rarity, item_level: u32) -> Attributes {
-        let (count, lo, hi) = match rarity {
-            Rarity::Common => (1, 1, 2),
-            Rarity::Uncommon => (2, 1, 3),
-            Rarity::Rare => (3, 2, 4),
-            Rarity::Epic => (4, 3, 6),
-            Rarity::Legendary => (5, 4, 8),
-        };
-        let mut order = Attribute::ALL;
-        self.rng.shuffle(&mut order);
-        let primary = *self.rng.pick(&self.class.primary_attributes());
-        if let Some(p) = order.iter().position(|&a| a == primary) {
-            order.swap(0, p);
-        }
-        let mut out = Attributes::ZERO;
-        for a in order.into_iter().take(count) {
-            out.set(a, (self.rng.range(lo, hi) + item_level / 4) as i32);
-        }
-        out
-    }
-
-    fn weapon(&mut self, kind: WeaponKind, rarity: Rarity) -> Item {
-        let (base, lo, hi): (&[&str], u32, u32) = match kind {
-            WeaponKind::Sword => (&["Blade", "Sword", "Falchion"], 3, 7),
-            WeaponKind::Axe => (&["Hatchet", "Axe", "Cleaver"], 4, 8),
-            WeaponKind::Mace => (&["Mace", "Morningstar", "Flail"], 5, 9),
-            WeaponKind::Greataxe => (&["Greataxe", "Executioner", "Reaver"], 9, 17),
-            WeaponKind::Bow => (&["Longbow", "Bow", "Recurve"], 5, 11),
-            WeaponKind::Staff => (&["Staff", "Stave", "Crook"], 6, 12),
-            WeaponKind::Wand => (&["Wand", "Rod", "Sceptre"], 2, 6),
-        };
-        let level = self.item_level();
-        let bump = level / 2 + rarity as u32;
-        let kind = ItemKind::Weapon {
-            kind,
-            min_damage: lo + bump,
-            max_damage: hi + 2 * bump,
-        };
-        self.make(base, rarity, level, kind)
-    }
-
-    fn off_hand(&mut self, kind: OffHandKind, rarity: Rarity) -> Item {
-        let (base, armour): (&[&str], u32) = match kind {
-            OffHandKind::Shield => (&["Shield", "Buckler", "Pavise"], 6),
-            OffHandKind::Focus => (&["Skull", "Tome", "Orb"], 0),
-            OffHandKind::Quiver => (&["Quiver"], 0),
-        };
-        let level = self.item_level();
-        let armour = if armour > 0 {
-            armour + level / 2 + 2 * rarity as u32
-        } else {
-            0
-        };
-        self.make(base, rarity, level, ItemKind::OffHand { kind, armour })
-    }
-
-    fn armour(&mut self, slot: Slot, rarity: Rarity) -> Item {
-        let (base, armour): (&[&str], u32) = match slot {
-            Slot::Head => (&["Helm", "Hood", "Coif", "Crown"], 4),
-            Slot::Shoulders => (&["Pauldrons", "Mantle", "Spaulders"], 3),
-            Slot::Chest => (&["Hauberk", "Cuirass", "Robe", "Brigandine"], 8),
-            Slot::Hands => (&["Gauntlets", "Gloves", "Grips"], 2),
-            Slot::Waist => (&["Girdle", "Belt", "Sash"], 2),
-            Slot::Legs => (&["Greaves", "Leggings", "Tassets"], 5),
-            _ => (&["Boots", "Sabatons", "Treads"], 3),
-        };
-        let level = self.item_level();
-        let kind = ItemKind::Armour {
-            slot,
-            armour: armour + level / 2 + 2 * rarity as u32,
-        };
-        self.make(base, rarity, level, kind)
-    }
-
-    /// An amulet, ring or trinket (`kind` says which).
-    fn jewel(&mut self, kind: ItemKind, rarity: Rarity) -> Item {
-        let base: &[&str] = match kind {
-            ItemKind::Amulet => &["Amulet", "Talisman", "Pendant"],
-            ItemKind::Ring => &["Ring", "Band", "Signet"],
-            _ => &["Idol", "Charm", "Relic", "Fetish"],
-        };
-        let level = self.item_level();
-        self.make(base, rarity, level, kind)
-    }
-
-    fn consumable(&mut self, name: &str, what: Consumable) -> Item {
-        Item {
-            id: self.next_id(),
-            name: name.to_string(),
-            rarity: Rarity::Common,
-            kind: ItemKind::Consumable(what),
-            bonuses: Attributes::ZERO,
-            item_level: 1,
-        }
-    }
 }
 
 #[cfg(test)]

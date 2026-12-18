@@ -5,7 +5,8 @@
 pub struct Rng(u64);
 
 impl Rng {
-    #[cfg(test)]
+    /// A generator starting from `seed`. The same seed always gives the same
+    /// stream.
     pub fn new(seed: u64) -> Self {
         Self(seed)
     }
@@ -19,6 +20,7 @@ impl Rng {
         rng
     }
 
+    /// The next 64 random bits.
     pub fn next_u64(&mut self) -> u64 {
         self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
         let mut z = self.0;
@@ -40,6 +42,61 @@ impl Rng {
     /// Uniform in `lo..hi`.
     pub fn range(&mut self, lo: f32, hi: f32) -> f32 {
         lo + (hi - lo) * self.unit()
+    }
+
+    /// Uniform in `0..n`; 0 when `n` is 0.
+    pub fn below(&mut self, n: usize) -> usize {
+        // Multiply-shift: unbiased enough for game rolls, and free of the
+        // low-bit patterns a plain modulo would show.
+        ((u128::from(self.next_u64()) * n as u128) >> 64) as usize
+    }
+
+    /// Uniform in `lo..=hi`. Gives `lo` when `hi < lo`.
+    pub fn int(&mut self, lo: u32, hi: u32) -> u32 {
+        if hi <= lo {
+            return lo;
+        }
+        lo + self.below((hi - lo) as usize + 1) as u32
+    }
+
+    /// One element of `xs`, uniformly. Panics if `xs` is empty.
+    pub fn pick<'a, T>(&mut self, xs: &'a [T]) -> &'a T {
+        assert!(!xs.is_empty(), "pick from an empty slice");
+        &xs[self.below(xs.len())]
+    }
+
+    /// Shuffles `xs` in place (Fisher-Yates).
+    pub fn shuffle<T>(&mut self, xs: &mut [T]) {
+        for i in (1..xs.len()).rev() {
+            xs.swap(i, self.below(i + 1));
+        }
+    }
+
+    /// An index into `weights`, each chosen in proportion to its weight.
+    /// Weights that are zero, negative or not finite are never chosen; if
+    /// none is positive, gives 0.
+    pub fn weighted(&mut self, weights: &[f32]) -> usize {
+        let usable = |w: f32| if w.is_finite() && w > 0.0 { w } else { 0.0 };
+        let total: f32 = weights.iter().map(|&w| usable(w)).sum();
+        if total <= 0.0 {
+            return 0;
+        }
+        let mut left = self.unit() * total;
+        let mut last = 0;
+        for (i, &w) in weights.iter().enumerate() {
+            let w = usable(w);
+            if w <= 0.0 {
+                continue;
+            }
+            if left < w {
+                return i;
+            }
+            left -= w;
+            last = i;
+        }
+        // Rounding can leave a sliver past the end: the last usable weight
+        // takes it.
+        last
     }
 }
 
@@ -75,5 +132,54 @@ mod tests {
         assert!(rng.chance(1.0));
         let r = rng.range(2.0, 3.0);
         assert!((2.0..3.0).contains(&r));
+    }
+
+    #[test]
+    fn integers_cover_their_range_evenly() {
+        let mut rng = Rng::new(11);
+        let mut seen = [0u32; 6];
+        for _ in 0..60_000 {
+            let v = rng.int(3, 8);
+            assert!((3..=8).contains(&v));
+            seen[(v - 3) as usize] += 1;
+        }
+        assert!(
+            seen.iter().all(|&n| (9_400..10_600).contains(&n)),
+            "{seen:?}"
+        );
+        assert_eq!(rng.int(5, 5), 5);
+        assert_eq!(rng.int(5, 2), 5);
+        assert_eq!(rng.below(0), 0);
+        assert!((0..1000).all(|_| rng.below(3) < 3));
+    }
+
+    #[test]
+    fn pick_and_shuffle() {
+        let mut rng = Rng::new(5);
+        let xs = [1, 2, 3, 4];
+        for _ in 0..100 {
+            assert!(xs.contains(rng.pick(&xs)));
+        }
+        let mut ys: Vec<u32> = (0..50).collect();
+        rng.shuffle(&mut ys);
+        assert_ne!(ys, (0..50).collect::<Vec<_>>());
+        ys.sort_unstable();
+        assert_eq!(ys, (0..50).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn weighted_follows_the_weights() {
+        let mut rng = Rng::new(9);
+        let mut seen = [0u32; 4];
+        for _ in 0..40_000 {
+            seen[rng.weighted(&[1.0, 0.0, 3.0, -2.0])] += 1;
+        }
+        assert_eq!(seen[1], 0);
+        assert_eq!(seen[3], 0);
+        let share = seen[2] as f32 / 40_000.0;
+        assert!((share - 0.75).abs() < 0.02, "{share}");
+        assert_eq!(rng.weighted(&[]), 0);
+        assert_eq!(rng.weighted(&[0.0, f32::NAN]), 0);
+        assert_eq!(rng.weighted(&[0.0, 2.0]), 1);
     }
 }

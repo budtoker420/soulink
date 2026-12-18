@@ -3,10 +3,41 @@
 //!
 //! Every roll takes its randomness from the [`Rng`] it is given and its ids
 //! from the run's [`ItemIds`], so the same seed gives the same loot.
+//!
+//! An item is built the way spec 4.5 describes: a base type (a kind of
+//! weapon, off-hand piece, armour slot, jewel or consumable), a rarity tier
+//! and rolled bonus properties, all scaled by the floor depth it was found
+//! on. The numbers are chosen against the enemies in `combat`:
+//!
+//! - **Damage.** Each kind of weapon deals a set amount of damage per second
+//!   of its own attack time, so a slow greataxe hits about twice as hard as
+//!   a quick sword and the two are level over a fight. A common sword, axe,
+//!   mace, bow, staff or wand fells an ordinary skeleton of its own depth in
+//!   three to five blows (a greataxe in two or three); damage grows with
+//!   depth exactly as enemy health does, and each rarity tier adds about 15%.
+//! - **How much.** An ordinary enemy drops something one time in five on
+//!   the first floor, an elite most times, a chest always one item, a secret
+//!   chest, sub-boss or boss more, led by a piece of gear. Deeper floors hold
+//!   more enemies, so each one's gear thins to match while its potions do
+//!   not. A first floor pays out about two and a half health potions and ten
+//!   pieces of gear in all, most of them from its seven or so chests.
+//! - **Rarity.** Each source has a luck factor (ordinary enemy < elite <
+//!   chest < sub-boss < secret chest and boss), raised a little by depth.
+//!   Luck lifts the odds of every tier above common, but legendaries stay
+//!   rare everywhere (under 4% of gear even from a deep boss).
+//! - **What kind of item.** Gear leans towards the class: most weapons and
+//!   off-hand pieces are ones the class fights with, and every piece's first
+//!   bonus is on an attribute the class leans on. Health potions are the
+//!   only healing, sized to restore about a quarter to a third of a starting
+//!   character's health on the first floor; mana potions turn up mostly for
+//!   the Mage; sight elixirs are uncommon.
 
 use crate::{
-    combat::EnemyKind,
-    items::{self, Attributes, Character, Class, Consumable, Item, ItemIds, ItemKind, Rarity},
+    combat::{self, EnemyKind},
+    items::{
+        Attribute, Attributes, Character, Class, Consumable, Item, ItemIds, ItemKind, OffHandKind,
+        Place, Rarity, Slot, WeaponKind,
+    },
     rng::Rng,
 };
 
@@ -34,41 +65,1422 @@ pub fn roll(
     rng: &mut Rng,
     ids: &mut ItemIds,
 ) -> Vec<Item> {
-    // A stand-in until the generator is written: a potion from whatever
-    // always pays out, nothing from the rest.
-    let _ = (class, rng);
-    let pays = match source {
-        Source::Chest { .. } => true,
-        Source::Enemy { kind, .. } => kind.is_boss_tier(),
-    };
-    if !pays {
-        return Vec::new();
-    }
-    vec![Item {
-        id: ids.next(),
-        name: "Health Potion".to_string(),
-        rarity: Rarity::Common,
-        kind: ItemKind::Consumable(Consumable::HealthPotion(40)),
-        bonuses: Attributes::ZERO,
-        item_level: depth.max(1),
-    }]
+    let odds = Odds::of(source, class, depth);
+    let count = drop_count(source, odds.total() / 100.0, rng);
+    let luck = luck(source);
+    let mut smith = Smith::new(rng, ids, class, depth);
+    (0..count)
+        .map(|i| {
+            // The sources that are a fight or a find in themselves always
+            // lead with a piece of gear worth comparing.
+            if i == 0 && promises_gear(source) {
+                let rarity = smith.rarity(luck);
+                return smith.gear(rarity);
+            }
+            match smith.rng.weighted(&odds.weights()) {
+                1 => smith.health_potion(),
+                2 => smith.mana_potion(),
+                3 => smith.sight_elixir(),
+                _ => {
+                    let rarity = smith.rarity(luck);
+                    smith.gear(rarity)
+                }
+            }
+        })
+        .collect()
 }
 
 /// The most items one [`roll`] gives.
 pub const MAX_DROP: usize = 6;
 
+/// The chance an ordinary (not elite) enemy on the first floor drops
+/// anything at all.
+const ENEMY_DROP_CHANCE: f32 = 0.2;
+/// The chance an elite on the first floor drops anything at all.
+const ELITE_DROP_CHANCE: f32 = 0.8;
+
+/// How many items `source` yields: a sure number, then a chain of chances
+/// for one more, each tried only if the one before came off. `thinning`
+/// scales an ordinary enemy's first chance (see [`Odds::of`]).
+fn drop_count(source: Source, thinning: f32, rng: &mut Rng) -> usize {
+    let (sure, first, more): (usize, f32, &[f32]) = match source {
+        Source::Enemy {
+            kind: EnemyKind::Lord,
+            ..
+        } => (3, 0.5, &[0.2]),
+        Source::Enemy {
+            kind: EnemyKind::Brute,
+            ..
+        } => (2, 0.5, &[]),
+        Source::Enemy { elite: true, .. } => (0, ELITE_DROP_CHANCE * thinning, &[0.2]),
+        Source::Enemy { .. } => (0, ENEMY_DROP_CHANCE * thinning, &[]),
+        // Floors hold several chests each (about five ordinary and two or
+        // three secret ones on the first), so a chest gives one item and a
+        // secret one sometimes more.
+        Source::Chest { secret: false } => (1, 0.0, &[]),
+        Source::Chest { secret: true } => (1, 0.35, &[0.1]),
+    };
+    let mut n = sure;
+    for p in std::iter::once(first).chain(more.iter().copied()) {
+        if !rng.chance(p) {
+            break;
+        }
+        n += 1;
+    }
+    n.min(MAX_DROP)
+}
+
+/// Whether the first item from `source` is always gear: the secret chest,
+/// the sub-boss and the boss.
+fn promises_gear(source: Source) -> bool {
+    match source {
+        Source::Enemy { kind, .. } => kind.is_boss_tier(),
+        Source::Chest { secret } => secret,
+    }
+}
+
+/// How lucky a source's rarity rolls are, before depth: 1 for an ordinary
+/// enemy. See [`Smith::rarity`].
+fn luck(source: Source) -> f32 {
+    match source {
+        Source::Enemy { kind, elite } => {
+            let base = match kind {
+                EnemyKind::Skeleton | EnemyKind::Ghoul => 1.0,
+                EnemyKind::Brute => 2.6,
+                EnemyKind::Lord => 3.2,
+            };
+            if elite { base * 1.6 } else { base }
+        }
+        Source::Chest { secret: false } => 1.9,
+        Source::Chest { secret: true } => 3.2,
+    }
+}
+
+/// How many times as many ordinary enemies a floor at `depth` holds as the
+/// first floor does. The dungeon packs rooms with 25 enemies per thousand
+/// tiles on the first floor and 2 more per floor down, up to 60 floors
+/// down; floors stay the same size.
+fn crowding(depth: u32) -> f32 {
+    (25.0 + 2.0 * depth.max(1).saturating_sub(1).min(60) as f32) / 25.0
+}
+
+/// The weights for what one item from a source is: gear or one of the
+/// three consumables.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Odds {
+    gear: f32,
+    health: f32,
+    mana: f32,
+    sight: f32,
+}
+
+impl Odds {
+    /// For a first-floor source the weights add up to 100. Deeper floors
+    /// hold more ordinary enemies, so each one's share of gear thins to
+    /// match and a floor's worth of enemies pays about the same gear at any
+    /// depth; their potions do not thin, since more enemies hurt more.
+    fn of(source: Source, class: Class, depth: u32) -> Self {
+        // Per hundred items: (health, sight, mana for a Mage, mana for anyone
+        // else), and gear the rest. Only magic weapons spend mana for now, so
+        // mana potions are mostly the Mage's, and they take the place of gear
+        // rather than of health potions.
+        let (health, sight, mage_mana, other_mana) = match source {
+            Source::Enemy { kind, .. } if kind.is_boss_tier() => (14.0, 3.0, 8.0, 2.0),
+            Source::Enemy { elite: true, .. } => (24.0, 5.0, 15.0, 3.0),
+            Source::Enemy { .. } => (28.0, 4.0, 20.0, 3.0),
+            Source::Chest { secret: false } => (18.0, 5.0, 14.0, 3.0),
+            Source::Chest { secret: true } => (12.0, 8.0, 8.0, 2.0),
+        };
+        let mana = if class == Class::Mage {
+            mage_mana
+        } else {
+            other_mana
+        };
+        let thin = match source {
+            Source::Enemy { kind, .. } if !kind.is_boss_tier() => crowding(depth),
+            _ => 1.0,
+        };
+        Self {
+            gear: (100.0 - health - sight - mana) / thin,
+            health,
+            mana,
+            sight,
+        }
+    }
+
+    /// The sum of the weights: 100, or less where gear has thinned.
+    fn total(&self) -> f32 {
+        self.gear + self.health + self.mana + self.sight
+    }
+
+    /// In the order [`roll`] reads them: gear, health, mana, sight.
+    fn weights(&self) -> [f32; 4] {
+        [self.gear, self.health, self.mana, self.sight]
+    }
+}
+
+// ---- scaling ----------------------------------------------------------------
+
+/// Enemy health and damage grow by this much per floor (as in `combat`), and
+/// weapon damage, armour and potions keep pace.
+const DEPTH_SCALING: f32 = 0.10;
+/// Bonuses grow by this much per floor.
+const BONUS_SCALING: f32 = 0.12;
+/// Rarity luck grows by this much per floor...
+const LUCK_PER_DEPTH: f32 = 0.05;
+/// ...up to this many times its first-floor value.
+const LUCK_DEPTH_CAP: f32 = 3.0;
+
+/// How much tougher things are at `depth` than on the first floor.
+fn depth_scale(depth: u32) -> f32 {
+    1.0 + DEPTH_SCALING * depth.max(1).saturating_sub(1) as f32
+}
+
+/// Damage per second of attack time of a common weapon on the first floor,
+/// at the middle of its range. Two-handers get a little extra for giving up
+/// the off-hand; the bow a little less for fighting from range; magic a
+/// little more for costing mana.
+fn damage_per_second(kind: WeaponKind) -> f32 {
+    match kind {
+        WeaponKind::Sword | WeaponKind::Axe | WeaponKind::Mace => 18.0,
+        WeaponKind::Greataxe => 19.0,
+        WeaponKind::Bow => 16.0,
+        WeaponKind::Staff => 17.0,
+        WeaponKind::Wand => 19.0,
+    }
+}
+
+/// Seconds from one attack with `kind` to the next, as combat swings it.
+fn attack_time(kind: WeaponKind) -> f32 {
+    let w = combat::Weapon::of(kind, 1.0);
+    w.windup + w.recover
+}
+
+/// How much harder each rarity tier hits than a common.
+fn rarity_damage(rarity: Rarity) -> f32 {
+    [1.0, 1.15, 1.3, 1.5, 1.75][rarity as usize]
+}
+
+/// How much more armour each rarity tier gives than a common.
+fn rarity_armour(rarity: Rarity) -> f32 {
+    [1.0, 1.2, 1.4, 1.65, 1.95][rarity as usize]
+}
+
+/// The middle of the damage range of a weapon of `kind` and `rarity` at
+/// `depth`, before its own roll.
+fn weapon_mid(kind: WeaponKind, rarity: Rarity, depth: u32) -> f32 {
+    damage_per_second(kind) * attack_time(kind) * depth_scale(depth) * rarity_damage(rarity)
+}
+
+/// A whole-number damage range whose middle is `mid` (to the nearest half),
+/// spreading a quarter of `mid` either side.
+fn damage_range(mid: f32) -> (u32, u32) {
+    let sum = (mid * 2.0).round().max(2.0) as u32;
+    let half = (mid * 0.25).round().max(1.0) as u32;
+    let min = (sum / 2).saturating_sub(half).max(1);
+    (min, sum - min)
+}
+
+/// Armour of a common piece in `slot` on the first floor.
+fn base_armour(slot: Slot) -> f32 {
+    match slot {
+        Slot::Head => 4.0,
+        Slot::Shoulders => 3.0,
+        Slot::Chest => 8.0,
+        Slot::Hands => 2.0,
+        Slot::Waist => 2.0,
+        Slot::Legs => 5.0,
+        _ => 3.0,
+    }
+}
+
+/// Armour of a common shield on the first floor.
+const SHIELD_ARMOUR: f32 = 6.0;
+
+/// Health restored by a first-floor health potion: about a quarter of a
+/// starting Barbarian's health, a third of a Ranger's.
+const HEALTH_POTION: f32 = 45.0;
+/// Mana restored by a first-floor mana potion: about two fifths of a
+/// starting Mage's.
+const MANA_POTION: f32 = 35.0;
+
+/// A potion's strength at `depth`: `base`, growing as enemies do, rounded
+/// to a multiple of five.
+fn potion_amount(base: f32, depth: u32) -> u32 {
+    ((base * depth_scale(depth) / 5.0).round() * 5.0) as u32
+}
+
+/// The word naming a potion's size at `depth`: "Minor " on the first
+/// floors, then none, then "Greater ", then "Superior ".
+fn potion_size(depth: u32) -> &'static str {
+    match depth {
+        0..=3 => "Minor ",
+        4..=9 => "",
+        10..=19 => "Greater ",
+        _ => "Superior ",
+    }
+}
+
+// ---- the smith ----------------------------------------------------------------
+
+/// Every kind of weapon.
+const WEAPONS: [WeaponKind; 7] = [
+    WeaponKind::Sword,
+    WeaponKind::Axe,
+    WeaponKind::Mace,
+    WeaponKind::Greataxe,
+    WeaponKind::Bow,
+    WeaponKind::Staff,
+    WeaponKind::Wand,
+];
+
+/// Every kind of off-hand piece.
+const OFF_HANDS: [OffHandKind; 3] = [OffHandKind::Shield, OffHandKind::Quiver, OffHandKind::Focus];
+
+/// The weapons `class` fights with. The Ranger uses bows only (spec 4.6).
+fn class_weapons(class: Class) -> &'static [WeaponKind] {
+    match class {
+        Class::Barbarian => &[
+            WeaponKind::Sword,
+            WeaponKind::Axe,
+            WeaponKind::Mace,
+            WeaponKind::Greataxe,
+        ],
+        Class::Ranger => &[WeaponKind::Bow],
+        Class::Mage => &[WeaponKind::Staff, WeaponKind::Wand],
+    }
+}
+
+/// The off-hand piece that goes with `class`'s weapons.
+fn class_off_hand(class: Class) -> OffHandKind {
+    match class {
+        Class::Barbarian => OffHandKind::Shield,
+        Class::Ranger => OffHandKind::Quiver,
+        Class::Mage => OffHandKind::Focus,
+    }
+}
+
+/// The weapon `class` starts a run with.
+fn starter_weapon_kind(class: Class) -> WeaponKind {
+    match class {
+        Class::Barbarian => WeaponKind::Axe,
+        Class::Ranger => WeaponKind::Bow,
+        Class::Mage => WeaponKind::Wand,
+    }
+}
+
+/// The chance a weapon or off-hand piece is one the class uses.
+const CLASS_LEAN: f32 = 0.8;
+
+/// Weights for what kind of gear a piece is: weapon, off-hand, armour,
+/// amulet, ring, trinket.
+const GEAR_WEIGHTS: [f32; 6] = [24.0, 8.0, 48.0, 6.0, 9.0, 5.0];
+
+/// Rarity weights before luck, common first. Luck multiplies tier `i` by
+/// `luck^i` (legendary like epic, so it stays a small share of the top).
+const RARITY_BASE: [f32; 5] = [100.0, 35.0, 10.0, 2.5, 0.12];
+
+/// Name words for common items.
+const PLAIN_WORDS: [&str; 6] = ["Rusted", "Tarnished", "Worn", "Chipped", "Mouldy", "Dented"];
+/// Name words for uncommon and better.
+const DARK_WORDS: [&str; 12] = [
+    "Grim", "Bone", "Ashen", "Wraith", "Hollow", "Blighted", "Gloom", "Grave", "Cinder", "Dread",
+    "Bleak", "Raven",
+];
+/// Name endings for epics and legendaries.
+const SUFFIXES: [&str; 7] = [
+    "of Embers",
+    "of the Crypt",
+    "of Dread",
+    "of the Pale King",
+    "of Ruin",
+    "of Ash",
+    "of Lost Souls",
+];
+
+/// The longest name the smith gives, in characters.
+pub const NAME_MAX: usize = 37;
+
+fn weapon_names(kind: WeaponKind) -> &'static [&'static str] {
+    match kind {
+        WeaponKind::Sword => &["Blade", "Sword", "Falchion"],
+        WeaponKind::Axe => &["Hatchet", "Axe", "Cleaver"],
+        WeaponKind::Mace => &["Mace", "Morningstar", "Flail"],
+        WeaponKind::Greataxe => &["Greataxe", "Executioner", "Reaver"],
+        WeaponKind::Bow => &["Longbow", "Bow", "Recurve"],
+        WeaponKind::Staff => &["Staff", "Stave", "Crook"],
+        WeaponKind::Wand => &["Wand", "Rod", "Sceptre"],
+    }
+}
+
+fn off_hand_names(kind: OffHandKind) -> &'static [&'static str] {
+    match kind {
+        OffHandKind::Shield => &["Shield", "Buckler", "Pavise"],
+        OffHandKind::Focus => &["Skull", "Tome", "Orb", "Grimoire"],
+        OffHandKind::Quiver => &["Quiver", "Arrow Case"],
+    }
+}
+
+fn armour_names(slot: Slot) -> &'static [&'static str] {
+    match slot {
+        Slot::Head => &["Helm", "Hood", "Coif", "Crown"],
+        Slot::Shoulders => &["Pauldrons", "Mantle", "Spaulders"],
+        Slot::Chest => &["Hauberk", "Cuirass", "Robe", "Brigandine", "Jerkin"],
+        Slot::Hands => &["Gauntlets", "Gloves", "Grips"],
+        Slot::Waist => &["Girdle", "Belt", "Sash"],
+        Slot::Legs => &["Greaves", "Leggings", "Tassets"],
+        _ => &["Boots", "Sabatons", "Treads"],
+    }
+}
+
+fn jewel_names(kind: ItemKind) -> &'static [&'static str] {
+    match kind {
+        ItemKind::Amulet => &["Amulet", "Talisman", "Pendant"],
+        ItemKind::Ring => &["Ring", "Band", "Signet"],
+        _ => &["Idol", "Charm", "Relic", "Fetish"],
+    }
+}
+
+/// Makes items for one character's class at one depth: names, rarities,
+/// damage, armour and bonuses. Every item takes the next id from `ids`.
+pub(crate) struct Smith<'a> {
+    pub(crate) rng: &'a mut Rng,
+    ids: &'a mut ItemIds,
+    class: Class,
+    /// The floor depth items are made for; also their item level.
+    pub(crate) depth: u32,
+}
+
+impl<'a> Smith<'a> {
+    pub(crate) fn new(rng: &'a mut Rng, ids: &'a mut ItemIds, class: Class, depth: u32) -> Self {
+        Self {
+            rng,
+            ids,
+            class,
+            depth,
+        }
+    }
+
+    /// A rarity, with `luck` (1 for an ordinary enemy) raised by depth.
+    pub(crate) fn rarity(&mut self, luck: f32) -> Rarity {
+        let deeper =
+            (1.0 + LUCK_PER_DEPTH * self.depth.max(1).saturating_sub(1) as f32).min(LUCK_DEPTH_CAP);
+        let weights = rarity_weights(luck * deeper);
+        Rarity::ALL[self.rng.weighted(&weights)]
+    }
+
+    /// A piece of gear of `rarity`, of any kind, leaning towards the class.
+    pub(crate) fn gear(&mut self, rarity: Rarity) -> Item {
+        match self.rng.weighted(&GEAR_WEIGHTS) {
+            0 => {
+                let kind = self.lean(class_weapons(self.class), &WEAPONS);
+                self.weapon(kind, rarity)
+            }
+            1 => {
+                let kind = self.lean(&[class_off_hand(self.class)], &OFF_HANDS);
+                self.off_hand(kind, rarity)
+            }
+            2 => {
+                let slot = *self.rng.pick(&Slot::ARMOUR);
+                self.armour(slot, rarity)
+            }
+            3 => self.jewel(ItemKind::Amulet, rarity),
+            4 => self.jewel(ItemKind::Ring, rarity),
+            _ => self.jewel(ItemKind::Trinket, rarity),
+        }
+    }
+
+    /// One of `own` most of the time, else one of the rest of `all`.
+    fn lean<T: Copy + PartialEq>(&mut self, own: &[T], all: &[T]) -> T {
+        let others: Vec<T> = all.iter().copied().filter(|k| !own.contains(k)).collect();
+        if others.is_empty() || self.rng.chance(CLASS_LEAN) {
+            *self.rng.pick(own)
+        } else {
+            *self.rng.pick(&others)
+        }
+    }
+
+    /// A weapon of `kind` and `rarity`, its damage rolled a little either
+    /// side of the usual for its depth.
+    pub(crate) fn weapon(&mut self, kind: WeaponKind, rarity: Rarity) -> Item {
+        let mid = weapon_mid(kind, rarity, self.depth) * self.rng.range(0.94, 1.06);
+        self.make_weapon(kind, rarity, mid, false)
+    }
+
+    /// A plain common weapon with no bonuses and no roll: what a run starts
+    /// with.
+    fn starter_weapon(&mut self, kind: WeaponKind) -> Item {
+        let mid = weapon_mid(kind, Rarity::Common, self.depth);
+        self.make_weapon(kind, Rarity::Common, mid, true)
+    }
+
+    fn make_weapon(&mut self, kind: WeaponKind, rarity: Rarity, mid: f32, plain: bool) -> Item {
+        let (min_damage, max_damage) = damage_range(mid);
+        let item = ItemKind::Weapon {
+            kind,
+            min_damage,
+            max_damage,
+        };
+        self.make(weapon_names(kind), rarity, item, plain)
+    }
+
+    /// An off-hand piece. Shields carry armour; a focus or quiver carries
+    /// one more bonus instead.
+    pub(crate) fn off_hand(&mut self, kind: OffHandKind, rarity: Rarity) -> Item {
+        let armour = match kind {
+            OffHandKind::Shield => self.armour_value(SHIELD_ARMOUR, rarity),
+            OffHandKind::Focus | OffHandKind::Quiver => 0,
+        };
+        self.make(
+            off_hand_names(kind),
+            rarity,
+            ItemKind::OffHand { kind, armour },
+            false,
+        )
+    }
+
+    /// An armour piece for `slot`, which should be one of [`Slot::ARMOUR`].
+    pub(crate) fn armour(&mut self, slot: Slot, rarity: Rarity) -> Item {
+        let armour = self.armour_value(base_armour(slot), rarity);
+        self.make(
+            armour_names(slot),
+            rarity,
+            ItemKind::Armour { slot, armour },
+            false,
+        )
+    }
+
+    /// A plain common armour piece with no bonuses and no roll, named for
+    /// the class where it shows (a Mage starts in a robe).
+    fn starter_armour(&mut self, slot: Slot) -> Item {
+        let armour = (base_armour(slot) * depth_scale(self.depth)).round() as u32;
+        let names: &[&str] = match (slot, self.class) {
+            (Slot::Chest, Class::Barbarian) => &["Hauberk"],
+            (Slot::Chest, Class::Ranger) => &["Jerkin"],
+            (Slot::Chest, Class::Mage) => &["Robe"],
+            _ => armour_names(slot),
+        };
+        self.make(
+            names,
+            Rarity::Common,
+            ItemKind::Armour { slot, armour },
+            true,
+        )
+    }
+
+    /// `base` armour grown by depth and rarity, rolled a little either side.
+    fn armour_value(&mut self, base: f32, rarity: Rarity) -> u32 {
+        let value = base * depth_scale(self.depth) * rarity_armour(rarity);
+        (value * self.rng.range(0.9, 1.1)).round().max(1.0) as u32
+    }
+
+    /// An amulet, ring or trinket (`kind` says which). These carry one more
+    /// bonus than other gear, having nothing else.
+    pub(crate) fn jewel(&mut self, kind: ItemKind, rarity: Rarity) -> Item {
+        self.make(jewel_names(kind), rarity, kind, false)
+    }
+
+    /// A health potion sized for the depth.
+    pub(crate) fn health_potion(&mut self) -> Item {
+        let amount = potion_amount(HEALTH_POTION, self.depth);
+        let name = format!("{}Health Potion", potion_size(self.depth));
+        self.consumable(name, Consumable::HealthPotion(amount))
+    }
+
+    /// A mana potion sized for the depth.
+    pub(crate) fn mana_potion(&mut self) -> Item {
+        let amount = potion_amount(MANA_POTION, self.depth);
+        let name = format!("{}Mana Potion", potion_size(self.depth));
+        self.consumable(name, Consumable::ManaPotion(amount))
+    }
+
+    /// An elixir that shows secret doors for a while.
+    pub(crate) fn sight_elixir(&mut self) -> Item {
+        self.consumable("Sight Elixir".to_string(), Consumable::SightElixir)
+    }
+
+    fn consumable(&mut self, name: String, what: Consumable) -> Item {
+        Item {
+            id: self.ids.next(),
+            name,
+            rarity: Rarity::Common,
+            kind: ItemKind::Consumable(what),
+            bonuses: Attributes::ZERO,
+            item_level: self.depth,
+        }
+    }
+
+    /// A new item with a rolled name (from the `base` names) and, unless
+    /// `plain`, rolled bonuses.
+    fn make(&mut self, base: &[&str], rarity: Rarity, kind: ItemKind, plain: bool) -> Item {
+        let id = self.ids.next();
+        let base = *self.rng.pick(base);
+        let name = match rarity {
+            Rarity::Common => format!("{} {base}", self.rng.pick(&PLAIN_WORDS)),
+            Rarity::Uncommon | Rarity::Rare => format!("{} {base}", self.rng.pick(&DARK_WORDS)),
+            Rarity::Epic | Rarity::Legendary => format!(
+                "{} {base} {}",
+                self.rng.pick(&DARK_WORDS),
+                self.rng.pick(&SUFFIXES)
+            ),
+        };
+        let bonuses = if plain {
+            Attributes::ZERO
+        } else {
+            let only_bonuses = matches!(
+                kind,
+                ItemKind::Amulet
+                    | ItemKind::Ring
+                    | ItemKind::Trinket
+                    | ItemKind::OffHand { armour: 0, .. }
+            );
+            self.bonuses(rarity, only_bonuses)
+        };
+        Item {
+            id,
+            name,
+            rarity,
+            kind,
+            bonuses,
+            item_level: self.depth,
+        }
+    }
+
+    /// Rarity sets how many attributes get a bonus and how big, depth makes
+    /// them bigger; the first is always one the class leans on. `extra`
+    /// adds one more bonus, for pieces that carry nothing else.
+    fn bonuses(&mut self, rarity: Rarity, extra: bool) -> Attributes {
+        let (count, lo, hi) = match rarity {
+            Rarity::Common => (1, 1, 1),
+            Rarity::Uncommon => (2, 1, 2),
+            Rarity::Rare => (3, 1, 3),
+            Rarity::Epic => (4, 2, 3),
+            Rarity::Legendary => (5, 2, 4),
+        };
+        let count = (count + usize::from(extra)).min(Attribute::ALL.len());
+        let scale = 1.0 + BONUS_SCALING * self.depth.max(1).saturating_sub(1) as f32;
+        let mut order = Attribute::ALL;
+        self.rng.shuffle(&mut order);
+        let primary = *self.rng.pick(&self.class.primary_attributes());
+        if let Some(p) = order.iter().position(|&a| a == primary) {
+            order.swap(0, p);
+        }
+        let mut out = Attributes::ZERO;
+        for a in order.into_iter().take(count) {
+            // Round the scaled value up or down by chance, in proportion to
+            // its fraction, so bonuses grow smoothly with depth on average.
+            let v = self.rng.int(lo, hi) as f32 * scale;
+            let up = self.rng.chance(v.fract());
+            out.set(a, (v.floor() as i32 + i32::from(up)).max(1));
+        }
+        out
+    }
+}
+
+/// Rarity weights, common first, for a roll with `luck`.
+fn rarity_weights(luck: f32) -> [f32; 5] {
+    std::array::from_fn(|i| RARITY_BASE[i] * luck.powi(i.min(3) as i32))
+}
+
+// ---- the starting character -------------------------------------------------------
+
+/// Names a new character may get.
+const NAMES: [&str; 8] = [
+    "Varric", "Morwen", "Edric", "Sable", "Corvin", "Ysolde", "Brand", "Hesk",
+];
+
+/// Salts the starting character's stream so it never lines up with a floor's.
+const STARTER_SALT: u64 = 0x57A2_7E25;
+
 /// A new level 1 character of `class` with the kit a run starts with.
 /// Deterministic for a seed; its items take their ids from `ids`.
+///
+/// The kit: a plain common weapon of the class's own kind in the main hand
+/// (Barbarian an axe, Ranger a bow, Mage a wand), a plain chest piece and
+/// sometimes one more plain piece of armour, none of them with bonuses; two
+/// health potions on the belt, and for the Mage a mana potion as well; an
+/// empty pack. Base attributes, no trait, no perks, no experience or
+/// currency, full health and mana.
 pub fn starting_character(class: Class, seed: u64, ids: &mut ItemIds) -> Character {
-    // A stand-in until the generator is written: the old sample character,
-    // with the run's ids moved past the ones it used.
-    let character = items::sample_character(class, seed);
-    let top = character
-        .inventory
-        .items()
-        .map(|(_, item)| item.id.0)
-        .max()
-        .unwrap_or(0);
-    while ids.next().0 < top {}
+    let mut rng = Rng::for_floor(seed, 0, STARTER_SALT ^ class as u64);
+    let name = *rng.pick(&NAMES);
+    let mut character = Character::new(name, class);
+
+    let mut smith = Smith::new(&mut rng, ids, class, 1);
+    let mut gear = vec![
+        smith.starter_weapon(starter_weapon_kind(class)),
+        smith.starter_armour(Slot::Chest),
+    ];
+    if smith.rng.chance(0.5) {
+        let slot = *smith.rng.pick(&[Slot::Feet, Slot::Hands, Slot::Head]);
+        gear.push(smith.starter_armour(slot));
+    }
+    let mut belt = vec![smith.health_potion(), smith.health_potion()];
+    if class == Class::Mage {
+        belt.push(smith.mana_potion());
+    }
+
+    // An empty inventory has room for all of it, and each piece goes in its
+    // own slot, so none of this can be refused.
+    let inv = &mut character.inventory;
+    for item in gear {
+        let at = inv.add(item).expect("an empty pack has room");
+        inv.equip(at).expect("starting gear fits its slot");
+    }
+    for (cell, item) in belt.into_iter().enumerate() {
+        let at = inv.add(item).expect("an empty pack has room");
+        inv.move_item(at, Place::Belt(cell))
+            .expect("potions go on the belt");
+    }
+    character.health = character.max_health();
+    character.mana = character.max_mana();
     character
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        combat::{Combat, enemy_stats},
+        items::{BACKPACK_SIZE, BELT_SIZE},
+    };
+    use dungeon::{GenParams, SpawnKind};
+    use std::collections::HashSet;
+
+    const ORDINARY: [EnemyKind; 2] = [EnemyKind::Skeleton, EnemyKind::Ghoul];
+
+    /// Every source, weakest rarity luck first.
+    const SOURCES: [Source; 8] = [
+        Source::Enemy {
+            kind: EnemyKind::Skeleton,
+            elite: false,
+        },
+        Source::Enemy {
+            kind: EnemyKind::Ghoul,
+            elite: false,
+        },
+        Source::Enemy {
+            kind: EnemyKind::Skeleton,
+            elite: true,
+        },
+        Source::Enemy {
+            kind: EnemyKind::Ghoul,
+            elite: true,
+        },
+        Source::Chest { secret: false },
+        Source::Enemy {
+            kind: EnemyKind::Brute,
+            elite: false,
+        },
+        Source::Chest { secret: true },
+        Source::Enemy {
+            kind: EnemyKind::Lord,
+            elite: false,
+        },
+    ];
+
+    fn must_pay(source: Source) -> bool {
+        match source {
+            Source::Chest { .. } => true,
+            Source::Enemy { kind, .. } => kind.is_boss_tier(),
+        }
+    }
+
+    /// Rolls `source` `n` times from one stream and gathers every item.
+    fn many(source: Source, depth: u32, class: Class, n: usize, seed: u64) -> Vec<Item> {
+        let mut rng = Rng::new(seed);
+        let mut ids = ItemIds::new();
+        (0..n)
+            .flat_map(|_| roll(source, depth, class, &mut rng, &mut ids))
+            .collect()
+    }
+
+    fn mean_rarity(items: &[Item]) -> f32 {
+        let gear: Vec<&Item> = items.iter().filter(|it| !it.is_consumable()).collect();
+        gear.iter().map(|it| it.rarity as usize as f32).sum::<f32>() / gear.len() as f32
+    }
+
+    fn mid_damage(item: &Item) -> f32 {
+        match item.kind {
+            ItemKind::Weapon {
+                min_damage,
+                max_damage,
+                ..
+            } => (min_damage + max_damage) as f32 / 2.0,
+            _ => panic!("{} is not a weapon", item.name),
+        }
+    }
+
+    /// Hits to bring `health` to nothing at `damage` a hit, as
+    /// `World::apply_gear` reckons a hit.
+    fn blows(damage: f32, health: f32) -> u32 {
+        (health / damage.max(1.0)).ceil() as u32
+    }
+
+    fn assert_sane(item: &Item, depth: u32) {
+        assert_eq!(item.item_level, depth, "{}", item.name);
+        let s = item.summary();
+        assert!(s.len() <= 60, "{s:?} too long");
+        assert!(s.bytes().all(|b| (b' '..=b'~').contains(&b)), "{s:?}");
+        assert!(
+            !item.name.is_empty() && item.name.len() <= NAME_MAX,
+            "{}",
+            item.name
+        );
+        assert!(item.name.bytes().all(|b| (b' '..=b'~').contains(&b)));
+        if item.is_consumable() {
+            assert_eq!(item.rarity, Rarity::Common);
+            assert!(item.bonuses.is_zero());
+        } else {
+            assert!(!item.bonuses.is_zero(), "{}", item.name);
+            assert!(item.bonuses.0.iter().all(|&v| v >= 0));
+            assert!(!item.slots().is_empty(), "{}", item.name);
+        }
+        match item.kind {
+            ItemKind::Weapon {
+                min_damage,
+                max_damage,
+                ..
+            } => assert!(0 < min_damage && min_damage <= max_damage),
+            ItemKind::Armour { slot, armour } => {
+                assert!(slot.is_armour());
+                assert!(armour > 0);
+            }
+            ItemKind::OffHand { kind, armour } => {
+                assert_eq!(armour > 0, kind == OffHandKind::Shield)
+            }
+            ItemKind::Consumable(Consumable::HealthPotion(n) | Consumable::ManaPotion(n)) => {
+                assert!(n > 0)
+            }
+            _ => {}
+        }
+    }
+
+    // ---- roll: the contract -------------------------------------------------
+
+    #[test]
+    fn roll_is_deterministic() {
+        for source in SOURCES {
+            for class in Class::ALL {
+                for depth in [1, 4, 17] {
+                    let go = || {
+                        let mut rng = Rng::new(99);
+                        let mut ids = ItemIds::new();
+                        (0..20)
+                            .map(|_| roll(source, depth, class, &mut rng, &mut ids))
+                            .collect::<Vec<_>>()
+                    };
+                    assert_eq!(go(), go());
+                }
+            }
+        }
+        let a = many(Source::Chest { secret: false }, 1, Class::Ranger, 10, 1);
+        let b = many(Source::Chest { secret: false }, 1, Class::Ranger, 10, 2);
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn roll_keeps_its_contract() {
+        let mut ids = ItemIds::new();
+        let mut seen = HashSet::new();
+        for class in Class::ALL {
+            for depth in [0, 1, 2, 3, 5, 8, 13, 25, 60, 200] {
+                let mut rng = Rng::for_floor(7, depth, class as u64);
+                for source in SOURCES {
+                    for _ in 0..150 {
+                        let items = roll(source, depth, class, &mut rng, &mut ids);
+                        assert!(items.len() <= MAX_DROP);
+                        if must_pay(source) {
+                            assert!(!items.is_empty(), "{source:?} paid nothing");
+                        }
+                        for item in &items {
+                            assert!(seen.insert(item.id), "id {:?} twice", item.id);
+                            assert_sane(item, depth);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn promised_gear_comes_first() {
+        for source in SOURCES.into_iter().filter(|&s| promises_gear(s)) {
+            let mut rng = Rng::new(3);
+            let mut ids = ItemIds::new();
+            for _ in 0..300 {
+                let items = roll(source, 2, Class::Mage, &mut rng, &mut ids);
+                assert!(!items[0].is_consumable(), "{source:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn ordinary_enemies_mostly_drop_nothing() {
+        for kind in ORDINARY {
+            let source = Source::Enemy { kind, elite: false };
+            let mut rng = Rng::new(5);
+            let mut ids = ItemIds::new();
+            let n = 10_000;
+            let empty = (0..n)
+                .filter(|_| roll(source, 1, Class::Barbarian, &mut rng, &mut ids).is_empty())
+                .count();
+            let share = empty as f32 / n as f32;
+            assert!((0.77..0.83).contains(&share), "{kind:?} empty {share}");
+        }
+    }
+
+    #[test]
+    fn item_counts_rise_with_the_source() {
+        let mean = |source| many(source, 1, Class::Ranger, 4000, 8).len() as f32 / 4000.0;
+        let enemy = mean(SOURCES[0]);
+        let elite = mean(SOURCES[2]);
+        let chest = mean(Source::Chest { secret: false });
+        let secret = mean(Source::Chest { secret: true });
+        let brute = mean(SOURCES[5]);
+        let lord = mean(SOURCES[7]);
+        assert!(
+            enemy < elite && elite < chest && chest < secret,
+            "{enemy} {elite} {chest} {secret}"
+        );
+        assert!(secret < brute && brute < lord, "{secret} {brute} {lord}");
+    }
+
+    // ---- rarity ---------------------------------------------------------------
+
+    #[test]
+    fn rarity_rises_with_the_source() {
+        for depth in [1, 6, 20] {
+            let mean = |source| mean_rarity(&many(source, depth, Class::Barbarian, 6000, 21));
+            let enemy = mean(SOURCES[0]);
+            let elite = mean(SOURCES[2]);
+            let chest = mean(Source::Chest { secret: false });
+            let brute = mean(SOURCES[5]);
+            let secret = mean(Source::Chest { secret: true });
+            let lord = mean(SOURCES[7]);
+            assert!(enemy < elite, "depth {depth}: {enemy} {elite}");
+            assert!(elite < chest, "depth {depth}: {elite} {chest}");
+            assert!(chest < brute, "depth {depth}: {chest} {brute}");
+            assert!(brute < secret, "depth {depth}: {brute} {secret}");
+            assert!(brute < lord, "depth {depth}: {brute} {lord}");
+        }
+    }
+
+    #[test]
+    fn rarity_rises_with_depth() {
+        for source in [SOURCES[0], Source::Chest { secret: false }, SOURCES[7]] {
+            let mut last = -1.0;
+            for depth in [1, 5, 12, 25, 40] {
+                let m = mean_rarity(&many(source, depth, Class::Mage, 6000, 4));
+                assert!(m > last, "{source:?} depth {depth}: {m} after {last}");
+                last = m;
+            }
+        }
+    }
+
+    #[test]
+    fn legendaries_stay_rare_everywhere() {
+        for luck in [1.0, 1.6, 1.9, 2.6, 3.2, 3.2 * 1.6] {
+            for depth_luck in [1.0, 2.0, LUCK_DEPTH_CAP] {
+                let w = rarity_weights(luck * depth_luck);
+                let share = w[4] / w.iter().sum::<f32>();
+                assert!(share < 0.04, "luck {luck} x {depth_luck}: {share}");
+            }
+        }
+        // And measured, from the best source deep down.
+        let items = many(SOURCES[7], 500, Class::Ranger, 3000, 6);
+        let gear = items.iter().filter(|it| !it.is_consumable()).count();
+        let legendary = items
+            .iter()
+            .filter(|it| it.rarity == Rarity::Legendary)
+            .count();
+        assert!((legendary as f32 / gear as f32) < 0.04);
+        // But they do turn up.
+        assert!(legendary > 0);
+    }
+
+    #[test]
+    fn ordinary_enemies_drop_mostly_commons_on_the_first_floor() {
+        let w = rarity_weights(1.0);
+        let total: f32 = w.iter().sum();
+        assert!(w[0] / total > 0.6);
+        assert!((w[3] + w[4]) / total < 0.03);
+    }
+
+    // ---- damage, armour, bonuses ---------------------------------------------
+
+    #[test]
+    fn kinds_are_level_in_damage_over_time() {
+        for kind in WEAPONS {
+            let dps = weapon_mid(kind, Rarity::Common, 1) / attack_time(kind);
+            assert!((15.5..=19.5).contains(&dps), "{kind:?} {dps}");
+        }
+        // Slower kinds hit harder.
+        let mut melee = [
+            WeaponKind::Sword,
+            WeaponKind::Axe,
+            WeaponKind::Mace,
+            WeaponKind::Greataxe,
+        ];
+        melee.sort_by(|a, b| attack_time(*a).total_cmp(&attack_time(*b)));
+        let hits: Vec<f32> = melee
+            .iter()
+            .map(|&k| weapon_mid(k, Rarity::Common, 1))
+            .collect();
+        assert!(hits.windows(2).all(|w| w[0] < w[1]), "{hits:?}");
+    }
+
+    #[test]
+    fn a_common_weapon_keeps_pace_with_its_depth() {
+        // A common one-hander, bow or magic weapon, rolled anywhere in its
+        // range, fells an ordinary skeleton of its own depth in three to
+        // five blows, the greataxe in two or three.
+        let mut rng = Rng::new(12);
+        let mut ids = ItemIds::new();
+        for depth in 1..=40 {
+            let skeleton = enemy_stats(EnemyKind::Skeleton, false, depth).max_health;
+            let mut smith = Smith::new(&mut rng, &mut ids, Class::Barbarian, depth);
+            for kind in WEAPONS {
+                for _ in 0..20 {
+                    let n = blows(mid_damage(&smith.weapon(kind, Rarity::Common)), skeleton);
+                    let band = if kind == WeaponKind::Greataxe {
+                        2..=3
+                    } else {
+                        3..=5
+                    };
+                    assert!(band.contains(&n), "{kind:?} depth {depth}: {n} blows");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn damage_follows_enemy_health_with_depth() {
+        for depth in [1, 2, 7, 30] {
+            let want = enemy_stats(EnemyKind::Skeleton, false, depth).max_health
+                / EnemyKind::Skeleton.base().max_health;
+            assert!((depth_scale(depth) - want).abs() < 1e-5, "depth {depth}");
+        }
+    }
+
+    /// The mean of `f` over `n` items made by `make` at each depth and
+    /// rarity.
+    fn grid(
+        n: usize,
+        make: impl Fn(&mut Smith<'_>, Rarity) -> Item,
+        f: impl Fn(&Item) -> f32,
+    ) -> Vec<Vec<f32>> {
+        let mut rng = Rng::new(31);
+        let mut ids = ItemIds::new();
+        [1, 3, 6, 12, 25]
+            .into_iter()
+            .map(|depth| {
+                let mut smith = Smith::new(&mut rng, &mut ids, Class::Ranger, depth);
+                Rarity::ALL
+                    .into_iter()
+                    .map(|r| (0..n).map(|_| f(&make(&mut smith, r))).sum::<f32>() / n as f32)
+                    .collect()
+            })
+            .collect()
+    }
+
+    fn assert_grows(grid: &[Vec<f32>], what: &str) {
+        for row in grid {
+            assert!(
+                row.windows(2).all(|w| w[0] < w[1]),
+                "{what} by rarity: {row:?}"
+            );
+        }
+        for r in 0..Rarity::ALL.len() {
+            assert!(
+                grid.windows(2).all(|w| w[0][r] < w[1][r]),
+                "{what} by depth: {grid:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn damage_armour_and_bonuses_grow_with_depth_and_rarity() {
+        let damage = grid(60, |s, r| s.weapon(WeaponKind::Bow, r), mid_damage);
+        assert_grows(&damage, "damage");
+        let armour = grid(60, |s, r| s.armour(Slot::Chest, r), |it| it.armour() as f32);
+        assert_grows(&armour, "armour");
+        let shield = grid(
+            60,
+            |s, r| s.off_hand(OffHandKind::Shield, r),
+            |it| it.armour() as f32,
+        );
+        assert_grows(&shield, "shield armour");
+        let total = |it: &Item| it.bonuses.0.iter().sum::<i32>() as f32;
+        let bonuses = grid(200, |s, r| s.jewel(ItemKind::Ring, r), total);
+        assert_grows(&bonuses, "bonuses");
+        // More bonuses with each tier, not just bigger ones.
+        let mut rng = Rng::new(2);
+        let mut ids = ItemIds::new();
+        let mut smith = Smith::new(&mut rng, &mut ids, Class::Mage, 4);
+        for (i, r) in Rarity::ALL.into_iter().enumerate() {
+            let it = smith.armour(Slot::Legs, r);
+            assert_eq!(it.bonuses.0.iter().filter(|&&v| v != 0).count(), i + 1);
+            let ring = smith.jewel(ItemKind::Ring, r);
+            assert_eq!(ring.bonuses.0.iter().filter(|&&v| v != 0).count(), i + 2);
+        }
+    }
+
+    #[test]
+    fn first_floor_bonuses_stay_small() {
+        let mut rng = Rng::new(17);
+        let mut ids = ItemIds::new();
+        let mut smith = Smith::new(&mut rng, &mut ids, Class::Barbarian, 1);
+        for _ in 0..500 {
+            for (r, top) in [
+                (Rarity::Common, 1),
+                (Rarity::Uncommon, 2),
+                (Rarity::Rare, 3),
+            ] {
+                let it = smith.gear(r);
+                assert!(it.bonuses.0.iter().all(|&v| v <= top), "{}", it.name);
+            }
+        }
+    }
+
+    #[test]
+    fn gear_leans_towards_the_class() {
+        for class in Class::ALL {
+            let mut rng = Rng::new(40);
+            let mut ids = ItemIds::new();
+            let mut smith = Smith::new(&mut rng, &mut ids, class, 3);
+            let gear: Vec<Item> = (0..4000).map(|_| smith.gear(Rarity::Uncommon)).collect();
+            let weapons: Vec<WeaponKind> = gear
+                .iter()
+                .filter_map(|it| match it.kind {
+                    ItemKind::Weapon { kind, .. } => Some(kind),
+                    _ => None,
+                })
+                .collect();
+            let own = weapons
+                .iter()
+                .filter(|k| class_weapons(class).contains(k))
+                .count() as f32
+                / weapons.len() as f32;
+            assert!((0.75..0.85).contains(&own), "{class:?} own weapons {own}");
+            assert!(own < 1.0, "off-class weapons still turn up");
+            let off: Vec<OffHandKind> = gear
+                .iter()
+                .filter_map(|it| match it.kind {
+                    ItemKind::OffHand { kind, .. } => Some(kind),
+                    _ => None,
+                })
+                .collect();
+            let own_off = off.iter().filter(|&&k| k == class_off_hand(class)).count() as f32
+                / off.len() as f32;
+            assert!(
+                (0.7..0.9).contains(&own_off),
+                "{class:?} own off-hands {own_off}"
+            );
+            // Every piece has a bonus on an attribute the class leans on.
+            let [p, q] = class.primary_attributes();
+            for it in &gear {
+                assert!(
+                    it.bonuses.get(p) > 0 || it.bonuses.get(q) > 0,
+                    "{}",
+                    it.name
+                );
+            }
+            // Every kind of gear turns up.
+            for slot in Slot::ALL {
+                assert!(gear.iter().any(|it| it.slots().contains(&slot)), "{slot:?}");
+            }
+        }
+    }
+
+    // ---- consumables ------------------------------------------------------------
+
+    #[test]
+    fn potions_grow_with_depth_and_are_named_for_it() {
+        let mut rng = Rng::new(1);
+        let mut ids = ItemIds::new();
+        let mut last = (0, 0);
+        for depth in 1..=60 {
+            let mut smith = Smith::new(&mut rng, &mut ids, Class::Mage, depth);
+            let (h, m) = (smith.health_potion(), smith.mana_potion());
+            let (
+                ItemKind::Consumable(Consumable::HealthPotion(hp)),
+                ItemKind::Consumable(Consumable::ManaPotion(mp)),
+            ) = (h.kind, m.kind)
+            else {
+                panic!("not potions: {h:?} {m:?}");
+            };
+            assert!(hp >= last.0 && mp >= last.1, "depth {depth}");
+            assert!(hp % 5 == 0 && mp % 5 == 0);
+            last = (hp, mp);
+            assert!(h.name.ends_with("Health Potion") && m.name.ends_with("Mana Potion"));
+            assert_sane(&h, depth);
+            assert_sane(&m, depth);
+        }
+        let name = |depth| {
+            let mut rng = Rng::new(1);
+            let mut ids = ItemIds::new();
+            Smith::new(&mut rng, &mut ids, Class::Ranger, depth)
+                .health_potion()
+                .name
+        };
+        assert_eq!(name(1), "Minor Health Potion");
+        assert_eq!(name(5), "Health Potion");
+        assert_eq!(name(12), "Greater Health Potion");
+        assert_eq!(name(30), "Superior Health Potion");
+    }
+
+    #[test]
+    fn a_first_floor_potion_restores_a_quarter_to_a_third() {
+        let amount = potion_amount(HEALTH_POTION, 1) as f32;
+        for class in [Class::Barbarian, Class::Ranger] {
+            let health = Character::new("Test", class).max_health() as f32;
+            let share = amount / health;
+            assert!((0.23..=0.34).contains(&share), "{class:?} {share}");
+        }
+        // The Mage, with the least health, gets the most from one.
+        let mage = Character::new("Test", Class::Mage).max_health() as f32;
+        assert!((0.34..=0.5).contains(&(amount / mage)));
+    }
+
+    #[test]
+    fn mana_potions_are_mostly_the_mages() {
+        let share = |class| {
+            let items = many(Source::Chest { secret: false }, 2, class, 20_000, 9);
+            let count = |want: fn(&Consumable) -> bool| {
+                items
+                    .iter()
+                    .filter(|it| matches!(it.kind, ItemKind::Consumable(c) if want(&c)))
+                    .count() as f32
+            };
+            let health = count(|c| matches!(c, Consumable::HealthPotion(_)));
+            let mana = count(|c| matches!(c, Consumable::ManaPotion(_)));
+            let sight = count(|c| matches!(c, Consumable::SightElixir));
+            (mana / health, sight / health)
+        };
+        let (mage, _) = share(Class::Mage);
+        assert!(mage > 0.6, "{mage}");
+        for class in [Class::Barbarian, Class::Ranger] {
+            let (mana, sight) = share(class);
+            assert!(mana < 0.25, "{class:?} {mana}");
+            assert!(sight > 0.1 && sight < 0.5, "{class:?} sight {sight}");
+        }
+    }
+
+    // ---- a whole floor's pay-out -------------------------------------------------
+
+    /// Expected health potions and gear pieces from one floor at `depth` for
+    /// `class`, averaged over `floors` generated floors: each floor's
+    /// enemies as combat populates it, its chests, secret or not, by the
+    /// room they stand in.
+    fn floor_payout(depth: u32, class: Class, floors: u64) -> (f32, f32, f32) {
+        let (mut health, mut gear, mut all) = (0usize, 0usize, 0usize);
+        let mut ids = ItemIds::new();
+        for seed in 0..floors {
+            let floor = dungeon::generate(
+                seed,
+                &GenParams {
+                    depth,
+                    ..GenParams::default()
+                },
+            );
+            let mut combat = Combat::new();
+            combat.populate(&floor, seed);
+            let mut sources: Vec<Source> = combat
+                .enemies
+                .iter()
+                .map(|e| Source::Enemy {
+                    kind: e.kind,
+                    elite: e.elite,
+                })
+                .collect();
+            sources.extend(floor.spawns_of(SpawnKind::Chest).map(|s| Source::Chest {
+                secret: floor.room_at(s.x, s.y).is_some_and(|r| r.secret),
+            }));
+            let mut rng = Rng::for_floor(seed, depth, 0x100);
+            for source in sources {
+                for item in roll(source, depth, class, &mut rng, &mut ids) {
+                    all += 1;
+                    match item.kind {
+                        ItemKind::Consumable(Consumable::HealthPotion(_)) => health += 1,
+                        ItemKind::Consumable(_) => {}
+                        _ => gear += 1,
+                    }
+                }
+            }
+        }
+        let per = |n: usize| n as f32 / floors as f32;
+        (per(health), per(gear), per(all))
+    }
+
+    #[test]
+    fn a_floor_pays_two_to_three_potions_and_a_handful_of_gear() {
+        for class in Class::ALL {
+            let (health, gear, all) = floor_payout(1, class, 120);
+            println!(
+                "depth 1 {class:?}: {health:.2} health potions, {gear:.2} gear, {all:.2} items"
+            );
+            assert!((2.0..=3.0).contains(&health), "{class:?}: {health} potions");
+            assert!((6.0..=11.0).contains(&gear), "{class:?}: {gear} gear");
+            assert!(all < 15.0, "{class:?}: {all} items");
+        }
+    }
+
+    #[test]
+    fn deeper_floors_pay_more_potions_but_not_a_pack_of_gear() {
+        // More enemies stand on deeper floors, so they hand out more potions,
+        // but their gear thins to match; secret rooms and elites grow more
+        // common, so gear still creeps up a little.
+        let (_, first_gear, _) = floor_payout(1, Class::Barbarian, 60);
+        for depth in [3, 8, 13, 23] {
+            let (health, gear, _) = floor_payout(depth, Class::Barbarian, 60);
+            println!("depth {depth}: {health:.2} health potions, {gear:.2} gear");
+            assert!(health >= 2.0, "depth {depth}: {health} potions");
+            assert!(gear < 1.8 * first_gear, "depth {depth}: {gear} gear");
+        }
+    }
+
+    // ---- the starting character ---------------------------------------------------
+
+    fn assert_inventory_rules(c: &Character) {
+        let inv = &c.inventory;
+        for s in Slot::ALL {
+            if let Some(it) = inv.equipped(s) {
+                assert!(it.slots().contains(&s), "{} in {s:?}", it.name);
+            }
+        }
+        for i in 0..BELT_SIZE {
+            if let Some(it) = inv.get(Place::Belt(i)) {
+                assert!(it.is_consumable(), "{} on the belt", it.name);
+            }
+        }
+        if inv.off_hand_blocked() {
+            assert!(inv.equipped(Slot::OffHand).is_none());
+        }
+        let mut ids = HashSet::new();
+        for (_, it) in inv.items() {
+            assert!(ids.insert(it.id), "duplicate id {:?}", it.id);
+        }
+    }
+
+    #[test]
+    fn starting_character_is_deterministic() {
+        for class in Class::ALL {
+            for seed in [0, 1, 42, u64::MAX] {
+                let a = starting_character(class, seed, &mut ItemIds::new());
+                let b = starting_character(class, seed, &mut ItemIds::new());
+                assert_eq!(a, b);
+            }
+            let names: HashSet<String> = (0..50)
+                .map(|seed| starting_character(class, seed, &mut ItemIds::new()).name)
+                .collect();
+            assert!(names.len() > 3);
+        }
+    }
+
+    #[test]
+    fn starting_character_has_a_plain_kit() {
+        for class in Class::ALL {
+            for seed in 0..100 {
+                let mut ids = ItemIds::new();
+                let c = starting_character(class, seed, &mut ids);
+                assert_inventory_rules(&c);
+                assert_eq!(c.class, class);
+                assert!(NAMES.contains(&c.name.as_str()));
+                assert_eq!(c.level, 1);
+                assert_eq!(c.xp, 0);
+                assert_eq!(c.currency, 0);
+                assert!(c.perks.is_empty());
+                assert_eq!(c.trait_name, None);
+                assert_eq!(c.base, class.base_attributes());
+                assert_eq!(c.attributes(), c.base, "the kit has no bonuses");
+                assert_eq!(c.health, c.max_health());
+                assert_eq!(c.mana, c.max_mana());
+
+                let inv = &c.inventory;
+                let main = inv.equipped(Slot::MainHand).expect("a weapon in hand");
+                let ItemKind::Weapon { kind, .. } = main.kind else {
+                    panic!("main hand holds {:?}", main.kind);
+                };
+                assert_eq!(kind, starter_weapon_kind(class));
+                assert!(class_weapons(class).contains(&kind));
+                assert_eq!(main.rarity, Rarity::Common);
+                if kind.two_handed() {
+                    assert!(inv.equipped(Slot::OffHand).is_none());
+                }
+                let armour: Vec<&Item> = Slot::ARMOUR
+                    .iter()
+                    .filter_map(|&s| inv.equipped(s))
+                    .collect();
+                assert!((1..=2).contains(&armour.len()));
+                assert!(inv.equipped(Slot::Chest).is_some());
+                let worn = Slot::ALL
+                    .iter()
+                    .filter(|&&s| inv.equipped(s).is_some())
+                    .count();
+                assert_eq!(worn, 1 + armour.len());
+
+                assert_eq!(inv.free_backpack_cells(), BACKPACK_SIZE);
+                let belt: Vec<&Item> = (0..BELT_SIZE)
+                    .filter_map(|i| inv.get(Place::Belt(i)))
+                    .collect();
+                let health = belt
+                    .iter()
+                    .filter(|it| {
+                        matches!(it.kind, ItemKind::Consumable(Consumable::HealthPotion(_)))
+                    })
+                    .count();
+                let mana = belt
+                    .iter()
+                    .filter(|it| matches!(it.kind, ItemKind::Consumable(Consumable::ManaPotion(_))))
+                    .count();
+                assert_eq!(health, 2);
+                assert_eq!(mana, usize::from(class == Class::Mage));
+                assert_eq!(belt.len(), health + mana);
+
+                for (_, it) in inv.items() {
+                    assert_eq!(it.rarity, Rarity::Common);
+                    assert!(it.bonuses.is_zero(), "{}", it.name);
+                    assert_eq!(it.item_level, 1);
+                    let s = it.summary();
+                    assert!(s.len() <= 60 && s.is_ascii(), "{s}");
+                    assert!(it.name.len() <= NAME_MAX && it.name.is_ascii());
+                }
+                // The run's ids moved on past every one the kit used.
+                let top = inv.items().map(|(_, it)| it.id).max().unwrap();
+                assert!(ids.next() > top);
+            }
+        }
+    }
+
+    #[test]
+    fn a_starter_weapon_fells_a_skeleton_in_three_or_four_blows() {
+        let skeleton = enemy_stats(EnemyKind::Skeleton, false, 1).max_health;
+        let ghoul = enemy_stats(EnemyKind::Ghoul, false, 1).max_health;
+        for class in Class::ALL {
+            for seed in 0..20 {
+                let c = starting_character(class, seed, &mut ItemIds::new());
+                let main = c.inventory.equipped(Slot::MainHand).unwrap();
+                let hit = mid_damage(main);
+                let n = blows(hit, skeleton);
+                assert!((3..=4).contains(&n), "{class:?}: {hit} a hit, {n} blows");
+                assert!(blows(hit, ghoul) <= n);
+            }
+        }
+    }
+
+    #[test]
+    fn ids_stay_unique_across_a_run() {
+        let mut ids = ItemIds::new();
+        let c = starting_character(Class::Mage, 5, &mut ids);
+        let mut seen: HashSet<_> = c.inventory.items().map(|(_, it)| it.id).collect();
+        let mut rng = Rng::new(5);
+        for depth in 1..=10 {
+            for source in SOURCES {
+                for item in roll(source, depth, Class::Mage, &mut rng, &mut ids) {
+                    assert!(seen.insert(item.id));
+                }
+            }
+        }
+    }
 }
