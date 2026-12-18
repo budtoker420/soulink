@@ -13,17 +13,45 @@ pub mod layer {
     pub const CEILING: u32 = 2;
     pub const DOOR: u32 = 3;
     pub const STAIRS: u32 = 4;
+    /// Old bone, ivory with stains: skeletons, skulls, teeth.
+    pub const BONE: u32 = 5;
+    /// Pale mottled skin with veins, near grey so a tint sets the colour.
+    pub const FLESH: u32 = 6;
+    /// Dark hammered iron with rust: armour, bands, spikes.
+    pub const IRON: u32 = 7;
+    /// Coarse woven cloth with folds and wear, near grey for tinting.
+    pub const CLOTH: u32 = 8;
+    /// Horizontal oak planks: chests, clubs, hafts.
+    pub const WOOD: u32 = 9;
+    /// Brushed bright steel: blades, crowns (tinted gold), locks.
+    pub const STEEL: u32 = 10;
+    /// Dark scuffed leather: grips, straps, boots.
+    pub const LEATHER: u32 = 11;
+    /// Near-white and almost flat: eyes, mouths, anything that is all tint.
+    pub const PLAIN: u32 = 12;
+    /// How many layers there are.
+    pub const COUNT: u32 = 13;
 }
 
 /// Every texture layer, indexed by the constants in [`layer`].
 pub fn all() -> Vec<Image> {
-    vec![
+    let layers = vec![
         stone_wall(),
         flagstone_floor(),
         ceiling(),
         wooden_door(),
         stairs_down(),
-    ]
+        bone(),
+        flesh(),
+        iron(),
+        cloth(),
+        wood(),
+        steel(),
+        leather(),
+        plain(),
+    ];
+    debug_assert_eq!(layers.len(), layer::COUNT as usize);
+    layers
 }
 
 /// Integer hash: cheap, deterministic, good enough for texture noise.
@@ -185,6 +213,175 @@ pub fn stairs_down() -> Image {
     })
 }
 
+/// Linear blend of two colours.
+fn mix(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
+    let t = t.clamp(0.0, 1.0);
+    [
+        a[0] + (b[0] - a[0]) * t,
+        a[1] + (b[1] - a[1]) * t,
+        a[2] + (b[2] - a[2]) * t,
+    ]
+}
+
+/// Old bone: ivory with yellowed stains, pores and the odd hairline crack.
+pub fn bone() -> Image {
+    const IVORY: [f32; 3] = [0.9, 0.88, 0.8];
+    const STAIN: [f32; 3] = [0.66, 0.56, 0.40];
+    Image::from_fn(SIZE, SIZE, |x, y| {
+        let stain = value_noise(x, y, 16, 61) * 0.7 + value_noise(x, y, 4, 62) * 0.3;
+        let c = mix(IVORY, STAIN, (stain - 0.5) * 1.5);
+        let mut k = 0.92 + 0.12 * value_noise(x, y, 2, 63) + 0.06 * rand(x, y, 64);
+        // Pores.
+        if rand(x, y, 65) > 0.975 {
+            k *= 0.78;
+        }
+        // Hairline cracks: thin wandering contour lines of a coarse noise.
+        if (value_noise(x, y, 8, 66) - 0.5).abs() < 0.018 {
+            k *= 0.62;
+        }
+        shade(c, k)
+    })
+}
+
+/// Pale grey skin, finely mottled, with veins and sores. Near neutral so
+/// each creature's tint decides its colour. The mottling is fine-grained so
+/// thin limbs come out speckled rather than banded.
+pub fn flesh() -> Image {
+    const SKIN: [f32; 3] = [0.66, 0.66, 0.62];
+    const BRUISE: [f32; 3] = [0.46, 0.42, 0.44];
+    Image::from_fn(SIZE, SIZE, |x, y| {
+        let blotch = value_noise(x, y, 4, 71) * 0.6 + value_noise(x, y, 16, 76) * 0.4;
+        let c = mix(SKIN, BRUISE, (blotch - 0.55) * 1.6);
+        let mut k = 0.88 + 0.14 * value_noise(x, y, 2, 72) + 0.08 * rand(x, y, 73);
+        // Veins: thin contour lines of a second noise.
+        if (value_noise(x, y, 8, 74) - 0.5).abs() < 0.02 {
+            k *= 0.74;
+        }
+        // Sores.
+        if rand(x, y, 75) > 0.98 {
+            k *= 0.6;
+        }
+        shade(c, k)
+    })
+}
+
+/// Dark hammered iron, pitted, with patches of rust and bright scratches.
+pub fn iron() -> Image {
+    const METAL: [f32; 3] = [0.38, 0.37, 0.38];
+    const RUST: [f32; 3] = [0.46, 0.24, 0.11];
+    Image::from_fn(SIZE, SIZE, |x, y| {
+        let rust = value_noise(x, y, 8, 81) * 0.75 + value_noise(x, y, 2, 82) * 0.25;
+        let c = mix(METAL, RUST, (rust - 0.52) * 3.5);
+        // Hammer dents: soft light and dark patches.
+        let mut k = 0.78 + 0.34 * value_noise(x, y, 4, 83) + 0.08 * rand(x, y, 84);
+        if rand(x, y, 85) > 0.96 {
+            k *= 0.6;
+        }
+        // Short bright scratches running along the plate.
+        if rand(x / 4, y, 86) > 0.95 && rand(x, y, 87) > 0.3 {
+            k *= 1.25;
+        }
+        shade(c, k)
+    })
+}
+
+/// Coarse woven cloth with soft vertical folds, wear and moth holes. Near
+/// grey so a tint sets its colour.
+pub fn cloth() -> Image {
+    const WEAVE: [f32; 3] = [0.62, 0.60, 0.58];
+    Image::from_fn(SIZE, SIZE, |x, y| {
+        // Folds hang down: noise that changes slowly along y.
+        let fold = value_noise(x, y / 8, 8, 91);
+        let mut k = 0.6 + 0.55 * fold;
+        // Weave.
+        k *= if (x + y) % 2 == 0 { 1.06 } else { 0.94 };
+        k *= 0.92 + 0.16 * rand(x, y, 92);
+        // Worn patches and holes.
+        if value_noise(x, y, 4, 93) > 0.78 {
+            k *= 0.75;
+        }
+        if rand(x, y, 94) > 0.985 {
+            k *= 0.25;
+        }
+        shade(WEAVE, k)
+    })
+}
+
+/// Horizontal oak planks, 8 px wide, with grain, dark seams and knots.
+pub fn wood() -> Image {
+    const OAK: [f32; 3] = [0.50, 0.32, 0.17];
+    Image::from_fn(SIZE, SIZE, |x, y| {
+        let plank = y / 8;
+        if y % 8 == 7 {
+            return shade(OAK, 0.3 + 0.1 * rand(x, y, 101));
+        }
+        // Grain runs along the plank: stretched noise.
+        let grain = rand(plank * 7 + x / 6, y, 102);
+        let mut k = (0.72 + 0.3 * rand(plank, 0, 103))
+            * (0.8 + 0.3 * grain)
+            * (0.94 + 0.1 * rand(x, y, 104));
+        if y % 8 == 0 {
+            k *= 1.12;
+        } else if y % 8 == 6 {
+            k *= 0.82;
+        }
+        // One knot per plank.
+        let kx = (hash(plank, 1, 105) % SIZE) as i32;
+        let ky = (plank * 8 + 3) as i32;
+        let (dx, dy) = (
+            (x as i32 - kx)
+                .abs()
+                .min(SIZE as i32 - (x as i32 - kx).abs()),
+            y as i32 - ky,
+        );
+        if dx * dx + 2 * dy * dy <= 3 {
+            k *= if dx == 0 && dy == 0 { 0.45 } else { 0.7 };
+        }
+        shade(OAK, k)
+    })
+}
+
+/// Brushed steel: light, cool grey with long streaks along the U direction.
+pub fn steel() -> Image {
+    const STEEL: [f32; 3] = [0.74, 0.76, 0.80];
+    Image::from_fn(SIZE, SIZE, |x, y| {
+        let streak = rand(x / 8, y, 111);
+        let mut k = 0.82 + 0.14 * streak + 0.05 * rand(x, y, 112);
+        // A gentle sheen across the face.
+        k *= 0.92 + 0.16 * value_noise(x, y, 16, 113);
+        if rand(x, y, 114) > 0.98 {
+            k *= 0.65;
+        }
+        shade(STEEL, k)
+    })
+}
+
+/// Dark, scuffed leather with a faint diagonal wrap: reads as binding on a
+/// grip and as worn hide on anything bigger.
+pub fn leather() -> Image {
+    const HIDE: [f32; 3] = [0.36, 0.24, 0.15];
+    Image::from_fn(SIZE, SIZE, |x, y| {
+        let mut k = 0.78 + 0.3 * value_noise(x, y, 8, 121) + 0.08 * rand(x, y, 122);
+        match (x + y) % 8 {
+            0 => k *= 0.72,
+            1 => k *= 1.08,
+            _ => {}
+        }
+        // Scuffs.
+        if value_noise(x, y, 4, 123) > 0.8 {
+            k *= 1.15;
+        }
+        shade(HIDE, k)
+    })
+}
+
+/// Near-white with the faintest grain: for parts that are all tint.
+pub fn plain() -> Image {
+    Image::from_fn(SIZE, SIZE, |x, y| {
+        shade([1.0, 1.0, 1.0], 0.94 + 0.06 * rand(x, y, 131))
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -198,19 +395,74 @@ mod tests {
         sum / img.pixels.len() as f32
     }
 
+    /// Every layer constant with the generator that must sit at its index.
+    fn generators() -> Vec<(u32, fn() -> Image)> {
+        vec![
+            (layer::WALL, stone_wall),
+            (layer::FLOOR, flagstone_floor),
+            (layer::CEILING, ceiling),
+            (layer::DOOR, wooden_door),
+            (layer::STAIRS, stairs_down),
+            (layer::BONE, bone),
+            (layer::FLESH, flesh),
+            (layer::IRON, iron),
+            (layer::CLOTH, cloth),
+            (layer::WOOD, wood),
+            (layer::STEEL, steel),
+            (layer::LEATHER, leather),
+            (layer::PLAIN, plain),
+        ]
+    }
+
     #[test]
     fn all_layers_same_size_and_in_layer_order() {
         let layers = all();
-        assert_eq!(layers.len(), 5);
+        let gens = generators();
+        assert_eq!(layers.len(), layer::COUNT as usize);
+        assert_eq!(gens.len(), layer::COUNT as usize);
         assert!(layers.iter().all(|l| l.width == SIZE && l.height == SIZE));
-        assert_eq!(layers[layer::WALL as usize], stone_wall());
-        assert_eq!(layers[layer::STAIRS as usize], stairs_down());
+        assert!(
+            layers
+                .iter()
+                .all(|l| l.pixels.len() == (SIZE * SIZE) as usize)
+        );
+        for (i, (index, generate)) in gens.into_iter().enumerate() {
+            // The constants count up from 0 with no gaps, and each layer is
+            // the image its constant names.
+            assert_eq!(index, i as u32);
+            assert_eq!(layers[index as usize], generate());
+        }
+        // The original five layers never move.
+        assert_eq!(
+            [
+                layer::WALL,
+                layer::FLOOR,
+                layer::CEILING,
+                layer::DOOR,
+                layer::STAIRS
+            ],
+            [0, 1, 2, 3, 4]
+        );
     }
 
     #[test]
     fn deterministic() {
-        assert_eq!(stone_wall(), stone_wall());
-        assert_eq!(flagstone_floor(), flagstone_floor());
+        assert_eq!(all(), all());
+    }
+
+    #[test]
+    fn model_materials_are_distinguishable() {
+        // Bone is the brightest material, steel is bright, iron is dark.
+        let bone = mean_luma(&bone());
+        let iron = mean_luma(&iron());
+        let steel = mean_luma(&steel());
+        assert!(bone > iron + 40.0, "bone {bone} vs iron {iron}");
+        assert!(steel > iron + 30.0, "steel {steel} vs iron {iron}");
+        // Every layer has some texture to it: not one flat colour.
+        for img in all() {
+            let first = img.pixels[0];
+            assert!(img.pixels.iter().any(|p| *p != first));
+        }
     }
 
     #[test]

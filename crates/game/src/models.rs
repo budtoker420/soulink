@@ -3,10 +3,19 @@
 //! Model space: the origin is on the ground between the feet, +Y is up, and
 //! the model faces -Z (the same way a player with yaw 0 faces: north). One
 //! unit is one tile; the ceiling is 1.5 up and the player's eyes are at 0.62.
+//! A creature's right hand is on +X.
+//!
+//! Everything is built from a small kit of solids ([`Art`]): tapered boxes,
+//! low-poly lathes (cylinders, cones, balls), two-sided bands and drapes.
+//! Face normals are computed from the geometry, so they always agree with
+//! the winding, and UVs are projected at a fixed texel density so the
+//! chunky texture pixels are the same size all over a model.
+
+use std::f32::consts::{PI, TAU};
 
 use engine::{
-    MeshData,
-    glam::{Vec2, Vec3},
+    MeshData, Vertex,
+    glam::{Affine3A, Mat3, Quat, Vec2, Vec3},
 };
 
 use crate::textures::layer;
@@ -133,31 +142,1502 @@ pub fn push_box(mesh: &mut MeshData, min: Vec3, max: Vec3, tint: Vec3, layer: u3
 }
 
 /// Builds the mesh for `model`.
-///
-/// Placeholder: a plain box of roughly the right size for each.
 pub fn build(model: Model) -> MeshData {
-    let (half_width, height) = match model {
-        Model::Skeleton => (0.18, 0.95),
-        Model::Ghoul => (0.22, 0.75),
-        Model::Brute => (0.34, 1.25),
-        Model::Lord => (0.38, 1.4),
-        Model::Chest => (0.3, 0.4),
-        Model::Sword => (0.03, 0.6),
-    };
-    let mut mesh = MeshData::default();
-    push_box(
-        &mut mesh,
-        Vec3::new(-half_width, 0.0, -half_width),
-        Vec3::new(half_width, height, half_width),
-        Vec3::new(0.8, 0.8, 0.75),
-        layer::WALL,
+    let mut art = Art::new(if model == Model::Sword {
+        SWORD_DENSITY
+    } else {
+        DENSITY
+    });
+    match model {
+        Model::Skeleton => skeleton(&mut art),
+        Model::Ghoul => ghoul(&mut art),
+        Model::Brute => brute(&mut art),
+        Model::Lord => lord(&mut art),
+        Model::Chest => chest(&mut art),
+        Model::Sword => sword(&mut art, SWORD_STEEL, SWORD_GUARD, SWORD_GRIP, true),
+    }
+    art.mesh
+}
+
+// ---------------------------------------------------------------------------
+// The modelling kit.
+
+/// Texture repeats per unit on creatures and props: 64 texels per unit,
+/// twice the walls' density, so small parts still show some grain.
+const DENSITY: f32 = 2.0;
+/// The sword is seen up close, so it gets finer pixels.
+const SWORD_DENSITY: f32 = 4.0;
+/// Triangles smaller than this (twice the area) are dropped as degenerate.
+const MIN_AREA2: f32 = 1e-7;
+
+/// A surface finish: which texture layer, multiplied by which tint.
+#[derive(Debug, Clone, Copy)]
+struct Mat {
+    tint: Vec3,
+    layer: u32,
+}
+
+impl Mat {
+    const fn new(layer: u32, r: f32, g: f32, b: f32) -> Mat {
+        Mat {
+            tint: Vec3::new(r, g, b),
+            layer,
+        }
+    }
+}
+
+/// Corner order of a hexahedron: index bit 0 is +X, bit 1 the top, bit 2 +Z.
+/// Each face lists its corners counter-clockwise as seen from outside.
+const HEXA_FACES: [[usize; 4]; 6] = [
+    [0, 4, 6, 2], // -X
+    [5, 1, 3, 7], // +X
+    [4, 5, 7, 6], // +Z
+    [1, 0, 2, 3], // -Z
+    [6, 7, 3, 2], // +Y
+    [0, 1, 5, 4], // -Y
+];
+
+/// -1 or +1 by bit `bit` of hexahedron corner `i`.
+fn sign(i: usize, bit: usize) -> f32 {
+    if (i >> bit) & 1 == 1 { 1.0 } else { -1.0 }
+}
+
+/// A frame at `a` whose local +Y runs to `b` (local y 0..1 spans `a..b`),
+/// with local X and Z scaled by `sx` and `sz`. Local Z leans towards world
+/// +Z (or +Y when the axis itself runs mostly along Z), so a part's faces
+/// line up with the model's front.
+fn along(a: Vec3, b: Vec3, sx: f32, sz: f32) -> Affine3A {
+    let d = b - a;
+    let len = d.length();
+    let y = d / len;
+    let hint = if y.z.abs() > 0.7 { Vec3::Y } else { Vec3::Z };
+    let z = (hint - y * y.dot(hint)).normalize();
+    let x = y.cross(z);
+    Affine3A::from_mat3_translation(Mat3::from_cols(x * sx, y * len, z * sz), a)
+}
+
+/// A mesh under construction.
+struct Art {
+    mesh: MeshData,
+    /// Texture repeats per unit of surface.
+    density: f32,
+}
+
+impl Art {
+    fn new(density: f32) -> Art {
+        Art {
+            mesh: MeshData::default(),
+            density,
+        }
+    }
+
+    /// Texture axes for a face with normal `n`: V runs down the face (so
+    /// textures stand upright) and U across it, to the viewer's right.
+    fn uv_axes(n: Vec3) -> (Vec3, Vec3) {
+        let down = if n.y.abs() < 0.9 {
+            Vec3::NEG_Y
+        } else {
+            Vec3::Z
+        };
+        let v = (down - n * n.dot(down)).normalize();
+        (n.cross(v), v)
+    }
+
+    /// Pushes flat-shaded vertices for one face and returns the first index.
+    fn push(&mut self, points: &[Vec3], n: Vec3, m: Mat) -> u32 {
+        let (u, v) = Art::uv_axes(n);
+        let base = self.mesh.vertices.len() as u32;
+        for &p in points {
+            self.mesh.vertices.push(Vertex {
+                position: p.to_array(),
+                normal: n.to_array(),
+                uv: [p.dot(u) * self.density, p.dot(v) * self.density],
+                tint: m.tint.to_array(),
+                layer: m.layer,
+            });
+        }
+        base
+    }
+
+    /// One triangle, counter-clockwise seen from its front. Degenerate
+    /// triangles are dropped, which lets solids collapse to points and edges.
+    fn tri(&mut self, a: Vec3, b: Vec3, c: Vec3, m: Mat) {
+        let n = (b - a).cross(c - a);
+        if n.length() < MIN_AREA2 {
+            return;
+        }
+        let base = self.push(&[a, b, c], n.normalize(), m);
+        self.mesh
+            .indices
+            .extend_from_slice(&[base, base + 1, base + 2]);
+    }
+
+    /// A quad, counter-clockwise seen from its front. Flat quads share four
+    /// vertices; bent ones become two triangles with their own normals.
+    fn quad(&mut self, [a, b, c, d]: [Vec3; 4], m: Mat) {
+        let n1 = (b - a).cross(c - a);
+        let n2 = (c - a).cross(d - a);
+        if n1.length() >= MIN_AREA2
+            && n2.length() >= MIN_AREA2
+            && n1.normalize().dot(n2.normalize()) > 0.9995
+        {
+            let base = self.push(&[a, b, c, d], (n1 + n2).normalize(), m);
+            self.mesh.indices.extend_from_slice(&[
+                base,
+                base + 1,
+                base + 2,
+                base,
+                base + 2,
+                base + 3,
+            ]);
+        } else {
+            self.tri(a, b, c, m);
+            self.tri(a, c, d, m);
+        }
+    }
+
+    /// A six-faced solid from eight corners (see [`HEXA_FACES`] for the order).
+    fn hexa(&mut self, c: [Vec3; 8], m: Mat) {
+        for face in HEXA_FACES {
+            self.quad(face.map(|i| c[i]), m);
+        }
+    }
+
+    /// A box in the local space of `xf` from height `y0` to `y1`, with half
+    /// extents `(x, z)` of `h0` at the bottom and `h1` at the top. Tapers,
+    /// wedges (a zero extent) and slants all come out of this.
+    fn taper(&mut self, xf: Affine3A, y0: f32, h0: Vec2, y1: f32, h1: Vec2, m: Mat) {
+        let corners = std::array::from_fn(|i| {
+            let (y, h) = if i & 2 != 0 { (y1, h1) } else { (y0, h0) };
+            xf.transform_point3(Vec3::new(sign(i, 0) * h.x, y, sign(i, 2) * h.y))
+        });
+        self.hexa(corners, m);
+    }
+
+    /// An axis-aligned box: [`push_box`], with its UVs reprojected at the
+    /// model's texel density.
+    fn block(&mut self, min: Vec3, max: Vec3, m: Mat) {
+        let first = self.mesh.vertices.len();
+        push_box(&mut self.mesh, min, max, m.tint, m.layer);
+        for v in &mut self.mesh.vertices[first..] {
+            let (u, w) = Art::uv_axes(Vec3::from(v.normal));
+            let p = Vec3::from(v.position);
+            v.uv = [p.dot(u) * self.density, p.dot(w) * self.density];
+        }
+    }
+
+    /// An axis-aligned box from its centre and half extents.
+    fn cuboid(&mut self, centre: Vec3, half: Vec3, m: Mat) {
+        self.block(centre - half, centre + half, m);
+    }
+
+    /// A tapered square beam from `a` to `b`: half width and depth `h0` at
+    /// `a`, `h1` at `b`. Its depth axis leans towards +Z, or +Y when the beam
+    /// itself runs along Z (so a foot or hand lies flat).
+    fn beam(&mut self, a: Vec3, b: Vec3, h0: Vec2, h1: Vec2, m: Mat) {
+        self.taper(along(a, b, 1.0, 1.0), 0.0, h0, 1.0, h1, m);
+    }
+
+    /// A low-poly solid of revolution around the local Y axis of `xf`:
+    /// `profile` lists `(y, radius)` with `y` increasing; ends with a
+    /// non-zero radius are capped. With `phase` 0 a corner points to local
+    /// -Z; with `PI / sides` a flat face does.
+    fn lathe(&mut self, xf: Affine3A, profile: &[(f32, f32)], sides: usize, phase: f32, m: Mat) {
+        self.revolve(xf, profile, sides, phase, true, m);
+    }
+
+    /// [`Art::lathe`], capping the ends only if `caps`: an open tube saves
+    /// triangles where both ends are buried inside other parts.
+    fn revolve(
+        &mut self,
+        xf: Affine3A,
+        profile: &[(f32, f32)],
+        sides: usize,
+        phase: f32,
+        caps: bool,
+        m: Mat,
+    ) {
+        let rings: Vec<Vec<Vec3>> = profile
+            .iter()
+            .map(|&(y, r)| {
+                (0..sides)
+                    .map(|k| {
+                        let a = phase + TAU * k as f32 / sides as f32;
+                        xf.transform_point3(Vec3::new(r * a.sin(), y, -r * a.cos()))
+                    })
+                    .collect()
+            })
+            .collect();
+        for pair in rings.windows(2) {
+            let (lo, hi) = (&pair[0], &pair[1]);
+            for k in 0..sides {
+                let k1 = (k + 1) % sides;
+                self.quad([lo[k1], lo[k], hi[k], hi[k1]], m);
+            }
+        }
+        if caps {
+            let (first, last) = (&rings[0], &rings[rings.len() - 1]);
+            for k in 1..sides - 1 {
+                self.tri(first[0], first[k], first[k + 1], m);
+                self.tri(last[0], last[k + 1], last[k], m);
+            }
+        }
+    }
+
+    /// An open-ended round limb, for parts whose ends are hidden inside
+    /// others.
+    fn tube(&mut self, a: Vec3, b: Vec3, ra: f32, rb: f32, sides: usize, m: Mat) {
+        let phase = PI / sides as f32;
+        let profile = [(0.0, ra), (1.0, rb)];
+        self.revolve(along(a, b, 1.0, 1.0), &profile, sides, phase, false, m);
+    }
+
+    /// A round limb from `a` to `b`, radius `ra` at `a` and `rb` at `b`.
+    fn limb(&mut self, a: Vec3, b: Vec3, ra: f32, rb: f32, sides: usize, m: Mat) {
+        let phase = PI / sides as f32;
+        self.lathe(
+            along(a, b, 1.0, 1.0),
+            &[(0.0, ra), (1.0, rb)],
+            sides,
+            phase,
+            m,
+        );
+    }
+
+    /// A cone from a base of radius `r` at `a` to a point at `b`.
+    fn cone(&mut self, a: Vec3, b: Vec3, r: f32, sides: usize, m: Mat) {
+        self.limb(a, b, r, 0.0, sides, m);
+    }
+
+    /// A long bone from `a` to `b`, shaft radius `r`, knobbly at both ends.
+    fn bone(&mut self, a: Vec3, b: Vec3, r: f32, m: Mat) {
+        let profile = [
+            (0.0, 1.3 * r),
+            (0.17, 0.8 * r),
+            (0.83, 0.8 * r),
+            (1.0, 1.3 * r),
+        ];
+        self.lathe(along(a, b, 1.0, 1.0), &profile, 4, PI / 4.0, m);
+    }
+
+    /// A low-poly ellipsoid centred on `c` with radii `r`.
+    fn ball(&mut self, c: Vec3, r: Vec3, sides: usize, rings: usize, m: Mat) {
+        let xf = Affine3A::from_scale_rotation_translation(r, Quat::IDENTITY, c);
+        self.ball_xf(xf, sides, rings, m);
+    }
+
+    /// A low-poly unit sphere placed by `xf`.
+    fn ball_xf(&mut self, xf: Affine3A, sides: usize, rings: usize, m: Mat) {
+        let profile: Vec<(f32, f32)> = (0..=rings)
+            .map(|j| {
+                let phi = PI * j as f32 / rings as f32;
+                (-phi.cos(), phi.sin())
+            })
+            .collect();
+        self.lathe(xf, &profile, sides, PI / sides as f32, m);
+    }
+
+    /// A two-sided strip standing on the polyline `points`, `height` tall.
+    /// Walking along the points (upright), the outside is on the left, as
+    /// on a [`Art::lathe`] whose angle increases; it gets `out` and the other
+    /// side `inside`.
+    fn band(&mut self, points: &[Vec3], height: f32, out: Mat, inside: Mat) {
+        let up = Vec3::Y * height;
+        for w in points.windows(2) {
+            let (p, q) = (w[0], w[1]);
+            self.quad([q, p, p + up, q + up], out);
+            self.quad([q + up, p + up, p, q], inside);
+        }
+    }
+
+    /// Cloth hanging around the Y axis through `centre`, from angle `a0` to
+    /// `a1` (0 is the front, -Z; PI the back), through `rings` of
+    /// `(y, radius x, radius z)` listed bottom to top. `hem` lifts the
+    /// bottom edge vertex by vertex for a ragged edge. `out` faces outwards;
+    /// the inside is only drawn if `inside` is given.
+    #[allow(clippy::too_many_arguments)]
+    fn drape(
+        &mut self,
+        centre: Vec3,
+        (a0, a1): (f32, f32),
+        segments: usize,
+        rings: &[(f32, f32, f32)],
+        hem: &[f32],
+        out: Mat,
+        inside: Option<Mat>,
+    ) {
+        let grid: Vec<Vec<Vec3>> = rings
+            .iter()
+            .enumerate()
+            .map(|(i, &(y, rx, rz))| {
+                (0..=segments)
+                    .map(|k| {
+                        let a = a0 + (a1 - a0) * k as f32 / segments as f32;
+                        let lift = if i == 0 {
+                            hem[(k % segments) % hem.len()]
+                        } else {
+                            0.0
+                        };
+                        centre + Vec3::new(rx * a.sin(), y + lift, -rz * a.cos())
+                    })
+                    .collect()
+            })
+            .collect();
+        for pair in grid.windows(2) {
+            let (lo, hi) = (&pair[0], &pair[1]);
+            for k in 0..segments {
+                self.quad([lo[k + 1], lo[k], hi[k], hi[k + 1]], out);
+                if let Some(inside) = inside {
+                    self.quad([hi[k + 1], hi[k], lo[k], lo[k + 1]], inside);
+                }
+            }
+        }
+    }
+
+    /// Runs `f`, then adds a copy of everything it built mirrored across
+    /// X = 0 (rewound so it still faces outwards).
+    fn mirrored(&mut self, f: impl FnOnce(&mut Art)) {
+        let (v0, i0) = (self.mesh.vertices.len(), self.mesh.indices.len());
+        f(self);
+        let (v1, i1) = (self.mesh.vertices.len(), self.mesh.indices.len());
+        let offset = (v1 - v0) as u32;
+        for i in v0..v1 {
+            let mut v = self.mesh.vertices[i];
+            v.position[0] = -v.position[0];
+            v.normal[0] = -v.normal[0];
+            self.mesh.vertices.push(v);
+        }
+        for t in (i0..i1).step_by(3) {
+            let [a, b, c] = [t, t + 1, t + 2].map(|j| self.mesh.indices[j] + offset);
+            self.mesh.indices.extend_from_slice(&[a, c, b]);
+        }
+    }
+
+    /// Adds `other` placed by `xf`, which must be a rotation, uniform scale
+    /// and translation.
+    fn append(&mut self, other: &MeshData, xf: Affine3A) {
+        let base = self.mesh.vertices.len() as u32;
+        for v in &other.vertices {
+            let mut v = *v;
+            v.position = xf.transform_point3(Vec3::from(v.position)).to_array();
+            v.normal = xf
+                .transform_vector3(Vec3::from(v.normal))
+                .normalize()
+                .to_array();
+            self.mesh.vertices.push(v);
+        }
+        self.mesh
+            .indices
+            .extend(other.indices.iter().map(|i| i + base));
+    }
+}
+
+/// A flat convex polygon facing -Z (towards anyone facing the model) at
+/// depth `z`. The corners `(x, y)` go anticlockwise as drawn with +X to the
+/// right, which is clockwise as seen from the front, so they are reversed.
+fn front_poly(art: &mut Art, z: f32, corners: &[(f32, f32)], m: Mat) {
+    let p: Vec<Vec3> = corners
+        .iter()
+        .rev()
+        .map(|&(x, y)| Vec3::new(x, y, z))
+        .collect();
+    for k in 1..p.len() - 1 {
+        art.tri(p[0], p[k], p[k + 1], m);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Materials.
+
+const SOCKET: Mat = Mat::new(layer::PLAIN, 0.02, 0.016, 0.016);
+
+const SWORD_STEEL: Mat = Mat::new(layer::STEEL, 0.9, 0.97, 1.2);
+const SWORD_GUARD: Mat = Mat::new(layer::STEEL, 0.4, 0.37, 0.36);
+const SWORD_GRIP: Mat = Mat::new(layer::LEATHER, 0.75, 0.68, 0.62);
+
+// ---------------------------------------------------------------------------
+// The models.
+
+/// A walking skeleton, mid-stride: left foot forward, right hand reaching.
+fn skeleton(art: &mut Art) {
+    // Tinted cool against the torch so it stays bone-white, not orange.
+    let bone = Mat::new(layer::BONE, 1.3, 1.4, 2.0);
+    let shade = Mat::new(layer::BONE, 1.0, 1.05, 1.45);
+
+    // Skull: a rounded cranium, a flat face with dark sockets, and a jaw.
+    art.ball(
+        Vec3::new(0.0, 0.886, -0.016),
+        Vec3::new(0.066, 0.064, 0.076),
+        8,
+        4,
+        bone,
     );
-    mesh
+    art.taper(
+        Affine3A::from_translation(Vec3::new(0.0, 0.0, -0.058)),
+        0.836,
+        Vec2::new(0.04, 0.032),
+        0.884,
+        Vec2::new(0.054, 0.032),
+        bone,
+    );
+    art.taper(
+        Affine3A::from_translation(Vec3::new(0.0, 0.0, -0.05)),
+        0.8,
+        Vec2::new(0.03, 0.035),
+        0.832,
+        Vec2::new(0.04, 0.035),
+        bone,
+    );
+    let face = -0.0915;
+    art.mirrored(|a| {
+        front_poly(
+            a,
+            face,
+            &[
+                (0.008, 0.861),
+                (0.03, 0.854),
+                (0.043, 0.865),
+                (0.04, 0.88),
+                (0.022, 0.885),
+                (0.008, 0.876),
+            ],
+            SOCKET,
+        );
+    });
+    front_poly(
+        art,
+        face,
+        &[(-0.009, 0.839), (0.009, 0.839), (0.0, 0.853)],
+        SOCKET,
+    );
+    // Clenched teeth: the line of the mouth and the gaps between teeth.
+    front_poly(
+        art,
+        -0.0865,
+        &[
+            (-0.034, 0.829),
+            (0.034, 0.829),
+            (0.036, 0.834),
+            (-0.036, 0.834),
+        ],
+        SOCKET,
+    );
+    for x in [-0.022, -0.008, 0.008, 0.022] {
+        let w = 0.0022;
+        front_poly(
+            art,
+            face,
+            &[
+                (x - w, 0.836),
+                (x + w, 0.836),
+                (x + w, 0.846),
+                (x - w, 0.846),
+            ],
+            SOCKET,
+        );
+        front_poly(
+            art,
+            -0.0865,
+            &[(x - w, 0.82), (x + w, 0.82), (x + w, 0.829), (x - w, 0.829)],
+            SOCKET,
+        );
+    }
+
+    // Spine, neck and lumbar vertebrae.
+    art.limb(
+        Vec3::new(0.0, 0.45, 0.045),
+        Vec3::new(0.0, 0.82, 0.02),
+        0.016,
+        0.014,
+        4,
+        shade,
+    );
+    for y in [0.53, 0.56] {
+        art.cuboid(Vec3::new(0.0, y, 0.045), Vec3::new(0.026, 0.01, 0.02), bone);
+    }
+
+    // Ribcage: two-sided hoops, open at the front, dipping towards the
+    // breastbone.
+    let ribs = [
+        (0.745, 0.075, 0.052),
+        (0.705, 0.092, 0.062),
+        (0.665, 0.098, 0.066),
+        (0.625, 0.092, 0.062),
+    ];
+    for (y, rx, rz) in ribs {
+        let points: Vec<Vec3> = (0..=6)
+            .map(|k| {
+                let a = 0.55 + (TAU - 1.1) * k as f32 / 6.0;
+                let dip = 0.025 * (1.0 + a.cos()) * 0.5;
+                Vec3::new(rx * a.sin(), y - dip, -0.005 - rz * a.cos())
+            })
+            .collect();
+        art.band(&points, 0.02, bone, shade);
+    }
+    art.beam(
+        Vec3::new(0.0, 0.6, -0.068),
+        Vec3::new(0.0, 0.765, -0.058),
+        Vec2::new(0.012, 0.006),
+        Vec2::new(0.014, 0.006),
+        bone,
+    );
+    // Collarbones.
+    art.mirrored(|a| {
+        a.limb(
+            Vec3::new(0.01, 0.768, -0.056),
+            Vec3::new(0.135, 0.776, -0.005),
+            0.011,
+            0.011,
+            4,
+            bone,
+        );
+    });
+
+    // Pelvis: the sacrum, two flaring hip blades and the pubic arch.
+    art.taper(
+        Affine3A::from_translation(Vec3::new(0.0, 0.0, 0.035)),
+        0.43,
+        Vec2::new(0.018, 0.014),
+        0.51,
+        Vec2::new(0.03, 0.016),
+        bone,
+    );
+    art.mirrored(|a| {
+        a.taper(
+            along(
+                Vec3::new(0.028, 0.45, 0.014),
+                Vec3::new(0.078, 0.512, 0.0),
+                1.0,
+                1.0,
+            ),
+            0.0,
+            Vec2::new(0.014, 0.01),
+            1.0,
+            Vec2::new(0.028, 0.007),
+            bone,
+        );
+        a.limb(
+            Vec3::new(0.065, 0.45, -0.008),
+            Vec3::new(0.0, 0.425, -0.036),
+            0.011,
+            0.011,
+            4,
+            bone,
+        );
+    });
+
+    // Legs: left forward, right pushing off behind.
+    let legs = [
+        (
+            Vec3::new(-0.07, 0.46, 0.0),
+            Vec3::new(-0.08, 0.265, -0.07),
+            Vec3::new(-0.08, 0.05, -0.085),
+        ),
+        (
+            Vec3::new(0.07, 0.46, 0.0),
+            Vec3::new(0.08, 0.25, 0.045),
+            Vec3::new(0.08, 0.075, 0.13),
+        ),
+    ];
+    for (hip, knee, ankle) in legs {
+        art.bone(hip, knee, 0.02, bone);
+        art.bone(knee, ankle, 0.016, bone);
+    }
+    let feet = [
+        (
+            Vec3::new(-0.08, 0.016, -0.06),
+            Vec3::new(-0.085, 0.009, -0.175),
+        ),
+        (Vec3::new(0.08, 0.06, 0.15), Vec3::new(0.08, 0.009, 0.05)),
+    ];
+    for (heel, toe) in feet {
+        art.beam(
+            heel,
+            toe,
+            Vec2::new(0.018, 0.016),
+            Vec2::new(0.026, 0.009),
+            bone,
+        );
+    }
+
+    // Arms: the right reaches for the player, the left swings back.
+    let arms = [
+        (
+            Vec3::new(0.135, 0.765, 0.0),
+            Vec3::new(0.165, 0.635, -0.1),
+            Vec3::new(0.14, 0.625, -0.27),
+        ),
+        (
+            Vec3::new(-0.135, 0.765, 0.0),
+            Vec3::new(-0.165, 0.6, 0.05),
+            Vec3::new(-0.16, 0.455, 0.0),
+        ),
+    ];
+    for (shoulder, elbow, wrist) in arms {
+        art.bone(shoulder, elbow, 0.016, bone);
+        art.bone(elbow, wrist, 0.013, bone);
+        claw_hand(art, elbow, wrist, (0.04, 0.045, 0.007), bone, bone);
+    }
+}
+
+/// A hand at `wrist`, continuing the forearm from `elbow`: a palm and three
+/// splayed fingers that curl down. `size` is the palm length, finger length
+/// and finger radius.
+fn claw_hand(art: &mut Art, elbow: Vec3, wrist: Vec3, size: (f32, f32, f32), palm: Mat, nail: Mat) {
+    let (length, finger, r) = size;
+    let dir = (wrist - elbow).normalize();
+    let end = wrist + dir * length;
+    let half = length * 0.5;
+    art.beam(
+        wrist,
+        end,
+        Vec2::new(half * 0.9, r * 1.2),
+        Vec2::new(half * 1.2, r),
+        palm,
+    );
+    let frame = along(wrist, end, 1.0, 1.0);
+    let side = frame.transform_vector3(Vec3::X).normalize();
+    let curl = frame.transform_vector3(Vec3::Z).normalize();
+    for s in [-1.0, 0.0, 1.0] {
+        let base = end + side * (s * half * 0.8);
+        let tip = base + (dir + side * (s * 0.35) + curl * 0.55).normalize() * finger;
+        art.cone(base, tip, r, 3, nail);
+    }
+}
+
+/// A hunched ghoul loping forward, jaw agape, both claws reaching.
+fn ghoul(art: &mut Art) {
+    let skin = Mat::new(layer::FLESH, 0.58, 0.82, 0.6);
+    let dark_skin = Mat::new(layer::FLESH, 0.4, 0.55, 0.42);
+    let claw = Mat::new(layer::BONE, 0.8, 0.72, 0.5);
+    let tooth = Mat::new(layer::BONE, 1.0, 0.98, 0.85);
+    let maw = Mat::new(layer::PLAIN, 0.1, 0.008, 0.008);
+    let eye = Mat::new(layer::PLAIN, 2.6, 2.4, 0.5);
+    let rag = Mat::new(layer::CLOTH, 0.24, 0.19, 0.13);
+
+    // Torso: pitched steeply forward from the hips to the shoulders.
+    let pelvis = Vec3::new(0.0, 0.40, 0.10);
+    let shoulders = Vec3::new(0.0, 0.65, -0.11);
+    art.lathe(
+        along(pelvis, shoulders, 1.2, 0.95),
+        &[
+            (0.0, 0.065),
+            (0.35, 0.07),
+            (0.7, 0.1),
+            (0.92, 0.095),
+            (1.0, 0.055),
+        ],
+        6,
+        PI / 6.0,
+        skin,
+    );
+    // The hunch, with knobs of spine standing out along it.
+    art.ball(
+        Vec3::new(0.0, 0.655, -0.005),
+        Vec3::new(0.105, 0.09, 0.1),
+        6,
+        4,
+        skin,
+    );
+    for (at, dir) in [
+        (Vec3::new(0.0, 0.73, -0.035), Vec3::new(0.0, 1.0, -0.2)),
+        (Vec3::new(0.0, 0.725, 0.035), Vec3::new(0.0, 1.0, 0.4)),
+        (Vec3::new(0.0, 0.69, 0.085), Vec3::new(0.0, 0.7, 0.8)),
+        (Vec3::new(0.0, 0.62, 0.13), Vec3::new(0.0, 0.5, 1.0)),
+        (Vec3::new(0.0, 0.54, 0.15), Vec3::new(0.0, 0.4, 1.0)),
+    ] {
+        art.cone(at, at + dir.normalize() * 0.035, 0.016, 3, claw);
+    }
+    // A rag hanging from the hips.
+    art.beam(
+        Vec3::new(0.0, 0.42, 0.0),
+        Vec3::new(0.0, 0.29, -0.025),
+        Vec2::new(0.05, 0.012),
+        Vec2::new(0.04, 0.008),
+        rag,
+    );
+
+    // Neck and head, thrust forward and low.
+    art.limb(
+        Vec3::new(0.0, 0.65, -0.09),
+        Vec3::new(0.0, 0.595, -0.21),
+        0.042,
+        0.034,
+        5,
+        dark_skin,
+    );
+    art.ball(
+        Vec3::new(0.0, 0.6, -0.235),
+        Vec3::new(0.06, 0.055, 0.068),
+        6,
+        4,
+        skin,
+    );
+    // Snout and a heavy brow.
+    art.beam(
+        Vec3::new(0.0, 0.59, -0.24),
+        Vec3::new(0.0, 0.58, -0.335),
+        Vec2::new(0.05, 0.024),
+        Vec2::new(0.032, 0.016),
+        skin,
+    );
+    art.beam(
+        Vec3::new(0.0, 0.623, -0.27),
+        Vec3::new(0.0, 0.613, -0.31),
+        Vec2::new(0.058, 0.01),
+        Vec2::new(0.05, 0.008),
+        dark_skin,
+    );
+    // The lower jaw hangs wide open.
+    let hinge = Vec3::new(0.0, 0.563, -0.235);
+    let jaw_tip = hinge + Vec3::new(0.0, -0.62, -0.78).normalize() * 0.095;
+    art.beam(
+        hinge,
+        jaw_tip,
+        Vec2::new(0.042, 0.012),
+        Vec2::new(0.026, 0.009),
+        skin,
+    );
+    // The maw between the jaws.
+    let throat = std::array::from_fn(|i| {
+        let x = sign(i, 0);
+        match (i & 2 != 0, i & 4 != 0) {
+            // Front bottom, front top, back bottom, back top.
+            (false, false) => Vec3::new(x * 0.022, 0.515, -0.293),
+            (true, false) => Vec3::new(x * 0.028, 0.565, -0.322),
+            (false, true) => Vec3::new(x * 0.034, 0.551, -0.24),
+            (true, true) => Vec3::new(x * 0.038, 0.57, -0.25),
+        }
+    });
+    art.hexa(throat, maw);
+    // Fangs, top and bottom.
+    for x in [-0.022, -0.008, 0.008, 0.022] {
+        let base = Vec3::new(x, 0.567, -0.317 + 0.4 * f32::abs(x));
+        art.cone(base, base + Vec3::new(0.0, -0.03, 0.002), 0.0065, 3, tooth);
+    }
+    for x in [-0.017, 0.017] {
+        let base = Vec3::new(x, 0.519, -0.288);
+        art.cone(base, base + Vec3::new(0.0, 0.026, -0.004), 0.0065, 3, tooth);
+    }
+    // Small, mean, yellow eyes under the brow, and ears swept back.
+    art.mirrored(|a| {
+        a.cuboid(
+            Vec3::new(0.026, 0.603, -0.296),
+            Vec3::new(0.01, 0.007, 0.008),
+            eye,
+        );
+        a.cone(
+            Vec3::new(0.05, 0.61, -0.225),
+            Vec3::new(0.105, 0.65, -0.175),
+            0.018,
+            3,
+            dark_skin,
+        );
+    });
+
+    // Long arms, both reaching; the right higher and further.
+    let arms = [
+        (
+            Vec3::new(0.11, 0.63, -0.11),
+            Vec3::new(0.175, 0.52, -0.22),
+            Vec3::new(0.15, 0.46, -0.42),
+        ),
+        (
+            Vec3::new(-0.11, 0.63, -0.11),
+            Vec3::new(-0.18, 0.46, -0.17),
+            Vec3::new(-0.155, 0.33, -0.33),
+        ),
+    ];
+    for (shoulder, elbow, wrist) in arms {
+        art.limb(shoulder, elbow, 0.034, 0.026, 5, skin);
+        art.limb(elbow, wrist, 0.027, 0.02, 5, skin);
+        claw_hand(art, elbow, wrist, (0.05, 0.085, 0.009), dark_skin, claw);
+    }
+
+    // Crouched legs: left forward, right behind on its toes.
+    let legs = [
+        (
+            Vec3::new(-0.075, 0.39, 0.1),
+            Vec3::new(-0.12, 0.24, -0.04),
+            Vec3::new(-0.11, 0.06, 0.03),
+            Vec3::new(-0.11, 0.028, 0.05),
+            Vec3::new(-0.12, 0.012, -0.08),
+        ),
+        (
+            Vec3::new(0.075, 0.39, 0.1),
+            Vec3::new(0.12, 0.23, 0.04),
+            Vec3::new(0.12, 0.08, 0.18),
+            Vec3::new(0.12, 0.07, 0.2),
+            Vec3::new(0.12, 0.012, 0.09),
+        ),
+    ];
+    for (hip, knee, ankle, heel, toe) in legs {
+        art.limb(hip, knee, 0.042, 0.03, 5, skin);
+        art.limb(knee, ankle, 0.03, 0.02, 5, skin);
+        art.beam(
+            heel,
+            toe,
+            Vec2::new(0.024, 0.026),
+            Vec2::new(0.034, 0.012),
+            dark_skin,
+        );
+    }
+}
+
+/// An armoured brute in a wide stance, a spiked club raised in its right
+/// fist, ready to bring it down.
+fn brute(art: &mut Art) {
+    let iron = Mat::new(layer::IRON, 0.78, 0.74, 0.74);
+    let leather = Mat::new(layer::LEATHER, 1.0, 1.0, 1.0);
+    let flesh = Mat::new(layer::FLESH, 0.8, 0.52, 0.42);
+    let wood = Mat::new(layer::WOOD, 0.8, 0.78, 0.75);
+    let slit_glow = Mat::new(layer::PLAIN, 7.0, 2.0, 0.4);
+    let hide = Mat::new(layer::CLOTH, 0.5, 0.34, 0.22);
+    let lining = Mat::new(layer::CLOTH, 0.12, 0.08, 0.06);
+
+    // Legs: thick leather thighs, iron greaves and knee cops, heavy boots.
+    let legs = [
+        (
+            Vec3::new(-0.13, 0.52, 0.03),
+            Vec3::new(-0.17, 0.29, -0.08),
+            Vec3::new(-0.17, 0.07, -0.05),
+            Vec3::new(-0.17, 0.045, 0.01),
+            Vec3::new(-0.17, 0.03, -0.17),
+        ),
+        (
+            Vec3::new(0.13, 0.52, 0.03),
+            Vec3::new(0.17, 0.28, 0.07),
+            Vec3::new(0.18, 0.07, 0.12),
+            Vec3::new(0.18, 0.045, 0.17),
+            Vec3::new(0.18, 0.03, -0.01),
+        ),
+    ];
+    for (hip, knee, ankle, heel, toe) in legs {
+        art.tube(hip, knee, 0.08, 0.066, 6, leather);
+        art.tube(knee, ankle, 0.07, 0.058, 6, iron);
+        art.taper(
+            along(
+                knee + Vec3::new(0.0, -0.05, -0.03),
+                knee + Vec3::new(0.0, 0.05, -0.04),
+                1.0,
+                1.0,
+            ),
+            0.0,
+            Vec2::new(0.05, 0.04),
+            1.0,
+            Vec2::new(0.045, 0.03),
+            iron,
+        );
+        art.beam(
+            heel,
+            toe,
+            Vec2::new(0.055, 0.045),
+            Vec2::new(0.06, 0.03),
+            leather,
+        );
+    }
+
+    // A kilt of ragged hide over the hips, and a heavy belt.
+    art.drape(
+        Vec3::new(0.0, 0.0, 0.02),
+        (0.0, TAU),
+        8,
+        &[(0.34, 0.25, 0.2), (0.6, 0.23, 0.17)],
+        &[0.0, 0.035, 0.0, 0.05, 0.01, 0.0, 0.04, 0.02],
+        hide,
+        Some(lining),
+    );
+    art.revolve(
+        Affine3A::from_scale_rotation_translation(
+            Vec3::new(1.0, 1.0, 0.78),
+            Quat::IDENTITY,
+            Vec3::new(0.0, 0.0, 0.02),
+        ),
+        &[(0.54, 0.25), (0.63, 0.255)],
+        8,
+        PI / 8.0,
+        false,
+        leather,
+    );
+    art.cuboid(
+        Vec3::new(0.0, 0.585, -0.18),
+        Vec3::new(0.045, 0.04, 0.015),
+        iron,
+    );
+
+    // A barrel chest in an iron breastplate, leaning forward, with a strap
+    // round the belly.
+    let (waist, neck) = (Vec3::new(0.0, 0.58, 0.03), Vec3::new(0.0, 1.08, -0.01));
+    // Open ends: the waist is inside the belt, and the top (under the helm)
+    // faces up, out of sight of anyone standing.
+    art.revolve(
+        along(waist, neck, 1.0, 0.72),
+        &[
+            (0.0, 0.22),
+            (0.3, 0.25),
+            (0.65, 0.29),
+            (0.88, 0.27),
+            (1.0, 0.15),
+        ],
+        8,
+        PI / 8.0,
+        false,
+        iron,
+    );
+    let at = |t: f32| waist + (neck - waist) * t;
+    art.revolve(
+        along(at(0.36), at(0.46), 1.0, 0.72),
+        &[(0.0, 0.29), (1.0, 0.3)],
+        8,
+        PI / 8.0,
+        false,
+        leather,
+    );
+
+    // A small head in a bucket helm, sunk between the shoulders, eyes
+    // glinting through the slit.
+    art.lathe(
+        along(
+            Vec3::new(0.0, 1.05, -0.04),
+            Vec3::new(0.0, 1.245, -0.05),
+            1.0,
+            1.0,
+        ),
+        &[(0.0, 0.08), (0.72, 0.085), (1.0, 0.0)],
+        8,
+        PI / 8.0,
+        iron,
+    );
+    let (y, w, h) = (1.16, 0.055, 0.009);
+    front_poly(
+        art,
+        -0.1215,
+        &[(-w, y - h), (w, y - h), (w, y + h), (-w, y + h)],
+        SOCKET,
+    );
+    art.mirrored(|a| {
+        front_poly(
+            a,
+            -0.1225,
+            &[
+                (0.016, y - 0.005),
+                (0.036, y - 0.005),
+                (0.036, y + 0.005),
+                (0.016, y + 0.005),
+            ],
+            slit_glow,
+        );
+    });
+
+    // Pauldrons with a spike each.
+    art.mirrored(|a| {
+        a.ball(
+            Vec3::new(0.3, 1.02, 0.01),
+            Vec3::new(0.14, 0.1, 0.15),
+            8,
+            4,
+            iron,
+        );
+        a.cone(
+            Vec3::new(0.32, 1.09, 0.01),
+            Vec3::new(0.37, 1.2, 0.02),
+            0.028,
+            4,
+            iron,
+        );
+    });
+
+    // Left arm hangs forward, fist clenched; right arm raises the club.
+    let arms = [
+        (
+            Vec3::new(-0.34, 0.97, 0.02),
+            Vec3::new(-0.4, 0.74, -0.03),
+            Vec3::new(-0.37, 0.53, -0.13),
+        ),
+        (
+            Vec3::new(0.34, 0.97, 0.02),
+            Vec3::new(0.42, 0.8, 0.05),
+            Vec3::new(0.36, 0.99, -0.08),
+        ),
+    ];
+    for (shoulder, elbow, wrist) in arms {
+        art.limb(shoulder, elbow, 0.085, 0.072, 6, flesh);
+        art.limb(elbow, wrist, 0.072, 0.06, 6, flesh);
+        let d = wrist - elbow;
+        art.tube(elbow + d * 0.3, elbow + d * 0.95, 0.08, 0.07, 6, iron);
+        let fist = wrist + d.normalize() * 0.045;
+        art.ball(fist, Vec3::new(0.06, 0.055, 0.06), 6, 3, leather);
+    }
+
+    // The club: a knotted haft swelling to an iron-banded, spiked head.
+    let (elbow, wrist) = (arms[1].1, arms[1].2);
+    let fist = wrist + (wrist - elbow).normalize() * 0.045;
+    let dir = Vec3::new(0.0, 0.93, 0.37).normalize();
+    let (butt, top) = (fist - dir * 0.1, fist + dir * 0.45);
+    art.lathe(
+        along(butt, top, 1.0, 1.0),
+        &[(0.0, 0.03), (0.5, 0.045), (0.75, 0.084), (1.0, 0.07)],
+        6,
+        PI / 6.0,
+        wood,
+    );
+    let at = |t: f32| butt + (top - butt) * t;
+    art.revolve(
+        along(at(0.62), at(0.7), 1.0, 1.0),
+        &[(0.0, 0.08), (1.0, 0.084)],
+        6,
+        PI / 6.0,
+        false,
+        iron,
+    );
+    let frame = along(butt, top, 1.0, 1.0);
+    let (sx, sz) = (
+        frame.transform_vector3(Vec3::X).normalize(),
+        frame.transform_vector3(Vec3::Z).normalize(),
+    );
+    for (t, a) in [
+        (0.8, 0.0),
+        (0.8, 2.1),
+        (0.8, 4.2),
+        (0.92, 1.05),
+        (0.92, 3.15),
+        (0.92, 5.25),
+    ] {
+        let out = sx * f32::sin(a) - sz * f32::cos(a);
+        let base = at(t) + out * 0.07;
+        art.cone(base, base + out * 0.06, 0.018, 3, iron);
+    }
+}
+
+/// The lord of a layer: crowned and horned, blackened plate over a tattered
+/// crimson robe, a greatsword in the right hand and the left reaching out.
+fn lord(art: &mut Art) {
+    let robe = Mat::new(layer::CLOTH, 0.62, 0.09, 0.1);
+    let cape = Mat::new(layer::CLOTH, 0.42, 0.06, 0.08);
+    let lining = Mat::new(layer::CLOTH, 0.1, 0.03, 0.03);
+    let plate = Mat::new(layer::STEEL, 0.27, 0.26, 0.31);
+    let gold = Mat::new(layer::STEEL, 1.2, 0.78, 0.3);
+    let horn = Mat::new(layer::BONE, 0.5, 0.42, 0.36);
+    let glow = Mat::new(layer::PLAIN, 24.0, 2.2, 0.5);
+
+    // Robe skirts down to a ragged hem. Only the lower part shows its
+    // lining, through the rags.
+    let skirt = Vec3::new(0.0, 0.0, 0.02);
+    art.drape(
+        skirt,
+        (0.0, TAU),
+        12,
+        &[(0.0, 0.36, 0.32), (0.42, 0.27, 0.22)],
+        &[
+            0.0, 0.07, 0.02, 0.1, 0.03, 0.0, 0.08, 0.01, 0.06, 0.12, 0.02, 0.05,
+        ],
+        robe,
+        Some(lining),
+    );
+    art.drape(
+        skirt,
+        (0.0, TAU),
+        12,
+        &[(0.42, 0.27, 0.22), (0.8, 0.2, 0.16)],
+        &[0.0],
+        robe,
+        None,
+    );
+    // Cape behind, from the shoulders to the floor.
+    art.drape(
+        Vec3::new(0.0, 0.0, 0.02),
+        (1.75, TAU - 1.75),
+        6,
+        &[(0.0, 0.43, 0.43), (0.55, 0.34, 0.33), (1.08, 0.25, 0.21)],
+        &[0.04, 0.0, 0.09, 0.02, 0.06, 0.1],
+        cape,
+        Some(lining),
+    );
+
+    // Breastplate, a gold belt and a high collar. The plate's ends are
+    // hidden (in the robe below, and facing up out of sight above).
+    art.revolve(
+        along(
+            Vec3::new(0.0, 0.74, 0.02),
+            Vec3::new(0.0, 1.1, 0.0),
+            1.0,
+            0.76,
+        ),
+        &[(0.0, 0.19), (0.4, 0.21), (0.75, 0.23), (1.0, 0.14)],
+        8,
+        PI / 8.0,
+        false,
+        plate,
+    );
+    art.revolve(
+        Affine3A::from_scale_rotation_translation(
+            Vec3::new(1.0, 1.0, 0.8),
+            Quat::IDENTITY,
+            Vec3::new(0.0, 0.0, 0.02),
+        ),
+        &[(0.73, 0.235), (0.79, 0.24)],
+        8,
+        PI / 8.0,
+        false,
+        gold,
+    );
+    art.revolve(
+        Affine3A::IDENTITY,
+        &[(1.07, 0.085), (1.17, 0.11)],
+        8,
+        PI / 8.0,
+        false,
+        plate,
+    );
+
+    // Great pauldrons, spiked.
+    art.mirrored(|a| {
+        a.ball(
+            Vec3::new(0.25, 1.06, 0.01),
+            Vec3::new(0.15, 0.1, 0.15),
+            8,
+            4,
+            plate,
+        );
+        a.taper(
+            along(
+                Vec3::new(0.27, 1.02, 0.01),
+                Vec3::new(0.36, 0.9, 0.01),
+                1.0,
+                1.0,
+            ),
+            0.0,
+            Vec2::new(0.1, 0.14),
+            1.0,
+            Vec2::new(0.08, 0.13),
+            plate,
+        );
+        for (base, tip, r) in [
+            (
+                Vec3::new(0.27, 1.12, 0.01),
+                Vec3::new(0.32, 1.27, 0.02),
+                0.03,
+            ),
+            (
+                Vec3::new(0.32, 1.1, -0.05),
+                Vec3::new(0.39, 1.2, -0.08),
+                0.022,
+            ),
+            (Vec3::new(0.32, 1.1, 0.07), Vec3::new(0.39, 1.2, 0.1), 0.022),
+        ] {
+            a.cone(base, tip, r, 3, gold);
+        }
+    });
+
+    // The head: a dark helm with a black void for a face and burning eyes.
+    art.ball(
+        Vec3::new(0.0, 1.205, -0.01),
+        Vec3::new(0.075, 0.085, 0.085),
+        8,
+        4,
+        plate,
+    );
+    art.cuboid(
+        Vec3::new(0.0, 1.19, -0.078),
+        Vec3::new(0.05, 0.048, 0.018),
+        SOCKET,
+    );
+    art.mirrored(|a| {
+        front_poly(
+            a,
+            -0.0975,
+            &[
+                (0.01, 1.194),
+                (0.036, 1.196),
+                (0.034, 1.206),
+                (0.012, 1.204),
+            ],
+            glow,
+        );
+    });
+    // Crown.
+    art.lathe(
+        Affine3A::from_translation(Vec3::new(0.0, 0.0, -0.01)),
+        &[(1.25, 0.082), (1.3, 0.09)],
+        8,
+        PI / 8.0,
+        gold,
+    );
+    for k in 0..6 {
+        let a = TAU * k as f32 / 6.0;
+        let out = Vec3::new(a.sin(), 0.0, -a.cos());
+        let base = Vec3::new(0.0, 1.29, -0.01) + out * 0.08;
+        let height = if k == 0 { 0.1 } else { 0.07 };
+        art.cone(base, base + out * 0.015 + Vec3::Y * height, 0.018, 3, gold);
+    }
+    // Horns sweeping out and up from the temples.
+    art.mirrored(|a| {
+        let path = [
+            (Vec3::new(0.055, 1.235, 0.0), 0.03),
+            (Vec3::new(0.14, 1.26, 0.02), 0.025),
+            (Vec3::new(0.2, 1.31, 0.02), 0.018),
+            (Vec3::new(0.225, 1.4, -0.03), 0.0),
+        ];
+        // Open tubes: each joint is buried in the next segment's end.
+        for w in path.windows(2) {
+            let ((p, rp), (q, rq)) = (w[0], w[1]);
+            a.tube(p, q, rp, rq, 5, horn);
+        }
+    });
+
+    // Arms in plate: the right holds the sword, the left reaches out.
+    let arms = [
+        (
+            Vec3::new(0.24, 1.0, 0.02),
+            Vec3::new(0.31, 0.83, -0.05),
+            Vec3::new(0.3, 0.74, -0.19),
+        ),
+        (
+            Vec3::new(-0.24, 1.0, 0.02),
+            Vec3::new(-0.31, 0.92, -0.15),
+            Vec3::new(-0.27, 0.95, -0.32),
+        ),
+    ];
+    for (shoulder, elbow, wrist) in arms {
+        art.limb(shoulder, elbow, 0.055, 0.046, 6, plate);
+        art.limb(elbow, wrist, 0.046, 0.05, 6, plate);
+    }
+    let (elbow, wrist) = (arms[1].1, arms[1].2);
+    claw_hand(art, elbow, wrist, (0.06, 0.07, 0.01), plate, plate);
+
+    // The greatsword, held point down and forward.
+    let (elbow, wrist) = (arms[0].1, arms[0].2);
+    let grip = wrist + (wrist - elbow).normalize() * 0.035;
+    art.ball(grip, Vec3::new(0.04, 0.045, 0.04), 6, 3, plate);
+    let mut blade = Art::new(SWORD_DENSITY);
+    sword(
+        &mut blade,
+        Mat::new(layer::STEEL, 0.55, 0.52, 0.56),
+        gold,
+        Mat::new(layer::LEATHER, 0.6, 0.4, 0.4),
+        false,
+    );
+    let dir = Vec3::new(-0.03, -0.84, -0.54).normalize();
+    let xf = Affine3A::from_scale_rotation_translation(
+        Vec3::splat(1.6),
+        Quat::from_rotation_arc(Vec3::Y, dir),
+        grip,
+    );
+    art.append(&blade.mesh, xf);
+}
+
+/// A banded wooden chest with a rounded lid and a lock on the front.
+fn chest(art: &mut Art) {
+    let wood = Mat::new(layer::WOOD, 0.9, 0.84, 0.78);
+    let iron = Mat::new(layer::IRON, 0.85, 0.85, 0.9);
+    let brass = Mat::new(layer::STEEL, 0.62, 0.4, 0.13);
+
+    // The lid's cross-section: heights and half depths, bottom to top.
+    const LID: [(f32, f32); 4] = [(0.25, 0.18), (0.31, 0.18), (0.36, 0.145), (0.39, 0.075)];
+    // Body and lid.
+    let (hx, hz) = (0.28, 0.18);
+    art.block(Vec3::new(-hx, 0.0, -hz), Vec3::new(hx, 0.25, hz), wood);
+    let lid = |art: &mut Art, x: f32, half_x: f32, grow: f32, m: Mat| {
+        for (i, w) in LID.windows(2).enumerate() {
+            let ((y0, z0), (y1, z1)) = (w[0], w[1]);
+            let top = if i == LID.len() - 2 { grow } else { 0.0 };
+            art.taper(
+                Affine3A::from_translation(Vec3::new(x, 0.0, 0.0)),
+                y0,
+                Vec2::new(half_x, z0 + grow),
+                y1 + top,
+                Vec2::new(half_x, z1 + grow),
+                m,
+            );
+        }
+    };
+    lid(art, 0.0, hx, 0.0, wood);
+
+    // Iron straps over body and lid, iron corners, rims at the lid seam and
+    // the foot.
+    let e = 0.007;
+    art.mirrored(|a| {
+        let (x0, x1) = (0.15, 0.19);
+        a.block(
+            Vec3::new(x0, 0.0, -hz - e),
+            Vec3::new(x1, 0.25, hz + e),
+            iron,
+        );
+        lid(a, (x0 + x1) / 2.0, (x1 - x0) / 2.0, e, iron);
+        // Corners, front and back.
+        for z in [-1.0, 1.0] {
+            let (zn, zf) = (z * (hz + e), z * (hz - 0.03));
+            a.block(
+                Vec3::new(hx - 0.03, 0.0, zn.min(zf)),
+                Vec3::new(hx + e, 0.25, zn.max(zf)),
+                iron,
+            );
+        }
+        // A handle on each end.
+        a.block(
+            Vec3::new(hx + e, 0.165, -0.05),
+            Vec3::new(hx + 0.02, 0.19, 0.05),
+            iron,
+        );
+    });
+    art.block(
+        Vec3::new(-hx - e, 0.24, -hz - e),
+        Vec3::new(hx + e, 0.262, hz + e),
+        iron,
+    );
+    art.block(
+        Vec3::new(-hx - e, 0.0, -hz - e),
+        Vec3::new(hx + e, 0.02, hz + e),
+        iron,
+    );
+
+    // The lock: a brass plate over the seam with a keyhole.
+    art.block(
+        Vec3::new(-0.045, 0.16, -hz - 2.0 * e),
+        Vec3::new(0.045, 0.3, -hz - e),
+        brass,
+    );
+    let z = -hz - 2.0 * e - 0.0015;
+    front_poly(
+        art,
+        z,
+        &[
+            (-0.007, 0.19),
+            (0.007, 0.19),
+            (0.004, 0.215),
+            (-0.004, 0.215),
+        ],
+        SOCKET,
+    );
+    front_poly(
+        art,
+        z,
+        &[
+            (-0.006, 0.213),
+            (0.006, 0.213),
+            (0.011, 0.222),
+            (0.006, 0.232),
+            (-0.006, 0.232),
+            (-0.011, 0.222),
+        ],
+        SOCKET,
+    );
+}
+
+/// A straight arming sword standing on its grip: grip centred on the
+/// origin, blade up +Y, edges along Z and flats facing ±X. About 0.59 long.
+/// `fine` adds the detail worth having when it fills the player's view.
+fn sword(art: &mut Art, steel: Mat, guard: Mat, grip: Mat, fine: bool) {
+    // Blade: a flat hexagon in section (flats facing ±X, bevels to the
+    // edges), tapering to the point.
+    const HALF_THICK: f32 = 0.0075;
+    const HALF_WIDTH: f32 = 0.03;
+    let blade = [(0.072, 0.8), (0.1, 1.0), (0.42, 0.78), (0.5, 0.0)];
+    let section = Vec3::new(HALF_THICK / (PI / 3.0).sin(), 1.0, HALF_WIDTH);
+    art.lathe(Affine3A::from_scale(section), &blade, 6, 0.0, steel);
+    // A darker fuller down each flat.
+    let fuller = Mat::new(
+        steel.layer,
+        steel.tint.x * 0.5,
+        steel.tint.y * 0.5,
+        steel.tint.z * 0.55,
+    );
+    let radius = |y: f32| 1.0 + (0.78 - 1.0) * (y - 0.1) / (0.42 - 0.1);
+    let (y0, y1) = (0.11, 0.34);
+    let (x0, x1) = (
+        HALF_THICK * radius(y0) + 4e-4,
+        HALF_THICK * radius(y1) + 4e-4,
+    );
+    let (z0, z1) = (0.006, 0.004);
+    art.mirrored(|a| {
+        a.quad(
+            [
+                Vec3::new(x0, y0, z0),
+                Vec3::new(x0, y0, -z0),
+                Vec3::new(x1, y1, -z1),
+                Vec3::new(x1, y1, z1),
+            ],
+            fuller,
+        );
+    });
+    if !fine {
+        // A plain bar of a guard, a round grip and a block of a pommel.
+        art.beam(
+            Vec3::new(0.0, 0.062, -0.08),
+            Vec3::new(0.0, 0.062, 0.08),
+            Vec2::new(0.013, 0.01),
+            Vec2::new(0.013, 0.01),
+            guard,
+        );
+        art.tube(
+            Vec3::new(0.0, -0.06, 0.0),
+            Vec3::new(0.0, 0.06, 0.0),
+            0.015,
+            0.015,
+            6,
+            grip,
+        );
+        art.cuboid(Vec3::new(0.0, -0.068, 0.0), Vec3::splat(0.02), guard);
+        return;
+    }
+    // Crossguard, flaring slightly to the tips.
+    art.mirrored(|a| {
+        a.beam(
+            Vec3::new(0.0, 0.062, 0.0),
+            Vec3::new(0.0, 0.068, 0.08),
+            Vec2::new(0.013, 0.012),
+            Vec2::new(0.012, 0.009),
+            guard,
+        );
+    });
+    art.cuboid(
+        Vec3::new(0.0, 0.062, 0.0),
+        Vec3::new(0.016, 0.014, 0.02),
+        guard,
+    );
+    // Grip, wrapped, swelling a little in the middle.
+    art.lathe(
+        Affine3A::IDENTITY,
+        &[
+            (-0.052, 0.013),
+            (-0.025, 0.0155),
+            (0.025, 0.0155),
+            (0.05, 0.013),
+        ],
+        6,
+        PI / 6.0,
+        grip,
+    );
+    // Pommel.
+    art.ball(
+        Vec3::new(0.0, -0.068, 0.0),
+        Vec3::new(0.02, 0.02, 0.022),
+        6,
+        4,
+        guard,
+    );
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::textures;
+
+    /// The most triangles each model may have.
+    fn budget(m: Model) -> usize {
+        match m {
+            Model::Chest | Model::Sword => 300,
+            // The boss gets a little more.
+            Model::Lord => 720,
+            _ => 640,
+        }
+    }
+
+    fn triangles(mesh: &MeshData) -> impl Iterator<Item = [Vertex; 3]> + '_ {
+        mesh.indices
+            .chunks(3)
+            .map(|t| [0, 1, 2].map(|i| mesh.vertices[t[i] as usize]))
+    }
 
     #[test]
     fn names_round_trip() {
@@ -178,12 +1658,119 @@ mod tests {
             for v in &mesh.vertices {
                 let p = Vec3::from(v.position);
                 assert!(p.is_finite());
-                // Stands on the ground and fits under the ceiling, in one tile.
-                assert!(p.y >= -1e-4 && p.y <= 1.5, "{} y {}", m.name(), p.y);
-                assert!(p.x.abs() <= 0.5 && p.z.abs() <= 0.75, "{} at {p}", m.name());
+                if m == Model::Sword {
+                    // Held by the grip at the origin, blade up.
+                    assert!(p.y >= -0.1 && p.y <= 0.52, "sword y {}", p.y);
+                    assert!(p.x.abs() <= 0.03 && p.z.abs() <= 0.1, "sword at {p}");
+                } else {
+                    // Stands on the ground and fits under the ceiling, in one tile.
+                    assert!(p.y >= -1e-4 && p.y <= 1.5, "{} y {}", m.name(), p.y);
+                    assert!(p.x.abs() <= 0.5 && p.z.abs() <= 0.75, "{} at {p}", m.name());
+                }
                 let normal = Vec3::from(v.normal);
                 assert!((normal.length() - 1.0).abs() < 1e-3);
             }
+        }
+    }
+
+    #[test]
+    fn faces_are_wound_to_match_their_normals() {
+        for m in Model::ALL {
+            let mesh = build(m);
+            for [a, b, c] in triangles(&mesh) {
+                let [pa, pb, pc] = [a, b, c].map(|v| Vec3::from(v.position));
+                let geometric = (pb - pa).cross(pc - pa).normalize();
+                for v in [a, b, c] {
+                    let stated = Vec3::from(v.normal);
+                    assert!(
+                        geometric.dot(stated) > 0.99,
+                        "{}: face at {pa} wound {geometric}, says {stated}",
+                        m.name()
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn no_degenerate_triangles() {
+        for m in Model::ALL {
+            let mesh = build(m);
+            for [a, b, c] in triangles(&mesh) {
+                let [pa, pb, pc] = [a, b, c].map(|v| Vec3::from(v.position));
+                let area2 = (pb - pa).cross(pc - pa).length();
+                assert!(area2 >= MIN_AREA2, "{}: sliver at {pa}", m.name());
+            }
+        }
+    }
+
+    #[test]
+    fn triangle_counts_stay_modest() {
+        for m in Model::ALL {
+            let tris = build(m).indices.len() / 3;
+            assert!(tris <= budget(m), "{}: {tris} triangles", m.name());
+        }
+    }
+
+    #[test]
+    fn every_layer_used_exists() {
+        let layers = textures::all().len() as u32;
+        assert_eq!(layers, textures::layer::COUNT);
+        for m in Model::ALL {
+            for v in &build(m).vertices {
+                assert!(v.layer < layers, "{} uses layer {}", m.name(), v.layer);
+                assert!(Vec3::from(v.tint).is_finite() && v.tint.iter().all(|&t| t >= 0.0));
+            }
+        }
+    }
+
+    #[test]
+    fn models_are_deterministic() {
+        for m in Model::ALL {
+            assert_eq!(build(m), build(m), "{}", m.name());
+        }
+    }
+
+    #[test]
+    fn models_are_distinct_and_roughly_their_size() {
+        let height = |m: Model| {
+            build(m)
+                .vertices
+                .iter()
+                .map(|v| v.position[1])
+                .fold(0.0, f32::max)
+        };
+        // Tallest point, low and high: the brute's club rises over its head.
+        for (m, low, high) in [
+            (Model::Skeleton, 0.9, 1.0),
+            (Model::Ghoul, 0.7, 0.8),
+            (Model::Brute, 1.2, 1.48),
+            (Model::Lord, 1.35, 1.45),
+            (Model::Chest, 0.38, 0.42),
+        ] {
+            let h = height(m);
+            assert!(h >= low && h <= high, "{} is {h} tall", m.name());
+        }
+    }
+
+    #[test]
+    fn creatures_face_minus_z() {
+        // Each creature's head or reach is in front: more of it lies on -Z
+        // above the waist than behind.
+        for m in [Model::Skeleton, Model::Ghoul, Model::Lord] {
+            let mesh = build(m);
+            let min_z = mesh
+                .vertices
+                .iter()
+                .map(|v| v.position[2])
+                .fold(0.0, f32::min);
+            let max_z = mesh
+                .vertices
+                .iter()
+                .filter(|v| v.position[1] > 0.5)
+                .map(|v| v.position[2])
+                .fold(0.0, f32::max);
+            assert!(-min_z > max_z, "{} faces the wrong way", m.name());
         }
     }
 
@@ -199,5 +1786,77 @@ mod tests {
             assert!(a.dot(n) > 0.99);
             assert!((b - a).cross(c - a).normalize().dot(n) > 0.99);
         }
+    }
+
+    /// Every face of a convex solid built around `centre` faces away from it.
+    fn assert_outward(art: &Art, centre: Vec3) {
+        assert!(!art.mesh.is_empty());
+        for [a, b, c] in triangles(&art.mesh) {
+            let [pa, pb, pc] = [a, b, c].map(|v| Vec3::from(v.position));
+            let mid = (pa + pb + pc) / 3.0;
+            let n = (pb - pa).cross(pc - pa);
+            assert!(n.dot(mid - centre) > 0.0, "face at {mid} faces inwards");
+        }
+    }
+
+    #[test]
+    fn kit_solids_face_outwards() {
+        let m = Mat::new(0, 1.0, 1.0, 1.0);
+        let c = Vec3::new(0.1, 0.5, -0.2);
+
+        let mut art = Art::new(1.0);
+        art.cuboid(c, Vec3::new(0.1, 0.2, 0.3), m);
+        assert_eq!(art.mesh.indices.len(), 36);
+        assert_outward(&art, c);
+
+        let mut art = Art::new(1.0);
+        art.taper(
+            Affine3A::from_translation(c),
+            -0.1,
+            Vec2::new(0.2, 0.1),
+            0.1,
+            Vec2::new(0.0, 0.05),
+            m,
+        );
+        assert_outward(&art, c);
+
+        let mut art = Art::new(1.0);
+        art.ball(c, Vec3::new(0.1, 0.2, 0.15), 7, 4, m);
+        assert_outward(&art, c);
+
+        let a = Vec3::new(0.3, 0.1, 0.2);
+        let mut art = Art::new(1.0);
+        art.limb(a, a + Vec3::new(0.1, 0.5, -0.3), 0.05, 0.03, 5, m);
+        assert_outward(&art, a + Vec3::new(0.05, 0.25, -0.15));
+
+        let mut art = Art::new(1.0);
+        art.cone(a, a + Vec3::new(0.0, 0.0, -0.4), 0.05, 3, m);
+        assert_outward(&art, a + Vec3::new(0.0, 0.0, -0.1));
+
+        let mut art = Art::new(1.0);
+        art.mirrored(|art| art.cuboid(c, Vec3::splat(0.05), m));
+        assert_eq!(art.mesh.indices.len(), 72);
+        let (left, right) = art.mesh.indices.split_at(36);
+        let mut half = Art::new(1.0);
+        half.mesh.vertices = art.mesh.vertices.clone();
+        half.mesh.indices = left.to_vec();
+        assert_outward(&half, c);
+        half.mesh.indices = right.to_vec();
+        assert_outward(&half, c * Vec3::new(-1.0, 1.0, 1.0));
+    }
+
+    #[test]
+    fn two_sided_parts_face_both_ways() {
+        let m = Mat::new(0, 1.0, 1.0, 1.0);
+        let mut art = Art::new(1.0);
+        art.band(&[Vec3::ZERO, Vec3::X], 1.0, m, m);
+        let normals: Vec<Vec3> = art
+            .mesh
+            .vertices
+            .iter()
+            .map(|v| Vec3::from(v.normal))
+            .collect();
+        assert!(normals.iter().any(|n| n.dot(Vec3::NEG_Z) > 0.99));
+        assert!(normals.iter().any(|n| n.dot(Vec3::Z) > 0.99));
     }
 }
