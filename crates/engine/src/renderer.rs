@@ -1,7 +1,8 @@
-//! Forward renderer for static, textured, lit meshes.
+//! Forward renderer for static, textured, lit meshes, plus a 2D overlay.
 //!
-//! One pipeline: a texture array (one layer per material), one point light,
-//! linear distance fog, a depth buffer. Enough for M0's dungeon walls.
+//! The 3D pipeline: a texture array (one layer per material), one point light,
+//! linear distance fog, a depth buffer. The overlay ([`Ui`]) is drawn after
+//! the meshes in the same pass, without depth testing.
 
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
@@ -12,6 +13,8 @@ use crate::{
     gpu::Gpu,
     image::Image,
     mesh::{MeshData, Vertex},
+    ui::Ui,
+    ui_pass::UiPass,
 };
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -87,6 +90,7 @@ pub struct Renderer {
     sampler: wgpu::Sampler,
     meshes: Vec<GpuMesh>,
     depth: Option<DepthTarget>,
+    ui: UiPass,
 }
 
 impl Renderer {
@@ -206,6 +210,7 @@ impl Renderer {
 
         let white = Image::new(1, 1, [255; 4]);
         let material_group = Self::make_material_group(gpu, &material_layout, &sampler, &[white]);
+        let ui = UiPass::new(gpu, color_format, DEPTH_FORMAT, &material_layout);
 
         Self {
             color_format,
@@ -217,6 +222,7 @@ impl Renderer {
             sampler,
             meshes: Vec::new(),
             depth: None,
+            ui,
         }
     }
 
@@ -372,6 +378,36 @@ impl Renderer {
         size: (u32, u32),
         frame: &FrameParams,
     ) -> Option<wgpu::SubmissionIndex> {
+        self.render_frame(gpu, target, size, frame, None)
+    }
+
+    /// Like [`Renderer::render`], then draws `ui` over the scene in the same
+    /// pass. `ui` should be built for `size` (see [`Ui::new`]); its pixel
+    /// coordinates are mapped onto the target as they are. An empty `ui` costs
+    /// nothing and leaves the frame unchanged.
+    pub fn render_with_ui(
+        &mut self,
+        gpu: &Gpu,
+        target: &wgpu::TextureView,
+        size: (u32, u32),
+        frame: &FrameParams,
+        ui: &Ui,
+    ) -> Option<wgpu::SubmissionIndex> {
+        self.render_frame(gpu, target, size, frame, Some(ui))
+    }
+
+    fn render_frame(
+        &mut self,
+        gpu: &Gpu,
+        target: &wgpu::TextureView,
+        size: (u32, u32),
+        frame: &FrameParams,
+        ui: Option<&Ui>,
+    ) -> Option<wgpu::SubmissionIndex> {
+        let ui = ui.filter(|ui| !ui.is_empty());
+        if let Some(ui) = ui {
+            self.ui.prepare(gpu, ui, size);
+        }
         let aspect = size.0 as f32 / size.1.max(1) as f32;
         gpu.queue.write_buffer(
             &self.globals_buffer,
@@ -421,6 +457,9 @@ impl Renderer {
                 pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..mesh.index_count, 0, 0..1);
+            }
+            if ui.is_some() {
+                self.ui.draw(&mut pass, &self.material_group);
             }
         }
         gpu.queue.submit([encoder.finish()])

@@ -21,7 +21,8 @@ use winit::{
 };
 
 use crate::{
-    gpu::Gpu, input::InputState, renderer::FrameParams, renderer::Renderer, timestep::FixedTimestep,
+    gpu::Gpu, input::InputState, renderer::FrameParams, renderer::Renderer,
+    timestep::FixedTimestep, ui::Ui,
 };
 
 /// How long to wait before asking an occluded surface for a frame again.
@@ -66,6 +67,12 @@ pub trait Game {
     /// What to draw. `alpha` (0..1) is how far real time is into the next tick,
     /// for interpolating between the last two simulation states.
     fn frame(&self, alpha: f32) -> FrameParams;
+
+    /// The 2D overlay drawn over the scene: HUD, prompts, menus, fades.
+    /// Called once per rendered frame, after [`Game::frame`], with an empty
+    /// `ui` sized to the window's current pixel size. `alpha` is as for
+    /// [`Game::frame`]. The default draws nothing.
+    fn ui(&self, _ui: &mut Ui, _alpha: f32) {}
 }
 
 /// Opens a window and runs `game` until the player quits.
@@ -80,6 +87,7 @@ pub fn run<G: Game + 'static>(config: AppConfig, game: G) -> Result<()> {
         last_frame: None,
         grabbed: false,
         error: None,
+        ui: Ui::default(),
     };
     app.timestep = FixedTimestep::new(app.config.tick_hz, 8);
     event_loop
@@ -113,6 +121,8 @@ struct App<G: Game> {
     last_frame: Option<Instant>,
     grabbed: bool,
     error: Option<anyhow::Error>,
+    /// The overlay draw list, refilled every frame; kept to reuse its memory.
+    ui: Ui,
 }
 
 impl<G: Game> App<G> {
@@ -228,7 +238,12 @@ impl<G: Game> App<G> {
             self.input.end_tick();
         }
         self.game.sync(&state.gpu, &mut state.renderer);
-        let frame = self.game.frame(self.timestep.alpha());
+        let alpha = self.timestep.alpha();
+        let frame = self.game.frame(alpha);
+        // Sized from the configured surface, so pixels match after a resize.
+        let size = (state.config.width, state.config.height);
+        self.ui.reset(size.0, size.1);
+        self.game.ui(&mut self.ui, alpha);
 
         let (texture, reconfigure) = match state.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(t) => (t, false),
@@ -259,8 +274,9 @@ impl<G: Game> App<G> {
         };
         state.retry_at = None;
         let view = texture.texture.create_view(&Default::default());
-        let size = (state.config.width, state.config.height);
-        state.renderer.render(&state.gpu, &view, size, &frame);
+        state
+            .renderer
+            .render_with_ui(&state.gpu, &view, size, &frame, &self.ui);
         state.window.pre_present_notify();
         state.gpu.queue.present(texture);
         if reconfigure {

@@ -1,11 +1,12 @@
 //! Window, input, game loop and renderer for the game.
 //!
 //! The engine exists for one game. It knows nothing about dungeons: the game
-//! hands it meshes, texture layers and a camera, and gets back input and a
-//! steady fixed-rate update tick.
+//! hands it meshes, texture layers, a camera and a 2D overlay draw list, and
+//! gets back input and a steady fixed-rate update tick.
 
 pub mod app;
 pub mod camera;
+mod font;
 pub mod gpu;
 pub mod image;
 pub mod input;
@@ -13,6 +14,8 @@ pub mod mesh;
 pub mod offscreen;
 pub mod renderer;
 pub mod timestep;
+pub mod ui;
+mod ui_pass;
 
 pub use app::{AppConfig, Game, run};
 pub use camera::Camera;
@@ -22,6 +25,7 @@ pub use input::InputState;
 pub use mesh::{MeshData, Vertex};
 pub use renderer::{FrameParams, Lighting, Renderer};
 pub use timestep::FixedTimestep;
+pub use ui::{Color, Ui};
 
 /// Physical key codes, re-exported so the game does not depend on `winit`.
 pub use winit::keyboard::KeyCode;

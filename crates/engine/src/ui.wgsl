@@ -1,0 +1,68 @@
+// The 2D overlay: solid quads, bitmap-font glyphs and texture-array images in
+// pixel coordinates, alpha blended over the 3D scene.
+
+struct UiGlobals {
+    // xy render target size in pixels
+    screen: vec4<f32>,
+};
+
+@group(0) @binding(0) var<uniform> u: UiGlobals;
+// Font coverage atlas, read texel by texel (no filtering).
+@group(0) @binding(1) var font: texture_2d<f32>;
+// The renderer's material texture array, for images.
+@group(1) @binding(0) var tex: texture_2d_array<f32>;
+@group(1) @binding(1) var samp: sampler;
+
+struct VsIn {
+    @location(0) position: vec2<f32>,
+    @location(1) uv: vec2<f32>,
+    @location(2) color: vec4<f32>,
+    @location(3) layer: u32,
+    @location(4) mode: u32,
+};
+
+struct VsOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+    @location(1) color: vec4<f32>,
+    @location(2) @interpolate(flat) layer: u32,
+    @location(3) @interpolate(flat) mode: u32,
+};
+
+const MODE_GLYPH: u32 = 1u;
+const MODE_IMAGE: u32 = 2u;
+
+// The target is sRGB, so the shader works in linear light and the hardware
+// encodes on write: an opaque sRGB colour lands on screen exactly as given.
+fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
+    let lo = c / 12.92;
+    let hi = pow((c + 0.055) / 1.055, vec3<f32>(2.4));
+    return select(hi, lo, c <= vec3<f32>(0.04045));
+}
+
+@vertex
+fn vs_main(v: VsIn) -> VsOut {
+    var o: VsOut;
+    let ndc = v.position / u.screen.xy * vec2<f32>(2.0, -2.0) + vec2<f32>(-1.0, 1.0);
+    o.clip = vec4<f32>(ndc, 0.0, 1.0);
+    o.uv = v.uv;
+    o.color = vec4<f32>(srgb_to_linear(clamp(v.color.rgb, vec3<f32>(0.0), vec3<f32>(1.0))), v.color.a);
+    o.layer = v.layer;
+    o.mode = v.mode;
+    return o;
+}
+
+@fragment
+fn fs_main(i: VsOut) -> @location(0) vec4<f32> {
+    var c = i.color;
+    if i.mode == MODE_GLYPH {
+        c.a *= textureLoad(font, vec2<i32>(floor(i.uv)), 0).r;
+    } else if i.mode == MODE_IMAGE {
+        let t = textureSampleLevel(tex, samp, i.uv, i.layer, 0.0);
+        c = vec4<f32>(c.rgb * t.rgb, c.a * t.a);
+    }
+    if c.a <= 0.0 {
+        discard;
+    }
+    return c;
+}

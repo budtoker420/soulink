@@ -5,7 +5,7 @@ use std::{sync::mpsc, time::Duration};
 
 use anyhow::{Context, Result, anyhow, ensure};
 
-use crate::{gpu::Gpu, image::Image, renderer::FrameParams, renderer::Renderer};
+use crate::{gpu::Gpu, image::Image, renderer::FrameParams, renderer::Renderer, ui::Ui};
 
 /// Colour format used for offscreen frames. sRGB, so the bytes read back are
 /// ready to write to a PNG as they are.
@@ -22,6 +22,30 @@ pub fn render_to_image(
     width: u32,
     height: u32,
     frame: &FrameParams,
+) -> Result<Image> {
+    render_image(gpu, renderer, width, height, frame, None)
+}
+
+/// Like [`render_to_image`], with `ui` drawn over the scene. Build `ui` with
+/// [`Ui::new`]`(width, height)` so its pixels match the image's.
+pub fn render_to_image_with_ui(
+    gpu: &Gpu,
+    renderer: &mut Renderer,
+    width: u32,
+    height: u32,
+    frame: &FrameParams,
+    ui: &Ui,
+) -> Result<Image> {
+    render_image(gpu, renderer, width, height, frame, Some(ui))
+}
+
+fn render_image(
+    gpu: &Gpu,
+    renderer: &mut Renderer,
+    width: u32,
+    height: u32,
+    frame: &FrameParams,
+    ui: Option<&Ui>,
 ) -> Result<Image> {
     ensure!(width > 0 && height > 0, "image size must be non-zero");
     ensure!(
@@ -45,7 +69,10 @@ pub fn render_to_image(
         texture_binding_view_dimension: None,
     });
     let view = texture.create_view(&Default::default());
-    renderer.render(gpu, &view, (width, height), frame);
+    match ui {
+        Some(ui) => renderer.render_with_ui(gpu, &view, (width, height), frame, ui),
+        None => renderer.render(gpu, &view, (width, height), frame),
+    };
 
     // Rows in a buffer copy must be padded to a fixed alignment.
     let unpadded = width * 4;
