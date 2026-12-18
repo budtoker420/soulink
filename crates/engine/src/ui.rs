@@ -141,25 +141,32 @@ enum Align {
 /// line, descenders of the last line included, without trailing line spacing.
 /// An empty string is one empty line: zero wide, one glyph tall.
 pub fn text_size(scale: u32, text: &str) -> (u32, u32) {
+    text_size_spaced(scale, 0, text)
+}
+
+/// As [`text_size`], for text drawn with `spacing` extra screen pixels
+/// between neighbouring characters (see [`Ui::text_spaced`]).
+pub fn text_size_spaced(scale: u32, spacing: u32, text: &str) -> (u32, u32) {
     let scale = scale.max(1);
     let lines = text.split('\n');
     let mut width = 0;
     let mut count = 0;
     for line in lines {
-        width = width.max(line_width(scale, line));
+        width = width.max(line_width(scale, spacing, line));
         count += 1;
     }
     let height = (count - 1) * LINE_HEIGHT * scale + GLYPH_HEIGHT * scale;
     (width, height)
 }
 
-/// Pixel width of one line (no `\n` in it). Carriage returns take no space.
-fn line_width(scale: u32, line: &str) -> u32 {
+/// Pixel width of one line (no `\n` in it) with `spacing` extra pixels
+/// between characters. Carriage returns take no space.
+fn line_width(scale: u32, spacing: u32, line: &str) -> u32 {
     let chars = line.chars().filter(|&c| c != '\r').count() as u32;
     if chars == 0 {
         0
     } else {
-        (chars * ADVANCE - (ADVANCE - GLYPH_WIDTH)) * scale
+        (chars * ADVANCE - (ADVANCE - GLYPH_WIDTH)) * scale + (chars - 1) * spacing
     }
 }
 
@@ -280,7 +287,49 @@ impl Ui {
     /// Characters outside printable ASCII draw as a hollow box. The position
     /// is rounded to whole pixels so glyphs stay crisp.
     pub fn text(&mut self, x: f32, y: f32, scale: u32, color: impl Into<Color>, text: &str) {
-        self.text_block(x, y, scale, color.into(), text, Align::Left);
+        self.text_block(x, y, scale, 0, color.into(), text, Align::Left);
+    }
+
+    /// As [`Ui::text`], with `spacing` extra screen pixels between
+    /// neighbouring characters: widely spaced labels. Measure it with
+    /// [`text_size_spaced`].
+    pub fn text_spaced(
+        &mut self,
+        x: f32,
+        y: f32,
+        scale: u32,
+        spacing: u32,
+        color: impl Into<Color>,
+        text: &str,
+    ) {
+        self.text_block(x, y, scale, spacing, color.into(), text, Align::Left);
+    }
+
+    /// As [`Ui::text_centered`], with `spacing` extra pixels between
+    /// characters.
+    pub fn text_centered_spaced(
+        &mut self,
+        center_x: f32,
+        y: f32,
+        scale: u32,
+        spacing: u32,
+        color: impl Into<Color>,
+        text: &str,
+    ) {
+        self.text_block(center_x, y, scale, spacing, color.into(), text, Align::Center);
+    }
+
+    /// As [`Ui::text_right`], with `spacing` extra pixels between characters.
+    pub fn text_right_spaced(
+        &mut self,
+        right_x: f32,
+        y: f32,
+        scale: u32,
+        spacing: u32,
+        color: impl Into<Color>,
+        text: &str,
+    ) {
+        self.text_block(right_x, y, scale, spacing, color.into(), text, Align::Right);
     }
 
     /// Text with each line centred horizontally on `center_x`; `y` is the top.
@@ -292,7 +341,7 @@ impl Ui {
         color: impl Into<Color>,
         text: &str,
     ) {
-        self.text_block(center_x, y, scale, color.into(), text, Align::Center);
+        self.text_block(center_x, y, scale, 0, color.into(), text, Align::Center);
     }
 
     /// Text with each line ending at `right_x`; `y` is the top.
@@ -304,7 +353,7 @@ impl Ui {
         color: impl Into<Color>,
         text: &str,
     ) {
-        self.text_block(right_x, y, scale, color.into(), text, Align::Right);
+        self.text_block(right_x, y, scale, 0, color.into(), text, Align::Right);
     }
 
     /// The whole of texture array layer `layer` (as set by
@@ -322,13 +371,23 @@ impl Ui {
         );
     }
 
-    fn text_block(&mut self, x: f32, y: f32, scale: u32, color: Color, text: &str, align: Align) {
+    #[allow(clippy::too_many_arguments)]
+    fn text_block(
+        &mut self,
+        x: f32,
+        y: f32,
+        scale: u32,
+        spacing: u32,
+        color: Color,
+        text: &str,
+        align: Align,
+    ) {
         let scale = scale.max(1);
-        let step = (ADVANCE * scale) as f32;
+        let step = (ADVANCE * scale + spacing) as f32;
         let (gw, gh) = ((GLYPH_WIDTH * scale) as f32, (GLYPH_HEIGHT * scale) as f32);
         let top = y.round();
         for (row, line) in text.split('\n').enumerate() {
-            let width = line_width(scale, line) as f32;
+            let width = line_width(scale, spacing, line) as f32;
             let left = match align {
                 Align::Left => x,
                 Align::Center => x - width / 2.0,
@@ -481,6 +540,35 @@ mod tests {
         ui.reset(100, 100);
         ui.text(10.4, 20.6, 1, Color::WHITE, "A");
         assert_eq!(ui.vertices()[0].position, [10.0, 21.0]);
+    }
+
+    #[test]
+    fn letter_spacing_widens_text() {
+        // Spacing goes between characters only, not after the last one.
+        assert_eq!(text_size_spaced(1, 0, "AB"), text_size(1, "AB"));
+        assert_eq!(text_size_spaced(1, 3, "AB"), (11 + 3, 9));
+        assert_eq!(text_size_spaced(2, 4, "ABC"), (34 + 2 * 4, 18));
+        assert_eq!(text_size_spaced(1, 5, "A"), (5, 9));
+        assert_eq!(text_size_spaced(1, 5, ""), (0, 9));
+        // The widest line sets the width; spaces take a spaced cell too.
+        assert_eq!(text_size_spaced(1, 2, "A\nA B"), (17 + 2 * 2, 20));
+
+        let mut ui = Ui::new(1280, 720);
+        ui.text_spaced(10.0, 0.0, 2, 4, Color::WHITE, "AB");
+        let v = ui.vertices();
+        assert_eq!(v[0].position[0], 10.0);
+        assert_eq!(v[4].position[0], 10.0 + 12.0 + 4.0);
+
+        // Centred and right-aligned text use the spaced width.
+        let (w, _) = text_size_spaced(2, 4, "AB");
+        ui.reset(1280, 720);
+        ui.text_centered_spaced(640.0, 0.0, 2, 4, Color::WHITE, "AB");
+        assert_eq!(first_x(&ui), 640.0 - w as f32 / 2.0);
+        ui.reset(1280, 720);
+        ui.text_right_spaced(1000.0, 0.0, 2, 4, Color::WHITE, "AB");
+        assert_eq!(first_x(&ui), 1000.0 - w as f32);
+        let last = ui.vertices()[ui.vertices().len() - 3].position[0];
+        assert_eq!(last, 1000.0, "right edge of the last glyph");
     }
 
     #[test]
