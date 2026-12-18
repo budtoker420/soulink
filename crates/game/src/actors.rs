@@ -21,33 +21,23 @@ use crate::{
 /// Height above the floor at which shots fly: about hand height.
 pub const SHOT_HEIGHT: f32 = 0.5;
 /// A bolt's own colour, far brighter than anything lit.
-const BOLT_GLOW: Vec3 = Vec3::new(1.2, 2.2, 6.0);
+const BOLT_GLOW: Vec3 = Vec3::new(2.0, 2.4, 3.0);
 /// The light a flying bolt throws on the walls around it.
-const BOLT_LIGHT: Vec3 = Vec3::new(0.35, 0.6, 1.6);
-const BOLT_LIGHT_RADIUS: f32 = 4.5;
+const BOLT_LIGHT: Vec3 = Vec3::new(0.6, 1.2, 3.0);
+const BOLT_LIGHT_RADIUS: f32 = 4.0;
 /// Seconds a burst of light lingers where a bolt landed.
 pub const FLASH_TIME: f32 = 0.22;
-
-// Stand-ins until the weapon and projectile models land.
-const AXE: Model = Model::Sword;
-const MACE: Model = Model::Sword;
-const GREATAXE: Model = Model::Sword;
-const BOW: Model = Model::Sword;
-const STAFF: Model = Model::Sword;
-const WAND: Model = Model::Sword;
-const ARROW: Model = Model::Sword;
-const BOLT: Model = Model::Sword;
 
 /// The model held for a weapon kind.
 pub fn held_model(kind: WeaponKind) -> Model {
     match kind {
         WeaponKind::Sword => Model::Sword,
-        WeaponKind::Axe => AXE,
-        WeaponKind::Mace => MACE,
-        WeaponKind::Greataxe => GREATAXE,
-        WeaponKind::Bow => BOW,
-        WeaponKind::Staff => STAFF,
-        WeaponKind::Wand => WAND,
+        WeaponKind::Axe => Model::Axe,
+        WeaponKind::Mace => Model::Mace,
+        WeaponKind::Greataxe => Model::Greataxe,
+        WeaponKind::Bow => Model::Bow,
+        WeaponKind::Staff => Model::Staff,
+        WeaponKind::Wand => Model::Wand,
     }
 }
 
@@ -249,8 +239,9 @@ pub fn bow_pose(fighter: &Fighter, time: f32, moving: bool) -> Mat4 {
     } else {
         smooth(windup)
     };
-    let rest = Vec3::new(0.21, -0.2, -0.52);
-    let aimed = Vec3::new(0.12, -0.1, -0.46);
+    // Held well out in front: a longbow is tall, and has to fit in view.
+    let rest = Vec3::new(0.3, -0.2, -0.8);
+    let aimed = Vec3::new(0.19, -0.1, -0.72);
     let kick = if recover > 0.0 && recover < 0.3 {
         Vec3::new(0.0, 0.0, -0.03) * (1.0 - recover / 0.3)
     } else {
@@ -258,7 +249,10 @@ pub fn bow_pose(fighter: &Fighter, time: f32, moving: bool) -> Mat4 {
     };
     let pos = rest.lerp(aimed, drawn) + kick + sway(time, moving) * (1.0 - drawn);
     // Cant the top of the bow out to the right, less so when aiming.
-    Mat4::from_translation(pos) * Mat4::from_rotation_z(-0.4 + 0.22 * drawn)
+    // Turned a little as well, so the limbs' curve shows rather than a thin line.
+    Mat4::from_translation(pos)
+        * Mat4::from_rotation_z(-0.4 + 0.22 * drawn)
+        * Mat4::from_rotation_y(-0.45 + 0.3 * drawn)
 }
 
 /// A staff's or wand's transform in view space: held upright at the side,
@@ -273,8 +267,8 @@ pub fn caster_pose(kind: WeaponKind, fighter: &Fighter, time: f32, moving: bool)
     let (rest, cast, rest_pitch, cast_pitch) = if kind == WeaponKind::Staff {
         // Long, gripped low: sits lower so its head is in view.
         (
-            Vec3::new(0.27, -0.42, -0.55),
-            Vec3::new(0.2, -0.34, -0.7),
+            Vec3::new(0.27, -0.5, -0.6),
+            Vec3::new(0.2, -0.42, -0.74),
             -0.22,
             -0.7,
         )
@@ -331,9 +325,9 @@ pub fn draw(
     for shot in &combat.shots {
         let transform = shot_pose(shot, alpha, time);
         match shot.kind {
-            ShotKind::Arrow => scene.draw(models.id(ARROW), transform, Vec3::ONE),
+            ShotKind::Arrow => scene.draw(models.id(Model::Arrow), transform, Vec3::ONE),
             ShotKind::Bolt => {
-                scene.draw_glow(models.id(BOLT), transform, BOLT_GLOW);
+                scene.draw_glow(models.id(Model::Bolt), transform, BOLT_GLOW);
                 scene.light(
                     transform.transform_point3(Vec3::ZERO),
                     BOLT_LIGHT,
@@ -347,7 +341,7 @@ pub fn draw(
         if fade > 0.0 {
             scene.light(
                 Vec3::new(pos.x, SHOT_HEIGHT, pos.y),
-                BOLT_LIGHT * 3.0 * fade,
+                BOLT_LIGHT * 2.0 * fade,
                 BOLT_LIGHT_RADIUS * 1.3,
             );
         }
@@ -381,8 +375,10 @@ pub fn draw_held(
         && let Swing::WindingUp { .. } = fighter.swing
     {
         let (windup, _) = attack_phases(fighter);
-        let nocked = Mat4::from_translation(Vec3::new(0.0, 0.0, 0.02 + 0.14 * smooth(windup)));
-        scene.draw_held(models.id(ARROW), pose * nocked, tint);
+        // The arrow is 0.46 long and centred; the string sits 0.086 behind
+        // the grip. Start with the nock on the string and draw it back.
+        let nocked = Mat4::from_translation(Vec3::new(0.018, 0.0, -0.14 + 0.15 * smooth(windup)));
+        scene.draw_held(models.id(Model::Arrow), pose * nocked, tint);
     }
 }
 
