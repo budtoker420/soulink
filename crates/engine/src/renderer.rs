@@ -29,6 +29,9 @@ const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// Smallest instance buffer, in instances, so a few hundred never reallocate.
 const MIN_INSTANCES: usize = 512;
 
+/// Most texels the sampler blends along a surface seen at a grazing angle.
+const ANISOTROPY: u16 = 8;
+
 /// Light and fog for one frame. Colours are linear RGB.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Lighting {
@@ -234,16 +237,23 @@ impl Renderer {
             }],
         });
 
-        // Nearest-neighbour everywhere for the chunky retro look; mip levels
-        // still kick in at a distance to stop the far floor shimmering.
+        // Smoothed, never blocky (docs/ART.md 2.1): bilinear up close, so a
+        // small texture stretched over a wall goes soft rather than into
+        // square pixels, and blended mip levels (trilinear) at a distance so
+        // the far floor neither shimmers nor shows seams between levels.
+        // Modest anisotropy keeps floors and walls seen at a grazing angle
+        // from smearing into mush; it needs all three filters linear, and
+        // where the adapter lacks it wgpu quietly falls back to plain
+        // trilinear.
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("pixel sampler"),
+            label: Some("material sampler"),
             address_mode_u: wgpu::AddressMode::Repeat,
             address_mode_v: wgpu::AddressMode::Repeat,
             address_mode_w: wgpu::AddressMode::ClampToEdge,
-            mag_filter: wgpu::FilterMode::Nearest,
-            min_filter: wgpu::FilterMode::Nearest,
-            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            anisotropy_clamp: ANISOTROPY,
             ..Default::default()
         });
 
