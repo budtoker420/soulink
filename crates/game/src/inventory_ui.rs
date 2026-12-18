@@ -17,7 +17,7 @@
 
 use std::cell::Cell;
 
-use engine::{Color, InputState, KeyCode, Ui, glam::Vec2};
+use engine::{Color, InputState, KeyCode, MouseButton, Ui, glam::Vec2};
 
 use crate::{
     inventory_icons::{self as icons, Icon, Style},
@@ -389,16 +389,11 @@ impl ScreenInput {
             pick: any(&[KeyCode::Space]),
             drop: any(&[KeyCode::KeyX]),
             close: any(&[TOGGLE_KEY, KeyCode::Escape]),
-            // The mouse is wired later: the engine does not report the cursor
-            // or button presses yet.
-            // TODO(mouse): add `use engine::MouseButton;` and replace the
-            // three lines below with:
-            //     cursor: input.cursor_pos(),
-            //     left_click: input.mouse_pressed(MouseButton::Left),
-            //     right_click: input.mouse_pressed(MouseButton::Right),
-            cursor: None,
-            left_click: false,
-            right_click: false,
+            // The cursor is reported all the time; the game frees it while
+            // the screen is open.
+            cursor: input.cursor_pos(),
+            left_click: input.mouse_pressed(MouseButton::Left),
+            right_click: input.mouse_pressed(MouseButton::Right),
         }
     }
 }
@@ -1878,6 +1873,23 @@ mod tests {
         assert_eq!(
             ScreenInput::from_input(&InputState::default()),
             ScreenInput::default()
+        );
+    }
+
+    #[test]
+    fn from_input_reads_the_mouse() {
+        let mut input = InputState::default();
+        input.set_cursor_pos(Some(Vec2::new(40.0, 50.0)));
+        input.mouse_button(MouseButton::Left, true);
+        let si = ScreenInput::from_input(&input);
+        assert_eq!(si.cursor, Some(Vec2::new(40.0, 50.0)));
+        assert!(si.left_click && !si.right_click);
+        input.end_tick();
+        input.mouse_button(MouseButton::Right, true);
+        let si = ScreenInput::from_input(&input);
+        assert!(
+            !si.left_click && si.right_click,
+            "a held button is not a new click"
         );
     }
 
