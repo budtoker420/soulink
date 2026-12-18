@@ -51,7 +51,12 @@ character's power through levels and better equipment.
   the floor.
 - Floor 5 of a layer is a **boss** floor. Killing the boss opens the way down
   to the next layer and its five floors.
-- **Permadeath**: death ends the run for good.
+- Layers are **endless**: there is no final layer. Each one is harder than the
+  last.
+- **Permadeath**: death ends the run for good. The character, gear and levels
+  are lost.
+- **Carry-over**: 5% of the currency held at death passes to the next run.
+  Nothing else does.
 
 ### 4.2 Player
 - First-person camera, mouse look, keyboard movement, collision against the
@@ -75,6 +80,7 @@ character's power through levels and better equipment.
 - Items are generated: a base type, a rarity tier and rolled bonus properties,
   scaled by floor depth.
 - Inventory screen to compare, equip and drop.
+- **Currency** is found during a run. What it buys is open (section 9).
 
 ### 4.6 Character growth
 - Experience from kills, levels from experience, stat growth from levels.
@@ -82,6 +88,8 @@ character's power through levels and better equipment.
 - **Classes**: the player picks a class at the start of a run. A class sets
   the character's base attributes and grants its own perks and skills as the
   character levels up.
+- Three classes at 1.0: **Barbarian, Ranger, Mage**. **(proposed)** One per
+  attack kind: Barbarian for melee, Ranger for ranged, Mage for magic.
 
 ### 4.7 Saves
 - Required. The run in progress can be saved and resumed: floor seed and state,
@@ -145,16 +153,18 @@ Rules that keep it testable:
 
 Stated goal: every system works alongside the others successfully.
 
-**(proposed)** Testable form: a full run plays from start to finish with no
-known crashes. Floors generate, the player fights, loots, levels up, finds
-secret rooms, descends, and can save and resume at any point along the way.
+**(proposed)** Testable form, given that layers are endless: with each of the
+three classes, a run plays through the whole first layer, beats its boss and
+carries on into the second layer with no known crashes. Along the way floors
+generate, the player fights, loots, levels up, finds secret rooms, descends,
+and can save and resume at any point. Dying ends the run and passes 5% of the
+currency to the next one.
 
 ## 9. Open questions
 
-- Does anything carry over between runs after a death (unlocks, currency), or
-  does every run start from nothing?
-- How many layers are there: a fixed number with a final boss, or endless?
-- Which classes, and how many at 1.0?
+- What does currency buy, and where: a shop during the run, something before
+  a run starts, or both?
+- Can each class use every attack kind, or only its own?
 - The game's real name. "Dungeon Engine" stays as the working name for now.
 
 ## 10. Build order
@@ -166,6 +176,6 @@ secret rooms, descends, and can save and resume at any point along the way.
 | M2 Combat | Melee, ranged and magic attacks, enemies with behaviour, health, death and permadeath. |
 | M3 Loot | Generated items, equipment slots, inventory screen. |
 | M4 Growth | Experience, levels, stats, classes with their perks and skills. |
-| M5 Run structure and saves | Layers of five floors, sub-bosses, bosses; save and resume a run. |
+| M5 Run structure and saves | Endless layers of five floors, sub-bosses, bosses, currency and its carry-over; save and resume a run. |
 | M6 Look and sound | Procedural textures, lighting, synthesised sound, HUD polish. |
 | M7 Hardening | Full-run testing, balance, bug fixing toward 1.0. |
