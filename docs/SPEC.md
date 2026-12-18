@@ -45,6 +45,14 @@ character's power through levels and better equipment.
 - Each floor has an entrance and stairs down. Depth raises difficulty and loot
   quality.
 
+### 4.1a Run structure
+- Floors come in **layers of five**.
+- Floors 2 and 4 of a layer each hold a guaranteed **sub-boss** somewhere on
+  the floor.
+- Floor 5 of a layer is a **boss** floor. Killing the boss opens the way down
+  to the next layer and its five floors.
+- **Permadeath**: death ends the run for good.
+
 ### 4.2 Player
 - First-person camera, mouse look, keyboard movement, collision against the
   floor grid.
@@ -53,11 +61,12 @@ character's power through levels and better equipment.
 ### 4.3 Combat
 - Real-time. The player attacks with their equipped weapon; enemies attack back.
 - Damage, health, death for both sides.
-- Open: melee only, or also ranged and magic (see section 9).
+- Three kinds of attack: **melee, ranged and magic**.
 
 ### 4.4 Enemies
 - Placed by the generator according to depth.
 - Simple state-driven behaviour: idle, notice the player, chase, attack.
+- Sub-bosses and bosses are placed by the run structure (section 4.1a).
 
 ### 4.5 Loot and gear
 - Items drop from enemies and sit in chests and secret rooms.
@@ -70,12 +79,17 @@ character's power through levels and better equipment.
 ### 4.6 Character growth
 - Experience from kills, levels from experience, stat growth from levels.
 - Power comes from both level and gear, with gear the larger share.
+- **Classes**: the player picks a class at the start of a run. A class sets
+  the character's base attributes and grants its own perks and skills as the
+  character levels up.
 
 ### 4.7 Saves
 - Required. The run in progress can be saved and resumed: floor seed and state,
   player, inventory, depth.
 - **(proposed)** Save on exit and on descending a floor.
-- Open: whether death ends the run for good (see section 9).
+- **(proposed)** Because of permadeath, the save is a suspended run, not a
+  checkpoint: it is deleted when the character dies, so a death cannot be
+  undone by reloading.
 
 ### 4.8 Presentation
 - **Assets are generated in code**: procedural textures, low-poly meshes built
@@ -137,11 +151,11 @@ secret rooms, descends, and can save and resume at any point along the way.
 
 ## 9. Open questions
 
-- Does death end the run for good, and does anything carry over between runs?
-- Melee only, or ranged weapons and magic too?
-- Character classes or a single character shaped by gear?
-- How many floors make a full run, and is there a final boss?
-- The game's real name.
+- Does anything carry over between runs after a death (unlocks, currency), or
+  does every run start from nothing?
+- How many layers are there: a fixed number with a final boss, or endless?
+- Which classes, and how many at 1.0?
+- The game's real name. "Dungeon Engine" stays as the working name for now.
 
 ## 10. Build order
 
@@ -149,9 +163,9 @@ secret rooms, descends, and can save and resume at any point along the way.
 |---|---|
 | M0 Foundations | Workspace, window, renderer, walking through a generated floor in first person. |
 | M1 Dungeon | Doors, secret rooms that can be found, stairs, multiple floors with depth. |
-| M2 Combat | Player attacks, enemies with behaviour, health and death. |
+| M2 Combat | Melee, ranged and magic attacks, enemies with behaviour, health, death and permadeath. |
 | M3 Loot | Generated items, equipment slots, inventory screen. |
-| M4 Growth | Experience, levels, stats. |
-| M5 Saves | Save and resume a run. |
+| M4 Growth | Experience, levels, stats, classes with their perks and skills. |
+| M5 Run structure and saves | Layers of five floors, sub-bosses, bosses; save and resume a run. |
 | M6 Look and sound | Procedural textures, lighting, synthesised sound, HUD polish. |
 | M7 Hardening | Full-run testing, balance, bug fixing toward 1.0. |
