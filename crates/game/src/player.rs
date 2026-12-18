@@ -11,9 +11,9 @@ pub const RADIUS: f32 = 0.28;
 /// Eye height above the floor, in world units (one tile = one unit).
 pub const EYE_HEIGHT: f32 = 0.62;
 /// Walking speed in tiles per second.
-pub const WALK_SPEED: f32 = 2.6;
+pub const WALK_SPEED: f32 = 2.0;
 /// Running speed in tiles per second.
-pub const RUN_SPEED: f32 = 4.8;
+pub const RUN_SPEED: f32 = 3.6;
 /// How far up or down the player can look.
 pub const MAX_PITCH: f32 = 85.0 * std::f32::consts::PI / 180.0;
 

@@ -59,6 +59,10 @@ pub trait Game {
     /// One fixed simulation tick of `dt` seconds.
     fn update(&mut self, input: &InputState, dt: f32);
 
+    /// Called once per rendered frame, after the ticks and before drawing:
+    /// re-upload meshes here when the world changed. The default does nothing.
+    fn sync(&mut self, _gpu: &Gpu, _renderer: &mut Renderer) {}
+
     /// What to draw. `alpha` (0..1) is how far real time is into the next tick,
     /// for interpolating between the last two simulation states.
     fn frame(&self, alpha: f32) -> FrameParams;
@@ -223,6 +227,7 @@ impl<G: Game> App<G> {
             self.game.update(&self.input, self.timestep.dt());
             self.input.end_tick();
         }
+        self.game.sync(&state.gpu, &mut state.renderer);
         let frame = self.game.frame(self.timestep.alpha());
 
         let (texture, reconfigure) = match state.surface.get_current_texture() {
