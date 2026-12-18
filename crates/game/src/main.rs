@@ -85,6 +85,9 @@ fn run(opts: &Options) -> Result<()> {
         return Ok(());
     }
     world.player = start_player(&world.floor, opts);
+    if opts.loot {
+        world.loot_everything();
+    }
     match &opts.screenshot {
         Some(path) => {
             let gpu = Gpu::new(Gpu::new_instance(), None)?;

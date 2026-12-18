@@ -805,6 +805,29 @@ impl World {
         Used::OpenedChest(index)
     }
 
+    /// Slays every enemy on the floor and opens every chest, lids right back,
+    /// leaving all their loot lying about. An aid for picturing and trying
+    /// out drops, not part of play.
+    pub fn loot_everything(&mut self) {
+        let slain = std::mem::take(&mut self.combat.enemies);
+        self.kills += slain.len() as u32;
+        self.events = slain
+            .iter()
+            .map(|e| Event::EnemyDied {
+                kind: e.kind,
+                elite: e.elite,
+                pos: e.pos,
+                loot_seed: e.loot_seed,
+            })
+            .collect();
+        self.drop_enemy_loot();
+        self.events.clear();
+        for i in 0..self.combat.chests.len() {
+            self.open_chest(i);
+            self.combat.chests[i].opened = Some(combat::CHEST_OPEN_TIME);
+        }
+    }
+
     /// Whether the chest on `tile` stands in a secret room.
     fn chest_is_secret(&self, tile: (i32, i32)) -> bool {
         u32::try_from(tile.0)
@@ -1318,6 +1341,24 @@ mod tests {
     }
 
     // ----- loot in the world ------------------------------------------------
+
+    #[test]
+    fn looting_everything_empties_the_floor_onto_the_ground() {
+        // A boss floor: the boss's loot is sure to be among it.
+        let mut world = World::new(Run::at_depth(4, 5));
+        let enemies = world.combat.enemies.len();
+        let chests = world.combat.chests.len();
+        assert!(enemies > 0 && chests > 0);
+        world.loot_everything();
+        assert!(world.combat.enemies.is_empty());
+        assert!(!world.combat.boss_alive());
+        assert_eq!(world.kills, enemies as u32);
+        assert!(world.events.is_empty());
+        assert!(world.combat.chests.iter().all(|c| c.open_amount() == 1.0));
+        // Every chest and the boss paid out at least one thing each.
+        assert!(world.ground.items().len() > chests);
+        assert_on_open_ground(&world);
+    }
 
     fn trinket(ids: &mut ItemIds) -> Item {
         Item {
