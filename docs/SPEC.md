@@ -68,11 +68,13 @@ character's power through levels and better equipment.
 no combat.
 
 - **Arriving**: by portal, after completing a layer.
-- **Training**: the player trains their class skills and upgrades here.
+- **Training**: the player trains their class skills and upgrades here, at a
+  trainer, for currency. A skill or perk can be trained once the character
+  has reached the level that makes it trainable (section 4.6).
 - **Trading**: the player buys and sells consumables, weapons and armour.
 - **Leaving**: a portal in [Town] returns the player to the dungeon.
-- **(proposed)** A run also starts in [Town], so the currency carried over
-  from the last run can be spent before the first descent.
+- **A run starts in [Town]**, so the currency carried over from the last run
+  can be spent before the first descent.
 - **(proposed)** The run is saved on arriving in [Town].
 - **(proposed)** [Town] is one small hand-laid-out area, not generated. This
   is the single exception to "no hand-built levels".
@@ -108,8 +110,11 @@ no combat.
 - Experience from kills, levels from experience, stat growth from levels.
 - Power comes from both level and gear, with gear the larger share.
 - **Classes**: the player picks a class at the start of a run. A class sets
-  the character's base attributes and grants its own perks and skills as the
-  character levels up.
+  the character's base attributes and has its own perks and skills.
+- **Perks and skills are unlocked in two steps.** Reaching a given level makes
+  a given skill or perk *trainable*. The player then visits a trainer in
+  [Town] and pays currency to actually unlock it and use it. Levelling alone
+  grants nothing but the right to train.
 - Three classes at 1.0: **Barbarian, Ranger, Mage**. **(proposed)** One per
   attack kind: Barbarian for melee, Ranger for ranged, Mage for magic.
 
@@ -185,11 +190,7 @@ currency to the next one.
 
 ## 9. Open questions
 
-- Does a run start in [Town]?
-- Is training paid for with currency?
-- Which grants perks and skills: levelling up, training in [Town], or does
-  levelling unlock them and training improve them?
-- The town's real name.
+- The town's real name. "[Town]" stays for now.
 - Can each class use every attack kind, or only its own?
 - The game's real name. "Dungeon Engine" stays as the working name for now.
 
