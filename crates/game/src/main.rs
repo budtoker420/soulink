@@ -7,7 +7,9 @@ mod cli;
 mod collision;
 mod floor_mesh;
 mod grid;
+mod interact;
 mod player;
+mod run;
 mod textures;
 mod world;
 
@@ -16,7 +18,7 @@ use std::process::ExitCode;
 use anyhow::{Context, Result};
 use engine::{AppConfig, Gpu, Renderer, glam::Vec2, offscreen};
 
-use crate::{cli::Options, grid::TileGrid, player::Player, world::World};
+use crate::{cli::Options, grid::TileGrid, player::Player, run::Run, world::World};
 
 const SCREENSHOT_SIZE: (u32, u32) = (1280, 720);
 
@@ -42,19 +44,30 @@ fn main() -> ExitCode {
 }
 
 fn run(opts: &Options) -> Result<()> {
-    let floor = dungeon::generate(opts.seed, &dungeon::GenParams::default());
+    let mut world = World::new(Run::at_depth(opts.seed, opts.depth));
+    if opts.reveal {
+        for (x, y) in world.floor.secret_doors() {
+            world.floor.reveal_secret_door(x, y);
+        }
+    }
     if opts.map {
-        print!("{}", map_text(&floor));
+        print!("{}", map_text(&world.floor));
+        println!(
+            "seed {}, layer {}, floor {} of {}",
+            world.run.seed,
+            world.run.layer(),
+            world.run.floor_in_layer(),
+            run::FLOORS_PER_LAYER
+        );
         return Ok(());
     }
-    let player = start_player(&floor, opts);
-    let world = World::new(floor, player);
+    world.player = start_player(&world.floor, opts);
     match &opts.screenshot {
         Some(path) => {
             let gpu = Gpu::new(Gpu::new_instance(), None)?;
             let mut renderer = Renderer::new(&gpu, offscreen::OFFSCREEN_FORMAT);
             world.upload(&gpu, &mut renderer);
-            let frame = world::frame_params(&world.player, 1.0, 0.0);
+            let frame = world.frame_params(1.0);
             let (w, h) = SCREENSHOT_SIZE;
             let image = offscreen::render_to_image(&gpu, &mut renderer, w, h, &frame)?;
             image

@@ -7,24 +7,28 @@ use anyhow::{Context, Result, bail};
 pub const DEFAULT_SEED: u64 = 1;
 
 pub const USAGE: &str = "\
-usage: game [--seed <u64>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map]
+usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal]
 
-  --seed <u64>          floor seed (default 1)
+  --seed <u64>          run seed (default 1)
+  --depth <n>           start this many floors down (default 1, the top)
   --screenshot <path>   render one 1280x720 frame to a PNG and exit
   --pos <x> <z>         start position in tile units, e.g. 10.5 4.5 is the
                         centre of tile (10, 4); default: the floor entrance
   --yaw <degrees>       facing: 0 north (towards row 0), 90 east, 180 south;
                         default: the most open direction from the start
   --map                 print the floor as text and exit
+  --reveal              start with every secret door already found
   -h, --help            show this help";
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Options {
     pub seed: u64,
+    pub depth: u32,
     pub screenshot: Option<PathBuf>,
     pub pos: Option<(f32, f32)>,
     pub yaw_degrees: Option<f32>,
     pub map: bool,
+    pub reveal: bool,
     pub help: bool,
 }
 
@@ -32,6 +36,7 @@ pub struct Options {
 pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
     let mut opts = Options {
         seed: DEFAULT_SEED,
+        depth: 1,
         ..Default::default()
     };
     let mut args = args.into_iter();
@@ -44,6 +49,13 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
                     .parse()
                     .with_context(|| format!("--seed: {v:?} is not a u64"))?;
             }
+            "--depth" => {
+                let v = value("--depth")?;
+                opts.depth =
+                    v.parse().ok().filter(|&d: &u32| d >= 1).with_context(|| {
+                        format!("--depth: {v:?} is not a whole number from 1 up")
+                    })?;
+            }
             "--screenshot" => opts.screenshot = Some(PathBuf::from(value("--screenshot")?)),
             "--pos" => {
                 let x = parse_f32("--pos x", &value("--pos")?)?;
@@ -52,6 +64,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
             }
             "--yaw" => opts.yaw_degrees = Some(parse_f32("--yaw", &value("--yaw")?)?),
             "--map" => opts.map = true,
+            "--reveal" => opts.reveal = true,
             "-h" | "--help" => opts.help = true,
             other => bail!("unknown argument {other:?}"),
         }
@@ -83,6 +96,7 @@ mod tests {
             p(&[]).unwrap(),
             Options {
                 seed: DEFAULT_SEED,
+                depth: 1,
                 ..Default::default()
             }
         );
@@ -93,6 +107,8 @@ mod tests {
         let o = p(&[
             "--seed",
             "42",
+            "--depth",
+            "7",
             "--screenshot",
             "out.png",
             "--pos",
@@ -103,6 +119,7 @@ mod tests {
         ])
         .unwrap();
         assert_eq!(o.seed, 42);
+        assert_eq!(o.depth, 7);
         assert_eq!(o.screenshot, Some(PathBuf::from("out.png")));
         assert_eq!(o.pos, Some((3.5, -2.0)));
         assert_eq!(o.yaw_degrees, Some(90.0));
@@ -112,6 +129,8 @@ mod tests {
     fn errors() {
         assert!(p(&["--seed"]).is_err());
         assert!(p(&["--seed", "-1"]).is_err());
+        assert!(p(&["--depth", "0"]).is_err());
+        assert!(p(&["--depth", "two"]).is_err());
         assert!(p(&["--pos", "1"]).is_err());
         assert!(p(&["--yaw", "NaN"]).is_err());
         assert!(p(&["--bogus"]).is_err());

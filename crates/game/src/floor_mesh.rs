@@ -20,6 +20,9 @@ pub const DOOR_HEIGHT: f32 = 1.1;
 
 const WHITE: Vec3 = Vec3::ONE;
 const DOOR_TINT: Vec3 = Vec3::new(1.0, 0.9, 0.8);
+/// The tell on a hidden door: its stones are a touch darker and colder than
+/// the wall around them. Same texture and shape, so it takes a careful eye.
+pub const SECRET_TELL: Vec3 = Vec3::new(0.80, 0.82, 0.88);
 
 /// A side of a tile: neighbour offset, plus the face's bottom edge running
 /// left to right as seen from inside the tile, relative to the tile's corner.
@@ -202,7 +205,10 @@ pub fn build(grid: &impl TileGrid) -> MeshData {
                             layer::DOOR,
                         );
                     } else {
-                        let tint = Vec3::splat(jitter(tx, ty, 10 + i as u32));
+                        let mut tint = Vec3::splat(jitter(tx, ty, 10 + i as u32));
+                        if grid.tile(nx, ny) == Tile::SecretDoor {
+                            tint *= SECRET_TELL;
+                        }
                         push_wall(&mut mesh, left, right, 0.0, WALL_HEIGHT, tint, layer::WALL);
                     }
                 } else if is_door && grid.tile(nx, ny) != Tile::Door {
@@ -260,10 +266,28 @@ mod tests {
     }
 
     #[test]
-    fn secret_door_looks_exactly_like_wall() {
+    fn secret_door_is_a_wall_with_only_a_faint_tell() {
         let plain = build(&AsciiGrid::new(&["#####", "#.#.#", "#####"]));
         let secret = build(&AsciiGrid::new(&["#####", "#.S.#", "#####"]));
-        assert_eq!(plain, secret);
+        // Same quads in the same places with the same texture; the only
+        // difference is the tint of the two faces that are the hidden door.
+        assert_eq!(plain.vertices.len(), secret.vertices.len());
+        let mut tinted_faces = 0;
+        for (p, s) in plain.vertices.chunks(4).zip(secret.vertices.chunks(4)) {
+            for (a, b) in p.iter().zip(s) {
+                assert_eq!(a.position, b.position);
+                assert_eq!(a.normal, b.normal);
+                assert_eq!(a.uv, b.uv);
+                assert_eq!(a.layer, b.layer);
+            }
+            if p[0].tint != s[0].tint {
+                tinted_faces += 1;
+                assert_eq!(s[0].layer, layer::WALL);
+                let expect = Vec3::from(p[0].tint) * SECRET_TELL;
+                assert!((Vec3::from(s[0].tint) - expect).length() < 1e-6);
+            }
+        }
+        assert_eq!(tinted_faces, 2);
     }
 
     #[test]
