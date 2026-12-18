@@ -8,7 +8,9 @@ mod collision;
 mod floor_mesh;
 mod grid;
 mod interact;
+mod models;
 mod player;
+mod preview;
 mod run;
 mod textures;
 mod world;
@@ -44,6 +46,9 @@ fn main() -> ExitCode {
 }
 
 fn run(opts: &Options) -> Result<()> {
+    if let Some(name) = &opts.model {
+        return model_screenshot(name, opts);
+    }
     let mut world = World::new(Run::at_depth(opts.seed, opts.depth));
     if opts.reveal {
         for (x, y) in world.floor.secret_doors() {
@@ -80,6 +85,33 @@ fn run(opts: &Options) -> Result<()> {
         }
         None => engine::run(AppConfig::default(), world),
     }
+}
+
+/// Renders one model on a bare stage to the screenshot path.
+fn model_screenshot(name: &str, opts: &Options) -> Result<()> {
+    let model = models::Model::from_name(name).with_context(|| {
+        let names: Vec<_> = models::Model::ALL.iter().map(|m| m.name()).collect();
+        format!(
+            "--model: unknown model {name:?} (one of: {})",
+            names.join(", ")
+        )
+    })?;
+    let path = opts
+        .screenshot
+        .as_ref()
+        .context("--model needs --screenshot <file.png>")?;
+    let (mesh, frame) = preview::stage(model, opts.yaw_degrees.unwrap_or(0.0));
+    let gpu = Gpu::new(Gpu::new_instance(), None)?;
+    let mut renderer = Renderer::new(&gpu, offscreen::OFFSCREEN_FORMAT);
+    renderer.set_texture_layers(&gpu, &textures::all());
+    renderer.add_static_mesh(&gpu, &mesh);
+    let (w, h) = SCREENSHOT_SIZE;
+    let image = offscreen::render_to_image(&gpu, &mut renderer, w, h, &frame)?;
+    image
+        .save_png(path)
+        .with_context(|| format!("saving {}", path.display()))?;
+    println!("wrote {} ({w}x{h}, {})", path.display(), model.name());
+    Ok(())
 }
 
 /// The floor as text: `#` wall, `.` floor, `+` door, `S` secret door,

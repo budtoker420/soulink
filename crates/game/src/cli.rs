@@ -7,7 +7,7 @@ use anyhow::{Context, Result, bail};
 pub const DEFAULT_SEED: u64 = 1;
 
 pub const USAGE: &str = "\
-usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal]
+usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>]
 
   --seed <u64>          run seed (default 1)
   --depth <n>           start this many floors down (default 1, the top)
@@ -18,6 +18,9 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
                         default: the most open direction from the start
   --map                 print the floor as text and exit
   --reveal              start with every secret door already found
+  --model <name>        with --screenshot: picture one model on a bare stage
+                        (skeleton, ghoul, brute, lord, chest, sword); --yaw
+                        then turns the model instead of the player
   -h, --help            show this help";
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -29,6 +32,7 @@ pub struct Options {
     pub yaw_degrees: Option<f32>,
     pub map: bool,
     pub reveal: bool,
+    pub model: Option<String>,
     pub help: bool,
 }
 
@@ -65,6 +69,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
             "--yaw" => opts.yaw_degrees = Some(parse_f32("--yaw", &value("--yaw")?)?),
             "--map" => opts.map = true,
             "--reveal" => opts.reveal = true,
+            "--model" => opts.model = Some(value("--model")?),
             "-h" | "--help" => opts.help = true,
             other => bail!("unknown argument {other:?}"),
         }
