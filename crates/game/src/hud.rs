@@ -1,7 +1,8 @@
 //! The heads-up display: slim health and mana bars in a dark worked-metal
-//! frame at the bottom left with the held weapon beside them, the floor's
-//! depth in the top right, the arrival banner and prompts, and a matching bar
-//! for the enemy in the player's sights at the top centre (art direction 2.6).
+//! frame at the bottom left with the held weapon beside them, the belt's
+//! six potion wells at the bottom centre, the floor's depth in the top
+//! right, the arrival banner and prompts, and a matching bar for the enemy
+//! in the player's sights at the top centre (art direction 2.6).
 //!
 //! Everything is built from the UI layer's flat rectangles and bitmap text.
 //! The sizes are designed at 1280 x 720 and grow by a whole number on bigger
@@ -18,7 +19,8 @@ use crate::{
     grid::TileGrid,
     inventory_icons::{self as icons, Style},
     inventory_ui::{Rect, rarity_color},
-    items::{Item, Slot},
+    items::{BELT_SIZE, Consumable, Inventory, Item, Place, Slot},
+    potions,
 };
 
 // The palette (docs/ART.md 2.3): dark iron, tarnished bronze, bone text,
@@ -97,7 +99,24 @@ const LABEL_SPACING: u32 = 2;
 /// The whole-number scale of the HUD for this screen: 1 at 1280 x 720,
 /// 2 from 2560 x 1440, and so on.
 pub fn scale(ui: &Ui) -> u32 {
-    (ui.width() / 1280).min(ui.height() / 720).max(1)
+    scale_for(ui.width(), ui.height())
+}
+
+/// [`scale`] for a `w` x `h` screen.
+fn scale_for(w: u32, h: u32) -> u32 {
+    (w / 1280).min(h / 720).max(1)
+}
+
+/// The smallest rectangle holding both `a` and `b`.
+#[cfg(test)]
+fn union(a: Rect, b: Rect) -> Rect {
+    let (x, y) = (a.x.min(b.x), a.y.min(b.y));
+    Rect::new(
+        x,
+        y,
+        a.right().max(b.right()) - x,
+        a.bottom().max(b.bottom()) - y,
+    )
 }
 
 /// A dark iron frame with bevelled edges filling `outer`, the inner
@@ -207,18 +226,69 @@ fn label_w(text: &str, k: u32) -> f32 {
     text_size_spaced(k, LABEL_SPACING * k, text).0 as f32
 }
 
+/// Width of the health and mana bars, at the design size.
+const VITALS_BAR_W: f32 = 200.0;
+
+/// Where the vitals go on a `w` x `h` screen.
+struct VitalsLayout {
+    /// The weapon well's frame.
+    well: Rect,
+    /// The bars' frame, without its end caps.
+    bars: Rect,
+    /// The top of the numbers above the bars.
+    numbers_y: f32,
+}
+
+impl VitalsLayout {
+    fn new(w: u32, h: u32) -> Self {
+        let k = scale_for(w, h) as f32;
+        let bottom = h as f32 - MARGIN * k;
+        let size = 34.0 * k;
+        let well = Rect::new(MARGIN * k, bottom - size, size, size);
+        let frame_h = (8.0 + 4.0 + BETWEEN + 2.0 * BORDER) * k;
+        let bars = Rect::new(
+            well.right() + 8.0 * k,
+            bottom - frame_h - 4.0 * k,
+            (VITALS_BAR_W + 2.0 * BORDER) * k,
+            frame_h,
+        );
+        let numbers_y = bars.y - (GLYPH_HEIGHT as f32 + 5.0) * k;
+        Self {
+            well,
+            bars,
+            numbers_y,
+        }
+    }
+
+    /// Everything the vitals draw on: the well, the bars with their end
+    /// caps, and the numbers.
+    #[cfg(test)]
+    fn bounds(&self, k: f32) -> Rect {
+        let caps = Rect::new(
+            self.bars.x - 2.0 * k,
+            self.bars.y - 2.0 * k,
+            self.bars.w + 4.0 * k,
+            self.bars.h + 4.0 * k,
+        );
+        let numbers = Rect::new(
+            self.bars.x,
+            self.numbers_y,
+            self.bars.w,
+            GLYPH_HEIGHT as f32 * k,
+        );
+        union(union(self.well, caps), numbers)
+    }
+}
+
 /// Health and mana bottom left, with the main-hand weapon in a small framed
 /// well beside them.
 pub fn draw_vitals(ui: &mut Ui, fighter: &Fighter, fizzle: bool, weapon: Option<&Item>) {
     let s = scale(ui);
     let k = s as f32;
-    let h = ui.height() as f32;
-    let left = MARGIN * k;
-    let bottom = h - MARGIN * k;
+    let layout = VitalsLayout::new(ui.width(), ui.height());
 
     // The weapon well: a square frame with studs, the icon inside.
-    let size = 34.0 * k;
-    let well = Rect::new(left, bottom - size, size, size);
+    let well = layout.well;
     metal_frame(ui, well, k);
     let inside = well.inset(BORDER * k);
     groove(ui, inside.inset(k), k, GROOVE);
@@ -273,14 +343,11 @@ pub fn draw_vitals(ui: &mut Ui, fighter: &Fighter, fizzle: bool, weapon: Option<
             alarm: fizzle,
         },
     ];
-    let bar_w = 200.0;
-    let frame_h = (8.0 + 4.0 + BETWEEN + 2.0 * BORDER) * k;
-    let bx = well.right() + 8.0 * k;
-    let by = bottom - frame_h - 4.0 * k;
-    let (outer, _) = framed_bars(ui, bx, by, bar_w, &bars, k);
+    let (bx, by) = (layout.bars.x, layout.bars.y);
+    let (outer, _) = framed_bars(ui, bx, by, VITALS_BAR_W, &bars, k);
 
     // The numbers, small and quiet, just above the frame.
-    let ty = outer.y - (GLYPH_HEIGHT as f32 + 5.0) * k;
+    let ty = layout.numbers_y;
     let hp = format!("{}/{}", whole(fighter.health), whole(fighter.max_health));
     ui.text_spaced(outer.x + 2.0 * k, ty, s, s, TEXT_DIM, &hp);
     if fighter.max_mana > 0.0 {
@@ -303,17 +370,138 @@ fn whole(v: f32) -> i64 {
     v.max(0.0).ceil() as i64
 }
 
+/// A belt well's inside, at the design size: a potion icon (24 units at
+/// two pixels a grid unit) with a unit to spare round it.
+const BELT_WELL: f32 = 26.0;
+/// The bottom of the belt frame above the bottom of the screen, at the
+/// design size: its end caps then end level with the vitals.
+const BELT_LIFT: f32 = MARGIN + 2.0;
+/// The dark inside of a well.
+const WELL: Color = Color::rgb8(20, 18, 15);
+/// A belt key number over an empty well: barely there.
+const KEY_EMPTY: Color = Color::rgb8(82, 76, 62);
+/// The sight elixir's mark: the mossy green of its liquid, muted.
+const TEXT_SIGHT: Color = Color::rgb8(150, 170, 112);
+
+/// Where the belt strip goes on a `w` x `h` screen: bottom centre, clear
+/// of the vitals on the left and well below the prompt and notice lines.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BeltLayout {
+    /// The iron frame round the wells, without its end caps.
+    pub frame: Rect,
+    /// The dark inside of each well, belt cell 1 first.
+    pub wells: [Rect; BELT_SIZE],
+    /// The top of the key numbers above the wells.
+    pub keys_y: f32,
+    /// The sight elixir's mark, right of the frame: its icon and time.
+    pub mark: Rect,
+}
+
+impl BeltLayout {
+    pub fn new(w: u32, h: u32) -> Self {
+        let k = scale_for(w, h) as f32;
+        let n = BELT_SIZE as f32;
+        let frame_w = (n * BELT_WELL + (n - 1.0) * BETWEEN + 2.0 * BORDER) * k;
+        let frame_h = (BELT_WELL + 2.0 * BORDER) * k;
+        let frame = Rect::new(
+            ((w as f32 - frame_w) / 2.0).round(),
+            h as f32 - BELT_LIFT * k - frame_h,
+            frame_w,
+            frame_h,
+        );
+        let wells = std::array::from_fn(|i| {
+            Rect::new(
+                frame.x + (BORDER + i as f32 * (BELT_WELL + BETWEEN)) * k,
+                frame.y + BORDER * k,
+                BELT_WELL * k,
+                BELT_WELL * k,
+            )
+        });
+        // Above the end caps, which stand 2 units proud of the frame.
+        let keys_y = frame.y - (2.0 + 3.0 + GLYPH_HEIGHT as f32) * k;
+        let time_w = Ui::text_size(scale_for(w, h), &sight_time(potions::SIGHT_TIME)).0;
+        let mark_w = icons::GRID * k + 3.0 * k + time_w as f32;
+        let mark = Rect::new(
+            frame.right() + 10.0 * k,
+            (frame.center().y - icons::GRID * k / 2.0).round(),
+            mark_w,
+            icons::GRID * k,
+        );
+        Self {
+            frame,
+            wells,
+            keys_y,
+            mark,
+        }
+    }
+
+    /// Everything the strip may draw on: the frame and its end caps, the key
+    /// numbers and the sight elixir's mark.
+    #[cfg(test)]
+    pub fn bounds(&self, k: f32) -> Rect {
+        let caps = self.frame.inset(-2.0 * k);
+        let keys = Rect::new(
+            self.frame.x,
+            self.keys_y,
+            self.frame.w,
+            GLYPH_HEIGHT as f32 * k,
+        );
+        union(union(caps, keys), self.mark)
+    }
+}
+
+/// Seconds of sight left as the HUD shows them, e.g. "24s".
+fn sight_time(left: f32) -> String {
+    format!("{}s", left.max(0.0).ceil() as u32)
+}
+
+/// The belt along the bottom centre: six small iron-framed wells with what
+/// is in each cell and the key that drinks it above, and, while a sight
+/// elixir works (`sight_left` seconds), a small mark with its time beside.
+/// Empty wells stay dark and their numbers faint.
+pub fn draw_belt(ui: &mut Ui, inventory: &Inventory, sight_left: f32) {
+    let s = scale(ui);
+    let k = s as f32;
+    let l = BeltLayout::new(ui.width(), ui.height());
+    metal_frame(ui, l.frame, k);
+    end_caps(ui, l.frame, k);
+    let u = 2.0 * k;
+    let icon = icons::GRID * u;
+    for (i, well) in l.wells.iter().enumerate() {
+        groove(ui, *well, k, GROOVE);
+        ui.rect(well.x, well.y, well.w, well.h, WELL);
+        let item = inventory.get(Place::Belt(i));
+        let cx = (well.x + well.w / 2.0).round();
+        let key = if item.is_some() { TEXT_DIM } else { KEY_EMPTY };
+        ui.text_centered(cx, l.keys_y, s, key, &(i + 1).to_string());
+        if let Some(item) = item {
+            let (x, y) = (
+                (well.x + (well.w - icon) / 2.0).round(),
+                (well.y + (well.h - icon) / 2.0).round(),
+            );
+            let rc = rarity_color(item.rarity);
+            icons::draw(ui, icons::item_icon(item), x, y, u, rc, Style::Full);
+        }
+    }
+    if sight_left > 0.0 {
+        let m = l.mark;
+        let elixir = icons::Icon::Potion(Consumable::SightElixir);
+        icons::draw(ui, elixir, m.x, m.y, k, TEXT_SIGHT, Style::Full);
+        let ty = (m.center().y - GLYPH_HEIGHT as f32 * k / 2.0).round();
+        let tx = m.x + icons::GRID * k + 3.0 * k;
+        ui.text(tx, ty, s, TEXT_SIGHT, &sight_time(sight_left));
+    }
+}
+
 /// The floor's depth in the top right corner, small and widely spaced.
 pub fn draw_floor_label(ui: &mut Ui, label: &str) {
     let s = scale(ui);
     let k = s as f32;
     let text = label.to_uppercase();
-    let right = ui.width() as f32 - MARGIN * k;
-    let y = 14.0 * k;
-    ui.text_right_spaced(right, y, s, LABEL_SPACING * s, TEXT_DIM, &text);
-    let w = label_w(&text, s);
-    let rule_y = y + (GLYPH_HEIGHT as f32 + 4.0) * k;
-    ui.rect(right - w, rule_y, w, k, RULE.with_alpha(0.55));
+    let r = floor_label_rect(ui.width(), ui.height(), label);
+    ui.text_right_spaced(r.right(), r.y, s, LABEL_SPACING * s, TEXT_DIM, &text);
+    let rule_y = r.y + (GLYPH_HEIGHT as f32 + 4.0) * k;
+    ui.rect(r.x, rule_y, r.w, k, RULE.with_alpha(0.55));
 }
 
 /// The floor's name shown on arriving, with what kind of floor it is under
@@ -343,20 +531,53 @@ pub fn draw_banner(ui: &mut Ui, label: &str, kind: Option<&str>, alpha: f32) {
     }
 }
 
+/// Where the floor label goes on a `w` x `h` screen: its text and the rule
+/// under it.
+fn floor_label_rect(w: u32, h: u32, label: &str) -> Rect {
+    let s = scale_for(w, h);
+    let k = s as f32;
+    let tw = label_w(&label.to_uppercase(), s);
+    let right = w as f32 - MARGIN * k;
+    let y = 14.0 * k;
+    Rect::new(right - tw, y, tw, (GLYPH_HEIGHT as f32 + 5.0) * k)
+}
+
+/// The backing of the use-key prompt on a `w` x `h` screen.
+fn prompt_rect(w: u32, h: u32, prompt: &str) -> Rect {
+    let s = scale_for(w, h);
+    let k = s as f32;
+    let (tw, th) = text_size_spaced(s, 3 * s, &prompt.to_uppercase());
+    let y = (h as f32 - 132.0 * k).round();
+    Rect::new(
+        ((w as f32 - tw as f32) / 2.0 - 14.0 * k).round(),
+        y - 7.0 * k,
+        tw as f32 + 28.0 * k,
+        th as f32 + 14.0 * k,
+    )
+}
+
+/// Where the notice line goes on a `w` x `h` screen, its shadow included.
+fn notice_rect(w: u32, h: u32, text: &str) -> Rect {
+    let s = scale_for(w, h);
+    let k = s as f32;
+    let (tw, th) = text_size_spaced(s, 2 * s, text);
+    let y = (h as f32 - 164.0 * k).round();
+    Rect::new(
+        w as f32 / 2.0 - tw as f32 / 2.0,
+        y,
+        tw as f32 + k,
+        th as f32 + k,
+    )
+}
+
 /// What the use key would do, low in the middle of the screen.
 pub fn draw_prompt(ui: &mut Ui, prompt: &str) {
     let s = scale(ui);
     let k = s as f32;
     let (w, h) = (ui.width() as f32, ui.height() as f32);
     let text = prompt.to_uppercase();
-    let (tw, th) = text_size_spaced(s, 3 * s, &text);
     let y = (h - 132.0 * k).round();
-    let back = Rect::new(
-        ((w - tw as f32) / 2.0 - 14.0 * k).round(),
-        y - 7.0 * k,
-        tw as f32 + 28.0 * k,
-        th as f32 + 14.0 * k,
-    );
+    let back = prompt_rect(ui.width(), ui.height(), prompt);
     ui.rect(back.x, back.y, back.w, back.h, SHADOW);
     ui.rect(back.x, back.y, back.w, k, RULE.with_alpha(0.5));
     ui.rect(back.x, back.bottom() - k, back.w, k, RULE.with_alpha(0.5));
@@ -368,8 +589,8 @@ pub fn draw_prompt(ui: &mut Ui, prompt: &str) {
 pub fn draw_notice(ui: &mut Ui, text: &str, alpha: f32) {
     let s = scale(ui);
     let k = s as f32;
-    let (w, h) = (ui.width() as f32, ui.height() as f32);
-    let y = (h - 164.0 * k).round();
+    let w = ui.width() as f32;
+    let y = notice_rect(ui.width(), ui.height(), text).y;
     let spacing = 2 * s;
     let shadow = Color::rgb8(12, 11, 9).with_alpha(0.7 * alpha);
     ui.text_centered_spaced(w / 2.0 + k, y + k, s, spacing, shadow, text);
@@ -536,6 +757,123 @@ mod tests {
             draw_floor_label(&mut ui, "Layer 1  Floor 1/5");
             assert!(!ui.is_empty());
         }
+    }
+
+    const HUD_SIZES: [(u32, u32); 5] = [
+        (1280, 720),
+        (1920, 1080),
+        (2560, 1440),
+        (3840, 2160),
+        (800, 600),
+    ];
+
+    fn potion(id: u32, what: Consumable) -> Item {
+        Item {
+            id: crate::items::ItemId(id),
+            name: "Potion".to_string(),
+            rarity: crate::items::Rarity::Common,
+            kind: crate::items::ItemKind::Consumable(what),
+            bonuses: crate::items::Attributes::ZERO,
+            item_level: 1,
+        }
+    }
+
+    /// An inventory with potions in the belt cells `cells`.
+    fn belt_of(cells: &[usize]) -> Inventory {
+        let mut inv = Inventory::new();
+        for (n, &i) in cells.iter().enumerate() {
+            let what = match n % 3 {
+                0 => Consumable::HealthPotion(40),
+                1 => Consumable::ManaPotion(30),
+                _ => Consumable::SightElixir,
+            };
+            let at = inv.add(potion(n as u32 + 1, what)).unwrap();
+            inv.move_item(at, Place::Belt(i)).unwrap();
+        }
+        inv
+    }
+
+    #[test]
+    fn the_belt_fits_and_clears_the_rest_of_the_hud_at_every_size() {
+        let long = "Taken: Greater Health Potion of the Deep Halls, and more";
+        for (w, h) in HUD_SIZES {
+            let k = scale_for(w, h) as f32;
+            let screen = Rect::new(0.0, 0.0, w as f32, h as f32);
+            let belt = BeltLayout::new(w, h);
+            let bounds = belt.bounds(k);
+            assert!(screen.encloses(&bounds), "{w}x{h}: {bounds:?}");
+            for well in &belt.wells {
+                assert!(belt.frame.encloses(well), "{w}x{h}");
+            }
+            for pair in belt.wells.windows(2) {
+                assert!(pair[0].right() < pair[1].x, "iron between wells");
+            }
+            let others = [
+                ("vitals", VitalsLayout::new(w, h).bounds(k)),
+                ("floor label", floor_label_rect(w, h, "Layer 12  Floor 5/5")),
+                ("prompt", prompt_rect(w, h, long)),
+                ("notice", notice_rect(w, h, long)),
+            ];
+            for (name, r) in others {
+                assert!(!bounds.overlaps(&r), "{w}x{h}: belt overlaps the {name}");
+                // And not only by a hair: a little air between them.
+                assert!(!bounds.inset(-4.0 * k).overlaps(&r), "{w}x{h}: {name}");
+            }
+            // Low on the screen, and small: it never hides the fight.
+            assert!(bounds.y > h as f32 * 0.8, "{w}x{h}");
+            assert!(bounds.w < w as f32 * 0.4 && bounds.h < h as f32 * 0.12);
+        }
+    }
+
+    #[test]
+    fn the_belt_draws_empty_part_full_and_full() {
+        for (w, h) in HUD_SIZES {
+            let count = |inv: &Inventory, sight: f32| {
+                let mut ui = Ui::new(w, h);
+                draw_belt(&mut ui, inv, sight);
+                ui.quad_count()
+            };
+            let empty = count(&Inventory::new(), 0.0);
+            let part = count(&belt_of(&[0, 3]), 0.0);
+            let full = count(&belt_of(&[0, 1, 2, 3, 4, 5]), 0.0);
+            assert!(empty > 0, "the frame and numbers show even when empty");
+            assert!(empty < part && part < full, "{empty} {part} {full}");
+            // The sight elixir's mark shows only while it works.
+            assert!(count(&Inventory::new(), 12.3) > empty);
+            assert_eq!(count(&Inventory::new(), 0.0), empty);
+        }
+        assert_eq!(sight_time(12.3), "13s");
+        assert_eq!(sight_time(potions::SIGHT_TIME), "30s");
+    }
+
+    #[test]
+    fn the_vitals_layout_matches_what_is_drawn() {
+        // The bars' frame is where framed_bars puts it.
+        let layout = VitalsLayout::new(1280, 720);
+        let mut ui = Ui::new(1280, 720);
+        let bars = [
+            Bar {
+                height: 8.0,
+                fill: 1.0,
+                colors: HEALTH,
+                alarm: false,
+            },
+            Bar {
+                height: 4.0,
+                fill: 1.0,
+                colors: MANA,
+                alarm: false,
+            },
+        ];
+        let (outer, _) = framed_bars(
+            &mut ui,
+            layout.bars.x,
+            layout.bars.y,
+            VITALS_BAR_W,
+            &bars,
+            1.0,
+        );
+        assert_eq!(outer, layout.bars);
     }
 
     #[test]

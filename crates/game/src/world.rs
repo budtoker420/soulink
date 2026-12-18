@@ -589,6 +589,7 @@ impl World {
         let fighter = &self.combat.fighter;
         let weapon = self.character.inventory.equipped(items::Slot::MainHand);
         hud::draw_vitals(ui, fighter, self.fizzle > 0.0, weapon);
+        hud::draw_belt(ui, &self.character.inventory, self.effects.sight_left());
 
         // A blood wash when hurt.
         let hurt = (fighter.hurt / crate::combat::HURT_TIME).clamp(0.0, 1.0);
