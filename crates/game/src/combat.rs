@@ -4,7 +4,7 @@
 use dungeon::{Floor, SpawnKind};
 use engine::glam::Vec2;
 
-use crate::{collision, grid::TileGrid, interact, player, rng::Rng};
+use crate::{collision, grid::TileGrid, interact, items::WeaponKind, player, rng::Rng};
 
 /// The player's health at the start of a run.
 pub const PLAYER_MAX_HEALTH: f32 = 100.0;
@@ -21,6 +21,14 @@ const LUNGE: f32 = 0.25;
 const HEARING: f32 = 1.5;
 /// Seconds of recovery left to an ordinary enemy knocked out of its windup.
 const STAGGER: f32 = 0.35;
+/// Collision radius of an arrow or a bolt, in tiles.
+pub const SHOT_RADIUS: f32 = 0.08;
+/// How far in front of the player a shot starts.
+const MUZZLE: f32 = 0.35;
+/// The share of a blast's damage dealt to everything but its direct target.
+const SPLASH_SHARE: f32 = 0.6;
+/// Mana regained per second. A stand-in until Wisdom governs it.
+pub const MANA_REGEN: f32 = 3.0;
 /// Each floor down makes enemies this much tougher and harder-hitting.
 const DEPTH_SCALING: f32 = 0.10;
 
@@ -195,31 +203,162 @@ impl Enemy {
     }
 }
 
-/// A melee weapon in the player's hand.
+/// How a weapon attacks (spec 4.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Attack {
+    /// A swing that hits what is in reach and in front.
+    Melee,
+    /// Looses an arrow.
+    Ranged,
+    /// Casts a bolt, for mana.
+    Magic,
+}
+
+/// The weapon in the player's hand, as combat sees it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Weapon {
+    pub attack: Attack,
     pub damage: f32,
-    /// Reach from the player's centre to the edge of the target.
+    /// Melee: reach from the player's centre to the edge of the target.
     pub reach: f32,
-    /// Half the width of the swing, in radians either side of straight ahead.
+    /// Melee: half the width of the swing, in radians either side of straight ahead.
     pub half_arc: f32,
-    /// Seconds from starting a swing to it landing.
+    /// Seconds from starting an attack to it landing, or the shot leaving.
     pub windup: f32,
-    /// Seconds after it lands before the next swing can start.
+    /// Seconds after that before the next attack can start.
     pub recover: f32,
     /// Tiles an ordinary enemy is pushed back by a hit.
     pub knockback: f32,
+    /// Ranged and magic: the shot's speed in tiles per second.
+    pub shot_speed: f32,
+    /// Ranged and magic: how far the shot flies before it is spent.
+    pub shot_range: f32,
+    /// Magic: radius of the blast where the bolt lands, 0 for none.
+    pub splash: f32,
+    /// Magic: mana spent per cast.
+    pub mana_cost: f32,
 }
 
 /// The starting sword.
 pub const SWORD: Weapon = Weapon {
+    attack: Attack::Melee,
     damage: 14.0,
     reach: 1.15,
     half_arc: 50.0 * std::f32::consts::PI / 180.0,
     windup: 0.12,
     recover: 0.33,
     knockback: 0.22,
+    shot_speed: 0.0,
+    shot_range: 0.0,
+    splash: 0.0,
+    mana_cost: 0.0,
 };
+
+/// Bare hands: short, quick and weak.
+pub const FISTS: Weapon = Weapon {
+    damage: 1.5,
+    reach: 0.85,
+    windup: 0.1,
+    recover: 0.25,
+    knockback: 0.1,
+    ..SWORD
+};
+
+impl Weapon {
+    /// How a weapon of `kind` handles, dealing `damage` per hit. Damage comes
+    /// from the item; everything else from the kind of weapon it is.
+    pub fn of(kind: WeaponKind, damage: f32) -> Weapon {
+        let degrees = |d: f32| d * std::f32::consts::PI / 180.0;
+        let base = Weapon { damage, ..SWORD };
+        match kind {
+            WeaponKind::Sword => base,
+            // Slower than a sword, and it shoves harder.
+            WeaponKind::Axe => Weapon {
+                reach: 1.1,
+                windup: 0.16,
+                recover: 0.4,
+                knockback: 0.28,
+                ..base
+            },
+            // Slowest of the one-handers; staggers by sheer weight.
+            WeaponKind::Mace => Weapon {
+                reach: 1.05,
+                half_arc: degrees(45.0),
+                windup: 0.2,
+                recover: 0.45,
+                knockback: 0.38,
+                ..base
+            },
+            // Long, wide and ponderous.
+            WeaponKind::Greataxe => Weapon {
+                reach: 1.4,
+                half_arc: degrees(70.0),
+                windup: 0.3,
+                recover: 0.6,
+                knockback: 0.45,
+                ..base
+            },
+            WeaponKind::Bow => Weapon {
+                attack: Attack::Ranged,
+                windup: 0.35,
+                recover: 0.25,
+                knockback: 0.1,
+                shot_speed: 16.0,
+                shot_range: 16.0,
+                ..base
+            },
+            // A slow, heavy bolt that bursts.
+            WeaponKind::Staff => Weapon {
+                attack: Attack::Magic,
+                windup: 0.3,
+                recover: 0.45,
+                knockback: 0.15,
+                shot_speed: 9.0,
+                shot_range: 14.0,
+                splash: 1.1,
+                mana_cost: 9.0,
+                ..base
+            },
+            // A quick, cheap dart.
+            WeaponKind::Wand => Weapon {
+                attack: Attack::Magic,
+                windup: 0.14,
+                recover: 0.26,
+                knockback: 0.05,
+                shot_speed: 12.0,
+                shot_range: 12.0,
+                splash: 0.0,
+                mana_cost: 4.0,
+                ..base
+            },
+        }
+    }
+}
+
+/// What kind of thing is flying.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ShotKind {
+    Arrow,
+    Bolt,
+}
+
+/// An arrow or a bolt in flight. Shots fly level, along the ground plane.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Shot {
+    pub kind: ShotKind,
+    pub pos: Vec2,
+    /// Position before the last tick, for smooth rendering between ticks.
+    pub prev_pos: Vec2,
+    /// Unit direction of flight.
+    pub dir: Vec2,
+    pub speed: f32,
+    pub damage: f32,
+    pub knockback: f32,
+    /// Blast radius on landing, 0 for none.
+    pub splash: f32,
+    /// Tiles it can still fly.
+    pub left: f32,
+}
 
 /// Where the player's weapon is in its swing.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -238,6 +377,8 @@ pub struct Fighter {
     /// Seconds of hurt flash left.
     pub hurt: f32,
     pub weapon: Weapon,
+    pub mana: f32,
+    pub max_mana: f32,
 }
 
 impl Default for Fighter {
@@ -248,6 +389,8 @@ impl Default for Fighter {
             swing: Swing::Ready,
             hurt: 0.0,
             weapon: SWORD,
+            mana: 30.0,
+            max_mana: 30.0,
         }
     }
 }
@@ -266,6 +409,7 @@ impl Fighter {
 
     /// How far through the whole swing (windup then recovery) the weapon is,
     /// 0 to 1, or `None` when at rest. For animating the held weapon.
+    #[cfg(test)]
     pub fn swing_progress(&self) -> Option<f32> {
         let total = self.weapon.windup + self.weapon.recover;
         match self.swing {
@@ -297,6 +441,22 @@ pub enum Event {
         damage: f32,
     },
     PlayerDied,
+    /// An arrow was loosed or a bolt cast.
+    ShotFired {
+        kind: ShotKind,
+    },
+    /// A shot struck an enemy at `pos`.
+    ShotHit {
+        kind: ShotKind,
+        pos: Vec2,
+    },
+    /// A shot hit a wall or a chest, or ran out of range, at `pos`.
+    ShotSpent {
+        kind: ShotKind,
+        pos: Vec2,
+    },
+    /// Tried to cast without the mana for it.
+    OutOfMana,
 }
 
 /// Walking distance to the player from every tile, for enemies that cannot
@@ -396,6 +556,41 @@ fn clear_walk(grid: &impl TileGrid, a: Vec2, b: Vec2, radius: f32) -> bool {
     line_of_sight(grid, a + side, b + side) && line_of_sight(grid, a - side, b - side)
 }
 
+/// Deals `damage` to `enemy` and shoves it by `push`. A blow wakes an idle
+/// enemy and kills one out of health. An ordinary enemy is knocked back and
+/// out of its own blow; an elite is knocked back but follows through; a
+/// sub-boss or boss does not budge at all.
+fn strike(
+    grid: &impl TileGrid,
+    enemy: &mut Enemy,
+    damage: f32,
+    push: Vec2,
+    events: &mut Vec<Event>,
+) {
+    enemy.health -= damage;
+    enemy.hurt = HURT_TIME;
+    if enemy.health <= 0.0 {
+        enemy.health = 0.0;
+        enemy.mind = Mind::Dying { t: 0.0 };
+        events.push(Event::EnemyDied {
+            kind: enemy.kind,
+            elite: enemy.elite,
+        });
+        return;
+    }
+    if enemy.mind == Mind::Idle {
+        enemy.mind = Mind::Chasing;
+    }
+    if !enemy.kind.is_boss_tier() {
+        enemy.pos = collision::move_circle(grid, enemy.pos, push, enemy.stats.radius);
+        if !enemy.elite && matches!(enemy.mind, Mind::WindingUp { .. }) {
+            enemy.mind = Mind::Recovering {
+                t: (enemy.stats.recover - STAGGER).max(0.0),
+            };
+        }
+    }
+}
+
 /// Everything that fights on one floor, and the player's own fighting state.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Combat {
@@ -403,6 +598,8 @@ pub struct Combat {
     /// Chests on this floor: solid, not yet openable.
     pub chests: Vec<Vec2>,
     pub fighter: Fighter,
+    /// Arrows and bolts in flight.
+    pub shots: Vec<Shot>,
     flow: Flow,
     chest_tiles: Vec<(i32, i32)>,
 }
@@ -421,6 +618,7 @@ impl Combat {
         self.enemies.clear();
         self.chests.clear();
         self.chest_tiles.clear();
+        self.shots.clear();
         self.flow = Flow::default();
         for spawn in &floor.spawns {
             let pos = Vec2::new(spawn.x as f32 + 0.5, spawn.y as f32 + 0.5);
@@ -490,6 +688,9 @@ impl Combat {
             e.hurt = (e.hurt - dt).max(0.0);
         }
         self.fighter.hurt = (self.fighter.hurt - dt).max(0.0);
+        for shot in &mut self.shots {
+            shot.prev_pos = shot.pos;
+        }
 
         // Bodies finish dying whatever else is going on.
         for e in &mut self.enemies {
@@ -504,8 +705,10 @@ impl Combat {
             return;
         }
 
+        self.fighter.mana = (self.fighter.mana + MANA_REGEN * dt).min(self.fighter.max_mana);
         self.push_player_out(grid, player_pos);
         self.tick_swing(grid, *player_pos, player_forward, attack, dt, events);
+        self.tick_shots(grid, dt, events);
 
         let origin = tile_of(*player_pos);
         if self.flow.origin != Some(origin) {
@@ -560,14 +763,31 @@ impl Combat {
         match self.fighter.swing {
             Swing::Ready => {
                 if attack {
-                    self.fighter.swing = Swing::WindingUp { t: 0.0 };
-                    events.push(Event::SwingStarted);
+                    if weapon.attack == Attack::Magic && self.fighter.mana < weapon.mana_cost {
+                        // A dry cast: nothing happens, and it costs the recovery.
+                        self.fighter.swing = Swing::Recovering { t: 0.0 };
+                        events.push(Event::OutOfMana);
+                    } else {
+                        if weapon.attack == Attack::Magic {
+                            self.fighter.mana -= weapon.mana_cost;
+                        }
+                        self.fighter.swing = Swing::WindingUp { t: 0.0 };
+                        events.push(Event::SwingStarted);
+                    }
                 }
             }
             Swing::WindingUp { t } => {
                 let t = t + dt;
                 if t >= weapon.windup {
-                    self.land_swing(grid, player_pos, forward, events);
+                    match weapon.attack {
+                        Attack::Melee => self.land_swing(grid, player_pos, forward, events),
+                        Attack::Ranged => {
+                            self.fire(grid, ShotKind::Arrow, player_pos, forward, events)
+                        }
+                        Attack::Magic => {
+                            self.fire(grid, ShotKind::Bolt, player_pos, forward, events)
+                        }
+                    }
                     self.fighter.swing = Swing::Recovering { t: 0.0 };
                 } else {
                     self.fighter.swing = Swing::WindingUp { t };
@@ -616,31 +836,7 @@ impl Combat {
                 continue;
             }
             hit_any = true;
-            e.health -= weapon.damage;
-            e.hurt = HURT_TIME;
-            if e.health <= 0.0 {
-                e.health = 0.0;
-                e.mind = Mind::Dying { t: 0.0 };
-                events.push(Event::EnemyDied {
-                    kind: e.kind,
-                    elite: e.elite,
-                });
-                continue;
-            }
-            if e.mind == Mind::Idle {
-                e.mind = Mind::Chasing;
-            }
-            if !e.kind.is_boss_tier() {
-                e.pos =
-                    collision::move_circle(grid, e.pos, toward * weapon.knockback, e.stats.radius);
-                // An ordinary enemy is knocked out of its blow; an elite
-                // shrugs the hit off and follows through.
-                if !e.elite && matches!(e.mind, Mind::WindingUp { .. }) {
-                    e.mind = Mind::Recovering {
-                        t: (e.stats.recover - STAGGER).max(0.0),
-                    };
-                }
-            }
+            strike(grid, e, weapon.damage, toward * weapon.knockback, events);
         }
         events.push(if hit_any {
             Event::SwingHit {
@@ -649,6 +845,142 @@ impl Combat {
         } else {
             Event::SwingMissed
         });
+    }
+
+    /// Looses a shot of `kind` from the player along `forward`.
+    fn fire(
+        &mut self,
+        grid: &impl TileGrid,
+        kind: ShotKind,
+        player_pos: Vec2,
+        forward: Vec2,
+        events: &mut Vec<Event>,
+    ) {
+        let weapon = self.fighter.weapon;
+        let dir = forward.try_normalize().unwrap_or(Vec2::NEG_Y);
+        // Start a little ahead of the body, unless a wall is that close.
+        let ahead = player_pos + dir * MUZZLE;
+        let start = if line_of_sight(grid, player_pos, ahead) {
+            ahead
+        } else {
+            player_pos
+        };
+        self.shots.push(Shot {
+            kind,
+            pos: start,
+            prev_pos: start,
+            dir,
+            speed: weapon.shot_speed.max(0.1),
+            damage: weapon.damage,
+            knockback: weapon.knockback,
+            splash: weapon.splash.max(0.0),
+            left: weapon.shot_range.max(0.0),
+        });
+        events.push(Event::ShotFired { kind });
+    }
+
+    /// Flies every shot forward, landing those that meet an enemy, a wall or
+    /// a chest, or run out of range.
+    fn tick_shots(&mut self, grid: &impl TileGrid, dt: f32, events: &mut Vec<Event>) {
+        // Short steps, so a fast shot cannot skip through a thin target.
+        const STEP: f32 = 0.1;
+        let mut shots = std::mem::take(&mut self.shots);
+        shots.retain_mut(|shot| {
+            let mut budget = (shot.speed * dt).min(shot.left);
+            shot.left -= budget;
+            while budget > 0.0 {
+                let step = budget.min(STEP);
+                budget -= step;
+                let next = shot.pos + shot.dir * step;
+                let tile = tile_of(next);
+                let blocked = grid.blocks(tile.0, tile.1)
+                    || self
+                        .chests
+                        .iter()
+                        .any(|c| c.distance(next) <= CHEST_RADIUS + SHOT_RADIUS);
+                if blocked {
+                    // It stops where it was, just short of the obstacle.
+                    self.burst(grid, shot, None, events);
+                    events.push(Event::ShotSpent {
+                        kind: shot.kind,
+                        pos: shot.pos,
+                    });
+                    return false;
+                }
+                shot.pos = next;
+                let struck = self
+                    .enemies
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, e)| e.is_alive())
+                    .map(|(i, e)| (i, e.pos.distance(next) - e.stats.radius))
+                    .filter(|&(_, gap)| gap <= SHOT_RADIUS)
+                    .min_by(|a, b| a.1.total_cmp(&b.1))
+                    .map(|(i, _)| i);
+                if let Some(i) = struck {
+                    strike(
+                        grid,
+                        &mut self.enemies[i],
+                        shot.damage,
+                        shot.dir * shot.knockback,
+                        events,
+                    );
+                    self.burst(grid, shot, Some(i), events);
+                    events.push(Event::ShotHit {
+                        kind: shot.kind,
+                        pos: shot.pos,
+                    });
+                    return false;
+                }
+            }
+            if shot.left <= 0.0 {
+                self.burst(grid, shot, None, events);
+                events.push(Event::ShotSpent {
+                    kind: shot.kind,
+                    pos: shot.pos,
+                });
+                return false;
+            }
+            true
+        });
+        // Anything fired while these were flying (nothing today) is kept.
+        shots.append(&mut self.shots);
+        self.shots = shots;
+    }
+
+    /// A blast where `shot` landed: every enemy in its splash radius and in
+    /// plain sight of the landing point, other than the one it struck
+    /// directly, takes a share of its damage.
+    fn burst(
+        &mut self,
+        grid: &impl TileGrid,
+        shot: &Shot,
+        direct: Option<usize>,
+        events: &mut Vec<Event>,
+    ) {
+        if shot.splash <= 0.0 {
+            return;
+        }
+        for (i, e) in self.enemies.iter_mut().enumerate() {
+            if Some(i) == direct || !e.is_alive() {
+                continue;
+            }
+            let offset = e.pos - shot.pos;
+            if offset.length() - e.stats.radius > shot.splash {
+                continue;
+            }
+            if !line_of_sight(grid, shot.pos, e.pos) {
+                continue;
+            }
+            let away = offset.try_normalize().unwrap_or(shot.dir);
+            strike(
+                grid,
+                e,
+                shot.damage * SPLASH_SHARE,
+                away * shot.knockback,
+                events,
+            );
+        }
     }
 
     fn tick_enemies(
@@ -1246,5 +1578,353 @@ mod tests {
         // A zero facing still swings, straight north.
         c.tick(&g, &mut player, Vec2::ZERO, true, DT, &mut events);
         assert!(events.contains(&Event::SwingStarted));
+    }
+
+    // ----- ranged and magic -------------------------------------------------
+
+    fn long_hall() -> AsciiGrid {
+        AsciiGrid::new(&[
+            "#####", "#...#", "#...#", "#...#", "#...#", "#...#", "#...#", "#...#", "#...#",
+            "#...#", "#...#", "#####",
+        ])
+    }
+
+    /// An enemy that stands still and soaks up damage.
+    fn dummy(pos: Vec2) -> Enemy {
+        let mut e = Enemy::new(EnemyKind::Skeleton, false, 1, pos);
+        e.mind = Mind::Recovering { t: -1000.0 };
+        e.health = 1000.0;
+        e
+    }
+
+    fn armed(kind: WeaponKind, damage: f32) -> Combat {
+        let mut c = Combat::new();
+        c.fighter.weapon = Weapon::of(kind, damage);
+        c
+    }
+
+    /// Presses attack just long enough to start one attack, then lets go and
+    /// runs on for `seconds` in all.
+    fn one_attack(
+        c: &mut Combat,
+        grid: &AsciiGrid,
+        player: &mut Vec2,
+        forward: Vec2,
+        seconds: f32,
+    ) -> Vec<Event> {
+        let mut events = run(c, grid, player, forward, true, DT);
+        events.extend(run(c, grid, player, forward, false, seconds - DT));
+        events
+    }
+
+    #[test]
+    fn weapon_kinds_attack_the_way_their_items_say() {
+        use crate::items::AttackKind;
+        let kinds = [
+            WeaponKind::Sword,
+            WeaponKind::Axe,
+            WeaponKind::Mace,
+            WeaponKind::Greataxe,
+            WeaponKind::Bow,
+            WeaponKind::Staff,
+            WeaponKind::Wand,
+        ];
+        for kind in kinds {
+            let w = Weapon::of(kind, 10.0);
+            assert_eq!(w.damage, 10.0);
+            assert!(w.windup > 0.0 && w.recover > 0.0);
+            let expected = match kind.attack() {
+                AttackKind::Melee => Attack::Melee,
+                AttackKind::Ranged => Attack::Ranged,
+                AttackKind::Magic => Attack::Magic,
+            };
+            assert_eq!(w.attack, expected, "{kind:?}");
+            match w.attack {
+                Attack::Melee => {
+                    assert!(w.reach > 0.5 && w.half_arc > 0.3);
+                    assert_eq!(w.mana_cost, 0.0);
+                }
+                Attack::Ranged => {
+                    assert!(w.shot_speed > 0.0 && w.shot_range > 0.0);
+                    assert_eq!((w.mana_cost, w.splash), (0.0, 0.0));
+                }
+                Attack::Magic => {
+                    assert!(w.shot_speed > 0.0 && w.shot_range > 0.0 && w.mana_cost > 0.0);
+                }
+            }
+        }
+        assert_eq!(Weapon::of(WeaponKind::Sword, SWORD.damage), SWORD);
+        // The two-hander out-reaches and out-waits the one-handers.
+        let great = Weapon::of(WeaponKind::Greataxe, 1.0);
+        assert!(great.reach > SWORD.reach && great.windup > SWORD.windup);
+        // The staff bursts; the wand is the quick, cheap one.
+        let (staff, wand) = (
+            Weapon::of(WeaponKind::Staff, 1.0),
+            Weapon::of(WeaponKind::Wand, 1.0),
+        );
+        assert!(staff.splash > 0.0 && wand.splash == 0.0);
+        assert!(wand.mana_cost < staff.mana_cost && wand.windup < staff.windup);
+        assert!(FISTS.damage < SWORD.damage && FISTS.attack == Attack::Melee);
+    }
+
+    #[test]
+    fn an_arrow_flies_down_the_hall_and_strikes() {
+        let g = long_hall();
+        let mut c = armed(WeaponKind::Bow, 9.0);
+        c.enemies.push(dummy(Vec2::new(2.5, 2.5)));
+        let mut player = Vec2::new(2.5, 9.5);
+        let bow = c.fighter.weapon;
+
+        // Nothing leaves the bow until the draw is done.
+        let events = run(&mut c, &g, &mut player, NORTH, true, bow.windup - 0.05);
+        assert_eq!(count(&events, |e| matches!(e, Event::ShotFired { .. })), 0);
+        assert!(c.shots.is_empty());
+
+        // Then one arrow is in the air, heading north from just ahead of the player.
+        let events = run(&mut c, &g, &mut player, NORTH, false, 0.1);
+        assert_eq!(
+            count(&events, |e| *e
+                == Event::ShotFired {
+                    kind: ShotKind::Arrow
+                }),
+            1
+        );
+        assert_eq!(c.shots.len(), 1);
+        let shot = c.shots[0];
+        assert_eq!(shot.dir, NORTH);
+        assert!(shot.pos.y < 9.5 && (shot.pos.x - 2.5).abs() < 1e-4);
+        assert_eq!(c.enemies[0].health, 1000.0);
+
+        // It crosses the hall and lands on the dummy, once.
+        let events = run(&mut c, &g, &mut player, NORTH, false, 1.0);
+        let hits: Vec<_> = events
+            .iter()
+            .filter_map(|e| match e {
+                Event::ShotHit { kind, pos } => Some((*kind, *pos)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].0, ShotKind::Arrow);
+        assert!(hits[0].1.distance(Vec2::new(2.5, 2.5)) < 0.5);
+        assert_eq!(c.enemies[0].health, 1000.0 - 9.0);
+        assert!(c.shots.is_empty());
+        assert_eq!(count(&events, |e| matches!(e, Event::ShotSpent { .. })), 0);
+    }
+
+    #[test]
+    fn a_shot_stops_at_a_wall_and_never_passes_through() {
+        // The target stands in the next room, straight ahead through a wall.
+        let g = AsciiGrid::new(&[
+            "#####", "#...#", "#...#", "#####", "#...#", "#...#", "#...#", "#####",
+        ]);
+        let mut c = armed(WeaponKind::Bow, 9.0);
+        c.fighter.weapon.shot_speed = 60.0;
+        c.enemies.push(dummy(Vec2::new(2.5, 2.0)));
+        let mut player = Vec2::new(2.5, 6.0);
+        let events = one_attack(&mut c, &g, &mut player, NORTH, 1.5);
+        assert_eq!(count(&events, |e| matches!(e, Event::ShotFired { .. })), 1);
+        assert_eq!(count(&events, |e| matches!(e, Event::ShotHit { .. })), 0);
+        let spent: Vec<Vec2> = events
+            .iter()
+            .filter_map(|e| match e {
+                Event::ShotSpent { pos, .. } => Some(*pos),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(spent.len(), 1);
+        // It stopped on the near side of the wall (the wall is row 3).
+        assert!(spent[0].y >= 4.0 && spent[0].y < 4.2, "{}", spent[0]);
+        assert_eq!(c.enemies[0].health, 1000.0);
+        assert!(c.shots.is_empty());
+    }
+
+    #[test]
+    fn a_shot_runs_out_of_range() {
+        let g = long_hall();
+        let mut c = armed(WeaponKind::Bow, 9.0);
+        c.fighter.weapon.shot_range = 3.0;
+        let mut player = Vec2::new(2.5, 10.0);
+        let events = one_attack(&mut c, &g, &mut player, NORTH, 2.0);
+        let spent: Vec<Vec2> = events
+            .iter()
+            .filter_map(|e| match e {
+                Event::ShotSpent { pos, .. } => Some(*pos),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(spent.len(), 1);
+        let flown = 10.0 - spent[0].y;
+        assert!((flown - (3.0 + MUZZLE)).abs() < 0.05, "flew {flown}");
+        assert!(c.shots.is_empty());
+    }
+
+    #[test]
+    fn a_fast_shot_does_not_skip_through_its_target() {
+        let g = long_hall();
+        let mut c = armed(WeaponKind::Bow, 9.0);
+        c.fighter.weapon.shot_speed = 500.0;
+        c.enemies.push(dummy(Vec2::new(2.5, 5.0)));
+        let mut player = Vec2::new(2.5, 10.0);
+        let events = one_attack(&mut c, &g, &mut player, NORTH, 1.0);
+        assert_eq!(count(&events, |e| matches!(e, Event::ShotHit { .. })), 1);
+        assert_eq!(c.enemies[0].health, 1000.0 - 9.0);
+    }
+
+    #[test]
+    fn a_shot_hits_only_what_is_in_its_path() {
+        let g = long_hall();
+        let mut c = armed(WeaponKind::Bow, 9.0);
+        // One to the side of the line of fire, one further along it.
+        c.enemies.push(dummy(Vec2::new(1.4, 6.0)));
+        c.enemies.push(dummy(Vec2::new(2.5, 3.0)));
+        let mut player = Vec2::new(2.5, 10.0);
+        one_attack(&mut c, &g, &mut player, NORTH, 1.5);
+        assert_eq!(c.enemies[0].health, 1000.0);
+        assert_eq!(c.enemies[1].health, 1000.0 - 9.0);
+    }
+
+    #[test]
+    fn a_chest_stops_a_shot() {
+        let g = long_hall();
+        let mut c = armed(WeaponKind::Bow, 9.0);
+        c.chests.push(Vec2::new(2.5, 6.5));
+        c.chest_tiles.push((2, 6));
+        c.enemies.push(dummy(Vec2::new(2.5, 3.0)));
+        let mut player = Vec2::new(2.5, 10.0);
+        let events = one_attack(&mut c, &g, &mut player, NORTH, 1.5);
+        assert_eq!(count(&events, |e| matches!(e, Event::ShotSpent { .. })), 1);
+        assert_eq!(c.enemies[0].health, 1000.0);
+    }
+
+    #[test]
+    fn a_shot_loosed_against_a_wall_goes_nowhere() {
+        let g = long_hall();
+        let mut c = armed(WeaponKind::Bow, 9.0);
+        // Nose to the north wall.
+        let mut player = Vec2::new(2.5, 1.0 + player::RADIUS);
+        let events = one_attack(&mut c, &g, &mut player, NORTH, 1.0);
+        assert_eq!(count(&events, |e| matches!(e, Event::ShotFired { .. })), 1);
+        let spent: Vec<Vec2> = events
+            .iter()
+            .filter_map(|e| match e {
+                Event::ShotSpent { pos, .. } => Some(*pos),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(spent.len(), 1);
+        assert!(spent[0].y >= 1.0, "ended inside the wall at {}", spent[0]);
+    }
+
+    #[test]
+    fn casting_costs_mana_and_an_empty_pool_fizzles() {
+        let g = long_hall();
+        let mut c = armed(WeaponKind::Wand, 5.0);
+        let wand = c.fighter.weapon;
+        c.fighter.max_mana = 10.0;
+        c.fighter.mana = 10.0;
+        let mut player = Vec2::new(2.5, 10.0);
+
+        // Hold the button: it casts while the mana lasts, then fizzles.
+        let events = run(&mut c, &g, &mut player, NORTH, true, 1.6);
+        let fired = count(&events, |e| {
+            *e == Event::ShotFired {
+                kind: ShotKind::Bolt,
+            }
+        });
+        let fizzled = count(&events, |e| *e == Event::OutOfMana);
+        // 10 mana and a trickle of regeneration pay for two or three casts at 4.
+        assert!((2..=3).contains(&fired), "{fired} casts");
+        assert!(fizzled >= 1);
+        assert!(c.fighter.mana < wand.mana_cost);
+        assert!(c.fighter.mana >= 0.0);
+
+        // Resting brings it back, never past full.
+        run(&mut c, &g, &mut player, NORTH, false, 10.0);
+        assert_eq!(c.fighter.mana, 10.0);
+
+        // Weapons that are not magic spend none.
+        let mut bow = armed(WeaponKind::Bow, 5.0);
+        bow.fighter.mana = 0.0;
+        let events = run(&mut bow, &g, &mut player, NORTH, true, 1.0);
+        assert!(count(&events, |e| matches!(e, Event::ShotFired { .. })) >= 1);
+        assert_eq!(count(&events, |e| *e == Event::OutOfMana), 0);
+    }
+
+    #[test]
+    fn a_staff_bolt_bursts_among_a_pack_but_not_through_walls() {
+        // A hall with a side chamber walled off on the right.
+        let g = AsciiGrid::new(&[
+            "#######", "#...#.#", "#...#.#", "#...#.#", "#...#.#", "#...#.#", "#...#.#", "#######",
+        ]);
+        let mut c = armed(WeaponKind::Staff, 20.0);
+        let staff = c.fighter.weapon;
+        assert!(staff.splash >= 1.0);
+        c.fighter.mana = 100.0;
+        c.fighter.max_mana = 100.0;
+        c.enemies.push(dummy(Vec2::new(2.5, 2.5))); // struck directly
+        c.enemies.push(dummy(Vec2::new(1.6, 2.4))); // beside it
+        c.enemies.push(dummy(Vec2::new(3.3, 2.2))); // beside it
+        c.enemies.push(dummy(Vec2::new(1.5, 5.5))); // well away
+        c.enemies.push(dummy(Vec2::new(5.5, 2.6))); // close, but behind the wall
+        let mut player = Vec2::new(2.5, 6.5);
+        let events = one_attack(&mut c, &g, &mut player, NORTH, 1.5);
+        assert_eq!(count(&events, |e| matches!(e, Event::ShotHit { .. })), 1);
+        // One cast was paid for; a little has trickled back since.
+        assert!(c.fighter.mana < 100.0 && c.fighter.mana > 100.0 - staff.mana_cost);
+        let lost: Vec<f32> = c.enemies.iter().map(|e| 1000.0 - e.health).collect();
+        assert_eq!(lost[0], 20.0);
+        assert_eq!(lost[1], 20.0 * SPLASH_SHARE);
+        assert_eq!(lost[2], 20.0 * SPLASH_SHARE);
+        assert_eq!(lost[3], 0.0);
+        assert_eq!(lost[4], 0.0);
+    }
+
+    #[test]
+    fn a_bolt_bursts_where_it_meets_a_wall() {
+        let g = long_hall();
+        let mut c = armed(WeaponKind::Staff, 20.0);
+        c.fighter.mana = 100.0;
+        c.fighter.max_mana = 100.0;
+        // Standing by the far wall, out of the bolt's direct path.
+        c.enemies.push(dummy(Vec2::new(1.5, 1.5)));
+        let mut player = Vec2::new(2.6, 10.0);
+        let events = one_attack(&mut c, &g, &mut player, NORTH, 2.5);
+        assert_eq!(count(&events, |e| matches!(e, Event::ShotSpent { .. })), 1);
+        assert_eq!(c.enemies[0].health, 1000.0 - 20.0 * SPLASH_SHARE);
+    }
+
+    #[test]
+    fn shots_kill_wake_and_are_cleared_with_the_floor() {
+        let g = long_hall();
+        let mut c = armed(WeaponKind::Bow, 50.0);
+        c.enemies.push(Enemy::new(
+            EnemyKind::Skeleton,
+            false,
+            1,
+            Vec2::new(2.5, 2.5),
+        ));
+        // Facing away at the far end, it has not noticed the player...
+        let mut player = Vec2::new(2.5, 10.4);
+        c.enemies[0].stats.notice = 1.0;
+        let events = one_attack(&mut c, &g, &mut player, NORTH, 1.2);
+        // ...and one arrow is enough.
+        assert_eq!(count(&events, |e| matches!(e, Event::EnemyDied { .. })), 1);
+
+        // A wounded sleeper wakes.
+        let mut c = armed(WeaponKind::Bow, 5.0);
+        let mut sleeper = Enemy::new(EnemyKind::Skeleton, false, 1, Vec2::new(2.5, 2.5));
+        sleeper.stats.notice = 1.0;
+        c.enemies.push(sleeper);
+        one_attack(&mut c, &g, &mut player, NORTH, 0.9);
+        assert_ne!(c.enemies[0].mind, Mind::Idle);
+
+        // Shots in flight do not follow the player to the next floor.
+        let mut c = armed(WeaponKind::Bow, 5.0);
+        run(&mut c, &g, &mut player, NORTH, true, 0.45);
+        assert_eq!(c.shots.len(), 1);
+        let floor = dungeon::generate(1, &dungeon::GenParams::default());
+        c.populate(&floor, 1);
+        assert!(c.shots.is_empty());
     }
 }

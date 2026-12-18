@@ -55,7 +55,14 @@ fn run(opts: &Options) -> Result<()> {
     if let Some(name) = &opts.model {
         return model_screenshot(name, opts);
     }
-    let mut world = World::new(Run::at_depth(opts.seed, opts.depth));
+    let class = match opts.class.as_deref() {
+        None => items::Class::Barbarian,
+        Some(name) => items::Class::ALL
+            .into_iter()
+            .find(|c| c.name().eq_ignore_ascii_case(name))
+            .with_context(|| format!("--class: {name:?} is not barbarian, ranger or mage"))?,
+    };
+    let mut world = World::with_class(Run::at_depth(opts.seed, opts.depth), class);
     if opts.reveal {
         for (x, y) in world.floor.secret_doors() {
             world.floor.reveal_secret_door(x, y);
@@ -90,6 +97,16 @@ fn run(opts: &Options) -> Result<()> {
                         t: t - weapon.windup,
                     }
                 };
+            }
+            if let Some(seconds) = opts.attack {
+                let mut input = engine::InputState::default();
+                input.key(engine::KeyCode::Space, true);
+                let dt = 1.0 / 60.0;
+                for _ in 0..(seconds.clamp(0.0, 60.0) / dt).round() as u32 {
+                    world.tick(&input, dt);
+                    input.end_tick();
+                }
+                world.sync_floor(&gpu, &mut renderer);
             }
             world.inventory_open = opts.inventory;
             let mut scene = engine::Scene::new();

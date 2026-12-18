@@ -10,9 +10,46 @@ use engine::{
 };
 
 use crate::{
-    combat::{Combat, DEATH_TIME, Enemy, EnemyKind, Fighter, HURT_TIME, Mind},
+    combat::{
+        Attack, Combat, DEATH_TIME, Enemy, EnemyKind, Fighter, HURT_TIME, Mind, Shot, ShotKind,
+        Swing,
+    },
+    items::WeaponKind,
     models::{self, Model},
 };
+
+/// Height above the floor at which shots fly: about hand height.
+pub const SHOT_HEIGHT: f32 = 0.5;
+/// A bolt's own colour, far brighter than anything lit.
+const BOLT_GLOW: Vec3 = Vec3::new(1.2, 2.2, 6.0);
+/// The light a flying bolt throws on the walls around it.
+const BOLT_LIGHT: Vec3 = Vec3::new(0.35, 0.6, 1.6);
+const BOLT_LIGHT_RADIUS: f32 = 4.5;
+/// Seconds a burst of light lingers where a bolt landed.
+pub const FLASH_TIME: f32 = 0.22;
+
+// Stand-ins until the weapon and projectile models land.
+const AXE: Model = Model::Sword;
+const MACE: Model = Model::Sword;
+const GREATAXE: Model = Model::Sword;
+const BOW: Model = Model::Sword;
+const STAFF: Model = Model::Sword;
+const WAND: Model = Model::Sword;
+const ARROW: Model = Model::Sword;
+const BOLT: Model = Model::Sword;
+
+/// The model held for a weapon kind.
+pub fn held_model(kind: WeaponKind) -> Model {
+    match kind {
+        WeaponKind::Sword => Model::Sword,
+        WeaponKind::Axe => AXE,
+        WeaponKind::Mace => MACE,
+        WeaponKind::Greataxe => GREATAXE,
+        WeaponKind::Bow => BOW,
+        WeaponKind::Staff => STAFF,
+        WeaponKind::Wand => WAND,
+    }
+}
 
 /// How much bigger an elite stands than its ordinary kind.
 const ELITE_SCALE: f32 = 1.15;
@@ -127,13 +164,7 @@ pub fn enemy_pose(enemy: &Enemy, alpha: f32, time: f32) -> (Mat4, Vec3) {
 pub fn sword_pose(swing: Option<f32>, time: f32, moving: bool) -> Mat4 {
     // The sword model stands upright: grip at the origin, blade along +Y,
     // flats facing +-X.
-    let sway_rate = if moving { 9.0 } else { 1.6 };
-    let sway_size = if moving { 0.012 } else { 0.004 };
-    let sway = Vec3::new(
-        (time * sway_rate * 0.5).sin() * sway_size,
-        (time * sway_rate).sin().abs() * sway_size,
-        0.0,
-    );
+    let sway = sway(time, moving);
     // At rest: low on the right, tip tilted forward and a little inward.
     let rest_pos = Vec3::new(0.26, -0.27, -0.52);
     let (rest_pitch, rest_roll, rest_yaw) = (-0.55, 0.22, 0.0);
@@ -174,11 +205,115 @@ pub fn sword_pose(swing: Option<f32>, time: f32, moving: bool) -> Mat4 {
         * Mat4::from_rotation_x(pitch)
 }
 
-/// Adds everything that moves to `scene`.
+/// How far through the windup the attack is (0 to 1) and how far through
+/// the recovery after it (0 to 1). Both 0 at rest.
+fn attack_phases(fighter: &Fighter) -> (f32, f32) {
+    let w = fighter.weapon;
+    match fighter.swing {
+        Swing::Ready => (0.0, 0.0),
+        Swing::WindingUp { t } => ((t / w.windup.max(1e-3)).clamp(0.0, 1.0), 0.0),
+        Swing::Recovering { t } => (1.0, (t / w.recover.max(1e-3)).clamp(0.0, 1.0)),
+    }
+}
+
+/// The idle sway of anything held, in view space.
+fn sway(time: f32, moving: bool) -> Vec3 {
+    let rate = if moving { 9.0 } else { 1.6 };
+    let size = if moving { 0.012 } else { 0.004 };
+    Vec3::new(
+        (time * rate * 0.5).sin() * size,
+        (time * rate).sin().abs() * size,
+        0.0,
+    )
+}
+
+/// A swung weapon's transform in view space. The swing's three beats are
+/// timed so the cut crosses the middle of the view as the blow lands,
+/// however long this weapon's windup is.
+pub fn melee_pose(fighter: &Fighter, time: f32, moving: bool) -> Mat4 {
+    let (windup, recover) = attack_phases(fighter);
+    let swing = match fighter.swing {
+        Swing::Ready => None,
+        Swing::WindingUp { .. } => Some(0.36 * windup),
+        Swing::Recovering { .. } => Some(0.36 + 0.64 * recover),
+    };
+    sword_pose(swing, time, moving)
+}
+
+/// A bow's transform in view space: canted, raised and steadied as it is
+/// drawn, kicking a little on release.
+pub fn bow_pose(fighter: &Fighter, time: f32, moving: bool) -> Mat4 {
+    let (windup, recover) = attack_phases(fighter);
+    let drawn = if recover > 0.0 {
+        1.0 - smooth(recover)
+    } else {
+        smooth(windup)
+    };
+    let rest = Vec3::new(0.21, -0.2, -0.52);
+    let aimed = Vec3::new(0.12, -0.1, -0.46);
+    let kick = if recover > 0.0 && recover < 0.3 {
+        Vec3::new(0.0, 0.0, -0.03) * (1.0 - recover / 0.3)
+    } else {
+        Vec3::ZERO
+    };
+    let pos = rest.lerp(aimed, drawn) + kick + sway(time, moving) * (1.0 - drawn);
+    // Cant the top of the bow out to the right, less so when aiming.
+    Mat4::from_translation(pos) * Mat4::from_rotation_z(-0.4 + 0.22 * drawn)
+}
+
+/// A staff's or wand's transform in view space: held upright at the side,
+/// thrust forward as the spell leaves.
+pub fn caster_pose(kind: WeaponKind, fighter: &Fighter, time: f32, moving: bool) -> Mat4 {
+    let (windup, recover) = attack_phases(fighter);
+    let thrust = if recover > 0.0 {
+        1.0 - smooth(recover)
+    } else {
+        smooth(windup)
+    };
+    let (rest, cast, rest_pitch, cast_pitch) = if kind == WeaponKind::Staff {
+        // Long, gripped low: sits lower so its head is in view.
+        (
+            Vec3::new(0.27, -0.42, -0.55),
+            Vec3::new(0.2, -0.34, -0.7),
+            -0.22,
+            -0.7,
+        )
+    } else {
+        (
+            Vec3::new(0.24, -0.24, -0.46),
+            Vec3::new(0.17, -0.16, -0.58),
+            -0.45,
+            -1.15,
+        )
+    };
+    let pos = rest.lerp(cast, thrust) + sway(time, moving);
+    let pitch = rest_pitch + (cast_pitch - rest_pitch) * thrust;
+    Mat4::from_translation(pos) * Mat4::from_rotation_z(0.12) * Mat4::from_rotation_x(pitch)
+}
+
+/// A shot's transform in the world, `alpha` of the way through its last tick.
+pub fn shot_pose(shot: &Shot, alpha: f32, time: f32) -> Mat4 {
+    let p = shot.prev_pos.lerp(shot.pos, alpha.clamp(0.0, 1.0));
+    let yaw = shot.dir.x.atan2(-shot.dir.y);
+    let base =
+        Mat4::from_translation(Vec3::new(p.x, SHOT_HEIGHT, p.y)) * Mat4::from_rotation_y(-yaw);
+    match shot.kind {
+        ShotKind::Arrow => base,
+        // Bolts tumble about their line of flight.
+        ShotKind::Bolt => base * Mat4::from_rotation_z(time * 9.0),
+    }
+}
+
+/// Adds everything that moves to `scene`. `held` is the kind of weapon in
+/// the player's hand, if any; `flashes` are the places bolts have just
+/// landed, each with how long ago in seconds.
+#[allow(clippy::too_many_arguments)]
 pub fn draw(
     scene: &mut Scene,
     models: &ModelSet,
     combat: &Combat,
+    held: Option<WeaponKind>,
+    flashes: &[(Vec2, f32)],
     alpha: f32,
     time: f32,
     player_moving: bool,
@@ -193,26 +328,62 @@ pub fn draw(
         let turn = ((chest.x * 3.0 + chest.y * 5.0) as i32).rem_euclid(4) as f32 * (PI / 2.0);
         scene.draw(models.id(Model::Chest), standing(chest, turn), Vec3::ONE);
     }
-    draw_held(scene, models, &combat.fighter, time, player_moving);
+    for shot in &combat.shots {
+        let transform = shot_pose(shot, alpha, time);
+        match shot.kind {
+            ShotKind::Arrow => scene.draw(models.id(ARROW), transform, Vec3::ONE),
+            ShotKind::Bolt => {
+                scene.draw_glow(models.id(BOLT), transform, BOLT_GLOW);
+                scene.light(
+                    transform.transform_point3(Vec3::ZERO),
+                    BOLT_LIGHT,
+                    BOLT_LIGHT_RADIUS,
+                );
+            }
+        }
+    }
+    for &(pos, age) in flashes {
+        let fade = 1.0 - (age / FLASH_TIME).clamp(0.0, 1.0);
+        if fade > 0.0 {
+            scene.light(
+                Vec3::new(pos.x, SHOT_HEIGHT, pos.y),
+                BOLT_LIGHT * 3.0 * fade,
+                BOLT_LIGHT_RADIUS * 1.3,
+            );
+        }
+    }
+    draw_held(scene, models, &combat.fighter, held, time, player_moving);
 }
 
-/// Adds the player's held weapon, unless they are dead.
+/// Adds the player's held weapon, unless they are dead or bare-handed.
 pub fn draw_held(
     scene: &mut Scene,
     models: &ModelSet,
     fighter: &Fighter,
+    held: Option<WeaponKind>,
     time: f32,
     player_moving: bool,
 ) {
+    let Some(kind) = held else { return };
     if fighter.is_dead() {
         return;
     }
     let tint = Vec3::ONE.lerp(HURT_TINT, (fighter.hurt / HURT_TIME).clamp(0.0, 1.0) * 0.5);
-    scene.draw_held(
-        models.id(Model::Sword),
-        sword_pose(fighter.swing_progress(), time, player_moving),
-        tint,
-    );
+    let pose = match fighter.weapon.attack {
+        Attack::Melee => melee_pose(fighter, time, player_moving),
+        Attack::Ranged => bow_pose(fighter, time, player_moving),
+        Attack::Magic => caster_pose(kind, fighter, time, player_moving),
+    };
+    scene.draw_held(models.id(held_model(kind)), pose, tint);
+
+    // An arrow on the string while the bow is being drawn.
+    if fighter.weapon.attack == Attack::Ranged
+        && let Swing::WindingUp { .. } = fighter.swing
+    {
+        let (windup, _) = attack_phases(fighter);
+        let nocked = Mat4::from_translation(Vec3::new(0.0, 0.0, 0.02 + 0.14 * smooth(windup)));
+        scene.draw_held(models.id(ARROW), pose * nocked, tint);
+    }
 }
 
 #[cfg(test)]
@@ -320,6 +491,107 @@ mod tests {
         let rest = sword_pose(f.swing_progress(), 0.0, false);
         f.swing = Swing::Recovering { t: 0.0 };
         assert_ne!(sword_pose(f.swing_progress(), 0.0, false), rest);
+    }
+
+    fn fighter_with(kind: WeaponKind, swing: Swing) -> Fighter {
+        Fighter {
+            weapon: crate::combat::Weapon::of(kind, 5.0),
+            swing,
+            ..Fighter::default()
+        }
+    }
+
+    #[test]
+    fn a_melee_blow_lands_mid_cut_whatever_the_weapon() {
+        for kind in [WeaponKind::Sword, WeaponKind::Mace, WeaponKind::Greataxe] {
+            let w = crate::combat::Weapon::of(kind, 5.0);
+            let tip = |swing| {
+                at(
+                    melee_pose(&fighter_with(kind, swing), 0.0, false),
+                    Vec3::Y * 0.5,
+                )
+            };
+            let rest = tip(Swing::Ready);
+            let landing = tip(Swing::WindingUp { t: w.windup });
+            let after = tip(Swing::Recovering { t: 0.0 });
+            // As the blow lands the blade is crossing in front, left of rest.
+            assert!(landing.x < rest.x - 0.15, "{kind:?}: {landing} vs {rest}");
+            assert!((landing - after).length() < 1e-3);
+            let done = tip(Swing::Recovering { t: w.recover });
+            assert!((done - rest).length() < 1e-3);
+        }
+    }
+
+    #[test]
+    fn the_bow_comes_up_as_it_is_drawn_and_settles_after() {
+        let bow = crate::combat::Weapon::of(WeaponKind::Bow, 5.0);
+        let grip = |swing| {
+            at(
+                bow_pose(&fighter_with(WeaponKind::Bow, swing), 0.0, false),
+                Vec3::ZERO,
+            )
+        };
+        let rest = grip(Swing::Ready);
+        let drawn = grip(Swing::WindingUp { t: bow.windup });
+        assert!(drawn.y > rest.y && drawn.x < rest.x, "{drawn} vs {rest}");
+        assert!(rest.z < -0.3 && drawn.z < -0.3);
+        let settled = grip(Swing::Recovering { t: bow.recover });
+        assert!((settled - rest).length() < 1e-3);
+    }
+
+    #[test]
+    fn casters_thrust_forward_on_the_cast() {
+        for kind in [WeaponKind::Staff, WeaponKind::Wand] {
+            let w = crate::combat::Weapon::of(kind, 5.0);
+            let grip = |swing| {
+                at(
+                    caster_pose(kind, &fighter_with(kind, swing), 0.0, false),
+                    Vec3::ZERO,
+                )
+            };
+            let tip = |swing| {
+                at(
+                    caster_pose(kind, &fighter_with(kind, swing), 0.0, false),
+                    Vec3::Y * 0.3,
+                )
+            };
+            let (rest, cast) = (grip(Swing::Ready), grip(Swing::WindingUp { t: w.windup }));
+            assert!(cast.z < rest.z - 0.08, "{kind:?} did not thrust");
+            // The head tips further forward too.
+            assert!(
+                tip(Swing::WindingUp { t: w.windup }).z - cast.z < tip(Swing::Ready).z - rest.z
+            );
+            let back = grip(Swing::Recovering { t: w.recover });
+            assert!((back - rest).length() < 1e-3);
+        }
+    }
+
+    #[test]
+    fn shots_point_where_they_fly() {
+        let shot = |dir: Vec2| Shot {
+            kind: ShotKind::Arrow,
+            pos: Vec2::new(4.0, 6.0),
+            prev_pos: Vec2::new(4.0, 6.0) - dir,
+            dir,
+            speed: 10.0,
+            damage: 1.0,
+            knockback: 0.0,
+            splash: 0.0,
+            left: 5.0,
+        };
+        for dir in [Vec2::NEG_Y, Vec2::X, Vec2::Y, Vec2::new(0.6, -0.8)] {
+            let m = shot_pose(&shot(dir), 1.0, 0.0);
+            // Models point along -Z; in the world that must be the flight direction.
+            let nose = m.transform_vector3(Vec3::NEG_Z);
+            assert!((nose - Vec3::new(dir.x, 0.0, dir.y)).length() < 1e-5);
+            assert_eq!(at(m, Vec3::ZERO), Vec3::new(4.0, SHOT_HEIGHT, 6.0));
+            // Halfway through the tick it is halfway along.
+            let mid = at(shot_pose(&shot(dir), 0.5, 0.0), Vec3::ZERO);
+            assert!(
+                (mid - Vec3::new(4.0 - dir.x * 0.5, SHOT_HEIGHT, 6.0 - dir.y * 0.5)).length()
+                    < 1e-5
+            );
+        }
     }
 
     #[test]

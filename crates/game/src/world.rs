@@ -10,7 +10,7 @@ use engine::{
 
 use crate::{
     actors::{self, ModelSet},
-    combat::{Combat, Event},
+    combat::{self, Combat, Event, ShotKind},
     floor_mesh, interact,
     inventory_ui::{self, InventoryScreen, ScreenInput},
     items::{self, Character},
@@ -44,6 +44,10 @@ const HUD_DIM: Color = Color::rgb8(150, 140, 120);
 const HUD_BOSS: Color = Color::rgb8(214, 72, 52);
 const HEALTH_FILL: Color = Color::rgb8(150, 22, 22);
 const HEALTH_BACK: Color = Color::rgb8(28, 10, 10);
+const MANA_FILL: Color = Color::rgb8(40, 80, 190);
+const MANA_BACK: Color = Color::rgb8(8, 12, 34);
+/// Seconds the mana bar flashes after a cast fizzles.
+const FIZZLE_TIME: f32 = 0.4;
 
 /// What the game is doing between ticks.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -95,17 +99,27 @@ pub struct World {
     screen: InventoryScreen,
     /// Whether that screen is up. The dungeon stands still while it is.
     pub inventory_open: bool,
+    /// Where bolts have just landed, and how many seconds ago.
+    flashes: Vec<(Vec2, f32)>,
+    /// Seconds left of the mana bar's out-of-mana flash.
+    fizzle: f32,
 }
 
 impl World {
     /// Starts on the floor `run` has reached, at its entrance.
+    #[cfg(test)]
     pub fn new(run: Run) -> Self {
+        Self::with_class(run, items::Class::Barbarian)
+    }
+
+    /// As [`World::new`], playing `class`.
+    pub fn with_class(run: Run, class: items::Class) -> Self {
         let floor = run.generate_floor();
         let player = Player::spawn(&floor, floor.entrance);
         let mut combat = Combat::new();
         combat.populate(&floor, run.seed);
         // A stand-in character with sample gear until class choice and loot exist.
-        let character = items::sample_character(items::Class::Barbarian, run.seed);
+        let character = items::sample_character(class, run.seed);
         let mut world = Self {
             run,
             floor,
@@ -121,21 +135,48 @@ impl World {
             character,
             screen: InventoryScreen::new(),
             inventory_open: false,
+            flashes: Vec::new(),
+            fizzle: 0.0,
         };
         world.apply_gear();
         world.combat.fighter.health = world.combat.fighter.max_health;
+        world.combat.fighter.mana = world.combat.fighter.max_mana;
         world
     }
 
+    /// The kind of weapon in the player's main hand, if any.
+    pub fn held(&self) -> Option<items::WeaponKind> {
+        match self
+            .character
+            .inventory
+            .equipped(items::Slot::MainHand)
+            .map(|item| item.kind)
+        {
+            Some(items::ItemKind::Weapon { kind, .. }) => Some(kind),
+            _ => None,
+        }
+    }
+
     /// Brings the player's fighting numbers in line with their character and
-    /// what they have equipped: maximum health from attributes, weapon damage
-    /// from the main hand (the middle of its range, until swings roll).
+    /// what they have equipped: maximum health and mana from attributes, and
+    /// the weapon (how it attacks from its kind, its damage from the middle
+    /// of the item's range, until hits roll) from the main hand.
     pub fn apply_gear(&mut self) {
+        let held = self.held();
         let fighter = &mut self.combat.fighter;
         fighter.max_health = self.character.max_health().max(1) as f32;
         fighter.health = fighter.health.min(fighter.max_health);
+        fighter.max_mana = self.character.max_mana() as f32;
+        fighter.mana = fighter.mana.min(fighter.max_mana);
         let (low, high) = self.character.inventory.damage();
-        fighter.weapon.damage = ((low + high) as f32 / 2.0).max(1.0);
+        let damage = ((low + high) as f32 / 2.0).max(1.0);
+        fighter.weapon = match held {
+            Some(kind) => combat::Weapon::of(kind, damage),
+            None => combat::Weapon {
+                damage,
+                ..combat::FISTS
+            },
+        };
     }
 
     /// One tick of the inventory screen. The dungeon is paused meanwhile.
@@ -145,6 +186,7 @@ impl World {
             e.prev_pos = e.pos;
         }
         self.character.health = self.combat.fighter.health.ceil().max(0.0) as u32;
+        self.character.mana = self.combat.fighter.mana.max(0.0) as u32;
         let outcome = self
             .screen
             .update(&mut self.character, &ScreenInput::from_input(input), dt);
@@ -168,6 +210,13 @@ impl World {
         renderer.clear_meshes();
         renderer.add_static_mesh(gpu, &floor_mesh::build(&self.floor));
         self.mesh_dirty = false;
+    }
+
+    /// Re-uploads the floor mesh if the floor changed since the last upload.
+    pub fn sync_floor(&mut self, gpu: &Gpu, renderer: &mut Renderer) {
+        if self.mesh_dirty {
+            self.upload_floor(gpu, renderer);
+        }
     }
 
     /// Whether the floor mesh on the GPU is out of date.
@@ -242,6 +291,11 @@ impl World {
 
     /// The player's own movement, then everything that fights.
     fn fight(&mut self, input: &InputState, dt: f32) {
+        self.fizzle = (self.fizzle - dt).max(0.0);
+        for flash in &mut self.flashes {
+            flash.1 += dt;
+        }
+        self.flashes.retain(|f| f.1 < actors::FLASH_TIME);
         self.player.step(&self.floor, read_intent(input), dt);
         let attack =
             input.mouse_held(MouseButton::Left) || ATTACK_KEYS.iter().any(|&k| input.is_held(k));
@@ -263,6 +317,15 @@ impl World {
             match event {
                 Event::EnemyDied { .. } => self.kills += 1,
                 Event::PlayerDied => self.phase = Phase::Dead { t: 0.0 },
+                Event::ShotHit {
+                    kind: ShotKind::Bolt,
+                    pos,
+                }
+                | Event::ShotSpent {
+                    kind: ShotKind::Bolt,
+                    pos,
+                } => self.flashes.push((*pos, 0.0)),
+                Event::OutOfMana => self.fizzle = FIZZLE_TIME,
                 _ => {}
             }
         }
@@ -273,7 +336,7 @@ impl World {
         let seed = Rng::for_floor(self.run.seed, self.run.depth, 0xDEAD).next_u64();
         let time = self.time;
         let models = self.models.take();
-        *self = World::new(Run::at_depth(seed, 1));
+        *self = World::with_class(Run::at_depth(seed, 1), self.character.class);
         self.time = time;
         self.models = models;
     }
@@ -390,7 +453,16 @@ impl World {
     pub fn draw_scene(&self, scene: &mut Scene, alpha: f32) {
         let Some(models) = &self.models else { return };
         let moving = self.player.pos.distance_squared(self.player.prev_pos) > 1e-8;
-        actors::draw(scene, models, &self.combat, alpha, self.time, moving);
+        actors::draw(
+            scene,
+            models,
+            &self.combat,
+            self.held(),
+            &self.flashes,
+            alpha,
+            self.time,
+            moving,
+        );
     }
 
     /// Draws the heads-up display.
@@ -430,6 +502,19 @@ impl World {
             fighter.max_health.ceil() as i64
         );
         ui.text_centered(bx + bar_w / 2.0, by + 4.0, 2, HUD_TEXT, &numbers);
+
+        // Mana, a thinner bar above it.
+        let (mx, mh) = (bx, 12.0);
+        let my = by - 8.0 - mh;
+        let mana = if fighter.max_mana > 0.0 {
+            (fighter.mana / fighter.max_mana).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        ui.rect(mx, my, bar_w, mh, MANA_BACK);
+        ui.rect(mx, my, bar_w * mana, mh, MANA_FILL);
+        let edge = if self.fizzle > 0.0 { HUD_BOSS } else { HUD_DIM };
+        ui.rect_outline(mx, my, bar_w, mh, 2.0, edge);
 
         // A red wash when hurt.
         let hurt = (fighter.hurt / crate::combat::HURT_TIME).clamp(0.0, 1.0);
@@ -527,9 +612,7 @@ impl engine::Game for World {
     }
 
     fn sync(&mut self, gpu: &Gpu, renderer: &mut Renderer) {
-        if self.mesh_dirty {
-            self.upload_floor(gpu, renderer);
-        }
+        self.sync_floor(gpu, renderer);
     }
 
     fn frame(&self, alpha: f32) -> FrameParams {
@@ -1002,6 +1085,84 @@ mod tests {
         assert!(ui.quad_count() < with_screen);
         run_ticks(&mut world, &[KeyCode::KeyW], 30);
         assert_ne!(world.on_floor_for, waited);
+    }
+
+    #[test]
+    fn each_class_fights_with_its_own_kind_of_weapon() {
+        use crate::combat::Attack;
+        for (class, attack) in [
+            (items::Class::Barbarian, Attack::Melee),
+            (items::Class::Ranger, Attack::Ranged),
+            (items::Class::Mage, Attack::Magic),
+        ] {
+            let mut world = World::with_class(Run::new(3), class);
+            assert_eq!(world.character.class, class);
+            let fighter = &world.combat.fighter;
+            assert_eq!(fighter.weapon.attack, attack, "{class:?}");
+            assert_eq!(fighter.max_mana, world.character.max_mana() as f32);
+            assert_eq!(fighter.mana, fighter.max_mana);
+            assert!(world.held().is_some());
+
+            // Attacking with it does what the kind says.
+            world.combat.enemies.clear();
+            let mut input = InputState::default();
+            input.key(KeyCode::Space, true);
+            let mut fired = false;
+            for _ in 0..60 {
+                world.tick(&input, DT);
+                input.end_tick();
+                fired |= world
+                    .events
+                    .iter()
+                    .any(|e| matches!(e, Event::ShotFired { .. }));
+            }
+            assert_eq!(fired, attack != Attack::Melee, "{class:?}");
+            if attack == Attack::Magic {
+                assert!(world.combat.fighter.mana < world.combat.fighter.max_mana);
+            }
+
+            // Bare hands are a weak melee weapon, and nothing is drawn held.
+            let _ = world.character.inventory.unequip(items::Slot::MainHand);
+            world.apply_gear();
+            if world.held().is_none() {
+                assert_eq!(world.combat.fighter.weapon.attack, Attack::Melee);
+                assert_eq!(world.combat.fighter.weapon.damage, 1.5);
+            }
+
+            // Dying keeps the class for the next run.
+            world.restart();
+            assert_eq!(world.character.class, class);
+        }
+    }
+
+    #[test]
+    fn a_bolt_s_landing_flashes_and_a_dry_cast_marks_the_mana_bar() {
+        let mut world = World::with_class(Run::new(3), items::Class::Mage);
+        world.combat.enemies.clear();
+        // Cast at the nearest wall and wait for it to land.
+        let mut landed = false;
+        let mut input = InputState::default();
+        input.key(KeyCode::Space, true);
+        for _ in 0..600 {
+            world.tick(&input, DT);
+            input.end_tick();
+            if !world.flashes.is_empty() {
+                landed = true;
+                break;
+            }
+        }
+        assert!(landed, "no bolt ever landed");
+        // The flash fades away by itself.
+        run_ticks(&mut world, &[], ticks_for(actors::FLASH_TIME) + 60);
+        assert!(world.flashes.is_empty());
+
+        // With the pool empty, a cast fizzles and the bar shows it briefly.
+        world.combat.fighter.mana = 0.0;
+        world.combat.fighter.max_mana = 0.0;
+        run_ticks(&mut world, &[KeyCode::Space], 2);
+        assert!(world.fizzle > 0.0);
+        run_ticks(&mut world, &[], ticks_for(FIZZLE_TIME) + 60);
+        assert_eq!(world.fizzle, 0.0);
     }
 
     #[test]
