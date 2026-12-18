@@ -1,0 +1,2406 @@
+//! Items, equipment and the character sheet: pure game logic, no graphics.
+//!
+//! An [`Inventory`] holds three kinds of place ([`Place`]): the thirteen
+//! equipment slots of the paper doll, the backpack and the belt. Every change
+//! goes through `equip`, `unequip`, `move_item`, `add` or `take`, which keep
+//! these rules:
+//!
+//! - an equipped item sits in one of its own [`Item::slots`];
+//! - the belt holds consumables only;
+//! - a two-handed weapon in MainHand leaves OffHand empty;
+//! - a refused change leaves the inventory exactly as it was.
+//!
+//! [`Character`] wraps an inventory with the class, level and attributes the
+//! character sheet shows, and [`sample_character`] builds a believable one
+//! for the screen until loot generation exists.
+
+#![allow(dead_code)]
+
+/// The six attributes (spec 4.6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Attribute {
+    Strength,
+    Vitality,
+    Agility,
+    Dexterity,
+    Intelligence,
+    Wisdom,
+}
+
+impl Attribute {
+    pub const ALL: [Attribute; 6] = [
+        Attribute::Strength,
+        Attribute::Vitality,
+        Attribute::Agility,
+        Attribute::Dexterity,
+        Attribute::Intelligence,
+        Attribute::Wisdom,
+    ];
+
+    /// "Strength".
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Strength => "Strength",
+            Self::Vitality => "Vitality",
+            Self::Agility => "Agility",
+            Self::Dexterity => "Dexterity",
+            Self::Intelligence => "Intelligence",
+            Self::Wisdom => "Wisdom",
+        }
+    }
+
+    /// Three letters: "STR".
+    pub fn short(self) -> &'static str {
+        match self {
+            Self::Strength => "STR",
+            Self::Vitality => "VIT",
+            Self::Agility => "AGI",
+            Self::Dexterity => "DEX",
+            Self::Intelligence => "INT",
+            Self::Wisdom => "WIS",
+        }
+    }
+
+    pub fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// A value for each attribute. Used for base stats, item bonuses, totals and
+/// differences (so values may be negative).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Attributes(pub [i32; 6]);
+
+impl Attributes {
+    pub const ZERO: Self = Self([0; 6]);
+
+    pub fn get(&self, a: Attribute) -> i32 {
+        self.0[a.index()]
+    }
+
+    pub fn set(&mut self, a: Attribute, v: i32) {
+        self.0[a.index()] = v;
+    }
+
+    /// Element-wise sum.
+    pub fn plus(self, other: Self) -> Self {
+        Self(std::array::from_fn(|i| self.0[i] + other.0[i]))
+    }
+
+    /// Element-wise `self - other`.
+    pub fn minus(self, other: Self) -> Self {
+        Self(std::array::from_fn(|i| self.0[i] - other.0[i]))
+    }
+
+    pub fn is_zero(&self) -> bool {
+        self.0.iter().all(|&v| v == 0)
+    }
+}
+
+/// How rare an item is. Higher tiers roll more and bigger bonuses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Rarity {
+    Common,
+    Uncommon,
+    Rare,
+    Epic,
+    Legendary,
+}
+
+impl Rarity {
+    pub const ALL: [Rarity; 5] = [
+        Rarity::Common,
+        Rarity::Uncommon,
+        Rarity::Rare,
+        Rarity::Epic,
+        Rarity::Legendary,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Common => "Common",
+            Self::Uncommon => "Uncommon",
+            Self::Rare => "Rare",
+            Self::Epic => "Epic",
+            Self::Legendary => "Legendary",
+        }
+    }
+}
+
+/// An equipment slot on the character (the paper doll).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Slot {
+    Head,
+    Neck,
+    Shoulders,
+    Chest,
+    Hands,
+    Waist,
+    Legs,
+    Feet,
+    MainHand,
+    OffHand,
+    RingLeft,
+    RingRight,
+    Trinket,
+}
+
+impl Slot {
+    pub const ALL: [Slot; 13] = [
+        Slot::Head,
+        Slot::Neck,
+        Slot::Shoulders,
+        Slot::Chest,
+        Slot::Hands,
+        Slot::Waist,
+        Slot::Legs,
+        Slot::Feet,
+        Slot::MainHand,
+        Slot::OffHand,
+        Slot::RingLeft,
+        Slot::RingRight,
+        Slot::Trinket,
+    ];
+
+    /// The seven slots an `ItemKind::Armour` piece may name.
+    pub const ARMOUR: [Slot; 7] = [
+        Slot::Head,
+        Slot::Shoulders,
+        Slot::Chest,
+        Slot::Hands,
+        Slot::Waist,
+        Slot::Legs,
+        Slot::Feet,
+    ];
+
+    /// "Main hand", "Left ring" and so on: shown on an empty slot's tooltip.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Head => "Head",
+            Self::Neck => "Neck",
+            Self::Shoulders => "Shoulders",
+            Self::Chest => "Chest",
+            Self::Hands => "Hands",
+            Self::Waist => "Waist",
+            Self::Legs => "Legs",
+            Self::Feet => "Feet",
+            Self::MainHand => "Main hand",
+            Self::OffHand => "Off hand",
+            Self::RingLeft => "Left ring",
+            Self::RingRight => "Right ring",
+            Self::Trinket => "Trinket",
+        }
+    }
+
+    pub fn index(self) -> usize {
+        self as usize
+    }
+
+    /// True for the seven armour slots (see [`Slot::ARMOUR`]).
+    pub fn is_armour(self) -> bool {
+        Self::ARMOUR.contains(&self)
+    }
+}
+
+/// The kind of weapon. Decides its attack kind (spec 4.3) and handedness.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum WeaponKind {
+    Sword,
+    Axe,
+    Mace,
+    /// Two-handed.
+    Greataxe,
+    /// Two-handed, ranged.
+    Bow,
+    /// Two-handed, magic.
+    Staff,
+    /// One-handed, magic.
+    Wand,
+}
+
+/// Off-hand pieces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum OffHandKind {
+    Shield,
+    /// Magic focus, e.g. a skull or tome.
+    Focus,
+    Quiver,
+}
+
+impl OffHandKind {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Shield => "Shield",
+            Self::Focus => "Focus",
+            Self::Quiver => "Quiver",
+        }
+    }
+}
+
+/// Melee, ranged or magic (spec 4.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AttackKind {
+    Melee,
+    Ranged,
+    Magic,
+}
+
+impl WeaponKind {
+    pub fn two_handed(self) -> bool {
+        matches!(self, Self::Greataxe | Self::Bow | Self::Staff)
+    }
+
+    pub fn attack(self) -> AttackKind {
+        match self {
+            Self::Sword | Self::Axe | Self::Mace | Self::Greataxe => AttackKind::Melee,
+            Self::Bow => AttackKind::Ranged,
+            Self::Staff | Self::Wand => AttackKind::Magic,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Sword => "Sword",
+            Self::Axe => "Axe",
+            Self::Mace => "Mace",
+            Self::Greataxe => "Greataxe",
+            Self::Bow => "Bow",
+            Self::Staff => "Staff",
+            Self::Wand => "Wand",
+        }
+    }
+}
+
+/// What a consumable does when used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Consumable {
+    /// Restores this much health.
+    HealthPotion(u32),
+    /// Restores this much spell memory / mana.
+    ManaPotion(u32),
+    /// Reveals secret doors near the player for a while.
+    SightElixir,
+}
+
+/// What an item is, beyond its name and bonuses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ItemKind {
+    Weapon {
+        kind: WeaponKind,
+        min_damage: u32,
+        max_damage: u32,
+    },
+    OffHand {
+        kind: OffHandKind,
+        armour: u32,
+    },
+    /// Worn in exactly one of the armour slots: Head, Shoulders, Chest,
+    /// Hands, Waist, Legs or Feet.
+    Armour {
+        slot: Slot,
+        armour: u32,
+    },
+    Amulet,
+    Ring,
+    Trinket,
+    Consumable(Consumable),
+}
+
+/// Unique within a run, so the screen can track an item as it moves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ItemId(pub u32);
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Item {
+    pub id: ItemId,
+    /// e.g. "Grim Iron Helm".
+    pub name: String,
+    pub rarity: Rarity,
+    pub kind: ItemKind,
+    /// Attribute bonuses this item gives while equipped. Zero for consumables.
+    pub bonuses: Attributes,
+    /// The floor depth it was generated for.
+    pub item_level: u32,
+}
+
+/// The longest `Item::summary` aims for, in characters.
+const SUMMARY_MAX: usize = 60;
+
+impl Item {
+    /// The slots this item may go in, in order of preference. Empty for
+    /// consumables. A ring may go in either ring slot; a weapon (one- or
+    /// two-handed) goes in MainHand only. An `Armour` piece naming a slot
+    /// that is not an armour slot is a bug and fits nowhere.
+    pub fn slots(&self) -> &'static [Slot] {
+        match self.kind {
+            ItemKind::Weapon { .. } => &[Slot::MainHand],
+            ItemKind::OffHand { .. } => &[Slot::OffHand],
+            ItemKind::Armour { slot, .. } => match slot {
+                Slot::Head => &[Slot::Head],
+                Slot::Shoulders => &[Slot::Shoulders],
+                Slot::Chest => &[Slot::Chest],
+                Slot::Hands => &[Slot::Hands],
+                Slot::Waist => &[Slot::Waist],
+                Slot::Legs => &[Slot::Legs],
+                Slot::Feet => &[Slot::Feet],
+                Slot::Neck
+                | Slot::MainHand
+                | Slot::OffHand
+                | Slot::RingLeft
+                | Slot::RingRight
+                | Slot::Trinket => &[],
+            },
+            ItemKind::Amulet => &[Slot::Neck],
+            ItemKind::Ring => &[Slot::RingLeft, Slot::RingRight],
+            ItemKind::Trinket => &[Slot::Trinket],
+            ItemKind::Consumable(_) => &[],
+        }
+    }
+
+    pub fn is_consumable(&self) -> bool {
+        matches!(self.kind, ItemKind::Consumable(_))
+    }
+
+    /// True for two-handed weapons.
+    pub fn two_handed(&self) -> bool {
+        matches!(self.kind, ItemKind::Weapon { kind, .. } if kind.two_handed())
+    }
+
+    /// Armour value (armour pieces and off-hands), else 0.
+    pub fn armour(&self) -> u32 {
+        match self.kind {
+            ItemKind::OffHand { armour, .. } | ItemKind::Armour { armour, .. } => armour,
+            _ => 0,
+        }
+    }
+
+    /// One short line for the screen's status bar, e.g. "Rare Bow  4-9 dmg"
+    /// or "Uncommon Chest armour  12 armour" or "Health potion  +40 health".
+    /// Jewellery and off-hands without armour list their bonuses instead
+    /// ("Rare Ring  +3 STR +2 DEX"), as many as fit. Always ASCII and at most
+    /// 60 characters.
+    pub fn summary(&self) -> String {
+        let r = self.rarity.name();
+        match self.kind {
+            ItemKind::Weapon {
+                kind,
+                min_damage,
+                max_damage,
+            } => format!("{r} {}  {min_damage}-{max_damage} dmg", kind.name()),
+            ItemKind::OffHand { kind, armour } if armour > 0 => {
+                format!("{r} {}  {armour} armour", kind.name())
+            }
+            ItemKind::OffHand { kind, .. } => self.with_bonuses(format!("{r} {}", kind.name())),
+            ItemKind::Armour { slot, armour } => {
+                format!("{r} {} armour  {armour} armour", slot.name())
+            }
+            ItemKind::Amulet => self.with_bonuses(format!("{r} Amulet")),
+            ItemKind::Ring => self.with_bonuses(format!("{r} Ring")),
+            ItemKind::Trinket => self.with_bonuses(format!("{r} Trinket")),
+            ItemKind::Consumable(Consumable::HealthPotion(n)) => {
+                format!("Health potion  +{n} health")
+            }
+            ItemKind::Consumable(Consumable::ManaPotion(n)) => format!("Mana potion  +{n} mana"),
+            ItemKind::Consumable(Consumable::SightElixir) => {
+                "Sight elixir  reveals secret doors".to_string()
+            }
+        }
+    }
+
+    /// `head` followed by "  +3 STR -1 DEX ...", stopping before the line
+    /// would pass `SUMMARY_MAX`.
+    fn with_bonuses(&self, head: String) -> String {
+        let mut out = head;
+        let mut sep = "  ";
+        for a in Attribute::ALL {
+            let v = self.bonuses.get(a);
+            if v == 0 {
+                continue;
+            }
+            let part = format!("{sep}{v:+} {}", a.short());
+            if out.len() + part.len() > SUMMARY_MAX {
+                break;
+            }
+            out.push_str(&part);
+            sep = " ";
+        }
+        out
+    }
+}
+
+/// Number of backpack cells.
+pub const BACKPACK_SIZE: usize = 30;
+/// Number of belt cells, for consumables only.
+pub const BELT_SIZE: usize = 6;
+
+/// Why an inventory move was refused. The screen shows `message()`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InvError {
+    /// Nothing at that place.
+    Empty,
+    /// The item cannot go in that slot or cell.
+    WrongSlot,
+    /// No free backpack cell for what would have to come off.
+    BackpackFull,
+    /// Only consumables go on the belt.
+    NotConsumable,
+}
+
+impl InvError {
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::Empty => "Nothing there",
+            Self::WrongSlot => "It doesn't go there",
+            Self::BackpackFull => "Your pack is full",
+            Self::NotConsumable => "Only potions and the like go on the belt",
+        }
+    }
+}
+
+/// A place an item can be: an equipment slot, a backpack cell or a belt cell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Place {
+    Equipped(Slot),
+    Backpack(usize),
+    Belt(usize),
+}
+
+/// What the character carries and wears.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Inventory {
+    equipped: [Option<Item>; 13],
+    backpack: [Option<Item>; BACKPACK_SIZE],
+    belt: [Option<Item>; BELT_SIZE],
+}
+
+impl Inventory {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The item at `place`, if any. Out-of-range cells are `None`.
+    pub fn get(&self, place: Place) -> Option<&Item> {
+        self.cell(place).and_then(Option::as_ref)
+    }
+
+    pub fn equipped(&self, slot: Slot) -> Option<&Item> {
+        self.get(Place::Equipped(slot))
+    }
+
+    /// True while a two-handed weapon is in MainHand: the screen draws
+    /// OffHand as blocked. (OffHand itself is always empty then.)
+    pub fn off_hand_blocked(&self) -> bool {
+        self.equipped(Slot::MainHand).is_some_and(Item::two_handed)
+    }
+
+    /// Puts `item` in the first free backpack cell. Gives it back if full.
+    pub fn add(&mut self, item: Item) -> Result<Place, Item> {
+        match self.first_free_backpack() {
+            Some(i) => {
+                self.backpack[i] = Some(item);
+                Ok(Place::Backpack(i))
+            }
+            None => Err(item),
+        }
+    }
+
+    /// Equips the item at `from` (a backpack or belt cell) into its best slot:
+    /// the first empty one of `item.slots()`, else the first. Whatever was in
+    /// that slot goes back into `from`'s cell. Equipping a two-handed weapon
+    /// also takes off the off-hand piece, into a free backpack cell
+    /// (BackpackFull if none, and then nothing changes). Equipping an
+    /// off-hand piece while a two-handed weapon is held takes the weapon off
+    /// the same way. Returns the slot used.
+    ///
+    /// `from`'s own cell counts as free once its item has left it, so
+    /// equipping a two-hander into an empty MainHand always has room for the
+    /// off-hand piece. If `from` is already an equipment slot the item is
+    /// already worn: Ok with that slot, and nothing changes. Consumables give
+    /// WrongSlot; an empty or out-of-range `from` gives Empty.
+    pub fn equip(&mut self, from: Place) -> Result<Slot, InvError> {
+        let item = self.get(from).ok_or(InvError::Empty)?;
+        if let Place::Equipped(slot) = from {
+            return Ok(slot);
+        }
+        let slot = self.best_slot(item).ok_or(InvError::WrongSlot)?;
+        let to = Place::Equipped(slot);
+        if let Some(old) = self.get(to) {
+            Self::check_fits(old, from)?;
+        }
+        // Work on a copy so a refusal part-way leaves `self` untouched.
+        let mut next = self.clone();
+        next.swap_cells(from, to);
+        next.settle_hands(slot == Slot::MainHand)?;
+        *self = next;
+        Ok(slot)
+    }
+
+    /// Takes off what is in `slot`, into the first free backpack cell.
+    pub fn unequip(&mut self, slot: Slot) -> Result<Place, InvError> {
+        if self.equipped(slot).is_none() {
+            return Err(InvError::Empty);
+        }
+        let i = self.first_free_backpack().ok_or(InvError::BackpackFull)?;
+        self.backpack[i] = self.equipped[slot.index()].take();
+        Ok(Place::Backpack(i))
+    }
+
+    /// Moves the item at `from` to `to`, swapping with whatever is at `to`.
+    /// Both items must be allowed where they land (equipment slot rules, belt
+    /// is consumables only, two-hand rules as for `equip`). Refused moves
+    /// change nothing. Moving onto itself is Ok and does nothing. This is
+    /// what drag and drop uses.
+    ///
+    /// Errors: Empty if `from` holds nothing (checked first, so an empty
+    /// place moved onto itself is Empty too); WrongSlot if `to` is out of
+    /// range or either item does not fit its new equipment slot;
+    /// NotConsumable if a non-consumable would land on the belt; BackpackFull
+    /// if the two-hand rule has to take something off and there is no room.
+    pub fn move_item(&mut self, from: Place, to: Place) -> Result<(), InvError> {
+        let item = self.get(from).ok_or(InvError::Empty)?;
+        if from == to {
+            return Ok(());
+        }
+        let target = self.cell(to).ok_or(InvError::WrongSlot)?;
+        Self::check_fits(item, to)?;
+        if let Some(other) = target {
+            Self::check_fits(other, from)?;
+        }
+        let mut next = self.clone();
+        next.swap_cells(from, to);
+        let main = Place::Equipped(Slot::MainHand);
+        next.settle_hands(from == main || to == main)?;
+        *self = next;
+        Ok(())
+    }
+
+    /// Removes and returns the item at `place` (dropping it on the floor is
+    /// the caller's job).
+    pub fn take(&mut self, place: Place) -> Result<Item, InvError> {
+        self.cell_mut(place)
+            .and_then(Option::take)
+            .ok_or(InvError::Empty)
+    }
+
+    /// Sum of the bonuses of everything equipped.
+    pub fn bonuses(&self) -> Attributes {
+        self.equipped
+            .iter()
+            .flatten()
+            .fold(Attributes::ZERO, |acc, it| acc.plus(it.bonuses))
+    }
+
+    /// Total armour of everything equipped.
+    pub fn armour(&self) -> u32 {
+        self.equipped.iter().flatten().map(Item::armour).sum()
+    }
+
+    /// The equipped weapon's damage range, or (1, 2) bare-handed.
+    pub fn damage(&self) -> (u32, u32) {
+        match self.equipped(Slot::MainHand).map(|it| it.kind) {
+            Some(ItemKind::Weapon {
+                min_damage,
+                max_damage,
+                ..
+            }) => (min_damage, max_damage),
+            _ => (1, 2),
+        }
+    }
+
+    /// How total attributes would change if the item at `place` were equipped
+    /// via `equip` (accounting for what it would replace, including a
+    /// two-hander displacing the off hand). Zero for consumables or items
+    /// already equipped.
+    ///
+    /// This is the change the item would make, so it ignores whether the
+    /// backpack has room for what comes off (the screen shows the error if
+    /// the player tries).
+    pub fn compare(&self, place: Place) -> Attributes {
+        let Some(item) = self.get(place) else {
+            return Attributes::ZERO;
+        };
+        if matches!(place, Place::Equipped(_)) {
+            return Attributes::ZERO;
+        }
+        let Some(slot) = self.best_slot(item) else {
+            return Attributes::ZERO;
+        };
+        let mut lost = Attributes::ZERO;
+        if let Some(old) = self.equipped(slot) {
+            lost = lost.plus(old.bonuses);
+        }
+        if item.two_handed()
+            && let Some(off) = self.equipped(Slot::OffHand)
+        {
+            lost = lost.plus(off.bonuses);
+        }
+        if slot == Slot::OffHand
+            && let Some(main) = self.equipped(Slot::MainHand)
+            && main.two_handed()
+        {
+            lost = lost.plus(main.bonuses);
+        }
+        item.bonuses.minus(lost)
+    }
+
+    /// Number of free backpack cells.
+    pub fn free_backpack_cells(&self) -> usize {
+        self.backpack.iter().filter(|c| c.is_none()).count()
+    }
+
+    /// Every item and where it is: equipment slots in `Slot::ALL` order,
+    /// then the backpack, then the belt.
+    pub fn items(&self) -> impl Iterator<Item = (Place, &Item)> {
+        let eq = Slot::ALL
+            .into_iter()
+            .filter_map(|s| self.equipped(s).map(|it| (Place::Equipped(s), it)));
+        let bp = (0..BACKPACK_SIZE)
+            .filter_map(|i| self.backpack[i].as_ref().map(|it| (Place::Backpack(i), it)));
+        let belt =
+            (0..BELT_SIZE).filter_map(|i| self.belt[i].as_ref().map(|it| (Place::Belt(i), it)));
+        eq.chain(bp).chain(belt)
+    }
+
+    fn cell(&self, place: Place) -> Option<&Option<Item>> {
+        match place {
+            Place::Equipped(s) => self.equipped.get(s.index()),
+            Place::Backpack(i) => self.backpack.get(i),
+            Place::Belt(i) => self.belt.get(i),
+        }
+    }
+
+    fn cell_mut(&mut self, place: Place) -> Option<&mut Option<Item>> {
+        match place {
+            Place::Equipped(s) => self.equipped.get_mut(s.index()),
+            Place::Backpack(i) => self.backpack.get_mut(i),
+            Place::Belt(i) => self.belt.get_mut(i),
+        }
+    }
+
+    fn first_free_backpack(&self) -> Option<usize> {
+        self.backpack.iter().position(Option::is_none)
+    }
+
+    /// The slot `equip` would use: the first empty one of the item's slots,
+    /// else the first. None for consumables.
+    fn best_slot(&self, item: &Item) -> Option<Slot> {
+        let slots = item.slots();
+        slots
+            .iter()
+            .copied()
+            .find(|&s| self.equipped(s).is_none())
+            .or(slots.first().copied())
+    }
+
+    /// Whether `item` may sit at `place` (slot and belt rules only; range is
+    /// checked by the caller).
+    fn check_fits(item: &Item, place: Place) -> Result<(), InvError> {
+        match place {
+            Place::Equipped(s) if item.slots().contains(&s) => Ok(()),
+            Place::Equipped(_) => Err(InvError::WrongSlot),
+            Place::Backpack(i) if i < BACKPACK_SIZE => Ok(()),
+            Place::Belt(i) if i < BELT_SIZE && item.is_consumable() => Ok(()),
+            Place::Belt(i) if i < BELT_SIZE => Err(InvError::NotConsumable),
+            Place::Backpack(_) | Place::Belt(_) => Err(InvError::WrongSlot),
+        }
+    }
+
+    /// Swaps the contents of two in-range places.
+    fn swap_cells(&mut self, a: Place, b: Place) {
+        if self.cell(a).is_none() || self.cell(b).is_none() {
+            return;
+        }
+        let x = self.cell_mut(a).and_then(Option::take);
+        let y = self.cell_mut(b).and_then(Option::take);
+        if let Some(c) = self.cell_mut(a) {
+            *c = y;
+        }
+        if let Some(c) = self.cell_mut(b) {
+            *c = x;
+        }
+    }
+
+    /// Restores the two-hand rule after one hand changed: if a two-hander
+    /// and an off-hand piece are both equipped, the one that did not just
+    /// arrive goes to the first free backpack cell. `main_changed` says
+    /// whether MainHand was the slot that changed.
+    fn settle_hands(&mut self, main_changed: bool) -> Result<(), InvError> {
+        if !self.off_hand_blocked() || self.equipped(Slot::OffHand).is_none() {
+            return Ok(());
+        }
+        let loser = if main_changed {
+            Slot::OffHand
+        } else {
+            Slot::MainHand
+        };
+        let i = self.first_free_backpack().ok_or(InvError::BackpackFull)?;
+        self.backpack[i] = self.equipped[loser.index()].take();
+        Ok(())
+    }
+}
+
+/// The three classes at 1.0 (spec 4.6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Class {
+    Barbarian,
+    Ranger,
+    Mage,
+}
+
+impl Class {
+    pub const ALL: [Class; 3] = [Class::Barbarian, Class::Ranger, Class::Mage];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Barbarian => "Barbarian",
+            Self::Ranger => "Ranger",
+            Self::Mage => "Mage",
+        }
+    }
+
+    /// Placeholder starting attributes, to be tuned in M4. Barbarian leans
+    /// Strength/Vitality, Ranger Dexterity/Agility, Mage Intelligence/Wisdom
+    /// with low Vitality.
+    pub fn base_attributes(self) -> Attributes {
+        // STR, VIT, AGI, DEX, INT, WIS
+        Attributes(match self {
+            Self::Barbarian => [15, 14, 8, 9, 5, 6],
+            Self::Ranger => [9, 10, 14, 15, 7, 8],
+            Self::Mage => [5, 5, 8, 9, 15, 14],
+        })
+    }
+
+    /// The two attributes the class leans on, strongest first.
+    pub fn primary_attributes(self) -> [Attribute; 2] {
+        match self {
+            Self::Barbarian => [Attribute::Strength, Attribute::Vitality],
+            Self::Ranger => [Attribute::Dexterity, Attribute::Agility],
+            Self::Mage => [Attribute::Intelligence, Attribute::Wisdom],
+        }
+    }
+}
+
+/// A perk or skill line shown on the sheet. M4 fills this in properly.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Perk {
+    pub name: String,
+    /// "Trained", "Trainable", "Locked (level 6)" and so on.
+    pub state: PerkState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PerkState {
+    Trained,
+    /// Level reached, not yet paid for in [Town].
+    Trainable,
+    /// Becomes trainable at this level.
+    Locked(u32),
+}
+
+/// The player character: what the inventory screen shows.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Character {
+    pub name: String,
+    pub class: Class,
+    /// The run's trait, if one was picked (spec 4.6).
+    pub trait_name: Option<String>,
+    pub level: u32,
+    /// Experience gained towards the next level (not the lifetime total):
+    /// the experience bar is `xp / xp_for_next_level()`.
+    pub xp: u64,
+    /// From the class and levels, before gear.
+    pub base: Attributes,
+    pub health: u32,
+    pub mana: u32,
+    pub perks: Vec<Perk>,
+    pub currency: u64,
+    pub inventory: Inventory,
+}
+
+impl Character {
+    /// A fresh level 1 character of `class` with an empty inventory, at full
+    /// health and mana.
+    pub fn new(name: &str, class: Class) -> Self {
+        let mut c = Self {
+            name: name.to_string(),
+            class,
+            trait_name: None,
+            level: 1,
+            xp: 0,
+            base: class.base_attributes(),
+            health: 0,
+            mana: 0,
+            perks: Vec::new(),
+            currency: 0,
+            inventory: Inventory::new(),
+        };
+        c.health = c.max_health();
+        c.mana = c.max_mana();
+        c
+    }
+
+    /// Base plus gear.
+    pub fn attributes(&self) -> Attributes {
+        self.base.plus(self.inventory.bonuses())
+    }
+
+    /// Experience needed to go from `level` to `level + 1`. Placeholder
+    /// curve: `100 * level^1.5`, rounded (100, 283, 520, 800, ... 1852 at
+    /// level 7).
+    pub fn xp_for_next_level(&self) -> u64 {
+        let level = f64::from(self.level.max(1));
+        (100.0 * level.powf(1.5)).round() as u64
+    }
+
+    /// Placeholder: 50 + 10 per Vitality (total, gear included).
+    pub fn max_health(&self) -> u32 {
+        50 + 10 * self.attributes().get(Attribute::Vitality).max(0) as u32
+    }
+
+    /// Placeholder: 10 + 5 per Intelligence (total, gear included).
+    pub fn max_mana(&self) -> u32 {
+        10 + 5 * self.attributes().get(Attribute::Intelligence).max(0) as u32
+    }
+}
+
+/// A character with a believable spread of gear, for the screen until loot
+/// exists (M3): roughly two thirds of the slots filled, a dozen backpack
+/// items of mixed rarity and kind (including a two-hander and a ring), three
+/// potions on the belt, a few perks in each state. Deterministic for a seed.
+///
+/// What it always contains, for the screen's edge cases:
+/// - equipped: MainHand, Head, Chest and Feet, plus four of the other eight
+///   slots (OffHand too when the weapon is one-handed). A Ranger always holds
+///   a Bow, so OffHand is blocked; a Barbarian holds a Greataxe or an Axe and
+///   Shield; a Mage a Staff or a Wand and Focus.
+/// - backpack, cells 0 to 11: two rings, a two-hander, a one-hander, an
+///   off-hand piece (which displaces a held two-hander), an amulet, a
+///   trinket, four armour pieces and a Sight Elixir; every rarity appears.
+/// - belt, cells 0 to 2: two health potions and a mana potion.
+pub fn sample_character(class: Class, seed: u64) -> Character {
+    const NAMES: [&str; 8] = [
+        "Varric", "Morwen", "Edric", "Sable", "Corvin", "Ysolde", "Brand", "Hesk",
+    ];
+    let mut f = Forge::new(class, seed);
+    let mut c = Character::new(f.rng.pick(&NAMES), class);
+
+    c.level = f.rng.range(6, 8);
+    let growth = (c.level as i32 - 1) / 2;
+    for a in class.primary_attributes() {
+        c.base.set(a, c.base.get(a) + growth);
+    }
+    let traits: [&str; 2] = match class {
+        Class::Barbarian => ["Bloodinfused", "Alexithymia"],
+        Class::Ranger => ["Big Game Hunter", "Big Game Hunter"],
+        Class::Mage => ["Powersurge", "Believer"],
+    };
+    c.trait_name = f.rng.chance(2, 3).then(|| f.rng.pick(&traits).to_string());
+
+    // Equipped gear.
+    let inv = &mut c.inventory;
+    let (main, off) = match class {
+        Class::Barbarian if f.rng.chance(1, 2) => (WeaponKind::Greataxe, None),
+        Class::Barbarian => (WeaponKind::Axe, Some(OffHandKind::Shield)),
+        Class::Ranger => (WeaponKind::Bow, None),
+        Class::Mage if f.rng.chance(1, 2) => (WeaponKind::Staff, None),
+        Class::Mage => (WeaponKind::Wand, Some(OffHandKind::Focus)),
+    };
+    let r = f.rarity();
+    inv.equipped[Slot::MainHand.index()] = Some(f.weapon(main, r));
+    if let Some(kind) = off {
+        let r = f.rarity();
+        inv.equipped[Slot::OffHand.index()] = Some(f.off_hand(kind, r));
+    }
+    let mut optional = [
+        Slot::Shoulders,
+        Slot::Hands,
+        Slot::Waist,
+        Slot::Legs,
+        Slot::Neck,
+        Slot::RingLeft,
+        Slot::RingRight,
+        Slot::Trinket,
+    ];
+    f.rng.shuffle(&mut optional);
+    for slot in [Slot::Head, Slot::Chest, Slot::Feet]
+        .into_iter()
+        .chain(optional.into_iter().take(4))
+    {
+        let r = f.rarity();
+        let item = match slot {
+            Slot::Neck => f.jewel(ItemKind::Amulet, r),
+            Slot::RingLeft | Slot::RingRight => f.jewel(ItemKind::Ring, r),
+            Slot::Trinket => f.jewel(ItemKind::Trinket, r),
+            armour => f.armour(armour, r),
+        };
+        inv.equipped[slot.index()] = Some(item);
+    }
+
+    // Backpack: eleven pieces of gear with every rarity among them, and an
+    // elixir.
+    let mut rarities: Vec<Rarity> = Rarity::ALL.to_vec();
+    while rarities.len() < 11 {
+        rarities.push(f.rarity());
+    }
+    f.rng.shuffle(&mut rarities);
+    let (two, one, off_piece) = match class {
+        Class::Barbarian => (
+            WeaponKind::Greataxe,
+            *f.rng
+                .pick(&[WeaponKind::Sword, WeaponKind::Mace, WeaponKind::Axe]),
+            OffHandKind::Shield,
+        ),
+        Class::Ranger => (WeaponKind::Bow, WeaponKind::Sword, OffHandKind::Quiver),
+        Class::Mage => (WeaponKind::Staff, WeaponKind::Wand, OffHandKind::Focus),
+    };
+    let mut armour_slots = Slot::ARMOUR;
+    f.rng.shuffle(&mut armour_slots);
+    let mut pack = vec![
+        f.jewel(ItemKind::Ring, rarities[0]),
+        f.weapon(two, rarities[1]),
+        f.weapon(one, rarities[2]),
+        f.off_hand(off_piece, rarities[3]),
+        f.jewel(ItemKind::Amulet, rarities[4]),
+        f.jewel(ItemKind::Trinket, rarities[5]),
+        f.jewel(ItemKind::Ring, rarities[6]),
+    ];
+    for (i, slot) in armour_slots.into_iter().take(4).enumerate() {
+        pack.push(f.armour(slot, rarities[7 + i]));
+    }
+    pack.push(f.consumable("Sight Elixir", Consumable::SightElixir));
+    f.rng.shuffle(&mut pack);
+    for (cell, item) in inv.backpack.iter_mut().zip(pack) {
+        *cell = Some(item);
+    }
+
+    // Belt.
+    let belt = [
+        f.consumable("Health Potion", Consumable::HealthPotion(40)),
+        f.consumable("Greater Health Potion", Consumable::HealthPotion(80)),
+        f.consumable("Mana Potion", Consumable::ManaPotion(30)),
+    ];
+    for (cell, item) in inv.belt.iter_mut().zip(belt) {
+        *cell = Some(item);
+    }
+
+    // Perks.
+    let names: [&str; 6] = match class {
+        Class::Barbarian => [
+            "Cleave",
+            "Thick Skin",
+            "War Cry",
+            "Bloodlust",
+            "Unstoppable",
+            "Earthshaker",
+        ],
+        Class::Ranger => [
+            "Steady Aim",
+            "Fleet Foot",
+            "Volley",
+            "Shadowstep",
+            "Piercing Shot",
+            "Hawk Eye",
+        ],
+        Class::Mage => [
+            "Arcane Bolt",
+            "Mana Well",
+            "Frost Nova",
+            "Blink",
+            "Chain Lightning",
+            "Soul Siphon",
+        ],
+    };
+    let states = [
+        PerkState::Trained,
+        PerkState::Trained,
+        PerkState::Trainable,
+        PerkState::Locked(c.level + 2),
+        PerkState::Locked(c.level + 5),
+        PerkState::Locked(c.level + 8),
+    ];
+    c.perks = names
+        .iter()
+        .zip(states)
+        .map(|(name, state)| Perk {
+            name: name.to_string(),
+            state,
+        })
+        .collect();
+
+    let need = c.xp_for_next_level();
+    c.xp = need * u64::from(f.rng.range(15, 85)) / 100;
+    c.health = c.max_health() * f.rng.range(55, 100) / 100;
+    c.mana = c.max_mana() * f.rng.range(40, 100) / 100;
+    c.currency = u64::from(f.rng.range(150, 1500));
+    c
+}
+
+/// SplitMix64: a tiny, good-enough generator for sample data. Kept local so
+/// this file stands alone.
+struct SplitMix64(u64);
+
+impl SplitMix64 {
+    fn next_u64(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    /// Uniform in `lo..=hi`.
+    fn range(&mut self, lo: u32, hi: u32) -> u32 {
+        let span = u64::from(hi - lo) + 1;
+        lo + (self.next_u64() % span) as u32
+    }
+
+    /// True `num` times in `den`.
+    fn chance(&mut self, num: u32, den: u32) -> bool {
+        self.range(0, den - 1) < num
+    }
+
+    fn pick<'a, T>(&mut self, xs: &'a [T]) -> &'a T {
+        &xs[(self.next_u64() % xs.len() as u64) as usize]
+    }
+
+    fn shuffle<T>(&mut self, xs: &mut [T]) {
+        for i in (1..xs.len()).rev() {
+            let j = (self.next_u64() % (i as u64 + 1)) as usize;
+            xs.swap(i, j);
+        }
+    }
+}
+
+/// Makes sample items with unique ids, names and rolled bonuses.
+struct Forge {
+    rng: SplitMix64,
+    class: Class,
+    next_id: u32,
+}
+
+const PLAIN_WORDS: [&str; 6] = ["Rusted", "Tarnished", "Worn", "Chipped", "Mouldy", "Dented"];
+const DARK_WORDS: [&str; 12] = [
+    "Grim", "Bone", "Ashen", "Wraith", "Hollow", "Blighted", "Gloom", "Grave", "Cinder", "Dread",
+    "Bleak", "Raven",
+];
+const SUFFIXES: [&str; 7] = [
+    "of Embers",
+    "of the Crypt",
+    "of Dread",
+    "of the Pale King",
+    "of Ruin",
+    "of Ash",
+    "of Lost Souls",
+];
+
+impl Forge {
+    fn new(class: Class, seed: u64) -> Self {
+        Self {
+            // Salt by class so one seed gives each class its own character.
+            rng: SplitMix64(seed ^ (class as u64 + 1).wrapping_mul(0xA076_1D64_78BD_642F)),
+            class,
+            next_id: 1,
+        }
+    }
+
+    /// Weighted: mostly common and uncommon, legendaries rare.
+    fn rarity(&mut self) -> Rarity {
+        match self.rng.range(0, 99) {
+            0..35 => Rarity::Common,
+            35..65 => Rarity::Uncommon,
+            65..85 => Rarity::Rare,
+            85..95 => Rarity::Epic,
+            _ => Rarity::Legendary,
+        }
+    }
+
+    /// An item level for the sample floor depth.
+    fn item_level(&mut self) -> u32 {
+        self.rng.range(4, 8)
+    }
+
+    fn next_id(&mut self) -> ItemId {
+        let id = ItemId(self.next_id);
+        self.next_id += 1;
+        id
+    }
+
+    /// A new item with a rolled name (from the `base` names) and bonuses.
+    fn make(&mut self, base: &[&str], rarity: Rarity, item_level: u32, kind: ItemKind) -> Item {
+        let id = self.next_id();
+        let base = *self.rng.pick(base);
+        let name = match rarity {
+            Rarity::Common => format!("{} {base}", self.rng.pick(&PLAIN_WORDS)),
+            Rarity::Uncommon | Rarity::Rare => format!("{} {base}", self.rng.pick(&DARK_WORDS)),
+            Rarity::Epic | Rarity::Legendary => format!(
+                "{} {base} {}",
+                self.rng.pick(&DARK_WORDS),
+                self.rng.pick(&SUFFIXES)
+            ),
+        };
+        let bonuses = self.bonuses(rarity, item_level);
+        Item {
+            id,
+            name,
+            rarity,
+            kind,
+            bonuses,
+            item_level,
+        }
+    }
+
+    /// Rarity sets how many attributes get a bonus and how big; the first is
+    /// always one the class leans on.
+    fn bonuses(&mut self, rarity: Rarity, item_level: u32) -> Attributes {
+        let (count, lo, hi) = match rarity {
+            Rarity::Common => (1, 1, 2),
+            Rarity::Uncommon => (2, 1, 3),
+            Rarity::Rare => (3, 2, 4),
+            Rarity::Epic => (4, 3, 6),
+            Rarity::Legendary => (5, 4, 8),
+        };
+        let mut order = Attribute::ALL;
+        self.rng.shuffle(&mut order);
+        let primary = *self.rng.pick(&self.class.primary_attributes());
+        if let Some(p) = order.iter().position(|&a| a == primary) {
+            order.swap(0, p);
+        }
+        let mut out = Attributes::ZERO;
+        for a in order.into_iter().take(count) {
+            out.set(a, (self.rng.range(lo, hi) + item_level / 4) as i32);
+        }
+        out
+    }
+
+    fn weapon(&mut self, kind: WeaponKind, rarity: Rarity) -> Item {
+        let (base, lo, hi): (&[&str], u32, u32) = match kind {
+            WeaponKind::Sword => (&["Blade", "Sword", "Falchion"], 3, 7),
+            WeaponKind::Axe => (&["Hatchet", "Axe", "Cleaver"], 4, 8),
+            WeaponKind::Mace => (&["Mace", "Morningstar", "Flail"], 5, 9),
+            WeaponKind::Greataxe => (&["Greataxe", "Executioner", "Reaver"], 9, 17),
+            WeaponKind::Bow => (&["Longbow", "Bow", "Recurve"], 5, 11),
+            WeaponKind::Staff => (&["Staff", "Stave", "Crook"], 6, 12),
+            WeaponKind::Wand => (&["Wand", "Rod", "Sceptre"], 2, 6),
+        };
+        let level = self.item_level();
+        let bump = level / 2 + rarity as u32;
+        let kind = ItemKind::Weapon {
+            kind,
+            min_damage: lo + bump,
+            max_damage: hi + 2 * bump,
+        };
+        self.make(base, rarity, level, kind)
+    }
+
+    fn off_hand(&mut self, kind: OffHandKind, rarity: Rarity) -> Item {
+        let (base, armour): (&[&str], u32) = match kind {
+            OffHandKind::Shield => (&["Shield", "Buckler", "Pavise"], 6),
+            OffHandKind::Focus => (&["Skull", "Tome", "Orb"], 0),
+            OffHandKind::Quiver => (&["Quiver"], 0),
+        };
+        let level = self.item_level();
+        let armour = if armour > 0 {
+            armour + level / 2 + 2 * rarity as u32
+        } else {
+            0
+        };
+        self.make(base, rarity, level, ItemKind::OffHand { kind, armour })
+    }
+
+    fn armour(&mut self, slot: Slot, rarity: Rarity) -> Item {
+        let (base, armour): (&[&str], u32) = match slot {
+            Slot::Head => (&["Helm", "Hood", "Coif", "Crown"], 4),
+            Slot::Shoulders => (&["Pauldrons", "Mantle", "Spaulders"], 3),
+            Slot::Chest => (&["Hauberk", "Cuirass", "Robe", "Brigandine"], 8),
+            Slot::Hands => (&["Gauntlets", "Gloves", "Grips"], 2),
+            Slot::Waist => (&["Girdle", "Belt", "Sash"], 2),
+            Slot::Legs => (&["Greaves", "Leggings", "Tassets"], 5),
+            _ => (&["Boots", "Sabatons", "Treads"], 3),
+        };
+        let level = self.item_level();
+        let kind = ItemKind::Armour {
+            slot,
+            armour: armour + level / 2 + 2 * rarity as u32,
+        };
+        self.make(base, rarity, level, kind)
+    }
+
+    /// An amulet, ring or trinket (`kind` says which).
+    fn jewel(&mut self, kind: ItemKind, rarity: Rarity) -> Item {
+        let base: &[&str] = match kind {
+            ItemKind::Amulet => &["Amulet", "Talisman", "Pendant"],
+            ItemKind::Ring => &["Ring", "Band", "Signet"],
+            _ => &["Idol", "Charm", "Relic", "Fetish"],
+        };
+        let level = self.item_level();
+        self.make(base, rarity, level, kind)
+    }
+
+    fn consumable(&mut self, name: &str, what: Consumable) -> Item {
+        Item {
+            id: self.next_id(),
+            name: name.to_string(),
+            rarity: Rarity::Common,
+            kind: ItemKind::Consumable(what),
+            bonuses: Attributes::ZERO,
+            item_level: 1,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    // ---- helpers ----------------------------------------------------------
+
+    fn item(id: u32, kind: ItemKind) -> Item {
+        Item {
+            id: ItemId(id),
+            name: format!("Test item {id}"),
+            rarity: Rarity::Common,
+            kind,
+            bonuses: Attributes::ZERO,
+            item_level: 1,
+        }
+    }
+
+    fn weapon(id: u32, kind: WeaponKind) -> Item {
+        item(
+            id,
+            ItemKind::Weapon {
+                kind,
+                min_damage: 3,
+                max_damage: 8,
+            },
+        )
+    }
+
+    fn sword(id: u32) -> Item {
+        weapon(id, WeaponKind::Sword)
+    }
+
+    fn greataxe(id: u32) -> Item {
+        weapon(id, WeaponKind::Greataxe)
+    }
+
+    fn shield(id: u32) -> Item {
+        item(
+            id,
+            ItemKind::OffHand {
+                kind: OffHandKind::Shield,
+                armour: 6,
+            },
+        )
+    }
+
+    fn armour(id: u32, slot: Slot, value: u32) -> Item {
+        item(
+            id,
+            ItemKind::Armour {
+                slot,
+                armour: value,
+            },
+        )
+    }
+
+    fn helm(id: u32) -> Item {
+        armour(id, Slot::Head, 4)
+    }
+
+    fn ring(id: u32) -> Item {
+        item(id, ItemKind::Ring)
+    }
+
+    fn potion(id: u32) -> Item {
+        item(id, ItemKind::Consumable(Consumable::HealthPotion(40)))
+    }
+
+    fn bonus(mut it: Item, a: Attribute, v: i32) -> Item {
+        it.bonuses.set(a, v);
+        it
+    }
+
+    fn attrs(v: [i32; 6]) -> Attributes {
+        Attributes(v)
+    }
+
+    /// Puts `it` straight into `place`, bypassing the rules.
+    fn put(inv: &mut Inventory, place: Place, it: Item) {
+        *inv.cell_mut(place).unwrap() = Some(it);
+    }
+
+    /// Fills every free backpack cell with filler helms (ids from 1000).
+    fn fill_backpack(inv: &mut Inventory) {
+        let mut id = 1000;
+        while inv.add(helm(id)).is_ok() {
+            id += 1;
+        }
+    }
+
+    fn id_at(inv: &Inventory, place: Place) -> Option<u32> {
+        inv.get(place).map(|it| it.id.0)
+    }
+
+    fn assert_invariants(inv: &Inventory) {
+        for s in Slot::ALL {
+            if let Some(it) = inv.equipped(s) {
+                assert!(it.slots().contains(&s), "{} in {s:?}", it.name);
+            }
+        }
+        for i in 0..BELT_SIZE {
+            if let Some(it) = inv.get(Place::Belt(i)) {
+                assert!(it.is_consumable(), "{} on the belt", it.name);
+            }
+        }
+        if inv.off_hand_blocked() {
+            assert!(inv.equipped(Slot::OffHand).is_none());
+        }
+        let mut ids = HashSet::new();
+        for (_, it) in inv.items() {
+            assert!(ids.insert(it.id), "duplicate id {:?}", it.id);
+        }
+    }
+
+    const MAIN: Place = Place::Equipped(Slot::MainHand);
+    const OFF: Place = Place::Equipped(Slot::OffHand);
+
+    // ---- attributes -------------------------------------------------------
+
+    #[test]
+    fn attribute_arithmetic() {
+        let a = attrs([1, 2, 3, 4, 5, 6]);
+        let b = attrs([6, -5, 4, 0, 2, 1]);
+        assert_eq!(a.plus(b), attrs([7, -3, 7, 4, 7, 7]));
+        assert_eq!(a.minus(b), attrs([-5, 7, -1, 4, 3, 5]));
+        assert_eq!(a.plus(b).minus(b), a);
+        assert!(Attributes::ZERO.is_zero());
+        assert!(Attributes::default().is_zero());
+        assert!(a.minus(a).is_zero());
+        assert!(!attrs([0, 0, 0, 0, 0, -1]).is_zero());
+        let mut c = Attributes::ZERO;
+        c.set(Attribute::Wisdom, 9);
+        assert_eq!(c.get(Attribute::Wisdom), 9);
+        assert_eq!(c.0[5], 9);
+    }
+
+    #[test]
+    fn attribute_indices_match_all() {
+        for (i, a) in Attribute::ALL.iter().enumerate() {
+            assert_eq!(a.index(), i);
+            assert_eq!(a.short().len(), 3);
+        }
+        for (i, s) in Slot::ALL.iter().enumerate() {
+            assert_eq!(s.index(), i);
+        }
+    }
+
+    // ---- items ------------------------------------------------------------
+
+    #[test]
+    fn slots_per_kind() {
+        assert_eq!(sword(1).slots(), &[Slot::MainHand]);
+        assert_eq!(greataxe(1).slots(), &[Slot::MainHand]);
+        assert_eq!(shield(1).slots(), &[Slot::OffHand]);
+        assert_eq!(item(1, ItemKind::Amulet).slots(), &[Slot::Neck]);
+        assert_eq!(ring(1).slots(), &[Slot::RingLeft, Slot::RingRight]);
+        assert_eq!(item(1, ItemKind::Trinket).slots(), &[Slot::Trinket]);
+        assert!(potion(1).slots().is_empty());
+        for s in Slot::ARMOUR {
+            assert_eq!(armour(1, s, 1).slots(), &[s]);
+        }
+        for s in Slot::ALL.into_iter().filter(|s| !s.is_armour()) {
+            assert!(armour(1, s, 1).slots().is_empty(), "{s:?}");
+        }
+    }
+
+    #[test]
+    fn handedness_and_armour() {
+        for (k, two) in [
+            (WeaponKind::Sword, false),
+            (WeaponKind::Axe, false),
+            (WeaponKind::Mace, false),
+            (WeaponKind::Wand, false),
+            (WeaponKind::Greataxe, true),
+            (WeaponKind::Bow, true),
+            (WeaponKind::Staff, true),
+        ] {
+            assert_eq!(weapon(1, k).two_handed(), two, "{k:?}");
+        }
+        assert!(!shield(1).two_handed());
+        assert!(!potion(1).two_handed());
+        assert_eq!(shield(1).armour(), 6);
+        assert_eq!(armour(1, Slot::Chest, 12).armour(), 12);
+        assert_eq!(sword(1).armour(), 0);
+        assert_eq!(ring(1).armour(), 0);
+        assert!(potion(1).is_consumable());
+        assert!(!sword(1).is_consumable());
+    }
+
+    #[test]
+    fn summaries() {
+        let mut bow = weapon(1, WeaponKind::Bow);
+        bow.rarity = Rarity::Rare;
+        bow.kind = ItemKind::Weapon {
+            kind: WeaponKind::Bow,
+            min_damage: 4,
+            max_damage: 9,
+        };
+        assert_eq!(bow.summary(), "Rare Bow  4-9 dmg");
+        let mut chest = armour(2, Slot::Chest, 12);
+        chest.rarity = Rarity::Uncommon;
+        assert_eq!(chest.summary(), "Uncommon Chest armour  12 armour");
+        assert_eq!(potion(3).summary(), "Health potion  +40 health");
+        assert_eq!(
+            item(4, ItemKind::Consumable(Consumable::ManaPotion(30))).summary(),
+            "Mana potion  +30 mana"
+        );
+        assert_eq!(shield(5).summary(), "Common Shield  6 armour");
+        let r = bonus(
+            bonus(ring(6), Attribute::Strength, 3),
+            Attribute::Dexterity,
+            -2,
+        );
+        assert_eq!(r.summary(), "Common Ring  +3 STR -2 DEX");
+        assert_eq!(item(7, ItemKind::Amulet).summary(), "Common Amulet");
+    }
+
+    #[test]
+    fn summaries_are_short_ascii() {
+        let mut big = item(1, ItemKind::Trinket);
+        big.rarity = Rarity::Legendary;
+        big.bonuses = attrs([-100, 200, 300, 400, 500, 600]);
+        let mut all = vec![big];
+        for seed in 0..20 {
+            for class in Class::ALL {
+                let c = sample_character(class, seed);
+                all.extend(c.inventory.items().map(|(_, it)| it.clone()));
+            }
+        }
+        for it in &all {
+            let s = it.summary();
+            assert!(s.len() <= SUMMARY_MAX, "{s:?} too long");
+            assert!(s.bytes().all(|b| (b' '..=b'~').contains(&b)), "{s:?}");
+            assert!(it.name.bytes().all(|b| (b' '..=b'~').contains(&b)));
+        }
+    }
+
+    // ---- add, take, get ---------------------------------------------------
+
+    #[test]
+    fn add_take_get() {
+        let mut inv = Inventory::new();
+        assert_eq!(inv.free_backpack_cells(), BACKPACK_SIZE);
+        assert_eq!(inv.add(sword(1)), Ok(Place::Backpack(0)));
+        assert_eq!(inv.add(helm(2)), Ok(Place::Backpack(1)));
+        assert_eq!(inv.take(Place::Backpack(0)).unwrap().id, ItemId(1));
+        // The hole is reused first.
+        assert_eq!(inv.add(potion(3)), Ok(Place::Backpack(0)));
+        assert_eq!(inv.free_backpack_cells(), BACKPACK_SIZE - 2);
+        assert_eq!(inv.take(Place::Backpack(5)), Err(InvError::Empty));
+        assert_eq!(inv.take(Place::Backpack(99)), Err(InvError::Empty));
+        assert_eq!(inv.take(Place::Belt(99)), Err(InvError::Empty));
+        assert!(inv.get(Place::Backpack(BACKPACK_SIZE)).is_none());
+        assert!(inv.get(Place::Belt(BELT_SIZE)).is_none());
+        assert_eq!(id_at(&inv, Place::Backpack(1)), Some(2));
+
+        put(&mut inv, MAIN, sword(4));
+        assert_eq!(inv.take(MAIN).unwrap().id, ItemId(4));
+        assert!(inv.equipped(Slot::MainHand).is_none());
+    }
+
+    #[test]
+    fn add_when_full_gives_item_back() {
+        let mut inv = Inventory::new();
+        fill_backpack(&mut inv);
+        assert_eq!(inv.free_backpack_cells(), 0);
+        let back = inv.add(sword(1)).unwrap_err();
+        assert_eq!(back.id, ItemId(1));
+    }
+
+    // ---- equip / unequip --------------------------------------------------
+
+    #[test]
+    fn equip_into_empty_slot() {
+        let mut inv = Inventory::new();
+        inv.add(helm(1)).unwrap();
+        assert_eq!(inv.equip(Place::Backpack(0)), Ok(Slot::Head));
+        assert_eq!(id_at(&inv, Place::Equipped(Slot::Head)), Some(1));
+        assert!(inv.get(Place::Backpack(0)).is_none());
+    }
+
+    #[test]
+    fn equip_swaps_back_into_from_cell() {
+        let mut inv = Inventory::new();
+        put(&mut inv, Place::Equipped(Slot::Head), helm(1));
+        put(&mut inv, Place::Backpack(7), helm(2));
+        assert_eq!(inv.equip(Place::Backpack(7)), Ok(Slot::Head));
+        assert_eq!(id_at(&inv, Place::Equipped(Slot::Head)), Some(2));
+        assert_eq!(id_at(&inv, Place::Backpack(7)), Some(1));
+    }
+
+    #[test]
+    fn equip_swap_works_with_full_backpack() {
+        let mut inv = Inventory::new();
+        put(&mut inv, MAIN, sword(1));
+        put(&mut inv, Place::Backpack(0), sword(2));
+        fill_backpack(&mut inv);
+        assert_eq!(inv.equip(Place::Backpack(0)), Ok(Slot::MainHand));
+        assert_eq!(id_at(&inv, MAIN), Some(2));
+        assert_eq!(id_at(&inv, Place::Backpack(0)), Some(1));
+    }
+
+    #[test]
+    fn equip_errors() {
+        let mut inv = Inventory::new();
+        assert_eq!(inv.equip(Place::Backpack(0)), Err(InvError::Empty));
+        assert_eq!(inv.equip(Place::Backpack(999)), Err(InvError::Empty));
+        put(&mut inv, Place::Belt(0), potion(1));
+        put(&mut inv, Place::Backpack(0), potion(2));
+        let before = inv.clone();
+        assert_eq!(inv.equip(Place::Belt(0)), Err(InvError::WrongSlot));
+        assert_eq!(inv.equip(Place::Backpack(0)), Err(InvError::WrongSlot));
+        // A broken armour piece naming a non-armour slot fits nowhere.
+        put(&mut inv, Place::Backpack(1), armour(3, Slot::Neck, 1));
+        let before2 = inv.clone();
+        assert_eq!(inv.equip(Place::Backpack(1)), Err(InvError::WrongSlot));
+        assert_eq!(inv, before2);
+        inv.take(Place::Backpack(1)).unwrap();
+        assert_eq!(inv, before);
+    }
+
+    #[test]
+    fn equip_already_equipped_is_a_no_op() {
+        let mut inv = Inventory::new();
+        put(&mut inv, Place::Equipped(Slot::RingRight), ring(1));
+        let before = inv.clone();
+        assert_eq!(
+            inv.equip(Place::Equipped(Slot::RingRight)),
+            Ok(Slot::RingRight)
+        );
+        assert_eq!(inv, before);
+        assert_eq!(inv.equip(Place::Equipped(Slot::Head)), Err(InvError::Empty));
+    }
+
+    #[test]
+    fn ring_goes_to_first_empty_ring_slot() {
+        let left = Place::Equipped(Slot::RingLeft);
+        let right = Place::Equipped(Slot::RingRight);
+
+        // Both empty: left.
+        let mut inv = Inventory::new();
+        inv.add(ring(1)).unwrap();
+        assert_eq!(inv.equip(Place::Backpack(0)), Ok(Slot::RingLeft));
+
+        // Left full: right.
+        inv.add(ring(2)).unwrap();
+        assert_eq!(inv.equip(Place::Backpack(0)), Ok(Slot::RingRight));
+        assert_eq!(id_at(&inv, left), Some(1));
+        assert_eq!(id_at(&inv, right), Some(2));
+
+        // Both full: left, swapping the old one back.
+        inv.add(ring(3)).unwrap();
+        assert_eq!(inv.equip(Place::Backpack(0)), Ok(Slot::RingLeft));
+        assert_eq!(id_at(&inv, left), Some(3));
+        assert_eq!(id_at(&inv, right), Some(2));
+        assert_eq!(id_at(&inv, Place::Backpack(0)), Some(1));
+
+        // Right full, left empty: left.
+        let mut inv = Inventory::new();
+        put(&mut inv, right, ring(1));
+        inv.add(ring(2)).unwrap();
+        assert_eq!(inv.equip(Place::Backpack(0)), Ok(Slot::RingLeft));
+    }
+
+    #[test]
+    fn two_hander_takes_off_the_off_hand() {
+        let mut inv = Inventory::new();
+        put(&mut inv, MAIN, sword(1));
+        put(&mut inv, OFF, shield(2));
+        put(&mut inv, Place::Backpack(3), greataxe(3));
+        assert!(!inv.off_hand_blocked());
+        assert_eq!(inv.equip(Place::Backpack(3)), Ok(Slot::MainHand));
+        assert_eq!(id_at(&inv, MAIN), Some(3));
+        assert!(inv.equipped(Slot::OffHand).is_none());
+        assert!(inv.off_hand_blocked());
+        // Sword swapped into the from cell; shield into the first free cell.
+        assert_eq!(id_at(&inv, Place::Backpack(3)), Some(1));
+        assert_eq!(id_at(&inv, Place::Backpack(0)), Some(2));
+        assert_invariants(&inv);
+    }
+
+    #[test]
+    fn two_hander_with_full_backpack_is_refused_atomically() {
+        let mut inv = Inventory::new();
+        put(&mut inv, MAIN, sword(1));
+        put(&mut inv, OFF, shield(2));
+        put(&mut inv, Place::Backpack(0), greataxe(3));
+        fill_backpack(&mut inv);
+        let before = inv.clone();
+        assert_eq!(inv.equip(Place::Backpack(0)), Err(InvError::BackpackFull));
+        assert_eq!(inv, before);
+    }
+
+    #[test]
+    fn two_hander_into_empty_main_hand_reuses_from_cell() {
+        // Main hand empty: the from cell is freed, so the shield fits there
+        // even with an otherwise full backpack.
+        let mut inv = Inventory::new();
+        put(&mut inv, OFF, shield(2));
+        put(&mut inv, Place::Backpack(4), greataxe(3));
+        fill_backpack(&mut inv);
+        assert_eq!(inv.equip(Place::Backpack(4)), Ok(Slot::MainHand));
+        assert_eq!(id_at(&inv, MAIN), Some(3));
+        assert_eq!(id_at(&inv, Place::Backpack(4)), Some(2));
+        assert!(inv.equipped(Slot::OffHand).is_none());
+        assert_invariants(&inv);
+    }
+
+    #[test]
+    fn two_hander_with_no_off_hand_needs_no_room() {
+        let mut inv = Inventory::new();
+        put(&mut inv, MAIN, sword(1));
+        put(&mut inv, Place::Backpack(0), greataxe(3));
+        fill_backpack(&mut inv);
+        assert_eq!(inv.equip(Place::Backpack(0)), Ok(Slot::MainHand));
+        assert_eq!(id_at(&inv, Place::Backpack(0)), Some(1));
+    }
+
+    #[test]
+    fn off_hand_takes_off_a_two_hander() {
+        let mut inv = Inventory::new();
+        put(&mut inv, MAIN, greataxe(1));
+        put(&mut inv, Place::Backpack(5), shield(2));
+        fill_backpack(&mut inv); // the from cell frees up, so this still works
+        assert!(inv.off_hand_blocked());
+        assert_eq!(inv.equip(Place::Backpack(5)), Ok(Slot::OffHand));
+        assert_eq!(id_at(&inv, OFF), Some(2));
+        assert!(inv.equipped(Slot::MainHand).is_none());
+        assert_eq!(id_at(&inv, Place::Backpack(5)), Some(1));
+        assert!(!inv.off_hand_blocked());
+        assert_invariants(&inv);
+    }
+
+    #[test]
+    fn off_hand_blocked_only_by_two_handers() {
+        let mut inv = Inventory::new();
+        assert!(!inv.off_hand_blocked());
+        put(&mut inv, MAIN, sword(1));
+        assert!(!inv.off_hand_blocked());
+        for k in [WeaponKind::Greataxe, WeaponKind::Bow, WeaponKind::Staff] {
+            put(&mut inv, MAIN, weapon(2, k));
+            assert!(inv.off_hand_blocked(), "{k:?}");
+        }
+    }
+
+    #[test]
+    fn unequip() {
+        let mut inv = Inventory::new();
+        assert_eq!(inv.unequip(Slot::Head), Err(InvError::Empty));
+        put(&mut inv, Place::Backpack(0), sword(9));
+        put(&mut inv, Place::Equipped(Slot::Head), helm(1));
+        assert_eq!(inv.unequip(Slot::Head), Ok(Place::Backpack(1)));
+        assert!(inv.equipped(Slot::Head).is_none());
+        assert_eq!(id_at(&inv, Place::Backpack(1)), Some(1));
+
+        put(&mut inv, Place::Equipped(Slot::Head), helm(2));
+        fill_backpack(&mut inv);
+        let before = inv.clone();
+        assert_eq!(inv.unequip(Slot::Head), Err(InvError::BackpackFull));
+        assert_eq!(inv, before);
+    }
+
+    // ---- move_item --------------------------------------------------------
+
+    #[test]
+    fn move_onto_itself_and_from_empty() {
+        let mut inv = Inventory::new();
+        put(&mut inv, Place::Backpack(2), sword(1));
+        put(&mut inv, MAIN, sword(2));
+        let before = inv.clone();
+        assert_eq!(
+            inv.move_item(Place::Backpack(2), Place::Backpack(2)),
+            Ok(())
+        );
+        assert_eq!(inv.move_item(MAIN, MAIN), Ok(()));
+        assert_eq!(inv, before);
+        assert_eq!(
+            inv.move_item(Place::Backpack(3), Place::Backpack(4)),
+            Err(InvError::Empty)
+        );
+        assert_eq!(
+            inv.move_item(Place::Belt(99), Place::Backpack(4)),
+            Err(InvError::Empty)
+        );
+        assert_eq!(
+            inv.move_item(Place::Backpack(2), Place::Backpack(BACKPACK_SIZE)),
+            Err(InvError::WrongSlot)
+        );
+        assert_eq!(
+            inv.move_item(Place::Backpack(2), Place::Belt(BELT_SIZE)),
+            Err(InvError::WrongSlot)
+        );
+        assert_eq!(inv, before);
+    }
+
+    #[test]
+    fn move_backpack_to_backpack() {
+        let mut inv = Inventory::new();
+        put(&mut inv, Place::Backpack(0), sword(1));
+        put(&mut inv, Place::Backpack(1), potion(2));
+        // Into an empty cell.
+        inv.move_item(Place::Backpack(0), Place::Backpack(10))
+            .unwrap();
+        assert!(inv.get(Place::Backpack(0)).is_none());
+        assert_eq!(id_at(&inv, Place::Backpack(10)), Some(1));
+        // Swap.
+        inv.move_item(Place::Backpack(10), Place::Backpack(1))
+            .unwrap();
+        assert_eq!(id_at(&inv, Place::Backpack(1)), Some(1));
+        assert_eq!(id_at(&inv, Place::Backpack(10)), Some(2));
+    }
+
+    #[test]
+    fn move_backpack_and_belt() {
+        let mut inv = Inventory::new();
+        put(&mut inv, Place::Backpack(0), potion(1));
+        put(&mut inv, Place::Backpack(1), sword(2));
+        put(&mut inv, Place::Belt(0), potion(3));
+
+        // Consumable onto an empty belt cell, and back.
+        inv.move_item(Place::Backpack(0), Place::Belt(2)).unwrap();
+        assert_eq!(id_at(&inv, Place::Belt(2)), Some(1));
+        inv.move_item(Place::Belt(2), Place::Backpack(0)).unwrap();
+        assert_eq!(id_at(&inv, Place::Backpack(0)), Some(1));
+
+        // Consumable swap between backpack and belt.
+        inv.move_item(Place::Backpack(0), Place::Belt(0)).unwrap();
+        assert_eq!(id_at(&inv, Place::Belt(0)), Some(1));
+        assert_eq!(id_at(&inv, Place::Backpack(0)), Some(3));
+
+        let before = inv.clone();
+        // Gear onto the belt: refused, empty or full cell.
+        assert_eq!(
+            inv.move_item(Place::Backpack(1), Place::Belt(3)),
+            Err(InvError::NotConsumable)
+        );
+        assert_eq!(
+            inv.move_item(Place::Backpack(1), Place::Belt(0)),
+            Err(InvError::NotConsumable)
+        );
+        // Potion off the belt onto gear: the gear would land on the belt.
+        assert_eq!(
+            inv.move_item(Place::Belt(0), Place::Backpack(1)),
+            Err(InvError::NotConsumable)
+        );
+        assert_eq!(inv, before);
+    }
+
+    #[test]
+    fn move_belt_to_belt() {
+        let mut inv = Inventory::new();
+        put(&mut inv, Place::Belt(0), potion(1));
+        put(&mut inv, Place::Belt(1), potion(2));
+        inv.move_item(Place::Belt(0), Place::Belt(5)).unwrap();
+        assert_eq!(id_at(&inv, Place::Belt(5)), Some(1));
+        inv.move_item(Place::Belt(5), Place::Belt(1)).unwrap();
+        assert_eq!(id_at(&inv, Place::Belt(1)), Some(1));
+        assert_eq!(id_at(&inv, Place::Belt(5)), Some(2));
+    }
+
+    #[test]
+    fn move_backpack_to_equipped() {
+        let mut inv = Inventory::new();
+        put(&mut inv, Place::Backpack(0), helm(1));
+        put(&mut inv, Place::Backpack(1), helm(2));
+        put(&mut inv, Place::Backpack(2), sword(3));
+        // Into an empty slot.
+        inv.move_item(Place::Backpack(0), Place::Equipped(Slot::Head))
+            .unwrap();
+        assert_eq!(id_at(&inv, Place::Equipped(Slot::Head)), Some(1));
+        assert!(inv.get(Place::Backpack(0)).is_none());
+        // Swap with what is worn.
+        inv.move_item(Place::Backpack(1), Place::Equipped(Slot::Head))
+            .unwrap();
+        assert_eq!(id_at(&inv, Place::Equipped(Slot::Head)), Some(2));
+        assert_eq!(id_at(&inv, Place::Backpack(1)), Some(1));
+        // Wrong slot, empty or full.
+        let before = inv.clone();
+        assert_eq!(
+            inv.move_item(Place::Backpack(2), Place::Equipped(Slot::Head)),
+            Err(InvError::WrongSlot)
+        );
+        assert_eq!(
+            inv.move_item(Place::Backpack(2), OFF),
+            Err(InvError::WrongSlot)
+        );
+        assert_eq!(inv, before);
+    }
+
+    #[test]
+    fn move_equipped_to_backpack() {
+        let mut inv = Inventory::new();
+        put(&mut inv, Place::Equipped(Slot::Head), helm(1));
+        put(&mut inv, Place::Backpack(3), helm(2));
+        put(&mut inv, Place::Backpack(4), sword(3));
+        put(&mut inv, Place::Backpack(5), potion(4));
+        // Swap with a backpack item that fits the slot.
+        inv.move_item(Place::Equipped(Slot::Head), Place::Backpack(3))
+            .unwrap();
+        assert_eq!(id_at(&inv, Place::Equipped(Slot::Head)), Some(2));
+        assert_eq!(id_at(&inv, Place::Backpack(3)), Some(1));
+        // Swap with items that cannot go in the slot: refused.
+        let before = inv.clone();
+        assert_eq!(
+            inv.move_item(Place::Equipped(Slot::Head), Place::Backpack(4)),
+            Err(InvError::WrongSlot)
+        );
+        assert_eq!(
+            inv.move_item(Place::Equipped(Slot::Head), Place::Backpack(5)),
+            Err(InvError::WrongSlot)
+        );
+        assert_eq!(inv, before);
+        // Into an empty cell.
+        inv.move_item(Place::Equipped(Slot::Head), Place::Backpack(20))
+            .unwrap();
+        assert!(inv.equipped(Slot::Head).is_none());
+        assert_eq!(id_at(&inv, Place::Backpack(20)), Some(2));
+    }
+
+    #[test]
+    fn move_equipped_to_equipped() {
+        let left = Place::Equipped(Slot::RingLeft);
+        let right = Place::Equipped(Slot::RingRight);
+        let mut inv = Inventory::new();
+        put(&mut inv, left, ring(1));
+        // Ring to the other ring slot, empty.
+        inv.move_item(left, right).unwrap();
+        assert!(inv.get(left).is_none());
+        assert_eq!(id_at(&inv, right), Some(1));
+        // Ring swap, both full.
+        put(&mut inv, left, ring(2));
+        inv.move_item(left, right).unwrap();
+        assert_eq!(id_at(&inv, left), Some(1));
+        assert_eq!(id_at(&inv, right), Some(2));
+        // Across unrelated slots: refused.
+        put(&mut inv, Place::Equipped(Slot::Head), helm(3));
+        put(&mut inv, MAIN, sword(4));
+        put(&mut inv, OFF, shield(5));
+        let before = inv.clone();
+        assert_eq!(
+            inv.move_item(left, Place::Equipped(Slot::Head)),
+            Err(InvError::WrongSlot)
+        );
+        assert_eq!(
+            inv.move_item(left, Place::Equipped(Slot::Trinket)),
+            Err(InvError::WrongSlot)
+        );
+        assert_eq!(inv.move_item(MAIN, OFF), Err(InvError::WrongSlot));
+        assert_eq!(inv.move_item(OFF, MAIN), Err(InvError::WrongSlot));
+        assert_eq!(inv, before);
+    }
+
+    #[test]
+    fn move_equipped_and_belt() {
+        let mut inv = Inventory::new();
+        put(&mut inv, Place::Equipped(Slot::Head), helm(1));
+        put(&mut inv, Place::Belt(0), potion(2));
+        let before = inv.clone();
+        // Gear onto the belt, empty or full.
+        assert_eq!(
+            inv.move_item(Place::Equipped(Slot::Head), Place::Belt(1)),
+            Err(InvError::NotConsumable)
+        );
+        assert_eq!(
+            inv.move_item(Place::Equipped(Slot::Head), Place::Belt(0)),
+            Err(InvError::NotConsumable)
+        );
+        // Potion into a slot, empty or full.
+        assert_eq!(
+            inv.move_item(Place::Belt(0), Place::Equipped(Slot::Head)),
+            Err(InvError::WrongSlot)
+        );
+        assert_eq!(
+            inv.move_item(Place::Belt(0), Place::Equipped(Slot::Neck)),
+            Err(InvError::WrongSlot)
+        );
+        assert_eq!(inv, before);
+    }
+
+    #[test]
+    fn move_two_hander_into_main_hand_displaces_off_hand() {
+        let mut inv = Inventory::new();
+        put(&mut inv, MAIN, sword(1));
+        put(&mut inv, OFF, shield(2));
+        put(&mut inv, Place::Backpack(6), greataxe(3));
+        inv.move_item(Place::Backpack(6), MAIN).unwrap();
+        assert_eq!(id_at(&inv, MAIN), Some(3));
+        assert_eq!(id_at(&inv, Place::Backpack(6)), Some(1));
+        assert_eq!(id_at(&inv, Place::Backpack(0)), Some(2));
+        assert!(inv.equipped(Slot::OffHand).is_none());
+        assert_invariants(&inv);
+    }
+
+    #[test]
+    fn move_two_hander_with_full_backpack_is_atomic() {
+        let mut inv = Inventory::new();
+        put(&mut inv, MAIN, sword(1));
+        put(&mut inv, OFF, shield(2));
+        put(&mut inv, Place::Backpack(6), greataxe(3));
+        fill_backpack(&mut inv);
+        let before = inv.clone();
+        assert_eq!(
+            inv.move_item(Place::Backpack(6), MAIN),
+            Err(InvError::BackpackFull)
+        );
+        assert_eq!(inv, before);
+    }
+
+    #[test]
+    fn move_two_hander_into_empty_main_hand_with_full_backpack() {
+        let mut inv = Inventory::new();
+        put(&mut inv, OFF, shield(2));
+        put(&mut inv, Place::Backpack(6), greataxe(3));
+        fill_backpack(&mut inv);
+        inv.move_item(Place::Backpack(6), MAIN).unwrap();
+        assert_eq!(id_at(&inv, MAIN), Some(3));
+        assert_eq!(id_at(&inv, Place::Backpack(6)), Some(2));
+        assert_invariants(&inv);
+    }
+
+    #[test]
+    fn move_off_hand_in_displaces_two_hander() {
+        let mut inv = Inventory::new();
+        put(&mut inv, MAIN, greataxe(1));
+        put(&mut inv, Place::Backpack(2), shield(2));
+        inv.move_item(Place::Backpack(2), OFF).unwrap();
+        assert_eq!(id_at(&inv, OFF), Some(2));
+        assert!(inv.equipped(Slot::MainHand).is_none());
+        assert_eq!(id_at(&inv, Place::Backpack(0)), Some(1));
+        assert_invariants(&inv);
+    }
+
+    #[test]
+    fn move_one_hander_out_onto_a_two_hander_displaces_off_hand() {
+        // Dragging the worn sword onto a greataxe in the pack swaps them, so
+        // the greataxe lands in MainHand and the shield must come off.
+        let mut inv = Inventory::new();
+        put(&mut inv, MAIN, sword(1));
+        put(&mut inv, OFF, shield(2));
+        put(&mut inv, Place::Backpack(4), greataxe(3));
+        inv.move_item(MAIN, Place::Backpack(4)).unwrap();
+        assert_eq!(id_at(&inv, MAIN), Some(3));
+        assert_eq!(id_at(&inv, Place::Backpack(4)), Some(1));
+        assert_eq!(id_at(&inv, Place::Backpack(0)), Some(2));
+        assert_invariants(&inv);
+
+        // Same with no room: refused, nothing changes.
+        let mut inv = Inventory::new();
+        put(&mut inv, MAIN, sword(1));
+        put(&mut inv, OFF, shield(2));
+        put(&mut inv, Place::Backpack(4), greataxe(3));
+        fill_backpack(&mut inv);
+        let before = inv.clone();
+        assert_eq!(
+            inv.move_item(MAIN, Place::Backpack(4)),
+            Err(InvError::BackpackFull)
+        );
+        assert_eq!(inv, before);
+    }
+
+    #[test]
+    fn move_two_hander_out_and_off_hand_rules() {
+        let mut inv = Inventory::new();
+        put(&mut inv, MAIN, greataxe(1));
+        put(&mut inv, Place::Backpack(0), sword(2));
+        put(&mut inv, Place::Backpack(1), shield(3));
+        // Swapping the two-hander for a one-hander: fine.
+        inv.move_item(MAIN, Place::Backpack(0)).unwrap();
+        assert_eq!(id_at(&inv, MAIN), Some(2));
+        assert_eq!(id_at(&inv, Place::Backpack(0)), Some(1));
+        // Two-hander onto a shield cell: the shield can't go in MainHand.
+        put(&mut inv, MAIN, greataxe(4));
+        let before = inv.clone();
+        assert_eq!(
+            inv.move_item(MAIN, Place::Backpack(1)),
+            Err(InvError::WrongSlot)
+        );
+        assert_eq!(inv, before);
+        // Into an empty cell: unblocks the off hand.
+        inv.move_item(MAIN, Place::Backpack(9)).unwrap();
+        assert!(!inv.off_hand_blocked());
+    }
+
+    #[test]
+    fn move_off_hand_onto_two_hander_in_pack_is_refused() {
+        let mut inv = Inventory::new();
+        put(&mut inv, OFF, shield(1));
+        put(&mut inv, Place::Backpack(0), greataxe(2));
+        let before = inv.clone();
+        assert_eq!(
+            inv.move_item(OFF, Place::Backpack(0)),
+            Err(InvError::WrongSlot)
+        );
+        assert_eq!(inv, before);
+    }
+
+    // ---- totals and compare -----------------------------------------------
+
+    #[test]
+    fn bonuses_armour_damage_totals() {
+        let mut inv = Inventory::new();
+        assert!(inv.bonuses().is_zero());
+        assert_eq!(inv.armour(), 0);
+        assert_eq!(inv.damage(), (1, 2));
+
+        put(
+            &mut inv,
+            Place::Equipped(Slot::Head),
+            bonus(helm(1), Attribute::Strength, 2),
+        );
+        put(&mut inv, OFF, bonus(shield(2), Attribute::Vitality, 3));
+        put(
+            &mut inv,
+            Place::Equipped(Slot::RingLeft),
+            bonus(ring(3), Attribute::Strength, -1),
+        );
+        put(&mut inv, MAIN, sword(4));
+        // Backpack and belt never count.
+        put(
+            &mut inv,
+            Place::Backpack(0),
+            bonus(helm(5), Attribute::Wisdom, 50),
+        );
+        assert_eq!(inv.bonuses(), attrs([1, 3, 0, 0, 0, 0]));
+        assert_eq!(inv.armour(), 4 + 6);
+        assert_eq!(inv.damage(), (3, 8));
+    }
+
+    #[test]
+    fn compare_cases() {
+        let mut inv = Inventory::new();
+        put(
+            &mut inv,
+            Place::Equipped(Slot::Head),
+            bonus(helm(1), Attribute::Strength, 2),
+        );
+        put(
+            &mut inv,
+            Place::Backpack(0),
+            bonus(
+                bonus(helm(2), Attribute::Strength, 1),
+                Attribute::Agility,
+                4,
+            ),
+        );
+        put(
+            &mut inv,
+            Place::Backpack(1),
+            bonus(item(3, ItemKind::Amulet), Attribute::Wisdom, 5),
+        );
+        put(&mut inv, Place::Backpack(2), potion(4));
+        put(&mut inv, Place::Belt(0), potion(5));
+
+        // Replacement: +1 STR -> net -1 STR, +4 AGI.
+        assert_eq!(inv.compare(Place::Backpack(0)), attrs([-1, 0, 4, 0, 0, 0]));
+        // Empty slot: the item's own bonuses.
+        assert_eq!(inv.compare(Place::Backpack(1)), attrs([0, 0, 0, 0, 0, 5]));
+        // Consumables, worn items, empty places: zero.
+        assert!(inv.compare(Place::Backpack(2)).is_zero());
+        assert!(inv.compare(Place::Belt(0)).is_zero());
+        assert!(inv.compare(Place::Equipped(Slot::Head)).is_zero());
+        assert!(inv.compare(Place::Backpack(20)).is_zero());
+        assert!(inv.compare(Place::Backpack(999)).is_zero());
+
+        // compare agrees with what equip actually does.
+        for i in 0..3 {
+            let mut after = inv.clone();
+            let want = inv.compare(Place::Backpack(i));
+            if after.equip(Place::Backpack(i)).is_ok() {
+                assert_eq!(after.bonuses().minus(inv.bonuses()), want);
+            }
+        }
+    }
+
+    #[test]
+    fn compare_two_hander_displaces_off_hand() {
+        let mut inv = Inventory::new();
+        put(&mut inv, MAIN, bonus(sword(1), Attribute::Strength, 3));
+        put(&mut inv, OFF, bonus(shield(2), Attribute::Vitality, 4));
+        put(
+            &mut inv,
+            Place::Backpack(0),
+            bonus(greataxe(3), Attribute::Strength, 8),
+        );
+        let want = attrs([5, -4, 0, 0, 0, 0]);
+        assert_eq!(inv.compare(Place::Backpack(0)), want);
+        // Same answer with a full backpack, even though equip would refuse.
+        let mut full = inv.clone();
+        fill_backpack(&mut full);
+        assert_eq!(full.compare(Place::Backpack(0)), want);
+        // And it matches equip.
+        let mut after = inv.clone();
+        after.equip(Place::Backpack(0)).unwrap();
+        assert_eq!(after.bonuses().minus(inv.bonuses()), want);
+    }
+
+    #[test]
+    fn compare_off_hand_displaces_two_hander() {
+        let mut inv = Inventory::new();
+        put(&mut inv, MAIN, bonus(greataxe(1), Attribute::Strength, 8));
+        put(
+            &mut inv,
+            Place::Backpack(0),
+            bonus(shield(2), Attribute::Vitality, 4),
+        );
+        assert_eq!(inv.compare(Place::Backpack(0)), attrs([-8, 4, 0, 0, 0, 0]));
+    }
+
+    #[test]
+    fn compare_ring_uses_equip_slot_choice() {
+        let mut inv = Inventory::new();
+        put(
+            &mut inv,
+            Place::Equipped(Slot::RingLeft),
+            bonus(ring(1), Attribute::Dexterity, 3),
+        );
+        put(
+            &mut inv,
+            Place::Backpack(0),
+            bonus(ring(2), Attribute::Dexterity, 2),
+        );
+        // Right ring is empty, so nothing is replaced.
+        assert_eq!(inv.compare(Place::Backpack(0)), attrs([0, 0, 0, 2, 0, 0]));
+        put(
+            &mut inv,
+            Place::Equipped(Slot::RingRight),
+            bonus(ring(3), Attribute::Dexterity, 1),
+        );
+        // Both full: replaces the left one.
+        assert_eq!(inv.compare(Place::Backpack(0)), attrs([0, 0, 0, -1, 0, 0]));
+    }
+
+    // ---- character --------------------------------------------------------
+
+    #[test]
+    fn class_base_attributes_have_the_right_shape() {
+        for class in Class::ALL {
+            let a = class.base_attributes();
+            for v in a.0 {
+                assert!((5..=15).contains(&v), "{class:?} {v}");
+            }
+            let [p, q] = class.primary_attributes();
+            for other in Attribute::ALL {
+                if other != p && other != q {
+                    assert!(a.get(p) > a.get(other));
+                    assert!(a.get(q) > a.get(other));
+                }
+            }
+        }
+        let mage = Class::Mage.base_attributes();
+        let lowest = *mage.0.iter().min().unwrap();
+        assert_eq!(mage.get(Attribute::Vitality), lowest);
+    }
+
+    #[test]
+    fn new_character() {
+        let c = Character::new("Varric", Class::Barbarian);
+        assert_eq!(c.name, "Varric");
+        assert_eq!(c.level, 1);
+        assert_eq!(c.xp, 0);
+        assert_eq!(c.base, Class::Barbarian.base_attributes());
+        assert_eq!(c.attributes(), c.base);
+        assert_eq!(c.health, c.max_health());
+        assert_eq!(c.mana, c.max_mana());
+        assert_eq!(c.inventory, Inventory::new());
+        assert!(c.perks.is_empty());
+        assert_eq!(c.trait_name, None);
+    }
+
+    #[test]
+    fn max_health_and_mana_use_total_attributes() {
+        let mut c = Character::new("Test", Class::Mage);
+        let vit = c.base.get(Attribute::Vitality);
+        let int = c.base.get(Attribute::Intelligence);
+        assert_eq!(c.max_health(), (50 + 10 * vit) as u32);
+        assert_eq!(c.max_mana(), (10 + 5 * int) as u32);
+
+        put(
+            &mut c.inventory,
+            Place::Equipped(Slot::Chest),
+            bonus(
+                bonus(armour(1, Slot::Chest, 5), Attribute::Vitality, 3),
+                Attribute::Intelligence,
+                2,
+            ),
+        );
+        assert_eq!(c.attributes().get(Attribute::Vitality), vit + 3);
+        assert_eq!(c.max_health(), (50 + 10 * (vit + 3)) as u32);
+        assert_eq!(c.max_mana(), (10 + 5 * (int + 2)) as u32);
+
+        // Gear in the backpack does not count.
+        put(
+            &mut c.inventory,
+            Place::Backpack(0),
+            bonus(helm(2), Attribute::Vitality, 40),
+        );
+        assert_eq!(c.max_health(), (50 + 10 * (vit + 3)) as u32);
+
+        // A negative total never underflows.
+        put(
+            &mut c.inventory,
+            Place::Equipped(Slot::Head),
+            bonus(helm(3), Attribute::Vitality, -100),
+        );
+        assert_eq!(c.max_health(), 50);
+    }
+
+    #[test]
+    fn xp_curve() {
+        let mut c = Character::new("Test", Class::Ranger);
+        let mut last = 0;
+        for (level, want) in [(1, 100), (2, 283), (4, 800), (7, 1852)] {
+            c.level = level;
+            assert_eq!(c.xp_for_next_level(), want, "level {level}");
+        }
+        for level in 1..50 {
+            c.level = level;
+            let need = c.xp_for_next_level();
+            assert!(need > last);
+            last = need;
+        }
+    }
+
+    // ---- sample character -------------------------------------------------
+
+    #[test]
+    fn sample_is_deterministic() {
+        for class in Class::ALL {
+            for seed in [0, 1, 42, u64::MAX] {
+                assert_eq!(sample_character(class, seed), sample_character(class, seed));
+            }
+            assert_ne!(sample_character(class, 1), sample_character(class, 2));
+        }
+    }
+
+    #[test]
+    fn sample_invariants() {
+        for class in Class::ALL {
+            for seed in 0..200 {
+                let c = sample_character(class, seed);
+                let inv = &c.inventory;
+                assert_eq!(c.class, class);
+                assert_invariants(inv);
+                assert!(!c.name.is_empty() && c.name.is_ascii());
+
+                // About two thirds of the slots.
+                let worn = Slot::ALL
+                    .iter()
+                    .filter(|&&s| inv.equipped(s).is_some())
+                    .count();
+                assert!((8..=9).contains(&worn), "{worn} worn");
+                assert!(inv.equipped(Slot::MainHand).is_some());
+
+                // Class weapons.
+                let main = match inv.equipped(Slot::MainHand).unwrap().kind {
+                    ItemKind::Weapon { kind, .. } => kind,
+                    other => panic!("main hand holds {other:?}"),
+                };
+                match class {
+                    Class::Barbarian => {
+                        assert!(matches!(main, WeaponKind::Greataxe | WeaponKind::Axe))
+                    }
+                    Class::Ranger => {
+                        assert_eq!(main, WeaponKind::Bow);
+                        assert!(inv.off_hand_blocked());
+                    }
+                    Class::Mage => {
+                        assert!(matches!(main, WeaponKind::Staff | WeaponKind::Wand))
+                    }
+                }
+                assert_eq!(inv.equipped(Slot::OffHand).is_some(), !main.two_handed());
+
+                // Backpack: about twelve, with a ring, a two-hander and
+                // every rarity.
+                let pack: Vec<&Item> = (0..BACKPACK_SIZE)
+                    .filter_map(|i| inv.get(Place::Backpack(i)))
+                    .collect();
+                assert_eq!(pack.len(), 12);
+                assert!(pack.iter().any(|it| it.kind == ItemKind::Ring));
+                assert!(pack.iter().any(|it| it.two_handed()));
+                assert!(pack.iter().any(|it| it.is_consumable()));
+                for r in Rarity::ALL {
+                    assert!(pack.iter().any(|it| it.rarity == r), "no {r:?}");
+                }
+
+                // Belt: three potions.
+                let belt: Vec<&Item> = (0..BELT_SIZE)
+                    .filter_map(|i| inv.get(Place::Belt(i)))
+                    .collect();
+                assert_eq!(belt.len(), 3);
+
+                // Every item is sane.
+                for (_, it) in inv.items() {
+                    if it.is_consumable() {
+                        assert!(it.bonuses.is_zero());
+                    } else {
+                        assert!(!it.bonuses.is_zero(), "{}", it.name);
+                        assert!(!it.slots().is_empty());
+                    }
+                    if let ItemKind::Weapon {
+                        min_damage,
+                        max_damage,
+                        ..
+                    } = it.kind
+                    {
+                        assert!(0 < min_damage && min_damage <= max_damage);
+                    }
+                }
+
+                // Perks: 2 trained, 1 trainable, the rest locked above the
+                // current level, rising.
+                let count = |want: fn(&PerkState) -> bool| {
+                    c.perks.iter().filter(|p| want(&p.state)).count()
+                };
+                assert_eq!(count(|s| *s == PerkState::Trained), 2);
+                assert_eq!(count(|s| *s == PerkState::Trainable), 1);
+                let locked: Vec<u32> = c
+                    .perks
+                    .iter()
+                    .filter_map(|p| match p.state {
+                        PerkState::Locked(l) => Some(l),
+                        _ => None,
+                    })
+                    .collect();
+                assert!(locked.len() >= 2);
+                assert!(locked.windows(2).all(|w| w[0] < w[1]));
+                assert!(locked.iter().all(|&l| l > c.level));
+
+                // Level, experience and pools.
+                assert!((6..=8).contains(&c.level));
+                assert!(c.xp > 0 && c.xp < c.xp_for_next_level());
+                assert!(c.health > 0 && c.health <= c.max_health());
+                assert!(c.mana <= c.max_mana());
+                assert!(c.currency > 0);
+            }
+        }
+    }
+
+    #[test]
+    fn sample_gear_moves_cleanly() {
+        // Equip every backpack item of a sample in turn: the rules hold
+        // throughout and no item is lost or duplicated.
+        for class in Class::ALL {
+            for seed in 0..20 {
+                let mut c = sample_character(class, seed);
+                let total = c.inventory.items().count();
+                for i in 0..BACKPACK_SIZE {
+                    let _ = c.inventory.equip(Place::Backpack(i));
+                    assert_invariants(&c.inventory);
+                    assert_eq!(c.inventory.items().count(), total);
+                }
+            }
+        }
+    }
+}

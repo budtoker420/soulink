@@ -10,6 +10,7 @@ mod combat;
 mod floor_mesh;
 mod grid;
 mod interact;
+mod items;
 mod models;
 mod player;
 mod preview;
