@@ -69,7 +69,9 @@ fn run(opts: &Options) -> Result<()> {
             world.upload(&gpu, &mut renderer);
             let frame = world.frame_params(1.0);
             let (w, h) = SCREENSHOT_SIZE;
-            let image = offscreen::render_to_image(&gpu, &mut renderer, w, h, &frame)?;
+            let mut ui = engine::Ui::new(w, h);
+            world.draw_ui(&mut ui);
+            let image = offscreen::render_to_image_with_ui(&gpu, &mut renderer, w, h, &frame, &ui)?;
             image
                 .save_png(path)
                 .with_context(|| format!("saving {}", path.display()))?;

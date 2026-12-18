@@ -3,14 +3,14 @@
 
 use dungeon::{Floor, Tile};
 use engine::{
-    Camera, FrameParams, Gpu, InputState, KeyCode, Lighting, Renderer,
+    Camera, Color, FrameParams, Gpu, InputState, KeyCode, Lighting, Renderer, Ui,
     glam::{Vec2, Vec3},
 };
 
 use crate::{
     floor_mesh, interact,
     player::{EYE_HEIGHT, MoveIntent, Player},
-    run::Run,
+    run::{FLOORS_PER_LAYER, Run},
     textures,
 };
 
@@ -20,6 +20,12 @@ const MOUSE_SENSITIVITY: f32 = 0.0025;
 pub const FADE_TIME: f32 = 0.35;
 /// The key that uses whatever the player is standing on or facing.
 pub const USE_KEY: KeyCode = KeyCode::KeyE;
+/// Seconds the floor's name stays up after arriving on it.
+pub const BANNER_TIME: f32 = 3.0;
+
+const HUD_TEXT: Color = Color::rgb8(222, 210, 180);
+const HUD_DIM: Color = Color::rgb8(150, 140, 120);
+const HUD_BOSS: Color = Color::rgb8(214, 72, 52);
 
 /// What the game is doing between ticks.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -51,6 +57,8 @@ pub struct World {
     pub phase: Phase,
     /// The floor changed since its mesh was last uploaded.
     mesh_dirty: bool,
+    /// Seconds since the player arrived on this floor.
+    pub on_floor_for: f32,
 }
 
 impl World {
@@ -65,6 +73,7 @@ impl World {
             time: 0.0,
             phase: Phase::Playing,
             mesh_dirty: true,
+            on_floor_for: 0.0,
         }
     }
 
@@ -131,6 +140,7 @@ impl World {
         self.player = Player::spawn(&self.floor, self.floor.entrance);
         self.player.pitch = pitch;
         self.mesh_dirty = true;
+        self.on_floor_for = 0.0;
     }
 
     /// How bright the scene is, 0 (black) to 1, for the stairs fade.
@@ -145,6 +155,7 @@ impl World {
     /// One simulation tick.
     pub fn tick(&mut self, input: &InputState, dt: f32) {
         self.time += dt;
+        self.on_floor_for += dt;
         match self.phase {
             Phase::Playing => {
                 self.player.step(&self.floor, read_intent(input), dt);
@@ -172,6 +183,64 @@ impl World {
                     Phase::Arriving { t }
                 };
             }
+        }
+    }
+
+    /// What the use key would do right now, as a prompt for the player.
+    /// Secret doors never prompt: finding them is the player's job.
+    pub fn prompt(&self) -> Option<&'static str> {
+        (self.phase == Phase::Playing && self.on_stairs()).then_some("E  Descend")
+    }
+
+    /// The floor's name, e.g. "Layer 1  Floor 2/5".
+    pub fn floor_label(&self) -> String {
+        format!(
+            "Layer {}  Floor {}/{}",
+            self.run.layer(),
+            self.run.floor_in_layer(),
+            FLOORS_PER_LAYER
+        )
+    }
+
+    /// A word for what kind of floor this is, if it is not an ordinary one.
+    pub fn floor_kind_label(&self) -> Option<&'static str> {
+        match self.floor.kind {
+            dungeon::FloorKind::Normal => None,
+            dungeon::FloorKind::SubBoss => Some("Something strong lurks here"),
+            dungeon::FloorKind::Boss => Some("The layer's master waits"),
+        }
+    }
+
+    /// How visible the arrival banner is, 0 to 1: full, then fading out over
+    /// its last second.
+    pub fn banner_alpha(&self) -> f32 {
+        if self.phase != Phase::Playing && !matches!(self.phase, Phase::Arriving { .. }) {
+            return 0.0;
+        }
+        (BANNER_TIME - self.on_floor_for).clamp(0.0, 1.0)
+    }
+
+    /// Draws the heads-up display.
+    pub fn draw_ui(&self, ui: &mut Ui) {
+        let (w, h) = (ui.width() as f32, ui.height() as f32);
+        ui.text_right(w - 12.0, 10.0, 2, HUD_DIM, &self.floor_label());
+
+        let banner = self.banner_alpha();
+        if banner > 0.0 {
+            let y = h * 0.22;
+            ui.text_centered(
+                w / 2.0,
+                y,
+                4,
+                HUD_TEXT.with_alpha(banner),
+                &self.floor_label(),
+            );
+            if let Some(kind) = self.floor_kind_label() {
+                ui.text_centered(w / 2.0, y + 56.0, 2, HUD_BOSS.with_alpha(banner), kind);
+            }
+        }
+        if let Some(prompt) = self.prompt() {
+            ui.text_centered(w / 2.0, h - 120.0, 3, HUD_TEXT, prompt);
         }
     }
 
@@ -255,6 +324,10 @@ impl engine::Game for World {
 
     fn frame(&self, alpha: f32) -> FrameParams {
         self.frame_params(alpha)
+    }
+
+    fn ui(&self, ui: &mut Ui, _alpha: f32) {
+        self.draw_ui(ui);
     }
 }
 
@@ -489,6 +562,46 @@ mod tests {
             assert!(reachable_from_entrance(&world.floor).len() > room_before);
         }
         assert!(checked >= 10, "only {checked} floors had a secret door");
+    }
+
+    #[test]
+    fn hud_shows_the_floor_and_prompts_on_the_stairs() {
+        let mut world = World::new(Run::at_depth(3, 7));
+        assert_eq!(world.floor_label(), "Layer 2  Floor 2/5");
+        assert_eq!(
+            world.floor_kind_label(),
+            Some("Something strong lurks here")
+        );
+        assert_eq!(World::new(Run::new(3)).floor_kind_label(), None);
+        assert!(World::new(Run::at_depth(3, 5)).floor_kind_label().is_some());
+
+        // The banner is up on arrival and gone a few seconds later.
+        assert_eq!(world.banner_alpha(), 1.0);
+        let mut ui = Ui::new(1280, 720);
+        world.draw_ui(&mut ui);
+        let with_banner = ui.quad_count();
+        run_ticks(&mut world, &[], ticks_for(BANNER_TIME));
+        assert_eq!(world.banner_alpha(), 0.0);
+        ui.reset(1280, 720);
+        world.draw_ui(&mut ui);
+        let plain = ui.quad_count();
+        assert!(plain > 0 && plain < with_banner);
+
+        // No prompt in the open; one on the stairs; none while fading out.
+        assert_eq!(world.prompt(), None);
+        world.player = Player::new(centre(world.floor.stairs), 0.0);
+        assert_eq!(world.prompt(), Some("E  Descend"));
+        ui.reset(1280, 720);
+        world.draw_ui(&mut ui);
+        assert!(ui.quad_count() > plain);
+        run_ticks(&mut world, &[USE_KEY], 1);
+        assert_eq!(world.prompt(), None);
+        assert_eq!(world.banner_alpha(), 0.0);
+
+        // The new floor announces itself again.
+        run_ticks(&mut world, &[], ticks_for(FADE_TIME));
+        assert_eq!(world.floor_label(), "Layer 2  Floor 3/5");
+        assert!(world.banner_alpha() > 0.9);
     }
 
     #[test]
