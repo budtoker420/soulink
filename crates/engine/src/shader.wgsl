@@ -1,17 +1,27 @@
 // Static textured meshes lit by one point light (the player's torch) plus up
-// to MAX_LIGHTS extra point lights, with distance fog. Glowing instances skip
-// the lighting and are only fogged.
+// to MAX_LIGHTS extra point lights (some of them wall lights, which stop at
+// their own wall), over an ambient floor, with distance fog. Glowing
+// instances skip the lighting and are only fogged.
 
 // An extra point light. Must match `LightRaw` in scene.rs.
 struct PointLight {
     // xyz world position, w radius (light is zero beyond it, always > 0)
     pos_radius: vec4<f32>,
-    // rgb colour times intensity
+    // rgb colour times intensity; w the facing of a wall light, packed as
+    // 1 + PI + atan2(z, x) of its horizontal direction, or 0 for none
     color: vec4<f32>,
 };
 
 // Must match `MAX_LIGHTS` in scene.rs.
 const MAX_LIGHTS: u32 = 16u;
+// How far behind itself a wall light still reaches. Must match
+// `WALL_LIGHT_BEHIND` in scene.rs.
+const WALL_LIGHT_BEHIND: f32 = 0.5;
+// Light at distance d is (window) / (1 + FALLOFF * d * d): a little softer
+// than true inverse-square, so a wall torch throws a pool about three tiles
+// across before the window takes it to nothing at its radius.
+const FALLOFF: f32 = 1.0;
+const PI: f32 = 3.14159265;
 
 // Must match `Globals` in renderer.rs.
 struct Globals {
@@ -95,19 +105,28 @@ fn vs_instanced(v: VsIn, inst: InstIn) -> VsOut {
 }
 
 // Light reaching a surface at `world` with unit normal `n` from a point light
-// at `pos_radius.xyz` that fades to nothing at `pos_radius.w`. The torch and
-// every extra light go through this, so they shade alike.
-fn point_light(pos_radius: vec4<f32>, color: vec3<f32>, world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+// at `pos_radius.xyz` that fades to nothing at `pos_radius.w`. `color.w` is a
+// wall light's packed facing (0 for an all-round light). The torch and every
+// extra light go through this, so they shade alike.
+fn point_light(pos_radius: vec4<f32>, color: vec4<f32>, world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     let to_light = pos_radius.xyz - world;
     let d = length(to_light);
     let l = to_light / max(d, 1e-4);
     // Wrap the diffuse term a little so surfaces at grazing angles stay readable.
     let diffuse = clamp((dot(n, l) + 0.25) / 1.25, 0.0, 1.0);
-    // Inverse-square falloff, windowed to reach exactly zero at the radius.
+    // Softened inverse-square falloff, windowed to reach exactly zero at the radius.
     let x = clamp(d / pos_radius.w, 0.0, 1.0);
     let window = (1.0 - x * x) * (1.0 - x * x);
-    let atten = window / (1.0 + 1.6 * d * d);
-    return color * diffuse * atten;
+    var atten = window / (1.0 + FALLOFF * d * d);
+    // A wall light stops at its own wall, standing in for the shadow it
+    // would cast on the far side.
+    if color.w >= 0.5 {
+        let a = color.w - 1.0 - PI;
+        let facing = vec3<f32>(cos(a), 0.0, sin(a));
+        let ahead = dot(world - pos_radius.xyz, facing);
+        atten *= smoothstep(-WALL_LIGHT_BEHIND - 0.1, -WALL_LIGHT_BEHIND + 0.1, ahead);
+    }
+    return color.rgb * diffuse * atten;
 }
 
 // Blends `color` at `world` towards the fog colour with distance from the camera.
@@ -122,13 +141,13 @@ fn fs_main(i: VsOut) -> @location(0) vec4<f32> {
     let albedo = textureSample(tex, samp, i.uv, i.layer).rgb * i.tint;
     let n = normalize(i.normal);
 
-    var light = g.ambient.rgb + point_light(g.light_pos, g.light_color.rgb, i.world, n);
+    var light = g.ambient.rgb + point_light(g.light_pos, vec4<f32>(g.light_color.rgb, 0.0), i.world, n);
     // Only as many iterations as lights in use; the count is uniform, so
     // every pixel takes the same path.
     let count = min(g.light_count.x, MAX_LIGHTS);
     for (var k = 0u; k < count; k++) {
         let pl = g.lights[k];
-        light += point_light(pl.pos_radius, pl.color.rgb, i.world, n);
+        light += point_light(pl.pos_radius, pl.color, i.world, n);
     }
 
     return fogged(albedo * light, i.world);

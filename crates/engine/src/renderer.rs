@@ -876,6 +876,27 @@ mod tests {
     }
 
     #[test]
+    fn shader_constants_match() {
+        let module = shader();
+        let constant = |name: &str| {
+            let (_, c) = module
+                .constants
+                .iter()
+                .find(|(_, c)| c.name.as_deref() == Some(name))
+                .unwrap_or_else(|| panic!("no constant {name} in the shader"));
+            module.global_expressions[c.init].clone()
+        };
+        assert!(matches!(
+            constant("WALL_LIGHT_BEHIND"),
+            naga::Expression::Literal(naga::Literal::F32(v)) if v == scene::WALL_LIGHT_BEHIND
+        ));
+        assert!(matches!(
+            constant("MAX_LIGHTS"),
+            naga::Expression::Literal(naga::Literal::U32(v)) if v as usize == MAX_LIGHTS
+        ));
+    }
+
+    #[test]
     fn shader_validates() {
         let module = shader();
         naga::valid::Validator::new(

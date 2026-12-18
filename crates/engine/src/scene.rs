@@ -9,6 +9,8 @@
 //! Lights added with [`Scene::light`] are shaded exactly like the torch in
 //! [`Lighting`](crate::Lighting) (same falloff, same wrapped diffuse, no
 //! shadows) and added on top of it, for the static world and every instance.
+//! Lights added with [`Scene::wall_light`] also stop at the wall they hang
+//! on, so a torch does not shine through into the next corridor.
 //! Instances added with [`Scene::draw_glow`] ignore all light and show their
 //! own colours, still fogged with distance.
 //!
@@ -96,7 +98,17 @@ pub struct PointLight {
     pub color: Vec3,
     /// Distance at which the light fades to nothing; always positive.
     pub radius: f32,
+    /// For a light hung on a wall ([`Scene::wall_light`]): the horizontal
+    /// unit direction out of the wall into the room. Zero for a light that
+    /// shines all round.
+    pub facing: Vec3,
 }
+
+/// How far behind its own position, against its facing, a wall light
+/// still reaches: enough to light the wall it hangs on, not enough to leak
+/// through that wall onto whatever is on the far side. Must match
+/// `WALL_LIGHT_BEHIND` in `shader.wgsl`.
+pub const WALL_LIGHT_BEHIND: f32 = 0.5;
 
 /// The moving things to draw this frame, and the extra lights. Filled by the
 /// game every frame.
@@ -148,6 +160,27 @@ impl Scene {
     /// A light's cost is per pixel, within the whole frame, so a few is cheap
     /// and sixteen everywhere is not free.
     pub fn light(&mut self, position: Vec3, color: Vec3, radius: f32) {
+        self.push_light(position, color, radius, Vec3::ZERO);
+    }
+
+    /// A light hung on a wall, such as a torch: as [`Scene::light`], but it
+    /// lights only what is in front of the wall. `facing` points out of the
+    /// wall into the room; only its horizontal part counts. Surfaces more
+    /// than [`WALL_LIGHT_BEHIND`] behind `position` along `facing` get none
+    /// of it, so it never shows through the wall it hangs on (there are no
+    /// shadows otherwise). A `facing` with no usable horizontal part (zero,
+    /// straight up or down, non-finite) gives an ordinary all-round light.
+    pub fn wall_light(&mut self, position: Vec3, color: Vec3, radius: f32, facing: Vec3) {
+        let flat = Vec3::new(facing.x, 0.0, facing.z);
+        let facing = if flat.is_finite() && flat.length_squared() > 1e-8 {
+            flat.normalize()
+        } else {
+            Vec3::ZERO
+        };
+        self.push_light(position, color, radius, facing);
+    }
+
+    fn push_light(&mut self, position: Vec3, color: Vec3, radius: f32, facing: Vec3) {
         if !position.is_finite() || !color.is_finite() || !radius.is_finite() || radius <= 0.0 {
             return;
         }
@@ -159,6 +192,7 @@ impl Scene {
             position,
             color,
             radius,
+            facing,
         });
     }
 
@@ -377,15 +411,27 @@ pub(crate) fn build_batches(
 pub(crate) struct LightRaw {
     /// xyz world position, w radius.
     pub pos_radius: [f32; 4],
-    /// rgb colour times intensity, w unused.
+    /// rgb colour times intensity; w the facing of a wall light (see
+    /// [`encode_facing`]), 0 for an all-round light.
     pub color: [f32; 4],
+}
+
+/// Packs a wall light's horizontal unit facing into one float: 0 for none,
+/// otherwise `1 + PI + atan2(z, x)`, which is always at least 1. The shader
+/// undoes it.
+pub(crate) fn encode_facing(facing: Vec3) -> f32 {
+    if facing == Vec3::ZERO {
+        0.0
+    } else {
+        1.0 + std::f32::consts::PI + facing.z.atan2(facing.x)
+    }
 }
 
 impl From<&PointLight> for LightRaw {
     fn from(l: &PointLight) -> Self {
         Self {
             pos_radius: l.position.extend(l.radius).to_array(),
-            color: l.color.extend(0.0).to_array(),
+            color: l.color.extend(encode_facing(l.facing)).to_array(),
         }
     }
 }
@@ -634,6 +680,7 @@ mod tests {
                 position: Vec3::new(1.0, 2.0, 3.0),
                 color: Vec3::new(0.5, 1.0, 4.0),
                 radius: 6.0,
+                facing: Vec3::ZERO,
             }
         );
         s.draw(ID_A, Mat4::IDENTITY, Vec3::ONE);
@@ -676,7 +723,46 @@ mod tests {
             position: Vec3::new(x, 0.0, 0.0),
             color: Vec3::new(x + 1.0, 0.0, 0.0),
             radius: 4.0,
+            facing: Vec3::ZERO,
         }
+    }
+
+    #[test]
+    fn wall_lights_keep_a_flat_unit_facing() {
+        let mut s = Scene::new();
+        let (p, c) = (Vec3::ONE, Vec3::ONE);
+        s.wall_light(p, c, 3.0, Vec3::new(0.0, 0.5, -2.0));
+        assert!((s.lights()[0].facing - Vec3::NEG_Z).length() < 1e-6);
+        // No usable direction: an ordinary light.
+        s.wall_light(p, c, 3.0, Vec3::Y);
+        s.wall_light(p, c, 3.0, Vec3::new(f32::NAN, 0.0, 1.0));
+        assert_eq!(s.lights()[1].facing, Vec3::ZERO);
+        assert_eq!(s.lights()[2].facing, Vec3::ZERO);
+        // Still checked like any other light.
+        s.wall_light(p, c, -1.0, Vec3::X);
+        assert_eq!(s.light_count(), 3);
+        // Ordinary lights face nowhere.
+        s.light(p, c, 3.0);
+        assert_eq!(s.lights()[3].facing, Vec3::ZERO);
+    }
+
+    #[test]
+    fn facing_survives_packing() {
+        assert_eq!(encode_facing(Vec3::ZERO), 0.0);
+        for deg in (0..360).step_by(15) {
+            let a = (deg as f32).to_radians();
+            let facing = Vec3::new(a.cos(), 0.0, a.sin());
+            let w = encode_facing(facing);
+            assert!(w >= 1.0, "{deg}: {w}");
+            // What the shader does with it.
+            let b = w - 1.0 - std::f32::consts::PI;
+            assert!((Vec3::new(b.cos(), 0.0, b.sin()) - facing).length() < 1e-5);
+        }
+        let raw = LightRaw::from(&PointLight {
+            facing: Vec3::X,
+            ..lit(1.0)
+        });
+        assert_eq!(raw.color[3], 1.0 + std::f32::consts::PI);
     }
 
     fn xs(out: &[LightRaw]) -> Vec<f32> {
