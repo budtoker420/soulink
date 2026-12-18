@@ -168,8 +168,11 @@ no combat.
 
 ### 4.8 Presentation
 - **Assets are generated in code**: procedural textures, low-poly meshes built
-  in code, synthesised sound effects. A chunky retro-3D look that suits the
-  gothic mood. No painted art, no recorded music.
+  in code, synthesised sound effects. No painted art, no recorded music.
+- **The look** is a PC role-playing game from around 2001: low-polygon
+  models, small smoothed textures, a muted earth palette, warm torchlight in
+  a cold murky dark. [ART.md](ART.md) is the art direction and the source of
+  truth for it.
 - HUD: health, equipped weapon, floor depth. Screens: inventory, pause, death.
 
 ## 5. The engine's job
