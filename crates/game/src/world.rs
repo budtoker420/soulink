@@ -108,6 +108,8 @@ pub struct World {
     /// A line telling the player what just happened, and the seconds it has
     /// left.
     notice: Option<(String, f32)>,
+    /// Potion effects that last a while, such as the sight elixir.
+    pub effects: crate::potions::Effects,
 }
 
 impl World {
@@ -146,6 +148,7 @@ impl World {
             torches,
             ids,
             notice: None,
+            effects: crate::potions::Effects::default(),
         };
         world.apply_gear();
         world.combat.fighter.health = world.combat.fighter.max_health;
@@ -162,6 +165,45 @@ impl World {
     /// The notice on show, if any.
     pub fn notice(&self) -> Option<&str> {
         self.notice.as_ref().map(|(text, _)| text.as_str())
+    }
+
+    /// Drinks from belt cell `cell` and tells the player how it went: in the
+    /// inventory screen's status bar while that is open, else on the HUD.
+    pub fn drink_belt(&mut self, cell: usize) -> crate::potions::Drink {
+        let drink = crate::potions::drink_from(
+            items::Place::Belt(cell),
+            &mut self.character,
+            &mut self.combat.fighter,
+            &mut self.effects,
+        );
+        if let Some(text) = drink.message() {
+            if self.inventory_open {
+                self.screen.tell(text);
+            } else {
+                self.notify(text);
+            }
+        }
+        drink
+    }
+
+    /// Potions in play: the belt keys in normal play, then the lasting
+    /// effects' tick (not while dead).
+    fn tick_potions(&mut self, input: &InputState, dt: f32) {
+        if self.phase == Phase::Playing
+            && let Some(cell) = crate::potions::belt_key(input)
+        {
+            self.drink_belt(cell);
+        }
+        if matches!(self.phase, Phase::Dead { .. }) {
+            return;
+        }
+        let done = self.effects.tick(&mut self.floor, self.player.pos, dt);
+        if done.revealed > 0 {
+            self.mesh_dirty = true;
+        }
+        if done.sight_ended {
+            self.notify(crate::potions::SIGHT_ENDED);
+        }
     }
 
     /// The kind of weapon in the player's main hand, if any.
@@ -210,6 +252,9 @@ impl World {
         let outcome = self
             .screen
             .update(&mut self.character, &ScreenInput::from_input(input), dt);
+        if let Some(cell) = outcome.drink {
+            self.drink_belt(cell);
+        }
         // Dropped items are gone for good until things can lie on the floor.
         drop(outcome.dropped);
         if outcome.close {
@@ -243,6 +288,13 @@ impl World {
     #[cfg(test)]
     pub fn mesh_dirty(&self) -> bool {
         self.mesh_dirty
+    }
+
+    /// Pretends the floor mesh was just uploaded, so tests outside this
+    /// module can watch it go stale.
+    #[cfg(test)]
+    pub fn mesh_uploaded_for_test(&mut self) {
+        self.mesh_dirty = false;
     }
 
     /// The tile under the player's feet.
@@ -385,6 +437,7 @@ impl World {
                 self.notice = None;
             }
         }
+        self.tick_potions(input, dt);
         match self.phase {
             Phase::Playing => {
                 self.fight(input, dt);

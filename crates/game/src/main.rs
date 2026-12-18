@@ -17,6 +17,7 @@ mod items;
 mod loot;
 mod models;
 mod player;
+mod potions;
 mod preview;
 mod rng;
 mod run;

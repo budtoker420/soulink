@@ -420,6 +420,10 @@ impl ScreenInput {
 pub struct ScreenOutcome {
     /// Items the player dropped: the game puts them on the floor.
     pub dropped: Vec<Item>,
+    /// The belt cell the player chose to drink from: the game drinks it
+    /// (the screen does not know the live health and mana) and reports back
+    /// with [`InventoryScreen::tell`].
+    pub drink: Option<usize>,
     /// The player closed the screen.
     pub close: bool,
 }
@@ -482,6 +486,13 @@ impl InventoryScreen {
         self.message_timer = MESSAGE_TIME;
     }
 
+    /// Shows `text` in the status bar, as the screen's own messages are:
+    /// how the game answers a request the screen passed on, such as a
+    /// drink.
+    pub fn tell(&mut self, text: impl Into<String>) {
+        self.say(text);
+    }
+
     /// One tick. Mutates `ch`'s inventory; dropped items come back in the
     /// outcome for the game to put in the world.
     pub fn update(&mut self, ch: &mut Character, input: &ScreenInput, dt: f32) -> ScreenOutcome {
@@ -533,12 +544,12 @@ impl InventoryScreen {
             if input.left_click {
                 self.pick(ch, place);
             } else {
-                self.activate(ch, place);
+                self.activate(ch, place, &mut out);
             }
         }
 
         if input.activate {
-            self.activate(ch, self.selected);
+            self.activate(ch, self.selected, &mut out);
         }
         if input.pick {
             self.pick(ch, self.selected);
@@ -582,9 +593,9 @@ impl InventoryScreen {
         }
     }
 
-    /// Equips from the pack, takes off what is equipped, or puts a potion on
-    /// the belt.
-    fn activate(&mut self, ch: &mut Character, place: Place) {
+    /// Equips from the pack, takes off what is equipped, puts a potion on
+    /// the belt, or asks the game to drink one from the belt.
+    fn activate(&mut self, ch: &mut Character, place: Place, out: &mut ScreenOutcome) {
         if self.is_blocked(ch, place) {
             self.say(Self::blocked_message(ch));
             return;
@@ -600,8 +611,9 @@ impl InventoryScreen {
                 .inventory
                 .unequip(slot)
                 .map(|_| format!("Took off {name}")),
-            Place::Belt(_) => {
-                self.say("Drinking potions comes later");
+            Place::Belt(i) => {
+                // The game drinks it and says how it went.
+                out.drink = Some(i);
                 return;
             }
             Place::Backpack(_) if consumable => {
@@ -612,7 +624,7 @@ impl InventoryScreen {
                 };
                 ch.inventory
                     .move_item(place, Place::Belt(i))
-                    .map(|()| format!("{name} on the belt (drinking comes later)"))
+                    .map(|()| format!("{name} on the belt, key {}", i + 1))
             }
             Place::Backpack(_) => ch
                 .inventory
@@ -666,6 +678,11 @@ impl InventoryScreen {
         for (place, rect) in l.cells() {
             let ghost = self.held == Some(place);
             draw_cell(ui, &l, ch, place, rect, ghost);
+            if let Place::Belt(i) = place {
+                // The key that drinks it in play, small in the corner.
+                let (digit, k) = ((i + 1).to_string(), l.k());
+                ui.text(rect.x + 4.0 * k, rect.y + 3.0 * k, l.t(1), FAINT, &digit);
+            }
         }
         draw_status(ui, &l, ch, target, self.message.as_deref(), self.held);
         draw_close_and_hints(ui, &l);
@@ -1000,6 +1017,13 @@ fn draw_perks(ui: &mut Ui, l: &Layout, ch: &Character) {
     }
     let r = l.perks;
     plate(ui, l, r);
+    if ch.perks.is_empty() {
+        // A new character has none yet; say so rather than leave a void.
+        let c = r.center();
+        let y = c.y - text_size_h(l.t(2)) / 2.0;
+        ui.text_centered(c.x, y, l.t(2), FAINT, "No perks yet");
+        return;
+    }
     let row_h = 26.0 * k;
     let rows = ((r.h - 8.0 * k) / row_h).floor().max(1.0) as usize;
     let col_w = r.w / 2.0;
@@ -1293,6 +1317,8 @@ fn draw_cell_labels(ui: &mut Ui, l: &Layout, ch: &Character) {
     let b0 = l.belt[0];
     let b1 = l.belt[BELT_SIZE - 1];
     ui.text(b0.x, b0.y - 26.0 * k, l.t(2), GOLD, "Belt");
+    let note = format!("Keys 1-{BELT_SIZE} in play");
+    ui.text_right(b1.right(), b0.y - 21.0 * k, l.t(1), DIM_TEXT, &note);
     let belt_plate = Rect::new(
         b0.x - 6.0 * k,
         b0.y - 6.0 * k,
@@ -1493,7 +1519,7 @@ fn draw_close_and_hints(ui: &mut Ui, l: &Layout) {
         let s = l.d(0.0, 0.0, 3.0, 3.0);
         ui.rect(r.x + dx * k, r.y + dy * k, s.w, s.h, BONE);
     }
-    let hint = "I/Esc close   Arrows move   Enter equip/unequip   Space pick up/place   X drop";
+    let hint = "I/Esc close   Arrows move   Enter equip/drink   Space pick up/place   X drop";
     let p = l.p(1248.0, 616.0);
     ui.text_right(p.x, p.y, l.t(1), DIM_TEXT, hint);
 }
@@ -1763,15 +1789,89 @@ mod tests {
         let back = all_places().find(|&p| name_at(&ch, p) == Some("Chest"));
         assert!(matches!(back, Some(Place::Backpack(_))));
 
-        // A potion goes onto the first free belt cell, with a note.
+        // A potion goes onto the first free belt cell, with its key.
+        s.selected = Place::Backpack(4);
+        let out = s.update(&mut ch, &press(|i| i.activate = true), 0.016);
+        assert_eq!(name_at(&ch, Place::Belt(0)), Some("Potion"));
+        assert_eq!(s.message(), Some("Potion on the belt, key 1"));
+        assert_eq!(out.drink, None, "moving it is not drinking it");
+    }
+
+    #[test]
+    fn activating_a_belt_cell_asks_the_game_to_drink_it() {
+        let mut ch = test_character();
+        ch.inventory
+            .move_item(Place::Backpack(4), Place::Belt(2))
+            .unwrap();
+        let mut s = InventoryScreen::new();
+        s.selected = Place::Belt(2);
+        let before = ch.clone();
+        let out = s.update(&mut ch, &press(|i| i.activate = true), 0.016);
+        assert_eq!(out.drink, Some(2));
+        // The screen leaves the drinking, and what to say, to the game.
+        assert_eq!(ch, before);
+        assert_eq!(s.message(), None);
+        s.tell("Potion  +20 health");
+        assert_eq!(s.message(), Some("Potion  +20 health"));
+
+        // A right click on the cell asks the same.
+        let l = Layout::new(DESIGN_W, DESIGN_H);
+        let click = press(|i| {
+            i.cursor = Some(l.belt[2].center());
+            i.right_click = true;
+        });
+        assert_eq!(s.update(&mut ch, &click, 0.016).drink, Some(2));
+
+        // An empty belt cell asks nothing and says so.
+        s.selected = Place::Belt(4);
+        let out = s.update(&mut ch, &press(|i| i.activate = true), 0.016);
+        assert_eq!(out.drink, None);
+        assert_eq!(s.message(), Some(InvError::Empty.message()));
+    }
+
+    #[test]
+    fn no_hint_or_message_promises_drinking_later() {
+        let mut ch = test_character();
+        let mut s = InventoryScreen::new();
         s.selected = Place::Backpack(4);
         s.update(&mut ch, &press(|i| i.activate = true), 0.016);
-        assert_eq!(name_at(&ch, Place::Belt(0)), Some("Potion"));
-        assert!(s.message().is_some_and(|m| m.contains("later")));
-        // On the belt it stays put: drinking is not in yet.
-        s.selected = Place::Belt(0);
-        s.update(&mut ch, &press(|i| i.activate = true), 0.016);
-        assert_eq!(name_at(&ch, Place::Belt(0)), Some("Potion"));
+        assert!(s.message().is_some_and(|m| !m.contains("later")));
+    }
+
+    #[test]
+    fn a_new_character_draws_sensibly() {
+        // Level 1, no trait, no perks, nothing carried or worn.
+        for class in Class::ALL {
+            let ch = Character::new("Tester", class);
+            assert!(ch.perks.is_empty() && ch.trait_name.is_none());
+            for (w, h) in SIZES {
+                let mut ui = Ui::new(w, h);
+                let s = InventoryScreen::new();
+                s.draw(&mut ui, &ch);
+                assert!(ui.quad_count() > 500, "{class:?} {w}x{h}");
+            }
+            // Every action on an empty inventory is refused politely.
+            let mut ch = ch;
+            let before = ch.clone();
+            let mut s = InventoryScreen::new();
+            for place in [
+                Place::Backpack(0),
+                Place::Belt(0),
+                Place::Equipped(Slot::MainHand),
+            ] {
+                s.selected = place;
+                for input in [
+                    press(|i| i.activate = true),
+                    press(|i| i.pick = true),
+                    press(|i| i.drop = true),
+                ] {
+                    let out = s.update(&mut ch, &input, 0.016);
+                    assert!(out.dropped.is_empty() && out.drink.is_none());
+                    assert_eq!(s.message(), Some(InvError::Empty.message()));
+                }
+            }
+            assert_eq!(ch, before);
+        }
     }
 
     #[test]
