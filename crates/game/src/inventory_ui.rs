@@ -1,0 +1,2071 @@
+//! The inventory and character screen: a full-screen modal over the dimmed
+//! 3D view, opened with [`TOGGLE_KEY`].
+//!
+//! Left half: the character sheet (class emblem, name and level, the six
+//! attributes, info tiles, perks). Right half: the paper doll with every
+//! equipment slot around a body silhouette, and the backpack. Along the
+//! bottom: the belt, a status bar and the key hints.
+//!
+//! Everything is flat rectangles and bitmap text from [`engine::Ui`]. The
+//! layout is designed at 1280 x 720 ([`DESIGN_W`] x [`DESIGN_H`]) and scaled
+//! by a whole number on bigger screens so it stays crisp ([`Layout`]).
+//!
+//! Input handling is pure ([`InventoryScreen::update`] over a
+//! [`ScreenInput`]) so it is tested without a window.
+
+#![allow(dead_code)]
+
+use std::cell::Cell;
+
+use engine::{Color, InputState, KeyCode, Ui, glam::Vec2};
+
+use crate::{
+    inventory_icons::{self as icons, Icon, Style},
+    items::{
+        Attribute, BACKPACK_SIZE, BELT_SIZE, Character, InvError, Item, OffHandKind, PerkState,
+        Place, Rarity, Slot, WeaponKind,
+    },
+};
+
+/// Opens and closes the screen. Escape closes it too.
+pub const TOGGLE_KEY: KeyCode = KeyCode::KeyI;
+/// Seconds a message stays in the status bar.
+pub const MESSAGE_TIME: f32 = 2.0;
+/// The size the layout is designed at, in pixels.
+pub const DESIGN_W: u32 = 1280;
+pub const DESIGN_H: u32 = 720;
+
+/// How much the 3D scene behind the screen is darkened (0 to 1).
+const DIM: f32 = 0.62;
+/// Item cell size and the gap between pack and belt cells, at design size.
+const CELL: f32 = 52.0;
+const GAP: f32 = 6.0;
+
+// The palette: dark stone, blackened iron, dull gold and bronze trim, bone
+// text and a blood-red accent.
+const STONE_MORTAR: Color = Color::rgb8(10, 9, 11);
+const IRON: Color = Color::rgb8(17, 16, 19);
+const IRON_EDGE: Color = Color::rgb8(46, 42, 44);
+const CELL_BG: Color = Color::rgb8(11, 10, 12);
+const CELL_EDGE: Color = Color::rgb8(56, 52, 54);
+const BRONZE: Color = Color::rgb8(128, 96, 54);
+const BRONZE_DK: Color = Color::rgb8(78, 60, 38);
+const GOLD: Color = Color::rgb8(214, 170, 78);
+const BONE: Color = Color::rgb8(226, 214, 188);
+const DIM_TEXT: Color = Color::rgb8(142, 132, 116);
+const FAINT: Color = Color::rgb8(84, 78, 70);
+const BLOOD: Color = Color::rgb8(122, 16, 20);
+const BLOOD_BRIGHT: Color = Color::rgb8(214, 52, 46);
+const GOOD: Color = Color::rgb8(104, 204, 96);
+const BAD: Color = Color::rgb8(226, 76, 64);
+const GLYPH: Color = Color::rgb8(34, 32, 34);
+const GHOST: Color = Color::rgb8(64, 60, 58);
+const BODY: Color = Color::rgb8(50, 45, 48);
+
+/// The standard rarity colours. A cell's border takes its item's.
+pub fn rarity_color(r: Rarity) -> Color {
+    match r {
+        Rarity::Common => Color::rgb8(200, 200, 196),
+        Rarity::Uncommon => Color::rgb8(80, 200, 80),
+        Rarity::Rare => Color::rgb8(80, 140, 255),
+        Rarity::Epic => Color::rgb8(176, 92, 236),
+        Rarity::Legendary => Color::rgb8(255, 142, 32),
+    }
+}
+
+/// Linear blend of two colours, `t` of the way from `a` to `b`.
+fn mix(a: Color, b: Color, t: f32) -> Color {
+    Color::rgba(
+        a.r + (b.r - a.r) * t,
+        a.g + (b.g - a.g) * t,
+        a.b + (b.b - a.b) * t,
+        a.a + (b.a - a.a) * t,
+    )
+}
+
+// ---------------------------------------------------------------------------
+// Layout
+// ---------------------------------------------------------------------------
+
+/// An axis-aligned rectangle in pixels, top-left origin.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Rect {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+impl Rect {
+    pub const ZERO: Self = Self::new(0.0, 0.0, 0.0, 0.0);
+
+    pub const fn new(x: f32, y: f32, w: f32, h: f32) -> Self {
+        Self { x, y, w, h }
+    }
+
+    pub fn right(&self) -> f32 {
+        self.x + self.w
+    }
+
+    pub fn bottom(&self) -> f32 {
+        self.y + self.h
+    }
+
+    pub fn center(&self) -> Vec2 {
+        Vec2::new(self.x + self.w / 2.0, self.y + self.h / 2.0)
+    }
+
+    /// Whether `p` is inside; the right and bottom edges are outside, so
+    /// neighbouring rectangles never both contain a point.
+    pub fn contains(&self, p: Vec2) -> bool {
+        p.x >= self.x && p.x < self.right() && p.y >= self.y && p.y < self.bottom()
+    }
+
+    /// Whether the two share any area (touching edges do not count).
+    pub fn overlaps(&self, o: &Rect) -> bool {
+        self.x < o.right() && o.x < self.right() && self.y < o.bottom() && o.y < self.bottom()
+    }
+
+    /// Whether `o` lies wholly inside this one.
+    pub fn encloses(&self, o: &Rect) -> bool {
+        o.x >= self.x && o.y >= self.y && o.right() <= self.right() && o.bottom() <= self.bottom()
+    }
+
+    /// Shrunk by `d` on every side (grown if negative).
+    pub fn inset(&self, d: f32) -> Rect {
+        Rect::new(self.x + d, self.y + d, self.w - 2.0 * d, self.h - 2.0 * d)
+    }
+}
+
+/// Where everything on the screen goes, for one screen size.
+///
+/// The design is 1280 x 720. On screens at least twice that in both
+/// directions it is scaled up by a whole number (2 at 1440p, 3 at 4K), and
+/// it is always centred.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Layout {
+    pub screen: (u32, u32),
+    /// Whole-number pixel scale of the design.
+    pub scale: u32,
+    /// Screen position of the design's top-left corner.
+    pub origin: Vec2,
+    pub panel: Rect,
+    pub close: Rect,
+    pub portrait: Rect,
+    pub attributes: [Rect; 6],
+    pub info: [Rect; 6],
+    pub perks: Rect,
+    /// The plate behind the paper doll.
+    pub doll: Rect,
+    /// Indexed by `Slot::index()`.
+    pub equipment: [Rect; 13],
+    pub pack: [Rect; BACKPACK_SIZE],
+    pub belt: [Rect; BELT_SIZE],
+    pub status: Rect,
+}
+
+/// Columns of the paper doll at the design size: left outer and inner,
+/// right inner and outer.
+const DOLL_LO: f32 = 728.0;
+const DOLL_LI: f32 = 798.0;
+const DOLL_RI: f32 = 1046.0;
+const DOLL_RO: f32 = 1116.0;
+const PACK_X: f32 = 661.0;
+const PACK_Y: f32 = 424.0;
+const PACK_COLS: usize = 10;
+const BELT_X: f32 = 32.0;
+const BOTTOM_Y: f32 = 636.0;
+
+/// An equipment cell at the design size.
+fn equipment_design(slot: Slot) -> Rect {
+    let row = |i: f32| 30.0 + i * (CELL + 10.0);
+    let cell = |x: f32, y: f32| Rect::new(x, y, CELL, CELL);
+    match slot {
+        Slot::Head => cell(DOLL_LI, row(0.0)),
+        Slot::Shoulders => cell(DOLL_LI, row(1.0)),
+        Slot::Chest => cell(DOLL_LI, row(2.0)),
+        Slot::Waist => cell(DOLL_LI, row(3.0)),
+        Slot::Legs => cell(DOLL_LI, row(4.0)),
+        Slot::Feet => cell(DOLL_LI, row(5.0)),
+        Slot::Neck => cell(DOLL_RI, row(0.0)),
+        Slot::Trinket => cell(DOLL_RI, row(1.0)),
+        Slot::Hands => cell(DOLL_RI, row(2.0)),
+        Slot::RingLeft => cell(DOLL_RI, row(3.0)),
+        Slot::RingRight => cell(DOLL_RI, row(4.0)),
+        Slot::MainHand => Rect::new(DOLL_LO, row(2.0), CELL, 2.0 * CELL + 10.0),
+        Slot::OffHand => Rect::new(DOLL_RO, row(2.0), CELL, 2.0 * CELL + 10.0),
+    }
+}
+
+impl Layout {
+    pub fn new(screen_w: u32, screen_h: u32) -> Self {
+        let scale = (screen_w / DESIGN_W).min(screen_h / DESIGN_H).max(1);
+        let origin = Vec2::new(
+            ((screen_w as f32 - (DESIGN_W * scale) as f32) / 2.0).floor(),
+            ((screen_h as f32 - (DESIGN_H * scale) as f32) / 2.0).floor(),
+        );
+        let mut l = Self {
+            screen: (screen_w, screen_h),
+            scale,
+            origin,
+            panel: Rect::ZERO,
+            close: Rect::ZERO,
+            portrait: Rect::ZERO,
+            attributes: [Rect::ZERO; 6],
+            info: [Rect::ZERO; 6],
+            perks: Rect::ZERO,
+            doll: Rect::ZERO,
+            equipment: [Rect::ZERO; 13],
+            pack: [Rect::ZERO; BACKPACK_SIZE],
+            belt: [Rect::ZERO; BELT_SIZE],
+            status: Rect::ZERO,
+        };
+        l.panel = l.d(16.0, 12.0, 1248.0, 696.0);
+        l.close = l.d(1220.0, 22.0, 28.0, 28.0);
+        l.portrait = l.d(32.0, 28.0, 96.0, 96.0);
+        for i in 0..6 {
+            l.attributes[i] = l.d(34.0 + i as f32 * 98.0, 136.0, 90.0, 80.0);
+            let (col, row) = ((i % 2) as f32, (i / 2) as f32);
+            l.info[i] = l.d(32.0 + col * 296.0, 228.0 + row * 56.0, 288.0, 48.0);
+        }
+        l.perks = l.d(32.0, 422.0, 584.0, 168.0);
+        l.doll = l.d(DOLL_LO - 10.0, 22.0, DOLL_RO + CELL - DOLL_LO + 20.0, 380.0);
+        for slot in Slot::ALL {
+            let r = equipment_design(slot);
+            l.equipment[slot.index()] = l.d(r.x, r.y, r.w, r.h);
+        }
+        for i in 0..BACKPACK_SIZE {
+            let (col, row) = ((i % PACK_COLS) as f32, (i / PACK_COLS) as f32);
+            l.pack[i] = l.d(
+                PACK_X + col * (CELL + GAP),
+                PACK_Y + row * (CELL + GAP),
+                CELL,
+                CELL,
+            );
+        }
+        for i in 0..BELT_SIZE {
+            l.belt[i] = l.d(BELT_X + i as f32 * (CELL + GAP), BOTTOM_Y, CELL, CELL);
+        }
+        l.status = l.d(392.0, BOTTOM_Y, 856.0, CELL);
+        l
+    }
+
+    /// A rectangle given at the design size, on screen.
+    pub fn d(&self, x: f32, y: f32, w: f32, h: f32) -> Rect {
+        let k = self.k();
+        Rect::new(self.origin.x + x * k, self.origin.y + y * k, w * k, h * k)
+    }
+
+    /// A point given at the design size, on screen.
+    pub fn p(&self, x: f32, y: f32) -> Vec2 {
+        self.origin + Vec2::new(x, y) * self.k()
+    }
+
+    /// The pixel scale as a float, for multiplying design offsets.
+    pub fn k(&self) -> f32 {
+        self.scale as f32
+    }
+
+    /// The text scale for `n` at the design size.
+    pub fn t(&self, n: u32) -> u32 {
+        n * self.scale
+    }
+
+    /// The cell of `place`, if it is a real place on the screen.
+    pub fn cell(&self, place: Place) -> Option<Rect> {
+        match place {
+            Place::Equipped(s) => Some(self.equipment[s.index()]),
+            Place::Backpack(i) => self.pack.get(i).copied(),
+            Place::Belt(i) => self.belt.get(i).copied(),
+        }
+    }
+
+    /// Every item cell with its place: equipment, then pack, then belt.
+    pub fn cells(&self) -> impl Iterator<Item = (Place, Rect)> + '_ {
+        all_places().map(|p| (p, self.cell(p).expect("every place has a cell")))
+    }
+}
+
+/// Every place an item can be: the 13 slots, the pack cells, the belt cells.
+pub fn all_places() -> impl Iterator<Item = Place> {
+    Slot::ALL
+        .into_iter()
+        .map(Place::Equipped)
+        .chain((0..BACKPACK_SIZE).map(Place::Backpack))
+        .chain((0..BELT_SIZE).map(Place::Belt))
+}
+
+/// The item cell under `pos` (screen pixels), if any.
+pub fn hit_test(layout: &Layout, pos: Vec2) -> Option<Place> {
+    layout
+        .cells()
+        .find(|(_, r)| r.contains(pos))
+        .map(|(p, _)| p)
+}
+
+/// An arrow-key direction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dir {
+    Up,
+    Down,
+    Left,
+    Right,
+}
+
+impl Dir {
+    fn vec(self) -> Vec2 {
+        match self {
+            Dir::Up => Vec2::NEG_Y,
+            Dir::Down => Vec2::Y,
+            Dir::Left => Vec2::NEG_X,
+            Dir::Right => Vec2::X,
+        }
+    }
+}
+
+/// The cell the selection moves to from `from` in `dir`: the nearest cell
+/// centre that way, favouring ones in line. Uses the design-size layout so
+/// it is the same at every resolution. Stays put if nothing is that way.
+/// `skip_off_hand` leaves out the off-hand cell (blocked by a two-hander).
+pub fn navigate(from: Place, dir: Dir, skip_off_hand: bool) -> Place {
+    let layout = Layout::new(DESIGN_W, DESIGN_H);
+    let Some(start) = layout.cell(from) else {
+        return from;
+    };
+    let c = start.center();
+    let d = dir.vec();
+    let mut best: Option<(f32, Place)> = None;
+    for (place, rect) in layout.cells() {
+        if place == from || (skip_off_hand && place == Place::Equipped(Slot::OffHand)) {
+            continue;
+        }
+        let v = rect.center() - c;
+        let along = v.dot(d);
+        let across = (v - d * along).length();
+        // Within a cone of about 70 degrees either side of the direction.
+        if along <= 1.0 || across > along * 2.75 {
+            continue;
+        }
+        let score = along + across * 2.0;
+        if best.is_none_or(|(s, _)| score < s) {
+            best = Some((score, place));
+        }
+    }
+    best.map_or(from, |(_, p)| p)
+}
+
+// ---------------------------------------------------------------------------
+// Input and state
+// ---------------------------------------------------------------------------
+
+/// One tick's input for the screen.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct ScreenInput {
+    pub up: bool,
+    pub down: bool,
+    pub left: bool,
+    pub right: bool,
+    /// Equip or take off.
+    pub activate: bool,
+    /// Pick up, or put down what is held.
+    pub pick: bool,
+    pub drop: bool,
+    pub close: bool,
+    /// Mouse position in screen pixels (the same space as the `Ui`).
+    pub cursor: Option<Vec2>,
+    pub left_click: bool,
+    pub right_click: bool,
+}
+
+impl ScreenInput {
+    pub fn from_input(input: &InputState) -> Self {
+        let any = |keys: &[KeyCode]| keys.iter().any(|&k| input.was_pressed(k));
+        Self {
+            up: any(&[KeyCode::ArrowUp, KeyCode::KeyW]),
+            down: any(&[KeyCode::ArrowDown, KeyCode::KeyS]),
+            left: any(&[KeyCode::ArrowLeft, KeyCode::KeyA]),
+            right: any(&[KeyCode::ArrowRight, KeyCode::KeyD]),
+            activate: any(&[KeyCode::Enter, KeyCode::NumpadEnter, KeyCode::KeyE]),
+            pick: any(&[KeyCode::Space]),
+            drop: any(&[KeyCode::KeyX]),
+            close: any(&[TOGGLE_KEY, KeyCode::Escape]),
+            // The mouse is wired later: the engine does not report the cursor
+            // or button presses yet.
+            // TODO(mouse): add `use engine::MouseButton;` and replace the
+            // three lines below with:
+            //     cursor: input.cursor_pos(),
+            //     left_click: input.mouse_pressed(MouseButton::Left),
+            //     right_click: input.mouse_pressed(MouseButton::Right),
+            cursor: None,
+            left_click: false,
+            right_click: false,
+        }
+    }
+}
+
+/// What a tick of the screen produced for the game.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ScreenOutcome {
+    /// Items the player dropped: the game puts them on the floor.
+    pub dropped: Vec<Item>,
+    /// The player closed the screen.
+    pub close: bool,
+}
+
+/// The screen's state between ticks.
+#[derive(Debug, Clone)]
+pub struct InventoryScreen {
+    /// The keyboard selection.
+    selected: Place,
+    /// A picked-up item waiting to be put down somewhere.
+    held: Option<Place>,
+    /// Status-bar feedback and the seconds it has left.
+    message: Option<String>,
+    message_timer: f32,
+    /// The cell under the mouse, while the mouse is the latest thing used.
+    hovered: Option<Place>,
+    cursor: Option<Vec2>,
+    /// The screen size at the last draw, for mouse hit tests in `update`.
+    screen_size: Cell<(u32, u32)>,
+}
+
+impl Default for InventoryScreen {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl InventoryScreen {
+    pub fn new() -> Self {
+        Self {
+            selected: Place::Backpack(0),
+            held: None,
+            message: None,
+            message_timer: 0.0,
+            hovered: None,
+            cursor: None,
+            screen_size: Cell::new((DESIGN_W, DESIGN_H)),
+        }
+    }
+
+    pub fn selected(&self) -> Place {
+        self.selected
+    }
+
+    pub fn held(&self) -> Option<Place> {
+        self.held
+    }
+
+    pub fn message(&self) -> Option<&str> {
+        self.message.as_deref()
+    }
+
+    /// What the status bar describes: the hovered cell, else the selection.
+    pub fn status_target(&self) -> Place {
+        self.hovered.unwrap_or(self.selected)
+    }
+
+    fn say(&mut self, text: impl Into<String>) {
+        self.message = Some(text.into());
+        self.message_timer = MESSAGE_TIME;
+    }
+
+    /// One tick. Mutates `ch`'s inventory; dropped items come back in the
+    /// outcome for the game to put in the world.
+    pub fn update(&mut self, ch: &mut Character, input: &ScreenInput, dt: f32) -> ScreenOutcome {
+        let mut out = ScreenOutcome::default();
+        if self.message.is_some() {
+            self.message_timer -= dt;
+            if self.message_timer <= 0.0 {
+                self.message = None;
+            }
+        }
+        if self.held.is_some_and(|h| ch.inventory.get(h).is_none()) {
+            self.held = None;
+        }
+        if input.close {
+            self.held = None;
+            out.close = true;
+            return out;
+        }
+
+        let blocked = ch.inventory.off_hand_blocked();
+        for (pressed, dir) in [
+            (input.up, Dir::Up),
+            (input.down, Dir::Down),
+            (input.left, Dir::Left),
+            (input.right, Dir::Right),
+        ] {
+            if pressed {
+                self.selected = navigate(self.selected, dir, blocked);
+                self.hovered = None;
+            }
+        }
+
+        // The mouse: hovering picks the status bar's subject; clicks act on
+        // the cell under the cursor.
+        let (w, h) = self.screen_size.get();
+        let layout = Layout::new(w, h);
+        let under = input.cursor.and_then(|c| hit_test(&layout, c));
+        if input.cursor != self.cursor {
+            self.hovered = under;
+        }
+        self.cursor = input.cursor;
+        if let Some(place) = under
+            && (input.left_click || input.right_click)
+        {
+            self.hovered = Some(place);
+            if !self.is_blocked(ch, place) {
+                self.selected = place;
+            }
+            if input.left_click {
+                self.pick(ch, place);
+            } else {
+                self.activate(ch, place);
+            }
+        }
+
+        if input.activate {
+            self.activate(ch, self.selected);
+        }
+        if input.pick {
+            self.pick(ch, self.selected);
+        }
+        if input.drop {
+            self.drop(ch, &mut out);
+        }
+        out
+    }
+
+    fn is_blocked(&self, ch: &Character, place: Place) -> bool {
+        place == Place::Equipped(Slot::OffHand) && ch.inventory.off_hand_blocked()
+    }
+
+    fn blocked_message(ch: &Character) -> String {
+        match ch.inventory.equipped(Slot::MainHand) {
+            Some(w) => format!("Both hands hold the {}", w.name),
+            None => "Both hands are busy".to_string(),
+        }
+    }
+
+    /// Picks up the item at `place`, or puts the held one down there.
+    fn pick(&mut self, ch: &mut Character, place: Place) {
+        if self.is_blocked(ch, place) {
+            self.say(Self::blocked_message(ch));
+            return;
+        }
+        match self.held {
+            None => {
+                if ch.inventory.get(place).is_some() {
+                    self.held = Some(place);
+                } else {
+                    self.say(InvError::Empty.message());
+                }
+            }
+            Some(from) if from == place => self.held = None,
+            Some(from) => match ch.inventory.move_item(from, place) {
+                Ok(()) => self.held = None,
+                Err(e) => self.say(e.message()),
+            },
+        }
+    }
+
+    /// Equips from the pack, takes off what is equipped, or puts a potion on
+    /// the belt.
+    fn activate(&mut self, ch: &mut Character, place: Place) {
+        if self.is_blocked(ch, place) {
+            self.say(Self::blocked_message(ch));
+            return;
+        }
+        let Some(item) = ch.inventory.get(place) else {
+            self.say(InvError::Empty.message());
+            return;
+        };
+        let name = item.name.clone();
+        let consumable = item.is_consumable();
+        let result = match place {
+            Place::Equipped(slot) => ch
+                .inventory
+                .unequip(slot)
+                .map(|_| format!("Took off {name}")),
+            Place::Belt(_) => {
+                self.say("Drinking potions comes later");
+                return;
+            }
+            Place::Backpack(_) if consumable => {
+                let free = (0..BELT_SIZE).find(|&i| ch.inventory.get(Place::Belt(i)).is_none());
+                let Some(i) = free else {
+                    self.say("Your belt is full");
+                    return;
+                };
+                ch.inventory
+                    .move_item(place, Place::Belt(i))
+                    .map(|()| format!("{name} on the belt (drinking comes later)"))
+            }
+            Place::Backpack(_) => ch
+                .inventory
+                .equip(place)
+                .map(|_| format!("Equipped {name}")),
+        };
+        match result {
+            Ok(text) => {
+                self.held = None;
+                self.say(text);
+            }
+            Err(e) => self.say(e.message()),
+        }
+    }
+
+    /// Drops the held item, or else the selected one.
+    fn drop(&mut self, ch: &mut Character, out: &mut ScreenOutcome) {
+        let place = self.held.unwrap_or(self.selected);
+        if self.is_blocked(ch, place) {
+            self.say(Self::blocked_message(ch));
+            return;
+        }
+        match ch.inventory.take(place) {
+            Ok(item) => {
+                self.held = None;
+                self.say(format!("Dropped {}", item.name));
+                out.dropped.push(item);
+            }
+            Err(e) => self.say(e.message()),
+        }
+    }
+
+    /// Draws the whole screen over whatever is already in `ui`.
+    pub fn draw(&self, ui: &mut Ui, ch: &Character) {
+        self.screen_size.set(ui.size());
+        let l = Layout::new(ui.width(), ui.height());
+        ui.fade_to_black(DIM);
+        draw_panel(ui, &l);
+        draw_header(ui, &l, ch);
+        draw_attributes(ui, &l, ch);
+        draw_info(ui, &l, ch);
+        draw_perks(ui, &l, ch);
+
+        let target = self.status_target();
+        let focus = match target {
+            Place::Equipped(s) => Some(s),
+            _ => None,
+        };
+        draw_doll(ui, &l, ch, focus);
+        draw_cell_labels(ui, &l, ch);
+        for (place, rect) in l.cells() {
+            let ghost = self.held == Some(place);
+            draw_cell(ui, &l, ch, place, rect, ghost);
+        }
+        draw_status(ui, &l, ch, target, self.message.as_deref(), self.held);
+        draw_close_and_hints(ui, &l);
+
+        // Selection: a gold frame just outside the cell. Hover: a thin bone
+        // one.
+        let k = l.k();
+        if let Some(r) = l.cell(self.selected) {
+            let o = r.inset(-3.0 * k);
+            ui.rect_outline(o.x, o.y, o.w, o.h, 2.0 * k, GOLD);
+            corner_ticks(ui, r.inset(-6.0 * k), 7.0 * k, k, GOLD);
+        }
+        if let Some(h) = self.hovered.filter(|&h| h != self.selected)
+            && let Some(r) = l.cell(h)
+        {
+            let o = r.inset(-2.0 * k);
+            ui.rect_outline(o.x, o.y, o.w, o.h, k, BONE);
+        }
+
+        // The held item floats at the cursor, or up and to the right of the
+        // selected cell.
+        if let Some(item) = self.held.and_then(|h| ch.inventory.get(h)) {
+            let size = CELL * k;
+            let pos = match self.cursor {
+                Some(c) => c - Vec2::splat(size * 0.3),
+                None => {
+                    let r = l.cell(self.selected).expect("selection has a cell");
+                    Vec2::new(r.x + r.w * 0.55, r.y - size * 0.45)
+                }
+            };
+            let r = Rect::new(pos.x.round(), pos.y.round(), size, size);
+            ui.rect(
+                r.x + 4.0 * k,
+                r.y + 5.0 * k,
+                r.w,
+                r.h,
+                Color::BLACK.with_alpha(0.6),
+            );
+            ui.rect(r.x, r.y, r.w, r.h, CELL_BG);
+            draw_item_icon(ui, &l, r, item, Style::Full);
+            ui.rect_outline(r.x, r.y, r.w, r.h, 2.0 * k, rarity_color(item.rarity));
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Drawing
+// ---------------------------------------------------------------------------
+
+/// `text` cut down with ".." so it is at most `max_w` pixels wide at `scale`.
+pub fn fit(text: &str, scale: u32, max_w: f32) -> String {
+    if text_w(scale, text) <= max_w {
+        return text.to_string();
+    }
+    let mut s = text.to_string();
+    while s.pop().is_some() {
+        let candidate = format!("{}..", s.trim_end());
+        if text_w(scale, &candidate) <= max_w {
+            return candidate;
+        }
+    }
+    String::new()
+}
+
+/// Pixel width of `text` at `scale`.
+fn text_w(scale: u32, text: &str) -> f32 {
+    Ui::text_size(scale, text).0 as f32
+}
+
+/// Draws coloured pieces of text one after another from `x`, `gap` pixels
+/// apart.
+fn draw_runs(ui: &mut Ui, x: f32, y: f32, scale: u32, gap: f32, runs: &[(String, Color)]) {
+    let mut x = x;
+    for (text, color) in runs {
+        ui.text(x, y, scale, *color, text);
+        x += text_w(scale, text) + gap;
+    }
+}
+
+fn runs_width(scale: u32, gap: f32, runs: &[(String, Color)]) -> f32 {
+    let total: f32 = runs.iter().map(|(t, _)| text_w(scale, t)).sum();
+    total + gap * runs.len().saturating_sub(1) as f32
+}
+
+/// Small L-shaped brackets on the four corners of `r`.
+fn corner_ticks(ui: &mut Ui, r: Rect, len: f32, thick: f32, color: Color) {
+    let (x0, y0, x1, y1) = (r.x, r.y, r.right(), r.bottom());
+    // Top-left, top-right, bottom-left, bottom-right.
+    ui.rect(x0, y0, len, thick, color);
+    ui.rect(x0, y0, thick, len, color);
+    ui.rect(x1 - len, y0, len, thick, color);
+    ui.rect(x1 - thick, y0, thick, len, color);
+    ui.rect(x0, y1 - thick, len, thick, color);
+    ui.rect(x0, y1 - len, thick, len, color);
+    ui.rect(x1 - len, y1 - thick, len, thick, color);
+    ui.rect(x1 - thick, y1 - len, thick, len, color);
+}
+
+/// A blackened-iron plate with a thin bronze trim and corner rivets.
+fn plate(ui: &mut Ui, l: &Layout, r: Rect) {
+    let k = l.k();
+    ui.rect(r.x, r.y, r.w, r.h, IRON);
+    ui.rect_outline(r.x, r.y, r.w, r.h, k, BRONZE_DK);
+    ui.rect(r.x + k, r.y + k, r.w - 2.0 * k, k, IRON_EDGE);
+    for (x, y) in [
+        (r.x + 2.0 * k, r.y + 2.0 * k),
+        (r.right() - 4.0 * k, r.y + 2.0 * k),
+        (r.x + 2.0 * k, r.bottom() - 4.0 * k),
+        (r.right() - 4.0 * k, r.bottom() - 4.0 * k),
+    ] {
+        ui.rect(x, y, 2.0 * k, 2.0 * k, BRONZE);
+    }
+}
+
+/// A cheap, stable hash for the stone pattern.
+fn hash(a: u32, b: u32) -> u32 {
+    let mut h = a.wrapping_mul(0x9E37_79B1) ^ b.wrapping_mul(0x85EB_CA77);
+    h ^= h >> 15;
+    h = h.wrapping_mul(0xC2B2_AE3D);
+    h ^ (h >> 13)
+}
+
+/// The backing panel: dark stone blocks in an iron frame.
+fn draw_panel(ui: &mut Ui, l: &Layout) {
+    let k = l.k();
+    let p = l.panel;
+    let shadow = p.inset(-6.0 * k);
+    ui.rect(
+        shadow.x,
+        shadow.y,
+        shadow.w,
+        shadow.h,
+        Color::BLACK.with_alpha(0.5),
+    );
+    ui.rect(p.x, p.y, p.w, p.h, STONE_MORTAR);
+    // Staggered stone blocks, each a slightly different grey.
+    let (bw, bh) = (64.0 * k, 32.0 * k);
+    let rows = (p.h / bh).ceil() as u32;
+    let cols = (p.w / bw).ceil() as u32 + 1;
+    for row in 0..rows {
+        let shift = if row % 2 == 0 { 0.0 } else { -bw / 2.0 };
+        for col in 0..cols {
+            let x0 = (p.x + shift + col as f32 * bw).max(p.x);
+            let x1 = (p.x + shift + (col + 1) as f32 * bw - k).min(p.right());
+            let y0 = p.y + row as f32 * bh;
+            let y1 = (y0 + bh - k).min(p.bottom());
+            if x1 <= x0 || y1 <= y0 {
+                continue;
+            }
+            let v = 25 + (hash(row, col) % 7) as u8;
+            ui.rect(x0, y0, x1 - x0, y1 - y0, Color::rgb8(v, v - 2, v + 1));
+            ui.rect(x0, y0, x1 - x0, k, Color::rgb8(v + 6, v + 4, v + 6));
+        }
+    }
+    // Iron frame with a bronze inner line and a blood-red band at the top.
+    ui.rect_outline(p.x, p.y, p.w, p.h, 4.0 * k, IRON_EDGE);
+    let inner = p.inset(4.0 * k);
+    ui.rect_outline(inner.x, inner.y, inner.w, inner.h, k, BRONZE);
+    ui.rect(p.x + 5.0 * k, p.y + 5.0 * k, p.w - 10.0 * k, 2.0 * k, BLOOD);
+    for (x, y) in [
+        (p.x, p.y),
+        (p.right() - 10.0 * k, p.y),
+        (p.x, p.bottom() - 10.0 * k),
+        (p.right() - 10.0 * k, p.bottom() - 10.0 * k),
+    ] {
+        ui.rect(x, y, 10.0 * k, 10.0 * k, BRONZE_DK);
+        ui.rect(x + 3.0 * k, y + 3.0 * k, 4.0 * k, 4.0 * k, GOLD);
+    }
+    // Dividers between the halves and above the bottom row.
+    let div = l.d(632.0, 28.0, 2.0, 562.0);
+    ui.rect(div.x, div.y, div.w, div.h, BRONZE_DK);
+    let bottom = l.d(32.0, 604.0, 1216.0, 1.0);
+    ui.rect(bottom.x, bottom.y, bottom.w, bottom.h, BRONZE_DK);
+}
+
+/// Portrait with the class emblem; the name, level and class; the trait.
+fn draw_header(ui: &mut Ui, l: &Layout, ch: &Character) {
+    let k = l.k();
+    let r = l.portrait;
+    // A deep red field, darker towards the bottom, in an iron frame.
+    let band = r.h / 6.0;
+    for i in 0..6 {
+        let c = mix(
+            Color::rgb8(92, 14, 18),
+            Color::rgb8(30, 6, 8),
+            i as f32 / 5.0,
+        );
+        ui.rect(r.x, r.y + i as f32 * band, r.w, band, c);
+    }
+    let emblem_u = 5.0 * k;
+    let size = icons::EMBLEM_GRID * emblem_u;
+    icons::draw_emblem(
+        ui,
+        ch.class,
+        r.x + (r.w - size) / 2.0,
+        r.y + (r.h - size) / 2.0,
+        emblem_u,
+        BONE,
+        GOLD,
+    );
+    ui.rect_outline(r.x, r.y, r.w, r.h, 3.0 * k, IRON_EDGE);
+    let inner = r.inset(3.0 * k);
+    ui.rect_outline(inner.x, inner.y, inner.w, inner.h, k, BRONZE);
+    corner_ticks(ui, r.inset(-3.0 * k), 10.0 * k, 2.0 * k, GOLD);
+
+    let x = l.p(146.0, 0.0).x;
+    let max_w = l.p(616.0, 0.0).x - x;
+    let name = fit(&ch.name, l.t(3), max_w);
+    ui.text(x, l.p(0.0, 32.0).y, l.t(3), BONE, &name);
+    let level = format!("Level {} {}", ch.level, ch.class.name());
+    ui.text(
+        x,
+        l.p(0.0, 68.0).y,
+        l.t(2),
+        GOLD,
+        &fit(&level, l.t(2), max_w),
+    );
+    if let Some(t) = &ch.trait_name {
+        let line = fit(&format!("Trait: {t}"), l.t(2), max_w);
+        ui.text(x, l.p(0.0, 94.0).y, l.t(2), DIM_TEXT, &line);
+    }
+    let bar = l.d(146.0, 118.0, 470.0, 2.0);
+    ui.rect(bar.x, bar.y, bar.w, bar.h, BLOOD);
+}
+
+/// The six attribute tiles: the total, then base and gear bonus.
+fn draw_attributes(ui: &mut Ui, l: &Layout, ch: &Character) {
+    let k = l.k();
+    let total = ch.attributes();
+    for (a, r) in Attribute::ALL.into_iter().zip(l.attributes) {
+        plate(ui, l, r);
+        let cx = r.x + r.w / 2.0;
+        ui.text_centered(cx, r.y + 7.0 * k, l.t(2), GOLD, a.short());
+        let value = total.get(a);
+        ui.text_centered(cx, r.y + 29.0 * k, l.t(3), BONE, &value.to_string());
+        let base = ch.base.get(a);
+        let bonus = value - base;
+        let mut runs = vec![(base.to_string(), DIM_TEXT)];
+        if bonus != 0 {
+            let c = if bonus > 0 { GOOD } else { BAD };
+            runs.push((format!("{bonus:+}"), c));
+        }
+        let gap = 6.0 * k;
+        let w = runs_width(l.t(1), gap, &runs);
+        draw_runs(ui, cx - w / 2.0, r.y + 63.0 * k, l.t(1), gap, &runs);
+    }
+}
+
+/// Experience, health, mana, armour, damage and currency.
+fn draw_info(ui: &mut Ui, l: &Layout, ch: &Character) {
+    let k = l.k();
+    let next = ch.xp_for_next_level().max(1);
+    let (lo, hi) = ch.inventory.damage();
+    let tiles: [(Icon, &str, String); 6] = [
+        (Icon::Star, "Experience", format!("{} / {}", ch.xp, next)),
+        (
+            Icon::Heart,
+            "Health",
+            format!("{} / {}", ch.health, ch.max_health()),
+        ),
+        (
+            Icon::Drop,
+            "Mana",
+            format!("{} / {}", ch.mana, ch.max_mana()),
+        ),
+        (
+            Icon::OffHand(OffHandKind::Shield),
+            "Armour",
+            ch.inventory.armour().to_string(),
+        ),
+        (
+            Icon::Weapon(WeaponKind::Sword),
+            "Damage",
+            format!("{lo}-{hi}"),
+        ),
+        (Icon::Coins, "Currency", ch.currency.to_string()),
+    ];
+    for (i, ((icon, label, value), r)) in tiles.into_iter().zip(l.info).enumerate() {
+        plate(ui, l, r);
+        icons::draw(
+            ui,
+            icon,
+            r.x + 8.0 * k,
+            r.y + 6.0 * k,
+            3.0 * k,
+            GOLD,
+            Style::Full,
+        );
+        let tx = r.x + 54.0 * k;
+        ui.text(tx, r.y + 6.0 * k, l.t(1), DIM_TEXT, label);
+        let max_w = r.right() - tx - 10.0 * k;
+        ui.text(
+            tx,
+            r.y + 19.0 * k,
+            l.t(2),
+            BONE,
+            &fit(&value, l.t(2), max_w),
+        );
+        if i == 0 {
+            let bar = Rect::new(tx, r.y + 40.0 * k, max_w, 3.0 * k);
+            let frac = (ch.xp as f32 / next as f32).clamp(0.0, 1.0);
+            ui.rect(bar.x, bar.y, bar.w, bar.h, CELL_BG);
+            ui.rect(bar.x, bar.y, (bar.w * frac).round(), bar.h, GOLD);
+        }
+    }
+}
+
+/// The perks list, two columns, styled by state.
+fn draw_perks(ui: &mut Ui, l: &Layout, ch: &Character) {
+    let k = l.k();
+    let head = l.p(32.0, 398.0);
+    ui.text(head.x, head.y, l.t(2), GOLD, "Perks");
+    let trainable = ch
+        .perks
+        .iter()
+        .filter(|p| p.state == PerkState::Trainable)
+        .count();
+    if trainable > 0 {
+        let note = format!("{trainable} ready to train in town");
+        ui.text_right(l.p(616.0, 0.0).x, head.y + 5.0 * k, l.t(1), DIM_TEXT, &note);
+    }
+    let r = l.perks;
+    plate(ui, l, r);
+    let row_h = 26.0 * k;
+    let rows = ((r.h - 8.0 * k) / row_h).floor().max(1.0) as usize;
+    let col_w = r.w / 2.0;
+    let capacity = rows * 2;
+    let shown = if ch.perks.len() > capacity {
+        capacity - 1
+    } else {
+        ch.perks.len()
+    };
+    // Fill the left column first, so a short list reads top to bottom.
+    let per_col = shown.div_ceil(2).max(1).min(rows);
+    for (i, perk) in ch.perks.iter().take(shown).enumerate() {
+        let (col, row) = (i / per_col, i % per_col);
+        let x = r.x + col as f32 * col_w + 12.0 * k;
+        let y = r.y + 6.0 * k + row as f32 * row_h;
+        let right = r.x + (col + 1) as f32 * col_w - 12.0 * k;
+        let (marker, name_color, note, note_color) = match perk.state {
+            PerkState::Trained => (BLOOD_BRIGHT, BONE, String::new(), DIM_TEXT),
+            PerkState::Trainable => (GOLD, GOLD, "Train in town".to_string(), GOLD),
+            PerkState::Locked(lv) => (FAINT, FAINT, format!("Lv {lv}"), FAINT),
+        };
+        let ty = y + 5.0 * k;
+        // A square marker: filled when trained, hollow otherwise.
+        let m = Rect::new(x, ty + 4.0 * k, 8.0 * k, 8.0 * k);
+        if perk.state == PerkState::Trained {
+            ui.rect(m.x, m.y, m.w, m.h, marker);
+        } else {
+            ui.rect_outline(m.x, m.y, m.w, m.h, k, marker);
+        }
+        let note_w = if note.is_empty() {
+            0.0
+        } else {
+            text_w(l.t(1), &note) + 8.0 * k
+        };
+        let name_x = x + 16.0 * k;
+        let name = fit(&perk.name, l.t(2), right - name_x - note_w);
+        ui.text(name_x, ty, l.t(2), name_color, &name);
+        if !note.is_empty() {
+            ui.text_right(right, ty + 5.0 * k, l.t(1), note_color, &note);
+        }
+        if row + 1 < per_col && i + 1 < shown {
+            ui.rect(x, y + row_h - k, right - x, k, Color::rgb8(30, 28, 30));
+        }
+    }
+    if shown < ch.perks.len() {
+        let more = format!("+{} more", ch.perks.len() - shown);
+        let x = r.x + col_w + 28.0 * k;
+        let y = r.y + 6.0 * k + (rows - 1) as f32 * row_h + 5.0 * k;
+        ui.text(x, y, l.t(2), DIM_TEXT, &more);
+    }
+}
+
+/// Body parts of the paper doll at the design size: (x, y, w, h).
+const BODY_PARTS: [(f32, f32, f32, f32); 20] = [
+    // Head, neck, shoulders.
+    (930.0, 32.0, 36.0, 44.0),
+    (940.0, 76.0, 16.0, 12.0),
+    (892.0, 88.0, 112.0, 22.0),
+    // Chest, belly, waist, hips.
+    (902.0, 110.0, 92.0, 62.0),
+    (910.0, 172.0, 76.0, 34.0),
+    (906.0, 206.0, 84.0, 14.0),
+    (906.0, 220.0, 84.0, 26.0),
+    // Arms: upper, fore, hand; left then right.
+    (870.0, 92.0, 24.0, 80.0),
+    (866.0, 172.0, 22.0, 62.0),
+    (864.0, 234.0, 24.0, 22.0),
+    (1002.0, 92.0, 24.0, 80.0),
+    (1008.0, 172.0, 22.0, 62.0),
+    (1008.0, 234.0, 24.0, 22.0),
+    // Legs: thigh, shin; left then right.
+    (908.0, 246.0, 38.0, 54.0),
+    (912.0, 300.0, 32.0, 46.0),
+    (950.0, 246.0, 38.0, 54.0),
+    (952.0, 300.0, 32.0, 46.0),
+    // Feet.
+    (900.0, 346.0, 44.0, 16.0),
+    (952.0, 346.0, 44.0, 16.0),
+    // Between the thighs.
+    (944.0, 246.0, 8.0, 20.0),
+];
+
+/// Where a slot's gear shows on the body, at the design size.
+fn gear_parts(slot: Slot) -> &'static [(f32, f32, f32, f32)] {
+    match slot {
+        // Dome, cheek guards and nasal, leaving the eyes in shadow.
+        Slot::Head => &[
+            (926.0, 26.0, 44.0, 22.0),
+            (926.0, 48.0, 9.0, 22.0),
+            (961.0, 48.0, 9.0, 22.0),
+            (945.0, 48.0, 6.0, 14.0),
+        ],
+        Slot::Neck => &[
+            (934.0, 86.0, 4.0, 12.0),
+            (958.0, 86.0, 4.0, 12.0),
+            (938.0, 96.0, 20.0, 4.0),
+            (942.0, 100.0, 12.0, 14.0),
+        ],
+        Slot::Shoulders => &[(880.0, 84.0, 44.0, 30.0), (972.0, 84.0, 44.0, 30.0)],
+        Slot::Chest => &[
+            (900.0, 110.0, 96.0, 64.0),
+            (908.0, 174.0, 80.0, 30.0),
+            (868.0, 108.0, 26.0, 40.0),
+            (1002.0, 108.0, 26.0, 40.0),
+        ],
+        Slot::Hands => &[(862.0, 222.0, 28.0, 34.0), (1006.0, 222.0, 28.0, 34.0)],
+        Slot::Waist => &[(902.0, 204.0, 92.0, 18.0)],
+        Slot::Legs => &[
+            (906.0, 246.0, 42.0, 56.0),
+            (910.0, 302.0, 36.0, 44.0),
+            (948.0, 246.0, 42.0, 56.0),
+            (950.0, 302.0, 36.0, 44.0),
+        ],
+        Slot::Feet => &[(896.0, 336.0, 50.0, 28.0), (950.0, 336.0, 50.0, 28.0)],
+        Slot::RingLeft => &[(866.0, 250.0, 6.0, 6.0)],
+        Slot::RingRight => &[(1024.0, 250.0, 6.0, 6.0)],
+        Slot::Trinket => &[(976.0, 222.0, 8.0, 14.0)],
+        // Weapons are drawn as icons in the hands.
+        Slot::MainHand | Slot::OffHand => &[],
+    }
+}
+
+/// The colour gear takes on the doll: dull metal tinted by its rarity.
+fn gear_tint(item: &Item) -> Color {
+    mix(Color::rgb8(78, 74, 70), rarity_color(item.rarity), 0.4)
+}
+
+/// Centre of the hand holding each weapon slot, at the design size.
+fn hand_center(slot: Slot) -> (f32, f32) {
+    if slot == Slot::MainHand {
+        (878.0, 246.0)
+    } else {
+        (1018.0, 246.0)
+    }
+}
+
+/// Fills design-size rectangles with a dark outline round their union: all
+/// the outlines first, then all the fills, so shared edges disappear.
+fn silhouette(ui: &mut Ui, l: &Layout, parts: &[(f32, f32, f32, f32)], fill: Color, edge: Color) {
+    let k = l.k();
+    for &(x, y, w, h) in parts {
+        let r = l.d(x, y, w, h).inset(-k);
+        ui.rect(r.x, r.y, r.w, r.h, edge);
+    }
+    for &(x, y, w, h) in parts {
+        let r = l.d(x, y, w, h);
+        ui.rect(r.x, r.y, r.w, r.h, fill);
+    }
+}
+
+/// The paper doll: a body silhouette, the worn gear on it, the weapon and
+/// off-hand piece in the hands. `focus` is outlined in gold.
+fn draw_doll(ui: &mut Ui, l: &Layout, ch: &Character, focus: Option<Slot>) {
+    let k = l.k();
+    plate(ui, l, l.doll);
+    // A dim red glow behind the body and a plinth under the feet.
+    for (i, c) in [(24u8, 16u8, 18u8), (30, 18, 20), (36, 20, 22)]
+        .into_iter()
+        .enumerate()
+    {
+        let d = i as f32 * 10.0;
+        let g = l.d(876.0 + d, 36.0 + d, 144.0 - 2.0 * d, 320.0 - 2.0 * d);
+        ui.rect(g.x, g.y, g.w, g.h, Color::rgb8(c.0, c.1, c.2));
+    }
+    let plinth = l.d(878.0, 364.0, 140.0, 6.0);
+    ui.rect(plinth.x, plinth.y, plinth.w, plinth.h, BRONZE_DK);
+    let plinth_top = l.d(878.0, 364.0, 140.0, 1.0);
+    ui.rect(
+        plinth_top.x,
+        plinth_top.y,
+        plinth_top.w,
+        plinth_top.h,
+        BRONZE,
+    );
+
+    silhouette(ui, l, &BODY_PARTS, BODY, Color::rgb8(6, 5, 7));
+
+    for slot in Slot::ALL {
+        let Some(item) = ch.inventory.equipped(slot) else {
+            continue;
+        };
+        let parts = gear_parts(slot);
+        let jewel = matches!(slot, Slot::RingLeft | Slot::RingRight | Slot::Trinket);
+        if jewel {
+            silhouette(
+                ui,
+                l,
+                parts,
+                rarity_color(item.rarity),
+                Color::rgb8(6, 5, 7),
+            );
+            continue;
+        }
+        if slot == Slot::Neck {
+            silhouette(ui, l, &parts[..3], GOLD, Color::rgb8(6, 5, 7));
+            silhouette(ui, l, &parts[3..], rarity_color(item.rarity), GOLD);
+            continue;
+        }
+        let tint = gear_tint(item);
+        silhouette(ui, l, parts, tint, Color::rgb8(6, 5, 7));
+        // Plate shading: a lit top edge and left side, a shadowed bottom.
+        for &(x, y, w, h) in parts {
+            let r = l.d(x, y, w, h);
+            ui.rect(r.x, r.y, r.w, k, mix(tint, Color::WHITE, 0.3));
+            ui.rect(r.x, r.y + k, k, r.h - k, mix(tint, Color::WHITE, 0.15));
+            ui.rect(
+                r.x,
+                r.bottom() - 2.0 * k,
+                r.w,
+                2.0 * k,
+                mix(tint, Color::BLACK, 0.35),
+            );
+        }
+        let dark = mix(tint, Color::BLACK, 0.4);
+        match slot {
+            Slot::Waist => {
+                let b = l.d(941.0, 201.0, 14.0, 24.0);
+                ui.rect(b.x, b.y, b.w, b.h, GOLD);
+                let h = l.d(945.0, 205.0, 6.0, 16.0);
+                ui.rect(h.x, h.y, h.w, h.h, dark);
+            }
+            Slot::Chest => {
+                // A centre ridge and a row of lames over the belly.
+                let s = l.d(946.0, 114.0, 4.0, 56.0);
+                ui.rect(s.x, s.y, s.w, s.h, dark);
+                for y in [180.0, 190.0] {
+                    let lame = l.d(908.0, y, 80.0, 1.0);
+                    ui.rect(lame.x, lame.y, lame.w, lame.h, dark);
+                }
+            }
+            Slot::Legs => {
+                for x in [910.0, 952.0] {
+                    let knee = l.d(x, 296.0, 34.0, 8.0);
+                    ui.rect(knee.x, knee.y, knee.w, knee.h, dark);
+                }
+            }
+            _ => {}
+        }
+    }
+    // Eyes glowing in the shadow of the face, over any helm.
+    for x in [938.0, 952.0] {
+        let e = l.d(x, 50.0, 6.0, 3.0);
+        ui.rect(e.x, e.y, e.w, e.h, BLOOD_BRIGHT);
+    }
+
+    // Weapons in the hands, in their own colours.
+    let u = 5.0 * k;
+    let size = icons::GRID * u;
+    for slot in [Slot::MainHand, Slot::OffHand] {
+        if let Some(item) = ch.inventory.equipped(slot) {
+            let (cx, cy) = hand_center(slot);
+            let c = l.p(cx, cy);
+            icons::draw(
+                ui,
+                icons::item_icon(item),
+                (c.x - size / 2.0).round(),
+                (c.y - size / 2.0).round(),
+                u,
+                rarity_color(item.rarity),
+                Style::Full,
+            );
+        }
+    }
+
+    if let Some(slot) = focus {
+        for &(x, y, w, h) in gear_parts(slot) {
+            let r = l.d(x - 3.0, y - 3.0, w + 6.0, h + 6.0);
+            ui.rect_outline(r.x, r.y, r.w, r.h, k, GOLD);
+        }
+        if matches!(slot, Slot::MainHand | Slot::OffHand) {
+            let (cx, cy) = hand_center(slot);
+            let r = l.d(cx - 28.0, cy - 28.0, 56.0, 56.0);
+            corner_ticks(ui, r, 8.0 * k, k, GOLD);
+        }
+    }
+}
+
+/// Section labels and backing plates: "Pack" with the free count, "Belt".
+fn draw_cell_labels(ui: &mut Ui, l: &Layout, ch: &Character) {
+    let k = l.k();
+    let first = l.pack[0];
+    let last = l.pack[PACK_COLS - 1];
+    let y = first.y - 26.0 * k;
+    ui.text(first.x - 4.0 * k, y, l.t(2), GOLD, "Pack");
+    let free = ch.inventory.free_backpack_cells();
+    let note = format!("{free} of {BACKPACK_SIZE} free");
+    let color = if free == 0 { BAD } else { DIM_TEXT };
+    ui.text_right(last.right() + 4.0 * k, y + 5.0 * k, l.t(1), color, &note);
+    let pack_plate = Rect::new(
+        first.x - 8.0 * k,
+        first.y - 8.0 * k,
+        last.right() - first.x + 16.0 * k,
+        l.pack[BACKPACK_SIZE - 1].bottom() - first.y + 16.0 * k,
+    );
+    plate(ui, l, pack_plate);
+
+    let b0 = l.belt[0];
+    let b1 = l.belt[BELT_SIZE - 1];
+    ui.text(b0.x, b0.y - 26.0 * k, l.t(2), GOLD, "Belt");
+    let belt_plate = Rect::new(
+        b0.x - 6.0 * k,
+        b0.y - 6.0 * k,
+        b1.right() - b0.x + 12.0 * k,
+        b0.h + 12.0 * k,
+    );
+    plate(ui, l, belt_plate);
+}
+
+/// An item's icon centred in `r`.
+fn draw_item_icon(ui: &mut Ui, l: &Layout, r: Rect, item: &Item, style: Style) {
+    draw_icon_in(
+        ui,
+        l,
+        r,
+        icons::item_icon(item),
+        rarity_color(item.rarity),
+        style,
+    );
+}
+
+/// `icon` centred in `r` at the cell icon size.
+fn draw_icon_in(ui: &mut Ui, l: &Layout, r: Rect, icon: Icon, accent: Color, style: Style) {
+    let u = 3.0 * l.k();
+    let size = icons::GRID * u;
+    let x = (r.x + (r.w - size) / 2.0).round();
+    let y = (r.y + (r.h - size) / 2.0).round();
+    icons::draw(ui, icon, x, y, u, accent, style);
+}
+
+/// One item cell: a sunken well, the item's icon and a rarity border, or a
+/// faint glyph of what belongs there. `ghost` dims the item (it is held).
+fn draw_cell(ui: &mut Ui, l: &Layout, ch: &Character, place: Place, r: Rect, ghost: bool) {
+    let k = l.k();
+    ui.rect(r.x, r.y, r.w, r.h, CELL_BG);
+    ui.rect(r.x, r.y, r.w, 2.0 * k, Color::rgb8(4, 4, 5));
+    ui.rect(r.x, r.y, 2.0 * k, r.h, Color::rgb8(4, 4, 5));
+    let blocked = place == Place::Equipped(Slot::OffHand) && ch.inventory.off_hand_blocked();
+    match ch.inventory.get(place) {
+        Some(item) if !ghost => {
+            let rc = rarity_color(item.rarity);
+            // A faint wash of the rarity colour behind the icon.
+            let inner = r.inset(2.0 * k);
+            ui.rect(inner.x, inner.y, inner.w, inner.h, rc.with_alpha(0.07));
+            draw_item_icon(ui, l, r, item, Style::Full);
+            ui.rect_outline(r.x, r.y, r.w, r.h, 2.0 * k, rc.with_alpha(0.9));
+        }
+        Some(item) => {
+            draw_item_icon(ui, l, r, item, Style::Mono(GHOST));
+            ui.rect_outline(r.x, r.y, r.w, r.h, k, CELL_EDGE);
+        }
+        None if blocked => {
+            // The two-hander reaches into the off hand: show it ghosted.
+            if let Some(weapon) = ch.inventory.equipped(Slot::MainHand) {
+                draw_item_icon(ui, l, r, weapon, Style::Mono(GHOST));
+            }
+            ui.rect_outline(r.x, r.y, r.w, r.h, k, CELL_EDGE);
+        }
+        None => {
+            if let Place::Equipped(slot) = place {
+                draw_icon_in(ui, l, r, icons::slot_icon(slot), GLYPH, Style::Mono(GLYPH));
+            }
+            ui.rect_outline(r.x, r.y, r.w, r.h, k, CELL_EDGE);
+        }
+    }
+}
+
+/// The status bar: what is under the selection or mouse, how it would change
+/// the attributes, and any message.
+fn draw_status(
+    ui: &mut Ui,
+    l: &Layout,
+    ch: &Character,
+    target: Place,
+    message: Option<&str>,
+    held: Option<Place>,
+) {
+    let k = l.k();
+    let r = l.status;
+    plate(ui, l, r);
+    let x = r.x + 12.0 * k;
+    let right = r.right() - 12.0 * k;
+    let line1 = r.y + 7.0 * k;
+    let line2 = r.y + 30.0 * k;
+    let s2 = l.t(2);
+    let gap = 10.0 * k;
+
+    let (title, title_color, detail, tag) = match ch.inventory.get(target) {
+        Some(item) => {
+            let tag = match target {
+                Place::Equipped(_) => vec![("Equipped".to_string(), GOLD)],
+                _ if item.slots().is_empty() => Vec::new(),
+                _ => {
+                    let diff = ch.inventory.compare(target);
+                    let runs: Vec<_> = Attribute::ALL
+                        .into_iter()
+                        .filter(|&a| diff.get(a) != 0)
+                        .map(|a| {
+                            let v = diff.get(a);
+                            let c = if v > 0 { GOOD } else { BAD };
+                            (format!("{v:+} {}", a.short()), c)
+                        })
+                        .collect();
+                    if runs.is_empty() {
+                        vec![("No change".to_string(), DIM_TEXT)]
+                    } else {
+                        runs
+                    }
+                }
+            };
+            let color = rarity_color(item.rarity);
+            (item.name.clone(), color, item.summary(), tag)
+        }
+        None => {
+            let title = match target {
+                Place::Equipped(slot) => slot.name().to_string(),
+                Place::Backpack(_) => "Pack".to_string(),
+                Place::Belt(_) => "Belt".to_string(),
+            };
+            let detail =
+                if target == Place::Equipped(Slot::OffHand) && ch.inventory.off_hand_blocked() {
+                    InventoryScreen::blocked_message(ch)
+                } else {
+                    "Empty".to_string()
+                };
+            (title, DIM_TEXT, detail, Vec::new())
+        }
+    };
+
+    // Line one: the name, and on the right the comparison or "Equipped".
+    // The comparison drops to scale 1 if it would squeeze the name.
+    // Two character widths between comparison entries, so "+2 STR" reads
+    // as one.
+    let mut tag_scale = s2;
+    let mut tag_gap = 24.0 * k;
+    if runs_width(tag_scale, tag_gap, &tag) > (right - x) * 0.4 {
+        tag_scale = l.t(1);
+        tag_gap = 12.0 * k;
+    }
+    let tag_w = runs_width(tag_scale, tag_gap, &tag);
+    let tag_y = line1 + (text_size_h(s2) - text_size_h(tag_scale)) / 2.0;
+    draw_runs(ui, right - tag_w, tag_y, tag_scale, tag_gap, &tag);
+    let title_max = right
+        - x
+        - if tag.is_empty() {
+            0.0
+        } else {
+            tag_w + gap * 2.0
+        };
+    ui.text(x, line1, s2, title_color, &fit(&title, s2, title_max));
+
+    // Line two: a message if there is one, else the summary (and what is
+    // held).
+    match message {
+        Some(m) => ui.text(x, line2, s2, BLOOD_BRIGHT, &fit(m, s2, right - x)),
+        None => {
+            let mut detail_max = right - x;
+            if let Some(i) = held.and_then(|h| ch.inventory.get(h)) {
+                let note = fit(&format!("Holding {}", i.name), l.t(1), (right - x) * 0.4);
+                ui.text_right(right, line2 + 5.0 * k, l.t(1), GOLD, &note);
+                detail_max -= text_w(l.t(1), &note) + gap * 2.0;
+            }
+            // Long summaries drop to scale 1 rather than lose their end.
+            let scale = if text_w(s2, &detail) <= detail_max {
+                s2
+            } else {
+                l.t(1)
+            };
+            let y = if scale == s2 { line2 } else { line2 + 5.0 * k };
+            ui.text(x, y, scale, DIM_TEXT, &fit(&detail, scale, detail_max));
+        }
+    }
+}
+
+fn text_size_h(scale: u32) -> f32 {
+    Ui::text_size(scale, "A").1 as f32
+}
+
+/// The close button (a check mark) and the key hints.
+fn draw_close_and_hints(ui: &mut Ui, l: &Layout) {
+    let k = l.k();
+    let r = l.close;
+    ui.rect(r.x, r.y, r.w, r.h, IRON);
+    ui.rect_outline(r.x, r.y, r.w, r.h, k, BRONZE);
+    let inner = r.inset(2.0 * k);
+    ui.rect_outline(inner.x, inner.y, inner.w, inner.h, k, BRONZE_DK);
+    // A check mark from little steps.
+    for (dx, dy) in [
+        (6.0, 13.0),
+        (8.0, 15.0),
+        (10.0, 17.0),
+        (12.0, 15.0),
+        (14.0, 13.0),
+        (16.0, 11.0),
+        (18.0, 9.0),
+        (20.0, 7.0),
+    ] {
+        let s = l.d(0.0, 0.0, 3.0, 3.0);
+        ui.rect(r.x + dx * k, r.y + dy * k, s.w, s.h, BONE);
+    }
+    let hint = "I/Esc close   Arrows move   Enter equip/unequip   Space pick up/place   X drop";
+    let p = l.p(1248.0, 616.0);
+    ui.text_right(p.x, p.y, l.t(1), DIM_TEXT, hint);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::items::{Attributes, Class, Consumable, ItemId, ItemKind};
+
+    const SIZES: [(u32, u32); 4] = [(1280, 720), (1920, 1080), (2560, 1440), (3840, 2160)];
+
+    fn item(id: u32, name: &str, kind: ItemKind, bonus: [i32; 6]) -> Item {
+        Item {
+            id: ItemId(id),
+            name: name.to_string(),
+            rarity: Rarity::Rare,
+            kind,
+            bonuses: Attributes(bonus),
+            item_level: 1,
+        }
+    }
+
+    /// A Ranger with a sword, shield, helm, ring, potion and bow in pack
+    /// cells 0 to 5, and a worn chest piece. Built from the public item API
+    /// only, so it does not depend on `sample_character`.
+    fn test_character() -> Character {
+        let mut ch = Character::new("Tester", Class::Ranger);
+        let inv = &mut ch.inventory;
+        let sword = ItemKind::Weapon {
+            kind: WeaponKind::Sword,
+            min_damage: 2,
+            max_damage: 5,
+        };
+        let shield = ItemKind::OffHand {
+            kind: OffHandKind::Shield,
+            armour: 4,
+        };
+        let helm = ItemKind::Armour {
+            slot: Slot::Head,
+            armour: 3,
+        };
+        let chest = ItemKind::Armour {
+            slot: Slot::Chest,
+            armour: 6,
+        };
+        let potion = ItemKind::Consumable(Consumable::HealthPotion(20));
+        let bow = ItemKind::Weapon {
+            kind: WeaponKind::Bow,
+            min_damage: 3,
+            max_damage: 7,
+        };
+        for it in [
+            item(1, "Sword", sword, [2, 0, 0, -1, 0, 0]),
+            item(2, "Shield", shield, [0, 1, 0, 0, 0, 0]),
+            item(3, "Helm", helm, [0, 1, 0, 0, 0, 0]),
+            item(4, "Ring", ItemKind::Ring, [0, 0, 0, 1, 0, 0]),
+            item(5, "Potion", potion, [0; 6]),
+            item(6, "Bow", bow, [0, 0, 1, 2, 0, 0]),
+            item(7, "Chest", chest, [0, 2, 0, 0, 0, 0]),
+        ] {
+            inv.add(it).expect("room");
+        }
+        inv.equip(Place::Backpack(6)).expect("chest equips");
+        ch
+    }
+
+    fn press(f: impl FnOnce(&mut ScreenInput)) -> ScreenInput {
+        let mut i = ScreenInput::default();
+        f(&mut i);
+        i
+    }
+
+    fn name_at(ch: &Character, p: Place) -> Option<&str> {
+        ch.inventory.get(p).map(|i| i.name.as_str())
+    }
+
+    #[test]
+    fn layout_fits_the_screen() {
+        for (w, h) in SIZES {
+            let l = Layout::new(w, h);
+            let screen = Rect::new(0.0, 0.0, w as f32, h as f32);
+            assert!(screen.encloses(&l.panel), "{w}x{h}: panel {:?}", l.panel);
+            for (p, r) in l.cells() {
+                assert!(l.panel.encloses(&r), "{w}x{h}: {p:?} outside the panel");
+            }
+            for r in [l.close, l.portrait, l.perks, l.status, l.doll]
+                .into_iter()
+                .chain(l.attributes)
+                .chain(l.info)
+            {
+                assert!(l.panel.encloses(&r), "{w}x{h}: {r:?} outside the panel");
+            }
+        }
+        assert_eq!(Layout::new(1280, 720).scale, 1);
+        assert_eq!(Layout::new(1920, 1080).scale, 1);
+        assert_eq!(Layout::new(2560, 1440).scale, 2);
+        assert_eq!(Layout::new(3840, 2160).scale, 3);
+    }
+
+    #[test]
+    fn cells_do_not_overlap_each_other_or_other_parts() {
+        for (w, h) in SIZES {
+            let l = Layout::new(w, h);
+            let cells: Vec<_> = l.cells().collect();
+            for (i, (pa, a)) in cells.iter().enumerate() {
+                for (pb, b) in &cells[i + 1..] {
+                    assert!(!a.overlaps(b), "{w}x{h}: {pa:?} overlaps {pb:?}");
+                }
+                for other in [l.close, l.portrait, l.perks, l.status]
+                    .into_iter()
+                    .chain(l.attributes)
+                    .chain(l.info)
+                {
+                    assert!(!a.overlaps(&other), "{w}x{h}: {pa:?} overlaps {other:?}");
+                }
+            }
+            let tiles: Vec<Rect> = [l.close, l.portrait, l.perks, l.status, l.doll]
+                .into_iter()
+                .chain(l.attributes)
+                .chain(l.info)
+                .collect();
+            for (i, a) in tiles.iter().enumerate() {
+                for b in &tiles[i + 1..] {
+                    assert!(!a.overlaps(b), "{a:?} overlaps {b:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_place_has_a_cell() {
+        let l = Layout::new(1280, 720);
+        assert_eq!(all_places().count(), 13 + BACKPACK_SIZE + BELT_SIZE);
+        for slot in Slot::ALL {
+            assert!(l.cell(Place::Equipped(slot)).is_some());
+        }
+        for i in 0..BACKPACK_SIZE {
+            assert!(l.cell(Place::Backpack(i)).is_some());
+        }
+        for i in 0..BELT_SIZE {
+            assert!(l.cell(Place::Belt(i)).is_some());
+        }
+        assert!(l.cell(Place::Backpack(BACKPACK_SIZE)).is_none());
+        assert!(l.cell(Place::Belt(BELT_SIZE)).is_none());
+    }
+
+    #[test]
+    fn hit_test_round_trips_every_cell() {
+        for (w, h) in SIZES {
+            let l = Layout::new(w, h);
+            for (p, r) in l.cells() {
+                assert_eq!(hit_test(&l, r.center()), Some(p), "{w}x{h}");
+                assert_eq!(
+                    hit_test(&l, Vec2::new(r.x, r.y)),
+                    Some(p),
+                    "top-left corner"
+                );
+            }
+            assert_eq!(hit_test(&l, Vec2::new(1.0, 1.0)), None);
+            assert_eq!(hit_test(&l, l.status.center()), None);
+            assert_eq!(hit_test(&l, l.portrait.center()), None);
+        }
+    }
+
+    fn reachable(skip_off_hand: bool) -> Vec<Place> {
+        let start = InventoryScreen::new().selected();
+        let mut seen = vec![start];
+        let mut queue = vec![start];
+        while let Some(p) = queue.pop() {
+            for d in [Dir::Up, Dir::Down, Dir::Left, Dir::Right] {
+                let n = navigate(p, d, skip_off_hand);
+                if !seen.contains(&n) {
+                    seen.push(n);
+                    queue.push(n);
+                }
+            }
+        }
+        seen
+    }
+
+    #[test]
+    fn navigation_reaches_every_cell() {
+        let seen = reachable(false);
+        for p in all_places() {
+            assert!(seen.contains(&p), "{p:?} unreachable");
+        }
+        // With a two-hander held, everything but the off hand.
+        let seen = reachable(true);
+        assert!(!seen.contains(&Place::Equipped(Slot::OffHand)));
+        assert_eq!(seen.len(), all_places().count() - 1);
+    }
+
+    #[test]
+    fn navigation_is_spatial() {
+        let go = |p, d| navigate(p, d, false);
+        assert_eq!(go(Place::Backpack(0), Dir::Right), Place::Backpack(1));
+        assert_eq!(go(Place::Backpack(0), Dir::Down), Place::Backpack(10));
+        assert_eq!(go(Place::Backpack(10), Dir::Up), Place::Backpack(0));
+        assert_eq!(go(Place::Backpack(1), Dir::Left), Place::Backpack(0));
+        assert_eq!(go(Place::Belt(0), Dir::Right), Place::Belt(1));
+        assert_eq!(go(Place::Belt(0), Dir::Left), Place::Belt(0));
+        let head = Place::Equipped(Slot::Head);
+        assert_eq!(go(head, Dir::Down), Place::Equipped(Slot::Shoulders));
+        assert_eq!(go(head, Dir::Up), head);
+        assert_eq!(go(head, Dir::Right), Place::Equipped(Slot::Neck));
+        // Down off the bottom of the doll lands in the pack.
+        let feet = Place::Equipped(Slot::Feet);
+        assert!(matches!(go(feet, Dir::Down), Place::Backpack(_)));
+    }
+
+    #[test]
+    fn arrow_keys_move_the_selection() {
+        let mut ch = test_character();
+        let mut s = InventoryScreen::new();
+        s.update(&mut ch, &press(|i| i.right = true), 0.016);
+        assert_eq!(s.selected(), Place::Backpack(1));
+        s.update(&mut ch, &press(|i| i.down = true), 0.016);
+        assert_eq!(s.selected(), Place::Backpack(11));
+    }
+
+    #[test]
+    fn pick_up_and_place_moves_an_item() {
+        let mut ch = test_character();
+        let mut s = InventoryScreen::new();
+        s.selected = Place::Backpack(3);
+        s.update(&mut ch, &press(|i| i.pick = true), 0.016);
+        assert_eq!(s.held(), Some(Place::Backpack(3)));
+        s.selected = Place::Backpack(20);
+        s.update(&mut ch, &press(|i| i.pick = true), 0.016);
+        assert_eq!(s.held(), None);
+        assert_eq!(name_at(&ch, Place::Backpack(20)), Some("Ring"));
+        assert_eq!(name_at(&ch, Place::Backpack(3)), None);
+
+        // Onto an equipment slot.
+        s.update(&mut ch, &press(|i| i.pick = true), 0.016);
+        s.selected = Place::Equipped(Slot::RingRight);
+        s.update(&mut ch, &press(|i| i.pick = true), 0.016);
+        assert_eq!(name_at(&ch, Place::Equipped(Slot::RingRight)), Some("Ring"));
+
+        // Picking the same place again puts it back down.
+        s.update(&mut ch, &press(|i| i.pick = true), 0.016);
+        assert!(s.held().is_some());
+        s.update(&mut ch, &press(|i| i.pick = true), 0.016);
+        assert!(s.held().is_none());
+        assert_eq!(name_at(&ch, Place::Equipped(Slot::RingRight)), Some("Ring"));
+
+        // Picking an empty cell says so.
+        s.selected = Place::Backpack(29);
+        s.update(&mut ch, &press(|i| i.pick = true), 0.016);
+        assert!(s.held().is_none());
+        assert_eq!(s.message(), Some(InvError::Empty.message()));
+    }
+
+    #[test]
+    fn activate_equips_and_takes_off() {
+        let mut ch = test_character();
+        let mut s = InventoryScreen::new();
+        s.selected = Place::Backpack(0);
+        s.update(&mut ch, &press(|i| i.activate = true), 0.016);
+        assert_eq!(name_at(&ch, Place::Equipped(Slot::MainHand)), Some("Sword"));
+        assert_eq!(name_at(&ch, Place::Backpack(0)), None);
+        assert!(s.message().is_some_and(|m| m.contains("Sword")));
+
+        s.selected = Place::Equipped(Slot::Chest);
+        s.update(&mut ch, &press(|i| i.activate = true), 0.016);
+        assert!(ch.inventory.equipped(Slot::Chest).is_none());
+        let back = all_places().find(|&p| name_at(&ch, p) == Some("Chest"));
+        assert!(matches!(back, Some(Place::Backpack(_))));
+
+        // A potion goes onto the first free belt cell, with a note.
+        s.selected = Place::Backpack(4);
+        s.update(&mut ch, &press(|i| i.activate = true), 0.016);
+        assert_eq!(name_at(&ch, Place::Belt(0)), Some("Potion"));
+        assert!(s.message().is_some_and(|m| m.contains("later")));
+        // On the belt it stays put: drinking is not in yet.
+        s.selected = Place::Belt(0);
+        s.update(&mut ch, &press(|i| i.activate = true), 0.016);
+        assert_eq!(name_at(&ch, Place::Belt(0)), Some("Potion"));
+    }
+
+    #[test]
+    fn two_hander_blocks_the_off_hand() {
+        let mut ch = test_character();
+        let mut s = InventoryScreen::new();
+        s.selected = Place::Backpack(5);
+        s.update(&mut ch, &press(|i| i.activate = true), 0.016);
+        assert_eq!(name_at(&ch, Place::Equipped(Slot::MainHand)), Some("Bow"));
+        assert!(ch.inventory.off_hand_blocked());
+        // The arrows skip the off hand...
+        for start in [Slot::Hands, Slot::RingLeft, Slot::Neck] {
+            s.selected = Place::Equipped(start);
+            s.update(&mut ch, &press(|i| i.right = true), 0.016);
+            assert_ne!(s.selected(), Place::Equipped(Slot::OffHand));
+        }
+        // ...and it refuses to act if it is selected anyway.
+        let before = ch.clone();
+        s.selected = Place::Equipped(Slot::OffHand);
+        for input in [
+            press(|i| i.pick = true),
+            press(|i| i.activate = true),
+            press(|i| i.drop = true),
+        ] {
+            s.update(&mut ch, &input, 0.016);
+            assert_eq!(ch, before);
+            assert!(s.message().is_some_and(|m| m.contains("Bow")));
+        }
+        // Equipping the shield from the pack takes the bow off.
+        s.selected = Place::Backpack(1);
+        s.update(&mut ch, &press(|i| i.activate = true), 0.016);
+        assert_eq!(name_at(&ch, Place::Equipped(Slot::OffHand)), Some("Shield"));
+        assert!(!ch.inventory.off_hand_blocked());
+    }
+
+    #[test]
+    fn drop_returns_the_item() {
+        let mut ch = test_character();
+        let mut s = InventoryScreen::new();
+        s.selected = Place::Backpack(2);
+        let out = s.update(&mut ch, &press(|i| i.drop = true), 0.016);
+        assert_eq!(out.dropped.len(), 1);
+        assert_eq!(out.dropped[0].name, "Helm");
+        assert!(ch.inventory.get(Place::Backpack(2)).is_none());
+        // Dropping while holding drops the held item.
+        s.selected = Place::Backpack(1);
+        s.update(&mut ch, &press(|i| i.pick = true), 0.016);
+        s.selected = Place::Backpack(25);
+        let out = s.update(&mut ch, &press(|i| i.drop = true), 0.016);
+        assert_eq!(out.dropped[0].name, "Shield");
+        assert!(s.held().is_none());
+        // Nothing to drop.
+        let out = s.update(&mut ch, &press(|i| i.drop = true), 0.016);
+        assert!(out.dropped.is_empty());
+        assert_eq!(s.message(), Some(InvError::Empty.message()));
+    }
+
+    #[test]
+    fn refused_move_shows_a_message_and_changes_nothing() {
+        let mut ch = test_character();
+        let mut s = InventoryScreen::new();
+        s.selected = Place::Backpack(3);
+        s.update(&mut ch, &press(|i| i.pick = true), 0.016);
+        let before = ch.clone();
+        s.selected = Place::Equipped(Slot::Head);
+        s.update(&mut ch, &press(|i| i.pick = true), 0.016);
+        assert_eq!(ch, before);
+        assert_eq!(s.message(), Some(InvError::WrongSlot.message()));
+        assert_eq!(s.held(), Some(Place::Backpack(3)), "still held");
+        // A sword onto the belt.
+        let mut s = InventoryScreen::new();
+        s.update(&mut ch, &press(|i| i.pick = true), 0.016);
+        s.selected = Place::Belt(2);
+        s.update(&mut ch, &press(|i| i.pick = true), 0.016);
+        assert_eq!(ch, before);
+        assert_eq!(s.message(), Some(InvError::NotConsumable.message()));
+    }
+
+    #[test]
+    fn messages_expire() {
+        let mut ch = test_character();
+        let mut s = InventoryScreen::new();
+        s.selected = Place::Backpack(29);
+        s.update(&mut ch, &press(|i| i.activate = true), 0.016);
+        assert!(s.message().is_some());
+        s.update(&mut ch, &ScreenInput::default(), 1.0);
+        assert!(s.message().is_some());
+        s.update(&mut ch, &ScreenInput::default(), 1.1);
+        assert!(s.message().is_none());
+    }
+
+    #[test]
+    fn close_and_key_mapping() {
+        let mut ch = test_character();
+        let mut s = InventoryScreen::new();
+        s.update(&mut ch, &press(|i| i.pick = true), 0.016);
+        let out = s.update(&mut ch, &press(|i| i.close = true), 0.016);
+        assert!(out.close);
+        assert!(s.held().is_none(), "closing lets go");
+
+        type Check = fn(&ScreenInput) -> bool;
+        let cases: [(KeyCode, Check); 10] = [
+            (KeyCode::KeyI, |i| i.close),
+            (KeyCode::Escape, |i| i.close),
+            (KeyCode::ArrowUp, |i| i.up),
+            (KeyCode::KeyS, |i| i.down),
+            (KeyCode::KeyA, |i| i.left),
+            (KeyCode::ArrowRight, |i| i.right),
+            (KeyCode::Enter, |i| i.activate),
+            (KeyCode::KeyE, |i| i.activate),
+            (KeyCode::Space, |i| i.pick),
+            (KeyCode::KeyX, |i| i.drop),
+        ];
+        for (key, check) in cases {
+            let mut input = InputState::default();
+            input.key(key, true);
+            let si = ScreenInput::from_input(&input);
+            assert!(check(&si), "{key:?}");
+            assert!(si.cursor.is_none() && !si.left_click && !si.right_click);
+        }
+        assert_eq!(
+            ScreenInput::from_input(&InputState::default()),
+            ScreenInput::default()
+        );
+    }
+
+    #[test]
+    fn mouse_hover_and_clicks() {
+        let mut ch = test_character();
+        let mut s = InventoryScreen::new();
+        let l = Layout::new(DESIGN_W, DESIGN_H);
+        let at = |p: Place| l.cell(p).unwrap().center();
+        let click = |p: Place, left: bool| {
+            press(|i| {
+                i.cursor = Some(at(p));
+                i.left_click = left;
+                i.right_click = !left;
+            })
+        };
+        // Hovering sets the status target without moving the selection.
+        s.update(
+            &mut ch,
+            &press(|i| i.cursor = Some(at(Place::Backpack(2)))),
+            0.016,
+        );
+        assert_eq!(s.status_target(), Place::Backpack(2));
+        assert_eq!(s.selected(), Place::Backpack(0));
+        // Left click picks up, a second left click elsewhere places.
+        s.update(&mut ch, &click(Place::Backpack(2), true), 0.016);
+        assert_eq!(s.held(), Some(Place::Backpack(2)));
+        let head = Place::Equipped(Slot::Head);
+        s.update(&mut ch, &click(head, true), 0.016);
+        assert_eq!(name_at(&ch, head), Some("Helm"));
+        // Right click acts like activate: take the helm off again.
+        s.update(&mut ch, &click(head, false), 0.016);
+        assert!(ch.inventory.equipped(Slot::Head).is_none());
+        // Arrow keys take the status bar back from a resting mouse.
+        s.update(
+            &mut ch,
+            &press(|i| {
+                i.cursor = Some(at(head));
+                i.down = true;
+            }),
+            0.016,
+        );
+        assert_eq!(s.status_target(), s.selected());
+    }
+
+    #[test]
+    fn fit_truncates_to_width() {
+        assert_eq!(fit("Short", 2, 1000.0), "Short");
+        let cut = fit("A very long item name indeed", 2, 120.0);
+        assert!(cut.ends_with(".."));
+        assert!(text_w(2, &cut) <= 120.0);
+        assert_eq!(fit("Anything", 2, 1.0), "");
+    }
+
+    #[test]
+    fn longest_names_fit_the_status_bar() {
+        // A 37-character name with a full comparison still leaves the name
+        // most of its room.
+        let l = Layout::new(DESIGN_W, DESIGN_H);
+        let name = "Blighted Idol of Lost Souls and Bones";
+        assert_eq!(name.len(), 37);
+        let tag: Vec<_> = Attribute::ALL
+            .into_iter()
+            .map(|a| (format!("+9 {}", a.short()), GOOD))
+            .collect();
+        let tag_w = runs_width(1, 12.0, &tag);
+        let room = l.status.w - 24.0 - tag_w - 20.0;
+        assert!(text_w(2, name) <= room, "{} > {room}", text_w(2, name));
+        // A 60-character summary fits at scale 1 at worst.
+        assert!(text_w(1, &"x".repeat(60)) <= l.status.w - 24.0);
+    }
+
+    #[test]
+    fn drawing_works_for_every_class_and_size() {
+        for class in Class::ALL {
+            let ch = crate::items::sample_character(class, 1);
+            for (w, h) in SIZES {
+                let mut ui = Ui::new(w, h);
+                let mut s = InventoryScreen::new();
+                s.held = Some(Place::Backpack(0));
+                s.say("A message");
+                s.draw(&mut ui, &ch);
+                assert!(ui.quad_count() > 500);
+            }
+        }
+    }
+
+    /// Renders the screen to PNGs under the target directory, to look at:
+    /// `cargo test -p game inventory_screenshot -- --ignored`.
+    #[test]
+    #[ignore = "needs a GPU; writes PNGs to look at"]
+    fn inventory_screenshot() {
+        use engine::{Camera, FrameParams, Gpu, Lighting, Renderer, glam::Vec3, offscreen};
+        let gpu = match Gpu::new(Gpu::new_instance(), None) {
+            Ok(g) => g,
+            Err(e) => {
+                eprintln!("no GPU adapter, skipping: {e:#}");
+                return;
+            }
+        };
+        let mut renderer = Renderer::new(&gpu, offscreen::OFFSCREEN_FORMAT);
+        let frame = FrameParams {
+            camera: Camera::default(),
+            lighting: Lighting {
+                light_pos: Vec3::ZERO,
+                light_radius: 1.0,
+                light_color: Vec3::ZERO,
+                ambient: Vec3::ZERO,
+                fog_color: Vec3::new(0.01, 0.008, 0.007),
+                fog_start: 1.0,
+                fog_end: 2.0,
+            },
+        };
+        let dir = std::env::var_os("CARGO_TARGET_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| {
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target")
+            });
+        std::fs::create_dir_all(&dir).expect("target dir");
+
+        let ranger = || crate::items::sample_character(Class::Ranger, 1);
+        let mut shots: Vec<(String, u32, u32, Character, InventoryScreen)> = Vec::new();
+        for (w, h) in [(1280, 720), (1920, 1080), (2560, 1440)] {
+            shots.push((
+                format!("inventory_{w}"),
+                w,
+                h,
+                ranger(),
+                InventoryScreen::new(),
+            ));
+        }
+        for (w, h) in [(1280, 720), (1920, 1080)] {
+            let ch = ranger();
+            let mut s = InventoryScreen::new();
+            let held = (0..BACKPACK_SIZE)
+                .map(Place::Backpack)
+                .find(|&p| ch.inventory.get(p).is_some())
+                .expect("something in the pack");
+            s.held = Some(held);
+            s.selected = Place::Backpack(23);
+            shots.push((format!("inventory_{w}_held"), w, h, ch, s));
+        }
+        for class in [Class::Barbarian, Class::Mage] {
+            let ch = crate::items::sample_character(class, 2);
+            let mut s = InventoryScreen::new();
+            s.selected = Place::Equipped(Slot::Chest);
+            if class == Class::Mage {
+                s.say(InvError::NotConsumable.message());
+            }
+            let name = format!("inventory_1280_{}", class.name().to_lowercase());
+            shots.push((name, 1280, 720, ch, s));
+        }
+
+        for (name, w, h, ch, screen) in shots {
+            let mut ui = Ui::new(w, h);
+            fake_scene(&mut ui);
+            screen.draw(&mut ui, &ch);
+            let image = offscreen::render_to_image_with_ui(&gpu, &mut renderer, w, h, &frame, &ui)
+                .expect("render");
+            let path = dir.join(format!("{name}.png"));
+            image.save_png(&path).expect("save");
+            println!("wrote {name}.png ({} quads)", ui.quad_count());
+        }
+    }
+
+    /// A stand-in for the 3D view behind the screen, a torchlit corridor in
+    /// flat colour, so the dimming shows.
+    fn fake_scene(ui: &mut Ui) {
+        let (w, h) = (ui.width() as f32, ui.height() as f32);
+        ui.fill_screen(Color::rgb8(46, 34, 26));
+        ui.rect(0.0, h * 0.6, w, h * 0.4, Color::rgb8(30, 24, 20));
+        ui.rect(
+            w * 0.35,
+            h * 0.2,
+            w * 0.3,
+            h * 0.45,
+            Color::rgb8(12, 10, 10),
+        );
+        for i in 0..12 {
+            let x = i as f32 * w / 12.0;
+            ui.rect(x, 0.0, 2.0, h * 0.6, Color::rgb8(24, 18, 14));
+        }
+        ui.rect(
+            w * 0.15,
+            h * 0.3,
+            w * 0.03,
+            h * 0.08,
+            Color::rgb8(240, 170, 70),
+        );
+    }
+}

@@ -10,6 +10,8 @@ mod combat;
 mod floor_mesh;
 mod grid;
 mod interact;
+mod inventory_icons;
+mod inventory_ui;
 mod items;
 mod models;
 mod player;
