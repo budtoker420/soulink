@@ -14,7 +14,7 @@ use crate::{
         Attack, Combat, DEATH_TIME, Enemy, EnemyKind, Fighter, HURT_TIME, Mind, Shot, ShotKind,
         Swing,
     },
-    items::WeaponKind,
+    items::{Item, WeaponKind},
     models::{self, Model},
 };
 
@@ -338,10 +338,7 @@ pub fn draw(
         scene.draw(mesh, transform, tint);
     }
     for &chest in &combat.chests {
-        // Chests face out of their corner well enough turned a fixed way
-        // that varies from chest to chest.
-        let turn = ((chest.x * 3.0 + chest.y * 5.0) as i32).rem_euclid(4) as f32 * (PI / 2.0);
-        scene.draw(models.id(Model::Chest), standing(chest, turn), Vec3::ONE);
+        draw_chest(scene, models, chest, 0.0);
     }
     for shot in &combat.shots {
         let transform = shot_pose(shot, alpha, time);
@@ -368,6 +365,24 @@ pub fn draw(
         }
     }
     draw_held(scene, models, &combat.fighter, held, time, player_moving);
+}
+
+/// Adds the chest standing at `pos`. `open` runs from 0 (shut) to 1 (the lid
+/// thrown right back).
+pub fn draw_chest(scene: &mut Scene, models: &ModelSet, pos: Vec2, open: f32) {
+    // The lid cannot move yet.
+    let _ = open;
+    // Chests face out of their corner well enough turned a fixed way that
+    // varies from chest to chest.
+    let turn = ((pos.x * 3.0 + pos.y * 5.0) as i32).rem_euclid(4) as f32 * (PI / 2.0);
+    scene.draw(models.id(Model::Chest), standing(pos, turn), Vec3::ONE);
+}
+
+/// Adds `item` lying on the floor at `pos`, so the player can tell at a
+/// glance that it is a pickup, what kind of thing it is and how rare.
+pub fn draw_ground_item(scene: &mut Scene, models: &ModelSet, item: &Item, pos: Vec2, time: f32) {
+    // Nothing lies on the floor yet.
+    let _ = (scene, models, item, pos, time);
 }
 
 /// Adds the player's held weapon, unless they are dead or bare-handed.

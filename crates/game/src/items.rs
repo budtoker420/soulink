@@ -310,6 +310,31 @@ pub enum ItemKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ItemId(pub u32);
 
+/// Hands out item ids for one run, so no two items in it share one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ItemIds {
+    next: u32,
+}
+
+impl ItemIds {
+    pub fn new() -> Self {
+        Self { next: 1 }
+    }
+
+    /// The next unused id.
+    pub fn next(&mut self) -> ItemId {
+        let id = ItemId(self.next);
+        self.next += 1;
+        id
+    }
+}
+
+impl Default for ItemIds {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Item {
     pub id: ItemId,

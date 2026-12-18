@@ -13,7 +13,8 @@ use crate::{
     combat::{self, Combat, Event, ShotKind},
     floor_mesh, hud, interact,
     inventory_ui::{self, InventoryScreen, ScreenInput},
-    items::{self, Character},
+    items::{self, Character, ItemIds},
+    loot,
     player::{EYE_HEIGHT, MoveIntent, Player},
     rng::Rng,
     run::{FLOORS_PER_LAYER, Run},
@@ -42,6 +43,9 @@ const RESTART_KEYS: [KeyCode; 3] = [KeyCode::Enter, KeyCode::NumpadEnter, USE_KE
 
 /// Seconds the mana bar flashes after a cast fizzles.
 const FIZZLE_TIME: f32 = 0.4;
+/// Seconds a notice stays up, fading out over the last of them.
+pub const NOTICE_TIME: f32 = 2.5;
+const NOTICE_FADE: f32 = 0.5;
 
 /// What the game is doing between ticks.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -99,6 +103,11 @@ pub struct World {
     fizzle: f32,
     /// The torches on this floor's walls, placed when it was generated.
     pub torches: Vec<Torch>,
+    /// The run's source of item ids.
+    pub ids: ItemIds,
+    /// A line telling the player what just happened, and the seconds it has
+    /// left.
+    notice: Option<(String, f32)>,
 }
 
 impl World {
@@ -114,8 +123,8 @@ impl World {
         let player = Player::spawn(&floor, floor.entrance);
         let mut combat = Combat::new();
         combat.populate(&floor, run.seed);
-        // A stand-in character with sample gear until class choice and loot exist.
-        let character = items::sample_character(class, run.seed);
+        let mut ids = ItemIds::new();
+        let character = loot::starting_character(class, run.seed, &mut ids);
         let torches = torches::place(&floor, run.seed);
         let mut world = Self {
             run,
@@ -135,11 +144,24 @@ impl World {
             flashes: Vec::new(),
             fizzle: 0.0,
             torches,
+            ids,
+            notice: None,
         };
         world.apply_gear();
         world.combat.fighter.health = world.combat.fighter.max_health;
         world.combat.fighter.mana = world.combat.fighter.max_mana;
         world
+    }
+
+    /// Tells the player something in a line on the HUD, replacing whatever
+    /// was up.
+    pub fn notify(&mut self, text: impl Into<String>) {
+        self.notice = Some((text.into(), NOTICE_TIME));
+    }
+
+    /// The notice on show, if any.
+    pub fn notice(&self) -> Option<&str> {
+        self.notice.as_ref().map(|(text, _)| text.as_str())
     }
 
     /// The kind of weapon in the player's main hand, if any.
@@ -357,6 +379,12 @@ impl World {
             }
         }
         self.on_floor_for += dt;
+        if let Some((_, left)) = &mut self.notice {
+            *left -= dt;
+            if *left <= 0.0 {
+                self.notice = None;
+            }
+        }
         match self.phase {
             Phase::Playing => {
                 self.fight(input, dt);
@@ -485,6 +513,11 @@ impl World {
         }
         if let Some(prompt) = self.prompt() {
             hud::draw_prompt(ui, prompt);
+        }
+        if let Some((text, left)) = &self.notice
+            && matches!(self.phase, Phase::Playing | Phase::Arriving { .. })
+        {
+            hud::draw_notice(ui, text, (left / NOTICE_FADE).clamp(0.0, 1.0));
         }
 
         // The enemy in the player's sights, top centre.

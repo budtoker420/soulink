@@ -363,6 +363,19 @@ pub fn draw_prompt(ui: &mut Ui, prompt: &str) {
     ui.text_centered_spaced(w / 2.0, y, s, 3 * s, TEXT, &text);
 }
 
+/// A line telling the player what just happened, above where the prompt
+/// goes. `alpha` fades it.
+pub fn draw_notice(ui: &mut Ui, text: &str, alpha: f32) {
+    let s = scale(ui);
+    let k = s as f32;
+    let (w, h) = (ui.width() as f32, ui.height() as f32);
+    let y = (h - 164.0 * k).round();
+    let spacing = 2 * s;
+    let shadow = Color::rgb8(12, 11, 9).with_alpha(0.7 * alpha);
+    ui.text_centered_spaced(w / 2.0 + k, y + k, s, spacing, shadow, text);
+    ui.text_centered_spaced(w / 2.0, y, s, spacing, TEXT.with_alpha(alpha), text);
+}
+
 /// The name of an enemy as the HUD shows it.
 pub fn enemy_name(enemy: &Enemy) -> String {
     let kind = match enemy.kind {

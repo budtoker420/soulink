@@ -14,6 +14,7 @@ mod interact;
 mod inventory_icons;
 mod inventory_ui;
 mod items;
+mod loot;
 mod models;
 mod player;
 mod preview;
