@@ -1,0 +1,1250 @@
+//! Combat: enemies and how they behave, the player's attacks, health and
+//! death. Pure simulation: no rendering, no input devices, every roll seeded.
+
+use dungeon::{Floor, SpawnKind};
+use engine::glam::Vec2;
+
+use crate::{collision, grid::TileGrid, interact, player, rng::Rng};
+
+/// The player's health at the start of a run.
+pub const PLAYER_MAX_HEALTH: f32 = 100.0;
+/// Seconds a slain enemy's body lingers before it is removed.
+pub const DEATH_TIME: f32 = 0.6;
+/// Seconds a fighter flashes after being hit.
+pub const HURT_TIME: f32 = 0.25;
+/// Collision radius of a chest, in tiles.
+pub const CHEST_RADIUS: f32 = 0.3;
+/// How much further than its reach an enemy's blow still lands once it has
+/// committed: a short lunge, so one step back is not always enough.
+const LUNGE: f32 = 0.25;
+/// An enemy this close notices the player even without seeing them.
+const HEARING: f32 = 1.5;
+/// Seconds of recovery left to an ordinary enemy knocked out of its windup.
+const STAGGER: f32 = 0.35;
+/// Each floor down makes enemies this much tougher and harder-hitting.
+const DEPTH_SCALING: f32 = 0.10;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum EnemyKind {
+    /// The common enemy: slow, sturdy.
+    Skeleton,
+    /// Fast and fragile.
+    Ghoul,
+    /// A sub-boss.
+    Brute,
+    /// A layer's boss.
+    Lord,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EnemyStats {
+    pub max_health: f32,
+    /// Damage of one blow.
+    pub damage: f32,
+    /// Tiles per second.
+    pub speed: f32,
+    /// Collision radius in tiles.
+    pub radius: f32,
+    /// How far past touching distance its blow reaches.
+    pub reach: f32,
+    /// Seconds from starting a blow to it landing.
+    pub windup: f32,
+    /// Seconds after a blow before it can act again.
+    pub recover: f32,
+    /// How far away it notices a player it can see.
+    pub notice: f32,
+}
+
+impl EnemyKind {
+    /// Stats on the first floor, before depth and elite scaling.
+    pub fn base(self) -> EnemyStats {
+        match self {
+            EnemyKind::Skeleton => EnemyStats {
+                max_health: 30.0,
+                damage: 8.0,
+                speed: 1.5,
+                radius: 0.26,
+                reach: 0.45,
+                windup: 0.45,
+                recover: 0.8,
+                notice: 7.0,
+            },
+            EnemyKind::Ghoul => EnemyStats {
+                max_health: 22.0,
+                damage: 6.0,
+                speed: 2.5,
+                radius: 0.26,
+                reach: 0.4,
+                windup: 0.3,
+                recover: 0.6,
+                notice: 8.0,
+            },
+            EnemyKind::Brute => EnemyStats {
+                max_health: 260.0,
+                damage: 22.0,
+                speed: 1.25,
+                radius: 0.4,
+                reach: 0.7,
+                windup: 0.8,
+                recover: 1.2,
+                notice: 9.0,
+            },
+            EnemyKind::Lord => EnemyStats {
+                max_health: 600.0,
+                damage: 28.0,
+                speed: 1.6,
+                radius: 0.42,
+                reach: 0.8,
+                windup: 0.7,
+                recover: 0.9,
+                notice: 12.0,
+            },
+        }
+    }
+
+    /// Sub-bosses and bosses: too heavy to knock back or stagger.
+    pub fn is_boss_tier(self) -> bool {
+        matches!(self, EnemyKind::Brute | EnemyKind::Lord)
+    }
+}
+
+/// An enemy's stats at `depth` (1 is the first floor). Elites are tougher
+/// and hit harder.
+pub fn enemy_stats(kind: EnemyKind, elite: bool, depth: u32) -> EnemyStats {
+    let mut s = kind.base();
+    let deeper = 1.0 + DEPTH_SCALING * depth.saturating_sub(1) as f32;
+    s.max_health *= deeper;
+    s.damage *= deeper;
+    if elite {
+        s.max_health *= 2.2;
+        s.damage *= 1.4;
+        s.radius *= 1.1;
+    }
+    s
+}
+
+/// The chance that an ordinary enemy at `depth` is an elite.
+pub fn elite_chance(depth: u32) -> f32 {
+    (0.04 + 0.02 * depth as f32).min(0.35)
+}
+
+/// What an enemy is doing.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Mind {
+    /// Has not noticed the player.
+    Idle,
+    /// Closing in.
+    Chasing,
+    /// Committed to a blow that lands when `t` reaches its windup.
+    WindingUp { t: f32 },
+    /// Catching its breath after a blow.
+    Recovering { t: f32 },
+    /// Slain; removed when `t` reaches [`DEATH_TIME`].
+    Dying { t: f32 },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Enemy {
+    pub kind: EnemyKind,
+    pub elite: bool,
+    pub stats: EnemyStats,
+    pub pos: Vec2,
+    /// Position before the last tick, for smooth rendering between ticks.
+    pub prev_pos: Vec2,
+    /// Radians, same convention as the player: 0 faces north, positive turns east.
+    pub yaw: f32,
+    pub health: f32,
+    pub mind: Mind,
+    /// Seconds of hurt flash left.
+    pub hurt: f32,
+}
+
+impl Enemy {
+    pub fn new(kind: EnemyKind, elite: bool, depth: u32, pos: Vec2) -> Self {
+        let stats = enemy_stats(kind, elite, depth);
+        Self {
+            kind,
+            elite,
+            stats,
+            pos,
+            prev_pos: pos,
+            yaw: 0.0,
+            health: stats.max_health,
+            mind: Mind::Idle,
+            hurt: 0.0,
+        }
+    }
+
+    /// Still fighting (a dying body is not).
+    pub fn is_alive(&self) -> bool {
+        !matches!(self.mind, Mind::Dying { .. })
+    }
+
+    /// How far through its blow it is, 0 to 1, or `None` when not swinging.
+    pub fn windup_progress(&self) -> Option<f32> {
+        match self.mind {
+            Mind::WindingUp { t } => Some((t / self.stats.windup).clamp(0.0, 1.0)),
+            _ => None,
+        }
+    }
+
+    fn face(&mut self, dir: Vec2) {
+        if dir.length_squared() > 1e-8 {
+            self.yaw = dir.x.atan2(-dir.y);
+        }
+    }
+}
+
+/// A melee weapon in the player's hand.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Weapon {
+    pub damage: f32,
+    /// Reach from the player's centre to the edge of the target.
+    pub reach: f32,
+    /// Half the width of the swing, in radians either side of straight ahead.
+    pub half_arc: f32,
+    /// Seconds from starting a swing to it landing.
+    pub windup: f32,
+    /// Seconds after it lands before the next swing can start.
+    pub recover: f32,
+    /// Tiles an ordinary enemy is pushed back by a hit.
+    pub knockback: f32,
+}
+
+/// The starting sword.
+pub const SWORD: Weapon = Weapon {
+    damage: 14.0,
+    reach: 1.15,
+    half_arc: 50.0 * std::f32::consts::PI / 180.0,
+    windup: 0.12,
+    recover: 0.33,
+    knockback: 0.22,
+};
+
+/// Where the player's weapon is in its swing.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Swing {
+    Ready,
+    WindingUp { t: f32 },
+    Recovering { t: f32 },
+}
+
+/// The player's fighting state. Lasts the whole run, across floors.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Fighter {
+    pub health: f32,
+    pub max_health: f32,
+    pub swing: Swing,
+    /// Seconds of hurt flash left.
+    pub hurt: f32,
+    pub weapon: Weapon,
+}
+
+impl Default for Fighter {
+    fn default() -> Self {
+        Self {
+            health: PLAYER_MAX_HEALTH,
+            max_health: PLAYER_MAX_HEALTH,
+            swing: Swing::Ready,
+            hurt: 0.0,
+            weapon: SWORD,
+        }
+    }
+}
+
+impl Fighter {
+    pub fn is_dead(&self) -> bool {
+        self.health <= 0.0
+    }
+
+    /// Restores `fraction` of maximum health, never past full. The dead stay dead.
+    pub fn heal_fraction(&mut self, fraction: f32) {
+        if !self.is_dead() {
+            self.health = (self.health + self.max_health * fraction.max(0.0)).min(self.max_health);
+        }
+    }
+
+    /// How far through the whole swing (windup then recovery) the weapon is,
+    /// 0 to 1, or `None` when at rest. For animating the held weapon.
+    pub fn swing_progress(&self) -> Option<f32> {
+        let total = self.weapon.windup + self.weapon.recover;
+        match self.swing {
+            Swing::Ready => None,
+            Swing::WindingUp { t } => Some((t / total).clamp(0.0, 1.0)),
+            Swing::Recovering { t } => Some(((self.weapon.windup + t) / total).clamp(0.0, 1.0)),
+        }
+    }
+}
+
+/// Something that happened this tick, for sound, screen effects and the HUD.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Event {
+    SwingStarted,
+    /// The swing landed on at least one enemy.
+    SwingHit {
+        damage: f32,
+    },
+    /// The swing landed on nothing.
+    SwingMissed,
+    EnemyNoticed {
+        kind: EnemyKind,
+    },
+    EnemyDied {
+        kind: EnemyKind,
+        elite: bool,
+    },
+    PlayerHit {
+        damage: f32,
+    },
+    PlayerDied,
+}
+
+/// Walking distance to the player from every tile, for enemies that cannot
+/// see them. Rebuilt only when the player changes tile.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Flow {
+    origin: Option<(i32, i32)>,
+    width: i32,
+    height: i32,
+    dist: Vec<u16>,
+}
+
+const UNREACHABLE: u16 = u16::MAX;
+
+impl Flow {
+    fn rebuild(&mut self, grid: &impl TileGrid, blocked: &[(i32, i32)], origin: (i32, i32)) {
+        let (w, h) = grid.size();
+        self.width = w as i32;
+        self.height = h as i32;
+        self.origin = Some(origin);
+        self.dist.clear();
+        self.dist.resize((w * h) as usize, UNREACHABLE);
+        if origin.0 < 0 || origin.1 < 0 || origin.0 >= self.width || origin.1 >= self.height {
+            return;
+        }
+        let index = |x: i32, y: i32| (y * w as i32 + x) as usize;
+        self.dist[index(origin.0, origin.1)] = 0;
+        let mut queue = std::collections::VecDeque::from([origin]);
+        while let Some((x, y)) = queue.pop_front() {
+            let d = self.dist[index(x, y)];
+            if d >= UNREACHABLE - 1 {
+                continue;
+            }
+            for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                let (nx, ny) = (x + dx, y + dy);
+                if nx < 0 || ny < 0 || nx >= self.width || ny >= self.height {
+                    continue;
+                }
+                if grid.blocks(nx, ny) || blocked.contains(&(nx, ny)) {
+                    continue;
+                }
+                let slot = &mut self.dist[index(nx, ny)];
+                if *slot == UNREACHABLE {
+                    *slot = d + 1;
+                    queue.push_back((nx, ny));
+                }
+            }
+        }
+    }
+
+    fn at(&self, x: i32, y: i32) -> u16 {
+        if x < 0 || y < 0 || x >= self.width || y >= self.height {
+            return UNREACHABLE;
+        }
+        self.dist[(y * self.width + x) as usize]
+    }
+
+    /// The neighbouring tile one step closer to the player, if there is one.
+    fn next_step(&self, tile: (i32, i32)) -> Option<(i32, i32)> {
+        let here = self.at(tile.0, tile.1);
+        [(1, 0), (-1, 0), (0, 1), (0, -1)]
+            .into_iter()
+            .map(|(dx, dy)| (tile.0 + dx, tile.1 + dy))
+            .filter(|&(x, y)| self.at(x, y) < here)
+            .min_by_key(|&(x, y)| self.at(x, y))
+    }
+}
+
+fn tile_of(p: Vec2) -> (i32, i32) {
+    (p.x.floor() as i32, p.y.floor() as i32)
+}
+
+fn tile_centre(t: (i32, i32)) -> Vec2 {
+    Vec2::new(t.0 as f32 + 0.5, t.1 as f32 + 0.5)
+}
+
+/// Whether nothing solid lies on the straight line from `a` to `b`.
+pub fn line_of_sight(grid: &impl TileGrid, a: Vec2, b: Vec2) -> bool {
+    let d = b - a;
+    let len = d.length();
+    if len < 1e-5 {
+        return true;
+    }
+    if grid.blocks(tile_of(a).0, tile_of(a).1) {
+        return false;
+    }
+    interact::facing_tile(grid, a, d, len).is_none()
+}
+
+/// Whether a body of `radius` can walk straight from `a` to `b`: both of its
+/// shoulders have a clear line.
+fn clear_walk(grid: &impl TileGrid, a: Vec2, b: Vec2, radius: f32) -> bool {
+    let Some(dir) = (b - a).try_normalize() else {
+        return true;
+    };
+    let side = dir.perp() * radius;
+    line_of_sight(grid, a + side, b + side) && line_of_sight(grid, a - side, b - side)
+}
+
+/// Everything that fights on one floor, and the player's own fighting state.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Combat {
+    pub enemies: Vec<Enemy>,
+    /// Chests on this floor: solid, not yet openable.
+    pub chests: Vec<Vec2>,
+    pub fighter: Fighter,
+    flow: Flow,
+    chest_tiles: Vec<(i32, i32)>,
+}
+
+impl Combat {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Replaces this floor's enemies and chests with the ones `floor` calls
+    /// for. The player's own state carries over. Which ordinary enemy stands
+    /// where, and which are elite, is rolled from `seed` and the floor's depth.
+    pub fn populate(&mut self, floor: &Floor, seed: u64) {
+        let depth = floor.depth.max(1);
+        let mut rng = Rng::for_floor(seed, depth, 0xE1E);
+        self.enemies.clear();
+        self.chests.clear();
+        self.chest_tiles.clear();
+        self.flow = Flow::default();
+        for spawn in &floor.spawns {
+            let pos = Vec2::new(spawn.x as f32 + 0.5, spawn.y as f32 + 0.5);
+            match spawn.kind {
+                SpawnKind::Enemy => {
+                    let kind = if rng.chance(0.35) {
+                        EnemyKind::Ghoul
+                    } else {
+                        EnemyKind::Skeleton
+                    };
+                    let elite = rng.chance(elite_chance(depth));
+                    self.enemies.push(Enemy::new(kind, elite, depth, pos));
+                }
+                SpawnKind::SubBoss => {
+                    self.enemies
+                        .push(Enemy::new(EnemyKind::Brute, false, depth, pos));
+                }
+                SpawnKind::Boss => {
+                    self.enemies
+                        .push(Enemy::new(EnemyKind::Lord, false, depth, pos));
+                }
+                SpawnKind::Chest => {
+                    self.chests.push(pos);
+                    self.chest_tiles.push((spawn.x as i32, spawn.y as i32));
+                }
+            }
+        }
+        // Give each a facing so a room of idle enemies is not a parade.
+        for e in &mut self.enemies {
+            e.yaw = rng.range(0.0, std::f32::consts::TAU);
+        }
+    }
+
+    /// Whether the floor's boss still stands. The way down stays sealed until
+    /// it falls.
+    pub fn boss_alive(&self) -> bool {
+        self.enemies
+            .iter()
+            .any(|e| e.kind == EnemyKind::Lord && e.is_alive())
+    }
+
+    /// Enemies still fighting.
+    #[cfg(test)]
+    pub fn alive(&self) -> usize {
+        self.enemies.iter().filter(|e| e.is_alive()).count()
+    }
+
+    /// One simulation tick.
+    ///
+    /// `player_pos` is where the player's own movement has put them this
+    /// tick; it may be nudged so they do not stand inside an enemy or a
+    /// chest. `attack` is whether the attack button is down.
+    pub fn tick(
+        &mut self,
+        grid: &impl TileGrid,
+        player_pos: &mut Vec2,
+        player_forward: Vec2,
+        attack: bool,
+        dt: f32,
+        events: &mut Vec<Event>,
+    ) {
+        if !dt.is_finite() || dt <= 0.0 || !player_pos.is_finite() {
+            return;
+        }
+        for e in &mut self.enemies {
+            e.prev_pos = e.pos;
+            e.hurt = (e.hurt - dt).max(0.0);
+        }
+        self.fighter.hurt = (self.fighter.hurt - dt).max(0.0);
+
+        // Bodies finish dying whatever else is going on.
+        for e in &mut self.enemies {
+            if let Mind::Dying { t } = &mut e.mind {
+                *t += dt;
+            }
+        }
+        self.enemies
+            .retain(|e| !matches!(e.mind, Mind::Dying { t } if t >= DEATH_TIME));
+
+        if self.fighter.is_dead() {
+            return;
+        }
+
+        self.push_player_out(grid, player_pos);
+        self.tick_swing(grid, *player_pos, player_forward, attack, dt, events);
+
+        let origin = tile_of(*player_pos);
+        if self.flow.origin != Some(origin) {
+            self.flow.rebuild(grid, &self.chest_tiles, origin);
+        }
+        self.tick_enemies(grid, *player_pos, dt, events);
+        self.separate(grid);
+
+        if self.fighter.is_dead() {
+            self.fighter.health = 0.0;
+            self.fighter.swing = Swing::Ready;
+            events.push(Event::PlayerDied);
+        }
+    }
+
+    /// Keeps the player out of enemies and chests.
+    fn push_player_out(&self, grid: &impl TileGrid, player_pos: &mut Vec2) {
+        let mut p = *player_pos;
+        let mut moved = false;
+        let solids = self
+            .enemies
+            .iter()
+            .filter(|e| e.is_alive())
+            .map(|e| (e.pos, e.stats.radius))
+            .chain(self.chests.iter().map(|&c| (c, CHEST_RADIUS)));
+        for (centre, radius) in solids {
+            let min = radius + player::RADIUS;
+            let offset = p - centre;
+            let d = offset.length();
+            if d < min {
+                // Standing dead centre has no direction to leave by; pick one.
+                let away = offset.try_normalize().unwrap_or(Vec2::X);
+                p = centre + away * min;
+                moved = true;
+            }
+        }
+        if moved {
+            *player_pos = collision::resolve(grid, p, player::RADIUS);
+        }
+    }
+
+    fn tick_swing(
+        &mut self,
+        grid: &impl TileGrid,
+        player_pos: Vec2,
+        forward: Vec2,
+        attack: bool,
+        dt: f32,
+        events: &mut Vec<Event>,
+    ) {
+        let weapon = self.fighter.weapon;
+        match self.fighter.swing {
+            Swing::Ready => {
+                if attack {
+                    self.fighter.swing = Swing::WindingUp { t: 0.0 };
+                    events.push(Event::SwingStarted);
+                }
+            }
+            Swing::WindingUp { t } => {
+                let t = t + dt;
+                if t >= weapon.windup {
+                    self.land_swing(grid, player_pos, forward, events);
+                    self.fighter.swing = Swing::Recovering { t: 0.0 };
+                } else {
+                    self.fighter.swing = Swing::WindingUp { t };
+                }
+            }
+            Swing::Recovering { t } => {
+                let t = t + dt;
+                self.fighter.swing = if t >= weapon.recover {
+                    Swing::Ready
+                } else {
+                    Swing::Recovering { t }
+                };
+            }
+        }
+    }
+
+    /// The moment the player's swing connects: every enemy inside the arc
+    /// and reach, and in plain sight, takes the weapon's damage.
+    fn land_swing(
+        &mut self,
+        grid: &impl TileGrid,
+        player_pos: Vec2,
+        forward: Vec2,
+        events: &mut Vec<Event>,
+    ) {
+        let weapon = self.fighter.weapon;
+        let forward = forward.try_normalize().unwrap_or(Vec2::NEG_Y);
+        let cos_arc = weapon.half_arc.cos();
+        let mut hit_any = false;
+        for e in self.enemies.iter_mut().filter(|e| e.is_alive()) {
+            let offset = e.pos - player_pos;
+            let dist = offset.length();
+            if dist - e.stats.radius > weapon.reach {
+                continue;
+            }
+            // Something pressed right against the player is hit wherever
+            // they are looking within a half circle; otherwise it must be
+            // inside the swing's arc.
+            let toward = offset.try_normalize().unwrap_or(forward);
+            let facing = forward.dot(toward);
+            let point_blank = dist <= e.stats.radius + player::RADIUS + 0.1;
+            if !(facing >= cos_arc || (point_blank && facing >= 0.0)) {
+                continue;
+            }
+            if !line_of_sight(grid, player_pos, e.pos) {
+                continue;
+            }
+            hit_any = true;
+            e.health -= weapon.damage;
+            e.hurt = HURT_TIME;
+            if e.health <= 0.0 {
+                e.health = 0.0;
+                e.mind = Mind::Dying { t: 0.0 };
+                events.push(Event::EnemyDied {
+                    kind: e.kind,
+                    elite: e.elite,
+                });
+                continue;
+            }
+            if e.mind == Mind::Idle {
+                e.mind = Mind::Chasing;
+            }
+            if !e.kind.is_boss_tier() {
+                e.pos =
+                    collision::move_circle(grid, e.pos, toward * weapon.knockback, e.stats.radius);
+                // An ordinary enemy is knocked out of its blow; an elite
+                // shrugs the hit off and follows through.
+                if !e.elite && matches!(e.mind, Mind::WindingUp { .. }) {
+                    e.mind = Mind::Recovering {
+                        t: (e.stats.recover - STAGGER).max(0.0),
+                    };
+                }
+            }
+        }
+        events.push(if hit_any {
+            Event::SwingHit {
+                damage: weapon.damage,
+            }
+        } else {
+            Event::SwingMissed
+        });
+    }
+
+    fn tick_enemies(
+        &mut self,
+        grid: &impl TileGrid,
+        player_pos: Vec2,
+        dt: f32,
+        events: &mut Vec<Event>,
+    ) {
+        let flow = &self.flow;
+        let fighter = &mut self.fighter;
+        for e in &mut self.enemies {
+            let offset = player_pos - e.pos;
+            let dist = offset.length();
+            let touching = e.stats.radius + player::RADIUS;
+            match e.mind {
+                Mind::Dying { .. } => {}
+                Mind::Idle => {
+                    let sees = dist <= e.stats.notice && line_of_sight(grid, e.pos, player_pos);
+                    if sees || dist <= HEARING {
+                        e.mind = Mind::Chasing;
+                        events.push(Event::EnemyNoticed { kind: e.kind });
+                    }
+                }
+                Mind::Chasing => {
+                    let in_sight = line_of_sight(grid, e.pos, player_pos);
+                    if in_sight && dist <= touching + e.stats.reach {
+                        e.face(offset);
+                        e.mind = Mind::WindingUp { t: 0.0 };
+                        continue;
+                    }
+                    let step = e.stats.speed * dt;
+                    let heading = if in_sight && clear_walk(grid, e.pos, player_pos, e.stats.radius)
+                    {
+                        // Straight at them, stopping at arm's length.
+                        let room = (dist - touching).max(0.0);
+                        offset.try_normalize().map(|d| d * step.min(room))
+                    } else {
+                        flow.next_step(tile_of(e.pos)).and_then(|next| {
+                            (tile_centre(next) - e.pos)
+                                .try_normalize()
+                                .map(|d| d * step)
+                        })
+                    };
+                    match heading {
+                        Some(delta) => {
+                            e.face(delta);
+                            e.pos = collision::move_circle(grid, e.pos, delta, e.stats.radius);
+                        }
+                        // No way to the player from here: give up for now.
+                        None if !in_sight => e.mind = Mind::Idle,
+                        None => {}
+                    }
+                }
+                Mind::WindingUp { t } => {
+                    e.face(offset);
+                    let t = t + dt;
+                    if t < e.stats.windup {
+                        e.mind = Mind::WindingUp { t };
+                        continue;
+                    }
+                    let lands = dist <= touching + e.stats.reach + LUNGE
+                        && line_of_sight(grid, e.pos, player_pos);
+                    if lands && !fighter.is_dead() {
+                        fighter.health -= e.stats.damage;
+                        fighter.hurt = HURT_TIME;
+                        events.push(Event::PlayerHit {
+                            damage: e.stats.damage,
+                        });
+                    }
+                    e.mind = Mind::Recovering { t: 0.0 };
+                }
+                Mind::Recovering { t } => {
+                    let t = t + dt;
+                    e.mind = if t >= e.stats.recover {
+                        Mind::Chasing
+                    } else {
+                        Mind::Recovering { t }
+                    };
+                }
+            }
+        }
+    }
+
+    /// Keeps living enemies from standing inside each other or inside chests.
+    fn separate(&mut self, grid: &impl TileGrid) {
+        let n = self.enemies.len();
+        for i in 0..n {
+            if !self.enemies[i].is_alive() {
+                continue;
+            }
+            let mut push = Vec2::ZERO;
+            let (pos, radius) = (self.enemies[i].pos, self.enemies[i].stats.radius);
+            for (j, other) in self.enemies.iter().enumerate() {
+                if i == j || !other.is_alive() {
+                    continue;
+                }
+                let min = radius + other.stats.radius;
+                let offset = pos - other.pos;
+                let d = offset.length();
+                if d < min {
+                    // Two on the same spot part along a direction that
+                    // differs for each, so they do not stay stacked.
+                    let away =
+                        offset
+                            .try_normalize()
+                            .unwrap_or(if i < j { Vec2::X } else { Vec2::NEG_X });
+                    push += away * (min - d) * 0.5;
+                }
+            }
+            for &chest in &self.chests {
+                let min = radius + CHEST_RADIUS;
+                let offset = pos - chest;
+                let d = offset.length();
+                if d < min {
+                    push += offset.try_normalize().unwrap_or(Vec2::X) * (min - d);
+                }
+            }
+            if push != Vec2::ZERO {
+                let e = &mut self.enemies[i];
+                e.pos = collision::move_circle(grid, e.pos, push, e.stats.radius);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::grid::AsciiGrid;
+
+    const DT: f32 = 1.0 / 60.0;
+    const NORTH: Vec2 = Vec2::NEG_Y;
+
+    fn open_room() -> AsciiGrid {
+        AsciiGrid::new(&[
+            "############",
+            "#..........#",
+            "#..........#",
+            "#..........#",
+            "#..........#",
+            "#..........#",
+            "############",
+        ])
+    }
+
+    fn with_enemy(kind: EnemyKind, pos: Vec2) -> Combat {
+        let mut c = Combat::new();
+        c.enemies.push(Enemy::new(kind, false, 1, pos));
+        c
+    }
+
+    /// Runs `seconds` of combat with the player standing at `player`, facing
+    /// `forward`, and returns every event.
+    fn run(
+        c: &mut Combat,
+        grid: &AsciiGrid,
+        player: &mut Vec2,
+        forward: Vec2,
+        attack: bool,
+        seconds: f32,
+    ) -> Vec<Event> {
+        let mut events = Vec::new();
+        for _ in 0..(seconds / DT).round() as u32 {
+            c.tick(grid, player, forward, attack, DT, &mut events);
+            for e in c.enemies.iter().filter(|e| e.is_alive()) {
+                assert!(
+                    !collision::overlaps_wall(grid, e.pos, e.stats.radius),
+                    "{:?} is in a wall at {}",
+                    e.kind,
+                    e.pos
+                );
+            }
+        }
+        events
+    }
+
+    fn count(events: &[Event], f: impl Fn(&Event) -> bool) -> usize {
+        events.iter().filter(|e| f(e)).count()
+    }
+
+    #[test]
+    fn deeper_and_elite_enemies_are_stronger() {
+        for kind in [
+            EnemyKind::Skeleton,
+            EnemyKind::Ghoul,
+            EnemyKind::Brute,
+            EnemyKind::Lord,
+        ] {
+            let a = enemy_stats(kind, false, 1);
+            let b = enemy_stats(kind, false, 6);
+            let elite = enemy_stats(kind, true, 1);
+            assert_eq!(a, kind.base());
+            assert!(b.max_health > a.max_health && b.damage > a.damage);
+            assert_eq!(b.speed, a.speed);
+            assert!(elite.max_health > a.max_health * 2.0 && elite.damage > a.damage);
+            assert_eq!(enemy_stats(kind, false, 0), a);
+        }
+        assert!(elite_chance(1) < elite_chance(10));
+        assert!(elite_chance(10_000) <= 0.35);
+        assert!(EnemyKind::Lord.base().max_health > EnemyKind::Brute.base().max_health);
+    }
+
+    #[test]
+    fn sight_is_blocked_by_walls() {
+        let g = AsciiGrid::new(&["#####", "#.#.#", "#...#", "#####"]);
+        let (a, b, c) = (
+            Vec2::new(1.5, 1.5),
+            Vec2::new(3.5, 1.5),
+            Vec2::new(1.5, 2.5),
+        );
+        assert!(!line_of_sight(&g, a, b));
+        assert!(line_of_sight(&g, a, c));
+        assert!(line_of_sight(&g, c, Vec2::new(3.5, 2.5)));
+        assert!(line_of_sight(&g, a, a));
+    }
+
+    #[test]
+    fn an_enemy_out_of_sight_stays_idle_until_seen() {
+        // Two rooms joined by a gap at the bottom.
+        let g = AsciiGrid::new(&[
+            "#########",
+            "#...#...#",
+            "#...#...#",
+            "#...#...#",
+            "#.......#",
+            "#########",
+        ]);
+        let mut c = with_enemy(EnemyKind::Skeleton, Vec2::new(6.5, 1.5));
+        let mut player = Vec2::new(1.5, 1.5);
+        let events = run(&mut c, &g, &mut player, NORTH, false, 2.0);
+        assert_eq!(c.enemies[0].mind, Mind::Idle);
+        assert!(events.is_empty());
+        assert_eq!(c.enemies[0].pos, Vec2::new(6.5, 1.5));
+
+        // Step into the gap, in plain view.
+        player = Vec2::new(5.5, 4.5);
+        let events = run(&mut c, &g, &mut player, NORTH, false, 0.1);
+        assert_eq!(
+            count(&events, |e| matches!(e, Event::EnemyNoticed { .. })),
+            1
+        );
+        assert_ne!(c.enemies[0].mind, Mind::Idle);
+    }
+
+    #[test]
+    fn an_enemy_hears_a_player_right_behind_a_corner() {
+        let g = AsciiGrid::new(&["#####", "#.#.#", "#...#", "#####"]);
+        let mut c = with_enemy(EnemyKind::Skeleton, Vec2::new(1.5, 1.5));
+        // Out of sight, but only a step and a half away through the wall.
+        let mut player = Vec2::new(2.5, 2.5);
+        run(&mut c, &g, &mut player, NORTH, false, 0.05);
+        assert_ne!(c.enemies[0].mind, Mind::Idle);
+    }
+
+    #[test]
+    fn a_chasing_enemy_finds_its_way_round_walls_and_strikes() {
+        // The enemy must go down, along and back up to reach the player.
+        let g = AsciiGrid::new(&[
+            "###########",
+            "#...#.#...#",
+            "#...#.#...#",
+            "#...#.#...#",
+            "#.........#",
+            "###########",
+        ]);
+        let mut c = with_enemy(EnemyKind::Skeleton, Vec2::new(1.5, 1.5));
+        c.enemies[0].mind = Mind::Chasing;
+        let mut player = Vec2::new(9.0, 1.5);
+        let start = player;
+        let events = run(&mut c, &g, &mut player, NORTH, false, 14.0);
+        let hits = count(&events, |e| matches!(e, Event::PlayerHit { .. }));
+        assert!(hits >= 1, "never reached the player: {:?}", c.enemies[0]);
+        assert!(c.fighter.health < PLAYER_MAX_HEALTH);
+        assert_eq!(
+            c.fighter.health,
+            PLAYER_MAX_HEALTH - hits as f32 * EnemyKind::Skeleton.base().damage
+        );
+        // It stops at arm's length rather than walking into the player.
+        let e = &c.enemies[0];
+        assert!(e.pos.distance(player) >= e.stats.radius + player::RADIUS - 0.02);
+        assert!(player.distance(start) < 0.05);
+    }
+
+    #[test]
+    fn a_blow_takes_time_and_can_be_stepped_away_from() {
+        let g = open_room();
+        let mut c = with_enemy(EnemyKind::Brute, Vec2::new(5.5, 2.5));
+        c.enemies[0].mind = Mind::Chasing;
+        let mut player = Vec2::new(5.5, 3.8);
+        // It commits to a blow, and nothing has landed just before it would.
+        let windup = EnemyKind::Brute.base().windup;
+        let events = run(&mut c, &g, &mut player, NORTH, false, windup - 0.1);
+        assert!(c.enemies[0].windup_progress().is_some());
+        assert!(events.iter().all(|e| !matches!(e, Event::PlayerHit { .. })));
+
+        // Back well out of reach before it lands: it misses.
+        player = Vec2::new(5.5, 5.4);
+        let events = run(&mut c, &g, &mut player, NORTH, false, 0.3);
+        assert!(events.iter().all(|e| !matches!(e, Event::PlayerHit { .. })));
+        assert_eq!(c.fighter.health, PLAYER_MAX_HEALTH);
+        assert!(matches!(c.enemies[0].mind, Mind::Recovering { .. }));
+    }
+
+    #[test]
+    fn three_sword_blows_fell_a_skeleton() {
+        let g = open_room();
+        let mut c = with_enemy(EnemyKind::Skeleton, Vec2::new(5.5, 2.0));
+        let mut player = Vec2::new(5.5, 3.0);
+        let mut events = Vec::new();
+        let mut swings = 0;
+        for _ in 0..600 {
+            let before = events.len();
+            c.tick(&g, &mut player, NORTH, true, DT, &mut events);
+            swings += count(&events[before..], |e| matches!(e, Event::SwingHit { .. }));
+            if c.alive() == 0 {
+                break;
+            }
+            // Follow it as it is knocked back, as a player would.
+            let e = &c.enemies[0];
+            player = e.pos + Vec2::new(0.0, e.stats.radius + player::RADIUS + 0.2);
+        }
+        assert_eq!(swings, 3);
+        assert_eq!(count(&events, |e| matches!(e, Event::EnemyDied { .. })), 1);
+        // The body lingers, harmless, then is gone.
+        assert_eq!(c.enemies.len(), 1);
+        let health = c.fighter.health;
+        run(&mut c, &g, &mut player, NORTH, false, DEATH_TIME + 0.1);
+        assert!(c.enemies.is_empty());
+        assert_eq!(c.fighter.health, health);
+    }
+
+    #[test]
+    fn swings_miss_behind_the_player_out_of_reach_and_through_walls() {
+        let g = open_room();
+        let player = Vec2::new(5.5, 3.5);
+        let swing_at = |enemy: Vec2, forward: Vec2, grid: &AsciiGrid| {
+            let mut c = with_enemy(EnemyKind::Lord, enemy);
+            // Keep it from walking about: it is only a target here.
+            c.enemies[0].mind = Mind::Recovering { t: -100.0 };
+            let mut p = player;
+            let events = run(&mut c, grid, &mut p, forward, true, SWORD.windup + 0.05);
+            (
+                count(&events, |e| matches!(e, Event::SwingHit { .. })),
+                count(&events, |e| matches!(e, Event::SwingMissed)),
+            )
+        };
+        // In front and close: hit.
+        assert_eq!(swing_at(Vec2::new(5.5, 2.5), NORTH, &g), (1, 0));
+        // Same spot, but facing away.
+        assert_eq!(swing_at(Vec2::new(5.5, 2.5), Vec2::Y, &g), (0, 1));
+        // In front but too far.
+        assert_eq!(swing_at(Vec2::new(5.5, 1.45), NORTH, &g), (0, 1));
+        // Off to the side, outside the arc.
+        assert_eq!(swing_at(Vec2::new(6.8, 3.5), NORTH, &g), (0, 1));
+        // Within the arc, off-centre.
+        assert_eq!(swing_at(Vec2::new(6.1, 2.6), NORTH, &g), (1, 0));
+
+        // Close enough, but with a wall between.
+        let walled = AsciiGrid::new(&["#####", "#...#", "#####", "#...#", "#####"]);
+        let mut c = with_enemy(EnemyKind::Skeleton, Vec2::new(2.5, 1.7));
+        // A weapon long enough to span the wall, so only sight stops it.
+        c.fighter.weapon.reach = 2.0;
+        c.enemies[0].mind = Mind::Recovering { t: -100.0 };
+        let mut p = Vec2::new(2.5, 3.3);
+        let events = run(&mut c, &walled, &mut p, NORTH, true, SWORD.windup + 0.05);
+        assert_eq!(count(&events, |e| matches!(e, Event::SwingHit { .. })), 0);
+        assert_eq!(c.enemies[0].health, c.enemies[0].stats.max_health);
+    }
+
+    #[test]
+    fn holding_attack_swings_at_the_weapon_s_pace() {
+        let g = open_room();
+        let mut c = Combat::new();
+        let mut player = Vec2::new(5.5, 3.5);
+        let events = run(&mut c, &g, &mut player, NORTH, true, 4.5);
+        let started = count(&events, |e| matches!(e, Event::SwingStarted));
+        let cycle = SWORD.windup + SWORD.recover;
+        let expected = 4.5 / cycle;
+        assert!(
+            (started as f32 - expected).abs() <= 1.5,
+            "{started} swings in 4.5 s, expected about {expected}"
+        );
+        // Every swing that had time to land hit nothing.
+        let missed = count(&events, |e| matches!(e, Event::SwingMissed));
+        assert!(missed == started || missed + 1 == started);
+    }
+
+    #[test]
+    fn a_hit_staggers_an_ordinary_enemy_but_not_an_elite_or_a_boss() {
+        let g = open_room();
+        let stagger = |kind: EnemyKind, elite: bool| {
+            let mut c = Combat::new();
+            let mut e = Enemy::new(kind, elite, 1, Vec2::new(5.5, 2.6));
+            e.mind = Mind::WindingUp { t: 0.0 };
+            // Tough enough to survive the blow whatever it is.
+            e.health = 1000.0;
+            c.enemies.push(e);
+            let mut player = Vec2::new(5.5, 3.4);
+            run(&mut c, &g, &mut player, NORTH, true, SWORD.windup + 0.06);
+            (c.enemies[0].mind, c.enemies[0].pos)
+        };
+        let (mind, pos) = stagger(EnemyKind::Skeleton, false);
+        assert!(matches!(mind, Mind::Recovering { .. }), "{mind:?}");
+        assert!(pos.y < 2.6, "not knocked back");
+        let (mind, pos) = stagger(EnemyKind::Skeleton, true);
+        assert!(matches!(mind, Mind::WindingUp { .. }), "{mind:?}");
+        assert!(pos.y < 2.6);
+        let (mind, pos) = stagger(EnemyKind::Brute, false);
+        assert!(matches!(mind, Mind::WindingUp { .. }), "{mind:?}");
+        assert_eq!(pos, Vec2::new(5.5, 2.6));
+    }
+
+    #[test]
+    fn the_player_dies_once_and_the_fight_stops() {
+        let g = open_room();
+        let mut c = with_enemy(EnemyKind::Lord, Vec2::new(5.5, 2.5));
+        c.fighter.health = 20.0;
+        let mut player = Vec2::new(5.5, 3.5);
+        let events = run(&mut c, &g, &mut player, NORTH, false, 6.0);
+        assert!(c.fighter.is_dead());
+        assert_eq!(c.fighter.health, 0.0);
+        assert_eq!(count(&events, |e| matches!(e, Event::PlayerDied)), 1);
+        assert_eq!(count(&events, |e| matches!(e, Event::PlayerHit { .. })), 1);
+        // The dead cannot swing or be healed.
+        let events = run(&mut c, &g, &mut player, NORTH, true, 1.0);
+        assert!(events.is_empty());
+        c.fighter.heal_fraction(1.0);
+        assert!(c.fighter.is_dead());
+    }
+
+    #[test]
+    fn healing_never_passes_full() {
+        let mut f = Fighter {
+            health: 40.0,
+            ..Fighter::default()
+        };
+        f.heal_fraction(0.3);
+        assert_eq!(f.health, 70.0);
+        f.heal_fraction(5.0);
+        assert_eq!(f.health, PLAYER_MAX_HEALTH);
+        f.heal_fraction(-1.0);
+        assert_eq!(f.health, PLAYER_MAX_HEALTH);
+    }
+
+    #[test]
+    fn enemies_do_not_stack_and_the_player_is_not_inside_them() {
+        let g = open_room();
+        let mut c = Combat::new();
+        for i in 0..5 {
+            let mut e = Enemy::new(
+                EnemyKind::Ghoul,
+                false,
+                1,
+                Vec2::new(2.0 + i as f32 * 0.1, 1.5),
+            );
+            e.mind = Mind::Chasing;
+            c.enemies.push(e);
+        }
+        let mut player = Vec2::new(9.5, 4.5);
+        run(&mut c, &g, &mut player, NORTH, false, 5.0);
+        for (i, a) in c.enemies.iter().enumerate() {
+            for b in &c.enemies[i + 1..] {
+                let gap = a.pos.distance(b.pos) - (a.stats.radius + b.stats.radius);
+                assert!(gap > -0.08, "enemies overlap by {}", -gap);
+            }
+            let gap = a.pos.distance(player) - (a.stats.radius + player::RADIUS);
+            assert!(gap > -0.05, "enemy inside the player by {}", -gap);
+        }
+        assert!(!collision::overlaps_wall(&g, player, player::RADIUS));
+    }
+
+    #[test]
+    fn chests_are_solid() {
+        let g = open_room();
+        let mut c = Combat::new();
+        c.chests.push(Vec2::new(5.5, 3.5));
+        c.chest_tiles.push((5, 3));
+        let mut player = Vec2::new(5.6, 3.5);
+        run(&mut c, &g, &mut player, NORTH, false, 0.1);
+        assert!(player.distance(Vec2::new(5.5, 3.5)) >= CHEST_RADIUS + player::RADIUS - 1e-3);
+    }
+
+    #[test]
+    fn swing_progress_runs_from_start_to_rest() {
+        let mut f = Fighter::default();
+        assert_eq!(f.swing_progress(), None);
+        f.swing = Swing::WindingUp { t: 0.0 };
+        assert_eq!(f.swing_progress(), Some(0.0));
+        f.swing = Swing::Recovering { t: SWORD.recover };
+        assert_eq!(f.swing_progress(), Some(1.0));
+        f.swing = Swing::Recovering { t: 0.0 };
+        let mid = f.swing_progress().unwrap();
+        assert!(mid > 0.0 && mid < 1.0);
+    }
+
+    #[test]
+    fn floors_are_populated_from_their_placements() {
+        for (depth, boss_kind) in [
+            (1, None),
+            (2, Some(EnemyKind::Brute)),
+            (5, Some(EnemyKind::Lord)),
+        ] {
+            let floor = dungeon::generate(
+                11,
+                &dungeon::GenParams {
+                    depth,
+                    ..Default::default()
+                },
+            );
+            let mut c = Combat::new();
+            c.fighter.health = 37.0;
+            c.populate(&floor, 11);
+            let hostile = floor.spawns.iter().filter(|s| s.kind.is_hostile()).count();
+            let chests = floor.spawns_of(SpawnKind::Chest).count();
+            assert_eq!(c.enemies.len(), hostile);
+            assert_eq!(c.chests.len(), chests);
+            assert!(hostile > 0 && chests > 0);
+            assert_eq!(c.fighter.health, 37.0, "the player's state carries over");
+            for e in &c.enemies {
+                assert_eq!(e.mind, Mind::Idle);
+                assert_eq!(e.health, e.stats.max_health);
+                assert!(!collision::overlaps_wall(&floor, e.pos, e.stats.radius));
+            }
+            let bosses: Vec<_> = c.enemies.iter().filter(|e| e.kind.is_boss_tier()).collect();
+            match boss_kind {
+                None => assert!(bosses.is_empty()),
+                Some(kind) => {
+                    assert_eq!(bosses.len(), 1);
+                    assert_eq!(bosses[0].kind, kind);
+                }
+            }
+            assert_eq!(c.boss_alive(), boss_kind == Some(EnemyKind::Lord));
+
+            // The same run gives the same enemies; another run differs.
+            let mut again = Combat::new();
+            again.fighter.health = 37.0;
+            again.populate(&floor, 11);
+            assert_eq!(c, again);
+            let mut other = Combat::new();
+            other.populate(&floor, 12);
+            assert_ne!(c.enemies, other.enemies);
+
+            // Populating again replaces rather than adds.
+            c.populate(&floor, 11);
+            assert_eq!(c.enemies.len(), hostile);
+        }
+    }
+
+    #[test]
+    fn a_whole_floor_of_enemies_runs_without_trouble() {
+        let floor = dungeon::generate(
+            3,
+            &dungeon::GenParams {
+                depth: 4,
+                ..Default::default()
+            },
+        );
+        let mut c = Combat::new();
+        c.populate(&floor, 3);
+        // Wake everything and let it all hunt a player standing at the entrance.
+        for e in &mut c.enemies {
+            e.mind = Mind::Chasing;
+        }
+        let mut player = Vec2::new(floor.entrance.0 as f32 + 0.5, floor.entrance.1 as f32 + 0.5);
+        c.fighter.health = 1.0e9;
+        c.fighter.max_health = 1.0e9;
+        let mut events = Vec::new();
+        for _ in 0..(40.0 / DT) as u32 {
+            c.tick(&floor, &mut player, NORTH, true, DT, &mut events);
+            assert!(player.is_finite());
+            for e in &c.enemies {
+                assert!(e.pos.is_finite());
+                assert!(!collision::overlaps_wall(&floor, e.pos, e.stats.radius));
+            }
+        }
+        // They got there and fought.
+        assert!(count(&events, |e| matches!(e, Event::PlayerHit { .. })) > 0);
+        assert!(count(&events, |e| matches!(e, Event::EnemyDied { .. })) > 0);
+    }
+
+    #[test]
+    fn bad_input_is_ignored() {
+        let g = open_room();
+        let mut c = with_enemy(EnemyKind::Skeleton, Vec2::new(5.5, 2.5));
+        let before = c.clone();
+        let mut events = Vec::new();
+        let mut player = Vec2::new(5.5, 3.5);
+        c.tick(&g, &mut player, NORTH, true, 0.0, &mut events);
+        c.tick(&g, &mut player, NORTH, true, f32::NAN, &mut events);
+        let mut nowhere = Vec2::new(f32::NAN, 1.0);
+        c.tick(&g, &mut nowhere, NORTH, true, DT, &mut events);
+        assert_eq!(c, before);
+        assert!(events.is_empty());
+        // A zero facing still swings, straight north.
+        c.tick(&g, &mut player, Vec2::ZERO, true, DT, &mut events);
+        assert!(events.contains(&Event::SwingStarted));
+    }
+}

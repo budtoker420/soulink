@@ -3,14 +3,17 @@
 //! `game --screenshot out.png` renders one frame offscreen and exits, so the
 //! look can be checked without a window or a person at the keyboard.
 
+mod actors;
 mod cli;
 mod collision;
+mod combat;
 mod floor_mesh;
 mod grid;
 mod interact;
 mod models;
 mod player;
 mod preview;
+mod rng;
 mod run;
 mod textures;
 mod world;
@@ -74,9 +77,23 @@ fn run(opts: &Options) -> Result<()> {
             world.upload(&gpu, &mut renderer);
             let frame = world.frame_params(1.0);
             let (w, h) = SCREENSHOT_SIZE;
+            if let Some(p) = opts.swing {
+                let weapon = world.combat.fighter.weapon;
+                let t = p.clamp(0.0, 1.0) * (weapon.windup + weapon.recover);
+                world.combat.fighter.swing = if t < weapon.windup {
+                    combat::Swing::WindingUp { t }
+                } else {
+                    combat::Swing::Recovering {
+                        t: t - weapon.windup,
+                    }
+                };
+            }
+            let mut scene = engine::Scene::new();
+            world.draw_scene(&mut scene, 1.0);
             let mut ui = engine::Ui::new(w, h);
             world.draw_ui(&mut ui);
-            let image = offscreen::render_to_image_with_ui(&gpu, &mut renderer, w, h, &frame, &ui)?;
+            let image =
+                offscreen::render_to_image_scene(&gpu, &mut renderer, w, h, &frame, &scene, &ui)?;
             image
                 .save_png(path)
                 .with_context(|| format!("saving {}", path.display()))?;
@@ -114,28 +131,11 @@ fn model_screenshot(name: &str, opts: &Options) -> Result<()> {
     Ok(())
 }
 
-/// The floor as text: `#` wall, `.` floor, `+` door, `S` secret door,
-/// `>` stairs, `@` entrance. Row 0 is north.
+/// The floor as text, with what stands on it: `#` wall, `.` floor, `+` door,
+/// `S` secret door, `>` stairs, `@` entrance, `e` enemy, `c` chest,
+/// `b` sub-boss, `B` boss. Row 0 is north.
 fn map_text(floor: &dungeon::Floor) -> String {
-    use dungeon::Tile;
-    let mut out = String::new();
-    for y in 0..floor.height {
-        for x in 0..floor.width {
-            out.push(if (x, y) == floor.entrance {
-                '@'
-            } else {
-                match floor.tile(x as i32, y as i32) {
-                    Tile::Wall => '#',
-                    Tile::Floor => '.',
-                    Tile::Door => '+',
-                    Tile::SecretDoor => 'S',
-                    Tile::StairsDown => '>',
-                }
-            });
-        }
-        out.push('\n');
-    }
-    out
+    floor.to_ascii_with_spawns()
 }
 
 fn start_player(floor: &dungeon::Floor, opts: &Options) -> Player {

@@ -7,7 +7,7 @@ use anyhow::{Context, Result, bail};
 pub const DEFAULT_SEED: u64 = 1;
 
 pub const USAGE: &str = "\
-usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>]
+usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--swing <0..1>]
 
   --seed <u64>          run seed (default 1)
   --depth <n>           start this many floors down (default 1, the top)
@@ -18,6 +18,7 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
                         default: the most open direction from the start
   --map                 print the floor as text and exit
   --reveal              start with every secret door already found
+  --swing <0..1>        with --screenshot: picture the sword this far through a swing
   --model <name>        with --screenshot: picture one model on a bare stage
                         (skeleton, ghoul, brute, lord, chest, sword); --yaw
                         then turns the model instead of the player
@@ -33,6 +34,7 @@ pub struct Options {
     pub map: bool,
     pub reveal: bool,
     pub model: Option<String>,
+    pub swing: Option<f32>,
     pub help: bool,
 }
 
@@ -70,6 +72,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
             "--map" => opts.map = true,
             "--reveal" => opts.reveal = true,
             "--model" => opts.model = Some(value("--model")?),
+            "--swing" => opts.swing = Some(parse_f32("--swing", &value("--swing")?)?),
             "-h" | "--help" => opts.help = true,
             other => bail!("unknown argument {other:?}"),
         }

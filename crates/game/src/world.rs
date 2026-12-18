@@ -3,13 +3,17 @@
 
 use dungeon::{Floor, Tile};
 use engine::{
-    Camera, Color, FrameParams, Gpu, InputState, KeyCode, Lighting, Renderer, Ui,
+    Camera, Color, FrameParams, Gpu, InputState, KeyCode, Lighting, MouseButton, Renderer, Scene,
+    Ui,
     glam::{Vec2, Vec3},
 };
 
 use crate::{
+    actors::{self, ModelSet},
+    combat::{Combat, Event},
     floor_mesh, interact,
     player::{EYE_HEIGHT, MoveIntent, Player},
+    rng::Rng,
     run::{FLOORS_PER_LAYER, Run},
     textures,
 };
@@ -23,9 +27,21 @@ pub const USE_KEY: KeyCode = KeyCode::KeyE;
 /// Seconds the floor's name stays up after arriving on it.
 pub const BANNER_TIME: f32 = 3.0;
 
+/// Seconds after dying before a new run can be started.
+pub const DEATH_PAUSE: f32 = 1.0;
+/// The share of maximum health restored by taking the stairs. A stand-in
+/// until potions exist.
+pub const STAIRS_HEAL: f32 = 0.3;
+/// Keys that attack, besides the left mouse button.
+const ATTACK_KEYS: [KeyCode; 2] = [KeyCode::Space, KeyCode::KeyF];
+/// Keys that start a new run from the death screen.
+const RESTART_KEYS: [KeyCode; 3] = [KeyCode::Enter, KeyCode::NumpadEnter, USE_KEY];
+
 const HUD_TEXT: Color = Color::rgb8(222, 210, 180);
 const HUD_DIM: Color = Color::rgb8(150, 140, 120);
 const HUD_BOSS: Color = Color::rgb8(214, 72, 52);
+const HEALTH_FILL: Color = Color::rgb8(150, 22, 22);
+const HEALTH_BACK: Color = Color::rgb8(28, 10, 10);
 
 /// What the game is doing between ticks.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -36,6 +52,8 @@ pub enum Phase {
     Leaving { t: f32 },
     /// Just arrived on a new floor: fading in.
     Arriving { t: f32 },
+    /// The run is over. `t` counts seconds since the killing blow.
+    Dead { t: f32 },
 }
 
 /// What pressing the use key did.
@@ -46,6 +64,8 @@ pub enum Used {
     Stairs,
     /// Found the secret door at this tile.
     SecretDoor(u32, u32),
+    /// Tried the way down while the floor's boss still stands.
+    Sealed,
 }
 
 pub struct World {
@@ -59,6 +79,14 @@ pub struct World {
     mesh_dirty: bool,
     /// Seconds since the player arrived on this floor.
     pub on_floor_for: f32,
+    /// Enemies, chests and the player's own fighting state.
+    pub combat: Combat,
+    /// What happened in combat during the last tick.
+    pub events: Vec<Event>,
+    /// Enemies slain this run.
+    pub kills: u32,
+    /// Uploaded models, once the GPU is ready.
+    models: Option<ModelSet>,
 }
 
 impl World {
@@ -66,6 +94,8 @@ impl World {
     pub fn new(run: Run) -> Self {
         let floor = run.generate_floor();
         let player = Player::spawn(&floor, floor.entrance);
+        let mut combat = Combat::new();
+        combat.populate(&floor, run.seed);
         Self {
             run,
             floor,
@@ -74,12 +104,17 @@ impl World {
             phase: Phase::Playing,
             mesh_dirty: true,
             on_floor_for: 0.0,
+            combat,
+            events: Vec::new(),
+            kills: 0,
+            models: None,
         }
     }
 
     /// Uploads textures and the floor mesh.
     pub fn upload(&mut self, gpu: &Gpu, renderer: &mut Renderer) {
         renderer.set_texture_layers(gpu, &textures::all());
+        self.models = Some(ModelSet::upload(gpu, renderer));
         self.upload_floor(gpu, renderer);
     }
 
@@ -112,6 +147,9 @@ impl World {
             return Used::Nothing;
         }
         if self.on_stairs() {
+            if self.combat.boss_alive() {
+                return Used::Sealed;
+            }
             self.phase = Phase::Leaving { t: 0.0 };
             return Used::Stairs;
         }
@@ -141,6 +179,8 @@ impl World {
         self.player.pitch = pitch;
         self.mesh_dirty = true;
         self.on_floor_for = 0.0;
+        self.combat.populate(&self.floor, self.run.seed);
+        self.combat.fighter.heal_fraction(STAIRS_HEAL);
     }
 
     /// How bright the scene is, 0 (black) to 1, for the stairs fade.
@@ -149,17 +189,58 @@ impl World {
             Phase::Playing => 1.0,
             Phase::Leaving { t } => 1.0 - (t / FADE_TIME).clamp(0.0, 1.0),
             Phase::Arriving { t } => (t / FADE_TIME).clamp(0.0, 1.0),
+            // The torch gutters as the player falls.
+            Phase::Dead { t } => 1.0 - 0.8 * (t / DEATH_PAUSE).clamp(0.0, 1.0),
         }
+    }
+
+    /// The player's own movement, then everything that fights.
+    fn fight(&mut self, input: &InputState, dt: f32) {
+        self.player.step(&self.floor, read_intent(input), dt);
+        let attack =
+            input.mouse_held(MouseButton::Left) || ATTACK_KEYS.iter().any(|&k| input.is_held(k));
+        let before = self.player.pos;
+        let forward = self.player.forward();
+        self.combat.tick(
+            &self.floor,
+            &mut self.player.pos,
+            forward,
+            attack,
+            dt,
+            &mut self.events,
+        );
+        if self.player.pos != before {
+            // Shoved out of something solid: don't smear the correction.
+            self.player.prev_pos += self.player.pos - before;
+        }
+        for event in &self.events {
+            match event {
+                Event::EnemyDied { .. } => self.kills += 1,
+                Event::PlayerDied => self.phase = Phase::Dead { t: 0.0 },
+                _ => {}
+            }
+        }
+    }
+
+    /// Ends this run and starts another from the top, with a new seed.
+    fn restart(&mut self) {
+        let seed = Rng::for_floor(self.run.seed, self.run.depth, 0xDEAD).next_u64();
+        let time = self.time;
+        let models = self.models.take();
+        *self = World::new(Run::at_depth(seed, 1));
+        self.time = time;
+        self.models = models;
     }
 
     /// One simulation tick.
     pub fn tick(&mut self, input: &InputState, dt: f32) {
         self.time += dt;
         self.on_floor_for += dt;
+        self.events.clear();
         match self.phase {
             Phase::Playing => {
-                self.player.step(&self.floor, read_intent(input), dt);
-                if input.was_pressed(USE_KEY) {
+                self.fight(input, dt);
+                if self.phase == Phase::Playing && input.was_pressed(USE_KEY) {
                     self.use_key();
                 }
             }
@@ -175,13 +256,33 @@ impl World {
                 }
             }
             Phase::Arriving { t } => {
-                self.player.step(&self.floor, read_intent(input), dt);
+                self.fight(input, dt);
+                if let Phase::Arriving { .. } = self.phase {
+                    let t = t + dt;
+                    self.phase = if t >= FADE_TIME {
+                        Phase::Playing
+                    } else {
+                        Phase::Arriving { t }
+                    };
+                }
+            }
+            Phase::Dead { t } => {
+                self.player.prev_pos = self.player.pos;
+                // Bodies settle and the torch gutters, but nothing fights.
+                let mut nowhere = self.player.pos;
+                self.combat.tick(
+                    &self.floor,
+                    &mut nowhere,
+                    self.player.forward(),
+                    false,
+                    dt,
+                    &mut self.events,
+                );
                 let t = t + dt;
-                self.phase = if t >= FADE_TIME {
-                    Phase::Playing
-                } else {
-                    Phase::Arriving { t }
-                };
+                self.phase = Phase::Dead { t };
+                if t >= DEATH_PAUSE && RESTART_KEYS.iter().any(|&k| input.was_pressed(k)) {
+                    self.restart();
+                }
             }
         }
     }
@@ -189,7 +290,14 @@ impl World {
     /// What the use key would do right now, as a prompt for the player.
     /// Secret doors never prompt: finding them is the player's job.
     pub fn prompt(&self) -> Option<&'static str> {
-        (self.phase == Phase::Playing && self.on_stairs()).then_some("E  Descend")
+        if self.phase != Phase::Playing || !self.on_stairs() {
+            return None;
+        }
+        Some(if self.combat.boss_alive() {
+            "The way down is sealed"
+        } else {
+            "E  Descend"
+        })
     }
 
     /// The floor's name, e.g. "Layer 1  Floor 2/5".
@@ -214,10 +322,17 @@ impl World {
     /// How visible the arrival banner is, 0 to 1: full, then fading out over
     /// its last second.
     pub fn banner_alpha(&self) -> f32 {
-        if self.phase != Phase::Playing && !matches!(self.phase, Phase::Arriving { .. }) {
+        if !matches!(self.phase, Phase::Playing | Phase::Arriving { .. }) {
             return 0.0;
         }
         (BANNER_TIME - self.on_floor_for).clamp(0.0, 1.0)
+    }
+
+    /// Adds everything that moves to `scene`: enemies, chests, the held sword.
+    pub fn draw_scene(&self, scene: &mut Scene, alpha: f32) {
+        let Some(models) = &self.models else { return };
+        let moving = self.player.pos.distance_squared(self.player.prev_pos) > 1e-8;
+        actors::draw(scene, models, &self.combat, alpha, self.time, moving);
     }
 
     /// Draws the heads-up display.
@@ -241,6 +356,39 @@ impl World {
         }
         if let Some(prompt) = self.prompt() {
             ui.text_centered(w / 2.0, h - 120.0, 3, HUD_TEXT, prompt);
+        }
+
+        // Health, bottom left.
+        let fighter = &self.combat.fighter;
+        let (bar_w, bar_h) = (300.0, 26.0);
+        let (bx, by) = (20.0, h - 20.0 - bar_h);
+        let fill = (fighter.health / fighter.max_health).clamp(0.0, 1.0);
+        ui.rect(bx, by, bar_w, bar_h, HEALTH_BACK);
+        ui.rect(bx, by, bar_w * fill, bar_h, HEALTH_FILL);
+        ui.rect_outline(bx, by, bar_w, bar_h, 3.0, HUD_TEXT);
+        let numbers = format!(
+            "{}/{}",
+            fighter.health.ceil() as i64,
+            fighter.max_health.ceil() as i64
+        );
+        ui.text_centered(bx + bar_w / 2.0, by + 4.0, 2, HUD_TEXT, &numbers);
+
+        // A red wash when hurt.
+        let hurt = (fighter.hurt / crate::combat::HURT_TIME).clamp(0.0, 1.0);
+        if hurt > 0.0 {
+            ui.fill_screen(Color::rgb8(140, 0, 0).with_alpha(0.35 * hurt));
+        }
+
+        if let Phase::Dead { t } = self.phase {
+            ui.fill_screen(Color::rgb8(40, 0, 0).with_alpha(0.55 * (t / DEATH_PAUSE).min(1.0)));
+            let y = h * 0.3;
+            ui.text_centered(w / 2.0, y, 6, HUD_BOSS, "YOU DIED");
+            ui.text_centered(w / 2.0, y + 90.0, 2, HUD_TEXT, &self.floor_label());
+            let slain = format!("Enemies slain: {}", self.kills);
+            ui.text_centered(w / 2.0, y + 120.0, 2, HUD_TEXT, &slain);
+            if t >= DEATH_PAUSE {
+                ui.text_centered(w / 2.0, y + 190.0, 3, HUD_TEXT, "Enter  Begin again");
+            }
         }
     }
 
@@ -326,6 +474,10 @@ impl engine::Game for World {
         self.frame_params(alpha)
     }
 
+    fn scene(&self, scene: &mut Scene, alpha: f32) {
+        self.draw_scene(scene, alpha);
+    }
+
     fn ui(&self, ui: &mut Ui, _alpha: f32) {
         self.draw_ui(ui);
     }
@@ -352,6 +504,18 @@ mod tests {
             world.tick(&input, DT);
             input.end_tick();
         }
+    }
+
+    /// A world with nothing hostile on the first floor, for tests about
+    /// walking, doors and stairs. Floors reached later have their enemies.
+    fn calm(seed: u64) -> World {
+        calm_at(Run::new(seed))
+    }
+
+    fn calm_at(run: Run) -> World {
+        let mut world = World::new(run);
+        world.combat.enemies.clear();
+        world
     }
 
     fn ticks_for(seconds: f32) -> u32 {
@@ -401,7 +565,7 @@ mod tests {
 
     #[test]
     fn use_key_away_from_anything_does_nothing() {
-        let mut world = World::new(Run::new(1));
+        let mut world = calm(1);
         // The entrance is the middle of a room; turn until no wall is in reach.
         let found = (0..8).any(|i| {
             world.player.yaw = i as f32 * std::f32::consts::FRAC_PI_4;
@@ -423,7 +587,7 @@ mod tests {
     #[test]
     fn stairs_take_the_player_down_a_floor() {
         for seed in [1, 2, 3, 42] {
-            let mut world = World::new(Run::new(seed));
+            let mut world = calm(seed);
             let top = world.floor.clone();
             world.player = Player::new(centre(top.stairs), 0.0);
             world.player.pitch = 0.2;
@@ -456,7 +620,7 @@ mod tests {
 
     #[test]
     fn holding_the_use_key_descends_only_once() {
-        let mut world = World::new(Run::new(5));
+        let mut world = calm(5);
         world.player = Player::new(centre(world.floor.stairs), 0.0);
         run_ticks(&mut world, &[USE_KEY], ticks_for(FADE_TIME) * 6);
         assert_eq!(world.run.depth, 2);
@@ -465,8 +629,9 @@ mod tests {
 
     #[test]
     fn several_floors_in_a_row() {
-        let mut world = World::new(Run::new(11));
+        let mut world = calm(11);
         for depth in 2..=7 {
+            world.combat.enemies.clear();
             world.player = Player::new(centre(world.floor.stairs), 0.0);
             run_ticks(&mut world, &[USE_KEY], 1);
             run_ticks(&mut world, &[], ticks_for(FADE_TIME) * 2);
@@ -515,7 +680,7 @@ mod tests {
     fn searching_the_right_wall_opens_a_secret_door() {
         let mut checked = 0;
         for seed in 1..=20 {
-            let mut world = World::new(Run::new(seed));
+            let mut world = calm(seed);
             let Some(&door) = world.floor.secret_doors().first() else {
                 continue;
             };
@@ -566,7 +731,7 @@ mod tests {
 
     #[test]
     fn hud_shows_the_floor_and_prompts_on_the_stairs() {
-        let mut world = World::new(Run::at_depth(3, 7));
+        let mut world = calm_at(Run::at_depth(3, 7));
         assert_eq!(world.floor_label(), "Layer 2  Floor 2/5");
         assert_eq!(
             world.floor_kind_label(),
@@ -602,6 +767,111 @@ mod tests {
         run_ticks(&mut world, &[], ticks_for(FADE_TIME));
         assert_eq!(world.floor_label(), "Layer 2  Floor 3/5");
         assert!(world.banner_alpha() > 0.9);
+    }
+
+    #[test]
+    fn floors_come_with_their_enemies_and_stairs_heal() {
+        let mut world = World::new(Run::new(4));
+        assert!(!world.combat.enemies.is_empty());
+        let first_floor = world.combat.enemies.clone();
+        world.combat.enemies.clear();
+        world.combat.fighter.health = 40.0;
+        world.player = Player::new(centre(world.floor.stairs), 0.0);
+        run_ticks(&mut world, &[USE_KEY], 1);
+        run_ticks(&mut world, &[], ticks_for(FADE_TIME));
+        assert_eq!(world.run.depth, 2);
+        // The next floor has its own enemies, and the descent restores some health.
+        assert!(!world.combat.enemies.is_empty());
+        assert_ne!(world.combat.enemies, first_floor);
+        assert_eq!(
+            world.combat.fighter.health,
+            40.0 + STAIRS_HEAL * crate::combat::PLAYER_MAX_HEALTH
+        );
+    }
+
+    #[test]
+    fn the_boss_seals_the_way_down() {
+        let mut world = World::new(Run::at_depth(6, 5));
+        assert!(world.combat.boss_alive());
+        // Keep the test about the seal, not the fight.
+        world
+            .combat
+            .enemies
+            .retain(|e| e.kind == crate::combat::EnemyKind::Lord);
+        world.combat.enemies[0].pos = centre(world.floor.entrance);
+        world.player = Player::new(centre(world.floor.stairs), 0.0);
+        assert_eq!(world.prompt(), Some("The way down is sealed"));
+        assert_eq!(world.use_key(), Used::Sealed);
+        assert_eq!(world.phase, Phase::Playing);
+
+        // With the boss dead the stairs work again.
+        world.combat.enemies.clear();
+        assert_eq!(world.prompt(), Some("E  Descend"));
+        assert_eq!(world.use_key(), Used::Stairs);
+    }
+
+    #[test]
+    fn dying_ends_the_run_and_a_new_one_starts_from_the_top() {
+        let mut world = World::new(Run::at_depth(8, 3));
+        world.kills = 4;
+        // Stand everything hostile on top of a nearly dead player.
+        world.combat.fighter.health = 1.0;
+        let here = world.player.pos;
+        for (i, e) in world.combat.enemies.iter_mut().enumerate() {
+            e.pos = here + Vec2::new(0.6 + 0.01 * i as f32, 0.0);
+            e.mind = crate::combat::Mind::Chasing;
+        }
+        let mut input = InputState::default();
+        let mut ticks = 0;
+        while !matches!(world.phase, Phase::Dead { .. }) {
+            world.tick(&input, DT);
+            input.end_tick();
+            ticks += 1;
+            assert!(ticks < 600, "the player never died");
+        }
+        assert!(world.combat.fighter.is_dead());
+        assert!(world.events.contains(&Event::PlayerDied));
+        assert_eq!(world.prompt(), None);
+        assert_eq!(world.banner_alpha(), 0.0);
+        let died_at = world.player.pos;
+
+        // The dead do not walk, and the restart key waits out the pause.
+        run_ticks(&mut world, &[KeyCode::KeyW, KeyCode::Enter], 5);
+        assert_eq!(world.player.pos, died_at);
+        assert!(matches!(world.phase, Phase::Dead { .. }));
+        assert_eq!(world.run.depth, 3);
+        assert!(world.brightness() < 1.0);
+        let mut ui = Ui::new(1280, 720);
+        world.draw_ui(&mut ui);
+        assert!(!ui.is_empty());
+
+        // After the pause, Enter begins a fresh run: floor 1, full health,
+        // a different dungeon, nothing carried over.
+        run_ticks(&mut world, &[], ticks_for(DEATH_PAUSE));
+        run_ticks(&mut world, &[KeyCode::Enter], 1);
+        assert_eq!(world.phase, Phase::Playing);
+        assert_eq!(world.run.depth, 1);
+        assert_ne!(world.run.seed, 8);
+        assert_eq!(world.kills, 0);
+        assert_eq!(
+            world.combat.fighter.health,
+            crate::combat::PLAYER_MAX_HEALTH
+        );
+        assert_eq!(world.player.pos, centre(world.floor.entrance));
+        assert!(world.mesh_dirty());
+        assert_eq!(world.floor, Run::new(world.run.seed).generate_floor());
+    }
+
+    #[test]
+    fn kills_are_counted() {
+        let mut world = World::new(Run::new(2));
+        world.combat.enemies.truncate(1);
+        let here = world.player.pos;
+        world.player.yaw = 0.0;
+        world.combat.enemies[0].pos = here + Vec2::new(0.0, -0.8);
+        world.combat.enemies[0].health = 1.0;
+        run_ticks(&mut world, &[KeyCode::Space], 30);
+        assert_eq!(world.kills, 1);
     }
 
     #[test]
