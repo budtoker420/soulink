@@ -1,6 +1,19 @@
-// Static textured meshes lit by one point light (the player's torch),
-// with distance fog.
+// Static textured meshes lit by one point light (the player's torch) plus up
+// to MAX_LIGHTS extra point lights, with distance fog. Glowing instances skip
+// the lighting and are only fogged.
 
+// An extra point light. Must match `LightRaw` in scene.rs.
+struct PointLight {
+    // xyz world position, w radius (light is zero beyond it, always > 0)
+    pos_radius: vec4<f32>,
+    // rgb colour times intensity
+    color: vec4<f32>,
+};
+
+// Must match `MAX_LIGHTS` in scene.rs.
+const MAX_LIGHTS: u32 = 16u;
+
+// Must match `Globals` in renderer.rs.
 struct Globals {
     view_proj: mat4x4<f32>,
     // xyz camera position
@@ -15,6 +28,9 @@ struct Globals {
     fog_color: vec4<f32>,
     // x fog start distance, y fog end distance
     fog: vec4<f32>,
+    // x number of extra lights in use (0..=MAX_LIGHTS)
+    light_count: vec4<u32>,
+    lights: array<PointLight, MAX_LIGHTS>,
 };
 
 @group(0) @binding(0) var<uniform> g: Globals;
@@ -78,24 +94,49 @@ fn vs_instanced(v: VsIn, inst: InstIn) -> VsOut {
     return o;
 }
 
-@fragment
-fn fs_main(i: VsOut) -> @location(0) vec4<f32> {
-    let albedo = textureSample(tex, samp, i.uv, i.layer).rgb * i.tint;
-
-    let to_light = g.light_pos.xyz - i.world;
+// Light reaching a surface at `world` with unit normal `n` from a point light
+// at `pos_radius.xyz` that fades to nothing at `pos_radius.w`. The torch and
+// every extra light go through this, so they shade alike.
+fn point_light(pos_radius: vec4<f32>, color: vec3<f32>, world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    let to_light = pos_radius.xyz - world;
     let d = length(to_light);
     let l = to_light / max(d, 1e-4);
-    let n = normalize(i.normal);
     // Wrap the diffuse term a little so surfaces at grazing angles stay readable.
     let diffuse = clamp((dot(n, l) + 0.25) / 1.25, 0.0, 1.0);
     // Inverse-square falloff, windowed to reach exactly zero at the radius.
-    let x = clamp(d / g.light_pos.w, 0.0, 1.0);
+    let x = clamp(d / pos_radius.w, 0.0, 1.0);
     let window = (1.0 - x * x) * (1.0 - x * x);
     let atten = window / (1.0 + 1.6 * d * d);
+    return color * diffuse * atten;
+}
 
-    let lit = albedo * (g.ambient.rgb + g.light_color.rgb * diffuse * atten);
-
-    let cam_d = length(g.camera_pos.xyz - i.world);
+// Blends `color` at `world` towards the fog colour with distance from the camera.
+fn fogged(color: vec3<f32>, world: vec3<f32>) -> vec4<f32> {
+    let cam_d = length(g.camera_pos.xyz - world);
     let fog = clamp((cam_d - g.fog.x) / max(g.fog.y - g.fog.x, 1e-3), 0.0, 1.0);
-    return vec4<f32>(mix(lit, g.fog_color.rgb, fog), 1.0);
+    return vec4<f32>(mix(color, g.fog_color.rgb, fog), 1.0);
+}
+
+@fragment
+fn fs_main(i: VsOut) -> @location(0) vec4<f32> {
+    let albedo = textureSample(tex, samp, i.uv, i.layer).rgb * i.tint;
+    let n = normalize(i.normal);
+
+    var light = g.ambient.rgb + point_light(g.light_pos, g.light_color.rgb, i.world, n);
+    // Only as many iterations as lights in use; the count is uniform, so
+    // every pixel takes the same path.
+    let count = min(g.light_count.x, MAX_LIGHTS);
+    for (var k = 0u; k < count; k++) {
+        let pl = g.lights[k];
+        light += point_light(pl.pos_radius, pl.color.rgb, i.world, n);
+    }
+
+    return fogged(albedo * light, i.world);
+}
+
+// Glowing instances: their own colour, no light at all, still fogged.
+@fragment
+fn fs_glow(i: VsOut) -> @location(0) vec4<f32> {
+    let albedo = textureSample(tex, samp, i.uv, i.layer).rgb * i.tint;
+    return fogged(albedo, i.world);
 }

@@ -1,9 +1,16 @@
-//! Moving mesh instances: enemies, chests, the weapon in the player's hand.
+//! Moving mesh instances: enemies, chests, the weapon in the player's hand;
+//! plus this frame's extra point lights (magic bolts, wall torches).
 //!
 //! The game uploads a mesh once with [`Renderer::add_mesh`](crate::Renderer::add_mesh)
 //! and gets a [`MeshId`]; every frame it fills a [`Scene`] with the instances
 //! to draw. The renderer groups instances by mesh and draws each group with
 //! one instanced draw call.
+//!
+//! Lights added with [`Scene::light`] are shaded exactly like the torch in
+//! [`Lighting`](crate::Lighting) (same falloff, same wrapped diffuse, no
+//! shadows) and added on top of it, for the static world and every instance.
+//! Instances added with [`Scene::draw_glow`] ignore all light and show their
+//! own colours, still fogged with distance.
 //!
 //! Supported transforms: any finite affine transform (rotation, translation,
 //! uniform or non-uniform scale, shear, mirroring). Normals use the
@@ -59,6 +66,14 @@ pub(crate) fn next_generation() -> u32 {
     }
 }
 
+/// Most extra lights applied in one frame. If more are submitted, the ones
+/// nearest the camera are used.
+pub const MAX_LIGHTS: usize = 16;
+
+/// Largest light colour channel accepted; brighter channels are clamped to it.
+/// (The torch in a typical frame is around 14.)
+pub const MAX_LIGHT_INTENSITY: f32 = 1000.0;
+
 /// One instance in a [`Scene`], as accepted (tint already clamped).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Instance {
@@ -68,15 +83,31 @@ pub struct Instance {
     pub tint: Vec3,
     /// Added with [`Scene::draw_held`]: fixed to the camera.
     pub held: bool,
+    /// Added with [`Scene::draw_glow`]: unlit, shows its own colours.
+    pub glow: bool,
 }
 
-/// The moving things to draw this frame. Filled by the game every frame.
+/// An extra point light in a [`Scene`], as accepted (see [`Scene::light`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PointLight {
+    /// World-space position.
+    pub position: Vec3,
+    /// Linear RGB colour times intensity, each channel in `0..=MAX_LIGHT_INTENSITY`.
+    pub color: Vec3,
+    /// Distance at which the light fades to nothing; always positive.
+    pub radius: f32,
+}
+
+/// The moving things to draw this frame, and the extra lights. Filled by the
+/// game every frame.
 ///
 /// Instances with a non-finite transform or a NaN tint are dropped when
-/// added; tint channels are clamped to `0..=MAX_TINT`.
+/// added; tint channels are clamped to `0..=MAX_TINT`. Invalid lights are
+/// dropped too (see [`Scene::light`]).
 #[derive(Debug, Clone, Default)]
 pub struct Scene {
     instances: Vec<Instance>,
+    lights: Vec<PointLight>,
 }
 
 impl Scene {
@@ -84,23 +115,67 @@ impl Scene {
         Self::default()
     }
 
-    /// Removes every instance, keeping the memory for the next frame.
+    /// Removes every instance and light, keeping the memory for the next frame.
     pub fn clear(&mut self) {
         self.instances.clear();
+        self.lights.clear();
     }
 
+    /// True if there are no instances and no lights.
     pub fn is_empty(&self) -> bool {
-        self.instances.is_empty()
+        self.instances.is_empty() && self.lights.is_empty()
     }
 
-    /// Number of instances accepted so far (world and held together).
+    /// Number of instances accepted so far (world, glowing and held
+    /// together). Lights are not counted; see [`Scene::light_count`].
     pub fn len(&self) -> usize {
         self.instances.len()
     }
 
+    /// An extra point light for this frame, besides the torch in
+    /// [`FrameParams`](crate::FrameParams): `color` is linear RGB intensity
+    /// (values above 1 are brighter), `radius` is where it fades to nothing.
+    /// Lights everything: the static world, world instances and held
+    /// instances, with the same falloff and shading as the torch and no
+    /// shadows. Glowing instances ignore it.
+    ///
+    /// Dropped without complaint: a non-finite position, colour or radius, a
+    /// radius of zero or less, and a colour that is black once negative
+    /// channels are clamped to zero. Channels above [`MAX_LIGHT_INTENSITY`]
+    /// are clamped to it. At most [`MAX_LIGHTS`] are used per frame, the ones
+    /// nearest the camera (earlier-submitted first on ties).
+    ///
+    /// A light's cost is per pixel, within the whole frame, so a few is cheap
+    /// and sixteen everywhere is not free.
+    pub fn light(&mut self, position: Vec3, color: Vec3, radius: f32) {
+        if !position.is_finite() || !color.is_finite() || !radius.is_finite() || radius <= 0.0 {
+            return;
+        }
+        let color = color.clamp(Vec3::ZERO, Vec3::splat(MAX_LIGHT_INTENSITY));
+        if color.max_element() <= 0.0 {
+            return;
+        }
+        self.lights.push(PointLight {
+            position,
+            color,
+            radius,
+        });
+    }
+
+    /// How many lights were submitted this frame (before the [`MAX_LIGHTS`]
+    /// cut). Lights dropped as invalid are not counted.
+    pub fn light_count(&self) -> usize {
+        self.lights.len()
+    }
+
+    /// Every accepted light, in the order added (before the [`MAX_LIGHTS`] cut).
+    pub fn lights(&self) -> &[PointLight] {
+        &self.lights
+    }
+
     /// Draw `mesh` in the world with `transform` (model to world), its colours multiplied by `tint`.
     pub fn draw(&mut self, mesh: MeshId, transform: Mat4, tint: Vec3) {
-        self.push(mesh, transform, tint, false);
+        self.push(mesh, transform, tint, false, false);
     }
 
     /// Draw `mesh` fixed to the camera: `transform` is model to VIEW space
@@ -112,10 +187,20 @@ impl Scene {
     /// the weapon). They use a near plane of [`HELD_NEAR`] and are clipped
     /// beyond [`HELD_FAR`].
     pub fn draw_held(&mut self, mesh: MeshId, transform: Mat4, tint: Vec3) {
-        self.push(mesh, transform, tint, true);
+        self.push(mesh, transform, tint, true, false);
     }
 
-    fn push(&mut self, mesh: MeshId, transform: Mat4, tint: Vec3, held: bool) {
+    /// Draw `mesh` glowing: its colour is the mesh's own colours (texture
+    /// times vertex tint) times `tint` (which may exceed 1), regardless of
+    /// any light, as if it emitted light itself. Still depth tested like
+    /// other world instances and still faded by fog with distance. It does
+    /// not light anything else: pair it with [`Scene::light`] for that.
+    /// `transform` is model to world, as for [`Scene::draw`].
+    pub fn draw_glow(&mut self, mesh: MeshId, transform: Mat4, tint: Vec3) {
+        self.push(mesh, transform, tint, false, true);
+    }
+
+    fn push(&mut self, mesh: MeshId, transform: Mat4, tint: Vec3, held: bool, glow: bool) {
         if !transform.is_finite() || tint.is_nan() {
             return;
         }
@@ -124,6 +209,7 @@ impl Scene {
             transform,
             tint: tint.clamp(Vec3::ZERO, Vec3::splat(MAX_TINT)),
             held,
+            glow,
         });
     }
 
@@ -203,23 +289,29 @@ pub(crate) fn normal_matrix(model: &Mat4) -> (Mat3, bool) {
 pub(crate) struct Batch {
     pub mesh_slot: u32,
     pub held: bool,
+    /// Drawn unlit (with the glow pipeline).
+    pub glow: bool,
     pub mirrored: bool,
     pub instances: std::ops::Range<u32>,
 }
 
+/// Sort key for an instance: held, glow, mirrored, mesh slot, order added.
+type BatchKey = (bool, bool, bool, u32, u32);
+
 /// Reusable memory for [`build_batches`].
 #[derive(Debug, Default)]
 pub(crate) struct BatchScratch {
-    sorted: Vec<((bool, bool, u32, u32), InstanceRaw)>,
+    sorted: Vec<(BatchKey, InstanceRaw)>,
     pub instances: Vec<InstanceRaw>,
     pub batches: Vec<Batch>,
 }
 
-/// Turns `scene` into instance data and draw batches, world batches first,
-/// then held ones. `resolve` maps an id to a drawable mesh slot, or `None`
-/// for stale or empty meshes (those instances are dropped). `view_to_world`
-/// places held instances in the world (the inverse of the camera's view).
-/// Within a batch, instances keep the order they were added in.
+/// Turns `scene` into instance data and draw batches, world batches first
+/// (lit, then glowing), then held ones. `resolve` maps an id to a drawable
+/// mesh slot, or `None` for stale or empty meshes (those instances are
+/// dropped). `view_to_world` places held instances in the world (the inverse
+/// of the camera's view). Within a batch, instances keep the order they were
+/// added in.
 pub(crate) fn build_batches(
     scene: &Scene,
     resolve: impl Fn(MeshId) -> Option<u32>,
@@ -252,25 +344,85 @@ pub(crate) fn build_batches(
         };
         scratch
             .sorted
-            .push(((item.held, mirrored, slot, seq as u32), raw));
+            .push(((item.held, item.glow, mirrored, slot, seq as u32), raw));
     }
     scratch.sorted.sort_unstable_by_key(|(key, _)| *key);
 
-    for (i, &((held, mirrored, slot, _), raw)) in scratch.sorted.iter().enumerate() {
+    for (i, &((held, glow, mirrored, slot, _), raw)) in scratch.sorted.iter().enumerate() {
         let i = i as u32;
         scratch.instances.push(raw);
         match scratch.batches.last_mut() {
-            Some(b) if b.held == held && b.mirrored == mirrored && b.mesh_slot == slot => {
+            Some(b)
+                if b.held == held
+                    && b.glow == glow
+                    && b.mirrored == mirrored
+                    && b.mesh_slot == slot =>
+            {
                 b.instances.end = i + 1;
             }
             _ => scratch.batches.push(Batch {
                 mesh_slot: slot,
                 held,
+                glow,
                 mirrored,
                 instances: i..i + 1,
             }),
         }
     }
+}
+
+/// One extra light as the shader reads it (`PointLight` in `shader.wgsl`).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
+pub(crate) struct LightRaw {
+    /// xyz world position, w radius.
+    pub pos_radius: [f32; 4],
+    /// rgb colour times intensity, w unused.
+    pub color: [f32; 4],
+}
+
+impl From<&PointLight> for LightRaw {
+    fn from(l: &PointLight) -> Self {
+        Self {
+            pos_radius: l.position.extend(l.radius).to_array(),
+            color: l.color.extend(0.0).to_array(),
+        }
+    }
+}
+
+/// Picks the lights to use this frame: all of them if there are at most
+/// [`MAX_LIGHTS`], otherwise the [`MAX_LIGHTS`] whose centres are nearest
+/// `camera` (on equal distance the one submitted first wins). The chosen
+/// lights are written to `out` in the order they were submitted. `order` is
+/// scratch memory.
+pub(crate) fn select_lights(
+    lights: &[PointLight],
+    camera: Vec3,
+    order: &mut Vec<(f32, u32)>,
+    out: &mut Vec<LightRaw>,
+) {
+    out.clear();
+    if lights.len() <= MAX_LIGHTS {
+        out.extend(lights.iter().map(LightRaw::from));
+        return;
+    }
+    order.clear();
+    order.extend(
+        lights
+            .iter()
+            .enumerate()
+            .map(|(i, l)| (l.position.distance_squared(camera), i as u32)),
+    );
+    // Distances are finite (positions are checked when added, and the
+    // camera is assumed finite); total_cmp keeps it a total order anyway.
+    order.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    order.truncate(MAX_LIGHTS);
+    order.sort_unstable_by_key(|&(_, i)| i);
+    out.extend(
+        order
+            .iter()
+            .map(|&(_, i)| LightRaw::from(&lights[i as usize])),
+    );
 }
 
 #[cfg(test)]
@@ -464,5 +616,168 @@ mod tests {
     #[test]
     fn instance_layout_matches_struct() {
         assert_eq!(std::mem::size_of::<InstanceRaw>(), 112);
+    }
+
+    #[test]
+    fn light_bookkeeping_and_clearing() {
+        let mut s = Scene::new();
+        assert_eq!(s.light_count(), 0);
+        s.light(Vec3::new(1.0, 2.0, 3.0), Vec3::new(0.5, 1.0, 4.0), 6.0);
+        assert_eq!(s.light_count(), 1);
+        // A frame with only lights still needs the scene path.
+        assert!(!s.is_empty());
+        // Lights are not instances.
+        assert_eq!(s.len(), 0);
+        assert_eq!(
+            s.lights()[0],
+            PointLight {
+                position: Vec3::new(1.0, 2.0, 3.0),
+                color: Vec3::new(0.5, 1.0, 4.0),
+                radius: 6.0,
+            }
+        );
+        s.draw(ID_A, Mat4::IDENTITY, Vec3::ONE);
+        assert_eq!((s.len(), s.light_count()), (1, 1));
+        s.clear();
+        assert!(s.is_empty());
+        assert_eq!(s.light_count(), 0);
+        assert!(s.lights().is_empty());
+    }
+
+    #[test]
+    fn invalid_lights_are_dropped() {
+        let mut s = Scene::new();
+        let (p, c) = (Vec3::ONE, Vec3::ONE);
+        s.light(Vec3::new(f32::NAN, 0.0, 0.0), c, 3.0);
+        s.light(Vec3::new(0.0, f32::INFINITY, 0.0), c, 3.0);
+        s.light(p, Vec3::new(1.0, f32::NAN, 1.0), 3.0);
+        s.light(p, Vec3::new(f32::INFINITY, 1.0, 1.0), 3.0);
+        s.light(p, c, f32::NAN);
+        s.light(p, c, f32::INFINITY);
+        s.light(p, c, 0.0);
+        s.light(p, c, -2.0);
+        s.light(p, Vec3::ZERO, 3.0);
+        s.light(p, Vec3::new(-1.0, -5.0, 0.0), 3.0);
+        assert_eq!(s.light_count(), 0);
+        assert!(s.is_empty());
+        // Negative channels clamp to zero; huge ones to the maximum.
+        s.light(p, Vec3::new(-1.0, 2.0, 1e9), 3.0);
+        assert_eq!(
+            s.lights()[0].color,
+            Vec3::new(0.0, 2.0, MAX_LIGHT_INTENSITY)
+        );
+        // A tiny positive radius is still a light.
+        s.light(p, c, 1e-6);
+        assert_eq!(s.light_count(), 2);
+    }
+
+    fn lit(x: f32) -> PointLight {
+        PointLight {
+            position: Vec3::new(x, 0.0, 0.0),
+            color: Vec3::new(x + 1.0, 0.0, 0.0),
+            radius: 4.0,
+        }
+    }
+
+    fn xs(out: &[LightRaw]) -> Vec<f32> {
+        out.iter().map(|l| l.pos_radius[0]).collect()
+    }
+
+    #[test]
+    fn few_lights_are_all_kept_in_order() {
+        let lights: Vec<_> = [5.0, -3.0, 9.0].map(lit).to_vec();
+        let (mut order, mut out) = (Vec::new(), Vec::new());
+        select_lights(&lights, Vec3::ZERO, &mut order, &mut out);
+        assert_eq!(xs(&out), vec![5.0, -3.0, 9.0]);
+        assert_eq!(out[0].color, [6.0, 0.0, 0.0, 0.0]);
+        assert_eq!(out[0].pos_radius[3], 4.0);
+        select_lights(&[], Vec3::ZERO, &mut order, &mut out);
+        assert!(out.is_empty());
+    }
+
+    #[test]
+    fn too_many_lights_keep_the_nearest() {
+        // 40 lights at x = 40, 39, ... 1 from a camera at the origin: the
+        // nearest MAX_LIGHTS are x = 1..=16, reported in submission order.
+        let lights: Vec<_> = (0..40).map(|i| lit(40.0 - i as f32)).collect();
+        let (mut order, mut out) = (Vec::new(), Vec::new());
+        select_lights(&lights, Vec3::ZERO, &mut order, &mut out);
+        assert_eq!(out.len(), MAX_LIGHTS);
+        let want: Vec<f32> = (1..=MAX_LIGHTS).rev().map(|x| x as f32).collect();
+        assert_eq!(xs(&out), want);
+        // Same again from scratch that already holds data: same answer.
+        let first = out.clone();
+        select_lights(&lights, Vec3::ZERO, &mut order, &mut out);
+        assert_eq!(out, first);
+    }
+
+    #[test]
+    fn ties_keep_the_earliest_submitted() {
+        // 20 lights all 2 from the camera (at +x and -x alternately, so the
+        // positions differ) plus one nearer light submitted last.
+        let mut lights: Vec<_> = (0..20)
+            .map(|i| {
+                let mut l = lit(if i % 2 == 0 { 2.0 } else { -2.0 });
+                l.color.y = i as f32;
+                l
+            })
+            .collect();
+        lights.push(lit(0.5));
+        let (mut order, mut out) = (Vec::new(), Vec::new());
+        select_lights(&lights, Vec3::ZERO, &mut order, &mut out);
+        assert_eq!(out.len(), MAX_LIGHTS);
+        // The near one, plus the first 15 of the tied ones, in order.
+        let ids: Vec<f32> = out[..MAX_LIGHTS - 1].iter().map(|l| l.color[1]).collect();
+        let want: Vec<f32> = (0..MAX_LIGHTS - 1).map(|i| i as f32).collect();
+        assert_eq!(ids, want);
+        assert_eq!(out[MAX_LIGHTS - 1].pos_radius[0], 0.5);
+    }
+
+    #[test]
+    fn light_selection_survives_a_bad_camera() {
+        let lights: Vec<_> = (0..30).map(|i| lit(i as f32)).collect();
+        let (mut order, mut out) = (Vec::new(), Vec::new());
+        select_lights(&lights, Vec3::splat(f32::NAN), &mut order, &mut out);
+        assert_eq!(out.len(), MAX_LIGHTS);
+    }
+
+    #[test]
+    fn light_raw_layout() {
+        assert_eq!(std::mem::size_of::<LightRaw>(), 32);
+    }
+
+    #[test]
+    fn glow_instances_get_their_own_batches() {
+        let mut s = Scene::new();
+        let at = |x: f32| Mat4::from_translation(Vec3::new(x, 0.0, 0.0));
+        s.draw_glow(ID_A, at(1.0), Vec3::new(9.0, 2.0, -1.0));
+        s.draw(ID_A, at(2.0), Vec3::ONE);
+        s.draw_held(ID_A, at(3.0), Vec3::ONE);
+        s.draw_glow(ID_A, at(4.0), Vec3::ONE);
+        s.draw(ID_A, at(5.0), Vec3::ONE);
+        s.draw_glow(ID_A, Mat4::from_scale(Vec3::new(-1.0, 1.0, 1.0)), Vec3::ONE);
+        assert!(s.instances()[0].glow && !s.instances()[0].held);
+        assert_eq!(s.instances()[0].tint, Vec3::new(MAX_TINT, 2.0, 0.0));
+        assert!(!s.instances()[1].glow && !s.instances()[2].glow);
+        let mut out = BatchScratch::default();
+        build_batches(&s, resolve_gen7, Mat4::IDENTITY, &mut out);
+        let summary: Vec<_> = out
+            .batches
+            .iter()
+            .map(|b| (b.held, b.glow, b.mirrored, b.instances.clone()))
+            .collect();
+        assert_eq!(
+            summary,
+            vec![
+                (false, false, false, 0..2),
+                (false, true, false, 2..4),
+                (false, true, true, 4..5),
+                (true, false, false, 5..6),
+            ]
+        );
+        let xs: Vec<f32> = out.instances.iter().map(|r| r.model[3][0]).collect();
+        assert_eq!(xs, vec![2.0, 5.0, 1.0, 4.0, 0.0, 3.0]);
+        // Each instance keeps its own tint through the sort.
+        assert_eq!(out.instances[2].tint, [MAX_TINT, 2.0, 0.0]);
     }
 }

@@ -1,11 +1,12 @@
 //! Forward renderer for static, textured, lit meshes, moving mesh instances
 //! and a 2D overlay.
 //!
-//! The 3D pipeline: a texture array (one layer per material), one point light,
+//! The 3D pipeline: a texture array (one layer per material), one point light
+//! (the torch) plus up to [`MAX_LIGHTS`] extra ones from the [`Scene`],
 //! linear distance fog, a depth buffer. A frame draws, in order: the static
-//! world, world instances from the [`Scene`], held instances (after clearing
-//! depth, so they are never hidden by the world), then the overlay ([`Ui`])
-//! without depth testing.
+//! world, world instances from the [`Scene`] (lit ones, then glowing ones),
+//! held instances (after clearing depth, so they are never hidden by the
+//! world), then the overlay ([`Ui`]) without depth testing.
 
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
@@ -16,7 +17,9 @@ use crate::{
     gpu::Gpu,
     image::Image,
     mesh::{MeshData, Vertex},
-    scene::{self, BatchScratch, HELD_FAR, HELD_NEAR, InstanceRaw, MeshId, Scene},
+    scene::{
+        self, BatchScratch, HELD_FAR, HELD_NEAR, InstanceRaw, LightRaw, MAX_LIGHTS, MeshId, Scene,
+    },
     ui::Ui,
     ui_pass::UiPass,
 };
@@ -47,6 +50,10 @@ pub struct FrameParams {
     pub lighting: Lighting,
 }
 
+/// The shader's uniform block (`Globals` in `shader.wgsl`). Every field is a
+/// 16-byte vector, a 16-aligned matrix or an array of 32-byte structs, so
+/// `repr(C)` gives the same offsets as WGSL's uniform layout with no hidden
+/// padding; `globals_layout_matches_shader` checks it against the parsed shader.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
 struct Globals {
@@ -57,27 +64,35 @@ struct Globals {
     ambient: [f32; 4],
     fog_color: [f32; 4],
     fog: [f32; 4],
+    /// x: how many of `lights` are in use.
+    light_count: [u32; 4],
+    lights: [LightRaw; MAX_LIGHTS],
 }
 
 impl Globals {
-    fn new(frame: &FrameParams, aspect: f32) -> Self {
-        Self::with_view_proj(frame, frame.camera.view_proj(aspect))
+    fn new(frame: &FrameParams, aspect: f32, lights: &[LightRaw]) -> Self {
+        Self::with_view_proj(frame, frame.camera.view_proj(aspect), lights)
     }
 
-    /// Globals for held instances: the same camera, light and fog, but a
+    /// Globals for held instances: the same camera, lights and fog, but a
     /// projection with a near plane close enough for a weapon in hand.
-    fn held(frame: &FrameParams, aspect: f32) -> Self {
+    fn held(frame: &FrameParams, aspect: f32, lights: &[LightRaw]) -> Self {
         let projection = glam::camera::rh::proj::directx::perspective(
             frame.camera.fov_y,
             aspect.max(1e-3),
             HELD_NEAR,
             HELD_FAR,
         );
-        Self::with_view_proj(frame, projection * frame.camera.view())
+        Self::with_view_proj(frame, projection * frame.camera.view(), lights)
     }
 
-    fn with_view_proj(frame: &FrameParams, view_proj: Mat4) -> Self {
+    /// `lights` beyond [`MAX_LIGHTS`] are ignored (callers pick them with
+    /// [`scene::select_lights`] first).
+    fn with_view_proj(frame: &FrameParams, view_proj: Mat4, lights: &[LightRaw]) -> Self {
         let l = &frame.lighting;
+        let used = lights.len().min(MAX_LIGHTS);
+        let mut packed = [LightRaw::zeroed(); MAX_LIGHTS];
+        packed[..used].copy_from_slice(&lights[..used]);
         Self {
             view_proj: view_proj.to_cols_array_2d(),
             camera_pos: frame.camera.position.extend(1.0).to_array(),
@@ -86,6 +101,8 @@ impl Globals {
             ambient: l.ambient.extend(0.0).to_array(),
             fog_color: l.fog_color.extend(1.0).to_array(),
             fog: [l.fog_start, l.fog_end, 0.0, 0.0],
+            light_count: [used as u32, 0, 0, 0],
+            lights: packed,
         }
     }
 }
@@ -111,10 +128,10 @@ struct DepthTarget {
 pub struct Renderer {
     color_format: wgpu::TextureFormat,
     pipeline: wgpu::RenderPipeline,
-    /// Instanced pipelines for ordinary and mirrored (negative determinant)
-    /// transforms; the mirrored one treats clockwise triangles as front faces.
-    instance_pipeline: wgpu::RenderPipeline,
-    instance_pipeline_mirrored: wgpu::RenderPipeline,
+    /// Instanced pipelines, indexed by [`instance_pipeline_index`]: lit or
+    /// glowing, for ordinary or mirrored (negative determinant) transforms;
+    /// the mirrored ones treat clockwise triangles as front faces.
+    instance_pipelines: [wgpu::RenderPipeline; 4],
     globals_buffer: wgpu::Buffer,
     globals_group: wgpu::BindGroup,
     held_globals_buffer: wgpu::Buffer,
@@ -131,8 +148,16 @@ pub struct Renderer {
     mesh_generation: u32,
     instances: Option<InstanceBuffer>,
     batch_scratch: BatchScratch,
+    /// This frame's extra lights as uploaded, and scratch for choosing them.
+    lights: Vec<LightRaw>,
+    light_order: Vec<(f32, u32)>,
     depth: Option<DepthTarget>,
     ui: UiPass,
+}
+
+/// Which of [`Renderer::instance_pipelines`] draws a batch.
+fn instance_pipeline_index(glow: bool, mirrored: bool) -> usize {
+    usize::from(glow) * 2 + usize::from(mirrored)
 }
 
 impl Renderer {
@@ -227,64 +252,75 @@ impl Renderer {
             bind_group_layouts: &[Some(&globals_layout), Some(&material_layout)],
             immediate_size: 0,
         });
-        let mesh_pipeline =
-            |label, entry_point, buffers: &[Option<wgpu::VertexBufferLayout>], front_face| {
-                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                    label: Some(label),
-                    layout: Some(&pipeline_layout),
-                    vertex: wgpu::VertexState {
-                        module: &shader,
-                        entry_point: Some(entry_point),
-                        compilation_options: Default::default(),
-                        buffers,
-                    },
-                    primitive: wgpu::PrimitiveState {
-                        topology: wgpu::PrimitiveTopology::TriangleList,
-                        front_face,
-                        cull_mode: Some(wgpu::Face::Back),
-                        ..Default::default()
-                    },
-                    depth_stencil: Some(wgpu::DepthStencilState {
-                        format: DEPTH_FORMAT,
-                        depth_write_enabled: Some(true),
-                        depth_compare: Some(wgpu::CompareFunction::Less),
-                        stencil: Default::default(),
-                        bias: Default::default(),
-                    }),
-                    multisample: Default::default(),
-                    fragment: Some(wgpu::FragmentState {
-                        module: &shader,
-                        entry_point: Some("fs_main"),
-                        compilation_options: Default::default(),
-                        targets: &[Some(wgpu::ColorTargetState {
-                            format: color_format,
-                            blend: None,
-                            write_mask: wgpu::ColorWrites::ALL,
-                        })],
-                    }),
-                    multiview_mask: None,
-                    cache: None,
-                })
-            };
+        let mesh_pipeline = |label,
+                             entry_point,
+                             buffers: &[Option<wgpu::VertexBufferLayout>],
+                             front_face,
+                             fragment_entry| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some(entry_point),
+                    compilation_options: Default::default(),
+                    buffers,
+                },
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    front_face,
+                    cull_mode: Some(wgpu::Face::Back),
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: DEPTH_FORMAT,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::Less),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: Default::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(fragment_entry),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: color_format,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
         let pipeline = mesh_pipeline(
             "mesh pipeline",
             "vs_main",
             &[Some(Vertex::layout())],
             wgpu::FrontFace::Ccw,
+            "fs_main",
         );
         let instanced_buffers = [Some(Vertex::layout()), Some(InstanceRaw::layout())];
-        let instance_pipeline = mesh_pipeline(
-            "instance pipeline",
-            "vs_instanced",
-            &instanced_buffers,
-            wgpu::FrontFace::Ccw,
-        );
-        let instance_pipeline_mirrored = mesh_pipeline(
-            "mirrored instance pipeline",
-            "vs_instanced",
-            &instanced_buffers,
-            wgpu::FrontFace::Cw,
-        );
+        let instance_pipelines = [
+            ("instance pipeline", wgpu::FrontFace::Ccw, "fs_main"),
+            ("mirrored instance pipeline", wgpu::FrontFace::Cw, "fs_main"),
+            ("glow instance pipeline", wgpu::FrontFace::Ccw, "fs_glow"),
+            (
+                "mirrored glow instance pipeline",
+                wgpu::FrontFace::Cw,
+                "fs_glow",
+            ),
+        ]
+        .map(|(label, front_face, fragment)| {
+            mesh_pipeline(
+                label,
+                "vs_instanced",
+                &instanced_buffers,
+                front_face,
+                fragment,
+            )
+        });
 
         let white = Image::new(1, 1, [255; 4]);
         let material_group = Self::make_material_group(gpu, &material_layout, &sampler, &[white]);
@@ -293,8 +329,7 @@ impl Renderer {
         Self {
             color_format,
             pipeline,
-            instance_pipeline,
-            instance_pipeline_mirrored,
+            instance_pipelines,
             globals_buffer,
             globals_group,
             held_globals_buffer,
@@ -307,6 +342,8 @@ impl Renderer {
             mesh_generation: scene::next_generation(),
             instances: None,
             batch_scratch: BatchScratch::default(),
+            lights: Vec::with_capacity(MAX_LIGHTS),
+            light_order: Vec::new(),
             depth: None,
             ui,
         }
@@ -527,23 +564,20 @@ impl Renderer {
         } else {
             &self.globals_group
         };
-        let mut bound: Option<bool> = None;
+        let mut bound: Option<usize> = None;
         for batch in self.batch_scratch.batches.iter().filter(|b| b.held == held) {
             let Some(Some(mesh)) = self.dynamic_meshes.get(batch.mesh_slot as usize) else {
                 continue;
             };
-            if bound != Some(batch.mirrored) {
-                pass.set_pipeline(if batch.mirrored {
-                    &self.instance_pipeline_mirrored
-                } else {
-                    &self.instance_pipeline
-                });
+            let pipeline = instance_pipeline_index(batch.glow, batch.mirrored);
+            if bound != Some(pipeline) {
+                pass.set_pipeline(&self.instance_pipelines[pipeline]);
                 if bound.is_none() {
                     pass.set_bind_group(0, globals, &[]);
                     pass.set_bind_group(1, &self.material_group, &[]);
                     pass.set_vertex_buffer(1, instances.buffer.slice(..));
                 }
-                bound = Some(batch.mirrored);
+                bound = Some(pipeline);
             }
             pass.set_vertex_buffer(0, mesh.vertices.slice(..));
             pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
@@ -603,9 +637,11 @@ impl Renderer {
 
     /// As render_with_ui, plus the scene.
     ///
-    /// Order: static world, world instances, held instances (over the world,
-    /// sorted only against each other), then `ui`. An empty `scene` costs
-    /// nothing and gives exactly the frame [`Renderer::render_with_ui`] would.
+    /// Order: static world, world instances (lit, then glowing), held
+    /// instances (over the world, sorted only against each other), then `ui`.
+    /// The scene's extra lights (see [`Scene::light`]) light the static world
+    /// and every lit instance. An empty `scene` costs nothing and gives
+    /// exactly the frame [`Renderer::render_with_ui`] would.
     pub fn render_scene(
         &mut self,
         gpu: &Gpu,
@@ -634,17 +670,26 @@ impl Renderer {
         if let Some(ui) = ui {
             self.ui.prepare(gpu, ui, size);
         }
+        match scene {
+            Some(s) => scene::select_lights(
+                s.lights(),
+                frame.camera.position,
+                &mut self.light_order,
+                &mut self.lights,
+            ),
+            None => self.lights.clear(),
+        }
         let aspect = size.0 as f32 / size.1.max(1) as f32;
         gpu.queue.write_buffer(
             &self.globals_buffer,
             0,
-            bytemuck::bytes_of(&Globals::new(frame, aspect)),
+            bytemuck::bytes_of(&Globals::new(frame, aspect, &self.lights)),
         );
         if has_held {
             gpu.queue.write_buffer(
                 &self.held_globals_buffer,
                 0,
-                bytemuck::bytes_of(&Globals::held(frame, aspect)),
+                bytemuck::bytes_of(&Globals::held(frame, aspect, &self.lights)),
             );
         }
 
@@ -729,5 +774,153 @@ impl Renderer {
             }
         }
         gpu.queue.submit([encoder.finish()])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::mem::{offset_of, size_of};
+
+    use wgpu::naga;
+
+    use super::*;
+    use crate::camera::Camera;
+
+    fn shader() -> naga::Module {
+        naga::front::wgsl::parse_str(include_str!("shader.wgsl")).expect("shader parses")
+    }
+
+    /// Members (name, offset) and size of the struct called `name` in the shader.
+    fn shader_struct(module: &naga::Module, name: &str) -> (Vec<(String, u32)>, u32) {
+        let ty = module
+            .types
+            .iter()
+            .find(|(_, t)| t.name.as_deref() == Some(name))
+            .unwrap_or_else(|| panic!("no struct {name} in the shader"))
+            .1;
+        let naga::TypeInner::Struct { members, span } = &ty.inner else {
+            panic!("{name} is not a struct");
+        };
+        let members = members
+            .iter()
+            .map(|m| (m.name.clone().unwrap_or_default(), m.offset))
+            .collect();
+        (members, *span)
+    }
+
+    #[test]
+    fn globals_layout_matches_shader() {
+        let module = shader();
+        let (members, span) = shader_struct(&module, "Globals");
+        let rust = [
+            ("view_proj", offset_of!(Globals, view_proj)),
+            ("camera_pos", offset_of!(Globals, camera_pos)),
+            ("light_pos", offset_of!(Globals, light_pos)),
+            ("light_color", offset_of!(Globals, light_color)),
+            ("ambient", offset_of!(Globals, ambient)),
+            ("fog_color", offset_of!(Globals, fog_color)),
+            ("fog", offset_of!(Globals, fog)),
+            ("light_count", offset_of!(Globals, light_count)),
+            ("lights", offset_of!(Globals, lights)),
+        ];
+        let rust: Vec<(String, u32)> = rust
+            .iter()
+            .map(|&(n, o)| (n.to_string(), o as u32))
+            .collect();
+        assert_eq!(members, rust);
+        assert_eq!(span as usize, size_of::<Globals>());
+        assert_eq!(size_of::<Globals>(), 176 + 32 * MAX_LIGHTS);
+
+        let (light_members, light_span) = shader_struct(&module, "PointLight");
+        assert_eq!(
+            light_members,
+            vec![
+                (
+                    "pos_radius".to_string(),
+                    offset_of!(LightRaw, pos_radius) as u32
+                ),
+                ("color".to_string(), offset_of!(LightRaw, color) as u32),
+            ]
+        );
+        assert_eq!(light_span as usize, size_of::<LightRaw>());
+
+        // The lights array: MAX_LIGHTS long, one LightRaw per element.
+        let globals = module
+            .types
+            .iter()
+            .find(|(_, t)| t.name.as_deref() == Some("Globals"))
+            .unwrap()
+            .1;
+        let naga::TypeInner::Struct { members, .. } = &globals.inner else {
+            unreachable!()
+        };
+        let lights_ty = &module.types[members.last().unwrap().ty].inner;
+        let naga::TypeInner::Array { size, stride, .. } = lights_ty else {
+            panic!("lights is not an array");
+        };
+        assert_eq!(*stride as usize, size_of::<LightRaw>());
+        assert!(
+            matches!(size, naga::ArraySize::Constant(n) if n.get() as usize == MAX_LIGHTS),
+            "lights array length must be MAX_LIGHTS, got {size:?}"
+        );
+    }
+
+    #[test]
+    fn shader_validates() {
+        let module = shader();
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::empty(),
+        )
+        .validate(&module)
+        .expect("shader is valid");
+    }
+
+    fn frame() -> FrameParams {
+        FrameParams {
+            camera: Camera::default(),
+            lighting: Lighting {
+                light_pos: Vec3::new(1.0, 2.0, 3.0),
+                light_radius: 12.0,
+                light_color: Vec3::new(14.0, 10.0, 6.0),
+                ambient: Vec3::splat(0.05),
+                fog_color: Vec3::ZERO,
+                fog_start: 4.0,
+                fog_end: 18.0,
+            },
+        }
+    }
+
+    #[test]
+    fn globals_pack_lights() {
+        let light = |x: f32| LightRaw {
+            pos_radius: [x, 0.0, 0.0, 5.0],
+            color: [1.0, 2.0, 3.0, 0.0],
+        };
+        let none = Globals::new(&frame(), 1.5, &[]);
+        assert_eq!(none.light_count, [0; 4]);
+        assert!(none.lights.iter().all(|l| *l == LightRaw::zeroed()));
+
+        let two = Globals::held(&frame(), 1.5, &[light(1.0), light(2.0)]);
+        assert_eq!(two.light_count, [2, 0, 0, 0]);
+        assert_eq!(two.lights[0], light(1.0));
+        assert_eq!(two.lights[1], light(2.0));
+        assert_eq!(two.lights[2], LightRaw::zeroed());
+
+        // More than fit are cut, not a panic.
+        let many: Vec<LightRaw> = (0..40).map(|i| light(i as f32)).collect();
+        let full = Globals::new(&frame(), 1.5, &many);
+        assert_eq!(full.light_count[0] as usize, MAX_LIGHTS);
+        assert_eq!(full.lights[MAX_LIGHTS - 1], light((MAX_LIGHTS - 1) as f32));
+    }
+
+    #[test]
+    fn pipeline_indices_are_distinct() {
+        let mut seen: Vec<usize> = [false, true]
+            .iter()
+            .flat_map(|&g| [false, true].map(|m| instance_pipeline_index(g, m)))
+            .collect();
+        seen.sort_unstable();
+        assert_eq!(seen, vec![0, 1, 2, 3]);
     }
 }

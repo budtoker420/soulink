@@ -1,14 +1,18 @@
-//! Renders moving mesh instances offscreen to two PNGs: a stone room with
+//! Renders moving mesh instances offscreen to PNGs: a stone room with
 //! crates at various positions, rotations, scales and tints (one partly behind
 //! a wall, some far into the fog, one mirrored, one stretched), a sword held
 //! in the lower right of the view, and overlay text over everything. The
 //! other images move and turn the camera, to show the sword stays fixed to
-//! the view and is never hidden by the world.
+//! the view and is never hidden by the world, then add extra lights.
 //!
 //! `cargo run -p engine --example scene_demo -- target/shots/scene_demo.png`
-//! writes that file, plus `scene_demo_turned.png` (camera moved and turned:
-//! the crates move, the sword does not) and `scene_demo_wall.png` (up against
-//! a wall the sword would poke through) next to it.
+//! writes that file, plus, next to it: `scene_demo_turned.png` (camera moved
+//! and turned: the crates move, the sword does not), `scene_demo_wall.png`
+//! (up against a wall the sword would poke through), `scene_demo_lights.png`
+//! (torch dimmed; blue, green and magenta lights with glowing boxes at their
+//! centres, a glowing box with no light, a glowing crate beside an ordinary
+//! one) and `scene_demo_many_lights.png` (40 lights submitted; checked to be
+//! exactly the frame the nearest 16 give).
 
 use std::{path::PathBuf, process::ExitCode};
 
@@ -101,6 +105,7 @@ fn run() -> Result<()> {
     scene.draw(crate_id, Mat4::from_scale(Vec3::splat(f32::NAN)), Vec3::ONE);
     scene.draw_held(sword_id, Mat4::IDENTITY, Vec3::splat(f32::NAN));
 
+    let mut main_image = None;
     for (view, out) in &shots {
         let mut ui = Ui::new(WIDTH, HEIGHT);
         overlay(&mut ui, view.label());
@@ -122,8 +127,206 @@ fn run() -> Result<()> {
             scene.len(),
             gpu.backend_name()
         );
+        if matches!(view, View::Main) {
+            main_image = Some(image);
+        }
     }
+
+    // Lights that are all invalid are dropped and change nothing.
+    let mut bad_lights = scene.clone();
+    bad_lights.light(Vec3::splat(f32::NAN), Vec3::ONE, 4.0);
+    bad_lights.light(Vec3::ZERO, Vec3::new(f32::INFINITY, 0.0, 0.0), 4.0);
+    bad_lights.light(Vec3::ZERO, Vec3::ONE, 0.0);
+    bad_lights.light(Vec3::ZERO, Vec3::ONE, -3.0);
+    bad_lights.light(Vec3::ZERO, Vec3::ONE, f32::NAN);
+    bad_lights.light(Vec3::ZERO, Vec3::ZERO, 4.0);
+    ensure!(bad_lights.light_count() == 0, "invalid lights were kept");
+    let mut ui = Ui::new(WIDTH, HEIGHT);
+    overlay(&mut ui, View::Main.label());
+    let image = offscreen::render_to_image_scene(
+        &gpu,
+        &mut renderer,
+        WIDTH,
+        HEIGHT,
+        &frame(View::Main),
+        &bad_lights,
+        &ui,
+    )?;
+    ensure!(
+        main_image.is_some_and(|m| m.pixels == image.pixels),
+        "invalid lights changed the frame"
+    );
+
+    // Coloured lights, glowing boxes and a glowing crate, torch dimmed.
+    let glow_id = renderer.add_mesh(&gpu, &glow_mesh());
+    let mut lit = scene.clone();
+    add_magic(&mut lit, crate_id, glow_id);
+    let out = path.with_file_name(format!("{stem}_lights.png"));
+    let mut ui = Ui::new(WIDTH, HEIGHT);
+    overlay(&mut ui, "extra lights and glow");
+    let image = offscreen::render_to_image_scene(
+        &gpu,
+        &mut renderer,
+        WIDTH,
+        HEIGHT,
+        &dimmed(frame(View::Main)),
+        &lit,
+        &ui,
+    )?;
+    image
+        .save_png(&out)
+        .with_context(|| format!("saving {}", out.display()))?;
+    println!(
+        "wrote {} ({} instances, {} lights)",
+        out.display(),
+        lit.len(),
+        lit.light_count()
+    );
+
+    // 40 lights: only the MAX_LIGHTS nearest the camera are used, so the
+    // frame must match submitting just those.
+    let camera = frame(View::Main).camera.position;
+    let lights = many_lights();
+    let mut all = scene.clone();
+    let mut nearest = scene.clone();
+    let mut by_distance: Vec<usize> = (0..lights.len()).collect();
+    by_distance.sort_by(|&a, &b| {
+        let (da, db) = (
+            lights[a].0.distance_squared(camera),
+            lights[b].0.distance_squared(camera),
+        );
+        da.total_cmp(&db).then(a.cmp(&b))
+    });
+    let mut keep = by_distance[..engine::MAX_LIGHTS].to_vec();
+    keep.sort_unstable();
+    for (i, &(pos, color)) in lights.iter().enumerate() {
+        all.light(pos, color, 2.5);
+        let glow = Mat4::from_scale_rotation_translation(Vec3::splat(0.12), Quat::IDENTITY, pos);
+        all.draw_glow(glow_id, glow, color.normalize() * 1.5);
+        nearest.draw_glow(glow_id, glow, color.normalize() * 1.5);
+        if keep.contains(&i) {
+            nearest.light(pos, color, 2.5);
+        }
+    }
+    ensure!(all.light_count() == 40, "expected 40 lights submitted");
+    let out = path.with_file_name(format!("{stem}_many_lights.png"));
+    let mut ui = Ui::new(WIDTH, HEIGHT);
+    overlay(&mut ui, "40 lights, nearest 16 used");
+    let frame_many = dimmed(frame(View::Main));
+    let image = offscreen::render_to_image_scene(
+        &gpu,
+        &mut renderer,
+        WIDTH,
+        HEIGHT,
+        &frame_many,
+        &all,
+        &ui,
+    )?;
+    let expected = offscreen::render_to_image_scene(
+        &gpu,
+        &mut renderer,
+        WIDTH,
+        HEIGHT,
+        &frame_many,
+        &nearest,
+        &ui,
+    )?;
+    ensure!(
+        image.pixels == expected.pixels,
+        "40 lights did not reduce to the nearest {}",
+        engine::MAX_LIGHTS
+    );
+    image
+        .save_png(&out)
+        .with_context(|| format!("saving {}", out.display()))?;
+    println!(
+        "wrote {} ({} lights submitted, the nearest {} used)",
+        out.display(),
+        all.light_count(),
+        engine::MAX_LIGHTS
+    );
     Ok(())
+}
+
+/// The frame with the torch at a third of its strength, so coloured lights show.
+fn dimmed(mut frame: FrameParams) -> FrameParams {
+    frame.lighting.light_color *= 0.3;
+    frame
+}
+
+/// Extra coloured lights, each with a small glowing box at its centre; a
+/// glowing box with no light; a glowing crate beside an ordinary one.
+fn add_magic(scene: &mut Scene, crate_id: MeshId, glow_id: MeshId) {
+    let gem = |pos: Vec3| {
+        Mat4::from_scale_rotation_translation(
+            Vec3::splat(0.16),
+            Quat::from_euler(EulerRot::YXZ, 0.7, 0.6, 0.0),
+            pos,
+        )
+    };
+    let lights = [
+        // Blue, far down the room among the fogged crates.
+        (
+            Vec3::new(0.2, 1.0, -9.0),
+            Vec3::new(2.0, 5.0, 24.0),
+            7.0,
+            Vec3::new(0.5, 0.8, 2.0),
+        ),
+        // Green, behind the partition wall: lights the crate behind it and
+        // the right wall above it, not the partition's face.
+        (
+            Vec3::new(2.4, 1.0, -3.2),
+            Vec3::new(1.5, 9.0, 2.0),
+            5.0,
+            Vec3::new(0.5, 2.0, 0.6),
+        ),
+        // Magenta, low and near on the right, beside the sword's hilt: the
+        // held sword picks it up.
+        (
+            Vec3::new(0.85, 0.7, 3.25),
+            Vec3::new(5.0, 0.6, 6.0),
+            3.0,
+            Vec3::new(2.0, 0.5, 2.2),
+        ),
+    ];
+    for (pos, color, radius, tint) in lights {
+        scene.light(pos, color, radius);
+        scene.draw_glow(glow_id, gem(pos), tint);
+    }
+    // Glowing with no light of its own: bright, but lights nothing.
+    scene.draw_glow(
+        glow_id,
+        gem(Vec3::new(-1.2, 0.3, -0.6)),
+        Vec3::new(2.0, 1.6, 0.3),
+    );
+    // A glowing crate beside the ordinary near crate (same mesh, one frame).
+    scene.draw_glow(
+        crate_id,
+        Mat4::from_scale_rotation_translation(
+            Vec3::splat(0.6),
+            Quat::from_rotation_y(-20f32.to_radians()),
+            Vec3::new(-2.6, 0.3, 1.6),
+        ),
+        Vec3::new(1.4, 1.1, 0.8),
+    );
+}
+
+/// 40 lights spread over the room: (position, colour).
+fn many_lights() -> Vec<(Vec3, Vec3)> {
+    let palette = [
+        Vec3::new(6.0, 1.0, 1.0),
+        Vec3::new(1.0, 6.0, 1.5),
+        Vec3::new(1.0, 2.0, 8.0),
+        Vec3::new(6.0, 4.0, 0.5),
+        Vec3::new(5.0, 1.0, 6.0),
+    ];
+    (0..40)
+        .map(|i| {
+            let x = -3.0 + (i % 5) as f32 * 1.5;
+            let z = 3.0 - (i / 5) as f32 * 3.0;
+            (Vec3::new(x, 0.4, z), palette[i % palette.len()])
+        })
+        .collect()
 }
 
 /// Where the held sword sits, in view space: hilt low and to the right,
@@ -327,6 +530,19 @@ fn push_box(m: &mut MeshData, min: Vec3, max: Vec3, tint: Vec3, layer: u32) {
             layer,
         );
     }
+}
+
+/// A plain white unit box, for glowing gems and bolts.
+fn glow_mesh() -> MeshData {
+    let mut m = MeshData::default();
+    push_box(
+        &mut m,
+        Vec3::splat(-0.5),
+        Vec3::splat(0.5),
+        Vec3::ONE,
+        WHITE,
+    );
+    m
 }
 
 /// A unit crate centred on the origin.
