@@ -2,7 +2,8 @@
 //! frame at the bottom left with the held weapon beside them, the belt's
 //! six potion wells at the bottom centre, the floor's depth in the top
 //! right, the arrival banner and prompts, the character's experience and
-//! level, their purse under the minimap, and a matching bar for the enemy
+//! level, the gauge of a trait that keeps a count over the level, their
+//! purse under the minimap, and a matching bar for the enemy
 //! in the player's sights at the top centre (art direction 2.6).
 //!
 //! Everything is built from the UI layer's flat rectangles and bitmap text.
@@ -97,6 +98,58 @@ pub const EXPERIENCE: BarColors = BarColors {
     shade: Color::rgb8(98, 94, 76),
     track: Color::rgb8(22, 21, 18),
 };
+
+// The trait gauges' colours, one to a trait that keeps a count, each apart
+// from the vitals' blood, ochre and blue and the experience's bone.
+
+/// Rage stored (Bloodinfused): a dark, clotted crimson, deeper and cooler
+/// than the health bar's blood beside it.
+pub const RAGE: BarColors = BarColors {
+    fill: Color::rgb8(104, 20, 32),
+    lit: Color::rgb8(140, 40, 52),
+    shade: Color::rgb8(66, 12, 20),
+    track: Color::rgb8(24, 12, 14),
+};
+
+/// Rage loosed and burning: the palette's Molten, redder and duller than
+/// ember, the store catching fire.
+pub const FRENZY: BarColors = BarColors {
+    fill: Color::rgb8(185, 85, 50),
+    lit: Color::rgb8(222, 128, 74),
+    shade: Color::rgb8(128, 52, 28),
+    track: Color::rgb8(30, 16, 11),
+};
+
+/// Kills stacked (Alexithymia): worn steel, cold and grey, the feeling gone
+/// out of it.
+pub const KILLS: BarColors = BarColors {
+    fill: Color::rgb8(104, 110, 110),
+    lit: Color::rgb8(142, 148, 146),
+    shade: Color::rgb8(66, 70, 70),
+    track: Color::rgb8(18, 19, 19),
+};
+
+/// Surges taken (Powersurge): a dusky violet near the palette's moon ring,
+/// magic, and apart from the mana bar's blue.
+pub const SURGE: BarColors = BarColors {
+    fill: Color::rgb8(108, 88, 148),
+    lit: Color::rgb8(146, 126, 184),
+    shade: Color::rgb8(68, 54, 98),
+    track: Color::rgb8(19, 16, 26),
+};
+
+impl BarColors {
+    /// The same colours with the fill and its edges faded by `alpha` over
+    /// the track: a bar at rest.
+    pub fn faded(self, alpha: f32) -> Self {
+        Self {
+            fill: self.fill.with_alpha(alpha),
+            lit: self.lit.with_alpha(alpha),
+            shade: self.shade.with_alpha(alpha),
+            track: self.track,
+        }
+    }
+}
 
 /// One bar in a frame: its height at the design size, how full it is (0 to
 /// 1) and its colours. `alarm` reddens its groove, e.g. after a cast fizzles.
@@ -344,6 +397,9 @@ const VITALS_BAR_H: [f32; 3] = [8.0, 4.0, 4.0];
 /// Height of the experience bar, the last and slimmest in the vitals'
 /// frame, at the design size.
 const XP_BAR_H: f32 = 2.0;
+/// From the top of one small line of the HUD's lettering to the next, when
+/// they stack over the level, at the design size.
+const HUD_LINE: f32 = GLYPH_HEIGHT as f32 + 4.0;
 
 /// Where the vitals go on a `w` x `h` screen.
 pub(crate) struct VitalsLayout {
@@ -535,8 +591,9 @@ const LEVEL_UP_BELOW_BANNER: f32 = 60.0;
 /// Where the experience goes on a `w` x `h` screen: the bar along the
 /// bottom of the vitals' frame, the level over the weapon well, the points
 /// waiting and the experience just gained beside the frame (above the level
-/// instead when the belt leaves no room there), and the moment of a new
-/// level under where the arrival banner goes.
+/// instead when the belt leaves no room there, and above the trait's gauge
+/// too when there is one), and the moment of a new level under where the
+/// arrival banner goes.
 pub(crate) struct ExperienceLayout {
     /// The bar's track: the last one in the vitals' frame.
     pub bar: Rect,
@@ -561,7 +618,15 @@ pub(crate) struct ExperienceLayout {
 }
 
 impl ExperienceLayout {
+    /// The layout for a character whose trait shows no gauge.
     pub(crate) fn new(w: u32, h: u32) -> Self {
+        Self::with_gauge(w, h, false)
+    }
+
+    /// The layout with or without the trait's `gauge` over the level
+    /// ([`TraitLayout`]): the lines stacked above the level, when they go
+    /// there, go above the gauge instead.
+    pub(crate) fn with_gauge(w: u32, h: u32, gauge: bool) -> Self {
         let scale = scale_for(w, h);
         let k = scale as f32;
         let v = VitalsLayout::new(w, h);
@@ -569,7 +634,12 @@ impl ExperienceLayout {
         // Past the frame's end cap, and short of the belt's.
         let side_x = v.bars.right() + (2.0 + 8.0) * k;
         let side_end = belt.frame.x - (2.0 + 8.0) * k;
-        let line = (GLYPH_HEIGHT as f32 + 4.0) * k;
+        let line = HUD_LINE * k;
+        let above = if gauge {
+            v.numbers_y - line
+        } else {
+            v.numbers_y
+        };
         Self {
             bar: v.xp,
             level: (v.well.x, v.numbers_y),
@@ -577,8 +647,8 @@ impl ExperienceLayout {
             side_end,
             side_points_y: v.bars.y,
             side_gain_y: v.bars.bottom() - GLYPH_HEIGHT as f32 * k,
-            above_points_y: v.numbers_y - line,
-            above_gain_y: v.numbers_y - 2.0 * line,
+            above_points_y: above - line,
+            above_gain_y: above - 2.0 * line,
             moment_y: (h as f32 * 0.2).round() + LEVEL_UP_BELOW_BANNER * k,
             scale,
         }
@@ -677,7 +747,8 @@ pub(crate) fn level_up_alpha(left: f32) -> f32 {
 pub fn draw_experience(ui: &mut Ui, character: &Character, feed: &XpFeed) {
     let s = scale(ui);
     let (w, h) = (ui.width(), ui.height());
-    let l = ExperienceLayout::new(w, h);
+    let gauge = crate::traits::gauge(character).is_some();
+    let l = ExperienceLayout::with_gauge(w, h, gauge);
 
     let bar = l.bar;
     let need = character.xp_for_next_level();
@@ -801,10 +872,143 @@ pub(crate) fn coin_change_alpha(feed: &crate::purse::CoinFeed) -> f32 {
     (feed.left / GAIN_FADE).min(1.0)
 }
 
+/// Width of the trait gauge's bar, at the design size: a third of the
+/// vitals' bars, so it reads as a note on them and not another of them.
+const GAUGE_BAR_W: f32 = 64.0;
+/// Height of the gauge's bar, at the design size: slim, and centred on the
+/// capitals beside it (font rows 0 to 6).
+const GAUGE_BAR_H: f32 = 3.0;
+/// How far under the top of the gauge's line its bar starts, at the design
+/// size.
+const GAUGE_BAR_DROP: f32 = 2.0;
+/// Air between the gauge's pieces (label, bar, count, key), at the design
+/// size.
+const GAUGE_GAP: f32 = 6.0;
+/// The count the gauge keeps room for before the key, so the key stays put
+/// as the count grows: rage tops out at three figures.
+const GAUGE_ROOM: &str = "000";
+/// Room round the key's letter inside its box, at the design size.
+const GAUGE_KEY_PAD: f32 = 2.0;
+/// How strong a gauge's fill is while its trait is at rest (rage stored and
+/// not yet loosed): it brightens to full once at work.
+const GAUGE_REST: f32 = 0.7;
+/// The key hint: old brass, as the points waiting, in a faint box.
+const GAUGE_KEY: Color = TEXT_ELITE;
+const GAUGE_KEY_BOX: Color = Color::rgba8(110, 92, 58, 150);
+
+/// Where the trait's gauge goes on a `w` x `h` screen: one small line just
+/// over the level, at the left edge of the weapon well, so it reads as part
+/// of the character's state with the vitals: the label, a slim bar, the
+/// count, and the key that looses it when it is ready.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct TraitLayout {
+    pub label: Rect,
+    /// The bar's track; its groove is a unit wider all round.
+    pub bar: Rect,
+    pub value: Rect,
+    /// The key's box, the letter inside it.
+    pub key: Rect,
+}
+
+impl TraitLayout {
+    /// The layout for a gauge lettered `label` with the count `value`.
+    pub(crate) fn new(w: u32, h: u32, label: &str, value: &str) -> Self {
+        let s = scale_for(w, h);
+        let k = s as f32;
+        let v = VitalsLayout::new(w, h);
+        let (x, y) = (v.well.x, v.numbers_y - HUD_LINE * k);
+        let glyph_h = GLYPH_HEIGHT as f32 * k;
+        let label = Rect::new(x, y, label_w(label, s), glyph_h);
+        let bar = Rect::new(
+            label.right() + GAUGE_GAP * k,
+            y + GAUGE_BAR_DROP * k,
+            GAUGE_BAR_W * k,
+            GAUGE_BAR_H * k,
+        );
+        let number_w = |t: &str| text_size_spaced(s, s, t).0 as f32;
+        // Past the bar's groove.
+        let value_x = bar.right() + k + GAUGE_GAP * k;
+        let room = number_w(value).max(number_w(GAUGE_ROOM));
+        let value = Rect::new(value_x, y, number_w(value), glyph_h);
+        let pad = GAUGE_KEY_PAD * k;
+        let key_w = number_w(&trait_key_text()) + 2.0 * pad;
+        let key = Rect::new(
+            value_x + room + GAUGE_GAP * k,
+            y - pad,
+            key_w,
+            glyph_h + 2.0 * pad,
+        );
+        Self {
+            label,
+            bar,
+            value,
+            key,
+        }
+    }
+
+    /// Everything the gauge may draw on: the label, the bar in its groove,
+    /// the count and the key.
+    #[cfg(test)]
+    pub(crate) fn bounds(&self, k: f32) -> Rect {
+        let groove = self.bar.inset(-k);
+        union(union(self.label, groove), union(self.value, self.key))
+    }
+}
+
+/// The key that looses the trait, as the HUD letters it: "R".
+pub(crate) fn trait_key_text() -> String {
+    let key = format!("{:?}", crate::world::TRAIT_KEY);
+    key.strip_prefix("Key").unwrap_or(&key).to_string()
+}
+
+/// The colours of a trait's gauge: rage in the blood reds, hotter while it
+/// burns; kills in worn steel; surges in a dusky violet. A gauge this does
+/// not know takes the experience's bone.
+pub(crate) fn gauge_colors(gauge: &crate::traits::Gauge) -> BarColors {
+    match gauge.label {
+        "RAGE" if gauge.lit => FRENZY,
+        "RAGE" => RAGE,
+        "KILLS" => KILLS,
+        "SURGE" => SURGE,
+        _ => EXPERIENCE,
+    }
+}
+
 /// The run's trait on the HUD, for a trait that keeps a count (spec 4.6):
-/// what is counted, how full it is, and whether it is at work or ready to
-/// be loosed with [`crate::world::TRAIT_KEY`]. (Nothing is drawn yet.)
-pub fn draw_trait(_ui: &mut Ui, _gauge: &crate::traits::Gauge) {}
+/// what is counted, how full it is, and whether it is at work (drawn
+/// brighter) or ready to be loosed with [`crate::world::TRAIT_KEY`] (the key
+/// shown beside it).
+pub fn draw_trait(ui: &mut Ui, gauge: &crate::traits::Gauge) {
+    let s = scale(ui);
+    let k = s as f32;
+    let label = gauge.label.to_uppercase();
+    let value = gauge.value.to_string();
+    let l = TraitLayout::new(ui.width(), ui.height(), &label, &value);
+    let colors = gauge_colors(gauge);
+    let (label_color, value_color, colors) = if gauge.lit {
+        (TEXT, colors.lit, colors)
+    } else {
+        (TEXT_DIM, TEXT_DIM, colors.faded(GAUGE_REST))
+    };
+    ui.text_spaced(
+        l.label.x,
+        l.label.y,
+        s,
+        LABEL_SPACING * s,
+        label_color,
+        &label,
+    );
+    groove(ui, l.bar, k, GROOVE);
+    bar_fill(ui, l.bar, gauge.fill, colors, k);
+    ui.text_spaced(l.value.x, l.value.y, s, s, value_color, &value);
+    if gauge.ready {
+        let b = l.key;
+        ui.rect(b.x, b.y, b.w, b.h, WELL.with_alpha(0.6));
+        ui.rect_outline(b.x, b.y, b.w, b.h, k, GAUGE_KEY_BOX);
+        let pad = GAUGE_KEY_PAD * k;
+        ui.text(b.x + pad, b.y + pad, s, GAUGE_KEY, &trait_key_text());
+    }
+}
 
 /// The character's purse on the HUD: the coin they hold, and from `feed`
 /// what was just gained or spent.
@@ -1437,7 +1641,13 @@ mod tests {
     /// Every piece the experience may draw, at its widest: the level, the
     /// points waiting, a big gain, and the level-up moment.
     fn experience_pieces(w: u32, h: u32) -> [(&'static str, Rect); 4] {
-        let l = ExperienceLayout::new(w, h);
+        experience_pieces_with(w, h, false)
+    }
+
+    /// [`experience_pieces`] with or without the trait's gauge over the
+    /// level.
+    fn experience_pieces_with(w: u32, h: u32, gauge: bool) -> [(&'static str, Rect); 4] {
+        let l = ExperienceLayout::with_gauge(w, h, gauge);
         [
             ("level", l.level_rect(&level_text(999))),
             ("points", l.points_rect(&points_text(99))),
@@ -1808,6 +2018,177 @@ mod tests {
         let quiet = count(&feeds[0]);
         assert!(count(&feeds[1]) > quiet && count(&feeds[2]) > quiet);
         assert_eq!(count(&feeds[3]), quiet);
+    }
+
+    /// A character of the class whose trait `t` is, with it for the run and
+    /// `count` stored, stacked or taken.
+    fn with_trait(t: crate::traits::Trait, count: u32) -> Character {
+        let mut c = Character::new("Hero", t.class());
+        c.run_trait = Some(t);
+        let state = &mut c.trait_state;
+        (state.rage, state.stacks, state.surges) = (count as f32, count, count);
+        c
+    }
+
+    /// The labels the traits' gauges have, from the traits themselves.
+    fn gauge_labels() -> Vec<&'static str> {
+        crate::traits::Trait::ALL
+            .into_iter()
+            .filter_map(|t| crate::traits::gauge(&with_trait(t, 1)))
+            .map(|g| g.label)
+            .collect()
+    }
+
+    #[test]
+    fn the_trait_gauge_clears_the_rest_of_the_hud() {
+        let long = "Taken: Greater Health Potion of the Deep Halls, and more";
+        let label = "Layer 12  Floor 5/5";
+        let labels = gauge_labels();
+        assert_eq!(labels.len(), 3, "rage, kills and surges");
+        for (w, h) in HUD_SIZES {
+            let k = scale_for(w, h) as f32;
+            let screen = Rect::new(0.0, 0.0, w as f32, h as f32);
+            let vitals = VitalsLayout::new(w, h);
+            let [well, caps, numbers] = vitals.parts(k);
+            let mut others = vec![
+                ("weapon well", well),
+                ("vitals' bars", caps),
+                ("vitals' numbers", numbers),
+                ("experience bar", vitals.xp),
+                ("belt", BeltLayout::new(w, h).bounds(k)),
+                ("floor label", floor_label_rect(w, h, label)),
+                ("minimap", crate::map_ui::MinimapLayout::new(w, h).bounds()),
+                ("enemy bar", enemy_bar_bounds(w, h)),
+                ("banner", banner_bounds(w, h, label)),
+                ("prompt", prompt_rect(w, h, long)),
+                ("notice", notice_rect(w, h, long)),
+            ];
+            others.extend(experience_pieces_with(w, h, true));
+            others.extend(purse_pieces(w, h));
+            // An open full map never hides it, as it never hides the level.
+            if w >= 1280 {
+                for floor in [(64, 64), (512, 512), (12, 12)] {
+                    let map = crate::map_ui::FullMapLayout::new(w, h, floor.0, floor.1);
+                    others.push(("full map", map.panel));
+                }
+            }
+            let level = ExperienceLayout::with_gauge(w, h, true).level_rect(&level_text(999));
+            for name in &labels {
+                // The widest count a trait keeps is rage's 150.
+                for value in ["0", "60", "150"] {
+                    let l = TraitLayout::new(w, h, name, value);
+                    let bounds = l.bounds(k);
+                    assert!(screen.encloses(&bounds), "{w}x{h}: {name} off screen");
+                    for (other, o) in &others {
+                        assert!(
+                            !bounds.inset(-2.0 * k).overlaps(o),
+                            "{w}x{h}: the {name} gauge crowds the {other}: {bounds:?} {o:?}"
+                        );
+                    }
+                    // Label, bar, count and key in a row, apart.
+                    assert!(l.label.right() < l.bar.x - k, "{w}x{h}");
+                    assert!(l.bar.right() + k < l.value.x, "{w}x{h}");
+                    assert!(l.value.right() < l.key.x, "{w}x{h}");
+                    // Just over the level, from the weapon well's left edge:
+                    // part of the character's state with the vitals.
+                    assert_eq!(l.label.x, well.x);
+                    assert!(bounds.bottom() < level.y, "{w}x{h}");
+                    assert!(level.y - bounds.bottom() < 8.0 * k, "{w}x{h}: near it");
+                    // Small: never wider than the vitals' bars.
+                    assert!(bounds.w < caps.w, "{w}x{h}");
+                }
+                // The key stays put as the count grows.
+                let key = |v| TraitLayout::new(w, h, name, v).key;
+                assert_eq!(key("0"), key("150"));
+            }
+        }
+    }
+
+    #[test]
+    fn with_a_gauge_on_a_small_screen_the_lines_go_above_it() {
+        let (w, h) = (800, 600);
+        let gauge = TraitLayout::new(w, h, "SURGE", "150").bounds(1.0);
+        let l = ExperienceLayout::with_gauge(w, h, true);
+        let points = l.points_rect(&points_text(99));
+        let gain = l.gain_rect(&gain_text(99_999));
+        assert!(points.bottom() < gauge.y && gain.bottom() < points.y);
+        // Without one, they sit where they always did.
+        let plain = ExperienceLayout::new(w, h).points_rect(&points_text(99));
+        assert_eq!(plain.bottom() + 4.0, l.level_rect("LV 1").y);
+    }
+
+    #[test]
+    fn each_gauge_has_colours_of_its_own() {
+        use crate::traits::{Trait, gauge};
+        let colors = |c: &Character| gauge_colors(&gauge(c).expect("a gauge"));
+        let mut burning = with_trait(Trait::Bloodinfused, 90);
+        crate::traits::loose(&mut burning);
+        let all = [
+            colors(&with_trait(Trait::Bloodinfused, 90)),
+            colors(&burning),
+            colors(&with_trait(Trait::Alexithymia, 7)),
+            colors(&with_trait(Trait::Powersurge, 7)),
+        ];
+        assert_eq!(all[0], RAGE);
+        assert_eq!(all[1], FRENZY, "loosed rage burns hotter");
+        for (i, a) in all.iter().enumerate() {
+            for b in &all[i + 1..] {
+                assert_ne!(a, b);
+            }
+            for other in [HEALTH, STAMINA, MANA, EXPERIENCE] {
+                assert_ne!(*a, other);
+            }
+        }
+        // Rage is in the blood reds: red well over green and blue.
+        for c in [RAGE.fill, FRENZY.fill] {
+            assert!(c.r > 2.0 * c.g && c.r > 1.5 * c.b, "{c:?}");
+        }
+        // At rest a gauge's fill fades; its track does not.
+        let rest = RAGE.faded(GAUGE_REST);
+        assert_eq!(rest.track, RAGE.track);
+        assert!(rest.fill.a < RAGE.fill.a);
+    }
+
+    #[test]
+    fn the_trait_gauge_draws_in_every_state() {
+        use crate::traits::Gauge;
+        assert_eq!(trait_key_text(), "R");
+        let gauge = |fill, value, lit, ready| Gauge {
+            label: "RAGE",
+            fill,
+            value,
+            lit,
+            ready,
+        };
+        for (w, h) in HUD_SIZES {
+            for label in gauge_labels() {
+                for fill in [0.0, 0.5, 1.0, 2.0, -1.0, f32::NAN] {
+                    for value in [0, 150, u32::MAX] {
+                        for (lit, ready) in [(false, false), (true, false), (false, true)] {
+                            let mut ui = Ui::new(w, h);
+                            let g = Gauge {
+                                label,
+                                ..gauge(fill, value, lit, ready)
+                            };
+                            draw_trait(&mut ui, &g);
+                            assert!(!ui.is_empty());
+                        }
+                    }
+                }
+            }
+        }
+        let count = |g: &Gauge| {
+            let mut ui = Ui::new(1280, 720);
+            draw_trait(&mut ui, g);
+            ui.quad_count()
+        };
+        // The key shows only when the trait is ready to be loosed; at work
+        // the gauge is brighter, not bigger.
+        let rest = count(&gauge(0.6, 90, false, false));
+        assert!(count(&gauge(0.6, 90, false, true)) > rest);
+        assert_eq!(count(&gauge(0.6, 90, true, false)), rest);
+        // An empty gauge is a bare track.
+        assert!(count(&gauge(0.0, 0, false, false)) < rest);
     }
 
     #[test]
