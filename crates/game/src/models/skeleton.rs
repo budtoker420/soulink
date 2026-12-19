@@ -695,35 +695,29 @@ fn foot(art: &mut Art, ankle: Vec3, sx: f32) {
 // ---------------------------------------------------------------------------
 // Claws, and the elite's gear.
 
-/// A hand at `wrist`, continuing the forearm from `elbow`: a palm and three
-/// splayed fingers that curl down. `size` is the palm length, finger length
-/// and finger radius.
-pub(super) fn claw_hand(
-    art: &mut Art,
-    elbow: Vec3,
-    wrist: Vec3,
-    size: (f32, f32, f32),
-    palm: Mat,
-    nail: Mat,
-) {
-    let (length, finger, r) = size;
-    let dir = (wrist - elbow).normalize();
-    let end = wrist + dir * length;
-    let half = length * 0.5;
-    art.beam(
-        wrist,
-        end,
-        Vec2::new(half * 0.9, r * 1.2),
-        Vec2::new(half * 1.2, r),
-        palm,
-    );
-    let frame = along(wrist, end, 1.0, 1.0);
-    let side = frame.transform_vector3(Vec3::X).normalize();
-    let curl = frame.transform_vector3(Vec3::Z).normalize();
-    for s in [-1.0, 0.0, 1.0] {
-        let base = end + side * (s * half * 0.8);
-        let tip = base + (dir + side * (s * 0.35) + curl * 0.55).normalize() * finger;
-        art.cone(base, tip, r, 3, nail);
+/// A two-sided strip of cloth through `path` of (point, half width,
+/// twist): its face turned towards `facing`, then twisted about the path by
+/// each node's angle. For a sash, a hanging end.
+fn ribbon(art: &mut Art, path: &[(Vec3, f32, f32)], facing: Vec3, m: Mat) {
+    let last = path.len() - 1;
+    let edges: Vec<(Vec3, Vec3)> = (0..=last)
+        .map(|i| {
+            let (p, w, twist) = path[i];
+            let dir = (path[(i + 1).min(last)].0 - path[i.saturating_sub(1)].0).normalize();
+            let side = dir.cross(facing).normalize();
+            let side = side * twist.cos() + dir.cross(side) * twist.sin();
+            (p - side * w, p + side * w)
+        })
+        .collect();
+    for pair in edges.windows(2) {
+        let ((l0, r0), (l1, r1)) = (pair[0], pair[1]);
+        let mut face = [l0, r0, r1, l1];
+        if (r0 - l0).cross(l1 - l0).dot(facing) < 0.0 {
+            face.reverse();
+        }
+        art.quad(face, m);
+        face.reverse();
+        art.quad(face, m);
     }
 }
 
@@ -763,25 +757,40 @@ pub(super) fn skeleton_elite_gear(art: &mut Art) {
                 }
             });
             let base = shoulder + Vec3::new(-0.014, 0.066, 0.0);
-            art.cone(base, base + Vec3::new(-0.022, 0.05, 0.004), 0.011, 4, iron);
+            art.cone(base, base + Vec3::new(-0.022, 0.05, 0.004), 0.011, 3, iron);
         },
     );
-    // A sash from the right shoulder across the ribs to the left hip, and
-    // a tabard hanging from the hips.
-    let (a, b) = (
-        Vec3::new(0.1, 0.778, -0.075),
-        Vec3::new(-0.08, 0.52, -0.085),
-    );
+    // A sash from the right shoulder, sagging across the ribs and twisting
+    // as it goes, knotted at the left hip with its end hanging.
+    let knot = Vec3::new(-0.086, 0.528, -0.08);
+    let sash = [
+        (Vec3::new(0.106, 0.786, -0.042), 0.016, 0.0),
+        (Vec3::new(0.062, 0.722, -0.083), 0.019, 0.25),
+        (Vec3::new(-0.006, 0.636, -0.088), 0.018, -0.2),
+        (Vec3::new(-0.058, 0.566, -0.087), 0.017, 0.3),
+        (knot, 0.012, 0.0),
+    ];
+    let end = [
+        (knot + Vec3::new(-0.002, -0.004, -0.004), 0.012, 0.0),
+        (knot + Vec3::new(-0.008, -0.05, -0.006), 0.013, 0.35),
+        (knot + Vec3::new(-0.004, -0.096, -0.004), 0.011, -0.1),
+    ];
+    let line: Vec<Vec3> = sash.iter().chain(&end).map(|n| n.0).collect();
     along_path(
         art,
         layer::SKIN_SKELETON,
         skin::SASH,
-        &[a, b],
+        &line,
         Vec3::Y,
         |art| {
-            art.beam(a, b, Vec2::new(0.02, 0.005), Vec2::new(0.02, 0.005), cloth);
+            art.smooth(60.0, |art| {
+                ribbon(art, &sash, Vec3::NEG_Z, cloth);
+                ribbon(art, &end, Vec3::NEG_Z, cloth);
+                art.ball(knot, Vec3::new(0.013, 0.011, 0.009), 4, 2, cloth);
+            });
         },
     );
+    // And a tabard hanging from the hips.
     // The tabard hangs from the hips over the pubic arch, its hem torn.
     let (top, foot) = (0.52, 0.3);
     art.projected(
@@ -830,7 +839,7 @@ pub(super) fn skeleton_helm(art: &mut Art) {
                     art.revolve(
                         dome,
                         &[
-                            (0.884, 0.061),
+                            (0.875, 0.064),
                             (0.906, 0.062),
                             (0.929, 0.053),
                             (0.949, 0.034),
@@ -842,14 +851,6 @@ pub(super) fn skeleton_helm(art: &mut Art) {
                         iron,
                     );
                 });
-                art.revolve(
-                    dome,
-                    &[(0.874, 0.065), (0.888, 0.065)],
-                    8,
-                    PI / 8.0,
-                    false,
-                    iron,
-                );
                 // A nasal guard down over the nose, and a crest front to
                 // back.
                 art.beam(

@@ -126,7 +126,7 @@ pub(super) fn jagged(d: f32, along: f32, width: f32, seed: u32) -> f32 {
 /// pores. Never white.
 pub(super) fn old_bone(x: f32, y: f32, seed: u32) -> [f32; 3] {
     let (wx, wy) = warp(x, y, 14.0, seed);
-    let tan = scale(mix(BONE, OCHRE, 0.4), 0.88);
+    let tan = scale(mix(BONE, OCHRE, 0.32), 0.94);
     let stain = fbm(wx, wy, 6, 4, seed + 1);
     let mut col = mix(
         tan,
@@ -141,7 +141,7 @@ pub(super) fn old_bone(x: f32, y: f32, seed: u32) -> [f32; 3] {
         mix(OLIVE, MOSS, 0.4),
         0.42 * smoothstep(0.5, 0.78, fbm(wx, wy, 4, 2, seed + 3)),
     );
-    let mut k = 0.84 + 0.3 * (fbm(x, y, 40, 2, seed + 4) - 0.5) + 0.06;
+    let mut k = 0.96 + 0.3 * (fbm(x, y, 40, 2, seed + 4) - 0.5) + 0.06;
     k *= pores(x, y, seed + 5, 0.25);
     k *= 0.94 + 0.12 * fbm(wx, wy, 24, 2, seed + 6);
     scale(col, k)
@@ -543,10 +543,17 @@ fn rank(s: f32, t: f32, x: f32, y: f32) -> [f32; 3] {
 }
 
 /// The sash: the same red cloth along it, its edges hemmed.
-fn sash(_s: f32, t: f32, x: f32, y: f32) -> [f32; 3] {
-    let col = red_cloth(x, y * 3.0, 420);
+fn sash(s: f32, t: f32, x: f32, y: f32) -> [f32; 3] {
+    let mut col = red_cloth(x, y * 3.0, 420);
+    // Folds running slantwise across it where it twists, its hemmed
+    // edges, the knot's shadow and the frayed end.
+    let fold = ((s * 9.0 + (t - 0.5) * 1.6) * TAU).sin();
     let edge = bump(t, 0.12, 0.08) + bump(t, 0.88, 0.08);
-    scale(col, 1.0 - 0.35 * edge.min(1.0))
+    let mut k = (0.85 + 0.25 * fold) * (1.0 - 0.35 * edge.min(1.0));
+    k *= 1.0 - 0.4 * bump(s, 0.66, 0.05);
+    col = mix(col, UMBER, 0.5 * smoothstep(0.9, 1.0, s));
+    k *= 1.0 - 0.5 * smoothstep(0.94, 1.0, s) * noise2(x, y, 96, 2, 421);
+    scale(col, k)
 }
 
 /// Coarse dull red cloth: a basket weave, uneven threads, folds and stains.
@@ -664,7 +671,7 @@ mod tests {
         let bone = mean(&img, LONG, |_, t| t > 0.3 && t < 0.7);
         // Tan: red over green over blue, and never near white.
         assert!(bone[0] > bone[1] && bone[1] > bone[2] + 0.05, "{bone:?}");
-        assert!(luma(bone) > 0.28 && luma(bone) < 0.65, "{bone:?}");
+        assert!(luma(bone) > 0.38 && luma(bone) < 0.7, "{bone:?}");
         // The middle of each socket is far darker than the forehead.
         let [ex, ey, _, _] = EYE;
         let at = |mx: f32, my: f32| {
