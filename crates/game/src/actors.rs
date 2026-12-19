@@ -62,6 +62,8 @@ impl ModelSet {
     /// Builds and uploads every model.
     pub fn upload(gpu: &Gpu, renderer: &mut Renderer) -> Self {
         renderer.clear_dynamic_meshes();
+        // Measure every model now, not on the first frame that shows loot.
+        models::bounds(Model::Chest);
         Self {
             ids: Model::ALL.map(|m| renderer.add_mesh(gpu, &models::build(m))),
             elite_ids: Model::ALL
@@ -339,7 +341,7 @@ pub fn draw(
         scene.draw(mesh, transform, tint);
     }
     for chest in &combat.chests {
-        draw_chest(scene, models, chest.pos, chest.open_amount());
+        draw_chest(scene, models, chest.pos, chest.yaw, chest.open_amount());
     }
     for shot in &combat.shots {
         let transform = shot_pose(shot, alpha, time);
@@ -394,16 +396,10 @@ pub fn lid_pose(open: f32) -> Mat4 {
         * Mat4::from_translation(-hinge)
 }
 
-/// The way a chest at `pos` is turned. Chests face out of their corner well
-/// enough turned a fixed way that varies from chest to chest.
-fn chest_turn(pos: Vec2) -> f32 {
-    ((pos.x * 3.0 + pos.y * 5.0) as i32).rem_euclid(4) as f32 * (PI / 2.0)
-}
-
-/// Adds the chest standing at `pos`. `open` runs from 0 (shut) to 1 (the lid
-/// thrown right back).
-pub fn draw_chest(scene: &mut Scene, models: &ModelSet, pos: Vec2, open: f32) {
-    let at = standing(pos, chest_turn(pos));
+/// Adds the chest standing at `pos` with its front turned to `yaw`. `open`
+/// runs from 0 (shut) to 1 (the lid thrown right back).
+pub fn draw_chest(scene: &mut Scene, models: &ModelSet, pos: Vec2, yaw: f32, open: f32) {
+    let at = standing(pos, yaw);
     scene.draw(models.id(Model::Chest), at, Vec3::ONE);
     scene.draw(models.id(Model::ChestLid), at * lid_pose(open), Vec3::ONE);
 }
@@ -411,7 +407,7 @@ pub fn draw_chest(scene: &mut Scene, models: &ModelSet, pos: Vec2, open: f32) {
 /// How far from where it lies any part of an item on the floor reaches,
 /// across the floor. Long weapons are drawn smaller to fit, so an item at
 /// least this far from a wall never shows through it.
-pub const GROUND_REACH: f32 = 0.35;
+pub const GROUND_REACH: f32 = crate::ground::CLEARANCE;
 /// Items lie this far above the floor, so nothing flat on them flickers
 /// against it.
 const GROUND_LIFT: f32 = 0.002;
@@ -942,16 +938,17 @@ mod tests {
     fn a_chest_is_drawn_as_body_and_lid() {
         let mut scene = Scene::new();
         let pos = Vec2::new(4.5, 2.5);
-        draw_chest(&mut scene, &no_models(), pos, 1.0);
+        draw_chest(&mut scene, &no_models(), pos, 0.5 * PI, 1.0);
         let drawn = scene.instances();
         assert_eq!(drawn.len(), 2);
         let body = drawn[0].transform;
         assert_eq!(at(body, Vec3::ZERO), Vec3::new(4.5, 0.0, 2.5));
+        assert!(body.abs_diff_eq(standing(pos, 0.5 * PI), 1e-6));
         // The lid turns with the body, opened about the hinge.
         assert!(drawn[1].transform.abs_diff_eq(body * lid_pose(1.0), 1e-6));
         // A shut chest's lid sits where it was built.
         let mut shut = Scene::new();
-        draw_chest(&mut shut, &no_models(), pos, 0.0);
+        draw_chest(&mut shut, &no_models(), pos, 0.5 * PI, 0.0);
         assert!(shut.instances()[1].transform.abs_diff_eq(body, 1e-6));
         assert_eq!(shut.light_count(), 0);
     }

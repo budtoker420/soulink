@@ -12,8 +12,9 @@ use crate::{
     items::{BELT_SIZE, Inventory, Item, Place},
 };
 
-/// How far an item lying on the floor keeps from any wall, in tiles.
-pub const CLEARANCE: f32 = 0.2;
+/// How far an item lying on the floor keeps from any wall, in tiles: as far
+/// as it reaches across the floor when drawn, so it never shows through one.
+pub const CLEARANCE: f32 = 0.35;
 /// How far apart items are laid when several land together, so each can be
 /// seen and taken on its own.
 pub const SPACING: f32 = 0.45;

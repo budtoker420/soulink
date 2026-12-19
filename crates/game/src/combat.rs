@@ -219,6 +219,9 @@ pub struct Chest {
     pub pos: Vec2,
     /// The tile it stands on.
     pub tile: (i32, i32),
+    /// The way its front faces, as for enemies: 0 is north, positive turns
+    /// east. See [`chest_facing`].
+    pub yaw: f32,
     /// Seconds since it was opened, or `None` while it is still shut.
     pub opened: Option<f32>,
     /// Fixed when the floor is populated: what it holds is rolled from this,
@@ -232,6 +235,7 @@ impl Chest {
         Self {
             pos: tile_centre(tile),
             tile,
+            yaw: 0.0,
             opened: None,
             loot_seed,
         }
@@ -255,6 +259,33 @@ impl Chest {
         self.opened = Some(0.0);
         true
     }
+}
+
+/// The way a chest on `tile` should face: out over the longest run of open
+/// floor beside it, and with its back to a wall where it can, so its lid
+/// opens towards the room and not into the stone.
+pub fn chest_facing(grid: &impl TileGrid, tile: (i32, i32)) -> f32 {
+    use std::f32::consts::FRAC_PI_2;
+    /// How far ahead open floor is counted.
+    const LOOK: i32 = 4;
+    // North, east, south, west: each a quarter turn on from the last.
+    let ways = [(0, -1), (1, 0), (0, 1), (-1, 0)];
+    let score = |(dx, dy): (i32, i32)| {
+        let open = (1..=LOOK)
+            .take_while(|&n| !grid.blocks(tile.0 + dx * n, tile.1 + dy * n))
+            .count() as i32;
+        if open == 0 {
+            return -1;
+        }
+        2 * open + i32::from(grid.blocks(tile.0 - dx, tile.1 - dy))
+    };
+    let mut best = 0;
+    for (i, &way) in ways.iter().enumerate() {
+        if score(way) > score(ways[best]) {
+            best = i;
+        }
+    }
+    best as f32 * FRAC_PI_2
 }
 
 /// How a weapon attacks (spec 4.3).
@@ -689,7 +720,10 @@ impl Combat {
                 SpawnKind::Boss => Enemy::new(EnemyKind::Lord, false, depth, pos),
                 SpawnKind::Chest => {
                     let tile = (spawn.x as i32, spawn.y as i32);
-                    self.chests.push(Chest::new(tile, loot_seed));
+                    self.chests.push(Chest {
+                        yaw: chest_facing(floor, tile),
+                        ..Chest::new(tile, loot_seed)
+                    });
                     continue;
                 }
             };
@@ -1492,6 +1526,39 @@ mod tests {
             assert!(gap > -0.05, "enemy inside the player by {}", -gap);
         }
         assert!(!collision::overlaps_wall(&g, player, player::RADIUS));
+    }
+
+    #[test]
+    fn chests_face_the_room_with_their_backs_to_the_wall() {
+        use std::f32::consts::FRAC_PI_2;
+        // In the north-west corner the room lies south and east: east is the
+        // longer run here.
+        let g = AsciiGrid::new(&["#######", "#.....#", "#.....#", "#######"]);
+        assert_eq!(chest_facing(&g, (1, 1)), FRAC_PI_2);
+        // Against the south wall it faces north, against the east wall west.
+        let g = AsciiGrid::new(&["#####", "#...#", "#...#", "#...#", "#...#", "#####"]);
+        assert_eq!(chest_facing(&g, (2, 4)), 0.0);
+        let g = AsciiGrid::new(&["######", "#....#", "#....#", "#....#", "######"]);
+        assert_eq!(chest_facing(&g, (4, 2)), 3.0 * FRAC_PI_2);
+        // Walled in on every side, it still faces somewhere.
+        let g = AsciiGrid::new(&["###", "#.#", "###"]);
+        assert_eq!(chest_facing(&g, (1, 1)), 0.0);
+
+        // On real floors no chest faces a wall.
+        for seed in 1..=12 {
+            let floor = dungeon::generate(seed, &dungeon::GenParams::default());
+            let mut c = Combat::new();
+            c.populate(&floor, seed);
+            for chest in &c.chests {
+                let ahead = chest.pos + Vec2::new(chest.yaw.sin(), -chest.yaw.cos());
+                let (x, y) = tile_of(ahead);
+                assert!(
+                    !floor.blocks(x, y),
+                    "seed {seed}: the chest at {:?} faces a wall",
+                    chest.tile
+                );
+            }
+        }
     }
 
     #[test]
