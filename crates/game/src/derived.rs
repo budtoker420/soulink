@@ -153,8 +153,6 @@ pub fn weapon(character: &Character) -> Weapon {
 /// it: the equipped weapon's range (bare hands' without one) scaled by
 /// Strength, or by Wisdom for a magic weapon, rounded to whole points, at
 /// least 1.
-// Waits on the character sheet to show it.
-#[allow(dead_code)]
 pub fn damage_range(character: &Character) -> (u32, u32) {
     let attack = base_weapon(character).attack;
     let scale = Derived::of(&character.attributes()).damage_for(attack);

@@ -1146,7 +1146,9 @@ fn plus_button(ui: &mut Ui, b: Rect, k: f32, lit: bool) {
 fn draw_info(ui: &mut Ui, l: &Layout, ch: &Character) {
     let k = l.k();
     let next = ch.xp_for_next_level().max(1);
-    let (lo, hi) = ch.inventory.damage();
+    // As dealt: the weapon's range with Strength or Wisdom counted, so a
+    // point spent there shows at once.
+    let (lo, hi) = crate::derived::damage_range(ch);
     let tiles: [(Icon, &str, String); 6] = [
         (Icon::Star, "Experience", format!("{} / {}", ch.xp, next)),
         (
