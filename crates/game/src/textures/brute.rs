@@ -351,8 +351,8 @@ pub(super) fn flesh(a: &At, base: [f32; 3], seed: u32) -> [f32; 3] {
 // ---------------------------------------------------------------------------
 // The brute's colours.
 
-const HIDE: [f32; 3] = [0.43, 0.41, 0.33];
-const HIDE_LIGHT: [f32; 3] = [0.54, 0.52, 0.43];
+const HIDE: [f32; 3] = [0.36, 0.33, 0.25];
+const HIDE_LIGHT: [f32; 3] = [0.46, 0.43, 0.34];
 const LEATHER: [f32; 3] = [0.25, 0.2, 0.155];
 const LEATHER_DARK: [f32; 3] = [0.155, 0.13, 0.105];
 const IRON_COLOUR: [f32; 3] = [0.27, 0.275, 0.28];
