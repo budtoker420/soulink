@@ -2,14 +2,18 @@
 //! and the game's own mark for its window (spec 4.8: no painted art).
 //!
 //! Each is a 16 x 16 picture written out row by row, a letter a pixel
-//! ([`ink`] says which colour a letter is), so the picture can be seen in
-//! the source. The caller picks the size of one pixel on screen; a whole
-//! number keeps the edges crisp. Drawn as runs of flat rectangles, like
-//! the item icons ([`crate::inventory_icons`]), whose [`Style`] they share.
+//! ([`crate::pixel_art::ink`] says which colour a letter is), so the
+//! picture can be seen in the source. The caller picks the size of one
+//! pixel on screen; a whole number keeps the edges crisp. Drawn as the
+//! item icons are ([`crate::inventory_icons`]), flat and without an
+//! outline: a sigil is a mark, not a thing.
 
-use engine::{Color, Image, Ui};
+use engine::{Image, Ui};
 
-use crate::{inventory_icons::Style, traits::Trait};
+use crate::{
+    pixel_art::{self, Inks, Style, ink},
+    traits::Trait,
+};
 
 /// Pixels across (and down) a sigil.
 pub const GRID: f32 = 16.0;
@@ -124,85 +128,10 @@ impl Sigil {
     }
 }
 
-/// The letter for a hole: a dark pixel inside a shape (an eye socket, an
-/// open mouth). A silhouette leaves it out, so the hole still shows.
-const HOLE: u8 = b'd';
-
-/// The colour a letter stands for, as 8-bit sRGB; none for `.`, which is
-/// nothing at all. The palette is the item icons' (art direction 2.3,
-/// 2.5): dull steel, worn wood and leather, tarnished brass, old bone,
-/// blood, and the cold blue of magic. A capital is the lit colour and its
-/// small letter the same in shade.
-fn ink(letter: u8) -> Option<[u8; 3]> {
-    Some(match letter {
-        b'S' => [156, 156, 148], // steel
-        b's' => [100, 100, 96],
-        b'i' => [62, 60, 58],  // iron
-        b'W' => [116, 84, 54], // wood
-        b'w' => [78, 57, 38],
-        b'K' => [142, 108, 70], // hide
-        b'L' => [108, 78, 54],  // leather
-        b'l' => [72, 52, 38],
-        b'G' => [172, 140, 80], // brass
-        b'g' => [116, 90, 50],
-        b'B' => [198, 186, 152], // bone
-        b'b' => [138, 124, 92],
-        b'R' => [154, 32, 26], // blood
-        b'r' => [102, 24, 18],
-        b'P' => [190, 98, 82],  // blood, lit: a tongue, a sheen
-        b'M' => [68, 108, 172], // magic
-        b'm' => [44, 64, 108],
-        b'F' => [152, 178, 206], // frost
-        b'T' => [110, 106, 96],  // stone
-        b't' => [70, 68, 62],
-        b'E' => [214, 124, 44], // ember
-        b'e' => [164, 76, 40],
-        b'Y' => [240, 204, 130], // the heart of a flame
-        b'H' => [212, 210, 196], // a sheen, never pure white
-        HOLE => [20, 17, 14],
-        _ => return None,
-    })
-}
-
-/// The runs of one colour along each row of `art`: where a run starts,
-/// how many pixels long it is, and its letter.
-fn runs(art: &Art) -> impl Iterator<Item = (usize, usize, usize, u8)> + '_ {
-    art.iter().enumerate().flat_map(|(y, row)| {
-        let row = row.as_bytes();
-        let mut x = 0;
-        std::iter::from_fn(move || {
-            while x < row.len() && ink(row[x]).is_none() {
-                x += 1;
-            }
-            let start = x;
-            let letter = *row.get(start)?;
-            while x < row.len() && row[x] == letter {
-                x += 1;
-            }
-            Some((start, y, x - start, letter))
-        })
-    })
-}
-
 /// Draws `sigil` with its top-left at (`x`, `y`), `u` screen pixels to
 /// each of its own.
 pub fn draw(ui: &mut Ui, sigil: Sigil, x: f32, y: f32, u: f32, style: Style) {
-    for (gx, gy, len, letter) in runs(sigil.art()) {
-        let color = match style {
-            Style::Full => ink(letter).map(|[r, g, b]| Color::rgb8(r, g, b)),
-            Style::Mono(_) if letter == HOLE => None,
-            Style::Mono(c) => Some(c),
-        };
-        if let Some(color) = color {
-            ui.rect(
-                x + gx as f32 * u,
-                y + gy as f32 * u,
-                len as f32 * u,
-                u,
-                color,
-            );
-        }
-    }
+    pixel_art::draw(ui, sigil.art(), x, y, u, style, &Inks::NONE);
 }
 
 /// The game's mark, for its window's title bar and the taskbar: a torch
@@ -613,7 +542,12 @@ const TORCH: Art = [
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{items::Class, training, traits};
+    use crate::{
+        items::Class,
+        pixel_art::{HOLE, blocks, is_letter},
+        training, traits,
+    };
+    use engine::Color;
 
     #[test]
     fn every_picture_is_sixteen_square_in_known_letters() {
@@ -623,7 +557,7 @@ mod tests {
             for row in art {
                 assert_eq!(row.len(), SIZE, "{row:?}");
                 for &letter in row.as_bytes() {
-                    assert!(letter == b'.' || ink(letter).is_some(), "{row:?}");
+                    assert!(letter == b'.' || is_letter(letter), "{row:?}");
                 }
             }
         }
@@ -660,20 +594,20 @@ mod tests {
     #[test]
     fn a_sigil_is_drawn_inside_its_square_and_a_silhouette_keeps_its_holes() {
         for s in Sigil::ALL {
-            let covered: usize = runs(s.art()).map(|(_, _, len, _)| len).sum();
+            let all = blocks(s.art());
+            let covered: usize = all.iter().map(|b| b.w * b.h).sum();
             assert!(covered >= 24, "{s:?} is too faint to read");
-            for (x, y, len, _) in runs(s.art()) {
-                assert!(len >= 1 && x + len <= SIZE && y < SIZE, "{s:?}");
+            for b in &all {
+                assert!(b.x + b.w <= SIZE && b.y + b.h <= SIZE, "{s:?}");
             }
             let quads = |style| {
                 let mut ui = Ui::new(64, 64);
                 draw(&mut ui, s, 0.0, 0.0, 2.0, style);
                 ui.quad_count()
             };
-            let holes = runs(s.art()).filter(|r| r.3 == HOLE).count();
-            let full = quads(Style::Full);
-            assert_eq!(full, runs(s.art()).count(), "{s:?}");
-            assert_eq!(quads(Style::Mono(Color::WHITE)), full - holes, "{s:?}");
+            let holes = all.iter().filter(|b| b.letter == HOLE).count();
+            assert_eq!(quads(Style::Full), all.len(), "{s:?}");
+            assert_eq!(quads(Style::Mono(Color::WHITE)), all.len() - holes, "{s:?}");
         }
     }
 

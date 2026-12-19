@@ -1255,18 +1255,27 @@ fn info_value(lt: Lettering, value: &str, max_w: f32) -> String {
     lt.fit(&value, max_w)
 }
 
+/// Screen pixels to a grid unit of an info tile's icon, at the design
+/// size: the picture at one screen pixel to each of its own.
+const INFO_ICON_U: f32 = 2.0;
+/// The same for an item in a cell, and for a weapon in the doll's hand:
+/// two and three screen pixels to each of the picture's.
+pub(crate) const CELL_ICON_U: f32 = 4.0;
+const HAND_ICON_U: f32 = 6.0;
+
 /// Experience, health, mana, stamina, armour, damage and currency.
 fn draw_info(ui: &mut Ui, l: &Layout, ch: &Character) {
     let k = l.k();
     let next = ch.xp_for_next_level().max(1);
     for (i, ((icon, label, value), r)) in info_tiles(ch).into_iter().zip(l.info).enumerate() {
         plate(ui, l, r);
+        // The picture as it is, in the middle of the room kept for it.
         icons::draw(
             ui,
             icon,
-            r.x + 8.0 * k,
-            r.y + 6.0 * k,
-            3.0 * k,
+            r.x + 14.0 * k,
+            r.y + 12.0 * k,
+            INFO_ICON_U * k,
             GOLD,
             Style::Full,
         );
@@ -1835,7 +1844,7 @@ fn draw_doll(ui: &mut Ui, l: &Layout, ch: &Character, focus: Option<Slot>) {
     }
 
     // Weapons in the hands, in their own colours.
-    let u = 5.0 * k;
+    let u = HAND_ICON_U * k;
     let size = icons::GRID * u;
     for slot in [Slot::MainHand, Slot::OffHand] {
         if let Some(item) = ch.inventory.equipped(slot) {
@@ -1922,7 +1931,7 @@ pub(crate) fn draw_icon_in(
     accent: Color,
     style: Style,
 ) {
-    let u = 3.0 * l.k();
+    let u = CELL_ICON_U * l.k();
     let size = icons::GRID * u;
     let x = (r.x + (r.w - size) / 2.0).round();
     let y = (r.y + (r.h - size) / 2.0).round();

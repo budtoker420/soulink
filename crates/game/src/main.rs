@@ -25,6 +25,7 @@ mod loot;
 mod map_ui;
 mod menu;
 mod models;
+mod pixel_art;
 mod player;
 mod potions;
 mod preview;

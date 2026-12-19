@@ -569,8 +569,8 @@ pub(crate) fn cost_note(what: &str, price: u64, held: u64) -> (String, Color) {
 
 /// A goods row's height and the step from one to the next, at the design
 /// size.
-const GOODS_ROW: f32 = 44.0;
-const GOODS_PITCH: f32 = 48.0;
+const GOODS_ROW: f32 = 48.0;
+const GOODS_PITCH: f32 = 52.0;
 /// The goods list never gets narrower than this, at the design size: the
 /// pack takes more columns (and fewer rows) on a short window only while
 /// the list keeps this much.
@@ -1400,11 +1400,11 @@ mod tests {
             assert!(l.list.visible() >= 6, "{w}x{h}: {} rows", l.list.visible());
             assert!(l.list.plate.w >= MIN_LIST_W * f.k() - 0.5, "{w}x{h}");
         }
-        // At the design size: the pack as on the inventory screen, nine
+        // At the design size: the pack as on the inventory screen, eight
         // goods on show, and what is worn.
         let l = ShopLayout::new(1280, 720);
         assert_eq!(l.pack_cols, PACK_COLS);
-        assert_eq!(l.list.visible(), 9);
+        assert_eq!(l.list.visible(), 8);
         assert!(l.worn.is_some());
         assert_eq!(ShopLayout::new(2560, 1440).frame.scale, 2);
         assert_eq!(
