@@ -14,10 +14,17 @@ torchlight sit in a deep, brown-black murk. Nothing is pixel-art and nothing
 is glossy.
 
 The reference set is a folder of screenshots from games of that period, kept
-out of the repository in `references/art-direction/`. They set the mood, the
-palette, the level of detail and the craft: how much a texture shows, how a
-character is built and shaded. We match that standard and copy none of their
-characters, places, costumes or assets.
+out of the repository in `references/art-direction/`. Between them they show
+the dungeon's kin (caves, crypts, cellars), a town by day, by night and in
+the rain, open country, rooms people live in, and the period's interface.
+They set the mood, the palette, the level of detail and the craft: how much
+a texture shows, how a character is built and shaded, how a sky, a mist or
+a rug is done with so little. We match that standard and copy none of their
+characters, places, costumes, interface art or assets.
+
+Rules marked **(proposed)** describe things the references show and the
+game does not draw yet. They stand until overruled, as in the spec, and
+say what to aim at when that thing is built.
 
 ## 2. Rules
 
@@ -85,6 +92,40 @@ Base palette (sRGB). Variation around these is expected; they are anchors.
 | Frost | `#6f9fd0` | Magic, mana, moonlight accents |
 | Portal | `#5fd8c0` | A portal's light only: cold, pale sea-green |
 
+Measured across the references, every material (ground, wood, stone,
+leaf, water, cave, crypt) sits within reach of the anchors above. What
+they add is sky, weather and a few lights, **(proposed)** until something
+uses them:
+
+| Name | Hex | Used for |
+|---|---|---|
+| Day sky | `#5469ac` | Overhead on a clear day; it pales to near Frost at the horizon |
+| Haze | `#425289` | Far hills by day, and what daylight distance fades into |
+| Overcast | `#626464` | A sky of flat cloud, and the light under it |
+| Cloud | `#8c96b6` | The lit side of cloud by day |
+| Cloud shade | `#3c496c` | The far side of cloud by day |
+| Night cloud | `#575774` | Cloud near the moon, and the sky low down on a moonlit night |
+| Moon ring | `#6b698c` | The moon's ring where it meets the disc; it fades to the sky a disc and a half out |
+| Mist | `#4f4a45` | Ground mist at its thickest: a warm grey a little above the ground it lies on |
+| Molten | `#b95532` | The glow of molten rock: redder and duller than Ember |
+| Madder | `#4d2a17` | A rug taken as a whole, faded red cloth |
+| Page | `#d4d0cc` | The paper of an open book, on a screen only |
+
+How dark and how dull the references are, as numbers to hold our own
+frames against (brightness on a scale of 0 to 255, with the HUD cropped
+off):
+- A frame averages about 40, with half of it under 37 and only its
+  brightest twentieth over 80 to 95. About a fifth of it is near black
+  (under 16). Mean saturation is about 0.45.
+- By kind of place: outdoors by day about 50, a little cool; under rain
+  about 46; a fire-lit room about 36 and the warmest of all; a cave or
+  crypt about 36; outdoors at night about 28, neither warm nor cool,
+  with its brightest twentieth still over 60.
+- **Light is relative.** The palest plaster in a daylight street measures
+  a dark olive-grey (`#37362a`) and reads as white because the timber
+  beside it is near black. Reach for contrast between neighbours, not for
+  bright paint.
+
 ### 2.4 Light and atmosphere
 - **Darkness is the rule; firelight is the exception.** Fire is amber and
   lights a small pool, a few tiles across, that turns the brown stone gold.
@@ -106,6 +147,23 @@ Base palette (sRGB). Variation around these is expected; they are anchors.
   to dark rather than cutting off, and it is never brighter than an unlit
   wall, so the distance reads as deeper dark, not as a glowing haze.
 - Flames flicker a little. Nothing else pulses or glows without a reason.
+- **(proposed)** A place may have one light that is not fire, and then it
+  owns the place: the red glow of molten rock coming up from the floor of
+  a burning cavern, or a cold blue shaft standing over a thing of power.
+  It is done with paint and geometry, not a post-effect: the surfaces
+  round it are lit in its colour, and the shaft is a see-through column
+  of thin vertical streaks, brightest at its heart. One such light to a
+  place, and fire stays amber beside it.
+- **(proposed)** Mist is not fog. Fog is distance; mist lies on the
+  ground from the knee to the waist, a warm grey ("Mist") only a little
+  lighter than what it lies on, thickest over water and in hollows, thin
+  enough to see the ground through, drifting slowly.
+  A figure wades in it. It belongs to still water, graves and cold
+  nights, not to every place.
+- **(proposed)** Rain is long, thin, pale streaks, sparse and a little
+  aslant, with no splashes. Under it the sky is a flat slate grey, the
+  warm goes out of everything and wet stone shows a little more of its
+  colour, never a shine.
 
 ### 2.5 Creatures and gear
 - Undead are pale, grey-green and stained; bone is tan and old, never white.
@@ -127,6 +185,28 @@ Base palette (sRGB). Variation around these is expected; they are anchors.
   loot do; litter sits in it, lit as the walls are.
 - Cobwebs are cut out, not blended: grey with dust, never white, and seen
   through between the strands.
+- **(proposed)** A cave is rock, not building: no courses and no straight
+  edges, a floor of gravel and trodden earth, the walls leaning in. Dead
+  roots hang through the roof, black and cut out like the cobwebs.
+  Whatever people brought into it (a shelf, a rug, a cask) stands on the
+  bare rock, at odds with it.
+- **(proposed)** A crypt is the opposite, dressed stone built to last and
+  laid out in order: niches round the wall with a stone coffin in each, a
+  carved band running round above them, and a floor inlaid with a pattern
+  centred on the room, pale bands through dark crazy paving. Its torches
+  hang in pairs, either side of what matters.
+- **(proposed)** A room people live in is the warmest and best-lit kind of
+  place: walls of upright planks or of rubble stone, a floor of wide
+  boards worn pale along the grain, low beams. Its furniture is heavy,
+  dark and carved: cupboards on a plinth with iron strap hinges, a box
+  bed, a wing chair in cracked leather, a bookcase whose spines are dull
+  reds and browns with no two standing alike. Its lights are small and
+  near: a candle on a table, a lamp on the wall, a hearth whose fire
+  turns the stones round its mouth gold.
+- **(proposed)** A woven rug is such a room's one rich note: a madder red
+  ground, a pattern of borders and lozenges in bone and soot, laid askew
+  and overlapping the next. It is the reddest thing that is not blood,
+  and is still dulled by dirt and wear.
 
 ### 2.7 Interface
 - The HUD is small and stays out of the way: slim bars in a dark, worked
@@ -134,6 +214,13 @@ Base palette (sRGB). Variation around these is expected; they are anchors.
 - Panels are dark and warm (aged wood, leather, tarnished bronze trim) with
   bone-coloured text. Item rarity is the only strong colour.
 - Labels in the world are small and widely spaced.
+- **(proposed)** A thing the player faces is named in small pale letters
+  floating just over it, and nothing more: no box, no outline, no
+  marker.
+- **(proposed)** Something written (a book, a note, an inscription) opens
+  as the thing itself: an open book filling the screen, pale pages
+  ("Page") in a worn binding of leather and tarnished metal, the text in
+  dark ink in two columns. It is the one screen that is light, not dark.
 - One lettering everywhere, HUD and full screens alike: the built-in pixel
   font, always in capitals, spaced by role. Small labels and notes two
   font pixels apart; numbers and lines of text one apart; titles and
@@ -162,10 +249,16 @@ Base palette (sRGB). Variation around these is expected; they are anchors.
 - The square is cobbled in small mixed field stones, dark and dull so the
   ground does not out-shout what stands on it, with a ring of big setts
   round the well and a gutter running down to a lane of packed earth.
+  **(proposed)** Moss and weeds grow in the joints where nobody walks:
+  along the foot of the houses, round the well and in the corners. The
+  trodden middle is bare.
 - **The sky** is a clear night: "Night" overhead paling to a grey-blue
   horizon, which is what distance fades into here, a scatter of small
   fixed stars, and a pale moon with a bite of shadow out of it. No pure
-  white: the moon is old bone, not a lamp.
+  white: the moon is old bone, not a lamp. **(proposed)** A little thin
+  cloud drifts near the moon and the moon wears its ring (section 2.9),
+  and a black line of far roofs and trees stands along the horizon
+  behind the houses.
 - **Moonlight is the Town's ambient, and it is cool.** This is the one
   exception to "never blue": under the sky, what the fires do not reach
   is a dim blue-grey, fullest on the ground and the roofs, so the fires,
@@ -222,10 +315,45 @@ Base palette (sRGB). Variation around these is expected; they are anchors.
   at once across the dungeon's murk or the Town's moonlit square. It is the one
   light that pulses without being fire; it does so slowly.
 
+### 2.9 Open air **(proposed)**
+The references spend as much time out of doors as under ground. The game
+has one outdoor place, the Town at night; these rules are for the next.
+- **Daylight is still restrained.** No postcard blue and no lawn green.
+  The day sky is a hazy grey-blue, deeper overhead; an overcast one is
+  flat slate with darker bellies; dusk is a rose-brown low down under
+  grey. Under any of them the ground stays olive, ochre and umber.
+- **Cloud is thin and torn**: long combed streaks and ragged banks, pale
+  on the side toward the sun or moon and lost against the sky on the
+  other, never a tidy puff. At night it shows only near the moon. The
+  moon has a soft ring of its own light, a disc and a half wide, painted
+  into the sky.
+- **Distance is layers of flat colour.** Far hills are plain silhouettes
+  the colour of the haze, each layer paler than the one before, and a
+  ridge is topped with a black line of trees cut out against the sky. The
+  world fades into the horizon's colour, as the Town's does.
+- **Trees are a trunk and cards.** A trunk of a few sides, thick and
+  leaning, in dark furrowed bark; leaves as cut-out cards crossed through
+  one another, dense clusters with sky showing between, dark olive in
+  shade and a dull yellow-green where the light catches. A fir is a pole
+  with stacked ragged skirts. Up close they are plainly flat, and that is
+  right for the period.
+- **Ground is painted, plants are cut out.** Grass is a texture, olive
+  with straw in it, not blades; ferns, reeds, tall grass and weeds are
+  cut-out cards standing at its edges and along walls. A path is packed
+  earth that frays into the grass with no edge to it, and where carts go
+  it is two ruts.
+- **Water is dark and still**: an olive-black sheet, hardly see-through,
+  with weed and lily pads lying on it as flat cards and reeds standing at
+  its edge. It takes no mirror image; mist may lie on it (section 2.4).
+- **Things stand in the open as they do in the square**: a statue on a
+  plinth, a banner on a pole above the roofs, a sign hung out over a
+  door, a great tree with a bench under it. Each is a silhouette first.
+
 ## 3. Never
 
 - Blocky, nearest-neighbour pixel texturing in the 3D world.
 - Bright saturated primaries, neon, or clean flat colour.
 - Pure black fog or shadow, or pure white highlights.
 - Bloom, lens flare, glossy reflections or any other modern post-effect.
-- Recognisable characters, places, costumes or assets from an existing game.
+- Recognisable characters, places, costumes, interface art or assets from an
+  existing game.
