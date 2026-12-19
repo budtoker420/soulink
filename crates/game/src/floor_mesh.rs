@@ -64,13 +64,38 @@ const SIDES: [Side; 4] = [
     },
 ];
 
-/// Small per-face brightness jitter so repeated textures look less uniform.
-fn jitter(x: i32, y: i32, salt: u32) -> f32 {
+/// How much darker a wall is where it meets the floor than at its top:
+/// grime and damp gather low down, and the torches sit high.
+const WALL_FOOT: f32 = 0.62;
+/// How much darker a floor corner gets for each wall that meets it: dirt
+/// gathers along the walls and in the corners.
+const FLOOR_EDGE: f32 = 0.09;
+
+fn tile_hash(x: i32, y: i32, salt: u32) -> u32 {
     let mut h = (x as u32).wrapping_mul(0x9e37_79b1) ^ (y as u32).wrapping_mul(0x85eb_ca77) ^ salt;
     h ^= h >> 13;
     h = h.wrapping_mul(0xc2b2_ae3d);
-    h ^= h >> 16;
-    0.88 + 0.17 * ((h & 0xff) as f32 / 255.0)
+    h ^ (h >> 16)
+}
+
+/// Small per-face brightness jitter so repeated textures look less uniform.
+fn jitter(x: i32, y: i32, salt: u32) -> f32 {
+    0.88 + 0.17 * ((tile_hash(x, y, salt) & 0xff) as f32 / 255.0)
+}
+
+/// One of `variants`, picked by tile and salt, so the repeat of one texture
+/// breaks up. The variants fit together on every side.
+fn pick(variants: &[u32], x: i32, y: i32, salt: u32) -> u32 {
+    variants[(tile_hash(x, y, salt) >> 8) as usize % variants.len()]
+}
+
+/// Multiplies the tint of the last quad's vertices by `k`, one factor per
+/// corner in the order they were pushed.
+fn shade_last_quad(mesh: &mut MeshData, k: [f32; 4]) {
+    let n = mesh.vertices.len();
+    for (v, k) in mesh.vertices[n - 4..].iter_mut().zip(k) {
+        v.tint = (Vec3::from(v.tint) * k).to_array();
+    }
 }
 
 /// Adds a vertical quad on the edge `left`..`right` (as seen from the side it
@@ -163,9 +188,29 @@ pub fn build(grid: &impl TileGrid) -> MeshData {
             let (floor_layer, floor_tint) = match tile {
                 Tile::StairsDown => (layer::STAIRS, WHITE),
                 Tile::Door => (layer::DOOR, DOOR_TINT * 0.75),
-                _ => (layer::FLOOR, shade),
+                _ => (pick(&layer::FLOORS, tx, ty, 3), shade),
             };
             push_flat(&mut mesh, fx, fz, 0.0, true, floor_tint, floor_layer);
+            if floor_layer != layer::STAIRS {
+                // Darker towards each corner by the walls that meet there:
+                // the corners go (x0, z1), (x1, z1), (x1, z0), (x0, z0).
+                let corner_shade = |cx: i32, cz: i32| {
+                    let walls = [(cx - 1, cz - 1), (cx, cz - 1), (cx - 1, cz), (cx, cz)]
+                        .iter()
+                        .filter(|&&(x, z)| grid.blocks(x, z))
+                        .count();
+                    1.0 - FLOOR_EDGE * walls as f32
+                };
+                shade_last_quad(
+                    &mut mesh,
+                    [
+                        corner_shade(tx, ty + 1),
+                        corner_shade(tx + 1, ty + 1),
+                        corner_shade(tx + 1, ty),
+                        corner_shade(tx, ty),
+                    ],
+                );
+            }
             if is_door {
                 push_flat(
                     &mut mesh,
@@ -209,7 +254,9 @@ pub fn build(grid: &impl TileGrid) -> MeshData {
                         if grid.tile(nx, ny) == Tile::SecretDoor {
                             tint *= SECRET_TELL;
                         }
-                        push_wall(&mut mesh, left, right, 0.0, WALL_HEIGHT, tint, layer::WALL);
+                        let wall = pick(&layer::WALLS, tx, ty, 10 + i as u32);
+                        push_wall(&mut mesh, left, right, 0.0, WALL_HEIGHT, tint, wall);
+                        shade_last_quad(&mut mesh, [WALL_FOOT, WALL_FOOT, 1.0, 1.0]);
                     }
                 } else if is_door && grid.tile(nx, ny) != Tile::Door {
                     // Lintel above the opening, facing out of the doorway
@@ -242,12 +289,16 @@ mod tests {
             .count()
     }
 
+    fn quads_with_layers(mesh: &MeshData, layers: &[u32]) -> usize {
+        layers.iter().map(|&l| quads_with_layer(mesh, l)).sum()
+    }
+
     #[test]
     fn single_open_tile_is_a_closed_box() {
         let mesh = build(&AsciiGrid::new(&["###", "#.#", "###"]));
         assert_eq!(mesh.quad_count(), 6);
-        assert_eq!(quads_with_layer(&mesh, layer::WALL), 4);
-        assert_eq!(quads_with_layer(&mesh, layer::FLOOR), 1);
+        assert_eq!(quads_with_layers(&mesh, &layer::WALLS), 4);
+        assert_eq!(quads_with_layers(&mesh, &layer::FLOORS), 1);
         assert_eq!(quads_with_layer(&mesh, layer::CEILING), 1);
     }
 
@@ -255,14 +306,14 @@ mod tests {
     fn no_faces_between_open_tiles_or_inside_rock() {
         // Two open tiles side by side: 2 floors, 2 ceilings, 6 walls.
         let mesh = build(&AsciiGrid::new(&["####", "#..#", "####"]));
-        assert_eq!(quads_with_layer(&mesh, layer::WALL), 6);
+        assert_eq!(quads_with_layers(&mesh, &layer::WALLS), 6);
         assert_eq!(mesh.quad_count(), 10);
     }
 
     #[test]
     fn open_tiles_on_the_grid_edge_are_still_walled_in() {
         let mesh = build(&AsciiGrid::new(&["."]));
-        assert_eq!(quads_with_layer(&mesh, layer::WALL), 4);
+        assert_eq!(quads_with_layers(&mesh, &layer::WALLS), 4);
     }
 
     #[test]
@@ -282,7 +333,7 @@ mod tests {
             }
             if p[0].tint != s[0].tint {
                 tinted_faces += 1;
-                assert_eq!(s[0].layer, layer::WALL);
+                assert!(layer::WALLS.contains(&s[0].layer));
                 let expect = Vec3::from(p[0].tint) * SECRET_TELL;
                 assert!((Vec3::from(s[0].tint) - expect).length() < 1e-6);
             }
@@ -304,6 +355,43 @@ mod tests {
             // Winding agrees with the stated normal (front faces are CCW).
             let [a, b, c] = [q[0], q[1], q[2]].map(|v| Vec3::from(v.position));
             assert!((b - a).cross(c - a).normalize().dot(n) > 0.99);
+        }
+    }
+
+    #[test]
+    fn variants_break_up_a_long_wall_and_floor() {
+        let mesh = build(&AsciiGrid::new(&[
+            "##############",
+            "#............#",
+            "#............#",
+            "##############",
+        ]));
+        for set in [layer::WALLS, layer::FLOORS] {
+            for l in set {
+                assert!(quads_with_layer(&mesh, l) > 0, "variant {l} never used");
+            }
+        }
+    }
+
+    #[test]
+    fn walls_darken_towards_the_floor_and_floors_towards_the_walls() {
+        let mesh = build(&AsciiGrid::new(&[
+            "#####", "#...#", "#...#", "#...#", "#####",
+        ]));
+        for q in mesh.vertices.chunks(4) {
+            let luma = |v: &engine::Vertex| Vec3::from(v.tint).element_sum();
+            if layer::WALLS.contains(&q[0].layer) {
+                // Bottom corners first, top corners last.
+                assert!(luma(&q[0]) < luma(&q[3]) && luma(&q[1]) < luma(&q[2]));
+            }
+            if layer::FLOORS.contains(&q[0].layer) {
+                let mid = Vec3::from(q[0].position) + Vec3::from(q[2].position);
+                let is_centre = (mid - Vec3::new(5.0, 0.0, 5.0)).length() < 1e-4;
+                // The middle tile touches no wall; every other tile does.
+                let lightest = q.iter().map(luma).fold(0.0, f32::max);
+                let darkest = q.iter().map(luma).fold(f32::MAX, f32::min);
+                assert_eq!(is_centre, (lightest - darkest).abs() < 1e-6, "{mid}");
+            }
         }
     }
 
