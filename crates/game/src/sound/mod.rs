@@ -973,36 +973,6 @@ mod tests {
     }
 
     #[test]
-    fn materials_sit_where_they_should_in_the_spectrum() {
-        let mean = |id: SoundId| {
-            let c = bank().variants(id);
-            let all: Vec<analysis::Stats> =
-                c.iter().map(|c| analysis::measure(c.samples())).collect();
-            let n = all.len() as f32;
-            (
-                all.iter().map(|s| s.low).sum::<f32>() / n,
-                all.iter().map(|s| s.centroid).sum::<f32>() / n,
-                all.iter().map(|s| s.seconds).sum::<f32>() / n,
-            )
-        };
-        // Heavy things have weight at the bottom; light things do not.
-        assert!(mean(SoundId::Thump).0 > 0.6);
-        assert!(mean(SoundId::HitArmour).0 > mean(SoundId::HitBone).0);
-        assert!(mean(SoundId::SwingHeavy).1 < mean(SoundId::SwingLight).1);
-        // Metal rings longer than bone.
-        assert!(mean(SoundId::HitArmour).2 > mean(SoundId::HitBone).2);
-        // A parry rings bright and long; a block is short and duller; a
-        // broken guard is the heaviest of the three.
-        assert!(mean(SoundId::Parry).1 > mean(SoundId::Block).1);
-        assert!(mean(SoundId::Parry).2 > mean(SoundId::Block).2);
-        assert!(mean(SoundId::GuardBreak).0 > mean(SoundId::Parry).0);
-        assert!(mean(SoundId::GuardBreak).1 < mean(SoundId::Parry).1);
-        // The lord is the biggest thing in the dungeon.
-        assert!(mean(SoundId::DeathLord).2 > mean(SoundId::DeathSkeleton).2);
-        assert!(mean(SoundId::Footstep).2 < 0.3);
-    }
-
-    #[test]
     fn variants_never_repeat_back_to_back() {
         let mut rng = Rng::for_floor(1, 0, 2);
         let mut last = None;

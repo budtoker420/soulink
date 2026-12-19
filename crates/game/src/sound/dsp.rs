@@ -61,6 +61,37 @@ pub fn noise(dice: &mut Dice, n: usize) -> Vec<f32> {
     (0..n).map(|_| dice.white()).collect()
 }
 
+/// `n` samples of pink noise: equal energy in every octave, so far less
+/// hiss than white for the same weight. Peaks stay inside about -1..1.
+/// The stuff of air, cloth and breath.
+pub fn pink(dice: &mut Dice, n: usize) -> Vec<f32> {
+    // Paul Kellet's three-pole approximation: within half a decibel of a
+    // true 3 dB per octave slope across the audible band.
+    let (mut b0, mut b1, mut b2) = (0.0f32, 0.0f32, 0.0f32);
+    (0..n)
+        .map(|_| {
+            let w = dice.white();
+            b0 = 0.99765 * b0 + w * 0.099_046;
+            b1 = 0.963 * b1 + w * 0.296_516_4;
+            b2 = 0.57 * b2 + w * 1.052_691_3;
+            (b0 + b1 + b2 + w * 0.1848) * 0.11
+        })
+        .collect()
+}
+
+/// `n` samples of brown noise: 6 dB per octave down, all rumble and no
+/// hiss. Peaks stay inside about -1..1. The stuff of stone and weight.
+pub fn brown(dice: &mut Dice, n: usize) -> Vec<f32> {
+    let mut y = 0.0f32;
+    (0..n)
+        .map(|_| {
+            // A leaky integrator: the leak keeps it from wandering off.
+            y = 0.997 * y + 0.05 * dice.white();
+            y * 0.5
+        })
+        .collect()
+}
+
 /// A biquad filter (the RBJ cookbook forms). Coefficients can be changed
 /// every sample for sweeps; the state carries over.
 #[derive(Debug, Clone, Default)]
@@ -136,6 +167,31 @@ pub fn band(xs: &[f32], lo: f32, hi: f32) -> Vec<f32> {
         hi,
         0.7,
     )
+}
+
+/// The two stages of a fourth-order Butterworth filter, as biquad Qs.
+const BUTTERWORTH_4: [f32; 2] = [0.541_196, 1.306_563];
+
+/// Runs `xs` through a steep (24 dB per octave) low-pass at `freq` Hz.
+/// The gentle [`filter`] lets a good deal of hiss through above its
+/// cutoff; this does not.
+pub fn lowpass4(xs: &[f32], freq: f32) -> Vec<f32> {
+    BUTTERWORTH_4
+        .iter()
+        .fold(xs.to_vec(), |ys, &q| filter(&ys, Shape::LowPass, freq, q))
+}
+
+/// Runs `xs` through a steep (24 dB per octave) high-pass at `freq` Hz.
+pub fn highpass4(xs: &[f32], freq: f32) -> Vec<f32> {
+    BUTTERWORTH_4
+        .iter()
+        .fold(xs.to_vec(), |ys, &q| filter(&ys, Shape::HighPass, freq, q))
+}
+
+/// Runs `xs` through a band from `lo` to `hi` Hz with steep (24 dB per
+/// octave) edges.
+pub fn band4(xs: &[f32], lo: f32, hi: f32) -> Vec<f32> {
+    lowpass4(&highpass4(xs, lo), hi)
 }
 
 /// Runs `xs` through a filter whose centre moves: `freq(t)` and `q(t)` are
@@ -515,6 +571,42 @@ mod tests {
         assert!(hp(8000.0) > 0.9 && hp(100.0) < 0.05);
         let bp = |f: f32| peak(&filter(&tone(f), Shape::BandPass, 1000.0, 4.0)[4000..]);
         assert!(bp(1000.0) > 0.9 && bp(250.0) < 0.1 && bp(4000.0) < 0.1);
+    }
+
+    #[test]
+    fn coloured_noise_is_darker_than_white_and_stays_in_range() {
+        let n = samples(2.0);
+        let top = |xs: &[f32]| {
+            let all: f32 = xs.iter().map(|x| x * x).sum();
+            let high: f32 = highpass4(xs, 4000.0).iter().map(|x| x * x).sum();
+            high / all
+        };
+        let white = top(&noise(&mut Dice::new(1), n));
+        let p = pink(&mut Dice::new(1), n);
+        let b = brown(&mut Dice::new(1), n);
+        assert!(top(&p) < 0.5 * white, "pink {} white {white}", top(&p));
+        assert!(top(&b) < 0.05 * top(&p), "brown {}", top(&b));
+        for (name, xs) in [("pink", &p), ("brown", &b)] {
+            let worst = peak(xs);
+            assert!(worst < 1.0 && worst > 0.2, "{name}: peak {worst}");
+            let mean = xs.iter().sum::<f32>() / n as f32;
+            assert!(mean.abs() < 0.1, "{name}: mean {mean}");
+        }
+    }
+
+    #[test]
+    fn steep_filters_cut_harder_than_gentle_ones() {
+        let tone = |f: f32| -> Vec<f32> {
+            (0..samples(0.2))
+                .map(|i| (TAU * f * time(i)).sin())
+                .collect()
+        };
+        let lp = |f: f32| peak(&lowpass4(&tone(f), 1000.0)[4000..]);
+        assert!(lp(200.0) > 0.95 && lp(4000.0) < 0.01, "{}", lp(4000.0));
+        let hp = |f: f32| peak(&highpass4(&tone(f), 1000.0)[4000..]);
+        assert!(hp(5000.0) > 0.95 && hp(250.0) < 0.01, "{}", hp(250.0));
+        let bp = |f: f32| peak(&band4(&tone(f), 500.0, 2000.0)[4000..]);
+        assert!(bp(1000.0) > 0.9 && bp(100.0) < 0.01 && bp(10_000.0) < 0.01);
     }
 
     #[test]
