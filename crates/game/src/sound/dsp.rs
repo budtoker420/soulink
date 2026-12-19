@@ -282,16 +282,6 @@ pub fn strike(dice: &mut Dice, width: f32, bright: f32) -> Vec<f32> {
     out
 }
 
-/// A sharp crack: high-passed noise falling away over `tau` seconds,
-/// lasting `seconds` (the 5-20 ms transient on top of every impact).
-pub fn crack(dice: &mut Dice, seconds: f32, tau: f32, low: f32, high: f32) -> Vec<f32> {
-    let n = samples(seconds);
-    let raw: Vec<f32> = (0..n)
-        .map(|i| dice.white() * (-time(i) / tau).exp())
-        .collect();
-    band(&raw, low, high)
-}
-
 /// A sine whose pitch glides from `f0` to `f1` with time constant `glide`,
 /// shaped by `env(t)`. The low end under heavy hits is this, 120 to 45 Hz.
 pub fn glide(seconds: f32, f0: f32, f1: f32, glide: f32, env: impl Fn(f32) -> f32) -> Vec<f32> {
@@ -380,51 +370,6 @@ pub fn pluck(dice: &mut Dice, freq: f32, seconds: f32, bright: f32, t60: f32) ->
         out.push(cur);
     }
     out
-}
-
-/// A bubble: a sine rising in pitch as it decays, the sound of liquid.
-pub fn bubble(freq: f32, seconds: f32, rise: f32, tau: f32) -> Vec<f32> {
-    let mut phase = 0.0f32;
-    (0..samples(seconds))
-        .map(|i| {
-            let t = time(i);
-            let f = freq * (1.0 + rise * t);
-            phase = (phase + TAU * f / SR) % TAU;
-            phase.sin() * ad(t, 0.002, tau)
-        })
-        .collect()
-}
-
-/// Two-operator FM: a carrier at `carrier(t)` Hz modulated at `ratio` times
-/// its frequency with index `index(t)`, shaped by `env(t)`.
-pub fn fm(
-    seconds: f32,
-    carrier: impl Fn(f32) -> f32,
-    ratio: f32,
-    index: impl Fn(f32) -> f32,
-    env: impl Fn(f32) -> f32,
-) -> Vec<f32> {
-    let (mut pc, mut pm) = (0.0f32, 0.0f32);
-    (0..samples(seconds))
-        .map(|i| {
-            let t = time(i);
-            let fc = carrier(t);
-            pm = (pm + TAU * fc * ratio / SR) % TAU;
-            pc = (pc + TAU * fc / SR) % TAU;
-            // Keep the sidebands that matter below the guard band.
-            let room = ((NYQUIST_GUARD - fc) / (fc * ratio).max(1.0)).max(0.0);
-            let idx = index(t).min(room);
-            (pc + idx * pm.sin()).sin() * env(t)
-        })
-        .collect()
-}
-
-/// Soft saturation that leaves small signals alone: adds weight to thumps.
-pub fn saturate(xs: &mut [f32], drive: f32) {
-    let norm = drive.tanh();
-    for x in xs {
-        *x = (*x * drive).tanh() / norm;
-    }
 }
 
 /// Multiplies `xs` by `env(t)`.
@@ -622,14 +567,12 @@ mod tests {
     }
 
     #[test]
-    fn glides_and_fm_stay_finite_and_in_band() {
+    fn glides_stay_finite_and_in_band() {
         let g = glide(0.3, 120.0, 45.0, 0.08, |t| ad(t, 0.002, 0.1));
         assert!(g.iter().all(|x| x.is_finite() && x.abs() <= 1.0));
         let early = energy_at(&g[..samples(0.03)], 115.0);
         let late = energy_at(&g[samples(0.2)..], 47.0);
         assert!(early > 0.0 && late > 0.0);
-        let f = fm(0.2, |_| 15_000.0, 1.4, |_| 50.0, |_| 1.0);
-        assert!(f.iter().all(|x| x.is_finite() && x.abs() <= 1.0));
     }
 
     #[test]

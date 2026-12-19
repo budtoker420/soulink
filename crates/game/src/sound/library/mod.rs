@@ -1,10 +1,10 @@
-//! Every sound in the game, each a recipe rendered from layers: a short
-//! transient crack, a modelled body (struck bone, wood, metal and glass are
-//! banks of decaying modes; strings are plucked; air is swept noise; magic is
-//! FM and moving noise), and a filtered-noise tail. Heavy hits get a sine
-//! falling from about 120 Hz to 45 Hz under them. Each sound has several
-//! variants from different seeds; the dice also nudge pitches, timings and
-//! balances, so no two variants are alike.
+//! Every sound in the game, each a recipe rendered from layers and kept
+//! dark and dry: struck bone, wood and metal are banks of decaying modes;
+//! strings are plucked; air, cloth and stone are pink and brown noise in
+//! steep bands; the living have voices, a pulsed throat through formants.
+//! Nothing hisses: every recipe is cut off steeply well below 8 kHz. Each
+//! sound has several variants from different seeds; the dice also nudge
+//! pitches, timings and balances, so no two variants are alike.
 
 mod combat;
 mod creatures;
