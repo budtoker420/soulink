@@ -83,6 +83,7 @@ Base palette (sRGB). Variation around these is expected; they are anchors.
 | Deep murk | `#15130f` | Fog and the far dark: what distance fades into |
 | Night | `#232b3a` | Magic in shadow, moonlit accents |
 | Frost | `#6f9fd0` | Magic, mana, moonlight accents |
+| Portal | `#5fd8c0` | A portal's light only: cold, pale sea-green |
 
 ### 2.4 Light and atmosphere
 - **Darkness is the rule; firelight is the exception.** Fire is amber and
@@ -138,6 +139,42 @@ Base palette (sRGB). Variation around these is expected; they are anchors.
   headings twice the size and wider still, as the arrival banner. The
   full screens set names and values at twice the labels' size, and an
   attribute's total at three times.
+
+### 2.8 The Town
+- The townsfolk are the only living people in the game, and they must
+  read as people at a glance, by a brazier's light across a yard: warm
+  weathered skin and warm cloth (russet and mustard wool, brown leather, a
+  faded madder red), against the grey flesh and old bone of everything
+  that attacks. They are built and painted to the same standard as the
+  creatures: about a skeleton's height, a face, hands and clothes painted
+  on their skins, darned and patched, worn but cared for.
+- Each is told apart by silhouette first: the merchant a stooped old
+  pedlar under a hood, a great pack and bedroll humped on his back; the
+  trainer a broad, bald, grey-bearded old soldier standing square with
+  his arms folded, mail at his shoulders and a sword at his hip.
+- They are not statues: they breathe, shift their weight now and then,
+  and turn their heads (and look down a little) to a player who comes
+  within a few tiles in front of them. A player behind them is let be.
+- The Town's things are working things, used every day: the merchant's
+  stall (a counter of goods under a striped awning faded by the sun), the
+  trainer's practice dummy (stuffed sacking on a stake, hacked about, a
+  target rubbed on its chest in charcoal), and iron braziers on three
+  legs.
+- The braziers light the Town. Their fire is the wall torch's, bigger:
+  three tongues of flame over a bed of glowing coals, flickering a little
+  quicker and deeper, and their light a shade deeper amber than a torch's,
+  stronger and reaching further. Between them it is still dark.
+- A portal is a ring of old standing stone, runes cut round its face, on
+  a rough plinth: about a tile wide and a little taller than a man. Inside
+  it turns a sheet of light, deep in the middle and wound with brighter
+  arms, a pale rim where it meets the stone. It opens by rising out of the
+  floor and tearing open inside, a slit of light that widens to a disc and
+  flares, then settles to a slow pulse.
+- A portal's light is its own colour, cold pale sea-green ("Portal"), and
+  nothing else in the game uses it: it is far from firelight, from a
+  bolt's blue-white and from every rarity's colour, so a portal is known
+  at once across the dungeon's murk or the Town's firelight. It is the one
+  light that pulses without being fire; it does so slowly.
 
 ## 3. Never
 
