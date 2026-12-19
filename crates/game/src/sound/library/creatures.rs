@@ -1,382 +1,797 @@
 //! The dungeon's creatures noticing, drawing back to strike and dying, and
 //! the player's own body taking a blow and falling.
+//!
+//! The ghoul, the brute, the lord and the player have voices: a glottal
+//! pulse train with an unsteady pitch, through the formants of a throat.
+//! The skeleton has none: it is dry bone knocking. Bodies hit the floor as
+//! weight and soft noise, armour as a few dull plate modes. Nothing here
+//! reaches past about 7 kHz.
+
+use std::f32::consts::PI;
 
 use super::materials::*;
 use crate::sound::dsp::*;
 
+// ----- voices ------------------------------------------------------------------------
+
+/// A throat: what a voice is shaped by.
+#[derive(Debug, Clone, Copy)]
+struct Throat {
+    /// The tract's formants: centre and bandwidth in Hz, and how loud.
+    formants: [(f32, f32, f32); 4],
+    /// Share of each period the folds stand open: low is pressed and
+    /// harsh, high is slack and breathy.
+    open: f32,
+    /// Breath riding on the voice, 0..1.
+    breath: f32,
+    /// Roughness: a subharmonic and an uneven growl, 0..1.
+    rough: f32,
+    /// How unsteady the pitch is, as a fraction.
+    jitter: f32,
+    /// The band kept, in Hz: everything outside is cut steeply.
+    band: (f32, f32),
+}
+
+/// A rotting throat: a dry, cracked moan.
+fn ghoul_throat(d: &mut Dice) -> Throat {
+    Throat {
+        formants: [
+            (d.vary(620.0, 0.06), 90.0, 1.0),
+            (d.vary(1080.0, 0.06), 120.0, 0.9),
+            (d.vary(2450.0, 0.05), 180.0, 0.8),
+            (d.vary(3300.0, 0.05), 260.0, 0.55),
+        ],
+        open: d.range(0.42, 0.52),
+        breath: d.range(0.3, 0.42),
+        rough: d.range(0.45, 0.6),
+        jitter: 0.02,
+        band: (150.0, 4800.0),
+    }
+}
+
+/// A huge chest: a deep growl.
+fn brute_throat(d: &mut Dice) -> Throat {
+    Throat {
+        formants: [
+            (d.vary(500.0, 0.06), 110.0, 1.0),
+            (d.vary(880.0, 0.06), 130.0, 0.6),
+            (d.vary(2050.0, 0.05), 220.0, 0.32),
+            (d.vary(2850.0, 0.05), 320.0, 0.16),
+        ],
+        open: d.range(0.45, 0.55),
+        breath: d.range(0.25, 0.35),
+        rough: d.range(0.65, 0.8),
+        jitter: 0.025,
+        band: (70.0, 3800.0),
+    }
+}
+
+/// The lord's throat, lower and slacker, more breath than voice.
+fn lord_throat(d: &mut Dice) -> Throat {
+    Throat {
+        formants: [
+            (d.vary(430.0, 0.05), 100.0, 1.0),
+            (d.vary(780.0, 0.05), 120.0, 0.55),
+            (d.vary(1850.0, 0.05), 200.0, 0.3),
+            (d.vary(2600.0, 0.05), 300.0, 0.15),
+        ],
+        open: d.range(0.55, 0.65),
+        breath: d.range(0.5, 0.6),
+        rough: d.range(0.55, 0.7),
+        jitter: 0.03,
+        band: (60.0, 3200.0),
+    }
+}
+
+/// The player's own throat: a man's.
+fn man_throat(d: &mut Dice) -> Throat {
+    Throat {
+        formants: [
+            (d.vary(600.0, 0.05), 80.0, 1.0),
+            (d.vary(1150.0, 0.05), 110.0, 0.7),
+            (d.vary(2500.0, 0.04), 170.0, 0.55),
+            (d.vary(3400.0, 0.04), 250.0, 0.35),
+        ],
+        open: d.range(0.45, 0.55),
+        breath: d.range(0.35, 0.45),
+        rough: d.range(0.15, 0.25),
+        jitter: 0.012,
+        band: (110.0, 5000.0),
+    }
+}
+
+/// A point on a voice's line: at `at` seconds it is at `hz`, `loud`
+/// (0..1), `voiced` (0 is all breath, 1 all voice) and `mouth` (scales the
+/// two lowest formants: below 1 closing, above 1 opening wide).
+#[derive(Debug, Clone, Copy)]
+struct Key {
+    at: f32,
+    hz: f32,
+    loud: f32,
+    voiced: f32,
+    mouth: f32,
+}
+
+fn key(at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32) -> Key {
+    Key {
+        at,
+        hz,
+        loud,
+        voiced,
+        mouth,
+    }
+}
+
+/// Where a line is at `t`: its keys eased between.
+fn along(keys: &[Key], t: f32) -> Key {
+    let first = keys[0];
+    if t <= first.at {
+        return first;
+    }
+    for w in keys.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        if t < b.at {
+            let x = (t - a.at) / (b.at - a.at).max(1e-6);
+            let e = 0.5 - 0.5 * (PI * x).cos();
+            let mix = |p: f32, q: f32| p + (q - p) * e;
+            return key(
+                t,
+                mix(a.hz, b.hz),
+                mix(a.loud, b.loud),
+                mix(a.voiced, b.voiced),
+                mix(a.mouth, b.mouth),
+            );
+        }
+    }
+    keys[keys.len() - 1]
+}
+
+/// The air let through the folds over one period, at `phase` (0..1): a
+/// smooth opening, a quicker close, then shut (Rosenberg's pulse). The
+/// sharp close is what makes a voice bright; its slope falls away fast
+/// enough above the voice that nothing aliases.
+fn glottal(phase: f32, open: f32) -> f32 {
+    let rise = open * 0.65;
+    if phase < rise {
+        0.5 - 0.5 * (PI * phase / rise).cos()
+    } else if phase < open {
+        (0.5 * PI * (phase - rise) / (open - rise)).cos()
+    } else {
+        0.0
+    }
+}
+
+/// A voice following `keys` through `throat`: a pulse train with jitter,
+/// shimmer and, as it roughens, every other period shorter and weaker (the
+/// subharmonic of a growl), with breath noise gated by the folds, all run
+/// through the formants side by side. The line's loudness shapes the
+/// source, so the formants ring out on their own.
+fn voice(d: &mut Dice, throat: &Throat, keys: &[Key]) -> Vec<f32> {
+    let seconds = keys[keys.len() - 1].at;
+    let n = samples(seconds);
+    let drift = wander(d, seconds, 0.07);
+    let growl = wander(d, seconds, 0.022);
+    let air = pink(d, n);
+    let mut tract: [Biquad; 4] = Default::default();
+    let mut phase = 0.0f32;
+    let (mut stretch, mut amp, mut odd, mut last) = (1.0f32, 1.0f32, false, 0.0f32);
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        let k = along(keys, time(i));
+        if i % 32 == 0 {
+            for (j, f) in tract.iter_mut().enumerate() {
+                let (hz, bw, _) = throat.formants[j];
+                let hz = if j < 2 { hz * k.mouth } else { hz };
+                f.set(Shape::BandPass, hz, hz / bw);
+            }
+        }
+        let hz = k.hz.max(25.0) * (1.0 + throat.jitter * drift[i]) * stretch;
+        phase += hz / SR;
+        if phase >= 1.0 {
+            phase -= 1.0;
+            odd = !odd;
+            let sub = 0.06 * throat.rough * if odd { 1.0 } else { -1.0 };
+            stretch = 1.0 + throat.jitter * d.range(-1.0, 1.0) + sub;
+            let shimmer = 1.0 + (0.08 + 0.25 * throat.rough) * d.range(-1.0, 1.0);
+            amp = shimmer * if odd { 1.0 - 0.45 * throat.rough } else { 1.0 };
+        }
+        let flow = glottal(phase, throat.open) * amp;
+        // The flow's slope is what radiates from the mouth.
+        let pulse = (flow - last) * SR / (4.0 * hz);
+        last = flow;
+        let rasp = 1.0 + 0.5 * throat.rough * growl[i];
+        let breath = throat.breath * k.voiced + (1.0 - k.voiced);
+        let gate = 1.0 - 0.7 * k.voiced * (1.0 - flow.min(1.0));
+        let x = (pulse * k.voiced * rasp + AIR * air[i] * breath * gate) * k.loud;
+        // Neighbouring formants alternate in sign so they add between
+        // their peaks rather than cancel.
+        let y = tract
+            .iter_mut()
+            .zip(throat.formants)
+            .enumerate()
+            .map(|(j, (f, (_, _, gain)))| {
+                let sign = if j % 2 == 0 { 1.0 } else { -1.0 };
+                sign * gain * f.tick(x)
+            })
+            .sum();
+        out.push(y);
+    }
+    band4(&out, throat.band.0, throat.band.1)
+}
+
+/// How strong breath noise is against the voice's pulses.
+const AIR: f32 = 4.0;
+
+/// The inside of a closed helm: a short echo fed back on itself, which
+/// colours a voice like a pot held to the mouth.
+fn helm(xs: &[f32], ms: f32, feedback: f32) -> Vec<f32> {
+    let delay = samples(ms * 0.001).max(1);
+    let mut out = xs.to_vec();
+    for i in delay..out.len() {
+        out[i] = xs[i] + feedback * out[i - delay];
+    }
+    out
+}
+
+// ----- bodies and bones ----------------------------------------------------------------
+
+/// Dry bone knocking on bone or stone: a bar's modes kept under 6 kHz,
+/// struck softly enough not to fizz, gone in tens of milliseconds.
+fn tick(d: &mut Dice, freq: f32, t60: f32) -> Vec<f32> {
+    let partials: Vec<Partial> = BAR
+        .iter()
+        .enumerate()
+        .filter(|&(_, &r)| freq * r < 6000.0)
+        .map(|(i, &r)| {
+            let k = i as f32;
+            (
+                freq * r * d.vary(1.0, 0.03),
+                t60 * 0.6f32.powf(k) * d.vary(1.0, 0.2),
+                0.5f32.powf(k) * d.vary(1.0, 0.25),
+            )
+        })
+        .collect();
+    let hit = strike(d, 0.0012, 5000.0);
+    modal(&hit, &partials, t60 * 1.4 + 0.01)
+}
+
+/// Armour plate knocked dull: only its lowest modes, short, struck by
+/// something soft (a knee, a body), nothing above `top` Hz. No detuned
+/// pairs, so it never beats or wobbles.
+fn clank(d: &mut Dice, freq: f32, t60: f32, top: f32) -> Vec<f32> {
+    let partials: Vec<Partial> = PLATE
+        .iter()
+        .filter(|&&r| freq * r < 0.9 * top)
+        .map(|&r| {
+            (
+                freq * r * d.vary(1.0, 0.02),
+                t60 * r.powf(-0.8) * d.vary(1.0, 0.2),
+                r.powf(-0.9) * d.range(0.5, 1.0),
+            )
+        })
+        .collect();
+    let hit = strike(d, 0.003, top);
+    lowpass4(&modal(&hit, &partials, t60 * 1.2 + 0.03), top)
+}
+
+/// A body's weight meeting stone: a low thump falling in pitch under a
+/// dull burst of soft noise, the give of flesh, fur or cloth. `soft` is
+/// how high that burst reaches, in Hz, and `give` how loud it is against
+/// the thump.
+fn slump(d: &mut Dice, f0: f32, f1: f32, tau: f32, soft: f32, give: f32) -> Vec<f32> {
+    let f0 = d.vary(f0, 0.06);
+    let f1 = d.vary(f1, 0.05);
+    let mut low = glide(tau * 4.0 + 0.05, f0, f1, tau * 0.6, |t| ad(t, 0.004, tau));
+    let raw = pink(d, low.len());
+    let burst: Vec<f32> = raw
+        .iter()
+        .enumerate()
+        .map(|(i, x)| x * ad(time(i), 0.002, tau * 0.4))
+        .collect();
+    let mut burst = band4(&burst, 70.0, soft);
+    normalize(&mut burst, give);
+    for (x, g) in low.iter_mut().zip(burst) {
+        *x += g;
+    }
+    low
+}
+
+/// A blow landing on a body through leather: a short, muffled slap.
+fn thwack(d: &mut Dice, top: f32) -> Vec<f32> {
+    let raw: Vec<f32> = pink(d, samples(0.06))
+        .iter()
+        .enumerate()
+        .map(|(i, x)| x * ad(time(i), 0.001, 0.012))
+        .collect();
+    band4(&raw, 150.0, top)
+}
+
+/// Pink noise in a fixed band under `env(t)`: fur, cloth or an arm moving.
+fn rustle(d: &mut Dice, seconds: f32, lo: f32, hi: f32, env: impl Fn(f32) -> f32) -> Vec<f32> {
+    let mut out = band4(&pink(d, samples(seconds)), lo, hi);
+    shape(&mut out, env);
+    out
+}
+
+/// The finished mix with its top cut away steeply.
+fn darken(l: &Layers, top: f32) -> Vec<f32> {
+    lowpass4(&l.buf, top)
+}
+
+// ----- enemies noticing the player -----------------------------------------------------
+
 pub(super) fn notice_skeleton(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
+    // The skull turning: a hollow knock.
+    let f = d.vary(320.0, 0.1);
+    l.add(&knock(d, f, 0.07, 0.003, 2200.0), 0.0, 0.45);
     // The jaw chattering.
     let rate = d.vary(16.0, 0.15);
     let clacks = d.int(6, 9);
-    let base = d.vary(950.0, 0.15);
+    let base = d.vary(900.0, 0.15);
     for k in 0..clacks {
         let u = k as f32 / (clacks - 1) as f32;
-        let at = k as f32 / rate * d.vary(1.0, 0.08);
+        let at = 0.02 + k as f32 / rate * d.vary(1.0, 0.08);
         let f = base * d.vary(1.0, 0.08);
-        let click = bone(d, f, 0.035);
-        l.add(&click, at, 0.4 + 0.6 * (std::f32::consts::PI * u).sin());
+        let click = tick(d, f, 0.035);
+        l.add(&click, at, 0.4 + 0.6 * (PI * u).sin());
     }
     // Bones shifting about it.
-    for _ in 0..d.int(4, 8) {
-        let f = d.range(1500.0, 3200.0);
-        let at = d.range(0.1, 0.6);
-        let click = bone(d, f, 0.025);
-        l.add(&click, at, d.range(0.2, 0.4));
+    for _ in 0..d.int(4, 7) {
+        let f = d.range(1300.0, 2600.0);
+        let at = d.range(0.1, 0.5);
+        let click = tick(d, f, 0.025);
+        l.add(&click, at, d.range(0.15, 0.35));
     }
-    let mut c = creak(d, 0.4, 60.0, 25.0, &[(600.0, 12.0), (1400.0, 12.0)]);
-    shape(&mut c, |t| bump(t, 0.0, 0.15, 0.4));
-    l.add(&c, 0.0, 0.25);
-    l.buf
+    darken(&l, 6000.0)
 }
 
 pub(super) fn notice_ghoul(d: &mut Dice) -> Vec<f32> {
-    let seconds = 0.95;
-    let env = |t: f32| {
-        if t < 0.06 {
-            t / 0.06
-        } else if t < 0.45 {
-            1.0
-        } else {
-            (-(t - 0.45) / 0.15).exp()
-        }
+    let throat = ghoul_throat(d);
+    let p = d.vary(1.0, 0.08);
+    let s = d.vary(1.0, 0.05);
+    let k = |at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32| {
+        key(at * s, hz * p, loud, voiced, mouth)
     };
+    // A breath caught, then a moan that swells and sags.
+    let keys = [
+        k(0.0, 100.0, 0.0, 0.0, 0.9),
+        k(0.07, 104.0, 0.35, 0.2, 0.9),
+        k(0.14, 116.0, 0.8, 0.9, 1.0),
+        k(0.38, 128.0, 1.0, 1.0, 1.1),
+        k(0.6, 118.0, 0.85, 0.95, 1.0),
+        k(0.8, 98.0, 0.35, 0.7, 0.9),
+        k(0.93, 88.0, 0.0, 0.5, 0.85),
+    ];
     let mut l = Layers::new();
-    // The hiss, rasping as it moves.
-    let centre = wander(d, seconds, 0.12);
-    let raw = noise(d, samples(seconds));
-    let lo = d.vary(2800.0, 0.1);
-    let mut hiss = sweep(
-        &raw,
-        Shape::BandPass,
-        |t| lo + 700.0 * (1.0 + centre[samples(t).min(centre.len() - 1)]),
-        |_| 2.5,
-    );
-    let texture = wander(d, seconds, 0.03);
-    for (i, x) in hiss.iter_mut().enumerate() {
-        *x *= env(time(i)) * (0.75 + 0.25 * texture[i]);
-    }
-    l.add(&hiss, 0.0, 0.8);
-    // A rasp deeper in the throat: noise pulsed at a low rate.
-    let pulse = d.range(32.0, 42.0);
-    let raw = noise(d, samples(seconds));
-    let mut rasp = filter(&raw, Shape::BandPass, d.vary(900.0, 0.1), 4.0);
-    let upper = filter(&raw, Shape::BandPass, d.vary(1700.0, 0.1), 5.0);
-    for (i, (x, u)) in rasp.iter_mut().zip(upper).enumerate() {
-        let t = time(i);
-        let beat = (0.5 + 0.5 * (std::f32::consts::TAU * pulse * t).sin()).powi(3);
-        *x = (*x + u) * env(t) * beat;
-    }
-    l.add(&rasp, 0.0, 0.35);
-    // Gurgling.
-    for _ in 0..d.int(6, 12) {
-        let b = bubble(
-            d.range(180.0, 520.0),
-            0.08,
-            d.range(2.0, 6.0),
-            d.range(0.015, 0.04),
-        );
-        let at = d.range(0.05, 0.75);
-        l.add(&b, at, d.range(0.35, 0.6));
-    }
-    let mut murk = filter(&noise(d, samples(seconds)), Shape::LowPass, 350.0, 0.8);
-    let swell = wander(d, seconds, 0.05);
-    for (i, x) in murk.iter_mut().enumerate() {
-        *x *= env(time(i)) * (0.5 + 0.5 * swell[i]).max(0.0);
-    }
-    l.add(&murk, 0.0, 0.4);
-    l.buf
+    l.add(&voice(d, &throat, &keys), 0.0, 1.0);
+    darken(&l, 6000.0)
 }
 
 pub(super) fn notice_brute(d: &mut Dice) -> Vec<f32> {
+    let throat = brute_throat(d);
+    let p = d.vary(1.0, 0.08);
+    let s = d.vary(1.0, 0.05);
+    let k = |at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32| {
+        key(at * s, hz * p, loud, voiced, mouth)
+    };
+    // A growl out of the chest, building and falling away.
+    let keys = [
+        k(0.0, 58.0, 0.0, 0.4, 0.9),
+        k(0.15, 62.0, 0.55, 0.85, 0.95),
+        k(0.5, 70.0, 1.0, 1.0, 1.05),
+        k(0.85, 66.0, 0.8, 0.95, 1.0),
+        k(1.18, 54.0, 0.0, 0.6, 0.9),
+    ];
     let mut l = Layers::new();
-    let f = d.vary(240.0, 0.08);
-    l.add(&metal(d, f, 0.7, 1.0, 0.003), 0.0, 0.9);
-    let n = d.int(14, 24);
-    let chain = jingle(d, n, 0.05, 0.6, 1.0);
-    l.add(&chain, 0.0, 0.55);
-    // A groan of strained iron: slow stick-slip through plate modes.
-    let base = d.vary(150.0, 0.06);
-    let res: Vec<(f32, f32)> = PLATE[..4].iter().map(|&r| (base * r, 25.0)).collect();
-    let mut groan = creak(d, 1.3, 18.0, 12.0, &res);
-    shape(&mut groan, |t| bump(t, 0.1, 0.5, 1.3));
-    l.add(&groan, 0.0, 0.5);
-    let sub = glide(1.4, 55.0, 48.0, 0.5, |t| bump(t, 0.0, 0.35, 1.3));
-    l.add(&sub, 0.0, 0.2);
-    l.buf
+    l.add(&voice(d, &throat, &keys), 0.05, 1.0);
+    // Its plate shifting as it turns.
+    let f = d.vary(210.0, 0.08);
+    l.add(&clank(d, f, 0.35, 2200.0), 0.0, 0.3);
+    darken(&l, 5000.0)
 }
 
 pub(super) fn notice_lord(d: &mut Dice) -> Vec<f32> {
+    let throat = lord_throat(d);
+    let p = d.vary(1.0, 0.06);
+    let k =
+        |at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32| key(at, hz * p, loud, voiced, mouth);
+    // A long breath drawn in the helm, then a low voice out of it.
+    let keys = [
+        k(0.0, 44.0, 0.0, 0.0, 0.9),
+        k(0.35, 44.0, 0.3, 0.0, 0.9),
+        k(0.6, 44.0, 0.15, 0.3, 0.9),
+        k(0.95, 50.0, 1.0, 1.0, 1.0),
+        k(1.6, 48.0, 0.85, 0.9, 1.05),
+        k(2.15, 42.0, 0.35, 0.6, 0.95),
+        k(2.45, 38.0, 0.0, 0.3, 0.9),
+    ];
+    let inside = helm(&voice(d, &throat, &keys), d.range(1.1, 1.5), 0.45);
     let mut l = Layers::new();
+    l.add(&inside, 0.1, 1.0);
+    // The iron of it moving: a heavy step and the plate on it.
+    l.add(&slump(d, 75.0, 40.0, 0.12, 500.0, 0.6), 0.0, 0.45);
     let f = d.vary(150.0, 0.05);
-    l.add(&bell(d, f, 2.6), 0.0, 1.0);
-    // The clang of the strike, high over the toll.
-    l.add(&metal(d, f * 3.1, 0.5, 0.9, 0.002), 0.0, 0.6);
-    let drone = glide(2.8, 41.0, 41.0, 1.0, |t| bump(t, 0.0, 0.6, 2.8));
-    let fifth = glide(2.8, 61.5, 61.5, 1.0, |t| bump(t, 0.0, 0.8, 2.8));
-    l.add(&drone, 0.0, 0.15).add(&fifth, 0.0, 0.07);
-    let n = d.int(10, 16);
-    let chain = jingle(d, n, 0.2, 1.0, 1.0);
-    l.add(&chain, 0.0, 0.25);
-    let base = d.vary(120.0, 0.06);
-    let res: Vec<(f32, f32)> = PLATE[..4].iter().map(|&r| (base * r, 25.0)).collect();
-    let mut scrape = creak(d, 1.6, 14.0, 9.0, &res);
-    shape(&mut scrape, |t| bump(t, 0.2, 0.8, 1.6));
-    l.add(&scrape, 0.0, 0.2);
-    l.buf
+    l.add(&clank(d, f, 0.7, 2000.0), 0.0, 0.4);
+    darken(&l, 4500.0)
 }
 
-// ----- enemies drawing back to strike ----------------------------------------------
+// ----- enemies drawing back to strike --------------------------------------------------
 
 pub(super) fn tell_skeleton(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
+    // The arm drawn back through the air.
+    let arm = rustle(d, 0.45, 350.0, 1600.0, |t| bump(t, 0.03, 0.36, 0.45));
+    l.add(&arm, 0.0, 0.35);
+    // The joints clicking as they turn, quicker and harder toward the end.
     let base = d.vary(1000.0, 0.12);
-    let snap = d.range(0.05, 0.07);
-    for k in 0..d.int(2, 3) {
-        let f = base * d.vary(1.0, 0.06);
-        let click = bone(d, f, 0.03);
-        l.add(&click, k as f32 * snap, 0.8);
+    let n = d.int(4, 6);
+    for k in 0..n {
+        let u = (k as f32 + d.range(0.0, 0.4)) / n as f32;
+        let at = 0.04 + 0.32 * u.sqrt();
+        let f = base * d.vary(1.0, 0.1);
+        let click = tick(d, f, 0.03);
+        l.add(&click, at, 0.3 + 0.5 * u);
     }
-    let mut c = creak(
-        d,
-        0.42,
-        40.0,
-        80.0,
-        &[(700.0, 10.0), (1600.0, 12.0), (2800.0, 12.0)],
-    );
-    shape(&mut c, |t| bump(t, 0.02, 0.25, 0.42));
-    l.add(&c, 0.0, 0.5);
-    let raw = noise(d, samples(0.45));
-    let mut draw = sweep(
-        &raw,
-        Shape::BandPass,
-        |t| 300.0 + 900.0 * (t / 0.45),
-        |_| 1.2,
-    );
-    shape(&mut draw, |t| bump(t, 0.05, 0.3, 0.45));
-    l.add(&draw, 0.0, 0.3);
-    l.buf
+    // The shoulder locking.
+    let snap = d.range(0.36, 0.39);
+    for k in 0..2 {
+        let f = base * d.vary(1.3, 0.06);
+        let click = tick(d, f, 0.03);
+        l.add(&click, snap + k as f32 * d.range(0.012, 0.02), 0.85);
+    }
+    darken(&l, 6000.0)
 }
 
 pub(super) fn tell_ghoul(d: &mut Dice) -> Vec<f32> {
+    let throat = ghoul_throat(d);
+    let p = d.vary(1.0, 0.08);
+    let k =
+        |at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32| key(at, hz * p, loud, voiced, mouth);
+    // A breath snatched in, then a snarl rising to the lunge.
+    let keys = [
+        k(0.0, 98.0, 0.0, 0.0, 1.0),
+        k(0.06, 100.0, 0.25, 0.1, 1.0),
+        k(0.13, 108.0, 0.45, 0.7, 1.1),
+        k(0.25, 138.0, 1.0, 1.0, 1.2),
+        k(0.3, 132.0, 0.0, 0.9, 1.15),
+    ];
     let mut l = Layers::new();
-    let raw = noise(d, samples(0.32));
-    let lo = d.vary(1500.0, 0.1);
-    let mut hiss = sweep(&raw, Shape::BandPass, |t| lo + 2500.0 * (t / 0.32), |_| 2.0);
-    shape(&mut hiss, |t| bump(t, 0.0, 0.22, 0.32));
-    l.add(&hiss, 0.0, 0.8);
-    for _ in 0..2 {
-        let b = bubble(d.range(800.0, 1100.0), 0.04, 3.0, 0.01);
-        let at = d.range(0.0, 0.1);
-        l.add(&b, at, 0.3);
-    }
-    l.buf
+    l.add(&voice(d, &throat, &keys), 0.0, 1.0);
+    darken(&l, 6000.0)
 }
 
 pub(super) fn tell_heavy(d: &mut Dice) -> Vec<f32> {
+    let throat = brute_throat(d);
+    let p = d.vary(1.0, 0.06);
+    let k =
+        |at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32| key(at, hz * p, loud, voiced, mouth);
+    // A breath hauled in, then the strain of lifting, to a peak.
+    let keys = [
+        k(0.0, 72.0, 0.0, 0.0, 0.9),
+        k(0.22, 72.0, 0.35, 0.0, 0.9),
+        k(0.32, 74.0, 0.3, 0.6, 0.95),
+        k(0.6, 84.0, 0.85, 1.0, 1.0),
+        k(0.68, 88.0, 1.0, 1.0, 1.05),
+        k(0.74, 86.0, 0.0, 0.9, 1.0),
+    ];
     let mut l = Layers::new();
-    let base = d.vary(260.0, 0.08);
-    let res: Vec<(f32, f32)> = PLATE[..5].iter().map(|&r| (base * r, 20.0)).collect();
-    let mut c = creak(d, 0.7, 25.0, 60.0, &res);
-    shape(&mut c, |t| bump(t, 0.0, 0.4, 0.7));
-    l.add(&c, 0.0, 0.6);
-    let raw = noise(d, samples(0.75));
-    let mut draw = sweep(
-        &raw,
-        Shape::BandPass,
-        |t| 150.0 + 550.0 * (t / 0.75),
-        |_| 1.0,
-    );
-    shape(&mut draw, |t| bump(t, 0.1, 0.55, 0.75));
-    l.add(&draw, 0.0, 0.6);
-    let n = d.int(4, 7);
-    let chain = jingle(d, n, 0.0, 0.5, 1.0);
-    l.add(&chain, 0.0, 0.25);
-    l.buf
+    l.add(&voice(d, &throat, &keys), 0.0, 1.0);
+    // Fur and straps drawn tight.
+    let draw = rustle(d, 0.74, 250.0, 1400.0, |t| bump(t, 0.1, 0.62, 0.74));
+    l.add(&draw, 0.0, 0.2);
+    // The plate settling on the shoulder as the arm comes up.
+    let f = d.vary(260.0, 0.08);
+    let at = d.range(0.5, 0.58);
+    l.add(&clank(d, f, 0.2, 2400.0), at, 0.2);
+    darken(&l, 5000.0)
 }
 
-// ----- enemies dying ----------------------------------------------------------------
+// ----- enemies dying -------------------------------------------------------------------
 
 pub(super) fn death_skeleton(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
-    let f = d.vary(260.0, 0.1);
-    l.add(&knock(d, f, 0.1, 0.003, 2500.0), 0.05, 0.7);
+    // The skull knocked loose.
+    let f = d.vary(280.0, 0.1);
+    l.add(&knock(d, f, 0.09, 0.003, 2400.0), 0.03, 0.45);
     // The frame coming apart: dense at first, thinning as it settles.
-    for _ in 0..d.int(14, 24) {
+    for _ in 0..d.int(22, 30) {
         let u: f32 = d.range(0.0, 1.0);
-        let at = 0.05 + 0.9 * u.powf(1.7);
-        let f = d.range(600.0, 2600.0);
+        let at = 0.03 + 0.95 * u.powf(1.8);
+        let f = d.range(700.0, 3200.0);
         let t60 = d.range(0.025, 0.06);
-        let click = bone(d, f, t60);
-        l.add(&click, at, d.range(0.2, 0.8) * (1.0 - 0.5 * at));
+        let click = tick(d, f, t60);
+        l.add(&click, at, d.range(0.25, 0.75) * (1.0 - 0.55 * at));
     }
-    // The pelvis or the ribcage hitting the floor.
-    let at = d.range(0.3, 0.4);
-    let f = d.vary(180.0, 0.1);
-    l.add(&knock(d, f, 0.12, 0.004, 2000.0), at, 0.6);
-    l.add(&thud(d, 110.0, 55.0, 0.06), at, 0.35);
-    for _ in 0..d.int(3, 4) {
-        let f = d.range(1800.0, 3000.0);
-        let at = d.range(0.9, 1.1);
-        let click = bone(d, f, 0.02);
-        l.add(&click, at, 0.15);
+    // The pelvis and the ribcage hitting the floor.
+    let at = d.range(0.28, 0.38);
+    let f = d.vary(190.0, 0.1);
+    l.add(&knock(d, f, 0.1, 0.004, 1800.0), at, 0.5);
+    l.add(&slump(d, 120.0, 60.0, 0.04, 900.0, 0.8), at, 0.3);
+    let f = d.vary(240.0, 0.1);
+    l.add(
+        &knock(d, f, 0.08, 0.004, 1800.0),
+        at + d.range(0.1, 0.2),
+        0.3,
+    );
+    // The last small bones settling.
+    for _ in 0..d.int(3, 5) {
+        let f = d.range(1400.0, 2800.0);
+        let at = d.range(0.95, 1.25);
+        let click = tick(d, f, 0.02);
+        l.add(&click, at, d.range(0.08, 0.16));
     }
-    l.buf
+    darken(&l, 6500.0)
 }
 
 pub(super) fn death_ghoul(d: &mut Dice) -> Vec<f32> {
+    let throat = ghoul_throat(d);
+    let p = d.vary(1.0, 0.08);
+    let k =
+        |at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32| key(at, hz * p, loud, voiced, mouth);
+    // The last moan, sinking and running out of breath.
+    let keys = [
+        k(0.0, 124.0, 0.0, 0.8, 1.05),
+        k(0.05, 130.0, 1.0, 1.0, 1.1),
+        k(0.25, 114.0, 0.85, 0.95, 1.0),
+        k(0.5, 92.0, 0.5, 0.8, 0.9),
+        k(0.75, 70.0, 0.2, 0.5, 0.8),
+        k(0.95, 58.0, 0.0, 0.3, 0.8),
+    ];
     let mut l = Layers::new();
-    let raw = noise(d, samples(1.0));
-    let mut out = sweep(
-        &raw,
-        Shape::BandPass,
-        |t| 350.0 + 850.0 * (-t / 0.4).exp(),
-        |_| 3.0,
-    );
-    let wet = wander(d, 1.0, 0.02);
-    for (i, x) in out.iter_mut().enumerate() {
-        *x *= ad(time(i), 0.03, 0.35) * (0.6 + 0.4 * wet[i]);
-    }
-    l.add(&out, 0.0, 0.6);
-    for _ in 0..d.int(8, 14) {
-        let b = bubble(
-            d.range(150.0, 450.0),
-            0.1,
-            d.range(1.0, 4.0),
-            d.range(0.02, 0.05),
-        );
-        let at = d.range(0.0, 0.7);
-        l.add(&b, at, d.range(0.25, 0.45));
-    }
-    let fall = d.vary(0.38, 0.15);
-    l.add(&thud(d, 110.0, 48.0, 0.09), fall, 0.6);
-    l.add(&crack(d, 0.008, 0.002, 500.0, 5000.0), fall, 0.4);
-    let raw = noise(d, samples(0.2));
-    let mut splat = sweep(
-        &raw,
-        Shape::BandPass,
-        |t| 300.0 + 900.0 * (-t / 0.04).exp(),
-        |_| 4.0,
-    );
-    shape(&mut splat, |t| ad(t, 0.003, 0.05));
-    l.add(&splat, fall + 0.01, 0.3);
-    l.buf
+    l.add(&voice(d, &throat, &keys), 0.0, 0.85);
+    // The body going down, then a limb after it.
+    let fall = d.range(0.5, 0.62);
+    l.add(&slump(d, 110.0, 50.0, 0.08, 1200.0, 1.0), fall, 0.55);
+    let limb = fall + d.range(0.14, 0.24);
+    l.add(&slump(d, 140.0, 70.0, 0.04, 1400.0, 1.0), limb, 0.25);
+    darken(&l, 6000.0)
 }
 
 pub(super) fn death_brute(d: &mut Dice) -> Vec<f32> {
+    let throat = brute_throat(d);
+    let p = d.vary(1.0, 0.07);
+    let k =
+        |at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32| key(at, hz * p, loud, voiced, mouth);
+    // The last growl, dropping away.
+    let keys = [
+        k(0.0, 70.0, 0.0, 0.8, 1.0),
+        k(0.05, 74.0, 1.0, 1.0, 1.05),
+        k(0.3, 62.0, 0.8, 0.9, 1.0),
+        k(0.55, 50.0, 0.4, 0.7, 0.9),
+        k(0.8, 42.0, 0.0, 0.4, 0.85),
+    ];
     let mut l = Layers::new();
-    let mut at = 0.0;
-    let mut gain = 1.0;
-    for _ in 0..d.int(3, 4) {
-        let f = d.range(300.0, 600.0);
-        let t60 = d.range(0.4, 0.9);
-        let plate = metal(d, f, t60, 1.1, 0.002);
-        l.add(&plate, at, gain);
-        at += d.range(0.07, 0.18);
-        gain *= 0.72;
-    }
-    l.add(&thud(d, 95.0, 35.0, 0.2), 0.15, 0.6);
-    let n = d.int(16, 26);
-    let chain = jingle(d, n, 0.0, 0.9, 1.0);
-    l.add(&chain, 0.0, 0.35);
-    let rumble = breath(d, 1.4, 30.0, 180.0, |t| ad(t, 0.01, 0.35));
-    l.add(&rumble, 0.1, 0.2);
-    // The helmet rolling to a stop.
-    let f = d.vary(380.0, 0.1);
-    let mut wobble = metal(d, f, 0.5, 1.5, 0.002);
-    let rate = d.range(6.0, 9.0);
-    shape(&mut wobble, |t| {
-        0.6 + 0.4 * (std::f32::consts::TAU * rate * t).sin()
-    });
-    let at = d.range(0.9, 1.3);
-    l.add(&wobble, at, 0.25);
-    l.buf
+    l.add(&voice(d, &throat, &keys), 0.0, 0.8);
+    // All that weight hitting the floor, the plate under it.
+    let fall = d.range(0.45, 0.55);
+    l.add(&slump(d, 80.0, 38.0, 0.15, 900.0, 0.9), fall, 0.75);
+    let f = d.vary(200.0, 0.08);
+    l.add(&clank(d, f, 0.35, 2000.0), fall + 0.005, 0.4);
+    // It settles: the plate knocks once more, an arm drops.
+    let f = d.vary(260.0, 0.1);
+    l.add(&clank(d, f, 0.2, 2000.0), fall + d.range(0.12, 0.2), 0.15);
+    l.add(
+        &slump(d, 110.0, 55.0, 0.05, 900.0, 0.9),
+        fall + d.range(0.25, 0.35),
+        0.3,
+    );
+    // The air going out of it.
+    let out = [
+        key(0.0, 45.0, 0.0, 0.1, 0.85),
+        key(0.15, 45.0, 0.3, 0.1, 0.85),
+        key(0.7, 40.0, 0.0, 0.0, 0.8),
+    ];
+    l.add(&voice(d, &throat, &out), fall + 0.3, 0.2);
+    darken(&l, 5000.0)
 }
 
 pub(super) fn death_lord(d: &mut Dice) -> Vec<f32> {
+    let throat = lord_throat(d);
+    let p = d.vary(1.0, 0.05);
+    let k =
+        |at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32| key(at, hz * p, loud, voiced, mouth);
+    // A last breath in the helm, sinking.
+    let keys = [
+        k(0.0, 52.0, 0.0, 0.6, 1.0),
+        k(0.06, 50.0, 1.0, 1.0, 1.05),
+        k(0.5, 44.0, 0.7, 0.8, 1.0),
+        k(0.9, 38.0, 0.3, 0.5, 0.9),
+        k(1.2, 34.0, 0.0, 0.2, 0.85),
+    ];
+    let ring = d.range(1.1, 1.5);
     let mut l = Layers::new();
-    let f = d.vary(120.0, 0.05);
-    l.add(&bell(d, f, 3.2), 0.0, 0.8);
-    l.add(&metal(d, f * 3.6, 0.6, 0.9, 0.002), 0.0, 0.6);
-    l.add(&thud(d, 85.0, 28.0, 0.4), 0.0, 0.55);
-    let mut at = 0.1;
-    for _ in 0..3 {
-        let f = d.range(200.0, 360.0);
-        let t60 = d.range(0.5, 0.9);
-        let plate = metal(d, f, t60, 1.0, 0.002);
-        l.add(&plate, at, 0.75);
-        at += d.range(0.1, 0.25);
-    }
-    let rumble = breath(d, 3.0, 25.0, 140.0, |t| ad(t, 0.02, 0.9));
-    l.add(&rumble, 0.0, 0.2);
-    let raw = noise(d, samples(2.6));
-    let mut leaving = sweep(
-        &raw,
-        Shape::BandPass,
-        |t| 200.0 + 1800.0 * (-t / 0.8).exp(),
-        |_| 2.0,
-    );
-    shape(&mut leaving, |t| bump(t, 0.0, 0.5, 2.6));
-    l.add(&leaving, 0.2, 0.2);
-    l.buf
+    l.add(&helm(&voice(d, &throat, &keys), ring, 0.45), 0.0, 0.8);
+    // The knees giving.
+    let knees = d.range(0.5, 0.65);
+    l.add(&slump(d, 90.0, 40.0, 0.1, 700.0, 0.8), knees, 0.6);
+    let f = d.vary(170.0, 0.06);
+    l.add(&clank(d, f, 0.45, 1900.0), knees + 0.005, 0.4);
+    // The whole weight of iron coming down.
+    let body = knees + d.range(0.35, 0.45);
+    l.add(&slump(d, 75.0, 32.0, 0.22, 700.0, 0.8), body, 0.85);
+    let f = d.vary(130.0, 0.06);
+    l.add(&clank(d, f, 0.6, 1800.0), body + 0.005, 0.5);
+    let f = d.vary(310.0, 0.08);
+    l.add(&clank(d, f, 0.3, 2400.0), body + 0.02, 0.2);
+    // The helm knocking twice on the stone and lying still.
+    let f = d.vary(380.0, 0.08);
+    let at = body + d.range(0.28, 0.4);
+    l.add(&clank(d, f, 0.25, 2500.0), at, 0.16);
+    let f = f * d.vary(1.0, 0.03);
+    l.add(&clank(d, f, 0.2, 2500.0), at + d.range(0.12, 0.18), 0.08);
+    // What breath was left, going out inside it.
+    let out = [
+        key(0.0, 36.0, 0.0, 0.05, 0.85),
+        key(0.3, 36.0, 0.35, 0.05, 0.85),
+        key(1.1, 32.0, 0.0, 0.0, 0.8),
+    ];
+    l.add(&helm(&voice(d, &throat, &out), ring, 0.45), body + 0.2, 0.2);
+    darken(&l, 4500.0)
 }
 
-// ----- the player ---------------------------------------------------------------------
+// ----- the player ----------------------------------------------------------------------
 
 pub(super) fn player_hurt(d: &mut Dice) -> Vec<f32> {
+    let throat = man_throat(d);
+    let p = d.vary(1.0, 0.06);
+    let k =
+        |at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32| key(at, hz * p, loud, voiced, mouth);
     let mut l = Layers::new();
-    l.add(&crack(d, 0.007, 0.0015, 400.0, 4500.0), 0.0, 0.8);
-    l.add(&thud(d, 150.0, 58.0, 0.05), 0.0, 0.8);
-    // The wind knocked out: a short, sharp breath.
-    let gasp = breath(d, 0.3, 500.0, 3000.0, |t| ad(t, 0.008, 0.09));
-    l.add(&gasp, 0.015, 0.6);
-    // The thwack of the blow on leather and body.
-    let thwack = breath(d, 0.06, 200.0, 1200.0, |t| ad(t, 0.001, 0.025));
-    l.add(&thwack, 0.0, 0.6);
-    let gear = breath(d, 0.08, 1000.0, 5000.0, |t| ad(t, 0.001, 0.02));
-    l.add(&gear, 0.0, 0.2);
-    l.buf
+    // The blow on leather and body.
+    l.add(&slump(d, 150.0, 70.0, 0.04, 900.0, 0.8), 0.0, 0.6);
+    l.add(&thwack(d, 1800.0), 0.0, 0.4);
+    // The wind knocked out: a short grunt.
+    let keys = [
+        k(0.0, 138.0, 0.0, 0.6, 1.0),
+        k(0.025, 145.0, 1.0, 0.9, 1.05),
+        k(0.09, 132.0, 0.7, 0.8, 1.0),
+        k(0.18, 116.0, 0.2, 0.5, 0.9),
+        k(0.24, 108.0, 0.0, 0.3, 0.85),
+    ];
+    l.add(&voice(d, &throat, &keys), 0.015, 0.7);
+    darken(&l, 5500.0)
 }
 
 pub(super) fn player_death(d: &mut Dice) -> Vec<f32> {
+    let throat = man_throat(d);
+    let p = d.vary(1.0, 0.05);
+    let k =
+        |at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32| key(at, hz * p, loud, voiced, mouth);
     let mut l = Layers::new();
-    l.add(&thud(d, 110.0, 40.0, 0.12), 0.0, 1.0);
-    l.add(&crack(d, 0.008, 0.002, 500.0, 5000.0), 0.0, 0.5);
-    // Falling to the floor.
-    let fall = d.vary(0.45, 0.1);
-    l.add(&thud(d, 90.0, 40.0, 0.09), fall, 0.7);
-    let rustle = breath(d, 0.25, 600.0, 4000.0, |t| ad(t, 0.005, 0.05));
-    l.add(&rustle, fall - 0.02, 0.45);
-    let n = d.int(4, 7);
-    let gear = jingle(d, n, fall, fall + 0.15, 1.0);
-    l.add(&gear, 0.0, 0.35);
-    // The last breath out.
-    let raw = noise(d, samples(1.8));
-    let mut last = sweep(
-        &raw,
-        Shape::LowPass,
-        |t| 300.0 + 1500.0 * (-t / 0.5).exp(),
-        |_| 0.7,
-    );
-    shape(&mut last, |t| bump(t, 0.0, 0.2, 1.6));
-    l.add(&last, 0.6, 0.6);
-    // A heart, slowing.
-    let beats = [(1.0, 0.6), (1.75, 0.45), (2.65, 0.3)];
-    for (at, gain) in beats {
-        let at = d.vary(at, 0.03);
-        l.add(&thud(d, 62.0, 40.0, 0.04), at, gain);
-        l.add(&thud(d, 58.0, 38.0, 0.035), at + 0.16, gain * 0.6);
-    }
-    l.buf
+    // The blow that does it.
+    l.add(&slump(d, 120.0, 45.0, 0.1, 800.0, 0.8), 0.0, 0.9);
+    l.add(&thwack(d, 1500.0), 0.0, 0.45);
+    // A groan, falling.
+    let keys = [
+        k(0.0, 128.0, 0.0, 0.7, 1.0),
+        k(0.04, 134.0, 1.0, 1.0, 1.05),
+        k(0.3, 118.0, 0.75, 0.9, 1.0),
+        k(0.6, 98.0, 0.35, 0.7, 0.9),
+        k(0.8, 86.0, 0.0, 0.4, 0.85),
+    ];
+    l.add(&voice(d, &throat, &keys), 0.02, 0.6);
+    // Falling to the floor, gear and all.
+    let fall = d.range(0.55, 0.7);
+    l.add(&slump(d, 95.0, 40.0, 0.1, 900.0, 0.9), fall, 0.7);
+    let gear = rustle(d, 0.2, 300.0, 2000.0, |t| ad(t, 0.004, 0.05));
+    l.add(&gear, fall - 0.01, 0.2);
+    let f = d.vary(520.0, 0.1);
+    l.add(&clank(d, f, 0.12, 3000.0), fall + d.range(0.0, 0.03), 0.12);
+    // The last breath going out.
+    let out = [
+        key(0.0, 90.0, 0.0, 0.05, 0.85),
+        key(0.25, 88.0, 0.45, 0.08, 0.85),
+        key(1.0, 80.0, 0.0, 0.0, 0.8),
+    ];
+    l.add(&voice(d, &throat, &out), fall + 0.35, 0.25);
+    darken(&l, 5500.0)
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::{SoundId, mean};
+    use crate::sound::dsp::{SR, highpass4};
+
+    const CREATURES: [SoundId; 13] = [
+        SoundId::NoticeSkeleton,
+        SoundId::NoticeGhoul,
+        SoundId::NoticeBrute,
+        SoundId::NoticeLord,
+        SoundId::TellSkeleton,
+        SoundId::TellGhoul,
+        SoundId::TellHeavy,
+        SoundId::DeathSkeleton,
+        SoundId::DeathGhoul,
+        SoundId::DeathBrute,
+        SoundId::DeathLord,
+        SoundId::PlayerHurt,
+        SoundId::PlayerDeath,
+    ];
+
+    /// The strongest repeat of `xs` at a period between 2.5 and 25 ms (a
+    /// voice from 40 to 400 Hz), against its own energy: near 1 for a held
+    /// note, near 0 for noise.
+    fn periodicity(xs: &[f32]) -> f32 {
+        let energy: f32 = xs.iter().map(|x| x * x).sum();
+        let lo = (SR / 400.0) as usize;
+        let hi = (SR / 40.0) as usize;
+        (lo..hi)
+            .map(|lag| {
+                let c: f32 = xs[..xs.len() - lag]
+                    .iter()
+                    .zip(&xs[lag..])
+                    .map(|(a, b)| a * b)
+                    .sum();
+                c / energy
+            })
+            .fold(0.0, f32::max)
+    }
+
+    /// The loudest `seconds` of `xs`.
+    fn loudest(xs: &[f32], seconds: f32) -> &[f32] {
+        let n = (seconds * SR) as usize;
+        let step = n / 4;
+        let mut best = (0, 0.0f32);
+        let mut at = 0;
+        while at + n <= xs.len() {
+            let e: f32 = xs[at..at + n].iter().map(|x| x * x).sum();
+            if e > best.1 {
+                best = (at, e);
+            }
+            at += step;
+        }
+        &xs[best.0..best.0 + n]
+    }
 
     #[test]
     fn the_lord_is_the_biggest_thing_in_the_dungeon() {
         assert!(mean(SoundId::DeathLord).seconds > mean(SoundId::DeathSkeleton).seconds);
         assert!(mean(SoundId::DeathLord).low > mean(SoundId::DeathSkeleton).low);
+    }
+
+    #[test]
+    fn nothing_fizzes_above_eight_kilohertz() {
+        for id in CREATURES {
+            for v in 0..id.variants() {
+                let xs = id.render(v);
+                let all: f32 = xs.iter().map(|x| x * x).sum();
+                let top: f32 = highpass4(&xs, 8000.0).iter().map(|x| x * x).sum();
+                assert!(top < 0.002 * all, "{id:?} {v}: {}", top / all);
+            }
+        }
+    }
+
+    #[test]
+    fn the_living_have_voices_not_hisses() {
+        // A hiss or a swept whistle does not repeat; a voice does.
+        for id in [
+            SoundId::NoticeGhoul,
+            SoundId::NoticeBrute,
+            SoundId::TellGhoul,
+            SoundId::DeathGhoul,
+            SoundId::DeathBrute,
+        ] {
+            for v in 0..id.variants() {
+                let xs = id.render(v);
+                let r = periodicity(loudest(&xs, 0.1));
+                assert!(r > 0.4, "{id:?} {v}: periodicity {r}");
+            }
+        }
+        for id in [
+            SoundId::NoticeGhoul,
+            SoundId::TellGhoul,
+            SoundId::DeathGhoul,
+        ] {
+            let m = mean(id);
+            assert!(m.mid > 0.6 && m.high < 0.25, "{id:?}: {m:?}");
+        }
+    }
+
+    #[test]
+    fn a_skeleton_falls_apart_in_dry_clatter() {
+        let m = mean(SoundId::DeathSkeleton);
+        assert!((900.0..2200.0).contains(&m.centroid), "{m:?}");
+        assert!((1.0..1.6).contains(&m.seconds), "{m:?}");
     }
 }
