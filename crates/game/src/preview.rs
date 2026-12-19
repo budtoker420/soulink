@@ -203,25 +203,24 @@ pub fn stage(
         .extend(model_mesh.indices.iter().map(|i| i + base));
 
     let eye = Vec3::new(0.0, EYE_HEIGHT, -distance);
-    // The game's cold ambient and murky fog. Floating models (weapons) are
-    // lit by the light the player carries at the right hand: a held weapon
-    // sits about 0.45 in front of it and a little below, so they are lit
-    // from there, as brightly as they will be in play. Everything else
-    // stands as if a step or so from a wall torch, up and to the right of
-    // the camera, the light it is mostly seen by.
-    let (light_pos, light_color, light_radius) = if floating {
-        (
-            Vec3::new(-0.08, EYE_HEIGHT + 0.15, -0.42),
-            world::CARRIED_LIGHT * world::CARRIED_INTENSITY,
-            world::CARRIED_RADIUS,
-        )
+    // The game's cold ambient and murky fog, and a wall torch: in play
+    // nothing else lights the dungeon, so every model stands as if a step or
+    // so from one, the light it is mostly seen by. Most stand off from the
+    // camera, so the torch hangs up and to the right of it. A floating model
+    // (a weapon or missile) is right in front of the eyes, as a weapon in the
+    // hand is, so the torch hangs as high as ever on a wall to the right of
+    // the model and a little nearer the camera: about a step and a half
+    // away, so the face turned to the camera is lit, the right side brighter
+    // and the left falls into shadow.
+    let light_pos = if floating {
+        Vec3::new(1.1, EYE_HEIGHT + 0.55, -0.7)
     } else {
-        (
-            eye + Vec3::new(0.9, 0.55, 0.3),
-            torches::TORCH_LIGHT * torches::TORCH_INTENSITY,
-            torches::TORCH_RADIUS,
-        )
+        eye + Vec3::new(0.9, 0.55, 0.3)
     };
+    let (light_color, light_radius) = (
+        torches::TORCH_LIGHT * torches::TORCH_INTENSITY,
+        torches::TORCH_RADIUS,
+    );
     let torch = Lighting {
         light_pos,
         light_radius,
@@ -371,5 +370,41 @@ mod tests {
         // Shut, as tall as the lid; open, the lid stands up over the body.
         assert!((height(Model::Chest) - 0.397).abs() < 1e-3);
         assert!(height(Model::ChestLid) > 0.55);
+    }
+
+    #[test]
+    fn floating_models_are_lit_by_a_wall_torch() {
+        let floating = [
+            Model::Sword,
+            Model::Axe,
+            Model::Mace,
+            Model::Greataxe,
+            Model::Bow,
+            Model::Staff,
+            Model::Wand,
+            Model::Arrow,
+        ];
+        for m in floating {
+            let (_, frame) = stage(m, false, 30.0, None, None);
+            let light = frame.lighting;
+            // The torch's own colour, strength and reach: no light is
+            // carried by the player any more.
+            assert_eq!(
+                light.light_color,
+                torches::TORCH_LIGHT * torches::TORCH_INTENSITY,
+                "{}",
+                m.name()
+            );
+            assert_eq!(light.light_radius, torches::TORCH_RADIUS, "{}", m.name());
+            assert_eq!(light.ambient, world::AMBIENT, "{}", m.name());
+            // From a wall off to one side, not from the camera, and near
+            // enough to the model (centred at eye height) to reach it well.
+            let model = Vec3::new(0.0, EYE_HEIGHT, 0.0);
+            let from_camera = light.light_pos - frame.camera.position;
+            assert!(from_camera.length() > 0.5, "{}", m.name());
+            let reach = (light.light_pos - model).length();
+            assert!(reach < light.light_radius / 2.0, "{}", m.name());
+            assert!(light.light_pos.x.abs() > 0.5, "{}", m.name());
+        }
     }
 }
