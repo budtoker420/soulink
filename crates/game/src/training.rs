@@ -717,14 +717,18 @@ mod in_the_world {
             run_ticks(&mut world, &[], (seconds / DT).round() as u32);
             world.combat.fighter.stamina
         };
+        // What the class's own Agility gives, the perks work on top of.
+        let agility = |class: Class| crate::derived::Derived::of(&class.base_attributes());
+        let rate = STAMINA_REGEN * agility(Class::Barbarian).stamina_regen;
         let plain = regained(Class::Barbarian, None, 1.0);
         let winded = regained(Class::Barbarian, Some(2), 1.0);
-        assert!((plain - STAMINA_REGEN).abs() < 0.5, "{plain}");
-        assert!((winded - STAMINA_REGEN * 1.35).abs() < 0.5, "{winded}");
+        assert!((plain - rate).abs() < 0.5, "{plain}");
+        assert!((winded - rate * 1.35).abs() < 0.5, "{winded}");
         // Long Wind: more to fill, and it fills.
+        let rested = combat::MAX_STAMINA * agility(Class::Ranger).max_stamina;
         let full = regained(Class::Ranger, Some(3), 10.0);
-        assert_eq!(full, combat::MAX_STAMINA + 25.0);
-        assert_eq!(regained(Class::Ranger, None, 10.0), combat::MAX_STAMINA);
+        assert_eq!(full, rested + 25.0);
+        assert_eq!(regained(Class::Ranger, None, 10.0), rested);
     }
 
     #[test]

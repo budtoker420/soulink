@@ -3,9 +3,11 @@
 //! Each attribute turns into a multiplier on something the fight already
 //! has: Strength on the damage of melee and ranged weapons (and bare hands),
 //! Wisdom on the damage of magic weapons, Dexterity on how fast melee and
-//! ranged weapons attack, Intelligence on how fast magic weapons cast, and
-//! Agility on how fast the player walks and runs. Vitality and Intelligence
-//! also set maximum health and mana, which [`Character`] works out itself.
+//! ranged weapons attack, Intelligence on how fast magic weapons cast,
+//! Agility on how fast the player walks and runs, how much stamina they
+//! have and how fast it comes back, and Vitality on how fast health comes
+//! back. Vitality and Intelligence also set maximum health and mana, which
+//! [`Character`] works out itself.
 //!
 //! Attributes are totals: base plus gear ([`Character::attributes`]), so a
 //! point from levelling and a point from a ring count the same. Every
@@ -14,11 +16,11 @@
 //! damage or timings zero, negative or absurd.
 //!
 //! Trained perks ([`crate::training::Boons`]) work on top of what the
-//! attributes give: [`weapon`], [`movement`] and [`damage_range`] count
-//! both.
+//! attributes give: [`weapon`], [`movement`], [`max_stamina`],
+//! [`stamina_regen`] and [`damage_range`] count both.
 
 use crate::{
-    combat::{Attack, FISTS, Weapon},
+    combat::{Attack, FISTS, HEALTH_REGEN, MAX_STAMINA, Weapon},
     items::{Attribute, Attributes, Character, ItemKind, Slot, WeaponKind},
 };
 
@@ -43,6 +45,26 @@ pub const MOVE_PER_POINT: f32 = 0.01;
 /// Movement speed never goes outside this range.
 pub const MOVE_RANGE: (f32, f32) = (0.8, 1.4);
 
+/// Agility: maximum stamina per point, as a share of
+/// [`MAX_STAMINA`]: one point of stamina.
+pub const STAMINA_PER_POINT: f32 = 0.0125;
+/// Maximum stamina, before trained perks, never goes outside this range of
+/// [`MAX_STAMINA`]. At the bottom a dodge and a heavy swing can still both
+/// be paid for from full.
+pub const STAMINA_RANGE: (f32, f32) = (0.75, 1.5);
+
+/// Agility: how fast stamina comes back, per point.
+pub const STAMINA_REGEN_PER_POINT: f32 = 0.01;
+/// How fast stamina comes back, before trained perks, never goes outside
+/// this range.
+pub const STAMINA_REGEN_RANGE: (f32, f32) = (0.8, 1.4);
+
+/// Vitality: how fast health comes back, per point.
+pub const HEALTH_REGEN_PER_POINT: f32 = 0.03;
+/// How fast health comes back never goes outside this range of
+/// [`HEALTH_REGEN`]: always a trickle, never a potion's work.
+pub const HEALTH_REGEN_RANGE: (f32, f32) = (0.4, 3.0);
+
 /// What a set of attributes does in play, as multipliers. All 1 with every
 /// attribute at [`NEUTRAL`].
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -61,6 +83,12 @@ pub struct Derived {
     pub cast_speed: f32,
     /// Agility: walking and running speed are multiplied by this.
     pub movement: f32,
+    /// Agility: maximum stamina is [`MAX_STAMINA`] times this.
+    pub max_stamina: f32,
+    /// Agility: stamina comes back this many times as fast.
+    pub stamina_regen: f32,
+    /// Vitality: health comes back at [`HEALTH_REGEN`] times this.
+    pub health_regen: f32,
 }
 
 /// `1 + per_point * (value - NEUTRAL)`, clamped to `range`. Worked in `f32`
@@ -78,6 +106,9 @@ impl Derived {
         attack_speed: 1.0,
         cast_speed: 1.0,
         movement: 1.0,
+        max_stamina: 1.0,
+        stamina_regen: 1.0,
+        health_regen: 1.0,
     };
 
     /// The multipliers `attributes` (totals, gear included) give.
@@ -89,6 +120,17 @@ impl Derived {
             attack_speed: multiplier(get(Attribute::Dexterity), SPEED_PER_POINT, SPEED_RANGE),
             cast_speed: multiplier(get(Attribute::Intelligence), SPEED_PER_POINT, SPEED_RANGE),
             movement: multiplier(get(Attribute::Agility), MOVE_PER_POINT, MOVE_RANGE),
+            max_stamina: multiplier(get(Attribute::Agility), STAMINA_PER_POINT, STAMINA_RANGE),
+            stamina_regen: multiplier(
+                get(Attribute::Agility),
+                STAMINA_REGEN_PER_POINT,
+                STAMINA_REGEN_RANGE,
+            ),
+            health_regen: multiplier(
+                get(Attribute::Vitality),
+                HEALTH_REGEN_PER_POINT,
+                HEALTH_REGEN_RANGE,
+            ),
         }
     }
 
@@ -161,6 +203,26 @@ pub fn movement(character: &Character) -> f32 {
     Derived::of(&character.attributes()).movement * crate::traits::boons(character).movement
 }
 
+/// `character`'s stamina when rested: [`MAX_STAMINA`] as their Agility has
+/// it, then what their trained perks add.
+pub fn max_stamina(character: &Character) -> f32 {
+    MAX_STAMINA * Derived::of(&character.attributes()).max_stamina
+        + crate::traits::boons(character).max_stamina
+}
+
+/// How fast `character`'s stamina comes back, as a multiplier on
+/// [`crate::combat::STAMINA_REGEN`]: Agility's, then their trained perks'.
+pub fn stamina_regen(character: &Character) -> f32 {
+    Derived::of(&character.attributes()).stamina_regen
+        * crate::traits::boons(character).stamina_regen
+}
+
+/// The health `character` gets back each second, alive: [`HEALTH_REGEN`]
+/// as their Vitality has it.
+pub fn health_regen(character: &Character) -> f32 {
+    HEALTH_REGEN * Derived::of(&character.attributes()).health_regen
+}
+
 /// The damage range `character` deals, as the character sheet should show
 /// it: the equipped weapon's range (bare hands' without one) scaled by
 /// Strength, or by Wisdom for a magic weapon, and by any trained perk on
@@ -190,26 +252,29 @@ mod tests {
         attributes
     }
 
-    /// The five multipliers, in field order.
-    fn fields(d: Derived) -> [f32; 5] {
+    /// The eight multipliers, in field order.
+    fn fields(d: Derived) -> [f32; 8] {
         [
             d.damage,
             d.spell_power,
             d.attack_speed,
             d.cast_speed,
             d.movement,
+            d.max_stamina,
+            d.stamina_regen,
+            d.health_regen,
         ]
     }
 
-    /// Which field, if any, each attribute moves.
-    fn field_of(a: Attribute) -> Option<usize> {
+    /// Which fields each attribute moves.
+    fn fields_of(a: Attribute) -> &'static [usize] {
         match a {
-            Attribute::Strength => Some(0),
-            Attribute::Wisdom => Some(1),
-            Attribute::Dexterity => Some(2),
-            Attribute::Intelligence => Some(3),
-            Attribute::Agility => Some(4),
-            Attribute::Vitality => None,
+            Attribute::Strength => &[0],
+            Attribute::Wisdom => &[1],
+            Attribute::Dexterity => &[2],
+            Attribute::Intelligence => &[3],
+            Attribute::Agility => &[4, 5, 6],
+            Attribute::Vitality => &[7],
         }
     }
 
@@ -252,13 +317,13 @@ mod tests {
     }
 
     #[test]
-    fn each_attribute_moves_only_its_own_number() {
+    fn each_attribute_moves_only_its_own_numbers() {
         let neutral = fields(Derived::NEUTRAL);
         for a in Attribute::ALL {
             for value in [-40, 0, 9, 11, 25, 200] {
                 let moved = fields(Derived::of(&only(a, value)));
                 for (i, (&got, &was)) in moved.iter().zip(&neutral).enumerate() {
-                    if field_of(a) == Some(i) {
+                    if fields_of(a).contains(&i) {
                         assert_ne!(got, was, "{a:?} at {value} left field {i} alone");
                     } else {
                         assert_eq!(got, was, "{a:?} at {value} moved field {i}");
@@ -287,9 +352,14 @@ mod tests {
             Derived::of(&only(Attribute::Intelligence, 0)).cast_speed,
             0.9
         ));
+        let quick = Derived::of(&only(Attribute::Agility, 20));
+        assert!(close(quick.movement, 1.1));
+        // A point of Agility is a point of stamina.
+        assert!(close(quick.max_stamina * MAX_STAMINA, MAX_STAMINA + 10.0));
+        assert!(close(quick.stamina_regen, 1.1));
         assert!(close(
-            Derived::of(&only(Attribute::Agility, 20)).movement,
-            1.1
+            Derived::of(&only(Attribute::Vitality, 20)).health_regen,
+            1.3
         ));
     }
 
@@ -315,6 +385,9 @@ mod tests {
             SPEED_RANGE,
             SPEED_RANGE,
             MOVE_RANGE,
+            STAMINA_RANGE,
+            STAMINA_REGEN_RANGE,
+            HEALTH_REGEN_RANGE,
         ];
         for values in [[i32::MIN; 6], [i32::MAX; 6], [-1000; 6], [1000; 6], [0; 6]] {
             let d = fields(Derived::of(&Attributes(values)));
@@ -332,6 +405,19 @@ mod tests {
         assert_eq!(highest.cast_speed, SPEED_RANGE.1);
         assert_eq!(lowest.movement, MOVE_RANGE.0);
         assert_eq!(highest.movement, MOVE_RANGE.1);
+        assert_eq!(lowest.max_stamina, STAMINA_RANGE.0);
+        assert_eq!(highest.max_stamina, STAMINA_RANGE.1);
+        assert_eq!(lowest.stamina_regen, STAMINA_REGEN_RANGE.0);
+        assert_eq!(highest.stamina_regen, STAMINA_REGEN_RANGE.1);
+        assert_eq!(lowest.health_regen, HEALTH_REGEN_RANGE.0);
+        assert_eq!(highest.health_regen, HEALTH_REGEN_RANGE.1);
+    }
+
+    #[test]
+    fn the_least_stamina_still_pays_for_a_dodge_and_a_heavy() {
+        use crate::combat::{DODGE_COST, HEAVY_COST};
+        let least = MAX_STAMINA * STAMINA_RANGE.0;
+        assert!(least >= DODGE_COST + HEAVY_COST, "{least}");
     }
 
     #[test]
@@ -399,16 +485,47 @@ mod tests {
         assert!(close(b.damage, 1.10) && close(b.spell_power, 0.92));
         assert!(close(b.attack_speed, 0.99) && close(b.cast_speed, 0.95));
         assert!(close(b.movement, 0.98));
+        assert!(close(b.max_stamina * MAX_STAMINA, 78.0) && close(b.stamina_regen, 0.98));
+        assert!(close(b.health_regen, 1.12));
         // Ranger 9 10 14 15 7 8.
         let r = Derived::of(&Class::Ranger.base_attributes());
         assert!(close(r.damage, 0.98) && close(r.spell_power, 0.96));
         assert!(close(r.attack_speed, 1.05) && close(r.cast_speed, 0.97));
         assert!(close(r.movement, 1.04));
+        assert!(close(r.max_stamina * MAX_STAMINA, 84.0) && close(r.stamina_regen, 1.04));
+        assert!(close(r.health_regen, 1.0));
         // Mage 5 5 8 9 15 14.
         let m = Derived::of(&Class::Mage.base_attributes());
         assert!(close(m.damage, 0.90) && close(m.spell_power, 1.08));
         assert!(close(m.attack_speed, 0.99) && close(m.cast_speed, 1.05));
         assert!(close(m.movement, 0.98));
+        assert!(close(m.max_stamina * MAX_STAMINA, 78.0) && close(m.stamina_regen, 0.98));
+        assert!(close(m.health_regen, 0.85));
+    }
+
+    #[test]
+    fn stamina_and_health_come_from_the_total_attributes() {
+        use crate::combat::STAMINA_REGEN;
+        let close = |a: f32, b: f32| (a - b).abs() < 1e-4;
+        let neutral = wielding(Attributes([NEUTRAL; 6]), None, (0, 0));
+        assert!(close(max_stamina(&neutral), MAX_STAMINA));
+        assert!(close(stamina_regen(&neutral), 1.0));
+        assert!(close(health_regen(&neutral), HEALTH_REGEN));
+        // Agility is stamina and how fast it comes back, and nothing to
+        // health; Vitality the other way round.
+        let quick = wielding(only(Attribute::Agility, 30), None, (0, 0));
+        assert!(close(max_stamina(&quick), MAX_STAMINA + 20.0));
+        assert!(close(stamina_regen(&quick) * STAMINA_REGEN, STAMINA_REGEN * 1.2));
+        assert!(close(health_regen(&quick), HEALTH_REGEN));
+        let hale = wielding(only(Attribute::Vitality, 30), None, (0, 0));
+        assert!(close(max_stamina(&hale), MAX_STAMINA));
+        assert!(close(stamina_regen(&hale), 1.0));
+        assert!(close(health_regen(&hale), HEALTH_REGEN * 1.6));
+        // Health never stops coming back, and never floods in.
+        for vitality in [i32::MIN, -50, 0, 400, i32::MAX] {
+            let rate = health_regen(&wielding(only(Attribute::Vitality, vitality), None, (0, 0)));
+            assert!(rate > 0.0 && rate <= HEALTH_REGEN * HEALTH_REGEN_RANGE.1);
+        }
     }
 
     #[test]

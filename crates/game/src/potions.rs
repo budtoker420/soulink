@@ -489,6 +489,14 @@ mod tests {
         world.tick(&input, DT);
     }
 
+    /// The player's health, less the trickle that came back by itself in
+    /// the few ticks a test runs.
+    fn health(world: &World) -> f32 {
+        let health = world.combat.fighter.health;
+        assert!(health - health.floor() < 0.1, "{health}");
+        health.floor()
+    }
+
     fn idle(world: &mut World, ticks: u32) {
         let input = InputState::default();
         for _ in 0..ticks {
@@ -514,13 +522,13 @@ mod tests {
         let mut world = calm_world();
         // Key 2 drinks cell 2 and leaves cell 1 alone.
         press(&mut world, KeyCode::Digit2);
-        assert_eq!(world.combat.fighter.health, 30.0);
+        assert_eq!(health(&world), 30.0);
         assert!(world.character.inventory.get(Place::Belt(1)).is_none());
         assert!(world.character.inventory.get(Place::Belt(0)).is_some());
         assert_eq!(world.notice(), Some("Second Health Potion  +20 health"));
         // An empty cell does nothing and says nothing new.
         press(&mut world, KeyCode::Digit2);
-        assert_eq!(world.combat.fighter.health, 30.0);
+        assert_eq!(health(&world), 30.0);
         assert_eq!(world.notice(), Some("Second Health Potion  +20 health"));
         // Full mana: refused, kept, and the player is told.
         press(&mut world, KeyCode::Digit3);

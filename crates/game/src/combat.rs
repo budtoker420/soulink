@@ -16,6 +16,11 @@ use crate::{
 
 /// The player's health at the start of a run.
 pub const PLAYER_MAX_HEALTH: f32 = 100.0;
+/// Health the player gets back each second, alive, at neutral Vitality (see
+/// [`crate::derived::health_regen`]): a trickle that takes ten minutes and
+/// more to fill the bar. Mending wounds in a fight is still the potions'
+/// job.
+pub const HEALTH_REGEN: f32 = 0.2;
 /// Seconds a slain enemy's body lingers before it is removed.
 pub const DEATH_TIME: f32 = 0.6;
 /// Seconds a fighter flashes after being hit.
@@ -1048,6 +1053,9 @@ pub struct Fighter {
     /// Mana comes back this many times as fast as [`MANA_REGEN`] (trained
     /// perks; 1 without).
     pub mana_regen: f32,
+    /// Health that comes back each second while the player lives
+    /// ([`HEALTH_REGEN`] as Vitality has it; 0 without a character).
+    pub health_regen: f32,
     /// The share of the damage the player's blows deal that comes back to
     /// them as health (a trait, see [`crate::traits::life_steal`]; 0
     /// without).
@@ -1084,6 +1092,7 @@ impl Default for Fighter {
             dashed: Vec2::ZERO,
             stamina_regen: 1.0,
             mana_regen: 1.0,
+            health_regen: 0.0,
             life_steal: 0.0,
             big_game: 1.0,
         }
@@ -2062,6 +2071,10 @@ impl Combat {
 
         let regen = MANA_REGEN * self.fighter.mana_regen;
         self.fighter.mana = (self.fighter.mana + regen * dt).min(self.fighter.max_mana);
+        // Health trickles back too, never past full (nor down to it, should
+        // something have left it above).
+        let mended = self.fighter.health + self.fighter.health_regen * dt;
+        self.fighter.health = mended.min(self.fighter.max_health.max(self.fighter.health));
         self.fighter.tick_stamina(controls.sprint, dt);
         self.fighter
             .tick_stance(grid, player_pos, player_forward, controls, dt, events);

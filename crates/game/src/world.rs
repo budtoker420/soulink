@@ -363,9 +363,10 @@ impl World {
     }
 
     /// Brings the player's fighting numbers in line with their character and
-    /// what they have equipped: maximum health and mana from attributes, and
-    /// the weapon (how it attacks from its kind, its damage from the middle
-    /// of the item's range, until hits roll) from the main hand, its damage
+    /// what they have equipped: maximum health, mana and stamina and how
+    /// fast health and stamina come back from attributes, and the weapon
+    /// (how it attacks from its kind, its damage from the middle of the
+    /// item's range, until hits roll) from the main hand, its damage
     /// and timing scaled by the attributes (see [`crate::derived`]), and
     /// what a raised guard holds back from the main hand and a shield.
     pub fn apply_gear(&mut self) {
@@ -388,9 +389,10 @@ impl World {
         fighter.health = fighter.health.min(fighter.max_health);
         fighter.max_mana = self.character.max_mana() as f32;
         fighter.mana = fighter.mana.min(fighter.max_mana);
-        fighter.max_stamina = combat::MAX_STAMINA + boons.max_stamina;
+        fighter.max_stamina = crate::derived::max_stamina(&self.character);
         fighter.stamina = fighter.stamina.min(fighter.max_stamina);
-        fighter.stamina_regen = boons.stamina_regen;
+        fighter.stamina_regen = crate::derived::stamina_regen(&self.character);
+        fighter.health_regen = crate::derived::health_regen(&self.character);
         fighter.mana_regen = boons.mana_regen;
         fighter.weapon = crate::derived::weapon(&self.character);
         fighter.block_share = combat::block_share(held.is_none(), shield) * boons.guard;
@@ -2190,11 +2192,13 @@ mod tests {
         run_ticks(&mut world, &[], ticks_for(FADE_TIME));
         assert_eq!(world.run.depth, 2);
         // The next floor has its own enemies and a bare floor, and the
-        // descent restores nothing: healing is the potions' job.
+        // descent restores nothing: healing is the potions' job. All that
+        // comes back is the trickle the seconds on the stairs were worth.
         assert!(!world.combat.enemies.is_empty());
         assert_ne!(world.combat.enemies, first_floor);
         assert!(world.ground.items().is_empty());
-        assert_eq!(world.combat.fighter.health, 40.0);
+        let health = world.combat.fighter.health;
+        assert!((40.0..40.0 + 2.0 * FADE_TIME).contains(&health), "{health}");
     }
 
     #[test]
