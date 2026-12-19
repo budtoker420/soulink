@@ -194,7 +194,10 @@ impl World {
             Some(Menu::Classes) => {
                 let info = self.class_info();
                 match self.session.classes.update(input, &info, dt) {
-                    Some(ClassChoice::Picked(class)) => self.begin(class),
+                    Some(ClassChoice::Picked(class)) => {
+                        let run_trait = self.session.classes.run_trait(class);
+                        self.begin_with(class, run_trait);
+                    }
                     Some(ClassChoice::Back) => {
                         self.session.listing = self.session.saves.list();
                         self.session.menu = Some(Menu::Characters);
@@ -229,9 +232,15 @@ impl World {
     /// Starts a new character of `class` on a new run: in [Town], with a
     /// seed of its own, the coin the dead passed on in its purse, and a
     /// save of its own from the first moment.
+    #[cfg(test)]
     pub fn begin(&mut self, class: Class) {
+        self.begin_with(class, None);
+    }
+
+    /// As [`World::begin`], with `run_trait` picked for the run.
+    pub fn begin_with(&mut self, class: Class, run_trait: Option<crate::traits::Trait>) {
         let seed = self.take_seed();
-        self.become_world(World::with_class(Run::at_depth(seed, 1), class));
+        self.become_world(World::with_trait(Run::at_depth(seed, 1), class, run_trait));
         self.enter_town(1);
         self.adopt();
     }

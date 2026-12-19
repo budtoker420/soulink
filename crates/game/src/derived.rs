@@ -152,13 +152,13 @@ pub fn base_weapon(character: &Character) -> Weapon {
 /// ([`crate::training::Boons::weapon`]).
 pub fn weapon(character: &Character) -> Weapon {
     let wielded = Derived::of(&character.attributes()).weapon(base_weapon(character));
-    crate::training::boons(character).weapon(wielded)
+    crate::traits::boons(character).weapon(wielded)
 }
 
 /// How fast `character` walks and runs, as a multiplier: Agility's, then
 /// their trained perks'.
 pub fn movement(character: &Character) -> f32 {
-    Derived::of(&character.attributes()).movement * crate::training::boons(character).movement
+    Derived::of(&character.attributes()).movement * crate::traits::boons(character).movement
 }
 
 /// The damage range `character` deals, as the character sheet should show
@@ -168,7 +168,7 @@ pub fn movement(character: &Character) -> f32 {
 pub fn damage_range(character: &Character) -> (u32, u32) {
     let attack = base_weapon(character).attack;
     let scale = Derived::of(&character.attributes()).damage_for(attack)
-        * crate::training::boons(character).damage_for(attack);
+        * crate::traits::boons(character).damage_for(attack);
     let (low, high) = character.inventory.damage();
     let low = ((low as f32 * scale).round() as u32).max(1);
     let high = ((high as f32 * scale).round() as u32).max(low);

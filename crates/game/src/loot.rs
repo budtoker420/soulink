@@ -796,6 +796,14 @@ pub fn starting_character(class: Class, seed: u64, ids: &mut ItemIds) -> Charact
     character
 }
 
+/// The trophy a layer's boss leaves a Big Game Hunter (spec 4.6): a trinket
+/// to wear, or to sell for a high price. Made for `class` at `depth`.
+pub fn trophy(class: Class, depth: u32, rng: &mut Rng, ids: &mut ItemIds) -> Item {
+    let mut item = Smith::new(rng, ids, class, depth).jewel(ItemKind::Trinket, Rarity::Legendary);
+    item.name = "Boss's Trophy".to_string();
+    item
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1683,7 +1691,7 @@ mod tests {
                 assert_eq!(c.xp, 0);
                 assert_eq!(c.currency, 0);
                 assert!(c.perks.is_empty());
-                assert_eq!(c.trait_name, None);
+                assert_eq!(c.run_trait, None);
                 assert_eq!(c.base, class.base_attributes());
                 assert_eq!(c.attributes(), c.base, "the kit has no bonuses");
                 assert_eq!(c.health, c.max_health());

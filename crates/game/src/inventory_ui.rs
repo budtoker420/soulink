@@ -1101,8 +1101,8 @@ fn draw_header(ui: &mut Ui, l: &Layout, ch: &Character) {
     };
     l.body()
         .draw(ui, x, level_y, GOLD, &l.body().fit(&level, level_w));
-    if let Some(t) = &ch.trait_name {
-        let line = l.body().fit(&format!("Trait: {t}"), max_w);
+    if let Some(t) = ch.run_trait {
+        let line = l.body().fit(&format!("Trait: {}", t.name()), max_w);
         l.body().draw(ui, x, l.p(0.0, 94.0).y, DIM_TEXT, &line);
     }
     let bar = l.d(146.0, 118.0, 470.0, 2.0);
@@ -2171,7 +2171,7 @@ mod tests {
         // Level 1, no trait, no perks, nothing carried or worn.
         for class in Class::ALL {
             let ch = Character::new("Tester", class);
-            assert!(ch.perks.is_empty() && ch.trait_name.is_none());
+            assert!(ch.perks.is_empty() && ch.run_trait.is_none());
             for (w, h) in SIZES {
                 let mut ui = Ui::new(w, h);
                 let s = InventoryScreen::new();

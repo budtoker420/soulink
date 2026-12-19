@@ -801,6 +801,11 @@ pub(crate) fn coin_change_alpha(feed: &crate::purse::CoinFeed) -> f32 {
     (feed.left / GAIN_FADE).min(1.0)
 }
 
+/// The run's trait on the HUD, for a trait that keeps a count (spec 4.6):
+/// what is counted, how full it is, and whether it is at work or ready to
+/// be loosed with [`crate::world::TRAIT_KEY`]. (Nothing is drawn yet.)
+pub fn draw_trait(_ui: &mut Ui, _gauge: &crate::traits::Gauge) {}
+
 /// The character's purse on the HUD: the coin they hold, and from `feed`
 /// what was just gained or spent.
 pub fn draw_purse(ui: &mut Ui, currency: u64, feed: &crate::purse::CoinFeed) {

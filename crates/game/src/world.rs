@@ -48,6 +48,9 @@ pub const ATTACK_KEYS: [KeyCode; 1] = [KeyCode::KeyF];
 pub const GUARD_KEYS: [KeyCode; 1] = [KeyCode::KeyQ];
 /// The key that dodges.
 pub const DODGE_KEY: KeyCode = KeyCode::Space;
+/// The key that looses the run's trait, if it is one that is loosed (see
+/// [`crate::traits::loose`]).
+pub const TRAIT_KEY: KeyCode = KeyCode::KeyR;
 /// Keys that lead on from the death screen to the next character.
 const RESTART_KEYS: [KeyCode; 3] = [KeyCode::Enter, KeyCode::NumpadEnter, USE_KEY];
 
@@ -209,15 +212,27 @@ impl World {
         Self::with_class(run, items::Class::Barbarian)
     }
 
-    /// As [`World::new`], playing `class`.
+    /// As [`World::new`], playing `class`, with no trait.
     pub fn with_class(run: Run, class: items::Class) -> Self {
+        Self::with_trait(run, class, None)
+    }
+
+    /// As [`World::with_class`], with `run_trait` picked for the run (spec
+    /// 4.6). One that is not the class's own is left out.
+    pub fn with_trait(
+        run: Run,
+        class: items::Class,
+        run_trait: Option<crate::traits::Trait>,
+    ) -> Self {
         let floor = run.generate_floor();
         let made = crate::save::world::AsMade::of(&floor);
         let player = Player::spawn(&floor, floor.entrance);
         let mut combat = Combat::new();
         combat.populate(&floor, run.seed);
         let mut ids = ItemIds::new();
-        let character = loot::starting_character(class, run.seed, &mut ids);
+        let mut character = loot::starting_character(class, run.seed, &mut ids);
+        character.run_trait = run_trait.filter(|t| t.class() == class);
+        character.health = character.max_health();
         let torches = torches::place(&floor, run.seed);
         let furnishing = decor::place(&floor, &torches, run.seed);
         combat.props = furnishing.props;
@@ -365,8 +380,9 @@ impl World {
                 ..
             })
         );
-        // Trained perks (spec 4.6) add to some of the same numbers.
-        let boons = crate::training::boons(&self.character);
+        // Trained perks, the class's passive and the run's trait (spec 4.6)
+        // add to some of the same numbers.
+        let boons = crate::traits::boons(&self.character);
         let fighter = &mut self.combat.fighter;
         fighter.max_health = self.character.max_health().max(1) as f32;
         fighter.health = fighter.health.min(fighter.max_health);
@@ -378,6 +394,8 @@ impl World {
         fighter.mana_regen = boons.mana_regen;
         fighter.weapon = crate::derived::weapon(&self.character);
         fighter.block_share = combat::block_share(held.is_none(), shield) * boons.guard;
+        fighter.life_steal = crate::traits::life_steal(&self.character);
+        fighter.big_game = crate::traits::big_game(&self.character);
     }
 
     /// One tick of the inventory screen. The dungeon is paused meanwhile.
@@ -635,6 +653,8 @@ impl World {
         }
         if died {
             self.die();
+        } else {
+            self.tick_trait(input, dt);
         }
         let (hand, me) = (
             crate::sound::Hand::of(self.held()),
@@ -660,6 +680,41 @@ impl World {
             .ambience(&around, dt, |p| !combat::line_of_sight(floor, me.pos, p));
         self.drop_enemy_loot();
         self.award_kills();
+    }
+
+    /// The run's trait in play (spec 4.6): its clocks run on, it is told of
+    /// every enemy slain this tick, and its key looses it. Whatever that
+    /// does to the character's numbers reaches the fight at once.
+    fn tick_trait(&mut self, input: &InputState, dt: f32) {
+        if self.character.run_trait.is_none() {
+            return;
+        }
+        let mut changed = crate::traits::tick(&mut self.character, dt);
+        let mut health = 0.0;
+        for (i, event) in self.events.iter().enumerate() {
+            if let Event::EnemyDied { kind, elite, .. } = *event {
+                let kill = crate::traits::Kill {
+                    kind,
+                    elite,
+                    magic: slain_by_magic(&self.events, i),
+                };
+                let gain = crate::traits::on_kill(&mut self.character, kill);
+                changed |= gain.changed;
+                health += gain.health;
+            }
+        }
+        if self.phase == Phase::Playing && input.was_pressed(TRAIT_KEY) {
+            let loosed = crate::traits::loose(&mut self.character);
+            changed |= loosed == crate::traits::Loosed::Frenzy;
+            if let Some(text) = loosed.message() {
+                self.notify(text);
+            }
+        }
+        if changed {
+            self.apply_gear();
+            let fighter = &mut self.combat.fighter;
+            fighter.health = (fighter.health + health).min(fighter.max_health);
+        }
     }
 
     /// Takes over from `old` what belongs to the game and not to a run:
@@ -1012,6 +1067,9 @@ impl World {
         hud::draw_belt(ui, &self.character.inventory, self.effects.sight_left());
         hud::draw_experience(ui, &self.character, &self.xp_feed);
         hud::draw_purse(ui, self.character.currency, &self.coin_feed);
+        if let Some(gauge) = crate::traits::gauge(&self.character) {
+            hud::draw_trait(ui, &gauge);
+        }
 
         // The map: the minimap top right, or the full map over the middle.
         if self.map_showing() {
@@ -1197,13 +1255,24 @@ impl World {
             .collect();
         for (source, pos, loot_seed) in slain {
             let mut rng = self.loot_rng(loot_seed);
-            let items = loot::roll(
+            let mut items = loot::roll(
                 source,
                 self.run.depth,
                 self.character.class,
                 &mut rng,
                 &mut self.ids,
             );
+            // A Big Game Hunter's trophy, with whatever else the boss had.
+            if let loot::Source::Enemy { kind, .. } = source
+                && crate::traits::leaves_trophy(&self.character, kind)
+            {
+                items.push(loot::trophy(
+                    self.character.class,
+                    self.run.depth,
+                    &mut rng,
+                    &mut self.ids,
+                ));
+            }
             let toward = self.player.pos - pos;
             self.lay(pos, toward, items);
         }
@@ -1365,6 +1434,23 @@ impl World {
             .and_then(|(x, y)| self.floor.room_at(x, y))
             .is_some_and(|room| room.secret)
     }
+}
+
+/// Whether the death reported at `index` of `events` was by magic. The blow
+/// that dealt it is the next swing or shot to be reported (see
+/// [`Event::Struck`]), and of those only a bolt, or its blast, is magic.
+pub fn slain_by_magic(events: &[Event], index: usize) -> bool {
+    events
+        .iter()
+        .skip(index + 1)
+        .find_map(|e| match e {
+            Event::SwingHit { .. } | Event::SwingMissed => Some(false),
+            Event::ShotHit { kind, .. } | Event::ShotSpent { kind, .. } => {
+                Some(*kind == ShotKind::Bolt)
+            }
+            _ => None,
+        })
+        .unwrap_or(false)
 }
 
 /// How far in front of the player an item thrown out of the pack lands.

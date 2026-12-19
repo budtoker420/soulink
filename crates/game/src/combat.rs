@@ -1048,6 +1048,13 @@ pub struct Fighter {
     /// Mana comes back this many times as fast as [`MANA_REGEN`] (trained
     /// perks; 1 without).
     pub mana_regen: f32,
+    /// The share of the damage the player's blows deal that comes back to
+    /// them as health (a trait, see [`crate::traits::life_steal`]; 0
+    /// without).
+    pub life_steal: f32,
+    /// What the player's blows are multiplied by against elites, sub-bosses
+    /// and bosses (a trait, see [`crate::traits::big_game`]; 1 without).
+    pub big_game: f32,
 }
 
 impl Default for Fighter {
@@ -1077,6 +1084,8 @@ impl Default for Fighter {
             dashed: Vec2::ZERO,
             stamina_regen: 1.0,
             mana_regen: 1.0,
+            life_steal: 0.0,
+            big_game: 1.0,
         }
     }
 }

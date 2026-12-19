@@ -17,6 +17,8 @@
 
 #![allow(dead_code)]
 
+use crate::traits::{Trait, TraitState};
+
 /// The six attributes (spec 4.6).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Attribute {
@@ -876,7 +878,9 @@ pub struct Character {
     pub name: String,
     pub class: Class,
     /// The run's trait, if one was picked (spec 4.6).
-    pub trait_name: Option<String>,
+    pub run_trait: Option<Trait>,
+    /// What that trait has counted up so far this run.
+    pub trait_state: TraitState,
     pub level: u32,
     /// Experience gained towards the next level (not the lifetime total):
     /// the experience bar is `xp / xp_for_next_level()`.
@@ -900,7 +904,8 @@ impl Character {
         let mut c = Self {
             name: name.to_string(),
             class,
-            trait_name: None,
+            run_trait: None,
+            trait_state: TraitState::default(),
             level: 1,
             xp: 0,
             points: 0,
@@ -916,9 +921,12 @@ impl Character {
         c
     }
 
-    /// Base plus gear.
+    /// Base plus gear, plus whatever the run's trait has added
+    /// ([`crate::traits::attributes`]).
     pub fn attributes(&self) -> Attributes {
-        self.base.plus(self.inventory.bonuses())
+        self.base
+            .plus(self.inventory.bonuses())
+            .plus(crate::traits::attributes(self))
     }
 
     /// Experience needed to go from `level` to `level + 1`. Placeholder
@@ -967,19 +975,24 @@ impl Character {
         true
     }
 
-    /// Placeholder: 50 + 10 per Vitality (total, gear included), then any
-    /// trained perk's share more, rounded.
+    /// Placeholder: 50 + 10 per Vitality (total, gear included, and
+    /// whatever a trait counts as Vitality), then the share more or less
+    /// that trained perks and the trait give ([`crate::traits::boons`]),
+    /// then what a trait adds outright, rounded.
     pub fn max_health(&self) -> u32 {
-        let base = 50 + 10 * self.attributes().get(Attribute::Vitality).max(0) as u32;
-        let share = crate::training::boons(self).max_health;
-        (base as f32 * share).round() as u32
+        let vitality = self.attributes().get(Attribute::Vitality).max(0) as f32
+            + crate::traits::vitality(self);
+        let base = 50.0 + 10.0 * vitality;
+        let share = crate::traits::boons(self).max_health;
+        (base * share + crate::traits::bonus_health(self)).round() as u32
     }
 
     /// Placeholder: 10 + 5 per Intelligence (total, gear included), then
-    /// any trained perk's share more, rounded.
+    /// the share more that trained perks and the class's passive give,
+    /// rounded.
     pub fn max_mana(&self) -> u32 {
         let base = 10 + 5 * self.attributes().get(Attribute::Intelligence).max(0) as u32;
-        let share = crate::training::boons(self).max_mana;
+        let share = crate::traits::boons(self).max_mana;
         (base as f32 * share).round() as u32
     }
 }
@@ -1021,15 +1034,12 @@ pub fn sample_character(class: Class, seed: u64) -> Character {
     for a in class.primary_attributes() {
         c.base.set(a, c.base.get(a) + growth);
     }
-    let traits: [&str; 2] = match class {
-        Class::Barbarian => ["Bloodinfused", "Alexithymia"],
-        Class::Ranger => ["Big Game Hunter", "Big Game Hunter"],
-        Class::Mage => ["Powersurge", "Believer"],
+    let traits: [Trait; 2] = match class {
+        Class::Barbarian => [Trait::Bloodinfused, Trait::Alexithymia],
+        Class::Ranger => [Trait::BigGameHunter, Trait::BigGameHunter],
+        Class::Mage => [Trait::Powersurge, Trait::Believer],
     };
-    c.trait_name = f
-        .rng
-        .chance(2.0 / 3.0)
-        .then(|| f.rng.pick(&traits).to_string());
+    c.run_trait = f.rng.chance(2.0 / 3.0).then(|| *f.rng.pick(&traits));
 
     // Equipped gear.
     let inv = &mut c.inventory;
@@ -2097,12 +2107,13 @@ mod tests {
         assert_eq!(c.mana, c.max_mana());
         assert_eq!(c.inventory, Inventory::new());
         assert!(c.perks.is_empty());
-        assert_eq!(c.trait_name, None);
+        assert_eq!(c.run_trait, None);
     }
 
     #[test]
     fn max_health_and_mana_use_total_attributes() {
-        let mut c = Character::new("Test", Class::Mage);
+        // A Ranger: no passive or trait on top of the attributes.
+        let mut c = Character::new("Test", Class::Ranger);
         let vit = c.base.get(Attribute::Vitality);
         let int = c.base.get(Attribute::Intelligence);
         assert_eq!(c.max_health(), (50 + 10 * vit) as u32);
@@ -2195,7 +2206,7 @@ mod tests {
 
     #[test]
     fn points_go_wherever_the_player_likes() {
-        let mut c = Character::new("Test", Class::Mage);
+        let mut c = Character::new("Test", Class::Ranger);
         let base = c.base;
         // None to spend yet.
         assert!(!c.spend_point(Attribute::Strength));

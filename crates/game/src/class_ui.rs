@@ -599,6 +599,12 @@ impl ClassScreen {
         self.selected
     }
 
+    /// The trait picked for `class` on its card, if any: what a run begun
+    /// as that class sets out with. (None until the cards offer them.)
+    pub fn run_trait(&self, _class: Class) -> Option<crate::traits::Trait> {
+        None
+    }
+
     /// Picks `class`, as when the screen comes up after a character of
     /// that class.
     pub fn select(&mut self, class: Class) {

@@ -260,8 +260,15 @@ impl Save {
         line("next_item_id", self.next_item_id.to_string());
         line("name", one_line(&ch.name));
         line("class", word(ch.class.name()));
-        if let Some(name) = &ch.trait_name {
-            line("trait", one_line(name));
+        if let Some(t) = ch.run_trait {
+            line("trait", word(t.name()));
+            // What it has counted up. Rage that is burning and the wait
+            // since the last kill are over in a moment, and not kept.
+            let state = &ch.trait_state;
+            line(
+                "trait_state",
+                format!("{} {} {}", state.rage, state.stacks, state.surges),
+            );
         }
         line("level", ch.level.to_string());
         line("xp", ch.xp.to_string());
@@ -577,7 +584,20 @@ impl Save {
             .find(|c| word(c.name()) == class_name)
             .ok_or_else(|| format!("class: no such class as {class_name:?}"))?;
         let mut ch = Character::new(lines.one("name")?, class);
-        ch.trait_name = lines.opt("trait").map(str::to_string);
+        if let Some(name) = lines.opt("trait") {
+            let t = crate::traits::Trait::from_name(name)
+                .filter(|t| t.class() == class)
+                .ok_or_else(|| format!("trait: {} has no trait called {name:?}", class.name()))?;
+            ch.run_trait = Some(t);
+            if let Some(counted) = lines.opt("trait_state") {
+                let mut w = Words::of("trait_state", counted);
+                let state = &mut ch.trait_state;
+                state.rage = w.float()?.clamp(0.0, crate::traits::RAGE_MAX);
+                state.stacks = w.num::<u32>()?.min(crate::traits::STACK_MAX);
+                state.surges = w.num::<u32>()?.min(crate::traits::SURGE_CAP);
+                w.end()?;
+            }
+        }
         ch.level = lines.num::<u32>("level")?.clamp(1, crate::items::MAX_LEVEL);
         ch.xp = lines.num("xp")?;
         ch.points = lines.num("points")?;

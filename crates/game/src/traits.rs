@@ -1,0 +1,1143 @@
+//! Traits and starting passives (spec 4.6): what a class may be given for
+//! nothing at the start of a run, and what it does in play. Pure game logic.
+//!
+//! A **trait** is picked on the class screen, one for the run or none
+//! ([`Character::run_trait`]). It is free, needs no training, and reshapes
+//! how the class plays. Some of them keep a count as the run goes
+//! ([`TraitState`]): rage stored, kills stacked, surges taken. The world
+//! tells this module what happened ([`on_kill`], [`tick`], [`loose`]) and
+//! asks it what that is worth ([`boons`], [`attributes`], [`life_steal`] and
+//! the rest); nothing here knows about the world.
+//!
+//! A **passive** comes with the class itself ([`passive`]). Only the Mage
+//! has one.
+//!
+//! The numbers are the class ideas document's drafts, fitted to this game's
+//! scale (a point of Vitality is 10 health here), and will be tuned.
+
+use crate::{
+    combat::EnemyKind,
+    items::{Attribute, Attributes, Character, Class},
+    training::{self, Boons, Effect},
+};
+
+/// A trait: one may be picked for a run, from the class's own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Trait {
+    /// Barbarian: kills store rage, loosed for attack speed and life steal.
+    Bloodinfused,
+    /// Barbarian: kills stack health, pace and attack speed while they last.
+    Alexithymia,
+    /// Ranger: harder blows on elites and bosses, and a boss's trophy.
+    BigGameHunter,
+    /// Mage: kills by magic add Wisdom and Intelligence; far less health.
+    Powersurge,
+    /// Mage: Wisdom gives health; less spell power.
+    Believer,
+}
+
+// Bloodinfused.
+
+/// The most rage that can be stored.
+pub const RAGE_MAX: f32 = 150.0;
+/// Rage from slaying an ordinary enemy, an elite, a sub-boss and a boss.
+pub const RAGE_KILL: f32 = 15.0;
+pub const RAGE_ELITE: f32 = 30.0;
+pub const RAGE_SUB_BOSS: f32 = 75.0;
+pub const RAGE_BOSS: f32 = 150.0;
+/// The least stored rage that can be loosed.
+pub const RAGE_MIN: f32 = 30.0;
+/// Rage burned each second once loosed: a full store lasts ten seconds.
+pub const RAGE_BURN: f32 = 15.0;
+/// Attack speed, as a share more, with a full store burning. It falls away
+/// as the rage burns down.
+pub const FRENZY_SPEED: f32 = 0.4;
+/// The share of damage dealt that comes back as health, with a full store
+/// burning. It falls away the same.
+pub const FRENZY_STEAL: f32 = 0.25;
+
+// Alexithymia.
+
+/// The most kills that stack.
+pub const STACK_MAX: u32 = 60;
+/// Maximum health each stack is worth, given as health on the spot.
+pub const STACK_HEALTH: f32 = 2.0;
+/// Every this many stacks quicken the feet by [`STACK_PACE`].
+pub const STACKS_PER_PACE: u32 = 10;
+pub const STACK_PACE: f32 = 0.04;
+/// Every this many stacks quicken the weapon by [`STACK_SPEED`].
+pub const STACKS_PER_SPEED: u32 = 20;
+pub const STACK_SPEED: f32 = 0.06;
+/// Seconds without a kill before the stacks begin to go. (The draft's one
+/// second does not last from one room to the next.)
+pub const STACK_GRACE: f32 = 6.0;
+/// Seconds between one stack going and the next, once they have begun to.
+pub const STACK_DECAY: f32 = 1.5;
+
+// Powersurge.
+
+/// Wisdom and Intelligence from each kill by magic.
+pub const SURGE_WISDOM: i32 = 2;
+pub const SURGE_INTELLIGENCE: i32 = 1;
+/// The most kills that count: layers are endless, the surge is not.
+pub const SURGE_CAP: u32 = 20;
+/// The share of maximum health the trait costs.
+pub const SURGE_HEALTH: f32 = 0.6;
+
+// Believer.
+
+/// The Vitality a point of Wisdom is worth, for maximum health alone.
+pub const BELIEVER_VITALITY: f32 = 0.7;
+/// The share of spell power the trait costs.
+pub const BELIEVER_POWER: f32 = 0.4;
+
+// Big Game Hunter.
+
+/// Damage to elites, sub-bosses and bosses, as a share more.
+pub const BIG_GAME: f32 = 0.25;
+
+impl Trait {
+    pub const ALL: [Trait; 5] = [
+        Trait::Bloodinfused,
+        Trait::Alexithymia,
+        Trait::BigGameHunter,
+        Trait::Powersurge,
+        Trait::Believer,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Bloodinfused => "Bloodinfused",
+            Self::Alexithymia => "Alexithymia",
+            Self::BigGameHunter => "Big Game Hunter",
+            Self::Powersurge => "Powersurge",
+            Self::Believer => "Believer",
+        }
+    }
+
+    /// The class whose trait it is.
+    pub fn class(self) -> Class {
+        match self {
+            Self::Bloodinfused | Self::Alexithymia => Class::Barbarian,
+            Self::BigGameHunter => Class::Ranger,
+            Self::Powersurge | Self::Believer => Class::Mage,
+        }
+    }
+
+    /// The traits `class` may pick from, in the order they are shown.
+    pub fn of(class: Class) -> &'static [Trait] {
+        match class {
+            Class::Barbarian => &[Trait::Bloodinfused, Trait::Alexithymia],
+            Class::Ranger => &[Trait::BigGameHunter],
+            Class::Mage => &[Trait::Powersurge, Trait::Believer],
+        }
+    }
+
+    /// The trait called `name`, however it is cased and whether its words
+    /// are run together, spaced or hyphenated ("big-game-hunter").
+    pub fn from_name(name: &str) -> Option<Trait> {
+        let plain = |s: &str| -> String {
+            s.chars()
+                .filter(|c| c.is_ascii_alphanumeric())
+                .map(|c| c.to_ascii_lowercase())
+                .collect()
+        };
+        let wanted = plain(name);
+        Trait::ALL.into_iter().find(|t| plain(t.name()) == wanted)
+    }
+
+    /// What it gives, in a line or two.
+    pub fn gives(self) -> &'static str {
+        match self {
+            Self::Bloodinfused => {
+                "Kills store rage, up to 150. Loosed, it gives attack speed and life steal that fade."
+            }
+            Self::Alexithymia => {
+                "Each kill stacks 2 health; every ten, 4% pace; every twenty, 6% attack speed."
+            }
+            Self::BigGameHunter => {
+                "25% more damage to elites and bosses. A layer's boss leaves a trophy to wear or sell."
+            }
+            Self::Powersurge => {
+                "Each kill by magic adds 2 Wisdom and 1 Intelligence, up to 20 kills."
+            }
+            Self::Believer => "Each point of Wisdom gives health as 0.7 of Vitality does.",
+        }
+    }
+
+    /// What it costs, in a line, if anything.
+    pub fn costs(self) -> Option<&'static str> {
+        match self {
+            Self::Bloodinfused | Self::BigGameHunter => None,
+            Self::Alexithymia => Some("The stacks fall away when the killing stops."),
+            Self::Powersurge => Some("60% less maximum health."),
+            Self::Believer => Some("40% less spell power."),
+        }
+    }
+}
+
+/// What a class has from the start, whatever else is picked.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Passive {
+    pub name: &'static str,
+    /// What it does, in a line or two.
+    pub description: &'static str,
+    /// What it does to the numbers, as a trained perk would.
+    pub effects: &'static [Effect],
+}
+
+/// The Mage's: decades in a tower. A fifth more of everything magic. What it
+/// costs is already in the class's attributes: the Mage's Vitality of 5 is
+/// the 12 of someone who trained, less the draft's 7.
+const CRACKED_THE_BOOKS: Passive = Passive {
+    name: "Cracked the Books",
+    description: "20% more mana, spell power and casting speed. The years indoors show in the Vitality.",
+    effects: &[
+        Effect::MaxMana(0.2),
+        Effect::SpellPower(0.2),
+        Effect::CastSpeed(0.2),
+    ],
+};
+
+/// The passive `class` starts with, if it has one.
+pub fn passive(class: Class) -> Option<&'static Passive> {
+    match class {
+        Class::Mage => Some(&CRACKED_THE_BOOKS),
+        Class::Barbarian | Class::Ranger => None,
+    }
+}
+
+/// What a trait has counted up this run. All nothing for a trait that keeps
+/// no count, and for no trait.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct TraitState {
+    /// Bloodinfused: rage stored, 0 to [`RAGE_MAX`].
+    pub rage: f32,
+    /// Bloodinfused: rage loosed and still burning, 0 to [`RAGE_MAX`].
+    pub frenzy: f32,
+    /// Alexithymia: kills stacked, 0 to [`STACK_MAX`].
+    pub stacks: u32,
+    /// Alexithymia: seconds since the last kill, while there are stacks.
+    pub since_kill: f32,
+    /// Powersurge: kills by magic counted, 0 to [`SURGE_CAP`].
+    pub surges: u32,
+}
+
+/// The character's trait, if it is one their class has.
+fn live(ch: &Character) -> Option<Trait> {
+    ch.run_trait.filter(|t| t.class() == ch.class)
+}
+
+/// How much of a full store of rage is burning, 0 to 1.
+fn frenzy_share(state: &TraitState) -> f32 {
+    (state.frenzy / RAGE_MAX).clamp(0.0, 1.0)
+}
+
+/// An enemy the player slew, as a trait sees it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Kill {
+    pub kind: EnemyKind,
+    pub elite: bool,
+    /// Whether magic did it: a staff's or a wand's bolt, or its blast.
+    pub magic: bool,
+}
+
+/// What a kill did for the character's trait.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Gain {
+    /// The character's numbers moved (maximum health, attributes, pace,
+    /// attack speed): the fight must be brought in line with them.
+    pub changed: bool,
+    /// Health given on the spot, once the fight is in line.
+    pub health: f32,
+}
+
+/// Tells the character's trait that they slew an enemy.
+pub fn on_kill(ch: &mut Character, kill: Kill) -> Gain {
+    let Some(t) = live(ch) else {
+        return Gain::default();
+    };
+    let state = &mut ch.trait_state;
+    match t {
+        Trait::Bloodinfused => {
+            let rage = match kill.kind {
+                EnemyKind::Lord => RAGE_BOSS,
+                EnemyKind::Brute => RAGE_SUB_BOSS,
+                _ if kill.elite => RAGE_ELITE,
+                _ => RAGE_KILL,
+            };
+            state.rage = (state.rage + rage).min(RAGE_MAX);
+            Gain::default()
+        }
+        Trait::Alexithymia => {
+            state.since_kill = 0.0;
+            if state.stacks >= STACK_MAX {
+                return Gain::default();
+            }
+            state.stacks += 1;
+            Gain {
+                changed: true,
+                health: STACK_HEALTH,
+            }
+        }
+        Trait::Powersurge => {
+            if !kill.magic || state.surges >= SURGE_CAP {
+                return Gain::default();
+            }
+            state.surges += 1;
+            Gain {
+                changed: true,
+                health: 0.0,
+            }
+        }
+        Trait::BigGameHunter | Trait::Believer => Gain::default(),
+    }
+}
+
+/// Runs the trait's clocks on by `dt` seconds of play: loosed rage burns
+/// down, and stacks go when the killing has stopped. True if the character's
+/// numbers moved, and the fight must be brought in line with them.
+pub fn tick(ch: &mut Character, dt: f32) -> bool {
+    if !dt.is_finite() || dt <= 0.0 {
+        return false;
+    }
+    let Some(t) = live(ch) else {
+        return false;
+    };
+    let state = &mut ch.trait_state;
+    match t {
+        Trait::Bloodinfused => {
+            if state.frenzy <= 0.0 {
+                return false;
+            }
+            state.frenzy = (state.frenzy - RAGE_BURN * dt).max(0.0);
+            true
+        }
+        Trait::Alexithymia => {
+            if state.stacks == 0 {
+                state.since_kill = 0.0;
+                return false;
+            }
+            state.since_kill += dt;
+            let before = state.stacks;
+            while state.stacks > 0 && state.since_kill >= STACK_GRACE {
+                state.stacks -= 1;
+                state.since_kill -= STACK_DECAY;
+            }
+            state.stacks != before
+        }
+        Trait::BigGameHunter | Trait::Powersurge | Trait::Believer => false,
+    }
+}
+
+/// What came of asking the trait to be loosed ([`loose`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Loosed {
+    /// The stored rage is burning.
+    Frenzy,
+    /// There is not enough stored to loose.
+    TooLittle,
+    /// The character's trait is not one that is loosed, or they have none.
+    Nothing,
+}
+
+impl Loosed {
+    /// A line for the player, if there is anything to say.
+    pub fn message(self) -> Option<&'static str> {
+        match self {
+            Loosed::Frenzy => Some("The rage is loosed"),
+            Loosed::TooLittle => Some("Not enough rage"),
+            Loosed::Nothing => None,
+        }
+    }
+}
+
+/// Looses the character's trait, if it is one that is: Bloodinfused's stored
+/// rage starts to burn, on top of any still burning.
+pub fn loose(ch: &mut Character) -> Loosed {
+    if live(ch) != Some(Trait::Bloodinfused) {
+        return Loosed::Nothing;
+    }
+    let state = &mut ch.trait_state;
+    if state.rage < RAGE_MIN {
+        return Loosed::TooLittle;
+    }
+    state.frenzy = (state.frenzy + state.rage).min(RAGE_MAX);
+    state.rage = 0.0;
+    Loosed::Frenzy
+}
+
+/// Everything standing that scales the character's numbers: their trained
+/// perks ([`training::boons`]), then their class's passive, then their trait
+/// as it stands now. What the fight and the character sheet go by.
+pub fn boons(ch: &Character) -> Boons {
+    let mut boons = training::boons(ch);
+    if let Some(passive) = passive(ch.class) {
+        boons = passive.effects.iter().copied().fold(boons, Boons::with);
+    }
+    let state = &ch.trait_state;
+    match live(ch) {
+        Some(Trait::Bloodinfused) => {
+            let speed = 1.0 + FRENZY_SPEED * frenzy_share(state);
+            boons.melee_speed *= speed;
+            boons.ranged_speed *= speed;
+        }
+        Some(Trait::Alexithymia) => {
+            boons.movement *= 1.0 + STACK_PACE * (state.stacks / STACKS_PER_PACE) as f32;
+            let speed = 1.0 + STACK_SPEED * (state.stacks / STACKS_PER_SPEED) as f32;
+            boons.melee_speed *= speed;
+            boons.ranged_speed *= speed;
+        }
+        Some(Trait::Powersurge) => boons = boons.with(Effect::MaxHealth(-SURGE_HEALTH)),
+        Some(Trait::Believer) => boons = boons.with(Effect::SpellPower(-BELIEVER_POWER)),
+        Some(Trait::BigGameHunter) | None => {}
+    }
+    boons
+}
+
+/// What the character's trait adds to their attributes, on top of their own
+/// and their gear's: Powersurge's Wisdom and Intelligence.
+pub fn attributes(ch: &Character) -> Attributes {
+    let mut added = Attributes::ZERO;
+    if live(ch) == Some(Trait::Powersurge) {
+        let surges = ch.trait_state.surges.min(SURGE_CAP) as i32;
+        added.set(Attribute::Wisdom, SURGE_WISDOM * surges);
+        added.set(Attribute::Intelligence, SURGE_INTELLIGENCE * surges);
+    }
+    added
+}
+
+/// Vitality the character has for maximum health alone, on top of their
+/// own: a Believer's Wisdom.
+pub fn vitality(ch: &Character) -> f32 {
+    if live(ch) == Some(Trait::Believer) {
+        BELIEVER_VITALITY * ch.attributes().get(Attribute::Wisdom).max(0) as f32
+    } else {
+        0.0
+    }
+}
+
+/// Maximum health added outright, after everything that scales it:
+/// Alexithymia's stacks.
+pub fn bonus_health(ch: &Character) -> f32 {
+    if live(ch) == Some(Trait::Alexithymia) {
+        STACK_HEALTH * ch.trait_state.stacks.min(STACK_MAX) as f32
+    } else {
+        0.0
+    }
+}
+
+/// The share of the damage the character deals that comes back to them as
+/// health: Bloodinfused's rage, while it burns.
+pub fn life_steal(ch: &Character) -> f32 {
+    if live(ch) == Some(Trait::Bloodinfused) {
+        FRENZY_STEAL * frenzy_share(&ch.trait_state)
+    } else {
+        0.0
+    }
+}
+
+/// What the character's blows are multiplied by against elites, sub-bosses
+/// and bosses: more for a Big Game Hunter, 1 for anyone else.
+pub fn big_game(ch: &Character) -> f32 {
+    if live(ch) == Some(Trait::BigGameHunter) {
+        1.0 + BIG_GAME
+    } else {
+        1.0
+    }
+}
+
+/// Whether an enemy of `kind`, slain by the character, leaves them a trophy:
+/// a layer's boss does, for a Big Game Hunter.
+pub fn leaves_trophy(ch: &Character, kind: EnemyKind) -> bool {
+    live(ch) == Some(Trait::BigGameHunter) && kind == EnemyKind::Lord
+}
+
+/// What the HUD shows of a trait that keeps a count.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Gauge {
+    /// What is counted, in capitals: "RAGE".
+    pub label: &'static str,
+    /// How full the gauge is, 0 to 1.
+    pub fill: f32,
+    /// The count itself, to letter beside it.
+    pub value: u32,
+    /// At work right now (rage burning, stacks held): drawn brighter.
+    pub lit: bool,
+    /// Enough is stored to loose it with the trait key.
+    pub ready: bool,
+}
+
+/// The gauge for the character's trait, if it keeps a count.
+pub fn gauge(ch: &Character) -> Option<Gauge> {
+    let state = &ch.trait_state;
+    match live(ch)? {
+        Trait::Bloodinfused => {
+            // While it burns, the gauge is the fire; otherwise the store.
+            let burning = state.frenzy > 0.0;
+            let shown = if burning { state.frenzy } else { state.rage };
+            Some(Gauge {
+                label: "RAGE",
+                fill: (shown / RAGE_MAX).clamp(0.0, 1.0),
+                value: shown.round() as u32,
+                lit: burning,
+                ready: state.rage >= RAGE_MIN,
+            })
+        }
+        Trait::Alexithymia => Some(Gauge {
+            label: "KILLS",
+            // How long the stacks have before the next one goes.
+            fill: if state.stacks == 0 {
+                0.0
+            } else {
+                (1.0 - state.since_kill / STACK_GRACE).clamp(0.0, 1.0)
+            },
+            value: state.stacks,
+            lit: state.stacks > 0,
+            ready: false,
+        }),
+        Trait::Powersurge => Some(Gauge {
+            label: "SURGE",
+            fill: state.surges.min(SURGE_CAP) as f32 / SURGE_CAP as f32,
+            value: state.surges.min(SURGE_CAP),
+            lit: state.surges > 0,
+            ready: false,
+        }),
+        Trait::BigGameHunter | Trait::Believer => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{combat::Attack, derived};
+
+    fn with(class: Class, t: Trait) -> Character {
+        let mut ch = Character::new("Test", class);
+        ch.run_trait = Some(t);
+        ch.health = ch.max_health();
+        ch.mana = ch.max_mana();
+        ch
+    }
+
+    fn slew(kind: EnemyKind) -> Kill {
+        Kill {
+            kind,
+            elite: false,
+            magic: false,
+        }
+    }
+
+    const BY_MAGIC: Kill = Kill {
+        kind: EnemyKind::Skeleton,
+        elite: false,
+        magic: true,
+    };
+
+    fn close(a: f32, b: f32) -> bool {
+        (a - b).abs() < 1e-4
+    }
+
+    #[test]
+    fn every_class_has_its_own_traits() {
+        let mut seen = std::collections::HashSet::new();
+        for class in Class::ALL {
+            let traits = Trait::of(class);
+            assert!((1..=2).contains(&traits.len()), "{class:?}");
+            for &t in traits {
+                assert_eq!(t.class(), class);
+                assert!(seen.insert(t), "{t:?} twice");
+            }
+        }
+        assert_eq!(seen.len(), Trait::ALL.len());
+        for t in Trait::ALL {
+            assert!(!t.name().is_empty() && t.name().is_ascii());
+            assert!(!t.gives().is_empty() && t.gives().is_ascii());
+            assert!(t.costs().is_none_or(|c| !c.is_empty() && c.is_ascii()));
+        }
+    }
+
+    #[test]
+    fn the_words_say_the_numbers() {
+        let says = |text: &str, n: f32| {
+            let n = (n * 10.0).round() / 10.0;
+            text.contains(&format!("{n}"))
+        };
+        let b = Trait::Bloodinfused.gives();
+        assert!(says(b, RAGE_MAX));
+        let a = Trait::Alexithymia.gives();
+        assert!(says(a, STACK_HEALTH) && says(a, STACK_PACE * 100.0));
+        assert!(says(a, STACK_SPEED * 100.0));
+        assert!(says(Trait::BigGameHunter.gives(), BIG_GAME * 100.0));
+        let p = Trait::Powersurge.gives();
+        assert!(says(p, SURGE_WISDOM as f32) && says(p, SURGE_CAP as f32));
+        assert!(says(
+            Trait::Powersurge.costs().unwrap(),
+            SURGE_HEALTH * 100.0
+        ));
+        assert!(says(Trait::Believer.gives(), BELIEVER_VITALITY));
+        assert!(says(
+            Trait::Believer.costs().unwrap(),
+            BELIEVER_POWER * 100.0
+        ));
+        let passive = passive(Class::Mage).unwrap();
+        assert!(passive.description.contains("20%") && passive.description.is_ascii());
+    }
+
+    #[test]
+    fn a_trait_is_found_by_its_name_however_written() {
+        for t in Trait::ALL {
+            assert_eq!(Trait::from_name(t.name()), Some(t));
+            assert_eq!(Trait::from_name(&t.name().to_uppercase()), Some(t));
+        }
+        assert_eq!(
+            Trait::from_name("big-game-hunter"),
+            Some(Trait::BigGameHunter)
+        );
+        assert_eq!(
+            Trait::from_name("biggamehunter"),
+            Some(Trait::BigGameHunter)
+        );
+        assert_eq!(Trait::from_name("steampunk"), None);
+        assert_eq!(Trait::from_name(""), None);
+    }
+
+    #[test]
+    fn no_trait_and_no_passive_change_nothing() {
+        for class in [Class::Barbarian, Class::Ranger] {
+            let mut ch = Character::new("Test", class);
+            assert_eq!(boons(&ch), Boons::NONE);
+            assert_eq!(attributes(&ch), Attributes::ZERO);
+            assert_eq!((vitality(&ch), bonus_health(&ch)), (0.0, 0.0));
+            assert_eq!((life_steal(&ch), big_game(&ch)), (0.0, 1.0));
+            assert_eq!(gauge(&ch), None);
+            let before = ch.clone();
+            assert_eq!(on_kill(&mut ch, BY_MAGIC), Gain::default());
+            assert!(!tick(&mut ch, 1.0));
+            assert_eq!(loose(&mut ch), Loosed::Nothing);
+            assert_eq!(ch, before);
+            assert!(!leaves_trophy(&ch, EnemyKind::Lord));
+        }
+    }
+
+    #[test]
+    fn another_class_s_trait_does_nothing() {
+        let mut ch = with(Class::Ranger, Trait::Powersurge);
+        let plain = Character::new("Test", Class::Ranger);
+        assert_eq!(ch.max_health(), plain.max_health());
+        assert_eq!(on_kill(&mut ch, BY_MAGIC), Gain::default());
+        assert_eq!(ch.trait_state, TraitState::default());
+        assert_eq!(gauge(&ch), None);
+    }
+
+    #[test]
+    fn the_mage_has_cracked_the_books() {
+        let mage = Character::new("Test", Class::Mage);
+        let b = boons(&mage);
+        assert!(close(b.max_mana, 1.2) && close(b.spell_power, 1.2));
+        assert!(close(b.cast_speed, 1.2));
+        // Nothing else moves, and the perks alone still say nothing.
+        assert_eq!(
+            Boons {
+                max_mana: 1.0,
+                spell_power: 1.0,
+                cast_speed: 1.0,
+                ..b
+            },
+            Boons::NONE
+        );
+        assert_eq!(training::boons(&mage), Boons::NONE);
+        // 10 + 5 x 15 Intelligence, and a fifth more.
+        assert_eq!(mage.max_mana(), 102);
+        // The cost is in the attributes already.
+        assert_eq!(mage.attributes().get(Attribute::Vitality), 5);
+        assert!(passive(Class::Barbarian).is_none() && passive(Class::Ranger).is_none());
+    }
+
+    #[test]
+    fn bloodinfused_stores_rage_and_burns_it() {
+        let mut ch = with(Class::Barbarian, Trait::Bloodinfused);
+        assert_eq!(loose(&mut ch), Loosed::TooLittle);
+        assert_eq!(on_kill(&mut ch, slew(EnemyKind::Skeleton)), Gain::default());
+        assert_eq!(ch.trait_state.rage, RAGE_KILL);
+        assert_eq!(loose(&mut ch), Loosed::TooLittle);
+        on_kill(
+            &mut ch,
+            Kill {
+                elite: true,
+                ..slew(EnemyKind::Ghoul)
+            },
+        );
+        assert_eq!(ch.trait_state.rage, RAGE_KILL + RAGE_ELITE);
+        on_kill(&mut ch, slew(EnemyKind::Brute));
+        assert_eq!(ch.trait_state.rage, RAGE_KILL + RAGE_ELITE + RAGE_SUB_BOSS);
+        // Stored rage changes nothing until it is loosed, and never passes
+        // the most there can be.
+        assert_eq!(boons(&ch), Boons::NONE);
+        assert_eq!(life_steal(&ch), 0.0);
+        assert!(!tick(&mut ch, 5.0));
+        on_kill(&mut ch, slew(EnemyKind::Lord));
+        assert_eq!(ch.trait_state.rage, RAGE_MAX);
+        let g = gauge(&ch).unwrap();
+        assert!(g.ready && !g.lit && close(g.fill, 1.0) && g.value == 150);
+
+        assert_eq!(loose(&mut ch), Loosed::Frenzy);
+        assert_eq!(
+            (ch.trait_state.rage, ch.trait_state.frenzy),
+            (0.0, RAGE_MAX)
+        );
+        let b = boons(&ch);
+        assert!(close(b.melee_speed, 1.0 + FRENZY_SPEED));
+        assert!(close(b.ranged_speed, 1.0 + FRENZY_SPEED));
+        assert_eq!(b.cast_speed, 1.0);
+        assert!(close(life_steal(&ch), FRENZY_STEAL));
+        let g = gauge(&ch).unwrap();
+        assert!(g.lit && !g.ready);
+        // Half burned, half the good of it.
+        assert!(tick(&mut ch, RAGE_MAX / RAGE_BURN / 2.0));
+        assert!(close(boons(&ch).melee_speed, 1.0 + FRENZY_SPEED / 2.0));
+        assert!(close(life_steal(&ch), FRENZY_STEAL / 2.0));
+        // Kills meanwhile go to the store, not the fire.
+        on_kill(&mut ch, slew(EnemyKind::Skeleton));
+        assert_eq!(ch.trait_state.rage, RAGE_KILL);
+        // Burned out.
+        assert!(tick(&mut ch, 100.0));
+        assert_eq!(ch.trait_state.frenzy, 0.0);
+        assert_eq!(boons(&ch), Boons::NONE);
+        assert!(!tick(&mut ch, 1.0));
+        // Loosing more onto what burns never passes a full store.
+        ch.trait_state.rage = RAGE_MAX;
+        loose(&mut ch);
+        ch.trait_state.rage = RAGE_MAX;
+        loose(&mut ch);
+        assert_eq!(ch.trait_state.frenzy, RAGE_MAX);
+    }
+
+    #[test]
+    fn the_frenzy_quickens_the_weapon_in_hand() {
+        let mut ch = with(Class::Barbarian, Trait::Bloodinfused);
+        let before = derived::weapon(&ch);
+        assert_eq!(before.attack, Attack::Melee);
+        ch.trait_state.rage = RAGE_MAX;
+        loose(&mut ch);
+        let after = derived::weapon(&ch);
+        assert!(close(after.windup, before.windup / (1.0 + FRENZY_SPEED)));
+        assert!(close(after.recover, before.recover / (1.0 + FRENZY_SPEED)));
+        assert_eq!(after.damage, before.damage);
+    }
+
+    #[test]
+    fn alexithymia_stacks_kills_and_lets_them_go() {
+        let mut ch = with(Class::Barbarian, Trait::Alexithymia);
+        let health = ch.max_health();
+        let pace = derived::movement(&ch);
+        for n in 1..=STACKS_PER_SPEED {
+            let gain = on_kill(&mut ch, slew(EnemyKind::Ghoul));
+            assert_eq!(
+                gain,
+                Gain {
+                    changed: true,
+                    health: STACK_HEALTH
+                }
+            );
+            assert_eq!(ch.trait_state.stacks, n);
+            assert_eq!(ch.max_health(), health + (STACK_HEALTH as u32) * n);
+        }
+        let b = boons(&ch);
+        assert!(close(b.movement, 1.0 + 2.0 * STACK_PACE));
+        assert!(close(b.melee_speed, 1.0 + STACK_SPEED));
+        assert!(close(
+            derived::movement(&ch),
+            pace * (1.0 + 2.0 * STACK_PACE)
+        ));
+        // Nothing goes while the killing is fresh.
+        assert!(!tick(&mut ch, STACK_GRACE - 0.1));
+        assert_eq!(ch.trait_state.stacks, STACKS_PER_SPEED);
+        let g = gauge(&ch).unwrap();
+        assert!(g.lit && g.value == STACKS_PER_SPEED && g.fill < 0.1);
+        // A kill starts the wait again.
+        on_kill(&mut ch, slew(EnemyKind::Ghoul));
+        assert!(!tick(&mut ch, STACK_GRACE - 0.1));
+        // Then one goes, and another every so often.
+        assert!(tick(&mut ch, 0.2));
+        assert_eq!(ch.trait_state.stacks, STACKS_PER_SPEED);
+        assert!(tick(&mut ch, STACK_DECAY));
+        assert_eq!(ch.trait_state.stacks, STACKS_PER_SPEED - 1);
+        assert!(close(boons(&ch).melee_speed, 1.0));
+        // Left long enough they all go, and the numbers with them.
+        assert!(tick(&mut ch, 1000.0));
+        assert_eq!(ch.trait_state.stacks, 0);
+        assert_eq!(ch.max_health(), health);
+        assert_eq!(boons(&ch), Boons::NONE);
+        assert!(!tick(&mut ch, 1000.0));
+        assert_eq!(ch.trait_state.since_kill, 0.0);
+        assert!(!gauge(&ch).unwrap().lit);
+    }
+
+    #[test]
+    fn alexithymia_stops_at_its_most() {
+        let mut ch = with(Class::Barbarian, Trait::Alexithymia);
+        for _ in 0..STACK_MAX {
+            assert!(on_kill(&mut ch, slew(EnemyKind::Skeleton)).changed);
+        }
+        ch.trait_state.since_kill = 3.0;
+        assert_eq!(on_kill(&mut ch, slew(EnemyKind::Skeleton)), Gain::default());
+        assert_eq!(ch.trait_state.stacks, STACK_MAX);
+        // But the kill still keeps them.
+        assert_eq!(ch.trait_state.since_kill, 0.0);
+    }
+
+    #[test]
+    fn powersurge_grows_on_kills_by_magic_at_a_cost_in_health() {
+        let plain = Character::new("Test", Class::Mage);
+        let mut ch = with(Class::Mage, Trait::Powersurge);
+        assert_eq!(
+            ch.max_health(),
+            (plain.max_health() as f32 * (1.0 - SURGE_HEALTH)).round() as u32
+        );
+        assert_eq!(ch.attributes(), plain.attributes());
+        // A kill by hand is nothing to it.
+        assert_eq!(on_kill(&mut ch, slew(EnemyKind::Skeleton)), Gain::default());
+        assert_eq!(ch.trait_state.surges, 0);
+        let power = derived::weapon(&ch).damage;
+        let mana = ch.max_mana();
+        assert!(on_kill(&mut ch, BY_MAGIC).changed);
+        let (was, now) = (plain.attributes(), ch.attributes());
+        assert_eq!(
+            now.get(Attribute::Wisdom),
+            was.get(Attribute::Wisdom) + SURGE_WISDOM
+        );
+        assert_eq!(
+            now.get(Attribute::Intelligence),
+            was.get(Attribute::Intelligence) + SURGE_INTELLIGENCE
+        );
+        // The character's own attributes are as they were.
+        assert_eq!(ch.base, plain.base);
+        assert!(ch.max_mana() > mana);
+        assert_eq!(
+            derived::weapon(&ch).damage,
+            power,
+            "bare hands are not magic"
+        );
+        // Only so many count.
+        for _ in 0..3 * SURGE_CAP {
+            on_kill(&mut ch, BY_MAGIC);
+        }
+        assert_eq!(ch.trait_state.surges, SURGE_CAP);
+        assert_eq!(on_kill(&mut ch, BY_MAGIC), Gain::default());
+        assert_eq!(
+            ch.attributes().get(Attribute::Wisdom),
+            was.get(Attribute::Wisdom) + SURGE_WISDOM * SURGE_CAP as i32
+        );
+        let g = gauge(&ch).unwrap();
+        assert!(close(g.fill, 1.0) && g.value == SURGE_CAP && !g.ready);
+        assert!(!tick(&mut ch, 1000.0));
+        assert_eq!(ch.trait_state.surges, SURGE_CAP);
+    }
+
+    #[test]
+    fn a_believer_s_wisdom_is_health_and_their_spells_are_weaker() {
+        let plain = Character::new("Test", Class::Mage);
+        let ch = with(Class::Mage, Trait::Believer);
+        let wisdom = plain.attributes().get(Attribute::Wisdom) as f32;
+        let vitality = plain.attributes().get(Attribute::Vitality) as f32;
+        assert_eq!(
+            ch.max_health(),
+            (50.0 + 10.0 * (vitality + BELIEVER_VITALITY * wisdom)).round() as u32
+        );
+        assert!(ch.max_health() > plain.max_health());
+        assert!(close(
+            boons(&ch).spell_power,
+            boons(&plain).spell_power * (1.0 - BELIEVER_POWER)
+        ));
+        assert_eq!(ch.max_mana(), plain.max_mana());
+        assert_eq!(gauge(&ch), None);
+    }
+
+    #[test]
+    fn a_big_game_hunter_hits_the_great_harder_and_takes_a_trophy() {
+        let ch = with(Class::Ranger, Trait::BigGameHunter);
+        assert!(close(big_game(&ch), 1.0 + BIG_GAME));
+        assert_eq!(boons(&ch), Boons::NONE);
+        assert!(leaves_trophy(&ch, EnemyKind::Lord));
+        for kind in [EnemyKind::Skeleton, EnemyKind::Ghoul, EnemyKind::Brute] {
+            assert!(!leaves_trophy(&ch, kind));
+        }
+        assert_eq!(gauge(&ch), None);
+    }
+
+    #[test]
+    fn a_tick_of_no_time_is_nothing() {
+        let mut ch = with(Class::Barbarian, Trait::Bloodinfused);
+        ch.trait_state.frenzy = 50.0;
+        for dt in [0.0, -1.0, f32::NAN, f32::INFINITY] {
+            assert!(!tick(&mut ch, dt));
+            assert_eq!(ch.trait_state.frenzy, 50.0);
+        }
+    }
+}
+
+/// Each trait at work in the world: the kills reach it, its key looses it,
+/// and what it does reaches the fight.
+#[cfg(test)]
+mod in_the_world {
+    use super::*;
+    use crate::{
+        combat::{self, Enemy, Event, ShotKind, Stroke},
+        derived,
+        run::Run,
+        save::format::Save,
+        world::{TRAIT_KEY, World, slain_by_magic},
+    };
+    use engine::{InputState, KeyCode, glam::Vec2};
+
+    const DT: f32 = 1.0 / 60.0;
+
+    /// A world playing `class` with `t`, and one of its enemies to stand
+    /// more of in front of the player.
+    fn world(class: Class, t: Trait) -> (World, Enemy) {
+        let mut world = World::with_trait(Run::new(2), class, Some(t));
+        let template = world.combat.enemies[0].clone();
+        world.combat.enemies.clear();
+        world.player.yaw = 0.0;
+        (world, template)
+    }
+
+    /// Stands an enemy a blow from death right in front of the player, and
+    /// attacks until it falls.
+    fn slay(world: &mut World, template: &Enemy) {
+        let kills = world.kills;
+        let mut enemy = template.clone();
+        enemy.pos = world.player.pos + Vec2::new(0.0, -0.8);
+        enemy.prev_pos = enemy.pos;
+        enemy.health = 1.0;
+        world.combat.enemies.push(enemy);
+        let mut input = InputState::default();
+        for i in 0..240 {
+            input.key(KeyCode::KeyF, i % 2 == 0);
+            world.tick(&input, DT);
+            input.end_tick();
+            if world.kills > kills {
+                break;
+            }
+        }
+        assert_eq!(world.kills, kills + 1, "the enemy still stands");
+        // The body goes, and the weapon comes to rest.
+        input.key(KeyCode::KeyF, false);
+        for _ in 0..90 {
+            world.tick(&input, DT);
+            input.end_tick();
+        }
+    }
+
+    fn wait(world: &mut World, seconds: f32) {
+        let input = InputState::default();
+        for _ in 0..(seconds / DT).ceil() as u32 {
+            world.tick(&input, DT);
+        }
+    }
+
+    fn press(world: &mut World, key: KeyCode) {
+        let mut input = InputState::default();
+        input.key(key, true);
+        world.tick(&input, DT);
+        input.end_tick();
+    }
+
+    #[test]
+    fn a_trait_of_another_class_is_left_out() {
+        let world = World::with_trait(Run::new(2), Class::Ranger, Some(Trait::Believer));
+        assert_eq!(world.character.run_trait, None);
+        let plain = World::with_class(Run::new(2), Class::Ranger);
+        assert_eq!(world.character, plain.character);
+    }
+
+    #[test]
+    fn bloodinfused_rage_is_stored_by_kills_and_loosed_on_its_key() {
+        let (mut world, enemy) = world(Class::Barbarian, Trait::Bloodinfused);
+        let at_rest = world.combat.fighter.weapon;
+        slay(&mut world, &enemy);
+        assert_eq!(world.character.trait_state.rage, RAGE_KILL);
+        // Too little to loose: nothing happens but the telling.
+        press(&mut world, TRAIT_KEY);
+        assert_eq!(world.notice(), Loosed::TooLittle.message());
+        assert_eq!(world.character.trait_state.rage, RAGE_KILL);
+        assert_eq!(world.combat.fighter.weapon, at_rest);
+
+        slay(&mut world, &enemy);
+        assert_eq!(world.character.trait_state.rage, 2.0 * RAGE_KILL);
+        press(&mut world, TRAIT_KEY);
+        assert_eq!(world.notice(), Loosed::Frenzy.message());
+        let state = world.character.trait_state;
+        assert_eq!(state.rage, 0.0);
+        assert!(state.frenzy > 0.0 && state.frenzy <= 2.0 * RAGE_KILL);
+        let fighter = &world.combat.fighter;
+        assert!(fighter.weapon.windup < at_rest.windup);
+        assert!(fighter.life_steal > 0.0);
+        assert_eq!(fighter.weapon, derived::weapon(&world.character));
+        // It burns out, and the weapon is as it was.
+        wait(&mut world, 2.0 * RAGE_KILL / RAGE_BURN + 0.5);
+        assert_eq!(world.character.trait_state.frenzy, 0.0);
+        assert_eq!(world.combat.fighter.weapon, at_rest);
+        assert_eq!(world.combat.fighter.life_steal, 0.0);
+    }
+
+    #[test]
+    fn alexithymia_stacks_reach_the_fight_and_fall_away() {
+        let (mut world, enemy) = world(Class::Barbarian, Trait::Alexithymia);
+        let health = world.combat.fighter.max_health;
+        assert_eq!(world.combat.fighter.health, health);
+        slay(&mut world, &enemy);
+        slay(&mut world, &enemy);
+        assert_eq!(world.character.trait_state.stacks, 2);
+        let fighter = &world.combat.fighter;
+        assert_eq!(fighter.max_health, health + 2.0 * STACK_HEALTH);
+        // The health comes with the room for it.
+        assert_eq!(fighter.health, fighter.max_health);
+        wait(&mut world, STACK_GRACE + 2.0 * STACK_DECAY);
+        assert_eq!(world.character.trait_state.stacks, 0);
+        let fighter = &world.combat.fighter;
+        assert_eq!((fighter.max_health, fighter.health), (health, health));
+    }
+
+    #[test]
+    fn powersurge_takes_a_kill_by_the_wand() {
+        let (mut world, enemy) = world(Class::Mage, Trait::Powersurge);
+        let plain = World::with_class(Run::new(2), Class::Mage);
+        let (was, mana) = (world.combat.fighter.weapon, world.combat.fighter.max_mana);
+        assert_eq!(was.attack, combat::Attack::Magic);
+        assert!(
+            (world.combat.fighter.max_health
+                - (plain.combat.fighter.max_health * (1.0 - SURGE_HEALTH)).round())
+            .abs()
+                < 1e-3
+        );
+        slay(&mut world, &enemy);
+        assert_eq!(world.character.trait_state.surges, 1);
+        let fighter = &world.combat.fighter;
+        assert!(
+            fighter.weapon.damage > was.damage,
+            "more Wisdom, harder bolts"
+        );
+        assert!(fighter.weapon.windup < was.windup, "more Intelligence");
+        assert!(fighter.max_mana > mana);
+        assert_eq!(fighter.weapon, derived::weapon(&world.character));
+    }
+
+    #[test]
+    fn only_a_bolt_s_kill_is_by_magic() {
+        let died = Event::EnemyDied {
+            kind: EnemyKind::Skeleton,
+            elite: false,
+            pos: Vec2::ZERO,
+            loot_seed: 0,
+        };
+        let struck = Event::Struck {
+            kind: EnemyKind::Skeleton,
+            pos: Vec2::ZERO,
+        };
+        let shot = |kind| Event::ShotHit {
+            kind,
+            pos: Vec2::ZERO,
+        };
+        let spent = |kind| Event::ShotSpent {
+            kind,
+            pos: Vec2::ZERO,
+        };
+        let swing = Event::SwingHit {
+            damage: 5.0,
+            stroke: Stroke::Light { step: 1 },
+        };
+        // The blow that dealt it is the next one reported.
+        assert!(slain_by_magic(&[struck, died, shot(ShotKind::Bolt)], 1));
+        assert!(slain_by_magic(
+            &[died, struck, died, spent(ShotKind::Bolt)],
+            0
+        ));
+        assert!(!slain_by_magic(&[struck, died, shot(ShotKind::Arrow)], 1));
+        assert!(!slain_by_magic(
+            &[struck, died, swing, shot(ShotKind::Bolt)],
+            1
+        ));
+        assert!(!slain_by_magic(&[shot(ShotKind::Bolt), struck, died], 2));
+        assert!(!slain_by_magic(&[died], 0));
+        assert!(!slain_by_magic(&[], 3));
+    }
+
+    #[test]
+    fn a_believer_sets_out_with_the_health_and_the_weaker_spells() {
+        let (world, _) = world(Class::Mage, Trait::Believer);
+        let plain = World::with_class(Run::new(2), Class::Mage);
+        let (fighter, was) = (&world.combat.fighter, &plain.combat.fighter);
+        assert_eq!(fighter.max_health, world.character.max_health() as f32);
+        assert!(fighter.max_health > was.max_health);
+        assert_eq!(fighter.health, fighter.max_health);
+        assert!((fighter.weapon.damage - was.weapon.damage * (1.0 - BELIEVER_POWER)).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_big_game_hunter_s_boss_leaves_a_trophy() {
+        // A boss floor.
+        let run = Run::at_depth(4, 5);
+        let mut hunter = World::with_trait(run, Class::Ranger, Some(Trait::BigGameHunter));
+        let mut plain = World::with_class(run, Class::Ranger);
+        assert!((hunter.combat.fighter.big_game - (1.0 + BIG_GAME)).abs() < 1e-6);
+        assert_eq!(plain.combat.fighter.big_game, 1.0);
+        hunter.loot_everything();
+        plain.loot_everything();
+        assert_eq!(
+            hunter.ground.items().len(),
+            plain.ground.items().len() + 1,
+            "one thing more than the boss had"
+        );
+    }
+
+    #[test]
+    fn the_trait_and_its_count_are_saved() {
+        for (class, t) in [
+            (Class::Barbarian, Trait::Bloodinfused),
+            (Class::Barbarian, Trait::Alexithymia),
+            (Class::Ranger, Trait::BigGameHunter),
+            (Class::Mage, Trait::Powersurge),
+            (Class::Mage, Trait::Believer),
+        ] {
+            let (mut world, _) = world(class, t);
+            world.character.trait_state = TraitState {
+                rage: 45.0,
+                frenzy: 30.0,
+                stacks: 7,
+                since_kill: 2.0,
+                surges: 3,
+            };
+            world.apply_gear();
+            let save = world.to_save(0).expect("the living can be saved");
+            let back = Save::parse(&save.to_text()).expect("it reads back");
+            assert_eq!(back.character.run_trait, Some(t));
+            // What is over in a moment is not kept.
+            assert_eq!(
+                back.character.trait_state,
+                TraitState {
+                    frenzy: 0.0,
+                    since_kill: 0.0,
+                    ..world.character.trait_state
+                }
+            );
+            let resumed = World::from_save(&back);
+            assert_eq!(resumed.character.run_trait, Some(t));
+            assert_eq!(
+                resumed.combat.fighter.max_health,
+                resumed.character.max_health() as f32
+            );
+        }
+        // No trait, no word of one.
+        let plain = World::with_class(Run::new(2), Class::Mage);
+        let text = plain.to_save(0).unwrap().to_text();
+        assert!(!text.contains("trait"));
+        // A trait the class does not have is not read.
+        let (world, _) = world(Class::Mage, Trait::Believer);
+        let text = world.to_save(0).unwrap().to_text();
+        let wrong = text.replace("trait = believer", "trait = bloodinfused");
+        assert_ne!(wrong, text);
+        assert!(Save::parse(&wrong).is_err());
+    }
+}

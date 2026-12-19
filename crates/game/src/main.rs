@@ -45,6 +45,7 @@ mod town_art;
 mod town_mesh;
 mod trainer_ui;
 mod training;
+mod traits;
 mod world;
 
 use std::process::ExitCode;
