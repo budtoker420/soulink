@@ -14,6 +14,9 @@ pub const EYE_HEIGHT: f32 = 0.62;
 pub const WALK_SPEED: f32 = 2.0;
 /// Running speed in tiles per second.
 pub const RUN_SPEED: f32 = 3.6;
+/// The most [`Player::step_scaled`] will speed a step up by: a guard against
+/// a runaway multiplier, well above anything Agility gives.
+pub const MAX_SPEED_SCALE: f32 = 2.0;
 /// How far up or down the player can look.
 pub const MAX_PITCH: f32 = 85.0 * std::f32::consts::PI / 180.0;
 
@@ -80,15 +83,16 @@ impl Player {
         self.step_scaled(grid, intent, 1.0, dt);
     }
 
-    /// One movement tick of `dt` seconds against `grid`, at a share `scale`
-    /// (0 to 1) of the speed the intent asks for: slowed by what the
-    /// player's fighting commits them to (see
-    /// [`crate::combat::Fighter::move_scale`]).
+    /// One movement tick of `dt` seconds against `grid`, at `scale` times
+    /// (0 to [`MAX_SPEED_SCALE`]) the speed the intent asks for: slowed by
+    /// what the player's fighting commits them to (see
+    /// [`crate::combat::Fighter::move_scale`]), quickened or slowed by
+    /// Agility (see [`crate::derived::Derived::movement`]).
     pub fn step_scaled(&mut self, grid: &impl TileGrid, intent: MoveIntent, scale: f32, dt: f32) {
         self.prev_pos = self.pos;
         let wish = self.wish(intent);
         let scale = if scale.is_finite() {
-            scale.clamp(0.0, 1.0)
+            scale.clamp(0.0, MAX_SPEED_SCALE)
         } else {
             0.0
         };
@@ -239,6 +243,25 @@ mod tests {
         // The wish is a unit vector along the keys, or nothing.
         assert!((p.wish(ahead) - Vec2::NEG_Y).length() < 1e-5);
         assert_eq!(p.wish(MoveIntent::default()), Vec2::ZERO);
+    }
+
+    #[test]
+    fn a_step_can_be_quickened_up_to_a_cap() {
+        let g = AsciiGrid::new(&[".......", ".......", ".......", "......."]);
+        let start = Vec2::new(3.5, 2.5);
+        let ahead = MoveIntent {
+            forward: 1.0,
+            ..Default::default()
+        };
+        let mut quick = Player::new(start, 0.0);
+        quick.step_scaled(&g, ahead, 1.25, 0.1);
+        assert!(((quick.pos - start).length() - WALK_SPEED * 0.125).abs() < 1e-4);
+        let mut capped = Player::new(start, 0.0);
+        capped.step_scaled(&g, ahead, f32::INFINITY, 0.1);
+        assert_eq!(capped.pos, start, "a runaway scale is no step");
+        capped.step_scaled(&g, ahead, 1e6, 0.1);
+        let most = WALK_SPEED * MAX_SPEED_SCALE * 0.1;
+        assert!(((capped.pos - start).length() - most).abs() < 1e-4);
     }
 
     #[test]

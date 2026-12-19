@@ -276,8 +276,9 @@ impl World {
     /// Brings the player's fighting numbers in line with their character and
     /// what they have equipped: maximum health and mana from attributes, and
     /// the weapon (how it attacks from its kind, its damage from the middle
-    /// of the item's range, until hits roll) from the main hand, and what a
-    /// raised guard holds back from the main hand and a shield.
+    /// of the item's range, until hits roll) from the main hand, its damage
+    /// and timing scaled by the attributes (see [`crate::derived`]), and
+    /// what a raised guard holds back from the main hand and a shield.
     pub fn apply_gear(&mut self) {
         let held = self.held();
         let shield = matches!(
@@ -295,15 +296,7 @@ impl World {
         fighter.health = fighter.health.min(fighter.max_health);
         fighter.max_mana = self.character.max_mana() as f32;
         fighter.mana = fighter.mana.min(fighter.max_mana);
-        let (low, high) = self.character.inventory.damage();
-        let damage = ((low + high) as f32 / 2.0).max(1.0);
-        fighter.weapon = match held {
-            Some(kind) => combat::Weapon::of(kind, damage),
-            None => combat::Weapon {
-                damage,
-                ..combat::FISTS
-            },
-        };
+        fighter.weapon = crate::derived::weapon(&self.character);
         fighter.block_share = combat::block_share(held.is_none(), shield);
     }
 
@@ -471,8 +464,10 @@ impl World {
             run: sprint,
             ..intent
         };
+        // Agility quickens (or slows) whatever pace the fight allows.
+        let agility = crate::derived::Derived::of(&self.character.attributes()).movement;
         self.player
-            .step_scaled(&self.floor, intent, fighter.move_scale(), dt);
+            .step_scaled(&self.floor, intent, fighter.move_scale() * agility, dt);
         let controls = read_controls(input, self.player.wish(intent), sprint);
         let before = self.player.pos;
         let forward = self.player.forward();
@@ -2333,10 +2328,12 @@ mod tests {
             world.combat.fighter.max_health,
             world.character.max_health() as f32
         );
+        // The weapon hits for the middle of its range, as Strength wields it.
         let (low, high) = world.character.inventory.damage();
+        let strength = crate::derived::Derived::of(&world.character.attributes()).damage;
         assert_eq!(
             world.combat.fighter.weapon.damage,
-            ((low + high) as f32 / 2.0).max(1.0)
+            ((low + high) as f32 / 2.0).max(1.0) * strength
         );
         assert!(!engine::Game::wants_cursor(&world));
 
@@ -2425,18 +2422,157 @@ mod tests {
                 assert!(world.combat.fighter.mana < world.combat.fighter.max_mana);
             }
 
-            // Bare hands are a weak melee weapon, and nothing is drawn held.
+            // Bare hands are a weak melee weapon (1 to 2, as Strength
+            // wields it), and nothing is drawn held.
             let _ = world.character.inventory.unequip(items::Slot::MainHand);
             world.apply_gear();
             if world.held().is_none() {
+                let strength = crate::derived::Derived::of(&world.character.attributes()).damage;
                 assert_eq!(world.combat.fighter.weapon.attack, Attack::Melee);
-                assert_eq!(world.combat.fighter.weapon.damage, 1.5);
+                assert_eq!(world.combat.fighter.weapon.damage, 1.5 * strength);
             }
 
             // Dying keeps the class for the next run.
             world.restart();
             assert_eq!(world.character.class, class);
         }
+    }
+
+    /// Puts a fresh `kind` of weapon dealing 6 to 10 in `world`'s main hand.
+    fn arm_with(world: &mut World, kind: items::WeaponKind) {
+        let item = Item {
+            id: world.ids.next(),
+            name: "Test weapon".to_string(),
+            rarity: items::Rarity::Common,
+            kind: items::ItemKind::Weapon {
+                kind,
+                min_damage: 6,
+                max_damage: 10,
+            },
+            bonuses: items::Attributes::ZERO,
+            item_level: 1,
+        };
+        let inv = &mut world.character.inventory;
+        let at = inv.add(item).expect("room in the pack");
+        inv.equip(at).expect("a weapon fits the main hand");
+        world.apply_gear();
+    }
+
+    /// Spends a point of `world`'s on `a` and brings the fight in line.
+    fn spend(world: &mut World, a: items::Attribute) {
+        world.character.points += 1;
+        assert!(world.character.spend_point(a));
+        world.apply_gear();
+    }
+
+    /// Tiles `world`'s player walks straight ahead in `ticks` ticks.
+    fn walked(world: &mut World, ticks: u32) -> f32 {
+        let start = world.player.pos;
+        run_ticks(world, &[KeyCode::KeyW], ticks);
+        world.player.pos.distance(start)
+    }
+
+    #[test]
+    fn each_spent_point_changes_what_its_attribute_governs() {
+        use items::{Attribute::*, WeaponKind};
+        // Steel answers to Strength and Dexterity, magic to Wisdom and
+        // Intelligence, and none of them to the other pair.
+        for (kind, power, speed, others) in [
+            (WeaponKind::Axe, Strength, Dexterity, [Wisdom, Intelligence]),
+            (WeaponKind::Bow, Strength, Dexterity, [Wisdom, Intelligence]),
+            (
+                WeaponKind::Staff,
+                Wisdom,
+                Intelligence,
+                [Strength, Dexterity],
+            ),
+        ] {
+            let mut world = calm(4);
+            arm_with(&mut world, kind);
+            let before = world.combat.fighter.weapon;
+            for a in others.into_iter().chain([Vitality, Agility]) {
+                spend(&mut world, a);
+                assert_eq!(world.combat.fighter.weapon, before, "{kind:?}, {a:?}");
+            }
+
+            spend(&mut world, power);
+            let hit = world.combat.fighter.weapon;
+            assert!(hit.damage > before.damage, "{kind:?}");
+            assert_eq!((hit.windup, hit.recover), (before.windup, before.recover));
+            assert_eq!(hit, crate::derived::weapon(&world.character));
+
+            spend(&mut world, speed);
+            let quick = world.combat.fighter.weapon;
+            assert_eq!(quick.damage, hit.damage, "{kind:?}");
+            assert!(quick.windup < hit.windup && quick.recover < hit.recover);
+            assert_eq!(quick, crate::derived::weapon(&world.character));
+            // Nothing else about the weapon changes.
+            assert_eq!(
+                combat::Weapon {
+                    damage: before.damage,
+                    windup: before.windup,
+                    recover: before.recover,
+                    ..quick
+                },
+                before
+            );
+        }
+
+        // Agility: a point more walks further in the same half second.
+        let mut slow = calm(1);
+        let mut quick = calm(1);
+        for _ in 0..10 {
+            spend(&mut quick, Agility);
+        }
+        let ticks = 30;
+        let (a, b) = (walked(&mut slow, ticks), walked(&mut quick, ticks));
+        assert!(b > a, "{a} then {b}");
+        for (world, went) in [(&slow, a), (&quick, b)] {
+            let pace = crate::derived::Derived::of(&world.character.attributes()).movement;
+            let expected = crate::player::WALK_SPEED * pace * DT * ticks as f32;
+            assert!((went - expected).abs() < 1e-3, "{went} for {expected}");
+        }
+    }
+
+    #[test]
+    fn gear_bonuses_count_the_same_as_spent_points() {
+        use items::Attribute::*;
+        let raised = [Strength, Agility, Dexterity];
+        let mut trained = calm(1);
+        for a in raised {
+            for _ in 0..5 {
+                spend(&mut trained, a);
+            }
+        }
+        let mut ringed = calm(1);
+        let mut bonuses = items::Attributes::ZERO;
+        for a in raised {
+            bonuses.set(a, 5);
+        }
+        let ring = Item {
+            id: ringed.ids.next(),
+            name: "Test ring".to_string(),
+            rarity: items::Rarity::Rare,
+            kind: items::ItemKind::Ring,
+            bonuses,
+            item_level: 1,
+        };
+        let inv = &mut ringed.character.inventory;
+        let at = inv.add(ring).expect("room in the pack");
+        inv.equip(at).expect("a ring fits a ring slot");
+        ringed.apply_gear();
+
+        assert_eq!(
+            trained.character.attributes(),
+            ringed.character.attributes()
+        );
+        assert_eq!(trained.combat.fighter.weapon, ringed.combat.fighter.weapon);
+        let plain = calm(1).combat.fighter.weapon;
+        assert!(ringed.combat.fighter.weapon.damage > plain.damage);
+        assert!(ringed.combat.fighter.weapon.windup < plain.windup);
+        let went = walked(&mut ringed, 30);
+        assert_eq!(walked(&mut trained, 30), went);
+        assert!(walked(&mut calm(1), 30) < went);
     }
 
     #[test]
