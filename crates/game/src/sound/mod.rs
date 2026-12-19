@@ -691,7 +691,6 @@ pub fn level_up_cue() -> Option<Cue> {
 /// A portal tearing open at `pos` (a layer's boss has fallen): a rip and a
 /// swell, heard from where it opens. Its hum is the ambience's, from then
 /// on (see [`ambience::Around::portals`]).
-#[allow(dead_code)]
 pub fn portal_open_cue(pos: Vec2) -> Option<Cue> {
     Some(Cue::new(SoundId::PortalOpen).at(pos))
 }

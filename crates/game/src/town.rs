@@ -284,7 +284,16 @@ pub struct Town {
     /// The depth the portal leads to: the first floor of the layer the
     /// player has yet to enter.
     pub leads_to: u32,
+    /// Who greeted the player last, and when on the world's clock: nobody
+    /// says hello twice in one breath.
+    pub greeted: Option<(Role, f32)>,
 }
+
+/// Seconds before the same one of the townsfolk greets the player again.
+pub const GREET_AGAIN: f32 = 8.0;
+/// Seconds the trainer's bell waits for the coin paid for the lesson to be
+/// heard first.
+const LESSON_DELAY: f32 = 0.5;
 
 /// Which layer the floor at `depth` belongs to, starting at 1.
 fn layer_of(depth: u32) -> u32 {
@@ -327,6 +336,7 @@ impl World {
             fixtures: layout.fixtures,
             stock,
             leads_to,
+            greeted: None,
         });
         let fighter = &mut self.combat.fighter;
         fighter.health = fighter.max_health;
@@ -386,7 +396,8 @@ impl World {
             }
             return Some(Used::Portal);
         }
-        let town = self.town.as_ref()?;
+        let now = self.time;
+        let town = self.town.as_mut()?;
         let role = npc_in_reach(
             &self.floor,
             &town.npcs,
@@ -394,11 +405,17 @@ impl World {
             self.player.forward(),
         )?;
         let at = town.npcs.iter().find(|n| n.role == role).map(|n| n.pos);
+        let fresh = town
+            .greeted
+            .is_none_or(|(who, when)| who != role || now - when >= GREET_AGAIN);
+        if fresh {
+            town.greeted = Some((role, now));
+        }
         self.dealing = Some(role);
         self.inventory_open = false;
         self.map_open = false;
         self.player.prev_pos = self.player.pos;
-        if let Some(cue) = at.and_then(|at| sound::greet_cue(role, at)) {
+        if fresh && let Some(cue) = at.and_then(|at| sound::greet_cue(role, at)) {
             self.sfx.play(cue, me, false);
         }
         Some(Used::Dealt(role))
@@ -458,7 +475,7 @@ impl World {
             self.sfx.play(cue, me, false);
         }
         if trained && let Some(cue) = sound::train_cue() {
-            self.sfx.play(cue, me, false);
+            self.sfx.play(cue.delay(LESSON_DELAY), me, false);
         }
         if close {
             self.dealing = None;
@@ -864,6 +881,31 @@ mod in_the_world {
             ticks(&mut world, &[KeyCode::Escape], 1);
             assert!(world.pause.open);
         }
+    }
+
+    #[test]
+    fn the_townsfolk_greet_once_and_not_again_in_the_same_breath() {
+        let mut world = in_town(5);
+        before(&mut world, Role::Merchant);
+        ticks(&mut world, &[USE_KEY], 1);
+        let first = world.town.as_ref().unwrap().greeted;
+        assert!(matches!(first, Some((Role::Merchant, _))));
+        // Closed and opened again at once: the same greeting stands.
+        ticks(&mut world, &[KeyCode::Escape], 1);
+        ticks(&mut world, &[USE_KEY], 1);
+        assert_eq!(world.dealing, Some(Role::Merchant));
+        assert_eq!(world.town.as_ref().unwrap().greeted, first);
+        // After a while they say it again; the other one always does.
+        ticks(&mut world, &[KeyCode::Escape], 1);
+        ticks(&mut world, &[], (GREET_AGAIN / DT).ceil() as u32 + 1);
+        ticks(&mut world, &[USE_KEY], 1);
+        let second = world.town.as_ref().unwrap().greeted;
+        assert!(second.unwrap().1 > first.unwrap().1);
+        ticks(&mut world, &[KeyCode::Escape], 1);
+        before(&mut world, Role::Trainer);
+        ticks(&mut world, &[USE_KEY], 1);
+        let third = world.town.as_ref().unwrap().greeted;
+        assert!(matches!(third, Some((Role::Trainer, _))));
     }
 
     #[test]
