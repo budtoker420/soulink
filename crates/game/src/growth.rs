@@ -208,3 +208,305 @@ mod tests {
         assert_eq!(feed, XpFeed::default());
     }
 }
+
+/// How the awards add up over real floors, and how the world hands them out.
+#[cfg(test)]
+mod in_the_world {
+    use super::*;
+    use crate::{
+        combat::Combat,
+        items::{Character, Class, POINTS_PER_LEVEL},
+        player::Player,
+        run::Run,
+        world::{Phase, USE_KEY, Used, World},
+    };
+    use dungeon::Floor;
+    use engine::{InputState, KeyCode, glam::Vec2};
+
+    const DT: f32 = 1.0 / 60.0;
+
+    /// What a floor is worth with everything on it slain, opened and found:
+    /// (its enemies, its chests and secret rooms).
+    fn floor_xp(seed: u64, depth: u32) -> (u64, u64) {
+        let floor = Run::at_depth(seed, depth).generate_floor();
+        let mut combat = Combat::new();
+        combat.populate(&floor, seed);
+        let kills = combat
+            .enemies
+            .iter()
+            .map(|e| slew(e.kind, e.elite).xp(depth))
+            .sum();
+        let secrets = floor.rooms.iter().filter(|r| r.secret).count() as u64;
+        let finds = combat.chests.len() as u64 * Deed::OpenedChest.xp(depth)
+            + secrets * Deed::FoundSecretRoom.xp(depth);
+        (kills, finds)
+    }
+
+    fn slew(kind: EnemyKind, elite: bool) -> Deed {
+        Deed::Slew { kind, elite }
+    }
+
+    #[test]
+    fn a_cleared_layer_is_worth_about_five_levels() {
+        for seed in 1..=12 {
+            let mut c = Character::new("Test", Class::Barbarian);
+            for depth in 1..=10 {
+                let (kills, finds) = floor_xp(seed, depth);
+                c.gain_xp(kills + finds);
+                match depth {
+                    // The first floor always brings the first level-up.
+                    1 => assert!((2..=3).contains(&c.level), "seed {seed}: {}", c.level),
+                    // The first boss falls at about level 6, the second at
+                    // about 10: levels come slower as they cost more.
+                    5 => assert!((5..=7).contains(&c.level), "seed {seed}: {}", c.level),
+                    10 => assert!((9..=11).contains(&c.level), "seed {seed}: {}", c.level),
+                    _ => {}
+                }
+            }
+            assert_eq!(c.points, (c.level - 1) * POINTS_PER_LEVEL);
+        }
+    }
+
+    #[test]
+    fn fighting_is_the_bulk_of_it_and_bosses_the_big_prizes() {
+        for seed in 1..=12 {
+            for depth in 1..=10 {
+                let (kills, finds) = floor_xp(seed, depth);
+                // Chests and secret rooms are a little on top, never the
+                // main thing.
+                assert!(finds > 0 && finds < kills, "seed {seed} depth {depth}");
+                let total = kills + finds;
+                match Run::at_depth(seed, depth).floor_in_layer() {
+                    2 | 4 => {
+                        let sub_boss = slew(EnemyKind::Brute, false).xp(depth);
+                        // Even on a floor thick with elites.
+                        assert!(sub_boss * 8 >= total, "seed {seed} depth {depth}");
+                    }
+                    5 => {
+                        let boss = slew(EnemyKind::Lord, false).xp(depth);
+                        assert!(boss * 3 >= total, "seed {seed} depth {depth}");
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    fn run_ticks(world: &mut World, keys: &[KeyCode], ticks: u32) {
+        let mut input = InputState::default();
+        for &k in keys {
+            input.key(k, true);
+        }
+        for _ in 0..ticks {
+            world.tick(&input, DT);
+            input.end_tick();
+        }
+    }
+
+    fn centre(tile: (u32, u32)) -> Vec2 {
+        Vec2::new(tile.0 as f32 + 0.5, tile.1 as f32 + 0.5)
+    }
+
+    /// A world with no enemies on its floor.
+    fn calm(run: Run) -> World {
+        let mut world = World::new(run);
+        world.combat.enemies.clear();
+        world
+    }
+
+    /// Experience gained so far this run, counting what levels have used up.
+    fn total_xp(c: &Character) -> u64 {
+        let mut spent = Character::new("Scale", c.class);
+        let mut total = c.xp;
+        while spent.level < c.level {
+            total += spent.xp_for_next_level();
+            spent.level += 1;
+        }
+        total
+    }
+
+    /// A tile to stand on beside the first secret door of `floor`, outside
+    /// its secret room, and the way from there to the door.
+    fn outside_secret_door(floor: &Floor) -> ((u32, u32), (u32, u32), Vec2) {
+        let door = floor.secret_doors()[0];
+        for (ox, oy) in [(1i32, 0i32), (-1, 0), (0, 1), (0, -1)] {
+            let (x, y) = (door.0 as i32 + ox, door.1 as i32 + oy);
+            let secret = floor
+                .room_at(x as u32, y as u32)
+                .is_some_and(|room| room.secret);
+            if floor.tile(x, y).is_walkable() && !secret {
+                return (
+                    door,
+                    (x as u32, y as u32),
+                    Vec2::new(-ox as f32, -oy as f32),
+                );
+            }
+        }
+        panic!("no way up to the secret door at {door:?}");
+    }
+
+    #[test]
+    fn slaying_an_enemy_pays_what_it_is_worth() {
+        let mut world = World::new(Run::new(2));
+        world.combat.enemies.truncate(1);
+        let (kind, elite) = (world.combat.enemies[0].kind, world.combat.enemies[0].elite);
+        world.player.yaw = 0.0;
+        world.combat.enemies[0].pos = world.player.pos + Vec2::new(0.0, -0.8);
+        world.combat.enemies[0].health = 1.0;
+        assert_eq!(total_xp(&world.character), 0);
+        // Click attack until it falls.
+        let mut input = InputState::default();
+        for i in 0..30 {
+            input.key(KeyCode::KeyF, i % 2 == 0);
+            world.tick(&input, DT);
+            input.end_tick();
+        }
+        assert_eq!(world.kills, 1);
+        let worth = slew(kind, elite).xp(1);
+        assert_eq!(total_xp(&world.character), worth);
+        // Once, however long the body lies there.
+        run_ticks(&mut world, &[], 120);
+        assert_eq!(total_xp(&world.character), worth);
+    }
+
+    #[test]
+    fn everything_on_a_floor_pays_when_it_is_slain_and_opened() {
+        // A boss floor a layer down: the boss and the depth both count.
+        let run = Run::at_depth(4, 10);
+        let mut world = World::new(run);
+        let (kills, _) = floor_xp(4, 10);
+        let chests = world.combat.chests.len() as u64;
+        assert!(world.combat.boss_alive() && chests > 0);
+        world.loot_everything();
+        assert_eq!(
+            total_xp(&world.character),
+            kills + chests * Deed::OpenedChest.xp(10)
+        );
+        assert!(world.character.level > 1);
+        assert!(world.character.points > 0);
+    }
+
+    #[test]
+    fn a_chest_pays_a_little_and_only_once() {
+        let mut world = calm(Run::new(3));
+        assert!(!world.combat.chests.is_empty());
+        assert_eq!(world.open_chest(0), Used::OpenedChest(0));
+        assert_eq!(total_xp(&world.character), CHEST_XP);
+        assert_eq!(world.xp_feed.gained, CHEST_XP);
+        assert_eq!(world.open_chest(0), Used::Nothing);
+        assert_eq!(total_xp(&world.character), CHEST_XP);
+
+        // Worth more further down.
+        let mut deep = calm(Run::at_depth(3, 6));
+        assert_eq!(deep.open_chest(0), Used::OpenedChest(0));
+        assert_eq!(total_xp(&deep.character), 2 * CHEST_XP);
+    }
+
+    #[test]
+    fn finding_a_secret_room_pays_by_hand_or_by_elixir() {
+        let mut found = 0;
+        for seed in 1..=6 {
+            let mut world = calm(Run::new(seed));
+            if world.floor.secret_doors().is_empty() {
+                continue;
+            }
+            found += 1;
+            let (door, stand, dir) = outside_secret_door(&world.floor);
+            let yaw = dir.x.atan2(-dir.y);
+
+            // By hand: the use key on the right wall.
+            world.player = Player::new(centre(stand), yaw);
+            run_ticks(&mut world, &[USE_KEY], 1);
+            assert_eq!(
+                world.floor.tile(door.0 as i32, door.1 as i32),
+                dungeon::Tile::Door
+            );
+            assert_eq!(total_xp(&world.character), SECRET_ROOM_XP, "seed {seed}");
+            // The door is found; trying it again finds nothing new.
+            assert_eq!(world.use_key(), Used::Nothing);
+            assert_eq!(total_xp(&world.character), SECRET_ROOM_XP);
+
+            // By elixir: every door it shows pays the same.
+            let mut world = calm(Run::new(seed));
+            let hidden = world.floor.secret_doors().len();
+            world.player = Player::new(centre(stand), yaw);
+            world.effects.start_sight();
+            run_ticks(&mut world, &[], 2);
+            let shown = hidden - world.floor.secret_doors().len();
+            assert!(shown >= 1);
+            assert_eq!(
+                total_xp(&world.character),
+                shown as u64 * SECRET_ROOM_XP,
+                "seed {seed}"
+            );
+            run_ticks(&mut world, &[], 60);
+            assert_eq!(total_xp(&world.character), shown as u64 * SECRET_ROOM_XP);
+        }
+        assert!(found >= 3, "only {found} floors had a secret room to find");
+    }
+
+    #[test]
+    fn a_new_level_is_told_and_brings_points() {
+        let mut world = calm(Run::new(5));
+        let (health, max) = (world.combat.fighter.health, world.combat.fighter.max_health);
+        world.gain_xp(60);
+        assert_eq!((world.character.level, world.character.points), (1, 0));
+        assert_eq!(world.notice(), None);
+        assert_eq!(world.xp_feed.gained, 60);
+        assert_eq!(world.xp_feed.level_up_left, 0.0);
+
+        world.gain_xp(40);
+        assert_eq!(world.character.level, 2);
+        assert_eq!(world.character.points, POINTS_PER_LEVEL);
+        assert_eq!(world.xp_feed.gained, 100);
+        assert_eq!(world.xp_feed.level_up_left, LEVEL_UP_TIME);
+        assert_eq!(
+            world.notice(),
+            Some("Level 2 reached  3 points to spend  (I)")
+        );
+        // Unspent points pile up, and the notice counts them all.
+        world.gain_xp(283);
+        assert_eq!(
+            world.notice(),
+            Some("Level 3 reached  6 points to spend  (I)")
+        );
+        assert_eq!(world.level_label(), "Level 3 Barbarian");
+        // The level itself changes nothing in the fight: the points do.
+        assert_eq!(world.combat.fighter.max_health, max);
+        assert_eq!(world.combat.fighter.health, health);
+
+        // The HUD's feed runs down as play goes on.
+        run_ticks(&mut world, &[], (LEVEL_UP_TIME / DT) as u32 + 2);
+        assert_eq!(world.xp_feed, XpFeed::default());
+        assert_eq!(world.character.points, 2 * POINTS_PER_LEVEL);
+    }
+
+    #[test]
+    fn spent_points_reach_the_fight() {
+        let mut world = calm(Run::new(5));
+        world.gain_xp(100);
+        let max = world.combat.fighter.max_health;
+        assert!(
+            world
+                .character
+                .spend_point(crate::items::Attribute::Vitality)
+        );
+        world.apply_gear();
+        assert_eq!(world.combat.fighter.max_health, max + 10.0);
+    }
+
+    #[test]
+    fn levels_die_with_the_run() {
+        let mut world = calm(Run::new(6));
+        world.gain_xp(500);
+        assert!(world.character.level > 1 && world.character.points > 0);
+        world.phase = Phase::Dead { t: 0.0 };
+        run_ticks(&mut world, &[], (crate::world::DEATH_PAUSE / DT) as u32 + 2);
+        run_ticks(&mut world, &[KeyCode::Enter], 1);
+        assert_eq!(world.phase, Phase::Playing);
+        let c = &world.character;
+        assert_eq!((c.level, c.xp, c.points), (1, 0, 0));
+        assert_eq!(c.base, c.class.base_attributes());
+        assert_eq!(world.xp_feed, XpFeed::default());
+    }
+}

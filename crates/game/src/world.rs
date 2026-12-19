@@ -691,6 +691,16 @@ impl World {
         )
     }
 
+    /// How far the character got, e.g. "Level 4 Barbarian": what the death
+    /// screen says of them.
+    pub fn level_label(&self) -> String {
+        format!(
+            "Level {} {}",
+            self.character.level,
+            self.character.class.name()
+        )
+    }
+
     /// A word for what kind of floor this is, if it is not an ordinary one.
     pub fn floor_kind_label(&self) -> Option<&'static str> {
         match self.floor.kind {
@@ -807,11 +817,13 @@ impl World {
             let label = self.floor_label().to_uppercase();
             let k = s as f32;
             ui.text_centered_spaced(cx, y + 80.0 * k, s, 3 * s, hud::TEXT, &label);
+            let reached = self.level_label().to_uppercase();
+            ui.text_centered_spaced(cx, y + 100.0 * k, s, 3 * s, hud::TEXT_DIM, &reached);
             let slain = format!("ENEMIES SLAIN  {}", self.kills);
-            ui.text_centered_spaced(cx, y + 100.0 * k, s, 3 * s, hud::TEXT_DIM, &slain);
+            ui.text_centered_spaced(cx, y + 120.0 * k, s, 3 * s, hud::TEXT_DIM, &slain);
             if t >= DEATH_PAUSE {
                 let again = "ENTER  BEGIN AGAIN";
-                ui.text_centered_spaced(cx, y + 150.0 * k, 2 * s, 4 * s, hud::TEXT, again);
+                ui.text_centered_spaced(cx, y + 165.0 * k, 2 * s, 4 * s, hud::TEXT, again);
             }
         }
 

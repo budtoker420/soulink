@@ -7,7 +7,7 @@ use anyhow::{Context, Result, bail};
 pub const DEFAULT_SEED: u64 = 1;
 
 pub const USAGE: &str = "\
-usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--inventory] [--loot] [--class <name>] [--attack <seconds>] [--explored] [--map-screen] [--settings] [--light] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--textures <file.png>] [--layer <name>]
+usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--inventory] [--loot] [--xp <n>] [--class <name>] [--attack <seconds>] [--explored] [--map-screen] [--settings] [--light] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--textures <file.png>] [--layer <name>]
 
   --seed <u64>          run seed (default 1)
   --depth <n>           start this many floors down (default 1, the top)
@@ -25,6 +25,8 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
   --inventory           with --screenshot: picture the inventory screen open
   --loot                slay every enemy and open every chest on the floor
                         first, so all their loot lies about to be seen
+  --xp <n>              start with this much experience already gained, so
+                        levels, points to spend and the level-up can be seen
   --explored            start with the floor already explored, so the map
                         is filled in
   --map-screen          with --screenshot: picture the full map open
@@ -74,6 +76,7 @@ pub struct Options {
     pub swing: Option<f32>,
     pub inventory: bool,
     pub loot: bool,
+    pub xp: Option<u64>,
     pub class: Option<String>,
     pub attack: Option<f32>,
     pub explored: bool,
@@ -121,6 +124,13 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
             "--map" => opts.map = true,
             "--inventory" => opts.inventory = true,
             "--loot" => opts.loot = true,
+            "--xp" => {
+                let v = value("--xp")?;
+                opts.xp = Some(
+                    v.parse()
+                        .with_context(|| format!("--xp: {v:?} is not a whole number from 0 up"))?,
+                );
+            }
             "--explored" => opts.explored = true,
             "--map-screen" => opts.map_screen = true,
             "--settings" => opts.settings = true,
@@ -213,6 +223,9 @@ mod tests {
             "--map prints the floor as text"
         );
         assert!(USAGE.contains("\n  --explored ") && USAGE.contains("\n  --map-screen "));
+        assert_eq!(p(&["--xp", "383"]).unwrap().xp, Some(383));
+        assert_eq!(p(&[]).unwrap().xp, None);
+        assert!(USAGE.contains("\n  --xp <n> ") && USAGE.contains("[--xp <n>]"));
         assert!(p(&["--settings"]).unwrap().settings && !p(&[]).unwrap().settings);
         assert!(USAGE.contains("\n  --settings ") && USAGE.contains("[--settings]"));
         assert!(p(&["--light"]).unwrap().light && !p(&[]).unwrap().light);
@@ -267,5 +280,8 @@ mod tests {
         assert!(p(&["--zoom", "-2"]).is_err());
         assert!(p(&["--textures"]).is_err());
         assert!(p(&["--wield"]).is_err());
+        assert!(p(&["--xp"]).is_err());
+        assert!(p(&["--xp", "-5"]).is_err());
+        assert!(p(&["--xp", "lots"]).is_err());
     }
 }

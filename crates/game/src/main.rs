@@ -132,6 +132,9 @@ fn run(opts: &Options) -> Result<()> {
     if opts.loot {
         world.loot_everything();
     }
+    if let Some(xp) = opts.xp {
+        world.gain_xp(xp);
+    }
     if opts.explored {
         world.explore_everything();
     }
