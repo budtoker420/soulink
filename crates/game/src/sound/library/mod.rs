@@ -17,6 +17,7 @@ mod materials;
 mod props;
 mod reward;
 mod town;
+mod traits;
 mod world;
 
 use super::dsp::{Dice, finish};
@@ -28,6 +29,7 @@ use magic::*;
 use props::*;
 use reward::*;
 use town::*;
+use traits::*;
 use world::*;
 
 /// A sound the game can play.
@@ -141,10 +143,16 @@ pub enum SoundId {
     Owl,
     /// A shutter pulled to somewhere in the Town.
     Shutter,
+    /// A Barbarian's rage loosed: two heartbeats and the blood rushing up.
+    RageLoosed,
+    /// Too little rage to loose: one muffled heartbeat, a breath out.
+    RageShort,
+    /// A Powersurge taking a kill by magic: a brief bright shimmer.
+    Surge,
 }
 
 impl SoundId {
-    pub const ALL: [SoundId; 60] = [
+    pub const ALL: [SoundId; 63] = [
         SoundId::SwingLight,
         SoundId::SwingHeavy,
         SoundId::Miss,
@@ -205,6 +213,9 @@ impl SoundId {
         SoundId::TownBell,
         SoundId::Owl,
         SoundId::Shutter,
+        SoundId::RageLoosed,
+        SoundId::RageShort,
+        SoundId::Surge,
     ];
 
     /// Its position in [`SoundId::ALL`].
@@ -275,6 +286,9 @@ impl SoundId {
             SoundId::TownBell => "town_bell",
             SoundId::Owl => "owl",
             SoundId::Shutter => "shutter",
+            SoundId::RageLoosed => "rage_loosed",
+            SoundId::RageShort => "rage_short",
+            SoundId::Surge => "surge",
         }
     }
 
@@ -366,6 +380,9 @@ impl SoundId {
             SoundId::TownBell => town_bell(d),
             SoundId::Owl => owl(d),
             SoundId::Shutter => shutter(d),
+            SoundId::RageLoosed => rage_loosed(d),
+            SoundId::RageShort => rage_short(d),
+            SoundId::Surge => surge(d),
         };
         finish(raw, self.level())
     }

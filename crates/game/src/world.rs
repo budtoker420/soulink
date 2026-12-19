@@ -691,6 +691,7 @@ impl World {
         }
         let mut changed = crate::traits::tick(&mut self.character, dt);
         let mut health = 0.0;
+        let mut surged = false;
         for (i, event) in self.events.iter().enumerate() {
             if let Event::EnemyDied { kind, elite, .. } = *event {
                 let kill = crate::traits::Kill {
@@ -701,13 +702,21 @@ impl World {
                 let gain = crate::traits::on_kill(&mut self.character, kill);
                 changed |= gain.changed;
                 health += gain.health;
+                surged |= gain.surged;
             }
+        }
+        let me = crate::sound::Listener::of(&self.player);
+        if surged && let Some(cue) = crate::sound::surge_cue() {
+            self.sfx.play(cue, me, false);
         }
         if self.phase == Phase::Playing && input.was_pressed(TRAIT_KEY) {
             let loosed = crate::traits::loose(&mut self.character);
             changed |= loosed == crate::traits::Loosed::Frenzy;
             if let Some(text) = loosed.message() {
                 self.notify(text);
+            }
+            if let Some(cue) = crate::sound::loose_cue(loosed) {
+                self.sfx.play(cue, me, false);
             }
         }
         if changed {

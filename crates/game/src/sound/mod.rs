@@ -287,9 +287,17 @@ pub fn bed_trim_for(samples: &[f32]) -> f32 {
 /// through a portal rushes with a blow. A portal tearing open, the reward
 /// for a layer, stands over the middle, just under the lord's death that
 /// opens it.
+///
+/// The traits' sounds are the player's own: the rage loosed surges about
+/// where a blow lands, a surge taken glitters with the handling of things, under
+/// the death cry it follows, and too little rage to loose is the quietest
+/// thing in the fight, under even a footstep.
 pub fn tier(id: SoundId) -> f32 {
     use SoundId::*;
     match id {
+        RageShort => -16.5,
+        Surge => -7.0,
+        RageLoosed => -2.0,
         Footstep => -11.0,
         Settle | Moan | Chain => -12.0 + ambience::LEVEL,
         TownBell | Owl | Shutter => -12.0 + ambience::LEVEL,
@@ -683,6 +691,29 @@ pub const LEVEL_UP_DELAY: f32 = 0.3;
 /// alone, not from anywhere in the world.
 pub fn level_up_cue() -> Option<Cue> {
     Some(Cue::new(SoundId::LevelUp).delay(LEVEL_UP_DELAY))
+}
+
+// The traits' sounds (spec 4.6), each heard by the player alone.
+
+/// The answer to the trait key, if it has one: the rage loosed, or too
+/// little of it to loose. Nothing for a trait that is not loosed.
+pub fn loose_cue(loosed: crate::traits::Loosed) -> Option<Cue> {
+    use crate::traits::Loosed;
+    match loosed {
+        Loosed::Frenzy => Some(Cue::new(SoundId::RageLoosed)),
+        Loosed::TooLittle => Some(Cue::new(SoundId::RageShort)),
+        Loosed::Nothing => None,
+    }
+}
+
+/// Seconds a surge's shimmer waits after the kill that brought it: the
+/// death cry is heard first, and the shimmer glints over its tail.
+pub const SURGE_DELAY: f32 = 0.15;
+
+/// A Powersurge taking a kill by magic (its Wisdom and Intelligence
+/// added): a brief bright shimmer, once however many fell in the tick.
+pub fn surge_cue() -> Option<Cue> {
+    Some(Cue::new(SoundId::Surge).delay(SURGE_DELAY))
 }
 
 // [Town]'s own sounds, and the portals'. Each is heard by the player alone
@@ -2463,6 +2494,86 @@ mod tests {
         // Plainly heard, yet no louder than the kill that brought it.
         assert!(bell.loudness > -32.0, "{bell:?}");
         assert!(bell.peak_db < kill.peak_db, "{bell:?} {kill:?}");
+    }
+
+    #[test]
+    fn the_traits_answer_the_player_alone() {
+        use crate::traits::Loosed;
+        let loosed = loose_cue(Loosed::Frenzy).expect("the rage loosed is heard");
+        let short = loose_cue(Loosed::TooLittle).expect("too little rage is heard");
+        assert_eq!(loose_cue(Loosed::Nothing), None);
+        let surge = surge_cue().expect("a surge is heard");
+        assert_eq!(loosed.id, SoundId::RageLoosed);
+        assert_eq!(short.id, SoundId::RageShort);
+        assert_eq!(surge.id, SoundId::Surge);
+        for cue in [loosed, short, surge] {
+            // The player's own, at their own pitch and level.
+            assert_eq!((cue.at, cue.rate), (None, 1.0), "{cue:?}");
+            assert_eq!(cue.gain, base_gain(cue.id));
+            assert!(!is_voice(cue.id));
+        }
+        // The key's answer comes at once; the surge after the death cry of
+        // the kill that brought it has begun, not on top of it.
+        assert_eq!((loosed.delay, short.delay), (0.0, 0.0));
+        assert!(surge.delay > DEATH_AFTER && surge.delay < 0.3);
+    }
+
+    #[test]
+    fn the_traits_sit_where_they_should_in_the_fight() {
+        let heard = |id| heard_db(Cue::new(id));
+        use SoundId::*;
+        let fight = [
+            Footstep,
+            SwingLight,
+            SwingHeavy,
+            Miss,
+            HitBone,
+            HitFlesh,
+            HitArmour,
+            Thump,
+            BowDraw,
+            BowRelease,
+            ArrowImpact,
+            ArrowWall,
+            Cast,
+            BoltRelease,
+            BoltBurst,
+            Fizzle,
+            TellSkeleton,
+            TellGhoul,
+            TellHeavy,
+            DeathSkeleton,
+            DeathGhoul,
+            PlayerHurt,
+            Block,
+            Parry,
+            Deny,
+            PickUp,
+            Drink,
+        ];
+        // Too little rage is quieter than anything in the fight.
+        let short = heard(RageShort);
+        for id in fight {
+            assert!(
+                short < heard(id) - 0.5,
+                "{id:?}: {} against {short}",
+                heard(id)
+            );
+        }
+        // The rage loosed surges over the swing, about where a blow lands.
+        let loosed = heard(RageLoosed);
+        let hit = (heard(HitBone) + heard(HitFlesh) + heard(HitArmour)) / 3.0;
+        assert!(
+            loosed > heard(SwingHeavy) + 1.0 && (loosed - hit).abs() < 2.0,
+            "{loosed} against a hit at {hit}"
+        );
+        // A surge is small beside the kill it follows: heard twenty times
+        // over, it never stands over the fight.
+        let surge = heard(Surge);
+        for kill in [DeathSkeleton, DeathGhoul] {
+            assert!(surge < heard(kill) - 5.0, "{surge} against {kill:?}");
+        }
+        assert!(surge < heard(PickUp) && surge > short + 3.0, "{surge}");
     }
 
     #[test]

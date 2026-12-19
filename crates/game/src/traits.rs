@@ -250,6 +250,9 @@ pub struct Gain {
     pub changed: bool,
     /// Health given on the spot, once the fight is in line.
     pub health: f32,
+    /// Powersurge: the kill was a surge taken (it added Wisdom and
+    /// Intelligence), to be heard.
+    pub surged: bool,
 }
 
 /// Tells the character's trait that they slew an enemy.
@@ -278,6 +281,7 @@ pub fn on_kill(ch: &mut Character, kill: Kill) -> Gain {
             Gain {
                 changed: true,
                 health: STACK_HEALTH,
+                surged: false,
             }
         }
         Trait::Powersurge => {
@@ -288,6 +292,7 @@ pub fn on_kill(ch: &mut Character, kill: Kill) -> Gain {
             Gain {
                 changed: true,
                 health: 0.0,
+                surged: true,
             }
         }
         Trait::BigGameHunter | Trait::Believer => Gain::default(),
@@ -737,7 +742,8 @@ mod tests {
                 gain,
                 Gain {
                     changed: true,
-                    health: STACK_HEALTH
+                    health: STACK_HEALTH,
+                    surged: false,
                 }
             );
             assert_eq!(ch.trait_state.stacks, n);
@@ -801,7 +807,14 @@ mod tests {
         assert_eq!(ch.trait_state.surges, 0);
         let power = derived::weapon(&ch).damage;
         let mana = ch.max_mana();
-        assert!(on_kill(&mut ch, BY_MAGIC).changed);
+        assert_eq!(
+            on_kill(&mut ch, BY_MAGIC),
+            Gain {
+                changed: true,
+                health: 0.0,
+                surged: true,
+            }
+        );
         let (was, now) = (plain.attributes(), ch.attributes());
         assert_eq!(
             now.get(Attribute::Wisdom),
