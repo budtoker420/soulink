@@ -1,208 +1,878 @@
 //! The dungeon's own surfaces: walls, floor, ceiling, doors and stairs.
+//!
+//! Each is painted the way the period's artists worked over photographs: a
+//! height field first (stones and the joints between them, chipped arrises,
+//! tool marks, pits, cracks, grain down to a pixel), lit by a painted light
+//! from the upper left so that every edge and pore carries its own highlight
+//! and shadow, with the hollows darkened; then colour, stone by stone or
+//! plank by plank, with slow stains over the top.
+//!
+//! Walls and floors come in variants that the floor's mesh picks per tile so
+//! the repeat breaks up. The variants of a surface share their courses and
+//! the stone that straddles each side edge, and their large stains fade to a
+//! shared field near those edges, so any variant meets any other (and
+//! itself) without a seam.
 
 use super::*;
 
-/// Big, irregular hand-cut stone blocks in courses of differing height:
-/// slate-to-ash grey with a slight drift of ochre and olive, separated by
-/// narrow shadowed seams, with lit top edges and blotchy damp and moss
-/// gathering low down. The colour stays cool: the torches bring the warmth.
+/// The painted light, in texture space (x right, y down, z out of the
+/// surface): from the upper left and in front. Unit length.
+const LIGHT: [f32; 3] = [-0.42, -0.56, 0.714];
+
+/// Step for the height field's slope: one pixel.
+const D: f32 = UNIT;
+
+/// How the painted light falls on a height field (heights in texture
+/// units): `h` here, `hx` one pixel right and `hy` one pixel down. 1 on flat
+/// ground, up to about 1.4 on a slope turned to the light, and `dark` on one
+/// turned away.
+fn lit(h: f32, hx: f32, hy: f32, dark: f32) -> f32 {
+    let (gx, gy) = ((hx - h) / D, (hy - h) / D);
+    let ndl = (-gx * LIGHT[0] - gy * LIGHT[1] + LIGHT[2]) / (gx * gx + gy * gy + 1.0).sqrt();
+    dark + (1.0 - dark) * ndl.max(0.0) / LIGHT[2]
+}
+
+/// Fine grit about 0 (within about ±0.5): pores and grains one to four
+/// pixels across, the octaves that smooth noise leaves out.
+fn grit(x: f32, y: f32, seed: u32) -> f32 {
+    0.5 * (noise(x, y, 256, seed) - 0.5)
+        + 0.35 * (noise(x, y, 128, seed.wrapping_add(1)) - 0.5)
+        + 0.25 * (noise(x, y, 64, seed.wrapping_add(2)) - 0.5)
+}
+
+/// Tiling cellular noise: `n` by `n` cells across the texture with one
+/// jittered point in each. Distances are in texture units.
+struct Worley {
+    /// Distance to the nearest point.
+    f1: f32,
+    /// Distance to the second nearest.
+    f2: f32,
+    /// A number for the nearest point.
+    id: u32,
+}
+
+fn worley(x: f32, y: f32, n: u32, seed: u32) -> Worley {
+    let c = S / n as f32;
+    let (gx, gy) = (x / c, y / c);
+    let (ix, iy) = (gx.floor() as i32, gy.floor() as i32);
+    let mut out = Worley {
+        f1: f32::MAX,
+        f2: f32::MAX,
+        id: 0,
+    };
+    for dy in -1..=1 {
+        for dx in -1..=1 {
+            let (cx, cy) = (ix + dx, iy + dy);
+            let wx = cx.rem_euclid(n as i32) as u32;
+            let wy = cy.rem_euclid(n as i32) as u32;
+            let px = cx as f32 + 0.1 + 0.8 * rand(wx, wy, seed);
+            let py = cy as f32 + 0.1 + 0.8 * rand(wx, wy, seed ^ 0x9e37);
+            let d = (px - gx).hypot(py - gy) * c;
+            if d < out.f1 {
+                out.f2 = out.f1;
+                out.f1 = d;
+                out.id = hash(wx, wy, seed);
+            } else if d < out.f2 {
+                out.f2 = d;
+            }
+        }
+    }
+    out
+}
+
+/// A thin wandering line where fractal noise with `f` cells crosses its
+/// middle: 1 on the line, falling to 0 about `width` units either side.
+/// Everywhere there is some such line, so gate it with something else.
+fn vein(x: f32, y: f32, f: u32, seed: u32, width: f32) -> f32 {
+    let n = |x: f32, y: f32| fbm(x, y, f, 3, seed) - 0.5;
+    let v = n(x, y);
+    let slope = ((n(x + 0.5, y) - v).hypot(n(x, y + 0.5) - v) / 0.5).max(1e-4);
+    1.0 - smoothstep(0.0, width, v.abs() / slope)
+}
+
+/// A rounded arris: 0 at the edge of a stone or plank, rising steeply and
+/// levelling off to 1 at `bevel` units in.
+fn arris(inner: f32, bevel: f32) -> f32 {
+    let t = (inner / bevel).clamp(0.0, 1.0);
+    1.0 - (1.0 - t) * (1.0 - t)
+}
+
+// ---------------------------------------------------------------------------
+// Masonry: hand-laid courses in variants that fit together.
+
+/// Courses of rough stones that tile in both directions and come in
+/// variants. Every variant of one layout has the same courses, and in each
+/// course the same stone across the side edges; the stones between, and
+/// how some are split into smaller pieces, are each variant's own.
+struct Masonry {
+    rows: Vec<Row>,
+}
+
+struct Row {
+    top: f32,
+    height: f32,
+    /// Vertical joints in 0..S, ascending. Block `i` runs from joint `i` to
+    /// joint `i + 1`; the last runs from the last joint round the wrap to
+    /// the first, and is the stone every variant shares.
+    joints: Vec<f32>,
+    blocks: Vec<Block>,
+}
+
+#[derive(Clone, Copy)]
+struct Block {
+    id: u32,
+    /// Where the block is split into an upper and a lower stone, as a
+    /// fraction of the course's height; 0 for not at all.
+    split: f32,
+    /// Where the upper stone of a split block is cut in two, as a fraction
+    /// across; 0 for not at all.
+    cut: f32,
+}
+
+impl Block {
+    fn new(id: u32, split_chance: f32) -> Self {
+        let split = if rand(id, 20, 0x5b) < split_chance {
+            0.38 + 0.24 * rand(id, 21, 0x5b)
+        } else {
+            0.0
+        };
+        let cut = if rand(id, 22, 0x5b) < 0.5 {
+            0.3 + 0.4 * rand(id, 23, 0x5b)
+        } else {
+            0.0
+        };
+        Block { id, split, cut }
+    }
+}
+
+impl Masonry {
+    /// `rows` courses whose heights vary by up to `row_jitter` (a fraction),
+    /// cut into stones from `widths.0` to `widths.1` units wide, of which
+    /// about `split` are split into smaller pieces. Everything shared comes
+    /// from `shared`; the variant's own stones from `own`.
+    fn new(
+        rows: u32,
+        row_jitter: f32,
+        widths: (f32, f32),
+        split: f32,
+        shared: u32,
+        own: u32,
+    ) -> Self {
+        let weights: Vec<f32> = (0..rows)
+            .map(|r| 1.0 + row_jitter * (2.0 * rand(r, 0, shared) - 1.0))
+            .collect();
+        let total: f32 = weights.iter().sum();
+        let width = |t: f32| lerp(widths.0, widths.1, t);
+        // The closest any joint in `joints` comes to one in `rows`.
+        let clearance = |joints: &[f32], rows: &[&Row]| {
+            let mut best = S;
+            for row in rows {
+                for &a in joints {
+                    for &b in &row.joints {
+                        best = best.min(wrap_delta(a, b).abs());
+                    }
+                }
+            }
+            best
+        };
+        let mut out: Vec<Row> = Vec::new();
+        let mut top = 0.0;
+        for (r, weight) in (0..rows).zip(weights) {
+            let height = weight / total * S;
+            // The shared stone across the side edges, slid to clear the
+            // shared stone of the course above.
+            let seam = width(rand(r, 1, shared));
+            let ends = |o: f32| [seam * (1.0 - o), S - seam * o];
+            let shared_above: Vec<Row> = out
+                .last()
+                .map(|p| Row {
+                    top: 0.0,
+                    height: 0.0,
+                    joints: vec![p.joints[0], p.joints[p.joints.len() - 1]],
+                    blocks: Vec::new(),
+                })
+                .into_iter()
+                .collect();
+            let above: Vec<&Row> = shared_above.iter().collect();
+            let o = (0..6)
+                .map(|c| 0.2 + 0.6 * rand(r, 10 + c, shared))
+                .max_by(|a, b| {
+                    clearance(&ends(*a), &above).total_cmp(&clearance(&ends(*b), &above))
+                })
+                .unwrap_or(0.5);
+            let [first, last] = ends(o);
+            // The variant's own stones between, the best clear of the
+            // joints of its neighbouring courses out of a few tries.
+            let span = last - first;
+            let neighbours: Vec<&Row> = out
+                .last()
+                .into_iter()
+                .chain(if r + 1 == rows && r > 1 {
+                    out.first()
+                } else {
+                    None
+                })
+                .collect();
+            let candidate = |c: u32| {
+                let n = (span / width(rand(r, 30 + c, own))).round().max(1.0) as u32;
+                let ws: Vec<f32> = (0..n)
+                    .map(|b| 0.6 + 0.8 * rand(r * 64 + b, 40 + c, own))
+                    .collect();
+                let sum: f32 = ws.iter().sum();
+                let mut joints = vec![first];
+                let mut at = first;
+                for w in &ws[..ws.len() - 1] {
+                    at += w / sum * span;
+                    joints.push(at);
+                }
+                joints.push(last);
+                joints
+            };
+            let joints = (0..8)
+                .map(candidate)
+                .max_by(|a, b| clearance(a, &neighbours).total_cmp(&clearance(b, &neighbours)))
+                .unwrap_or_else(|| vec![first, last]);
+            let n = joints.len();
+            let blocks = (0..n)
+                .map(|b| {
+                    if b + 1 == n {
+                        Block::new(hash(r, 0, shared), split)
+                    } else {
+                        Block::new(hash(r, b as u32 + 1, own), split)
+                    }
+                })
+                .collect();
+            out.push(Row {
+                top,
+                height,
+                joints,
+                blocks,
+            });
+            top += height;
+        }
+        Self { rows: out }
+    }
+
+    /// The stone under (`x`, `y`), wrapping both ways, and how far across
+    /// and down it the point is (0..1).
+    fn locate(&self, x: f32, y: f32) -> (Cell, f32, f32) {
+        let (x, y) = (x.rem_euclid(S), y.rem_euclid(S));
+        let r = self.rows.iter().rposition(|c| c.top <= y).unwrap_or(0);
+        let row = &self.rows[r];
+        let ly = (y - row.top).clamp(0.0, row.height);
+        let n = row.joints.len();
+        let (b, start, end, lx) = match row.joints.iter().rposition(|&j| j <= x) {
+            Some(i) if i + 1 < n => (i, row.joints[i], row.joints[i + 1], x),
+            Some(i) => (i, row.joints[i], row.joints[0] + S, x),
+            None => (n - 1, row.joints[n - 1], row.joints[0] + S, x + S),
+        };
+        let block = row.blocks[b];
+        let (mut id, mut x0, mut x1, mut y0, mut y1) = (block.id, start, end, 0.0, row.height);
+        if block.split > 0.0 {
+            let sy = block.split * row.height;
+            if ly < sy {
+                y1 = sy;
+                id = hash(id, 1, 0x5b1);
+                if block.cut > 0.0 {
+                    let cx = lerp(start, end, block.cut);
+                    if lx < cx {
+                        x1 = cx;
+                        id = hash(id, 2, 0x5b1);
+                    } else {
+                        x0 = cx;
+                        id = hash(id, 3, 0x5b1);
+                    }
+                }
+            } else {
+                y0 = sy;
+                id = hash(id, 4, 0x5b1);
+            }
+        }
+        let cell = Cell {
+            id,
+            dl: lx - x0,
+            dr: x1 - lx,
+            dt: ly - y0,
+            db: y1 - ly,
+            w: x1 - x0,
+        };
+        let (u, v) = (cell.dl / cell.w, cell.dt / (y1 - y0).max(1e-3));
+        (cell, u, v)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Walls and floors.
+
+/// How a stone surface is laid and finished. Lengths and heights are in
+/// texture units.
+struct Stonework {
+    seed: u32,
+    rows: u32,
+    row_jitter: f32,
+    widths: (f32, f32),
+    split: f32,
+    /// How far the joints wander off straight.
+    wander: f32,
+    /// Half-width of a joint, least to most.
+    gap: (f32, f32),
+    /// How far in a stone's arris rounds over, least to most.
+    bevel: (f32, f32),
+    /// How deep the bites out of the arrises go.
+    chip: f32,
+    /// How far a face stands above the bottom of the joints.
+    face: f32,
+    /// How rough the faces are.
+    rough: f32,
+    /// How often a stone is cracked across.
+    cracks: f32,
+    /// How high the joints are filled (mortar, or dirt), and with what.
+    fill: f32,
+    fill_colour: [f32; 3],
+    /// Each stone's colour, from its number.
+    stone: fn(u32) -> [f32; 3],
+    /// How far dirt creeps out of the joints onto the faces.
+    dirt: f32,
+    /// Whether the surface meets its neighbours top and bottom too (a
+    /// floor), not only at the sides (a wall).
+    floor: bool,
+    brightness: f32,
+}
+
+/// Small rough hand-laid masonry: ten courses a tile of stones from a
+/// hand's width to two across, in browns, greys and dull ochre, with
+/// crumbling mortar sunk between them.
+const WALL: Stonework = Stonework {
+    seed: 0x0a11,
+    rows: 10,
+    row_jitter: 0.3,
+    widths: (14.0, 34.0),
+    split: 0.16,
+    wander: 2.2,
+    gap: (0.35, 1.5),
+    bevel: (1.0, 2.6),
+    chip: 2.2,
+    face: 1.3,
+    rough: 0.9,
+    cracks: 0.12,
+    fill: 0.5,
+    fill_colour: [0.44, 0.41, 0.35],
+    stone: wall_stone,
+    dirt: 0.15,
+    floor: false,
+    brightness: 1.3,
+};
+
+fn wall_stone(id: u32) -> [f32; 3] {
+    // Mostly greys and grey-browns; now and then a warmer or a greener
+    // stone, never a bright one.
+    let pick = rand(id, 10, 7);
+    let base = if pick < 0.36 {
+        mix(SLATE, UMBER, 0.4)
+    } else if pick < 0.58 {
+        mix(SLATE, OCHRE, 0.35)
+    } else if pick < 0.76 {
+        SLATE
+    } else if pick < 0.88 {
+        mix(SLATE, ASH, 0.45)
+    } else if pick < 0.95 {
+        scale(mix(UMBER, SLATE, 0.4), 0.85)
+    } else {
+        mix(SLATE, OLIVE, 0.5)
+    };
+    scale(dull(base, 0.3), 0.8 + 0.4 * rand(id, 11, 7))
+}
+
+/// `c` with `t` of its colour taken out, towards a grey of the same
+/// brightness.
+fn dull(c: [f32; 3], t: f32) -> [f32; 3] {
+    let l = 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
+    mix(c, [l, l, l], t)
+}
+
+/// Big worn flagstones, some split or cracked, a little darker than the
+/// walls, with dirt packed into the joints and creeping onto the edges.
+const FLOOR: Stonework = Stonework {
+    seed: 0xf100,
+    rows: 4,
+    row_jitter: 0.45,
+    widths: (24.0, 60.0),
+    split: 0.6,
+    wander: 4.0,
+    gap: (0.3, 1.1),
+    bevel: (1.6, 3.6),
+    chip: 2.8,
+    face: 1.1,
+    rough: 0.55,
+    cracks: 0.35,
+    fill: 0.85,
+    fill_colour: [0.27, 0.23, 0.18],
+    stone: floor_stone,
+    dirt: 0.5,
+    floor: true,
+    brightness: 1.15,
+};
+
+fn floor_stone(id: u32) -> [f32; 3] {
+    let pick = rand(id, 10, 8);
+    let base = if pick < 0.45 {
+        mix(SLATE, UMBER, 0.3)
+    } else if pick < 0.75 {
+        SLATE
+    } else if pick < 0.9 {
+        scale(mix(ASH, OCHRE, 0.4), 0.7)
+    } else {
+        mix(SLATE, OLIVE, 0.5)
+    };
+    scale(base, 0.78 + 0.4 * rand(id, 11, 8))
+}
+
+/// One point of a stone surface's height field.
+struct Relief {
+    h: f32,
+    /// 1 on a stone, 0 on the fill between.
+    stone: f32,
+    id: u32,
+    /// Distance in from the stone's edge (negative in the joint).
+    inner: f32,
+}
+
+/// Variant `variant` of the stone surface `p`.
+fn stonework(p: &'static Stonework, variant: u32) -> Image {
+    let shared = p.seed;
+    let own = hash(p.seed, variant, 0x0a71);
+    let lay = Masonry::new(p.rows, p.row_jitter, p.widths, p.split, shared, own);
+    // Seeds for the shared fields.
+    let k = |n: u32| shared.wrapping_mul(97).wrapping_add(n);
+    // How much of the variant's own stains shows: none near the edges it
+    // shares with its neighbours.
+    let own_part = |x: f32, y: f32| {
+        let (x, y) = (x.rem_euclid(S), y.rem_euclid(S));
+        let mut d = x.min(S - x);
+        if p.floor {
+            d = d.min(y.min(S - y));
+        }
+        smoothstep(6.0, 30.0, d)
+    };
+    let stain = move |x: f32, y: f32, f: u32, n: u32| {
+        lerp(
+            fbm(x, y, f, 3, k(n)),
+            fbm(x, y, f, 3, own.wrapping_add(n)),
+            own_part(x, y),
+        )
+    };
+
+    let relief = move |x: f32, y: f32| {
+        let wx = x
+            + p.wander * (noise(x, y, 8, k(1)) - 0.5)
+            + 0.35 * p.wander * (noise(x, y, 32, k(2)) - 0.5);
+        // A floor's top and bottom courses meet other variants' courses, so
+        // the joint along those edges keeps straight.
+        let settle = if p.floor {
+            let y = y.rem_euclid(S);
+            smoothstep(0.0, 5.0, y.min(S - y))
+        } else {
+            1.0
+        };
+        let wy = y
+            + settle * 0.7 * p.wander * (noise(x, y, 8, k(3)) - 0.5)
+            + settle * 0.25 * p.wander * (noise(x, y, 32, k(4)) - 0.5);
+        let (cell, _, _) = lay.locate(wx, wy);
+        let id = cell.id;
+        // Joints of uneven width; arrises chipped, and worn round at the
+        // corners.
+        let gap = lerp(p.gap.0, p.gap.1, fbm(x, y, 16, 2, k(5)));
+        let chip = p.chip * smoothstep(0.56, 0.85, fbm(x, y, 32, 3, k(6)));
+        let inner = cell.inner(lerp(1.0, 4.5, rand(id, 1, 7))) - gap - chip;
+        let edge = arris(inner, lerp(p.bevel.0, p.bevel.1, rand(id, 2, 7)));
+
+        // The face: hewn rough and dished by the tool, pitted and grained;
+        // a few stones cracked across.
+        let mut face = p.face * (0.9 + 0.2 * rand(id, 3, 7));
+        face += p.rough * (fbm(x, y, 16, 4, k(8)) - 0.5) * (0.5 + rand(id, 4, 7));
+        face -= p.rough * 0.1 * worley(x, y, 24, k(9)).f1;
+        face += 0.16 * grit(x, y, k(10));
+        let pit = worley(x, y, 44, k(11));
+        if rand(pit.id, 0, 12) > 0.86 {
+            let r = 0.4 + 0.7 * rand(pit.id, 1, 12);
+            face -= 0.3 * (1.0 - smoothstep(0.2 * r, r, pit.f1));
+        }
+        if rand(id, 5, 7) < p.cracks {
+            let along = vein(x + 37.0 * rand(id, 6, 7), y, 6, k(13), 0.5);
+            face -= 0.8 * along * smoothstep(0.4, 0.55, noise(x, y, 4, id));
+        }
+        let stone = edge * face;
+
+        // The fill, sunk below the faces and crumbled out in places.
+        let fill = p.fill * (1.0 - 0.8 * smoothstep(0.55, 0.72, fbm(x, y, 16, 3, k(15))))
+            + 0.4 * (fbm(x, y, 32, 3, k(14)) - 0.5)
+            + 0.14 * grit(x, y, k(16));
+        Relief {
+            h: stone.max(fill),
+            stone: smoothstep(-0.04, 0.04, stone - fill),
+            id,
+            inner,
+        }
+    };
+
+    paint(move |x, y| {
+        let c = relief(x, y);
+        let shade = lit(c.h, relief(x + D, y).h, relief(x, y + D).h, 0.2);
+        // The hollows hold shadow: the deepest joints go nearly to soot.
+        let hollow = 0.2 + 0.8 * smoothstep(0.0, 0.8 * p.face, c.h);
+
+        // Each stone its own colour and its own angle to the light, mottled
+        // and flecked, with slow drifts of ochre.
+        let mut stone = (p.stone)(c.id);
+        stone = scale(stone, 0.78 + 0.44 * fbm(x, y, 8, 4, k(20)));
+        stone = mix(
+            stone,
+            OCHRE,
+            0.22 * smoothstep(0.55, 0.75, fbm(x, y, 4, 3, k(21))),
+        );
+        stone = scale(
+            stone,
+            1.0 + 0.25 * smoothstep(0.72, 0.95, noise(x, y, 128, k(22))),
+        );
+        stone = scale(stone, 0.85 + 0.3 * rand(c.id, 8, 7));
+        let fill = scale(p.fill_colour, 0.75 + 0.5 * fbm(x, y, 32, 2, k(23)));
+        let mut col = mix(fill, stone, c.stone);
+
+        // Dirt creeps out of the joints onto the stones' edges.
+        let creep = (1.0 - smoothstep(0.0, 6.0, c.inner)) * fbm(x, y, 16, 3, k(24));
+        col = mix(col, p.fill_colour, p.dirt * creep);
+        // Broad damp patches, greening where wettest; grime; and darker
+        // streaks where water has run down.
+        let damp = smoothstep(0.5, 0.72, stain(x, y, 3, 30));
+        col = mix(col, scale(mix(col, MOSS, 0.45), 0.72), 0.65 * damp);
+        let grime = smoothstep(0.48, 0.75, stain(x, y, 6, 31));
+        col = mix(col, scale(UMBER, 0.55), 0.3 * grime);
+        if !p.floor {
+            let run = smoothstep(0.55, 0.85, noise2(x, y, 24, 2, k(32)));
+            col = scale(
+                col,
+                1.0 - 0.2 * run * smoothstep(0.4, 0.6, stain(x, y, 4, 33)),
+            );
+        }
+        scale(col, p.brightness * shade * hollow)
+    })
+}
+
+/// Rough hand-laid masonry: small stones in uneven courses, every one its
+/// own colour and set at its own angle, with crumbling mortar sunk between
+/// them. The colour stays cool and earthy; the torches bring the warmth.
+/// [`stone_wall_2`] and [`stone_wall_3`] are the same courses laid with
+/// other stones, and fit against it either side.
 pub fn stone_wall() -> Image {
-    let courses = Courses::new(4, 0.4, (2, 3), 0.45, 1);
-    paint(|x, y| {
-        // Hand-cut joints wander a little rather than running ruler-straight.
-        let wx = x + 8.0 * (noise(x, y, 4, 2) - 0.5) + 3.0 * (noise(x, y, 16, 14) - 0.5);
-        let wy = y + 5.0 * (noise(x, y, 4, 3) - 0.5) + 2.0 * (noise(x, y, 16, 15) - 0.5);
-        let cell = courses.locate(wx, wy);
-        // Chipped arrises bite a little, unevenly, into each block's edge.
-        let chip = smoothstep(0.5, 0.8, fbm(x, y, 16, 2, 4));
-        let inner = cell.inner(1.5) - chip;
-        let joint = 1.0 - smoothstep(-0.2, 1.1, inner);
-
-        // Colour: each block its own shade of slate-to-ash, with slight slow
-        // drifts of ochre and olive across the whole wall.
-        let tone = rand(cell.id, 0, 5);
-        let drift = fbm(x, y, 2, 2, 6) - 0.5;
-        let mut col = mix(SLATE, ASH, 0.15 + 0.35 * tone + 0.45 * drift);
-        col = mix(col, OCHRE, 0.14 * smoothstep(0.5, 0.72, fbm(x, y, 2, 3, 7)));
-        col = mix(col, OLIVE, 0.2 * smoothstep(0.5, 0.72, fbm(x, y, 4, 3, 8)));
-
-        // Painted relief: a lumpy, blotchily weathered face with a few soft
-        // pits, a lit top edge and shaded underside, and a little shadow
-        // gathering along the seams.
-        let mut k = 0.72 + 0.4 * fbm(wx, wy, 8, 4, 9);
-        k *= 0.9 + 0.2 * fbm(wx, wy, 4, 3, 16);
-        k *= 1.0 - 0.15 * smoothstep(0.6, 0.74, fbm(x, y, 8, 3, 10));
-        let bevel = |d: f32| 1.0 - smoothstep(0.5, 5.0, d - chip);
-        k += 0.12 * bevel(cell.dt) + 0.05 * bevel(cell.dl)
-            - 0.14 * bevel(cell.db)
-            - 0.06 * bevel(cell.dr);
-        k *= 0.85 + 0.15 * smoothstep(0.0, 5.0, inner);
-
-        // Damp creeps up from below in blotches; moss takes hold where it is
-        // wettest. Kept moderate: the texture also repeats up the upper part
-        // of the wall.
-        let low = smoothstep(0.55, 1.0, y / S);
-        let blotch = smoothstep(0.45, 0.7, fbm(x, y, 4, 3, 11));
-        let damp = 0.7 * low * (0.3 + 0.7 * blotch);
-        k *= 1.0 - 0.25 * damp;
-        let moss = damp * smoothstep(0.45, 0.65, fbm(x, y, 8, 3, 12));
-        col = mix(col, MOSS, 0.45 * moss);
-
-        // The seam: the same stone in shadow, a little browner, not black.
-        let face = scale(col, k);
-        let seam = scale(
-            mix(col, UMBER, 0.35),
-            0.55 * (0.9 + 0.2 * fbm(x, y, 8, 2, 13)),
-        );
-        mix(face, seam, joint)
-    })
+    stonework(&WALL, 0)
 }
 
-/// Big, worn, irregular flagstones of dark slate with grime in the hollows,
-/// slightly rounded worn edges and narrow grimy seams. A little darker than
-/// the walls.
+pub fn stone_wall_2() -> Image {
+    stonework(&WALL, 1)
+}
+
+pub fn stone_wall_3() -> Image {
+    stonework(&WALL, 2)
+}
+
+/// Big, worn, irregular flagstones, some split or cracked, with dirt packed
+/// into the joints. A little darker than the walls. [`flagstone_floor_2`]
+/// and [`flagstone_floor_3`] are the same rows laid with other slabs, and
+/// fit against it on every side.
 pub fn flagstone_floor() -> Image {
-    let slabs = Courses::new(3, 0.35, (2, 3), 0.4, 21);
+    stonework(&FLOOR, 0)
+}
+
+pub fn flagstone_floor_2() -> Image {
+    stonework(&FLOOR, 1)
+}
+
+pub fn flagstone_floor_3() -> Image {
+    stonework(&FLOOR, 2)
+}
+
+// ---------------------------------------------------------------------------
+// The ceiling, the doors and the stairs.
+
+/// Dark, layered rock: beds of stone stepping out one over another, lumpy
+/// and broken, with dark crevices here and there and rough down to the
+/// grain. Darker than the walls so it recedes.
+pub fn ceiling() -> Image {
+    const BEDS: f32 = 4.0;
+    let relief = |x: f32, y: f32| {
+        // Beds of uneven thickness, bent and swelling.
+        let wy = y + 22.0 * (fbm(x, y, 2, 3, 41) - 0.5);
+        let t = wy * BEDS / S + 0.9 * (fbm(x, y, 4, 3, 42) - 0.5);
+        let bed = t.floor();
+        let f = t - bed;
+        let bed = (bed as i32).rem_euclid(BEDS as i32) as u32;
+        // Each bed breaks off at its lower edge in a ledge, sharper in some
+        // places than others.
+        let sharp = 2.0 + 3.0 * noise(x, y, 4, 43);
+        let mut h = 2.0 * (1.0 - (1.0 - f).powf(sharp)) + 0.5 * rand(bed, 0, 43);
+        // Crevices: ragged hollows where a piece has fallen out, stretched
+        // along the beds.
+        let fissure = smoothstep(0.36, 0.24, fbm2(x, wy, 6, 12, 4, 44));
+        h -= 1.8 * fissure;
+        // Broken, lumpy rock down to the grain.
+        h += 1.6 * (fbm(x, y, 8, 5, 48) - 0.5) + 0.18 * grit(x, y, 49);
+        (h, fissure, bed)
+    };
     paint(|x, y| {
-        let wx = x + 9.0 * (noise(x, y, 4, 22) - 0.5) + 3.0 * (noise(x, y, 16, 36) - 0.5);
-        let wy = y + 9.0 * (noise(x, y, 4, 23) - 0.5) + 3.0 * (noise(x, y, 16, 37) - 0.5);
-        let cell = slabs.locate(wx, wy);
-        let chip = smoothstep(0.5, 0.8, fbm(x, y, 16, 2, 24));
-        let inner = cell.inner(2.0) - chip;
-        let joint = 1.0 - smoothstep(-0.2, 1.3, inner);
-
-        let tone = rand(cell.id, 0, 25);
-        let drift = fbm(x, y, 2, 2, 26) - 0.5;
-        let mut col = mix(SLATE, ASH, 0.08 + 0.3 * tone + 0.4 * drift);
-        col = mix(col, OCHRE, 0.1 * smoothstep(0.5, 0.72, fbm(x, y, 2, 3, 27)));
-
-        // Grime settles in the hollows; feet polish the rest.
-        let relief = fbm(wx, wy, 8, 4, 28);
-        let grime = smoothstep(0.5, 0.75, fbm(x, y, 4, 4, 29));
-        col = mix(col, mix(scale(SLATE, 0.6), UMBER, 0.5), 0.45 * grime);
-        let mut k = (0.62 + 0.4 * relief) * (1.0 - 0.15 * grime);
-        // Worn, rounded edges catch a little light before dropping into the
-        // seam.
-        k += 0.08 * (1.0 - smoothstep(1.0, 6.0, inner)) * noise(x, y, 8, 30);
-        k *= 0.85 + 0.15 * smoothstep(0.0, 5.0, inner);
-
-        // Faint old cracks wandering across some slabs.
-        let field = fbm(x + 12.0 * (noise(x, y, 4, 31) - 0.5), y, 2, 3, 32);
-        let crack = (1.0 - smoothstep(0.004, 0.016, (field - 0.5).abs()))
-            * smoothstep(0.5, 0.62, noise(x, y, 4, 33))
-            * if rand(cell.id, 1, 34) > 0.5 { 1.0 } else { 0.0 };
-        k *= 1.0 - 0.25 * crack;
-
-        let face = scale(col, k);
-        let seam = scale(
-            mix(col, UMBER, 0.4),
-            0.5 * (0.9 + 0.2 * fbm(x, y, 8, 2, 35)),
+        let (h, fissure, bed) = relief(x, y);
+        let shade = lit(h, relief(x + D, y).0, relief(x, y + D).0, 0.25);
+        let mut col = mix(SLATE, UMBER, 0.45 + 0.3 * (fbm(x, y, 2, 2, 50) - 0.5));
+        col = scale(col, 0.85 + 0.3 * rand(bed, 1, 43));
+        col = mix(
+            col,
+            OCHRE,
+            0.25 * smoothstep(0.55, 0.75, fbm(x, y, 4, 3, 51)),
         );
-        mix(face, seam, joint)
+        col = mix(col, OLIVE, 0.15 * smoothstep(0.5, 0.7, fbm(x, y, 3, 2, 52)));
+        col = scale(col, 0.8 + 0.4 * fbm(x, y, 16, 3, 53));
+        let hollow = 1.0 - 0.7 * fissure;
+        scale(col, 0.88 * shade * hollow)
     })
 }
 
-/// Dark, rough, layered rock, low in contrast so it recedes.
-pub fn ceiling() -> Image {
-    paint(|x, y| {
-        let rock = fbm(x, y, 4, 5, 41);
-        // Layered, broken strata: ridged noise stretched sideways, only
-        // faintly marked.
-        let strata = 1.0 - (2.0 * fbm2(x, y, 2, 6, 3, 42) - 1.0).abs();
-        let breaks = smoothstep(0.82, 0.95, strata);
-        let mut col = mix(SLATE, UMBER, 0.35 + 0.3 * (fbm(x, y, 2, 2, 43) - 0.5));
-        col = mix(col, OLIVE, 0.1 * smoothstep(0.5, 0.7, fbm(x, y, 4, 2, 44)));
-        let k = (0.68 + 0.3 * rock + 0.04 * (strata - 0.5)) * (1.0 - 0.07 * breaks);
-        scale(col, k)
-    })
+/// One point of the door's height field.
+struct Board {
+    h: f32,
+    id: u32,
+    /// How much of the point is iron band, 0..1.
+    band: f32,
+    /// The grain here, 0..1, for the wood's colour.
+    grain: f32,
+    /// 1 in the gap between planks.
+    gap: f32,
 }
 
 /// Heavy weathered vertical planks held by two dull iron bands with rivets:
-/// doors, jambs and lintels.
+/// doors, jambs and lintels. Deep grain, splits, worn edges, rust.
 pub fn wooden_door() -> Image {
     const BANDS: [f32; 2] = [28.0, 96.0];
     const HALF: f32 = 8.0;
-    const RIVET: f32 = 3.5;
+    const RIVET: f32 = 3.2;
     let planks = Courses::new(1, 0.0, (5, 5), 0.3, 51);
-    // Light falling from the upper left, for the rivet heads.
-    let light = {
-        let l = [-0.45f32, -0.6, 0.66];
-        let n = (l[0] * l[0] + l[1] * l[1] + l[2] * l[2]).sqrt();
-        [l[0] / n, l[1] / n, l[2] / n]
-    };
-    paint(|x, y| {
+    let relief = move |x: f32, y: f32| {
         let cell = planks.locate(x, y);
-        let mut c = timber(y, x, cell.dl, cell.dr, cell.id, 52);
+        let id = cell.id;
+        let s = hash(id, 52, 0x7140);
+        let across = cell.dl.min(cell.dr);
+        let mut h = arris(across - 0.5, 3.0);
+        let gap = 1.0 - smoothstep(0.2, 0.9, across);
+        // Fibres run along the plank, bending round knots; open grain and
+        // splits cut into it.
+        let bend = x + 6.0 * (fbm2(x, y, 3, 2, 2, s) - 0.5);
+        let grain = fbm2(bend, y, 32, 2, 3, s.wrapping_add(1));
+        h += 0.45 * (grain - 0.5) + 0.14 * (noise2(bend, y, 128, 4, s.wrapping_add(2)) - 0.5);
+        h -= 0.7 * smoothstep(0.8, 0.9, noise2(bend, y, 48, 3, s.wrapping_add(3)));
+        h += 0.06 * grit(x, y, s.wrapping_add(4));
+        // A knot in some planks.
+        if rand(id, 5, 52) > 0.45 {
+            let da = wrap_delta(y, rand(id, 4, 52) * S);
+            let db = (cell.dl - cell.dr) * 0.5 - 3.0 * (rand(id, 6, 52) - 0.5);
+            let r = ((da / 5.0).powi(2) + (db / 3.0).powi(2)).sqrt();
+            h -= 0.5 * (1.0 - smoothstep(0.4, 1.0, r));
+        }
 
+        // The iron bands, standing proud, hammered, with a domed rivet
+        // across each plank.
         let dy = BANDS
             .iter()
             .map(|&b| y - b)
             .min_by(|a, b| a.abs().total_cmp(&b.abs()))
             .unwrap_or(S);
-        // The band's shadow on the wood just beneath it.
-        let below = dy - HALF;
-        if below > 0.0 {
-            c = scale(c, 1.0 - 0.45 * (1.0 - smoothstep(0.0, 5.0, below)));
-        }
         let ragged = 0.8 * (noise(x, y, 16, 53) - 0.5);
-        let band = 1.0 - smoothstep(HALF - 1.0, HALF + 0.5, dy.abs() + ragged);
+        let band = 1.0 - smoothstep(HALF - 0.6, HALF + 0.3, dy.abs() + ragged);
         if band > 0.0 {
-            let rust = smoothstep(0.5, 0.72, fbm(x, y, 8, 3, 54));
-            let iron = mix([0.25, 0.25, 0.26], [0.36, 0.22, 0.13], 0.6 * rust);
-            let t = dy + HALF; // 0 at the band's top edge
-            let mut k = 0.85 + 0.3 * fbm(x, y, 16, 2, 55);
-            k += 0.35 * (1.0 - smoothstep(0.0, 3.0, t))
-                - 0.35 * smoothstep(2.0 * HALF - 3.0, 2.0 * HALF, t);
-            // A domed rivet across the middle of each plank.
-            let rx = (cell.dl - cell.w * 0.5) / RIVET;
-            let ry = dy / RIVET;
-            let r = rx.hypot(ry);
-            let head = 1.0 - smoothstep(0.8, 1.05, r);
-            if head > 0.0 {
-                let h = (1.0 - r * r).max(0.0).sqrt();
-                let lit = (rx * light[0] + ry * light[1] + h * light[2]).max(0.0);
-                k = lerp(k, 0.45 + 0.9 * lit, head);
-            }
-            k *= 1.0 - 0.3 * (1.0 - smoothstep(1.0, 1.5, r)) * (1.0 - head);
-            c = mix(c, scale(iron, k), band);
+            let mut hb = 1.4 + 0.5 * arris(HALF - dy.abs() - ragged, 2.0);
+            hb -= 0.06 * worley(x, y, 32, 54).f1;
+            hb += 0.05 * grit(x, y, 55);
+            let r = ((cell.dl - cell.w * 0.5) / RIVET).hypot(dy / RIVET);
+            hb += 0.9 * (1.0 - r * r).max(0.0).sqrt();
+            h = lerp(h, hb, band);
         }
-        c
+        Board {
+            h,
+            id,
+            band,
+            grain,
+            gap,
+        }
+    };
+    paint(move |x, y| {
+        let b = relief(x, y);
+        let shade = lit(b.h, relief(x + D, y).h, relief(x, y + D).h, 0.2);
+        // Wood: each plank its own brown, darker in the open grain, greying
+        // where it weathers.
+        let tone = rand(b.id, 3, 52);
+        let mut wood = mix(UMBER, BARK, 0.4 + 0.6 * tone);
+        wood = scale(wood, 0.75 + 0.55 * b.grain);
+        let weather = smoothstep(0.5, 0.75, fbm2(x, y, 4, 2, 3, hash(b.id, 56, 0)));
+        wood = mix(wood, scale(ASH, 0.7), 0.3 * weather);
+        wood = mix(wood, SOOT, 0.85 * b.gap);
+        // Iron: dark and dull, rusting at the edges and round the rivets.
+        let rust = smoothstep(0.5, 0.72, fbm(x, y, 8, 3, 57));
+        let iron = mix([0.24, 0.24, 0.25], [0.38, 0.22, 0.12], 0.65 * rust);
+        let iron = scale(iron, 0.85 + 0.3 * fbm(x, y, 32, 2, 58));
+        let col = mix(wood, iron, b.band);
+        let hollow = 0.45 + 0.55 * smoothstep(-0.2, 0.6, b.h);
+        scale(col, shade * hollow)
     })
 }
 
-/// Steps descending into darkness inside a pale stone kerb, so the stairs
-/// read clearly against the ordinary floor.
+/// Steps going down into the dark inside a kerb of pale worn stone, so the
+/// stairs read clearly against the ordinary floor. One picture over the
+/// stairs tile; it need not tile.
 pub fn stairs_down() -> Image {
     const KERB: f32 = 12.0;
     const STEPS: [f32; 5] = [1.15, 0.82, 0.58, 0.38, 0.22];
     let well = S - 2.0 * KERB;
     let step = well / STEPS.len() as f32;
-    paint(|x, y| {
+    // Where the kerb is cut into stones, along its length.
+    const CUTS: [f32; 4] = [0.0, 30.0, 71.0, 98.0];
+    let relief = |x: f32, y: f32| {
         let (x, y) = (x + 0.5, y + 0.5);
-        let rough = fbm(x, y, 8, 4, 61);
-        let col = mix(SLATE, ASH, 0.7 + 0.6 * (fbm(x, y, 2, 2, 62) - 0.5));
-        let col = mix(col, OCHRE, 0.25 * smoothstep(0.5, 0.7, fbm(x, y, 4, 2, 63)));
         let edge = x.min(y).min(S - x).min(S - y);
-
-        // The kerb: worn pale stone with a rounded lip at the drop.
-        let lip = smoothstep(KERB - 5.0, KERB - 1.0, edge);
-        let kerb = (1.15 + 0.35 * (rough - 0.5)) * (1.0 + 0.15 * lip);
-
-        // The well: each step darker the further down it is, with a lit
-        // nosing and the next step's riser in shadow below it, and the side
-        // walls of the well shading in.
-        let ly = (y - KERB).clamp(0.0, well - 0.01);
-        let depth = ((ly / step) as usize).min(STEPS.len() - 1);
-        let in_step = ly - depth as f32 * step;
-        let mut k = STEPS[depth] * (0.85 + 0.3 * rough);
-        k *= 1.0 + 0.35 * (1.0 - smoothstep(0.0, 3.5, in_step));
-        k *= 1.0 - 0.5 * smoothstep(step - 7.0, step, in_step);
-        let side = (x - KERB).min(S - KERB - x);
-        k *= 0.6 + 0.4 * smoothstep(0.0, 12.0, side);
-
-        let inside = smoothstep(KERB - 1.0, KERB + 1.0, edge);
-        let joint = 1.0 - smoothstep(0.5, 2.5, (edge - KERB).abs());
-        let k = lerp(kerb, k, inside) * (1.0 - 0.6 * joint);
-        scale(col, k)
+        let rough = 0.5 * (fbm(x, y, 16, 4, 61) - 0.5) + 0.12 * grit(x, y, 62);
+        if edge < KERB {
+            // The kerb: big blocks, worn round, set flush with the floor.
+            let along = if y < KERB || y > S - KERB { x } else { y };
+            let off = if y < KERB || y > S - KERB { 0.0 } else { 17.0 };
+            let a = (along + off).rem_euclid(S);
+            let i = CUTS.iter().rposition(|&c| c <= a).unwrap_or(0);
+            let end = CUTS.get(i + 1).copied().unwrap_or(S);
+            let to_cut = (a - CUTS[i]).min(end - a);
+            let inner = to_cut.min(edge).min(KERB - edge) - 0.8;
+            let id = hash(i as u32, u32::from(off > 0.0), 63);
+            (arris(inner, 2.5) * 1.2 + rough, id, 0.0)
+        } else {
+            // The well: each step a slab with a worn, chipped nosing, lower
+            // than the one before.
+            let ly = (y - KERB).clamp(0.0, well - 0.01);
+            let depth = ((ly / step) as usize).min(STEPS.len() - 1);
+            let in_step = ly - depth as f32 * step;
+            let chip = 1.5 * smoothstep(0.6, 0.85, fbm(x, y, 32, 2, 64));
+            let nose = arris(step - in_step - chip, 2.0);
+            let h = -0.9 * depth as f32 + 0.8 * nose + rough - 1.2;
+            (h, depth as u32 + 10, (ly / well).min(1.0))
+        }
+    };
+    paint(|x, y| {
+        let (h, id, down) = relief(x, y);
+        let shade = lit(h, relief(x + D, y).0, relief(x, y + D).0, 0.2);
+        let (px, py) = (x + 0.5, y + 0.5);
+        let edge = px.min(py).min(S - px).min(S - py);
+        let mut col = mix(SLATE, ASH, 0.6 + 0.4 * (fbm(x, y, 2, 2, 65) - 0.5));
+        col = mix(col, OCHRE, 0.25 * smoothstep(0.5, 0.7, fbm(x, y, 4, 2, 66)));
+        col = scale(
+            col,
+            0.85 + 0.3 * fbm(x, y, 8, 3, 67) + 0.1 * (rand(id, 0, 68) - 0.5),
+        );
+        let k = if edge < KERB {
+            1.1
+        } else {
+            // Each step darker the further down it is, and the well's side
+            // walls shading in.
+            let depth = (down * STEPS.len() as f32).min(STEPS.len() as f32 - 0.01);
+            let side = (px - KERB).min(S - KERB - px);
+            STEPS[depth as usize] * (0.55 + 0.45 * smoothstep(0.0, 12.0, side))
+        };
+        // The drop from the kerb into the well, in deep shadow.
+        let drop = 1.0 - 0.7 * (1.0 - smoothstep(0.0, 2.5, (edge - KERB).abs()));
+        scale(col, k * shade * drop)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Mean difference between column `a` of one image and column `b` of
+    /// another, per channel.
+    fn step(left: &Image, a: u32, right: &Image, b: u32) -> f32 {
+        (0..SIZE)
+            .map(|i| {
+                let (p, q) = (left.get(a, i), right.get(b, i));
+                (0..3)
+                    .map(|c| (f32::from(p[c]) - f32::from(q[c])).abs())
+                    .sum::<f32>()
+                    / 3.0
+            })
+            .sum::<f32>()
+            / SIZE as f32
+    }
+
+    /// The image turned a quarter, so its rows become columns.
+    fn turned(img: &Image) -> Image {
+        Image::from_fn(img.width, img.height, |x, y| img.get(y, x))
+    }
+
+    #[test]
+    fn variants_meet_each_other_without_a_seam() {
+        // Any variant may stand beside any other, so where one's right edge
+        // meets another's left edge must look like any step inside one; and
+        // floors meet top to bottom as well.
+        let walls = [stone_wall(), stone_wall_2(), stone_wall_3()];
+        let floors = [flagstone_floor(), flagstone_floor_2(), flagstone_floor_3()];
+        let floors_turned: Vec<Image> = floors.iter().map(turned).collect();
+        for set in [&walls[..], &floors[..], &floors_turned[..]] {
+            for a in set {
+                let harshest = (0..SIZE - 1)
+                    .map(|i| step(a, i, a, i + 1))
+                    .fold(0.0, f32::max);
+                for b in set {
+                    let seam = step(a, SIZE - 1, b, 0);
+                    assert!(
+                        seam <= 1.3 * harshest + 1.0,
+                        "seam {seam} harsher than anything inside ({harshest})"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn variants_are_different_but_alike() {
+        let luma = |img: &Image| {
+            img.pixels
+                .iter()
+                .map(|p| {
+                    0.299 * f32::from(p[0]) + 0.587 * f32::from(p[1]) + 0.114 * f32::from(p[2])
+                })
+                .sum::<f32>()
+                / img.pixels.len() as f32
+        };
+        for set in [
+            [stone_wall(), stone_wall_2(), stone_wall_3()],
+            [flagstone_floor(), flagstone_floor_2(), flagstone_floor_3()],
+        ] {
+            let first = luma(&set[0]);
+            for other in &set[1..] {
+                assert_ne!(set[0].pixels, other.pixels);
+                let l = luma(other);
+                assert!((l - first).abs() < 8.0, "variant {l} vs {first}");
+            }
+        }
+    }
+
+    #[test]
+    fn masonry_shares_its_edge_stones_between_variants() {
+        let a = Masonry::new(10, 0.3, (14.0, 34.0), 0.2, 5, 6);
+        let b = Masonry::new(10, 0.3, (14.0, 34.0), 0.2, 5, 7);
+        for i in 0..400u32 {
+            let y = rand(i, 0, 3) * S;
+            // Within a few units of either side edge, both are the same
+            // stone.
+            let x = (rand(i, 1, 3) - 0.5) * 5.0;
+            let (ca, _, _) = a.locate(x, y);
+            let (cb, _, _) = b.locate(x, y);
+            assert_eq!(ca.id, cb.id);
+            assert!((ca.dl - cb.dl).abs() < 1e-3 && (ca.dt - cb.dt).abs() < 1e-3);
+            // And the layout repeats every texture.
+            let (cc, _, _) = a.locate(x + S, y - S);
+            assert_eq!(ca.id, cc.id);
+        }
+    }
 }

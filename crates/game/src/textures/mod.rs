@@ -39,7 +39,10 @@ pub use self::{
     lord::lord_skin,
     materials::{bone, cloth, flesh, iron, leather, plain, steel, wood},
     skeleton::skeleton_skin,
-    world::{ceiling, flagstone_floor, stairs_down, stone_wall, wooden_door},
+    world::{
+        ceiling, flagstone_floor, flagstone_floor_2, flagstone_floor_3, stairs_down, stone_wall,
+        stone_wall_2, stone_wall_3, wooden_door,
+    },
 };
 
 /// Texture size in pixels (square). One world texture spans one tile.
@@ -155,8 +158,21 @@ pub mod layer {
     /// Painted detail for props, weapons and loot, cut into patches.
     #[allow(dead_code)]
     pub const GEAR: u32 = 17;
+    /// The wall's courses laid with other stones: fits beside [`WALL`] and
+    /// the other variant either way.
+    pub const WALL_2: u32 = 18;
+    pub const WALL_3: u32 = 19;
+    /// The floor's rows laid with other slabs: fits beside [`FLOOR`] and the
+    /// other variant on every side.
+    pub const FLOOR_2: u32 = 20;
+    pub const FLOOR_3: u32 = 21;
     /// How many layers there are.
-    pub const COUNT: u32 = 18;
+    pub const COUNT: u32 = 22;
+
+    /// The wall variants, for picking one per face.
+    pub const WALLS: [u32; 3] = [WALL, WALL_2, WALL_3];
+    /// The floor variants, for picking one per tile.
+    pub const FLOORS: [u32; 3] = [FLOOR, FLOOR_2, FLOOR_3];
 
     /// Each layer's name, for `--textures`.
     pub const NAMES: [&str; COUNT as usize] = [
@@ -178,6 +194,10 @@ pub mod layer {
         "skin-brute",
         "skin-lord",
         "gear",
+        "wall-2",
+        "wall-3",
+        "floor-2",
+        "floor-3",
     ];
 
     /// Layers that are one picture cut into patches rather than a finish
@@ -214,6 +234,10 @@ pub fn all() -> Vec<Image> {
         brute_skin(),
         lord_skin(),
         gear(),
+        stone_wall_2(),
+        stone_wall_3(),
+        flagstone_floor_2(),
+        flagstone_floor_3(),
     ];
     debug_assert_eq!(layers.len(), layer::COUNT as usize);
     layers
@@ -575,6 +599,10 @@ mod tests {
             (layer::SKIN_BRUTE, brute_skin),
             (layer::SKIN_LORD, lord_skin),
             (layer::GEAR, gear),
+            (layer::WALL_2, stone_wall_2),
+            (layer::WALL_3, stone_wall_3),
+            (layer::FLOOR_2, flagstone_floor_2),
+            (layer::FLOOR_3, flagstone_floor_3),
         ]
     }
 
@@ -641,7 +669,8 @@ mod tests {
         let layers = all();
         let sheet = sheet(6);
         assert_eq!(sheet.width, 6 * SIZE + 5 * 4);
-        assert_eq!(sheet.height, 3 * SIZE + 2 * 4);
+        let rows = layer::COUNT.div_ceil(6);
+        assert_eq!(sheet.height, rows * SIZE + (rows - 1) * 4);
         // Layer 7 sits second in the second row.
         assert_eq!(
             sheet.get(SIZE + 4 + 10, SIZE + 4 + 20),
@@ -729,7 +758,16 @@ mod tests {
         // can legitimately fall on the wrap), and on layers without joints,
         // an ordinary step. Patched layers (the stairs, skins, gear) need not
         // tile.
-        let jointed = [layer::WALL, layer::FLOOR, layer::DOOR, layer::WOOD];
+        let jointed = [
+            layer::WALL,
+            layer::WALL_2,
+            layer::WALL_3,
+            layer::FLOOR,
+            layer::FLOOR_2,
+            layer::FLOOR_3,
+            layer::DOOR,
+            layer::WOOD,
+        ];
         let n = SIZE;
         // Mean difference between column (or row) `a` and `b`.
         let step = |img: &Image, a: u32, b: u32, columns: bool| {
