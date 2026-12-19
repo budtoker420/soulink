@@ -44,9 +44,9 @@ layer, and save and resume at any point, with no known crashes.
 | M1 Dungeon | Done |
 | M2 Combat | Done |
 | M3 Loot | Done |
-| M4 Growth | Partly: experience, levels and attributes are in; perks and skills are not |
-| M5 Run structure and saves | Partly: layers, sub-bosses and bosses are in; currency and saves are not |
-| M5b Town | Not started |
+| M4 Growth | Partly: experience, levels, attributes and a first set of passive perks are in; active skills and traits are not |
+| M5 Run structure and saves | Partly: layers, sub-bosses, bosses, currency and its carry-over are in; saves are not |
+| M5b Town | Done |
 | M6 Look and sound | Mostly in |
 | M7 Hardening | Not started |
 
@@ -62,22 +62,29 @@ Working today:
 - **Loot**: generated items with rarities, equipment slots, a backpack and a
   belt, chests, drops, potions, and an inventory screen with a character sheet.
 - **Growth**: experience for kills, chests and secret rooms, levels, and
-  attribute points that count in a fight.
+  attribute points that count in a fight. Four passive perks for each
+  class, trained in town once the level allows.
+- **Town**: a safe hall between layers, reached by the portal a layer's
+  boss leaves behind. A merchant buys and sells potions, weapons and
+  armour, a trainer teaches perks, and its own portal leads down into the
+  next layer. A run starts there.
+- **Currency**: coin from kills, chests and secret rooms and from selling
+  loot. A twentieth of it passes to the next run when the character dies.
 - **Furnishings**: barrels, crates, urns and furniture to smash for loot, and
   litter such as webs, rubble and bones.
-- **Map**: fog of war, a minimap and a full map screen.
+- **Map**: fog of war, a minimap and a full map screen, with portals and
+  the townsfolk marked.
 - **Look**: a dark dungeon lit by wall torches, with fog, procedural textures
   and models built in code.
 - **Sound**: a mixer with a limiter and room reverb, synthesised effects, and
   ambient beds for the dungeon's own noise.
 - **Screens**: a HUD, a pause screen, and settings for frame rate, mouse
   sensitivity and volume.
-- **Tooling**: around 770 unit tests, and command-line flags that render a
+- **Tooling**: around 900 unit tests, and command-line flags that render a
   screenshot, a model, the textures or the sounds without anyone at the keyboard.
 
-Not built yet: the town, saving and resuming, earning and carrying over
-currency, perks, traits and active skills, and choosing a class in the game
-(for now it is the `--class` flag).
+Not built yet: saving and resuming, traits and active skills, and choosing
+a class in the game (for now it is the `--class` flag).
 
 ## Running it
 
@@ -86,9 +93,9 @@ cargo run -p game
 cargo test
 ```
 
-Useful flags go after `--`, for example
-`cargo run -p game -- --seed 7 --class mage`. Run with `--help` for the full
-list.
+The game starts in the town. Useful flags go after `--`, for example
+`cargo run -p game -- --seed 7 --class mage`, or `--depth 3` to start on a
+floor of the dungeon. Run with `--help` for the full list.
 
 | Key | Action |
 |---|---|
@@ -96,7 +103,7 @@ list.
 | Left mouse or F | Attack |
 | Right mouse or Q | Guard |
 | Space | Dodge |
-| E | Use |
+| E | Use: take, open, search a wall, step through a portal, trade, train |
 | I, M | Inventory, map |
 | 1 to 6 | Potions |
 | Esc | Pause |
