@@ -399,6 +399,7 @@ const SUFFIXES: [&str; 7] = [
 ];
 
 /// The longest name the smith gives, in characters.
+#[cfg(test)]
 pub const NAME_MAX: usize = 37;
 
 fn weapon_names(kind: WeaponKind) -> &'static [&'static str] {

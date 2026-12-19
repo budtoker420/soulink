@@ -7,6 +7,7 @@ pub struct Rng(u64);
 impl Rng {
     /// A generator starting from `seed`. The same seed always gives the same
     /// stream.
+    #[cfg(test)]
     pub fn new(seed: u64) -> Self {
         Self(seed)
     }

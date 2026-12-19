@@ -171,6 +171,7 @@ impl World {
     }
 
     /// The notice on show, if any.
+    #[cfg(test)]
     pub fn notice(&self) -> Option<&str> {
         self.notice.as_ref().map(|(text, _)| text.as_str())
     }
