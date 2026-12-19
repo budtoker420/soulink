@@ -79,6 +79,42 @@ no combat.
 - **(proposed)** [Town] is one small hand-laid-out area, not generated. This
   is the single exception to "no hand-built levels".
 
+### 4.1c Furnishings
+The dungeon is not bare. Every floor is furnished from its seed, the same
+way each time, with things to smash and with the litter of a place nobody
+keeps.
+
+- **Each room has a character.** A store has barrels and crates huddled
+  along its walls; somebody's quarters a table with a chair or two and
+  bookshelves; a crypt rows of urns and old bones; a ruin little but rubble
+  and dust. A secret room holds a few things nobody has touched in an age;
+  the boss's arena keeps its middle clear, with urns along the walls.
+- **Props** are the barrel, the crate, the urn, the table, the chair and
+  the bookshelf. Each is solid until it is smashed: the player and the
+  enemies walk round it, and enemies find their way round rather than
+  through.
+- **Smashing.** A prop inside a swing's reach and arc, and in plain sight,
+  is struck along with any enemies there. A barrel, a crate, an urn or a
+  chair breaks at one blow; a table or a bookshelf takes two, and a
+  finisher or a heavy counts as two. The player's arrows and bolts smash
+  the prop they meet and stop there, and a staff bolt's blast strikes
+  every prop in it. Enemies do not break props, and their shots fly over
+  them. What is left is a heap of boards or shards that is in nobody's
+  way. A swing that lands only on props still counts as a hit.
+- **What they hold.** A barrel, a crate or an urn may hold something
+  (section 4.5): most hold nothing. Furniture holds nothing. A floor has
+  about fifty of the three.
+- **Litter** changes nothing in play: cobwebs across the top corners of
+  rooms and corridors and under the ceiling, drifts of dust at the foot of
+  walls, heaps of rubble and of old bones on the floor.
+- **Where things may go.** Props stand only in rooms: never in a corridor,
+  on the entrance or the stairs, where an enemy or a chest starts, beside
+  a chest, or right in front of a doorway, and never where one would cut
+  any walkable tile off from the rest. Nothing hangs or leans where a
+  torch does. A secret door counts as plain wall, so the furnishing says
+  nothing about where one is; whatever ends up in front of one can be
+  smashed.
+
 ### 4.2 Player
 - First-person camera, mouse look, keyboard movement, collision against the
   floor grid.
@@ -201,7 +237,8 @@ no combat.
   bursts where it lands and deals 60% of its damage to a player within 0.9
   tiles. A shot reaches the player as a blow does: it can be dodged through,
   blocked or parried (a parry turns it aside; it does not stagger the far-off
-  archer). Enemy shots stop at walls and chests and fly past other enemies.
+  archer). Enemy shots stop at walls and chests, fly past other enemies
+  and fly over props (section 4.1c).
   Between shots it backs away, at 70% of its speed, from a player within 2.2
   tiles. A cast gathers light at the head of the staff or wand as it comes
   to a head. The HUD names them Skeleton Archer and Skeleton Mage.
