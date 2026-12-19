@@ -95,14 +95,17 @@ fn groan(d: &mut Dice, seconds: f32, rate0: f32, rate1: f32, res: &[(f32, f32)])
     out
 }
 
-/// One swallow: the tongue's push, then the throat closing round it, two
-/// dull knocks ringing the throat's low resonances.
+/// One swallow: a wet push of the tongue, then the throat closing round
+/// it, dull knocks ringing the throat's low resonances.
 fn gulp(d: &mut Dice) -> Vec<f32> {
     let f1 = d.range(340.0, 450.0);
     let f2 = f1 * d.range(1.9, 2.3);
     let mut l = Layers::new();
+    let wet = rub(d, 0.03, 200.0, 900.0, |t| ad(t, 0.003, 0.008));
+    l.add(&wet, 0.0, d.range(0.15, 0.3));
+    let width = d.range(0.005, 0.009);
     let push = modal(
-        &tap(d, 0.006, 900.0),
+        &tap(d, width, 900.0),
         &[(f1, 0.07, 1.0), (f2, 0.04, 0.35), (f1 * 3.1, 0.02, 0.1)],
         0.11,
     );
@@ -113,7 +116,15 @@ fn gulp(d: &mut Dice) -> Vec<f32> {
         &[(f1 * lift, 0.05, 1.0), (f2 * lift, 0.03, 0.3)],
         0.08,
     );
-    l.add(&close, d.range(0.035, 0.055), d.range(0.45, 0.7));
+    let (at, gain) = (d.range(0.03, 0.07), d.range(0.4, 0.75));
+    l.add(&close, at, gain);
+    // Now and then the throat settles once more after.
+    if d.chance(0.5) {
+        let f = f1 * d.range(0.85, 1.0);
+        let settle = modal(&tap(d, 0.006, 800.0), &[(f, 0.05, 1.0)], 0.07);
+        let (at, gain) = (d.range(0.09, 0.13), d.range(0.2, 0.35));
+        l.add(&settle, at, gain);
+    }
     l.add(&low_thump(d, 150.0, 95.0, 0.03), 0.0, 0.2);
     l.buf
 }
@@ -135,14 +146,20 @@ pub(super) fn drink(d: &mut Dice) -> Vec<f32> {
         0.2,
     );
     l.add(&glass, 0.01, 0.1);
-    let mut at = d.range(0.2, 0.24);
+    let first = d.range(0.18, 0.24);
+    let mut at = first;
     for k in 0..3 {
-        l.add(&gulp(d), at, d.range(0.8, 1.0) * (1.0 - 0.12 * k as f32));
-        at += d.range(0.22, 0.27);
+        let gain = d.range(0.75, 1.0) * (1.0 - 0.12 * k as f32);
+        l.add(&gulp(d), at, gain);
+        at += d.range(0.2, 0.3);
     }
+    // The potion moving in the bottle while it is drunk, barely there.
+    let span = at - first;
+    let slosh = rub(d, span, 150.0, 600.0, |t| bump(t, 0.0, 0.3 * span, span));
+    l.add(&slosh, first, 0.05);
     // A breath let out after.
     let after = rub(d, 0.4, 200.0, 1200.0, |t| bump(t, 0.0, 0.1, 0.4));
-    l.add(&after, at, 0.1);
+    l.add(&after, at - 0.05, 0.1);
     lowpass4(&l.buf, 3000.0)
 }
 

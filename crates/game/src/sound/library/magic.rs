@@ -57,7 +57,7 @@ pub(super) fn cast(d: &mut Dice) -> Vec<f32> {
     );
     let mut air = lowpass4(&air, 2000.0);
     shape(&mut air, swell);
-    l.add(&air, 0.0, 0.8);
+    l.add(&air, 0.0, 1.0);
     l.add(&rumble(d, seconds, 300.0, swell), 0.0, 0.45);
     // A quiet low tone under it, two voices drifting against each other.
     let (lo, hi) = (d.vary(100.0, 0.08), d.vary(140.0, 0.08));
@@ -72,17 +72,17 @@ pub(super) fn cast(d: &mut Dice) -> Vec<f32> {
 pub(super) fn bolt_release(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
     // The whoomp of it leaving the hand.
-    l.add(&low_thump(d, 170.0, 75.0, 0.05), 0.0, 0.8);
+    l.add(&low_thump(d, 170.0, 75.0, 0.05), 0.0, 0.6);
     l.add(&rumble(d, 0.3, 500.0, |t| ad(t, 0.004, 0.07)), 0.0, 0.5);
     // A short rush of air after it, darkening as it goes.
-    let top = d.vary(1400.0, 0.1);
+    let top = d.vary(1600.0, 0.1);
     let air = rush(
         d,
         0.3,
-        |t| 350.0 + (top - 350.0) * (-t / 0.06).exp(),
+        |t| 450.0 + (top - 450.0) * (-t / 0.07).exp(),
         |t| bump(t, 0.0, 0.025, 0.3),
     );
-    l.add(&air, 0.0, 0.8);
+    l.add(&air, 0.0, 1.0);
     lowpass4(&l.buf, 2500.0)
 }
 
