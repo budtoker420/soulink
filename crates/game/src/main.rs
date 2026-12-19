@@ -116,13 +116,32 @@ fn run(opts: &Options) -> Result<()> {
     if let Some(name) = &opts.model {
         return model_screenshot(name, opts);
     }
+    let run_trait = match opts.run_trait.as_deref() {
+        None => None,
+        Some(name) => Some(traits::Trait::from_name(name).with_context(|| {
+            format!(
+                "--trait: {name:?} is not bloodinfused, alexithymia, big-game-hunter, powersurge or believer"
+            )
+        })?),
+    };
     let class = match opts.class.as_deref() {
-        None => items::Class::Barbarian,
+        // The class whose trait was asked for, if one was.
+        None => run_trait.map_or(items::Class::Barbarian, traits::Trait::class),
         Some(name) => items::Class::ALL
             .into_iter()
             .find(|c| c.name().eq_ignore_ascii_case(name))
             .with_context(|| format!("--class: {name:?} is not barbarian, ranger or mage"))?,
     };
+    if let Some(t) = run_trait
+        && t.class() != class
+    {
+        anyhow::bail!(
+            "--trait: {} is a {}'s trait, not a {}'s",
+            t.name(),
+            t.class().name(),
+            class.name()
+        );
+    }
     // The seed asked for; else 1 for a picture or a printed map, so they
     // come out the same every time; else a new one, so no two games are
     // the same dungeon.
@@ -144,12 +163,26 @@ fn run(opts: &Options) -> Result<()> {
     let mut world = if in_town {
         // Its portal leads to the floor asked for, or to the first.
         let leads_to = opts.depth.unwrap_or(1);
-        let mut world = World::with_class(Run::at_depth(seed, leads_to - 1), class);
+        let mut world = World::with_trait(Run::at_depth(seed, leads_to - 1), class, run_trait);
         world.enter_town(leads_to);
         world
     } else {
-        World::with_class(Run::at_depth(seed, opts.depth.unwrap_or(1)), class)
+        World::with_trait(
+            Run::at_depth(seed, opts.depth.unwrap_or(1)),
+            class,
+            run_trait,
+        )
     };
+    if let Some(count) = opts.trait_count {
+        // Counted already: each trait takes what is its own, within its most.
+        let state = &mut world.character.trait_state;
+        state.rage = (count as f32).min(traits::RAGE_MAX);
+        state.stacks = count.min(traits::STACK_MAX);
+        state.surges = count.min(traits::SURGE_CAP);
+        world.apply_gear();
+        world.combat.fighter.health = world.combat.fighter.max_health;
+        world.combat.fighter.mana = world.combat.fighter.max_mana;
+    }
     world.carries_light = opts.light;
     if opts.reveal {
         for (x, y) in world.floor.secret_doors() {
@@ -272,6 +305,7 @@ fn run(opts: &Options) -> Result<()> {
             // character with a save of its own. Otherwise the game opens
             // on its screens: the saved characters, or the classes.
             let outright = opts.class.is_some()
+                || opts.run_trait.is_some()
                 || opts.depth.is_some()
                 || opts.pos.is_some()
                 || opts.town

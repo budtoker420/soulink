@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 
 pub const USAGE: &str = "\
-usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--inventory] [--loot] [--xp <n>] [--coins <n>] [--class <name>] [--town] [--shop] [--trainer] [--attack <seconds>] [--explored] [--map-screen] [--settings] [--class-select] [--saves] [--light] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--textures <file.png>] [--layer <name>]
+usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--inventory] [--loot] [--xp <n>] [--coins <n>] [--class <name>] [--trait <name>] [--trait-count <n>] [--town] [--shop] [--trainer] [--attack <seconds>] [--explored] [--map-screen] [--settings] [--class-select] [--saves] [--light] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--textures <file.png>] [--layer <name>]
 
   --seed <u64>          run seed (default: a new one each game; 1 with
                         --screenshot or --map, so they come out the same)
@@ -24,6 +24,13 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
                         without the screens that choose one (as do --depth,
                         --pos, --town, --xp, --coins, --loot, --explored and
                         --reveal, as a barbarian unless told)
+  --trait <name>        begin that run with a trait of the class's: bloodinfused
+                        or alexithymia (barbarian), big-game-hunter (ranger),
+                        powersurge or believer (mage). Without --class, as
+                        the class whose trait it is
+  --trait-count <n>     with --trait: start with the trait having counted
+                        this much already (rage stored, kills stacked,
+                        surges taken), to see it at work
   --attack <seconds>    with --screenshot: attack again and again for this long
                         first (light swings, or shots), to picture a swing or
                         a shot in flight
@@ -101,6 +108,10 @@ pub struct Options {
     pub shop: bool,
     pub trainer: bool,
     pub class: Option<String>,
+    /// The trait to start with, as named on the command line.
+    pub run_trait: Option<String>,
+    /// How much that trait has counted up already.
+    pub trait_count: Option<u32>,
     pub attack: Option<f32>,
     pub explored: bool,
     pub map_screen: bool,
@@ -169,6 +180,13 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
             "--class-select" => opts.class_select = true,
             "--saves" => opts.saves = true,
             "--class" => opts.class = Some(value("--class")?),
+            "--trait" => opts.run_trait = Some(value("--trait")?),
+            "--trait-count" => {
+                let v = value("--trait-count")?;
+                opts.trait_count = Some(v.parse().with_context(|| {
+                    format!("--trait-count: {v:?} is not a whole number from 0 up")
+                })?);
+            }
             "--attack" => opts.attack = Some(parse_f32("--attack", &value("--attack")?)?),
             "--reveal" => opts.reveal = true,
             "--model" => opts.model = Some(value("--model")?),
@@ -277,6 +295,14 @@ mod tests {
             assert!(USAGE.contains(&format!("\n  {flag} ")), "{flag}");
             assert!(USAGE.contains(&format!("[{flag}]")), "{flag}");
         }
+        let o = p(&["--trait", "big-game-hunter", "--trait-count", "40"]).unwrap();
+        assert_eq!(o.run_trait.as_deref(), Some("big-game-hunter"));
+        assert_eq!(o.trait_count, Some(40));
+        let o = p(&[]).unwrap();
+        assert!(o.run_trait.is_none() && o.trait_count.is_none());
+        assert!(p(&["--trait"]).is_err() && p(&["--trait-count", "many"]).is_err());
+        assert!(USAGE.contains("\n  --trait <name> ") && USAGE.contains("[--trait <name>]"));
+        assert!(USAGE.contains("\n  --trait-count <n> ") && USAGE.contains("[--trait-count <n>]"));
         assert!(p(&["--light"]).unwrap().light && !p(&[]).unwrap().light);
         assert!(USAGE.contains("\n  --light ") && USAGE.contains("[--light]"));
         assert_eq!(
