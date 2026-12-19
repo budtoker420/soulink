@@ -1042,9 +1042,10 @@ impl World {
             // Under the open sky: night air, not the dungeon's murk.
             let brightness = self.brightness();
             f.lighting.ambient = TOWN_AMBIENT * brightness;
-            f.lighting.fog_color = TOWN_FOG_COLOR * brightness;
+            f.lighting.fog_color = TOWN_SKY.horizon * brightness;
             f.lighting.fog_start = TOWN_FOG_START;
             f.lighting.fog_end = TOWN_FOG_END;
+            f.lighting.sky = Some(TOWN_SKY.dimmed(brightness));
         }
         let (dip, nod) = camera_cue(&self.combat.fighter);
         f.camera.position.y -= dip;
@@ -1392,13 +1393,26 @@ pub fn read_intent(input: &InputState) -> MoveIntent {
 /// that an unlit wall is a dim shape rather than a hole, and never blue.
 /// A test keeps it (and the fog) under a ceiling, so the dark stays dark.
 pub const AMBIENT: Vec3 = Vec3::new(0.030, 0.027, 0.022);
-/// The ambient in [Town]: night under an open sky, three times the
-/// dungeon's and cool where the dungeon's is warm, so the fires and the
-/// lit windows are the warm things in it.
-pub const TOWN_AMBIENT: Vec3 = Vec3::new(0.062, 0.074, 0.098);
-/// What distance fades into in [Town], and the colour of the sky low
-/// down: ART.md's "Night", darkened.
-pub const TOWN_FOG_COLOR: Vec3 = Vec3::new(0.010, 0.014, 0.026);
+/// The ambient in [Town]: night under an open sky. About twice the
+/// dungeon's and cool where the dungeon's is warm, so the fires and the lit
+/// windows are the warm things in it; the moon adds the rest
+/// ([`TOWN_SKY`]).
+pub const TOWN_AMBIENT: Vec3 = Vec3::new(0.040, 0.048, 0.066);
+/// The sky over [Town]: a clear night. ART.md's "Night" overhead, paling
+/// to a grey-blue at the horizon (which distance fades into), a scatter
+/// of stars and a moon over the lane to the south, ahead of whoever
+/// arrives by the portal and a little to their right. Its light is cool and dim:
+/// enough to tell a roof from the sky and to see the far side of the
+/// square, never enough to dull a fire.
+pub const TOWN_SKY: engine::Sky = engine::Sky {
+    zenith: Vec3::new(0.0045, 0.0075, 0.018),
+    horizon: Vec3::new(0.016, 0.022, 0.038),
+    stars: 0.55,
+    moon_dir: Vec3::new(-0.16, 0.47, 0.87),
+    moon_color: Vec3::new(0.62, 0.64, 0.56),
+    moon_radius: 0.024,
+    light: Vec3::new(0.085, 0.105, 0.150),
+};
 /// Where the night air begins to take things in [Town], and where it has
 /// taken them: far enough that the whole square is seen from the portal
 /// and the roofs across it stand against the sky.
@@ -1471,6 +1485,7 @@ pub fn frame_params(
             fog_start: FOG_START,
             fog_end: FOG_END,
             actors: ACTOR_FILL,
+            sky: None,
         },
     }
 }

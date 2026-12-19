@@ -660,7 +660,7 @@ mod in_the_world {
         run::Run,
         world::{ATTACK_KEYS, DEATH_PAUSE, FADE_TIME, USE_KEY},
     };
-    use engine::{InputState, KeyCode, Ui};
+    use engine::{InputState, KeyCode, Ui, glam::Vec3};
 
     const DT: f32 = 1.0 / 60.0;
 
@@ -748,6 +748,22 @@ mod in_the_world {
         assert_eq!(lit.ambient, crate::world::TOWN_AMBIENT);
         assert!(lit.ambient.length() > crate::world::AMBIENT.length());
         assert!(lit.fog_end > crate::world::FOG_END);
+        // It is under the open sky, which distance fades into, and the
+        // sky goes dark with everything else when the view fades.
+        let sky = lit.sky.expect("the town has a sky");
+        assert_eq!(sky, crate::world::TOWN_SKY);
+        assert_eq!(lit.fog_color, sky.horizon);
+        assert!(sky.light.length() > 0.0 && sky.moon_dir.y > 0.0);
+        world.phase = Phase::Leaving {
+            t: crate::world::FADE_TIME,
+        };
+        let dark = world.frame_params(1.0).lighting;
+        assert_eq!(dark.fog_color, Vec3::ZERO);
+        assert_eq!(dark.sky.unwrap().light, Vec3::ZERO);
+        world.phase = Phase::Playing;
+        // The dungeon is not.
+        let below = World::new(Run::new(3));
+        assert_eq!(below.frame_params(1.0).lighting.sky, None);
         let mut ui = Ui::new(1280, 720);
         world.draw_ui(&mut ui);
         assert!(!ui.is_empty());

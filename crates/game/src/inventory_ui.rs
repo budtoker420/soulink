@@ -2841,6 +2841,7 @@ mod tests {
                 fog_start: 1.0,
                 fog_end: 2.0,
                 actors: engine::ActorFill::NONE,
+                sky: None,
             },
         };
         let dir = std::env::var_os("CARGO_TARGET_DIR")
