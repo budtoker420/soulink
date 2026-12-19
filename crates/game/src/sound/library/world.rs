@@ -321,4 +321,26 @@ mod tests {
         assert!(step.centroid < 550.0, "centroid {}", step.centroid);
         assert!(step.high < 0.01, "above 2 kHz: {}", step.high);
     }
+
+    #[test]
+    fn the_world_is_dark_and_dry() {
+        // Nothing hisses: almost nothing above 2 kHz anywhere but the
+        // pick-up's clink.
+        for id in [
+            SoundId::Stairs,
+            SoundId::SecretDoor,
+            SoundId::Drink,
+            SoundId::ChestOpen,
+            SoundId::Deny,
+        ] {
+            let m = mean(id);
+            assert!(m.high < 0.02, "{id:?}: above 2 kHz {}", m.high);
+        }
+        // The door is stone on stone, mostly rumble.
+        let door = mean(SoundId::SecretDoor);
+        assert!(door.centroid < 400.0 && door.low > 0.5, "{door:?}");
+        // The gulps ring the throat, above the rumble.
+        let drink = mean(SoundId::Drink);
+        assert!(drink.mid > 0.6 && drink.centroid < 600.0, "{drink:?}");
+    }
 }
