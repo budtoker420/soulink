@@ -286,6 +286,19 @@ pub(super) fn rivet(col: [f32; 3], head: [f32; 3], du: f32, dv: f32, r: f32) -> 
     mix(under, scale(head, 0.88 + 0.35 * lit + 0.3 * shine), cover)
 }
 
+/// `edge` (a paler worn colour) showing along an edge, chipped here and
+/// there: `d` is how far in from the edge. Worn edges keep a figure's
+/// shapes readable in poor light.
+pub(super) fn worn(col: [f32; 3], a: &At, d: f32, edge: [f32; 3], seed: u32) -> [f32; 3] {
+    let chip = 0.45 + 0.55 * smoothstep(0.3, 0.6, noise(a.nx, a.ny, 48, seed));
+    let m = band(d, 0.35, 0.3, 0.35) * chip;
+    mix(
+        col,
+        scale(edge, 0.9 + 0.3 * grit(a, seed.wrapping_add(1))),
+        0.85 * m,
+    )
+}
+
 /// Blood over `col` where there is `amount` of it (0 to 1): splashes and
 /// smears, dark where it has dried.
 pub(super) fn blood(col: [f32; 3], a: &At, amount: f32, seed: u32) -> [f32; 3] {
@@ -303,15 +316,30 @@ pub(super) fn blood(col: [f32; 3], a: &At, amount: f32, seed: u32) -> [f32; 3] {
     mix(col, scale(wet, 0.85 + 0.3 * grit(a, seed)), 0.92 * m)
 }
 
-/// Fur of colour `base` hanging down: fine strands in tufts, dark at the
-/// roots, pale at the tips.
 pub(super) fn fur(a: &At, base: [f32; 3], seed: u32) -> [f32; 3] {
-    let (wx, wy) = warp(a.nx, a.ny, 9.0, seed);
-    let strands = noise2(wx, wy, 160, 12, seed.wrapping_add(1));
-    let clump = fbm2(wx, wy, 16, 6, 2, seed.wrapping_add(2));
-    let tip = (wy / 4.5 + 2.5 * clump).rem_euclid(1.0);
-    let k = 0.45 + 0.65 * strands * (0.35 + 0.65 * tip) + 0.3 * (clump - 0.5);
-    let col = mix(base, scale(BONE, 0.72), 0.3 * tip * strands);
+    // Clumps in ragged, staggered rows, each a lock of short strokes
+    // running down (outwards), dark at the root and pale at the tip, each
+    // its own size and tone.
+    let (wx, wy) = warp(a.nx, a.ny, 8.0, seed);
+    let row = (wy / 3.0).floor();
+    let shift = rand(row as i32 as u32, 1, seed) * 3.0;
+    let col_i = ((wx + shift) / 3.0).floor();
+    let id = hash(col_i as i32 as u32, row as i32 as u32, seed);
+    let size = 0.7 + 0.6 * rand(id, 2, seed);
+    let fu = ((wx + shift) / 3.0 - col_i - 0.5) / size;
+    let fv = ((wy / 3.0).rem_euclid(1.0) / size).min(1.0);
+    let strokes = noise2(a.nx + 0.3 * a.ny, a.ny, 160, 24, seed.wrapping_add(1));
+    let tone = (id & 0xff) as f32 / 255.0;
+    // A lock narrows to its tip and overhangs the root of the one below.
+    let lock = 1.0 - smoothstep(0.3 - 0.2 * fv, 0.7 - 0.2 * fv, fu.abs());
+    let mut k = 0.62 + 0.45 * fv + 0.55 * (strokes - 0.5);
+    k *= 0.6 + 0.4 * lock;
+    k *= 0.7 + 0.6 * tone;
+    let col = mix(
+        mix(base, scale(UMBER, 0.75), 0.45 * (1.0 - tone)),
+        scale(ASH, 0.9),
+        0.4 * fv * lock * strokes,
+    );
     scale(col, k)
 }
 
@@ -351,13 +379,16 @@ pub(super) fn flesh(a: &At, base: [f32; 3], seed: u32) -> [f32; 3] {
 // ---------------------------------------------------------------------------
 // The brute's colours.
 
-const HIDE: [f32; 3] = [0.36, 0.33, 0.25];
-const HIDE_LIGHT: [f32; 3] = [0.46, 0.43, 0.34];
+const HIDE: [f32; 3] = [0.41, 0.37, 0.28];
+const HIDE_LIGHT: [f32; 3] = [0.5, 0.46, 0.36];
 const LEATHER: [f32; 3] = [0.25, 0.2, 0.155];
 const LEATHER_DARK: [f32; 3] = [0.155, 0.13, 0.105];
 const IRON_COLOUR: [f32; 3] = [0.27, 0.275, 0.28];
 const BRASS_COLOUR: [f32; 3] = [0.55, 0.42, 0.21];
-const FUR_COLOUR: [f32; 3] = [0.3, 0.26, 0.21];
+const FUR_COLOUR: [f32; 3] = [0.43, 0.4, 0.35];
+/// Iron and leather worn pale along their edges.
+const IRON_WORN: [f32; 3] = [0.5, 0.5, 0.48];
+const LEATHER_WORN: [f32; 3] = [0.42, 0.37, 0.3];
 const THREAD: [f32; 3] = [0.42, 0.39, 0.32];
 pub(super) const RUST: [f32; 3] = [0.38, 0.22, 0.12];
 pub(super) const GORE: [f32; 3] = [0.4, 0.07, 0.05];
@@ -454,15 +485,27 @@ fn face(a: &At) -> [f32; 3] {
         k *= 1.0 - 0.4 * back * band(v, fold, 0.1, 0.4);
         k += 0.14 * back * band(v, fold - 0.7, 0.2, 0.4);
     }
+    // A dark band under the helm's rim.
+    k *= 1.0 - 0.45 * band(v, row(1.19), 0.4, 0.7);
     let mut out = scale(col, k);
-    // The eyes themselves, a dull amber catching the torch, a dark pupil.
-    let white = blob(x - eye.0, v - eye.1, 1.1, 0.55);
-    out = mix(out, [0.44, 0.34, 0.15], 0.9 * white);
-    out = mix(out, SOOT, blob(x - 2.55, v - eye.1, 0.42, 0.42));
+    // The eyes: small and pale yellowed, a dark pupil, the upper lid's
+    // shadow across their top, deep in the brow's shade.
+    let white = blob(x - eye.0, v - eye.1 - 0.05, 0.95, 0.45);
+    let lid = smoothstep(eye.1 + 0.05, eye.1 - 0.35, v);
+    out = mix(
+        out,
+        scale([0.6, 0.53, 0.36], 1.0 - 0.45 * lid),
+        0.95 * white,
+    );
+    out = mix(out, scale(SOOT, 0.8), blob(x - 2.6, v - eye.1, 0.38, 0.38));
+    out = mix(
+        out,
+        SOOT,
+        0.7 * band(v, eye.1 - 0.45, 0.08, 0.12) * blob(x - eye.0, 0.0, 1.2, 1.0),
+    );
     out
 }
 
-/// The half-helm: plates between riveted bands, a riveted rim.
 fn helm(a: &At) -> [f32; 3] {
     let (u, v, w, h) = (a.u, a.v, a.w, a.h);
     let mut col = metal(a, IRON_COLOUR, 0.3, 310);
@@ -476,7 +519,7 @@ fn helm(a: &At) -> [f32; 3] {
     for rv in [2.0, 4.4] {
         col = rivet(col, IRON_COLOUR, d, v - rv, 0.6);
     }
-    // The rim: a raised strip, brass rivets along it.
+    // The rim: a raised strip, riveted.
     let rim = h - 2.6;
     if v > rim - 0.4 {
         k += 0.25 * band(v, rim + 0.4, 0.2, 0.4) - 0.4 * band(v, h - 0.1, 0.3, 0.4);
@@ -487,7 +530,10 @@ fn helm(a: &At) -> [f32; 3] {
     // Rust runs down from under the bands.
     let streak = noise2(a.nx, a.ny, 48, 3, 311);
     col = mix(col, RUST, 0.4 * smoothstep(0.6, 0.8, streak) * a.t());
-    scale(col, k)
+    col = scale(col, k);
+    // Worn bright along the bands' edges and the rim's top.
+    col = worn(col, a, 1.35 - d.abs(), IRON_WORN, 312);
+    worn(col, a, v - rim, IRON_WORN, 313)
 }
 
 /// The tusk: old yellowed bone, darker where it leaves the gum.
@@ -497,15 +543,15 @@ fn tusk(a: &At) -> [f32; 3] {
     scale(col, k)
 }
 
-/// The breastplate from the front: rounded and ridged, a brass-trimmed
-/// rolled edge at the top, rivets round the edges with rust bleeding from
-/// them, a gouge, and blood low on its left.
 fn plate(a: &At) -> [f32; 3] {
     let (u, v, w, h) = (a.u, a.v, a.w, a.h);
     let cu = u - w / 2.0;
+    // The lower edge curves up from the middle over the gut.
+    let q = (cu.abs() / (0.43 * w)).min(1.0);
+    let bottom = h * (1.0 - 0.32 * q * q);
     let mut col = metal(a, IRON_COLOUR, 0.2, 330);
     let mut k = 0.72 + 0.42 * (1.0 - ((cu + 2.5) / (0.6 * w)).powi(2)).max(0.0);
-    // The ridge down the middle: lit on its left, shaded on its right.
+    // The keel down the middle: lit on its left, shaded on its right.
     let ridge = 1.0 - smoothstep(0.0, 4.5, cu.abs());
     k += 0.16 * ridge * if cu < 0.0 { 1.0 } else { -0.9 };
     k += 0.25 * band(cu, -0.3, 0.15, 0.35);
@@ -515,22 +561,28 @@ fn plate(a: &At) -> [f32; 3] {
         k = 0.8 + 0.4 * band(v, 0.9, 0.3, 0.7) - 0.35 * smoothstep(1.8, 2.9, v);
     }
     k *= 1.0 - 0.55 * band(v, 3.1, 0.2, 0.35);
-    // The bottom lip and the sides turning away.
-    k += 0.22 * band(v, h - 1.5, 0.3, 0.4);
-    k *= 1.0 - 0.45 * band(v, h - 0.3, 0.3, 0.3);
+    // The bottom lip, the sides turning away, the belly under it shaded.
+    k += 0.22 * band(v, bottom - 1.5, 0.3, 0.4);
+    k *= 1.0 - 0.45 * band(v, bottom - 0.3, 0.3, 0.3);
     k *= 0.68 + 0.32 * smoothstep(0.0, 3.0, u.min(w - u));
+    k *= 1.0 - 0.3 * smoothstep(0.55 * h, bottom, v);
     // A gouge across the right breast (the picture's left).
     let gouge = segment((u, v), (5.0, 8.0), (12.5, 13.5));
     k *= 1.0 - 0.55 * (1.0 - smoothstep(0.1, 0.35, gouge));
     k += 0.25 * band(gouge, 0.5, 0.12, 0.2);
     col = scale(col, k);
+    // Worn bright along the keel, the sides and the lower edge.
+    col = worn(col, a, cu.abs() + 0.1, IRON_WORN, 334);
+    col = worn(col, a, u.min(w - u), IRON_WORN, 335);
+    col = worn(col, a, bottom - v, IRON_WORN, 336);
+    col = worn(col, a, v - 3.3, IRON_WORN, 337);
     // Rivets along the top, the bottom and the sides, rust under each.
     let mut rust: f32 = 0.0;
     let mut spots: Vec<(f32, f32)> = Vec::with_capacity(4);
     spots.push((nearest(u, 3.0, 3.25, 9), v - 4.4));
-    spots.push((nearest(u, 3.0, 3.25, 9), v - (h - 3.0)));
+    spots.push((nearest(u, 3.0, 3.25, 9), v - (bottom - 3.0)));
     for side in [2.3, w - 2.3] {
-        spots.push((u - side, nearest(v, 7.5, 3.6, 4)));
+        spots.push((u - side, nearest(v, 7.5, 3.6, 2)));
     }
     for (du, dv) in spots {
         col = rivet(col, IRON_COLOUR, du, dv, 0.7);
@@ -541,7 +593,7 @@ fn plate(a: &At) -> [f32; 3] {
         RUST,
         0.5 * rust * smoothstep(0.3, 0.6, noise2(a.nx, a.ny, 64, 4, 332)),
     );
-    blood(col, a, 0.8 * blob(u - 8.0, v - 18.0, 10.0, 8.0), 333)
+    blood(col, a, 0.8 * blob(u - 8.0, v - 15.0, 9.0, 6.0), 333)
 }
 
 /// The trunk, spine on the left and breastbone on the right: a stitched
@@ -567,6 +619,7 @@ fn torso(a: &At) -> [f32; 3] {
     if strap > 0.0 {
         let mut s = hide(a, LEATHER_DARK, 341);
         s = mix(s, THREAD, 0.5 * stitches(u, d - 0.85, 1.3));
+        s = worn(s, a, 1.4 - d, LEATHER_WORN, 344);
         let along = ((u - p0.0) * (p1.0 - p0.0) + (v - p0.1) * (p1.1 - p0.1))
             / ((p1.0 - p0.0).powi(2) + (p1.1 - p0.1).powi(2));
         // The buckle: an iron frame across the strap.
@@ -649,19 +702,23 @@ fn pauldron(a: &At) -> [f32; 3] {
     k *= 1.0 - 0.5 * band(v, h - 0.2, 0.3, 0.3);
     k *= 1.0 - 0.4 * band(v, h - 2.6, 0.15, 0.3);
     col = scale(col, k);
+    // Worn bright along the rim and the flutes' crests near it.
+    col = worn(col, a, h - 1.2 - v, IRON_WORN, 363);
+    let crest = (a.s() * 6.0 + 0.5).rem_euclid(1.0) - 0.5;
+    let up = 2.0 * smoothstep(h * 0.75, h * 0.35, v);
+    col = worn(col, a, crest.abs() * a.w / 6.0 + 0.3 + up, IRON_WORN, 364);
     let du = (u + 1.8).rem_euclid(3.6) - 1.8;
     rivet(col, IRON_COLOUR, du, v - (h - 3.6), 0.7)
 }
 
-/// A lame: an iron strip in the shadow of the one above, its lower edge
-/// catching the light, riveted at the ends and the middle.
 fn lame(a: &At) -> [f32; 3] {
     let (u, v, w, h) = (a.u, a.v, a.w, a.h);
     let col = metal(a, IRON_COLOUR, 0.35, 370);
     let mut k = 0.55 + 0.45 * smoothstep(0.0, 3.0, v);
     k += 0.3 * band(v, h - 1.3, 0.3, 0.3);
     k *= 1.0 - 0.5 * band(v, h - 0.1, 0.2, 0.3);
-    let mut out = scale(col, k);
+    let mut out = worn(scale(col, k), a, h - v, IRON_WORN, 371);
+    out = worn(out, a, u.min(w - u), IRON_WORN, 372);
     for x in [2.0, w / 2.0, w - 2.0] {
         out = rivet(out, IRON_COLOUR, u - x, v - h * 0.55, 0.7);
     }
@@ -697,7 +754,8 @@ fn belt(a: &At) -> [f32; 3] {
         );
         k *= 1.0 - 0.3 * band(gap, 5.8, 0.3, 0.4);
     }
-    scale(col, k)
+    let col = worn(scale(col, k), a, v, LEATHER_WORN, 382);
+    worn(col, a, h - v, LEATHER_WORN, 383)
 }
 
 /// The kilt, back on the left: strips of leather in different hides, each
@@ -715,15 +773,16 @@ fn kilt(a: &At) -> [f32; 3] {
     k *= 1.0 - 0.75 * smoothstep(2.05, 2.5, fu.abs());
     col = mix(col, THREAD, 0.5 * stitches(v, fu.abs() - 1.5, 1.4));
     // Worn and torn at the bottom, each strip to its own length.
-    let worn = h - 1.5 - 3.0 * rand(id, 4, 390);
-    k *= 1.0 - 0.35 * smoothstep(worn, h, v);
+    let tear = h - 1.5 - 3.0 * rand(id, 4, 390);
+    k *= 1.0 - 0.35 * smoothstep(tear, h, v);
     col = mix(
         col,
-        scale(OCHRE, 0.6),
-        0.25 * smoothstep(worn, h, v) * grit(a, 392),
+        scale(mix(OCHRE, ASH, 0.5), 0.6),
+        0.25 * smoothstep(tear, h, v) * grit(a, 392),
     );
     col = blood(col, a, 0.5 * smoothstep(8.0, h, v) * rand(id, 5, 390), 393);
-    rivet(scale(col, k), IRON_COLOUR, fu, v - 3.4, 0.8)
+    let col = worn(scale(col, k), a, 2.05 - fu.abs(), LEATHER_WORN, 394);
+    rivet(col, IRON_COLOUR, fu, v - 3.4, 0.8)
 }
 
 /// The bare upper arm: the cap of the shoulder, the biceps in front and
@@ -736,16 +795,22 @@ fn arm(a: &At) -> [f32; 3] {
     let front = a.round(0.5);
     let back = a.round(0.0);
     let inner = a.round(0.75);
-    // The deltoid's cap, and the deep shadow where it tucks in under.
-    k += 0.34 * blob(outer, v - 3.5, 8.0, 4.8);
-    k *= 1.0 - 0.45 * blob(a.round(0.3), v - 8.6, 8.5, 1.4);
-    // The biceps in front, the triceps behind, the grooves between them.
-    k += 0.32 * blob(front, v - 11.0, 4.8, 4.6);
-    k += 0.26 * blob(back, v - 10.0, 5.4, 5.2);
-    k *= 1.0 - 0.38 * blob(a.round(0.36), v - 11.5, 1.4, 5.0);
-    k *= 1.0 - 0.38 * blob(a.round(0.64), v - 11.5, 1.4, 5.0);
+    // Each mass lit on its top plane and shaded on its underside, with a
+    // dark line where it meets the next: the deltoid's cap...
+    k += 0.36 * blob(outer, v - 2.8, 8.0, 3.2);
+    k *= 1.0 - 0.3 * blob(outer, v - 7.0, 7.5, 1.8);
+    k *= 1.0 - 0.5 * blob(a.round(0.3), v - 8.6, 8.5, 0.9);
+    // ...the biceps in front...
+    k += 0.34 * blob(front, v - 9.6, 4.6, 2.6);
+    k *= 1.0 - 0.32 * blob(front, v - 14.2, 4.2, 1.6);
+    // ...the triceps behind...
+    k += 0.28 * blob(back, v - 8.8, 5.2, 3.0);
+    k *= 1.0 - 0.3 * blob(back, v - 13.6, 5.0, 1.8);
+    // ...and the grooves between them.
+    k *= 1.0 - 0.45 * blob(a.round(0.36), v - 11.5, 1.1, 5.5);
+    k *= 1.0 - 0.45 * blob(a.round(0.64), v - 11.5, 1.1, 5.5);
     // The armpit's hollow at the top of the inside.
-    k *= 1.0 - 0.4 * blob(inner, v - 1.5, 6.0, 4.0);
+    k *= 1.0 - 0.45 * blob(inner, v - 1.5, 6.0, 4.0);
     col = mix(col, HIDE_LIGHT, 0.25 * blob(inner, v - 10.0, 5.0, 9.0));
     let (vx, vy) = warp(a.nx, a.ny, 10.0, 401);
     let vein = 1.0 - smoothstep(0.0, 0.03, (fbm2(vx, vy, 3, 6, 2, 402) - 0.5).abs());
@@ -755,7 +820,21 @@ fn arm(a: &At) -> [f32; 3] {
         0.5 * vein
             * (blob(inner, v - 11.0, 6.0, 7.0) + 0.6 * blob(front, v - 12.0, 4.0, 5.0)).min(1.0),
     );
-    // Scars: a few pale nicks.
+    // Old scars across the arm: pale, puckered, dark at their edges.
+    for (p, q) in [
+        ((6.0, 5.0), (12.0, 7.5)),
+        ((19.0, 9.0), (24.0, 13.5)),
+        ((27.0, 3.0), (30.5, 4.5)),
+    ] {
+        let scar = segment((a.u, v), p, q);
+        col = mix(
+            col,
+            [0.56, 0.46, 0.41],
+            0.65 * (1.0 - smoothstep(0.15, 0.35, scar)),
+        );
+        k *= 1.0 - 0.3 * band(scar, 0.55, 0.15, 0.25);
+    }
+    // And a few pale nicks.
     let nick = noise2(a.nx + a.ny, a.ny - a.nx, 4, 30, 403);
     col = mix(
         col,
@@ -813,7 +892,7 @@ fn forearm(a: &At) -> [f32; 3] {
             );
         }
     }
-    let bracer = scale(col, k);
+    let bracer = worn(scale(col, k), a, v - top, LEATHER_WORN, 412);
     let cut = smoothstep(top - 0.15, top + 0.15, v);
     scale(
         mix(skin, bracer, cut),
@@ -900,6 +979,9 @@ fn shin(a: &At) -> [f32; 3] {
         k += 0.3 * band(v, 0.9, 0.4, 0.5) - 0.4 * band(v, 2.0, 0.2, 0.3);
         k += 0.25 * band(front.abs(), half - 0.6, 0.2, 0.3);
         col = scale(col, k);
+        col = worn(col, a, half - front.abs(), IRON_WORN, 445);
+        col = worn(col, a, v - 0.2, IRON_WORN, 446);
+        col = worn(col, a, front.abs() + 0.1, IRON_WORN, 447);
         for side in [-1.0, 1.0] {
             col = rivet(
                 col,

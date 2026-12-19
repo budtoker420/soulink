@@ -187,10 +187,10 @@ fn trunk(art: &mut Art) {
     let rings = [
         (Vec3::new(0.0, 0.5, 0.03), 0.19, 0.15),
         (Vec3::new(0.0, 0.66, 0.02), 0.2, 0.16),
-        (Vec3::new(0.0, 0.74, 0.0), 0.205, 0.175),
-        (Vec3::new(0.0, 0.8, -0.015), 0.215, 0.19),
-        (Vec3::new(0.0, 0.88, -0.01), 0.245, 0.2),
-        (Vec3::new(0.0, 0.95, 0.0), 0.262, 0.205),
+        (Vec3::new(0.0, 0.74, 0.0), 0.2, 0.175),
+        (Vec3::new(0.0, 0.8, -0.015), 0.208, 0.19),
+        (Vec3::new(0.0, 0.88, -0.01), 0.236, 0.2),
+        (Vec3::new(0.0, 0.95, 0.0), 0.258, 0.205),
         (Vec3::new(0.0, 1.0, 0.01), 0.245, 0.185),
         (Vec3::new(0.0, 1.05, 0.02), 0.15, 0.12),
         (Vec3::new(0.0, 1.09, 0.01), 0.085, 0.08),
@@ -221,7 +221,7 @@ fn trunk(art: &mut Art) {
             skin::PLATE,
             Vec3::new(0.26, 1.01, 0.0),
             Vec3::new(-0.52, 0.0, 0.0),
-            Vec3::new(0.0, -0.2, 0.0),
+            Vec3::new(0.0, -0.22, 0.0),
             |a| a.mirrored(breastplate),
         )
     });
@@ -231,12 +231,13 @@ fn trunk(art: &mut Art) {
     art.smooth(80.0, |a| {
         a.mirrored(|a| {
             half_wrapped(a, L, skin::FUR, (0.9, 1.12), 0.025, (0.0, PI), |a| {
-                collar(a, false);
-            });
-            half_wrapped(a, L, skin::FUR, (0.9, 1.12), 0.025, (0.0, PI), |a| {
-                collar(a, true);
+                collar(a);
             });
         })
+    });
+    // Its tufts left faceted, so they stand out as spiky clumps.
+    art.mirrored(|a| {
+        half_wrapped(a, L, skin::FUR, (0.9, 1.12), 0.025, (0.0, PI), tufts);
     });
 
     // Dark iron pauldrons: a fluted dome over two lames.
@@ -319,20 +320,28 @@ fn trunk(art: &mut Art) {
 fn breastplate(art: &mut Art) {
     const SEGMENTS: usize = 5;
     const ARC: f32 = 1.2;
+    // Narrowing from the chest to the waist and bulging forward more than
+    // sideways, its lower edge curving up from the middle over the gut.
     let rings = [
-        (Vec3::new(0.0, 0.81, -0.013), 0.232, 0.207, 0.008),
-        (Vec3::new(0.0, 0.88, -0.01), 0.26, 0.215, 0.02),
-        (Vec3::new(0.0, 0.95, 0.0), 0.276, 0.218, 0.022),
-        (Vec3::new(0.0, 1.01, 0.012), 0.257, 0.2, 0.012),
+        (Vec3::new(0.0, 0.8, -0.015), 0.234, 0.224, 0.008),
+        (Vec3::new(0.0, 0.87, -0.012), 0.25, 0.233, 0.02),
+        (Vec3::new(0.0, 0.94, 0.0), 0.27, 0.23, 0.024),
+        (Vec3::new(0.0, 1.01, 0.012), 0.257, 0.205, 0.012),
     ];
     let grid: Vec<Vec<Vec3>> = rings
         .iter()
-        .map(|&(c, rx, rz, keel)| {
+        .enumerate()
+        .map(|(i, &(c, rx, rz, keel))| {
             (0..=SEGMENTS)
                 .map(|k| {
                     let a = ARC * k as f32 / SEGMENTS as f32;
                     let ridge = (1.0 - a / 0.5).max(0.0);
-                    ring_point(c, rx, rz, a, 0.85) - Vec3::Z * (keel * ridge)
+                    let curve = if i == 0 {
+                        0.06 * (a / ARC).powi(2)
+                    } else {
+                        0.0
+                    };
+                    ring_point(c, rx, rz, a, 0.85) - Vec3::Z * (keel * ridge) + Vec3::Y * curve
                 })
                 .collect()
         })
@@ -347,10 +356,9 @@ fn breastplate(art: &mut Art) {
     }
 }
 
-/// The right half of the fur collar, its outside or (`inside`) its
-/// underside: tufts stand out round its shoulder ring and hang ragged at
-/// its edge.
-fn collar(art: &mut Art, inside: bool) {
+/// The right half of the fur collar: tufts stand out round its shoulder
+/// ring and hang ragged at its edge.
+fn collar(art: &mut Art) {
     const SEGMENTS: usize = 7;
     let rings = [
         (Vec3::new(0.0, 0.93, 0.03), 0.29, 0.245),
@@ -362,7 +370,6 @@ fn collar(art: &mut Art, inside: bool) {
     // hangs low in tatters.
     let hem = [0.075, 0.06, 0.02, 0.045, 0.0, 0.035, 0.0, 0.02];
     let tuft = [0.0, 0.07, 0.0, 0.09, 0.01, 0.08, 0.0, 0.06];
-    let shrink = if inside { 0.012 } else { 0.0 };
     let grid: Vec<Vec<Vec3>> = rings
         .iter()
         .enumerate()
@@ -376,22 +383,42 @@ fn collar(art: &mut Art, inside: bool) {
                         _ => 1.0,
                     };
                     let lift = if i == 0 { hem[k] } else { 0.0 };
-                    ring_point(c, rx * grow - shrink, rz * grow - shrink, a, 0.9) + Vec3::Y * lift
+                    ring_point(c, rx * grow, rz * grow, a, 0.9) + Vec3::Y * lift
                 })
                 .collect()
         })
         .collect();
-    let bands = if inside { 1 } else { rings.len() - 1 };
-    for pair in grid.windows(2).take(bands) {
+    for pair in grid.windows(2) {
         for k in 0..SEGMENTS {
-            let quad = [pair[0][k + 1], pair[0][k], pair[1][k], pair[1][k + 1]];
-            if inside {
-                let [a, b, c, d] = quad;
-                art.quad([d, c, b, a], SKIN);
-            } else {
-                art.quad(quad, SKIN);
-            }
+            art.quad(
+                [pair[0][k + 1], pair[0][k], pair[1][k], pair[1][k + 1]],
+                SKIN,
+            );
         }
+    }
+}
+
+/// Clumps of fur of mixed length sticking out past the collar's shoulder
+/// line and its ragged edge, so its outline is broken.
+fn tufts(art: &mut Art) {
+    const LENGTH: [f32; 10] = [0.07, 0.12, 0.08, 0.13, 0.06, 0.11, 0.09, 0.125, 0.065, 0.1];
+    for (i, length) in LENGTH.into_iter().enumerate() {
+        let a = 0.25 + (PI - 0.35) * i as f32 / (LENGTH.len() - 1) as f32;
+        let out = Vec3::new(a.sin(), 0.0, -a.cos());
+        let (base, dir) = if i % 2 == 0 {
+            // Off the shoulder line, sticking out.
+            (
+                ring_point(Vec3::new(0.0, 1.0, 0.025), 0.27, 0.22, a, 0.9),
+                out + Vec3::Y * 0.25,
+            )
+        } else {
+            // Off the edge, hanging out and down.
+            (
+                ring_point(Vec3::new(0.0, 0.95, 0.03), 0.275, 0.23, a, 0.9),
+                out * 0.8 - Vec3::Y * 0.6,
+            )
+        };
+        art.cone(base, base + dir.normalize() * length, 0.034, 3, SKIN);
     }
 }
 
