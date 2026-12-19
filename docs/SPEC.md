@@ -95,6 +95,27 @@ no combat.
 - Four tiers, weakest first: **normal, elite, sub-boss, boss**. Elites are
   tougher versions of normal enemies that can turn up on any floor.
 - Sub-bosses and bosses are placed by the run structure (section 4.1a).
+- **Poise**: every enemy has a footing that the impact of each blow wears
+  down (skeleton 20, ghoul 12, sub-boss 90, boss 140; elites 1.8 times as
+  much; it does not grow with depth). A hit that leaves some poise does not
+  interrupt the enemy: it keeps coming or follows its blow through, flinches,
+  and is knocked back only a third as far. Poise comes back by itself after
+  1.5 seconds without a hit, at 40% of its full amount a second.
+- **Stagger**: a hit that empties poise staggers the enemy. Whatever it was
+  doing stops and it reels for 0.5 seconds (elites 0.4, sub-boss and boss
+  0.8), takes full knockback and takes 1.3 times the damage from blows that
+  land meanwhile. It then has its full poise back and returns to the chase.
+  A parried blow staggers an ordinary enemy or an elite outright for 0.9
+  seconds; against a sub-boss or boss it costs 60 poise and staggers only if
+  that empties it.
+- **Knockback** carries an enemy back over about 0.15 seconds, sliding along
+  walls and stopping against other enemies. Sub-bosses and bosses are never
+  moved.
+- **Blows the player can answer**: an enemy turns to follow the player for
+  the first 60% of its windup, then its facing locks. Its blow lands only on
+  a player still within its reach, in sight and inside its arc about that
+  facing (half-arcs: skeleton 55 degrees, ghoul 45, sub-boss 75, boss 80),
+  so a late sidestep or dash, or getting behind it, makes it miss.
 
 ### 4.5 Loot and gear
 - Items drop from enemies and sit in chests and secret rooms.
