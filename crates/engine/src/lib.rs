@@ -27,7 +27,7 @@ pub use gpu::Gpu;
 pub use image::Image;
 pub use input::{InputState, MouseButton};
 pub use mesh::{MeshData, Vertex};
-pub use renderer::{FrameParams, Lighting, Renderer};
+pub use renderer::{ActorFill, FrameParams, Lighting, Renderer};
 pub use scene::{Instance, MAX_LIGHTS, MeshId, PointLight, Scene};
 pub use timestep::FixedTimestep;
 pub use ui::{Color, Ui};

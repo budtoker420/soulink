@@ -44,6 +44,32 @@ pub struct Lighting {
     pub fog_color: Vec3,
     pub fog_start: f32,
     pub fog_end: f32,
+    /// How moving instances (creatures, loot) are lit apart from the
+    /// static world, so a figure stands out from the wall behind it.
+    pub actors: ActorFill,
+}
+
+/// Extra light for moving instances: a higher ambient floor, and the
+/// carried light reaching them further than it reaches the walls. Each is
+/// only ever more light than the static world gets.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ActorFill {
+    /// The ambient light on an instance, as a multiple of the world's.
+    pub ambient: f32,
+    /// The carried light on an instance, as a multiple of its colour; it
+    /// falls off by `1 / (1 + falloff * d * d)` instead of the world's
+    /// steeper curve. An instance takes whichever of the two is brighter.
+    pub light: f32,
+    pub falloff: f32,
+}
+
+impl ActorFill {
+    /// Instances lit exactly as the world is.
+    pub const NONE: ActorFill = ActorFill {
+        ambient: 1.0,
+        light: 0.0,
+        falloff: 1.0,
+    };
 }
 
 /// Everything the renderer needs to draw one frame.
@@ -100,10 +126,10 @@ impl Globals {
             view_proj: view_proj.to_cols_array_2d(),
             camera_pos: frame.camera.position.extend(1.0).to_array(),
             light_pos: l.light_pos.extend(l.light_radius.max(1e-3)).to_array(),
-            light_color: l.light_color.extend(0.0).to_array(),
-            ambient: l.ambient.extend(0.0).to_array(),
+            light_color: l.light_color.extend(l.actors.light).to_array(),
+            ambient: l.ambient.extend(l.actors.ambient).to_array(),
             fog_color: l.fog_color.extend(1.0).to_array(),
-            fog: [l.fog_start, l.fog_end, 0.0, 0.0],
+            fog: [l.fog_start, l.fog_end, l.actors.falloff, 0.0],
             light_count: [used as u32, 0, 0, 0],
             lights: packed,
         }
@@ -918,6 +944,7 @@ mod tests {
                 fog_color: Vec3::ZERO,
                 fog_start: 4.0,
                 fog_end: 18.0,
+                actors: ActorFill::NONE,
             },
         }
     }

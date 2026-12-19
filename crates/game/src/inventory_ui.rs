@@ -2123,6 +2123,7 @@ mod tests {
                 fog_color: Vec3::new(0.01, 0.008, 0.007),
                 fog_start: 1.0,
                 fog_end: 2.0,
+                actors: engine::ActorFill::NONE,
             },
         };
         let dir = std::env::var_os("CARGO_TARGET_DIR")

@@ -210,6 +210,7 @@ pub fn stage(
         fog_color: world::FOG_COLOR,
         fog_start: world::FOG_START,
         fog_end: world::FOG_END,
+        actors: engine::ActorFill::NONE,
     };
     // Glowing models are drawn unlit: full ambient and no torch shows them
     // as they will look.

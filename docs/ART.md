@@ -90,6 +90,9 @@ Base palette (sRGB). Variation around these is expected; they are anchors.
 - Fixed torches on the walls make pools of light with dark between them.
   The player's own light is weaker than a wall torch, so the lit and unlit
   stretches of a floor feel different.
+- Figures stay readable in the dark: creatures and loot get a little more
+  ambient than the walls, and the player's light reaches them further than
+  it reaches the walls, so a figure always stands out from the wall behind.
 - Fog is a murky dark brown-grey ("Murk"), never black: distance fades to
   haze rather than cutting off.
 - Flames flicker a little. Nothing else pulses or glows without a reason.

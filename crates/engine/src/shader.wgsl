@@ -30,13 +30,15 @@ struct Globals {
     camera_pos: vec4<f32>,
     // xyz light position, w light radius (light is zero beyond it)
     light_pos: vec4<f32>,
-    // rgb light colour times intensity
+    // rgb light colour times intensity; w how strongly it fills moving
+    // instances (see `ActorFill` in renderer.rs)
     light_color: vec4<f32>,
-    // rgb ambient light
+    // rgb ambient light; w its multiple on moving instances
     ambient: vec4<f32>,
     // rgb fog colour
     fog_color: vec4<f32>,
-    // x fog start distance, y fog end distance
+    // x fog start distance, y fog end distance, z the falloff of the
+    // carried light's fill on moving instances
     fog: vec4<f32>,
     // x number of extra lights in use (0..=MAX_LIGHTS)
     light_count: vec4<u32>,
@@ -62,6 +64,8 @@ struct VsOut {
     @location(2) uv: vec2<f32>,
     @location(3) tint: vec3<f32>,
     @location(4) @interpolate(flat) layer: u32,
+    // 1 for a moving instance, 0 for the static world.
+    @location(5) @interpolate(flat) actor: f32,
 };
 
 @vertex
@@ -73,6 +77,7 @@ fn vs_main(v: VsIn) -> VsOut {
     o.uv = v.uv;
     o.tint = v.tint;
     o.layer = v.layer;
+    o.actor = 0.0;
     return o;
 }
 
@@ -101,6 +106,7 @@ fn vs_instanced(v: VsIn, inst: InstIn) -> VsOut {
     o.uv = v.uv;
     o.tint = v.tint * inst.tint;
     o.layer = v.layer;
+    o.actor = 1.0;
     return o;
 }
 
@@ -109,6 +115,17 @@ fn vs_instanced(v: VsIn, inst: InstIn) -> VsOut {
 // wall light's packed facing (0 for an all-round light). The torch and every
 // extra light go through this, so they shade alike.
 fn point_light(pos_radius: vec4<f32>, color: vec4<f32>, world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    return point_light_falling(pos_radius, color, world, n, FALLOFF);
+}
+
+// `point_light` with its own `falloff` in place of `FALLOFF`.
+fn point_light_falling(
+    pos_radius: vec4<f32>,
+    color: vec4<f32>,
+    world: vec3<f32>,
+    n: vec3<f32>,
+    falloff: f32,
+) -> vec3<f32> {
     let to_light = pos_radius.xyz - world;
     let d = length(to_light);
     let l = to_light / max(d, 1e-4);
@@ -117,7 +134,7 @@ fn point_light(pos_radius: vec4<f32>, color: vec4<f32>, world: vec3<f32>, n: vec
     // Softened inverse-square falloff, windowed to reach exactly zero at the radius.
     let x = clamp(d / pos_radius.w, 0.0, 1.0);
     let window = (1.0 - x * x) * (1.0 - x * x);
-    var atten = window / (1.0 + FALLOFF * d * d);
+    var atten = window / (1.0 + falloff * d * d);
     // A wall light stops at its own wall, standing in for the shadow it
     // would cast on the far side.
     if color.w >= 0.5 {
@@ -141,7 +158,20 @@ fn fs_main(i: VsOut) -> @location(0) vec4<f32> {
     let albedo = textureSample(tex, samp, i.uv, i.layer).rgb * i.tint;
     let n = normalize(i.normal);
 
-    var light = g.ambient.rgb + point_light(g.light_pos, vec4<f32>(g.light_color.rgb, 0.0), i.world, n);
+    let carried = point_light(g.light_pos, vec4<f32>(g.light_color.rgb, 0.0), i.world, n);
+    // Moving instances get a higher ambient floor, and the carried light
+    // reaches them further, so a figure stands out from the wall behind.
+    var light = g.ambient.rgb * mix(1.0, g.ambient.w, i.actor) + carried;
+    if i.actor > 0.5 {
+        let fill = point_light_falling(
+            g.light_pos,
+            vec4<f32>(g.light_color.rgb * g.light_color.w, 0.0),
+            i.world,
+            n,
+            g.fog.z,
+        );
+        light += max(fill - carried, vec3<f32>(0.0));
+    }
     // Only as many iterations as lights in use; the count is uniform, so
     // every pixel takes the same path.
     let count = min(g.light_count.x, MAX_LIGHTS);

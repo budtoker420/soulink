@@ -1055,7 +1055,17 @@ pub const FOG_END: f32 = 17.0;
 /// floor feel different from the rest.
 pub const CARRIED_LIGHT: Vec3 = Vec3::new(1.0, 0.6, 0.3);
 pub const CARRIED_INTENSITY: f32 = 1.6;
-pub const CARRIED_RADIUS: f32 = 4.5;
+pub const CARRIED_RADIUS: f32 = 7.0;
+/// How the carried light and the ambient pick out creatures and loot: a
+/// figure gets 1.4 times the ambient, and the carried light reaches it
+/// with a slow falloff (at three tiles about half what a wall torch gives
+/// at one, and still faintly at five), so it stands out from the dark wall
+/// behind it while the room itself stays dark.
+pub const ACTOR_FILL: engine::ActorFill = engine::ActorFill {
+    ambient: 1.4,
+    light: 1.16,
+    falloff: 0.02,
+};
 
 /// The camera and lighting for the player's view at `time`. `brightness`
 /// (0 to 1) scales all light and the fog, for fades: at 0 the frame is black.
@@ -1083,6 +1093,7 @@ pub fn frame_params(player: &Player, alpha: f32, time: f32, brightness: f32) -> 
             fog_color: FOG_COLOR * brightness,
             fog_start: FOG_START,
             fog_end: FOG_END,
+            actors: ACTOR_FILL,
         },
     }
 }

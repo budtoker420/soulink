@@ -453,6 +453,7 @@ fn frame(view: View) -> FrameParams {
             fog_color: Vec3::new(0.01, 0.01, 0.015),
             fog_start: 4.0,
             fog_end: 18.0,
+            actors: engine::ActorFill::NONE,
         },
     }
 }
