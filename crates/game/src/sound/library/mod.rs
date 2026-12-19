@@ -10,6 +10,7 @@ mod combat;
 mod creatures;
 mod magic;
 mod materials;
+mod props;
 mod reward;
 mod world;
 
@@ -17,6 +18,7 @@ use super::dsp::{Dice, finish};
 use combat::*;
 use creatures::*;
 use magic::*;
+use props::*;
 use reward::*;
 use world::*;
 
@@ -87,10 +89,16 @@ pub enum SoundId {
     GuardBreak,
     /// Going up a level: a low bronze bell and a rising bloom over it.
     LevelUp,
+    /// Old wood smashed: a barrel, a crate, a chair, a table, a bookshelf.
+    WoodSmash,
+    /// An urn shattering into shards.
+    ClaySmash,
+    /// A blow on old wood that holds.
+    WoodKnock,
 }
 
 impl SoundId {
-    pub const ALL: [SoundId; 39] = [
+    pub const ALL: [SoundId; 42] = [
         SoundId::SwingLight,
         SoundId::SwingHeavy,
         SoundId::Miss,
@@ -130,6 +138,9 @@ impl SoundId {
         SoundId::Parry,
         SoundId::GuardBreak,
         SoundId::LevelUp,
+        SoundId::WoodSmash,
+        SoundId::ClaySmash,
+        SoundId::WoodKnock,
     ];
 
     /// Its position in [`SoundId::ALL`].
@@ -179,13 +190,18 @@ impl SoundId {
             SoundId::Parry => "parry",
             SoundId::GuardBreak => "guard_break",
             SoundId::LevelUp => "level_up",
+            SoundId::WoodSmash => "wood_smash",
+            SoundId::ClaySmash => "clay_smash",
+            SoundId::WoodKnock => "wood_knock",
         }
     }
 
     /// How many variants are rendered.
     pub fn variants(self) -> usize {
         match self {
-            SoundId::Footstep => 6,
+            // Heard over and over (a smash for five kinds of prop): more to
+            // go round.
+            SoundId::Footstep | SoundId::WoodSmash => 6,
             SoundId::NoticeLord | SoundId::DeathLord | SoundId::PlayerDeath => 4,
             _ => 5,
         }
@@ -247,6 +263,9 @@ impl SoundId {
             SoundId::Parry => parry(d),
             SoundId::GuardBreak => guard_break(d),
             SoundId::LevelUp => level_up(d),
+            SoundId::WoodSmash => wood_smash(d),
+            SoundId::ClaySmash => clay_smash(d),
+            SoundId::WoodKnock => wood_knock(d),
         };
         finish(raw, self.level())
     }

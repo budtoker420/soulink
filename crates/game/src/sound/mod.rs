@@ -27,6 +27,7 @@ pub use library::SoundId;
 
 use crate::{
     combat::{Chest, EnemyKind, Event, ShotKind, Stroke},
+    decor::{PropKind, Stuff},
     items::WeaponKind,
     rng::Rng,
     world::Used,
@@ -195,19 +196,22 @@ pub fn trim_for(samples: &[f32]) -> f32 {
 
 /// Where each sound sits in the mix: dB above or below the middle tier.
 /// Lowest are the steady small sounds of moving about and handling
-/// things, then the whoosh of swings and the enemies' tells; hits, enemy
-/// voices, the player's pain and the bell of a new level are the middle (a
-/// long, sustained ring needs no more to stand out); the big moments (a lord,
-/// a brute dying, the guard broken, the player dying, a bolt bursting)
-/// are highest.
+/// things, then the whoosh of swings, a knock on wood that holds (short
+/// and solid, it needs no more to sit just under a smash) and the enemies'
+/// tells; hits, smashing a prop, enemy voices, the player's pain and the
+/// bell of a new level are the middle (a long, sustained ring needs no more
+/// to stand out); the big moments (a lord, a brute dying, the
+/// guard broken, the player dying, a bolt bursting) are highest.
 pub fn tier(id: SoundId) -> f32 {
     use SoundId::*;
     match id {
         Footstep => -11.0,
         PickUp | Deny | BowDraw | Fizzle => -6.0,
         SwingLight | SwingHeavy | Miss | Cast | BowRelease | BoltRelease | Thump => -4.0,
+        WoodKnock => -4.0,
         TellSkeleton | TellGhoul | TellHeavy | ArrowWall | Drink | Stairs | ChestOpen => -3.0,
         HitBone | HitFlesh | HitArmour | ArrowImpact | Block | Parry => 0.0,
+        WoodSmash | ClaySmash => 0.0,
         NoticeSkeleton | NoticeGhoul | NoticeBrute | DeathSkeleton | DeathGhoul => 0.0,
         PlayerHurt | SecretDoor | LevelUp => 0.0,
         NoticeLord | DeathBrute | DeathLord | GuardBreak | PlayerDeath | BoltBurst => 4.0,
@@ -254,7 +258,30 @@ fn hit_of(kind: EnemyKind) -> SoundId {
     }
 }
 
+/// The sound of a prop struck: smashed (`broken`) or knocked and still
+/// standing, where it stands. Wood tells its kinds apart by pitch and
+/// weight: a barrel lower and hollower, a chair lighter, a table or a
+/// bookshelf heavier still; a knock on clay is a lighter, higher tock.
+fn prop_cue(kind: PropKind, pos: Vec2, broken: bool) -> Cue {
+    let (rate, gain) = match kind {
+        PropKind::Barrel => (0.85, 1.0),
+        PropKind::Crate => (1.0, 0.95),
+        PropKind::Chair => (1.15, 0.75),
+        PropKind::Table => (0.82, 1.1),
+        PropKind::Shelf => (0.78, 1.15),
+        PropKind::Urn => (1.0, 1.0),
+    };
+    let cue = match (kind.stuff(), broken) {
+        (Stuff::Wood, true) => Cue::new(SoundId::WoodSmash).rate(rate),
+        (Stuff::Clay, true) => Cue::new(SoundId::ClaySmash).rate(rate),
+        (Stuff::Wood, false) => Cue::new(SoundId::WoodKnock).rate(rate),
+        (Stuff::Clay, false) => Cue::new(SoundId::WoodKnock).rate(1.2).gain(0.7),
+    };
+    cue.at(pos).gain(gain)
+}
+
 /// Blows heard in one go at most: a burst among a pack stays readable.
+/// Props struck by one blow are capped the same.
 const MAX_BLOWS: usize = 3;
 /// Seconds between the blows of one burst, so they land as several and do
 /// not pile their peaks onto one instant.
@@ -312,8 +339,12 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
     let mut out = Vec::new();
     // Blows wait for the swing or shot that dealt them, which says how.
     let mut struck: Vec<(EnemyKind, Vec2)> = Vec::new();
+    // Props wait the same way, and are heard after the bodies the blow
+    // struck.
+    let mut props: Vec<Cue> = Vec::new();
     let mut noticed: Vec<EnemyKind> = Vec::new();
     let blows = |struck: &mut Vec<(EnemyKind, Vec2)>, out: &mut Vec<Cue>, gain: f32, rate: f32| {
+        let heard = struck.len().min(MAX_BLOWS);
         for (k, (kind, pos)) in struck.drain(..).take(MAX_BLOWS).enumerate() {
             let g = if k == 0 { gain } else { gain * 0.5 };
             out.push(
@@ -323,6 +354,15 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
                     .rate(rate)
                     .delay(BLOW_SPREAD * k as f32),
             );
+        }
+        heard
+    };
+    // The props one blow struck, spread on after the `after` bodies it
+    // struck, the later ones softer.
+    let smashed = |props: &mut Vec<Cue>, out: &mut Vec<Cue>, after: usize| {
+        for (k, cue) in props.drain(..).take(MAX_BLOWS).enumerate() {
+            let cue = if k == 0 { cue } else { cue.gain(0.5) };
+            out.push(cue.delay(BLOW_SPREAD * (after + k) as f32));
         }
     };
     for (i, event) in events.iter().enumerate() {
@@ -338,7 +378,10 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
             Event::Finisher | Event::HeavySwing { .. } | Event::Evaded => {}
             Event::Struck { kind, pos } => struck.push((kind, pos)),
             Event::SwingHit { stroke, .. } => {
-                let first = struck.first().map(|s| s.1);
+                let first = struck
+                    .first()
+                    .map(|s| s.1)
+                    .or_else(|| props.first().and_then(|c| c.at));
                 let big = !matches!(stroke, Stroke::Light { .. });
                 // The thump under a blow is for weight: a heavy weapon, or
                 // a finisher or a heavy with any; a quick cut has none.
@@ -350,7 +393,8 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
                     (_, false) => (1.0, 1.0, 0.0),
                     (_, true) => (1.0, 0.9, 0.9),
                 };
-                blows(&mut struck, &mut out, gain, rate);
+                let after = blows(&mut struck, &mut out, gain, rate);
+                smashed(&mut props, &mut out, after);
                 if weight > 0.0 {
                     let thump = Cue::new(SoundId::Thump).gain(weight);
                     out.push(match first {
@@ -374,14 +418,23 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
                 pos,
             } => {
                 out.push(Cue::new(SoundId::ArrowImpact).at(pos));
-                blows(&mut struck, &mut out, 0.55, 1.1);
+                let after = blows(&mut struck, &mut out, 0.55, 1.1);
+                smashed(&mut props, &mut out, after);
             }
             Event::ShotSpent {
                 kind: ShotKind::Arrow,
                 pos,
             } => {
-                out.push(Cue::new(SoundId::ArrowWall).at(pos));
+                // Into wood or clay the shaft thunks home; only on bare
+                // stone does it clatter down.
+                let id = if props.is_empty() {
+                    SoundId::ArrowWall
+                } else {
+                    SoundId::ArrowImpact
+                };
+                out.push(Cue::new(id).at(pos));
                 struck.clear();
+                smashed(&mut props, &mut out, 0);
             }
             Event::ShotHit {
                 kind: ShotKind::Bolt,
@@ -395,7 +448,8 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
                     Hand::Wand => Cue::new(SoundId::BoltBurst).at(pos).gain(0.6).rate(1.15),
                     _ => Cue::new(SoundId::BoltBurst).at(pos),
                 });
-                blows(&mut struck, &mut out, 0.45, 1.0);
+                let after = blows(&mut struck, &mut out, 0.45, 1.0);
+                smashed(&mut props, &mut out, after);
             }
             Event::EnemyNoticed { kind, pos } => {
                 // One of each kind per tick: a room waking is one sound.
@@ -481,15 +535,13 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
             Event::Parried => out.push(Cue::new(SoundId::Parry)),
             Event::GuardBroken => out.push(Cue::new(SoundId::GuardBreak)),
             Event::OutOfStamina => out.push(Cue::new(SoundId::Deny).gain(0.6).rate(0.85)),
-            // Stand-ins until smashed wood and clay have sounds of their own.
-            Event::PropStruck { pos, .. } => {
-                out.push(Cue::new(SoundId::Thump).at(pos).gain(0.6).rate(1.2));
-            }
-            Event::PropBroken { pos, .. } => out.push(Cue::new(SoundId::Thump).at(pos)),
+            Event::PropStruck { kind, pos } => props.push(prop_cue(kind, pos, false)),
+            Event::PropBroken { kind, pos, .. } => props.push(prop_cue(kind, pos, true)),
         }
     }
     // Anything struck with nothing after it to say how: a plain blow.
-    blows(&mut struck, &mut out, 0.8, 1.0);
+    let after = blows(&mut struck, &mut out, 0.8, 1.0);
+    smashed(&mut props, &mut out, after);
     out
 }
 
@@ -882,8 +934,8 @@ impl Scene {
 /// it: the player walks in, a skeleton across the room notices them and is
 /// cut down; a ghoul to the left lunges, lands a blow and dies; a brute
 /// takes a great axe and a new level rings; an arrow and a bolt; then a
-/// dodge, a block, a parry,
-/// a heavy, and the guard beaten down.
+/// dodge, a block, a parry, a heavy, and the guard beaten down; and last
+/// the furniture: a table knocked and smashed, a barrel and an urn smashed.
 pub fn scene(bank: &Bank) -> Scene {
     let me = Listener {
         pos: Vec2::new(0.0, 0.0),
@@ -904,6 +956,17 @@ pub fn scene(bank: &Bank) -> Scene {
         stroke: Stroke::Light { step: 1 },
     };
     let swing = |hand| cues_for(&[Event::SwingStarted], hand);
+    let prop = |kind, pos, broken| {
+        if broken {
+            Event::PropBroken {
+                kind,
+                pos,
+                loot_seed: 0,
+            }
+        } else {
+            Event::PropStruck { kind, pos }
+        }
+    };
     let brute = ahead * 1.5;
     let script: Vec<(f32, &'static str, Vec<Cue>)> = vec![
         (0.0, "footstep", vec![Cue::new(SoundId::Footstep)]),
@@ -1107,11 +1170,49 @@ pub fn scene(bank: &Bank) -> Scene {
                 Hand::Light,
             ),
         ),
+        // The furniture: a table knocked, then smashed; a barrel to the
+        // left and an urn ahead smashed.
+        (19.6, "swing at the table", swing(Hand::Light)),
+        (
+            19.72,
+            "sword knocks the table",
+            cues_for(
+                &[prop(PropKind::Table, ahead, false), light(14.0)],
+                Hand::Light,
+            ),
+        ),
+        (20.2, "swing at the table", swing(Hand::Light)),
+        (
+            20.32,
+            "sword smashes the table",
+            cues_for(
+                &[prop(PropKind::Table, ahead, true), light(14.0)],
+                Hand::Light,
+            ),
+        ),
+        (21.1, "swing at a barrel", swing(Hand::Light)),
+        (
+            21.22,
+            "sword smashes a barrel",
+            cues_for(
+                &[prop(PropKind::Barrel, left, true), light(14.0)],
+                Hand::Light,
+            ),
+        ),
+        (21.9, "swing at an urn", swing(Hand::Light)),
+        (
+            22.02,
+            "sword smashes an urn",
+            cues_for(
+                &[prop(PropKind::Urn, ahead, true), light(14.0)],
+                Hand::Light,
+            ),
+        ),
     ];
     let mut mixer = Mixer::new(dsp::RATE);
     let mut dice = Rng::for_floor(1, 0, 0x5CE);
     let mut last: Vec<Option<usize>> = vec![None; SoundId::ALL.len()];
-    let total = 20.0;
+    let total = 23.0;
     let block = 480;
     let mut out = Vec::with_capacity(dsp::samples(total) * 2);
     let mut buf = vec![0.0f32; 2 * block];
@@ -1545,6 +1646,105 @@ mod tests {
         );
         assert_eq!(ids(&kill), [SoundId::DeathGhoul, SoundId::HitFlesh]);
         assert!(kill[0].delay > kill[1].delay);
+
+        // Props: smashed wood and clay, and a knock on wood that holds, all
+        // where the prop stands. A swing that lands only on props is no
+        // miss, and a heavy weapon's weight lands on the prop.
+        let q = Vec2::new(4.0, 5.0);
+        let swung = |prop: Event, hand| {
+            cues_for(
+                &[
+                    prop,
+                    Event::SwingHit {
+                        damage: 9.0,
+                        stroke: Stroke::Light { step: 1 },
+                    },
+                ],
+                hand,
+            )
+        };
+        let broken = |kind| Event::PropBroken {
+            kind,
+            pos: q,
+            loot_seed: 3,
+        };
+        let knocked = |kind| Event::PropStruck { kind, pos: q };
+        for kind in PropKind::ALL {
+            let smash = swung(broken(kind), Hand::Light);
+            let want = match kind.stuff() {
+                Stuff::Wood => SoundId::WoodSmash,
+                Stuff::Clay => SoundId::ClaySmash,
+            };
+            assert_eq!(ids(&smash), [want], "{kind:?}");
+            assert_eq!(smash[0].at, Some(q), "{kind:?}");
+            let knock = swung(knocked(kind), Hand::Light);
+            assert_eq!(ids(&knock), [SoundId::WoodKnock], "{kind:?}");
+            assert_eq!(knock[0].at, Some(q), "{kind:?}");
+            // A smash is louder than a knock on the same thing.
+            assert!(smash[0].gain > knock[0].gain, "{kind:?}");
+        }
+        // Wood tells its kinds apart: a barrel lower than a crate, a chair
+        // lighter and higher, a table and a bookshelf heavier.
+        let smash = |kind| swung(broken(kind), Hand::Light)[0];
+        let (barrel, crate_, chair) = (
+            smash(PropKind::Barrel),
+            smash(PropKind::Crate),
+            smash(PropKind::Chair),
+        );
+        let (table, shelf) = (smash(PropKind::Table), smash(PropKind::Shelf));
+        assert!(barrel.rate < crate_.rate && chair.rate > crate_.rate);
+        assert!(chair.gain < crate_.gain);
+        assert!(table.gain > crate_.gain && shelf.gain > crate_.gain);
+        assert!(table.rate < crate_.rate && shelf.rate < crate_.rate);
+        let heavy = swung(broken(PropKind::Barrel), Hand::Heavy);
+        assert_eq!(ids(&heavy), [SoundId::WoodSmash, SoundId::Thump]);
+        assert_eq!(heavy[1].at, Some(q));
+        // A body and a prop in one blow: the body first, the prop after it.
+        let both = cues_for(
+            &[
+                Event::Struck {
+                    kind: EnemyKind::Skeleton,
+                    pos: p,
+                },
+                broken(PropKind::Crate),
+                Event::SwingHit {
+                    damage: 9.0,
+                    stroke: Stroke::Light { step: 1 },
+                },
+            ],
+            Hand::Light,
+        );
+        assert_eq!(ids(&both), [SoundId::HitBone, SoundId::WoodSmash]);
+        assert!(both[1].delay > both[0].delay);
+        // A blast among a room of barrels is capped too.
+        let mut room = vec![broken(PropKind::Barrel); 6];
+        room.push(Event::ShotSpent {
+            kind: ShotKind::Bolt,
+            pos: q,
+        });
+        let blast = cues_for(&room, Hand::Staff);
+        assert_eq!(blast.len(), 1 + MAX_BLOWS);
+        assert!(blast[2].gain < blast[1].gain && blast[2].delay > blast[1].delay);
+        // An arrow into a prop thunks home rather than clattering on stone.
+        let shot = |events: &[Event]| ids(&cues_for(events, Hand::Bow));
+        let spent = Event::ShotSpent {
+            kind: ShotKind::Arrow,
+            pos: q,
+        };
+        assert_eq!(
+            shot(&[knocked(PropKind::Barrel), spent]),
+            [SoundId::ArrowImpact, SoundId::WoodKnock]
+        );
+        assert_eq!(
+            shot(&[broken(PropKind::Urn), spent]),
+            [SoundId::ArrowImpact, SoundId::ClaySmash]
+        );
+        assert_eq!(shot(&[spent]), [SoundId::ArrowWall]);
+        // With nothing after to say how, it is still heard.
+        assert_eq!(
+            ids(&cues_for(&[broken(PropKind::Urn)], Hand::Light)),
+            [SoundId::ClaySmash]
+        );
     }
 
     #[test]
@@ -1572,6 +1772,14 @@ mod tests {
             events.push(Event::ShotFired { kind });
             events.push(Event::ShotHit { kind, pos: p });
             events.push(Event::ShotSpent { kind, pos: p });
+        }
+        for kind in PropKind::ALL {
+            events.push(Event::PropStruck { kind, pos: p });
+            events.push(Event::PropBroken {
+                kind,
+                pos: p,
+                loot_seed: 0,
+            });
         }
         for kind in kinds {
             events.push(Event::Struck { kind, pos: p });
@@ -1786,6 +1994,52 @@ mod tests {
             step < swing - 3.0 && swing < hit - 2.0 && hit < kill - 1.0 && kill < big - 2.0,
             "{step} {swing} {hit} {kill} {big}"
         );
+        // Smashing a prop sits about where a blow on a body does, well over
+        // the swing; a knock on wood that holds sits between the two, and
+        // a touch under the smash of the same table.
+        for label in [
+            "sword smashes the table",
+            "sword smashes a barrel",
+            "sword smashes an urn",
+        ] {
+            let (peak, smash) = at(label);
+            assert!((smash - hit).abs() < 3.5, "{label}: {smash} against {hit}");
+            assert!(smash > swing + 3.0, "{label}: {smash} against {swing}");
+            assert!(peak > step_peak + 8.0, "{label}: peak {peak}");
+        }
+        let (_, knock) = at("sword knocks the table");
+        let (_, smash) = at("sword smashes the table");
+        assert!(knock > swing && knock < hit, "{knock} {swing} {hit}");
+        assert!(smash > knock + 1.5, "{smash} {knock}");
+    }
+
+    #[test]
+    fn a_smash_plays_louder_than_a_knock() {
+        // At the master, as heard from close by: the mean over the
+        // variants, so no one variant decides it.
+        let master = |id: SoundId| {
+            let n = id.variants();
+            (0..n)
+                .map(|v| {
+                    let clip = &bank().variants(id)[v];
+                    analysis::loudness(clip.samples())
+                        + analysis::db(bank().play_gain(id, v) * engine::audio::MASTER)
+                })
+                .sum::<f32>()
+                / n as f32
+        };
+        let knock = master(SoundId::WoodKnock);
+        for id in [SoundId::WoodSmash, SoundId::ClaySmash] {
+            assert!(master(id) > knock + 2.0, "{id:?}: {} {knock}", master(id));
+            // About where a blow on a body sits.
+            let hits = [SoundId::HitBone, SoundId::HitFlesh, SoundId::HitArmour];
+            let hit = hits.iter().map(|&h| master(h)).sum::<f32>() / 3.0;
+            assert!(
+                (master(id) - hit).abs() < 3.0,
+                "{id:?}: {} {hit}",
+                master(id)
+            );
+        }
     }
 
     #[test]
