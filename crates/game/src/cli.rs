@@ -7,7 +7,7 @@ use anyhow::{Context, Result, bail};
 pub const DEFAULT_SEED: u64 = 1;
 
 pub const USAGE: &str = "\
-usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--swing <0..1>] [--inventory] [--loot] [--class <name>] [--attack <seconds>]
+usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--swing <0..1>] [--inventory] [--loot] [--class <name>] [--attack <seconds>]
 
   --seed <u64>          run seed (default 1)
   --depth <n>           start this many floors down (default 1, the top)
@@ -29,6 +29,8 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
                         (skeleton, ghoul, brute, lord, chest, sword, ...;
                         skeleton-elite, ghoul-elite for elites); --yaw
                         then turns the model instead of the player
+  --pose <name>         with --model: picture a creature in a pose (stand, walk,
+                        stride, windup, strike, through, hurt, dying, dead)
   -h, --help            show this help";
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -41,6 +43,7 @@ pub struct Options {
     pub map: bool,
     pub reveal: bool,
     pub model: Option<String>,
+    pub pose: Option<String>,
     pub swing: Option<f32>,
     pub inventory: bool,
     pub loot: bool,
@@ -87,6 +90,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
             "--attack" => opts.attack = Some(parse_f32("--attack", &value("--attack")?)?),
             "--reveal" => opts.reveal = true,
             "--model" => opts.model = Some(value("--model")?),
+            "--pose" => opts.pose = Some(value("--pose")?),
             "--swing" => opts.swing = Some(parse_f32("--swing", &value("--swing")?)?),
             "-h" | "--help" => opts.help = true,
             other => bail!("unknown argument {other:?}"),

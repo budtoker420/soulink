@@ -4,6 +4,7 @@
 //! look can be checked without a window or a person at the keyboard.
 
 mod actors;
+mod anim;
 mod cli;
 mod collision;
 mod combat;
@@ -151,7 +152,22 @@ fn model_screenshot(name: &str, opts: &Options) -> Result<()> {
         .screenshot
         .as_ref()
         .context("--model needs --screenshot <file.png>")?;
-    let (mesh, frame) = preview::stage(model, elite, opts.yaw_degrees.unwrap_or(0.0));
+    let pose = match &opts.pose {
+        None => None,
+        Some(pose) => Some(
+            anim::kind_of(model)
+                .and_then(|kind| anim::named(kind, pose))
+                .with_context(|| {
+                    format!(
+                        "--pose: {pose:?} is not a pose of {} (creatures only; one of: {})",
+                        model.name(),
+                        anim::POSE_NAMES.join(", ")
+                    )
+                })?,
+        ),
+    };
+    let (mesh, frame) =
+        preview::stage(model, elite, opts.yaw_degrees.unwrap_or(0.0), pose.as_ref());
     let gpu = Gpu::new(Gpu::new_instance(), None)?;
     let mut renderer = Renderer::new(&gpu, offscreen::OFFSCREEN_FORMAT);
     renderer.set_texture_layers(&gpu, &textures::all());

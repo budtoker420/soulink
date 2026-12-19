@@ -7,6 +7,7 @@ use engine::{
 
 use crate::{
     actors,
+    anim::{self, Pose},
     models::{self, Model},
     player::EYE_HEIGHT,
     textures::layer,
@@ -23,8 +24,28 @@ fn glowing(model: Model) -> bool {
 
 /// What the stage shows for `model` (its elite version if `elite` and it
 /// has one). The chest is shown whole: `chest` with its lid shut,
-/// `chest-lid` with the lid thrown open.
-pub fn shown(model: Model, elite: bool) -> MeshData {
+/// `chest-lid` with the lid thrown open. A creature can be shown in a
+/// `pose` rather than as it was modelled.
+pub fn shown(model: Model, elite: bool, pose: Option<&Pose>) -> MeshData {
+    if let (Some(pose), Some(joints)) = (pose, models::joints(model))
+        && let Some(parts) = models::build_parts(model, elite)
+    {
+        let mut mesh = MeshData::default();
+        for (part, at) in parts.iter().zip(anim::part_transforms(&joints, pose)) {
+            let base = mesh.vertices.len() as u32;
+            mesh.vertices.extend(part.vertices.iter().map(|v| {
+                let mut v = *v;
+                v.position = at.transform_point3(Vec3::from(v.position)).to_array();
+                v.normal = at
+                    .transform_vector3(Vec3::from(v.normal))
+                    .normalize()
+                    .to_array();
+                v
+            }));
+            mesh.indices.extend(part.indices.iter().map(|i| i + base));
+        }
+        return mesh;
+    }
     let open = match model {
         Model::Chest => 0.0,
         Model::ChestLid => 1.0,
@@ -55,7 +76,12 @@ pub fn shown(model: Model, elite: bool) -> MeshData {
 /// The model (as [`shown`]) on a patch of floor in front of a wall, turned
 /// `spin_degrees` to its right, and a camera at the player's eye height
 /// facing its front: looking down at it, for loot lying on the floor.
-pub fn stage(model: Model, elite: bool, spin_degrees: f32) -> (MeshData, FrameParams) {
+pub fn stage(
+    model: Model,
+    elite: bool,
+    spin_degrees: f32,
+    pose: Option<&Pose>,
+) -> (MeshData, FrameParams) {
     let mut mesh = MeshData::default();
     // Glowing models are shown unlit (see below), so their set is darkened
     // to the dim stone they would be seen against.
@@ -132,7 +158,7 @@ pub fn stage(model: Model, elite: bool, spin_degrees: f32) -> (MeshData, FramePa
         Model::Flame => (0.5, true),
         _ => (1.8, false),
     };
-    let model_mesh = shown(model, elite);
+    let model_mesh = shown(model, elite, pose);
     let lift = if floating {
         let (low, high) = model_mesh
             .vertices
@@ -222,11 +248,14 @@ mod tests {
     #[test]
     fn stage_holds_the_set_and_the_model() {
         for m in Model::ALL {
-            let (mesh, frame) = stage(m, false, 30.0);
+            let (mesh, frame) = stage(m, false, 30.0, None);
             let set_quads = 16 + 4;
-            assert_eq!(mesh.quad_count(), set_quads + shown(m, false).quad_count());
+            assert_eq!(
+                mesh.quad_count(),
+                set_quads + shown(m, false, None).quad_count()
+            );
             if let Some(elite) = models::build_elite(m) {
-                let (mesh, _) = stage(m, true, 30.0);
+                let (mesh, _) = stage(m, true, 30.0, None);
                 assert_eq!(mesh.quad_count(), set_quads + elite.quad_count());
             }
             let n = mesh.vertices.len() as u32;
@@ -239,7 +268,7 @@ mod tests {
     #[test]
     fn loot_on_the_floor_is_in_view() {
         for m in Model::GROUND_ITEMS {
-            let (_, frame) = stage(m, false, 0.0);
+            let (_, frame) = stage(m, false, 0.0, None);
             let p = frame
                 .camera
                 .view_proj(16.0 / 9.0)
@@ -251,7 +280,7 @@ mod tests {
     #[test]
     fn the_chest_is_shown_whole_shut_or_open() {
         let height = |m| {
-            shown(m, false)
+            shown(m, false, None)
                 .vertices
                 .iter()
                 .map(|v| v.position[1])

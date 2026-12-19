@@ -1,6 +1,7 @@
 //! How the moving things are posed and drawn: enemies, chests, loot on the
-//! floor and the player's held sword. Everything is a rigid model, so life
-//! comes from moving, tilting and tinting the whole thing.
+//! floor and the player's held sword. Chests, loot and weapons are rigid
+//! models, so their life comes from moving, tilting and tinting the whole
+//! thing; creatures are jointed, and [`anim`] poses them.
 
 use std::f32::consts::{PI, TAU};
 
@@ -10,13 +11,11 @@ use engine::{
 };
 
 use crate::{
-    combat::{
-        Attack, Combat, DEATH_TIME, Enemy, EnemyKind, Fighter, HURT_TIME, Mind, Shot, ShotKind,
-        Swing,
-    },
+    anim::{self, HURT_TINT},
+    combat::{Attack, Combat, EnemyKind, Fighter, HURT_TIME, Shot, ShotKind, Swing},
     inventory_ui::rarity_color,
     items::{Consumable, Item, ItemId, ItemKind, OffHandKind, Rarity, Slot, WeaponKind},
-    models::{self, Model},
+    models::{self, Model, part},
 };
 
 /// Height above the floor at which shots fly: about hand height.
@@ -42,20 +41,22 @@ pub fn held_model(kind: WeaponKind) -> Model {
     }
 }
 
-/// How much bigger an elite stands than its ordinary kind.
-const ELITE_SCALE: f32 = 1.15;
-/// An elite is told apart by its size and the gear it wears (see
-/// [`models::build_elite`]), not by a recolour: this only darkens it a shade.
-const ELITE_TINT: Vec3 = Vec3::new(0.88, 0.86, 0.84);
-/// The flash of something that has just been hit.
-const HURT_TINT: Vec3 = Vec3::new(1.0, 0.3, 0.3);
+/// The enemy kinds, in the order their jointed meshes are kept.
+const KINDS: [EnemyKind; 4] = [
+    EnemyKind::Skeleton,
+    EnemyKind::Ghoul,
+    EnemyKind::Brute,
+    EnemyKind::Lord,
+];
 
 /// The uploaded mesh of every model.
 #[derive(Debug, Clone)]
 pub struct ModelSet {
     ids: [MeshId; Model::ALL.len()],
-    /// Each model's elite version, where its elites wear more.
-    elite_ids: [Option<MeshId>; Model::ALL.len()],
+    /// Each enemy kind's mesh cut into its [`part`]s, ordinary then elite,
+    /// in the order of [`KINDS`]. A part the kind lacks is invalid, and
+    /// drawing it draws nothing.
+    creatures: [[[MeshId; part::COUNT]; 2]; KINDS.len()],
 }
 
 impl ModelSet {
@@ -64,11 +65,31 @@ impl ModelSet {
         renderer.clear_dynamic_meshes();
         // Measure every model now, not on the first frame that shows loot.
         models::bounds(Model::Chest);
-        Self {
-            ids: Model::ALL.map(|m| renderer.add_mesh(gpu, &models::build(m))),
-            elite_ids: Model::ALL
-                .map(|m| models::build_elite(m).map(|mesh| renderer.add_mesh(gpu, &mesh))),
-        }
+        let mut upload = |mesh: &engine::MeshData| {
+            if mesh.indices.is_empty() {
+                MeshId::INVALID
+            } else {
+                renderer.add_mesh(gpu, mesh)
+            }
+        };
+        let ids = Model::ALL.map(|m| upload(&models::build(m)));
+        let creatures = KINDS.map(|kind| {
+            let model = anim::model_of(kind);
+            let mut cut = |elite: bool| {
+                models::build_parts(model, elite)
+                    .expect("every enemy kind is a posable model")
+                    .map(|mesh| upload(&mesh))
+            };
+            let plain = cut(false);
+            // Only some kinds have elites that wear more.
+            let elite = if models::build_elite(model).is_some() {
+                cut(true)
+            } else {
+                plain
+            };
+            [plain, elite]
+        });
+        Self { ids, creatures }
     }
 
     fn index(model: Model) -> usize {
@@ -82,21 +103,13 @@ impl ModelSet {
         self.ids[Self::index(model)]
     }
 
-    /// The mesh an elite of `model`'s kind is drawn with: its own if it has
-    /// one, else the ordinary model.
-    pub fn elite_id(&self, model: Model) -> MeshId {
-        let index = Self::index(model);
-        self.elite_ids[index].unwrap_or(self.ids[index])
-    }
-}
-
-/// The model an enemy kind wears.
-pub fn model_of(kind: EnemyKind) -> Model {
-    match kind {
-        EnemyKind::Skeleton => Model::Skeleton,
-        EnemyKind::Ghoul => Model::Ghoul,
-        EnemyKind::Brute => Model::Brute,
-        EnemyKind::Lord => Model::Lord,
+    /// The meshes of an enemy of `kind`, one for each [`part`].
+    pub fn creature(&self, kind: EnemyKind, elite: bool) -> &[MeshId; part::COUNT] {
+        let index = KINDS
+            .iter()
+            .position(|&k| k == kind)
+            .expect("every enemy kind is listed in KINDS");
+        &self.creatures[index][usize::from(elite)]
     }
 }
 
@@ -110,60 +123,6 @@ fn smooth(t: f32) -> f32 {
 pub fn standing(pos: Vec2, yaw: f32) -> Mat4 {
     // Models face -Z; a turn of -yaw about Y points that at (sin yaw, -cos yaw).
     Mat4::from_translation(Vec3::new(pos.x, 0.0, pos.y)) * Mat4::from_rotation_y(-yaw)
-}
-
-/// Where and how an enemy is drawn at `time`, `alpha` of the way from its
-/// previous tick to its latest. Returns its transform and tint.
-pub fn enemy_pose(enemy: &Enemy, alpha: f32, time: f32) -> (Mat4, Vec3) {
-    let pos = enemy.prev_pos.lerp(enemy.pos, alpha.clamp(0.0, 1.0));
-    let scale = if enemy.elite { ELITE_SCALE } else { 1.0 };
-    let mut tint = if enemy.elite { ELITE_TINT } else { Vec3::ONE };
-    // Each enemy keeps its own rhythm, so a pack does not bob in step.
-    let phase = pos.x * 1.7 + pos.y * 2.3;
-
-    // In its own frame: +X tilt leans back (it faces -Z), -Z is forward.
-    let lean;
-    let mut forward = 0.0;
-    let mut lift = 0.0;
-    let mut squash = 1.0;
-    match enemy.mind {
-        Mind::Idle => {
-            // Slow breathing sway.
-            lean = 0.03 * (time * 1.3 + phase).sin();
-        }
-        Mind::Chasing => {
-            let stride = time * enemy.stats.speed * 5.0 + phase;
-            lift = 0.03 * stride.sin().abs();
-            lean = -0.12 + 0.04 * stride.sin();
-        }
-        Mind::WindingUp { .. } => {
-            // Rear back as the blow builds: the warning the player reads.
-            let p = enemy.windup_progress().unwrap_or(0.0);
-            lean = 0.32 * smooth(p);
-            lift = 0.04 * smooth(p);
-        }
-        Mind::Recovering { t } => {
-            // Thrown forward by the blow, then drawn back up.
-            let p = (t / 0.3).clamp(0.0, 1.0);
-            lean = -0.38 * (1.0 - smooth(p));
-            forward = 0.16 * (1.0 - smooth(p));
-        }
-        Mind::Dying { t } => {
-            // Topples backwards, sinks and goes dark.
-            let p = (t / DEATH_TIME).clamp(0.0, 1.0);
-            lean = 1.45 * smooth(p);
-            squash = 1.0 - 0.5 * p * p;
-            tint *= 1.0 - 0.85 * p;
-        }
-    }
-    if enemy.hurt > 0.0 && enemy.is_alive() {
-        tint = tint.lerp(HURT_TINT, (enemy.hurt / HURT_TIME).clamp(0.0, 1.0));
-    }
-
-    let local = Mat4::from_translation(Vec3::new(0.0, lift, -forward))
-        * Mat4::from_rotation_x(lean)
-        * Mat4::from_scale(Vec3::new(scale, scale * squash, scale));
-    (standing(pos, enemy.yaw) * local, tint)
 }
 
 /// The held sword's transform in view space (camera at the origin looking
@@ -330,15 +289,12 @@ pub fn draw(
     time: f32,
     player_moving: bool,
 ) {
-    for enemy in &combat.enemies {
-        let (transform, tint) = enemy_pose(enemy, alpha, time);
-        let model = model_of(enemy.kind);
-        let mesh = if enemy.elite {
-            models.elite_id(model)
-        } else {
-            models.id(model)
-        };
-        scene.draw(mesh, transform, tint);
+    for (index, enemy) in combat.enemies.iter().enumerate() {
+        let (transforms, tint) = anim::enemy_parts(enemy, alpha, time, index);
+        let meshes = models.creature(enemy.kind, enemy.elite);
+        for (&mesh, transform) in meshes.iter().zip(transforms) {
+            scene.draw(mesh, transform, tint);
+        }
     }
     for chest in &combat.chests {
         draw_chest(scene, models, chest.pos, chest.yaw, chest.open_amount());
@@ -694,58 +650,6 @@ mod tests {
     }
 
     #[test]
-    fn enemies_stand_where_they_are_between_ticks() {
-        let mut e = Enemy::new(EnemyKind::Skeleton, false, 1, Vec2::new(2.0, 2.0));
-        e.prev_pos = Vec2::new(1.0, 2.0);
-        let (m, tint) = enemy_pose(&e, 0.5, 0.0);
-        let feet = at(m, Vec3::ZERO);
-        assert!((feet - Vec3::new(1.5, 0.0, 2.0)).length() < 0.05, "{feet}");
-        assert_eq!(tint, Vec3::ONE);
-        // Upright: the top of its head is above its feet.
-        let head = at(m, Vec3::Y);
-        let drift = head - feet;
-        assert!(head.y > 0.9 && Vec2::new(drift.x, drift.z).length() < 0.1);
-    }
-
-    #[test]
-    fn elites_are_bigger_and_tinted_and_hits_flash() {
-        let plain = Enemy::new(EnemyKind::Ghoul, false, 1, Vec2::ONE);
-        let elite = Enemy::new(EnemyKind::Ghoul, true, 1, Vec2::ONE);
-        let height = |e: &Enemy| {
-            let (m, _) = enemy_pose(e, 1.0, 0.0);
-            at(m, Vec3::Y).distance(at(m, Vec3::ZERO))
-        };
-        assert!(height(&elite) > height(&plain) * 1.1);
-        assert_eq!(enemy_pose(&elite, 1.0, 0.0).1, ELITE_TINT);
-
-        let mut hurt = plain.clone();
-        hurt.hurt = HURT_TIME;
-        assert_eq!(enemy_pose(&hurt, 1.0, 0.0).1, HURT_TINT);
-    }
-
-    #[test]
-    fn a_blow_rears_back_then_lunges_and_the_dead_fall() {
-        // Facing north (-Z): leaning back moves the head towards +Z.
-        let head_z = |mind: Mind| {
-            let mut e = Enemy::new(EnemyKind::Skeleton, false, 1, Vec2::new(5.0, 5.0));
-            e.mind = mind;
-            let (m, tint) = enemy_pose(&e, 1.0, 0.0);
-            (at(m, Vec3::Y), tint)
-        };
-        let windup = EnemyKind::Skeleton.base().windup;
-        let (reared, _) = head_z(Mind::WindingUp { t: windup });
-        assert!(reared.z > 5.2, "did not rear back: {reared}");
-        let (lunged, _) = head_z(Mind::Recovering { t: 0.0 });
-        assert!(lunged.z < 4.6, "did not lunge: {lunged}");
-        let (settled, _) = head_z(Mind::Recovering { t: 0.5 });
-        assert!((settled.z - 5.0).abs() < 0.01);
-
-        let (fallen, dark) = head_z(Mind::Dying { t: DEATH_TIME });
-        assert!(fallen.y < 0.3, "still standing: {fallen}");
-        assert!(dark.max_element() < 0.2);
-    }
-
-    #[test]
     fn the_sword_rests_low_on_the_right_and_cuts_across() {
         let grip = |swing| at(sword_pose(swing, 0.0, false), Vec3::ZERO);
         let tip = |swing| at(sword_pose(swing, 0.0, false), Vec3::Y * 0.5);
@@ -887,7 +791,7 @@ mod tests {
             EnemyKind::Brute,
             EnemyKind::Lord,
         ];
-        let mut seen: Vec<Model> = kinds.map(model_of).to_vec();
+        let mut seen: Vec<Model> = kinds.map(anim::model_of).to_vec();
         seen.dedup();
         assert_eq!(seen.len(), kinds.len());
     }
@@ -896,7 +800,7 @@ mod tests {
     fn no_models() -> ModelSet {
         ModelSet {
             ids: [MeshId::INVALID; Model::ALL.len()],
-            elite_ids: [None; Model::ALL.len()],
+            creatures: [[[MeshId::INVALID; part::COUNT]; 2]; KINDS.len()],
         }
     }
 
