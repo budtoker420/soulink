@@ -54,7 +54,7 @@ fn brute_throat(d: &mut Dice) -> Throat {
     Throat {
         formants: [
             (d.vary(500.0, 0.06), 110.0, 1.0),
-            (d.vary(880.0, 0.06), 130.0, 0.6),
+            (d.vary(880.0, 0.06), 130.0, 0.7),
             (d.vary(2050.0, 0.05), 220.0, 0.32),
             (d.vary(2850.0, 0.05), 320.0, 0.16),
         ],
@@ -71,9 +71,9 @@ fn lord_throat(d: &mut Dice) -> Throat {
     Throat {
         formants: [
             (d.vary(430.0, 0.05), 100.0, 1.0),
-            (d.vary(780.0, 0.05), 120.0, 0.55),
-            (d.vary(1850.0, 0.05), 200.0, 0.3),
-            (d.vary(2600.0, 0.05), 300.0, 0.15),
+            (d.vary(900.0, 0.05), 160.0, 0.7),
+            (d.vary(1900.0, 0.05), 200.0, 0.4),
+            (d.vary(2600.0, 0.05), 300.0, 0.2),
         ],
         open: d.range(0.55, 0.65),
         breath: d.range(0.5, 0.6),
@@ -252,7 +252,19 @@ fn tick(d: &mut Dice, freq: f32, t60: f32) -> Vec<f32> {
         })
         .collect();
     let hit = strike(d, 0.0012, 5000.0);
-    modal(&hit, &partials, t60 * 1.4 + 0.01)
+    let mut out = modal(&hit, &partials, t60 * 1.4 + 0.01);
+    // The dry rasp of the contact itself, a couple of milliseconds long.
+    let raw: Vec<f32> = pink(d, samples(0.012))
+        .iter()
+        .enumerate()
+        .map(|(i, x)| x * ad(time(i), 0.0003, 0.0025))
+        .collect();
+    let mut rasp = band4(&raw, 0.7 * freq, 6000.0);
+    normalize(&mut rasp, 0.5 * peak(&out));
+    for (o, r) in out.iter_mut().zip(rasp) {
+        *o += r;
+    }
+    out
 }
 
 /// Armour plate knocked dull: only its lowest modes, short, struck by
@@ -281,7 +293,8 @@ fn clank(d: &mut Dice, freq: f32, t60: f32, top: f32) -> Vec<f32> {
 fn slump(d: &mut Dice, f0: f32, f1: f32, tau: f32, soft: f32, give: f32) -> Vec<f32> {
     let f0 = d.vary(f0, 0.06);
     let f1 = d.vary(f1, 0.05);
-    let mut low = glide(tau * 4.0 + 0.05, f0, f1, tau * 0.6, |t| ad(t, 0.004, tau));
+    // Long enough for the decay to reach -60 dB, so it never stops short.
+    let mut low = glide(tau * 7.0 + 0.05, f0, f1, tau * 0.6, |t| ad(t, 0.004, tau));
     let raw = pink(d, low.len());
     let burst: Vec<f32> = raw
         .iter()
@@ -410,9 +423,9 @@ pub(super) fn notice_lord(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
     l.add(&inside, 0.1, 1.0);
     // The iron of it moving: a heavy step and the plate on it.
-    l.add(&slump(d, 75.0, 40.0, 0.12, 500.0, 0.6), 0.0, 0.45);
+    l.add(&slump(d, 75.0, 40.0, 0.1, 600.0, 0.8), 0.0, 0.4);
     let f = d.vary(150.0, 0.05);
-    l.add(&clank(d, f, 0.7, 2000.0), 0.0, 0.4);
+    l.add(&clank(d, f, 0.7, 2200.0), 0.0, 0.55);
     darken(&l, 4500.0)
 }
 
@@ -495,13 +508,20 @@ pub(super) fn death_skeleton(d: &mut Dice) -> Vec<f32> {
     let f = d.vary(280.0, 0.1);
     l.add(&knock(d, f, 0.09, 0.003, 2400.0), 0.03, 0.45);
     // The frame coming apart: dense at first, thinning as it settles.
-    for _ in 0..d.int(22, 30) {
+    for _ in 0..d.int(32, 42) {
         let u: f32 = d.range(0.0, 1.0);
         let at = 0.03 + 0.95 * u.powf(1.8);
         let f = d.range(700.0, 3200.0);
-        let t60 = d.range(0.025, 0.06);
+        let t60 = d.range(0.02, 0.05);
         let click = tick(d, f, t60);
         l.add(&click, at, d.range(0.25, 0.75) * (1.0 - 0.55 * at));
+    }
+    // Long bones landing on the stone among them.
+    for _ in 0..d.int(4, 6) {
+        let u: f32 = d.range(0.0, 1.0);
+        let at = 0.05 + 0.8 * u.powf(1.4);
+        let f = d.range(150.0, 320.0);
+        l.add(&knock(d, f, 0.05, 0.003, 1500.0), at, d.range(0.25, 0.45));
     }
     // The pelvis and the ribcage hitting the floor.
     let at = d.range(0.28, 0.38);
@@ -609,7 +629,7 @@ pub(super) fn death_lord(d: &mut Dice) -> Vec<f32> {
     l.add(&clank(d, f, 0.45, 1900.0), knees + 0.005, 0.4);
     // The whole weight of iron coming down.
     let body = knees + d.range(0.35, 0.45);
-    l.add(&slump(d, 75.0, 32.0, 0.22, 700.0, 0.8), body, 0.85);
+    l.add(&slump(d, 75.0, 34.0, 0.15, 800.0, 0.9), body, 0.85);
     let f = d.vary(130.0, 0.06);
     l.add(&clank(d, f, 0.6, 1800.0), body + 0.005, 0.5);
     let f = d.vary(310.0, 0.08);
