@@ -25,6 +25,8 @@ mod potions;
 mod preview;
 mod rng;
 mod run;
+mod settings;
+mod settings_ui;
 mod sound;
 mod textures;
 mod torches;
@@ -163,6 +165,9 @@ fn run(opts: &Options) -> Result<()> {
             }
             world.inventory_open = opts.inventory;
             world.map_open = opts.map_screen;
+            if opts.settings {
+                world.open_pause();
+            }
             let mut scene = engine::Scene::new();
             world.draw_scene(&mut scene, 1.0);
             let mut ui = engine::Ui::new(w, h);
@@ -176,7 +181,11 @@ fn run(opts: &Options) -> Result<()> {
             Ok(())
         }
         None => {
+            // Only a real game reads and writes the player's settings; the
+            // headless modes keep to the defaults.
+            world.prefs = settings::Prefs::user();
             world.sfx = sound::Sfx::open();
+            world.sfx.set_volume(world.prefs.values.volume_gain());
             engine::run(AppConfig::default(), world)
         }
     }

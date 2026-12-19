@@ -612,6 +612,8 @@ pub struct Sfx {
     last: Vec<Option<usize>>,
     /// Tiles left to walk before the next footstep.
     to_next_step: f32,
+    /// The volume is all the way down: nothing is played at all.
+    muted: bool,
 }
 
 impl Sfx {
@@ -635,9 +637,16 @@ impl Sfx {
         }
     }
 
+    /// Sets the master gain everything plays at (see
+    /// [`crate::settings::volume_gain`]). At 0 nothing plays at all.
+    pub fn set_volume(&mut self, gain: f32) {
+        self.muted = gain <= 0.0;
+        self.audio.set_master(gain.max(0.0));
+    }
+
     /// Whether anything can be heard.
     fn ready(&mut self) -> bool {
-        if !self.audio.is_live() {
+        if !self.audio.is_live() || self.muted {
             return false;
         }
         if let Some(rx) = &self.pending {

@@ -1060,18 +1060,22 @@ mod tests {
     }
 
     #[test]
-    fn escape_is_the_game_s_only_while_the_map_shows() {
-        use engine::Game;
+    fn escape_closes_the_map_before_it_pauses() {
         let mut world = calm(2);
-        assert!(!world.takes_escape(), "Escape lets go of the mouse");
         run_ticks(&mut world, &[MAP_KEY], 1);
-        assert!(world.takes_escape(), "Escape closes the map first");
         run_ticks(&mut world, &[KeyCode::Escape], 1);
-        assert!(!world.map_open && !world.takes_escape());
-        // The dead cannot shut the map, so Escape must not be kept from them.
+        assert!(
+            !world.map_open && !world.pause.open,
+            "Escape closes the map first"
+        );
+        run_ticks(&mut world, &[KeyCode::Escape], 1);
+        assert!(world.pause.open);
+        // The dead cannot shut the map, so Escape pauses for them.
+        let mut world = calm(2);
         run_ticks(&mut world, &[MAP_KEY], 1);
         world.phase = Phase::Dead { t: 0.0 };
-        assert!(world.map_open && !world.takes_escape());
+        run_ticks(&mut world, &[KeyCode::Escape], 1);
+        assert!(world.map_open && world.pause.open);
     }
 
     #[test]

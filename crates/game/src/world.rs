@@ -132,6 +132,11 @@ pub struct World {
     pub map_open: bool,
     /// The game's sound. Silent until opened; tests never open it.
     pub sfx: crate::sound::Sfx,
+    /// The player's settings, and where they are kept. In memory only
+    /// unless the game loads the player's own.
+    pub prefs: crate::settings::Prefs,
+    /// The pause screen. Nothing in the dungeon moves while it is up.
+    pub pause: crate::settings_ui::PauseMenu,
 }
 
 impl World {
@@ -177,6 +182,8 @@ impl World {
             explored,
             map_open: false,
             sfx: crate::sound::Sfx::default(),
+            prefs: crate::settings::Prefs::default(),
+            pause: crate::settings_ui::PauseMenu::default(),
         };
         world.apply_gear();
         world.combat.fighter.health = world.combat.fighter.max_health;
@@ -504,14 +511,28 @@ impl World {
         let time = self.time;
         let models = self.models.take();
         let sfx = std::mem::take(&mut self.sfx);
+        let prefs = std::mem::take(&mut self.prefs);
         *self = World::with_class(Run::at_depth(seed, 1), self.character.class);
         self.time = time;
         self.models = models;
         self.sfx = sfx;
+        self.prefs = prefs;
     }
 
     /// One simulation tick.
     pub fn tick(&mut self, input: &InputState, dt: f32) {
+        // The pause screen, while up, has the tick to itself. Escape puts it
+        // up, unless it is closing the inventory or the map.
+        if self.pause.open {
+            self.tick_pause(input, dt);
+            return;
+        }
+        if input.was_pressed(KeyCode::Escape) && !self.inventory_open && !self.map_showing() {
+            self.open_pause();
+            return;
+        }
+        let masked = self.pause.mask_click(input);
+        let input = masked.as_ref().unwrap_or(input);
         self.time += dt;
         self.events.clear();
         if self.phase == Phase::Playing {
@@ -773,6 +794,10 @@ impl World {
                 let again = "ENTER  BEGIN AGAIN";
                 ui.text_centered_spaced(cx, y + 150.0 * k, 2 * s, 4 * s, hud::TEXT, again);
             }
+        }
+
+        if self.pause.open {
+            self.pause.draw(ui, &self.prefs.values);
         }
     }
 
@@ -1108,10 +1133,8 @@ impl engine::Game for World {
     }
 
     fn look(&mut self, mouse_delta: Vec2) {
-        self.player.look(
-            mouse_delta.x * MOUSE_SENSITIVITY,
-            -mouse_delta.y * MOUSE_SENSITIVITY,
-        );
+        let k = MOUSE_SENSITIVITY * self.prefs.values.sensitivity;
+        self.player.look(mouse_delta.x * k, -mouse_delta.y * k);
     }
 
     fn update(&mut self, input: &InputState, dt: f32) {
@@ -1127,12 +1150,21 @@ impl engine::Game for World {
     }
 
     fn takes_escape(&self) -> bool {
-        // Escape closes the full map before it lets go of the mouse.
-        self.map_showing()
+        // Escape closes the inventory or the full map, else opens or closes
+        // the pause screen, which frees the mouse and has Quit.
+        true
     }
 
     fn wants_cursor(&self) -> bool {
-        self.inventory_open
+        self.inventory_open || self.pause.open
+    }
+
+    fn frame_cap(&self) -> engine::FrameCap {
+        self.prefs.values.fps
+    }
+
+    fn wants_quit(&self) -> bool {
+        self.pause.quit
     }
 
     fn scene(&self, scene: &mut Scene, alpha: f32) {

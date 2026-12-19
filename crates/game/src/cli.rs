@@ -7,7 +7,7 @@ use anyhow::{Context, Result, bail};
 pub const DEFAULT_SEED: u64 = 1;
 
 pub const USAGE: &str = "\
-usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--inventory] [--loot] [--class <name>] [--attack <seconds>] [--explored] [--map-screen] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--textures <file.png>] [--layer <name>]
+usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--inventory] [--loot] [--class <name>] [--attack <seconds>] [--explored] [--map-screen] [--settings] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--textures <file.png>] [--layer <name>]
 
   --seed <u64>          run seed (default 1)
   --depth <n>           start this many floors down (default 1, the top)
@@ -28,6 +28,9 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
   --explored            start with the floor already explored, so the map
                         is filled in
   --map-screen          with --screenshot: picture the full map open
+  --settings            with --screenshot: picture the pause screen and its
+                        settings open (at their defaults; the player's own
+                        settings file is never read or written headless)
   --swing <0..1>        with --screenshot: picture the sword this far through a swing
   --model <name>        with --screenshot: picture one model on a bare stage
                         (skeleton, ghoul, brute, lord, chest, sword, ...;
@@ -71,6 +74,7 @@ pub struct Options {
     pub attack: Option<f32>,
     pub explored: bool,
     pub map_screen: bool,
+    pub settings: bool,
     pub sounds: Option<PathBuf>,
     pub zoom: Option<f32>,
     pub aim: Option<f32>,
@@ -115,6 +119,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
             "--loot" => opts.loot = true,
             "--explored" => opts.explored = true,
             "--map-screen" => opts.map_screen = true,
+            "--settings" => opts.settings = true,
             "--class" => opts.class = Some(value("--class")?),
             "--attack" => opts.attack = Some(parse_f32("--attack", &value("--attack")?)?),
             "--reveal" => opts.reveal = true,
@@ -203,6 +208,8 @@ mod tests {
             "--map prints the floor as text"
         );
         assert!(USAGE.contains("\n  --explored ") && USAGE.contains("\n  --map-screen "));
+        assert!(p(&["--settings"]).unwrap().settings && !p(&[]).unwrap().settings);
+        assert!(USAGE.contains("\n  --settings ") && USAGE.contains("[--settings]"));
         assert_eq!(
             p(&["--sounds", "out/sfx"]).unwrap().sounds,
             Some(PathBuf::from("out/sfx"))

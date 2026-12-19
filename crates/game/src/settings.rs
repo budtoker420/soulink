@@ -1,0 +1,593 @@
+//! The player's settings: the frame rate cap, mouse sensitivity and the
+//! sound volume. Changed on the pause screen ([`crate::settings_ui`]) and
+//! kept between runs in a small text file of `key = value` lines:
+//!
+//! ```text
+//! fps_cap = vsync
+//! mouse_sensitivity = 1.00
+//! volume = 100
+//! ```
+//!
+//! The file lives in the user's config folder, found from the environment
+//! when the game starts ([`default_path`]). Reading it never fails: a
+//! missing or unreadable file is the defaults, unknown keys are ignored, a
+//! value out of range is clamped and one that makes no sense is the
+//! default. Writing it never stops the game either; a failure is reported
+//! on stderr and play goes on.
+
+use std::{
+    ffi::OsString,
+    io,
+    path::{Path, PathBuf},
+};
+
+use engine::FrameCap;
+
+/// The frame rate choices, in the order the screen steps through them.
+pub const FPS_CHOICES: [FrameCap; 9] = [
+    FrameCap::Vsync,
+    FrameCap::Fps(30),
+    FrameCap::Fps(60),
+    FrameCap::Fps(90),
+    FrameCap::Fps(120),
+    FrameCap::Fps(144),
+    FrameCap::Fps(165),
+    FrameCap::Fps(240),
+    FrameCap::Unlimited,
+];
+
+/// Mouse sensitivity, as a multiple of the game's own turn rate.
+pub const SENSITIVITY_MIN: f32 = 0.2;
+pub const SENSITIVITY_MAX: f32 = 3.0;
+/// The steps it moves in.
+pub const SENSITIVITY_STEP: f32 = 0.05;
+/// The most the volume goes up to, in percent.
+pub const VOLUME_MAX: u32 = 100;
+
+/// The folder and file name the settings are kept under.
+const APP_DIR: &str = "Dungeon Engine";
+const XDG_APP_DIR: &str = "dungeon-engine";
+const FILE_NAME: &str = "settings.cfg";
+
+const KEY_FPS: &str = "fps_cap";
+const KEY_SENSITIVITY: &str = "mouse_sensitivity";
+const KEY_VOLUME: &str = "volume";
+
+/// What the player has set.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Settings {
+    /// How fast frames are drawn: always one of [`FPS_CHOICES`].
+    pub fps: FrameCap,
+    /// Mouse look speed as a multiple of the default, [`SENSITIVITY_MIN`]
+    /// to [`SENSITIVITY_MAX`] in [`SENSITIVITY_STEP`]s.
+    pub sensitivity: f32,
+    /// Master volume in percent, 0 to [`VOLUME_MAX`].
+    pub volume: u32,
+}
+
+impl Default for Settings {
+    /// What the game did before it had settings: vsync, the turn rate it
+    /// was tuned at, full volume.
+    fn default() -> Self {
+        Self {
+            fps: FrameCap::Vsync,
+            sensitivity: 1.0,
+            volume: VOLUME_MAX,
+        }
+    }
+}
+
+impl Settings {
+    /// Where the frame cap stands in [`FPS_CHOICES`].
+    pub fn fps_index(&self) -> usize {
+        FPS_CHOICES.iter().position(|&c| c == self.fps).unwrap_or(0)
+    }
+
+    /// Moves the frame cap `by` places along [`FPS_CHOICES`], stopping at
+    /// the ends, or going round if `wrap`. True if it changed.
+    pub fn step_fps(&mut self, by: i32, wrap: bool) -> bool {
+        let n = FPS_CHOICES.len() as i32;
+        let i = self.fps_index() as i32 + by;
+        let i = if wrap {
+            i.rem_euclid(n)
+        } else {
+            i.clamp(0, n - 1)
+        };
+        let before = self.fps;
+        self.fps = FPS_CHOICES[i as usize];
+        self.fps != before
+    }
+
+    /// Sets the sensitivity to the step nearest `x`, kept in range. True if
+    /// it changed. Not-a-number leaves it alone.
+    pub fn set_sensitivity(&mut self, x: f32) -> bool {
+        if !x.is_finite() {
+            return false;
+        }
+        let before = self.sensitivity;
+        self.sensitivity = snap_sensitivity(x);
+        self.sensitivity != before
+    }
+
+    /// Moves the sensitivity `steps` steps. True if it changed.
+    pub fn step_sensitivity(&mut self, steps: i32) -> bool {
+        self.set_sensitivity(self.sensitivity + steps as f32 * SENSITIVITY_STEP)
+    }
+
+    /// Sets the volume to `percent`, kept in range. True if it changed.
+    pub fn set_volume(&mut self, percent: i64) -> bool {
+        let before = self.volume;
+        self.volume = percent.clamp(0, i64::from(VOLUME_MAX)) as u32;
+        self.volume != before
+    }
+
+    /// The master gain the volume gives (see [`volume_gain`]).
+    pub fn volume_gain(&self) -> f32 {
+        volume_gain(self.volume)
+    }
+
+    /// Reads settings from the text of a settings file. Anything missing or
+    /// wrong is the default (see the module docs); this never fails.
+    pub fn parse(text: &str) -> Self {
+        let mut s = Self::default();
+        for line in text.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
+            let value = value.trim();
+            match key.trim() {
+                KEY_FPS => s.fps = parse_fps(value).unwrap_or(s.fps),
+                KEY_SENSITIVITY => {
+                    if let Ok(x) = value.parse::<f32>() {
+                        s.set_sensitivity(x);
+                    }
+                }
+                KEY_VOLUME => {
+                    if let Ok(x) = value.parse::<f64>()
+                        && x.is_finite()
+                    {
+                        s.set_volume(x.round().clamp(-1.0, 1000.0) as i64);
+                    }
+                }
+                _ => {}
+            }
+        }
+        s
+    }
+
+    /// The settings as the text of a settings file.
+    pub fn to_text(self) -> String {
+        let fps = match self.fps {
+            FrameCap::Vsync => "vsync".to_string(),
+            FrameCap::Unlimited => "unlimited".to_string(),
+            FrameCap::Fps(n) => n.to_string(),
+        };
+        format!(
+            "# Dungeon Engine settings. fps_cap is vsync, unlimited or a number\n\
+             # of frames a second; mouse_sensitivity is a multiple of the\n\
+             # default ({SENSITIVITY_MIN:.1} to {SENSITIVITY_MAX:.1}); volume is a percentage.\n\
+             {KEY_FPS} = {fps}\n\
+             {KEY_SENSITIVITY} = {:.2}\n\
+             {KEY_VOLUME} = {}\n",
+            self.sensitivity, self.volume
+        )
+    }
+}
+
+/// `x` kept in range and on a step.
+fn snap_sensitivity(x: f32) -> f32 {
+    let x = x.clamp(SENSITIVITY_MIN, SENSITIVITY_MAX);
+    // Round on whole hundredths so the steps come out exact in the file.
+    let hundredths = (x / SENSITIVITY_STEP).round() * (SENSITIVITY_STEP * 100.0);
+    (hundredths.round() / 100.0).clamp(SENSITIVITY_MIN, SENSITIVITY_MAX)
+}
+
+/// A frame cap from the file: `vsync`, `unlimited`, or a number, taken to
+/// the nearest choice there is. `None` if it is none of those.
+fn parse_fps(value: &str) -> Option<FrameCap> {
+    match value.to_ascii_lowercase().as_str() {
+        "vsync" => return Some(FrameCap::Vsync),
+        "unlimited" => return Some(FrameCap::Unlimited),
+        _ => {}
+    }
+    let n: f64 = value.parse().ok().filter(|n: &f64| n.is_finite())?;
+    FPS_CHOICES
+        .iter()
+        .filter_map(|&c| match c {
+            FrameCap::Fps(m) => Some((c, (f64::from(m) - n).abs())),
+            _ => None,
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(c, _)| c)
+}
+
+/// The gain for `percent` volume: 1 at 100%, exactly 0 at 0%, and between
+/// them loudness (not raw gain) in proportion to the setting. Heard
+/// loudness goes roughly as gain to the power 0.6 (it doubles every 10 dB),
+/// so the gain is the setting to the power 1 / 0.6: half way is 10 dB down,
+/// a quarter 20 dB.
+pub fn volume_gain(percent: u32) -> f32 {
+    if percent == 0 {
+        return 0.0;
+    }
+    let x = (percent.min(VOLUME_MAX) as f32) / VOLUME_MAX as f32;
+    x.powf(1.0 / 0.6)
+}
+
+/// Where the settings file goes for this user: their config folder as the
+/// environment gives it (`%APPDATA%\Dungeon Engine` on Windows,
+/// `$XDG_CONFIG_HOME/dungeon-engine` or `~/.config/dungeon-engine`
+/// elsewhere), or beside the game's executable if there is none.
+pub fn default_path() -> Option<PathBuf> {
+    config_path(cfg!(windows), |key| std::env::var_os(key)).or_else(|| {
+        std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(|dir| dir.join(FILE_NAME)))
+    })
+}
+
+/// The settings file under the config folder `env` points to, if any.
+/// Only absolute folders count: a relative one would land wherever the game
+/// happened to be started from.
+fn config_path(windows: bool, env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    let var = |key: &str| {
+        env(key)
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute() && !p.as_os_str().is_empty())
+    };
+    if windows {
+        return var("APPDATA").map(|dir| dir.join(APP_DIR).join(FILE_NAME));
+    }
+    var("XDG_CONFIG_HOME")
+        .or_else(|| var("HOME").map(|home| home.join(".config")))
+        .map(|dir| dir.join(XDG_APP_DIR).join(FILE_NAME))
+}
+
+/// Reads the settings at `path`. Any trouble at all gives the defaults.
+pub fn load(path: &Path) -> Settings {
+    match std::fs::read(path) {
+        Ok(bytes) => Settings::parse(&String::from_utf8_lossy(&bytes)),
+        Err(_) => Settings::default(),
+    }
+}
+
+/// Writes `settings` to `path`, making its folder if need be. Written to a
+/// scratch file beside it and then moved over it, so a crash part way
+/// through never leaves half a file.
+pub fn save(path: &Path, settings: &Settings) -> io::Result<()> {
+    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut scratch = path.as_os_str().to_owned();
+    scratch.push(".tmp");
+    let scratch = PathBuf::from(scratch);
+    std::fs::write(&scratch, settings.to_text())?;
+    std::fs::rename(&scratch, path).inspect_err(|_| {
+        let _ = std::fs::remove_file(&scratch);
+    })
+}
+
+/// The settings the running game holds, and where (if anywhere) to keep
+/// them. The default keeps them in memory only: what tests and the headless
+/// modes get, so they never read or write the player's file.
+#[derive(Debug, Clone, Default)]
+pub struct Prefs {
+    pub values: Settings,
+    path: Option<PathBuf>,
+    /// Changed since last written.
+    dirty: bool,
+}
+
+impl Prefs {
+    /// The settings kept in the file at `path`, read now.
+    pub fn at(path: PathBuf) -> Self {
+        Self {
+            values: load(&path),
+            path: Some(path),
+            dirty: false,
+        }
+    }
+
+    /// The player's own settings, from [`default_path`].
+    pub fn user() -> Self {
+        default_path().map_or_else(Self::default, Self::at)
+    }
+
+    /// Notes that the values changed and want writing.
+    pub fn touch(&mut self) {
+        self.dirty = true;
+    }
+
+    /// Whether there are changes not yet written.
+    #[cfg(test)]
+    pub fn is_dirty(&self) -> bool {
+        self.dirty
+    }
+
+    /// Writes the file if anything changed since it was last written. A
+    /// failure is reported and not retried until the next change.
+    pub fn save_if_changed(&mut self) {
+        if !std::mem::take(&mut self.dirty) {
+            return;
+        }
+        if let Some(path) = &self.path
+            && let Err(e) = save(path, &self.values)
+        {
+            eprintln!("could not save the settings: {e}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A fresh folder under the system's temp folder for one test.
+    fn scratch_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "dungeon-engine-settings-test-{name}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn the_defaults_are_how_the_game_was_before() {
+        let s = Settings::default();
+        assert_eq!(s.fps, FrameCap::Vsync);
+        assert_eq!(s.sensitivity, 1.0);
+        assert_eq!(s.volume, 100);
+        assert_eq!(s.volume_gain(), 1.0);
+        assert_eq!(Settings::parse(""), s);
+    }
+
+    #[test]
+    fn text_round_trips() {
+        let mut cases = vec![Settings::default()];
+        for (i, &fps) in FPS_CHOICES.iter().enumerate() {
+            cases.push(Settings {
+                fps,
+                sensitivity: snap_sensitivity(0.2 + 0.35 * i as f32),
+                volume: (i as u32 * 13) % 101,
+            });
+        }
+        cases.push(Settings {
+            fps: FrameCap::Fps(144),
+            sensitivity: SENSITIVITY_MIN,
+            volume: 0,
+        });
+        for s in cases {
+            let text = s.to_text();
+            assert_eq!(Settings::parse(&text), s, "{text}");
+        }
+        let text = Settings {
+            fps: FrameCap::Fps(165),
+            sensitivity: 1.25,
+            volume: 40,
+        }
+        .to_text();
+        assert!(text.contains("\nfps_cap = 165\n"), "{text}");
+        assert!(text.contains("\nmouse_sensitivity = 1.25\n"), "{text}");
+        assert!(text.ends_with("\nvolume = 40\n"), "{text}");
+    }
+
+    #[test]
+    fn the_file_is_read_forgivingly() {
+        let s = Settings::parse(
+            "  # a comment\n\
+             \n\
+             nonsense line\n\
+             colour = mauve\n\
+             FPS_CAP = 60\n\
+             fps_cap=Unlimited\r\n\
+             \tmouse_sensitivity   =   2.5   \n\
+             volume = 35.4\n",
+        );
+        assert_eq!(s.fps, FrameCap::Unlimited, "keys are exact, values not");
+        assert_eq!(s.sensitivity, 2.5);
+        assert_eq!(s.volume, 35);
+        // Out of range clamps; nonsense keeps the default.
+        let s = Settings::parse("mouse_sensitivity = 50\nvolume = 250\nfps_cap = 1000");
+        assert_eq!(
+            (s.fps, s.sensitivity, s.volume),
+            (FrameCap::Fps(240), 3.0, 100)
+        );
+        let s = Settings::parse("mouse_sensitivity = -1\nvolume = -20\nfps_cap = 0");
+        assert_eq!(
+            (s.fps, s.sensitivity, s.volume),
+            (FrameCap::Fps(30), 0.2, 0)
+        );
+        let s =
+            Settings::parse("mouse_sensitivity = NaN\nvolume = inf\nfps_cap = fast\nvolume\n= 3\n");
+        assert_eq!(s, Settings::default());
+        // A number between the choices goes to the nearest.
+        assert_eq!(Settings::parse("fps_cap = 75").fps, FrameCap::Fps(60));
+        assert_eq!(Settings::parse("fps_cap = 150").fps, FrameCap::Fps(144));
+        // Off-step sensitivities land on a step; the last of a key wins.
+        let s = Settings::parse("mouse_sensitivity = 1.234\nvolume = 10\nvolume = 20");
+        assert_eq!((s.sensitivity, s.volume), (1.25, 20));
+        // Garbage bytes are no trouble either.
+        assert_eq!(Settings::parse("\u{0}\u{fffd}=\u{7f}"), Settings::default());
+    }
+
+    #[test]
+    fn values_are_clamped_and_stepped() {
+        let mut s = Settings::default();
+        assert!(!s.step_fps(-1, false), "already at the start");
+        assert!(s.step_fps(-1, true));
+        assert_eq!(s.fps, FrameCap::Unlimited);
+        assert!(!s.step_fps(1, false));
+        assert!(s.step_fps(1, true));
+        assert_eq!(s.fps, FrameCap::Vsync);
+        assert!(s.step_fps(2, false));
+        assert_eq!(s.fps, FrameCap::Fps(60));
+        // A cap not on the list counts as the first.
+        s.fps = FrameCap::Fps(75);
+        assert_eq!(s.fps_index(), 0);
+
+        assert!(s.step_sensitivity(1));
+        assert_eq!(s.sensitivity, 1.05);
+        assert!(s.step_sensitivity(-3));
+        assert_eq!(s.sensitivity, 0.9);
+        assert!(s.set_sensitivity(100.0));
+        assert_eq!(s.sensitivity, SENSITIVITY_MAX);
+        assert!(!s.step_sensitivity(1));
+        assert!(!s.set_sensitivity(f32::NAN));
+        s.set_sensitivity(0.0);
+        assert_eq!(s.sensitivity, SENSITIVITY_MIN);
+        // Many steps up and down come back exactly.
+        for _ in 0..30 {
+            s.step_sensitivity(1);
+        }
+        for _ in 0..30 {
+            s.step_sensitivity(-1);
+        }
+        assert_eq!(s.sensitivity, SENSITIVITY_MIN);
+
+        assert!(s.set_volume(-5));
+        assert_eq!(s.volume, 0);
+        assert!(!s.set_volume(0));
+        assert!(s.set_volume(500));
+        assert_eq!(s.volume, 100);
+    }
+
+    #[test]
+    fn the_volume_taper_is_even_to_the_ear() {
+        assert_eq!(volume_gain(0), 0.0, "0% is silence");
+        assert_eq!(volume_gain(100), 1.0);
+        assert_eq!(volume_gain(1000), 1.0);
+        let mut last = 0.0;
+        for p in 1..=100 {
+            let g = volume_gain(p);
+            assert!(g > last, "{p}%");
+            last = g;
+        }
+        let db = |p| 20.0 * volume_gain(p).log10();
+        // Half way sounds half as loud: about 10 dB down, not 6.
+        assert!((db(50) + 10.0).abs() < 0.5, "{}", db(50));
+        assert!((db(25) + 20.0).abs() < 0.5, "{}", db(25));
+        // The lowest step is quiet but there.
+        assert!(db(1) < -50.0 && db(1) > -80.0, "{}", db(1));
+    }
+
+    #[test]
+    fn the_config_folder_comes_from_the_environment() {
+        // Any absolute folder will do; the temp folder is one on every system.
+        let base = std::env::temp_dir();
+        let env = |pairs: Vec<(&'static str, OsString)>| {
+            move |key: &str| {
+                pairs
+                    .iter()
+                    .find(|(k, _)| *k == key)
+                    .map(|(_, v)| v.clone())
+            }
+        };
+        let abs = |sub: &str| base.join(sub).into_os_string();
+        let p = config_path(true, env(vec![("APPDATA", abs("roaming"))]));
+        assert_eq!(
+            p,
+            Some(
+                base.join("roaming")
+                    .join("Dungeon Engine")
+                    .join("settings.cfg")
+            )
+        );
+        let p = config_path(
+            false,
+            env(vec![("XDG_CONFIG_HOME", abs("cfg")), ("HOME", abs("home"))]),
+        );
+        assert_eq!(
+            p,
+            Some(base.join("cfg").join("dungeon-engine").join("settings.cfg"))
+        );
+        let home = base.join("home").join(".config").join("dungeon-engine");
+        let p = config_path(false, env(vec![("HOME", abs("home"))]));
+        assert_eq!(p, Some(home.join("settings.cfg")));
+        // A relative XDG folder is ignored.
+        let p = config_path(
+            false,
+            env(vec![
+                ("XDG_CONFIG_HOME", "rel".into()),
+                ("HOME", abs("home")),
+            ]),
+        );
+        assert_eq!(p, Some(home.join("settings.cfg")));
+        // Nothing set, or only relative or empty paths: no folder.
+        for windows in [true, false] {
+            assert_eq!(config_path(windows, env(vec![])), None);
+            let junk = vec![
+                ("APPDATA", OsString::from("rel")),
+                ("XDG_CONFIG_HOME", "rel".into()),
+                ("HOME", "".into()),
+            ];
+            assert_eq!(config_path(windows, env(junk)), None);
+        }
+    }
+
+    #[test]
+    fn saving_and_loading_a_file() {
+        let dir = scratch_dir("file");
+        let path = dir.join("nested").join("settings.cfg");
+        // Nothing there yet: the defaults.
+        assert_eq!(load(&path), Settings::default());
+        let s = Settings {
+            fps: FrameCap::Fps(120),
+            sensitivity: 0.75,
+            volume: 64,
+        };
+        save(&path, &s).unwrap();
+        assert_eq!(load(&path), s);
+        // Saving again replaces it, and leaves no scratch file behind.
+        let s2 = Settings { volume: 3, ..s };
+        save(&path, &s2).unwrap();
+        assert_eq!(load(&path), s2);
+        let names: Vec<_> = std::fs::read_dir(path.parent().unwrap())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(names, [OsString::from("settings.cfg")]);
+        // Something that is not a settings file at all reads as defaults.
+        std::fs::write(&path, [0xffu8, 0xfe, 0x00, 0x80]).unwrap();
+        assert_eq!(load(&path), Settings::default());
+        // A folder where the file should be: reading gives defaults and
+        // writing fails without a panic.
+        let blocked = dir.join("blocked");
+        std::fs::create_dir_all(&blocked).unwrap();
+        assert_eq!(load(&blocked), Settings::default());
+        assert!(save(&blocked, &s).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn prefs_write_only_when_changed_and_only_with_a_file() {
+        let dir = scratch_dir("prefs");
+        let path = dir.join("settings.cfg");
+        let mut prefs = Prefs::at(path.clone());
+        assert_eq!(prefs.values, Settings::default());
+        prefs.save_if_changed();
+        assert!(!path.exists(), "nothing changed, nothing written");
+        prefs.values.set_volume(30);
+        prefs.touch();
+        assert!(prefs.is_dirty());
+        prefs.save_if_changed();
+        assert!(!prefs.is_dirty());
+        assert_eq!(Prefs::at(path.clone()).values.volume, 30);
+        // In-memory prefs never write anywhere.
+        let mut mem = Prefs::default();
+        mem.values.set_volume(5);
+        mem.touch();
+        mem.save_if_changed();
+        assert!(!mem.is_dirty());
+        // A failed write is not retried every tick.
+        let mut bad = Prefs::at(dir.clone());
+        bad.touch();
+        bad.save_if_changed();
+        assert!(!bad.is_dirty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

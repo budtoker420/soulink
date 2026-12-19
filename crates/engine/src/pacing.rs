@@ -230,7 +230,10 @@ mod tests {
         p.set_cap(FrameCap::Fps(144));
         assert_eq!(p.deadline(), None, "the next frame is not held back");
         p.frame_started(t0);
-        assert_eq!(p.deadline(), Some(t0 + FrameCap::Fps(144).interval().unwrap()));
+        assert_eq!(
+            p.deadline(),
+            Some(t0 + FrameCap::Fps(144).interval().unwrap())
+        );
         p.set_cap(FrameCap::Vsync);
         assert_eq!(p.deadline(), None);
         p.frame_started(t0);

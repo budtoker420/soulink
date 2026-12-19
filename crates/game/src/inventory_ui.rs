@@ -46,25 +46,25 @@ const GAP: f32 = 6.0;
 // tarnished bronze, bone text, a blood-red accent. Item rarity is the only
 // strong colour. No pure black or white.
 /// The gaps between the panel's boards.
-const SOOT: Color = Color::rgb8(18, 15, 12);
+pub(crate) const SOOT: Color = Color::rgb8(18, 15, 12);
 /// Leather plates behind every group of things, and their lit top edge.
-const LEATHER: Color = Color::rgb8(35, 28, 22);
-const LEATHER_EDGE: Color = Color::rgb8(60, 48, 36);
+pub(crate) const LEATHER: Color = Color::rgb8(35, 28, 22);
+pub(crate) const LEATHER_EDGE: Color = Color::rgb8(60, 48, 36);
 /// Sunken item cells, and their rim.
 const CELL_BG: Color = Color::rgb8(22, 18, 14);
-const CELL_SHADE: Color = Color::rgb8(12, 10, 8);
+pub(crate) const CELL_SHADE: Color = Color::rgb8(12, 10, 8);
 const CELL_EDGE: Color = Color::rgb8(72, 58, 42);
 /// Tarnished bronze trim.
-const BRONZE: Color = Color::rgb8(116, 94, 60);
-const BRONZE_DK: Color = Color::rgb8(70, 56, 38);
+pub(crate) const BRONZE: Color = Color::rgb8(116, 94, 60);
+pub(crate) const BRONZE_DK: Color = Color::rgb8(70, 56, 38);
 /// Old brass: headings, accents, the trainable perks.
-const GOLD: Color = Color::rgb8(176, 146, 90);
+pub(crate) const GOLD: Color = Color::rgb8(176, 146, 90);
 /// The selection frame: the brightest brass on the screen, so it is found.
-const SELECT: Color = Color::rgb8(206, 174, 108);
-const BONE: Color = Color::rgb8(200, 188, 152);
-const DIM_TEXT: Color = Color::rgb8(146, 132, 106);
-const FAINT: Color = Color::rgb8(92, 80, 62);
-const BLOOD: Color = Color::rgb8(122, 26, 20);
+pub(crate) const SELECT: Color = Color::rgb8(206, 174, 108);
+pub(crate) const BONE: Color = Color::rgb8(200, 188, 152);
+pub(crate) const DIM_TEXT: Color = Color::rgb8(146, 132, 106);
+pub(crate) const FAINT: Color = Color::rgb8(92, 80, 62);
+pub(crate) const BLOOD: Color = Color::rgb8(122, 26, 20);
 const BLOOD_BRIGHT: Color = Color::rgb8(184, 62, 44);
 /// Bonuses and penalties: a mossy green and a dull red.
 const GOOD: Color = Color::rgb8(128, 166, 92);
@@ -762,7 +762,7 @@ fn runs_width(scale: u32, gap: f32, runs: &[(String, Color)]) -> f32 {
 }
 
 /// Small L-shaped brackets on the four corners of `r`.
-fn corner_ticks(ui: &mut Ui, r: Rect, len: f32, thick: f32, color: Color) {
+pub(crate) fn corner_ticks(ui: &mut Ui, r: Rect, len: f32, thick: f32, color: Color) {
     let (x0, y0, x1, y1) = (r.x, r.y, r.right(), r.bottom());
     // Top-left, top-right, bottom-left, bottom-right.
     ui.rect(x0, y0, len, thick, color);
@@ -777,7 +777,11 @@ fn corner_ticks(ui: &mut Ui, r: Rect, len: f32, thick: f32, color: Color) {
 
 /// A dark leather plate with a thin tarnished-bronze trim and corner rivets.
 fn plate(ui: &mut Ui, l: &Layout, r: Rect) {
-    let k = l.k();
+    leather_plate(ui, r, l.k());
+}
+
+/// [`plate`] at pixel scale `k`, for other screens.
+pub(crate) fn leather_plate(ui: &mut Ui, r: Rect, k: f32) {
     ui.rect(r.x, r.y, r.w, r.h, LEATHER);
     ui.rect_outline(r.x, r.y, r.w, r.h, k, BRONZE_DK);
     ui.rect(r.x + k, r.y + k, r.w - 2.0 * k, k, LEATHER_EDGE);
@@ -804,7 +808,17 @@ fn hash(a: u32, b: u32) -> u32 {
 /// The backing panel: dark, aged boards in a worked-iron frame.
 fn draw_panel(ui: &mut Ui, l: &Layout) {
     let k = l.k();
-    let p = l.panel;
+    board_panel(ui, l.panel, k);
+    // Dividers between the halves and above the bottom row.
+    let div = l.d(632.0, 28.0, 2.0, 562.0);
+    ui.rect(div.x, div.y, div.w, div.h, BRONZE_DK);
+    let bottom = l.d(32.0, 604.0, 1216.0, 1.0);
+    ui.rect(bottom.x, bottom.y, bottom.w, bottom.h, BRONZE_DK);
+}
+
+/// Dark, aged boards in a worked-iron frame filling `p`, at pixel scale
+/// `k`: the backing of this screen and of others like it.
+pub(crate) fn board_panel(ui: &mut Ui, p: Rect, k: f32) {
     let shadow = p.inset(-6.0 * k);
     ui.rect(shadow.x, shadow.y, shadow.w, shadow.h, SOOT.with_alpha(0.6));
     ui.rect(p.x, p.y, p.w, p.h, SOOT);
@@ -862,11 +876,6 @@ fn draw_panel(ui: &mut Ui, l: &Layout) {
         ui.rect(x + 3.0 * k, y + 3.0 * k, 4.0 * k, 4.0 * k, BRONZE);
         ui.rect(x + 3.0 * k, y + 3.0 * k, 2.0 * k, 2.0 * k, GOLD);
     }
-    // Dividers between the halves and above the bottom row.
-    let div = l.d(632.0, 28.0, 2.0, 562.0);
-    ui.rect(div.x, div.y, div.w, div.h, BRONZE_DK);
-    let bottom = l.d(32.0, 604.0, 1216.0, 1.0);
-    ui.rect(bottom.x, bottom.y, bottom.w, bottom.h, BRONZE_DK);
 }
 
 /// Portrait with the class emblem; the name, level and class; the trait.
