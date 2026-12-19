@@ -19,7 +19,13 @@ use crate::{
 fn glowing(model: Model) -> bool {
     matches!(
         model,
-        Model::Bolt | Model::Flame | Model::Glint | Model::Gem | Model::FocusEyes
+        Model::Bolt
+            | Model::Flame
+            | Model::Glint
+            | Model::Gem
+            | Model::FocusEyes
+            | Model::PortalVeil
+            | Model::Embers
     )
 }
 
@@ -176,6 +182,8 @@ pub fn stage(
         // A torch is seen on a wall, a little above the eyes.
         Model::Sconce => (0.9, false),
         Model::Flame => (0.5, true),
+        Model::Embers => (0.8, false),
+        Model::Portal | Model::PortalVeil | Model::Stall => (2.2, false),
         _ => (1.8, false),
     };
     let model_mesh = shown(model, elite, pose, wield);

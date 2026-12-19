@@ -25,21 +25,29 @@ use crate::textures::{Rect, layer};
 
 mod brute;
 mod clutter;
+mod fixtures;
 mod furniture;
 mod ghoul;
 mod kit;
 mod loot;
 mod lord;
+mod portal;
 mod props;
 mod skeleton;
 #[cfg(test)]
 mod tests;
+mod townsfolk;
 mod weapons;
 
+pub use self::fixtures::BRAZIER_FIRE;
+pub use self::portal::PORTAL_CENTRE;
+#[cfg(test)]
+pub use self::portal::VEIL_RADIUS;
 pub use self::props::{CHEST_HINGE, SCONCE_FLAME_BASE};
+pub use self::townsfolk::{TOWNSFOLK, build_townsfolk, townsfolk};
 use self::{
-    brute::*, clutter::*, furniture::*, ghoul::*, kit::*, loot::*, lord::*, props::*, skeleton::*,
-    weapons::*,
+    brute::*, clutter::*, fixtures::*, furniture::*, ghoul::*, kit::*, loot::*, lord::*, portal::*,
+    props::*, skeleton::*, townsfolk::*, weapons::*,
 };
 
 /// Everything that has a model.
@@ -154,10 +162,32 @@ pub enum Model {
     /// A drift of dust and dirt against the foot of a wall: the wall is the
     /// plane z = 0, the drift thins out along -Z.
     Dust,
+    /// One of the townsfolk: a stooped old pedlar under a hood and a great
+    /// pack. Whole here; drawn as body and turning head (see
+    /// [`build_townsfolk`]).
+    Merchant,
+    /// One of the townsfolk: a broad old weapon-master, arms folded.
+    Trainer,
+    /// A portal's ring of standing stone on its plinth, facing -Z (and
+    /// +Z: it is the same from behind). Its light is [`Model::PortalVeil`].
+    Portal,
+    /// The sheet of light inside a portal, drawn glowing: a disc about
+    /// [`PORTAL_CENTRE`] in the plane z = 0.
+    PortalVeil,
+    /// The merchant's stall: a counter of goods under an awning, its
+    /// front to -Z.
+    Stall,
+    /// The trainer's practice dummy.
+    Dummy,
+    /// An iron fire bowl on three legs, without its fire.
+    Brazier,
+    /// The bed of coals in a brazier's bowl, drawn glowing, in the
+    /// brazier's own model space.
+    Embers,
 }
 
 impl Model {
-    pub const ALL: [Model; 47] = [
+    pub const ALL: [Model; 55] = [
         Model::Skeleton,
         Model::Ghoul,
         Model::Brute,
@@ -205,6 +235,14 @@ impl Model {
         Model::Rubble,
         Model::Bones,
         Model::Dust,
+        Model::Merchant,
+        Model::Trainer,
+        Model::Portal,
+        Model::PortalVeil,
+        Model::Stall,
+        Model::Dummy,
+        Model::Brazier,
+        Model::Embers,
     ];
 
     /// Things that lie on the floor as loot, each built resting on y = 0
@@ -275,6 +313,14 @@ impl Model {
             Model::Rubble => "rubble",
             Model::Bones => "bones",
             Model::Dust => "dust",
+            Model::Merchant => "merchant",
+            Model::Trainer => "trainer",
+            Model::Portal => "portal",
+            Model::PortalVeil => "portal-veil",
+            Model::Stall => "stall",
+            Model::Dummy => "dummy",
+            Model::Brazier => "brazier",
+            Model::Embers => "embers",
         }
     }
 
@@ -303,6 +349,14 @@ impl Model {
                 | Model::Rubble
                 | Model::Bones
                 | Model::Dust
+                | Model::Merchant
+                | Model::Trainer
+                | Model::Portal
+                | Model::PortalVeil
+                | Model::Stall
+                | Model::Dummy
+                | Model::Brazier
+                | Model::Embers
         )
     }
 
@@ -475,6 +529,14 @@ pub fn build(model: Model) -> MeshData {
         Model::Rubble => rubble(&mut art),
         Model::Bones => bones(&mut art),
         Model::Dust => dust(&mut art),
+        Model::Merchant => merchant(&mut art),
+        Model::Trainer => trainer(&mut art),
+        Model::Portal => portal(&mut art),
+        Model::PortalVeil => portal_veil(&mut art),
+        Model::Stall => stall(&mut art),
+        Model::Dummy => dummy(&mut art),
+        Model::Brazier => brazier(&mut art),
+        Model::Embers => embers(&mut art),
     }
     art.mesh
 }

@@ -64,6 +64,9 @@ pub struct ModelSet {
     /// in the order of [`KINDS`]. A part the kind lacks is invalid, and
     /// drawing it draws nothing.
     creatures: [[[MeshId; part::COUNT]; 2]; KINDS.len()],
+    /// Each of the townsfolk cut into body and head, in the order of
+    /// [`models::TOWNSFOLK`].
+    townsfolk: [[MeshId; 2]; models::TOWNSFOLK.len()],
 }
 
 impl ModelSet {
@@ -96,7 +99,26 @@ impl ModelSet {
             };
             [plain, elite]
         });
-        Self { ids, creatures }
+        let townsfolk = models::TOWNSFOLK.map(|model| {
+            models::build_townsfolk(model)
+                .expect("every one of the townsfolk can be cut")
+                .map(|mesh| upload(&mesh))
+        });
+        Self {
+            ids,
+            creatures,
+            townsfolk,
+        }
+    }
+
+    /// A model set whose ids draw nothing, for counting what is drawn.
+    #[cfg(test)]
+    pub fn empty() -> Self {
+        Self {
+            ids: [MeshId::INVALID; Model::ALL.len()],
+            creatures: [[[MeshId::INVALID; part::COUNT]; 2]; KINDS.len()],
+            townsfolk: [[MeshId::INVALID; 2]; models::TOWNSFOLK.len()],
+        }
     }
 
     fn index(model: Model) -> usize {
@@ -117,6 +139,16 @@ impl ModelSet {
             .position(|&k| k == kind)
             .expect("every enemy kind is listed in KINDS");
         &self.creatures[index][usize::from(elite)]
+    }
+
+    /// The body and the head of one of the townsfolk (see
+    /// [`models::build_townsfolk`]).
+    pub fn townsfolk(&self, model: Model) -> [MeshId; 2] {
+        let index = models::TOWNSFOLK
+            .iter()
+            .position(|&m| m == model)
+            .expect("every one of the townsfolk is listed in TOWNSFOLK");
+        self.townsfolk[index]
     }
 }
 
@@ -1181,10 +1213,7 @@ mod tests {
 
     /// A model set whose ids draw nothing, for counting what is drawn.
     fn no_models() -> ModelSet {
-        ModelSet {
-            ids: [MeshId::INVALID; Model::ALL.len()],
-            creatures: [[[MeshId::INVALID; part::COUNT]; 2]; KINDS.len()],
-        }
+        ModelSet::empty()
     }
 
     #[test]

@@ -9,6 +9,10 @@ fn budget(m: Model) -> usize {
         // The sub-boss and the boss get a little more.
         Model::Brute | Model::Lord => 2000,
         Model::Skeleton | Model::Ghoul => 1600,
+        // The townsfolk are people, as the creatures are.
+        Model::Merchant | Model::Trainer => 1600,
+        // The stall is a counter and a good few small things on it.
+        Model::Stall => 800,
         // The chest and the weapons.
         _ => 500,
     }
@@ -825,4 +829,181 @@ fn a_projected_patch_lies_flat_over_a_front_view() {
         let want = rect.uv((hi.x - p.x) / (hi.x - lo.x), (hi.y - p.y) / (hi.y - lo.y));
         assert!((Vec2::from(v.uv) - Vec2::from(want)).length() < 1e-5);
     }
+}
+
+/// The smallest box holding every vertex of `model`.
+fn model_bounds(m: Model) -> (Vec3, Vec3) {
+    bounds(&build(m))
+}
+
+/// How far from the upright axis through the origin any vertex of `mesh`
+/// at or below `below` reaches.
+fn reach(mesh: &MeshData, below: f32) -> f32 {
+    mesh.vertices
+        .iter()
+        .filter(|v| v.position[1] <= below)
+        .map(|v| v.position[0].hypot(v.position[2]))
+        .fold(0.0, f32::max)
+}
+
+#[test]
+fn the_townsfolk_stand_on_the_ground_under_the_ceiling() {
+    for m in TOWNSFOLK {
+        let (lo, hi) = model_bounds(m);
+        assert!(lo.y.abs() < 0.002, "{} stands at {}", m.name(), lo.y);
+        // A man's height, as the skeletons are, and well under the ceiling.
+        assert!(hi.y > 0.85 && hi.y < 1.05, "{} is {} tall", m.name(), hi.y);
+        // Within the circle that keeps the player off them.
+        assert!(
+            reach(&build(m), 2.0) <= crate::town::NPC_RADIUS,
+            "{}",
+            m.name()
+        );
+        // Their eyes are in their heads, about where a man's are.
+        let j = townsfolk(m).unwrap();
+        assert!(
+            j.eyes.y > 0.75 && j.eyes.y < 0.95,
+            "{}: eyes at {}",
+            m.name(),
+            j.eyes.y
+        );
+        assert!(j.neck.y < j.eyes.y);
+    }
+    assert!(townsfolk(Model::Skeleton).is_none());
+    assert!(build_townsfolk(Model::Chest).is_none());
+}
+
+#[test]
+fn the_townsfolk_are_cut_into_body_and_a_head_that_turns_on_its_neck() {
+    for m in TOWNSFOLK {
+        let [body, head] = build_townsfolk(m).unwrap();
+        let whole = build(m);
+        assert_eq!(body.indices.len() + head.indices.len(), whole.indices.len());
+        assert_eq!(
+            body.vertices.len() + head.vertices.len(),
+            whole.vertices.len()
+        );
+        assert!(!head.indices.is_empty() && !body.indices.is_empty());
+        let j = townsfolk(m).unwrap();
+        // The head is all above the shoulders, about the neck, its face
+        // (and nose) to the front.
+        let (lo, hi) = bounds(&head);
+        assert!(
+            lo.y > j.neck.y - 0.07,
+            "{}: head down to {}",
+            m.name(),
+            lo.y
+        );
+        assert!(hi.y > j.eyes.y + 0.05);
+        assert!(lo.z < j.neck.z - 0.07, "{} looks the wrong way", m.name());
+        assert!(j.eyes.cmpge(lo).all() && j.eyes.cmple(hi).all());
+        // Nothing of the body rises above the head's crown at its middle.
+        assert!(bounds(&body).1.y < hi.y);
+    }
+}
+
+#[test]
+fn the_merchant_and_the_trainer_are_told_apart_by_their_shape() {
+    let (mlo, mhi) = model_bounds(Model::Merchant);
+    let (tlo, thi) = model_bounds(Model::Trainer);
+    // The trainer stands taller and broader across the shoulders.
+    assert!(thi.y > mhi.y + 0.05);
+    assert!(thi.x - tlo.x > 1.15 * (mhi.x - mlo.x));
+    // The merchant is stooped, his head thrust forward of his feet, and
+    // humped behind with his pack.
+    let m = townsfolk(Model::Merchant).unwrap();
+    let t = townsfolk(Model::Trainer).unwrap();
+    assert!(m.eyes.z < t.eyes.z - 0.04);
+    assert!(mhi.z > thi.z + 0.03);
+    // The trainer's arms are folded before him: his front stands out
+    // further at the chest than the merchant's.
+    let front = |m: Model, y0: f32, y1: f32| {
+        build(m)
+            .vertices
+            .iter()
+            .filter(|v| v.position[1] > y0 && v.position[1] < y1)
+            .map(|v| v.position[2])
+            .fold(0.0, f32::min)
+    };
+    assert!(front(Model::Trainer, 0.55, 0.75) < -0.2);
+}
+
+#[test]
+fn the_fixtures_keep_within_their_radii() {
+    use crate::town::FixtureKind;
+    for (m, kind) in [
+        (Model::Stall, FixtureKind::Stall),
+        (Model::Dummy, FixtureKind::Dummy),
+        (Model::Brazier, FixtureKind::Brazier),
+    ] {
+        let mesh = build(m);
+        let (lo, hi) = bounds(&mesh);
+        assert!(lo.y.abs() < 0.002, "{} stands at {}", m.name(), lo.y);
+        // Wherever a player could walk into it: only an awning overhead
+        // reaches further.
+        let r = reach(&mesh, 0.9);
+        assert!(r <= kind.radius(), "{} reaches {r}", m.name());
+        assert!(hi.y < 1.3, "{} is {} tall", m.name(), hi.y);
+    }
+    // The stall is about a tile wide, its counter waist high, its awning
+    // over a man's head and sloping down to the front.
+    let (lo, hi) = model_bounds(Model::Stall);
+    assert!(hi.x - lo.x > 0.85 && hi.x - lo.x < 1.0);
+    assert!(hi.y > 1.0);
+    // The dummy stands about as tall as a man; the brazier's bowl at the
+    // waist.
+    let (_, hi) = model_bounds(Model::Dummy);
+    assert!(hi.y > 0.85 && hi.y < 1.05, "dummy {}", hi.y);
+    let (lo, hi) = model_bounds(Model::Brazier);
+    assert!((hi.y - BRAZIER_RIM).abs() < 0.01 && hi.x - lo.x < 0.5);
+}
+
+#[test]
+fn the_brazier_s_coals_lie_in_its_bowl() {
+    let (lo, hi) = model_bounds(Model::Embers);
+    let rim = reach(&build(Model::Brazier), 2.0);
+    assert!(reach(&build(Model::Embers), 2.0) < rim);
+    assert!(lo.y > 0.5 && hi.y < BRAZIER_RIM + 0.03, "{lo} {hi}");
+    assert!(BRAZIER_FIRE.y > lo.y && BRAZIER_FIRE.y < hi.y + 0.01);
+    // Most of it glows, hot; some is crusted dark.
+    let embers = build(Model::Embers);
+    let tints: Vec<Vec3> = embers.vertices.iter().map(|v| Vec3::from(v.tint)).collect();
+    let dark = tints.iter().filter(|t| t.x < 0.3).count();
+    let hot = tints.iter().filter(|t| t.x > 0.8 && t.y > 0.25).count();
+    assert!(
+        dark > 0 && hot > tints.len() / 2,
+        "{dark} dark, {hot} hot of {}",
+        tints.len()
+    );
+    assert!(tints.iter().all(|t| t.x >= t.y && t.y >= t.z));
+}
+
+#[test]
+fn the_portal_stands_a_little_taller_than_a_man_round_its_light() {
+    let (lo, hi) = model_bounds(Model::Portal);
+    assert!(lo.y.abs() < 0.002);
+    assert!(hi.y > 1.0 && hi.y < 1.2, "{}", hi.y);
+    assert!(hi.x - lo.x > 0.9 && hi.x - lo.x <= 1.0);
+    // The opening: nothing of the ring within the veil's radius, short of
+    // its rim, about the middle.
+    let ring = build(Model::Portal);
+    let inner = ring
+        .vertices
+        .iter()
+        .filter(|v| v.position[1] > 0.15)
+        .map(|v| (Vec3::from(v.position) - PORTAL_CENTRE).truncate().length())
+        .fold(f32::MAX, f32::min);
+    assert!(inner < VEIL_RADIUS && inner > VEIL_RADIUS - 0.04, "{inner}");
+    // Runes on its faces, front and back.
+    let runes = ring.vertices.iter().filter(|v| v.layer == layer::TOWN);
+    assert!(runes.clone().any(|v| v.normal[2] < -0.9) && runes.clone().any(|v| v.normal[2] > 0.9));
+    // The veil is a flat disc filling the ring, round its middle, seen
+    // from both sides.
+    let veil = build(Model::PortalVeil);
+    let (vlo, vhi) = bounds(&veil);
+    assert!(vlo.z.abs() < 1e-5 && vhi.z.abs() < 1e-5);
+    assert!(((vlo + vhi) / 2.0 - PORTAL_CENTRE).length() < 0.01);
+    assert!((vhi.y - vlo.y - 2.0 * VEIL_RADIUS).abs() < 0.01);
+    assert!(veil.vertices.iter().any(|v| v.normal[2] < -0.99));
+    assert!(veil.vertices.iter().any(|v| v.normal[2] > 0.99));
 }

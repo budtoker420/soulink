@@ -32,6 +32,7 @@ pub mod lord;
 mod materials;
 pub mod props;
 pub mod skeleton;
+pub mod town;
 mod world;
 
 pub use self::{
@@ -43,6 +44,7 @@ pub use self::{
     materials::{bone, cloth, flesh, iron, leather, plain, steel, wood},
     props::props,
     skeleton::skeleton_skin,
+    town::town,
     world::{
         ceiling, flagstone_floor, flagstone_floor_2, flagstone_floor_3, stairs_down, stone_wall,
         stone_wall_2, stone_wall_3, timber_beam, wooden_door,
@@ -184,8 +186,12 @@ pub mod layer {
     /// opaque everywhere: where its alpha is low, nothing is drawn.
     #[allow(dead_code)]
     pub const CLUTTER: u32 = 24;
+    /// Painted detail for the Town's own things (the townsfolk's faces
+    /// and clothes, the stall's awning, the dummy's sacking, the portal's
+    /// runes and light), cut into patches.
+    pub const TOWN: u32 = 25;
     /// How many layers there are.
-    pub const COUNT: u32 = 25;
+    pub const COUNT: u32 = 26;
 
     /// The wall variants, for picking one per face.
     pub const WALLS: [u32; 3] = [WALL, WALL_2, WALL_3];
@@ -219,12 +225,13 @@ pub mod layer {
         "beam",
         "props",
         "clutter",
+        "town",
     ];
 
     /// Layers that are one picture cut into patches rather than a finish
     /// that repeats, and so need not tile.
     #[allow(dead_code)]
-    pub const PATCHED: [u32; 8] = [
+    pub const PATCHED: [u32; 9] = [
         STAIRS,
         SKIN_SKELETON,
         SKIN_GHOUL,
@@ -233,6 +240,7 @@ pub mod layer {
         GEAR,
         PROPS,
         CLUTTER,
+        TOWN,
     ];
 }
 
@@ -264,6 +272,7 @@ pub fn all() -> Vec<Image> {
         timber_beam(),
         props(),
         clutter(),
+        town(),
     ];
     debug_assert_eq!(layers.len(), layer::COUNT as usize);
     layers
@@ -592,6 +601,7 @@ mod tests {
             (layer::BEAM, timber_beam),
             (layer::PROPS, props),
             (layer::CLUTTER, clutter),
+            (layer::TOWN, town),
         ]
     }
 
