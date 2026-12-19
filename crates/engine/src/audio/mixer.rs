@@ -21,6 +21,8 @@ const LIMIT: f32 = 0.84;
 const KNEE: f32 = 0.9;
 /// Default master gain.
 const MASTER: f32 = 0.8;
+/// Seconds the limiter looks ahead, so it turns down before a peak arrives.
+const LOOKAHEAD: f32 = 0.0015;
 
 /// A rendered sound: mono samples at `rate` samples per second. Cheap to
 /// clone; the samples are shared.
@@ -205,7 +207,8 @@ impl Voice {
     }
 }
 
-/// The master bus: DC blocking, a peak limiter and a final soft clip.
+/// The master bus: DC blocking, a look-ahead peak limiter and a final soft
+/// clip.
 #[derive(Debug)]
 struct Master {
     gain: f32,
@@ -216,19 +219,29 @@ struct Master {
     limit_gain: f32,
     attack: f32,
     release: f32,
+    /// The signal held back by the look-ahead, the peak of each held
+    /// frame, and where the ring is.
+    held: Vec<[f32; 2]>,
+    peaks: Vec<f32>,
+    at: usize,
 }
 
 impl Master {
     fn new(rate: f32) -> Self {
         let coef = |seconds: f32| (-1.0 / (seconds * rate)).exp();
+        let ahead = ((LOOKAHEAD * rate) as usize).max(1);
         Self {
             gain: MASTER,
             dc: [(0.0, 0.0); 2],
             // About 5 Hz.
             dc_pole: (-std::f32::consts::TAU * 5.0 / rate).exp(),
             limit_gain: 1.0,
-            attack: coef(0.0008),
+            // All but a trace of the way down within the look-ahead.
+            attack: coef(LOOKAHEAD / 5.0),
             release: coef(0.18),
+            held: vec![[0.0; 2]; ahead],
+            peaks: vec![0.0; ahead],
+            at: 0,
         }
     }
 
@@ -241,7 +254,11 @@ impl Master {
             *last_out = if y.abs() < 1e-20 { 0.0 } else { y };
             *x = y;
         }
-        let peak = out[0].abs().max(out[1].abs());
+        // Hold the frame back, and turn down for the loudest frame held.
+        self.peaks[self.at] = out[0].abs().max(out[1].abs());
+        let delayed = std::mem::replace(&mut self.held[self.at], out);
+        self.at = (self.at + 1) % self.held.len();
+        let peak = self.peaks.iter().fold(0.0f32, |a, &p| a.max(p));
         let target = if peak > LIMIT { LIMIT / peak } else { 1.0 };
         let coef = if target < self.limit_gain {
             self.attack
@@ -250,8 +267,8 @@ impl Master {
         };
         self.limit_gain = target + coef * (self.limit_gain - target);
         (
-            soft_clip(out[0] * self.limit_gain),
-            soft_clip(out[1] * self.limit_gain),
+            soft_clip(delayed[0] * self.limit_gain),
+            soft_clip(delayed[1] * self.limit_gain),
         )
     }
 }
@@ -561,6 +578,16 @@ mod tests {
         let peak = out.iter().fold(0.0f32, |a, x| a.max(x.abs()));
         assert!(peak <= 1.0, "peak {peak}");
         assert!(peak > 0.7, "limited to nothing: {peak}");
+        // A more ordinary pile-up: thanks to the look-ahead even its first
+        // transient stays under the soft clip's knee.
+        let mut m = Mixer::new(RATE);
+        for _ in 0..3 {
+            m.play(tone(24_000, 0.9, 120.0), dry());
+        }
+        let out = render(&mut m, 24_000);
+        let peak = out.iter().fold(0.0f32, |a, x| a.max(x.abs()));
+        assert!(peak < KNEE, "transient got through: {peak}");
+        assert!(peak > LIMIT * 0.95, "{peak}");
         assert!(out.iter().all(|x| x.is_finite()));
         assert!((soft_clip(0.5) - 0.5).abs() < 1e-6);
         assert!(soft_clip(100.0) <= 1.0 && soft_clip(-100.0) >= -1.0);
@@ -606,7 +633,8 @@ mod tests {
         // A dry sound leaves none.
         let mut m = Mixer::new(RATE);
         m.play(tone(2400, 0.5, 700.0), dry());
-        render(&mut m, 2400);
+        // Past the limiter's look-ahead, which holds the end back a moment.
+        render(&mut m, 2400 + 200);
         let tail = render(&mut m, 9600);
         let dry = energy(tail.iter().copied());
         assert!(dry < 1e-3 * e, "a dry sound left a tail: {dry} against {e}");
