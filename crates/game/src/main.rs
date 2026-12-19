@@ -110,6 +110,7 @@ fn run(opts: &Options) -> Result<()> {
             .with_context(|| format!("--class: {name:?} is not barbarian, ranger or mage"))?,
     };
     let mut world = World::with_class(Run::at_depth(opts.seed, opts.depth), class);
+    world.carries_light = opts.light;
     if opts.reveal {
         for (x, y) in world.floor.secret_doors() {
             world.floor.reveal_secret_door(x, y);

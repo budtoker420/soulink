@@ -7,7 +7,7 @@ use anyhow::{Context, Result, bail};
 pub const DEFAULT_SEED: u64 = 1;
 
 pub const USAGE: &str = "\
-usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--inventory] [--loot] [--class <name>] [--attack <seconds>] [--explored] [--map-screen] [--settings] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--textures <file.png>] [--layer <name>]
+usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--inventory] [--loot] [--class <name>] [--attack <seconds>] [--explored] [--map-screen] [--settings] [--light] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--textures <file.png>] [--layer <name>]
 
   --seed <u64>          run seed (default 1)
   --depth <n>           start this many floors down (default 1, the top)
@@ -31,6 +31,9 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
   --settings            with --screenshot: picture the pause screen and its
                         settings open (at their defaults; the player's own
                         settings file is never read or written headless)
+  --light               give the player a light of their own to carry; by
+                        default they have none and only the torches light
+                        the dungeon
   --swing <0..1>        with --screenshot: picture the sword this far through a swing
   --model <name>        with --screenshot: picture one model on a bare stage
                         (skeleton, ghoul, brute, lord, chest, sword, ...;
@@ -67,6 +70,7 @@ pub struct Options {
     pub model: Option<String>,
     pub pose: Option<String>,
     pub wield: Option<String>,
+    pub light: bool,
     pub swing: Option<f32>,
     pub inventory: bool,
     pub loot: bool,
@@ -126,6 +130,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
             "--model" => opts.model = Some(value("--model")?),
             "--pose" => opts.pose = Some(value("--pose")?),
             "--wield" => opts.wield = Some(value("--wield")?),
+            "--light" => opts.light = true,
             "--swing" => opts.swing = Some(parse_f32("--swing", &value("--swing")?)?),
             "--sounds" => opts.sounds = Some(PathBuf::from(value("--sounds")?)),
             "--zoom" => {
@@ -210,6 +215,8 @@ mod tests {
         assert!(USAGE.contains("\n  --explored ") && USAGE.contains("\n  --map-screen "));
         assert!(p(&["--settings"]).unwrap().settings && !p(&[]).unwrap().settings);
         assert!(USAGE.contains("\n  --settings ") && USAGE.contains("[--settings]"));
+        assert!(p(&["--light"]).unwrap().light && !p(&[]).unwrap().light);
+        assert!(USAGE.contains("\n  --light ") && USAGE.contains("[--light]"));
         assert_eq!(
             p(&["--sounds", "out/sfx"]).unwrap().sounds,
             Some(PathBuf::from("out/sfx"))

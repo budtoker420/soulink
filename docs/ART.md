@@ -92,13 +92,14 @@ Base palette (sRGB). Variation around these is expected; they are anchors.
   frame reads warm. The far field and the unlit stretches are near black.
 - Fixed torches on the walls make pools of light with real dark between
   them: by four tiles from a torch its light is down to a few times the
-  ambient. The player's own light is weaker and shorter than a wall torch,
-  so the lit and unlit stretches of a floor feel different.
+  ambient. The player carries no light of their own by default: between
+  the torches there is only the ambient, and a torch seen down a corridor
+  is somewhere to make for. (A carried light, when the player is given
+  one, is weaker and shorter than a wall torch.)
 - Figures stay readable in the dark: creatures and loot get two and a half
-  times the ambient of the walls, and the player's light reaches them
-  further than it reaches the walls, so a figure always stands out from the
-  wall behind. Past the player's light a figure is a dim shape against a
-  darker wall.
+  times the ambient of the walls, so away from the torches a figure is a
+  dim shape against a darker wall, and in a torch's pool it is plainly
+  lit. (A carried light reaches figures further than it reaches the walls.)
 - Fog is the deep brown-black "Deep murk", never pure black: distance fades
   to dark rather than cutting off, and it is never brighter than an unlit
   wall, so the distance reads as deeper dark, not as a glowing haze.

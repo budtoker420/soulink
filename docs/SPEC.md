@@ -278,6 +278,9 @@ no combat.
   models, small smoothed textures, a muted earth palette, small pools of
   warm torchlight in a deep, dark murk. [ART.md](ART.md) is the art direction
   and the source of truth for it.
+- **The player carries no light by default.** The dungeon is lit by its
+  wall torches and a faint ambient, nothing else. `--light` on the command
+  line gives the player the small warm light they used to carry.
 - HUD: health, stamina and mana bars, equipped weapon, floor depth.
   Screens: inventory, pause, death.
 - Map: a minimap on the HUD and a full map on M, both showing only what the

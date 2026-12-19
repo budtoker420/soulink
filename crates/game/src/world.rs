@@ -131,6 +131,10 @@ pub struct World {
     pub explored: Explored,
     /// Whether the full map is up.
     pub map_open: bool,
+    /// Whether the player carries a light of their own (see
+    /// [`CARRIED_LIGHT`]). They do not, unless something says so: the
+    /// dungeon is lit by its torches and nothing else.
+    pub carries_light: bool,
     /// The game's sound. Silent until opened; tests never open it.
     pub sfx: crate::sound::Sfx,
     /// The player's settings, and where they are kept. In memory only
@@ -184,6 +188,7 @@ impl World {
             ground: Ground::new(),
             explored,
             map_open: false,
+            carries_light: false,
             sfx: crate::sound::Sfx::default(),
             prefs: crate::settings::Prefs::default(),
             pause: crate::settings_ui::PauseMenu::default(),
@@ -522,7 +527,9 @@ impl World {
         let models = self.models.take();
         let sfx = std::mem::take(&mut self.sfx);
         let prefs = std::mem::take(&mut self.prefs);
+        let carries_light = self.carries_light;
         *self = World::with_class(Run::at_depth(seed, 1), self.character.class);
+        self.carries_light = carries_light;
         self.time = time;
         self.models = models;
         self.sfx = sfx;
@@ -816,7 +823,13 @@ impl World {
     /// The camera and lighting for this moment, with the fight's small
     /// camera cues on top (see [`camera_cue`]).
     pub fn frame_params(&self, alpha: f32) -> FrameParams {
-        let mut f = frame_params(&self.player, alpha, self.time, self.brightness());
+        let mut f = frame_params(
+            &self.player,
+            alpha,
+            self.time,
+            self.brightness(),
+            self.carries_light,
+        );
         let (dip, nod) = camera_cue(&self.combat.fighter);
         f.camera.position.y -= dip;
         f.camera.pitch -= nod;
@@ -1130,8 +1143,8 @@ pub fn read_intent(input: &InputState) -> MoveIntent {
 }
 
 // The atmosphere (docs/ART.md 2.4): darkness is the rule and firelight the
-// exception. Small warm pools, round the player and under the wall torches,
-// in a deep brown-black murk that is never pure black. Colours are linear RGB.
+// exception. Small warm pools under the wall torches, and nothing carried
+// by the player unless they are given a light, in a deep brown-black murk that is never pure black. Colours are linear RGB.
 
 /// The faint olive-brown light everything gets, lit or not: just enough
 /// that an unlit wall is a dim shape rather than a hole, and never blue.
@@ -1144,18 +1157,19 @@ pub const FOG_COLOR: Vec3 = Vec3::new(0.0075, 0.00651, 0.00478);
 /// Still a ramp, so the far end of a room fades rather than cuts off.
 pub const FOG_START: f32 = 1.0;
 pub const FOG_END: f32 = 14.0;
-/// The light the player carries: warm, but weaker and shorter than a wall
-/// torch ([`crate::torches::TORCH_LIGHT`]), so torch-lit stretches of a
-/// floor feel different from the rest. Its pool on the walls is a few
-/// tiles across; past that the dark takes over.
+/// The light the player carries when they carry one, which by default
+/// they do not (see [`World::carries_light`]): warm, but weaker and
+/// shorter than a wall torch ([`crate::torches::TORCH_LIGHT`]), so
+/// torch-lit stretches of a floor feel different from the rest. Its pool
+/// on the walls is a few tiles across; past that the dark takes over.
 pub const CARRIED_LIGHT: Vec3 = Vec3::new(1.0, 0.6, 0.3);
 pub const CARRIED_INTENSITY: f32 = 0.75;
 pub const CARRIED_RADIUS: f32 = 5.0;
-/// How the carried light and the ambient pick out creatures and loot: a
-/// figure gets two and a half times the ambient, and the carried light
-/// reaches it with a slow falloff (at three tiles about ten times what it
-/// gives the wall beside it, and still faintly at four), so it stands out
-/// from the dark wall behind it while the room itself stays dark.
+/// How the ambient, and a carried light if there is one, pick out
+/// creatures and loot: a figure gets two and a half times the ambient, so
+/// with no light carried it is still a dim shape against a darker wall.
+/// A carried light reaches it with a slow falloff (at three tiles about
+/// ten times what it gives the wall beside it, and still faintly at four).
 pub const ACTOR_FILL: engine::ActorFill = engine::ActorFill {
     ambient: 2.5,
     light: 1.3,
@@ -1164,7 +1178,16 @@ pub const ACTOR_FILL: engine::ActorFill = engine::ActorFill {
 
 /// The camera and lighting for the player's view at `time`. `brightness`
 /// (0 to 1) scales all light and the fog, for fades: at 0 the frame is black.
-pub fn frame_params(player: &Player, alpha: f32, time: f32, brightness: f32) -> FrameParams {
+/// `carries_light` says whether the player has a light of their own; without
+/// one the frame's own light is dark, and only the ambient and whatever the
+/// scene adds (wall torches, bolts) light it.
+pub fn frame_params(
+    player: &Player,
+    alpha: f32,
+    time: f32,
+    brightness: f32,
+    carries_light: bool,
+) -> FrameParams {
     let p = player.interpolated_pos(alpha);
     let camera = Camera {
         position: Vec3::new(p.x, EYE_HEIGHT, p.y),
@@ -1172,18 +1195,23 @@ pub fn frame_params(player: &Player, alpha: f32, time: f32, brightness: f32) -> 
         pitch: player.pitch,
         ..Default::default()
     };
-    // The light is held a little to the right of and below the eyes.
+    // A carried light is held a little to the right of and below the eyes.
     let fwd = Vec2::new(player.yaw.sin(), -player.yaw.cos());
     let right = Vec2::new(player.yaw.cos(), player.yaw.sin());
     let hand = p + right * 0.18 + fwd * 0.12;
     let flicker = 1.0 + 0.05 * (time * 11.0).sin() + 0.035 * (time * 23.7 + 1.3).sin();
     let brightness = brightness.clamp(0.0, 1.0);
+    let carried = if carries_light {
+        CARRIED_LIGHT * CARRIED_INTENSITY * flicker
+    } else {
+        Vec3::ZERO
+    };
     FrameParams {
         camera,
         lighting: Lighting {
             light_pos: Vec3::new(hand.x, EYE_HEIGHT - 0.12, hand.y),
             light_radius: CARRIED_RADIUS,
-            light_color: CARRIED_LIGHT * CARRIED_INTENSITY * flicker * brightness,
+            light_color: carried * brightness,
             ambient: AMBIENT * brightness,
             fog_color: FOG_COLOR * brightness,
             fog_start: FOG_START,
@@ -1422,7 +1450,7 @@ mod tests {
     #[test]
     fn camera_sits_at_eye_height_over_the_player() {
         let player = Player::new(Vec2::new(3.5, 4.5), 0.0);
-        let f = frame_params(&player, 1.0, 0.0, 1.0);
+        let f = frame_params(&player, 1.0, 0.0, 1.0, false);
         assert_eq!(f.camera.position, Vec3::new(3.5, EYE_HEIGHT, 4.5));
     }
 
@@ -2432,14 +2460,39 @@ mod tests {
     #[test]
     fn fade_scales_all_light() {
         let player = Player::new(Vec2::new(3.5, 4.5), 0.0);
-        let dark = frame_params(&player, 1.0, 0.0, 0.0);
+        // With a light carried, so that there is one to fade.
+        let dark = frame_params(&player, 1.0, 0.0, 0.0, true);
         assert_eq!(dark.lighting.light_color, Vec3::ZERO);
         assert_eq!(dark.lighting.ambient, Vec3::ZERO);
         assert_eq!(dark.lighting.fog_color, Vec3::ZERO);
-        let half = frame_params(&player, 1.0, 0.0, 0.5);
-        let full = frame_params(&player, 1.0, 0.0, 1.0);
+        let half = frame_params(&player, 1.0, 0.0, 0.5, true);
+        let full = frame_params(&player, 1.0, 0.0, 1.0, true);
+        assert!(full.lighting.light_color.length() > 0.1);
         assert!((half.lighting.light_color * 2.0 - full.lighting.light_color).length() < 1e-5);
         assert!((half.lighting.fog_color * 2.0 - full.lighting.fog_color).length() < 1e-6);
+        assert!((half.lighting.ambient * 2.0 - full.lighting.ambient).length() < 1e-6);
+    }
+
+    #[test]
+    fn the_player_carries_no_light_unless_given_one() {
+        let mut world = World::new(Run::new(5));
+        assert!(!world.carries_light);
+        let dark = world.frame_params(1.0).lighting;
+        // Nothing shines from the player: the ambient and the fog are all
+        // the frame brings, at any moment of the flicker.
+        assert_eq!(dark.light_color, Vec3::ZERO);
+        assert_eq!((dark.ambient, dark.fog_color), (AMBIENT, FOG_COLOR));
+        world.time = 3.7;
+        assert_eq!(world.frame_params(0.5).lighting.light_color, Vec3::ZERO);
+        // Given one, it shines at the strength set for it, and a new run
+        // keeps it.
+        world.carries_light = true;
+        let lit = world.frame_params(1.0).lighting;
+        let full = CARRIED_LIGHT * CARRIED_INTENSITY;
+        assert!((lit.light_color - full).length() < 0.1 * full.length());
+        assert_eq!((lit.ambient, lit.fog_color), (dark.ambient, dark.fog_color));
+        world.restart();
+        assert!(world.carries_light);
     }
 
     /// 8-bit sRGB to linear light.
@@ -2459,7 +2512,7 @@ mod tests {
     fn the_dark_is_a_warm_neutral_murk_and_never_black() {
         // The fog is ART.md's "Deep murk".
         assert!((FOG_COLOR - linear(0x15130f)).length() < 1e-4);
-        let f = frame_params(&Player::new(Vec2::new(3.5, 4.5), 0.0), 1.0, 0.0, 1.0);
+        let f = frame_params(&Player::new(Vec2::new(3.5, 4.5), 0.0), 1.0, 0.0, 1.0, true);
         let l = f.lighting;
         // Warm-neutral: a little more red than blue, in the ambient and the
         // fog alike, but nowhere near the firelight's orange.
@@ -2468,7 +2521,7 @@ mod tests {
             assert!(c.x > c.y && c.y > c.z, "not warm: {c}");
             assert!(c.x < 2.0 * c.z, "too orange: {c}");
         }
-        // The carried light is warm and the fog is a gentle ramp.
+        // A carried light is warm and the fog is a gentle ramp.
         assert!(l.light_color.x > l.light_color.y && l.light_color.y > l.light_color.z);
         assert!(l.fog_end - l.fog_start > 10.0);
         // Weaker and shorter-ranged than a wall torch.
@@ -2491,7 +2544,10 @@ mod tests {
     #[test]
     fn the_dungeon_is_dark_and_only_the_fire_lights_it() {
         use crate::torches::{TORCH_INTENSITY, TORCH_LIGHT, TORCH_RADIUS};
-        let l = frame_params(&Player::new(Vec2::new(3.5, 4.5), 0.0), 1.0, 0.0, 1.0).lighting;
+        let player = Player::new(Vec2::new(3.5, 4.5), 0.0);
+        let l = frame_params(&player, 1.0, 0.0, 1.0, false).lighting;
+        // Nothing shines from the player by default.
+        assert_eq!(l.light_color, Vec3::ZERO);
         // The unlit dungeon stays dark: a ceiling on the ambient and the
         // fog, so the scene cannot drift bright again by small nudges.
         assert!(
@@ -2507,8 +2563,9 @@ mod tests {
         // The far field fades to something no brighter than an unlit wall,
         // so distance reads as deeper dark, not as a glowing haze.
         assert!(luminance(l.fog_color) < luminance(l.ambient) * 0.5);
-        // Light comes from fire: within a tile of the carried light or a
-        // torch it is many times the ambient, so the pools stand out.
+        // Light comes from fire: within a tile of a torch (or of a carried
+        // light, when there is one) it is many times the ambient, so the
+        // pools stand out.
         // The shader's falloff: windowed to the radius, over 1 + d * d.
         let light = |color: Vec3, radius: f32, d: f32| {
             let x = (d / radius).min(1.0);
