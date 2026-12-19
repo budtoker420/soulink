@@ -146,7 +146,7 @@ fn hollow(d: &mut Dice, freq: f32, t60: f32) -> Vec<f32> {
 fn thud(d: &mut Dice, f0: f32, f1: f32, tau: f32) -> Vec<f32> {
     let f0 = d.vary(f0, 0.06);
     let f1 = d.vary(f1, 0.05);
-    glide(tau * 5.0 + 0.05, f0, f1, tau * 0.6, |t| ad(t, 0.003, tau))
+    glide(tau * 7.0 + 0.05, f0, f1, tau * 0.6, |t| ad(t, 0.003, tau))
 }
 
 // ----- swings ----------------------------------------------------------------------
@@ -201,21 +201,35 @@ pub(super) fn miss(d: &mut Dice) -> Vec<f32> {
 /// or a ribcage, and loose bones clattering after.
 pub(super) fn hit_bone(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
-    l.add(&burst(d, 0.012, 0.0015, 1500.0, 6500.0), 0.0, 0.6);
+    l.add(&burst(d, 0.012, 0.0015, 1500.0, 6500.0), 0.0, 0.7);
     let f = d.vary(1250.0, 0.12);
-    l.add(&stick(d, f, 0.07), 0.0, 1.0);
+    l.add(&stick(d, f, 0.06), 0.0, 1.0);
     let f = d.vary(230.0, 0.1);
-    l.add(&hollow(d, f, 0.15), 0.0, 0.6);
-    let mut at = d.range(0.04, 0.07);
+    l.add(&hollow(d, f, 0.15), 0.0, 0.5);
+    // Loose bones rattling: uneven, some close together, some apart.
+    let mut at = d.range(0.03, 0.06);
     let mut gain = 0.55;
-    for _ in 0..d.int(5, 7) {
-        let f = d.range(1600.0, 3600.0);
-        let click = stick(d, f, 0.045);
+    for _ in 0..d.int(8, 10) {
+        let f = d.range(1000.0, 2000.0);
+        let click = knuckle(d, f);
         l.add(&click, at, gain);
-        at += d.range(0.04, 0.07);
-        gain *= d.range(0.75, 0.9);
+        at += if d.chance(0.4) {
+            d.range(0.012, 0.025)
+        } else {
+            d.range(0.04, 0.08)
+        };
+        gain *= d.range(0.78, 0.92);
     }
     done(l)
+}
+
+/// One small bone knocking on another: a dry tick with a short pitch in
+/// it, gone almost at once.
+fn knuckle(d: &mut Dice, freq: f32) -> Vec<f32> {
+    let mut l = Layers::new();
+    l.add(&stick(d, freq, 0.02), 0.0, 1.0);
+    l.add(&burst(d, 0.006, 0.0008, 2000.0, 6500.0), 0.0, 0.8);
+    l.buf
 }
 
 /// A blade in flesh: a short wet slap, the dull give of meat, and a wet
