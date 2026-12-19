@@ -1082,7 +1082,7 @@ const COBBLES: Stonework = Stonework {
     gap: (0.4, 1.6),
     bevel: (2.5, 4.0),
     chip: 0.6,
-    face: 1.9,
+    face: 1.5,
     rough: 0.35,
     dish: -1.0,
     cracks: 0.04,
@@ -1092,11 +1092,11 @@ const COBBLES: Stonework = Stonework {
     fill_brown: 0.45,
     deep: 0.45,
     stone: cobble_stone,
-    spread: 0.07,
+    spread: 0.05,
     dirt: 0.14,
     floor: true,
-    cap: 1.2,
-    dark: 0.4,
+    cap: 1.06,
+    dark: 0.6,
     fleck: 0.06,
     moss: 0.25,
     soot: 0.0,
@@ -1104,7 +1104,7 @@ const COBBLES: Stonework = Stonework {
     ochre: 0.08,
     stains: 0.6,
     flat_hollow: false,
-    brightness: 1.0,
+    brightness: 0.82,
 };
 
 fn cobble_stone(id: u32) -> [f32; 3] {
@@ -1112,7 +1112,7 @@ fn cobble_stone(id: u32) -> [f32; 3] {
     // nearly black.
     let pick = rand(id, 10, 9);
     let base = if pick < 0.35 {
-        mix(SLATE, ASH, 0.3)
+        mix(SLATE, ASH, 0.12)
     } else if pick < 0.6 {
         mix(UMBER, OCHRE, 0.45)
     } else if pick < 0.85 {

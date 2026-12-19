@@ -88,8 +88,9 @@ Base palette (sRGB). Variation around these is expected; they are anchors.
 ### 2.4 Light and atmosphere
 - **Darkness is the rule; firelight is the exception.** Fire is amber and
   lights a small pool, a few tiles across, that turns the brown stone gold.
-  Everything outside it falls to a faint olive-brown ambient, never blue and
-  never pure black: an unlit wall is a dim shape, not a hole, and the whole
+  Everything outside it falls to a faint olive-brown ambient, never blue
+  (the Town's moonlight is the one exception, section 2.8) and never pure
+  black: an unlit wall is a dim shape, not a hole, and the whole
   frame reads warm. The far field and the unlit stretches are near black.
 - Fixed torches on the walls make pools of light with real dark between
   them: by four tiles from a torch its light is down to a few times the
@@ -141,8 +142,53 @@ Base palette (sRGB). Variation around these is expected; they are anchors.
   attribute's total at three times.
 
 ### 2.8 The Town
+- **The Town is the one place that is not the dungeon, and nothing of the
+  dungeon is in it.** It is a walled market square at night, under the
+  open sky: no ceiling, no wall torches, no rot. It must read as a town at
+  a glance, by its roofline against the sky, before anything in it is
+  made out.
+- Houses of two storeys stand shoulder to shoulder round the square, each
+  its own building, two to four tiles wide: a ground storey of rubble or
+  of dark timbers and limewashed plaster, and an upper storey jettied out
+  over the square on brackets. Above that is a steep roof of grey shingles
+  or old thatch, its ridge along the street or its gable to it, so the
+  roofline is ragged with gables and chimneys. Plaster is washed in faded
+  bone, ochre, madder or grey and has flaked to the daub in places. Doors
+  are shut and windows leaded and shuttered; only a few glow a deep amber
+  from a fire within, and those throw no light on the square.
+- The north side is the town's wall, taller than any roof and topped with
+  merlons, with a great pointed gate of iron-bound oak, shut, between two
+  square towers. The portal stands before it.
+- The square is cobbled in small mixed field stones, dark and dull so the
+  ground does not out-shout what stands on it, with a ring of big setts
+  round the well and a gutter running down to a lane of packed earth.
+- **The sky** is a clear night: "Night" overhead paling to a grey-blue
+  horizon, which is what distance fades into here, a scatter of small
+  fixed stars, and a pale moon with a bite of shadow out of it. No pure
+  white: the moon is old bone, not a lamp.
+- **Moonlight is the Town's ambient, and it is cool.** This is the one
+  exception to "never blue": under the sky, what the fires do not reach
+  is a dim blue-grey, fullest on the ground and the roofs, so the fires,
+  the lanterns and the lit windows are the only warm things and each is
+  somewhere to make for. It casts no shadows; what light cannot do is
+  painted in (dark under the jetties and eaves, at the foot of walls and
+  in the corners).
+- The square is furnished as a place in daily use: a round well of
+  hand-laid stone at its middle, capped with dressed slabs, its windlass
+  and bucket under a little shingled roof; plank benches by the well;
+  merchants' heaps of casks, crates and slumped sacks against the houses;
+  a handcart left in the lane, tipped forward on its shafts. These are a
+  poor town's things, weathered, mended and kept: the same casks and
+  crates as below, but their wood warmer and fresher, iron blackened
+  rather than rusted through.
+- Lanterns on posts are the square's own light: an iron lantern with
+  panes of horn hung from a bracket above head height, glowing warm yellow
+  at the heart. Their light is in the torch's family but steadier, a
+  little weaker and a little yellower, a pool about three tiles across: a
+  flame shut in from the wind hardly flickers. Between the lanterns and
+  the braziers the square is left to the moon.
 - The townsfolk are the only living people in the game, and they must
-  read as people at a glance, by a brazier's light across a yard: warm
+  read as people at a glance, by a brazier's light across the square: warm
   weathered skin and warm cloth (russet and mustard wool, brown leather, a
   faded madder red), against the grey flesh and old bone of everything
   that attacks. They are built and painted to the same standard as the
@@ -160,10 +206,10 @@ Base palette (sRGB). Variation around these is expected; they are anchors.
   trainer's practice dummy (stuffed sacking on a stake, hacked about, a
   target rubbed on its chest in charcoal), and iron braziers on three
   legs.
-- The braziers light the Town. Their fire is the wall torch's, bigger:
-  three tongues of flame over a bed of glowing coals, flickering a little
-  quicker and deeper, and their light a shade deeper amber than a torch's,
-  stronger and reaching further. Between them it is still dark.
+- The braziers by the well are the Town's open fires. Their fire is the
+  wall torch's, bigger: three tongues of flame over a bed of glowing
+  coals, flickering a little quicker and deeper, and their light a shade
+  deeper amber than a torch's, stronger and reaching further.
 - A portal is a ring of old standing stone, runes cut round its face, on
   a rough plinth: about a tile wide and a little taller than a man. Inside
   it turns a sheet of light, deep in the middle and wound with brighter
@@ -173,7 +219,7 @@ Base palette (sRGB). Variation around these is expected; they are anchors.
 - A portal's light is its own colour, cold pale sea-green ("Portal"), and
   nothing else in the game uses it: it is far from firelight, from a
   bolt's blue-white and from every rarity's colour, so a portal is known
-  at once across the dungeon's murk or the Town's firelight. It is the one
+  at once across the dungeon's murk or the Town's moonlit square. It is the one
   light that pulses without being fire; it does so slowly.
 
 ## 3. Never

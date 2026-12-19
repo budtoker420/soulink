@@ -81,7 +81,7 @@ Working today:
   ambient beds for the dungeon's own noise.
 - **Screens**: a HUD, a pause screen, and settings for frame rate, mouse
   sensitivity and volume.
-- **Tooling**: around 900 unit tests, and command-line flags that render a
+- **Tooling**: around 920 unit tests, and command-line flags that render a
   screenshot, a model, the textures or the sounds without anyone at the keyboard.
 
 Not built yet: saving and resuming, traits and active skills, and choosing
