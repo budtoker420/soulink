@@ -365,6 +365,21 @@ keeps.
   models, small smoothed textures, a muted earth palette, small pools of
   warm torchlight in a deep, dark murk. [ART.md](ART.md) is the art direction
   and the source of truth for it.
+- **The dungeon is never silent.** Under every other sound lie beds that
+  go round without a seam: the air of the place, a draught that moans up
+  and dies away, and a deep drone that grows with the floors (0.8 dB
+  louder and 1.2% lower each floor down, to the eleventh). Each wall torch
+  flutters and cracks, heard from where it hangs within 10 tiles, the
+  nearest four at once. Water drips at fixed places on each floor (about
+  one for every three rooms, never fewer than three, 7 tiles or more
+  apart), each at its own pace, heard within 13 tiles. A creature that has
+  not noticed the player shifts or breathes every few seconds, heard
+  within 11 tiles, so it can be heard before it is seen. And every 8 to 22
+  seconds something far off: stone settling, a chain shifting, a moan in a
+  shaft, small claws on stone. All of it is duller and quieter through a
+  wall, the beds sit under the footsteps, and none of it takes from the
+  simulation's dice. `--sounds` writes the beds once round each and
+  `ambience.wav`, most of a minute of the dungeon left to itself.
 - **The player carries no light by default.** The dungeon is lit by its
   wall torches and a faint ambient, nothing else. `--light` on the command
   line gives the player the small warm light they used to carry.
