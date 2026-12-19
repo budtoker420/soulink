@@ -498,44 +498,50 @@ fn creases(t: f32, top: f32, foot: f32) -> f32 {
 }
 
 /// The back of a hand (the middle of the patch) from its knuckles (t = 0)
-/// to the wrist: tendons fanning to the knuckles, the palm round the edges
-/// dark with blood.
+/// to the wrist: the forearm's grey-green skin over tendons fanning to the
+/// knuckles, darker and bloodied towards them, the palm round the edges in
+/// grimy shadow.
 fn hand(s: f32, t: f32, _x: f32, _y: f32) -> [f32; 3] {
     let (u, v) = (s * S, t * 30.0);
     let mut col = dead_skin(u, v, 550);
     let back = bump(s, 0.5, 0.3);
-    let tendon = ((s - 0.5) * (4.0 + 2.0 * t) * TAU / 2.0 * 2.0).cos();
-    let mut k = 0.8 + 0.18 * tendon * back;
-    k *= 1.0 + 0.2 * bump(t, 0.1, 0.06) * back;
-    col = mix(
-        col,
-        BLOOD,
-        0.8 * (1.0 - back) + 0.3 * smoothstep(0.6, 0.8, fbm(u, v, 8, 3, 551)),
-    );
-    k *= 0.7 + 0.3 * back;
+    let tendon = ((s - 0.5) * 8.0 * TAU).cos().max(0.0);
+    let mut k = 0.72 + 0.14 * tendon * back * smoothstep(0.1, 0.5, t);
+    k *= 1.0 + 0.12 * bump(t, 0.1, 0.06) * back;
+    // Darker towards the knuckles, old blood over them.
+    k *= 0.72 + 0.28 * smoothstep(0.0, 0.6, t);
+    let gore = smoothstep(0.5, 0.75, fbm(u, v, 8, 3, 551)) * (1.0 - smoothstep(0.2, 0.6, t));
+    col = mix(col, scale(BLOOD, 0.8), 0.6 * gore);
+    col = mix(col, UMBER, 0.4 * (1.0 - back));
+    k *= 0.65 + 0.35 * back;
     scale(col, k)
 }
 
 /// A finger or toe from its root (s = 0) to the point of its claw (the
-/// last quarter): dead skin knuckled and creased, bloody towards the end,
-/// then a short, thick claw of dark horn going black with blood at its tip.
+/// last quarter): the same grey-green dead skin, knuckled and creased,
+/// going darker and crusted with old blood towards the end, then a short
+/// claw of dark horn going black at its tip.
 fn finger(s: f32, t: f32, x: f32, y: f32) -> [f32; 3] {
-    let across = 0.72 + 0.4 * (1.0 - (2.0 * t - 1.0).powi(2));
+    let across = 0.6 + 0.25 * (1.0 - (2.0 * t - 1.0).powi(2));
     let mut skin = dead_skin(x * 3.0, y * 3.0, 560);
-    // A knuckle: a lit knob between dark creases.
+    // A knuckle: a faintly lit knob between dark creases.
     let knuckle = |at: f32| {
-        0.25 * bump(s, at, 0.035)
-            - 0.4 * bump(s, at - 0.045, 0.015)
-            - 0.4 * bump(s, at + 0.045, 0.015)
+        0.1 * bump(s, at, 0.035)
+            - 0.35 * bump(s, at - 0.045, 0.015)
+            - 0.35 * bump(s, at + 0.045, 0.015)
     };
-    skin = scale(skin, 1.0 + knuckle(0.43) + knuckle(0.2) * 0.6);
-    skin = mix(skin, BLOOD, 0.6 * smoothstep(0.45, 0.72, s));
+    skin = scale(
+        skin,
+        (1.0 + knuckle(0.43) + knuckle(0.2) * 0.6) * (1.0 - 0.35 * smoothstep(0.2, 0.75, s)),
+    );
+    let crust = smoothstep(0.45, 0.75, s) * (0.5 + 0.5 * noise(x * 3.0, y * 3.0, 32, 562));
+    skin = mix(skin, scale(BLOOD, 0.75), 0.55 * crust);
     let horn = mix(
-        [0.22, 0.17, 0.1],
-        [0.15, 0.11, 0.07],
+        [0.2, 0.15, 0.09],
+        [0.13, 0.1, 0.06],
         fbm2(x, y, 4, 32, 2, 561),
     );
-    let claw = mix(horn, BLOOD, smoothstep(0.84, 0.95, s));
+    let claw = mix(horn, scale(BLOOD, 0.7), smoothstep(0.84, 0.95, s));
     let claw = mix(claw, scale(HOLLOW, 1.3), smoothstep(0.94, 1.0, s) * 0.7);
     let is_claw = smoothstep(0.75, 0.78, s);
     let mut col = mix(skin, claw, is_claw);

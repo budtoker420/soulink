@@ -33,14 +33,14 @@ pub(super) const GHOUL: Joints = Joints {
     waist: Vec3::new(0.0, 0.40, 0.10),
     arms: [
         [
-            Vec3::new(0.112, 0.628, -0.085),
-            Vec3::new(0.117, 0.483, -0.174),
-            Vec3::new(0.122, 0.408, -0.327),
+            Vec3::new(0.096, 0.628, -0.085),
+            Vec3::new(0.1, 0.483, -0.174),
+            Vec3::new(0.104, 0.408, -0.327),
         ],
         [
-            Vec3::new(-0.112, 0.628, -0.085),
-            Vec3::new(-0.117, 0.483, -0.174),
-            Vec3::new(-0.122, 0.408, -0.327),
+            Vec3::new(-0.096, 0.628, -0.085),
+            Vec3::new(-0.1, 0.483, -0.174),
+            Vec3::new(-0.104, 0.408, -0.327),
         ],
     ],
     legs: Some([
@@ -536,21 +536,26 @@ fn arm(art: &mut Art, side: usize) {
             (wrist, 0.01, 0.014),
         ];
         limb(art, &path, 5, skin::FOREARM, wrist, elbow, out);
-        // The hand hangs out and down from the wrist, beside the thigh
-        // rather than in front of the body.
-        let hang = (lower * 0.7 + out * 0.5 - Vec3::Y * 0.4).normalize();
+        // The hand droops from the wrist, hanging rather than held out.
+        let hang = (lower * 0.75 + out * 0.12 - Vec3::Y * 0.45).normalize();
         art.smooth(ROUND, |art| claw(art, wrist, hang, sx));
     });
 }
 
-/// A clawed hand at `wrist`, reaching along `dir`, palm down: a bony
-/// hand, four knuckled fingers curling down to short claws, a thumb.
+/// A gaunt clawed hand at `wrist`, hanging along `dir`, its back up: a
+/// narrow palm tapering to the knuckles, four long thin fingers splayed a
+/// little and curling down, each ending in a short claw, and a thumb. It is
+/// about as long as the face is tall and half as wide.
 fn claw(art: &mut Art, wrist: Vec3, dir: Vec3, sx: f32) {
-    let knuckles = wrist + dir * 0.044;
+    let knuckles = wrist + dir * 0.034;
     let frame = along(wrist, knuckles, 1.0, 1.0);
     let across = frame.transform_vector3(Vec3::X).normalize();
     let up = frame.transform_vector3(Vec3::Z).normalize();
-    let up = if up.y < 0.0 { -up } else { up };
+    let up = if (up - dir * dir.dot(up)).dot(Vec3::new(0.0, 1.0, -0.3)) < 0.0 {
+        -up
+    } else {
+        up
+    };
     art.wrapped(
         layer::SKIN_GHOUL,
         skin::HAND,
@@ -559,29 +564,32 @@ fn claw(art: &mut Art, wrist: Vec3, dir: Vec3, sx: f32) {
         up,
         TAU,
         |art| {
-            art.taper(
-                frame,
-                -0.1,
-                Vec2::new(0.015, 0.008),
-                1.0,
-                Vec2::new(0.021, 0.0065),
-                SKIN,
-            );
+            art.smooth(ROUND, |art| {
+                art.taper(
+                    frame,
+                    -0.15,
+                    Vec2::new(0.009, 0.006),
+                    1.0,
+                    Vec2::new(0.0125, 0.0045),
+                    SKIN,
+                );
+            });
         },
     );
-    for (spread, length) in [(-1.0, 0.85), (-0.33, 1.0), (0.33, 0.97), (1.0, 0.8)] {
-        let base = knuckles + across * (spread * 0.015);
-        let fan = across * (spread * 0.15);
-        let p1 = base + (dir + fan - up * 0.2).normalize() * (0.026 * length);
-        let p2 = p1 + (dir * 0.6 + fan - up * 0.7).normalize() * (0.02 * length);
-        let p3 = p2 + (dir * 0.3 - up).normalize() * (0.015 * length);
-        clawed(art, &[base, p1, p2, p3], 0.0062, up, 0.0);
+    // Four thin fingers, splayed a little, and the thumb.
+    for (spread, length) in [(-1.5, 0.86), (-0.5, 1.0), (0.5, 0.96), (1.5, 0.8)] {
+        let base = knuckles + across * (spread * 0.0085) + dir * 0.002;
+        let fan = across * (spread * 0.12);
+        let p1 = base + (dir + fan - up * 0.25).normalize() * (0.019 * length);
+        let p2 = p1 + (dir * 0.6 + fan - up * 0.7).normalize() * (0.015 * length);
+        let p3 = p2 + (dir * 0.3 - up).normalize() * (0.011 * length);
+        clawed(art, &[base, p1, p2, p3], 0.0036, up, 0.0);
     }
-    let inner = Vec3::new(-sx, 0.0, 0.0);
-    let base = wrist + dir * 0.012 + inner * 0.013 - up * 0.004;
-    let p1 = base + (dir * 0.6 + inner * 0.5 - up * 0.4).normalize() * 0.02;
-    let p2 = p1 + (dir * 0.4 - up).normalize() * 0.012;
-    clawed(art, &[base, p1, p2], 0.0058, up, 0.018);
+    let inner = across * -(across.x.signum() * sx);
+    let base = wrist + dir * 0.01 + inner * 0.009 - up * 0.003;
+    let p1 = base + (dir * 0.6 + inner * 0.5 - up * 0.4).normalize() * 0.015;
+    let p2 = p1 + (dir * 0.4 - up).normalize() * 0.009;
+    clawed(art, &[base, p1, p2], 0.0035, up, 0.013);
 }
 
 /// The leg on `side`: a wasted thigh tapering to a knob of knee, a shin
