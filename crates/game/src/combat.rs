@@ -1878,6 +1878,11 @@ pub struct Combat {
     /// solid while they stand, and smashed by the player's blows. Put here
     /// by whoever furnishes the floor, after [`Combat::populate`].
     pub props: Vec<Prop>,
+    /// What else stands on this floor and is solid, for good: each a centre
+    /// and a radius. [Town]'s people and fixtures (see [`crate::town`]); a
+    /// floor of the dungeon has none. Put here by whoever lays the place
+    /// out, after [`Combat::populate`].
+    pub fixed: Vec<(Vec2, f32)>,
     pub fighter: Fighter,
     /// Arrows and bolts in flight.
     pub shots: Vec<Shot>,
@@ -1903,6 +1908,7 @@ impl Combat {
         self.enemies.clear();
         self.chests.clear();
         self.props.clear();
+        self.fixed.clear();
         self.shots.clear();
         self.flow = Flow::default();
         for spawn in &floor.spawns {
@@ -2043,14 +2049,19 @@ impl Combat {
     }
 
     /// Everything that stands on the floor and is solid, as a centre and a
-    /// radius: the chests and the props not yet smashed.
+    /// radius: the chests, the props not yet smashed, and whatever is
+    /// [`Combat::fixed`].
     pub fn solids(&self) -> impl Iterator<Item = (Vec2, f32)> + '_ {
-        self.chests.iter().map(|c| (c.pos, CHEST_RADIUS)).chain(
-            self.props
-                .iter()
-                .filter(|p| p.stands())
-                .map(|p| (p.pos, p.radius())),
-        )
+        self.chests
+            .iter()
+            .map(|c| (c.pos, CHEST_RADIUS))
+            .chain(
+                self.props
+                    .iter()
+                    .filter(|p| p.stands())
+                    .map(|p| (p.pos, p.radius())),
+            )
+            .chain(self.fixed.iter().copied())
     }
 
     /// Lands `blows` of the player's on the prop at `index`: it is smashed,

@@ -1,10 +1,27 @@
 //! [Town] (spec 4.1b): the safe hub between layers. Who stands in it and
-//! what stands in it; the place itself is laid out by hand.
+//! what stands in it, the portals that join it to the dungeon (spec 4.1a),
+//! and what the player can do there. The place itself is laid out by hand,
+//! in [`dungeon::town`].
 
-// Seam: laid out for the Town; goes when the world is wired to it.
-#![allow(dead_code)]
+use std::f32::consts::{FRAC_PI_2, PI};
 
+use dungeon::{Floor, Tile};
 use engine::glam::Vec2;
+
+use crate::{
+    collision,
+    grid::TileGrid,
+    interact,
+    inventory_ui::ScreenInput,
+    player::Player,
+    run::FLOORS_PER_LAYER,
+    shop::Stock,
+    sound::{self, Listener},
+    world::{Phase, Travel, Used, World},
+};
+
+/// What the place is called, until it has a name of its own.
+pub const NAME: &str = "Town";
 
 /// Someone in [Town] the player can deal with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -16,12 +33,14 @@ pub enum Role {
 }
 
 impl Role {
+    #[cfg(test)]
     pub const ALL: [Role; 2] = [Role::Merchant, Role::Trainer];
 
-    pub fn name(self) -> &'static str {
+    /// What the use key does with them, as the prompt says it.
+    pub fn deal(self) -> &'static str {
         match self {
-            Role::Merchant => "Merchant",
-            Role::Trainer => "Trainer",
+            Role::Merchant => "Trade",
+            Role::Trainer => "Train",
         }
     }
 }
@@ -54,6 +73,7 @@ pub enum FixtureKind {
 }
 
 impl FixtureKind {
+    #[cfg(test)]
     pub const ALL: [FixtureKind; 3] =
         [FixtureKind::Stall, FixtureKind::Dummy, FixtureKind::Brazier];
 
@@ -96,5 +116,807 @@ impl Portal {
     /// How far open it is, 0 to 1.
     pub fn open(&self) -> f32 {
         (self.age / PORTAL_OPEN_TIME).clamp(0.0, 1.0)
+    }
+}
+
+/// How near the player's centre must be to a portal's to step through it.
+pub const PORTAL_REACH: f32 = 1.3;
+/// How far the player can be from one of the townsfolk and still deal with
+/// them: across the merchant's stall.
+pub const NPC_REACH: f32 = 1.75;
+/// A portal in the dungeon opens no nearer than this to the way down, to
+/// anything solid or to where the boss fell (its loot lies there).
+const PORTAL_CLEAR: f32 = 1.2;
+
+/// The portal within the player's reach, if `portal` is open and the
+/// player at `pos` is near enough to step through.
+pub fn portal_in_reach(portal: Option<&Portal>, pos: Vec2) -> bool {
+    portal.is_some_and(|p| p.open() >= 1.0 && p.pos.distance(pos) <= PORTAL_REACH)
+}
+
+/// Which of `npcs` the player at `pos`, looking along `forward`, is turned
+/// to and near enough to deal with: nothing but the fixtures of the place
+/// (their own stall) may stand between.
+pub fn npc_in_reach(grid: &impl TileGrid, npcs: &[Npc], pos: Vec2, forward: Vec2) -> Option<Role> {
+    interact::reaching_for(
+        grid,
+        pos,
+        forward,
+        NPC_REACH,
+        npcs.iter().map(|n| (n.pos, NPC_RADIUS)),
+    )
+    .map(|i| npcs[i].role)
+}
+
+/// Where the portal opens on `floor` when its boss falls at `fell`: open
+/// ground in the boss's own room, as near the middle of it as leaves the
+/// way down, the `solids` (each a centre and a radius) and the fallen boss
+/// well clear. With no such place it opens where the boss fell.
+pub fn portal_spot(floor: &Floor, solids: &[(Vec2, f32)], fell: Vec2) -> Vec2 {
+    let centre = |(x, y): (u32, u32)| Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
+    let room = floor
+        .boss_room
+        .and_then(|i| floor.rooms.get(i))
+        .or_else(|| {
+            floor.room_at(
+                fell.x.floor().max(0.0) as u32,
+                fell.y.floor().max(0.0) as u32,
+            )
+        });
+    let Some(room) = room else {
+        return fell;
+    };
+    let middle = Vec2::new(
+        room.x as f32 + room.w as f32 / 2.0,
+        room.y as f32 + room.h as f32 / 2.0,
+    );
+    let stairs = centre(floor.stairs);
+    let mut best: Option<(f32, Vec2)> = None;
+    for y in room.y..room.y + room.h {
+        for x in room.x..room.x + room.w {
+            let at = centre((x, y));
+            let clear = floor.tile(x as i32, y as i32) == Tile::Floor
+                && !collision::overlaps_wall(floor, at, 0.45)
+                && at.distance(stairs) >= PORTAL_CLEAR + 0.5
+                && at.distance(fell) >= PORTAL_CLEAR
+                && solids
+                    .iter()
+                    .all(|&(c, r)| c.distance(at) >= r + PORTAL_CLEAR);
+            let d = at.distance(middle);
+            if clear && best.is_none_or(|(least, _)| d < least) {
+                best = Some((d, at));
+            }
+        }
+    }
+    best.map_or(fell, |(_, at)| at)
+}
+
+/// [Town] as it is laid out: the place, and where everything in it stands.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Layout {
+    pub floor: Floor,
+    /// The portal down into the dungeon, open.
+    pub portal: Portal,
+    /// Where the player stands on arriving, and the way they face: into
+    /// the yard, their back to the portal.
+    pub arrival: Vec2,
+    pub arrival_yaw: f32,
+    pub npcs: Vec<Npc>,
+    pub fixtures: Vec<Fixture>,
+}
+
+impl Layout {
+    /// [Town], from [`dungeon::town`]: always the same.
+    pub fn new() -> Self {
+        let plan = dungeon::town();
+        let centre = |(x, y): (u32, u32)| Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
+        // The merchant looks east across their stall into the yard, the
+        // trainer west; the portal and whoever arrives by it, south.
+        let (east, south, west) = (FRAC_PI_2, PI, 3.0 * FRAC_PI_2);
+        let mut fixtures = vec![
+            Fixture {
+                kind: FixtureKind::Stall,
+                pos: centre(plan.stall),
+                yaw: east,
+            },
+            Fixture {
+                kind: FixtureKind::Dummy,
+                pos: centre(plan.dummy),
+                yaw: south,
+            },
+        ];
+        fixtures.extend(plan.braziers.iter().map(|&tile| Fixture {
+            kind: FixtureKind::Brazier,
+            pos: centre(tile),
+            yaw: 0.0,
+        }));
+        Self {
+            portal: Portal {
+                pos: centre(plan.portal),
+                yaw: south,
+                age: PORTAL_OPEN_TIME,
+            },
+            arrival: centre(plan.arrival),
+            arrival_yaw: south,
+            npcs: vec![
+                Npc {
+                    role: Role::Merchant,
+                    pos: centre(plan.merchant),
+                    yaw: east,
+                },
+                Npc {
+                    role: Role::Trainer,
+                    pos: centre(plan.trainer),
+                    yaw: west,
+                },
+            ],
+            fixtures,
+            floor: plan.floor,
+        }
+    }
+
+    /// Everything in the place that is solid, each a centre and a radius:
+    /// the people and the fixtures.
+    pub fn solids(&self) -> Vec<(Vec2, f32)> {
+        self.npcs
+            .iter()
+            .map(|n| (n.pos, NPC_RADIUS))
+            .chain(self.fixtures.iter().map(|f| (f.pos, f.kind.radius())))
+            .collect()
+    }
+
+    /// Where a fire burns: the braziers.
+    pub fn fires(&self) -> impl Iterator<Item = Vec2> + '_ {
+        self.fixtures
+            .iter()
+            .filter(|f| f.kind == FixtureKind::Brazier)
+            .map(|f| f.pos)
+    }
+}
+
+/// [Town] while the player is in it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Town {
+    pub npcs: Vec<Npc>,
+    pub fixtures: Vec<Fixture>,
+    /// What the merchant has for sale this visit.
+    pub stock: Stock,
+    /// The depth the portal leads to: the first floor of the layer the
+    /// player has yet to enter.
+    pub leads_to: u32,
+}
+
+/// Which layer the floor at `depth` belongs to, starting at 1.
+fn layer_of(depth: u32) -> u32 {
+    (depth.max(1) - 1) / FLOORS_PER_LAYER + 1
+}
+
+// [Town] and the portals in the running game.
+impl World {
+    /// Puts the player in [Town], in front of its portal, which leads to
+    /// the floor at depth `leads_to`. The merchant lays out fresh goods,
+    /// and the player is rested: health, mana and stamina are full again.
+    pub fn enter_town(&mut self, leads_to: u32) {
+        let layout = Layout::new();
+        let leads_to = leads_to.max(1);
+        let pitch = self.player.pitch;
+        self.set_floor(layout.floor.clone());
+        self.player = Player::new(layout.arrival, layout.arrival_yaw);
+        self.player.pitch = pitch;
+        // The portal lights its own apse.
+        let apse = layout.portal.pos;
+        self.torches.retain(|t| {
+            let at = t.mount();
+            (at - apse).abs().max_element() > 2.0
+        });
+        let mut places = sound::ambience::Places::of(&self.floor, &self.torches, 0);
+        places.drips.clear();
+        places.torches.extend(layout.fires());
+        places.key ^= TOWN_KEY ^ u64::from(leads_to);
+        self.places = places;
+        self.combat.fixed = layout.solids();
+        self.portal = Some(layout.portal);
+        let stock = Stock::for_visit(
+            self.run.seed,
+            layer_of(leads_to),
+            self.character.class,
+            &mut self.ids,
+        );
+        self.town = Some(Town {
+            npcs: layout.npcs,
+            fixtures: layout.fixtures,
+            stock,
+            leads_to,
+        });
+        let fighter = &mut self.combat.fighter;
+        fighter.health = fighter.max_health;
+        fighter.mana = fighter.max_mana;
+        fighter.stamina = fighter.max_stamina;
+        // A place the character knows: all of it is on the map.
+        self.explore_everything();
+    }
+
+    /// Takes the player out of [Town] and down to the floor its portal
+    /// leads to. Does nothing anywhere else.
+    pub fn leave_town(&mut self) {
+        let Some(town) = self.town.take() else {
+            return;
+        };
+        self.run.depth = town.leads_to.max(1);
+        self.set_floor(self.run.generate_floor());
+    }
+
+    /// Opens a portal to [Town] on this floor, its boss having fallen at
+    /// `fell`. It faces the player. One is enough: a second call changes
+    /// nothing.
+    pub(crate) fn open_portal(&mut self, fell: Vec2) {
+        if self.portal.is_some() || self.town.is_some() {
+            return;
+        }
+        let solids: Vec<(Vec2, f32)> = self.combat.solids().collect();
+        let pos = portal_spot(&self.floor, &solids, fell);
+        let toward = self.player.pos - pos;
+        self.portal = Some(Portal {
+            pos,
+            yaw: toward.x.atan2(-toward.y),
+            age: 0.0,
+        });
+        self.notify("A portal opens");
+        if let Some(cue) = sound::portal_open_cue(pos) {
+            let me = Listener::of(&self.player);
+            let hidden = !crate::combat::line_of_sight(&self.floor, me.pos, pos);
+            self.sfx.play(cue, me, hidden);
+        }
+    }
+
+    /// The use key's duties that belong to [Town] and the portals: step
+    /// into the portal in reach, else turn to whoever of the townsfolk is
+    /// in reach. `None` if neither is there to do.
+    pub(crate) fn use_in_town(&mut self) -> Option<Used> {
+        let me = Listener::of(&self.player);
+        if portal_in_reach(self.portal.as_ref(), self.player.pos) {
+            self.travel = if self.town.is_some() {
+                Travel::FromTown
+            } else {
+                Travel::ToTown
+            };
+            self.phase = Phase::Leaving { t: 0.0 };
+            if let Some(cue) = sound::portal_cue() {
+                self.sfx.play(cue, me, false);
+            }
+            return Some(Used::Portal);
+        }
+        let town = self.town.as_ref()?;
+        let role = npc_in_reach(
+            &self.floor,
+            &town.npcs,
+            self.player.pos,
+            self.player.forward(),
+        )?;
+        let at = town.npcs.iter().find(|n| n.role == role).map(|n| n.pos);
+        self.dealing = Some(role);
+        self.inventory_open = false;
+        self.map_open = false;
+        self.player.prev_pos = self.player.pos;
+        if let Some(cue) = at.and_then(|at| sound::greet_cue(role, at)) {
+            self.sfx.play(cue, me, false);
+        }
+        Some(Used::Dealt(role))
+    }
+
+    /// What the use key would do with the portal or the townsfolk right
+    /// now, as a prompt.
+    pub(crate) fn town_prompt(&self) -> Option<String> {
+        if portal_in_reach(self.portal.as_ref(), self.player.pos) {
+            return Some(match &self.town {
+                Some(town) => format!("E  Portal to layer {}", layer_of(town.leads_to)),
+                None => "E  Portal to town".to_string(),
+            });
+        }
+        let town = self.town.as_ref()?;
+        let role = npc_in_reach(
+            &self.floor,
+            &town.npcs,
+            self.player.pos,
+            self.player.forward(),
+        )?;
+        Some(format!("E  {}", role.deal()))
+    }
+
+    /// One tick of dealing with one of the townsfolk: their screen alone.
+    /// Coin that changes hands is shown on the HUD and heard, and whatever
+    /// was bought, sold or learned reaches the fight at once.
+    pub(crate) fn tick_dealing(&mut self, input: &engine::InputState, dt: f32) {
+        self.player.prev_pos = self.player.pos;
+        let (Some(role), Some(town)) = (self.dealing, self.town.as_mut()) else {
+            self.dealing = None;
+            return;
+        };
+        self.character.health = self.combat.fighter.health.ceil().max(0.0) as u32;
+        self.character.mana = self.combat.fighter.mana.max(0.0) as u32;
+        let input = ScreenInput::from_input(input);
+        let (close, spent, earned, trained) = match role {
+            Role::Merchant => {
+                let out = self
+                    .shop
+                    .update(&mut self.character, &mut town.stock, &input, dt);
+                (out.close, out.spent, out.earned, false)
+            }
+            Role::Trainer => {
+                let out = self.trainer.update(&mut self.character, &input, dt);
+                (out.close, out.spent, 0, out.trained)
+            }
+        };
+        let whole = |coin: u64| i64::try_from(coin).unwrap_or(i64::MAX);
+        self.coin_feed
+            .note(whole(earned).saturating_sub(whole(spent)));
+        let me = Listener::of(&self.player);
+        let moved = spent.saturating_add(earned);
+        if moved > 0
+            && let Some(cue) = sound::coins_cue(moved)
+        {
+            self.sfx.play(cue, me, false);
+        }
+        if trained && let Some(cue) = sound::train_cue() {
+            self.sfx.play(cue, me, false);
+        }
+        if close {
+            self.dealing = None;
+        }
+        self.apply_gear();
+    }
+}
+
+/// Tells [Town]'s sounds from any floor's.
+const TOWN_KEY: u64 = 0x0074_6f77_6e00_0000;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{player, run::Run};
+
+    #[test]
+    fn everything_in_town_stands_clear_of_the_walls_and_of_each_other() {
+        let town = Layout::new();
+        let solids = town.solids();
+        assert_eq!(solids.len(), Role::ALL.len() + 2 + 4);
+        for (i, &(at, r)) in solids.iter().enumerate() {
+            assert!(!collision::overlaps_wall(&town.floor, at, r), "{at:?}");
+            for &(other, s) in &solids[i + 1..] {
+                assert!(at.distance(other) >= r + s, "{at:?} and {other:?} overlap");
+            }
+        }
+        for kind in FixtureKind::ALL {
+            assert!(town.fixtures.iter().any(|f| f.kind == kind), "{kind:?}");
+            assert!(kind.radius() < 0.5, "a fixture keeps to its own tile");
+        }
+        assert_eq!(town.fires().count(), 4);
+        // The player arrives on open ground, clear of everything solid and
+        // out of the portal's reach, so one press of the use key cannot
+        // send them straight back down.
+        for &(at, r) in &solids {
+            assert!(town.arrival.distance(at) > r + player::RADIUS);
+        }
+        assert!(town.portal.open() >= 1.0);
+        assert!(!portal_in_reach(Some(&town.portal), town.arrival));
+        assert!(portal_in_reach(
+            Some(&town.portal),
+            town.portal.pos + Vec2::Y
+        ));
+    }
+
+    #[test]
+    fn a_portal_cannot_be_taken_until_it_is_open_and_near() {
+        let mut portal = Portal {
+            pos: Vec2::new(5.5, 5.5),
+            yaw: 0.0,
+            age: 0.0,
+        };
+        let near = portal.pos + Vec2::X;
+        assert_eq!(portal.open(), 0.0);
+        assert!(!portal_in_reach(Some(&portal), near), "still opening");
+        portal.age = PORTAL_OPEN_TIME;
+        assert!(portal_in_reach(Some(&portal), near));
+        assert!(!portal_in_reach(Some(&portal), portal.pos + Vec2::X * 2.0));
+        assert!(!portal_in_reach(None, near));
+    }
+
+    #[test]
+    fn the_townsfolk_are_dealt_with_from_in_front_of_them() {
+        let town = Layout::new();
+        let reach = |pos: Vec2, forward: Vec2| npc_in_reach(&town.floor, &town.npcs, pos, forward);
+        let stall = town
+            .fixtures
+            .iter()
+            .find(|f| f.kind == FixtureKind::Stall)
+            .unwrap();
+        // At the front of the stall, as close as it lets the player come,
+        // facing the merchant across it.
+        let front = stall.pos + Vec2::X * (stall.kind.radius() + player::RADIUS + 0.02);
+        assert_eq!(reach(front, Vec2::NEG_X), Some(Role::Merchant));
+        assert_eq!(reach(front, Vec2::X), None, "back turned");
+        assert_eq!(reach(front + Vec2::X * 1.5, Vec2::NEG_X), None, "too far");
+        let trainer = town.npcs.iter().find(|n| n.role == Role::Trainer).unwrap();
+        let before = trainer.pos + Vec2::NEG_X;
+        assert_eq!(reach(before, Vec2::X), Some(Role::Trainer));
+        assert_eq!(reach(town.arrival, Vec2::Y), None);
+    }
+
+    #[test]
+    fn a_boss_floors_portal_opens_on_open_ground_clear_of_everything() {
+        for seed in 1..=24u64 {
+            for depth in [5, 10, 15] {
+                let floor = Run::at_depth(seed, depth).generate_floor();
+                let mut combat = crate::combat::Combat::new();
+                combat.populate(&floor, seed);
+                let torches = crate::torches::place(&floor, seed);
+                combat.props = crate::decor::place(&floor, &torches, seed).props;
+                let solids: Vec<_> = combat.solids().collect();
+                let boss = combat
+                    .enemies
+                    .iter()
+                    .find(|e| e.kind == crate::combat::EnemyKind::Lord)
+                    .expect("a boss floor has its boss");
+                let at = portal_spot(&floor, &solids, boss.pos);
+                let c = format!("seed {seed} depth {depth}: {at:?}");
+                assert_eq!(at, portal_spot(&floor, &solids, boss.pos), "{c}");
+                assert_eq!(
+                    floor.tile(at.x.floor() as i32, at.y.floor() as i32),
+                    Tile::Floor
+                );
+                let room = &floor.rooms[floor.boss_room.unwrap()];
+                assert!(room.contains(at.x as u32, at.y as u32), "{c}");
+                let stairs = Vec2::new(floor.stairs.0 as f32 + 0.5, floor.stairs.1 as f32 + 0.5);
+                assert!(at.distance(stairs) > PORTAL_REACH, "{c}: on the way down");
+                assert!(at.distance(boss.pos) >= PORTAL_CLEAR, "{c}: on the body");
+                for &(solid, r) in &solids {
+                    assert!(at.distance(solid) >= r + PORTAL_CLEAR, "{c}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn with_nowhere_clear_the_portal_opens_where_the_boss_fell() {
+        let floor = Run::at_depth(3, 5).generate_floor();
+        let room = floor.rooms[floor.boss_room.unwrap()];
+        let middle = Vec2::new(room.x as f32 + 0.5, room.y as f32 + 0.5);
+        // One solid so big nothing in the room is clear of it.
+        let crowd = [(middle, 100.0)];
+        assert_eq!(portal_spot(&floor, &crowd, middle), middle);
+    }
+}
+
+/// [Town] and the portals in a running game.
+#[cfg(test)]
+mod in_the_world {
+    use super::*;
+    use crate::{
+        combat::EnemyKind,
+        run::Run,
+        world::{ATTACK_KEYS, DEATH_PAUSE, FADE_TIME, USE_KEY},
+    };
+    use engine::{InputState, KeyCode, Ui};
+
+    const DT: f32 = 1.0 / 60.0;
+
+    /// Ticks `world` `n` times with `keys` pressed on the first and held.
+    fn ticks(world: &mut World, keys: &[KeyCode], n: u32) {
+        let mut input = InputState::default();
+        for &key in keys {
+            input.key(key, true);
+        }
+        for _ in 0..n {
+            world.tick(&input, DT);
+            input.end_tick();
+        }
+    }
+
+    fn in_town(seed: u64) -> World {
+        let mut world = World::new(Run::new(seed));
+        world.enter_town(1);
+        world
+    }
+
+    /// Stands the player in front of the town's portal, in reach.
+    fn at_the_portal(world: &mut World) {
+        let portal = world.portal.expect("a portal is open");
+        world.player = Player::new(portal.pos + Vec2::Y * 0.9, 0.0);
+    }
+
+    /// Stands the player before one of the townsfolk, facing them.
+    fn before(world: &mut World, role: Role) {
+        let npc = *world
+            .town
+            .as_ref()
+            .unwrap()
+            .npcs
+            .iter()
+            .find(|n| n.role == role)
+            .unwrap();
+        let (s, c) = npc.yaw.sin_cos();
+        let facing = Vec2::new(s, -c);
+        // Across the stall from the merchant; an arm's length from the
+        // trainer.
+        let back = if role == Role::Merchant { 1.75 } else { 1.0 };
+        let pos = npc.pos + facing * back;
+        world.player = Player::new(pos, (-facing).x.atan2(facing.y));
+        assert!((world.player.forward() + facing).length() < 1e-4);
+    }
+
+    /// The whole of the fade out and the arrival.
+    fn through_the_fade(world: &mut World) {
+        ticks(world, &[], (2.0 * FADE_TIME / DT).ceil() as u32 + 2);
+    }
+
+    #[test]
+    fn the_town_is_safe_lit_and_known() {
+        let mut world = in_town(3);
+        let town = world.town.as_ref().expect("in town");
+        assert_eq!(town.leads_to, 1);
+        assert_eq!((town.npcs.len(), town.fixtures.len()), (2, 6));
+        assert!(!town.stock.items.is_empty(), "the merchant has goods");
+        assert_eq!(world.floor.kind, dungeon::FloorKind::Town);
+        assert!(world.combat.enemies.is_empty() && world.combat.chests.is_empty());
+        assert!(world.combat.props.is_empty() && world.litter.is_empty());
+        assert_eq!(world.combat.fixed.len(), 8);
+        assert!(world.ground.items().is_empty());
+        assert!(!world.torches.is_empty(), "torches on the walls");
+        assert!(world.places.drips.is_empty());
+        assert!(world.places.torches.len() >= world.torches.len() + 4);
+        assert_eq!(world.floor_label(), NAME);
+        assert!(world.floor_kind_label().is_some());
+        // All of it is on the map from the start.
+        let known = world.explored.clone();
+        world.explore_everything();
+        assert_eq!(world.explored, known);
+        // Nothing happens to someone who just stands there, and they earn
+        // nothing for it.
+        let (health, level) = (world.combat.fighter.health, world.character.level);
+        ticks(&mut world, &[], 600);
+        assert_eq!(world.phase, Phase::Playing);
+        assert_eq!(world.combat.fighter.health, health);
+        assert_eq!((world.character.level, world.character.xp), (level, 0));
+        assert_eq!(world.kills, 0);
+        // It is brighter than the dungeon, and it draws.
+        let lit = world.frame_params(1.0).lighting;
+        assert_eq!(lit.ambient, crate::world::TOWN_AMBIENT);
+        assert!(lit.ambient.length() > crate::world::AMBIENT.length());
+        assert!(lit.fog_end > crate::world::FOG_END);
+        let mut ui = Ui::new(1280, 720);
+        world.draw_ui(&mut ui);
+        assert!(!ui.is_empty());
+    }
+
+    #[test]
+    fn the_town_is_the_same_whatever_the_run() {
+        let (a, b) = (in_town(1), in_town(99));
+        assert_eq!(a.floor, b.floor);
+        assert_eq!(a.torches, b.torches);
+        assert_eq!(a.player, b.player);
+        assert_eq!(a.portal, b.portal);
+        let (a, b) = (a.town.unwrap(), b.town.unwrap());
+        assert_eq!((a.npcs, a.fixtures), (b.npcs, b.fixtures));
+    }
+
+    #[test]
+    fn arriving_in_town_rests_the_player() {
+        let mut world = World::new(Run::at_depth(2, 5));
+        let fighter = &mut world.combat.fighter;
+        (fighter.health, fighter.mana, fighter.stamina) = (3.0, 0.0, 1.0);
+        world.enter_town(6);
+        let fighter = &world.combat.fighter;
+        assert_eq!(fighter.health, fighter.max_health);
+        assert_eq!(fighter.mana, fighter.max_mana);
+        assert_eq!(fighter.stamina, fighter.max_stamina);
+    }
+
+    #[test]
+    fn the_people_and_fixtures_of_the_town_are_solid() {
+        let mut world = in_town(1);
+        let solids = world.combat.fixed.clone();
+        for (at, radius) in solids {
+            // Walk at it from the east for two seconds.
+            let from = at + Vec2::X * 1.2;
+            world.player = Player::new(from, 3.0 * FRAC_PI_2);
+            ticks(&mut world, &[KeyCode::KeyW], 120);
+            let gap = world.player.pos.distance(at);
+            assert!(
+                gap >= radius + crate::player::RADIUS - 1e-3,
+                "walked into what stands at {at:?}: {gap}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_towns_portal_leads_to_the_first_floor_of_the_layer_ahead() {
+        for (leads_to, layer) in [(1, 1), (6, 2), (11, 3)] {
+            let mut world = World::new(Run::at_depth(7, leads_to.max(2) - 1));
+            world.enter_town(leads_to);
+            // Out of reach on arrival: nothing to prompt, nothing to use.
+            assert_eq!(world.prompt(), None);
+            assert_eq!(world.use_key(), Used::Nothing);
+            at_the_portal(&mut world);
+            let prompt = world.prompt().expect("the portal prompts");
+            assert!(prompt.ends_with(&format!("layer {layer}")), "{prompt}");
+            ticks(&mut world, &[USE_KEY], 1);
+            assert!(matches!(world.phase, Phase::Leaving { .. }));
+            assert_eq!(world.travel, Travel::FromTown);
+            assert!(world.town.is_some(), "still in town as it fades");
+            through_the_fade(&mut world);
+            assert_eq!(world.phase, Phase::Playing);
+            assert!(world.town.is_none() && world.portal.is_none());
+            assert!(world.combat.fixed.is_empty());
+            assert_eq!(world.run.depth, leads_to);
+            assert_eq!(world.run.layer(), layer);
+            assert_eq!(world.run.floor_in_layer(), 1);
+            assert_eq!(world.floor, Run::at_depth(7, leads_to).generate_floor());
+            assert!(!world.combat.enemies.is_empty());
+            assert_ne!(world.floor_label(), NAME);
+        }
+    }
+
+    /// Leaves only the boss on a boss floor, all but dead, and has the
+    /// player cut it down.
+    fn slay_the_boss(world: &mut World) {
+        world.combat.enemies.retain(|e| e.kind == EnemyKind::Lord);
+        let boss = &mut world.combat.enemies[0];
+        boss.health = 0.5;
+        let at = boss.pos;
+        world.player = Player::new(at + Vec2::Y * 0.9, 0.0);
+        let mut input = InputState::default();
+        for i in 0..240 {
+            input.key(ATTACK_KEYS[0], i % 2 == 0);
+            world.tick(&input, DT);
+            input.end_tick();
+            if world.portal.is_some() {
+                return;
+            }
+        }
+        panic!("the boss never fell");
+    }
+
+    #[test]
+    fn a_fallen_boss_leaves_a_portal_to_town_and_the_stairs_still_go_down() {
+        let mut world = World::new(Run::at_depth(4, 5));
+        assert!(world.portal.is_none());
+        slay_the_boss(&mut world);
+        let portal = world.portal.expect("the boss left a portal");
+        assert_eq!(portal.age, 0.0);
+        assert_eq!(world.notice(), Some("A portal opens"));
+        // It takes a moment to open, and cannot be taken until it has.
+        world.combat.enemies.clear();
+        world.player = Player::new(portal.pos + Vec2::Y * 0.9, 0.0);
+        ticks(&mut world, &[], 1);
+        if world
+            .ground
+            .in_reach(&world.floor, world.player.pos, Vec2::NEG_Y)
+            .is_none()
+        {
+            assert_eq!(world.prompt(), None);
+        }
+        ticks(&mut world, &[], (PORTAL_OPEN_TIME / DT).ceil() as u32 + 1);
+        assert!(world.portal.unwrap().open() >= 1.0);
+        // The stairs are open too: the portal is a choice, not the only way.
+        assert!(!world.combat.boss_alive());
+        let mut down = World::new(Run::at_depth(4, 5));
+        down.combat.enemies.clear();
+        let stairs = down.floor.stairs;
+        down.player = Player::new(Vec2::new(stairs.0 as f32 + 0.5, stairs.1 as f32 + 0.5), 0.0);
+        assert_eq!(down.use_key(), Used::Stairs);
+        through_the_fade(&mut down);
+        assert_eq!(down.run.depth, 6);
+        assert!(down.town.is_none());
+
+        // Through the portal is the town, and its portal leads on down.
+        world.ground.clear();
+        assert_eq!(world.prompt().as_deref(), Some("E  Portal to town"));
+        assert_eq!(world.use_key(), Used::Portal);
+        assert_eq!(world.travel, Travel::ToTown);
+        through_the_fade(&mut world);
+        assert_eq!(world.phase, Phase::Playing);
+        let town = world.town.as_ref().expect("in town");
+        assert_eq!(town.leads_to, 6);
+        assert_eq!(world.run.depth, 5, "the run has not moved on yet");
+        at_the_portal(&mut world);
+        assert_eq!(world.use_key(), Used::Portal);
+        through_the_fade(&mut world);
+        assert_eq!((world.run.depth, world.run.layer()), (6, 2));
+    }
+
+    #[test]
+    fn a_second_boss_death_opens_no_second_portal_and_the_town_none_at_all() {
+        let mut world = World::new(Run::at_depth(4, 5));
+        world.open_portal(world.player.pos);
+        let first = world.portal;
+        assert!(first.is_some());
+        world.open_portal(world.player.pos + Vec2::X);
+        assert_eq!(world.portal, first);
+        // Going down the stairs leaves it behind.
+        world.set_floor(Run::at_depth(4, 6).generate_floor());
+        assert!(world.portal.is_none());
+        let mut town = in_town(1);
+        let own = town.portal;
+        town.open_portal(town.player.pos);
+        assert_eq!(town.portal, own);
+    }
+
+    #[test]
+    fn the_use_key_turns_to_the_townsfolk_and_their_screens_take_over() {
+        for role in Role::ALL {
+            let mut world = in_town(5);
+            before(&mut world, role);
+            assert_eq!(world.prompt(), Some(format!("E  {}", role.deal())));
+            ticks(&mut world, &[USE_KEY], 1);
+            assert_eq!(world.dealing, Some(role));
+            // The world waits while they deal: time passes, nobody moves,
+            // and Escape closes the screen and does not pause.
+            let stood = world.player.pos;
+            ticks(&mut world, &[KeyCode::KeyW], 30);
+            assert_eq!(world.player.pos, stood);
+            assert_eq!(world.dealing, Some(role));
+            let mut ui = Ui::new(1280, 720);
+            world.draw_ui(&mut ui);
+            ticks(&mut world, &[KeyCode::Escape], 1);
+            assert_eq!(world.dealing, None);
+            assert!(!world.pause.open);
+            // With no screen up, Escape pauses as anywhere.
+            ticks(&mut world, &[KeyCode::Escape], 1);
+            assert!(world.pause.open);
+        }
+    }
+
+    #[test]
+    fn nobody_deals_with_the_townsfolk_from_behind_or_from_afar() {
+        let mut world = in_town(5);
+        assert_eq!(world.use_key(), Used::Nothing, "from where they arrive");
+        before(&mut world, Role::Trainer);
+        world.player.yaw += PI;
+        assert_eq!(world.prompt(), None);
+        assert_eq!(world.use_key(), Used::Nothing);
+        assert_eq!(world.dealing, None);
+    }
+
+    #[test]
+    fn coin_earned_goes_in_the_purse_and_on_the_hud() {
+        let mut world = World::new(Run::new(1));
+        world.earn(0);
+        assert_eq!(world.coin_feed, crate::purse::CoinFeed::default());
+        world.earn(12);
+        world.earn(30);
+        assert_eq!(world.character.currency, 42);
+        assert_eq!(world.coin_feed.change, 42);
+        world.character.currency = u64::MAX - 1;
+        world.earn(u64::MAX);
+        assert_eq!(
+            world.character.currency,
+            u64::MAX,
+            "a purse never overflows"
+        );
+    }
+
+    #[test]
+    fn a_twentieth_of_the_coin_passes_to_the_next_run_and_nothing_else() {
+        let mut world = World::new(Run::at_depth(8, 3));
+        world.character.currency = 1000;
+        world.gain_xp(5000);
+        assert!(world.character.level > 1);
+        let (class, seed) = (world.character.class, world.run.seed);
+        world.phase = Phase::Dead { t: DEATH_PAUSE };
+        ticks(&mut world, &[KeyCode::Enter], 1);
+        assert_eq!(world.phase, Phase::Playing);
+        assert!(world.town.is_some(), "the new run starts in town");
+        assert_eq!(world.character.currency, 50);
+        assert_eq!(world.notice(), Some("50 coin passed on to you"));
+        assert_eq!((world.character.level, world.character.xp), (1, 0));
+        assert_eq!(world.character.class, class);
+        assert_ne!(world.run.seed, seed);
+        assert_eq!(world.town.as_ref().unwrap().leads_to, 1);
+        // With nothing to pass on, nothing is said.
+        world.character.currency = 19;
+        world.phase = Phase::Dead { t: DEATH_PAUSE };
+        ticks(&mut world, &[KeyCode::Enter], 1);
+        assert_eq!(world.character.currency, 0);
+        assert_eq!(world.notice(), None);
     }
 }

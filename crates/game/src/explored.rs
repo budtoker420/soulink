@@ -891,6 +891,14 @@ mod tests {
         };
         ticks(&mut world, &[KeyCode::Enter], 1);
         assert_eq!(world.phase, Phase::Playing);
+        // The new run starts in town, which is known ground: all of it is
+        // on the map, and none of the old floor.
+        assert!(world.town.is_some());
+        let known = world.explored.clone();
+        world.explore_everything();
+        assert_eq!(world.explored, known);
+        // Its first floor starts unseen.
+        world.leave_town();
         assert_eq!(world.run.depth, 1);
         assert_eq!(world.player.pos, centre(entrance(&world.floor)));
         assert_eq!(world.explored, first_look(&world.floor, world.player.pos));

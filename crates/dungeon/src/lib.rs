@@ -30,9 +30,17 @@
 //! Floors come in layers of [`LAYER_LENGTH`]. Positions 2 and 4 of a layer
 //! are [`FloorKind::SubBoss`] floors, position 5 is a [`FloorKind::Boss`]
 //! floor; see [`floor_kind`], [`layer_position`] and [`layer_number`].
+//!
+//! # [Town]
+//!
+//! One place is not generated: [`town`] is laid out by hand, the same every
+//! time. It is a [`Floor`] like any other, of [`FloorKind::Town`].
 
 mod generator;
 mod placement;
+mod town;
+
+pub use town::{TownPlan, town};
 
 #[cfg(test)]
 mod tests;
@@ -78,6 +86,9 @@ pub enum FloorKind {
     SubBoss,
     /// A boss in a large arena that also holds the stairs ([`Floor::boss_room`]).
     Boss,
+    /// Not a floor of the dungeon at all: [Town], the safe hub between
+    /// layers, laid out by hand ([`town`]). [`generate`] never builds one.
+    Town,
 }
 
 /// What a [`Spawn`] puts on its tile.

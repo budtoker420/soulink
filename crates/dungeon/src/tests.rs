@@ -714,6 +714,7 @@ fn check_spawn_rules(seed: u64, p: &GenParams, f: &Floor) {
             assert!(r.contains(b.x, b.y), "boss outside its room\n{}", c());
             assert_ne!((b.x, b.y), f.stairs);
         }
+        FloorKind::Town => panic!("the generator built a town\n{}", c()),
     }
 }
 

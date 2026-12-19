@@ -117,7 +117,23 @@ fn run(opts: &Options) -> Result<()> {
             .find(|c| c.name().eq_ignore_ascii_case(name))
             .with_context(|| format!("--class: {name:?} is not barbarian, ranger or mage"))?,
     };
-    let mut world = World::with_class(Run::at_depth(opts.seed, opts.depth), class);
+    // A game starts in the town, as a run does. Asking for a floor, or for
+    // a picture or a print of one, starts in the dungeon instead; asking
+    // for the town, or for one of its screens, starts there whatever else.
+    let headless = opts.screenshot.is_some() || opts.map;
+    let in_town = opts.town
+        || opts.shop
+        || opts.trainer
+        || (!headless && opts.depth.is_none() && opts.pos.is_none());
+    let mut world = if in_town {
+        // Its portal leads to the floor asked for, or to the first.
+        let leads_to = opts.depth.unwrap_or(1);
+        let mut world = World::with_class(Run::at_depth(opts.seed, leads_to - 1), class);
+        world.enter_town(leads_to);
+        world
+    } else {
+        World::with_class(Run::at_depth(opts.seed, opts.depth.unwrap_or(1)), class)
+    };
     world.carries_light = opts.light;
     if opts.reveal {
         for (x, y) in world.floor.secret_doors() {
@@ -126,16 +142,20 @@ fn run(opts: &Options) -> Result<()> {
     }
     if opts.map {
         print!("{}", decor::map_text(&world.floor, &world.combat.props));
-        println!(
-            "seed {}, layer {}, floor {} of {}",
-            world.run.seed,
-            world.run.layer(),
-            world.run.floor_in_layer(),
-            run::FLOORS_PER_LAYER
-        );
+        if world.town.is_some() {
+            println!("the town");
+        } else {
+            println!(
+                "seed {}, layer {}, floor {} of {}",
+                world.run.seed,
+                world.run.layer(),
+                world.run.floor_in_layer(),
+                run::FLOORS_PER_LAYER
+            );
+        }
         return Ok(());
     }
-    world.player = start_player(&world.floor, opts);
+    world.player = start_player(&world.floor, world.player, opts);
     world.look_around();
     if opts.loot {
         world.loot_everything();
@@ -188,19 +208,13 @@ fn run(opts: &Options) -> Result<()> {
             let mut scene = engine::Scene::new();
             world.draw_scene(&mut scene, 1.0);
             let mut ui = engine::Ui::new(w, h);
-            world.draw_ui(&mut ui);
-            // Seam: the town's screens, pictured over the view until the
-            // world keeps them itself.
             if opts.shop {
-                let layer = world.run.layer();
-                let class = world.character.class;
-                let stock = shop::Stock::for_visit(world.run.seed, layer, class, &mut world.ids);
-                shop_ui::ShopScreen::new().draw(&mut ui, &world.character, &stock);
-            }
-            if opts.trainer {
+                world.dealing = Some(town::Role::Merchant);
+            } else if opts.trainer {
                 training::refresh(&mut world.character);
-                trainer_ui::TrainerScreen::new().draw(&mut ui, &world.character);
+                world.dealing = Some(town::Role::Trainer);
             }
+            world.draw_ui(&mut ui);
             let image =
                 offscreen::render_to_image_scene(&gpu, &mut renderer, w, h, &frame, &scene, &ui)?;
             image
@@ -294,8 +308,9 @@ fn model_screenshot(name: &str, opts: &Options) -> Result<()> {
     Ok(())
 }
 
-fn start_player(floor: &dungeon::Floor, opts: &Options) -> Player {
-    let mut player = Player::spawn(floor, floor.entrance);
+/// Where the player starts: where the world has put them, unless the
+/// options say otherwise.
+fn start_player(floor: &dungeon::Floor, mut player: Player, opts: &Options) -> Player {
     if let Some((x, z)) = opts.pos {
         player = Player::new(Vec2::new(x, z), player.yaw);
         if floor.blocks(x.floor() as i32, z.floor() as i32) {

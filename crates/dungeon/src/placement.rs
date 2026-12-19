@@ -42,7 +42,7 @@ pub(crate) fn place(
     match floor.kind {
         FloorKind::Boss => p.place_boss(),
         FloorKind::SubBoss => sub_boss_room = p.place_sub_boss(),
-        FloorKind::Normal => {}
+        FloorKind::Normal | FloorKind::Town => {}
     }
     p.place_chests();
     p.place_enemies();

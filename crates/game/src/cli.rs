@@ -10,7 +10,9 @@ pub const USAGE: &str = "\
 usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--inventory] [--loot] [--xp <n>] [--coins <n>] [--class <name>] [--town] [--shop] [--trainer] [--attack <seconds>] [--explored] [--map-screen] [--settings] [--light] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--textures <file.png>] [--layer <name>]
 
   --seed <u64>          run seed (default 1)
-  --depth <n>           start this many floors down (default 1, the top)
+  --depth <n>           start on this floor of the dungeon, counted from the
+                        top. Without it the game starts in the town; the
+                        modes that picture or print a floor start on floor 1
   --screenshot <path>   render one 1280x720 frame to a PNG and exit
   --pos <x> <z>         start position in tile units, e.g. 10.5 4.5 is the
                         centre of tile (10, 4); default: the floor entrance
@@ -29,9 +31,12 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
   --xp <n>              start with this much experience already gained, so
                         levels, points to spend and the level-up can be seen
   --coins <n>           start with this much coin in the purse
-  --town                start in the town, not on a floor of the dungeon
-  --shop                with --screenshot: picture the merchant's screen open
-  --trainer             with --screenshot: picture the trainer's screen open
+  --town                start in the town, not on a floor of the dungeon;
+                        with --depth, its portal leads to that floor
+  --shop                with --screenshot: picture the merchant's screen
+                        open, in the town
+  --trainer             with --screenshot: picture the trainer's screen
+                        open, in the town
   --explored            start with the floor already explored, so the map
                         is filled in
   --map-screen          with --screenshot: picture the full map open
@@ -68,7 +73,8 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Options {
     pub seed: u64,
-    pub depth: u32,
+    /// The floor to start on, if one was asked for.
+    pub depth: Option<u32>,
     pub screenshot: Option<PathBuf>,
     pub pos: Option<(f32, f32)>,
     pub yaw_degrees: Option<f32>,
@@ -103,7 +109,6 @@ pub struct Options {
 pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
     let mut opts = Options {
         seed: DEFAULT_SEED,
-        depth: 1,
         ..Default::default()
     };
     let mut args = args.into_iter();
@@ -119,9 +124,9 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
             "--depth" => {
                 let v = value("--depth")?;
                 opts.depth =
-                    v.parse().ok().filter(|&d: &u32| d >= 1).with_context(|| {
+                    Some(v.parse().ok().filter(|&d: &u32| d >= 1).with_context(|| {
                         format!("--depth: {v:?} is not a whole number from 1 up")
-                    })?;
+                    })?);
             }
             "--screenshot" => opts.screenshot = Some(PathBuf::from(value("--screenshot")?)),
             "--pos" => {
@@ -205,7 +210,6 @@ mod tests {
             p(&[]).unwrap(),
             Options {
                 seed: DEFAULT_SEED,
-                depth: 1,
                 ..Default::default()
             }
         );
@@ -228,7 +232,8 @@ mod tests {
         ])
         .unwrap();
         assert_eq!(o.seed, 42);
-        assert_eq!(o.depth, 7);
+        assert_eq!(o.depth, Some(7));
+        assert_eq!(p(&[]).unwrap().depth, None);
         assert_eq!(o.screenshot, Some(PathBuf::from("out.png")));
         assert_eq!(o.pos, Some((3.5, -2.0)));
         assert_eq!(o.yaw_degrees, Some(90.0));

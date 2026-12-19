@@ -23,8 +23,12 @@ use crate::{
     player::{EYE_HEIGHT, MoveIntent, Player},
     rng::Rng,
     run::{FLOORS_PER_LAYER, Run},
+    shop_ui::ShopScreen,
     textures,
     torches::{self, Torch},
+    town::{self, Portal, Role, Town},
+    town_art,
+    trainer_ui::TrainerScreen,
 };
 
 /// Radians of turn per unit of mouse motion.
@@ -53,6 +57,8 @@ const FIZZLE_TIME: f32 = 0.4;
 const WINDED_TIME: f32 = 0.4;
 /// Seconds a notice stays up, fading out over the last of them.
 pub const NOTICE_TIME: f32 = 2.5;
+/// Salts the stream each deed's coin is rolled from.
+const COIN_SALT: u64 = 0x00C0_1255_0000;
 const NOTICE_FADE: f32 = 0.5;
 
 /// What the game is doing between ticks.
@@ -84,6 +90,22 @@ pub enum Used {
     SecretDoor(u32, u32),
     /// Tried the way down while the floor's boss still stands.
     Sealed,
+    /// Stepped into a portal: to [Town], or from it back down.
+    Portal,
+    /// Turned to one of the townsfolk to trade or to train.
+    Dealt(Role),
+}
+
+/// Where the player is bound while [`Phase::Leaving`] fades the floor out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Travel {
+    /// Down the stairs, to the next floor.
+    #[default]
+    Stairs,
+    /// Through a slain boss's portal, to [Town].
+    ToTown,
+    /// Through [Town]'s portal, to the first floor of the next layer.
+    FromTown,
 }
 
 pub struct World {
@@ -154,6 +176,23 @@ pub struct World {
     pub xp_feed: XpFeed,
     /// Coin just gained or spent, for the HUD.
     pub coin_feed: crate::purse::CoinFeed,
+    /// [Town], while the player is in it: `floor` is then the town itself
+    /// and `run.depth` the last floor they left (or 1 before the first).
+    pub town: Option<Town>,
+    /// The open portal on this floor, if there is one: [Town]'s own, or the
+    /// one a layer's boss leaves behind.
+    pub portal: Option<Portal>,
+    /// Where the fade the player is leaving by leads.
+    pub travel: Travel,
+    /// Which of the townsfolk the player is dealing with: their screen is
+    /// up, and nothing else moves.
+    pub dealing: Option<Role>,
+    /// The merchant's screen and the trainer's.
+    pub shop: ShopScreen,
+    pub trainer: TrainerScreen,
+    /// How many deeds have been paid for on this floor: each takes its coin
+    /// from a stream of its own.
+    deeds: u64,
 }
 
 impl World {
@@ -209,6 +248,13 @@ impl World {
             pause: crate::settings_ui::PauseMenu::default(),
             xp_feed: XpFeed::default(),
             coin_feed: crate::purse::CoinFeed::default(),
+            town: None,
+            portal: None,
+            travel: Travel::default(),
+            dealing: None,
+            shop: ShopScreen::new(),
+            trainer: TrainerScreen::new(),
+            deeds: 0,
         };
         world.apply_gear();
         world.combat.fighter.health = world.combat.fighter.max_health;
@@ -386,8 +432,9 @@ impl World {
     }
 
     /// The use key, first that applies: take the item on the floor in reach,
-    /// open the chest in reach, take the stairs if standing on them, search
-    /// the wall the player is facing for a secret door.
+    /// open the chest in reach, step into the portal in reach, deal with
+    /// whoever of the townsfolk is in reach, take the stairs if standing on
+    /// them, search the wall the player is facing for a secret door.
     pub fn use_key(&mut self) -> Used {
         if self.phase != Phase::Playing {
             return Used::Nothing;
@@ -395,10 +442,14 @@ impl World {
         if let Some(used) = self.use_on_loot() {
             return used;
         }
+        if let Some(used) = self.use_in_town() {
+            return used;
+        }
         if self.on_stairs() {
             if self.combat.boss_alive() {
                 return Used::Sealed;
             }
+            self.travel = Travel::Stairs;
             self.phase = Phase::Leaving { t: 0.0 };
             return Used::Stairs;
         }
@@ -425,16 +476,36 @@ impl World {
     /// entrance.
     fn descend(&mut self) {
         self.run.descend();
-        self.floor = self.run.generate_floor();
-        self.torches = torches::place(&self.floor, self.run.seed);
-        self.places = crate::sound::ambience::Places::of(&self.floor, &self.torches, self.run.seed);
+        self.set_floor(self.run.generate_floor());
+    }
+
+    /// Puts the player on `floor`, at its entrance, with everything that
+    /// goes with it: its torches, what sounds on it, its enemies and
+    /// chests, and for a floor of the dungeon its furnishings. Whatever lay
+    /// about on the last floor is gone, and so are its portal and [Town].
+    pub(crate) fn set_floor(&mut self, floor: Floor) {
+        let in_town = floor.kind == dungeon::FloorKind::Town;
+        self.floor = floor;
+        self.town = None;
+        self.portal = None;
+        self.dealing = None;
+        self.deeds = 0;
+        // The town is the same on every run, torches and all.
+        let seed = if in_town { 0 } else { self.run.seed };
+        self.torches = torches::place(&self.floor, seed);
+        self.places = crate::sound::ambience::Places::of(&self.floor, &self.torches, seed);
         let pitch = self.player.pitch;
         self.player = Player::spawn(&self.floor, self.floor.entrance);
         self.player.pitch = pitch;
         self.mesh_dirty = true;
         self.on_floor_for = 0.0;
-        self.combat.populate(&self.floor, self.run.seed);
-        let furnishing = decor::place(&self.floor, &self.torches, self.run.seed);
+        self.combat.populate(&self.floor, seed);
+        // Nobody keeps the dungeon; somebody keeps the town.
+        let furnishing = if in_town {
+            decor::Decor::default()
+        } else {
+            decor::place(&self.floor, &self.torches, seed)
+        };
         self.combat.props = furnishing.props;
         self.litter = furnishing.litter;
         self.ground.clear();
@@ -510,9 +581,15 @@ impl World {
         if shoved != Vec2::ZERO {
             self.player.prev_pos += shoved;
         }
+        let mut boss_fell = None;
         for event in &self.events {
             match event {
-                Event::EnemyDied { .. } => self.kills += 1,
+                Event::EnemyDied { kind, pos, .. } => {
+                    self.kills += 1;
+                    if *kind == combat::EnemyKind::Lord {
+                        boss_fell = Some(*pos);
+                    }
+                }
                 Event::PlayerDied => self.phase = Phase::Dead { t: 0.0 },
                 Event::ShotHit {
                     kind: ShotKind::Bolt,
@@ -526,6 +603,9 @@ impl World {
                 Event::OutOfStamina => self.winded = WINDED_TIME,
                 _ => {}
             }
+        }
+        if let Some(fell) = boss_fell {
+            self.open_portal(fell);
         }
         let (hand, me) = (
             crate::sound::Hand::of(self.held()),
@@ -541,8 +621,11 @@ impl World {
             depth: self.run.depth,
             places: &self.places,
             enemies: &self.combat.enemies,
-            town: false,
-            portals: &[],
+            town: self.town.is_some(),
+            portals: self
+                .portal
+                .as_ref()
+                .map_or(&[], |p| std::slice::from_ref(&p.pos)),
         };
         self.sfx
             .ambience(&around, dt, |p| !combat::line_of_sight(floor, me.pos, p));
@@ -550,7 +633,8 @@ impl World {
         self.award_kills();
     }
 
-    /// Ends this run and starts another from the top, with a new seed.
+    /// Ends this run and starts another in [Town], with a new seed and the
+    /// share of the dead character's coin that passes on.
     fn restart(&mut self) {
         let seed = Rng::for_floor(self.run.seed, self.run.depth, 0xDEAD).next_u64();
         let time = self.time;
@@ -558,12 +642,20 @@ impl World {
         let sfx = std::mem::take(&mut self.sfx);
         let prefs = std::mem::take(&mut self.prefs);
         let carries_light = self.carries_light;
+        // A share of the dead character's coin passes to the next.
+        let carried = crate::purse::carry_over(self.character.currency);
         *self = World::with_class(Run::at_depth(seed, 1), self.character.class);
         self.carries_light = carries_light;
         self.time = time;
         self.models = models;
         self.sfx = sfx;
         self.prefs = prefs;
+        // The new run starts in town, where it can be spent.
+        self.character.currency = carried;
+        self.enter_town(1);
+        if carried > 0 {
+            self.notify(format!("{carried} coin passed on to you"));
+        }
     }
 
     /// One simulation tick.
@@ -574,7 +666,11 @@ impl World {
             self.tick_pause(input, dt);
             return;
         }
-        if input.was_pressed(KeyCode::Escape) && !self.inventory_open && !self.map_showing() {
+        if input.was_pressed(KeyCode::Escape)
+            && !self.inventory_open
+            && !self.map_showing()
+            && self.dealing.is_none()
+        {
             self.open_pause();
             return;
         }
@@ -583,6 +679,10 @@ impl World {
         self.time += dt;
         self.events.clear();
         if self.phase == Phase::Playing {
+            if self.dealing.is_some() {
+                self.tick_dealing(input, dt);
+                return;
+            }
             if self.inventory_open {
                 self.tick_inventory(input, dt);
                 return;
@@ -599,6 +699,9 @@ impl World {
         self.on_floor_for += dt;
         self.xp_feed.tick(dt);
         self.coin_feed.tick(dt);
+        if let Some(portal) = &mut self.portal {
+            portal.age += dt;
+        }
         if let Some((_, left)) = &mut self.notice {
             *left -= dt;
             if *left <= 0.0 {
@@ -622,7 +725,12 @@ impl World {
                 self.player.prev_pos = self.player.pos;
                 let t = t + dt;
                 if t >= FADE_TIME {
-                    self.descend();
+                    match std::mem::take(&mut self.travel) {
+                        Travel::Stairs => self.descend(),
+                        // The portal back leads to the floor after this one.
+                        Travel::ToTown => self.enter_town(self.run.depth.saturating_add(1)),
+                        Travel::FromTown => self.leave_town(),
+                    }
                     self.phase = Phase::Arriving { t: 0.0 };
                 } else {
                     self.phase = Phase::Leaving { t };
@@ -702,6 +810,9 @@ impl World {
         if let Some(prompt) = self.loot_prompt() {
             return Some(prompt);
         }
+        if let Some(prompt) = self.town_prompt() {
+            return Some(prompt);
+        }
         if !self.on_stairs() {
             return None;
         }
@@ -712,8 +823,11 @@ impl World {
         })
     }
 
-    /// The floor's name, e.g. "Layer 1  Floor 2/5".
+    /// The floor's name, e.g. "Layer 1  Floor 2/5", or the town's.
     pub fn floor_label(&self) -> String {
+        if self.town.is_some() {
+            return town::NAME.to_string();
+        }
         format!(
             "Layer {}  Floor {}/{}",
             self.run.layer(),
@@ -738,6 +852,7 @@ impl World {
             dungeon::FloorKind::Normal => None,
             dungeon::FloorKind::SubBoss => Some("Something strong lurks here"),
             dungeon::FloorKind::Boss => Some("The layer's master waits"),
+            dungeon::FloorKind::Town => Some("Nothing hunts you here"),
         }
     }
 
@@ -751,8 +866,8 @@ impl World {
     }
 
     /// Adds everything that is not the floor itself to `scene`: enemies,
-    /// chests, props, the held weapon, and the wall torches with their
-    /// light.
+    /// chests, props, the held weapon, the wall torches with their light,
+    /// a portal if one is open, and in [Town] its people and fixtures.
     pub fn draw_scene(&self, scene: &mut Scene, alpha: f32) {
         let Some(models) = &self.models else { return };
         let p = self.player.interpolated_pos(alpha);
@@ -776,6 +891,17 @@ impl World {
             moving,
         );
         decor::draw(scene, models, &self.combat.props, p);
+        if let Some(town) = &self.town {
+            for npc in &town.npcs {
+                town_art::draw_npc(scene, models, npc, p, self.time);
+            }
+            for fixture in &town.fixtures {
+                town_art::draw_fixture(scene, models, fixture, self.time, self.brightness());
+            }
+        }
+        if let Some(portal) = &self.portal {
+            town_art::draw_portal(scene, models, portal, self.time, self.brightness());
+        }
         for lying in self.ground.items() {
             actors::draw_ground_item(scene, models, &lying.item, lying.pos, self.time);
         }
@@ -840,6 +966,12 @@ impl World {
         if self.inventory_open {
             self.screen.draw(ui, &self.character);
         }
+        if let (Some(role), Some(town)) = (self.dealing, &self.town) {
+            match role {
+                Role::Merchant => self.shop.draw(ui, &self.character, &town.stock),
+                Role::Trainer => self.trainer.draw(ui, &self.character),
+            }
+        }
 
         if let Phase::Dead { t } = self.phase {
             let dark = Color::rgb8(34, 10, 8);
@@ -855,6 +987,11 @@ impl World {
             ui.text_centered_spaced(cx, y + 100.0 * k, s, 3 * s, hud::TEXT_DIM, &reached);
             let slain = format!("ENEMIES SLAIN  {}", self.kills);
             ui.text_centered_spaced(cx, y + 120.0 * k, s, 3 * s, hud::TEXT_DIM, &slain);
+            let carried = crate::purse::carry_over(self.character.currency);
+            if carried > 0 {
+                let passes = format!("COIN PASSED ON  {carried}");
+                ui.text_centered_spaced(cx, y + 140.0 * k, s, 3 * s, hud::TEXT_DIM, &passes);
+            }
             if t >= DEATH_PAUSE {
                 let again = "ENTER  BEGIN AGAIN";
                 ui.text_centered_spaced(cx, y + 165.0 * k, 2 * s, 4 * s, hud::TEXT, again);
@@ -876,6 +1013,12 @@ impl World {
             self.brightness(),
             self.carries_light,
         );
+        if self.town.is_some() {
+            // Somebody keeps the fires up here: the dark stands further off.
+            let brightness = self.brightness();
+            f.lighting.ambient = TOWN_AMBIENT * brightness;
+            f.lighting.fog_end = TOWN_FOG_END;
+        }
         let (dip, nod) = camera_cue(&self.combat.fighter);
         f.camera.position.y -= dip;
         f.camera.pitch -= nod;
@@ -886,12 +1029,37 @@ impl World {
 // Experience: what the player's deeds earn, and what a new level brings.
 impl World {
     /// Gives the player the experience `deed` is worth on this floor, and
-    /// makes something of it if that brings a new level. Returns the
-    /// experience gained.
+    /// makes something of it if that brings a new level, and the coin it
+    /// pays. Returns the experience gained.
     pub fn award(&mut self, deed: Deed) -> u64 {
         let xp = deed.xp(self.run.depth);
         self.gain_xp(xp);
+        self.pay(deed);
         xp
+    }
+
+    /// Gives the player whatever coin `deed` pays on this floor. Each deed
+    /// on a floor rolls from a stream of its own, so the same run played
+    /// the same way pays the same.
+    fn pay(&mut self, deed: Deed) {
+        let mut rng = Rng::for_floor(self.run.seed, self.run.depth, COIN_SALT ^ self.deeds);
+        self.deeds += 1;
+        let coins = crate::purse::coins(deed, self.run.depth, &mut rng);
+        self.earn(coins);
+    }
+
+    /// Adds `coins` to the player's purse, shown on the HUD and heard.
+    pub fn earn(&mut self, coins: u64) {
+        if coins == 0 {
+            return;
+        }
+        self.character.currency = self.character.currency.saturating_add(coins);
+        self.coin_feed
+            .note(i64::try_from(coins).unwrap_or(i64::MAX));
+        if let Some(cue) = crate::sound::coins_cue(coins) {
+            let me = crate::sound::Listener::of(&self.player);
+            self.sfx.play(cue, me, false);
+        }
     }
 
     /// Gives the player the experience of every enemy slain this tick.
@@ -1108,6 +1276,13 @@ impl World {
         self.drop_enemy_loot();
         self.award_kills();
         self.events.clear();
+        if let Some(boss) = slain.iter().find(|e| e.kind == combat::EnemyKind::Lord) {
+            self.open_portal(boss.pos);
+            // Long open, for the picture.
+            if let Some(portal) = &mut self.portal {
+                portal.age = town::PORTAL_OPEN_TIME;
+            }
+        }
         for i in 0..self.combat.chests.len() {
             self.open_chest(i);
             self.combat.chests[i].opened = Some(combat::CHEST_OPEN_TIME);
@@ -1191,6 +1366,12 @@ pub fn read_intent(input: &InputState) -> MoveIntent {
 /// that an unlit wall is a dim shape rather than a hole, and never blue.
 /// A test keeps it (and the fog) under a ceiling, so the dark stays dark.
 pub const AMBIENT: Vec3 = Vec3::new(0.030, 0.027, 0.022);
+/// The ambient in [Town]: three times the dungeon's, the same colour. A
+/// kept place, where the far wall of the yard is a wall and not a guess.
+pub const TOWN_AMBIENT: Vec3 = Vec3::new(0.090, 0.081, 0.066);
+/// Where the murk has swallowed everything in [Town]: the whole yard is
+/// seen from the portal.
+pub const TOWN_FOG_END: f32 = 22.0;
 /// What distance fades into, and the colour behind everything: ART.md's
 /// "Deep murk", #15130f, a brown-black, in linear RGB.
 pub const FOG_COLOR: Vec3 = Vec3::new(0.0075, 0.00651, 0.00478);
@@ -1292,7 +1473,7 @@ impl engine::Game for World {
     }
 
     fn wants_cursor(&self) -> bool {
-        self.inventory_open || self.pause.open
+        self.inventory_open || self.pause.open || self.dealing.is_some()
     }
 
     fn frame_cap(&self) -> engine::FrameCap {
@@ -1837,7 +2018,7 @@ mod tests {
     }
 
     #[test]
-    fn dying_ends_the_run_and_a_new_one_starts_from_the_top() {
+    fn dying_ends_the_run_and_a_new_one_starts_in_town() {
         let mut world = World::new(Run::at_depth(8, 3));
         world.kills = 4;
         // Stand everything hostile on top of a nearly dead player.
@@ -1871,17 +2052,24 @@ mod tests {
         world.draw_ui(&mut ui);
         assert!(!ui.is_empty());
 
-        // After the pause, Enter begins a fresh run: floor 1, full health,
-        // a different dungeon, nothing carried over.
+        // After the pause, Enter begins a fresh run: in town, full health,
+        // a different dungeon ahead, nothing carried over but a share of
+        // the coin (and there was none).
         run_ticks(&mut world, &[], ticks_for(DEATH_PAUSE));
         run_ticks(&mut world, &[KeyCode::Enter], 1);
         assert_eq!(world.phase, Phase::Playing);
+        assert!(world.town.is_some());
         assert_eq!(world.run.depth, 1);
         assert_ne!(world.run.seed, 8);
         assert_eq!(world.kills, 0);
+        assert_eq!(world.character.currency, 0);
+        assert_eq!(world.character.level, 1);
         assert_eq!(world.combat.fighter.health, world.combat.fighter.max_health);
-        assert_eq!(world.player.pos, centre(world.floor.entrance));
         assert!(world.mesh_dirty());
+        // Through the portal is the top of that dungeon.
+        world.leave_town();
+        assert_eq!(world.run.depth, 1);
+        assert_eq!(world.player.pos, centre(world.floor.entrance));
         assert_eq!(world.floor, Run::new(world.run.seed).generate_floor());
     }
 
@@ -2859,6 +3047,9 @@ mod tests {
             prop.strike(2);
         }
         world.restart();
+        // (It starts in town, which holds nothing to smash.)
+        assert!(world.combat.props.is_empty() && world.litter.is_empty());
+        world.leave_town();
         assert!(!world.combat.props.is_empty());
         assert!(world.combat.props.iter().all(|p| p.stands()));
     }

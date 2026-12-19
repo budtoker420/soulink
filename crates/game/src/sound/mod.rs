@@ -640,6 +640,9 @@ pub fn use_cue(used: Used, chests: &[Chest]) -> Option<Cue> {
             Some(chests.get(i).map_or(cue, |c| cue.at(c.pos)))
         }
         Used::Stairs => Some(Cue::new(SoundId::Stairs)),
+        // The portal and the townsfolk speak for themselves (see
+        // `portal_cue` and `greet_cue`).
+        Used::Portal | Used::Dealt(_) => None,
         Used::SecretDoor(x, y) => {
             Some(Cue::new(SoundId::SecretDoor).at(Vec2::new(x as f32 + 0.5, y as f32 + 0.5)))
         }
