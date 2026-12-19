@@ -45,7 +45,7 @@ layer, and save and resume at any point, with no known crashes.
 | M2 Combat | Done |
 | M3 Loot | Done |
 | M4 Growth | Partly: experience, levels, attributes and a first set of passive perks are in; active skills and traits are not |
-| M5 Run structure and saves | Partly: layers, sub-bosses, bosses, currency and its carry-over are in; saves are not |
+| M5 Run structure and saves | Done |
 | M5b Town | Done |
 | M6 Look and sound | Mostly in |
 | M7 Hardening | Not started |
@@ -81,11 +81,16 @@ Working today:
   ambient beds for the dungeon's own noise.
 - **Screens**: a HUD, a pause screen, and settings for frame rate, mouse
   sensitivity and volume.
-- **Tooling**: around 920 unit tests, and command-line flags that render a
+- **Saves**: every character has a save of its own, so several runs wait
+  alongside each other, listed by class. The run is written on arriving
+  anywhere, every minute and when the game closes, and comes back as it
+  was left, floor and all. Death deletes it.
+- **Starting a run**: the game opens on the saved characters, or on the
+  class screen if there are none; choosing a class begins a new run.
+- **Tooling**: around 990 unit tests, and command-line flags that render a
   screenshot, a model, the textures or the sounds without anyone at the keyboard.
 
-Not built yet: saving and resuming, traits and active skills, and choosing
-a class in the game (for now it is the `--class` flag).
+Not built yet: traits and active skills.
 
 ## Running it
 
@@ -94,10 +99,11 @@ cargo run -p game
 cargo test
 ```
 
-The game starts in the town, with a new seed each time it is started. Useful
+The game opens on the saved characters, or on the class screen if there are
+none, and a new run starts in the town with a seed of its own. Useful
 flags go after `--`, for example `cargo run -p game -- --seed 7 --class mage`
-to play a chosen seed again, or `--depth 3` to start on a floor of the
-dungeon. The screenshot and map modes use seed 1 unless given one, so their
+to begin a mage at once on a chosen seed, or `--depth 3` to start on a floor
+of the dungeon. The screenshot and map modes use seed 1 unless given one, so their
 output repeats. Run with `--help` for the full list.
 
 | Key | Action |

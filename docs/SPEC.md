@@ -70,8 +70,11 @@ character's power through levels and better equipment.
 - **Permadeath**: death ends the run for good. The character, gear and levels
   are lost.
 - **Carry-over**: 5% of the currency held at death passes to the next run
-  (rounded down). Nothing else does. The death screen says how much, and
-  the new run starts in [Town] with it.
+  (rounded down). Nothing else does. The death screen says how much. It is
+  put by at the moment of death and waits, with whatever other deaths add
+  to it, for the next new character, who starts in [Town] with all of it;
+  the class screen says how much is waiting. A saved character carried on
+  gets none of it.
 
 ### 4.1b [Town]
 "[Town]" is a placeholder name; the game shows it as "Town". It is the safe
@@ -110,7 +113,7 @@ hub between layers: no enemies, no combat, nothing to smash or to find.
   prompt says which layer it leads to.
 - **A run starts in [Town]**, so the currency carried over from the last run
   can be spent before the first descent. So does the run after a death.
-- **(proposed)** The run is saved on arriving in [Town].
+- The run is saved on arriving in [Town] (section 4.7).
 - **(proposed)** [Town] is one small hand-laid-out area, not generated. This
   is the single exception to "no hand-built levels".
 - On the command line, `--town` starts there (with `--depth`, its portal
@@ -408,6 +411,16 @@ keeps.
   the total. Stealth and cooldowns have no system yet.
 - **Classes**: the player picks a class at the start of a run. A class sets
   the character's base attributes and has its own perks and skills.
+- **The class screen** comes up whenever a new character is to set out:
+  from New character on the characters screen (section 4.7), when the game
+  opens with nothing saved, and after a death, with the class of the fallen
+  picked. It shows the three classes side by side, each with its emblem, a
+  line on what it is, its starting attributes (the two it leans on picked
+  out), health and mana, what it sets out with and what it can learn; over
+  them, the coin passed on that the new character will start with. Left
+  and Right or 1, 2, 3 choose, Enter begins, Escape goes back to the
+  characters; with the mouse a click picks a class and a second click, or
+  Begin, sets out. The run begins in [Town] with a seed of its own.
 - **Perks and skills are unlocked in two steps.** Reaching a given level makes
   a given skill or perk *trainable*. The player then visits a trainer in
   [Town] and pays currency to actually unlock it and use it. Levelling alone
@@ -472,10 +485,47 @@ keeps.
 ### 4.7 Saves
 - Required. The run in progress can be saved and resumed: floor seed and state,
   player, inventory, depth.
-- **(proposed)** Save on exit and on descending a floor.
-- **(proposed)** Because of permadeath, the save is a suspended run, not a
-  checkpoint: it is deleted when the character dies, so a death cannot be
-  undone by reloading.
+- **Each character has a save of its own**, so several runs wait alongside
+  each other. A new character gets one the moment it sets out.
+- **What is kept**: the run's seed and depth; the character, with level,
+  experience, attributes, what is trained, coin and everything worn and
+  carried; health, mana and stamina; where the player stands and looks;
+  and what has become of the floor: who is left and where, with their
+  health and whether they had noticed the player, which chests are open,
+  what is smashed, what lies on the ground, what is on the map, which
+  secret doors are found, and a fallen boss's portal. In [Town], the
+  merchant's goods as they stand. What is over in a moment is not kept: a
+  swing half made, an arrow in the air, an enemy's raised arm.
+- **When it is written**: on arriving on a floor or in [Town], every minute
+  of play, on leaving for the characters screen, and when the game closes,
+  however it closes.
+- **The characters screen** is what the game opens on when anything is
+  saved. It lists the saved characters by class, Barbarian, Ranger, Mage,
+  and within a class the one played last first: name, level, where they
+  wait, coin, enemies slain and how long ago they were played. The one
+  played last of all is picked to begin with. Up and Down choose, Enter
+  carries the character on, Delete or X deletes it after asking, and under
+  the list are New character (to the class screen, section 4.6) and Quit;
+  with the mouse a click picks and a second click takes. With nothing
+  saved the game opens on the class screen instead. Main menu on the pause
+  screen (section 4.9) comes back here.
+- **Carrying on** puts the character where they stood, their weapon at
+  rest, the floor as they left it; it fades in as an arrival does.
+- Because of permadeath, the save is a suspended run, not a checkpoint: it
+  is deleted the moment the character dies, so a death cannot be undone by
+  reloading or by closing the game on the death screen.
+- Saves are plain text files, one for each character, in a `saves` folder
+  beside `settings.cfg` (section 4.9), with the coin passed on in
+  `carried.cfg` beside them. A floor is not written out: it is made again
+  from the seed, and the file says what has changed on it. If a later
+  version of the game makes that floor differently, the character is kept
+  whole and starts the floor afresh at its entrance, and is told so. A file
+  that cannot be read is left alone and left off the list. The headless
+  runs neither read nor write any of it.
+- On the command line, asking for a class, a place to start or something
+  to start with (`--class`, `--depth`, `--pos`, `--town`, `--xp`, `--coins`,
+  `--loot`, `--explored`, `--reveal`) skips both screens and begins that
+  run at once as a new character, saved like any other.
 
 ### 4.8 Presentation
 - **Assets are generated in code**: procedural textures, low-poly meshes built
@@ -541,9 +591,11 @@ keeps.
   coin just spent dimmer ("-40"), fading as the experience gain does. In
   [Town] the floor depth reads "Town".
   Screens: inventory, pause, death, and in [Town] the merchant's and the
-  trainer's. The death screen says the level reached and the coin that
-  passes on. The screens letter their text as the HUD does (art direction
-  2.7).
+  trainer's; before a run, the characters screen and the class screen
+  (sections 4.7 and 4.6), which have the picture to themselves. The death
+  screen says the level reached and the coin that passes on, and Enter on
+  it leads to the class screen. The screens letter their text as the HUD
+  does (art direction 2.7).
 - **The merchant's screen** lists the merchant's goods on the left, a row
   each: the item in its rarity's colour, a line about it, and the asking
   price, in red with what the purse is short by when it cannot cover it.
