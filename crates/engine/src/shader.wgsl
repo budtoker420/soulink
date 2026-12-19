@@ -160,7 +160,8 @@ fn fs_main(i: VsOut) -> @location(0) vec4<f32> {
 
     let carried = point_light(g.light_pos, vec4<f32>(g.light_color.rgb, 0.0), i.world, n);
     // Moving instances get a higher ambient floor, and the carried light
-    // reaches them further, so a figure stands out from the wall behind.
+    // (when the frame has one: its colour may be black) reaches them
+    // further, so a figure stands out from the wall behind.
     var light = g.ambient.rgb * mix(1.0, g.ambient.w, i.actor) + carried;
     if i.actor > 0.5 {
         let fill = point_light_falling(

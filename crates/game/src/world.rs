@@ -449,7 +449,7 @@ impl World {
             Phase::Playing => 1.0,
             Phase::Leaving { t } => 1.0 - (t / FADE_TIME).clamp(0.0, 1.0),
             Phase::Arriving { t } => (t / FADE_TIME).clamp(0.0, 1.0),
-            // The torch gutters as the player falls.
+            // The light fails as the player falls.
             Phase::Dead { t } => 1.0 - 0.8 * (t / DEATH_PAUSE).clamp(0.0, 1.0),
         }
     }
@@ -610,7 +610,7 @@ impl World {
             }
             Phase::Dead { t } => {
                 self.player.prev_pos = self.player.pos;
-                // Bodies settle and the torch gutters, but nothing fights.
+                // Bodies settle and the light fails, but nothing fights.
                 let mut nowhere = self.player.pos;
                 self.combat.tick(
                     &self.floor,

@@ -10,10 +10,10 @@ use crate::grid::TileGrid;
 
 /// How far the player sees for the map, in tiles from their eye to a tile's
 /// middle. The enemy bar's reach ([`crate::hud::SIGHT_RANGE`]), so any foe
-/// the player can pick out stands on mapped ground. It is twice the carried
-/// light's radius, so a room is mapped whole from most places inside it, yet
-/// about half of where the fog swallows the view, so a long corridor still
-/// has to be walked to be mapped.
+/// the player can pick out stands on mapped ground. It is a little under
+/// twice the reach of a wall torch, so a room is mapped whole from most
+/// places inside it, yet well short of where the fog swallows the view, so
+/// a long corridor still has to be walked to be mapped.
 pub const SIGHT_RADIUS: f32 = 9.0;
 
 /// Where in a tile a line of sight may end for the tile to count as seen,

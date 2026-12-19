@@ -352,8 +352,8 @@ fn smoothstep_f(e0: f32, e1: f32, x: f32) -> f32 {
 // two-handed ones) on the origin, business end up +Y, striking edge towards
 // -Z. And the things they shoot, flying along -Z, centred on the origin.
 
-// Held things are lit by the torch from close by, so their tints lean a
-// little cool, enough to keep wood and metal from going orange.
+// Held things are seen by amber torchlight, so their tints lean a little
+// cool, enough to keep wood and metal from going orange.
 
 /// Ash hafts, warm and well handled.
 pub(super) const HAFT: Mat = Mat::new(layer::WOOD, 0.75, 0.8, 0.95);
