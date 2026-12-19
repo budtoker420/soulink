@@ -8,7 +8,7 @@
 
 use super::{
     brute::{
-        At, Patch, band, blob, blood, grit, hide, mail, metal, nearest, patched, rivet, segment,
+        At, DRIED, Patch, band, blob, grit, hide, mail, metal, nearest, patched, rivet, segment,
     },
     *,
 };
@@ -55,12 +55,14 @@ pub const HAND: Rect = Rect::new(84.0, 64.0, 104.0, 76.0);
 pub const BLADE: Rect = Rect::new(114.0, 30.0, 124.0, 80.0);
 /// The sword's grip, wrapped round: the guard end at the top.
 pub const GRIP: Rect = Rect::new(84.0, 80.0, 98.0, 96.0);
+/// The dark lining inside the robe and the cape, as a mirrored half.
+pub const LINING: Rect = Rect::new(0.0, 92.0, 48.0, 110.0);
 
 /// Every patch of the lord's skin.
 #[cfg(test)]
-pub const PATCHES: [Rect; 16] = [
+pub const PATCHES: [Rect; 17] = [
     CUIRASS, HELM, CROWN, GOLD, HORN, LAME, STEEL, FAULD, PAULDRON, ROBE, CAPE, ARM, FOREARM, HAND,
-    BLADE, GRIP,
+    BLADE, GRIP, LINING,
 ];
 
 /// The lord's skin.
@@ -69,7 +71,7 @@ pub fn lord_skin() -> Image {
         Patch::new(CUIRASS, false, cuirass),
         Patch::new(HELM, true, helm),
         Patch::new(CROWN, true, crown),
-        Patch::new(GOLD, false, |a| metal(a, GILT, 0.0, 500)),
+        Patch::new(GOLD, false, |a| scale(metal(a, GILT, -1.0, 500), 0.72)),
         Patch::new(HORN, true, horn),
         Patch::new(LAME, false, lame),
         Patch::new(STEEL, false, |a| blackened(a, 501)),
@@ -82,6 +84,7 @@ pub fn lord_skin() -> Image {
         Patch::new(HAND, true, hand),
         Patch::new(BLADE, false, blade),
         Patch::new(GRIP, true, grip),
+        Patch::new(LINING, false, lining),
     ])
 }
 
@@ -91,16 +94,19 @@ pub fn lord_skin() -> Image {
 const BLACK_STEEL: [f32; 3] = [0.2, 0.195, 0.2];
 const WORN_STEEL: [f32; 3] = [0.44, 0.43, 0.42];
 const GILT: [f32; 3] = [0.56, 0.43, 0.21];
-const RED: [f32; 3] = [0.44, 0.075, 0.055];
-const DEEP_RED: [f32; 3] = [0.3, 0.05, 0.04];
+const RED: [f32; 3] = [0.41, 0.1, 0.08];
+const DEEP_RED: [f32; 3] = [0.3, 0.075, 0.062];
+const LINING_RED: [f32; 3] = [0.12, 0.05, 0.045];
 const SLIT: [f32; 3] = [0.07, 0.065, 0.07];
-const BLADE_STEEL: [f32; 3] = [0.42, 0.425, 0.43];
+const BLADE_STEEL: [f32; 3] = [0.33, 0.335, 0.34];
 
-/// Blackened plate: near-black steel, dented and scratched, worn to grey
-/// in places.
 fn blackened(a: &At, seed: u32) -> [f32; 3] {
     let worn = smoothstep(0.6, 0.8, fbm(a.nx, a.ny, 10, 3, seed.wrapping_add(9)));
-    metal(a, mix(BLACK_STEEL, WORN_STEEL, 0.35 * worn), 0.12, seed)
+    // No rust patches (`-1`): only a fine, dark pitting of it.
+    let col = metal(a, mix(BLACK_STEEL, WORN_STEEL, 0.35 * worn), -1.0, seed);
+    let pits = smoothstep(0.72, 0.86, grit(a, seed.wrapping_add(10)))
+        * smoothstep(0.5, 0.7, fbm(a.nx, a.ny, 8, 2, seed.wrapping_add(11)));
+    mix(col, [0.17, 0.11, 0.08], 0.6 * pits)
 }
 
 /// A raised edge of plate catching the light, `d` units in from it.
@@ -113,20 +119,31 @@ fn etched(d: f32) -> f32 {
     band(d, 0.0, 0.22, 0.18)
 }
 
-/// Woven cloth of colour `base` hanging in folds: folds run down the
-/// patch, closer together where `gather` is higher.
-fn cloth(a: &At, base: [f32; 3], gather: f32, seed: u32) -> [f32; 3] {
-    let (wx, wy) = warp(a.nx, a.ny, 5.0, seed);
-    let cells = 6 + (10.0 * gather) as u32;
-    let fold = fbm2(wx, wy, cells, 1, 3, seed.wrapping_add(1));
-    let mut k = 0.48 + 0.85 * fold;
+fn cloth(a: &At, base: [f32; 3], period: f32, seed: u32) -> [f32; 3] {
+    let (wx, wy) = warp(a.nx, a.ny, 4.0, seed);
+    // Hanging folds: light ridges and dark hollows in turn across the
+    // patch, closer together towards its top, wandering a little.
+    // Each fold its own width: the phase runs on unevenly across.
+    let uneven = 1.8 * (fbm2(a.u * 3.0, a.ny * 0.5, 3, 2, 2, seed.wrapping_add(5)) - 0.5);
+    let spacing = period * (0.65 + 0.35 * a.t());
+    let phase = a.u / spacing + uneven + 0.15 * (a.v / period).sin();
+    let ridge = 0.5 + 0.5 * (phase * TAU).sin();
+    // Some folds stand out further than others.
+    let depth = 0.55 + 0.45 * noise(phase.floor() * 11.0, 3.0, 128, seed.wrapping_add(6));
+    let ridge = 0.5 + (ridge - 0.5) * depth;
+    let fine = fbm2(wx, wy, 24, 2, 2, seed.wrapping_add(1));
+    let mut k = 0.38 + 0.7 * ridge.powf(1.3) + 0.2 * (fine - 0.5);
+    // Broad, slow light across the whole drape.
+    k *= 0.85 + 0.3 * fbm2(a.nx, a.ny, 2, 1, 2, seed.wrapping_add(7));
     let weave = (a.nx * TAU / 1.5).cos() * (a.ny * TAU / 1.5).cos();
     k *= 1.0 + 0.06 * weave;
     k *= 0.94 + 0.12 * noise2(a.nx, a.ny, 4, 96, seed.wrapping_add(2));
     // Threadbare patches and old stains.
-    k += 0.1 * smoothstep(0.62, 0.8, fbm(a.nx, a.ny, 8, 3, seed.wrapping_add(3)));
+    k += 0.08 * smoothstep(0.62, 0.8, fbm(a.nx, a.ny, 8, 3, seed.wrapping_add(3)));
     let stain = smoothstep(0.58, 0.78, fbm(wx, wy, 6, 3, seed.wrapping_add(4)));
-    let col = mix(base, scale(UMBER, 0.6), 0.4 * stain);
+    let col = mix(base, scale(UMBER, 0.5), 0.35 * stain);
+    // Hollows go colder and greyer as well as darker.
+    let col = mix(col, [0.1, 0.06, 0.06], 0.4 * (1.0 - ridge));
     scale(col, k)
 }
 
@@ -191,13 +208,7 @@ fn cuirass(a: &At) -> [f32; 3] {
         let mark = border.max(ring).max(horn).max(sword);
         col = mix(col, gold, 0.85 * mark);
     }
-    // Blood spattered across the front, low.
-    blood(
-        col,
-        a,
-        0.6 * blob(front - 6.0, v - row(0.85), 10.0, 7.0),
-        516,
-    )
+    col
 }
 
 /// The closed helm, front in the middle: a ridge over the crown, a heavy
@@ -357,20 +368,17 @@ fn pauldron(a: &At) -> [f32; 3] {
     rivet(col, GILT, du, v - (h - 3.6), 0.55)
 }
 
-/// The robe, back on the left: blood-red cloth hanging in folds, a dark
-/// panel down the front edged in gilt, a gold-embroidered band above the
-/// tattered hem, grime and old blood towards the floor.
 fn robe(a: &At) -> [f32; 3] {
     let (u, v, w) = (a.u, a.v, a.w);
     let row = |y: f32| (0.8 - y) / 0.8 * a.h;
-    let mut col = cloth(a, RED, 0.3 + 0.5 * a.t(), 580);
-    // The front panel.
+    let mut col = cloth(a, RED, 7.0, 580);
+    // The front panel, near black.
     let front = w - u;
     if front < 4.5 {
-        col = cloth(a, [0.13, 0.08, 0.07], 0.5, 581);
+        col = cloth(a, [0.075, 0.055, 0.055], 4.0, 581);
     }
-    let gold = scale(metal(a, GILT, 0.0, 582), 0.85);
-    col = mix(col, gold, 0.75 * band(front, 4.8, 0.35, 0.2));
+    let gold = scale(metal(a, GILT, -1.0, 582), 0.75);
+    col = mix(col, gold, 0.7 * band(front, 4.8, 0.35, 0.2));
     // The embroidered band: a zigzag between two lines.
     let (top, bottom) = (row(0.15), row(0.09));
     let mid = (top + bottom) / 2.0;
@@ -380,52 +388,65 @@ fn robe(a: &At) -> [f32; 3] {
     if v > top - 1.0 && v < bottom + 1.0 {
         col = mix(
             col,
-            scale(DEEP_RED, 0.6),
+            scale(DEEP_RED, 0.5),
             0.6 * band(v, mid, (bottom - top) / 2.0, 0.3),
         );
-        col = mix(col, gold, 0.85 * lines.max(zigzag));
+        col = mix(col, gold, 0.8 * lines.max(zigzag));
     }
-    // The waist under the faulds, in shadow; grime rising from the floor.
+    // The waist under the faulds, in shadow; grime rising from the floor,
+    // and old blood dried brown in the hem, in uneven tide-marks.
     let mut k = 1.0 - 0.45 * smoothstep(row(0.68), row(0.8), v);
     k *= 1.0 - 0.35 * smoothstep(row(0.3), row(0.0), v);
     col = mix(
         col,
-        scale(UMBER, 0.5),
-        0.35 * smoothstep(row(0.2), row(0.0), v) * grit(a, 583),
+        scale(UMBER, 0.45),
+        0.4 * smoothstep(row(0.22), row(0.0), v) * grit(a, 583),
+    );
+    let tide = row(0.12) + 6.0 * (fbm(a.nx, a.ny, 6, 2, 586) - 0.5);
+    col = mix(
+        col,
+        scale(DRIED, 0.8),
+        0.5 * smoothstep(tide - 1.0, tide + 1.5, v),
     );
     // The hem, frayed to threads and holes.
     let fray =
         smoothstep(row(0.07), row(0.0), v) * smoothstep(0.35, 0.65, noise2(a.nx, a.ny, 64, 6, 584));
     k *= 1.0 - 0.6 * fray;
-    col = blood(
-        col,
-        a,
-        0.7 * blob(front - 8.0, v - row(0.3), 10.0, 14.0),
-        585,
-    );
     scale(col, k)
 }
 
-/// The cape, the middle of the back on the left: a deeper red hanging in
-/// heavy folds, gathered at the shoulders, a gilt edge at its outer side,
-/// torn and filthy at the bottom.
 fn cape(a: &At) -> [f32; 3] {
     let (u, v, w) = (a.u, a.v, a.w);
     let row = |y: f32| (1.12 - y) / 1.12 * a.h;
-    let mut col = cloth(a, DEEP_RED, 0.8 - 0.5 * a.t(), 590);
+    let mut col = cloth(a, DEEP_RED, 6.0, 590);
     let mut k = 0.85 + 0.2 * smoothstep(row(1.12), row(0.9), v);
     k *= 1.0 - 0.35 * smoothstep(row(0.35), row(0.0), v);
-    let gold = scale(metal(a, GILT, 0.0, 591), 0.8);
-    col = mix(col, gold, 0.7 * band(w - u, 1.2, 0.45, 0.2));
+    let gold = scale(metal(a, GILT, -1.0, 591), 0.7);
+    col = mix(col, gold, 0.65 * band(w - u, 1.2, 0.45, 0.2));
+    // Filth and old blood soaked up from the floor, in uneven tide-marks.
     col = mix(
         col,
-        scale(UMBER, 0.5),
-        0.4 * smoothstep(row(0.25), row(0.0), v) * grit(a, 592),
+        scale(UMBER, 0.45),
+        0.45 * smoothstep(row(0.3), row(0.0), v) * grit(a, 592),
     );
+    let tide = row(0.15) + 8.0 * (fbm(a.nx, a.ny, 5, 2, 594) - 0.5);
+    col = mix(
+        col,
+        scale(DRIED, 0.75),
+        0.55 * smoothstep(tide - 1.0, tide + 2.0, v),
+    );
+    // Holes and tears near the bottom.
     let tear =
-        smoothstep(row(0.12), row(0.0), v) * smoothstep(0.4, 0.6, noise2(a.nx, a.ny, 24, 4, 593));
-    k *= 1.0 - 0.65 * tear;
+        smoothstep(row(0.14), row(0.0), v) * smoothstep(0.4, 0.6, noise2(a.nx, a.ny, 24, 4, 593));
+    k *= 1.0 - 0.7 * tear;
     scale(col, k)
+}
+
+/// The lining inside the robe and the cape: dark red-black cloth in
+/// folds, filthy towards the hem.
+fn lining(a: &At) -> [f32; 3] {
+    let col = cloth(a, LINING_RED, 6.0, 650);
+    scale(col, 1.0 - 0.4 * smoothstep(0.6, 1.0, a.t()))
 }
 
 /// The upper arm: a mail sleeve, with a gilt-edged plate over its outside.
@@ -490,14 +511,12 @@ fn hand(a: &At) -> [f32; 3] {
     scale(out, 1.0 - 0.3 * smoothstep(h - 2.0, h, v))
 }
 
-/// The blade, point at the top: ground bevels along both edges, a fuller
-/// down the middle, nicks, pitting, and blood smeared up from the guard.
 fn blade(a: &At) -> [f32; 3] {
     let (u, v, w, h) = (a.u, a.v, a.w, a.h);
     let cu = u - w / 2.0;
-    let mut col = metal(a, BLADE_STEEL, 0.15, 630);
+    let mut col = metal(a, BLADE_STEEL, -1.0, 630);
     let edge = w / 2.0 - cu.abs();
-    let mut k = 1.0 + 0.2 * smoothstep(1.6, 0.4, edge) - 0.15 * band(edge, 1.8, 0.15, 0.3);
+    let mut k = 1.0 + 0.25 * smoothstep(1.6, 0.4, edge) - 0.15 * band(edge, 1.8, 0.15, 0.3);
     // The fuller, stopping short of the point.
     let fuller = band(cu, 0.0, 0.8, 0.35) * smoothstep(0.22 * h, 0.3 * h, v);
     k *= 1.0 - 0.35 * fuller;
@@ -511,8 +530,18 @@ fn blade(a: &At) -> [f32; 3] {
         scale(BLADE_STEEL, 0.7),
         0.4 * grit(a, 632) * smoothstep(0.6, 1.0, a.t()),
     );
-    let smear = smoothstep(0.35 * h, h, v) * (0.6 + 0.4 * noise2(a.nx, a.ny, 6, 2, 633));
-    blood(col, a, smear, 634)
+    // Old blood, dried a dark brown-red, along one edge and run down
+    // towards the guard.
+    let (wx, wy) = warp(a.nx, a.ny, 5.0, 633);
+    let reach = 1.2 + 2.2 * fbm(wx, wy, 8, 3, 634);
+    let along = smoothstep(0.15 * h, 0.4 * h, v) * (1.0 - smoothstep(0.85 * h, h, v));
+    let stain = smoothstep(reach + 0.4, reach - 0.4, w - u) * along;
+    let drip = smoothstep(0.7, 0.85, noise2(a.nx, a.ny, 24, 3, 635)) * along * 0.7;
+    mix(
+        col,
+        scale([0.2, 0.075, 0.05], 0.8 + 0.4 * grit(a, 636)),
+        0.9 * stain.max(drip),
+    )
 }
 
 /// The grip: dark leather bound with gilt wire.

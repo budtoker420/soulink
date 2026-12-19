@@ -3,7 +3,7 @@
 //! Built with the brute's tools (see `brute.rs`): the big shapes modelled
 //! and rounded off, the rest painted on its skin (`textures::lord`).
 
-use super::brute::{fill, half_wrapped, hull, hung, lid, side_sign};
+use super::brute::{fill, half_wrapped, hull, hung, lid, ring_point, side_sign};
 use super::*;
 use crate::textures::lord as skin;
 
@@ -24,9 +24,9 @@ pub(super) fn lord(art: &mut Art) {
     }
 }
 
-/// The robe to the floor and the cape behind, both ragged at the hem.
+/// The robe to the floor, pleated and scalloped at the hem, and the cape
+/// behind with notches torn into its hem; both lined.
 fn robes(art: &mut Art) {
-    let lining = Mat::new(layer::CLOTH, 0.13, 0.045, 0.035);
     let robe = [
         (Vec3::new(0.0, 0.0, 0.02), 0.34, 0.3),
         (Vec3::new(0.0, 0.22, 0.02), 0.3, 0.26),
@@ -34,18 +34,18 @@ fn robes(art: &mut Art) {
         (Vec3::new(0.0, 0.7, 0.02), 0.2, 0.165),
         (Vec3::new(0.0, 0.8, 0.02), 0.19, 0.155),
     ];
-    let hem = [0.0, 0.05, 0.015, 0.07, 0.02, 0.0, 0.06, 0.03];
+    // How deep the pleats fold at each ring: deep at the hem, gone by the
+    // knee.
+    let depth = [0.075, 0.035, 0.0, 0.0, 0.0];
+    let hem = [0.0, 0.07, 0.01, 0.09, 0.025, 0.0, 0.08, 0.035, 0.06, 0.0];
     art.smooth(70.0, |a| {
         a.mirrored(|a| {
             half_wrapped(a, L, skin::ROBE, (0.0, 0.8), 0.02, (0.0, PI), |a| {
-                hull(a, &robe, (0.0, PI), 7, 1.0, &hem, SKIN);
+                pleated(a, &robe, &depth, &hem, false);
             });
-            let inside: Vec<(Vec3, f32, f32)> = robe[..2]
-                .iter()
-                .map(|&(c, rx, rz)| (c, rx - 0.005, rz - 0.005))
-                .collect();
-            let back: Vec<f32> = hem.iter().rev().copied().collect();
-            hull(a, &inside, (PI, 0.0), 7, 1.0, &back, lining);
+            half_wrapped(a, L, skin::LINING, (0.0, 0.8), 0.02, (0.0, PI), |a| {
+                pleated(a, &robe[..2], &depth, &hem, true);
+            });
         })
     });
     let cape = [
@@ -55,21 +55,61 @@ fn robes(art: &mut Art) {
         (Vec3::new(0.0, 1.06, 0.04), 0.25, 0.21),
         (Vec3::new(0.0, 1.13, 0.03), 0.19, 0.165),
     ];
-    let hem = [0.06, 0.0, 0.09, 0.02, 0.05, 0.0];
+    let hem = [0.03, 0.12, 0.0, 0.16, 0.04, 0.0, 0.13, 0.015, 0.06];
     let arc = (1.65, PI);
     art.smooth(70.0, |a| {
         a.mirrored(|a| {
             half_wrapped(a, L, skin::CAPE, (0.0, 1.13), 0.04, arc, |a| {
-                hull(a, &cape, arc, 5, 1.0, &hem, SKIN);
+                hull(a, &cape, arc, 8, 1.0, &hem, SKIN);
             });
             let inside: Vec<(Vec3, f32, f32)> = cape
                 .iter()
                 .map(|&(c, rx, rz)| (c, rx - 0.005, rz - 0.005))
                 .collect();
             let back: Vec<f32> = hem.iter().rev().copied().collect();
-            hull(a, &inside, (arc.1, arc.0), 5, 1.0, &back, lining);
+            half_wrapped(a, L, skin::LINING, (0.0, 1.13), 0.04, arc, |a| {
+                hull(a, &inside, (arc.1, arc.0), 8, 1.0, &back, SKIN);
+            });
         })
     });
+}
+
+/// The right half of the robe round upright axes through `rings` (bottom
+/// to top), folded in and out at each point by `depth` of each ring, its
+/// hem lifted by `hem` and a little more in each fold, so it hangs in
+/// uneven scallops. Facing out, or in for its lining.
+fn pleated(art: &mut Art, rings: &[(Vec3, f32, f32)], depth: &[f32], hem: &[f32], inward: bool) {
+    const SEGMENTS: usize = 9;
+    const FOLD: [f32; SEGMENTS + 1] = [1.0, -0.8, 0.7, -1.0, 0.9, -0.6, 1.0, -0.9, 0.6, -0.8];
+    let shrink = if inward { 0.006 } else { 0.0 };
+    let grid: Vec<Vec<Vec3>> = rings
+        .iter()
+        .enumerate()
+        .map(|(i, &(c, rx, rz))| {
+            (0..=SEGMENTS)
+                .map(|k| {
+                    let a = PI * k as f32 / SEGMENTS as f32;
+                    let grow = 1.0 + depth[i] * FOLD[k];
+                    let lift = if i == 0 {
+                        hem[k] + 0.02 * (-FOLD[k]).max(0.0)
+                    } else {
+                        0.0
+                    };
+                    ring_point(c, rx * grow - shrink, rz * grow - shrink, a, 1.0) + Vec3::Y * lift
+                })
+                .collect()
+        })
+        .collect();
+    for pair in grid.windows(2) {
+        for k in 0..SEGMENTS {
+            let [a, b, c, d] = [pair[0][k + 1], pair[0][k], pair[1][k], pair[1][k + 1]];
+            if inward {
+                art.quad([d, c, b, a], SKIN);
+            } else {
+                art.quad([a, b, c, d], SKIN);
+            }
+        }
+    }
 }
 
 /// The cuirass, the lames round the waist, and the spiked pauldrons.
@@ -523,7 +563,7 @@ fn greatsword(art: &mut Art) {
     );
     // The cross guard, its tips turned down towards the blade.
     let guard = Vec3::Y * 0.072;
-    fill(art, L, skin::STEEL, guard, 0.25, |a| {
+    fill(art, L, skin::GOLD, guard, 0.25, |a| {
         a.beam(
             guard - Vec3::Z * 0.11,
             guard + Vec3::Z * 0.11,
