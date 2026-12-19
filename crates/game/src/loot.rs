@@ -17,14 +17,20 @@
 //!   depth exactly as enemy health does, and each rarity tier adds about 15%.
 //! - **How much.** An ordinary enemy drops something one time in five on
 //!   the first floor, an elite most times, a chest always one item, a secret
-//!   chest, sub-boss or boss more, led by a piece of gear. Deeper floors hold
-//!   more enemies, so each one's gear thins to match while its potions do
-//!   not. A first floor pays out about two and a half health potions and ten
-//!   pieces of gear in all, most of them from its seven or so chests.
-//! - **Rarity.** Each source has a luck factor (ordinary enemy < elite <
-//!   chest < sub-boss < secret chest and boss), raised a little by depth.
-//!   Luck lifts the odds of every tier above common, but legendaries stay
-//!   rare everywhere (under 4% of gear even from a deep boss).
+//!   chest more, a sub-boss two or three and a boss four to six, each of
+//!   those three led by a piece of gear. Deeper floors hold more enemies, so
+//!   each one's gear thins to match while its potions do not. A first floor
+//!   pays out about two and a half health potions and ten pieces of gear in
+//!   all, most of them from its seven or so chests. A smashed barrel, crate
+//!   or urn holds one item about one time in twenty-two at any depth, so a
+//!   floor's fifty or so add about one health potion and one piece of gear.
+//! - **Rarity.** Each source has a luck factor (breakable < ordinary enemy <
+//!   elite < chest < secret chest < sub-boss < boss), raised a little by
+//!   depth. Luck lifts the odds of every tier above common, the higher tiers
+//!   most. A sub-boss's lead piece is never below uncommon and a boss's
+//!   never below rare, so the best gear comes from them. Legendaries are all
+//!   but unseen from ordinary enemies, about one piece in fifty from the
+//!   first layer's boss, and nearer one in twelve from a boss deep down.
 //! - **What kind of item.** Gear leans towards the class: most weapons and
 //!   off-hand pieces are ones the class fights with, and every piece's first
 //!   bonus is on an attribute the class leans on. Health potions are the
@@ -49,7 +55,7 @@ pub enum Source {
     /// A chest. `secret` chests stand in secret rooms and pay out best.
     Chest { secret: bool },
     /// A barrel, a crate or an urn, smashed open. There are many on a
-    /// floor, so each holds little.
+    /// floor, so most hold nothing and none more than one item.
     #[allow(dead_code)]
     Breakable,
 }
@@ -76,9 +82,10 @@ pub fn roll(
     (0..count)
         .map(|i| {
             // The sources that are a fight or a find in themselves always
-            // lead with a piece of gear worth comparing.
+            // lead with a piece of gear worth comparing, and a sub-boss's or
+            // boss's is never below its floor.
             if i == 0 && promises_gear(source) {
-                let rarity = smith.rarity(luck);
+                let rarity = smith.rarity_at_least(luck, lead_floor(source));
                 return smith.gear(rarity);
             }
             match smith.rng.weighted(&odds.weights()) {
@@ -102,16 +109,21 @@ pub const MAX_DROP: usize = 6;
 const ENEMY_DROP_CHANCE: f32 = 0.2;
 /// The chance an elite on the first floor drops anything at all.
 const ELITE_DROP_CHANCE: f32 = 0.8;
+/// The chance a breakable holds anything at all, at any depth. A floor
+/// holds about fifty, so together they give about one health potion and
+/// one piece of gear (see [`Odds::of`]).
+const BREAKABLE_DROP_CHANCE: f32 = 0.045;
 
 /// How many items `source` yields: a sure number, then a chain of chances
 /// for one more, each tried only if the one before came off. `thinning`
 /// scales an ordinary enemy's first chance (see [`Odds::of`]).
 fn drop_count(source: Source, thinning: f32, rng: &mut Rng) -> usize {
     let (sure, first, more): (usize, f32, &[f32]) = match source {
+        // A boss ends a layer of five floors, so it pays the most.
         Source::Enemy {
             kind: EnemyKind::Lord,
             ..
-        } => (3, 0.5, &[0.2]),
+        } => (4, 0.5, &[0.2]),
         Source::Enemy {
             kind: EnemyKind::Brute,
             ..
@@ -123,8 +135,10 @@ fn drop_count(source: Source, thinning: f32, rng: &mut Rng) -> usize {
         // secret one sometimes more.
         Source::Chest { secret: false } => (1, 0.0, &[]),
         Source::Chest { secret: true } => (1, 0.35, &[0.1]),
-        // A stand-in until its odds are set: nothing.
-        Source::Breakable => (0, 0.0, &[]),
+        // Many stand on a floor, so one seldom holds anything, never more
+        // than one item, and its odds do not thin with depth: the number of
+        // breakables does not grow.
+        Source::Breakable => (0, BREAKABLE_DROP_CHANCE, &[]),
     };
     let mut n = sure;
     for p in std::iter::once(first).chain(more.iter().copied()) {
@@ -146,21 +160,38 @@ fn promises_gear(source: Source) -> bool {
     }
 }
 
+/// The lowest rarity the first item from `source` can be: uncommon from a
+/// sub-boss, rare from a boss, else any.
+fn lead_floor(source: Source) -> Rarity {
+    match source {
+        Source::Enemy {
+            kind: EnemyKind::Brute,
+            ..
+        } => Rarity::Uncommon,
+        Source::Enemy {
+            kind: EnemyKind::Lord,
+            ..
+        } => Rarity::Rare,
+        _ => Rarity::Common,
+    }
+}
+
 /// How lucky a source's rarity rolls are, before depth: 1 for an ordinary
-/// enemy. See [`Smith::rarity`].
+/// enemy. See [`Smith::rarity`]. The sub-boss and the boss are the best
+/// sources in the game, ahead of the secret chest.
 fn luck(source: Source) -> f32 {
     match source {
         Source::Enemy { kind, elite } => {
             let base = match kind {
                 EnemyKind::Skeleton | EnemyKind::Ghoul => 1.0,
-                EnemyKind::Brute => 2.6,
-                EnemyKind::Lord => 3.2,
+                EnemyKind::Brute => 4.0,
+                EnemyKind::Lord => 5.0,
             };
             if elite { base * 1.6 } else { base }
         }
         Source::Chest { secret: false } => 1.9,
         Source::Chest { secret: true } => 3.2,
-        Source::Breakable => 1.0,
+        Source::Breakable => 0.7,
     }
 }
 
@@ -198,7 +229,9 @@ impl Odds {
             Source::Enemy { .. } => (28.0, 4.0, 20.0, 3.0),
             Source::Chest { secret: false } => (18.0, 5.0, 14.0, 3.0),
             Source::Chest { secret: true } => (12.0, 8.0, 8.0, 2.0),
-            Source::Breakable => (28.0, 4.0, 20.0, 3.0),
+            // Health potions and gear about evenly: what little a floor's
+            // breakables hold is about one of each.
+            Source::Breakable => (44.0, 4.0, 12.0, 4.0),
         };
         let mana = if class == Class::Mage {
             mage_mana
@@ -386,8 +419,10 @@ const CLASS_LEAN: f32 = 0.8;
 const GEAR_WEIGHTS: [f32; 6] = [24.0, 8.0, 48.0, 6.0, 9.0, 5.0];
 
 /// Rarity weights before luck, common first. Luck multiplies tier `i` by
-/// `luck^i` (legendary like epic, so it stays a small share of the top).
-const RARITY_BASE: [f32; 5] = [100.0, 35.0, 10.0, 2.5, 0.12];
+/// `luck^i`, so legendaries, tiny at a luck of 1, gain on every other tier
+/// as luck grows: a real event from a deep boss, all but unseen from an
+/// ordinary enemy.
+const RARITY_BASE: [f32; 5] = [100.0, 35.0, 10.0, 2.5, 0.02];
 
 /// Name words for common items.
 const PLAIN_WORDS: [&str; 6] = ["Rusted", "Tarnished", "Worn", "Chipped", "Mouldy", "Dented"];
@@ -473,9 +508,17 @@ impl<'a> Smith<'a> {
 
     /// A rarity, with `luck` (1 for an ordinary enemy) raised by depth.
     pub(crate) fn rarity(&mut self, luck: f32) -> Rarity {
+        self.rarity_at_least(luck, Rarity::Common)
+    }
+
+    /// A rarity as [`Smith::rarity`] rolls it, but never below `floor`: the
+    /// tiers under it are struck out and the rest keep their odds against
+    /// each other. One roll, so it stays deterministic for the stream.
+    pub(crate) fn rarity_at_least(&mut self, luck: f32, floor: Rarity) -> Rarity {
         let deeper =
             (1.0 + LUCK_PER_DEPTH * self.depth.max(1).saturating_sub(1) as f32).min(LUCK_DEPTH_CAP);
-        let weights = rarity_weights(luck * deeper);
+        let mut weights = rarity_weights(luck * deeper);
+        weights[..floor as usize].fill(0.0);
         Rarity::ALL[self.rng.weighted(&weights)]
     }
 
@@ -689,7 +732,7 @@ impl<'a> Smith<'a> {
 
 /// Rarity weights, common first, for a roll with `luck`.
 fn rarity_weights(luck: f32) -> [f32; 5] {
-    std::array::from_fn(|i| RARITY_BASE[i] * luck.powi(i.min(3) as i32))
+    std::array::from_fn(|i| RARITY_BASE[i] * luck.powi(i as i32))
 }
 
 // ---- the starting character -------------------------------------------------------
@@ -759,34 +802,55 @@ mod tests {
 
     const ORDINARY: [EnemyKind; 2] = [EnemyKind::Skeleton, EnemyKind::Ghoul];
 
+    const BREAKABLE: Source = Source::Breakable;
+    const ENEMY: Source = Source::Enemy {
+        kind: EnemyKind::Skeleton,
+        elite: false,
+    };
+    const ELITE: Source = Source::Enemy {
+        kind: EnemyKind::Skeleton,
+        elite: true,
+    };
+    const CHEST: Source = Source::Chest { secret: false };
+    const SECRET: Source = Source::Chest { secret: true };
+    const SUB_BOSS: Source = Source::Enemy {
+        kind: EnemyKind::Brute,
+        elite: false,
+    };
+    const BOSS: Source = Source::Enemy {
+        kind: EnemyKind::Lord,
+        elite: false,
+    };
+
     /// Every source, weakest rarity luck first.
-    const SOURCES: [Source; 8] = [
-        Source::Enemy {
-            kind: EnemyKind::Skeleton,
-            elite: false,
-        },
+    const SOURCES: [Source; 9] = [
+        BREAKABLE,
+        ENEMY,
         Source::Enemy {
             kind: EnemyKind::Ghoul,
             elite: false,
         },
-        Source::Enemy {
-            kind: EnemyKind::Skeleton,
-            elite: true,
-        },
+        ELITE,
         Source::Enemy {
             kind: EnemyKind::Ghoul,
             elite: true,
         },
-        Source::Chest { secret: false },
-        Source::Enemy {
-            kind: EnemyKind::Brute,
-            elite: false,
-        },
-        Source::Chest { secret: true },
-        Source::Enemy {
-            kind: EnemyKind::Lord,
-            elite: false,
-        },
+        CHEST,
+        SECRET,
+        SUB_BOSS,
+        BOSS,
+    ];
+
+    /// One source of each standing, from the worst gear to the best, named
+    /// for tables.
+    const LADDER: [(&str, Source); 7] = [
+        ("breakable", BREAKABLE),
+        ("enemy", ENEMY),
+        ("elite", ELITE),
+        ("chest", CHEST),
+        ("secret chest", SECRET),
+        ("sub-boss", SUB_BOSS),
+        ("boss", BOSS),
     ];
 
     fn must_pay(source: Source) -> bool {
@@ -901,6 +965,9 @@ mod tests {
                     for _ in 0..150 {
                         let items = roll(source, depth, class, &mut rng, &mut ids);
                         assert!(items.len() <= MAX_DROP);
+                        if source == BREAKABLE {
+                            assert!(items.len() <= 1, "a breakable held {}", items.len());
+                        }
                         if must_pay(source) {
                             assert!(!items.is_empty(), "{source:?} paid nothing");
                         }
@@ -927,6 +994,68 @@ mod tests {
     }
 
     #[test]
+    fn a_sub_boss_or_boss_leads_with_gear_above_its_floor() {
+        for (source, floor) in [(SUB_BOSS, Rarity::Uncommon), (BOSS, Rarity::Rare)] {
+            assert_eq!(lead_floor(source), floor);
+            for depth in [0, 1, 2, 5, 10, 25, 200] {
+                let mut rng = Rng::new(depth as u64);
+                let mut ids = ItemIds::new();
+                let mut at_floor = 0;
+                for _ in 0..2000 {
+                    let items = roll(source, depth, Class::Barbarian, &mut rng, &mut ids);
+                    let lead = &items[0];
+                    assert!(!lead.is_consumable(), "{source:?} led with {}", lead.name);
+                    assert!(
+                        lead.rarity >= floor,
+                        "{source:?} depth {depth}: {}",
+                        lead.name
+                    );
+                    at_floor += usize::from(lead.rarity == floor);
+                }
+                // A real minimum, not a fixed tier: the floor itself still
+                // turns up, and so does better.
+                assert!(
+                    (1..2000).contains(&at_floor),
+                    "{source:?} depth {depth}: {at_floor} at the floor"
+                );
+            }
+        }
+        // Everything else may lead with anything.
+        for source in [ENEMY, ELITE, CHEST, SECRET, BREAKABLE] {
+            assert_eq!(lead_floor(source), Rarity::Common);
+        }
+        // Only the lead is held up: the rest of a boss's gear rolls freely.
+        let rest: Vec<Item> = {
+            let mut rng = Rng::new(4);
+            let mut ids = ItemIds::new();
+            (0..3000)
+                .flat_map(|_| roll(BOSS, 1, Class::Ranger, &mut rng, &mut ids).split_off(1))
+                .collect()
+        };
+        assert!(
+            rest.iter()
+                .any(|it| it.rarity == Rarity::Common && !it.is_consumable())
+        );
+    }
+
+    #[test]
+    fn breakables_mostly_hold_nothing_at_any_depth() {
+        for depth in [1, 5, 10, 40] {
+            let mut rng = Rng::new(15);
+            let mut ids = ItemIds::new();
+            let n = 20_000;
+            let empty = (0..n)
+                .filter(|_| roll(BREAKABLE, depth, Class::Ranger, &mut rng, &mut ids).is_empty())
+                .count();
+            let share = empty as f32 / n as f32;
+            assert!(
+                (0.94..0.97).contains(&share),
+                "depth {depth}: empty {share}"
+            );
+        }
+    }
+
+    #[test]
     fn ordinary_enemies_mostly_drop_nothing() {
         for kind in ORDINARY {
             let source = Source::Enemy { kind, elite: false };
@@ -944,70 +1073,151 @@ mod tests {
     #[test]
     fn item_counts_rise_with_the_source() {
         let mean = |source| many(source, 1, Class::Ranger, 4000, 8).len() as f32 / 4000.0;
-        let enemy = mean(SOURCES[0]);
-        let elite = mean(SOURCES[2]);
-        let chest = mean(Source::Chest { secret: false });
-        let secret = mean(Source::Chest { secret: true });
-        let brute = mean(SOURCES[5]);
-        let lord = mean(SOURCES[7]);
-        assert!(
-            enemy < elite && elite < chest && chest < secret,
-            "{enemy} {elite} {chest} {secret}"
-        );
-        assert!(secret < brute && brute < lord, "{secret} {brute} {lord}");
+        let counts = LADDER.map(|(name, source)| (name, mean(source)));
+        println!("items per roll on the first floor: {counts:?}");
+        assert!(counts.windows(2).all(|w| w[0].1 < w[1].1), "{counts:?}");
+        // A boss always gives four, and sometimes five or six.
+        let boss = counts[6].1;
+        assert!((4.5..4.75).contains(&boss), "boss {boss}");
     }
 
     // ---- rarity ---------------------------------------------------------------
 
+    /// What share of `source`'s gear at `depth` falls in each rarity tier,
+    /// and its mean tier, from rolling it until it has given `gear` pieces.
+    fn rarity_odds(source: Source, depth: u32, gear: usize, seed: u64) -> ([f32; 5], f32) {
+        let mut rng = Rng::new(seed);
+        let mut ids = ItemIds::new();
+        let mut tiers = [0usize; 5];
+        let mut n = 0;
+        // A breakable mostly holds nothing, so give up rather than spin if
+        // a source pays no gear at all.
+        for _ in 0..gear * 100 {
+            for item in roll(source, depth, Class::Ranger, &mut rng, &mut ids) {
+                if !item.is_consumable() {
+                    tiers[item.rarity as usize] += 1;
+                    n += 1;
+                }
+            }
+            if n >= gear {
+                break;
+            }
+        }
+        let shares = tiers.map(|t| t as f32 / n.max(1) as f32);
+        let mean = (0..5).map(|i| i as f32 * shares[i]).sum();
+        (shares, mean)
+    }
+
+    /// One source's row of a rarity table: its name, its share of gear in
+    /// each tier and its mean tier.
+    type Row = (&'static str, [f32; 5], f32);
+
+    /// Gear gets better with the source, from a smashed barrel up to a boss,
+    /// on every floor; a sub-boss clearly beats a secret chest and a boss
+    /// clearly beats a sub-boss.
     #[test]
-    fn rarity_rises_with_the_source() {
-        for depth in [1, 6, 20] {
-            let mean = |source| mean_rarity(&many(source, depth, Class::Barbarian, 6000, 21));
-            let enemy = mean(SOURCES[0]);
-            let elite = mean(SOURCES[2]);
-            let chest = mean(Source::Chest { secret: false });
-            let brute = mean(SOURCES[5]);
-            let secret = mean(Source::Chest { secret: true });
-            let lord = mean(SOURCES[7]);
-            assert!(enemy < elite, "depth {depth}: {enemy} {elite}");
-            assert!(elite < chest, "depth {depth}: {elite} {chest}");
-            assert!(chest < brute, "depth {depth}: {chest} {brute}");
-            assert!(brute < secret, "depth {depth}: {brute} {secret}");
-            assert!(brute < lord, "depth {depth}: {brute} {lord}");
+    fn the_best_gear_comes_from_bosses() {
+        // Print every table first, so a failure still shows them all.
+        let tables: Vec<(u32, Vec<Row>)> = [1, 5, 10, 20]
+            .into_iter()
+            .map(|depth| {
+                let table = LADDER
+                    .iter()
+                    .map(|&(name, source)| {
+                        let (shares, mean) = rarity_odds(source, depth, 30_000, 77);
+                        (name, shares, mean)
+                    })
+                    .collect();
+                (depth, table)
+            })
+            .collect();
+        for (depth, table) in &tables {
+            println!("depth {depth}: common uncommon rare epic legendary | mean");
+            for (name, s, mean) in table {
+                println!(
+                    "  {name:>12}: {:5.1}% {:5.1}% {:5.1}% {:5.1}% {:5.2}% | {mean:.2}",
+                    s[0] * 100.0,
+                    s[1] * 100.0,
+                    s[2] * 100.0,
+                    s[3] * 100.0,
+                    s[4] * 100.0
+                );
+            }
+        }
+        for (depth, table) in &tables {
+            for w in table.windows(2) {
+                assert!(
+                    w[0].2 < w[1].2,
+                    "depth {depth}: {} {} not below {} {}",
+                    w[0].0,
+                    w[0].2,
+                    w[1].0,
+                    w[1].2
+                );
+            }
+            // Clearly, not by a hair: a sixth of a tier or more on average,
+            // even deep down, where every good source crowds towards epic.
+            let mean = |name: &str| table.iter().find(|r| r.0 == name).unwrap().2;
+            let (secret, sub_boss, boss) = (mean("secret chest"), mean("sub-boss"), mean("boss"));
+            assert!(
+                sub_boss - secret > 0.17,
+                "depth {depth}: {secret} {sub_boss}"
+            );
+            assert!(boss - sub_boss > 0.17, "depth {depth}: {sub_boss} {boss}");
+            // A breakable's gear is mostly common, more so than an enemy's.
+            let (breakable, enemy) = (table[0].1, table[1].1);
+            assert!(
+                breakable[0] > 0.55 && breakable[0] > enemy[0],
+                "depth {depth}: {breakable:?}"
+            );
         }
     }
 
     #[test]
     fn rarity_rises_with_depth() {
-        for source in [SOURCES[0], Source::Chest { secret: false }, SOURCES[7]] {
+        for source in [BREAKABLE, ENEMY, CHEST, BOSS] {
             let mut last = -1.0;
             for depth in [1, 5, 12, 25, 40] {
-                let m = mean_rarity(&many(source, depth, Class::Mage, 6000, 4));
+                let n = if source == BREAKABLE { 300_000 } else { 6000 };
+                let m = mean_rarity(&many(source, depth, Class::Mage, n, 4));
                 assert!(m > last, "{source:?} depth {depth}: {m} after {last}");
                 last = m;
             }
         }
     }
 
+    /// The share of `source`'s gear at `depth` that is legendary.
+    fn legendary_share(source: Source, depth: u32) -> f32 {
+        rarity_odds(source, depth, 60_000, 6).0[4]
+    }
+
     #[test]
-    fn legendaries_stay_rare_everywhere() {
-        for luck in [1.0, 1.6, 1.9, 2.6, 3.2, 3.2 * 1.6] {
+    fn legendaries_stay_a_real_event() {
+        // Nothing but a sub-boss or boss gives more than one piece in twenty
+        // as a legendary, however deep.
+        for (_, source) in &LADDER[..5] {
+            let luck = luck(*source);
             for depth_luck in [1.0, 2.0, LUCK_DEPTH_CAP] {
                 let w = rarity_weights(luck * depth_luck);
                 let share = w[4] / w.iter().sum::<f32>();
-                assert!(share < 0.04, "luck {luck} x {depth_luck}: {share}");
+                assert!(share < 0.05, "{source:?} luck x {depth_luck}: {share}");
             }
         }
-        // And measured, from the best source deep down.
-        let items = many(SOURCES[7], 500, Class::Ranger, 3000, 6);
-        let gear = items.iter().filter(|it| !it.is_consumable()).count();
-        let legendary = items
-            .iter()
-            .filter(|it| it.rarity == Rarity::Legendary)
-            .count();
-        assert!((legendary as f32 / gear as f32) < 0.04);
-        // But they do turn up.
-        assert!(legendary > 0);
+        // Rare from the first layer's boss, which stands on the fifth floor...
+        let first = legendary_share(BOSS, 5);
+        assert!((0.01..0.03).contains(&first), "first boss {first}");
+        // ...more common with every layer down, and a real event deep down.
+        let mut last = first;
+        for depth in [10, 25, 60] {
+            let share = legendary_share(BOSS, depth);
+            println!("boss legendaries at depth {depth}: {share}");
+            assert!(share > last, "depth {depth}: {share} after {last}");
+            last = share;
+        }
+        assert!((0.06..0.12).contains(&last), "deep boss {last}");
+        // And all but unseen from an ordinary enemy on the first floor.
+        let enemy = legendary_share(ENEMY, 1);
+        assert!(enemy < 0.001, "enemy {enemy}");
     }
 
     #[test]
@@ -1348,6 +1558,37 @@ mod tests {
             println!("depth {depth}: {health:.2} health potions, {gear:.2} gear");
             assert!(health >= 2.0, "depth {depth}: {health} potions");
             assert!(gear < 1.8 * first_gear, "depth {depth}: {gear} gear");
+        }
+    }
+
+    #[test]
+    fn a_floors_breakables_add_about_a_potion_and_a_piece_of_gear() {
+        // About fifty stand on a floor at any depth.
+        const PER_FLOOR: f32 = 50.0;
+        let n = 100_000;
+        for class in Class::ALL {
+            for depth in [1, 5, 10, 40] {
+                let items = many(BREAKABLE, depth, class, n, 23);
+                let per_floor = |count: usize| count as f32 / n as f32 * PER_FLOOR;
+                let health = per_floor(
+                    items
+                        .iter()
+                        .filter(|it| {
+                            matches!(it.kind, ItemKind::Consumable(Consumable::HealthPotion(_)))
+                        })
+                        .count(),
+                );
+                let gear = per_floor(items.iter().filter(|it| !it.is_consumable()).count());
+                println!("breakables, {class:?} depth {depth}: {health:.2} health, {gear:.2} gear");
+                assert!(
+                    (0.8..1.2).contains(&health),
+                    "{class:?} depth {depth}: {health}"
+                );
+                assert!(
+                    (0.8..1.35).contains(&gear),
+                    "{class:?} depth {depth}: {gear}"
+                );
+            }
         }
     }
 

@@ -207,6 +207,17 @@ no combat.
   the player's stats.
 - Items are generated: a base type, a rarity tier and rolled bonus properties,
   scaled by floor depth.
+- **Who drops what quality.** From worst to best: smashed barrels, crates and
+  urns, ordinary enemies, elites, chests, secret chests, sub-bosses, bosses.
+  Deeper floors lift every source a little.
+  - Barrels, crates and urns mostly hold nothing and never more than one
+    item; a floor's worth adds about one health potion and one piece of
+    mostly common gear.
+  - A sub-boss always leads with a piece of gear of uncommon or better, a
+    boss with one of rare or better, and a boss gives four to six items.
+  - Legendaries stay a real event: all but unseen from ordinary enemies,
+    about one piece in fifty from the first layer's boss, more common from
+    bosses deeper down.
 - Inventory screen to compare, equip and drop. It is the character sheet
   too, where attribute points are spent (section 4.6).
 - **Consumables** (potions and the like) are a third kind of item beside
