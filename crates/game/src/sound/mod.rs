@@ -218,7 +218,7 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
                 Hand::Heavy => Cue::new(SoundId::SwingHeavy),
                 Hand::Bow => Cue::new(SoundId::BowDraw),
                 Hand::Staff => Cue::new(SoundId::Cast),
-                Hand::Wand => Cue::new(SoundId::Cast).gain(0.6).rate(1.5),
+                Hand::Wand => Cue::new(SoundId::Cast).gain(0.6).rate(1.8),
             }),
             Event::Struck { kind, pos } => struck.push((kind, pos)),
             Event::SwingHit { .. } => {
@@ -365,7 +365,7 @@ const NEAR: f32 = 1.2;
 /// Distance past which nothing is heard.
 const FAR: f32 = 24.0;
 /// Reverb send of the player's own sounds.
-const OWN_REVERB: f32 = 0.14;
+const OWN_REVERB: f32 = 0.24;
 
 /// How `at` is heard by `listener`: quieter, darker and wetter with
 /// distance, panned by where it lies against the facing, dulled a little
