@@ -751,7 +751,7 @@ fn helm(s: f32, t: f32, _x: f32, _y: f32) -> [f32; 3] {
     };
     let seam = by_rib + 1.0 - smoothstep(0.0, 0.05, (t - b0).abs().min((t - b1).abs()));
     let rust = smoothstep(0.62, 0.68, noise(sx, sy * 3.0, 128, 355) + 0.1 * g) * seam.min(1.0);
-    col = mix(col, [0.28, 0.15, 0.1], 0.6 * rust);
+    col = mix(col, [0.28, 0.15, 0.1], 0.35 * rust);
     scale(col, k)
 }
 
@@ -800,7 +800,7 @@ fn shield(s: f32, t: f32, _x: f32, _y: f32) -> [f32; 3] {
     let cross = (xm.abs() < 0.017 && zm > -0.125 && zm < 0.155)
         || (zm > -0.075 && zm < -0.041 && xm.abs() < 0.105);
     let paint = if cross {
-        scale(BLOOD_PAINT, 0.8)
+        scale(BLOOD_PAINT, 0.65)
     } else {
         [0.3, 0.25, 0.17]
     };

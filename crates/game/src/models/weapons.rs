@@ -329,7 +329,7 @@ pub(super) const HEAD: Mat = Mat::new(layer::IRON, 0.8, 0.79, 0.78);
 /// forged iron and bright ground edges itself.
 pub(super) const BIT: Vec3 = Vec3::new(0.82, 0.84, 0.9);
 /// Tarnished brass fittings, on the steel finish.
-pub(super) const GOLD: Mat = Mat::new(layer::STEEL, 0.92, 0.74, 0.42);
+pub(super) const GOLD: Mat = Mat::new(layer::STEEL, 0.78, 0.6, 0.32);
 /// Arcane crystal, frost blue: its blue runs high enough to stay blue in
 /// shadow, as if it glowed, while red and green stay low enough that the
 /// torch turns it pale frost rather than white.

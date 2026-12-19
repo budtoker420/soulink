@@ -11,9 +11,9 @@ use crate::textures::gear::{
 // what they are at a glance. Weapons lie on the floor as their held models.
 
 /// Dull plate armour.
-pub(super) const ARMOUR_STEEL: Mat = Mat::new(layer::STEEL, 0.62, 0.63, 0.66);
+pub(super) const ARMOUR_STEEL: Mat = Mat::new(layer::STEEL, 0.38, 0.38, 0.4);
 /// Plate in shadow, for the lames under others.
-pub(super) const ARMOUR_DARK: Mat = Mat::new(layer::STEEL, 0.42, 0.42, 0.44);
+pub(super) const ARMOUR_DARK: Mat = Mat::new(layer::STEEL, 0.26, 0.26, 0.27);
 /// Worn boot and glove leather, and the darker turned edges of it.
 pub(super) const ARMOUR_LEATHER: Mat = Mat::new(layer::LEATHER, 0.9, 0.78, 0.64);
 pub(super) const DARK_LEATHER: Mat = Mat::new(layer::LEATHER, 0.5, 0.42, 0.36);
@@ -22,7 +22,7 @@ pub(super) const HOLLOW: Mat = Mat::new(layer::LEATHER, 0.12, 0.1, 0.09);
 /// Dark grey-green glass. Glass and draughts wear the gear sheet's flask
 /// patch (a grey about 0.17 in linear light, with a highlight streak), so
 /// their tints are the colour wanted over that grey.
-pub(super) const GLASS: Mat = Mat::new(layer::GEAR, 0.26, 0.34, 0.28);
+pub(super) const GLASS: Mat = Mat::new(layer::GEAR, 0.14, 0.18, 0.15);
 pub(super) const CORK: Mat = Mat::new(layer::WOOD, 0.72, 0.58, 0.42);
 /// The draughts: the palette's blood, frost and moss, deep and dull.
 pub(super) const HEALTH_DRAUGHT: Mat = Mat::new(layer::GEAR, 0.9, 0.047, 0.035);
@@ -60,7 +60,7 @@ pub(super) fn helm(art: &mut Art) {
     const HEIGHT: f32 = 0.182;
     /// Sides round the skull; a flat faces straight ahead.
     const SIDES: usize = 16;
-    let steel = Mat::new(layer::STEEL, 0.7, 0.7, 0.72);
+    let steel = Mat::new(layer::STEEL, 0.36, 0.36, 0.38);
     let id = Affine3A::IDENTITY;
     let flat = PI / SIDES as f32;
     let (b0, b1) = HELM_BAND;
@@ -413,7 +413,7 @@ pub(super) fn boots(art: &mut Art) {
 /// with a blood-red cross, an iron rim riveted round them (painted from
 /// the gear sheet over its face) and a domed iron boss.
 pub(super) fn shield(art: &mut Art) {
-    let painted = Mat::new(layer::GEAR, 0.95, 0.95, 0.95);
+    let painted = Mat::new(layer::GEAR, 0.75, 0.74, 0.72);
     let (x0, z0, x1, z1) = SHIELD_BOX;
     art.projected(
         layer::GEAR,

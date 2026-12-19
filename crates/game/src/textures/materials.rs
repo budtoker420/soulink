@@ -327,9 +327,9 @@ pub(super) fn leather_at(x: f32, y: f32, seed: u32) -> [f32; 3] {
     k *= 1.0 - 0.35 * crease;
     // Scuffs and stains, faint.
     let scuff = patches(x, y, 5, 0.6, seed ^ 8);
-    col = mix(col, scale(OCHRE, 0.72), 0.25 * scuff);
+    col = mix(col, scale(OCHRE, 0.72), 0.18 * scuff);
     k += 0.04 * scuff;
-    k *= 1.0 - 0.2 * patches(x, y, 6, 0.62, seed ^ 9);
+    k *= 1.0 - 0.12 * patches(x, y, 6, 0.62, seed ^ 9);
     scale(col, k)
 }
 
@@ -343,8 +343,8 @@ pub fn bone() -> Image {
     finish([165.9, 152.2, 119.5], |x, y| {
         let g = grit(x, y, 78);
         let mut col = mix(BONE, OCHRE, 0.12 + 0.18 * fbm(x, y, 3, 3, 71));
-        col = mix(col, OCHRE, 0.35 * patches(x, y, 4, 0.56, 70));
-        col = mix(col, BARK, 0.28 * patches(x, y, 5, 0.62, 72));
+        col = mix(col, OCHRE, 0.22 * patches(x, y, 4, 0.56, 70));
+        col = mix(col, BARK, 0.18 * patches(x, y, 5, 0.62, 72));
         // Fibres running down the bone (along V).
         let fibres = 0.7 * noise2(x, y, 96, 6, 73) + 0.3 * noise2(x, y, 192, 12, 79);
         let mut k = 0.92 + 0.24 * (fibres - 0.5) + 0.2 * g;
@@ -374,7 +374,7 @@ pub fn flesh() -> Image {
     finish([158.3, 155.1, 148.3], |x, y| {
         let g = grit(x, y, 88);
         let mut col = mix(SKIN, SALLOW, 0.3 * fbm(x, y, 3, 3, 82));
-        col = mix(col, BRUISE, 0.35 * patches(x, y, 6, 0.57, 81));
+        col = mix(col, BRUISE, 0.25 * patches(x, y, 6, 0.57, 81));
         col = mix(col, STAIN, 0.22 * patches(x, y, 7, 0.63, 87));
         let mut k = 0.92 + 0.2 * (fbm(x, y, 16, 2, 83) - 0.5) + 0.16 * g;
         // Pores.
@@ -432,16 +432,16 @@ pub fn cloth() -> Image {
         } else {
             noise2(x, y, 6, 48, 110 + jv)
         };
-        let mut k = (0.66 + 0.36 * round * arch) * tone * (0.86 + 0.28 * slub) + 0.16 * g;
+        let mut k = (0.74 + 0.26 * round * arch) * tone * (0.86 + 0.28 * slub) + 0.16 * g;
         // Soft folds and creases.
         k *= 0.8 + 0.4 * fbm(x, y, 3, 3, 101);
-        let crease = contour(fbm2(x, y, 6, 2, 3, 102), 0.004, 0.02);
+        let (crease, _) = strokes(x, y, 8, 102, 0.4, 0.44, 0.6, (PI / 2.0, 0.25));
         k *= 1.0 - 0.25 * crease;
         // Threadbare patches, darker where the weave has opened.
         let bare = smoothstep(0.62, 0.72, fbm(x, y, 6, 4, 104) + 0.1 * g);
         k *= 1.0 - 0.3 * bare * (1.0 - round);
-        let stain = smoothstep(0.58, 0.7, fbm(x, y, 4, 4, 105) + 0.08 * g);
-        scale(mix(WEAVE, STAIN, 0.7 * stain), k)
+        let stain = patches(x, y, 4, 0.6, 105);
+        scale(mix(WEAVE, STAIN, 0.4 * stain), k)
     })
 }
 
@@ -538,7 +538,7 @@ mod tests {
             ("cloth", cloth(), [131.2, 126.9, 122.5], 15.0, 6.0),
             ("wood", wood(), [75.0, 59.3, 41.9], 20.0, 4.0),
             ("steel", steel(), STEEL_MEAN, 8.0, 3.5),
-            ("leather", leather(), [72.1, 56.0, 39.9], 9.0, 3.0),
+            ("leather", leather(), [72.1, 56.0, 39.9], 7.0, 3.0),
         ] {
             let (got, s, g) = stats(&img);
             println!("{name}: mean {got:?} spread {s:.1} step {g:.2}");
