@@ -39,10 +39,10 @@ pub const DESIGN_W: u32 = 1280;
 pub const DESIGN_H: u32 = 720;
 
 /// How much the 3D scene behind the screen is darkened (0 to 1).
-const DIM: f32 = 0.62;
+pub(crate) const DIM: f32 = 0.62;
 /// Item cell size and the gap between pack and belt cells, at design size.
-const CELL: f32 = 52.0;
-const GAP: f32 = 6.0;
+pub(crate) const CELL: f32 = 52.0;
+pub(crate) const GAP: f32 = 6.0;
 
 // The palette (docs/ART.md 2.3, 2.6): dark aged wood and leather, trim in
 // tarnished bronze, bone text, a blood-red accent. Item rarity is the only
@@ -53,9 +53,9 @@ pub(crate) const SOOT: Color = Color::rgb8(18, 15, 12);
 pub(crate) const LEATHER: Color = Color::rgb8(35, 28, 22);
 pub(crate) const LEATHER_EDGE: Color = Color::rgb8(60, 48, 36);
 /// Sunken item cells, and their rim.
-const CELL_BG: Color = Color::rgb8(22, 18, 14);
+pub(crate) const CELL_BG: Color = Color::rgb8(22, 18, 14);
 pub(crate) const CELL_SHADE: Color = Color::rgb8(12, 10, 8);
-const CELL_EDGE: Color = Color::rgb8(72, 58, 42);
+pub(crate) const CELL_EDGE: Color = Color::rgb8(72, 58, 42);
 /// Tarnished bronze trim.
 pub(crate) const BRONZE: Color = Color::rgb8(116, 94, 60);
 pub(crate) const BRONZE_DK: Color = Color::rgb8(70, 56, 38);
@@ -70,17 +70,17 @@ pub(crate) const DIM_TEXT: Color = hud::TEXT_DIM;
 pub(crate) const FAINT: Color = Color::rgb8(92, 80, 62);
 pub(crate) const BLOOD: Color = Color::rgb8(122, 26, 20);
 /// Blood light enough to read as text, as on the HUD.
-const BLOOD_BRIGHT: Color = hud::TEXT_BLOOD;
+pub(crate) const BLOOD_BRIGHT: Color = hud::TEXT_BLOOD;
 /// Bonuses and penalties: a mossy green and a dull red.
-const GOOD: Color = Color::rgb8(128, 166, 92);
-const BAD: Color = Color::rgb8(188, 82, 60);
+pub(crate) const GOOD: Color = Color::rgb8(128, 166, 92);
+pub(crate) const BAD: Color = Color::rgb8(188, 82, 60);
 const GLYPH: Color = Color::rgb8(48, 39, 30);
-const GHOST: Color = Color::rgb8(74, 63, 50);
+pub(crate) const GHOST: Color = Color::rgb8(74, 63, 50);
 /// The paper doll's body, the dark line round its shapes, and the pale bone
 /// its gear's edges catch the light towards.
 const BODY: Color = Color::rgb8(56, 46, 38);
 const OUTLINE: Color = Color::rgb8(14, 11, 9);
-const SHEEN: Color = Color::rgb8(214, 204, 178);
+pub(crate) const SHEEN: Color = Color::rgb8(214, 204, 178);
 
 /// The standard rarity colours, pulled a little towards the muted palette
 /// so they sit in the scene while staying easy to tell apart. A cell's
@@ -96,7 +96,7 @@ pub fn rarity_color(r: Rarity) -> Color {
 }
 
 /// Linear blend of two colours, `t` of the way from `a` to `b`.
-fn mix(a: Color, b: Color, t: f32) -> Color {
+pub(crate) fn mix(a: Color, b: Color, t: f32) -> Color {
     Color::rgba(
         a.r + (b.r - a.r) * t,
         a.g + (b.g - a.g) * t,
@@ -413,7 +413,7 @@ pub enum Dir {
 }
 
 impl Dir {
-    fn vec(self) -> Vec2 {
+    pub(crate) fn vec(self) -> Vec2 {
         match self {
             Dir::Up => Vec2::NEG_Y,
             Dir::Down => Vec2::Y,
@@ -912,7 +912,14 @@ impl InventoryScreen {
 
 /// Draws coloured pieces of text one after another from `x`, `gap` pixels
 /// apart.
-fn draw_runs(ui: &mut Ui, x: f32, y: f32, lt: Lettering, gap: f32, runs: &[(String, Color)]) {
+pub(crate) fn draw_runs(
+    ui: &mut Ui,
+    x: f32,
+    y: f32,
+    lt: Lettering,
+    gap: f32,
+    runs: &[(String, Color)],
+) {
     let mut x = x;
     for (text, color) in runs {
         lt.draw(ui, x, y, *color, text);
@@ -920,7 +927,7 @@ fn draw_runs(ui: &mut Ui, x: f32, y: f32, lt: Lettering, gap: f32, runs: &[(Stri
     }
 }
 
-fn runs_width(lt: Lettering, gap: f32, runs: &[(String, Color)]) -> f32 {
+pub(crate) fn runs_width(lt: Lettering, gap: f32, runs: &[(String, Color)]) -> f32 {
     let total: f32 = runs.iter().map(|(t, _)| lt.width(t)).sum();
     total + gap * runs.len().saturating_sub(1) as f32
 }
@@ -1552,7 +1559,7 @@ fn draw_cell_labels(ui: &mut Ui, l: &Layout, ch: &Character) {
 }
 
 /// An item's icon centred in `r`.
-fn draw_item_icon(ui: &mut Ui, l: &Layout, r: Rect, item: &Item, style: Style) {
+pub(crate) fn draw_item_icon(ui: &mut Ui, l: &Layout, r: Rect, item: &Item, style: Style) {
     draw_icon_in(
         ui,
         l,
@@ -1564,7 +1571,14 @@ fn draw_item_icon(ui: &mut Ui, l: &Layout, r: Rect, item: &Item, style: Style) {
 }
 
 /// `icon` centred in `r` at the cell icon size.
-fn draw_icon_in(ui: &mut Ui, l: &Layout, r: Rect, icon: Icon, accent: Color, style: Style) {
+pub(crate) fn draw_icon_in(
+    ui: &mut Ui,
+    l: &Layout,
+    r: Rect,
+    icon: Icon,
+    accent: Color,
+    style: Style,
+) {
     let u = 3.0 * l.k();
     let size = icons::GRID * u;
     let x = (r.x + (r.w - size) / 2.0).round();
@@ -1574,7 +1588,14 @@ fn draw_icon_in(ui: &mut Ui, l: &Layout, r: Rect, icon: Icon, accent: Color, sty
 
 /// One item cell: a sunken well, the item's icon and a rarity border, or a
 /// faint glyph of what belongs there. `ghost` dims the item (it is held).
-fn draw_cell(ui: &mut Ui, l: &Layout, ch: &Character, place: Place, r: Rect, ghost: bool) {
+pub(crate) fn draw_cell(
+    ui: &mut Ui,
+    l: &Layout,
+    ch: &Character,
+    place: Place,
+    r: Rect,
+    ghost: bool,
+) {
     let k = l.k();
     ui.rect(r.x, r.y, r.w, r.h, CELL_BG);
     ui.rect(r.x, r.y, r.w, 2.0 * k, CELL_SHADE);
@@ -1611,7 +1632,7 @@ fn draw_cell(ui: &mut Ui, l: &Layout, ch: &Character, place: Place, r: Rect, gho
 
 /// What the status bar says about an item cell: the title and its colour,
 /// the detail line, and the runs on the right of the title.
-type StatusText = (String, Color, String, Vec<(String, Color)>);
+pub(crate) type StatusText = (String, Color, String, Vec<(String, Color)>);
 
 /// What the status bar says about an attribute tile: its name, what it
 /// governs, and, with points to spend, how to spend them and how many are
@@ -1648,7 +1669,7 @@ fn draw_status(
 }
 
 /// The status bar's text for an item cell.
-fn cell_status(ch: &Character, target: Place) -> StatusText {
+pub(crate) fn cell_status(ch: &Character, target: Place) -> StatusText {
     match ch.inventory.get(target) {
         Some(item) => {
             let tag = match target {
@@ -1701,9 +1722,26 @@ fn draw_status_lines(
     message: Option<&str>,
     held: Option<Place>,
 ) {
+    // What is held, on the right of the detail line.
+    let note = held
+        .and_then(|h| ch.inventory.get(h))
+        .map(|i| (format!("Holding {}", i.name), GOLD));
+    status_lines(ui, l, l.status, text, message, note);
+}
+
+/// The two lines of a status bar filling `r`: the title with `tag` on its
+/// right; then `message` if there is one, else the detail with `note` on its
+/// right. The town's screens draw theirs with it too.
+pub(crate) fn status_lines(
+    ui: &mut Ui,
+    l: &Layout,
+    r: Rect,
+    text: StatusText,
+    message: Option<&str>,
+    note: Option<(String, Color)>,
+) {
     let (title, title_color, detail, tag) = text;
     let k = l.k();
-    let r = l.status;
     let x = r.x + 12.0 * k;
     let right = r.right() - 12.0 * k;
     let line1 = r.y + 7.0 * k;
@@ -1727,16 +1765,16 @@ fn draw_status_lines(
         };
     body.draw(ui, x, line1, title_color, &body.fit(&title, title_max));
 
-    // Line two: a message if there is one, else the summary (and what is
-    // held).
+    // Line two: a message if there is one, else the summary (and the note:
+    // what is held, say).
     match message {
         Some(m) => body.draw(ui, x, line2, BLOOD_BRIGHT, &body.fit(m, right - x)),
         None => {
             let mut detail_max = right - x;
-            if let Some(i) = held.and_then(|h| ch.inventory.get(h)) {
+            if let Some((note, color)) = note {
                 let label = l.label();
-                let note = label.fit(&format!("Holding {}", i.name), (right - x) * 0.4);
-                label.draw_right(ui, right, line2 + 5.0 * k, GOLD, &note);
+                let note = label.fit(&note, (right - x) * 0.4);
+                label.draw_right(ui, right, line2 + 5.0 * k, color, &note);
                 detail_max -= label.width(&note) + gap * 2.0;
             }
             // Long summaries drop to the small lettering rather than lose
@@ -1751,7 +1789,11 @@ fn draw_status_lines(
 /// The lettering and gap for the status bar's comparison `tag` in a bar
 /// `room` pixels wide: full size, or small if it would take more than
 /// two fifths of the room.
-fn status_tag_lettering(l: &Layout, tag: &[(String, Color)], room: f32) -> (Lettering, f32) {
+pub(crate) fn status_tag_lettering(
+    l: &Layout,
+    tag: &[(String, Color)],
+    room: f32,
+) -> (Lettering, f32) {
     let k = l.k();
     if runs_width(l.body(), 24.0 * k, tag) <= room * 0.4 {
         (l.body(), 24.0 * k)
@@ -1762,7 +1804,7 @@ fn status_tag_lettering(l: &Layout, tag: &[(String, Color)], room: f32) -> (Lett
 
 /// The lettering for the status bar's detail line, `room` pixels wide:
 /// full size if it fits, else small.
-fn status_detail_lettering(l: &Layout, detail: &str, room: f32) -> Lettering {
+pub(crate) fn status_detail_lettering(l: &Layout, detail: &str, room: f32) -> Lettering {
     if l.body().width(detail) <= room {
         l.body()
     } else {
@@ -1772,8 +1814,15 @@ fn status_detail_lettering(l: &Layout, detail: &str, room: f32) -> Lettering {
 
 /// The close button (a check mark) and the key hints.
 fn draw_close_and_hints(ui: &mut Ui, l: &Layout, points: u32) {
-    let k = l.k();
-    let r = l.close;
+    close_button(ui, l.close, l.k());
+    let p = l.p(1248.0, 616.0);
+    l.label()
+        .draw_right(ui, p.x, p.y, DIM_TEXT, key_hints(points));
+}
+
+/// The close button filling `r` (28 x 28 at the design size): a check mark
+/// on leather, at pixel scale `k`.
+pub(crate) fn close_button(ui: &mut Ui, r: Rect, k: f32) {
     ui.rect(r.x, r.y, r.w, r.h, LEATHER);
     ui.rect_outline(r.x, r.y, r.w, r.h, k, BRONZE);
     let inner = r.inset(2.0 * k);
@@ -1789,12 +1838,8 @@ fn draw_close_and_hints(ui: &mut Ui, l: &Layout, points: u32) {
         (18.0, 9.0),
         (20.0, 7.0),
     ] {
-        let s = l.d(0.0, 0.0, 3.0, 3.0);
-        ui.rect(r.x + dx * k, r.y + dy * k, s.w, s.h, BONE);
+        ui.rect(r.x + dx * k, r.y + dy * k, 3.0 * k, 3.0 * k, BONE);
     }
-    let p = l.p(1248.0, 616.0);
-    l.label()
-        .draw_right(ui, p.x, p.y, DIM_TEXT, key_hints(points));
 }
 
 /// The key hints along the bottom; with points to spend, Enter spends them
