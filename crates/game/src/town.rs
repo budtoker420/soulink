@@ -70,12 +70,32 @@ pub enum FixtureKind {
     Dummy,
     /// An iron fire bowl on a stand, burning: it lights the place round it.
     Brazier,
+    /// The town's well: a round stone kerb with a windlass under a little
+    /// roof.
+    Well,
+    /// A lantern hung from a post, lit: the square's own light.
+    Lantern,
+    /// A two-wheeled cart left standing, its shafts on the ground. Its
+    /// length lies along its yaw.
+    Cart,
+    /// A heap of barrels, crates and sacks.
+    Stack,
+    /// A plank bench. Whoever sat on it would face the way its yaw points.
+    Bench,
 }
 
 impl FixtureKind {
     #[cfg(test)]
-    pub const ALL: [FixtureKind; 3] =
-        [FixtureKind::Stall, FixtureKind::Dummy, FixtureKind::Brazier];
+    pub const ALL: [FixtureKind; 8] = [
+        FixtureKind::Stall,
+        FixtureKind::Dummy,
+        FixtureKind::Brazier,
+        FixtureKind::Well,
+        FixtureKind::Lantern,
+        FixtureKind::Cart,
+        FixtureKind::Stack,
+        FixtureKind::Bench,
+    ];
 
     /// The radius of the circle that keeps the player out of it.
     pub fn radius(self) -> f32 {
@@ -83,6 +103,11 @@ impl FixtureKind {
             FixtureKind::Stall => 0.45,
             FixtureKind::Dummy => 0.22,
             FixtureKind::Brazier => 0.25,
+            FixtureKind::Well => 0.45,
+            FixtureKind::Lantern => 0.1,
+            FixtureKind::Cart => 0.46,
+            FixtureKind::Stack => 0.42,
+            FixtureKind::Bench => 0.32,
         }
     }
 }
@@ -211,45 +236,53 @@ pub struct Layout {
 impl Layout {
     /// [Town], from [`dungeon::town`]: always the same.
     pub fn new() -> Self {
+        use dungeon::Mark;
         let plan = dungeon::town();
         let centre = |(x, y): (u32, u32)| Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
-        // The merchant looks east across their stall into the hall, the
+        // The merchant looks east across their stall into the square, the
         // trainer west; the portal and whoever arrives by it, south.
-        let (east, south, west) = (FRAC_PI_2, PI, 3.0 * FRAC_PI_2);
-        let mut fixtures = vec![
-            Fixture {
-                kind: FixtureKind::Stall,
-                pos: centre(plan.stall),
-                yaw: east,
-            },
-            Fixture {
-                kind: FixtureKind::Dummy,
-                pos: centre(plan.dummy),
-                yaw: south,
-            },
-        ];
-        fixtures.extend(plan.braziers.iter().map(|&tile| Fixture {
-            kind: FixtureKind::Brazier,
-            pos: centre(tile),
-            yaw: 0.0,
-        }));
+        let (north, east, south, west) = (0.0, FRAC_PI_2, PI, 3.0 * FRAC_PI_2);
+        let fixtures = plan
+            .marks
+            .iter()
+            .filter_map(|&(mark, tile)| {
+                let (kind, yaw) = match mark {
+                    Mark::Stall => (FixtureKind::Stall, east),
+                    Mark::Dummy => (FixtureKind::Dummy, south),
+                    Mark::Brazier => (FixtureKind::Brazier, north),
+                    Mark::Well => (FixtureKind::Well, north),
+                    Mark::Lantern => (FixtureKind::Lantern, north),
+                    // Backed into the lane, its shafts towards the square.
+                    Mark::Cart => (FixtureKind::Cart, north),
+                    Mark::Stack => (FixtureKind::Stack, north),
+                    // By the well, facing it.
+                    Mark::Bench => (FixtureKind::Bench, north),
+                    Mark::Portal | Mark::Arrival | Mark::Merchant | Mark::Trainer => return None,
+                };
+                Some(Fixture {
+                    kind,
+                    pos: centre(tile),
+                    yaw,
+                })
+            })
+            .collect();
         Self {
             portal: Portal {
-                pos: centre(plan.portal),
+                pos: centre(plan.one(Mark::Portal)),
                 yaw: south,
                 age: PORTAL_OPEN_TIME,
             },
-            arrival: centre(plan.arrival),
+            arrival: centre(plan.one(Mark::Arrival)),
             arrival_yaw: south,
             npcs: vec![
                 Npc {
                     role: Role::Merchant,
-                    pos: centre(plan.merchant),
+                    pos: centre(plan.one(Mark::Merchant)),
                     yaw: east,
                 },
                 Npc {
                     role: Role::Trainer,
-                    pos: centre(plan.trainer),
+                    pos: centre(plan.one(Mark::Trainer)),
                     yaw: west,
                 },
             ],
@@ -268,7 +301,7 @@ impl Layout {
             .collect()
     }
 
-    /// Where a fire burns: the braziers.
+    /// Where an open fire burns, and is heard: the braziers.
     pub fn fires(&self) -> impl Iterator<Item = Vec2> + '_ {
         self.fixtures
             .iter()
@@ -287,6 +320,8 @@ pub struct Town {
     /// The depth the portal leads to: the first floor of the layer the
     /// player has yet to enter.
     pub leads_to: u32,
+    /// The lit windows of the houses round the square.
+    pub windows: Vec<crate::town_mesh::Window>,
     /// Who greeted the player last, and when on the world's clock: nobody
     /// says hello twice in one breath.
     pub greeted: Option<(Role, f32)>,
@@ -315,12 +350,9 @@ impl World {
         self.set_floor(layout.floor.clone());
         self.player = Player::new(layout.arrival, layout.arrival_yaw);
         self.player.pitch = pitch;
-        // The portal lights its own apse.
-        let apse = layout.portal.pos;
-        self.torches.retain(|t| {
-            let at = t.mount();
-            (at - apse).abs().max_element() > 2.0
-        });
+        // No sconces on the house fronts: braziers and lanterns light the
+        // square.
+        self.torches.clear();
         let mut places = sound::ambience::Places::of(&self.floor, &self.torches, 0);
         places.drips.clear();
         places.torches.extend(layout.fires());
@@ -342,6 +374,7 @@ impl World {
             fixtures: layout.fixtures,
             stock,
             leads_to,
+            windows: crate::town_mesh::windows(&dungeon::town()),
             greeted: None,
         });
         let fighter = &mut self.combat.fighter;
@@ -503,7 +536,8 @@ mod tests {
     fn everything_in_town_stands_clear_of_the_walls_and_of_each_other() {
         let town = Layout::new();
         let solids = town.solids();
-        assert_eq!(solids.len(), Role::ALL.len() + 2 + 4);
+        assert_eq!(solids.len(), Role::ALL.len() + town.fixtures.len());
+        assert_eq!(town.fixtures.len(), 14);
         for (i, &(at, r)) in solids.iter().enumerate() {
             assert!(!collision::overlaps_wall(&town.floor, at, r), "{at:?}");
             for &(other, s) in &solids[i + 1..] {
@@ -514,7 +548,13 @@ mod tests {
             assert!(town.fixtures.iter().any(|f| f.kind == kind), "{kind:?}");
             assert!(kind.radius() < 0.5, "a fixture keeps to its own tile");
         }
-        assert_eq!(town.fires().count(), 4);
+        assert_eq!(town.fires().count(), 2);
+        let lanterns = town
+            .fixtures
+            .iter()
+            .filter(|f| f.kind == FixtureKind::Lantern)
+            .count();
+        assert_eq!(lanterns, 4);
         // The player arrives on open ground, clear of everything solid and
         // out of the portal's reach, so one press of the use key cannot
         // send them straight back down.
@@ -678,17 +718,17 @@ mod in_the_world {
         let mut world = in_town(3);
         let town = world.town.as_ref().expect("in town");
         assert_eq!(town.leads_to, 1);
-        assert_eq!((town.npcs.len(), town.fixtures.len()), (2, 6));
+        assert_eq!((town.npcs.len(), town.fixtures.len()), (2, 14));
         assert!(!town.stock.items.is_empty(), "the merchant has goods");
         assert_eq!(world.floor.kind, dungeon::FloorKind::Town);
         assert!(world.combat.enemies.is_empty() && world.combat.chests.is_empty());
         assert!(world.combat.props.is_empty() && world.litter.is_empty());
-        // Two people, six fixtures and the portal's stones.
-        assert_eq!(world.combat.fixed.len(), 9);
+        // Two people, fourteen fixtures and the portal's stones.
+        assert_eq!(world.combat.fixed.len(), 17);
         assert!(world.ground.items().is_empty());
-        assert!(!world.torches.is_empty(), "torches on the walls");
+        assert!(world.torches.is_empty(), "no sconces on the house fronts");
         assert!(world.places.drips.is_empty());
-        assert!(world.places.torches.len() >= world.torches.len() + 4);
+        assert_eq!(world.places.torches.len(), 2, "the braziers are heard");
         assert_eq!(world.floor_label(), NAME);
         assert!(world.floor_kind_label().is_some());
         // All of it is on the map from the start.
@@ -740,16 +780,34 @@ mod in_the_world {
     fn the_people_and_fixtures_of_the_town_are_solid() {
         let mut world = in_town(1);
         let solids = world.combat.fixed.clone();
-        for (at, radius) in solids {
-            // Walk at it from the east for two seconds.
-            let from = at + Vec2::X * 1.2;
-            world.player = Player::new(from, 3.0 * FRAC_PI_2);
-            ticks(&mut world, &[KeyCode::KeyW], 120);
-            let gap = world.player.pos.distance(at);
-            assert!(
-                gap >= radius + crate::player::RADIUS - 1e-3,
-                "walked into what stands at {at:?}: {gap}"
-            );
+        for &(at, radius) in &solids {
+            // Walk at it for two seconds from every side there is room to
+            // start from.
+            let mut tried = 0;
+            for (dir, yaw) in [
+                (Vec2::X, 3.0 * FRAC_PI_2),
+                (Vec2::NEG_X, FRAC_PI_2),
+                (Vec2::Y, 0.0),
+                (Vec2::NEG_Y, PI),
+            ] {
+                let from = at + dir * 1.2;
+                let room = !collision::overlaps_wall(&world.floor, from, crate::player::RADIUS)
+                    && solids
+                        .iter()
+                        .all(|&(c, r)| c.distance(from) >= r + crate::player::RADIUS);
+                if !room {
+                    continue;
+                }
+                tried += 1;
+                world.player = Player::new(from, yaw);
+                ticks(&mut world, &[KeyCode::KeyW], 120);
+                let gap = world.player.pos.distance(at);
+                assert!(
+                    gap >= radius + crate::player::RADIUS - 1e-3,
+                    "walked into what stands at {at:?}: {gap}"
+                );
+            }
+            assert!(tried > 0, "no way to walk at what stands at {at:?}");
         }
     }
 

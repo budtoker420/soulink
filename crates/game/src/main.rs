@@ -38,6 +38,7 @@ mod textures;
 mod torches;
 mod town;
 mod town_art;
+mod town_mesh;
 mod trainer_ui;
 mod training;
 mod world;

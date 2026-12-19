@@ -402,9 +402,15 @@ impl World {
 
     fn upload_floor(&mut self, gpu: &Gpu, renderer: &mut Renderer) {
         renderer.clear_meshes();
-        let soot: Vec<_> = self.torches.iter().map(|t| (t.tile, t.wall)).collect();
-        let mut mesh = floor_mesh::build_with_soot(&self.floor, &soot);
-        decor::bake(&mut mesh, &self.litter);
+        let mesh = if self.town.is_some() {
+            // The town is built its own way: no ceiling, house fronts.
+            crate::town_mesh::build(&dungeon::town())
+        } else {
+            let soot: Vec<_> = self.torches.iter().map(|t| (t.tile, t.wall)).collect();
+            let mut mesh = floor_mesh::build_with_soot(&self.floor, &soot);
+            decor::bake(&mut mesh, &self.litter);
+            mesh
+        };
         renderer.add_static_mesh(gpu, &mesh);
         self.mesh_dirty = false;
     }
@@ -909,6 +915,13 @@ impl World {
             for fixture in &town.fixtures {
                 town_art::draw_fixture(scene, models, fixture, self.time, self.brightness());
             }
+            crate::town_mesh::draw_windows(
+                scene,
+                models,
+                &town.windows,
+                self.time,
+                self.brightness(),
+            );
         }
         if let Some(portal) = &self.portal {
             town_art::draw_portal(scene, models, portal, self.time, self.brightness());
@@ -1026,9 +1039,11 @@ impl World {
             self.carries_light,
         );
         if self.town.is_some() {
-            // Somebody keeps the fires up here: the dark stands further off.
+            // Under the open sky: night air, not the dungeon's murk.
             let brightness = self.brightness();
             f.lighting.ambient = TOWN_AMBIENT * brightness;
+            f.lighting.fog_color = TOWN_FOG_COLOR * brightness;
+            f.lighting.fog_start = TOWN_FOG_START;
             f.lighting.fog_end = TOWN_FOG_END;
         }
         let (dip, nod) = camera_cue(&self.combat.fighter);
@@ -1377,12 +1392,18 @@ pub fn read_intent(input: &InputState) -> MoveIntent {
 /// that an unlit wall is a dim shape rather than a hole, and never blue.
 /// A test keeps it (and the fog) under a ceiling, so the dark stays dark.
 pub const AMBIENT: Vec3 = Vec3::new(0.030, 0.027, 0.022);
-/// The ambient in [Town]: three times the dungeon's, the same colour. A
-/// kept place, where the far wall of the hall is a wall and not a guess.
-pub const TOWN_AMBIENT: Vec3 = Vec3::new(0.090, 0.081, 0.066);
-/// Where the murk has swallowed everything in [Town]: the whole hall is
-/// seen from the portal.
-pub const TOWN_FOG_END: f32 = 22.0;
+/// The ambient in [Town]: night under an open sky, three times the
+/// dungeon's and cool where the dungeon's is warm, so the fires and the
+/// lit windows are the warm things in it.
+pub const TOWN_AMBIENT: Vec3 = Vec3::new(0.062, 0.074, 0.098);
+/// What distance fades into in [Town], and the colour of the sky low
+/// down: ART.md's "Night", darkened.
+pub const TOWN_FOG_COLOR: Vec3 = Vec3::new(0.010, 0.014, 0.026);
+/// Where the night air begins to take things in [Town], and where it has
+/// taken them: far enough that the whole square is seen from the portal
+/// and the roofs across it stand against the sky.
+pub const TOWN_FOG_START: f32 = 8.0;
+pub const TOWN_FOG_END: f32 = 48.0;
 /// What distance fades into, and the colour behind everything: ART.md's
 /// "Deep murk", #15130f, a brown-black, in linear RGB.
 pub const FOG_COLOR: Vec3 = Vec3::new(0.0075, 0.00651, 0.00478);

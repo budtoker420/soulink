@@ -211,6 +211,12 @@ pub fn draw_fixture(
             let (position, colour, radius) = brazier_light(fixture, time, brightness);
             scene.light(position, colour, radius);
         }
+        // Seam: the square's own furniture, not yet modelled.
+        FixtureKind::Well
+        | FixtureKind::Lantern
+        | FixtureKind::Cart
+        | FixtureKind::Stack
+        | FixtureKind::Bench => {}
     }
 }
 

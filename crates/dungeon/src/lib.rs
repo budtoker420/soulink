@@ -40,7 +40,7 @@ mod generator;
 mod placement;
 mod town;
 
-pub use town::{TownPlan, town};
+pub use town::{Front, Mark, TownPlan, town};
 
 #[cfg(test)]
 mod tests;
