@@ -163,12 +163,22 @@ keeps.
   on, and the brute and the lord loom. Arrows and spells fly at chest
   height, 0.62 up, for the player and the enemies alike.
 - Health, and the stats that gear and levels modify.
+- **Health comes back by itself**, slowly: 0.2 a second at Vitality 10,
+  3% more or less for each point of Vitality either way (section 4.6), so
+  a Barbarian sets out mending about 0.22 a second, a Ranger 0.2 and a
+  Mage 0.17. It comes back only while the player lives, stops at death,
+  and never takes health past full. Filling the bar this way takes ten
+  minutes and more: it is for the walk between fights, and does not
+  replace potions, which are what mends wounds in a fight.
 - **Pace**: the player walks at 1.6 tiles a second and sprints at 2.6, before
   Agility (section 4.6). A walk barely outpaces a skeleton and no boss; a
   ghoul runs down anyone who is not sprinting; a sprint gets clear of
   everything, a ghoul only just.
-- **Stamina**, 80 at full. It comes back at 19 a second once 0.6 s have
-  passed since it was last spent, at half that rate while guarding.
+- **Stamina**, 80 at full, before Agility. It comes back at 19 a second,
+  before Agility, once 0.6 s have passed since it was last spent, at half
+  that rate while guarding. Agility gives one point of stamina and 1% of
+  the rate for each point either side of 10 (section 4.6), so a Ranger
+  sets out with 84 and a Barbarian or a Mage with 78.
   Sprinting costs 12 a second (it takes 10 to start; once going it runs to
   empty and then stops); a dodge 25; a heavy swing 28; a light melee swing
   6; the chain's finisher 12 (in place of the light's 6); a blocked blow
@@ -321,7 +331,9 @@ keeps.
     about one piece in fifty from the first layer's boss, more common from
     bosses deeper down.
 - Inventory screen to compare, equip and drop. It is the character sheet
-  too, where attribute points are spent (section 4.6). Under the perks it
+  too, where attribute points are spent (section 4.6). Under the attributes
+  it shows experience across a row, then health, mana and maximum stamina,
+  then armour, damage as dealt and coin. Under the perks it
   names the run's trait and the class's passive, what each gives and, in
   red, what it costs, and where a trait's count stands ("Rage 90 of 150").
 - **Consumables** (potions and the like) are a third kind of item beside
@@ -400,21 +412,26 @@ keeps.
   arrow keys and press Enter. A point spent stays spent. Unspent points
   keep until wanted.
 - **Six attributes**, raised by spending points and by gear. Each counts as
-  its total, points and gear alike, and all but Vitality and Intelligence's
-  mana are neutral at 10:
+  its total, points and gear alike, and everything but maximum health and
+  mana is neutral at 10:
 
   | Attribute | Governs | A point is worth |
   |---|---|---|
   | Strength | Damage | 2% damage with melee and ranged weapons and bare hands |
-  | Vitality | Maximum health | 10 health, on top of 50 |
-  | Agility | Movement speed | 1% walking and running speed |
+  | Vitality | Maximum health and health regeneration | 10 maximum health, on top of 50, and 3% faster health regeneration (0.2 a second at 10) |
+  | Agility | Movement speed, maximum stamina and stamina regeneration | 1% walking and running speed, 1 maximum stamina (1.25% of 80) and 1% faster stamina regeneration (19 a second at 10) |
   | Dexterity | Attack speed and stealth | 1% faster windup and recovery with melee and ranged weapons |
   | Intelligence | Spell memory and spell casting speed | 5 mana, on top of 10, and 1% faster casting with a staff or wand |
   | Wisdom | Spell power and cooldown reduction | 2% damage with a staff or wand |
 
   Damage and spell power stay between 0.5 x and 4 x, attack and casting
-  speed between 0.7 x and 1.6 x, movement between 0.8 x and 1.4 x, whatever
-  the total. Stealth and cooldowns have no system yet.
+  speed between 0.7 x and 1.6 x, movement and stamina regeneration between
+  0.8 x and 1.4 x, maximum stamina between 0.75 x and 1.5 x (60 to 120,
+  before perks), and health regeneration between 0.4 x and 3 x, whatever
+  the total.
+  Stealth and cooldowns have no system yet. On the character sheet an
+  attribute says in a few words what it governs ("Governs health and
+  regeneration", "Governs pace and stamina").
 - **Classes**: the player picks a class at the start of a run. A class sets
   the character's base attributes and has its own perks and skills.
 - **The class screen** comes up whenever a new character is to set out:
@@ -438,9 +455,11 @@ keeps.
   grants nothing but the right to train.
 - **(proposed)** **Perks at 1.0**: four for each class, all passive. Once
   trained, a perk works for good on numbers the fight already has, on top
-  of what the attributes give (the limits on damage, speed and movement
-  above are the attributes' own). The price rises with the level a perk
-  needs: 150 coin at level 2, 550 at 4, 1,100 at 6 and 2,800 at 9. A
+  of what the attributes give (the limits on damage, speed, movement and
+  stamina above are the attributes' own): Second Wind's 35% is on the rate
+  Agility gives, and Long Wind's 25 on the stamina Agility gives. The price
+  rises with the level a perk needs: 150 coin at level 2, 550 at 4, 1,100
+  at 6 and 2,800 at 9. A
   cleared first layer reaches about level 6 and pays for the first three; a
   cleared second about level 10 and the fourth. Active skills remain open
   (section 9).
