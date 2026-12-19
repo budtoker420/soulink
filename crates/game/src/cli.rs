@@ -7,7 +7,7 @@ use anyhow::{Context, Result, bail};
 pub const DEFAULT_SEED: u64 = 1;
 
 pub const USAGE: &str = "\
-usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--swing <0..1>] [--inventory] [--loot] [--class <name>] [--attack <seconds>] [--explored] [--map-screen] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--textures <file.png>] [--layer <name>]
+usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--inventory] [--loot] [--class <name>] [--attack <seconds>] [--explored] [--map-screen] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--textures <file.png>] [--layer <name>]
 
   --seed <u64>          run seed (default 1)
   --depth <n>           start this many floors down (default 1, the top)
@@ -35,6 +35,9 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
                         then turns the model instead of the player
   --pose <name>         with --model: picture a creature in a pose (stand, walk,
                         stride, windup, strike, through, hurt, dying, dead)
+  --wield <weapon>      with --model skeleton: picture it carrying a sword, axe,
+                        mace, greataxe, bow, staff or wand (standing, unless
+                        --pose says otherwise)
   --zoom <k>            with --model: move in until the model fills the
                         picture (1), or closer still (2 shows half of it, ...)
   --aim <0..1>          with --zoom: the height on the model to centre on,
@@ -60,6 +63,7 @@ pub struct Options {
     pub reveal: bool,
     pub model: Option<String>,
     pub pose: Option<String>,
+    pub wield: Option<String>,
     pub swing: Option<f32>,
     pub inventory: bool,
     pub loot: bool,
@@ -116,6 +120,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
             "--reveal" => opts.reveal = true,
             "--model" => opts.model = Some(value("--model")?),
             "--pose" => opts.pose = Some(value("--pose")?),
+            "--wield" => opts.wield = Some(value("--wield")?),
             "--swing" => opts.swing = Some(parse_f32("--swing", &value("--swing")?)?),
             "--sounds" => opts.sounds = Some(PathBuf::from(value("--sounds")?)),
             "--zoom" => {
@@ -219,6 +224,11 @@ mod tests {
         assert_eq!((o.zoom, o.aim), (Some(2.0), Some(0.9)));
         assert_eq!(o.textures, Some(PathBuf::from("t.png")));
         assert_eq!(o.layer.as_deref(), Some("wall"));
+        assert_eq!(
+            p(&["--wield", "bow"]).unwrap().wield.as_deref(),
+            Some("bow")
+        );
+        assert!(USAGE.contains("\n  --wield <weapon> ") && USAGE.contains("[--wield <weapon>]"));
         for flag in [
             "--zoom <k>",
             "--aim <0..1>",
@@ -242,5 +252,6 @@ mod tests {
         assert!(p(&["--zoom", "0"]).is_err());
         assert!(p(&["--zoom", "-2"]).is_err());
         assert!(p(&["--textures"]).is_err());
+        assert!(p(&["--wield"]).is_err());
     }
 }

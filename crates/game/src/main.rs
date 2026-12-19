@@ -200,11 +200,29 @@ fn model_screenshot(name: &str, opts: &Options) -> Result<()> {
         .screenshot
         .as_ref()
         .context("--model needs --screenshot <file.png>")?;
-    let pose = match &opts.pose {
+    let wield = match &opts.wield {
+        None => None,
+        Some(name) => Some(
+            loot::WEAPONS
+                .into_iter()
+                .find(|&w| actors::held_model(w).name() == name)
+                .filter(|&w| anim::kind_of(model).is_some_and(|kind| anim::held(kind, w).is_some()))
+                .with_context(|| {
+                    format!(
+                        "--wield: {name:?} is not a weapon {} can carry (the skeleton \
+                         carries a sword, axe, mace, greataxe, bow, staff or wand)",
+                        model.name()
+                    )
+                })?,
+        ),
+    };
+    // A weapon is put in the hand by a pose: standing, unless told.
+    let pose_name = opts.pose.as_deref().or(wield.map(|_| "stand"));
+    let pose = match pose_name {
         None => None,
         Some(pose) => Some(
             anim::kind_of(model)
-                .and_then(|kind| anim::named(kind, pose))
+                .and_then(|kind| anim::named(anim::Figure::armed(kind, wield), pose))
                 .with_context(|| {
                     format!(
                         "--pose: {pose:?} is not a pose of {} (creatures only; one of: {})",
@@ -214,8 +232,13 @@ fn model_screenshot(name: &str, opts: &Options) -> Result<()> {
                 })?,
         ),
     };
-    let (mesh, mut frame) =
-        preview::stage(model, elite, opts.yaw_degrees.unwrap_or(0.0), pose.as_ref());
+    let (mesh, mut frame) = preview::stage(
+        model,
+        elite,
+        opts.yaw_degrees.unwrap_or(0.0),
+        pose.as_ref(),
+        wield,
+    );
     let (w, h) = SCREENSHOT_SIZE;
     if let Some(zoom) = opts.zoom {
         let aim = opts.aim.unwrap_or(0.5);

@@ -163,6 +163,42 @@ no combat.
   a player still within its reach, in sight and inside its arc about that
   facing (half-arcs: skeleton 55 degrees, ghoul 45, sub-boss 75, boss 80),
   so a late sidestep or dash, or getting behind it, makes it miss.
+- **Enemies with weapons.** Skeletons take up the same kinds of weapon the
+  player finds, and carry them in the hand. Ghouls fight with their claws;
+  the sub-boss keeps its club and the boss its greatsword. Which skeleton
+  carries what is rolled from the floor's seed: about a third come
+  bare-handed, most of the rest carry a sword, an axe or a mace, about one
+  in seven a bow, a few a greataxe, and from the second floor down a few a
+  staff or a wand. Elites are nearly always armed, often with a greataxe.
+- A weapon changes how its skeleton fights, against the same skeleton
+  bare-handed (damage 8, reach 0.45, windup 0.45 s, recovery 0.8 s):
+
+  | Weapon | Damage | Reach | Windup | Recovery | Half-arc |
+  |---|---|---|---|---|---|
+  | Sword | 1.35 x | 0.75 | 1 x | 1 x | 55 |
+  | Axe | 1.6 x | 0.7 | 1.25 x | 1.15 x | 55 |
+  | Mace | 1.85 x | 0.65 | 1.5 x | 1.3 x | 45 |
+  | Greataxe | 2.5 x | 1.0 | 2 x | 1.6 x | 70 |
+  | Bow | 1.1 x | shoots | 2 x | 1.5 x | |
+  | Staff | 1.6 x | shoots | 2.6 x | 2 x | |
+  | Wand | 0.8 x | shoots | 1.5 x | 1.2 x | |
+
+  The heavier the weapon, the harder the blow and the longer the warning.
+- **Archers and mages.** A skeleton with a bow, a staff or a wand does not
+  close in: with a clear line to the player within 8 tiles (7 for a wand) it
+  stops and draws or casts, turning to follow the player for the first 85%
+  of the windup, then looses along its facing. An arrow flies at 11 tiles a
+  second, a staff's bolt at 6.5 and a wand's at 9, all slower than the
+  player's own, so one seen coming can be stepped out of. A staff's bolt
+  bursts where it lands and deals 60% of its damage to a player within 0.9
+  tiles. A shot reaches the player as a blow does: it can be dodged through,
+  blocked or parried (a parry turns it aside; it does not stagger the far-off
+  archer). Enemy shots stop at walls and chests and fly past other enemies.
+  Between shots it backs away, at 70% of its speed, from a player within 2.2
+  tiles. A cast gathers light at the head of the staff or wand as it comes
+  to a head. The HUD names them Skeleton Archer and Skeleton Mage.
+- **(proposed)** An armed enemy drops loot as any other does; it does not
+  drop the weapon it carried.
 
 ### 4.5 Loot and gear
 - Items drop from enemies and sit in chests and secret rooms.

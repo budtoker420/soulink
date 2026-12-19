@@ -30,6 +30,10 @@ const BOLT_LIGHT: Vec3 = Vec3::new(0.6, 1.2, 3.0);
 const BOLT_LIGHT_RADIUS: f32 = 4.0;
 /// Seconds a burst of light lingers where a bolt landed.
 pub const FLASH_TIME: f32 = 0.22;
+/// How far the light gathering on an enemy's staff or wand reaches as its
+/// cast comes to a head: the warning that a bolt is coming, seen across a
+/// dark room.
+const CAST_LIGHT_RADIUS: f32 = 2.6;
 
 /// The model held for a weapon kind.
 pub fn held_model(kind: WeaponKind) -> Model {
@@ -443,6 +447,30 @@ pub fn draw(
         let meshes = models.creature(enemy.kind, enemy.elite);
         for (&mesh, transform) in meshes.iter().zip(transforms) {
             scene.draw(mesh, transform, tint);
+        }
+        // What it carries rides on the forearm that holds it.
+        let Some(weapon) = enemy.weapon else {
+            continue;
+        };
+        let Some((part, grip)) = anim::held(enemy.kind, weapon) else {
+            continue;
+        };
+        let model = held_model(weapon);
+        let at = transforms[part] * grip;
+        scene.draw(models.id(model), at, tint);
+        // A cast gathers light at the head of the staff or wand.
+        let casting = enemy
+            .volley()
+            .is_some_and(|v| v.shot == ShotKind::Bolt)
+            .then(|| enemy.windup_progress())
+            .flatten();
+        if let Some(p) = casting {
+            let head = Vec3::Y * models::bounds(model).1.y * 0.92;
+            scene.light(
+                at.transform_point3(head),
+                BOLT_LIGHT * (p * p),
+                CAST_LIGHT_RADIUS,
+            );
         }
     }
     for chest in &combat.chests {
@@ -1108,6 +1136,8 @@ mod tests {
     #[test]
     fn shots_point_where_they_fly() {
         let shot = |dir: Vec2| Shot {
+            side: crate::combat::Side::Player,
+            passed: false,
             kind: ShotKind::Arrow,
             pos: Vec2::new(4.0, 6.0),
             prev_pos: Vec2::new(4.0, 6.0) - dir,

@@ -324,7 +324,7 @@ fn potion_size(depth: u32) -> &'static str {
 // ---- the smith ----------------------------------------------------------------
 
 /// Every kind of weapon.
-const WEAPONS: [WeaponKind; 7] = [
+pub const WEAPONS: [WeaponKind; 7] = [
     WeaponKind::Sword,
     WeaponKind::Axe,
     WeaponKind::Mace,

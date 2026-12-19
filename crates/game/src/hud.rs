@@ -19,7 +19,7 @@ use crate::{
     grid::TileGrid,
     inventory_icons::{self as icons, Style},
     inventory_ui::{Rect, rarity_color},
-    items::{BELT_SIZE, Consumable, Inventory, Item, Place, Slot},
+    items::{BELT_SIZE, Consumable, Inventory, Item, Place, Slot, WeaponKind},
     potions,
 };
 
@@ -632,6 +632,11 @@ pub fn draw_notice(ui: &mut Ui, text: &str, alpha: f32) {
 /// The name of an enemy as the HUD shows it.
 pub fn enemy_name(enemy: &Enemy) -> String {
     let kind = match enemy.kind {
+        // What it shoots with names it: the player fights these differently.
+        EnemyKind::Skeleton if enemy.volley().is_some() => match enemy.weapon {
+            Some(WeaponKind::Bow) => "Skeleton Archer",
+            _ => "Skeleton Mage",
+        },
         EnemyKind::Skeleton => "Skeleton",
         EnemyKind::Ghoul => "Ghoul",
         EnemyKind::Brute => "Brute",
@@ -1019,5 +1024,17 @@ mod tests {
         let mut ui = Ui::new(1280, 720);
         draw_enemy_bar(&mut ui, &e);
         assert!(!ui.is_empty());
+    }
+
+    #[test]
+    fn skeletons_that_shoot_are_named_for_it() {
+        let named = |weapon| enemy_name(&enemy_at(EnemyKind::Skeleton, 0.0, 0.0).wielding(weapon));
+        assert_eq!(named(WeaponKind::Bow), "Skeleton Archer");
+        assert_eq!(named(WeaponKind::Staff), "Skeleton Mage");
+        assert_eq!(named(WeaponKind::Wand), "Skeleton Mage");
+        assert_eq!(named(WeaponKind::Greataxe), "Skeleton");
+        let mut elite = enemy_at(EnemyKind::Skeleton, 0.0, 0.0).wielding(WeaponKind::Bow);
+        elite.elite = true;
+        assert_eq!(enemy_name(&elite), "Elite Skeleton Archer");
     }
 }

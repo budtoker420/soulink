@@ -60,6 +60,20 @@ const SPLASH_SHARE: f32 = 0.6;
 pub const MANA_REGEN: f32 = 3.0;
 /// Each floor down makes enemies this much tougher and harder-hitting.
 const DEPTH_SCALING: f32 = 0.10;
+/// Names the stream [`Combat::populate`] rolls enemies' weapons from, apart
+/// from the one that picks the enemies, so arming them left who stands
+/// where as it was.
+const ARMS_SALT: u64 = 0xA235;
+/// The share of its draw or cast an enemy with a bow, a staff or a wand
+/// spends turning to follow the player: longer than a blow's [`TRACKING`],
+/// since the shot still has to fly.
+pub const AIMING: f32 = 0.85;
+/// An enemy that shoots backs away, between shots, from a player this close.
+const KEEP_AWAY: f32 = 2.2;
+/// The share of its speed it backs away at.
+const BACKPEDAL: f32 = 0.7;
+/// How far past the range it starts shooting from an enemy's shot flies.
+const OVERSHOOT: f32 = 4.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnemyKind {
@@ -157,6 +171,147 @@ impl EnemyKind {
     pub fn is_boss_tier(self) -> bool {
         matches!(self, EnemyKind::Brute | EnemyKind::Lord)
     }
+
+    /// Whether this kind picks weapons up and fights with them. A skeleton
+    /// has the hands and the habit. A ghoul fights with its claws and
+    /// teeth; the brute and the lord never put down the club and the
+    /// greatsword they are modelled with, which their own stats describe.
+    pub fn can_wield(self) -> bool {
+        matches!(self, EnemyKind::Skeleton)
+    }
+}
+
+/// What an enemy looses instead of striking: an arrow or a bolt.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Volley {
+    pub shot: ShotKind,
+    /// How far off it starts shooting, with a clear line to the player.
+    pub range: f32,
+    /// Tiles per second: slower than the player's own shots, so one seen
+    /// coming can be stepped out of.
+    pub speed: f32,
+    /// Radius of the blast where a bolt lands, 0 for none.
+    pub splash: f32,
+}
+
+/// How a weapon changes the way the enemy carrying it fights, against the
+/// same enemy bare-handed.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Arms {
+    /// Its damage is multiplied by this.
+    pub damage: f32,
+    /// How far past touching distance its blow reaches (unused by a weapon
+    /// that shoots).
+    pub reach: f32,
+    /// Its windup and recovery are multiplied by these.
+    pub windup: f32,
+    pub recover: f32,
+    /// Half the width of its blow, in degrees.
+    pub half_arc: f32,
+    /// What it looses, if the weapon shoots.
+    pub volley: Option<Volley>,
+}
+
+impl Arms {
+    /// What a weapon of `kind` does for the enemy that carries it. The
+    /// heavier the weapon the harder and further it hits and the longer the
+    /// blow takes to come, so the warning grows with the danger.
+    pub fn of(kind: WeaponKind) -> Arms {
+        let melee = |damage, reach, windup, recover, half_arc| Arms {
+            damage,
+            reach,
+            windup,
+            recover,
+            half_arc,
+            volley: None,
+        };
+        let shooting = |damage, windup, recover, volley| Arms {
+            damage,
+            reach: 0.0,
+            windup,
+            recover,
+            half_arc: 20.0,
+            volley: Some(volley),
+        };
+        match kind {
+            WeaponKind::Sword => melee(1.35, 0.75, 1.0, 1.0, 55.0),
+            WeaponKind::Axe => melee(1.6, 0.7, 1.25, 1.15, 55.0),
+            WeaponKind::Mace => melee(1.85, 0.65, 1.5, 1.3, 45.0),
+            WeaponKind::Greataxe => melee(2.5, 1.0, 2.0, 1.6, 70.0),
+            WeaponKind::Bow => shooting(
+                1.1,
+                2.0,
+                1.5,
+                Volley {
+                    shot: ShotKind::Arrow,
+                    range: 8.0,
+                    speed: 11.0,
+                    splash: 0.0,
+                },
+            ),
+            // A slow, heavy bolt that bursts.
+            WeaponKind::Staff => shooting(
+                1.6,
+                2.6,
+                2.0,
+                Volley {
+                    shot: ShotKind::Bolt,
+                    range: 8.0,
+                    speed: 6.5,
+                    splash: 0.9,
+                },
+            ),
+            // A quick, weak dart.
+            WeaponKind::Wand => shooting(
+                0.8,
+                1.5,
+                1.2,
+                Volley {
+                    shot: ShotKind::Bolt,
+                    range: 7.0,
+                    speed: 9.0,
+                    splash: 0.0,
+                },
+            ),
+        }
+    }
+
+    /// `stats` as they are with this weapon in hand.
+    pub fn apply(&self, mut stats: EnemyStats) -> EnemyStats {
+        stats.damage *= self.damage;
+        stats.reach = self.reach;
+        stats.windup *= self.windup;
+        stats.recover *= self.recover;
+        stats.half_arc = self.half_arc * std::f32::consts::PI / 180.0;
+        stats
+    }
+}
+
+/// The weapon an ordinary enemy of `kind` turns up carrying on a floor at
+/// `depth`, if any. Always takes one roll from `rng`, whatever the kind.
+/// About a third of skeletons come bare-handed; most of the rest carry a
+/// one-handed blade, axe or mace, one in seven a bow, and from the second
+/// floor down a few a staff or a wand. Elites are nearly always armed, and
+/// often with a greataxe.
+pub fn enemy_weapon(kind: EnemyKind, elite: bool, depth: u32, rng: &mut Rng) -> Option<WeaponKind> {
+    const KINDS: [Option<WeaponKind>; 8] = [
+        None,
+        Some(WeaponKind::Sword),
+        Some(WeaponKind::Axe),
+        Some(WeaponKind::Mace),
+        Some(WeaponKind::Greataxe),
+        Some(WeaponKind::Bow),
+        Some(WeaponKind::Staff),
+        Some(WeaponKind::Wand),
+    ];
+    let magic = if depth >= 2 { 1.0 } else { 0.0 };
+    let weights = if elite {
+        [5.0, 20.0, 18.0, 15.0, 20.0, 12.0, 8.0 * magic, 2.0 * magic]
+    } else {
+        [32.0, 24.0, 14.0, 9.0, 3.0, 14.0, 3.0 * magic, 3.0 * magic]
+    };
+    let rolled = KINDS[rng.weighted(&weights)];
+    if kind.can_wield() { rolled } else { None }
 }
 
 /// An enemy's stats at `depth` (1 is the first floor). Elites are tougher,
@@ -226,6 +381,9 @@ pub struct Enemy {
     pub knock: Vec2,
     /// Seconds left to carry it there, easing out.
     pub knock_left: f32,
+    /// The weapon it carries, if any (see [`Enemy::wielding`]). Its stats
+    /// already count it.
+    pub weapon: Option<WeaponKind>,
 }
 
 impl Enemy {
@@ -246,6 +404,34 @@ impl Enemy {
             since_hit: 0.0,
             knock: Vec2::ZERO,
             knock_left: 0.0,
+            weapon: None,
+        }
+    }
+
+    /// This enemy carrying `weapon`: its stats become what the weapon makes
+    /// of them (see [`Arms`]). A kind that does not use weapons (see
+    /// [`EnemyKind::can_wield`]), or one already armed, is left as it is.
+    pub fn wielding(mut self, weapon: WeaponKind) -> Self {
+        if self.kind.can_wield() && self.weapon.is_none() {
+            self.weapon = Some(weapon);
+            self.stats = Arms::of(weapon).apply(self.stats);
+        }
+        self
+    }
+
+    /// What it looses instead of striking, if it carries a weapon that
+    /// shoots.
+    pub fn volley(&self) -> Option<Volley> {
+        self.weapon.and_then(|w| Arms::of(w).volley)
+    }
+
+    /// The share of its windup it spends turning to follow the player:
+    /// [`TRACKING`] for a blow, [`AIMING`] for a shot.
+    pub fn tracking(&self) -> f32 {
+        if self.volley().is_some() {
+            AIMING
+        } else {
+            TRACKING
         }
     }
 
@@ -254,10 +440,11 @@ impl Enemy {
         Vec2::new(self.yaw.sin(), -self.yaw.cos())
     }
 
-    /// Whether its facing is locked for the blow it is winding up: past
-    /// [`TRACKING`] of the windup it no longer turns to follow the player.
+    /// Whether its facing is locked for the blow or shot it is winding up:
+    /// past [`Enemy::tracking`] of the windup it no longer turns to follow
+    /// the player.
     pub fn committed(&self) -> bool {
-        self.windup_progress().is_some_and(|p| p >= TRACKING)
+        self.windup_progress().is_some_and(|p| p >= self.tracking())
     }
 
     /// Whether it is reeling (see [`Mind::Staggered`]).
@@ -574,10 +761,24 @@ pub enum ShotKind {
     Bolt,
 }
 
+/// Whose shot it is, and so what it can hit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Side {
+    /// The player's: it strikes enemies.
+    #[default]
+    Player,
+    /// An enemy's: it strikes the player and flies past other enemies.
+    Enemy,
+}
+
 /// An arrow or a bolt in flight. Shots fly level, along the ground plane.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Shot {
     pub kind: ShotKind,
+    pub side: Side,
+    /// An enemy's shot that has flown through the player's dodge: it can no
+    /// longer hit them.
+    pub passed: bool,
     pub pos: Vec2,
     /// Position before the last tick, for smooth rendering between ticks.
     pub prev_pos: Vec2,
@@ -1360,6 +1561,13 @@ pub enum Event {
         pos: Vec2,
         reached: bool,
     },
+    /// An enemy at `pos` loosed an arrow or cast a bolt at the end of its
+    /// windup, in place of an [`Event::EnemyBlow`].
+    EnemyShot {
+        kind: EnemyKind,
+        shot: ShotKind,
+        pos: Vec2,
+    },
     /// An enemy at `pos` was thrown off balance: its poise broke or its blow
     /// was parried. When a blow broke it, this comes just before that blow's
     /// [`Event::Struck`].
@@ -1409,7 +1617,9 @@ pub enum Event {
         kind: ShotKind,
         pos: Vec2,
     },
-    /// A shot hit a wall or a chest, or ran out of range, at `pos`.
+    /// A shot hit a wall or a chest, or ran out of range, at `pos`; or an
+    /// enemy's shot reached the player there (the player's own events,
+    /// just before, say how that turned out).
     ShotSpent {
         kind: ShotKind,
         pos: Vec2,
@@ -1542,6 +1752,16 @@ pub enum Outcome {
     Dodged,
 }
 
+/// What a shot struck directly as it landed, which its blast then spares.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Direct {
+    /// A wall, a chest or nothing at all.
+    Nothing,
+    /// The enemy at this index.
+    Enemy(usize),
+    Player,
+}
+
 /// Lands `blow` on `enemy`. A blow wakes an idle enemy and kills one out of
 /// health. Its impact comes off the enemy's poise. While the poise holds,
 /// the blow does not interrupt it: it keeps chasing or follows its own blow
@@ -1628,6 +1848,7 @@ impl Combat {
         let depth = floor.depth.max(1);
         let mut rng = Rng::for_floor(seed, depth, 0xE1E);
         let mut loot = Rng::for_floor(seed, depth, LOOT_SEED_SALT);
+        let mut arms = Rng::for_floor(seed, depth, ARMS_SALT);
         self.enemies.clear();
         self.chests.clear();
         self.shots.clear();
@@ -1643,7 +1864,11 @@ impl Combat {
                         EnemyKind::Skeleton
                     };
                     let elite = rng.chance(elite_chance(depth));
-                    Enemy::new(kind, elite, depth, pos)
+                    let enemy = Enemy::new(kind, elite, depth, pos);
+                    match enemy_weapon(kind, elite, depth, &mut arms) {
+                        Some(weapon) => enemy.wielding(weapon),
+                        None => enemy,
+                    }
                 }
                 SpawnKind::SubBoss => Enemy::new(EnemyKind::Brute, false, depth, pos),
                 SpawnKind::Boss => Enemy::new(EnemyKind::Lord, false, depth, pos),
@@ -1731,7 +1956,7 @@ impl Combat {
             .tick_stance(grid, player_pos, player_forward, controls, dt, events);
         self.push_player_out(grid, player_pos);
         self.tick_swing(grid, *player_pos, player_forward, controls, dt, events);
-        self.tick_shots(grid, dt, events);
+        self.tick_shots(grid, *player_pos, player_forward, dt, events);
 
         let origin = tile_of(*player_pos);
         if self.flow.origin != Some(origin) {
@@ -1891,6 +2116,8 @@ impl Combat {
         };
         self.shots.push(Shot {
             kind,
+            side: Side::Player,
+            passed: false,
             pos: start,
             prev_pos: start,
             dir,
@@ -1904,9 +2131,20 @@ impl Combat {
         events.push(Event::ShotFired { kind });
     }
 
-    /// Flies every shot forward, landing those that meet an enemy, a wall or
-    /// a chest, or run out of range.
-    fn tick_shots(&mut self, grid: &impl TileGrid, dt: f32, events: &mut Vec<Event>) {
+    /// Flies every shot forward, landing those that meet what they can hit
+    /// (an enemy for the player's shots, the player for an enemy's), a wall
+    /// or a chest, or run out of range. An enemy's shot reaches the player
+    /// as a blow does (see [`Fighter::receive`]): it can be dodged through,
+    /// blocked or parried.
+    fn tick_shots(
+        &mut self,
+        grid: &impl TileGrid,
+        player_pos: Vec2,
+        player_forward: Vec2,
+        dt: f32,
+        events: &mut Vec<Event>,
+    ) {
+        let player = (player_pos, player_forward);
         // Short steps, so a fast shot cannot skip through a thin target.
         const STEP: f32 = 0.1;
         let mut shots = std::mem::take(&mut self.shots);
@@ -1925,7 +2163,7 @@ impl Combat {
                         .any(|c| c.pos.distance(next) <= CHEST_RADIUS + SHOT_RADIUS);
                 if blocked {
                     // It stops where it was, just short of the obstacle.
-                    self.burst(grid, shot, None, events);
+                    self.burst(grid, shot, Direct::Nothing, player, events);
                     events.push(Event::ShotSpent {
                         kind: shot.kind,
                         pos: shot.pos,
@@ -1933,6 +2171,28 @@ impl Combat {
                     return false;
                 }
                 shot.pos = next;
+                if shot.side == Side::Enemy {
+                    let reaches = !shot.passed
+                        && !self.fighter.is_dead()
+                        && player_pos.distance(next) <= player::RADIUS + SHOT_RADIUS;
+                    if !reaches {
+                        continue;
+                    }
+                    let outcome =
+                        self.fighter
+                            .receive(shot.damage, -shot.dir, player_forward, events);
+                    if outcome == Outcome::Dodged {
+                        // Through where they had been, and on its way.
+                        shot.passed = true;
+                        continue;
+                    }
+                    self.burst(grid, shot, Direct::Player, player, events);
+                    events.push(Event::ShotSpent {
+                        kind: shot.kind,
+                        pos: shot.pos,
+                    });
+                    return false;
+                }
                 let struck = self
                     .enemies
                     .iter()
@@ -1950,7 +2210,7 @@ impl Combat {
                         impact: shot.impact,
                     };
                     strike(grid, &mut self.enemies[i], blow, events);
-                    self.burst(grid, shot, Some(i), events);
+                    self.burst(grid, shot, Direct::Enemy(i), player, events);
                     events.push(Event::ShotHit {
                         kind: shot.kind,
                         pos: shot.pos,
@@ -1959,7 +2219,7 @@ impl Combat {
                 }
             }
             if shot.left <= 0.0 {
-                self.burst(grid, shot, None, events);
+                self.burst(grid, shot, Direct::Nothing, player, events);
                 events.push(Event::ShotSpent {
                     kind: shot.kind,
                     pos: shot.pos,
@@ -1968,26 +2228,43 @@ impl Combat {
             }
             true
         });
-        // Anything fired while these were flying (nothing today) is kept.
+        // Anything fired while these were flying is kept.
         shots.append(&mut self.shots);
         self.shots = shots;
     }
 
     /// A blast where `shot` landed: every enemy in its splash radius and in
     /// plain sight of the landing point, other than the one it struck
-    /// directly, takes a share of its damage.
+    /// directly, takes a share of its damage. An enemy's shot blasts the
+    /// player instead, if it did not strike them directly: `player` is
+    /// where they stand and the way they look.
     fn burst(
         &mut self,
         grid: &impl TileGrid,
         shot: &Shot,
-        direct: Option<usize>,
+        direct: Direct,
+        player: (Vec2, Vec2),
         events: &mut Vec<Event>,
     ) {
         if shot.splash <= 0.0 {
             return;
         }
+        if shot.side == Side::Enemy {
+            let (player_pos, player_forward) = player;
+            let offset = shot.pos - player_pos;
+            if direct != Direct::Player
+                && !self.fighter.is_dead()
+                && offset.length() - player::RADIUS <= shot.splash
+                && line_of_sight(grid, shot.pos, player_pos)
+            {
+                let from = offset.try_normalize().unwrap_or(-shot.dir);
+                self.fighter
+                    .receive(shot.damage * SPLASH_SHARE, from, player_forward, events);
+            }
+            return;
+        }
         for (i, e) in self.enemies.iter_mut().enumerate() {
-            if Some(i) == direct || !e.is_alive() {
+            if Direct::Enemy(i) == direct || !e.is_alive() {
                 continue;
             }
             let offset = e.pos - shot.pos;
@@ -2059,7 +2336,9 @@ impl Combat {
         self.tick_knockback(grid, dt);
         let flow = &self.flow;
         let fighter = &mut self.fighter;
+        let shots = &mut self.shots;
         for e in &mut self.enemies {
+            let volley = e.volley();
             let offset = player_pos - e.pos;
             let dist = offset.length();
             let touching = e.stats.radius + player::RADIUS;
@@ -2085,7 +2364,16 @@ impl Combat {
                 }
                 Mind::Chasing => {
                     let in_sight = line_of_sight(grid, e.pos, player_pos);
-                    if in_sight && dist <= touching + e.stats.reach {
+                    // A blow starts in reach; a shot from as far off as the
+                    // weapon carries, once the way is clear the whole width
+                    // of the shot.
+                    let ready = match volley {
+                        Some(v) => {
+                            dist <= v.range && clear_walk(grid, e.pos, player_pos, SHOT_RADIUS)
+                        }
+                        None => dist <= touching + e.stats.reach,
+                    };
+                    if in_sight && ready {
                         e.face(offset);
                         e.mind = Mind::WindingUp { t: 0.0 };
                         events.push(Event::EnemyWindup {
@@ -2131,7 +2419,9 @@ impl Combat {
                     let t = t + dt;
                     if t < e.stats.windup {
                         e.mind = Mind::WindingUp { t };
-                        if tracking && e.committed() {
+                        // A shot's aim locking is silent: its loosing is
+                        // what the player hears.
+                        if tracking && e.committed() && volley.is_none() {
                             events.push(Event::EnemyCommitted {
                                 kind: e.kind,
                                 pos: e.pos,
@@ -2140,6 +2430,37 @@ impl Combat {
                         continue;
                     }
                     e.mind = Mind::Recovering { t: 0.0 };
+                    if let Some(v) = volley {
+                        // The shot goes the way it faces, from just ahead
+                        // of its body unless a wall is that close.
+                        let dir = e.facing();
+                        let ahead = e.pos + dir * (e.stats.radius + SHOT_RADIUS);
+                        let start = if line_of_sight(grid, e.pos, ahead) {
+                            ahead
+                        } else {
+                            e.pos
+                        };
+                        shots.push(Shot {
+                            kind: v.shot,
+                            side: Side::Enemy,
+                            passed: false,
+                            pos: start,
+                            prev_pos: start,
+                            dir,
+                            speed: v.speed,
+                            damage: e.stats.damage,
+                            knockback: 0.0,
+                            impact: 0.0,
+                            splash: v.splash,
+                            left: v.range + OVERSHOOT,
+                        });
+                        events.push(Event::EnemyShot {
+                            kind: e.kind,
+                            shot: v.shot,
+                            pos: e.pos,
+                        });
+                        continue;
+                    }
                     let toward = offset.try_normalize();
                     let in_arc = toward.is_none_or(|d| e.facing().dot(d) >= e.stats.half_arc.cos());
                     let reached = dist <= touching + e.stats.reach + LUNGE
@@ -2160,6 +2481,17 @@ impl Combat {
                     }
                 }
                 Mind::Recovering { t } => {
+                    // One that shoots gives ground to a player who closes
+                    // in, facing them still, while it readies the next.
+                    if volley.is_some()
+                        && dist < KEEP_AWAY
+                        && e.knock_left <= 0.0
+                        && let Some(away) = (-offset).try_normalize()
+                    {
+                        let step = away * e.stats.speed * BACKPEDAL * dt;
+                        e.pos = collision::move_circle(grid, e.pos, step, e.stats.radius);
+                        e.face(offset);
+                    }
                     let t = t + dt;
                     e.mind = if t >= e.stats.recover {
                         Mind::Chasing
@@ -4783,5 +5115,451 @@ mod tests {
         let expected = EnemyKind::Skeleton.base().damage * WEAPON_BLOCK;
         assert!(close(blocked[0], expected, 1e-4));
         assert_eq!(count(&events, |e| matches!(e, Event::PlayerHit { .. })), 0);
+    }
+
+    // ----- enemies with weapons ---------------------------------------------
+
+    const ALL_WEAPONS: [WeaponKind; 7] = [
+        WeaponKind::Sword,
+        WeaponKind::Axe,
+        WeaponKind::Mace,
+        WeaponKind::Greataxe,
+        WeaponKind::Bow,
+        WeaponKind::Staff,
+        WeaponKind::Wand,
+    ];
+
+    /// A skeleton carrying `weapon` at `pos`, already after the player.
+    fn skeleton_with(weapon: WeaponKind, pos: Vec2) -> Combat {
+        let mut c = Combat::new();
+        let mut e = Enemy::new(EnemyKind::Skeleton, false, 1, pos).wielding(weapon);
+        e.mind = Mind::Chasing;
+        c.enemies.push(e);
+        c
+    }
+
+    fn shots_loosed(events: &[Event]) -> usize {
+        count(events, |e| matches!(e, Event::EnemyShot { .. }))
+    }
+
+    fn hits(events: &[Event]) -> Vec<f32> {
+        events
+            .iter()
+            .filter_map(|e| match e {
+                Event::PlayerHit { damage } => Some(*damage),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn only_skeletons_take_up_weapons_and_each_changes_the_fight() {
+        let bare = EnemyKind::Skeleton.base();
+        for weapon in ALL_WEAPONS {
+            let e = Enemy::new(EnemyKind::Skeleton, false, 1, Vec2::ZERO).wielding(weapon);
+            assert_eq!(e.weapon, Some(weapon));
+            assert_eq!(e.stats, Arms::of(weapon).apply(bare));
+            // Health, speed, size and footing are the skeleton's own.
+            assert_eq!(
+                (
+                    e.stats.max_health,
+                    e.stats.speed,
+                    e.stats.radius,
+                    e.stats.poise
+                ),
+                (bare.max_health, bare.speed, bare.radius, bare.poise)
+            );
+            // A weapon is never a handicap in the hand: it reaches further
+            // or it shoots.
+            assert!(
+                e.volley().is_some() || e.stats.reach > bare.reach,
+                "{weapon:?}"
+            );
+            // Armed once: a second weapon does not stack on the first.
+            assert_eq!(e.clone().wielding(WeaponKind::Greataxe), e);
+            for kind in [EnemyKind::Ghoul, EnemyKind::Brute, EnemyKind::Lord] {
+                let other = Enemy::new(kind, false, 1, Vec2::ZERO);
+                assert_eq!(other.clone().wielding(weapon), other, "{kind:?}");
+                assert_eq!(other.volley(), None);
+            }
+        }
+        // The heavier the weapon, the harder it hits and the longer the
+        // warning before it does.
+        let of = |w| Arms::of(w).apply(bare);
+        let order = [
+            WeaponKind::Sword,
+            WeaponKind::Axe,
+            WeaponKind::Mace,
+            WeaponKind::Greataxe,
+        ];
+        assert!(of(order[0]).damage > bare.damage);
+        for pair in order.windows(2) {
+            let (light, heavy) = (of(pair[0]), of(pair[1]));
+            assert!(heavy.damage > light.damage, "{pair:?}");
+            assert!(heavy.windup > light.windup, "{pair:?}");
+            assert!(heavy.recover > light.recover, "{pair:?}");
+        }
+        // Bows, staves and wands shoot; nothing else does.
+        for weapon in ALL_WEAPONS {
+            let shoots = matches!(
+                weapon,
+                WeaponKind::Bow | WeaponKind::Staff | WeaponKind::Wand
+            );
+            assert_eq!(Arms::of(weapon).volley.is_some(), shoots, "{weapon:?}");
+        }
+        let arrow = Arms::of(WeaponKind::Bow).volley.unwrap();
+        let burst = Arms::of(WeaponKind::Staff).volley.unwrap();
+        assert_eq!((arrow.shot, burst.shot), (ShotKind::Arrow, ShotKind::Bolt));
+        assert!(burst.splash > 0.0 && arrow.splash == 0.0);
+        // Slower than the player's own, to be seen coming.
+        assert!(arrow.speed < Weapon::of(WeaponKind::Bow, 1.0).shot_speed);
+        assert!(burst.speed < Weapon::of(WeaponKind::Staff, 1.0).shot_speed);
+    }
+
+    #[test]
+    fn a_sword_reaches_where_a_bare_hand_does_not() {
+        let g = open_room();
+        // Just outside a bare skeleton's reach, inside a sword's.
+        let bare = EnemyKind::Skeleton.base();
+        let gap = bare.radius + player::RADIUS + bare.reach + 0.2;
+        let at = Vec2::new(5.5, 2.0);
+        let mut player = at + Vec2::new(0.0, gap);
+
+        let mut c = with_enemy(EnemyKind::Skeleton, at);
+        c.enemies[0].mind = Mind::Chasing;
+        let events = run(&mut c, &g, &mut player, NORTH, false, 0.1);
+        assert_eq!(
+            count(&events, |e| matches!(e, Event::EnemyWindup { .. })),
+            0
+        );
+
+        let mut c = skeleton_with(WeaponKind::Sword, at);
+        let mut player = at + Vec2::new(0.0, gap);
+        let events = run(&mut c, &g, &mut player, NORTH, false, 0.1);
+        assert_eq!(
+            count(&events, |e| matches!(e, Event::EnemyWindup { .. })),
+            1
+        );
+        let events = run(&mut c, &g, &mut player, NORTH, false, 1.0);
+        let expected = bare.damage * Arms::of(WeaponKind::Sword).damage;
+        assert_eq!(hits(&events).first().copied(), Some(expected));
+        assert!(c.shots.is_empty());
+    }
+
+    #[test]
+    fn an_archer_shoots_from_across_the_room_and_the_arrow_lands() {
+        let g = open_room();
+        let mut c = skeleton_with(WeaponKind::Bow, Vec2::new(2.5, 3.5));
+        let mut player = Vec2::new(8.5, 3.5);
+        let stats = c.enemies[0].stats;
+        // It draws where it stands, rather than closing in.
+        let events = run(
+            &mut c,
+            &g,
+            &mut player,
+            Vec2::NEG_X,
+            false,
+            stats.windup - 0.05,
+        );
+        assert_eq!(
+            count(&events, |e| matches!(e, Event::EnemyWindup { .. })),
+            1
+        );
+        assert_eq!(c.enemies[0].pos, Vec2::new(2.5, 3.5));
+        assert!(c.shots.is_empty() && shots_loosed(&events) == 0);
+        // Its aim locks without a sound: no whoosh of a blade.
+        assert_eq!(
+            count(&events, |e| matches!(e, Event::EnemyCommitted { .. })),
+            0
+        );
+        assert!(c.enemies[0].committed());
+
+        let events = run(&mut c, &g, &mut player, Vec2::NEG_X, false, 0.1);
+        assert_eq!(shots_loosed(&events), 1);
+        assert_eq!(count(&events, |e| matches!(e, Event::EnemyBlow { .. })), 0);
+        assert_eq!(c.shots.len(), 1);
+        let shot = c.shots[0];
+        assert_eq!((shot.kind, shot.side), (ShotKind::Arrow, Side::Enemy));
+        assert!(shot.dir.dot(Vec2::X) > 0.999);
+        assert!(hits(&events).is_empty(), "an arrow takes time to fly");
+
+        // It flies the room and lands, once.
+        let events = run(&mut c, &g, &mut player, Vec2::NEG_X, false, 0.7);
+        assert_eq!(hits(&events), [stats.damage]);
+        assert_eq!(
+            count(&events, |e| matches!(
+                e,
+                Event::ShotSpent {
+                    kind: ShotKind::Arrow,
+                    ..
+                }
+            )),
+            1
+        );
+        assert!(c.shots.is_empty());
+        assert_eq!(c.fighter.health, PLAYER_MAX_HEALTH - stats.damage);
+    }
+
+    #[test]
+    fn an_arrow_goes_where_it_was_aimed_so_a_step_aside_dodges_it() {
+        let g = open_room();
+        let mut c = skeleton_with(WeaponKind::Bow, Vec2::new(2.5, 3.5));
+        let mut player = Vec2::new(8.5, 3.5);
+        let windup = c.enemies[0].stats.windup;
+        run(&mut c, &g, &mut player, Vec2::NEG_X, false, windup + 0.03);
+        assert_eq!(c.shots.len(), 1);
+        // Step well aside while it is in the air.
+        player = Vec2::new(8.5, 1.5);
+        let events = run(&mut c, &g, &mut player, Vec2::NEG_X, false, 1.2);
+        assert!(hits(&events).is_empty());
+        assert_eq!(c.fighter.health, PLAYER_MAX_HEALTH);
+        // It struck the far wall instead.
+        let spent: Vec<Vec2> = events
+            .iter()
+            .filter_map(|e| match e {
+                Event::ShotSpent { pos, .. } => Some(*pos),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(spent.len(), 1);
+        assert!(
+            spent[0].x > 10.5 && (spent[0].y - 3.5).abs() < 0.2,
+            "{spent:?}"
+        );
+    }
+
+    #[test]
+    fn an_archer_does_not_shoot_what_it_cannot_see() {
+        // Two rooms joined by a gap at the bottom.
+        let g = AsciiGrid::new(&[
+            "#########",
+            "#...#...#",
+            "#...#...#",
+            "#...#...#",
+            "#.......#",
+            "#########",
+        ]);
+        let mut c = skeleton_with(WeaponKind::Bow, Vec2::new(6.5, 1.5));
+        let mut player = Vec2::new(1.5, 1.5);
+        let events = run(&mut c, &g, &mut player, NORTH, false, 1.0);
+        // It comes looking instead.
+        assert_eq!(shots_loosed(&events), 0);
+        assert!(c.shots.is_empty());
+        assert_ne!(c.enemies[0].pos, Vec2::new(6.5, 1.5));
+        // And shoots once it has come round into the open.
+        let events = run(&mut c, &g, &mut player, NORTH, false, 8.0);
+        assert!(shots_loosed(&events) >= 1);
+        assert!(!hits(&events).is_empty());
+    }
+
+    #[test]
+    fn an_arrow_can_be_blocked_parried_or_dodged_through() {
+        let g = open_room();
+        let from = Vec2::new(2.5, 3.5);
+        // One arrow in the air, about to arrive from the west.
+        let incoming = |c: &mut Combat| {
+            c.shots.push(Shot {
+                kind: ShotKind::Arrow,
+                side: Side::Enemy,
+                passed: false,
+                pos: Vec2::new(7.0, 3.5),
+                prev_pos: Vec2::new(7.0, 3.5),
+                dir: Vec2::X,
+                speed: 11.0,
+                damage: 10.0,
+                knockback: 0.0,
+                impact: 0.0,
+                splash: 0.0,
+                left: 6.0,
+            });
+        };
+        let quiet = |weapon| {
+            let mut c = skeleton_with(weapon, from);
+            // Busy for the length of the test, so only the one arrow flies.
+            c.enemies[0].mind = Mind::Recovering { t: -5.0 };
+            c
+        };
+        let west = Vec2::NEG_X;
+
+        // On a guard held a while: blocked, and the arrow is spent.
+        let mut c = quiet(WeaponKind::Bow);
+        let mut player = Vec2::new(8.5, 3.5);
+        drive(&mut c, &g, &mut player, west, guard(), 0.5);
+        incoming(&mut c);
+        let events = drive(&mut c, &g, &mut player, west, guard(), 0.5);
+        assert_eq!(count(&events, |e| matches!(e, Event::Blocked { .. })), 1);
+        assert!(hits(&events).is_empty());
+        assert!(c.shots.is_empty());
+
+        // On a guard just raised: parried. The archer, far off, is not
+        // thrown off balance by it.
+        let mut c = quiet(WeaponKind::Bow);
+        incoming(&mut c);
+        let events = drive(&mut c, &g, &mut player, west, guard(), 0.5);
+        assert_eq!(count(&events, |e| matches!(e, Event::Parried)), 1);
+        assert_eq!(c.fighter.health, PLAYER_MAX_HEALTH);
+        assert!(!c.enemies[0].is_staggered());
+        assert!(c.shots.is_empty());
+
+        // A guard turned the wrong way does nothing for it.
+        let mut c = quiet(WeaponKind::Bow);
+        drive(&mut c, &g, &mut player, Vec2::X, guard(), 0.5);
+        incoming(&mut c);
+        let events = drive(&mut c, &g, &mut player, Vec2::X, guard(), 0.5);
+        assert_eq!(hits(&events), [10.0]);
+
+        // Dodged through: it passes once, flies on and hits the wall.
+        let mut c = quiet(WeaponKind::Bow);
+        let mut player = Vec2::new(8.5, 3.5);
+        incoming(&mut c);
+        let mut events = drive(&mut c, &g, &mut player, west, Controls::default(), 0.1);
+        assert!(events.is_empty());
+        // Straight at the archer, through the arrow.
+        events.extend(drive(&mut c, &g, &mut player, west, dodge(west), DT));
+        events.extend(drive(
+            &mut c,
+            &g,
+            &mut player,
+            west,
+            Controls::default(),
+            0.6,
+        ));
+        assert_eq!(count(&events, |e| matches!(e, Event::Evaded)), 1);
+        assert!(hits(&events).is_empty());
+        assert_eq!(count(&events, |e| matches!(e, Event::ShotSpent { .. })), 1);
+        assert_eq!(c.fighter.health, PLAYER_MAX_HEALTH);
+    }
+
+    #[test]
+    fn enemy_shots_fly_past_other_enemies() {
+        let g = open_room();
+        let mut c = skeleton_with(WeaponKind::Bow, Vec2::new(2.5, 3.5));
+        // A ghoul standing right in the line of fire, kept where it is.
+        let mut ghoul = Enemy::new(EnemyKind::Ghoul, false, 1, Vec2::new(5.5, 3.5));
+        ghoul.mind = Mind::Recovering { t: -60.0 };
+        c.enemies.push(ghoul);
+        let mut player = Vec2::new(9.5, 3.5);
+        let events = run(&mut c, &g, &mut player, Vec2::NEG_X, false, 2.0);
+        assert!(shots_loosed(&events) >= 1);
+        assert_eq!(count(&events, |e| matches!(e, Event::Struck { .. })), 0);
+        assert_eq!(c.enemies[1].health, c.enemies[1].stats.max_health);
+        assert!(!hits(&events).is_empty());
+    }
+
+    #[test]
+    fn a_staff_bolt_bursts_and_catches_a_player_beside_where_it_lands() {
+        let g = open_room();
+        let mut c = skeleton_with(WeaponKind::Staff, Vec2::new(2.5, 3.5));
+        let stats = c.enemies[0].stats;
+        let volley = c.enemies[0].volley().unwrap();
+        let mut player = Vec2::new(8.5, 3.5);
+        run(
+            &mut c,
+            &g,
+            &mut player,
+            Vec2::NEG_X,
+            false,
+            stats.windup + 0.03,
+        );
+        assert_eq!(c.shots.len(), 1);
+        assert_eq!(c.shots[0].kind, ShotKind::Bolt);
+        // Step off its line and against the far wall, within its blast.
+        player = Vec2::new(10.4, 3.5 + player::RADIUS + SHOT_RADIUS + 0.3);
+        c.enemies[0].mind = Mind::Recovering { t: -5.0 };
+        let events = run(&mut c, &g, &mut player, Vec2::NEG_X, false, 2.0);
+        assert!(volley.splash > player::RADIUS + SHOT_RADIUS + 0.3);
+        assert_eq!(hits(&events), [stats.damage * SPLASH_SHARE]);
+        assert_eq!(
+            count(&events, |e| matches!(
+                e,
+                Event::ShotSpent {
+                    kind: ShotKind::Bolt,
+                    ..
+                }
+            )),
+            1
+        );
+        // A direct hit is the bolt's full damage, and no blast on top.
+        let mut c = skeleton_with(WeaponKind::Staff, Vec2::new(2.5, 3.5));
+        let mut player = Vec2::new(8.5, 3.5);
+        let events = run(
+            &mut c,
+            &g,
+            &mut player,
+            Vec2::NEG_X,
+            false,
+            stats.windup + 1.2,
+        );
+        assert_eq!(hits(&events), [stats.damage]);
+    }
+
+    #[test]
+    fn one_that_shoots_gives_ground_between_shots() {
+        let g = open_room();
+        let start = Vec2::new(5.5, 3.5);
+        let mut c = skeleton_with(WeaponKind::Bow, start);
+        c.enemies[0].mind = Mind::Recovering { t: 0.0 };
+        // Right on top of it.
+        let mut player = start + Vec2::new(1.0, 0.0);
+        run(&mut c, &g, &mut player, Vec2::NEG_X, false, 0.5);
+        let e = &c.enemies[0];
+        assert!(e.pos.x < start.x - 0.3, "it stood its ground: {}", e.pos);
+        assert!((e.pos.y - start.y).abs() < 1e-3);
+        // Still facing the player as it goes.
+        assert!(e.facing().dot(Vec2::X) > 0.99);
+        // A swordsman in the same spot does not back off.
+        let mut c = skeleton_with(WeaponKind::Sword, start);
+        c.enemies[0].mind = Mind::Recovering { t: 0.0 };
+        run(&mut c, &g, &mut player, Vec2::NEG_X, false, 0.5);
+        assert_eq!(c.enemies[0].pos, start);
+        // Nor does an archer the player keeps away from.
+        let mut c = skeleton_with(WeaponKind::Bow, start);
+        c.enemies[0].mind = Mind::Recovering { t: 0.0 };
+        let mut player = start + Vec2::new(KEEP_AWAY + 0.5, 0.0);
+        run(&mut c, &g, &mut player, Vec2::NEG_X, false, 0.5);
+        assert_eq!(c.enemies[0].pos, start);
+    }
+
+    #[test]
+    fn floors_arm_their_skeletons_the_same_way_every_time() {
+        let mut seen = std::collections::HashSet::new();
+        let (mut armed, mut skeletons) = (0, 0);
+        for seed in 1..=12u64 {
+            for depth in [1, 3] {
+                let floor = dungeon::generate(
+                    seed,
+                    &dungeon::GenParams {
+                        depth,
+                        ..Default::default()
+                    },
+                );
+                let mut c = Combat::new();
+                c.populate(&floor, seed);
+                let mut again = Combat::new();
+                again.populate(&floor, seed);
+                assert_eq!(c.enemies, again.enemies);
+                for e in &c.enemies {
+                    match e.weapon {
+                        Some(weapon) => {
+                            assert_eq!(e.kind, EnemyKind::Skeleton);
+                            let bare = enemy_stats(e.kind, e.elite, depth);
+                            assert_eq!(e.stats, Arms::of(weapon).apply(bare));
+                            // The first floor keeps magic out of their hands.
+                            let magic = matches!(weapon, WeaponKind::Staff | WeaponKind::Wand);
+                            assert!(depth >= 2 || !magic);
+                            seen.insert(weapon);
+                            armed += 1;
+                        }
+                        None => assert_eq!(e.stats, enemy_stats(e.kind, e.elite, depth)),
+                    }
+                    skeletons += usize::from(e.kind == EnemyKind::Skeleton);
+                }
+            }
+        }
+        // Most skeletons carry something, but far from all; and every kind
+        // of weapon turns up somewhere.
+        let share = armed as f32 / skeletons as f32;
+        assert!((0.5..0.85).contains(&share), "{armed} of {skeletons}");
+        assert_eq!(seen.len(), ALL_WEAPONS.len(), "{seen:?}");
     }
 }

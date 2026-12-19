@@ -450,6 +450,11 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
             }),
             // How it turned out is told by the player's own events.
             Event::EnemyBlow { .. } => {}
+            // The string or the spell let go, over where it stands.
+            Event::EnemyShot { shot, pos, .. } => out.push(match shot {
+                ShotKind::Arrow => Cue::new(SoundId::BowRelease).at(pos),
+                ShotKind::Bolt => Cue::new(SoundId::BoltRelease).at(pos).rate(0.94),
+            }),
             // Thrown off balance: a heavy jolt, and the thing itself
             // crying out in its own voice, a touch higher than at rest (any
             // higher and a voice turns into a chipmunk).

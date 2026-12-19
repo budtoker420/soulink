@@ -7,13 +7,14 @@
 //! Nothing here is stored between frames: a pose is a pure function of the
 //! enemy's state and the clock, so it can be tested without a window.
 
-use std::f32::consts::TAU;
+use std::f32::consts::{FRAC_PI_2, TAU};
 
 use engine::glam::{Mat4, Quat, Vec3};
 
 use crate::{
     actors::standing,
     combat::{DEATH_TIME, Enemy, EnemyKind, HURT_TIME, Mind, TRACKING},
+    items::WeaponKind,
     models::{self, Joints, Model, part},
 };
 
@@ -50,6 +51,197 @@ pub fn model_of(kind: EnemyKind) -> Model {
 fn smooth(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
+}
+
+/// How a creature holds the weapon it carries, which shapes its poses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Hold {
+    /// Nothing but what it was modelled with.
+    #[default]
+    Empty,
+    /// A sword, an axe, a mace or a wand in the right hand.
+    OneHand,
+    /// A greataxe: the right hand on its grip, the left further up the haft.
+    TwoHand,
+    /// A bow in the left hand, drawn with the right.
+    Bow,
+    /// A staff carried upright in the right hand.
+    Staff,
+}
+
+impl Hold {
+    pub fn of(weapon: Option<WeaponKind>) -> Hold {
+        match weapon {
+            None => Hold::Empty,
+            Some(WeaponKind::Sword | WeaponKind::Axe | WeaponKind::Mace | WeaponKind::Wand) => {
+                Hold::OneHand
+            }
+            Some(WeaponKind::Greataxe) => Hold::TwoHand,
+            Some(WeaponKind::Bow) => Hold::Bow,
+            Some(WeaponKind::Staff) => Hold::Staff,
+        }
+    }
+
+    /// The side of the hand the weapon is in.
+    fn side(self) -> usize {
+        match self {
+            Hold::Bow => part::LEFT,
+            _ => part::RIGHT,
+        }
+    }
+
+    /// How far the forearm of the holding hand is swung forward of hanging
+    /// straight down in the standing pose: what the weapon's set in the
+    /// hand is worked out against (see [`held`]).
+    fn rest(self) -> f32 {
+        let arm = self.arms(Key::Stand, [limb(0.0, 0.0, 0.0); 2])[self.side()];
+        arm.swing + arm.bend
+    }
+
+    /// The share of a walk's arm swing each arm keeps, right then left: a
+    /// hand with a weapon in it is held steadier.
+    fn arm_swing(self, side: usize) -> f32 {
+        let [right, left] = match self {
+            Hold::Empty => [1.0, 1.0],
+            Hold::OneHand => [0.35, 1.0],
+            Hold::TwoHand => [0.12, 0.12],
+            Hold::Bow => [1.0, 0.3],
+            Hold::Staff => [0.15, 1.0],
+        };
+        if side == part::RIGHT { right } else { left }
+    }
+
+    /// Whether the windup is a draw or a cast and not a blow: the body
+    /// stays upright behind it.
+    fn shoots(self) -> bool {
+        matches!(self, Hold::Bow | Hold::Staff)
+    }
+
+    /// The arms of a key pose with this hold, given the bare-handed ones.
+    fn arms(self, key: Key, bare: [Limb; 2]) -> [Limb; 2] {
+        let [right, left] = bare;
+        match (self, key) {
+            (Hold::Empty, _) => bare,
+            // The blade low and forward; up over the shoulder; chopped down
+            // level in front; on down across the body.
+            (Hold::OneHand, Key::Stand) => [limb(0.05, 0.12, 0.3), left],
+            (Hold::OneHand, Key::DrawnBack) => [limb(2.7, 0.3, 0.5), left],
+            (Hold::OneHand, Key::Landed) => [limb(1.15, -0.1, 0.05), left],
+            (Hold::OneHand, Key::Through) => [limb(0.35, -0.4, 0.1), left],
+            (Hold::OneHand, Key::Reeling) => [limb(0.5, 1.1, 0.5), left],
+            // Carried across the chest, head up by the left shoulder; both
+            // hands heave it up and bring it down.
+            (Hold::TwoHand, Key::Stand) => [limb(0.25, 0.05, 0.9), limb(0.7, -0.15, 1.15)],
+            (Hold::TwoHand, Key::DrawnBack) => [limb(2.6, 0.2, 0.6), limb(2.4, 0.05, 0.9)],
+            (Hold::TwoHand, Key::Landed) => [limb(1.0, -0.1, 0.05), limb(1.2, -0.2, 0.3)],
+            (Hold::TwoHand, Key::Through) => [limb(0.3, -0.35, 0.1), limb(0.6, -0.3, 0.5)],
+            (Hold::TwoHand, Key::Reeling) => [limb(0.7, 0.9, 0.6), left],
+            // The bow hangs level at the left side; comes up at arm's
+            // length as the right hand draws to the cheek; the right hand
+            // flies back off the string.
+            (Hold::Bow, Key::Stand) => [right, limb(0.15, 0.12, 0.3)],
+            (Hold::Bow, Key::DrawnBack) => [limb(1.0, 0.25, 2.0), limb(1.5, 0.0, 0.07)],
+            (Hold::Bow, Key::Landed) => [limb(1.0, 0.3, 1.9), limb(1.5, 0.0, 0.07)],
+            (Hold::Bow, Key::Through) => [limb(0.6, 0.55, 1.2), limb(1.35, 0.0, 0.1)],
+            (Hold::Bow, Key::Reeling) => [right, limb(0.4, 0.9, 0.5)],
+            // The staff upright in front of the right hip; lifted; tipped
+            // forward as the bolt leaves it.
+            (Hold::Staff, Key::Stand) => [limb(0.0, 0.15, 1.0), left],
+            (Hold::Staff, Key::DrawnBack) => [limb(0.9, 0.2, 0.35), limb(0.9, 0.3, 0.8)],
+            (Hold::Staff, Key::Landed) => [limb(1.0, 0.0, 0.0), limb(0.2, 0.4, 0.5)],
+            (Hold::Staff, Key::Through) => [limb(0.8, 0.0, 0.0), limb(0.1, 0.4, 0.4)],
+            (Hold::Staff, Key::Reeling) => [limb(0.6, 0.9, 0.8), left],
+        }
+    }
+
+    /// The key pose `pose` (bare-handed) as it is with this hold.
+    fn shape(self, key: Key, pose: Pose) -> Pose {
+        let pose = Pose {
+            arms: self.arms(key, pose.arms),
+            ..pose
+        };
+        match (self, key) {
+            // A heavier heave, and a deeper bend behind it.
+            (Hold::TwoHand, Key::DrawnBack) => Pose {
+                pitch: 0.14,
+                twist: -0.5,
+                ..pose
+            },
+            (Hold::TwoHand, Key::Landed | Key::Through) => Pose {
+                bow: pose.bow + 0.1,
+                ..pose
+            },
+            // Shooting, it stands its ground: upright, square to its
+            // mark, left foot forward, no lunge.
+            (Hold::Bow, Key::DrawnBack | Key::Landed | Key::Through) => Pose {
+                advance: 0.0,
+                pitch: 0.04,
+                bow: -0.04,
+                twist: 0.0,
+                nod: 0.0,
+                legs: [limb(-0.25, 0.03, 0.2), limb(0.35, 0.03, 0.15)],
+                ..pose
+            },
+            (Hold::Staff, Key::DrawnBack) => Pose {
+                pitch: 0.08,
+                bow: -0.1,
+                twist: -0.15,
+                nod: -0.1,
+                ..pose
+            },
+            (Hold::Staff, Key::Landed | Key::Through) => Pose {
+                advance: 0.05,
+                bow: if key == Key::Landed { 0.3 } else { 0.35 },
+                twist: 0.1,
+                nod: 0.0,
+                legs: [limb(-0.25, 0.03, 0.15), limb(0.35, 0.03, 0.3)],
+                ..pose
+            },
+            _ => pose,
+        }
+    }
+}
+
+/// The moments of a blow, and the reel, that each kind and each hold has a
+/// pose of its own for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Key {
+    Stand,
+    DrawnBack,
+    Landed,
+    Through,
+    Reeling,
+}
+
+/// Whose pose it is: a kind of enemy and how it holds what it carries. A
+/// bare [`EnemyKind`] stands for that kind empty-handed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Figure {
+    pub kind: EnemyKind,
+    pub hold: Hold,
+}
+
+impl Figure {
+    pub fn of(enemy: &Enemy) -> Figure {
+        Figure::armed(enemy.kind, enemy.weapon)
+    }
+
+    /// A `kind` carrying `weapon`, if it is a kind that uses weapons.
+    pub fn armed(kind: EnemyKind, weapon: Option<WeaponKind>) -> Figure {
+        Figure {
+            kind,
+            hold: Hold::of(weapon.filter(|_| kind.can_wield())),
+        }
+    }
+}
+
+impl From<EnemyKind> for Figure {
+    fn from(kind: EnemyKind) -> Self {
+        Figure {
+            kind,
+            hold: Hold::Empty,
+        }
+    }
 }
 
 /// The angles of one arm or leg, in radians.
@@ -149,8 +341,10 @@ impl Pose {
 // The poses of each kind.
 
 /// Standing ready, weight even.
-fn stand(kind: EnemyKind) -> Pose {
-    match kind {
+fn stand(who: impl Into<Figure>) -> Pose {
+    let who: Figure = who.into();
+    let kind = who.kind;
+    let pose = match kind {
         // Upright and stiff, arms hanging, claws a little forward.
         EnemyKind::Skeleton => Pose {
             bow: 0.05,
@@ -175,14 +369,17 @@ fn stand(kind: EnemyKind) -> Pose {
             arms: [limb(0.45, 0.15, 0.6), limb(0.3, 0.2, 0.9)],
             ..Pose::UPRIGHT
         },
-    }
+    };
+    who.hold.shape(Key::Stand, pose)
 }
 
 /// Drawn back as far as it goes, the blow about to fall: the warning the
 /// player reads.
-fn drawn_back(kind: EnemyKind) -> Pose {
-    let base = stand(kind);
-    match kind {
+fn drawn_back(who: impl Into<Figure>) -> Pose {
+    let who: Figure = who.into();
+    let kind = who.kind;
+    let base = stand(who);
+    let pose = match kind {
         // Right claw up behind the head, left foot forward.
         EnemyKind::Skeleton => Pose {
             pitch: 0.1,
@@ -219,13 +416,16 @@ fn drawn_back(kind: EnemyKind) -> Pose {
             arms: [limb(2.9, 0.3, 0.5), limb(1.0, 0.3, 0.6)],
             ..base
         },
-    }
+    };
+    who.hold.shape(Key::DrawnBack, pose)
 }
 
 /// The instant the blow lands.
-fn landed(kind: EnemyKind) -> Pose {
-    let base = stand(kind);
-    match kind {
+fn landed(who: impl Into<Figure>) -> Pose {
+    let who: Figure = who.into();
+    let kind = who.kind;
+    let base = stand(who);
+    let pose = match kind {
         // Lunging onto the left foot, the claw raking forward.
         EnemyKind::Skeleton => Pose {
             advance: 0.12,
@@ -263,13 +463,16 @@ fn landed(kind: EnemyKind) -> Pose {
             arms: [limb(1.55, -0.2, 0.1), limb(-0.3, 0.4, 0.4)],
             ..base
         },
-    }
+    };
+    who.hold.shape(Key::Landed, pose)
 }
 
 /// Where the blow ends up once it has carried through.
-fn carried_through(kind: EnemyKind) -> Pose {
-    let hit = landed(kind);
-    match kind {
+fn carried_through(who: impl Into<Figure>) -> Pose {
+    let who: Figure = who.into();
+    let kind = who.kind;
+    let hit = landed(who);
+    let pose = match kind {
         EnemyKind::Skeleton => Pose {
             advance: 0.14,
             bow: 0.45,
@@ -294,15 +497,18 @@ fn carried_through(kind: EnemyKind) -> Pose {
             arms: [limb(0.85, -0.5, 0.1), hit.arms[1]],
             ..hit
         },
-    }
+    };
+    who.hold.shape(Key::Through, pose)
 }
 
 /// Thrown off balance: reeling back with its weight on a back foot, arms
 /// flung wide to catch itself, head hanging. Held for the whole stagger,
 /// unlike the brief [`flinch`] every hit causes.
-fn reeling(kind: EnemyKind) -> Pose {
-    let base = stand(kind);
-    match kind {
+fn reeling(who: impl Into<Figure>) -> Pose {
+    let who: Figure = who.into();
+    let kind = who.kind;
+    let base = stand(who);
+    let pose = match kind {
         // Rocked back onto the right foot, skull lolling, arms splayed.
         EnemyKind::Skeleton => Pose {
             advance: -0.15,
@@ -353,7 +559,8 @@ fn reeling(kind: EnemyKind) -> Pose {
             arms: [limb(0.5, 1.3, 0.2), limb(0.6, 1.2, 0.5)],
             ..base
         },
-    }
+    };
+    who.hold.shape(Key::Reeling, pose)
 }
 
 /// How a kind walks: how far its thighs swing either way, how far a knee
@@ -425,16 +632,18 @@ fn cadence(kind: EnemyKind, speed: f32) -> f32 {
 }
 
 /// Walking, `phase` radians through the cycle.
-fn walk(kind: EnemyKind, phase: f32) -> Pose {
+fn walk(who: impl Into<Figure>, phase: f32) -> Pose {
+    let who: Figure = who.into();
+    let kind = who.kind;
     let gait = gait(kind);
-    let mut pose = stand(kind);
+    let mut pose = stand(who);
     let (s, c) = phase.sin_cos();
     for (side, sign) in [1.0, -1.0].into_iter().enumerate() {
         pose.legs[side].swing += sign * gait.stride * s;
         // The knee folds while that foot is coming through to the front.
         pose.legs[side].bend += gait.knee * (sign * c).max(0.0);
         // Arms swing against the legs.
-        pose.arms[side].swing -= sign * gait.arm * s;
+        pose.arms[side].swing -= sign * gait.arm * s * who.hold.arm_swing(side);
     }
     pose.twist -= gait.twist * s;
     pose.roll += gait.rock * s;
@@ -460,8 +669,10 @@ fn walk(kind: EnemyKind, phase: f32) -> Pose {
 }
 
 /// Standing about, breathing and looking round. `clock` is this enemy's own.
-fn idle(kind: EnemyKind, clock: f32) -> Pose {
-    let mut pose = stand(kind);
+fn idle(who: impl Into<Figure>, clock: f32) -> Pose {
+    let who: Figure = who.into();
+    let kind = who.kind;
+    let mut pose = stand(who);
     let breath = (clock * 1.3).sin();
     pose.bow += 0.02 * breath;
     for arm in &mut pose.arms {
@@ -495,15 +706,20 @@ fn idle(kind: EnemyKind, clock: f32) -> Pose {
 /// down so that it arrives at 1. Once its facing locks (at [`TRACKING`])
 /// it sets itself: leans in over a planted front foot and dips its head at
 /// the way the blow will go, so the player can see it has committed.
-fn winding_up(kind: EnemyKind, from: Pose, p: f32) -> Pose {
+fn winding_up(who: impl Into<Figure>, from: Pose, p: f32) -> Pose {
+    let who: Figure = who.into();
     let p = p.clamp(0.0, 1.0);
-    let mut back = from.mix(drawn_back(kind), smooth(p / DRAW_BACK));
+    let mut back = from.mix(drawn_back(who), smooth(p / DRAW_BACK));
     // The blow starts slow and arrives fast.
     let down = ((p - DRAW_BACK) / (1.0 - DRAW_BACK)).clamp(0.0, 1.0);
+    if who.hold.shoots() {
+        // A draw or a cast is held, and let go only as it ends.
+        return back.mix(landed(who), down.powi(6));
+    }
     // Setting itself; the landing pose takes over as the blow comes down.
     let set = smooth((p - TRACKING) / (DRAW_BACK - TRACKING)) * (1.0 - down);
     back = set_for(back, set);
-    back.mix(landed(kind), down * down)
+    back.mix(landed(who), down * down)
 }
 
 /// `pose` with the body set `k` of the way (0 to 1) behind a blow whose
@@ -518,18 +734,19 @@ fn set_for(mut pose: Pose, k: f32) -> Pose {
 
 /// Recovering, `t` seconds after the blow: carry through, then come back to
 /// `to`.
-fn recovering(kind: EnemyKind, to: Pose, t: f32) -> Pose {
+fn recovering(who: impl Into<Figure>, to: Pose, t: f32) -> Pose {
+    let who: Figure = who.into();
     let t = t.max(0.0);
-    let through = landed(kind).mix(carried_through(kind), smooth(t / FOLLOW_THROUGH));
+    let through = landed(who).mix(carried_through(who), smooth(t / FOLLOW_THROUGH));
     through.mix(to, smooth((t - FOLLOW_THROUGH) / SETTLE))
 }
 
 /// Staggered, `t` seconds into a stagger of `length`: thrown into the reel,
 /// held there swaying, then finding its feet again as it ends, back at
 /// `to`.
-fn staggered(kind: EnemyKind, to: Pose, t: f32, length: f32) -> Pose {
+fn staggered(who: impl Into<Figure>, to: Pose, t: f32, length: f32) -> Pose {
     let t = t.clamp(0.0, length.max(0.0));
-    let mut reel = reeling(kind);
+    let mut reel = reeling(who);
     // Teetering while it hangs off balance.
     let teeter = (t * 11.0).sin() * 0.06;
     reel.roll += teeter;
@@ -591,19 +808,20 @@ fn flinch(mut pose: Pose, h: f32) -> Pose {
 /// a pack does not move in step.
 pub fn pose_of(enemy: &Enemy, time: f32, seed: usize) -> Pose {
     let kind = enemy.kind;
+    let who = Figure::of(enemy);
     let offset = seed as f32 * 2.4;
     let clock = time + offset;
     let moving = enemy.pos.distance_squared(enemy.prev_pos) > 1e-10;
     let pose = match enemy.mind {
-        Mind::Idle => idle(kind, clock),
-        Mind::Chasing if moving => walk(kind, time * cadence(kind, enemy.stats.speed) + offset),
-        Mind::Chasing => idle(kind, clock),
+        Mind::Idle => idle(who, clock),
+        Mind::Chasing if moving => walk(who, time * cadence(kind, enemy.stats.speed) + offset),
+        Mind::Chasing => idle(who, clock),
         Mind::WindingUp { .. } => {
-            winding_up(kind, stand(kind), enemy.windup_progress().unwrap_or(0.0))
+            winding_up(who, stand(who), enemy.windup_progress().unwrap_or(0.0))
         }
-        Mind::Recovering { t } => recovering(kind, stand(kind), t),
-        Mind::Staggered { t, length } => staggered(kind, stand(kind), t, length),
-        Mind::Dying { t } => dying(kind, stand(kind), t / DEATH_TIME),
+        Mind::Recovering { t } => recovering(who, stand(who), t),
+        Mind::Staggered { t, length } => staggered(who, stand(who), t, length),
+        Mind::Dying { t } => dying(kind, stand(who), t / DEATH_TIME),
     };
     if enemy.hurt > 0.0 && enemy.is_alive() {
         flinch(pose, enemy.hurt / HURT_TIME)
@@ -619,17 +837,19 @@ pub const POSE_NAMES: [&str; 10] = [
 
 /// One of a kind's poses by name (see [`POSE_NAMES`]), for looking at it
 /// in the model preview. `walk` and `stride` are the two halves of a step.
-pub fn named(kind: EnemyKind, name: &str) -> Option<Pose> {
-    let ready = stand(kind);
+pub fn named(who: impl Into<Figure>, name: &str) -> Option<Pose> {
+    let who: Figure = who.into();
+    let kind = who.kind;
+    let ready = stand(who);
     Some(match name {
         "stand" => ready,
-        "walk" => walk(kind, TAU / 4.0),
-        "stride" => walk(kind, 0.0),
-        "windup" => drawn_back(kind),
-        "strike" => landed(kind),
-        "through" => carried_through(kind),
+        "walk" => walk(who, TAU / 4.0),
+        "stride" => walk(who, 0.0),
+        "windup" => drawn_back(who),
+        "strike" => landed(who),
+        "through" => carried_through(who),
         "hurt" => flinch(ready, 1.0),
-        "stagger" => reeling(kind),
+        "stagger" => reeling(who),
         "dying" => dying(kind, ready, 0.5),
         "dead" => dying(kind, ready, 1.0),
         _ => return None,
@@ -766,6 +986,54 @@ pub fn part_transforms(joints: &Joints, pose: &Pose) -> [Mat4; part::COUNT] {
         }
     }
     out
+}
+
+/// How much smaller than in the player's hands a weapon is in a creature's:
+/// they are built for a grip the size of the player's, and a skeleton
+/// stands under a tile tall.
+pub const HELD_SCALE: f32 = 0.82;
+
+/// Where the weapon a creature carries sits: the [`part`] whose hand holds
+/// it, and the weapon's transform in the creature's model space as that
+/// part was modelled, so that the part's own transform carries it along
+/// (weapons are modelled standing on their grip, business end up +Y, edge
+/// or bit towards -Z; the bow's string towards +Z). `None` for a kind that
+/// carries nothing but what it was modelled with.
+pub fn held(kind: EnemyKind, weapon: WeaponKind) -> Option<(usize, Mat4)> {
+    let who = Figure::armed(kind, Some(weapon));
+    if who.hold == Hold::Empty {
+        return None;
+    }
+    let joints = models::joints(model_of(kind))?;
+    let side = who.hold.side();
+    let sx = if side == part::RIGHT { 1.0 } else { -1.0 };
+    // In the curl of the fingers, below the wrist of the hanging arm.
+    let palm = joints.arms[side][2] + Vec3::new(-0.012 * sx, -0.062, -0.002);
+    // The forearm was modelled hanging, and stands swung `rest` forward of
+    // that. Each turn below sets the weapon as it should stand then:
+    // tipped forward from upright (about X) and leant to the creature's
+    // left (about Z).
+    let stood = |forward: f32, left: f32| {
+        Quat::from_rotation_x(-who.hold.rest())
+            * Quat::from_rotation_z(left)
+            * Quat::from_rotation_x(-forward)
+    };
+    let turn = match who.hold {
+        Hold::Empty => return None,
+        // Point forward and a little down.
+        Hold::OneHand => stood(1.92, 0.0),
+        // Up across the chest to the left shoulder.
+        Hold::TwoHand => stood(0.35, 0.6),
+        // Level along the hanging forearm, string up: upright, string to
+        // the archer, once the arm is held out.
+        Hold::Bow => Quat::from_rotation_x(-FRAC_PI_2),
+        // Upright, a touch outwards.
+        Hold::Staff => stood(0.0, -0.06),
+    };
+    let grip = Mat4::from_translation(palm)
+        * Mat4::from_quat(turn)
+        * Mat4::from_scale(Vec3::splat(HELD_SCALE));
+    Some((part::forearm(side), grip))
 }
 
 /// Where and how each part of `enemy` is drawn at `time`, `alpha` of the
@@ -1178,6 +1446,177 @@ mod tests {
                 let (parts, tint) = enemy_parts(&e, 0.5, 1234.5, 7);
                 assert!(parts.iter().all(|m| m.is_finite()), "{kind:?} {mind:?}");
                 assert!(tint.is_finite());
+            }
+        }
+    }
+
+    // ----- weapons in hand ----------------------------------------------------
+
+    const WEAPONS: [WeaponKind; 7] = [
+        WeaponKind::Sword,
+        WeaponKind::Axe,
+        WeaponKind::Mace,
+        WeaponKind::Greataxe,
+        WeaponKind::Bow,
+        WeaponKind::Staff,
+        WeaponKind::Wand,
+    ];
+
+    /// Where a skeleton's `weapon` is in `pose`: its grip, and the way its
+    /// business end points.
+    fn weapon_in(weapon: WeaponKind, pose: &Pose) -> (Vec3, Vec3) {
+        let (part, grip) = held(EnemyKind::Skeleton, weapon).unwrap();
+        let at = part_transforms(&joints_of(EnemyKind::Skeleton), pose)[part] * grip;
+        (
+            at.transform_point3(Vec3::ZERO),
+            at.transform_vector3(Vec3::Y).normalize(),
+        )
+    }
+
+    fn armed_pose(weapon: WeaponKind, name: &str) -> Pose {
+        named(Figure::armed(EnemyKind::Skeleton, Some(weapon)), name).unwrap()
+    }
+
+    #[test]
+    fn only_a_kind_that_uses_weapons_holds_one() {
+        for weapon in WEAPONS {
+            assert!(held(EnemyKind::Skeleton, weapon).is_some());
+            for kind in [EnemyKind::Ghoul, EnemyKind::Brute, EnemyKind::Lord] {
+                assert_eq!(held(kind, weapon), None);
+                // And it stands just as it would without.
+                assert_eq!(
+                    named(Figure::armed(kind, Some(weapon)), "stand"),
+                    named(kind, "stand")
+                );
+            }
+        }
+        assert_eq!(Figure::from(EnemyKind::Skeleton).hold, Hold::Empty);
+    }
+
+    #[test]
+    fn a_weapon_stays_in_the_hand_through_every_pose() {
+        let j = joints_of(EnemyKind::Skeleton);
+        for weapon in WEAPONS {
+            let (part, _) = held(EnemyKind::Skeleton, weapon).unwrap();
+            let side = if part == part::forearm(part::LEFT) {
+                part::LEFT
+            } else {
+                part::RIGHT
+            };
+            // The bow is in the left hand; everything else in the right.
+            assert_eq!(side == part::LEFT, weapon == WeaponKind::Bow);
+            for name in POSE_NAMES {
+                let pose = armed_pose(weapon, name);
+                let (grip, way) = weapon_in(weapon, &pose);
+                let wrist = part_transforms(&j, &pose)[part].transform_point3(j.arms[side][2]);
+                assert!(grip.is_finite() && way.is_finite());
+                // A hand's length below the wrist, whatever the arm does.
+                let gap = grip.distance(wrist);
+                assert!((0.05..0.08).contains(&gap), "{weapon:?} {name}: {gap}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_blade_is_carried_low_raised_high_and_brought_down_ahead() {
+        for weapon in [
+            WeaponKind::Sword,
+            WeaponKind::Axe,
+            WeaponKind::Mace,
+            WeaponKind::Greataxe,
+        ] {
+            let length = 0.4;
+            let tip = |name: &str| {
+                let (grip, way) = weapon_in(weapon, &armed_pose(weapon, name));
+                grip + way * length
+            };
+            let (rest, back, hit) = (tip("stand"), tip("windup"), tip("strike"));
+            // Raised over its head for the warning...
+            assert!(back.y > 0.95, "{weapon:?}: {back}");
+            assert!(back.y > hit.y + 0.3, "{weapon:?}");
+            // (A greataxe is carried with its head up by the shoulder
+            // already; the rest hang low.)
+            if weapon != WeaponKind::Greataxe {
+                assert!(back.y > rest.y + 0.2, "{weapon:?}");
+            }
+            // ...and brought down well out in front (forward is -Z).
+            assert!(hit.z < -0.35, "{weapon:?}: {hit}");
+            assert!(hit.z < rest.z - 0.1 && hit.z < back.z - 0.2, "{weapon:?}");
+            assert!((0.2..0.8).contains(&hit.y), "{weapon:?}: {hit}");
+            // Nothing is ever swung through the floor.
+            for name in POSE_NAMES.iter().filter(|n| !n.starts_with('d')) {
+                assert!(tip(name).y > 0.0, "{weapon:?} {name}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_bow_hangs_level_and_stands_upright_at_full_draw() {
+        let (_, rest) = weapon_in(WeaponKind::Bow, &armed_pose(WeaponKind::Bow, "stand"));
+        let (grip, drawn) = weapon_in(WeaponKind::Bow, &armed_pose(WeaponKind::Bow, "windup"));
+        assert!(rest.y.abs() < 0.6, "carried at the side: {rest}");
+        assert!(drawn.y > 0.97, "upright to shoot: {drawn}");
+        // Held out ahead at about shoulder height.
+        assert!(grip.z < -0.25 && (0.6..0.9).contains(&grip.y), "{grip}");
+        // The string hand comes back near the skull.
+        let pose = armed_pose(WeaponKind::Bow, "windup");
+        let hand = wrist(EnemyKind::Skeleton, &pose);
+        assert!(hand.y > 0.7 && hand.z > grip.z + 0.15, "{hand}");
+        // Shooting, it does not lunge.
+        assert_eq!(armed_pose(WeaponKind::Bow, "strike").advance, 0.0);
+    }
+
+    #[test]
+    fn a_staff_is_carried_upright_off_the_floor_and_tips_forward_to_cast() {
+        let low = models::bounds(Model::Staff).0.y * HELD_SCALE;
+        let top = models::bounds(Model::Staff).1.y * HELD_SCALE;
+        let (grip, way) = weapon_in(WeaponKind::Staff, &armed_pose(WeaponKind::Staff, "stand"));
+        assert!(way.y > 0.97, "{way}");
+        assert!(grip.y + low > 0.05, "its butt is in the floor");
+        let (raised, _) = weapon_in(WeaponKind::Staff, &armed_pose(WeaponKind::Staff, "windup"));
+        assert!(raised.y > grip.y + 0.07);
+        // Its head stays under the ceiling, even an elite's.
+        assert!((raised.y + top) * ELITE_SCALE < 1.5 + 0.03);
+        let (_, cast) = weapon_in(WeaponKind::Staff, &armed_pose(WeaponKind::Staff, "strike"));
+        assert!(cast.z < -0.2 && cast.y > 0.8, "{cast}");
+    }
+
+    #[test]
+    fn an_armed_enemy_is_posed_with_its_weapon_in_every_state() {
+        for weapon in WEAPONS {
+            let mut e = enemy(EnemyKind::Skeleton, Mind::Idle).wielding(weapon);
+            let bare = enemy(EnemyKind::Skeleton, Mind::Idle);
+            // It does not stand as an empty-handed one does.
+            assert_ne!(pose_of(&e, 0.0, 0), pose_of(&bare, 0.0, 0), "{weapon:?}");
+            for mind in [
+                Mind::Idle,
+                Mind::Chasing,
+                Mind::WindingUp { t: 0.2 },
+                Mind::WindingUp { t: 100.0 },
+                Mind::Recovering { t: 0.05 },
+                Mind::Staggered {
+                    t: 0.2,
+                    length: 0.5,
+                },
+                Mind::Dying { t: 0.3 },
+            ] {
+                e.mind = mind;
+                e.prev_pos = e.pos - Vec2::new(0.0, 0.02);
+                let (parts, tint) = enemy_parts(&e, 0.5, 12.5, 3);
+                assert!(parts.iter().all(|m| m.is_finite()) && tint.is_finite());
+            }
+            // A draw or a cast is held until the last moment; a blow is
+            // well on its way down by then.
+            e.mind = Mind::WindingUp {
+                t: e.stats.windup * 0.9,
+            };
+            let late = pose_of(&e, 0.0, 0);
+            let who = Figure::of(&e);
+            let held_back = late.arms[0].swing - drawn_back(who).arms[0].swing;
+            if who.hold.shoots() {
+                assert!(held_back.abs() < 0.05, "{weapon:?}: {held_back}");
+            } else {
+                assert!(held_back < -0.2, "{weapon:?}: {held_back}");
             }
         }
     }

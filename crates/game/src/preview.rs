@@ -8,6 +8,7 @@ use engine::{
 use crate::{
     actors,
     anim::{self, Pose},
+    items::WeaponKind,
     models::{self, Model},
     player::EYE_HEIGHT,
     textures::layer,
@@ -25,13 +26,20 @@ fn glowing(model: Model) -> bool {
 /// What the stage shows for `model` (its elite version if `elite` and it
 /// has one). The chest is shown whole: `chest` with its lid shut,
 /// `chest-lid` with the lid thrown open. A creature can be shown in a
-/// `pose` rather than as it was modelled.
-pub fn shown(model: Model, elite: bool, pose: Option<&Pose>) -> MeshData {
+/// `pose` rather than as it was modelled, and carrying the weapon `wield`
+/// if it is a kind that uses them (then a pose is needed to put it in the
+/// hand; without one it is left out).
+pub fn shown(
+    model: Model,
+    elite: bool,
+    pose: Option<&Pose>,
+    wield: Option<WeaponKind>,
+) -> MeshData {
     if let (Some(pose), Some(joints)) = (pose, models::joints(model))
         && let Some(parts) = models::build_parts(model, elite)
     {
         let mut mesh = MeshData::default();
-        for (part, at) in parts.iter().zip(anim::part_transforms(&joints, pose)) {
+        let mut add = |part: &MeshData, at: engine::glam::Mat4| {
             let base = mesh.vertices.len() as u32;
             mesh.vertices.extend(part.vertices.iter().map(|v| {
                 let mut v = *v;
@@ -43,6 +51,17 @@ pub fn shown(model: Model, elite: bool, pose: Option<&Pose>) -> MeshData {
                 v
             }));
             mesh.indices.extend(part.indices.iter().map(|i| i + base));
+        };
+        let transforms = anim::part_transforms(&joints, pose);
+        for (part, at) in parts.iter().zip(transforms) {
+            add(part, at);
+        }
+        let held = wield.and_then(|weapon| {
+            let (part, grip) = anim::held(anim::kind_of(model)?, weapon)?;
+            Some((actors::held_model(weapon), transforms[part] * grip))
+        });
+        if let Some((weapon, at)) = held {
+            add(&models::build(weapon), at);
         }
         return mesh;
     }
@@ -81,6 +100,7 @@ pub fn stage(
     elite: bool,
     spin_degrees: f32,
     pose: Option<&Pose>,
+    wield: Option<WeaponKind>,
 ) -> (MeshData, FrameParams) {
     let mut mesh = MeshData::default();
     // Glowing models are shown unlit (see below), so their set is darkened
@@ -158,7 +178,7 @@ pub fn stage(
         Model::Flame => (0.5, true),
         _ => (1.8, false),
     };
-    let model_mesh = shown(model, elite, pose);
+    let model_mesh = shown(model, elite, pose, wield);
     let lift = if floating {
         let (low, high) = model_mesh
             .vertices
@@ -279,7 +299,7 @@ mod tests {
     fn moving_in_frames_the_model() {
         let aspect = 16.0 / 9.0;
         for m in Model::ALL {
-            let (mesh, mut frame) = stage(m, false, 30.0, None);
+            let (mesh, mut frame) = stage(m, false, 30.0, None, None);
             let before = frame.camera;
             move_in(&mesh, &mut frame.camera, aspect, 1.0, 0.5);
             // It looks the same way, and every vertex of the model is in
@@ -287,7 +307,7 @@ mod tests {
             assert_eq!(frame.camera.forward(), before.forward());
             let view = frame.camera.view_proj(aspect);
             let model = &mesh.vertices[SET_VERTICES..];
-            assert_eq!(model.len(), shown(m, false, None).vertices.len());
+            assert_eq!(model.len(), shown(m, false, None, None).vertices.len());
             for v in model {
                 let p = view.project_point3(Vec3::from(v.position));
                 assert!(p.x.abs() <= 1.0 && p.y.abs() <= 1.0, "{}: {p}", m.name());
@@ -310,14 +330,14 @@ mod tests {
     #[test]
     fn stage_holds_the_set_and_the_model() {
         for m in Model::ALL {
-            let (mesh, frame) = stage(m, false, 30.0, None);
+            let (mesh, frame) = stage(m, false, 30.0, None, None);
             let set_quads = 16 + 4;
             assert_eq!(
                 mesh.quad_count(),
-                set_quads + shown(m, false, None).quad_count()
+                set_quads + shown(m, false, None, None).quad_count()
             );
             if let Some(elite) = models::build_elite(m) {
-                let (mesh, _) = stage(m, true, 30.0, None);
+                let (mesh, _) = stage(m, true, 30.0, None, None);
                 assert_eq!(mesh.quad_count(), set_quads + elite.quad_count());
             }
             let n = mesh.vertices.len() as u32;
@@ -330,7 +350,7 @@ mod tests {
     #[test]
     fn loot_on_the_floor_is_in_view() {
         for m in Model::GROUND_ITEMS {
-            let (_, frame) = stage(m, false, 0.0, None);
+            let (_, frame) = stage(m, false, 0.0, None, None);
             let p = frame
                 .camera
                 .view_proj(16.0 / 9.0)
@@ -342,7 +362,7 @@ mod tests {
     #[test]
     fn the_chest_is_shown_whole_shut_or_open() {
         let height = |m| {
-            shown(m, false, None)
+            shown(m, false, None, None)
                 .vertices
                 .iter()
                 .map(|v| v.position[1])
