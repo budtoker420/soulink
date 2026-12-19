@@ -57,8 +57,9 @@ const FIZZLE_TIME: f32 = 0.4;
 const WINDED_TIME: f32 = 0.4;
 /// Seconds a notice stays up, fading out over the last of them.
 pub const NOTICE_TIME: f32 = 2.5;
-/// Salts the stream each deed's coin is rolled from.
-const COIN_SALT: u64 = 0x00C0_1255_0000;
+/// Names the coin of a secret room an elixir found, which has no door tile
+/// to go by: mixed with how many the elixir has found on this floor.
+const ELIXIR_KEY: u64 = 0xE11C_5180_0000_0000;
 const NOTICE_FADE: f32 = 0.5;
 
 /// What the game is doing between ticks.
@@ -190,8 +191,8 @@ pub struct World {
     /// The merchant's screen and the trainer's.
     pub shop: ShopScreen,
     pub trainer: TrainerScreen,
-    /// How many deeds have been paid for on this floor: each takes its coin
-    /// from a stream of its own.
+    /// How many secret rooms an elixir has found on this floor: each takes
+    /// its coin from a stream of its own.
     deeds: u64,
 }
 
@@ -316,7 +317,8 @@ impl World {
         }
         // The elixir finds a secret room as surely as a hand on the wall.
         for _ in 0..done.revealed {
-            self.award(Deed::FoundSecretRoom);
+            self.award(Deed::FoundSecretRoom, ELIXIR_KEY ^ self.deeds);
+            self.deeds += 1;
         }
         if done.sight_ended {
             self.notify(crate::potions::SIGHT_ENDED);
@@ -472,7 +474,8 @@ impl World {
             self.mesh_dirty = true;
             // Whatever was sealed in has a way out now.
             self.combat.ground_changed();
-            self.award(Deed::FoundSecretRoom);
+            let key = crate::purse::door_key((x as u32, y as u32));
+            self.award(Deed::FoundSecretRoom, key);
             return Used::SecretDoor(x as u32, y as u32);
         }
         Used::Nothing
@@ -1039,22 +1042,16 @@ impl World {
 impl World {
     /// Gives the player the experience `deed` is worth on this floor, and
     /// makes something of it if that brings a new level, and the coin it
-    /// pays. Returns the experience gained.
-    pub fn award(&mut self, deed: Deed) -> u64 {
+    /// pays. `key` names the deed (the loot seed of the enemy or chest, or
+    /// [`crate::purse::door_key`] of a secret door), so each pays the same
+    /// whatever the order they are done in. Returns the experience gained.
+    pub fn award(&mut self, deed: Deed, key: u64) -> u64 {
         let xp = deed.xp(self.run.depth);
         self.gain_xp(xp);
-        self.pay(deed);
-        xp
-    }
-
-    /// Gives the player whatever coin `deed` pays on this floor. Each deed
-    /// on a floor rolls from a stream of its own, so the same run played
-    /// the same way pays the same.
-    fn pay(&mut self, deed: Deed) {
-        let mut rng = Rng::for_floor(self.run.seed, self.run.depth, COIN_SALT ^ self.deeds);
-        self.deeds += 1;
+        let mut rng = crate::purse::rng_for(self.run.seed, self.run.depth, key);
         let coins = crate::purse::coins(deed, self.run.depth, &mut rng);
         self.earn(coins);
+        xp
     }
 
     /// Adds `coins` to the player's purse, shown on the HUD and heard.
@@ -1073,16 +1070,21 @@ impl World {
 
     /// Gives the player the experience of every enemy slain this tick.
     fn award_kills(&mut self) {
-        let slain: Vec<Deed> = self
+        let slain: Vec<(Deed, u64)> = self
             .events
             .iter()
             .filter_map(|e| match *e {
-                Event::EnemyDied { kind, elite, .. } => Some(Deed::Slew { kind, elite }),
+                Event::EnemyDied {
+                    kind,
+                    elite,
+                    loot_seed,
+                    ..
+                } => Some((Deed::Slew { kind, elite }, loot_seed)),
                 _ => None,
             })
             .collect();
-        for deed in slain {
-            self.award(deed);
+        for (deed, key) in slain {
+            self.award(deed, key);
         }
     }
 
@@ -1263,7 +1265,7 @@ impl World {
         let toward = (self.player.pos - pos).try_normalize().unwrap_or(Vec2::Y);
         let beside = pos + toward * (combat::CHEST_RADIUS + ground::CLEARANCE + 0.05);
         self.lay(beside, toward, items);
-        self.award(Deed::OpenedChest);
+        self.award(Deed::OpenedChest, loot_seed);
         Used::OpenedChest(index)
     }
 

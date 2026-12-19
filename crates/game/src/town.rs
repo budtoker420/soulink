@@ -325,6 +325,8 @@ impl World {
         self.places = places;
         self.combat.fixed = layout.solids();
         self.portal = Some(layout.portal);
+        // What the trainer has to teach, in line with the level reached.
+        crate::training::refresh(&mut self.character);
         let stock = Stock::for_visit(
             self.run.seed,
             layer_of(leads_to),
