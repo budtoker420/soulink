@@ -558,6 +558,11 @@ impl World {
         }
     }
 
+    /// Whether the full map is on show: open, and the player alive to read it.
+    pub fn map_showing(&self) -> bool {
+        self.map_open && !matches!(self.phase, Phase::Dead { .. })
+    }
+
     /// The map key opens and closes the full map, and Escape closes it. Not
     /// for the dead or over the inventory. Play goes on under it.
     fn toggle_map(&mut self, input: &InputState) {
@@ -664,8 +669,9 @@ impl World {
         let (w, h) = (ui.width() as f32, ui.height() as f32);
         hud::draw_floor_label(ui, &self.floor_label());
 
+        // The full map covers where the banner goes.
         let banner = self.banner_alpha();
-        if banner > 0.0 {
+        if banner > 0.0 && !self.map_showing() {
             hud::draw_banner(ui, &self.floor_label(), self.floor_kind_label(), banner);
         }
         if let Some(prompt) = self.prompt() {
@@ -696,8 +702,7 @@ impl World {
         hud::draw_belt(ui, &self.character.inventory, self.effects.sight_left());
 
         // The map: the minimap top right, or the full map over the middle.
-        let dead = matches!(self.phase, Phase::Dead { .. });
-        if self.map_open && !dead {
+        if self.map_showing() {
             map_ui::draw_full_map(ui, &self.map_view());
         } else {
             map_ui::draw_minimap(ui, &self.map_view());
@@ -1026,6 +1031,11 @@ impl engine::Game for World {
         self.frame_params(alpha)
     }
 
+    fn takes_escape(&self) -> bool {
+        // Escape closes the full map before it lets go of the mouse.
+        self.map_showing()
+    }
+
     fn wants_cursor(&self) -> bool {
         self.inventory_open
     }
@@ -1314,7 +1324,13 @@ mod tests {
         assert_eq!(world.prompt().as_deref(), Some("E  Descend"));
         ui.reset(1280, 720);
         world.draw_ui(&mut ui);
-        assert!(ui.quad_count() > plain);
+        let prompted = ui.quad_count();
+        // The same view without the prompt: there is none while arriving.
+        world.phase = Phase::Arriving { t: 0.0 };
+        ui.reset(1280, 720);
+        world.draw_ui(&mut ui);
+        assert!(prompted > ui.quad_count());
+        world.phase = Phase::Playing;
         run_ticks(&mut world, &[USE_KEY], 1);
         assert_eq!(world.prompt(), None);
         assert_eq!(world.banner_alpha(), 0.0);

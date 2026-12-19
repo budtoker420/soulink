@@ -4,9 +4,6 @@
 //! Pure logic: no drawing. One of these belongs to one floor and starts with
 //! nothing seen.
 
-// Until what reveals tiles and the map that reads them are both in.
-#![allow(dead_code)]
-
 use engine::glam::Vec2;
 
 use crate::grid::TileGrid;
@@ -61,6 +58,7 @@ impl Explored {
     }
 
     /// Width and height in tiles.
+    #[cfg(test)]
     pub fn size(&self) -> (u32, u32) {
         (self.width, self.height)
     }
@@ -91,11 +89,13 @@ impl Explored {
     }
 
     /// How many tiles have been seen.
+    #[cfg(test)]
     pub fn count(&self) -> usize {
         self.seen.iter().filter(|&&s| s).count()
     }
 
     /// Marks every tile as seen.
+    #[cfg(test)]
     pub fn reveal_all(&mut self) {
         self.seen.fill(true);
     }

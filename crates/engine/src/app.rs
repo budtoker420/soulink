@@ -3,6 +3,8 @@
 //!
 //! Mouse capture: clicking the window grabs and hides the cursor; Escape
 //! releases it; Escape with the cursor already free (or closing the window) quits.
+//! While [`Game::takes_escape`] is true Escape does neither and is an
+//! ordinary key for the game.
 //! Mouse buttons reach the game only while the cursor is grabbed: the click
 //! that grabs it is swallowed, and releasing the grab releases every button.
 //!
@@ -91,6 +93,13 @@ pub trait Game {
     /// True while the game wants a free, visible mouse cursor (a menu is open)
     /// instead of mouse look. Checked once per frame.
     fn wants_cursor(&self) -> bool {
+        false
+    }
+
+    /// True while Escape should reach the game as an ordinary key even
+    /// though no menu has the cursor: something is up that Escape closes.
+    /// Checked on each fresh Escape press.
+    fn takes_escape(&self) -> bool {
         false
     }
 
@@ -391,7 +400,8 @@ impl<G: Game> ApplicationHandler for App<G> {
                 };
                 let down = event.state == ElementState::Pressed;
                 if code == KeyCode::Escape && down && !event.repeat {
-                    match route_escape(self.grabbed, self.menu_cursor) {
+                    let to_game = self.menu_cursor || self.game.takes_escape();
+                    match route_escape(self.grabbed, to_game) {
                         EscapeAction::ToGame => {}
                         EscapeAction::Release => {
                             self.set_grab(false);
@@ -468,15 +478,16 @@ fn route_button(grabbed: bool, menu: bool, button: MouseButton, pressed: bool) -
 /// What a fresh Escape press does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum EscapeAction {
-    /// An ordinary key for the game (a menu is open and may close on it).
+    /// An ordinary key for the game (a menu is open and may close on it, or
+    /// the game has asked for it).
     ToGame,
     /// Release the grabbed cursor.
     Release,
     Quit,
 }
 
-fn route_escape(grabbed: bool, menu: bool) -> EscapeAction {
-    if menu {
+fn route_escape(grabbed: bool, to_game: bool) -> EscapeAction {
+    if to_game {
         EscapeAction::ToGame
     } else if grabbed {
         EscapeAction::Release

@@ -1060,6 +1060,35 @@ mod tests {
     }
 
     #[test]
+    fn escape_is_the_game_s_only_while_the_map_shows() {
+        use engine::Game;
+        let mut world = calm(2);
+        assert!(!world.takes_escape(), "Escape lets go of the mouse");
+        run_ticks(&mut world, &[MAP_KEY], 1);
+        assert!(world.takes_escape(), "Escape closes the map first");
+        run_ticks(&mut world, &[KeyCode::Escape], 1);
+        assert!(!world.map_open && !world.takes_escape());
+        // The dead cannot shut the map, so Escape must not be kept from them.
+        run_ticks(&mut world, &[MAP_KEY], 1);
+        world.phase = Phase::Dead { t: 0.0 };
+        assert!(world.map_open && !world.takes_escape());
+    }
+
+    #[test]
+    fn the_banner_gives_way_to_the_full_map() {
+        let mut world = calm(4);
+        assert_eq!(world.banner_alpha(), 1.0);
+        world.map_open = true;
+        let mut with_banner_due = Ui::new(1280, 720);
+        world.draw_ui(&mut with_banner_due);
+        world.on_floor_for = crate::world::BANNER_TIME;
+        assert_eq!(world.banner_alpha(), 0.0);
+        let mut without = Ui::new(1280, 720);
+        world.draw_ui(&mut without);
+        assert_eq!(with_banner_due.quad_count(), without.quad_count());
+    }
+
+    #[test]
     fn the_hud_draws_the_minimap_and_the_full_map_when_open() {
         let mut world = calm(4);
         world.explore_everything();
