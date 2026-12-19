@@ -795,7 +795,12 @@ fn stonework(p: &'static Stonework, variant: u32) -> Image {
         // damp patches a third of a tile across greening where wettest,
         // grime, and runs of stones along a course a shade darker or
         // greener.
-        col = scale(col, 1.0 + p.stains * 0.56 * (stain(x, y, 2, 34) - 0.5));
+        // Big passages of light and dark, a third to a half of a tile
+        // across, about 12 percent either way, that differ between the
+        // variants away from the edges they share.
+        let broad = 0.6 * smoothstep(0.3, 0.7, stain(x, y, 2, 34))
+            + 0.4 * smoothstep(0.3, 0.7, stain(x, y, 3, 37));
+        col = scale(col, 0.88 + 0.24 * broad);
         let damp = smoothstep(0.45, 0.7, stain(x, y, 3, 30));
         col = mix(
             col,
@@ -818,6 +823,10 @@ fn stonework(p: &'static Stonework, variant: u32) -> Image {
                 scale(OLIVE, 0.8),
                 0.25 * smoothstep(0.65, 0.85, 1.0 - run),
             );
+            // A few long water streaks, running the height of the wall.
+            let water = smoothstep(0.84, 0.95, noise2(x, y, 16, 1, k(38)))
+                * smoothstep(0.35, 0.6, noise2(x, y, 4, 2, k(39)));
+            col = mix(col, scale(mix(col, MOSS, 0.3), 0.78), water);
             let streak = smoothstep(0.55, 0.85, noise2(x, y, 24, 2, k(32)));
             col = scale(
                 col,
