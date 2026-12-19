@@ -659,7 +659,7 @@ pub fn ground_model(item: &Item) -> Model {
         },
         ItemKind::Amulet => Model::Amulet,
         ItemKind::Ring => Model::Ring,
-        ItemKind::Trinket => Model::Trinket,
+        ItemKind::Trinket | ItemKind::Trophy => Model::Trinket,
         ItemKind::Consumable(c) => match c {
             Consumable::HealthPotion(_) => Model::HealthPotion,
             Consumable::ManaPotion(_) => Model::ManaPotion,

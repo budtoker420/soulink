@@ -10,7 +10,9 @@
 //!
 //! - **Worth.** [`value`]: a kind's worth on the first floor, times its
 //!   rarity's, plus a little for every bonus point, all grown 20% for every
-//!   floor of item level, as coin is.
+//!   floor of item level, as coin is. A boss's trophy (a Big Game Hunter's,
+//!   spec 4.6) is worth five trinkets, so it sells for a windfall; the
+//!   merchant never stocks one.
 //! - **Buying** a consumable costs its worth, a piece of gear twice its
 //!   worth. **Selling** anything pays an eighth of its worth, rounded down,
 //!   so nothing can be bought and sold back for a profit.
@@ -38,6 +40,11 @@ pub const SMALL_ARMOUR_WORTH: u64 = 40;
 pub const AMULET_WORTH: u64 = 70;
 /// A ring or a trinket.
 pub const JEWEL_WORTH: u64 = 60;
+/// A boss's trophy, to the collector the merchant knows: five trinkets'
+/// worth. A trophy is always legendary, so with its bonuses a first
+/// layer's sells for about 550 to 600 coin, about half what the layer pays
+/// in coin found: a windfall once a layer, not a fortune.
+pub const TROPHY_WORTH: u64 = 5 * JEWEL_WORTH;
 /// Consumables on the first floor: potions are cheap, an elixir less so.
 pub const HEALTH_POTION_WORTH: u64 = 15;
 pub const MANA_POTION_WORTH: u64 = 12;
@@ -69,6 +76,7 @@ fn base_worth(item: &Item) -> u64 {
         },
         ItemKind::Amulet => AMULET_WORTH,
         ItemKind::Ring | ItemKind::Trinket => JEWEL_WORTH,
+        ItemKind::Trophy => TROPHY_WORTH,
         // A consumable is always common and has no bonuses.
         ItemKind::Consumable(Consumable::HealthPotion(_)) => return HEALTH_POTION_WORTH,
         ItemKind::Consumable(Consumable::ManaPotion(_)) => return MANA_POTION_WORTH,
@@ -342,6 +350,78 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_trophy_is_worth_far_more_than_a_trinket() {
+        let trophy = |seed: u64, depth: u32| {
+            loot::trophy(
+                Class::Ranger,
+                depth,
+                &mut Rng::new(seed),
+                &mut ItemIds::new(),
+            )
+        };
+        for depth in [1, 5, 10, 20] {
+            for seed in 0..30 {
+                let t = trophy(seed, depth);
+                // The same piece as a trinket, bonuses and all.
+                let trinket = Item {
+                    kind: ItemKind::Trinket,
+                    ..t.clone()
+                };
+                assert!(value(&t) > 3 * value(&trinket), "{} at {depth}", t.name);
+                // Bought back dear, as all gear is; never sold at a profit.
+                assert_eq!(buy_price(&t), GEAR_MARKUP * value(&t));
+                assert!(sell_price(&t) < buy_price(&t));
+            }
+        }
+        // Its worth is what the spec's rule makes of a trophy's base.
+        let t = trophy(4, 1);
+        let points: u64 = t.bonuses.0.iter().map(|&v| v as u64).sum();
+        assert_eq!(
+            value(&t),
+            TROPHY_WORTH * RARITY_WORTH[Rarity::Legendary as usize] + points * BONUS_WORTH
+        );
+        // The first layer's boss's sells for a windfall: well past the best
+        // of anything else it drops, short of what a cleared layer pays in
+        // coin alone (950 to 1,350).
+        for seed in 0..50 {
+            let paid = sell_price(&trophy(seed, crate::run::FLOORS_PER_LAYER));
+            assert!((450..=750).contains(&paid), "{paid}");
+        }
+        let best_else = real_items()
+            .iter()
+            .filter(|i| i.item_level == 6)
+            .map(sell_price)
+            .max()
+            .unwrap();
+        assert!(sell_price(&trophy(0, 5)) > 2 * best_else, "{best_else}");
+    }
+
+    #[test]
+    fn the_merchant_never_stocks_a_trophy() {
+        let mut ids = ItemIds::new();
+        for class in Class::ALL {
+            for layer in 1..=8 {
+                for seed in 0..40 {
+                    let stock = Stock::for_visit(seed, layer, class, &mut ids);
+                    assert!(
+                        stock.items.iter().all(|i| i.kind != ItemKind::Trophy),
+                        "{class:?} layer {layer} seed {seed}"
+                    );
+                }
+            }
+        }
+        // One sold joins the stall like anything else, and comes back dear.
+        let mut ch = shopper(0);
+        let t = loot::trophy(Class::Ranger, 5, &mut Rng::new(2), &mut ItemIds::new());
+        let at = ch.inventory.add(t.clone()).unwrap();
+        let mut stock = Stock::default();
+        assert_eq!(sell(&mut ch, &mut stock, at), Ok(sell_price(&t)));
+        assert_eq!(stock.items, vec![t.clone()]);
+        ch.currency = buy_price(&t) - 1;
+        assert_eq!(buy(&mut ch, &mut stock, 0), Err(TradeError::CannotAfford));
     }
 
     #[test]
@@ -845,6 +925,31 @@ mod in_the_world {
         }
         let mean = pieces as f32 / visits as f32;
         assert!((1.0..=2.25).contains(&mean), "{mean} pieces a visit");
+    }
+
+    #[test]
+    fn a_hunter_s_trophy_is_a_windfall_not_a_fortune() {
+        for seed in 1..=12 {
+            let mut ids = ItemIds::new();
+            let mut ch = Character::new("Test", Class::Ranger);
+            let v = visit(seed, 1, &mut ch, &mut ids);
+            // The first layer's boss on its fifth floor, from its own stream.
+            let mut rng = Rng::for_floor(seed, FLOORS_PER_LAYER, 1);
+            let trophy = loot::trophy(Class::Ranger, FLOORS_PER_LAYER, &mut rng, &mut ids);
+            let paid = sell_price(&trophy);
+            let at = format!("seed {seed}: {paid} against {} coin", v.coins);
+            // Plainly felt: more than a third of the coin the layer paid...
+            assert!(3 * paid > v.coins, "{at}");
+            // ...but less than the coin, and far less than the layer's whole
+            // take.
+            assert!(paid < v.coins && paid < (v.coins + v.sold) / 3, "{at}");
+            // Sold with the rest, it buys a piece or two more of the
+            // merchant's gear, never the stall.
+            let (without, _) = v.pieces(0).unwrap();
+            let (with, _) = v.pieces(paid).unwrap();
+            assert!(with > without && with <= without + 2, "{at}");
+            assert!(with < v.gear.len(), "{at}");
+        }
     }
 
     #[test]

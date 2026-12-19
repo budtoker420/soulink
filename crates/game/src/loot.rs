@@ -717,7 +717,6 @@ impl<'a> Smith<'a> {
             Rarity::Legendary => (5, 2, 4),
         };
         let count = (count + usize::from(extra)).min(Attribute::ALL.len());
-        let scale = 1.0 + BONUS_SCALING * self.depth.max(1).saturating_sub(1) as f32;
         let mut order = Attribute::ALL;
         self.rng.shuffle(&mut order);
         let primary = *self.rng.pick(&self.class.primary_attributes());
@@ -726,13 +725,48 @@ impl<'a> Smith<'a> {
         }
         let mut out = Attributes::ZERO;
         for a in order.into_iter().take(count) {
-            // Round the scaled value up or down by chance, in proportion to
-            // its fraction, so bonuses grow smoothly with depth on average.
-            let v = self.rng.int(lo, hi) as f32 * scale;
-            let up = self.rng.chance(v.fract());
-            out.set(a, (v.floor() as i32 + i32::from(up)).max(1));
+            out.set(a, self.bonus(lo, hi));
         }
         out
+    }
+
+    /// One bonus: `lo` to `hi` on the first floor, grown with depth. The
+    /// grown value is rounded up or down by chance, in proportion to its
+    /// fraction, so bonuses grow smoothly with depth on average.
+    fn bonus(&mut self, lo: u32, hi: u32) -> i32 {
+        let scale = 1.0 + BONUS_SCALING * self.depth.max(1).saturating_sub(1) as f32;
+        let v = self.rng.int(lo, hi) as f32 * scale;
+        let up = self.rng.chance(v.fract());
+        (v.floor() as i32 + i32::from(up)).max(1)
+    }
+
+    /// The trophy a layer's boss leaves a Big Game Hunter (see [`trophy`]).
+    fn trophy(&mut self) -> Item {
+        let id = self.ids.next();
+        let name = format!("{} of the {BOSS_NAME}", self.rng.pick(&TROPHY_PARTS));
+        let leans = self.class.primary_attributes();
+        let mut rest: Vec<Attribute> = Attribute::ALL
+            .into_iter()
+            .filter(|a| !leans.contains(a))
+            .collect();
+        self.rng.shuffle(&mut rest);
+        let mut bonuses = Attributes::ZERO;
+        let (lo, hi) = TROPHY_LEANS;
+        for a in leans {
+            bonuses.set(a, self.bonus(lo, hi));
+        }
+        let (lo, hi) = TROPHY_REST;
+        for a in rest.into_iter().take(TROPHY_REST_COUNT) {
+            bonuses.set(a, self.bonus(lo, hi));
+        }
+        Item {
+            id,
+            name,
+            rarity: Rarity::Legendary,
+            kind: ItemKind::Trophy,
+            bonuses,
+            item_level: self.depth,
+        }
     }
 }
 
@@ -796,12 +830,42 @@ pub fn starting_character(class: Class, seed: u64, ids: &mut ItemIds) -> Charact
     character
 }
 
-/// The trophy a layer's boss leaves a Big Game Hunter (spec 4.6): a trinket
-/// to wear, or to sell for a high price. Made for `class` at `depth`.
+// ---- the Big Game Hunter's trophy -------------------------------------------------
+
+/// What a layer's boss is called on the screen (`hud::enemy_name`): its
+/// trophy is named for it.
+const BOSS_NAME: &str = "Lord of the Layer";
+
+/// What a trophy is taken from the lord: it is crowned and horned, its
+/// hands are clawed, and its eyes burn in its helm.
+const TROPHY_PARTS: [&str; 6] = [
+    "Horn",
+    "Crown",
+    "Burning Eye",
+    "Severed Claw",
+    "Broken Crown",
+    "Gilded Horn",
+];
+
+/// A trophy's bonus to each attribute the class leans on (the hunter's
+/// Dexterity and Agility), on the first floor: more than any legendary
+/// gives.
+const TROPHY_LEANS: (u32, u32) = (4, 6);
+/// How many of the other attributes a trophy adds to as well, and by how
+/// much on the first floor: as a legendary does.
+const TROPHY_REST_COUNT: usize = 3;
+const TROPHY_REST: (u32, u32) = (2, 4);
+
+/// The trophy a layer's boss leaves a Big Game Hunter (spec 4.6), made for
+/// `class` at `depth`: a legendary [`ItemKind::Trophy`], worn in the
+/// Trinket slot, named for the part of the lord it was taken from. Its
+/// bonuses lean hard on the class's own attributes (for the hunter,
+/// Dexterity and Agility) and touch three others, all grown with depth as
+/// other loot's are. The merchant pays far more for it than for a trinket
+/// (see `shop::TROPHY_WORTH`). Deterministic for the state of `rng`; takes
+/// one id from `ids`.
 pub fn trophy(class: Class, depth: u32, rng: &mut Rng, ids: &mut ItemIds) -> Item {
-    let mut item = Smith::new(rng, ids, class, depth).jewel(ItemKind::Trinket, Rarity::Legendary);
-    item.name = "Boss's Trophy".to_string();
-    item
+    Smith::new(rng, ids, class, depth).trophy()
 }
 
 #[cfg(test)]
@@ -1782,5 +1846,110 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A trophy made for `class` at `depth` from a fresh stream of `seed`.
+    fn a_trophy(class: Class, depth: u32, seed: u64) -> Item {
+        trophy(class, depth, &mut Rng::new(seed), &mut ItemIds::new())
+    }
+
+    #[test]
+    fn a_trophy_is_the_same_from_the_same_stream() {
+        for seed in 0..20 {
+            assert_eq!(
+                a_trophy(Class::Ranger, 5, seed),
+                a_trophy(Class::Ranger, 5, seed)
+            );
+        }
+        // The stream moves on past it, and the next is another.
+        let (mut rng, mut ids) = (Rng::new(3), ItemIds::new());
+        let first = trophy(Class::Ranger, 10, &mut rng, &mut ids);
+        let second = trophy(Class::Ranger, 10, &mut rng, &mut ids);
+        assert_ne!(first.id, second.id);
+        assert_ne!((first.name, first.bonuses), (second.name, second.bonuses));
+        // Some variety in the names.
+        let names: HashSet<String> = (0..40)
+            .map(|s| a_trophy(Class::Ranger, 5, s).name)
+            .collect();
+        assert!(names.len() >= 4, "{names:?}");
+    }
+
+    #[test]
+    fn a_trophy_is_a_legendary_worn_as_a_trinket_and_named_for_the_lord() {
+        let lord = combat::Enemy::new(EnemyKind::Lord, false, 5, engine::glam::Vec2::ZERO);
+        let lord = crate::hud::enemy_name(&lord);
+        assert_eq!(lord, BOSS_NAME);
+        for depth in [1, 5, 10, 25, 60] {
+            for seed in 0..30 {
+                let t = a_trophy(Class::Ranger, depth, seed);
+                assert_sane(&t, depth);
+                assert_eq!(t.kind, ItemKind::Trophy);
+                assert_eq!(t.rarity, Rarity::Legendary);
+                assert_eq!(t.slots(), &[Slot::Trinket]);
+                assert!(t.name.ends_with(&format!(" of the {lord}")), "{}", t.name);
+                assert!(t.summary().starts_with("Legendary Trophy  +"));
+            }
+        }
+        // It goes on, and in the trinket's place.
+        let mut ch = Character::new("Test", Class::Ranger);
+        let at = ch.inventory.add(a_trophy(Class::Ranger, 5, 1)).unwrap();
+        assert_eq!(ch.inventory.equip(at), Ok(Slot::Trinket));
+        assert!(ch.inventory.equipped(Slot::Trinket).is_some());
+    }
+
+    #[test]
+    fn a_trophy_leans_on_the_hunter_s_dexterity_and_agility() {
+        let (dex, agi) = (Attribute::Dexterity, Attribute::Agility);
+        for seed in 0..50 {
+            let t = a_trophy(Class::Ranger, 1, seed);
+            let b = t.bonuses;
+            assert!((4..=6).contains(&b.get(dex)) && (4..=6).contains(&b.get(agi)));
+            // Three more besides, smaller.
+            let rest: Vec<i32> = Attribute::ALL
+                .into_iter()
+                .filter(|&a| a != dex && a != agi)
+                .map(|a| b.get(a))
+                .filter(|&v| v != 0)
+                .collect();
+            assert_eq!(rest.len(), TROPHY_REST_COUNT, "{}", t.name);
+            assert!(rest.iter().all(|v| (2..=4).contains(v)), "{rest:?}");
+        }
+        // More than a legendary trinket gives them, on average, as deep.
+        let sum = |items: &[Item]| {
+            items
+                .iter()
+                .map(|i| (i.bonuses.get(dex) + i.bonuses.get(agi)) as f32)
+                .sum::<f32>()
+                / items.len() as f32
+        };
+        let trophies: Vec<Item> = (0..200).map(|s| a_trophy(Class::Ranger, 5, s)).collect();
+        let mut rng = Rng::new(9);
+        let mut ids = ItemIds::new();
+        let mut smith = Smith::new(&mut rng, &mut ids, Class::Ranger, 5);
+        let trinkets: Vec<Item> = (0..200)
+            .map(|_| smith.jewel(ItemKind::Trinket, Rarity::Legendary))
+            .collect();
+        assert!(sum(&trophies) > 1.5 * sum(&trinkets));
+    }
+
+    #[test]
+    fn a_trophy_grows_with_depth() {
+        let total = |depth: u32| -> i32 {
+            (0..100)
+                .map(|s| {
+                    a_trophy(Class::Ranger, depth, s)
+                        .bonuses
+                        .0
+                        .iter()
+                        .sum::<i32>()
+                })
+                .sum()
+        };
+        let (first, fifth, tenth, deep) = (total(1), total(5), total(10), total(30));
+        assert!(first < fifth && fifth < tenth && tenth < deep);
+        // As other loot's bonuses grow: 12% a floor.
+        let expect = 1.0 + BONUS_SCALING * 9.0;
+        let grown = tenth as f32 / first as f32;
+        assert!((grown - expect).abs() < 0.1, "{grown} against {expect}");
     }
 }

@@ -319,6 +319,10 @@ pub enum ItemKind {
     Amulet,
     Ring,
     Trinket,
+    /// Taken from a layer's boss by a Big Game Hunter (spec 4.6): worn in
+    /// the Trinket slot as a trinket is, and worth far more to the merchant.
+    /// Only a boss leaves one; the merchant never stocks one.
+    Trophy,
     Consumable(Consumable),
 }
 
@@ -403,7 +407,7 @@ impl Item {
             },
             ItemKind::Amulet => &[Slot::Neck],
             ItemKind::Ring => &[Slot::RingLeft, Slot::RingRight],
-            ItemKind::Trinket => &[Slot::Trinket],
+            ItemKind::Trinket | ItemKind::Trophy => &[Slot::Trinket],
             ItemKind::Consumable(_) => &[],
         }
     }
@@ -448,6 +452,7 @@ impl Item {
             ItemKind::Amulet => self.with_bonuses(format!("{r} Amulet")),
             ItemKind::Ring => self.with_bonuses(format!("{r} Ring")),
             ItemKind::Trinket => self.with_bonuses(format!("{r} Trinket")),
+            ItemKind::Trophy => self.with_bonuses(format!("{r} Trophy")),
             ItemKind::Consumable(Consumable::HealthPotion(n)) => {
                 format!("Health potion  +{n} health")
             }

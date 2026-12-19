@@ -48,6 +48,8 @@ pub enum Icon {
     Amulet,
     Ring,
     Trinket,
+    /// A boss's trophy: a horn taken from it, bound in gold, on a cord.
+    Trophy,
     Potion(Consumable),
     /// Info tiles.
     Star,
@@ -74,6 +76,7 @@ pub fn item_icon(item: &Item) -> Icon {
         ItemKind::Amulet => Icon::Amulet,
         ItemKind::Ring => Icon::Ring,
         ItemKind::Trinket => Icon::Trinket,
+        ItemKind::Trophy => Icon::Trophy,
         ItemKind::Consumable(c) => Icon::Potion(c),
     }
 }
@@ -136,6 +139,7 @@ pub fn draw(ui: &mut Ui, icon: Icon, x: f32, y: f32, u: f32, accent: Color, styl
         Icon::Amulet => amulet(&mut p, accent),
         Icon::Ring => ring(&mut p, accent),
         Icon::Trinket => trinket(&mut p, accent),
+        Icon::Trophy => trophy(&mut p, accent),
         Icon::Potion(c) => potion(&mut p, c),
         Icon::Star => star(&mut p),
         Icon::Heart => heart(&mut p),
@@ -411,6 +415,34 @@ fn trinket(p: &mut Pen, accent: Color) {
     p.detail(4.0, 4.0, 1.5, 1.0, accent);
     p.detail(6.5, 6.0, 1.5, 1.0, accent);
     p.r(2.0, 11.0, 8.0, 1.0, WOOD_DK);
+}
+
+fn trophy(p: &mut Pen, accent: Color) {
+    // A lord's horn, hollow end up at the left, curving down to its point
+    // at the right, hung from a leather cord.
+    p.r(2.75, 0.5, 6.25, 0.5, LEATHER);
+    p.r(2.75, 0.5, 0.5, 2.0, LEATHER);
+    p.r(8.5, 0.5, 0.5, 8.0, LEATHER);
+    for (x, y, w, h) in [
+        (1.5, 2.0, 3.5, 3.0),
+        (3.5, 3.5, 3.0, 3.0),
+        (5.0, 5.0, 2.5, 2.5),
+        (6.5, 6.5, 2.0, 2.0),
+        (7.5, 8.0, 1.5, 1.5),
+        (8.5, 9.25, 1.0, 1.25),
+        (9.25, 10.25, 0.75, 1.0),
+    ] {
+        p.r(x, y, w, h, BONE);
+    }
+    // Shadow along its underside, and the hollow of its open end.
+    p.detail(1.5, 4.5, 2.0, 0.5, STONE);
+    p.detail(3.5, 6.0, 1.5, 0.5, STONE);
+    p.detail(5.0, 7.0, 1.5, 0.5, STONE);
+    p.detail(6.5, 8.0, 1.0, 0.5, STONE);
+    p.detail(1.5, 2.5, 0.75, 2.0, DARK);
+    // The gold band it was bound with, and a stone set in it.
+    p.r(4.5, 3.0, 1.0, 4.0, GOLD);
+    p.detail(4.5, 4.5, 1.0, 1.0, accent);
 }
 
 fn potion(p: &mut Pen, c: Consumable) {

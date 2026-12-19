@@ -199,6 +199,7 @@ fn item_text(item: &Item) -> String {
         ItemKind::Amulet => "amulet".to_string(),
         ItemKind::Ring => "ring".to_string(),
         ItemKind::Trinket => "trinket".to_string(),
+        ItemKind::Trophy => "trophy".to_string(),
         ItemKind::Consumable(Consumable::HealthPotion(n)) => format!("health {n}"),
         ItemKind::Consumable(Consumable::ManaPotion(n)) => format!("mana {n}"),
         ItemKind::Consumable(Consumable::SightElixir) => "sight".to_string(),
@@ -469,6 +470,9 @@ fn parse_item(key: &str, text: &str) -> Result<Item, String> {
         "amulet" => ItemKind::Amulet,
         "ring" => ItemKind::Ring,
         "trinket" => ItemKind::Trinket,
+        // Read since trophies came in; files from before hold none, so they
+        // read as they always did and the version stands.
+        "trophy" => ItemKind::Trophy,
         "health" => ItemKind::Consumable(Consumable::HealthPotion(w.num()?)),
         "mana" => ItemKind::Consumable(Consumable::ManaPotion(w.num()?)),
         "sight" => ItemKind::Consumable(Consumable::SightElixir),
@@ -902,6 +906,7 @@ pub(crate) mod tests {
             ItemKind::Amulet,
             ItemKind::Ring,
             ItemKind::Trinket,
+            ItemKind::Trophy,
             ItemKind::Consumable(Consumable::HealthPotion(40)),
             ItemKind::Consumable(Consumable::ManaPotion(25)),
             ItemKind::Consumable(Consumable::SightElixir),
@@ -928,6 +933,49 @@ pub(crate) mod tests {
             // A bar in a name is kept: only the first bar parts the name off.
             assert_eq!(parse_item("item", &text), Ok(it), "{text}");
         }
+    }
+
+    #[test]
+    fn a_trophy_comes_back_a_trophy_worn_carried_or_lying() {
+        let mut save = sample(Class::Ranger);
+        let mut rng = crate::rng::Rng::new(11);
+        let mut ids = ItemIds::starting_at(700);
+        let mut trophy = || loot::trophy(Class::Ranger, 5, &mut rng, &mut ids);
+        let (worn, carried, lying) = (trophy(), trophy(), trophy());
+        let inv = &mut save.character.inventory;
+        let _ = inv.take(Place::Equipped(Slot::Trinket));
+        let at = inv.add(worn.clone()).unwrap();
+        inv.equip(at).unwrap();
+        inv.add(carried.clone()).unwrap();
+        let Spot::Floor(floor) = &mut save.spot else {
+            unreachable!("the sample is on a floor")
+        };
+        floor.ground.push((lying.clone(), Vec2::new(2.5, 6.5)));
+        let text = save.to_text();
+        assert!(text.contains(" trophy | "), "{text}");
+        let back = Save::parse(&text).unwrap_or_else(|e| panic!("{e}\n{text}"));
+        let inv = &back.character.inventory;
+        assert_eq!(inv.equipped(Slot::Trinket), Some(&worn));
+        assert!(inv.items().any(|(_, it)| *it == carried));
+        let Spot::Floor(floor) = &back.spot else {
+            panic!("not on a floor")
+        };
+        assert!(floor.ground.iter().any(|(it, _)| *it == lying));
+        assert_eq!(back.to_text(), text);
+        // And sold, on the merchant's stall.
+        save.spot = Spot::Town {
+            leads_to: 6,
+            stock: vec![carried.clone()],
+        };
+        let back = Save::parse(&save.to_text()).unwrap();
+        assert_eq!(back.spot, save.spot);
+        // A trinket written before trophies came in still reads as one.
+        let old = item_text(&Item {
+            kind: ItemKind::Trinket,
+            ..worn.clone()
+        });
+        assert!(old.contains(" trinket | "));
+        assert_eq!(parse_item("worn", &old).unwrap().kind, ItemKind::Trinket);
     }
 
     #[test]
