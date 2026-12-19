@@ -80,9 +80,10 @@ impl Player {
         self.step_scaled(grid, intent, 1.0, dt);
     }
 
-    /// One movement tick of `dt` seconds against `grid`, at `scale` (0 to
-    /// 1) of the speed the intent asks for: slowed by what the player's
-    /// fighting commits them to (see [`crate::combat::Fighter::move_scale`]).
+    /// One movement tick of `dt` seconds against `grid`, at a share `scale`
+    /// (0 to 1) of the speed the intent asks for: slowed by what the
+    /// player's fighting commits them to (see
+    /// [`crate::combat::Fighter::move_scale`]).
     pub fn step_scaled(&mut self, grid: &impl TileGrid, intent: MoveIntent, scale: f32, dt: f32) {
         self.prev_pos = self.pos;
         let wish = self.wish(intent);

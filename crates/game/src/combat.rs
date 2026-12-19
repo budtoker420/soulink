@@ -2220,8 +2220,9 @@ mod tests {
 
     /// Runs `seconds` of combat with the player standing at `player`, facing
     /// `forward`, and returns every event. With `attack`, the player clicks
-    /// attack every tick, so they swing again whenever the weapon is ready
-    /// (light swings, chained) and draw or cast again as soon as they can.
+    /// attack whenever the weapon is ready, as holding the button used to:
+    /// a plain light swing each time (the chain is never carried on, so no
+    /// finisher), or a draw or a cast.
     fn run(
         c: &mut Combat,
         grid: &AsciiGrid,
@@ -2232,14 +2233,13 @@ mod tests {
     ) -> Vec<Event> {
         let mut events = Vec::new();
         for _ in 0..(seconds / DT).round() as u32 {
-            c.tick(
-                grid,
-                player,
-                forward,
-                Controls::tap(attack),
-                DT,
-                &mut events,
-            );
+            let ready = c.fighter.swing == Swing::Ready;
+            if attack && ready {
+                c.fighter.combo_window = 0.0;
+                c.fighter.combo = 1;
+            }
+            let controls = Controls::tap(attack && ready);
+            c.tick(grid, player, forward, controls, DT, &mut events);
             for e in c.enemies.iter().filter(|e| e.is_alive()) {
                 assert!(
                     !collision::overlaps_wall(grid, e.pos, e.stats.radius),
@@ -2452,10 +2452,8 @@ mod tests {
         let mut player = Vec2::new(5.5, 3.5);
         let events = run(&mut c, &g, &mut player, NORTH, true, 4.5);
         let started = count(&events, |e| matches!(e, Event::SwingStarted));
-        // Chains of two lights and a finisher, back to back.
-        let (fw, fr) = Stroke::Finisher.pace();
-        let chain = 2.0 * (SWORD.windup + SWORD.recover) + fw * SWORD.windup + fr * SWORD.recover;
-        let expected = 4.5 / (chain / 3.0);
+        let cycle = SWORD.windup + SWORD.recover;
+        let expected = 4.5 / cycle;
         assert!(
             (started as f32 - expected).abs() <= 1.5,
             "{started} swings in 4.5 s, expected about {expected}"
