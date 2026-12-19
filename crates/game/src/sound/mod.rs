@@ -429,8 +429,11 @@ pub struct Heard {
 const NEAR: f32 = 1.2;
 /// Distance past which nothing is heard.
 const FAR: f32 = 24.0;
-/// Reverb send of the player's own sounds.
-const OWN_REVERB: f32 = 0.24;
+/// Reverb send of the player's own sounds: a hint of the room, some 20 dB
+/// under the dry sound.
+const OWN_REVERB: f32 = 0.15;
+/// How much more of a sound goes to the room as it fades with distance.
+const FAR_REVERB: f32 = 0.4;
 
 /// How `at` is heard by `listener`: quieter, darker and wetter with
 /// distance, panned by where it lies against the facing, dulled a little
@@ -464,7 +467,7 @@ pub fn place(listener: Listener, at: Option<Vec2>, occluded: bool) -> Heard {
     let pan = 0.8 * dir.dot(right) * (d / 0.4).min(1.0);
     let behind = (-dir.dot(forward)).max(0.0);
     let mut cutoff = 16_000.0 / (1.0 + 0.18 * d) * (1.0 - 0.4 * behind);
-    let mut reverb = OWN_REVERB + 0.36 * (1.0 - gain).clamp(0.0, 1.0);
+    let mut reverb = OWN_REVERB + FAR_REVERB * (1.0 - gain).clamp(0.0, 1.0);
     if occluded {
         gain *= 0.45;
         cutoff *= 0.3;

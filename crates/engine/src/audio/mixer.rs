@@ -870,6 +870,45 @@ mod tests {
         assert!(dry < 1e-3 * e, "a dry sound left a tail: {dry} against {e}");
     }
 
+    /// How far under a sound the room's answer sits at a send of `send`,
+    /// in dB of energy: a 150 ms burst of darkish noise (most of it under
+    /// 1 kHz, as the game's sounds are), its tail run out.
+    fn room_under_dry(send: f32) -> f32 {
+        let mut v = 7u32;
+        let mut lp = [0.0f32; 2];
+        let n = 7200;
+        let burst: Vec<f32> = (0..n)
+            .map(|i| {
+                v ^= v << 13;
+                v ^= v >> 17;
+                v ^= v << 5;
+                let x = v as f32 / u32::MAX as f32 - 0.5;
+                lp[0] += 0.1 * (x - lp[0]);
+                lp[1] += 0.1 * (lp[0] - lp[1]);
+                lp[1] * (1.0 - i as f32 / n as f32)
+            })
+            .collect();
+        let clip = Clip::new(burst, RATE);
+        let energy_of = |reverb: f32| {
+            let mut m = Mixer::new(RATE);
+            m.set_master(1.0);
+            m.play(clip.clone(), Play { reverb, ..dry() });
+            energy(render(&mut m, 3 * RATE as usize).into_iter())
+        };
+        let (dry, wet) = (energy_of(0.0), energy_of(send));
+        10.0 * ((wet - dry).max(1e-12) / dry).log10()
+    }
+
+    #[test]
+    fn the_room_sits_under_the_dry_sound() {
+        // A full send is plainly a room, still well under the sound itself;
+        // a small one is a hint of space.
+        let full = room_under_dry(1.0);
+        assert!((-9.0..-4.0).contains(&full), "{full}");
+        let hint = room_under_dry(0.15);
+        assert!(hint < -18.0 && hint > -30.0, "{hint}");
+    }
+
     #[test]
     fn bad_numbers_do_not_poison_the_mix() {
         let mut m = Mixer::new(RATE);
