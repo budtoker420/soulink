@@ -4,12 +4,11 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
 
-pub const DEFAULT_SEED: u64 = 1;
-
 pub const USAGE: &str = "\
 usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--inventory] [--loot] [--xp <n>] [--coins <n>] [--class <name>] [--town] [--shop] [--trainer] [--attack <seconds>] [--explored] [--map-screen] [--settings] [--class-select] [--saves] [--light] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--textures <file.png>] [--layer <name>]
 
-  --seed <u64>          run seed (default 1)
+  --seed <u64>          run seed (default: a new one each game; 1 with
+                        --screenshot or --map, so they come out the same)
   --depth <n>           start on this floor of the dungeon, counted from the
                         top. Without it the game starts in the town; the
                         modes that picture or print a floor start on floor 1
@@ -77,7 +76,8 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Options {
-    pub seed: u64,
+    /// The run seed, if one was given; without it the game picks one.
+    pub seed: Option<u64>,
     /// The floor to start on, if one was asked for.
     pub depth: Option<u32>,
     pub screenshot: Option<PathBuf>,
@@ -114,19 +114,17 @@ pub struct Options {
 
 /// Parses arguments (without the program name).
 pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
-    let mut opts = Options {
-        seed: DEFAULT_SEED,
-        ..Default::default()
-    };
+    let mut opts = Options::default();
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         let mut value = |name: &str| args.next().with_context(|| format!("{name} needs a value"));
         match arg.as_str() {
             "--seed" => {
                 let v = value("--seed")?;
-                opts.seed = v
-                    .parse()
-                    .with_context(|| format!("--seed: {v:?} is not a u64"))?;
+                opts.seed = Some(
+                    v.parse()
+                        .with_context(|| format!("--seed: {v:?} is not a u64"))?,
+                );
             }
             "--depth" => {
                 let v = value("--depth")?;
@@ -215,13 +213,9 @@ mod tests {
 
     #[test]
     fn defaults() {
-        assert_eq!(
-            p(&[]).unwrap(),
-            Options {
-                seed: DEFAULT_SEED,
-                ..Default::default()
-            }
-        );
+        assert_eq!(p(&[]).unwrap(), Options::default());
+        assert_eq!(p(&[]).unwrap().seed, None, "no seed unless one is given");
+        assert_eq!(p(&["--seed", "1"]).unwrap().seed, Some(1));
     }
 
     #[test]
@@ -240,7 +234,7 @@ mod tests {
             "90",
         ])
         .unwrap();
-        assert_eq!(o.seed, 42);
+        assert_eq!(o.seed, Some(42));
         assert_eq!(o.depth, Some(7));
         assert_eq!(p(&[]).unwrap().depth, None);
         assert_eq!(o.screenshot, Some(PathBuf::from("out.png")));

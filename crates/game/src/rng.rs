@@ -1,5 +1,30 @@
 //! A small seeded random number generator, so every roll can be reproduced.
 
+use std::{
+    collections::hash_map::RandomState,
+    hash::{BuildHasher, Hasher},
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+/// A seed nobody chose, different every time the game is started: the
+/// system clock's nanoseconds, the process id and the standard library's
+/// randomly keyed hasher, mixed through a SplitMix step. Each call gives
+/// another.
+pub fn fresh_seed() -> u64 {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    // Each RandomState gets keys of its own, so even two calls within one
+    // tick of the clock hash apart.
+    let pid = std::process::id();
+    let mut hasher = RandomState::new().build_hasher();
+    hasher.write_u128(nanos);
+    hasher.write_u32(pid);
+    let clock = (nanos as u64) ^ ((nanos >> 64) as u64);
+    let mut rng = Rng(hasher.finish() ^ clock ^ u64::from(pid).wrapping_mul(0xd6e8_feb8_6659_fd93));
+    rng.next_u64()
+}
+
 /// SplitMix64. Fast, tiny, and good enough for game rolls.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rng(u64);
@@ -111,6 +136,16 @@ mod tests {
         let mut b = Rng::new(7);
         assert!((0..100).all(|_| a.next_u64() == b.next_u64()));
         assert_ne!(Rng::new(7).next_u64(), Rng::new(8).next_u64());
+    }
+
+    #[test]
+    fn fresh_seeds_all_differ() {
+        let seeds: Vec<u64> = (0..64).map(|_| fresh_seed()).collect();
+        let mut unique = seeds.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(unique.len(), seeds.len(), "{seeds:?}");
+        assert!(!seeds.contains(&1), "not the old fixed seed");
     }
 
     #[test]

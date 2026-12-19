@@ -121,6 +121,14 @@ fn run(opts: &Options) -> Result<()> {
             .find(|c| c.name().eq_ignore_ascii_case(name))
             .with_context(|| format!("--class: {name:?} is not barbarian, ranger or mage"))?,
     };
+    // The seed asked for; else 1 for a picture or a printed map, so they
+    // come out the same every time; else a new one, so no two games are
+    // the same dungeon.
+    let seed = match opts.seed {
+        Some(seed) => seed,
+        None if opts.screenshot.is_some() || opts.map => 1,
+        None => rng::fresh_seed(),
+    };
     // A game starts in the town, as a run does. Asking for a floor, or for
     // a picture or a print of one, starts in the dungeon instead; asking
     // for the town, or for one of its screens, starts there whatever else.
@@ -134,11 +142,11 @@ fn run(opts: &Options) -> Result<()> {
     let mut world = if in_town {
         // Its portal leads to the floor asked for, or to the first.
         let leads_to = opts.depth.unwrap_or(1);
-        let mut world = World::with_class(Run::at_depth(opts.seed, leads_to - 1), class);
+        let mut world = World::with_class(Run::at_depth(seed, leads_to - 1), class);
         world.enter_town(leads_to);
         world
     } else {
-        World::with_class(Run::at_depth(opts.seed, opts.depth.unwrap_or(1)), class)
+        World::with_class(Run::at_depth(seed, opts.depth.unwrap_or(1)), class)
     };
     world.carries_light = opts.light;
     if opts.reveal {

@@ -94,9 +94,11 @@ cargo run -p game
 cargo test
 ```
 
-The game starts in the town. Useful flags go after `--`, for example
-`cargo run -p game -- --seed 7 --class mage`, or `--depth 3` to start on a
-floor of the dungeon. Run with `--help` for the full list.
+The game starts in the town, with a new seed each time it is started. Useful
+flags go after `--`, for example `cargo run -p game -- --seed 7 --class mage`
+to play a chosen seed again, or `--depth 3` to start on a floor of the
+dungeon. The screenshot and map modes use seed 1 unless given one, so their
+output repeats. Run with `--help` for the full list.
 
 | Key | Action |
 |---|---|

@@ -40,6 +40,9 @@ character's power through levels and better equipment.
 ### 4.1 Dungeon generation
 - Grid-based floors generated from a 64-bit seed; the same seed and parameters
   always give the same floor.
+- A game started without `--seed` gets a new run seed each time. `--seed`
+  picks one, to play a run again. The picture and map modes (`--screenshot`,
+  `--map`) use seed 1 unless given one, so what they put out repeats.
 - Rooms joined by corridors, with doors between them. Every ordinary room is
   reachable from the entrance.
 - **Secret rooms**: rooms attached to the layout through a hidden door that
