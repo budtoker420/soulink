@@ -6,7 +6,6 @@ use engine::glam::Vec2;
 
 use crate::{
     collision,
-    combat::CHEST_RADIUS,
     grid::TileGrid,
     interact,
     items::{BELT_SIZE, Inventory, Item, Place},
@@ -55,18 +54,19 @@ impl Ground {
     }
 
     /// Lays `items` on the floor around `origin`, spread out and clear of
-    /// walls and of the `chests` (their centres), favouring the side
-    /// `toward` points to. Returns where each landed.
+    /// walls and of the `solids` (the chests and whatever else stands
+    /// there, each a centre and a radius), favouring the side `toward`
+    /// points to. Returns where each landed.
     pub fn scatter(
         &mut self,
         grid: &impl TileGrid,
-        chests: &[Vec2],
+        solids: &[(Vec2, f32)],
         origin: Vec2,
         toward: Vec2,
         items: Vec<Item>,
     ) -> Vec<Vec2> {
         let taken: Vec<Vec2> = self.items.iter().map(|g| g.pos).collect();
-        let spots = spots(grid, chests, &taken, origin, toward, items.len());
+        let spots = spots(grid, solids, &taken, origin, toward, items.len());
         for (item, &pos) in items.into_iter().zip(&spots) {
             self.items.push(GroundItem { item, pos });
         }
@@ -134,16 +134,14 @@ pub fn stow(inv: &mut Inventory, item: Item) -> Result<Place, Item> {
     outcome
 }
 
-/// Whether an item may lie at `p`: on open ground clear of walls and
-/// chests, and in plain sight of `origin`, so nothing lands on the far side
+/// Whether an item may lie at `p`: on open ground clear of walls and of
+/// the `solids`, and in plain sight of `origin`, so nothing lands on the far side
 /// of a wall from where it fell.
-fn open_spot(grid: &impl TileGrid, chests: &[Vec2], origin: Vec2, p: Vec2) -> bool {
+fn open_spot(grid: &impl TileGrid, solids: &[(Vec2, f32)], origin: Vec2, p: Vec2) -> bool {
     let tile = (p.x.floor() as i32, p.y.floor() as i32);
     !grid.blocks(tile.0, tile.1)
         && !collision::overlaps_wall(grid, p, CLEARANCE)
-        && chests
-            .iter()
-            .all(|&c| c.distance(p) >= CHEST_RADIUS + CLEARANCE)
+        && solids.iter().all(|&(c, r)| c.distance(p) >= r + CLEARANCE)
         && (origin.distance(p) < 1e-5
             || interact::facing_tile(grid, origin, p - origin, origin.distance(p)).is_none())
 }
@@ -154,7 +152,7 @@ fn open_spot(grid: &impl TileGrid, chests: &[Vec2], origin: Vec2, p: Vec2) -> bo
 /// floor around is too crowded to space them all, some share a place.
 pub fn spots(
     grid: &impl TileGrid,
-    chests: &[Vec2],
+    solids: &[(Vec2, f32)],
     taken: &[Vec2],
     origin: Vec2,
     toward: Vec2,
@@ -173,7 +171,7 @@ pub fn spots(
     let mut chosen: Vec<Vec2> = Vec::with_capacity(count);
     let mut fallback: Option<Vec2> = None;
     let mut consider = |p: Vec2, chosen: &mut Vec<Vec2>| {
-        if !open_spot(grid, chests, origin, p) {
+        if !open_spot(grid, solids, origin, p) {
             return;
         }
         fallback.get_or_insert(p);
@@ -254,7 +252,7 @@ mod tests {
         ])
     }
 
-    fn assert_on_open_ground(grid: &impl TileGrid, chests: &[Vec2], spots: &[Vec2]) {
+    fn assert_on_open_ground(grid: &impl TileGrid, solids: &[(Vec2, f32)], spots: &[Vec2]) {
         for &p in spots {
             assert!(
                 !grid.blocks(p.x.floor() as i32, p.y.floor() as i32),
@@ -264,11 +262,8 @@ mod tests {
                 !collision::overlaps_wall(grid, p, CLEARANCE),
                 "{p} is against a wall"
             );
-            for &c in chests {
-                assert!(
-                    c.distance(p) >= CHEST_RADIUS + CLEARANCE,
-                    "{p} is in the chest at {c}"
-                );
+            for &(c, r) in solids {
+                assert!(c.distance(p) >= r + CLEARANCE, "{p} is in the chest at {c}");
             }
         }
     }
@@ -307,8 +302,9 @@ mod tests {
     fn items_keep_clear_of_chests_and_of_what_already_lies_there() {
         let g = room();
         let chest = Vec2::new(4.5, 2.5);
-        let s = spots(&g, &[chest], &[], chest, Vec2::Y, 4);
-        assert_on_open_ground(&g, &[chest], &s);
+        let solids = [(chest, crate::combat::CHEST_RADIUS)];
+        let s = spots(&g, &solids, &[], chest, Vec2::Y, 4);
+        assert_on_open_ground(&g, &solids, &s);
         // They favour the side asked for.
         let mean = s.iter().sum::<Vec2>() / s.len() as f32;
         assert!(mean.y > chest.y, "spilled away from the player: {mean}");

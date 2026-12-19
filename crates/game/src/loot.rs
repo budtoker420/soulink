@@ -56,7 +56,6 @@ pub enum Source {
     Chest { secret: bool },
     /// A barrel, a crate or an urn, smashed open. There are many on a
     /// floor, so most hold nothing and none more than one item.
-    #[allow(dead_code)]
     Breakable,
 }
 

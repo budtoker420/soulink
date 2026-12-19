@@ -5,7 +5,13 @@ use dungeon::{Floor, SpawnKind};
 use engine::glam::Vec2;
 
 use crate::{
-    collision, decor::PropKind, grid::TileGrid, interact, items::WeaponKind, player, rng::Rng,
+    collision,
+    decor::{Prop, PropKind},
+    grid::TileGrid,
+    interact,
+    items::WeaponKind,
+    player,
+    rng::Rng,
 };
 
 /// The player's health at the start of a run.
@@ -1741,6 +1747,23 @@ fn clear_walk(grid: &impl TileGrid, a: Vec2, b: Vec2, radius: f32) -> bool {
     line_of_sight(grid, a + side, b + side) && line_of_sight(grid, a - side, b - side)
 }
 
+/// Whether a body of `radius` walking straight from `a` to `b` would run
+/// into one of `solids` (each a centre and a radius) on the way. One it is
+/// already beside or has passed is not in its way.
+fn solid_in_the_way(solids: &[(Vec2, f32)], a: Vec2, b: Vec2, radius: f32) -> bool {
+    /// How far into a solid's edge a body may brush and still be past it.
+    const BRUSH: f32 = 0.03;
+    let along = b - a;
+    let len2 = along.length_squared();
+    if len2 < 1e-9 {
+        return false;
+    }
+    solids.iter().any(|&(centre, r)| {
+        let t = (centre - a).dot(along) / len2;
+        t > 0.0 && (a + along * t.min(1.0)).distance(centre) < r + radius - BRUSH
+    })
+}
+
 /// One blow against an enemy: a swing, a shot or the edge of a blast. The
 /// player's side decides what goes into it; [`strike`] decides what it does.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1845,6 +1868,10 @@ pub struct Combat {
     pub enemies: Vec<Enemy>,
     /// Chests on this floor, open or shut: solid either way.
     pub chests: Vec<Chest>,
+    /// Barrels, furniture and the like on this floor (see [`crate::decor`]):
+    /// solid while they stand, and smashed by the player's blows. Put here
+    /// by whoever furnishes the floor, after [`Combat::populate`].
+    pub props: Vec<Prop>,
     pub fighter: Fighter,
     /// Arrows and bolts in flight.
     pub shots: Vec<Shot>,
@@ -1857,7 +1884,8 @@ impl Combat {
     }
 
     /// Replaces this floor's enemies and chests with the ones `floor` calls
-    /// for. The player's own state carries over. Which ordinary enemy stands
+    /// for, and clears away the last floor's props. The player's own state
+    /// carries over. Which ordinary enemy stands
     /// where, and which are elite, is rolled from `seed` and the floor's depth,
     /// and so is the loot seed of every enemy and chest.
     pub fn populate(&mut self, floor: &Floor, seed: u64) {
@@ -1867,6 +1895,7 @@ impl Combat {
         let mut arms = Rng::for_floor(seed, depth, ARMS_SALT);
         self.enemies.clear();
         self.chests.clear();
+        self.props.clear();
         self.shots.clear();
         self.flow = Flow::default();
         for spawn in &floor.spawns {
@@ -1976,7 +2005,12 @@ impl Combat {
 
         let origin = tile_of(*player_pos);
         if self.flow.origin != Some(origin) {
-            let blocked: Vec<(i32, i32)> = self.chests.iter().map(|c| c.tile).collect();
+            let blocked: Vec<(i32, i32)> = self
+                .chests
+                .iter()
+                .map(|c| c.tile)
+                .chain(self.props.iter().filter(|p| p.stands()).map(|p| p.tile))
+                .collect();
             self.flow.rebuild(grid, &blocked, origin);
         }
         self.tick_enemies(grid, *player_pos, player_forward, dt, events);
@@ -1992,7 +2026,40 @@ impl Combat {
         }
     }
 
-    /// Keeps the player out of enemies and chests.
+    /// Everything that stands on the floor and is solid, as a centre and a
+    /// radius: the chests and the props not yet smashed.
+    pub fn solids(&self) -> impl Iterator<Item = (Vec2, f32)> + '_ {
+        self.chests.iter().map(|c| (c.pos, CHEST_RADIUS)).chain(
+            self.props
+                .iter()
+                .filter(|p| p.stands())
+                .map(|p| (p.pos, p.radius())),
+        )
+    }
+
+    /// Lands `blows` of the player's on the prop at `index`: it is smashed,
+    /// or takes the blow and stands. Says which in `events`. Does nothing to
+    /// a prop already smashed.
+    fn strike_prop(&mut self, index: usize, blows: u8, events: &mut Vec<Event>) {
+        let prop = &mut self.props[index];
+        if !prop.stands() {
+            return;
+        }
+        let (kind, pos) = (prop.kind, prop.pos);
+        if prop.strike(blows) {
+            events.push(Event::PropBroken {
+                kind,
+                pos,
+                loot_seed: prop.loot_seed,
+            });
+            // Its tile is open ground again.
+            self.flow.origin = None;
+        } else {
+            events.push(Event::PropStruck { kind, pos });
+        }
+    }
+
+    /// Keeps the player out of enemies, chests and standing props.
     fn push_player_out(&self, grid: &impl TileGrid, player_pos: &mut Vec2) {
         let mut p = *player_pos;
         let mut moved = false;
@@ -2001,7 +2068,7 @@ impl Combat {
             .iter()
             .filter(|e| e.is_alive())
             .map(|e| (e.pos, e.stats.radius))
-            .chain(self.chests.iter().map(|c| (c.pos, CHEST_RADIUS)));
+            .chain(self.solids());
         for (centre, radius) in solids {
             let min = radius + player::RADIUS;
             let offset = p - centre;
@@ -2069,6 +2136,8 @@ impl Combat {
     /// The moment the player's swing connects: every enemy inside the arc
     /// and reach, and in plain sight, takes a blow of the weapon's damage,
     /// knockback and impact, each scaled by the stroke (see [`Stroke`]).
+    /// Props in the same arc and reach are struck too, and a swing that
+    /// lands only on props still counts as a hit.
     fn land_swing(
         &mut self,
         grid: &impl TileGrid,
@@ -2104,6 +2173,34 @@ impl Combat {
             }
             hit_any = true;
             strike(grid, e, weapon.blow(stroke, toward), events);
+        }
+        // Whatever stands in the swing's way is smashed with them: a
+        // finisher or a heavy counts double.
+        let blows = match stroke {
+            Stroke::Light { .. } => 1,
+            _ => 2,
+        };
+        for i in 0..self.props.len() {
+            let prop = &self.props[i];
+            if !prop.stands() {
+                continue;
+            }
+            let offset = prop.pos - player_pos;
+            let dist = offset.length();
+            if dist - prop.radius() > weapon.reach {
+                continue;
+            }
+            let toward = offset.try_normalize().unwrap_or(forward);
+            let facing = forward.dot(toward);
+            let point_blank = dist <= prop.radius() + player::RADIUS + 0.1;
+            if !(facing >= cos_arc || (point_blank && facing >= 0.0)) {
+                continue;
+            }
+            if !line_of_sight(grid, player_pos, prop.pos) {
+                continue;
+            }
+            hit_any = true;
+            self.strike_prop(i, blows, events);
         }
         events.push(if hit_any {
             Event::SwingHit { damage, stroke }
@@ -2148,8 +2245,8 @@ impl Combat {
     }
 
     /// Flies every shot forward, landing those that meet what they can hit
-    /// (an enemy for the player's shots, the player for an enemy's), a wall
-    /// or a chest, or run out of range. An enemy's shot reaches the player
+    /// (an enemy or a standing prop for the player's shots, the player for
+    /// an enemy's), a wall or a chest, or run out of range. An enemy's shot reaches the player
     /// as a blow does (see [`Fighter::receive`]): it can be dodged through,
     /// blocked or parried.
     fn tick_shots(
@@ -2177,7 +2274,19 @@ impl Combat {
                         .chests
                         .iter()
                         .any(|c| c.pos.distance(next) <= CHEST_RADIUS + SHOT_RADIUS);
-                if blocked {
+                // The player's shot smashes the prop it meets. An enemy's
+                // flies over them: none stands as high as a shot flies.
+                let prop = (!blocked && shot.side == Side::Player)
+                    .then(|| {
+                        self.props.iter().position(|p| {
+                            p.stands() && p.pos.distance(next) <= p.radius() + SHOT_RADIUS
+                        })
+                    })
+                    .flatten();
+                if let Some(i) = prop {
+                    self.strike_prop(i, 1, events);
+                }
+                if blocked || prop.is_some() {
                     // It stops where it was, just short of the obstacle.
                     self.burst(grid, shot, Direct::Nothing, player, events);
                     events.push(Event::ShotSpent {
@@ -2299,6 +2408,16 @@ impl Combat {
             };
             strike(grid, e, blow, events);
         }
+        // The blast smashes what stands in it, too.
+        for i in 0..self.props.len() {
+            let prop = &self.props[i];
+            if prop.stands()
+                && prop.pos.distance(shot.pos) - prop.radius() <= shot.splash
+                && line_of_sight(grid, shot.pos, prop.pos)
+            {
+                self.strike_prop(i, 1, events);
+            }
+        }
     }
 
     /// Carries every enemy that has been knocked back a little further: the
@@ -2350,6 +2469,7 @@ impl Combat {
         events: &mut Vec<Event>,
     ) {
         self.tick_knockback(grid, dt);
+        let solids: Vec<(Vec2, f32)> = self.solids().collect();
         let flow = &self.flow;
         let fighter = &mut self.fighter;
         let shots = &mut self.shots;
@@ -2403,18 +2523,27 @@ impl Combat {
                         continue;
                     }
                     let step = e.stats.speed * dt;
-                    let heading = if in_sight && clear_walk(grid, e.pos, player_pos, e.stats.radius)
-                    {
-                        // Straight at them, stopping at arm's length.
+                    // Straight at them, stopping at arm's length.
+                    let straight = || {
                         let room = (dist - touching).max(0.0);
                         offset.try_normalize().map(|d| d * step.min(room))
-                    } else {
-                        flow.next_step(tile_of(e.pos)).and_then(|next| {
-                            (tile_centre(next) - e.pos)
-                                .try_normalize()
-                                .map(|d| d * step)
-                        })
                     };
+                    let clear = in_sight && clear_walk(grid, e.pos, player_pos, e.stats.radius);
+                    let heading =
+                        if clear && !solid_in_the_way(&solids, e.pos, player_pos, e.stats.radius) {
+                            straight()
+                        } else {
+                            // Round the walls, the chests and whatever stands
+                            // in the way; or, when there is no way round to be
+                            // found, straight on and shouldering past it.
+                            flow.next_step(tile_of(e.pos))
+                                .and_then(|next| {
+                                    (tile_centre(next) - e.pos)
+                                        .try_normalize()
+                                        .map(|d| d * step)
+                                })
+                                .or_else(|| clear.then(straight).flatten())
+                        };
                     match heading {
                         Some(delta) => {
                             e.face(delta);
@@ -2528,7 +2657,8 @@ impl Combat {
         }
     }
 
-    /// Keeps living enemies from standing inside each other or inside chests.
+    /// Keeps living enemies from standing inside each other, inside chests
+    /// or inside standing props.
     fn separate(&mut self, grid: &impl TileGrid) {
         let n = self.enemies.len();
         for i in 0..n {
@@ -2554,9 +2684,9 @@ impl Combat {
                     push += away * (min - d) * 0.5;
                 }
             }
-            for chest in &self.chests {
-                let min = radius + CHEST_RADIUS;
-                let offset = pos - chest.pos;
+            for (centre, solid) in self.solids() {
+                let min = radius + solid;
+                let offset = pos - centre;
                 let d = offset.length();
                 if d < min {
                     push += offset.try_normalize().unwrap_or(Vec2::X) * (min - d);
@@ -5577,5 +5707,247 @@ mod tests {
         let share = armed as f32 / skeletons as f32;
         assert!((0.5..0.85).contains(&share), "{armed} of {skeletons}");
         assert_eq!(seen.len(), ALL_WEAPONS.len(), "{seen:?}");
+    }
+
+    // ----- props: solid while they stand, smashed by the player's blows ----
+
+    fn smashed(events: &[Event]) -> Vec<PropKind> {
+        events
+            .iter()
+            .filter_map(|e| match e {
+                Event::PropBroken { kind, .. } => Some(*kind),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_standing_prop_is_solid_and_a_smashed_one_is_not() {
+        let g = open_room();
+        let barrel = Vec2::new(5.5, 3.5);
+        let mut c = Combat::new();
+        c.props.push(Prop::new(PropKind::Barrel, barrel));
+        c.enemies.push(dummy(Vec2::new(5.4, 3.5)));
+        let mut player = Vec2::new(5.6, 3.5);
+        run(&mut c, &g, &mut player, NORTH, false, 0.1);
+        let r = PropKind::Barrel.radius();
+        assert!(player.distance(barrel) >= r + player::RADIUS - 1e-3);
+        let e = &c.enemies[0];
+        assert!(e.pos.distance(barrel) >= r + e.stats.radius - 1e-3);
+        assert_eq!(c.solids().count(), 1);
+
+        // Smashed, it is in nobody's way.
+        c.enemies.clear();
+        assert!(c.props[0].strike(1));
+        assert_eq!(c.solids().count(), 0);
+        let mut player = barrel;
+        run(&mut c, &g, &mut player, NORTH, false, 0.1);
+        assert_eq!(player, barrel);
+    }
+
+    #[test]
+    fn a_swing_smashes_what_stands_in_its_arc_and_counts_as_a_hit() {
+        let g = open_room();
+        let mut c = armed(WeaponKind::Sword, 10.0);
+        let mut player = Vec2::new(5.5, 3.5);
+        c.props
+            .push(Prop::new(PropKind::Barrel, player + NORTH * 0.75));
+        // Behind the player, and in reach all the same.
+        c.props
+            .push(Prop::new(PropKind::Crate, player - NORTH * 0.75));
+        let events = one_attack(&mut c, &g, &mut player, NORTH, 1.0);
+        assert_eq!(smashed(&events), [PropKind::Barrel]);
+        assert!(!c.props[0].stands() && c.props[1].stands());
+        // It is a hit, said after the smash, and no miss is heard.
+        let broke = events
+            .iter()
+            .position(|e| matches!(e, Event::PropBroken { .. }));
+        let hit = events
+            .iter()
+            .position(|e| matches!(e, Event::SwingHit { .. }));
+        assert!(broke.is_some() && broke < hit);
+        assert_eq!(count(&events, |e| matches!(e, Event::SwingMissed)), 0);
+
+        // With nothing left in front, the next swing misses.
+        let events = one_attack(&mut c, &g, &mut player, NORTH, 1.0);
+        assert!(smashed(&events).is_empty());
+        assert_eq!(count(&events, |e| matches!(e, Event::SwingMissed)), 1);
+    }
+
+    #[test]
+    fn a_swing_reaches_no_prop_through_a_wall_or_past_its_reach() {
+        let g = AsciiGrid::new(&[
+            "#####", "#...#", "#####", "#...#", "#...#", "#...#", "#####",
+        ]);
+        let mut c = armed(WeaponKind::Greataxe, 10.0);
+        let reach = c.fighter.weapon.reach;
+        let mut player = Vec2::new(2.5, 3.3);
+        // Within the axe's reach, on the far side of the wall.
+        let hidden = Vec2::new(2.5, 1.8);
+        assert!(player.distance(hidden) - PropKind::Urn.radius() < reach);
+        c.props.push(Prop::new(PropKind::Urn, hidden));
+        let events = one_attack(&mut c, &g, &mut player, NORTH, 1.5);
+        assert!(smashed(&events).is_empty() && c.props[0].stands());
+
+        // In plain sight behind the player's back turned round, but too far.
+        c.props.push(Prop::new(PropKind::Urn, Vec2::new(2.5, 5.6)));
+        let events = one_attack(&mut c, &g, &mut player, -NORTH, 1.5);
+        assert!(smashed(&events).is_empty() && c.props[1].stands());
+    }
+
+    #[test]
+    fn a_table_takes_two_light_blows_or_one_heavy() {
+        let g = open_room();
+        let mut c = armed(WeaponKind::Sword, 10.0);
+        let mut player = Vec2::new(5.5, 3.5);
+        let table = player + NORTH * 0.9;
+        c.props.push(Prop::new(PropKind::Table, table));
+        let first = one_attack(&mut c, &g, &mut player, NORTH, 1.0);
+        assert_eq!(
+            count(&first, |e| matches!(
+                e,
+                Event::PropStruck { kind: PropKind::Table, pos } if *pos == table
+            )),
+            1
+        );
+        assert!(smashed(&first).is_empty() && c.props[0].stands());
+        // Struck and standing is still a hit, not a miss.
+        assert_eq!(count(&first, |e| matches!(e, Event::SwingHit { .. })), 1);
+        let second = one_attack(&mut c, &g, &mut player, NORTH, 1.0);
+        assert_eq!(smashed(&second), [PropKind::Table]);
+
+        // A heavy does it in one.
+        let mut c = armed(WeaponKind::Sword, 10.0);
+        c.props.push(Prop::new(PropKind::Table, table));
+        let mut events = hold_attack(&mut c, &mut player, CHARGE_START + 0.2);
+        events.extend(idle(&mut c, &mut player, 1.0));
+        assert_eq!(heavies(&events).len(), 1);
+        assert_eq!(smashed(&events), [PropKind::Table]);
+    }
+
+    #[test]
+    fn the_player_s_shot_smashes_the_prop_it_meets_and_stops_there() {
+        let g = long_hall();
+        let mut c = armed(WeaponKind::Bow, 9.0);
+        c.props
+            .push(Prop::new(PropKind::Barrel, Vec2::new(2.5, 6.5)));
+        c.enemies.push(dummy(Vec2::new(2.5, 3.0)));
+        let mut player = Vec2::new(2.5, 10.0);
+        let events = one_attack(&mut c, &g, &mut player, NORTH, 1.5);
+        assert_eq!(smashed(&events), [PropKind::Barrel]);
+        assert_eq!(count(&events, |e| matches!(e, Event::ShotSpent { .. })), 1);
+        assert_eq!(count(&events, |e| matches!(e, Event::ShotHit { .. })), 0);
+        assert_eq!(c.enemies[0].health, 1000.0);
+        // The next one flies over what is left of it.
+        let events = one_attack(&mut c, &g, &mut player, NORTH, 1.5);
+        assert_eq!(count(&events, |e| matches!(e, Event::ShotHit { .. })), 1);
+        assert!(c.enemies[0].health < 1000.0);
+    }
+
+    #[test]
+    fn an_enemy_s_shot_flies_over_a_prop() {
+        let g = long_hall();
+        let mut c = skeleton_with(WeaponKind::Bow, Vec2::new(2.5, 2.5));
+        c.props
+            .push(Prop::new(PropKind::Barrel, Vec2::new(2.5, 5.5)));
+        let mut player = Vec2::new(2.5, 9.5);
+        let events = run(&mut c, &g, &mut player, NORTH, false, 4.0);
+        assert!(shots_loosed(&events) >= 1);
+        assert!(!hits(&events).is_empty(), "the arrow never arrived");
+        assert!(c.props[0].stands());
+    }
+
+    #[test]
+    fn a_staff_bolt_s_blast_smashes_what_stands_in_it() {
+        let g = long_hall();
+        let mut c = armed(WeaponKind::Staff, 20.0);
+        c.fighter.mana = 100.0;
+        c.fighter.max_mana = 100.0;
+        c.enemies.push(dummy(Vec2::new(2.5, 2.5))); // struck directly
+        c.props.push(Prop::new(PropKind::Urn, Vec2::new(1.8, 2.3))); // beside it
+        c.props
+            .push(Prop::new(PropKind::Table, Vec2::new(3.2, 2.2))); // beside it
+        c.props.push(Prop::new(PropKind::Urn, Vec2::new(1.5, 6.5))); // well away
+        let mut player = Vec2::new(2.5, 9.5);
+        let events = one_attack(&mut c, &g, &mut player, NORTH, 1.5);
+        assert_eq!(smashed(&events), [PropKind::Urn]);
+        // The table takes it and stands; the far urn never knew.
+        assert_eq!(c.props[1].blows_left, 1);
+        assert!(c.props[2].stands());
+        // The smashes come before the shot that dealt them.
+        let landed = events
+            .iter()
+            .position(|e| matches!(e, Event::ShotHit { .. }))
+            .expect("the bolt struck the dummy");
+        let broke = events
+            .iter()
+            .position(|e| matches!(e, Event::PropBroken { .. }))
+            .expect("the urn broke");
+        assert!(broke < landed);
+    }
+
+    #[test]
+    fn an_enemy_finds_its_way_round_a_prop() {
+        let g = AsciiGrid::new(&[
+            "#########",
+            "#.......#",
+            "#.......#",
+            "#.......#",
+            "#.......#",
+            "#.......#",
+            "#########",
+        ]);
+        let mut c = with_enemy(EnemyKind::Skeleton, Vec2::new(4.5, 1.5));
+        // A row of barrels between them, with a gap at the east end.
+        for x in 1..7 {
+            c.props
+                .push(Prop::new(PropKind::Barrel, Vec2::new(x as f32 + 0.5, 3.5)));
+        }
+        let mut player = Vec2::new(2.5, 5.5);
+        let events = run(&mut c, &g, &mut player, NORTH, false, 12.0);
+        assert!(
+            count(&events, |e| matches!(
+                e,
+                Event::EnemyBlow { reached: true, .. }
+            )) >= 1,
+            "the skeleton never got round: it is at {}",
+            c.enemies[0].pos
+        );
+        // Nothing of the enemy's breaks them.
+        assert!(c.props.iter().all(|p| p.stands()));
+    }
+
+    #[test]
+    fn smashing_a_prop_opens_its_tile_to_those_who_cannot_see_the_player() {
+        // Two rooms joined by a doorway that a crate fills.
+        let g = AsciiGrid::new(&["#######", "#..#..#", "#.....#", "#..#..#", "#######"]);
+        let mut c = with_enemy(EnemyKind::Skeleton, Vec2::new(1.5, 1.5));
+        c.enemies[0].mind = Mind::Chasing;
+        c.props
+            .push(Prop::new(PropKind::Crate, Vec2::new(3.5, 2.5)));
+        let mut player = Vec2::new(5.5, 3.5);
+        run(&mut c, &g, &mut player, NORTH, false, 1.0);
+        // No way through: it comes no nearer.
+        assert!(c.enemies[0].pos.x < 3.0);
+        let mut events = Vec::new();
+        c.strike_prop(0, 1, &mut events);
+        assert_eq!(smashed(&events), [PropKind::Crate]);
+        c.enemies[0].mind = Mind::Chasing;
+        run(&mut c, &g, &mut player, NORTH, false, 6.0);
+        assert!(
+            c.enemies[0].pos.x > 4.0,
+            "still at {} with the way open",
+            c.enemies[0].pos
+        );
+    }
+
+    #[test]
+    fn populating_a_floor_clears_the_last_one_s_props() {
+        let floor = dungeon::generate(3, &dungeon::GenParams::default());
+        let mut c = Combat::new();
+        c.props
+            .push(Prop::new(PropKind::Chair, Vec2::new(1.5, 1.5)));
+        c.populate(&floor, 3);
+        assert!(c.props.is_empty());
     }
 }

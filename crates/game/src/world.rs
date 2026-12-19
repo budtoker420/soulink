@@ -11,6 +11,7 @@ use engine::{
 use crate::{
     actors::{self, ModelSet},
     combat::{self, Combat, Event, ShotKind},
+    decor,
     explored::Explored,
     floor_mesh,
     ground::{self, Ground, GroundItem},
@@ -118,6 +119,10 @@ pub struct World {
     winded: f32,
     /// The torches on this floor's walls, placed when it was generated.
     pub torches: Vec<Torch>,
+    /// The cobwebs, dust, rubble and bones on this floor, baked into its
+    /// mesh. (What stands on it and can be smashed is in the fight's
+    /// keeping: [`Combat::props`].)
+    pub litter: Vec<decor::Litter>,
     /// The run's source of item ids.
     pub ids: ItemIds,
     /// A line telling the player what just happened, and the seconds it has
@@ -162,6 +167,8 @@ impl World {
         let mut ids = ItemIds::new();
         let character = loot::starting_character(class, run.seed, &mut ids);
         let torches = torches::place(&floor, run.seed);
+        let furnishing = decor::place(&floor, &torches, run.seed);
+        combat.props = furnishing.props;
         let explored = Explored::for_grid(&floor);
         let mut world = Self {
             run,
@@ -182,6 +189,7 @@ impl World {
             fizzle: 0.0,
             winded: 0.0,
             torches,
+            litter: furnishing.litter,
             ids,
             notice: None,
             effects: crate::potions::Effects::default(),
@@ -332,7 +340,9 @@ impl World {
     fn upload_floor(&mut self, gpu: &Gpu, renderer: &mut Renderer) {
         renderer.clear_meshes();
         let soot: Vec<_> = self.torches.iter().map(|t| (t.tile, t.wall)).collect();
-        renderer.add_static_mesh(gpu, &floor_mesh::build_with_soot(&self.floor, &soot));
+        let mut mesh = floor_mesh::build_with_soot(&self.floor, &soot);
+        decor::bake(&mut mesh, &self.litter);
+        renderer.add_static_mesh(gpu, &mesh);
         self.mesh_dirty = false;
     }
 
@@ -412,6 +422,9 @@ impl World {
         self.mesh_dirty = true;
         self.on_floor_for = 0.0;
         self.combat.populate(&self.floor, self.run.seed);
+        let furnishing = decor::place(&self.floor, &self.torches, self.run.seed);
+        self.combat.props = furnishing.props;
+        self.litter = furnishing.litter;
         self.ground.clear();
         self.explored = Explored::for_grid(&self.floor);
         self.look_around();
@@ -715,7 +728,8 @@ impl World {
     }
 
     /// Adds everything that is not the floor itself to `scene`: enemies,
-    /// chests, the held weapon, and the wall torches with their light.
+    /// chests, props, the held weapon, and the wall torches with their
+    /// light.
     pub fn draw_scene(&self, scene: &mut Scene, alpha: f32) {
         let Some(models) = &self.models else { return };
         let p = self.player.interpolated_pos(alpha);
@@ -738,6 +752,7 @@ impl World {
             self.time,
             moving,
         );
+        decor::draw(scene, models, &self.combat.props, p);
         for lying in self.ground.items() {
             actors::draw_ground_item(scene, models, &lying.item, lying.pos, self.time);
         }
@@ -893,12 +908,14 @@ impl World {
         Rng::for_floor(self.run.seed, self.run.depth, loot_seed)
     }
 
-    /// The centres of this floor's chests, which nothing may land in.
-    fn chest_spots(&self) -> Vec<Vec2> {
-        self.combat.chests.iter().map(|c| c.pos).collect()
+    /// This floor's chests and standing props, each a centre and a radius,
+    /// which nothing may land in.
+    fn solids(&self) -> Vec<(Vec2, f32)> {
+        self.combat.solids().collect()
     }
 
-    /// Rolls the loot of every enemy slain this tick and lays it where each fell.
+    /// Rolls the loot of every enemy slain this tick, and of every barrel,
+    /// crate and urn smashed, and lays it where each fell.
     fn drop_enemy_loot(&mut self) {
         let slain: Vec<_> = self
             .events
@@ -910,6 +927,11 @@ impl World {
                     pos,
                     loot_seed,
                 } => Some((loot::Source::Enemy { kind, elite }, pos, loot_seed)),
+                Event::PropBroken {
+                    kind,
+                    pos,
+                    loot_seed,
+                } if kind.holds_loot() => Some((loot::Source::Breakable, pos, loot_seed)),
                 _ => None,
             })
             .collect();
@@ -929,9 +951,9 @@ impl World {
 
     /// Lays `items` on the floor around `origin`, towards `toward`.
     fn lay(&mut self, origin: Vec2, toward: Vec2, items: Vec<Item>) -> Vec<Vec2> {
-        let chests = self.chest_spots();
+        let solids = self.solids();
         self.ground
-            .scatter(&self.floor, &chests, origin, toward, items)
+            .scatter(&self.floor, &solids, origin, toward, items)
     }
 
     /// Puts `items` on the floor just in front of the player, or at their
@@ -1830,7 +1852,7 @@ mod tests {
     }
 
     /// Everything on the floor lies on open ground: not in or against a
-    /// wall, not in a chest.
+    /// wall, not in a chest or a standing prop.
     fn assert_on_open_ground(world: &World) {
         for lying in world.ground.items() {
             let p = lying.pos;
@@ -1847,12 +1869,11 @@ mod tests {
                 "{} landed against a wall at {p}",
                 lying.item.name
             );
-            for chest in &world.combat.chests {
+            for (solid, radius) in world.combat.solids() {
                 assert!(
-                    chest.pos.distance(p) >= combat::CHEST_RADIUS + ground::CLEARANCE - 1e-4,
-                    "{} landed in the chest at {}",
+                    solid.distance(p) >= radius + ground::CLEARANCE - 1e-4,
+                    "{} landed in what stands at {solid}",
                     lying.item.name,
-                    chest.pos
                 );
             }
         }

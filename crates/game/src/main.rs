@@ -118,7 +118,7 @@ fn run(opts: &Options) -> Result<()> {
         }
     }
     if opts.map {
-        print!("{}", map_text(&world.floor));
+        print!("{}", decor::map_text(&world.floor, &world.combat.props));
         println!(
             "seed {}, layer {}, floor {} of {}",
             world.run.seed,
@@ -270,13 +270,6 @@ fn model_screenshot(name: &str, opts: &Options) -> Result<()> {
         .with_context(|| format!("saving {}", path.display()))?;
     println!("wrote {} ({w}x{h}, {})", path.display(), model.name());
     Ok(())
-}
-
-/// The floor as text, with what stands on it: `#` wall, `.` floor, `+` door,
-/// `S` secret door, `>` stairs, `@` entrance, `e` enemy, `c` chest,
-/// `b` sub-boss, `B` boss. Row 0 is north.
-fn map_text(floor: &dungeon::Floor) -> String {
-    floor.to_ascii_with_spawns()
 }
 
 fn start_player(floor: &dungeon::Floor, opts: &Options) -> Player {
