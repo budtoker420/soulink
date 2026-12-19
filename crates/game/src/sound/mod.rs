@@ -154,6 +154,11 @@ impl Cue {
     }
 
     pub fn rate(self, rate: f32) -> Self {
+        debug_assert!(
+            rate <= MAX_REPITCH && (!is_voice(self.id) || VOICE_RATES.contains(&rate)),
+            "{:?} at {rate}",
+            self.id
+        );
         Self { rate, ..self }
     }
 
@@ -263,6 +268,27 @@ pub const MAX_REPITCH: f32 = 1.2;
 /// The rates a voice (a cry, a groan, a tell) may be played at: outside
 /// them it turns into a chipmunk or a slow-motion monster.
 pub const VOICE_RATES: std::ops::RangeInclusive<f32> = 0.9..=1.12;
+
+/// Whether `id` is a creature's or the player's voice.
+fn is_voice(id: SoundId) -> bool {
+    use SoundId::*;
+    matches!(
+        id,
+        NoticeSkeleton
+            | NoticeGhoul
+            | NoticeBrute
+            | NoticeLord
+            | TellSkeleton
+            | TellGhoul
+            | TellHeavy
+            | DeathSkeleton
+            | DeathGhoul
+            | DeathBrute
+            | DeathLord
+            | PlayerHurt
+            | PlayerDeath
+    )
+}
 
 /// The whoosh of a swing starting: light or heavy by the weapon, and a
 /// finisher or a heavy (`big`) as heavy as the weapon allows.
@@ -1542,12 +1568,11 @@ mod tests {
             Hand::Staff,
             Hand::Wand,
         ];
-        use SoundId::*;
         for hand in hands {
             let mut all: Vec<Cue> = Vec::new();
             for e in &events {
                 all.extend(cues_for(std::slice::from_ref(e), hand));
-                all.extend(cues_for(&[Event::SwingStarted, e.clone()], hand));
+                all.extend(cues_for(&[Event::SwingStarted, *e], hand));
             }
             for stroke in strokes {
                 all.extend(cues_for(
@@ -1566,23 +1591,10 @@ mod tests {
             }
             for c in all {
                 assert!(c.rate <= MAX_REPITCH, "{hand:?} {c:?}");
-                let voice = matches!(
-                    c.id,
-                    NoticeSkeleton
-                        | NoticeGhoul
-                        | NoticeBrute
-                        | NoticeLord
-                        | TellSkeleton
-                        | TellGhoul
-                        | TellHeavy
-                        | DeathSkeleton
-                        | DeathGhoul
-                        | DeathBrute
-                        | DeathLord
-                        | PlayerHurt
-                        | PlayerDeath
+                assert!(
+                    !is_voice(c.id) || VOICE_RATES.contains(&c.rate),
+                    "{hand:?} {c:?}"
                 );
-                assert!(!voice || VOICE_RATES.contains(&c.rate), "{hand:?} {c:?}");
             }
         }
     }
