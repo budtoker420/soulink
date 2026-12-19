@@ -27,7 +27,7 @@ use crate::{
 
 /// A torch's light: warm amber firelight, linear RGB, and how strong it is.
 pub const TORCH_LIGHT: Vec3 = Vec3::new(1.0, 0.64, 0.34);
-pub const TORCH_INTENSITY: f32 = 3.6;
+pub const TORCH_INTENSITY: f32 = 2.4;
 /// Where a torch's light fades to nothing: a pool a few tiles across, with
 /// real dark between torches.
 pub const TORCH_RADIUS: f32 = 5.5;

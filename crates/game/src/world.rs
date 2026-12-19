@@ -1057,7 +1057,7 @@ pub const FOG_END: f32 = 14.0;
 /// floor feel different from the rest. Its pool on the walls is a few
 /// tiles across; past that the dark takes over.
 pub const CARRIED_LIGHT: Vec3 = Vec3::new(1.0, 0.6, 0.3);
-pub const CARRIED_INTENSITY: f32 = 1.0;
+pub const CARRIED_INTENSITY: f32 = 0.75;
 pub const CARRIED_RADIUS: f32 = 5.0;
 /// How the carried light and the ambient pick out creatures and loot: a
 /// figure gets two and a half times the ambient, and the carried light
@@ -2419,7 +2419,7 @@ mod tests {
         let carried = CARRIED_LIGHT * CARRIED_INTENSITY;
         let torch = TORCH_LIGHT * TORCH_INTENSITY;
         assert!(light(carried, CARRIED_RADIUS, 1.0) > 8.0 * ambient);
-        assert!(light(torch, TORCH_RADIUS, 1.0) > 30.0 * ambient);
+        assert!(light(torch, TORCH_RADIUS, 1.0) > 20.0 * ambient);
         // And the pools are small: by four tiles a torch gives no more than
         // a few times the ambient, so there is real dark between them.
         let far = light(torch, TORCH_RADIUS, 4.0);
