@@ -172,6 +172,7 @@ impl World {
         world.apply_gear();
         world.combat.fighter.health = world.combat.fighter.max_health;
         world.combat.fighter.mana = world.combat.fighter.max_mana;
+        world.look_around();
         world
     }
 
@@ -377,13 +378,26 @@ impl World {
         self.combat.populate(&self.floor, self.run.seed);
         self.ground.clear();
         self.explored = Explored::for_grid(&self.floor);
+        self.look_around();
     }
 
-    /// Marks the floor as explored, for picturing a filled-in map.
-    ///
-    /// A stand-in for now: it marks every tile, secret rooms included.
+    /// Maps what the player can see from where they stand. Returns how many
+    /// tiles were news.
+    pub fn look_around(&mut self) -> usize {
+        self.explored
+            .reveal_from(&self.floor, self.player.pos, crate::explored::SIGHT_RADIUS)
+    }
+
+    /// Maps the floor as if the player had walked everywhere they can get to
+    /// from where they stand, for picturing a filled-in map. Secret rooms
+    /// stay off it until their doors are found.
     pub fn explore_everything(&mut self) {
-        self.explored.reveal_all();
+        let p = self.player.pos;
+        self.explored.reveal_reachable(
+            &self.floor,
+            (p.x.floor() as i32, p.y.floor() as i32),
+            crate::explored::SIGHT_RADIUS,
+        );
     }
 
     /// How bright the scene is, 0 (black) to 1, for the stairs fade.
@@ -538,6 +552,9 @@ impl World {
                     self.restart();
                 }
             }
+        }
+        if matches!(self.phase, Phase::Playing | Phase::Arriving { .. }) {
+            self.look_around();
         }
     }
 

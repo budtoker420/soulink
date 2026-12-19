@@ -98,6 +98,7 @@ fn run(opts: &Options) -> Result<()> {
         return Ok(());
     }
     world.player = start_player(&world.floor, opts);
+    world.look_around();
     if opts.loot {
         world.loot_everything();
     }
