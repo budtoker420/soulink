@@ -1045,7 +1045,10 @@ impl World {
             f.lighting.fog_color = TOWN_SKY.horizon * brightness;
             f.lighting.fog_start = TOWN_FOG_START;
             f.lighting.fog_end = TOWN_FOG_END;
-            f.lighting.sky = Some(TOWN_SKY.dimmed(brightness));
+            f.lighting.sky = Some(engine::Sky {
+                cloud_drift: self.time * TOWN_CLOUD_DRIFT,
+                ..TOWN_SKY.dimmed(brightness)
+            });
         }
         let (dip, nod) = camera_cue(&self.combat.fighter);
         f.camera.position.y -= dip;
@@ -1398,12 +1401,14 @@ pub const AMBIENT: Vec3 = Vec3::new(0.030, 0.027, 0.022);
 /// windows are the warm things in it; the moon adds the rest
 /// ([`TOWN_SKY`]).
 pub const TOWN_AMBIENT: Vec3 = Vec3::new(0.040, 0.048, 0.066);
-/// The sky over [Town]: a clear night. ART.md's "Night" overhead, paling
+/// The sky over [Town]: a fine night. ART.md's "Night" overhead, paling
 /// to a grey-blue at the horizon (which distance fades into), a scatter
 /// of stars and a moon over the lane to the south, ahead of whoever
-/// arrives by the portal and a little to their right. Its light is cool and dim:
-/// enough to tell a roof from the sky and to see the far side of the
-/// square, never enough to dull a fire.
+/// arrives by the portal and a little to their right. The moon wears a
+/// soft ring, and a little thin cloud drifts across, pale where it comes
+/// near the moon and hardly seen elsewhere but by the stars it hides. Its
+/// light is cool and dim: enough to tell a roof from the sky and to see
+/// the far side of the square, never enough to dull a fire.
 pub const TOWN_SKY: engine::Sky = engine::Sky {
     zenith: Vec3::new(0.0045, 0.0075, 0.018),
     horizon: Vec3::new(0.016, 0.022, 0.038),
@@ -1411,8 +1416,15 @@ pub const TOWN_SKY: engine::Sky = engine::Sky {
     moon_dir: Vec3::new(-0.16, 0.47, 0.87),
     moon_color: Vec3::new(0.62, 0.64, 0.56),
     moon_radius: 0.024,
+    moon_ring: 0.38,
+    cloud: 0.30,
+    cloud_drift: 0.0,
     light: Vec3::new(0.085, 0.105, 0.150),
 };
+/// How fast the cloud over [Town] drifts, in the sky's own units a second:
+/// about the moon's own width in half a minute, so a streak takes some
+/// minutes to pass it and is only seen to have moved.
+pub const TOWN_CLOUD_DRIFT: f32 = 0.003;
 /// Where the night air begins to take things in [Town], and where it has
 /// taken them: far enough that the whole square is seen from the portal
 /// and the roofs across it stand against the sky.

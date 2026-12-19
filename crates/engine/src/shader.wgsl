@@ -2,8 +2,9 @@
 // to MAX_LIGHTS extra point lights (some of them wall lights, which stop at
 // their own wall), over an ambient floor, with distance fog. Glowing
 // instances skip the lighting and are only fogged. Where the frame has a
-// sky, it is drawn behind everything (a gradient, stars and a moon) and
-// its light falls on whatever faces the moon.
+// sky, it is drawn behind everything (a gradient, stars, a moon with its
+// ring and a little thin cloud) and its light falls on whatever faces the
+// moon.
 
 // An extra point light. Must match `LightRaw` in scene.rs.
 struct PointLight {
@@ -40,6 +41,21 @@ const STAR_GRID: f32 = 56.0;
 const STAR_SHARE: f32 = 0.085;
 const STAR_FLOOR: f32 = 0.04;
 const STAR_FULL: f32 = 0.32;
+// The sky's cloud: how low it fades out and where it is whole (as the
+// stars, by the height of the view ray); how much of the sky behind a
+// cloud's thickest part it covers; how pale it is away from the moon, as a
+// multiple of the horizon's colour; how bright by the moon, as a share of
+// the moon's colour; and how fast that falls off, per radius of the disc.
+const CLOUD_FLOOR: f32 = 0.05;
+const CLOUD_FULL: f32 = 0.30;
+const CLOUD_BODY: f32 = 0.85;
+const CLOUD_PALE: f32 = 1.5;
+const CLOUD_MOONLIT: f32 = 0.16;
+const CLOUD_MOON_REACH: f32 = 0.16;
+// How fast the moon's ring falls off, per radius of the disc out from its
+// edge: measured off the references, it is a third as bright half a
+// radius out and gone a little past one.
+const RING_FALL: f32 = 2.6;
 
 // Must match `Globals` in renderer.rs.
 struct Globals {
@@ -62,14 +78,15 @@ struct Globals {
     inv_view_proj: mat4x4<f32>,
     // rgb the sky straight up; w how bright its stars are
     sky_zenith: vec4<f32>,
-    // rgb the sky at the horizon
+    // rgb the sky at the horizon; w how much of it thin cloud takes
     sky_horizon: vec4<f32>,
     // xyz unit vector towards the moon; w the cosine of its disc's radius
     moon_dir: vec4<f32>,
-    // rgb the moon's disc
+    // rgb the moon's disc; w how bright its ring is where it meets the
+    // disc, as a share of that colour
     moon_color: vec4<f32>,
     // rgb the light the sky throws on a surface facing the moon; black
-    // where there is no sky
+    // where there is no sky; w how far the cloud has drifted
     sky_light: vec4<f32>,
     // x number of extra lights in use (0..=MAX_LIGHTS)
     light_count: vec4<u32>,
@@ -259,16 +276,82 @@ fn hash3(p: vec3<f32>) -> f32 {
     return fract((r.x + r.y) * r.z);
 }
 
+// A number from 0 to 1 that varies smoothly over the plane, about once a
+// unit, the same every time.
+fn noise2(p: vec2<f32>) -> f32 {
+    let c = floor(p);
+    let f = fract(p);
+    let s = f * f * (3.0 - 2.0 * f);
+    let a = hash3(vec3<f32>(c, 5.0));
+    let b = hash3(vec3<f32>(c + vec2<f32>(1.0, 0.0), 5.0));
+    let d = hash3(vec3<f32>(c + vec2<f32>(0.0, 1.0), 5.0));
+    let e = hash3(vec3<f32>(c + vec2<f32>(1.0, 1.0), 5.0));
+    return mix(mix(a, b, s.x), mix(d, e, s.x), s.y);
+}
+
+// How much cloud lies along a view ray, 0 to 1: thin, torn streaks combed
+// one way across the sky, gathered into a few ragged banks with clear sky
+// between, thinning to nothing at the horizon (so the horizon keeps the
+// fog's colour). `cover` is roughly the share of the sky they take; `drift`
+// carries them along their own length.
+fn cloud(dir: vec3<f32>, cover: f32, drift: f32) -> f32 {
+    if (cover <= 0.0 || dir.y <= CLOUD_FLOOR) {
+        return 0.0;
+    }
+    // The sky as a flat sheet overhead, so cloud bunches up towards the
+    // horizon as it does under a real one.
+    let sheet = dir.xz / (dir.y + 0.22);
+    // Turned so the streaks run aslant of the square, and squeezed across
+    // their length so they are long.
+    let across = sheet.x * 0.56 + sheet.y * 0.83;
+    let along = sheet.y * 0.56 - sheet.x * 0.83 + drift;
+    let banks = noise2(vec2<f32>(along * 0.21, across * 0.34) + 11.0);
+    // Pushed about by a slower swell, so no streak runs straight for long
+    // and their ends fray.
+    let swell = vec2<f32>(
+        noise2(vec2<f32>(along * 0.47, across * 0.61) + 3.7),
+        noise2(vec2<f32>(along * 0.39, across * 0.71) + 41.3),
+    ) - 0.5;
+    var q = vec2<f32>(along * 0.85, across * 2.3) + swell * vec2<f32>(1.1, 2.2);
+    var streaks = 0.0;
+    var weight = 0.5;
+    for (var octave = 0; octave < 4; octave++) {
+        streaks += weight * noise2(q);
+        q = q * 2.13 + vec2<f32>(17.3, 9.1);
+        weight *= 0.56;
+    }
+    // `streaks` runs about 0.25 to 0.85 round a middle of 0.54; the banks
+    // say where it may show.
+    let need = 0.70 - 0.35 * clamp(cover, 0.0, 1.0) - 0.30 * (banks - 0.5);
+    let thick = smoothstep(need, need + 0.17, streaks);
+    return thick * smoothstep(CLOUD_FLOOR, CLOUD_FULL, dir.y);
+}
+
 // The night sky along the view ray: dark overhead and paler towards the
 // horizon, which is the fog's colour, so the far roofs fade into it; stars,
-// fixed and thinning out low down; and the moon, a disc with a bite of
-// shadow out of it and a faint ring of glow.
+// fixed and thinning out low down; the moon, a disc with a bite of shadow
+// out of it, wearing a soft ring of its own light; and a little thin cloud
+// that hides the stars and shows pale where it drifts near the moon.
 @fragment
 fn fs_sky(i: SkyOut) -> @location(0) vec4<f32> {
     let far = g.inv_view_proj * vec4<f32>(i.ndc, 1.0, 1.0);
     let dir = normalize(far.xyz / far.w - g.camera_pos.xyz);
     let up = clamp(dir.y, 0.0, 1.0);
     var color = mix(g.sky_horizon.rgb, g.sky_zenith.rgb, sqrt(up));
+
+    let moon = g.moon_dir.xyz;
+    let cos_r = g.moon_dir.w;
+    let m = dot(dir, moon);
+    let sin_r = sqrt(max(1.0 - cos_r * cos_r, 0.0));
+    // How far the ray is from the moon's middle, in discs' radii.
+    let off = sqrt(max(2.0 - 2.0 * m, 0.0)) / max(sin_r, 1e-4);
+
+    let cover = g.sky_horizon.w;
+    let veil = cloud(dir, cover, g.sky_light.w);
+    // Its lit side: where the cloud is thinner a step towards the moon,
+    // the moon's light catches its edge.
+    let towards = normalize(dir + (moon - dir * m) * 0.05);
+    let rim = clamp(veil - cloud(towards, cover, g.sky_light.w), 0.0, 1.0);
 
     let p = dir * STAR_GRID;
     let cell = floor(p);
@@ -278,19 +361,33 @@ fn fs_sky(i: SkyOut) -> @location(0) vec4<f32> {
     let point = 1.0 - smoothstep(0.0, size, length(fract(p) - at));
     let bright = 0.3 + 0.7 * hash3(cell + 3.0);
     let low = smoothstep(STAR_FLOOR, STAR_FULL, dir.y);
-    color += vec3<f32>(0.82, 0.86, 1.0) * (lit * point * bright * low * g.sky_zenith.w);
+    let stars = lit * point * bright * low * g.sky_zenith.w * (1.0 - veil);
+    color += vec3<f32>(0.82, 0.86, 1.0) * stars;
 
-    let moon = g.moon_dir.xyz;
-    let cos_r = g.moon_dir.w;
-    let m = dot(dir, moon);
+    // The air between here and the moon takes the sky's hue, so the ring
+    // and the lit cloud are the moon's light gone cool, not the disc's bone.
+    let peak = max(g.moon_color.r, max(g.moon_color.g, g.moon_color.b));
+    let air = g.sky_horizon.rgb / max(max(g.sky_horizon.r, max(g.sky_horizon.g, g.sky_horizon.b)), 1e-5);
+    let cool = mix(g.moon_color.rgb, air * peak, 0.6);
+
+    // Cloud: away from the moon a shade paler than the sky behind it and
+    // no more, near the moon lit by it, brightest on the edge towards it.
+    let near_moon = exp(-off * CLOUD_MOON_REACH);
+    let cloud_color = g.sky_horizon.rgb * CLOUD_PALE
+        + cool * (near_moon * CLOUD_MOONLIT * (0.45 + 0.55 * min(rim * 4.0, 1.0)));
+    color = mix(color, cloud_color, veil * CLOUD_BODY);
+
     let edge = 0.0004;
     let disc = smoothstep(cos_r - edge, cos_r + edge, m);
     // The bite: a second disc the same size, set off to one side.
     let side = normalize(cross(moon, vec3<f32>(0.0, 1.0, 0.0)) + vec3<f32>(0.0, 0.35, 0.0));
-    let sin_r = sqrt(max(1.0 - cos_r * cos_r, 0.0));
     let shade = normalize(moon + side * sin_r * 1.05);
     let bite = smoothstep(cos_r - edge * 2.0, cos_r + edge * 2.0, dot(dir, shade));
-    let glow = pow(clamp(m, 0.0, 1.0), 2500.0) * 0.05;
-    color += g.moon_color.rgb * (disc * (1.0 - 0.94 * bite) + glow);
+    // The ring: brightest where it meets the disc, gone by a little over
+    // two radii from the middle. Painted into the sky, not a bloom.
+    let ring = g.moon_color.w * exp(-RING_FALL * max(off - 1.0, 0.0));
+    color += cool * ring;
+    // Cloud across the moon dims it a little; it never hides it.
+    color += g.moon_color.rgb * (disc * (1.0 - 0.94 * bite) * (1.0 - 0.45 * veil));
     return vec4<f32>(color, 1.0);
 }

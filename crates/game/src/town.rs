@@ -751,7 +751,17 @@ mod in_the_world {
         // It is under the open sky, which distance fades into, and the
         // sky goes dark with everything else when the view fades.
         let sky = lit.sky.expect("the town has a sky");
-        assert_eq!(sky, crate::world::TOWN_SKY);
+        // It is the town's sky, with its cloud moved on by the time spent
+        // standing there.
+        assert!(sky.cloud_drift > 0.0);
+        assert_eq!(
+            engine::Sky {
+                cloud_drift: 0.0,
+                ..sky
+            },
+            crate::world::TOWN_SKY
+        );
+        assert!(sky.cloud > 0.0 && sky.moon_ring > 0.0);
         assert_eq!(lit.fog_color, sky.horizon);
         assert!(sky.light.length() > 0.0 && sky.moon_dir.y > 0.0);
         world.phase = Phase::Leaving {

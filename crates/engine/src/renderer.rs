@@ -124,6 +124,16 @@ pub struct Sky {
     pub moon_color: Vec3,
     /// The radius of the moon's disc as seen, in radians.
     pub moon_radius: f32,
+    /// How bright the moon's ring is where it meets the disc, as a share
+    /// of the moon's colour; 0 for none. It fades out a little over a
+    /// radius from the disc's edge and takes the sky's hue.
+    pub moon_ring: f32,
+    /// How much of the sky thin cloud takes, 0 (clear) to 1. It hides the
+    /// stars behind it and shows pale near the moon.
+    pub cloud: f32,
+    /// How far the cloud has drifted along its own length. Feed it time
+    /// times a small speed and the cloud moves; leave it and it stands.
+    pub cloud_drift: f32,
     /// The light the sky throws on a surface that faces the moon, colour
     /// times intensity. It reaches round to surfaces turned from it, less
     /// and less, and casts no shadows.
@@ -193,10 +203,13 @@ struct Globals {
     inv_view_proj: [[f32; 4]; 4],
     /// rgb, and in w the stars' brightness.
     sky_zenith: [f32; 4],
+    /// rgb, and in w how much of the sky cloud takes.
     sky_horizon: [f32; 4],
     /// xyz, and in w the cosine of the disc's radius.
     moon_dir: [f32; 4],
+    /// rgb, and in w the brightness of the moon's ring.
     moon_color: [f32; 4],
+    /// rgb, and in w how far the cloud has drifted.
     sky_light: [f32; 4],
     /// x: how many of `lights` are in use.
     light_count: [u32; 4],
@@ -235,6 +248,9 @@ impl Globals {
             moon_dir: Vec3::Y,
             moon_color: Vec3::ZERO,
             moon_radius: 0.0,
+            moon_ring: 0.0,
+            cloud: 0.0,
+            cloud_drift: 0.0,
             light: Vec3::ZERO,
         });
         let moon = sky.moon_dir.try_normalize().unwrap_or(Vec3::Y);
@@ -254,12 +270,12 @@ impl Globals {
             fog: [l.fog_start, l.fog_end, l.actors.falloff, 0.0],
             inv_view_proj: inverse.to_cols_array_2d(),
             sky_zenith: sky.zenith.extend(sky.stars.max(0.0)).to_array(),
-            sky_horizon: sky.horizon.extend(0.0).to_array(),
+            sky_horizon: sky.horizon.extend(sky.cloud.clamp(0.0, 1.0)).to_array(),
             moon_dir: moon
                 .extend(sky.moon_radius.clamp(0.0, 1.5).cos())
                 .to_array(),
-            moon_color: sky.moon_color.extend(0.0).to_array(),
-            sky_light: sky.light.extend(0.0).to_array(),
+            moon_color: sky.moon_color.extend(sky.moon_ring.max(0.0)).to_array(),
+            sky_light: sky.light.extend(sky.cloud_drift).to_array(),
             light_count: [used as u32, 0, 0, 0],
             lights: packed,
         }
@@ -1255,14 +1271,19 @@ mod tests {
             moon_dir: Vec3::new(0.0, 3.0, -4.0),
             moon_color: Vec3::new(0.7, 0.7, 0.6),
             moon_radius: 0.03,
+            moon_ring: 0.2,
+            cloud: 0.3,
+            cloud_drift: 4.5,
             light: Vec3::new(0.1, 0.12, 0.16),
         };
         let mut under = frame();
         under.lighting.sky = Some(sky);
         let g = Globals::new(&under, 1.5, &[]);
         assert_eq!(g.sky_zenith, [0.01, 0.02, 0.04, 0.8]);
-        assert_eq!(g.sky_horizon[..3], [0.03, 0.04, 0.06]);
-        assert_eq!(g.sky_light[..3], [0.1, 0.12, 0.16]);
+        // The cloud, its drift and the moon's ring ride beside the colours.
+        assert_eq!(g.sky_horizon, [0.03, 0.04, 0.06, 0.3]);
+        assert_eq!(g.sky_light, [0.1, 0.12, 0.16, 4.5]);
+        assert_eq!(g.moon_color, [0.7, 0.7, 0.6, 0.2]);
         // The way to the moon is made a unit vector, with its size beside.
         let moon = Vec3::from_slice(&g.moon_dir[..3]);
         assert!((moon - Vec3::new(0.0, 0.6, -0.8)).length() < 1e-6);

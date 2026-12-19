@@ -510,9 +510,13 @@ keeps.
   hum and an old soldier's grunt, low in the mix. `--sounds` writes
   `town.wav`: [Town] left to itself, then a greeting, buying and selling, a
   lesson, and a walk to the portal and through it.
-- **[Town] has a sky.** A clear night: near black overhead paling to a
+- **[Town] has a sky.** A fine night: near black overhead paling to a
   grey-blue horizon, a scatter of fixed stars that thin out low down, and
-  a moon over the lane to the south. The moon's light is cool, falls
+  a moon over the lane to the south with a soft ring of light round it.
+  A little thin cloud drifts slowly across in torn streaks, some
+  minutes for one to pass the moon: it hides the stars behind it, shows pale
+  near the moon and dims the moon a little as it passes, never hiding
+  it, and thins to nothing at the horizon. The moon's light is cool, falls
   fullest on what faces it (the ground and the roofs more than the
   walls), reaches round to what is turned from it, and casts no shadows.
   With the ambient it is enough to see the far side of the square and to

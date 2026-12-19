@@ -105,7 +105,7 @@ uses them:
 | Cloud | `#8c96b6` | The lit side of cloud by day |
 | Cloud shade | `#3c496c` | The far side of cloud by day |
 | Night cloud | `#575774` | Cloud near the moon, and the sky low down on a moonlit night |
-| Moon ring | `#6b698c` | The moon's ring where it meets the disc; it fades to the sky a disc and a half out |
+| Moon ring | `#6b698c` | The moon's ring where it meets the disc, as the references have it; ours takes its own sky's hue |
 | Mist | `#4f4a45` | Ground mist at its thickest: a warm grey a little above the ground it lies on |
 | Molten | `#b95532` | The glow of molten rock: redder and duller than Ember |
 | Madder | `#4d2a17` | A rug taken as a whole, faded red cloth |
@@ -252,13 +252,15 @@ off):
   **(proposed)** Moss and weeds grow in the joints where nobody walks:
   along the foot of the houses, round the well and in the corners. The
   trodden middle is bare.
-- **The sky** is a clear night: "Night" overhead paling to a grey-blue
+- **The sky** is a fine night: "Night" overhead paling to a grey-blue
   horizon, which is what distance fades into here, a scatter of small
-  fixed stars, and a pale moon with a bite of shadow out of it. No pure
-  white: the moon is old bone, not a lamp. **(proposed)** A little thin
-  cloud drifts near the moon and the moon wears its ring (section 2.9),
-  and a black line of far roofs and trees stands along the horizon
-  behind the houses.
+  fixed stars, and a pale moon with a bite of shadow out of it, wearing
+  its ring (section 2.9). A little thin cloud drifts across in torn
+  streaks: pale where it comes near the moon, brightest on the edge
+  towards it, and elsewhere hardly more than a patch with no stars in
+  it. It thins to nothing at the horizon. No pure white: the moon is old
+  bone, not a lamp. **(proposed)** A black line of far roofs and trees
+  stands along the horizon behind the houses.
 - **Moonlight is the Town's ambient, and it is cool.** This is the one
   exception to "never blue": under the sky, what the fires do not reach
   is a dim blue-grey, fullest on the ground and the roofs, so the fires,
@@ -325,8 +327,10 @@ has one outdoor place, the Town at night; these rules are for the next.
 - **Cloud is thin and torn**: long combed streaks and ragged banks, pale
   on the side toward the sun or moon and lost against the sky on the
   other, never a tidy puff. At night it shows only near the moon. The
-  moon has a soft ring of its own light, a disc and a half wide, painted
-  into the sky.
+  moon wears a soft ring of its own light, brightest against the disc
+  and gone a little over a radius out, cooled to the hue of the sky
+  round it. It is painted into the sky, not a bloom. (The Town's sky
+  has both.)
 - **Distance is layers of flat colour.** Far hills are plain silhouettes
   the colour of the haze, each layer paler than the one before, and a
   ridge is topped with a black line of trees cut out against the sky. The
