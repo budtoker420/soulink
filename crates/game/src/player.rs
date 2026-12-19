@@ -75,15 +75,39 @@ impl Player {
     }
 
     /// One movement tick of `dt` seconds against `grid`.
+    #[cfg(test)]
     pub fn step(&mut self, grid: &impl TileGrid, intent: MoveIntent, dt: f32) {
+        self.step_scaled(grid, intent, 1.0, dt);
+    }
+
+    /// One movement tick of `dt` seconds against `grid`, at `scale` (0 to
+    /// 1) of the speed the intent asks for: slowed by what the player's
+    /// fighting commits them to (see [`crate::combat::Fighter::move_scale`]).
+    pub fn step_scaled(&mut self, grid: &impl TileGrid, intent: MoveIntent, scale: f32, dt: f32) {
         self.prev_pos = self.pos;
-        let wish = self.forward() * intent.forward + self.right() * intent.strafe;
-        if wish.length_squared() < 1e-6 {
+        let wish = self.wish(intent);
+        let scale = if scale.is_finite() {
+            scale.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        if wish == Vec2::ZERO || scale <= 0.0 {
             return;
         }
         let speed = if intent.run { RUN_SPEED } else { WALK_SPEED };
-        let delta = wish.normalize() * speed * dt;
+        let delta = wish * speed * scale * dt;
         self.pos = collision::move_circle(grid, self.pos, delta, RADIUS);
+    }
+
+    /// The way `intent`'s keys point on the ground, as a unit vector, or
+    /// zero when they point nowhere.
+    pub fn wish(&self, intent: MoveIntent) -> Vec2 {
+        let wish = self.forward() * intent.forward + self.right() * intent.strafe;
+        if wish.length_squared() < 1e-6 {
+            Vec2::ZERO
+        } else {
+            wish.normalize()
+        }
     }
 
     /// Position between the last two ticks, `alpha` of the way to the latest.
@@ -194,6 +218,26 @@ mod tests {
             0.1,
         );
         assert!(((b.pos - start).length() - RUN_SPEED * 0.1).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_scaled_step_is_slower_and_no_step_at_zero() {
+        let g = AsciiGrid::new(&[".......", ".......", ".......", "......."]);
+        let start = Vec2::new(3.5, 2.5);
+        let ahead = MoveIntent {
+            forward: 1.0,
+            ..Default::default()
+        };
+        let mut p = Player::new(start, 0.0);
+        p.step_scaled(&g, ahead, 0.5, 0.1);
+        assert!(((p.pos - start).length() - WALK_SPEED * 0.05).abs() < 1e-4);
+        let mut still = Player::new(start, 0.0);
+        still.step_scaled(&g, ahead, 0.0, 0.1);
+        still.step_scaled(&g, ahead, f32::NAN, 0.1);
+        assert_eq!(still.pos, start);
+        // The wish is a unit vector along the keys, or nothing.
+        assert!((p.wish(ahead) - Vec2::NEG_Y).length() < 1e-5);
+        assert_eq!(p.wish(MoveIntent::default()), Vec2::ZERO);
     }
 
     #[test]

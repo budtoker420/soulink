@@ -580,6 +580,115 @@ pub struct Shot {
     pub left: f32,
 }
 
+// ----- the player's kit: stamina, the chain, the heavy, the dodge, the guard ---
+
+/// The player's stamina when rested.
+pub const MAX_STAMINA: f32 = 100.0;
+/// Stamina regained each second once rested; half that while guarding.
+pub const STAMINA_REGEN: f32 = 22.0;
+/// Seconds after the last spend before stamina starts coming back.
+pub const STAMINA_DELAY: f32 = 0.6;
+/// Stamina sprinting costs each second.
+pub const SPRINT_COST: f32 = 12.0;
+/// Stamina it takes to start sprinting; once going, it runs to empty.
+pub const SPRINT_MIN: f32 = 10.0;
+/// Stamina a dodge costs.
+pub const DODGE_COST: f32 = 22.0;
+/// Stamina a heavy swing costs, paid as it is loosed.
+pub const HEAVY_COST: f32 = 25.0;
+/// Stamina the chain's finisher costs.
+pub const FINISHER_COST: f32 = 10.0;
+/// A blocked blow costs this much stamina for each point of its damage...
+pub const BLOCK_COST: f32 = 1.2;
+/// ...and never less than this.
+pub const BLOCK_COST_MIN: f32 = 8.0;
+
+/// Seconds after a swing's recovery in which a press carries the chain on.
+pub const CHAIN_WINDOW: f32 = 0.35;
+/// A press made during a swing is kept for this many seconds, so one made
+/// just before the swing ends starts the next.
+pub const PRESS_BUFFER: f32 = 0.3;
+/// Holding attack from rest this long starts charging a heavy swing.
+pub const CHARGE_START: f32 = 0.35;
+/// Holding attack from rest this long looses the heavy at full charge.
+pub const CHARGE_FULL: f32 = 0.9;
+
+/// The share of full speed left while a melee swing is committed: its
+/// windup and the first half of its recovery.
+pub const SWING_PACE: f32 = 0.7;
+/// The share of full speed left while charging a heavy or guarding.
+pub const BRACED_PACE: f32 = 0.5;
+
+/// Seconds a dodge lasts.
+pub const DODGE_TIME: f32 = 0.28;
+/// Tiles a dodge covers on open floor.
+pub const DODGE_DISTANCE: f32 = 1.6;
+/// Seconds from the start of a dodge in which a blow passes through.
+pub const DODGE_INVULNERABLE: f32 = 0.2;
+/// Seconds after a dodge ends before the next can start.
+pub const DODGE_COOLDOWN: f32 = 0.15;
+
+/// Half the arc a raised guard covers, either side of where the player looks.
+pub const GUARD_ARC: f32 = 60.0 * std::f32::consts::PI / 180.0;
+/// A blow that arrives within this many seconds of the guard going up is
+/// parried.
+pub const PARRY_WINDOW: f32 = 0.18;
+/// Seconds a broken guard leaves the player unable to attack, guard or dodge.
+pub const GUARD_BREAK_TIME: f32 = 0.4;
+/// The share of a blocked blow's damage that still gets through: on a
+/// weapon, on a shield, on bare arms.
+pub const WEAPON_BLOCK: f32 = 0.3;
+pub const SHIELD_BLOCK: f32 = 0.1;
+pub const BARE_BLOCK: f32 = 0.6;
+/// Seconds a blow taken on the guard is remembered, for the weapon's recoil.
+pub const RECOIL_TIME: f32 = 0.25;
+/// Seconds the guard takes to come up, or to go down again, as drawn.
+pub const GUARD_EASE: f32 = 0.1;
+
+/// The share of a blocked blow that gets through for a player holding a
+/// weapon (or bare-handed) and a shield (or not).
+pub fn block_share(bare_handed: bool, shield: bool) -> f32 {
+    if shield {
+        SHIELD_BLOCK
+    } else if bare_handed {
+        BARE_BLOCK
+    } else {
+        WEAPON_BLOCK
+    }
+}
+
+/// What the player asks of their kit this tick, already read from the
+/// input devices.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Controls {
+    /// The attack button went down since the last tick.
+    pub attack_pressed: bool,
+    /// The attack button is down. A press and release within one tick is
+    /// pressed but not held: a quick click.
+    pub attack_held: bool,
+    /// The guard button is down.
+    pub guard: bool,
+    /// The dodge key went down since the last tick.
+    pub dodge: bool,
+    /// The way the movement keys point on the ground, as a unit vector, or
+    /// zero when none is held.
+    pub move_dir: Vec2,
+    /// The player is sprinting this tick (see [`Fighter::can_sprint`]).
+    pub sprint: bool,
+}
+
+impl Controls {
+    /// A quick click of attack and nothing else: what a player pressing
+    /// whenever the weapon is ready does.
+    #[cfg(test)]
+    pub fn tap(attack: bool) -> Self {
+        Self {
+            attack_pressed: attack,
+            ..Self::default()
+        }
+    }
+}
+
 /// Where the player's weapon is in its swing.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Swing {
@@ -588,17 +697,124 @@ pub enum Swing {
     Recovering { t: f32 },
 }
 
+/// Which blow a melee swing is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Stroke {
+    /// A light swing: the first or second step of a chain, or the third when
+    /// there was no stamina for the finisher.
+    Light { step: u8 },
+    /// The third step of a chain: bigger, wider and a little slower.
+    Finisher,
+    /// A charged swing; `charge` runs from 0 (released as charging began)
+    /// to 1 (held to the end).
+    Heavy { charge: f32 },
+}
+
+impl Stroke {
+    /// The weapon's damage is multiplied by this.
+    pub fn damage(self) -> f32 {
+        match self {
+            Stroke::Light { .. } => 1.0,
+            Stroke::Finisher => 1.6,
+            Stroke::Heavy { charge } => 1.8 + 0.7 * charge.clamp(0.0, 1.0),
+        }
+    }
+
+    /// The weapon's knockback is multiplied by this.
+    pub fn knockback(self) -> f32 {
+        match self {
+            Stroke::Light { .. } => 1.0,
+            Stroke::Finisher => 2.0,
+            Stroke::Heavy { .. } => 2.5,
+        }
+    }
+
+    /// The weapon's impact is multiplied by this.
+    pub fn impact(self) -> f32 {
+        match self {
+            Stroke::Light { .. } => 1.0,
+            Stroke::Finisher => 1.8,
+            Stroke::Heavy { .. } => 3.0,
+        }
+    }
+
+    /// Radians added to the weapon's half-arc.
+    pub fn extra_arc(self) -> f32 {
+        match self {
+            Stroke::Finisher => 15.0 * std::f32::consts::PI / 180.0,
+            _ => 0.0,
+        }
+    }
+
+    /// The weapon's windup and recovery are multiplied by these. A heavy's
+    /// draw-back was its charge, so it comes through at the weapon's own
+    /// pace, but takes longer to recover from.
+    pub fn pace(self) -> (f32, f32) {
+        match self {
+            Stroke::Light { .. } => (1.0, 1.0),
+            Stroke::Finisher => (1.25, 1.25),
+            Stroke::Heavy { .. } => (1.0, 1.35),
+        }
+    }
+}
+
+/// What the player's body is doing besides swinging.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Stance {
+    /// Free to swing, guard or dodge.
+    Open,
+    /// The guard went up `t` seconds ago.
+    Guarding { t: f32 },
+    /// `t` seconds into a dodge along the unit vector `dir`.
+    Dodging { t: f32, dir: Vec2 },
+    /// The guard was broken: `t` seconds left of being unable to attack,
+    /// guard or dodge.
+    Broken { t: f32 },
+}
+
 /// The player's fighting state. Lasts the whole run, across floors.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Fighter {
     pub health: f32,
     pub max_health: f32,
     pub swing: Swing,
+    /// Which blow the swing in progress is; the last one, at rest.
+    pub stroke: Stroke,
     /// Seconds of hurt flash left.
     pub hurt: f32,
     pub weapon: Weapon,
     pub mana: f32,
     pub max_mana: f32,
+    pub stamina: f32,
+    pub max_stamina: f32,
+    /// Seconds since stamina was last spent.
+    pub rested: f32,
+    /// Whether the player sprinted last tick.
+    pub sprinting: bool,
+    pub stance: Stance,
+    /// The share of a blocked blow's damage that gets through (see
+    /// [`block_share`]).
+    pub block_share: f32,
+    /// The chain step the next light swing is, 1 to 3, while
+    /// [`Fighter::combo_window`] is open.
+    pub combo: u8,
+    /// Seconds left to carry the chain on. At 0 the next swing is step 1.
+    pub combo_window: f32,
+    /// A press made during a swing (or a dodge), and how many seconds ago.
+    pub queued: Option<f32>,
+    /// How many seconds the attack button has been held since it went down
+    /// with the weapon at rest: a light swing waiting on the release, or a
+    /// heavy charging.
+    pub held: Option<f32>,
+    /// Seconds before another dodge can start.
+    pub dodge_cooldown: f32,
+    /// The last blow taken on the guard (blocked or parried), and seconds
+    /// since. For the weapon's recoil.
+    pub recoil: Option<(Outcome, f32)>,
+    /// How far up the guard is as drawn, 0 (down) to 1 (up).
+    pub guard_ease: f32,
+    /// How far a dodge carried the player in the last tick.
+    pub dashed: Vec2,
 }
 
 impl Default for Fighter {
@@ -607,10 +823,25 @@ impl Default for Fighter {
             health: PLAYER_MAX_HEALTH,
             max_health: PLAYER_MAX_HEALTH,
             swing: Swing::Ready,
+            stroke: Stroke::Light { step: 1 },
             hurt: 0.0,
             weapon: SWORD,
             mana: 30.0,
             max_mana: 30.0,
+            stamina: MAX_STAMINA,
+            max_stamina: MAX_STAMINA,
+            rested: STAMINA_DELAY,
+            sprinting: false,
+            stance: Stance::Open,
+            block_share: WEAPON_BLOCK,
+            combo: 1,
+            combo_window: 0.0,
+            queued: None,
+            held: None,
+            dodge_cooldown: 0.0,
+            recoil: None,
+            guard_ease: 0.0,
+            dashed: Vec2::ZERO,
         }
     }
 }
@@ -620,10 +851,88 @@ impl Fighter {
         self.health <= 0.0
     }
 
+    /// Spends `cost` stamina, which then waits [`STAMINA_DELAY`] to return.
+    fn spend(&mut self, cost: f32) {
+        self.stamina = (self.stamina - cost).max(0.0);
+        self.rested = 0.0;
+    }
+
+    /// Whether the weapon in hand swings (and so chains, charges and guards).
+    pub fn is_melee(&self) -> bool {
+        self.weapon.attack == Attack::Melee
+    }
+
+    /// How charged the heavy being held is, 0 to 1, or `None` when not
+    /// charging.
+    pub fn charge(&self) -> Option<f32> {
+        let held = self.held?;
+        (held >= CHARGE_START)
+            .then(|| ((held - CHARGE_START) / (CHARGE_FULL - CHARGE_START)).clamp(0.0, 1.0))
+    }
+
+    /// The windup and recovery of the swing in progress, in seconds.
+    pub fn swing_times(&self) -> (f32, f32) {
+        let (w, r) = if self.is_melee() {
+            self.stroke.pace()
+        } else {
+            (1.0, 1.0)
+        };
+        (self.weapon.windup * w, self.weapon.recover * r)
+    }
+
+    /// Whether a blow reaching the player now would pass through a dodge.
+    pub fn is_invulnerable(&self) -> bool {
+        matches!(self.stance, Stance::Dodging { t, .. } if t <= DODGE_INVULNERABLE + 1e-4)
+    }
+
+    /// The share of their full speed the player may move at: slowed while a
+    /// melee swing is committed, while charging and while guarding, and
+    /// none at all of their own while a dodge carries them.
+    pub fn move_scale(&self) -> f32 {
+        let mut scale: f32 = 1.0;
+        match self.stance {
+            Stance::Dodging { .. } => return 0.0,
+            Stance::Guarding { .. } => scale = scale.min(BRACED_PACE),
+            _ => {}
+        }
+        if !self.is_melee() {
+            return scale;
+        }
+        if self.charge().is_some() {
+            scale = scale.min(BRACED_PACE);
+        }
+        let (_, recover) = self.swing_times();
+        match self.swing {
+            Swing::WindingUp { .. } => scale = scale.min(SWING_PACE),
+            Swing::Recovering { t } if t < recover * 0.5 => scale = scale.min(SWING_PACE),
+            _ => {}
+        }
+        scale
+    }
+
+    /// Whether the player may sprint this tick: nothing slows them, and there
+    /// is stamina for it (enough to start, or any at all to keep going).
+    pub fn can_sprint(&self) -> bool {
+        if self.move_scale() < 1.0 || self.stance != Stance::Open {
+            return false;
+        }
+        if self.sprinting {
+            self.stamina > 0.0
+        } else {
+            self.stamina >= SPRINT_MIN
+        }
+    }
+
     /// An enemy's blow of `damage` has reached the player. `from` is the
     /// unit vector from the player to the attacker and `facing` the way the
-    /// player looks. Decides how it turns out, takes whatever health it
-    /// costs and says so in `events`. A stand-in: every blow lands in full.
+    /// player looks. Decides how it turns out, takes whatever health and
+    /// stamina it costs and says so in `events`.
+    ///
+    /// Early in a dodge it passes through. On a raised guard, from within
+    /// [`GUARD_ARC`] of the facing, it is parried if the guard went up no
+    /// more than [`PARRY_WINDOW`] ago, and otherwise blocked: a share of its
+    /// damage gets through and it costs stamina. With too little stamina to
+    /// block it the guard breaks and the blow lands in full.
     pub fn receive(
         &mut self,
         damage: f32,
@@ -631,33 +940,362 @@ impl Fighter {
         facing: Vec2,
         events: &mut Vec<Event>,
     ) -> Outcome {
-        let _ = (from, facing);
+        if self.is_invulnerable() {
+            events.push(Event::Evaded);
+            return Outcome::Dodged;
+        }
+        if let Stance::Guarding { t } = self.stance {
+            let facing = facing.try_normalize().unwrap_or(Vec2::NEG_Y);
+            let from = from.try_normalize().unwrap_or(facing);
+            if from.dot(facing) >= GUARD_ARC.cos() - 1e-5 {
+                if t <= PARRY_WINDOW + 1e-4 {
+                    self.recoil = Some((Outcome::Parried, 0.0));
+                    events.push(Event::Parried);
+                    return Outcome::Parried;
+                }
+                let cost = (BLOCK_COST * damage).max(BLOCK_COST_MIN);
+                if self.stamina >= cost {
+                    self.spend(cost);
+                    let taken = damage * self.block_share;
+                    self.health -= taken;
+                    if taken > 0.0 {
+                        self.hurt = self.hurt.max(HURT_TIME * 0.4);
+                    }
+                    self.recoil = Some((Outcome::Blocked, 0.0));
+                    events.push(Event::Blocked { damage: taken });
+                    return Outcome::Blocked;
+                }
+                self.break_guard();
+                events.push(Event::GuardBroken);
+            }
+        }
         self.health -= damage;
         self.hurt = HURT_TIME;
         events.push(Event::PlayerHit { damage });
         Outcome::Hit
     }
 
+    /// The guard gives way: no stamina left, and nothing to be done for
+    /// [`GUARD_BREAK_TIME`].
+    fn break_guard(&mut self) {
+        self.spend(self.stamina);
+        self.stance = Stance::Broken {
+            t: GUARD_BREAK_TIME,
+        };
+        self.swing = Swing::Ready;
+        self.held = None;
+        self.queued = None;
+        self.combo = 1;
+        self.combo_window = 0.0;
+    }
+
     /// How far through the whole swing (windup then recovery) the weapon is,
     /// 0 to 1, or `None` when at rest. For animating the held weapon.
     #[cfg(test)]
     pub fn swing_progress(&self) -> Option<f32> {
-        let total = self.weapon.windup + self.weapon.recover;
+        let (windup, recover) = self.swing_times();
+        let total = windup + recover;
         match self.swing {
             Swing::Ready => None,
             Swing::WindingUp { t } => Some((t / total).clamp(0.0, 1.0)),
-            Swing::Recovering { t } => Some(((self.weapon.windup + t) / total).clamp(0.0, 1.0)),
+            Swing::Recovering { t } => Some(((windup + t) / total).clamp(0.0, 1.0)),
         }
+    }
+}
+
+// How the kit runs, tick by tick. Called from [`Combat::tick`] in this order:
+// stamina, then the stance (dodge and guard), then the swing.
+impl Fighter {
+    /// Sprinting drains stamina; once rested it comes back, slower while
+    /// guarding.
+    fn tick_stamina(&mut self, sprint: bool, dt: f32) {
+        self.sprinting = sprint && self.stamina > 0.0;
+        if self.sprinting {
+            self.spend(SPRINT_COST * dt);
+        } else {
+            self.rested += dt;
+        }
+        if self.rested >= STAMINA_DELAY {
+            let rate = match self.stance {
+                Stance::Guarding { .. } => STAMINA_REGEN * 0.5,
+                _ => STAMINA_REGEN,
+            };
+            self.stamina = (self.stamina + rate * dt).min(self.max_stamina);
+        }
+    }
+
+    /// The stance's clocks, then a dodge if one is asked for and allowed,
+    /// then the guard going up or down. A dodge carries `player_pos` along
+    /// with it, stopping at walls.
+    fn tick_stance(
+        &mut self,
+        grid: &impl TileGrid,
+        player_pos: &mut Vec2,
+        forward: Vec2,
+        controls: Controls,
+        dt: f32,
+        events: &mut Vec<Event>,
+    ) {
+        self.dodge_cooldown = (self.dodge_cooldown - dt).max(0.0);
+        if let Some((_, t)) = &mut self.recoil {
+            *t += dt;
+            if *t >= RECOIL_TIME {
+                self.recoil = None;
+            }
+        }
+        match &mut self.stance {
+            Stance::Broken { t } => {
+                *t -= dt;
+                if *t <= 0.0 {
+                    self.stance = Stance::Open;
+                }
+            }
+            Stance::Guarding { t } => *t += dt,
+            Stance::Open | Stance::Dodging { .. } => {}
+        }
+
+        if controls.dodge {
+            self.try_dodge(controls.move_dir, forward, events);
+        }
+        if let Stance::Dodging { t, dir } = self.stance {
+            let left = (DODGE_TIME - t).max(0.0);
+            let step = dir * (DODGE_DISTANCE / DODGE_TIME) * dt.min(left);
+            let before = *player_pos;
+            *player_pos = collision::move_circle(grid, *player_pos, step, player::RADIUS);
+            self.dashed = *player_pos - before;
+            let t = t + dt;
+            if t >= DODGE_TIME - 1e-4 {
+                self.stance = Stance::Open;
+                self.dodge_cooldown = DODGE_COOLDOWN;
+            } else {
+                self.stance = Stance::Dodging { t, dir };
+            }
+        }
+
+        let can_guard = self.is_melee() && !matches!(self.swing, Swing::WindingUp { .. });
+        match self.stance {
+            Stance::Open if controls.guard && can_guard => {
+                self.stance = Stance::Guarding { t: 0.0 };
+                // Raising the guard lets go of a heavy being charged.
+                self.held = None;
+            }
+            Stance::Guarding { .. } if !controls.guard || !self.is_melee() => {
+                self.stance = Stance::Open;
+            }
+            _ => {}
+        }
+        let up = matches!(self.stance, Stance::Guarding { .. });
+        let ease = dt / GUARD_EASE;
+        self.guard_ease = if up {
+            (self.guard_ease + ease).min(1.0)
+        } else {
+            (self.guard_ease - ease).max(0.0)
+        };
+    }
+
+    /// Starts a dodge along `move_dir` (straight back from `forward` if
+    /// that is zero), if one is allowed now and there is the stamina.
+    fn try_dodge(&mut self, move_dir: Vec2, forward: Vec2, events: &mut Vec<Event>) {
+        let free = matches!(self.stance, Stance::Open | Stance::Guarding { .. })
+            && self.dodge_cooldown <= 0.0
+            && !matches!(self.swing, Swing::WindingUp { .. });
+        if !free {
+            return;
+        }
+        if self.stamina < DODGE_COST {
+            events.push(Event::OutOfStamina);
+            return;
+        }
+        self.spend(DODGE_COST);
+        let back = -forward.try_normalize().unwrap_or(Vec2::NEG_Y);
+        let dir = move_dir.try_normalize().unwrap_or(back);
+        self.stance = Stance::Dodging { t: 0.0, dir };
+        // It drops a charge and cuts a recovery short.
+        self.held = None;
+        if matches!(self.swing, Swing::Recovering { .. }) {
+            self.swing = Swing::Ready;
+            self.combo = 1;
+            self.combo_window = 0.0;
+        }
+        events.push(Event::DodgeStarted);
+    }
+
+    /// A swing's recovery is over: after a light swing early in the chain,
+    /// the window for the next step opens; after anything else the chain
+    /// starts again.
+    fn swing_done(&mut self) {
+        match self.stroke {
+            Stroke::Light { step } if step < 3 && self.is_melee() => {
+                self.combo = step + 1;
+                self.combo_window = CHAIN_WINDOW;
+            }
+            _ => {
+                self.combo = 1;
+                self.combo_window = 0.0;
+            }
+        }
+    }
+
+    /// Starts a swing of `stroke`. Swinging drops the guard.
+    fn begin(&mut self, stroke: Stroke, events: &mut Vec<Event>) {
+        if matches!(self.stance, Stance::Guarding { .. }) {
+            self.stance = Stance::Open;
+        }
+        self.swing = Swing::WindingUp { t: 0.0 };
+        self.stroke = stroke;
+        self.combo_window = 0.0;
+        self.queued = None;
+        self.held = None;
+        events.push(Event::SwingStarted);
+        match stroke {
+            Stroke::Finisher => events.push(Event::Finisher),
+            Stroke::Heavy { charge } => events.push(Event::HeavySwing { charge }),
+            Stroke::Light { .. } => {}
+        }
+    }
+
+    /// Starts the next light swing of the chain: the step after the last
+    /// while its window is open, else the first. The third step is the
+    /// finisher when there is the stamina for it.
+    fn swing_light(&mut self, events: &mut Vec<Event>) {
+        let step = if self.combo_window > 0.0 {
+            self.combo.clamp(1, 3)
+        } else {
+            1
+        };
+        let stroke = if step == 3 && self.stamina >= FINISHER_COST {
+            self.spend(FINISHER_COST);
+            Stroke::Finisher
+        } else {
+            Stroke::Light { step }
+        };
+        self.begin(stroke, events);
+    }
+
+    /// Looses the heavy that was held for `held` seconds, or a light swing
+    /// if there is not the stamina for it.
+    fn loose_heavy(&mut self, held: f32, events: &mut Vec<Event>) {
+        if self.stamina < HEAVY_COST {
+            events.push(Event::OutOfStamina);
+            self.combo_window = 0.0;
+            self.swing_light(events);
+            return;
+        }
+        self.spend(HEAVY_COST);
+        let charge = ((held - CHARGE_START) / (CHARGE_FULL - CHARGE_START)).clamp(0.0, 1.0);
+        self.begin(Stroke::Heavy { charge }, events);
+    }
+
+    /// The attack button with a melee weapon. A press at rest waits on its
+    /// release: let go before [`CHARGE_START`] it is a light swing, held past
+    /// it a heavy charges, loosed on release or at [`CHARGE_FULL`]. A press
+    /// while the chain's window is open, or from a raised guard (which it
+    /// drops), swings at once. A press during a swing or a dodge is kept
+    /// for [`PRESS_BUFFER`] and starts the next swing the moment it can.
+    fn melee_input(&mut self, controls: Controls, dt: f32, events: &mut Vec<Event>) {
+        match self.stance {
+            Stance::Broken { .. } => {
+                self.held = None;
+                self.queued = None;
+                return;
+            }
+            Stance::Dodging { .. } => {
+                self.held = None;
+                if controls.attack_pressed {
+                    self.queued = Some(0.0);
+                } else if let Some(age) = &mut self.queued {
+                    *age += dt;
+                }
+                return;
+            }
+            Stance::Open | Stance::Guarding { .. } => {}
+        }
+        if let Some(age) = &mut self.queued {
+            *age += dt;
+        }
+        if let Some(held) = &mut self.held {
+            *held += dt;
+        }
+        if self.swing == Swing::Ready && self.combo_window > 0.0 {
+            self.combo_window -= dt;
+            if self.combo_window <= 0.0 {
+                self.combo_window = 0.0;
+                self.combo = 1;
+            }
+        }
+
+        if controls.attack_pressed && self.held.is_none() {
+            let from_guard = matches!(self.stance, Stance::Guarding { .. });
+            if from_guard {
+                self.stance = Stance::Open;
+            }
+            if self.swing != Swing::Ready {
+                self.queued = Some(0.0);
+            } else if from_guard || self.combo_window > 0.0 {
+                self.swing_light(events);
+                return;
+            } else {
+                self.held = Some(0.0);
+            }
+        }
+
+        if self.swing == Swing::Ready
+            && let Some(age) = self.queued.take()
+            && age <= PRESS_BUFFER + 1e-4
+        {
+            self.swing_light(events);
+            return;
+        }
+
+        if let Some(held) = self.held {
+            if !controls.attack_held {
+                if held < CHARGE_START {
+                    self.swing_light(events);
+                } else {
+                    self.loose_heavy(held, events);
+                }
+            } else if held >= CHARGE_FULL - 1e-4 {
+                self.loose_heavy(held, events);
+            }
+        }
+    }
+
+    /// The attack button with a bow, staff or wand: held (or pressed), it
+    /// draws or casts whenever the weapon is ready, as long as the mana
+    /// lasts.
+    fn shooting_input(&mut self, controls: Controls, events: &mut Vec<Event>) {
+        self.held = None;
+        self.queued = None;
+        let wants = controls.attack_held || controls.attack_pressed;
+        if !wants || self.swing != Swing::Ready || self.stance != Stance::Open {
+            return;
+        }
+        let weapon = self.weapon;
+        if weapon.attack == Attack::Magic && self.mana < weapon.mana_cost {
+            // A dry cast: nothing happens, and it costs the recovery.
+            self.swing = Swing::Recovering { t: 0.0 };
+            events.push(Event::OutOfMana);
+            return;
+        }
+        if weapon.attack == Attack::Magic {
+            self.mana -= weapon.mana_cost;
+        }
+        self.stroke = Stroke::Light { step: 1 };
+        self.swing = Swing::WindingUp { t: 0.0 };
+        events.push(Event::SwingStarted);
     }
 }
 
 /// Something that happened this tick, for sound, screen effects and the HUD.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Event {
+    /// The player began an attack: a swing, a draw or a cast. A finisher or
+    /// a heavy says so straight after.
     SwingStarted,
-    /// The swing landed on at least one enemy.
+    /// The swing landed on at least one enemy, dealing `damage` to each.
     SwingHit {
         damage: f32,
+        stroke: Stroke,
     },
     /// The swing landed on nothing.
     SwingMissed,
@@ -704,6 +1342,28 @@ pub enum Event {
         damage: f32,
     },
     PlayerDied,
+    /// The chain's finisher began (straight after its [`Event::SwingStarted`]).
+    Finisher,
+    /// A heavy swing was loosed, `charge` 0 to 1 (straight after its
+    /// [`Event::SwingStarted`]).
+    HeavySwing {
+        charge: f32,
+    },
+    /// The player began a dodge.
+    DodgeStarted,
+    /// A blow passed through the player early in a dodge.
+    Evaded,
+    /// A blow was taken on the guard; `damage` of it got through.
+    Blocked {
+        damage: f32,
+    },
+    /// A blow was parried: it did nothing, and left its attacker open.
+    Parried,
+    /// The guard gave way under a blow there was no stamina left to hold;
+    /// the blow's [`Event::PlayerHit`] follows.
+    GuardBroken,
+    /// Too winded to dodge or to loose a heavy.
+    OutOfStamina,
     /// An arrow was loosed or a bolt cast.
     ShotFired {
         kind: ShotKind,
@@ -834,9 +1494,7 @@ pub struct Blow {
 }
 
 /// How a blow that reached the player turned out (see [`Fighter::receive`]).
-/// A stand-in: until the player can guard, every blow is a [`Outcome::Hit`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[allow(dead_code)]
 pub enum Outcome {
     /// It landed in full.
     Hit,
@@ -986,17 +1644,19 @@ impl Combat {
     /// One simulation tick.
     ///
     /// `player_pos` is where the player's own movement has put them this
-    /// tick; it may be nudged so they do not stand inside an enemy or a
-    /// chest. `attack` is whether the attack button is down.
+    /// tick; a dodge carries them further (see [`Fighter::dashed`]), and
+    /// they may be nudged so they do not stand inside an enemy or a chest.
+    /// `controls` is what the player asks of their kit.
     pub fn tick(
         &mut self,
         grid: &impl TileGrid,
         player_pos: &mut Vec2,
         player_forward: Vec2,
-        attack: bool,
+        controls: Controls,
         dt: f32,
         events: &mut Vec<Event>,
     ) {
+        self.fighter.dashed = Vec2::ZERO;
         if !dt.is_finite() || dt <= 0.0 || !player_pos.is_finite() {
             return;
         }
@@ -1029,8 +1689,11 @@ impl Combat {
         }
 
         self.fighter.mana = (self.fighter.mana + MANA_REGEN * dt).min(self.fighter.max_mana);
+        self.fighter.tick_stamina(controls.sprint, dt);
+        self.fighter
+            .tick_stance(grid, player_pos, player_forward, controls, dt, events);
         self.push_player_out(grid, player_pos);
-        self.tick_swing(grid, *player_pos, player_forward, attack, dt, events);
+        self.tick_swing(grid, *player_pos, player_forward, controls, dt, events);
         self.tick_shots(grid, dt, events);
 
         let origin = tile_of(*player_pos);
@@ -1044,6 +1707,9 @@ impl Combat {
         if self.fighter.is_dead() {
             self.fighter.health = 0.0;
             self.fighter.swing = Swing::Ready;
+            self.fighter.stance = Stance::Open;
+            self.fighter.held = None;
+            self.fighter.queued = None;
             events.push(Event::PlayerDied);
         }
     }
@@ -1074,35 +1740,23 @@ impl Combat {
         }
     }
 
+    /// The weapon's own clock, then what the attack button asks of it.
     fn tick_swing(
         &mut self,
         grid: &impl TileGrid,
         player_pos: Vec2,
         forward: Vec2,
-        attack: bool,
+        controls: Controls,
         dt: f32,
         events: &mut Vec<Event>,
     ) {
         let weapon = self.fighter.weapon;
+        let (windup, recover) = self.fighter.swing_times();
         match self.fighter.swing {
-            Swing::Ready => {
-                if attack {
-                    if weapon.attack == Attack::Magic && self.fighter.mana < weapon.mana_cost {
-                        // A dry cast: nothing happens, and it costs the recovery.
-                        self.fighter.swing = Swing::Recovering { t: 0.0 };
-                        events.push(Event::OutOfMana);
-                    } else {
-                        if weapon.attack == Attack::Magic {
-                            self.fighter.mana -= weapon.mana_cost;
-                        }
-                        self.fighter.swing = Swing::WindingUp { t: 0.0 };
-                        events.push(Event::SwingStarted);
-                    }
-                }
-            }
+            Swing::Ready => {}
             Swing::WindingUp { t } => {
                 let t = t + dt;
-                if t >= weapon.windup {
+                if t >= windup {
                     match weapon.attack {
                         Attack::Melee => self.land_swing(grid, player_pos, forward, events),
                         Attack::Ranged => {
@@ -1119,17 +1773,24 @@ impl Combat {
             }
             Swing::Recovering { t } => {
                 let t = t + dt;
-                self.fighter.swing = if t >= weapon.recover {
-                    Swing::Ready
+                if t >= recover {
+                    self.fighter.swing = Swing::Ready;
+                    self.fighter.swing_done();
                 } else {
-                    Swing::Recovering { t }
-                };
+                    self.fighter.swing = Swing::Recovering { t };
+                }
             }
+        }
+        if self.fighter.is_melee() {
+            self.fighter.melee_input(controls, dt, events);
+        } else {
+            self.fighter.shooting_input(controls, events);
         }
     }
 
     /// The moment the player's swing connects: every enemy inside the arc
-    /// and reach, and in plain sight, takes the weapon's damage.
+    /// and reach, and in plain sight, takes a blow of the weapon's damage,
+    /// knockback and impact, each scaled by the stroke (see [`Stroke`]).
     fn land_swing(
         &mut self,
         grid: &impl TileGrid,
@@ -1138,8 +1799,16 @@ impl Combat {
         events: &mut Vec<Event>,
     ) {
         let weapon = self.fighter.weapon;
+        let stroke = self.fighter.stroke;
         let forward = forward.try_normalize().unwrap_or(Vec2::NEG_Y);
-        let cos_arc = weapon.half_arc.cos();
+        let cos_arc = (weapon.half_arc + stroke.extra_arc())
+            .min(std::f32::consts::PI)
+            .cos();
+        let (damage, knockback, impact) = (
+            weapon.damage * stroke.damage(),
+            weapon.knockback * stroke.knockback(),
+            weapon.impact * stroke.impact(),
+        );
         let mut hit_any = false;
         for e in self.enemies.iter_mut().filter(|e| e.is_alive()) {
             let offset = e.pos - player_pos;
@@ -1161,17 +1830,15 @@ impl Combat {
             }
             hit_any = true;
             let blow = Blow {
-                damage: weapon.damage,
+                damage,
                 dir: toward,
-                knockback: weapon.knockback,
-                impact: weapon.impact,
+                knockback,
+                impact,
             };
             strike(grid, e, blow, events);
         }
         events.push(if hit_any {
-            Event::SwingHit {
-                damage: weapon.damage,
-            }
+            Event::SwingHit { damage, stroke }
         } else {
             Event::SwingMissed
         });
@@ -1548,7 +2215,9 @@ mod tests {
     }
 
     /// Runs `seconds` of combat with the player standing at `player`, facing
-    /// `forward`, and returns every event.
+    /// `forward`, and returns every event. With `attack`, the player clicks
+    /// attack every tick, so they swing again whenever the weapon is ready
+    /// (light swings, chained) and draw or cast again as soon as they can.
     fn run(
         c: &mut Combat,
         grid: &AsciiGrid,
@@ -1559,7 +2228,14 @@ mod tests {
     ) -> Vec<Event> {
         let mut events = Vec::new();
         for _ in 0..(seconds / DT).round() as u32 {
-            c.tick(grid, player, forward, attack, DT, &mut events);
+            c.tick(
+                grid,
+                player,
+                forward,
+                Controls::tap(attack),
+                DT,
+                &mut events,
+            );
             for e in c.enemies.iter().filter(|e| e.is_alive()) {
                 assert!(
                     !collision::overlaps_wall(grid, e.pos, e.stats.radius),
@@ -1708,7 +2384,7 @@ mod tests {
         let mut swings = 0;
         for _ in 0..600 {
             let before = events.len();
-            c.tick(&g, &mut player, NORTH, true, DT, &mut events);
+            c.tick(&g, &mut player, NORTH, Controls::tap(true), DT, &mut events);
             swings += count(&events[before..], |e| matches!(e, Event::SwingHit { .. }));
             if c.alive() == 0 {
                 break;
@@ -1766,14 +2442,16 @@ mod tests {
     }
 
     #[test]
-    fn holding_attack_swings_at_the_weapon_s_pace() {
+    fn pressing_whenever_ready_swings_at_the_weapon_s_pace() {
         let g = open_room();
         let mut c = Combat::new();
         let mut player = Vec2::new(5.5, 3.5);
         let events = run(&mut c, &g, &mut player, NORTH, true, 4.5);
         let started = count(&events, |e| matches!(e, Event::SwingStarted));
-        let cycle = SWORD.windup + SWORD.recover;
-        let expected = 4.5 / cycle;
+        // Chains of two lights and a finisher, back to back.
+        let (fw, fr) = Stroke::Finisher.pace();
+        let chain = 2.0 * (SWORD.windup + SWORD.recover) + fw * SWORD.windup + fr * SWORD.recover;
+        let expected = 4.5 / (chain / 3.0);
         assert!(
             (started as f32 - expected).abs() <= 1.5,
             "{started} swings in 4.5 s, expected about {expected}"
@@ -2017,7 +2695,14 @@ mod tests {
         c.fighter.max_health = 1.0e9;
         let mut events = Vec::new();
         for _ in 0..(40.0 / DT) as u32 {
-            c.tick(&floor, &mut player, NORTH, true, DT, &mut events);
+            c.tick(
+                &floor,
+                &mut player,
+                NORTH,
+                Controls::tap(true),
+                DT,
+                &mut events,
+            );
             assert!(player.is_finite());
             for e in &c.enemies {
                 assert!(e.pos.is_finite());
@@ -2036,14 +2721,42 @@ mod tests {
         let before = c.clone();
         let mut events = Vec::new();
         let mut player = Vec2::new(5.5, 3.5);
-        c.tick(&g, &mut player, NORTH, true, 0.0, &mut events);
-        c.tick(&g, &mut player, NORTH, true, f32::NAN, &mut events);
+        c.tick(
+            &g,
+            &mut player,
+            NORTH,
+            Controls::tap(true),
+            0.0,
+            &mut events,
+        );
+        c.tick(
+            &g,
+            &mut player,
+            NORTH,
+            Controls::tap(true),
+            f32::NAN,
+            &mut events,
+        );
         let mut nowhere = Vec2::new(f32::NAN, 1.0);
-        c.tick(&g, &mut nowhere, NORTH, true, DT, &mut events);
+        c.tick(
+            &g,
+            &mut nowhere,
+            NORTH,
+            Controls::tap(true),
+            DT,
+            &mut events,
+        );
         assert_eq!(c, before);
         assert!(events.is_empty());
         // A zero facing still swings, straight north.
-        c.tick(&g, &mut player, Vec2::ZERO, true, DT, &mut events);
+        c.tick(
+            &g,
+            &mut player,
+            Vec2::ZERO,
+            Controls::tap(true),
+            DT,
+            &mut events,
+        );
         assert!(events.contains(&Event::SwingStarted));
     }
 

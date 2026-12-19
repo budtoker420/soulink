@@ -1,4 +1,4 @@
-//! The heads-up display: slim health and mana bars in a dark worked-metal
+//! The heads-up display: slim health, stamina and mana bars in a dark worked-metal
 //! frame at the bottom left with the held weapon beside them, the belt's
 //! six potion wells at the bottom centre, the floor's depth in the top
 //! right, the arrival banner and prompts, and a matching bar for the enemy
@@ -24,7 +24,8 @@ use crate::{
 };
 
 // The palette (docs/ART.md 2.3): dark iron, tarnished bronze, bone text,
-// blood for health and a cold blue for mana. No pure black or white.
+// blood for health, dull ochre for stamina and a cold blue for mana. No pure
+// black or white.
 
 /// Bone, for text.
 pub const TEXT: Color = Color::rgb8(194, 181, 146);
@@ -75,6 +76,15 @@ pub const MANA: BarColors = BarColors {
     lit: Color::rgb8(86, 122, 166),
     shade: Color::rgb8(34, 54, 88),
     track: Color::rgb8(15, 18, 25),
+};
+
+/// Dull ochre, like old brass gone brown: earthy, and apart from both the
+/// blood of health and the blue of mana.
+pub const STAMINA: BarColors = BarColors {
+    fill: Color::rgb8(140, 112, 50),
+    lit: Color::rgb8(176, 146, 80),
+    shade: Color::rgb8(92, 72, 30),
+    track: Color::rgb8(24, 20, 13),
 };
 
 /// One bar in a frame: its height at the design size, how full it is (0 to
@@ -226,8 +236,10 @@ pub(crate) fn label_w(text: &str, k: u32) -> f32 {
     text_size_spaced(k, LABEL_SPACING * k, text).0 as f32
 }
 
-/// Width of the health and mana bars, at the design size.
+/// Width of the health, stamina and mana bars, at the design size.
 const VITALS_BAR_W: f32 = 200.0;
+/// Heights of the health, stamina and mana bars, at the design size.
+const VITALS_BAR_H: [f32; 3] = [8.0, 4.0, 4.0];
 
 /// Where the vitals go on a `w` x `h` screen.
 pub(crate) struct VitalsLayout {
@@ -245,7 +257,8 @@ impl VitalsLayout {
         let bottom = h as f32 - MARGIN * k;
         let size = 34.0 * k;
         let well = Rect::new(MARGIN * k, bottom - size, size, size);
-        let frame_h = (8.0 + 4.0 + BETWEEN + 2.0 * BORDER) * k;
+        let bars: f32 = VITALS_BAR_H.iter().sum();
+        let frame_h = (bars + BETWEEN * (VITALS_BAR_H.len() - 1) as f32 + 2.0 * BORDER) * k;
         let bars = Rect::new(
             well.right() + 8.0 * k,
             bottom - frame_h - 4.0 * k,
@@ -280,9 +293,43 @@ impl VitalsLayout {
     }
 }
 
-/// Health and mana bottom left, with the main-hand weapon in a small framed
-/// well beside them.
-pub fn draw_vitals(ui: &mut Ui, fighter: &Fighter, fizzle: bool, weapon: Option<&Item>) {
+/// Which of the vitals' bars flash an alarm.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Alarms {
+    /// A cast just fizzled for want of mana.
+    pub fizzle: bool,
+    /// A dodge or a heavy was just refused for want of stamina.
+    pub winded: bool,
+}
+
+/// The vitals' bars, top to bottom: health, stamina, mana.
+pub fn vitals_bars(fighter: &Fighter, alarms: Alarms) -> [Bar; 3] {
+    let [health_h, stamina_h, mana_h] = VITALS_BAR_H;
+    [
+        Bar {
+            height: health_h,
+            fill: ratio(fighter.health, fighter.max_health),
+            colors: HEALTH,
+            alarm: false,
+        },
+        Bar {
+            height: stamina_h,
+            fill: ratio(fighter.stamina, fighter.max_stamina),
+            colors: STAMINA,
+            alarm: alarms.winded,
+        },
+        Bar {
+            height: mana_h,
+            fill: ratio(fighter.mana, fighter.max_mana),
+            colors: MANA,
+            alarm: alarms.fizzle,
+        },
+    ]
+}
+
+/// Health, stamina and mana bottom left, with the main-hand weapon in a
+/// small framed well beside them.
+pub fn draw_vitals(ui: &mut Ui, fighter: &Fighter, alarms: Alarms, weapon: Option<&Item>) {
     let s = scale(ui);
     let k = s as f32;
     let layout = VitalsLayout::new(ui.width(), ui.height());
@@ -327,22 +374,7 @@ pub fn draw_vitals(ui: &mut Ui, fighter: &Fighter, fizzle: bool, weapon: Option<
     }
 
     // The bars, bottom-aligned with the well.
-    let health = ratio(fighter.health, fighter.max_health);
-    let mana = ratio(fighter.mana, fighter.max_mana);
-    let bars = [
-        Bar {
-            height: 8.0,
-            fill: health,
-            colors: HEALTH,
-            alarm: false,
-        },
-        Bar {
-            height: 4.0,
-            fill: mana,
-            colors: MANA,
-            alarm: fizzle,
-        },
-    ];
+    let bars = vitals_bars(fighter, alarms);
     let (bx, by) = (layout.bars.x, layout.bars.y);
     let (outer, _) = framed_bars(ui, bx, by, VITALS_BAR_W, &bars, k);
 
@@ -791,7 +823,7 @@ mod tests {
         };
         for (w, h) in [(1280, 720), (1920, 1080), (2560, 1440), (800, 600)] {
             let mut ui = Ui::new(w, h);
-            draw_vitals(&mut ui, &fighter, false, None);
+            draw_vitals(&mut ui, &fighter, Alarms::default(), None);
             draw_floor_label(&mut ui, "Layer 1  Floor 1/5");
             assert!(!ui.is_empty());
         }
@@ -881,20 +913,7 @@ mod tests {
         // The bars' frame is where framed_bars puts it.
         let layout = VitalsLayout::new(1280, 720);
         let mut ui = Ui::new(1280, 720);
-        let bars = [
-            Bar {
-                height: 8.0,
-                fill: 1.0,
-                colors: HEALTH,
-                alarm: false,
-            },
-            Bar {
-                height: 4.0,
-                fill: 1.0,
-                colors: MANA,
-                alarm: false,
-            },
-        ];
+        let bars = vitals_bars(&Fighter::default(), Alarms::default());
         let (outer, _) = framed_bars(
             &mut ui,
             layout.bars.x,
@@ -904,6 +923,53 @@ mod tests {
             1.0,
         );
         assert_eq!(outer, layout.bars);
+    }
+
+    #[test]
+    fn the_stamina_bar_shows_stamina_and_flashes_when_winded() {
+        let fighter = Fighter {
+            stamina: 25.0,
+            ..Fighter::default()
+        };
+        let bars = vitals_bars(&fighter, Alarms::default());
+        assert_eq!(bars.len(), 3);
+        assert_eq!(bars[1].colors, STAMINA);
+        assert_eq!(bars[1].fill, 0.25);
+        assert!(bars.iter().all(|b| !b.alarm));
+        // Each alarm marks only its own bar.
+        let winded = vitals_bars(
+            &fighter,
+            Alarms {
+                winded: true,
+                fizzle: false,
+            },
+        );
+        assert!(winded[1].alarm && !winded[0].alarm && !winded[2].alarm);
+        let dry = vitals_bars(
+            &fighter,
+            Alarms {
+                winded: false,
+                fizzle: true,
+            },
+        );
+        assert!(dry[2].alarm && !dry[1].alarm);
+        // A flash recolours the groove; it draws nothing extra.
+        let quads = |alarms| {
+            let mut ui = Ui::new(1280, 720);
+            draw_vitals(&mut ui, &fighter, alarms, None);
+            ui.quad_count()
+        };
+        let winded = Alarms {
+            winded: true,
+            fizzle: false,
+        };
+        assert_eq!(quads(Alarms::default()), quads(winded));
+        // Empty, the bar is a bare track.
+        let spent = Fighter {
+            stamina: 0.0,
+            ..Fighter::default()
+        };
+        assert_eq!(vitals_bars(&spent, Alarms::default())[1].fill, 0.0);
     }
 
     #[test]

@@ -19,8 +19,9 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
   --map                 print the floor as text and exit
   --reveal              start with every secret door already found
   --class <name>        play as barbarian (default), ranger or mage
-  --attack <seconds>    with --screenshot: hold the attack button for this long
-                        first, to picture a swing or a shot in flight
+  --attack <seconds>    with --screenshot: attack again and again for this long
+                        first (light swings, or shots), to picture a swing or
+                        a shot in flight
   --inventory           with --screenshot: picture the inventory screen open
   --loot                slay every enemy and open every chest on the floor
                         first, so all their loot lies about to be seen

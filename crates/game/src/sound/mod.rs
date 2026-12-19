@@ -26,7 +26,7 @@ use engine::{
 pub use library::SoundId;
 
 use crate::{
-    combat::{Chest, EnemyKind, Event, ShotKind},
+    combat::{Chest, EnemyKind, Event, ShotKind, Stroke},
     items::WeaponKind,
     rng::Rng,
     world::Used,
@@ -198,6 +198,22 @@ fn hit_of(kind: EnemyKind) -> SoundId {
 /// Blows heard in one go at most: a burst among a pack stays readable.
 const MAX_BLOWS: usize = 3;
 
+/// The whoosh of a swing starting: light or heavy by the weapon, and a
+/// finisher or a heavy (`big`) as heavy as the weapon allows.
+fn swing_cue(hand: Hand, big: bool) -> Cue {
+    match (hand, big) {
+        (Hand::Fists, false) => Cue::new(SoundId::SwingLight).gain(0.55).rate(1.25),
+        (Hand::Fists, true) => Cue::new(SoundId::SwingHeavy).gain(0.6).rate(1.3),
+        (Hand::Light, false) => Cue::new(SoundId::SwingLight),
+        (Hand::Light, true) => Cue::new(SoundId::SwingHeavy).rate(1.12),
+        (Hand::Heavy, false) => Cue::new(SoundId::SwingHeavy),
+        (Hand::Heavy, true) => Cue::new(SoundId::SwingHeavy).gain(1.15).rate(0.85),
+        (Hand::Bow, _) => Cue::new(SoundId::BowDraw),
+        (Hand::Staff, _) => Cue::new(SoundId::Cast),
+        (Hand::Wand, _) => Cue::new(SoundId::Cast).gain(0.6).rate(1.8),
+    }
+}
+
 /// The sounds one tick's combat events make, holding `hand`.
 pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
     let mut out = Vec::new();
@@ -210,23 +226,28 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
             out.push(Cue::new(hit_of(kind)).at(pos).gain(g).rate(rate));
         }
     };
-    for event in events {
+    for (i, event) in events.iter().enumerate() {
         match *event {
-            Event::SwingStarted => out.push(match hand {
-                Hand::Fists => Cue::new(SoundId::SwingLight).gain(0.55).rate(1.25),
-                Hand::Light => Cue::new(SoundId::SwingLight),
-                Hand::Heavy => Cue::new(SoundId::SwingHeavy),
-                Hand::Bow => Cue::new(SoundId::BowDraw),
-                Hand::Staff => Cue::new(SoundId::Cast),
-                Hand::Wand => Cue::new(SoundId::Cast).gain(0.6).rate(1.8),
-            }),
+            Event::SwingStarted => {
+                // A finisher or a heavy says so straight after.
+                let big = matches!(
+                    events.get(i + 1),
+                    Some(Event::Finisher | Event::HeavySwing { .. })
+                );
+                out.push(swing_cue(hand, big));
+            }
+            Event::Finisher | Event::HeavySwing { .. } | Event::Evaded => {}
             Event::Struck { kind, pos } => struck.push((kind, pos)),
-            Event::SwingHit { .. } => {
+            Event::SwingHit { stroke, .. } => {
                 let first = struck.first().map(|s| s.1);
-                let (gain, rate, weight) = match hand {
-                    Hand::Fists => (0.5, 1.15, 0.3),
-                    Hand::Heavy => (1.0, 0.88, 1.0),
-                    _ => (1.0, 1.0, 0.55),
+                let big = !matches!(stroke, Stroke::Light { .. });
+                let (gain, rate, weight) = match (hand, big) {
+                    (Hand::Fists, false) => (0.5, 1.15, 0.3),
+                    (Hand::Fists, true) => (0.65, 1.05, 0.6),
+                    (Hand::Heavy, false) => (1.0, 0.88, 1.0),
+                    (Hand::Heavy, true) => (1.0, 0.8, 1.0),
+                    (_, false) => (1.0, 1.0, 0.55),
+                    (_, true) => (1.0, 0.9, 0.95),
                 };
                 blows(&mut struck, &mut out, gain, rate);
                 let thump = Cue::new(SoundId::Thump).gain(weight);
@@ -318,6 +339,15 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
             Event::PlayerDied => out.push(Cue::new(SoundId::PlayerDeath)),
             Event::OutOfMana => out.push(Cue::new(SoundId::Fizzle)),
             Event::EnemyBlow { .. } | Event::EnemyStaggered { .. } => {}
+            // The body thrown through the air: the follow-through, lower.
+            Event::DodgeStarted => out.push(Cue::new(SoundId::Miss).gain(0.85).rate(0.8)),
+            Event::Blocked { damage } => {
+                let heft = (damage / 10.0).clamp(0.0, 1.0);
+                out.push(Cue::new(SoundId::Block).gain(0.8 + 0.2 * heft));
+            }
+            Event::Parried => out.push(Cue::new(SoundId::Parry)),
+            Event::GuardBroken => out.push(Cue::new(SoundId::GuardBreak)),
+            Event::OutOfStamina => out.push(Cue::new(SoundId::Deny).gain(0.6).rate(0.85)),
         }
     }
     // Anything struck with nothing after it to say how: a plain blow.
@@ -609,7 +639,8 @@ pub fn audition(dir: &Path) -> std::io::Result<Vec<String>> {
 /// A few seconds of a fight, mixed offline exactly as the game would mix
 /// it: the player walks in, a skeleton across the room notices them and is
 /// cut down; a ghoul to the left lunges, lands a blow and dies; a brute
-/// takes a great axe; an arrow and a bolt to finish.
+/// takes a great axe; an arrow and a bolt; then a dodge, a block, a parry,
+/// a heavy, and the guard beaten down.
 pub fn scene(bank: &Bank) -> Vec<f32> {
     let me = Listener {
         pos: Vec2::new(0.0, 0.0),
@@ -633,7 +664,10 @@ pub fn scene(bank: &Bank) -> Vec<f32> {
                         kind: EnemyKind::Skeleton,
                         pos: ahead,
                     },
-                    Event::SwingHit { damage: 14.0 },
+                    Event::SwingHit {
+                        damage: 14.0,
+                        stroke: Stroke::Light { step: 1 },
+                    },
                 ],
                 Hand::Light,
             ),
@@ -653,7 +687,10 @@ pub fn scene(bank: &Bank) -> Vec<f32> {
                         pos: ahead,
                         loot_seed: 0,
                     },
-                    Event::SwingHit { damage: 14.0 },
+                    Event::SwingHit {
+                        damage: 14.0,
+                        stroke: Stroke::Light { step: 1 },
+                    },
                 ],
                 Hand::Light,
             ),
@@ -681,7 +718,10 @@ pub fn scene(bank: &Bank) -> Vec<f32> {
                         pos: left,
                         loot_seed: 0,
                     },
-                    Event::SwingHit { damage: 14.0 },
+                    Event::SwingHit {
+                        damage: 14.0,
+                        stroke: Stroke::Light { step: 1 },
+                    },
                 ],
                 Hand::Light,
             ),
@@ -700,7 +740,10 @@ pub fn scene(bank: &Bank) -> Vec<f32> {
                         kind: EnemyKind::Brute,
                         pos: ahead * 1.5,
                     },
-                    Event::SwingHit { damage: 30.0 },
+                    Event::SwingHit {
+                        damage: 30.0,
+                        stroke: Stroke::Light { step: 1 },
+                    },
                 ],
                 Hand::Heavy,
             ),
@@ -723,7 +766,10 @@ pub fn scene(bank: &Bank) -> Vec<f32> {
                         pos: ahead * 1.5,
                         loot_seed: 0,
                     },
-                    Event::SwingHit { damage: 30.0 },
+                    Event::SwingHit {
+                        damage: 30.0,
+                        stroke: Stroke::Light { step: 1 },
+                    },
                 ],
                 Hand::Heavy,
             ),
@@ -768,11 +814,55 @@ pub fn scene(bank: &Bank) -> Vec<f32> {
                 Hand::Staff,
             ),
         ),
+        // The guard: a dodge, a block, a parry, a heavy, and the guard
+        // beaten down.
+        (14.0, cues_for(&[Event::DodgeStarted], Hand::Light)),
+        (14.6, vec![Cue::new(SoundId::TellSkeleton).at(ahead)]),
+        (
+            15.05,
+            cues_for(&[Event::Blocked { damage: 2.4 }], Hand::Light),
+        ),
+        (15.8, vec![Cue::new(SoundId::TellSkeleton).at(ahead)]),
+        (16.25, cues_for(&[Event::Parried], Hand::Light)),
+        (
+            16.7,
+            cues_for(
+                &[Event::SwingStarted, Event::HeavySwing { charge: 1.0 }],
+                Hand::Light,
+            ),
+        ),
+        (
+            16.85,
+            cues_for(
+                &[
+                    Event::Struck {
+                        kind: EnemyKind::Skeleton,
+                        pos: ahead,
+                    },
+                    Event::SwingHit {
+                        damage: 35.0,
+                        stroke: Stroke::Heavy { charge: 1.0 },
+                    },
+                ],
+                Hand::Light,
+            ),
+        ),
+        (
+            17.9,
+            vec![Cue::new(SoundId::TellHeavy).at(ahead * 1.5).rate(0.9)],
+        ),
+        (
+            18.6,
+            cues_for(
+                &[Event::GuardBroken, Event::PlayerHit { damage: 22.0 }],
+                Hand::Light,
+            ),
+        ),
     ];
     let mut mixer = Mixer::new(dsp::RATE);
     let mut dice = Rng::for_floor(1, 0, 0x5CE);
     let mut last: Vec<Option<usize>> = vec![None; SoundId::ALL.len()];
-    let total = 15.5;
+    let total = 20.0;
     let mut out = Vec::with_capacity(dsp::samples(total) * 2);
     let mut now = 0.0f32;
     let mut block = vec![0.0f32; 2 * 480];
@@ -878,6 +968,12 @@ mod tests {
         assert!(mean(SoundId::SwingHeavy).1 < mean(SoundId::SwingLight).1);
         // Metal rings longer than bone.
         assert!(mean(SoundId::HitArmour).2 > mean(SoundId::HitBone).2);
+        // A parry rings bright and long; a block is short and duller; a
+        // broken guard is the heaviest of the three.
+        assert!(mean(SoundId::Parry).1 > mean(SoundId::Block).1);
+        assert!(mean(SoundId::Parry).2 > mean(SoundId::Block).2);
+        assert!(mean(SoundId::GuardBreak).0 > mean(SoundId::Parry).0);
+        assert!(mean(SoundId::GuardBreak).1 < mean(SoundId::Parry).1);
         // The lord is the biggest thing in the dungeon.
         assert!(mean(SoundId::DeathLord).2 > mean(SoundId::DeathSkeleton).2);
         assert!(mean(SoundId::Footstep).2 < 0.3);
@@ -946,7 +1042,10 @@ mod tests {
             ids(&cues_for(
                 &[
                     Event::Struck { kind, pos: p },
-                    Event::SwingHit { damage: 9.0 },
+                    Event::SwingHit {
+                        damage: 9.0,
+                        stroke: Stroke::Light { step: 1 },
+                    },
                 ],
                 Hand::Light,
             ))
@@ -974,7 +1073,10 @@ mod tests {
                     kind: EnemyKind::Skeleton,
                     pos: p,
                 },
-                Event::SwingHit { damage: 9.0 },
+                Event::SwingHit {
+                    damage: 9.0,
+                    stroke: Stroke::Light { step: 1 },
+                },
             ],
             Hand::Heavy,
         );
@@ -1096,6 +1198,42 @@ mod tests {
             ids(&cues_for(&[Event::PlayerDied], Hand::Light)),
             [SoundId::PlayerDeath]
         );
+
+        // The new verbs: a finisher or a heavy whooshes heavier, and lands
+        // heavier; a dodge, a block, a parry, a broken guard and being
+        // winded each have their sound.
+        let big = cues_for(&[Event::SwingStarted, Event::Finisher], Hand::Light);
+        assert_eq!(ids(&big), [SoundId::SwingHeavy]);
+        let heavy_swing = cues_for(
+            &[Event::SwingStarted, Event::HeavySwing { charge: 0.5 }],
+            Hand::Heavy,
+        );
+        assert_eq!(ids(&heavy_swing), [SoundId::SwingHeavy]);
+        assert!(heavy_swing[0].rate < 1.0);
+        let landed = |stroke| {
+            cues_for(
+                &[
+                    Event::Struck {
+                        kind: EnemyKind::Skeleton,
+                        pos: p,
+                    },
+                    Event::SwingHit {
+                        damage: 9.0,
+                        stroke,
+                    },
+                ],
+                Hand::Light,
+            )
+        };
+        let (light, finisher) = (landed(Stroke::Light { step: 2 }), landed(Stroke::Finisher));
+        assert!(finisher[1].gain > light[1].gain && finisher[0].rate < light[0].rate);
+        let one = |e: Event| ids(&cues_for(&[e], Hand::Light));
+        assert_eq!(one(Event::DodgeStarted), [SoundId::Miss]);
+        assert_eq!(one(Event::Blocked { damage: 3.0 }), [SoundId::Block]);
+        assert_eq!(one(Event::Parried), [SoundId::Parry]);
+        assert_eq!(one(Event::GuardBroken), [SoundId::GuardBreak]);
+        assert_eq!(one(Event::OutOfStamina), [SoundId::Deny]);
+        assert!(one(Event::Evaded).is_empty());
 
         // A blast among a pack is capped.
         let mut pack = vec![

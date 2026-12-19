@@ -37,12 +37,18 @@ pub const BANNER_TIME: f32 = 3.0;
 /// Seconds after dying before a new run can be started.
 pub const DEATH_PAUSE: f32 = 1.0;
 /// Keys that attack, besides the left mouse button.
-const ATTACK_KEYS: [KeyCode; 2] = [KeyCode::Space, KeyCode::KeyF];
+pub const ATTACK_KEYS: [KeyCode; 1] = [KeyCode::KeyF];
+/// Keys that guard, besides the right mouse button.
+pub const GUARD_KEYS: [KeyCode; 1] = [KeyCode::KeyQ];
+/// The key that dodges.
+pub const DODGE_KEY: KeyCode = KeyCode::Space;
 /// Keys that start a new run from the death screen.
 const RESTART_KEYS: [KeyCode; 3] = [KeyCode::Enter, KeyCode::NumpadEnter, USE_KEY];
 
 /// Seconds the mana bar flashes after a cast fizzles.
 const FIZZLE_TIME: f32 = 0.4;
+/// Seconds the stamina bar flashes after a dodge or a heavy is refused.
+const WINDED_TIME: f32 = 0.4;
 /// Seconds a notice stays up, fading out over the last of them.
 pub const NOTICE_TIME: f32 = 2.5;
 const NOTICE_FADE: f32 = 0.5;
@@ -107,6 +113,8 @@ pub struct World {
     flashes: Vec<(Vec2, f32)>,
     /// Seconds left of the mana bar's out-of-mana flash.
     fizzle: f32,
+    /// Seconds left of the stamina bar's out-of-stamina flash.
+    winded: f32,
     /// The torches on this floor's walls, placed when it was generated.
     pub torches: Vec<Torch>,
     /// The run's source of item ids.
@@ -160,6 +168,7 @@ impl World {
             inventory_open: false,
             flashes: Vec::new(),
             fizzle: 0.0,
+            winded: 0.0,
             torches,
             ids,
             notice: None,
@@ -247,9 +256,20 @@ impl World {
     /// Brings the player's fighting numbers in line with their character and
     /// what they have equipped: maximum health and mana from attributes, and
     /// the weapon (how it attacks from its kind, its damage from the middle
-    /// of the item's range, until hits roll) from the main hand.
+    /// of the item's range, until hits roll) from the main hand, and what a
+    /// raised guard holds back from the main hand and a shield.
     pub fn apply_gear(&mut self) {
         let held = self.held();
+        let shield = matches!(
+            self.character
+                .inventory
+                .equipped(items::Slot::OffHand)
+                .map(|item| item.kind),
+            Some(items::ItemKind::OffHand {
+                kind: items::OffHandKind::Shield,
+                ..
+            })
+        );
         let fighter = &mut self.combat.fighter;
         fighter.max_health = self.character.max_health().max(1) as f32;
         fighter.health = fighter.health.min(fighter.max_health);
@@ -264,6 +284,7 @@ impl World {
                 ..combat::FISTS
             },
         };
+        fighter.block_share = combat::block_share(held.is_none(), shield);
     }
 
     /// One tick of the inventory screen. The dungeon is paused meanwhile.
@@ -414,26 +435,38 @@ impl World {
     /// The player's own movement, then everything that fights.
     fn fight(&mut self, input: &InputState, dt: f32) {
         self.fizzle = (self.fizzle - dt).max(0.0);
+        self.winded = (self.winded - dt).max(0.0);
         for flash in &mut self.flashes {
             flash.1 += dt;
         }
         self.flashes.retain(|f| f.1 < actors::FLASH_TIME);
-        self.player.step(&self.floor, read_intent(input), dt);
-        let attack =
-            input.mouse_held(MouseButton::Left) || ATTACK_KEYS.iter().any(|&k| input.is_held(k));
+        // The fight slows the player and decides whether they may sprint.
+        let fighter = &self.combat.fighter;
+        let intent = read_intent(input);
+        let moving = intent.forward != 0.0 || intent.strafe != 0.0;
+        let sprint = intent.run && moving && fighter.can_sprint();
+        let intent = MoveIntent {
+            run: sprint,
+            ..intent
+        };
+        self.player
+            .step_scaled(&self.floor, intent, fighter.move_scale(), dt);
+        let controls = read_controls(input, self.player.wish(intent), sprint);
         let before = self.player.pos;
         let forward = self.player.forward();
         self.combat.tick(
             &self.floor,
             &mut self.player.pos,
             forward,
-            attack,
+            controls,
             dt,
             &mut self.events,
         );
-        if self.player.pos != before {
-            // Shoved out of something solid: don't smear the correction.
-            self.player.prev_pos += self.player.pos - before;
+        // Shoved out of something solid: don't smear the correction. A
+        // dodge's own movement is smeared like walking.
+        let shoved = self.player.pos - before - self.combat.fighter.dashed;
+        if shoved != Vec2::ZERO {
+            self.player.prev_pos += shoved;
         }
         for event in &self.events {
             match event {
@@ -448,6 +481,7 @@ impl World {
                     pos,
                 } => self.flashes.push((*pos, 0.0)),
                 Event::OutOfMana => self.fizzle = FIZZLE_TIME,
+                Event::OutOfStamina => self.winded = WINDED_TIME,
                 _ => {}
             }
         }
@@ -542,7 +576,7 @@ impl World {
                     &self.floor,
                     &mut nowhere,
                     self.player.forward(),
-                    false,
+                    combat::Controls::default(),
                     dt,
                     &mut self.events,
                 );
@@ -695,10 +729,14 @@ impl World {
             hud::draw_enemy_bar(ui, enemy);
         }
 
-        // Health, mana and the weapon in hand, bottom left.
+        // Health, stamina, mana and the weapon in hand, bottom left.
         let fighter = &self.combat.fighter;
         let weapon = self.character.inventory.equipped(items::Slot::MainHand);
-        hud::draw_vitals(ui, fighter, self.fizzle > 0.0, weapon);
+        let alarms = hud::Alarms {
+            fizzle: self.fizzle > 0.0,
+            winded: self.winded > 0.0,
+        };
+        hud::draw_vitals(ui, fighter, alarms, weapon);
         hud::draw_belt(ui, &self.character.inventory, self.effects.sight_left());
 
         // The map: the minimap top right, or the full map over the middle.
@@ -737,9 +775,14 @@ impl World {
         }
     }
 
-    /// The camera and lighting for this moment.
+    /// The camera and lighting for this moment, with the fight's small
+    /// camera cues on top (see [`camera_cue`]).
     pub fn frame_params(&self, alpha: f32) -> FrameParams {
-        frame_params(&self.player, alpha, self.time, self.brightness())
+        let mut f = frame_params(&self.player, alpha, self.time, self.brightness());
+        let (dip, nod) = camera_cue(&self.combat.fighter);
+        f.camera.position.y -= dip;
+        f.camera.pitch -= nod;
+        f
     }
 }
 
@@ -937,6 +980,43 @@ impl World {
 /// How far in front of the player an item thrown out of the pack lands.
 const DROP_AHEAD: f32 = 0.6;
 
+/// What the player asks of their fighting kit this tick: attack on the left
+/// mouse button or F, guard on the right mouse button or Q, dodge on Space.
+/// `move_dir` is where the movement keys point on the ground, and `sprint`
+/// whether the player is sprinting.
+pub fn read_controls(input: &InputState, move_dir: Vec2, sprint: bool) -> combat::Controls {
+    let any = |keys: &[KeyCode], f: &dyn Fn(KeyCode) -> bool| keys.iter().any(|&k| f(k));
+    combat::Controls {
+        attack_pressed: input.mouse_pressed(MouseButton::Left)
+            || any(&ATTACK_KEYS, &|k| input.was_pressed(k)),
+        attack_held: input.mouse_held(MouseButton::Left)
+            || any(&ATTACK_KEYS, &|k| input.is_held(k)),
+        guard: input.mouse_held(MouseButton::Right) || any(&GUARD_KEYS, &|k| input.is_held(k)),
+        dodge: input.was_pressed(DODGE_KEY),
+        move_dir,
+        sprint,
+    }
+}
+
+/// The camera's small part in the fight: how far it dips (world units) and
+/// nods down (radians) right now. A dodge ducks the head through it; a
+/// broken guard jolts it down and lets it come back up.
+pub fn camera_cue(fighter: &combat::Fighter) -> (f32, f32) {
+    use std::f32::consts::PI;
+    match fighter.stance {
+        combat::Stance::Dodging { t, .. } => {
+            let k = (t / combat::DODGE_TIME).clamp(0.0, 1.0);
+            (0.06 * (PI * k).sin(), 0.0)
+        }
+        combat::Stance::Broken { t } => {
+            let age = (combat::GUARD_BREAK_TIME - t).max(0.0);
+            let k = (age / 0.05).min(1.0) * (t / combat::GUARD_BREAK_TIME).clamp(0.0, 1.0);
+            (0.02 * k, 0.07 * k)
+        }
+        _ => (0.0, 0.0),
+    }
+}
+
 /// Reads movement keys: WASD or arrows, Shift to run.
 pub fn read_intent(input: &InputState) -> MoveIntent {
     let axis = |pos: [KeyCode; 2], neg: [KeyCode; 2]| {
@@ -1067,6 +1147,17 @@ mod tests {
             input.key(k, true);
         }
         for _ in 0..ticks {
+            world.tick(&input, DT);
+            input.end_tick();
+        }
+    }
+
+    /// Runs `ticks` ticks clicking attack over and over: F down one tick, up
+    /// the next.
+    fn attack_ticks(world: &mut World, ticks: u32) {
+        let mut input = InputState::default();
+        for i in 0..ticks {
+            input.key(KeyCode::KeyF, i % 2 == 0);
             world.tick(&input, DT);
             input.end_tick();
         }
@@ -1443,7 +1534,7 @@ mod tests {
         world.player.yaw = 0.0;
         world.combat.enemies[0].pos = here + Vec2::new(0.0, -0.8);
         world.combat.enemies[0].health = 1.0;
-        run_ticks(&mut world, &[KeyCode::Space], 30);
+        attack_ticks(&mut world, 30);
         assert_eq!(world.kills, 1);
     }
 
@@ -1676,9 +1767,9 @@ mod tests {
             ..combat::Enemy::new(combat::EnemyKind::Lord, false, 1, at)
         };
         let mut input = InputState::default();
-        input.key(KeyCode::Space, true);
         let mut died_at = None;
-        for _ in 0..60 {
+        for i in 0..60 {
+            input.key(KeyCode::KeyF, i % 2 == 0);
             world.tick(&input, DT);
             input.end_tick();
             if let Some(Event::EnemyDied { pos, .. }) = world
@@ -2058,7 +2149,7 @@ mod tests {
             // Attacking with it does what the kind says.
             world.combat.enemies.clear();
             let mut input = InputState::default();
-            input.key(KeyCode::Space, true);
+            input.key(KeyCode::KeyF, true);
             let mut fired = false;
             for _ in 0..60 {
                 world.tick(&input, DT);
@@ -2094,7 +2185,7 @@ mod tests {
         // Cast at the nearest wall and wait for it to land.
         let mut landed = false;
         let mut input = InputState::default();
-        input.key(KeyCode::Space, true);
+        input.key(KeyCode::KeyF, true);
         for _ in 0..600 {
             world.tick(&input, DT);
             input.end_tick();
@@ -2111,7 +2202,7 @@ mod tests {
         // With the pool empty, a cast fizzles and the bar shows it briefly.
         world.combat.fighter.mana = 0.0;
         world.combat.fighter.max_mana = 0.0;
-        run_ticks(&mut world, &[KeyCode::Space], 2);
+        run_ticks(&mut world, &[KeyCode::KeyF], 2);
         assert!(world.fizzle > 0.0);
         run_ticks(&mut world, &[], ticks_for(FIZZLE_TIME) + 60);
         assert_eq!(world.fizzle, 0.0);

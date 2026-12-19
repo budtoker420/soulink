@@ -124,10 +124,13 @@ fn run(opts: &Options) -> Result<()> {
                 };
             }
             if let Some(seconds) = opts.attack {
+                // Click attack over and over: light swings, chained, or
+                // shot after shot.
                 let mut input = engine::InputState::default();
-                input.key(engine::KeyCode::Space, true);
+                let key = world::ATTACK_KEYS[0];
                 let dt = 1.0 / 60.0;
-                for _ in 0..(seconds.clamp(0.0, 60.0) / dt).round() as u32 {
+                for i in 0..(seconds.clamp(0.0, 60.0) / dt).round() as u32 {
+                    input.key(key, i % 2 == 0);
                     world.tick(&input, dt);
                     input.end_tick();
                 }

@@ -12,7 +12,10 @@ use engine::{
 
 use crate::{
     anim::{self, HURT_TINT},
-    combat::{Attack, Combat, EnemyKind, Fighter, HURT_TIME, Shot, ShotKind, Swing},
+    combat::{
+        Attack, Combat, EnemyKind, Fighter, GUARD_BREAK_TIME, HURT_TIME, Outcome, Shot, ShotKind,
+        Stance, Stroke, Swing,
+    },
     inventory_ui::rarity_color,
     items::{Consumable, Item, ItemId, ItemKind, OffHandKind, Rarity, Slot, WeaponKind},
     models::{self, Model, part},
@@ -125,62 +128,216 @@ pub fn standing(pos: Vec2, yaw: f32) -> Mat4 {
     Mat4::from_translation(Vec3::new(pos.x, 0.0, pos.y)) * Mat4::from_rotation_y(-yaw)
 }
 
-/// The held sword's transform in view space (camera at the origin looking
-/// down -Z, +X right, +Y up). `swing` is how far through a swing it is, 0 to
-/// 1, or `None` at rest; `time` and `moving` drive the idle sway.
+/// Where a held weapon is and how it is turned, in view space (camera at the
+/// origin looking down -Z, +X right, +Y up): the grip's position, then turns
+/// about Y (`yaw`), Z (`roll`, positive tips the blade left) and X (`pitch`,
+/// positive tips it back towards the eye), applied in that order to a model
+/// standing upright with its grip at the origin.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Grip {
+    pub pos: Vec3,
+    pub pitch: f32,
+    pub roll: f32,
+    pub yaw: f32,
+}
+
+impl Grip {
+    const fn new(x: f32, y: f32, z: f32, pitch: f32, roll: f32, yaw: f32) -> Self {
+        Self {
+            pos: Vec3::new(x, y, z),
+            pitch,
+            roll,
+            yaw,
+        }
+    }
+
+    /// `k` of the way from this grip to `other`.
+    pub fn lerp(self, other: Grip, k: f32) -> Grip {
+        let mix = |a: f32, b: f32| a + (b - a) * k;
+        Grip {
+            pos: self.pos.lerp(other.pos, k),
+            pitch: mix(self.pitch, other.pitch),
+            roll: mix(self.roll, other.roll),
+            yaw: mix(self.yaw, other.yaw),
+        }
+    }
+
+    pub fn matrix(self) -> Mat4 {
+        Mat4::from_translation(self.pos)
+            * Mat4::from_rotation_y(self.yaw)
+            * Mat4::from_rotation_z(self.roll)
+            * Mat4::from_rotation_x(self.pitch)
+    }
+}
+
+/// At rest: low on the right, tip tilted forward and a little inward.
+const REST: Grip = Grip::new(0.26, -0.27, -0.52, -0.55, 0.22, 0.0);
+
+/// One cut: drawn back to `back`, then through to `end`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Cut {
+    back: Grip,
+    end: Grip,
+}
+
+/// The chain's first step, and the cut of a plain swing: drawn back up and
+/// to the right, down and across to the left.
+const CUT: Cut = Cut {
+    back: Grip::new(0.34, -0.08, -0.5, 0.25, -0.75, 0.0),
+    end: Grip::new(-0.16, -0.34, -0.6, -1.35, 1.15, 0.5),
+};
+/// The chain's second step: a backhand, drawn back across to the left and
+/// returned out to the right.
+const BACKHAND: Cut = Cut {
+    back: Grip::new(-0.14, -0.1, -0.48, 0.2, 0.95, -0.25),
+    end: Grip::new(0.44, -0.3, -0.6, -1.3, -1.25, -0.5),
+};
+/// The chain's third step: raised high overhead and chopped straight down.
+const CHOP: Cut = Cut {
+    back: Grip::new(0.1, 0.04, -0.5, 0.55, 0.08, 0.0),
+    end: Grip::new(0.04, -0.42, -0.62, -1.8, 0.1, 0.0),
+};
+/// The heavy: hauled back over the right shoulder while it charges, then
+/// brought through big, right down and across to the left.
+const HEAVY: Cut = Cut {
+    back: Grip::new(0.38, 0.02, -0.46, 0.6, -1.0, 0.1),
+    end: Grip::new(-0.26, -0.42, -0.62, -1.6, 1.35, 0.65),
+};
+/// The guard: raised across the body, the blade level and pointing left.
+const GUARD: Grip = Grip::new(0.04, -0.12, -0.48, -0.15, 1.4, 0.1);
+/// A broken guard: knocked down low to the right.
+const BROKEN: Grip = Grip::new(0.32, -0.5, -0.42, -1.25, -0.45, 0.0);
+
+/// Where the swing's three beats fall, as fractions of the whole: drawn back
+/// by the first, through by the second, home again at the end.
+const BACK_AT: f32 = 0.22;
+const THROUGH_AT: f32 = 0.5;
+/// Where the blow lands, as a fraction of the whole swing: mid-cut.
+const LANDS_AT: f32 = 0.36;
+
+/// The grip `p` of the way (0 to 1) through `cut`, starting from rest.
+fn cut_grip(cut: &Cut, p: f32) -> Grip {
+    let p = p.clamp(0.0, 1.0);
+    if p < BACK_AT {
+        REST.lerp(cut.back, smooth(p / BACK_AT))
+    } else if p < THROUGH_AT {
+        cut.back
+            .lerp(cut.end, smooth((p - BACK_AT) / (THROUGH_AT - BACK_AT)))
+    } else {
+        cut.end
+            .lerp(REST, smooth((p - THROUGH_AT) / (1.0 - THROUGH_AT)))
+    }
+}
+
+/// The held sword's transform in view space for the plain cut. `swing` is
+/// how far through a swing it is, 0 to 1, or `None` at rest; `time` and
+/// `moving` drive the idle sway.
+#[cfg(test)]
 pub fn sword_pose(swing: Option<f32>, time: f32, moving: bool) -> Mat4 {
     // The sword model stands upright: grip at the origin, blade along +Y,
     // flats facing +-X.
-    let sway = sway(time, moving);
-    // At rest: low on the right, tip tilted forward and a little inward.
-    let rest_pos = Vec3::new(0.26, -0.27, -0.52);
-    let (rest_pitch, rest_roll, rest_yaw) = (-0.55, 0.22, 0.0);
-
-    let Some(p) = swing else {
-        return Mat4::from_translation(rest_pos + sway)
-            * Mat4::from_rotation_z(rest_roll)
-            * Mat4::from_rotation_x(rest_pitch);
-    };
-    // A swing in three beats: draw back up and to the right, cut down and
-    // across to the left, then return to rest.
-    let p = p.clamp(0.0, 1.0);
-    let (pos, pitch, roll, yaw);
-    let back_pos = Vec3::new(0.34, -0.08, -0.5);
-    let end_pos = Vec3::new(-0.16, -0.34, -0.6);
-    if p < 0.22 {
-        let k = smooth(p / 0.22);
-        pos = rest_pos.lerp(back_pos, k);
-        pitch = rest_pitch + (0.25 - rest_pitch) * k;
-        roll = rest_roll + (-0.75 - rest_roll) * k;
-        yaw = rest_yaw;
-    } else if p < 0.5 {
-        let k = smooth((p - 0.22) / 0.28);
-        pos = back_pos.lerp(end_pos, k);
-        pitch = 0.25 + (-1.35 - 0.25) * k;
-        roll = -0.75 + (1.15 + 0.75) * k;
-        yaw = 0.5 * k;
-    } else {
-        let k = smooth((p - 0.5) / 0.5);
-        pos = end_pos.lerp(rest_pos, k);
-        pitch = -1.35 + (rest_pitch + 1.35) * k;
-        roll = 1.15 + (rest_roll - 1.15) * k;
-        yaw = 0.5 * (1.0 - k);
+    match swing {
+        None => Grip {
+            pos: REST.pos + sway(time, moving),
+            ..REST
+        }
+        .matrix(),
+        Some(p) => cut_grip(&CUT, p).matrix(),
     }
-    Mat4::from_translation(pos)
-        * Mat4::from_rotation_y(yaw)
-        * Mat4::from_rotation_z(roll)
-        * Mat4::from_rotation_x(pitch)
 }
 
 /// How far through the windup the attack is (0 to 1) and how far through
 /// the recovery after it (0 to 1). Both 0 at rest.
 fn attack_phases(fighter: &Fighter) -> (f32, f32) {
-    let w = fighter.weapon;
+    let (windup, recover) = fighter.swing_times();
     match fighter.swing {
         Swing::Ready => (0.0, 0.0),
-        Swing::WindingUp { t } => ((t / w.windup.max(1e-3)).clamp(0.0, 1.0), 0.0),
-        Swing::Recovering { t } => (1.0, (t / w.recover.max(1e-3)).clamp(0.0, 1.0)),
+        Swing::WindingUp { t } => ((t / windup.max(1e-3)).clamp(0.0, 1.0), 0.0),
+        Swing::Recovering { t } => (1.0, (t / recover.max(1e-3)).clamp(0.0, 1.0)),
     }
+}
+
+/// The cut a stroke makes.
+fn cut_of(stroke: Stroke) -> &'static Cut {
+    match stroke {
+        Stroke::Light { step: 2 } => &BACKHAND,
+        Stroke::Light { step: 3 } | Stroke::Finisher => &CHOP,
+        Stroke::Heavy { .. } => &HEAVY,
+        Stroke::Light { .. } => &CUT,
+    }
+}
+
+/// A sharp rise and a quick fall over `age` seconds: 0, up to 1 after
+/// `rise`, back towards 0 with time constant `fall`.
+fn snap(age: f32, rise: f32, fall: f32) -> f32 {
+    if age < rise {
+        age / rise
+    } else {
+        (-(age - rise) / fall).exp()
+    }
+}
+
+/// Where a swung weapon is held right now. A swing's beats are timed so the
+/// cut crosses the middle of the view as the blow lands, whatever the
+/// weapon's windup; a heavy has already drawn back while it charged, so its
+/// windup is all cut. A charge holds the weapon back, deeper and shaking as
+/// it fills. The guard eases the weapon across the body; a parry snaps it
+/// out, a block jolts it back towards the eye, and a broken guard drops it
+/// low for as long as the break lasts.
+pub fn melee_grip(fighter: &Fighter, time: f32, moving: bool) -> Grip {
+    let (windup, recover) = attack_phases(fighter);
+    let at_rest = Grip {
+        pos: REST.pos + sway(time, moving),
+        ..REST
+    };
+    let mut grip = match (fighter.swing, fighter.charge()) {
+        (Swing::Ready, Some(charge)) => {
+            let into = fighter.held.unwrap_or(0.0) - crate::combat::CHARGE_START;
+            let back = HEAVY.back;
+            let tremble = 0.004 * charge * (time * 47.0).sin();
+            let deeper = Grip {
+                pos: back.pos + Vec3::new(0.03, 0.03 + tremble, 0.03) * charge,
+                pitch: back.pitch + 0.15 * charge,
+                ..back
+            };
+            at_rest.lerp(deeper, smooth(into / 0.12))
+        }
+        (Swing::Ready, None) => at_rest,
+        (swing, _) => {
+            let cut = cut_of(fighter.stroke);
+            let heavy = matches!(fighter.stroke, Stroke::Heavy { .. });
+            let p = match swing {
+                Swing::WindingUp { .. } if heavy => BACK_AT + (LANDS_AT - BACK_AT) * windup,
+                Swing::WindingUp { .. } => LANDS_AT * windup,
+                _ => LANDS_AT + (1.0 - LANDS_AT) * recover,
+            };
+            cut_grip(cut, p)
+        }
+    };
+
+    if fighter.guard_ease > 0.0 {
+        grip = grip.lerp(GUARD, smooth(fighter.guard_ease));
+    }
+    match fighter.recoil {
+        Some((Outcome::Parried, age)) => {
+            let s = snap(age, 0.03, 0.05);
+            grip.pos += Vec3::new(0.05, 0.06, -0.06) * s;
+            grip.roll -= 0.55 * s;
+            grip.pitch += 0.2 * s;
+        }
+        Some((Outcome::Blocked, age)) => {
+            let s = snap(age, 0.02, 0.07);
+            grip.pos += Vec3::new(0.0, -0.03, 0.07) * s;
+            grip.pitch += 0.25 * s;
+        }
+        _ => {}
+    }
+    if let Stance::Broken { t } = fighter.stance {
+        let age = GUARD_BREAK_TIME - t;
+        let k = smooth(age / 0.06) * smooth(t / 0.12);
+        grip = grip.lerp(BROKEN, k);
+    }
+    grip
 }
 
 /// The idle sway of anything held, in view space.
@@ -194,17 +351,9 @@ fn sway(time: f32, moving: bool) -> Vec3 {
     )
 }
 
-/// A swung weapon's transform in view space. The swing's three beats are
-/// timed so the cut crosses the middle of the view as the blow lands,
-/// however long this weapon's windup is.
+/// A swung weapon's transform in view space (see [`melee_grip`]).
 pub fn melee_pose(fighter: &Fighter, time: f32, moving: bool) -> Mat4 {
-    let (windup, recover) = attack_phases(fighter);
-    let swing = match fighter.swing {
-        Swing::Ready => None,
-        Swing::WindingUp { .. } => Some(0.36 * windup),
-        Swing::Recovering { .. } => Some(0.36 + 0.64 * recover),
-    };
-    sword_pose(swing, time, moving)
+    melee_grip(fighter, time, moving).matrix()
 }
 
 /// A bow's transform in view space: canted, raised and steadied as it is

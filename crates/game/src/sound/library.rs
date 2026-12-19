@@ -70,10 +70,16 @@ pub enum SoundId {
     SecretDoor,
     /// Something that cannot be done: the way down sealed, the pack full.
     Deny,
+    /// A blow taken on the player's raised weapon or shield.
+    Block,
+    /// A blow parried: a bright, sharp ring of steel turning steel.
+    Parry,
+    /// The player's guard beaten down.
+    GuardBreak,
 }
 
 impl SoundId {
-    pub const ALL: [SoundId; 35] = [
+    pub const ALL: [SoundId; 38] = [
         SoundId::SwingLight,
         SoundId::SwingHeavy,
         SoundId::Miss,
@@ -109,6 +115,9 @@ impl SoundId {
         SoundId::Stairs,
         SoundId::SecretDoor,
         SoundId::Deny,
+        SoundId::Block,
+        SoundId::Parry,
+        SoundId::GuardBreak,
     ];
 
     /// Its position in [`SoundId::ALL`].
@@ -154,6 +163,9 @@ impl SoundId {
             SoundId::Stairs => "stairs",
             SoundId::SecretDoor => "secret_door",
             SoundId::Deny => "deny",
+            SoundId::Block => "block",
+            SoundId::Parry => "parry",
+            SoundId::GuardBreak => "guard_break",
         }
     }
 
@@ -170,9 +182,12 @@ impl SoundId {
     /// balanced here, before any playback gain.
     fn level(self) -> f32 {
         match self {
-            SoundId::HitArmour | SoundId::BoltBurst | SoundId::DeathBrute | SoundId::DeathLord => {
-                0.92
-            }
+            SoundId::HitArmour
+            | SoundId::BoltBurst
+            | SoundId::DeathBrute
+            | SoundId::DeathLord
+            | SoundId::GuardBreak => 0.92,
+            SoundId::Parry => 0.9,
             SoundId::HitBone
             | SoundId::HitFlesh
             | SoundId::Thump
@@ -181,7 +196,8 @@ impl SoundId {
             | SoundId::DeathGhoul
             | SoundId::PlayerHurt
             | SoundId::PlayerDeath
-            | SoundId::NoticeLord => 0.88,
+            | SoundId::NoticeLord
+            | SoundId::Block => 0.88,
             SoundId::SwingLight | SoundId::SwingHeavy | SoundId::BowRelease => 0.75,
             SoundId::NoticeSkeleton | SoundId::NoticeBrute | SoundId::SecretDoor => 0.8,
             SoundId::NoticeGhoul | SoundId::ArrowWall | SoundId::ChestOpen => 0.72,
@@ -237,6 +253,9 @@ impl SoundId {
             SoundId::Stairs => stairs(d),
             SoundId::SecretDoor => secret_door(d),
             SoundId::Deny => deny(d),
+            SoundId::Block => block(d),
+            SoundId::Parry => parry(d),
+            SoundId::GuardBreak => guard_break(d),
         };
         finish(raw, self.level())
     }
@@ -1263,5 +1282,74 @@ fn deny(d: &mut Dice) -> Vec<f32> {
     l.add(&knock(d, f, 0.06, 0.004, 1200.0), 0.0, 1.0);
     let dull = breath(d, 0.05, 40.0, 400.0, |t| ad(t, 0.001, 0.02));
     l.add(&dull, 0.0, 0.4);
+    l.buf
+}
+
+// ----- the player's guard -------------------------------------------------------------
+
+/// A blow taken on the guard: a hard, short clack of steel on steel (or on a
+/// shield's boss), damped at once by the grip, the wood of a haft or a shield
+/// knocking under it, and the weight of the blow in the arms.
+fn block(d: &mut Dice) -> Vec<f32> {
+    let mut l = Layers::new();
+    l.add(&crack(d, 0.01, 0.0012, 2200.0, 13_000.0), 0.0, 0.85);
+    // Held steel rings short: the hand on it kills the ring.
+    let f = d.vary(620.0, 0.1);
+    l.add(&metal(d, f, 0.22, 1.2, 0.0012), 0.0, 0.9);
+    let f = d.vary(210.0, 0.1);
+    l.add(&knock(d, f, 0.08, 0.003, 2200.0), 0.0, 0.55);
+    l.add(&thud(d, 135.0, 55.0, 0.06), 0.0, 0.6);
+    // The edges grinding as the blow is turned.
+    let raw = noise(d, samples(0.12));
+    let lo = d.vary(2600.0, 0.1);
+    let mut grind = sweep(&raw, Shape::BandPass, |t| lo + 1800.0 * (t / 0.12), |_| 4.0);
+    shape(&mut grind, |t| ad(t, 0.004, 0.03));
+    l.add(&grind, 0.01, 0.25);
+    l.buf
+}
+
+/// A parry: a bright, clean ring of steel meeting steel at the right moment,
+/// left to sing, with a quick scrape of the blades sliding apart. Little low
+/// end: it is all edge.
+fn parry(d: &mut Dice) -> Vec<f32> {
+    let mut l = Layers::new();
+    l.add(&crack(d, 0.008, 0.0012, 3500.0, 16_000.0), 0.0, 0.75);
+    let f = d.vary(1350.0, 0.06);
+    l.add(&metal(d, f, 0.9, 0.7, 0.0008), 0.0, 1.0);
+    // A second, higher ring a hair later: the other blade.
+    let g = f * d.range(1.45, 1.6);
+    l.add(&metal(d, g, 0.6, 0.8, 0.0005), d.range(0.004, 0.009), 0.45);
+    let raw = noise(d, samples(0.1));
+    let mut scrape = sweep(
+        &raw,
+        Shape::BandPass,
+        |t| 3500.0 + 3500.0 * (t / 0.1),
+        |_| 6.0,
+    );
+    shape(&mut scrape, |t| bump(t, 0.0, 0.015, 0.1));
+    l.add(&scrape, 0.005, 0.35);
+    l.buf
+}
+
+/// The guard beaten down: a heavy, dull clang, the weapon knocked aside and
+/// rattling, and the blow's weight thudding through.
+fn guard_break(d: &mut Dice) -> Vec<f32> {
+    let mut l = Layers::new();
+    l.add(&crack(d, 0.014, 0.002, 900.0, 9000.0), 0.0, 0.8);
+    let f = d.vary(310.0, 0.08);
+    l.add(&metal(d, f, 0.45, 1.3, 0.0025), 0.0, 0.85);
+    l.add(&thud(d, 115.0, 38.0, 0.16), 0.0, 0.85);
+    // The weapon knocked loose in the hand, clattering.
+    let mut at = d.range(0.06, 0.09);
+    let mut gain = 0.45;
+    for _ in 0..d.int(2, 3) {
+        let f = d.range(700.0, 1100.0);
+        l.add(&metal(d, f, 0.12, 1.5, 0.001), at, gain);
+        at += d.range(0.05, 0.09);
+        gain *= 0.6;
+    }
+    let n = d.int(5, 8);
+    let gear = jingle(d, n, 0.02, 0.25, 1.0);
+    l.add(&gear, 0.0, 0.3);
     l.buf
 }
