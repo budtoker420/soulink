@@ -3,7 +3,7 @@
 //! Built with the brute's tools (see `brute.rs`): the big shapes modelled
 //! and rounded off, the rest painted on its skin (`textures::lord`).
 
-use super::brute::{fill, half_wrapped, hung, lid, shell, side_sign};
+use super::brute::{fill, half_wrapped, hull, hung, lid, side_sign};
 use super::*;
 use crate::textures::lord as skin;
 
@@ -38,14 +38,14 @@ fn robes(art: &mut Art) {
     art.smooth(70.0, |a| {
         a.mirrored(|a| {
             half_wrapped(a, L, skin::ROBE, (0.0, 0.8), 0.02, (0.0, PI), |a| {
-                shell(a, &robe, (0.0, PI), 7, 1.0, &hem, SKIN);
+                hull(a, &robe, (0.0, PI), 7, 1.0, &hem, SKIN);
             });
             let inside: Vec<(Vec3, f32, f32)> = robe[..2]
                 .iter()
                 .map(|&(c, rx, rz)| (c, rx - 0.005, rz - 0.005))
                 .collect();
             let back: Vec<f32> = hem.iter().rev().copied().collect();
-            shell(a, &inside, (PI, 0.0), 7, 1.0, &back, lining);
+            hull(a, &inside, (PI, 0.0), 7, 1.0, &back, lining);
         })
     });
     let cape = [
@@ -60,14 +60,14 @@ fn robes(art: &mut Art) {
     art.smooth(70.0, |a| {
         a.mirrored(|a| {
             half_wrapped(a, L, skin::CAPE, (0.0, 1.13), 0.04, arc, |a| {
-                shell(a, &cape, arc, 5, 1.0, &hem, SKIN);
+                hull(a, &cape, arc, 5, 1.0, &hem, SKIN);
             });
             let inside: Vec<(Vec3, f32, f32)> = cape
                 .iter()
                 .map(|&(c, rx, rz)| (c, rx - 0.005, rz - 0.005))
                 .collect();
             let back: Vec<f32> = hem.iter().rev().copied().collect();
-            shell(a, &inside, (arc.1, arc.0), 5, 1.0, &back, lining);
+            hull(a, &inside, (arc.1, arc.0), 5, 1.0, &back, lining);
         })
     });
 }
@@ -86,7 +86,7 @@ fn trunk(art: &mut Art) {
     art.smooth(65.0, |a| {
         a.mirrored(|a| {
             half_wrapped(a, L, skin::CUIRASS, (0.72, 1.17), 0.02, (0.0, PI), |a| {
-                shell(a, &rings, (0.0, PI), 6, 0.85, &[], SKIN);
+                hull(a, &rings, (0.0, PI), 6, 0.85, &[], SKIN);
             })
         })
     });
@@ -104,7 +104,7 @@ fn trunk(art: &mut Art) {
                         (Vec3::new(0.0, 0.765, 0.02), 0.222, 0.182),
                     ],
                 ] {
-                    shell(a, &lame, (0.0, PI), 6, 0.85, &[], SKIN);
+                    hull(a, &lame, (0.0, PI), 6, 0.85, &[], SKIN);
                 }
             })
         })
@@ -139,9 +139,9 @@ fn trunk(art: &mut Art) {
                     lame[1].0,
                     Vec3::X,
                     arc.1 - arc.0,
-                    |a| shell(a, &lame, arc, 4, 1.0, &[], SKIN),
+                    |a| hull(a, &lame, arc, 4, 1.0, &[], SKIN),
                 );
-                shell(a, &lame, (arc.1, arc.0), 4, 1.0, &[], inside);
+                hull(a, &lame, (arc.1, arc.0), 4, 1.0, &[], inside);
             });
         }
         fill(a, L, skin::GOLD, Vec3::new(0.3, 1.2, 0.0), 0.2, |a| {
@@ -192,7 +192,7 @@ fn head(art: &mut Art) {
                 Vec3::NEG_Z,
                 TAU,
                 |a| {
-                    shell(a, &rings, round, 10, 0.9, &[], SKIN);
+                    hull(a, &rings, round, 10, 0.9, &[], SKIN);
                     lid(
                         a,
                         rings[5],
@@ -228,7 +228,7 @@ fn head(art: &mut Art) {
                 band[1].0,
                 Vec3::NEG_Z,
                 TAU,
-                |a| shell(a, &band, round, 10, 1.0, &[], SKIN),
+                |a| hull(a, &band, round, 10, 1.0, &[], SKIN),
             )
         });
         fill(a, L, skin::GOLD, Vec3::new(0.0, 1.31, -0.1), 0.1, |a| {
@@ -283,7 +283,7 @@ fn arm(art: &mut Art, side: usize) {
                     sx * TAU,
                     |a| {
                         let round = (-PI, PI);
-                        shell(a, &rings, round, 8, 1.0, &[], SKIN);
+                        hull(a, &rings, round, 8, 1.0, &[], SKIN);
                         lid(
                             a,
                             rings[3],
@@ -328,7 +328,7 @@ fn arm(art: &mut Art, side: usize) {
                     sx * TAU,
                     |a| {
                         let round = (-PI, PI);
-                        shell(a, &rings, round, 8, 1.0, &[], SKIN);
+                        hull(a, &rings, round, 8, 1.0, &[], SKIN);
                         lid(
                             a,
                             rings[3],
@@ -372,7 +372,7 @@ fn arm(art: &mut Art, side: usize) {
                     cuff[1].0,
                     Vec3::NEG_Z,
                     sx * TAU,
-                    |a| shell(a, &cuff, (-PI, PI), 8, 1.0, &[], SKIN),
+                    |a| hull(a, &cuff, (-PI, PI), 8, 1.0, &[], SKIN),
                 )
             });
             if side == part::RIGHT {
@@ -405,7 +405,7 @@ fn fist(art: &mut Art, l: f32) {
             TAU,
             |a| {
                 let round = (-PI, PI);
-                shell(a, &rings, round, 6, 0.75, &[], SKIN);
+                hull(a, &rings, round, 6, 0.75, &[], SKIN);
                 lid(
                     a,
                     rings[0],
@@ -447,7 +447,7 @@ fn claw(art: &mut Art, sx: f32, l: f32) {
             sx * TAU,
             |a| {
                 let round = (-PI, PI);
-                shell(a, &palm, round, 6, 0.8, &[], SKIN);
+                hull(a, &palm, round, 6, 0.8, &[], SKIN);
                 lid(
                     a,
                     palm[0],

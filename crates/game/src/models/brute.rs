@@ -41,7 +41,7 @@ fn ring_point(c: Vec3, rx: f32, rz: f32, a: f32, square: f32) -> Vec3 {
 /// rings off; `hem` (one entry per point, or empty) lifts the bottom ring
 /// point by point for a ragged edge. Faces outwards; an arc running
 /// backwards faces in. The ends are open (see [`lid`]).
-pub(super) fn shell(
+pub(super) fn hull(
     art: &mut Art,
     rings: &[(Vec3, f32, f32)],
     (a0, a1): (f32, f32),
@@ -75,7 +75,7 @@ pub(super) fn shell(
     }
 }
 
-/// Closes a ring of a [`shell`] with a fan to `apex`: a cap facing up if
+/// Closes a ring of a [`hull`] with a fan to `apex`: a cap facing up if
 /// `up`, else down.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn lid(
@@ -103,7 +103,7 @@ pub(super) fn lid(
 }
 
 /// Wraps `rect` of `layer` round what `f` builds on the model's right
-/// (+X) side over the angles `arc` from the front (as for [`shell`]),
+/// (+X) side over the angles `arc` from the front (as for [`hull`]),
 /// between heights `y0` (the patch's bottom) and `y1`, about the upright
 /// axis through z = `z`: the patch's left edge at the back end of the arc
 /// and its right edge at the front. Mirror what it builds for the left
@@ -196,7 +196,7 @@ fn trunk(art: &mut Art) {
     art.smooth(70.0, |a| {
         a.mirrored(|a| {
             half_wrapped(a, L, skin::TORSO, (0.42, 1.09), 0.02, (0.0, PI), |a| {
-                shell(a, &rings, (0.0, PI), 6, 0.85, &[], SKIN);
+                hull(a, &rings, (0.0, PI), 6, 0.85, &[], SKIN);
             });
             lid(
                 a,
@@ -225,7 +225,7 @@ fn trunk(art: &mut Art) {
             Vec3::new(0.25, 1.0, 0.0),
             Vec3::new(-0.5, 0.0, 0.0),
             Vec3::new(0.0, -0.27, 0.0),
-            |a| a.mirrored(|a| shell(a, &plate, (0.0, 1.15), 4, 0.85, &[], SKIN)),
+            |a| a.mirrored(|a| hull(a, &plate, (0.0, 1.15), 4, 0.85, &[], SKIN)),
         )
     });
 
@@ -242,14 +242,14 @@ fn trunk(art: &mut Art) {
     art.smooth(75.0, |a| {
         a.mirrored(|a| {
             half_wrapped(a, L, skin::FUR, (0.87, 1.1), 0.03, arc, |a| {
-                shell(a, &mantle, arc, 5, 0.9, &hem, SKIN);
+                hull(a, &mantle, arc, 5, 0.9, &hem, SKIN);
             });
             let under: Vec<(Vec3, f32, f32)> = mantle[..2]
                 .iter()
                 .map(|&(c, rx, rz)| (c, rx - 0.008, rz - 0.008))
                 .collect();
             let hem_back: Vec<f32> = hem.iter().rev().copied().collect();
-            shell(a, &under, (arc.1, arc.0), 5, 0.9, &hem_back, lining);
+            hull(a, &under, (arc.1, arc.0), 5, 0.9, &hem_back, lining);
         })
     });
 
@@ -282,9 +282,9 @@ fn trunk(art: &mut Art) {
                     lame[1].0,
                     Vec3::X,
                     arc.1 - arc.0,
-                    |a| shell(a, &lame, arc, 4, 1.0, &[], SKIN),
+                    |a| hull(a, &lame, arc, 4, 1.0, &[], SKIN),
                 );
-                shell(a, &lame, (arc.1, arc.0), 4, 1.0, &[], iron_in);
+                hull(a, &lame, (arc.1, arc.0), 4, 1.0, &[], iron_in);
             });
         }
     });
@@ -297,7 +297,7 @@ fn trunk(art: &mut Art) {
     art.smooth(70.0, |a| {
         a.mirrored(|a| {
             half_wrapped(a, L, skin::BELT, (0.575, 0.66), 0.02, (0.0, PI), |a| {
-                shell(a, &belt, (0.0, PI), 6, 0.85, &[], SKIN);
+                hull(a, &belt, (0.0, PI), 6, 0.85, &[], SKIN);
             })
         })
     });
@@ -316,14 +316,14 @@ fn trunk(art: &mut Art) {
     art.smooth(60.0, |a| {
         a.mirrored(|a| {
             half_wrapped(a, L, skin::KILT, (0.33, 0.6), 0.025, (0.0, PI), |a| {
-                shell(a, &kilt, (0.0, PI), 6, 1.0, &hem, SKIN);
+                hull(a, &kilt, (0.0, PI), 6, 1.0, &hem, SKIN);
             });
             let inside: Vec<(Vec3, f32, f32)> = kilt[..2]
                 .iter()
                 .map(|&(c, rx, rz)| (c, rx - 0.004, rz - 0.004))
                 .collect();
             let hem_back: Vec<f32> = hem.iter().rev().copied().collect();
-            shell(a, &inside, (PI, 0.0), 6, 1.0, &hem_back, dark);
+            hull(a, &inside, (PI, 0.0), 6, 1.0, &hem_back, dark);
         })
     });
 }
@@ -350,7 +350,7 @@ fn head(art: &mut Art) {
                 Vec3::NEG_Z,
                 TAU,
                 |a| {
-                    shell(a, &rings, round, 10, 0.95, &[], SKIN);
+                    hull(a, &rings, round, 10, 0.95, &[], SKIN);
                     lid(
                         a,
                         rings[6],
@@ -402,7 +402,7 @@ fn head(art: &mut Art) {
                 Vec3::NEG_Z,
                 TAU,
                 |a| {
-                    shell(a, &helm, round, 10, 0.95, &[], SKIN);
+                    hull(a, &helm, round, 10, 0.95, &[], SKIN);
                     lid(
                         a,
                         helm[3],
@@ -451,7 +451,7 @@ fn arm(art: &mut Art, side: usize) {
                     sx * TAU,
                     |a| {
                         let round = (-PI, PI);
-                        shell(a, &rings, round, 8, 1.0, &[], SKIN);
+                        hull(a, &rings, round, 8, 1.0, &[], SKIN);
                         lid(
                             a,
                             rings[3],
@@ -497,7 +497,7 @@ fn arm(art: &mut Art, side: usize) {
                     sx * TAU,
                     |a| {
                         let round = (-PI, PI);
-                        shell(a, &rings, round, 8, 1.0, &[], SKIN);
+                        hull(a, &rings, round, 8, 1.0, &[], SKIN);
                         lid(
                             a,
                             rings[4],
@@ -538,7 +538,7 @@ fn fist(art: &mut Art, sx: f32, l: f32) {
             sx * TAU,
             |a| {
                 let round = (-PI, PI);
-                shell(a, &rings, round, 6, 0.75, &[], SKIN);
+                hull(a, &rings, round, 6, 0.75, &[], SKIN);
                 lid(
                     a,
                     rings[0],
@@ -659,7 +659,7 @@ fn leg(art: &mut Art, side: usize) {
                     sx * TAU,
                     |a| {
                         let round = (-PI, PI);
-                        shell(a, &rings, round, 8, 1.0, &[], SKIN);
+                        hull(a, &rings, round, 8, 1.0, &[], SKIN);
                         lid(
                             a,
                             rings[3],
@@ -694,7 +694,7 @@ fn leg(art: &mut Art, side: usize) {
                     sx * TAU,
                     |a| {
                         let round = (-PI, PI);
-                        shell(a, &rings, round, 8, 1.0, &[], SKIN);
+                        hull(a, &rings, round, 8, 1.0, &[], SKIN);
                         lid(
                             a,
                             rings[3],
@@ -772,7 +772,7 @@ fn boot(art: &mut Art, sx: f32, ground: f32) {
             Vec3::NEG_Z,
             sx * TAU,
             |a| {
-                shell(
+                hull(
                     a,
                     &cuff,
                     (-PI, PI),
