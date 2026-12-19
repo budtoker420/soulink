@@ -241,9 +241,70 @@ pub fn stage(
     (mesh, frame)
 }
 
+/// How many vertices of a [`stage`]'s mesh are its set (16 floor quads and
+/// 4 of wall); the model's follow.
+const SET_VERTICES: usize = 4 * (16 + 4);
+
+/// Moves `camera` in on the model of a [`stage`]'s `mesh`, along the way it
+/// already looks: with `zoom` 1 the whole model just fills a picture of
+/// this `aspect`, with 2 half of it, and so on. `aim` is the height on the
+/// model that ends up in the middle, 0 its foot and 1 its top. The light
+/// stays where the stage put it.
+pub fn move_in(mesh: &MeshData, camera: &mut Camera, aspect: f32, zoom: f32, aim: f32) {
+    let (lo, hi) = mesh.vertices[SET_VERTICES..].iter().fold(
+        (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)),
+        |(lo, hi), v| (lo.min(v.position.into()), hi.max(v.position.into())),
+    );
+    let size = hi - lo;
+    let target = Vec3::new(
+        (lo.x + hi.x) / 2.0,
+        lo.y + aim.clamp(0.0, 1.0) * size.y,
+        (lo.z + hi.z) / 2.0,
+    );
+    // Far enough to take in its height, and its width (it may be turned,
+    // so the wider of X and Z) across the picture.
+    let across = size.x.max(size.z);
+    let extent = size.y.max(across / aspect).max(0.02);
+    let fit = 1.1 * (extent / 2.0) / (camera.fov_y / 2.0).tan() + across / 2.0;
+    let distance = (fit / zoom.max(0.01)).max(camera.near * 2.5);
+    camera.position = target - camera.forward() * distance;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn moving_in_frames_the_model() {
+        let aspect = 16.0 / 9.0;
+        for m in Model::ALL {
+            let (mesh, mut frame) = stage(m, false, 30.0, None);
+            let before = frame.camera;
+            move_in(&mesh, &mut frame.camera, aspect, 1.0, 0.5);
+            // It looks the same way, and every vertex of the model is in
+            // the picture.
+            assert_eq!(frame.camera.forward(), before.forward());
+            let view = frame.camera.view_proj(aspect);
+            let model = &mesh.vertices[SET_VERTICES..];
+            assert_eq!(model.len(), shown(m, false, None).vertices.len());
+            for v in model {
+                let p = view.project_point3(Vec3::from(v.position));
+                assert!(p.x.abs() <= 1.0 && p.y.abs() <= 1.0, "{}: {p}", m.name());
+            }
+            // Closer still with more zoom, and the aim sets what is centred.
+            let whole = frame.camera.position;
+            move_in(&mesh, &mut frame.camera, aspect, 3.0, 1.0);
+            let top = model.iter().map(|v| v.position[1]).fold(f32::MIN, f32::max);
+            let ahead = frame.camera.position + frame.camera.forward();
+            assert!(frame.camera.forward().y.abs() > 0.01 || (ahead.y - top).abs() < 1e-4);
+            let centre = Vec3::new(0.0, top, 0.0);
+            assert!(
+                (frame.camera.position - centre).length() <= (whole - centre).length() + 0.5,
+                "{}",
+                m.name()
+            );
+        }
+    }
 
     #[test]
     fn stage_holds_the_set_and_the_model() {

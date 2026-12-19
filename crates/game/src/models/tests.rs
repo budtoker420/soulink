@@ -1,0 +1,816 @@
+use super::*;
+use crate::textures;
+
+/// The most triangles each model may have: about what a character or a
+/// prop had in the games the art direction looks to.
+fn budget(m: Model) -> usize {
+    match m {
+        Model::Arrow | Model::Bolt => 120,
+        // The sub-boss and the boss get a little more.
+        Model::Brute | Model::Lord => 2000,
+        Model::Skeleton | Model::Ghoul => 1600,
+        // The chest and the weapons.
+        _ => 500,
+    }
+}
+
+/// Weapons held like the sword: grip on the origin, business end up.
+const HELD: [Model; 6] = [
+    Model::Sword,
+    Model::Axe,
+    Model::Mace,
+    Model::Greataxe,
+    Model::Staff,
+    Model::Wand,
+];
+
+/// The box each model must fit in, as (min, max).
+fn envelope(m: Model) -> (Vec3, Vec3) {
+    match m {
+        Model::Sword => (Vec3::new(-0.03, -0.1, -0.1), Vec3::new(0.03, 0.52, 0.1)),
+        Model::Axe => (Vec3::new(-0.03, -0.12, -0.16), Vec3::new(0.03, 0.47, 0.05)),
+        Model::Mace => (Vec3::new(-0.07, -0.11, -0.07), Vec3::new(0.07, 0.47, 0.07)),
+        Model::Greataxe => (Vec3::new(-0.03, -0.23, -0.21), Vec3::new(0.03, 0.7, 0.21)),
+        Model::Staff => (Vec3::new(-0.07, -0.26, -0.07), Vec3::new(0.07, 0.87, 0.07)),
+        Model::Wand => (
+            Vec3::new(-0.015, -0.08, -0.015),
+            Vec3::new(0.015, 0.33, 0.015),
+        ),
+        // Grip on the origin, limbs at +-0.4, string behind.
+        Model::Bow => (Vec3::new(-0.02, -0.43, -0.03), Vec3::new(0.02, 0.43, 0.11)),
+        // Centred on the origin, flying along -Z.
+        Model::Arrow => (Vec3::new(-0.02, -0.02, -0.24), Vec3::new(0.02, 0.02, 0.24)),
+        Model::Bolt => (Vec3::new(-0.08, -0.08, -0.18), Vec3::new(0.08, 0.08, 0.18)),
+        Model::Glint => (Vec3::splat(-0.1), Vec3::splat(0.1)),
+        // Stands on the ground and fits under the ceiling, in one tile.
+        _ => (Vec3::new(-0.5, -1e-4, -0.75), Vec3::new(0.5, 1.5, 0.75)),
+    }
+}
+
+fn bounds(mesh: &MeshData) -> (Vec3, Vec3) {
+    mesh.vertices.iter().fold(
+        (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)),
+        |(lo, hi), v| (lo.min(v.position.into()), hi.max(v.position.into())),
+    )
+}
+
+/// Mean position of the vertices of `mesh` on texture layer `layer`.
+fn centroid(mesh: &MeshData, layer: u32) -> Vec3 {
+    let points: Vec<Vec3> = mesh
+        .vertices
+        .iter()
+        .filter(|v| v.layer == layer)
+        .map(|v| Vec3::from(v.position))
+        .collect();
+    assert!(!points.is_empty(), "nothing on layer {layer}");
+    points.iter().sum::<Vec3>() / points.len() as f32
+}
+
+fn triangles(mesh: &MeshData) -> impl Iterator<Item = [Vertex; 3]> + '_ {
+    mesh.indices
+        .chunks(3)
+        .map(|t| [0, 1, 2].map(|i| mesh.vertices[t[i] as usize]))
+}
+
+#[test]
+fn names_round_trip() {
+    for m in Model::ALL {
+        assert_eq!(Model::from_name(m.name()), Some(m));
+    }
+    assert_eq!(Model::from_name("dragon"), None);
+}
+
+#[test]
+fn every_model_builds_a_sane_mesh() {
+    for m in Model::ALL {
+        let mesh = build(m);
+        assert!(!mesh.is_empty(), "{} is empty", m.name());
+        assert_eq!(mesh.indices.len() % 3, 0);
+        let n = mesh.vertices.len() as u32;
+        assert!(mesh.indices.iter().all(|&i| i < n));
+        let (lo, hi) = envelope(m);
+        for v in &mesh.vertices {
+            let p = Vec3::from(v.position);
+            assert!(p.is_finite());
+            assert!(
+                p.cmpge(lo).all() && p.cmple(hi).all(),
+                "{} at {p}",
+                m.name()
+            );
+            let normal = Vec3::from(v.normal);
+            assert!((normal.length() - 1.0).abs() < 1e-3);
+        }
+    }
+}
+
+#[test]
+fn faces_are_wound_to_match_their_normals() {
+    for m in Model::ALL {
+        let mesh = build(m);
+        for [a, b, c] in triangles(&mesh) {
+            let [pa, pb, pc] = [a, b, c].map(|v| Vec3::from(v.position));
+            let geometric = (pb - pa).cross(pc - pa).normalize();
+            for v in [a, b, c] {
+                let stated = Vec3::from(v.normal);
+                // Flat faces state their own normal; smoothed ones lean
+                // towards their neighbours but stay on the face's side.
+                assert!(
+                    geometric.dot(stated) > 0.2,
+                    "{}: face at {pa} wound {geometric}, says {stated}",
+                    m.name()
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn no_degenerate_triangles() {
+    for m in Model::ALL {
+        let mesh = build(m);
+        for [a, b, c] in triangles(&mesh) {
+            let [pa, pb, pc] = [a, b, c].map(|v| Vec3::from(v.position));
+            let area2 = (pb - pa).cross(pc - pa).length();
+            assert!(area2 >= MIN_AREA2, "{}: sliver at {pa}", m.name());
+        }
+    }
+}
+
+#[test]
+fn triangle_counts_stay_modest() {
+    for m in Model::ALL {
+        let tris = build(m).indices.len() / 3;
+        assert!(tris <= budget(m), "{}: {tris} triangles", m.name());
+    }
+}
+
+#[test]
+fn every_layer_used_exists() {
+    let layers = textures::all().len() as u32;
+    assert_eq!(layers, textures::layer::COUNT);
+    for m in Model::ALL {
+        for v in &build(m).vertices {
+            assert!(v.layer < layers, "{} uses layer {}", m.name(), v.layer);
+            assert!(Vec3::from(v.tint).is_finite() && v.tint.iter().all(|&t| t >= 0.0));
+        }
+    }
+}
+
+#[test]
+fn models_are_deterministic() {
+    for m in Model::ALL {
+        assert_eq!(build(m), build(m), "{}", m.name());
+    }
+}
+
+#[test]
+fn models_are_distinct_and_roughly_their_size() {
+    let height = |m: Model| {
+        build(m)
+            .vertices
+            .iter()
+            .map(|v| v.position[1])
+            .fold(0.0, f32::max)
+    };
+    // Tallest point, low and high: the brute's club rises over its head.
+    for (m, low, high) in [
+        (Model::Skeleton, 0.9, 1.0),
+        (Model::Ghoul, 0.7, 0.8),
+        (Model::Brute, 1.2, 1.48),
+        (Model::Lord, 1.35, 1.45),
+        (Model::Chest, 0.25, 0.27),
+        (Model::ChestLid, 0.38, 0.42),
+    ] {
+        let h = height(m);
+        assert!(h >= low && h <= high, "{} is {h} tall", m.name());
+    }
+}
+
+#[test]
+fn elites_wear_more_than_the_ordinary_model() {
+    for m in Model::ALL {
+        let Some(elite) = build_elite(m) else {
+            continue;
+        };
+        let plain = build(m);
+        // The ordinary body, unchanged, with gear on top.
+        assert_eq!(elite.vertices[..plain.vertices.len()], plain.vertices[..]);
+        let extra = (elite.indices.len() - plain.indices.len()) / 3;
+        assert!(extra > 20 && extra <= 160, "{}: {extra} more", m.name());
+        // Taller in silhouette, and still a sound mesh in one tile.
+        let (lo, hi) = bounds(&elite);
+        let (_, plain_hi) = bounds(&plain);
+        assert!(hi.y > plain_hi.y, "{}: no taller", m.name());
+        let (env_lo, env_hi) = envelope(m);
+        assert!(lo.cmpge(env_lo).all() && hi.cmple(env_hi).all());
+        for [a, b, c] in triangles(&elite) {
+            let [pa, pb, pc] = [a, b, c].map(|v| Vec3::from(v.position));
+            let n = (pb - pa).cross(pc - pa);
+            assert!(n.length() >= MIN_AREA2, "{}: sliver at {pa}", m.name());
+            assert!(n.normalize().dot(Vec3::from(a.normal)) > 0.2);
+        }
+    }
+    // The enemies that can be elite have the gear.
+    assert!(build_elite(Model::Skeleton).is_some());
+    assert!(build_elite(Model::Ghoul).is_some());
+    assert!(build_elite(Model::Sword).is_none());
+}
+
+#[test]
+fn creatures_are_cut_into_parts_that_add_up_to_the_whole() {
+    for m in [Model::Skeleton, Model::Ghoul, Model::Brute, Model::Lord] {
+        let j = joints(m).unwrap();
+        for elite in [false, true] {
+            let parts = build_parts(m, elite).unwrap();
+            let whole = if elite {
+                build_elite(m).unwrap_or_else(|| build(m))
+            } else {
+                build(m)
+            };
+            let triangles: usize = parts.iter().map(|p| p.indices.len()).sum();
+            assert_eq!(triangles, whole.indices.len(), "{}", m.name());
+            let vertices: usize = parts.iter().map(|p| p.vertices.len()).sum();
+            assert_eq!(vertices, whole.vertices.len(), "{}", m.name());
+            for (i, p) in parts.iter().enumerate() {
+                assert!(p.indices.iter().all(|&v| (v as usize) < p.vertices.len()));
+                let legless = j.legs.is_none() && i >= part::thigh(part::RIGHT);
+                assert_eq!(p.indices.is_empty(), legless, "{} part {i}", m.name());
+            }
+            // Each part sits by its joint: a head above its neck, a
+            // forearm about its elbow.
+            let (lo, hi) = bounds(&parts[part::HEAD]);
+            assert!(hi.y > j.neck.y && lo.y > j.waist.y, "{}", m.name());
+            for side in [part::RIGHT, part::LEFT] {
+                let [shoulder, elbow, _] = j.arms[side];
+                let (lo, hi) = bounds(&parts[part::arm(side)]);
+                let (lo, hi) = (lo - Vec3::splat(0.05), hi + Vec3::splat(0.05));
+                for joint in [shoulder, elbow] {
+                    assert!(joint.cmpge(lo).all() && joint.cmple(hi).all());
+                }
+                let (lo, hi) = bounds(&parts[part::forearm(side)]);
+                let (lo, hi) = (lo - Vec3::splat(0.05), hi + Vec3::splat(0.05));
+                assert!(elbow.cmpge(lo).all() && elbow.cmple(hi).all());
+                // Right is +X.
+                let sign = if side == part::RIGHT { 1.0 } else { -1.0 };
+                assert!(shoulder.x * sign > 0.0);
+            }
+        }
+        // Elite gear goes where its wearer's head goes.
+        if build_elite(m).is_some() {
+            let plain = build_parts(m, false).unwrap();
+            let elite = build_parts(m, true).unwrap();
+            assert!(elite[part::HEAD].indices.len() > plain[part::HEAD].indices.len());
+        }
+    }
+    assert!(build_parts(Model::Chest, false).is_none());
+    assert!(joints(Model::Sword).is_none());
+}
+
+#[test]
+fn creatures_face_minus_z() {
+    // Each creature's head or reach is in front: more of it lies on -Z
+    // above the waist than behind.
+    for m in [Model::Skeleton, Model::Ghoul, Model::Lord] {
+        let mesh = build(m);
+        let min_z = mesh
+            .vertices
+            .iter()
+            .map(|v| v.position[2])
+            .fold(0.0, f32::min);
+        let max_z = mesh
+            .vertices
+            .iter()
+            .filter(|v| v.position[1] > 0.5)
+            .map(|v| v.position[2])
+            .fold(0.0, f32::max);
+        assert!(-min_z > max_z, "{} faces the wrong way", m.name());
+    }
+}
+
+#[test]
+fn held_weapons_stand_on_their_grips() {
+    for m in HELD {
+        let mesh = build(m);
+        let (lo, hi) = bounds(&mesh);
+        let size = hi - lo;
+        // Longest along +Y, reaching a little below the hand and most
+        // of the way above it.
+        assert!(size.y > size.x && size.y > size.z, "{} lies down", m.name());
+        assert!(lo.y < 0.0, "{} has nothing below the hand", m.name());
+        assert!(hi.y > 3.0 * -lo.y, "{} is mostly below the hand", m.name());
+        // The grip runs up the Y axis through the origin.
+        for v in &mesh.vertices {
+            let p = Vec3::from(v.position);
+            if p.y.abs() < 0.04 {
+                assert!(p.x.hypot(p.z) < 0.03, "{}: grip at {p}", m.name());
+            }
+        }
+    }
+    // The axe's edge faces -Z: its bright steel is out in front.
+    let axe = build(Model::Axe);
+    assert!(centroid(&axe, layer::STEEL).z < -0.1);
+    // The greataxe is clearly the heavier axe.
+    let (alo, ahi) = bounds(&axe);
+    let (glo, ghi) = bounds(&build(Model::Greataxe));
+    assert!(ghi.y - glo.y > 1.4 * (ahi.y - alo.y));
+    assert!(ghi.z - glo.z > 1.8 * (ahi.z - alo.z));
+}
+
+#[test]
+fn bow_is_strung_behind_its_grip() {
+    let bow = build(Model::Bow);
+    let (lo, hi) = bounds(&bow);
+    assert!((hi.y - 0.4).abs() < 0.03 && (lo.y + 0.4).abs() < 0.03);
+    // The string (the only plain part) is behind everything of the grip
+    // (its leather), and the grip bulges towards -Z.
+    let grip_back = bow
+        .vertices
+        .iter()
+        .filter(|v| v.layer == layer::LEATHER)
+        .map(|v| v.position[2])
+        .fold(f32::MIN, f32::max);
+    let string_front = bow
+        .vertices
+        .iter()
+        .filter(|v| v.layer == layer::PLAIN)
+        .map(|v| v.position[2])
+        .fold(f32::MAX, f32::min);
+    assert!(
+        string_front > grip_back + 0.04,
+        "{string_front} vs {grip_back}"
+    );
+    assert!(lo.z < 0.0);
+    // The limbs sweep back: the tips are further towards +Z than the grip.
+    let tip_z = |sign: f32| {
+        bow.vertices
+            .iter()
+            .filter(|v| v.position[1] * sign > 0.38)
+            .map(|v| v.position[2])
+            .fold(f32::MAX, f32::min)
+    };
+    assert!(tip_z(1.0) > 0.05 && tip_z(-1.0) > 0.05);
+}
+
+#[test]
+fn missiles_fly_along_minus_z() {
+    for m in [Model::Arrow, Model::Bolt] {
+        let (lo, hi) = bounds(&build(m));
+        let centre = (lo + hi) / 2.0;
+        assert!(
+            centre.length() < 0.01,
+            "{} is centred at {centre}",
+            m.name()
+        );
+        let size = hi - lo;
+        assert!(
+            size.z > size.x && size.z > size.y,
+            "{} is not long in Z",
+            m.name()
+        );
+    }
+    // The arrow's iron head leads and its feathers trail.
+    let arrow = build(Model::Arrow);
+    assert!(centroid(&arrow, layer::IRON).z < -0.15);
+    assert!(centroid(&arrow, layer::CLOTH).z > 0.1);
+    // The bolt is fattest in front and tapers behind.
+    let bolt = build(Model::Bolt);
+    let reach = |front: bool| {
+        bolt.vertices
+            .iter()
+            .filter(|v| (v.position[2] < 0.0) == front)
+            .map(|v| v.position[0].hypot(v.position[1]))
+            .fold(0.0, f32::max)
+    };
+    assert!(reach(true) > 1.25 * reach(false));
+}
+
+#[test]
+fn weapons_differ_in_silhouette() {
+    let shapes: Vec<(Model, Vec3)> = HELD
+        .into_iter()
+        .chain([Model::Bow])
+        .map(|m| {
+            let (lo, hi) = bounds(&build(m));
+            (m, hi - lo)
+        })
+        .collect();
+    for (i, (a, sa)) in shapes.iter().enumerate() {
+        for (b, sb) in &shapes[i + 1..] {
+            let diff = (*sa - *sb).abs().max_element();
+            assert!(
+                diff > 0.02,
+                "{} and {} are the same size",
+                a.name(),
+                b.name()
+            );
+        }
+    }
+}
+
+#[test]
+fn box_faces_point_outwards() {
+    let mut mesh = MeshData::default();
+    push_box(&mut mesh, Vec3::splat(-1.0), Vec3::ONE, Vec3::ONE, 0);
+    assert_eq!(mesh.quad_count(), 6);
+    for q in mesh.vertices.chunks(4) {
+        let n = Vec3::from(q[0].normal);
+        let [a, b, c] = [q[0], q[1], q[2]].map(|v| Vec3::from(v.position));
+        // The face sits on the side its normal names, wound to match.
+        assert!(a.dot(n) > 0.99);
+        assert!((b - a).cross(c - a).normalize().dot(n) > 0.99);
+    }
+}
+
+/// Every face of a convex solid built around `centre` faces away from it.
+fn assert_outward(art: &Art, centre: Vec3) {
+    assert!(!art.mesh.is_empty());
+    for [a, b, c] in triangles(&art.mesh) {
+        let [pa, pb, pc] = [a, b, c].map(|v| Vec3::from(v.position));
+        let mid = (pa + pb + pc) / 3.0;
+        let n = (pb - pa).cross(pc - pa);
+        assert!(n.dot(mid - centre) > 0.0, "face at {mid} faces inwards");
+    }
+}
+
+#[test]
+fn kit_solids_face_outwards() {
+    let m = Mat::new(0, 1.0, 1.0, 1.0);
+    let c = Vec3::new(0.1, 0.5, -0.2);
+
+    let mut art = Art::new(1.0);
+    art.cuboid(c, Vec3::new(0.1, 0.2, 0.3), m);
+    assert_eq!(art.mesh.indices.len(), 36);
+    assert_outward(&art, c);
+
+    let mut art = Art::new(1.0);
+    art.taper(
+        Affine3A::from_translation(c),
+        -0.1,
+        Vec2::new(0.2, 0.1),
+        0.1,
+        Vec2::new(0.0, 0.05),
+        m,
+    );
+    assert_outward(&art, c);
+
+    let mut art = Art::new(1.0);
+    art.ball(c, Vec3::new(0.1, 0.2, 0.15), 7, 4, m);
+    assert_outward(&art, c);
+
+    let a = Vec3::new(0.3, 0.1, 0.2);
+    let mut art = Art::new(1.0);
+    art.limb(a, a + Vec3::new(0.1, 0.5, -0.3), 0.05, 0.03, 5, m);
+    assert_outward(&art, a + Vec3::new(0.05, 0.25, -0.15));
+
+    let mut art = Art::new(1.0);
+    art.cone(a, a + Vec3::new(0.0, 0.0, -0.4), 0.05, 3, m);
+    assert_outward(&art, a + Vec3::new(0.0, 0.0, -0.1));
+
+    let mut art = Art::new(1.0);
+    art.mirrored(|art| art.cuboid(c, Vec3::splat(0.05), m));
+    assert_eq!(art.mesh.indices.len(), 72);
+    let (left, right) = art.mesh.indices.split_at(36);
+    let mut half = Art::new(1.0);
+    half.mesh.vertices = art.mesh.vertices.clone();
+    half.mesh.indices = left.to_vec();
+    assert_outward(&half, c);
+    half.mesh.indices = right.to_vec();
+    assert_outward(&half, c * Vec3::new(-1.0, 1.0, 1.0));
+
+    // A straight sweep is a prism; a tapering one a frustum.
+    let mut art = Art::new(1.0);
+    let path = [(a, 0.05, 0.03), (a + Vec3::new(0.1, 0.4, 0.1), 0.04, 0.02)];
+    art.sweep(&path, 5, 0.3, Vec3::Z, true, m);
+    assert_outward(&art, a + Vec3::new(0.05, 0.2, 0.05));
+
+    // One plate cell, slanted and tapering to an edge, placed by a
+    // rotation.
+    let mut art = Art::new(1.0);
+    let xf = Affine3A::from_rotation_translation(Quat::from_rotation_y(0.7), c);
+    art.plate(
+        xf,
+        &[
+            [(-0.12, 0.1, 0.0), (0.1, 0.08, 0.02)],
+            [(-0.1, -0.1, 0.0), (0.1, -0.06, 0.02)],
+        ],
+        &[m],
+        true,
+    );
+    assert_outward(&art, xf.transform_point3(Vec3::new(0.0, 0.0, 0.03)));
+}
+
+#[test]
+fn grain_runs_along_its_direction() {
+    let m = Mat::new(0, 1.0, 1.0, 1.0);
+    let mut art = Art::new(1.0);
+    art.with_grain(Vec3::Y, |a| {
+        a.limb(Vec3::ZERO, Vec3::Y, 0.1, 0.1, 6, m);
+    });
+    assert!(art.grain.is_none());
+    // On every side face, U changes along the limb and V does not.
+    for q in art.mesh.indices.chunks(3) {
+        let [a, b] = [q[0], q[1]].map(|i| art.mesh.vertices[i as usize]);
+        if a.normal[1].abs() > 0.5 {
+            continue;
+        }
+        let dy = b.position[1] - a.position[1];
+        if dy.abs() > 0.5 {
+            assert!((b.uv[0] - a.uv[0]).abs() > 0.5 * dy.abs());
+        }
+    }
+}
+
+#[test]
+fn two_sided_parts_face_both_ways() {
+    let m = Mat::new(0, 1.0, 1.0, 1.0);
+    let mut art = Art::new(1.0);
+    art.band(&[Vec3::ZERO, Vec3::X], 1.0, m, m);
+    let normals: Vec<Vec3> = art
+        .mesh
+        .vertices
+        .iter()
+        .map(|v| Vec3::from(v.normal))
+        .collect();
+    assert!(normals.iter().any(|n| n.dot(Vec3::NEG_Z) > 0.99));
+    assert!(normals.iter().any(|n| n.dot(Vec3::Z) > 0.99));
+
+    let mut art = Art::new(1.0);
+    art.sheet(
+        &[Vec3::ZERO, Vec3::X, Vec3::new(1.0, 1.0, 0.0), Vec3::Y],
+        m,
+        m,
+    );
+    assert_eq!(art.mesh.indices.len(), 12);
+    let normals: Vec<Vec3> = art
+        .mesh
+        .vertices
+        .iter()
+        .map(|v| Vec3::from(v.normal))
+        .collect();
+    assert!(normals.iter().any(|n| n.dot(Vec3::NEG_Z) > 0.99));
+    assert!(normals.iter().any(|n| n.dot(Vec3::Z) > 0.99));
+}
+
+#[test]
+fn prisms_and_hoops_face_outwards() {
+    let m = Mat::new(0, 1.0, 1.0, 1.0);
+    // Either winding of the outline gives the same, outward solid.
+    for outline in [
+        [
+            (0.0, 0.0),
+            (0.2, 0.0),
+            (0.25, 0.1),
+            (0.1, 0.2),
+            (-0.05, 0.1),
+        ],
+        [
+            (-0.05, 0.1),
+            (0.1, 0.2),
+            (0.25, 0.1),
+            (0.2, 0.0),
+            (0.0, 0.0),
+        ],
+    ] {
+        let mut art = Art::new(1.0);
+        art.prism(&outline, 0.1, 0.3, m, m);
+        assert_outward(&art, Vec3::new(0.1, 0.2, 0.08));
+    }
+    // Every face of a hoop faces away from the line through its tube.
+    let mut art = Art::new(1.0);
+    art.hoop(Vec3::Y, Vec2::new(0.3, 0.2), 0.05, 12, 4, m);
+    for [a, b, c] in triangles(&art.mesh) {
+        let [pa, pb, pc] = [a, b, c].map(|v| Vec3::from(v.position));
+        let mid = (pa + pb + pc) / 3.0;
+        let flat = Vec2::new(mid.x / 0.3, mid.z / 0.2).normalize();
+        let core = Vec3::new(flat.x * 0.3, 1.0, flat.y * 0.2);
+        let n = (pb - pa).cross(pc - pa);
+        assert!(n.dot(mid - core) > 0.0, "hoop face at {mid} faces inwards");
+    }
+}
+
+#[test]
+fn the_lid_shuts_the_hollow_chest() {
+    let (body_lo, body_hi) = bounds(&build(Model::Chest));
+    let (lid_lo, lid_hi) = bounds(&build(Model::ChestLid));
+    // Shut, the two make the chest as it always was: the lid sits on
+    // the seam, its back edge on the hinge, nothing of it below.
+    assert!((lid_lo.y - CHEST_SEAM).abs() < 1e-4, "{lid_lo}");
+    assert!((lid_hi.y - 0.397).abs() < 1e-3);
+    assert!(body_hi.y < lid_hi.y && body_lo.y.abs() < 1e-4);
+    assert!((lid_hi.z - CHEST_HINGE.z - CHEST_PROUD).abs() < 1e-4);
+    assert!((CHEST_HINGE.y - CHEST_SEAM).abs() < 1e-6);
+    // Opened, the box is hollow: a dark floor faces up well below the
+    // seam, inside the walls.
+    let body = build(Model::Chest);
+    let floor: Vec<&Vertex> = body
+        .vertices
+        .iter()
+        .filter(|v| {
+            v.normal[1] > 0.99
+                && v.position[1] < 0.1
+                && v.position[0].abs() < CHEST_HALF.x
+                && v.position[2].abs() < CHEST_HALF.y
+        })
+        .collect();
+    assert!(!floor.is_empty(), "no floor inside the chest");
+    assert!(floor.iter().all(|v| v.tint.iter().all(|&t| t < 0.3)));
+    // The underside of the lid is dark too.
+    let lid = build(Model::ChestLid);
+    assert!(
+        lid.vertices
+            .iter()
+            .filter(|v| v.normal[1] < -0.99)
+            .all(|v| v.tint.iter().all(|&t| t < 0.3))
+    );
+}
+
+#[test]
+fn ground_items_lie_on_the_floor() {
+    for m in Model::GROUND_ITEMS {
+        let (lo, hi) = bounds(&build(m));
+        // Resting on the floor, low, and centred where they lie.
+        assert!(lo.y.abs() < 0.005, "{} rests at {}", m.name(), lo.y);
+        assert!(hi.y < 0.25, "{} is {} tall", m.name(), hi.y);
+        let reach = Vec2::new(lo.x.abs().max(hi.x.abs()), lo.z.abs().max(hi.z.abs()));
+        assert!(reach.length() < 0.3, "{} reaches {reach}", m.name());
+        let centre = (lo + hi) / 2.0;
+        assert!(
+            Vec2::new(centre.x, centre.z).length() < 0.06,
+            "{} is centred at {centre}",
+            m.name()
+        );
+    }
+    // Each is its own shape.
+    for (i, &a) in Model::GROUND_ITEMS.iter().enumerate() {
+        for &b in &Model::GROUND_ITEMS[i + 1..] {
+            assert_ne!(build(a), build(b), "{} and {}", a.name(), b.name());
+        }
+    }
+}
+
+#[test]
+fn accents_sit_in_their_settings() {
+    for m in Model::ALL {
+        let Some((accent, at)) = m.accent() else {
+            continue;
+        };
+        let (lo, hi) = bounds(&build(m));
+        let (alo, ahi) = bounds(&build(accent));
+        let (alo, ahi) = (alo + at, ahi + at);
+        // Within the model's footprint (eyes stand a little proud of
+        // the face), sunk into it and standing out of it.
+        let (lo, hi) = (lo - Vec3::splat(0.01), hi + Vec3::splat(0.01));
+        assert!(
+            alo.x >= lo.x && ahi.x <= hi.x && alo.z >= lo.z && ahi.z <= hi.z,
+            "{}'s {} is off it",
+            m.name(),
+            accent.name()
+        );
+        assert!(alo.y < hi.y, "{}'s {} floats", m.name(), accent.name());
+        if accent == Model::Gem {
+            assert!(ahi.y > hi.y - 0.01, "{}'s gem is buried", m.name());
+        }
+        // Something of the model sits close round the accent's foot.
+        let middle = (alo + ahi) / 2.0;
+        let base = build(m).vertices.iter().any(|v| {
+            let p = Vec3::from(v.position);
+            (p.y - alo.y).abs() < 0.012 && Vec2::new(p.x - middle.x, p.z - middle.z).length() < 0.04
+        });
+        assert!(base, "{}'s {} floats", m.name(), accent.name());
+    }
+    for m in [Model::Amulet, Model::Ring, Model::Trinket, Model::Focus] {
+        assert!(m.accent().is_some(), "{} has no accent", m.name());
+    }
+}
+
+#[test]
+fn the_glint_fades_towards_its_points() {
+    let glint = build(Model::Glint);
+    let tint = |v: &Vertex| Vec3::from(v.tint).length();
+    let heart = glint
+        .vertices
+        .iter()
+        .filter(|v| Vec3::from(v.position).length() < 0.02)
+        .map(tint)
+        .fold(0.0, f32::max);
+    let tips = glint
+        .vertices
+        .iter()
+        .filter(|v| Vec3::from(v.position).length() > 0.04)
+        .map(tint)
+        .fold(0.0, f32::max);
+    assert!(tips < heart * 0.5, "tips {tips}, heart {heart}");
+    // Taller than it is wide: it stands upright over the item.
+    let (lo, hi) = bounds(&glint);
+    assert!(hi.y - lo.y > 1.5 * (hi.x - lo.x));
+}
+
+#[test]
+fn the_bounds_table_matches_the_meshes() {
+    for m in Model::ALL {
+        assert_eq!(super::bounds(m), bounds(&build(m)), "{}", m.name());
+    }
+}
+
+/// A ten-sided upright tube, one unit tall and one across, open-ended.
+fn test_tube(art: &mut Art) {
+    art.tube(Vec3::ZERO, Vec3::Y, 0.5, 0.5, 10, SOCKET);
+}
+
+#[test]
+fn smoothing_rounds_a_tube_and_keeps_a_box_sharp() {
+    let mut art = Art::new(1.0);
+    art.smooth(60.0, test_tube);
+    for v in &art.mesh.vertices {
+        // Every normal now points straight out from the axis.
+        let p = Vec3::from(v.position);
+        let out = Vec3::new(p.x, 0.0, p.z).normalize();
+        assert!(Vec3::from(v.normal).dot(out) > 0.999, "{p}");
+    }
+    // A box's faces meet at 90 degrees: sharper than the crease, so each
+    // keeps its own normal.
+    let mut flat = Art::new(1.0);
+    flat.cuboid(Vec3::ZERO, Vec3::splat(0.5), SOCKET);
+    let mut smoothed = Art::new(1.0);
+    smoothed.smooth(60.0, |a| a.cuboid(Vec3::ZERO, Vec3::splat(0.5), SOCKET));
+    for (a, b) in flat.mesh.vertices.iter().zip(&smoothed.mesh.vertices) {
+        assert!(Vec3::from(a.normal).dot(Vec3::from(b.normal)) > 0.9999);
+    }
+    // Past 90 degrees it rounds off: corners lean to the diagonal.
+    let mut round = Art::new(1.0);
+    round.smooth(100.0, |a| a.cuboid(Vec3::ZERO, Vec3::splat(0.5), SOCKET));
+    for v in &round.mesh.vertices {
+        let diagonal = Vec3::from(v.position).normalize();
+        assert!(Vec3::from(v.normal).dot(diagonal) > 0.99);
+    }
+}
+
+#[test]
+fn a_wrapped_patch_goes_once_round_with_its_middle_in_front() {
+    let rect = Rect::new(32.0, 16.0, 96.0, 80.0);
+    let mut art = Art::new(1.0);
+    art.wrapped(
+        layer::SKIN_SKELETON,
+        rect,
+        Vec3::ZERO,
+        Vec3::Y,
+        Vec3::NEG_Z,
+        TAU,
+        test_tube,
+    );
+    let mesh = &art.mesh;
+    let (left, top) = (rect.uv(0.0, 0.0)[0], rect.uv(0.0, 0.0)[1]);
+    let (right, bottom) = (rect.uv(1.0, 1.0)[0], rect.uv(1.0, 1.0)[1]);
+    for v in &mesh.vertices {
+        assert_eq!(v.layer, layer::SKIN_SKELETON);
+        let p = Vec3::from(v.position);
+        let [u, w] = v.uv;
+        assert!((left..=right).contains(&u) && (top..=bottom).contains(&w));
+        // The top of the tube is the top of the patch.
+        let want = if p.y > 0.5 { top } else { bottom };
+        assert!((w - want).abs() < 1e-5, "{p}: v {w}");
+        // Dead ahead (-Z) is the middle of the patch, and a viewer in
+        // front, who sees the model's +X on their left, finds it on the
+        // picture's left.
+        if p.z < -0.49 {
+            assert!((u - (left + right) / 2.0).abs() < 1e-4, "{p}: u {u}");
+        }
+        if p.z < -0.1 && p.x > 0.1 {
+            assert!(u < (left + right) / 2.0, "{p}: u {u}");
+        }
+    }
+    // No face is smeared across the patch at the seam: each spans a tenth
+    // of the way round, and so a tenth of the patch.
+    for t in triangles(mesh) {
+        let us = t.map(|v| v.uv[0]);
+        let span = us.iter().copied().fold(f32::MIN, f32::max)
+            - us.iter().copied().fold(f32::MAX, f32::min);
+        assert!(span < 0.11 * (right - left), "{span}");
+    }
+    // Both edges of the patch are used: the seam at the back is closed.
+    let us: Vec<f32> = mesh.vertices.iter().map(|v| v.uv[0]).collect();
+    assert!(us.iter().any(|u| (u - left).abs() < 1e-5));
+    assert!(us.iter().any(|u| (u - right).abs() < 1e-5));
+}
+
+#[test]
+fn a_projected_patch_lies_flat_over_a_front_view() {
+    let rect = Rect::new(0.0, 0.0, 64.0, 64.0);
+    let (lo, hi) = (Vec3::new(-0.5, 0.0, -0.5), Vec3::new(0.5, 1.0, 0.5));
+    let mut art = Art::new(1.0);
+    art.projected(
+        layer::GEAR,
+        rect,
+        Vec3::new(hi.x, hi.y, 0.0),
+        Vec3::new(lo.x - hi.x, 0.0, 0.0),
+        Vec3::new(0.0, lo.y - hi.y, 0.0),
+        |a| a.block(lo, hi, SOCKET),
+    );
+    for v in &art.mesh.vertices {
+        assert_eq!(v.layer, layer::GEAR);
+        // The model's +X, top corner is the picture's top left.
+        let p = Vec3::from(v.position);
+        let want = rect.uv((hi.x - p.x) / (hi.x - lo.x), (hi.y - p.y) / (hi.y - lo.y));
+        assert!((Vec2::from(v.uv) - Vec2::from(want)).length() < 1e-5);
+    }
+}

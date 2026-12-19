@@ -14,8 +14,9 @@ sit in a cold, murky dark. Nothing is pixel-art and nothing is glossy.
 
 The reference set is a folder of screenshots from games of that period, kept
 out of the repository in `references/art-direction/`. They set the mood, the
-palette and the level of detail. We copy none of their characters, places,
-costumes or assets.
+palette, the level of detail and the craft: how much a texture shows, how a
+character is built and shaded. We match that standard and copy none of their
+characters, places, costumes or assets.
 
 ## 2. Rules
 
@@ -23,19 +24,34 @@ costumes or assets.
 - Textures are **smoothed, not blocky**: bilinear filtering with blended mip
   levels. Up close a surface goes soft and slightly smeared, never into
   visible square pixels.
-- Textures are small for what they cover (about 128 px for a whole wall tile),
-  so detail is broad: big shapes, stains and worn edges, not fine grain.
-- Textures look **painted**: soft-edged shapes, shading painted into the
-  texture (darker joints, lighter worn edges, grime gathering low down), and
-  slow drifts of hue across the surface. No per-pixel static, no hard
-  one-pixel outlines.
-- Detail on characters and gear is painted into the texture (straps, rivets,
-  mail, trim) in preference to modelling it.
+- Textures are 256 px: one for a whole wall tile, one for a whole creature.
+  That is small for what it covers, so up close it blurs, as it did then.
+- Textures look like **photographs of real surfaces, painted over**: fine
+  grit everywhere (pores, pitting, crumbling mortar, wood fibre, the weave
+  of cloth) under broad stains, damp and wear, with slow drifts of hue
+  across the surface. Local contrast is strong and edges are crisp where
+  the real thing has an edge: a crack, a joint, a plank's end. Never soft
+  airbrushed blobs, and never a cartoon outline: a joint between stones is
+  an uneven shadowed recess with crumbs of mortar in it, not a dark line of
+  one width.
+- Shading is painted into the texture: darker joints and undersides,
+  lighter worn edges and tops, grime gathering low down and in corners.
+- Creatures and gear carry their detail in a **skin**: one picture per
+  creature, laid over its parts, with everything painted where it belongs.
+  A face, ribs, sinew, wounds, straps and buckles, rivets, the rows of a
+  mail shirt, the edges of plates, stitching, trim. Model the big shapes
+  and paint the rest.
 
 ### 2.2 Shape
-- Low polygon counts, flat facets, strong and readable silhouettes. Limbs
-  and weapons are slightly over-thick so they read at a distance.
-- Stonework is big, irregular, hand-cut blocks, not even brick. Timber is
+- Low polygon counts and strong, readable silhouettes: a creature is some
+  800 to 1,600 triangles, a boss up to 2,000, a prop or weapon up to 500.
+- Anything grown or worn round (limbs, skulls, bellies, cloth, turned
+  wood) is **smooth-shaded**, so light rolls round it; anything cut or
+  forged (stone blocks, plate edges, blades, boxes) keeps hard edges.
+- Proportions are natural, not toy-like: a man is about seven heads tall,
+  with shoulders, a waist, knees and elbows where they belong. Weapons are
+  slightly over-thick so they read at a distance; bodies are not.
+- Stonework is rough, irregular, hand-laid blocks, not even brick. Timber is
   heavy, rough and weathered. Rock is layered and broken.
 
 ### 2.3 Colour

@@ -1,0 +1,484 @@
+//! Meshes for the things that move or stand in the dungeon, built in code.
+//!
+//! Model space: the origin is on the ground between the feet, +Y is up, and
+//! the model faces -Z (the same way a player with yaw 0 faces: north). One
+//! unit is one tile; the ceiling is 1.5 up and the player's eyes are at 0.62.
+//! A creature's right hand is on +X.
+//!
+//! Everything is built from a small kit of solids ([`Art`]): tapered boxes,
+//! low-poly lathes (cylinders, cones, balls), two-sided bands and drapes.
+//! Face normals are computed from the geometry, so they always agree with
+//! the winding, and UVs are projected at a fixed texel density so the
+//! chunky texture pixels are the same size all over a model.
+
+use std::{
+    f32::consts::{PI, TAU},
+    sync::OnceLock,
+};
+
+use engine::{
+    MeshData, Vertex,
+    glam::{Affine3A, Mat3, Quat, Vec2, Vec3},
+};
+
+use crate::textures::{Rect, layer};
+
+mod brute;
+mod ghoul;
+mod kit;
+mod loot;
+mod lord;
+mod props;
+mod skeleton;
+#[cfg(test)]
+mod tests;
+mod weapons;
+
+pub use self::props::{CHEST_HINGE, SCONCE_FLAME_BASE};
+use self::{brute::*, ghoul::*, kit::*, loot::*, lord::*, props::*, skeleton::*, weapons::*};
+
+/// Everything that has a model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Model {
+    /// The common enemy: a walking skeleton.
+    Skeleton,
+    /// A faster, hunched enemy.
+    Ghoul,
+    /// A sub-boss: big and heavy.
+    Brute,
+    /// A layer's boss.
+    Lord,
+    /// A treasure chest without its lid: a hollow banded box, dark inside.
+    Chest,
+    /// The chest's lid, in the chest's own model space: drawn where it is
+    /// built, it shuts the chest; turned about [`CHEST_HINGE`] it opens.
+    ChestLid,
+    /// The player's sword, as held in first person.
+    Sword,
+    /// A one-handed bearded hatchet.
+    Axe,
+    /// A one-handed flanged mace.
+    Mace,
+    /// A two-handed, double-bitted greataxe.
+    Greataxe,
+    /// A strung longbow.
+    Bow,
+    /// A mage's staff with a glowing crystal in a claw of roots.
+    Staff,
+    /// A short bone wand tipped with a glowing crystal.
+    Wand,
+    /// An arrow in flight.
+    Arrow,
+    /// A magic bolt in flight, drawn glowing.
+    Bolt,
+    /// A wall torch without its flame: an iron bracket holding a wooden
+    /// stick, hung on the wall plane z = 0 and reaching out along -Z.
+    Sconce,
+    /// A torch's flame, drawn glowing; its base is at the origin.
+    Flame,
+    /// Loot on the floor: an iron nasal helm, for head pieces.
+    Helm,
+    /// Loot on the floor: a breastplate with pauldrons lying on its back,
+    /// for chest and shoulder pieces.
+    Cuirass,
+    /// Loot on the floor: a pair of plated gauntlets, for hand pieces.
+    Gauntlets,
+    /// Loot on the floor: a buckled belt, for waist pieces.
+    Belt,
+    /// Loot on the floor: a pair of greaved boots, for leg and foot pieces.
+    Boots,
+    /// Loot on the floor: a heater shield lying face up.
+    Shield,
+    /// Loot on the floor: a quiver of arrows lying on its side.
+    Quiver,
+    /// Loot on the floor: a skull on a small plinth, a mage's focus.
+    Focus,
+    /// The focus skull's eyes, drawn glowing in the item's rarity colour,
+    /// in the focus's own model space.
+    FocusEyes,
+    /// Loot on the floor: a pendant on a chain. Its gem is [`Model::Gem`].
+    Amulet,
+    /// Loot on the floor: a ring with a raised setting for [`Model::Gem`].
+    Ring,
+    /// Loot on the floor: a carved rune stone set with [`Model::Gem`].
+    Trinket,
+    /// A cut gem, drawn glowing in the item's rarity colour on jewellery;
+    /// its point is at the origin.
+    Gem,
+    /// Loot on the floor: a round flask of red healing draught.
+    HealthPotion,
+    /// Loot on the floor: a round flask of blue mana draught.
+    ManaPotion,
+    /// Loot on the floor: a tall labelled vial of green sight elixir.
+    SightElixir,
+    /// The glint over an item on the floor, drawn glowing in its rarity
+    /// colour: a thin four-pointed star centred on the origin, fading
+    /// towards its points.
+    Glint,
+}
+
+impl Model {
+    pub const ALL: [Model; 34] = [
+        Model::Skeleton,
+        Model::Ghoul,
+        Model::Brute,
+        Model::Lord,
+        Model::Chest,
+        Model::ChestLid,
+        Model::Sword,
+        Model::Axe,
+        Model::Mace,
+        Model::Greataxe,
+        Model::Bow,
+        Model::Staff,
+        Model::Wand,
+        Model::Arrow,
+        Model::Bolt,
+        Model::Sconce,
+        Model::Flame,
+        Model::Helm,
+        Model::Cuirass,
+        Model::Gauntlets,
+        Model::Belt,
+        Model::Boots,
+        Model::Shield,
+        Model::Quiver,
+        Model::Focus,
+        Model::FocusEyes,
+        Model::Amulet,
+        Model::Ring,
+        Model::Trinket,
+        Model::Gem,
+        Model::HealthPotion,
+        Model::ManaPotion,
+        Model::SightElixir,
+        Model::Glint,
+    ];
+
+    /// Things that lie on the floor as loot, each built resting on y = 0
+    /// around the origin. (Weapons lie on the floor as their held models.)
+    pub const GROUND_ITEMS: [Model; 14] = [
+        Model::Helm,
+        Model::Cuirass,
+        Model::Gauntlets,
+        Model::Belt,
+        Model::Boots,
+        Model::Shield,
+        Model::Quiver,
+        Model::Focus,
+        Model::Amulet,
+        Model::Ring,
+        Model::Trinket,
+        Model::HealthPotion,
+        Model::ManaPotion,
+        Model::SightElixir,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Model::Skeleton => "skeleton",
+            Model::Ghoul => "ghoul",
+            Model::Brute => "brute",
+            Model::Lord => "lord",
+            Model::Chest => "chest",
+            Model::ChestLid => "chest-lid",
+            Model::Sword => "sword",
+            Model::Axe => "axe",
+            Model::Mace => "mace",
+            Model::Greataxe => "greataxe",
+            Model::Bow => "bow",
+            Model::Staff => "staff",
+            Model::Wand => "wand",
+            Model::Arrow => "arrow",
+            Model::Bolt => "bolt",
+            Model::Sconce => "sconce",
+            Model::Flame => "flame",
+            Model::Helm => "helm",
+            Model::Cuirass => "cuirass",
+            Model::Gauntlets => "gauntlets",
+            Model::Belt => "belt",
+            Model::Boots => "boots",
+            Model::Shield => "shield",
+            Model::Quiver => "quiver",
+            Model::Focus => "focus",
+            Model::FocusEyes => "focus-eyes",
+            Model::Amulet => "amulet",
+            Model::Ring => "ring",
+            Model::Trinket => "trinket",
+            Model::Gem => "gem",
+            Model::HealthPotion => "health-potion",
+            Model::ManaPotion => "mana-potion",
+            Model::SightElixir => "sight-elixir",
+            Model::Glint => "glint",
+        }
+    }
+
+    /// Seen up close in the player's hands, flying past or at the player's
+    /// feet: built with finer texture pixels.
+    fn close_up(self) -> bool {
+        !matches!(
+            self,
+            Model::Skeleton
+                | Model::Ghoul
+                | Model::Brute
+                | Model::Lord
+                | Model::Chest
+                | Model::ChestLid
+        )
+    }
+
+    pub fn from_name(name: &str) -> Option<Model> {
+        Model::ALL.into_iter().find(|m| m.name() == name)
+    }
+
+    /// The part drawn glowing in an item's rarity colour on this model, if
+    /// it has one, and where it sits in this model's space.
+    pub fn accent(self) -> Option<(Model, Vec3)> {
+        match self {
+            Model::Focus => Some((Model::FocusEyes, Vec3::ZERO)),
+            Model::Amulet => Some((Model::Gem, AMULET_GEM)),
+            Model::Ring => Some((Model::Gem, RING_GEM)),
+            Model::Trinket => Some((Model::Gem, TRINKET_GEM)),
+            _ => None,
+        }
+    }
+}
+
+/// The smallest box holding every vertex of `model`, as (min, max). Built
+/// once for every model and kept.
+pub fn bounds(model: Model) -> (Vec3, Vec3) {
+    static BOUNDS: OnceLock<[(Vec3, Vec3); Model::ALL.len()]> = OnceLock::new();
+    let all = BOUNDS.get_or_init(|| {
+        Model::ALL.map(|m| {
+            build(m).vertices.iter().fold(
+                (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)),
+                |(lo, hi), v| (lo.min(v.position.into()), hi.max(v.position.into())),
+            )
+        })
+    });
+    let index = Model::ALL
+        .iter()
+        .position(|&m| m == model)
+        .expect("every model is listed in Model::ALL");
+    all[index]
+}
+
+/// Adds an axis-aligned box spanning `min`..`max`, every face textured with
+/// `layer` and multiplied by `tint`.
+pub fn push_box(mesh: &mut MeshData, min: Vec3, max: Vec3, tint: Vec3, layer: u32) {
+    let (a, b) = (min, max);
+    let uvs = [
+        Vec2::new(0.0, 1.0),
+        Vec2::new(1.0, 1.0),
+        Vec2::new(1.0, 0.0),
+        Vec2::new(0.0, 0.0),
+    ];
+    // Each face: four corners counter-clockwise seen from outside, and its normal.
+    let faces = [
+        // +Z
+        (
+            [
+                Vec3::new(a.x, a.y, b.z),
+                Vec3::new(b.x, a.y, b.z),
+                Vec3::new(b.x, b.y, b.z),
+                Vec3::new(a.x, b.y, b.z),
+            ],
+            Vec3::Z,
+        ),
+        // -Z
+        (
+            [
+                Vec3::new(b.x, a.y, a.z),
+                Vec3::new(a.x, a.y, a.z),
+                Vec3::new(a.x, b.y, a.z),
+                Vec3::new(b.x, b.y, a.z),
+            ],
+            Vec3::NEG_Z,
+        ),
+        // +X
+        (
+            [
+                Vec3::new(b.x, a.y, b.z),
+                Vec3::new(b.x, a.y, a.z),
+                Vec3::new(b.x, b.y, a.z),
+                Vec3::new(b.x, b.y, b.z),
+            ],
+            Vec3::X,
+        ),
+        // -X
+        (
+            [
+                Vec3::new(a.x, a.y, a.z),
+                Vec3::new(a.x, a.y, b.z),
+                Vec3::new(a.x, b.y, b.z),
+                Vec3::new(a.x, b.y, a.z),
+            ],
+            Vec3::NEG_X,
+        ),
+        // +Y
+        (
+            [
+                Vec3::new(a.x, b.y, b.z),
+                Vec3::new(b.x, b.y, b.z),
+                Vec3::new(b.x, b.y, a.z),
+                Vec3::new(a.x, b.y, a.z),
+            ],
+            Vec3::Y,
+        ),
+        // -Y
+        (
+            [
+                Vec3::new(a.x, a.y, a.z),
+                Vec3::new(b.x, a.y, a.z),
+                Vec3::new(b.x, a.y, b.z),
+                Vec3::new(a.x, a.y, b.z),
+            ],
+            Vec3::NEG_Y,
+        ),
+    ];
+    for (corners, normal) in faces {
+        mesh.push_quad(corners, uvs, normal, tint, layer);
+    }
+}
+
+/// Builds the mesh for `model`.
+pub fn build(model: Model) -> MeshData {
+    let mut art = Art::new(if model.close_up() {
+        SWORD_DENSITY
+    } else {
+        DENSITY
+    });
+    match model {
+        Model::Skeleton => skeleton(&mut art),
+        Model::Ghoul => ghoul(&mut art),
+        Model::Brute => brute(&mut art),
+        Model::Lord => lord(&mut art),
+        Model::Chest => chest(&mut art),
+        Model::ChestLid => chest_lid(&mut art),
+        Model::Sword => sword(&mut art, SWORD_STEEL, SWORD_GUARD, SWORD_GRIP, true),
+        Model::Axe => axe(&mut art),
+        Model::Mace => mace(&mut art),
+        Model::Greataxe => greataxe(&mut art),
+        Model::Bow => bow(&mut art),
+        Model::Staff => staff(&mut art),
+        Model::Wand => wand(&mut art),
+        Model::Arrow => arrow(&mut art),
+        Model::Bolt => bolt(&mut art),
+        Model::Sconce => sconce(&mut art),
+        Model::Flame => flame(&mut art),
+        Model::Helm => helm(&mut art),
+        Model::Cuirass => cuirass(&mut art),
+        Model::Gauntlets => gauntlets(&mut art),
+        Model::Belt => belt(&mut art),
+        Model::Boots => boots(&mut art),
+        Model::Shield => shield(&mut art),
+        Model::Quiver => quiver(&mut art),
+        Model::Focus => focus(&mut art),
+        Model::FocusEyes => focus_eyes(&mut art),
+        Model::Amulet => amulet(&mut art),
+        Model::Ring => ring(&mut art),
+        Model::Trinket => trinket(&mut art),
+        Model::Gem => gem(&mut art),
+        Model::HealthPotion => flask(&mut art, HEALTH_DRAUGHT),
+        Model::ManaPotion => flask(&mut art, MANA_DRAUGHT),
+        Model::SightElixir => vial(&mut art),
+        Model::Glint => glint(&mut art),
+    }
+    art.mesh
+}
+
+/// The mesh for an elite of `model`'s kind, if its elites wear more than
+/// the ordinary model: the same body plus gear that marks the rank in
+/// silhouette (a helm, a pauldron, horns) and in one accent colour.
+pub fn build_elite(model: Model) -> Option<MeshData> {
+    let gear: fn(&mut Art) = match model {
+        Model::Skeleton => skeleton_elite_gear,
+        Model::Ghoul => ghoul_elite_gear,
+        _ => return None,
+    };
+    let mut art = Art::new(DENSITY);
+    art.mesh = build(model);
+    gear(&mut art);
+    Some(art.mesh)
+}
+
+/// The parts a creature's mesh is cut into, so that it can be posed: each
+/// is rigid and turns about a joint.
+pub mod part {
+    /// Everything that does not move by itself: chest, hips, skirts.
+    pub const TORSO: usize = 0;
+    pub const HEAD: usize = 1;
+    /// The right side of the body. Arms and legs are numbered by side.
+    pub const RIGHT: usize = 0;
+    pub const LEFT: usize = 1;
+
+    /// The upper arm on `side`.
+    pub const fn arm(side: usize) -> usize {
+        2 + 2 * side
+    }
+
+    /// The forearm on `side`, with its hand and whatever the hand holds.
+    pub const fn forearm(side: usize) -> usize {
+        3 + 2 * side
+    }
+
+    pub const fn thigh(side: usize) -> usize {
+        6 + 2 * side
+    }
+
+    /// The shin on `side`, with its foot.
+    pub const fn shin(side: usize) -> usize {
+        7 + 2 * side
+    }
+
+    pub const COUNT: usize = 10;
+}
+
+/// Where a creature's joints are in the pose it is modelled in.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Joints {
+    /// Where the head turns on the neck.
+    pub neck: Vec3,
+    /// Where the body bends over the hips.
+    pub waist: Vec3,
+    /// Shoulder, elbow and wrist of the right arm, then of the left.
+    pub arms: [[Vec3; 3]; 2],
+    /// Hip, knee and ankle of the right leg, then of the left. `None` for
+    /// a creature whose legs never show.
+    pub legs: Option<[[Vec3; 3]; 2]>,
+}
+
+/// The joints of `model`, if it is a creature that can be posed.
+pub fn joints(model: Model) -> Option<Joints> {
+    match model {
+        Model::Skeleton => Some(SKELETON),
+        Model::Ghoul => Some(GHOUL),
+        Model::Brute => Some(BRUTE),
+        Model::Lord => Some(LORD),
+        _ => None,
+    }
+}
+
+/// A creature's mesh cut into its [`part`]s, each still where [`build`]
+/// puts it, to be turned about its joint (see [`joints`]). With `elite`,
+/// the parts wear the elite's gear where the kind has any. `None` for
+/// anything that is not a creature. A part the creature lacks is empty.
+pub fn build_parts(model: Model, elite: bool) -> Option<[MeshData; part::COUNT]> {
+    joints(model)?;
+    let mut art = Art::new(DENSITY);
+    match model {
+        Model::Skeleton => skeleton(&mut art),
+        Model::Ghoul => ghoul(&mut art),
+        Model::Brute => brute(&mut art),
+        Model::Lord => lord(&mut art),
+        _ => return None,
+    }
+    if elite {
+        match model {
+            Model::Skeleton => skeleton_elite_gear(&mut art),
+            Model::Ghoul => ghoul_elite_gear(&mut art),
+            _ => {}
+        }
+    }
+    Some(art.split())
+}

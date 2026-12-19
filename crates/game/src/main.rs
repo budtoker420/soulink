@@ -70,6 +70,31 @@ fn run(opts: &Options) -> Result<()> {
         println!("wrote every sound to {}", dir.display());
         return Ok(());
     }
+    if let Some(path) = &opts.textures {
+        let image = match &opts.layer {
+            None => textures::sheet(6),
+            Some(name) => {
+                let names = textures::layer::NAMES;
+                let index = names.iter().position(|n| n == name).with_context(|| {
+                    format!(
+                        "--layer: unknown layer {name:?} (one of: {})",
+                        names.join(", ")
+                    )
+                })?;
+                textures::tiled(index as u32, 2)
+            }
+        };
+        image
+            .save_png(path)
+            .with_context(|| format!("saving {}", path.display()))?;
+        println!(
+            "wrote {} ({}x{})",
+            path.display(),
+            image.width,
+            image.height
+        );
+        return Ok(());
+    }
     if let Some(name) = &opts.model {
         return model_screenshot(name, opts);
     }
@@ -189,13 +214,17 @@ fn model_screenshot(name: &str, opts: &Options) -> Result<()> {
                 })?,
         ),
     };
-    let (mesh, frame) =
+    let (mesh, mut frame) =
         preview::stage(model, elite, opts.yaw_degrees.unwrap_or(0.0), pose.as_ref());
+    let (w, h) = SCREENSHOT_SIZE;
+    if let Some(zoom) = opts.zoom {
+        let aim = opts.aim.unwrap_or(0.5);
+        preview::move_in(&mesh, &mut frame.camera, w as f32 / h as f32, zoom, aim);
+    }
     let gpu = Gpu::new(Gpu::new_instance(), None)?;
     let mut renderer = Renderer::new(&gpu, offscreen::OFFSCREEN_FORMAT);
     renderer.set_texture_layers(&gpu, &textures::all());
     renderer.add_static_mesh(&gpu, &mesh);
-    let (w, h) = SCREENSHOT_SIZE;
     let image = offscreen::render_to_image(&gpu, &mut renderer, w, h, &frame)?;
     image
         .save_png(path)

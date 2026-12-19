@@ -1,23 +1,119 @@
 //! Procedural textures, generated at startup.
 //!
-//! They are painted rather than pixelled (see `docs/ART.md`): soft shapes
-//! built from smooth multi-octave noise, with the shading painted in (dark
-//! recessed joints, lighter worn edges, grime and damp, slow drifts of hue
-//! between the palette anchors). The renderer samples them with bilinear
-//! filtering and blended mips, which softens them further, so every shape is
-//! kept broad enough to survive that. Every layer is deterministic and tiles
-//! seamlessly in both directions: walls and floors repeat once per tile and
-//! models project them at a fixed texel density.
+//! They are painted rather than pixelled (see `docs/ART.md`): shapes built
+//! from multi-octave noise, with the shading painted in (dark recessed
+//! joints, lighter worn edges, grime and damp, slow drifts of hue between
+//! the palette anchors). The renderer samples them with bilinear filtering
+//! and blended mips. Every layer is deterministic.
+//!
+//! There are three kinds of layer, each with its own files:
+//! - [`world`]: the dungeon's surfaces. Walls and floors repeat once per
+//!   tile, so these tile seamlessly in both directions.
+//! - [`materials`]: finishes shared by models, which project them at a
+//!   fixed texel density, so these tile too.
+//! - skins ([`skeleton`], [`ghoul`], [`brute`], [`lord`]) and [`gear`]:
+//!   one picture per creature (and one for props, weapons and loot), cut
+//!   into patches that the model lays over its parts. These need not tile.
+//!
+//! Generators work in texture units, not pixels: a texture is [`S`] (128)
+//! units across however many pixels it has, so a generator reads the same
+//! at any [`SIZE`]. Use [`paint`], which hands over each pixel's position
+//! in units.
 
 use std::f32::consts::TAU;
 
 use engine::Image;
 
-/// Texture size in pixels (square). One texture spans one tile.
-pub const SIZE: u32 = 128;
+pub mod brute;
+pub mod gear;
+pub mod ghoul;
+pub mod lord;
+mod materials;
+pub mod skeleton;
+mod world;
 
-/// [`SIZE`] as a float, for pixel-space maths.
-const S: f32 = SIZE as f32;
+pub use self::{
+    brute::brute_skin,
+    gear::gear,
+    ghoul::ghoul_skin,
+    lord::lord_skin,
+    materials::{bone, cloth, flesh, iron, leather, plain, steel, wood},
+    skeleton::skeleton_skin,
+    world::{ceiling, flagstone_floor, stairs_down, stone_wall, wooden_door},
+};
+
+/// Texture size in pixels (square). One world texture spans one tile.
+pub const SIZE: u32 = 256;
+
+/// How many texture units a texture is across, whatever its [`SIZE`]: all
+/// the texture maths (noise periods, joint widths, block layouts) is in
+/// these units, and wraps every `S` of them.
+const S: f32 = 128.0;
+
+/// Texture units per pixel.
+const UNIT: f32 = S / SIZE as f32;
+
+/// A rectangle of a patched layer (a skin, or the gear sheet), in texture
+/// units with (0, 0) the picture's top left corner: where the painter put
+/// the picture of one part, and so where the model finds it. Each skin
+/// keeps its rectangles as constants beside its painter, and the model uses
+/// the same constants, so the two cannot drift apart.
+///
+/// Leave a gutter of a couple of units between patches, painted like their
+/// edges: smoothing and mip levels blend a little across the border.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Rect {
+    pub x0: f32,
+    pub y0: f32,
+    pub x1: f32,
+    pub y1: f32,
+}
+
+// Until the first skin is painted, nothing uses these.
+#[allow(dead_code)]
+impl Rect {
+    /// The rectangle from (`x0`, `y0`), its top left, to (`x1`, `y1`).
+    pub const fn new(x0: f32, y0: f32, x1: f32, y1: f32) -> Rect {
+        Rect { x0, y0, x1, y1 }
+    }
+
+    pub fn width(&self) -> f32 {
+        self.x1 - self.x0
+    }
+
+    pub fn height(&self) -> f32 {
+        self.y1 - self.y0
+    }
+
+    /// Where the point (`x`, `y`) in texture units falls in the rectangle,
+    /// as fractions (0, 0) top left to (1, 1) bottom right; `None` outside
+    /// it. For painters: `if let Some((s, t)) = CHEST.inside(x, y) { .. }`.
+    pub fn inside(&self, x: f32, y: f32) -> Option<(f32, f32)> {
+        let s = (x - self.x0) / self.width();
+        let t = (y - self.y0) / self.height();
+        ((0.0..=1.0).contains(&s) && (0.0..=1.0).contains(&t)).then_some((s, t))
+    }
+
+    /// Texture coordinates (0..1 across the whole texture) of the point
+    /// the fractions (`s`, `t`) across and down the rectangle, clamped to
+    /// it and kept half a pixel inside so a neighbouring patch never shows.
+    pub fn uv(&self, s: f32, t: f32) -> [f32; 2] {
+        let inset = 0.5 * UNIT;
+        [
+            lerp(self.x0 + inset, self.x1 - inset, s.clamp(0.0, 1.0)) / S,
+            lerp(self.y0 + inset, self.y1 - inset, t.clamp(0.0, 1.0)) / S,
+        ]
+    }
+}
+
+/// A texture painted by `colour`, which is given each pixel's position in
+/// texture units (0..[`S`] both ways, x right and y down) and returns its
+/// sRGB colour.
+fn paint(colour: impl Fn(f32, f32) -> [f32; 3]) -> Image {
+    Image::from_fn(SIZE, SIZE, |px, py| {
+        pixel(colour(px as f32 * UNIT, py as f32 * UNIT))
+    })
+}
 
 /// Texture array layers, in the order [`all`] returns them.
 pub mod layer {
@@ -44,8 +140,57 @@ pub mod layer {
     pub const LEATHER: u32 = 11;
     /// Near-white and almost flat: eyes, mouths, anything that is all tint.
     pub const PLAIN: u32 = 12;
+    /// The skeleton's skin: one picture cut into patches for its parts.
+    #[allow(dead_code)]
+    pub const SKIN_SKELETON: u32 = 13;
+    /// The ghoul's skin.
+    #[allow(dead_code)]
+    pub const SKIN_GHOUL: u32 = 14;
+    /// The brute's skin.
+    #[allow(dead_code)]
+    pub const SKIN_BRUTE: u32 = 15;
+    /// The lord's skin.
+    #[allow(dead_code)]
+    pub const SKIN_LORD: u32 = 16;
+    /// Painted detail for props, weapons and loot, cut into patches.
+    #[allow(dead_code)]
+    pub const GEAR: u32 = 17;
     /// How many layers there are.
-    pub const COUNT: u32 = 13;
+    pub const COUNT: u32 = 18;
+
+    /// Each layer's name, for `--textures`.
+    pub const NAMES: [&str; COUNT as usize] = [
+        "wall",
+        "floor",
+        "ceiling",
+        "door",
+        "stairs",
+        "bone",
+        "flesh",
+        "iron",
+        "cloth",
+        "wood",
+        "steel",
+        "leather",
+        "plain",
+        "skin-skeleton",
+        "skin-ghoul",
+        "skin-brute",
+        "skin-lord",
+        "gear",
+    ];
+
+    /// Layers that are one picture cut into patches rather than a finish
+    /// that repeats, and so need not tile.
+    #[allow(dead_code)]
+    pub const PATCHED: [u32; 6] = [
+        STAIRS,
+        SKIN_SKELETON,
+        SKIN_GHOUL,
+        SKIN_BRUTE,
+        SKIN_LORD,
+        GEAR,
+    ];
 }
 
 /// Every texture layer, indexed by the constants in [`layer`].
@@ -64,9 +209,39 @@ pub fn all() -> Vec<Image> {
         steel(),
         leather(),
         plain(),
+        skeleton_skin(),
+        ghoul_skin(),
+        brute_skin(),
+        lord_skin(),
+        gear(),
     ];
     debug_assert_eq!(layers.len(), layer::COUNT as usize);
     layers
+}
+
+/// Every layer in one picture, `columns` across in layer order with a thin
+/// gap between them, for looking them all over at once.
+pub fn sheet(columns: u32) -> Image {
+    const GAP: u32 = 4;
+    let layers = all();
+    let rows = (layers.len() as u32).div_ceil(columns);
+    let cell = SIZE + GAP;
+    Image::from_fn(columns * cell - GAP, rows * cell - GAP, |x, y| {
+        let index = (y / cell * columns + x / cell) as usize;
+        match layers.get(index) {
+            Some(layer) if x % cell < SIZE && y % cell < SIZE => layer.get(x % cell, y % cell),
+            _ => [255, 0, 255, 255],
+        }
+    })
+}
+
+/// One layer repeated `repeats` times each way, pixel for pixel: how it
+/// looks as it tiles.
+pub fn tiled(layer: u32, repeats: u32) -> Image {
+    let image = &all()[layer as usize];
+    Image::from_fn(SIZE * repeats, SIZE * repeats, |x, y| {
+        image.get(x % SIZE, y % SIZE)
+    })
 }
 
 /// Palette anchors from the art direction, as 0..1 sRGB.
@@ -327,125 +502,7 @@ impl Courses {
 }
 
 // ---------------------------------------------------------------------------
-// World surfaces.
-
-/// Big, irregular hand-cut stone blocks in courses of differing height:
-/// slate-to-ash grey with a slight drift of ochre and olive, separated by
-/// narrow shadowed seams, with lit top edges and blotchy damp and moss
-/// gathering low down. The colour stays cool: the torches bring the warmth.
-pub fn stone_wall() -> Image {
-    let courses = Courses::new(4, 0.4, (2, 3), 0.45, 1);
-    Image::from_fn(SIZE, SIZE, |px, py| {
-        let (x, y) = (px as f32, py as f32);
-        // Hand-cut joints wander a little rather than running ruler-straight.
-        let wx = x + 8.0 * (noise(x, y, 4, 2) - 0.5) + 3.0 * (noise(x, y, 16, 14) - 0.5);
-        let wy = y + 5.0 * (noise(x, y, 4, 3) - 0.5) + 2.0 * (noise(x, y, 16, 15) - 0.5);
-        let cell = courses.locate(wx, wy);
-        // Chipped arrises bite a little, unevenly, into each block's edge.
-        let chip = smoothstep(0.5, 0.8, fbm(x, y, 16, 2, 4));
-        let inner = cell.inner(1.5) - chip;
-        let joint = 1.0 - smoothstep(-0.2, 1.1, inner);
-
-        // Colour: each block its own shade of slate-to-ash, with slight slow
-        // drifts of ochre and olive across the whole wall.
-        let tone = rand(cell.id, 0, 5);
-        let drift = fbm(x, y, 2, 2, 6) - 0.5;
-        let mut col = mix(SLATE, ASH, 0.15 + 0.35 * tone + 0.45 * drift);
-        col = mix(col, OCHRE, 0.14 * smoothstep(0.5, 0.72, fbm(x, y, 2, 3, 7)));
-        col = mix(col, OLIVE, 0.2 * smoothstep(0.5, 0.72, fbm(x, y, 4, 3, 8)));
-
-        // Painted relief: a lumpy, blotchily weathered face with a few soft
-        // pits, a lit top edge and shaded underside, and a little shadow
-        // gathering along the seams.
-        let mut k = 0.72 + 0.4 * fbm(wx, wy, 8, 4, 9);
-        k *= 0.9 + 0.2 * fbm(wx, wy, 4, 3, 16);
-        k *= 1.0 - 0.15 * smoothstep(0.6, 0.74, fbm(x, y, 8, 3, 10));
-        let bevel = |d: f32| 1.0 - smoothstep(0.5, 5.0, d - chip);
-        k += 0.12 * bevel(cell.dt) + 0.05 * bevel(cell.dl)
-            - 0.14 * bevel(cell.db)
-            - 0.06 * bevel(cell.dr);
-        k *= 0.85 + 0.15 * smoothstep(0.0, 5.0, inner);
-
-        // Damp creeps up from below in blotches; moss takes hold where it is
-        // wettest. Kept moderate: the texture also repeats up the upper part
-        // of the wall.
-        let low = smoothstep(0.55, 1.0, y / S);
-        let blotch = smoothstep(0.45, 0.7, fbm(x, y, 4, 3, 11));
-        let damp = 0.7 * low * (0.3 + 0.7 * blotch);
-        k *= 1.0 - 0.25 * damp;
-        let moss = damp * smoothstep(0.45, 0.65, fbm(x, y, 8, 3, 12));
-        col = mix(col, MOSS, 0.45 * moss);
-
-        // The seam: the same stone in shadow, a little browner, not black.
-        let face = scale(col, k);
-        let seam = scale(
-            mix(col, UMBER, 0.35),
-            0.55 * (0.9 + 0.2 * fbm(x, y, 8, 2, 13)),
-        );
-        pixel(mix(face, seam, joint))
-    })
-}
-
-/// Big, worn, irregular flagstones of dark slate with grime in the hollows,
-/// slightly rounded worn edges and narrow grimy seams. A little darker than
-/// the walls.
-pub fn flagstone_floor() -> Image {
-    let slabs = Courses::new(3, 0.35, (2, 3), 0.4, 21);
-    Image::from_fn(SIZE, SIZE, |px, py| {
-        let (x, y) = (px as f32, py as f32);
-        let wx = x + 9.0 * (noise(x, y, 4, 22) - 0.5) + 3.0 * (noise(x, y, 16, 36) - 0.5);
-        let wy = y + 9.0 * (noise(x, y, 4, 23) - 0.5) + 3.0 * (noise(x, y, 16, 37) - 0.5);
-        let cell = slabs.locate(wx, wy);
-        let chip = smoothstep(0.5, 0.8, fbm(x, y, 16, 2, 24));
-        let inner = cell.inner(2.0) - chip;
-        let joint = 1.0 - smoothstep(-0.2, 1.3, inner);
-
-        let tone = rand(cell.id, 0, 25);
-        let drift = fbm(x, y, 2, 2, 26) - 0.5;
-        let mut col = mix(SLATE, ASH, 0.08 + 0.3 * tone + 0.4 * drift);
-        col = mix(col, OCHRE, 0.1 * smoothstep(0.5, 0.72, fbm(x, y, 2, 3, 27)));
-
-        // Grime settles in the hollows; feet polish the rest.
-        let relief = fbm(wx, wy, 8, 4, 28);
-        let grime = smoothstep(0.5, 0.75, fbm(x, y, 4, 4, 29));
-        col = mix(col, mix(scale(SLATE, 0.6), UMBER, 0.5), 0.45 * grime);
-        let mut k = (0.62 + 0.4 * relief) * (1.0 - 0.15 * grime);
-        // Worn, rounded edges catch a little light before dropping into the
-        // seam.
-        k += 0.08 * (1.0 - smoothstep(1.0, 6.0, inner)) * noise(x, y, 8, 30);
-        k *= 0.85 + 0.15 * smoothstep(0.0, 5.0, inner);
-
-        // Faint old cracks wandering across some slabs.
-        let field = fbm(x + 12.0 * (noise(x, y, 4, 31) - 0.5), y, 2, 3, 32);
-        let crack = (1.0 - smoothstep(0.004, 0.016, (field - 0.5).abs()))
-            * smoothstep(0.5, 0.62, noise(x, y, 4, 33))
-            * if rand(cell.id, 1, 34) > 0.5 { 1.0 } else { 0.0 };
-        k *= 1.0 - 0.25 * crack;
-
-        let face = scale(col, k);
-        let seam = scale(
-            mix(col, UMBER, 0.4),
-            0.5 * (0.9 + 0.2 * fbm(x, y, 8, 2, 35)),
-        );
-        pixel(mix(face, seam, joint))
-    })
-}
-
-/// Dark, rough, layered rock, low in contrast so it recedes.
-pub fn ceiling() -> Image {
-    Image::from_fn(SIZE, SIZE, |px, py| {
-        let (x, y) = (px as f32, py as f32);
-        let rock = fbm(x, y, 4, 5, 41);
-        // Layered, broken strata: ridged noise stretched sideways, only
-        // faintly marked.
-        let strata = 1.0 - (2.0 * fbm2(x, y, 2, 6, 3, 42) - 1.0).abs();
-        let breaks = smoothstep(0.82, 0.95, strata);
-        let mut col = mix(SLATE, UMBER, 0.35 + 0.3 * (fbm(x, y, 2, 2, 43) - 0.5));
-        col = mix(col, OLIVE, 0.1 * smoothstep(0.5, 0.7, fbm(x, y, 4, 2, 44)));
-        let k = (0.68 + 0.3 * rock + 0.04 * (strata - 0.5)) * (1.0 - 0.07 * breaks);
-        pixel(scale(col, k))
-    })
-}
+// Shared painting.
 
 /// Weathered timber. `a` runs along the grain and `b` across it (both in
 /// pixels, both tiling); `lo` and `hi` are the distances to the plank's two
@@ -484,273 +541,6 @@ fn timber(a: f32, b: f32, lo: f32, hi: f32, id: u32, seed: u32) -> [f32; 3] {
     mix(scale(col, k), SOOT, 0.9 * gap)
 }
 
-/// Heavy weathered vertical planks held by two dull iron bands with rivets:
-/// doors, jambs and lintels.
-pub fn wooden_door() -> Image {
-    const BANDS: [f32; 2] = [28.0, 96.0];
-    const HALF: f32 = 8.0;
-    const RIVET: f32 = 3.5;
-    let planks = Courses::new(1, 0.0, (5, 5), 0.3, 51);
-    // Light falling from the upper left, for the rivet heads.
-    let light = {
-        let l = [-0.45f32, -0.6, 0.66];
-        let n = (l[0] * l[0] + l[1] * l[1] + l[2] * l[2]).sqrt();
-        [l[0] / n, l[1] / n, l[2] / n]
-    };
-    Image::from_fn(SIZE, SIZE, |px, py| {
-        let (x, y) = (px as f32, py as f32);
-        let cell = planks.locate(x, y);
-        let mut c = timber(y, x, cell.dl, cell.dr, cell.id, 52);
-
-        let dy = BANDS
-            .iter()
-            .map(|&b| y - b)
-            .min_by(|a, b| a.abs().total_cmp(&b.abs()))
-            .unwrap_or(S);
-        // The band's shadow on the wood just beneath it.
-        let below = dy - HALF;
-        if below > 0.0 {
-            c = scale(c, 1.0 - 0.45 * (1.0 - smoothstep(0.0, 5.0, below)));
-        }
-        let ragged = 0.8 * (noise(x, y, 16, 53) - 0.5);
-        let band = 1.0 - smoothstep(HALF - 1.0, HALF + 0.5, dy.abs() + ragged);
-        if band > 0.0 {
-            let rust = smoothstep(0.5, 0.72, fbm(x, y, 8, 3, 54));
-            let iron = mix([0.25, 0.25, 0.26], [0.36, 0.22, 0.13], 0.6 * rust);
-            let t = dy + HALF; // 0 at the band's top edge
-            let mut k = 0.85 + 0.3 * fbm(x, y, 16, 2, 55);
-            k += 0.35 * (1.0 - smoothstep(0.0, 3.0, t))
-                - 0.35 * smoothstep(2.0 * HALF - 3.0, 2.0 * HALF, t);
-            // A domed rivet across the middle of each plank.
-            let rx = (cell.dl - cell.w * 0.5) / RIVET;
-            let ry = dy / RIVET;
-            let r = rx.hypot(ry);
-            let head = 1.0 - smoothstep(0.8, 1.05, r);
-            if head > 0.0 {
-                let h = (1.0 - r * r).max(0.0).sqrt();
-                let lit = (rx * light[0] + ry * light[1] + h * light[2]).max(0.0);
-                k = lerp(k, 0.45 + 0.9 * lit, head);
-            }
-            k *= 1.0 - 0.3 * (1.0 - smoothstep(1.0, 1.5, r)) * (1.0 - head);
-            c = mix(c, scale(iron, k), band);
-        }
-        pixel(c)
-    })
-}
-
-/// Steps descending into darkness inside a pale stone kerb, so the stairs
-/// read clearly against the ordinary floor.
-pub fn stairs_down() -> Image {
-    const KERB: f32 = 12.0;
-    const STEPS: [f32; 5] = [1.15, 0.82, 0.58, 0.38, 0.22];
-    let well = S - 2.0 * KERB;
-    let step = well / STEPS.len() as f32;
-    Image::from_fn(SIZE, SIZE, |px, py| {
-        let (x, y) = (px as f32 + 0.5, py as f32 + 0.5);
-        let rough = fbm(x, y, 8, 4, 61);
-        let col = mix(SLATE, ASH, 0.7 + 0.6 * (fbm(x, y, 2, 2, 62) - 0.5));
-        let col = mix(col, OCHRE, 0.25 * smoothstep(0.5, 0.7, fbm(x, y, 4, 2, 63)));
-        let edge = x.min(y).min(S - x).min(S - y);
-
-        // The kerb: worn pale stone with a rounded lip at the drop.
-        let lip = smoothstep(KERB - 5.0, KERB - 1.0, edge);
-        let kerb = (1.15 + 0.35 * (rough - 0.5)) * (1.0 + 0.15 * lip);
-
-        // The well: each step darker the further down it is, with a lit
-        // nosing and the next step's riser in shadow below it, and the side
-        // walls of the well shading in.
-        let ly = (y - KERB).clamp(0.0, well - 0.01);
-        let depth = ((ly / step) as usize).min(STEPS.len() - 1);
-        let in_step = ly - depth as f32 * step;
-        let mut k = STEPS[depth] * (0.85 + 0.3 * rough);
-        k *= 1.0 + 0.35 * (1.0 - smoothstep(0.0, 3.5, in_step));
-        k *= 1.0 - 0.5 * smoothstep(step - 7.0, step, in_step);
-        let side = (x - KERB).min(S - KERB - x);
-        k *= 0.6 + 0.4 * smoothstep(0.0, 12.0, side);
-
-        let inside = smoothstep(KERB - 1.0, KERB + 1.0, edge);
-        let joint = 1.0 - smoothstep(0.5, 2.5, (edge - KERB).abs());
-        let k = lerp(kerb, k, inside) * (1.0 - 0.6 * joint);
-        pixel(scale(col, k))
-    })
-}
-
-// ---------------------------------------------------------------------------
-// Model materials. Models project these at a fixed texel density, so all of
-// them tile; V runs down each face.
-
-/// Old bone: tan with ochre and brown stains, fibres running along it, soft
-/// pores and the odd faint hairline crack. Never white.
-pub fn bone() -> Image {
-    Image::from_fn(SIZE, SIZE, |px, py| {
-        let (x, y) = (px as f32, py as f32);
-        let (wx, wy) = warp(x, y, 10.0, 70);
-        let stain = fbm(wx, wy, 4, 4, 71);
-        let mut col = mix(BONE, OCHRE, 0.1 + 0.7 * smoothstep(0.42, 0.75, stain));
-        let dirt = smoothstep(0.58, 0.8, fbm(wx, wy, 4, 4, 72));
-        col = mix(col, BARK, 0.4 * dirt);
-        let fibres = fbm2(x, y, 16, 2, 3, 73);
-        let mut k = 0.86 + 0.18 * fibres;
-        k *= 1.0 - 0.1 * smoothstep(0.6, 0.75, fbm(x, y, 16, 3, 74));
-        // Hairline cracks: faint, soft contour lines of a warped noise, in
-        // places.
-        let field = fbm(wx, y, 4, 3, 76);
-        let crack = (1.0 - smoothstep(0.006, 0.03, (field - 0.5).abs()))
-            * smoothstep(0.5, 0.62, noise(x, y, 4, 77));
-        k *= 1.0 - 0.2 * crack;
-        pixel(scale(col, k))
-    })
-}
-
-/// Pale, near-neutral skin, mottled and bruised, with faint veins and old
-/// stains. Near grey so each creature's tint decides its colour; the
-/// mottling is fine enough that thin limbs come out mottled, not banded.
-pub fn flesh() -> Image {
-    const SKIN: [f32; 3] = [0.66, 0.655, 0.625];
-    const BRUISE: [f32; 3] = [0.50, 0.47, 0.49];
-    const SALLOW: [f32; 3] = [0.65, 0.62, 0.54];
-    const VEIN: [f32; 3] = [0.44, 0.45, 0.51];
-    const STAIN: [f32; 3] = [0.40, 0.31, 0.29];
-    Image::from_fn(SIZE, SIZE, |px, py| {
-        let (x, y) = (px as f32, py as f32);
-        let (wx, wy) = warp(x, y, 8.0, 80);
-        let mut col = mix(
-            SKIN,
-            BRUISE,
-            0.7 * smoothstep(0.5, 0.72, fbm(wx, wy, 8, 3, 81)),
-        );
-        col = mix(
-            col,
-            SALLOW,
-            0.5 * smoothstep(0.5, 0.72, fbm(wx, wy, 4, 2, 82)),
-        );
-        let k = 0.9 + 0.18 * fbm(x, y, 16, 2, 83);
-        // Veins: faint, soft contour lines of a warped noise.
-        let (vx, vy) = warp(x, y, 14.0, 84);
-        let field = fbm(vx, vy, 4, 2, 86);
-        let vein = 1.0 - smoothstep(0.008, 0.03, (field - 0.5).abs());
-        col = mix(col, VEIN, 0.3 * vein);
-        // Old stains and sores.
-        col = mix(
-            col,
-            STAIN,
-            0.4 * smoothstep(0.66, 0.8, fbm(wx, wy, 8, 4, 87)),
-        );
-        pixel(scale(col, k))
-    })
-}
-
-/// Dark, dull hammered slate-grey iron: soft dents, pitting, worn patches
-/// and rust in scattered patches over a minority of the surface. No
-/// direction to it, so it never bands.
-pub fn iron() -> Image {
-    const METAL: [f32; 3] = [0.29, 0.30, 0.31];
-    const RUST: [f32; 3] = [0.34, 0.24, 0.17];
-    Image::from_fn(SIZE, SIZE, |px, py| {
-        let (x, y) = (px as f32, py as f32);
-        let (wx, wy) = warp(x, y, 12.0, 90);
-        let mut col = mix(METAL, SLATE, 0.6 * fbm(x, y, 2, 2, 91));
-        let rust = smoothstep(0.6, 0.74, fbm(wx, wy, 4, 4, 92));
-        col = mix(col, RUST, 0.7 * rust);
-        col = mix(
-            col,
-            UMBER,
-            0.4 * rust * smoothstep(0.55, 0.7, fbm(wx, wy, 8, 3, 93)),
-        );
-        // Hammer dents: soft light and dark patches.
-        let mut k = 0.92 + 0.5 * (fbm(x, y, 8, 2, 94) - 0.5);
-        // Pitting.
-        k *= 1.0 - 0.18 * smoothstep(0.62, 0.76, fbm(wx, wy, 16, 3, 95));
-        // Worn, slightly brighter patches where nothing has rusted.
-        k += 0.08 * smoothstep(0.6, 0.75, fbm(x, y, 8, 3, 96)) * (1.0 - rust);
-        pixel(scale(col, k))
-    })
-}
-
-/// Coarse woven cloth with soft hanging folds, uneven threads, threadbare
-/// patches and stains. Near grey so a tint sets its colour.
-pub fn cloth() -> Image {
-    const WEAVE: [f32; 3] = [0.62, 0.60, 0.58];
-    const STAIN: [f32; 3] = [0.50, 0.47, 0.43];
-    Image::from_fn(SIZE, SIZE, |px, py| {
-        let (x, y) = (px as f32, py as f32);
-        // Folds hang down: noise that changes slowly along V.
-        let fold = fbm2(x, y, 6, 1, 3, 101);
-        let mut k = 0.56 + 0.66 * fold;
-        // Coarse basket weave and slubbed threads.
-        let weave = (x * TAU / 4.0).cos() * (y * TAU / 4.0).cos();
-        k *= 1.0 + 0.05 * weave;
-        k *= 0.96 + 0.08 * noise2(x, y, 2, 48, 102);
-        k *= 0.96 + 0.08 * noise2(x, y, 48, 2, 103);
-        // Threadbare patches and stains.
-        k += 0.08 * smoothstep(0.62, 0.8, fbm(x, y, 8, 3, 104));
-        let stain = smoothstep(0.6, 0.78, fbm(x, y, 4, 3, 105));
-        let col = mix(WEAVE, STAIN, 0.6 * stain);
-        pixel(scale(col, k))
-    })
-}
-
-/// Horizontal weathered planks with grain, splits, knots and dark seams.
-pub fn wood() -> Image {
-    let planks = Courses::new(1, 0.0, (4, 4), 0.3, 111);
-    Image::from_fn(SIZE, SIZE, |px, py| {
-        let (x, y) = (px as f32, py as f32);
-        // Planks stacked down the texture, grain running along U.
-        let cell = planks.locate(y, x);
-        pixel(timber(x, y, cell.dl, cell.dr, cell.id, 112))
-    })
-}
-
-/// Grey steel with a soft sheen, the faintest brushing along U and patches
-/// of dull grey tarnish; no mirror highlights and no banding, since dark
-/// tints (the Lord's plate) make any stripes stand out.
-pub fn steel() -> Image {
-    const STEEL: [f32; 3] = [0.585, 0.595, 0.615];
-    const TARNISH: [f32; 3] = [0.46, 0.46, 0.45];
-    Image::from_fn(SIZE, SIZE, |px, py| {
-        let (x, y) = (px as f32, py as f32);
-        let brushed = fbm2(x, y, 2, 16, 2, 121);
-        let sheen = fbm(x, y, 2, 2, 122);
-        let mut k = (0.97 + 0.06 * brushed) * (0.86 + 0.28 * sheen);
-        k *= 1.0 - 0.08 * smoothstep(0.6, 0.75, fbm(x, y, 8, 3, 123));
-        let (wx, wy) = warp(x, y, 10.0, 125);
-        let tarnish = smoothstep(0.6, 0.78, fbm(wx, wy, 4, 3, 124));
-        pixel(scale(mix(STEEL, TARNISH, 0.5 * tarnish), k))
-    })
-}
-
-/// Dark worn hide with a pebbled grain, creases, lighter scuffs and a faint
-/// diagonal wrap: reads as binding on a grip and as worn hide on anything
-/// bigger.
-pub fn leather() -> Image {
-    Image::from_fn(SIZE, SIZE, |px, py| {
-        let (x, y) = (px as f32, py as f32);
-        let mut col = mix(UMBER, BARK, 0.3 + 0.6 * fbm(x, y, 4, 3, 131));
-        let mut k = 0.9 + 0.14 * fbm(x, y, 24, 2, 132);
-        // Creases: soft contour lines.
-        let (cx, cy) = warp(x, y, 10.0, 133);
-        let field = fbm(cx, cy, 4, 2, 134);
-        k *= 1.0 - 0.18 * (1.0 - smoothstep(0.008, 0.03, (field - 0.5).abs()));
-        // Scuffs where the surface has worn pale.
-        let scuff = smoothstep(0.62, 0.8, fbm(x, y, 8, 3, 135));
-        col = mix(col, scale(OCHRE, 0.75), 0.35 * scuff);
-        // The wrap: a soft groove every 16 px along the diagonal.
-        let t = (x + y).rem_euclid(16.0);
-        k *= 1.0 - 0.25 * (1.0 - smoothstep(0.0, 2.5, t.min(16.0 - t)));
-        pixel(scale(col, k))
-    })
-}
-
-/// Near-white with the faintest smooth variation: for parts that are all
-/// tint.
-pub fn plain() -> Image {
-    Image::from_fn(SIZE, SIZE, |px, py| {
-        let (x, y) = (px as f32, py as f32);
-        let k = 0.94 + 0.06 * fbm(x, y, 4, 2, 141);
-        pixel([k, k, k])
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -780,6 +570,11 @@ mod tests {
             (layer::STEEL, steel),
             (layer::LEATHER, leather),
             (layer::PLAIN, plain),
+            (layer::SKIN_SKELETON, skeleton_skin),
+            (layer::SKIN_GHOUL, ghoul_skin),
+            (layer::SKIN_BRUTE, brute_skin),
+            (layer::SKIN_LORD, lord_skin),
+            (layer::GEAR, gear),
         ]
     }
 
@@ -812,6 +607,54 @@ mod tests {
             ],
             [0, 1, 2, 3, 4]
         );
+    }
+
+    #[test]
+    fn a_rect_maps_its_fractions_to_texture_coordinates_inside_itself() {
+        let r = Rect::new(32.0, 16.0, 96.0, 48.0);
+        assert_eq!((r.width(), r.height()), (64.0, 32.0));
+        assert_eq!(r.inside(64.0, 32.0), Some((0.5, 0.5)));
+        assert_eq!(r.inside(31.0, 32.0), None);
+        assert_eq!(r.inside(64.0, 49.0), None);
+        // The middle is the middle; corners stay half a pixel inside; and
+        // fractions outside 0..1 clamp to the edge.
+        let [u, v] = r.uv(0.5, 0.5);
+        assert!((u - 0.5).abs() < 1e-6 && (v - 0.25).abs() < 1e-6);
+        let half = 0.5 / SIZE as f32;
+        let [u0, v0] = r.uv(0.0, 0.0);
+        assert!((u0 - (0.25 + half)).abs() < 1e-6 && (v0 - (0.125 + half)).abs() < 1e-6);
+        assert_eq!(r.uv(-3.0, 7.0), r.uv(0.0, 1.0));
+    }
+
+    #[test]
+    fn paint_hands_over_positions_in_units() {
+        // The last pixel is one pixel short of a full texture, in units.
+        let img = paint(|x, y| [x / S, y / S, 0.0]);
+        assert_eq!((img.width, img.height), (SIZE, SIZE));
+        assert_eq!(img.get(0, 0), [0, 0, 0, 255]);
+        let last = ((S - UNIT) / S * 255.0).round() as u8;
+        assert_eq!(img.get(SIZE - 1, 0), [last, 0, 0, 255]);
+    }
+
+    #[test]
+    fn the_sheet_and_the_tiling_show_the_layers_pixel_for_pixel() {
+        let layers = all();
+        let sheet = sheet(6);
+        assert_eq!(sheet.width, 6 * SIZE + 5 * 4);
+        assert_eq!(sheet.height, 3 * SIZE + 2 * 4);
+        // Layer 7 sits second in the second row.
+        assert_eq!(
+            sheet.get(SIZE + 4 + 10, SIZE + 4 + 20),
+            layers[7].get(10, 20)
+        );
+        let tiled = tiled(layer::WALL, 2);
+        assert_eq!((tiled.width, tiled.height), (2 * SIZE, 2 * SIZE));
+        assert_eq!(tiled.get(SIZE + 3, SIZE + 9), layers[0].get(3, 9));
+        // Every layer has a name, and no two share one.
+        for (i, a) in layer::NAMES.iter().enumerate() {
+            assert!(!a.is_empty());
+            assert!(layer::NAMES[..i].iter().all(|b| a != b));
+        }
     }
 
     #[test]
@@ -884,7 +727,7 @@ mod tests {
         // other step between neighbouring columns or rows inside it: about
         // as harsh as the harshest of them at most (a joint or plank edge
         // can legitimately fall on the wrap), and on layers without joints,
-        // an ordinary step. The stairs are one tile on their own and need not
+        // an ordinary step. Patched layers (the stairs, skins, gear) need not
         // tile.
         let jointed = [layer::WALL, layer::FLOOR, layer::DOOR, layer::WOOD];
         let n = SIZE;
@@ -902,7 +745,7 @@ mod tests {
                 / n as f32
         };
         for (index, generate) in generators() {
-            if index == layer::STAIRS {
+            if layer::PATCHED.contains(&index) {
                 continue;
             }
             let img = generate();

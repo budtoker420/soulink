@@ -7,7 +7,7 @@ use anyhow::{Context, Result, bail};
 pub const DEFAULT_SEED: u64 = 1;
 
 pub const USAGE: &str = "\
-usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--swing <0..1>] [--inventory] [--loot] [--class <name>] [--attack <seconds>] [--explored] [--map-screen] [--sounds <dir>]
+usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--swing <0..1>] [--inventory] [--loot] [--class <name>] [--attack <seconds>] [--explored] [--map-screen] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--textures <file.png>] [--layer <name>]
 
   --seed <u64>          run seed (default 1)
   --depth <n>           start this many floors down (default 1, the top)
@@ -35,6 +35,15 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
                         then turns the model instead of the player
   --pose <name>         with --model: picture a creature in a pose (stand, walk,
                         stride, windup, strike, through, hurt, dying, dead)
+  --zoom <k>            with --model: move in until the model fills the
+                        picture (1), or closer still (2 shows half of it, ...)
+  --aim <0..1>          with --zoom: the height on the model to centre on,
+                        0 its foot, 1 its top (default 0.5)
+  --textures <path>     write every texture layer side by side to a PNG and
+                        exit (no window)
+  --layer <name>        with --textures: write only this layer, repeated
+                        twice each way to show how it tiles (wall, floor,
+                        bone, skin-skeleton, gear, ...)
   --sounds <dir>        render every sound effect to WAV files in this folder,
                         with a short mixed fight as scene.wav, print their
                         measurements and exit (no window, no audio device)
@@ -59,6 +68,10 @@ pub struct Options {
     pub explored: bool,
     pub map_screen: bool,
     pub sounds: Option<PathBuf>,
+    pub zoom: Option<f32>,
+    pub aim: Option<f32>,
+    pub textures: Option<PathBuf>,
+    pub layer: Option<String>,
     pub help: bool,
 }
 
@@ -105,6 +118,18 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
             "--pose" => opts.pose = Some(value("--pose")?),
             "--swing" => opts.swing = Some(parse_f32("--swing", &value("--swing")?)?),
             "--sounds" => opts.sounds = Some(PathBuf::from(value("--sounds")?)),
+            "--zoom" => {
+                let v = value("--zoom")?;
+                opts.zoom = Some(
+                    parse_f32("--zoom", &v)
+                        .ok()
+                        .filter(|k| *k > 0.0)
+                        .with_context(|| format!("--zoom: {v:?} is not a number above 0"))?,
+                );
+            }
+            "--aim" => opts.aim = Some(parse_f32("--aim", &value("--aim")?)?),
+            "--textures" => opts.textures = Some(PathBuf::from(value("--textures")?)),
+            "--layer" => opts.layer = Some(value("--layer")?),
             "-h" | "--help" => opts.help = true,
             other => bail!("unknown argument {other:?}"),
         }
@@ -180,6 +205,28 @@ mod tests {
         assert_eq!(p(&[]).unwrap().sounds, None);
         assert!(USAGE.contains("\n  --sounds <dir> "));
         assert!(USAGE.contains("[--sounds <dir>]"));
+        let o = p(&[
+            "--zoom",
+            "2",
+            "--aim",
+            "0.9",
+            "--textures",
+            "t.png",
+            "--layer",
+            "wall",
+        ])
+        .unwrap();
+        assert_eq!((o.zoom, o.aim), (Some(2.0), Some(0.9)));
+        assert_eq!(o.textures, Some(PathBuf::from("t.png")));
+        assert_eq!(o.layer.as_deref(), Some("wall"));
+        for flag in [
+            "--zoom <k>",
+            "--aim <0..1>",
+            "--textures <path>",
+            "--layer <name>",
+        ] {
+            assert!(USAGE.contains(&format!("\n  {flag} ")), "{flag}");
+        }
     }
 
     #[test]
@@ -192,5 +239,8 @@ mod tests {
         assert!(p(&["--yaw", "NaN"]).is_err());
         assert!(p(&["--bogus"]).is_err());
         assert!(p(&["--sounds"]).is_err());
+        assert!(p(&["--zoom", "0"]).is_err());
+        assert!(p(&["--zoom", "-2"]).is_err());
+        assert!(p(&["--textures"]).is_err());
     }
 }
