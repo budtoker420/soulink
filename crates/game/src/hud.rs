@@ -619,6 +619,7 @@ pub(crate) struct ExperienceLayout {
 
 impl ExperienceLayout {
     /// The layout for a character whose trait shows no gauge.
+    #[cfg(test)]
     pub(crate) fn new(w: u32, h: u32) -> Self {
         Self::with_gauge(w, h, false)
     }

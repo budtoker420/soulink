@@ -2,7 +2,8 @@
 //! 3D view, opened with [`TOGGLE_KEY`].
 //!
 //! Left half: the character sheet (class emblem, name and level, the six
-//! attributes, info tiles, perks). Points earned by levelling are spent on
+//! attributes, info tiles, perks, and under the perks what the run's trait
+//! and the class's passive do). Points earned by levelling are spent on
 //! the attribute tiles: each shows a "+" button while there are any, and the
 //! keyboard selection can then reach the tiles too. Right half: the paper
 //! doll with every equipment slot around a body silhouette, and the
@@ -28,6 +29,7 @@ use crate::{
         Attribute, BACKPACK_SIZE, BELT_SIZE, Character, InvError, Item, OffHandKind, PerkState,
         Place, Rarity, Slot, WeaponKind,
     },
+    traits::{self, Trait},
 };
 
 /// Opens and closes the screen. Escape closes it too.
@@ -1226,9 +1228,11 @@ fn draw_info(ui: &mut Ui, l: &Layout, ch: &Character) {
     }
 }
 
-/// The perks list, two columns, styled by state.
+/// The perks list, two columns, styled by state; under it, in the same
+/// plate, what the run's trait and the class's passive do.
 fn draw_perks(ui: &mut Ui, l: &Layout, ch: &Character) {
     let k = l.k();
+    let gifts = gifts_layout(l, &gifts(ch));
     let head = l.p(32.0, 398.0);
     l.title().draw(ui, head.x, head.y, GOLD, "Perks");
     let trainable = ch
@@ -1244,15 +1248,19 @@ fn draw_perks(ui: &mut Ui, l: &Layout, ch: &Character) {
     }
     let r = l.perks;
     plate(ui, l, r);
+    draw_gifts(ui, l, &gifts);
+    // What the trait and the passive leave for the perks: all of the plate
+    // when there are neither.
+    let area = gifts.perks;
     if ch.perks.is_empty() {
         // A new character has none yet; say so rather than leave a void.
-        let c = r.center();
+        let c = area.center();
         let y = c.y - l.body().height() / 2.0;
         l.body().draw_centered(ui, c.x, y, FAINT, "No perks yet");
         return;
     }
-    let row_h = 26.0 * k;
-    let rows = ((r.h - 8.0 * k) / row_h).floor().max(1.0) as usize;
+    let row_h = PERK_ROW * k;
+    let rows = ((area.h - 8.0 * k) / row_h).floor().max(1.0) as usize;
     let col_w = r.w / 2.0;
     let capacity = rows * 2;
     let shown = if ch.perks.len() > capacity {
@@ -1301,6 +1309,267 @@ fn draw_perks(ui: &mut Ui, l: &Layout, ch: &Character) {
         let x = r.x + col_w + 28.0 * k;
         let y = r.y + 6.0 * k + (rows - 1) as f32 * row_h + 5.0 * k;
         l.body().draw(ui, x, y, DIM_TEXT, &more);
+    }
+}
+
+/// Height of one row of the perks list, at the design size.
+const PERK_ROW: f32 = 26.0;
+/// Room under the trait and passive, to the bottom of the perks plate, at
+/// the design size.
+const GIFT_PAD: f32 = 6.0;
+/// Air under the rule between the perks and the trait and passive, at the
+/// design size.
+const GIFT_RULE_GAP: f32 = 6.0;
+/// Air between the trait and the passive, at the design size.
+const GIFT_GAP: f32 = 8.0;
+/// Air under a trait's or passive's name before its description, at the
+/// design size.
+const GIFT_NAME_GAP: f32 = 3.0;
+/// From the top of one line of a description to the next, beyond the
+/// lettering's own height, at the design size.
+const GIFT_LEADING: f32 = 2.0;
+/// The most lines a description, or what a trait costs, is given before
+/// it is cut short.
+const GIFT_MAX_LINES: usize = 3;
+
+/// What the sheet says of something given for nothing: the run's trait, or
+/// the class's passive.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Gift {
+    /// "Trait" or "Passive".
+    pub kind: &'static str,
+    pub name: &'static str,
+    /// What it gives.
+    pub gives: &'static str,
+    /// What it costs, set apart in blood.
+    pub costs: Option<&'static str>,
+    /// What a trait that keeps a count stands at now ([`trait_standing`]).
+    pub standing: Option<String>,
+}
+
+/// What the character was given for nothing: the run's trait first, then
+/// the class's passive. Empty for a character with neither.
+pub(crate) fn gifts(ch: &Character) -> Vec<Gift> {
+    let mut gifts = Vec::new();
+    if let Some(t) = ch.run_trait {
+        gifts.push(Gift {
+            kind: "Trait",
+            name: t.name(),
+            gives: t.gives(),
+            costs: t.costs(),
+            standing: trait_standing(ch),
+        });
+    }
+    if let Some(p) = traits::passive(ch.class) {
+        gifts.push(Gift {
+            kind: "Passive",
+            name: p.name,
+            gives: p.description,
+            costs: None,
+            standing: None,
+        });
+    }
+    gifts
+}
+
+/// What the character's trait, if it keeps a count, stands at now: "Rage 90
+/// of 150" (and what still burns of rage loosed), "7 kills stacked",
+/// "Surges 7 of 20". None for a trait that keeps no count, for no trait,
+/// and for a trait that is not their class's.
+pub(crate) fn trait_standing(ch: &Character) -> Option<String> {
+    let t = ch.run_trait.filter(|t| t.class() == ch.class)?;
+    let state = &ch.trait_state;
+    let whole = |v: f32| v.max(0.0).round() as u32;
+    match t {
+        Trait::Bloodinfused => {
+            let max = whole(traits::RAGE_MAX);
+            let stored = format!("Rage {} of {max}", whole(state.rage));
+            Some(if state.frenzy > 0.0 {
+                format!("{stored}, {} burning", whole(state.frenzy).max(1))
+            } else {
+                stored
+            })
+        }
+        Trait::Alexithymia => {
+            let n = state.stacks;
+            let s = if n == 1 { "" } else { "s" };
+            Some(format!("{n} kill{s} stacked"))
+        }
+        Trait::Powersurge => Some(format!(
+            "Surges {} of {}",
+            state.surges.min(traits::SURGE_CAP),
+            traits::SURGE_CAP
+        )),
+        Trait::BigGameHunter | Trait::Believer => None,
+    }
+}
+
+/// `text` broken at spaces into lines at most `room` pixels wide in `lt`,
+/// at most `max` of them: the last is cut short with ".." if the text goes
+/// on past it.
+pub(crate) fn wrap_text(lt: Lettering, text: &str, room: f32, max: usize) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut words = text.split_whitespace().peekable();
+    while let Some(first) = words.next() {
+        if lines.len() + 1 >= max {
+            let rest: Vec<&str> = std::iter::once(first).chain(words).collect();
+            lines.push(lt.fit(&rest.join(" "), room));
+            break;
+        }
+        let mut line = first.to_string();
+        while let Some(&next) = words.peek() {
+            let longer = format!("{line} {next}");
+            if lt.width(&longer) > room {
+                break;
+            }
+            line = longer;
+            words.next();
+        }
+        lines.push(lt.fit(&line, room));
+    }
+    lines
+}
+
+/// One piece of text of the trait and passive, placed: where it goes, in
+/// what lettering and colour.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct GiftText {
+    pub rect: Rect,
+    pub text: String,
+    pub lettering: Lettering,
+    pub color: Color,
+}
+
+/// One trait or passive, placed: its marker and its text (the name, what
+/// it is and what it stands at on the right, then what it gives and costs).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct PlacedGift {
+    pub marker: Rect,
+    pub texts: Vec<GiftText>,
+    /// Everything it draws on.
+    pub bounds: Rect,
+}
+
+/// Where the trait and passive go in the perks plate, and what that leaves
+/// for the perks.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct GiftsLayout {
+    /// The part of the plate left for the perks: all of it when there is
+    /// nothing given.
+    pub perks: Rect,
+    /// The rule between the perks and the rest, if there is a rest.
+    pub rule: Option<Rect>,
+    pub gifts: Vec<PlacedGift>,
+}
+
+/// Lays `gifts` out along the bottom of the perks plate, one under the
+/// other across its width, and leaves the rest of the plate to the perks.
+pub(crate) fn gifts_layout(l: &Layout, gifts: &[Gift]) -> GiftsLayout {
+    let r = l.perks;
+    if gifts.is_empty() {
+        return GiftsLayout {
+            perks: r,
+            rule: None,
+            gifts: Vec::new(),
+        };
+    }
+    let k = l.k();
+    let (body, small, label) = (l.body(), l.small(), l.label());
+    // As the perks: a marker, then the text a little in.
+    let x = r.x + 12.0 * k;
+    let right = r.right() - 12.0 * k;
+    let text_x = x + 16.0 * k;
+    let room = right - text_x;
+    let step = small.height() + GIFT_LEADING * k;
+
+    // Laid out from a top of 0 first, then moved down into place.
+    let mut placed = Vec::new();
+    let mut y = 0.0;
+    for (i, gift) in gifts.iter().enumerate() {
+        if i > 0 {
+            y += GIFT_GAP * k;
+        }
+        let top = y;
+        let mut texts = Vec::new();
+        let mut text = |rect: Rect, text: String, lettering: Lettering, color: Color| {
+            texts.push(GiftText {
+                rect,
+                text,
+                lettering,
+                color,
+            })
+        };
+        // On the right of the name, small: what it is, and before that
+        // what it stands at.
+        let note_y = y + (body.height() - label.height()) / 2.0;
+        let kind_w = label.width(gift.kind);
+        let kind = Rect::new(right - kind_w, note_y, kind_w, label.height());
+        let mut name_right = kind.x - 12.0 * k;
+        text(kind, gift.kind.to_string(), label, DIM_TEXT);
+        if let Some(standing) = &gift.standing {
+            let standing = label.fit(standing, room * 0.45);
+            let w = label.width(&standing);
+            let at = Rect::new(name_right - w, note_y, w, label.height());
+            name_right = at.x - 12.0 * k;
+            text(at, standing, label, GOLD);
+        }
+        let name = body.fit(gift.name, name_right - text_x);
+        let name_rect = Rect::new(text_x, y, body.width(&name), body.height());
+        text(name_rect, name, body, BONE);
+        y += body.height() + GIFT_NAME_GAP * k;
+        let paragraphs = [(Some(gift.gives), DIM_TEXT), (gift.costs, BLOOD_BRIGHT)];
+        for (paragraph, color) in paragraphs {
+            let Some(paragraph) = paragraph else { continue };
+            for line in wrap_text(small, paragraph, room, GIFT_MAX_LINES) {
+                let rect = Rect::new(text_x, y, small.width(&line), small.height());
+                text(rect, line, small, color);
+                y += step;
+            }
+        }
+        // The last line needs no leading under it.
+        y -= GIFT_LEADING * k;
+        let marker = Rect::new(x, top + 4.0 * k, 8.0 * k, 8.0 * k);
+        let bounds = Rect::new(x, top, right - x, y - top);
+        placed.push(PlacedGift {
+            marker,
+            texts,
+            bounds,
+        });
+    }
+
+    // Down into place, against the bottom of the plate; the perks keep what
+    // is over the rule.
+    let shift = r.bottom() - GIFT_PAD * k - y;
+    let moved = |m: Rect| Rect::new(m.x, m.y + shift, m.w, m.h);
+    for gift in &mut placed {
+        gift.marker = moved(gift.marker);
+        gift.bounds = moved(gift.bounds);
+        for t in &mut gift.texts {
+            t.rect = moved(t.rect);
+        }
+    }
+    let rule = Rect::new(x, shift - (GIFT_RULE_GAP + 1.0) * k, right - x, k);
+    GiftsLayout {
+        perks: Rect::new(r.x, r.y, r.w, rule.y - r.y),
+        rule: Some(rule),
+        gifts: placed,
+    }
+}
+
+/// The trait and passive under the perks, as [`gifts_layout`] places them:
+/// a rule over them, and each with a small brass diamond for its marker.
+fn draw_gifts(ui: &mut Ui, l: &Layout, layout: &GiftsLayout) {
+    let k = l.k();
+    if let Some(rule) = layout.rule {
+        ui.rect(rule.x, rule.y, rule.w, rule.h, CELL_SHADE);
+    }
+    for gift in &layout.gifts {
+        let m = gift.marker;
+        ui.rect(m.x + 2.0 * k, m.y, 4.0 * k, m.h, GOLD);
+        ui.rect(m.x, m.y + 2.0 * k, m.w, 4.0 * k, GOLD);
+        for t in &gift.texts {
+            t.lettering.draw(ui, t.rect.x, t.rect.y, t.color, &t.text);
+        }
     }
 }
 
@@ -2459,6 +2728,198 @@ mod tests {
                 s.draw(&mut ui, &ch);
                 assert!(ui.quad_count() > 500);
             }
+        }
+    }
+
+    /// A sample character of the class whose trait `t` is, with it for the
+    /// run and `count` stored, stacked or taken.
+    fn with_trait(t: Trait, count: u32) -> Character {
+        let mut ch = crate::items::sample_character(t.class(), 1);
+        ch.run_trait = Some(t);
+        let state = &mut ch.trait_state;
+        (state.rage, state.stacks, state.surges) = (count as f32, count, count);
+        ch
+    }
+
+    /// Every way the sheet's trait and passive can stand: each class with
+    /// no trait, each trait empty and at its fullest, and rage burning.
+    fn every_gift_case() -> Vec<Character> {
+        let mut cases: Vec<Character> = Class::ALL
+            .into_iter()
+            .map(|c| {
+                let mut ch = crate::items::sample_character(c, 1);
+                ch.run_trait = None;
+                ch
+            })
+            .collect();
+        for t in Trait::ALL {
+            cases.push(with_trait(t, 0));
+            cases.push(with_trait(t, traits::STACK_MAX));
+        }
+        let mut burning = with_trait(Trait::Bloodinfused, 150);
+        traits::loose(&mut burning);
+        burning.trait_state.rage = traits::RAGE_MAX;
+        cases.push(burning);
+        cases
+    }
+
+    #[test]
+    fn what_a_trait_stands_at() {
+        let standing = |t, n| trait_standing(&with_trait(t, n));
+        assert_eq!(
+            standing(Trait::Bloodinfused, 90).as_deref(),
+            Some("Rage 90 of 150")
+        );
+        assert_eq!(
+            standing(Trait::Alexithymia, 7).as_deref(),
+            Some("7 kills stacked")
+        );
+        assert_eq!(
+            standing(Trait::Alexithymia, 1).as_deref(),
+            Some("1 kill stacked")
+        );
+        assert_eq!(
+            standing(Trait::Powersurge, 7).as_deref(),
+            Some("Surges 7 of 20")
+        );
+        assert_eq!(
+            standing(Trait::Powersurge, 99).as_deref(),
+            Some("Surges 20 of 20")
+        );
+        assert_eq!(standing(Trait::BigGameHunter, 9), None);
+        assert_eq!(standing(Trait::Believer, 9), None);
+        // Loosed, the store empties and what burns is told too.
+        let mut ch = with_trait(Trait::Bloodinfused, 90);
+        traits::loose(&mut ch);
+        assert_eq!(
+            trait_standing(&ch).as_deref(),
+            Some("Rage 0 of 150, 90 burning")
+        );
+        // No trait, or one not of the class: nothing.
+        assert_eq!(trait_standing(&test_character()), None);
+        let mut odd = with_trait(Trait::Powersurge, 7);
+        odd.class = Class::Ranger;
+        assert_eq!(trait_standing(&odd), None);
+    }
+
+    #[test]
+    fn the_sheet_says_what_was_given() {
+        // Nothing for a Barbarian or Ranger with no trait; the Mage always
+        // has the passive.
+        assert!(gifts(&Character::new("T", Class::Barbarian)).is_empty());
+        assert!(gifts(&Character::new("T", Class::Ranger)).is_empty());
+        let mage = gifts(&Character::new("T", Class::Mage));
+        assert_eq!(mage.len(), 1);
+        assert_eq!(mage[0].kind, "Passive");
+        assert_eq!(mage[0].name, "Cracked the Books");
+        // The trait first, with what it gives, costs and stands at.
+        let surge = gifts(&with_trait(Trait::Powersurge, 7));
+        assert_eq!(surge.len(), 2);
+        assert_eq!(surge[0].kind, "Trait");
+        assert_eq!(surge[0].gives, Trait::Powersurge.gives());
+        assert_eq!(surge[0].costs, Trait::Powersurge.costs());
+        assert_eq!(surge[0].standing.as_deref(), Some("Surges 7 of 20"));
+        let hunter = gifts(&with_trait(Trait::BigGameHunter, 0));
+        assert_eq!(hunter.len(), 1);
+        assert!(hunter[0].costs.is_none() && hunter[0].standing.is_none());
+        // What it costs is set apart in blood.
+        let l = Layout::new(DESIGN_W, DESIGN_H);
+        let placed = gifts_layout(&l, &surge);
+        let cost = &placed.gifts[0].texts.last().expect("text");
+        assert_eq!(cost.color, BLOOD_BRIGHT);
+        assert!(cost.text.to_lowercase().contains("less maximum health"));
+    }
+
+    #[test]
+    fn the_trait_and_passive_fit_under_the_perks() {
+        for (w, h) in SIZES {
+            let l = Layout::new(w, h);
+            let k = l.k();
+            // Inside the plate, clear of its trim and corner rivets.
+            let inside = l.perks.inset(4.0 * k);
+            for ch in every_gift_case() {
+                let given = gifts(&ch);
+                let g = gifts_layout(&l, &given);
+                let what = format!("{w}x{h} {:?} {:?}", ch.class, ch.run_trait);
+                assert_eq!(g.gifts.len(), given.len(), "{what}");
+                if given.is_empty() {
+                    // Nothing given: the perks have the plate as before.
+                    assert_eq!(g.perks, l.perks, "{what}");
+                    assert!(g.rule.is_none());
+                    continue;
+                }
+                let rule = g.rule.expect("a rule over them");
+                assert!(inside.encloses(&rule), "{what}");
+                assert_eq!(g.perks.bottom(), rule.y, "{what}");
+                for (i, gift) in g.gifts.iter().enumerate() {
+                    let b = gift.bounds;
+                    assert!(inside.encloses(&b), "{what}: {b:?} out of the plate");
+                    assert!(b.y > rule.bottom(), "{what}: on the rule");
+                    assert!(b.encloses(&gift.marker), "{what}");
+                    for (j, t) in gift.texts.iter().enumerate() {
+                        assert!(b.encloses(&t.rect), "{what}: {:?} overflows", t.text);
+                        assert!(!t.rect.overlaps(&gift.marker), "{what}");
+                        // The real words all fit, none cut short.
+                        assert!(!t.text.ends_with(".."), "{what}: {:?} cut", t.text);
+                        assert_eq!(t.rect.w, t.lettering.width(&t.text), "{what}");
+                        for u in &gift.texts[j + 1..] {
+                            assert!(
+                                !t.rect.overlaps(&u.rect),
+                                "{what}: {:?} on {:?}",
+                                t.text,
+                                u.text
+                            );
+                        }
+                    }
+                    for other in &g.gifts[i + 1..] {
+                        assert!(!b.overlaps(&other.bounds), "{what}");
+                        assert!(other.bounds.y >= b.bottom() + 4.0 * k, "{what}: air");
+                    }
+                }
+                // The perks keep two rows: a class's four perks still show,
+                // clear of the rule.
+                let row = PERK_ROW * k;
+                let rows = ((g.perks.h - 8.0 * k) / row).floor();
+                assert!(rows >= 2.0, "{what}: {rows} rows");
+                let last_text = g.perks.y + 6.0 * k + row + 5.0 * k + l.body().height();
+                assert!(last_text < rule.y, "{what}");
+            }
+        }
+    }
+
+    #[test]
+    fn wrapping_breaks_at_spaces_and_cuts_the_last_line() {
+        let lt = Lettering::plain(1);
+        let room = lt.width("Each kill by magic");
+        let lines = wrap_text(lt, "Each kill by magic adds 2 Wisdom and 1 more.", room, 2);
+        assert_eq!(lines[0], "Each kill by magic");
+        assert!(lines[1].ends_with("..") && lt.width(&lines[1]) <= room);
+        assert_eq!(wrap_text(lt, "Short", room, 2), vec!["Short".to_string()]);
+        assert!(wrap_text(lt, "", room, 2).is_empty());
+        assert_eq!(
+            wrap_text(lt, "one two", 1000.0, 1),
+            vec!["one two".to_string()]
+        );
+    }
+
+    #[test]
+    fn drawing_with_a_trait_works_at_every_size() {
+        for (w, h) in SIZES {
+            for ch in every_gift_case() {
+                let mut ui = Ui::new(w, h);
+                InventoryScreen::new().draw(&mut ui, &ch);
+                assert!(ui.quad_count() > 500);
+            }
+            // The trait and passive add to the sheet; a character without
+            // either draws as before.
+            let count = |ch: &Character| {
+                let mut ui = Ui::new(w, h);
+                InventoryScreen::new().draw(&mut ui, ch);
+                ui.quad_count()
+            };
+            let mut plain = crate::items::sample_character(Class::Barbarian, 1);
+            plain.run_trait = None;
+            assert!(count(&with_trait(Trait::Bloodinfused, 90)) > count(&plain));
         }
     }
 
