@@ -164,7 +164,7 @@ pub(super) fn timber_at(a: f32, b: f32, across: f32, half: f32, id: u32, seed: u
     // Weathering: wood exposed for years goes silver-grey; damp and old
     // grime leave dark patches with ragged edges.
     let grey = smoothstep(0.45, 0.68, fbm2(a, b, 3, 4, 4, s ^ 8) + 0.2 * g);
-    let grime = smoothstep(0.56, 0.72, fbm2(a, b, 4, 5, 4, s ^ 9) + 0.15 * g);
+    let grime = smoothstep(0.6, 0.65, fbm2(a, b, 6, 8, 4, s ^ 9) + 0.25 * g);
 
     let tone = rand(id, 1, seed);
     let early = mix(BARK, OCHRE, 0.2 + 0.3 * tone);
@@ -184,7 +184,7 @@ pub(super) fn timber_at(a: f32, b: f32, across: f32, half: f32, id: u32, seed: u
         col = mix(col, mix(UMBER, SOOT, 0.3 + 0.3 * rings), 0.85 * inside);
         k *= 1.0 - 0.6 * contour(0.5 + (knot - 1.0) * 0.5, 0.02, 0.06);
     }
-    col = mix(col, SOOT, 0.65 * grime);
+    col = mix(col, SOOT, 0.45 * grime);
     scale(col, k)
 }
 
@@ -233,7 +233,7 @@ pub(super) fn iron_at(x: f32, y: f32, seed: u32) -> [f32; 3] {
     let (dx, dy) = (ang.cos(), ang.sin());
     let along = sc.off.0 * dx + sc.off.1 * dy;
     let side = (sc.off.1 * dx - sc.off.0 * dy) * S / 7.0;
-    let scratch = if rand(sc.id, 4, seed) < 0.6 { 1.0 } else { 0.0 }
+    let scratch = if rand(sc.id, 4, seed) < 0.3 { 1.0 } else { 0.0 }
         * (1.0 - smoothstep(0.12, 0.4, side.abs()))
         * (1.0 - smoothstep(0.2, 0.42, along.abs()));
 
@@ -247,7 +247,7 @@ pub(super) fn iron_at(x: f32, y: f32, seed: u32) -> [f32; 3] {
     let rusty = (rust + 0.8 * pit + 0.45 * run).min(1.0);
     let flake = 0.75 + 0.5 * noise(x, y, 96, seed ^ 10);
     col = mix(col, scale(mix(RUST, CRUST, crust), flake), 0.85 * rusty);
-    mix(col, scale(ASH, 0.95), 0.55 * scratch * (1.0 - rust))
+    mix(col, scale(ASH, 0.85), 0.4 * scratch * (1.0 - rust))
 }
 
 /// Grey steel at (`x`, `y`): ground in fine streaks along U, a soft sheen,
@@ -271,17 +271,17 @@ pub(super) fn steel_at(x: f32, y: f32, seed: u32) -> [f32; 3] {
         let side = (sc.off.1 * dx - sc.off.0 * dy) * S / n as f32;
         let line = (1.0 - smoothstep(w * 0.4, w, side.abs()))
             * (1.0 - smoothstep(0.25, 0.45, along.abs()));
-        let sign = if rand(sc.id, 5, seed) < 0.65 {
-            0.22
-        } else {
-            -0.2
+        let sign = match rand(sc.id, 5, seed) {
+            r if r < 0.3 => 0.16,
+            r if r < 0.5 => -0.14,
+            _ => 0.0,
         };
         k += sign * line;
     }
 
     // Tarnish: dull, warmer patches whose edges the grit breaks up.
     let (wx, wy) = warp(x, y, 12.0, seed ^ 6);
-    let t = smoothstep(0.55, 0.63, fbm(wx, wy, 4, 4, seed ^ 7) + 0.12 * g);
+    let t = smoothstep(0.57, 0.6, fbm(wx, wy, 6, 5, seed ^ 7) + 0.2 * g);
     let col = scale(mix(STEEL, TARNISH, 0.6 * t), k);
     // Specks of corrosion.
     let p = cells(x, y, 44, seed ^ 8);
@@ -303,16 +303,16 @@ pub(super) fn leather_at(x: f32, y: f32, seed: u32) -> [f32; 3] {
     let mut k = 1.0 - 0.3 * valley + dome + 0.22 * g;
     // Creases, long and short.
     let (cx, cy) = warp(x, y, 16.0, seed ^ 3);
-    let long = contour(fbm(cx, cy, 3, 3, seed ^ 4), 0.004, 0.016);
+    let long = contour(fbm(cx, cy, 3, 3, seed ^ 4), 0.002, 0.009);
     let short = contour(fbm2(cx, cy, 6, 4, 3, seed ^ 5), 0.003, 0.012)
         * smoothstep(0.5, 0.65, noise(x, y, 6, seed ^ 6));
-    k *= 1.0 - 0.5 * long - 0.35 * short;
+    k *= 1.0 - 0.3 * long - 0.25 * short;
     // Scuffs and stains.
     let (wx, wy) = warp(x, y, 10.0, seed ^ 7);
     let scuff = smoothstep(0.58, 0.65, fbm(wx, wy, 5, 4, seed ^ 8) + 0.15 * g);
     col = mix(col, scale(OCHRE, 0.72), 0.5 * scuff);
     k += 0.08 * scuff;
-    let stain = smoothstep(0.58, 0.7, fbm(wx, wy, 3, 4, seed ^ 9));
+    let stain = smoothstep(0.6, 0.64, fbm(wx, wy, 6, 4, seed ^ 9) + 0.2 * g);
     k *= 1.0 - 0.4 * stain;
     scale(col, k)
 }
@@ -335,15 +335,15 @@ pub fn bone() -> Image {
         let mut k = 0.92 + 0.24 * (fibres - 0.5) + 0.2 * g;
         // Pores.
         let p = cells(x, y, 38, 74);
-        let open = if rand(p.id, 0, 74) < 0.5 { 1.0 } else { 0.0 };
-        let pore = open * (1.0 - smoothstep(0.08, 0.2, p.f1));
-        k *= 1.0 - 0.4 * pore;
+        let open = if rand(p.id, 0, 74) < 0.22 { 1.0 } else { 0.0 };
+        let pore = open * (1.0 - smoothstep(0.06, 0.16, p.f1));
+        k *= 1.0 - 0.3 * pore;
         col = mix(col, BARK, 0.4 * pore);
         // Hairline cracks: crisp and dark, in places.
         let field = fbm(wx, y, 4, 4, 76);
-        let crack = contour(field, 0.003, 0.012) * smoothstep(0.45, 0.6, noise(x, y, 4, 77));
-        k *= 1.0 - 0.5 * crack;
-        col = mix(col, UMBER, 0.35 * crack);
+        let crack = contour(field, 0.0015, 0.007) * smoothstep(0.5, 0.62, noise(x, y, 4, 77));
+        k *= 1.0 - 0.35 * crack;
+        col = mix(col, UMBER, 0.25 * crack);
         scale(col, k)
     })
 }
@@ -433,9 +433,9 @@ pub fn cloth() -> Image {
         } else {
             noise2(x, y, 6, 48, 110 + jv)
         };
-        let mut k = (0.5 + 0.55 * round * arch) * tone * (0.88 + 0.24 * slub) + 0.12 * g;
+        let mut k = (0.66 + 0.36 * round * arch) * tone * (0.86 + 0.28 * slub) + 0.16 * g;
         // Soft folds and creases.
-        k *= 0.86 + 0.28 * fbm(x, y, 3, 3, 101);
+        k *= 0.8 + 0.4 * fbm(x, y, 3, 3, 101);
         let crease = contour(fbm2(x, y, 6, 2, 3, 102), 0.004, 0.02);
         k *= 1.0 - 0.25 * crease;
         // Threadbare patches, darker where the weave has opened.

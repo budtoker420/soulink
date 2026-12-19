@@ -251,19 +251,15 @@ fn blade(s: f32, t: f32, x: f32, y: f32) -> [f32; 3] {
     if e < shoulder {
         // Ground bevel: brighter, scored by the stone across the blade.
         let score = noise2(x, y + 0.35 * x, 3, 110, 204);
-        k *= 1.12 + 0.18 * (score - 0.5);
-        // The honed edge: a bright line, nicked here and there.
-        let row = (t * 70.0).floor() as u32;
-        let nick = rand(row, side, 205) < 0.12;
-        let depth = if nick {
-            0.05 + 0.06 * rand(row, side + 2, 205)
-        } else {
-            0.0
-        };
+        k *= 1.06 + 0.16 * (score - 0.5);
+        // The honed edge: a bright line, nicked here and there in little
+        // V-shaped bites.
+        let bite = smoothstep(0.72, 0.9, noise(t * 300.0, side as f32 * 50.0, 128, 205));
+        let depth = 0.07 * bite;
         if e < depth {
-            k *= 0.55;
-        } else if e < depth + 0.035 {
-            k *= 1.25;
+            k *= 0.6;
+        } else if e < depth + 0.03 {
+            k *= 1.12;
         }
         // The shoulder line: a crisp dark crease, light just inside it.
         k *= 1.0 - 0.35 * (1.0 - smoothstep(0.0, 0.02, shoulder - e));
@@ -315,17 +311,13 @@ fn axe(s: f32, t: f32, x: f32, y: f32) -> [f32; 3] {
         // Ground steel, scored by the stone from the edge back.
         let mut col = scale(steel_at(x * 2.0, y * 2.0, 213), STEEL_LIFT);
         let score = noise2(x, y, 3, 120, 214);
-        let mut k = 1.1 + 0.2 * (score - 0.5);
-        let row = (t * 40.0).floor() as u32;
-        let depth = if rand(row, 0, 215) < 0.15 {
-            0.04 + 0.05 * rand(row, 1, 215)
-        } else {
-            0.0
-        };
+        let mut k = 1.04 + 0.2 * (score - 0.5);
+        let bite = smoothstep(0.72, 0.9, noise(t * 200.0, 7.0, 128, 215));
+        let depth = 0.06 * bite;
         if s < depth {
             k *= 0.5;
         } else if s < depth + 0.04 {
-            k *= 1.28;
+            k *= 1.12;
         }
         // Darker towards the shoulder, where the grinding stopped.
         k *= 1.0 - 0.25 * smoothstep(shoulder - 0.08, shoulder, s);
