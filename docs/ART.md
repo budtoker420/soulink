@@ -9,8 +9,9 @@ says what that code should aim at.
 A PC role-playing game from around 2001: low-polygon models with angular
 silhouettes, small soft textures stretched over them and smoothed by the
 graphics card, a muted palette of earth and stone, and light that comes from
-fire. It is grim and worn rather than clean or cute. Warm pools of torchlight
-sit in a dim, olive-brown murk. Nothing is pixel-art and nothing is glossy.
+fire. It is grim and worn rather than clean or cute. Small warm pools of
+torchlight sit in a deep, brown-black murk. Nothing is pixel-art and nothing
+is glossy.
 
 The reference set is a folder of screenshots from games of that period, kept
 out of the repository in `references/art-direction/`. They set the mood, the
@@ -60,7 +61,7 @@ characters, places, costumes or assets.
 - Saturated colour is rare and means something: fire, blood, magic, a
   rarity colour on an item, a faction or rank colour on cloth.
 - No pure black and no pure white anywhere in the world. The darkest dark
-  is a murky brown-grey; the brightest bright is the heart of a flame.
+  is a brown-black murk; the brightest bright is the heart of a flame.
 
 Base palette (sRGB). Variation around these is expected; they are anchors.
 
@@ -78,23 +79,29 @@ Base palette (sRGB). Variation around these is expected; they are anchors.
 | Blood | `#7a1a14` | Blood, health, rank cloth, danger |
 | Ember | `#e8862a` | Fire, torchlight, glowing metal |
 | Flame core | `#ffd98a` | The centre of a flame only |
-| Murk | `#2a2722` | Deep fog; the dim ambient light is this hue |
+| Murk | `#2a2722` | Stone in shadow; the faint ambient light is this hue |
+| Deep murk | `#15130f` | Fog and the far dark: what distance fades into |
 | Night | `#232b3a` | Magic in shadow, moonlit accents |
 | Frost | `#6f9fd0` | Magic, mana, moonlight accents |
 
 ### 2.4 Light and atmosphere
-- **Warm light in a dim, neutral murk.** Fire is amber and lights a wide
-  pool that turns the brown stone gold. Everything outside it falls to a
-  dim olive-brown ambient, never blue and never black: shapes stay faintly
-  readable in the dark, and the whole frame reads warm.
-- Fixed torches on the walls make pools of light with dark between them.
-  The player's own light is weaker than a wall torch, so the lit and unlit
-  stretches of a floor feel different.
-- Figures stay readable in the dark: creatures and loot get a little more
-  ambient than the walls, and the player's light reaches them further than
-  it reaches the walls, so a figure always stands out from the wall behind.
-- Fog is a murky dark brown-grey ("Murk"), never black: distance fades to
-  haze rather than cutting off.
+- **Darkness is the rule; firelight is the exception.** Fire is amber and
+  lights a small pool, a few tiles across, that turns the brown stone gold.
+  Everything outside it falls to a faint olive-brown ambient, never blue and
+  never pure black: an unlit wall is a dim shape, not a hole, and the whole
+  frame reads warm. The far field and the unlit stretches are near black.
+- Fixed torches on the walls make pools of light with real dark between
+  them: by four tiles from a torch its light is down to a few times the
+  ambient. The player's own light is weaker and shorter than a wall torch,
+  so the lit and unlit stretches of a floor feel different.
+- Figures stay readable in the dark: creatures and loot get two and a half
+  times the ambient of the walls, and the player's light reaches them
+  further than it reaches the walls, so a figure always stands out from the
+  wall behind. Past the player's light a figure is a dim shape against a
+  darker wall.
+- Fog is the deep brown-black "Deep murk", never pure black: distance fades
+  to dark rather than cutting off, and it is never brighter than an unlit
+  wall, so the distance reads as deeper dark, not as a glowing haze.
 - Flames flicker a little. Nothing else pulses or glows without a reason.
 
 ### 2.5 Creatures and gear

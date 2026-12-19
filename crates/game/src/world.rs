@@ -1037,33 +1037,36 @@ pub fn read_intent(input: &InputState) -> MoveIntent {
     }
 }
 
-// The atmosphere (docs/ART.md 2.4): warm firelight in a dim, neutral murk
-// that is never black. Colours are linear RGB.
+// The atmosphere (docs/ART.md 2.4): darkness is the rule and firelight the
+// exception. Small warm pools, round the player and under the wall torches,
+// in a deep brown-black murk that is never pure black. Colours are linear RGB.
 
-/// The dim olive-brown light everything gets, lit or not: enough that walls
-/// and enemies outside any torch stay faintly readable, and never blue.
-pub const AMBIENT: Vec3 = Vec3::new(0.187, 0.17, 0.14);
+/// The faint olive-brown light everything gets, lit or not: just enough
+/// that an unlit wall is a dim shape rather than a hole, and never blue.
+/// A test keeps it (and the fog) under a ceiling, so the dark stays dark.
+pub const AMBIENT: Vec3 = Vec3::new(0.030, 0.027, 0.022);
 /// What distance fades into, and the colour behind everything: ART.md's
-/// "Murk", #2a2722, a dark brown-grey, in linear RGB.
-pub const FOG_COLOR: Vec3 = Vec3::new(0.0232, 0.0203, 0.016);
-/// Distance at which the haze begins, and where it has swallowed everything.
-/// A long, gentle ramp, so the far end of a room fades rather than cuts off.
-pub const FOG_START: f32 = 1.5;
-pub const FOG_END: f32 = 17.0;
+/// "Deep murk", #15130f, a brown-black, in linear RGB.
+pub const FOG_COLOR: Vec3 = Vec3::new(0.0075, 0.00651, 0.00478);
+/// Distance at which the murk begins, and where it has swallowed everything.
+/// Still a ramp, so the far end of a room fades rather than cuts off.
+pub const FOG_START: f32 = 1.0;
+pub const FOG_END: f32 = 14.0;
 /// The light the player carries: warm, but weaker and shorter than a wall
 /// torch ([`crate::torches::TORCH_LIGHT`]), so torch-lit stretches of a
-/// floor feel different from the rest.
+/// floor feel different from the rest. Its pool on the walls is a few
+/// tiles across; past that the dark takes over.
 pub const CARRIED_LIGHT: Vec3 = Vec3::new(1.0, 0.6, 0.3);
-pub const CARRIED_INTENSITY: f32 = 1.6;
-pub const CARRIED_RADIUS: f32 = 7.0;
+pub const CARRIED_INTENSITY: f32 = 1.0;
+pub const CARRIED_RADIUS: f32 = 5.0;
 /// How the carried light and the ambient pick out creatures and loot: a
-/// figure gets 1.4 times the ambient, and the carried light reaches it
-/// with a slow falloff (at three tiles about half what a wall torch gives
-/// at one, and still faintly at five), so it stands out from the dark wall
-/// behind it while the room itself stays dark.
+/// figure gets two and a half times the ambient, and the carried light
+/// reaches it with a slow falloff (at three tiles about ten times what it
+/// gives the wall beside it, and still faintly at four), so it stands out
+/// from the dark wall behind it while the room itself stays dark.
 pub const ACTOR_FILL: engine::ActorFill = engine::ActorFill {
-    ambient: 1.4,
-    light: 1.16,
+    ambient: 2.5,
+    light: 1.3,
     falloff: 0.02,
 };
 
@@ -2355,8 +2358,8 @@ mod tests {
 
     #[test]
     fn the_dark_is_a_warm_neutral_murk_and_never_black() {
-        // The fog is ART.md's "Murk".
-        assert!((FOG_COLOR - linear(0x2a2722)).length() < 1e-3);
+        // The fog is ART.md's "Deep murk".
+        assert!((FOG_COLOR - linear(0x15130f)).length() < 1e-4);
         let f = frame_params(&Player::new(Vec2::new(3.5, 4.5), 0.0), 1.0, 0.0, 1.0);
         let l = f.lighting;
         // Warm-neutral: a little more red than blue, in the ambient and the
@@ -2374,6 +2377,53 @@ mod tests {
             assert!(CARRIED_RADIUS < crate::torches::TORCH_RADIUS);
             assert!(CARRIED_INTENSITY < crate::torches::TORCH_INTENSITY);
         }
+    }
+
+    /// The most the ambient and the fog may give, as linear luminance: the
+    /// ceiling that keeps the unlit dungeon from drifting bright again.
+    const MAX_AMBIENT_LUMINANCE: f32 = 0.04;
+    const MAX_FOG_LUMINANCE: f32 = 0.01;
+
+    /// Linear luminance (Rec. 709) of a linear RGB colour.
+    fn luminance(c: Vec3) -> f32 {
+        c.dot(Vec3::new(0.2126, 0.7152, 0.0722))
+    }
+
+    #[test]
+    fn the_dungeon_is_dark_and_only_the_fire_lights_it() {
+        use crate::torches::{TORCH_INTENSITY, TORCH_LIGHT, TORCH_RADIUS};
+        let l = frame_params(&Player::new(Vec2::new(3.5, 4.5), 0.0), 1.0, 0.0, 1.0).lighting;
+        // The unlit dungeon stays dark: a ceiling on the ambient and the
+        // fog, so the scene cannot drift bright again by small nudges.
+        assert!(
+            luminance(l.ambient) <= MAX_AMBIENT_LUMINANCE,
+            "{}",
+            l.ambient
+        );
+        assert!(
+            luminance(l.fog_color) <= MAX_FOG_LUMINANCE,
+            "{}",
+            l.fog_color
+        );
+        // The far field fades to something no brighter than an unlit wall,
+        // so distance reads as deeper dark, not as a glowing haze.
+        assert!(luminance(l.fog_color) < luminance(l.ambient) * 0.5);
+        // Light comes from fire: within a tile of the carried light or a
+        // torch it is many times the ambient, so the pools stand out.
+        // The shader's falloff: windowed to the radius, over 1 + d * d.
+        let light = |color: Vec3, radius: f32, d: f32| {
+            let x = (d / radius).min(1.0);
+            luminance(color) * (1.0 - x * x).powi(2) / (1.0 + d * d)
+        };
+        let ambient = luminance(AMBIENT);
+        let carried = CARRIED_LIGHT * CARRIED_INTENSITY;
+        let torch = TORCH_LIGHT * TORCH_INTENSITY;
+        assert!(light(carried, CARRIED_RADIUS, 1.0) > 8.0 * ambient);
+        assert!(light(torch, TORCH_RADIUS, 1.0) > 30.0 * ambient);
+        // And the pools are small: by four tiles a torch gives no more than
+        // a few times the ambient, so there is real dark between them.
+        let far = light(torch, TORCH_RADIUS, 4.0);
+        assert!(far < 3.0 * ambient, "{far} vs {ambient}");
     }
 
     impl World {

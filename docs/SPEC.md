@@ -230,9 +230,9 @@ no combat.
 - **Assets are generated in code**: procedural textures, low-poly meshes built
   in code, synthesised sound effects. No painted art, no recorded music.
 - **The look** is a PC role-playing game from around 2001: low-polygon
-  models, small smoothed textures, a muted earth palette, warm torchlight in
-  a dim, neutral murk. [ART.md](ART.md) is the art direction and the source of
-  truth for it.
+  models, small smoothed textures, a muted earth palette, small pools of
+  warm torchlight in a deep, dark murk. [ART.md](ART.md) is the art direction
+  and the source of truth for it.
 - HUD: health, stamina and mana bars, equipped weapon, floor depth.
   Screens: inventory, pause, death.
 - Map: a minimap on the HUD and a full map on M, both showing only what the

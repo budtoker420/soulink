@@ -27,10 +27,10 @@ use crate::{
 
 /// A torch's light: warm amber firelight, linear RGB, and how strong it is.
 pub const TORCH_LIGHT: Vec3 = Vec3::new(1.0, 0.64, 0.34);
-pub const TORCH_INTENSITY: f32 = 5.6;
-/// Where a torch's light fades to nothing: a wide pool, with darker
-/// stretches between torches.
-pub const TORCH_RADIUS: f32 = 7.5;
+pub const TORCH_INTENSITY: f32 = 3.6;
+/// Where a torch's light fades to nothing: a pool a few tiles across, with
+/// real dark between torches.
+pub const TORCH_RADIUS: f32 = 5.5;
 /// The flame's own colour, drawn glowing: brighter than anything it lights.
 const FLAME_GLOW: Vec3 = Vec3::new(1.5, 1.2, 1.0);
 /// Most torches lit in one frame, the ones nearest the camera. The engine
