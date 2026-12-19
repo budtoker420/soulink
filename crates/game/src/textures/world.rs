@@ -473,9 +473,9 @@ struct Stonework {
     fleck: f32,
     /// How far damp greens towards moss.
     moss: f32,
-    /// How much of the joints moss and low weed pack, 0 for none and 1 for
-    /// nearly all, creeping a little up the stones' shoulders: on ground
-    /// where nobody walks.
+    /// How much of the ground moss and low weed cover, 0 for none and 1 for
+    /// a thick growth: packing the joints, over the stones' shoulders and
+    /// some low stones whole. On ground where nobody walks.
     weeds: f32,
     /// How much broad soot stains darken.
     soot: f32,
@@ -798,29 +798,6 @@ fn stonework(p: &'static Stonework, variant: u32) -> Image {
         let creep = (1.0 - smoothstep(0.0, 6.0, c.inner)) * fbm(x, y, 16, 3, k(24));
         col = mix(col, fill, p.dirt * creep);
 
-        // Moss and low weed packed in the joints, in ragged patches that
-        // spread the thicker it grows (the thinner growth is the thicker's
-        // in part, so the two lie side by side), creeping a little and
-        // unevenly up the stones' shoulders and leaving the crowns bare. A
-        // dark dull moss drifting to olive, with paler leaves of weed in it.
-        if p.weeds > 0.0 {
-            let patch = stain(x, y, 6, 40);
-            let at = lerp(0.68, 0.32, p.weeds);
-            let grows = smoothstep(at - 0.07, at + 0.07, patch);
-            // Up a stone as far as it stands low, never onto its crown.
-            let up = lerp(1.0, 2.1, fbm(x, y, 24, 3, k(41)));
-            let shoulder = c.stone * smoothstep(0.6 * up, up, c.h);
-            let tufts = smoothstep(0.35, 0.65, fbm(x, y, 48, 2, k(42)));
-            let overgrown = grows * (1.0 - shoulder) * lerp(1.0, tufts, c.stone);
-            let drift = smoothstep(0.35, 0.75, fbm(x, y, 5, 3, k(43)));
-            let leaf = smoothstep(0.55, 0.85, noise(x, y, 96, k(44)));
-            let moss = scale(
-                dull(mix(MOSS, OLIVE, 0.25 + 0.6 * drift), 0.1),
-                0.36 * (0.85 + 0.5 * leaf),
-            );
-            col = mix(col, moss, 0.92 * overgrown);
-        }
-
         // Slow drifts across many stones: broad light and dark stretches,
         // damp patches a third of a tile across greening where wettest,
         // grime, and runs of stones along a course a shade darker or
@@ -845,6 +822,43 @@ fn stonework(p: &'static Stonework, variant: u32) -> Image {
             scale(mix(UMBER, SLATE, 0.4), 0.5),
             p.stains * 0.35 * grime,
         );
+
+        // Moss and low weed where nobody walks, in ragged patches several
+        // stones across that spread the thicker it grows (the thinner
+        // growth is the thicker's in part, so the two lie side by side).
+        // It packs the joints full, comes up over the stones' shoulders,
+        // and deep in a patch climbs higher and swallows some of the
+        // stones whole, the crowns of the rest poking through bare. Plainly
+        // olive green but no brighter than the stone round it, tufted and
+        // speckled, with a few paler leaves of weed.
+        let mut overgrown = 0.0;
+        let mut moss_light = 1.0;
+        if p.weeds > 0.0 {
+            let patch = stain(x, y, 6, 40);
+            let at = lerp(0.71, 0.51, p.weeds);
+            let grows = smoothstep(at - 0.05, at + 0.05, patch);
+            let deep = smoothstep(at, at + 0.14, patch);
+            let swallowed = smoothstep(0.0, 0.15, 0.55 * deep - rand(c.id, 11, 7));
+            let up = lerp(1.0, 1.9, fbm(x, y, 24, 3, k(41))) + 0.9 * deep + 2.0 * swallowed;
+            let shoulder = c.stone * smoothstep(0.75 * up, up, c.h);
+            let tufts = smoothstep(0.3, 0.6, fbm(x, y, 48, 2, k(42)));
+            overgrown = grows * (1.0 - shoulder) * lerp(1.0, tufts, 0.7 * c.stone);
+            let drift = smoothstep(0.35, 0.75, fbm(x, y, 5, 3, k(43)));
+            let grain = fbm(x, y, 64, 2, k(45));
+            let speck = smoothstep(0.6, 0.9, noise(x, y, 128, k(46)));
+            let leaf = smoothstep(0.8, 0.95, noise(x, y, 96, k(44)));
+            let base = scale(mix([0.15, 0.225, 0.045], [0.205, 0.24, 0.065], drift), 0.68);
+            let moss = mix(
+                scale(base, (0.7 + 0.6 * grain) * (1.0 - 0.35 * speck)),
+                scale(OLIVE, 1.1),
+                0.5 * leaf,
+            );
+            col = mix(col, scale(moss, 0.88 + 0.24 * broad), overgrown);
+            // Packed in a joint it fills it, so it is lit as a soft surface
+            // of its own, not as a hollow, with the shape of a stone it
+            // covers still showing a little under it.
+            moss_light = (0.8 + 0.3 * tufts) * lerp(1.0, shade, 0.5);
+        }
         if p.runs {
             let run = noise2(x, c.middle, 3, 24, k(35));
             col = scale(col, 1.0 - 0.18 * smoothstep(0.6, 0.8, run));
@@ -863,7 +877,10 @@ fn stonework(p: &'static Stonework, variant: u32) -> Image {
                 1.0 - 0.2 * streak * smoothstep(0.4, 0.6, stain(x, y, 4, 33)),
             );
         }
-        scale(col, p.brightness * shade * hollow)
+        scale(
+            col,
+            p.brightness * lerp(shade * hollow, moss_light, overgrown),
+        )
     })
 }
 
@@ -1412,17 +1429,12 @@ mod tests {
     }
 
     #[test]
-    fn moss_greens_the_cobbles_joints_without_brightening_the_ground() {
-        // Mean brightness and how far green stands over red and blue.
-        let measure = |img: &Image| {
-            let n = img.pixels.len() as f32;
-            let (mut luma, mut green) = (0.0, 0.0);
-            for p in &img.pixels {
-                let [r, g, b] = [0, 1, 2].map(|c| f32::from(p[c]));
-                luma += 0.299 * r + 0.587 * g + 0.114 * b;
-                green += g - 0.5 * (r + b);
-            }
-            (luma / n, green / n)
+    fn moss_greens_the_cobbles_without_brightening_or_darkening_the_ground() {
+        let luma = |p: [u8; 4]| {
+            0.299 * f32::from(p[0]) + 0.587 * f32::from(p[1]) + 0.114 * f32::from(p[2])
+        };
+        let mean = |img: &Image| {
+            img.pixels.iter().map(|&p| luma(p)).sum::<f32>() / img.pixels.len() as f32
         };
         let tiers = [
             [cobbles(), cobbles_2(), cobbles_3()],
@@ -1434,34 +1446,65 @@ mod tests {
             ],
         ];
         for v in 0..3 {
-            let (bare, mossy, overgrown) = (&tiers[0][v], &tiers[1][v], &tiers[2][v]);
-            let [b, m, o] = [bare, mossy, overgrown].map(measure);
-            // Dark, dull moss: no brighter than the bare stone, and not
-            // much darker.
-            for (luma, _) in [m, o] {
-                assert!(
-                    luma <= 1.02 * b.0 && luma >= 0.88 * b.0,
-                    "variant {v}: {luma} against bare {}",
-                    b.0
-                );
-            }
-            // Greener the more it grows.
-            assert!(m.1 > b.1 + 0.3 && o.1 > m.1 + 0.3, "{b:?} {m:?} {o:?}");
-            // The thinner growth is the thicker's in part, and the stones
-            // are the same: most pixels are untouched by either.
-            let changed = |img: &Image| {
+            let bare = &tiers[0][v];
+            let b = mean(bare);
+            // Where the moss lies: the pixels it plainly changes. The
+            // thinner growth lies within the thicker.
+            let mossed = |img: &Image| -> Vec<bool> {
                 img.pixels
                     .iter()
                     .zip(&bare.pixels)
-                    .filter(|(p, q)| p != q)
-                    .count() as f32
-                    / bare.pixels.len() as f32
+                    .map(|(p, q)| {
+                        (0..3)
+                            .map(|c| (f32::from(p[c]) - f32::from(q[c])).abs())
+                            .sum::<f32>()
+                            > 9.0
+                    })
+                    .collect()
             };
-            let (cm, co) = (changed(mossy), changed(overgrown));
-            assert!(cm < co && co < 0.75, "changed {cm} and {co}");
+            let (m, o) = (mossed(&tiers[1][v]), mossed(&tiers[2][v]));
+            let share = |s: &[bool]| s.iter().filter(|&&x| x).count() as f32 / s.len() as f32;
+            let (sm, so) = (share(&m), share(&o));
+            assert!(
+                (0.12..=0.24).contains(&sm),
+                "variant {v}: mossy covers {sm}"
+            );
+            assert!(
+                (0.33..=0.5).contains(&so),
+                "variant {v}: overgrown covers {so}"
+            );
+            let outside = m.iter().zip(&o).filter(|&(&a, &b)| a && !b).count() as f32;
+            assert!(
+                outside / m.len() as f32 <= 0.01,
+                "variant {v}: {outside} apart"
+            );
+            for (t, s) in [(1, &m), (2, &o)] {
+                let img = &tiers[t][v];
+                // The ground neither brighter nor darker for it.
+                let l = mean(img);
+                assert!(
+                    (0.95 * b..=1.03 * b).contains(&l),
+                    "variant {v} tier {t}: {l} against bare {b}"
+                );
+                // And where it lies, plainly olive green: green over red,
+                // red over blue.
+                let n = s.iter().filter(|&&x| x).count() as f32;
+                let [r, g, bl] = [0, 1, 2].map(|c| {
+                    img.pixels
+                        .iter()
+                        .zip(s)
+                        .filter(|&(_, &x)| x)
+                        .map(|(p, _)| f32::from(p[c]))
+                        .sum::<f32>()
+                        / n
+                });
+                assert!(
+                    g > r + 2.0 && r > bl + 5.0,
+                    "variant {v} tier {t}: moss {r} {g} {bl}"
+                );
+            }
         }
     }
-
     #[test]
     fn masonry_shares_its_edge_stones_between_variants() {
         let a = Masonry::new(10, 0.3, (14.0, 34.0), 0.2, 5, 6);
