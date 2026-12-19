@@ -59,6 +59,9 @@ say what to aim at when that thing is built.
 - Proportions are natural, not toy-like: a man is about seven heads tall,
   with shoulders, a waist, knees and elbows where they belong. Weapons are
   slightly over-thick so they read at a distance; bodies are not.
+- Scale: one tile is one unit. A man (a skeleton, a townsman) stands about
+  0.95 to 1.0, his eyes about 0.8 to 0.9 up; the player's eyes are at
+  0.82. Doorways are 1.1 high, ceilings 1.5.
 - Stonework is rough, irregular, hand-laid blocks, not even brick. Timber is
   heavy, rough and weathered. Rock is layered and broken.
 

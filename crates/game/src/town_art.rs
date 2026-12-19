@@ -562,7 +562,7 @@ mod tests {
         let light = scene.lights()[0];
         let at = standing(f.pos, f.yaw).transform_point3(LANTERN_FLAME);
         assert!(light.position.distance(at) < 1e-5);
-        assert!(light.position.y > EYE_HEIGHT + 0.3);
+        assert!(light.position.y > EYE_HEIGHT + 0.25);
         assert!(Vec2::new(light.position.x, light.position.z).distance(f.pos) > 0.2);
         // Warm, in the torch's family: a little weaker, a little yellower,
         // reaching a little less far, but still a pool tiles across.

@@ -158,7 +158,10 @@ keeps.
 
 ### 4.2 Player
 - First-person camera, mouse look, keyboard movement, collision against the
-  floor grid.
+  floor grid. The eyes are at a man's eye level, 0.82 of a tile up: a
+  skeleton or a townsman is met nearly eye to eye, a ghoul is looked down
+  on, and the brute and the lord loom. Arrows and spells fly at chest
+  height, 0.62 up, for the player and the enemies alike.
 - Health, and the stats that gear and levels modify.
 - **Pace**: the player walks at 1.6 tiles a second and sprints at 2.6, before
   Agility (section 4.6). A walk barely outpaces a skeleton and no boss; a

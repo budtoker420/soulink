@@ -66,7 +66,7 @@ const KNOCK_TIME: f32 = 0.15;
 /// Collision radius of an arrow or a bolt, in tiles.
 pub const SHOT_RADIUS: f32 = 0.08;
 /// How far in front of the player a shot starts.
-const MUZZLE: f32 = 0.35;
+pub const MUZZLE: f32 = 0.35;
 /// The share of a blast's damage dealt to everything but its direct target.
 const SPLASH_SHARE: f32 = 0.6;
 /// Mana regained per second. A stand-in until Wisdom governs it.

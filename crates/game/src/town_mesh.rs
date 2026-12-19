@@ -55,7 +55,7 @@ pub struct Window {
 }
 
 // ---------------------------------------------------------------------------
-// Measurements, in tiles. The player's eyes are at 0.62.
+// Measurements, in tiles. The player's eyes are at 0.82.
 
 /// A house's ground storey: from the ground to where its upper storey sits.
 const GROUND_STOREY: (f32, f32) = (1.15, 1.38);

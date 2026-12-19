@@ -936,6 +936,56 @@ mod tests {
     }
 
     #[test]
+    fn the_head_clears_every_lintel_and_beam_the_player_walks_under() {
+        use crate::player::{EYE_HEIGHT, RADIUS};
+        // Two rooms with beams overhead, joined by a doorway.
+        let grid = AsciiGrid::new(&["#####", "#...#", "#...#", "##+##", "#...#", "#####"]);
+        let mesh = build(&grid);
+        // Everywhere the player can stand, on a fine grid.
+        let mut stands = Vec::new();
+        for i in 0..5 * 25 {
+            for j in 0..6 * 25 {
+                let p = Vec2::new(i as f32, j as f32) / 25.0;
+                if !crate::collision::overlaps_wall(&grid, p, RADIUS) {
+                    stands.push(p);
+                }
+            }
+        }
+        assert!(stands.len() > 1000);
+        // Anything over or near the eyes (further out than the camera's
+        // near plane reaches however it turns) leaves room for the crown
+        // of the head; only the floor is lower.
+        let near = engine::Camera::default().near;
+        let reach = 3.0 * near;
+        let headroom = 0.15;
+        assert!(headroom > near + 0.05);
+        let mut under = 0;
+        for q in mesh.vertices.chunks(4) {
+            let ys = q.iter().map(|v| v.position[1]);
+            let (low, high) = ys.fold((f32::MAX, f32::MIN), |(l, h), y| (l.min(y), h.max(y)));
+            if high <= 0.0 {
+                continue;
+            }
+            let (lo, hi) = q.iter().fold(
+                (Vec2::splat(f32::MAX), Vec2::splat(f32::MIN)),
+                |(lo, hi), v| {
+                    let p = Vec2::new(v.position[0], v.position[2]);
+                    (lo.min(p), hi.max(p))
+                },
+            );
+            if stands.iter().any(|&p| p.distance(p.clamp(lo, hi)) < reach) {
+                assert!(
+                    low >= EYE_HEIGHT + headroom,
+                    "{lo} to {hi} comes down to {low}"
+                );
+                under += 1;
+            }
+        }
+        // The lintels and the beams of both rooms were among them.
+        assert!(under > 2 * 6 + 2 * 3 * 6, "{under}");
+    }
+
+    #[test]
     fn soot_rises_over_a_torch_darkest_straight_above() {
         let grid = AsciiGrid::new(&["###", "#.#", "###"]);
         let plain = build(&grid);

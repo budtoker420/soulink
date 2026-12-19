@@ -2,7 +2,7 @@
 //!
 //! Model space: the origin is on the ground between the feet, +Y is up, and
 //! the model faces -Z (the same way a player with yaw 0 faces: north). One
-//! unit is one tile; the ceiling is 1.5 up and the player's eyes are at 0.62.
+//! unit is one tile; the ceiling is 1.5 up and the player's eyes are at 0.82.
 //! A creature's right hand is on +X.
 //!
 //! Everything is built from a small kit of solids ([`Art`]): tapered boxes,

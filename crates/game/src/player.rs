@@ -8,8 +8,12 @@ use crate::{collision, grid::TileGrid};
 
 /// Collision radius in tiles.
 pub const RADIUS: f32 = 0.28;
-/// Eye height above the floor, in world units (one tile = one unit).
-pub const EYE_HEIGHT: f32 = 0.62;
+/// Eye height above the floor, in world units (one tile = one unit): a
+/// man's own eye level, a little under a skeleton's eye sockets, so a
+/// skeleton or a townsman is met nearly eye to eye, a ghoul is looked down
+/// on, and the brute and the lord loom. The crown of the head is well
+/// under a doorway's lintel.
+pub const EYE_HEIGHT: f32 = 0.82;
 /// Walking speed in tiles per second: a little quicker than a skeleton and
 /// no quicker than the boss, so a ghoul runs down anyone who only walks.
 pub const WALK_SPEED: f32 = 1.6;
@@ -154,6 +158,28 @@ pub fn open_facing(grid: &impl TileGrid, tile: (u32, u32)) -> f32 {
 mod tests {
     use super::*;
     use crate::grid::AsciiGrid;
+    use crate::models::{self, Model};
+
+    #[test]
+    fn the_eyes_are_at_a_mans_height_among_the_creatures() {
+        let top = |m: Model| models::bounds(m).1.y;
+        // A skeleton is met nearly eye to eye: the eyes are a little under
+        // the crown of its skull and over its shoulders.
+        let skeleton = models::joints(Model::Skeleton).unwrap();
+        assert!(EYE_HEIGHT < top(Model::Skeleton) && EYE_HEIGHT > top(Model::Skeleton) - 0.2);
+        assert!(EYE_HEIGHT > skeleton.arms[0][0].y);
+        // So are the townsfolk, the stooped merchant and the tall trainer,
+        // within a hand's breadth.
+        for m in models::TOWNSFOLK {
+            let eyes = models::townsfolk(m).unwrap().eyes.y;
+            assert!((eyes - EYE_HEIGHT).abs() < 0.12, "{}: {eyes}", m.name());
+        }
+        // A crouching ghoul is looked down on; the brute and the lord loom.
+        assert!(top(Model::Ghoul) < EYE_HEIGHT);
+        for m in [Model::Brute, Model::Lord] {
+            assert!(top(m) > EYE_HEIGHT + 0.3, "{}", m.name());
+        }
+    }
 
     #[test]
     fn faces_the_open_corridor() {

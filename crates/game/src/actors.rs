@@ -21,8 +21,11 @@ use crate::{
     models::{self, Model, part},
 };
 
-/// Height above the floor at which shots fly: about hand height.
-pub const SHOT_HEIGHT: f32 = 0.5;
+/// Height above the floor at which shots fly: about chest height, a little
+/// under where the player holds a drawn bow or a staff, so their own shots
+/// leave from just under the eyes, low in the view, and strike a skeleton
+/// in the ribs and a crouching ghoul in the body.
+pub const SHOT_HEIGHT: f32 = 0.62;
 /// A bolt's own colour, far brighter than anything lit.
 const BOLT_GLOW: Vec3 = Vec3::new(2.0, 2.4, 3.0);
 /// The light a flying bolt throws on the walls around it.
@@ -1196,6 +1199,28 @@ mod tests {
                     < 1e-5
             );
         }
+    }
+
+    #[test]
+    fn shots_fly_at_the_chest_and_leave_in_view() {
+        use crate::player::EYE_HEIGHT;
+        // Through a skeleton between its elbows and its shoulders, where
+        // its ribs are, and through a crouching ghoul's body.
+        for m in [Model::Skeleton, Model::Ghoul] {
+            let j = models::joints(m).unwrap();
+            let (shoulder, elbow) = (j.arms[0][0].y, j.arms[0][1].y);
+            assert!(
+                SHOT_HEIGHT > elbow && SHOT_HEIGHT < shoulder,
+                "{}",
+                m.name()
+            );
+            assert!(SHOT_HEIGHT > j.waist.y, "{}", m.name());
+        }
+        // Under the player's eyes, and seen leaving: where a shot starts,
+        // in front of the body, it is inside the bottom of the view.
+        let camera = engine::Camera::default();
+        let below = (EYE_HEIGHT - SHOT_HEIGHT).atan2(crate::combat::MUZZLE);
+        assert!(below > 0.1 && below < camera.fov_y / 2.0 - 0.05, "{below}");
     }
 
     #[test]
