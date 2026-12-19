@@ -129,6 +129,8 @@ pub mod layer {
     /// skulls, teeth.
     pub const BONE: u32 = 5;
     /// Pale mottled skin with veins, near grey so a tint sets the colour.
+    // The creatures wear skins now; the finish stays for whatever needs it.
+    #[allow(dead_code)]
     pub const FLESH: u32 = 6;
     /// Dark hammered iron with rust: armour, bands, spikes.
     pub const IRON: u32 = 7;
@@ -528,46 +530,6 @@ impl Courses {
             w: end - start,
         }
     }
-}
-
-// ---------------------------------------------------------------------------
-// Shared painting.
-
-/// Weathered timber. `a` runs along the grain and `b` across it (both in
-/// pixels, both tiling); `lo` and `hi` are the distances to the plank's two
-/// long edges, and `id` picks this plank's own grain and shade.
-fn timber(a: f32, b: f32, lo: f32, hi: f32, id: u32, seed: u32) -> [f32; 3] {
-    let s = hash(id, seed, 0x7140);
-    // Fibres wander: bend the across coordinate with slow noise.
-    let bend = b + 10.0 * (fbm2(b, a, 2, 3, 2, s) - 0.5);
-    let grain = fbm2(bend, a, 20, 2, 2, s.wrapping_add(1));
-    let figure = 0.5 + 0.5 * (bend * TAU * 6.0 / S).sin();
-    let tone = rand(id, 3, seed);
-    let mut col = mix(UMBER, BARK, 0.55 + 0.5 * tone);
-    col = mix(
-        col,
-        OCHRE,
-        0.3 * smoothstep(0.5, 0.75, fbm2(b, a, 2, 2, 2, s.wrapping_add(2))),
-    );
-    // Exposed wood greys as it weathers.
-    let weather = smoothstep(0.5, 0.75, fbm2(b, a, 4, 2, 3, s.wrapping_add(3)));
-    col = mix(col, scale(ASH, 0.8), 0.3 * weather);
-    let mut k = 0.88 + 0.6 * (grain - 0.5) + 0.08 * figure;
-    // Splits running with the grain.
-    k *= 1.0 - 0.4 * smoothstep(0.8, 0.9, noise2(b, a, 40, 3, s.wrapping_add(4)));
-    // A knot in some planks, the grain darkening round it.
-    if rand(id, 5, seed) > 0.45 {
-        let da = wrap_delta(a, rand(id, 4, seed) * S);
-        let db = (lo - hi) * 0.5 - 3.0 * (rand(id, 6, seed) - 0.5);
-        let r = ((da / 6.0).powi(2) + (db / 3.0).powi(2)).sqrt();
-        k *= 1.0 - 0.45 * (1.0 - smoothstep(0.5, 1.0, r));
-        col = mix(col, UMBER, 0.5 * (1.0 - smoothstep(1.0, 2.5, r)));
-    }
-    // Worn, rounded plank edges: a light lip on one side, shade on the
-    // other, and a dark gap between planks.
-    k += 0.1 * (1.0 - smoothstep(1.5, 5.0, lo)) - 0.12 * (1.0 - smoothstep(1.5, 6.0, hi));
-    let gap = 1.0 - smoothstep(0.6, 2.2, lo.min(hi));
-    mix(scale(col, k), SOOT, 0.9 * gap)
 }
 
 #[cfg(test)]

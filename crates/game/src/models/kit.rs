@@ -317,17 +317,6 @@ impl Art {
         self.limb(a, b, r, 0.0, sides, m);
     }
 
-    /// A long bone from `a` to `b`, shaft radius `r`, knobbly at both ends.
-    pub(super) fn bone(&mut self, a: Vec3, b: Vec3, r: f32, m: Mat) {
-        let profile = [
-            (0.0, 1.3 * r),
-            (0.17, 0.8 * r),
-            (0.83, 0.8 * r),
-            (1.0, 1.3 * r),
-        ];
-        self.lathe(along(a, b, 1.0, 1.0), &profile, 4, PI / 4.0, m);
-    }
-
     /// A low-poly ellipsoid centred on `c` with radii `r`.
     pub(super) fn ball(&mut self, c: Vec3, r: Vec3, sides: usize, rings: usize, m: Mat) {
         let xf = Affine3A::from_scale_rotation_translation(r, Quat::IDENTITY, c);
@@ -814,10 +803,6 @@ pub(super) fn front_poly(art: &mut Art, z: f32, corners: &[(f32, f32)], m: Mat) 
 
 /// Eye sockets, slits and keyholes: the darkest dark, with a cold tint.
 pub(super) const SOCKET: Mat = Mat::new(layer::PLAIN, 0.016, 0.016, 0.022);
-/// Rank cloth: dull blood red, the accent of elites and the boss.
-pub(super) const BLOOD_CLOTH: Mat = Mat::new(layer::CLOTH, 0.4, 0.06, 0.045);
-/// Old rust-dark iron on undead gear.
-pub(super) const RUSTED: Mat = Mat::new(layer::IRON, 0.78, 0.66, 0.56);
 
 pub(super) const SWORD_STEEL: Mat = Mat::new(layer::STEEL, 0.8, 0.83, 0.92);
 pub(super) const SWORD_GUARD: Mat = Mat::new(layer::STEEL, 0.4, 0.37, 0.35);
