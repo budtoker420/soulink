@@ -338,7 +338,30 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
             }
             Event::PlayerDied => out.push(Cue::new(SoundId::PlayerDeath)),
             Event::OutOfMana => out.push(Cue::new(SoundId::Fizzle)),
-            Event::EnemyBlow { .. } | Event::EnemyStaggered { .. } => {}
+            // The blow coming down: a whoosh paced to be loudest as it
+            // arrives, the time each kind's blow takes from here.
+            Event::EnemyCommitted { kind, pos } => out.push(match kind {
+                EnemyKind::Skeleton => Cue::new(SoundId::SwingLight).at(pos).rate(0.62),
+                EnemyKind::Ghoul => Cue::new(SoundId::SwingLight).at(pos).rate(0.9),
+                EnemyKind::Brute => Cue::new(SoundId::SwingHeavy).at(pos).rate(0.82),
+                EnemyKind::Lord => Cue::new(SoundId::SwingHeavy).at(pos).rate(0.93),
+            }),
+            // How it turned out is told by the player's own events.
+            Event::EnemyBlow { .. } => {}
+            // Thrown off balance: a heavy jolt, and the thing itself
+            // crying out in its own way, quicker and higher than at rest.
+            Event::EnemyStaggered { kind, pos } => {
+                out.push(Cue::new(SoundId::Thump).at(pos).gain(0.9).rate(0.85));
+                out.push(
+                    match kind {
+                        EnemyKind::Skeleton => Cue::new(SoundId::NoticeSkeleton).at(pos).rate(1.3),
+                        EnemyKind::Ghoul => Cue::new(SoundId::NoticeGhoul).at(pos).rate(1.4),
+                        EnemyKind::Brute => Cue::new(SoundId::NoticeBrute).at(pos).rate(1.2),
+                        EnemyKind::Lord => Cue::new(SoundId::NoticeBrute).at(pos).rate(1.0),
+                    }
+                    .gain(0.7),
+                );
+            }
             // The body thrown through the air: the follow-through, lower.
             Event::DodgeStarted => out.push(Cue::new(SoundId::Miss).gain(0.85).rate(0.8)),
             Event::Blocked { damage } => {
@@ -1184,6 +1207,35 @@ mod tests {
         );
         assert!(room[1].delay > 0.0);
         assert!(room.iter().all(|c| c.at == Some(p)));
+
+        // An enemy's blow whooshes as it commits, says nothing more as it
+        // resolves, and a stagger jolts and cries out, all where it stands.
+        for kind in [
+            EnemyKind::Skeleton,
+            EnemyKind::Ghoul,
+            EnemyKind::Brute,
+            EnemyKind::Lord,
+        ] {
+            let blow = cues_for(
+                &[
+                    Event::EnemyCommitted { kind, pos: p },
+                    Event::EnemyBlow {
+                        kind,
+                        pos: p,
+                        reached: false,
+                    },
+                ],
+                Hand::Light,
+            );
+            assert_eq!(blow.len(), 1, "{kind:?}");
+            let heavy = kind.is_boss_tier();
+            assert_eq!(blow[0].id == SoundId::SwingHeavy, heavy, "{kind:?}");
+            assert!(blow[0].rate < 1.0 && blow[0].at == Some(p));
+            let reel = cues_for(&[Event::EnemyStaggered { kind, pos: p }], Hand::Light);
+            assert_eq!(reel.len(), 2, "{kind:?}");
+            assert_eq!(reel[0].id, SoundId::Thump);
+            assert!(reel.iter().all(|c| c.at == Some(p)));
+        }
 
         // The player hurt, hard and soft, and dying.
         assert_eq!(

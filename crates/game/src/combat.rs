@@ -1330,6 +1330,12 @@ pub enum Event {
         kind: EnemyKind,
         pos: Vec2,
     },
+    /// An enemy at `pos` stopped turning to follow the player: its blow is
+    /// on its way down and goes where it now points (see [`TRACKING`]).
+    EnemyCommitted {
+        kind: EnemyKind,
+        pos: Vec2,
+    },
     /// An enemy's blow came down at the end of its windup. `reached` says
     /// whether the player was in its reach, arc and sight; if so, the
     /// player's own events that follow say how it turned out.
@@ -1525,8 +1531,9 @@ pub enum Outcome {
 /// the blow does not interrupt it: it keeps chasing or follows its own blow
 /// through, and is knocked back only [`STEADY_KNOCKBACK`] as far. A blow
 /// that empties it staggers the enemy (see [`Mind::Staggered`]) and knocks
-/// it back in full, and blows that land on a staggered enemy deal
-/// [`STAGGERED_DAMAGE`] times as much. Knockback carries the enemy back over
+/// it back in full. Blows that land on a staggered enemy deal
+/// [`STAGGERED_DAMAGE`] times as much but shove it no further than a steady
+/// one, so it stays within reach to be punished. Knockback carries the enemy back over
 /// the next few ticks (see [`KNOCK_TIME`]); a sub-boss or boss is never
 /// moved. The killing blow shoves the body back in full.
 ///
@@ -1564,7 +1571,7 @@ fn strike(_grid: &impl TileGrid, enemy: &mut Enemy, blow: Blow, events: &mut Vec
     if enemy.mind == Mind::Idle {
         enemy.mind = Mind::Chasing;
     }
-    let mut broken = reeling;
+    let mut broken = false;
     if !reeling {
         enemy.poise -= blow.impact.max(0.0);
         if enemy.poise <= 0.0 {
@@ -2104,9 +2111,16 @@ impl Combat {
                     if !e.committed() {
                         e.face(offset);
                     }
+                    let tracking = !e.committed();
                     let t = t + dt;
                     if t < e.stats.windup {
                         e.mind = Mind::WindingUp { t };
+                        if tracking && e.committed() {
+                            events.push(Event::EnemyCommitted {
+                                kind: e.kind,
+                                pos: e.pos,
+                            });
+                        }
                         continue;
                     }
                     e.mind = Mind::Recovering { t: 0.0 };
@@ -4266,6 +4280,96 @@ mod tests {
         // From the side, even a fresh guard does not parry.
         let mut f = guarding(0.0);
         assert_eq!(f.receive(10.0, Vec2::X, NORTH, &mut events), Outcome::Hit);
+    }
+
+    /// A skeleton in the player's face, about to start a blow, and the
+    /// player looking at it.
+    fn duel() -> (Combat, Vec2) {
+        let mut c = with_enemy(EnemyKind::Skeleton, Vec2::new(5.5, 2.6));
+        c.enemies[0].mind = Mind::Chasing;
+        (c, Vec2::new(5.5, 3.4))
+    }
+
+    #[test]
+    fn a_guard_raised_as_the_blow_falls_parries_it_and_staggers_the_attacker() {
+        let g = open_room();
+        let windup = EnemyKind::Skeleton.base().windup;
+        let (mut c, mut player) = duel();
+        // Stand open until just before the blow lands, then raise the guard.
+        let lead = PARRY_WINDOW - 0.06;
+        let mut events = idle(&mut c, &mut player, windup - lead);
+        assert!(c.enemies[0].committed(), "its blow is on the way down");
+        events.extend(drive(&mut c, &g, &mut player, NORTH, guard(), lead + 0.1));
+        // It committed, came down, was turned aside, and reels for it.
+        let at = |f: fn(&Event) -> bool| events.iter().position(f);
+        let committed = at(|e| matches!(e, Event::EnemyCommitted { .. })).unwrap();
+        let blow = at(|e| matches!(e, Event::EnemyBlow { reached: true, .. })).unwrap();
+        let parried = at(|e| *e == Event::Parried).unwrap();
+        let reeling = at(|e| matches!(e, Event::EnemyStaggered { .. })).unwrap();
+        assert!(committed < blow && blow < parried && parried < reeling);
+        assert_eq!(
+            count(&events, |e| matches!(e, Event::EnemyCommitted { .. })),
+            1
+        );
+        assert!(c.enemies[0].is_staggered());
+        assert_eq!(c.fighter.health, PLAYER_MAX_HEALTH);
+        assert!(!events.iter().any(|e| matches!(e, Event::PlayerHit { .. })));
+
+        // The same guard raised early is only a block: some of it gets
+        // through, and the skeleton is not thrown.
+        let (mut c, mut player) = duel();
+        let events = drive(&mut c, &g, &mut player, NORTH, guard(), windup + 0.1);
+        assert!(events.iter().any(|e| matches!(e, Event::Blocked { .. })));
+        assert!(!c.enemies[0].is_staggered());
+        assert!(c.fighter.health < PLAYER_MAX_HEALTH);
+    }
+
+    #[test]
+    fn a_dash_as_the_blow_falls_takes_the_player_clear_of_it() {
+        let g = open_room();
+        let windup = EnemyKind::Skeleton.base().windup;
+        for dir in [Vec2::Y, Vec2::X, Vec2::NEG_X] {
+            let (mut c, mut player) = duel();
+            let mut events = idle(&mut c, &mut player, windup - 0.1);
+            events.extend(drive(&mut c, &g, &mut player, NORTH, dodge(dir), DT));
+            events.extend(idle(&mut c, &mut player, 0.3));
+            assert!(
+                events.iter().any(|e| matches!(e, Event::EnemyBlow { .. })),
+                "{dir}: the blow never came"
+            );
+            assert_eq!(c.fighter.health, PLAYER_MAX_HEALTH, "{dir}");
+        }
+        // Standing still, the same blow lands.
+        let (mut c, mut player) = duel();
+        idle(&mut c, &mut player, windup + 0.2);
+        assert!(c.fighter.health < PLAYER_MAX_HEALTH);
+    }
+
+    #[test]
+    fn blows_on_a_reeling_enemy_do_not_drive_it_out_of_reach() {
+        let g = open_room();
+        let mut c = with_enemy(EnemyKind::Skeleton, Vec2::new(5.5, 2.5));
+        c.enemies[0].health = 1000.0;
+        let blow = Blow {
+            damage: 1.0,
+            dir: NORTH,
+            knockback: 0.3,
+            impact: 100.0,
+        };
+        let mut events = Vec::new();
+        // The blow that breaks its poise throws it back in full.
+        strike(&g, &mut c.enemies[0], blow, &mut events);
+        assert!(c.enemies[0].is_staggered());
+        let mut far = Vec2::new(5.5, 6.0);
+        idle(&mut c, &mut far, KNOCK_TIME + 0.05);
+        let thrown = 2.5 - c.enemies[0].pos.y;
+        assert!(close(thrown, 0.3, 0.01), "{thrown}");
+        // The next, while it reels, only nudges it.
+        let before = c.enemies[0].pos.y;
+        strike(&g, &mut c.enemies[0], blow, &mut events);
+        idle(&mut c, &mut far, KNOCK_TIME + 0.05);
+        let nudged = before - c.enemies[0].pos.y;
+        assert!(close(nudged, 0.3 * STEADY_KNOCKBACK, 0.01), "{nudged}");
     }
 
     #[test]
