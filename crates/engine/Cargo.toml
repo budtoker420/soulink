@@ -7,6 +7,7 @@ publish.workspace = true
 [dependencies]
 anyhow = "1.0.105"
 bytemuck = { version = "1.25.2", features = ["derive"] }
+cpal = "0.18.2"
 glam = "0.34.3"
 png = "0.18.1"
 pollster = "1.0.3"

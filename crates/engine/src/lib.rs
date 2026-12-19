@@ -1,4 +1,4 @@
-//! Window, input, game loop and renderer for the game.
+//! Window, input, game loop, renderer and sound output for the game.
 //!
 //! The engine exists for one game. It knows nothing about dungeons: the game
 //! hands it meshes, texture layers, a camera, the moving instances to draw
@@ -6,6 +6,7 @@
 //! fixed-rate update tick.
 
 pub mod app;
+pub mod audio;
 pub mod camera;
 mod font;
 pub mod gpu;
@@ -20,6 +21,7 @@ pub mod ui;
 mod ui_pass;
 
 pub use app::{AppConfig, Game, run};
+pub use audio::Audio;
 pub use camera::Camera;
 pub use gpu::Gpu;
 pub use image::Image;

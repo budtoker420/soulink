@@ -1,0 +1,652 @@
+//! The mixer: plays pre-rendered mono clips as voices into a stereo buffer,
+//! through a shared stone-room reverb and a soft limiter. It knows nothing
+//! about devices, so it runs the same offline and in tests as it does on the
+//! audio thread. Nothing here allocates once the mixer is built.
+
+use std::sync::Arc;
+
+use super::reverb::Reverb;
+
+/// Voices that can sound at once. A new sound past this steals the quietest.
+pub const MAX_VOICES: usize = 40;
+/// Extra slots for stolen voices to fade out in, so stealing never clicks.
+const FADING_SLOTS: usize = 8;
+/// Seconds a stolen voice takes to fade out.
+const STEAL_FADE: f32 = 0.004;
+/// Frames mixed in one pass; longer requests are mixed in pieces.
+pub const BLOCK: usize = 256;
+/// Peak level the limiter holds the master to.
+const LIMIT: f32 = 0.84;
+/// Above this the final soft clip starts to bend the signal.
+const KNEE: f32 = 0.9;
+/// Default master gain.
+const MASTER: f32 = 0.8;
+
+/// A rendered sound: mono samples at `rate` samples per second. Cheap to
+/// clone; the samples are shared.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Clip {
+    samples: Arc<[f32]>,
+    rate: u32,
+}
+
+impl Clip {
+    pub fn new(samples: Vec<f32>, rate: u32) -> Self {
+        Self {
+            samples: samples.into(),
+            rate: rate.max(1),
+        }
+    }
+
+    pub fn samples(&self) -> &[f32] {
+        &self.samples
+    }
+
+    pub fn rate(&self) -> u32 {
+        self.rate
+    }
+
+    /// Length in seconds at its own rate.
+    pub fn seconds(&self) -> f32 {
+        self.samples.len() as f32 / self.rate as f32
+    }
+}
+
+/// How one clip is played.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Play {
+    /// Linear gain.
+    pub gain: f32,
+    /// -1 hard left, 0 centre, 1 hard right. Equal-power.
+    pub pan: f32,
+    /// Playback speed: 1 as rendered, 2 an octave up and twice as fast.
+    pub rate: f32,
+    /// How much of it goes to the room reverb, 0 to 1.
+    pub reverb: f32,
+    /// Cutoff of a gentle low-pass on this voice in Hz, for distance and
+    /// walls; at or above 18 kHz it is bypassed.
+    pub cutoff: f32,
+    /// Seconds to wait before it starts.
+    pub delay: f32,
+}
+
+impl Default for Play {
+    fn default() -> Self {
+        Self {
+            gain: 1.0,
+            pan: 0.0,
+            rate: 1.0,
+            reverb: 0.2,
+            cutoff: 20_000.0,
+            delay: 0.0,
+        }
+    }
+}
+
+/// One clip sounding.
+#[derive(Debug)]
+struct Voice {
+    clip: Clip,
+    /// Position in the clip, in its own samples. Negative while delayed.
+    pos: f64,
+    /// Clip samples to advance per output frame.
+    step: f64,
+    gain_l: f32,
+    gain_r: f32,
+    send: f32,
+    /// One-pole low-pass coefficient and state; `None` when bypassed.
+    lowpass: Option<f32>,
+    lp_state: f32,
+    /// Frames left of a steal fade, and its length.
+    fade: Option<(u32, u32)>,
+}
+
+impl Voice {
+    fn new(clip: Clip, p: Play, out_rate: f32) -> Self {
+        let rate = if p.rate.is_finite() {
+            p.rate.clamp(0.05, 8.0)
+        } else {
+            1.0
+        };
+        let step = f64::from(rate) * f64::from(clip.rate) / f64::from(out_rate);
+        let gain = if p.gain.is_finite() {
+            p.gain.max(0.0)
+        } else {
+            0.0
+        };
+        let pan = if p.pan.is_finite() {
+            p.pan.clamp(-1.0, 1.0)
+        } else {
+            0.0
+        };
+        let angle = (pan + 1.0) * std::f32::consts::FRAC_PI_4;
+        let delay = if p.delay.is_finite() {
+            p.delay.max(0.0)
+        } else {
+            0.0
+        };
+        let lowpass = (p.cutoff.is_finite() && p.cutoff < 18_000.0).then(|| {
+            let fc = p.cutoff.max(40.0);
+            1.0 - (-std::f32::consts::TAU * fc / out_rate).exp()
+        });
+        Self {
+            pos: -f64::from(delay) * f64::from(clip.rate),
+            clip,
+            step,
+            gain_l: gain * angle.cos(),
+            gain_r: gain * angle.sin(),
+            send: if p.reverb.is_finite() {
+                p.reverb.clamp(0.0, 1.0)
+            } else {
+                0.0
+            },
+            lowpass,
+            lp_state: 0.0,
+            fade: None,
+        }
+    }
+
+    fn done(&self) -> bool {
+        self.pos >= self.clip.samples.len() as f64 || self.fade.is_some_and(|(left, _)| left == 0)
+    }
+
+    /// How loud it still is, roughly: for choosing which voice to steal.
+    fn weight(&self) -> f32 {
+        let len = self.clip.samples.len().max(1) as f64;
+        let left = (1.0 - (self.pos.max(0.0) / len)) as f32;
+        (self.gain_l + self.gain_r) * left
+    }
+
+    /// The clip's sample at fractional index `x`, by 4-point Hermite
+    /// interpolation; silence outside the clip.
+    fn sample_at(&self, x: f64) -> f32 {
+        let s = &self.clip.samples;
+        let i = x.floor() as i64;
+        let t = (x - i as f64) as f32;
+        let get = |k: i64| {
+            if k < 0 || k >= s.len() as i64 {
+                0.0
+            } else {
+                s[k as usize]
+            }
+        };
+        let (y0, y1, y2, y3) = (get(i - 1), get(i), get(i + 1), get(i + 2));
+        let c1 = 0.5 * (y2 - y0);
+        let c2 = y0 - 2.5 * y1 + 2.0 * y2 - 0.5 * y3;
+        let c3 = 0.5 * (y3 - y0) + 1.5 * (y1 - y2);
+        ((c3 * t + c2) * t + c1) * t + y1
+    }
+
+    /// Adds `frames` frames of this voice into the dry buses and the send.
+    fn mix(&mut self, left: &mut [f32], right: &mut [f32], send: &mut [f32], frames: usize) {
+        for f in 0..frames {
+            if self.done() {
+                return;
+            }
+            if self.pos < 0.0 {
+                // Still waiting: count the delay down in output frames.
+                self.pos += self.step;
+                continue;
+            }
+            let mut s = self.sample_at(self.pos);
+            self.pos += self.step;
+            if let Some(a) = self.lowpass {
+                self.lp_state += a * (s - self.lp_state);
+                s = self.lp_state;
+            }
+            if let Some((left_frames, total)) = &mut self.fade {
+                s *= *left_frames as f32 / *total as f32;
+                *left_frames = left_frames.saturating_sub(1);
+            }
+            left[f] += s * self.gain_l;
+            right[f] += s * self.gain_r;
+            send[f] += s * (self.gain_l + self.gain_r) * 0.5 * self.send;
+        }
+    }
+}
+
+/// The master bus: DC blocking, a peak limiter and a final soft clip.
+#[derive(Debug)]
+struct Master {
+    gain: f32,
+    /// DC blocker state per channel: last input and last output.
+    dc: [(f32, f32); 2],
+    dc_pole: f32,
+    /// Limiter gain now, and its attack and release coefficients.
+    limit_gain: f32,
+    attack: f32,
+    release: f32,
+}
+
+impl Master {
+    fn new(rate: f32) -> Self {
+        let coef = |seconds: f32| (-1.0 / (seconds * rate)).exp();
+        Self {
+            gain: MASTER,
+            dc: [(0.0, 0.0); 2],
+            // About 5 Hz.
+            dc_pole: (-std::f32::consts::TAU * 5.0 / rate).exp(),
+            limit_gain: 1.0,
+            attack: coef(0.0008),
+            release: coef(0.18),
+        }
+    }
+
+    fn process(&mut self, l: f32, r: f32) -> (f32, f32) {
+        let mut out = [l * self.gain, r * self.gain];
+        for (ch, x) in out.iter_mut().enumerate() {
+            let (last_in, last_out) = &mut self.dc[ch];
+            let y = *x - *last_in + self.dc_pole * *last_out;
+            *last_in = *x;
+            *last_out = if y.abs() < 1e-20 { 0.0 } else { y };
+            *x = y;
+        }
+        let peak = out[0].abs().max(out[1].abs());
+        let target = if peak > LIMIT { LIMIT / peak } else { 1.0 };
+        let coef = if target < self.limit_gain {
+            self.attack
+        } else {
+            self.release
+        };
+        self.limit_gain = target + coef * (self.limit_gain - target);
+        (
+            soft_clip(out[0] * self.limit_gain),
+            soft_clip(out[1] * self.limit_gain),
+        )
+    }
+}
+
+/// Straight through below the knee, then bent smoothly so nothing passes 1.
+pub fn soft_clip(x: f32) -> f32 {
+    let a = x.abs();
+    if a <= KNEE {
+        return x;
+    }
+    let room = 1.0 - KNEE;
+    let bent = KNEE + room * ((a - KNEE) / room).tanh();
+    bent.copysign(x)
+}
+
+/// Mixes voices to stereo. See the module docs.
+#[derive(Debug)]
+pub struct Mixer {
+    rate: f32,
+    voices: Vec<Voice>,
+    reverb: Reverb,
+    master: Master,
+    left: Vec<f32>,
+    right: Vec<f32>,
+    send: Vec<f32>,
+    wet_l: Vec<f32>,
+    wet_r: Vec<f32>,
+}
+
+impl Mixer {
+    /// A mixer producing `rate` frames per second.
+    pub fn new(rate: u32) -> Self {
+        let rate = rate.max(8000) as f32;
+        Self {
+            rate,
+            voices: Vec::with_capacity(MAX_VOICES + FADING_SLOTS),
+            reverb: Reverb::new(rate),
+            master: Master::new(rate),
+            left: vec![0.0; BLOCK],
+            right: vec![0.0; BLOCK],
+            send: vec![0.0; BLOCK],
+            wet_l: vec![0.0; BLOCK],
+            wet_r: vec![0.0; BLOCK],
+        }
+    }
+
+    pub fn rate(&self) -> u32 {
+        self.rate as u32
+    }
+
+    /// Voices still sounding (or waiting to).
+    pub fn voices(&self) -> usize {
+        self.voices.len()
+    }
+
+    /// Sets the master gain (default 0.8).
+    pub fn set_master(&mut self, gain: f32) {
+        if gain.is_finite() {
+            self.master.gain = gain.clamp(0.0, 2.0);
+        }
+    }
+
+    /// Starts `clip` playing. When every voice is busy the quietest is faded
+    /// out to make room; a sound quieter than all of them is dropped.
+    pub fn play(&mut self, clip: Clip, p: Play) {
+        if clip.samples.is_empty() {
+            return;
+        }
+        let voice = Voice::new(clip, p, self.rate);
+        if voice.gain_l + voice.gain_r <= 1e-6 {
+            return;
+        }
+        let live = self.voices.iter().filter(|v| v.fade.is_none()).count();
+        if live >= MAX_VOICES {
+            let quietest = self
+                .voices
+                .iter_mut()
+                .filter(|v| v.fade.is_none())
+                .min_by(|a, b| a.weight().total_cmp(&b.weight()));
+            match quietest {
+                Some(v) if v.weight() < voice.weight() => {
+                    let frames = ((STEAL_FADE * self.rate) as u32).max(1);
+                    v.fade = Some((frames, frames));
+                }
+                _ => return,
+            }
+        }
+        if self.voices.len() >= self.voices.capacity() {
+            // Every fading slot is taken too: cut the one nearest silence.
+            if let Some(i) = self
+                .voices
+                .iter()
+                .enumerate()
+                .filter(|(_, v)| v.fade.is_some())
+                .min_by_key(|(_, v)| v.fade.map_or(u32::MAX, |f| f.0))
+                .map(|(i, _)| i)
+            {
+                self.voices.swap_remove(i);
+            } else {
+                return;
+            }
+        }
+        self.voices.push(voice);
+    }
+
+    /// Fills `out`, interleaved stereo (left, right, left, ...), with the
+    /// next `out.len() / 2` frames, and frees the voices that finished.
+    pub fn render(&mut self, out: &mut [f32]) {
+        for chunk in out.chunks_mut(BLOCK * 2) {
+            let frames = chunk.len() / 2;
+            self.render_block(chunk, frames);
+        }
+        if out.len() % 2 == 1 {
+            out[out.len() - 1] = 0.0;
+        }
+    }
+
+    fn render_block(&mut self, out: &mut [f32], frames: usize) {
+        let (l, r, s) = (
+            &mut self.left[..frames],
+            &mut self.right[..frames],
+            &mut self.send[..frames],
+        );
+        l.fill(0.0);
+        r.fill(0.0);
+        s.fill(0.0);
+        for v in &mut self.voices {
+            v.mix(l, r, s, frames);
+        }
+        self.voices.retain(|v| !v.done());
+        self.reverb.process(
+            &self.send[..frames],
+            &mut self.wet_l[..frames],
+            &mut self.wet_r[..frames],
+        );
+        for f in 0..frames {
+            let (ol, or) = self
+                .master
+                .process(self.left[f] + self.wet_l[f], self.right[f] + self.wet_r[f]);
+            out[2 * f] = ol;
+            out[2 * f + 1] = or;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const RATE: u32 = 48_000;
+
+    fn dry() -> Play {
+        Play {
+            reverb: 0.0,
+            ..Play::default()
+        }
+    }
+
+    /// A sine clip of `n` samples with 2 ms fades at each end, as every real
+    /// clip has.
+    fn tone(n: usize, amp: f32, hz: f32) -> Clip {
+        let fade = 96.0;
+        let s = (0..n)
+            .map(|i| {
+                let edge = (i.min(n - 1 - i) as f32 / fade).min(1.0);
+                edge * amp * (std::f32::consts::TAU * hz * i as f32 / RATE as f32).sin()
+            })
+            .collect();
+        Clip::new(s, RATE)
+    }
+
+    fn render(m: &mut Mixer, frames: usize) -> Vec<f32> {
+        let mut out = vec![0.0; frames * 2];
+        m.render(&mut out);
+        out
+    }
+
+    fn energy(xs: impl Iterator<Item = f32>) -> f32 {
+        xs.map(|x| x * x).sum()
+    }
+
+    #[test]
+    fn silence_in_silence_out() {
+        let mut m = Mixer::new(RATE);
+        let out = render(&mut m, 1000);
+        assert!(out.iter().all(|&x| x == 0.0));
+        assert_eq!(m.voices(), 0);
+    }
+
+    #[test]
+    fn a_voice_plays_and_is_freed_when_done() {
+        let mut m = Mixer::new(RATE);
+        m.set_master(1.0);
+        m.play(tone(4800, 0.5, 440.0), dry());
+        assert_eq!(m.voices(), 1);
+        let out = render(&mut m, 2400);
+        assert!(energy(out.iter().copied()) > 1.0);
+        assert_eq!(m.voices(), 1, "half way through");
+        render(&mut m, 2500);
+        assert_eq!(m.voices(), 0, "finished voices are freed");
+        // And the mix is quiet again (dry: no reverb tail).
+        let after = render(&mut m, 512);
+        let worst = after.iter().fold(0.0f32, |a, x| a.max(x.abs()));
+        assert!(worst < 1e-3, "{worst} {:?}", &after[..8]);
+    }
+
+    #[test]
+    fn two_voices_add() {
+        let one = {
+            let mut m = Mixer::new(RATE);
+            m.set_master(1.0);
+            m.play(tone(4800, 0.2, 300.0), dry());
+            render(&mut m, 1000)
+        };
+        let two = {
+            let mut m = Mixer::new(RATE);
+            m.set_master(1.0);
+            m.play(tone(4800, 0.2, 300.0), dry());
+            m.play(tone(4800, 0.2, 300.0), dry());
+            render(&mut m, 1000)
+        };
+        for (a, b) in one.iter().zip(&two) {
+            assert!((b - 2.0 * a).abs() < 1e-4, "{a} {b}");
+        }
+    }
+
+    #[test]
+    fn pan_puts_the_sound_on_one_side_with_equal_power() {
+        let side = |pan: f32| {
+            let mut m = Mixer::new(RATE);
+            m.set_master(1.0);
+            m.play(tone(4800, 0.3, 500.0), Play { pan, ..dry() });
+            let out = render(&mut m, 4800);
+            let l = energy(out.iter().step_by(2).copied());
+            let r = energy(out.iter().skip(1).step_by(2).copied());
+            (l, r)
+        };
+        let (l, r) = side(-1.0);
+        assert!(l > 100.0 * r.max(1e-9), "hard left: {l} {r}");
+        let (l, r) = side(1.0);
+        assert!(r > 100.0 * l.max(1e-9), "hard right: {l} {r}");
+        let (l, r) = side(0.0);
+        assert!((l - r).abs() < 1e-3 * l, "centre: {l} {r}");
+        // Equal power: the total is the same wherever it sits.
+        let (cl, cr) = side(0.0);
+        let (hl, hr) = side(0.6);
+        assert!(((cl + cr) - (hl + hr)).abs() < 0.01 * (cl + cr));
+    }
+
+    #[test]
+    fn rate_changes_pitch_and_length_and_follows_the_device_rate() {
+        // A clip at 48 kHz played on a 44.1 kHz device lasts the same time.
+        let mut m = Mixer::new(44_100);
+        m.play(tone(4800, 0.3, 400.0), dry());
+        render(&mut m, 4400 - 20);
+        assert_eq!(m.voices(), 1);
+        render(&mut m, 40);
+        assert_eq!(m.voices(), 0, "a 0.1 s clip lasts 0.1 s at any device rate");
+
+        // Twice the rate, half the time.
+        let mut m = Mixer::new(RATE);
+        m.play(tone(4800, 0.3, 400.0), Play { rate: 2.0, ..dry() });
+        render(&mut m, 2410);
+        assert_eq!(m.voices(), 0);
+
+        // And the pitch doubles: count zero crossings.
+        let crossings = |rate: f32| {
+            let mut m = Mixer::new(RATE);
+            m.set_master(1.0);
+            m.play(tone(48_000, 0.3, 400.0), Play { rate, ..dry() });
+            let out = render(&mut m, 12_000);
+            out.chunks(2)
+                .map(|f| f[0])
+                .collect::<Vec<_>>()
+                .windows(2)
+                .filter(|w| (w[0] < 0.0) != (w[1] < 0.0))
+                .count()
+        };
+        let (a, b) = (crossings(1.0), crossings(2.0));
+        assert!((b as f32 / a as f32 - 2.0).abs() < 0.05, "{a} {b}");
+    }
+
+    #[test]
+    fn delay_holds_a_voice_back() {
+        let mut m = Mixer::new(RATE);
+        m.play(
+            tone(4800, 0.5, 440.0),
+            Play {
+                delay: 0.05,
+                ..dry()
+            },
+        );
+        let out = render(&mut m, 2300);
+        assert!(out.iter().all(|x| x.abs() < 1e-6), "sounded early");
+        let out = render(&mut m, 1000);
+        assert!(energy(out.iter().copied()) > 1.0);
+    }
+
+    #[test]
+    fn the_limiter_keeps_the_master_inside_full_scale() {
+        let mut m = Mixer::new(RATE);
+        m.set_master(2.0);
+        for _ in 0..30 {
+            m.play(tone(24_000, 0.9, 120.0), Play::default());
+        }
+        let out = render(&mut m, 24_000);
+        let peak = out.iter().fold(0.0f32, |a, x| a.max(x.abs()));
+        assert!(peak <= 1.0, "peak {peak}");
+        assert!(peak > 0.7, "limited to nothing: {peak}");
+        assert!(out.iter().all(|x| x.is_finite()));
+        assert!((soft_clip(0.5) - 0.5).abs() < 1e-6);
+        assert!(soft_clip(100.0) <= 1.0 && soft_clip(-100.0) >= -1.0);
+    }
+
+    #[test]
+    fn the_voice_cap_holds_and_stealing_takes_the_quietest() {
+        let mut m = Mixer::new(RATE);
+        for i in 0..(MAX_VOICES + 30) {
+            let gain = 0.1 + i as f32 * 0.01;
+            m.play(tone(48_000, 0.2, 200.0), Play { gain, ..dry() });
+            assert!(m.voices() <= MAX_VOICES + FADING_SLOTS);
+        }
+        // The stolen voices fade out within a few milliseconds.
+        render(&mut m, 480);
+        assert_eq!(m.voices(), MAX_VOICES);
+        // A sound quieter than everything playing is dropped.
+        m.play(
+            tone(48_000, 0.2, 200.0),
+            Play {
+                gain: 0.01,
+                ..dry()
+            },
+        );
+        assert_eq!(m.voices(), MAX_VOICES);
+    }
+
+    #[test]
+    fn reverb_sends_leave_a_tail() {
+        let mut m = Mixer::new(RATE);
+        m.play(
+            tone(2400, 0.5, 700.0),
+            Play {
+                reverb: 1.0,
+                ..Play::default()
+            },
+        );
+        render(&mut m, 2400);
+        assert_eq!(m.voices(), 0);
+        let tail = render(&mut m, 9600);
+        let e = energy(tail.iter().copied());
+        assert!(e > 1e-3, "no reverb tail: {e}");
+        // A dry sound leaves none.
+        let mut m = Mixer::new(RATE);
+        m.play(tone(2400, 0.5, 700.0), dry());
+        render(&mut m, 2400);
+        let tail = render(&mut m, 9600);
+        let dry = energy(tail.iter().copied());
+        assert!(dry < 1e-3 * e, "a dry sound left a tail: {dry} against {e}");
+    }
+
+    #[test]
+    fn bad_numbers_do_not_poison_the_mix() {
+        let mut m = Mixer::new(RATE);
+        m.play(
+            tone(4800, 0.5, 440.0),
+            Play {
+                gain: f32::NAN,
+                pan: f32::INFINITY,
+                rate: f32::NAN,
+                reverb: f32::NAN,
+                cutoff: f32::NAN,
+                delay: f32::NAN,
+            },
+        );
+        m.play(
+            tone(4800, 0.5, 440.0),
+            Play {
+                pan: f32::NAN,
+                rate: 0.0,
+                ..Play::default()
+            },
+        );
+        m.play(Clip::new(Vec::new(), RATE), Play::default());
+        let out = render(&mut m, 4800);
+        assert!(out.iter().all(|x| x.is_finite()));
+    }
+
+    #[test]
+    fn the_low_pass_darkens_a_voice() {
+        let bright = |cutoff: f32| {
+            let mut m = Mixer::new(RATE);
+            m.set_master(1.0);
+            m.play(tone(9600, 0.3, 6000.0), Play { cutoff, ..dry() });
+            energy(render(&mut m, 9600).into_iter())
+        };
+        assert!(bright(800.0) < 0.1 * bright(20_000.0));
+    }
+}
