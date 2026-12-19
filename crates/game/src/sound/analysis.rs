@@ -54,6 +54,95 @@ pub fn measure(xs: &[f32]) -> Stats {
     }
 }
 
+/// Seconds of the window [`loudness`] slides over the sound.
+pub const LOUD_WINDOW: f32 = 0.15;
+
+/// How loud `xs` (mono, at the render rate) is heard, in dB: the mean square
+/// of the K-weighted signal (the ITU-R BS.1770 curve, which discounts the
+/// sub-bass and lifts the presence region the way the ear does) over its
+/// loudest [`LOUD_WINDOW`]. A full-scale 1 kHz sine reads about -3 dB. Peak
+/// says little about loudness; this tracks it far better. Silence reads -120.
+pub fn loudness(xs: &[f32]) -> f32 {
+    loudest(&[k_weight(xs)])
+}
+
+/// [`loudness`] of interleaved stereo: both sides' power summed, as
+/// BS.1770 does.
+pub fn loudness_stereo(xs: &[f32]) -> f32 {
+    let side = |skip: usize| -> Vec<f32> { xs.iter().skip(skip).step_by(2).copied().collect() };
+    loudest(&[k_weight(&side(0)), k_weight(&side(1))])
+}
+
+/// The loudest [`LOUD_WINDOW`] of K-weighted `channels`, in dB. The window
+/// runs on past the end into silence, so a sound shorter than it counts
+/// that silence too, as the ear does.
+fn loudest(channels: &[Vec<f32>]) -> f32 {
+    let n = channels.iter().map(Vec::len).max().unwrap_or(0);
+    let win = ((LOUD_WINDOW * SR) as usize).max(1);
+    let sq = |i: usize| -> f64 {
+        channels
+            .iter()
+            .filter_map(|c| c.get(i))
+            .map(|&x| f64::from(x) * f64::from(x))
+            .sum()
+    };
+    let (mut sum, mut best) = (0.0f64, 0.0f64);
+    for i in 0..n + win {
+        sum += sq(i);
+        if i >= win {
+            sum -= sq(i - win);
+        }
+        best = best.max(sum);
+    }
+    power_db(best / win as f64) - 0.691
+}
+
+/// Decibels of a linear level; -120 for silence.
+pub fn db(x: f32) -> f32 {
+    if x > 1e-6 { 20.0 * x.log10() } else { -120.0 }
+}
+
+/// Decibels of a mean square; -120 for silence.
+fn power_db(p: f64) -> f32 {
+    if p > 1e-12 {
+        (10.0 * p.log10()) as f32
+    } else {
+        -120.0
+    }
+}
+
+/// The RMS of interleaved stereo (both sides together), in dB.
+pub fn rms_db(xs: &[f32]) -> f32 {
+    let n = xs.len().max(1) as f64;
+    let p = xs.iter().map(|&x| f64::from(x) * f64::from(x)).sum::<f64>() / n;
+    power_db(p)
+}
+
+/// `xs` through the K-weighting filter of ITU-R BS.1770: a high shelf of
+/// about +4 dB above 2 kHz, then a high-pass near 60 Hz. The coefficients
+/// are the standard's own for 48 kHz, the render rate.
+fn k_weight(xs: &[f32]) -> Vec<f32> {
+    let shelf = biquad(
+        xs,
+        [1.535_124_9, -2.691_696_2, 1.198_392_8],
+        [-1.690_659_3, 0.732_480_8],
+    );
+    biquad(&shelf, [1.0, -2.0, 1.0], [-1.990_047_5, 0.990_072_25])
+}
+
+/// A direct-form biquad run over `xs`, its state in double precision.
+fn biquad(xs: &[f32], b: [f64; 3], a: [f64; 2]) -> Vec<f32> {
+    let (mut x1, mut x2, mut y1, mut y2) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
+    xs.iter()
+        .map(|&x| {
+            let x = f64::from(x);
+            let y = b[0] * x + b[1] * x1 + b[2] * x2 - a[0] * y1 - a[1] * y2;
+            (x2, x1, y2, y1) = (x1, x, y1, y);
+            y as f32
+        })
+        .collect()
+}
+
 /// Band shares and centroid from an averaged, Hann-windowed power spectrum.
 /// Frames overlap by three quarters and start a whole frame before the
 /// sound, so every sample, the first transient included, counts the same.
@@ -185,5 +274,25 @@ mod tests {
         assert!((s.rms - 0.707).abs() < 0.01);
         assert!((s.seconds - 0.5).abs() < 1e-4);
         assert!(s.dc.abs() < 1e-3);
+    }
+
+    #[test]
+    fn loudness_reads_like_the_standard() {
+        // BS.1770: a full-scale 1 kHz sine reads -3 dB.
+        let l = loudness(&tone(1000.0));
+        assert!((l + 3.0).abs() < 0.3, "{l}");
+        // Halving the level takes 6 dB off.
+        let half: Vec<f32> = tone(1000.0).iter().map(|x| x * 0.5).collect();
+        assert!((loudness(&half) - l + 6.02).abs() < 0.05);
+        // Sub-bass counts for less than its peak says.
+        assert!(loudness(&tone(30.0)) < l - 6.0);
+        // A click shorter than the window counts for less than a held tone.
+        let mut click = tone(1000.0);
+        click.truncate(480);
+        assert!(loudness(&click) < l - 9.0);
+        // Stereo: the same sound on both sides reads 3 dB louder.
+        let both: Vec<f32> = tone(1000.0).iter().flat_map(|&x| [x, x]).collect();
+        assert!((loudness_stereo(&both) - l - 3.01).abs() < 0.1);
+        assert_eq!(loudness(&[0.0; 100]), -120.0 - 0.691);
     }
 }

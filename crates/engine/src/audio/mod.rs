@@ -19,7 +19,7 @@ use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
-pub use mixer::{BLOCK, Clip, MAX_VOICES, Mixer, Play, soft_clip};
+pub use mixer::{BLOCK, Clip, MASTER, MAX_VOICES, Meter, Mixer, Play, soft_clip};
 
 /// Play commands that can wait for the audio thread at once.
 const QUEUE: usize = 256;

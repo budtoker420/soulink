@@ -82,6 +82,17 @@ impl Bank {
     pub fn variants(&self, id: SoundId) -> &[Clip] {
         &self.clips[id.index()]
     }
+
+    /// The gain variant `v` of `id` is played at, on top of its cue's own.
+    pub fn trim(&self, _id: SoundId, _v: usize) -> f32 {
+        1.0
+    }
+
+    /// The whole gain variant `v` of `id` plays at from a plain cue, heard
+    /// close: its base gain and its trim.
+    pub fn play_gain(&self, id: SoundId, v: usize) -> f32 {
+        base_gain(id) * self.trim(id, v)
+    }
 }
 
 /// Where the player hears from: their position and facing (same convention
@@ -622,21 +633,39 @@ impl Sfx {
 
 /// Renders every variant of every sound to a 16-bit WAV in `dir`, plus a
 /// short scene played through the real mixer (with its reverb and panning)
-/// as `scene.wav`, and returns a line of measurements per file.
+/// as `scene.wav`, and returns lines of measurements: one per clip, one per
+/// moment of the scene, and the scene as a whole.
+///
+/// Levels are in dB. `loud` is a clip's own [`analysis::loudness`]; `m.pk`
+/// and `m.ld` are its peak and loudness at the master, as it plays when the
+/// listener stands right by it, before the room and the limiter.
 pub fn audition(dir: &Path) -> std::io::Result<Vec<String>> {
     std::fs::create_dir_all(dir)?;
     let bank = Bank::render();
     let mut lines = vec![format!(
-        "{:<20} {:>6} {:>6} {:>6} {:>7} {:>5} {:>5} {:>5} {:>6}",
-        "sound", "secs", "peak", "rms", "cent.Hz", "low", "mid", "high", "quiet"
+        "{:<20} {:>6} {:>6} {:>6} {:>7} {:>5} {:>5} {:>5} {:>6} {:>6} {:>6} {:>6}",
+        "sound",
+        "secs",
+        "peak",
+        "rms",
+        "cent.Hz",
+        "low",
+        "mid",
+        "high",
+        "quiet",
+        "loud",
+        "m.pk",
+        "m.ld"
     )];
     for &id in &SoundId::ALL {
         for (v, clip) in bank.variants(id).iter().enumerate() {
             let name = format!("{}_{}.wav", id.name(), v + 1);
             wav::write(&dir.join(&name), clip.samples(), dsp::RATE, 1)?;
             let s = analysis::measure(clip.samples());
+            let loud = analysis::loudness(clip.samples());
+            let at_master = analysis::db(bank.play_gain(id, v) * engine::audio::MASTER);
             lines.push(format!(
-                "{:<20} {:>6.3} {:>6.3} {:>6.3} {:>7.0} {:>5.2} {:>5.2} {:>5.2} {:>6.2}",
+                "{:<20} {:>6.3} {:>6.3} {:>6.3} {:>7.0} {:>5.2} {:>5.2} {:>5.2} {:>6.2} {:>6.1} {:>6.1} {:>6.1}",
                 format!("{}_{}", id.name(), v + 1),
                 s.seconds,
                 s.peak,
@@ -645,18 +674,80 @@ pub fn audition(dir: &Path) -> std::io::Result<Vec<String>> {
                 s.low,
                 s.mid,
                 s.high,
-                s.quiet
+                s.quiet,
+                loud,
+                analysis::db(s.peak) + at_master,
+                loud + at_master,
             ));
         }
     }
     let scene = scene(&bank);
-    wav::write(&dir.join("scene.wav"), &scene, dsp::RATE, 2)?;
+    wav::write(&dir.join("scene.wav"), &scene.samples, dsp::RATE, 2)?;
+    lines.push(String::new());
     lines.push(format!(
-        "scene.wav: {:.1} s stereo through the mixer, peak {:.3}",
-        scene.len() as f32 / 2.0 / dsp::SR,
-        dsp::peak(&scene)
+        "{:<6} {:<28} {:>6} {:>6}",
+        "at", "moment", "peak", "loud"
     ));
+    for m in &scene.moments {
+        lines.push(format!(
+            "{:<6.2} {:<28} {:>6.1} {:>6.1}",
+            m.at, m.label, m.peak_db, m.loudness
+        ));
+    }
+    lines.push(String::new());
+    lines.extend(scene.summary());
     Ok(lines)
+}
+
+/// The test fight, mixed, with what it measures.
+#[derive(Debug, Clone)]
+pub struct Scene {
+    /// Interleaved stereo at the render rate.
+    pub samples: Vec<f32>,
+    /// What the limiter did over the whole of it.
+    pub meter: engine::audio::Meter,
+    /// Each moment of the script, as it came out.
+    pub moments: Vec<Moment>,
+}
+
+/// One moment of the scene: what happened, and how loud it came out up to
+/// the next moment.
+#[derive(Debug, Clone)]
+pub struct Moment {
+    pub at: f32,
+    pub label: &'static str,
+    pub peak_db: f32,
+    pub loudness: f32,
+}
+
+impl Scene {
+    /// Its peak in dB.
+    pub fn peak_db(&self) -> f32 {
+        analysis::db(dsp::peak(&self.samples))
+    }
+
+    /// Lines saying how it measures, for the audition.
+    pub fn summary(&self) -> Vec<String> {
+        let m = &self.meter;
+        vec![
+            format!(
+                "scene.wav: {:.1} s stereo through the mixer",
+                self.samples.len() as f32 / 2.0 / dsp::SR
+            ),
+            format!(
+                "  peak {:.1} dB, rms {:.1} dB, loudest {:.0} ms {:.1} dB",
+                self.peak_db(),
+                analysis::rms_db(&self.samples),
+                analysis::LOUD_WINDOW * 1000.0,
+                analysis::loudness_stereo(&self.samples)
+            ),
+            format!(
+                "  limiter: deepest {:.2} dB, over 1 dB for {:.2}% of the time",
+                m.max_reduction_db(),
+                100.0 * m.reducing_share()
+            ),
+        ]
+    }
 }
 
 /// A few seconds of a fight, mixed offline exactly as the game would mix
@@ -664,7 +755,7 @@ pub fn audition(dir: &Path) -> std::io::Result<Vec<String>> {
 /// cut down; a ghoul to the left lunges, lands a blow and dies; a brute
 /// takes a great axe; an arrow and a bolt; then a dodge, a block, a parry,
 /// a heavy, and the guard beaten down.
-pub fn scene(bank: &Bank) -> Vec<f32> {
+pub fn scene(bank: &Bank) -> Scene {
     let me = Listener {
         pos: Vec2::new(0.0, 0.0),
         yaw: 0.0,
@@ -672,134 +763,126 @@ pub fn scene(bank: &Bank) -> Vec<f32> {
     let ahead = Vec2::new(0.4, -1.0);
     let left = Vec2::new(-1.1, -0.4);
     let far = Vec2::new(3.0, -8.0);
-    let script: Vec<(f32, Vec<Cue>)> = vec![
-        (0.0, vec![Cue::new(SoundId::Footstep)]),
-        (0.5, vec![Cue::new(SoundId::Footstep)]),
-        (0.9, vec![Cue::new(SoundId::NoticeSkeleton).at(far)]),
-        (1.0, vec![Cue::new(SoundId::Footstep)]),
-        (1.6, vec![Cue::new(SoundId::TellSkeleton).at(ahead)]),
-        (1.75, cues_for(&[Event::SwingStarted], Hand::Light)),
+    let struck = |kind, pos| Event::Struck { kind, pos };
+    let died = |kind, pos| Event::EnemyDied {
+        kind,
+        elite: false,
+        pos,
+        loot_seed: 0,
+    };
+    let light = |damage| Event::SwingHit {
+        damage,
+        stroke: Stroke::Light { step: 1 },
+    };
+    let swing = |hand| cues_for(&[Event::SwingStarted], hand);
+    let brute = ahead * 1.5;
+    let script: Vec<(f32, &'static str, Vec<Cue>)> = vec![
+        (0.0, "footstep", vec![Cue::new(SoundId::Footstep)]),
+        (0.5, "footstep", vec![Cue::new(SoundId::Footstep)]),
+        (
+            0.9,
+            "skeleton notices, far",
+            vec![Cue::new(SoundId::NoticeSkeleton).at(far)],
+        ),
+        (1.0, "footstep", vec![Cue::new(SoundId::Footstep)]),
+        (
+            1.6,
+            "skeleton draws back",
+            vec![Cue::new(SoundId::TellSkeleton).at(ahead)],
+        ),
+        (1.75, "swing, sword", swing(Hand::Light)),
         (
             1.87,
+            "sword hits skeleton",
             cues_for(
-                &[
-                    Event::Struck {
-                        kind: EnemyKind::Skeleton,
-                        pos: ahead,
-                    },
-                    Event::SwingHit {
-                        damage: 14.0,
-                        stroke: Stroke::Light { step: 1 },
-                    },
-                ],
+                &[struck(EnemyKind::Skeleton, ahead), light(14.0)],
                 Hand::Light,
             ),
         ),
-        (2.25, cues_for(&[Event::SwingStarted], Hand::Light)),
+        (2.25, "swing, sword", swing(Hand::Light)),
         (
             2.37,
+            "sword kills skeleton",
             cues_for(
                 &[
-                    Event::Struck {
-                        kind: EnemyKind::Skeleton,
-                        pos: ahead,
-                    },
-                    Event::EnemyDied {
-                        kind: EnemyKind::Skeleton,
-                        elite: false,
-                        pos: ahead,
-                        loot_seed: 0,
-                    },
-                    Event::SwingHit {
-                        damage: 14.0,
-                        stroke: Stroke::Light { step: 1 },
-                    },
+                    struck(EnemyKind::Skeleton, ahead),
+                    died(EnemyKind::Skeleton, ahead),
+                    light(14.0),
                 ],
                 Hand::Light,
             ),
         ),
-        (3.4, vec![Cue::new(SoundId::NoticeGhoul).at(left)]),
-        (3.9, vec![Cue::new(SoundId::TellGhoul).at(left)]),
+        (
+            3.4,
+            "ghoul notices, left",
+            vec![Cue::new(SoundId::NoticeGhoul).at(left)],
+        ),
+        (
+            3.9,
+            "ghoul draws back",
+            vec![Cue::new(SoundId::TellGhoul).at(left)],
+        ),
         (
             4.2,
+            "ghoul hurts the player (6)",
             cues_for(&[Event::PlayerHit { damage: 6.0 }], Hand::Light),
         ),
-        (4.5, cues_for(&[Event::SwingStarted], Hand::Light)),
-        (4.62, cues_for(&[Event::SwingMissed], Hand::Light)),
-        (5.0, cues_for(&[Event::SwingStarted], Hand::Light)),
+        (4.5, "swing, sword", swing(Hand::Light)),
+        (
+            4.62,
+            "sword misses",
+            cues_for(&[Event::SwingMissed], Hand::Light),
+        ),
+        (5.0, "swing, sword", swing(Hand::Light)),
         (
             5.12,
+            "sword kills ghoul",
             cues_for(
                 &[
-                    Event::Struck {
-                        kind: EnemyKind::Ghoul,
-                        pos: left,
-                    },
-                    Event::EnemyDied {
-                        kind: EnemyKind::Ghoul,
-                        elite: false,
-                        pos: left,
-                        loot_seed: 0,
-                    },
-                    Event::SwingHit {
-                        damage: 14.0,
-                        stroke: Stroke::Light { step: 1 },
-                    },
+                    struck(EnemyKind::Ghoul, left),
+                    died(EnemyKind::Ghoul, left),
+                    light(14.0),
                 ],
                 Hand::Light,
             ),
         ),
-        (6.3, vec![Cue::new(SoundId::NoticeBrute).at(ahead * 2.0)]),
+        (
+            6.3,
+            "brute notices",
+            vec![Cue::new(SoundId::NoticeBrute).at(ahead * 2.0)],
+        ),
         (
             7.4,
-            vec![Cue::new(SoundId::TellHeavy).at(ahead * 1.5).rate(0.9)],
+            "brute draws back",
+            vec![Cue::new(SoundId::TellHeavy).at(brute).rate(0.9)],
         ),
-        (7.6, cues_for(&[Event::SwingStarted], Hand::Heavy)),
+        (7.6, "swing, great axe", swing(Hand::Heavy)),
         (
             7.9,
-            cues_for(
-                &[
-                    Event::Struck {
-                        kind: EnemyKind::Brute,
-                        pos: ahead * 1.5,
-                    },
-                    Event::SwingHit {
-                        damage: 30.0,
-                        stroke: Stroke::Light { step: 1 },
-                    },
-                ],
-                Hand::Heavy,
-            ),
+            "great axe hits brute",
+            cues_for(&[struck(EnemyKind::Brute, brute), light(30.0)], Hand::Heavy),
         ),
         (
             8.2,
+            "brute hurts the player (22)",
             cues_for(&[Event::PlayerHit { damage: 22.0 }], Hand::Heavy),
         ),
         (
             9.2,
+            "great axe kills brute",
             cues_for(
                 &[
-                    Event::Struck {
-                        kind: EnemyKind::Brute,
-                        pos: ahead * 1.5,
-                    },
-                    Event::EnemyDied {
-                        kind: EnemyKind::Brute,
-                        elite: false,
-                        pos: ahead * 1.5,
-                        loot_seed: 0,
-                    },
-                    Event::SwingHit {
-                        damage: 30.0,
-                        stroke: Stroke::Light { step: 1 },
-                    },
+                    struck(EnemyKind::Brute, brute),
+                    died(EnemyKind::Brute, brute),
+                    light(30.0),
                 ],
                 Hand::Heavy,
             ),
         ),
-        (11.0, cues_for(&[Event::SwingStarted], Hand::Bow)),
+        (11.0, "bow drawn", swing(Hand::Bow)),
         (
             11.35,
+            "arrow loosed",
             cues_for(
                 &[Event::ShotFired {
                     kind: ShotKind::Arrow,
@@ -809,6 +892,7 @@ pub fn scene(bank: &Bank) -> Vec<f32> {
         ),
         (
             11.75,
+            "arrow hits stone, far",
             cues_for(
                 &[Event::ShotSpent {
                     kind: ShotKind::Arrow,
@@ -817,9 +901,10 @@ pub fn scene(bank: &Bank) -> Vec<f32> {
                 Hand::Bow,
             ),
         ),
-        (12.3, cues_for(&[Event::SwingStarted], Hand::Staff)),
+        (12.3, "staff gathers a spell", swing(Hand::Staff)),
         (
             12.6,
+            "bolt loosed",
             cues_for(
                 &[Event::ShotFired {
                     kind: ShotKind::Bolt,
@@ -829,6 +914,7 @@ pub fn scene(bank: &Bank) -> Vec<f32> {
         ),
         (
             13.2,
+            "bolt bursts, far",
             cues_for(
                 &[Event::ShotSpent {
                     kind: ShotKind::Bolt,
@@ -839,16 +925,26 @@ pub fn scene(bank: &Bank) -> Vec<f32> {
         ),
         // The guard: a dodge, a block, a parry, a heavy, and the guard
         // beaten down.
-        (14.0, cues_for(&[Event::DodgeStarted], Hand::Light)),
-        (14.6, vec![Cue::new(SoundId::TellSkeleton).at(ahead)]),
+        (14.0, "dodge", cues_for(&[Event::DodgeStarted], Hand::Light)),
+        (
+            14.6,
+            "skeleton draws back",
+            vec![Cue::new(SoundId::TellSkeleton).at(ahead)],
+        ),
         (
             15.05,
+            "blocked",
             cues_for(&[Event::Blocked { damage: 2.4 }], Hand::Light),
         ),
-        (15.8, vec![Cue::new(SoundId::TellSkeleton).at(ahead)]),
-        (16.25, cues_for(&[Event::Parried], Hand::Light)),
+        (
+            15.8,
+            "skeleton draws back",
+            vec![Cue::new(SoundId::TellSkeleton).at(ahead)],
+        ),
+        (16.25, "parried", cues_for(&[Event::Parried], Hand::Light)),
         (
             16.7,
+            "heavy swing, sword",
             cues_for(
                 &[Event::SwingStarted, Event::HeavySwing { charge: 1.0 }],
                 Hand::Light,
@@ -856,12 +952,10 @@ pub fn scene(bank: &Bank) -> Vec<f32> {
         ),
         (
             16.85,
+            "heavy lands on skeleton",
             cues_for(
                 &[
-                    Event::Struck {
-                        kind: EnemyKind::Skeleton,
-                        pos: ahead,
-                    },
+                    struck(EnemyKind::Skeleton, ahead),
                     Event::SwingHit {
                         damage: 35.0,
                         stroke: Stroke::Heavy { charge: 1.0 },
@@ -872,10 +966,12 @@ pub fn scene(bank: &Bank) -> Vec<f32> {
         ),
         (
             17.9,
-            vec![Cue::new(SoundId::TellHeavy).at(ahead * 1.5).rate(0.9)],
+            "brute draws back",
+            vec![Cue::new(SoundId::TellHeavy).at(brute).rate(0.9)],
         ),
         (
             18.6,
+            "guard broken, hurt (22)",
             cues_for(
                 &[Event::GuardBroken, Event::PlayerHit { damage: 22.0 }],
                 Hand::Light,
@@ -886,15 +982,19 @@ pub fn scene(bank: &Bank) -> Vec<f32> {
     let mut dice = Rng::for_floor(1, 0, 0x5CE);
     let mut last: Vec<Option<usize>> = vec![None; SoundId::ALL.len()];
     let total = 20.0;
+    let block = 480;
     let mut out = Vec::with_capacity(dsp::samples(total) * 2);
-    let mut now = 0.0f32;
-    let mut block = vec![0.0f32; 2 * 480];
-    for (at, cues) in script {
-        while now < at {
-            mixer.render(&mut block);
-            out.extend_from_slice(&block);
-            now += 480.0 / dsp::SR;
+    let mut buf = vec![0.0f32; 2 * block];
+    let mut starts = Vec::new();
+    let mut run_to = |mixer: &mut Mixer, out: &mut Vec<f32>, at: f32| {
+        while (out.len() / 2) < dsp::samples(at) {
+            mixer.render(&mut buf);
+            out.extend_from_slice(&buf);
         }
+    };
+    for (at, label, cues) in script {
+        run_to(&mut mixer, &mut out, at);
+        starts.push((out.len() / 2, label));
         for cue in cues {
             let heard = place(me, cue.at, false);
             let clips = bank.variants(cue.id);
@@ -903,7 +1003,7 @@ pub fn scene(bank: &Bank) -> Vec<f32> {
             mixer.play(
                 clips[v].clone(),
                 Play {
-                    gain: cue.gain * heard.gain,
+                    gain: cue.gain * bank.trim(cue.id, v) * heard.gain,
                     pan: heard.pan,
                     rate: cue.rate,
                     reverb: heard.reverb,
@@ -913,12 +1013,26 @@ pub fn scene(bank: &Bank) -> Vec<f32> {
             );
         }
     }
-    while now < total {
-        mixer.render(&mut block);
-        out.extend_from_slice(&block);
-        now += 480.0 / dsp::SR;
+    run_to(&mut mixer, &mut out, total);
+    let moments = starts
+        .iter()
+        .enumerate()
+        .map(|(i, &(from, label))| {
+            let to = starts.get(i + 1).map_or(out.len() / 2, |s| s.0);
+            let part = &out[2 * from..2 * to];
+            Moment {
+                at: from as f32 / dsp::SR,
+                label,
+                peak_db: analysis::db(dsp::peak(part)),
+                loudness: analysis::loudness_stereo(part),
+            }
+        })
+        .collect();
+    Scene {
+        meter: mixer.take_meter(),
+        samples: out,
+        moments,
     }
-    out
 }
 
 #[cfg(test)]
@@ -1337,7 +1451,7 @@ mod tests {
 
     #[test]
     fn the_scene_mixes_clean() {
-        let s = scene(bank());
+        let s = scene(bank()).samples;
         assert!(s.iter().all(|x| x.is_finite()));
         let p = dsp::peak(&s);
         assert!(p <= 1.0 && p > 0.2, "{p}");

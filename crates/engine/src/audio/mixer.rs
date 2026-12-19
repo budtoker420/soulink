@@ -20,7 +20,7 @@ const LIMIT: f32 = 0.84;
 /// Above this the final soft clip starts to bend the signal.
 const KNEE: f32 = 0.9;
 /// Default master gain.
-const MASTER: f32 = 0.8;
+pub const MASTER: f32 = 0.8;
 /// Seconds the limiter looks ahead, so it turns down before a peak arrives.
 const LOOKAHEAD: f32 = 0.0015;
 
@@ -207,6 +207,46 @@ impl Voice {
     }
 }
 
+/// What the limiter has done since the meter was last read: for judging a
+/// mix by numbers. Costs a compare and a count a frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Meter {
+    /// Frames mixed.
+    pub frames: u64,
+    /// Frames the limiter turned down by more than 1 dB.
+    pub reduced: u64,
+    /// The deepest the limiter went, as a gain: 1 is never.
+    pub lowest_gain: f32,
+    /// The loudest sample that went out.
+    pub peak: f32,
+}
+
+impl Default for Meter {
+    fn default() -> Self {
+        Self {
+            frames: 0,
+            reduced: 0,
+            lowest_gain: 1.0,
+            peak: 0.0,
+        }
+    }
+}
+
+impl Meter {
+    /// The deepest reduction in dB, as a positive number.
+    pub fn max_reduction_db(&self) -> f32 {
+        -20.0 * self.lowest_gain.max(1e-6).log10()
+    }
+
+    /// The share of the time the limiter was turning down by over 1 dB.
+    pub fn reducing_share(&self) -> f32 {
+        self.reduced as f32 / self.frames.max(1) as f32
+    }
+}
+
+/// Gain below which the meter counts a frame as turned down: -1 dB.
+const ONE_DB_DOWN: f32 = 0.891_250_9;
+
 /// The master bus: DC blocking, a look-ahead peak limiter and a final soft
 /// clip.
 #[derive(Debug)]
@@ -224,6 +264,7 @@ struct Master {
     held: Vec<[f32; 2]>,
     peaks: Vec<f32>,
     at: usize,
+    meter: Meter,
 }
 
 impl Master {
@@ -242,6 +283,7 @@ impl Master {
             held: vec![[0.0; 2]; ahead],
             peaks: vec![0.0; ahead],
             at: 0,
+            meter: Meter::default(),
         }
     }
 
@@ -266,10 +308,16 @@ impl Master {
             self.release
         };
         self.limit_gain = target + coef * (self.limit_gain - target);
-        (
+        let out = (
             soft_clip(delayed[0] * self.limit_gain),
             soft_clip(delayed[1] * self.limit_gain),
-        )
+        );
+        let m = &mut self.meter;
+        m.frames += 1;
+        m.reduced += u64::from(self.limit_gain < ONE_DB_DOWN);
+        m.lowest_gain = m.lowest_gain.min(self.limit_gain);
+        m.peak = m.peak.max(out.0.abs()).max(out.1.abs());
+        out
     }
 }
 
@@ -329,6 +377,11 @@ impl Mixer {
         if gain.is_finite() {
             self.master.gain = gain.clamp(0.0, 2.0);
         }
+    }
+
+    /// What the limiter has done since the last call, and starts afresh.
+    pub fn take_meter(&mut self) -> Meter {
+        std::mem::take(&mut self.master.meter)
     }
 
     /// Starts `clip` playing. When every voice is busy the quietest is faded
