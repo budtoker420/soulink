@@ -551,7 +551,7 @@ fn sash(_s: f32, t: f32, x: f32, y: f32) -> [f32; 3] {
 
 /// Coarse dull red cloth: a basket weave, uneven threads, folds and stains.
 fn red_cloth(x: f32, y: f32, seed: u32) -> [f32; 3] {
-    let blood = [0.3, 0.075, 0.058];
+    let blood = [0.24, 0.064, 0.05];
     let (wx, wy) = warp(x, y, 10.0, seed);
     let mut col = mix(
         blood,

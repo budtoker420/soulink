@@ -732,7 +732,7 @@ pub(super) fn claw_hand(
 pub(super) fn skeleton_elite_gear(art: &mut Art) {
     art.part(part::HEAD, skeleton_helm);
     let iron = Mat::new(layer::SKIN_SKELETON, 0.95, 0.95, 0.95);
-    let cloth = Mat::new(layer::SKIN_SKELETON, 0.9, 0.9, 0.9);
+    let cloth = Mat::new(layer::SKIN_SKELETON, 0.82, 0.8, 0.8);
     // A pauldron on the left shoulder: three rusted plates overlapping
     // down the arm, the top one spiked.
     let shoulder = SKELETON.arms[part::LEFT][0];
