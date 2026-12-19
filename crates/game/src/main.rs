@@ -18,6 +18,7 @@ mod inventory_icons;
 mod inventory_ui;
 mod items;
 mod loot;
+mod map_ui;
 mod models;
 mod player;
 mod potions;

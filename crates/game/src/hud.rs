@@ -45,7 +45,7 @@ const SHADOW: Color = Color::rgba8(12, 11, 9, 150);
 const IRON: Color = Color::rgb8(50, 47, 42);
 const IRON_LIT: Color = Color::rgb8(92, 88, 78);
 const IRON_SHADE: Color = Color::rgb8(27, 25, 22);
-const GROOVE: Color = Color::rgb8(17, 15, 13);
+pub(crate) const GROOVE: Color = Color::rgb8(17, 15, 13);
 /// Tarnished bronze studs, with a worn highlight.
 const STUD: Color = Color::rgb8(112, 90, 56);
 const STUD_LIT: Color = Color::rgb8(156, 130, 84);
@@ -88,13 +88,13 @@ pub struct Bar {
 }
 
 /// Width of the frame's iron around its contents, at the design size.
-const BORDER: f32 = 3.0;
+pub(crate) const BORDER: f32 = 3.0;
 /// Iron between two bars in one frame, at the design size.
 const BETWEEN: f32 = 3.0;
 /// Margin from the screen edges, at the design size.
-const MARGIN: f32 = 16.0;
+pub(crate) const MARGIN: f32 = 16.0;
 /// Extra space between letters of small labels, at the design size.
-const LABEL_SPACING: u32 = 2;
+pub(crate) const LABEL_SPACING: u32 = 2;
 
 /// The whole-number scale of the HUD for this screen: 1 at 1280 x 720,
 /// 2 from 2560 x 1440, and so on.
@@ -103,13 +103,13 @@ pub fn scale(ui: &Ui) -> u32 {
 }
 
 /// [`scale`] for a `w` x `h` screen.
-fn scale_for(w: u32, h: u32) -> u32 {
+pub(crate) fn scale_for(w: u32, h: u32) -> u32 {
     (w / 1280).min(h / 720).max(1)
 }
 
 /// The smallest rectangle holding both `a` and `b`.
 #[cfg(test)]
-fn union(a: Rect, b: Rect) -> Rect {
+pub(crate) fn union(a: Rect, b: Rect) -> Rect {
     let (x, y) = (a.x.min(b.x), a.y.min(b.y));
     Rect::new(
         x,
@@ -175,7 +175,7 @@ fn end_caps(ui: &mut Ui, outer: Rect, k: f32) {
 }
 
 /// A dark groove one unit wide just outside `r`.
-fn groove(ui: &mut Ui, r: Rect, k: f32, color: Color) {
+pub(crate) fn groove(ui: &mut Ui, r: Rect, k: f32, color: Color) {
     let g = r.inset(-k);
     ui.rect_outline(g.x, g.y, g.w, g.h, k, color);
 }
@@ -222,7 +222,7 @@ pub fn framed_bars(ui: &mut Ui, x: f32, y: f32, w: f32, bars: &[Bar], k: f32) ->
 }
 
 /// Small, widely spaced text: the HUD's labels.
-fn label_w(text: &str, k: u32) -> f32 {
+pub(crate) fn label_w(text: &str, k: u32) -> f32 {
     text_size_spaced(k, LABEL_SPACING * k, text).0 as f32
 }
 
@@ -230,7 +230,7 @@ fn label_w(text: &str, k: u32) -> f32 {
 const VITALS_BAR_W: f32 = 200.0;
 
 /// Where the vitals go on a `w` x `h` screen.
-struct VitalsLayout {
+pub(crate) struct VitalsLayout {
     /// The weapon well's frame.
     well: Rect,
     /// The bars' frame, without its end caps.
@@ -240,7 +240,7 @@ struct VitalsLayout {
 }
 
 impl VitalsLayout {
-    fn new(w: u32, h: u32) -> Self {
+    pub(crate) fn new(w: u32, h: u32) -> Self {
         let k = scale_for(w, h) as f32;
         let bottom = h as f32 - MARGIN * k;
         let size = 34.0 * k;
@@ -263,7 +263,7 @@ impl VitalsLayout {
     /// Everything the vitals draw on: the well, the bars with their end
     /// caps, and the numbers.
     #[cfg(test)]
-    fn bounds(&self, k: f32) -> Rect {
+    pub(crate) fn bounds(&self, k: f32) -> Rect {
         let caps = Rect::new(
             self.bars.x - 2.0 * k,
             self.bars.y - 2.0 * k,
@@ -377,7 +377,7 @@ const BELT_WELL: f32 = 26.0;
 /// design size: its end caps then end level with the vitals.
 const BELT_LIFT: f32 = MARGIN + 2.0;
 /// The dark inside of a well.
-const WELL: Color = Color::rgb8(20, 18, 15);
+pub(crate) const WELL: Color = Color::rgb8(20, 18, 15);
 /// A belt key number over an empty well: barely there.
 const KEY_EMPTY: Color = Color::rgb8(82, 76, 62);
 /// The sight elixir's mark: the mossy green of its liquid, muted.
@@ -533,7 +533,7 @@ pub fn draw_banner(ui: &mut Ui, label: &str, kind: Option<&str>, alpha: f32) {
 
 /// Where the floor label goes on a `w` x `h` screen: its text and the rule
 /// under it.
-fn floor_label_rect(w: u32, h: u32, label: &str) -> Rect {
+pub(crate) fn floor_label_rect(w: u32, h: u32, label: &str) -> Rect {
     let s = scale_for(w, h);
     let k = s as f32;
     let tw = label_w(&label.to_uppercase(), s);
@@ -543,7 +543,7 @@ fn floor_label_rect(w: u32, h: u32, label: &str) -> Rect {
 }
 
 /// The backing of the use-key prompt on a `w` x `h` screen.
-fn prompt_rect(w: u32, h: u32, prompt: &str) -> Rect {
+pub(crate) fn prompt_rect(w: u32, h: u32, prompt: &str) -> Rect {
     let s = scale_for(w, h);
     let k = s as f32;
     let (tw, th) = text_size_spaced(s, 3 * s, &prompt.to_uppercase());
@@ -557,7 +557,7 @@ fn prompt_rect(w: u32, h: u32, prompt: &str) -> Rect {
 }
 
 /// Where the notice line goes on a `w` x `h` screen, its shadow included.
-fn notice_rect(w: u32, h: u32, text: &str) -> Rect {
+pub(crate) fn notice_rect(w: u32, h: u32, text: &str) -> Rect {
     let s = scale_for(w, h);
     let k = s as f32;
     let (tw, th) = text_size_spaced(s, 2 * s, text);
@@ -685,6 +685,44 @@ pub fn draw_enemy_bar(ui: &mut Ui, enemy: &Enemy) {
     framed_bars(ui, ((w - outer_w) / 2.0).round(), y, bar_w, &[bar], k);
 }
 
+/// Screen sizes the HUD's layout tests check: common ones, a 1440p and a 4K
+/// screen that scale it up, and one smaller than the design.
+#[cfg(test)]
+pub(crate) const HUD_SIZES: [(u32, u32); 5] = [
+    (1280, 720),
+    (1920, 1080),
+    (2560, 1440),
+    (3840, 2160),
+    (800, 600),
+];
+
+/// Everything the enemy bar may draw on, for the widest one (a boss's):
+/// the name above and the framed bar with its end caps.
+#[cfg(test)]
+pub(crate) fn enemy_bar_bounds(w: u32, h: u32) -> Rect {
+    let k = scale_for(w, h) as f32;
+    let outer_w = (300.0 + 2.0 * BORDER) * k;
+    let top = 14.0 * k;
+    let bar_y = top + (GLYPH_HEIGHT as f32 + 6.0) * k;
+    let bar_h = (6.0 + 2.0 * BORDER) * k;
+    let x = ((w as f32 - outer_w) / 2.0).round() - 2.0 * k;
+    Rect::new(x, top, outer_w + 4.0 * k, bar_y + bar_h + 2.0 * k - top)
+}
+
+/// Everything the arrival banner may draw on for `label`: the name, the
+/// rules and studs either side, and the kind of floor under it.
+#[cfg(test)]
+pub(crate) fn banner_bounds(w: u32, h: u32, label: &str) -> Rect {
+    let s = scale_for(w, h);
+    let k = s as f32;
+    let cx = (w as f32 / 2.0).round();
+    let y = (h as f32 * 0.2).round();
+    let half = text_size_spaced(2 * s, 5 * s, &label.to_uppercase()).0 as f32 / 2.0;
+    let reach = half + (16.0 + 64.0 + 3.0 + 1.0) * k;
+    let bottom = y + (32.0 + GLYPH_HEIGHT as f32) * k;
+    Rect::new(cx - reach, y, 2.0 * reach, bottom - y)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -758,14 +796,6 @@ mod tests {
             assert!(!ui.is_empty());
         }
     }
-
-    const HUD_SIZES: [(u32, u32); 5] = [
-        (1280, 720),
-        (1920, 1080),
-        (2560, 1440),
-        (3840, 2160),
-        (800, 600),
-    ];
 
     fn potion(id: u32, what: Consumable) -> Item {
         Item {

@@ -174,6 +174,8 @@ no combat.
   a cold murky dark. [ART.md](ART.md) is the art direction and the source of
   truth for it.
 - HUD: health, equipped weapon, floor depth. Screens: inventory, pause, death.
+- Map: a minimap on the HUD and a full map on M, both showing only what the
+  player has explored.
 
 ## 5. The engine's job
 

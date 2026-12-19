@@ -17,7 +17,7 @@ use crate::{
     hud, interact,
     inventory_ui::{self, InventoryScreen, ScreenInput},
     items::{self, Character, Item, ItemId, ItemIds},
-    loot,
+    loot, map_ui,
     player::{EYE_HEIGHT, MoveIntent, Player},
     rng::Rng,
     run::{FLOORS_PER_LAYER, Run},
@@ -473,10 +473,12 @@ impl World {
             if input.was_pressed(inventory_ui::TOGGLE_KEY) {
                 // Opened this tick: the same key press must not close it again.
                 self.inventory_open = true;
+                self.map_open = false;
                 self.player.prev_pos = self.player.pos;
                 return;
             }
         }
+        self.toggle_map(input);
         self.on_floor_for += dt;
         if let Some((_, left)) = &mut self.notice {
             *left -= dt;
@@ -536,6 +538,31 @@ impl World {
                     self.restart();
                 }
             }
+        }
+    }
+
+    /// The map key opens and closes the full map, and Escape closes it. Not
+    /// for the dead or over the inventory. Play goes on under it.
+    fn toggle_map(&mut self, input: &InputState) {
+        if self.inventory_open || matches!(self.phase, Phase::Dead { .. }) {
+            return;
+        }
+        if input.was_pressed(map_ui::MAP_KEY) {
+            self.map_open = !self.map_open;
+        } else if input.was_pressed(KeyCode::Escape) {
+            self.map_open = false;
+        }
+    }
+
+    /// What the map shows of this floor: what has been seen, the player and
+    /// the chests.
+    fn map_view(&self) -> map_ui::MapView<'_, Floor> {
+        map_ui::MapView {
+            grid: &self.floor,
+            explored: &self.explored,
+            pos: self.player.pos,
+            forward: self.player.forward(),
+            chests: &self.combat.chests,
         }
     }
 
@@ -650,6 +677,14 @@ impl World {
         let weapon = self.character.inventory.equipped(items::Slot::MainHand);
         hud::draw_vitals(ui, fighter, self.fizzle > 0.0, weapon);
         hud::draw_belt(ui, &self.character.inventory, self.effects.sight_left());
+
+        // The map: the minimap top right, or the full map over the middle.
+        let dead = matches!(self.phase, Phase::Dead { .. });
+        if self.map_open && !dead {
+            map_ui::draw_full_map(ui, &self.map_view());
+        } else {
+            map_ui::draw_minimap(ui, &self.map_view());
+        }
 
         // A blood wash when hurt.
         let hurt = (fighter.hurt / crate::combat::HURT_TIME).clamp(0.0, 1.0);
