@@ -1460,7 +1460,7 @@ mod tests {
     #[test]
     fn the_stamina_bar_shows_stamina_and_flashes_when_winded() {
         let fighter = Fighter {
-            stamina: 25.0,
+            stamina: crate::combat::MAX_STAMINA / 4.0,
             ..Fighter::default()
         };
         let bars = vitals_bars(&fighter, Alarms::default());

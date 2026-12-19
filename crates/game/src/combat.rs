@@ -806,9 +806,9 @@ pub struct Shot {
 // ----- the player's kit: stamina, the chain, the heavy, the dodge, the guard ---
 
 /// The player's stamina when rested.
-pub const MAX_STAMINA: f32 = 100.0;
+pub const MAX_STAMINA: f32 = 80.0;
 /// Stamina regained each second once rested; half that while guarding.
-pub const STAMINA_REGEN: f32 = 22.0;
+pub const STAMINA_REGEN: f32 = 19.0;
 /// Seconds after the last spend before stamina starts coming back.
 pub const STAMINA_DELAY: f32 = 0.6;
 /// Stamina sprinting costs each second.
@@ -816,15 +816,15 @@ pub const SPRINT_COST: f32 = 12.0;
 /// Stamina it takes to start sprinting; once going, it runs to empty.
 pub const SPRINT_MIN: f32 = 10.0;
 /// Stamina a dodge costs.
-pub const DODGE_COST: f32 = 22.0;
+pub const DODGE_COST: f32 = 25.0;
 /// Stamina a heavy swing costs, paid as it is loosed.
-pub const HEAVY_COST: f32 = 25.0;
+pub const HEAVY_COST: f32 = 28.0;
 /// Stamina the chain's finisher costs.
-pub const FINISHER_COST: f32 = 10.0;
+pub const FINISHER_COST: f32 = 12.0;
 /// A blocked blow costs this much stamina for each point of its damage...
-pub const BLOCK_COST: f32 = 1.2;
+pub const BLOCK_COST: f32 = 1.35;
 /// ...and never less than this.
-pub const BLOCK_COST_MIN: f32 = 8.0;
+pub const BLOCK_COST_MIN: f32 = 9.0;
 
 /// Seconds after a swing's recovery in which a press carries the chain on.
 pub const CHAIN_WINDOW: f32 = 0.35;
