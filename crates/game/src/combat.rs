@@ -1838,13 +1838,17 @@ enum Direct {
 /// A stagger it causes is announced just before its [`Event::Struck`], so
 /// the struck event still comes straight before the hit that dealt it.
 /// `_grid` is unused: walls are met as the knockback carries the enemy.
-fn strike(_grid: &impl TileGrid, enemy: &mut Enemy, blow: Blow, events: &mut Vec<Event>) {
+///
+/// Returns the health the blow took: its damage, or what the enemy had
+/// left if that was less.
+fn strike(_grid: &impl TileGrid, enemy: &mut Enemy, blow: Blow, events: &mut Vec<Event>) -> f32 {
     let reeling = enemy.is_staggered();
     let damage = if reeling {
         blow.damage * STAGGERED_DAMAGE
     } else {
         blow.damage
     };
+    let dealt = damage.min(enemy.health).max(0.0);
     enemy.health -= damage;
     enemy.hurt = HURT_TIME;
     enemy.since_hit = 0.0;
@@ -1864,7 +1868,7 @@ fn strike(_grid: &impl TileGrid, enemy: &mut Enemy, blow: Blow, events: &mut Vec
             pos: enemy.pos,
             loot_seed: enemy.loot_seed,
         });
-        return;
+        return dealt;
     }
     if enemy.mind == Mind::Idle {
         enemy.mind = Mind::Chasing;
@@ -1883,6 +1887,28 @@ fn strike(_grid: &impl TileGrid, enemy: &mut Enemy, blow: Blow, events: &mut Vec
     } else {
         push * STEADY_KNOCKBACK
     });
+    dealt
+}
+
+/// Lands a blow of the player's own on `enemy` (see [`strike`]), with what
+/// the player's trait makes of it: against big game (an elite, a sub-boss
+/// or a boss) its damage is multiplied by [`Fighter::big_game`], and
+/// [`Fighter::life_steal`] of the health it takes comes back to the player,
+/// up to their maximum. The dead are given nothing back.
+fn strike_as(
+    fighter: &mut Fighter,
+    grid: &impl TileGrid,
+    enemy: &mut Enemy,
+    mut blow: Blow,
+    events: &mut Vec<Event>,
+) {
+    if enemy.elite || enemy.kind.is_boss_tier() {
+        blow.damage *= fighter.big_game.max(0.0);
+    }
+    let dealt = strike(grid, enemy, blow, events);
+    if fighter.life_steal > 0.0 && !fighter.is_dead() {
+        fighter.health = (fighter.health + dealt * fighter.life_steal).min(fighter.max_health);
+    }
 }
 
 /// Everything that fights on one floor, and the player's own fighting state.
@@ -2217,7 +2243,13 @@ impl Combat {
                 continue;
             }
             hit_any = true;
-            strike(grid, e, weapon.blow(stroke, toward), events);
+            strike_as(
+                &mut self.fighter,
+                grid,
+                e,
+                weapon.blow(stroke, toward),
+                events,
+            );
         }
         // Whatever stands in the swing's way is smashed with them: a
         // finisher or a heavy counts double.
@@ -2379,7 +2411,7 @@ impl Combat {
                         knockback: shot.knockback,
                         impact: shot.impact,
                     };
-                    strike(grid, &mut self.enemies[i], blow, events);
+                    strike_as(&mut self.fighter, grid, &mut self.enemies[i], blow, events);
                     self.burst(grid, shot, Direct::Enemy(i), player, events);
                     events.push(Event::ShotHit {
                         kind: shot.kind,
@@ -2451,7 +2483,7 @@ impl Combat {
                 knockback: shot.knockback,
                 impact: shot.impact * SPLASH_SHARE,
             };
-            strike(grid, e, blow, events);
+            strike_as(&mut self.fighter, grid, e, blow, events);
         }
         // The blast smashes what stands in it, too.
         for i in 0..self.props.len() {
@@ -6105,5 +6137,131 @@ mod tests {
             .push(Prop::new(PropKind::Chair, Vec2::new(1.5, 1.5)));
         c.populate(&floor, 3);
         assert!(c.props.is_empty());
+    }
+
+    // ----- what a trait makes of the player's blows ---------------------------
+
+    /// The health one attack with a `weapon` of 10 damage takes off an enemy
+    /// standing in front of the player, with the player's blows multiplied
+    /// by `big_game` against big game.
+    fn taken(weapon: WeaponKind, kind: EnemyKind, elite: bool, big_game: f32) -> f32 {
+        let g = open_room();
+        let mut player = Vec2::new(5.5, 4.5);
+        let mut c = armed(weapon, 10.0);
+        c.fighter.big_game = big_game;
+        let mut e = Enemy::new(kind, elite, 1, player + NORTH);
+        e.mind = Mind::Recovering { t: -1000.0 };
+        e.health = 1000.0;
+        c.enemies.push(e);
+        one_attack(&mut c, &g, &mut player, NORTH, 1.5);
+        1000.0 - c.enemies[0].health
+    }
+
+    #[test]
+    fn big_game_takes_harder_blows_and_small_game_the_same() {
+        for weapon in [WeaponKind::Sword, WeaponKind::Bow, WeaponKind::Staff] {
+            for (kind, elite, big) in [
+                (EnemyKind::Skeleton, false, false),
+                (EnemyKind::Ghoul, false, false),
+                (EnemyKind::Skeleton, true, true),
+                (EnemyKind::Ghoul, true, true),
+                (EnemyKind::Brute, false, true),
+                (EnemyKind::Lord, false, true),
+            ] {
+                let plain = taken(weapon, kind, elite, 1.0);
+                let hunted = taken(weapon, kind, elite, 1.25);
+                assert!(plain > 0.0, "{weapon:?} missed the {kind:?}");
+                let want = if big { plain * 1.25 } else { plain };
+                assert!(
+                    (hunted - want).abs() < 1e-3,
+                    "{weapon:?} on {kind:?} (elite {elite}): {hunted}, not {want}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_blast_counts_big_game_too() {
+        // A staff's bolt bursts beside an elite it did not strike.
+        let g = open_room();
+        let burst_on = |big_game: f32| {
+            let mut player = Vec2::new(5.5, 4.5);
+            let mut c = armed(WeaponKind::Staff, 10.0);
+            c.fighter.big_game = big_game;
+            c.enemies.push(dummy(player + NORTH));
+            let mut beside = dummy(player + NORTH + Vec2::new(0.7, 0.0));
+            beside.elite = true;
+            c.enemies.push(beside);
+            one_attack(&mut c, &g, &mut player, NORTH, 1.5);
+            (1000.0 - c.enemies[0].health, 1000.0 - c.enemies[1].health)
+        };
+        let (direct, splashed) = burst_on(1.0);
+        let (same, harder) = burst_on(1.25);
+        assert!(direct > 0.0 && splashed > 0.0, "{direct}, {splashed}");
+        assert_eq!(same, direct);
+        assert!((harder - splashed * 1.25).abs() < 1e-3, "{harder}");
+    }
+
+    #[test]
+    fn life_steal_gives_back_a_share_of_the_health_a_blow_takes() {
+        let g = open_room();
+        let attack = |weapon: WeaponKind, steal: f32, health: f32, target: f32| {
+            let mut player = Vec2::new(5.5, 4.5);
+            let mut c = armed(weapon, 10.0);
+            c.fighter.life_steal = steal;
+            c.fighter.health = health;
+            let mut e = dummy(player + NORTH);
+            e.health = target;
+            c.enemies.push(e);
+            one_attack(&mut c, &g, &mut player, NORTH, 1.5);
+            let left = c.enemies.first().map_or(0.0, |e| e.health);
+            (c.fighter.health, target - left)
+        };
+        for weapon in [WeaponKind::Sword, WeaponKind::Bow, WeaponKind::Wand] {
+            // A quarter of what the blow took comes back.
+            let (health, dealt) = attack(weapon, 0.25, 40.0, 1000.0);
+            assert!(dealt > 0.0, "{weapon:?} missed");
+            assert!(
+                (health - (40.0 + 0.25 * dealt)).abs() < 1e-3,
+                "{weapon:?}: {health} after dealing {dealt}"
+            );
+            // Nothing without it.
+            assert_eq!(attack(weapon, 0.0, 40.0, 1000.0).0, 40.0);
+            // Never past full.
+            let full = Fighter::default().max_health;
+            assert_eq!(attack(weapon, 0.25, full - 0.5, 1000.0).0, full);
+            // A killing blow gives back a share of what was left to take.
+            let (health, dealt) = attack(weapon, 0.5, 40.0, 2.0);
+            assert_eq!(dealt, 2.0);
+            assert!((health - 41.0).abs() < 1e-3, "{weapon:?}: {health}");
+        }
+    }
+
+    #[test]
+    fn a_blow_reports_the_health_it_took() {
+        let g = open_room();
+        let blow = Blow {
+            damage: 30.0,
+            dir: NORTH,
+            knockback: 0.0,
+            impact: 0.0,
+        };
+        let mut events = Vec::new();
+        let mut e = dummy(Vec2::new(5.5, 3.5));
+        assert_eq!(strike(&g, &mut e, blow, &mut events), 30.0);
+        e.health = 12.0;
+        assert_eq!(strike(&g, &mut e, blow, &mut events), 12.0);
+        assert!(!e.is_alive());
+        // The dead can give nothing more.
+        assert_eq!(strike(&g, &mut e, blow, &mut events), 0.0);
+        // Nor can the player's own trait bring them back with a blow.
+        let mut fighter = Fighter {
+            health: 0.0,
+            life_steal: 1.0,
+            ..Fighter::default()
+        };
+        let mut e = dummy(Vec2::new(5.5, 3.5));
+        strike_as(&mut fighter, &g, &mut e, blow, &mut events);
+        assert_eq!(fighter.health, 0.0);
     }
 }
