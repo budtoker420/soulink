@@ -1,7 +1,9 @@
 //! The mixer: plays pre-rendered mono clips as voices into a stereo buffer,
-//! through a shared stone-room reverb and a soft limiter. It knows nothing
-//! about devices, so it runs the same offline and in tests as it does on the
-//! audio thread. Nothing here allocates once the mixer is built.
+//! through a shared stone-room reverb and a soft limiter. Beside the voices
+//! it keeps a few beds: clips that go round and round under everything
+//! else, each steered while it plays. It knows nothing about devices, so it
+//! runs the same offline and in tests as it does on the audio thread.
+//! Nothing here allocates once the mixer is built.
 
 use std::sync::Arc;
 
@@ -9,6 +11,15 @@ use super::reverb::Reverb;
 
 /// Voices that can sound at once. A new sound past this steals the quietest.
 pub const MAX_VOICES: usize = 40;
+/// Beds that can sound at once, each in a slot of its own (see
+/// [`Mixer::bed`]). They are apart from the voices and never stolen.
+pub const BEDS: usize = 12;
+/// Seconds a bed takes to glide to where it was last steered (a time
+/// constant): slow enough that a turn of the head or a wall coming between
+/// never clicks or jumps, quick enough to follow them.
+const BED_GLIDE: f32 = 0.09;
+/// A bed quieter than this has faded out: -80 dB.
+const BED_SILENT: f32 = 1e-4;
 /// Extra slots for stolen voices to fade out in, so stealing never clicks.
 const FADING_SLOTS: usize = 8;
 /// Seconds a stolen voice takes to fade out.
@@ -210,6 +221,208 @@ impl Voice {
             left[f] += s * self.gain_l;
             right[f] += s * self.gain_r;
             send[f] += s * (self.gain_l + self.gain_r) * 0.5 * self.send;
+        }
+    }
+}
+
+/// Where a bed is, or is gliding to: its level on each side, its send to
+/// the room and its low-pass coefficient (1 lets everything through).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct BedMix {
+    gain_l: f32,
+    gain_r: f32,
+    send: f32,
+    lowpass: f32,
+}
+
+impl BedMix {
+    const SILENT: Self = Self {
+        gain_l: 0.0,
+        gain_r: 0.0,
+        send: 0.0,
+        lowpass: 1.0,
+    };
+
+    /// What `p` asks for, on a device at `out_rate`. Bad numbers are
+    /// silence, as for a voice.
+    fn of(p: Play, out_rate: f32) -> Self {
+        let gain = if p.gain.is_finite() {
+            p.gain.max(0.0)
+        } else {
+            0.0
+        };
+        let pan = if p.pan.is_finite() {
+            p.pan.clamp(-1.0, 1.0)
+        } else {
+            0.0
+        };
+        let angle = (pan + 1.0) * std::f32::consts::FRAC_PI_4;
+        let lowpass = if p.cutoff.is_finite() && p.cutoff < 18_000.0 {
+            1.0 - (-std::f32::consts::TAU * p.cutoff.max(40.0) / out_rate).exp()
+        } else {
+            1.0
+        };
+        Self {
+            gain_l: gain * angle.cos(),
+            gain_r: gain * angle.sin(),
+            send: if p.reverb.is_finite() {
+                p.reverb.clamp(0.0, 1.0)
+            } else {
+                0.0
+            },
+            lowpass,
+        }
+    }
+
+    fn level(&self) -> f32 {
+        self.gain_l + self.gain_r
+    }
+
+    /// Moves a share `k` of the way to `to`.
+    fn toward(&mut self, to: &Self, k: f32) {
+        self.gain_l += k * (to.gain_l - self.gain_l);
+        self.gain_r += k * (to.gain_r - self.gain_r);
+        self.send += k * (to.send - self.send);
+        self.lowpass += k * (to.lowpass - self.lowpass);
+    }
+}
+
+/// One slot for a bed: a clip going round and round, gliding to wherever it
+/// was last steered. A different clip waits in `next` while the one
+/// sounding fades out.
+#[derive(Debug)]
+struct Bed {
+    clip: Option<Clip>,
+    /// Position in the clip, in its own samples.
+    pos: f64,
+    step: f64,
+    now: BedMix,
+    to: BedMix,
+    lp_state: f32,
+    next: Option<(Clip, Play)>,
+}
+
+impl Bed {
+    fn empty() -> Self {
+        Self {
+            clip: None,
+            pos: 0.0,
+            step: 1.0,
+            now: BedMix::SILENT,
+            to: BedMix::SILENT,
+            lp_state: 0.0,
+            next: None,
+        }
+    }
+
+    /// Clip samples to advance per output frame at `p`'s rate.
+    fn step_for(clip: &Clip, p: Play, out_rate: f32) -> f64 {
+        let rate = if p.rate.is_finite() {
+            p.rate.clamp(0.05, 8.0)
+        } else {
+            1.0
+        };
+        f64::from(rate) * f64::from(clip.rate) / f64::from(out_rate)
+    }
+
+    /// Starts `clip` from silence, `p.delay` seconds into it, gliding up to
+    /// what `p` asks.
+    fn start(&mut self, clip: Clip, p: Play, out_rate: f32) {
+        let to = BedMix::of(p, out_rate);
+        let into = if p.delay.is_finite() {
+            p.delay.max(0.0)
+        } else {
+            0.0
+        };
+        self.pos = (f64::from(into) * f64::from(clip.rate)) % clip.samples.len().max(1) as f64;
+        self.step = Self::step_for(&clip, p, out_rate);
+        self.now = BedMix {
+            lowpass: to.lowpass,
+            ..BedMix::SILENT
+        };
+        self.to = to;
+        self.lp_state = 0.0;
+        self.clip = Some(clip);
+    }
+
+    fn steer(&mut self, clip: Option<Clip>, p: Play, out_rate: f32) {
+        let Some(clip) = clip.filter(|c| !c.samples.is_empty()) else {
+            // Fade out what is there, and nothing after it.
+            self.next = None;
+            self.to = BedMix {
+                lowpass: self.to.lowpass,
+                ..BedMix::SILENT
+            };
+            return;
+        };
+        match &self.clip {
+            Some(mine) if Arc::ptr_eq(&mine.samples, &clip.samples) => {
+                self.next = None;
+                self.step = Self::step_for(&clip, p, out_rate);
+                self.to = BedMix::of(p, out_rate);
+            }
+            Some(_) => {
+                self.to = BedMix {
+                    lowpass: self.to.lowpass,
+                    ..BedMix::SILENT
+                };
+                self.next = Some((clip, p));
+            }
+            None => self.start(clip, p, out_rate),
+        }
+    }
+
+    /// The clip's sample at fractional index `x`, by 4-point Hermite
+    /// interpolation round the join: the end runs on into the start.
+    fn sample_at(s: &[f32], x: f64) -> f32 {
+        let n = s.len() as i64;
+        let i = x.floor() as i64;
+        let t = (x - i as f64) as f32;
+        let get = |k: i64| s[k.rem_euclid(n) as usize];
+        let (y0, y1, y2, y3) = (get(i - 1), get(i), get(i + 1), get(i + 2));
+        let c1 = 0.5 * (y2 - y0);
+        let c2 = y0 - 2.5 * y1 + 2.0 * y2 - 0.5 * y3;
+        let c3 = 0.5 * (y3 - y0) + 1.5 * (y1 - y2);
+        ((c3 * t + c2) * t + c1) * t + y1
+    }
+
+    /// Adds `frames` frames of this bed into the dry buses and the send,
+    /// gliding a share `k` of the way to where it was steered each frame.
+    fn mix(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        send: &mut [f32],
+        frames: usize,
+        k: f32,
+        out_rate: f32,
+    ) {
+        let Some(clip) = &self.clip else { return };
+        let len = clip.samples.len() as f64;
+        for f in 0..frames {
+            self.now.toward(&self.to, k);
+            let mut s = Self::sample_at(&clip.samples, self.pos);
+            self.pos += self.step;
+            if self.pos >= len {
+                self.pos -= len;
+            }
+            if self.now.lowpass < 0.999 {
+                self.lp_state += self.now.lowpass * (s - self.lp_state);
+                s = self.lp_state;
+            } else {
+                self.lp_state = s;
+            }
+            left[f] += s * self.now.gain_l;
+            right[f] += s * self.now.gain_r;
+            send[f] += s * self.now.level() * 0.5 * self.now.send;
+        }
+        // Faded right out: let go of the clip, and start the one waiting.
+        if self.to.level() <= 0.0 && self.now.level() < BED_SILENT {
+            self.clip = None;
+            self.now = BedMix::SILENT;
+            if let Some((clip, p)) = self.next.take() {
+                self.start(clip, p, out_rate);
+            }
         }
     }
 }
@@ -445,6 +658,9 @@ pub fn soft_clip(x: f32) -> f32 {
 pub struct Mixer {
     rate: f32,
     voices: Vec<Voice>,
+    beds: Vec<Bed>,
+    /// The share of the way a bed glides each frame.
+    bed_glide: f32,
     reverb: Reverb,
     master: Master,
     left: Vec<f32>,
@@ -461,6 +677,8 @@ impl Mixer {
         Self {
             rate,
             voices: Vec::with_capacity(MAX_VOICES + FADING_SLOTS),
+            beds: (0..BEDS).map(|_| Bed::empty()).collect(),
+            bed_glide: 1.0 - (-1.0 / (BED_GLIDE * rate)).exp(),
             reverb: Reverb::new(rate),
             master: Master::new(rate),
             left: vec![0.0; BLOCK],
@@ -536,6 +754,23 @@ impl Mixer {
         self.voices.push(voice);
     }
 
+    /// Steers the bed in `slot`: `clip` goes round and round there as `p`
+    /// says until told otherwise. The same clip again glides to the new
+    /// level, side, send and cutoff over a few frames; a different one
+    /// fades the old out first, then starts `p.delay` seconds into itself;
+    /// `None` fades the slot to silence. A slot past [`BEDS`] is ignored.
+    pub fn bed(&mut self, slot: usize, clip: Option<Clip>, p: Play) {
+        let rate = self.rate;
+        if let Some(bed) = self.beds.get_mut(slot) {
+            bed.steer(clip, p, rate);
+        }
+    }
+
+    /// Beds sounding, fading ones included.
+    pub fn beds(&self) -> usize {
+        self.beds.iter().filter(|b| b.clip.is_some()).count()
+    }
+
     /// Fills `out`, interleaved stereo (left, right, left, ...), with the
     /// next `out.len() / 2` frames, and frees the voices that finished.
     pub fn render(&mut self, out: &mut [f32]) {
@@ -561,6 +796,10 @@ impl Mixer {
             v.mix(l, r, s, frames);
         }
         self.voices.retain(|v| !v.done());
+        let (k, rate) = (self.bed_glide, self.rate);
+        for b in &mut self.beds {
+            b.mix(l, r, s, frames, k, rate);
+        }
         self.reverb.process(
             &self.send[..frames],
             &mut self.wet_l[..frames],
@@ -1047,5 +1286,133 @@ mod tests {
             energy(render(&mut m, 9600).into_iter())
         };
         assert!(bright(800.0) < 0.1 * bright(20_000.0));
+    }
+
+    /// A sine of a whole number of cycles: it joins itself end to start.
+    fn round(n: usize, cycles: usize, amp: f32) -> Clip {
+        let s = (0..n)
+            .map(|i| amp * (std::f32::consts::TAU * cycles as f32 * i as f32 / n as f32).sin())
+            .collect();
+        Clip::new(s, RATE)
+    }
+
+    /// The largest step from one frame to the next on the left side.
+    fn roughest(out: &[f32]) -> f32 {
+        out.chunks(2)
+            .map(|f| f[0])
+            .collect::<Vec<_>>()
+            .windows(2)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0, f32::max)
+    }
+
+    #[test]
+    fn a_bed_goes_round_and_round_without_a_seam() {
+        let mut m = Mixer::new(RATE);
+        // 100 Hz, a tenth of a second long: ten times round a second.
+        let clip = round(4800, 10, 0.4);
+        m.bed(0, Some(clip), dry());
+        assert_eq!(m.beds(), 1);
+        render(&mut m, RATE as usize);
+        // Long past its own length it still sounds, at its level, and no
+        // step is bigger than the sine's own steepest.
+        let out = render(&mut m, RATE as usize);
+        let peak = out.iter().fold(0.0f32, |a, x| a.max(x.abs()));
+        let centre = 0.4 * std::f32::consts::FRAC_1_SQRT_2;
+        assert!((peak - centre).abs() < 0.01, "{peak} vs {centre}");
+        let steepest = centre * std::f32::consts::TAU * 100.0 / RATE as f32;
+        assert!(roughest(&out) < steepest * 1.05, "{}", roughest(&out));
+        assert_eq!(m.voices(), 0);
+    }
+
+    #[test]
+    fn a_bed_glides_where_it_is_steered_and_fades_out_when_dropped() {
+        let mut m = Mixer::new(RATE);
+        let clip = round(4800, 10, 0.4);
+        m.bed(3, Some(clip.clone()), dry());
+        // It comes up from silence, not all at once.
+        let start = render(&mut m, 48);
+        assert!(
+            start[..8].iter().all(|x| x.abs() < 0.01),
+            "{:?}",
+            &start[..8]
+        );
+        render(&mut m, RATE as usize);
+        // Steered hard right at half the level: it gets there smoothly.
+        let to = Play {
+            gain: 0.5,
+            pan: 1.0,
+            ..dry()
+        };
+        m.bed(3, Some(clip.clone()), to);
+        let moving = render(&mut m, RATE as usize / 2);
+        let steepest = 0.4 * std::f32::consts::TAU * 100.0 / RATE as f32;
+        assert!(roughest(&moving) < steepest, "{}", roughest(&moving));
+        let there = render(&mut m, RATE as usize / 10);
+        let (l, r) = (
+            energy(there.iter().step_by(2).copied()),
+            energy(there.iter().skip(1).step_by(2).copied()),
+        );
+        assert!(l < 1e-4 * r, "{l} {r}");
+        let peak = there.iter().fold(0.0f32, |a, x| a.max(x.abs()));
+        assert!((peak - 0.2).abs() < 0.01, "{peak}");
+        // Dropped, it fades to nothing and lets the slot go.
+        m.bed(3, None, Play::default());
+        let going = render(&mut m, RATE as usize);
+        assert!(roughest(&going) < steepest, "{}", roughest(&going));
+        assert_eq!(m.beds(), 0);
+        // Nothing is left but the master's own settling, far past hearing.
+        render(&mut m, 480);
+        let left = render(&mut m, 480);
+        let peak = left.iter().fold(0.0f32, |a, x| a.max(x.abs()));
+        assert!(peak < 1e-4, "{peak}");
+    }
+
+    #[test]
+    fn a_new_clip_in_a_slot_waits_for_the_old_to_fade() {
+        let mut m = Mixer::new(RATE);
+        let (low, high) = (round(4800, 10, 0.4), round(4800, 100, 0.4));
+        m.bed(0, Some(low), dry());
+        render(&mut m, RATE as usize);
+        m.bed(0, Some(high), dry());
+        let change = render(&mut m, RATE as usize);
+        // Never both at full level at once, and never a jump.
+        let peak = change.iter().fold(0.0f32, |a, x| a.max(x.abs()));
+        assert!(
+            peak < 0.4 * std::f32::consts::FRAC_1_SQRT_2 * 1.02,
+            "{peak}"
+        );
+        let after = render(&mut m, RATE as usize / 10);
+        let left: Vec<f32> = after.iter().step_by(2).copied().collect();
+        assert!(power_at(&left, 1000.0) > 100.0 * power_at(&left, 100.0));
+        assert_eq!(m.beds(), 1);
+    }
+
+    #[test]
+    fn beds_keep_out_of_the_voices_way_and_take_bad_numbers() {
+        let mut m = Mixer::new(RATE);
+        for slot in 0..BEDS + 3 {
+            m.bed(slot, Some(round(4800, 10, 0.01)), dry());
+        }
+        assert_eq!(m.beds(), BEDS);
+        for _ in 0..MAX_VOICES {
+            m.play(tone(48_000, 0.01, 200.0), dry());
+        }
+        assert_eq!(m.voices(), MAX_VOICES);
+        m.bed(
+            0,
+            Some(round(4800, 10, 0.4)),
+            Play {
+                gain: f32::NAN,
+                pan: f32::NAN,
+                rate: f32::NAN,
+                reverb: f32::NAN,
+                cutoff: f32::NAN,
+                delay: f32::NAN,
+            },
+        );
+        m.bed(1, Some(Clip::new(Vec::new(), RATE)), Play::default());
+        let out = render(&mut m, 9600);
+        assert!(out.iter().all(|x| x.is_finite()));
     }
 }

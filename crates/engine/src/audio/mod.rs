@@ -3,7 +3,7 @@
 //! thread.
 //!
 //! The game thread talks to the audio thread through a bounded channel of
-//! play commands. Sending never blocks: if the channel is full the sound is
+//! commands: sounds to play, beds to steer, the master gain. Sending never blocks: if the channel is full the sound is
 //! dropped. The audio callback drains it with `try_recv`, which never waits,
 //! and the mixer allocates nothing once built. Clips are shared through
 //! `Arc`s that the game also holds, so the audio thread never frees samples.
@@ -19,7 +19,7 @@ use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
-pub use mixer::{BLOCK, Clip, MASTER, MAX_VOICES, Meter, Mixer, Play, soft_clip};
+pub use mixer::{BEDS, BLOCK, Clip, MASTER, MAX_VOICES, Meter, Mixer, Play, soft_clip};
 
 /// Play commands that can wait for the audio thread at once.
 const QUEUE: usize = 256;
@@ -28,6 +28,7 @@ const QUEUE: usize = 256;
 #[derive(Debug)]
 enum Command {
     Play(Clip, Play),
+    Bed(usize, Option<Clip>, Play),
     Master(f32),
 }
 
@@ -85,6 +86,13 @@ impl Audio {
     /// or the output is silent.
     pub fn play(&self, clip: &Clip, p: Play) {
         self.send(Command::Play(clip.clone(), p));
+    }
+
+    /// Steers the bed in `slot` (see [`Mixer::bed`]): `clip` goes round
+    /// and round there as `p` says, or the slot fades out for `None`. Never
+    /// blocks; dropped if the queue is full, so say it again now and then.
+    pub fn bed(&self, slot: usize, clip: Option<&Clip>, p: Play) {
+        self.send(Command::Bed(slot, clip.cloned(), p));
     }
 
     /// Sets the master gain (default 1).
@@ -155,6 +163,7 @@ where
             for _ in 0..QUEUE {
                 match rx.try_recv() {
                     Ok(Command::Play(clip, p)) => mixer.play(clip, p),
+                    Ok(Command::Bed(slot, clip, p)) => mixer.bed(slot, clip, p),
                     Ok(Command::Master(g)) => mixer.set_master(g),
                     Err(_) => break,
                 }
