@@ -286,17 +286,17 @@ pub(super) fn rivet(col: [f32; 3], head: [f32; 3], du: f32, dv: f32, r: f32) -> 
     mix(under, scale(head, 0.88 + 0.35 * lit + 0.3 * shine), cover)
 }
 
-/// `edge` (a paler worn colour) showing along an edge, chipped here and
-/// there: `d` is how far in from the edge. Worn edges keep a figure's
-/// shapes readable in poor light.
-pub(super) fn worn(col: [f32; 3], a: &At, d: f32, edge: [f32; 3], seed: u32) -> [f32; 3] {
-    let chip = 0.45 + 0.55 * smoothstep(0.3, 0.6, noise(a.nx, a.ny, 48, seed));
-    let m = band(d, 0.35, 0.3, 0.35) * chip;
-    mix(
-        col,
-        scale(edge, 0.9 + 0.3 * grit(a, seed.wrapping_add(1))),
-        0.85 * m,
-    )
+/// An edge worn by use, `d` units in from it: a thin, broken line of the
+/// surface's own colour lifted by `lift` (a little warmer where the torch
+/// catches it), with gaps along it and nicks where it bites further in.
+/// Worn edges keep a figure's shapes readable in poor light.
+pub(super) fn worn(col: [f32; 3], a: &At, d: f32, lift: [f32; 3], seed: u32) -> [f32; 3] {
+    let gaps = smoothstep(0.42, 0.56, noise(a.nx, a.ny, 64, seed));
+    let nick = smoothstep(0.7, 0.8, noise(a.nx, a.ny, 128, seed.wrapping_add(2)));
+    let m = band(d, 0.15, 0.06, 0.1).max(band(d, 0.3, 0.2, 0.1) * nick) * gaps;
+    let k = 0.9 + 0.2 * grit(a, seed.wrapping_add(1));
+    let lit = [0, 1, 2].map(|i| col[i] * lift[i] * k);
+    mix(col, lit, m)
 }
 
 /// Blood over `col` where there is `amount` of it (0 to 1): splashes and
@@ -316,31 +316,32 @@ pub(super) fn blood(col: [f32; 3], a: &At, amount: f32, seed: u32) -> [f32; 3] {
     mix(col, scale(wet, 0.85 + 0.3 * grit(a, seed)), 0.92 * m)
 }
 
+/// Fur of colour `base` hanging down in long locks.
 pub(super) fn fur(a: &At, base: [f32; 3], seed: u32) -> [f32; 3] {
-    // Clumps in ragged, staggered rows, each a lock of short strokes
-    // running down (outwards), dark at the root and pale at the tip, each
-    // its own size and tone.
-    let (wx, wy) = warp(a.nx, a.ny, 8.0, seed);
-    let row = (wy / 3.0).floor();
-    let shift = rand(row as i32 as u32, 1, seed) * 3.0;
-    let col_i = ((wx + shift) / 3.0).floor();
-    let id = hash(col_i as i32 as u32, row as i32 as u32, seed);
-    let size = 0.7 + 0.6 * rand(id, 2, seed);
-    let fu = ((wx + shift) / 3.0 - col_i - 0.5) / size;
-    let fv = ((wy / 3.0).rem_euclid(1.0) / size).min(1.0);
-    let strokes = noise2(a.nx + 0.3 * a.ny, a.ny, 160, 24, seed.wrapping_add(1));
-    let tone = (id & 0xff) as f32 / 255.0;
-    // A lock narrows to its tip and overhangs the root of the one below.
-    let lock = 1.0 - smoothstep(0.3 - 0.2 * fv, 0.7 - 0.2 * fv, fu.abs());
-    let mut k = 0.62 + 0.45 * fv + 0.55 * (strokes - 0.5);
-    k *= 0.6 + 0.4 * lock;
-    k *= 0.7 + 0.6 * tone;
-    let col = mix(
-        mix(base, scale(UMBER, 0.75), 0.45 * (1.0 - tone)),
-        scale(ASH, 0.9),
-        0.4 * fv * lock * strokes,
-    );
-    scale(col, k)
+    // Long thin locks, four times as long as they are wide, running down
+    // (outwards) in rows like thatch, each tip lying over the
+    // roots of the row below: dark at the root, only a little paler at the
+    // tip, each lock its own tone within a narrow range.
+    const WIDE: f32 = 1.3;
+    const LONG: f32 = 5.2;
+    let (wx, wy) = warp(a.nx, a.ny, 5.0, seed);
+    // Each column of locks starts its rows at its own height, so the
+    // roots never line up across the fur.
+    let column = (wx / WIDE).floor();
+    let start = rand(column as i32 as u32, 1, seed) * LONG;
+    let row = ((wy + start) / LONG).floor();
+    let id = hash(column as i32 as u32, row as i32 as u32, seed);
+    let across = 1.0 - (2.0 * (wx / WIDE - column - 0.5)).powi(2);
+    let along = ((wy + start) / LONG).rem_euclid(1.0);
+    let strands = noise2(a.nx, a.ny, 256, 12, seed.wrapping_add(1));
+    let tone = rand(id, 3, seed);
+    let mut k = 0.58 + 0.34 * along;
+    k *= 0.78 + 0.22 * across;
+    k *= 0.86 + 0.28 * strands;
+    k *= 0.92 + 0.16 * tone;
+    // The shadow the tips above cast over the roots.
+    k *= 1.0 - 0.25 * (1.0 - smoothstep(0.0, 0.18, along));
+    scale(base, k)
 }
 
 /// Rows of riveted mail, `pitch` units between rings: a brightness to
@@ -385,10 +386,11 @@ const LEATHER: [f32; 3] = [0.25, 0.2, 0.155];
 const LEATHER_DARK: [f32; 3] = [0.155, 0.13, 0.105];
 const IRON_COLOUR: [f32; 3] = [0.27, 0.275, 0.28];
 const BRASS_COLOUR: [f32; 3] = [0.55, 0.42, 0.21];
-const FUR_COLOUR: [f32; 3] = [0.43, 0.4, 0.35];
-/// Iron and leather worn pale along their edges.
-const IRON_WORN: [f32; 3] = [0.5, 0.5, 0.48];
-const LEATHER_WORN: [f32; 3] = [0.42, 0.37, 0.3];
+const FUR_COLOUR: [f32; 3] = [0.35, 0.315, 0.265];
+/// How much paler iron and leather wear along their edges: at most half
+/// as bright again, and a little warmer.
+const IRON_WORN: [f32; 3] = [1.5, 1.45, 1.35];
+const LEATHER_WORN: [f32; 3] = [1.4, 1.36, 1.28];
 const THREAD: [f32; 3] = [0.42, 0.39, 0.32];
 pub(super) const RUST: [f32; 3] = [0.38, 0.22, 0.12];
 pub(super) const GORE: [f32; 3] = [0.4, 0.07, 0.05];
@@ -669,16 +671,14 @@ fn torso(a: &At) -> [f32; 3] {
     scale(mix(leather, skin, collar), 1.0 + 0.2 * edge)
 }
 
-/// The fur collar: thick, ragged fur, dark in at the neck, its tips pale
-/// and parted at its edge.
+/// The fur collar: long grey-brown locks, dark in at the neck, ragged at
+/// its edge.
 fn mantle(a: &At) -> [f32; 3] {
     let col = fur(a, FUR_COLOUR, 350);
-    let mut k = 0.55 + 0.5 * smoothstep(0.0, 0.45, a.t());
+    let mut k = 0.7 + 0.35 * smoothstep(0.0, 0.45, a.t());
     let ragged = smoothstep(0.8, 1.0, a.t()) * smoothstep(0.4, 0.6, noise(a.nx, a.ny, 48, 351));
-    k *= 1.0 - 0.55 * ragged;
-    // Long pale guard hairs here and there.
-    let guard = smoothstep(0.82, 0.92, noise2(a.nx, a.ny, 96, 8, 352));
-    scale(mix(col, scale(ASH, 0.75), 0.35 * guard), k)
+    k *= 1.0 - 0.45 * ragged;
+    scale(col, k)
 }
 
 /// A pauldron's dome: dark iron, a raised boss on top, flutes running
