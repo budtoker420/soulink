@@ -819,7 +819,9 @@ pub const SPRINT_MIN: f32 = 10.0;
 pub const DODGE_COST: f32 = 25.0;
 /// Stamina a heavy swing costs, paid as it is loosed.
 pub const HEAVY_COST: f32 = 28.0;
-/// Stamina the chain's finisher costs.
+/// Stamina a light melee swing costs, paid as it starts; on less it still swings.
+pub const LIGHT_COST: f32 = 6.0;
+/// Stamina the chain's finisher costs, in place of a light's.
 pub const FINISHER_COST: f32 = 12.0;
 /// A blocked blow costs this much stamina for each point of its damage...
 pub const BLOCK_COST: f32 = 1.35;
@@ -1385,7 +1387,9 @@ impl Fighter {
 
     /// Starts the next light swing of the chain: the step after the last
     /// while its window is open, else the first. The third step is the
-    /// finisher when there is the stamina for it.
+    /// finisher when there is the stamina for it. A light costs
+    /// [`LIGHT_COST`] but is never refused: short of that, it takes what
+    /// stamina is left.
     fn swing_light(&mut self, events: &mut Vec<Event>) {
         let step = if self.combo_window > 0.0 {
             self.combo.clamp(1, 3)
@@ -1396,13 +1400,15 @@ impl Fighter {
             self.spend(FINISHER_COST);
             Stroke::Finisher
         } else {
+            self.spend(LIGHT_COST);
             Stroke::Light { step }
         };
         self.begin(stroke, events);
     }
 
     /// Looses the heavy that was held for `held` seconds, or the chain's
-    /// next light swing if there is not the stamina for it.
+    /// next light swing (at a light's cost) if there is not the stamina for
+    /// it.
     fn loose_heavy(&mut self, held: f32, events: &mut Vec<Event>) {
         if self.stamina < HEAVY_COST {
             events.push(Event::OutOfStamina);
@@ -4280,15 +4286,81 @@ mod tests {
         assert_eq!(c.fighter.stance, Stance::Open);
         assert_eq!(player, Vec2::new(5.5, 3.5));
 
-        // A heavy without the stamina comes out as a light, which is free.
-        c.fighter.stamina = 5.0;
+        // A heavy without the stamina comes out as a light, which takes
+        // what little is left.
+        c.fighter.stamina = LIGHT_COST - 1.0;
         c.fighter.rested = 0.0;
         let events = hold_attack(&mut c, &mut player, 0.6);
         assert!(events.contains(&Event::OutOfStamina));
         assert_eq!(started(&events), 1);
         assert_eq!(c.fighter.stroke, Stroke::Light { step: 1 });
         assert!(!events.iter().any(|e| matches!(e, Event::HeavySwing { .. })));
-        assert!(c.fighter.stamina >= 5.0);
+        assert_eq!(c.fighter.stamina, 0.0);
+    }
+
+    #[test]
+    fn a_light_swing_costs_stamina_and_holds_it_back() {
+        let mut c = Combat::new();
+        let mut player = Vec2::new(5.5, 3.5);
+        let events = click(&mut c, &mut player);
+        assert_eq!(events, [Event::SwingStarted]);
+        assert_eq!(c.fighter.stroke, Stroke::Light { step: 1 });
+        assert_eq!(c.fighter.stamina, MAX_STAMINA - LIGHT_COST);
+        assert_eq!(
+            c.fighter.rested, 0.0,
+            "a light let stamina come straight back"
+        );
+        // It comes back after the usual rest.
+        idle(&mut c, &mut player, STAMINA_DELAY + 1.0);
+        assert_eq!(c.fighter.stamina, MAX_STAMINA);
+    }
+
+    #[test]
+    fn a_light_on_less_than_its_cost_still_swings_and_empties_the_bar() {
+        let mut c = Combat::new();
+        let mut player = Vec2::new(5.5, 3.5);
+        c.fighter.stamina = LIGHT_COST - 2.0;
+        c.fighter.rested = 0.0;
+        let events = click(&mut c, &mut player);
+        assert_eq!(events, [Event::SwingStarted], "a light was refused");
+        assert_eq!(c.fighter.swing, Swing::WindingUp { t: 0.0 });
+        assert_eq!(c.fighter.stamina, 0.0);
+        // On empty it still swings, and the stamina stays away while it does.
+        until_free(&mut c, &mut player, Controls::default());
+        let events = click(&mut c, &mut player);
+        assert_eq!(events, [Event::SwingStarted]);
+        assert_eq!(c.fighter.stroke, Stroke::Light { step: 2 });
+        assert_eq!((c.fighter.stamina, c.fighter.rested), (0.0, 0.0));
+    }
+
+    #[test]
+    fn a_full_chain_costs_two_lights_and_a_finisher() {
+        let mut c = Combat::new();
+        let mut player = Vec2::new(5.5, 3.5);
+        let mut events = Vec::new();
+        for _ in 0..3 {
+            events.extend(click(&mut c, &mut player));
+            until_free(&mut c, &mut player, Controls::default());
+        }
+        assert_eq!(started(&events), 3);
+        assert!(events.contains(&Event::Finisher));
+        assert_eq!(
+            c.fighter.stamina,
+            MAX_STAMINA - (2.0 * LIGHT_COST + FINISHER_COST)
+        );
+    }
+
+    #[test]
+    fn shooting_costs_no_stamina() {
+        let hall = long_hall();
+        let mut player = Vec2::new(2.5, 9.5);
+        for kind in [WeaponKind::Bow, WeaponKind::Staff, WeaponKind::Wand] {
+            let mut c = armed(kind, 5.0);
+            let mut events = drive(&mut c, &hall, &mut player, NORTH, press_and_hold(), DT);
+            events.extend(drive(&mut c, &hall, &mut player, NORTH, holding(), 1.0));
+            assert!(started(&events) >= 1, "{kind:?} never shot");
+            assert_eq!(c.fighter.stamina, MAX_STAMINA, "{kind:?}");
+        }
     }
 
     #[test]
@@ -4302,19 +4374,24 @@ mod tests {
         let events = click(&mut c, &mut player);
         assert_eq!(started(&events), 1);
         assert_eq!(c.fighter.stroke, Stroke::Light { step: 1 });
-        assert_eq!(c.fighter.stamina, MAX_STAMINA, "light swings are free");
+        assert_eq!(c.fighter.stamina, MAX_STAMINA - LIGHT_COST);
 
         idle(&mut c, &mut player, cycle(Stroke::Light { step: 1 }) + DT);
         assert_eq!(c.fighter.swing, Swing::Ready);
         assert!(c.fighter.combo_window > 0.0 && c.fighter.combo == 2);
         click(&mut c, &mut player);
         assert_eq!(c.fighter.stroke, Stroke::Light { step: 2 });
+        assert_eq!(c.fighter.stamina, MAX_STAMINA - 2.0 * LIGHT_COST);
 
         idle(&mut c, &mut player, cycle(Stroke::Light { step: 2 }) + DT);
         let events = click(&mut c, &mut player);
         assert_eq!(c.fighter.stroke, Stroke::Finisher);
         assert_eq!(events, [Event::SwingStarted, Event::Finisher]);
-        assert_eq!(c.fighter.stamina, MAX_STAMINA - FINISHER_COST);
+        // The finisher costs its own price, not a light's on top.
+        assert_eq!(
+            c.fighter.stamina,
+            MAX_STAMINA - 2.0 * LIGHT_COST - FINISHER_COST
+        );
 
         // After the finisher the chain starts again.
         idle(&mut c, &mut player, cycle(Stroke::Finisher) + DT);
@@ -4381,9 +4458,12 @@ mod tests {
         c.fighter.combo = 3;
         c.fighter.combo_window = 0.2;
         c.fighter.stamina = FINISHER_COST - 1.0;
+        c.fighter.rested = 0.0;
         let events = click(&mut c, &mut player);
         assert_eq!(c.fighter.stroke, Stroke::Light { step: 3 });
         assert_eq!(events, [Event::SwingStarted]);
+        // It costs what a light does.
+        assert_eq!(c.fighter.stamina, FINISHER_COST - 1.0 - LIGHT_COST);
         idle(&mut c, &mut player, SWORD.windup + SWORD.recover + DT);
         assert_eq!((c.fighter.combo, c.fighter.combo_window), (1, 0.0));
     }
@@ -4462,7 +4542,7 @@ mod tests {
         let events = hold_attack(&mut c, &mut player, CHARGE_START - 0.1);
         assert_eq!(started(&events), 1);
         assert_eq!(c.fighter.stroke, Stroke::Light { step: 1 });
-        assert_eq!(c.fighter.stamina, MAX_STAMINA);
+        assert_eq!(c.fighter.stamina, MAX_STAMINA - LIGHT_COST);
 
         // Held past it, a heavy charges and comes out on the release, paid
         // for then.
@@ -4564,6 +4644,14 @@ mod tests {
             }
             assert_eq!(c.fighter.combo, lights + 1);
             assert!(c.fighter.combo_window > 0.0);
+            assert_eq!(
+                c.fighter.stamina,
+                MAX_STAMINA - f32::from(lights) * LIGHT_COST
+            );
+            // Topped up and kept from coming back, so the heavy's price
+            // reads plainly.
+            c.fighter.stamina = MAX_STAMINA;
+            c.fighter.rested = 0.0;
             // Pressed in the window and held: nothing swings yet...
             let mut events = drive(&mut c, &g, &mut player, NORTH, press_and_hold(), DT);
             events.extend(drive(
@@ -4651,7 +4739,11 @@ mod tests {
         assert_eq!(events, [Event::SwingStarted]);
         assert_eq!(c.fighter.swing, Swing::WindingUp { t: 0.0 });
         assert_eq!(c.fighter.stroke, Stroke::Light { step: 2 });
-        assert_eq!(c.fighter.stamina, MAX_STAMINA);
+        // Paid for as a light, not a heavy (some of the first light's cost
+        // may have come back during the wait).
+        let s = c.fighter.stamina;
+        let paid = MAX_STAMINA - 2.0 * LIGHT_COST..=MAX_STAMINA - LIGHT_COST;
+        assert!(paid.contains(&s), "{s}");
 
         // At the third step it is the finisher.
         until_free(&mut c, &mut player, Controls::default());
@@ -4682,12 +4774,13 @@ mod tests {
         let mut c = Combat::new();
         click(&mut c, &mut player);
         until_free(&mut c, &mut player, Controls::default());
-        c.fighter.stamina = 5.0;
+        c.fighter.stamina = LIGHT_COST - 1.0;
         c.fighter.rested = 0.0;
         let events = hold_attack(&mut c, &mut player, 0.6);
         assert_eq!(events, [Event::OutOfStamina, Event::SwingStarted]);
         assert_eq!(c.fighter.stroke, Stroke::Light { step: 2 });
-        assert!(c.fighter.stamina >= 5.0);
+        // It costs a light, here all that was left.
+        assert_eq!(c.fighter.stamina, 0.0);
 
         // Where the finisher would be, with the stamina for it but not for
         // the heavy: the finisher.

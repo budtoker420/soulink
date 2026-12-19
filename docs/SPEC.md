@@ -129,10 +129,13 @@ keeps.
 - **Stamina**, 80 at full. It comes back at 19 a second once 0.6 s have
   passed since it was last spent, at half that rate while guarding.
   Sprinting costs 12 a second (it takes 10 to start; once going it runs to
-  empty and then stops); a dodge 25; a heavy swing 28; the chain's finisher
-  12; a blocked blow 1.35 times its damage, at least 9. Light swings are
-  free. Without the stamina a dodge or a heavy is refused and the stamina
-  bar flashes.
+  empty and then stops); a dodge 25; a heavy swing 28; a light melee swing
+  6; the chain's finisher 12 (in place of the light's 6); a blocked blow
+  1.35 times its damage, at least 9. Bows, staves and wands cost none.
+  Without the stamina a dodge or a heavy is refused and the stamina bar
+  flashes. A light swing is never refused: on less than 6 it still swings
+  and takes what is left, so swinging on empty keeps the bar from coming
+  back and leaves nothing for a dodge, a heavy or a block.
 - Controls: attack on the left mouse button or F, guard on the right mouse
   button or Q, dodge on Space, sprint on Shift. Escape pauses (section
   4.9); when the inventory or the full map is open it closes that first.
@@ -146,12 +149,14 @@ keeps.
   (kept if made up to 0.3 s before it ends) or within 0.35 s after it
   chains to the next of three steps: two light swings, then a **finisher** (1.6 x damage, 2 x
   knockback, 1.8 x impact, 15 degrees wider either side, 1.25 x windup and
-  recovery; 12 stamina, or it is a plain light and the chain starts again).
+  recovery; 12 stamina, or it is a plain light at a light's 6 and the chain
+  starts again). Each light swing costs 6 stamina as it starts.
   Holding the button for 0.35 s charges a **heavy**, loosed on release or
   at full charge 0.55 s later: 1.8 x damage rising to 2.5 x at full, 2.5 x
   knockback, 3 x impact, 1.35 x recovery; 28 stamina on release, or it
-  comes out as the light it would have been and the stamina bar flashes. A
-  press let go before 0.35 s is a light, swung on the release. This works
+  comes out as the light it would have been (costing a light's 6) and the
+  stamina bar flashes. A press let go before 0.35 s is a light, swung on the
+  release. This works
   at any step of the chain: a press held where the next step would be
   charges a heavy instead (of the finisher too), and the chain waits while
   it is held, so let go early it is that next step. A press made during a
