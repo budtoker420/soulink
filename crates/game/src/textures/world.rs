@@ -328,6 +328,8 @@ struct Stonework {
     cracks: f32,
     /// How high the joints are filled (mortar, or dirt), and with what.
     fill: f32,
+    /// How much of the fill has crumbled out, leaving deep holes.
+    crumble: f32,
     fill_colour: [f32; 3],
     /// Each stone's colour, from its number.
     stone: fn(u32) -> [f32; 3],
@@ -356,6 +358,7 @@ const WALL: Stonework = Stonework {
     rough: 0.9,
     cracks: 0.12,
     fill: 0.5,
+    crumble: 0.8,
     fill_colour: [0.44, 0.41, 0.35],
     stone: wall_stone,
     dirt: 0.15,
@@ -406,9 +409,10 @@ const FLOOR: Stonework = Stonework {
     rough: 0.55,
     cracks: 0.35,
     fill: 0.85,
+    crumble: 0.45,
     fill_colour: [0.27, 0.23, 0.18],
     stone: floor_stone,
-    dirt: 0.5,
+    dirt: 0.3,
     floor: true,
     brightness: 1.15,
 };
@@ -504,7 +508,7 @@ fn stonework(p: &'static Stonework, variant: u32) -> Image {
         let stone = edge * face;
 
         // The fill, sunk below the faces and crumbled out in places.
-        let fill = p.fill * (1.0 - 0.8 * smoothstep(0.55, 0.72, fbm(x, y, 16, 3, k(15))))
+        let fill = p.fill * (1.0 - p.crumble * smoothstep(0.55, 0.72, fbm(x, y, 16, 3, k(15))))
             + 0.4 * (fbm(x, y, 32, 3, k(14)) - 0.5)
             + 0.14 * grit(x, y, k(16));
         Relief {
@@ -612,7 +616,7 @@ pub fn ceiling() -> Image {
         let mut h = 2.0 * (1.0 - (1.0 - f).powf(sharp)) + 0.5 * rand(bed, 0, 43);
         // Crevices: ragged hollows where a piece has fallen out, stretched
         // along the beds.
-        let fissure = smoothstep(0.36, 0.24, fbm2(x, wy, 6, 12, 4, 44));
+        let fissure = smoothstep(0.32, 0.22, fbm2(x, wy, 6, 12, 4, 44));
         h -= 1.8 * fissure;
         // Broken, lumpy rock down to the grain.
         h += 1.6 * (fbm(x, y, 8, 5, 48) - 0.5) + 0.18 * grit(x, y, 49);
