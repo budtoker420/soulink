@@ -472,7 +472,7 @@ fn shoulder_girdle(art: &mut Art) {
 /// to the front, the hip sockets below them, and the pubic arch.
 fn pelvis(art: &mut Art) {
     let [half, top, bottom] = skin::PELVIS_SPAN;
-    art.smooth(ROUND, |art| {
+    art.smooth(100.0, |art| {
         art.projected(
             layer::SKIN_SKELETON,
             skin::PELVIS,
@@ -659,8 +659,9 @@ fn leg(art: &mut Art, side: usize) {
                 0.0065,
                 3,
             );
-            foot(art, ankle, sx);
         });
+        // The foot's blocks round off at their corners too.
+        art.smooth(100.0, |art| foot(art, ankle, sx));
     });
 }
 
@@ -734,7 +735,7 @@ pub(super) fn claw_hand(
 /// What an elite skeleton wears over its bones: a rusted crested helm, one
 /// heavy pauldron, and rank cloth in dull blood red (a sash and a tabard).
 pub(super) fn skeleton_elite_gear(art: &mut Art) {
-    art.part(part::HEAD, |art| skeleton_helm(art));
+    art.part(part::HEAD, skeleton_helm);
     let iron = Mat::new(layer::SKIN_SKELETON, 0.95, 0.95, 0.95);
     let cloth = Mat::new(layer::SKIN_SKELETON, 1.0, 1.0, 1.0);
     // One pauldron on the left shoulder, spiked.

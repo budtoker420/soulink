@@ -142,15 +142,24 @@ pub(super) fn old_bone(x: f32, y: f32, seed: u32) -> [f32; 3] {
     );
     let mut k = 0.84 + 0.3 * (fbm(x, y, 40, 2, seed + 4) - 0.5) + 0.08;
     // Pores and pitting.
-    k *= 1.0 - 0.3 * smoothstep(0.66, 0.82, noise(x, y, 96, seed + 5));
-    k *= 1.0 - 0.15 * smoothstep(0.62, 0.8, fbm(x, y, 24, 2, seed + 6));
+    k *= pores(x, y, seed + 5, 0.25);
+    k *= 0.94 + 0.12 * fbm(wx, wy, 24, 2, seed + 6);
     scale(col, k)
 }
 
+/// Fine pores and pitting at (`x`, `y`): a brightness factor, 1 on clean
+/// surface and down by up to `depth` in a pore. The noise is warped and
+/// mixed at two scales so no lattice squares show.
+pub(super) fn pores(x: f32, y: f32, seed: u32, depth: f32) -> f32 {
+    let (px, py) = warp(x, y, 5.0, seed);
+    let n = 0.6 * noise(px, py, 80, seed + 1) + 0.4 * noise(py + 17.0, px, 128, seed + 2);
+    1.0 - depth * smoothstep(0.6, 0.85, n)
+}
+
 /// The dark of a deep hollow in bone: a socket, a nose hole, a gap.
-const HOLLOW: [f32; 3] = [0.075, 0.06, 0.048];
+pub(super) const HOLLOW: [f32; 3] = [0.075, 0.06, 0.048];
 /// Old teeth: yellowed enamel.
-const ENAMEL: [f32; 3] = [0.74, 0.68, 0.5];
+pub(super) const ENAMEL: [f32; 3] = [0.74, 0.68, 0.5];
 
 // ---------------------------------------------------------------------------
 // The painters.
@@ -481,7 +490,7 @@ fn pelvis(s: f32, t: f32, x: f32, y: f32) -> [f32; 3] {
 /// from its top (t = 0) down: pitted dark iron, rust running down in
 /// streaks, a lighter worn ridge down the front, and a riveted band at the
 /// rim.
-fn rust(s: f32, t: f32, x: f32, y: f32) -> [f32; 3] {
+pub(super) fn rust(s: f32, t: f32, x: f32, y: f32) -> [f32; 3] {
     let (u, v) = (s * S, t * S * 0.6);
     let (wx, wy) = warp(u, v, 12.0, 400);
     let iron = [0.25, 0.25, 0.25];
@@ -491,7 +500,7 @@ fn rust(s: f32, t: f32, x: f32, y: f32) -> [f32; 3] {
     let mut col = mix(iron, red, 0.75 * rusty.max(0.6 * streak));
     col = mix(col, UMBER, 0.4 * smoothstep(0.6, 0.8, fbm(u, v, 8, 3, 403)));
     let mut k = 0.9 + 0.35 * (fbm(u, v, 8, 2, 404) - 0.5);
-    k *= 1.0 - 0.3 * smoothstep(0.6, 0.78, noise(x, y, 64, 405));
+    k *= pores(x, y, 405, 0.3);
     // A worn ridge down the front.
     k *= 1.0 + 0.3 * bump(s, 0.5, 0.025) * (1.0 - smoothstep(0.7, 0.8, t));
     // The band at the rim, edged and riveted.
@@ -516,10 +525,11 @@ fn rank(s: f32, t: f32, x: f32, y: f32) -> [f32; 3] {
     let trim = 1.0 - smoothstep(0.07, 0.09, t);
     col = mix(col, scale(mix(BONE, OCHRE, 0.5), 0.75), trim);
     k *= 1.0 - 0.4 * bump(t, 0.09, 0.012);
-    // A faded ring with a bar through it.
-    let p = Vec2f::new((s - 0.5) * 1.6, t - 0.38);
-    let ring = bump(p.length(), 0.13, 0.025)
-        + bump(p.x, 0.0, 0.02) * (1.0 - smoothstep(0.16, 0.2, p.y.abs()));
+    // A faded mark of rank: a ring over a chevron pointing down.
+    let p = Vec2f::new((s - 0.5) * 1.6, t - 0.34);
+    let chevron =
+        bump(p.y - 0.17 + 0.6 * p.x.abs(), 0.0, 0.025) * (1.0 - smoothstep(0.14, 0.17, p.x.abs()));
+    let ring = bump(p.length(), 0.1, 0.022) + chevron;
     col = mix(col, scale(OCHRE, 0.6), 0.55 * ring.min(1.0));
     // The hem: frayed threads, darker and grimier.
     let fray = smoothstep(0.82, 1.0, t) * (0.6 + 0.4 * noise2(x, y, 64, 4, 411));
