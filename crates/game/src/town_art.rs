@@ -7,9 +7,6 @@
 //! of the floor, tears open as a slit of light that widens to a disc,
 //! flares, and settles to a slow pulse, throwing its own cold light about.
 
-// Seam: laid out for the Town; goes when the world is wired to it.
-#![allow(dead_code)]
-
 use std::f32::consts::{PI, TAU};
 
 use engine::{

@@ -119,6 +119,9 @@ impl Portal {
     }
 }
 
+/// The radius of the circle that keeps the player out of a portal's ring
+/// of stones: it is stepped through with the use key, not by walking.
+pub const PORTAL_RADIUS: f32 = 0.45;
 /// How near the player's centre must be to a portal's to step through it.
 pub const PORTAL_REACH: f32 = 1.3;
 /// How far the player can be from one of the townsfolk and still deal with
@@ -324,6 +327,7 @@ impl World {
         places.key ^= TOWN_KEY ^ u64::from(leads_to);
         self.places = places;
         self.combat.fixed = layout.solids();
+        self.combat.fixed.push((layout.portal.pos, PORTAL_RADIUS));
         self.portal = Some(layout.portal);
         // What the trainer has to teach, in line with the level reached.
         crate::training::refresh(&mut self.character);
@@ -373,6 +377,7 @@ impl World {
             yaw: toward.x.atan2(-toward.y),
             age: 0.0,
         });
+        self.combat.fixed.push((pos, PORTAL_RADIUS));
         self.notify("A portal opens");
         if let Some(cue) = sound::portal_open_cue(pos) {
             let me = Listener::of(&self.player);
@@ -678,7 +683,8 @@ mod in_the_world {
         assert_eq!(world.floor.kind, dungeon::FloorKind::Town);
         assert!(world.combat.enemies.is_empty() && world.combat.chests.is_empty());
         assert!(world.combat.props.is_empty() && world.litter.is_empty());
-        assert_eq!(world.combat.fixed.len(), 8);
+        // Two people, six fixtures and the portal's stones.
+        assert_eq!(world.combat.fixed.len(), 9);
         assert!(world.ground.items().is_empty());
         assert!(!world.torches.is_empty(), "torches on the walls");
         assert!(world.places.drips.is_empty());
@@ -802,6 +808,7 @@ mod in_the_world {
         slay_the_boss(&mut world);
         let portal = world.portal.expect("the boss left a portal");
         assert_eq!(portal.age, 0.0);
+        assert_eq!(world.combat.fixed, [(portal.pos, PORTAL_RADIUS)]);
         assert_eq!(world.notice(), Some("A portal opens"));
         // It takes a moment to open, and cannot be taken until it has.
         world.combat.enemies.clear();
