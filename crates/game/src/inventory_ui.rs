@@ -185,7 +185,10 @@ pub struct Layout {
     /// Where the header says how many points there are to spend: the right
     /// end of the level line, just above the attribute tiles.
     pub points: Rect,
-    pub info: [Rect; 6],
+    /// The info tiles, in [`draw_info`]'s order: experience across the
+    /// whole row, then health, mana and stamina, then armour, damage and
+    /// currency, three a row.
+    pub info: [Rect; INFO_TILES],
     pub perks: Rect,
     /// The plate behind the paper doll.
     pub doll: Rect,
@@ -207,6 +210,17 @@ const PACK_Y: f32 = 424.0;
 const PACK_COLS: usize = 10;
 const BELT_X: f32 = 32.0;
 const BOTTOM_Y: f32 = 636.0;
+/// The info tiles under the attributes, and their rows at the design size:
+/// where the first starts, each one's height and the step to the next.
+const INFO_TILES: usize = 7;
+const INFO_X: f32 = 32.0;
+const INFO_Y: f32 = 228.0;
+const INFO_W: f32 = 584.0;
+const INFO_H: f32 = 48.0;
+const INFO_STEP: f32 = 56.0;
+/// Between two tiles side by side, and the width of each of three.
+const INFO_GAP: f32 = 10.0;
+const INFO_THIRD: f32 = (INFO_W - 2.0 * INFO_GAP) / 3.0;
 
 /// An equipment cell at the design size.
 fn equipment_design(slot: Slot) -> Rect {
@@ -246,7 +260,7 @@ impl Layout {
             attributes: [Rect::ZERO; 6],
             plus: [Rect::ZERO; 6],
             points: Rect::ZERO,
-            info: [Rect::ZERO; 6],
+            info: [Rect::ZERO; INFO_TILES],
             perks: Rect::ZERO,
             doll: Rect::ZERO,
             equipment: [Rect::ZERO; 13],
@@ -262,9 +276,20 @@ impl Layout {
             let x = 34.0 + i as f32 * 98.0;
             l.attributes[i] = l.d(x, 136.0, 90.0, 80.0);
             l.plus[i] = l.d(x + 69.0, 141.0, 16.0, 16.0);
-            let (col, row) = ((i % 2) as f32, (i / 2) as f32);
-            l.info[i] = l.d(32.0 + col * 296.0, 228.0 + row * 56.0, 288.0, 48.0);
         }
+        // Experience across the row, then the rest three a row.
+        l.info = std::array::from_fn(|i| match i {
+            0 => l.d(INFO_X, INFO_Y, INFO_W, INFO_H),
+            _ => {
+                let (col, row) = (((i - 1) % 3) as f32, ((i - 1) / 3 + 1) as f32);
+                l.d(
+                    INFO_X + col * (INFO_THIRD + INFO_GAP),
+                    INFO_Y + row * INFO_STEP,
+                    INFO_THIRD,
+                    INFO_H,
+                )
+            }
+        });
         l.perks = l.d(32.0, 422.0, 584.0, 168.0);
         l.doll = l.d(DOLL_LO - 10.0, 22.0, DOLL_RO + CELL - DOLL_LO + 20.0, 380.0);
         for slot in Slot::ALL {
@@ -1173,14 +1198,14 @@ fn plus_button(ui: &mut Ui, b: Rect, k: f32, lit: bool) {
     ui.rect(c.x - thick / 2.0, c.y - long / 2.0, thick, long, sign);
 }
 
-/// Experience, health, mana, armour, damage and currency.
-fn draw_info(ui: &mut Ui, l: &Layout, ch: &Character) {
-    let k = l.k();
+/// The info tiles' icons, labels and values, in [`Layout::info`]'s order:
+/// experience, health, mana, stamina, armour, damage and currency.
+pub(crate) fn info_tiles(ch: &Character) -> [(Icon, &'static str, String); INFO_TILES] {
     let next = ch.xp_for_next_level().max(1);
     // As dealt: the weapon's range with Strength or Wisdom counted, so a
     // point spent there shows at once.
     let (lo, hi) = crate::derived::damage_range(ch);
-    let tiles: [(Icon, &str, String); 6] = [
+    [
         (Icon::Star, "Experience", format!("{} / {}", ch.xp, next)),
         (
             Icon::Heart,
@@ -1191,6 +1216,13 @@ fn draw_info(ui: &mut Ui, l: &Layout, ch: &Character) {
             Icon::Drop,
             "Mana",
             format!("{} / {}", ch.mana, ch.max_mana()),
+        ),
+        // Stamina is spent and won back in play, not kept on the character:
+        // the sheet gives what Agility and the perks make of it when rested.
+        (
+            Icon::Armour(Slot::Feet),
+            "Max stamina",
+            max_stamina_text(ch),
         ),
         (
             Icon::OffHand(OffHandKind::Shield),
@@ -1203,8 +1235,31 @@ fn draw_info(ui: &mut Ui, l: &Layout, ch: &Character) {
             format!("{lo}-{hi}"),
         ),
         (Icon::Coins, "Currency", ch.currency.to_string()),
-    ];
-    for (i, ((icon, label, value), r)) in tiles.into_iter().zip(l.info).enumerate() {
+    ]
+}
+
+/// `ch`'s stamina when rested, in whole points: "78".
+pub(crate) fn max_stamina_text(ch: &Character) -> String {
+    format!("{:.0}", crate::derived::max_stamina(ch))
+}
+
+/// `value` as an info tile `max_w` wide shows it: as it is, or with the
+/// spaces around a slash dropped when that is what it takes to fit
+/// ("1040/1040"), and only then cut short.
+fn info_value(lt: Lettering, value: &str, max_w: f32) -> String {
+    let value = if lt.width(value) > max_w {
+        value.replace(" / ", "/")
+    } else {
+        value.to_string()
+    };
+    lt.fit(&value, max_w)
+}
+
+/// Experience, health, mana, stamina, armour, damage and currency.
+fn draw_info(ui: &mut Ui, l: &Layout, ch: &Character) {
+    let k = l.k();
+    let next = ch.xp_for_next_level().max(1);
+    for (i, ((icon, label, value), r)) in info_tiles(ch).into_iter().zip(l.info).enumerate() {
         plate(ui, l, r);
         icons::draw(
             ui,
@@ -1218,7 +1273,7 @@ fn draw_info(ui: &mut Ui, l: &Layout, ch: &Character) {
         let tx = r.x + 54.0 * k;
         l.label().draw(ui, tx, r.y + 6.0 * k, DIM_TEXT, label);
         let max_w = r.right() - tx - 10.0 * k;
-        let value = l.body().fit(&value, max_w);
+        let value = info_value(l.body(), &value, max_w);
         l.body().draw(ui, tx, r.y + 19.0 * k, BONE, &value);
         if i == 0 {
             let bar = Rect::new(tx, r.y + 40.0 * k, max_w, 3.0 * k);
@@ -3056,8 +3111,10 @@ mod tests {
         assert_eq!(s.status_target(), Place::Backpack(0));
         let (title, detail, left) = attribute_status(&ch, Attribute::Vitality);
         assert_eq!(title, "Vitality");
-        assert_eq!(detail, "Governs maximum health");
+        assert_eq!(detail, "Governs health and regeneration");
         assert_eq!(left, None);
+        let (_, detail, _) = attribute_status(&ch, Attribute::Agility);
+        assert_eq!(detail, "Governs pace and stamina");
 
         // With points, how to spend them and how many are left.
         ch.points = 3;
@@ -3237,6 +3294,62 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_sheet_shows_stamina_when_rested() {
+        // Agility's say in it, class by class (spec 4.6).
+        for (class, stamina) in [
+            (Class::Barbarian, "78"),
+            (Class::Ranger, "84"),
+            (Class::Mage, "78"),
+        ] {
+            let ch = Character::new("", class);
+            let (_, label, value) = &info_tiles(&ch)[3];
+            assert_eq!(
+                (*label, value.as_str()),
+                ("Max stamina", stamina),
+                "{class:?}"
+            );
+        }
+        // A point spent there shows at once.
+        let mut ch = Character::new("", Class::Ranger);
+        ch.points = 1;
+        assert!(ch.spend_point(Attribute::Agility));
+        assert_eq!(info_tiles(&ch)[3].2, "85");
+        assert_eq!(max_stamina_text(&ch), "85");
+    }
+
+    #[test]
+    fn info_tiles_hold_their_words_and_values() {
+        let ch = test_character();
+        for (w, h) in SIZES {
+            let l = Layout::new(w, h);
+            let k = l.k();
+            for (i, ((_, label, _), r)) in info_tiles(&ch).into_iter().zip(l.info).enumerate() {
+                let tx = r.x + 54.0 * k;
+                let max_w = r.right() - tx - 10.0 * k;
+                assert!(l.label().width(label) <= max_w, "{label} at {w}x{h}");
+                // The widest values each tile should show whole.
+                let widest = match i {
+                    0 => "99999 / 99999",
+                    1 | 2 => "999 / 999",
+                    6 => "9999999",
+                    _ => "999-999",
+                };
+                assert_eq!(info_value(l.body(), widest, max_w), widest, "{w}x{h}");
+            }
+            // Health past a thousand drops the spaces rather than its end.
+            let health = l.info[1];
+            let max_w = health.right() - health.x - 64.0 * k;
+            assert_eq!(info_value(l.body(), "1040 / 1040", max_w), "1040/1040");
+        }
+        // Health, mana and stamina share a row; experience has one alone.
+        let l = Layout::new(DESIGN_W, DESIGN_H);
+        assert_eq!(l.info[0].w, l.d(0.0, 0.0, INFO_W, 0.0).w);
+        assert!(l.info[1].y == l.info[2].y && l.info[2].y == l.info[3].y);
+        assert!(l.info[1].y > l.info[0].bottom() && l.info[4].y > l.info[3].bottom());
+        assert!(l.info[6].bottom() < l.perks.y);
     }
 
     #[test]

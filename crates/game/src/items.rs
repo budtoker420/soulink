@@ -73,8 +73,8 @@ impl Attribute {
     pub fn governs(self) -> &'static str {
         match self {
             Self::Strength => "Damage",
-            Self::Vitality => "Maximum health",
-            Self::Agility => "Movement speed",
+            Self::Vitality => "Health and regeneration",
+            Self::Agility => "Pace and stamina",
             Self::Dexterity => "Attack speed",
             Self::Intelligence => "Mana and casting speed",
             Self::Wisdom => "Spell power",
