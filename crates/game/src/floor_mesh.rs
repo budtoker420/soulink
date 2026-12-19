@@ -463,45 +463,111 @@ fn push_door_leaf(mesh: &mut MeshData, left: Vec3, right: Vec3, hinge_left: bool
     );
 }
 
-/// Adds a horizontal quad over tile `(x, z)` at `height`, facing up or down.
-fn push_flat(mesh: &mut MeshData, x: f32, z: f32, height: f32, up: bool, tint: Vec3, layer: u32) {
-    let (x0, x1, z0, z1) = (x, x + 1.0, z, z + 1.0);
-    if up {
-        mesh.push_quad(
-            [
-                Vec3::new(x0, height, z1),
-                Vec3::new(x1, height, z1),
-                Vec3::new(x1, height, z0),
-                Vec3::new(x0, height, z0),
-            ],
-            [
-                Vec2::new(0.0, 1.0),
-                Vec2::new(1.0, 1.0),
-                Vec2::new(1.0, 0.0),
-                Vec2::new(0.0, 0.0),
-            ],
-            Vec3::Y,
-            tint,
-            layer,
+/// The stairs down: a well sunk into the tile inside a kerb at floor level,
+/// with steps going down towards its far (+z) side.
+const STAIR_KERB: f32 = 12.0 / 128.0;
+const STAIR_STEPS: usize = 5;
+const STAIR_DROP: f32 = 0.12;
+/// The well's shade: its walls fall from `STAIR_TOP` at the kerb to
+/// `STAIR_BOTTOM` at the bottom, and each step is darker than the last.
+const STAIR_TOP: f32 = 0.75;
+const STAIR_BOTTOM: f32 = 0.18;
+
+/// Adds an upward-facing rectangle `x0..x1` by `z0..z1` at `height`, its
+/// texture laid as on a whole floor tile whose near corner is `tile`, so
+/// pieces of one tile line up.
+#[allow(clippy::too_many_arguments)]
+fn push_up_rect(
+    mesh: &mut MeshData,
+    tile: (f32, f32),
+    (x0, x1): (f32, f32),
+    (z0, z1): (f32, f32),
+    height: f32,
+    tint: Vec3,
+    layer: u32,
+) {
+    let uv = |x: f32, z: f32| Vec2::new(x - tile.0, z - tile.1);
+    mesh.push_quad(
+        [
+            Vec3::new(x0, height, z1),
+            Vec3::new(x1, height, z1),
+            Vec3::new(x1, height, z0),
+            Vec3::new(x0, height, z0),
+        ],
+        [uv(x0, z1), uv(x1, z1), uv(x1, z0), uv(x0, z0)],
+        Vec3::Y,
+        tint,
+        layer,
+    );
+}
+
+/// Adds the stairs down on tile `(x, z)`: a kerb of pale stone at floor
+/// level (the stairs layer's own kerb), and inside it a well with real
+/// steps of floor stone going down, their risers and the well's walls in
+/// the wall's stone, darker the deeper they go.
+fn push_stair_well(mesh: &mut MeshData, (x, z): (f32, f32), floor: u32, wall: u32) {
+    let k = STAIR_KERB;
+    let (a, b) = (k, 1.0 - k);
+    let tile = (x, z);
+    // The kerb, four strips round the well.
+    for (xs, zs) in [
+        ((0.0, 1.0), (0.0, a)),
+        ((0.0, 1.0), (b, 1.0)),
+        ((0.0, a), (a, b)),
+        ((b, 1.0), (a, b)),
+    ] {
+        push_up_rect(
+            mesh,
+            tile,
+            (x + xs.0, x + xs.1),
+            (z + zs.0, z + zs.1),
+            0.0,
+            WHITE,
+            layer::STAIRS,
         );
-    } else {
-        mesh.push_quad(
-            [
-                Vec3::new(x0, height, z0),
-                Vec3::new(x1, height, z0),
-                Vec3::new(x1, height, z1),
-                Vec3::new(x0, height, z1),
-            ],
-            [
-                Vec2::new(0.0, 0.0),
-                Vec2::new(1.0, 0.0),
-                Vec2::new(1.0, 1.0),
-                Vec2::new(0.0, 1.0),
-            ],
-            Vec3::NEG_Y,
-            tint,
-            layer,
+    }
+    let deep = STAIR_STEPS as f32 * STAIR_DROP;
+    let wall_shade = |h: f32| STAIR_TOP + (STAIR_BOTTOM - STAIR_TOP) * (-h / deep);
+    let run = (b - a) / STAIR_STEPS as f32;
+    for j in 0..STAIR_STEPS {
+        let (top, bottom) = (-(j as f32) * STAIR_DROP, -((j + 1) as f32) * STAIR_DROP);
+        let z0 = z + a + j as f32 * run;
+        let t = j as f32 / (STAIR_STEPS - 1) as f32;
+        // The tread.
+        push_up_rect(
+            mesh,
+            tile,
+            (x + a, x + b),
+            (z0, z0 + run),
+            bottom,
+            Vec3::splat(0.85 + (0.3 - 0.85) * t),
+            floor,
         );
+        // The riser down to it from the step above, facing down the stairs.
+        push_wall(
+            mesh,
+            Vec3::new(x + a, 0.0, z0),
+            Vec3::new(x + b, 0.0, z0),
+            bottom,
+            top,
+            Vec3::ONE,
+            wall,
+        );
+        shade_last_quad(mesh, [bottom, bottom, top, top].map(wall_shade));
+    }
+    // The well's walls: the far end, and the two sides, going down past the
+    // lowest step.
+    for (l, r) in [((b, b), (a, b)), ((a, b), (a, a)), ((b, a), (b, b))] {
+        push_wall(
+            mesh,
+            Vec3::new(x + l.0, 0.0, z + l.1),
+            Vec3::new(x + r.0, 0.0, z + r.1),
+            -deep,
+            0.0,
+            Vec3::ONE,
+            wall,
+        );
+        shade_last_quad(mesh, [-deep, -deep, 0.0, 0.0].map(wall_shade));
     }
 }
 
@@ -542,7 +608,12 @@ pub fn build_with_soot(grid: &impl TileGrid, torches: &[((u32, u32), (i32, i32))
             };
             let beam = (!is_door && ty.rem_euclid(BEAM_EVERY) == 0).then_some(BEAM_AT);
             if tile == Tile::StairsDown {
-                push_flat(&mut mesh, fx, fz, 0.0, true, WHITE, layer::STAIRS);
+                push_stair_well(
+                    &mut mesh,
+                    (fx, fz),
+                    pick(&layer::FLOORS, tx, ty, 3),
+                    pick(&layer::WALLS, tx, ty, 4),
+                );
             } else {
                 push_shaded_flat(
                     &mut mesh,
@@ -900,7 +971,59 @@ mod tests {
         // and a lintel are three boxes each.
         assert_eq!(quads_with_layer(&mesh, layer::DOOR), 1);
         assert_eq!(quads_with_layer(&mesh, layer::BEAM), 2 * 3 * 6 + 6);
-        assert_eq!(quads_with_layer(&mesh, layer::STAIRS), 1);
+        assert_eq!(quads_with_layer(&mesh, layer::STAIRS), 4);
+    }
+
+    #[test]
+    fn the_stairs_are_a_well_of_real_steps_inside_a_kerb() {
+        let mesh = build(&AsciiGrid::new(&["###", "#>#", "###"]));
+        let on_tile = |q: &&[engine::Vertex]| {
+            q.iter().all(|v| {
+                let [x, _, z] = v.position;
+                (1.0..=2.0).contains(&x) && (1.0..=2.0).contains(&z)
+            })
+        };
+        let quads: Vec<&[engine::Vertex]> = mesh.vertices.chunks(4).filter(on_tile).collect();
+        // The kerb lies at floor level.
+        for q in quads.iter().filter(|q| q[0].layer == layer::STAIRS) {
+            assert!(q.iter().all(|v| v.position[1] == 0.0));
+        }
+        // The treads step down, each lower and darker than the last.
+        let mut treads: Vec<(f32, f32, f32)> = quads
+            .iter()
+            .filter(|q| layer::FLOORS.contains(&q[0].layer) && q[0].position[1] < 0.0)
+            .map(|q| {
+                (
+                    q[0].position[2].min(q[2].position[2]),
+                    q[0].position[1],
+                    q[0].tint[0],
+                )
+            })
+            .collect();
+        treads.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert_eq!(treads.len(), STAIR_STEPS);
+        for w in treads.windows(2) {
+            assert!(w[1].1 < w[0].1 && w[1].2 < w[0].2);
+        }
+        // Every face of the well faces into it, and its winding agrees.
+        let centre = Vec3::new(1.5, -0.2, 1.5);
+        for q in quads
+            .iter()
+            .filter(|q| q[0].position[1] < 0.0 || q[1].position[1] < 0.0)
+        {
+            let n = Vec3::from(q[0].normal);
+            let [a, b, c] = [q[0], q[1], q[2]].map(|v| Vec3::from(v.position));
+            assert!((b - a).cross(c - a).normalize().dot(n) > 0.99);
+            let ys: Vec<f32> = q.iter().map(|v| v.position[1]).collect();
+            let full = ys.contains(&0.0) && ys.iter().any(|&y| y <= -0.59);
+            if n.y == 0.0 && full {
+                // The well's walls face into it.
+                assert!(n.dot(centre - (a + c) * 0.5) > 0.0, "{n}");
+            } else if n.y == 0.0 {
+                // A riser faces down the stairs.
+                assert_eq!(n, Vec3::Z);
+            }
+        }
     }
 
     #[test]
