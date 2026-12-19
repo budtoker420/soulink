@@ -7,7 +7,7 @@ use anyhow::{Context, Result, bail};
 pub const DEFAULT_SEED: u64 = 1;
 
 pub const USAGE: &str = "\
-usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--inventory] [--loot] [--xp <n>] [--class <name>] [--attack <seconds>] [--explored] [--map-screen] [--settings] [--light] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--textures <file.png>] [--layer <name>]
+usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--inventory] [--loot] [--xp <n>] [--coins <n>] [--class <name>] [--town] [--shop] [--trainer] [--attack <seconds>] [--explored] [--map-screen] [--settings] [--light] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--textures <file.png>] [--layer <name>]
 
   --seed <u64>          run seed (default 1)
   --depth <n>           start this many floors down (default 1, the top)
@@ -28,6 +28,10 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
                         first, so all their loot lies about to be seen
   --xp <n>              start with this much experience already gained, so
                         levels, points to spend and the level-up can be seen
+  --coins <n>           start with this much coin in the purse
+  --town                start in the town, not on a floor of the dungeon
+  --shop                with --screenshot: picture the merchant's screen open
+  --trainer             with --screenshot: picture the trainer's screen open
   --explored            start with the floor already explored, so the map
                         is filled in
   --map-screen          with --screenshot: picture the full map open
@@ -78,6 +82,10 @@ pub struct Options {
     pub inventory: bool,
     pub loot: bool,
     pub xp: Option<u64>,
+    pub coins: Option<u64>,
+    pub town: bool,
+    pub shop: bool,
+    pub trainer: bool,
     pub class: Option<String>,
     pub attack: Option<f32>,
     pub explored: bool,
@@ -132,6 +140,16 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
                         .with_context(|| format!("--xp: {v:?} is not a whole number from 0 up"))?,
                 );
             }
+            "--coins" => {
+                let v = value("--coins")?;
+                opts.coins =
+                    Some(v.parse().with_context(|| {
+                        format!("--coins: {v:?} is not a whole number from 0 up")
+                    })?);
+            }
+            "--town" => opts.town = true,
+            "--shop" => opts.shop = true,
+            "--trainer" => opts.trainer = true,
             "--explored" => opts.explored = true,
             "--map-screen" => opts.map_screen = true,
             "--settings" => opts.settings = true,
@@ -227,6 +245,17 @@ mod tests {
         assert_eq!(p(&["--xp", "383"]).unwrap().xp, Some(383));
         assert_eq!(p(&[]).unwrap().xp, None);
         assert!(USAGE.contains("\n  --xp <n> ") && USAGE.contains("[--xp <n>]"));
+        assert_eq!(p(&["--coins", "250"]).unwrap().coins, Some(250));
+        assert_eq!(p(&[]).unwrap().coins, None);
+        assert!(USAGE.contains("\n  --coins <n> ") && USAGE.contains("[--coins <n>]"));
+        let o = p(&["--town", "--shop", "--trainer"]).unwrap();
+        assert!(o.town && o.shop && o.trainer);
+        let o = p(&[]).unwrap();
+        assert!(!o.town && !o.shop && !o.trainer);
+        for flag in ["--town", "--shop", "--trainer"] {
+            assert!(USAGE.contains(&format!("\n  {flag} ")), "{flag}");
+            assert!(USAGE.contains(&format!("[{flag}]")), "{flag}");
+        }
         assert!(p(&["--settings"]).unwrap().settings && !p(&[]).unwrap().settings);
         assert!(USAGE.contains("\n  --settings ") && USAGE.contains("[--settings]"));
         assert!(p(&["--light"]).unwrap().light && !p(&[]).unwrap().light);
@@ -284,5 +313,7 @@ mod tests {
         assert!(p(&["--xp"]).is_err());
         assert!(p(&["--xp", "-5"]).is_err());
         assert!(p(&["--xp", "lots"]).is_err());
+        assert!(p(&["--coins"]).is_err());
+        assert!(p(&["--coins", "-5"]).is_err());
     }
 }

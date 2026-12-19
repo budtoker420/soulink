@@ -25,8 +25,36 @@ pub struct PerkDef {
 
 /// Everything a character of `class` can learn, in the order it is shown.
 pub fn catalogue(class: Class) -> &'static [PerkDef] {
-    let _ = class;
-    &[]
+    // Seam: stand-ins with no effect, so the trainer has something to show
+    // until the real perks are written.
+    const fn stand_in(name: &'static str, level: u32, price: u64) -> PerkDef {
+        PerkDef {
+            name,
+            description: "Does nothing yet.",
+            level,
+            price,
+        }
+    }
+    const BARBARIAN: [PerkDef; 3] = [
+        stand_in("Thick Hide", 2, 120),
+        stand_in("Heavy Hands", 4, 300),
+        stand_in("Second Wind", 6, 600),
+    ];
+    const RANGER: [PerkDef; 3] = [
+        stand_in("Steady Aim", 2, 120),
+        stand_in("Light Feet", 4, 300),
+        stand_in("Keen Eye", 6, 600),
+    ];
+    const MAGE: [PerkDef; 3] = [
+        stand_in("Deep Well", 2, 120),
+        stand_in("Quick Tongue", 4, 300),
+        stand_in("Kindling", 6, 600),
+    ];
+    match class {
+        Class::Barbarian => &BARBARIAN,
+        Class::Ranger => &RANGER,
+        Class::Mage => &MAGE,
+    }
 }
 
 /// Brings `ch.perks` in line with their class's [`catalogue`] and their

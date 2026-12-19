@@ -152,6 +152,8 @@ pub struct World {
     pub pause: crate::settings_ui::PauseMenu,
     /// Experience just gained and the moment of a new level, for the HUD.
     pub xp_feed: XpFeed,
+    /// Coin just gained or spent, for the HUD.
+    pub coin_feed: crate::purse::CoinFeed,
 }
 
 impl World {
@@ -206,6 +208,7 @@ impl World {
             prefs: crate::settings::Prefs::default(),
             pause: crate::settings_ui::PauseMenu::default(),
             xp_feed: XpFeed::default(),
+            coin_feed: crate::purse::CoinFeed::default(),
         };
         world.apply_gear();
         world.combat.fighter.health = world.combat.fighter.max_health;
@@ -595,6 +598,7 @@ impl World {
         self.toggle_map(input);
         self.on_floor_for += dt;
         self.xp_feed.tick(dt);
+        self.coin_feed.tick(dt);
         if let Some((_, left)) = &mut self.notice {
             *left -= dt;
             if *left <= 0.0 {
@@ -818,6 +822,7 @@ impl World {
         hud::draw_vitals(ui, fighter, alarms, weapon);
         hud::draw_belt(ui, &self.character.inventory, self.effects.sight_left());
         hud::draw_experience(ui, &self.character, &self.xp_feed);
+        hud::draw_purse(ui, self.character.currency, &self.coin_feed);
 
         // The map: the minimap top right, or the full map over the middle.
         if self.map_showing() {

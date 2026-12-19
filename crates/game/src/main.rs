@@ -143,6 +143,9 @@ fn run(opts: &Options) -> Result<()> {
     if let Some(xp) = opts.xp {
         world.gain_xp(xp);
     }
+    if let Some(coins) = opts.coins {
+        world.character.currency = coins;
+    }
     if opts.explored {
         world.explore_everything();
     }
@@ -186,6 +189,18 @@ fn run(opts: &Options) -> Result<()> {
             world.draw_scene(&mut scene, 1.0);
             let mut ui = engine::Ui::new(w, h);
             world.draw_ui(&mut ui);
+            // Seam: the town's screens, pictured over the view until the
+            // world keeps them itself.
+            if opts.shop {
+                let layer = world.run.layer();
+                let class = world.character.class;
+                let stock = shop::Stock::for_visit(world.run.seed, layer, class, &mut world.ids);
+                shop_ui::ShopScreen::new().draw(&mut ui, &world.character, &stock);
+            }
+            if opts.trainer {
+                training::refresh(&mut world.character);
+                trainer_ui::TrainerScreen::new().draw(&mut ui, &world.character);
+            }
             let image =
                 offscreen::render_to_image_scene(&gpu, &mut renderer, w, h, &frame, &scene, &ui)?;
             image
