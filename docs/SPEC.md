@@ -258,6 +258,13 @@ keeps.
 - **Who drops what quality.** From worst to best: smashed barrels, crates and
   urns, ordinary enemies, elites, chests, secret chests, sub-bosses, bosses.
   Deeper floors lift every source a little.
+  - A chest holds one item. A secret room holds two chests, and each one
+    holds a piece of gear, sometimes with one or two more items, and leans
+    further towards the better tiers than an ordinary chest.
+  - A first floor pays out about two and a half health potions and a dozen
+    pieces of gear in all, most of it from its chests: about five in
+    ordinary rooms and four in its two secret rooms. Deeper floors hold
+    more secret rooms (four from the ninth floor down), so they pay more.
   - Barrels, crates and urns mostly hold nothing and never more than one
     item; a floor's worth adds about one health potion and one piece of
     mostly common gear.
