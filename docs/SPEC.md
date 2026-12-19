@@ -420,6 +420,23 @@ keeps.
   wall, the beds sit under the footsteps, and none of it takes from the
   simulation's dice. `--sounds` writes the beds once round each and
   `ambience.wav`, most of a minute of the dungeon left to itself.
+- **[Town] sounds like a safe place.** None of the dungeon's noise reaches
+  it: no drone, no dripping, nothing stirring unseen, nothing far off that
+  threatens. Under it lie open night air, a soft wind over the walls, and
+  crickets in the dark; its braziers and wall torches are heard as the
+  dungeon's torches are; and every 10 to 26 seconds something far off that
+  means people live near: a tower bell, an owl, a shutter pulled to. An
+  open portal, in [Town] or the dungeon, hums from where it stands: a slow,
+  beating chord out of no scale, as loud close by as a torch, heard within
+  14 tiles (about a tenth of its close level at 10), duller through a wall.
+  One tears open where a layer's boss falls with a rip and a swell, and
+  stepping through one is a rush that carries over the fade to black and
+  back. Coin changing hands clinks for a few (under 20) and pours for more,
+  and more is never quieter; a lesson learned rings a small bronze bell;
+  the merchant and the trainer greet the player without words, a pedlar's
+  hum and an old soldier's grunt, low in the mix. `--sounds` writes
+  `town.wav`: [Town] left to itself, then a greeting, buying and selling, a
+  lesson, and a walk to the portal and through it.
 - **The player carries no light by default.** The dungeon is lit by its
   wall torches and a faint ambient, nothing else. `--light` on the command
   line gives the player the small warm light they used to carry.
