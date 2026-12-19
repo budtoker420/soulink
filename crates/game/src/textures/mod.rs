@@ -48,9 +48,10 @@ pub use self::{
     town::town,
     townscape::{crown, earth, gate, plaster, shingles, thatch, window_pane},
     world::{
-        ceiling, cobbles, cobbles_2, cobbles_3, flagstone_floor, flagstone_floor_2,
-        flagstone_floor_3, house_stone, rampart_stone, stairs_down, stone_wall, stone_wall_2,
-        stone_wall_3, timber_beam, wooden_door,
+        ceiling, cobbles, cobbles_2, cobbles_3, cobbles_mossy, cobbles_mossy_2, cobbles_mossy_3,
+        cobbles_overgrown, cobbles_overgrown_2, cobbles_overgrown_3, flagstone_floor,
+        flagstone_floor_2, flagstone_floor_3, house_stone, rampart_stone, stairs_down, stone_wall,
+        stone_wall_2, stone_wall_3, timber_beam, wooden_door,
     },
 };
 
@@ -218,8 +219,18 @@ pub mod layer {
     /// A far tree, face on: a ragged crown on a short trunk, cut out
     /// against the sky. Its alpha matters, as [`CLUTTER`]'s does.
     pub const CROWN: u32 = 37;
+    /// The cobbles where few feet go, moss in some of their joints, laid
+    /// stone for stone as [`COBBLES`] and its variants.
+    pub const COBBLES_MOSSY: u32 = 38;
+    pub const COBBLES_MOSSY_2: u32 = 39;
+    pub const COBBLES_MOSSY_3: u32 = 40;
+    /// The cobbles where nobody walks, their joints packed with moss and
+    /// weed, laid stone for stone as [`COBBLES`] and its variants.
+    pub const COBBLES_OVERGROWN: u32 = 41;
+    pub const COBBLES_OVERGROWN_2: u32 = 42;
+    pub const COBBLES_OVERGROWN_3: u32 = 43;
     /// How many layers there are.
-    pub const COUNT: u32 = 38;
+    pub const COUNT: u32 = 44;
 
     /// The wall variants, for picking one per face.
     pub const WALLS: [u32; 3] = [WALL, WALL_2, WALL_3];
@@ -227,6 +238,14 @@ pub mod layer {
     pub const FLOORS: [u32; 3] = [FLOOR, FLOOR_2, FLOOR_3];
     /// The cobble variants, for picking one per tile.
     pub const COBBLE_SET: [u32; 3] = [COBBLES, COBBLES_2, COBBLES_3];
+    /// The cobble variants by how overgrown: bare, mossy, overgrown. A
+    /// variant's three are the same stones, so they may change from one to
+    /// the next anywhere on a tile.
+    pub const COBBLE_TIERS: [[u32; 3]; 3] = [
+        COBBLE_SET,
+        [COBBLES_MOSSY, COBBLES_MOSSY_2, COBBLES_MOSSY_3],
+        [COBBLES_OVERGROWN, COBBLES_OVERGROWN_2, COBBLES_OVERGROWN_3],
+    ];
 
     /// Each layer's name, for `--textures`.
     pub const NAMES: [&str; COUNT as usize] = [
@@ -268,6 +287,12 @@ pub mod layer {
         "gate",
         "window",
         "crown",
+        "cobbles-mossy",
+        "cobbles-mossy-2",
+        "cobbles-mossy-3",
+        "cobbles-overgrown",
+        "cobbles-overgrown-2",
+        "cobbles-overgrown-3",
     ];
 
     /// Layers that are one picture cut into patches rather than a finish
@@ -330,6 +355,12 @@ pub fn all() -> Vec<Image> {
         gate(),
         window_pane(),
         crown(),
+        cobbles_mossy(),
+        cobbles_mossy_2(),
+        cobbles_mossy_3(),
+        cobbles_overgrown(),
+        cobbles_overgrown_2(),
+        cobbles_overgrown_3(),
     ];
     debug_assert_eq!(layers.len(), layer::COUNT as usize);
     layers
@@ -671,6 +702,12 @@ mod tests {
             (layer::GATE, gate),
             (layer::WINDOW, window_pane),
             (layer::CROWN, crown),
+            (layer::COBBLES_MOSSY, cobbles_mossy),
+            (layer::COBBLES_MOSSY_2, cobbles_mossy_2),
+            (layer::COBBLES_MOSSY_3, cobbles_mossy_3),
+            (layer::COBBLES_OVERGROWN, cobbles_overgrown),
+            (layer::COBBLES_OVERGROWN_2, cobbles_overgrown_2),
+            (layer::COBBLES_OVERGROWN_3, cobbles_overgrown_3),
         ]
     }
 
@@ -838,6 +875,12 @@ mod tests {
             layer::COBBLES,
             layer::COBBLES_2,
             layer::COBBLES_3,
+            layer::COBBLES_MOSSY,
+            layer::COBBLES_MOSSY_2,
+            layer::COBBLES_MOSSY_3,
+            layer::COBBLES_OVERGROWN,
+            layer::COBBLES_OVERGROWN_2,
+            layer::COBBLES_OVERGROWN_3,
             layer::HOUSE_STONE,
             layer::RAMPART,
             layer::SHINGLES,

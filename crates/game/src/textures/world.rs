@@ -473,6 +473,10 @@ struct Stonework {
     fleck: f32,
     /// How far damp greens towards moss.
     moss: f32,
+    /// How much of the joints moss and low weed pack, 0 for none and 1 for
+    /// nearly all, creeping a little up the stones' shoulders: on ground
+    /// where nobody walks.
+    weeds: f32,
     /// How much broad soot stains darken.
     soot: f32,
     /// Whether runs of stones along a course and streaks down the face
@@ -523,6 +527,7 @@ const WALL: Stonework = Stonework {
     dark: 0.2,
     fleck: 0.15,
     moss: 0.45,
+    weeds: 0.0,
     soot: 0.0,
     runs: true,
     ochre: 0.15,
@@ -587,6 +592,7 @@ const FLOOR: Stonework = Stonework {
     dark: 0.55,
     fleck: 0.0,
     moss: 0.0,
+    weeds: 0.0,
     soot: 0.0,
     runs: false,
     ochre: 0.0,
@@ -640,6 +646,7 @@ const CEILING: Stonework = Stonework {
     dark: 0.2,
     fleck: 0.1,
     moss: 0.2,
+    weeds: 0.0,
     soot: 0.5,
     runs: false,
     ochre: 0.05,
@@ -790,6 +797,29 @@ fn stonework(p: &'static Stonework, variant: u32) -> Image {
         // Dirt creeps out of the joints onto the stones' edges.
         let creep = (1.0 - smoothstep(0.0, 6.0, c.inner)) * fbm(x, y, 16, 3, k(24));
         col = mix(col, fill, p.dirt * creep);
+
+        // Moss and low weed packed in the joints, in ragged patches that
+        // spread the thicker it grows (the thinner growth is the thicker's
+        // in part, so the two lie side by side), creeping a little and
+        // unevenly up the stones' shoulders and leaving the crowns bare. A
+        // dark dull moss drifting to olive, with paler leaves of weed in it.
+        if p.weeds > 0.0 {
+            let patch = stain(x, y, 6, 40);
+            let at = lerp(0.68, 0.32, p.weeds);
+            let grows = smoothstep(at - 0.07, at + 0.07, patch);
+            // Up a stone as far as it stands low, never onto its crown.
+            let up = lerp(1.0, 2.1, fbm(x, y, 24, 3, k(41)));
+            let shoulder = c.stone * smoothstep(0.6 * up, up, c.h);
+            let tufts = smoothstep(0.35, 0.65, fbm(x, y, 48, 2, k(42)));
+            let overgrown = grows * (1.0 - shoulder) * lerp(1.0, tufts, c.stone);
+            let drift = smoothstep(0.35, 0.75, fbm(x, y, 5, 3, k(43)));
+            let leaf = smoothstep(0.55, 0.85, noise(x, y, 96, k(44)));
+            let moss = scale(
+                dull(mix(MOSS, OLIVE, 0.25 + 0.6 * drift), 0.1),
+                0.36 * (0.85 + 0.5 * leaf),
+            );
+            col = mix(col, moss, 0.92 * overgrown);
+        }
 
         // Slow drifts across many stones: broad light and dark stretches,
         // damp patches a third of a tile across greening where wettest,
@@ -1099,6 +1129,7 @@ const COBBLES: Stonework = Stonework {
     dark: 0.6,
     fleck: 0.06,
     moss: 0.25,
+    weeds: 0.0,
     soot: 0.0,
     runs: false,
     ochre: 0.08,
@@ -1155,6 +1186,7 @@ const HOUSE_STONE: Stonework = Stonework {
     dark: 0.2,
     fleck: 0.12,
     moss: 0.35,
+    weeds: 0.0,
     soot: 0.15,
     runs: true,
     ochre: 0.18,
@@ -1207,6 +1239,7 @@ const RAMPART: Stonework = Stonework {
     dark: 0.22,
     fleck: 0.14,
     moss: 0.4,
+    weeds: 0.0,
     soot: 0.0,
     runs: true,
     ochre: 0.14,
@@ -1240,6 +1273,47 @@ pub fn cobbles_2() -> Image {
 
 pub fn cobbles_3() -> Image {
     stonework(&COBBLES, 2)
+}
+
+/// The same setts where few feet go: moss in some of the joints. Laid
+/// stone for stone as [`COBBLES`], so a tile may change from one to the
+/// other part way across.
+const COBBLES_MOSSY: Stonework = Stonework {
+    weeds: 0.45,
+    ..COBBLES
+};
+
+/// The same setts where nobody walks: the joints packed with moss and weed.
+const COBBLES_OVERGROWN: Stonework = Stonework {
+    weeds: 1.0,
+    ..COBBLES
+};
+
+/// [`cobbles`] and its variants with moss in some of their joints: see
+/// [`COBBLES_MOSSY`].
+pub fn cobbles_mossy() -> Image {
+    stonework(&COBBLES_MOSSY, 0)
+}
+
+pub fn cobbles_mossy_2() -> Image {
+    stonework(&COBBLES_MOSSY, 1)
+}
+
+pub fn cobbles_mossy_3() -> Image {
+    stonework(&COBBLES_MOSSY, 2)
+}
+
+/// [`cobbles`] and its variants overgrown: see [`COBBLES_OVERGROWN`].
+pub fn cobbles_overgrown() -> Image {
+    stonework(&COBBLES_OVERGROWN, 0)
+}
+
+pub fn cobbles_overgrown_2() -> Image {
+    stonework(&COBBLES_OVERGROWN, 1)
+}
+
+pub fn cobbles_overgrown_3() -> Image {
+    stonework(&COBBLES_OVERGROWN, 2)
 }
 
 /// The houses' rubble walls: see [`HOUSE_STONE`].
@@ -1284,7 +1358,20 @@ mod tests {
         let walls = [stone_wall(), stone_wall_2(), stone_wall_3()];
         let floors = [flagstone_floor(), flagstone_floor_2(), flagstone_floor_3()];
         let floors_turned: Vec<Image> = floors.iter().map(turned).collect();
-        for set in [&walls[..], &floors[..], &floors_turned[..]] {
+        // Cobbles of one growth meet each other on every side too.
+        let overgrown = [
+            cobbles_overgrown(),
+            cobbles_overgrown_2(),
+            cobbles_overgrown_3(),
+        ];
+        let overgrown_turned: Vec<Image> = overgrown.iter().map(turned).collect();
+        for set in [
+            &walls[..],
+            &floors[..],
+            &floors_turned[..],
+            &overgrown[..],
+            &overgrown_turned[..],
+        ] {
             for a in set {
                 let harshest = (0..SIZE - 1)
                     .map(|i| step(a, i, a, i + 1))
@@ -1321,6 +1408,57 @@ mod tests {
                 let l = luma(other);
                 assert!((l - first).abs() < 8.0, "variant {l} vs {first}");
             }
+        }
+    }
+
+    #[test]
+    fn moss_greens_the_cobbles_joints_without_brightening_the_ground() {
+        // Mean brightness and how far green stands over red and blue.
+        let measure = |img: &Image| {
+            let n = img.pixels.len() as f32;
+            let (mut luma, mut green) = (0.0, 0.0);
+            for p in &img.pixels {
+                let [r, g, b] = [0, 1, 2].map(|c| f32::from(p[c]));
+                luma += 0.299 * r + 0.587 * g + 0.114 * b;
+                green += g - 0.5 * (r + b);
+            }
+            (luma / n, green / n)
+        };
+        let tiers = [
+            [cobbles(), cobbles_2(), cobbles_3()],
+            [cobbles_mossy(), cobbles_mossy_2(), cobbles_mossy_3()],
+            [
+                cobbles_overgrown(),
+                cobbles_overgrown_2(),
+                cobbles_overgrown_3(),
+            ],
+        ];
+        for v in 0..3 {
+            let (bare, mossy, overgrown) = (&tiers[0][v], &tiers[1][v], &tiers[2][v]);
+            let [b, m, o] = [bare, mossy, overgrown].map(measure);
+            // Dark, dull moss: no brighter than the bare stone, and not
+            // much darker.
+            for (luma, _) in [m, o] {
+                assert!(
+                    luma <= 1.02 * b.0 && luma >= 0.88 * b.0,
+                    "variant {v}: {luma} against bare {}",
+                    b.0
+                );
+            }
+            // Greener the more it grows.
+            assert!(m.1 > b.1 + 0.3 && o.1 > m.1 + 0.3, "{b:?} {m:?} {o:?}");
+            // The thinner growth is the thicker's in part, and the stones
+            // are the same: most pixels are untouched by either.
+            let changed = |img: &Image| {
+                img.pixels
+                    .iter()
+                    .zip(&bare.pixels)
+                    .filter(|(p, q)| p != q)
+                    .count() as f32
+                    / bare.pixels.len() as f32
+            };
+            let (cm, co) = (changed(mossy), changed(overgrown));
+            assert!(cm < co && co < 0.75, "changed {cm} and {co}");
         }
     }
 

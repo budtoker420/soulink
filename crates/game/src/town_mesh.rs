@@ -1619,9 +1619,10 @@ fn build_front_details(mesh: &mut MeshData, h: &House, f: &Frame, stone: &Paint,
 // ---------------------------------------------------------------------------
 // The ground.
 
-/// How much darker the ground is at `p` for the walls near it: dirt and
-/// shadow gather along their feet and in the corners.
-fn ground_shade(plan: &TownPlan, p: Vec2) -> f32 {
+/// How far `p` on the ground is from the walls near it, across X and
+/// across Z (a wall round a corner counting a little further), looking
+/// two tiles out; `f32::MAX` where there is none that near.
+fn wall_reach(plan: &TownPlan, p: Vec2) -> (f32, f32) {
     let (tx, tz) = (p.x.floor() as i32 - 2, p.y.floor() as i32 - 2);
     let (mut dx, mut dz) = (f32::MAX, f32::MAX);
     for z in tz..tz + 5 {
@@ -1644,10 +1645,90 @@ fn ground_shade(plan: &TownPlan, p: Vec2) -> f32 {
             }
         }
     }
+    (dx, dz)
+}
+
+/// How much darker the ground is at `p` for the walls near it: dirt and
+/// shadow gather along their feet and in the corners.
+fn ground_shade(plan: &TownPlan, p: Vec2) -> f32 {
+    let (dx, dz) = wall_reach(plan, p);
     let foot = |d: f32| 0.6 + 0.4 * smoothstep(0.0, 0.55, d);
     let broad =
         0.62 * ground_noise(p.x, p.y, 4.3, 0x6a1) + 0.38 * ground_noise(p.x, p.y, 1.7, 0x6a2);
     foot(dx) * foot(dz) * (0.8 + 0.34 * broad)
+}
+
+/// The ways worn across the square, from the gate past the portal to the
+/// well, and from the well to the lane, the stall and the trainer: their
+/// ends on the ground.
+fn ways(plan: &TownPlan) -> Vec<(Vec2, Vec2)> {
+    let mid = |(x, z): (u32, u32)| Vec2::new(x as f32 + 0.5, z as f32 + 0.5);
+    let (gx, gz) = gate_at(plan);
+    let gate = Vec2::new(gx, gz);
+    let portal = mid(plan.one(Mark::Portal));
+    let arrival = mid(plan.one(Mark::Arrival));
+    let well = mid(plan.one(Mark::Well));
+    // The ways to the well stop short of it: what grows round its foot
+    // is trodden only where people stand to draw.
+    let to_well = |from: Vec2| well + (from - well).normalize_or_zero() * 2.0;
+    // Customers stand on the square's side of the stall, pupils on the
+    // trainer's.
+    let stall = mid(plan.one(Mark::Stall)) + Vec2::X;
+    let trainer = mid(plan.one(Mark::Trainer)) - Vec2::X;
+    let lane = lane(plan).map_or(well + Vec2::Y * 5.0, |r| {
+        Vec2::new(r.x as f32 + r.w as f32 * 0.5, r.y as f32)
+    });
+    let mut ways = vec![
+        (gate, portal),
+        (portal, arrival),
+        (arrival, to_well(arrival)),
+    ];
+    for end in [lane, stall, trainer] {
+        ways.push((to_well(end), end));
+    }
+    ways
+}
+
+/// How far `p` is from the nearest of `ways`.
+fn off_way(ways: &[(Vec2, Vec2)], p: Vec2) -> f32 {
+    ways.iter()
+        .map(|&(a, b)| {
+            let ab = b - a;
+            let t = ((p - a).dot(ab) / ab.length_squared().max(1e-6)).clamp(0.0, 1.0);
+            p.distance(a + ab * t)
+        })
+        .fold(f32::MAX, f32::min)
+}
+
+/// How much moss and weed grows in the cobbles' joints at `p`, 0 to 1:
+/// thick at the foot of the walls and thickest in the corners, round the
+/// well's ring, and none on the ways people tread.
+fn moss(plan: &TownPlan, ways: &[(Vec2, Vec2)], p: Vec2) -> f32 {
+    let (dx, dz) = wall_reach(plan, p);
+    let near = |d: f32| 1.0 - smoothstep(0.25, 1.7, d);
+    let walls = 1.0 - (1.0 - near(dx)) * (1.0 - near(dz));
+    let (wx, wz) = plan.one(Mark::Well);
+    let well = Vec2::new(wx as f32 + 0.5, wz as f32 + 0.5);
+    let ring = 1.0 - smoothstep(1.3, 2.4, p.distance(well));
+    let trodden = 1.0 - smoothstep(0.45, 1.1, off_way(ways, p));
+    // Lusher in some stretches than others.
+    let lush = 0.8 + 0.4 * ground_noise(p.x, p.y, 2.3, 0x3a5);
+    (walls.max(ring) * (1.0 - trodden) * lush).min(1.0)
+}
+
+/// Which growth of cobbles to lay at `p`, 0 bare, 1 mossy, 2 overgrown:
+/// by [`moss`], dithered by a roll on `(a, b)` (a number for the piece of
+/// ground laid there) so the edges between them are ragged.
+fn moss_tier(plan: &TownPlan, ways: &[(Vec2, Vec2)], p: Vec2, (a, b): (i32, i32)) -> usize {
+    let roll = (hash(a, b, 0x3055) & 0xffff) as f32 / 65535.0;
+    let score = moss(plan, ways, p) + 0.5 * (roll - 0.5);
+    if score > 0.62 {
+        2
+    } else if score > 0.3 {
+        1
+    } else {
+        0
+    }
 }
 
 /// The room the lane is: the one the cart stands in.
@@ -1662,6 +1743,7 @@ fn lane(plan: &TownPlan) -> Option<dungeon::Room> {
 
 /// The open ground: cobbles, a ring of big setts round the well, a gutter
 /// down the south of the square and the lane, packed earth in the lane.
+/// Moss packs the cobbles' joints where nobody walks (see [`moss`]).
 fn build_ground(mesh: &mut MeshData, plan: &TownPlan) {
     let floor = &plan.floor;
     let (wx, wz) = plan.one(Mark::Well);
@@ -1672,8 +1754,14 @@ fn build_ground(mesh: &mut MeshData, plan: &TownPlan) {
     let gutter_x = wx;
     let gutter_from = wz + 2;
     let in_gutter = |x: i32, z: i32| x == gutter_x && z >= gutter_from;
-    let cobbles = |x: i32, z: i32| {
-        layer::COBBLE_SET[(hash(x, z, 0xc0) >> 8) as usize % layer::COBBLE_SET.len()]
+    // Each tile one variant of the setts, and each piece of it (a third of
+    // a tile or so) that variant bare, mossy or overgrown: the three are
+    // the same stones, so the moss comes and goes across a tile.
+    let variant = |x: i32, z: i32| (hash(x, z, 0xc0) >> 8) as usize % layer::COBBLE_SET.len();
+    let ways = ways(plan);
+    let grown = |v: usize, p: Vec3, id: (i32, i32)| {
+        let tier = moss_tier(plan, &ways, Vec2::new(p.x, p.z), id);
+        Paint::new(layer::COBBLE_TIERS[tier][v], 1.0, Vec3::ONE)
     };
     let shade = |p: Vec3| ground_shade(plan, Vec2::new(p.x, p.z));
     const CUTS: [f32; 4] = [0.0, 0.3, 0.7, 1.0];
@@ -1683,11 +1771,6 @@ fn build_ground(mesh: &mut MeshData, plan: &TownPlan) {
                 continue;
             }
             let earth = in_lane(x, z);
-            let paint = if earth {
-                Paint::new(layer::EARTH, 1.0, Vec3::new(0.82, 0.8, 0.78))
-            } else {
-                Paint::new(cobbles(x, z), 1.0, Vec3::ONE)
-            };
             let (fx, fz) = (x as f32, z as f32);
             let gutter = in_gutter(x, z);
             let xs: Vec<f32> = if gutter {
@@ -1696,16 +1779,19 @@ fn build_ground(mesh: &mut MeshData, plan: &TownPlan) {
             } else {
                 CUTS.to_vec()
             };
-            for c in xs.windows(2) {
-                for r in CUTS.windows(2) {
+            for (i, c) in xs.windows(2).enumerate() {
+                for (j, r) in CUTS.windows(2).enumerate() {
                     let sunk = gutter && (c[0] - (0.5 - GUTTER.0)).abs() < 1e-5;
                     let y = if sunk { -GUTTER.1 } else { 0.0 };
+                    let at = |a: f32, b: f32| Vec3::new(fx + a, y, fz + b);
                     let paint = if sunk {
                         Paint::new(layer::RAMPART, ASHLAR, Vec3::new(0.5, 0.52, 0.55))
+                    } else if earth {
+                        Paint::new(layer::EARTH, 1.0, Vec3::new(0.82, 0.8, 0.78))
                     } else {
-                        paint
+                        let middle = at(0.5 * (c[0] + c[1]), 0.5 * (r[0] + r[1]));
+                        grown(variant(x, z), middle, (x * 8 + i as i32, z * 8 + j as i32))
                     };
-                    let at = |a: f32, b: f32| Vec3::new(fx + a, y, fz + b);
                     face(
                         mesh,
                         &[
@@ -1761,15 +1847,25 @@ fn build_ground(mesh: &mut MeshData, plan: &TownPlan) {
             }
         }
     }
-    build_well_ground(mesh, (wx, wz), cobbles(wx, wz), &shade);
+    let v = variant(wx, wz);
+    build_well_ground(
+        mesh,
+        (wx, wz),
+        layer::COBBLE_SET[v],
+        &|p: Vec3, i: usize| grown(v, p, (wx * 8, wz * 8 + 100 + i as i32)),
+        &shade,
+    );
 }
 
-/// The three tiles each way about the well: cobbles under it, a ring of big
-/// setts round it, and cobbles out to the square's edge of the patch.
+/// The three tiles each way about the well: cobbles under it (`under`), a
+/// ring of big setts round it, and cobbles out to the square's edge of the
+/// patch, painted piece by piece by `round` (given the middle of the piece
+/// and its number).
 fn build_well_ground(
     mesh: &mut MeshData,
     (wx, wz): (i32, i32),
-    variant: u32,
+    under: u32,
+    round: &dyn Fn(Vec3, usize) -> Paint,
     shade: &dyn Fn(Vec3) -> f32,
 ) {
     const STEPS: usize = 24;
@@ -1778,7 +1874,7 @@ fn build_well_ground(
         let a = TAU * i as f32 / STEPS as f32;
         Vec3::new(a.cos(), 0.0, a.sin())
     };
-    let cobbles = Paint::new(variant, 1.0, Vec3::ONE);
+    let cobbles = Paint::new(under, 1.0, Vec3::ONE);
     let setts = Paint::new(layer::RAMPART, ASHLAR, Vec3::new(0.78, 0.76, 0.72));
     let (r0, r1) = WELL_RING;
     for i in 0..STEPS {
@@ -1815,15 +1911,12 @@ fn build_well_ground(
                     }
             },
         );
-        // Out to the edge of the patch, three tiles square.
+        // Out to the edge of the patch, three tiles square, mossy where
+        // nobody stands to draw.
         let to_edge = |d: Vec3| d * (1.5 / d.x.abs().max(d.z.abs()));
-        face(
-            mesh,
-            &[c + a * r1, c + b * r1, c + to_edge(b), c + to_edge(a)],
-            Vec3::Y,
-            &cobbles,
-            shade,
-        );
+        let piece = [c + a * r1, c + b * r1, c + to_edge(b), c + to_edge(a)];
+        let middle = piece.iter().copied().sum::<Vec3>() * 0.25;
+        face(mesh, &piece, Vec3::Y, &round(middle, i), shade);
     }
 }
 
@@ -3406,6 +3499,57 @@ mod tests {
             assert!(w.pos.y - w.size.y * 0.5 >= SILL_LEAST);
             assert!(w.size.x > 0.2 && w.size.y > 0.25);
         }
+    }
+
+    #[test]
+    fn moss_grows_where_nobody_walks_and_the_trodden_ways_are_bare() {
+        // Tally the cobbled ground, by area, by how overgrown it is and
+        // where it lies: at the foot of a wall, round the well's ring, on a
+        // way people tread, or out in the open away from all of them.
+        let plan = town();
+        let mesh = build(&plan);
+        let ways = ways(&plan);
+        let (wx, wz) = plan.one(Mark::Well);
+        let well = Vec2::new(wx as f32 + 0.5, wz as f32 + 0.5);
+        let tier_of = |l: u32| (0..3).find(|&t| layer::COBBLE_TIERS[t].contains(&l));
+        // [foot of a wall, round the well, on a way, open] by tier.
+        let mut area = [[0.0f32; 3]; 4];
+        let mut total = [0.0f32; 3];
+        for [a, b, c] in triangles(&mesh) {
+            let Some(tier) = tier_of(a.layer) else {
+                continue;
+            };
+            let ps = [a, b, c].map(|v| Vec3::from(v.position));
+            let mid = (ps[0] + ps[1] + ps[2]) / 3.0;
+            let p = Vec2::new(mid.x, mid.z);
+            let size = (ps[1] - ps[0]).cross(ps[2] - ps[0]).length() * 0.5;
+            total[tier] += size;
+            let place = if off_way(&ways, p) < 0.4 {
+                2
+            } else if off_way(&ways, p) < 1.2 {
+                continue;
+            } else if to_built(&plan, p) < 0.5 {
+                0
+            } else if (1.0..1.5).contains(&p.distance(well)) {
+                1
+            } else if to_built(&plan, p) > 2.5 && p.distance(well) > 2.6 {
+                3
+            } else {
+                continue;
+            };
+            area[place][tier] += size;
+        }
+        let share = |place: usize, tiers: &[usize]| {
+            tiers.iter().map(|&t| area[place][t]).sum::<f32>() / area[place].iter().sum::<f32>()
+        };
+        assert!(share(0, &[1, 2]) > 0.85, "foot of the walls {:?}", area[0]);
+        assert!(share(0, &[2]) > 0.6, "foot of the walls {:?}", area[0]);
+        assert!(share(1, &[1, 2]) > 0.75, "round the well {:?}", area[1]);
+        assert!(share(2, &[0]) == 1.0, "on the ways {:?}", area[2]);
+        assert!(share(3, &[0]) > 0.95, "in the open {:?}", area[3]);
+        // All three are laid, and most of the square is bare.
+        assert!(total.iter().all(|&a| a > 5.0), "{total:?}");
+        assert!(total[0] > total[1] + total[2], "{total:?}");
     }
 
     #[test]
