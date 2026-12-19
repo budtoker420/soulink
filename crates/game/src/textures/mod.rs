@@ -25,19 +25,23 @@ use std::f32::consts::TAU;
 use engine::Image;
 
 pub mod brute;
+pub mod clutter;
 pub mod gear;
 pub mod ghoul;
 pub mod lord;
 mod materials;
+pub mod props;
 pub mod skeleton;
 mod world;
 
 pub use self::{
     brute::brute_skin,
+    clutter::clutter,
     gear::gear,
     ghoul::ghoul_skin,
     lord::lord_skin,
     materials::{bone, cloth, flesh, iron, leather, plain, steel, wood},
+    props::props,
     skeleton::skeleton_skin,
     world::{
         ceiling, flagstone_floor, flagstone_floor_2, flagstone_floor_3, stairs_down, stone_wall,
@@ -171,8 +175,17 @@ pub mod layer {
     /// Rough-hewn timber with the grain running down the picture: door
     /// frames' posts and lintels.
     pub const BEAM: u32 = 22;
+    /// Painted detail for the woodwork that stands about the dungeon
+    /// (barrel, crate, table, chair, bookshelf), cut into patches.
+    #[allow(dead_code)]
+    pub const PROPS: u32 = 23;
+    /// Painted detail for what gathers in the dungeon (cobwebs, dust,
+    /// rubble, the urn), cut into patches. The one layer that is not
+    /// opaque everywhere: where its alpha is low, nothing is drawn.
+    #[allow(dead_code)]
+    pub const CLUTTER: u32 = 24;
     /// How many layers there are.
-    pub const COUNT: u32 = 23;
+    pub const COUNT: u32 = 25;
 
     /// The wall variants, for picking one per face.
     pub const WALLS: [u32; 3] = [WALL, WALL_2, WALL_3];
@@ -204,18 +217,22 @@ pub mod layer {
         "floor-2",
         "floor-3",
         "beam",
+        "props",
+        "clutter",
     ];
 
     /// Layers that are one picture cut into patches rather than a finish
     /// that repeats, and so need not tile.
     #[allow(dead_code)]
-    pub const PATCHED: [u32; 6] = [
+    pub const PATCHED: [u32; 8] = [
         STAIRS,
         SKIN_SKELETON,
         SKIN_GHOUL,
         SKIN_BRUTE,
         SKIN_LORD,
         GEAR,
+        PROPS,
+        CLUTTER,
     ];
 }
 
@@ -245,6 +262,8 @@ pub fn all() -> Vec<Image> {
         flagstone_floor_2(),
         flagstone_floor_3(),
         timber_beam(),
+        props(),
+        clutter(),
     ];
     debug_assert_eq!(layers.len(), layer::COUNT as usize);
     layers
@@ -571,6 +590,8 @@ mod tests {
             (layer::FLOOR_2, flagstone_floor_2),
             (layer::FLOOR_3, flagstone_floor_3),
             (layer::BEAM, timber_beam),
+            (layer::PROPS, props),
+            (layer::CLUTTER, clutter),
         ]
     }
 

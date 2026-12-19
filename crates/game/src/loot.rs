@@ -48,6 +48,10 @@ pub enum Source {
     Enemy { kind: EnemyKind, elite: bool },
     /// A chest. `secret` chests stand in secret rooms and pay out best.
     Chest { secret: bool },
+    /// A barrel, a crate or an urn, smashed open. There are many on a
+    /// floor, so each holds little.
+    #[allow(dead_code)]
+    Breakable,
 }
 
 /// Rolls what `source` yields on a floor at `depth` (1 is the first floor),
@@ -119,6 +123,8 @@ fn drop_count(source: Source, thinning: f32, rng: &mut Rng) -> usize {
         // secret one sometimes more.
         Source::Chest { secret: false } => (1, 0.0, &[]),
         Source::Chest { secret: true } => (1, 0.35, &[0.1]),
+        // A stand-in until its odds are set: nothing.
+        Source::Breakable => (0, 0.0, &[]),
     };
     let mut n = sure;
     for p in std::iter::once(first).chain(more.iter().copied()) {
@@ -136,6 +142,7 @@ fn promises_gear(source: Source) -> bool {
     match source {
         Source::Enemy { kind, .. } => kind.is_boss_tier(),
         Source::Chest { secret } => secret,
+        Source::Breakable => false,
     }
 }
 
@@ -153,6 +160,7 @@ fn luck(source: Source) -> f32 {
         }
         Source::Chest { secret: false } => 1.9,
         Source::Chest { secret: true } => 3.2,
+        Source::Breakable => 1.0,
     }
 }
 
@@ -190,6 +198,7 @@ impl Odds {
             Source::Enemy { .. } => (28.0, 4.0, 20.0, 3.0),
             Source::Chest { secret: false } => (18.0, 5.0, 14.0, 3.0),
             Source::Chest { secret: true } => (12.0, 8.0, 8.0, 2.0),
+            Source::Breakable => (28.0, 4.0, 20.0, 3.0),
         };
         let mana = if class == Class::Mage {
             mage_mana
@@ -784,6 +793,7 @@ mod tests {
         match source {
             Source::Chest { .. } => true,
             Source::Enemy { kind, .. } => kind.is_boss_tier(),
+            Source::Breakable => false,
         }
     }
 

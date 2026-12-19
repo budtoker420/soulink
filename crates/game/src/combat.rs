@@ -4,7 +4,9 @@
 use dungeon::{Floor, SpawnKind};
 use engine::glam::Vec2;
 
-use crate::{collision, grid::TileGrid, interact, items::WeaponKind, player, rng::Rng};
+use crate::{
+    collision, decor::PropKind, grid::TileGrid, interact, items::WeaponKind, player, rng::Rng,
+};
 
 /// The player's health at the start of a run.
 pub const PLAYER_MAX_HEALTH: f32 = 100.0;
@@ -1626,6 +1628,20 @@ pub enum Event {
     },
     /// Tried to cast without the mana for it.
     OutOfMana,
+    /// A prop at `pos` took a blow and still stands. Comes before the
+    /// [`Event::SwingHit`], [`Event::ShotHit`] or [`Event::ShotSpent`] that
+    /// dealt it.
+    PropStruck {
+        kind: PropKind,
+        pos: Vec2,
+    },
+    /// A prop at `pos` was smashed. Comes where [`Event::PropStruck`]
+    /// would. What it held, if anything, is rolled from `loot_seed`.
+    PropBroken {
+        kind: PropKind,
+        pos: Vec2,
+        loot_seed: u64,
+    },
 }
 
 /// Walking distance to the player from every tile, for enemies that cannot

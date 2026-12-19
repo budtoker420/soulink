@@ -8,6 +8,7 @@ mod anim;
 mod cli;
 mod collision;
 mod combat;
+mod decor;
 mod derived;
 mod explored;
 mod floor_mesh;

@@ -481,6 +481,11 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
             Event::Parried => out.push(Cue::new(SoundId::Parry)),
             Event::GuardBroken => out.push(Cue::new(SoundId::GuardBreak)),
             Event::OutOfStamina => out.push(Cue::new(SoundId::Deny).gain(0.6).rate(0.85)),
+            // Stand-ins until smashed wood and clay have sounds of their own.
+            Event::PropStruck { pos, .. } => {
+                out.push(Cue::new(SoundId::Thump).at(pos).gain(0.6).rate(1.2));
+            }
+            Event::PropBroken { pos, .. } => out.push(Cue::new(SoundId::Thump).at(pos)),
         }
     }
     // Anything struck with nothing after it to say how: a plain blow.

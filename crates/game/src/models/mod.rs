@@ -24,6 +24,8 @@ use engine::{
 use crate::textures::{Rect, layer};
 
 mod brute;
+mod clutter;
+mod furniture;
 mod ghoul;
 mod kit;
 mod loot;
@@ -35,7 +37,10 @@ mod tests;
 mod weapons;
 
 pub use self::props::{CHEST_HINGE, SCONCE_FLAME_BASE};
-use self::{brute::*, ghoul::*, kit::*, loot::*, lord::*, props::*, skeleton::*, weapons::*};
+use self::{
+    brute::*, clutter::*, furniture::*, ghoul::*, kit::*, loot::*, lord::*, props::*, skeleton::*,
+    weapons::*,
+};
 
 /// Everything that has a model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -115,10 +120,44 @@ pub enum Model {
     /// colour: a thin four-pointed star centred on the origin, fading
     /// towards its points.
     Glint,
+    /// A banded wooden barrel standing on end. Breaks (see
+    /// [`crate::decor`]); stands on y = 0 about the origin, like every
+    /// piece of furniture here.
+    Barrel,
+    /// A nailed wooden crate.
+    Crate,
+    /// A tall clay urn.
+    Urn,
+    /// An old, rotten table.
+    Table,
+    /// An old, rotten chair, its back to +Z.
+    Chair,
+    /// An old bookshelf, half its shelves fallen in: its back on the wall
+    /// plane z = 0, standing out along -Z.
+    Shelf,
+    /// What is left of smashed woodwork: a low heap of broken boards and a
+    /// hoop, lying about the origin.
+    Planks,
+    /// What is left of a smashed urn: a scatter of clay shards.
+    Shards,
+    /// A cobweb across the top corner of a room: the walls are the planes
+    /// z = 0 and x = 0, the room is the quarter where x > 0 and z < 0, and
+    /// the ceiling is at y = 1.5.
+    CobwebCorner,
+    /// A cobweb hanging where a wall meets the ceiling: the wall is the
+    /// plane z = 0, the room is at z < 0, the ceiling at y = 1.5.
+    CobwebSpan,
+    /// A heap of fallen stones and grit on the floor, about the origin.
+    Rubble,
+    /// Old bones in a heap on the floor, a skull among them.
+    Bones,
+    /// A drift of dust and dirt against the foot of a wall: the wall is the
+    /// plane z = 0, the drift thins out along -Z.
+    Dust,
 }
 
 impl Model {
-    pub const ALL: [Model; 34] = [
+    pub const ALL: [Model; 47] = [
         Model::Skeleton,
         Model::Ghoul,
         Model::Brute,
@@ -153,6 +192,19 @@ impl Model {
         Model::ManaPotion,
         Model::SightElixir,
         Model::Glint,
+        Model::Barrel,
+        Model::Crate,
+        Model::Urn,
+        Model::Table,
+        Model::Chair,
+        Model::Shelf,
+        Model::Planks,
+        Model::Shards,
+        Model::CobwebCorner,
+        Model::CobwebSpan,
+        Model::Rubble,
+        Model::Bones,
+        Model::Dust,
     ];
 
     /// Things that lie on the floor as loot, each built resting on y = 0
@@ -210,11 +262,25 @@ impl Model {
             Model::ManaPotion => "mana-potion",
             Model::SightElixir => "sight-elixir",
             Model::Glint => "glint",
+            Model::Barrel => "barrel",
+            Model::Crate => "crate",
+            Model::Urn => "urn",
+            Model::Table => "table",
+            Model::Chair => "chair",
+            Model::Shelf => "shelf",
+            Model::Planks => "planks",
+            Model::Shards => "shards",
+            Model::CobwebCorner => "cobweb-corner",
+            Model::CobwebSpan => "cobweb-span",
+            Model::Rubble => "rubble",
+            Model::Bones => "bones",
+            Model::Dust => "dust",
         }
     }
 
     /// Seen up close in the player's hands, flying past or at the player's
-    /// feet: built with finer texture pixels.
+    /// feet: built with finer texture pixels. Furniture and clutter are
+    /// seen across a room, like the chest.
     fn close_up(self) -> bool {
         !matches!(
             self,
@@ -224,6 +290,19 @@ impl Model {
                 | Model::Lord
                 | Model::Chest
                 | Model::ChestLid
+                | Model::Barrel
+                | Model::Crate
+                | Model::Urn
+                | Model::Table
+                | Model::Chair
+                | Model::Shelf
+                | Model::Planks
+                | Model::Shards
+                | Model::CobwebCorner
+                | Model::CobwebSpan
+                | Model::Rubble
+                | Model::Bones
+                | Model::Dust
         )
     }
 
@@ -383,6 +462,19 @@ pub fn build(model: Model) -> MeshData {
         Model::ManaPotion => flask(&mut art, MANA_DRAUGHT),
         Model::SightElixir => vial(&mut art),
         Model::Glint => glint(&mut art),
+        Model::Barrel => barrel(&mut art),
+        Model::Crate => crate_box(&mut art),
+        Model::Urn => urn(&mut art),
+        Model::Table => table(&mut art),
+        Model::Chair => chair(&mut art),
+        Model::Shelf => shelf(&mut art),
+        Model::Planks => planks(&mut art),
+        Model::Shards => shards(&mut art),
+        Model::CobwebCorner => cobweb_corner(&mut art),
+        Model::CobwebSpan => cobweb_span(&mut art),
+        Model::Rubble => rubble(&mut art),
+        Model::Bones => bones(&mut art),
+        Model::Dust => dust(&mut art),
     }
     art.mesh
 }
