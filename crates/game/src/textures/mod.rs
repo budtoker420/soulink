@@ -33,6 +33,7 @@ mod materials;
 pub mod props;
 pub mod skeleton;
 pub mod town;
+pub mod townscape;
 mod world;
 
 pub use self::{
@@ -45,9 +46,11 @@ pub use self::{
     props::props,
     skeleton::skeleton_skin,
     town::town,
+    townscape::{earth, gate, plaster, shingles, thatch, window_pane},
     world::{
-        ceiling, flagstone_floor, flagstone_floor_2, flagstone_floor_3, stairs_down, stone_wall,
-        stone_wall_2, stone_wall_3, timber_beam, wooden_door,
+        ceiling, cobbles, cobbles_2, cobbles_3, flagstone_floor, flagstone_floor_2,
+        flagstone_floor_3, house_stone, rampart_stone, stairs_down, stone_wall, stone_wall_2,
+        stone_wall_3, timber_beam, wooden_door,
     },
 };
 
@@ -190,13 +193,37 @@ pub mod layer {
     /// and clothes, the stall's awning, the dummy's sacking, the portal's
     /// runes and light), cut into patches.
     pub const TOWN: u32 = 25;
+    /// The square's cobbles: small rounded setts in rough rows. The
+    /// variants fit beside each other on every side.
+    pub const COBBLES: u32 = 26;
+    pub const COBBLES_2: u32 = 27;
+    pub const COBBLES_3: u32 = 28;
+    /// Packed earth: the lane.
+    pub const EARTH: u32 = 29;
+    /// Limewashed daub between a house's timbers, near bone for tinting.
+    pub const PLASTER: u32 = 30;
+    /// The houses' rubble walls, in lime mortar.
+    pub const HOUSE_STONE: u32 = 31;
+    /// The town's wall: dressed blocks in even courses.
+    pub const RAMPART: u32 = 32;
+    /// Wooden shingles, the slope running down the picture.
+    pub const SHINGLES: u32 = 33;
+    /// Old thatch, combed down the picture.
+    pub const THATCH: u32 = 34;
+    /// One leaf of the great gate, face on (see
+    /// [`super::townscape::GATE_ASPECT`]).
+    pub const GATE: u32 = 35;
+    /// A window's leaded panes, face on.
+    pub const WINDOW: u32 = 36;
     /// How many layers there are.
-    pub const COUNT: u32 = 26;
+    pub const COUNT: u32 = 37;
 
     /// The wall variants, for picking one per face.
     pub const WALLS: [u32; 3] = [WALL, WALL_2, WALL_3];
     /// The floor variants, for picking one per tile.
     pub const FLOORS: [u32; 3] = [FLOOR, FLOOR_2, FLOOR_3];
+    /// The cobble variants, for picking one per tile.
+    pub const COBBLE_SET: [u32; 3] = [COBBLES, COBBLES_2, COBBLES_3];
 
     /// Each layer's name, for `--textures`.
     pub const NAMES: [&str; COUNT as usize] = [
@@ -226,12 +253,23 @@ pub mod layer {
         "props",
         "clutter",
         "town",
+        "cobbles",
+        "cobbles-2",
+        "cobbles-3",
+        "earth",
+        "plaster",
+        "house-stone",
+        "rampart",
+        "shingles",
+        "thatch",
+        "gate",
+        "window",
     ];
 
     /// Layers that are one picture cut into patches rather than a finish
     /// that repeats, and so need not tile.
     #[allow(dead_code)]
-    pub const PATCHED: [u32; 9] = [
+    pub const PATCHED: [u32; 11] = [
         STAIRS,
         SKIN_SKELETON,
         SKIN_GHOUL,
@@ -241,6 +279,8 @@ pub mod layer {
         PROPS,
         CLUTTER,
         TOWN,
+        GATE,
+        WINDOW,
     ];
 }
 
@@ -273,6 +313,17 @@ pub fn all() -> Vec<Image> {
         props(),
         clutter(),
         town(),
+        cobbles(),
+        cobbles_2(),
+        cobbles_3(),
+        earth(),
+        plaster(),
+        house_stone(),
+        rampart_stone(),
+        shingles(),
+        thatch(),
+        gate(),
+        window_pane(),
     ];
     debug_assert_eq!(layers.len(), layer::COUNT as usize);
     layers
@@ -602,6 +653,17 @@ mod tests {
             (layer::PROPS, props),
             (layer::CLUTTER, clutter),
             (layer::TOWN, town),
+            (layer::COBBLES, cobbles),
+            (layer::COBBLES_2, cobbles_2),
+            (layer::COBBLES_3, cobbles_3),
+            (layer::EARTH, earth),
+            (layer::PLASTER, plaster),
+            (layer::HOUSE_STONE, house_stone),
+            (layer::RAMPART, rampart_stone),
+            (layer::SHINGLES, shingles),
+            (layer::THATCH, thatch),
+            (layer::GATE, gate),
+            (layer::WINDOW, window_pane),
         ]
     }
 
@@ -766,6 +828,12 @@ mod tests {
             layer::FLOOR_3,
             layer::DOOR,
             layer::WOOD,
+            layer::COBBLES,
+            layer::COBBLES_2,
+            layer::COBBLES_3,
+            layer::HOUSE_STONE,
+            layer::RAMPART,
+            layer::SHINGLES,
         ];
         let n = SIZE;
         // Mean difference between column (or row) `a` and `b`.

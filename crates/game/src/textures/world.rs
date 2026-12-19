@@ -17,16 +17,16 @@ use super::*;
 
 /// The painted light, in texture space (x right, y down, z out of the
 /// surface): from the upper left and in front. Unit length.
-const LIGHT: [f32; 3] = [-0.42, -0.56, 0.714];
+pub(super) const LIGHT: [f32; 3] = [-0.42, -0.56, 0.714];
 
 /// Step for the height field's slope: one pixel.
-const D: f32 = UNIT;
+pub(super) const D: f32 = UNIT;
 
 /// How the painted light falls on a height field (heights in texture
 /// units): `h` here, `hx` one pixel right and `hy` one pixel down. 1 on flat
 /// ground, up to about 1.4 on a slope turned to the light, and `dark` on one
 /// turned away.
-fn lit(h: f32, hx: f32, hy: f32, dark: f32) -> f32 {
+pub(super) fn lit(h: f32, hx: f32, hy: f32, dark: f32) -> f32 {
     let (gx, gy) = ((hx - h) / D, (hy - h) / D);
     let ndl = (-gx * LIGHT[0] - gy * LIGHT[1] + LIGHT[2]) / (gx * gx + gy * gy + 1.0).sqrt();
     dark + (1.0 - dark) * ndl.max(0.0) / LIGHT[2]
@@ -34,7 +34,7 @@ fn lit(h: f32, hx: f32, hy: f32, dark: f32) -> f32 {
 
 /// Fine grit about 0 (within about ±0.5): pores and grains one to four
 /// pixels across, the octaves that smooth noise leaves out.
-fn grit(x: f32, y: f32, seed: u32) -> f32 {
+pub(super) fn grit(x: f32, y: f32, seed: u32) -> f32 {
     0.5 * (noise(x, y, 256, seed) - 0.5)
         + 0.35 * (noise(x, y, 128, seed.wrapping_add(1)) - 0.5)
         + 0.25 * (noise(x, y, 64, seed.wrapping_add(2)) - 0.5)
@@ -42,16 +42,16 @@ fn grit(x: f32, y: f32, seed: u32) -> f32 {
 
 /// Tiling cellular noise: `n` by `n` cells across the texture with one
 /// jittered point in each. Distances are in texture units.
-struct Worley {
+pub(super) struct Worley {
     /// Distance to the nearest point.
-    f1: f32,
+    pub(super) f1: f32,
     /// Distance to the second nearest.
-    f2: f32,
+    pub(super) f2: f32,
     /// A number for the nearest point.
-    id: u32,
+    pub(super) id: u32,
 }
 
-fn worley(x: f32, y: f32, n: u32, seed: u32) -> Worley {
+pub(super) fn worley(x: f32, y: f32, n: u32, seed: u32) -> Worley {
     let c = S / n as f32;
     let (gx, gy) = (x / c, y / c);
     let (ix, iy) = (gx.floor() as i32, gy.floor() as i32);
@@ -83,7 +83,7 @@ fn worley(x: f32, y: f32, n: u32, seed: u32) -> Worley {
 /// A thin wandering line where fractal noise with `f` cells crosses its
 /// middle: 1 on the line, falling to 0 about `width` units either side.
 /// Everywhere there is some such line, so gate it with something else.
-fn vein(x: f32, y: f32, f: u32, seed: u32, width: f32) -> f32 {
+pub(super) fn vein(x: f32, y: f32, f: u32, seed: u32, width: f32) -> f32 {
     let n = |x: f32, y: f32| fbm(x, y, f, 3, seed) - 0.5;
     let v = n(x, y);
     let slope = ((n(x + 0.5, y) - v).hypot(n(x, y + 0.5) - v) / 0.5).max(1e-4);
@@ -92,7 +92,7 @@ fn vein(x: f32, y: f32, f: u32, seed: u32, width: f32) -> f32 {
 
 /// A rounded arris: 0 at the edge of a stone or plank, rising steeply and
 /// levelling off to 1 at `bevel` units in.
-fn arris(inner: f32, bevel: f32) -> f32 {
+pub(super) fn arris(inner: f32, bevel: f32) -> f32 {
     let t = (inner / bevel).clamp(0.0, 1.0);
     1.0 - (1.0 - t) * (1.0 - t)
 }
@@ -549,7 +549,7 @@ fn wall_stone(id: u32) -> [f32; 3] {
 
 /// `c` with `t` of its colour taken out, towards a grey of the same
 /// brightness.
-fn dull(c: [f32; 3], t: f32) -> [f32; 3] {
+pub(super) fn dull(c: [f32; 3], t: f32) -> [f32; 3] {
     let l = 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
     mix(c, [l, l, l], t)
 }
@@ -1060,6 +1060,196 @@ pub fn stairs_down() -> Image {
         let drop = 1.0 - 0.7 * (1.0 - smoothstep(0.0, 2.5, (edge - KERB).abs()));
         scale(col, k * shade * drop)
     })
+}
+
+// ---------------------------------------------------------------------------
+// The Town's stone: the square's cobbles, the houses' rubble walls and the
+// town's own wall.
+
+/// Small rounded setts of mixed field stone in rough rows, bedded in dark
+/// packed dirt: each its own grey, tan or brown, domed and worn smooth on
+/// top, the joints between them sunk and dirty. Laid like the floors, in
+/// variants that meet on every side.
+const COBBLES: Stonework = Stonework {
+    seed: 0xc0bb,
+    bond: Bond::Courses {
+        rows: 14,
+        row_jitter: 0.25,
+        widths: (8.0, 14.0),
+        split: 0.0,
+    },
+    wander: 1.6,
+    gap: (0.4, 1.6),
+    bevel: (2.5, 4.0),
+    chip: 0.6,
+    face: 1.9,
+    rough: 0.35,
+    dish: -1.0,
+    cracks: 0.04,
+    fill: 0.8,
+    crumble: 0.35,
+    fill_value: 0.42,
+    fill_brown: 0.45,
+    deep: 0.45,
+    stone: cobble_stone,
+    spread: 0.07,
+    dirt: 0.14,
+    floor: true,
+    cap: 1.2,
+    dark: 0.4,
+    fleck: 0.06,
+    moss: 0.25,
+    soot: 0.0,
+    runs: false,
+    ochre: 0.08,
+    stains: 0.6,
+    flat_hollow: false,
+    brightness: 1.0,
+};
+
+fn cobble_stone(id: u32) -> [f32; 3] {
+    // Field stones of every kind: slate greys, tans and browns, a few
+    // nearly black.
+    let pick = rand(id, 10, 9);
+    let base = if pick < 0.35 {
+        mix(SLATE, ASH, 0.3)
+    } else if pick < 0.6 {
+        mix(UMBER, OCHRE, 0.45)
+    } else if pick < 0.85 {
+        mix(BARK, SLATE, 0.5)
+    } else {
+        scale(SLATE, 0.6)
+    };
+    dull(base, 0.35)
+}
+
+/// The houses' rubble walls: rough stones of all sizes in ragged courses,
+/// bedded in lime mortar a little paler than the stone, with slow damp and
+/// grime over them.
+const HOUSE_STONE: Stonework = Stonework {
+    seed: 0x4005,
+    bond: Bond::Courses {
+        rows: 7,
+        row_jitter: 0.4,
+        widths: (18.0, 46.0),
+        split: 0.25,
+    },
+    wander: 3.0,
+    gap: (0.3, 2.4),
+    bevel: (1.5, 3.5),
+    chip: 2.0,
+    face: 2.0,
+    rough: 1.4,
+    dish: 0.0,
+    cracks: 0.08,
+    fill: 0.9,
+    crumble: 0.45,
+    fill_value: 1.08,
+    fill_brown: 0.0,
+    deep: 0.55,
+    stone: house_stone_colour,
+    spread: 0.09,
+    dirt: 0.12,
+    floor: false,
+    cap: 9.0,
+    dark: 0.2,
+    fleck: 0.12,
+    moss: 0.35,
+    soot: 0.15,
+    runs: true,
+    ochre: 0.18,
+    stains: 1.0,
+    flat_hollow: false,
+    brightness: 1.4,
+};
+
+fn house_stone_colour(id: u32) -> [f32; 3] {
+    let pick = rand(id, 10, 11);
+    let base = if pick < 0.4 {
+        mix(OCHRE, ASH, 0.4)
+    } else if pick < 0.7 {
+        mix(UMBER, OCHRE, 0.6)
+    } else {
+        mix(SLATE, ASH, 0.4)
+    };
+    scale(dull(base, 0.4), 0.82)
+}
+
+/// The town's wall: big dressed blocks in even courses, tight joints, the
+/// arrises chipped and the faces weathered, paler and more even than the
+/// dungeon's rubble, damp and dark runs down it.
+const RAMPART: Stonework = Stonework {
+    seed: 0x7a11,
+    bond: Bond::Courses {
+        rows: 5,
+        row_jitter: 0.12,
+        widths: (38.0, 66.0),
+        split: 0.06,
+    },
+    wander: 1.0,
+    gap: (-0.2, 1.0),
+    bevel: (1.0, 2.2),
+    chip: 1.6,
+    face: 1.5,
+    rough: 0.8,
+    dish: 0.0,
+    cracks: 0.1,
+    fill: 0.75,
+    crumble: 0.4,
+    fill_value: 0.72,
+    fill_brown: 0.05,
+    deep: 0.6,
+    stone: rampart_stone_colour,
+    spread: 0.06,
+    dirt: 0.08,
+    floor: false,
+    cap: 9.0,
+    dark: 0.22,
+    fleck: 0.14,
+    moss: 0.4,
+    soot: 0.0,
+    runs: true,
+    ochre: 0.14,
+    stains: 1.0,
+    flat_hollow: false,
+    brightness: 1.4,
+};
+
+fn rampart_stone_colour(id: u32) -> [f32; 3] {
+    let pick = rand(id, 10, 13);
+    let base = if pick < 0.5 {
+        mix(ASH, OCHRE, 0.35)
+    } else if pick < 0.8 {
+        mix(ASH, SLATE, 0.4)
+    } else {
+        mix(OCHRE, UMBER, 0.3)
+    };
+    scale(dull(base, 0.4), 0.78)
+}
+
+/// The square's cobbles: see [`COBBLES`]. [`cobbles_2`] and [`cobbles_3`]
+/// lay other setts between the same edge stones, and any of the three
+/// meets any other on every side.
+pub fn cobbles() -> Image {
+    stonework(&COBBLES, 0)
+}
+
+pub fn cobbles_2() -> Image {
+    stonework(&COBBLES, 1)
+}
+
+pub fn cobbles_3() -> Image {
+    stonework(&COBBLES, 2)
+}
+
+/// The houses' rubble walls: see [`HOUSE_STONE`].
+pub fn house_stone() -> Image {
+    stonework(&HOUSE_STONE, 0)
+}
+
+/// The town's wall and its gate: see [`RAMPART`].
+pub fn rampart_stone() -> Image {
+    stonework(&RAMPART, 0)
 }
 
 #[cfg(test)]

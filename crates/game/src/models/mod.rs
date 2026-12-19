@@ -39,6 +39,7 @@ mod square;
 mod tests;
 mod townsfolk;
 mod weapons;
+mod windows;
 
 pub use self::fixtures::BRAZIER_FIRE;
 pub use self::portal::PORTAL_CENTRE;
@@ -49,7 +50,7 @@ pub use self::square::LANTERN_FLAME;
 pub use self::townsfolk::{TOWNSFOLK, build_townsfolk, townsfolk};
 use self::{
     brute::*, clutter::*, fixtures::*, furniture::*, ghoul::*, kit::*, loot::*, lord::*, portal::*,
-    props::*, skeleton::*, square::*, townsfolk::*, weapons::*,
+    props::*, skeleton::*, square::*, townsfolk::*, weapons::*, windows::*,
 };
 
 /// Everything that has a model.
@@ -201,10 +202,14 @@ pub enum Model {
     Stack,
     /// A plank bench on trestles, its length across X.
     Bench,
+    /// The glazing of a lit window in a house front, drawn glowing: a pane
+    /// one unit wide and one high, standing on y = 0 about the Y axis in
+    /// the plane z = 0 and facing -Z, to be scaled to the window's size.
+    WindowPane,
 }
 
 impl Model {
-    pub const ALL: [Model; 61] = [
+    pub const ALL: [Model; 62] = [
         Model::Skeleton,
         Model::Ghoul,
         Model::Brute,
@@ -266,6 +271,7 @@ impl Model {
         Model::Cart,
         Model::Stack,
         Model::Bench,
+        Model::WindowPane,
     ];
 
     /// Things that lie on the floor as loot, each built resting on y = 0
@@ -350,6 +356,7 @@ impl Model {
             Model::Cart => "cart",
             Model::Stack => "stack",
             Model::Bench => "bench",
+            Model::WindowPane => "window-pane",
         }
     }
 
@@ -392,6 +399,7 @@ impl Model {
                 | Model::Cart
                 | Model::Stack
                 | Model::Bench
+                | Model::WindowPane
         )
     }
 
@@ -578,6 +586,7 @@ pub fn build(model: Model) -> MeshData {
         Model::Cart => cart(&mut art),
         Model::Stack => stack(&mut art),
         Model::Bench => bench(&mut art),
+        Model::WindowPane => window_pane(&mut art),
     }
     art.mesh
 }
