@@ -4317,6 +4317,35 @@ mod tests {
     }
 
     #[test]
+    fn health_trickles_back_to_the_living_and_never_past_full() {
+        let mut player = Vec2::new(5.5, 3.5);
+        // Without a character behind it, a fighter mends nothing.
+        let mut c = Combat::new();
+        c.fighter.health = 40.0;
+        idle(&mut c, &mut player, 5.0);
+        assert_eq!(c.fighter.health, 40.0);
+        // At its rate, second by second...
+        c.fighter.health_regen = 0.5;
+        idle(&mut c, &mut player, 10.0);
+        assert!(close(c.fighter.health, 45.0, 0.01), "{}", c.fighter.health);
+        // ...up to full and no further...
+        c.fighter.health = c.fighter.max_health - 0.2;
+        idle(&mut c, &mut player, 2.0);
+        assert_eq!(c.fighter.health, c.fighter.max_health);
+        // ...and health already over the top is left where it is.
+        c.fighter.health = c.fighter.max_health + 7.0;
+        idle(&mut c, &mut player, 2.0);
+        assert_eq!(c.fighter.health, c.fighter.max_health + 7.0);
+        // The dead stay dead.
+        for health in [0.0, -3.0] {
+            c.fighter.health = health;
+            idle(&mut c, &mut player, 60.0);
+            assert_eq!(c.fighter.health, health);
+            assert!(c.fighter.is_dead());
+        }
+    }
+
+    #[test]
     fn sprint_needs_stamina_to_start_and_stops_when_it_runs_out() {
         let g = open_room();
         let mut c = Combat::new();

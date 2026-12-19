@@ -515,7 +515,10 @@ mod tests {
         // health; Vitality the other way round.
         let quick = wielding(only(Attribute::Agility, 30), None, (0, 0));
         assert!(close(max_stamina(&quick), MAX_STAMINA + 20.0));
-        assert!(close(stamina_regen(&quick) * STAMINA_REGEN, STAMINA_REGEN * 1.2));
+        assert!(close(
+            stamina_regen(&quick) * STAMINA_REGEN,
+            STAMINA_REGEN * 1.2
+        ));
         assert!(close(health_regen(&quick), HEALTH_REGEN));
         let hale = wielding(only(Attribute::Vitality, 30), None, (0, 0));
         assert!(close(max_stamina(&hale), MAX_STAMINA));

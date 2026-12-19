@@ -284,6 +284,7 @@ impl World {
         world.apply_gear();
         world.combat.fighter.health = world.combat.fighter.max_health;
         world.combat.fighter.mana = world.combat.fighter.max_mana;
+        world.combat.fighter.stamina = world.combat.fighter.max_stamina;
         world.look_around();
         world
     }
@@ -3036,6 +3037,120 @@ mod tests {
             let expected = crate::player::WALK_SPEED * pace * DT * ticks as f32;
             assert!((went - expected).abs() < 1e-3, "{went} for {expected}");
         }
+    }
+
+    #[test]
+    fn agility_is_stamina_and_vitality_is_health_coming_back() {
+        use items::Attribute::*;
+        // A run starts rested, whatever the class's Agility makes of that.
+        for class in items::Class::ALL {
+            let world = World::with_class(Run::new(1), class);
+            let fighter = &world.combat.fighter;
+            assert_eq!(fighter.stamina, fighter.max_stamina, "{class:?}");
+            assert_eq!(
+                fighter.max_stamina,
+                crate::derived::max_stamina(&world.character)
+            );
+        }
+
+        // Each point of Agility is a point of stamina to fill, and fills
+        // it faster.
+        let regained = |world: &mut World| {
+            world.combat.fighter.stamina = 0.0;
+            world.combat.fighter.rested = combat::STAMINA_DELAY;
+            run_ticks(world, &[], ticks_for(1.0));
+            world.combat.fighter.stamina
+        };
+        let mut plain = calm(1);
+        let mut quick = calm(1);
+        for _ in 0..10 {
+            spend(&mut quick, Agility);
+        }
+        assert_eq!(
+            quick.combat.fighter.max_stamina,
+            plain.combat.fighter.max_stamina + 10.0
+        );
+        // The points raise the top; they do not fill what they add.
+        assert_eq!(
+            quick.combat.fighter.stamina,
+            plain.combat.fighter.max_stamina
+        );
+        let (a, b) = (regained(&mut plain), regained(&mut quick));
+        assert!(b > a, "{a} then {b}");
+        for (world, got) in [(&plain, a), (&quick, b)] {
+            let rate = combat::STAMINA_REGEN * crate::derived::stamina_regen(&world.character);
+            assert!((got - rate).abs() < 0.5, "{got} for {rate}");
+        }
+        // Neither moves with Vitality, nor health's return with Agility.
+        let mut hale = calm(1);
+        for _ in 0..10 {
+            spend(&mut hale, Vitality);
+        }
+        assert_eq!(
+            hale.combat.fighter.max_stamina,
+            plain.combat.fighter.max_stamina
+        );
+        assert_eq!(
+            hale.combat.fighter.stamina_regen,
+            plain.combat.fighter.stamina_regen
+        );
+        assert_eq!(
+            quick.combat.fighter.health_regen,
+            plain.combat.fighter.health_regen
+        );
+
+        // Vitality: wounds close by themselves, faster with more of it,
+        // and slowly either way.
+        let mended = |world: &mut World| {
+            world.combat.fighter.health = 10.0;
+            run_ticks(world, &[], ticks_for(10.0));
+            world.combat.fighter.health - 10.0
+        };
+        let (a, b) = (mended(&mut plain), mended(&mut hale));
+        assert!(a > 0.0 && b > a, "{a} then {b}");
+        for (world, got) in [(&plain, a), (&hale, b)] {
+            let expected = 10.0 * crate::derived::health_regen(&world.character);
+            assert!((got - expected).abs() < 0.01, "{got} for {expected}");
+            // A minute is worth less than a tenth of the bar.
+            assert!(6.0 * got < 0.1 * world.combat.fighter.max_health);
+        }
+    }
+
+    #[test]
+    fn stamina_follows_agility_gear_on_and_off() {
+        let mut world = calm(1);
+        let rested = world.combat.fighter.max_stamina;
+        let mut bonuses = items::Attributes::ZERO;
+        bonuses.set(items::Attribute::Agility, 8);
+        let ring = Item {
+            id: world.ids.next(),
+            name: "Test ring".to_string(),
+            rarity: items::Rarity::Rare,
+            kind: items::ItemKind::Ring,
+            bonuses,
+            item_level: 1,
+        };
+        let at = world.character.inventory.add(ring).expect("room");
+        world.character.inventory.equip(at).expect("a ring slot");
+        world.apply_gear();
+        assert_eq!(world.combat.fighter.max_stamina, rested + 8.0);
+        // Filled to the new top, then the ring comes off: the stamina it
+        // held goes with it.
+        world.combat.fighter.stamina = world.combat.fighter.max_stamina;
+        let worn = items::Slot::ALL
+            .into_iter()
+            .find(|&slot| {
+                world
+                    .character
+                    .inventory
+                    .equipped(slot)
+                    .is_some_and(|item| item.name == "Test ring")
+            })
+            .expect("the ring is worn");
+        world.character.inventory.unequip(worn).expect("room");
+        world.apply_gear();
+        assert_eq!(world.combat.fighter.max_stamina, rested);
+        assert_eq!(world.combat.fighter.stamina, rested);
     }
 
     #[test]
