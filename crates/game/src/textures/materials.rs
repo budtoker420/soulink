@@ -79,6 +79,48 @@ pub(super) fn contour(v: f32, w0: f32, w1: f32) -> f32 {
     1.0 - smoothstep(w0, w1, (v - 0.5).abs())
 }
 
+/// Short, thin, nearly straight strokes: cracks, creases and scratches.
+/// Each cell of an `n`-wide scatter holds one with chance `chance`,
+/// reaching `len` of a cell either side of its point (at most 0.45), `width`
+/// units wide, at an angle within `spread` either way of `angle`. Gives how
+/// much of a stroke is here (0..1) and which stroke it is.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn strokes(
+    x: f32,
+    y: f32,
+    n: u32,
+    seed: u32,
+    chance: f32,
+    len: f32,
+    width: f32,
+    (angle, spread): (f32, f32),
+) -> (f32, u32) {
+    let c = cells(x, y, n, seed);
+    if rand(c.id, 0, seed) >= chance {
+        return (0.0, c.id);
+    }
+    let a = angle + spread * (2.0 * rand(c.id, 1, seed) - 1.0);
+    let (dx, dy) = (a.cos(), a.sin());
+    let along = c.off.0 * dx + c.off.1 * dy;
+    // A slight bend, and tapering to nothing at both ends.
+    let bend = 0.15 * (rand(c.id, 2, seed) - 0.5) * along * along;
+    let side = (c.off.1 * dx - c.off.0 * dy + bend) * S / n as f32;
+    let reach = len * (0.6 + 0.4 * rand(c.id, 3, seed));
+    let taper = 1.0 - (along / reach).powi(2);
+    let w = width * taper.max(0.0);
+    let line = (1.0 - smoothstep(w * 0.35, w.max(1e-3), side.abs())) * smoothstep(0.0, 0.2, taper);
+    (line, c.id)
+}
+
+/// A patchy mask, 0..1: where slow fractal noise of `f` cells passes
+/// `level`, its edge decided by fine noise rather than blurred, so a
+/// stain has a ragged, speckled margin and no clean soft outline.
+pub(super) fn patches(x: f32, y: f32, f: u32, level: f32, seed: u32) -> f32 {
+    let coarse = fbm(x, y, f, 3, seed);
+    let fine = 0.5 * noise(x, y, 64, seed ^ 1) + 0.5 * noise(x, y, 128, seed ^ 2);
+    smoothstep(level - 0.012, level + 0.012, coarse + 0.24 * (fine - 0.5))
+}
+
 /// A texture painted by `colour` (see [`paint`]) and then scaled, channel
 /// by channel, so that its mean colour is `mean` (0..255 sRGB): the tints
 /// on every model assume a finish's overall colour, whatever its detail.
@@ -188,27 +230,27 @@ pub(super) fn timber_at(a: f32, b: f32, across: f32, half: f32, id: u32, seed: u
     scale(col, k)
 }
 
-/// Dark, dull iron at (`x`, `y`): hammered facets, pits with rust at the
-/// bottom, crusty rust in patches and running down below them, bright
-/// scratches where it is worn back to metal, grit throughout. Mean about
-/// the iron finish's.
+/// Dark, dull iron at (`x`, `y`): a dark neutral grey leaning brown,
+/// hammered into facets and pitted, with rust as a fine dull red-brown
+/// speckle and thin lines along the facets' edges, heaviest in the pits
+/// and low points; a few dull scratches. Mean about the iron finish's.
 pub(super) fn iron_at(x: f32, y: f32, seed: u32) -> [f32; 3] {
-    const METAL: [f32; 3] = [0.265, 0.275, 0.29];
-    const RUST: [f32; 3] = [0.42, 0.24, 0.12];
-    const CRUST: [f32; 3] = [0.2, 0.12, 0.075];
+    const METAL: [f32; 3] = [0.255, 0.24, 0.222];
+    const RUST: [f32; 3] = [0.3, 0.165, 0.105];
+    const SCALE: [f32; 3] = [0.16, 0.105, 0.08];
     let g = grit(x, y, seed);
 
     // Hammered facets, each tilted its own way, with a faint ridge where
-    // two meet.
+    // two meet; the side tilted away is a low point.
     let f = cells(x, y, 9, seed ^ 1);
     let tilt = rand(f.id, 0, seed) * TAU;
-    let lean = 0.3 * (f.off.0 * tilt.cos() + f.off.1 * tilt.sin());
-    let ridge = 1.0 - smoothstep(0.0, 0.07, f.f2 - f.f1);
-    let mut k = 0.98 + 0.12 * (rand(f.id, 1, seed) - 0.5) + lean + 0.08 * ridge;
-    k *= 0.76 + 0.48 * fbm(x, y, 3, 3, seed ^ 2);
+    let lean = 0.24 * (f.off.0 * tilt.cos() + f.off.1 * tilt.sin());
+    let ridge = 1.0 - smoothstep(0.0, 0.06, f.f2 - f.f1);
+    let mut k = 0.98 + 0.1 * (rand(f.id, 1, seed) - 0.5) + lean + 0.06 * ridge;
+    k *= 0.82 + 0.36 * fbm(x, y, 3, 3, seed ^ 2);
 
-    // Pits: some cells of a fine scatter hold one, dark and rusty at the
-    // bottom, its far rim catching the light.
+    // Pits: some cells of a fine scatter hold one, its far rim catching
+    // the light.
     let p = cells(x, y, 40, seed ^ 3);
     let size = 0.12 + 0.22 * rand(p.id, 1, seed);
     let holed = if rand(p.id, 2, seed) < 0.5 { 1.0 } else { 0.0 };
@@ -218,118 +260,91 @@ pub(super) fn iron_at(x: f32, y: f32, seed: u32) -> [f32; 3] {
         * smoothstep(size * 0.7, size, p.f1)
         * (1.0 - smoothstep(size, size * 1.5, p.f1))
         * towards.max(0.0);
-    k *= 1.0 - 0.6 * pit;
-    k += 0.16 * rim;
-    // Pinholes, and grit.
-    k *= 1.0 - 0.35 * smoothstep(0.74, 0.9, noise(x, y, 128, seed ^ 4));
-    k += 0.38 * g;
+    k *= 1.0 - 0.55 * pit;
+    k += 0.14 * rim;
+    k *= 1.0 - 0.3 * smoothstep(0.74, 0.9, noise(x, y, 128, seed ^ 4));
+    k += 0.34 * g;
+    let mut col = scale(METAL, k);
 
-    let mut col = scale(mix(METAL, SLATE, 0.4 * fbm(x, y, 2, 2, seed ^ 5)), k);
+    // Rust: a fine speckle, densest in pits, on the low side of facets
+    // and where the iron has lain damp; thin broken lines along the
+    // facets' edges.
+    let low = (-lean * 4.0).clamp(0.0, 1.0);
+    let damp = fbm(x, y, 4, 3, seed ^ 5);
+    let density = (0.08 + 0.35 * low + 0.5 * smoothstep(0.5, 0.7, damp)).min(0.85);
+    let fine = 0.6 * noise(x, y, 128, seed ^ 6) + 0.4 * noise(x, y, 256, seed ^ 7);
+    let speck = smoothstep(1.0 - density - 0.03, 1.0 - density + 0.03, fine);
+    let seam = ridge * smoothstep(0.45, 0.55, noise(x, y, 48, seed ^ 8));
+    let rust = speck.max(0.9 * pit).max(0.6 * seam);
+    let tone = noise(x, y, 96, seed ^ 9);
+    col = mix(
+        col,
+        scale(mix(RUST, SCALE, tone), 0.8 + 0.4 * g),
+        0.75 * rust,
+    );
 
-    // Scratches: short bright strokes, each cell of a coarse scatter
-    // holding one at its own angle.
-    let sc = cells(x, y, 7, seed ^ 6);
-    let ang = rand(sc.id, 3, seed) * PI;
-    let (dx, dy) = (ang.cos(), ang.sin());
-    let along = sc.off.0 * dx + sc.off.1 * dy;
-    let side = (sc.off.1 * dx - sc.off.0 * dy) * S / 7.0;
-    let scratch = if rand(sc.id, 4, seed) < 0.3 { 1.0 } else { 0.0 }
-        * (1.0 - smoothstep(0.12, 0.4, side.abs()))
-        * (1.0 - smoothstep(0.2, 0.42, along.abs()));
-
-    // Rust: crisp-edged patches broken up by the grit, crusted dark at the
-    // heart; it gathers in the pits and runs down below the patches.
-    let (wx, wy) = warp(x, y, 14.0, seed ^ 7);
-    let m = fbm(wx, wy, 4, 5, seed ^ 8) + 0.15 * g;
-    let rust = smoothstep(0.57, 0.62, m);
-    let crust = smoothstep(0.63, 0.72, m);
-    let run = smoothstep(0.6, 0.8, noise2(x, y, 30, 3, seed ^ 9)) * smoothstep(0.47, 0.56, m);
-    let rusty = (rust + 0.8 * pit + 0.45 * run).min(1.0);
-    let flake = 0.75 + 0.5 * noise(x, y, 96, seed ^ 10);
-    col = mix(col, scale(mix(RUST, CRUST, crust), flake), 0.85 * rusty);
-    mix(col, scale(ASH, 0.85), 0.4 * scratch * (1.0 - rust))
+    // A few dull scratches back to the metal.
+    let (scratch, _) = strokes(x, y, 7, seed ^ 10, 0.25, 0.4, 0.35, (0.0, PI));
+    mix(col, scale(ASH, 0.6), 0.35 * scratch * (1.0 - rust))
 }
 
 /// Grey steel at (`x`, `y`): ground in fine streaks along U, a soft sheen,
-/// scratches light and dark, specks of corrosion and dull tarnished
-/// patches. Mean about the steel finish's.
+/// a few scratches light and dark, specks of corrosion and faint tarnish
+/// whose edges the grit breaks up. Mean about the steel finish's.
 pub(super) fn steel_at(x: f32, y: f32, seed: u32) -> [f32; 3] {
-    const STEEL: [f32; 3] = [0.6, 0.61, 0.63];
-    const TARNISH: [f32; 3] = [0.45, 0.44, 0.41];
-    const SPECK: [f32; 3] = [0.33, 0.24, 0.18];
+    const STEEL: [f32; 3] = [0.5, 0.51, 0.53];
+    const TARNISH: [f32; 3] = [0.43, 0.42, 0.4];
+    const SPECK: [f32; 3] = [0.3, 0.22, 0.17];
     let g = grit(x, y, seed);
     let ground = 0.6 * noise2(x, y, 3, 220, seed ^ 1) + 0.4 * noise2(x, y, 7, 128, seed ^ 2);
     let sheen = fbm(x, y, 2, 3, seed ^ 3);
-    let mut k = (0.94 + 0.22 * (ground - 0.5)) * (0.84 + 0.32 * sheen) + 0.16 * g;
-
-    // Scratches at two scales, some bright and some dark.
-    for (n, salt, w) in [(9u32, 4u32, 0.25f32), (15, 5, 0.18)] {
-        let sc = cells(x, y, n, seed ^ salt);
-        let ang = rand(sc.id, 3, seed) * PI;
-        let (dx, dy) = (ang.cos(), ang.sin());
-        let along = sc.off.0 * dx + sc.off.1 * dy;
-        let side = (sc.off.1 * dx - sc.off.0 * dy) * S / n as f32;
-        let line = (1.0 - smoothstep(w * 0.4, w, side.abs()))
-            * (1.0 - smoothstep(0.25, 0.45, along.abs()));
-        let sign = match rand(sc.id, 5, seed) {
-            r if r < 0.3 => 0.16,
-            r if r < 0.5 => -0.14,
-            _ => 0.0,
-        };
-        k += sign * line;
+    let mut k = (0.94 + 0.22 * (ground - 0.5)) * (0.86 + 0.28 * sheen) + 0.14 * g;
+    for (n, salt, w) in [(9u32, 4u32, 0.3f32), (15, 5, 0.22)] {
+        let (line, id) = strokes(x, y, n, seed ^ salt, 0.45, 0.42, w, (0.0, PI));
+        k += if rand(id, 5, seed) < 0.6 { 0.14 } else { -0.12 } * line;
     }
-
-    // Tarnish: dull, warmer patches whose edges the grit breaks up.
-    let (wx, wy) = warp(x, y, 12.0, seed ^ 6);
-    let t = smoothstep(0.57, 0.6, fbm(wx, wy, 6, 5, seed ^ 7) + 0.2 * g);
-    let col = scale(mix(STEEL, TARNISH, 0.6 * t), k);
-    // Specks of corrosion.
+    let t = patches(x, y, 4, 0.58, seed ^ 7);
+    let col = scale(mix(STEEL, TARNISH, 0.3 * t), k);
     let p = cells(x, y, 44, seed ^ 8);
     let speck =
-        if rand(p.id, 1, seed) < 0.3 { 1.0 } else { 0.0 } * (1.0 - smoothstep(0.08, 0.2, p.f1));
-    mix(col, SPECK, 0.6 * speck)
+        if rand(p.id, 1, seed) < 0.25 { 1.0 } else { 0.0 } * (1.0 - smoothstep(0.08, 0.2, p.f1));
+    mix(col, SPECK, 0.5 * speck)
 }
 
-/// Dark worn hide at (`x`, `y`): a pebbled grain with dark valleys,
-/// creases, pale dry scuffs worn to the suede and dark oily stains. Mean
-/// about the leather finish's.
+/// Dark worn hide at (`x`, `y`): a pebbled grain with dark valleys, short
+/// sparse creases, and faint dry scuffs and oily stains broken up by the
+/// grain. Mean about the leather finish's.
 pub(super) fn leather_at(x: f32, y: f32, seed: u32) -> [f32; 3] {
     let g = grit(x, y, seed);
-    let mut col = mix(UMBER, BARK, 0.25 + 0.6 * fbm(x, y, 3, 3, seed ^ 1));
+    let mut col = mix(UMBER, BARK, 0.35 + 0.35 * fbm(x, y, 3, 3, seed ^ 1));
     // Pebbles, lit from the upper left, with dark creased valleys.
     let c = cells(x, y, 46, seed ^ 2);
     let valley = 1.0 - smoothstep(0.0, 0.14, c.f2 - c.f1);
     let dome = -0.14 * (0.6 * c.off.0 + 0.8 * c.off.1);
     let mut k = 1.0 - 0.3 * valley + dome + 0.22 * g;
-    // Creases, long and short.
-    let (cx, cy) = warp(x, y, 16.0, seed ^ 3);
-    let long = contour(fbm(cx, cy, 3, 3, seed ^ 4), 0.002, 0.009);
-    let short = contour(fbm2(cx, cy, 6, 4, 3, seed ^ 5), 0.003, 0.012)
-        * smoothstep(0.5, 0.65, noise(x, y, 6, seed ^ 6));
-    k *= 1.0 - 0.3 * long - 0.25 * short;
-    // Scuffs and stains.
-    let (wx, wy) = warp(x, y, 10.0, seed ^ 7);
-    let scuff = smoothstep(0.58, 0.65, fbm(wx, wy, 5, 4, seed ^ 8) + 0.15 * g);
-    col = mix(col, scale(OCHRE, 0.72), 0.5 * scuff);
-    k += 0.08 * scuff;
-    let stain = smoothstep(0.6, 0.64, fbm(wx, wy, 6, 4, seed ^ 9) + 0.2 * g);
-    k *= 1.0 - 0.4 * stain;
+    // Creases: short and sparse, mostly across the hide.
+    let (crease, _) = strokes(x, y, 10, seed ^ 3, 0.45, 0.42, 0.5, (0.3, 0.6));
+    k *= 1.0 - 0.35 * crease;
+    // Scuffs and stains, faint.
+    let scuff = patches(x, y, 5, 0.6, seed ^ 8);
+    col = mix(col, scale(OCHRE, 0.72), 0.25 * scuff);
+    k += 0.04 * scuff;
+    k *= 1.0 - 0.2 * patches(x, y, 6, 0.62, seed ^ 9);
     scale(col, k)
 }
 
 // ---------------------------------------------------------------------------
 // The finishes.
 
-/// Old bone: tan with ochre and brown stains, fine fibres running down it,
-/// pores, dirt in patches and crisp dark hairline cracks. Never white.
+/// Old bone: tan with faint ochre and brown stains broken up by the
+/// grain, fine fibres running down it, sparse pores and a few short
+/// hairline cracks along the fibre. Never white.
 pub fn bone() -> Image {
     finish([165.9, 152.2, 119.5], |x, y| {
         let g = grit(x, y, 78);
-        let (wx, wy) = warp(x, y, 10.0, 70);
-        let stain = fbm(wx, wy, 4, 5, 71) + 0.1 * g;
-        let mut col = mix(BONE, OCHRE, 0.08 + 0.8 * smoothstep(0.45, 0.72, stain));
-        let dirt = smoothstep(0.6, 0.7, fbm(wx, wy, 5, 5, 72) + 0.12 * g);
-        col = mix(col, BARK, 0.55 * dirt);
+        let mut col = mix(BONE, OCHRE, 0.12 + 0.18 * fbm(x, y, 3, 3, 71));
+        col = mix(col, OCHRE, 0.35 * patches(x, y, 4, 0.56, 70));
+        col = mix(col, BARK, 0.28 * patches(x, y, 5, 0.62, 72));
         // Fibres running down the bone (along V).
         let fibres = 0.7 * noise2(x, y, 96, 6, 73) + 0.3 * noise2(x, y, 192, 12, 79);
         let mut k = 0.92 + 0.24 * (fibres - 0.5) + 0.2 * g;
@@ -339,66 +354,50 @@ pub fn bone() -> Image {
         let pore = open * (1.0 - smoothstep(0.06, 0.16, p.f1));
         k *= 1.0 - 0.3 * pore;
         col = mix(col, BARK, 0.4 * pore);
-        // Hairline cracks: crisp and dark, in places.
-        let field = fbm(wx, y, 4, 4, 76);
-        let crack = contour(field, 0.0015, 0.007) * smoothstep(0.5, 0.62, noise(x, y, 4, 77));
-        k *= 1.0 - 0.35 * crack;
-        col = mix(col, UMBER, 0.25 * crack);
+        // Hairline cracks: short, sparse, running with the fibre.
+        let (crack, _) = strokes(x, y, 8, 76, 0.35, 0.44, 0.4, (PI / 2.0, 0.3));
+        k *= 1.0 - 0.4 * crack;
+        col = mix(col, UMBER, 0.3 * crack);
         scale(col, k)
     })
 }
 
-/// Pale, near-neutral skin, mottled and bruised, with pores, fine wrinkles,
-/// veins and old stains. Near grey so each creature's tint decides its
-/// colour; nothing in it runs in bands, so thin limbs come out mottled.
+/// Pale, near-neutral skin, faintly mottled, with pores, short fine
+/// wrinkles and faint old stains broken up by the grain. Near grey so each
+/// creature's tint decides its colour; nothing in it runs in bands, so
+/// thin limbs come out mottled.
 pub fn flesh() -> Image {
     const SKIN: [f32; 3] = [0.66, 0.655, 0.625];
     const BRUISE: [f32; 3] = [0.50, 0.47, 0.49];
     const SALLOW: [f32; 3] = [0.65, 0.62, 0.54];
-    const VEIN: [f32; 3] = [0.42, 0.43, 0.5];
     const STAIN: [f32; 3] = [0.40, 0.31, 0.29];
     finish([158.3, 155.1, 148.3], |x, y| {
         let g = grit(x, y, 88);
-        let (wx, wy) = warp(x, y, 8.0, 80);
-        let mut col = mix(
-            SKIN,
-            BRUISE,
-            0.75 * smoothstep(0.5, 0.7, fbm(wx, wy, 8, 4, 81) + 0.06 * g),
-        );
-        col = mix(
-            col,
-            SALLOW,
-            0.5 * smoothstep(0.5, 0.72, fbm(wx, wy, 4, 2, 82)),
-        );
+        let mut col = mix(SKIN, SALLOW, 0.3 * fbm(x, y, 3, 3, 82));
+        col = mix(col, BRUISE, 0.35 * patches(x, y, 6, 0.57, 81));
+        col = mix(col, STAIN, 0.22 * patches(x, y, 7, 0.63, 87));
         let mut k = 0.92 + 0.2 * (fbm(x, y, 16, 2, 83) - 0.5) + 0.16 * g;
         // Pores.
         let p = cells(x, y, 60, 89);
         let pore =
             if rand(p.id, 0, 89) < 0.45 { 1.0 } else { 0.0 } * (1.0 - smoothstep(0.08, 0.2, p.f1));
         k *= 1.0 - 0.22 * pore;
-        // Fine wrinkles, in places.
-        let (rx, ry) = warp(x, y, 6.0, 90);
-        let wrinkle = contour(noise2(rx, ry, 10, 36, 91), 0.006, 0.025)
-            * smoothstep(0.5, 0.65, noise(x, y, 5, 92));
-        k *= 1.0 - 0.22 * wrinkle;
-        // Veins: thin, branching contour lines of a warped noise.
-        let (vx, vy) = warp(x, y, 14.0, 84);
-        let vein = contour(fbm(vx, vy, 4, 3, 86), 0.004, 0.018);
-        col = mix(col, VEIN, 0.4 * vein);
-        // Old stains and sores.
-        col = mix(
-            col,
-            STAIN,
-            0.45 * smoothstep(0.64, 0.74, fbm(wx, wy, 8, 4, 87) + 0.08 * g),
-        );
+        // Fine wrinkles: short, sparse and roughly level.
+        let (wrinkle, _) = strokes(x, y, 14, 91, 0.4, 0.42, 0.35, (0.0, 0.35));
+        k *= 1.0 - 0.2 * wrinkle;
         scale(col, k)
     })
 }
 
+/// The iron and steel finishes' mean colours. Iron is a dark neutral grey
+/// leaning brown; steel a mid grey, a little cool.
+const IRON_MEAN: [f32; 3] = [61.0, 57.0, 52.0];
+const STEEL_MEAN: [f32; 3] = [122.0, 124.0, 128.0];
+
 /// Dark, dull iron: hammered, pitted, scratched and rusty (see
 /// [`iron_at`]). No direction to it, so it never bands.
 pub fn iron() -> Image {
-    finish([66.7, 68.4, 68.0], |x, y| iron_at(x, y, 90))
+    finish(IRON_MEAN, |x, y| iron_at(x, y, 90))
 }
 
 /// Coarse woven cloth: a plain weave of uneven, slubbed threads, soft
@@ -477,7 +476,7 @@ pub fn wood() -> Image {
 /// and no banding, since dark tints (the Lord's plate) make any stripes
 /// stand out.
 pub fn steel() -> Image {
-    finish([147.6, 150.0, 154.6], |x, y| steel_at(x, y, 120))
+    finish(STEEL_MEAN, |x, y| steel_at(x, y, 120))
 }
 
 /// Dark worn hide (see [`leather_at`]).
@@ -533,12 +532,12 @@ mod tests {
         // spread of 16 and a step of 0.24, iron 7 and 0.7, steel 7 and
         // 0.35.
         for (name, img, mean, spread, step) in [
-            ("bone", bone(), [165.9, 152.2, 119.5], 17.0, 4.0),
-            ("flesh", flesh(), [158.3, 155.1, 148.3], 13.0, 3.0),
-            ("iron", iron(), [66.7, 68.4, 68.0], 12.0, 4.0),
+            ("bone", bone(), [165.9, 152.2, 119.5], 12.0, 4.0),
+            ("flesh", flesh(), [158.3, 155.1, 148.3], 9.0, 3.0),
+            ("iron", iron(), IRON_MEAN, 10.0, 4.0),
             ("cloth", cloth(), [131.2, 126.9, 122.5], 15.0, 6.0),
             ("wood", wood(), [75.0, 59.3, 41.9], 20.0, 4.0),
-            ("steel", steel(), [147.6, 150.0, 154.6], 12.0, 4.0),
+            ("steel", steel(), STEEL_MEAN, 8.0, 3.5),
             ("leather", leather(), [72.1, 56.0, 39.9], 9.0, 3.0),
         ] {
             let (got, s, g) = stats(&img);
