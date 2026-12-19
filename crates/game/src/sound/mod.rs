@@ -196,7 +196,8 @@ pub fn trim_for(samples: &[f32]) -> f32 {
 /// Where each sound sits in the mix: dB above or below the middle tier.
 /// Lowest are the steady small sounds of moving about and handling
 /// things, then the whoosh of swings and the enemies' tells; hits, enemy
-/// voices and the player's pain are the middle; the big moments (a lord,
+/// voices, the player's pain and the bell of a new level are the middle (a
+/// long, sustained ring needs no more to stand out); the big moments (a lord,
 /// a brute dying, the guard broken, the player dying, a bolt bursting)
 /// are highest.
 pub fn tier(id: SoundId) -> f32 {
@@ -208,7 +209,7 @@ pub fn tier(id: SoundId) -> f32 {
         TellSkeleton | TellGhoul | TellHeavy | ArrowWall | Drink | Stairs | ChestOpen => -3.0,
         HitBone | HitFlesh | HitArmour | ArrowImpact | Block | Parry => 0.0,
         NoticeSkeleton | NoticeGhoul | NoticeBrute | DeathSkeleton | DeathGhoul => 0.0,
-        PlayerHurt | SecretDoor => 0.0,
+        PlayerHurt | SecretDoor | LevelUp => 0.0,
         NoticeLord | DeathBrute | DeathLord | GuardBreak | PlayerDeath | BoltBurst => 4.0,
     }
 }
@@ -514,9 +515,14 @@ pub fn drink_cue(drink: &crate::potions::Drink) -> Option<Cue> {
     }
 }
 
-/// The sound of going up a level, if there is one.
+/// Seconds a new level's bell waits: the deed that brought it (a death
+/// cry, a lid, a door) is heard first, and the bell answers it.
+pub const LEVEL_UP_DELAY: f32 = 0.3;
+
+/// The sound of going up a level, if there is one: heard by the player
+/// alone, not from anywhere in the world.
 pub fn level_up_cue() -> Option<Cue> {
-    None
+    Some(Cue::new(SoundId::LevelUp).delay(LEVEL_UP_DELAY))
 }
 
 /// How a sound at a place is heard from the listener.
@@ -869,7 +875,8 @@ impl Scene {
 /// A few seconds of a fight, mixed offline exactly as the game would mix
 /// it: the player walks in, a skeleton across the room notices them and is
 /// cut down; a ghoul to the left lunges, lands a blow and dies; a brute
-/// takes a great axe; an arrow and a bolt; then a dodge, a block, a parry,
+/// takes a great axe and a new level rings; an arrow and a bolt; then a
+/// dodge, a block, a parry,
 /// a heavy, and the guard beaten down.
 pub fn scene(bank: &Bank) -> Scene {
     let me = Listener {
@@ -995,6 +1002,7 @@ pub fn scene(bank: &Bank) -> Scene {
                 Hand::Heavy,
             ),
         ),
+        (9.9, "a new level", level_up_cue().into_iter().collect()),
         (11.0, "bow drawn", swing(Hand::Bow)),
         (
             11.35,
@@ -1640,6 +1648,46 @@ mod tests {
         let refused = drink_cue(&Drink::Refused("You are not hurt")).map(|c| c.id);
         assert_eq!(refused, Some(SoundId::Deny));
         assert_eq!(drink_cue(&Drink::Nothing), None);
+    }
+
+    #[test]
+    fn a_new_level_rings_for_the_player_after_the_deed() {
+        let cue = level_up_cue().expect("a new level is heard");
+        assert_eq!(cue.id, SoundId::LevelUp);
+        // Heard by the player, at full level wherever they stand.
+        assert_eq!(cue.at, None);
+        assert_eq!(cue.rate, 1.0);
+        assert_eq!(cue.gain, base_gain(SoundId::LevelUp));
+        let me = Listener {
+            pos: Vec2::new(40.0, -7.0),
+            yaw: 2.0,
+        };
+        assert_eq!(place(me, cue.at, false).gain, 1.0);
+        // After the death cry that earned it has begun, not on top of it.
+        assert!(cue.delay > DEATH_AFTER && cue.delay < 0.5, "{}", cue.delay);
+        // Not a voice, and in the middle of the mix: as loud as a hit, under
+        // the big moments that often come with it (a brute or lord dying).
+        assert!(!is_voice(cue.id));
+        assert_eq!(tier(SoundId::LevelUp), tier(SoundId::HitBone));
+        assert!(tier(SoundId::LevelUp) < tier(SoundId::DeathBrute));
+    }
+
+    #[test]
+    fn a_new_level_stands_clear_in_the_scene() {
+        let scene = scene(bank());
+        let bell = scene
+            .moments
+            .iter()
+            .find(|m| m.label == "a new level")
+            .expect("the scene has a new level");
+        let kill = scene
+            .moments
+            .iter()
+            .find(|m| m.label == "great axe kills brute")
+            .unwrap();
+        // Plainly heard, yet no louder than the kill that brought it.
+        assert!(bell.loudness > -32.0, "{bell:?}");
+        assert!(bell.peak_db < kill.peak_db, "{bell:?} {kill:?}");
     }
 
     #[test]

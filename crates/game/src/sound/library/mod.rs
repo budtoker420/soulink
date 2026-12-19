@@ -10,12 +10,14 @@ mod combat;
 mod creatures;
 mod magic;
 mod materials;
+mod reward;
 mod world;
 
 use super::dsp::{Dice, finish};
 use combat::*;
 use creatures::*;
 use magic::*;
+use reward::*;
 use world::*;
 
 /// A sound the game can play.
@@ -83,10 +85,12 @@ pub enum SoundId {
     Parry,
     /// The player's guard beaten down.
     GuardBreak,
+    /// Going up a level: a low bronze bell and a rising bloom over it.
+    LevelUp,
 }
 
 impl SoundId {
-    pub const ALL: [SoundId; 38] = [
+    pub const ALL: [SoundId; 39] = [
         SoundId::SwingLight,
         SoundId::SwingHeavy,
         SoundId::Miss,
@@ -125,6 +129,7 @@ impl SoundId {
         SoundId::Block,
         SoundId::Parry,
         SoundId::GuardBreak,
+        SoundId::LevelUp,
     ];
 
     /// Its position in [`SoundId::ALL`].
@@ -173,6 +178,7 @@ impl SoundId {
             SoundId::Block => "block",
             SoundId::Parry => "parry",
             SoundId::GuardBreak => "guard_break",
+            SoundId::LevelUp => "level_up",
         }
     }
 
@@ -240,6 +246,7 @@ impl SoundId {
             SoundId::Block => block(d),
             SoundId::Parry => parry(d),
             SoundId::GuardBreak => guard_break(d),
+            SoundId::LevelUp => level_up(d),
         };
         finish(raw, self.level())
     }
