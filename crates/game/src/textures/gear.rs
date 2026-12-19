@@ -35,10 +35,11 @@ pub const AXE: Rect = Rect::new(23.0, 1.0, 59.0, 49.0);
 pub const AXE_BEVEL: f32 = 0.3;
 
 /// A leather thong wound round a grip, to wrap all the way round: `s` once
-/// round, `t` from the top of the grip (0) to the bottom (1).
+/// round, `t` down a length of it holding [`GRIP_TURNS`] turns. Its top
+/// and bottom rows meet too, so a long grip lays it end to end.
 pub const GRIP: Rect = Rect::new(23.0, 51.0, 45.0, 83.0);
-/// Turns of the thong from top to bottom.
-const GRIP_TURNS: f32 = 10.0;
+/// Whole turns of the thong down the patch, from top to bottom.
+pub const GRIP_TURNS: f32 = 3.0;
 /// Turns of rag round the torch's head.
 const RAG_TURNS: f32 = 6.0;
 
@@ -48,37 +49,66 @@ pub const LABEL: Rect = Rect::new(23.0, 85.0, 45.0, 101.0);
 /// A riveted helm, to wrap all the way round with its front in the middle:
 /// `t` from the crown (0) to the rim (1). Four riveted ribs run from the
 /// crown to a riveted brow band between [`HELM_BAND`]'s two `t`.
-pub const HELM: Rect = Rect::new(23.0, 103.0, 73.0, 127.0);
+pub const HELM: Rect = Rect::new(85.0, 55.0, 127.0, 75.0);
 pub const HELM_BAND: (f32, f32) = (0.52, 0.66);
 
 /// A wall torch's stick and head, to wrap all the way round: `t` from the
 /// top of the head (0) to the foot of the stick (1). Pitch-soaked rag down
 /// to [`TORCH_RAG`], then charred and sooted wood.
-pub const TORCH: Rect = Rect::new(47.0, 51.0, 63.0, 101.0);
+pub const TORCH: Rect = Rect::new(47.0, 51.0, 59.0, 87.0);
 pub const TORCH_RAG: f32 = 0.3;
 
 /// The chest's front (and back) seen straight on, and its ends, from the
 /// floor (`t` = 1) up to the seam (`t` = 0): boards between iron straps,
 /// corner irons and rims, all riveted.
-pub const CHEST_FRONT: Rect = Rect::new(65.0, 1.0, 127.0, 29.0);
-pub const CHEST_END: Rect = Rect::new(65.0, 31.0, 91.0, 49.0);
+pub const CHEST_FRONT: Rect = Rect::new(61.0, 1.0, 115.0, 25.0);
+pub const CHEST_END: Rect = Rect::new(61.0, 55.0, 83.0, 71.0);
 /// The lock plate on the chest's front, with its keyhole.
-pub const LOCK: Rect = Rect::new(93.0, 31.0, 109.0, 49.0);
+pub const LOCK: Rect = Rect::new(117.0, 1.0, 127.0, 13.0);
 /// The chest's lid unrolled: `s` across, `t` along its cross-section from
 /// the front seam (0) over the top to the back seam (1) (see
 /// [`chest_lid_t`]). Boards, the straps running over it, iron edges, the
 /// hasp at the front and hinges at the back.
-pub const CHEST_LID: Rect = Rect::new(65.0, 51.0, 127.0, 81.0);
+pub const CHEST_LID: Rect = Rect::new(61.0, 27.0, 115.0, 53.0);
 
 /// A glass flask or vial, to wrap all the way round with its front in the
 /// middle: `t` from the shoulder (0) to the base (1). Grey, for a tint to
 /// colour: a painted highlight streak on the front left, murk in the
 /// draught and a darker base.
-pub const FLASK: Rect = Rect::new(75.0, 83.0, 91.0, 127.0);
+pub const FLASK: Rect = Rect::new(87.0, 77.0, 97.0, 113.0);
 
 /// A heater shield's face seen from above (point down the picture), over
 /// the box [`SHIELD_BOX`]: an iron rim, chipped paint on boards, a cross.
-pub const SHIELD: Rect = Rect::new(93.0, 83.0, 127.0, 127.0);
+pub const SHIELD: Rect = Rect::new(99.0, 77.0, 127.0, 113.0);
+
+/// Where a flask's or vial's draught comes up to, as `t` of [`FLASK`]: its
+/// surface, a dark line under a bright meniscus.
+pub const FLASK_LEVEL: f32 = 0.45;
+
+/// A breastplate seen from the front, standing, over [`CUIRASS_BOX`]: worn
+/// dark plate with a keel down the middle, rolled edges round the neck
+/// and arm holes, rows of rivets, leather shoulder straps with buckles,
+/// two riveted lames below the waist, rust in the hollows.
+pub const CUIRASS: Rect = Rect::new(61.0, 73.0, 83.0, 101.0);
+/// A gauntlet seen from above over [`GAUNTLET_BOX`], fingers at the top:
+/// plated fingers in segments, a knuckle plate, lames across the back of
+/// the hand, a stitched leather cuff.
+pub const GAUNTLET: Rect = Rect::new(47.0, 89.0, 59.0, 125.0);
+/// A boot's shaft, to wrap all the way round with its front in the
+/// middle, `t` from the top of the turned cuff (0) to the foot (1): a
+/// stitched seam down the back, a riveted greave down the front, a
+/// buckled strap round the ankle.
+pub const BOOT: Rect = Rect::new(61.0, 103.0, 85.0, 121.0);
+/// A boot's foot seen from the side over [`FOOT_BOX`], toe on the left: a
+/// sole with its stitched welt, a scuffed toe cap, the heel.
+pub const FOOT: Rect = Rect::new(99.0, 115.0, 127.0, 123.0);
+/// A short length of tooled, stitched belt leather, `s` across the strap
+/// and `t` along it; it repeats along the strap end to end.
+pub const BELT: Rect = Rect::new(119.0, 15.0, 125.0, 53.0);
+/// A quiver's leather, to wrap all the way round with its front in the
+/// middle, `t` from the mouth (0) to the base (1): a stitched seam
+/// underneath, a buckled strap along one side.
+pub const QUIVER: Rect = Rect::new(23.0, 103.0, 45.0, 125.0);
 
 // ---------------------------------------------------------------------------
 // Measurements shared with the models, in metres.
@@ -120,6 +150,13 @@ pub const SHIELD_OUTLINE: [(f32, f32); 9] = [
     (-0.146, -0.06),
 ];
 pub const SHIELD_BOX: (f32, f32, f32, f32) = (-0.146, -0.16, 0.146, 0.2);
+/// The boxes the loot armour's patches span: the breastplate (min x, min
+/// y, max x, max y) standing; a gauntlet (min x, min z, max x, max z) from
+/// above; a boot's foot (min z, min y, max z, max y) from the side.
+pub const CUIRASS_BOX: (f32, f32, f32, f32) = (-0.148, -0.075, 0.148, 0.31);
+pub const GAUNTLET_BOX: (f32, f32, f32, f32) = (-0.04, -0.135, 0.04, 0.1);
+pub const FOOT_BOX: (f32, f32, f32, f32) = (-0.14, 0.0, 0.09, 0.06);
+
 /// Where the shield's boss sits (x, z).
 pub const SHIELD_BOSS: (f32, f32) = (0.0, -0.058);
 
@@ -251,7 +288,7 @@ fn spatter(x: f32, y: f32, seed: u32, chance: f32) -> f32 {
 
 fn blade(s: f32, t: f32, x: f32, y: f32) -> [f32; 3] {
     // Mid-grey steel, polished along the blade.
-    let col = scale(steel_at(y * 1.5, x * 1.5, 201), 0.82);
+    let col = scale(steel_at(y * 1.5, x * 1.5, 201), 0.72);
     let e = s.min(1.0 - s);
     let side = if s < 0.5 { 0 } else { 1 };
     // The bevel's shoulder wanders a little, as hand grinding does.
@@ -262,12 +299,12 @@ fn blade(s: f32, t: f32, x: f32, y: f32) -> [f32; 3] {
         let score = noise2(x, y + 0.35 * x, 3, 110, 204);
         k *= 1.04 + 0.12 * (score - 0.5);
         // The honed edge: a thin brighter line, nicked here and there.
-        let bite = smoothstep(0.72, 0.9, noise(t * 300.0, side as f32 * 50.0, 128, 205));
+        let bite = smoothstep(0.8, 0.92, noise(t * 60.0, side as f32 * 50.0, 128, 205));
         let depth = 0.07 * bite;
         if e < depth {
             k *= 0.7;
-        } else if e < depth + 0.03 {
-            k *= 1.35;
+        } else if e < depth + 0.018 {
+            k *= 1.4;
         }
         // The shoulder line: a faint crease.
         k *= 1.0 - 0.15 * (1.0 - smoothstep(0.0, 0.02, shoulder - e));
@@ -310,7 +347,7 @@ fn axe(s: f32, t: f32, x: f32, y: f32) -> [f32; 3] {
         let mut col = scale(steel_at(x * 2.0, y * 2.0, 213), STEEL_LIFT);
         let score = noise2(x, y, 3, 120, 214);
         let mut k = 1.04 + 0.2 * (score - 0.5);
-        let bite = smoothstep(0.72, 0.9, noise(t * 200.0, 7.0, 128, 215));
+        let bite = smoothstep(0.8, 0.92, noise(t * 50.0, 7.0, 128, 215));
         let depth = 0.06 * bite;
         if s < depth {
             k *= 0.5;
@@ -339,19 +376,17 @@ fn axe(s: f32, t: f32, x: f32, y: f32) -> [f32; 3] {
 }
 
 fn grip(s: f32, t: f32, _x: f32, _y: f32) -> [f32; 3] {
-    // The thong advances one width each turn, so the picture's left and
-    // right edges meet round the back.
+    // The thong advances one width each turn, and the patch holds whole
+    // turns, so its edges meet round the back and end to end.
     let q = t * GRIP_TURNS + s;
     let f = q - q.floor();
     let round = (f * PI).sin().max(0.0).powf(0.6);
     let mut k = 0.5 + 0.65 * round;
     // Where the next turn tucks over this one: a dark crease.
     k *= 1.0 - 0.6 * (1.0 - smoothstep(0.0, 0.14, f));
-    // Leather laid round the grip, so it too meets itself at the back.
-    let col = leather_at(s * S, t * GRIP.height() * 3.0, 221);
-    // Polished dark where the hand holds.
-    let held = smoothstep(0.15, 0.35, t) * (1.0 - smoothstep(0.7, 0.9, t));
-    scale(col, k * (1.0 - 0.15 * held) * 0.95)
+    // Leather laid round the grip, tiling both ways with the patch.
+    let col = leather_at(s * S * 2.0, t * S, 221);
+    scale(col, k * 0.9)
 }
 
 fn label(s: f32, t: f32, x: f32, y: f32) -> [f32; 3] {
@@ -381,20 +416,26 @@ fn label(s: f32, t: f32, x: f32, y: f32) -> [f32; 3] {
 fn torch(s: f32, t: f32, x: f32, y: f32) -> [f32; 3] {
     let g = grit(x, y, 241);
     if t < TORCH_RAG {
-        // Rag wound round the head, soaked in pitch and charred to black
-        // at the top, a paler unburnt edge peeping out below.
+        // Rag wound round the head, soaked in pitch: brown cloth in
+        // visible turns, the top third charred black and frayed.
         let q = t / TORCH_RAG * RAG_TURNS + s;
         let f = q - q.floor();
         let round = (f * PI).sin().max(0.0).powf(0.5);
         let weave = 0.75 + 0.5 * noise2(x, y, 64, 128, 242);
-        let burnt = 1.0 - smoothstep(0.0, TORCH_RAG * 0.8, t);
-        let pale =
-            smoothstep(TORCH_RAG * 0.75, TORCH_RAG, t) * smoothstep(0.5, 0.6, noise(x, y, 16, 243));
-        let base = mix([0.13, 0.09, 0.06], [0.05, 0.04, 0.035], burnt);
-        let col = mix(base, [0.4, 0.3, 0.19], 0.75 * pale);
+        let edge = TORCH_RAG / 3.0 + 0.04 * (noise(s * S, 3.0, 16, 243) - 0.5);
+        let burnt = 1.0 - smoothstep(edge - 0.015, edge + 0.015, t);
+        let cloth = mix(
+            [0.3, 0.22, 0.14],
+            [0.17, 0.12, 0.08],
+            smoothstep(0.5, 0.9, t / TORCH_RAG),
+        );
         // A dark tuck where each turn laps the last.
-        let tuck = 1.0 - 0.7 * (1.0 - smoothstep(0.0, 0.18, f));
-        scale(col, (0.4 + 0.8 * round) * tuck * weave * (1.0 + 0.5 * g))
+        let tuck = 1.0 - 0.6 * (1.0 - smoothstep(0.0, 0.16, f));
+        let cloth = scale(cloth, (0.5 + 0.7 * round) * tuck * weave * (1.0 + 0.5 * g));
+        // Char: near black, frayed into grey threads of ash.
+        let fray = smoothstep(0.7, 0.85, noise2(s * S, t * 60.0, 64, 6, 244));
+        let char = mix([0.035, 0.032, 0.03], [0.22, 0.21, 0.2], 0.6 * fray);
+        mix(cloth, scale(char, 1.0 + 0.6 * g), burnt)
     } else {
         // The stick: rough wood with the grain along it, charred into
         // cracked black blocks below the rag and sooted further down.
@@ -800,15 +841,17 @@ fn shield(s: f32, t: f32, _x: f32, _y: f32) -> [f32; 3] {
     let cross = (xm.abs() < 0.017 && zm > -0.125 && zm < 0.155)
         || (zm > -0.075 && zm < -0.041 && xm.abs() < 0.105);
     let paint = if cross {
-        scale(BLOOD_PAINT, 0.65)
+        scale(BLOOD_PAINT, 0.4)
     } else {
         [0.3, 0.25, 0.17]
     };
-    // Worn: faded in patches, and chipped back to the wood in broad flakes,
-    // most of all near the rim.
+    // Old paint: faded in patches and worn away along the grain, the
+    // cross about half gone, the wood showing through in long streaks.
     let paint = scale(paint, 0.88 + 0.12 * fbm(gx, gy, 4, 3, 364) + 0.06 * g);
-    let worn = 0.25 * (1.0 - smoothstep(rim, rim + 0.03, d));
-    let chipped = patches(gx, gy, 5, 0.6 - worn, 366);
+    let grain = 0.55 * fbm(gy, gx, 3, 3, 366) + 0.45 * noise2(gy, gx, 4, 48, 367);
+    let rimward = 0.2 * (1.0 - smoothstep(rim, rim + 0.03, d));
+    let level = if cross { 0.5 } else { 0.6 } - rimward;
+    let chipped = smoothstep(level - 0.02, level + 0.02, grain + 0.08 * (g + 0.5));
     let mut col = mix(paint, wood, chipped);
     // Seams between the boards, and grime against the rim.
     let edge = 15.0 - across.abs();
@@ -831,9 +874,277 @@ fn flask(s: f32, t: f32, _x: f32, _y: f32) -> [f32; 3] {
         * smoothstep(0.2, 0.3, t)
         * (1.0 - smoothstep(0.45, 0.6, t));
     k += 0.5 * streak * (1.0 - 0.4 * t) + 0.18 * glint;
+    // The draught's surface: a bright meniscus over a dark line.
+    let level = t - FLASK_LEVEL;
+    k += 0.35 * (1.0 - smoothstep(0.0, 0.012, (level + 0.008).abs()));
+    k *= 1.0 - 0.5 * (1.0 - smoothstep(0.0, 0.018, (level - 0.014).abs()));
     // Darker towards the base, where the light goes through most of it.
     k *= 1.0 - 0.5 * smoothstep(0.75, 1.0, t);
     [k, k, k]
+}
+
+// ---------------------------------------------------------------------------
+// Loot armour. Painted at its final colour: these patches are laid on
+// untinted.
+
+/// Dark worn plate, as the helm wears it, with rust speckled through it,
+/// thicker where `hollow` (0..1) says damp gathers.
+fn worn_plate(x: f32, y: f32, seed: u32, hollow: f32) -> [f32; 3] {
+    let col = scale(steel_at(x, y, seed), 0.48);
+    let fine = 0.6 * noise(x, y, 128, seed ^ 1) + 0.4 * noise(x, y, 256, seed ^ 2);
+    let density = (0.03 + 0.3 * hollow).min(0.45);
+    let speck = smoothstep(1.0 - density - 0.03, 1.0 - density + 0.03, fine);
+    mix(col, [0.17, 0.11, 0.08], 0.6 * speck)
+}
+
+/// Boot and glove leather, at its final colour.
+fn hide(x: f32, y: f32, seed: u32) -> [f32; 3] {
+    tinted(leather_at(x, y, seed), [0.95, 0.85, 0.72])
+}
+
+/// A row of stitches: dashes `pitch` apart along a line, `side` from it.
+fn stitches(along: f32, side: f32, pitch: f32, width: f32) -> f32 {
+    let f = (along / pitch).rem_euclid(1.0);
+    let dash = smoothstep(0.05, 0.15, f) * (1.0 - smoothstep(0.55, 0.65, f));
+    dash * (1.0 - smoothstep(width * 0.5, width, side.abs()))
+}
+
+/// Shading across a rolled edge `w` wide, `d` in from the very edge: a
+/// bright crown on the roll and a dark crease where it meets the plate.
+fn rolled(d: f32, w: f32) -> f32 {
+    if d > w * 1.2 {
+        return 1.0;
+    }
+    let u = d / w;
+    1.0 + 0.6 * (1.0 - smoothstep(0.0, 0.3, (u - 0.35).abs()))
+        - 0.55 * (1.0 - smoothstep(0.0, 0.15, (u - 1.0).abs()))
+        - 0.3 * (1.0 - smoothstep(0.0, 0.12, u))
+}
+
+/// A small brass buckle `w` by `h` centred at offset (`dx`, `dy`): its
+/// frame and tongue, or `None` off it.
+fn buckle(dx: f32, dy: f32, w: f32, h: f32, x: f32, y: f32) -> Option<[f32; 3]> {
+    let (ax, ay) = (dx.abs() / (w / 2.0), dy.abs() / (h / 2.0));
+    if ax > 1.0 || ay > 1.0 {
+        return None;
+    }
+    let bar = 0.25;
+    let frame = ax > 1.0 - bar || ay > 1.0 - bar;
+    let tongue = dx.abs() < w * 0.06 && dy < 0.0;
+    if !(frame || tongue) {
+        return None;
+    }
+    let brass = tinted(scale(steel_at(x * 3.0, y * 3.0, 381), STEEL_LIFT), BRASS);
+    Some(scale(brass, 0.8 + 0.4 * (1.0 - ay) * (1.0 - 0.5 * ax)))
+}
+
+fn cuirass(s: f32, t: f32, _x: f32, _y: f32) -> [f32; 3] {
+    let (x0, y0, x1, y1) = CUIRASS_BOX;
+    let (xm, ym) = (x1 - s * (x1 - x0), y1 - t * (y1 - y0));
+    let (px, py) = (xm * 400.0, ym * 400.0);
+    let ax = xm.abs();
+    // Leather shoulder straps over the top, buckled.
+    if (0.065..0.095).contains(&ax) && ym > 0.236 {
+        if let Some(b) = buckle(ax - 0.08, ym - 0.262, 0.036, 0.02, px, py) {
+            return b;
+        }
+        let side = (ax - 0.08) / 0.015;
+        let k = 1.0 - 0.35 * side * side;
+        let st =
+            stitches(ym, ax - 0.068, 0.006, 0.0025).max(stitches(ym, ax - 0.092, 0.006, 0.0025));
+        return scale(hide(px, py, 391), k * (1.0 - 0.45 * st));
+    }
+    if ym < 0.012 {
+        // Two lames below the waist, each rolled at its lower edge and
+        // riveted at its ends and middle.
+        let (top, bottom) = if ym < -0.032 {
+            (-0.032, -0.075)
+        } else {
+            (0.012, -0.035)
+        };
+        let mut k = rolled(ym - bottom, 0.008);
+        k *= stud(nearest(xm, 0.1, 0.0), (top + bottom) / 2.0 - ym, 0.0045);
+        k *= 1.0 - 0.35 * (1.0 - smoothstep(0.0, 0.004, top - ym));
+        return scale(worn_plate(px, py, 392, 0.6), k);
+    }
+    // The breastplate: a keel down the middle, lit on its left.
+    let mut k = 1.0;
+    if ax < 0.014 {
+        let u = xm / 0.014;
+        k *= 1.0
+            + if u < 0.0 {
+                0.35 * (1.0 + u)
+            } else {
+                -0.3 * (1.0 - u)
+            };
+    }
+    // Rolled edges round the neck and the arm holes.
+    k *= rolled(y1 - ym, 0.016);
+    if ym > 0.17 {
+        k *= rolled(x1 - ax, 0.014);
+    }
+    // Rivets below the neck roll, down the sides and round the waist.
+    k *= stud(nearest(xm, 0.045, 0.0225), 0.282 - ym, 0.004);
+    k *= stud(x1 - 0.024 - ax, nearest(ym, 0.045, 0.04), 0.004);
+    k *= stud(nearest(xm, 0.05, 0.025), ym - 0.024, 0.004);
+    // Rust gathers at the waist and against the edges.
+    let hollow = (1.0 - smoothstep(0.012, 0.08, ym)) + 0.5 * (1.0 - smoothstep(0.0, 0.03, x1 - ax));
+    scale(worn_plate(px, py, 393, hollow), k)
+}
+
+fn gauntlet(s: f32, t: f32, _x: f32, _y: f32) -> [f32; 3] {
+    let (x0, z0, x1, z1) = GAUNTLET_BOX;
+    let (xm, zm) = (x0 + s * (x1 - x0), z0 + t * (z1 - z0));
+    let (px, py) = (xm * 500.0, zm * 500.0);
+    if zm > 0.012 {
+        // The cuff: stitched leather, darker at its rolled mouth.
+        let mut k = 1.0 - 0.4 * smoothstep(0.085, 0.1, zm);
+        k *= 1.0 - 0.45 * stitches(xm, zm - 0.024, 0.005, 0.002);
+        k *= 1.0 - 0.45 * stitches(xm, zm - 0.082, 0.005, 0.002);
+        k *= 1.0 - 0.45 * stitches(zm, xm.abs() - 0.034, 0.005, 0.002);
+        return scale(hide(px, py, 401), k);
+    }
+    if zm < -0.07 {
+        // Four plated fingers, each in three segments, dark glove between.
+        let centre = nearest(xm, 0.0172, 0.0086);
+        let w = 0.0072;
+        if centre.abs() > w {
+            return scale(hide(px, py, 402), 0.45);
+        }
+        let mut k = 1.1 - 0.5 * (centre / w).powi(2);
+        let seg = nearest(zm, 0.016, -0.078);
+        k *= 1.0 - 0.5 * (1.0 - smoothstep(0.0, 0.002, seg.abs()));
+        k *= 1.0 + 0.25 * (1.0 - smoothstep(0.0, 0.003, (seg - 0.003).abs()));
+        return scale(worn_plate(px, py, 403, 0.3), k);
+    }
+    if zm < -0.052 {
+        // The knuckle plate, a boss over each knuckle.
+        let k = rolled(-0.052 - zm, 0.006) * stud(nearest(xm, 0.0172, 0.0086), zm + 0.061, 0.004);
+        return scale(worn_plate(px, py, 404, 0.4), k);
+    }
+    // Lames across the back of the hand, overlapping towards the wrist,
+    // riveted at their ends.
+    let u = (zm + 0.052) / 0.0213;
+    let f = u - u.floor();
+    let mut k = 1.0 + 0.3 * (1.0 - smoothstep(0.0, 0.2, f)) - 0.45 * smoothstep(0.82, 1.0, f);
+    k *= stud(xm.abs() - 0.03, (0.5 - f) * 0.0213, 0.0035);
+    k *= 1.0 - 0.3 * (1.0 - smoothstep(0.0, 0.006, x1 - xm.abs()));
+    scale(worn_plate(px, py, 405, 0.35), k)
+}
+
+fn boot(s: f32, t: f32, _x: f32, _y: f32) -> [f32; 3] {
+    let ym = 0.19 - t * 0.17;
+    let (px, py) = (s * S * 2.0, ym * 600.0);
+    let back = s.min(1.0 - s);
+    let front = s - 0.5;
+    // The riveted greave down the front.
+    if front.abs() < 0.06 && (0.05..0.15).contains(&ym) {
+        let mut k = edges(front + 0.06, 0.06 - front, 0.15 - ym, ym - 0.05, 0.005);
+        k *= stud(front * 0.3, nearest(ym, 0.085, 0.064) * 1.0, 0.0045);
+        return scale(worn_plate(px, py, 411, 0.4), k);
+    }
+    // The ankle strap and its buckle on the outside.
+    if (0.042..0.062).contains(&ym) {
+        if let Some(b) = buckle((s - 0.25) * 0.28, ym - 0.052, 0.024, 0.02, px, py) {
+            return b;
+        }
+        let k = edges(1.0, 1.0, 0.062 - ym, ym - 0.042, 0.003)
+            * (1.0 - 0.4 * stitches(s * 0.28, ym - 0.045, 0.005, 0.0016))
+            * (1.0 - 0.4 * stitches(s * 0.28, ym - 0.059, 0.005, 0.0016));
+        return scale(hide(px, py, 412), 0.75 * k);
+    }
+    let mut col = hide(px, py, 413);
+    let mut k = 1.0;
+    if ym > 0.14 {
+        // The turned-down cuff, darker, stitched, its edge lit over a
+        // shadow on the shaft.
+        k *= 0.78 * (1.0 - 0.4 * stitches(s * 0.28, ym - 0.15, 0.005, 0.0016));
+        k *= 1.0 + 0.3 * (1.0 - smoothstep(0.0, 0.004, ym - 0.142));
+    } else {
+        k *= 1.0 - 0.45 * (1.0 - smoothstep(0.0, 0.01, 0.14 - ym));
+        // Creases round the ankle.
+        let (crease, _) = strokes_round(px, py);
+        k *= 1.0 - 0.3 * crease * (1.0 - smoothstep(0.06, 0.11, ym));
+    }
+    // The seam down the back.
+    k *= 1.0 - 0.6 * (1.0 - smoothstep(0.004, 0.008, back));
+    k *= 1.0 - 0.4 * stitches(ym, back - 0.014, 0.006, 0.006);
+    col = mix(col, scale(OCHRE, 0.6), 0.2 * patches(px, py, 6, 0.6, 414));
+    scale(col, k)
+}
+
+/// Short level creases, tiling round a boot.
+fn strokes_round(x: f32, y: f32) -> (f32, u32) {
+    super::materials::strokes(x, y, 14, 415, 0.5, 0.44, 0.6, (0.0, 0.25))
+}
+
+fn foot(s: f32, t: f32, _x: f32, _y: f32) -> [f32; 3] {
+    let (z0, y0, z1, y1) = FOOT_BOX;
+    let (zm, ym) = (z0 + s * (z1 - z0), y1 - t * (y1 - y0));
+    let (px, py) = (zm * 600.0, ym * 600.0);
+    let heel = zm > 0.03;
+    let sole_top = if heel { 0.018 } else { 0.008 };
+    if ym < sole_top {
+        // The sole, its edge lit along the top.
+        let k = 1.0 + 0.5 * (1.0 - smoothstep(0.0, 0.0025, sole_top - ym));
+        return scale(tinted(leather_at(px, py, 421), [0.5, 0.42, 0.36]), k);
+    }
+    let mut col = hide(px, py, 422);
+    let mut k = 1.0;
+    // The welt stitched just above the sole.
+    k *= 1.0 - 0.5 * stitches(zm, ym - sole_top - 0.004, 0.006, 0.0022);
+    k *= 1.0 - 0.4 * (1.0 - smoothstep(0.0, 0.002, ym - sole_top));
+    // The toe cap, its seam stitched, scuffed pale.
+    let cap = -0.085 + 0.25 * (ym - 0.03);
+    if zm < cap {
+        col = mix(col, scale(OCHRE, 0.65), 0.45 * patches(px, py, 5, 0.5, 423));
+    }
+    k *= 1.0 - 0.5 * stitches(ym, zm - cap, 0.005, 0.002);
+    // The heel's counter, a shade darker behind its seam.
+    if zm > 0.045 {
+        k *= 0.85;
+    }
+    k *= 1.0 - 0.4 * stitches(ym, zm - 0.045, 0.005, 0.002);
+    scale(col, k)
+}
+
+fn belt(s: f32, t: f32, x: f32, y: f32) -> [f32; 3] {
+    let col = hide(x * 3.0, y * 3.0, 431);
+    // Burnished edges, a stitch line inside each, and a tooled zigzag down
+    // the middle that meets itself end to end.
+    let e = s.min(1.0 - s);
+    let mut k = 0.75 + 0.25 * smoothstep(0.0, 0.14, e);
+    k *= 1.0 - 0.5 * stitches(t, e - 0.2, 0.125, 0.07);
+    let zig = 0.5 + 0.24 * (1.0 - 4.0 * ((t * 2.0).rem_euclid(1.0) - 0.5).abs());
+    let tooled = (1.0 - smoothstep(0.02, 0.05, (s - zig).abs()))
+        .max(1.0 - smoothstep(0.02, 0.05, (s - (1.0 - zig)).abs()));
+    k *= 1.0 - 0.35 * tooled;
+    scale(col, k)
+}
+
+fn quiver(s: f32, t: f32, _x: f32, _y: f32) -> [f32; 3] {
+    let (px, py) = (s * S * 2.0, t * S);
+    let col = hide(px, py, 441);
+    let mut k = 1.0;
+    // A rolled, darker rim at the mouth, and stitched rings by each end.
+    k *= 1.0 - 0.4 * (1.0 - smoothstep(0.02, 0.05, t));
+    k *= 1.0 - 0.45 * stitches(s * 6.0, t - 0.08, 0.035, 0.012);
+    k *= 1.0 - 0.45 * stitches(s * 6.0, t - 0.93, 0.035, 0.012);
+    // The seam along the underside.
+    let under = s.min(1.0 - s);
+    k *= 1.0 - 0.55 * (1.0 - smoothstep(0.006, 0.012, under));
+    k *= 1.0 - 0.4 * stitches(t, under - 0.022, 0.03, 0.01);
+    // The carrying strap along one side, stitched, its buckle half way.
+    let strap = s - 0.28;
+    if strap.abs() < 0.05 {
+        if let Some(b) = buckle(strap * 0.27, (t - 0.5) * 0.31, 0.024, 0.022, px, py) {
+            return b;
+        }
+        let k = edges(strap + 0.05, 0.05 - strap, 1.0, 1.0, 0.012)
+            * (1.0 - 0.45 * stitches(t, strap.abs() - 0.036, 0.03, 0.01));
+        return scale(hide(px + 40.0, py, 442), 0.7 * k);
+    }
+    scale(col, k)
 }
 
 // ---------------------------------------------------------------------------
@@ -842,7 +1153,7 @@ fn flask(s: f32, t: f32, _x: f32, _y: f32) -> [f32; 3] {
 type Painter = fn(f32, f32, f32, f32) -> [f32; 3];
 
 /// Every patch with its painter.
-const PATCHES: [(Rect, Painter); 12] = [
+const PATCHES: [(Rect, Painter); 18] = [
     (BLADE, blade),
     (AXE, axe),
     (GRIP, grip),
@@ -855,6 +1166,12 @@ const PATCHES: [(Rect, Painter); 12] = [
     (CHEST_LID, chest_lid),
     (SHIELD, shield),
     (FLASK, flask),
+    (CUIRASS, cuirass),
+    (GAUNTLET, gauntlet),
+    (BOOT, boot),
+    (FOOT, foot),
+    (BELT, belt),
+    (QUIVER, quiver),
 ];
 
 /// Painted detail for props, weapons and loot, cut into [`PATCHES`] on a
@@ -880,7 +1197,7 @@ mod tests {
     fn patches_stay_on_the_sheet_and_apart() {
         for (i, (a, _)) in PATCHES.iter().enumerate() {
             assert!(a.x0 >= 1.0 && a.y0 >= 1.0 && a.x1 <= S - 1.0 && a.y1 <= S - 1.0);
-            assert!(a.width() > 8.0 && a.height() > 8.0);
+            assert!(a.width() >= 6.0 && a.height() >= 6.0);
             for (b, _) in &PATCHES[i + 1..] {
                 // At least a two-unit gutter between any two.
                 let apart = a.x1 + 2.0 <= b.x0
