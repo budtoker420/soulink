@@ -38,7 +38,8 @@ pub const MOUTH: Rect = Rect::new(70.0, 44.0, 88.0, 50.0);
 pub const TOOTH: Rect = Rect::new(70.0, 52.0, 88.0, 58.0);
 /// The top of a foot, wrapped round it.
 pub const FOOT: Rect = Rect::new(68.0, 64.0, 90.0, 84.0);
-/// The rag at its hips, from the front.
+/// The rag at its hips: each strip of it takes its own slice, top to
+/// hem.
 pub const CLOTH: Rect = Rect::new(92.0, 64.0, 126.0, 100.0);
 /// A horn or a spur of bone, laid along it from its root.
 pub const HORN: Rect = Rect::new(68.0, 86.0, 90.0, 94.0);
@@ -53,8 +54,8 @@ pub const IRON: Rect = Rect::new(68.0, 96.0, 90.0, 126.0);
 pub const FACE_SPAN: [f32; 3] = [0.052, 0.68, 0.52];
 /// The eye sockets: centre (x either side, y), half width, half height.
 pub const EYE: [f32; 4] = [0.021, 0.619, 0.012, 0.009];
-/// The two slits left of the nose: x either side and height.
-pub const NOSE: [f32; 2] = [0.0055, 0.604];
+/// The hole left of the nose: half its width, and its middle's height.
+pub const NOSE: [f32; 2] = [0.006, 0.604];
 /// Where the upper gum is torn bare, and where the upper teeth end.
 pub const GUM: f32 = 0.585;
 pub const TEETH: f32 = 0.577;
@@ -69,8 +70,6 @@ pub const SCALP_SPREAD: f32 = 216.0 * std::f32::consts::PI / 180.0;
 pub const TORSO_SPAN: [f32; 2] = [-0.07, 1.05];
 /// The mouth patch, laid flat from the front: half width, top, bottom.
 pub const MOUTH_SPAN: [f32; 3] = [0.04, 0.59, 0.53];
-/// The rag, laid flat from the front: half width, top, bottom.
-pub const CLOTH_SPAN: [f32; 3] = [0.08, 0.45, 0.25];
 
 // ---------------------------------------------------------------------------
 // Shared painting.
@@ -153,61 +152,84 @@ fn trickle(across: f32, along: f32, top: f32, width: f32, length: f32, seed: u32
 // ---------------------------------------------------------------------------
 // The painters.
 
-/// The face: a heavy, furrowed brow; deep sockets with small dull yellow
-/// eyes; two slits for a nose; hollow cheeks under sharp cheekbones; the
-/// upper lip torn back off red gums and teeth; blood round the jaw.
+/// The face: the skull under the skin. A heavy, furrowed brow; hollow
+/// temples; deep sockets with lidless, filmy eyes staring out; the nose
+/// rotted to a dark hole; sharp cheekbones over hollow cheeks; the upper
+/// lip shrunk back off dark gums and a few broken teeth; blood round the
+/// jaw.
 fn face(s: f32, t: f32, x: f32, y: f32) -> [f32; 3] {
     let [half, top, bottom] = FACE_SPAN;
     let mx = half * (1.0 - 2.0 * s);
     let my = top + (bottom - top) * t;
     let ax = mx.abs();
     let mut col = dead_skin(x, y, 500);
-    let mut k = 0.82 + 0.25 * smoothstep(0.56, 0.66, my);
+    let mut k = 0.8 + 0.25 * smoothstep(0.56, 0.66, my);
     // The brow: a lit ridge over the eyes, furrows above.
     let [ex, ey, ew, eh] = EYE;
-    k *= 1.0 + 0.18 * bump(my, ey + eh + 0.006, 0.006) * (1.0 - smoothstep(0.035, 0.048, ax));
+    k *= 1.0 + 0.2 * bump(my, ey + eh + 0.006, 0.006) * (1.0 - smoothstep(0.035, 0.048, ax));
     let furrow =
         (my * TAU / 0.0055).sin() * bump(my, 0.648, 0.012) * (1.0 - smoothstep(0.02, 0.035, ax));
     k *= 1.0 - 0.12 * furrow.max(0.0);
-    // Cheekbones lit, cheeks sunken under them.
-    k *= 1.0 + 0.16 * (1.0 - smoothstep(0.003, 0.012, Vec2f::new(ax - 0.037, my - 0.609).length()));
-    k *= 1.0 - 0.3 * (1.0 - smoothstep(0.004, 0.016, Vec2f::new(ax - 0.03, my - 0.594).length()));
-    // Sockets: deep, dark-rimmed, a small dull yellow eye low in each.
+    // Hollow temples, lit cheekbones, sunken cheeks below them.
+    k *= 1.0 - 0.35 * smoothstep(0.036, 0.046, ax) * bump(my, 0.627, 0.016);
+    k *= 1.0 + 0.2 * (1.0 - smoothstep(0.003, 0.012, Vec2f::new(ax - 0.038, my - 0.603).length()));
+    k *= 1.0 - 0.4 * (1.0 - smoothstep(0.004, 0.016, Vec2f::new(ax - 0.029, my - 0.592).length()));
+    // Sockets: deep and dark-rimmed, shadow gathering under the brow.
     let d = Vec2f::new((ax - ex) / ew, (my - ey) / eh).length();
-    // Shadow gathers round the socket under the brow.
-    k *= 1.0 - 0.35 * bump(d, 1.1, 0.5);
+    k *= 1.0 - 0.4 * bump(d, 1.1, 0.55);
+    col = mix(col, [0.3, 0.22, 0.22], 0.15 * bump(d, 1.0, 0.4));
     let socket = 1.0 - smoothstep(0.85, 1.0, d);
     col = mix(
         scale(col, k),
-        mix(scale(HOLLOW, 1.2), [0.16, 0.1, 0.08], 0.4),
+        mix(scale(HOLLOW, 1.2), [0.14, 0.09, 0.07], 0.4),
         socket,
     );
-    // A small, dull, yellowed eye deep in each, with a glint.
-    let eye = Vec2f::new(ax - ex - 0.001, my - ey + 0.0015).length();
-    let iris = 1.0 - smoothstep(0.0017, 0.0026, eye);
-    col = mix(col, [0.46, 0.38, 0.14], iris);
-    col = mix(col, [0.1, 0.08, 0.03], 1.0 - smoothstep(0.0005, 0.001, eye));
-    let glint = Vec2f::new(ax - ex - 0.0016, my - ey + 0.0008).length();
+    // A lidless eye in each: a filmy, yellowed ball with a pinprick of a
+    // pupil, staring.
+    let eye = Vec2f::new(ax - ex - 0.0008, my - ey + 0.001).length();
+    let ball = 1.0 - smoothstep(0.0026, 0.0038, eye);
+    let film = mix(
+        [0.42, 0.39, 0.28],
+        [0.26, 0.21, 0.14],
+        smoothstep(0.0, 0.0042, eye),
+    );
+    col = mix(col, film, ball * 0.85);
     col = mix(
         col,
-        [0.66, 0.6, 0.36],
-        1.0 - smoothstep(0.0003, 0.0007, glint),
+        [0.12, 0.09, 0.05],
+        1.0 - smoothstep(0.0005, 0.0009, eye),
     );
-    // The nose rotted away to two slits on a flattened bridge.
-    let [nx, ny] = NOSE;
-    let slit = Vec2f::new((ax - nx) / 0.0018, (my - ny) / 0.0055).length();
-    col = mix(col, HOLLOW, 1.0 - smoothstep(0.8, 1.0, slit));
-    col = scale(col, 1.0 - 0.2 * bump(slit, 1.4, 0.6));
-    // The upper lip torn back: bare red gums, a row of brown-stained
-    // teeth, dark between.
-    if my < GUM + 0.004 && my > TEETH - 0.002 && ax < 0.03 {
+    // The nose rotted away to a dark hole, pointed at the top.
+    let [nw, ny] = NOSE;
+    let f = ((my - (ny - 0.006)) / 0.012).clamp(0.0, 1.0);
+    let width = nw * (1.0 - f * f).max(0.0).sqrt();
+    let in_nose = (1.0 - smoothstep(0.75, 1.0, ax / width.max(1e-4)))
+        * smoothstep(ny - 0.0065, ny - 0.005, my)
+        * (1.0 - smoothstep(ny + 0.005, ny + 0.006, my));
+    col = scale(
+        col,
+        1.0 - 0.3 * bump(ax, 0.0, 0.012) * bump(my, ny, 0.01) * (1.0 - in_nose),
+    );
+    col = mix(col, HOLLOW, in_nose);
+    // The upper lip shrunk back: dark gums, a few broken teeth between
+    // the fangs, gaps between them.
+    if my < GUM + 0.004 && my > TEETH - 0.002 && ax < 0.024 {
         let gum = smoothstep(TEETH + 0.002, TEETH + 0.004, my);
-        let gums = mix([0.36, 0.13, 0.11], BLOOD, noise(x, y, 64, 501));
-        let tooth = (1.0 - smoothstep(0.32, 0.45, ((ax / 0.0042).fract() - 0.5).abs()))
-            * (1.0 - smoothstep(0.022, 0.028, ax));
-        let teeth = mix(scale(HOLLOW, 1.5), mix(ENAMEL, BARK, 0.35), tooth);
+        let gums = mix([0.28, 0.1, 0.085], BLOOD, noise(x, y, 64, 501));
+        let lane = (mx / 0.0042).floor();
+        let present = rand(lane as i32 as u32, 7, 505) > 0.3;
+        let worn = 0.4 * rand(lane as i32 as u32, 8, 505);
+        let tooth = (1.0 - smoothstep(0.3, 0.45, ((mx / 0.0042).fract() - 0.5).abs()))
+            * smoothstep(TEETH - 0.002 + worn * 0.006, TEETH + worn * 0.006, my)
+            * if present { 1.0 } else { 0.0 };
+        let enamel = mix(
+            mix(ENAMEL, BARK, 0.5),
+            UMBER,
+            0.3 * rand(lane as i32 as u32, 9, 505),
+        );
+        let teeth = mix(scale(HOLLOW, 1.2), enamel, tooth);
         let mouth = mix(teeth, gums, gum);
-        let lip = smoothstep(GUM + 0.004, GUM, my) * (1.0 - smoothstep(0.026, 0.03, ax));
+        let lip = smoothstep(GUM + 0.004, GUM, my) * (1.0 - smoothstep(0.02, 0.024, ax));
         col = mix(col, mouth, lip);
     }
     // Below the teeth: the jaw, smeared with blood dribbling down the chin.
@@ -217,13 +239,13 @@ fn face(s: f32, t: f32, x: f32, y: f32) -> [f32; 3] {
         col = mix(
             col,
             BLOOD,
-            0.75 * smear.min(1.0) * (1.0 - smoothstep(0.035, 0.05, ax)),
+            0.7 * smear.min(1.0) * (1.0 - smoothstep(0.03, 0.045, ax)),
         );
-        k = 0.8 + 0.2 * smoothstep(0.52, 0.56, my);
+        k = 0.75 + 0.2 * smoothstep(0.52, 0.56, my);
         col = scale(col, k);
-        // The lower gums and teeth along the top of the jaw in front.
-        let lower = bump(my, 0.545, 0.004) * (1.0 - smoothstep(0.018, 0.024, ax));
-        col = mix(col, [0.36, 0.13, 0.11], lower);
+        // The lower gums along the top of the jaw in front.
+        let lower = bump(my, 0.545, 0.004) * (1.0 - smoothstep(0.014, 0.02, ax));
+        col = mix(col, [0.28, 0.1, 0.085], lower);
     }
     // A scar across the scalp.
     let scar =
@@ -289,10 +311,13 @@ fn torso(s: f32, t: f32, _x: f32, _y: f32) -> [f32; 3] {
     let sternum = smoothstep(0.52, 0.58, u) * (1.0 - smoothstep(0.9, 0.95, u));
     k *= 1.0 + sternum * (0.18 * bump(aa, 0.0, 0.08) - 0.25 * bump(aa, 0.16, 0.07));
     let arch = 0.52 - 0.09 * aa;
-    k *= 1.0 - 0.35 * bump(u, arch - 0.035, 0.045) * (1.0 - smoothstep(1.2, 1.5, aa));
+    k *= 1.0 - 0.5 * bump(u, arch - 0.035, 0.05) * (1.0 - smoothstep(1.2, 1.5, aa));
+    // The armpits, and the flanks below the ribs, in shadow.
+    k *= 1.0 - 0.5 * bump(aa, 1.62, 0.3) * bump(u, 0.8, 0.09);
+    k *= 1.0 - 0.22 * bump(aa, 1.57, 0.6) * (1.0 - smoothstep(0.35, 0.65, u));
     // The belly sunken, the navel, the hip bones jutting.
     let belly = (1.0 - smoothstep(0.8, 1.2, aa)) * bump(u, 0.3, 0.16);
-    k *= 1.0 - 0.15 * belly;
+    k *= 1.0 - 0.32 * belly;
     let navel = Vec2f::new(a * 0.12, u - 0.24).length();
     col = mix(col, HOLLOW, 1.0 - smoothstep(0.006, 0.012, navel));
     k *= 1.0 + 0.2 * bump(u, 0.1, 0.04) * bump(aa, 0.95, 0.3);
@@ -347,22 +372,19 @@ fn torso(s: f32, t: f32, _x: f32, _y: f32) -> [f32; 3] {
     col
 }
 
-/// An arm or the neck, round it (s) and along it (t): stringy sinews
-/// standing out along it, veins, claw scratches, a crust of old blood, a
-/// knob of bone at each end.
+/// An arm or the neck, round it (s, its outside in the middle) and along
+/// it (t): stringy sinews standing out along it with dark grooves between,
+/// the ridge of a bone, veins, claw scratches, old blood, the inside in
+/// shadow, and a bony knob at each end.
 fn arm(s: f32, t: f32, _x: f32, _y: f32) -> [f32; 3] {
     let (u, v) = (s * S, t * 64.0);
     let mut col = dead_skin(u, v, 530);
-    let sinew = fbm2(u, v, 12, 1, 3, 531);
-    let mut k = 0.78 + 0.45 * (sinew - 0.5);
-    k *= 1.0 + 0.2 * bump(s, 0.38, 0.05) + 0.2 * bump(s, 0.62, 0.05) - 0.18 * bump(s, 0.5, 0.06);
-    // A knob at each end.
-    let end = t.min(1.0 - t);
-    k *= 1.0 + 0.15 * bump(end, 0.05, 0.05) - 0.3 * (1.0 - smoothstep(0.0, 0.04, end));
-    // Scratches.
+    let mut k = sinews(s, u, v, 531);
+    // The bone's ridge, lit, with a groove beside it.
+    k *= 1.0 + 0.22 * bump(s, 0.32, 0.025) * bump(t, 0.5, 0.4) - 0.18 * bump(s, 0.36, 0.03);
+    k *= ends(t);
     let scratch = jagged((s - 0.2 - 0.3 * t) * 0.3, t * 0.3, 0.003, 532) * bump(t, 0.5, 0.25);
     col = mix(col, [0.4, 0.17, 0.14], 0.7 * scratch);
-    // A crust of blood near the lower end.
     col = mix(
         col,
         BLOOD,
@@ -371,17 +393,15 @@ fn arm(s: f32, t: f32, _x: f32, _y: f32) -> [f32; 3] {
     scale(col, k)
 }
 
-/// A thigh or shin, round it (s, its front in the middle) and along it
-/// (t): the shinbone's edge lit down the front, the kneecap's knob at the
-/// top, scabs, and dirt caked thicker towards the foot.
+/// A thigh or shin, round it (s, its outside in the middle) and along it
+/// (t): sinews, the shinbone's lit edge, the inside in shadow, a knob at
+/// the knee, scabs, and dirt caked thicker towards the foot.
 fn leg(s: f32, t: f32, _x: f32, _y: f32) -> [f32; 3] {
     let (u, v) = (s * S, t * 64.0);
     let mut col = dead_skin(u, v, 540);
-    let mut k = 0.85 + 0.25 * (fbm2(u, v, 10, 1, 3, 541) - 0.5);
-    k *= 1.0 + 0.2 * bump(s, 0.5, 0.04) - 0.12 * bump(s, 0.44, 0.05);
-    let end = t.min(1.0 - t);
-    k *= 1.0 + 0.18 * bump(t, 0.06, 0.05) * bump(s, 0.5, 0.15)
-        - 0.3 * (1.0 - smoothstep(0.0, 0.04, end));
+    let mut k = sinews(s, u, v, 541);
+    k *= 1.0 + 0.24 * bump(s, 0.27, 0.025) - 0.16 * bump(s, 0.31, 0.03);
+    k *= ends(t);
     col = mix(
         col,
         BLOOD,
@@ -390,6 +410,23 @@ fn leg(s: f32, t: f32, _x: f32, _y: f32) -> [f32; 3] {
     let dirt = smoothstep(0.35, 1.0, t) * smoothstep(0.4, 0.65, fbm(u, v, 8, 3, 543));
     col = mix(col, scale(UMBER, 0.9), 0.75 * dirt);
     scale(col, k)
+}
+
+/// The shading of a wasted limb round it: cords of sinew along it with
+/// dark grooves between, and the inside (the patch's edges) in shadow.
+fn sinews(s: f32, u: f32, v: f32, seed: u32) -> f32 {
+    let wander = 0.25 * (fbm2(u, v, 4, 2, 2, seed) - 0.5);
+    let cord = ((s * 7.0 + wander) * TAU).cos();
+    let mut k = 0.86 + 0.16 * cord * (0.5 + fbm2(u, v, 6, 2, 2, seed + 1));
+    k *= 0.85 + 0.3 * (fbm2(u, v, 12, 1, 3, seed + 2) - 0.5) + 0.15;
+    k * (0.58 + 0.42 * bump(s, 0.5, 0.5))
+}
+
+/// The shading along a limb from end to end: a lit knob of bone near each
+/// end, gone dark with grime where it tucks into the joint.
+fn ends(t: f32) -> f32 {
+    let end = t.min(1.0 - t);
+    (1.0 + 0.18 * bump(end, 0.07, 0.04)) * (0.5 + 0.5 * smoothstep(0.0, 0.05, end))
 }
 
 /// The back of a hand (the middle of the patch) from its knuckles (t = 0)
@@ -411,54 +448,57 @@ fn hand(s: f32, t: f32, _x: f32, _y: f32) -> [f32; 3] {
     scale(col, k)
 }
 
-/// A finger or toe from its root (s = 0) to the point of its claw: dead
-/// skin creased at the knuckles, then a thick yellowed claw going dark
-/// with blood at the tip.
+/// A finger or toe from its root (s = 0) to the point of its claw (the
+/// last quarter): dead skin knuckled and creased, bloody towards the end,
+/// then a short, thick claw of dark horn going black with blood at its tip.
 fn finger(s: f32, t: f32, x: f32, y: f32) -> [f32; 3] {
     let across = 0.72 + 0.4 * (1.0 - (2.0 * t - 1.0).powi(2));
     let mut skin = dead_skin(x * 3.0, y * 3.0, 560);
-    skin = scale(
-        skin,
-        1.0 - 0.35 * bump(s, 0.3, 0.04) - 0.35 * bump(s, 0.52, 0.04),
-    );
-    skin = mix(skin, BLOOD, 0.6 * smoothstep(0.35, 0.6, s));
+    // A knuckle: a lit knob between dark creases.
+    let knuckle = |at: f32| {
+        0.25 * bump(s, at, 0.035)
+            - 0.4 * bump(s, at - 0.045, 0.015)
+            - 0.4 * bump(s, at + 0.045, 0.015)
+    };
+    skin = scale(skin, 1.0 + knuckle(0.43) + knuckle(0.2) * 0.6);
+    skin = mix(skin, BLOOD, 0.6 * smoothstep(0.45, 0.72, s));
     let horn = mix(
-        [0.5, 0.44, 0.3],
-        [0.33, 0.27, 0.18],
+        [0.3, 0.23, 0.14],
+        [0.2, 0.15, 0.09],
         fbm2(x, y, 4, 32, 2, 561),
     );
-    let claw = mix(horn, BLOOD, smoothstep(0.75, 0.95, s));
-    let claw = mix(claw, scale(HOLLOW, 1.5), smoothstep(0.92, 1.0, s) * 0.6);
-    let is_claw = smoothstep(0.6, 0.64, s);
+    let claw = mix(horn, BLOOD, smoothstep(0.84, 0.95, s));
+    let claw = mix(claw, scale(HOLLOW, 1.3), smoothstep(0.94, 1.0, s) * 0.7);
+    let is_claw = smoothstep(0.75, 0.78, s);
     let mut col = mix(skin, claw, is_claw);
-    col = scale(col, across * (1.0 - 0.4 * bump(s, 0.62, 0.02)));
+    col = scale(col, across * (1.0 - 0.45 * bump(s, 0.765, 0.015)));
     col
 }
 
-/// The maw from the front: gums and wet flesh round its edges going down
-/// to a black gullet.
+/// The maw from the front: dark gums and wet flesh round its edges going
+/// down to a black gullet.
 fn mouth(s: f32, t: f32, x: f32, y: f32) -> [f32; 3] {
     let edge = (s - 0.5).abs().max((t - 0.4).abs() * 0.8) * 2.0;
     let deep = mix(
-        [0.3, 0.07, 0.06],
-        [0.07, 0.025, 0.025],
-        1.0 - smoothstep(0.3, 0.85, edge),
+        [0.2, 0.05, 0.045],
+        [0.045, 0.018, 0.018],
+        1.0 - smoothstep(0.35, 0.9, edge),
     );
-    let wet = smoothstep(0.7, 0.8, noise(x, y, 32, 570)) * 0.25;
+    let wet = smoothstep(0.7, 0.8, noise(x, y, 32, 570)) * 0.2;
     scale(deep, 1.0 + wet)
 }
 
-/// A fang from the gum (s = 0) to its point: red gum at the root, then
-/// stained yellow tooth, browner at the root, bloody at the tip.
+/// A tooth from the gum (s = 0) to its point: dark gum at the root, then
+/// yellow-brown, stained and browner towards the root, bloody at the tip.
 fn tooth(s: f32, t: f32, x: f32, y: f32) -> [f32; 3] {
     let enamel = mix(
         ENAMEL,
         BARK,
-        0.45 * (1.0 - smoothstep(0.2, 0.6, s)) + 0.2 * noise(x, y, 32, 580),
+        0.35 + 0.35 * (1.0 - smoothstep(0.2, 0.7, s)) + 0.2 * noise(x, y, 32, 580),
     );
-    let mut col = mix([0.36, 0.12, 0.1], enamel, smoothstep(0.12, 0.2, s));
+    let mut col = mix([0.28, 0.1, 0.085], enamel, smoothstep(0.12, 0.2, s));
     col = mix(col, BLOOD, 0.5 * smoothstep(0.7, 1.0, s));
-    scale(col, 0.75 + 0.35 * (1.0 - (2.0 * t - 1.0).powi(2)))
+    scale(col, 0.68 + 0.3 * (1.0 - (2.0 * t - 1.0).powi(2)))
 }
 
 /// The top of a foot from its toes (t = 0) to its heel: tendons, knuckles,
@@ -474,14 +514,15 @@ fn foot(s: f32, t: f32, _x: f32, _y: f32) -> [f32; 3] {
     scale(col, k * (0.6 + 0.4 * top))
 }
 
-/// The rag at its hips: grey-brown linen gone filthy, a twisted cord at
-/// the top, rents, blood, and a frayed hem.
+/// One strip of the rag at its hips, top (t = 0) to hem: dark,
+/// filthy linen hanging in folds, a knot at the top, rents, blood, and a
+/// frayed, tattered hem.
 fn cloth(s: f32, t: f32, x: f32, y: f32) -> [f32; 3] {
-    let linen = [0.37, 0.32, 0.25];
+    let linen = [0.29, 0.25, 0.19];
     let (wx, wy) = warp(x, y, 10.0, 600);
     let mut col = mix(
         linen,
-        scale(linen, 0.6),
+        scale(linen, 0.55),
         smoothstep(0.4, 0.7, fbm(wx, wy, 6, 3, 601)),
     );
     col = mix(
@@ -489,22 +530,20 @@ fn cloth(s: f32, t: f32, x: f32, y: f32) -> [f32; 3] {
         BLOOD,
         0.6 * smoothstep(0.62, 0.78, fbm(wx, wy, 8, 3, 602)),
     );
-    col = mix(col, UMBER, 0.5 * smoothstep(0.5, 1.0, t));
-    let fold = fbm2(x, y, 6, 1, 3, 603);
+    col = mix(col, UMBER, 0.55 * smoothstep(0.4, 1.0, t));
+    // Folds hanging down, lit on their ridges, dark in their hollows.
+    let fold = (s * 2.3 * TAU + 3.0 * fbm2(x, y, 3, 1, 2, 603)).sin();
     let weave = (x * TAU / 1.2).cos() * (y * TAU / 1.2).cos();
-    let mut k = (0.65 + 0.55 * fold) * (1.0 + 0.1 * weave);
+    let mut k = (0.82 + 0.3 * fold) * (1.0 + 0.1 * weave);
     k *= 0.92 + 0.16 * noise2(x, y, 2, 64, 604);
     // Rents in it, dark.
     let rent = smoothstep(0.72, 0.76, fbm(wx * 2.0, wy, 8, 2, 605));
     k *= 1.0 - 0.6 * rent;
-    // The cord.
-    let cord = 1.0 - smoothstep(0.08, 0.1, t);
-    let twist = ((x + y * 2.0) * TAU / 2.0).sin();
-    col = mix(col, scale(BARK, 0.9 + 0.2 * twist), cord);
-    k *= 1.0 - 0.4 * bump(t, 0.1, 0.012);
-    // The hem: frayed threads.
-    k *= 1.0 - 0.35 * smoothstep(0.85, 1.0, t) * noise2(x, y, 96, 2, 606);
-    let _ = s;
+    // A knot at the top.
+    k *= 1.0 - 0.45 * (1.0 - smoothstep(0.05, 0.1, t)) * (0.5 + 0.5 * (x * TAU / 1.5).sin());
+    // The hem: loose threads hanging, tattered dark.
+    let threads = noise2(x, y, 96, 2, 606);
+    k *= 1.0 - 0.6 * smoothstep(0.75, 1.0, t) * smoothstep(0.35, 0.65, threads);
     scale(col, k)
 }
 
@@ -600,7 +639,7 @@ mod tests {
         let maw = mean(&img, MOUTH, |_, _| true);
         assert!(maw[0] > 1.8 * maw[1] && maw[0] < 0.4, "{maw:?}");
         // The claws' tips are darker than their roots.
-        let root = mean(&img, FINGER, |s, _| s > 0.64 && s < 0.72);
+        let root = mean(&img, FINGER, |s, _| s > 0.78 && s < 0.84);
         let tip = mean(&img, FINGER, |s, _| s > 0.92);
         assert!(tip.iter().sum::<f32>() < root.iter().sum::<f32>());
     }
