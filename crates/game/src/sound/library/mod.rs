@@ -5,7 +5,11 @@
 //! Nothing hisses: every recipe is cut off steeply well below 8 kHz. Each
 //! sound has several variants from different seeds; the dice also nudge
 //! pitches, timings and balances, so no two variants are alike.
+//!
+//! Beside the sounds that play once are the beds that go round and round
+//! under them, the dungeon's own noise (see [`LoopId`]).
 
+mod ambience;
 mod combat;
 mod creatures;
 mod magic;
@@ -15,6 +19,8 @@ mod reward;
 mod world;
 
 use super::dsp::{Dice, finish};
+pub use ambience::{LOOP_RATE, LoopId};
+use ambience::{chain, drip, moan, settle, skitter};
 use combat::*;
 use creatures::*;
 use magic::*;
@@ -95,10 +101,27 @@ pub enum SoundId {
     ClaySmash,
     /// A blow on old wood that holds.
     WoodKnock,
+    /// A drop of water falling into a pool.
+    Drip,
+    /// Stone settling somewhere far off, and what it shakes loose.
+    Settle,
+    /// A length of chain shifting on its hook.
+    Chain,
+    /// A moan from far down a shaft, which may only be the wind.
+    Moan,
+    /// Something small running along the foot of a wall.
+    Skitter,
+    /// A skeleton that has not seen the player, shifting where it stands.
+    IdleSkeleton,
+    /// A ghoul that has not seen the player, breathing.
+    IdleGhoul,
+    /// A brute or a lord that has not seen the player, breathing in its
+    /// helm.
+    IdleBrute,
 }
 
 impl SoundId {
-    pub const ALL: [SoundId; 42] = [
+    pub const ALL: [SoundId; 50] = [
         SoundId::SwingLight,
         SoundId::SwingHeavy,
         SoundId::Miss,
@@ -141,6 +164,14 @@ impl SoundId {
         SoundId::WoodSmash,
         SoundId::ClaySmash,
         SoundId::WoodKnock,
+        SoundId::Drip,
+        SoundId::Settle,
+        SoundId::Chain,
+        SoundId::Moan,
+        SoundId::Skitter,
+        SoundId::IdleSkeleton,
+        SoundId::IdleGhoul,
+        SoundId::IdleBrute,
     ];
 
     /// Its position in [`SoundId::ALL`].
@@ -193,6 +224,14 @@ impl SoundId {
             SoundId::WoodSmash => "wood_smash",
             SoundId::ClaySmash => "clay_smash",
             SoundId::WoodKnock => "wood_knock",
+            SoundId::Drip => "drip",
+            SoundId::Settle => "settle",
+            SoundId::Chain => "chain",
+            SoundId::Moan => "moan",
+            SoundId::Skitter => "skitter",
+            SoundId::IdleSkeleton => "idle_skeleton",
+            SoundId::IdleGhoul => "idle_ghoul",
+            SoundId::IdleBrute => "idle_brute",
         }
     }
 
@@ -201,7 +240,7 @@ impl SoundId {
         match self {
             // Heard over and over (a smash for five kinds of prop): more to
             // go round.
-            SoundId::Footstep | SoundId::WoodSmash => 6,
+            SoundId::Footstep | SoundId::WoodSmash | SoundId::Drip => 6,
             SoundId::NoticeLord | SoundId::DeathLord | SoundId::PlayerDeath => 4,
             _ => 5,
         }
@@ -266,6 +305,14 @@ impl SoundId {
             SoundId::WoodSmash => wood_smash(d),
             SoundId::ClaySmash => clay_smash(d),
             SoundId::WoodKnock => wood_knock(d),
+            SoundId::Drip => drip(d),
+            SoundId::Settle => settle(d),
+            SoundId::Chain => chain(d),
+            SoundId::Moan => moan(d),
+            SoundId::Skitter => skitter(d),
+            SoundId::IdleSkeleton => idle_skeleton(d),
+            SoundId::IdleGhoul => idle_ghoul(d),
+            SoundId::IdleBrute => idle_brute(d),
         };
         finish(raw, self.level())
     }

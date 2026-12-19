@@ -10,7 +10,7 @@ use crate::sound::dsp::*;
 /// A soft blow: a rounded pulse `width` seconds wide with only a little
 /// noise in it, cut steeply above `bright` Hz. What sets the knocks here
 /// ringing; unlike the shared strike, no hiss rides on top of it.
-fn tap(d: &mut Dice, width: f32, bright: f32) -> Vec<f32> {
+pub(super) fn tap(d: &mut Dice, width: f32, bright: f32) -> Vec<f32> {
     let n = samples(width).max(2);
     let mut raw: Vec<f32> = (0..n)
         .map(|i| {
@@ -25,7 +25,7 @@ fn tap(d: &mut Dice, width: f32, bright: f32) -> Vec<f32> {
 
 /// A dull knock: a few modes at `ratios` of `freq`, each shorter and
 /// fainter than the one below, set going by a soft tap.
-fn dull_knock(
+pub(super) fn dull_knock(
     d: &mut Dice,
     freq: f32,
     ratios: &[f32],
@@ -53,7 +53,7 @@ fn dull_knock(
 const SLAB: [f32; 3] = [1.0, 1.62, 2.7];
 
 /// A low thump: a clean sine falling in pitch, with no drive to roughen it.
-fn low_thump(d: &mut Dice, f0: f32, f1: f32, tau: f32) -> Vec<f32> {
+pub(super) fn low_thump(d: &mut Dice, f0: f32, f1: f32, tau: f32) -> Vec<f32> {
     let f0 = d.vary(f0, 0.06);
     let f1 = d.vary(f1, 0.05);
     glide(tau * 4.0 + 0.05, f0, f1, tau * 0.6, |t| ad(t, 0.004, tau))
@@ -61,7 +61,13 @@ fn low_thump(d: &mut Dice, f0: f32, f1: f32, tau: f32) -> Vec<f32> {
 
 /// Soft friction or breath: pink noise in a steep band from `lo` to `hi`
 /// Hz, shaped by `env(t)`, with a little slow movement in it.
-fn rub(d: &mut Dice, seconds: f32, lo: f32, hi: f32, env: impl Fn(f32) -> f32) -> Vec<f32> {
+pub(super) fn rub(
+    d: &mut Dice,
+    seconds: f32,
+    lo: f32,
+    hi: f32,
+    env: impl Fn(f32) -> f32,
+) -> Vec<f32> {
     let raw = band4(&pink(d, samples(seconds)), lo, hi);
     let drift = wander(d, seconds, 0.03);
     raw.iter()

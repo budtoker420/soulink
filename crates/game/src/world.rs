@@ -119,6 +119,9 @@ pub struct World {
     winded: f32,
     /// The torches on this floor's walls, placed when it was generated.
     pub torches: Vec<Torch>,
+    /// The places on this floor that make a sound of their own: the
+    /// torches again, and where water drips.
+    pub places: crate::sound::ambience::Places,
     /// The cobwebs, dust, rubble and bones on this floor, baked into its
     /// mesh. (What stands on it and can be smashed is in the fight's
     /// keeping: [`Combat::props`].)
@@ -169,6 +172,7 @@ impl World {
         let torches = torches::place(&floor, run.seed);
         let furnishing = decor::place(&floor, &torches, run.seed);
         combat.props = furnishing.props;
+        let places = crate::sound::ambience::Places::of(&floor, &torches, run.seed);
         let explored = Explored::for_grid(&floor);
         let mut world = Self {
             run,
@@ -189,6 +193,7 @@ impl World {
             fizzle: 0.0,
             winded: 0.0,
             torches,
+            places,
             litter: furnishing.litter,
             ids,
             notice: None,
@@ -416,6 +421,7 @@ impl World {
         self.run.descend();
         self.floor = self.run.generate_floor();
         self.torches = torches::place(&self.floor, self.run.seed);
+        self.places = crate::sound::ambience::Places::of(&self.floor, &self.torches, self.run.seed);
         let pitch = self.player.pitch;
         self.player = Player::spawn(&self.floor, self.floor.entrance);
         self.player.pitch = pitch;
@@ -524,6 +530,14 @@ impl World {
         self.sfx.hear(&self.events, hand, me, walked, dt, |p| {
             !combat::line_of_sight(floor, me.pos, p)
         });
+        let around = crate::sound::ambience::Around {
+            listener: me,
+            depth: self.run.depth,
+            places: &self.places,
+            enemies: &self.combat.enemies,
+        };
+        self.sfx
+            .ambience(&around, dt, |p| !combat::line_of_sight(floor, me.pos, p));
         self.drop_enemy_loot();
         self.award_kills();
     }

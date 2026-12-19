@@ -6,7 +6,11 @@
 //! ([`cues_for`], [`use_cue`], [`place`]) so it can be tested without a
 //! device; [`Sfx`] does the playing. Its jitter has its own seeded generator
 //! and never touches the simulation's.
+//!
+//! Under what happens lies the dungeon's own noise, which never stops:
+//! see [`ambience`].
 
+pub mod ambience;
 pub mod analysis;
 pub mod dsp;
 pub mod library;
@@ -23,7 +27,7 @@ use engine::{
     glam::Vec2,
 };
 
-pub use library::SoundId;
+pub use library::{LOOP_RATE, LoopId, SoundId};
 
 use crate::{
     combat::{Chest, EnemyKind, Event, ShotKind, Stroke},
@@ -34,20 +38,36 @@ use crate::{
 };
 
 /// Every variant of every sound, rendered and ready, each with the trim
-/// that brings it to the common loudness (see [`trim_for`]).
+/// that brings it to the common loudness (see [`trim_for`]), and the beds
+/// that go round under them, with theirs (see [`bed_trim_for`]).
 #[derive(Debug, Clone)]
 pub struct Bank {
     clips: Vec<Vec<Clip>>,
     trims: Vec<Vec<f32>>,
+    beds: Vec<Vec<Clip>>,
+    bed_trims: Vec<Vec<f32>>,
+}
+
+/// One thing for the bank to render.
+#[derive(Debug, Clone, Copy)]
+enum Job {
+    Sound(SoundId, usize),
+    Bed(LoopId, usize),
 }
 
 impl Bank {
     /// Renders everything, spread over the machine's cores. The result is
     /// the same however many there are.
     pub fn render() -> Self {
-        let jobs: Vec<(SoundId, usize)> = SoundId::ALL
+        // The beds first: they are the longest, and so best spread.
+        let jobs: Vec<Job> = LoopId::ALL
             .iter()
-            .flat_map(|&id| (0..id.variants()).map(move |v| (id, v)))
+            .flat_map(|&id| (0..id.variants()).map(move |v| Job::Bed(id, v)))
+            .chain(
+                SoundId::ALL
+                    .iter()
+                    .flat_map(|&id| (0..id.variants()).map(move |v| Job::Sound(id, v))),
+            )
             .collect();
         let threads = std::thread::available_parallelism()
             .map_or(4, |n| n.get())
@@ -60,8 +80,14 @@ impl Bank {
                         let mut mine = Vec::new();
                         loop {
                             let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                            let Some(&(id, v)) = jobs.get(i) else { break };
-                            mine.push((i, id.render(v)));
+                            let Some(&job) = jobs.get(i) else { break };
+                            mine.push((
+                                i,
+                                match job {
+                                    Job::Sound(id, v) => id.render(v),
+                                    Job::Bed(id, v) => id.render(v),
+                                },
+                            ));
                         }
                         mine
                     })
@@ -75,12 +101,37 @@ impl Bank {
         done.sort_by_key(|(i, _)| *i);
         let mut clips: Vec<Vec<Clip>> = SoundId::ALL.iter().map(|_| Vec::new()).collect();
         let mut trims: Vec<Vec<f32>> = SoundId::ALL.iter().map(|_| Vec::new()).collect();
+        let mut beds: Vec<Vec<Clip>> = LoopId::ALL.iter().map(|_| Vec::new()).collect();
+        let mut bed_trims: Vec<Vec<f32>> = LoopId::ALL.iter().map(|_| Vec::new()).collect();
         for (i, samples) in done {
-            let (id, _) = jobs[i];
-            trims[id.index()].push(trim_for(&samples));
-            clips[id.index()].push(Clip::new(samples, dsp::RATE));
+            match jobs[i] {
+                Job::Sound(id, _) => {
+                    trims[id.index()].push(trim_for(&samples));
+                    clips[id.index()].push(Clip::new(samples, dsp::RATE));
+                }
+                Job::Bed(id, _) => {
+                    bed_trims[id.index()].push(bed_trim_for(&samples));
+                    beds[id.index()].push(Clip::new(samples, LOOP_RATE));
+                }
+            }
         }
-        Self { clips, trims }
+        Self {
+            clips,
+            trims,
+            beds,
+            bed_trims,
+        }
+    }
+
+    /// The variants of the bed `id`.
+    pub fn beds(&self, id: LoopId) -> &[Clip] {
+        &self.beds[id.index()]
+    }
+
+    /// The gain that brings variant `v` of the bed `id` to the middle
+    /// tier, before its own (see [`ambience::bed_tier`]).
+    pub fn bed_trim(&self, id: LoopId, v: usize) -> f32 {
+        self.bed_trims[id.index()].get(v).copied().unwrap_or(0.0)
     }
 
     /// The variants of `id`.
@@ -194,6 +245,30 @@ pub fn trim_for(samples: &[f32]) -> f32 {
     by_loudness.min(by_peak) / engine::audio::MASTER
 }
 
+/// Seconds of a bed that are measured to trim it: enough to say how loud
+/// the whole of it is.
+const BED_MEASURED: f32 = 12.0;
+
+/// The gain that brings a bed, `samples` at [`LOOP_RATE`], to
+/// [`MID_LOUDNESS`] at the master. A bed has no loudest moment to go by,
+/// so it is measured over its length: [`analysis::loudness_mean`].
+pub fn bed_trim_for(samples: &[f32]) -> f32 {
+    // Measured at the render rate: every other sample is put back.
+    let n = samples
+        .len()
+        .min((BED_MEASURED * LOOP_RATE as f32) as usize);
+    let mut full = Vec::with_capacity(2 * n);
+    for i in 0..n {
+        full.push(samples[i]);
+        full.push(0.5 * (samples[i] + samples[(i + 1) % samples.len()]));
+    }
+    let loud = analysis::loudness_mean(&full);
+    if loud <= -119.0 {
+        return 0.0;
+    }
+    10f32.powf((MID_LOUDNESS - loud) / 20.0) / engine::audio::MASTER
+}
+
 /// Where each sound sits in the mix: dB above or below the middle tier.
 /// Lowest are the steady small sounds of moving about and handling
 /// things, then the whoosh of swings, a knock on wood that holds (short
@@ -201,11 +276,17 @@ pub fn trim_for(samples: &[f32]) -> f32 {
 /// tells; hits, smashing a prop, enemy voices, the player's pain and the
 /// bell of a new level are the middle (a long, sustained ring needs no more
 /// to stand out); the big moments (a lord, a brute dying, the
-/// guard broken, the player dying, a bolt bursting) are highest.
+/// guard broken, the player dying, a bolt bursting) are highest. The
+/// dungeon's own small sounds, heard close, sit down among the handling
+/// of things; they are seldom heard close (see [`ambience`]).
 pub fn tier(id: SoundId) -> f32 {
     use SoundId::*;
     match id {
         Footstep => -11.0,
+        Settle | Moan | Chain => -12.0 + ambience::LEVEL,
+        Skitter => -9.0 + ambience::LEVEL,
+        Drip => -7.0 + ambience::LEVEL,
+        IdleSkeleton | IdleGhoul | IdleBrute => -6.0 + ambience::LEVEL,
         PickUp | Deny | BowDraw | Fizzle => -6.0,
         SwingLight | SwingHeavy | Miss | Cast | BowRelease | BoltRelease | Thump => -4.0,
         WoodKnock => -4.0,
@@ -315,6 +396,9 @@ fn is_voice(id: SoundId) -> bool {
             | DeathLord
             | PlayerHurt
             | PlayerDeath
+            | IdleSkeleton
+            | IdleGhoul
+            | IdleBrute
     )
 }
 
@@ -683,6 +767,8 @@ pub struct Sfx {
     to_next_step: f32,
     /// The volume is all the way down: nothing is played at all.
     muted: bool,
+    /// The dungeon's own noise, from one tick to the next.
+    ambience: ambience::Ambience,
 }
 
 impl Sfx {
@@ -734,13 +820,18 @@ impl Sfx {
     /// Plays `cue` as heard by `listener`; `occluded` says whether a wall
     /// stands between them.
     pub fn play(&mut self, cue: Cue, listener: Listener, occluded: bool) {
+        let heard = place(listener, cue.at, occluded);
+        self.play_heard(cue, heard);
+    }
+
+    /// Plays `cue` heard as `heard`, wherever it says it is.
+    pub fn play_heard(&mut self, cue: Cue, heard: Heard) {
         if !self.ready() {
             return;
         }
         let (Some(bank), Some(dice)) = (&self.bank, &mut self.dice) else {
             return;
         };
-        let heard = place(listener, cue.at, occluded);
         let gain = cue.gain * heard.gain * dice.range(0.89, 1.0);
         if gain < 0.002 {
             return;
@@ -795,6 +886,32 @@ impl Sfx {
         }
     }
 
+    /// One tick of the dungeon's own noise, heard from where `around`
+    /// says: steers the beds and plays what the place lets fall (see
+    /// [`ambience`]). `occluded(p)` says whether a wall stands between the
+    /// listener and `p`.
+    pub fn ambience(
+        &mut self,
+        around: &ambience::Around,
+        dt: f32,
+        occluded: impl Fn(Vec2) -> bool,
+    ) {
+        if !self.ready() {
+            return;
+        }
+        let Some(dice) = &mut self.dice else { return };
+        let orders = self.ambience.tick(around, dt, dice, occluded);
+        if let Some(bank) = &self.bank {
+            for order in &orders.beds {
+                let (clip, play) = bed_play(bank, order);
+                self.audio.bed(order.slot, clip, play);
+            }
+        }
+        for spot in orders.spots {
+            self.play_heard(spot.cue, spot.heard);
+        }
+    }
+
     /// Walks `walked` tiles in `dt` seconds; true when a foot lands.
     fn footstep(&mut self, walked: f32, dt: f32) -> bool {
         if walked <= 1e-4 || dt <= 0.0 {
@@ -811,10 +928,32 @@ impl Sfx {
     }
 }
 
+/// The clip a bed order asks for, if any, and how it is played.
+pub fn bed_play<'a>(bank: &'a Bank, order: &ambience::BedOrder) -> (Option<&'a Clip>, Play) {
+    let found = order
+        .what
+        .and_then(|(id, v)| Some((bank.beds(id).get(v)?, bank.bed_trim(id, v))));
+    let (clip, trim) = match found {
+        Some((clip, trim)) => (Some(clip), trim),
+        None => (None, 0.0),
+    };
+    let play = Play {
+        gain: order.gain * trim,
+        pan: order.pan,
+        rate: order.rate,
+        reverb: order.reverb,
+        cutoff: order.cutoff,
+        delay: clip.map_or(0.0, |c| order.start * c.seconds()),
+    };
+    (clip, play)
+}
+
 /// Renders every variant of every sound to a 16-bit WAV in `dir`, plus a
 /// short scene played through the real mixer (with its reverb and panning)
 /// as `scene.wav`, and returns lines of measurements: one per clip, one per
-/// moment of the scene, and the scene as a whole.
+/// moment of the scene, and the scene as a whole. The beds are written
+/// too, once round each, and `ambience.wav` is most of a minute of the
+/// dungeon left to itself (see [`hush`]).
 ///
 /// Levels are in dB. `loud` is a clip's own [`analysis::loudness`]; `m.pk`
 /// and `m.ld` are its peak and loudness at the master, as it plays when the
@@ -861,6 +1000,54 @@ pub fn audition(dir: &Path) -> std::io::Result<Vec<String>> {
             ));
         }
     }
+    lines.push(String::new());
+    lines.push(format!(
+        "{:<20} {:>6} {:>7} {:>5} {:>5} {:>5} {:>6}",
+        "bed", "secs", "cent.Hz", "low", "mid", "high", "m.ld"
+    ));
+    for &id in &LoopId::ALL {
+        for (v, clip) in bank.beds(id).iter().enumerate() {
+            let name = format!("{}_{}", id.name(), v + 1);
+            wav::write(
+                &dir.join(format!("{name}.wav")),
+                clip.samples(),
+                LOOP_RATE,
+                1,
+            )?;
+            // Measured at the render rate, each sample twice over.
+            let full: Vec<f32> = clip
+                .samples()
+                .iter()
+                .take(10 * LOOP_RATE as usize)
+                .flat_map(|&x| [x, x])
+                .collect();
+            let s = analysis::measure(&full);
+            let at_master =
+                analysis::db(bank.bed_trim(id, v) * engine::audio::MASTER) + ambience::bed_tier(id);
+            lines.push(format!(
+                "{:<20} {:>6.1} {:>7.0} {:>5.2} {:>5.2} {:>5.2} {:>6.1}",
+                name,
+                clip.seconds(),
+                s.centroid,
+                s.low,
+                s.mid,
+                s.high,
+                analysis::loudness_mean(&full) + at_master,
+            ));
+        }
+    }
+    let quiet = hush(&bank, HUSH_SECONDS, 3);
+    wav::write(&dir.join("ambience.wav"), &quiet, dsp::RATE, 2)?;
+    lines.push(String::new());
+    lines.push(format!(
+        "ambience.wav: {HUSH_SECONDS:.0} s of the third floor left to itself: \
+         {:.1} dB over the whole, loudest {:.0} ms {:.1} dB, peak {:.1} dB",
+        analysis::loudness_mean_stereo(&quiet),
+        analysis::LOUD_WINDOW * 1000.0,
+        analysis::loudness_stereo(&quiet),
+        analysis::db(dsp::peak(&quiet)),
+    ));
+    lines.push(String::new());
     let scene = scene(&bank);
     wav::write(&dir.join("scene.wav"), &scene.samples, dsp::RATE, 2)?;
     lines.push(String::new());
@@ -877,6 +1064,74 @@ pub fn audition(dir: &Path) -> std::io::Result<Vec<String>> {
     lines.push(String::new());
     lines.extend(scene.summary());
     Ok(lines)
+}
+
+/// Seconds of [`hush`] the audition writes.
+pub const HUSH_SECONDS: f32 = 50.0;
+
+/// The dungeon left to itself for `seconds` on floor `depth`, mixed
+/// offline exactly as the game would mix it: the listener stands in a
+/// room and turns slowly on the spot. A torch burns close by on the left
+/// and another across the room; water drips ahead; a ghoul that has not
+/// seen them breathes round a corner, and a skeleton stands behind.
+/// Interleaved stereo at the render rate.
+pub fn hush(bank: &Bank, seconds: f32, depth: u32) -> Vec<f32> {
+    let places = ambience::Places {
+        torches: vec![Vec2::new(-1.5, -2.0), Vec2::new(5.0, 1.0)],
+        drips: vec![Vec2::new(2.0, -3.5)],
+        key: 1,
+    };
+    let ghoul = Vec2::new(-4.0, -3.0);
+    let enemies = [
+        crate::combat::Enemy::new(EnemyKind::Ghoul, false, depth, ghoul),
+        crate::combat::Enemy::new(EnemyKind::Skeleton, false, depth, Vec2::new(3.0, 5.0)),
+    ];
+    let mut mixer = Mixer::new(dsp::RATE);
+    let mut dice = Rng::for_floor(2, 0, 0x5CE);
+    let mut state = ambience::Ambience::default();
+    let mut last: Vec<Option<usize>> = vec![None; SoundId::ALL.len()];
+    // One tick of the game is 800 frames: 60 a second.
+    let frames = dsp::RATE as usize / 60;
+    let dt = 1.0 / 60.0;
+    let mut buf = vec![0.0f32; 2 * frames];
+    let mut out = Vec::with_capacity(2 * dsp::samples(seconds));
+    for tick in 0..(seconds * 60.0) as usize {
+        let around = ambience::Around {
+            listener: Listener {
+                pos: Vec2::ZERO,
+                yaw: 0.12 * tick as f32 * dt,
+            },
+            depth,
+            places: &places,
+            enemies: &enemies,
+        };
+        // The ghoul is round a corner; everything else is in the open.
+        let orders = state.tick(&around, dt, &mut dice, |p| p == ghoul);
+        for order in &orders.beds {
+            let (clip, play) = bed_play(bank, order);
+            mixer.bed(order.slot, clip.cloned(), play);
+        }
+        for spot in orders.spots {
+            let (cue, heard) = (spot.cue, spot.heard);
+            let clips = bank.variants(cue.id);
+            let v = pick_variant(&mut dice, clips.len(), last[cue.id.index()]);
+            last[cue.id.index()] = Some(v);
+            mixer.play(
+                clips[v].clone(),
+                Play {
+                    gain: cue.gain * bank.trim(cue.id, v) * heard.gain,
+                    pan: heard.pan,
+                    rate: cue.rate,
+                    reverb: heard.reverb,
+                    cutoff: heard.cutoff,
+                    delay: cue.delay,
+                },
+            );
+        }
+        mixer.render(&mut buf);
+        out.extend_from_slice(&buf);
+    }
+    out
 }
 
 /// The test fight, mixed, with what it measures.
@@ -2011,6 +2266,72 @@ mod tests {
         let (_, smash) = at("sword smashes the table");
         assert!(knock > swing && knock < hit, "{knock} {swing} {hit}");
         assert!(smash > knock + 1.5, "{smash} {knock}");
+    }
+
+    #[test]
+    fn the_dungeon_left_alone_is_heard_and_sits_under_the_fight() {
+        let quiet = hush(bank(), 30.0, 1);
+        assert!(quiet.iter().all(|x| x.is_finite()));
+        // Once the beds are up: there to be heard, and no more.
+        let settled = &quiet[2 * dsp::samples(1.0)..];
+        let loud = analysis::loudness_mean_stereo(settled);
+        assert!((-42.0..=-31.0).contains(&loud), "{loud} dB");
+        // Nothing in it comes near a blow: its loudest moment is well
+        // under an ordinary hit, and its peak far from the limiter.
+        let fight = scene(bank());
+        let hit = fight
+            .moments
+            .iter()
+            .find(|m| m.label == "sword hits skeleton")
+            .expect("a hit")
+            .loudness;
+        let most = analysis::loudness_stereo(settled);
+        assert!(most < hit - 8.0, "{most} dB against a hit at {hit}");
+        assert!(loud < hit - 13.0, "{loud} dB against a hit at {hit}");
+        let peak = analysis::db(dsp::peak(&quiet));
+        assert!(peak < -16.0, "peak {peak} dB");
+        // It starts from silence and comes up, never all at once.
+        assert!(dsp::peak(&quiet[..96]) < 1e-3);
+        // Wide: the two sides are not the same sound.
+        let (mut same, mut l2, mut r2) = (0.0f64, 0.0f64, 0.0f64);
+        for f in settled.chunks(2) {
+            same += f64::from(f[0]) * f64::from(f[1]);
+            l2 += f64::from(f[0]) * f64::from(f[0]);
+            r2 += f64::from(f[1]) * f64::from(f[1]);
+        }
+        let alike = same / (l2 * r2).sqrt();
+        assert!(alike < 0.6, "the sides are {alike} alike");
+        assert!((l2 / r2).log10().abs() < 0.5, "{l2} left, {r2} right");
+        // Deeper down the drone has grown.
+        let deep = hush(bank(), 30.0, 11);
+        let deeper = analysis::loudness_mean_stereo(&deep[2 * dsp::samples(1.0)..]);
+        assert!(deeper > loud + 0.5, "{deeper} dB deep, {loud} at the top");
+    }
+
+    #[test]
+    fn every_bed_is_trimmed_to_its_tier() {
+        for &id in &LoopId::ALL {
+            let clips = bank().beds(id);
+            assert_eq!(clips.len(), id.variants(), "{id:?}");
+            for (v, clip) in clips.iter().enumerate() {
+                assert_eq!(clip.rate(), LOOP_RATE);
+                let full: Vec<f32> = clip.samples().iter().flat_map(|&x| [x, x]).collect();
+                let at_master = analysis::loudness_mean(&full)
+                    + analysis::db(bank().bed_trim(id, v) * engine::audio::MASTER);
+                // Measured over its first seconds, so the whole of a long
+                // one may stand a little off.
+                assert!(
+                    (at_master - MID_LOUDNESS).abs() < 1.5,
+                    "{}_{}: {at_master} dB",
+                    id.name(),
+                    v + 1
+                );
+                // Every bed lies under the footsteps, a torch at arm's
+                // length alone coming near them.
+                assert!(ambience::bed_tier(id) <= tier(SoundId::Footstep) + 0.5);
+            }
+        }
+        assert_eq!(bed_trim_for(&[0.0; 100]), 0.0);
     }
 
     #[test]

@@ -66,6 +66,29 @@ pub fn loudness(xs: &[f32]) -> f32 {
     loudest(&[k_weight(xs)])
 }
 
+/// How loud a steady sound is, in dB: the mean square of the whole of the
+/// K-weighted `xs` (mono, at the render rate). What [`loudness`] is to a
+/// sound with a loudest moment, this is to one that goes on and on.
+pub fn loudness_mean(xs: &[f32]) -> f32 {
+    let weighted = k_weight(xs);
+    let n = weighted.len().max(1);
+    let sum: f64 = weighted.iter().map(|&x| f64::from(x) * f64::from(x)).sum();
+    power_db(sum / n as f64) - 0.691
+}
+
+/// [`loudness_mean`] of interleaved stereo: both sides' power summed.
+pub fn loudness_mean_stereo(xs: &[f32]) -> f32 {
+    let side = |skip: usize| -> Vec<f32> { xs.iter().skip(skip).step_by(2).copied().collect() };
+    let (l, r) = (k_weight(&side(0)), k_weight(&side(1)));
+    let n = l.len().max(1);
+    let sum: f64 = l
+        .iter()
+        .chain(&r)
+        .map(|&x| f64::from(x) * f64::from(x))
+        .sum();
+    power_db(sum / n as f64) - 0.691
+}
+
 /// [`loudness`] of interleaved stereo: both sides' power summed, as
 /// BS.1770 does.
 pub fn loudness_stereo(xs: &[f32]) -> f32 {

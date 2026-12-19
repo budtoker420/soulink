@@ -708,6 +708,82 @@ pub(super) fn player_death(d: &mut Dice) -> Vec<f32> {
     darken(&l, 5500.0)
 }
 
+// ----- creatures left alone --------------------------------------------------------------
+
+/// A skeleton standing where it was left: dry bones shifting against each
+/// other now and then, a few unhurried knocks and the scrape between them.
+pub(super) fn idle_skeleton(d: &mut Dice) -> Vec<f32> {
+    let mut l = Layers::new();
+    let base = d.vary(950.0, 0.15);
+    let mut at = 0.02;
+    for _ in 0..d.int(3, 6) {
+        let f = base * d.vary(1.0, 0.2);
+        let click = tick(d, f, 0.03);
+        l.add(&click, at, d.range(0.3, 0.8));
+        at += d.range(0.06, 0.26);
+    }
+    // The ribs settling: one hollow knock, low.
+    let f = d.vary(300.0, 0.1);
+    l.add(
+        &knock(d, f, 0.06, 0.003, 2000.0),
+        d.range(0.0, at * 0.6),
+        0.3,
+    );
+    let scrape = rustle(d, at, 700.0, 2600.0, |t| bump(t, 0.0, 0.4 * at, at));
+    l.add(&scrape, 0.0, 0.1);
+    darken(&l, 5000.0)
+}
+
+/// A ghoul with nothing to chase: a wet, ragged breath drawn in, and let
+/// out again with a little of its voice caught in it.
+pub(super) fn idle_ghoul(d: &mut Dice) -> Vec<f32> {
+    let throat = ghoul_throat(d);
+    let p = d.vary(1.0, 0.08);
+    let s = d.vary(1.0, 0.1);
+    let k = |at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32| {
+        key(at * s, hz * p, loud, voiced, mouth)
+    };
+    let keys = [
+        k(0.0, 92.0, 0.0, 0.0, 0.85),
+        k(0.3, 92.0, 0.5, 0.0, 0.9),
+        k(0.55, 92.0, 0.1, 0.0, 0.9),
+        k(0.72, 96.0, 0.6, 0.35, 0.95),
+        k(1.05, 100.0, 1.0, 0.6, 1.0),
+        k(1.4, 90.0, 0.5, 0.4, 0.9),
+        k(1.7, 82.0, 0.0, 0.2, 0.85),
+    ];
+    let mut l = Layers::new();
+    l.add(&voice(d, &throat, &keys), 0.0, 1.0);
+    darken(&l, 4500.0)
+}
+
+/// A brute or a lord at rest: a long breath through the helm, slow and
+/// heavy, and its plate easing as the chest falls.
+pub(super) fn idle_brute(d: &mut Dice) -> Vec<f32> {
+    let throat = brute_throat(d);
+    let p = d.vary(1.0, 0.06);
+    let s = d.vary(1.0, 0.1);
+    let k = |at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32| {
+        key(at * s, hz * p, loud, voiced, mouth)
+    };
+    let keys = [
+        k(0.0, 56.0, 0.0, 0.0, 0.9),
+        k(0.45, 56.0, 0.55, 0.0, 0.9),
+        k(0.8, 56.0, 0.15, 0.0, 0.9),
+        k(1.0, 58.0, 0.6, 0.25, 0.95),
+        k(1.4, 60.0, 1.0, 0.5, 1.0),
+        k(1.9, 54.0, 0.45, 0.3, 0.95),
+        k(2.3, 50.0, 0.0, 0.1, 0.9),
+    ];
+    let inside = helm(&voice(d, &throat, &keys), d.range(1.0, 1.4), 0.4);
+    let mut l = Layers::new();
+    l.add(&inside, 0.0, 1.0);
+    let f = d.vary(230.0, 0.08);
+    let at = d.range(1.5, 1.9) * s;
+    l.add(&clank(d, f, 0.25, 2000.0), at, 0.12);
+    darken(&l, 4000.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::{SoundId, mean};
