@@ -71,13 +71,13 @@ pub const LUMBAR_DISCS: [f32; 6] = [0.505, 0.529, 0.553, 0.577, 0.601, 0.625];
 const NECK_BASE: f32 = 0.775;
 
 /// The pelvis seen from the front: half its width, its top and bottom.
-pub const PELVIS_SPAN: [f32; 3] = [0.095, 0.585, 0.44];
+pub const PELVIS_SPAN: [f32; 3] = [0.105, 0.6, 0.44];
 /// The hip sockets: x either side, and height.
-pub const HIP: [f32; 2] = [0.058, 0.485];
+pub const HIP: [f32; 2] = [0.062, 0.485];
 
 /// A shoulder blade seen from behind: x from the spine side out, y top
 /// and bottom.
-pub const SCAPULA_SPAN: [f32; 4] = [0.035, 0.112, 0.772, 0.65];
+pub const SCAPULA_SPAN: [f32; 4] = [0.035, 0.13, 0.776, 0.645];
 
 // ---------------------------------------------------------------------------
 // Shared painting.
@@ -126,22 +126,22 @@ pub(super) fn jagged(d: f32, along: f32, width: f32, seed: u32) -> f32 {
 /// pores. Never white.
 pub(super) fn old_bone(x: f32, y: f32, seed: u32) -> [f32; 3] {
     let (wx, wy) = warp(x, y, 14.0, seed);
-    let tan = mix(BONE, OCHRE, 0.3);
+    let tan = scale(mix(BONE, OCHRE, 0.4), 0.88);
     let stain = fbm(wx, wy, 6, 4, seed + 1);
     let mut col = mix(
         tan,
-        mix(OCHRE, BARK, 0.35),
-        0.85 * smoothstep(0.48, 0.78, stain),
+        mix(OCHRE, BARK, 0.45),
+        0.9 * smoothstep(0.45, 0.75, stain),
     );
+    // Brown grime, and the green cast of damp and mould in places.
     let grime = fbm(wx, wy, 12, 3, seed + 2);
-    col = mix(col, UMBER, 0.55 * smoothstep(0.6, 0.85, grime));
+    col = mix(col, UMBER, 0.65 * smoothstep(0.52, 0.82, grime));
     col = mix(
         col,
-        OLIVE,
-        0.3 * smoothstep(0.55, 0.8, fbm(wx, wy, 4, 2, seed + 3)),
+        mix(OLIVE, MOSS, 0.4),
+        0.42 * smoothstep(0.5, 0.78, fbm(wx, wy, 4, 2, seed + 3)),
     );
-    let mut k = 0.84 + 0.3 * (fbm(x, y, 40, 2, seed + 4) - 0.5) + 0.08;
-    // Pores and pitting.
+    let mut k = 0.84 + 0.3 * (fbm(x, y, 40, 2, seed + 4) - 0.5) + 0.06;
     k *= pores(x, y, seed + 5, 0.25);
     k *= 0.94 + 0.12 * fbm(wx, wy, 24, 2, seed + 6);
     scale(col, k)
@@ -196,6 +196,7 @@ fn skull_face(s: f32, t: f32, x: f32, y: f32) -> [f32; 3] {
     let d = (dx.abs().powf(2.6) + dy.abs().powf(2.6)).powf(1.0 / 2.6);
     k *= 1.0 + 0.16 * bump(d, 1.14, 0.16);
     k *= 1.0 - 0.3 * bump(d, 1.02, 0.06);
+    col = mix(col, UMBER, 0.45 * bump(d, 1.05, 0.3));
     let inside = 1.0 - smoothstep(0.9, 1.0, d);
     let floor = smoothstep(-0.2, -0.85, dy) * (1.0 - smoothstep(0.55, 0.9, d)) * 0.35;
     let depth = mix(
@@ -341,7 +342,8 @@ fn long_bone(s: f32, t: f32, _x: f32, _y: f32) -> [f32; 3] {
         0.4 * (1.0 - smoothstep(0.05, 0.1, end)),
     );
     k *= 1.0 - 0.22 * bump(end, 0.11, 0.025);
-    k *= 0.62 + 0.38 * smoothstep(0.0, 0.05, end);
+    k *= 0.45 + 0.55 * smoothstep(0.0, 0.08, end);
+    col = mix(col, UMBER, 0.55 * (1.0 - smoothstep(0.0, 0.09, end)));
     // A split down part of the shaft, and the hole for the blood vessel.
     let wander = 0.7 + 0.03 * (t * 18.0).sin();
     let split = jagged((s - wander) * 0.4, t * 0.4, 0.002, 332)
@@ -410,7 +412,8 @@ fn strip(s: f32, t: f32, _x: f32, _y: f32) -> [f32; 3] {
     let fibres = fbm2(u, v, 6, 32, 2, 371);
     let mut k = (0.92 + 0.2 * (fibres - 0.5)) * (0.72 + 0.4 * (1.0 - (2.0 * t - 1.0).powi(2)));
     k *= 1.0 + 0.1 * bump(t, 0.15, 0.12);
-    col = mix(col, UMBER, 0.35 * smoothstep(0.65, 1.0, t));
+    col = mix(col, UMBER, 0.6 * smoothstep(0.5, 1.0, t));
+    k *= 1.0 - 0.35 * smoothstep(0.55, 1.0, t);
     // Dark where it meets the spine, and cartilage at the far end.
     k *= 0.65 + 0.35 * smoothstep(0.0, 0.07, s);
     let cartilage = smoothstep(0.84, 0.9, s);
@@ -442,7 +445,8 @@ fn spine(s: f32, t: f32, x: f32, y: f32) -> [f32; 3] {
         (f.min(1.0 - f) * h, h)
     };
     let d = disc / height;
-    let mut k = 0.55 + 0.55 * smoothstep(0.03, 0.2, d);
+    let mut k = 0.4 + 0.7 * smoothstep(0.03, 0.22, d);
+    let col = mix(col, UMBER, 0.6 * (1.0 - smoothstep(0.05, 0.25, d)));
     k *= 1.0 + 0.12 * bump(d, 0.35, 0.2);
     // The bodies in front lit, the spurs behind darker.
     k *= 1.0 - 0.3 * smoothstep(0.45, 1.0, s);
@@ -547,7 +551,7 @@ fn sash(_s: f32, t: f32, x: f32, y: f32) -> [f32; 3] {
 
 /// Coarse dull red cloth: a basket weave, uneven threads, folds and stains.
 fn red_cloth(x: f32, y: f32, seed: u32) -> [f32; 3] {
-    let blood = [0.42, 0.1, 0.075];
+    let blood = [0.3, 0.075, 0.058];
     let (wx, wy) = warp(x, y, 10.0, seed);
     let mut col = mix(
         blood,
@@ -660,7 +664,7 @@ mod tests {
         let bone = mean(&img, LONG, |_, t| t > 0.3 && t < 0.7);
         // Tan: red over green over blue, and never near white.
         assert!(bone[0] > bone[1] && bone[1] > bone[2] + 0.05, "{bone:?}");
-        assert!(luma(bone) > 0.35 && luma(bone) < 0.7, "{bone:?}");
+        assert!(luma(bone) > 0.28 && luma(bone) < 0.65, "{bone:?}");
         // The middle of each socket is far darker than the forehead.
         let [ex, ey, _, _] = EYE;
         let at = |mx: f32, my: f32| {

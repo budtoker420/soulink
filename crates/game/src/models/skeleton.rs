@@ -40,26 +40,26 @@ pub(super) const SKELETON: Joints = Joints {
     waist: Vec3::new(0.0, skin::HIP[1], 0.0),
     arms: [
         [
-            Vec3::new(0.118, 0.752, 0.0),
-            Vec3::new(0.126, 0.585, 0.012),
-            Vec3::new(0.13, 0.452, -0.004),
+            Vec3::new(0.132, 0.752, 0.0),
+            Vec3::new(0.138, 0.585, 0.012),
+            Vec3::new(0.142, 0.452, -0.004),
         ],
         [
-            Vec3::new(-0.118, 0.752, 0.0),
-            Vec3::new(-0.126, 0.585, 0.012),
-            Vec3::new(-0.13, 0.452, -0.004),
+            Vec3::new(-0.132, 0.752, 0.0),
+            Vec3::new(-0.138, 0.585, 0.012),
+            Vec3::new(-0.142, 0.452, -0.004),
         ],
     ],
     legs: Some([
         [
             Vec3::new(skin::HIP[0], skin::HIP[1], 0.0),
-            Vec3::new(0.06, 0.265, -0.006),
-            Vec3::new(0.062, 0.05, 0.004),
+            Vec3::new(0.064, 0.265, -0.006),
+            Vec3::new(0.066, 0.05, 0.004),
         ],
         [
             Vec3::new(-skin::HIP[0], skin::HIP[1], 0.0),
-            Vec3::new(-0.06, 0.265, -0.006),
-            Vec3::new(-0.062, 0.05, 0.004),
+            Vec3::new(-0.064, 0.265, -0.006),
+            Vec3::new(-0.066, 0.05, 0.004),
         ],
     ]),
 };
@@ -281,9 +281,10 @@ pub(super) fn skull(art: &mut Art, bone: Mat) {
         // angles and forward to the chin, carrying the lower teeth.
         face(art, &|art| {
             let half = [
-                (Vec3::new(0.045, 0.859, -0.01), 0.004, 0.006),
-                (Vec3::new(0.046, 0.835, -0.02), 0.0045, 0.01),
-                (Vec3::new(0.043, 0.817, -0.034), 0.0055, 0.009),
+                // A broad plate rising to the hinge.
+                (Vec3::new(0.045, 0.858, -0.012), 0.0045, 0.011),
+                (Vec3::new(0.046, 0.835, -0.022), 0.005, 0.015),
+                (Vec3::new(0.043, 0.817, -0.034), 0.0055, 0.012),
                 (Vec3::new(0.033, 0.8165, -0.064), 0.006, 0.0095),
                 (Vec3::new(0.017, 0.8165, -0.082), 0.006, 0.0095),
             ];
@@ -348,12 +349,12 @@ fn spine(art: &mut Art) {
 /// how far they fall from back to front, and how far round they go (a
 /// half turn would reach the middle of the chest).
 const RIBS: [(f32, f32, f32, f32, f32); 6] = [
-    (0.748, 0.05, 0.042, 0.018, 2.85),
-    (0.728, 0.066, 0.052, 0.032, 2.95),
-    (0.706, 0.078, 0.057, 0.042, 2.95),
-    (0.684, 0.085, 0.06, 0.05, 2.95),
-    (0.661, 0.088, 0.06, 0.055, 2.45),
-    (0.638, 0.086, 0.056, 0.058, 2.15),
+    (0.75, 0.056, 0.045, 0.03, 2.9),
+    (0.728, 0.071, 0.053, 0.03, 2.95),
+    (0.706, 0.081, 0.058, 0.03, 2.95),
+    (0.684, 0.088, 0.061, 0.03, 2.95),
+    (0.662, 0.09, 0.062, 0.03, 2.65),
+    (0.64, 0.087, 0.06, 0.03, 2.35),
 ];
 /// The middle of the ribcage front to back, and how far its ribs bow out
 /// behind it.
@@ -365,14 +366,10 @@ const RIBCAGE_BACK: f32 = 0.044;
 fn ribcage(art: &mut Art) {
     art.smooth(ROUND, |art| {
         art.mirrored(|art| {
-            for (i, (y, rx, forward, fall, reach)) in RIBS.into_iter().enumerate() {
-                // The short ribs, top and bottom, bend in fewer pieces.
-                let steps: &[f32] = if i == 0 || i >= 4 {
-                    &[0.0, 0.33, 0.67, 1.0]
-                } else {
-                    &[0.0, 0.22, 0.48, 0.74, 1.0]
-                };
-                let path: Vec<Vec3> = steps
+            // Hoops round from the spine, parallel and evenly spaced, each a
+            // flat band facing out with a ridge behind it.
+            for (y, rx, forward, fall, reach) in RIBS {
+                let path: Vec<Vec3> = [0.0, 0.22, 0.48, 0.74, 1.0]
                     .iter()
                     .map(|f| {
                         let a = 0.14 + (reach - 0.14) * f;
@@ -385,7 +382,7 @@ fn ribcage(art: &mut Art) {
                     })
                     .collect();
                 let rings: Vec<(Vec3, f32, f32)> =
-                    path.iter().map(|&p| (p, 0.0034, 0.0064)).collect();
+                    path.iter().map(|&p| (p, 0.0048, 0.0076)).collect();
                 along_path(
                     art,
                     layer::SKIN_SKELETON,
@@ -400,8 +397,8 @@ fn ribcage(art: &mut Art) {
         });
         // The breastbone: broad at the top, narrowing to a point.
         let path = [
-            (Vec3::new(0.0, 0.742, -0.05), 0.014, 0.0045),
-            (Vec3::new(0.0, 0.66, -0.065), 0.01, 0.004),
+            (Vec3::new(0.0, 0.744, -0.051), 0.015, 0.005),
+            (Vec3::new(0.0, 0.66, -0.066), 0.011, 0.0045),
             (Vec3::new(0.0, 0.612, -0.063), 0.004, 0.003),
         ];
         let line: Vec<Vec3> = path.iter().map(|p| p.0).collect();
@@ -424,11 +421,11 @@ fn shoulder_girdle(art: &mut Art) {
     art.smooth(ROUND, |art| {
         art.mirrored(|art| {
             let path = [
-                Vec3::new(0.012, 0.744, -0.05),
-                Vec3::new(0.062, 0.755, -0.042),
-                Vec3::new(0.108, 0.768, -0.002),
+                Vec3::new(0.012, 0.746, -0.051),
+                Vec3::new(0.068, 0.757, -0.046),
+                Vec3::new(0.124, 0.772, -0.002),
             ];
-            let rings: Vec<(Vec3, f32, f32)> = path.iter().map(|&p| (p, 0.0055, 0.0055)).collect();
+            let rings: Vec<(Vec3, f32, f32)> = path.iter().map(|&p| (p, 0.0075, 0.0075)).collect();
             along_path(
                 art,
                 layer::SKIN_SKELETON,
@@ -450,14 +447,14 @@ fn shoulder_girdle(art: &mut Art) {
                     // A flat blade lying on the back of the ribs and turning
                     // out towards the shoulder: its corners by the spine and
                     // out at the shoulder, top and bottom, either face.
-                    let back = Vec3::new(0.45, 0.0, 1.0).normalize() * 0.003;
+                    let back = Vec3::new(0.45, 0.0, 1.0).normalize() * 0.004;
                     let at = |x: f32, y: f32| Vec3::new(x, y, 0.042 - 0.5 * (x - 0.04));
                     let corners = std::array::from_fn(|i| {
                         let p = match (i & 1 != 0, i & 2 != 0) {
-                            (false, false) => at(0.058, 0.655),
-                            (true, false) => at(0.07, 0.66),
-                            (false, true) => at(0.04, 0.766),
-                            (true, true) => at(0.108, 0.76),
+                            (false, false) => at(0.062, 0.649),
+                            (true, false) => at(0.08, 0.655),
+                            (false, true) => at(0.04, 0.77),
+                            (true, true) => at(0.126, 0.766),
                         };
                         p + back * sign(i, 2)
                     });
@@ -481,51 +478,39 @@ fn pelvis(art: &mut Art) {
             Vec3::new(0.0, bottom - top, 0.0),
             |art| {
                 art.beam(
-                    Vec3::new(0.0, 0.537, 0.032),
-                    Vec3::new(0.0, 0.452, 0.046),
-                    Vec2::new(0.025, 0.009),
-                    Vec2::new(0.005, 0.005),
+                    Vec3::new(0.0, 0.546, 0.034),
+                    Vec3::new(0.0, 0.452, 0.048),
+                    Vec2::new(0.03, 0.01),
+                    Vec2::new(0.006, 0.005),
                     BONE,
                 );
                 art.mirrored(|art| {
+                    // The blades flare out as wide as the ribcage, broad and
+                    // thin, curving round from the sacrum to the front.
                     let blade = [
-                        (Vec3::new(0.022, 0.528, 0.036), 0.006, 0.018),
-                        (Vec3::new(0.066, 0.532, 0.026), 0.005, 0.032),
-                        (Vec3::new(0.084, 0.535, -0.01), 0.005, 0.029),
-                        (Vec3::new(0.07, 0.548, -0.04), 0.004, 0.01),
+                        (Vec3::new(0.026, 0.532, 0.038), 0.007, 0.022),
+                        (Vec3::new(0.072, 0.54, 0.03), 0.006, 0.038),
+                        (Vec3::new(0.097, 0.545, -0.008), 0.006, 0.034),
+                        (Vec3::new(0.085, 0.56, -0.046), 0.005, 0.012),
                     ];
                     art.sweep(&blade, 4, PI / 4.0, Vec3::Y, false, BONE);
                     // Down from the blade to the hip socket.
                     let [hx, hy] = skin::HIP;
                     art.beam(
-                        Vec3::new(0.072, 0.515, 0.0),
+                        Vec3::new(0.082, 0.52, 0.0),
                         Vec3::new(hx + 0.004, hy - 0.006, 0.0),
-                        Vec2::new(0.013, 0.013),
-                        Vec2::new(0.014, 0.014),
+                        Vec2::new(0.016, 0.016),
+                        Vec2::new(0.016, 0.016),
                         BONE,
                     );
-                    // The pubic bone round to the middle, and the seat bone
-                    // below the socket, leaving a hole between them.
+                    // The pubic bone round to the middle, under the belly.
                     let pubis = [
-                        (Vec3::new(hx + 0.002, hy - 0.006, -0.012), 0.006, 0.006),
-                        (Vec3::new(0.045, 0.468, -0.035), 0.0055, 0.0055),
-                        (Vec3::new(0.018, 0.462, -0.048), 0.006, 0.0065),
-                        (Vec3::new(0.0, 0.461, -0.05), 0.006, 0.0065),
+                        (Vec3::new(hx + 0.002, hy - 0.008, -0.014), 0.0075, 0.0075),
+                        (Vec3::new(0.048, 0.466, -0.038), 0.007, 0.007),
+                        (Vec3::new(0.02, 0.46, -0.052), 0.0075, 0.008),
+                        (Vec3::new(0.0, 0.459, -0.054), 0.0075, 0.008),
                     ];
                     art.sweep(&pubis, 3, 0.0, Vec3::Y, false, BONE);
-                    let seat = [
-                        (Vec3::new(hx + 0.004, hy - 0.004, 0.008), 0.006, 0.006),
-                        (Vec3::new(0.05, 0.452, 0.012), 0.007, 0.007),
-                        (Vec3::new(0.036, 0.458, -0.03), 0.005, 0.005),
-                    ];
-                    art.sweep(
-                        &seat,
-                        3,
-                        0.0,
-                        Vec3::new(1.0, 1.0, 0.0).normalize(),
-                        false,
-                        BONE,
-                    );
                 });
             },
         );
@@ -547,9 +532,9 @@ fn arm(art: &mut Art, side: usize) {
                 art,
                 elbow + Vec3::new(0.0, -0.008, 0.0),
                 shoulder + x(Vec3::new(-0.004, 0.012, 0.0)),
-                0.0145,
-                0.0085,
                 0.019,
+                0.0113,
+                0.025,
                 5,
             );
         });
@@ -560,20 +545,20 @@ fn arm(art: &mut Art, side: usize) {
             // radius in front, broad at the wrist.
             wrapped_bone(
                 art,
-                wrist + Vec3::new(0.0, 0.004, 0.005),
-                elbow + Vec3::new(0.0, 0.014, 0.008),
-                0.006,
-                0.0052,
-                0.011,
+                wrist + Vec3::new(0.0, 0.004, 0.008),
+                elbow + Vec3::new(0.0, 0.016, 0.009),
+                0.008,
+                0.0068,
+                0.0145,
                 3,
             );
             wrapped_bone(
                 art,
-                wrist + Vec3::new(0.0, 0.0, -0.006),
-                elbow + Vec3::new(0.0, -0.002, -0.006),
-                0.0105,
-                0.0052,
-                0.0075,
+                wrist + Vec3::new(0.0, 0.0, -0.008),
+                elbow + Vec3::new(0.0, -0.002, -0.007),
+                0.0135,
+                0.0068,
+                0.0095,
                 3,
             );
             hand(art, wrist, sx);
@@ -598,9 +583,9 @@ fn hand(art: &mut Art, wrist: Vec3, sx: f32) {
             art.taper(
                 along(wrist, knuckles, 1.0, 1.0),
                 0.0,
-                Vec2::new(0.006, 0.013),
+                Vec2::new(0.007, 0.015),
                 1.0,
-                Vec2::new(0.0045, 0.019),
+                Vec2::new(0.0055, 0.021),
                 BONE,
             );
         },
@@ -612,12 +597,12 @@ fn hand(art: &mut Art, wrist: Vec3, sx: f32) {
         let p1 = base + (down + curl * 0.15) * (0.024 * length);
         let p2 = p1 + (down + curl * 0.5).normalize() * (0.019 * length);
         let p3 = p2 + (down + curl * 1.1).normalize() * (0.014 * length);
-        digit(art, &[base, p1, p2, p3], 0.0042, out);
+        digit(art, &[base, p1, p2, p3], 0.0052, out);
     }
     let base = wrist + Vec3::new(0.0, -0.014, -0.014);
     let p1 = base + Vec3::new(-0.004 * sx, -0.018, -0.01);
     let p2 = p1 + Vec3::new(-0.008 * sx, -0.016, -0.002);
-    digit(art, &[base, p1, p2], 0.0042, out);
+    digit(art, &[base, p1, p2], 0.0052, out);
 }
 
 /// The leg on `side`: the thigh bone from the hip socket, the shin bone
@@ -632,9 +617,9 @@ fn leg(art: &mut Art, side: usize) {
                 art,
                 knee + Vec3::new(0.0, -0.012, 0.0),
                 hip + x(Vec3::new(-0.004, 0.006, 0.0)),
-                0.018,
-                0.0105,
-                0.0175,
+                0.024,
+                0.014,
+                0.024,
                 5,
             );
         });
@@ -645,18 +630,18 @@ fn leg(art: &mut Art, side: usize) {
                 art,
                 ankle + x(Vec3::new(-0.003, -0.004, 0.0)),
                 knee + Vec3::new(0.0, 0.004, 0.0),
-                0.0115,
-                0.0085,
-                0.0165,
+                0.0155,
+                0.0113,
+                0.022,
                 5,
             );
             wrapped_bone(
                 art,
-                ankle + x(Vec3::new(0.012, 0.002, 0.006)),
-                knee + x(Vec3::new(0.013, -0.018, 0.008)),
-                0.0075,
-                0.0045,
-                0.0065,
+                ankle + x(Vec3::new(0.015, 0.002, 0.007)),
+                knee + x(Vec3::new(0.016, -0.02, 0.009)),
+                0.0095,
+                0.006,
+                0.0085,
                 3,
             );
         });
@@ -665,32 +650,42 @@ fn leg(art: &mut Art, side: usize) {
     });
 }
 
-/// A foot standing under `ankle`: heel bones behind, and the long bones
-/// of the foot and its toes splaying forward, flat on the ground.
+/// A foot standing under `ankle`: a heel bone behind, the long bones of
+/// the foot arching forward from the ankle to the ball, and the toe bones
+/// spread out flat in front.
 fn foot(art: &mut Art, ankle: Vec3, sx: f32) {
     let x = |v: Vec3| v * Vec3::new(sx, 1.0, 1.0);
-    let heel = Vec3::new(ankle.x, 0.0, ankle.z) + x(Vec3::new(0.0, 0.017, 0.03));
-    let toe = Vec3::new(ankle.x, 0.0, ankle.z) + x(Vec3::new(0.008, 0.006, -0.105));
+    let ground = Vec3::new(ankle.x, 0.0, ankle.z);
+    let heel = ground + Vec3::new(0.0, 0.013, 0.03);
+    let ball = ground + x(Vec3::new(0.004, 0.009, -0.05));
+    let tip = ground + x(Vec3::new(0.008, 0.004, -0.082));
     art.wrapped(
         layer::SKIN_SKELETON,
         skin::PALM,
         heel,
-        toe,
+        tip,
         Vec3::Y,
         TAU,
         |art| {
             art.beam(
                 heel,
-                ankle + Vec3::new(0.0, -0.014, -0.012),
-                Vec2::new(0.011, 0.016),
-                Vec2::new(0.012, 0.012),
+                ankle + Vec3::new(0.0, -0.016, -0.004),
+                Vec2::new(0.01, 0.013),
+                Vec2::new(0.013, 0.012),
                 BONE,
             );
             art.beam(
-                ankle + x(Vec3::new(0.0, -0.022, -0.012)),
-                toe,
-                Vec2::new(0.013, 0.009),
-                Vec2::new(0.019, 0.004),
+                ankle + Vec3::new(0.0, -0.02, -0.01),
+                ball,
+                Vec2::new(0.012, 0.01),
+                Vec2::new(0.017, 0.006),
+                BONE,
+            );
+            art.beam(
+                ball,
+                tip,
+                Vec2::new(0.017, 0.005),
+                Vec2::new(0.021, 0.0035),
                 BONE,
             );
         },
@@ -737,27 +732,38 @@ pub(super) fn claw_hand(
 pub(super) fn skeleton_elite_gear(art: &mut Art) {
     art.part(part::HEAD, skeleton_helm);
     let iron = Mat::new(layer::SKIN_SKELETON, 0.95, 0.95, 0.95);
-    let cloth = Mat::new(layer::SKIN_SKELETON, 1.0, 1.0, 1.0);
-    // One pauldron on the left shoulder, spiked.
-    let centre = Vec3::new(-0.122, 0.772, 0.004);
+    let cloth = Mat::new(layer::SKIN_SKELETON, 0.9, 0.9, 0.9);
+    // A pauldron on the left shoulder: three rusted plates overlapping
+    // down the arm, the top one spiked.
+    let shoulder = SKELETON.arms[part::LEFT][0];
     art.wrapped(
         layer::SKIN_SKELETON,
         skin::RUST,
-        centre - Vec3::Y * 0.04,
-        centre + Vec3::Y * 0.045,
+        shoulder - Vec3::Y * 0.02,
+        shoulder + Vec3::Y * 0.06,
         Vec3::NEG_X,
         TAU,
         |art| {
             art.smooth(ROUND, |art| {
-                art.ball(centre, Vec3::new(0.05, 0.036, 0.056), 6, 3, iron);
+                for (out, up, width) in [
+                    (0.0, 0.048, 0.025),
+                    (0.022, 0.03, 0.021),
+                    (0.042, 0.01, 0.018),
+                ] {
+                    let at = |z: f32, lift: f32| {
+                        shoulder + Vec3::new(-0.004 - out - lift * 0.4, up + lift, z)
+                    };
+                    let plate = [
+                        (at(-0.052, 0.0), 0.0035, width * 0.85),
+                        (at(0.0, 0.02), 0.0035, width),
+                        (at(0.052, 0.0), 0.0035, width * 0.85),
+                    ];
+                    let slope = Vec3::new(-1.0, -0.7, 0.0).normalize();
+                    art.sweep(&plate, 3, PI / 2.0, slope, false, iron);
+                }
             });
-            art.cone(
-                centre + Vec3::new(-0.012, 0.03, 0.0),
-                centre + Vec3::new(-0.04, 0.09, 0.006),
-                0.013,
-                4,
-                iron,
-            );
+            let base = shoulder + Vec3::new(-0.014, 0.066, 0.0);
+            art.cone(base, base + Vec3::new(-0.022, 0.05, 0.004), 0.011, 4, iron);
         },
     );
     // A sash from the right shoulder across the ribs to the left hip, and
@@ -776,7 +782,8 @@ pub(super) fn skeleton_elite_gear(art: &mut Art) {
             art.beam(a, b, Vec2::new(0.02, 0.005), Vec2::new(0.02, 0.005), cloth);
         },
     );
-    let (top, foot) = (0.5, 0.3);
+    // The tabard hangs from the hips over the pubic arch, its hem torn.
+    let (top, foot) = (0.52, 0.3);
     art.projected(
         layer::SKIN_SKELETON,
         skin::RANK,
@@ -784,13 +791,15 @@ pub(super) fn skeleton_elite_gear(art: &mut Art) {
         Vec3::new(-0.12, 0.0, 0.0),
         Vec3::new(0.0, foot - top, 0.0),
         |art| {
-            art.smooth(ROUND, |art| {
-                art.beam(
-                    Vec3::new(0.0, top, -0.062),
-                    Vec3::new(0.0, foot, -0.082),
-                    Vec2::new(0.056, 0.005),
-                    Vec2::new(0.046, 0.004),
+            art.smooth(60.0, |art| {
+                art.drape(
+                    Vec3::new(0.0, 0.0, 0.0),
+                    (-0.5, 0.5),
+                    3,
+                    &[(foot, 0.1, 0.09), (top, 0.11, 0.07)],
+                    &[0.0, 0.032, 0.01, 0.024],
                     cloth,
+                    Some(cloth),
                 );
             });
         },
@@ -888,7 +897,7 @@ mod tests {
         // narrower, the elbows at the waist and the knees under the hips.
         let [shoulder, elbow, wrist] = SKELETON.arms[0];
         let [hip, knee, ankle] = SKELETON.legs.unwrap()[0];
-        assert!((0.22..0.28).contains(&(2.0 * shoulder.x / height)));
+        assert!((0.22..0.3).contains(&(2.0 * shoulder.x / height)));
         assert!(hip.x < 0.6 * shoulder.x);
         assert!((elbow.y - 0.6 * height).abs() < 0.05 * height, "{elbow}");
         assert!(wrist.y > hip.y - 0.06 && wrist.y < hip.y);
