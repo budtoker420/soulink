@@ -170,47 +170,64 @@ fn torso(art: &mut Art) {
     for (at, dir) in ghoul_spine() {
         spur(art, at, dir, 0.035, 0.013);
     }
-    // A rag hanging from the hips, front and back.
-    let [half, top, foot] = skin::CLOTH_SPAN;
-    art.projected(
-        layer::SKIN_GHOUL,
-        skin::CLOTH,
-        Vec3::new(half, top, 0.0),
-        Vec3::new(-2.0 * half, 0.0, 0.0),
-        Vec3::new(0.0, foot - top, 0.0),
-        |art| {
-            art.smooth(60.0, |art| {
-                let centre = Vec3::new(0.0, 0.0, 0.1);
-                let hem = [0.0, 0.026, 0.006, 0.034, 0.012];
-                art.drape(
-                    centre,
-                    (-0.45, 0.45),
-                    3,
-                    &[
-                        (0.27, 0.072, 0.078),
-                        (0.34, 0.07, 0.07),
-                        (0.41, 0.074, 0.062),
-                    ],
-                    &hem,
-                    SKIN,
-                    Some(SKIN),
-                );
-                art.drape(
-                    centre,
-                    (PI - 0.6, PI + 0.6),
-                    3,
-                    &[
-                        (0.29, 0.082, 0.078),
-                        (0.36, 0.08, 0.072),
-                        (0.44, 0.08, 0.056),
-                    ],
-                    &hem,
-                    SKIN,
-                    Some(SKIN),
-                );
-            });
-        },
-    );
+    // A rag hanging from the hips in uneven strips, front and back.
+    let strips = [
+        (-0.24, 0.16, 0.0, 0.27),
+        (0.18, 0.14, 0.004, 0.3),
+        (0.0, 0.11, 0.008, 0.25),
+        (PI - 0.3, 0.2, 0.0, 0.31),
+        (PI + 0.26, 0.22, 0.005, 0.27),
+    ];
+    for (i, (middle, width, proud, hem)) in strips.into_iter().enumerate() {
+        let behind = middle > 1.0;
+        let (rings, waist): ([(f32, f32, f32); 3], f32) = if behind {
+            let w = 0.44;
+            (
+                [
+                    (hem, 0.082 + proud, 0.078 + proud),
+                    ((hem + w) / 2.0, 0.08 + proud, 0.072 + proud),
+                    (w, 0.08 + proud, 0.056 + proud),
+                ],
+                w,
+            )
+        } else {
+            let w = 0.41;
+            (
+                [
+                    (hem, 0.072 + proud, 0.078 + proud),
+                    ((hem + w) / 2.0, 0.07 + proud, 0.07 + proud),
+                    (w, 0.074 + proud, 0.062 + proud),
+                ],
+                w,
+            )
+        };
+        // Each strip shows its own slice of the rag, top to frayed hem.
+        let slice = skin::CLOTH.width() / strips.len() as f32;
+        let x0 = skin::CLOTH.x0 + slice * i as f32;
+        let rect = Rect::new(x0, skin::CLOTH.y0, x0 + slice - 1.0, skin::CLOTH.y1);
+        let xs = [middle - width, middle + width].map(|a| 0.076 * a.sin());
+        let (lo, hi) = (xs[0].min(xs[1]), xs[0].max(xs[1]));
+        art.projected(
+            layer::SKIN_GHOUL,
+            rect,
+            Vec3::new(hi, waist, 0.0),
+            Vec3::new(lo - hi, 0.0, 0.0),
+            Vec3::new(0.0, hem - waist, 0.0),
+            |art| {
+                art.smooth(60.0, |art| {
+                    art.drape(
+                        Vec3::new(0.0, 0.0, 0.1),
+                        (middle - width, middle + width),
+                        1,
+                        &rings,
+                        &[0.0],
+                        SKIN,
+                        Some(SKIN),
+                    );
+                });
+            },
+        );
+    }
 }
 
 /// A spur of bone or horn standing out of the skin at `at`, pointing along
@@ -246,22 +263,23 @@ const BACK_COLUMNS: Range<usize> = 4..12;
 /// back (z), and how flat the front is.
 const HEAD_RINGS: [(f32, f32, f32, f32, f32); 9] = [
     // The upper teeth, round the muzzle.
-    (0.577, 0.028, -0.322, -0.255, 1.0),
-    (0.588, 0.035, -0.324, -0.215, 0.9),
-    // Cheekbones, the nose's slits.
-    (0.6, 0.044, -0.317, -0.19, 0.75),
-    // The eyes.
-    (0.611, 0.047, -0.308, -0.18, 0.6),
-    (0.621, 0.046, -0.304, -0.176, 0.55),
+    (0.577, 0.024, -0.312, -0.255, 1.0),
+    (0.588, 0.031, -0.315, -0.215, 0.9),
+    // Cheekbones standing out, the nose's hole.
+    (0.6, 0.047, -0.312, -0.19, 0.7),
+    // The eyes, the temples hollow behind them.
+    (0.611, 0.046, -0.307, -0.18, 0.6),
+    (0.621, 0.044, -0.304, -0.176, 0.55),
     // The brow, jutting.
-    (0.632, 0.047, -0.311, -0.174, 0.6),
+    (0.632, 0.046, -0.31, -0.174, 0.6),
     (0.647, 0.045, -0.296, -0.176, 0.8),
     (0.661, 0.037, -0.278, -0.185, 1.0),
     (0.672, 0.022, -0.26, -0.2, 1.0),
 ];
 
 /// A point of the head `deg` round from the front on a ring, with the
-/// sockets, the nose and the cheeks sunk in.
+/// sockets, the nose's hole, the cheeks and the temples sunk in, the skull
+/// showing under the skin.
 fn head_point(deg: f32, (y, rx, front, back, flat): (f32, f32, f32, f32, f32)) -> Vec3 {
     let a = deg.to_radians();
     let middle = (front + back) / 2.0;
@@ -272,13 +290,17 @@ fn head_point(deg: f32, (y, rx, front, back, flat): (f32, f32, f32, f32, f32)) -
         middle - (back - middle) * c
     };
     let mut p = Vec3::new(rx * a.sin(), y, z);
+    // Hollow temples behind the sockets.
+    if c > -0.2 && c < 0.75 {
+        p.x *= 1.0 - 0.1 * (1.0 - ((y - 0.627) / 0.015).powi(2)).max(0.0);
+    }
     if c > 0.2 {
         let ax = p.x.abs();
         let [ex, ey, ew, eh] = skin::EYE;
         let dent = |dx: f32, dy: f32, depth: f32| depth * (1.0 - dx * dx - dy * dy).max(0.0);
-        p.z += dent((ax - ex) / (ew * 1.3), (y - ey) / (eh * 1.4), 0.012);
-        p.z += dent(ax / 0.012, (y - skin::NOSE[1]) / 0.009, 0.006);
-        p.z += dent((ax - 0.03) / 0.014, (y - 0.594) / 0.012, 0.006);
+        p.z += dent((ax - ex) / (ew * 1.3), (y - ey) / (eh * 1.4), 0.016);
+        p.z += dent(ax / 0.011, (y - skin::NOSE[1]) / 0.009, 0.01);
+        p.z += dent((ax - 0.029) / 0.013, (y - 0.592) / 0.011, 0.009);
     }
     p
 }
@@ -329,13 +351,13 @@ fn head(art: &mut Art) {
         // The lower jaw, hanging open from its hinges.
         face(art, &|art| {
             let half = [
-                (Vec3::new(0.042, 0.596, -0.222), 0.006, 0.009),
-                (Vec3::new(0.044, 0.576, -0.238), 0.0065, 0.011),
-                (Vec3::new(0.036, 0.556, -0.264), 0.0065, 0.0105),
-                (Vec3::new(0.019, 0.537, -0.288), 0.006, 0.0095),
+                (Vec3::new(0.042, 0.596, -0.222), 0.006, 0.01),
+                (Vec3::new(0.042, 0.576, -0.236), 0.0065, 0.012),
+                (Vec3::new(0.031, 0.556, -0.26), 0.0065, 0.0105),
+                (Vec3::new(0.015, 0.538, -0.282), 0.006, 0.0095),
             ];
             let mut path: Vec<(Vec3, f32, f32)> = half.to_vec();
-            path.push((Vec3::new(0.0, 0.53, -0.296), 0.0065, 0.01));
+            path.push((Vec3::new(0.0, 0.533, -0.288), 0.0065, 0.01));
             path.extend(
                 half.iter()
                     .rev()
@@ -379,32 +401,41 @@ fn head(art: &mut Art) {
                 let x = sign(i, 0);
                 match (i & 2 != 0, i & 4 != 0) {
                     // Front bottom, front top, back bottom, back top.
-                    (false, false) => Vec3::new(x * 0.017, 0.541, -0.284),
-                    (true, false) => Vec3::new(x * 0.022, 0.579, -0.31),
-                    (false, true) => Vec3::new(x * 0.032, 0.58, -0.232),
-                    (true, true) => Vec3::new(x * 0.032, 0.594, -0.24),
+                    (false, false) => Vec3::new(x * 0.012, 0.541, -0.278),
+                    (true, false) => Vec3::new(x * 0.016, 0.579, -0.302),
+                    (false, true) => Vec3::new(x * 0.028, 0.58, -0.232),
+                    (true, true) => Vec3::new(x * 0.028, 0.594, -0.24),
                 }
             });
             art.hexa(throat, SKIN);
         },
     );
-    // Fangs: a row hanging from the muzzle, longest at the corners, and
-    // four rising from the jaw.
-    for (x, z, length) in [
-        (0.007, -0.319, 0.017),
-        (0.016, -0.313, 0.02),
-        (0.024, -0.302, 0.03),
+    // Teeth: uneven, a gap here and there, two long fangs at the corners
+    // above; three crooked ones rising from the jaw.
+    for (x, z, length, r) in [
+        (0.005, -0.311, 0.009, 0.0034),
+        (0.011, -0.307, 0.012, 0.0036),
+        (0.018, -0.3, 0.021, 0.0045),
+        (-0.006, -0.311, 0.007, 0.0032),
+        (-0.013, -0.305, 0.006, 0.003),
+        (-0.018, -0.3, 0.019, 0.0045),
     ] {
-        for sx in [1.0, -1.0] {
-            let base = Vec3::new(sx * x, 0.58, z);
-            fang(art, base, base + Vec3::new(0.0, -length, -0.003), 0.0055);
-        }
+        let base = Vec3::new(x, 0.58, z);
+        let lean = Vec3::new(0.12 * x, -length, -0.002);
+        fang(art, base, base + lean, r);
     }
-    for (x, y, z, length) in [(0.008, 0.539, -0.291, 0.016), (0.022, 0.545, -0.28, 0.022)] {
-        for sx in [1.0, -1.0] {
-            let base = Vec3::new(sx * x, y, z);
-            fang(art, base, base + Vec3::new(0.0, length, -0.004), 0.0055);
-        }
+    for (x, y, z, length) in [
+        (0.007, 0.54, -0.282, 0.008),
+        (0.016, 0.545, -0.274, 0.011),
+        (-0.009, 0.54, -0.281, 0.01),
+    ] {
+        let base = Vec3::new(x, y, z);
+        fang(
+            art,
+            base,
+            base + Vec3::new(-0.1 * x, length, -0.003),
+            0.0033,
+        );
     }
 }
 
@@ -425,10 +456,11 @@ fn fang(art: &mut Art, base: Vec3, tip: Vec3, r: f32) {
 // ---------------------------------------------------------------------------
 // The limbs.
 
-/// A finger or toe through `path`, tapering from `r` at its root to its
-/// claw's point, wearing the skin's finger patch (its last stretch is the
-/// claw).
-fn clawed(art: &mut Art, path: &[Vec3], r: f32, up: Vec3) {
+/// A finger or toe through `path`, knuckled at its inner points and
+/// tapering to its claw's point, wearing the skin's finger patch. The
+/// patch starts `lead` before the path, so that its last quarter, the
+/// claw, falls on the last stretch however many stretches come before.
+fn clawed(art: &mut Art, path: &[Vec3], r: f32, up: Vec3, lead: f32) {
     let last = path.len() - 1;
     let rings: Vec<(Vec3, f32, f32)> = path
         .iter()
@@ -437,18 +469,41 @@ fn clawed(art: &mut Art, path: &[Vec3], r: f32, up: Vec3) {
             let k = if i == last {
                 0.0
             } else {
-                1.0 - 0.3 * i as f32 / last as f32
+                1.0 - 0.25 * i as f32 / last as f32
             };
             (p, r * k, r * k)
         })
         .collect();
-    along_path(art, layer::SKIN_GHOUL, skin::FINGER, path, up, |art| {
+    let mut line = vec![path[0] - (path[1] - path[0]).normalize() * lead];
+    line.extend_from_slice(path);
+    along_path(art, layer::SKIN_GHOUL, skin::FINGER, &line, up, |art| {
         art.sweep(&rings, 3, 0.0, up, true, SKIN);
     });
 }
 
-/// The arm on `side`: a bony shoulder, a wasted upper arm and a knobbed
-/// elbow, a sinewy forearm, and a long-fingered claw.
+/// A limb through `path` of (point, radius), wearing `rect` wrapped round
+/// it from `a` (its foot) to `b`, its middle facing `front`. Ends of radius
+/// 0 close in a rounded knob, so where two limbs meet no step shows.
+#[allow(clippy::too_many_arguments)]
+fn limb(
+    art: &mut Art,
+    path: &[(Vec3, f32)],
+    sides: usize,
+    rect: Rect,
+    a: Vec3,
+    b: Vec3,
+    front: Vec3,
+) {
+    let rings: Vec<(Vec3, f32, f32)> = path.iter().map(|&(p, r)| (p, r, r)).collect();
+    art.smooth(ROUND, |art| {
+        art.wrapped(layer::SKIN_GHOUL, rect, a, b, front, TAU, |art| {
+            art.sweep(&rings, sides, PI / sides as f32, Vec3::X, true, SKIN);
+        });
+    });
+}
+
+/// The arm on `side`: a bony shoulder, a wasted upper arm tapering to a
+/// knob of elbow, a sinewy forearm, and a clawed hand.
 fn arm(art: &mut Art, side: usize) {
     let [shoulder, elbow, wrist] = GHOUL.arms[side];
     let sx = if side == part::RIGHT { 1.0 } else { -1.0 };
@@ -457,56 +512,38 @@ fn arm(art: &mut Art, side: usize) {
     let lower = (wrist - elbow).normalize();
     art.part(part::arm(side), |art| {
         let path = [
-            (
-                shoulder + Vec3::new(-0.012 * sx, 0.018, 0.012),
-                0.036,
-                0.036,
-            ),
-            (shoulder.lerp(elbow, 0.3), 0.031, 0.029),
-            (shoulder.lerp(elbow, 0.75), 0.022, 0.022),
-            (elbow + upper * 0.014, 0.024, 0.023),
+            (shoulder + Vec3::new(-0.01 * sx, 0.03, 0.012), 0.014),
+            (shoulder + Vec3::new(-0.004 * sx, 0.008, 0.004), 0.034),
+            (shoulder.lerp(elbow, 0.3), 0.033),
+            (shoulder.lerp(elbow, 0.65), 0.024),
+            (elbow, 0.025),
+            (elbow + upper * 0.017, 0.014),
+            (elbow + upper * 0.024, 0.0),
         ];
-        art.smooth(ROUND, |art| {
-            art.wrapped(
-                layer::SKIN_GHOUL,
-                skin::ARM,
-                elbow,
-                shoulder,
-                out,
-                TAU,
-                |art| {
-                    art.sweep(&path, 6, PI / 6.0, Vec3::X, true, SKIN);
-                },
-            );
-        });
+        limb(art, &path, 6, skin::ARM, elbow, shoulder, out);
     });
     art.part(part::forearm(side), |art| {
         let path = [
-            (elbow - lower * 0.012, 0.024, 0.023),
-            (elbow.lerp(wrist, 0.3), 0.024, 0.021),
-            (wrist, 0.016, 0.013),
+            (elbow - lower * 0.022, 0.0),
+            (elbow - lower * 0.012, 0.018),
+            (elbow, 0.024),
+            (elbow.lerp(wrist, 0.28), 0.024),
+            (elbow.lerp(wrist, 0.7), 0.017),
+            (wrist, 0.015),
         ];
+        limb(art, &path, 5, skin::ARM, wrist, elbow, out);
+        // The hand turns out at the wrist, to hang beside the thigh rather
+        // than in front of the body.
         art.smooth(ROUND, |art| {
-            art.wrapped(
-                layer::SKIN_GHOUL,
-                skin::ARM,
-                wrist,
-                elbow,
-                out,
-                TAU,
-                |art| {
-                    art.sweep(&path, 6, PI / 6.0, Vec3::X, true, SKIN);
-                },
-            );
-            claw(art, wrist, lower, sx);
+            claw(art, wrist, (lower + out * 0.6).normalize(), sx)
         });
     });
 }
 
-/// A claw at `wrist`, reaching along `dir`, palm down: a bony hand, four
-/// long fingers curling down into claws, a thumb hooked under.
+/// A clawed hand at `wrist`, reaching along `dir`, palm down: a bony
+/// hand, four knuckled fingers curling down to short claws, a thumb.
 fn claw(art: &mut Art, wrist: Vec3, dir: Vec3, sx: f32) {
-    let knuckles = wrist + dir * 0.046;
+    let knuckles = wrist + dir * 0.044;
     let frame = along(wrist, knuckles, 1.0, 1.0);
     let across = frame.transform_vector3(Vec3::X).normalize();
     let up = frame.transform_vector3(Vec3::Z).normalize();
@@ -524,75 +561,57 @@ fn claw(art: &mut Art, wrist: Vec3, dir: Vec3, sx: f32) {
                 -0.1,
                 Vec2::new(0.015, 0.008),
                 1.0,
-                Vec2::new(0.022, 0.0065),
+                Vec2::new(0.021, 0.0065),
                 SKIN,
             );
         },
     );
     for (spread, length) in [(-1.0, 0.85), (-0.33, 1.0), (0.33, 0.97), (1.0, 0.8)] {
-        let base = knuckles + across * (spread * 0.016);
-        let fan = across * (spread * 0.18);
-        let p1 = base + (dir + fan - up * 0.15).normalize() * (0.026 * length);
+        let base = knuckles + across * (spread * 0.015);
+        let fan = across * (spread * 0.15);
+        let p1 = base + (dir + fan - up * 0.2).normalize() * (0.026 * length);
         let p2 = p1 + (dir * 0.6 + fan - up * 0.7).normalize() * (0.02 * length);
-        let p3 = p2 + (dir * 0.35 - up).normalize() * (0.03 * length);
-        clawed(art, &[base, p1, p2, p3], 0.0062, up);
+        let p3 = p2 + (dir * 0.3 - up).normalize() * (0.015 * length);
+        clawed(art, &[base, p1, p2, p3], 0.0062, up, 0.0);
     }
     let inner = Vec3::new(-sx, 0.0, 0.0);
-    let base = wrist + dir * 0.012 + inner * 0.014 - up * 0.004;
-    let p1 = base + (dir * 0.6 + inner * 0.5 - up * 0.4).normalize() * 0.022;
-    let p2 = p1 + (dir * 0.4 - up).normalize() * 0.022;
-    clawed(art, &[base, p1, p2], 0.006, up);
+    let base = wrist + dir * 0.012 + inner * 0.013 - up * 0.004;
+    let p1 = base + (dir * 0.6 + inner * 0.5 - up * 0.4).normalize() * 0.02;
+    let p2 = p1 + (dir * 0.4 - up).normalize() * 0.012;
+    clawed(art, &[base, p1, p2], 0.0058, up, 0.018);
 }
 
-/// The leg on `side`: a wasted thigh, a knobbed knee, a stringy shin, and
-/// a long foot with clawed toes.
+/// The leg on `side`: a wasted thigh tapering to a knob of knee, a
+/// stringy shin, and a long foot with clawed toes.
 fn leg(art: &mut Art, side: usize) {
     let [hip, knee, ankle] = GHOUL.legs.expect("the ghoul has legs")[side];
     let sx = if side == part::RIGHT { 1.0 } else { -1.0 };
+    let out = Vec3::new(sx, 0.0, 0.0);
     let upper = (knee - hip).normalize();
     let lower = (ankle - knee).normalize();
     art.part(part::thigh(side), |art| {
         let path = [
-            (hip + Vec3::new(-0.01 * sx, 0.02, 0.0), 0.046, 0.046),
-            (hip.lerp(knee, 0.4), 0.038, 0.036),
-            (hip.lerp(knee, 0.8), 0.027, 0.026),
-            (knee + upper * 0.015, 0.029, 0.027),
+            (hip + Vec3::new(-0.01 * sx, 0.032, 0.0), 0.02),
+            (hip + Vec3::new(0.0, 0.01, 0.0), 0.046),
+            (hip.lerp(knee, 0.35), 0.043),
+            (hip.lerp(knee, 0.75), 0.029),
+            (knee, 0.031),
+            (knee + upper * 0.02, 0.016),
+            (knee + upper * 0.028, 0.0),
         ];
-        art.smooth(ROUND, |art| {
-            art.wrapped(
-                layer::SKIN_GHOUL,
-                skin::LEG,
-                knee,
-                hip,
-                Vec3::NEG_Z,
-                TAU,
-                |art| {
-                    art.sweep(&path, 6, PI / 6.0, Vec3::X, true, SKIN);
-                },
-            );
-        });
+        limb(art, &path, 6, skin::LEG, knee, hip, out);
     });
     art.part(part::shin(side), |art| {
         let path = [
-            (knee - lower * 0.012, 0.028, 0.027),
-            (knee.lerp(ankle, 0.3), 0.029, 0.026),
-            (knee.lerp(ankle, 0.75), 0.019, 0.018),
-            (ankle, 0.018, 0.017),
+            (knee - lower * 0.024, 0.0),
+            (knee - lower * 0.013, 0.021),
+            (knee, 0.03),
+            (knee.lerp(ankle, 0.28), 0.03),
+            (knee.lerp(ankle, 0.7), 0.019),
+            (ankle, 0.018),
         ];
-        art.smooth(ROUND, |art| {
-            art.wrapped(
-                layer::SKIN_GHOUL,
-                skin::LEG,
-                ankle,
-                knee,
-                Vec3::NEG_Z,
-                TAU,
-                |art| {
-                    art.sweep(&path, 6, PI / 6.0, Vec3::X, true, SKIN);
-                },
-            );
-            foot(art, ankle, sx);
-        });
+        limb(art, &path, 5, skin::LEG, ankle, knee, out);
+        art.smooth(ROUND, |art| foot(art, ankle, sx));
     });
 }
 
@@ -601,7 +620,7 @@ fn foot(art: &mut Art, ankle: Vec3, sx: f32) {
     let x = |v: Vec3| v * Vec3::new(sx, 1.0, 1.0);
     let ground = Vec3::new(ankle.x, 0.0, ankle.z);
     let heel = ground + Vec3::new(0.0, 0.021, 0.032);
-    let toes = ground + x(Vec3::new(0.006, 0.013, -0.1));
+    let toes = ground + x(Vec3::new(0.006, 0.013, -0.096));
     art.wrapped(
         layer::SKIN_GHOUL,
         skin::FOOT,
@@ -610,29 +629,27 @@ fn foot(art: &mut Art, ankle: Vec3, sx: f32) {
         Vec3::Y,
         TAU,
         |art| {
-            art.smooth(ROUND, |art| {
-                art.beam(
-                    heel,
-                    ankle + Vec3::new(0.0, -0.016, -0.012),
-                    Vec2::new(0.016, 0.019),
-                    Vec2::new(0.019, 0.017),
-                    SKIN,
-                );
-                art.beam(
-                    ankle + Vec3::new(0.0, -0.03, -0.012),
-                    toes,
-                    Vec2::new(0.02, 0.013),
-                    Vec2::new(0.026, 0.008),
-                    SKIN,
-                );
-            });
+            art.beam(
+                heel,
+                ankle + Vec3::new(0.0, -0.016, -0.012),
+                Vec2::new(0.016, 0.019),
+                Vec2::new(0.019, 0.017),
+                SKIN,
+            );
+            art.beam(
+                ankle + Vec3::new(0.0, -0.03, -0.012),
+                toes,
+                Vec2::new(0.02, 0.013),
+                Vec2::new(0.026, 0.008),
+                SKIN,
+            );
         },
     );
     for dx in [-0.016, 0.0, 0.016] {
         let base = toes + Vec3::new(dx, 0.0, 0.006);
         let p1 = base + Vec3::new(dx * 0.3, -0.002, -0.022);
-        let p2 = p1 + Vec3::new(dx * 0.2, -0.007, -0.022);
-        clawed(art, &[base, p1, p2], 0.0065, Vec3::Y);
+        let p2 = p1 + Vec3::new(dx * 0.2, -0.006, -0.013);
+        clawed(art, &[base, p1, p2], 0.0065, Vec3::Y, 0.022);
     }
 }
 
