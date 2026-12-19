@@ -465,6 +465,27 @@ struct Stonework {
     /// Whether the surface meets its neighbours top and bottom too (a
     /// floor), not only at the sides (a wall).
     floor: bool,
+    /// The most the painted light may brighten a slope turned to it, and
+    /// the least it leaves on one turned away.
+    cap: f32,
+    dark: f32,
+    /// How much pale flecks brighten the stone.
+    fleck: f32,
+    /// How far damp greens towards moss.
+    moss: f32,
+    /// How much broad soot stains darken.
+    soot: f32,
+    /// Whether runs of stones along a course and streaks down the face
+    /// drift darker, as on an upright wall.
+    runs: bool,
+    /// How far slow drifts of ochre warm the stones.
+    ochre: f32,
+    /// How strong the broad stains are (light and dark stretches, damp,
+    /// grime), 1 for full.
+    stains: f32,
+    /// Whether only the joints hold shadow, not the low spots of a face:
+    /// a worn floor is dished but not dark in the middle.
+    flat_hollow: bool,
     brightness: f32,
 }
 
@@ -485,20 +506,29 @@ const WALL: Stonework = Stonework {
     gap: (-0.8, 1.4),
     bevel: (1.0, 2.6),
     chip: 1.8,
-    face: 1.3,
-    rough: 0.9,
+    face: 1.65,
+    rough: 1.2,
     dish: 0.0,
     cracks: 0.12,
     fill: 0.75,
     crumble: 0.5,
-    fill_value: 0.66,
+    fill_value: 0.6,
     fill_brown: 0.1,
     deep: 0.62,
     stone: wall_stone,
     spread: 0.06,
     dirt: 0.1,
     floor: false,
-    brightness: 1.45,
+    cap: 9.0,
+    dark: 0.2,
+    fleck: 0.15,
+    moss: 0.45,
+    soot: 0.0,
+    runs: true,
+    ochre: 0.15,
+    stains: 1.0,
+    flat_hollow: false,
+    brightness: 1.48,
 };
 
 fn wall_stone(id: u32) -> [f32; 3] {
@@ -524,48 +554,102 @@ fn dull(c: [f32; 3], t: f32) -> [f32; 3] {
     mix(c, [l, l, l], t)
 }
 
-/// Worn flagstones of mixed sizes in a random bond, olive grey-brown and
-/// darker than the walls: faces dished by wear, chipped at the edges and
-/// cracked, with narrow joints of packed dirt, a little darker and browner
-/// than the slabs, that close up where slabs touch.
+/// Big worn flags in a random bond, laid like the walls: each slab its own
+/// slightly different warm dark earth grey-brown, faces flatter than the
+/// walls' and dished broad by wear, a few cracked or chipped at a corner,
+/// with joints of the slab's own colour in shadow that wander from closed
+/// to a couple of units, and dirt gathered darker in the joints. Nothing
+/// on it brighter than a slab's own lit face.
 const FLOOR: Stonework = Stonework {
     seed: 0xf100,
     bond: Bond::Random {
-        grid: 10,
-        most: (4, 3),
+        grid: 8,
+        most: (2, 2),
     },
-    wander: 2.5,
-    gap: (-0.2, 1.1),
-    bevel: (1.5, 3.2),
-    chip: 2.2,
+    wander: 2.0,
+    gap: (-0.6, 1.0),
+    bevel: (0.8, 1.6),
+    chip: 0.8,
     face: 1.0,
-    rough: 0.7,
-    dish: 0.9,
-    cracks: 0.35,
-    fill: 0.7,
-    crumble: 0.25,
-    fill_value: 0.5,
-    fill_brown: 0.4,
-    deep: 0.5,
+    rough: 0.45,
+    dish: 0.6,
+    cracks: 0.2,
+    fill: 0.75,
+    crumble: 0.2,
+    fill_value: 0.64,
+    fill_brown: 0.1,
+    deep: 0.62,
     stone: floor_stone,
-    spread: 0.12,
-    dirt: 0.25,
+    spread: 0.06,
+    dirt: 0.12,
     floor: true,
-    brightness: 1.8,
+    cap: 1.1,
+    dark: 0.55,
+    fleck: 0.0,
+    moss: 0.0,
+    soot: 0.0,
+    runs: false,
+    ochre: 0.0,
+    stains: 0.5,
+    flat_hollow: true,
+    brightness: 1.12,
 };
 
 fn floor_stone(id: u32) -> [f32; 3] {
+    // Warm dark earth grey-browns, no greener than the walls.
     let pick = rand(id, 10, 8);
-    let base = if pick < 0.35 {
+    let base = if pick < 0.4 {
         mix(UMBER, SLATE, 0.4)
-    } else if pick < 0.65 {
-        mix(UMBER, OCHRE, 0.25)
-    } else if pick < 0.85 {
-        mix(UMBER, OLIVE, 0.35)
+    } else if pick < 0.75 {
+        mix(UMBER, OCHRE, 0.3)
     } else {
-        scale(mix(BARK, SLATE, 0.4), 0.85)
+        mix(BARK, SLATE, 0.45)
     };
-    scale(dull(mix(base, SLATE, 0.2), 0.3), 0.95)
+    scale(dull(base, 0.3), 1.08)
+}
+
+/// Big rough-dressed stone slabs laid flat in courses, like the walls but
+/// larger, darker, sootier and a little cooler, with broad soot and damp
+/// stains drifting across many slabs.
+const CEILING: Stonework = Stonework {
+    seed: 0xce11,
+    bond: Bond::Courses {
+        rows: 6,
+        row_jitter: 0.35,
+        widths: (30.0, 60.0),
+        split: 0.1,
+    },
+    wander: 2.5,
+    gap: (-0.6, 1.4),
+    bevel: (1.2, 3.0),
+    chip: 2.0,
+    face: 1.4,
+    rough: 1.0,
+    dish: 0.0,
+    cracks: 0.05,
+    fill: 0.75,
+    crumble: 0.5,
+    fill_value: 0.6,
+    fill_brown: 0.05,
+    deep: 0.6,
+    stone: ceiling_stone,
+    spread: 0.06,
+    dirt: 0.1,
+    floor: false,
+    cap: 9.0,
+    dark: 0.2,
+    fleck: 0.1,
+    moss: 0.2,
+    soot: 0.5,
+    runs: false,
+    ochre: 0.05,
+    stains: 1.0,
+    flat_hollow: false,
+    brightness: 1.2,
+};
+
+fn ceiling_stone(id: u32) -> [f32; 3] {
+    scale(dull(mix(wall_stone(id), SLATE, 0.4), 0.3), 0.85)
 }
 
 /// One point of a stone surface's height field.
@@ -578,6 +662,8 @@ struct Relief {
     inner: f32,
     /// How far down the picture the stone's middle is.
     middle: f32,
+    /// The arris profile: 0 at the stone's edge, 1 once in from it.
+    edge: f32,
 }
 
 /// Variant `variant` of the stone surface `p`.
@@ -651,20 +737,32 @@ fn stonework(p: &'static Stonework, variant: u32) -> Image {
         let fill = p.fill * (1.0 - p.crumble * smoothstep(0.55, 0.72, fbm(x, y, 16, 3, k(15))))
             + 0.4 * (fbm(x, y, 32, 3, k(14)) - 0.5)
             + 0.14 * grit(x, y, k(16));
+        // On a floor the fill stays in the joints: a slab worn hollow in
+        // the middle shows its own worn stone there, never dirt.
+        let fill = if p.flat_hollow {
+            lerp(fill, -1.0, smoothstep(0.0, 1.5, inner))
+        } else {
+            fill
+        };
         Relief {
             h: stone.max(fill),
             stone: smoothstep(-0.04, 0.04, stone - fill),
             id,
             inner,
             middle: wy - cell.dt + 0.5 * (cell.dt + cell.db),
+            edge,
         }
     };
 
     paint(move |x, y| {
         let c = relief(x, y);
-        let shade = lit(c.h, relief(x + D, y).h, relief(x, y + D).h, 0.2);
+        let shade = lit(c.h, relief(x + D, y).h, relief(x, y + D).h, p.dark).min(p.cap);
         // The hollows hold a little shadow.
-        let hollow = p.deep + (1.0 - p.deep) * smoothstep(0.0, 0.8 * p.face, c.h);
+        let mut hollow = p.deep + (1.0 - p.deep) * smoothstep(0.0, 0.8 * p.face, c.h);
+        if p.flat_hollow {
+            let face = p.deep + (1.0 - p.deep) * smoothstep(0.0, 0.5, c.edge);
+            hollow = lerp(hollow, face, c.stone);
+        }
 
         // Each stone its own shade and its own angle to the light, only a
         // little off its neighbours; mottled and flecked, with slow drifts
@@ -674,11 +772,11 @@ fn stonework(p: &'static Stonework, variant: u32) -> Image {
         stone = mix(
             stone,
             OCHRE,
-            0.15 * smoothstep(0.55, 0.75, fbm(x, y, 4, 3, k(21))),
+            p.ochre * smoothstep(0.55, 0.75, fbm(x, y, 4, 3, k(21))),
         );
         stone = scale(
             stone,
-            1.0 + 0.15 * smoothstep(0.72, 0.95, noise(x, y, 128, k(22))),
+            1.0 + p.fleck * smoothstep(0.72, 0.95, noise(x, y, 128, k(22))),
         );
         let stray = rand(c.id, 8, 7) + rand(c.id, 9, 7) - 1.0;
         stone = scale(stone, 1.0 + 2.0 * p.spread * stray);
@@ -697,12 +795,22 @@ fn stonework(p: &'static Stonework, variant: u32) -> Image {
         // damp patches a third of a tile across greening where wettest,
         // grime, and runs of stones along a course a shade darker or
         // greener.
-        col = scale(col, 0.72 + 0.56 * stain(x, y, 2, 34));
+        col = scale(col, 1.0 + p.stains * 0.56 * (stain(x, y, 2, 34) - 0.5));
         let damp = smoothstep(0.45, 0.7, stain(x, y, 3, 30));
-        col = mix(col, scale(mix(col, MOSS, 0.45), 0.7), 0.7 * damp);
+        col = mix(
+            col,
+            scale(mix(col, MOSS, p.moss), 0.7),
+            p.stains * 0.7 * damp,
+        );
+        let soot = smoothstep(0.4, 0.7, stain(x, y, 2, 36));
+        col = mix(col, scale(SOOT, 1.3), p.soot * soot);
         let grime = smoothstep(0.45, 0.72, stain(x, y, 4, 31));
-        col = mix(col, scale(mix(UMBER, SLATE, 0.4), 0.5), 0.35 * grime);
-        if !p.floor {
+        col = mix(
+            col,
+            scale(mix(UMBER, SLATE, 0.4), 0.5),
+            p.stains * 0.35 * grime,
+        );
+        if p.runs {
             let run = noise2(x, c.middle, 3, 24, k(35));
             col = scale(col, 1.0 - 0.18 * smoothstep(0.6, 0.8, run));
             col = mix(
@@ -756,75 +864,10 @@ pub fn flagstone_floor_3() -> Image {
 // ---------------------------------------------------------------------------
 // The ceiling, the doors and the stairs.
 
-/// Broken rock: angular facets of all sizes, each
-/// a flat plane at its own tilt so the painted light gives it its own
-/// value, meeting in crisp creases; a few straight-ish fractures, strata as
-/// faint banding, and grit over all. Dark warm grey-brown, darker than the
-/// walls. The mesh spreads one over two tiles by two, so the facets come
-/// out a quarter to a half of a tile across.
+/// Big rough-dressed slabs laid flat overhead, sooty and dark: see
+/// [`CEILING`]. Darker than the walls so it recedes.
 pub fn ceiling() -> Image {
-    const FACETS: u32 = 5;
-    let c = S / FACETS as f32;
-    // Each facet's plane: its tilt across and down, and its height at its
-    // point.
-    let plane = |cx: u32, cy: u32| {
-        let a = rand(cx, cy, 81) * std::f32::consts::TAU;
-        let slope = 0.1 + 0.3 * rand(cx, cy, 82);
-        (slope * a.cos(), slope * a.sin(), 2.0 * rand(cx, cy, 83))
-    };
-    let relief = move |x: f32, y: f32| {
-        // The two nearest facet points, with their cells and offsets.
-        let (gx, gy) = (x / c, y / c);
-        let (ix, iy) = (gx.floor() as i32, gy.floor() as i32);
-        let mut near = [(f32::MAX, 0.0f32, 0.0f32, 0u32, 0u32); 2];
-        for dy in -1..=1 {
-            for dx in -1..=1 {
-                let (qx, qy) = (ix + dx, iy + dy);
-                let wx = qx.rem_euclid(FACETS as i32) as u32;
-                let wy = qy.rem_euclid(FACETS as i32) as u32;
-                let px = (qx as f32 + 0.05 + 0.9 * rand(wx, wy, 84)) * c;
-                let py = (qy as f32 + 0.05 + 0.9 * rand(wx, wy, 85)) * c;
-                let d = (px - x).hypot(py - y);
-                let entry = (d, x - px, y - py, wx, wy);
-                if d < near[0].0 {
-                    near[1] = near[0];
-                    near[0] = entry;
-                } else if d < near[1].0 {
-                    near[1] = entry;
-                }
-            }
-        }
-        let height = |e: (f32, f32, f32, u32, u32)| {
-            let (sx, sy, h0) = plane(e.3, e.4);
-            h0 + sx * e.1 + sy * e.2
-        };
-        // Facets meet in a crease: the two planes blend over a few units
-        // either side of the border, so the edge is crisp but never a
-        // step or a line.
-        let (h1, h2) = (height(near[0]), height(near[1]));
-        let border = 0.5 * (1.0 - smoothstep(0.0, 4.0, near[1].0 - near[0].0));
-        let mut h = lerp(h1, h2, border);
-        // A few faint straight-ish fractures, where big cells meet.
-        let w = worley(x, y, 2, 86);
-        let open = smoothstep(0.65, 0.78, noise(x, y, 3, 87));
-        let fracture = open * (1.0 - smoothstep(0.0, 0.6, w.f2 - w.f1));
-        h -= 0.3 * fracture;
-        h += 0.8 * (fbm(x, y, 16, 3, 88) - 0.5) + 0.3 * grit(x, y, 89);
-        (h, near[0].3 * 7 + near[0].4, fracture)
-    };
-    paint(move |x, y| {
-        let (h, facet, fracture) = relief(x, y);
-        let shade = lit(h, relief(x + D, y).0, relief(x, y + D).0, 0.4);
-        // Strata: faint parallel bands, tilted a little.
-        let t = (y * 9.0 + x) / S + 0.3 * (fbm(x, y, 4, 2, 90) - 0.5);
-        let band = 1.0 + 0.05 * (t * std::f32::consts::TAU).sin();
-        let mut col = mix(UMBER, SLATE, 0.45 + 0.2 * (fbm(x, y, 2, 2, 91) - 0.5));
-        col = mix(col, OCHRE, 0.15 * smoothstep(0.5, 0.7, fbm(x, y, 3, 2, 92)));
-        col = scale(col, 0.92 + 0.16 * rand(facet, 0, 93));
-        col = scale(col, band * (0.88 + 0.24 * fbm(x, y, 16, 3, 94)));
-        let hollow = 1.0 - 0.15 * fracture;
-        scale(dull(col, 0.2), 1.0 * shade * hollow)
-    })
+    stonework(&CEILING, 0)
 }
 
 /// A rough-hewn timber beam, the grain running down the picture: adze
