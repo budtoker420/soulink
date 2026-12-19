@@ -514,6 +514,11 @@ pub fn drink_cue(drink: &crate::potions::Drink) -> Option<Cue> {
     }
 }
 
+/// The sound of going up a level, if there is one.
+pub fn level_up_cue() -> Option<Cue> {
+    None
+}
+
 /// How a sound at a place is heard from the listener.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Heard {

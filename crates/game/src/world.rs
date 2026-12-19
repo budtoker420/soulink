@@ -14,6 +14,7 @@ use crate::{
     explored::Explored,
     floor_mesh,
     ground::{self, Ground, GroundItem},
+    growth::{Deed, XpFeed},
     hud, interact,
     inventory_ui::{self, InventoryScreen, ScreenInput},
     items::{self, Character, Item, ItemId, ItemIds},
@@ -137,6 +138,8 @@ pub struct World {
     pub prefs: crate::settings::Prefs,
     /// The pause screen. Nothing in the dungeon moves while it is up.
     pub pause: crate::settings_ui::PauseMenu,
+    /// Experience just gained and the moment of a new level, for the HUD.
+    pub xp_feed: XpFeed,
 }
 
 impl World {
@@ -184,6 +187,7 @@ impl World {
             sfx: crate::sound::Sfx::default(),
             prefs: crate::settings::Prefs::default(),
             pause: crate::settings_ui::PauseMenu::default(),
+            xp_feed: XpFeed::default(),
         };
         world.apply_gear();
         world.combat.fighter.health = world.combat.fighter.max_health;
@@ -241,6 +245,10 @@ impl World {
         let done = self.effects.tick(&mut self.floor, self.player.pos, dt);
         if done.revealed > 0 {
             self.mesh_dirty = true;
+        }
+        // The elixir finds a secret room as surely as a hand on the wall.
+        for _ in 0..done.revealed {
+            self.award(Deed::FoundSecretRoom);
         }
         if done.sight_ended {
             self.notify(crate::potions::SIGHT_ENDED);
@@ -388,6 +396,7 @@ impl World {
             && self.floor.reveal_secret_door(x as u32, y as u32)
         {
             self.mesh_dirty = true;
+            self.award(Deed::FoundSecretRoom);
             return Used::SecretDoor(x as u32, y as u32);
         }
         Used::Nothing
@@ -503,6 +512,7 @@ impl World {
             !combat::line_of_sight(floor, me.pos, p)
         });
         self.drop_enemy_loot();
+        self.award_kills();
     }
 
     /// Ends this run and starts another from the top, with a new seed.
@@ -550,6 +560,7 @@ impl World {
         }
         self.toggle_map(input);
         self.on_floor_for += dt;
+        self.xp_feed.tick(dt);
         if let Some((_, left)) = &mut self.notice {
             *left -= dt;
             if *left <= 0.0 {
@@ -760,6 +771,7 @@ impl World {
         };
         hud::draw_vitals(ui, fighter, alarms, weapon);
         hud::draw_belt(ui, &self.character.inventory, self.effects.sight_left());
+        hud::draw_experience(ui, &self.character, &self.xp_feed);
 
         // The map: the minimap top right, or the full map over the middle.
         if self.map_showing() {
@@ -810,6 +822,59 @@ impl World {
         f.camera.pitch -= nod;
         f
     }
+}
+
+// Experience: what the player's deeds earn, and what a new level brings.
+impl World {
+    /// Gives the player the experience `deed` is worth on this floor, and
+    /// makes something of it if that brings a new level. Returns the
+    /// experience gained.
+    pub fn award(&mut self, deed: Deed) -> u64 {
+        let xp = deed.xp(self.run.depth);
+        self.gain_xp(xp);
+        xp
+    }
+
+    /// Gives the player the experience of every enemy slain this tick.
+    fn award_kills(&mut self) {
+        let slain: Vec<Deed> = self
+            .events
+            .iter()
+            .filter_map(|e| match *e {
+                Event::EnemyDied { kind, elite, .. } => Some(Deed::Slew { kind, elite }),
+                _ => None,
+            })
+            .collect();
+        for deed in slain {
+            self.award(deed);
+        }
+    }
+
+    /// Gives the player `xp` experience. A new level is told on the HUD
+    /// and heard; its attribute points wait on the character sheet.
+    pub fn gain_xp(&mut self, xp: u64) {
+        let levels = self.character.gain_xp(xp);
+        self.xp_feed.gain(xp, levels);
+        if levels == 0 {
+            return;
+        }
+        let points = self.character.points;
+        self.notify(format!(
+            "Level {} reached  {points} points to spend  ({})",
+            self.character.level,
+            key_name(inventory_ui::TOGGLE_KEY),
+        ));
+        if let Some(cue) = crate::sound::level_up_cue() {
+            let me = crate::sound::Listener::of(&self.player);
+            self.sfx.play(cue, me, false);
+        }
+    }
+}
+
+/// The letter on a letter key, for telling the player which to press.
+fn key_name(key: KeyCode) -> String {
+    let name = format!("{key:?}");
+    name.strip_prefix("Key").unwrap_or(&name).to_string()
 }
 
 // Loot in the world: what drops, what chests hold, and picking it all up.
@@ -967,6 +1032,7 @@ impl World {
         let toward = (self.player.pos - pos).try_normalize().unwrap_or(Vec2::Y);
         let beside = pos + toward * (combat::CHEST_RADIUS + ground::CLEARANCE + 0.05);
         self.lay(beside, toward, items);
+        self.award(Deed::OpenedChest);
         Used::OpenedChest(index)
     }
 
@@ -986,6 +1052,7 @@ impl World {
             })
             .collect();
         self.drop_enemy_loot();
+        self.award_kills();
         self.events.clear();
         for i in 0..self.combat.chests.len() {
             self.open_chest(i);

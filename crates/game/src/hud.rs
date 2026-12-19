@@ -17,9 +17,10 @@ use engine::{
 use crate::{
     combat::{self, Enemy, EnemyKind, Fighter},
     grid::TileGrid,
+    growth::XpFeed,
     inventory_icons::{self as icons, Style},
     inventory_ui::{Rect, rarity_color},
-    items::{BELT_SIZE, Consumable, Inventory, Item, Place, Slot, WeaponKind},
+    items::{BELT_SIZE, Character, Consumable, Inventory, Item, Place, Slot, WeaponKind},
     potions,
 };
 
@@ -387,6 +388,10 @@ pub fn draw_vitals(ui: &mut Ui, fighter: &Fighter, alarms: Alarms, weapon: Optio
         ui.text_right_spaced(outer.right() - 2.0 * k, ty, s, s, TEXT_MANA, &mp);
     }
 }
+
+/// The character's experience on the HUD: how far the level has got, the
+/// experience just gained, and the moment of a new level (`feed`).
+pub fn draw_experience(_ui: &mut Ui, _character: &Character, _feed: &XpFeed) {}
 
 /// `value / max`, 0 to 1, and 0 when there is no maximum.
 fn ratio(value: f32, max: f32) -> f32 {

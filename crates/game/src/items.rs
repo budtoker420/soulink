@@ -65,6 +65,19 @@ impl Attribute {
     pub fn index(self) -> usize {
         self as usize
     }
+
+    /// What the attribute governs (spec 4.6), for the character sheet:
+    /// "Damage".
+    pub fn governs(self) -> &'static str {
+        match self {
+            Self::Strength => "Damage",
+            Self::Vitality => "Maximum health",
+            Self::Agility => "Movement speed",
+            Self::Dexterity => "Attack speed",
+            Self::Intelligence => "Mana and casting speed",
+            Self::Wisdom => "Spell power",
+        }
+    }
 }
 
 /// A value for each attribute. Used for base stats, item bonuses, totals and
@@ -823,6 +836,12 @@ pub enum PerkState {
     Locked(u32),
 }
 
+/// Attribute points a character earns each time it goes up a level, to
+/// spend on whichever attributes the player likes.
+pub const POINTS_PER_LEVEL: u32 = 3;
+/// The level past which experience no longer counts. Far beyond any run.
+pub const MAX_LEVEL: u32 = 999;
+
 /// The player character: what the inventory screen shows.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Character {
@@ -834,6 +853,9 @@ pub struct Character {
     /// Experience gained towards the next level (not the lifetime total):
     /// the experience bar is `xp / xp_for_next_level()`.
     pub xp: u64,
+    /// Attribute points earned by levelling and not yet spent
+    /// ([`POINTS_PER_LEVEL`] a level, spent with [`Character::spend_point`]).
+    pub points: u32,
     /// From the class and levels, before gear.
     pub base: Attributes,
     pub health: u32,
@@ -853,6 +875,7 @@ impl Character {
             trait_name: None,
             level: 1,
             xp: 0,
+            points: 0,
             base: class.base_attributes(),
             health: 0,
             mana: 0,
@@ -876,6 +899,39 @@ impl Character {
     pub fn xp_for_next_level(&self) -> u64 {
         let level = f64::from(self.level.max(1));
         (100.0 * level.powf(1.5)).round() as u64
+    }
+
+    /// Adds `amount` experience, going up a level each time the bar fills
+    /// (what is left over carries into the next) and earning
+    /// [`POINTS_PER_LEVEL`] attribute points for each. Returns how many
+    /// levels were gained. Levelling changes nothing else: the points do
+    /// that, once spent.
+    pub fn gain_xp(&mut self, amount: u64) -> u32 {
+        self.xp = self.xp.saturating_add(amount);
+        let mut gained = 0;
+        while self.level < MAX_LEVEL && self.xp >= self.xp_for_next_level() {
+            self.xp -= self.xp_for_next_level();
+            self.level += 1;
+            self.points = self.points.saturating_add(POINTS_PER_LEVEL);
+            gained += 1;
+        }
+        if self.level >= MAX_LEVEL {
+            // Nothing left to fill: the bar stays just short of full.
+            self.xp = self.xp.min(self.xp_for_next_level().saturating_sub(1));
+        }
+        gained
+    }
+
+    /// Spends one unspent point on `a`, raising its base value by one. The
+    /// player chooses freely: any attribute, any number of times. False,
+    /// and nothing changes, if there is no point to spend.
+    pub fn spend_point(&mut self, a: Attribute) -> bool {
+        if self.points == 0 {
+            return false;
+        }
+        self.points -= 1;
+        self.base.set(a, self.base.get(a).saturating_add(1));
+        true
     }
 
     /// Placeholder: 50 + 10 per Vitality (total, gear included).
@@ -2032,6 +2088,7 @@ mod tests {
         assert_eq!(c.name, "Varric");
         assert_eq!(c.level, 1);
         assert_eq!(c.xp, 0);
+        assert_eq!(c.points, 0);
         assert_eq!(c.base, Class::Barbarian.base_attributes());
         assert_eq!(c.attributes(), c.base);
         assert_eq!(c.health, c.max_health());
@@ -2092,6 +2149,80 @@ mod tests {
             let need = c.xp_for_next_level();
             assert!(need > last);
             last = need;
+        }
+    }
+
+    #[test]
+    fn experience_fills_the_bar_and_levels_up() {
+        let mut c = Character::new("Test", Class::Ranger);
+        let base = c.base;
+        // Short of the first level: nothing but the bar moves.
+        assert_eq!(c.gain_xp(99), 0);
+        assert_eq!((c.level, c.xp, c.points), (1, 99, 0));
+        // The last point of it: level 2, three points, an empty bar.
+        assert_eq!(c.gain_xp(1), 1);
+        assert_eq!((c.level, c.xp, c.points), (2, 0, POINTS_PER_LEVEL));
+        // What is left over carries into the next level.
+        assert_eq!(c.gain_xp(283 + 40), 1);
+        assert_eq!((c.level, c.xp, c.points), (3, 40, 2 * POINTS_PER_LEVEL));
+        // Levelling alone changes no attribute.
+        assert_eq!(c.base, base);
+        assert_eq!(c.gain_xp(0), 0);
+    }
+
+    #[test]
+    fn one_gain_can_cross_several_levels() {
+        let mut c = Character::new("Test", Class::Mage);
+        // 100 + 283 + 520 = 903 reaches level 4.
+        assert_eq!(c.gain_xp(903 + 7), 3);
+        assert_eq!((c.level, c.xp), (4, 7));
+        assert_eq!(c.points, 3 * POINTS_PER_LEVEL);
+        assert!(c.xp < c.xp_for_next_level());
+    }
+
+    #[test]
+    fn experience_never_overflows_or_passes_the_last_level() {
+        let mut c = Character::new("Test", Class::Barbarian);
+        c.gain_xp(u64::MAX);
+        c.gain_xp(u64::MAX);
+        assert_eq!(c.level, MAX_LEVEL);
+        assert_eq!(c.points, (MAX_LEVEL - 1) * POINTS_PER_LEVEL);
+        assert!(c.xp < c.xp_for_next_level());
+        assert_eq!(c.gain_xp(u64::MAX), 0);
+    }
+
+    #[test]
+    fn points_go_wherever_the_player_likes() {
+        let mut c = Character::new("Test", Class::Mage);
+        let base = c.base;
+        // None to spend yet.
+        assert!(!c.spend_point(Attribute::Strength));
+        assert_eq!(c.base, base);
+
+        c.gain_xp(100);
+        assert_eq!(c.points, 3);
+        // All three into one attribute, and not the class's own.
+        for _ in 0..3 {
+            assert!(c.spend_point(Attribute::Strength));
+        }
+        assert_eq!(c.points, 0);
+        assert_eq!(
+            c.base.get(Attribute::Strength),
+            base.get(Attribute::Strength) + 3
+        );
+        assert!(!c.spend_point(Attribute::Strength));
+
+        // Or spread about; the pools follow the attributes.
+        c.gain_xp(283);
+        let (health, mana) = (c.max_health(), c.max_mana());
+        assert!(c.spend_point(Attribute::Vitality));
+        assert!(c.spend_point(Attribute::Intelligence));
+        assert!(c.spend_point(Attribute::Wisdom));
+        assert_eq!(c.points, 0);
+        assert_eq!(c.max_health(), health + 10);
+        assert_eq!(c.max_mana(), mana + 5);
+        for a in Attribute::ALL {
+            assert!(!a.governs().is_empty());
         }
     }
 
