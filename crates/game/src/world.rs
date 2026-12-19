@@ -1036,15 +1036,15 @@ pub fn read_intent(input: &InputState) -> MoveIntent {
     }
 }
 
-// The atmosphere (docs/ART.md 2.4): warm firelight in a cold, murky dark
+// The atmosphere (docs/ART.md 2.4): warm firelight in a dim, neutral murk
 // that is never black. Colours are linear RGB.
 
-/// The cold blue-grey light everything gets, lit or not: dim, but enough
-/// that walls and enemies outside any torch stay faintly readable.
-pub const AMBIENT: Vec3 = Vec3::new(0.085, 0.1, 0.13);
+/// The dim olive-brown light everything gets, lit or not: enough that walls
+/// and enemies outside any torch stay faintly readable, and never blue.
+pub const AMBIENT: Vec3 = Vec3::new(0.21, 0.195, 0.165);
 /// What distance fades into, and the colour behind everything: ART.md's
-/// "Night", #232b3a, in linear RGB.
-pub const FOG_COLOR: Vec3 = Vec3::new(0.0168, 0.0242, 0.0423);
+/// "Murk", #2a2722, a dark brown-grey, in linear RGB.
+pub const FOG_COLOR: Vec3 = Vec3::new(0.0232, 0.0203, 0.016);
 /// Distance at which the haze begins, and where it has swallowed everything.
 /// A long, gentle ramp, so the far end of a room fades rather than cuts off.
 pub const FOG_START: f32 = 1.5;
@@ -2342,15 +2342,17 @@ mod tests {
     }
 
     #[test]
-    fn the_dark_is_cold_murky_and_never_black() {
-        // The fog is ART.md's "Night".
-        assert!((FOG_COLOR - linear(0x232b3a)).length() < 1e-3);
+    fn the_dark_is_a_warm_neutral_murk_and_never_black() {
+        // The fog is ART.md's "Murk".
+        assert!((FOG_COLOR - linear(0x2a2722)).length() < 1e-3);
         let f = frame_params(&Player::new(Vec2::new(3.5, 4.5), 0.0), 1.0, 0.0, 1.0);
         let l = f.lighting;
-        // Cold: more blue than red, in the ambient and the fog alike.
+        // Warm-neutral: a little more red than blue, in the ambient and the
+        // fog alike, but nowhere near the firelight's orange.
         for c in [l.ambient, l.fog_color] {
             assert!(c.min_element() > 0.0, "black: {c}");
-            assert!(c.z > c.y && c.y > c.x, "not cold: {c}");
+            assert!(c.x > c.y && c.y > c.z, "not warm: {c}");
+            assert!(c.x < 2.0 * c.z, "too orange: {c}");
         }
         // The carried light is warm and the fog is a gentle ramp.
         assert!(l.light_color.x > l.light_color.y && l.light_color.y > l.light_color.z);

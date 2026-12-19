@@ -10,7 +10,7 @@ A PC role-playing game from around 2001: low-polygon models with angular
 silhouettes, small soft textures stretched over them and smoothed by the
 graphics card, a muted palette of earth and stone, and light that comes from
 fire. It is grim and worn rather than clean or cute. Warm pools of torchlight
-sit in a cold, murky dark. Nothing is pixel-art and nothing is glossy.
+sit in a dim, olive-brown murk. Nothing is pixel-art and nothing is glossy.
 
 The reference set is a folder of screenshots from games of that period, kept
 out of the repository in `references/art-direction/`. They set the mood, the
@@ -60,7 +60,7 @@ characters, places, costumes or assets.
 - Saturated colour is rare and means something: fire, blood, magic, a
   rarity colour on an item, a faction or rank colour on cloth.
 - No pure black and no pure white anywhere in the world. The darkest dark
-  has a cold tint; the brightest bright is the heart of a flame.
+  is a murky brown-grey; the brightest bright is the heart of a flame.
 
 Base palette (sRGB). Variation around these is expected; they are anchors.
 
@@ -78,18 +78,20 @@ Base palette (sRGB). Variation around these is expected; they are anchors.
 | Blood | `#7a1a14` | Blood, health, rank cloth, danger |
 | Ember | `#e8862a` | Fire, torchlight, glowing metal |
 | Flame core | `#ffd98a` | The centre of a flame only |
-| Night | `#232b3a` | Cold ambient light, deep fog, magic in shadow |
+| Murk | `#2a2722` | Deep fog; the dim ambient light is this hue |
+| Night | `#232b3a` | Magic in shadow, moonlit accents |
 | Frost | `#6f9fd0` | Magic, mana, moonlight accents |
 
 ### 2.4 Light and atmosphere
-- **Warm against cold.** Fire is orange and lights a small pool. Everything
-  outside it falls to a cold blue-grey ambient, dim but not black: shapes
-  stay faintly readable in the dark.
+- **Warm light in a dim, neutral murk.** Fire is amber and lights a wide
+  pool that turns the brown stone gold. Everything outside it falls to a
+  dim olive-brown ambient, never blue and never black: shapes stay faintly
+  readable in the dark, and the whole frame reads warm.
 - Fixed torches on the walls make pools of light with dark between them.
   The player's own light is weaker than a wall torch, so the lit and unlit
   stretches of a floor feel different.
-- Fog is a murky dark colour, never black: distance fades to haze rather
-  than cutting off.
+- Fog is a murky dark brown-grey ("Murk"), never black: distance fades to
+  haze rather than cutting off.
 - Flames flicker a little. Nothing else pulses or glows without a reason.
 
 ### 2.5 Creatures and gear

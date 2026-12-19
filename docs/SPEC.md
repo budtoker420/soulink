@@ -231,7 +231,7 @@ no combat.
   in code, synthesised sound effects. No painted art, no recorded music.
 - **The look** is a PC role-playing game from around 2001: low-polygon
   models, small smoothed textures, a muted earth palette, warm torchlight in
-  a cold murky dark. [ART.md](ART.md) is the art direction and the source of
+  a dim, neutral murk. [ART.md](ART.md) is the art direction and the source of
   truth for it.
 - HUD: health, stamina and mana bars, equipped weapon, floor depth.
   Screens: inventory, pause, death.
