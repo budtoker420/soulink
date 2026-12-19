@@ -629,6 +629,34 @@ impl PauseMenu {
     }
 }
 
+/// How solid the seed's line is: there to be read off, not to be looked at.
+pub(crate) const SEED_ALPHA: f32 = 0.6;
+
+/// The run's seed as the pause screen writes it.
+pub(crate) fn seed_line(seed: u64) -> String {
+    format!("Seed {seed}")
+}
+
+/// Where the seed's line goes on a `w` x `h` screen: the top left corner,
+/// as far in from the edge as the HUD keeps and on the floor label's line.
+pub(crate) fn seed_rect(w: u32, h: u32, seed: u64) -> Rect {
+    let label = hud::floor_label_rect(w, h, "");
+    let lt = Lettering::label(hud::scale_for(w, h));
+    let x = w as f32 - label.right();
+    Rect::new(x, label.y, lt.width(&seed_line(seed)), lt.height())
+}
+
+/// The run's seed, small and a little see-through, in the top left corner
+/// while the pause screen is up: what to give `--seed` to walk this
+/// dungeon again. Drawn over the pause screen's dimming, so it stays
+/// readable.
+pub fn draw_seed(ui: &mut Ui, seed: u64) {
+    let r = seed_rect(ui.width(), ui.height(), seed);
+    let lt = Lettering::label(hud::scale(ui));
+    let color = hud::TEXT.with_alpha(SEED_ALPHA);
+    lt.draw(ui, r.x, r.y, color, &seed_line(seed));
+}
+
 /// The key hints under the rows.
 const HINT: &str = "Esc resume   Up/Down choose   Left/Right change   Enter select";
 /// Under the hints, dimmer still: leaving keeps the run.
@@ -804,6 +832,45 @@ mod tests {
             }
             assert!(l.p(0.0, NOTE_Y).y >= l.p(0.0, HINT_Y).y + line + 4.0 * k);
         }
+    }
+
+    #[test]
+    fn the_seed_is_written_in_the_top_left_corner_clear_of_everything() {
+        assert_eq!(seed_line(7), "Seed 7");
+        // See-through, but read.
+        const { assert!(SEED_ALPHA > 0.3 && SEED_ALPHA < 1.0) };
+        for (w, h) in SIZES {
+            let l = PauseLayout::new(w, h);
+            let screen = Rect::new(0.0, 0.0, w as f32, h as f32);
+            // The longest seed there is, and the shortest.
+            for seed in [u64::MAX, 0] {
+                let r = seed_rect(w, h, seed);
+                assert!(screen.encloses(&r), "{w}x{h}");
+                assert!(!r.overlaps(&l.panel), "{w}x{h}");
+                // As far from the left as the floor label is from the
+                // right, on its line, and never reaching it.
+                let label = hud::floor_label_rect(w, h, "Layer 99  Floor 5/5");
+                assert_eq!(r.x, w as f32 - label.right());
+                assert_eq!(r.y, label.y);
+                assert!(r.right() + 16.0 * l.k <= label.x, "{w}x{h}");
+            }
+        }
+        // It is drawn, in the run's own numbers, a little see-through.
+        let mut ui = Ui::new(1280, 720);
+        draw_seed(&mut ui, 18_446_744_073_709_551_615);
+        assert_eq!(ui.quad_count(), "SEED18446744073709551615".len());
+        let mut world = World::new(Run::new(42));
+        let quads = |world: &World| {
+            let mut ui = Ui::new(1280, 720);
+            world.draw_ui(&mut ui);
+            ui.quad_count()
+        };
+        let playing = quads(&world);
+        world.open_pause();
+        let mut ui = Ui::new(1280, 720);
+        world.pause.draw(&mut ui, &world.prefs.values);
+        let screen_alone = ui.quad_count();
+        assert_eq!(quads(&world), playing + screen_alone + "SEED42".len());
     }
 
     #[test]

@@ -1133,6 +1133,7 @@ impl World {
 
         if self.pause.open {
             self.pause.draw(ui, &self.prefs.values);
+            crate::settings_ui::draw_seed(ui, self.run.seed);
         }
     }
 
