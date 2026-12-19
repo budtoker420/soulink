@@ -513,12 +513,32 @@ keeps.
   Experience just gained shows by the bars for a moment ("+12 XP"). A new
   level is written across the view ("LEVEL 3") for four seconds and rung
   in by a low bronze bell, and while there are attribute points to spend
-  the HUD says so ("I  SPEND 3 POINTS").
-  Screens: inventory, pause, death. The death screen says the level
-  reached. The screens letter their text as the HUD does (art direction
+  the HUD says so ("I  SPEND 3 POINTS"). The coin held shows small under
+  the minimap; coin just gained shows under it in old brass ("+12") and
+  coin just spent dimmer ("-40"), fading as the experience gain does. In
+  [Town] the floor depth reads "Town".
+  Screens: inventory, pause, death, and in [Town] the merchant's and the
+  trainer's. The death screen says the level reached and the coin that
+  passes on. The screens letter their text as the HUD does (art direction
   2.7).
+- **The merchant's screen** lists the merchant's goods on the left, a row
+  each: the item in its rarity's colour, a line about it, and the asking
+  price, in red with what the purse is short by when it cannot cover it.
+  The list scrolls. On the right are the pack and the belt, and the worn
+  gear, which is not for sale until it is taken off. The purse is in the
+  header. The status bar names what is selected or under the mouse, how
+  gear compares with what is worn, and its price: the asking price for
+  goods, what the merchant pays for the player's own. Arrows or WASD move
+  within a side and cross at its edge, Space crosses at any time, Enter or
+  E buys or sells; with the mouse a click selects and a second click, or a
+  right click, buys or sells.
+- **The trainer's screen** lists everything the class can learn, in order,
+  a row each: its name and what it does, whether it is learned, ready to
+  train or locked, the level it needs and its price. Up and Down choose,
+  Enter or E trains; the mouse works as at the merchant's.
 - Map: a minimap on the HUD and a full map on M, both showing only what the
-  player has explored.
+  player has explored. An open portal shows as a ring and each of the
+  townsfolk as a dot.
 
 ### 4.9 Pause and settings
 - Escape puts up the pause screen, unless it is closing the inventory or
