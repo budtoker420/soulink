@@ -70,6 +70,18 @@ impl Effects {
         self.sight > 0.0
     }
 
+    /// Effects with `seconds` of sight elixir still to run, as a saved run
+    /// had them. Never more than one elixir's worth.
+    pub fn with_sight(seconds: f32) -> Self {
+        Self {
+            sight: if seconds.is_finite() {
+                seconds.clamp(0.0, SIGHT_TIME)
+            } else {
+                0.0
+            },
+        }
+    }
+
     /// Starts the sight elixir, or restarts its time if one is already
     /// working.
     pub fn start_sight(&mut self) {

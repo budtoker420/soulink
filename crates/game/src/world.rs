@@ -48,7 +48,7 @@ pub const ATTACK_KEYS: [KeyCode; 1] = [KeyCode::KeyF];
 pub const GUARD_KEYS: [KeyCode; 1] = [KeyCode::KeyQ];
 /// The key that dodges.
 pub const DODGE_KEY: KeyCode = KeyCode::Space;
-/// Keys that start a new run from the death screen.
+/// Keys that lead on from the death screen to the next character.
 const RESTART_KEYS: [KeyCode; 3] = [KeyCode::Enter, KeyCode::NumpadEnter, USE_KEY];
 
 /// Seconds the mana bar flashes after a cast fizzles.
@@ -193,7 +193,13 @@ pub struct World {
     pub trainer: TrainerScreen,
     /// How many secret rooms an elixir has found on this floor: each takes
     /// its coin from a stream of its own.
-    deeds: u64,
+    pub(crate) deeds: u64,
+    /// What this floor was like as it was made: what a save measures its
+    /// changes from.
+    pub(crate) made: crate::save::world::AsMade,
+    /// What lasts beyond a run: the saved characters, which of them this
+    /// run is kept in, and the screens before a run (see [`crate::menu`]).
+    pub session: crate::menu::Session,
 }
 
 impl World {
@@ -206,6 +212,7 @@ impl World {
     /// As [`World::new`], playing `class`.
     pub fn with_class(run: Run, class: items::Class) -> Self {
         let floor = run.generate_floor();
+        let made = crate::save::world::AsMade::of(&floor);
         let player = Player::spawn(&floor, floor.entrance);
         let mut combat = Combat::new();
         combat.populate(&floor, run.seed);
@@ -256,6 +263,8 @@ impl World {
             shop: ShopScreen::new(),
             trainer: TrainerScreen::new(),
             deeds: 0,
+            made,
+            session: crate::menu::Session::default(),
         };
         world.apply_gear();
         world.combat.fighter.health = world.combat.fighter.max_health;
@@ -500,6 +509,7 @@ impl World {
     /// about on the last floor is gone, and so are its portal and [Town].
     pub(crate) fn set_floor(&mut self, floor: Floor) {
         let in_town = floor.kind == dungeon::FloorKind::Town;
+        self.made = crate::save::world::AsMade::of(&floor);
         self.floor = floor;
         self.town = None;
         self.portal = None;
@@ -597,6 +607,7 @@ impl World {
             self.player.prev_pos += shoved;
         }
         let mut boss_fell = None;
+        let mut died = false;
         for event in &self.events {
             match event {
                 Event::EnemyDied { kind, pos, .. } => {
@@ -605,7 +616,7 @@ impl World {
                         boss_fell = Some(*pos);
                     }
                 }
-                Event::PlayerDied => self.phase = Phase::Dead { t: 0.0 },
+                Event::PlayerDied => died = true,
                 Event::ShotHit {
                     kind: ShotKind::Bolt,
                     pos,
@@ -621,6 +632,9 @@ impl World {
         }
         if let Some(fell) = boss_fell {
             self.open_portal(fell);
+        }
+        if died {
+            self.die();
         }
         let (hand, me) = (
             crate::sound::Hand::of(self.held()),
@@ -648,37 +662,52 @@ impl World {
         self.award_kills();
     }
 
-    /// Ends this run and starts another in [Town], with a new seed and the
-    /// share of the dead character's coin that passes on.
-    fn restart(&mut self) {
-        let seed = Rng::for_floor(self.run.seed, self.run.depth, 0xDEAD).next_u64();
-        let time = self.time;
-        let models = self.models.take();
-        let sfx = std::mem::take(&mut self.sfx);
-        let prefs = std::mem::take(&mut self.prefs);
-        let carries_light = self.carries_light;
-        // A share of the dead character's coin passes to the next.
-        let carried = crate::purse::carry_over(self.character.currency);
-        *self = World::with_class(Run::at_depth(seed, 1), self.character.class);
-        self.carries_light = carries_light;
-        self.time = time;
-        self.models = models;
-        self.sfx = sfx;
-        self.prefs = prefs;
-        // The new run starts in town, where it can be spent.
-        self.character.currency = carried;
-        self.enter_town(1);
-        if carried > 0 {
-            self.notify(format!("{carried} coin passed on to you"));
-        }
+    /// Takes over from `old` what belongs to the game and not to a run:
+    /// what is on the GPU, the sound, the settings, whether a light is
+    /// carried, the clock, and what lasts between runs. The floor's mesh is
+    /// uploaded afresh at the next frame.
+    pub(crate) fn take_fittings(&mut self, old: &mut World) {
+        self.models = old.models.take();
+        self.sfx = std::mem::take(&mut old.sfx);
+        self.prefs = std::mem::take(&mut old.prefs);
+        self.session = std::mem::take(&mut old.session);
+        self.carries_light = old.carries_light;
+        self.time = old.time;
+        self.mesh_dirty = true;
+    }
+
+    /// The character has died: the run is over. Permadeath: their save
+    /// goes with them, and a share of their coin is passed on
+    /// ([`World::mourn`]).
+    pub(crate) fn die(&mut self) {
+        self.phase = Phase::Dead { t: 0.0 };
+        self.mourn();
+    }
+
+    /// The character dies and the next run starts at once as the same
+    /// class: what the death screen and then the class screen lead to.
+    #[cfg(test)]
+    pub(crate) fn restart(&mut self) {
+        self.die();
+        self.begin(self.character.class);
     }
 
     /// One simulation tick.
     pub fn tick(&mut self, input: &InputState, dt: f32) {
+        // A screen before a run has the tick to itself, and all the keys.
+        if self.session.menu.is_some() {
+            self.tick_menu(input, dt);
+            return;
+        }
         // The pause screen, while up, has the tick to itself. Escape puts it
         // up, unless it is closing the inventory or the map.
         if self.pause.open {
             self.tick_pause(input, dt);
+            if std::mem::take(&mut self.pause.leave) {
+                // Main menu: the run is saved and put away.
+                self.pause.hide();
+                self.open_characters();
+            }
             return;
         }
         if input.was_pressed(KeyCode::Escape)
@@ -711,6 +740,7 @@ impl World {
             }
         }
         self.toggle_map(input);
+        self.tick_autosave(dt);
         self.on_floor_for += dt;
         self.xp_feed.tick(dt);
         self.coin_feed.tick(dt);
@@ -747,6 +777,8 @@ impl World {
                         Travel::FromTown => self.leave_town(),
                     }
                     self.phase = Phase::Arriving { t: 0.0 };
+                    // Arrived: the run is kept from here.
+                    self.save_now();
                 } else {
                     self.phase = Phase::Leaving { t };
                 }
@@ -777,7 +809,9 @@ impl World {
                 let t = t + dt;
                 self.phase = Phase::Dead { t };
                 if t >= DEATH_PAUSE && RESTART_KEYS.iter().any(|&k| input.was_pressed(k)) {
-                    self.restart();
+                    // On to who is next: the class screen, over the town.
+                    self.open_classes_after(self.character.class);
+                    return;
                 }
             }
         }
@@ -931,8 +965,12 @@ impl World {
         }
     }
 
-    /// Draws the heads-up display.
+    /// Draws the heads-up display, or the screen before a run if one is up.
     pub fn draw_ui(&self, ui: &mut Ui) {
+        if let Some(menu) = self.session.menu {
+            self.draw_menu(ui, menu);
+            return;
+        }
         let (w, h) = (ui.width() as f32, ui.height() as f32);
         hud::draw_floor_label(ui, &self.floor_label());
 
@@ -1532,7 +1570,10 @@ impl engine::Game for World {
     }
 
     fn wants_cursor(&self) -> bool {
-        self.inventory_open || self.pause.open || self.dealing.is_some()
+        self.inventory_open
+            || self.pause.open
+            || self.dealing.is_some()
+            || self.session.menu.is_some()
     }
 
     fn frame_cap(&self) -> engine::FrameCap {
@@ -1541,6 +1582,12 @@ impl engine::Game for World {
 
     fn wants_quit(&self) -> bool {
         self.pause.quit
+    }
+
+    fn closing(&mut self) {
+        // However the game ends, the run in progress is kept (spec 4.7).
+        self.save_now();
+        self.prefs.save_if_changed();
     }
 
     fn scene(&self, scene: &mut Scene, alpha: f32) {
@@ -2111,11 +2158,20 @@ mod tests {
         world.draw_ui(&mut ui);
         assert!(!ui.is_empty());
 
-        // After the pause, Enter begins a fresh run: in town, full health,
-        // a different dungeon ahead, nothing carried over but a share of
-        // the coin (and there was none).
+        // After the pause, Enter leads to the class screen, with the class
+        // of the fallen picked, and Enter there begins a fresh run: in
+        // town, full health, a different dungeon ahead, nothing carried
+        // over but a share of the coin (and there was none).
         run_ticks(&mut world, &[], ticks_for(DEATH_PAUSE));
         run_ticks(&mut world, &[KeyCode::Enter], 1);
+        assert_eq!(world.session.menu, Some(crate::menu::Menu::Classes));
+        assert!(world.town.is_some(), "the town stands behind it");
+        let mut ui = Ui::new(1280, 720);
+        world.draw_ui(&mut ui);
+        assert!(!ui.is_empty());
+        run_ticks(&mut world, &[KeyCode::Enter], 1);
+        assert_eq!(world.session.menu, None);
+        assert_eq!(world.character.class, items::Class::Barbarian);
         assert_eq!(world.phase, Phase::Playing);
         assert!(world.town.is_some());
         assert_eq!(world.run.depth, 1);

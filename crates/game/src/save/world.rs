@@ -1,0 +1,631 @@
+//! Putting the running game into a save, and a save back into a running
+//! game.
+//!
+//! Everything that lasts is kept: who the character is and what they carry,
+//! where they stand, and what has become of the floor they are on. What is
+//! over in a moment is not: a swing half made, an arrow in the air, an
+//! enemy's raised arm. Carried on, the character stands where they stood
+//! with their weapon at rest; whoever had noticed them is still after them,
+//! and everybody has their footing back.
+
+use dungeon::Floor;
+
+use super::format::{EnemyState, FloorState, Save, Spot, fingerprint};
+use crate::{
+    collision,
+    combat::{self, Mind},
+    explored::Explored,
+    grid::TileGrid,
+    ground::GroundItem,
+    items::ItemIds,
+    player::{self, Player},
+    potions::Effects,
+    run::Run,
+    town::{PORTAL_OPEN_TIME, PORTAL_RADIUS, Portal},
+    world::{Phase, World},
+};
+
+/// What a floor was like when it was made, before anything on it was
+/// found: what a save measures the floor's changes from.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct AsMade {
+    /// Its [`fingerprint`].
+    pub fingerprint: u64,
+    /// Where its secret doors were.
+    pub secret_doors: Vec<(u32, u32)>,
+}
+
+impl AsMade {
+    /// Of `floor`, which must be fresh from the generator.
+    pub fn of(floor: &Floor) -> Self {
+        Self {
+            fingerprint: fingerprint(floor),
+            secret_doors: floor.secret_doors(),
+        }
+    }
+}
+
+/// What the player is told when the floor they were saved on can no longer
+/// be made as it was.
+pub const FLOOR_SHIFTED: &str = "The floor has shifted since you were here";
+
+impl World {
+    /// The game as it stands, as a save written at `saved_at`. `None` for
+    /// the dead: permadeath leaves nothing to carry on (spec 4.7).
+    pub fn to_save(&self, saved_at: u64) -> Option<Save> {
+        let fighter = &self.combat.fighter;
+        if matches!(self.phase, Phase::Dead { .. }) || fighter.is_dead() {
+            return None;
+        }
+        let mut character = self.character.clone();
+        crate::training::refresh(&mut character);
+        character.health = fighter.health.ceil().max(0.0) as u32;
+        character.mana = fighter.mana.max(0.0) as u32;
+        let spot = match &self.town {
+            Some(town) => Spot::Town {
+                leads_to: town.leads_to,
+                stock: town.stock.items.clone(),
+            },
+            None => Spot::Floor(self.floor_state()),
+        };
+        Some(Save {
+            saved_at,
+            seed: self.run.seed,
+            depth: self.run.depth,
+            kills: self.kills,
+            next_item_id: self.ids.peek(),
+            character,
+            health: fighter.health,
+            mana: fighter.mana,
+            stamina: fighter.stamina,
+            pos: self.player.pos,
+            yaw: self.player.yaw,
+            pitch: self.player.pitch,
+            sight: self.effects.sight_left(),
+            spot,
+        })
+    }
+
+    /// What has changed on this floor of the dungeon since it was made.
+    fn floor_state(&self) -> FloorState {
+        let hidden = self.floor.secret_doors();
+        FloorState {
+            fingerprint: self.made.fingerprint,
+            enemies: self
+                .combat
+                .enemies
+                .iter()
+                .filter(|e| e.is_alive())
+                .map(|e| EnemyState {
+                    loot_seed: e.loot_seed,
+                    pos: e.pos,
+                    yaw: e.yaw,
+                    health: e.health,
+                    awake: e.mind != Mind::Idle,
+                })
+                .collect(),
+            chests_open: self.combat.chests.iter().map(|c| c.is_open()).collect(),
+            props: self.combat.props.iter().map(|p| p.blows_left).collect(),
+            ground: self
+                .ground
+                .items()
+                .iter()
+                .map(|lying| (lying.item.clone(), lying.pos))
+                .collect(),
+            explored: {
+                let (w, h) = self.explored.size();
+                (w, h, self.explored.bits().to_vec())
+            },
+            doors_found: self
+                .made
+                .secret_doors
+                .iter()
+                .copied()
+                .filter(|door| !hidden.contains(door))
+                .collect(),
+            portal: self.portal.map(|p| (p.pos, p.yaw)),
+            deeds: self.deeds,
+        }
+    }
+
+    /// The game `save` was made from, ready to be played on: the run's
+    /// floor made again from its seed and brought to how it was left, the
+    /// character on it where they stood. It fades in as an arrival does.
+    ///
+    /// If the floor no longer comes out as it did when the save was made
+    /// (the save is from a game that laid floors out differently), the
+    /// character is kept whole and stands at the entrance of the floor as
+    /// it comes out now, and is told so.
+    pub fn from_save(save: &Save) -> World {
+        let class = save.character.class;
+        let mut world = World::with_class(Run::at_depth(save.seed, save.depth), class);
+        world.character = save.character.clone();
+        crate::training::refresh(&mut world.character);
+        world.kills = save.kills;
+        let as_left = match &save.spot {
+            Spot::Town { leads_to, stock } => {
+                world.enter_town(*leads_to);
+                if let Some(town) = &mut world.town {
+                    town.stock.items = stock.clone();
+                }
+                true
+            }
+            Spot::Floor(state) => world.restore_floor(state),
+        };
+
+        // No new item may take an id something already has.
+        let highest = world
+            .character
+            .inventory
+            .items()
+            .map(|(_, item)| item.id.0)
+            .chain(world.ground.items().iter().map(|lying| lying.item.id.0))
+            .chain(
+                world
+                    .town
+                    .iter()
+                    .flat_map(|town| town.stock.items.iter().map(|item| item.id.0)),
+            )
+            .max()
+            .unwrap_or(0);
+        world.ids = ItemIds::starting_at(save.next_item_id.max(highest.saturating_add(1)));
+        world.effects = Effects::with_sight(save.sight);
+
+        // Where they stood, if that is still somewhere to stand.
+        if as_left
+            && save.pos.is_finite()
+            && !collision::overlaps_wall(&world.floor, save.pos, player::RADIUS)
+        {
+            world.player = Player::new(save.pos, save.yaw);
+            world.player.look(0.0, save.pitch);
+        }
+
+        world.apply_gear();
+        let fighter = &mut world.combat.fighter;
+        fighter.health = save.health.clamp(1.0, fighter.max_health.max(1.0));
+        fighter.mana = save.mana.clamp(0.0, fighter.max_mana.max(0.0));
+        fighter.stamina = save.stamina.clamp(0.0, fighter.max_stamina.max(0.0));
+        world.character.health = fighter.health.ceil() as u32;
+        world.character.mana = fighter.mana as u32;
+
+        world.phase = Phase::Arriving { t: 0.0 };
+        world.look_around();
+        if !as_left {
+            world.notify(FLOOR_SHIFTED);
+        }
+        world
+    }
+
+    /// Brings this floor, fresh from the generator, to how `state` says it
+    /// was left. False, and nothing is changed, if `state` is not of this
+    /// floor as it is made now.
+    fn restore_floor(&mut self, state: &FloorState) -> bool {
+        let known = |e: &EnemyState| {
+            self.combat
+                .enemies
+                .iter()
+                .any(|x| x.loot_seed == e.loot_seed)
+        };
+        let same = state.fingerprint == self.made.fingerprint
+            && state.chests_open.len() == self.combat.chests.len()
+            && state.props.len() == self.combat.props.len()
+            && state.enemies.iter().all(known)
+            && state
+                .doors_found
+                .iter()
+                .all(|door| self.made.secret_doors.contains(door));
+        if !same {
+            return false;
+        }
+
+        for &(x, y) in &state.doors_found {
+            self.floor.reveal_secret_door(x, y);
+        }
+        let floor = &self.floor;
+        self.combat.enemies.retain_mut(|enemy| {
+            let Some(left) = state
+                .enemies
+                .iter()
+                .find(|e| e.loot_seed == enemy.loot_seed)
+            else {
+                // Slain before the save was made.
+                return false;
+            };
+            let tile = (left.pos.x.floor() as i32, left.pos.y.floor() as i32);
+            if !floor.blocks(tile.0, tile.1) {
+                enemy.pos = left.pos;
+                enemy.prev_pos = left.pos;
+            }
+            enemy.yaw = left.yaw;
+            enemy.health = left.health.clamp(f32::MIN_POSITIVE, enemy.stats.max_health);
+            enemy.mind = if left.awake {
+                Mind::Chasing
+            } else {
+                Mind::Idle
+            };
+            true
+        });
+        for (chest, &open) in self.combat.chests.iter_mut().zip(&state.chests_open) {
+            if open {
+                // Long open: its lid is right back.
+                chest.opened = Some(combat::CHEST_OPEN_TIME);
+            }
+        }
+        for (prop, &blows) in self.combat.props.iter_mut().zip(&state.props) {
+            prop.blows_left = prop.blows_left.min(blows);
+        }
+        for (item, pos) in &state.ground {
+            self.ground.put(GroundItem {
+                item: item.clone(),
+                pos: *pos,
+            });
+        }
+        let (w, h, bits) = &state.explored;
+        if (*w, *h) == self.explored.size()
+            && let Some(map) = Explored::from_bits(*w, *h, bits.clone())
+        {
+            self.explored = map;
+        }
+        if let Some((pos, yaw)) = state.portal {
+            // Long open, as it was by the time anyone could leave by it.
+            self.portal = Some(Portal {
+                pos,
+                yaw,
+                age: PORTAL_OPEN_TIME,
+            });
+            self.combat.fixed.push((pos, PORTAL_RADIUS));
+        }
+        self.deeds = state.deeds;
+        // The ways through the floor may have changed.
+        self.combat.ground_changed();
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        combat::EnemyKind,
+        items::{Class, Slot},
+        town::Role,
+    };
+    use engine::{InputState, glam::Vec2};
+
+    const DT: f32 = 1.0 / 60.0;
+
+    /// The game `world` is, written to the text of a save and read back.
+    fn through_a_file(world: &World) -> World {
+        let save = world.to_save(1_800_000_000).expect("the living are saved");
+        let text = save.to_text();
+        let read = Save::parse(&text).unwrap_or_else(|e| panic!("{e}\n{text}"));
+        World::from_save(&read)
+    }
+
+    /// A run on a floor of the dungeon with a secret door on it.
+    fn on_a_floor_with_a_secret(depth: u32) -> World {
+        (1..200)
+            .map(|seed| World::new(Run::at_depth(seed, depth)))
+            .find(|w| !w.floor.secret_doors().is_empty() && w.combat.enemies.len() >= 4)
+            .expect("some floor has a secret door and a few enemies")
+    }
+
+    /// The middle of the floor of the first room that is not the one the
+    /// player starts in.
+    fn another_room(world: &World) -> Vec2 {
+        let (ex, ey) = world.floor.entrance;
+        let room = world
+            .floor
+            .rooms
+            .iter()
+            .find(|r| !r.secret && !r.contains(ex, ey))
+            .expect("a floor has more than one room");
+        let (x, y) = room.center();
+        Vec2::new(x as f32 + 0.5, y as f32 + 0.5)
+    }
+
+    /// Plays `n` ticks with nothing pressed.
+    fn idle(world: &mut World, n: u32) {
+        let input = InputState::default();
+        for _ in 0..n {
+            world.tick(&input, DT);
+        }
+    }
+
+    #[test]
+    fn a_floor_comes_back_as_it_was_left() {
+        let mut world = on_a_floor_with_a_secret(3);
+        let fresh = World::new(world.run);
+
+        // Two enemies are dead and gone, one is hurt and after the player.
+        world.combat.enemies.remove(0);
+        world.combat.enemies.remove(1);
+        world.kills = 2;
+        let hurt = &mut world.combat.enemies[0];
+        hurt.health = (hurt.stats.max_health / 3.0).max(1.0);
+        hurt.mind = Mind::Chasing;
+        hurt.pos += Vec2::new(0.125, -0.25);
+        // A chest is open, its loot on the floor; a prop is smashed and
+        // another dented; a secret door is found.
+        assert!(!world.combat.chests.is_empty() || world.combat.props.len() > 1);
+        if !world.combat.chests.is_empty() {
+            world.open_chest(0);
+        }
+        if let Some(prop) = world.combat.props.first_mut() {
+            prop.blows_left = 0;
+        }
+        let (dx, dy) = world.floor.secret_doors()[0];
+        assert!(world.floor.reveal_secret_door(dx, dy));
+        world.deeds = 1;
+        // The player has gone somewhere, looked about, thrown something
+        // down, been hurt and got on in the world.
+        world.player = Player::new(another_room(&world), 2.5);
+        world.player.look(0.0, -0.3);
+        world.look_around();
+        let thrown = world
+            .character
+            .inventory
+            .take(crate::items::Place::Belt(0))
+            .expect("a new character has a potion on the belt");
+        world.drop_at_feet(vec![thrown]);
+        world.gain_xp(450);
+        world.character.currency = 321;
+        world.combat.fighter.health -= 17.25;
+        world.combat.fighter.stamina = 33.5;
+        world.effects.start_sight();
+
+        let back = through_a_file(&world);
+
+        assert_eq!(back.run, world.run);
+        assert_eq!(back.floor, world.floor, "tiles, found door and all");
+        assert_ne!(back.floor, fresh.floor);
+        assert_eq!(back.kills, 2);
+        assert_eq!(back.deeds, 1);
+        assert_eq!(back.made, world.made);
+        // Who is left, where, and how they are.
+        let roll = |w: &World| -> Vec<_> {
+            w.combat
+                .enemies
+                .iter()
+                .map(|e| (e.loot_seed, e.kind, e.elite, e.pos, e.health, e.weapon))
+                .collect()
+        };
+        assert_eq!(roll(&back), roll(&world));
+        assert_eq!(back.combat.enemies.len(), fresh.combat.enemies.len() - 2);
+        assert_eq!(back.combat.enemies[0].mind, Mind::Chasing);
+        assert!(
+            back.combat.enemies[1..]
+                .iter()
+                .all(|e| e.mind == Mind::Idle)
+        );
+        // Chests, props, and what lies about.
+        let lids = |w: &World| -> Vec<_> { w.combat.chests.iter().map(|c| c.is_open()).collect() };
+        assert_eq!(lids(&back), lids(&world));
+        let blows = |w: &World| -> Vec<_> { w.combat.props.iter().map(|p| p.blows_left).collect() };
+        assert_eq!(blows(&back), blows(&world));
+        assert_eq!(back.ground, world.ground);
+        assert!(!back.ground.items().is_empty());
+        // The map, the player and the character.
+        assert_eq!(back.explored, world.explored);
+        assert_eq!(back.player.pos, world.player.pos);
+        assert_eq!(back.player.yaw, world.player.yaw);
+        assert_eq!(back.player.pitch, world.player.pitch);
+        assert_eq!(back.character.inventory, world.character.inventory);
+        assert_eq!(back.character.level, world.character.level);
+        assert_eq!(back.character.xp, world.character.xp);
+        assert_eq!(back.character.points, world.character.points);
+        assert_eq!(back.character.base, world.character.base);
+        assert_eq!(back.character.perks, world.character.perks);
+        assert_eq!(back.character.name, world.character.name);
+        assert_eq!(back.character.currency, 321);
+        assert_eq!(back.ids, world.ids);
+        let (a, b) = (&back.combat.fighter, &world.combat.fighter);
+        assert_eq!(
+            (a.health, a.mana, a.stamina, a.max_health, a.max_mana),
+            (b.health, b.mana, b.stamina, b.max_health, b.max_mana)
+        );
+        assert_eq!(a.weapon, b.weapon);
+        assert_eq!(back.effects.sight_left(), world.effects.sight_left());
+        // It fades in, and saving it again says the same thing.
+        assert_eq!(back.phase, Phase::Arriving { t: 0.0 });
+        assert_eq!(back.to_save(5), world.to_save(5));
+    }
+
+    #[test]
+    fn play_goes_on_after_carrying_on() {
+        let mut world = on_a_floor_with_a_secret(2);
+        world.combat.enemies[0].mind = Mind::Chasing;
+        let mut back = through_a_file(&world);
+        idle(&mut back, 240);
+        assert_eq!(back.phase, Phase::Playing);
+        assert!(!back.mesh_dirty() || back.town.is_none());
+        // And what happens next is what would have happened anyway: the
+        // same chest gives the same things, with the same ids.
+        if !world.combat.chests.is_empty() {
+            let mut straight = on_a_floor_with_a_secret(2);
+            let mut resumed = through_a_file(&straight);
+            straight.open_chest(0);
+            resumed.open_chest(0);
+            let items =
+                |w: &World| -> Vec<_> { w.ground.items().iter().map(|g| g.item.clone()).collect() };
+            assert_eq!(items(&resumed), items(&straight));
+            assert_eq!(resumed.character.currency, straight.character.currency);
+            assert_eq!(resumed.character.xp, straight.character.xp);
+        }
+    }
+
+    #[test]
+    fn the_dead_are_not_saved() {
+        let mut world = World::new(Run::at_depth(4, 1));
+        assert!(world.to_save(1).is_some());
+        world.combat.fighter.health = 0.0;
+        assert!(world.to_save(1).is_none());
+        let mut world = World::new(Run::at_depth(4, 1));
+        world.phase = Phase::Dead { t: 0.5 };
+        assert!(world.to_save(1).is_none());
+    }
+
+    #[test]
+    fn a_fallen_boss_stays_fallen_and_its_portal_open() {
+        let mut world = World::new(Run::at_depth(9, 5));
+        assert!(world.combat.boss_alive());
+        world.loot_everything();
+        let portal = world.portal.expect("the boss leaves a portal");
+        let back = through_a_file(&world);
+        assert!(!back.combat.boss_alive(), "the way down stays open");
+        assert!(back.combat.enemies.is_empty());
+        let there = back.portal.expect("the portal is still there");
+        assert_eq!((there.pos, there.yaw), (portal.pos, portal.yaw));
+        assert!(there.open() >= 1.0, "and can be stepped through");
+        assert!(
+            back.combat.fixed.contains(&(portal.pos, PORTAL_RADIUS)),
+            "and is solid"
+        );
+        assert_eq!(back.ground, world.ground, "with all that fell from them");
+        assert!(back.combat.chests.iter().all(|c| c.is_open()));
+        assert!(
+            !back
+                .combat
+                .enemies
+                .iter()
+                .any(|e| e.kind == EnemyKind::Lord)
+        );
+    }
+
+    #[test]
+    fn a_run_in_town_comes_back_in_town() {
+        for class in Class::ALL {
+            let mut world = World::with_class(Run::at_depth(21, 5), class);
+            world.enter_town(6);
+            world.character.currency = 900;
+            world.gain_xp(1500);
+            crate::training::train(&mut world.character, 0).expect("the first perk is in reach");
+            world.apply_gear();
+            // Something sold off the stall, and a walk across the square.
+            let sold = world.town.as_mut().unwrap().stock.items.pop().unwrap();
+            let stock = world.town.as_ref().unwrap().stock.clone();
+            let trainer = world
+                .town
+                .as_ref()
+                .unwrap()
+                .npcs
+                .iter()
+                .find(|n| n.role == Role::Trainer)
+                .unwrap()
+                .pos;
+            let arrival = world.player.pos;
+            world.player = Player::new(arrival.lerp(trainer, 0.3), 1.0);
+
+            let back = through_a_file(&world);
+            let town = back.town.as_ref().expect("in town");
+            assert_eq!(town.leads_to, 6);
+            assert_eq!(town.stock, stock);
+            assert!(town.stock.items.iter().all(|item| item.id != sold.id));
+            assert_eq!(back.run, world.run);
+            assert_eq!(back.player.pos, world.player.pos);
+            assert_eq!(back.character.perks, world.character.perks);
+            assert_eq!(
+                back.character.perks[0].state,
+                crate::items::PerkState::Trained
+            );
+            assert_eq!(back.character.currency, world.character.currency);
+            assert_eq!(
+                back.combat.fighter.max_health,
+                world.combat.fighter.max_health
+            );
+            assert_eq!(
+                back.combat.fighter.max_stamina,
+                world.combat.fighter.max_stamina
+            );
+            assert!(back.portal.is_some() && back.combat.enemies.is_empty());
+            assert_eq!(back.combat.fixed, world.combat.fixed);
+            assert_eq!(back.explored, world.explored);
+            // New goods take ids nothing has.
+            assert!(back.ids.peek() > sold.id.0);
+            assert_eq!(back.ids, world.ids);
+        }
+    }
+
+    #[test]
+    fn a_floor_that_no_longer_comes_out_the_same_is_started_afresh_with_the_character_whole() {
+        let mut world = on_a_floor_with_a_secret(3);
+        world.combat.enemies.remove(0);
+        world.player = Player::new(another_room(&world), 1.0);
+        world.gain_xp(900);
+        world.character.currency = 55;
+        let level = world.character.level;
+        let mut save = world.to_save(1).unwrap();
+        let Spot::Floor(state) = &mut save.spot else {
+            panic!("on a floor");
+        };
+        // As if the game that wrote it laid this floor out otherwise.
+        state.fingerprint ^= 1;
+        let back = World::from_save(&save);
+        let fresh = World::new(world.run);
+        assert_eq!(back.floor, fresh.floor);
+        assert_eq!(back.combat.enemies.len(), fresh.combat.enemies.len());
+        assert_eq!(back.player.pos, fresh.player.pos, "at the entrance");
+        assert_eq!(back.notice(), Some(FLOOR_SHIFTED));
+        assert_eq!(back.character.level, level);
+        assert_eq!(back.character.currency, 55);
+        assert_eq!(back.character.inventory, world.character.inventory);
+        assert_eq!(back.run, world.run);
+
+        // The same for a save whose counts do not match the floor.
+        let mut save = world.to_save(1).unwrap();
+        let Spot::Floor(state) = &mut save.spot else {
+            panic!("on a floor");
+        };
+        state.props.push(1);
+        assert_eq!(World::from_save(&save).notice(), Some(FLOOR_SHIFTED));
+        let mut save = world.to_save(1).unwrap();
+        let Spot::Floor(state) = &mut save.spot else {
+            panic!("on a floor");
+        };
+        state.enemies[0].loot_seed ^= 0xFFFF;
+        assert_eq!(World::from_save(&save).notice(), Some(FLOOR_SHIFTED));
+    }
+
+    #[test]
+    fn a_save_that_has_been_meddled_with_does_no_harm() {
+        let world = on_a_floor_with_a_secret(2);
+        let mut save = world.to_save(1).unwrap();
+        // Inside a wall, and with more of everything than there can be.
+        save.pos = Vec2::new(0.5, 0.5);
+        save.health = 1.0e9;
+        save.mana = -5.0;
+        save.stamina = 1.0e9;
+        save.sight = 1.0e9;
+        save.next_item_id = 1;
+        if let Spot::Floor(state) = &mut save.spot {
+            state.enemies[0].pos = Vec2::new(-40.0, 1.0e6);
+            state.enemies[0].health = 1.0e9;
+            for blows in &mut state.props {
+                *blows = 200;
+            }
+        }
+        let mut back = World::from_save(&save);
+        let fresh = World::new(world.run);
+        assert_eq!(back.player.pos, fresh.player.pos, "left at the entrance");
+        let fighter = &back.combat.fighter;
+        assert_eq!(fighter.health, fighter.max_health);
+        assert_eq!(fighter.mana, 0.0);
+        assert_eq!(fighter.stamina, fighter.max_stamina);
+        assert!(back.effects.sight_left() <= crate::potions::SIGHT_TIME);
+        let enemy = &back.combat.enemies[0];
+        assert_eq!(enemy.pos, fresh.combat.enemies[0].pos);
+        assert_eq!(enemy.health, enemy.stats.max_health);
+        let blows = |w: &World| -> Vec<_> { w.combat.props.iter().map(|p| p.blows_left).collect() };
+        assert_eq!(blows(&back), blows(&fresh), "no prop is made tougher");
+        // No new item shares an id with one already carried.
+        let carried: Vec<_> = back
+            .character
+            .inventory
+            .items()
+            .map(|(_, item)| item.id.0)
+            .collect();
+        assert!(carried.iter().all(|&id| id < back.ids.peek()));
+        assert!(back.character.inventory.equipped(Slot::MainHand).is_some());
+        idle(&mut back, 120);
+    }
+}

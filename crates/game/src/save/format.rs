@@ -1,0 +1,1002 @@
+//! What a saved character's file holds, and the file's text.
+//!
+//! A save is plain `key = value` lines, like the settings file, with a key
+//! repeated for each thing there are several of:
+//!
+//! ```text
+//! version = 1
+//! seed = 1234
+//! depth = 3
+//! class = barbarian
+//! worn = 8 12 0 1 0 0 0 0 0 0 weapon axe 4 7 | Plain Axe
+//! place = floor
+//! enemy = 9f3c21aa04e1b7d2 14.5 9.5 1.2 18 0
+//! ```
+//!
+//! A floor is not written out tile by tile. It is made again from the run's
+//! seed and its depth, as it was the first time, and the file says only
+//! what has changed on it since: who is left and where, which chests are
+//! open, what is smashed, what lies about, what has been seen and which
+//! secret doors found. A [`fingerprint`] of the floor as it was made goes
+//! with them, so a file from a game whose floors came out differently is
+//! known for one.
+//!
+//! Reading is strict where writing is exact: a file that is not a save, or
+//! is from a newer game, is an error and is left alone, never guessed at.
+
+use dungeon::Floor;
+use engine::glam::Vec2;
+
+use super::{SaveId, Summary, Where};
+use crate::items::{
+    Attributes, BACKPACK_SIZE, BELT_SIZE, Character, Class, Consumable, Inventory, Item, ItemId,
+    ItemKind, OffHandKind, Place, Rarity, Slot, WeaponKind,
+};
+
+/// The format this game writes. A file saying a later one is not read.
+pub const VERSION: u32 = 1;
+
+/// One enemy still standing on a saved floor.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EnemyState {
+    /// Which of the floor's enemies it is: the loot seed it was given when
+    /// the floor was populated, which no two share.
+    pub loot_seed: u64,
+    pub pos: Vec2,
+    pub yaw: f32,
+    pub health: f32,
+    /// Whether it had noticed the player.
+    pub awake: bool,
+}
+
+/// What has changed on a floor of the dungeon since it was made.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct FloorState {
+    /// The [`fingerprint`] of the floor as it was made.
+    pub fingerprint: u64,
+    /// The enemies still standing. Any other the floor was made with is
+    /// dead.
+    pub enemies: Vec<EnemyState>,
+    /// For each of the floor's chests, in order, whether it is open.
+    pub chests_open: Vec<bool>,
+    /// For each of the floor's props, in order, the blows it can still
+    /// take: 0 once smashed.
+    pub props: Vec<u8>,
+    /// What lies on the floor, and where.
+    pub ground: Vec<(Item, Vec2)>,
+    /// The size of the map of what has been seen, and the map, row by row.
+    pub explored: (u32, u32, Vec<bool>),
+    /// The secret doors found.
+    pub doors_found: Vec<(u32, u32)>,
+    /// The portal a fallen boss left: where it stands and the way it faces.
+    pub portal: Option<(Vec2, f32)>,
+    /// How many secret rooms an elixir has found here.
+    pub deeds: u64,
+}
+
+/// Where a saved character is, and what of the place is theirs alone.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Spot {
+    /// In [Town], with its portal leading to the floor at depth `leads_to`
+    /// and the merchant's goods as they stand.
+    Town { leads_to: u32, stock: Vec<Item> },
+    /// On the floor the run has reached.
+    Floor(FloorState),
+}
+
+/// A saved character: a run in progress, to be carried on.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Save {
+    /// When it was written, in seconds since the Unix epoch.
+    pub saved_at: u64,
+    /// The run's seed and the floor it has reached (in [Town], the floor
+    /// last left).
+    pub seed: u64,
+    pub depth: u32,
+    /// Enemies slain this run.
+    pub kills: u32,
+    /// The id the run's next new item takes.
+    pub next_item_id: u32,
+    /// Who they are and what they carry. Their perks are as
+    /// [`crate::training::refresh`] leaves them.
+    pub character: Character,
+    /// What the fight had of them.
+    pub health: f32,
+    pub mana: f32,
+    pub stamina: f32,
+    /// Where they stand and the way they look.
+    pub pos: Vec2,
+    pub yaw: f32,
+    pub pitch: f32,
+    /// Seconds of sight elixir left.
+    pub sight: f32,
+    pub spot: Spot,
+}
+
+impl Save {
+    /// What a list says of this save, filed under `id`.
+    pub fn summary(&self, id: SaveId) -> Summary {
+        Summary {
+            id,
+            name: self.character.name.clone(),
+            class: self.character.class,
+            level: self.character.level,
+            at: match &self.spot {
+                Spot::Town { leads_to, .. } => Where::Town {
+                    leads_to: *leads_to,
+                },
+                Spot::Floor(_) => Where::Floor { depth: self.depth },
+            },
+            currency: self.character.currency,
+            kills: self.kills,
+            saved_at: self.saved_at,
+        }
+    }
+}
+
+/// A number that names a floor as it was made: its size, its tiles, where
+/// it is entered and left, and what was placed on it. Two floors that came
+/// out the same have the same one; a floor made by a game that lays floors
+/// out differently has, as near as makes no difference, another. (FNV-1a,
+/// written out here so it never changes under a save.)
+pub fn fingerprint(floor: &Floor) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut eat = |n: u64| {
+        for byte in n.to_le_bytes() {
+            hash ^= u64::from(byte);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    };
+    eat(u64::from(floor.width));
+    eat(u64::from(floor.height));
+    eat(u64::from(floor.depth));
+    for pair in [floor.entrance, floor.stairs] {
+        eat(u64::from(pair.0));
+        eat(u64::from(pair.1));
+    }
+    for tile in floor.tiles() {
+        eat(u64::from(u32::from(tile.to_char())));
+    }
+    for spawn in &floor.spawns {
+        eat(u64::from(spawn.x));
+        eat(u64::from(spawn.y));
+        eat(u64::from(u32::from(spawn.kind.to_char())));
+    }
+    hash
+}
+
+// ---------------------------------------------------------------------------
+// Writing
+// ---------------------------------------------------------------------------
+
+const WEAPONS: [WeaponKind; 7] = [
+    WeaponKind::Sword,
+    WeaponKind::Axe,
+    WeaponKind::Mace,
+    WeaponKind::Greataxe,
+    WeaponKind::Bow,
+    WeaponKind::Staff,
+    WeaponKind::Wand,
+];
+const OFF_HANDS: [OffHandKind; 3] = [OffHandKind::Shield, OffHandKind::Focus, OffHandKind::Quiver];
+
+/// A name as the file spells it: lower case, no spaces.
+fn word(name: &str) -> String {
+    name.to_ascii_lowercase().replace(' ', "-")
+}
+
+/// One item as the rest of a line: its id, rarity, level and six bonuses,
+/// what it is, and after a bar its name.
+fn item_text(item: &Item) -> String {
+    let kind = match item.kind {
+        ItemKind::Weapon {
+            kind,
+            min_damage,
+            max_damage,
+        } => format!("weapon {} {min_damage} {max_damage}", word(kind.name())),
+        ItemKind::OffHand { kind, armour } => format!("offhand {} {armour}", word(kind.name())),
+        ItemKind::Armour { slot, armour } => format!("armour {} {armour}", slot.index()),
+        ItemKind::Amulet => "amulet".to_string(),
+        ItemKind::Ring => "ring".to_string(),
+        ItemKind::Trinket => "trinket".to_string(),
+        ItemKind::Consumable(Consumable::HealthPotion(n)) => format!("health {n}"),
+        ItemKind::Consumable(Consumable::ManaPotion(n)) => format!("mana {n}"),
+        ItemKind::Consumable(Consumable::SightElixir) => "sight".to_string(),
+    };
+    let rarity = Rarity::ALL
+        .iter()
+        .position(|&r| r == item.rarity)
+        .unwrap_or(0);
+    let b = item.bonuses.0;
+    format!(
+        "{} {rarity} {} {} {} {} {} {} {} {kind} | {}",
+        item.id.0,
+        item.item_level,
+        b[0],
+        b[1],
+        b[2],
+        b[3],
+        b[4],
+        b[5],
+        one_line(&item.name)
+    )
+}
+
+/// `text` with nothing in it that would break a line of the file in two.
+fn one_line(text: &str) -> String {
+    text.replace(['\n', '\r'], " ").trim().to_string()
+}
+
+/// The map of what has been seen as hexadecimal digits, four tiles to a
+/// digit, the first tile in a digit's top bit.
+fn bits_text(bits: &[bool]) -> String {
+    bits.chunks(4)
+        .map(|chunk| {
+            let nibble = chunk
+                .iter()
+                .enumerate()
+                .fold(0u32, |n, (i, &on)| n | (u32::from(on) << (3 - i)));
+            char::from_digit(nibble, 16).unwrap_or('0')
+        })
+        .collect()
+}
+
+impl Save {
+    /// The save as the text of its file.
+    pub fn to_text(&self) -> String {
+        let mut out = String::new();
+        let mut line = |key: &str, value: String| {
+            out.push_str(key);
+            out.push_str(" = ");
+            out.push_str(&value);
+            out.push('\n');
+        };
+        let ch = &self.character;
+        line("version", VERSION.to_string());
+        line("saved_at", self.saved_at.to_string());
+        line("seed", self.seed.to_string());
+        line("depth", self.depth.to_string());
+        line("kills", self.kills.to_string());
+        line("next_item_id", self.next_item_id.to_string());
+        line("name", one_line(&ch.name));
+        line("class", word(ch.class.name()));
+        if let Some(name) = &ch.trait_name {
+            line("trait", one_line(name));
+        }
+        line("level", ch.level.to_string());
+        line("xp", ch.xp.to_string());
+        line("points", ch.points.to_string());
+        let b = ch.base.0;
+        line(
+            "base",
+            format!("{} {} {} {} {} {}", b[0], b[1], b[2], b[3], b[4], b[5]),
+        );
+        line("currency", ch.currency.to_string());
+        let trained: Vec<String> = ch
+            .perks
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.state == crate::items::PerkState::Trained)
+            .map(|(i, _)| i.to_string())
+            .collect();
+        line("trained", trained.join(" "));
+        line("health", self.health.to_string());
+        line("mana", self.mana.to_string());
+        line("stamina", self.stamina.to_string());
+        line("pos", format!("{} {}", self.pos.x, self.pos.y));
+        line("yaw", self.yaw.to_string());
+        line("pitch", self.pitch.to_string());
+        line("sight", self.sight.to_string());
+        for (place, item) in ch.inventory.items() {
+            let (key, cell) = match place {
+                Place::Equipped(slot) => ("worn", slot.index()),
+                Place::Backpack(cell) => ("pack", cell),
+                Place::Belt(cell) => ("belt", cell),
+            };
+            line(key, format!("{cell} {}", item_text(item)));
+        }
+        match &self.spot {
+            Spot::Town { leads_to, stock } => {
+                line("place", "town".to_string());
+                line("leads_to", leads_to.to_string());
+                for item in stock {
+                    line("stock", item_text(item));
+                }
+            }
+            Spot::Floor(f) => {
+                line("place", "floor".to_string());
+                line("floor", format!("{:016x}", f.fingerprint));
+                for e in &f.enemies {
+                    line(
+                        "enemy",
+                        format!(
+                            "{:016x} {} {} {} {} {}",
+                            e.loot_seed,
+                            e.pos.x,
+                            e.pos.y,
+                            e.yaw,
+                            e.health,
+                            u8::from(e.awake)
+                        ),
+                    );
+                }
+                let chests: String = f
+                    .chests_open
+                    .iter()
+                    .map(|&open| if open { '1' } else { '0' })
+                    .collect();
+                line("chests", chests);
+                let props: Vec<String> = f.props.iter().map(u8::to_string).collect();
+                line("props", props.join(" "));
+                for (item, pos) in &f.ground {
+                    line("ground", format!("{} {} {}", pos.x, pos.y, item_text(item)));
+                }
+                let (w, h, bits) = &f.explored;
+                line("explored", format!("{w} {h} {}", bits_text(bits)));
+                for (x, y) in &f.doors_found {
+                    line("door", format!("{x} {y}"));
+                }
+                if let Some((pos, yaw)) = f.portal {
+                    line("portal", format!("{} {} {yaw}", pos.x, pos.y));
+                }
+                line("deeds", f.deeds.to_string());
+            }
+        }
+        format!("# A Dungeon Engine character. Written by the game; not meant to be edited.\n{out}")
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Reading
+// ---------------------------------------------------------------------------
+
+/// The words of one value, taken one at a time.
+struct Words<'a> {
+    key: &'a str,
+    words: std::str::SplitWhitespace<'a>,
+}
+
+impl<'a> Words<'a> {
+    fn of(key: &'a str, value: &'a str) -> Self {
+        Self {
+            key,
+            words: value.split_whitespace(),
+        }
+    }
+
+    /// The next word as it stands.
+    fn word(&mut self) -> Result<&'a str, String> {
+        self.words
+            .next()
+            .ok_or_else(|| format!("{}: something is missing", self.key))
+    }
+
+    /// The next word as a number.
+    fn num<T: std::str::FromStr>(&mut self) -> Result<T, String> {
+        let word = self.word()?;
+        word.parse()
+            .map_err(|_| format!("{}: {word:?} is not a number it can be", self.key))
+    }
+
+    /// The next word as a number that is not infinite or not-a-number.
+    fn float(&mut self) -> Result<f32, String> {
+        let x: f32 = self.num()?;
+        if x.is_finite() {
+            Ok(x)
+        } else {
+            Err(format!("{}: a number is not finite", self.key))
+        }
+    }
+
+    /// The next two words as a point.
+    fn point(&mut self) -> Result<Vec2, String> {
+        Ok(Vec2::new(self.float()?, self.float()?))
+    }
+
+    /// The next word as sixteen hexadecimal digits.
+    fn hex(&mut self) -> Result<u64, String> {
+        let word = self.word()?;
+        u64::from_str_radix(word, 16).map_err(|_| format!("{}: {word:?} is not hex", self.key))
+    }
+
+    /// Nothing may be left over.
+    fn end(mut self) -> Result<(), String> {
+        match self.words.next() {
+            None => Ok(()),
+            Some(extra) => Err(format!("{}: {extra:?} is one thing too many", self.key)),
+        }
+    }
+}
+
+/// One item from the rest of a line (see [`item_text`]).
+fn parse_item(key: &str, text: &str) -> Result<Item, String> {
+    let (head, name) = text
+        .split_once('|')
+        .ok_or_else(|| format!("{key}: an item has no name"))?;
+    let mut w = Words::of(key, head);
+    let id = ItemId(w.num()?);
+    let rarity: usize = w.num()?;
+    let rarity = *Rarity::ALL
+        .get(rarity)
+        .ok_or_else(|| format!("{key}: no such rarity as {rarity}"))?;
+    let item_level = w.num()?;
+    let mut bonuses = [0i32; 6];
+    for b in &mut bonuses {
+        *b = w.num()?;
+    }
+    let kind = match w.word()? {
+        "weapon" => {
+            let name = w.word()?;
+            let kind = *WEAPONS
+                .iter()
+                .find(|k| word(k.name()) == name)
+                .ok_or_else(|| format!("{key}: no such weapon as {name:?}"))?;
+            ItemKind::Weapon {
+                kind,
+                min_damage: w.num()?,
+                max_damage: w.num()?,
+            }
+        }
+        "offhand" => {
+            let name = w.word()?;
+            let kind = *OFF_HANDS
+                .iter()
+                .find(|k| word(k.name()) == name)
+                .ok_or_else(|| format!("{key}: no such off-hand piece as {name:?}"))?;
+            ItemKind::OffHand {
+                kind,
+                armour: w.num()?,
+            }
+        }
+        "armour" => {
+            let slot: usize = w.num()?;
+            let slot = *Slot::ALL
+                .get(slot)
+                .filter(|s| s.is_armour())
+                .ok_or_else(|| format!("{key}: slot {slot} takes no armour"))?;
+            ItemKind::Armour {
+                slot,
+                armour: w.num()?,
+            }
+        }
+        "amulet" => ItemKind::Amulet,
+        "ring" => ItemKind::Ring,
+        "trinket" => ItemKind::Trinket,
+        "health" => ItemKind::Consumable(Consumable::HealthPotion(w.num()?)),
+        "mana" => ItemKind::Consumable(Consumable::ManaPotion(w.num()?)),
+        "sight" => ItemKind::Consumable(Consumable::SightElixir),
+        other => return Err(format!("{key}: no such kind of item as {other:?}")),
+    };
+    w.end()?;
+    Ok(Item {
+        id,
+        name: name.trim().to_string(),
+        rarity,
+        kind,
+        bonuses: Attributes(bonuses),
+        item_level,
+    })
+}
+
+/// A cell number and then an item (a `worn`, `pack` or `belt` line).
+fn parse_cell(key: &str, text: &str) -> Result<(usize, Item), String> {
+    let text = text.trim_start();
+    let (cell, rest) = text
+        .split_once(' ')
+        .ok_or_else(|| format!("{key}: something is missing"))?;
+    let cell = cell
+        .parse()
+        .map_err(|_| format!("{key}: {cell:?} is not a cell"))?;
+    Ok((cell, parse_item(key, rest)?))
+}
+
+/// The map of what has been seen back from its digits: `count` tiles.
+fn parse_bits(key: &str, digits: &str, count: usize) -> Result<Vec<bool>, String> {
+    if digits.len() != count.div_ceil(4) {
+        return Err(format!("{key}: the map is the wrong size"));
+    }
+    let mut bits = Vec::with_capacity(count + 3);
+    for c in digits.chars() {
+        let nibble = c
+            .to_digit(16)
+            .ok_or_else(|| format!("{key}: {c:?} is not hex"))?;
+        for i in 0..4 {
+            bits.push(nibble & (1 << (3 - i)) != 0);
+        }
+    }
+    bits.truncate(count);
+    Ok(bits)
+}
+
+/// The lines of a file, by key.
+struct Lines<'a> {
+    lines: Vec<(&'a str, &'a str)>,
+}
+
+impl<'a> Lines<'a> {
+    fn of(text: &'a str) -> Self {
+        let lines = text
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty() && !line.starts_with('#'))
+            .filter_map(|line| line.split_once('='))
+            .map(|(key, value)| (key.trim(), value.trim()))
+            .collect();
+        Self { lines }
+    }
+
+    /// Every value given for `key`, in order.
+    fn all(&self, key: &'a str) -> impl Iterator<Item = &'a str> + '_ {
+        self.lines
+            .iter()
+            .filter(move |(k, _)| *k == key)
+            .map(|(_, v)| *v)
+    }
+
+    /// The value given for `key`, if any (the last, if several).
+    fn opt(&self, key: &'a str) -> Option<&'a str> {
+        self.all(key).last()
+    }
+
+    /// The value given for `key`, which must be there.
+    fn one(&self, key: &'a str) -> Result<&'a str, String> {
+        self.opt(key).ok_or_else(|| format!("{key} is missing"))
+    }
+
+    /// The single number given for `key`.
+    fn num<T: std::str::FromStr>(&self, key: &'a str) -> Result<T, String> {
+        let mut w = Words::of(key, self.one(key)?);
+        let n = w.num()?;
+        w.end()?;
+        Ok(n)
+    }
+
+    /// The single finite number given for `key`.
+    fn float(&self, key: &'a str) -> Result<f32, String> {
+        let mut w = Words::of(key, self.one(key)?);
+        let x = w.float()?;
+        w.end()?;
+        Ok(x)
+    }
+}
+
+impl Save {
+    /// Reads a save from the text of its file. Anything missing or wrong
+    /// is an error saying what; nothing is guessed.
+    pub fn parse(text: &str) -> Result<Save, String> {
+        let lines = Lines::of(text);
+        let version: u32 = lines.num("version")?;
+        if version == 0 || version > VERSION {
+            return Err(format!(
+                "it is from another version of the game (format {version}; this game reads {VERSION})"
+            ));
+        }
+        let class_name = lines.one("class")?;
+        let class = Class::ALL
+            .into_iter()
+            .find(|c| word(c.name()) == class_name)
+            .ok_or_else(|| format!("class: no such class as {class_name:?}"))?;
+        let mut ch = Character::new(lines.one("name")?, class);
+        ch.trait_name = lines.opt("trait").map(str::to_string);
+        ch.level = lines.num::<u32>("level")?.clamp(1, crate::items::MAX_LEVEL);
+        ch.xp = lines.num("xp")?;
+        ch.points = lines.num("points")?;
+        let mut base = Words::of("base", lines.one("base")?);
+        for value in &mut ch.base.0 {
+            *value = base.num()?;
+        }
+        base.end()?;
+        ch.currency = lines.num("currency")?;
+
+        // What is learned: the list is made from the class and the level,
+        // then the trained ones marked.
+        crate::training::refresh(&mut ch);
+        for index in lines.one("trained")?.split_whitespace() {
+            let i: usize = index
+                .parse()
+                .map_err(|_| format!("trained: {index:?} is not a number"))?;
+            let perk = ch
+                .perks
+                .get_mut(i)
+                .ok_or_else(|| format!("trained: the class has no perk {i}"))?;
+            perk.state = crate::items::PerkState::Trained;
+        }
+
+        let mut inventory = Inventory::new();
+        let cells: [(&str, usize, fn(usize) -> Option<Place>); 3] = [
+            ("worn", Slot::ALL.len(), |i| {
+                Slot::ALL.get(i).map(|&s| Place::Equipped(s))
+            }),
+            ("pack", BACKPACK_SIZE, |i| Some(Place::Backpack(i))),
+            ("belt", BELT_SIZE, |i| Some(Place::Belt(i))),
+        ];
+        for (key, size, place) in cells {
+            for value in lines.all(key) {
+                let (cell, item) = parse_cell(key, value)?;
+                let place = place(cell)
+                    .filter(|_| cell < size)
+                    .ok_or_else(|| format!("{key}: there is no cell {cell}"))?;
+                if !inventory.restore(place, item) {
+                    return Err(format!("{key}: cell {cell} cannot hold what is in it"));
+                }
+            }
+        }
+        ch.inventory = inventory;
+
+        let health = lines.float("health")?;
+        let mana = lines.float("mana")?;
+        ch.health = health.ceil().max(0.0) as u32;
+        ch.mana = mana.max(0.0) as u32;
+
+        let mut pos = Words::of("pos", lines.one("pos")?);
+        let at = pos.point()?;
+        pos.end()?;
+
+        let spot = match lines.one("place")? {
+            "town" => Spot::Town {
+                leads_to: lines.num::<u32>("leads_to")?.max(1),
+                stock: lines
+                    .all("stock")
+                    .map(|value| parse_item("stock", value))
+                    .collect::<Result<_, _>>()?,
+            },
+            "floor" => Spot::Floor(parse_floor(&lines)?),
+            other => return Err(format!("place: no such place as {other:?}")),
+        };
+
+        Ok(Save {
+            saved_at: lines.num("saved_at")?,
+            seed: lines.num("seed")?,
+            depth: lines.num::<u32>("depth")?.max(1),
+            kills: lines.num("kills")?,
+            next_item_id: lines.num::<u32>("next_item_id")?.max(1),
+            character: ch,
+            health,
+            mana,
+            stamina: lines.float("stamina")?,
+            pos: at,
+            yaw: lines.float("yaw")?,
+            pitch: lines.float("pitch")?,
+            sight: lines.float("sight")?.max(0.0),
+            spot,
+        })
+    }
+}
+
+/// The lines that tell of a floor of the dungeon.
+fn parse_floor(lines: &Lines<'_>) -> Result<FloorState, String> {
+    let mut print = Words::of("floor", lines.one("floor")?);
+    let fingerprint = print.hex()?;
+    print.end()?;
+
+    let mut enemies = Vec::new();
+    for value in lines.all("enemy") {
+        let mut w = Words::of("enemy", value);
+        enemies.push(EnemyState {
+            loot_seed: w.hex()?,
+            pos: w.point()?,
+            yaw: w.float()?,
+            health: w.float()?,
+            awake: w.num::<u8>()? != 0,
+        });
+        w.end()?;
+    }
+
+    let chests_open = lines
+        .one("chests")?
+        .chars()
+        .map(|c| match c {
+            '0' => Ok(false),
+            '1' => Ok(true),
+            other => Err(format!("chests: {other:?} is neither open nor shut")),
+        })
+        .collect::<Result<_, _>>()?;
+
+    let props = lines
+        .one("props")?
+        .split_whitespace()
+        .map(|w| {
+            w.parse()
+                .map_err(|_| format!("props: {w:?} is not a count of blows"))
+        })
+        .collect::<Result<_, _>>()?;
+
+    let mut ground = Vec::new();
+    for value in lines.all("ground") {
+        // Two numbers, then the item with its own words and name.
+        let mut parts = value.splitn(3, ' ');
+        let mut point = |what: &str| -> Result<f32, String> {
+            let word = parts
+                .next()
+                .ok_or_else(|| format!("ground: {what} is missing"))?;
+            word.parse::<f32>()
+                .ok()
+                .filter(|x| x.is_finite())
+                .ok_or_else(|| format!("ground: {word:?} is not a place"))
+        };
+        let pos = Vec2::new(point("x")?, point("y")?);
+        let item = parts
+            .next()
+            .ok_or_else(|| "ground: the item is missing".to_string())?;
+        ground.push((parse_item("ground", item)?, pos));
+    }
+
+    let mut map = Words::of("explored", lines.one("explored")?);
+    let (w, h): (u32, u32) = (map.num()?, map.num()?);
+    let count = (w as usize)
+        .checked_mul(h as usize)
+        .filter(|&n| n <= 1 << 20)
+        .ok_or_else(|| "explored: the map is too big".to_string())?;
+    // An empty map has no digits at all.
+    let digits = if count == 0 { "" } else { map.word()? };
+    let bits = parse_bits("explored", digits, count)?;
+    map.end()?;
+
+    let mut doors_found = Vec::new();
+    for value in lines.all("door") {
+        let mut w = Words::of("door", value);
+        doors_found.push((w.num()?, w.num()?));
+        w.end()?;
+    }
+
+    let portal = match lines.opt("portal") {
+        None => None,
+        Some(value) => {
+            let mut w = Words::of("portal", value);
+            let portal = (w.point()?, w.float()?);
+            w.end()?;
+            Some(portal)
+        }
+    };
+
+    Ok(FloorState {
+        fingerprint,
+        enemies,
+        chests_open,
+        props,
+        ground,
+        explored: (w, h, bits),
+        doors_found,
+        portal,
+        deeds: lines.num("deeds")?,
+    })
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use crate::{
+        items::{ItemIds, sample_character},
+        loot,
+    };
+
+    /// A save with something in every part of it, on a floor.
+    pub(crate) fn sample(class: Class) -> Save {
+        let mut ch = sample_character(class, 7);
+        crate::training::refresh(&mut ch);
+        ch.level = 6;
+        crate::training::refresh(&mut ch);
+        ch.perks[1].state = crate::items::PerkState::Trained;
+        ch.currency = 1234;
+        ch.xp = 77;
+        ch.points = 2;
+        let mut ids = ItemIds::starting_at(500);
+        let lying = loot::starting_character(class, 3, &mut ids);
+        let ground: Vec<(Item, Vec2)> = lying
+            .inventory
+            .items()
+            .enumerate()
+            .map(|(i, (_, item))| (item.clone(), Vec2::new(3.25 + i as f32, 8.75)))
+            .collect();
+        let bits: Vec<bool> = (0..35).map(|i| i % 3 == 0).collect();
+        Save {
+            saved_at: 1_800_000_123,
+            seed: 0xDEAD_BEEF_0000_0042,
+            depth: 8,
+            kills: 41,
+            next_item_id: 600,
+            health: ch.max_health() as f32 - 12.5,
+            mana: 3.25,
+            stamina: 40.5,
+            character: ch,
+            pos: Vec2::new(10.5, 4.125),
+            yaw: 1.5707964,
+            pitch: -0.25,
+            sight: 12.5,
+            spot: Spot::Floor(FloorState {
+                fingerprint: 0x0123_4567_89ab_cdef,
+                enemies: vec![
+                    EnemyState {
+                        loot_seed: u64::MAX,
+                        pos: Vec2::new(4.5, 5.5),
+                        yaw: 0.1,
+                        health: 17.0,
+                        awake: true,
+                    },
+                    EnemyState {
+                        loot_seed: 3,
+                        pos: Vec2::new(20.0, 9.333),
+                        yaw: 6.0,
+                        health: 0.5,
+                        awake: false,
+                    },
+                ],
+                chests_open: vec![true, false, true],
+                props: vec![2, 0, 1, 3],
+                ground,
+                explored: (7, 5, bits),
+                doors_found: vec![(3, 4), (11, 2)],
+                portal: Some((Vec2::new(9.5, 9.5), 3.0)),
+                deeds: 2,
+            }),
+        }
+    }
+
+    #[test]
+    fn a_save_comes_back_from_its_text_exactly() {
+        for class in Class::ALL {
+            let save = sample(class);
+            let text = save.to_text();
+            let back = Save::parse(&text).unwrap_or_else(|e| panic!("{e}\n{text}"));
+            // What the sheet shows of health and mana is worked out from
+            // the fight's own numbers.
+            let mut expected = save.clone();
+            expected.character.health = save.health.ceil() as u32;
+            expected.character.mana = save.mana as u32;
+            assert_eq!(back, expected, "{text}");
+            assert_eq!(back.to_text(), text, "writing it again changes nothing");
+        }
+    }
+
+    #[test]
+    fn a_save_in_town_keeps_the_merchants_goods() {
+        let mut save = sample(Class::Mage);
+        let mut ids = ItemIds::starting_at(900);
+        let stock = crate::shop::Stock::for_visit(5, 2, Class::Mage, &mut ids).items;
+        assert!(!stock.is_empty());
+        save.spot = Spot::Town {
+            leads_to: 6,
+            stock: stock.clone(),
+        };
+        let back = Save::parse(&save.to_text()).unwrap();
+        assert_eq!(back.spot, Spot::Town { leads_to: 6, stock });
+        // With nothing left on the stall, too.
+        save.spot = Spot::Town {
+            leads_to: 1,
+            stock: Vec::new(),
+        };
+        assert_eq!(Save::parse(&save.to_text()).unwrap().spot, save.spot);
+    }
+
+    #[test]
+    fn every_kind_of_item_comes_back() {
+        let item = |id: u32, kind: ItemKind| Item {
+            id: ItemId(id),
+            name: format!("Thing {id} of the | Bar"),
+            rarity: Rarity::ALL[id as usize % 5],
+            kind,
+            bonuses: Attributes([id as i32, -3, 0, 7, -1, 2]),
+            item_level: id * 3,
+        };
+        let mut kinds = vec![
+            ItemKind::Amulet,
+            ItemKind::Ring,
+            ItemKind::Trinket,
+            ItemKind::Consumable(Consumable::HealthPotion(40)),
+            ItemKind::Consumable(Consumable::ManaPotion(25)),
+            ItemKind::Consumable(Consumable::SightElixir),
+        ];
+        kinds.extend(loot::WEAPONS.into_iter().map(|kind| ItemKind::Weapon {
+            kind,
+            min_damage: 3,
+            max_damage: 9,
+        }));
+        assert_eq!(loot::WEAPONS.len(), WEAPONS.len());
+        kinds.extend(
+            OFF_HANDS
+                .into_iter()
+                .map(|kind| ItemKind::OffHand { kind, armour: 4 }),
+        );
+        kinds.extend(
+            Slot::ARMOUR
+                .into_iter()
+                .map(|slot| ItemKind::Armour { slot, armour: 11 }),
+        );
+        for (i, kind) in kinds.into_iter().enumerate() {
+            let it = item(i as u32 + 1, kind);
+            let text = item_text(&it);
+            // A bar in a name is kept: only the first bar parts the name off.
+            assert_eq!(parse_item("item", &text), Ok(it), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_name_cannot_break_the_file() {
+        let mut save = sample(Class::Ranger);
+        save.character.name = "Senna\nversion = 99\r\n".to_string();
+        let back = Save::parse(&save.to_text()).unwrap();
+        assert_eq!(back.character.name, "Senna version = 99");
+    }
+
+    #[test]
+    fn the_map_packs_into_digits_and_back() {
+        for count in [0usize, 1, 3, 4, 5, 8, 35, 64, 1000] {
+            let bits: Vec<bool> = (0..count).map(|i| (i * 7 + i / 3) % 5 < 2).collect();
+            let text = bits_text(&bits);
+            assert_eq!(text.len(), count.div_ceil(4));
+            assert_eq!(parse_bits("m", &text, count), Ok(bits));
+        }
+        assert_eq!(bits_text(&[true, false, false, false, true]), "88");
+        assert!(parse_bits("m", "8", 5).is_err(), "too few digits");
+        assert!(parse_bits("m", "zz", 8).is_err());
+    }
+
+    #[test]
+    fn what_is_not_a_save_is_refused_and_says_why() {
+        let good = sample(Class::Barbarian).to_text();
+        assert!(Save::parse(&good).is_ok());
+        for (bad, why) in [
+            (String::new(), "version"),
+            ("fps_cap = vsync\nvolume = 100\n".to_string(), "version"),
+            (
+                good.replace("version = 1", "version = 2"),
+                "another version",
+            ),
+            (good.replace("class = barbarian", "class = bard"), "class"),
+            (good.replace("\nseed = ", "\nsead = "), "seed"),
+            (good.replace("\nhealth = ", "\nhealth = NaN #"), "health"),
+            (good.replace("\nplace = floor", "\nplace = moon"), "place"),
+            (good.replace("\nchests = 101", "\nchests = 1x1"), "chests"),
+            (good.replace("\nworn = 8 ", "\nworn = 80 "), "worn"),
+            (good.replace("\ndeeds = 2", ""), "deeds"),
+        ] {
+            let err = Save::parse(&bad).expect_err(&bad);
+            assert!(err.contains(why), "{err:?} should speak of {why}");
+        }
+        // Lines it does not know are passed over, as in the settings file.
+        let padded = format!("colour = mauve\n{good}\n  # a note\nnonsense\n");
+        assert_eq!(Save::parse(&padded), Save::parse(&good));
+    }
+
+    #[test]
+    fn a_saves_summary_says_who_and_where() {
+        let save = sample(Class::Mage);
+        let s = save.summary(SaveId("mage-1".to_string()));
+        assert_eq!(s.id, SaveId("mage-1".to_string()));
+        assert_eq!(s.name, save.character.name);
+        assert_eq!((s.class, s.level), (Class::Mage, 6));
+        assert_eq!(s.at, Where::Floor { depth: 8 });
+        assert_eq!((s.currency, s.kills), (1234, 41));
+        assert_eq!(s.saved_at, 1_800_000_123);
+        let in_town = Save {
+            spot: Spot::Town {
+                leads_to: 11,
+                stock: Vec::new(),
+            },
+            ..save
+        };
+        assert_eq!(
+            in_town.summary(SaveId("x".to_string())).at,
+            Where::Town { leads_to: 11 }
+        );
+    }
+
+    #[test]
+    fn a_floors_fingerprint_tells_floors_apart_and_ignores_what_is_found() {
+        let floor = |seed, depth| crate::run::Run::at_depth(seed, depth).generate_floor();
+        let a = fingerprint(&floor(5, 1));
+        assert_eq!(a, fingerprint(&floor(5, 1)));
+        assert_ne!(a, fingerprint(&floor(6, 1)));
+        assert_ne!(a, fingerprint(&floor(5, 2)));
+        // It names the floor as made: a found door changes it, which is why
+        // a save takes it from the floor made afresh.
+        let mut found = (1..50)
+            .map(|seed| floor(seed, 3))
+            .find(|f| !f.secret_doors().is_empty())
+            .expect("some floor has a secret door");
+        let before = fingerprint(&found);
+        let (x, y) = found.secret_doors()[0];
+        found.reveal_secret_door(x, y);
+        assert_ne!(before, fingerprint(&found));
+    }
+}

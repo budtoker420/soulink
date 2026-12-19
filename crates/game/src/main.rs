@@ -23,6 +23,7 @@ mod inventory_ui;
 mod items;
 mod loot;
 mod map_ui;
+mod menu;
 mod models;
 mod player;
 mod potions;
@@ -262,6 +263,29 @@ fn run(opts: &Options) -> Result<()> {
             world.prefs = settings::Prefs::user();
             world.sfx = sound::Sfx::open();
             world.sfx.set_volume(world.prefs.values.volume_gain());
+            // Nor does anything else read or write the player's saves.
+            world.session.saves = save::Store::user();
+            world.session.next_seed = seed;
+            // Asking on the command line for a class, a place to start or
+            // something to start with begins that run at once, as a new
+            // character with a save of its own. Otherwise the game opens
+            // on its screens: the saved characters, or the classes.
+            let outright = opts.class.is_some()
+                || opts.depth.is_some()
+                || opts.pos.is_some()
+                || opts.town
+                || opts.loot
+                || opts.xp.is_some()
+                || opts.coins.is_some()
+                || opts.explored
+                || opts.reveal;
+            if outright {
+                // This run has taken the seed; the next takes another.
+                world.session.next_seed = menu::seed_after(seed);
+                world.adopt();
+            } else {
+                world.open_front();
+            }
             engine::run(AppConfig::default(), world)
         }
     }

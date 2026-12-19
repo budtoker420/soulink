@@ -20,7 +20,10 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
   --map                 print the floor as text and exit (o barrel, x crate,
                         u urn, T table, h chair, = bookshelf)
   --reveal              start with every secret door already found
-  --class <name>        play as barbarian (default), ranger or mage
+  --class <name>        begin a new run at once as barbarian, ranger or mage,
+                        without the screens that choose one (as do --depth,
+                        --pos, --town, --xp, --coins, --loot, --explored and
+                        --reveal, as a barbarian unless told)
   --attack <seconds>    with --screenshot: attack again and again for this long
                         first (light swings, or shots), to picture a swing or
                         a shot in flight

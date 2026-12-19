@@ -1,0 +1,629 @@
+//! Before a run and between runs: the characters screen and the class
+//! screen, and the keeping of saves that goes with them (spec 4.6, 4.7).
+//!
+//! The game opens on the list of saved characters, or straight on the class
+//! screen if there are none. Carrying a character on reads its save;
+//! starting one picks a class, which begins a new run in [Town] with a
+//! seed nobody chose and whatever coin the dead have passed on. While
+//! either screen is up the town stands behind it and nothing ticks.
+//!
+//! A run in progress is written to its save whenever the character arrives
+//! somewhere (a floor, the town), every [`AUTOSAVE_EVERY`] seconds of play,
+//! on leaving for the characters screen and when the game closes. Death
+//! deletes it at once, so it cannot be taken back by closing the game on
+//! the death screen; the coin that passes on is banked in the store at the
+//! same moment, for whoever sets out next.
+
+use engine::{InputState, Ui};
+
+use crate::{
+    class_ui::{ClassChoice, ClassInfo, ClassScreen},
+    items::Class,
+    rng::Rng,
+    run::Run,
+    save::{self, SaveId, Store, Summary},
+    saves_ui::{SavesChoice, SavesScreen},
+    world::{Phase, World},
+};
+
+/// Seconds of play between one writing of the run's save and the next.
+pub const AUTOSAVE_EVERY: f32 = 60.0;
+/// Names the stream the seeds of new runs come from.
+const SEED_SALT: u64 = 0xDEAD;
+
+/// The seed of the run after the one that took `seed`: each is made from
+/// the one before, so the first decides them all.
+pub fn seed_after(seed: u64) -> u64 {
+    Rng::for_floor(seed, 0, SEED_SALT).next_u64()
+}
+
+/// Which screen is up before a run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Menu {
+    /// The saved characters: carry one on, start one, delete one.
+    Characters,
+    /// The classes: who the new character is to be.
+    Classes,
+}
+
+/// What lasts from one run to the next while the game is open: the saves,
+/// which of them the run being played is kept in, and the screens before a
+/// run.
+#[derive(Debug, Clone)]
+pub struct Session {
+    /// The saved characters and the coin passed on. In memory only unless
+    /// the game opens the player's own.
+    pub saves: Store,
+    /// The save the run being played is kept in. `None` while there is no
+    /// run to keep: before one starts, after its character has died, or
+    /// because nobody asked for it to be kept (tests, the headless modes).
+    pub slot: Option<SaveId>,
+    /// The screen that is up, if one is. The world behind it is scenery.
+    pub menu: Option<Menu>,
+    pub characters: SavesScreen,
+    pub classes: ClassScreen,
+    /// The saved characters as last read, in listing order: what the
+    /// characters screen shows.
+    pub listing: Vec<Summary>,
+    /// The seed the next new run takes. Each is made from the one before,
+    /// so the first decides them all.
+    pub next_seed: u64,
+    /// Seconds of play since the run was last saved.
+    since_save: f32,
+    /// A save has failed and the player has been told: not again until one
+    /// works.
+    save_failed: bool,
+}
+
+impl Default for Session {
+    fn default() -> Self {
+        Self {
+            saves: Store::default(),
+            slot: None,
+            menu: None,
+            characters: SavesScreen::new(),
+            classes: ClassScreen::new(),
+            listing: Vec::new(),
+            next_seed: 1,
+            since_save: 0.0,
+            save_failed: false,
+        }
+    }
+}
+
+impl World {
+    /// The town with nobody's run in it: what stands behind the screens.
+    fn backdrop() -> World {
+        let mut world = World::with_class(Run::at_depth(0, 1), Class::ALL[0]);
+        world.enter_town(1);
+        world
+    }
+
+    /// Puts `next` in this world's place, keeping what belongs to the game
+    /// and not to a run: what is on the GPU, the sound, the settings, the
+    /// clock, and the [`Session`].
+    fn become_world(&mut self, mut next: World) {
+        next.take_fittings(self);
+        *self = next;
+    }
+
+    /// The seed for a new run, and the next one made ready after it.
+    fn take_seed(&mut self) -> u64 {
+        let seed = self.session.next_seed;
+        self.session.next_seed = seed_after(seed);
+        seed
+    }
+
+    /// What the class screen is told: the coin waiting to be set out with.
+    pub fn class_info(&self) -> ClassInfo {
+        ClassInfo {
+            carried: self.session.saves.carried(),
+            can_go_back: true,
+        }
+    }
+
+    /// Opens the game: the characters screen if there is a character
+    /// saved, else the class screen. Whatever world this was is scenery
+    /// from here on.
+    pub fn open_front(&mut self) {
+        self.session.slot = None;
+        self.session.listing = self.session.saves.list();
+        self.session.menu = Some(if self.session.listing.is_empty() {
+            Menu::Classes
+        } else {
+            Menu::Characters
+        });
+    }
+
+    /// Leaves the run for the characters screen: the run is saved and put
+    /// away, and the town stands behind the list.
+    pub fn open_characters(&mut self) {
+        self.save_now();
+        self.become_world(World::backdrop());
+        self.session.slot = None;
+        self.session.listing = self.session.saves.list();
+        self.session.menu = Some(Menu::Characters);
+    }
+
+    /// Puts up the class screen with `class` picked, after a death: the
+    /// character that fell was one, and may well be again.
+    pub(crate) fn open_classes_after(&mut self, class: Class) {
+        self.become_world(World::backdrop());
+        self.session.slot = None;
+        self.session.classes.select(class);
+        self.session.menu = Some(Menu::Classes);
+    }
+
+    /// One tick with a screen up before a run: the screen alone.
+    pub(crate) fn tick_menu(&mut self, input: &InputState, dt: f32) {
+        self.time += dt;
+        self.player.prev_pos = self.player.pos;
+        match self.session.menu {
+            None => {}
+            Some(Menu::Characters) => {
+                let session = &mut self.session;
+                let choice = session.characters.update(&session.listing, input, dt);
+                match choice {
+                    Some(SavesChoice::Continue(id)) => {
+                        if let Err(why) = self.resume(&id) {
+                            eprintln!("could not carry on with the save {}: {why}", id.0);
+                            let who = self.name_of(&id);
+                            self.session.listing = self.session.saves.list();
+                            self.session
+                                .characters
+                                .tell(format!("{who}'s save cannot be read"));
+                        }
+                    }
+                    Some(SavesChoice::New) => self.session.menu = Some(Menu::Classes),
+                    Some(SavesChoice::Delete(id)) => {
+                        let who = self.name_of(&id);
+                        let said = match self.session.saves.delete(&id) {
+                            Ok(()) => format!("{who} is gone"),
+                            Err(e) => {
+                                eprintln!("could not delete the save {}: {e}", id.0);
+                                format!("{who}'s save could not be deleted")
+                            }
+                        };
+                        self.session.listing = self.session.saves.list();
+                        self.session.characters.tell(said);
+                    }
+                    Some(SavesChoice::Quit) => self.pause.quit = true,
+                    None => {}
+                }
+            }
+            Some(Menu::Classes) => {
+                let info = self.class_info();
+                match self.session.classes.update(input, &info, dt) {
+                    Some(ClassChoice::Picked(class)) => self.begin(class),
+                    Some(ClassChoice::Back) => {
+                        self.session.listing = self.session.saves.list();
+                        self.session.menu = Some(Menu::Characters);
+                    }
+                    None => {}
+                }
+            }
+        }
+    }
+
+    /// The name of the listed character saved under `id`.
+    fn name_of(&self, id: &SaveId) -> String {
+        self.session
+            .listing
+            .iter()
+            .find(|s| &s.id == id)
+            .map_or_else(|| "That character".to_string(), |s| s.name.clone())
+    }
+
+    /// Draws the screen that is up before a run, alone: no HUD under it.
+    pub(crate) fn draw_menu(&self, ui: &mut Ui, menu: Menu) {
+        match menu {
+            Menu::Characters => {
+                self.session
+                    .characters
+                    .draw(ui, &self.session.listing, save::now());
+            }
+            Menu::Classes => self.session.classes.draw(ui, &self.class_info()),
+        }
+    }
+
+    /// Starts a new character of `class` on a new run: in [Town], with a
+    /// seed of its own, the coin the dead passed on in its purse, and a
+    /// save of its own from the first moment.
+    pub fn begin(&mut self, class: Class) {
+        let seed = self.take_seed();
+        self.become_world(World::with_class(Run::at_depth(seed, 1), class));
+        self.enter_town(1);
+        self.adopt();
+    }
+
+    /// Makes the run this world holds one that is kept: it takes whatever
+    /// coin was passed on, gets a save of its own, and is written to it.
+    /// (A run begun from the class screen, or one the command line asked
+    /// for outright.)
+    pub fn adopt(&mut self) {
+        let carried = self.session.saves.take_carried();
+        self.character.currency = self.character.currency.saturating_add(carried);
+        let id = self
+            .session
+            .saves
+            .new_id(self.character.class, self.run.seed);
+        self.session.slot = Some(id);
+        self.session.menu = None;
+        // The click or key that chose is not the new character's to act on.
+        self.pause.hide();
+        if carried > 0 {
+            self.notify(format!("{carried} coin passed on to you"));
+        }
+        self.save_now();
+    }
+
+    /// Carries on with the character saved under `id`. An error, with the
+    /// reason in plain words, if its save cannot be read; nothing changes
+    /// then.
+    pub fn resume(&mut self, id: &SaveId) -> Result<(), String> {
+        let save = self.session.saves.load(id)?;
+        self.become_world(World::from_save(&save));
+        self.session.slot = Some(id.clone());
+        self.session.menu = None;
+        self.session.since_save = 0.0;
+        self.pause.hide();
+        Ok(())
+    }
+
+    /// Writes the run to its save, if it is one that is kept and its
+    /// character lives. A failure is reported on stderr and, once, to the
+    /// player; play goes on.
+    pub fn save_now(&mut self) {
+        self.session.since_save = 0.0;
+        if self.session.menu.is_some() {
+            return;
+        }
+        let Some(id) = self.session.slot.clone() else {
+            return;
+        };
+        let Some(save) = self.to_save(save::now()) else {
+            return;
+        };
+        match self.session.saves.save(&id, &save) {
+            Ok(()) => self.session.save_failed = false,
+            Err(e) => {
+                eprintln!("could not save the game: {e}");
+                if !std::mem::replace(&mut self.session.save_failed, true) {
+                    self.notify("The game could not be saved");
+                }
+            }
+        }
+    }
+
+    /// Counts play towards the next autosave, and makes it when it is due.
+    pub(crate) fn tick_autosave(&mut self, dt: f32) {
+        if self.phase != Phase::Playing {
+            return;
+        }
+        self.session.since_save += dt;
+        if self.session.since_save >= AUTOSAVE_EVERY {
+            self.save_now();
+        }
+    }
+
+    /// The character has died: their save is deleted, for good, and the
+    /// share of their coin that passes on is banked for whoever sets out
+    /// next (spec 3, 4.7).
+    pub(crate) fn mourn(&mut self) {
+        if let Some(id) = self.session.slot.take()
+            && let Err(e) = self.session.saves.delete(&id)
+        {
+            eprintln!("could not delete the save {}: {e}", id.0);
+        }
+        let carried = crate::purse::carry_over(self.character.currency);
+        if let Err(e) = self.session.saves.pass_on(carried) {
+            eprintln!("could not keep the coin passed on: {e}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{items::Slot, save::Where, town::Role};
+    use engine::KeyCode;
+
+    const DT: f32 = 1.0 / 60.0;
+
+    /// Runs `ticks` ticks with `keys` held, as the engine does: a key
+    /// counts as newly pressed only on the first.
+    fn ticks(world: &mut World, keys: &[KeyCode], n: u32) {
+        let mut input = InputState::default();
+        for &k in keys {
+            input.key(k, true);
+        }
+        for _ in 0..n {
+            world.tick(&input, DT);
+            input.end_tick();
+        }
+    }
+
+    /// A game just opened with nothing saved, its first seed `seed`.
+    fn opened(seed: u64) -> World {
+        let mut world = World::backdrop();
+        world.session.next_seed = seed;
+        world.open_front();
+        world
+    }
+
+    /// The one save there is, as the list has it.
+    fn only_save(world: &World) -> Summary {
+        let listed = world.session.saves.list();
+        assert_eq!(listed.len(), 1, "{listed:?}");
+        listed[0].clone()
+    }
+
+    #[test]
+    fn with_nothing_saved_the_game_opens_on_the_classes() {
+        let world = opened(5);
+        assert_eq!(world.session.menu, Some(Menu::Classes));
+        assert!(world.town.is_some(), "the town stands behind it");
+        assert_eq!(world.session.slot, None);
+        assert!(world.session.saves.list().is_empty());
+    }
+
+    #[test]
+    fn nothing_moves_behind_a_menu() {
+        let mut world = opened(5);
+        let before = (world.player.pos, world.player.yaw, world.on_floor_for);
+        ticks(&mut world, &[KeyCode::KeyW], 30);
+        ticks(&mut world, &[KeyCode::KeyF], 30);
+        assert_eq!(
+            (world.player.pos, world.player.yaw, world.on_floor_for),
+            before
+        );
+        assert_eq!(world.session.menu, Some(Menu::Classes));
+        assert!(!world.pause.open, "escape is the screen's, not the pause's");
+    }
+
+    #[test]
+    fn picking_a_class_begins_a_run_in_town_that_is_kept_at_once() {
+        for class in Class::ALL {
+            let mut world = opened(41);
+            world.begin(class);
+            assert_eq!(world.session.menu, None);
+            assert_eq!(world.character.class, class);
+            assert_eq!(world.run.seed, 41, "the first run takes the first seed");
+            assert!(world.town.is_some(), "a run starts in town");
+            assert!(
+                world.character.inventory.equipped(Slot::MainHand).is_some(),
+                "with its kit"
+            );
+            let saved = only_save(&world);
+            assert_eq!(world.session.slot.as_ref(), Some(&saved.id));
+            assert_eq!((saved.class, saved.level), (class, 1));
+            assert_eq!(saved.at, Where::Town { leads_to: 1 });
+            assert_eq!(saved.name, world.character.name);
+        }
+    }
+
+    #[test]
+    fn each_new_run_has_a_seed_of_its_own() {
+        let mut world = opened(41);
+        world.begin(Class::Mage);
+        let first = world.run.seed;
+        world.open_characters();
+        world.begin(Class::Mage);
+        let second = world.run.seed;
+        world.open_characters();
+        world.begin(Class::Ranger);
+        let third = world.run.seed;
+        assert!(first != second && second != third && first != third);
+        // And the same game opened on another seed gives other runs.
+        let mut other = opened(42);
+        other.begin(Class::Mage);
+        other.open_characters();
+        other.begin(Class::Mage);
+        assert_ne!(other.run.seed, second);
+        // Three characters, each kept apart.
+        assert_eq!(world.session.saves.list().len(), 3);
+    }
+
+    #[test]
+    fn leaving_for_the_characters_screen_saves_the_run_and_puts_it_away() {
+        let mut world = opened(9);
+        world.begin(Class::Barbarian);
+        world.character.currency = 77;
+        let id = world.session.slot.clone().unwrap();
+        world.open_characters();
+        assert_eq!(world.session.menu, Some(Menu::Characters));
+        assert_eq!(world.session.slot, None, "the scenery is nobody's run");
+        assert_eq!(world.session.listing.len(), 1);
+        assert_eq!(world.session.listing[0].currency, 77);
+        // The scenery is never written over the save.
+        world.character.currency = 5;
+        world.save_now();
+        assert_eq!(only_save(&world).currency, 77);
+        // And carrying on gives the run back.
+        world.resume(&id).unwrap();
+        assert_eq!(world.session.menu, None);
+        assert_eq!(world.session.slot, Some(id));
+        assert_eq!(world.character.currency, 77);
+        assert_eq!(world.run.seed, 9);
+    }
+
+    #[test]
+    fn several_characters_wait_alongside_each_other() {
+        let mut world = opened(100);
+        world.begin(Class::Mage);
+        world.gain_xp(500);
+        let mage = world.session.slot.clone().unwrap();
+        let mage_level = world.character.level;
+        assert!(mage_level > 1);
+        world.open_characters();
+        world.begin(Class::Barbarian);
+        let barbarian = world.session.slot.clone().unwrap();
+        world.character.currency = 300;
+        world.open_characters();
+        assert_ne!(mage, barbarian);
+        // Listed by class: the barbarian before the mage.
+        let listed: Vec<_> = world.session.listing.iter().map(|s| s.class).collect();
+        assert_eq!(listed, [Class::Barbarian, Class::Mage]);
+        // Each comes back as it was left, whichever is played between.
+        world.resume(&mage).unwrap();
+        assert_eq!(
+            (world.character.class, world.character.level),
+            (Class::Mage, mage_level)
+        );
+        assert_eq!(world.character.currency, 0);
+        world.open_characters();
+        world.resume(&barbarian).unwrap();
+        assert_eq!(world.character.class, Class::Barbarian);
+        assert_eq!(world.character.currency, 300);
+        assert_eq!(world.session.saves.list().len(), 2);
+    }
+
+    #[test]
+    fn arriving_somewhere_saves_the_run() {
+        let mut world = opened(3);
+        world.begin(Class::Ranger);
+        assert_eq!(only_save(&world).at, Where::Town { leads_to: 1 });
+        // Through the town's portal to the first floor.
+        let portal = world.portal.expect("the town has a portal").pos;
+        world.player.pos = portal + engine::glam::Vec2::new(0.0, 0.8);
+        world.player.prev_pos = world.player.pos;
+        ticks(&mut world, &[crate::world::USE_KEY], 1);
+        ticks(&mut world, &[], 60);
+        assert!(world.town.is_none());
+        assert_eq!(only_save(&world).at, Where::Floor { depth: 1 });
+        // Down the stairs to the second.
+        world.combat.enemies.clear();
+        let stairs = world.floor.stairs;
+        world.player.pos = engine::glam::Vec2::new(stairs.0 as f32 + 0.5, stairs.1 as f32 + 0.5);
+        world.player.prev_pos = world.player.pos;
+        ticks(&mut world, &[crate::world::USE_KEY], 1);
+        ticks(&mut world, &[], 60);
+        assert_eq!(world.run.depth, 2);
+        assert_eq!(only_save(&world).at, Where::Floor { depth: 2 });
+    }
+
+    #[test]
+    fn play_is_saved_every_so_often() {
+        let mut world = opened(3);
+        world.begin(Class::Barbarian);
+        ticks(&mut world, &[], 60);
+        world.character.currency = 42;
+        let almost = (AUTOSAVE_EVERY / DT) as u32 - 120;
+        ticks(&mut world, &[], almost);
+        assert_eq!(only_save(&world).currency, 0, "not yet");
+        ticks(&mut world, &[], 180);
+        assert_eq!(only_save(&world).currency, 42);
+    }
+
+    #[test]
+    fn the_pause_screens_main_menu_leaves_for_the_characters() {
+        let mut world = opened(3);
+        world.begin(Class::Barbarian);
+        ticks(&mut world, &[], 60);
+        world.character.currency = 9;
+        ticks(&mut world, &[KeyCode::Escape], 1);
+        assert!(world.pause.open);
+        world.pause.leave = true;
+        ticks(&mut world, &[], 1);
+        assert!(!world.pause.open && !world.pause.leave);
+        assert_eq!(world.session.menu, Some(Menu::Characters));
+        assert_eq!(only_save(&world).currency, 9);
+    }
+
+    #[test]
+    fn death_deletes_the_save_and_banks_the_coin_for_the_next_character() {
+        let mut world = opened(8);
+        world.begin(Class::Mage);
+        ticks(&mut world, &[], 60);
+        world.character.currency = 1000;
+        world.save_now();
+        assert_eq!(only_save(&world).currency, 1000);
+
+        // Killed where they stand.
+        world.combat.fighter.health = 0.0;
+        world.die();
+        assert!(matches!(world.phase, Phase::Dead { .. }));
+        assert!(
+            world.session.saves.list().is_empty(),
+            "gone the moment they died"
+        );
+        assert_eq!(world.session.slot, None);
+        assert_eq!(world.session.saves.carried(), 50);
+        // Nothing the dead do brings it back.
+        world.save_now();
+        ticks(&mut world, &[], (AUTOSAVE_EVERY / DT) as u32 + 60);
+        assert!(world.session.saves.list().is_empty());
+
+        // Enter on the death screen leads to the classes, the fallen one's
+        // picked; Enter again sets out with the coin.
+        ticks(&mut world, &[KeyCode::Enter], 1);
+        assert_eq!(world.session.menu, Some(Menu::Classes));
+        assert_eq!(world.session.classes.selected(), Class::Mage);
+        assert_eq!(world.class_info().carried, 50);
+        world.begin(Class::Barbarian);
+        assert_eq!(world.character.currency, 50);
+        assert_eq!(world.character.class, Class::Barbarian);
+        assert_eq!(world.session.saves.carried(), 0, "taken, once");
+        assert_eq!(only_save(&world).currency, 50);
+        assert!(matches!(world.phase, Phase::Playing));
+        assert_eq!(world.kills, 0);
+    }
+
+    #[test]
+    fn the_coin_of_the_dead_waits_for_a_new_character_not_a_saved_one() {
+        let mut world = opened(8);
+        world.begin(Class::Ranger);
+        let ranger = world.session.slot.clone().unwrap();
+        world.open_characters();
+        world.begin(Class::Mage);
+        world.character.currency = 400;
+        world.combat.fighter.health = 0.0;
+        world.die();
+        assert_eq!(world.session.saves.carried(), 20);
+        // Carrying the ranger on does not touch it.
+        ticks(&mut world, &[], 70);
+        ticks(&mut world, &[KeyCode::Enter], 1);
+        world.session.menu = Some(Menu::Characters);
+        world.resume(&ranger).unwrap();
+        assert_eq!(world.character.currency, 0);
+        assert_eq!(world.session.saves.carried(), 20);
+    }
+
+    #[test]
+    fn a_save_that_cannot_be_read_stays_on_the_list_screen() {
+        let mut world = opened(8);
+        world.begin(Class::Ranger);
+        world.open_characters();
+        let missing = SaveId("nobody-00000000".to_string());
+        assert!(world.resume(&missing).is_err());
+        assert_eq!(world.session.menu, Some(Menu::Characters));
+        assert_eq!(world.session.slot, None);
+        assert!(world.town.is_some());
+    }
+
+    #[test]
+    fn dealing_in_town_is_kept_by_the_next_save() {
+        let mut world = opened(12);
+        world.begin(Class::Barbarian);
+        let id = world.session.slot.clone().unwrap();
+        let stock_before = world.town.as_ref().unwrap().stock.items.len();
+        assert!(stock_before > 1);
+        // Something is bought: it leaves the stall for the pack.
+        let bought = world.town.as_mut().unwrap().stock.items.remove(0);
+        world.character.inventory.add(bought.clone()).unwrap();
+        world.dealing = Some(Role::Merchant);
+        world.open_characters();
+        world.resume(&id).unwrap();
+        let town = world.town.as_ref().expect("still in town");
+        assert_eq!(town.stock.items.len(), stock_before - 1);
+        assert!(town.stock.items.iter().all(|item| item.id != bought.id));
+        assert!(
+            world
+                .character
+                .inventory
+                .items()
+                .any(|(_, item)| *item == bought)
+        );
+        assert_eq!(world.dealing, None, "nobody's screen is up");
+    }
+}

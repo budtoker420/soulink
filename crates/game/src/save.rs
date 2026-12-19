@@ -1,13 +1,28 @@
 //! Saved characters (spec 4.7): each run in progress is kept in a file of
 //! its own, so several can wait alongside each other.
 //!
-//! This is what the game's screens need to know of them: which there are
-//! ([`Summary`]), and the order they are listed in ([`in_order`]).
+//! Here is what the game's screens need to know of them: which there are
+//! ([`Summary`]), and the order they are listed in ([`in_order`]). What a
+//! save holds and how its file reads is in [`format`], where the files are
+//! kept in [`store`], and how a running game is put into one and taken out
+//! again in [`world`].
 
-// Until the game's own side is wired to this.
-#![allow(dead_code)]
+pub mod format;
+pub mod store;
+pub mod world;
+
+pub use store::Store;
 
 use crate::{items::Class, run::FLOORS_PER_LAYER};
+
+/// The time now, in seconds since the Unix epoch: when a save is written,
+/// and what a list measures "how long ago" from. 0 if the clock is set
+/// before then.
+pub fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
 
 /// Names one saved character: its file's name, without the extension.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]

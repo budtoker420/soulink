@@ -58,9 +58,24 @@ impl Explored {
     }
 
     /// Width and height in tiles.
-    #[cfg(test)]
     pub fn size(&self) -> (u32, u32) {
         (self.width, self.height)
+    }
+
+    /// Every tile, row by row, seen or not: what a save keeps.
+    pub fn bits(&self) -> &[bool] {
+        &self.seen
+    }
+
+    /// A map of a `width` x `height` floor from its tiles row by row, as
+    /// [`Explored::bits`] gives them. `None` if there are not exactly
+    /// enough of them.
+    pub fn from_bits(width: u32, height: u32, seen: Vec<bool>) -> Option<Self> {
+        (seen.len() == width as usize * height as usize).then_some(Self {
+            width,
+            height,
+            seen,
+        })
     }
 
     fn index(&self, x: i32, y: i32) -> Option<usize> {

@@ -25,9 +25,6 @@
 //! Input handling is pure ([`SavesScreen::update_input`] over a
 //! [`SavesInput`]) so it is tested without a window.
 
-// Until the game's own side is wired to this.
-#![allow(dead_code)]
-
 use std::{cell::Cell, cmp::Reverse};
 
 use engine::{Color, InputState, KeyCode, MouseButton, Ui, glam::Vec2};
@@ -487,26 +484,31 @@ impl SavesScreen {
     }
 
     /// What is selected.
+    #[cfg(test)]
     pub fn selected(&self) -> Pick {
         self.selected
     }
 
     /// The first line of the list on show.
+    #[cfg(test)]
     pub fn scroll(&self) -> usize {
         self.scroll
     }
 
     /// What is under the mouse, while the mouse is the latest thing used.
+    #[cfg(test)]
     pub fn hovered(&self) -> Option<Pick> {
         self.hovered
     }
 
     /// The character the screen is asking to delete, if it is asking.
+    #[cfg(test)]
     pub fn confirming(&self) -> Option<&SaveId> {
         self.confirm.as_ref()
     }
 
     /// The line [`Self::tell`] put up, while it shows.
+    #[cfg(test)]
     pub fn message(&self) -> Option<&str> {
         self.notice.text()
     }

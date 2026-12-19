@@ -335,6 +335,16 @@ impl ItemIds {
         Self { next: 1 }
     }
 
+    /// Ids from `next` on: where a saved run left off. Never below 1.
+    pub fn starting_at(next: u32) -> Self {
+        Self { next: next.max(1) }
+    }
+
+    /// The id [`ItemIds::next`] would give, without taking it.
+    pub fn peek(&self) -> u32 {
+        self.next
+    }
+
     /// The next unused id.
     pub fn next(&mut self) -> ItemId {
         let id = ItemId(self.next);
@@ -524,6 +534,24 @@ impl Inventory {
 
     pub fn equipped(&self, slot: Slot) -> Option<&Item> {
         self.get(Place::Equipped(slot))
+    }
+
+    /// Puts `item` straight into `place`, as a saved inventory is laid out
+    /// again: nothing is moved to make room and nothing else is taken off.
+    /// False, and nothing changes, if there is no such cell, it is taken,
+    /// or `item` is not a thing that goes there (see
+    /// [`Inventory::check_fits`]).
+    pub fn restore(&mut self, place: Place, item: Item) -> bool {
+        if Self::check_fits(&item, place).is_err() {
+            return false;
+        }
+        match self.cell_mut(place) {
+            Some(cell @ None) => {
+                *cell = Some(item);
+                true
+            }
+            _ => false,
+        }
     }
 
     /// True while a two-handed weapon is in MainHand: the screen draws

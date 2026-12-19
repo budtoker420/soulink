@@ -1,0 +1,426 @@
+//! Where saved characters are kept: a folder with a file for each, beside
+//! the settings file, and with them the coin the dead have passed on to
+//! whoever sets out next.
+//!
+//! The default keeps everything in memory and touches no file: what tests
+//! and the headless modes get, so they never read or write the player's
+//! own saves. Either way the game uses it the same.
+
+use std::{collections::BTreeMap, io, path::PathBuf};
+
+use super::{SaveId, Summary, format::Save, in_order};
+use crate::items::Class;
+
+/// A saved character's file is its id and this.
+const EXTENSION: &str = ".sav";
+/// The folder the saves are in, inside the game's config folder.
+const FOLDER: &str = "saves";
+/// The file that holds the coin passed on, as a plain number.
+const CARRY_FILE: &str = "carried.cfg";
+
+/// What the store's files are really kept in.
+#[derive(Debug, Clone)]
+enum Backing {
+    /// Nowhere that lasts: file names and their text.
+    Memory(BTreeMap<String, String>),
+    /// This folder.
+    Folder(PathBuf),
+}
+
+/// The saved characters and the coin passed on.
+#[derive(Debug, Clone)]
+pub struct Store {
+    backing: Backing,
+}
+
+impl Default for Store {
+    /// A store in memory, with nothing in it.
+    fn default() -> Self {
+        Self {
+            backing: Backing::Memory(BTreeMap::new()),
+        }
+    }
+}
+
+/// Whether `id` is safe to make a file name of: letters, digits, dashes
+/// and underscores, and not empty. Nothing else is ever read or written.
+fn is_plain(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+impl Store {
+    /// The saves kept in `folder`, which need not exist yet.
+    pub fn at(folder: PathBuf) -> Self {
+        Self {
+            backing: Backing::Folder(folder),
+        }
+    }
+
+    /// The player's own saves: in a `saves` folder beside their settings
+    /// file ([`crate::settings::default_path`]), or in memory only if there
+    /// is nowhere to keep them.
+    pub fn user() -> Self {
+        crate::settings::default_path()
+            .and_then(|file| file.parent().map(|dir| dir.join(FOLDER)))
+            .map_or_else(Self::default, Self::at)
+    }
+
+    /// The names of the files there are.
+    fn names(&self) -> Vec<String> {
+        match &self.backing {
+            Backing::Memory(files) => files.keys().cloned().collect(),
+            Backing::Folder(dir) => {
+                let Ok(entries) = std::fs::read_dir(dir) else {
+                    return Vec::new();
+                };
+                let mut names: Vec<String> = entries
+                    .filter_map(Result::ok)
+                    .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+                    .filter_map(|e| e.file_name().into_string().ok())
+                    .collect();
+                names.sort();
+                names
+            }
+        }
+    }
+
+    /// The text of the file called `name`.
+    fn read(&self, name: &str) -> io::Result<String> {
+        match &self.backing {
+            Backing::Memory(files) => files
+                .get(name)
+                .cloned()
+                .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound)),
+            Backing::Folder(dir) => {
+                let bytes = std::fs::read(dir.join(name))?;
+                Ok(String::from_utf8_lossy(&bytes).into_owned())
+            }
+        }
+    }
+
+    /// Writes the file called `name`, making the folder if need be. Written
+    /// to a scratch file beside it and then moved over it, so a crash part
+    /// way through never leaves half a save.
+    fn write(&mut self, name: &str, text: &str) -> io::Result<()> {
+        match &mut self.backing {
+            Backing::Memory(files) => {
+                files.insert(name.to_string(), text.to_string());
+                Ok(())
+            }
+            Backing::Folder(dir) => {
+                std::fs::create_dir_all(&*dir)?;
+                let path = dir.join(name);
+                let scratch = dir.join(format!("{name}.tmp"));
+                std::fs::write(&scratch, text)?;
+                std::fs::rename(&scratch, &path).inspect_err(|_| {
+                    let _ = std::fs::remove_file(&scratch);
+                })
+            }
+        }
+    }
+
+    /// Removes the file called `name`. One that is not there is no error.
+    fn remove(&mut self, name: &str) -> io::Result<()> {
+        match &mut self.backing {
+            Backing::Memory(files) => {
+                files.remove(name);
+                Ok(())
+            }
+            Backing::Folder(dir) => match std::fs::remove_file(dir.join(name)) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+                _ => Ok(()),
+            },
+        }
+    }
+
+    /// The file a save with this id is kept in, if the id is a fit one.
+    fn file_of(id: &SaveId) -> io::Result<String> {
+        if is_plain(&id.0) {
+            Ok(format!("{}{EXTENSION}", id.0))
+        } else {
+            Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "not the name of a save",
+            ))
+        }
+    }
+
+    /// Every saved character there is, in listing order. A file that
+    /// cannot be read as a save is left where it is and left out; why is
+    /// said on stderr.
+    pub fn list(&self) -> Vec<Summary> {
+        let mut saves = Vec::new();
+        for name in self.names() {
+            let Some(id) = name.strip_suffix(EXTENSION).filter(|id| is_plain(id)) else {
+                continue;
+            };
+            let id = SaveId(id.to_string());
+            match self.load(&id) {
+                Ok(save) => saves.push(save.summary(id)),
+                Err(why) => eprintln!("leaving out the save {name}: {why}"),
+            }
+        }
+        in_order(saves)
+    }
+
+    /// Reads the save with this id. The error says, in plain words, why it
+    /// could not be.
+    pub fn load(&self, id: &SaveId) -> Result<Save, String> {
+        let name = Self::file_of(id).map_err(|e| e.to_string())?;
+        let text = self
+            .read(&name)
+            .map_err(|e| format!("it cannot be read ({e})"))?;
+        Save::parse(&text)
+    }
+
+    /// Writes `save` under this id, over whatever was there.
+    pub fn save(&mut self, id: &SaveId, save: &Save) -> io::Result<()> {
+        let name = Self::file_of(id)?;
+        self.write(&name, &save.to_text())
+    }
+
+    /// Removes the save with this id, for good.
+    pub fn delete(&mut self, id: &SaveId) -> io::Result<()> {
+        let name = Self::file_of(id)?;
+        self.remove(&name)
+    }
+
+    /// Whether there is a save with this id.
+    #[cfg(test)]
+    pub fn has(&self, id: &SaveId) -> bool {
+        Self::file_of(id).is_ok_and(|name| self.names().contains(&name))
+    }
+
+    /// An id no save has yet, for a new character of `class` on a run with
+    /// this seed: the class and eight digits from the seed, e.g.
+    /// `ranger-03fa91c2`, with a number after it if that is taken.
+    pub fn new_id(&self, class: Class, seed: u64) -> SaveId {
+        let folded = (seed ^ (seed >> 32)) as u32;
+        let base = format!("{}-{folded:08x}", class.name().to_ascii_lowercase());
+        let taken = self.names();
+        let free = |id: &str| !taken.contains(&format!("{id}{EXTENSION}"));
+        if free(&base) {
+            return SaveId(base);
+        }
+        (2u32..)
+            .map(|n| format!("{base}-{n}"))
+            .find(|id| free(id))
+            .map(SaveId)
+            .expect("there is always another number")
+    }
+
+    /// The coin the dead have passed on and nobody has yet set out with.
+    pub fn carried(&self) -> u64 {
+        self.read(CARRY_FILE)
+            .ok()
+            .and_then(|text| text.trim().parse().ok())
+            .unwrap_or(0)
+    }
+
+    /// Adds `coins` to what is passed on.
+    pub fn pass_on(&mut self, coins: u64) -> io::Result<()> {
+        if coins == 0 {
+            return Ok(());
+        }
+        let total = self.carried().saturating_add(coins);
+        self.write(CARRY_FILE, &format!("{total}\n"))
+    }
+
+    /// Takes all the coin passed on, leaving none: a new character sets
+    /// out with it. If the store cannot be written to, nothing is taken
+    /// (or the same coin would be had again and again).
+    pub fn take_carried(&mut self) -> u64 {
+        let coins = self.carried();
+        if coins == 0 {
+            return 0;
+        }
+        match self.remove(CARRY_FILE) {
+            Ok(()) => coins,
+            Err(e) => {
+                eprintln!("could not take the coin passed on: {e}");
+                0
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::save::{Where, format::tests::sample};
+
+    /// A fresh folder under the system's temp folder for one test.
+    fn scratch_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "dungeon-engine-saves-test-{name}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    fn id(text: &str) -> SaveId {
+        SaveId(text.to_string())
+    }
+
+    /// The same things asked of a store, wherever it keeps them.
+    fn keeps_saves(mut store: Store) {
+        assert!(store.list().is_empty());
+        assert!(store.load(&id("nobody")).is_err());
+        assert!(!store.has(&id("nobody")));
+
+        let mage = sample(Class::Mage);
+        let mut ranger = sample(Class::Ranger);
+        ranger.saved_at += 50;
+        let mut older = sample(Class::Ranger);
+        older.saved_at -= 50;
+        store.save(&id("m"), &mage).unwrap();
+        store.save(&id("r-new"), &ranger).unwrap();
+        store.save(&id("r-old"), &older).unwrap();
+        assert!(store.has(&id("m")));
+
+        // Listed by class, and within one the last saved first.
+        let ids: Vec<_> = store.list().into_iter().map(|s| s.id.0).collect();
+        assert_eq!(ids, ["r-new", "r-old", "m"]);
+        let back = store.load(&id("m")).unwrap();
+        assert_eq!(back.seed, mage.seed);
+        assert_eq!(back.character.inventory, mage.character.inventory);
+
+        // Saving again replaces; each save is its own.
+        let mut moved = mage.clone();
+        moved.depth = 9;
+        moved.kills = 99;
+        store.save(&id("m"), &moved).unwrap();
+        let listed = store.list();
+        assert_eq!(listed.len(), 3);
+        let m = listed.iter().find(|s| s.id == id("m")).unwrap();
+        assert_eq!((m.at, m.kills), (Where::Floor { depth: 9 }, 99));
+        assert_eq!(store.load(&id("r-old")).unwrap().saved_at, older.saved_at);
+
+        // Deleting takes one away and is no trouble twice over.
+        store.delete(&id("r-new")).unwrap();
+        store.delete(&id("r-new")).unwrap();
+        let ids: Vec<_> = store.list().into_iter().map(|s| s.id.0).collect();
+        assert_eq!(ids, ["r-old", "m"]);
+        assert!(store.load(&id("r-new")).is_err());
+    }
+
+    /// Coin passed on waits until it is taken, once.
+    fn keeps_coin(mut store: Store) {
+        assert_eq!(store.carried(), 0);
+        assert_eq!(store.take_carried(), 0);
+        store.pass_on(0).unwrap();
+        store.pass_on(40).unwrap();
+        store.pass_on(2).unwrap();
+        assert_eq!(store.carried(), 42);
+        assert_eq!(store.take_carried(), 42);
+        assert_eq!(store.carried(), 0);
+        assert_eq!(store.take_carried(), 0);
+        store.pass_on(u64::MAX).unwrap();
+        store.pass_on(5).unwrap();
+        assert_eq!(store.take_carried(), u64::MAX);
+        // It is no save, and never listed as one.
+        store.pass_on(7).unwrap();
+        assert!(store.list().is_empty());
+    }
+
+    #[test]
+    fn a_store_in_memory_keeps_saves_and_coin() {
+        keeps_saves(Store::default());
+        keeps_coin(Store::default());
+    }
+
+    #[test]
+    fn a_store_in_a_folder_keeps_saves_and_coin() {
+        let dir = scratch_dir("folder");
+        // The folder is made when first written to, and not before.
+        keeps_saves(Store::at(dir.join("nested").join("saves")));
+        assert!(dir.join("nested").join("saves").join("m.sav").is_file());
+        keeps_coin(Store::at(dir.join("coin")));
+        // What one store wrote another finds: that is the point of it.
+        let mut first = Store::at(dir.join("shared"));
+        first.save(&id("a"), &sample(Class::Barbarian)).unwrap();
+        first.pass_on(12).unwrap();
+        let second = Store::at(dir.join("shared"));
+        assert_eq!(second.list().len(), 1);
+        assert_eq!(second.carried(), 12);
+        // No scratch files are left behind.
+        let names = second.names();
+        assert_eq!(names, ["a.sav", "carried.cfg"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_is_not_a_save_is_left_out_and_left_alone() {
+        let dir = scratch_dir("junk");
+        let mut store = Store::at(dir.clone());
+        store.save(&id("good"), &sample(Class::Mage)).unwrap();
+        std::fs::write(dir.join("broken.sav"), "version = 1\nclass = bard\n").unwrap();
+        std::fs::write(dir.join("bytes.sav"), [0xffu8, 0xfe, 0x00]).unwrap();
+        std::fs::write(dir.join("notes.txt"), "not a save").unwrap();
+        std::fs::write(dir.join("odd name.sav"), sample(Class::Mage).to_text()).unwrap();
+        std::fs::create_dir_all(dir.join("folder.sav")).unwrap();
+        let ids: Vec<_> = store.list().into_iter().map(|s| s.id.0).collect();
+        assert_eq!(ids, ["good"]);
+        assert!(store.load(&id("broken")).is_err());
+        // Nothing was deleted or rewritten for being unreadable.
+        assert!(dir.join("broken.sav").is_file());
+        assert!(dir.join("notes.txt").is_file());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_plain_names_are_ever_files() {
+        let dir = scratch_dir("names");
+        let mut store = Store::at(dir.join("saves"));
+        let save = sample(Class::Barbarian);
+        for bad in ["", "..", "../up", "a/b", "a\\b", "a.sav", "con:", "sp ace"] {
+            assert!(store.save(&id(bad), &save).is_err(), "{bad:?}");
+            assert!(store.load(&id(bad)).is_err(), "{bad:?}");
+            assert!(store.delete(&id(bad)).is_err(), "{bad:?}");
+            assert!(!store.has(&id(bad)), "{bad:?}");
+        }
+        assert!(store.save(&id(&"x".repeat(65)), &save).is_err());
+        assert!(!dir.exists(), "nothing was written anywhere");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_new_characters_id_is_its_class_and_its_own() {
+        let mut store = Store::default();
+        let first = store.new_id(Class::Ranger, 0x0000_0001_03fa_91c3);
+        assert_eq!(first.0, "ranger-03fa91c2");
+        assert!(is_plain(&first.0));
+        // Until it is saved the name is still free.
+        assert_eq!(store.new_id(Class::Ranger, 0x0000_0001_03fa_91c3), first);
+        store.save(&first, &sample(Class::Ranger)).unwrap();
+        let second = store.new_id(Class::Ranger, 0x0000_0001_03fa_91c3);
+        assert_eq!(second.0, "ranger-03fa91c2-2");
+        store.save(&second, &sample(Class::Ranger)).unwrap();
+        assert_eq!(
+            store.new_id(Class::Ranger, 0x0000_0001_03fa_91c3).0,
+            "ranger-03fa91c2-3"
+        );
+        assert_eq!(store.new_id(Class::Mage, 0).0, "mage-00000000");
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_written_fails_without_a_panic() {
+        let dir = scratch_dir("blocked");
+        std::fs::create_dir_all(&dir).unwrap();
+        // A file where the folder should be.
+        let blocked = dir.join("saves");
+        std::fs::write(&blocked, "in the way").unwrap();
+        let mut store = Store::at(blocked);
+        assert!(store.list().is_empty());
+        assert!(store.save(&id("a"), &sample(Class::Mage)).is_err());
+        assert!(store.pass_on(5).is_err());
+        assert_eq!(store.carried(), 0);
+        assert_eq!(store.take_carried(), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

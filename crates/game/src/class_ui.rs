@@ -22,9 +22,6 @@
 //! handling is pure ([`ClassScreen::handle`] over a [`ClassInput`]) so it is
 //! tested without a window.
 
-// Until the game's own side is wired to this.
-#![allow(dead_code)]
-
 use std::cell::Cell;
 
 use engine::{Color, InputState, KeyCode, MouseButton, Ui, glam::Vec2};
@@ -125,6 +122,7 @@ fn kit_icons(class: Class) -> Vec<Icon> {
 }
 
 /// The most icons any class's kit has: what the icon row is laid out for.
+#[cfg(test)]
 const KIT_MAX: usize = 5;
 
 /// A fresh character of `class`: where the starting health and mana come

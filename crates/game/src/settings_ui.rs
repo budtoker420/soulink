@@ -27,7 +27,7 @@ use engine::{Color, FrameCap, InputState, KeyCode, MouseButton, Ui, glam::Vec2};
 use crate::{
     hud::{self, Lettering},
     inventory_ui::{
-        BLOOD, BONE, BRONZE, BRONZE_DK, DIM_TEXT, FAINT, GOLD, LEATHER, Rect, SELECT, board_panel,
+        BLOOD, BONE, BRONZE, BRONZE_DK, DIM_TEXT, GOLD, LEATHER, Rect, SELECT, board_panel,
         corner_ticks, leather_plate,
     },
     settings::{SENSITIVITY_MAX, SENSITIVITY_MIN, Settings, VOLUME_MAX},
@@ -625,7 +625,7 @@ impl PauseMenu {
         let p = l.p(DESIGN_W / 2.0, HINT_Y);
         l.label().draw_centered(ui, p.x, p.y, DIM_TEXT, HINT);
         let p = l.p(DESIGN_W / 2.0, NOTE_Y);
-        l.label().draw_centered(ui, p.x, p.y, FAINT, SAVED_NOTE);
+        l.label().draw_centered(ui, p.x, p.y, BRONZE, SAVED_NOTE);
     }
 }
 
@@ -1059,8 +1059,8 @@ mod tests {
             assert_eq!(out, leave, "{w}x{h}");
         }
         assert_eq!(s, Settings::default());
-        // The world keeps the flag for the game to act on, and neither
-        // quits nor resumes.
+        // The world acts on it at once: the run is put away and the list
+        // of characters is up, the game still going.
         use engine::Game;
         let mut world = calm(6);
         run_ticks(&mut world, &[KeyCode::Escape], 1);
@@ -1069,7 +1069,8 @@ mod tests {
             run_ticks(&mut world, &[KeyCode::ArrowDown], 1);
         }
         run_ticks(&mut world, &[KeyCode::Enter], 1);
-        assert!(world.pause.leave);
+        assert!(!world.pause.leave && !world.pause.open);
+        assert_eq!(world.session.menu, Some(crate::menu::Menu::Characters));
         assert!(!world.pause.quit && !world.wants_quit());
     }
 
