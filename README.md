@@ -44,7 +44,7 @@ layer, and save and resume at any point, with no known crashes.
 | M1 Dungeon | Done |
 | M2 Combat | Done |
 | M3 Loot | Done |
-| M4 Growth | Partly: experience, levels, attributes and a first set of passive perks are in; active skills and traits are not |
+| M4 Growth | Partly: experience, levels, attributes, a first set of passive perks and the classes' traits are in; active skills are not |
 | M5 Run structure and saves | Done |
 | M5b Town | Done |
 | M6 Look and sound | Mostly in |
@@ -64,6 +64,10 @@ Working today:
 - **Growth**: experience for kills, chests and secret rooms, levels, and
   attribute points that count in a fight. Four passive perks for each
   class, trained in town once the level allows.
+- **Traits**: one may be picked for a run on the class screen, free, to
+  reshape how the class plays: Bloodinfused or Alexithymia for the
+  Barbarian, Big Game Hunter for the Ranger, Powersurge or Believer for the
+  Mage, who also starts with a passive, Cracked the Books.
 - **Town**: a market square under a night sky, safe, between layers,
   reached by the portal a layer's boss leaves behind. A merchant buys and sells potions, weapons and
   armour, a trainer teaches perks, and its own portal leads down into the
@@ -87,10 +91,10 @@ Working today:
   was left, floor and all. Death deletes it.
 - **Starting a run**: the game opens on the saved characters, or on the
   class screen if there are none; choosing a class begins a new run.
-- **Tooling**: around 990 unit tests, and command-line flags that render a
+- **Tooling**: around 1,050 unit tests, and command-line flags that render a
   screenshot, a model, the textures or the sounds without anyone at the keyboard.
 
-Not built yet: traits and active skills.
+Not built yet: active skills, and the Ranger's Steampunk trait (after 1.0).
 
 ## Running it
 
@@ -102,8 +106,8 @@ cargo test
 The game opens on the saved characters, or on the class screen if there are
 none, and a new run starts in the town with a seed of its own. Useful
 flags go after `--`, for example `cargo run -p game -- --seed 7 --class mage`
-to begin a mage at once on a chosen seed, or `--depth 3` to start on a floor
-of the dungeon. The screenshot and map modes use seed 1 unless given one, so their
+to begin a mage at once on a chosen seed, `--trait believer` to begin with a
+trait, or `--depth 3` to start on a floor of the dungeon. The screenshot and map modes use seed 1 unless given one, so their
 output repeats. Run with `--help` for the full list.
 
 | Key | Action |
@@ -112,6 +116,7 @@ output repeats. Run with `--help` for the full list.
 | Left mouse or F | Attack |
 | Right mouse or Q | Guard |
 | Space | Dodge |
+| R | Loose the trait, if it is one that is loosed (Bloodinfused's rage) |
 | E | Use: take, open, search a wall, step through a portal, trade, train |
 | I, M | Inventory, map |
 | 1 to 6 | Potions |

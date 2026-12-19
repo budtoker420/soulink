@@ -182,6 +182,8 @@ fn run(opts: &Options) -> Result<()> {
         world.apply_gear();
         world.combat.fighter.health = world.combat.fighter.max_health;
         world.combat.fighter.mana = world.combat.fighter.max_mana;
+        world.character.health = world.character.max_health();
+        world.character.mana = world.character.max_mana();
     }
     world.carries_light = opts.light;
     if opts.reveal {

@@ -175,8 +175,9 @@ keeps.
   and takes what is left, so swinging on empty keeps the bar from coming
   back and leaves nothing for a dodge, a heavy or a block.
 - Controls: attack on the left mouse button or F, guard on the right mouse
-  button or Q, dodge on Space, sprint on Shift. Escape pauses (section
-  4.9); when the inventory or the full map is open it closes that first.
+  button or Q, dodge on Space, sprint on Shift, and R to loose a trait that
+  is loosed (section 4.6). Escape pauses (section 4.9); when the inventory
+  or the full map is open it closes that first.
 
 ### 4.3 Combat
 - Real-time. The player attacks with their equipped weapon; enemies attack back.
@@ -317,7 +318,9 @@ keeps.
     about one piece in fifty from the first layer's boss, more common from
     bosses deeper down.
 - Inventory screen to compare, equip and drop. It is the character sheet
-  too, where attribute points are spent (section 4.6).
+  too, where attribute points are spent (section 4.6). Under the perks it
+  names the run's trait and the class's passive, what each gives and, in
+  red, what it costs, and where a trait's count stands ("Rage 90 of 150").
 - **Consumables** (potions and the like) are a third kind of item beside
   weapons and armour. They are used up.
 - **Currency** is found during a run and spent in [Town] on consumables,
@@ -416,11 +419,16 @@ keeps.
   opens with nothing saved, and after a death, with the class of the fallen
   picked. It shows the three classes side by side, each with its emblem, a
   line on what it is, its starting attributes (the two it leans on picked
-  out), health and mana, what it sets out with and what it can learn; over
-  them, the coin passed on that the new character will start with. Left
-  and Right or 1, 2, 3 choose, Enter begins, Escape goes back to the
-  characters; with the mouse a click picks a class and a second click, or
-  Begin, sets out. The run begins in [Town] with a seed of its own.
+  out), health and mana, what it sets out with, what it can learn, and its
+  traits: "No trait" and each of the class's own, one of them picked, with
+  what the pick gives and, in red, what it costs, and under them the
+  class's passive if it has one. Over the cards, the coin passed on that
+  the new character will start with. Left and Right or 1, 2, 3 choose the
+  class, Up and Down its trait, Enter begins, Escape goes back to the
+  characters; with the mouse a click picks a class or a trait and a second
+  click on the card, or Begin, sets out. After a death the fallen's trait
+  is picked as well as their class. The run begins in [Town] with a seed
+  of its own.
 - **Perks and skills are unlocked in two steps.** Reaching a given level makes
   a given skill or perk *trainable*. The player then visits a trainer in
   [Town] and pays currency to actually unlock it and use it. Levelling alone
@@ -462,25 +470,33 @@ keeps.
 
 - **Traits**: at the start of a run the player may pick one trait for their
   class, or none. A trait is free, needs no training, and reshapes how the
-  class plays, usually by trading one strength for another.
-- **(proposed)** Traits at 1.0, taken from the class ideas document. Numbers
-  are that document's drafts and will be tuned:
-  - Barbarian, *Bloodinfused*: kills store rage, up to 150. Spending it gives
-    attack speed and life steal that decay.
-  - Barbarian, *Alexithymia*: kills stack bonuses to health, movement speed
-    and attack speed; stacks drop off when the killing stops. The drop-off
-    time needs tuning (the draft's one second is too short between rooms).
-  - Mage, *Powersurge*: each magic kill adds Wisdom and Intelligence, at the
-    cost of 60% of maximum health. Needs a cap, since layers are endless.
-  - Mage, *Believer*: maximum health becomes Wisdom x 0.7 + Vitality, at the
-    cost of 40% of spell power.
-  - Ranger, *Big Game Hunter*: +25% damage to elites and bosses; bosses drop
-    a trophy that can be worn or sold.
+  class plays, usually by trading one strength for another. It lasts the
+  run, and what it has counted up is kept with the character.
+- **(proposed)** Traits at 1.0, taken from the class ideas document. The
+  numbers are that document's drafts, fitted to this game's scale (a point
+  of Vitality is 10 health here), and will be tuned:
+
+  | Class | Trait | What it gives | What it costs |
+  |---|---|---|---|
+  | Barbarian | Bloodinfused | Kills store rage, up to 150: 15 for an ordinary enemy, 30 for an elite, 75 for a sub-boss, 150 for a boss. R looses what is stored, once there is 30: it burns down at 15 a second, and while it burns gives up to 40% attack speed and gives back up to 25% of the damage dealt as health, both falling away as it burns. | Nothing |
+  | Barbarian | Alexithymia | Each kill is a stack, up to 60. A stack is 2 maximum health, given as health on the spot; every ten stacks 4% walking and running speed; every twenty 6% attack speed. | Six seconds without a kill and the stacks begin to go, one every second and a half. |
+  | Ranger | Big Game Hunter | 25% more damage to elites, sub-bosses and bosses. A layer's boss leaves a trophy with whatever else it had: a legendary piece for the trinket slot, named for the lord it was taken from, leaning on Dexterity and Agility, and worth five trinkets (about 575 coin sold on the first layer). The merchant never stocks one. | Nothing |
+  | Mage | Powersurge | Each kill by magic (a bolt or its blast) adds 2 Wisdom and 1 Intelligence, for the first 20 such kills of the run. | 60% less maximum health |
+  | Mage | Believer | Each point of Wisdom counts as 0.7 of a point of Vitality towards maximum health. | 40% less spell power |
+
+  Attack speed here is the windup and recovery of melee and ranged
+  weapons. A trait's shares work on top of the attributes' and the perks',
+  outside the attributes' limits. Rage burning and the wait since the last
+  kill are over in a moment and are not saved; rage stored, stacks and
+  surges are.
 - **After 1.0**: the Ranger's *Steampunk* trait (guns, cogs as a second
   currency, upgrade stations in the dungeon, pricier merchants). Since guns
   come only with it, there are no guns at 1.0.
-- **(proposed)** Starting passive for the Mage, *Cracked the Books*: +20%
-  spell memory, spell power and casting speed; -7 Vitality.
+- **(proposed)** **Starting passives**: what a class has from the start,
+  whatever else is picked. Only the Mage has one, *Cracked the Books*: 20%
+  more maximum mana (spell memory, until that has a system of its own),
+  spell power and casting speed. The draft's price, 7 Vitality, is already
+  in the class's attributes: the Mage starts with 5.
 
 ### 4.7 Saves
 - Required. The run in progress can be saved and resumed: floor seed and state,
@@ -488,8 +504,9 @@ keeps.
 - **Each character has a save of its own**, so several runs wait alongside
   each other. A new character gets one the moment it sets out.
 - **What is kept**: the run's seed and depth; the character, with level,
-  experience, attributes, what is trained, coin and everything worn and
-  carried; health, mana and stamina; where the player stands and looks;
+  experience, attributes, the trait and what it has counted up, what is
+  trained, coin and everything worn and carried; health, mana and stamina;
+  where the player stands and looks;
   and what has become of the floor: who is left and where, with their
   health and whether they had noticed the player, which chests are open,
   what is smashed, what lies on the ground, what is on the map, which
@@ -586,7 +603,12 @@ keeps.
   Experience just gained shows by the bars for a moment ("+12 XP"). A new
   level is written across the view ("LEVEL 3") for four seconds and rung
   in by a low bronze bell, and while there are attribute points to spend
-  the HUD says so ("I  SPEND 3 POINTS"). The coin held shows small under
+  the HUD says so ("I  SPEND 3 POINTS"). A trait that keeps a count has a
+  small gauge over the level: what is counted ("RAGE", "KILLS", "SURGE"),
+  a slim bar in a colour of its own and the count, brighter while it is at
+  work, with the key beside it ("R") when it can be loosed. Loosing the
+  rage is heard as a rush of blood, too little rage as a dull beat, and
+  each Powersurge kill as a small shimmer. The coin held shows small under
   the minimap; coin just gained shows under it in old brass ("+12") and
   coin just spent dimmer ("-40"), fading as the experience gain does. In
   [Town] the floor depth reads "Town".
@@ -709,8 +731,11 @@ currency to the next one.
 - What do "stealth" (Dexterity) and "spell memory" (Intelligence) mean in
   play? Neither has a system yet.
 - The active skills for all three classes, and the level at which each
-  becomes trainable. The class ideas document has none.
+  becomes trainable. The class ideas document has none; the nearest thing
+  to one is Bloodinfused's rage, loosed on a key.
 - Starting passives for the Barbarian and the Ranger. Only the Mage has one.
+- Whether the Mage's Vitality should be raised and Cracked the Books made
+  to take its 7 points openly, so the sheet shows the price.
 - The game's real name. "Dungeon Engine" stays as the working name for now.
 
 ## 10. Build order
