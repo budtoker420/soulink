@@ -11,7 +11,7 @@
 
 use std::f32::consts::PI;
 
-use super::materials::{cells, contour, grit, iron_at, leather_at, steel_at, timber_at};
+use super::materials::{cells, contour, grit, iron_at, leather_at, patches, steel_at, timber_at};
 use super::*;
 
 // ---------------------------------------------------------------------------
@@ -39,6 +39,8 @@ pub const AXE_BEVEL: f32 = 0.3;
 pub const GRIP: Rect = Rect::new(23.0, 51.0, 45.0, 83.0);
 /// Turns of the thong from top to bottom.
 const GRIP_TURNS: f32 = 10.0;
+/// Turns of rag round the torch's head.
+const RAG_TURNS: f32 = 6.0;
 
 /// A parchment label with a drawn eye, to wrap part way round a vial.
 pub const LABEL: Rect = Rect::new(23.0, 85.0, 45.0, 101.0);
@@ -67,6 +69,12 @@ pub const LOCK: Rect = Rect::new(93.0, 31.0, 109.0, 49.0);
 /// [`chest_lid_t`]). Boards, the straps running over it, iron edges, the
 /// hasp at the front and hinges at the back.
 pub const CHEST_LID: Rect = Rect::new(65.0, 51.0, 127.0, 81.0);
+
+/// A glass flask or vial, to wrap all the way round with its front in the
+/// middle: `t` from the shoulder (0) to the base (1). Grey, for a tint to
+/// colour: a painted highlight streak on the front left, murk in the
+/// draught and a darker base.
+pub const FLASK: Rect = Rect::new(75.0, 83.0, 91.0, 127.0);
 
 /// A heater shield's face seen from above (point down the picture), over
 /// the box [`SHIELD_BOX`]: an iron rim, chipped paint on boards, a cross.
@@ -165,16 +173,16 @@ pub fn chest_lid_t(y: f32, z: f32) -> f32 {
 /// Grit and noise density for the chest's patches: texture units per
 /// metre, as the chest's finishes are laid at.
 const CHEST_UNITS: f32 = 256.0;
-/// The chest's old tints, painted in: the chest now wears the gear sheet
-/// untinted.
-const CHEST_WOOD: [f32; 3] = [0.85, 0.8, 0.72];
-const CHEST_IRON: [f32; 3] = [0.75, 0.72, 0.7];
+/// The chest's iron, painted in: the chest wears the gear sheet untinted.
+const CHEST_IRON: [f32; 3] = [0.85, 0.83, 0.8];
 /// Raw [`steel_at`] runs a little darker than the steel finish.
 const STEEL_LIFT: f32 = 1.12;
 /// Tarnished brass: steel tinted, as the old brass fittings were.
 const BRASS: [f32; 3] = [0.66, 0.5, 0.26];
-const BLOOD: [f32; 3] = [0.3, 0.05, 0.035];
-const DRIED: [f32; 3] = [0.16, 0.05, 0.035];
+/// Old blood, dried dark brown-red.
+const DRIED: [f32; 3] = [0.2, 0.065, 0.045];
+/// The palette's blood red, as paint.
+const BLOOD_PAINT: [f32; 3] = [0.45, 0.1, 0.075];
 
 fn tinted(c: [f32; 3], t: [f32; 3]) -> [f32; 3] {
     [c[0] * t[0], c[1] * t[1], c[2] * t[2]]
@@ -217,57 +225,55 @@ fn prop_iron(x: f32, y: f32, seed: u32) -> [f32; 3] {
     tinted(iron_at(x, y, seed), CHEST_IRON)
 }
 
+/// Weathered oak for props: the timber at half the finish's scale, so its
+/// grain is broad and calm, drawn half way to one medium warm brown.
+fn oak(a: f32, b: f32, across: f32, half: f32, id: u32, seed: u32) -> [f32; 3] {
+    const OAK: [f32; 3] = [0.4, 0.3, 0.2];
+    let raw = timber_at(a * 0.5, b * 0.5, across * 0.5, half * 0.5, id, seed);
+    mix(raw, OAK, 0.5)
+}
+
 // ---------------------------------------------------------------------------
 // The weapons.
 
-/// Old dried blood at (`x`, `y`), 0..1: smears whose edges the grit breaks
-/// up, and spatters; more of both with `amount`.
-fn blood(x: f32, y: f32, seed: u32, amount: f32) -> f32 {
-    let g = grit(x, y, seed);
-    let (wx, wy) = warp(x, y, 8.0, seed ^ 1);
-    let smear = smoothstep(
-        0.6,
-        0.64,
-        fbm(wx, wy, 8, 4, seed ^ 2) + 0.12 * g + amount - 0.5,
-    );
-    let spot = cells(x, y, 30, seed ^ 3);
-    let spatter = if rand(spot.id, 0, seed) < amount * 0.5 {
-        1.0 - smoothstep(0.1, 0.22, spot.f1)
-    } else {
-        0.0
-    };
-    smear.max(spatter)
+/// A few small spatters of old blood at (`x`, `y`), 0..1: `chance` of
+/// each cell of a fine scatter holding one.
+fn spatter(x: f32, y: f32, seed: u32, chance: f32) -> f32 {
+    let spot = cells(x, y, 34, seed);
+    if rand(spot.id, 0, seed) >= chance {
+        return 0.0;
+    }
+    let size = 0.08 + 0.1 * rand(spot.id, 1, seed);
+    // Ragged at the edge, as dried drops are.
+    let ragged = size * (1.0 + 0.5 * (noise(x, y, 128, seed ^ 1) - 0.5));
+    1.0 - smoothstep(ragged * 0.7, ragged, spot.f1)
 }
 
 fn blade(s: f32, t: f32, x: f32, y: f32) -> [f32; 3] {
-    // Polished along the blade.
-    let mut col = scale(steel_at(y * 1.5, x * 1.5, 201), STEEL_LIFT);
-    let g = grit(x, y, 202);
+    // Mid-grey steel, polished along the blade.
+    let col = scale(steel_at(y * 1.5, x * 1.5, 201), 0.82);
     let e = s.min(1.0 - s);
     let side = if s < 0.5 { 0 } else { 1 };
     // The bevel's shoulder wanders a little, as hand grinding does.
     let shoulder = BLADE_BEVEL + 0.012 * (noise(y, side as f32 * 40.0, 24, 203) - 0.5);
     let mut k = 1.0;
     if e < shoulder {
-        // Ground bevel: brighter, scored by the stone across the blade.
+        // Ground bevel: scored by the stone across the blade.
         let score = noise2(x, y + 0.35 * x, 3, 110, 204);
-        k *= 1.06 + 0.16 * (score - 0.5);
-        // The honed edge: a bright line, nicked here and there in little
-        // V-shaped bites.
+        k *= 1.04 + 0.12 * (score - 0.5);
+        // The honed edge: a thin brighter line, nicked here and there.
         let bite = smoothstep(0.72, 0.9, noise(t * 300.0, side as f32 * 50.0, 128, 205));
         let depth = 0.07 * bite;
         if e < depth {
-            k *= 0.6;
+            k *= 0.7;
         } else if e < depth + 0.03 {
-            k *= 1.12;
+            k *= 1.35;
         }
-        // The shoulder line: a crisp dark crease, light just inside it.
-        k *= 1.0 - 0.35 * (1.0 - smoothstep(0.0, 0.02, shoulder - e));
-    } else {
-        k *= 1.0 + 0.2 * (1.0 - smoothstep(0.0, 0.03, e - shoulder));
+        // The shoulder line: a faint crease.
+        k *= 1.0 - 0.15 * (1.0 - smoothstep(0.0, 0.02, shoulder - e));
     }
     // The fuller: a groove from BLADE_FULLER to the shoulder, rounded at
-    // its top, darker, lit on its far wall.
+    // its top, a shade darker, lit on its far wall.
     let c = (s - 0.5) / BLADE_FULLER_HALF;
     let along = (t - BLADE_FULLER) / 0.06;
     let reach = if along < 1.0 {
@@ -280,26 +286,18 @@ fn blade(s: f32, t: f32, x: f32, y: f32) -> [f32; 3] {
     } else {
         0.0
     };
-    k *= 1.0 - inside * (0.32 - 0.22 * c);
-    // Grime and rust in the fuller and at the shoulder.
-    let foul = smoothstep(0.55, 0.65, fbm(x, y, 16, 3, 206) + 0.1 * g);
-    col = mix(
-        col,
-        [0.3, 0.2, 0.14],
-        0.5 * foul * inside + 0.6 * foul * smoothstep(0.9, 1.0, t),
-    );
-    // Old blood, towards the point and along the edges.
-    let b =
-        blood(x, y, 207, 0.35 + 0.25 * (1.0 - t)) * (0.3 + 0.7 * (1.0 - smoothstep(0.0, 0.35, e)));
-    col = mix(
-        scale(col, k),
-        mix(BLOOD, DRIED, 0.5 + 0.5 * noise(x, y, 64, 208)),
-        0.9 * b,
-    );
+    k *= 1.0 - inside * (0.2 - 0.1 * c);
+    let mut col = scale(col, k);
+    // A little grime in the fuller.
+    let foul = patches(x, y, 16, 0.6, 206);
+    col = mix(col, [0.25, 0.2, 0.16], 0.3 * foul * inside);
+    // A few small spatters of old blood towards the point.
+    let b = spatter(x, y, 207, 0.3) * (1.0 - smoothstep(0.15, 0.4, t));
+    col = mix(col, DRIED, 0.85 * b);
     // The shoulder at the guard is left rough from the forge.
     mix(
         col,
-        scale(iron_at(x * 2.0, y * 2.0, 209), 1.6),
+        scale(iron_at(x * 2.0, y * 2.0, 209), 1.3),
         smoothstep(0.975, 1.0, t),
     )
 }
@@ -322,12 +320,8 @@ fn axe(s: f32, t: f32, x: f32, y: f32) -> [f32; 3] {
         // Darker towards the shoulder, where the grinding stopped.
         k *= 1.0 - 0.25 * smoothstep(shoulder - 0.08, shoulder, s);
         col = scale(col, k);
-        let b = blood(x, y, 216, 0.45) * (1.0 - smoothstep(0.0, 0.2, s));
-        mix(
-            col,
-            mix(BLOOD, DRIED, 0.4 + 0.6 * noise(x, y, 64, 217)),
-            0.9 * b,
-        )
+        let b = spatter(x, y, 216, 0.35) * (1.0 - smoothstep(0.0, 0.2, s));
+        mix(col, DRIED, 0.85 * b)
     } else {
         // Black forged iron, hammer marked, scaled and rusting towards
         // the eye; a hard dark line where the grinding met the scale.
@@ -389,7 +383,7 @@ fn torch(s: f32, t: f32, x: f32, y: f32) -> [f32; 3] {
     if t < TORCH_RAG {
         // Rag wound round the head, soaked in pitch and charred to black
         // at the top, a paler unburnt edge peeping out below.
-        let q = t * 9.0 + s;
+        let q = t / TORCH_RAG * RAG_TURNS + s;
         let f = q - q.floor();
         let round = (f * PI).sin().max(0.0).powf(0.5);
         let weave = 0.75 + 0.5 * noise2(x, y, 64, 128, 242);
@@ -510,47 +504,45 @@ fn chest_face(xm: f32, ym: f32, half: f32, straps: bool, seed: u32) -> [f32; 3] 
             scale(prop_iron(x, y, seed), k)
         }
         Face::Wood => {
-            // Three boards between the foot and the rim.
+            // Two broad boards between the foot and the rim.
             let span = CHEST_RIM.0 - CHEST_FOOT;
-            let b = ((ym - CHEST_FOOT) / span * 3.0).clamp(0.0, 2.999);
+            let b = ((ym - CHEST_FOOT) / span * 2.0).clamp(0.0, 1.999);
             let board = b.floor();
-            let across = (b - board - 0.5) * span / 3.0 * CHEST_UNITS;
-            let half_board = span / 6.0 * CHEST_UNITS;
-            let mut col = tinted(
-                timber_at(
-                    x + 40.0 * board,
-                    y,
-                    -across,
-                    half_board,
-                    board as u32 + seed,
-                    301,
-                ),
-                CHEST_WOOD,
+            let across = (b - board - 0.5) * span / 2.0 * CHEST_UNITS;
+            let half_board = span / 4.0 * CHEST_UNITS;
+            let mut col = oak(
+                x + 40.0 * board,
+                y,
+                -across,
+                half_board,
+                board as u32 + seed,
+                301,
             );
-            // Seams between boards, rounded edges either side.
+            // A visible gap between the boards, their edges rounded.
             let edge = half_board - across.abs();
-            let gap = 0.4 + 0.5 * noise(x, y, 40, 302);
+            let gap = 0.8 + 0.6 * noise(x, y, 40, 302);
+            col = scale(col, 1.0 - 0.2 * (1.0 - smoothstep(gap, gap + 3.0, edge)));
+            col = mix(col, SOOT, 0.9 * (1.0 - smoothstep(gap, gap + 0.5, edge)));
+            // Darker into the corners and against the iron, and in its
+            // shadow to the lower right.
+            let ax = xm.abs();
+            let mut near = (half - CHEST_CORNER - ax)
+                .min(ym - CHEST_FOOT)
+                .min(CHEST_RIM.0 - ym);
+            if straps {
+                near = near.min((ax - CHEST_STRAP.1).abs().min((CHEST_STRAP.0 - ax).abs()));
+            }
             col = scale(
                 col,
-                if across > 0.0 {
-                    1.0 + 0.12 * (1.0 - smoothstep(gap, gap + 2.5, edge))
-                } else {
-                    1.0 - 0.2 * (1.0 - smoothstep(gap, gap + 2.5, edge))
-                },
+                1.0 - 0.3 * (1.0 - smoothstep(0.0, 0.035, near.max(0.0))),
             );
-            col = mix(col, SOOT, 0.9 * (1.0 - smoothstep(gap, gap + 0.6, edge)));
-            // The iron throws a shadow to the lower right of it, and grime
-            // gathers along it and low down.
             let o = 0.006;
             let shadow = match chest_part(xm - o, ym + o, half, straps) {
                 Face::Iron { .. } => 1.0,
                 Face::Wood => 0.0,
             };
-            let low = 1.0 - smoothstep(CHEST_FOOT, CHEST_FOOT + 0.06, ym);
-            let g = grit(x, y, 303);
-            let grime = smoothstep(0.6, 0.66, fbm(x, y, 8, 3, 304) + 0.15 * g) * 0.5 + 0.4 * low;
-            col = mix(col, SOOT, 0.3 * grime.min(1.0));
-            scale(col, 1.0 - 0.5 * shadow)
+            col = mix(col, SOOT, 0.2 * patches(x, y, 6, 0.62, 304));
+            scale(col, 1.0 - 0.4 * shadow)
         }
     }
 }
@@ -696,37 +688,40 @@ fn chest_lid(s: f32, t: f32, _x: f32, _y: f32) -> [f32; 3] {
     // Wood: boards running across, the grain along X.
     let across = (u - (lo + hi) / 2.0) * CHEST_UNITS;
     let half_board = (hi - lo) / 2.0 * CHEST_UNITS;
-    let mut col = tinted(
-        timber_at(x + 30.0 * id as f32, y, across, half_board, id + 50, 344),
-        CHEST_WOOD,
-    );
+    let mut col = oak(x + 30.0 * id as f32, y, across, half_board, id + 50, 344);
     let edge = half_board - across.abs();
-    col = mix(col, SOOT, 0.85 * (1.0 - smoothstep(0.4, 1.0, edge)));
-    col = scale(col, 1.0 - 0.15 * (1.0 - smoothstep(0.5, 3.0, edge)));
-    // Shadows beside the straps, and grime.
-    let shade = (ax - s1).max(s0 - ax).max(0.0);
-    let g = grit(x, y, 345);
-    let grime = smoothstep(0.5, 0.7, fbm(x, y, 8, 3, 346) + 0.12 * g);
-    col = mix(col, SOOT, 0.35 * grime);
-    scale(col, 1.0 - 0.35 * (1.0 - smoothstep(0.0, 0.008, shade)))
+    col = mix(col, SOOT, 0.85 * (1.0 - smoothstep(0.5, 1.1, edge)));
+    col = scale(col, 1.0 - 0.2 * (1.0 - smoothstep(0.5, 3.0, edge)));
+    // Darker against the straps and the edge bands.
+    let near = (ax - s1)
+        .abs()
+        .min((s0 - ax).abs())
+        .min(u - band)
+        .min(len - band - u)
+        .max(0.0);
+    col = mix(col, SOOT, 0.2 * patches(x, y, 6, 0.62, 346));
+    scale(col, 1.0 - 0.3 * (1.0 - smoothstep(0.0, 0.03, near)))
 }
 
 // ---------------------------------------------------------------------------
 // Loot.
 
 fn helm(s: f32, t: f32, _x: f32, _y: f32) -> [f32; 3] {
-    // Steel round the dome (tiling round, so the back closes), dented.
+    // Dark worn steel round the dome (tiling round, so the back closes),
+    // dented.
     let (sx, sy) = (s * S, t * 40.0);
-    let mut col = scale(steel_at(sx, sy * 2.0, 351), STEEL_LIFT);
+    let mut col = scale(steel_at(sx, sy * 2.0, 351), 0.9);
     let g = grit(sx, sy, 352);
     let dent = cells(sx, sy, 10, 353);
     let mut k =
         1.0 + 0.12 * (0.6 * dent.off.0 + 0.8 * dent.off.1) * (1.0 - smoothstep(0.2, 0.5, dent.f1));
     let (b0, b1) = HELM_BAND;
-    // Four ribs from the crown to the band, on the diagonals.
+    // Four ribs from the crown to the band, on the diagonals, and the
+    // nasal down the front below it.
     let rib = nearest(s, 0.25, 0.125);
     let rib_w = 0.022;
-    let iron = scale(iron_at(sx, sy * 2.0, 354), 1.5);
+    let nasal = s - 0.5;
+    let iron = scale(iron_at(sx, sy * 2.0, 354), 1.25);
     if t < b0 && rib.abs() < rib_w {
         k *= edges(rib + rib_w, rib_w - rib, 1.0, 1.0, 0.006);
         k *= stud(rib * 2.4, nearest(t, 0.12, 0.08) * 0.8, 0.018);
@@ -740,19 +735,23 @@ fn helm(s: f32, t: f32, _x: f32, _y: f32) -> [f32; 3] {
             0.018,
         );
         col = iron;
+    } else if t > b1 && nasal.abs() < 0.022 {
+        k *= edges(nasal + 0.022, 0.022 - nasal, 1.0, 1.0, 0.006);
+        k *= stud(nasal * 2.4, nearest(t, 0.13, b1 + 0.09) * 0.8, 0.016);
+        col = iron;
     } else if t > b1 {
         // The rim below the band, rolled at its edge.
         k *= 1.0 - 0.5 * smoothstep(0.93, 1.0, t);
     }
-    // Rust bleeding from the seams.
+    // Rust in the seams, as a speckle.
     let by_rib = if t < b0 {
         1.0 - smoothstep(rib_w, rib_w + 0.03, rib.abs())
     } else {
         0.0
     };
     let seam = by_rib + 1.0 - smoothstep(0.0, 0.05, (t - b0).abs().min((t - b1).abs()));
-    let rust = smoothstep(0.45, 0.6, fbm(sx, sy, 8, 3, 355) + 0.15 * g) * seam.min(1.0);
-    col = mix(col, [0.3, 0.17, 0.09], 0.6 * rust);
+    let rust = smoothstep(0.62, 0.68, noise(sx, sy * 3.0, 128, 355) + 0.1 * g) * seam.min(1.0);
+    col = mix(col, [0.28, 0.15, 0.1], 0.6 * rust);
     scale(col, k)
 }
 
@@ -791,36 +790,50 @@ fn shield(s: f32, t: f32, _x: f32, _y: f32) -> [f32; 3] {
         let along = (xm.atan2(zm - 0.02) / TAU + 0.5) * 22.0;
         let k = edges(d, rim - d, d, rim - d, 0.004)
             * stud((along - along.round()) * 0.045, d - rim / 2.0, 0.0045);
-        return scale(prop_iron(gx, gy, 362), k * 1.15);
+        return scale(prop_iron(gx, gy, 362), k * 0.8);
     }
     // Boards running down the shield under chipped paint: a dull ochre
     // field with a blood-red cross.
     let plank = ((xm + 0.15) / 0.075).floor();
     let across = ((xm + 0.15) / 0.075 - plank - 0.5) * 0.075 * 400.0;
-    let wood = tinted(
-        timber_at(gy, gx, across, 15.0, plank as u32, 363),
-        [0.9, 0.85, 0.8],
-    );
+    let wood = oak(gy, gx, across, 15.0, plank as u32, 363);
     let cross = (xm.abs() < 0.017 && zm > -0.125 && zm < 0.155)
         || (zm > -0.075 && zm < -0.041 && xm.abs() < 0.105);
     let paint = if cross {
-        [0.36, 0.07, 0.05]
+        scale(BLOOD_PAINT, 0.8)
     } else {
-        [0.31, 0.26, 0.17]
+        [0.3, 0.25, 0.17]
     };
-    let paint = scale(paint, 0.85 + 0.15 * fbm(gx, gy, 6, 3, 364) + 0.25 * g);
-    let (wx, wy) = warp(gx, gy, 10.0, 365);
-    let chipped = smoothstep(
-        0.56,
-        0.6,
-        fbm(wx, wy, 10, 4, 366) + 0.15 * g + 0.3 * (1.0 - smoothstep(rim, rim + 0.03, d)),
-    );
+    // Worn: faded in patches, and chipped back to the wood in broad flakes,
+    // most of all near the rim.
+    let paint = scale(paint, 0.88 + 0.12 * fbm(gx, gy, 4, 3, 364) + 0.06 * g);
+    let worn = 0.25 * (1.0 - smoothstep(rim, rim + 0.03, d));
+    let chipped = patches(gx, gy, 5, 0.6 - worn, 366);
     let mut col = mix(paint, wood, chipped);
     // Seams between the boards, and grime against the rim.
     let edge = 15.0 - across.abs();
-    col = mix(col, SOOT, 0.8 * (1.0 - smoothstep(0.3, 0.9, edge)));
+    col = mix(col, SOOT, 0.6 * (1.0 - smoothstep(0.3, 0.9, edge)));
     col = scale(col, 1.0 - 0.4 * (1.0 - smoothstep(rim, rim + 0.012, d)));
     col
+}
+
+fn flask(s: f32, t: f32, _x: f32, _y: f32) -> [f32; 3] {
+    // Murk in the glass and the draught, tiling round.
+    let (sx, sy) = (s * S, t * 60.0);
+    let g = grit(sx, sy, 371);
+    let mut k = 0.45 + 0.08 * (fbm(sx, sy, 6, 3, 372) - 0.5) + 0.04 * g;
+    // The highlight: a soft-edged streak down the front left, brightest
+    // high up, and a faint second one on the right.
+    let streak = (1.0 - smoothstep(0.012, 0.03, (s - 0.39).abs()))
+        * smoothstep(0.08, 0.22, t)
+        * (1.0 - smoothstep(0.55, 0.8, t));
+    let glint = (1.0 - smoothstep(0.006, 0.018, (s - 0.62).abs()))
+        * smoothstep(0.2, 0.3, t)
+        * (1.0 - smoothstep(0.45, 0.6, t));
+    k += 0.5 * streak * (1.0 - 0.4 * t) + 0.18 * glint;
+    // Darker towards the base, where the light goes through most of it.
+    k *= 1.0 - 0.5 * smoothstep(0.75, 1.0, t);
+    [k, k, k]
 }
 
 // ---------------------------------------------------------------------------
@@ -829,7 +842,7 @@ fn shield(s: f32, t: f32, _x: f32, _y: f32) -> [f32; 3] {
 type Painter = fn(f32, f32, f32, f32) -> [f32; 3];
 
 /// Every patch with its painter.
-const PATCHES: [(Rect, Painter); 11] = [
+const PATCHES: [(Rect, Painter); 12] = [
     (BLADE, blade),
     (AXE, axe),
     (GRIP, grip),
@@ -841,6 +854,7 @@ const PATCHES: [(Rect, Painter); 11] = [
     (LOCK, lock),
     (CHEST_LID, chest_lid),
     (SHIELD, shield),
+    (FLASK, flask),
 ];
 
 /// Painted detail for props, weapons and loot, cut into [`PATCHES`] on a
