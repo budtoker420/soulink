@@ -870,31 +870,19 @@ impl World {
         }
     }
 
-    /// Gives the player `xp` experience. A new level is told on the HUD
-    /// and heard; its attribute points wait on the character sheet.
+    /// Gives the player `xp` experience. A new level is shown on the HUD
+    /// (through the feed) and heard; its attribute points wait on the
+    /// character sheet, and the HUD keeps saying so until they are spent.
     pub fn gain_xp(&mut self, xp: u64) {
         let levels = self.character.gain_xp(xp);
         self.xp_feed.gain(xp, levels);
-        if levels == 0 {
-            return;
-        }
-        let points = self.character.points;
-        self.notify(format!(
-            "Level {} reached  {points} points to spend  ({})",
-            self.character.level,
-            key_name(inventory_ui::TOGGLE_KEY),
-        ));
-        if let Some(cue) = crate::sound::level_up_cue() {
+        if levels > 0
+            && let Some(cue) = crate::sound::level_up_cue()
+        {
             let me = crate::sound::Listener::of(&self.player);
             self.sfx.play(cue, me, false);
         }
     }
-}
-
-/// The letter on a letter key, for telling the player which to press.
-fn key_name(key: KeyCode) -> String {
-    let name = format!("{key:?}");
-    name.strip_prefix("Key").unwrap_or(&name).to_string()
 }
 
 // Loot in the world: what drops, what chests hold, and picking it all up.

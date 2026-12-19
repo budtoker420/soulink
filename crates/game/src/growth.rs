@@ -460,16 +460,12 @@ mod in_the_world {
         assert_eq!(world.character.points, POINTS_PER_LEVEL);
         assert_eq!(world.xp_feed.gained, 100);
         assert_eq!(world.xp_feed.level_up_left, LEVEL_UP_TIME);
-        assert_eq!(
-            world.notice(),
-            Some("Level 2 reached  3 points to spend  (I)")
-        );
-        // Unspent points pile up, and the notice counts them all.
+        // The HUD shows the level and the points from the feed and the
+        // character: no notice line says it twice.
+        assert_eq!(world.notice(), None);
+        // Unspent points pile up.
         world.gain_xp(283);
-        assert_eq!(
-            world.notice(),
-            Some("Level 3 reached  6 points to spend  (I)")
-        );
+        assert_eq!(world.character.points, 2 * POINTS_PER_LEVEL);
         assert_eq!(world.level_label(), "Level 3 Barbarian");
         // The level itself changes nothing in the fight: the points do.
         assert_eq!(world.combat.fighter.max_health, max);
