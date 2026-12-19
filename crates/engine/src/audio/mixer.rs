@@ -909,6 +909,63 @@ mod tests {
         assert!(hint < -18.0 && hint > -30.0, "{hint}");
     }
 
+    /// The Hann-windowed DFT power of `x` at `hz`.
+    fn power_at(x: &[f32], hz: f32) -> f32 {
+        let w = std::f32::consts::TAU * hz / RATE as f32;
+        let (mut re, mut im) = (0.0f32, 0.0f32);
+        for (i, &v) in x.iter().enumerate() {
+            let h = 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / x.len() as f32).cos();
+            re += v * h * (w * i as f32).cos();
+            im += v * h * (w * i as f32).sin();
+        }
+        re * re + im * im
+    }
+
+    /// What re-pitching a tone of `hz` by `rate` leaves below 16 kHz that
+    /// is not the tone at its new pitch, in dB against that tone: the
+    /// interpolator's images, and anything pitched past the top, folded
+    /// back into hearing.
+    fn folded_back(hz: f32, rate: f32) -> f32 {
+        let played = |hz: f32, rate: f32| -> Vec<f32> {
+            let mut m = Mixer::new(RATE);
+            m.set_master(1.0);
+            m.play(tone(48_000, 0.5, hz), Play { rate, ..dry() });
+            let out: Vec<f32> = render(&mut m, 18_000).chunks(2).map(|f| f[0]).collect();
+            out[2000..18_000].to_vec()
+        };
+        let x = played(hz, rate);
+        let at = hz * rate;
+        let stray: f32 = (1..320)
+            .map(|k| k as f32 * 50.0)
+            .filter(|f| (f - at).abs() > 300.0)
+            .map(|f| power_at(&x, f))
+            .sum();
+        // The tone itself, measured the same way at a pitch it keeps.
+        let whole = power_at(&played(1000.0, 1.0), 1000.0);
+        10.0 * (stray.max(1e-30) / whole).log10()
+    }
+
+    #[test]
+    fn re_pitching_folds_back_little_in_the_game_s_range() {
+        // The game re-pitches by at most about a quarter, and its sounds
+        // keep their energy under about 8 kHz: what folds back stays more
+        // than 30 dB under what it came from (and that is already well
+        // down from the body of the sound).
+        for (hz, rate) in [
+            (4000.0, 1.04),
+            (8000.0, 1.04),
+            (8000.0, 1.12),
+            (8000.0, 1.25),
+        ] {
+            let f = folded_back(hz, rate);
+            assert!(f < -30.0, "{hz} Hz at {rate}: {f} dB");
+        }
+        // Bright sound pitched far up is another matter: 16 kHz at 1.8
+        // folds back only about 16 dB down, which is why cues keep their
+        // rates near 1.
+        assert!(folded_back(16_000.0, 1.8) > -25.0);
+    }
+
     #[test]
     fn bad_numbers_do_not_poison_the_mix() {
         let mut m = Mixer::new(RATE);
