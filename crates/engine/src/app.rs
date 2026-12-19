@@ -38,11 +38,12 @@ use winit::{
     event::{DeviceEvent, DeviceId, ElementState, MouseButton, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
     keyboard::{KeyCode, PhysicalKey},
-    window::{CursorGrabMode, Window, WindowId},
+    window::{CursorGrabMode, Icon, Window, WindowId},
 };
 
 use crate::{
     gpu::Gpu,
+    image::Image,
     input::{self, InputState},
     pacing::{self, FrameCap, FramePacer, Wait},
     renderer::FrameParams,
@@ -63,6 +64,10 @@ pub struct AppConfig {
     pub size: (u32, u32),
     /// Simulation ticks per second.
     pub tick_hz: f64,
+    /// The window's icon, for its title bar and the taskbar; without one
+    /// the window has whatever the system gives a program that has none.
+    /// Square and a whole multiple of 16 a side scales best.
+    pub icon: Option<Image>,
 }
 
 impl Default for AppConfig {
@@ -71,8 +76,14 @@ impl Default for AppConfig {
             title: "Dungeon Engine".into(),
             size: (1280, 720),
             tick_hz: 60.0,
+            icon: None,
         }
     }
+}
+
+/// `image` as an icon the window system can take, if it will have it.
+fn window_icon(image: &Image) -> Option<Icon> {
+    Icon::from_rgba(image.as_bytes().to_vec(), image.width, image.height).ok()
 }
 
 /// What the engine calls into. All game rules live behind this trait.
@@ -242,9 +253,17 @@ impl<G: Game> App<G> {
     }
 
     fn init(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
+        let icon = self.config.icon.as_ref().and_then(window_icon);
         let attrs = Window::default_attributes()
             .with_title(self.config.title.clone())
-            .with_inner_size(LogicalSize::new(self.config.size.0, self.config.size.1));
+            .with_inner_size(LogicalSize::new(self.config.size.0, self.config.size.1))
+            .with_window_icon(icon.clone());
+        // Windows keeps a second, larger icon for the taskbar and Alt+Tab.
+        #[cfg(windows)]
+        let attrs = {
+            use winit::platform::windows::WindowAttributesExtWindows;
+            attrs.with_taskbar_icon(icon)
+        };
         let window = Arc::new(
             event_loop
                 .create_window(attrs)
@@ -650,6 +669,19 @@ mod tests {
         };
         let app = App::new(config, Closer::default());
         assert!((app.timestep.dt() - 1.0 / 30.0).abs() < 1e-6);
+        assert!(app.config.icon.is_none(), "no icon unless one is given");
+    }
+
+    #[test]
+    fn an_icon_must_be_as_big_as_it_says() {
+        let image = Image::new(32, 32, [200, 120, 40, 255]);
+        assert!(window_icon(&image).is_some());
+        let short = Image {
+            width: 32,
+            height: 32,
+            pixels: vec![[0; 4]; 10],
+        };
+        assert!(window_icon(&short).is_none(), "refused, not a crash");
     }
 
     #[test]

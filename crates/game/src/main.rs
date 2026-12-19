@@ -37,6 +37,7 @@ mod settings;
 mod settings_ui;
 mod shop;
 mod shop_ui;
+mod sigils;
 mod sound;
 mod textures;
 mod torches;
@@ -56,6 +57,9 @@ use engine::{AppConfig, Gpu, Renderer, glam::Vec2, offscreen};
 use crate::{cli::Options, grid::TileGrid, player::Player, run::Run, world::World};
 
 const SCREENSHOT_SIZE: (u32, u32) = (1280, 720);
+/// Screen pixels to each of the window icon's own: 64 x 64, which the
+/// system halves cleanly for a title bar and a taskbar.
+const WINDOW_ICON_SCALE: u32 = 4;
 
 fn main() -> ExitCode {
     let opts = match cli::parse(std::env::args().skip(1)) {
@@ -325,7 +329,11 @@ fn run(opts: &Options) -> Result<()> {
             } else {
                 world.open_front();
             }
-            engine::run(AppConfig::default(), world)
+            let config = AppConfig {
+                icon: Some(sigils::window_icon(WINDOW_ICON_SCALE)),
+                ..AppConfig::default()
+            };
+            engine::run(config, world)
         }
     }
 }

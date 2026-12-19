@@ -2,10 +2,11 @@
 //! can learn, what each costs and which the character is ready for. The
 //! rules are [`crate::training`].
 //!
-//! One row for each entry of the class's catalogue, in its order: a marker
-//! and the name in the colours the inventory's perk list gives the three
-//! states (learned, ready to train, locked), what it does, whether it is
-//! learned, ready or locked, the level it needs and its price, red when the
+//! One row for each entry of the class's catalogue, in its order: its
+//! sigil in a well (a dim silhouette while it is locked), the name in the
+//! colours the inventory's perk list gives the three states (learned,
+//! ready to train, locked), what it does, whether it is learned, ready or
+//! locked, the level it needs and its price, red when the
 //! purse cannot meet it. The purse is in the header; the status bar along
 //! the bottom says all of it about the entry selected or under the mouse.
 //!
@@ -18,14 +19,17 @@ use std::cell::Cell;
 use engine::{Color, Ui, glam::Vec2};
 
 use crate::{
+    inventory_icons::Style,
     inventory_ui::{
-        BAD, BLOOD_BRIGHT, BONE, CELL_SHADE, DIM_TEXT, FAINT, GOLD, Rect, ScreenInput, StatusText,
+        BAD, BLOOD_BRIGHT, BONE, BRONZE, CELL_BG, CELL_EDGE, CELL_SHADE, DIM_TEXT, FAINT, GOLD,
+        Rect, ScreenInput, StatusText,
     },
     items::{Character, PerkState},
     shop_ui::{
         HEAD_H, ListLayout, Notice, Portrait, TownFrame, cost_note, draw_hover, draw_price,
         draw_selection, max_scroll, scroll_to_show,
     },
+    sigils::{self, Sigil},
     training::{self, PerkDef, TrainError},
 };
 
@@ -39,6 +43,11 @@ const PRICE_COL: f32 = 96.0;
 const LEVEL_COL: f32 = 72.0;
 const STATE_COL: f32 = 120.0;
 const COL_GAP: f32 = 16.0;
+/// A row's well, at the design size: the sigil at twice its own pixels,
+/// a pixel of frame round it and a pixel of air inside that.
+const WELL: f32 = 2.0 * sigils::GRID + 4.0;
+/// Screen pixels to each of a sigil's own in the well, at the design size.
+const SIGIL_U: f32 = 2.0;
 
 /// Where everything on the trainer's screen goes, for one screen size.
 #[derive(Debug, Clone, PartialEq)]
@@ -60,7 +69,8 @@ pub enum TrainerHit {
 /// Where the pieces of one row go, for drawing and for checking they fit.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RowLayout {
-    pub marker: Rect,
+    /// The well the entry's sigil sits in.
+    pub well: Rect,
     /// Where the name and the line under it start, and how far they reach.
     pub text_x: f32,
     pub text_right: f32,
@@ -103,9 +113,15 @@ impl TrainerLayout {
         let price_right = r.right() - 8.0 * k;
         let level_right = price_right - (PRICE_COL + COL_GAP) * k;
         let state_right = level_right - (LEVEL_COL + COL_GAP) * k;
-        let text_x = r.x + 28.0 * k;
+        let well = Rect::new(
+            r.x + 4.0 * k,
+            r.y + (ROW - WELL) / 2.0 * k,
+            WELL * k,
+            WELL * k,
+        );
+        let text_x = well.right() + 10.0 * k;
         RowLayout {
-            marker: Rect::new(r.x + 10.0 * k, r.y + 8.0 * k, 8.0 * k, 8.0 * k),
+            well,
             text_x,
             text_right: state_right - (STATE_COL + COL_GAP) * k,
             state_right,
@@ -405,13 +421,40 @@ fn list_note(ch: &Character, defs: &[PerkDef]) -> (String, Color) {
     }
 }
 
-/// The colours of an entry in each state, as the inventory's perk list has
-/// them: its marker, its name, and the line under it.
+/// The colours of an entry in each state: its well's frame, then, as the
+/// inventory's perk list has them, its name and the line under it.
 fn state_colors(state: PerkState) -> (Color, Color, Color) {
     match state {
-        PerkState::Trained => (BLOOD_BRIGHT, BONE, DIM_TEXT),
+        PerkState::Trained => (BRONZE, BONE, DIM_TEXT),
         PerkState::Trainable => (GOLD, GOLD, DIM_TEXT),
-        PerkState::Locked(_) => (FAINT, FAINT, FAINT),
+        PerkState::Locked(_) => (CELL_EDGE, FAINT, FAINT),
+    }
+}
+
+/// How a perk's sigil is drawn in each state, here and on the character
+/// sheet: in its own colours once it can be had, a dim silhouette until
+/// the level it needs is reached.
+pub(crate) fn sigil_style(state: PerkState) -> Style {
+    match state {
+        PerkState::Trained | PerkState::Trainable => Style::Full,
+        PerkState::Locked(_) => Style::Mono(FAINT),
+    }
+}
+
+/// A perk's mark with its top-left at (`x`, `y`), `u` screen pixels to
+/// each of a sigil's own: its sigil, or for a perk that has none a plain
+/// square the size of half of one, filled once learned.
+pub(crate) fn draw_perk_mark(ui: &mut Ui, name: &str, state: PerkState, x: f32, y: f32, u: f32) {
+    if let Some(sigil) = Sigil::named(name) {
+        sigils::draw(ui, sigil, x, y, u, sigil_style(state));
+        return;
+    }
+    let (side, off) = (sigils::GRID / 2.0 * u, sigils::GRID / 4.0 * u);
+    let (x, y) = (x + off, y + off);
+    match state {
+        PerkState::Trained => ui.rect(x, y, side, side, BLOOD_BRIGHT),
+        PerkState::Trainable => ui.rect_outline(x, y, side, side, u, GOLD),
+        PerkState::Locked(_) => ui.rect_outline(x, y, side, side, u, FAINT),
     }
 }
 
@@ -424,19 +467,20 @@ fn state_word(state: PerkState) -> (&'static str, Color) {
     }
 }
 
-/// One entry: a marker (filled once learned), the name and what it does,
-/// the state, the level it needs and the price.
+/// One entry: its sigil in a well framed in its state's colour, the name
+/// and what it does, the state, the level it needs and the price.
 fn draw_row(l: &TrainerLayout, ui: &mut Ui, r: Rect, def: &PerkDef, state: PerkState, held: u64) {
     let f = &l.frame;
     let k = f.k();
     let p = l.row(r);
-    let (marker, name_color, line_color) = state_colors(state);
-    let m = p.marker;
-    if state == PerkState::Trained {
-        ui.rect(m.x, m.y, m.w, m.h, marker);
-    } else {
-        ui.rect_outline(m.x, m.y, m.w, m.h, k, marker);
-    }
+    let (edge, name_color, line_color) = state_colors(state);
+    let w = p.well;
+    ui.rect(w.x, w.y, w.w, w.h, CELL_BG);
+    ui.rect(w.x, w.y, w.w, 2.0 * k, CELL_SHADE);
+    ui.rect(w.x, w.y, 2.0 * k, w.h, CELL_SHADE);
+    let pad = (WELL - SIGIL_U * sigils::GRID) / 2.0 * k;
+    draw_perk_mark(ui, def.name, state, w.x + pad, w.y + pad, SIGIL_U * k);
+    ui.rect_outline(w.x, w.y, w.w, w.h, k, edge);
     let (body, small, label) = (f.body(), f.small(), f.label());
     let room = p.text_right - p.text_x;
     body.draw(ui, p.text_x, p.line1, name_color, &body.fit(def.name, room));
@@ -623,7 +667,13 @@ mod tests {
             // A name of twenty letters, at the least, beside them.
             let room = p.text_right - p.text_x;
             assert!(f.body().width("Twenty letters, near") <= room, "{w}x{h}");
-            assert!(p.text_x > p.marker.right());
+            // The well sits in the row, clear of the words, and holds a
+            // sigil at a whole number of pixels with its frame round it.
+            assert!(l.list.rows[0].encloses(&p.well), "{w}x{h}");
+            assert!(p.text_x >= p.well.right() + 8.0 * k);
+            let pad = (p.well.w - SIGIL_U * sigils::GRID * k) / 2.0;
+            assert!(pad >= 2.0 * k && pad.fract() == 0.0, "{w}x{h}");
+            assert_eq!((SIGIL_U * k).fract(), 0.0);
             // The hints along the bottom.
             let hints = f.hints(TRAINER_HINTS, TRAINER_HINTS_SHORT);
             assert!(f.label().width(hints) <= f.status.w, "{w}x{h}");

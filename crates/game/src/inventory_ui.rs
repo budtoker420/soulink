@@ -29,6 +29,7 @@ use crate::{
         Attribute, BACKPACK_SIZE, BELT_SIZE, Character, InvError, Item, OffHandKind, PerkState,
         Place, Rarity, Slot, WeaponKind,
     },
+    sigils::{self, Sigil},
     traits::{self, Trait},
 };
 
@@ -1228,6 +1229,13 @@ fn draw_info(ui: &mut Ui, l: &Layout, ch: &Character) {
     }
 }
 
+/// Where a perk's sigil goes in its row of the list: beside the name,
+/// which starts 16 design pixels right of `x` with its top at `ty`.
+pub(crate) fn perk_mark_rect(x: f32, ty: f32, k: f32) -> Rect {
+    let side = sigils::GRID * k;
+    Rect::new(x - 6.0 * k, ty - k, side, side)
+}
+
 /// The perks list, two columns, styled by state; under it, in the same
 /// plate, what the run's trait and the class's passive do.
 fn draw_perks(ui: &mut Ui, l: &Layout, ch: &Character) {
@@ -1275,19 +1283,16 @@ fn draw_perks(ui: &mut Ui, l: &Layout, ch: &Character) {
         let x = r.x + col as f32 * col_w + 12.0 * k;
         let y = r.y + 6.0 * k + row as f32 * row_h;
         let right = r.x + (col + 1) as f32 * col_w - 12.0 * k;
-        let (marker, name_color, note, note_color) = match perk.state {
-            PerkState::Trained => (BLOOD_BRIGHT, BONE, String::new(), DIM_TEXT),
-            PerkState::Trainable => (GOLD, GOLD, "Train in town".to_string(), GOLD),
-            PerkState::Locked(lv) => (FAINT, FAINT, format!("Lv {lv}"), FAINT),
+        let (name_color, note, note_color) = match perk.state {
+            PerkState::Trained => (BONE, String::new(), DIM_TEXT),
+            PerkState::Trainable => (GOLD, "Train in town".to_string(), GOLD),
+            PerkState::Locked(lv) => (FAINT, format!("Lv {lv}"), FAINT),
         };
         let ty = y + 5.0 * k;
-        // A square marker: filled when trained, hollow otherwise.
-        let m = Rect::new(x, ty + 4.0 * k, 8.0 * k, 8.0 * k);
-        if perk.state == PerkState::Trained {
-            ui.rect(m.x, m.y, m.w, m.h, marker);
-        } else {
-            ui.rect_outline(m.x, m.y, m.w, m.h, k, marker);
-        }
+        // The perk's sigil, as the trainer shows it: a dim silhouette
+        // while it is locked.
+        let m = perk_mark_rect(x, ty, k);
+        crate::trainer_ui::draw_perk_mark(ui, &perk.name, perk.state, m.x, m.y, k);
         let note_w = if note.is_empty() {
             0.0
         } else {
@@ -1345,6 +1350,8 @@ pub(crate) struct Gift {
     pub costs: Option<&'static str>,
     /// What a trait that keeps a count stands at now ([`trait_standing`]).
     pub standing: Option<String>,
+    /// The picture that stands for it, if it has one.
+    pub sigil: Option<Sigil>,
 }
 
 /// What the character was given for nothing: the run's trait first, then
@@ -1358,6 +1365,7 @@ pub(crate) fn gifts(ch: &Character) -> Vec<Gift> {
             gives: t.gives(),
             costs: t.costs(),
             standing: trait_standing(ch),
+            sigil: Some(Sigil::of_trait(t)),
         });
     }
     if let Some(p) = traits::passive(ch.class) {
@@ -1367,6 +1375,7 @@ pub(crate) fn gifts(ch: &Character) -> Vec<Gift> {
             gives: p.description,
             costs: None,
             standing: None,
+            sigil: Sigil::named(p.name),
         });
     }
     gifts
@@ -1440,11 +1449,13 @@ pub(crate) struct GiftText {
     pub color: Color,
 }
 
-/// One trait or passive, placed: its marker and its text (the name, what
+/// One trait or passive, placed: its sigil and its text (the name, what
 /// it is and what it stands at on the right, then what it gives and costs).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct PlacedGift {
+    /// Where its sigil goes: in line with the perks' own.
     pub marker: Rect,
+    pub sigil: Option<Sigil>,
     pub texts: Vec<GiftText>,
     /// Everything it draws on.
     pub bounds: Rect,
@@ -1475,7 +1486,7 @@ pub(crate) fn gifts_layout(l: &Layout, gifts: &[Gift]) -> GiftsLayout {
     }
     let k = l.k();
     let (body, small, label) = (l.body(), l.small(), l.label());
-    // As the perks: a marker, then the text a little in.
+    // As the perks: a sigil, then the text a little in.
     let x = r.x + 12.0 * k;
     let right = r.right() - 12.0 * k;
     let text_x = x + 16.0 * k;
@@ -1528,10 +1539,11 @@ pub(crate) fn gifts_layout(l: &Layout, gifts: &[Gift]) -> GiftsLayout {
         }
         // The last line needs no leading under it.
         y -= GIFT_LEADING * k;
-        let marker = Rect::new(x, top + 4.0 * k, 8.0 * k, 8.0 * k);
-        let bounds = Rect::new(x, top, right - x, y - top);
+        let marker = perk_mark_rect(x, top, k);
+        let bounds = Rect::new(marker.x, marker.y, right - marker.x, y - marker.y);
         placed.push(PlacedGift {
             marker,
+            sigil: gift.sigil,
             texts,
             bounds,
         });
@@ -1557,7 +1569,8 @@ pub(crate) fn gifts_layout(l: &Layout, gifts: &[Gift]) -> GiftsLayout {
 }
 
 /// The trait and passive under the perks, as [`gifts_layout`] places them:
-/// a rule over them, and each with a small brass diamond for its marker.
+/// a rule over them, and each with its sigil (a small brass diamond for
+/// one that has none).
 fn draw_gifts(ui: &mut Ui, l: &Layout, layout: &GiftsLayout) {
     let k = l.k();
     if let Some(rule) = layout.rule {
@@ -1565,8 +1578,14 @@ fn draw_gifts(ui: &mut Ui, l: &Layout, layout: &GiftsLayout) {
     }
     for gift in &layout.gifts {
         let m = gift.marker;
-        ui.rect(m.x + 2.0 * k, m.y, 4.0 * k, m.h, GOLD);
-        ui.rect(m.x, m.y + 2.0 * k, m.w, 4.0 * k, GOLD);
+        match gift.sigil {
+            Some(sigil) => sigils::draw(ui, sigil, m.x, m.y, k, Style::Full),
+            None => {
+                let d = m.inset(4.0 * k);
+                ui.rect(d.x + 2.0 * k, d.y, 4.0 * k, d.h, GOLD);
+                ui.rect(d.x, d.y + 2.0 * k, d.w, 4.0 * k, GOLD);
+            }
+        }
         for t in &gift.texts {
             t.lettering.draw(ui, t.rect.x, t.rect.y, t.color, &t.text);
         }
