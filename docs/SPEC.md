@@ -83,11 +83,50 @@ no combat.
 - First-person camera, mouse look, keyboard movement, collision against the
   floor grid.
 - Health, and the stats that gear and levels modify.
+- **Stamina**, 100 at full. It comes back at 22 a second once 0.6 s have
+  passed since it was last spent, at half that rate while guarding.
+  Sprinting costs 12 a second (it takes 10 to start; once going it runs to
+  empty and then stops); a dodge 22; a heavy swing 25; the chain's finisher
+  10; a blocked blow 1.2 times its damage, at least 8. Light swings are
+  free. Without the stamina a dodge or a heavy is refused and the stamina
+  bar flashes.
+- Controls: attack on the left mouse button or F, guard on the right mouse
+  button or Q, dodge on Space, sprint on Shift.
 
 ### 4.3 Combat
 - Real-time. The player attacks with their equipped weapon; enemies attack back.
 - Damage, health, death for both sides.
 - Three kinds of attack: **melee, ranged and magic**.
+- **Melee is clicked, chained and charged.** A click swings once; holding
+  the button does not repeat. A click during a swing (kept if made up to
+  0.3 s before it ends) or within 0.35 s after it chains to the next of
+  three steps: two light swings, then a **finisher** (1.6 x damage, 2 x
+  knockback, 1.8 x impact, 15 degrees wider either side, 1.25 x windup and
+  recovery; 10 stamina, or it is a plain light and the chain starts again).
+  Holding the button from rest for 0.35 s charges a **heavy**, loosed on
+  release or at full charge at 0.9 s: 1.8 x damage rising to 2.5 x at full,
+  2.5 x knockback, 3 x impact, 1.35 x recovery; 25 stamina on release, or it
+  comes out as a light. A press let go before 0.35 s is a light, swung on
+  the release.
+- **Commitment.** The player moves at 70% during a melee swing's windup and
+  the first half of its recovery, and at 50% while charging or guarding,
+  and cannot sprint during any of them.
+- **Dodge.** A 0.28 s dash of 1.6 tiles the way the movement keys point
+  (straight back if none), stopped by walls. Blows pass through the player
+  for its first 0.2 s. It can start from rest, from a guard, while charging
+  (the charge is dropped) or during a swing's recovery (cut short), not
+  during a windup, and not until 0.15 s after the last one ended.
+- **Guard and parry** (melee weapons and bare hands). A blow from within 60
+  degrees either side of where the player looks, on a raised guard, is
+  **blocked**: 30% of its damage gets through (10% with a shield, 60% bare
+  handed) and it costs stamina. If there is not the stamina, the guard
+  **breaks**: the blow lands in full and the player can neither attack,
+  guard nor dodge for 0.4 s. A blow within 0.18 s of the guard going up is
+  **parried**: no damage, no stamina, and the attacker is left open. The
+  guard cannot go up during a windup; attacking from it drops it and swings
+  at once; raising it drops a charge.
+- Bows, staves and wands keep shooting while the button is held. They have
+  no chain, no heavy and no guard, but sprint and dodge like anyone.
 
 ### 4.4 Enemies
 - Placed by the generator according to depth.
@@ -194,7 +233,8 @@ no combat.
   models, small smoothed textures, a muted earth palette, warm torchlight in
   a cold murky dark. [ART.md](ART.md) is the art direction and the source of
   truth for it.
-- HUD: health, equipped weapon, floor depth. Screens: inventory, pause, death.
+- HUD: health, stamina and mana bars, equipped weapon, floor depth.
+  Screens: inventory, pause, death.
 - Map: a minimap on the HUD and a full map on M, both showing only what the
   player has explored.
 
