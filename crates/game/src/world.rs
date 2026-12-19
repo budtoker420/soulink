@@ -2739,6 +2739,158 @@ mod tests {
         assert!(far < 3.0 * ambient, "{far} vs {ambient}");
     }
 
+    #[test]
+    fn floors_come_furnished_and_each_new_floor_afresh() {
+        let mut world = calm(4);
+        assert!(!world.combat.props.is_empty() && !world.litter.is_empty());
+        // As the floor, its torches and the seed say, and nothing else.
+        let again = decor::place(&world.floor, &world.torches, world.run.seed);
+        assert_eq!(world.combat.props, again.props);
+        assert_eq!(world.litter, again.litter);
+
+        let first = world.combat.props.clone();
+        world.upload_done_for_test();
+        world.descend();
+        assert!(
+            world.mesh_dirty,
+            "the new floor's litter is not in the mesh"
+        );
+        assert_ne!(world.combat.props, first);
+        let again = decor::place(&world.floor, &world.torches, world.run.seed);
+        assert_eq!(world.combat.props, again.props);
+        assert_eq!(world.litter, again.litter);
+        assert!(world.combat.props.iter().all(|p| p.stands()));
+
+        // A new run starts whole again, whatever was smashed in the last.
+        for prop in &mut world.combat.props {
+            prop.strike(2);
+        }
+        world.restart();
+        assert!(!world.combat.props.is_empty());
+        assert!(world.combat.props.iter().all(|p| p.stands()));
+    }
+
+    /// A container on the floor with open ground to one side of it: its
+    /// index, and the player stood there facing it, close enough to hit.
+    fn container_to_smash(world: &World) -> Option<(usize, Player)> {
+        let solids = world.solids();
+        for (i, prop) in world.combat.props.iter().enumerate() {
+            if !prop.kind.holds_loot() {
+                continue;
+            }
+            for dir in [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y] {
+                let stand = prop.pos + dir * (prop.radius() + crate::player::RADIUS + 0.15);
+                let clear = !crate::collision::overlaps_wall(
+                    &world.floor,
+                    stand,
+                    crate::player::RADIUS + 0.02,
+                ) && solids
+                    .iter()
+                    .all(|&(c, r)| c.distance(stand) >= r + crate::player::RADIUS + 0.02);
+                if clear {
+                    return Some((i, Player::new(stand, yaw_of(-dir))));
+                }
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn a_swing_smashes_the_barrel_in_front_of_the_player() {
+        let mut smashed = 0;
+        for seed in 1..=8 {
+            let mut world = calm(seed);
+            let Some((i, stand)) = container_to_smash(&world) else {
+                continue;
+            };
+            world.player = stand;
+            let before = world.player.pos;
+            let standing = world.combat.props.iter().filter(|p| p.stands()).count();
+            attack_ticks(&mut world, 30);
+            assert!(
+                !world.combat.props[i].stands(),
+                "seed {seed}: {:?} still stands",
+                world.combat.props[i]
+            );
+            // It was the one in front, and the player was not shoved about.
+            let left = world.combat.props.iter().filter(|p| p.stands()).count();
+            assert!(left < standing && left + 3 >= standing, "seed {seed}");
+            assert!(world.player.pos.distance(before) < 1e-3);
+            // Where it stood is open ground now.
+            world.player = Player::new(world.combat.props[i].pos, 0.0);
+            run_ticks(&mut world, &[], 3);
+            assert!(world.player.pos.distance(world.combat.props[i].pos) < 1e-3);
+            smashed += 1;
+        }
+        assert!(
+            smashed >= 6,
+            "only {smashed} floors had a barrel to stand at"
+        );
+    }
+
+    #[test]
+    fn what_a_smashed_container_held_lies_where_it_stood() {
+        let (mut held, mut containers) = (0, 0);
+        for seed in 1..=10 {
+            let mut world = calm(seed);
+            // What each will hold, rolled apart from the world.
+            let mut ids = ItemIds::new();
+            let expected: usize = world
+                .combat
+                .props
+                .iter()
+                .filter(|p| p.kind.holds_loot())
+                .map(|p| {
+                    loot::roll(
+                        loot::Source::Breakable,
+                        world.run.depth,
+                        world.character.class,
+                        &mut world.loot_rng(p.loot_seed),
+                        &mut ids,
+                    )
+                    .len()
+                })
+                .sum();
+            // Smash everything on the floor, furniture too.
+            world.events = world
+                .combat
+                .props
+                .iter_mut()
+                .map(|p| {
+                    p.strike(2);
+                    Event::PropBroken {
+                        kind: p.kind,
+                        pos: p.pos,
+                        loot_seed: p.loot_seed,
+                    }
+                })
+                .collect();
+            containers += world
+                .combat
+                .props
+                .iter()
+                .filter(|p| p.kind.holds_loot())
+                .count();
+            world.drop_enemy_loot();
+            assert_eq!(world.ground.items().len(), expected, "seed {seed}");
+            assert_on_open_ground(&world);
+            // Each lies by a container that was smashed.
+            for lying in world.ground.items() {
+                let near = world
+                    .combat
+                    .props
+                    .iter()
+                    .filter(|p| p.kind.holds_loot())
+                    .map(|p| p.pos.distance(lying.pos))
+                    .fold(f32::MAX, f32::min);
+                assert!(near < 1.5, "seed {seed}: {near} from any container");
+            }
+            held += expected;
+        }
+        // Most hold nothing; a few hold something.
+        assert!(held >= 5 && held * 8 < containers, "{held} of {containers}");
+    }
+
     impl World {
         /// Pretends the mesh was uploaded, so tests can watch it go stale.
         fn upload_done_for_test(&mut self) {
