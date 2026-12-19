@@ -171,7 +171,7 @@ impl Cue {
 /// middle tier (hits, enemy voices) is heard at from close by: what every
 /// clip is trimmed to before its tier moves it. Loudness is
 /// [`analysis::loudness`]: K-weighted, over the loudest 150 ms.
-pub const MID_LOUDNESS: f32 = -23.0;
+pub const MID_LOUDNESS: f32 = -20.0;
 /// How far a clip's peak may stand over its loudness once trimmed, in dB.
 /// A sharp click reads quiet for its peak; this keeps such a clip from being
 /// turned up until its peak is what is heard.
@@ -1698,9 +1698,9 @@ mod tests {
         let (hit_peak, hit) = at("sword hits skeleton");
         let (_, kill) = at("sword kills ghoul");
         let (_, big) = at("guard broken, hurt (22)");
-        // An ordinary blow peaks around -14 to -8 dB, nothing comes near
+        // An ordinary blow peaks around -11 to -5 dB, nothing comes near
         // full scale, and the small sounds of walking sit well under.
-        assert!((-14.0..=-8.0).contains(&hit_peak), "hit {hit_peak}");
+        assert!((-11.0..=-5.0).contains(&hit_peak), "hit {hit_peak}");
         for m in &scene.moments {
             assert!(m.peak_db < -4.0, "{m:?}");
         }
