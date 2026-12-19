@@ -224,6 +224,13 @@ off):
   as the thing itself: an open book filling the screen, pale pages
   ("Page") in a worn binding of leather and tarnished metal, the text in
   dark ink in two columns. It is the one screen that is light, not dark.
+- An item's icon is a picture of the thing, twenty-four pixels square:
+  outlined in soot, lit from the upper left with one lit and one shaded
+  tone to a material, weapons laid on the slant with the point up. Its gem,
+  glow or rune takes the item's rarity colour and nothing else does. The
+  HUD shows it as it is; a cell shows it at twice the size, never at a
+  size between, so every pixel stays square. An empty slot shows what
+  belongs there as the same picture in one dim tone, its outline left out.
 - A perk, a trait or a passive is marked by a sigil: a flat picture
   sixteen pixels square in the item icons' colours (steel, leather, brass,
   bone, blood, the cold blue of magic), with no outline and no shading
