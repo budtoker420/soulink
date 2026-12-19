@@ -317,6 +317,7 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
             }
             Event::PlayerDied => out.push(Cue::new(SoundId::PlayerDeath)),
             Event::OutOfMana => out.push(Cue::new(SoundId::Fizzle)),
+            Event::EnemyBlow { .. } | Event::EnemyStaggered { .. } => {}
         }
     }
     // Anything struck with nothing after it to say how: a plain blow.

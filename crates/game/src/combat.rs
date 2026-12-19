@@ -24,8 +24,32 @@ const LOOT_SEED_SALT: u64 = 0x1007;
 const LUNGE: f32 = 0.25;
 /// An enemy this close notices the player even without seeing them.
 const HEARING: f32 = 1.5;
-/// Seconds of recovery left to an ordinary enemy knocked out of its windup.
-const STAGGER: f32 = 0.35;
+/// The share of its windup an enemy spends turning to follow the player.
+/// After that its facing is locked and the blow goes where it points, so a
+/// late sidestep makes it miss.
+pub const TRACKING: f32 = 0.6;
+/// Seconds an ordinary enemy reels once its poise is broken.
+const STAGGER: f32 = 0.5;
+/// Seconds an elite reels once its poise is broken.
+const ELITE_STAGGER: f32 = 0.4;
+/// Seconds a sub-boss or boss reels once its poise is broken.
+const BOSS_STAGGER: f32 = 0.8;
+/// Seconds an ordinary enemy or an elite reels from a parried blow.
+const PARRY_STAGGER: f32 = 0.9;
+/// Poise a parried blow costs a sub-boss or a boss.
+const PARRY_POISE: f32 = 60.0;
+/// How much harder blows land on a staggered enemy.
+const STAGGERED_DAMAGE: f32 = 1.3;
+/// Seconds without being hit before poise starts coming back.
+const POISE_DELAY: f32 = 1.5;
+/// The share of its full poise an enemy regains each second once it does.
+const POISE_REGEN: f32 = 0.4;
+/// Elites keep their feet this much better than their ordinary kind.
+const ELITE_POISE: f32 = 1.8;
+/// The share of a blow's knockback that moves an enemy whose poise holds.
+const STEADY_KNOCKBACK: f32 = 0.35;
+/// Seconds a blow's knockback takes to carry an enemy back.
+const KNOCK_TIME: f32 = 0.15;
 /// Collision radius of an arrow or a bolt, in tiles.
 pub const SHOT_RADIUS: f32 = 0.08;
 /// How far in front of the player a shot starts.
@@ -66,11 +90,17 @@ pub struct EnemyStats {
     pub recover: f32,
     /// How far away it notices a player it can see.
     pub notice: f32,
+    /// Half the width of its blow, in radians either side of the way it
+    /// faces once its facing has locked.
+    pub half_arc: f32,
+    /// How much impact it takes to break its footing (see [`Blow`]).
+    pub poise: f32,
 }
 
 impl EnemyKind {
     /// Stats on the first floor, before depth and elite scaling.
     pub fn base(self) -> EnemyStats {
+        let degrees = |d: f32| d * std::f32::consts::PI / 180.0;
         match self {
             EnemyKind::Skeleton => EnemyStats {
                 max_health: 30.0,
@@ -81,6 +111,8 @@ impl EnemyKind {
                 windup: 0.45,
                 recover: 0.8,
                 notice: 7.0,
+                half_arc: degrees(55.0),
+                poise: 20.0,
             },
             EnemyKind::Ghoul => EnemyStats {
                 max_health: 22.0,
@@ -91,6 +123,8 @@ impl EnemyKind {
                 windup: 0.3,
                 recover: 0.6,
                 notice: 8.0,
+                half_arc: degrees(45.0),
+                poise: 12.0,
             },
             EnemyKind::Brute => EnemyStats {
                 max_health: 260.0,
@@ -101,6 +135,8 @@ impl EnemyKind {
                 windup: 0.8,
                 recover: 1.2,
                 notice: 9.0,
+                half_arc: degrees(75.0),
+                poise: 90.0,
             },
             EnemyKind::Lord => EnemyStats {
                 max_health: 600.0,
@@ -111,6 +147,8 @@ impl EnemyKind {
                 windup: 0.7,
                 recover: 0.9,
                 notice: 12.0,
+                half_arc: degrees(80.0),
+                poise: 140.0,
             },
         }
     }
@@ -121,8 +159,8 @@ impl EnemyKind {
     }
 }
 
-/// An enemy's stats at `depth` (1 is the first floor). Elites are tougher
-/// and hit harder.
+/// An enemy's stats at `depth` (1 is the first floor). Elites are tougher,
+/// hit harder and keep their feet better. Poise does not grow with depth.
 pub fn enemy_stats(kind: EnemyKind, elite: bool, depth: u32) -> EnemyStats {
     let mut s = kind.base();
     let deeper = 1.0 + DEPTH_SCALING * depth.saturating_sub(1) as f32;
@@ -132,6 +170,7 @@ pub fn enemy_stats(kind: EnemyKind, elite: bool, depth: u32) -> EnemyStats {
         s.max_health *= 2.2;
         s.damage *= 1.4;
         s.radius *= 1.1;
+        s.poise *= ELITE_POISE;
     }
     s
 }
@@ -152,6 +191,10 @@ pub enum Mind {
     WindingUp { t: f32 },
     /// Catching its breath after a blow.
     Recovering { t: f32 },
+    /// Its poise broken or its blow parried: reeling, open to harder blows,
+    /// until `t` reaches `length`. Then its poise is whole again and it
+    /// goes back to the chase.
+    Staggered { t: f32, length: f32 },
     /// Slain; removed when `t` reaches [`DEATH_TIME`].
     Dying { t: f32 },
 }
@@ -173,6 +216,16 @@ pub struct Enemy {
     /// Fixed when the floor is populated: what it drops is rolled from this,
     /// so the loot does not depend on the order enemies fall in.
     pub loot_seed: u64,
+    /// What is left of its footing. A blow's impact wears it down; at 0 it
+    /// staggers (see [`Mind::Staggered`]).
+    pub poise: f32,
+    /// Seconds since it was last hit. Poise starts coming back once this
+    /// passes [`POISE_DELAY`].
+    pub since_hit: f32,
+    /// How far knockback still has to carry it, in tiles.
+    pub knock: Vec2,
+    /// Seconds left to carry it there, easing out.
+    pub knock_left: f32,
 }
 
 impl Enemy {
@@ -189,7 +242,58 @@ impl Enemy {
             mind: Mind::Idle,
             hurt: 0.0,
             loot_seed: 0,
+            poise: stats.poise,
+            since_hit: 0.0,
+            knock: Vec2::ZERO,
+            knock_left: 0.0,
         }
+    }
+
+    /// The way it faces, as a unit vector on the ground.
+    pub fn facing(&self) -> Vec2 {
+        Vec2::new(self.yaw.sin(), -self.yaw.cos())
+    }
+
+    /// Whether its facing is locked for the blow it is winding up: past
+    /// [`TRACKING`] of the windup it no longer turns to follow the player.
+    pub fn committed(&self) -> bool {
+        self.windup_progress().is_some_and(|p| p >= TRACKING)
+    }
+
+    /// Whether it is reeling (see [`Mind::Staggered`]).
+    pub fn is_staggered(&self) -> bool {
+        matches!(self.mind, Mind::Staggered { .. })
+    }
+
+    /// Seconds it reels when its poise breaks, by tier.
+    pub fn stagger_time(&self) -> f32 {
+        if self.kind.is_boss_tier() {
+            BOSS_STAGGER
+        } else if self.elite {
+            ELITE_STAGGER
+        } else {
+            STAGGER
+        }
+    }
+
+    /// Whatever it was doing stops and it reels for `length` seconds.
+    fn stagger(&mut self, length: f32, events: &mut Vec<Event>) {
+        self.poise = 0.0;
+        self.mind = Mind::Staggered { t: 0.0, length };
+        events.push(Event::EnemyStaggered {
+            kind: self.kind,
+            pos: self.pos,
+        });
+    }
+
+    /// Starts knockback of `push` tiles, added to whatever is still carrying
+    /// it. A sub-boss or boss is never moved.
+    fn shove(&mut self, push: Vec2) {
+        if self.kind.is_boss_tier() || !push.is_finite() || push == Vec2::ZERO {
+            return;
+        }
+        self.knock += push;
+        self.knock_left = KNOCK_TIME;
     }
 
     /// Still fighting (a dying body is not).
@@ -211,9 +315,24 @@ impl Enemy {
         }
     }
 
-    /// Its blow was parried (see [`Outcome::Parried`]). A stand-in: nothing
-    /// happens to it yet.
-    fn parried(&mut self) {}
+    /// Its blow was parried (see [`Outcome::Parried`]). An ordinary enemy or
+    /// an elite is thrown off balance outright, for [`PARRY_STAGGER`]; a
+    /// sub-boss or boss loses [`PARRY_POISE`] and staggers only if that
+    /// breaks it.
+    fn parried(&mut self, events: &mut Vec<Event>) {
+        if !self.is_alive() || self.is_staggered() {
+            return;
+        }
+        self.since_hit = 0.0;
+        if self.kind.is_boss_tier() {
+            self.poise -= PARRY_POISE;
+            if self.poise <= 0.0 {
+                self.stagger(self.stagger_time(), events);
+            }
+        } else {
+            self.stagger(PARRY_STAGGER, events);
+        }
+    }
 }
 
 /// A chest standing on the floor. Solid, open or shut.
@@ -559,6 +678,21 @@ pub enum Event {
         kind: EnemyKind,
         pos: Vec2,
     },
+    /// An enemy's blow came down at the end of its windup. `reached` says
+    /// whether the player was in its reach, arc and sight; if so, the
+    /// player's own events that follow say how it turned out.
+    EnemyBlow {
+        kind: EnemyKind,
+        pos: Vec2,
+        reached: bool,
+    },
+    /// An enemy at `pos` was thrown off balance: its poise broke or its blow
+    /// was parried. When a blow broke it, this comes just before that blow's
+    /// [`Event::Struck`].
+    EnemyStaggered {
+        kind: EnemyKind,
+        pos: Vec2,
+    },
     /// An enemy was slain at `pos`. Its loot is rolled from `loot_seed`.
     EnemyDied {
         kind: EnemyKind,
@@ -694,8 +828,8 @@ pub struct Blow {
     pub dir: Vec2,
     /// Tiles it pushes an ordinary enemy back.
     pub knockback: f32,
-    /// How hard it lands against the enemy's footing. A stand-in: nothing
-    /// reads it yet.
+    /// How hard it lands against the enemy's footing: it comes off the
+    /// enemy's poise, and a blow that empties it staggers the enemy.
     pub impact: f32,
 }
 
@@ -715,20 +849,38 @@ pub enum Outcome {
 }
 
 /// Lands `blow` on `enemy`. A blow wakes an idle enemy and kills one out of
-/// health. An ordinary enemy is knocked back and out of its own blow; an
-/// elite is knocked back but follows through; a sub-boss or boss does not
-/// budge at all.
-fn strike(grid: &impl TileGrid, enemy: &mut Enemy, blow: Blow, events: &mut Vec<Event>) {
-    let push = blow.dir * blow.knockback;
-    enemy.health -= blow.damage;
+/// health. Its impact comes off the enemy's poise. While the poise holds,
+/// the blow does not interrupt it: it keeps chasing or follows its own blow
+/// through, and is knocked back only [`STEADY_KNOCKBACK`] as far. A blow
+/// that empties it staggers the enemy (see [`Mind::Staggered`]) and knocks
+/// it back in full, and blows that land on a staggered enemy deal
+/// [`STAGGERED_DAMAGE`] times as much. Knockback carries the enemy back over
+/// the next few ticks (see [`KNOCK_TIME`]); a sub-boss or boss is never
+/// moved. The killing blow shoves the body back in full.
+///
+/// A stagger it causes is announced just before its [`Event::Struck`], so
+/// the struck event still comes straight before the hit that dealt it.
+/// `_grid` is unused: walls are met as the knockback carries the enemy.
+fn strike(_grid: &impl TileGrid, enemy: &mut Enemy, blow: Blow, events: &mut Vec<Event>) {
+    let reeling = enemy.is_staggered();
+    let damage = if reeling {
+        blow.damage * STAGGERED_DAMAGE
+    } else {
+        blow.damage
+    };
+    enemy.health -= damage;
     enemy.hurt = HURT_TIME;
-    events.push(Event::Struck {
+    enemy.since_hit = 0.0;
+    let push = blow.dir * blow.knockback;
+    let struck = Event::Struck {
         kind: enemy.kind,
         pos: enemy.pos,
-    });
+    };
     if enemy.health <= 0.0 {
         enemy.health = 0.0;
         enemy.mind = Mind::Dying { t: 0.0 };
+        enemy.shove(push);
+        events.push(struck);
         events.push(Event::EnemyDied {
             kind: enemy.kind,
             elite: enemy.elite,
@@ -740,14 +892,20 @@ fn strike(grid: &impl TileGrid, enemy: &mut Enemy, blow: Blow, events: &mut Vec<
     if enemy.mind == Mind::Idle {
         enemy.mind = Mind::Chasing;
     }
-    if !enemy.kind.is_boss_tier() {
-        enemy.pos = collision::move_circle(grid, enemy.pos, push, enemy.stats.radius);
-        if !enemy.elite && matches!(enemy.mind, Mind::WindingUp { .. }) {
-            enemy.mind = Mind::Recovering {
-                t: (enemy.stats.recover - STAGGER).max(0.0),
-            };
+    let mut broken = reeling;
+    if !reeling {
+        enemy.poise -= blow.impact.max(0.0);
+        if enemy.poise <= 0.0 {
+            enemy.stagger(enemy.stagger_time(), events);
+            broken = true;
         }
     }
+    events.push(struck);
+    enemy.shove(if broken {
+        push
+    } else {
+        push * STEADY_KNOCKBACK
+    });
 }
 
 /// Everything that fights on one floor, and the player's own fighting state.
@@ -1156,6 +1314,46 @@ impl Combat {
         }
     }
 
+    /// Carries every enemy that has been knocked back a little further: the
+    /// rest of its knockback eases out over what is left of [`KNOCK_TIME`].
+    /// It slides along walls and stops dead against another enemy's body.
+    fn tick_knockback(&mut self, grid: &impl TileGrid, dt: f32) {
+        for i in 0..self.enemies.len() {
+            let e = &self.enemies[i];
+            if e.knock_left <= 0.0 {
+                continue;
+            }
+            // Slowing evenly to a stop: the share of the way still to go
+            // falls with the square of the time still to go.
+            let left = (e.knock_left - dt).max(0.0);
+            let still = (left / e.knock_left).powi(2);
+            let step = e.knock * (1.0 - still);
+            let from = e.pos;
+            let to = collision::move_circle(grid, from, step, e.stats.radius);
+            // A living body is not driven into another; a falling one is.
+            let blocked = e.is_alive()
+                && self.enemies.iter().enumerate().any(|(j, other)| {
+                    if j == i || !other.is_alive() {
+                        return false;
+                    }
+                    let min = e.stats.radius + other.stats.radius;
+                    let d = to.distance(other.pos);
+                    d < min && d < from.distance(other.pos)
+                });
+            let e = &mut self.enemies[i];
+            if blocked || left <= 0.0 {
+                e.knock = Vec2::ZERO;
+                e.knock_left = 0.0;
+            } else {
+                e.knock *= still;
+                e.knock_left = left;
+            }
+            if !blocked {
+                e.pos = to;
+            }
+        }
+    }
+
     fn tick_enemies(
         &mut self,
         grid: &impl TileGrid,
@@ -1164,12 +1362,21 @@ impl Combat {
         dt: f32,
         events: &mut Vec<Event>,
     ) {
+        self.tick_knockback(grid, dt);
         let flow = &self.flow;
         let fighter = &mut self.fighter;
         for e in &mut self.enemies {
             let offset = player_pos - e.pos;
             let dist = offset.length();
             let touching = e.stats.radius + player::RADIUS;
+            if e.is_alive() {
+                // Footing comes back once it has been left alone a while.
+                e.since_hit += dt;
+                if e.since_hit >= POISE_DELAY && !e.is_staggered() {
+                    let max = e.stats.poise;
+                    e.poise = (e.poise + POISE_REGEN * max * dt).min(max);
+                }
+            }
             match e.mind {
                 Mind::Dying { .. } => {}
                 Mind::Idle => {
@@ -1191,6 +1398,10 @@ impl Combat {
                             kind: e.kind,
                             pos: e.pos,
                         });
+                        continue;
+                    }
+                    if e.knock_left > 0.0 {
+                        // Being carried back: no walking forward against it.
                         continue;
                     }
                     let step = e.stats.speed * dt;
@@ -1217,22 +1428,35 @@ impl Combat {
                     }
                 }
                 Mind::WindingUp { t } => {
-                    e.face(offset);
+                    // It tracks the player early on; then its facing locks
+                    // and the blow goes where it points.
+                    if !e.committed() {
+                        e.face(offset);
+                    }
                     let t = t + dt;
                     if t < e.stats.windup {
                         e.mind = Mind::WindingUp { t };
                         continue;
                     }
-                    let lands = dist <= touching + e.stats.reach + LUNGE
-                        && line_of_sight(grid, e.pos, player_pos);
-                    if lands && !fighter.is_dead() {
+                    e.mind = Mind::Recovering { t: 0.0 };
+                    let toward = offset.try_normalize();
+                    let in_arc = toward.is_none_or(|d| e.facing().dot(d) >= e.stats.half_arc.cos());
+                    let reached = dist <= touching + e.stats.reach + LUNGE
+                        && in_arc
+                        && line_of_sight(grid, e.pos, player_pos)
+                        && !fighter.is_dead();
+                    events.push(Event::EnemyBlow {
+                        kind: e.kind,
+                        pos: e.pos,
+                        reached,
+                    });
+                    if reached {
                         let from = (-offset).try_normalize().unwrap_or(Vec2::NEG_Y);
                         let outcome = fighter.receive(e.stats.damage, from, player_forward, events);
                         if outcome == Outcome::Parried {
-                            e.parried();
+                            e.parried(events);
                         }
                     }
-                    e.mind = Mind::Recovering { t: 0.0 };
                 }
                 Mind::Recovering { t } => {
                     let t = t + dt;
@@ -1240,6 +1464,15 @@ impl Combat {
                         Mind::Chasing
                     } else {
                         Mind::Recovering { t }
+                    };
+                }
+                Mind::Staggered { t, length } => {
+                    let t = t + dt;
+                    e.mind = if t >= length {
+                        e.poise = e.stats.poise;
+                        Mind::Chasing
+                    } else {
+                        Mind::Staggered { t, length }
                     };
                 }
             }
@@ -1551,31 +1784,6 @@ mod tests {
     }
 
     #[test]
-    fn a_hit_staggers_an_ordinary_enemy_but_not_an_elite_or_a_boss() {
-        let g = open_room();
-        let stagger = |kind: EnemyKind, elite: bool| {
-            let mut c = Combat::new();
-            let mut e = Enemy::new(kind, elite, 1, Vec2::new(5.5, 2.6));
-            e.mind = Mind::WindingUp { t: 0.0 };
-            // Tough enough to survive the blow whatever it is.
-            e.health = 1000.0;
-            c.enemies.push(e);
-            let mut player = Vec2::new(5.5, 3.4);
-            run(&mut c, &g, &mut player, NORTH, true, SWORD.windup + 0.06);
-            (c.enemies[0].mind, c.enemies[0].pos)
-        };
-        let (mind, pos) = stagger(EnemyKind::Skeleton, false);
-        assert!(matches!(mind, Mind::Recovering { .. }), "{mind:?}");
-        assert!(pos.y < 2.6, "not knocked back");
-        let (mind, pos) = stagger(EnemyKind::Skeleton, true);
-        assert!(matches!(mind, Mind::WindingUp { .. }), "{mind:?}");
-        assert!(pos.y < 2.6);
-        let (mind, pos) = stagger(EnemyKind::Brute, false);
-        assert!(matches!(mind, Mind::WindingUp { .. }), "{mind:?}");
-        assert_eq!(pos, Vec2::new(5.5, 2.6));
-    }
-
-    #[test]
     fn notices_windups_and_blows_are_announced_where_they_happen() {
         let g = open_room();
         let at = Vec2::new(5.5, 2.6);
@@ -1837,6 +2045,482 @@ mod tests {
         // A zero facing still swings, straight north.
         c.tick(&g, &mut player, Vec2::ZERO, true, DT, &mut events);
         assert!(events.contains(&Event::SwingStarted));
+    }
+
+    // ----- poise, stagger and the enemies' blows -----------------------------
+
+    /// A blow driving north with `impact` and no damage.
+    fn blow(impact: f32) -> Blow {
+        Blow {
+            damage: 0.0,
+            dir: NORTH,
+            knockback: 0.3,
+            impact,
+        }
+    }
+
+    /// An enemy of `kind` that stands still: it is only a target.
+    fn target(kind: EnemyKind, elite: bool, pos: Vec2) -> Combat {
+        let mut c = Combat::new();
+        let mut e = Enemy::new(kind, elite, 1, pos);
+        e.mind = Mind::Recovering { t: -1000.0 };
+        e.health = 1000.0;
+        c.enemies.push(e);
+        c
+    }
+
+    fn hit(c: &mut Combat, grid: &AsciiGrid, b: Blow) -> Vec<Event> {
+        let mut events = Vec::new();
+        strike(grid, &mut c.enemies[0], b, &mut events);
+        events
+    }
+
+    const FAR: Vec2 = Vec2::new(10.5, 5.5);
+
+    #[test]
+    fn every_kind_has_poise_and_elites_have_more() {
+        let expected = [
+            (EnemyKind::Skeleton, 20.0, 55.0),
+            (EnemyKind::Ghoul, 12.0, 45.0),
+            (EnemyKind::Brute, 90.0, 75.0),
+            (EnemyKind::Lord, 140.0, 80.0),
+        ];
+        for (kind, poise, arc) in expected {
+            let base = kind.base();
+            assert_eq!(base.poise, poise, "{kind:?}");
+            assert!((base.half_arc.to_degrees() - arc).abs() < 1e-3, "{kind:?}");
+            assert_eq!(enemy_stats(kind, true, 1).poise, poise * 1.8);
+            // Depth makes it hit harder, not stand firmer.
+            assert_eq!(enemy_stats(kind, false, 9).poise, poise);
+            assert_eq!(enemy_stats(kind, true, 9).poise, poise * 1.8);
+            let e = Enemy::new(kind, false, 3, Vec2::ZERO);
+            assert_eq!(e.poise, poise);
+            assert_eq!((e.knock, e.knock_left), (Vec2::ZERO, 0.0));
+        }
+    }
+
+    #[test]
+    fn a_hit_that_leaves_poise_does_not_stop_a_blow() {
+        let g = open_room();
+        let mut c = with_enemy(EnemyKind::Skeleton, Vec2::new(5.5, 2.6));
+        c.enemies[0].health = 1000.0;
+        c.enemies[0].mind = Mind::WindingUp { t: 0.0 };
+        let mut player = Vec2::new(5.5, 3.4);
+        run(&mut c, &g, &mut player, NORTH, false, 0.1);
+        // A sword's worth of impact against a skeleton's 20.
+        let events = hit(&mut c, &g, blow(10.0));
+        assert_eq!(c.enemies[0].poise, 10.0);
+        assert!(matches!(c.enemies[0].mind, Mind::WindingUp { .. }));
+        assert!(
+            !events
+                .iter()
+                .any(|e| matches!(e, Event::EnemyStaggered { .. }))
+        );
+        assert_eq!(c.enemies[0].hurt, HURT_TIME, "it still flinches");
+        let events = run(&mut c, &g, &mut player, NORTH, false, 0.4);
+        assert_eq!(count(&events, |e| matches!(e, Event::PlayerHit { .. })), 1);
+        assert!(matches!(c.enemies[0].mind, Mind::Recovering { .. }));
+
+        // A chasing one keeps coming.
+        let mut c = with_enemy(EnemyKind::Skeleton, Vec2::new(2.5, 2.5));
+        c.enemies[0].mind = Mind::Chasing;
+        hit(&mut c, &g, blow(5.0));
+        assert_eq!(c.enemies[0].mind, Mind::Chasing);
+    }
+
+    #[test]
+    fn breaking_poise_staggers_for_as_long_as_the_tier_says() {
+        let g = open_room();
+        for (kind, elite, length) in [
+            (EnemyKind::Skeleton, false, 0.5),
+            (EnemyKind::Ghoul, false, 0.5),
+            (EnemyKind::Skeleton, true, 0.4),
+            (EnemyKind::Ghoul, true, 0.4),
+            (EnemyKind::Brute, false, 0.8),
+            (EnemyKind::Lord, false, 0.8),
+        ] {
+            let at = Vec2::new(5.5, 3.0);
+            let mut c = target(kind, elite, at);
+            c.enemies[0].mind = Mind::WindingUp { t: 0.1 };
+            let poise = c.enemies[0].stats.poise;
+            // Short of breaking it, then over the edge.
+            hit(&mut c, &g, blow(poise - 1.0));
+            assert!(matches!(c.enemies[0].mind, Mind::WindingUp { .. }));
+            let events = hit(&mut c, &g, blow(1.0));
+            assert_eq!(
+                c.enemies[0].mind,
+                Mind::Staggered { t: 0.0, length },
+                "{kind:?} elite {elite}"
+            );
+            assert_eq!(c.enemies[0].poise, 0.0);
+            // Announced where it stands, just before the blow that did it.
+            assert!(matches!(
+                events[..],
+                [
+                    Event::EnemyStaggered { kind: k, pos },
+                    Event::Struck { .. }
+                ] if k == kind && pos == at
+            ));
+
+            let mut player = FAR;
+            let events = run(&mut c, &g, &mut player, NORTH, false, length - 0.05);
+            assert!(c.enemies[0].is_staggered(), "{kind:?} recovered early");
+            assert!(!events.iter().any(|e| matches!(e, Event::EnemyBlow { .. })));
+            run(&mut c, &g, &mut player, NORTH, false, 0.1);
+            assert_eq!(c.enemies[0].mind, Mind::Chasing, "{kind:?}");
+            assert_eq!(c.enemies[0].poise, poise, "{kind:?} poise not restored");
+        }
+    }
+
+    #[test]
+    fn a_staggered_enemy_takes_harder_blows_and_is_not_staggered_again() {
+        let g = open_room();
+        let mut c = target(EnemyKind::Skeleton, false, Vec2::new(5.5, 3.0));
+        let hard = |damage| Blow {
+            damage,
+            ..blow(25.0)
+        };
+        // The blow that breaks it lands at its plain weight...
+        hit(&mut c, &g, hard(10.0));
+        assert_eq!(c.enemies[0].health, 990.0);
+        assert!(c.enemies[0].is_staggered());
+        // ...and the ones after it harder.
+        let mut player = FAR;
+        run(&mut c, &g, &mut player, NORTH, false, 0.2);
+        let events = hit(&mut c, &g, hard(10.0));
+        assert!((c.enemies[0].health - (990.0 - 13.0)).abs() < 1e-3);
+        // It reels on as it was: a stagger does not start over.
+        assert!(
+            !events
+                .iter()
+                .any(|e| matches!(e, Event::EnemyStaggered { .. }))
+        );
+        assert!(matches!(c.enemies[0].mind, Mind::Staggered { t, .. } if t > 0.15));
+        // Once it has found its feet, blows are plain again.
+        run(&mut c, &g, &mut player, NORTH, false, 0.4);
+        assert!(!c.enemies[0].is_staggered());
+        let before = c.enemies[0].health;
+        hit(
+            &mut c,
+            &g,
+            Blow {
+                damage: 10.0,
+                ..blow(0.0)
+            },
+        );
+        assert_eq!(c.enemies[0].health, before - 10.0);
+    }
+
+    #[test]
+    fn poise_comes_back_after_a_quiet_spell() {
+        let g = open_room();
+        let mut c = target(EnemyKind::Brute, false, Vec2::new(5.5, 3.0));
+        let mut player = FAR;
+        hit(&mut c, &g, blow(50.0));
+        assert_eq!(c.enemies[0].poise, 40.0);
+        // Nothing comes back during the delay.
+        run(&mut c, &g, &mut player, NORTH, false, POISE_DELAY - 0.1);
+        assert_eq!(c.enemies[0].poise, 40.0);
+        // Then 40% of 90 a second.
+        run(&mut c, &g, &mut player, NORTH, false, 0.6);
+        let p = c.enemies[0].poise;
+        assert!((p - (40.0 + 36.0 * 0.5)).abs() < 1.0, "{p}");
+        // A fresh hit resets the delay.
+        hit(&mut c, &g, blow(1.0));
+        let p = c.enemies[0].poise;
+        run(&mut c, &g, &mut player, NORTH, false, 1.0);
+        assert_eq!(c.enemies[0].poise, p);
+        // And it never passes full.
+        run(&mut c, &g, &mut player, NORTH, false, 5.0);
+        assert_eq!(c.enemies[0].poise, 90.0);
+    }
+
+    #[test]
+    fn knockback_is_cut_while_poise_holds_and_never_moves_a_boss() {
+        let g = open_room();
+        let at = Vec2::new(5.5, 3.5);
+        let pushed = |kind: EnemyKind, impact: f32| {
+            let mut c = target(kind, false, at);
+            hit(&mut c, &g, blow(impact));
+            let mut player = FAR;
+            run(&mut c, &g, &mut player, NORTH, false, 0.4);
+            at.y - c.enemies[0].pos.y
+        };
+        let steady = pushed(EnemyKind::Skeleton, 5.0);
+        assert!((steady - 0.3 * STEADY_KNOCKBACK).abs() < 1e-3, "{steady}");
+        let broken = pushed(EnemyKind::Skeleton, 20.0);
+        assert!((broken - 0.3).abs() < 1e-3, "{broken}");
+        for kind in [EnemyKind::Brute, EnemyKind::Lord] {
+            assert_eq!(pushed(kind, 5.0), 0.0);
+            assert_eq!(pushed(kind, 500.0), 0.0, "{kind:?} broken but moved");
+        }
+        // The killing blow throws the body back in full.
+        let mut c = target(EnemyKind::Ghoul, false, at);
+        c.enemies[0].health = 1.0;
+        hit(
+            &mut c,
+            &g,
+            Blow {
+                damage: 5.0,
+                ..blow(0.0)
+            },
+        );
+        let mut player = FAR;
+        run(&mut c, &g, &mut player, NORTH, false, 0.3);
+        assert!((at.y - c.enemies[0].pos.y - 0.3).abs() < 1e-3);
+    }
+
+    #[test]
+    fn knockback_carries_an_enemy_over_time_and_stops_at_walls() {
+        let g = open_room();
+        let at = Vec2::new(5.5, 3.5);
+        let mut c = target(EnemyKind::Skeleton, false, at);
+        let mut player = FAR;
+        hit(&mut c, &g, blow(100.0));
+        // Not moved by the blow itself...
+        assert_eq!(c.enemies[0].pos, at);
+        // ...but carried back over the next ticks, fastest at first.
+        run(&mut c, &g, &mut player, NORTH, false, DT);
+        let first = at.y - c.enemies[0].pos.y;
+        run(&mut c, &g, &mut player, NORTH, false, DT);
+        let second = at.y - c.enemies[0].pos.y - first;
+        assert!(
+            first > 0.0 && second > 0.0 && second < first,
+            "{first} {second}"
+        );
+        assert!(first + second < 0.3 * 0.6);
+        run(
+            &mut c,
+            &g,
+            &mut player,
+            NORTH,
+            false,
+            KNOCK_TIME - 2.0 * DT + 0.02,
+        );
+        assert!((at.y - c.enemies[0].pos.y - 0.3).abs() < 1e-3);
+        assert_eq!(c.enemies[0].knock_left, 0.0);
+
+        // Driven at a wall, it stops against it (run checks it is never inside).
+        let mut c = target(EnemyKind::Skeleton, false, Vec2::new(5.5, 1.6));
+        hit(
+            &mut c,
+            &g,
+            Blow {
+                knockback: 2.0,
+                ..blow(100.0)
+            },
+        );
+        run(&mut c, &g, &mut player, NORTH, false, 0.3);
+        let y = c.enemies[0].pos.y;
+        assert!(
+            y < 1.6 && y >= 1.0 + c.enemies[0].stats.radius - 0.01,
+            "{y}"
+        );
+
+        // Driven into another enemy, it stops at its body.
+        let mut c = target(EnemyKind::Skeleton, false, Vec2::new(5.5, 3.5));
+        let mut other = Enemy::new(EnemyKind::Skeleton, false, 1, Vec2::new(5.5, 2.6));
+        other.mind = Mind::Recovering { t: -1000.0 };
+        c.enemies.push(other);
+        hit(
+            &mut c,
+            &g,
+            Blow {
+                knockback: 1.0,
+                ..blow(100.0)
+            },
+        );
+        run(&mut c, &g, &mut player, NORTH, false, 0.3);
+        let (a, b) = (&c.enemies[0], &c.enemies[1]);
+        let gap = a.pos.distance(b.pos) - (a.stats.radius + b.stats.radius);
+        assert!(gap > -0.05, "driven into the other by {}", -gap);
+        assert!(b.pos.y > 2.0, "the other was shoved aside: {}", b.pos);
+
+        // While it is carried back it does not walk forward.
+        let mut c = with_enemy(EnemyKind::Ghoul, Vec2::new(5.5, 2.5));
+        c.enemies[0].mind = Mind::Chasing;
+        c.enemies[0].health = 1000.0;
+        // Pushed away from a player to the south.
+        hit(
+            &mut c,
+            &g,
+            Blow {
+                knockback: 0.4,
+                ..blow(100.0)
+            },
+        );
+        let mut player = Vec2::new(5.5, 4.5);
+        run(&mut c, &g, &mut player, NORTH, false, KNOCK_TIME);
+        assert!((c.enemies[0].pos.y - (2.5 - 0.4)).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_parry_staggers_the_ordinary_and_drains_the_great() {
+        let mut events = Vec::new();
+        for elite in [false, true] {
+            let mut e = Enemy::new(EnemyKind::Skeleton, elite, 1, Vec2::new(2.0, 2.0));
+            e.mind = Mind::Recovering { t: 0.0 };
+            e.parried(&mut events);
+            assert_eq!(
+                e.mind,
+                Mind::Staggered {
+                    t: 0.0,
+                    length: 0.9
+                }
+            );
+            assert_eq!(e.poise, 0.0);
+        }
+        assert_eq!(
+            count(&events, |e| matches!(
+                e,
+                Event::EnemyStaggered {
+                    kind: EnemyKind::Skeleton,
+                    ..
+                }
+            )),
+            2
+        );
+        for (kind, poise) in [(EnemyKind::Brute, 90.0), (EnemyKind::Lord, 140.0)] {
+            let mut events = Vec::new();
+            let mut e = Enemy::new(kind, false, 1, Vec2::new(2.0, 2.0));
+            e.mind = Mind::Recovering { t: 0.0 };
+            e.parried(&mut events);
+            assert_eq!(e.poise, poise - 60.0);
+            assert!(matches!(e.mind, Mind::Recovering { .. }));
+            assert!(events.is_empty());
+            // Parried again, it breaks: the brute's 30 and the lord's 80
+            // are both gone after a third.
+            e.parried(&mut events);
+            if !e.is_staggered() {
+                e.parried(&mut events);
+            }
+            assert_eq!(
+                e.mind,
+                Mind::Staggered {
+                    t: 0.0,
+                    length: 0.8
+                }
+            );
+            assert_eq!(
+                count(&events, |e| matches!(e, Event::EnemyStaggered { .. })),
+                1
+            );
+        }
+    }
+
+    #[test]
+    fn its_facing_locks_part_way_through_the_windup() {
+        let g = open_room();
+        let mut c = with_enemy(EnemyKind::Brute, Vec2::new(5.5, 2.5));
+        c.enemies[0].mind = Mind::Chasing;
+        let mut player = Vec2::new(5.5, 3.8);
+        let windup = EnemyKind::Brute.base().windup;
+        run(&mut c, &g, &mut player, NORTH, false, DT);
+        assert!(c.enemies[0].windup_progress().is_some());
+        let south = c.enemies[0].yaw;
+        // Early on it follows the player round.
+        run(&mut c, &g, &mut player, NORTH, false, windup * 0.3);
+        player = Vec2::new(6.5, 3.4);
+        run(&mut c, &g, &mut player, NORTH, false, DT);
+        let followed = c.enemies[0].yaw;
+        assert!((followed - south).abs() > 0.3, "{south} {followed}");
+        assert!(!c.enemies[0].committed());
+        // Past the lock it does not.
+        let p = c.enemies[0].windup_progress().unwrap();
+        run(
+            &mut c,
+            &g,
+            &mut player,
+            NORTH,
+            false,
+            windup * (TRACKING - p) + DT,
+        );
+        assert!(c.enemies[0].committed());
+        let locked = c.enemies[0].yaw;
+        player = Vec2::new(4.5, 3.4);
+        run(&mut c, &g, &mut player, NORTH, false, windup * 0.2);
+        assert_eq!(c.enemies[0].yaw, locked);
+        assert!(c.enemies[0].windup_progress().is_some());
+    }
+
+    #[test]
+    fn a_committed_blow_misses_a_player_outside_its_arc() {
+        let g = open_room();
+        let at = Vec2::new(5.5, 2.5);
+        // Committed and facing due south, its blow about to fall.
+        let swing_at = |player: Vec2| {
+            let mut c = with_enemy(EnemyKind::Skeleton, at);
+            let windup = c.enemies[0].stats.windup;
+            c.enemies[0].mind = Mind::WindingUp { t: windup - 0.05 };
+            c.enemies[0].face(Vec2::Y);
+            let mut p = player;
+            let events = run(&mut c, &g, &mut p, NORTH, false, 0.1);
+            let blows: Vec<bool> = events
+                .iter()
+                .filter_map(|e| match *e {
+                    Event::EnemyBlow {
+                        kind: EnemyKind::Skeleton,
+                        pos,
+                        reached,
+                    } if pos == at => Some(reached),
+                    _ => None,
+                })
+                .collect();
+            let hits = count(&events, |e| matches!(e, Event::PlayerHit { .. }));
+            // The blow is announced before what it did to the player.
+            if hits > 0 {
+                let blow = events
+                    .iter()
+                    .position(|e| matches!(e, Event::EnemyBlow { .. }));
+                let hit = events
+                    .iter()
+                    .position(|e| matches!(e, Event::PlayerHit { .. }));
+                assert!(blow < hit);
+            }
+            (blows, hits)
+        };
+        // Straight ahead, and off-centre within the arc: it lands.
+        assert_eq!(swing_at(Vec2::new(5.5, 3.4)), (vec![true], 1));
+        assert_eq!(swing_at(Vec2::new(5.9, 3.3)), (vec![true], 1));
+        // Stepped aside out of the arc, though still in reach: it misses.
+        assert_eq!(swing_at(Vec2::new(6.4, 2.7)), (vec![false], 0));
+        assert_eq!(swing_at(Vec2::new(4.6, 2.7)), (vec![false], 0));
+        // Behind it: it misses.
+        assert_eq!(swing_at(Vec2::new(5.5, 1.7)), (vec![false], 0));
+        // Ahead but out of reach: it misses.
+        assert_eq!(swing_at(Vec2::new(5.5, 4.5)), (vec![false], 0));
+    }
+
+    #[test]
+    fn holding_on_a_skeleton_does_not_lock_it_down() {
+        // Sword blows at the sword's pace, as fast as a held button gives.
+        let g = open_room();
+        let mut c = with_enemy(EnemyKind::Skeleton, Vec2::new(5.5, 2.6));
+        c.enemies[0].mind = Mind::Chasing;
+        c.enemies[0].health = 1.0e6;
+        c.fighter.health = 1.0e6;
+        let mut player = Vec2::new(5.5, 3.4);
+        let mut events = Vec::new();
+        let cycle = ((SWORD.windup + SWORD.recover) / DT).round() as u32;
+        for tick in 0..(8.0 / DT) as u32 {
+            if tick % cycle == 0 {
+                let b = Blow {
+                    damage: SWORD.damage,
+                    dir: NORTH,
+                    knockback: SWORD.knockback,
+                    impact: SWORD.impact,
+                };
+                strike(&g, &mut c.enemies[0], b, &mut events);
+            }
+            events.extend(run(&mut c, &g, &mut player, NORTH, false, DT));
+            // Follow it as it is knocked back, as a player would.
+            let e = &c.enemies[0];
+            player = e.pos + Vec2::new(0.0, e.stats.radius + player::RADIUS + 0.2);
+        }
+        let staggers = count(&events, |e| matches!(e, Event::EnemyStaggered { .. }));
+        let landed = count(&events, |e| matches!(e, Event::PlayerHit { .. }));
+        assert!(staggers >= 3, "{staggers} staggers");
+        assert!(landed >= 3, "only {landed} blows got in");
     }
 
     // ----- ranged and magic -------------------------------------------------

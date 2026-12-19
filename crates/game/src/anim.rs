@@ -2,7 +2,7 @@
 //! [`models::part`]): torso, head, and two-part arms and legs. A [`Pose`]
 //! is a handful of joint angles; this module chooses the pose for whatever
 //! an enemy is doing (standing, walking, drawing back for a blow, striking,
-//! flinching, dying) and turns it into one transform per part.
+//! flinching, reeling, dying) and turns it into one transform per part.
 //!
 //! Nothing here is stored between frames: a pose is a pure function of the
 //! enemy's state and the clock, so it can be tested without a window.
@@ -13,7 +13,7 @@ use engine::glam::{Mat4, Quat, Vec3};
 
 use crate::{
     actors::standing,
-    combat::{DEATH_TIME, Enemy, EnemyKind, HURT_TIME, Mind},
+    combat::{DEATH_TIME, Enemy, EnemyKind, HURT_TIME, Mind, TRACKING},
     models::{self, Joints, Model, part},
 };
 
@@ -32,6 +32,10 @@ const DRAW_BACK: f32 = 0.7;
 const FOLLOW_THROUGH: f32 = 0.12;
 /// Seconds to come back to a ready stance after the follow-through.
 const SETTLE: f32 = 0.4;
+/// Seconds a staggered enemy takes to be thrown into its reel.
+const REEL_IN: f32 = 0.08;
+/// Seconds at the end of a stagger spent finding its feet again.
+const REEL_OUT: f32 = 0.2;
 
 /// The model an enemy kind wears.
 pub fn model_of(kind: EnemyKind) -> Model {
@@ -293,6 +297,65 @@ fn carried_through(kind: EnemyKind) -> Pose {
     }
 }
 
+/// Thrown off balance: reeling back with its weight on a back foot, arms
+/// flung wide to catch itself, head hanging. Held for the whole stagger,
+/// unlike the brief [`flinch`] every hit causes.
+fn reeling(kind: EnemyKind) -> Pose {
+    let base = stand(kind);
+    match kind {
+        // Rocked back onto the right foot, skull lolling, arms splayed.
+        EnemyKind::Skeleton => Pose {
+            advance: -0.15,
+            pitch: 0.3,
+            roll: 0.08,
+            bow: 0.05,
+            twist: 0.25,
+            nod: 0.6,
+            look: -0.3,
+            arms: [limb(0.6, 1.2, 0.3), limb(0.3, 1.0, 0.6)],
+            legs: [limb(-0.4, 0.06, 0.3), limb(0.3, 0.06, 0.25)],
+            ..base
+        },
+        // Knocked up off its crouch, claws thrown out, head down.
+        EnemyKind::Ghoul => Pose {
+            // Its feet are behind its hips: tipping back would sink them.
+            lift: 0.045,
+            advance: -0.15,
+            pitch: 0.32,
+            roll: -0.1,
+            bow: 0.05,
+            nod: 0.55,
+            look: 0.3,
+            arms: [limb(0.9, 1.25, 0.3), limb(0.7, 1.35, 0.4)],
+            legs: [limb(0.2, 0.2, 0.7), limb(0.85, 0.2, 1.1)],
+            ..base
+        },
+        // The club flung up and out, the great body sagging back.
+        EnemyKind::Brute => Pose {
+            advance: -0.12,
+            pitch: 0.28,
+            roll: 0.1,
+            bow: 0.0,
+            twist: 0.3,
+            nod: 0.5,
+            arms: [limb(1.0, 1.3, 0.6), limb(0.4, 1.3, 0.4)],
+            legs: [limb(-0.35, 0.22, 0.35), limb(0.3, 0.22, 0.3)],
+            ..base
+        },
+        // Hurled back through the air, sword arm thrown wide, head bowed.
+        EnemyKind::Lord => Pose {
+            advance: -0.15,
+            pitch: 0.3,
+            roll: -0.12,
+            bow: 0.05,
+            twist: -0.3,
+            nod: 0.6,
+            arms: [limb(0.5, 1.3, 0.2), limb(0.6, 1.2, 0.5)],
+            ..base
+        },
+    }
+}
+
 /// How a kind walks: how far its thighs swing either way, how far a knee
 /// folds as its foot comes through, how far its arms swing, how far its
 /// shoulders turn and its body rocks, and how far it leans into the walk.
@@ -429,13 +492,28 @@ fn idle(kind: EnemyKind, clock: f32) -> Pose {
 }
 
 /// Winding up a blow, `p` of the way (0 to 1): draw back, then bring it
-/// down so that it arrives at 1.
+/// down so that it arrives at 1. Once its facing locks (at [`TRACKING`])
+/// it sets itself: leans in over a planted front foot and dips its head at
+/// the way the blow will go, so the player can see it has committed.
 fn winding_up(kind: EnemyKind, from: Pose, p: f32) -> Pose {
     let p = p.clamp(0.0, 1.0);
-    let back = from.mix(drawn_back(kind), smooth(p / DRAW_BACK));
+    let mut back = from.mix(drawn_back(kind), smooth(p / DRAW_BACK));
     // The blow starts slow and arrives fast.
     let down = ((p - DRAW_BACK) / (1.0 - DRAW_BACK)).clamp(0.0, 1.0);
+    // Setting itself; the landing pose takes over as the blow comes down.
+    let set = smooth((p - TRACKING) / (DRAW_BACK - TRACKING)) * (1.0 - down);
+    back = set_for(back, set);
     back.mix(landed(kind), down * down)
+}
+
+/// `pose` with the body set `k` of the way (0 to 1) behind a blow whose
+/// facing has locked: leaning in, head dipped at the target.
+fn set_for(mut pose: Pose, k: f32) -> Pose {
+    pose.advance += 0.07 * k;
+    pose.pitch -= 0.12 * k;
+    pose.bow += 0.12 * k;
+    pose.nod += 0.2 * k;
+    pose
 }
 
 /// Recovering, `t` seconds after the blow: carry through, then come back to
@@ -444,6 +522,26 @@ fn recovering(kind: EnemyKind, to: Pose, t: f32) -> Pose {
     let t = t.max(0.0);
     let through = landed(kind).mix(carried_through(kind), smooth(t / FOLLOW_THROUGH));
     through.mix(to, smooth((t - FOLLOW_THROUGH) / SETTLE))
+}
+
+/// Staggered, `t` seconds into a stagger of `length`: thrown into the reel,
+/// held there swaying, then finding its feet again as it ends, back at
+/// `to`.
+fn staggered(kind: EnemyKind, to: Pose, t: f32, length: f32) -> Pose {
+    let t = t.clamp(0.0, length.max(0.0));
+    let mut reel = reeling(kind);
+    // Teetering while it hangs off balance.
+    let teeter = (t * 11.0).sin() * 0.06;
+    reel.roll += teeter;
+    reel.pitch += 0.5 * teeter.abs();
+    let thrown = to.mix(reel, smooth(t / REEL_IN));
+    let out = REEL_OUT.min(length * 0.4);
+    let found = if out > 0.0 {
+        smooth((t - (length - out)) / out)
+    } else {
+        1.0
+    };
+    thrown.mix(to, found)
 }
 
 /// Dying, `p` of the way (0 to 1).
@@ -504,6 +602,7 @@ pub fn pose_of(enemy: &Enemy, time: f32, seed: usize) -> Pose {
             winding_up(kind, stand(kind), enemy.windup_progress().unwrap_or(0.0))
         }
         Mind::Recovering { t } => recovering(kind, stand(kind), t),
+        Mind::Staggered { t, length } => staggered(kind, stand(kind), t, length),
         Mind::Dying { t } => dying(kind, stand(kind), t / DEATH_TIME),
     };
     if enemy.hurt > 0.0 && enemy.is_alive() {
@@ -514,8 +613,8 @@ pub fn pose_of(enemy: &Enemy, time: f32, seed: usize) -> Pose {
 }
 
 /// The poses [`named`] knows.
-pub const POSE_NAMES: [&str; 9] = [
-    "stand", "walk", "stride", "windup", "strike", "through", "hurt", "dying", "dead",
+pub const POSE_NAMES: [&str; 10] = [
+    "stand", "walk", "stride", "windup", "strike", "through", "hurt", "stagger", "dying", "dead",
 ];
 
 /// One of a kind's poses by name (see [`POSE_NAMES`]), for looking at it
@@ -530,6 +629,7 @@ pub fn named(kind: EnemyKind, name: &str) -> Option<Pose> {
         "strike" => landed(kind),
         "through" => carried_through(kind),
         "hurt" => flinch(ready, 1.0),
+        "stagger" => reeling(kind),
         "dying" => dying(kind, ready, 0.5),
         "dead" => dying(kind, ready, 1.0),
         _ => return None,
@@ -739,6 +839,7 @@ mod tests {
                 drawn_back(kind),
                 landed(kind),
                 carried_through(kind),
+                reeling(kind),
             ] {
                 let parts = part_transforms(&j, &pose);
                 for (side, arm) in j.arms.into_iter().enumerate() {
@@ -797,7 +898,7 @@ mod tests {
                 continue;
             };
             let sole = legs[0][2].y.min(legs[1][2].y);
-            let mut poses = vec![stand(kind), drawn_back(kind), landed(kind)];
+            let mut poses = vec![stand(kind), drawn_back(kind), landed(kind), reeling(kind)];
             poses.extend((0..16).map(|i| walk(kind, i as f32 * TAU / 16.0)));
             for pose in poses {
                 let [right, left] = ankles(kind, &pose).unwrap();
@@ -857,12 +958,95 @@ mod tests {
             assert_eq!(winding_up(kind, from, 0.0), from);
             let end = winding_up(kind, from, 1.0);
             assert!((wrist(kind, &end) - hit).length() < 1e-4);
+            // At the top of the draw it has set itself behind the blow.
             let peak = wrist(kind, &winding_up(kind, from, DRAW_BACK));
-            assert!((peak - back).length() < 1e-4);
+            let set = wrist(kind, &set_for(drawn_back(kind), 1.0));
+            assert!((peak - set).length() < 1e-4);
+            assert!(set.y > ready.y + 0.1);
             // Recovery starts where the windup ended and comes back to rest.
             assert!((wrist(kind, &recovering(kind, from, 0.0)) - hit).length() < 1e-4);
             let rested = recovering(kind, from, FOLLOW_THROUGH + SETTLE);
             assert!((wrist(kind, &rested) - ready).length() < 1e-4);
+        }
+    }
+
+    #[test]
+    fn a_committed_blow_leans_in_the_way_it_will_go() {
+        for kind in KINDS {
+            let j = joints_of(kind);
+            let head = |pose: &Pose| part_transforms(&j, pose)[part::HEAD].transform_point3(j.neck);
+            let from = stand(kind);
+            // Before its facing locks it is only drawing back; once locked
+            // its head comes forward (-Z) over the blow.
+            let tracking = winding_up(kind, from, TRACKING);
+            let set = winding_up(kind, from, DRAW_BACK);
+            assert_eq!(
+                tracking,
+                from.mix(drawn_back(kind), smooth(TRACKING / DRAW_BACK))
+            );
+            assert!(
+                head(&set).z < head(&drawn_back(kind)).z - 0.05,
+                "{kind:?}: {} vs {}",
+                head(&set),
+                head(&drawn_back(kind))
+            );
+        }
+    }
+
+    #[test]
+    fn a_stagger_reels_back_arms_wide_head_down_and_holds() {
+        for kind in KINDS {
+            let j = joints_of(kind);
+            let parts = |pose: &Pose| part_transforms(&j, pose);
+            let head = |pose: &Pose| parts(pose)[part::HEAD].transform_point3(j.neck);
+            let spread = |pose: &Pose| {
+                let p = parts(pose);
+                let right = p[part::forearm(part::RIGHT)].transform_point3(j.arms[0][2]);
+                let left = p[part::forearm(part::LEFT)].transform_point3(j.arms[1][2]);
+                right.x - left.x
+            };
+            let ready = stand(kind);
+            let hurt = flinch(ready, 1.0);
+            let reel = reeling(kind);
+            assert_ne!(reel, ready, "{kind:?}");
+            assert_ne!(reel, hurt, "{kind:?}");
+            // Rocked back further than a flinch throws it (it faces -Z).
+            assert!(head(&reel).z > head(&ready).z + 0.08, "{kind:?}");
+            assert!(head(&reel).z > head(&hurt).z + 0.05, "{kind:?}");
+            // Arms flung wider than standing or flinching.
+            assert!(spread(&reel) > spread(&ready) + 0.15, "{kind:?}");
+            assert!(spread(&reel) > spread(&hurt) + 0.1, "{kind:?}");
+            // Its head hangs, where a flinch snaps it up.
+            assert!(reel.nod > 0.4 && hurt.nod < 0.0, "{kind:?}");
+
+            // Held from just after it is thrown until just before the end,
+            // starting and ending at the ready stance.
+            for length in [0.4, 0.5, 0.8, 0.9] {
+                assert_eq!(staggered(kind, ready, 0.0, length), ready);
+                let end = staggered(kind, ready, length, length);
+                assert!((head(&end) - head(&ready)).length() < 1e-4);
+                let out = REEL_OUT.min(length * 0.4);
+                let mut t = REEL_IN;
+                while t <= length - out {
+                    let pose = staggered(kind, ready, t, length);
+                    assert!(
+                        head(&pose).z > head(&ready).z + 0.06,
+                        "{kind:?} not reeling {t} into {length}"
+                    );
+                    assert!(spread(&pose) > spread(&ready) + 0.1);
+                    t += 0.02;
+                }
+            }
+
+            // And that is what a staggered enemy shows.
+            let e = enemy(
+                kind,
+                Mind::Staggered {
+                    t: 0.2,
+                    length: 0.5,
+                },
+            );
+            assert_eq!(pose_of(&e, 1.0, 0), staggered(kind, ready, 0.2, 0.5));
         }
     }
 
@@ -974,6 +1158,18 @@ mod tests {
                 Mind::WindingUp { t: 100.0 },
                 Mind::Recovering { t: -100.0 },
                 Mind::Recovering { t: 0.05 },
+                Mind::Staggered {
+                    t: 0.2,
+                    length: 0.5,
+                },
+                Mind::Staggered {
+                    t: 100.0,
+                    length: 0.8,
+                },
+                Mind::Staggered {
+                    t: 0.0,
+                    length: 0.0,
+                },
                 Mind::Dying { t: 0.3 },
                 Mind::Dying { t: 100.0 },
             ] {
