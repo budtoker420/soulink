@@ -1,8 +1,9 @@
 //! The heads-up display: slim health, stamina and mana bars in a dark worked-metal
 //! frame at the bottom left with the held weapon beside them, the belt's
 //! six potion wells at the bottom centre, the floor's depth in the top
-//! right, the arrival banner and prompts, and a matching bar for the enemy
-//! in the player's sights at the top centre (art direction 2.6).
+//! right, the arrival banner and prompts, the character's experience and
+//! level, and a matching bar for the enemy in the player's sights at the
+//! top centre (art direction 2.6).
 //!
 //! Everything is built from the UI layer's flat rectangles and bitmap text.
 //! The sizes are designed at 1280 x 720 and grow by a whole number on bigger
@@ -17,7 +18,7 @@ use engine::{
 use crate::{
     combat::{self, Enemy, EnemyKind, Fighter},
     grid::TileGrid,
-    growth::XpFeed,
+    growth::{LEVEL_UP_TIME, XpFeed},
     inventory_icons::{self as icons, Style},
     inventory_ui::{Rect, rarity_color},
     items::{BELT_SIZE, Character, Consumable, Inventory, Item, Place, Slot, WeaponKind},
@@ -88,6 +89,15 @@ pub const STAMINA: BarColors = BarColors {
     track: Color::rgb8(24, 20, 13),
 };
 
+/// Pale old bone, near the palette's ash: quiet, and apart from the blood,
+/// ochre and blue of the vitals above it.
+pub const EXPERIENCE: BarColors = BarColors {
+    fill: Color::rgb8(146, 140, 116),
+    lit: Color::rgb8(190, 182, 150),
+    shade: Color::rgb8(98, 94, 76),
+    track: Color::rgb8(22, 21, 18),
+};
+
 /// One bar in a frame: its height at the design size, how full it is (0 to
 /// 1) and its colours. `alarm` reddens its groove, e.g. after a cast fizzles.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -151,10 +161,15 @@ pub fn metal_frame(ui: &mut Ui, outer: Rect, k: f32) {
 
 /// A small round-ish bronze stud centred on (`cx`, `cy`).
 fn stud(ui: &mut Ui, cx: f32, cy: f32, k: f32) {
+    stud_faded(ui, cx, cy, k, 1.0);
+}
+
+/// [`stud`], faded by `alpha`.
+fn stud_faded(ui: &mut Ui, cx: f32, cy: f32, k: f32, alpha: f32) {
     let (x, y) = ((cx - k).round(), (cy - k).round());
-    ui.rect(x, y, 2.0 * k, 2.0 * k, STUD);
-    ui.rect(x, y, k, k, STUD_LIT);
-    ui.rect(x + k, y + 2.0 * k, k, k, IRON_SHADE);
+    ui.rect(x, y, 2.0 * k, 2.0 * k, STUD.with_alpha(alpha));
+    ui.rect(x, y, k, k, STUD_LIT.with_alpha(alpha));
+    ui.rect(x + k, y + 2.0 * k, k, k, IRON_SHADE.with_alpha(alpha));
 }
 
 /// A worked-iron border `t` wide just inside `r`, leaving the middle as it
@@ -241,6 +256,9 @@ pub(crate) fn label_w(text: &str, k: u32) -> f32 {
 const VITALS_BAR_W: f32 = 200.0;
 /// Heights of the health, stamina and mana bars, at the design size.
 const VITALS_BAR_H: [f32; 3] = [8.0, 4.0, 4.0];
+/// Height of the experience bar, the last and slimmest in the vitals'
+/// frame, at the design size.
+const XP_BAR_H: f32 = 2.0;
 
 /// Where the vitals go on a `w` x `h` screen.
 pub(crate) struct VitalsLayout {
@@ -250,6 +268,8 @@ pub(crate) struct VitalsLayout {
     bars: Rect,
     /// The top of the numbers above the bars.
     numbers_y: f32,
+    /// The experience bar's track, along the bottom of the bars' frame.
+    xp: Rect,
 }
 
 impl VitalsLayout {
@@ -258,8 +278,8 @@ impl VitalsLayout {
         let bottom = h as f32 - MARGIN * k;
         let size = 34.0 * k;
         let well = Rect::new(MARGIN * k, bottom - size, size, size);
-        let bars: f32 = VITALS_BAR_H.iter().sum();
-        let frame_h = (bars + BETWEEN * (VITALS_BAR_H.len() - 1) as f32 + 2.0 * BORDER) * k;
+        let bars: f32 = VITALS_BAR_H.iter().sum::<f32>() + XP_BAR_H;
+        let frame_h = (bars + BETWEEN * VITALS_BAR_H.len() as f32 + 2.0 * BORDER) * k;
         let bars = Rect::new(
             well.right() + 8.0 * k,
             bottom - frame_h - 4.0 * k,
@@ -267,17 +287,24 @@ impl VitalsLayout {
             frame_h,
         );
         let numbers_y = bars.y - (GLYPH_HEIGHT as f32 + 5.0) * k;
+        let xp = Rect::new(
+            bars.x + BORDER * k,
+            bars.bottom() - (BORDER + XP_BAR_H) * k,
+            VITALS_BAR_W * k,
+            XP_BAR_H * k,
+        );
         Self {
             well,
             bars,
             numbers_y,
+            xp,
         }
     }
 
-    /// Everything the vitals draw on: the well, the bars with their end
-    /// caps, and the numbers.
+    /// What the vitals draw on, piece by piece: the well, the bars with
+    /// their end caps, and the numbers.
     #[cfg(test)]
-    pub(crate) fn bounds(&self, k: f32) -> Rect {
+    pub(crate) fn parts(&self, k: f32) -> [Rect; 3] {
         let caps = Rect::new(
             self.bars.x - 2.0 * k,
             self.bars.y - 2.0 * k,
@@ -290,7 +317,15 @@ impl VitalsLayout {
             self.bars.w,
             GLYPH_HEIGHT as f32 * k,
         );
-        union(union(self.well, caps), numbers)
+        [self.well, caps, numbers]
+    }
+
+    /// Everything the vitals draw on: the well, the bars with their end
+    /// caps, and the numbers.
+    #[cfg(test)]
+    pub(crate) fn bounds(&self, k: f32) -> Rect {
+        let [well, caps, numbers] = self.parts(k);
+        union(union(well, caps), numbers)
     }
 }
 
@@ -326,6 +361,19 @@ pub fn vitals_bars(fighter: &Fighter, alarms: Alarms) -> [Bar; 3] {
             alarm: alarms.fizzle,
         },
     ]
+}
+
+/// Everything in the vitals' frame, top to bottom: health, stamina, mana,
+/// and the experience bar's empty track ([`draw_experience`] fills it).
+fn vitals_frame_bars(fighter: &Fighter, alarms: Alarms) -> [Bar; 4] {
+    let [health, stamina, mana] = vitals_bars(fighter, alarms);
+    let xp = Bar {
+        height: XP_BAR_H,
+        fill: 0.0,
+        colors: EXPERIENCE,
+        alarm: false,
+    };
+    [health, stamina, mana, xp]
 }
 
 /// Health, stamina and mana bottom left, with the main-hand weapon in a
@@ -375,7 +423,7 @@ pub fn draw_vitals(ui: &mut Ui, fighter: &Fighter, alarms: Alarms, weapon: Optio
     }
 
     // The bars, bottom-aligned with the well.
-    let bars = vitals_bars(fighter, alarms);
+    let bars = vitals_frame_bars(fighter, alarms);
     let (bx, by) = (layout.bars.x, layout.bars.y);
     let (outer, _) = framed_bars(ui, bx, by, VITALS_BAR_W, &bars, k);
 
@@ -389,9 +437,202 @@ pub fn draw_vitals(ui: &mut Ui, fighter: &Fighter, alarms: Alarms, weapon: Optio
     }
 }
 
-/// The character's experience on the HUD: how far the level has got, the
-/// experience just gained, and the moment of a new level (`feed`).
-pub fn draw_experience(_ui: &mut Ui, _character: &Character, _feed: &XpFeed) {}
+/// Seconds the experience just gained takes to fade out, at the end of its
+/// time on show.
+const GAIN_FADE: f32 = 0.8;
+/// Seconds the level-up moment takes to fade in, and to fade out at the end.
+const LEVEL_UP_IN: f32 = 0.25;
+const LEVEL_UP_OUT: f32 = 1.2;
+/// How far under the top of the arrival banner the level-up moment goes,
+/// at the design size: clear of the banner and the kind of floor under it.
+const LEVEL_UP_BELOW_BANNER: f32 = 60.0;
+
+/// Where the experience goes on a `w` x `h` screen: the bar along the
+/// bottom of the vitals' frame, the level over the weapon well, the points
+/// waiting and the experience just gained beside the frame (above the level
+/// instead when the belt leaves no room there), and the moment of a new
+/// level under where the arrival banner goes.
+pub(crate) struct ExperienceLayout {
+    /// The bar's track: the last one in the vitals' frame.
+    pub bar: Rect,
+    /// The top-left of the level.
+    level: (f32, f32),
+    /// Where the lines beside the frame start, and how far they may reach:
+    /// short of the belt by a little air.
+    side_x: f32,
+    side_end: f32,
+    /// The tops of the lines beside the frame: the points waiting, level
+    /// with the frame's top, and the experience just gained, level with its
+    /// bottom and so with the bar.
+    side_points_y: f32,
+    side_gain_y: f32,
+    /// The tops of the same lines when there is no room beside the frame:
+    /// stacked above the level.
+    above_points_y: f32,
+    above_gain_y: f32,
+    /// The top of the level-up moment's lettering.
+    pub moment_y: f32,
+    scale: u32,
+}
+
+impl ExperienceLayout {
+    pub(crate) fn new(w: u32, h: u32) -> Self {
+        let scale = scale_for(w, h);
+        let k = scale as f32;
+        let v = VitalsLayout::new(w, h);
+        let belt = BeltLayout::new(w, h);
+        // Past the frame's end cap, and short of the belt's.
+        let side_x = v.bars.right() + (2.0 + 8.0) * k;
+        let side_end = belt.frame.x - (2.0 + 8.0) * k;
+        let line = (GLYPH_HEIGHT as f32 + 4.0) * k;
+        Self {
+            bar: v.xp,
+            level: (v.well.x, v.numbers_y),
+            side_x,
+            side_end,
+            side_points_y: v.bars.y,
+            side_gain_y: v.bars.bottom() - GLYPH_HEIGHT as f32 * k,
+            above_points_y: v.numbers_y - line,
+            above_gain_y: v.numbers_y - 2.0 * line,
+            moment_y: (h as f32 * 0.2).round() + LEVEL_UP_BELOW_BANNER * k,
+            scale,
+        }
+    }
+
+    /// Where `text` goes at `y`, drawn small with `spacing` between letters:
+    /// beside the frame if it fits there, else at `above_y` over the level.
+    fn line(&self, text: &str, spacing: u32, side_y: f32, above_y: f32) -> Rect {
+        let (tw, th) = text_size_spaced(self.scale, spacing, text);
+        let (tw, th) = (tw as f32, th as f32);
+        if self.side_x + tw <= self.side_end {
+            Rect::new(self.side_x, side_y, tw, th)
+        } else {
+            Rect::new(self.level.0, above_y, tw, th)
+        }
+    }
+
+    /// Where the level, as [`level_text`] gives it, is drawn.
+    pub(crate) fn level_rect(&self, text: &str) -> Rect {
+        let (tw, th) = text_size_spaced(self.scale, self.scale, text);
+        Rect::new(self.level.0, self.level.1, tw as f32, th as f32)
+    }
+
+    /// Where the points waiting, as [`points_text`] gives them, are drawn.
+    pub(crate) fn points_rect(&self, text: &str) -> Rect {
+        let spacing = LABEL_SPACING * self.scale;
+        self.line(text, spacing, self.side_points_y, self.above_points_y)
+    }
+
+    /// Where the experience just gained, as [`gain_text`] gives it, is
+    /// drawn.
+    pub(crate) fn gain_rect(&self, text: &str) -> Rect {
+        self.line(text, self.scale, self.side_gain_y, self.above_gain_y)
+    }
+}
+
+/// How full the experience bar is: `xp` of `need`, 0 to 1, and empty when
+/// nothing is needed.
+pub(crate) fn xp_fill(xp: u64, need: u64) -> f32 {
+    if need == 0 {
+        0.0
+    } else {
+        (xp as f64 / need as f64).clamp(0.0, 1.0) as f32
+    }
+}
+
+/// The level as the HUD shows it, e.g. "LV 3".
+pub(crate) fn level_text(level: u32) -> String {
+    format!("LV {level}")
+}
+
+/// Experience just gained as the HUD shows it, e.g. "+12 XP".
+pub(crate) fn gain_text(gained: u64) -> String {
+    format!("+{gained} XP")
+}
+
+/// The standing reminder of points waiting to be spent, with the key that
+/// opens the character sheet, e.g. "I  SPEND 3 POINTS".
+pub(crate) fn points_text(points: u32) -> String {
+    let key = format!("{:?}", crate::inventory_ui::TOGGLE_KEY);
+    let key = key.strip_prefix("Key").unwrap_or(&key);
+    let s = if points == 1 { "" } else { "S" };
+    format!("{key}  SPEND {points} POINT{s}")
+}
+
+/// The level-up moment's lettering, e.g. "LEVEL 3".
+pub(crate) fn moment_text(level: u32) -> String {
+    format!("LEVEL {level}")
+}
+
+/// How visible the experience just gained is, 0 to 1: full while it is up,
+/// fading over its last [`GAIN_FADE`] seconds.
+pub(crate) fn gain_alpha(feed: &XpFeed) -> f32 {
+    if feed.gained == 0 || !(feed.gained_left > 0.0) {
+        return 0.0;
+    }
+    (feed.gained_left / GAIN_FADE).min(1.0)
+}
+
+/// How visible the level-up moment is with `left` seconds of it to go,
+/// 0 to 1: fading in, held, then fading out.
+pub(crate) fn level_up_alpha(left: f32) -> f32 {
+    if !(left > 0.0) {
+        return 0.0;
+    }
+    let since = LEVEL_UP_TIME - left.min(LEVEL_UP_TIME);
+    (since / LEVEL_UP_IN)
+        .min(left / LEVEL_UP_OUT)
+        .clamp(0.0, 1.0)
+}
+
+/// The character's experience on the HUD: the slim bar along the bottom of
+/// the vitals' frame (after [`draw_vitals`], which lays its track), the
+/// level over the weapon well, the points waiting to be spent, and from
+/// `feed` the experience just gained and the moment of a new level.
+pub fn draw_experience(ui: &mut Ui, character: &Character, feed: &XpFeed) {
+    let s = scale(ui);
+    let (w, h) = (ui.width(), ui.height());
+    let l = ExperienceLayout::new(w, h);
+
+    let bar = l.bar;
+    let need = character.xp_for_next_level();
+    let filled = (bar.w * xp_fill(character.xp, need)).round();
+    if filled > 0.0 {
+        ui.rect(bar.x, bar.y, filled, bar.h, EXPERIENCE.fill);
+    }
+
+    // Just gained: the newest stretch of the bar lit, and the amount by the
+    // bar's end.
+    let gain = gain_alpha(feed);
+    if gain > 0.0 {
+        let fresh = (bar.w * xp_fill(feed.gained, need)).round().min(filled);
+        if fresh > 0.0 {
+            let lit = EXPERIENCE.lit.with_alpha(gain);
+            ui.rect(bar.x + filled - fresh, bar.y, fresh, bar.h, lit);
+        }
+        let text = gain_text(feed.gained);
+        let r = l.gain_rect(&text);
+        ui.text_spaced(r.x, r.y, s, s, EXPERIENCE.lit.with_alpha(gain), &text);
+    }
+
+    let level = level_text(character.level);
+    let r = l.level_rect(&level);
+    ui.text_spaced(r.x, r.y, s, s, TEXT_DIM, &level);
+
+    if character.points > 0 {
+        let text = points_text(character.points);
+        let r = l.points_rect(&text);
+        ui.text_spaced(r.x, r.y, s, LABEL_SPACING * s, TEXT_ELITE, &text);
+    }
+
+    let moment = level_up_alpha(feed.level_up_left);
+    // In old brass, like the points it brings: a reward, not a place.
+    if moment > 0.0 {
+        let cx = (w as f32 / 2.0).round();
+        let text = moment_text(character.level);
+        ruled_title(ui, cx, l.moment_y, &text, TEXT_ELITE, moment);
+    }
+}
 
 /// `value / max`, 0 to 1, and 0 when there is no maximum.
 fn ratio(value: f32, max: f32) -> f32 {
@@ -549,23 +790,50 @@ pub fn draw_banner(ui: &mut Ui, label: &str, kind: Option<&str>, alpha: f32) {
     let (w, h) = (ui.width() as f32, ui.height() as f32);
     let cx = (w / 2.0).round();
     let y = (h * 0.2).round();
-    let text = label.to_uppercase();
-    let spacing = 5 * s;
-    ui.text_centered_spaced(cx, y, 2 * s, spacing, TEXT.with_alpha(alpha), &text);
-    // Hairline rules either side of the name.
-    let half = text_size_spaced(2 * s, spacing, &text).0 as f32 / 2.0;
-    let (gap, len) = (16.0 * k, 64.0 * k);
-    let ry = y + (GLYPH_HEIGHT as f32 - 1.0) * k;
-    let rule = RULE.with_alpha(alpha * 0.8);
-    ui.rect(cx - half - gap - len, ry, len, k, rule);
-    ui.rect(cx + half + gap, ry, len, k, rule);
-    stud(ui, cx - half - gap - len - 3.0 * k, ry + k / 2.0, k);
-    stud(ui, cx + half + gap + len + 3.0 * k, ry + k / 2.0, k);
+    ruled_title(ui, cx, y, &label.to_uppercase(), TEXT, alpha);
     if let Some(kind) = kind {
         let ky = y + 32.0 * k;
         let text = kind.to_uppercase();
         ui.text_centered_spaced(cx, ky, s, 3 * s, TEXT_BLOOD.with_alpha(alpha), &text);
     }
+}
+
+/// Letter size and spacing of the banner's lettering, in HUD scale units.
+const TITLE_SCALE: u32 = 2;
+const TITLE_SPACING: u32 = 5;
+/// The gap between a title and its rules, and the rules' length, at the
+/// design size.
+const TITLE_GAP: f32 = 16.0;
+const TITLE_RULE: f32 = 64.0;
+
+/// `text` in the banner's lettering, centred on `cx` with its top at `y`,
+/// with a hairline rule and a stud either side. `alpha` fades all of it.
+fn ruled_title(ui: &mut Ui, cx: f32, y: f32, text: &str, color: Color, alpha: f32) {
+    let s = scale(ui);
+    let k = s as f32;
+    let spacing = TITLE_SPACING * s;
+    let size = TITLE_SCALE * s;
+    ui.text_centered_spaced(cx, y, size, spacing, color.with_alpha(alpha), text);
+    let half = text_size_spaced(size, spacing, text).0 as f32 / 2.0;
+    let (gap, len) = (TITLE_GAP * k, TITLE_RULE * k);
+    let ry = y + (GLYPH_HEIGHT as f32 - 1.0) * k;
+    let rule = RULE.with_alpha(alpha * 0.8);
+    ui.rect(cx - half - gap - len, ry, len, k, rule);
+    ui.rect(cx + half + gap, ry, len, k, rule);
+    stud_faded(ui, cx - half - gap - len - 3.0 * k, ry + k / 2.0, k, alpha);
+    stud_faded(ui, cx + half + gap + len + 3.0 * k, ry + k / 2.0, k, alpha);
+}
+
+/// Everything [`ruled_title`] draws for `text` at `y` on a `w` x `h`
+/// screen: the lettering, and the rules and studs either side.
+#[cfg(test)]
+pub(crate) fn ruled_title_rect(w: u32, h: u32, y: f32, text: &str) -> Rect {
+    let s = scale_for(w, h);
+    let k = s as f32;
+    let cx = (w as f32 / 2.0).round();
+    let (tw, th) = text_size_spaced(TITLE_SCALE * s, TITLE_SPACING * s, text);
+    let reach = tw as f32 / 2.0 + (TITLE_GAP + TITLE_RULE + 3.0 + 1.0) * k;
+    Rect::new(cx - reach, y, 2.0 * reach, th as f32)
 }
 
 /// Where the floor label goes on a `w` x `h` screen: its text and the rule
@@ -755,14 +1023,18 @@ pub(crate) fn enemy_bar_bounds(w: u32, h: u32) -> Rect {
 /// rules and studs either side, and the kind of floor under it.
 #[cfg(test)]
 pub(crate) fn banner_bounds(w: u32, h: u32, label: &str) -> Rect {
-    let s = scale_for(w, h);
-    let k = s as f32;
-    let cx = (w as f32 / 2.0).round();
+    let k = scale_for(w, h) as f32;
     let y = (h as f32 * 0.2).round();
-    let half = text_size_spaced(2 * s, 5 * s, &label.to_uppercase()).0 as f32 / 2.0;
-    let reach = half + (16.0 + 64.0 + 3.0 + 1.0) * k;
+    let title = ruled_title_rect(w, h, y, &label.to_uppercase());
     let bottom = y + (32.0 + GLYPH_HEIGHT as f32) * k;
-    Rect::new(cx - reach, y, 2.0 * reach, bottom - y)
+    Rect::new(title.x, y, title.w, bottom - y)
+}
+
+/// Everything the level-up moment may draw on at `level`.
+#[cfg(test)]
+pub(crate) fn level_up_bounds(w: u32, h: u32, level: u32) -> Rect {
+    let y = ExperienceLayout::new(w, h).moment_y;
+    ruled_title_rect(w, h, y, &moment_text(level))
 }
 
 #[cfg(test)]
@@ -921,18 +1193,268 @@ mod tests {
     #[test]
     fn the_vitals_layout_matches_what_is_drawn() {
         // The bars' frame is where framed_bars puts it.
-        let layout = VitalsLayout::new(1280, 720);
-        let mut ui = Ui::new(1280, 720);
-        let bars = vitals_bars(&Fighter::default(), Alarms::default());
-        let (outer, _) = framed_bars(
-            &mut ui,
-            layout.bars.x,
-            layout.bars.y,
-            VITALS_BAR_W,
-            &bars,
-            1.0,
+        for (w, h) in HUD_SIZES {
+            let k = scale_for(w, h) as f32;
+            let layout = VitalsLayout::new(w, h);
+            let mut ui = Ui::new(w, h);
+            let bars = vitals_frame_bars(&Fighter::default(), Alarms::default());
+            let (outer, tracks) = framed_bars(
+                &mut ui,
+                layout.bars.x,
+                layout.bars.y,
+                VITALS_BAR_W,
+                &bars,
+                k,
+            );
+            assert_eq!(outer, layout.bars, "{w}x{h}");
+            // The experience bar is the last track, the slimmest, under mana.
+            assert_eq!(tracks.len(), 4);
+            assert_eq!(tracks[3], layout.xp, "{w}x{h}");
+            assert!(tracks[2].bottom() < layout.xp.y);
+            assert!(layout.xp.h < tracks[2].h);
+            assert_eq!(bars[3].colors, EXPERIENCE);
+            // Its bottom where it always was, a little above the well's.
+            assert_eq!(layout.bars.bottom() + 4.0 * k, layout.well.bottom());
+        }
+    }
+
+    /// A character at `level` with `xp` towards the next and `points` to
+    /// spend.
+    fn hero(level: u32, xp: u64, points: u32) -> Character {
+        let mut c = Character::new("Hero", crate::items::Class::Barbarian);
+        (c.level, c.xp, c.points) = (level, xp, points);
+        c
+    }
+
+    /// Every piece the experience may draw, at its widest: the level, the
+    /// points waiting, a big gain, and the level-up moment.
+    fn experience_pieces(w: u32, h: u32) -> [(&'static str, Rect); 4] {
+        let l = ExperienceLayout::new(w, h);
+        [
+            ("level", l.level_rect(&level_text(999))),
+            ("points", l.points_rect(&points_text(99))),
+            ("gain", l.gain_rect(&gain_text(99_999))),
+            ("level-up", level_up_bounds(w, h, 999)),
+        ]
+    }
+
+    #[test]
+    fn the_experience_clears_the_rest_of_the_hud() {
+        let long = "Taken: Greater Health Potion of the Deep Halls, and more";
+        let label = "Layer 12  Floor 5/5";
+        for (w, h) in [(1280, 720), (1920, 1080), (2560, 1440), (3840, 2160)] {
+            let k = scale_for(w, h) as f32;
+            let screen = Rect::new(0.0, 0.0, w as f32, h as f32);
+            let vitals = VitalsLayout::new(w, h);
+            let [well, caps, numbers] = vitals.parts(k);
+            let belt = BeltLayout::new(w, h);
+            let others = [
+                ("weapon well", well),
+                ("vitals' bars", caps),
+                ("vitals' numbers", numbers),
+                ("belt", belt.bounds(k)),
+                ("floor label", floor_label_rect(w, h, label)),
+                ("minimap", crate::map_ui::MinimapLayout::new(w, h).bounds()),
+                ("enemy bar", enemy_bar_bounds(w, h)),
+                ("banner", banner_bounds(w, h, long)),
+                ("prompt", prompt_rect(w, h, long)),
+                ("notice", notice_rect(w, h, long)),
+            ];
+            let pieces = experience_pieces(w, h);
+            for (name, r) in pieces {
+                assert!(screen.encloses(&r), "{w}x{h}: the {name} is off screen");
+                for (other, o) in others {
+                    assert!(
+                        !r.inset(-2.0 * k).overlaps(&o),
+                        "{w}x{h}: the {name} crowds the {other}: {r:?} {o:?}"
+                    );
+                }
+            }
+            for (i, (a, ra)) in pieces.iter().enumerate() {
+                for (b, rb) in &pieces[i + 1..] {
+                    assert!(!ra.overlaps(rb), "{w}x{h}: the {a} on the {b}");
+                }
+            }
+            // The points and the gain have room beside the vitals' frame
+            // and sit there, by the bar.
+            let l = ExperienceLayout::new(w, h);
+            for (name, r) in [&pieces[1], &pieces[2]] {
+                assert!(r.x > caps.right() && r.y >= caps.y, "{w}x{h}: {name}");
+            }
+            assert!(pieces[2].1.y > pieces[1].1.bottom());
+            let bar_mid = l.bar.center().y;
+            assert!(pieces[2].1.y <= bar_mid && bar_mid <= pieces[2].1.bottom());
+            // The bar lies in the vitals' frame; the moment stays clear of
+            // the middle of the screen, where the fight is.
+            assert!(vitals.bars.encloses(&l.bar));
+            let moment = pieces[3].1;
+            assert!(moment.bottom() < h as f32 * 0.4, "{w}x{h}: {moment:?}");
+            // An open full map never hides the bar, the level or the lines.
+            for floor in [(64, 64), (512, 512), (12, 12)] {
+                let panel = crate::map_ui::FullMapLayout::new(w, h, floor.0, floor.1).panel;
+                for (name, r) in &pieces[..3] {
+                    assert!(!r.overlaps(&panel), "{w}x{h}: the map hides the {name}");
+                }
+                assert!(!l.bar.overlaps(&panel));
+            }
+        }
+    }
+
+    #[test]
+    fn on_a_small_screen_the_lines_go_above_the_level() {
+        // 800 x 600 leaves no room between the vitals and the belt.
+        let (w, h) = (800, 600);
+        let k = scale_for(w, h) as f32;
+        let l = ExperienceLayout::new(w, h);
+        let screen = Rect::new(0.0, 0.0, w as f32, h as f32);
+        let vitals = VitalsLayout::new(w, h);
+        let belt = BeltLayout::new(w, h).bounds(k);
+        let [_, level, points, gain] = [
+            l.bar,
+            l.level_rect(&level_text(999)),
+            l.points_rect(&points_text(99)),
+            l.gain_rect(&gain_text(99_999)),
+        ];
+        assert!(points.bottom() <= level.y && gain.bottom() <= points.y);
+        for r in [level, points, gain] {
+            assert!(screen.encloses(&r) && !r.overlaps(&belt));
+            for part in vitals.parts(k) {
+                assert!(!r.overlaps(&part), "{r:?} {part:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_bar_fills_with_the_level_and_never_breaks() {
+        assert_eq!(xp_fill(0, 100), 0.0);
+        assert_eq!(xp_fill(50, 100), 0.5);
+        assert_eq!(xp_fill(99, 100), 0.99);
+        assert_eq!(xp_fill(250, 100), 1.0);
+        assert_eq!(xp_fill(10, 0), 0.0, "nothing needed: empty, no division");
+        assert_eq!(xp_fill(u64::MAX, 0), 0.0);
+        assert_eq!(xp_fill(u64::MAX, 1), 1.0);
+        assert_eq!(xp_fill(u64::MAX / 2, u64::MAX), 0.5);
+        // Drawn, an empty bar is nothing over the track; a full one fills
+        // the whole track and no more.
+        let fill_of = |c: &Character| {
+            let mut ui = Ui::new(1280, 720);
+            draw_experience(&mut ui, c, &XpFeed::default());
+            ui.quad_count()
+        };
+        let need = hero(3, 0, 0).xp_for_next_level();
+        assert_eq!(fill_of(&hero(3, need / 2, 0)), fill_of(&hero(3, 0, 0)) + 1);
+        assert_eq!(
+            fill_of(&hero(3, need * 9, 0)),
+            fill_of(&hero(3, need / 2, 0))
         );
-        assert_eq!(outer, layout.bars);
+    }
+
+    #[test]
+    fn the_words_the_experience_shows() {
+        assert_eq!(level_text(3), "LV 3");
+        assert_eq!(gain_text(12), "+12 XP");
+        assert_eq!(moment_text(3), "LEVEL 3");
+        assert_eq!(points_text(3), "I  SPEND 3 POINTS");
+        assert_eq!(points_text(1), "I  SPEND 1 POINT");
+    }
+
+    #[test]
+    fn the_gain_and_the_level_up_fade_in_and_out() {
+        use crate::growth::GAIN_TIME;
+        let feed = |gained, gained_left| XpFeed {
+            gained,
+            gained_left,
+            level_up_left: 0.0,
+        };
+        assert_eq!(gain_alpha(&feed(12, GAIN_TIME)), 1.0);
+        assert_eq!(gain_alpha(&feed(12, GAIN_FADE)), 1.0);
+        assert!((gain_alpha(&feed(12, GAIN_FADE / 2.0)) - 0.5).abs() < 1e-6);
+        for left in [0.0, -1.0, f32::NAN, f32::NEG_INFINITY] {
+            assert_eq!(gain_alpha(&feed(12, left)), 0.0, "{left}");
+        }
+        assert_eq!(gain_alpha(&feed(0, GAIN_TIME)), 0.0, "nothing to show");
+        assert_eq!(gain_alpha(&feed(12, f32::INFINITY)), 1.0);
+        // The moment comes in quickly, holds, and goes slowly.
+        assert_eq!(level_up_alpha(LEVEL_UP_TIME), 0.0);
+        assert!(level_up_alpha(LEVEL_UP_TIME - 0.1) > 0.2);
+        assert_eq!(level_up_alpha(LEVEL_UP_TIME / 2.0), 1.0);
+        assert!(level_up_alpha(0.3) > 0.0 && level_up_alpha(0.3) < 0.5);
+        for left in [0.0, -1.0, f32::NAN, f32::INFINITY, 1e9] {
+            let a = level_up_alpha(left);
+            assert!((0.0..=1.0).contains(&a), "{left}: {a}");
+        }
+        let mut last = 0.0;
+        let mut left = LEVEL_UP_TIME;
+        while left > LEVEL_UP_TIME - LEVEL_UP_IN {
+            left -= 0.01;
+            let a = level_up_alpha(left);
+            assert!(a >= last, "fading in at {left}");
+            last = a;
+        }
+    }
+
+    #[test]
+    fn the_experience_draws_in_every_state() {
+        let feeds = [
+            XpFeed::default(),
+            XpFeed {
+                gained: 12,
+                gained_left: 2.0,
+                level_up_left: 0.0,
+            },
+            XpFeed {
+                gained: 450,
+                gained_left: 2.5,
+                level_up_left: 3.0,
+            },
+            XpFeed {
+                gained: u64::MAX,
+                gained_left: f32::NAN,
+                level_up_left: f32::INFINITY,
+            },
+            XpFeed {
+                gained: 0,
+                gained_left: -3.0,
+                level_up_left: -1.0,
+            },
+        ];
+        let heroes = [
+            hero(1, 0, 0),
+            hero(2, 140, 3),
+            hero(999, u64::MAX, u32::MAX),
+            hero(0, 7, 1),
+            hero(u32::MAX, u64::MAX, 0),
+        ];
+        for (w, h) in HUD_SIZES {
+            for c in &heroes {
+                for feed in &feeds {
+                    let mut ui = Ui::new(w, h);
+                    draw_experience(&mut ui, c, feed);
+                    assert!(!ui.is_empty(), "the level always shows");
+                }
+            }
+        }
+        // Each piece shows only when it has something to say.
+        let count = |c: &Character, feed: &XpFeed| {
+            let mut ui = Ui::new(1280, 720);
+            draw_experience(&mut ui, c, feed);
+            ui.quad_count()
+        };
+        let quiet = count(&hero(2, 140, 0), &XpFeed::default());
+        let waiting = count(&hero(2, 140, 3), &XpFeed::default());
+        let gained = count(&hero(2, 140, 0), &feeds[1]);
+        let level_up = XpFeed {
+            level_up_left: 2.0,
+            ..XpFeed::default()
+        };
+        let moment = count(&hero(2, 140, 0), &level_up);
+        assert!(quiet < waiting && quiet < gained && quiet < moment);
+        // Faded all the way out, the moment draws nothing.
+        let gone = XpFeed {
+            level_up_left: 0.0,
+            ..level_up
+        };
+        assert_eq!(count(&hero(2, 140, 0), &gone), quiet);
     }
 
     #[test]
