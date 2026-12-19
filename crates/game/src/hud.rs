@@ -2,8 +2,8 @@
 //! frame at the bottom left with the held weapon beside them, the belt's
 //! six potion wells at the bottom centre, the floor's depth in the top
 //! right, the arrival banner and prompts, the character's experience and
-//! level, and a matching bar for the enemy in the player's sights at the
-//! top centre (art direction 2.6).
+//! level, their purse under the minimap, and a matching bar for the enemy
+//! in the player's sights at the top centre (art direction 2.6).
 //!
 //! Everything is built from the UI layer's flat rectangles and bitmap text.
 //! The sizes are designed at 1280 x 720 and grow by a whole number on bigger
@@ -719,11 +719,120 @@ pub fn draw_experience(ui: &mut Ui, character: &Character, feed: &XpFeed) {
     }
 }
 
+/// Air between the minimap's frame and the purse under it, at the design
+/// size.
+const PURSE_BELOW_MINIMAP: f32 = 8.0;
+/// The coin just gained, in old brass as the points waiting; the coin just
+/// spent, quieter.
+const COIN_GAINED: Color = TEXT_ELITE;
+const COIN_SPENT: Color = TEXT_DIM;
+
+/// Where the purse goes on a `w` x `h` screen: top right, under the
+/// minimap and right-aligned with it, a small heap of coins before the
+/// amount, and under them the coin just gained or spent.
+pub(crate) struct PurseLayout {
+    /// The right end of the lines.
+    right: f32,
+    /// The tops of the amount and of the coin just gained or spent.
+    amount_y: f32,
+    feed_y: f32,
+    scale: u32,
+}
+
+impl PurseLayout {
+    pub(crate) fn new(w: u32, h: u32) -> Self {
+        let scale = scale_for(w, h);
+        let k = scale as f32;
+        let minimap = crate::map_ui::MinimapLayout::new(w, h).frame;
+        // Below the minimap's soft shadow, by a little air.
+        let amount_y = minimap.bottom() + k + PURSE_BELOW_MINIMAP * k;
+        Self {
+            right: minimap.right(),
+            amount_y,
+            feed_y: amount_y + (GLYPH_HEIGHT as f32 + 5.0) * k,
+            scale,
+        }
+    }
+
+    /// A line of `text` in the HUD's numbers, ending at the right edge.
+    fn line(&self, text: &str, y: f32) -> Rect {
+        let (tw, th) = text_size_spaced(self.scale, self.scale, text);
+        Rect::new(self.right - tw as f32, y, tw as f32, th as f32)
+    }
+
+    /// Where the amount, as [`purse_text`] gives it, is drawn.
+    pub(crate) fn amount_rect(&self, text: &str) -> Rect {
+        self.line(text, self.amount_y)
+    }
+
+    /// Where the heap of coins before the amount is drawn: an item icon a
+    /// pixel to the grid unit, its middle level with the amount's.
+    pub(crate) fn icon_rect(&self, text: &str) -> Rect {
+        let k = self.scale as f32;
+        let size = icons::GRID * k;
+        let amount = self.amount_rect(text);
+        let y = (amount.center().y - size / 2.0).round();
+        Rect::new(amount.x - 3.0 * k - size, y, size, size)
+    }
+
+    /// Where the coin just gained or spent, as [`coin_change_text`] gives
+    /// it, is drawn.
+    pub(crate) fn feed_rect(&self, text: &str) -> Rect {
+        self.line(text, self.feed_y)
+    }
+}
+
+/// The coin held as the HUD shows it, e.g. "37".
+pub(crate) fn purse_text(currency: u64) -> String {
+    currency.to_string()
+}
+
+/// Coin just gained or spent as the HUD shows it, e.g. "+12" or "-40".
+pub(crate) fn coin_change_text(change: i64) -> String {
+    format!("{change:+}")
+}
+
+/// How visible the coin just gained or spent is, 0 to 1: full while it is
+/// up, fading over its last moments as the experience just gained does.
+pub(crate) fn coin_change_alpha(feed: &crate::purse::CoinFeed) -> f32 {
+    if feed.change == 0 || !(feed.left > 0.0) {
+        return 0.0;
+    }
+    (feed.left / GAIN_FADE).min(1.0)
+}
+
 /// The character's purse on the HUD: the coin they hold, and from `feed`
 /// what was just gained or spent.
 pub fn draw_purse(ui: &mut Ui, currency: u64, feed: &crate::purse::CoinFeed) {
-    // Seam: laid out for the Town.
-    let _ = (ui, currency, feed);
+    let s = scale(ui);
+    let k = s as f32;
+    let l = PurseLayout::new(ui.width(), ui.height());
+    let text = purse_text(currency);
+    let r = l.amount_rect(&text);
+    ui.text_spaced(r.x, r.y, s, s, TEXT_DIM, &text);
+    let icon = l.icon_rect(&text);
+    let accent = TEXT_ELITE;
+    icons::draw(
+        ui,
+        icons::Icon::Coins,
+        icon.x,
+        icon.y,
+        k,
+        accent,
+        Style::Full,
+    );
+
+    let alpha = coin_change_alpha(feed);
+    if alpha > 0.0 {
+        let text = coin_change_text(feed.change);
+        let color = if feed.change > 0 {
+            COIN_GAINED
+        } else {
+            COIN_SPENT
+        };
+        let r = l.feed_rect(&text);
+        ui.text_spaced(r.x, r.y, s, s, color.with_alpha(alpha), &text);
+    }
 }
 
 /// `value / max`, 0 to 1, and 0 when there is no maximum.
@@ -1549,6 +1658,151 @@ mod tests {
             ..level_up
         };
         assert_eq!(count(&hero(2, 140, 0), &gone), quiet);
+    }
+
+    /// Every piece the purse may draw, at its widest: the amount, its coins
+    /// and a big change.
+    fn purse_pieces(w: u32, h: u32) -> [(&'static str, Rect); 3] {
+        let l = PurseLayout::new(w, h);
+        let amount = purse_text(9_999_999);
+        [
+            ("amount", l.amount_rect(&amount)),
+            ("coins", l.icon_rect(&amount)),
+            ("change", l.feed_rect(&coin_change_text(-9_999_999))),
+        ]
+    }
+
+    #[test]
+    fn the_purse_clears_the_rest_of_the_hud() {
+        let long = "Taken: Greater Health Potion of the Deep Halls, and more";
+        let label = "Layer 12  Floor 5/5";
+        for (w, h) in HUD_SIZES {
+            let k = scale_for(w, h) as f32;
+            let screen = Rect::new(0.0, 0.0, w as f32, h as f32);
+            let vitals = VitalsLayout::new(w, h);
+            let [well, caps, numbers] = vitals.parts(k);
+            let mut others = vec![
+                ("weapon well", well),
+                ("vitals' bars", caps),
+                ("vitals' numbers", numbers),
+                ("belt", BeltLayout::new(w, h).bounds(k)),
+                ("floor label", floor_label_rect(w, h, label)),
+                ("minimap", crate::map_ui::MinimapLayout::new(w, h).bounds()),
+                ("enemy bar", enemy_bar_bounds(w, h)),
+                ("banner", banner_bounds(w, h, label)),
+                ("prompt", prompt_rect(w, h, long)),
+                ("notice", notice_rect(w, h, long)),
+            ];
+            others.extend(experience_pieces(w, h));
+            // A banner as long as the notice fits only from 1280 x 720 up.
+            if w >= 1280 {
+                others.push(("long banner", banner_bounds(w, h, long)));
+            }
+            // An open full map never hides the purse.
+            for floor in [(64, 64), (512, 512), (12, 12)] {
+                let map = crate::map_ui::FullMapLayout::new(w, h, floor.0, floor.1);
+                others.push(("full map", map.panel));
+            }
+            let pieces = purse_pieces(w, h);
+            for (name, r) in pieces {
+                assert!(screen.encloses(&r), "{w}x{h}: the {name} is off screen");
+                for (other, o) in &others {
+                    assert!(
+                        !r.inset(-2.0 * k).overlaps(o),
+                        "{w}x{h}: the purse's {name} crowds the {other}: {r:?} {o:?}"
+                    );
+                }
+            }
+            for (i, (a, ra)) in pieces.iter().enumerate() {
+                for (b, rb) in &pieces[i + 1..] {
+                    assert!(!ra.overlaps(rb), "{w}x{h}: the {a} on the {b}");
+                }
+            }
+            // Small, top right, right-aligned with the minimap over it.
+            let minimap = crate::map_ui::MinimapLayout::new(w, h).frame;
+            let [(_, amount), (_, coins), (_, change)] = pieces;
+            assert_eq!(amount.right(), minimap.right());
+            assert_eq!(change.right(), minimap.right());
+            assert!(amount.y > minimap.bottom() && change.y > amount.bottom());
+            assert!(coins.right() < amount.x);
+            assert!(amount.h < h as f32 * 0.03, "{w}x{h}");
+            assert!(change.bottom() < h as f32 * 0.4, "{w}x{h}");
+        }
+    }
+
+    #[test]
+    fn the_words_the_purse_shows() {
+        assert_eq!(purse_text(37), "37");
+        assert_eq!(purse_text(0), "0");
+        assert_eq!(coin_change_text(12), "+12");
+        assert_eq!(coin_change_text(-40), "-40");
+    }
+
+    #[test]
+    fn the_coin_change_fades_as_the_experience_does() {
+        use crate::purse::{CoinFeed, GAIN_TIME};
+        let feed = |change, left| CoinFeed { change, left };
+        assert_eq!(coin_change_alpha(&feed(12, GAIN_TIME)), 1.0);
+        assert_eq!(coin_change_alpha(&feed(-40, GAIN_FADE)), 1.0);
+        assert!((coin_change_alpha(&feed(12, GAIN_FADE / 2.0)) - 0.5).abs() < 1e-6);
+        for left in [0.0, -1.0, f32::NAN, f32::NEG_INFINITY] {
+            assert_eq!(coin_change_alpha(&feed(12, left)), 0.0, "{left}");
+        }
+        assert_eq!(
+            coin_change_alpha(&feed(0, GAIN_TIME)),
+            0.0,
+            "nothing to show"
+        );
+        // A feed noted and run down goes off the HUD.
+        let mut f = CoinFeed::default();
+        f.note(12);
+        f.note(-40);
+        assert_eq!(f.change, -28);
+        assert_eq!(coin_change_alpha(&f), 1.0);
+        f.tick(GAIN_TIME + 0.1);
+        assert_eq!(coin_change_alpha(&f), 0.0);
+    }
+
+    #[test]
+    fn the_purse_draws_in_every_state() {
+        use crate::purse::CoinFeed;
+        let feeds = [
+            CoinFeed::default(),
+            CoinFeed {
+                change: 12,
+                left: 2.0,
+            },
+            CoinFeed {
+                change: -40,
+                left: 0.3,
+            },
+            CoinFeed {
+                change: i64::MIN,
+                left: f32::NAN,
+            },
+            CoinFeed {
+                change: i64::MAX,
+                left: f32::INFINITY,
+            },
+        ];
+        for (w, h) in HUD_SIZES {
+            for currency in [0, 37, 9_999_999, u64::MAX] {
+                for feed in &feeds {
+                    let mut ui = Ui::new(w, h);
+                    draw_purse(&mut ui, currency, feed);
+                    assert!(!ui.is_empty(), "the purse always shows");
+                }
+            }
+        }
+        // The change shows only while it is up, gained or spent.
+        let count = |feed: &CoinFeed| {
+            let mut ui = Ui::new(1280, 720);
+            draw_purse(&mut ui, 37, feed);
+            ui.quad_count()
+        };
+        let quiet = count(&feeds[0]);
+        assert!(count(&feeds[1]) > quiet && count(&feeds[2]) > quiet);
+        assert_eq!(count(&feeds[3]), quiet);
     }
 
     #[test]
