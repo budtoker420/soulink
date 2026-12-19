@@ -249,8 +249,10 @@ off):
 - The square is cobbled in small mixed field stones, dark and dull so the
   ground does not out-shout what stands on it, with a ring of big setts
   round the well and a gutter running down to a lane of packed earth.
-  Moss and weeds grow in the joints where nobody walks: along the foot of
-  the houses and the wall, round the well and in the corners. The
+  Moss and weeds grow where nobody walks: along the foot of the houses
+  and the wall, round the well and in the corners. It fills the joints
+  and comes up over the low stones in ragged patches, a dull olive no
+  brighter than the stone, with the stones' crowns left bare. The
   trodden middle is bare.
 - **The sky** is a fine night: "Night" overhead paling to a grey-blue
   horizon, which is what distance fades into here, a scatter of small
