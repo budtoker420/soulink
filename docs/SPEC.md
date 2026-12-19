@@ -207,25 +207,57 @@ no combat.
   the player's stats.
 - Items are generated: a base type, a rarity tier and rolled bonus properties,
   scaled by floor depth.
-- Inventory screen to compare, equip and drop.
+- Inventory screen to compare, equip and drop. It is the character sheet
+  too, where attribute points are spent (section 4.6).
 - **Consumables** (potions and the like) are a third kind of item beside
   weapons and armour. They are used up.
 - **Currency** is found during a run and spent in [Town] on consumables,
   weapons, armour and training. Unwanted items can be sold there for currency.
 
 ### 4.6 Character growth
-- Experience from kills, levels from experience, attribute growth from levels.
+- Experience from kills and finds, levels from experience, attribute points
+  from levels.
 - Power comes from both level and gear, with gear the larger share.
-- **Six attributes**, raised by levelling and by gear:
+- **Experience** is earned on the spot, for:
 
-  | Attribute | Governs |
+  | Deed | Experience on the first floor |
   |---|---|
-  | Strength | Damage |
-  | Vitality | Maximum health |
-  | Agility | Movement speed |
-  | Dexterity | Attack speed and stealth |
-  | Intelligence | Spell memory and spell casting speed |
-  | Wisdom | Spell power and cooldown reduction |
+  | Slaying a skeleton | 12 |
+  | Slaying a ghoul | 10 |
+  | Slaying an elite | 3 x its ordinary kind |
+  | Slaying a sub-boss | 150 |
+  | Slaying a layer's boss | 450 |
+  | Opening a chest | 5 |
+  | Finding a secret room | 15 |
+
+  Each is worth 20% more for every floor further down, so double by the
+  sixth floor. A secret room pays when its door is found, by hand or by a
+  sight elixir.
+- **Levels**: going from level L to the next takes 100 x L^1.5 experience
+  (100, 283, 520, 800, ...); what is left over carries on. With everything
+  on it slain, opened and found, the first floor brings the first level-up,
+  the first layer about level 6 and the second about level 10.
+- **Each level gives 3 attribute points**, and nothing else. The player
+  spends them as they like, on any attribute, any number on one, on the
+  character sheet: click the "+" on an attribute, or move onto it with the
+  arrow keys and press Enter. A point spent stays spent. Unspent points
+  keep until wanted.
+- **Six attributes**, raised by spending points and by gear. Each counts as
+  its total, points and gear alike, and all but Vitality and Intelligence's
+  mana are neutral at 10:
+
+  | Attribute | Governs | A point is worth |
+  |---|---|---|
+  | Strength | Damage | 2% damage with melee and ranged weapons and bare hands |
+  | Vitality | Maximum health | 10 health, on top of 50 |
+  | Agility | Movement speed | 1% walking and running speed |
+  | Dexterity | Attack speed and stealth | 1% faster windup and recovery with melee and ranged weapons |
+  | Intelligence | Spell memory and spell casting speed | 5 mana, on top of 10, and 1% faster casting with a staff or wand |
+  | Wisdom | Spell power and cooldown reduction | 2% damage with a staff or wand |
+
+  Damage and spell power stay between 0.5 x and 4 x, attack and casting
+  speed between 0.7 x and 1.6 x, movement between 0.8 x and 1.4 x, whatever
+  the total. Stealth and cooldowns have no system yet.
 - **Classes**: the player picks a class at the start of a run. A class sets
   the character's base attributes and has its own perks and skills.
 - **Perks and skills are unlocked in two steps.** Reaching a given level makes
@@ -281,8 +313,14 @@ no combat.
 - **The player carries no light by default.** The dungeon is lit by its
   wall torches and a faint ambient, nothing else. `--light` on the command
   line gives the player the small warm light they used to carry.
-- HUD: health, stamina and mana bars, equipped weapon, floor depth.
-  Screens: inventory, pause, death.
+- HUD: health, stamina and mana bars with a slim experience bar under
+  them and the level beside ("LV 3"), equipped weapon, floor depth.
+  Experience just gained shows by the bars for a moment ("+12 XP"). A new
+  level is written across the view ("LEVEL 3") for four seconds and rung
+  in by a low bronze bell, and while there are attribute points to spend
+  the HUD says so ("I  SPEND 3 POINTS").
+  Screens: inventory, pause, death. The death screen says the level
+  reached.
 - Map: a minimap on the HUD and a full map on M, both showing only what the
   player has explored.
 
