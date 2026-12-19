@@ -306,11 +306,11 @@ struct Gathers {
 
 /// What a corridor gathers.
 const CORRIDOR: Gathers = Gathers {
-    corner_web: 0.4,
-    span_web: 0.09,
-    dust: 0.08,
-    rubble: 0.035,
-    bones: 0.012,
+    corner_web: 0.45,
+    span_web: 0.11,
+    dust: 0.12,
+    rubble: 0.05,
+    bones: 0.015,
 };
 
 impl Theme {

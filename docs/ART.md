@@ -114,7 +114,19 @@ Base palette (sRGB). Variation around these is expected; they are anchors.
 - Metal is dull. Steel is grey with a soft sheen, iron dark and rusty; no
   mirror highlights.
 
-### 2.6 Interface
+### 2.6 Furnishings and litter
+- The dungeon is an abandoned place, not an empty one: old woodwork left to
+  rot (barrels, crates, tables, chairs, bookshelves), clay urns, and the
+  litter that gathers where nobody sweeps (cobwebs, dust, fallen stone, old
+  bones).
+- Everything is broken a little: a sprung board, a rusted-through hoop, a
+  missing spindle, a fallen shelf. Nothing is new and nothing matches.
+- What can be smashed stands out a little from the murk, as creatures and
+  loot do; litter sits in it, lit as the walls are.
+- Cobwebs are cut out, not blended: grey with dust, never white, and seen
+  through between the strands.
+
+### 2.7 Interface
 - The HUD is small and stays out of the way: slim bars in a dark, worked
   metal frame, a deep red fill for health and a cold blue for mana.
 - Panels are dark and warm (aged wood, leather, tarnished bronze trim) with
