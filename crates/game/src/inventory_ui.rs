@@ -2,9 +2,11 @@
 //! 3D view, opened with [`TOGGLE_KEY`].
 //!
 //! Left half: the character sheet (class emblem, name and level, the six
-//! attributes, info tiles, perks). Right half: the paper doll with every
-//! equipment slot around a body silhouette, and the backpack. Along the
-//! bottom: the belt, a status bar and the key hints.
+//! attributes, info tiles, perks). Points earned by levelling are spent on
+//! the attribute tiles: each shows a "+" button while there are any, and the
+//! keyboard selection can then reach the tiles too. Right half: the paper
+//! doll with every equipment slot around a body silhouette, and the
+//! backpack. Along the bottom: the belt, a status bar and the key hints.
 //!
 //! Everything is flat rectangles and bitmap text from [`engine::Ui`]. The
 //! layout is designed at 1280 x 720 ([`DESIGN_W`] x [`DESIGN_H`]) and scaled
@@ -169,7 +171,14 @@ pub struct Layout {
     pub panel: Rect,
     pub close: Rect,
     pub portrait: Rect,
+    /// Indexed by `Attribute::index()`.
     pub attributes: [Rect; 6],
+    /// The "+" button in the top-right corner of each attribute tile, shown
+    /// while there are points to spend. Indexed by `Attribute::index()`.
+    pub plus: [Rect; 6],
+    /// Where the header says how many points there are to spend: the right
+    /// end of the level line, just above the attribute tiles.
+    pub points: Rect,
     pub info: [Rect; 6],
     pub perks: Rect,
     /// The plate behind the paper doll.
@@ -229,6 +238,8 @@ impl Layout {
             close: Rect::ZERO,
             portrait: Rect::ZERO,
             attributes: [Rect::ZERO; 6],
+            plus: [Rect::ZERO; 6],
+            points: Rect::ZERO,
             info: [Rect::ZERO; 6],
             perks: Rect::ZERO,
             doll: Rect::ZERO,
@@ -240,8 +251,11 @@ impl Layout {
         l.panel = l.d(16.0, 12.0, 1248.0, 696.0);
         l.close = l.d(1220.0, 22.0, 28.0, 28.0);
         l.portrait = l.d(32.0, 28.0, 96.0, 96.0);
+        l.points = l.d(388.0, 64.0, 228.0, 26.0);
         for i in 0..6 {
-            l.attributes[i] = l.d(34.0 + i as f32 * 98.0, 136.0, 90.0, 80.0);
+            let x = 34.0 + i as f32 * 98.0;
+            l.attributes[i] = l.d(x, 136.0, 90.0, 80.0);
+            l.plus[i] = l.d(x + 69.0, 141.0, 16.0, 16.0);
             let (col, row) = ((i % 2) as f32, (i / 2) as f32);
             l.info[i] = l.d(32.0 + col * 296.0, 228.0 + row * 56.0, 288.0, 48.0);
         }
@@ -301,6 +315,32 @@ impl Layout {
     pub fn cells(&self) -> impl Iterator<Item = (Place, Rect)> + '_ {
         all_places().map(|p| (p, self.cell(p).expect("every place has a cell")))
     }
+
+    /// The rectangle of `focus`: its item cell or its attribute tile.
+    pub fn focus_rect(&self, focus: Focus) -> Option<Rect> {
+        match focus {
+            Focus::Cell(p) => self.cell(p),
+            Focus::Attribute(a) => Some(self.attributes[a.index()]),
+        }
+    }
+
+    /// Every item cell, then, if `tiles`, every attribute tile.
+    fn targets(&self, tiles: bool) -> impl Iterator<Item = (Focus, Rect)> + '_ {
+        let tiles = Attribute::ALL
+            .into_iter()
+            .zip(self.attributes)
+            .filter(move |_| tiles)
+            .map(|(a, r)| (Focus::Attribute(a), r));
+        self.cells().map(|(p, r)| (Focus::Cell(p), r)).chain(tiles)
+    }
+}
+
+/// What the keyboard selection, the mouse or the status bar is on: an item
+/// cell, or one of the attribute tiles on the character sheet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Focus {
+    Cell(Place),
+    Attribute(Attribute),
 }
 
 /// Every place an item can be: the 13 slots, the pack cells, the belt cells.
@@ -318,6 +358,16 @@ pub fn hit_test(layout: &Layout, pos: Vec2) -> Option<Place> {
         .cells()
         .find(|(_, r)| r.contains(pos))
         .map(|(p, _)| p)
+}
+
+/// The item cell or attribute tile under `pos` (screen pixels), if any.
+/// Tiles count whether or not there are points to spend: hovering one
+/// describes it.
+pub fn hit_focus(layout: &Layout, pos: Vec2) -> Option<Focus> {
+    layout
+        .targets(true)
+        .find(|(_, r)| r.contains(pos))
+        .map(|(f, _)| f)
 }
 
 /// An arrow-key direction.
@@ -345,15 +395,26 @@ impl Dir {
 /// it is the same at every resolution. Stays put if nothing is that way.
 /// `skip_off_hand` leaves out the off-hand cell (blocked by a two-hander).
 pub fn navigate(from: Place, dir: Dir, skip_off_hand: bool) -> Place {
+    match navigate_focus(Focus::Cell(from), dir, skip_off_hand, false) {
+        Focus::Cell(p) => p,
+        Focus::Attribute(_) => from,
+    }
+}
+
+/// As [`navigate`], from a cell or an attribute tile; `tiles` lets the
+/// selection land on the attribute tiles too (while there are points to
+/// spend).
+pub fn navigate_focus(from: Focus, dir: Dir, skip_off_hand: bool, tiles: bool) -> Focus {
     let layout = Layout::new(DESIGN_W, DESIGN_H);
-    let Some(start) = layout.cell(from) else {
+    let Some(start) = layout.focus_rect(from) else {
         return from;
     };
     let c = start.center();
     let d = dir.vec();
-    let mut best: Option<(f32, Place)> = None;
-    for (place, rect) in layout.cells() {
-        if place == from || (skip_off_hand && place == Place::Equipped(Slot::OffHand)) {
+    let mut best: Option<(f32, Focus)> = None;
+    let off_hand = Focus::Cell(Place::Equipped(Slot::OffHand));
+    for (target, rect) in layout.targets(tiles) {
+        if target == from || (skip_off_hand && target == off_hand) {
             continue;
         }
         let v = rect.center() - c;
@@ -365,10 +426,10 @@ pub fn navigate(from: Place, dir: Dir, skip_off_hand: bool) -> Place {
         }
         let score = along + across * 2.0;
         if best.is_none_or(|(s, _)| score < s) {
-            best = Some((score, place));
+            best = Some((score, target));
         }
     }
-    best.map_or(from, |(_, p)| p)
+    best.map_or(from, |(_, t)| t)
 }
 
 // ---------------------------------------------------------------------------
@@ -382,7 +443,7 @@ pub struct ScreenInput {
     pub down: bool,
     pub left: bool,
     pub right: bool,
-    /// Equip or take off.
+    /// Equip or take off; on an attribute tile, spend a point on it.
     pub activate: bool,
     /// Pick up, or put down what is held.
     pub pick: bool,
@@ -431,15 +492,20 @@ pub struct ScreenOutcome {
 /// The screen's state between ticks.
 #[derive(Debug, Clone)]
 pub struct InventoryScreen {
-    /// The keyboard selection.
+    /// The keyboard selection's item cell. While `attribute` is set the
+    /// selection is on that tile instead, and comes back here.
     selected: Place,
+    /// The attribute tile the keyboard selection is on, if any: only while
+    /// there are points to spend.
+    attribute: Option<Attribute>,
     /// A picked-up item waiting to be put down somewhere.
     held: Option<Place>,
     /// Status-bar feedback and the seconds it has left.
     message: Option<String>,
     message_timer: f32,
-    /// The cell under the mouse, while the mouse is the latest thing used.
-    hovered: Option<Place>,
+    /// The cell or tile under the mouse, while the mouse is the latest
+    /// thing used.
+    hovered: Option<Focus>,
     cursor: Option<Vec2>,
     /// The screen size at the last draw, for mouse hit tests in `update`.
     screen_size: Cell<(u32, u32)>,
@@ -455,6 +521,7 @@ impl InventoryScreen {
     pub fn new() -> Self {
         Self {
             selected: Place::Backpack(0),
+            attribute: None,
             held: None,
             message: None,
             message_timer: 0.0,
@@ -464,8 +531,18 @@ impl InventoryScreen {
         }
     }
 
+    /// The selected item cell: while the selection is on an attribute tile,
+    /// the cell it goes back to.
     pub fn selected(&self) -> Place {
         self.selected
+    }
+
+    /// The keyboard selection: an item cell or an attribute tile.
+    pub fn focus(&self) -> Focus {
+        match self.attribute {
+            Some(a) => Focus::Attribute(a),
+            None => Focus::Cell(self.selected),
+        }
     }
 
     pub fn held(&self) -> Option<Place> {
@@ -476,9 +553,47 @@ impl InventoryScreen {
         self.message.as_deref()
     }
 
-    /// What the status bar describes: the hovered cell, else the selection.
+    /// What the status bar describes: the hovered cell or tile, else the
+    /// selection.
+    pub fn status_focus(&self) -> Focus {
+        self.hovered.unwrap_or(self.focus())
+    }
+
+    /// The item cell the status bar describes: as [`Self::status_focus`],
+    /// with the selected cell standing in for an attribute tile.
     pub fn status_target(&self) -> Place {
-        self.hovered.unwrap_or(self.selected)
+        match self.status_focus() {
+            Focus::Cell(p) => p,
+            Focus::Attribute(_) => self.selected,
+        }
+    }
+
+    /// Moves the keyboard selection to `focus`.
+    fn set_focus(&mut self, focus: Focus) {
+        match focus {
+            Focus::Cell(p) => {
+                self.selected = p;
+                self.attribute = None;
+            }
+            Focus::Attribute(a) => self.attribute = Some(a),
+        }
+    }
+
+    /// With no points left the tiles are not selectable: the selection goes
+    /// back to the item cell it came from.
+    fn settle_focus(&mut self, ch: &Character) {
+        if ch.points == 0 {
+            self.attribute = None;
+        }
+    }
+
+    /// Spends a point on `a`, if there is one, and says what it came to.
+    /// Spending is final.
+    fn spend(&mut self, ch: &mut Character, a: Attribute) {
+        if ch.spend_point(a) {
+            let value = ch.attributes().get(a);
+            self.say(format!("{} raised to {value}", a.name()));
+        }
     }
 
     fn say(&mut self, text: impl Into<String>) {
@@ -511,8 +626,12 @@ impl InventoryScreen {
             out.close = true;
             return out;
         }
+        self.settle_focus(ch);
 
+        // The attribute tiles join the selection while there are points to
+        // spend on them.
         let blocked = ch.inventory.off_hand_blocked();
+        let tiles = ch.points > 0;
         for (pressed, dir) in [
             (input.up, Dir::Up),
             (input.down, Dir::Down),
@@ -520,43 +639,70 @@ impl InventoryScreen {
             (input.right, Dir::Right),
         ] {
             if pressed {
-                self.selected = navigate(self.selected, dir, blocked);
+                let to = navigate_focus(self.focus(), dir, blocked, tiles);
+                self.set_focus(to);
                 self.hovered = None;
             }
         }
 
         // The mouse: hovering picks the status bar's subject; clicks act on
-        // the cell under the cursor.
+        // the cell under the cursor, or on a tile's "+" button.
         let (w, h) = self.screen_size.get();
         let layout = Layout::new(w, h);
-        let under = input.cursor.and_then(|c| hit_test(&layout, c));
+        let under = input.cursor.and_then(|c| hit_focus(&layout, c));
         if input.cursor != self.cursor {
             self.hovered = under;
         }
         self.cursor = input.cursor;
-        if let Some(place) = under
-            && (input.left_click || input.right_click)
-        {
-            self.hovered = Some(place);
-            if !self.is_blocked(ch, place) {
-                self.selected = place;
+        match under {
+            Some(Focus::Cell(place)) if input.left_click || input.right_click => {
+                self.hovered = under;
+                if !self.is_blocked(ch, place) {
+                    self.set_focus(Focus::Cell(place));
+                }
+                if input.left_click {
+                    self.pick(ch, place);
+                } else {
+                    self.activate(ch, place, &mut out);
+                }
             }
-            if input.left_click {
-                self.pick(ch, place);
-            } else {
-                self.activate(ch, place, &mut out);
+            Some(Focus::Attribute(a)) if input.left_click => {
+                self.hovered = under;
+                let on_plus = input
+                    .cursor
+                    .is_some_and(|c| layout.plus[a.index()].contains(c));
+                if on_plus && ch.points > 0 {
+                    self.set_focus(Focus::Attribute(a));
+                    self.spend(ch, a);
+                }
             }
+            _ => {}
         }
 
-        if input.activate {
-            self.activate(ch, self.selected, &mut out);
+        // On a tile, Enter spends a point; picking up and dropping have
+        // nothing to act on there, except dropping what is held.
+        match self.focus() {
+            Focus::Attribute(a) => {
+                if input.activate {
+                    self.spend(ch, a);
+                }
+                if input.drop && self.held.is_some() {
+                    self.drop(ch, &mut out);
+                }
+            }
+            Focus::Cell(place) => {
+                if input.activate {
+                    self.activate(ch, place, &mut out);
+                }
+                if input.pick {
+                    self.pick(ch, self.selected);
+                }
+                if input.drop {
+                    self.drop(ch, &mut out);
+                }
+            }
         }
-        if input.pick {
-            self.pick(ch, self.selected);
-        }
-        if input.drop {
-            self.drop(ch, &mut out);
-        }
+        self.settle_focus(ch);
         out
     }
 
@@ -663,14 +809,18 @@ impl InventoryScreen {
         let l = Layout::new(ui.width(), ui.height());
         ui.fade_to_black(DIM);
         draw_panel(ui, &l);
+        let target = self.status_focus();
         draw_header(ui, &l, ch);
-        draw_attributes(ui, &l, ch);
+        let lit = match target {
+            Focus::Attribute(a) => Some(a),
+            Focus::Cell(_) => None,
+        };
+        draw_attributes(ui, &l, ch, lit);
         draw_info(ui, &l, ch);
         draw_perks(ui, &l, ch);
 
-        let target = self.status_target();
         let focus = match target {
-            Place::Equipped(s) => Some(s),
+            Focus::Cell(Place::Equipped(s)) => Some(s),
             _ => None,
         };
         draw_doll(ui, &l, ch, focus);
@@ -685,31 +835,31 @@ impl InventoryScreen {
             }
         }
         draw_status(ui, &l, ch, target, self.message.as_deref(), self.held);
-        draw_close_and_hints(ui, &l);
+        draw_close_and_hints(ui, &l, ch.points);
 
-        // Selection: a gold frame just outside the cell. Hover: a thin bone
-        // one.
+        // Selection: a gold frame just outside the cell or tile. Hover: a
+        // thin bone one.
         let k = l.k();
-        if let Some(r) = l.cell(self.selected) {
+        if let Some(r) = l.focus_rect(self.focus()) {
             let o = r.inset(-3.0 * k);
             ui.rect_outline(o.x, o.y, o.w, o.h, 2.0 * k, SELECT);
             corner_ticks(ui, r.inset(-6.0 * k), 7.0 * k, k, SELECT);
         }
-        if let Some(h) = self.hovered.filter(|&h| h != self.selected)
-            && let Some(r) = l.cell(h)
+        if let Some(h) = self.hovered.filter(|&h| h != self.focus())
+            && let Some(r) = l.focus_rect(h)
         {
             let o = r.inset(-2.0 * k);
             ui.rect_outline(o.x, o.y, o.w, o.h, k, BONE);
         }
 
         // The held item floats at the cursor, or up and to the right of the
-        // selected cell.
+        // selected cell or tile.
         if let Some(item) = self.held.and_then(|h| ch.inventory.get(h)) {
             let size = CELL * k;
             let pos = match self.cursor {
                 Some(c) => c - Vec2::splat(size * 0.3),
                 None => {
-                    let r = l.cell(self.selected).expect("selection has a cell");
+                    let r = l.focus_rect(self.focus()).expect("selection has a rect");
                     Vec2::new(r.x + r.w * 0.55, r.y - size * 0.45)
                 }
             };
@@ -913,13 +1063,18 @@ fn draw_header(ui: &mut Ui, l: &Layout, ch: &Character) {
     let name = fit(&ch.name, l.t(3), max_w);
     ui.text(x, l.p(0.0, 32.0).y, l.t(3), BONE, &name);
     let level = format!("Level {} {}", ch.level, ch.class.name());
-    ui.text(
-        x,
-        l.p(0.0, 68.0).y,
-        l.t(2),
-        GOLD,
-        &fit(&level, l.t(2), max_w),
-    );
+    let level_y = l.p(0.0, 68.0).y;
+    let level_w = if ch.points > 0 {
+        // Unspent points, in the brightest brass, at the end of the level
+        // line, just above the tiles they go on.
+        let p = l.points;
+        let note = fit(&points_to_spend(ch.points), l.t(2), p.w);
+        ui.text_right(p.right(), level_y, l.t(2), SELECT, &note);
+        p.x - x - 12.0 * k
+    } else {
+        max_w
+    };
+    ui.text(x, level_y, l.t(2), GOLD, &fit(&level, l.t(2), level_w));
     if let Some(t) = &ch.trait_name {
         let line = fit(&format!("Trait: {t}"), l.t(2), max_w);
         ui.text(x, l.p(0.0, 94.0).y, l.t(2), DIM_TEXT, &line);
@@ -928,12 +1083,29 @@ fn draw_header(ui: &mut Ui, l: &Layout, ch: &Character) {
     ui.rect(bar.x, bar.y, bar.w, bar.h, BLOOD);
 }
 
-/// The six attribute tiles: the total, then base and gear bonus.
-fn draw_attributes(ui: &mut Ui, l: &Layout, ch: &Character) {
+/// "3 points to spend", "1 point to spend".
+fn points_to_spend(n: u32) -> String {
+    let s = if n == 1 { "" } else { "s" };
+    format!("{n} point{s} to spend")
+}
+
+/// "3 points left", "1 point left".
+fn points_left(n: u32) -> String {
+    let s = if n == 1 { "" } else { "s" };
+    format!("{n} point{s} left")
+}
+
+/// The six attribute tiles: the total, then base and gear bonus. While
+/// there are points to spend each has a "+" button; `lit` is the tile the
+/// selection, mouse or status bar is on, whose button is brighter.
+fn draw_attributes(ui: &mut Ui, l: &Layout, ch: &Character, lit: Option<Attribute>) {
     let k = l.k();
     let total = ch.attributes();
-    for (a, r) in Attribute::ALL.into_iter().zip(l.attributes) {
+    for ((a, r), b) in Attribute::ALL.into_iter().zip(l.attributes).zip(l.plus) {
         plate(ui, l, r);
+        if ch.points > 0 {
+            plus_button(ui, b, k, lit == Some(a));
+        }
         let cx = r.x + r.w / 2.0;
         ui.text_centered(cx, r.y + 7.0 * k, l.t(2), GOLD, a.short());
         let value = total.get(a);
@@ -949,6 +1121,25 @@ fn draw_attributes(ui: &mut Ui, l: &Layout, ch: &Character) {
         let w = runs_width(l.t(1), gap, &runs);
         draw_runs(ui, cx - w / 2.0, r.y + 63.0 * k, l.t(1), gap, &runs);
     }
+}
+
+/// A small raised bronze button with a "+" on it, filling `b`; `lit` when
+/// its tile has the focus.
+fn plus_button(ui: &mut Ui, b: Rect, k: f32, lit: bool) {
+    let (fill, edge, sign) = if lit {
+        (BRONZE, SELECT, SHEEN)
+    } else {
+        (BRONZE_DK, GOLD, BONE)
+    };
+    ui.rect(b.x, b.y, b.w, b.h, fill);
+    ui.rect_outline(b.x, b.y, b.w, b.h, k, edge);
+    // A lit top edge and a shadowed bottom one, so it stands proud.
+    ui.rect(b.x + k, b.y + k, b.w - 2.0 * k, k, mix(fill, SHEEN, 0.25));
+    ui.rect(b.x + k, b.bottom() - 2.0 * k, b.w - 2.0 * k, k, CELL_SHADE);
+    let c = b.center();
+    let (long, thick) = (8.0 * k, 2.0 * k);
+    ui.rect(c.x - long / 2.0, c.y - thick / 2.0, long, thick, sign);
+    ui.rect(c.x - thick / 2.0, c.y - long / 2.0, thick, long, sign);
 }
 
 /// Experience, health, mana, armour, damage and currency.
@@ -1395,27 +1586,47 @@ fn draw_cell(ui: &mut Ui, l: &Layout, ch: &Character, place: Place, r: Rect, gho
     }
 }
 
+/// What the status bar says about an item cell: the title and its colour,
+/// the detail line, and the runs on the right of the title.
+type StatusText = (String, Color, String, Vec<(String, Color)>);
+
+/// What the status bar says about an attribute tile: its name, what it
+/// governs, and, with points to spend, how to spend them and how many are
+/// left.
+pub fn attribute_status(ch: &Character, a: Attribute) -> (String, String, Option<String>) {
+    let governs = format!("Governs {}", a.governs().to_lowercase());
+    if ch.points == 0 {
+        return (a.name().to_string(), governs, None);
+    }
+    let detail = format!("{governs}   Enter or click + to raise it");
+    (a.name().to_string(), detail, Some(points_left(ch.points)))
+}
+
 /// The status bar: what is under the selection or mouse, how it would change
 /// the attributes, and any message.
 fn draw_status(
     ui: &mut Ui,
     l: &Layout,
     ch: &Character,
-    target: Place,
+    target: Focus,
     message: Option<&str>,
     held: Option<Place>,
 ) {
-    let k = l.k();
-    let r = l.status;
-    plate(ui, l, r);
-    let x = r.x + 12.0 * k;
-    let right = r.right() - 12.0 * k;
-    let line1 = r.y + 7.0 * k;
-    let line2 = r.y + 30.0 * k;
-    let s2 = l.t(2);
-    let gap = 10.0 * k;
+    plate(ui, l, l.status);
+    let text = match target {
+        Focus::Cell(place) => cell_status(ch, place),
+        Focus::Attribute(a) => {
+            let (title, detail, left) = attribute_status(ch, a);
+            let tag = left.map(|t| vec![(t, SELECT)]).unwrap_or_default();
+            (title, GOLD, detail, tag)
+        }
+    };
+    draw_status_lines(ui, l, ch, text, message, held);
+}
 
-    let (title, title_color, detail, tag) = match ch.inventory.get(target) {
+/// The status bar's text for an item cell.
+fn cell_status(ch: &Character, target: Place) -> StatusText {
+    match ch.inventory.get(target) {
         Some(item) => {
             let tag = match target {
                 Place::Equipped(_) => vec![("Equipped".to_string(), GOLD)],
@@ -1455,7 +1666,27 @@ fn draw_status(
                 };
             (title, DIM_TEXT, detail, Vec::new())
         }
-    };
+    }
+}
+
+/// Draws the status bar's two lines of text.
+fn draw_status_lines(
+    ui: &mut Ui,
+    l: &Layout,
+    ch: &Character,
+    text: StatusText,
+    message: Option<&str>,
+    held: Option<Place>,
+) {
+    let (title, title_color, detail, tag) = text;
+    let k = l.k();
+    let r = l.status;
+    let x = r.x + 12.0 * k;
+    let right = r.right() - 12.0 * k;
+    let line1 = r.y + 7.0 * k;
+    let line2 = r.y + 30.0 * k;
+    let s2 = l.t(2);
+    let gap = 10.0 * k;
 
     // Line one: the name, and on the right the comparison or "Equipped".
     // The comparison drops to scale 1 if it would squeeze the name.
@@ -1507,7 +1738,7 @@ fn text_size_h(scale: u32) -> f32 {
 }
 
 /// The close button (a check mark) and the key hints.
-fn draw_close_and_hints(ui: &mut Ui, l: &Layout) {
+fn draw_close_and_hints(ui: &mut Ui, l: &Layout, points: u32) {
     let k = l.k();
     let r = l.close;
     ui.rect(r.x, r.y, r.w, r.h, LEATHER);
@@ -1528,9 +1759,18 @@ fn draw_close_and_hints(ui: &mut Ui, l: &Layout) {
         let s = l.d(0.0, 0.0, 3.0, 3.0);
         ui.rect(r.x + dx * k, r.y + dy * k, s.w, s.h, BONE);
     }
-    let hint = "I/Esc close   Arrows move   Enter equip/drink   Space pick up/place   X drop";
     let p = l.p(1248.0, 616.0);
-    ui.text_right(p.x, p.y, l.t(1), DIM_TEXT, hint);
+    ui.text_right(p.x, p.y, l.t(1), DIM_TEXT, key_hints(points));
+}
+
+/// The key hints along the bottom; with points to spend, Enter spends them
+/// too.
+fn key_hints(points: u32) -> &'static str {
+    if points > 0 {
+        "I/Esc close   Arrows move   Enter equip/drink/spend point   Space pick up/place   X drop"
+    } else {
+        "I/Esc close   Arrows move   Enter equip/drink   Space pick up/place   X drop"
+    }
 }
 
 #[cfg(test)]
@@ -2108,6 +2348,359 @@ mod tests {
         }
     }
 
+    /// The test character with `n` attribute points to spend.
+    fn with_points(n: u32) -> Character {
+        let mut ch = test_character();
+        ch.points = n;
+        ch
+    }
+
+    fn click_at(pos: Vec2) -> ScreenInput {
+        press(|i| {
+            i.cursor = Some(pos);
+            i.left_click = true;
+        })
+    }
+
+    #[test]
+    fn clicking_a_plus_spends_a_point() {
+        let mut ch = with_points(3);
+        let mut s = InventoryScreen::new();
+        let l = Layout::new(DESIGN_W, DESIGN_H);
+        let a = Attribute::Strength;
+        let before = ch.attributes().get(a);
+        let base = ch.base.get(a);
+        s.update(&mut ch, &click_at(l.plus[a.index()].center()), 0.016);
+        assert_eq!(ch.points, 2);
+        assert_eq!(ch.base.get(a), base + 1);
+        assert_eq!(ch.attributes().get(a), before + 1);
+        let said = format!("Strength raised to {}", before + 1);
+        assert_eq!(s.message(), Some(said.as_str()));
+        assert_eq!(s.status_focus(), Focus::Attribute(a));
+        // Every other attribute is as it was.
+        for other in Attribute::ALL.into_iter().filter(|&o| o != a) {
+            assert_eq!(ch.base.get(other), test_character().base.get(other));
+        }
+
+        // A click on the tile away from its "+" spends nothing.
+        let tile = l.attributes[Attribute::Wisdom.index()];
+        let body = Vec2::new(tile.x + 10.0, tile.bottom() - 10.0);
+        let kept = ch.clone();
+        s.update(&mut ch, &click_at(body), 0.016);
+        assert_eq!(ch, kept);
+        // Nor does a right click on the "+".
+        let right = press(|i| {
+            i.cursor = Some(l.plus[0].center());
+            i.right_click = true;
+        });
+        s.update(&mut ch, &right, 0.016);
+        assert_eq!(ch, kept);
+
+        // The last two points, on different attributes; then the buttons do
+        // nothing.
+        s.update(&mut ch, &click_at(l.plus[1].center()), 0.016);
+        s.update(&mut ch, &click_at(l.plus[5].center()), 0.016);
+        assert_eq!(ch.points, 0);
+        let spent = ch.clone();
+        s.update(&mut ch, &click_at(l.plus[1].center()), 0.016);
+        assert_eq!(ch, spent);
+        assert_eq!(s.focus(), Focus::Cell(Place::Backpack(0)), "back to a cell");
+    }
+
+    #[test]
+    fn the_plus_works_at_every_size() {
+        for (w, h) in SIZES {
+            let mut ch = with_points(1);
+            let mut s = InventoryScreen::new();
+            s.draw(&mut Ui::new(w, h), &ch);
+            let l = Layout::new(w, h);
+            let vit = Attribute::Vitality.index();
+            s.update(&mut ch, &click_at(l.plus[vit].center()), 0.016);
+            assert_eq!(ch.points, 0, "{w}x{h}");
+            assert_eq!(
+                ch.base.get(Attribute::Vitality),
+                test_character().base.get(Attribute::Vitality) + 1
+            );
+        }
+    }
+
+    #[test]
+    fn nothing_is_spent_without_points() {
+        let mut ch = test_character();
+        assert_eq!(ch.points, 0);
+        let mut s = InventoryScreen::new();
+        let l = Layout::new(DESIGN_W, DESIGN_H);
+        let before = ch.clone();
+        for b in l.plus {
+            s.update(&mut ch, &click_at(b.center()), 0.016);
+        }
+        assert_eq!(ch, before);
+        assert_eq!(s.message(), None);
+        // The keyboard never lands on a tile, whatever it presses.
+        s.selected = Place::Belt(0);
+        for input in [
+            press(|i| i.up = true),
+            press(|i| i.up = true),
+            press(|i| i.left = true),
+            press(|i| i.right = true),
+        ] {
+            s.update(&mut ch, &input, 0.016);
+            assert!(matches!(s.focus(), Focus::Cell(_)), "{:?}", s.focus());
+        }
+        assert_eq!(ch, before);
+    }
+
+    #[test]
+    fn hovering_a_tile_describes_it() {
+        let mut ch = test_character();
+        let mut s = InventoryScreen::new();
+        let l = Layout::new(DESIGN_W, DESIGN_H);
+        let tile = l.attributes[Attribute::Vitality.index()];
+        s.update(&mut ch, &press(|i| i.cursor = Some(tile.center())), 0.016);
+        assert_eq!(s.status_focus(), Focus::Attribute(Attribute::Vitality));
+        assert_eq!(s.focus(), Focus::Cell(Place::Backpack(0)), "hover only");
+        assert_eq!(s.status_target(), Place::Backpack(0));
+        let (title, detail, left) = attribute_status(&ch, Attribute::Vitality);
+        assert_eq!(title, "Vitality");
+        assert_eq!(detail, "Governs maximum health");
+        assert_eq!(left, None);
+
+        // With points, how to spend them and how many are left.
+        ch.points = 3;
+        let (_, detail, left) = attribute_status(&ch, Attribute::Strength);
+        assert_eq!(detail, "Governs damage   Enter or click + to raise it");
+        assert_eq!(left.as_deref(), Some("3 points left"));
+        ch.points = 1;
+        let (_, _, left) = attribute_status(&ch, Attribute::Strength);
+        assert_eq!(left.as_deref(), Some("1 point left"));
+        assert_eq!(points_to_spend(1), "1 point to spend");
+        assert_eq!(points_to_spend(3), "3 points to spend");
+    }
+
+    /// Every cell and tile the selection reaches from the start, with the
+    /// tiles in play.
+    fn reachable_with_tiles() -> Vec<Focus> {
+        let start = InventoryScreen::new().focus();
+        let mut seen = vec![start];
+        let mut queue = vec![start];
+        while let Some(f) = queue.pop() {
+            for d in [Dir::Up, Dir::Down, Dir::Left, Dir::Right] {
+                let n = navigate_focus(f, d, false, true);
+                if !seen.contains(&n) {
+                    seen.push(n);
+                    queue.push(n);
+                }
+            }
+        }
+        seen
+    }
+
+    #[test]
+    fn navigation_reaches_the_tiles_with_points() {
+        let seen = reachable_with_tiles();
+        for p in all_places() {
+            assert!(seen.contains(&Focus::Cell(p)), "{p:?} unreachable");
+        }
+        for a in Attribute::ALL {
+            assert!(seen.contains(&Focus::Attribute(a)), "{a:?} unreachable");
+        }
+        // The tiles sit in a row: left and right walk along it.
+        let go = |f, d| navigate_focus(f, d, false, true);
+        for pair in Attribute::ALL.windows(2) {
+            let (a, b) = (Focus::Attribute(pair[0]), Focus::Attribute(pair[1]));
+            assert_eq!(go(a, Dir::Right), b);
+            assert_eq!(go(b, Dir::Left), a);
+        }
+        // Up from the belt reaches them, and down comes back.
+        let str_tile = Focus::Attribute(Attribute::Strength);
+        assert_eq!(go(Focus::Cell(Place::Belt(0)), Dir::Up), str_tile);
+        assert_eq!(go(str_tile, Dir::Down), Focus::Cell(Place::Belt(0)));
+        // And without the tiles, the same step goes to a cell.
+        assert!(matches!(
+            navigate_focus(Focus::Cell(Place::Belt(0)), Dir::Up, false, false),
+            Focus::Cell(_)
+        ));
+    }
+
+    #[test]
+    fn keyboard_reaches_a_tile_and_spends() {
+        let mut ch = with_points(3);
+        let mut s = InventoryScreen::new();
+        s.selected = Place::Belt(0);
+        s.update(&mut ch, &press(|i| i.up = true), 0.016);
+        assert_eq!(s.focus(), Focus::Attribute(Attribute::Strength));
+        assert_eq!(s.selected(), Place::Belt(0), "the cell it came from");
+        assert_eq!(s.status_focus(), s.focus());
+        s.update(&mut ch, &press(|i| i.right = true), 0.016);
+        assert_eq!(s.focus(), Focus::Attribute(Attribute::Vitality));
+        let vit = ch.base.get(Attribute::Vitality);
+        s.update(&mut ch, &press(|i| i.activate = true), 0.016);
+        assert_eq!(ch.base.get(Attribute::Vitality), vit + 1);
+        assert_eq!(ch.points, 2);
+        let said = format!(
+            "Vitality raised to {}",
+            ch.attributes().get(Attribute::Vitality)
+        );
+        assert_eq!(s.message(), Some(said.as_str()));
+        // Still there, with points left: Enter again spends again.
+        assert_eq!(s.focus(), Focus::Attribute(Attribute::Vitality));
+        s.update(&mut ch, &press(|i| i.activate = true), 0.016);
+        assert_eq!(ch.base.get(Attribute::Vitality), vit + 2);
+
+        // Picking up and dropping on a tile leave the remembered cell alone.
+        ch.inventory
+            .move_item(Place::Backpack(4), Place::Belt(0))
+            .unwrap();
+        let before = ch.clone();
+        for input in [press(|i| i.pick = true), press(|i| i.drop = true)] {
+            let out = s.update(&mut ch, &input, 0.016);
+            assert!(out.dropped.is_empty());
+        }
+        assert_eq!(ch, before);
+        assert_eq!(s.held(), None);
+
+        // Down goes back to the item cells.
+        s.update(&mut ch, &press(|i| i.down = true), 0.016);
+        assert!(matches!(s.focus(), Focus::Cell(_)));
+    }
+
+    #[test]
+    fn focus_falls_back_when_points_run_out() {
+        let mut ch = with_points(1);
+        let mut s = InventoryScreen::new();
+        s.selected = Place::Belt(2);
+        s.update(&mut ch, &press(|i| i.up = true), 0.016);
+        let Focus::Attribute(a) = s.focus() else {
+            panic!("up from the belt reaches a tile");
+        };
+        s.update(&mut ch, &press(|i| i.activate = true), 0.016);
+        assert_eq!(ch.points, 0);
+        assert_eq!(s.focus(), Focus::Cell(Place::Belt(2)));
+        assert!(s.message().is_some_and(|m| m.starts_with(a.name())));
+        // Enter now acts on the cell again, not the tile.
+        let before = ch.base;
+        s.update(&mut ch, &press(|i| i.activate = true), 0.016);
+        assert_eq!(ch.base, before);
+        assert_eq!(s.message(), Some(InvError::Empty.message()));
+
+        // Points gone some other way also send the selection back.
+        let mut ch = with_points(2);
+        let mut s = InventoryScreen::new();
+        s.selected = Place::Belt(0);
+        s.update(&mut ch, &press(|i| i.up = true), 0.016);
+        assert!(matches!(s.focus(), Focus::Attribute(_)));
+        ch.points = 0;
+        s.update(&mut ch, &ScreenInput::default(), 0.016);
+        assert_eq!(s.focus(), Focus::Cell(Place::Belt(0)));
+    }
+
+    #[test]
+    fn clicking_a_cell_takes_the_selection_off_a_tile() {
+        let mut ch = with_points(2);
+        let mut s = InventoryScreen::new();
+        s.selected = Place::Belt(0);
+        s.update(&mut ch, &press(|i| i.up = true), 0.016);
+        let l = Layout::new(DESIGN_W, DESIGN_H);
+        s.update(&mut ch, &click_at(l.pack[7].center()), 0.016);
+        assert_eq!(s.focus(), Focus::Cell(Place::Backpack(7)));
+    }
+
+    #[test]
+    fn plus_buttons_and_points_note_fit_their_places() {
+        for (w, h) in SIZES {
+            let l = Layout::new(w, h);
+            let k = l.k();
+            for (i, (b, tile)) in l.plus.iter().zip(l.attributes).enumerate() {
+                assert!(tile.encloses(b), "{w}x{h}: + {i} outside its tile");
+                // Clear of the label and of a three-digit value.
+                let cx = tile.center().x;
+                let (lw, lh) = Ui::text_size(l.t(2), "WIS");
+                let label = Rect::new(cx - lw as f32 / 2.0, tile.y + 7.0 * k, lw as f32, lh as f32);
+                let (vw, vh) = Ui::text_size(l.t(3), "999");
+                let value = Rect::new(
+                    cx - vw as f32 / 2.0,
+                    tile.y + 29.0 * k,
+                    vw as f32,
+                    vh as f32,
+                );
+                assert!(!b.overlaps(&label), "{w}x{h}: + {i} on the label");
+                assert!(!b.overlaps(&value), "{w}x{h}: + {i} on the value");
+                // And clear of the corner rivets.
+                let rivet = Rect::new(tile.right() - 4.0 * k, tile.y + 2.0 * k, 2.0 * k, 2.0 * k);
+                assert!(!b.overlaps(&rivet), "{w}x{h}: + {i} on a rivet");
+            }
+            assert!(l.panel.encloses(&l.points));
+            for other in [l.close, l.portrait, l.perks, l.status, l.doll]
+                .into_iter()
+                .chain(l.attributes)
+                .chain(l.info)
+                .chain(l.cells().map(|(_, r)| r))
+            {
+                assert!(
+                    !l.points.overlaps(&other),
+                    "{w}x{h}: points note on {other:?}"
+                );
+            }
+            for b in l.plus {
+                for (p, r) in l.cells() {
+                    assert!(!b.overlaps(&r), "{w}x{h}: + on {p:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn points_text_fits() {
+        let l = Layout::new(DESIGN_W, DESIGN_H);
+        // The note in the header, and the level line beside it.
+        assert!(text_w(2, &points_to_spend(99)) <= l.points.w);
+        let level_room = l.points.x - 146.0 - 12.0;
+        assert!(text_w(2, "Level 99 Barbarian") <= level_room);
+        // The status bar keeps the description at full size.
+        let ch = with_points(99);
+        for a in Attribute::ALL {
+            let (title, detail, left) = attribute_status(&ch, a);
+            let room = l.status.w - 24.0;
+            assert!(text_w(2, &detail) <= room, "{detail}");
+            let tag = text_w(2, left.as_deref().unwrap_or(""));
+            assert!(tag <= room * 0.4);
+            assert!(text_w(2, &title) + tag + 20.0 <= room);
+        }
+        // The hints with spending still clear the belt's note.
+        let belt_note_right = l.belt[BELT_SIZE - 1].right();
+        for points in [0, 3] {
+            let left = 1248.0 - text_w(1, key_hints(points));
+            assert!(left > belt_note_right + 24.0, "{left}");
+        }
+        assert!(key_hints(3).contains("spend"));
+        assert!(!key_hints(0).contains("spend"));
+    }
+
+    #[test]
+    fn drawing_with_points_works_at_every_size() {
+        for (w, h) in SIZES {
+            let without = {
+                let mut ui = Ui::new(w, h);
+                InventoryScreen::new().draw(&mut ui, &test_character());
+                ui.quad_count()
+            };
+            let mut ch = with_points(3);
+            let mut s = InventoryScreen::new();
+            s.selected = Place::Belt(0);
+            s.update(&mut ch, &press(|i| i.up = true), 0.016);
+            s.update(&mut ch, &press(|i| i.activate = true), 0.016);
+            let mut ui = Ui::new(w, h);
+            s.draw(&mut ui, &ch);
+            assert!(ui.quad_count() > without, "{w}x{h}: the buttons show");
+            // Held items float by a tile too.
+            s.held = Some(Place::Backpack(0));
+            s.update(&mut ch, &press(|i| i.cursor = None), 0.016);
+            let mut ui = Ui::new(w, h);
+            s.draw(&mut ui, &ch);
+            assert!(ui.quad_count() > 500);
+        }
+    }
+
     /// Renders the screen to PNGs under the target directory, to look at:
     /// `cargo test -p game inventory_screenshot -- --ignored`.
     #[test]
@@ -2173,6 +2766,24 @@ mod tests {
             }
             let name = format!("inventory_1280_{}", class.name().to_lowercase());
             shots.push((name, 1280, 720, ch, s));
+        }
+        // Points to spend: the keyboard on a tile just after spending one,
+        // and the mouse resting on a "+".
+        for (w, h) in [(1280, 720), (2560, 1440)] {
+            let mut ch = ranger();
+            ch.points = 4;
+            let mut s = InventoryScreen::new();
+            s.draw(&mut Ui::new(w, h), &ch);
+            s.selected = Place::Belt(0);
+            s.update(&mut ch, &press(|i| i.up = true), 0.016);
+            s.update(&mut ch, &press(|i| i.right = true), 0.016);
+            s.update(&mut ch, &press(|i| i.activate = true), 0.016);
+            shots.push((format!("inventory_{w}_points"), w, h, ch.clone(), s));
+            let mut s = InventoryScreen::new();
+            s.draw(&mut Ui::new(w, h), &ch);
+            let plus = Layout::new(w, h).plus[Attribute::Dexterity.index()];
+            s.update(&mut ch, &press(|i| i.cursor = Some(plus.center())), 0.016);
+            shots.push((format!("inventory_{w}_points_hover"), w, h, ch, s));
         }
 
         for (name, w, h, ch, screen) in shots {
