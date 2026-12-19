@@ -341,6 +341,8 @@ pub struct PauseMenu {
     /// Seconds a left or right key has been held on a slider, counting up
     /// from minus the repeat delay.
     repeat: f32,
+    /// A left or right key is held down on a slider.
+    holding: bool,
     /// Seconds until the next volume test sound may play.
     preview_wait: f32,
     cursor: Option<Vec2>,
@@ -357,6 +359,7 @@ impl Default for PauseMenu {
             selected: Row::Resume,
             dragging: None,
             repeat: 0.0,
+            holding: false,
             preview_wait: 0.0,
             cursor: None,
             screen_size: Cell::new((DESIGN_W as u32, DESIGN_H as u32)),
@@ -371,8 +374,15 @@ impl PauseMenu {
     }
 
     /// Whether a slider is being dragged.
+    #[cfg(test)]
     pub fn dragging(&self) -> bool {
         self.dragging.is_some()
+    }
+
+    /// Whether a slider is on the move, dragged or with a key held on it:
+    /// its setting is not written until it stops.
+    pub fn adjusting(&self) -> bool {
+        self.dragging.is_some() || self.holding
     }
 
     /// Puts the screen up, with Resume picked.
@@ -381,6 +391,7 @@ impl PauseMenu {
         self.selected = Row::Resume;
         self.dragging = None;
         self.repeat = 0.0;
+        self.holding = false;
         self.cursor = None;
     }
 
@@ -418,6 +429,7 @@ impl PauseMenu {
         let mut out = PauseOutcome::default();
         let volume = s.volume;
         self.preview_wait = (self.preview_wait - dt).max(0.0);
+        self.holding = false;
         if input.close {
             self.dragging = None;
             out.resume = true;
@@ -479,10 +491,11 @@ impl PauseMenu {
             self.selected = Row::ALL[(at + 1) % n];
         }
         let dir = i32::from(input.right) - i32::from(input.left);
+        self.holding = self.selected.slider().is_some() && input.left_held != input.right_held;
         if dir != 0 {
             out.changed |= step(self.selected, s, dir);
             self.repeat = -REPEAT_DELAY;
-        } else if self.selected.slider().is_some() && input.left_held != input.right_held {
+        } else if self.holding {
             // Held: after a moment the slider keeps going.
             self.repeat += dt;
             if self.repeat >= 0.0 {
@@ -503,6 +516,7 @@ impl PauseMenu {
         }
         if out.resume || out.quit {
             self.dragging = None;
+            self.holding = false;
         }
         out
     }
@@ -638,8 +652,8 @@ impl World {
             let me = Listener::of(&self.player);
             self.sfx.play(Cue::new(SoundId::PickUp), me, false);
         }
-        // Written as each change is made, a slider's when it is let go.
-        if !self.pause.dragging() {
+        // Written as each change is made; a slider's when it stops.
+        if !self.pause.adjusting() {
             self.prefs.save_if_changed();
         }
         if out.quit {
@@ -793,6 +807,9 @@ mod tests {
             tick(&mut m, &mut s, held);
         }
         assert_eq!(s.volume, 0);
+        assert!(m.adjusting(), "held: not written yet");
+        tick(&mut m, &mut s, PauseInput::default());
+        assert!(!m.adjusting(), "let go: written");
         // Let go, it stops; the frame rate row does not run on its own.
         let v = s.sensitivity;
         tick(&mut m, &mut s, keys(|i| i.up = true));
@@ -1125,6 +1142,14 @@ mod tests {
         run_ticks(&mut world, &[KeyCode::ArrowDown], 1);
         run_ticks(&mut world, &[KeyCode::ArrowRight], 1);
         assert_eq!(world.prefs.values.sensitivity, 1.05);
+        // A slider held on the move is written once it stops.
+        run_ticks(&mut world, &[KeyCode::ArrowDown], 1);
+        run_ticks(&mut world, &[KeyCode::ArrowLeft], 40);
+        let volume = world.prefs.values.volume;
+        assert!(volume < 90, "{volume}");
+        assert_eq!(crate::settings::load(&path).volume, 100);
+        run_ticks(&mut world, &[], 1);
+        assert_eq!(crate::settings::load(&path).volume, volume);
         // Mouse look turns by the setting.
         run_ticks(&mut world, &[KeyCode::Escape], 1);
         let yaw = world.player.yaw;
