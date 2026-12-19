@@ -24,10 +24,18 @@ pub const FACE: Rect = Rect::new(2.0, 2.0, 46.0, 50.0);
 pub const SCALP: Rect = Rect::new(48.0, 2.0, 88.0, 34.0);
 /// The trunk, wrapped all the way round it, the seam down the spine.
 pub const TORSO: Rect = Rect::new(2.0, 52.0, 66.0, 126.0);
-/// An upper arm, forearm or the neck, wrapped round it: sinews and veins.
+/// An upper arm or the neck, wrapped round it, its outside in the middle:
+/// one cord of muscle and a hollow beside it.
 pub const ARM: Rect = Rect::new(90.0, 2.0, 108.0, 62.0);
-/// A thigh or shin, wrapped round it.
-pub const LEG: Rect = Rect::new(110.0, 2.0, 126.0, 62.0);
+/// A thigh, wrapped round it, its outside in the middle.
+pub const THIGH: Rect = Rect::new(110.0, 2.0, 126.0, 30.0);
+/// A shin, wrapped round it, its front in the middle.
+pub const SHIN: Rect = Rect::new(110.0, 32.0, 126.0, 62.0);
+/// A forearm, wrapped round it, its outside in the middle: two bones under
+/// the skin, tendons at the wrist.
+pub const FOREARM: Rect = Rect::new(92.0, 102.0, 118.0, 126.0);
+/// A knob of spine standing out of the back, laid along it from its root.
+pub const KNOB: Rect = Rect::new(120.0, 102.0, 126.0, 126.0);
 /// The back of a hand, wrapped round it, palm round the edges.
 pub const HAND: Rect = Rect::new(48.0, 36.0, 68.0, 50.0);
 /// A finger or toe laid along it, ending in its claw.
@@ -372,43 +380,99 @@ fn torso(s: f32, t: f32, _x: f32, _y: f32) -> [f32; 3] {
     col
 }
 
-/// An arm or the neck, round it (s, its outside in the middle) and along
-/// it (t): stringy sinews standing out along it with dark grooves between,
-/// the ridge of a bone, veins, claw scratches, old blood, the inside in
-/// shadow, and a bony knob at each end.
+/// An upper arm or the neck, round it (s, its outside in the middle) and
+/// from its top (t = 0) to its foot: a bony knob at each end with a dark
+/// crease below the shoulder and above the elbow, one cord of muscle lit
+/// down its outside with a hollow beside it, the inside in shadow, claw
+/// scratches and old blood.
 fn arm(s: f32, t: f32, _x: f32, _y: f32) -> [f32; 3] {
     let (u, v) = (s * S, t * 64.0);
     let mut col = dead_skin(u, v, 530);
     let mut k = sinews(s, u, v, 531);
-    // The bone's ridge, lit, with a groove beside it.
-    k *= 1.0 + 0.22 * bump(s, 0.32, 0.025) * bump(t, 0.5, 0.4) - 0.18 * bump(s, 0.36, 0.03);
-    k *= ends(t);
+    let middle = smoothstep(0.1, 0.25, t) * (1.0 - smoothstep(0.75, 0.88, t));
+    k *= 1.0 + middle * (0.28 * bump(s, 0.42, 0.07) - 0.35 * bump(s, 0.56, 0.05));
+    k *= creases(t, 0.14, 0.86);
     let scratch = jagged((s - 0.2 - 0.3 * t) * 0.3, t * 0.3, 0.003, 532) * bump(t, 0.5, 0.25);
     col = mix(col, [0.4, 0.17, 0.14], 0.7 * scratch);
     col = mix(
         col,
         BLOOD,
-        0.75 * smoothstep(0.62, 0.8, fbm(u, v, 8, 3, 533)) * smoothstep(0.5, 0.9, t),
+        0.6 * smoothstep(0.66, 0.8, fbm(u, v, 8, 3, 533)) * smoothstep(0.5, 0.9, t),
     );
     scale(col, k)
 }
 
-/// A thigh or shin, round it (s, its outside in the middle) and along it
-/// (t): sinews, the shinbone's lit edge, the inside in shadow, a knob at
-/// the knee, scabs, and dirt caked thicker towards the foot.
-fn leg(s: f32, t: f32, _x: f32, _y: f32) -> [f32; 3] {
-    let (u, v) = (s * S, t * 64.0);
+/// A forearm round it (s, its outside in the middle) from the elbow
+/// (t = 0) to the wrist: its two bones lit along it with a groove between,
+/// the tendons standing out towards the wrist, a knob of elbow, dark
+/// creases at both joints, blood crusted near the hand.
+fn forearm(s: f32, t: f32, _x: f32, _y: f32) -> [f32; 3] {
+    let (u, v) = (s * S, t * 48.0);
+    let mut col = dead_skin(u, v, 535);
+    let mut k = sinews(s, u, v, 536);
+    let bones = 0.26 * (bump(s, 0.36, 0.05) + bump(s, 0.64, 0.05)) - 0.3 * bump(s, 0.5, 0.06);
+    k *= 1.0 + bones * smoothstep(0.08, 0.2, t);
+    let tendons = (s * 16.0 * TAU).cos().max(0.0) * bump(s, 0.5, 0.3);
+    k *= 1.0 + 0.22 * tendons * smoothstep(0.55, 0.8, t)
+        - 0.12 * smoothstep(0.6, 0.85, t) * (1.0 - tendons);
+    k *= creases(t, 0.1, 0.95);
+    col = mix(
+        col,
+        BLOOD,
+        0.75 * smoothstep(0.6, 0.78, fbm(u, v, 8, 3, 537)) * smoothstep(0.6, 1.0, t),
+    );
+    scale(col, k)
+}
+
+/// A thigh, round it (s, its outside in the middle) from the hip (t = 0)
+/// to the knee: sinews, the inside in shadow, a lit knob of knee with a
+/// crease above it, scabs.
+fn thigh(s: f32, t: f32, _x: f32, _y: f32) -> [f32; 3] {
+    let (u, v) = (s * S, t * 48.0);
     let mut col = dead_skin(u, v, 540);
     let mut k = sinews(s, u, v, 541);
-    k *= 1.0 + 0.24 * bump(s, 0.27, 0.025) - 0.16 * bump(s, 0.31, 0.03);
-    k *= ends(t);
+    k *= creases(t, 0.05, 0.84);
     col = mix(
         col,
         BLOOD,
         0.7 * smoothstep(0.72, 0.84, fbm(u, v, 16, 3, 542)),
     );
-    let dirt = smoothstep(0.35, 1.0, t) * smoothstep(0.4, 0.65, fbm(u, v, 8, 3, 543));
+    col = mix(col, UMBER, 0.3 * smoothstep(0.5, 1.0, t));
+    scale(col, k)
+}
+
+/// A shin, round it (s, its front in the middle) from the knee (t = 0) to
+/// the ankle: the kneecap lit at the top, the shinbone's edge lit straight
+/// down the front with shadow falling off either side, the calf behind in
+/// shadow, dirt caked thicker towards the foot.
+fn shin(s: f32, t: f32, _x: f32, _y: f32) -> [f32; 3] {
+    let (u, v) = (s * S, t * 64.0);
+    let mut col = dead_skin(u, v, 545);
+    let back = 1.0 - bump(s, 0.5, 0.45);
+    let mut k = 0.92 + 0.2 * (fbm2(u, v, 10, 1, 3, 546) - 0.5);
+    k *= 1.0 + 0.32 * bump(s, 0.5, 0.03) * smoothstep(0.12, 0.2, t)
+        - 0.2 * bump((s - 0.5).abs(), 0.07, 0.04);
+    k *= 1.0 - 0.4 * back;
+    // The kneecap, and the crease behind the knee.
+    k *= 1.0 + 0.25 * bump(t, 0.05, 0.05) * bump(s, 0.5, 0.2);
+    k *= 1.0 - 0.5 * bump(t, 0.1, 0.05) * back;
+    k *= creases(t, -1.0, 0.95);
+    let dirt = smoothstep(0.35, 1.0, t) * smoothstep(0.4, 0.65, fbm(u, v, 8, 3, 547));
     col = mix(col, scale(UMBER, 0.9), 0.75 * dirt);
+    col = mix(
+        col,
+        BLOOD,
+        0.6 * smoothstep(0.74, 0.86, fbm(u, v, 16, 3, 548)),
+    );
+    scale(col, k)
+}
+
+/// A knob of spine from its root (s = 0) to its blunt tip: the skin's own
+/// colour, drawn tight and pale over the bone at the tip, dark and creased
+/// where it rises from the back.
+fn knob(s: f32, t: f32, x: f32, y: f32) -> [f32; 3] {
+    let col = dead_skin(x * 2.0, y, 550);
+    let k = (0.5 + 0.55 * smoothstep(0.0, 0.6, s)) * (0.75 + 0.3 * (1.0 - (2.0 * t - 1.0).powi(2)));
     scale(col, k)
 }
 
@@ -417,16 +481,20 @@ fn leg(s: f32, t: f32, _x: f32, _y: f32) -> [f32; 3] {
 fn sinews(s: f32, u: f32, v: f32, seed: u32) -> f32 {
     let wander = 0.25 * (fbm2(u, v, 4, 2, 2, seed) - 0.5);
     let cord = ((s * 7.0 + wander) * TAU).cos();
-    let mut k = 0.86 + 0.16 * cord * (0.5 + fbm2(u, v, 6, 2, 2, seed + 1));
-    k *= 0.85 + 0.3 * (fbm2(u, v, 12, 1, 3, seed + 2) - 0.5) + 0.15;
-    k * (0.58 + 0.42 * bump(s, 0.5, 0.5))
+    let mut k = 0.88 + 0.12 * cord * (0.5 + fbm2(u, v, 6, 2, 2, seed + 1));
+    k *= 1.0 + 0.3 * (fbm2(u, v, 12, 1, 3, seed + 2) - 0.5);
+    k * (0.55 + 0.45 * bump(s, 0.5, 0.5))
 }
 
-/// The shading along a limb from end to end: a lit knob of bone near each
-/// end, gone dark with grime where it tucks into the joint.
-fn ends(t: f32) -> f32 {
-    let end = t.min(1.0 - t);
-    (1.0 + 0.18 * bump(end, 0.07, 0.04)) * (0.5 + 0.5 * smoothstep(0.0, 0.05, end))
+/// The shading along a limb: a dark crease at `top` and at `foot` (as
+/// shares of its length) where it bends, and the knob of bone beyond each
+/// lit. A crease off the patch is left out.
+fn creases(t: f32, top: f32, foot: f32) -> f32 {
+    let mut k = 1.0;
+    for (at, knob) in [(top, top - 0.06), (foot, foot + 0.05)] {
+        k *= 1.0 - 0.4 * bump(t, at, 0.035) + 0.15 * bump(t, knob, 0.04);
+    }
+    k
 }
 
 /// The back of a hand (the middle of the patch) from its knuckles (t = 0)
@@ -463,8 +531,8 @@ fn finger(s: f32, t: f32, x: f32, y: f32) -> [f32; 3] {
     skin = scale(skin, 1.0 + knuckle(0.43) + knuckle(0.2) * 0.6);
     skin = mix(skin, BLOOD, 0.6 * smoothstep(0.45, 0.72, s));
     let horn = mix(
-        [0.3, 0.23, 0.14],
-        [0.2, 0.15, 0.09],
+        [0.22, 0.17, 0.1],
+        [0.15, 0.11, 0.07],
         fbm2(x, y, 4, 32, 2, 561),
     );
     let claw = mix(horn, BLOOD, smoothstep(0.84, 0.95, s));
@@ -567,7 +635,10 @@ pub fn ghoul_skin() -> Image {
         (SCALP, &scalp),
         (TORSO, &torso),
         (ARM, &arm),
-        (LEG, &leg),
+        (THIGH, &thigh),
+        (SHIN, &shin),
+        (FOREARM, &forearm),
+        (KNOB, &knob),
         (HAND, &hand),
         (FINGER, &finger),
         (MOUTH, &mouth),
@@ -583,8 +654,9 @@ pub fn ghoul_skin() -> Image {
 mod tests {
     use super::*;
 
-    const ALL: [Rect; 13] = [
-        FACE, SCALP, TORSO, ARM, LEG, HAND, FINGER, MOUTH, TOOTH, FOOT, CLOTH, HORN, IRON,
+    const ALL: [Rect; 16] = [
+        FACE, SCALP, TORSO, ARM, THIGH, SHIN, FOREARM, KNOB, HAND, FINGER, MOUTH, TOOTH, FOOT,
+        CLOTH, HORN, IRON,
     ];
 
     #[test]

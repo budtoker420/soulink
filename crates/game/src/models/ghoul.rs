@@ -168,7 +168,8 @@ fn torso(art: &mut Art) {
         );
     });
     for (at, dir) in ghoul_spine() {
-        spur(art, at, dir, 0.035, 0.013);
+        // Low, blunt knobs of bone under the skin.
+        spur(art, at, dir, 0.022, 0.015, skin::KNOB);
     }
     // A rag hanging from the hips in uneven strips, front and back.
     let strips = [
@@ -231,19 +232,12 @@ fn torso(art: &mut Art) {
 }
 
 /// A spur of bone or horn standing out of the skin at `at`, pointing along
-/// `dir`, `length` long and `r` round at its root.
-fn spur(art: &mut Art, at: Vec3, dir: Vec3, length: f32, r: f32) {
+/// `dir`, `length` long and `r` round at its root, wearing `rect`.
+fn spur(art: &mut Art, at: Vec3, dir: Vec3, length: f32, r: f32, rect: Rect) {
     let tip = at + dir * length;
-    along_path(
-        art,
-        layer::SKIN_GHOUL,
-        skin::HORN,
-        &[at, tip],
-        Vec3::Y,
-        |art| {
-            art.cone(at, tip, r, 4, SKIN);
-        },
-    );
+    along_path(art, layer::SKIN_GHOUL, rect, &[at, tip], Vec3::Y, |art| {
+        art.cone(at, tip, r, 4, SKIN);
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -412,17 +406,16 @@ fn head(art: &mut Art) {
     );
     // Teeth: uneven, a gap here and there, two long fangs at the corners
     // above; three crooked ones rising from the jaw.
-    for (x, z, length, r) in [
-        (0.005, -0.311, 0.009, 0.0034),
-        (0.011, -0.307, 0.012, 0.0036),
-        (0.018, -0.3, 0.021, 0.0045),
-        (-0.006, -0.311, 0.007, 0.0032),
-        (-0.013, -0.305, 0.006, 0.003),
-        (-0.018, -0.3, 0.019, 0.0045),
+    for (x, z, length, r, lean_x, lean_z) in [
+        (0.004, -0.311, 0.006, 0.003, 0.001, 0.0),
+        (0.0105, -0.307, 0.013, 0.0037, -0.002, -0.003),
+        (0.018, -0.3, 0.022, 0.0046, 0.002, -0.002),
+        (-0.005, -0.311, 0.0105, 0.0034, 0.0015, -0.004),
+        (-0.012, -0.306, 0.005, 0.003, -0.001, 0.0),
+        (-0.019, -0.299, 0.017, 0.0043, -0.003, -0.001),
     ] {
         let base = Vec3::new(x, 0.58, z);
-        let lean = Vec3::new(0.12 * x, -length, -0.002);
-        fang(art, base, base + lean, r);
+        fang(art, base, base + Vec3::new(lean_x, -length, lean_z), r);
     }
     for (x, y, z, length) in [
         (0.007, 0.54, -0.282, 0.008),
@@ -481,62 +474,72 @@ fn clawed(art: &mut Art, path: &[Vec3], r: f32, up: Vec3, lead: f32) {
     });
 }
 
-/// A limb through `path` of (point, radius), wearing `rect` wrapped round
-/// it from `a` (its foot) to `b`, its middle facing `front`. Ends of radius
-/// 0 close in a rounded knob, so where two limbs meet no step shows.
+/// A limb through `path` of (point, depth, width), wearing `rect`
+/// wrapped round it from `a` (its foot) to `b`, its middle facing `front`.
+/// Ends of size 0 close in a rounded knob buried in the next part, so where
+/// two parts meet no step shows.
 #[allow(clippy::too_many_arguments)]
 fn limb(
     art: &mut Art,
-    path: &[(Vec3, f32)],
+    path: &[(Vec3, f32, f32)],
     sides: usize,
     rect: Rect,
     a: Vec3,
     b: Vec3,
     front: Vec3,
 ) {
-    let rings: Vec<(Vec3, f32, f32)> = path.iter().map(|&(p, r)| (p, r, r)).collect();
     art.smooth(ROUND, |art| {
         art.wrapped(layer::SKIN_GHOUL, rect, a, b, front, TAU, |art| {
-            art.sweep(&rings, sides, PI / sides as f32, Vec3::X, true, SKIN);
+            art.sweep(path, sides, PI / sides as f32, Vec3::X, true, SKIN);
         });
     });
 }
 
-/// The arm on `side`: a bony shoulder, a wasted upper arm tapering to a
-/// knob of elbow, a sinewy forearm, and a clawed hand.
+/// The arm on `side`, wasted and thinner than the legs: a bony knob of
+/// shoulder, a thin upper arm with one cord of muscle left on it, a knob
+/// of elbow, a flat forearm over its two bones, tendons at the wrist, and
+/// a clawed hand.
 fn arm(art: &mut Art, side: usize) {
     let [shoulder, elbow, wrist] = GHOUL.arms[side];
     let sx = if side == part::RIGHT { 1.0 } else { -1.0 };
     let out = Vec3::new(sx, 0.0, 0.0);
     let upper = (elbow - shoulder).normalize();
     let lower = (wrist - elbow).normalize();
+    let along_arm = |f: f32, r: f32| (shoulder.lerp(elbow, f), r, r);
     art.part(part::arm(side), |art| {
         let path = [
-            (shoulder + Vec3::new(-0.01 * sx, 0.03, 0.012), 0.014),
-            (shoulder + Vec3::new(-0.004 * sx, 0.008, 0.004), 0.034),
-            (shoulder.lerp(elbow, 0.3), 0.033),
-            (shoulder.lerp(elbow, 0.65), 0.024),
-            (elbow, 0.025),
-            (elbow + upper * 0.017, 0.014),
-            (elbow + upper * 0.024, 0.0),
+            (shoulder + Vec3::new(-0.008 * sx, 0.03, 0.01), 0.0, 0.0),
+            (
+                shoulder + Vec3::new(-0.004 * sx, 0.018, 0.006),
+                0.017,
+                0.017,
+            ),
+            (shoulder, 0.024, 0.024),
+            along_arm(0.22, 0.017),
+            along_arm(0.5, 0.019),
+            along_arm(0.82, 0.014),
+            (elbow, 0.0185, 0.0185),
+            (elbow + upper * 0.016, 0.011, 0.011),
+            (elbow + upper * 0.028, 0.0, 0.0),
         ];
-        limb(art, &path, 6, skin::ARM, elbow, shoulder, out);
+        limb(art, &path, 5, skin::ARM, elbow, shoulder, out);
     });
     art.part(part::forearm(side), |art| {
+        let at = |f: f32| elbow.lerp(wrist, f);
         let path = [
-            (elbow - lower * 0.022, 0.0),
-            (elbow - lower * 0.012, 0.018),
-            (elbow, 0.024),
-            (elbow.lerp(wrist, 0.28), 0.024),
-            (elbow.lerp(wrist, 0.7), 0.017),
-            (wrist, 0.015),
+            (elbow - lower * 0.03, 0.0, 0.0),
+            (elbow - lower * 0.015, 0.012, 0.012),
+            (elbow, 0.017, 0.017),
+            (at(0.25), 0.014, 0.019),
+            (at(0.6), 0.011, 0.016),
+            (at(0.88), 0.009, 0.0135),
+            (wrist, 0.01, 0.014),
         ];
-        limb(art, &path, 5, skin::ARM, wrist, elbow, out);
-        // The hand turns out at the wrist, to hang beside the thigh rather
-        // than in front of the body.
-        art.smooth(ROUND, |art| {
-            claw(art, wrist, (lower + out * 0.6).normalize(), sx)
-        });
+        limb(art, &path, 5, skin::FOREARM, wrist, elbow, out);
+        // The hand hangs out and down from the wrist, beside the thigh
+        // rather than in front of the body.
+        let hang = (lower * 0.7 + out * 0.5 - Vec3::Y * 0.4).normalize();
+        art.smooth(ROUND, |art| claw(art, wrist, hang, sx));
     });
 }
 
@@ -581,8 +584,8 @@ fn claw(art: &mut Art, wrist: Vec3, dir: Vec3, sx: f32) {
     clawed(art, &[base, p1, p2], 0.0058, up, 0.018);
 }
 
-/// The leg on `side`: a wasted thigh tapering to a knob of knee, a
-/// stringy shin, and a long foot with clawed toes.
+/// The leg on `side`: a wasted thigh tapering to a knob of knee, a shin
+/// over its bone with a calf behind, and a long foot with clawed toes.
 fn leg(art: &mut Art, side: usize) {
     let [hip, knee, ankle] = GHOUL.legs.expect("the ghoul has legs")[side];
     let sx = if side == part::RIGHT { 1.0 } else { -1.0 };
@@ -590,27 +593,32 @@ fn leg(art: &mut Art, side: usize) {
     let upper = (knee - hip).normalize();
     let lower = (ankle - knee).normalize();
     art.part(part::thigh(side), |art| {
+        let at = |f: f32, r: f32| (hip.lerp(knee, f), r, r);
         let path = [
-            (hip + Vec3::new(-0.01 * sx, 0.032, 0.0), 0.02),
-            (hip + Vec3::new(0.0, 0.01, 0.0), 0.046),
-            (hip.lerp(knee, 0.35), 0.043),
-            (hip.lerp(knee, 0.75), 0.029),
-            (knee, 0.031),
-            (knee + upper * 0.02, 0.016),
-            (knee + upper * 0.028, 0.0),
+            (hip + Vec3::new(-0.01 * sx, 0.032, 0.0), 0.02, 0.02),
+            (hip + Vec3::new(0.0, 0.01, 0.0), 0.046, 0.046),
+            at(0.35, 0.043),
+            at(0.75, 0.029),
+            (knee, 0.03, 0.03),
+            (knee + upper * 0.02, 0.016, 0.016),
+            (knee + upper * 0.032, 0.0, 0.0),
         ];
-        limb(art, &path, 6, skin::LEG, knee, hip, out);
+        limb(art, &path, 6, skin::THIGH, knee, hip, out);
     });
     art.part(part::shin(side), |art| {
+        let at = |f: f32, r: f32| (knee.lerp(ankle, f), r, r);
         let path = [
-            (knee - lower * 0.024, 0.0),
-            (knee - lower * 0.013, 0.021),
-            (knee, 0.03),
-            (knee.lerp(ankle, 0.28), 0.03),
-            (knee.lerp(ankle, 0.7), 0.019),
-            (ankle, 0.018),
+            (knee - lower * 0.03, 0.0, 0.0),
+            (knee - lower * 0.015, 0.02, 0.02),
+            (knee, 0.029, 0.029),
+            at(0.2, 0.025),
+            at(0.45, 0.027),
+            at(0.8, 0.018),
+            (ankle, 0.017, 0.017),
         ];
-        limb(art, &path, 5, skin::LEG, ankle, knee, out);
+        // Its front faces forward, so the shinbone runs down the middle of
+        // the patch.
+        limb(art, &path, 5, skin::SHIN, ankle, knee, Vec3::NEG_Z);
         art.smooth(ROUND, |art| foot(art, ankle, sx));
     });
 }
@@ -660,7 +668,7 @@ fn foot(art: &mut Art, ankle: Vec3, sx: f32) {
 /// along its hunch, and a rusted, spiked iron collar.
 pub(super) fn ghoul_elite_gear(art: &mut Art) {
     for (at, dir) in ghoul_spine().into_iter().take(4) {
-        spur(art, at, dir, 0.075, 0.019);
+        spur(art, at, dir, 0.075, 0.019, skin::HORN);
     }
     // The horns and the collar go where the head goes.
     art.part(part::HEAD, ghoul_headgear);
