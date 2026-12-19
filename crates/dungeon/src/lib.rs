@@ -85,6 +85,9 @@ pub enum FloorKind {
 pub enum SpawnKind {
     /// An ordinary enemy, scaled by depth.
     Enemy,
+    /// An elite: a tougher one of the ordinary enemies. Only ever sealed in
+    /// a secret room.
+    Elite,
     /// A chest. Solid: it blocks movement, but is never placed where it could
     /// cut any walkable tile off from the rest.
     Chest,
@@ -107,6 +110,7 @@ impl SpawnKind {
     pub fn to_char(self) -> char {
         match self {
             SpawnKind::Enemy => 'e',
+            SpawnKind::Elite => 'E',
             SpawnKind::Chest => 'c',
             SpawnKind::SubBoss => 'b',
             SpawnKind::Boss => 'B',
@@ -120,11 +124,13 @@ impl SpawnKind {
 /// - each spawn is on a plain [`Tile::Floor`] tile inside a room (never a
 ///   corridor, door, the stairs or the entrance tile), not orthogonally next
 ///   to a door or secret door, and no two spawns share a tile;
-/// - hostile spawns are never in the entrance room, a secret room, or fewer
-///   than [`SAFE_DISTANCE`] steps from the entrance;
-/// - every secret room has at least one chest; other rooms get one now and
-///   then, preferably in a corner or against a wall, and with all chests
-///   treated as solid every walkable tile is still connected;
+/// - hostile spawns are never in the entrance room, nor fewer than
+///   [`SAFE_DISTANCE`] steps from the entrance, nor in a secret room, save
+///   for the one [`SpawnKind::Elite`] some secret rooms hold (and there is
+///   no way to that one until its door is found);
+/// - every secret room has two chests; other rooms get one now and then.
+///   Chests go in a corner or against a wall when they can, and with all of
+///   them treated as solid every walkable tile is still connected;
 /// - exactly one [`SpawnKind::SubBoss`] on a sub-boss floor, in
 ///   [`Floor::sub_boss_room`]; exactly one [`SpawnKind::Boss`] on a boss
 ///   floor, in [`Floor::boss_room`], which holds no ordinary enemies.
@@ -315,7 +321,7 @@ impl Floor {
     }
 
     /// Like [`Floor::to_ascii`], with spawns drawn over their tiles: `e`
-    /// enemy, `c` chest, `b` sub-boss, `B` boss.
+    /// enemy, `E` elite, `c` chest, `b` sub-boss, `B` boss.
     pub fn to_ascii_with_spawns(&self) -> String {
         let mut grid: Vec<Vec<char>> = self
             .to_ascii()

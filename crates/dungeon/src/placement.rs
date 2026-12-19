@@ -20,8 +20,10 @@ const ENEMY_DENSITY_BASE: u32 = 25;
 const ENEMY_DENSITY_PER_DEPTH: u32 = 2;
 /// ...counting at most this many floors (so density tops out at depth 61).
 const ENEMY_DENSITY_DEPTH_CAP: u32 = 60;
-/// A secret room at least this large has a chance of a second chest.
-const SECRET_SECOND_CHEST_AREA: u32 = 12;
+/// Chests in every secret room.
+const SECRET_CHESTS: u32 = 2;
+/// This many secret rooms in a hundred have an elite waiting inside.
+const SECRET_ELITE_PERCENT: u32 = 40;
 
 /// Enemies per thousand room tiles at `depth`.
 pub(crate) fn enemy_density(depth: u32) -> u32 {
@@ -44,6 +46,8 @@ pub(crate) fn place(
     }
     p.place_chests();
     p.place_enemies();
+    // Last, so the rest of the floor is as it would be without them.
+    p.place_secret_elites();
     (p.spawns, sub_boss_room)
 }
 
@@ -180,8 +184,7 @@ impl<'a> Placer<'a> {
         for room in 0..self.f.rooms.len() {
             let r = self.f.rooms[room];
             let count = if r.secret {
-                let second = r.w * r.h >= SECRET_SECOND_CHEST_AREA && self.rng.range(0, 2) == 0;
-                1 + u32::from(second)
+                SECRET_CHESTS
             } else {
                 u32::from(self.rng.range(1, CHEST_ONE_IN) == 1)
             };
@@ -237,6 +240,23 @@ impl<'a> Placer<'a> {
             self.rng.shuffle(&mut spots);
             for &(x, y) in spots.iter().take(want as usize) {
                 self.add(x, y, SpawnKind::Enemy);
+            }
+        }
+    }
+
+    /// An elite in some of the secret rooms, as near the middle as it can
+    /// stand. Sealed in until the door is found, so it may be any distance
+    /// from the entrance.
+    fn place_secret_elites(&mut self) {
+        for room in 0..self.f.rooms.len() {
+            if !self.f.rooms[room].secret {
+                continue;
+            }
+            if self.rng.range(1, 100) > SECRET_ELITE_PERCENT {
+                continue;
+            }
+            if let Some((x, y)) = self.nearest_centre(room, |p, x, y| p.free(x, y)) {
+                self.add(x, y, SpawnKind::Elite);
             }
         }
     }

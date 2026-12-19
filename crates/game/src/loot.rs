@@ -17,11 +17,14 @@
 //!   depth exactly as enemy health does, and each rarity tier adds about 15%.
 //! - **How much.** An ordinary enemy drops something one time in five on
 //!   the first floor, an elite most times, a chest always one item, a secret
-//!   chest more, a sub-boss two or three and a boss four to six, each of
-//!   those three led by a piece of gear. Deeper floors hold more enemies, so
-//!   each one's gear thins to match while its potions do not. A first floor
-//!   pays out about two and a half health potions and ten pieces of gear in
-//!   all, most of them from its seven or so chests. A smashed barrel, crate
+//!   chest one and sometimes two or three, a sub-boss two or three and a
+//!   boss four to six, each of those three led by a piece of gear. Deeper
+//!   floors hold more enemies, so each one's gear thins to match while its
+//!   potions do not. A first floor pays out about two and a half health
+//!   potions and twelve pieces of gear in all (eleven for the Mage, whose
+//!   mana potions take the place of some), most of them from its nine or so
+//!   chests: about five in ordinary rooms and two in each of its two secret
+//!   rooms, where an elite is sometimes sealed in too. A smashed barrel, crate
 //!   or urn holds one item about one time in twenty-two at any depth, so a
 //!   floor's fifty or so add about one health potion and one piece of gear.
 //! - **Rarity.** Each source has a luck factor (breakable < ordinary enemy <
@@ -129,9 +132,10 @@ fn drop_count(source: Source, thinning: f32, rng: &mut Rng) -> usize {
         } => (2, 0.5, &[]),
         Source::Enemy { elite: true, .. } => (0, ELITE_DROP_CHANCE * thinning, &[0.2]),
         Source::Enemy { .. } => (0, ENEMY_DROP_CHANCE * thinning, &[]),
-        // Floors hold several chests each (about five ordinary and two or
-        // three secret ones on the first), so a chest gives one item and a
-        // secret one sometimes more.
+        // Floors hold several chests each (about five ordinary ones at any
+        // depth, and two in every secret room: four on the first four
+        // floors, rising to eight from the ninth), so a chest gives one item
+        // and a secret one sometimes more.
         Source::Chest { secret: false } => (1, 0.0, &[]),
         Source::Chest { secret: true } => (1, 0.35, &[0.1]),
         // Many stand on a floor, so one seldom holds anything, never more
@@ -177,7 +181,10 @@ fn lead_floor(source: Source) -> Rarity {
 
 /// How lucky a source's rarity rolls are, before depth: 1 for an ordinary
 /// enemy. See [`Smith::rarity`]. The sub-boss and the boss are the best
-/// sources in the game, ahead of the secret chest.
+/// sources in the game, ahead of the secret chest. The secret chest is as
+/// lucky as it can be while a sub-boss still clearly beats it (see
+/// `the_best_gear_comes_from_bosses`) and it still gives under one
+/// legendary in twenty however deep (see `legendaries_stay_a_real_event`).
 fn luck(source: Source) -> f32 {
     match source {
         Source::Enemy { kind, elite } => {
@@ -189,7 +196,7 @@ fn luck(source: Source) -> f32 {
             if elite { base * 1.6 } else { base }
         }
         Source::Chest { secret: false } => 1.9,
-        Source::Chest { secret: true } => 3.2,
+        Source::Chest { secret: true } => 3.4,
         Source::Breakable => 0.7,
     }
 }
@@ -1172,6 +1179,32 @@ mod tests {
         }
     }
 
+    /// A secret chest beats a plain chest, and a sub-boss beats a secret
+    /// chest, not just on average but tier by tier: at every depth a larger
+    /// share of its gear is uncommon or better, rare or better, epic or
+    /// better, and legendary.
+    #[test]
+    fn a_secret_chest_sits_between_a_chest_and_a_sub_boss() {
+        // The share of gear at `tier` or better.
+        let at_least = |shares: &[f32; 5], tier: usize| shares[tier..].iter().sum::<f32>();
+        for depth in [1, 3, 5, 10, 20, 40] {
+            let [chest, secret, sub_boss] =
+                [CHEST, SECRET, SUB_BOSS].map(|source| rarity_odds(source, depth, 40_000, 31).0);
+            for tier in 1..5 {
+                let (c, s, b) = (
+                    at_least(&chest, tier),
+                    at_least(&secret, tier),
+                    at_least(&sub_boss, tier),
+                );
+                assert!(
+                    c < s && s < b,
+                    "depth {depth}, {:?} or better: chest {c}, secret {s}, sub-boss {b}",
+                    Rarity::ALL[tier]
+                );
+            }
+        }
+    }
+
     #[test]
     fn rarity_rises_with_depth() {
         for source in [BREAKABLE, ENEMY, CHEST, BOSS] {
@@ -1534,23 +1567,31 @@ mod tests {
     }
 
     #[test]
-    fn a_floor_pays_two_to_three_potions_and_a_handful_of_gear() {
+    fn a_first_floor_pays_two_to_three_potions_and_about_a_dozen_pieces_of_gear() {
+        // Nine or so chests (about five ordinary, two in each of the two
+        // secret rooms) give most of it. Measured: about 12.5 pieces of gear
+        // and 16 items in all, and about 11 pieces for the Mage, whose mana
+        // potions take the place of some; the bands leave about a piece
+        // either side.
         for class in Class::ALL {
             let (health, gear, all) = floor_payout(1, class, 120);
             println!(
                 "depth 1 {class:?}: {health:.2} health potions, {gear:.2} gear, {all:.2} items"
             );
             assert!((2.0..=3.0).contains(&health), "{class:?}: {health} potions");
-            assert!((6.0..=11.0).contains(&gear), "{class:?}: {gear} gear");
-            assert!(all < 15.0, "{class:?}: {all} items");
+            assert!((10.0..=13.5).contains(&gear), "{class:?}: {gear} gear");
+            assert!((15.0..=17.0).contains(&all), "{class:?}: {all} items");
         }
     }
 
     #[test]
     fn deeper_floors_pay_more_potions_but_not_a_pack_of_gear() {
         // More enemies stand on deeper floors, so they hand out more potions,
-        // but their gear thins to match; secret rooms and elites grow more
-        // common, so gear still creeps up a little.
+        // but their gear thins to match. Secret rooms do not thin: there are
+        // two on the first four floors and four from the ninth, each with two
+        // chests and sometimes an elite, so gear still rises by about half
+        // (measured: about 13 pieces on the first floor, 20 from the
+        // thirteenth).
         let (_, first_gear, _) = floor_payout(1, Class::Barbarian, 60);
         for depth in [3, 8, 13, 23] {
             let (health, gear, _) = floor_payout(depth, Class::Barbarian, 60);

@@ -1887,7 +1887,8 @@ impl Combat {
     /// for, and clears away the last floor's props. The player's own state
     /// carries over. Which ordinary enemy stands
     /// where, and which are elite, is rolled from `seed` and the floor's depth,
-    /// and so is the loot seed of every enemy and chest.
+    /// and so is the loot seed of every enemy and chest. The one a secret
+    /// room seals in ([`SpawnKind::Elite`]) is always an elite.
     pub fn populate(&mut self, floor: &Floor, seed: u64) {
         let depth = floor.depth.max(1);
         let mut rng = Rng::for_floor(seed, depth, 0xE1E);
@@ -1902,13 +1903,15 @@ impl Combat {
             let pos = Vec2::new(spawn.x as f32 + 0.5, spawn.y as f32 + 0.5);
             let loot_seed = loot.next_u64();
             let enemy = match spawn.kind {
-                SpawnKind::Enemy => {
+                SpawnKind::Enemy | SpawnKind::Elite => {
                     let kind = if rng.chance(0.35) {
                         EnemyKind::Ghoul
                     } else {
                         EnemyKind::Skeleton
                     };
-                    let elite = rng.chance(elite_chance(depth));
+                    // What a secret room seals in is always an elite; out
+                    // on the floor it is the luck of the depth.
+                    let elite = spawn.kind == SpawnKind::Elite || rng.chance(elite_chance(depth));
                     let enemy = Enemy::new(kind, elite, depth, pos);
                     match enemy_weapon(kind, elite, depth, &mut arms) {
                         Some(weapon) => enemy.wielding(weapon),

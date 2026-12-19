@@ -636,10 +636,14 @@ fn check_spawn_rules(seed: u64, p: &GenParams, f: &Floor) {
                 c()
             );
         }
-        if s.kind.is_hostile() {
+        let d = dist[y as usize * w + x as usize];
+        if s.kind == SpawnKind::Elite {
+            // Sealed in with the chests: no way to it from the entrance.
+            assert!(f.rooms[room].secret, "{s:?} out in the open\n{}", c());
+            assert_eq!(d, u32::MAX, "{s:?} can be walked to\n{}", c());
+        } else if s.kind.is_hostile() {
             assert_ne!(room, entrance_room, "{s:?} in entrance room\n{}", c());
             assert!(!f.rooms[room].secret, "{s:?} in a secret room\n{}", c());
-            let d = dist[y as usize * w + x as usize];
             assert!(
                 d != u32::MAX && d >= SAFE_DISTANCE,
                 "{s:?} {d} steps from the entrance\n{}",
@@ -651,12 +655,23 @@ fn check_spawn_rules(seed: u64, p: &GenParams, f: &Floor) {
         }
     }
     for (i, r) in f.rooms.iter().enumerate() {
+        let in_room = |k| f.spawns_in(i).filter(|s| s.kind == k).count();
         if r.secret {
-            assert!(
-                f.spawns_in(i).any(|s| s.kind == SpawnKind::Chest),
-                "secret room {r:?} has no chest\n{}",
+            assert_eq!(
+                in_room(SpawnKind::Chest),
+                2,
+                "secret room {r:?} is short of chests\n{}",
                 c()
             );
+            assert!(in_room(SpawnKind::Elite) <= 1, "{r:?}\n{}", c());
+            assert_eq!(
+                f.spawns_in(i).count(),
+                2 + in_room(SpawnKind::Elite),
+                "secret room {r:?} holds something else\n{}",
+                c()
+            );
+        } else {
+            assert_eq!(in_room(SpawnKind::Elite), 0, "{r:?}\n{}", c());
         }
     }
 
@@ -1011,6 +1026,36 @@ fn chests_sit_in_corners_and_ordinary_rooms_get_some() {
     assert!(ordinary > 50, "only {ordinary} chests in ordinary rooms");
 }
 
+/// Some secret rooms have an elite sealed in with the chests, most do not,
+/// and it stands clear of the door so the way in is never corked.
+#[test]
+fn some_secret_rooms_hold_an_elite() {
+    let (mut rooms, mut elites) = (0, 0);
+    for seed in 0..300 {
+        let p = GenParams {
+            depth: 1 + (seed % 12) as u32,
+            ..Default::default()
+        };
+        let f = generate(seed, &p);
+        rooms += f.rooms.iter().filter(|r| r.secret).count();
+        for s in f.spawns_of(SpawnKind::Elite) {
+            elites += 1;
+            let room = f.room_at(s.x, s.y).expect("elite in a room");
+            assert!(room.secret, "{}", ctx_spawns(seed, &p, &f));
+            // Walled in: the tiles it can reach hold no way out.
+            let reach = flood(&f, (s.x, s.y), false);
+            let out = reach[(f.entrance.1 * f.width + f.entrance.0) as usize];
+            assert!(!out, "{}", ctx_spawns(seed, &p, &f));
+        }
+    }
+    assert!(rooms > 300, "only {rooms} secret rooms");
+    // Two rooms in five, give or take.
+    assert!(
+        elites * 100 > rooms * 30 && elites * 100 < rooms * 50,
+        "{elites} elites in {rooms} secret rooms"
+    );
+}
+
 #[test]
 fn tiny_and_extreme_params_place_spawns_safely() {
     let sizes = [0, 1, 3, 11, 12, 13, 14, 17, 19];
@@ -1117,7 +1162,7 @@ fn ascii_overlay_draws_spawns() {
     // Everything else matches the plain dump.
     let plain = f.to_ascii();
     for (a, b) in plain.chars().zip(s.chars()) {
-        assert!(a == b || "ecbB".contains(b));
+        assert!(a == b || "eEcbB".contains(b));
     }
 }
 

@@ -1,5 +1,5 @@
 //! Prints a generated floor as text, with spawns drawn over it: `e` enemy,
-//! `c` chest, `b` sub-boss, `B` boss.
+//! `E` elite, `c` chest, `b` sub-boss, `B` boss.
 //!
 //! `cargo run -p dungeon --example ascii -- [seed] [width] [height] [depth] [--plain]`
 //!
