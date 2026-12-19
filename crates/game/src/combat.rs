@@ -553,6 +553,20 @@ impl Weapon {
     }
 }
 
+impl Weapon {
+    /// The blow a swing of `stroke` with this weapon deals to an enemy it
+    /// drives along `dir`: the weapon's damage, knockback and impact, each
+    /// scaled by the stroke.
+    pub fn blow(&self, stroke: Stroke, dir: Vec2) -> Blow {
+        Blow {
+            damage: self.damage * stroke.damage(),
+            dir,
+            knockback: self.knockback * stroke.knockback(),
+            impact: self.impact * stroke.impact(),
+        }
+    }
+}
+
 /// What kind of thing is flying.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ShotKind {
@@ -1255,7 +1269,7 @@ impl Fighter {
                     self.loose_heavy(held, events);
                 }
             } else if held >= CHARGE_FULL - 1e-4 {
-                self.loose_heavy(held, events);
+                self.loose_heavy(CHARGE_FULL, events);
             }
         }
     }
@@ -1804,11 +1818,7 @@ impl Combat {
         let cos_arc = (weapon.half_arc + stroke.extra_arc())
             .min(std::f32::consts::PI)
             .cos();
-        let (damage, knockback, impact) = (
-            weapon.damage * stroke.damage(),
-            weapon.knockback * stroke.knockback(),
-            weapon.impact * stroke.impact(),
-        );
+        let damage = weapon.blow(stroke, forward).damage;
         let mut hit_any = false;
         for e in self.enemies.iter_mut().filter(|e| e.is_alive()) {
             let offset = e.pos - player_pos;
@@ -1829,13 +1839,7 @@ impl Combat {
                 continue;
             }
             hit_any = true;
-            let blow = Blow {
-                damage,
-                dir: toward,
-                knockback,
-                impact,
-            };
-            strike(grid, e, blow, events);
+            strike(grid, e, weapon.blow(stroke, toward), events);
         }
         events.push(if hit_any {
             Event::SwingHit { damage, stroke }
@@ -3581,5 +3585,798 @@ mod tests {
         let floor = dungeon::generate(1, &dungeon::GenParams::default());
         c.populate(&floor, 1);
         assert!(c.shots.is_empty());
+    }
+
+    // ----- the player's kit ---------------------------------------------------
+
+    /// Runs `seconds` of combat with the same `controls` every tick.
+    fn drive(
+        c: &mut Combat,
+        grid: &AsciiGrid,
+        player: &mut Vec2,
+        forward: Vec2,
+        controls: Controls,
+        seconds: f32,
+    ) -> Vec<Event> {
+        let mut events = Vec::new();
+        for _ in 0..(seconds / DT).round() as u32 {
+            c.tick(grid, player, forward, controls, DT, &mut events);
+        }
+        events
+    }
+
+    /// Nothing pressed for `seconds`, standing still facing north.
+    fn idle(c: &mut Combat, player: &mut Vec2, seconds: f32) -> Vec<Event> {
+        drive(c, &open_room(), player, NORTH, Controls::default(), seconds)
+    }
+
+    /// One quick click of attack, facing north.
+    fn click(c: &mut Combat, player: &mut Vec2) -> Vec<Event> {
+        drive(c, &open_room(), player, NORTH, Controls::tap(true), DT)
+    }
+
+    /// The attack button going down this tick and staying down.
+    fn press_and_hold() -> Controls {
+        Controls {
+            attack_pressed: true,
+            attack_held: true,
+            ..Controls::default()
+        }
+    }
+
+    /// The attack button down, not newly.
+    fn holding() -> Controls {
+        Controls {
+            attack_held: true,
+            ..Controls::default()
+        }
+    }
+
+    /// Attack pressed and held for `seconds`, then let go (one more tick),
+    /// facing north.
+    fn hold_attack(c: &mut Combat, player: &mut Vec2, seconds: f32) -> Vec<Event> {
+        let g = open_room();
+        let mut events = drive(c, &g, player, NORTH, press_and_hold(), DT);
+        events.extend(drive(c, &g, player, NORTH, holding(), seconds - DT));
+        events.extend(drive(c, &g, player, NORTH, Controls::default(), DT));
+        events
+    }
+
+    fn guard() -> Controls {
+        Controls {
+            guard: true,
+            ..Controls::default()
+        }
+    }
+
+    fn dodge(dir: Vec2) -> Controls {
+        Controls {
+            dodge: true,
+            move_dir: dir,
+            ..Controls::default()
+        }
+    }
+
+    fn started(events: &[Event]) -> usize {
+        count(events, |e| matches!(e, Event::SwingStarted))
+    }
+
+    fn close(a: f32, b: f32, tolerance: f32) -> bool {
+        (a - b).abs() <= tolerance
+    }
+
+    #[test]
+    fn sprinting_spends_stamina_which_comes_back_after_a_rest() {
+        let g = open_room();
+        let mut c = Combat::new();
+        let mut player = Vec2::new(5.5, 3.5);
+        let sprint = Controls {
+            sprint: true,
+            ..Controls::default()
+        };
+        drive(&mut c, &g, &mut player, NORTH, sprint, 3.0);
+        assert!(close(
+            c.fighter.stamina,
+            MAX_STAMINA - 3.0 * SPRINT_COST,
+            0.1
+        ));
+        // Nothing comes back until the delay is out...
+        let spent = c.fighter.stamina;
+        idle(&mut c, &mut player, STAMINA_DELAY - 0.1);
+        assert_eq!(c.fighter.stamina, spent);
+        // ...then it comes back at its rate, and never past full.
+        idle(&mut c, &mut player, 1.1);
+        assert!(close(c.fighter.stamina, spent + STAMINA_REGEN, 0.6));
+        idle(&mut c, &mut player, 5.0);
+        assert_eq!(c.fighter.stamina, MAX_STAMINA);
+
+        // Guarding, it comes back at half the rate.
+        c.fighter.stamina = 50.0;
+        drive(&mut c, &g, &mut player, NORTH, guard(), 1.0);
+        assert!(close(c.fighter.stamina, 50.0 + STAMINA_REGEN * 0.5, 0.3));
+    }
+
+    #[test]
+    fn sprint_needs_stamina_to_start_and_stops_when_it_runs_out() {
+        let g = open_room();
+        let mut c = Combat::new();
+        let mut player = Vec2::new(5.5, 3.5);
+        assert!(c.fighter.can_sprint());
+        c.fighter.stamina = SPRINT_MIN - 1.0;
+        assert!(!c.fighter.can_sprint(), "too little to start");
+        // Once going it runs right down, then stops.
+        c.fighter.stamina = SPRINT_MIN + 1.0;
+        let sprint = Controls {
+            sprint: true,
+            ..Controls::default()
+        };
+        drive(&mut c, &g, &mut player, NORTH, sprint, 0.5);
+        assert!(c.fighter.sprinting && c.fighter.can_sprint());
+        drive(&mut c, &g, &mut player, NORTH, sprint, 1.0);
+        assert_eq!(c.fighter.stamina, 0.0);
+        assert!(!c.fighter.can_sprint());
+        // Swinging, charging and guarding all stop it.
+        let swinging = Fighter {
+            swing: Swing::WindingUp { t: 0.0 },
+            ..Fighter::default()
+        };
+        assert!(!swinging.can_sprint());
+        let charging = Fighter {
+            held: Some(CHARGE_START + 0.1),
+            ..Fighter::default()
+        };
+        assert!(!charging.can_sprint());
+        assert!(!guarding(0.5).can_sprint());
+    }
+
+    #[test]
+    fn a_dodge_or_a_heavy_without_the_stamina_is_refused() {
+        let g = open_room();
+        let mut c = Combat::new();
+        let mut player = Vec2::new(5.5, 3.5);
+        c.fighter.stamina = DODGE_COST - 1.0;
+        let events = drive(&mut c, &g, &mut player, NORTH, dodge(Vec2::X), DT);
+        assert_eq!(events, [Event::OutOfStamina]);
+        assert_eq!(c.fighter.stance, Stance::Open);
+        assert_eq!(player, Vec2::new(5.5, 3.5));
+
+        // A heavy without the stamina comes out as a light, which is free.
+        c.fighter.stamina = 5.0;
+        c.fighter.rested = 0.0;
+        let events = hold_attack(&mut c, &mut player, 0.6);
+        assert!(events.contains(&Event::OutOfStamina));
+        assert_eq!(started(&events), 1);
+        assert_eq!(c.fighter.stroke, Stroke::Light { step: 1 });
+        assert!(!events.iter().any(|e| matches!(e, Event::HeavySwing { .. })));
+        assert!(c.fighter.stamina >= 5.0);
+    }
+
+    #[test]
+    fn clicks_chain_two_lights_into_a_finisher_then_start_again() {
+        let mut c = Combat::new();
+        let mut player = Vec2::new(5.5, 3.5);
+        let cycle = |s: Stroke| {
+            let (w, r) = s.pace();
+            SWORD.windup * w + SWORD.recover * r
+        };
+        let events = click(&mut c, &mut player);
+        assert_eq!(started(&events), 1);
+        assert_eq!(c.fighter.stroke, Stroke::Light { step: 1 });
+        assert_eq!(c.fighter.stamina, MAX_STAMINA, "light swings are free");
+
+        idle(&mut c, &mut player, cycle(Stroke::Light { step: 1 }) + DT);
+        assert_eq!(c.fighter.swing, Swing::Ready);
+        assert!(c.fighter.combo_window > 0.0 && c.fighter.combo == 2);
+        click(&mut c, &mut player);
+        assert_eq!(c.fighter.stroke, Stroke::Light { step: 2 });
+
+        idle(&mut c, &mut player, cycle(Stroke::Light { step: 2 }) + DT);
+        let events = click(&mut c, &mut player);
+        assert_eq!(c.fighter.stroke, Stroke::Finisher);
+        assert_eq!(events, [Event::SwingStarted, Event::Finisher]);
+        assert_eq!(c.fighter.stamina, MAX_STAMINA - FINISHER_COST);
+
+        // After the finisher the chain starts again.
+        idle(&mut c, &mut player, cycle(Stroke::Finisher) + DT);
+        assert_eq!(c.fighter.combo_window, 0.0);
+        click(&mut c, &mut player);
+        assert_eq!(c.fighter.stroke, Stroke::Light { step: 1 });
+    }
+
+    #[test]
+    fn the_chain_lapses_if_the_next_click_comes_too_late() {
+        let mut c = Combat::new();
+        let mut player = Vec2::new(5.5, 3.5);
+        click(&mut c, &mut player);
+        idle(&mut c, &mut player, SWORD.windup + SWORD.recover + DT);
+        // Still open just inside the window...
+        idle(&mut c, &mut player, CHAIN_WINDOW - 0.1);
+        assert!(c.fighter.combo_window > 0.0);
+        // ...and shut just past it.
+        idle(&mut c, &mut player, 0.15);
+        assert_eq!(c.fighter.combo_window, 0.0);
+        assert_eq!(c.fighter.combo, 1);
+        click(&mut c, &mut player);
+        assert_eq!(c.fighter.stroke, Stroke::Light { step: 1 });
+    }
+
+    #[test]
+    fn a_click_just_before_a_swing_ends_is_kept_and_an_early_one_is_not() {
+        // The great axe is slow enough to tell them apart.
+        let axe = Weapon::of(WeaponKind::Greataxe, 10.0);
+        let whole = axe.windup + axe.recover;
+        assert!(whole > PRESS_BUFFER + 0.3);
+        let mut c = armed(WeaponKind::Greataxe, 10.0);
+        let mut player = Vec2::new(5.5, 3.5);
+
+        // Clicked again early in the windup: too early, so it is dropped.
+        click(&mut c, &mut player);
+        idle(&mut c, &mut player, 0.05);
+        click(&mut c, &mut player);
+        let events = idle(&mut c, &mut player, whole + 0.1);
+        assert_eq!(started(&events), 0, "an early click swung");
+        assert_eq!(c.fighter.swing, Swing::Ready);
+        assert_eq!(c.fighter.queued, None);
+
+        // Clicked a little before the end: the next step starts the moment
+        // the swing is over.
+        let mut c = armed(WeaponKind::Greataxe, 10.0);
+        click(&mut c, &mut player);
+        idle(&mut c, &mut player, whole - (PRESS_BUFFER - 0.1));
+        click(&mut c, &mut player);
+        let mut waited = 0.0;
+        while started(&idle(&mut c, &mut player, DT)) == 0 {
+            assert_ne!(c.fighter.swing, Swing::Ready, "the kept click was lost");
+            waited += DT;
+            assert!(waited < 1.0);
+        }
+        assert_eq!(c.fighter.swing, Swing::WindingUp { t: 0.0 });
+        assert_eq!(c.fighter.stroke, Stroke::Light { step: 2 });
+    }
+
+    #[test]
+    fn the_finisher_without_stamina_is_a_plain_third_swing_and_the_chain_resets() {
+        let mut c = Combat::new();
+        let mut player = Vec2::new(5.5, 3.5);
+        c.fighter.combo = 3;
+        c.fighter.combo_window = 0.2;
+        c.fighter.stamina = FINISHER_COST - 1.0;
+        let events = click(&mut c, &mut player);
+        assert_eq!(c.fighter.stroke, Stroke::Light { step: 3 });
+        assert_eq!(events, [Event::SwingStarted]);
+        idle(&mut c, &mut player, SWORD.windup + SWORD.recover + DT);
+        assert_eq!((c.fighter.combo, c.fighter.combo_window), (1, 0.0));
+    }
+
+    #[test]
+    fn strokes_scale_the_blow() {
+        let dir = Vec2::X;
+        let light = SWORD.blow(Stroke::Light { step: 2 }, dir);
+        assert_eq!(
+            light,
+            Blow {
+                damage: SWORD.damage,
+                dir,
+                knockback: SWORD.knockback,
+                impact: SWORD.impact,
+            }
+        );
+        let fin = SWORD.blow(Stroke::Finisher, dir);
+        assert!(close(fin.damage, SWORD.damage * 1.6, 1e-4));
+        assert!(close(fin.knockback, SWORD.knockback * 2.0, 1e-4));
+        assert!(close(fin.impact, SWORD.impact * 1.8, 1e-4));
+        let least = SWORD.blow(Stroke::Heavy { charge: 0.0 }, dir);
+        let most = SWORD.blow(Stroke::Heavy { charge: 1.0 }, dir);
+        assert!(close(least.damage, SWORD.damage * 1.8, 1e-4));
+        assert!(close(most.damage, SWORD.damage * 2.5, 1e-4));
+        assert!(close(most.knockback, SWORD.knockback * 2.5, 1e-4));
+        assert!(close(most.impact, SWORD.impact * 3.0, 1e-4));
+        // The finisher is wider and slower; a heavy is slower to recover.
+        assert!(close(
+            Stroke::Finisher.extra_arc(),
+            15f32.to_radians(),
+            1e-5
+        ));
+        assert_eq!(Stroke::Finisher.pace(), (1.25, 1.25));
+        assert!(Stroke::Heavy { charge: 1.0 }.pace().1 > 1.0);
+    }
+
+    #[test]
+    fn a_finisher_lands_harder_and_wider_than_a_light() {
+        let g = open_room();
+        let me = Vec2::new(5.5, 3.5);
+        // Off to the side: outside a light's arc, inside the finisher's.
+        let aside = me + bearing(57.0) * 0.95;
+        let swing_at = |enemy: Vec2, finisher: bool| {
+            let mut c = Combat::new();
+            c.enemies.push(dummy(enemy));
+            if finisher {
+                c.fighter.combo = 3;
+                c.fighter.combo_window = 0.2;
+            }
+            let mut player = me;
+            let mut events = drive(&mut c, &g, &mut player, NORTH, Controls::tap(true), DT);
+            events.extend(idle(&mut c, &mut player, 0.25));
+            (1000.0 - c.enemies[0].health, events)
+        };
+        let (light, _) = swing_at(aside, false);
+        assert_eq!(light, 0.0, "a light reached that far round");
+        let (fin, events) = swing_at(aside, true);
+        assert!(close(fin, SWORD.damage * 1.6, 1e-3), "{fin}");
+        assert!(events.contains(&Event::SwingHit {
+            damage: SWORD.damage * 1.6,
+            stroke: Stroke::Finisher
+        }));
+        // Straight ahead, a light deals the weapon's damage.
+        let (light, _) = swing_at(Vec2::new(5.5, 2.6), false);
+        assert!(close(light, SWORD.damage, 1e-3));
+    }
+
+    #[test]
+    fn holding_charges_a_heavy_and_a_short_press_is_a_light() {
+        let g = open_room();
+        let mut player = Vec2::new(5.5, 3.5);
+
+        // Let go before the charge starts: a light, on the release.
+        let mut c = Combat::new();
+        let events = hold_attack(&mut c, &mut player, CHARGE_START - 0.1);
+        assert_eq!(started(&events), 1);
+        assert_eq!(c.fighter.stroke, Stroke::Light { step: 1 });
+        assert_eq!(c.fighter.stamina, MAX_STAMINA);
+
+        // Held past it, a heavy charges and comes out on the release, paid
+        // for then.
+        let mut c = Combat::new();
+        c.enemies.push(dummy(Vec2::new(5.5, 2.6)));
+        let mut events = drive(&mut c, &g, &mut player, NORTH, press_and_hold(), DT);
+        events.extend(drive(
+            &mut c,
+            &g,
+            &mut player,
+            NORTH,
+            holding(),
+            CHARGE_START - 0.05,
+        ));
+        assert_eq!(c.fighter.charge(), None, "charging too soon");
+        events.extend(drive(&mut c, &g, &mut player, NORTH, holding(), 0.2));
+        let charge = c.fighter.charge().expect("not charging");
+        assert!(charge > 0.1 && charge < 0.5, "{charge}");
+        assert_eq!(started(&events), 0);
+        assert_eq!(c.fighter.stamina, MAX_STAMINA);
+        events.extend(idle(&mut c, &mut player, 0.6));
+        let loosed: Vec<f32> = events
+            .iter()
+            .filter_map(|e| match e {
+                Event::HeavySwing { charge } => Some(*charge),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(loosed.len(), 1);
+        assert!(close(loosed[0], charge, 0.05));
+        assert!(matches!(c.fighter.stroke, Stroke::Heavy { .. }));
+        assert!(c.fighter.stamina <= MAX_STAMINA - HEAVY_COST + 1.0);
+        let dealt = 1000.0 - c.enemies[0].health;
+        let expected = SWORD.damage * (1.8 + 0.7 * loosed[0]);
+        assert!(close(dealt, expected, 1e-3), "{dealt} vs {expected}");
+
+        // Held right through, it looses itself at full charge, once.
+        let mut c = Combat::new();
+        let mut events = drive(&mut c, &g, &mut player, NORTH, press_and_hold(), DT);
+        events.extend(drive(&mut c, &g, &mut player, NORTH, holding(), 3.0));
+        assert_eq!(started(&events), 1, "holding repeated the swing");
+        assert!(events.contains(&Event::HeavySwing { charge: 1.0 }));
+    }
+
+    #[test]
+    fn holding_attack_with_a_melee_weapon_swings_once_and_no_more() {
+        let g = open_room();
+        let mut c = Combat::new();
+        let mut player = Vec2::new(5.5, 3.5);
+        // Held without ever going down: nothing.
+        let events = drive(&mut c, &g, &mut player, NORTH, holding(), 2.0);
+        assert_eq!(started(&events), 0, "held without a press swung");
+        // Pressed and held a long time: the one heavy, never repeated.
+        let events = hold_attack(&mut c, &mut player, 4.0);
+        assert_eq!(started(&events), 1);
+        // A bow still looses arrow after arrow while held.
+        let mut bow = armed(WeaponKind::Bow, 5.0);
+        let hall = long_hall();
+        let mut events = drive(&mut bow, &hall, &mut player, NORTH, press_and_hold(), DT);
+        events.extend(drive(&mut bow, &hall, &mut player, NORTH, holding(), 2.0));
+        assert!(count(&events, |e| matches!(e, Event::ShotFired { .. })) >= 3);
+    }
+
+    #[test]
+    fn swinging_charging_and_guarding_slow_the_player() {
+        let mut f = Fighter::default();
+        assert_eq!(f.move_scale(), 1.0);
+        let (_, recover) = f.swing_times();
+        f.swing = Swing::WindingUp { t: 0.05 };
+        assert_eq!(f.move_scale(), SWING_PACE);
+        f.swing = Swing::Recovering { t: recover * 0.3 };
+        assert_eq!(f.move_scale(), SWING_PACE);
+        f.swing = Swing::Recovering { t: recover * 0.7 };
+        assert_eq!(f.move_scale(), 1.0);
+        f.swing = Swing::Ready;
+        f.held = Some(CHARGE_START - 0.1);
+        assert_eq!(f.move_scale(), 1.0, "a press not yet charging");
+        f.held = Some(CHARGE_START + 0.1);
+        assert_eq!(f.move_scale(), BRACED_PACE);
+        f.held = None;
+        f.stance = Stance::Guarding { t: 0.5 };
+        assert_eq!(f.move_scale(), BRACED_PACE);
+        f.stance = Stance::Dodging {
+            t: 0.1,
+            dir: Vec2::X,
+        };
+        assert_eq!(f.move_scale(), 0.0);
+        assert_eq!((SWING_PACE, BRACED_PACE), (0.7, 0.5));
+        // A bow being drawn does not slow anyone.
+        let bow = Fighter {
+            weapon: Weapon::of(WeaponKind::Bow, 5.0),
+            swing: Swing::WindingUp { t: 0.1 },
+            ..Fighter::default()
+        };
+        assert_eq!(bow.move_scale(), 1.0);
+    }
+
+    #[test]
+    fn a_dodge_dashes_its_distance_along_the_keys_or_straight_back() {
+        let g = open_room();
+        let mut c = Combat::new();
+        let start = Vec2::new(2.5, 3.5);
+        let mut player = start;
+        let events = drive(&mut c, &g, &mut player, NORTH, dodge(Vec2::X), DT);
+        assert_eq!(events, [Event::DodgeStarted]);
+        assert_eq!(c.fighter.stamina, MAX_STAMINA - DODGE_COST);
+        let mut dashed = c.fighter.dashed;
+        for _ in 0..30 {
+            idle(&mut c, &mut player, DT);
+            dashed += c.fighter.dashed;
+        }
+        assert!(close(player.x - start.x, DODGE_DISTANCE, 0.02), "{player}");
+        assert!(close(player.y, start.y, 1e-4));
+        assert!((dashed - (player - start)).length() < 1e-4);
+        assert_eq!(c.fighter.stance, Stance::Open);
+
+        // No keys: straight back from the facing.
+        let mut c = Combat::new();
+        let mut player = Vec2::new(5.5, 1.6);
+        drive(&mut c, &g, &mut player, NORTH, dodge(Vec2::ZERO), DT);
+        idle(&mut c, &mut player, 0.5);
+        assert!(close(player.y - 1.6, DODGE_DISTANCE, 0.02), "{player}");
+    }
+
+    #[test]
+    fn a_dodge_stops_at_a_wall() {
+        let g = open_room();
+        let mut c = Combat::new();
+        let mut player = Vec2::new(10.0, 3.5);
+        drive(&mut c, &g, &mut player, NORTH, dodge(Vec2::X), DT);
+        idle(&mut c, &mut player, 0.5);
+        assert!(!collision::overlaps_wall(&g, player, player::RADIUS));
+        assert!(player.x > 10.6 && player.x < 11.0, "{player}");
+    }
+
+    #[test]
+    fn a_dodge_passes_through_blows_early_on_and_takes_a_breath_after() {
+        let g = open_room();
+        let mut c = Combat::new();
+        let mut player = Vec2::new(2.5, 3.5);
+        drive(&mut c, &g, &mut player, NORTH, dodge(Vec2::X), DT);
+        let mut events = Vec::new();
+        let outcome = c.fighter.receive(10.0, NORTH, NORTH, &mut events);
+        assert_eq!(outcome, Outcome::Dodged);
+        assert_eq!(events, [Event::Evaded]);
+        assert_eq!(c.fighter.health, PLAYER_MAX_HEALTH);
+        // Still safe at 0.2 s in; not after.
+        idle(&mut c, &mut player, DODGE_INVULNERABLE - 2.0 * DT);
+        assert!(c.fighter.is_invulnerable());
+        idle(&mut c, &mut player, 2.0 * DT);
+        assert!(!c.fighter.is_invulnerable());
+        assert!(matches!(c.fighter.stance, Stance::Dodging { .. }));
+        let outcome = c.fighter.receive(10.0, NORTH, NORTH, &mut events);
+        assert_eq!(outcome, Outcome::Hit);
+
+        // Straight after it ends, another is refused; a moment later it goes.
+        while c.fighter.stance != Stance::Open {
+            idle(&mut c, &mut player, DT);
+        }
+        c.fighter.stamina = MAX_STAMINA;
+        let events = drive(&mut c, &g, &mut player, NORTH, dodge(Vec2::X), DT);
+        assert!(events.is_empty(), "{events:?}");
+        idle(&mut c, &mut player, DODGE_COOLDOWN);
+        let events = drive(&mut c, &g, &mut player, NORTH, dodge(Vec2::NEG_X), DT);
+        assert_eq!(events, [Event::DodgeStarted]);
+    }
+
+    #[test]
+    fn a_dodge_waits_out_a_windup_but_cuts_a_recovery_and_a_charge_short() {
+        let g = open_room();
+        let mut player = Vec2::new(5.5, 3.5);
+        let mut c = Combat::new();
+        click(&mut c, &mut player);
+        assert!(matches!(c.fighter.swing, Swing::WindingUp { .. }));
+        let events = drive(&mut c, &g, &mut player, NORTH, dodge(Vec2::X), DT);
+        assert!(!events.contains(&Event::DodgeStarted));
+        idle(&mut c, &mut player, SWORD.windup);
+        assert!(matches!(c.fighter.swing, Swing::Recovering { .. }));
+        let events = drive(&mut c, &g, &mut player, NORTH, dodge(Vec2::X), DT);
+        assert!(events.contains(&Event::DodgeStarted));
+        assert_eq!(c.fighter.swing, Swing::Ready);
+
+        // A charge is dropped, and letting go then swings nothing.
+        let mut c = Combat::new();
+        drive(&mut c, &g, &mut player, NORTH, press_and_hold(), DT);
+        drive(
+            &mut c,
+            &g,
+            &mut player,
+            NORTH,
+            holding(),
+            CHARGE_START + 0.1,
+        );
+        assert!(c.fighter.charge().is_some());
+        let dodge_holding = Controls {
+            dodge: true,
+            ..holding()
+        };
+        drive(&mut c, &g, &mut player, NORTH, dodge_holding, DT);
+        assert_eq!(c.fighter.charge(), None);
+        let events = idle(&mut c, &mut player, 0.5);
+        assert_eq!(started(&events), 0);
+
+        // From a raised guard it goes too.
+        let mut c = Combat::new();
+        drive(&mut c, &g, &mut player, NORTH, guard(), 0.2);
+        let events = drive(&mut c, &g, &mut player, NORTH, dodge(Vec2::X), DT);
+        assert!(events.contains(&Event::DodgeStarted));
+    }
+
+    /// A fighter whose guard has been up `t` seconds.
+    fn guarding(t: f32) -> Fighter {
+        Fighter {
+            stance: Stance::Guarding { t },
+            ..Fighter::default()
+        }
+    }
+
+    /// The unit vector `degrees` round from north, towards the east.
+    fn bearing(degrees: f32) -> Vec2 {
+        let r = degrees.to_radians();
+        Vec2::new(r.sin(), -r.cos())
+    }
+
+    #[test]
+    fn the_guard_holds_blows_from_in_front_and_not_from_the_side() {
+        for (degrees, outcome) in [
+            (0.0, Outcome::Blocked),
+            (55.0, Outcome::Blocked),
+            (-55.0, Outcome::Blocked),
+            (65.0, Outcome::Hit),
+            (-65.0, Outcome::Hit),
+            (180.0, Outcome::Hit),
+        ] {
+            let mut f = guarding(1.0);
+            let mut events = Vec::new();
+            assert_eq!(
+                f.receive(10.0, bearing(degrees), NORTH, &mut events),
+                outcome,
+                "{degrees} degrees"
+            );
+        }
+        // The arc turns with the player.
+        let mut f = guarding(1.0);
+        let mut events = Vec::new();
+        assert_eq!(
+            f.receive(10.0, Vec2::X, Vec2::X, &mut events),
+            Outcome::Blocked
+        );
+    }
+
+    #[test]
+    fn a_block_lets_through_a_share_and_costs_stamina() {
+        for (share, bare, shield) in [
+            (WEAPON_BLOCK, false, false),
+            (SHIELD_BLOCK, false, true),
+            (SHIELD_BLOCK, true, true),
+            (BARE_BLOCK, true, false),
+        ] {
+            assert_eq!(block_share(bare, shield), share);
+            let mut f = Fighter {
+                block_share: share,
+                ..guarding(1.0)
+            };
+            let mut events = Vec::new();
+            assert_eq!(f.receive(10.0, NORTH, NORTH, &mut events), Outcome::Blocked);
+            assert!(close(f.health, PLAYER_MAX_HEALTH - 10.0 * share, 1e-4));
+            assert_eq!(
+                events,
+                [Event::Blocked {
+                    damage: 10.0 * share
+                }]
+            );
+            assert!(close(f.stamina, MAX_STAMINA - 10.0 * BLOCK_COST, 1e-4));
+            assert_eq!(f.rested, 0.0);
+            assert_eq!(f.recoil, Some((Outcome::Blocked, 0.0)));
+        }
+        assert_eq!((WEAPON_BLOCK, SHIELD_BLOCK, BARE_BLOCK), (0.3, 0.1, 0.6));
+        // A light blow still costs the least a block can.
+        let mut f = guarding(1.0);
+        f.receive(2.0, NORTH, NORTH, &mut Vec::new());
+        assert!(close(f.stamina, MAX_STAMINA - BLOCK_COST_MIN, 1e-4));
+    }
+
+    #[test]
+    fn a_blow_too_heavy_to_hold_breaks_the_guard() {
+        let g = open_room();
+        let mut c = Combat::new();
+        let mut player = Vec2::new(5.5, 3.5);
+        c.fighter.stance = Stance::Guarding { t: 1.0 };
+        c.fighter.stamina = 10.0;
+        let mut events = Vec::new();
+        let outcome = c.fighter.receive(20.0, NORTH, NORTH, &mut events);
+        assert_eq!(outcome, Outcome::Hit);
+        assert_eq!(
+            events,
+            [Event::GuardBroken, Event::PlayerHit { damage: 20.0 }]
+        );
+        assert_eq!(c.fighter.health, PLAYER_MAX_HEALTH - 20.0);
+        assert_eq!(c.fighter.stamina, 0.0);
+        assert!(matches!(c.fighter.stance, Stance::Broken { .. }));
+        // Nothing can be done until it passes: no swing, guard or dodge.
+        c.fighter.stamina = MAX_STAMINA;
+        let everything = Controls {
+            attack_pressed: true,
+            guard: true,
+            dodge: true,
+            ..Controls::default()
+        };
+        let events = drive(
+            &mut c,
+            &g,
+            &mut player,
+            NORTH,
+            everything,
+            GUARD_BREAK_TIME - 0.05,
+        );
+        assert!(events.is_empty(), "{events:?}");
+        assert!(matches!(c.fighter.stance, Stance::Broken { .. }));
+        idle(&mut c, &mut player, 0.1);
+        assert_eq!(c.fighter.stance, Stance::Open);
+        drive(&mut c, &g, &mut player, NORTH, guard(), DT);
+        assert!(matches!(c.fighter.stance, Stance::Guarding { .. }));
+    }
+
+    #[test]
+    fn a_blow_just_as_the_guard_goes_up_is_parried() {
+        let g = open_room();
+        let mut c = Combat::new();
+        let mut player = Vec2::new(5.5, 3.5);
+        drive(&mut c, &g, &mut player, NORTH, guard(), PARRY_WINDOW - 0.03);
+        let mut events = Vec::new();
+        let outcome = c.fighter.receive(10.0, NORTH, NORTH, &mut events);
+        assert_eq!(outcome, Outcome::Parried);
+        assert_eq!(events, [Event::Parried]);
+        assert_eq!(c.fighter.health, PLAYER_MAX_HEALTH);
+        assert_eq!(c.fighter.stamina, MAX_STAMINA, "a parry is free");
+        assert_eq!(c.fighter.recoil, Some((Outcome::Parried, 0.0)));
+        // A moment later it is only a block.
+        drive(&mut c, &g, &mut player, NORTH, guard(), 0.1);
+        let outcome = c.fighter.receive(10.0, NORTH, NORTH, &mut events);
+        assert_eq!(outcome, Outcome::Blocked);
+        // From the side, even a fresh guard does not parry.
+        let mut f = guarding(0.0);
+        assert_eq!(f.receive(10.0, Vec2::X, NORTH, &mut events), Outcome::Hit);
+    }
+
+    #[test]
+    fn every_way_a_blow_can_turn_out() {
+        let hit = Fighter::default().receive(5.0, NORTH, NORTH, &mut Vec::new());
+        let blocked = guarding(1.0).receive(5.0, NORTH, NORTH, &mut Vec::new());
+        let parried = guarding(0.05).receive(5.0, NORTH, NORTH, &mut Vec::new());
+        let dodged = Fighter {
+            stance: Stance::Dodging {
+                t: 0.05,
+                dir: Vec2::X,
+            },
+            ..Fighter::default()
+        }
+        .receive(5.0, NORTH, NORTH, &mut Vec::new());
+        assert_eq!(
+            [hit, blocked, parried, dodged],
+            [
+                Outcome::Hit,
+                Outcome::Blocked,
+                Outcome::Parried,
+                Outcome::Dodged
+            ]
+        );
+    }
+
+    #[test]
+    fn the_guard_goes_up_only_with_a_melee_weapon_and_not_mid_windup() {
+        let g = open_room();
+        let mut player = Vec2::new(5.5, 3.5);
+        let mut c = Combat::new();
+        click(&mut c, &mut player);
+        drive(&mut c, &g, &mut player, NORTH, guard(), DT);
+        assert_eq!(c.fighter.stance, Stance::Open, "guarded mid-windup");
+        // Once the blow is out it can come up, the recovery running on.
+        drive(
+            &mut c,
+            &g,
+            &mut player,
+            NORTH,
+            guard(),
+            SWORD.windup + 2.0 * DT,
+        );
+        assert!(matches!(c.fighter.stance, Stance::Guarding { .. }));
+        assert!(matches!(c.fighter.swing, Swing::Recovering { .. }));
+        // Letting go lowers it.
+        idle(&mut c, &mut player, DT);
+        assert_eq!(c.fighter.stance, Stance::Open);
+
+        // Bows and staves have no guard.
+        let mut bow = armed(WeaponKind::Bow, 5.0);
+        drive(&mut bow, &g, &mut player, NORTH, guard(), 0.5);
+        assert_eq!(bow.fighter.stance, Stance::Open);
+    }
+
+    #[test]
+    fn attacking_from_the_guard_drops_it_and_swings_at_once() {
+        let g = open_room();
+        let mut player = Vec2::new(5.5, 3.5);
+        let mut c = Combat::new();
+        drive(&mut c, &g, &mut player, NORTH, guard(), 0.5);
+        let strike = Controls {
+            guard: true,
+            ..press_and_hold()
+        };
+        let events = drive(&mut c, &g, &mut player, NORTH, strike, DT);
+        assert_eq!(started(&events), 1);
+        assert_eq!(c.fighter.stance, Stance::Open);
+        assert_eq!(c.fighter.stroke, Stroke::Light { step: 1 });
+
+        // Raising the guard lets go of a charge.
+        let mut c = Combat::new();
+        drive(&mut c, &g, &mut player, NORTH, press_and_hold(), DT);
+        drive(
+            &mut c,
+            &g,
+            &mut player,
+            NORTH,
+            holding(),
+            CHARGE_START + 0.1,
+        );
+        assert!(c.fighter.charge().is_some());
+        let guard_holding = Controls {
+            guard: true,
+            ..holding()
+        };
+        drive(&mut c, &g, &mut player, NORTH, guard_holding, DT);
+        assert_eq!(c.fighter.charge(), None);
+        let events = idle(&mut c, &mut player, 0.5);
+        assert_eq!(started(&events), 0);
+    }
+
+    #[test]
+    fn a_skeleton_s_blow_on_the_guard_is_blocked() {
+        let g = open_room();
+        let mut c = with_enemy(EnemyKind::Skeleton, Vec2::new(5.5, 2.7));
+        c.enemies[0].mind = Mind::Chasing;
+        let mut player = Vec2::new(5.5, 3.5);
+        let events = drive(&mut c, &g, &mut player, NORTH, guard(), 1.0);
+        let blocked: Vec<f32> = events
+            .iter()
+            .filter_map(|e| match e {
+                Event::Blocked { damage } => Some(*damage),
+                _ => None,
+            })
+            .collect();
+        assert!(!blocked.is_empty(), "{events:?}");
+        let expected = EnemyKind::Skeleton.base().damage * WEAPON_BLOCK;
+        assert!(close(blocked[0], expected, 1e-4));
+        assert_eq!(count(&events, |e| matches!(e, Event::PlayerHit { .. })), 0);
     }
 }

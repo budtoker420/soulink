@@ -779,7 +779,7 @@ pub fn draw_held(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::combat::Swing;
+    use crate::combat::{CHARGE_FULL, CHARGE_START, Swing};
 
     fn at(m: Mat4, p: Vec3) -> Vec3 {
         m.transform_point3(p)
@@ -829,6 +829,207 @@ mod tests {
         let rest = sword_pose(f.swing_progress(), 0.0, false);
         f.swing = Swing::Recovering { t: 0.0 };
         assert_ne!(sword_pose(f.swing_progress(), 0.0, false), rest);
+    }
+
+    /// The sword's grip and the tip of its blade, as `fighter` holds it.
+    fn grip_and_tip(fighter: &Fighter) -> (Vec3, Vec3) {
+        let m = melee_pose(fighter, 0.0, false);
+        (at(m, Vec3::ZERO), at(m, Vec3::Y * 0.5))
+    }
+
+    /// A sword fighter `p` of the way (0 to 1) through a swing of `stroke`.
+    fn mid_stroke(stroke: Stroke, p: f32) -> Fighter {
+        let f = Fighter {
+            stroke,
+            ..Fighter::default()
+        };
+        let (windup, recover) = f.swing_times();
+        let t = p * (windup + recover);
+        Fighter {
+            swing: if t < windup {
+                Swing::WindingUp { t }
+            } else {
+                Swing::Recovering { t: t - windup }
+            },
+            ..f
+        }
+    }
+
+    #[test]
+    fn the_chain_s_three_steps_cut_three_different_ways() {
+        let steps = [
+            Stroke::Light { step: 1 },
+            Stroke::Light { step: 2 },
+            Stroke::Finisher,
+        ];
+        // Where the tip is drawn back to, and where it is as the blow lands.
+        let back_and_landing = |s: Stroke| {
+            let (windup, recover) = mid_stroke(s, 0.0).swing_times();
+            let total = windup + recover;
+            let drawn = grip_and_tip(&mid_stroke(s, windup * 0.6 / total)).1;
+            let lands = grip_and_tip(&Fighter {
+                stroke: s,
+                swing: Swing::WindingUp { t: windup },
+                ..Fighter::default()
+            })
+            .1;
+            (drawn, lands)
+        };
+        let [(b1, l1), (b2, l2), (b3, l3)] = steps.map(back_and_landing);
+        // The first cuts from right to left, the backhand from left to right.
+        assert!(b1.x > l1.x + 0.2, "{b1} {l1}");
+        assert!(b2.x < l2.x - 0.2, "{b2} {l2}");
+        // The finisher comes from high overhead and chops down the middle.
+        assert!(b3.y > b1.y && b3.y > b2.y, "{b3}");
+        assert!(b3.y > l3.y + 0.2 && l3.x.abs() < 0.25, "{b3} {l3}");
+        // Their poses differ at every point of the swing but its ends.
+        for p in [0.15, 0.3, 0.45, 0.6] {
+            let poses = steps.map(|s| melee_pose(&mid_stroke(s, p), 0.0, false));
+            assert!(!poses[0].abs_diff_eq(poses[1], 0.05), "{p}");
+            assert!(!poses[1].abs_diff_eq(poses[2], 0.05), "{p}");
+            assert!(!poses[0].abs_diff_eq(poses[2], 0.05), "{p}");
+        }
+        // A third step without the stamina for the finisher still chops.
+        let plain = melee_pose(&mid_stroke(Stroke::Light { step: 3 }, 0.3), 0.0, false);
+        let fin = melee_pose(&mid_stroke(Stroke::Finisher, 0.3), 0.0, false);
+        assert!(plain.abs_diff_eq(fin, 1e-4));
+    }
+
+    #[test]
+    fn a_heavy_draws_back_and_holds_then_comes_through_big() {
+        let rest = grip_and_tip(&Fighter::default());
+        let charging = |charge: f32| Fighter {
+            held: Some(CHARGE_START + 0.12 + charge * (CHARGE_FULL - CHARGE_START - 0.12)),
+            ..Fighter::default()
+        };
+        let (g0, t0) = grip_and_tip(&charging(0.0));
+        let (_, t1) = grip_and_tip(&charging(1.0));
+        // Drawn back: up, to the right and pulled well back towards the eye.
+        assert!(t0.y > rest.1.y + 0.05 && g0.x > rest.0.x, "{g0} {t0}");
+        assert!(t0.z > rest.1.z + 0.3, "{t0} vs {}", rest.1);
+        // Deeper as it fills.
+        assert!(t1.z > t0.z && t1.y >= t0.y - 0.01, "{t0} {t1}");
+        // Held: the same pose a moment later, bar a tremble.
+        let later = Fighter {
+            held: charging(0.5).held.map(|h| h + 0.05),
+            ..Fighter::default()
+        };
+        assert!((grip_and_tip(&later).0 - grip_and_tip(&charging(0.5)).0).length() < 0.05);
+        // Loosed, it starts where the charge held it and lands further
+        // across than a light.
+        let heavy = Stroke::Heavy { charge: 1.0 };
+        let loosed = grip_and_tip(&Fighter {
+            stroke: heavy,
+            swing: Swing::WindingUp { t: 0.0 },
+            ..Fighter::default()
+        });
+        assert!((loosed.1 - t0).length() < 0.15, "{loosed:?} vs {t0}");
+        // Right through, it ends further across and lower than a light.
+        let through = |s: Stroke| {
+            let f = mid_stroke(s, 0.0);
+            let (_, recover) = f.swing_times();
+            let r = (THROUGH_AT - LANDS_AT) / (1.0 - LANDS_AT);
+            grip_and_tip(&Fighter {
+                swing: Swing::Recovering { t: r * recover },
+                ..f
+            })
+            .1
+        };
+        let (big, light) = (through(heavy), through(Stroke::Light { step: 1 }));
+        assert!(big.x < light.x && big.y < light.y, "{big} {light}");
+    }
+
+    #[test]
+    fn the_guard_raises_the_weapon_across_the_body() {
+        let rest = grip_and_tip(&Fighter::default());
+        let up = Fighter {
+            stance: crate::combat::Stance::Guarding { t: 0.5 },
+            guard_ease: 1.0,
+            ..Fighter::default()
+        };
+        let (g, t) = grip_and_tip(&up);
+        // Level, pointing left across the middle, higher than at rest.
+        assert!(t.x < g.x - 0.3, "{g} {t}");
+        assert!((t.y - g.y).abs() < 0.1, "{g} {t}");
+        assert!(g.y > rest.0.y + 0.1);
+        // Half raised is between the two.
+        let half = Fighter {
+            guard_ease: 0.5,
+            ..up.clone()
+        };
+        let (_, mid) = grip_and_tip(&half);
+        assert!(mid.x < rest.1.x && mid.x > t.x);
+        // A parry snaps it out sharply; a block jolts it back towards the eye.
+        let parried = Fighter {
+            recoil: Some((Outcome::Parried, 0.03)),
+            ..up.clone()
+        };
+        let blocked = Fighter {
+            recoil: Some((Outcome::Blocked, 0.02)),
+            ..up.clone()
+        };
+        let (pg, _) = grip_and_tip(&parried);
+        let (bg, _) = grip_and_tip(&blocked);
+        assert!((pg - g).length() > 0.05, "{pg} {g}");
+        assert!(pg.y > g.y);
+        assert!(bg.z > g.z + 0.04, "{bg} {g}");
+        // Both settle back into the guard.
+        let settled = Fighter {
+            recoil: Some((Outcome::Parried, 0.24)),
+            ..up.clone()
+        };
+        assert!((grip_and_tip(&settled).0 - g).length() < 0.02);
+    }
+
+    #[test]
+    fn a_broken_guard_drops_the_weapon_low_until_it_passes() {
+        let rest = grip_and_tip(&Fighter::default());
+        let broken = |left: f32| Fighter {
+            stance: crate::combat::Stance::Broken { t: left },
+            ..Fighter::default()
+        };
+        let (g, t) = grip_and_tip(&broken(GUARD_BREAK_TIME * 0.5));
+        assert!(g.y < rest.0.y - 0.15 && t.y < rest.1.y - 0.2, "{g} {t}");
+        // Back at rest as it ends.
+        let (g, _) = grip_and_tip(&broken(0.001));
+        assert!((g - rest.0).length() < 0.02);
+    }
+
+    #[test]
+    fn every_held_pose_stays_in_front_of_the_eye() {
+        let mut fighters = Vec::new();
+        for stroke in [
+            Stroke::Light { step: 1 },
+            Stroke::Light { step: 2 },
+            Stroke::Light { step: 3 },
+            Stroke::Finisher,
+            Stroke::Heavy { charge: 1.0 },
+        ] {
+            for i in 0..=20 {
+                fighters.push(mid_stroke(stroke, i as f32 / 20.0));
+            }
+        }
+        for i in 0..=10 {
+            fighters.push(Fighter {
+                held: Some(CHARGE_START + i as f32 * 0.06),
+                ..Fighter::default()
+            });
+            fighters.push(Fighter {
+                stance: crate::combat::Stance::Broken {
+                    t: GUARD_BREAK_TIME * i as f32 / 10.0,
+                },
+                ..Fighter::default()
+            });
+            fighters.push(Fighter {
+                guard_ease: i as f32 / 10.0,
+                recoil: Some((Outcome::Parried, i as f32 * 0.02)),
+                ..Fighter::default()
+            });
+        }
+        for f in &fighters {
+            let (g, t) = grip_and_tip(f);
+            assert!(g.z < -0.15 && t.z < -0.1, "{g} {t} for {f:?}");
+        }
     }
 
     fn fighter_with(kind: WeaponKind, swing: Swing) -> Fighter {

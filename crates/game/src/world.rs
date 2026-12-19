@@ -1199,6 +1199,113 @@ mod tests {
     }
 
     #[test]
+    fn buttons_map_to_the_fighting_controls() {
+        let ahead = Vec2::new(0.6, -0.8);
+        let none = read_controls(&InputState::default(), Vec2::ZERO, false);
+        assert_eq!(none, combat::Controls::default());
+
+        // Attack: the left button or F, pressed this tick and held.
+        let mut input = InputState::default();
+        input.mouse_button(MouseButton::Left, true);
+        let c = read_controls(&input, ahead, true);
+        assert!(c.attack_pressed && c.attack_held && !c.guard && !c.dodge);
+        assert_eq!((c.move_dir, c.sprint), (ahead, true));
+        input.end_tick();
+        let c = read_controls(&input, ahead, false);
+        assert!(!c.attack_pressed && c.attack_held);
+        // A click within one tick is pressed but not held.
+        let mut input = InputState::default();
+        input.mouse_button(MouseButton::Left, true);
+        input.mouse_button(MouseButton::Left, false);
+        let c = read_controls(&input, Vec2::ZERO, false);
+        assert!(c.attack_pressed && !c.attack_held);
+        let mut input = InputState::default();
+        input.key(KeyCode::KeyF, true);
+        assert!(read_controls(&input, Vec2::ZERO, false).attack_pressed);
+
+        // Guard: the right button or Q, held.
+        let presses: [fn(&mut InputState); 2] = [
+            |i| i.mouse_button(MouseButton::Right, true),
+            |i| i.key(KeyCode::KeyQ, true),
+        ];
+        for press in presses {
+            let mut input = InputState::default();
+            press(&mut input);
+            input.end_tick();
+            let c = read_controls(&input, Vec2::ZERO, false);
+            assert!(c.guard && !c.attack_held && !c.dodge);
+        }
+
+        // Space dodges, on the press only, and no longer attacks.
+        let mut input = InputState::default();
+        input.key(KeyCode::Space, true);
+        let c = read_controls(&input, Vec2::ZERO, false);
+        assert!(c.dodge && !c.attack_pressed && !c.attack_held);
+        input.end_tick();
+        assert!(!read_controls(&input, Vec2::ZERO, false).dodge);
+    }
+
+    #[test]
+    fn space_dodges_the_way_the_keys_point_and_the_camera_ducks() {
+        // The player starts facing the longest open run from the entrance.
+        let mut world = calm(1);
+        let start = world.player.pos;
+        let ahead = world.player.forward();
+        let room = |p: Vec2| !crate::collision::overlaps_wall(&world.floor, p, 0.3);
+        assert!((1..=4).all(|i| room(start + ahead * 0.5 * i as f32)));
+        assert_eq!(camera_cue(&world.combat.fighter), (0.0, 0.0));
+        run_ticks(&mut world, &[KeyCode::KeyW, DODGE_KEY], 1);
+        assert!(world.events.contains(&Event::DodgeStarted));
+        run_ticks(&mut world, &[KeyCode::KeyW], 6);
+        let (dip, _) = camera_cue(&world.combat.fighter);
+        assert!(dip > 0.02, "{dip}");
+        let during = world.frame_params(1.0).camera.position.y;
+        assert!(during < EYE_HEIGHT - 0.02);
+        // The dodge itself is smeared between ticks like walking.
+        assert!(world.player.prev_pos != world.player.pos);
+        run_ticks(&mut world, &[], 20);
+        let gone = (world.player.pos - start).dot(ahead);
+        assert!(gone > combat::DODGE_DISTANCE * 0.95, "{gone}");
+        assert_eq!(camera_cue(&world.combat.fighter), (0.0, 0.0));
+        assert_eq!(world.frame_params(1.0).camera.position.y, EYE_HEIGHT);
+    }
+
+    #[test]
+    fn sprinting_spends_stamina_and_guarding_slows_the_walk() {
+        let mut world = calm(1);
+        let full = world.combat.fighter.stamina;
+        // Sprinting on the spot costs nothing: only running does.
+        run_ticks(&mut world, &[KeyCode::ShiftLeft], 30);
+        assert_eq!(world.combat.fighter.stamina, full);
+        for dir in [KeyCode::KeyW, KeyCode::KeyS, KeyCode::KeyA, KeyCode::KeyD] {
+            run_ticks(&mut world, &[dir, KeyCode::ShiftLeft], 10);
+        }
+        assert!(world.combat.fighter.stamina < full);
+
+        // Guarding, a step goes half as far.
+        let mut walk = calm(1);
+        let mut guard = calm(1);
+        run_ticks(&mut walk, &[KeyCode::KeyW], 1);
+        run_ticks(&mut guard, &[KeyCode::KeyQ], 1);
+        run_ticks(&mut guard, &[KeyCode::KeyW, KeyCode::KeyQ], 1);
+        let stepped = |w: &World| w.player.pos.distance(w.player.prev_pos);
+        assert!(stepped(&walk) > 0.0);
+        let ratio = stepped(&guard) / stepped(&walk);
+        assert!((ratio - combat::BRACED_PACE).abs() < 0.01, "{ratio}");
+    }
+
+    #[test]
+    fn a_dodge_or_heavy_refused_for_want_of_stamina_marks_the_stamina_bar() {
+        let mut world = calm(1);
+        world.combat.fighter.stamina = 0.0;
+        run_ticks(&mut world, &[DODGE_KEY], 1);
+        assert!(world.events.contains(&Event::OutOfStamina));
+        assert!(world.winded > 0.0);
+        run_ticks(&mut world, &[], ticks_for(WINDED_TIME) + 1);
+        assert_eq!(world.winded, 0.0);
+    }
+
+    #[test]
     fn camera_sits_at_eye_height_over_the_player() {
         let player = Player::new(Vec2::new(3.5, 4.5), 0.0);
         let f = frame_params(&player, 1.0, 0.0, 1.0);
