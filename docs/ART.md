@@ -132,6 +132,12 @@ Base palette (sRGB). Variation around these is expected; they are anchors.
 - Panels are dark and warm (aged wood, leather, tarnished bronze trim) with
   bone-coloured text. Item rarity is the only strong colour.
 - Labels in the world are small and widely spaced.
+- One lettering everywhere, HUD and full screens alike: the built-in pixel
+  font, always in capitals, spaced by role. Small labels and notes two
+  font pixels apart; numbers and lines of text one apart; titles and
+  headings twice the size and wider still, as the arrival banner. The
+  full screens set names and values at twice the labels' size, and an
+  attribute's total at three times.
 
 ## 3. Never
 

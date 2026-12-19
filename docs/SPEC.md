@@ -375,7 +375,8 @@ keeps.
   in by a low bronze bell, and while there are attribute points to spend
   the HUD says so ("I  SPEND 3 POINTS").
   Screens: inventory, pause, death. The death screen says the level
-  reached.
+  reached. The screens letter their text as the HUD does (art direction
+  2.7).
 - Map: a minimap on the HUD and a full map on M, both showing only what the
   player has explored.
 
