@@ -814,11 +814,13 @@ pub struct Fighter {
     pub combo: u8,
     /// Seconds left to carry the chain on. At 0 the next swing is step 1.
     pub combo_window: f32,
-    /// A press made during a swing (or a dodge), and how many seconds ago.
-    pub queued: Option<f32>,
+    /// A press made during a swing (or a dodge): how many seconds ago, and
+    /// whether the button is still down.
+    pub queued: Option<(f32, bool)>,
     /// How many seconds the attack button has been held since it went down
     /// with the weapon at rest: a light swing waiting on the release, or a
-    /// heavy charging.
+    /// heavy charging. A press still down as the weapon comes free starts
+    /// here with the time it was already held, up to [`CHARGE_START`].
     pub held: Option<f32>,
     /// Seconds before another dodge can start.
     pub dodge_cooldown: f32,
@@ -1124,8 +1126,12 @@ impl Fighter {
         let back = -forward.try_normalize().unwrap_or(Vec2::NEG_Y);
         let dir = move_dir.try_normalize().unwrap_or(back);
         self.stance = Stance::Dodging { t: 0.0, dir };
-        // It drops a charge and cuts a recovery short.
+        // It drops a charge, or a press held towards one, and cuts a
+        // recovery short.
         self.held = None;
+        if matches!(self.queued, Some((_, true))) {
+            self.queued = None;
+        }
         if matches!(self.swing, Swing::Recovering { .. }) {
             self.swing = Swing::Ready;
             self.combo = 1;
@@ -1186,12 +1192,11 @@ impl Fighter {
         self.begin(stroke, events);
     }
 
-    /// Looses the heavy that was held for `held` seconds, or a light swing
-    /// if there is not the stamina for it.
+    /// Looses the heavy that was held for `held` seconds, or the chain's
+    /// next light swing if there is not the stamina for it.
     fn loose_heavy(&mut self, held: f32, events: &mut Vec<Event>) {
         if self.stamina < HEAVY_COST {
             events.push(Event::OutOfStamina);
-            self.combo_window = 0.0;
             self.swing_light(events);
             return;
         }
@@ -1200,12 +1205,16 @@ impl Fighter {
         self.begin(Stroke::Heavy { charge }, events);
     }
 
-    /// The attack button with a melee weapon. A press at rest waits on its
-    /// release: let go before [`CHARGE_START`] it is a light swing, held past
-    /// it a heavy charges, loosed on release or at [`CHARGE_FULL`]. A press
-    /// while the chain's window is open, or from a raised guard (which it
-    /// drops), swings at once. A press during a swing or a dodge is kept
-    /// for [`PRESS_BUFFER`] and starts the next swing the moment it can.
+    /// The attack button with a melee weapon. A press at rest, or while the
+    /// chain's window is open, waits on its release: let go before
+    /// [`CHARGE_START`] it is the chain's next light swing (a click goes on
+    /// the tick it was made), held past it a heavy charges, loosed on release
+    /// or at [`CHARGE_FULL`]; the window stays open while it is held. A press
+    /// from a raised guard (which it drops) swings at once. A press during a
+    /// swing or a dodge is kept: let go by the time the weapon is free, it
+    /// starts the next swing then if made no more than [`PRESS_BUFFER`]
+    /// before; still down, it carries on as a press made then, the time
+    /// already held counting towards [`CHARGE_START`].
     fn melee_input(&mut self, controls: Controls, dt: f32, events: &mut Vec<Event>) {
         match self.stance {
             Stance::Broken { .. } => {
@@ -1216,21 +1225,23 @@ impl Fighter {
             Stance::Dodging { .. } => {
                 self.held = None;
                 if controls.attack_pressed {
-                    self.queued = Some(0.0);
-                } else if let Some(age) = &mut self.queued {
+                    self.queued = Some((0.0, controls.attack_held));
+                } else if let Some((age, down)) = &mut self.queued {
                     *age += dt;
+                    *down &= controls.attack_held;
                 }
                 return;
             }
             Stance::Open | Stance::Guarding { .. } => {}
         }
-        if let Some(age) = &mut self.queued {
+        if let Some((age, down)) = &mut self.queued {
             *age += dt;
+            *down &= controls.attack_held;
         }
         if let Some(held) = &mut self.held {
             *held += dt;
         }
-        if self.swing == Swing::Ready && self.combo_window > 0.0 {
+        if self.swing == Swing::Ready && self.combo_window > 0.0 && self.held.is_none() {
             self.combo_window -= dt;
             if self.combo_window <= 0.0 {
                 self.combo_window = 0.0;
@@ -1244,8 +1255,8 @@ impl Fighter {
                 self.stance = Stance::Open;
             }
             if self.swing != Swing::Ready {
-                self.queued = Some(0.0);
-            } else if from_guard || self.combo_window > 0.0 {
+                self.queued = Some((0.0, controls.attack_held));
+            } else if from_guard {
                 self.swing_light(events);
                 return;
             } else {
@@ -1254,11 +1265,16 @@ impl Fighter {
         }
 
         if self.swing == Swing::Ready
-            && let Some(age) = self.queued.take()
-            && age <= PRESS_BUFFER + 1e-4
+            && let Some((age, down)) = self.queued.take()
         {
-            self.swing_light(events);
-            return;
+            if down && self.stance == Stance::Open {
+                // Held through the swing: on towards a heavy, as if pressed
+                // now, but at most ready to charge, not already charging.
+                self.held = Some(age.min(CHARGE_START));
+            } else if age <= PRESS_BUFFER + 1e-4 {
+                self.swing_light(events);
+                return;
+            }
         }
 
         if let Some(held) = self.held {
@@ -3996,6 +4012,293 @@ mod tests {
         let mut events = drive(&mut bow, &hall, &mut player, NORTH, press_and_hold(), DT);
         events.extend(drive(&mut bow, &hall, &mut player, NORTH, holding(), 2.0));
         assert!(count(&events, |e| matches!(e, Event::ShotFired { .. })) >= 3);
+    }
+
+    /// Runs on with `controls` until the weapon is free, facing north, and
+    /// returns the events and how many ticks it took.
+    fn until_free(c: &mut Combat, player: &mut Vec2, controls: Controls) -> (Vec<Event>, u32) {
+        let g = open_room();
+        let mut events = Vec::new();
+        let mut ticks = 0;
+        while c.fighter.swing != Swing::Ready {
+            events.extend(drive(c, &g, player, NORTH, controls, DT));
+            ticks += 1;
+            assert!(ticks < 200, "the swing never ended");
+        }
+        (events, ticks)
+    }
+
+    fn heavies(events: &[Event]) -> Vec<f32> {
+        events
+            .iter()
+            .filter_map(|e| match e {
+                Event::HeavySwing { charge } => Some(*charge),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn holding_in_the_chain_charges_a_heavy_instead_of_the_next_step() {
+        let g = open_room();
+        let mut player = Vec2::new(5.5, 3.5);
+        // Straight out of the first light, and out of the second where the
+        // finisher would be.
+        for lights in [1, 2] {
+            let mut c = Combat::new();
+            for _ in 0..lights {
+                click(&mut c, &mut player);
+                until_free(&mut c, &mut player, Controls::default());
+            }
+            assert_eq!(c.fighter.combo, lights + 1);
+            assert!(c.fighter.combo_window > 0.0);
+            // Pressed in the window and held: nothing swings yet...
+            let mut events = drive(&mut c, &g, &mut player, NORTH, press_and_hold(), DT);
+            events.extend(drive(
+                &mut c,
+                &g,
+                &mut player,
+                NORTH,
+                holding(),
+                CHARGE_START + 0.2,
+            ));
+            assert_eq!(started(&events), 0, "after {lights}: swung on the press");
+            let charge = c.fighter.charge().expect("not charging");
+            assert!(charge > 0.3 && charge < 0.5, "{charge}");
+            assert_eq!(c.fighter.move_scale(), BRACED_PACE);
+            // ...and the release looses the same heavy as one from rest.
+            let events = idle(&mut c, &mut player, DT);
+            assert_eq!(events.len(), 2, "{events:?}");
+            assert_eq!(events[0], Event::SwingStarted);
+            assert!(close(heavies(&events)[0], charge, 0.05));
+            assert!(matches!(c.fighter.stroke, Stroke::Heavy { .. }));
+            assert_eq!(c.fighter.stamina, MAX_STAMINA - HEAVY_COST);
+            // After it the chain starts again.
+            until_free(&mut c, &mut player, Controls::default());
+            assert_eq!((c.fighter.combo, c.fighter.combo_window), (1, 0.0));
+            click(&mut c, &mut player);
+            assert_eq!(c.fighter.stroke, Stroke::Light { step: 1 });
+        }
+    }
+
+    #[test]
+    fn a_click_in_the_chain_still_swings_on_the_tick_it_is_made() {
+        let mut player = Vec2::new(5.5, 3.5);
+        // In the window: on the click's own tick, the finisher too.
+        let mut c = Combat::new();
+        click(&mut c, &mut player);
+        until_free(&mut c, &mut player, Controls::default());
+        let events = click(&mut c, &mut player);
+        assert_eq!(events, [Event::SwingStarted]);
+        assert_eq!(c.fighter.swing, Swing::WindingUp { t: 0.0 });
+        assert_eq!(c.fighter.stroke, Stroke::Light { step: 2 });
+        until_free(&mut c, &mut player, Controls::default());
+        let events = click(&mut c, &mut player);
+        assert_eq!(events, [Event::SwingStarted, Event::Finisher]);
+
+        // Made during the recovery: on the tick the weapon comes free, which
+        // is when a swing left alone comes to rest.
+        let mut alone = Combat::new();
+        let mut clicked = Combat::new();
+        click(&mut alone, &mut player);
+        click(&mut clicked, &mut player);
+        idle(&mut alone, &mut player, 0.2);
+        idle(&mut clicked, &mut player, 0.2);
+        assert!(matches!(clicked.fighter.swing, Swing::Recovering { .. }));
+        idle(&mut alone, &mut player, DT);
+        assert!(click(&mut clicked, &mut player).is_empty());
+        while alone.fighter.swing != Swing::Ready {
+            idle(&mut alone, &mut player, DT);
+            let events = idle(&mut clicked, &mut player, DT);
+            if alone.fighter.swing == Swing::Ready {
+                assert_eq!(events, [Event::SwingStarted]);
+            } else {
+                assert!(events.is_empty(), "swung before the weapon was free");
+            }
+        }
+        assert_eq!(clicked.fighter.swing, Swing::WindingUp { t: 0.0 });
+        assert_eq!(clicked.fighter.stroke, Stroke::Light { step: 2 });
+    }
+
+    #[test]
+    fn letting_go_of_a_chained_hold_early_swings_the_next_step() {
+        let g = open_room();
+        let mut player = Vec2::new(5.5, 3.5);
+        let mut c = Combat::new();
+        click(&mut c, &mut player);
+        until_free(&mut c, &mut player, Controls::default());
+        // Pressed late in the window and held past its end, but let go
+        // before the charge: the second step, on the release.
+        idle(&mut c, &mut player, CHAIN_WINDOW - 0.1);
+        let mut events = drive(&mut c, &g, &mut player, NORTH, press_and_hold(), DT);
+        events.extend(drive(&mut c, &g, &mut player, NORTH, holding(), 0.2));
+        assert_eq!(started(&events), 0);
+        assert_eq!(c.fighter.charge(), None);
+        assert_eq!(c.fighter.move_scale(), 1.0, "slowed before charging");
+        let events = idle(&mut c, &mut player, DT);
+        assert_eq!(events, [Event::SwingStarted]);
+        assert_eq!(c.fighter.swing, Swing::WindingUp { t: 0.0 });
+        assert_eq!(c.fighter.stroke, Stroke::Light { step: 2 });
+        assert_eq!(c.fighter.stamina, MAX_STAMINA);
+
+        // At the third step it is the finisher.
+        until_free(&mut c, &mut player, Controls::default());
+        let mut events = drive(&mut c, &g, &mut player, NORTH, press_and_hold(), DT);
+        events.extend(drive(&mut c, &g, &mut player, NORTH, holding(), 3.0 * DT));
+        assert_eq!(started(&events), 0);
+        let events = idle(&mut c, &mut player, DT);
+        assert_eq!(events, [Event::SwingStarted, Event::Finisher]);
+
+        // Pressed during the recovery and let go just after the weapon is
+        // free: the next step, on the release.
+        let mut c = Combat::new();
+        click(&mut c, &mut player);
+        idle(&mut c, &mut player, SWORD.windup + SWORD.recover - 0.1);
+        drive(&mut c, &g, &mut player, NORTH, press_and_hold(), DT);
+        let (events, _) = until_free(&mut c, &mut player, holding());
+        assert_eq!(started(&events), 0);
+        let events = drive(&mut c, &g, &mut player, NORTH, holding(), 2.0 * DT);
+        assert_eq!(started(&events), 0);
+        let events = idle(&mut c, &mut player, DT);
+        assert_eq!(events, [Event::SwingStarted]);
+        assert_eq!(c.fighter.stroke, Stroke::Light { step: 2 });
+    }
+
+    #[test]
+    fn a_chained_heavy_without_the_stamina_is_the_next_step() {
+        let mut player = Vec2::new(5.5, 3.5);
+        let mut c = Combat::new();
+        click(&mut c, &mut player);
+        until_free(&mut c, &mut player, Controls::default());
+        c.fighter.stamina = 5.0;
+        c.fighter.rested = 0.0;
+        let events = hold_attack(&mut c, &mut player, 0.6);
+        assert_eq!(events, [Event::OutOfStamina, Event::SwingStarted]);
+        assert_eq!(c.fighter.stroke, Stroke::Light { step: 2 });
+        assert!(c.fighter.stamina >= 5.0);
+
+        // Where the finisher would be, with the stamina for it but not for
+        // the heavy: the finisher.
+        until_free(&mut c, &mut player, Controls::default());
+        c.fighter.stamina = FINISHER_COST + 2.0;
+        c.fighter.rested = 0.0;
+        let events = hold_attack(&mut c, &mut player, 0.6);
+        assert_eq!(
+            events,
+            [Event::OutOfStamina, Event::SwingStarted, Event::Finisher]
+        );
+        assert_eq!(c.fighter.stroke, Stroke::Finisher);
+    }
+
+    #[test]
+    fn holding_through_a_recovery_charges_as_soon_as_the_weapon_is_free() {
+        let g = open_room();
+        let mut player = Vec2::new(5.5, 3.5);
+        // Pressed again early in the windup (longer ago than a click is
+        // kept) and held right through.
+        let mut c = Combat::new();
+        click(&mut c, &mut player);
+        idle(&mut c, &mut player, DT);
+        drive(&mut c, &g, &mut player, NORTH, press_and_hold(), DT);
+        let (events, ticks) = until_free(&mut c, &mut player, holding());
+        assert_eq!(started(&events), 0);
+        assert!(ticks as f32 * DT > PRESS_BUFFER.max(CHARGE_START));
+        // Charging at once, from nothing: the time held during the swing
+        // counts towards the start of the charge, not its level (so the
+        // weapon eases back from rest, as from a fresh press).
+        assert_eq!(c.fighter.held, Some(CHARGE_START));
+        assert_eq!(c.fighter.charge(), Some(0.0));
+        assert_eq!(c.fighter.move_scale(), BRACED_PACE);
+        let to_fill = CHARGE_FULL - CHARGE_START;
+        let events = drive(&mut c, &g, &mut player, NORTH, holding(), to_fill - 0.1);
+        assert_eq!(started(&events), 0);
+        let charge = c.fighter.charge().unwrap();
+        assert!(charge > 0.7 && charge < 0.9, "{charge}");
+        // Held on, it looses itself at full charge, once.
+        let events = drive(&mut c, &g, &mut player, NORTH, holding(), 0.1);
+        assert_eq!(started(&events), 1);
+        assert_eq!(heavies(&events), [1.0]);
+        let events = drive(&mut c, &g, &mut player, NORTH, holding(), 1.0);
+        assert_eq!(started(&events), 0);
+
+        // Pressed late in the recovery: the time it was held counts, and
+        // the charge starts that much sooner than from a fresh press.
+        let mut c = Combat::new();
+        click(&mut c, &mut player);
+        idle(&mut c, &mut player, SWORD.windup + SWORD.recover - 0.1);
+        drive(&mut c, &g, &mut player, NORTH, press_and_hold(), DT);
+        let (_, ticks) = until_free(&mut c, &mut player, holding());
+        let held = c.fighter.held.expect("the held press was lost");
+        assert!(close(held, ticks as f32 * DT, 1e-4), "{held}");
+        assert!(held > 0.05 && held < CHARGE_START);
+        assert_eq!(c.fighter.charge(), None);
+        let mut more = 0;
+        while c.fighter.charge().is_none() {
+            drive(&mut c, &g, &mut player, NORTH, holding(), DT);
+            more += 1;
+            assert!(more < 60);
+        }
+        assert!(close(held + more as f32 * DT, CHARGE_START, DT + 1e-4));
+    }
+
+    #[test]
+    fn the_guard_and_a_dodge_drop_a_chained_charge() {
+        let g = open_room();
+        let mut player = Vec2::new(5.5, 3.5);
+        let guard_holding = Controls {
+            guard: true,
+            ..holding()
+        };
+        let dodge_holding = Controls {
+            dodge: true,
+            ..holding()
+        };
+        // Charging out of the chain, then the guard or a dodge: the charge
+        // is gone, and letting go then swings nothing.
+        for drop in [guard_holding, dodge_holding] {
+            let mut c = Combat::new();
+            click(&mut c, &mut player);
+            until_free(&mut c, &mut player, Controls::default());
+            drive(&mut c, &g, &mut player, NORTH, press_and_hold(), DT);
+            drive(
+                &mut c,
+                &g,
+                &mut player,
+                NORTH,
+                holding(),
+                CHARGE_START + 0.1,
+            );
+            assert!(c.fighter.charge().is_some());
+            drive(&mut c, &g, &mut player, NORTH, drop, DT);
+            assert_eq!(c.fighter.charge(), None);
+            let events = idle(&mut c, &mut player, 0.5);
+            assert_eq!(started(&events), 0);
+        }
+
+        // A press held into the recovery is dropped by a dodge that cuts it
+        // short: still held afterwards, nothing charges or swings.
+        let mut c = Combat::new();
+        click(&mut c, &mut player);
+        idle(&mut c, &mut player, SWORD.windup + DT);
+        drive(&mut c, &g, &mut player, NORTH, press_and_hold(), DT);
+        let events = drive(&mut c, &g, &mut player, NORTH, dodge_holding, DT);
+        assert!(events.contains(&Event::DodgeStarted));
+        let mut events = drive(&mut c, &g, &mut player, NORTH, holding(), 1.0);
+        assert_eq!(c.fighter.charge(), None);
+        events.extend(idle(&mut c, &mut player, 0.5));
+        assert_eq!(started(&events), 0);
+
+        // Held into the recovery under a raised guard, it is what attacking
+        // from the guard is: a light the moment the weapon is free.
+        let mut c = Combat::new();
+        click(&mut c, &mut player);
+        idle(&mut c, &mut player, SWORD.windup + SWORD.recover - 0.2);
+        let mut events = drive(&mut c, &g, &mut player, NORTH, press_and_hold(), DT);
+        events.extend(drive(&mut c, &g, &mut player, NORTH, guard_holding, 0.25));
+        assert_eq!(started(&events), 1);
+        assert!(matches!(c.fighter.swing, Swing::WindingUp { .. }));
+        assert_eq!(c.fighter.stroke, Stroke::Light { step: 2 });
+        assert_eq!(c.fighter.held, None);
     }
 
     #[test]

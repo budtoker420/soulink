@@ -97,25 +97,33 @@ no combat.
 - Real-time. The player attacks with their equipped weapon; enemies attack back.
 - Damage, health, death for both sides.
 - Three kinds of attack: **melee, ranged and magic**.
-- **Melee is clicked, chained and charged.** A click swings once; holding
-  the button does not repeat. A click during a swing (kept if made up to
-  0.3 s before it ends) or within 0.35 s after it chains to the next of
-  three steps: two light swings, then a **finisher** (1.6 x damage, 2 x
+- **Melee is clicked, chained and charged.** A click (pressed and let go)
+  swings once; holding the button does not repeat. A click during a swing
+  (kept if made up to 0.3 s before it ends) or within 0.35 s after it
+  chains to the next of three steps: two light swings, then a **finisher** (1.6 x damage, 2 x
   knockback, 1.8 x impact, 15 degrees wider either side, 1.25 x windup and
   recovery; 10 stamina, or it is a plain light and the chain starts again).
-  Holding the button from rest for 0.35 s charges a **heavy**, loosed on
-  release or at full charge at 0.9 s: 1.8 x damage rising to 2.5 x at full,
-  2.5 x knockback, 3 x impact, 1.35 x recovery; 25 stamina on release, or it
-  comes out as a light. A press let go before 0.35 s is a light, swung on
-  the release.
+  Holding the button for 0.35 s charges a **heavy**, loosed on release or
+  at full charge 0.55 s later: 1.8 x damage rising to 2.5 x at full, 2.5 x
+  knockback, 3 x impact, 1.35 x recovery; 25 stamina on release, or it
+  comes out as the light it would have been and the stamina bar flashes. A
+  press let go before 0.35 s is a light, swung on the release. This works
+  at any step of the chain: a press held where the next step would be
+  charges a heavy instead (of the finisher too), and the chain waits while
+  it is held, so let go early it is that next step. A press made during a
+  swing and still held when the swing ends counts the time already held
+  towards the 0.35 s, so held that long it starts charging the moment the
+  weapon is free; the charge itself fills only from then. After a heavy the
+  chain starts again.
 - **Commitment.** The player moves at 70% during a melee swing's windup and
   the first half of its recovery, and at 50% while charging or guarding,
   and cannot sprint during any of them.
 - **Dodge.** A 0.28 s dash of 1.6 tiles the way the movement keys point
   (straight back if none), stopped by walls. Blows pass through the player
   for its first 0.2 s. It can start from rest, from a guard, while charging
-  (the charge is dropped) or during a swing's recovery (cut short), not
-  during a windup, and not until 0.15 s after the last one ended.
+  (the charge is dropped, as is a press held towards one) or during a
+  swing's recovery (cut short), not during a windup, and not until 0.15 s
+  after the last one ended.
 - **Guard and parry** (melee weapons and bare hands). A blow from within 60
   degrees either side of where the player looks, on a raised guard, is
   **blocked**: 30% of its damage gets through (10% with a shield, 60% bare
