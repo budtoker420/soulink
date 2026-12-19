@@ -35,6 +35,11 @@ const FRAME_DEEP: f32 = 0.16;
 const BEAM_BELOW: f32 = 0.1;
 const BEAM_ABOVE: f32 = 0.05;
 const BEAM_PAST: f32 = 0.08;
+/// The beams across the ceiling: how wide and how deep, how many rows of
+/// tiles apart, and how far into its row each runs.
+const CEILING_BEAM: (f32, f32) = (0.12, 0.1);
+const BEAM_EVERY: i32 = 2;
+const BEAM_AT: f32 = 0.25;
 /// The tell on a hidden door: its stones are a touch darker and colder than
 /// the wall around them. Same texture and shape, so it takes a careful eye.
 pub const SECRET_TELL: Vec3 = Vec3::new(0.80, 0.82, 0.88);
@@ -87,7 +92,7 @@ const WALL_FOOT: f32 = 0.62;
 const FLOOR_EDGE: f32 = 0.09;
 /// Soot over a wall torch: it rises in a fan from just under the flame,
 /// darkest at the top of the wall straight above it.
-const SOOT_FROM: f32 = 1.1;
+const SOOT_FROM: f32 = 0.95;
 const SOOT_TOP: f32 = 0.5;
 const SOOT_SIDE: f32 = 0.85;
 
@@ -406,12 +411,20 @@ pub fn build_with_soot(grid: &impl TileGrid, torches: &[((u32, u32), (i32, i32))
                 Vec3::splat(jitter(tx, ty, 2)),
                 layer::CEILING,
             );
-            // The rock spreads over two tiles by two, so its facets come out
-            // big and its repeat is far apart.
-            let n = mesh.vertices.len();
-            let (ox, oz) = (tx.rem_euclid(2) as f32, ty.rem_euclid(2) as f32);
-            for v in &mut mesh.vertices[n - 4..] {
-                v.uv = [(ox + v.uv[0]) * 0.5, (oz + v.uv[1]) * 0.5];
+            // Heavy timber beams run across the ceiling every other row,
+            // clear of the doorways' lower ceilings.
+            if !is_door && ty.rem_euclid(BEAM_EVERY) == 0 {
+                push_box(
+                    &mut mesh,
+                    Vec3::new(
+                        fx,
+                        WALL_HEIGHT - CEILING_BEAM.1,
+                        fz + BEAM_AT - CEILING_BEAM.0 * 0.5,
+                    ),
+                    [Vec3::X, Vec3::Z * CEILING_BEAM.0, Vec3::Y * CEILING_BEAM.1],
+                    FRAME_TINT,
+                    layer::BEAM,
+                );
             }
             // An open door's leaf lies back against one side of the passage,
             // hinged behind the frame of one of its mouths.
@@ -609,21 +622,26 @@ mod tests {
     }
 
     #[test]
-    fn the_ceiling_spreads_over_two_tiles_by_two() {
-        let mesh = build(&AsciiGrid::new(&["####", "#..#", "#..#", "####"]));
-        // World position to texture coordinate is the same map everywhere:
-        // half a repeat per tile, so neighbouring tiles carry on the rock.
-        for q in mesh
+    fn beams_cross_the_ceiling_every_other_row_but_not_in_doorways() {
+        let mesh = build(&AsciiGrid::new(&[
+            "#####", "#...#", "#...#", "##+##", "#...#", "#####",
+        ]));
+        let beams: Vec<&[engine::Vertex]> = mesh
             .vertices
             .chunks(4)
-            .filter(|q| q[0].layer == layer::CEILING)
-        {
-            for v in q {
-                let [x, _, z] = v.position;
-                let expect = [(x * 0.5).rem_euclid(1.0), (z * 0.5).rem_euclid(1.0)];
-                let close = |a: f32, b: f32| (a - b).abs() < 1e-6 || (a - b).abs() > 1.0 - 1e-6;
-                assert!(close(v.uv[0], expect[0]) && close(v.uv[1], expect[1]));
-            }
+            .filter(|q| q[0].layer == layer::BEAM)
+            .collect();
+        // Rows 2 and 4 have three open tiles each; row 3 is the doorway,
+        // whose frames are beams too, but under its own lintel.
+        let overhead = beams
+            .iter()
+            .filter(|q| q.iter().all(|v| v.position[1] >= WALL_HEIGHT - 0.1 - 1e-5))
+            .count();
+        assert_eq!(overhead, 6 * 6);
+        for q in &beams {
+            let n = Vec3::from(q[0].normal);
+            let [a, b, c] = [q[0], q[1], q[2]].map(|v| Vec3::from(v.position));
+            assert!((b - a).cross(c - a).normalize().dot(n) > 0.99);
         }
     }
 
