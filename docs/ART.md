@@ -224,6 +224,12 @@ off):
   as the thing itself: an open book filling the screen, pale pages
   ("Page") in a worn binding of leather and tarnished metal, the text in
   dark ink in two columns. It is the one screen that is light, not dark.
+- A perk, a trait or a passive is marked by a sigil: a flat picture
+  sixteen pixels square in the item icons' colours (steel, leather, brass,
+  bone, blood, the cold blue of magic), with no outline and no shading
+  beyond a lit and a shaded tone. It names the thing, plainly: a
+  battlement for Bulwark, a well for Deep Well. One not yet in reach is
+  the same picture as a single dim silhouette.
 - One lettering everywhere, HUD and full screens alike: the built-in pixel
   font, always in capitals, spaced by role. Small labels and notes two
   font pixels apart; numbers and lines of text one apart; titles and

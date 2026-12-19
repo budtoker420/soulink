@@ -83,8 +83,9 @@ Working today:
   moon.
 - **Sound**: a mixer with a limiter and room reverb, synthesised effects, and
   ambient beds for the dungeon's own noise.
-- **Screens**: a HUD, a pause screen, and settings for frame rate, mouse
-  sensitivity and volume.
+- **Screens**: a HUD, a pause screen that shows the run's seed, and settings
+  for frame rate, mouse sensitivity and volume. Every perk and trait has a
+  small picture of its own.
 - **Saves**: every character has a save of its own, so several runs wait
   alongside each other, listed by class. The run is written on arriving
   anywhere, every minute and when the game closes, and comes back as it

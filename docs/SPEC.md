@@ -633,9 +633,17 @@ keeps.
   E buys or sells; with the mouse a click selects and a second click, or a
   right click, buys or sells.
 - **The trainer's screen** lists everything the class can learn, in order,
-  a row each: its name and what it does, whether it is learned, ready to
-  train or locked, the level it needs and its price. Up and Down choose,
-  Enter or E trains; the mouse works as at the merchant's.
+  a row each: its sigil, its name and what it does, whether it is learned,
+  ready to train or locked, the level it needs and its price. Up and Down
+  choose, Enter or E trains; the mouse works as at the merchant's.
+- **Sigils.** Every perk, every trait and the Mage's passive has a small
+  picture of its own, sixteen pixels square (a stretched hide for Thick
+  Hide, a winged boot for Fleet Foot, a stroke of lightning for
+  Powersurge). The trainer's rows and the character sheet show it beside
+  the name: in its own colours once the perk can be had, a dim silhouette
+  while it is locked.
+- The window carries the game's own mark in its title bar and on the
+  taskbar: a torch burning in the dark, framed in brass.
 - Map: a minimap on the HUD and a full map on M, both showing only what the
   player has explored. An open portal shows as a ring and each of the
   townsfolk as a dot.
@@ -645,6 +653,9 @@ keeps.
   the full map. Escape again, or Resume, takes it down; Main menu leaves
   the run for the list of characters; Quit ends the game. Both save the
   run on the way out, and a small line under the rows says so.
+  The run's seed is written small in the top left corner while the screen
+  is up ("SEED 7"), a little see-through: what to give `--seed` to walk
+  the same dungeon again.
   While it is up the dungeon stands still (nothing ticks) and the mouse is
   free. The click that closes it never reaches the fight.
 - From the top: Resume, the three settings, Main menu, Quit.
