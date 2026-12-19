@@ -7,7 +7,7 @@ use anyhow::{Context, Result, bail};
 pub const DEFAULT_SEED: u64 = 1;
 
 pub const USAGE: &str = "\
-usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--inventory] [--loot] [--xp <n>] [--coins <n>] [--class <name>] [--town] [--shop] [--trainer] [--attack <seconds>] [--explored] [--map-screen] [--settings] [--light] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--textures <file.png>] [--layer <name>]
+usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--inventory] [--loot] [--xp <n>] [--coins <n>] [--class <name>] [--town] [--shop] [--trainer] [--attack <seconds>] [--explored] [--map-screen] [--settings] [--class-select] [--saves] [--light] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--textures <file.png>] [--layer <name>]
 
   --seed <u64>          run seed (default 1)
   --depth <n>           start on this floor of the dungeon, counted from the
@@ -43,6 +43,11 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
   --settings            with --screenshot: picture the pause screen and its
                         settings open (at their defaults; the player's own
                         settings file is never read or written headless)
+  --class-select        with --screenshot: picture the class screen, which
+                        starts a run, up over the town
+  --saves               with --screenshot: picture the characters screen
+                        up over the town, listing made-up saves (the
+                        player's own are never read headless)
   --light               give the player a light of their own to carry; by
                         default they have none and only the torches light
                         the dungeon
@@ -97,6 +102,8 @@ pub struct Options {
     pub explored: bool,
     pub map_screen: bool,
     pub settings: bool,
+    pub class_select: bool,
+    pub saves: bool,
     pub sounds: Option<PathBuf>,
     pub zoom: Option<f32>,
     pub aim: Option<f32>,
@@ -158,6 +165,8 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
             "--explored" => opts.explored = true,
             "--map-screen" => opts.map_screen = true,
             "--settings" => opts.settings = true,
+            "--class-select" => opts.class_select = true,
+            "--saves" => opts.saves = true,
             "--class" => opts.class = Some(value("--class")?),
             "--attack" => opts.attack = Some(parse_f32("--attack", &value("--attack")?)?),
             "--reveal" => opts.reveal = true,
@@ -263,6 +272,14 @@ mod tests {
         }
         assert!(p(&["--settings"]).unwrap().settings && !p(&[]).unwrap().settings);
         assert!(USAGE.contains("\n  --settings ") && USAGE.contains("[--settings]"));
+        let o = p(&["--class-select", "--saves"]).unwrap();
+        assert!(o.class_select && o.saves);
+        let o = p(&[]).unwrap();
+        assert!(!o.class_select && !o.saves);
+        for flag in ["--class-select", "--saves"] {
+            assert!(USAGE.contains(&format!("\n  {flag} ")), "{flag}");
+            assert!(USAGE.contains(&format!("[{flag}]")), "{flag}");
+        }
         assert!(p(&["--light"]).unwrap().light && !p(&[]).unwrap().light);
         assert!(USAGE.contains("\n  --light ") && USAGE.contains("[--light]"));
         assert_eq!(

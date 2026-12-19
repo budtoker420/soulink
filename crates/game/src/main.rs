@@ -5,6 +5,7 @@
 
 mod actors;
 mod anim;
+mod class_ui;
 mod cli;
 mod collision;
 mod combat;
@@ -29,6 +30,8 @@ mod preview;
 mod purse;
 mod rng;
 mod run;
+mod save;
+mod saves_ui;
 mod settings;
 mod settings_ui;
 mod shop;
@@ -125,6 +128,8 @@ fn run(opts: &Options) -> Result<()> {
     let in_town = opts.town
         || opts.shop
         || opts.trainer
+        || opts.class_select
+        || opts.saves
         || (!headless && opts.depth.is_none() && opts.pos.is_none());
     let mut world = if in_town {
         // Its portal leads to the floor asked for, or to the first.
@@ -215,7 +220,26 @@ fn run(opts: &Options) -> Result<()> {
                 training::refresh(&mut world.character);
                 world.dealing = Some(town::Role::Trainer);
             }
-            world.draw_ui(&mut ui);
+            // The screens before a run have the picture to themselves: no
+            // HUD under them.
+            if opts.class_select {
+                let info = class_ui::ClassInfo {
+                    carried: opts.coins.unwrap_or(0),
+                    can_go_back: true,
+                };
+                let mut screen = class_ui::ClassScreen::new();
+                screen.select(class);
+                debug_assert_eq!(screen.selected(), class);
+                let _ = screen.update(&engine::InputState::default(), &info, 0.0);
+                screen.draw(&mut ui, &info);
+            } else if opts.saves {
+                let saves = save::samples();
+                let mut screen = saves_ui::SavesScreen::new();
+                let _ = screen.update(&saves, &engine::InputState::default(), 0.0);
+                screen.draw(&mut ui, &saves, save::SAMPLE_NOW);
+            } else {
+                world.draw_ui(&mut ui);
+            }
             let image =
                 offscreen::render_to_image_scene(&gpu, &mut renderer, w, h, &frame, &scene, &ui)?;
             image

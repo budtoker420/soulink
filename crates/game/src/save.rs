@@ -1,0 +1,168 @@
+//! Saved characters (spec 4.7): each run in progress is kept in a file of
+//! its own, so several can wait alongside each other.
+//!
+//! This is what the game's screens need to know of them: which there are
+//! ([`Summary`]), and the order they are listed in ([`in_order`]).
+
+// Until the game's own side is wired to this.
+#![allow(dead_code)]
+
+use crate::{items::Class, run::FLOORS_PER_LAYER};
+
+/// Names one saved character: its file's name, without the extension.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct SaveId(pub String);
+
+/// Where a saved character waits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Where {
+    /// In [Town], its portal leading to the floor at depth `leads_to`.
+    Town { leads_to: u32 },
+    /// On the floor at `depth`, counted from the top and starting at 1.
+    Floor { depth: u32 },
+}
+
+impl Where {
+    /// As a list says it: "Town, before layer 2" or "Layer 1  Floor 3/5".
+    pub fn label(self) -> String {
+        let layer = |depth: u32| (depth.max(1) - 1) / FLOORS_PER_LAYER + 1;
+        match self {
+            Where::Town { leads_to } => format!("Town, before layer {}", layer(leads_to)),
+            Where::Floor { depth } => format!(
+                "Layer {}  Floor {}/{}",
+                layer(depth),
+                (depth.max(1) - 1) % FLOORS_PER_LAYER + 1,
+                FLOORS_PER_LAYER
+            ),
+        }
+    }
+}
+
+/// What a list of saved characters says about one of them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Summary {
+    pub id: SaveId,
+    /// The character's name, e.g. "Brakka".
+    pub name: String,
+    pub class: Class,
+    pub level: u32,
+    pub at: Where,
+    /// Coin in the purse.
+    pub currency: u64,
+    /// Enemies slain this run.
+    pub kills: u32,
+    /// When it was last saved, in seconds since the Unix epoch.
+    pub saved_at: u64,
+}
+
+/// `saves` in the order they are listed: by character, which is to say the
+/// classes in their own order ([`Class::ALL`]) and within a class the one
+/// played last first.
+pub fn in_order(mut saves: Vec<Summary>) -> Vec<Summary> {
+    let class_rank = |c: Class| Class::ALL.iter().position(|&k| k == c).unwrap_or(0);
+    saves.sort_by(|a, b| {
+        class_rank(a.class)
+            .cmp(&class_rank(b.class))
+            .then(b.saved_at.cmp(&a.saved_at))
+            .then(a.id.cmp(&b.id))
+    });
+    saves
+}
+
+/// The moment [`samples`] were "saved" before.
+pub const SAMPLE_NOW: u64 = 1_800_000_000;
+
+/// A handful of made-up saved characters, in listing order, for picturing
+/// the list and for tests. The headless modes show these and never read the
+/// player's own.
+pub fn samples() -> Vec<Summary> {
+    let ago = |seconds: u64| SAMPLE_NOW - seconds;
+    let save = |id: &str, name: &str, class, level, at, currency, kills, saved_at| Summary {
+        id: SaveId(id.to_string()),
+        name: name.to_string(),
+        class,
+        level,
+        at,
+        currency,
+        kills,
+        saved_at,
+    };
+    in_order(vec![
+        save(
+            "sample-1",
+            "Brakka",
+            Class::Barbarian,
+            6,
+            Where::Town { leads_to: 6 },
+            1840,
+            97,
+            ago(40 * 60),
+        ),
+        save(
+            "sample-2",
+            "Ulf",
+            Class::Barbarian,
+            2,
+            Where::Floor { depth: 2 },
+            61,
+            14,
+            ago(3 * 24 * 3600),
+        ),
+        save(
+            "sample-3",
+            "Senna",
+            Class::Ranger,
+            4,
+            Where::Floor { depth: 4 },
+            512,
+            48,
+            ago(26 * 3600),
+        ),
+        save(
+            "sample-4",
+            "Ilvane",
+            Class::Mage,
+            9,
+            Where::Floor { depth: 8 },
+            12_650,
+            203,
+            ago(5 * 60),
+        ),
+        save(
+            "sample-5",
+            "Orrin",
+            Class::Mage,
+            1,
+            Where::Town { leads_to: 1 },
+            0,
+            0,
+            ago(40 * 24 * 3600),
+        ),
+    ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn where_reads_as_the_hud_names_floors() {
+        assert_eq!(Where::Floor { depth: 1 }.label(), "Layer 1  Floor 1/5");
+        assert_eq!(Where::Floor { depth: 8 }.label(), "Layer 2  Floor 3/5");
+        assert_eq!(Where::Floor { depth: 0 }.label(), "Layer 1  Floor 1/5");
+        assert_eq!(Where::Town { leads_to: 1 }.label(), "Town, before layer 1");
+        assert_eq!(Where::Town { leads_to: 6 }.label(), "Town, before layer 2");
+    }
+
+    #[test]
+    fn saves_are_listed_by_class_and_then_the_last_played_first() {
+        let listed = samples();
+        let names: Vec<_> = listed.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["Brakka", "Ulf", "Senna", "Ilvane", "Orrin"]);
+        // Whatever order they come in.
+        let mut shuffled = listed.clone();
+        shuffled.reverse();
+        shuffled.swap(0, 2);
+        assert_eq!(in_order(shuffled), listed);
+    }
+}
