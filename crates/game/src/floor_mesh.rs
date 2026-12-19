@@ -84,12 +84,32 @@ const SIDES: [Side; 4] = [
     },
 ];
 
-/// How much darker a wall is where it meets the floor than at its top:
-/// grime and damp gather low down, and the torches sit high.
+/// How much darker a wall is where it meets the floor: grime and damp
+/// gather low down, and the torches sit high.
 const WALL_FOOT: f32 = 0.62;
-/// How much darker a floor corner gets for each wall that meets it: dirt
-/// gathers along the walls and in the corners.
+/// A wall's shade from foot to top, at the heights its vertices are on:
+/// dark at the foot, full through the middle, and falling into shadow under
+/// the ceiling.
+const WALL_ROWS: [(f32, f32); 5] = [
+    (0.0, WALL_FOOT),
+    (0.5, 0.84),
+    (0.95, 1.0),
+    (1.25, 1.0),
+    (1.5, 0.6),
+];
+/// Across a wall, where its vertices are (as fractions), and how dark it
+/// gets at an inside corner, falling over the last fifth before it.
+const WALL_COLUMNS: [f32; 5] = [0.0, 0.2, 0.5, 0.8, 1.0];
+const WALL_CORNER: f32 = 0.62;
+/// How much darker a floor or ceiling corner gets for each wall that meets
+/// it: dirt gathers along the walls and in the corners, shadow overhead.
 const FLOOR_EDGE: f32 = 0.09;
+const CEILING_EDGE: f32 = 0.13;
+/// How dark the ceiling gets either side of a beam, and the floor under
+/// one, and how far from the beam's edge the shadow reaches.
+const BEAM_SHADOW_CEILING: f32 = 0.6;
+const BEAM_SHADOW_FLOOR: f32 = 0.88;
+const BEAM_SHADOW_REACH: f32 = 0.15;
 /// Soot over a wall torch: it rises in a fan from just under the flame,
 /// darkest at the top of the wall straight above it.
 const SOOT_FROM: f32 = 0.95;
@@ -167,38 +187,171 @@ fn push_wall_part(
     mesh.push_quad(corners, uvs, normal, tint, layer);
 }
 
-/// The wall's shade at `height`: darkest at its foot.
+/// The wall's shade at `height`: see [`WALL_ROWS`].
 fn foot(height: f32) -> f32 {
-    WALL_FOOT + (1.0 - WALL_FOOT) * (height / WALL_HEIGHT)
+    let i = WALL_ROWS
+        .iter()
+        .rposition(|&(h, _)| h <= height)
+        .unwrap_or(0)
+        .min(WALL_ROWS.len() - 2);
+    let ((h0, k0), (h1, k1)) = (WALL_ROWS[i], WALL_ROWS[i + 1]);
+    k0 + (k1 - k0) * ((height - h0) / (h1 - h0)).clamp(0.0, 1.0)
 }
 
-/// Adds a full-height wall face with a torch in its middle: below the
-/// flame as any wall, above it a fan of soot, darkest straight above.
-fn push_sooted_wall(mesh: &mut MeshData, left: Vec3, right: Vec3, tint: Vec3, layer: u32) {
-    let mid = (left + right) * 0.5;
-    let low = foot(SOOT_FROM);
-    push_wall(mesh, left, right, 0.0, SOOT_FROM, tint, layer);
-    shade_last_quad(mesh, [WALL_FOOT, WALL_FOOT, low, low]);
-    push_wall_part(
+/// Adds the quads of a grid over the parallelogram `origin + u * du + v *
+/// dv`, its lines at the fractions `us` and `vs` (both rising), with each
+/// vertex's texture coordinates and shade from `uv` and `shade` at its
+/// fractions. The corners go round as [`MeshData::push_quad`] wants them
+/// when `du` then `dv` turn counter-clockwise seen from the front.
+#[allow(clippy::too_many_arguments)]
+fn push_grid(
+    mesh: &mut MeshData,
+    origin: Vec3,
+    [du, dv]: [Vec3; 2],
+    us: &[f32],
+    vs: &[f32],
+    uv: impl Fn(f32, f32) -> Vec2,
+    normal: Vec3,
+    tint: Vec3,
+    layer: u32,
+    shade: impl Fn(f32, f32) -> f32,
+) {
+    for v in vs.windows(2) {
+        for u in us.windows(2) {
+            let at = [(u[0], v[0]), (u[1], v[0]), (u[1], v[1]), (u[0], v[1])];
+            mesh.push_quad(
+                at.map(|(a, b)| origin + du * a + dv * b),
+                at.map(|(a, b)| uv(a, b)),
+                normal,
+                tint,
+                layer,
+            );
+            shade_last_quad(mesh, at.map(|(a, b)| shade(a, b)));
+        }
+    }
+}
+
+/// Adds a full-height wall face on `left`..`right` (as seen from the side
+/// it faces), shaded by height ([`WALL_ROWS`]), darker towards an inside
+/// corner at either end (`corners`), and if a torch hangs in its middle,
+/// with a fan of soot above the flame, darkest straight above.
+fn push_shaded_wall(
+    mesh: &mut MeshData,
+    [left, right]: [Vec3; 2],
+    tint: Vec3,
+    layer: u32,
+    corners: [bool; 2],
+    sooted: bool,
+) {
+    let along = right - left;
+    let normal = Vec3::new(-along.z, 0.0, along.x).normalize();
+    let heights = WALL_ROWS.map(|(h, _)| h / WALL_HEIGHT);
+    let corner = |u: f32| {
+        let fall = |d: f32| WALL_CORNER + (1.0 - WALL_CORNER) * (d / 0.2).min(1.0);
+        let mut k = 1.0;
+        if corners[0] {
+            k *= fall(u);
+        }
+        if corners[1] {
+            k *= fall(1.0 - u);
+        }
+        k
+    };
+    let soot = |u: f32, h: f32| {
+        if !sooted || h <= SOOT_FROM {
+            return 1.0;
+        }
+        let t = (h - SOOT_FROM) / (WALL_HEIGHT - SOOT_FROM);
+        let fan = SOOT_SIDE + (SOOT_TOP - SOOT_SIDE) * (1.0 - (u - 0.5).abs() * 2.0);
+        1.0 + (fan - 1.0) * t
+    };
+    push_grid(
         mesh,
-        [left, mid],
-        [0.0, 0.5],
-        SOOT_FROM,
-        WALL_HEIGHT,
+        left,
+        [along, Vec3::Y * WALL_HEIGHT],
+        &WALL_COLUMNS,
+        &heights,
+        |u, v| Vec2::new(u, 1.0 - v * WALL_HEIGHT),
+        normal,
         tint,
         layer,
+        |u, v| {
+            let h = v * WALL_HEIGHT;
+            foot(h) * corner(u) * soot(u, h)
+        },
     );
-    shade_last_quad(mesh, [low, low, SOOT_TOP, SOOT_SIDE]);
-    push_wall_part(
-        mesh,
-        [mid, right],
-        [0.5, 1.0],
-        SOOT_FROM,
-        WALL_HEIGHT,
-        tint,
-        layer,
-    );
-    shade_last_quad(mesh, [low, low, SOOT_SIDE, SOOT_TOP]);
+}
+
+/// Adds a floor (`up`) or ceiling over tile `(x, z)` at `height`, shaded
+/// towards its corners by `corners` (at (x0, z0), (x1, z0), (x0, z1), (x1,
+/// z1)) and, if a beam crosses it at `beam` (its middle, as a fraction
+/// down the tile), darker in a strip `beam_shadow` either side.
+#[allow(clippy::too_many_arguments)]
+fn push_shaded_flat(
+    mesh: &mut MeshData,
+    (x, z, height): (f32, f32, f32),
+    up: bool,
+    tint: Vec3,
+    layer: u32,
+    corners: [f32; 4],
+    beam: Option<f32>,
+    beam_shadow: f32,
+) {
+    // Lines down the tile, as fractions of z from its near edge.
+    let mut zs = vec![0.0, 1.0];
+    if let Some(b) = beam {
+        let half = CEILING_BEAM.0 * 0.5;
+        zs = vec![
+            0.0,
+            (b - half - BEAM_SHADOW_REACH).max(0.0),
+            b - half,
+            b + half,
+            (b + half + BEAM_SHADOW_REACH).min(1.0),
+            1.0,
+        ];
+    }
+    let beam_k = |dz: f32| match beam {
+        Some(b) => {
+            let d = ((dz - b).abs() - CEILING_BEAM.0 * 0.5).max(0.0);
+            beam_shadow + (1.0 - beam_shadow) * (d / BEAM_SHADOW_REACH).min(1.0)
+        }
+        None => 1.0,
+    };
+    let shade = |u: f32, dz: f32| {
+        let [c00, c10, c01, c11] = corners;
+        let near = c00 + (c10 - c00) * u;
+        let far = c01 + (c11 - c01) * u;
+        (near + (far - near) * dz) * beam_k(dz)
+    };
+    if up {
+        // From the far edge back, so the quads face up.
+        let vs: Vec<f32> = zs.iter().rev().map(|z| 1.0 - z).collect();
+        push_grid(
+            mesh,
+            Vec3::new(x, height, z + 1.0),
+            [Vec3::X, Vec3::NEG_Z],
+            &[0.0, 1.0],
+            &vs,
+            |u, v| Vec2::new(u, 1.0 - v),
+            Vec3::Y,
+            tint,
+            layer,
+            |u, v| shade(u, 1.0 - v),
+        );
+    } else {
+        push_grid(
+            mesh,
+            Vec3::new(x, height, z),
+            [Vec3::X, Vec3::Z],
+            &[0.0, 1.0],
+            &zs,
+            |u, v| Vec2::new(u, v),
+            Vec3::NEG_Y,
+            tint,
+            layer,
+            shade,
+        );
+    }
 }
 
 /// Adds a box: every point `origin + s * a + t * b + u * c` for `s`, `t`
@@ -375,45 +528,47 @@ pub fn build_with_soot(grid: &impl TileGrid, torches: &[((u32, u32), (i32, i32))
             let shade = Vec3::splat(jitter(tx, ty, 1));
             let is_door = tile == Tile::Door;
 
-            // Floor and ceiling.
-            let (floor_layer, floor_tint) = match tile {
-                Tile::StairsDown => (layer::STAIRS, WHITE),
-                _ => (pick(&layer::FLOORS, tx, ty, 3), shade),
+            // Floor and ceiling, each darker towards its corners by the walls
+            // that meet there, and either side of a beam overhead.
+            let walls_at = |cx: i32, cz: i32| {
+                [(cx - 1, cz - 1), (cx, cz - 1), (cx - 1, cz), (cx, cz)]
+                    .iter()
+                    .filter(|&&(x, z)| grid.blocks(x, z))
+                    .count() as f32
             };
-            push_flat(&mut mesh, fx, fz, 0.0, true, floor_tint, floor_layer);
-            if floor_layer != layer::STAIRS {
-                // Darker towards each corner by the walls that meet there:
-                // the corners go (x0, z1), (x1, z1), (x1, z0), (x0, z0).
-                let corner_shade = |cx: i32, cz: i32| {
-                    let walls = [(cx - 1, cz - 1), (cx, cz - 1), (cx - 1, cz), (cx, cz)]
-                        .iter()
-                        .filter(|&&(x, z)| grid.blocks(x, z))
-                        .count();
-                    1.0 - FLOOR_EDGE * walls as f32
-                };
-                shade_last_quad(
+            let corners = |k: f32| {
+                [(tx, ty), (tx + 1, ty), (tx, ty + 1), (tx + 1, ty + 1)]
+                    .map(|(cx, cz)| 1.0 - k * walls_at(cx, cz))
+            };
+            let beam = (!is_door && ty.rem_euclid(BEAM_EVERY) == 0).then_some(BEAM_AT);
+            if tile == Tile::StairsDown {
+                push_flat(&mut mesh, fx, fz, 0.0, true, WHITE, layer::STAIRS);
+            } else {
+                push_shaded_flat(
                     &mut mesh,
-                    [
-                        corner_shade(tx, ty + 1),
-                        corner_shade(tx + 1, ty + 1),
-                        corner_shade(tx + 1, ty),
-                        corner_shade(tx, ty),
-                    ],
+                    (fx, fz, 0.0),
+                    true,
+                    shade,
+                    pick(&layer::FLOORS, tx, ty, 3),
+                    corners(FLOOR_EDGE),
+                    beam,
+                    BEAM_SHADOW_FLOOR,
                 );
             }
             // A doorway is a low stone passage through the wall.
-            push_flat(
+            push_shaded_flat(
                 &mut mesh,
-                fx,
-                fz,
-                if is_door { DOOR_HEIGHT } else { WALL_HEIGHT },
+                (fx, fz, if is_door { DOOR_HEIGHT } else { WALL_HEIGHT }),
                 false,
                 Vec3::splat(jitter(tx, ty, 2)),
                 layer::CEILING,
+                corners(CEILING_EDGE),
+                beam,
+                BEAM_SHADOW_CEILING,
             );
             // Heavy timber beams run across the ceiling every other row,
             // clear of the doorways' lower ceilings.
-            if !is_door && ty.rem_euclid(BEAM_EVERY) == 0 {
+            if beam.is_some() {
                 push_box(
                     &mut mesh,
                     Vec3::new(
@@ -476,12 +631,9 @@ pub fn build_with_soot(grid: &impl TileGrid, torches: &[((u32, u32), (i32, i32))
                         let sooted = torches.iter().any(|&((x, y), step)| {
                             (x as i32, y as i32) == (tx, ty) && step == (side.dx, side.dy)
                         });
-                        if sooted {
-                            push_sooted_wall(&mut mesh, left, right, tint, wall);
-                        } else {
-                            push_wall(&mut mesh, left, right, 0.0, WALL_HEIGHT, tint, wall);
-                            shade_last_quad(&mut mesh, [WALL_FOOT, WALL_FOOT, 1.0, 1.0]);
-                        }
+                        let corners = [(i + 3) % 4, (i + 1) % 4]
+                            .map(|k| grid.blocks(tx + SIDES[k].dx, ty + SIDES[k].dy));
+                        push_shaded_wall(&mut mesh, [left, right], tint, wall, corners, sooted);
                     }
                 } else if is_door && grid.tile(nx, ny) != Tile::Door {
                     // The stone over the opening, facing out of the doorway
@@ -490,7 +642,15 @@ pub fn build_with_soot(grid: &impl TileGrid, torches: &[((u32, u32), (i32, i32))
                     let tint = Vec3::splat(jitter(tx, ty, 30 + i as u32));
                     let wall = pick(&layer::WALLS, tx, ty, 30 + i as u32);
                     push_wall(&mut mesh, right, left, DOOR_HEIGHT, WALL_HEIGHT, tint, wall);
-                    shade_last_quad(&mut mesh, [foot(DOOR_HEIGHT), foot(DOOR_HEIGHT), 1.0, 1.0]);
+                    shade_last_quad(
+                        &mut mesh,
+                        [
+                            foot(DOOR_HEIGHT),
+                            foot(DOOR_HEIGHT),
+                            foot(WALL_HEIGHT),
+                            foot(WALL_HEIGHT),
+                        ],
+                    );
                     let posts = [
                         grid.blocks(tx + SIDES[(i + 3) % 4].dx, ty + SIDES[(i + 3) % 4].dy),
                         grid.blocks(tx + SIDES[(i + 1) % 4].dx, ty + SIDES[(i + 1) % 4].dy),
@@ -519,27 +679,44 @@ mod tests {
         layers.iter().map(|&l| quads_with_layer(mesh, l)).sum()
     }
 
+    /// How many whole faces of `area` the quads in `layers` add up to:
+    /// walls and floors are cut into several quads for their shading.
+    fn faces(mesh: &MeshData, layers: &[u32], area: f32) -> usize {
+        let total: f32 = mesh
+            .vertices
+            .chunks(4)
+            .filter(|q| layers.contains(&q[0].layer))
+            .map(|q| {
+                let [a, b, d] = [q[0], q[1], q[3]].map(|v| Vec3::from(v.position));
+                (b - a).cross(d - a).length()
+            })
+            .sum();
+        (total / area).round() as usize
+    }
+
     #[test]
     fn single_open_tile_is_a_closed_box() {
         let mesh = build(&AsciiGrid::new(&["###", "#.#", "###"]));
-        assert_eq!(mesh.quad_count(), 6);
-        assert_eq!(quads_with_layers(&mesh, &layer::WALLS), 4);
-        assert_eq!(quads_with_layers(&mesh, &layer::FLOORS), 1);
-        assert_eq!(quads_with_layer(&mesh, layer::CEILING), 1);
+        assert_eq!(faces(&mesh, &layer::WALLS, WALL_HEIGHT), 4);
+        assert_eq!(faces(&mesh, &layer::FLOORS, 1.0), 1);
+        assert_eq!(faces(&mesh, &[layer::CEILING], 1.0), 1);
+        let all: Vec<u32> = (0..layer::COUNT).collect();
+        assert_eq!(faces(&mesh, &all, 1.0), 4 * 3 / 2 + 2);
     }
 
     #[test]
     fn no_faces_between_open_tiles_or_inside_rock() {
         // Two open tiles side by side: 2 floors, 2 ceilings, 6 walls.
         let mesh = build(&AsciiGrid::new(&["####", "#..#", "####"]));
-        assert_eq!(quads_with_layers(&mesh, &layer::WALLS), 6);
-        assert_eq!(mesh.quad_count(), 10);
+        assert_eq!(faces(&mesh, &layer::WALLS, WALL_HEIGHT), 6);
+        let all: Vec<u32> = (0..layer::COUNT).collect();
+        assert_eq!(faces(&mesh, &all, 0.5), (6 * 3 + 4 * 2) / 1);
     }
 
     #[test]
     fn open_tiles_on_the_grid_edge_are_still_walled_in() {
         let mesh = build(&AsciiGrid::new(&["."]));
-        assert_eq!(quads_with_layers(&mesh, &layer::WALLS), 4);
+        assert_eq!(faces(&mesh, &layer::WALLS, WALL_HEIGHT), 4);
     }
 
     #[test]
@@ -564,7 +741,9 @@ mod tests {
                 assert!((Vec3::from(s[0].tint) - expect).length() < 1e-6);
             }
         }
-        assert_eq!(tinted_faces, 2);
+        // Each face is cut into a grid of quads for its shading.
+        let per_face = (WALL_COLUMNS.len() - 1) * (WALL_ROWS.len() - 1);
+        assert_eq!(tinted_faces, 2 * per_face);
     }
 
     #[test]
@@ -600,24 +779,64 @@ mod tests {
     }
 
     #[test]
-    fn walls_darken_towards_the_floor_and_floors_towards_the_walls() {
+    fn walls_floors_and_ceilings_darken_into_their_corners() {
+        // A room five by five: rows 2 and 4 have beams overhead.
         let mesh = build(&AsciiGrid::new(&[
-            "#####", "#...#", "#...#", "#...#", "#####",
+            "#######", "#.....#", "#.....#", "#.....#", "#.....#", "#.....#", "#######",
         ]));
-        for q in mesh.vertices.chunks(4) {
-            let luma = |v: &engine::Vertex| Vec3::from(v.tint).element_sum();
-            if layer::WALLS.contains(&q[0].layer) {
-                // Bottom corners first, top corners last.
-                assert!(luma(&q[0]) < luma(&q[3]) && luma(&q[1]) < luma(&q[2]));
-            }
-            if layer::FLOORS.contains(&q[0].layer) {
-                let mid = Vec3::from(q[0].position) + Vec3::from(q[2].position);
-                let is_centre = (mid - Vec3::new(5.0, 0.0, 5.0)).length() < 1e-4;
-                // The middle tile touches no wall; every other tile does.
-                let lightest = q.iter().map(luma).fold(0.0, f32::max);
-                let darkest = q.iter().map(luma).fold(f32::MAX, f32::min);
-                assert_eq!(is_centre, (lightest - darkest).abs() < 1e-6, "{mid}");
-            }
+        let luma = |v: &engine::Vertex| Vec3::from(v.tint).element_sum() / 3.0;
+        let walls: Vec<&engine::Vertex> = mesh
+            .vertices
+            .iter()
+            .filter(|v| layer::WALLS.contains(&v.layer))
+            .collect();
+        // Down a wall: dark at the foot, full in the middle, darker again
+        // under the ceiling; and darker into an inside corner.
+        let at = |x: f32, z: f32, h: f32| {
+            walls
+                .iter()
+                .find(|v| {
+                    (Vec3::from(v.position) - Vec3::new(x, h, z)).length() < 1e-4
+                        && v.normal == [0.0, 0.0, 1.0]
+                })
+                .map(|v| luma(v) / jitter(3, 1, 10))
+                .unwrap()
+        };
+        assert!(at(3.5, 1.0, 0.0) < at(3.5, 1.0, 1.25) - 0.3);
+        assert!(at(3.5, 1.0, 1.5) < at(3.5, 1.0, 1.25) - 0.3);
+        assert!(at(1.0, 1.0, 1.25) < at(1.2, 1.0, 1.25) - 0.3);
+        // Floors and ceilings: a tile in the middle of the room, with no
+        // beam over it, is evenly lit; one by a wall is not; and under a
+        // beam a strip goes darker.
+        for (flats, k) in [
+            (layer::FLOORS.to_vec(), BEAM_SHADOW_FLOOR),
+            (vec![layer::CEILING], BEAM_SHADOW_CEILING),
+        ] {
+            let tile = |tx: f32, tz: f32| -> Vec<f32> {
+                mesh.vertices
+                    .chunks(4)
+                    .filter(|q| flats.contains(&q[0].layer))
+                    .filter(|q| {
+                        let [x, _, z] = (Vec3::from(q[0].position) + Vec3::from(q[2].position))
+                            .to_array()
+                            .map(|c| c * 0.5);
+                        (tx..tx + 1.0).contains(&x) && (tz..tz + 1.0).contains(&z)
+                    })
+                    .flatten()
+                    .map(luma)
+                    .collect()
+            };
+            let spread = |l: &[f32]| {
+                l.iter().copied().fold(0.0, f32::max) - l.iter().copied().fold(f32::MAX, f32::min)
+            };
+            assert!(spread(&tile(3.0, 3.0)) < 1e-5);
+            assert!(spread(&tile(1.0, 3.0)) > 0.05);
+            let beamed = tile(3.0, 2.0);
+            let (lo, hi) = (
+                beamed.iter().copied().fold(f32::MAX, f32::min),
+                beamed.iter().copied().fold(0.0, f32::max),
+            );
+            assert!((lo / hi - k).abs() < 0.02, "{lo} / {hi} vs {k}");
         }
     }
 
@@ -651,7 +870,7 @@ mod tests {
         let plain = build(&grid);
         // A torch over tile (1, 1) on its north wall.
         let sooted = build_with_soot(&grid, &[((1, 1), (0, -1))]);
-        assert_eq!(sooted.quad_count(), plain.quad_count() + 2);
+        assert_eq!(sooted.quad_count(), plain.quad_count());
         let luma = |v: &engine::Vertex| Vec3::from(v.tint).element_sum();
         let north: Vec<&engine::Vertex> = sooted
             .vertices
