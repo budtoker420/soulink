@@ -24,6 +24,7 @@ mod potions;
 mod preview;
 mod rng;
 mod run;
+mod sound;
 mod textures;
 mod torches;
 mod world;
@@ -59,6 +60,15 @@ fn main() -> ExitCode {
 }
 
 fn run(opts: &Options) -> Result<()> {
+    if let Some(dir) = &opts.sounds {
+        let lines =
+            sound::audition(dir).with_context(|| format!("writing sounds to {}", dir.display()))?;
+        for line in lines {
+            println!("{line}");
+        }
+        println!("wrote every sound to {}", dir.display());
+        return Ok(());
+    }
     if let Some(name) = &opts.model {
         return model_screenshot(name, opts);
     }
@@ -135,7 +145,10 @@ fn run(opts: &Options) -> Result<()> {
             println!("wrote {} ({w}x{h}, {})", path.display(), gpu.backend_name());
             Ok(())
         }
-        None => engine::run(AppConfig::default(), world),
+        None => {
+            world.sfx = sound::Sfx::open();
+            engine::run(AppConfig::default(), world)
+        }
     }
 }
 

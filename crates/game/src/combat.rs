@@ -508,8 +508,22 @@ pub enum Event {
     },
     /// The swing landed on nothing.
     SwingMissed,
+    /// An enemy at `pos` noticed the player.
     EnemyNoticed {
         kind: EnemyKind,
+        pos: Vec2,
+    },
+    /// An enemy at `pos` took a blow: a swing, a shot or a blast. Comes
+    /// before the [`Event::SwingHit`], [`Event::ShotHit`] or
+    /// [`Event::ShotSpent`] that dealt it, and before any death it caused.
+    Struck {
+        kind: EnemyKind,
+        pos: Vec2,
+    },
+    /// An enemy at `pos` drew back to strike the player.
+    EnemyWindup {
+        kind: EnemyKind,
+        pos: Vec2,
     },
     /// An enemy was slain at `pos`. Its loot is rolled from `loot_seed`.
     EnemyDied {
@@ -650,6 +664,10 @@ fn strike(
 ) {
     enemy.health -= damage;
     enemy.hurt = HURT_TIME;
+    events.push(Event::Struck {
+        kind: enemy.kind,
+        pos: enemy.pos,
+    });
     if enemy.health <= 0.0 {
         enemy.health = 0.0;
         enemy.mind = Mind::Dying { t: 0.0 };
@@ -1092,7 +1110,10 @@ impl Combat {
                     let sees = dist <= e.stats.notice && line_of_sight(grid, e.pos, player_pos);
                     if sees || dist <= HEARING {
                         e.mind = Mind::Chasing;
-                        events.push(Event::EnemyNoticed { kind: e.kind });
+                        events.push(Event::EnemyNoticed {
+                            kind: e.kind,
+                            pos: e.pos,
+                        });
                     }
                 }
                 Mind::Chasing => {
@@ -1100,6 +1121,10 @@ impl Combat {
                     if in_sight && dist <= touching + e.stats.reach {
                         e.face(offset);
                         e.mind = Mind::WindingUp { t: 0.0 };
+                        events.push(Event::EnemyWindup {
+                            kind: e.kind,
+                            pos: e.pos,
+                        });
                         continue;
                     }
                     let step = e.stats.speed * dt;
@@ -1482,6 +1507,35 @@ mod tests {
         let (mind, pos) = stagger(EnemyKind::Brute, false);
         assert!(matches!(mind, Mind::WindingUp { .. }), "{mind:?}");
         assert_eq!(pos, Vec2::new(5.5, 2.6));
+    }
+
+    #[test]
+    fn notices_windups_and_blows_are_announced_where_they_happen() {
+        let g = open_room();
+        let at = Vec2::new(5.5, 2.6);
+        let mut c = with_enemy(EnemyKind::Skeleton, at);
+        c.enemies[0].health = 1000.0;
+        let mut player = Vec2::new(5.5, 3.4);
+        let events = run(&mut c, &g, &mut player, NORTH, true, 0.6);
+        assert!(events.iter().any(|e| matches!(
+            e,
+            Event::EnemyNoticed { kind: EnemyKind::Skeleton, pos } if pos.distance(at) < 1e-4
+        )));
+        assert!(count(&events, |e| matches!(e, Event::EnemyWindup { .. })) >= 1);
+        // Each landed swing comes straight after the blow it dealt.
+        let hits: Vec<usize> = (0..events.len())
+            .filter(|&i| matches!(events[i], Event::SwingHit { .. }))
+            .collect();
+        assert!(!hits.is_empty());
+        for i in hits {
+            assert!(matches!(
+                events[i - 1],
+                Event::Struck {
+                    kind: EnemyKind::Skeleton,
+                    ..
+                }
+            ));
+        }
     }
 
     #[test]

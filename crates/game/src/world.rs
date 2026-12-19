@@ -122,6 +122,8 @@ pub struct World {
     pub explored: Explored,
     /// Whether the full map is up.
     pub map_open: bool,
+    /// The game's sound. Silent until opened; tests never open it.
+    pub sfx: crate::sound::Sfx,
 }
 
 impl World {
@@ -165,6 +167,7 @@ impl World {
             ground: Ground::new(),
             explored,
             map_open: false,
+            sfx: crate::sound::Sfx::default(),
         };
         world.apply_gear();
         world.combat.fighter.health = world.combat.fighter.max_health;
@@ -193,6 +196,10 @@ impl World {
             &mut self.combat.fighter,
             &mut self.effects,
         );
+        if let Some(cue) = crate::sound::drink_cue(&drink) {
+            let me = crate::sound::Listener::of(&self.player);
+            self.sfx.play(cue, me, false);
+        }
         if let Some(text) = drink.message() {
             if self.inventory_open {
                 self.screen.tell(text);
@@ -430,6 +437,15 @@ impl World {
                 _ => {}
             }
         }
+        let (hand, me) = (
+            crate::sound::Hand::of(self.held()),
+            crate::sound::Listener::of(&self.player),
+        );
+        let walked = self.player.pos.distance(self.player.prev_pos);
+        let floor = &self.floor;
+        self.sfx.hear(&self.events, hand, me, walked, dt, |p| {
+            !combat::line_of_sight(floor, me.pos, p)
+        });
         self.drop_enemy_loot();
     }
 
@@ -438,9 +454,11 @@ impl World {
         let seed = Rng::for_floor(self.run.seed, self.run.depth, 0xDEAD).next_u64();
         let time = self.time;
         let models = self.models.take();
+        let sfx = std::mem::take(&mut self.sfx);
         *self = World::with_class(Run::at_depth(seed, 1), self.character.class);
         self.time = time;
         self.models = models;
+        self.sfx = sfx;
     }
 
     /// One simulation tick.
@@ -471,7 +489,11 @@ impl World {
             Phase::Playing => {
                 self.fight(input, dt);
                 if self.phase == Phase::Playing && input.was_pressed(USE_KEY) {
-                    self.use_key();
+                    let used = self.use_key();
+                    if let Some(cue) = crate::sound::use_cue(used, &self.combat.chests) {
+                        let me = crate::sound::Listener::of(&self.player);
+                        self.sfx.play(cue, me, false);
+                    }
                 }
             }
             Phase::Leaving { t } => {

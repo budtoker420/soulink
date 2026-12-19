@@ -1,0 +1,1187 @@
+//! The game's sound: every effect synthesised in code (see [`library`]),
+//! rendered once at startup into a [`Bank`], and played through the engine's
+//! [`engine::Audio`] in answer to what happens in the world.
+//!
+//! What sound to play for what is decided by pure functions
+//! ([`cues_for`], [`use_cue`], [`place`]) so it can be tested without a
+//! device; [`Sfx`] does the playing. Its jitter has its own seeded generator
+//! and never touches the simulation's.
+
+pub mod analysis;
+pub mod dsp;
+pub mod library;
+pub mod wav;
+
+use std::{
+    path::Path,
+    sync::mpsc::{Receiver, TryRecvError},
+};
+
+use engine::{
+    Audio,
+    audio::{Clip, Mixer, Play},
+    glam::Vec2,
+};
+
+pub use library::SoundId;
+
+use crate::{
+    combat::{Chest, EnemyKind, Event, ShotKind},
+    items::WeaponKind,
+    rng::Rng,
+    world::Used,
+};
+
+/// Every variant of every sound, rendered and ready.
+#[derive(Debug, Clone)]
+pub struct Bank {
+    clips: Vec<Vec<Clip>>,
+}
+
+impl Bank {
+    /// Renders everything, spread over the machine's cores. The result is
+    /// the same however many there are.
+    pub fn render() -> Self {
+        let jobs: Vec<(SoundId, usize)> = SoundId::ALL
+            .iter()
+            .flat_map(|&id| (0..id.variants()).map(move |v| (id, v)))
+            .collect();
+        let threads = std::thread::available_parallelism()
+            .map_or(4, |n| n.get())
+            .clamp(1, 16);
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let mut done: Vec<(usize, Vec<f32>)> = std::thread::scope(|s| {
+            let workers: Vec<_> = (0..threads)
+                .map(|_| {
+                    s.spawn(|| {
+                        let mut mine = Vec::new();
+                        loop {
+                            let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                            let Some(&(id, v)) = jobs.get(i) else { break };
+                            mine.push((i, id.render(v)));
+                        }
+                        mine
+                    })
+                })
+                .collect();
+            workers
+                .into_iter()
+                .flat_map(|w| w.join().unwrap_or_default())
+                .collect()
+        });
+        done.sort_by_key(|(i, _)| *i);
+        let mut clips: Vec<Vec<Clip>> = SoundId::ALL.iter().map(|_| Vec::new()).collect();
+        for (i, samples) in done {
+            let (id, _) = jobs[i];
+            clips[id.index()].push(Clip::new(samples, dsp::RATE));
+        }
+        Self { clips }
+    }
+
+    /// The variants of `id`.
+    pub fn variants(&self, id: SoundId) -> &[Clip] {
+        &self.clips[id.index()]
+    }
+}
+
+/// Where the player hears from: their position and facing (same convention
+/// as [`crate::player::Player::yaw`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Listener {
+    pub pos: Vec2,
+    pub yaw: f32,
+}
+
+impl Listener {
+    /// Hearing from where `player` stands and looks.
+    pub fn of(player: &crate::player::Player) -> Self {
+        Self {
+            pos: player.pos,
+            yaw: player.yaw,
+        }
+    }
+}
+
+/// One sound to play.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Cue {
+    pub id: SoundId,
+    /// Where it happens; `None` for the player's own sounds.
+    pub at: Option<Vec2>,
+    pub gain: f32,
+    pub rate: f32,
+    pub delay: f32,
+}
+
+impl Cue {
+    pub fn new(id: SoundId) -> Self {
+        Self {
+            id,
+            at: None,
+            gain: base_gain(id),
+            rate: 1.0,
+            delay: 0.0,
+        }
+    }
+
+    pub fn at(self, pos: Vec2) -> Self {
+        Self {
+            at: Some(pos),
+            ..self
+        }
+    }
+
+    pub fn gain(self, k: f32) -> Self {
+        Self {
+            gain: self.gain * k,
+            ..self
+        }
+    }
+
+    pub fn rate(self, rate: f32) -> Self {
+        Self { rate, ..self }
+    }
+
+    pub fn delay(self, delay: f32) -> Self {
+        Self { delay, ..self }
+    }
+}
+
+/// How loud each sound sits in the mix, on top of the level it was
+/// rendered at.
+fn base_gain(id: SoundId) -> f32 {
+    match id {
+        SoundId::Footstep => 0.32,
+        SoundId::PickUp | SoundId::BowDraw => 0.6,
+        SoundId::Miss | SoundId::Deny | SoundId::Fizzle => 0.7,
+        SoundId::SwingLight | SoundId::SwingHeavy => 0.75,
+        SoundId::Stairs | SoundId::Drink | SoundId::ChestOpen | SoundId::SecretDoor => 0.8,
+        _ => 1.0,
+    }
+}
+
+/// What the player holds, as far as its sound goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hand {
+    Fists,
+    /// Sword, axe: quick.
+    Light,
+    /// Mace, great axe: slow and heavy.
+    Heavy,
+    Bow,
+    Staff,
+    Wand,
+}
+
+impl Hand {
+    pub fn of(held: Option<WeaponKind>) -> Self {
+        match held {
+            None => Hand::Fists,
+            Some(WeaponKind::Sword | WeaponKind::Axe) => Hand::Light,
+            Some(WeaponKind::Mace | WeaponKind::Greataxe) => Hand::Heavy,
+            Some(WeaponKind::Bow) => Hand::Bow,
+            Some(WeaponKind::Staff) => Hand::Staff,
+            Some(WeaponKind::Wand) => Hand::Wand,
+        }
+    }
+}
+
+/// The sound of a blow landing on `kind`.
+fn hit_of(kind: EnemyKind) -> SoundId {
+    match kind {
+        EnemyKind::Skeleton => SoundId::HitBone,
+        EnemyKind::Ghoul => SoundId::HitFlesh,
+        EnemyKind::Brute | EnemyKind::Lord => SoundId::HitArmour,
+    }
+}
+
+/// Blows heard in one go at most: a burst among a pack stays readable.
+const MAX_BLOWS: usize = 3;
+
+/// The sounds one tick's combat events make, holding `hand`.
+pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
+    let mut out = Vec::new();
+    // Blows wait for the swing or shot that dealt them, which says how.
+    let mut struck: Vec<(EnemyKind, Vec2)> = Vec::new();
+    let mut noticed: Vec<EnemyKind> = Vec::new();
+    let blows = |struck: &mut Vec<(EnemyKind, Vec2)>, out: &mut Vec<Cue>, gain: f32, rate: f32| {
+        for (k, (kind, pos)) in struck.drain(..).take(MAX_BLOWS).enumerate() {
+            let g = if k == 0 { gain } else { gain * 0.7 };
+            out.push(Cue::new(hit_of(kind)).at(pos).gain(g).rate(rate));
+        }
+    };
+    for event in events {
+        match *event {
+            Event::SwingStarted => out.push(match hand {
+                Hand::Fists => Cue::new(SoundId::SwingLight).gain(0.55).rate(1.25),
+                Hand::Light => Cue::new(SoundId::SwingLight),
+                Hand::Heavy => Cue::new(SoundId::SwingHeavy),
+                Hand::Bow => Cue::new(SoundId::BowDraw),
+                Hand::Staff => Cue::new(SoundId::Cast),
+                Hand::Wand => Cue::new(SoundId::Cast).gain(0.6).rate(1.5),
+            }),
+            Event::Struck { kind, pos } => struck.push((kind, pos)),
+            Event::SwingHit { .. } => {
+                let first = struck.first().map(|s| s.1);
+                let (gain, rate, weight) = match hand {
+                    Hand::Fists => (0.5, 1.15, 0.3),
+                    Hand::Heavy => (1.0, 0.88, 1.0),
+                    _ => (1.0, 1.0, 0.55),
+                };
+                blows(&mut struck, &mut out, gain, rate);
+                let thump = Cue::new(SoundId::Thump).gain(weight);
+                out.push(match first {
+                    Some(p) => thump.at(p),
+                    None => thump,
+                });
+            }
+            Event::SwingMissed => out.push(Cue::new(SoundId::Miss)),
+            Event::ShotFired {
+                kind: ShotKind::Arrow,
+            } => out.push(Cue::new(SoundId::BowRelease)),
+            Event::ShotFired {
+                kind: ShotKind::Bolt,
+            } => out.push(match hand {
+                Hand::Wand => Cue::new(SoundId::BoltRelease).gain(0.8).rate(1.25),
+                _ => Cue::new(SoundId::BoltRelease),
+            }),
+            Event::ShotHit {
+                kind: ShotKind::Arrow,
+                pos,
+            } => {
+                out.push(Cue::new(SoundId::ArrowImpact).at(pos));
+                blows(&mut struck, &mut out, 0.55, 1.1);
+            }
+            Event::ShotSpent {
+                kind: ShotKind::Arrow,
+                pos,
+            } => {
+                out.push(Cue::new(SoundId::ArrowWall).at(pos));
+                struck.clear();
+            }
+            Event::ShotHit {
+                kind: ShotKind::Bolt,
+                pos,
+            }
+            | Event::ShotSpent {
+                kind: ShotKind::Bolt,
+                pos,
+            } => {
+                out.push(match hand {
+                    Hand::Wand => Cue::new(SoundId::BoltBurst).at(pos).gain(0.6).rate(1.35),
+                    _ => Cue::new(SoundId::BoltBurst).at(pos),
+                });
+                blows(&mut struck, &mut out, 0.45, 1.0);
+            }
+            Event::EnemyNoticed { kind, pos } => {
+                // One of each kind per tick: a room waking is one sound.
+                if !noticed.contains(&kind) {
+                    noticed.push(kind);
+                    let id = match kind {
+                        EnemyKind::Skeleton => SoundId::NoticeSkeleton,
+                        EnemyKind::Ghoul => SoundId::NoticeGhoul,
+                        EnemyKind::Brute => SoundId::NoticeBrute,
+                        EnemyKind::Lord => SoundId::NoticeLord,
+                    };
+                    out.push(
+                        Cue::new(id)
+                            .at(pos)
+                            .delay(0.04 * (noticed.len() - 1) as f32),
+                    );
+                }
+            }
+            Event::EnemyWindup { kind, pos } => out.push(match kind {
+                EnemyKind::Skeleton => Cue::new(SoundId::TellSkeleton).at(pos),
+                EnemyKind::Ghoul => Cue::new(SoundId::TellGhoul).at(pos),
+                EnemyKind::Brute => Cue::new(SoundId::TellHeavy).at(pos).rate(0.9),
+                EnemyKind::Lord => Cue::new(SoundId::TellHeavy).at(pos).rate(0.8),
+            }),
+            Event::EnemyDied {
+                kind, elite, pos, ..
+            } => {
+                let id = match kind {
+                    EnemyKind::Skeleton => SoundId::DeathSkeleton,
+                    EnemyKind::Ghoul => SoundId::DeathGhoul,
+                    EnemyKind::Brute => SoundId::DeathBrute,
+                    EnemyKind::Lord => SoundId::DeathLord,
+                };
+                let cue = Cue::new(id).at(pos);
+                out.push(if elite { cue.rate(0.92).gain(1.1) } else { cue });
+            }
+            Event::PlayerHit { damage } => {
+                let heft = (damage / 20.0).clamp(0.0, 1.0);
+                out.push(Cue::new(SoundId::PlayerHurt).gain(0.7 + 0.3 * heft));
+                if damage >= 15.0 {
+                    out.push(Cue::new(SoundId::Thump).gain(0.7));
+                }
+            }
+            Event::PlayerDied => out.push(Cue::new(SoundId::PlayerDeath)),
+            Event::OutOfMana => out.push(Cue::new(SoundId::Fizzle)),
+        }
+    }
+    // Anything struck with nothing after it to say how: a plain blow.
+    blows(&mut struck, &mut out, 0.8, 1.0);
+    out
+}
+
+/// The sound of what the use key did, if any.
+pub fn use_cue(used: Used, chests: &[Chest]) -> Option<Cue> {
+    match used {
+        Used::Nothing => None,
+        Used::Took(_) => Some(Cue::new(SoundId::PickUp)),
+        Used::PackFull | Used::Sealed => Some(Cue::new(SoundId::Deny)),
+        Used::OpenedChest(i) => {
+            let cue = Cue::new(SoundId::ChestOpen);
+            Some(chests.get(i).map_or(cue, |c| cue.at(c.pos)))
+        }
+        Used::Stairs => Some(Cue::new(SoundId::Stairs)),
+        Used::SecretDoor(x, y) => {
+            Some(Cue::new(SoundId::SecretDoor).at(Vec2::new(x as f32 + 0.5, y as f32 + 0.5)))
+        }
+    }
+}
+
+/// The sound of drinking from the belt, if anything was there.
+pub fn drink_cue(drink: &crate::potions::Drink) -> Option<Cue> {
+    use crate::potions::Drink;
+    match drink {
+        Drink::Drank(_) => Some(Cue::new(SoundId::Drink)),
+        Drink::Refused(_) => Some(Cue::new(SoundId::Deny)),
+        Drink::Nothing => None,
+    }
+}
+
+/// How a sound at a place is heard from the listener.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Heard {
+    pub gain: f32,
+    pub pan: f32,
+    pub cutoff: f32,
+    pub reverb: f32,
+}
+
+/// Distance in tiles inside which a sound is at full level.
+const NEAR: f32 = 1.2;
+/// Distance past which nothing is heard.
+const FAR: f32 = 24.0;
+/// Reverb send of the player's own sounds.
+const OWN_REVERB: f32 = 0.14;
+
+/// How `at` is heard by `listener`: quieter, darker and wetter with
+/// distance, panned by where it lies against the facing, dulled a little
+/// from behind and much more through a wall (`occluded`).
+pub fn place(listener: Listener, at: Option<Vec2>, occluded: bool) -> Heard {
+    let Some(at) = at else {
+        return Heard {
+            gain: 1.0,
+            pan: 0.0,
+            cutoff: 20_000.0,
+            reverb: OWN_REVERB,
+        };
+    };
+    let offset = at - listener.pos;
+    let d = offset.length();
+    if !d.is_finite() || d >= FAR {
+        return Heard {
+            gain: 0.0,
+            pan: 0.0,
+            cutoff: 20_000.0,
+            reverb: 0.0,
+        };
+    }
+    // Inverse distance, eased to nothing at the far edge.
+    let edge = 1.0 - (d / FAR).powi(4);
+    let mut gain = (NEAR / d.max(NEAR)).powf(1.1) * edge;
+    let right = Vec2::new(listener.yaw.cos(), listener.yaw.sin());
+    let forward = Vec2::new(listener.yaw.sin(), -listener.yaw.cos());
+    let dir = offset.try_normalize().unwrap_or(forward);
+    // Close up, a sound is all round the head rather than to one side.
+    let pan = 0.8 * dir.dot(right) * (d / 0.4).min(1.0);
+    let behind = (-dir.dot(forward)).max(0.0);
+    let mut cutoff = 16_000.0 / (1.0 + 0.18 * d) * (1.0 - 0.4 * behind);
+    let mut reverb = OWN_REVERB + 0.36 * (1.0 - gain).clamp(0.0, 1.0);
+    if occluded {
+        gain *= 0.45;
+        cutoff *= 0.3;
+        reverb += 0.15;
+    }
+    Heard {
+        gain,
+        pan,
+        cutoff: cutoff.max(300.0),
+        reverb: reverb.min(1.0),
+    }
+}
+
+/// Picks one of `n` variants other than `last`, so the same one never
+/// plays twice running.
+pub fn pick_variant(rng: &mut Rng, n: usize, last: Option<usize>) -> usize {
+    match (n, last) {
+        (0, _) => 0,
+        (1, _) => 0,
+        (n, Some(last)) if last < n => {
+            let k = rng.below(n - 1);
+            if k >= last { k + 1 } else { k }
+        }
+        (n, _) => rng.below(n),
+    }
+}
+
+/// Tiles between footsteps at `speed` tiles per second: longer strides
+/// when running, but more of them each second.
+fn stride(speed: f32) -> f32 {
+    0.8 + 0.12 * speed
+}
+
+/// Plays the game's sounds. Silent (and nearly free) until [`Sfx::open`];
+/// a silent one is what tests and headless runs get.
+#[derive(Debug, Default)]
+pub struct Sfx {
+    audio: Audio,
+    bank: Option<Bank>,
+    /// The bank, while it is still rendering on another thread.
+    pending: Option<Receiver<Bank>>,
+    /// Pitch and level jitter, and variant choice. Its own stream.
+    dice: Option<Rng>,
+    last: Vec<Option<usize>>,
+    /// Tiles left to walk before the next footstep.
+    to_next_step: f32,
+}
+
+impl Sfx {
+    /// Opens the sound output and starts rendering every sound on another
+    /// thread; sounds asked for before that is done are skipped. With no
+    /// device this is silent and renders nothing.
+    pub fn open() -> Self {
+        let audio = Audio::open();
+        if !audio.is_live() {
+            return Self::default();
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(Bank::render());
+        });
+        Self {
+            audio,
+            pending: Some(rx),
+            dice: Some(Rng::for_floor(0x50_0D, 0, 0x5F_C0)),
+            ..Self::default()
+        }
+    }
+
+    /// Whether anything can be heard.
+    fn ready(&mut self) -> bool {
+        if !self.audio.is_live() {
+            return false;
+        }
+        if let Some(rx) = &self.pending {
+            match rx.try_recv() {
+                Ok(bank) => {
+                    self.bank = Some(bank);
+                    self.pending = None;
+                }
+                Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Disconnected) => self.pending = None,
+            }
+        }
+        self.bank.is_some()
+    }
+
+    /// Plays `cue` as heard by `listener`; `occluded` says whether a wall
+    /// stands between them.
+    pub fn play(&mut self, cue: Cue, listener: Listener, occluded: bool) {
+        if !self.ready() {
+            return;
+        }
+        let (Some(bank), Some(dice)) = (&self.bank, &mut self.dice) else {
+            return;
+        };
+        let heard = place(listener, cue.at, occluded);
+        let gain = cue.gain * heard.gain * dice.range(0.89, 1.0);
+        if gain < 0.005 {
+            return;
+        }
+        let clips = bank.variants(cue.id);
+        if self.last.len() < SoundId::ALL.len() {
+            self.last.resize(SoundId::ALL.len(), None);
+        }
+        let v = pick_variant(dice, clips.len(), self.last[cue.id.index()]);
+        self.last[cue.id.index()] = Some(v);
+        let spread = if cue.id == SoundId::Footstep {
+            0.07
+        } else {
+            0.04
+        };
+        let Some(clip) = clips.get(v) else { return };
+        self.audio.play(
+            clip,
+            Play {
+                gain,
+                pan: heard.pan,
+                rate: cue.rate * dice.range(1.0 - spread, 1.0 + spread),
+                reverb: heard.reverb,
+                cutoff: heard.cutoff,
+                delay: cue.delay,
+            },
+        );
+    }
+
+    /// One tick of the world, heard: the combat `events`, holding `hand`,
+    /// and `walked` tiles of the player's own walking. `occluded(p)` says
+    /// whether a wall stands between the listener and `p`.
+    pub fn hear(
+        &mut self,
+        events: &[Event],
+        hand: Hand,
+        listener: Listener,
+        walked: f32,
+        dt: f32,
+        occluded: impl Fn(Vec2) -> bool,
+    ) {
+        if !self.ready() {
+            return;
+        }
+        for cue in cues_for(events, hand) {
+            let blocked = cue.at.is_some_and(&occluded);
+            self.play(cue, listener, blocked);
+        }
+        if self.footstep(walked, dt) {
+            self.play(Cue::new(SoundId::Footstep), listener, false);
+        }
+    }
+
+    /// Walks `walked` tiles in `dt` seconds; true when a foot lands.
+    fn footstep(&mut self, walked: f32, dt: f32) -> bool {
+        if walked <= 1e-4 || dt <= 0.0 {
+            // Standing: the first step after this comes half a stride in.
+            self.to_next_step = stride(0.0) * 0.5;
+            return false;
+        }
+        self.to_next_step -= walked;
+        if self.to_next_step <= 0.0 {
+            self.to_next_step += stride(walked / dt);
+            return true;
+        }
+        false
+    }
+}
+
+/// Renders every variant of every sound to a 16-bit WAV in `dir`, plus a
+/// short scene played through the real mixer (with its reverb and panning)
+/// as `scene.wav`, and returns a line of measurements per file.
+pub fn audition(dir: &Path) -> std::io::Result<Vec<String>> {
+    std::fs::create_dir_all(dir)?;
+    let bank = Bank::render();
+    let mut lines = vec![format!(
+        "{:<20} {:>6} {:>6} {:>6} {:>7} {:>5} {:>5} {:>5} {:>6}",
+        "sound", "secs", "peak", "rms", "cent.Hz", "low", "mid", "high", "quiet"
+    )];
+    for &id in &SoundId::ALL {
+        for (v, clip) in bank.variants(id).iter().enumerate() {
+            let name = format!("{}_{}.wav", id.name(), v + 1);
+            wav::write(&dir.join(&name), clip.samples(), dsp::RATE, 1)?;
+            let s = analysis::measure(clip.samples());
+            lines.push(format!(
+                "{:<20} {:>6.3} {:>6.3} {:>6.3} {:>7.0} {:>5.2} {:>5.2} {:>5.2} {:>6.2}",
+                format!("{}_{}", id.name(), v + 1),
+                s.seconds,
+                s.peak,
+                s.rms,
+                s.centroid,
+                s.low,
+                s.mid,
+                s.high,
+                s.quiet
+            ));
+        }
+    }
+    let scene = scene(&bank);
+    wav::write(&dir.join("scene.wav"), &scene, dsp::RATE, 2)?;
+    lines.push(format!(
+        "scene.wav: {:.1} s stereo through the mixer, peak {:.3}",
+        scene.len() as f32 / 2.0 / dsp::SR,
+        dsp::peak(&scene)
+    ));
+    Ok(lines)
+}
+
+/// A few seconds of a fight, mixed offline exactly as the game would mix
+/// it: the player walks in, a skeleton across the room notices them and is
+/// cut down; a ghoul to the left lunges, lands a blow and dies; a brute
+/// takes a great axe; an arrow and a bolt to finish.
+pub fn scene(bank: &Bank) -> Vec<f32> {
+    let me = Listener {
+        pos: Vec2::new(0.0, 0.0),
+        yaw: 0.0,
+    };
+    let ahead = Vec2::new(0.4, -1.0);
+    let left = Vec2::new(-1.1, -0.4);
+    let far = Vec2::new(3.0, -8.0);
+    let script: Vec<(f32, Vec<Cue>)> = vec![
+        (0.0, vec![Cue::new(SoundId::Footstep)]),
+        (0.5, vec![Cue::new(SoundId::Footstep)]),
+        (0.9, vec![Cue::new(SoundId::NoticeSkeleton).at(far)]),
+        (1.0, vec![Cue::new(SoundId::Footstep)]),
+        (1.6, vec![Cue::new(SoundId::TellSkeleton).at(ahead)]),
+        (1.75, cues_for(&[Event::SwingStarted], Hand::Light)),
+        (
+            1.87,
+            cues_for(
+                &[
+                    Event::Struck {
+                        kind: EnemyKind::Skeleton,
+                        pos: ahead,
+                    },
+                    Event::SwingHit { damage: 14.0 },
+                ],
+                Hand::Light,
+            ),
+        ),
+        (2.25, cues_for(&[Event::SwingStarted], Hand::Light)),
+        (
+            2.37,
+            cues_for(
+                &[
+                    Event::Struck {
+                        kind: EnemyKind::Skeleton,
+                        pos: ahead,
+                    },
+                    Event::EnemyDied {
+                        kind: EnemyKind::Skeleton,
+                        elite: false,
+                        pos: ahead,
+                        loot_seed: 0,
+                    },
+                    Event::SwingHit { damage: 14.0 },
+                ],
+                Hand::Light,
+            ),
+        ),
+        (3.4, vec![Cue::new(SoundId::NoticeGhoul).at(left)]),
+        (3.9, vec![Cue::new(SoundId::TellGhoul).at(left)]),
+        (
+            4.2,
+            cues_for(&[Event::PlayerHit { damage: 6.0 }], Hand::Light),
+        ),
+        (4.5, cues_for(&[Event::SwingStarted], Hand::Light)),
+        (4.62, cues_for(&[Event::SwingMissed], Hand::Light)),
+        (5.0, cues_for(&[Event::SwingStarted], Hand::Light)),
+        (
+            5.12,
+            cues_for(
+                &[
+                    Event::Struck {
+                        kind: EnemyKind::Ghoul,
+                        pos: left,
+                    },
+                    Event::EnemyDied {
+                        kind: EnemyKind::Ghoul,
+                        elite: false,
+                        pos: left,
+                        loot_seed: 0,
+                    },
+                    Event::SwingHit { damage: 14.0 },
+                ],
+                Hand::Light,
+            ),
+        ),
+        (6.3, vec![Cue::new(SoundId::NoticeBrute).at(ahead * 2.0)]),
+        (
+            7.4,
+            vec![Cue::new(SoundId::TellHeavy).at(ahead * 1.5).rate(0.9)],
+        ),
+        (7.6, cues_for(&[Event::SwingStarted], Hand::Heavy)),
+        (
+            7.9,
+            cues_for(
+                &[
+                    Event::Struck {
+                        kind: EnemyKind::Brute,
+                        pos: ahead * 1.5,
+                    },
+                    Event::SwingHit { damage: 30.0 },
+                ],
+                Hand::Heavy,
+            ),
+        ),
+        (
+            8.2,
+            cues_for(&[Event::PlayerHit { damage: 22.0 }], Hand::Heavy),
+        ),
+        (
+            9.2,
+            cues_for(
+                &[
+                    Event::Struck {
+                        kind: EnemyKind::Brute,
+                        pos: ahead * 1.5,
+                    },
+                    Event::EnemyDied {
+                        kind: EnemyKind::Brute,
+                        elite: false,
+                        pos: ahead * 1.5,
+                        loot_seed: 0,
+                    },
+                    Event::SwingHit { damage: 30.0 },
+                ],
+                Hand::Heavy,
+            ),
+        ),
+        (11.0, cues_for(&[Event::SwingStarted], Hand::Bow)),
+        (
+            11.35,
+            cues_for(
+                &[Event::ShotFired {
+                    kind: ShotKind::Arrow,
+                }],
+                Hand::Bow,
+            ),
+        ),
+        (
+            11.75,
+            cues_for(
+                &[Event::ShotSpent {
+                    kind: ShotKind::Arrow,
+                    pos: far,
+                }],
+                Hand::Bow,
+            ),
+        ),
+        (12.3, cues_for(&[Event::SwingStarted], Hand::Staff)),
+        (
+            12.6,
+            cues_for(
+                &[Event::ShotFired {
+                    kind: ShotKind::Bolt,
+                }],
+                Hand::Staff,
+            ),
+        ),
+        (
+            13.2,
+            cues_for(
+                &[Event::ShotSpent {
+                    kind: ShotKind::Bolt,
+                    pos: far * 0.6,
+                }],
+                Hand::Staff,
+            ),
+        ),
+    ];
+    let mut mixer = Mixer::new(dsp::RATE);
+    let mut dice = Rng::for_floor(1, 0, 0x5CE);
+    let mut last: Vec<Option<usize>> = vec![None; SoundId::ALL.len()];
+    let total = 15.5;
+    let mut out = Vec::with_capacity(dsp::samples(total) * 2);
+    let mut now = 0.0f32;
+    let mut block = vec![0.0f32; 2 * 480];
+    for (at, cues) in script {
+        while now < at {
+            mixer.render(&mut block);
+            out.extend_from_slice(&block);
+            now += 480.0 / dsp::SR;
+        }
+        for cue in cues {
+            let heard = place(me, cue.at, false);
+            let clips = bank.variants(cue.id);
+            let v = pick_variant(&mut dice, clips.len(), last[cue.id.index()]);
+            last[cue.id.index()] = Some(v);
+            mixer.play(
+                clips[v].clone(),
+                Play {
+                    gain: cue.gain * heard.gain,
+                    pan: heard.pan,
+                    rate: cue.rate,
+                    reverb: heard.reverb,
+                    cutoff: heard.cutoff,
+                    delay: cue.delay,
+                },
+            );
+        }
+    }
+    while now < total {
+        mixer.render(&mut block);
+        out.extend_from_slice(&block);
+        now += 480.0 / dsp::SR;
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::OnceLock;
+
+    /// The bank, rendered once for every test that needs it.
+    fn bank() -> &'static Bank {
+        static BANK: OnceLock<Bank> = OnceLock::new();
+        BANK.get_or_init(Bank::render)
+    }
+
+    #[test]
+    fn every_sound_is_clean() {
+        for &id in &SoundId::ALL {
+            let clips = bank().variants(id);
+            assert_eq!(clips.len(), id.variants(), "{id:?}");
+            for (v, clip) in clips.iter().enumerate() {
+                let s = clip.samples();
+                let at = format!("{}_{}", id.name(), v + 1);
+                assert!(s.iter().all(|x| x.is_finite()), "{at}: not finite");
+                let st = analysis::measure(s);
+                assert!(st.peak <= 0.95 && st.peak > 0.3, "{at}: peak {}", st.peak);
+                // The fade-in: silent at the first sample, barely open
+                // after a quarter of a millisecond.
+                let opening = dsp::peak(&s[..12]);
+                assert!(opening < 0.05, "{at}: opens at {opening}");
+                assert!(st.end < 0.02 * st.peak, "{at}: ends at {}", st.end);
+                assert_eq!(s[0], 0.0, "{at}: first sample");
+                assert!(s[s.len() - 1].abs() < 1e-3, "{at}: last sample");
+                assert!(st.dc.abs() < 0.01, "{at}: DC {}", st.dc);
+                assert!((0.04..=4.0).contains(&st.seconds), "{at}: {} s", st.seconds);
+                assert!(st.quiet < 0.6, "{at}: mostly silence ({})", st.quiet);
+                assert!(st.rms > 0.01, "{at}: rms {}", st.rms);
+            }
+        }
+    }
+
+    #[test]
+    fn sounds_are_deterministic_and_variants_differ() {
+        for &id in &SoundId::ALL {
+            let clips = bank().variants(id);
+            // The same seed renders the same samples, bit for bit.
+            assert_eq!(clips[0].samples(), &id.render(0)[..], "{id:?}");
+            for a in 0..clips.len() {
+                for b in a + 1..clips.len() {
+                    assert_ne!(clips[a].samples(), clips[b].samples(), "{id:?} {a} {b}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn materials_sit_where_they_should_in_the_spectrum() {
+        let mean = |id: SoundId| {
+            let c = bank().variants(id);
+            let all: Vec<analysis::Stats> =
+                c.iter().map(|c| analysis::measure(c.samples())).collect();
+            let n = all.len() as f32;
+            (
+                all.iter().map(|s| s.low).sum::<f32>() / n,
+                all.iter().map(|s| s.centroid).sum::<f32>() / n,
+                all.iter().map(|s| s.seconds).sum::<f32>() / n,
+            )
+        };
+        // Heavy things have weight at the bottom; light things do not.
+        assert!(mean(SoundId::Thump).0 > 0.6);
+        assert!(mean(SoundId::HitArmour).0 > mean(SoundId::HitBone).0);
+        assert!(mean(SoundId::SwingHeavy).1 < mean(SoundId::SwingLight).1);
+        // Metal rings longer than bone.
+        assert!(mean(SoundId::HitArmour).2 > mean(SoundId::HitBone).2);
+        // The lord is the biggest thing in the dungeon.
+        assert!(mean(SoundId::DeathLord).2 > mean(SoundId::DeathSkeleton).2);
+        assert!(mean(SoundId::Footstep).2 < 0.3);
+    }
+
+    #[test]
+    fn variants_never_repeat_back_to_back() {
+        let mut rng = Rng::for_floor(1, 0, 2);
+        let mut last = None;
+        let mut seen = [0; 5];
+        for _ in 0..500 {
+            let v = pick_variant(&mut rng, 5, last);
+            assert!(v < 5);
+            assert_ne!(Some(v), last);
+            seen[v] += 1;
+            last = Some(v);
+        }
+        assert!(seen.iter().all(|&n| n > 50), "{seen:?}");
+        assert_eq!(pick_variant(&mut rng, 1, Some(0)), 0);
+        assert_eq!(pick_variant(&mut rng, 0, None), 0);
+        assert!(pick_variant(&mut rng, 3, Some(7)) < 3);
+    }
+
+    #[test]
+    fn distance_side_and_walls_shape_what_is_heard() {
+        let me = Listener {
+            pos: Vec2::new(5.0, 5.0),
+            yaw: 0.0,
+        };
+        let own = place(me, None, false);
+        assert_eq!((own.gain, own.pan), (1.0, 0.0));
+        let near = place(me, Some(Vec2::new(5.0, 4.0)), false);
+        let far = place(me, Some(Vec2::new(5.0, -5.0)), false);
+        assert!(near.gain > 0.9 && far.gain < 0.2 && far.gain > 0.0);
+        assert!(far.cutoff < near.cutoff && far.reverb > near.reverb);
+        // Facing north, east is to the right.
+        let east = place(me, Some(Vec2::new(8.0, 5.0)), false);
+        let west = place(me, Some(Vec2::new(2.0, 5.0)), false);
+        assert!(east.pan > 0.5 && west.pan < -0.5);
+        // Turned to face east, it is straight ahead.
+        let turned = Listener {
+            yaw: std::f32::consts::FRAC_PI_2,
+            ..me
+        };
+        assert!(place(turned, Some(Vec2::new(8.0, 5.0)), false).pan.abs() < 1e-3);
+        // Behind is duller than in front.
+        let behind = place(me, Some(Vec2::new(5.0, 8.0)), false);
+        let front = place(me, Some(Vec2::new(5.0, 2.0)), false);
+        assert!(behind.cutoff < front.cutoff);
+        // Through a wall, quieter and much duller.
+        let walled = place(me, Some(Vec2::new(5.0, 2.0)), true);
+        assert!(walled.gain < front.gain * 0.5 && walled.cutoff < front.cutoff * 0.5);
+        // Out of earshot.
+        assert_eq!(place(me, Some(Vec2::new(5.0, 40.0)), false).gain, 0.0);
+        assert_eq!(place(me, Some(Vec2::new(f32::NAN, 0.0)), false).gain, 0.0);
+    }
+
+    fn ids(cues: &[Cue]) -> Vec<SoundId> {
+        cues.iter().map(|c| c.id).collect()
+    }
+
+    #[test]
+    fn combat_events_make_the_right_sounds() {
+        let p = Vec2::new(1.0, 2.0);
+        let hit = |kind| {
+            ids(&cues_for(
+                &[
+                    Event::Struck { kind, pos: p },
+                    Event::SwingHit { damage: 9.0 },
+                ],
+                Hand::Light,
+            ))
+        };
+        assert_eq!(hit(EnemyKind::Skeleton), [SoundId::HitBone, SoundId::Thump]);
+        assert_eq!(hit(EnemyKind::Ghoul), [SoundId::HitFlesh, SoundId::Thump]);
+        assert_eq!(hit(EnemyKind::Brute), [SoundId::HitArmour, SoundId::Thump]);
+        assert_eq!(hit(EnemyKind::Lord), [SoundId::HitArmour, SoundId::Thump]);
+
+        // The swing differs between light and heavy weapons, and the hand.
+        let swing = |hand| ids(&cues_for(&[Event::SwingStarted], hand));
+        assert_eq!(swing(Hand::Light), [SoundId::SwingLight]);
+        assert_eq!(swing(Hand::Heavy), [SoundId::SwingHeavy]);
+        assert_eq!(swing(Hand::Bow), [SoundId::BowDraw]);
+        assert_eq!(swing(Hand::Staff), [SoundId::Cast]);
+        assert_eq!(swing(Hand::Wand), [SoundId::Cast]);
+        assert_eq!(
+            ids(&cues_for(&[Event::SwingMissed], Hand::Light)),
+            [SoundId::Miss]
+        );
+        // A heavy weapon lands harder and lower.
+        let heavy = cues_for(
+            &[
+                Event::Struck {
+                    kind: EnemyKind::Skeleton,
+                    pos: p,
+                },
+                Event::SwingHit { damage: 9.0 },
+            ],
+            Hand::Heavy,
+        );
+        assert!(heavy[0].rate < 1.0 && heavy[1].gain > 0.9);
+        assert_eq!(heavy[0].at, Some(p));
+
+        // Arrows and bolts, landing on bodies and on stone.
+        let arrow = cues_for(
+            &[
+                Event::ShotFired {
+                    kind: ShotKind::Arrow,
+                },
+                Event::Struck {
+                    kind: EnemyKind::Ghoul,
+                    pos: p,
+                },
+                Event::ShotHit {
+                    kind: ShotKind::Arrow,
+                    pos: p,
+                },
+                Event::ShotSpent {
+                    kind: ShotKind::Arrow,
+                    pos: p,
+                },
+            ],
+            Hand::Bow,
+        );
+        assert_eq!(
+            ids(&arrow),
+            [
+                SoundId::BowRelease,
+                SoundId::ArrowImpact,
+                SoundId::HitFlesh,
+                SoundId::ArrowWall
+            ]
+        );
+        let bolt = cues_for(
+            &[
+                Event::ShotFired {
+                    kind: ShotKind::Bolt,
+                },
+                Event::Struck {
+                    kind: EnemyKind::Skeleton,
+                    pos: p,
+                },
+                Event::Struck {
+                    kind: EnemyKind::Skeleton,
+                    pos: p,
+                },
+                Event::ShotSpent {
+                    kind: ShotKind::Bolt,
+                    pos: p,
+                },
+                Event::OutOfMana,
+            ],
+            Hand::Staff,
+        );
+        assert_eq!(
+            ids(&bolt),
+            [
+                SoundId::BoltRelease,
+                SoundId::BoltBurst,
+                SoundId::HitBone,
+                SoundId::HitBone,
+                SoundId::Fizzle
+            ]
+        );
+
+        // Enemies: noticing (once per kind per tick), drawing back, dying.
+        let room = cues_for(
+            &[
+                Event::EnemyNoticed {
+                    kind: EnemyKind::Skeleton,
+                    pos: p,
+                },
+                Event::EnemyNoticed {
+                    kind: EnemyKind::Skeleton,
+                    pos: p,
+                },
+                Event::EnemyNoticed {
+                    kind: EnemyKind::Lord,
+                    pos: p,
+                },
+                Event::EnemyWindup {
+                    kind: EnemyKind::Brute,
+                    pos: p,
+                },
+                Event::EnemyDied {
+                    kind: EnemyKind::Ghoul,
+                    elite: true,
+                    pos: p,
+                    loot_seed: 1,
+                },
+            ],
+            Hand::Light,
+        );
+        assert_eq!(
+            ids(&room),
+            [
+                SoundId::NoticeSkeleton,
+                SoundId::NoticeLord,
+                SoundId::TellHeavy,
+                SoundId::DeathGhoul
+            ]
+        );
+        assert!(room[1].delay > 0.0);
+        assert!(room.iter().all(|c| c.at == Some(p)));
+
+        // The player hurt, hard and soft, and dying.
+        assert_eq!(
+            ids(&cues_for(&[Event::PlayerHit { damage: 5.0 }], Hand::Light)),
+            [SoundId::PlayerHurt]
+        );
+        assert_eq!(
+            ids(&cues_for(&[Event::PlayerHit { damage: 25.0 }], Hand::Light)),
+            [SoundId::PlayerHurt, SoundId::Thump]
+        );
+        assert_eq!(
+            ids(&cues_for(&[Event::PlayerDied], Hand::Light)),
+            [SoundId::PlayerDeath]
+        );
+
+        // A blast among a pack is capped.
+        let mut pack = vec![
+            Event::Struck {
+                kind: EnemyKind::Ghoul,
+                pos: p,
+            };
+            8
+        ];
+        pack.push(Event::ShotHit {
+            kind: ShotKind::Bolt,
+            pos: p,
+        });
+        assert_eq!(cues_for(&pack, Hand::Staff).len(), 1 + MAX_BLOWS);
+    }
+
+    #[test]
+    fn using_things_makes_the_right_sounds() {
+        let chests = [Chest::new((3, 4), 0)];
+        assert_eq!(use_cue(Used::Nothing, &chests), None);
+        let open = use_cue(Used::OpenedChest(0), &chests).unwrap();
+        assert_eq!(open.id, SoundId::ChestOpen);
+        assert_eq!(open.at, Some(Vec2::new(3.5, 4.5)));
+        let id = |u| use_cue(u, &chests).map(|c| c.id);
+        assert_eq!(
+            id(Used::Took(crate::items::ItemId(1))),
+            Some(SoundId::PickUp)
+        );
+        assert_eq!(id(Used::PackFull), Some(SoundId::Deny));
+        assert_eq!(id(Used::Sealed), Some(SoundId::Deny));
+        assert_eq!(id(Used::Stairs), Some(SoundId::Stairs));
+        assert_eq!(id(Used::SecretDoor(2, 2)), Some(SoundId::SecretDoor));
+        use crate::potions::Drink;
+        let drank = drink_cue(&Drink::Drank("Health Potion".into())).map(|c| c.id);
+        assert_eq!(drank, Some(SoundId::Drink));
+        let refused = drink_cue(&Drink::Refused("You are not hurt")).map(|c| c.id);
+        assert_eq!(refused, Some(SoundId::Deny));
+        assert_eq!(drink_cue(&Drink::Nothing), None);
+    }
+
+    #[test]
+    fn footsteps_fall_with_the_stride() {
+        let mut sfx = Sfx::default();
+        let dt = 1.0 / 60.0;
+        let walk = crate::player::WALK_SPEED * dt;
+        let mut steps = 0;
+        for _ in 0..600 {
+            steps += usize::from(sfx.footstep(walk, dt));
+        }
+        // Ten seconds of walking: about two steps a second.
+        assert!((17..=22).contains(&steps), "{steps}");
+        let mut run = 0;
+        for _ in 0..600 {
+            run += usize::from(sfx.footstep(crate::player::RUN_SPEED * dt, dt));
+        }
+        assert!(run > steps, "{run} {steps}");
+        // Standing still makes none.
+        assert!((0..100).all(|_| !sfx.footstep(0.0, dt)));
+    }
+
+    #[test]
+    fn a_silent_player_takes_everything_and_does_nothing() {
+        let mut sfx = Sfx::default();
+        let me = Listener {
+            pos: Vec2::ZERO,
+            yaw: 0.0,
+        };
+        sfx.hear(
+            &[Event::SwingStarted, Event::PlayerDied],
+            Hand::Light,
+            me,
+            0.1,
+            1.0 / 60.0,
+            |_| false,
+        );
+        sfx.play(Cue::new(SoundId::Thump), me, false);
+        assert!(sfx.bank.is_none());
+    }
+
+    #[test]
+    fn the_scene_mixes_clean() {
+        let s = scene(bank());
+        assert!(s.iter().all(|x| x.is_finite()));
+        let p = dsp::peak(&s);
+        assert!(p <= 1.0 && p > 0.2, "{p}");
+        // Stereo, and the two sides differ (panning and the room).
+        let diff: f32 = s.chunks(2).map(|f| (f[0] - f[1]).abs()).sum();
+        assert!(diff > 1.0);
+    }
+}

@@ -7,7 +7,7 @@ use anyhow::{Context, Result, bail};
 pub const DEFAULT_SEED: u64 = 1;
 
 pub const USAGE: &str = "\
-usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--swing <0..1>] [--inventory] [--loot] [--class <name>] [--attack <seconds>] [--explored] [--map-screen]
+usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--swing <0..1>] [--inventory] [--loot] [--class <name>] [--attack <seconds>] [--explored] [--map-screen] [--sounds <dir>]
 
   --seed <u64>          run seed (default 1)
   --depth <n>           start this many floors down (default 1, the top)
@@ -34,6 +34,9 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
                         then turns the model instead of the player
   --pose <name>         with --model: picture a creature in a pose (stand, walk,
                         stride, windup, strike, through, hurt, dying, dead)
+  --sounds <dir>        render every sound effect to WAV files in this folder,
+                        with a short mixed fight as scene.wav, print their
+                        measurements and exit (no window, no audio device)
   -h, --help            show this help";
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -54,6 +57,7 @@ pub struct Options {
     pub attack: Option<f32>,
     pub explored: bool,
     pub map_screen: bool,
+    pub sounds: Option<PathBuf>,
     pub help: bool,
 }
 
@@ -99,6 +103,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
             "--model" => opts.model = Some(value("--model")?),
             "--pose" => opts.pose = Some(value("--pose")?),
             "--swing" => opts.swing = Some(parse_f32("--swing", &value("--swing")?)?),
+            "--sounds" => opts.sounds = Some(PathBuf::from(value("--sounds")?)),
             "-h" | "--help" => opts.help = true,
             other => bail!("unknown argument {other:?}"),
         }
@@ -167,6 +172,13 @@ mod tests {
             "--map prints the floor as text"
         );
         assert!(USAGE.contains("\n  --explored ") && USAGE.contains("\n  --map-screen "));
+        assert_eq!(
+            p(&["--sounds", "out/sfx"]).unwrap().sounds,
+            Some(PathBuf::from("out/sfx"))
+        );
+        assert_eq!(p(&[]).unwrap().sounds, None);
+        assert!(USAGE.contains("\n  --sounds <dir> "));
+        assert!(USAGE.contains("[--sounds <dir>]"));
     }
 
     #[test]
@@ -178,5 +190,6 @@ mod tests {
         assert!(p(&["--pos", "1"]).is_err());
         assert!(p(&["--yaw", "NaN"]).is_err());
         assert!(p(&["--bogus"]).is_err());
+        assert!(p(&["--sounds"]).is_err());
     }
 }
