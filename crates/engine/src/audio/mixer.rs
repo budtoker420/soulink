@@ -15,14 +15,18 @@ const FADING_SLOTS: usize = 8;
 const STEAL_FADE: f32 = 0.004;
 /// Frames mixed in one pass; longer requests are mixed in pieces.
 pub const BLOCK: usize = 256;
-/// Peak level the limiter holds the master to.
-const LIMIT: f32 = 0.84;
-/// Above this the final soft clip starts to bend the signal.
-const KNEE: f32 = 0.9;
+/// Peak level the limiter holds the master to: -1 dBFS.
+const LIMIT: f32 = 0.891;
+/// Above this the final soft clip starts to bend the signal. The limiter
+/// never lets anything this high through; the clip is a last guard only.
+const KNEE: f32 = 0.95;
 /// Default master gain.
 pub const MASTER: f32 = 0.8;
-/// Seconds the limiter looks ahead, so it turns down before a peak arrives.
-const LOOKAHEAD: f32 = 0.0015;
+/// Seconds the limiter looks ahead, so it turns down before a peak arrives:
+/// the time its gain takes to glide down.
+const LOOKAHEAD: f32 = 0.005;
+/// Seconds the limiter takes to let go again (a time constant).
+const RELEASE: f32 = 0.3;
 
 /// A rendered sound: mono samples at `rate` samples per second. Cheap to
 /// clone; the samples are shared.
@@ -248,66 +252,81 @@ impl Meter {
 const ONE_DB_DOWN: f32 = 0.891_250_9;
 
 /// The master bus: DC blocking, a look-ahead peak limiter and a final soft
-/// clip.
+/// clip that only a broken limiter would reach.
+///
+/// The limiter works out, for each frame, the gain that would hold it to
+/// [`LIMIT`], takes the lowest of those over the look-ahead, lets that
+/// recover slowly (the release), and smooths the result with two moving
+/// averages whose combined span is the look-ahead. The signal is delayed by
+/// the same span, so the gain has glided all the way down by the time the
+/// peak goes out: no overshoot, and no step anywhere in the gain. Every
+/// part costs the same few operations a frame however long the look-ahead.
 #[derive(Debug)]
 struct Master {
     gain: f32,
     /// DC blocker state per channel: last input and last output.
     dc: [(f32, f32); 2],
     dc_pole: f32,
-    /// Limiter gain now, and its attack and release coefficients.
-    limit_gain: f32,
-    attack: f32,
-    release: f32,
-    /// The signal held back by the look-ahead, the peak of each held
-    /// frame, and where the ring is.
+    /// The signal held back by the look-ahead, and where its ring is.
     held: Vec<[f32; 2]>,
-    peaks: Vec<f32>,
-    at: usize,
+    held_at: usize,
+    /// The lowest gain wanted over the look-ahead.
+    floor: SlidingMin,
+    /// That gain after the release.
+    released: f32,
+    release: f32,
+    /// The two moving averages the gain is smoothed by.
+    smooth: [MovingAverage; 2],
+    /// The gain applied to the frame going out now.
+    limit_gain: f32,
     meter: Meter,
 }
 
 impl Master {
     fn new(rate: f32) -> Self {
-        let coef = |seconds: f32| (-1.0 / (seconds * rate)).exp();
-        let ahead = ((LOOKAHEAD * rate) as usize).max(1);
+        let span = ((LOOKAHEAD * rate) as usize).max(2);
+        // Two averages whose kernels, convolved, span the look-ahead.
+        let first = span.div_ceil(2);
+        let second = span + 1 - first;
         Self {
             gain: MASTER,
             dc: [(0.0, 0.0); 2],
             // About 5 Hz.
             dc_pole: (-std::f32::consts::TAU * 5.0 / rate).exp(),
+            held: vec![[0.0; 2]; span - 1],
+            held_at: 0,
+            floor: SlidingMin::new(span),
+            released: 1.0,
+            release: (-1.0 / (RELEASE * rate)).exp(),
+            smooth: [MovingAverage::new(first), MovingAverage::new(second)],
             limit_gain: 1.0,
-            // All but a trace of the way down within the look-ahead.
-            attack: coef(LOOKAHEAD / 5.0),
-            release: coef(0.18),
-            held: vec![[0.0; 2]; ahead],
-            peaks: vec![0.0; ahead],
-            at: 0,
             meter: Meter::default(),
         }
     }
 
     fn process(&mut self, l: f32, r: f32) -> (f32, f32) {
-        let mut out = [l * self.gain, r * self.gain];
-        for (ch, x) in out.iter_mut().enumerate() {
+        let mut x = [l * self.gain, r * self.gain];
+        for (ch, x) in x.iter_mut().enumerate() {
             let (last_in, last_out) = &mut self.dc[ch];
             let y = *x - *last_in + self.dc_pole * *last_out;
             *last_in = *x;
             *last_out = if y.abs() < 1e-20 { 0.0 } else { y };
             *x = y;
         }
-        // Hold the frame back, and turn down for the loudest frame held.
-        self.peaks[self.at] = out[0].abs().max(out[1].abs());
-        let delayed = std::mem::replace(&mut self.held[self.at], out);
-        self.at = (self.at + 1) % self.held.len();
-        let peak = self.peaks.iter().fold(0.0f32, |a, &p| a.max(p));
-        let target = if peak > LIMIT { LIMIT / peak } else { 1.0 };
-        let coef = if target < self.limit_gain {
-            self.attack
+        // The gain this frame wants, the lowest over the look-ahead, let
+        // back up slowly, then smoothed.
+        let peak = x[0].abs().max(x[1].abs());
+        let want = if peak > LIMIT { LIMIT / peak } else { 1.0 };
+        let floor = self.floor.push(want);
+        self.released = if floor < self.released {
+            floor
         } else {
-            self.release
+            floor + self.release * (self.released - floor)
         };
-        self.limit_gain = target + coef * (self.limit_gain - target);
+        let g = self.smooth[0].push(self.released);
+        self.limit_gain = self.smooth[1].push(g).min(1.0);
+        let delayed = std::mem::replace(&mut self.held[self.held_at], x);
+        self.held_at = (self.held_at + 1) % self.held.len();
         let out = (
             soft_clip(delayed[0] * self.limit_gain),
             soft_clip(delayed[1] * self.limit_gain),
@@ -318,6 +337,80 @@ impl Master {
         m.lowest_gain = m.lowest_gain.min(self.limit_gain);
         m.peak = m.peak.max(out.0.abs()).max(out.1.abs());
         out
+    }
+}
+
+/// The lowest of the last `len` values pushed, kept in a ring as a
+/// monotonic queue: each push costs a couple of compares on average.
+#[derive(Debug)]
+struct SlidingMin {
+    /// (when pushed, value), rising in value from front to back.
+    ring: Vec<(u64, f32)>,
+    front: usize,
+    count: usize,
+    now: u64,
+    len: u64,
+}
+
+impl SlidingMin {
+    fn new(len: usize) -> Self {
+        Self {
+            ring: vec![(0, 0.0); len.max(1)],
+            front: 0,
+            count: 0,
+            now: 0,
+            len: len.max(1) as u64,
+        }
+    }
+
+    /// Pushes `x` and gives the lowest of the last `len` values.
+    fn push(&mut self, x: f32) -> f32 {
+        let cap = self.ring.len();
+        // Values no lower than the new one can never be the lowest again.
+        while self.count > 0 && self.ring[(self.front + self.count - 1) % cap].1 >= x {
+            self.count -= 1;
+        }
+        // The one at the front may have fallen out of the window.
+        if self.count > 0 && self.ring[self.front].0 + self.len <= self.now {
+            self.front = (self.front + 1) % cap;
+            self.count -= 1;
+        }
+        self.ring[(self.front + self.count) % cap] = (self.now, x);
+        self.count += 1;
+        self.now += 1;
+        self.ring[self.front].1
+    }
+}
+
+/// The mean of the last `len` values pushed. The running sum is recounted
+/// from the ring each time round it, so rounding never drifts.
+#[derive(Debug)]
+struct MovingAverage {
+    ring: Vec<f32>,
+    at: usize,
+    sum: f32,
+}
+
+impl MovingAverage {
+    /// Starts full of ones: no gain change.
+    fn new(len: usize) -> Self {
+        let len = len.max(1);
+        Self {
+            ring: vec![1.0; len],
+            at: 0,
+            sum: len as f32,
+        }
+    }
+
+    fn push(&mut self, x: f32) -> f32 {
+        self.sum += x - self.ring[self.at];
+        self.ring[self.at] = x;
+        self.at += 1;
+        if self.at == self.ring.len() {
+            self.at = 0;
+            self.sum = self.ring.iter().sum();
+        }
+        self.sum / self.ring.len() as f32
     }
 }
 
@@ -522,7 +615,9 @@ mod tests {
         assert_eq!(m.voices(), 1, "half way through");
         render(&mut m, 2500);
         assert_eq!(m.voices(), 0, "finished voices are freed");
-        // And the mix is quiet again (dry: no reverb tail).
+        // And once the limiter's look-ahead has let the end out, the mix is
+        // quiet again (dry: no reverb tail).
+        render(&mut m, 256);
         let after = render(&mut m, 512);
         let worst = after.iter().fold(0.0f32, |a, x| a.max(x.abs()));
         assert!(worst < 1e-3, "{worst} {:?}", &after[..8]);
@@ -646,6 +741,88 @@ mod tests {
         assert!(soft_clip(100.0) <= 1.0 && soft_clip(-100.0) >= -1.0);
     }
 
+    /// Runs `input` (mono, on both sides) through a master bus at unity
+    /// gain, giving what came out and the limiter's gain at each frame.
+    fn through_master(input: &[f32]) -> (Vec<f32>, Vec<f32>) {
+        let mut m = Master::new(RATE as f32);
+        m.gain = 1.0;
+        input
+            .iter()
+            .map(|&x| (m.process(x, x).0, m.limit_gain))
+            .unzip()
+    }
+
+    #[test]
+    fn the_limiter_glides_down_before_a_peak_and_never_overshoots() {
+        let mut input = vec![0.0f32; 48_000];
+        // A lone spike four times over the ceiling, then a loud burst.
+        input[1000] = 4.0;
+        for (i, x) in input[6000..10_800].iter_mut().enumerate() {
+            *x = 3.0 * (std::f32::consts::TAU * 90.0 * i as f32 / RATE as f32).sin();
+        }
+        let (out, gain) = through_master(&input);
+        let worst = out.iter().fold(0.0f32, |a, x| a.max(x.abs()));
+        assert!(worst <= LIMIT + 1e-4, "overshoot: {worst}");
+        // The spike comes out at the ceiling, not squashed far below it.
+        let span = (LOOKAHEAD * RATE as f32) as usize;
+        let spike = out[1000 + span - 1];
+        assert!(spike > 0.97 * LIMIT, "{spike}");
+        // No steps: the gain glides across the look-ahead.
+        let steepest = gain
+            .windows(2)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0f32, f32::max);
+        let depth = 1.0 - LIMIT / 4.0;
+        assert!(steepest < 1.3 * depth / (span as f32 / 2.0), "{steepest}");
+        // The gain starts down a whole look-ahead before the spike goes out.
+        assert!(gain[1000] < 1.0 && gain[1000 - 1] == 1.0, "{}", gain[1000]);
+    }
+
+    #[test]
+    fn the_limiter_lets_go_slowly_and_leaves_quiet_sound_alone() {
+        let mut input = vec![0.0f32; 4 * RATE as usize];
+        let burst = RATE as usize / 2;
+        for (i, x) in input[..burst].iter_mut().enumerate() {
+            *x = 2.0 * (std::f32::consts::TAU * 200.0 * i as f32 / RATE as f32).sin();
+        }
+        let (_, gain) = through_master(&input);
+        let ms = |t: f32| burst + (t * RATE as f32 / 1000.0) as usize;
+        assert!(gain[ms(0.0)] < 0.5);
+        assert!(gain[ms(60.0)] < ONE_DB_DOWN, "let go too fast");
+        assert!(gain[ms(2500.0)] > 0.99, "never let go");
+        // A sound under the ceiling passes untouched, and the meter says so.
+        let mut m = Mixer::new(RATE);
+        m.set_master(1.0);
+        m.play(tone(48_000, 1.1, 300.0), dry());
+        render(&mut m, 48_000);
+        let meter = m.take_meter();
+        assert_eq!(meter.lowest_gain, 1.0);
+        assert_eq!(meter.reduced, 0);
+        assert!(meter.peak > 0.75 && meter.frames == 48_000, "{meter:?}");
+        // And a loud one shows on it.
+        m.set_master(2.0);
+        m.play(tone(48_000, 1.1, 300.0), dry());
+        render(&mut m, 48_000);
+        let meter = m.take_meter();
+        assert!((meter.max_reduction_db() - 4.84).abs() < 0.2, "{meter:?}");
+        assert!(meter.reducing_share() > 0.9);
+    }
+
+    #[test]
+    fn the_sliding_minimum_matches_a_plain_scan() {
+        let mut s = SlidingMin::new(7);
+        let mut seen = Vec::new();
+        let mut v = 12_345u32;
+        for _ in 0..500 {
+            v = v.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            let x = (v >> 16) as f32 / 65_536.0;
+            seen.push(x);
+            let got = s.push(x);
+            let want = seen.iter().rev().take(7).fold(f32::MAX, |a, &b| a.min(b));
+            assert_eq!(got, want);
+        }
+    }
+
     #[test]
     fn the_voice_cap_holds_and_stealing_takes_the_quietest() {
         let mut m = Mixer::new(RATE);
@@ -687,7 +864,7 @@ mod tests {
         let mut m = Mixer::new(RATE);
         m.play(tone(2400, 0.5, 700.0), dry());
         // Past the limiter's look-ahead, which holds the end back a moment.
-        render(&mut m, 2400 + 200);
+        render(&mut m, 2400 + 400);
         let tail = render(&mut m, 9600);
         let dry = energy(tail.iter().copied());
         assert!(dry < 1e-3 * e, "a dry sound left a tail: {dry} against {e}");
