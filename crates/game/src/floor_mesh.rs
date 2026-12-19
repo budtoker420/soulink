@@ -20,6 +20,21 @@ pub const DOOR_HEIGHT: f32 = 1.1;
 
 const WHITE: Vec3 = Vec3::ONE;
 const DOOR_TINT: Vec3 = Vec3::new(1.0, 0.9, 0.8);
+/// The timber of a door frame, a little darker than the leaf.
+const FRAME_TINT: Vec3 = Vec3::new(0.85, 0.8, 0.74);
+/// A door frame's posts: how far they reach across the opening from its
+/// edge, and how far past the edge over the wall beside it.
+const POST_IN: f32 = 0.09;
+const POST_OUT: f32 = 0.05;
+/// How far the frame stands proud of the wall, and how deep into the
+/// passage it goes.
+const FRAME_PROUD: f32 = 0.035;
+const FRAME_DEEP: f32 = 0.16;
+/// The lintel beam: how far below and above the top of the opening it
+/// reaches, and how far past the posts either side.
+const BEAM_BELOW: f32 = 0.1;
+const BEAM_ABOVE: f32 = 0.05;
+const BEAM_PAST: f32 = 0.08;
 /// The tell on a hidden door: its stones are a touch darker and colder than
 /// the wall around them. Same texture and shape, so it takes a careful eye.
 pub const SECRET_TELL: Vec3 = Vec3::new(0.80, 0.82, 0.88);
@@ -127,6 +142,120 @@ fn push_wall(
     mesh.push_quad(corners, uvs, normal, tint, layer);
 }
 
+/// The wall's shade at `height`: darkest at its foot.
+fn foot(height: f32) -> f32 {
+    WALL_FOOT + (1.0 - WALL_FOOT) * (height / WALL_HEIGHT)
+}
+
+/// Adds a box: every point `origin + s * a + t * b + u * c` for `s`, `t`
+/// and `u` in 0..1, with all six faces turned outwards. The texture runs
+/// at one repeat per unit, its V (down the picture) along each face's
+/// longer edge, so a timber's grain runs along its length.
+fn push_box(mesh: &mut MeshData, origin: Vec3, edges: [Vec3; 3], tint: Vec3, layer: u32) {
+    let centre = origin + (edges[0] + edges[1] + edges[2]) * 0.5;
+    for k in 0..3 {
+        let (mut e1, mut e2) = (edges[(k + 1) % 3], edges[(k + 2) % 3]);
+        for far in [false, true] {
+            let p = if far { origin + edges[k] } else { origin };
+            let face_mid = p + (e1 + e2) * 0.5;
+            let normal = (face_mid - centre).normalize();
+            if e1.cross(e2).dot(normal) < 0.0 {
+                std::mem::swap(&mut e1, &mut e2);
+            }
+            let (l1, l2) = (e1.length(), e2.length());
+            let uv = |a: f32, b: f32| {
+                if l1 <= l2 {
+                    Vec2::new(a * l1, b * l2)
+                } else {
+                    Vec2::new(b * l2, a * l1)
+                }
+            };
+            mesh.push_quad(
+                [p, p + e1, p + e1 + e2, p + e2],
+                [uv(0.0, 0.0), uv(1.0, 0.0), uv(1.0, 1.0), uv(0.0, 1.0)],
+                normal,
+                tint,
+                layer,
+            );
+        }
+    }
+}
+
+/// Adds a heavy timber frame round the mouth of a doorway on the edge
+/// `left`..`right` (as seen from inside the door's tile): a post at each
+/// end that has a wall beside it (`posts`), and a lintel beam across the
+/// top, standing a little proud of the wall outside.
+fn push_door_frame(mesh: &mut MeshData, left: Vec3, right: Vec3, posts: [bool; 2]) {
+    let along = (right - left).normalize();
+    let inward = Vec3::new(-along.z, 0.0, along.x);
+    let depth = inward * (FRAME_PROUD + FRAME_DEEP);
+    let out = -inward * FRAME_PROUD;
+    let post_top = Vec3::Y * (DOOR_HEIGHT - BEAM_BELOW);
+    let width = along * (POST_IN + POST_OUT);
+    if posts[0] {
+        push_box(
+            mesh,
+            left - along * POST_OUT + out,
+            [width, depth, post_top],
+            FRAME_TINT,
+            layer::BEAM,
+        );
+    }
+    if posts[1] {
+        push_box(
+            mesh,
+            right - along * POST_IN + out,
+            [width, depth, post_top],
+            FRAME_TINT,
+            layer::BEAM,
+        );
+    }
+    let span = right - left + along * 2.0 * (POST_OUT + BEAM_PAST);
+    push_box(
+        mesh,
+        left - along * (POST_OUT + BEAM_PAST) + out + post_top,
+        [span, depth, Vec3::Y * (BEAM_BELOW + BEAM_ABOVE)],
+        FRAME_TINT,
+        layer::BEAM,
+    );
+}
+
+/// Adds the leaf of an open door, swung back flat against the passage side
+/// `left`..`right` (as seen from inside the door's tile), hinged behind the
+/// frame at the end `hinge_left` names.
+fn push_door_leaf(mesh: &mut MeshData, left: Vec3, right: Vec3, hinge_left: bool) {
+    const THICK: f32 = 0.05;
+    const LENGTH: f32 = 0.75;
+    let along = right - left;
+    let inward = Vec3::new(-along.z, 0.0, along.x).normalize();
+    let start = if hinge_left {
+        FRAME_DEEP + 0.01
+    } else {
+        1.0 - FRAME_DEEP - 0.01 - LENGTH
+    };
+    let a = left + along * start + Vec3::Y * 0.01;
+    let b = left + along * (start + LENGTH) + Vec3::Y * 0.01;
+    let height = DOOR_HEIGHT - BEAM_BELOW - 0.05;
+    push_box(
+        mesh,
+        a + inward * 0.005,
+        [b - a, inward * THICK, Vec3::Y * height],
+        FRAME_TINT,
+        layer::BEAM,
+    );
+    // Planks and iron bands on the face that shows.
+    let face = inward * (THICK + 0.01);
+    push_wall(
+        mesh,
+        a + face,
+        b + face,
+        0.01,
+        0.01 + height,
+        DOOR_TINT,
+        layer::DOOR,
+    );
+}
+
 /// Adds a horizontal quad over tile `(x, z)` at `height`, facing up or down.
 fn push_flat(mesh: &mut MeshData, x: f32, z: f32, height: f32, up: bool, tint: Vec3, layer: u32) {
     let (x0, x1, z0, z1) = (x, x + 1.0, z, z + 1.0);
@@ -187,7 +316,6 @@ pub fn build(grid: &impl TileGrid) -> MeshData {
             // Floor and ceiling.
             let (floor_layer, floor_tint) = match tile {
                 Tile::StairsDown => (layer::STAIRS, WHITE),
-                Tile::Door => (layer::DOOR, DOOR_TINT * 0.75),
                 _ => (pick(&layer::FLOORS, tx, ty, 3), shade),
             };
             push_flat(&mut mesh, fx, fz, 0.0, true, floor_tint, floor_layer);
@@ -211,27 +339,20 @@ pub fn build(grid: &impl TileGrid) -> MeshData {
                     ],
                 );
             }
-            if is_door {
-                push_flat(
-                    &mut mesh,
-                    fx,
-                    fz,
-                    DOOR_HEIGHT,
-                    false,
-                    DOOR_TINT,
-                    layer::DOOR,
-                );
-            } else {
-                push_flat(
-                    &mut mesh,
-                    fx,
-                    fz,
-                    WALL_HEIGHT,
-                    false,
-                    Vec3::splat(jitter(tx, ty, 2)),
-                    layer::CEILING,
-                );
-            }
+            // A doorway is a low stone passage through the wall.
+            push_flat(
+                &mut mesh,
+                fx,
+                fz,
+                if is_door { DOOR_HEIGHT } else { WALL_HEIGHT },
+                false,
+                Vec3::splat(jitter(tx, ty, 2)),
+                layer::CEILING,
+            );
+            // An open door's leaf lies back against one side of the passage,
+            // hinged behind the frame of one of its mouths.
+            let leaf = is_door.then(|| tile_hash(tx, ty, 20));
+            let mut leaf_done = false;
 
             for (i, side) in SIDES.iter().enumerate() {
                 let (nx, ny) = (tx + side.dx, ty + side.dy);
@@ -239,16 +360,36 @@ pub fn build(grid: &impl TileGrid) -> MeshData {
                 let right = corner + side.right;
                 if grid.blocks(nx, ny) {
                     if is_door {
-                        // Wooden jambs either side of the doorway.
-                        push_wall(
+                        // The passage's stone sides.
+                        let tint = Vec3::splat(jitter(tx, ty, 10 + i as u32));
+                        let wall = pick(&layer::WALLS, tx, ty, 10 + i as u32);
+                        push_wall(&mut mesh, left, right, 0.0, DOOR_HEIGHT, tint, wall);
+                        shade_last_quad(
                             &mut mesh,
-                            left,
-                            right,
-                            0.0,
-                            DOOR_HEIGHT,
-                            DOOR_TINT,
-                            layer::DOOR,
+                            [WALL_FOOT, WALL_FOOT, foot(DOOR_HEIGHT), foot(DOOR_HEIGHT)],
                         );
+                        // The leaf, on the first side its hash allows, hinged
+                        // at a mouth that has a frame.
+                        if let Some(h) = leaf
+                            && !leaf_done
+                            && (h & 1 == 0 || i >= 2)
+                        {
+                            let mouth = |k: usize| {
+                                let s = &SIDES[k];
+                                let (mx, my) = (tx + s.dx, ty + s.dy);
+                                !grid.blocks(mx, my) && grid.tile(mx, my) != Tile::Door
+                            };
+                            let (at_left, at_right) = (mouth((i + 3) % 4), mouth((i + 1) % 4));
+                            if at_left || at_right {
+                                let hinge_left = if at_left && at_right {
+                                    h & 2 == 0
+                                } else {
+                                    at_left
+                                };
+                                push_door_leaf(&mut mesh, left, right, hinge_left);
+                                leaf_done = true;
+                            }
+                        }
                     } else {
                         let mut tint = Vec3::splat(jitter(tx, ty, 10 + i as u32));
                         if grid.tile(nx, ny) == Tile::SecretDoor {
@@ -259,17 +400,18 @@ pub fn build(grid: &impl TileGrid) -> MeshData {
                         shade_last_quad(&mut mesh, [WALL_FOOT, WALL_FOOT, 1.0, 1.0]);
                     }
                 } else if is_door && grid.tile(nx, ny) != Tile::Door {
-                    // Lintel above the opening, facing out of the doorway
-                    // towards the neighbouring tile.
-                    push_wall(
-                        &mut mesh,
-                        right,
-                        left,
-                        DOOR_HEIGHT,
-                        WALL_HEIGHT,
-                        DOOR_TINT,
-                        layer::DOOR,
-                    );
+                    // The stone over the opening, facing out of the doorway
+                    // towards the neighbouring tile, in line with the wall
+                    // either side; and the timber frame round the mouth.
+                    let tint = Vec3::splat(jitter(tx, ty, 30 + i as u32));
+                    let wall = pick(&layer::WALLS, tx, ty, 30 + i as u32);
+                    push_wall(&mut mesh, right, left, DOOR_HEIGHT, WALL_HEIGHT, tint, wall);
+                    shade_last_quad(&mut mesh, [foot(DOOR_HEIGHT), foot(DOOR_HEIGHT), 1.0, 1.0]);
+                    let posts = [
+                        grid.blocks(tx + SIDES[(i + 3) % 4].dx, ty + SIDES[(i + 3) % 4].dy),
+                        grid.blocks(tx + SIDES[(i + 1) % 4].dx, ty + SIDES[(i + 1) % 4].dy),
+                    ];
+                    push_door_frame(&mut mesh, left, right, posts);
                 }
             }
         }
@@ -398,8 +540,50 @@ mod tests {
     #[test]
     fn door_and_stairs_are_marked() {
         let mesh = build(&AsciiGrid::new(&["#######", "#..+.>#", "#######"]));
-        // Door: floor, lowered ceiling, two jambs, two lintels.
-        assert_eq!(quads_with_layer(&mesh, layer::DOOR), 6);
+        // The door's leaf shows its planks once; two frames of two posts
+        // and a lintel are three boxes each.
+        assert_eq!(quads_with_layer(&mesh, layer::DOOR), 1);
+        assert_eq!(quads_with_layer(&mesh, layer::BEAM), 2 * 3 * 6 + 6);
         assert_eq!(quads_with_layer(&mesh, layer::STAIRS), 1);
+    }
+
+    #[test]
+    fn a_doorway_is_a_stone_passage_with_timber_round_its_mouths() {
+        let mesh = build(&AsciiGrid::new(&["#####", "#.+.#", "#####"]));
+        let door_tile = |q: &[engine::Vertex]| {
+            let mid = (Vec3::from(q[0].position) + Vec3::from(q[2].position)) * 0.5;
+            (2.0..=3.0).contains(&mid.x) && (1.0..=2.0).contains(&mid.z)
+        };
+        let quads: Vec<&[engine::Vertex]> =
+            mesh.vertices.chunks(4).filter(|q| door_tile(q)).collect();
+        // Stone sides and floor as elsewhere, the rock ceiling lowered.
+        let sides = quads
+            .iter()
+            .filter(|q| layer::WALLS.contains(&q[0].layer))
+            .count();
+        assert_eq!(sides, 4, "two passage sides and the stone over each mouth");
+        assert_eq!(
+            quads
+                .iter()
+                .filter(|q| layer::FLOORS.contains(&q[0].layer))
+                .count(),
+            1
+        );
+        let ceiling: Vec<_> = quads
+            .iter()
+            .filter(|q| q[0].layer == layer::CEILING)
+            .collect();
+        assert_eq!(ceiling.len(), 1);
+        assert!((ceiling[0][0].position[1] - DOOR_HEIGHT).abs() < 1e-6);
+        // Every box face turns outwards: its winding agrees with its normal.
+        for q in mesh
+            .vertices
+            .chunks(4)
+            .filter(|q| q[0].layer == layer::BEAM)
+        {
+            let n = Vec3::from(q[0].normal);
+            let [a, b, c] = [q[0], q[1], q[2]].map(|v| Vec3::from(v.position));
+            assert!((b - a).cross(c - a).normalize().dot(n) > 0.99);
+        }
     }
 }
