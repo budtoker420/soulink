@@ -344,9 +344,11 @@ pub fn melee_grip(fighter: &Fighter, time: f32, moving: bool) -> Grip {
     grip
 }
 
-/// The idle sway of anything held, in view space.
+/// The idle sway of anything held, in view space. On the move it bobs
+/// about as often as a sprinting player's feet land (see the footsteps in
+/// [`crate::sound`]).
 fn sway(time: f32, moving: bool) -> Vec3 {
-    let rate = if moving { 9.0 } else { 1.6 };
+    let rate = if moving { 8.5 } else { 1.6 };
     let size = if moving { 0.012 } else { 0.004 };
     Vec3::new(
         (time * rate * 0.5).sin() * size,

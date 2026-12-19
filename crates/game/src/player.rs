@@ -10,10 +10,12 @@ use crate::{collision, grid::TileGrid};
 pub const RADIUS: f32 = 0.28;
 /// Eye height above the floor, in world units (one tile = one unit).
 pub const EYE_HEIGHT: f32 = 0.62;
-/// Walking speed in tiles per second.
-pub const WALK_SPEED: f32 = 2.0;
-/// Running speed in tiles per second.
-pub const RUN_SPEED: f32 = 3.6;
+/// Walking speed in tiles per second: a little quicker than a skeleton and
+/// no quicker than the boss, so a ghoul runs down anyone who only walks.
+pub const WALK_SPEED: f32 = 1.6;
+/// Running speed in tiles per second: clear of every enemy, a ghoul only
+/// just, for as long as the stamina lasts.
+pub const RUN_SPEED: f32 = 2.6;
 /// The most [`Player::step_scaled`] will speed a step up by: a guard against
 /// a runaway multiplier, well above anything Agility gives.
 pub const MAX_SPEED_SCALE: f32 = 2.0;
@@ -262,6 +264,24 @@ mod tests {
         capped.step_scaled(&g, ahead, 1e6, 0.1);
         let most = WALK_SPEED * MAX_SPEED_SCALE * 0.1;
         assert!(((capped.pos - start).length() - most).abs() < 1e-4);
+    }
+
+    #[test]
+    fn the_player_is_paced_against_the_enemies() {
+        use crate::combat::EnemyKind;
+        let speed = |kind: EnemyKind| kind.base().speed;
+        let (skeleton, ghoul) = (speed(EnemyKind::Skeleton), speed(EnemyKind::Ghoul));
+        let (brute, lord) = (speed(EnemyKind::Brute), speed(EnemyKind::Lord));
+        // A walk barely leaves a skeleton behind and never a boss.
+        assert!(WALK_SPEED > skeleton && WALK_SPEED < skeleton * 1.15);
+        assert!(WALK_SPEED <= lord);
+        // A ghoul runs down a walker and only just falls behind a sprinter.
+        assert!(ghoul > WALK_SPEED && ghoul < RUN_SPEED);
+        assert!(RUN_SPEED < ghoul * 1.1);
+        // A sprint gets clear of everything.
+        for enemy in [skeleton, ghoul, brute, lord] {
+            assert!(RUN_SPEED > enemy, "{enemy}");
+        }
     }
 
     #[test]

@@ -83,6 +83,10 @@ no combat.
 - First-person camera, mouse look, keyboard movement, collision against the
   floor grid.
 - Health, and the stats that gear and levels modify.
+- **Pace**: the player walks at 1.6 tiles a second and sprints at 2.6, before
+  Agility (section 4.6). A walk barely outpaces a skeleton and no boss; a
+  ghoul runs down anyone who is not sprinting; a sprint gets clear of
+  everything, a ghoul only just.
 - **Stamina**, 100 at full. It comes back at 22 a second once 0.6 s have
   passed since it was last spent, at half that rate while guarding.
   Sprinting costs 12 a second (it takes 10 to start; once going it runs to
@@ -143,6 +147,9 @@ no combat.
 - Four tiers, weakest first: **normal, elite, sub-boss, boss**. Elites are
   tougher versions of normal enemies that can turn up on any floor.
 - Sub-bosses and bosses are placed by the run structure (section 4.1a).
+- **Speed**, in tiles a second: skeleton 1.5, ghoul 2.5, sub-boss 1.25,
+  boss 1.6 (the player walks at 1.6 and sprints at 2.6, section 4.2). It
+  does not grow with depth, nor for elites.
 - **Poise**: every enemy has a footing that the impact of each blow wears
   down (skeleton 20, ghoul 12, sub-boss 90, boss 140; elites 1.8 times as
   much; it does not grow with depth). A hit that leaves some poise does not

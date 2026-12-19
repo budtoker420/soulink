@@ -610,9 +610,10 @@ pub fn pick_variant(rng: &mut Rng, n: usize, last: Option<usize>) -> usize {
 }
 
 /// Tiles between footsteps at `speed` tiles per second: longer strides
-/// when running, but more of them each second.
+/// when running, but more of them each second. A walk falls a little under
+/// two steps a second, a sprint near three.
 fn stride(speed: f32) -> f32 {
-    0.8 + 0.12 * speed
+    0.65 + 0.12 * speed
 }
 
 /// Plays the game's sounds. Silent (and nearly free) until [`Sfx::open`];
@@ -1710,7 +1711,9 @@ mod tests {
         for _ in 0..600 {
             run += usize::from(sfx.footstep(crate::player::RUN_SPEED * dt, dt));
         }
-        assert!(run > steps, "{run} {steps}");
+        // Ten seconds of sprinting: more steps, between two and a half and
+        // three a second.
+        assert!(run > steps && (25..=30).contains(&run), "{run} {steps}");
         // Standing still makes none.
         assert!((0..100).all(|_| !sfx.footstep(0.0, dt)));
     }
