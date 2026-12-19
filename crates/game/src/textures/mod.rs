@@ -41,7 +41,7 @@ pub use self::{
     skeleton::skeleton_skin,
     world::{
         ceiling, flagstone_floor, flagstone_floor_2, flagstone_floor_3, stairs_down, stone_wall,
-        stone_wall_2, stone_wall_3, wooden_door,
+        stone_wall_2, stone_wall_3, timber_beam, wooden_door,
     },
 };
 
@@ -166,8 +166,11 @@ pub mod layer {
     /// other variant on every side.
     pub const FLOOR_2: u32 = 20;
     pub const FLOOR_3: u32 = 21;
+    /// Rough-hewn timber with the grain running down the picture: door
+    /// frames' posts and lintels.
+    pub const BEAM: u32 = 22;
     /// How many layers there are.
-    pub const COUNT: u32 = 22;
+    pub const COUNT: u32 = 23;
 
     /// The wall variants, for picking one per face.
     pub const WALLS: [u32; 3] = [WALL, WALL_2, WALL_3];
@@ -198,6 +201,7 @@ pub mod layer {
         "wall-3",
         "floor-2",
         "floor-3",
+        "beam",
     ];
 
     /// Layers that are one picture cut into patches rather than a finish
@@ -238,6 +242,7 @@ pub fn all() -> Vec<Image> {
         stone_wall_3(),
         flagstone_floor_2(),
         flagstone_floor_3(),
+        timber_beam(),
     ];
     debug_assert_eq!(layers.len(), layer::COUNT as usize);
     layers
@@ -603,6 +608,7 @@ mod tests {
             (layer::WALL_3, stone_wall_3),
             (layer::FLOOR_2, flagstone_floor_2),
             (layer::FLOOR_3, flagstone_floor_3),
+            (layer::BEAM, timber_beam),
         ]
     }
 
