@@ -8,6 +8,7 @@ mod anim;
 mod cli;
 mod collision;
 mod combat;
+mod explored;
 mod floor_mesh;
 mod grid;
 mod ground;
@@ -89,6 +90,9 @@ fn run(opts: &Options) -> Result<()> {
     if opts.loot {
         world.loot_everything();
     }
+    if opts.explored {
+        world.explore_everything();
+    }
     match &opts.screenshot {
         Some(path) => {
             let gpu = Gpu::new(Gpu::new_instance(), None)?;
@@ -118,6 +122,7 @@ fn run(opts: &Options) -> Result<()> {
                 world.sync_floor(&gpu, &mut renderer);
             }
             world.inventory_open = opts.inventory;
+            world.map_open = opts.map_screen;
             let mut scene = engine::Scene::new();
             world.draw_scene(&mut scene, 1.0);
             let mut ui = engine::Ui::new(w, h);

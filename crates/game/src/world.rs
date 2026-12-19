@@ -11,6 +11,7 @@ use engine::{
 use crate::{
     actors::{self, ModelSet},
     combat::{self, Combat, Event, ShotKind},
+    explored::Explored,
     floor_mesh,
     ground::{self, Ground, GroundItem},
     hud, interact,
@@ -117,6 +118,10 @@ pub struct World {
     pub effects: crate::potions::Effects,
     /// Items lying on this floor.
     pub ground: Ground,
+    /// What the player has seen of this floor: all the map may show.
+    pub explored: Explored,
+    /// Whether the full map is up.
+    pub map_open: bool,
 }
 
 impl World {
@@ -135,6 +140,7 @@ impl World {
         let mut ids = ItemIds::new();
         let character = loot::starting_character(class, run.seed, &mut ids);
         let torches = torches::place(&floor, run.seed);
+        let explored = Explored::for_grid(&floor);
         let mut world = Self {
             run,
             floor,
@@ -157,6 +163,8 @@ impl World {
             notice: None,
             effects: crate::potions::Effects::default(),
             ground: Ground::new(),
+            explored,
+            map_open: false,
         };
         world.apply_gear();
         world.combat.fighter.health = world.combat.fighter.max_health;
@@ -361,6 +369,14 @@ impl World {
         self.on_floor_for = 0.0;
         self.combat.populate(&self.floor, self.run.seed);
         self.ground.clear();
+        self.explored = Explored::for_grid(&self.floor);
+    }
+
+    /// Marks the floor as explored, for picturing a filled-in map.
+    ///
+    /// A stand-in for now: it marks every tile, secret rooms included.
+    pub fn explore_everything(&mut self) {
+        self.explored.reveal_all();
     }
 
     /// How bright the scene is, 0 (black) to 1, for the stairs fade.

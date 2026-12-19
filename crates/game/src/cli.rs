@@ -7,7 +7,7 @@ use anyhow::{Context, Result, bail};
 pub const DEFAULT_SEED: u64 = 1;
 
 pub const USAGE: &str = "\
-usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--swing <0..1>] [--inventory] [--loot] [--class <name>] [--attack <seconds>]
+usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--swing <0..1>] [--inventory] [--loot] [--class <name>] [--attack <seconds>] [--explored] [--map-screen]
 
   --seed <u64>          run seed (default 1)
   --depth <n>           start this many floors down (default 1, the top)
@@ -24,6 +24,9 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
   --inventory           with --screenshot: picture the inventory screen open
   --loot                slay every enemy and open every chest on the floor
                         first, so all their loot lies about to be seen
+  --explored            start with the floor already explored, so the map
+                        is filled in
+  --map-screen          with --screenshot: picture the full map open
   --swing <0..1>        with --screenshot: picture the sword this far through a swing
   --model <name>        with --screenshot: picture one model on a bare stage
                         (skeleton, ghoul, brute, lord, chest, sword, ...;
@@ -49,6 +52,8 @@ pub struct Options {
     pub loot: bool,
     pub class: Option<String>,
     pub attack: Option<f32>,
+    pub explored: bool,
+    pub map_screen: bool,
     pub help: bool,
 }
 
@@ -86,6 +91,8 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
             "--map" => opts.map = true,
             "--inventory" => opts.inventory = true,
             "--loot" => opts.loot = true,
+            "--explored" => opts.explored = true,
+            "--map-screen" => opts.map_screen = true,
             "--class" => opts.class = Some(value("--class")?),
             "--attack" => opts.attack = Some(parse_f32("--attack", &value("--attack")?)?),
             "--reveal" => opts.reveal = true,
@@ -153,6 +160,13 @@ mod tests {
         assert!(!o.loot);
         assert!(p(&["--loot", "--inventory"]).unwrap().loot);
         assert!(USAGE.contains("\n  --loot "));
+        let o = p(&["--explored", "--map-screen"]).unwrap();
+        assert!(o.explored && o.map_screen);
+        assert!(
+            !p(&["--map"]).unwrap().map_screen,
+            "--map prints the floor as text"
+        );
+        assert!(USAGE.contains("\n  --explored ") && USAGE.contains("\n  --map-screen "));
     }
 
     #[test]
