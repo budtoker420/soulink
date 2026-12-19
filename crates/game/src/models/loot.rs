@@ -1,6 +1,9 @@
 //! Loot lying on the floor.
 
 use super::*;
+use crate::textures::gear::{
+    HELM, HELM_BAND, LABEL, SHIELD, SHIELD_BOSS, SHIELD_BOX, SHIELD_OUTLINE,
+};
 
 // ---------------------------------------------------------------------------
 // Loot lying on the floor. Each rests on y = 0 around the origin, seen from
@@ -48,28 +51,44 @@ pub(super) fn groove(art: &mut Art, y: f32, a: Vec2, b: Vec2, half_width: f32) {
     up_quad(art, [at(a + n), at(a - n), at(b - n), at(b + n)], SOCKET);
 }
 
-/// An iron nasal helm standing on its rim: a riveted dome over a brass
-/// brow band, a spike on the crown, a nasal bar with dark eye holes either
-/// side, cheek guards and a neck guard. About 0.21 tall.
+/// An iron nasal helm standing on its rim: a smooth dome of steel plates
+/// on four riveted ribs, over a riveted brow band (all painted from the
+/// gear sheet), a spike on the crown, a nasal bar with dark eye holes
+/// either side, cheek guards and a neck guard. About 0.21 tall.
 pub(super) fn helm(art: &mut Art) {
+    const HEIGHT: f32 = 0.182;
     let steel = ARMOUR_STEEL;
     let id = Affine3A::IDENTITY;
     let flat = PI / 8.0;
-    art.lathe(
-        id,
-        &[
-            (0.0, 0.098),
-            (0.075, 0.1),
-            (0.12, 0.088),
-            (0.155, 0.058),
-            (0.176, 0.024),
-            (0.182, 0.0),
-        ],
-        8,
-        flat,
-        steel,
+    let (b0, b1) = HELM_BAND;
+    let band = ((1.0 - b1) * HEIGHT, (1.0 - b0) * HEIGHT);
+    art.wrapped(
+        layer::GEAR,
+        HELM,
+        Vec3::ZERO,
+        Vec3::Y * HEIGHT,
+        Vec3::NEG_Z,
+        TAU,
+        |a| {
+            a.smooth(50.0, |a| {
+                a.lathe(
+                    id,
+                    &[
+                        (0.0, 0.098),
+                        (0.075, 0.1),
+                        (0.12, 0.088),
+                        (0.155, 0.058),
+                        (0.176, 0.024),
+                        (HEIGHT, 0.0),
+                    ],
+                    8,
+                    flat,
+                    steel,
+                );
+                a.lathe(id, &[(band.0, 0.105), (band.1, 0.104)], 8, flat, steel);
+            });
+        },
     );
-    art.lathe(id, &[(0.07, 0.106), (0.095, 0.104)], 8, flat, GOLD);
     art.cone(
         Vec3::new(0.0, 0.172, 0.0),
         Vec3::new(0.0, 0.212, 0.0),
@@ -134,63 +153,65 @@ pub(super) fn cuirass(art: &mut Art) {
     // Modelled standing and facing -Z, then laid down face up.
     let lay = Affine3A::from_scale(Vec3::splat(0.92)) * Affine3A::from_rotation_x(PI / 2.0);
     art.transformed(lay, |a| {
-        let half = (-PI / 2.0, PI / 2.0);
-        a.drape(
-            Vec3::ZERO,
-            half,
-            6,
-            &[
-                (0.0, 0.125, 0.07),
-                (0.09, 0.13, 0.085),
-                (0.18, 0.148, 0.098),
-                (0.26, 0.142, 0.088),
-                (0.31, 0.105, 0.06),
-            ],
-            &[0.0],
-            steel,
-            Some(HOLLOW),
-        );
-        for (y, grow) in [(-0.075, 0.006), (-0.035, 0.003)] {
+        a.smooth(50.0, |a| {
+            let half = (-PI / 2.0, PI / 2.0);
             a.drape(
                 Vec3::ZERO,
                 half,
                 6,
                 &[
-                    (y, 0.127 + grow, 0.072 + grow),
-                    (y + 0.045, 0.125 + grow, 0.07 + grow),
+                    (0.0, 0.125, 0.07),
+                    (0.09, 0.13, 0.085),
+                    (0.18, 0.148, 0.098),
+                    (0.26, 0.142, 0.088),
+                    (0.31, 0.105, 0.06),
                 ],
                 &[0.0],
-                ARMOUR_DARK,
+                steel,
                 Some(HOLLOW),
             );
-        }
-        a.sweep(
-            &[
-                (Vec3::new(0.0, -0.005, -0.071), 0.008, 0.005),
-                (Vec3::new(0.0, 0.09, -0.086), 0.008, 0.005),
-                (Vec3::new(0.0, 0.18, -0.099), 0.008, 0.005),
-                (Vec3::new(0.0, 0.26, -0.089), 0.007, 0.005),
-            ],
-            4,
-            PI / 4.0,
-            Vec3::Z,
-            true,
-            steel,
-        );
-        a.mirrored(|a| {
-            for (base, r, h, m) in [
-                (Vec3::new(0.165, 0.235, 0.0), 0.062, 0.062, ARMOUR_DARK),
-                (Vec3::new(0.135, 0.285, 0.0), 0.075, 0.08, steel),
-            ] {
-                a.lathe(
-                    along(base, base - Vec3::Z * h, 1.0, 1.0),
-                    &[(0.0, r), (0.5, r * 0.86), (1.0, 0.0)],
+            for (y, grow) in [(-0.075, 0.006), (-0.035, 0.003)] {
+                a.drape(
+                    Vec3::ZERO,
+                    half,
                     6,
-                    0.0,
-                    m,
+                    &[
+                        (y, 0.127 + grow, 0.072 + grow),
+                        (y + 0.045, 0.125 + grow, 0.07 + grow),
+                    ],
+                    &[0.0],
+                    ARMOUR_DARK,
+                    Some(HOLLOW),
                 );
             }
-        });
+            a.sweep(
+                &[
+                    (Vec3::new(0.0, -0.005, -0.071), 0.008, 0.005),
+                    (Vec3::new(0.0, 0.09, -0.086), 0.008, 0.005),
+                    (Vec3::new(0.0, 0.18, -0.099), 0.008, 0.005),
+                    (Vec3::new(0.0, 0.26, -0.089), 0.007, 0.005),
+                ],
+                4,
+                PI / 4.0,
+                Vec3::Z,
+                true,
+                steel,
+            );
+            a.mirrored(|a| {
+                for (base, r, h, m) in [
+                    (Vec3::new(0.165, 0.235, 0.0), 0.062, 0.062, ARMOUR_DARK),
+                    (Vec3::new(0.135, 0.285, 0.0), 0.075, 0.08, steel),
+                ] {
+                    a.lathe(
+                        along(base, base - Vec3::Z * h, 1.0, 1.0),
+                        &[(0.0, r), (0.5, r * 0.86), (1.0, 0.0)],
+                        6,
+                        0.0,
+                        m,
+                    );
+                }
+            });
+        })
     });
     art.settle();
 }
@@ -201,8 +222,10 @@ pub(super) fn gauntlet(art: &mut Art, side: f32) {
     let steel = ARMOUR_STEEL;
     let c = Vec3::new(0.0, 0.044, 0.0);
     let cuff = along(c + Vec3::Z * 0.015, c + Vec3::Z * 0.1, 1.0, 1.0);
-    art.lathe(cuff, &[(0.0, 0.03), (1.0, 0.044)], 6, PI / 6.0, steel);
-    art.lathe(cuff, &[(1.0, 0.037), (1.03, 0.037)], 6, PI / 6.0, HOLLOW);
+    art.smooth(70.0, |a| {
+        a.lathe(cuff, &[(0.0, 0.03), (1.0, 0.044)], 8, PI / 8.0, steel)
+    });
+    art.lathe(cuff, &[(1.0, 0.037), (1.03, 0.037)], 8, PI / 8.0, HOLLOW);
     art.block(
         Vec3::new(-0.036, 0.004, -0.075),
         Vec3::new(0.036, 0.04, 0.02),
@@ -305,24 +328,26 @@ pub(super) fn boot(art: &mut Art) {
         Quat::IDENTITY,
         Vec3::new(0.0, 0.0, 0.015),
     );
-    let flat = PI / 6.0;
-    art.revolve(
-        oval,
-        &[(0.02, 0.04), (0.15, 0.041)],
-        6,
-        flat,
-        false,
-        leather,
-    );
-    art.revolve(
-        oval,
-        &[(0.14, 0.047), (0.19, 0.05)],
-        6,
-        flat,
-        false,
-        DARK_LEATHER,
-    );
-    art.lathe(oval, &[(0.17, 0.042), (0.186, 0.044)], 6, flat, HOLLOW);
+    let flat = PI / 8.0;
+    art.smooth(70.0, |a| {
+        a.revolve(
+            oval,
+            &[(0.02, 0.04), (0.09, 0.0395), (0.15, 0.041)],
+            8,
+            flat,
+            false,
+            leather,
+        );
+        a.revolve(
+            oval,
+            &[(0.14, 0.047), (0.19, 0.05)],
+            8,
+            flat,
+            false,
+            DARK_LEATHER,
+        );
+    });
+    art.lathe(oval, &[(0.17, 0.042), (0.186, 0.044)], 8, flat, HOLLOW);
     art.beam(
         Vec3::new(0.0, 0.035, 0.05),
         Vec3::new(0.0, 0.03, -0.1),
@@ -330,13 +355,15 @@ pub(super) fn boot(art: &mut Art) {
         Vec2::new(0.034, 0.024),
         leather,
     );
-    art.ball(
-        Vec3::new(0.0, 0.026, -0.1),
-        Vec3::new(0.034, 0.024, 0.035),
-        6,
-        3,
-        leather,
-    );
+    art.smooth(80.0, |a| {
+        a.ball(
+            Vec3::new(0.0, 0.026, -0.1),
+            Vec3::new(0.034, 0.024, 0.035),
+            8,
+            4,
+            leather,
+        );
+    });
     art.block(
         Vec3::new(-0.04, 0.0, -0.138),
         Vec3::new(0.04, 0.008, 0.088),
@@ -373,47 +400,36 @@ pub(super) fn boots(art: &mut Art) {
     art.settle();
 }
 
-/// A heater shield lying face up, point to +Z: an iron face painted with a
-/// blood-red cross, a brass rim and a brass boss.
+/// A heater shield lying face up, point to +Z: boards under chipped paint
+/// with a blood-red cross, an iron rim riveted round them (painted from
+/// the gear sheet over its face) and a domed iron boss.
 pub(super) fn shield(art: &mut Art) {
-    let face = Mat::new(layer::IRON, 0.72, 0.7, 0.68);
-    let outline = [
-        (-0.14, -0.16),
-        (0.14, -0.16),
-        (0.146, -0.06),
-        (0.132, 0.04),
-        (0.092, 0.122),
-        (0.0, 0.2),
-        (-0.092, 0.122),
-        (-0.132, 0.04),
-        (-0.146, -0.06),
-    ];
-    art.prism(&outline, 0.0, 0.02, GOLD, GOLD);
-    let inner: Vec<(f32, f32)> = outline
-        .iter()
-        .map(|&(x, z)| (x * 0.9, 0.01 + (z - 0.01) * 0.9))
-        .collect();
-    art.prism(&inner, 0.0, 0.024, face, face);
-    let (y0, y1) = (0.024, 0.0265);
-    art.block(
-        Vec3::new(-0.017, y0, -0.125),
-        Vec3::new(0.017, y1, 0.155),
-        BLOOD_CLOTH,
+    let painted = Mat::new(layer::GEAR, 0.95, 0.95, 0.95);
+    let (x0, z0, x1, z1) = SHIELD_BOX;
+    art.projected(
+        layer::GEAR,
+        SHIELD,
+        Vec3::new(x0, 0.0, z0),
+        Vec3::new(x1 - x0, 0.0, 0.0),
+        Vec3::new(0.0, 0.0, z1 - z0),
+        |a| a.prism(&SHIELD_OUTLINE, 0.0, 0.022, painted, painted),
     );
-    art.mirrored(|a| {
-        a.block(
-            Vec3::new(0.017, y0, -0.075),
-            Vec3::new(0.105, y1, -0.041),
-            BLOOD_CLOTH,
+    let (bx, bz) = SHIELD_BOSS;
+    art.smooth(60.0, |a| {
+        a.lathe(
+            Affine3A::from_translation(Vec3::new(bx, 0.0, bz)),
+            &[
+                (0.019, 0.036),
+                (0.024, 0.034),
+                (0.034, 0.027),
+                (0.042, 0.015),
+                (0.045, 0.0),
+            ],
+            8,
+            PI / 8.0,
+            Mat::new(layer::IRON, 0.85, 0.82, 0.8),
         );
     });
-    art.ball(
-        Vec3::new(0.0, 0.024, -0.058),
-        Vec3::new(0.03, 0.022, 0.03),
-        6,
-        3,
-        GOLD,
-    );
 }
 
 /// A leather quiver lying on its side, mouth to +X, brass-banded, the
@@ -422,18 +438,20 @@ pub(super) fn quiver(art: &mut Art) {
     let r = 0.042;
     let (a, b) = (Vec3::new(-0.16, r, 0.0), Vec3::new(0.15, r, 0.0));
     let tube = along(a, b, 1.0, 1.0);
-    art.lathe(
-        tube,
-        &[(0.0, 0.034), (0.06, 0.04), (1.0, 0.044)],
-        6,
-        0.0,
-        ARMOUR_LEATHER,
-    );
+    art.smooth(70.0, |a| {
+        a.lathe(
+            tube,
+            &[(0.0, 0.034), (0.06, 0.04), (1.0, 0.044)],
+            8,
+            0.0,
+            ARMOUR_LEATHER,
+        );
+    });
     for (t0, t1) in [(0.12, 0.17), (0.8, 0.85)] {
         let radius = |t: f32| 0.04 + (t - 0.06) / 0.94 * 0.004 + 0.003;
-        art.lathe(tube, &[(t0, radius(t0)), (t1, radius(t1))], 6, 0.0, GOLD);
+        art.lathe(tube, &[(t0, radius(t0)), (t1, radius(t1))], 8, 0.0, GOLD);
     }
-    art.lathe(tube, &[(1.0, 0.037), (1.008, 0.037)], 6, 0.0, HOLLOW);
+    art.lathe(tube, &[(1.0, 0.037), (1.008, 0.037)], 8, 0.0, HOLLOW);
 
     let shaft = Mat::new(layer::WOOD, 0.9, 0.88, 0.86);
     let feather = Mat::new(layer::BONE, 0.72, 0.7, 0.66);
@@ -525,14 +543,16 @@ pub(super) fn focus_eyes(art: &mut Art) {
 /// [`AMULET_GEM`].
 pub(super) fn amulet(art: &mut Art) {
     let chain = Mat::new(layer::STEEL, 0.6, 0.48, 0.28);
-    art.hoop(
-        Vec3::new(0.0, 0.005, 0.03),
-        Vec2::new(0.085, 0.07),
-        0.005,
-        14,
-        4,
-        chain,
-    );
+    art.smooth(80.0, |a| {
+        a.hoop(
+            Vec3::new(0.0, 0.005, 0.03),
+            Vec2::new(0.085, 0.07),
+            0.005,
+            14,
+            4,
+            chain,
+        );
+    });
     art.block(
         Vec3::new(-0.006, 0.0, -0.06),
         Vec3::new(0.006, 0.008, -0.036),
@@ -551,14 +571,16 @@ pub(super) fn amulet(art: &mut Art) {
 /// band and a raised cup at its front holding [`Model::Gem`] at
 /// [`RING_GEM`].
 pub(super) fn ring(art: &mut Art) {
-    art.hoop(
-        Vec3::new(0.0, 0.007, 0.0),
-        Vec2::splat(0.03),
-        0.007,
-        10,
-        4,
-        GOLD,
-    );
+    art.smooth(80.0, |a| {
+        a.hoop(
+            Vec3::new(0.0, 0.007, 0.0),
+            Vec2::splat(0.03),
+            0.007,
+            12,
+            5,
+            GOLD,
+        );
+    });
     art.lathe(
         Affine3A::from_translation(Vec3::new(RING_GEM.x, 0.0, RING_GEM.z)),
         &[(0.0, 0.01), (0.016, 0.012), (0.022, 0.015)],
@@ -619,30 +641,40 @@ pub(super) fn gem(art: &mut Art) {
 /// its belly, grey glass above, a cork in the neck. About 0.16 tall.
 pub(super) fn flask(art: &mut Art, draught: Mat) {
     let id = Affine3A::IDENTITY;
-    let flat = PI / 8.0;
-    art.revolve(
-        id,
-        &[(0.0, 0.03), (0.008, 0.044), (0.034, 0.053), (0.058, 0.049)],
-        8,
-        flat,
-        false,
-        draught,
-    );
-    art.lathe(
-        id,
-        &[
-            (0.058, 0.049),
-            (0.078, 0.038),
-            (0.096, 0.017),
-            (0.124, 0.0135),
-            (0.129, 0.018),
-            (0.136, 0.017),
-        ],
-        8,
-        flat,
-        GLASS,
-    );
-    art.lathe(id, &[(0.134, 0.0115), (0.156, 0.0125)], 6, PI / 6.0, CORK);
+    let flat = PI / 10.0;
+    art.smooth(60.0, |a| {
+        a.revolve(
+            id,
+            &[
+                (0.0, 0.03),
+                (0.008, 0.044),
+                (0.02, 0.051),
+                (0.034, 0.053),
+                (0.058, 0.049),
+            ],
+            10,
+            flat,
+            false,
+            draught,
+        );
+        a.lathe(
+            id,
+            &[
+                (0.058, 0.049),
+                (0.078, 0.038),
+                (0.096, 0.017),
+                (0.124, 0.0135),
+                (0.129, 0.018),
+                (0.136, 0.017),
+            ],
+            10,
+            flat,
+            GLASS,
+        );
+    });
+    art.smooth(60.0, |a| {
+        a.lathe(id, &[(0.134, 0.0115), (0.156, 0.0125)], 8, PI / 8.0, CORK);
+    });
 }
 
 /// A tall vial of sight elixir standing on the floor: green to its
@@ -651,36 +683,53 @@ pub(super) fn flask(art: &mut Art, draught: Mat) {
 pub(super) fn vial(art: &mut Art) {
     let id = Affine3A::IDENTITY;
     let flat = PI / 8.0;
-    art.revolve(
-        id,
-        &[(0.0, 0.022), (0.006, 0.027), (0.115, 0.027)],
-        8,
-        flat,
-        false,
-        SIGHT_DRAUGHT,
-    );
-    art.lathe(
-        id,
-        &[
-            (0.115, 0.027),
-            (0.15, 0.027),
-            (0.166, 0.017),
-            (0.18, 0.0135),
-            (0.186, 0.017),
-            (0.192, 0.016),
-        ],
-        8,
-        flat,
-        GLASS,
-    );
-    art.lathe(id, &[(0.19, 0.011), (0.21, 0.012)], 6, PI / 6.0, CORK);
-    let label = Mat::new(layer::BONE, 0.85, 0.8, 0.66);
-    art.lathe(id, &[(0.05, 0.0285), (0.088, 0.0285)], 8, flat, label);
-    front_poly(
-        art,
-        -0.0285 * flat.cos() - 0.0008,
-        &[(-0.009, 0.069), (0.0, 0.062), (0.009, 0.069), (0.0, 0.076)],
-        SOCKET,
+    art.smooth(60.0, |a| {
+        a.revolve(
+            id,
+            &[(0.0, 0.022), (0.006, 0.027), (0.115, 0.027)],
+            8,
+            flat,
+            false,
+            SIGHT_DRAUGHT,
+        );
+        a.lathe(
+            id,
+            &[
+                (0.115, 0.027),
+                (0.15, 0.027),
+                (0.166, 0.017),
+                (0.18, 0.0135),
+                (0.186, 0.017),
+                (0.192, 0.016),
+            ],
+            8,
+            flat,
+            GLASS,
+        );
+    });
+    art.smooth(60.0, |a| {
+        a.lathe(id, &[(0.19, 0.011), (0.21, 0.012)], 8, PI / 8.0, CORK);
+    });
+    // The label, wrapped half way round the front, its eye drawn on it.
+    let (y0, y1) = (0.05, 0.088);
+    art.wrapped(
+        layer::GEAR,
+        LABEL,
+        Vec3::Y * y0,
+        Vec3::Y * y1,
+        Vec3::NEG_Z,
+        PI,
+        |a| {
+            a.smooth(60.0, |a| {
+                a.lathe(
+                    id,
+                    &[(y0, 0.0285), (y1, 0.0285)],
+                    8,
+                    flat,
+                    Mat::new(layer::GEAR, 0.9, 0.86, 0.76),
+                );
+            });
+        },
     );
 }
 
