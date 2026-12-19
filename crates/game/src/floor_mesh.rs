@@ -85,6 +85,11 @@ const WALL_FOOT: f32 = 0.62;
 /// How much darker a floor corner gets for each wall that meets it: dirt
 /// gathers along the walls and in the corners.
 const FLOOR_EDGE: f32 = 0.09;
+/// Soot over a wall torch: it rises in a fan from just under the flame,
+/// darkest at the top of the wall straight above it.
+const SOOT_FROM: f32 = 1.1;
+const SOOT_TOP: f32 = 0.5;
+const SOOT_SIDE: f32 = 0.85;
 
 fn tile_hash(x: i32, y: i32, salt: u32) -> u32 {
     let mut h = (x as u32).wrapping_mul(0x9e37_79b1) ^ (y as u32).wrapping_mul(0x85eb_ca77) ^ salt;
@@ -125,6 +130,21 @@ fn push_wall(
     tint: Vec3,
     layer: u32,
 ) {
+    push_wall_part(mesh, [left, right], [0.0, 1.0], bottom, top, tint, layer);
+}
+
+/// [`push_wall`] for part of a face: the edge `ends`, with texture U
+/// running over `u` along it, so parts of one face line up.
+fn push_wall_part(
+    mesh: &mut MeshData,
+    ends: [Vec3; 2],
+    u: [f32; 2],
+    bottom: f32,
+    top: f32,
+    tint: Vec3,
+    layer: u32,
+) {
+    let [left, right] = ends;
     let along = right - left;
     let normal = Vec3::new(-along.z, 0.0, along.x).normalize();
     let corners = [
@@ -134,10 +154,10 @@ fn push_wall(
         left + Vec3::Y * top,
     ];
     let uvs = [
-        Vec2::new(0.0, 1.0 - bottom),
-        Vec2::new(1.0, 1.0 - bottom),
-        Vec2::new(1.0, 1.0 - top),
-        Vec2::new(0.0, 1.0 - top),
+        Vec2::new(u[0], 1.0 - bottom),
+        Vec2::new(u[1], 1.0 - bottom),
+        Vec2::new(u[1], 1.0 - top),
+        Vec2::new(u[0], 1.0 - top),
     ];
     mesh.push_quad(corners, uvs, normal, tint, layer);
 }
@@ -145,6 +165,35 @@ fn push_wall(
 /// The wall's shade at `height`: darkest at its foot.
 fn foot(height: f32) -> f32 {
     WALL_FOOT + (1.0 - WALL_FOOT) * (height / WALL_HEIGHT)
+}
+
+/// Adds a full-height wall face with a torch in its middle: below the
+/// flame as any wall, above it a fan of soot, darkest straight above.
+fn push_sooted_wall(mesh: &mut MeshData, left: Vec3, right: Vec3, tint: Vec3, layer: u32) {
+    let mid = (left + right) * 0.5;
+    let low = foot(SOOT_FROM);
+    push_wall(mesh, left, right, 0.0, SOOT_FROM, tint, layer);
+    shade_last_quad(mesh, [WALL_FOOT, WALL_FOOT, low, low]);
+    push_wall_part(
+        mesh,
+        [left, mid],
+        [0.0, 0.5],
+        SOOT_FROM,
+        WALL_HEIGHT,
+        tint,
+        layer,
+    );
+    shade_last_quad(mesh, [low, low, SOOT_TOP, SOOT_SIDE]);
+    push_wall_part(
+        mesh,
+        [mid, right],
+        [0.5, 1.0],
+        SOOT_FROM,
+        WALL_HEIGHT,
+        tint,
+        layer,
+    );
+    shade_last_quad(mesh, [low, low, SOOT_SIDE, SOOT_TOP]);
 }
 
 /// Adds a box: every point `origin + s * a + t * b + u * c` for `s`, `t`
@@ -299,7 +348,15 @@ fn push_flat(mesh: &mut MeshData, x: f32, z: f32, height: f32, up: bool, tint: V
 }
 
 /// Builds the static mesh for every tile of `grid`.
+#[cfg(test)]
 pub fn build(grid: &impl TileGrid) -> MeshData {
+    build_with_soot(grid, &[])
+}
+
+/// Builds the static mesh for every tile of `grid`, with soot over a torch
+/// on each wall face in `torches`: the open tile in front of it and the
+/// step from that tile to the wall.
+pub fn build_with_soot(grid: &impl TileGrid, torches: &[((u32, u32), (i32, i32))]) -> MeshData {
     let mut mesh = MeshData::default();
     let (w, h) = grid.size();
     for ty in 0..h as i32 {
@@ -349,6 +406,13 @@ pub fn build(grid: &impl TileGrid) -> MeshData {
                 Vec3::splat(jitter(tx, ty, 2)),
                 layer::CEILING,
             );
+            // The rock spreads over two tiles by two, so its facets come out
+            // big and its repeat is far apart.
+            let n = mesh.vertices.len();
+            let (ox, oz) = (tx.rem_euclid(2) as f32, ty.rem_euclid(2) as f32);
+            for v in &mut mesh.vertices[n - 4..] {
+                v.uv = [(ox + v.uv[0]) * 0.5, (oz + v.uv[1]) * 0.5];
+            }
             // An open door's leaf lies back against one side of the passage,
             // hinged behind the frame of one of its mouths.
             let leaf = is_door.then(|| tile_hash(tx, ty, 20));
@@ -396,8 +460,15 @@ pub fn build(grid: &impl TileGrid) -> MeshData {
                             tint *= SECRET_TELL;
                         }
                         let wall = pick(&layer::WALLS, tx, ty, 10 + i as u32);
-                        push_wall(&mut mesh, left, right, 0.0, WALL_HEIGHT, tint, wall);
-                        shade_last_quad(&mut mesh, [WALL_FOOT, WALL_FOOT, 1.0, 1.0]);
+                        let sooted = torches.iter().any(|&((x, y), step)| {
+                            (x as i32, y as i32) == (tx, ty) && step == (side.dx, side.dy)
+                        });
+                        if sooted {
+                            push_sooted_wall(&mut mesh, left, right, tint, wall);
+                        } else {
+                            push_wall(&mut mesh, left, right, 0.0, WALL_HEIGHT, tint, wall);
+                            shade_last_quad(&mut mesh, [WALL_FOOT, WALL_FOOT, 1.0, 1.0]);
+                        }
                     }
                 } else if is_door && grid.tile(nx, ny) != Tile::Door {
                     // The stone over the opening, facing out of the doorway
@@ -535,6 +606,54 @@ mod tests {
                 assert_eq!(is_centre, (lightest - darkest).abs() < 1e-6, "{mid}");
             }
         }
+    }
+
+    #[test]
+    fn the_ceiling_spreads_over_two_tiles_by_two() {
+        let mesh = build(&AsciiGrid::new(&["####", "#..#", "#..#", "####"]));
+        // World position to texture coordinate is the same map everywhere:
+        // half a repeat per tile, so neighbouring tiles carry on the rock.
+        for q in mesh
+            .vertices
+            .chunks(4)
+            .filter(|q| q[0].layer == layer::CEILING)
+        {
+            for v in q {
+                let [x, _, z] = v.position;
+                let expect = [(x * 0.5).rem_euclid(1.0), (z * 0.5).rem_euclid(1.0)];
+                let close = |a: f32, b: f32| (a - b).abs() < 1e-6 || (a - b).abs() > 1.0 - 1e-6;
+                assert!(close(v.uv[0], expect[0]) && close(v.uv[1], expect[1]));
+            }
+        }
+    }
+
+    #[test]
+    fn soot_rises_over_a_torch_darkest_straight_above() {
+        let grid = AsciiGrid::new(&["###", "#.#", "###"]);
+        let plain = build(&grid);
+        // A torch over tile (1, 1) on its north wall.
+        let sooted = build_with_soot(&grid, &[((1, 1), (0, -1))]);
+        assert_eq!(sooted.quad_count(), plain.quad_count() + 2);
+        let luma = |v: &engine::Vertex| Vec3::from(v.tint).element_sum();
+        let north: Vec<&engine::Vertex> = sooted
+            .vertices
+            .iter()
+            .filter(|v| v.normal == [0.0, 0.0, 1.0] && layer::WALLS.contains(&v.layer))
+            .collect();
+        let top = |x: f32| {
+            north
+                .iter()
+                .filter(|v| (v.position[0] - x).abs() < 1e-4 && v.position[1] == WALL_HEIGHT)
+                .map(|v| luma(v))
+                .fold(f32::MAX, f32::min)
+        };
+        assert!(top(1.5) < top(1.0) && top(1.5) < top(2.0));
+        let other = plain
+            .vertices
+            .iter()
+            .find(|v| v.position[1] == WALL_HEIGHT && layer::WALLS.contains(&v.layer))
+            .unwrap();
+        assert!(top(1.0) < luma(other) + 1e-6);
     }
 
     #[test]

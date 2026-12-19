@@ -318,7 +318,8 @@ impl World {
 
     fn upload_floor(&mut self, gpu: &Gpu, renderer: &mut Renderer) {
         renderer.clear_meshes();
-        renderer.add_static_mesh(gpu, &floor_mesh::build(&self.floor));
+        let soot: Vec<_> = self.torches.iter().map(|t| (t.tile, t.wall)).collect();
+        renderer.add_static_mesh(gpu, &floor_mesh::build_with_soot(&self.floor, &soot));
         self.mesh_dirty = false;
     }
 
@@ -1041,7 +1042,7 @@ pub fn read_intent(input: &InputState) -> MoveIntent {
 
 /// The dim olive-brown light everything gets, lit or not: enough that walls
 /// and enemies outside any torch stay faintly readable, and never blue.
-pub const AMBIENT: Vec3 = Vec3::new(0.21, 0.195, 0.165);
+pub const AMBIENT: Vec3 = Vec3::new(0.22, 0.2, 0.165);
 /// What distance fades into, and the colour behind everything: ART.md's
 /// "Murk", #2a2722, a dark brown-grey, in linear RGB.
 pub const FOG_COLOR: Vec3 = Vec3::new(0.0232, 0.0203, 0.016);
@@ -1322,7 +1323,7 @@ mod tests {
             world.player.pos,
             crate::player::RADIUS
         ));
-        assert!(!floor_mesh::build(&world.floor).is_empty());
+        assert!(!floor_mesh::build_with_soot(&world.floor, &[]).is_empty());
         assert!(world.mesh_dirty());
         assert_eq!(world.brightness(), 1.0);
     }
