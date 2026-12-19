@@ -27,6 +27,9 @@ pub const MASTER: f32 = 1.0;
 const LOOKAHEAD: f32 = 0.005;
 /// Seconds the limiter takes to let go again (a time constant).
 const RELEASE: f32 = 0.3;
+/// Seconds the master gain takes to glide to a new setting (a time
+/// constant), so turning it while sound plays does not click.
+const MASTER_GLIDE: f32 = 0.005;
 
 /// A rendered sound: mono samples at `rate` samples per second. Cheap to
 /// clone; the samples are shared.
@@ -264,6 +267,10 @@ const ONE_DB_DOWN: f32 = 0.891_250_9;
 #[derive(Debug)]
 struct Master {
     gain: f32,
+    /// The gain asked for, which `gain` glides to and then holds exactly
+    /// (so 0 is true silence).
+    target: f32,
+    glide: f32,
     /// DC blocker state per channel: last input and last output.
     dc: [(f32, f32); 2],
     dc_pole: f32,
@@ -290,6 +297,8 @@ impl Master {
         let second = span + 1 - first;
         Self {
             gain: MASTER,
+            target: MASTER,
+            glide: 1.0 - (-1.0 / (MASTER_GLIDE * rate)).exp(),
             dc: [(0.0, 0.0); 2],
             // About 5 Hz.
             dc_pole: (-std::f32::consts::TAU * 5.0 / rate).exp(),
@@ -305,6 +314,12 @@ impl Master {
     }
 
     fn process(&mut self, l: f32, r: f32) -> (f32, f32) {
+        if self.gain != self.target {
+            self.gain += (self.target - self.gain) * self.glide;
+            if (self.target - self.gain).abs() < 1e-5 {
+                self.gain = self.target;
+            }
+        }
         let mut x = [l * self.gain, r * self.gain];
         for (ch, x) in x.iter_mut().enumerate() {
             let (last_in, last_out) = &mut self.dc[ch];
@@ -465,10 +480,11 @@ impl Mixer {
         self.voices.len()
     }
 
-    /// Sets the master gain (default 1).
+    /// Sets the master gain (default 1). It glides there over a few
+    /// milliseconds, then holds it exactly.
     pub fn set_master(&mut self, gain: f32) {
         if gain.is_finite() {
-            self.master.gain = gain.clamp(0.0, 2.0);
+            self.master.target = gain.clamp(0.0, 2.0);
         }
     }
 
@@ -806,6 +822,35 @@ mod tests {
         let meter = m.take_meter();
         assert!((meter.max_reduction_db() - 4.84).abs() < 0.2, "{meter:?}");
         assert!(meter.reducing_share() > 0.9);
+    }
+
+    #[test]
+    fn the_master_glides_to_a_new_gain_and_zero_is_silence() {
+        let mut m = Mixer::new(RATE);
+        let amp = 0.5;
+        m.play(tone(RATE as usize * 2, amp, 220.0), dry());
+        let before = render(&mut m, 4800);
+        let level = before[2400..].iter().fold(0.0f32, |a, x| a.max(x.abs()));
+        assert!(level > 0.2, "{level}");
+        m.set_master(0.0);
+        let out = render(&mut m, 9600);
+        // No step anywhere: never a jump bigger than the tone's own.
+        let slope = amp * std::f32::consts::TAU * 220.0 / RATE as f32;
+        let left: Vec<f32> = out.iter().step_by(2).copied().collect();
+        let jump = left
+            .windows(2)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0f32, f32::max);
+        assert!(jump <= slope * 1.1, "{jump} vs {slope}");
+        // A tenth of a second on, nothing is left to hear.
+        let tail = render(&mut m, 4800);
+        let peak = tail.iter().fold(0.0f32, |a, x| a.max(x.abs()));
+        assert!(peak < 1e-4, "{peak}");
+        // Turning it back up glides up again.
+        m.set_master(1.0);
+        let back = render(&mut m, 4800);
+        let peak = back.iter().fold(0.0f32, |a, x| a.max(x.abs()));
+        assert!(peak > 0.95 * level, "{peak} vs {level}");
     }
 
     #[test]
