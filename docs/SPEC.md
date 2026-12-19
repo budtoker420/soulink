@@ -84,8 +84,11 @@ hub between layers: no enemies, no combat, nothing to smash or to find.
   off south to a dead end where a cart stands. Nothing of the dungeon is
   in it: no ceiling, no wall torches, no litter. It is lit by the moon,
   cool and dim (section 4.8), and by its fires; distance fades into the
-  sky's horizon at 48 tiles, not into murk at 14. All of it is on the map
-  from the start, with its people and its portal marked.
+  sky's horizon at 48 tiles, not into murk at 14. Over the houses the
+  rest of the town is seen dark against the sky, roofs, a steeple and
+  trees, and over the wall the country's trees and a far tower; none of
+  it can be reached and none of it is on the map. All of the square is on
+  the map from the start, with its people and its portal marked.
 - **Arriving**: by portal, after completing a layer. The player arrives in
   front of the portal, facing the square, out of its reach. **(proposed)**
   Arriving rests them: health, mana and stamina are full again.

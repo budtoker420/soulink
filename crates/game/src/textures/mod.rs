@@ -46,7 +46,7 @@ pub use self::{
     props::props,
     skeleton::skeleton_skin,
     town::town,
-    townscape::{earth, gate, plaster, shingles, thatch, window_pane},
+    townscape::{crown, earth, gate, plaster, shingles, thatch, window_pane},
     world::{
         ceiling, cobbles, cobbles_2, cobbles_3, flagstone_floor, flagstone_floor_2,
         flagstone_floor_3, house_stone, rampart_stone, stairs_down, stone_wall, stone_wall_2,
@@ -215,8 +215,11 @@ pub mod layer {
     pub const GATE: u32 = 35;
     /// A window's leaded panes, face on.
     pub const WINDOW: u32 = 36;
+    /// A far tree, face on: a ragged crown on a short trunk, cut out
+    /// against the sky. Its alpha matters, as [`CLUTTER`]'s does.
+    pub const CROWN: u32 = 37;
     /// How many layers there are.
-    pub const COUNT: u32 = 37;
+    pub const COUNT: u32 = 38;
 
     /// The wall variants, for picking one per face.
     pub const WALLS: [u32; 3] = [WALL, WALL_2, WALL_3];
@@ -264,12 +267,13 @@ pub mod layer {
         "thatch",
         "gate",
         "window",
+        "crown",
     ];
 
     /// Layers that are one picture cut into patches rather than a finish
     /// that repeats, and so need not tile.
     #[allow(dead_code)]
-    pub const PATCHED: [u32; 11] = [
+    pub const PATCHED: [u32; 12] = [
         STAIRS,
         SKIN_SKELETON,
         SKIN_GHOUL,
@@ -281,6 +285,7 @@ pub mod layer {
         TOWN,
         GATE,
         WINDOW,
+        CROWN,
     ];
 }
 
@@ -324,6 +329,7 @@ pub fn all() -> Vec<Image> {
         thatch(),
         gate(),
         window_pane(),
+        crown(),
     ];
     debug_assert_eq!(layers.len(), layer::COUNT as usize);
     layers
@@ -664,6 +670,7 @@ mod tests {
             (layer::THATCH, thatch),
             (layer::GATE, gate),
             (layer::WINDOW, window_pane),
+            (layer::CROWN, crown),
         ]
     }
 

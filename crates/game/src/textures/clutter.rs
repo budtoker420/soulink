@@ -3,10 +3,11 @@
 //! models in `models::clutter` lay over their parts. Keep each patch's
 //! [`Rect`](super::Rect) here, beside the painter, as the gear sheet does.
 //!
-//! This is the one layer whose alpha matters: where it is low, the
-//! renderer draws nothing, which is how a cobweb is seen through. The webs
-//! live in the top of the sheet, above [`WEB_ZONE`], on a see-through
-//! ground; everything below it is opaque, so a mip level never smears a
+//! This is a layer whose alpha matters (the far trees' crown is the
+//! other): where it is low, the renderer draws nothing, which is how a
+//! cobweb is seen through. The webs live in the top of the sheet, above
+//! [`WEB_ZONE`], on a see-through ground; everything below it is opaque,
+//! so a mip level never smears a
 //! web's holes into the clay or the clay's solid into a web. Under every
 //! hole lies the web's own grey, so filtering never darkens a strand's
 //! edge.
@@ -95,7 +96,7 @@ const FLOOR_DARK: [f32; 3] = [0.15, 0.135, 0.115];
 
 /// A texture painted by `colour`, as [`paint`] does, which also gives each
 /// pixel's alpha (0 see-through to 1 solid).
-fn paint_alpha(colour: impl Fn(f32, f32) -> ([f32; 3], f32)) -> Image {
+pub(super) fn paint_alpha(colour: impl Fn(f32, f32) -> ([f32; 3], f32)) -> Image {
     Image::from_fn(SIZE, SIZE, |px, py| {
         let (c, a) = colour(px as f32 * UNIT, py as f32 * UNIT);
         let mut p = pixel(c);

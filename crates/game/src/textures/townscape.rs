@@ -310,3 +310,131 @@ pub fn window_pane() -> Image {
         mix(col, scale(UMBER, 0.6), edge)
     })
 }
+
+/// The clusters of leaves a far tree's crown is heaped from: the middle of
+/// each across and down the picture, and its radius, as fractions of it.
+const LUMPS: [(f32, f32, f32); 12] = [
+    (0.5, 0.42, 0.27),
+    (0.3, 0.4, 0.19),
+    (0.71, 0.37, 0.2),
+    (0.49, 0.2, 0.19),
+    (0.33, 0.2, 0.13),
+    (0.67, 0.19, 0.14),
+    (0.16, 0.5, 0.13),
+    (0.85, 0.48, 0.12),
+    (0.37, 0.6, 0.15),
+    (0.63, 0.59, 0.16),
+    (0.5, 0.06, 0.07),
+    (0.23, 0.29, 0.1),
+];
+
+/// A far tree, face on, as it stands against the night sky over the
+/// roofs: a ragged crown heaped from clusters of leaves on a short trunk
+/// that forks up into it, cut out so the sky shows round it and through it
+/// near its edge. Near black olive, the tops of the clusters a dull
+/// yellow-green where the light catches them; under the holes lies the
+/// leaves' own dark, so filtering never rims it with anything else. One
+/// picture over a card, the trunk's foot at the bottom middle; it need not
+/// tile. Its alpha matters, as the clutter sheet's does.
+pub fn crown() -> Image {
+    use super::brute::segment;
+    let dark = mix(SOOT, MOSS, 0.4);
+    let catch = mix(MOSS, OLIVE, 0.45);
+    super::clutter::paint_alpha(move |x, y| {
+        let (u, v) = (x / S, y / S);
+        // The cluster that rules here: 1 at its middle, 0 at its rim, and
+        // how far round towards the light (up and to the left) it is.
+        let (mut best, mut lit) = (f32::MIN, 0.0);
+        for (cu, cv, r) in LUMPS {
+            let (du, dv) = ((u - cu) / r, (v - cv) / r);
+            let k = 1.0 - du.hypot(dv);
+            if k > best {
+                best = k;
+                lit = (-0.5 * du - 0.85 * dv).clamp(-1.0, 1.0);
+            }
+        }
+        // A ragged edge of leaves, and the sky through it: specks near the
+        // edge, a few gaps between the clusters. The leaves thin out before
+        // the picture's edge, so the card never cuts the crown straight.
+        let (wx, wy) = warp(x, y, 8.0, 0xc70);
+        let border = u.min(1.0 - u).min(v);
+        let edge =
+            best + 0.3 * (fbm(wx, wy, 10, 3, 0xc71) - 0.5) + 0.18 * (noise(x, y, 40, 0xc72) - 0.5)
+                - 0.6 * (1.0 - smoothstep(0.0, 0.07, border));
+        let leaves = fbm(x, y, 24, 2, 0xc73);
+        let speck = edge < 0.2 && leaves < 0.37;
+        let gap = best < 0.5 && fbm(wx, wy, 6, 2, 0xc74) < 0.27;
+        let leafy = smoothstep(-0.015, 0.015, edge) * f32::from(!(speck || gap));
+        // The trunk, and the limbs it forks into.
+        let p = (u, v);
+        let limbs = [
+            ((0.5, 1.0), (0.49, 0.7), 0.05, 0.035),
+            ((0.49, 0.72), (0.34, 0.5), 0.026, 0.012),
+            ((0.495, 0.7), (0.66, 0.48), 0.024, 0.012),
+            ((0.49, 0.74), (0.52, 0.45), 0.02, 0.01),
+        ];
+        let mut wood = 0.0f32;
+        for (a, b, w0, w1) in limbs {
+            let along = (((p.0 - a.0) * (b.0 - a.0) + (p.1 - a.1) * (b.1 - a.1))
+                / ((b.0 - a.0).powi(2) + (b.1 - a.1).powi(2)))
+            .clamp(0.0, 1.0);
+            let half = w0 + (w1 - w0) * along;
+            wood = wood.max(1.0 - smoothstep(half - 0.004, half + 0.004, segment(p, a, b)));
+        }
+        let shade = smoothstep(-0.2, 0.9, lit) * (0.55 + 0.45 * leaves);
+        let leaf = scale(
+            mix(dark, catch, 0.6 * shade),
+            0.75 + 0.45 * noise(x, y, 64, 0xc75),
+        );
+        let bark = scale(
+            mix(UMBER, SOOT, 0.5),
+            0.8 + 0.3 * noise2(x, y, 3, 40, 0xc76),
+        );
+        // Leaves over the limbs where both are.
+        let col = if leafy > 0.5 {
+            leaf
+        } else {
+            mix(dark, bark, wood)
+        };
+        (col, leafy.max(wood))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_crown_is_cut_out_ragged_and_dark() {
+        let img = crown();
+        let solid = |px: u32, py: u32| img.get(px, py)[3] >= 128;
+        // Clear all round the picture's edge, but for the trunk's foot.
+        let mut clear_rim = 0;
+        let mut rim = 0;
+        for i in 0..SIZE {
+            for (px, py) in [(i, 0), (0, i), (SIZE - 1, i)] {
+                rim += 1;
+                clear_rim += usize::from(!solid(px, py));
+            }
+        }
+        assert_eq!(clear_rim, rim);
+        assert!(solid(SIZE / 2, SIZE - 1), "no trunk at the foot");
+        assert!(!solid(SIZE / 8, SIZE - 1) && !solid(SIZE * 7 / 8, SIZE - 1));
+        // Solid in the middle of the crown, a fair share of it see-through
+        // round its edge, and dark: near black, never brighter than
+        // the shade of a roof.
+        assert!(solid(SIZE / 2, SIZE * 2 / 5));
+        let (mut lit, mut total, mut luma) = (0, 0, 0.0);
+        for p in &img.pixels {
+            total += 1;
+            if p[3] >= 128 {
+                lit += 1;
+                luma += 0.299 * f32::from(p[0]) + 0.587 * f32::from(p[1]) + 0.114 * f32::from(p[2]);
+            }
+        }
+        let share = lit as f32 / total as f32;
+        assert!((0.3..0.7).contains(&share), "{share} of it solid");
+        let mean = luma / lit as f32;
+        assert!(mean < 45.0, "{mean}");
+    }
+}

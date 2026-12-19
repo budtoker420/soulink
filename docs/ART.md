@@ -259,8 +259,14 @@ off):
   streaks: pale where it comes near the moon, brightest on the edge
   towards it, and elsewhere hardly more than a patch with no stars in
   it. It thins to nothing at the horizon. No pure white: the moon is old
-  bone, not a lamp. **(proposed)** A black line of far roofs and trees
-  stands along the horizon behind the houses.
+  bone, not a lamp.
+- **The town goes on beyond the square.** Over its roofs stands a black
+  line of far roofs and trees: further roofs and gables at odd angles,
+  chimneys, a steeple, the crowns of big trees, and over the north wall
+  only crowns and a far tower top. They are near-flat dark shapes with
+  nothing lit in them, strongest as a ragged outline just over the
+  square's roofline, and the further off they stand the more they take
+  the horizon's colour. Nothing stands in front of the moon.
 - **Moonlight is the Town's ambient, and it is cool.** This is the one
   exception to "never blue": under the sky, what the fires do not reach
   is a dim blue-grey, fullest on the ground and the roofs, so the fires,

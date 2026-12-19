@@ -1,8 +1,9 @@
 //! Builds [Town] as it is seen (spec 4.1b): the ground of the square, the
-//! houses round it, the town's wall and its gate, all as one static mesh,
-//! and the lit windows that glow in the house fronts. What stands where is
-//! [`dungeon::town`]; what stands on the square (people, stalls, lanterns)
-//! is drawn by [`crate::town_art`].
+//! houses round it, the town's wall and its gate, and the dark roofs, the
+//! steeple, the tower and the trees seen beyond them, all as one static
+//! mesh, and the lit windows that glow in the house fronts. What stands
+//! where is [`dungeon::town`]; what stands on the square (people, stalls,
+//! lanterns) is drawn by [`crate::town_art`].
 //!
 //! World layout as everywhere: tile `(x, y)` covers `x..x+1` along world X
 //! and `y..y+1` along world Z, +Y up. There is no ceiling: the town is
@@ -2348,16 +2349,688 @@ fn build_tower(mesh: &mut MeshData, x0: f32, x1: f32, wz: f32, ashlar: &Paint) {
 }
 
 // ---------------------------------------------------------------------------
+// Beyond the square.
+//
+// Over the square's roofs the town goes on, and over its wall the country:
+// two rows of further roofs on the south, east and west, a steeple among
+// them, a tower and the crowns of big trees beyond the wall, all near
+// black against the sky, and paler the further off they stand, as the
+// night air takes them into the horizon's colour. None of it can be
+// reached or is on the plan; it is only ever seen over what stands round
+// the square, so it is plain shapes: walls with nothing in them, roofs,
+// chimneys, crossed cards for the trees. How high each thing stands is
+// worked out from what it has to clear: the square's own skyline, seen
+// from the middle of the square (and, for what stands beyond the town's
+// wall, which is taller than any roof, from the south of the square). And
+// nothing of it stands in front of the moon from wherever the moon is
+// seen over the square's roofs.
+
+/// How dark the town beyond the square is, as a tint on its roofs: near
+/// black, so it stands as a shape against the sky.
+const FAR_TINT: f32 = 0.22;
+/// How far a far house's ridge rises over its eaves, as a share of the
+/// span under it: steep, so its gables read at a distance.
+const FAR_PITCH: (f32, f32) = (0.6, 0.85);
+/// How far over the square's skyline, seen from where it is worked out
+/// from, the near row and the far row rise (as height over distance), and
+/// a tree over the houses round it.
+const NEAR_CLEAR: (f32, f32) = (0.015, 0.07);
+const FAR_CLEAR: (f32, f32) = (0.0, 0.07);
+const TREE_CLEAR: f32 = 0.025;
+/// How far either way of the moon, and under it, nothing stands, as seen
+/// from the square: room for the moon and its ring.
+const MOON_CLEAR: f32 = 4.0 * std::f32::consts::PI / 180.0;
+/// Steps of bearing in a [`Horizon`], all the way round.
+const BEARINGS: usize = 720;
+
+/// The bearing of `d` (along X and Z) seen from above: 0 north (-Z), a
+/// quarter turn east (+X), as the camera's yaw, from 0 to a whole turn.
+fn bearing(d: Vec2) -> f32 {
+    d.x.atan2(-d.y).rem_euclid(TAU)
+}
+
+/// The angle from bearing `b` to bearing `a`, the short way round.
+fn turn_between(a: f32, b: f32) -> f32 {
+    (a - b + std::f32::consts::PI).rem_euclid(TAU) - std::f32::consts::PI
+}
+
+fn flat(p: Vec3) -> Vec2 {
+    Vec2::new(p.x, p.z)
+}
+
+/// Where the square is looked out from, to work out what must clear its
+/// roofs: the middle of its open ground (leaving out the lane), and a tile
+/// in from the south side of it, the one place where much is seen over the
+/// town's wall.
+fn lookouts(plan: &TownPlan) -> (Vec2, Vec2) {
+    let f = &plan.floor;
+    let (mut lo, mut hi) = (Vec2::splat(f32::MAX), Vec2::splat(f32::MIN));
+    for y in 0..f.height as i32 {
+        let open: Vec<i32> = (0..f.width as i32)
+            .filter(|&x| plan.front(x, y).is_none())
+            .collect();
+        if let (Some(&a), Some(&b), true) = (open.first(), open.last(), open.len() >= 6) {
+            lo = lo.min(Vec2::new(a as f32, y as f32));
+            hi = hi.max(Vec2::new(b as f32 + 1.0, y as f32 + 1.0));
+        }
+    }
+    let middle = (lo + hi) * 0.5;
+    (middle, Vec2::new(middle.x, hi.y - 1.0))
+}
+
+/// Every edge of the square's mesh that stands above a man: what makes
+/// its skyline.
+fn skyline_edges(square: &MeshData) -> Vec<[Vec3; 2]> {
+    let mut edges = Vec::new();
+    for t in square.indices.chunks(3) {
+        let p = [0, 1, 2].map(|i| Vec3::from(square.vertices[t[i] as usize].position));
+        if p.iter().all(|p| p.y < 1.5) {
+            continue;
+        }
+        for i in 0..3 {
+            edges.push([p[i], p[(i + 1) % 3]]);
+        }
+    }
+    edges
+}
+
+/// The square's skyline seen from one place on its ground at eye height:
+/// for each step of bearing all the way round, how steeply the highest
+/// thing built round the square there rises above the eyes, as its height
+/// over the eyes over its distance.
+struct Horizon {
+    from: Vec2,
+    rise: Vec<f32>,
+}
+
+impl Horizon {
+    fn new(edges: &[[Vec3; 2]], from: Vec2) -> Horizon {
+        let eye = crate::player::EYE_HEIGHT;
+        let step = TAU / BEARINGS as f32;
+        let mut rise = vec![f32::NEG_INFINITY; BEARINGS];
+        for &[a, b] in edges {
+            let (da, db) = (flat(a) - from, flat(b) - from);
+            // Enough points along it that none of the steps it crosses is
+            // missed.
+            let span = da.perp_dot(db).atan2(da.dot(db)).abs();
+            let n = ((span / step) * 2.0).ceil().clamp(1.0, 2000.0) as usize;
+            for i in 0..=n {
+                let p = a.lerp(b, i as f32 / n as f32);
+                let d = flat(p) - from;
+                let dist = d.length();
+                if dist < 0.25 {
+                    continue;
+                }
+                let k = ((bearing(d) / step) as usize).min(BEARINGS - 1);
+                rise[k] = rise[k].max((p.y - eye) / dist);
+            }
+        }
+        Horizon { from, rise }
+    }
+
+    /// How high the skyline rises over the bearings within `half` of
+    /// `centre`, one by one.
+    fn across(&self, centre: f32, half: f32) -> impl Iterator<Item = f32> + '_ {
+        let step = TAU / BEARINGS as f32;
+        let a = ((centre - half) / step).floor() as i64;
+        let b = ((centre + half) / step).ceil() as i64;
+        (a..=b).map(|i| self.rise[i.rem_euclid(BEARINGS as i64) as usize].max(0.0))
+    }
+
+    /// The highest the skyline rises within `half` of `centre`.
+    #[cfg(test)]
+    fn over(&self, centre: f32, half: f32) -> f32 {
+        self.across(centre, half).fold(0.0, f32::max)
+    }
+
+    /// How high the skyline rises within `half` of `centre` on the whole:
+    /// what something standing there has to clear to be seen over it,
+    /// here a little and there more, as the roofs in front go up and down.
+    fn mean(&self, centre: f32, half: f32) -> f32 {
+        let (sum, n) = self
+            .across(centre, half)
+            .fold((0.0, 0), |(s, n), r| (s + r, n + 1));
+        sum / n as f32
+    }
+}
+
+/// The bearing of the middle of `corners` from `from`, and how far either
+/// side of it they reach.
+fn spread(from: Vec2, corners: &[Vec2]) -> (f32, f32) {
+    let middle = corners.iter().copied().sum::<Vec2>() / corners.len() as f32;
+    let centre = bearing(middle - from);
+    let half = corners
+        .iter()
+        .map(|&c| turn_between(bearing(c - from), centre).abs())
+        .fold(0.0, f32::max);
+    (centre, half)
+}
+
+/// The moon over [Town], and every place on the square it is seen from
+/// over the square's own roofs.
+struct Moon {
+    bearing: f32,
+    /// The steepest anything may rise towards it: its height less
+    /// [`MOON_CLEAR`].
+    rise: f32,
+    seen_from: Vec<Vec2>,
+}
+
+impl Moon {
+    fn over(plan: &TownPlan, square: &MeshData) -> Moon {
+        let dir = crate::world::TOWN_SKY.moon_dir.normalize();
+        let tall: Vec<[Vec3; 3]> = square
+            .indices
+            .chunks(3)
+            .map(|t| [0, 1, 2].map(|i| Vec3::from(square.vertices[t[i] as usize].position)))
+            .filter(|p| p.iter().any(|p| p.y > 1.0))
+            .collect();
+        let f = &plan.floor;
+        let mut seen_from = Vec::new();
+        for z in 0..f.height as i32 {
+            for x in 0..f.width as i32 {
+                if plan.front(x, z).is_some() {
+                    continue;
+                }
+                let at = Vec2::new(x as f32 + 0.5, z as f32 + 0.5);
+                let eye = Vec3::new(at.x, crate::player::EYE_HEIGHT, at.y);
+                if !tall.iter().any(|&t| crosses(t, eye, dir)) {
+                    seen_from.push(at);
+                }
+            }
+        }
+        let height = dir.y.asin();
+        Moon {
+            bearing: bearing(flat(dir)),
+            rise: (height - MOON_CLEAR).tan(),
+            seen_from,
+        }
+    }
+
+    /// The highest something standing on `corners` may reach and still
+    /// keep clear of the moon from everywhere it is seen.
+    fn cap(&self, corners: &[Vec2]) -> f32 {
+        let mut cap = f32::INFINITY;
+        for &v in &self.seen_from {
+            let (centre, half) = spread(v, corners);
+            if turn_between(centre, self.bearing).abs() < half + MOON_CLEAR {
+                let near = corners
+                    .iter()
+                    .map(|&c| c.distance(v))
+                    .fold(f32::MAX, f32::min);
+                cap = cap.min(crate::player::EYE_HEIGHT + self.rise * near);
+            }
+        }
+        cap
+    }
+}
+
+/// Whether the ray from `o` along `dir` passes through the triangle `t`,
+/// from either side.
+fn crosses([a, b, c]: [Vec3; 3], o: Vec3, dir: Vec3) -> bool {
+    let (e1, e2) = (b - a, c - a);
+    let p = dir.cross(e2);
+    let det = e1.dot(p);
+    if det.abs() < 1e-9 {
+        return false;
+    }
+    let q = o - a;
+    let u = q.dot(p) / det;
+    let w = dir.dot(q.cross(e1)) / det;
+    u >= 0.0 && w >= 0.0 && u + w <= 1.0 && e2.dot(q.cross(e1)) / det > 1e-4
+}
+
+/// How high things beyond the square must stand to be seen over it.
+struct Sight<'a> {
+    horizon: &'a Horizon,
+    moon: &'a Moon,
+}
+
+impl Sight<'_> {
+    /// The height something standing on `corners` should reach: `clear`
+    /// (as height over distance) over the square's skyline behind which
+    /// it stands, but no higher than keeps it clear of the moon.
+    fn top(&self, corners: &[Vec2], clear: f32) -> f32 {
+        self.wanted(corners, clear).min(self.moon.cap(corners))
+    }
+
+    /// The height something standing on `corners` should reach to rise
+    /// `clear` over the square's skyline, the moon left aside.
+    fn wanted(&self, corners: &[Vec2], clear: f32) -> f32 {
+        let from = self.horizon.from;
+        let (centre, half) = spread(from, corners);
+        let middle = corners.iter().copied().sum::<Vec2>() / corners.len() as f32;
+        crate::player::EYE_HEIGHT
+            + (self.horizon.mean(centre, half) + clear) * middle.distance(from)
+    }
+}
+
+/// The corners of a footprint `width` along `along` by `depth` across it,
+/// round `centre`.
+fn footprint(centre: Vec2, along: Vec2, width: f32, depth: f32) -> [Vec2; 4] {
+    let across = Vec2::new(-along.y, along.x);
+    let (a, b) = (along * width * 0.5, across * depth * 0.5);
+    [
+        centre - a - b,
+        centre + a - b,
+        centre + a + b,
+        centre - a + b,
+    ]
+}
+
+/// A house of the town beyond the square, `width` along `along` and
+/// `depth` across, round `centre`: free at both ends, no jetty, nothing in
+/// its walls. Its colours are near black.
+#[allow(clippy::too_many_arguments)]
+fn far_house(
+    centre: Vec2,
+    along: Vec2,
+    width: f32,
+    depth: f32,
+    eaves: f32,
+    ridge: f32,
+    roof: Roof,
+    dice: &mut Dice,
+) -> House {
+    let out = Vec2::new(-along.y, along.x);
+    let run = Run {
+        start: centre - along * width * 0.5 + out * depth * 0.5,
+        along,
+        len: width,
+        front: Front::House,
+        ends: [End::Outside; 2],
+    };
+    let k = FAR_TINT * dice.within((0.8, 1.15));
+    let thatch = dice.chance(0.35);
+    let wash = WASHES[(dice.roll() * WASHES.len() as f32) as usize % WASHES.len()];
+    House {
+        run,
+        s: (0.0, width),
+        shown: (0.0, width),
+        free: [true, true],
+        depth,
+        ground: eaves * 0.5,
+        jetty: 0.0,
+        eaves,
+        ridge,
+        roof,
+        thatch,
+        stone_ground: dice.chance(0.5),
+        stone_upper: false,
+        chimney: None,
+        door: None,
+        windows: Vec::new(),
+        sign: None,
+        plaster: wash * k * 0.5,
+        stone: Vec3::splat(k * 0.8),
+        timber: Vec3::splat(k * 0.6),
+        roofing: Vec3::splat(k)
+            * if thatch {
+                Vec3::new(1.0, 0.95, 0.85)
+            } else {
+                Vec3::ONE
+            },
+        shutters: Vec3::ZERO,
+        shift: Vec2::new(dice.roll(), dice.roll()),
+    }
+}
+
+/// A far house as a dark shape: its walls up from the ground, its roof,
+/// and a chimney standing at `chimney` (along, across, top) if it has one.
+fn build_far_house(mesh: &mut MeshData, h: &House, chimney: Option<(f32, f32, f32)>) {
+    let f = h.run.frame();
+    let (w, d, e) = (h.s.1, h.depth, h.eaves);
+    let wall = if h.stone_ground {
+        Paint::new(layer::HOUSE_STONE, 1.0, h.stone)
+    } else {
+        Paint::new(layer::PLASTER, 1.0, h.plaster)
+    }
+    .shifted(h.shift);
+    let roofing = Paint::new(
+        if h.thatch {
+            layer::THATCH
+        } else {
+            layer::SHINGLES
+        },
+        1.0,
+        h.roofing,
+    )
+    .shifted(h.shift);
+    let under = Paint::new(layer::BEAM, 1.0, h.timber).shifted(h.shift);
+    let shade = |p: Vec3| 0.6 + 0.3 * smoothstep(0.0, e, p.y);
+    for (corners, facing) in [
+        ([(0.0, 0.0), (w, 0.0)], f.out),
+        ([(w, -d), (0.0, -d)], -f.out),
+        ([(0.0, -d), (0.0, 0.0)], -f.along),
+        ([(w, 0.0), (w, -d)], f.along),
+    ] {
+        let [(s0, u0), (s1, u1)] = corners;
+        face(
+            mesh,
+            &[
+                f.at(s0, u0, 0.0),
+                f.at(s1, u1, 0.0),
+                f.at(s1, u1, e),
+                f.at(s0, u0, e),
+            ],
+            facing,
+            &wall,
+            &shade,
+        );
+    }
+    match h.roof {
+        Roof::Eaves => build_eaves_roof(mesh, h, &f, &roofing, &under, &wall),
+        Roof::Gable => build_gable_roof(mesh, h, &f, &roofing, &under, &wall),
+    }
+    if let Some((s, u, top)) = chimney {
+        let stone = Paint::new(layer::HOUSE_STONE, 1.0, h.stone).shifted(h.shift);
+        cuboid(
+            mesh,
+            f.at(s - 0.25, u - 0.22, e),
+            [f.along * 0.5, f.out * 0.44, Vec3::Y * (top - e)],
+            &stone,
+            &even(0.8),
+            &[Vec3::NEG_Y],
+        );
+    }
+}
+
+/// A big tree beyond the square: three cards crossed through one another,
+/// each `width` across, the crown's picture on both faces, standing on
+/// `centre` and reaching up to `top`.
+fn build_tree(mesh: &mut MeshData, centre: Vec2, width: f32, top: f32, turn: f32) {
+    let paint = Paint::new(layer::CROWN, 1.0, Vec3::new(0.62, 0.66, 0.58));
+    let inset = 0.5 / crate::textures::SIZE as f32;
+    let uvs = [
+        Vec2::new(inset, 1.0 - inset),
+        Vec2::new(1.0 - inset, 1.0 - inset),
+        Vec2::new(1.0 - inset, inset),
+        Vec2::new(inset, inset),
+    ];
+    let bottom = top - width * 1.15;
+    let shade = |p: Vec3| 0.55 + 0.45 * smoothstep(bottom, top, p.y);
+    let foot = Vec3::new(centre.x, bottom, centre.y);
+    for k in 0..3 {
+        let a = turn + k as f32 * TAU / 6.0;
+        let right = Vec3::new(a.cos(), 0.0, a.sin()) * width * 0.5;
+        let up = Vec3::Y * (top - bottom);
+        let pts = [
+            foot - right,
+            foot + right,
+            foot + right + up,
+            foot - right + up,
+        ];
+        let n = right.cross(up);
+        for facing in [n, -n] {
+            face_with(mesh, &pts, Some(&uvs), facing, &paint, &shade);
+        }
+    }
+}
+
+/// A square tower `side` across on `centre`, turned by `turn`, its walls
+/// up to `eaves` and a spire on them up to `tip`: a slender one with small
+/// pinnacles at the corners round its foot if `pinnacles`, else a cap
+/// standing out over the walls.
+fn build_tower_far(
+    mesh: &mut MeshData,
+    centre: Vec2,
+    side: f32,
+    eaves: f32,
+    tip: f32,
+    turn: f32,
+    pinnacles: bool,
+) {
+    let stone = Paint::new(layer::HOUSE_STONE, 1.0, Vec3::splat(FAR_TINT * 0.8));
+    let roofing = Paint::new(layer::SHINGLES, 1.0, Vec3::splat(FAR_TINT));
+    let along = Vec2::new(turn.cos(), turn.sin());
+    let corners = footprint(centre, along, side, side).map(|c| Vec3::new(c.x, 0.0, c.y));
+    let ax = Vec3::new(along.x, 0.0, along.y) * side;
+    let az = Vec3::new(-along.y, 0.0, along.x) * side;
+    cuboid(
+        mesh,
+        corners[0],
+        [ax, az, Vec3::Y * eaves],
+        &stone,
+        &|p: Vec3| 0.6 + 0.3 * smoothstep(0.0, eaves, p.y),
+        &[Vec3::NEG_Y, Vec3::Y],
+    );
+    // The spire: inside the pinnacles, or standing a little out over the
+    // walls with its underside.
+    let apex = Vec3::new(centre.x, tip, centre.y);
+    let middle = Vec3::new(centre.x, eaves, centre.y);
+    let reach = if pinnacles { 0.85 } else { 1.1 };
+    let base: Vec<Vec3> = corners
+        .iter()
+        .map(|&c| middle + (Vec3::new(c.x, eaves, c.z) - middle) * reach)
+        .collect();
+    for i in 0..4 {
+        let (a, b) = (base[i], base[(i + 1) % 4]);
+        let out = ((a + b) * 0.5 - middle).normalize();
+        face(
+            mesh,
+            &[a, b, apex],
+            out + Vec3::Y * 0.2,
+            &roofing,
+            &|p: Vec3| 0.75 + 0.25 * smoothstep(eaves, tip, p.y),
+        );
+    }
+    if !pinnacles {
+        face(mesh, &base, Vec3::NEG_Y, &stone, &even(0.4));
+    } else {
+        let h = (tip - eaves) * 0.2;
+        for &c in &corners {
+            let c = Vec3::new(c.x, eaves, c.z);
+            let r = (middle - c).normalize() * side * 0.12;
+            let sq = [c, c + r.cross(Vec3::Y), c + r * 2.0, c - r.cross(Vec3::Y)];
+            let top = c + r + Vec3::Y * h;
+            for i in 0..4 {
+                let (a, b) = (sq[i], sq[(i + 1) % 4]);
+                let out = ((a + b) * 0.5 - (c + r)).normalize();
+                face(mesh, &[a, b, top], out, &roofing, &even(0.8));
+            }
+        }
+    }
+}
+
+/// A row of the town beyond the square: houses, and now and then a tree,
+/// along the line from `from` to `to`, each set back from it by up to
+/// `back`, away from the square, and rising over the square's skyline by
+/// somewhere in `clear`.
+struct Row {
+    from: Vec2,
+    to: Vec2,
+    back: f32,
+    clear: (f32, f32),
+}
+
+fn build_row(mesh: &mut MeshData, row: &Row, sight: &Sight, dice: &mut Dice) {
+    let line = row.to - row.from;
+    let len = line.length();
+    let dir = line / len;
+    let mut away = Vec2::new(-dir.y, dir.x);
+    if away.dot(row.from - sight.horizon.from) < 0.0 {
+        away = -away;
+    }
+    let mut t = dice.within((0.0, 1.0));
+    while t < len {
+        let back = dice.within((0.0, row.back));
+        if dice.chance(0.2) {
+            let width = dice.within((3.4, 5.0));
+            let centre = row.from + dir * (t + width * 0.5) + away * (back + width * 0.3);
+            let corners = footprint(centre, dir, width, width * 0.6);
+            let top = sight.top(&corners, dice.within(row.clear) + TREE_CLEAR);
+            build_tree(mesh, centre, width, top, dice.roll() * TAU);
+            t += width * dice.within((0.6, 0.95));
+            continue;
+        }
+        let span = dice.within((2.4, 4.0));
+        let depth = dice.within((2.2, 3.4));
+        let along = Vec2::from_angle(dice.within((-0.4, 0.4))).rotate(dir);
+        let roof = if dice.chance(0.4) {
+            Roof::Gable
+        } else {
+            Roof::Eaves
+        };
+        let centre = row.from + dir * (t + span * 0.5) + away * (back + depth * 0.5);
+        let corners = footprint(centre, along, span, depth);
+        let rise = dice.within(FAR_PITCH)
+            * match roof {
+                Roof::Gable => span,
+                Roof::Eaves => depth,
+            };
+        let cap = sight.moon.cap(&corners);
+        let ridge = sight.wanted(&corners, dice.within(row.clear)).min(cap);
+        let h = far_house(centre, along, span, depth, ridge - rise, ridge, roof, dice);
+        let stack = dice.within((0.5, 0.9));
+        let chimney = (dice.chance(0.45) && ridge + stack <= cap).then(|| {
+            let (s, u) = match roof {
+                Roof::Eaves => (
+                    span * if dice.chance(0.5) { 0.2 } else { 0.8 },
+                    -depth * 0.5 + dice.within((-0.3, 0.3)),
+                ),
+                Roof::Gable => (
+                    span * dice.within((0.3, 0.7)),
+                    -depth * dice.within((0.25, 0.75)),
+                ),
+            };
+            (s, u, ridge + stack)
+        });
+        // One held down out of the moon's way so far it would not show
+        // over the square at all is left out.
+        if ridge - rise > 1.0 {
+            build_far_house(mesh, &h, chimney);
+        }
+        t += span + dice.within((-0.2, 0.8));
+    }
+}
+
+/// What is seen of the town and the country beyond the square, over its
+/// roofs and its wall: never on the plan, never in reach. `square` is the
+/// square's own mesh, whose skyline it stands over.
+fn build_beyond(plan: &TownPlan, square: &MeshData) -> MeshData {
+    let (middle, south) = lookouts(plan);
+    let edges = skyline_edges(square);
+    let moon = Moon::over(plan, square);
+    let from_middle = Horizon::new(&edges, middle);
+    let from_south = Horizon::new(&edges, south);
+    let town = Sight {
+        horizon: &from_middle,
+        moon: &moon,
+    };
+    let country = Sight {
+        horizon: &from_south,
+        moon: &moon,
+    };
+    let (w, h) = (plan.floor.width as f32, plan.floor.height as f32);
+    let mut mesh = MeshData::default();
+    // The near row six to twelve tiles behind the square's house fronts,
+    // the far row sixteen to twenty-two, on the south, east and west. The
+    // far rows stop short of the corners, where seen end on from across
+    // the square they would heap up into one pale mass.
+    let (top, gate) = (3.0, middle.x);
+    let rows = [
+        (
+            Vec2::new(-6.0, h + 4.0),
+            Vec2::new(w + 6.0, h + 4.0),
+            2.5,
+            NEAR_CLEAR,
+        ),
+        (
+            Vec2::new(w + 6.0, top),
+            Vec2::new(w + 6.0, h + 2.0),
+            2.5,
+            NEAR_CLEAR,
+        ),
+        (
+            Vec2::new(-6.0, h + 2.0),
+            Vec2::new(-6.0, top),
+            2.5,
+            NEAR_CLEAR,
+        ),
+        (
+            Vec2::new(-11.0, h + 12.0),
+            Vec2::new(w + 11.0, h + 12.0),
+            3.0,
+            FAR_CLEAR,
+        ),
+        (
+            Vec2::new(w + 15.0, top),
+            Vec2::new(w + 15.0, h + 4.0),
+            2.5,
+            FAR_CLEAR,
+        ),
+        (
+            Vec2::new(-15.0, h + 4.0),
+            Vec2::new(-15.0, top),
+            2.5,
+            FAR_CLEAR,
+        ),
+    ];
+    for (i, (from, to, back, clear)) in rows.into_iter().enumerate() {
+        let row = Row {
+            from,
+            to,
+            back,
+            clear,
+        };
+        build_row(
+            &mut mesh,
+            &row,
+            &town,
+            &mut Dice(hash(i as i32, 0x5c, 0xbe70)),
+        );
+    }
+    // A steeple between the rows to the south, off to the east of the lane
+    // so it stands apart from the moon, near enough that the night air
+    // leaves it dark: only its spire shows, well over the roofs round it.
+    let at = Vec2::new(gate + 5.5, h + 9.0);
+    let side = 1.9;
+    let tip = town.top(&footprint(at, Vec2::X, side, side), 0.16);
+    let eaves = (tip - side * 4.5).max(1.0);
+    build_tower_far(&mut mesh, at, side, eaves, tip, 0.15, true);
+    // Beyond the wall, the country: a tower on the rise to the north-west
+    // and a belt of big trees, their crowns over the wall.
+    let at = Vec2::new(gate - 12.5, -8.5);
+    let side = 3.4;
+    let tip = country.top(&footprint(at, Vec2::X, side, side), 0.14);
+    build_tower_far(&mut mesh, at, side, tip - side * 0.9, tip, -0.3, false);
+    let mut dice = Dice(0x7ee5);
+    let mut x = -14.0;
+    while x < w + 15.0 {
+        let width = dice.within((4.0, 6.0));
+        if dice.chance(0.8) && (x - at.x).abs() > 3.0 {
+            let centre = Vec2::new(x, -dice.within((5.0, 13.0)));
+            let corners = footprint(centre, Vec2::X, width, width * 0.6);
+            let top = country.top(&corners, dice.within((0.02, 0.08)));
+            build_tree(&mut mesh, centre, width, top, dice.roll() * TAU);
+        }
+        x += width * dice.within((0.7, 1.1));
+    }
+    mesh
+}
+
+// ---------------------------------------------------------------------------
 // The whole of it.
 
-/// The whole of the town that does not move, as one mesh.
-pub fn build(plan: &TownPlan) -> MeshData {
+/// The square itself: its ground, its houses and the town's wall.
+fn build_square(plan: &TownPlan) -> MeshData {
     let mut mesh = MeshData::default();
     build_ground(&mut mesh, plan);
     for h in houses(plan) {
         build_house(&mut mesh, &h);
     }
     build_rampart(&mut mesh, plan);
+    mesh
+}
+
+/// The whole of the town that does not move, as one mesh: the square and
+/// what is seen beyond it.
+pub fn build(plan: &TownPlan) -> MeshData {
+    let mut mesh = build_square(plan);
+    let beyond = build_beyond(plan, &mesh);
+    let base = mesh.vertices.len() as u32;
+    mesh.vertices.extend_from_slice(&beyond.vertices);
+    mesh.indices.extend(beyond.indices.iter().map(|i| base + i));
     mesh
 }
 
@@ -2639,7 +3312,7 @@ mod tests {
         assert!(houses.iter().filter(|h| h.chimney.is_some()).count() >= 4);
         assert!(houses.iter().filter(|h| h.door.is_some()).count() >= houses.len() / 2);
         // And the roofs in the mesh stand where the houses say.
-        let mesh = build(&plan);
+        let mesh = build_square(&plan);
         let roof_top = mesh
             .vertices
             .iter()
@@ -2651,8 +3324,10 @@ mod tests {
 
     #[test]
     fn the_wall_stands_over_every_house_and_the_gate_is_where_the_plan_says() {
+        // Every house round the square, that is: the town beyond it stands
+        // higher on purpose, to be seen over them.
         let plan = town();
-        let mesh = build(&plan);
+        let mesh = build_square(&plan);
         let houses_top = mesh
             .vertices
             .iter()
@@ -2740,12 +3415,138 @@ mod tests {
     }
 
     #[test]
+    fn the_town_beyond_is_off_the_plan_cheap_and_part_of_the_mesh() {
+        let plan = town();
+        let square = build_square(&plan);
+        let beyond = build_beyond(&plan, &square);
+        let (w, h) = (plan.floor.width as f32, plan.floor.height as f32);
+        for v in &beyond.vertices {
+            let p = Vec3::from(v.position);
+            assert!(
+                p.x < 0.0 || p.x > w || p.z < 0.0 || p.z > h,
+                "{p} is over the plan"
+            );
+        }
+        let tris = beyond.indices.len() / 3;
+        assert!((800..=3_500).contains(&tris), "{tris} triangles beyond");
+        for kind in [layer::CROWN, layer::SHINGLES, layer::THATCH] {
+            assert!(beyond.vertices.iter().any(|v| v.layer == kind), "{kind}");
+        }
+        let all = build(&plan);
+        assert_eq!(
+            all.indices.len(),
+            square.indices.len() + beyond.indices.len()
+        );
+    }
+
+    /// The first triangle the ray from `o` along `dir` meets, from either
+    /// side, as its index.
+    fn first_hit(mesh: &MeshData, o: Vec3, dir: Vec3) -> Option<usize> {
+        let mut best: Option<(f32, usize)> = None;
+        for (i, t) in mesh.indices.chunks(3).enumerate() {
+            let [a, b, c] = [0, 1, 2].map(|k| Vec3::from(mesh.vertices[t[k] as usize].position));
+            let (e1, e2) = (b - a, c - a);
+            let p = dir.cross(e2);
+            let det = e1.dot(p);
+            if det.abs() < 1e-9 {
+                continue;
+            }
+            let q = o - a;
+            let u = q.dot(p) / det;
+            let w = dir.dot(q.cross(e1)) / det;
+            if u < 0.0 || w < 0.0 || u + w > 1.0 {
+                continue;
+            }
+            let d = e2.dot(q.cross(e1)) / det;
+            if d > 1e-4 && best.is_none_or(|(bd, _)| d < bd) {
+                best = Some((d, i));
+            }
+        }
+        best.map(|(_, i)| i)
+    }
+
+    #[test]
+    fn the_town_beyond_shows_over_the_square_from_its_middle_and_edges() {
+        // Looking out just over the square's own skyline, bearing by
+        // bearing across a fan, the first thing met is often the town
+        // beyond (or, north, the country over the wall), not the sky.
+        let plan = town();
+        let square = build_square(&plan);
+        let mesh = build(&plan);
+        let first_beyond = square.indices.len() / 3;
+        let edges = skyline_edges(&square);
+        let (middle, south) = lookouts(&plan);
+        let (ax, az) = plan.one(Mark::Arrival);
+        let arrival = Vec2::new(ax as f32 + 0.5, az as f32 + 0.5);
+        let (west, east) = (Vec2::new(2.0, middle.y), Vec2::new(25.0, middle.y));
+        let deg = |d: f32| d.to_radians();
+        for (name, from, facing, least) in [
+            ("south from the middle", middle, deg(180.0), 0.4),
+            ("south from the arrival", arrival, deg(180.0), 0.6),
+            ("east from the middle", middle, deg(90.0), 0.5),
+            ("east from the west side", west, deg(90.0), 0.5),
+            ("west from the middle", middle, deg(270.0), 0.5),
+            ("west from the east side", east, deg(270.0), 0.5),
+            ("north from the south side", south, deg(0.0), 0.4),
+        ] {
+            let horizon = Horizon::new(&edges, from);
+            let eye = Vec3::new(from.x, crate::player::EYE_HEIGHT, from.y);
+            let (mut seen, mut looks) = (0, 0);
+            for k in -15..=15 {
+                let b = facing + deg(2.0 * k as f32);
+                let rise = horizon.over(b, 0.0) + 0.01;
+                let dir = Vec3::new(b.sin(), rise, -b.cos()).normalize();
+                looks += 1;
+                if first_hit(&mesh, eye, dir).is_some_and(|i| i >= first_beyond) {
+                    seen += 1;
+                }
+            }
+            let share = seen as f32 / looks as f32;
+            assert!(share >= least, "{name}: beyond seen on {share} of the fan");
+        }
+    }
+
+    #[test]
+    fn nothing_beyond_stands_before_the_moon() {
+        let plan = town();
+        let square = build_square(&plan);
+        let beyond = build_beyond(&plan, &square);
+        let moon = Moon::over(&plan, &square);
+        let (ax, az) = plan.one(Mark::Arrival);
+        assert!(
+            moon.seen_from
+                .contains(&Vec2::new(ax as f32 + 0.5, az as f32 + 0.5)),
+            "the moon is seen from where the player arrives"
+        );
+        let dir = crate::world::TOWN_SKY.moon_dir.normalize();
+        let side = dir.cross(Vec3::Y).normalize();
+        let up = side.cross(dir);
+        let off = (MOON_CLEAR * 0.75).tan();
+        for &v in &moon.seen_from {
+            let eye = Vec3::new(v.x, crate::player::EYE_HEIGHT, v.y);
+            for k in 0..9 {
+                let a = k as f32 * TAU / 8.0;
+                let d = if k == 8 {
+                    dir
+                } else {
+                    (dir + (side * a.cos() + up * a.sin()) * off).normalize()
+                };
+                assert!(
+                    first_hit(&beyond, eye, d).is_none(),
+                    "something beyond stands before the moon seen from {v}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn textures_are_laid_at_a_steady_density() {
         // Pixels per tile across each face: about the dungeon's walls'
         // (256 a tile) on everything that repeats; the gate's leaves,
-        // doors and windows are each one picture over the whole thing.
+        // doors and windows are each one picture over the whole thing, and
+        // so is a far tree's crown over each of its cards.
         let mesh = build(&town());
-        let once = [layer::GATE, layer::WINDOW, layer::DOOR];
+        let once = [layer::GATE, layer::WINDOW, layer::DOOR, layer::CROWN];
         for [a, b, c] in triangles(&mesh) {
             if once.contains(&a.layer) {
                 continue;
