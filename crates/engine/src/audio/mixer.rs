@@ -20,8 +20,8 @@ const LIMIT: f32 = 0.891;
 /// Above this the final soft clip starts to bend the signal. The limiter
 /// never lets anything this high through; the clip is a last guard only.
 const KNEE: f32 = 0.95;
-/// Default master gain.
-pub const MASTER: f32 = 0.8;
+/// Default master gain: unity, so the game sets its levels itself.
+pub const MASTER: f32 = 1.0;
 /// Seconds the limiter looks ahead, so it turns down before a peak arrives:
 /// the time its gain takes to glide down.
 const LOOKAHEAD: f32 = 0.005;
@@ -239,7 +239,7 @@ impl Default for Meter {
 impl Meter {
     /// The deepest reduction in dB, as a positive number.
     pub fn max_reduction_db(&self) -> f32 {
-        -20.0 * self.lowest_gain.max(1e-6).log10()
+        (-20.0 * self.lowest_gain.max(1e-6).log10()).max(0.0)
     }
 
     /// The share of the time the limiter was turning down by over 1 dB.
@@ -465,7 +465,7 @@ impl Mixer {
         self.voices.len()
     }
 
-    /// Sets the master gain (default 0.8).
+    /// Sets the master gain (default 1).
     pub fn set_master(&mut self, gain: f32) {
         if gain.is_finite() {
             self.master.gain = gain.clamp(0.0, 2.0);

@@ -32,10 +32,12 @@ use crate::{
     world::Used,
 };
 
-/// Every variant of every sound, rendered and ready.
+/// Every variant of every sound, rendered and ready, each with the trim
+/// that brings it to the common loudness (see [`trim_for`]).
 #[derive(Debug, Clone)]
 pub struct Bank {
     clips: Vec<Vec<Clip>>,
+    trims: Vec<Vec<f32>>,
 }
 
 impl Bank {
@@ -71,11 +73,13 @@ impl Bank {
         });
         done.sort_by_key(|(i, _)| *i);
         let mut clips: Vec<Vec<Clip>> = SoundId::ALL.iter().map(|_| Vec::new()).collect();
+        let mut trims: Vec<Vec<f32>> = SoundId::ALL.iter().map(|_| Vec::new()).collect();
         for (i, samples) in done {
             let (id, _) = jobs[i];
+            trims[id.index()].push(trim_for(&samples));
             clips[id.index()].push(Clip::new(samples, dsp::RATE));
         }
-        Self { clips }
+        Self { clips, trims }
     }
 
     /// The variants of `id`.
@@ -84,8 +88,8 @@ impl Bank {
     }
 
     /// The gain variant `v` of `id` is played at, on top of its cue's own.
-    pub fn trim(&self, _id: SoundId, _v: usize) -> f32 {
-        1.0
+    pub fn trim(&self, id: SoundId, v: usize) -> f32 {
+        self.trims[id.index()].get(v).copied().unwrap_or(0.0)
     }
 
     /// The whole gain variant `v` of `id` plays at from a plain cue, heard
@@ -158,17 +162,55 @@ impl Cue {
     }
 }
 
-/// How loud each sound sits in the mix, on top of the level it was
-/// rendered at.
-fn base_gain(id: SoundId) -> f32 {
-    match id {
-        SoundId::Footstep => 0.32,
-        SoundId::PickUp | SoundId::BowDraw => 0.6,
-        SoundId::Miss | SoundId::Deny | SoundId::Fizzle => 0.7,
-        SoundId::SwingLight | SoundId::SwingHeavy => 0.75,
-        SoundId::Stairs | SoundId::Drink | SoundId::ChestOpen | SoundId::SecretDoor => 0.8,
-        _ => 1.0,
+/// The loudness, in dB at the master, a plain cue for a sound of the
+/// middle tier (hits, enemy voices) is heard at from close by: what every
+/// clip is trimmed to before its tier moves it. Loudness is
+/// [`analysis::loudness`]: K-weighted, over the loudest 150 ms.
+pub const MID_LOUDNESS: f32 = -23.0;
+/// How far a clip's peak may stand over its loudness once trimmed, in dB.
+/// A sharp click reads quiet for its peak; this keeps such a clip from being
+/// turned up until its peak is what is heard.
+pub const MAX_CREST: f32 = 13.0;
+
+/// The gain that brings `samples` to [`MID_LOUDNESS`] at the master, or
+/// less if that would stand its peak more than [`MAX_CREST`] over it. This
+/// is the rule the mix is staged by: every clip is measured as it is
+/// rendered, so the recipes can change without the balance moving, and
+/// the tiers in [`tier`] alone set what is louder than what.
+pub fn trim_for(samples: &[f32]) -> f32 {
+    let loud = analysis::loudness(samples);
+    let peak = dsp::peak(samples);
+    if peak <= 0.0 {
+        return 0.0;
     }
+    let by_loudness = 10f32.powf((MID_LOUDNESS - loud) / 20.0);
+    let by_peak = 10f32.powf((MID_LOUDNESS + MAX_CREST) / 20.0) / peak;
+    by_loudness.min(by_peak) / engine::audio::MASTER
+}
+
+/// Where each sound sits in the mix: dB above or below the middle tier.
+/// Lowest are the steady small sounds of moving about and handling
+/// things, then the whoosh of swings and the enemies' tells; hits, enemy
+/// voices and the player's pain are the middle; the big moments (a lord,
+/// a brute dying, the guard broken, the player dying, a bolt bursting)
+/// are highest.
+pub fn tier(id: SoundId) -> f32 {
+    use SoundId::*;
+    match id {
+        Footstep => -11.0,
+        PickUp | Deny | BowDraw | Fizzle => -6.0,
+        SwingLight | SwingHeavy | Miss | Cast | BowRelease | BoltRelease | Thump => -4.0,
+        TellSkeleton | TellGhoul | TellHeavy | ArrowWall | Drink | Stairs | ChestOpen => -3.0,
+        HitBone | HitFlesh | HitArmour | ArrowImpact | Block | Parry => 0.0,
+        NoticeSkeleton | NoticeGhoul | NoticeBrute | DeathSkeleton | DeathGhoul => 0.0,
+        PlayerHurt | SecretDoor => 0.0,
+        NoticeLord | DeathBrute | DeathLord | GuardBreak | PlayerDeath | BoltBurst => 4.0,
+    }
+}
+
+/// The gain of a sound's tier.
+fn base_gain(id: SoundId) -> f32 {
+    10f32.powf(tier(id) / 20.0)
 }
 
 /// What the player holds, as far as its sound goes.
@@ -566,7 +608,7 @@ impl Sfx {
         };
         let heard = place(listener, cue.at, occluded);
         let gain = cue.gain * heard.gain * dice.range(0.89, 1.0);
-        if gain < 0.005 {
+        if gain < 0.002 {
             return;
         }
         let clips = bank.variants(cue.id);
@@ -575,6 +617,7 @@ impl Sfx {
         }
         let v = pick_variant(dice, clips.len(), self.last[cue.id.index()]);
         self.last[cue.id.index()] = Some(v);
+        let gain = gain * bank.trim(cue.id, v);
         let spread = if cue.id == SoundId::Footstep {
             0.07
         } else {
@@ -1190,7 +1233,7 @@ mod tests {
             ],
             Hand::Heavy,
         );
-        assert!(heavy[0].rate < 1.0 && heavy[1].gain > 0.9);
+        assert!(heavy[0].rate < 1.0 && heavy[1].gain > 0.9 * base_gain(SoundId::Thump));
         assert_eq!(heavy[0].at, Some(p));
 
         // Arrows and bolts, landing on bodies and on stone.
@@ -1454,12 +1497,73 @@ mod tests {
 
     #[test]
     fn the_scene_mixes_clean() {
-        let s = scene(bank()).samples;
+        let scene = scene(bank());
+        let s = &scene.samples;
         assert!(s.iter().all(|x| x.is_finite()));
-        let p = dsp::peak(&s);
-        assert!(p <= 1.0 && p > 0.2, "{p}");
+        // Real headroom: the loudest moment well under full scale but not
+        // buried, and the limiter a safety net the fight barely touches.
+        let peak = scene.peak_db();
+        assert!((-10.0..=-3.0).contains(&peak), "peak {peak} dB");
+        let rms = analysis::rms_db(s);
+        assert!((-40.0..=-26.0).contains(&rms), "rms {rms} dB");
+        let m = scene.meter;
+        assert!(m.max_reduction_db() < 1.0, "{:?}", scene.summary());
+        assert!(m.reducing_share() < 0.005, "{:?}", scene.summary());
         // Stereo, and the two sides differ (panning and the room).
         let diff: f32 = s.chunks(2).map(|f| (f[0] - f[1]).abs()).sum();
         assert!(diff > 1.0);
+    }
+
+    #[test]
+    fn the_scene_keeps_its_loudness_order() {
+        let scene = scene(bank());
+        let at = |label: &str| {
+            let hits: Vec<&Moment> = scene.moments.iter().filter(|m| m.label == label).collect();
+            assert!(!hits.is_empty(), "no moment {label}");
+            let n = hits.len() as f32;
+            (
+                hits.iter().map(|m| m.peak_db).sum::<f32>() / n,
+                hits.iter().map(|m| m.loudness).sum::<f32>() / n,
+            )
+        };
+        let (step_peak, step) = at("footstep");
+        let (_, swing) = at("swing, sword");
+        let (hit_peak, hit) = at("sword hits skeleton");
+        let (big_peak, big) = at("guard broken, hurt (22)");
+        let (kill_peak, _) = at("great axe kills brute");
+        // An ordinary blow peaks around -14 to -8 dB, a big moment higher
+        // but under -3, and the small sounds of walking well under both.
+        assert!((-14.0..=-8.0).contains(&hit_peak), "hit {hit_peak}");
+        for p in [big_peak, kill_peak] {
+            assert!(p > hit_peak + 1.0 && p < -3.0, "big {p} against {hit_peak}");
+        }
+        assert!(step_peak < hit_peak - 8.0, "footstep {step_peak}");
+        // Walking under swinging under striking under the big moments.
+        assert!(
+            step < swing - 3.0 && swing < hit - 2.0 && hit < big - 2.0,
+            "{step} {swing} {hit} {big}"
+        );
+    }
+
+    #[test]
+    fn every_clip_is_trimmed_to_its_tier_or_its_crest() {
+        let master = engine::audio::MASTER;
+        for &id in &SoundId::ALL {
+            for (v, clip) in bank().variants(id).iter().enumerate() {
+                let g = analysis::db(bank().play_gain(id, v) * master);
+                let loud = analysis::loudness(clip.samples()) + g;
+                let peak = analysis::db(dsp::peak(clip.samples())) + g;
+                let want = MID_LOUDNESS + tier(id);
+                let capped = (peak - (want + MAX_CREST)).abs() < 0.05;
+                assert!(
+                    (loud - want).abs() < 0.05 || (capped && loud < want),
+                    "{}_{}: {loud} dB, peak {peak} dB, want {want} dB",
+                    id.name(),
+                    v + 1
+                );
+            }
+        }
+        // Silence gets no gain at all.
+        assert_eq!(trim_for(&[0.0; 100]), 0.0);
     }
 }

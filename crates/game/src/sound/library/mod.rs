@@ -185,34 +185,11 @@ impl SoundId {
         }
     }
 
-    /// The peak each variant is scaled to: the loud and the quiet are
-    /// balanced here, before any playback gain.
+    /// The peak each variant is scaled to. The same for every sound: how
+    /// loud each plays is set when it is played, by measuring its loudness
+    /// (see `trim_for` and `tier` in the sound module), not here.
     fn level(self) -> f32 {
-        match self {
-            SoundId::HitArmour
-            | SoundId::BoltBurst
-            | SoundId::DeathBrute
-            | SoundId::DeathLord
-            | SoundId::GuardBreak => 0.92,
-            SoundId::Parry => 0.9,
-            SoundId::HitBone
-            | SoundId::HitFlesh
-            | SoundId::Thump
-            | SoundId::ArrowImpact
-            | SoundId::DeathSkeleton
-            | SoundId::DeathGhoul
-            | SoundId::PlayerHurt
-            | SoundId::PlayerDeath
-            | SoundId::NoticeLord
-            | SoundId::Block => 0.88,
-            SoundId::SwingLight | SoundId::SwingHeavy | SoundId::BowRelease => 0.75,
-            SoundId::NoticeSkeleton | SoundId::NoticeBrute | SoundId::SecretDoor => 0.8,
-            SoundId::NoticeGhoul | SoundId::ArrowWall | SoundId::ChestOpen => 0.72,
-            SoundId::Cast | SoundId::BoltRelease | SoundId::TellHeavy | SoundId::Drink => 0.65,
-            SoundId::TellSkeleton | SoundId::TellGhoul | SoundId::Stairs => 0.6,
-            SoundId::Miss | SoundId::Fizzle | SoundId::Deny | SoundId::Footstep => 0.5,
-            SoundId::BowDraw | SoundId::PickUp => 0.45,
-        }
+        0.9
     }
 
     /// The seed of one variant.

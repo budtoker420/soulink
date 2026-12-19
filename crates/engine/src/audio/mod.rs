@@ -87,7 +87,7 @@ impl Audio {
         self.send(Command::Play(clip.clone(), p));
     }
 
-    /// Sets the master gain (default 0.8).
+    /// Sets the master gain (default 1).
     pub fn set_master(&self, gain: f32) {
         self.send(Command::Master(gain));
     }
