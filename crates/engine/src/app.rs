@@ -20,6 +20,10 @@
 //! ([`crate::pacing`]); the fixed-rate ticks and the interpolation `alpha`
 //! are worked out from real time as ever, so a cap changes only how many
 //! frames are drawn. [`Game::wants_quit`] ends the loop.
+//!
+//! Closing: however the loop ends (the window closed, Escape with the cursor
+//! free, [`Game::wants_quit`], an error), [`Game::closing`] is called once
+//! after it, so the game can write out what it must keep.
 
 use std::{
     sync::Arc,
@@ -127,31 +131,30 @@ pub trait Game {
     /// `ui` sized to the window's current pixel size. `alpha` is as for
     /// [`Game::frame`]. The default draws nothing.
     fn ui(&self, _ui: &mut Ui, _alpha: f32) {}
+
+    /// The game is ending: write out what must outlive it here. Called
+    /// exactly once, after the last tick and frame, whichever way the loop
+    /// ended (the window's close button, Escape with the cursor free,
+    /// [`Game::wants_quit`], or an error, in a frame or anywhere else),
+    /// before [`run`] returns. The default does nothing.
+    fn closing(&mut self) {}
 }
 
-/// Opens a window and runs `game` until the player quits.
+/// Opens a window and runs `game` until the player quits. Whatever ends
+/// it, [`Game::closing`] is called once before this returns.
 pub fn run<G: Game + 'static>(config: AppConfig, game: G) -> Result<()> {
-    let event_loop = EventLoop::new().context("creating the event loop")?;
-    let mut app = App {
-        config,
-        game,
-        state: None,
-        input: InputState::default(),
-        timestep: FixedTimestep::new(60.0, 8),
-        last_frame: None,
-        grabbed: false,
-        menu_cursor: false,
-        focused: true,
-        error: None,
-        scene: Scene::new(),
-        ui: Ui::default(),
-        cap: FrameCap::Vsync,
-        pacer: FramePacer::new(FrameCap::Vsync),
-    };
-    app.timestep = FixedTimestep::new(app.config.tick_hz, 8);
-    event_loop
-        .run_app(&mut app)
-        .context("running the event loop")?;
+    let mut app = App::new(config, game);
+    // Every way out of the loop, an error included, comes back through
+    // here, so the game is told it is closing in this one place.
+    let ran = EventLoop::new()
+        .context("creating the event loop")
+        .and_then(|event_loop| {
+            event_loop
+                .run_app(&mut app)
+                .context("running the event loop")
+        });
+    app.close();
+    ran?;
     match app.error.take() {
         Some(e) => Err(e),
         None => Ok(()),
@@ -193,6 +196,8 @@ struct App<G: Game> {
     cap: FrameCap,
     /// When the next frame is due under it.
     pacer: FramePacer,
+    /// [`Game::closing`] has been called.
+    closed: bool,
 }
 
 /// The present mode for a frame cap: a numeric cap or none at all must not
@@ -206,6 +211,36 @@ fn present_mode(cap: FrameCap) -> wgpu::PresentMode {
 }
 
 impl<G: Game> App<G> {
+    /// The loop's state before any window is open.
+    fn new(config: AppConfig, game: G) -> Self {
+        let timestep = FixedTimestep::new(config.tick_hz, 8);
+        Self {
+            config,
+            game,
+            state: None,
+            input: InputState::default(),
+            timestep,
+            last_frame: None,
+            grabbed: false,
+            menu_cursor: false,
+            focused: true,
+            error: None,
+            scene: Scene::new(),
+            ui: Ui::default(),
+            cap: FrameCap::Vsync,
+            pacer: FramePacer::new(FrameCap::Vsync),
+            closed: false,
+        }
+    }
+
+    /// Tells the game it is closing, the first time only.
+    fn close(&mut self) {
+        if !self.closed {
+            self.closed = true;
+            self.game.closing();
+        }
+    }
+
     fn init(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
         let attrs = Window::default_attributes()
             .with_title(self.config.title.clone())
@@ -575,6 +610,47 @@ fn route_escape(grabbed: bool, to_game: bool) -> EscapeAction {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A game that only counts how often it is told it is closing.
+    #[derive(Default)]
+    struct Closer {
+        closings: u32,
+    }
+
+    impl Game for Closer {
+        fn setup(&mut self, _: &Gpu, _: &mut Renderer) -> Result<()> {
+            Ok(())
+        }
+        fn look(&mut self, _: Vec2) {}
+        fn update(&mut self, _: &InputState, _: f32) {}
+        fn frame(&self, _: f32) -> FrameParams {
+            unreachable!("no frame is drawn without a window")
+        }
+        fn closing(&mut self) {
+            self.closings += 1;
+        }
+    }
+
+    #[test]
+    fn the_game_is_told_it_is_closing_exactly_once() {
+        let mut app = App::new(AppConfig::default(), Closer::default());
+        assert_eq!(app.game.closings, 0, "not before the loop ends");
+        app.close();
+        assert_eq!(app.game.closings, 1);
+        app.close();
+        app.close();
+        assert_eq!(app.game.closings, 1, "never twice");
+    }
+
+    #[test]
+    fn a_new_loop_ticks_at_the_configured_rate() {
+        let config = AppConfig {
+            tick_hz: 30.0,
+            ..Default::default()
+        };
+        let app = App::new(config, Closer::default());
+        assert!((app.timestep.dt() - 1.0 / 30.0).abs() < 1e-6);
+    }
 
     #[test]
     fn buttons_reach_the_game_when_grabbed_or_in_a_menu() {
