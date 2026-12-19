@@ -911,6 +911,87 @@ mod in_the_world {
     }
 
     #[test]
+    fn buying_and_selling_at_the_stall_moves_coin_and_goods() {
+        let mut world = in_town(5);
+        world.character.currency = 1000;
+        before(&mut world, Role::Merchant);
+        ticks(&mut world, &[USE_KEY], 1);
+        let stock = &world.town.as_ref().unwrap().stock;
+        let (first, goods) = (stock.items[0].clone(), stock.items.len());
+        let price = crate::shop::buy_price(&first);
+        assert!(price > 0 && price <= 1000);
+        // Enter buys what is selected: the first of the goods.
+        ticks(&mut world, &[KeyCode::Enter], 1);
+        assert_eq!(world.character.currency, 1000 - price);
+        assert_eq!(world.town.as_ref().unwrap().stock.items.len(), goods - 1);
+        assert!(
+            world
+                .character
+                .inventory
+                .items()
+                .any(|(_, item)| item.id == first.id),
+            "what was bought is carried"
+        );
+        assert_eq!(world.coin_feed.change, -(price as i64));
+        // Across to the player's own things, and Enter sells one back.
+        ticks(&mut world, &[KeyCode::Space], 1);
+        let before_sale = world.character.currency;
+        ticks(&mut world, &[KeyCode::Enter], 1);
+        let stock = &world.town.as_ref().unwrap().stock;
+        if stock.items.len() == goods {
+            let sold = stock.items.last().unwrap();
+            let paid = crate::shop::sell_price(sold);
+            assert_eq!(world.character.currency, before_sale + paid);
+            assert!(paid < crate::shop::buy_price(sold), "no coin from nothing");
+        } else {
+            // The selection was on an empty cell: nothing changed hands.
+            assert_eq!(world.character.currency, before_sale);
+        }
+        // The goods are the merchant's for this visit: leaving the screen
+        // and coming back finds them as they were left.
+        let left = world.town.as_ref().unwrap().stock.clone();
+        ticks(&mut world, &[KeyCode::Escape], 1);
+        ticks(&mut world, &[USE_KEY], 1);
+        assert_eq!(world.town.as_ref().unwrap().stock, left);
+    }
+
+    #[test]
+    fn a_lesson_paid_for_is_felt_in_the_fight_at_once() {
+        for class in crate::items::Class::ALL {
+            let mut world = World::with_class(Run::new(5), class);
+            world.enter_town(1);
+            let defs = crate::training::catalogue(class);
+            assert!(!defs.is_empty());
+            // Not at level 1: nothing is ready, and coin alone buys nothing.
+            world.character.currency = defs[0].price;
+            before(&mut world, Role::Trainer);
+            ticks(&mut world, &[USE_KEY], 1);
+            ticks(&mut world, &[KeyCode::Enter], 1);
+            assert_eq!(world.character.currency, defs[0].price);
+            ticks(&mut world, &[KeyCode::Escape], 1);
+            // At the level for it, the same coin buys it.
+            while world.character.level < defs[0].level {
+                world.gain_xp(world.character.xp_for_next_level());
+            }
+            let was = (world.combat.fighter.clone(), world.character.max_health());
+            ticks(&mut world, &[USE_KEY], 1);
+            ticks(&mut world, &[KeyCode::Enter], 1);
+            assert_eq!(world.character.currency, 0, "{class:?}");
+            assert_eq!(
+                world.character.perks[0].state,
+                crate::items::PerkState::Trained
+            );
+            assert_eq!(world.coin_feed.change, -(defs[0].price as i64));
+            let now = (world.combat.fighter.clone(), world.character.max_health());
+            assert_ne!(was, now, "{class:?}: the first perk changed nothing");
+            // Learned for good: a second Enter neither charges nor undoes it.
+            world.character.currency = defs[0].price;
+            ticks(&mut world, &[KeyCode::Enter], 1);
+            assert_eq!(world.character.currency, defs[0].price);
+        }
+    }
+
+    #[test]
     fn nobody_deals_with_the_townsfolk_from_behind_or_from_afar() {
         let mut world = in_town(5);
         assert_eq!(world.use_key(), Used::Nothing, "from where they arrive");
