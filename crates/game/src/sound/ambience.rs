@@ -176,6 +176,14 @@ pub struct Around<'a> {
     /// Every creature on the floor; the ones that have not seen the player
     /// are the ones heard.
     pub enemies: &'a [Enemy],
+    /// Whether this is [Town] and not a floor of the dungeon: a safe place,
+    /// which should not sound like the dungeon.
+    #[allow(dead_code)]
+    pub town: bool,
+    /// Where the open portals on this floor stand: each may be heard from
+    /// where it is.
+    #[allow(dead_code)]
+    pub portals: &'a [Vec2],
 }
 
 /// The far-off sounds, and how often each comes against the others.
@@ -508,6 +516,8 @@ mod tests {
             depth: 1,
             places: &p,
             enemies: &[],
+            town: false,
+            portals: &[],
         };
         let mut dice = Rng::for_floor(1, 0, 2);
         let first = Ambience::default().tick(&around, 1.0 / 60.0, &mut dice, |_| false);
@@ -542,6 +552,8 @@ mod tests {
                 depth,
                 places: &p,
                 enemies: &[],
+                town: false,
+                portals: &[],
             };
             let mut dice = Rng::for_floor(1, 0, 2);
             let o = Ambience::default().tick(&around, 0.0, &mut dice, |_| false);
@@ -567,6 +579,8 @@ mod tests {
             depth: 1,
             places: &p,
             enemies: &[],
+            town: false,
+            portals: &[],
         };
         let mut dice = Rng::for_floor(1, 0, 2);
         let mut a = Ambience::default();
@@ -627,6 +641,8 @@ mod tests {
             depth: 1,
             places: &p,
             enemies: &[],
+            town: false,
+            portals: &[],
         };
         let mut dice = Rng::for_floor(3, 0, 2);
         let heard = run(&mut Ambience::default(), &around, 30.0, &mut dice);
@@ -657,6 +673,8 @@ mod tests {
             depth: 1,
             places: &p,
             enemies: &enemies,
+            town: false,
+            portals: &[],
         };
         let heard = run(&mut Ambience::default(), &around, 60.0, &mut dice);
         let idle: Vec<&Spot> = heard
@@ -678,6 +696,8 @@ mod tests {
         let enemies = [ghoul, far];
         let around = Around {
             enemies: &enemies,
+            town: false,
+            portals: &[],
             ..around
         };
         let heard = run(&mut Ambience::default(), &around, 60.0, &mut dice);
@@ -692,6 +712,8 @@ mod tests {
             depth: 1,
             places: &p,
             enemies: &[],
+            town: false,
+            portals: &[],
         };
         let mut dice = Rng::for_floor(5, 0, 2);
         let heard = run(&mut Ambience::default(), &around, 600.0, &mut dice);
@@ -723,6 +745,8 @@ mod tests {
             depth: 1,
             places: &one,
             enemies: &[],
+            town: false,
+            portals: &[],
         };
         run(&mut a, &around, 5.0, &mut dice);
         let below = Around {

@@ -538,6 +538,8 @@ impl World {
             depth: self.run.depth,
             places: &self.places,
             enemies: &self.combat.enemies,
+            town: false,
+            portals: &[],
         };
         self.sfx
             .ambience(&around, dt, |p| !combat::line_of_sight(floor, me.pos, p));

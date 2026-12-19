@@ -666,6 +666,45 @@ pub fn level_up_cue() -> Option<Cue> {
     Some(Cue::new(SoundId::LevelUp).delay(LEVEL_UP_DELAY))
 }
 
+// Seam: [Town]'s own sounds, laid out for the Town. Each is heard by the
+// player alone unless it says where it is.
+
+/// A portal tearing open at `pos` (a layer's boss has fallen), if that has
+/// a sound.
+#[allow(dead_code)]
+pub fn portal_open_cue(pos: Vec2) -> Option<Cue> {
+    let _ = pos;
+    None
+}
+
+/// Stepping through a portal, if that has a sound.
+#[allow(dead_code)]
+pub fn portal_cue() -> Option<Cue> {
+    None
+}
+
+/// `amount` coin changing hands: found, paid or spent. More coin may sound
+/// like more.
+#[allow(dead_code)]
+pub fn coins_cue(amount: u64) -> Option<Cue> {
+    let _ = amount;
+    None
+}
+
+/// Something learned from the trainer, if that has a sound.
+#[allow(dead_code)]
+pub fn train_cue() -> Option<Cue> {
+    None
+}
+
+/// One of the townsfolk at `pos` greeting a player who starts to deal with
+/// them, if they have a voice.
+#[allow(dead_code)]
+pub fn greet_cue(role: crate::town::Role, pos: Vec2) -> Option<Cue> {
+    let _ = (role, pos);
+    None
+}
+
 /// How a sound at a place is heard from the listener.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Heard {
@@ -1104,6 +1143,8 @@ pub fn hush(bank: &Bank, seconds: f32, depth: u32) -> Vec<f32> {
             depth,
             places: &places,
             enemies: &enemies,
+            town: false,
+            portals: &[],
         };
         // The ghoul is round a corner; everything else is in the open.
         let orders = state.tick(&around, dt, &mut dice, |p| p == ghoul);

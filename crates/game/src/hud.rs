@@ -719,6 +719,14 @@ pub fn draw_experience(ui: &mut Ui, character: &Character, feed: &XpFeed) {
     }
 }
 
+/// The character's purse on the HUD: the coin they hold, and from `feed`
+/// what was just gained or spent.
+#[allow(dead_code)]
+pub fn draw_purse(ui: &mut Ui, currency: u64, feed: &crate::purse::CoinFeed) {
+    // Seam: laid out for the Town.
+    let _ = (ui, currency, feed);
+}
+
 /// `value / max`, 0 to 1, and 0 when there is no maximum.
 fn ratio(value: f32, max: f32) -> f32 {
     if max > 0.0 {
