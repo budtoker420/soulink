@@ -1042,7 +1042,7 @@ pub fn read_intent(input: &InputState) -> MoveIntent {
 
 /// The dim olive-brown light everything gets, lit or not: enough that walls
 /// and enemies outside any torch stay faintly readable, and never blue.
-pub const AMBIENT: Vec3 = Vec3::new(0.22, 0.2, 0.165);
+pub const AMBIENT: Vec3 = Vec3::new(0.187, 0.17, 0.14);
 /// What distance fades into, and the colour behind everything: ART.md's
 /// "Murk", #2a2722, a dark brown-grey, in linear RGB.
 pub const FOG_COLOR: Vec3 = Vec3::new(0.0232, 0.0203, 0.016);
