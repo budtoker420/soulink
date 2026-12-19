@@ -401,7 +401,7 @@ const FLOOR: Stonework = Stonework {
     widths: (24.0, 60.0),
     split: 0.6,
     wander: 4.0,
-    gap: (0.75, 1.25),
+    gap: (0.6, 0.95),
     bevel: (1.0, 2.0),
     chip: 1.5,
     face: 1.1,
@@ -524,7 +524,7 @@ fn stonework(p: &'static Stonework, variant: u32) -> Image {
         let shade = lit(c.h, relief(x + D, y).h, relief(x, y + D).h, 0.2);
         // The hollows hold shadow: a floor's deepest joints go nearly to
         // soot, a wall's mortar less so.
-        let deep = if p.floor { 0.2 } else { 0.32 };
+        let deep = if p.floor { 0.28 } else { 0.32 };
         let hollow = deep + (1.0 - deep) * smoothstep(0.0, 0.8 * p.face, c.h);
 
         // Each stone its own shade and its own angle to the light, only a
@@ -656,10 +656,10 @@ pub fn timber_beam() -> Image {
         h += 0.9 * (noise2(x, y, 6, 10, 74) - 0.5);
         h -= 0.8 * smoothstep(0.82, 0.92, noise2(bend, y, 32, 3, 75));
         h += 0.06 * grit(x, y, 76);
-        // A knot or two.
-        let k = worley(x, y, 3, 77);
-        let knot = 1.0 - smoothstep(1.0, 4.0, k.f1);
-        h -= 0.6 * knot * f32::from(rand(k.id, 0, 78) > 0.5);
+        // Now and then a small knot.
+        let k = worley(x, y, 6, 77);
+        let knot = (1.0 - smoothstep(0.4, 1.6, k.f1)) * f32::from(rand(k.id, 0, 78) > 0.75);
+        h -= 0.5 * knot;
         (h, grain, knot)
     };
     paint(|x, y| {
