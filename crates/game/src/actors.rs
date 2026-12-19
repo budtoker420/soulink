@@ -765,6 +765,7 @@ mod tests {
             speed: 10.0,
             damage: 1.0,
             knockback: 0.0,
+            impact: 0.0,
             splash: 0.0,
             left: 5.0,
         };

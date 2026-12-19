@@ -210,6 +210,10 @@ impl Enemy {
             self.yaw = dir.x.atan2(-dir.y);
         }
     }
+
+    /// Its blow was parried (see [`Outcome::Parried`]). A stand-in: nothing
+    /// happens to it yet.
+    fn parried(&mut self) {}
 }
 
 /// A chest standing on the floor. Solid, open or shut.
@@ -314,6 +318,8 @@ pub struct Weapon {
     pub recover: f32,
     /// Tiles an ordinary enemy is pushed back by a hit.
     pub knockback: f32,
+    /// How hard a hit lands against an enemy's footing (see [`Blow`]).
+    pub impact: f32,
     /// Ranged and magic: the shot's speed in tiles per second.
     pub shot_speed: f32,
     /// Ranged and magic: how far the shot flies before it is spent.
@@ -333,6 +339,7 @@ pub const SWORD: Weapon = Weapon {
     windup: 0.12,
     recover: 0.33,
     knockback: 0.22,
+    impact: 10.0,
     shot_speed: 0.0,
     shot_range: 0.0,
     splash: 0.0,
@@ -346,6 +353,7 @@ pub const FISTS: Weapon = Weapon {
     windup: 0.1,
     recover: 0.25,
     knockback: 0.1,
+    impact: 4.0,
     ..SWORD
 };
 
@@ -363,6 +371,7 @@ impl Weapon {
                 windup: 0.16,
                 recover: 0.4,
                 knockback: 0.28,
+                impact: 12.0,
                 ..base
             },
             // Slowest of the one-handers; staggers by sheer weight.
@@ -372,6 +381,7 @@ impl Weapon {
                 windup: 0.2,
                 recover: 0.45,
                 knockback: 0.38,
+                impact: 16.0,
                 ..base
             },
             // Long, wide and ponderous.
@@ -381,6 +391,7 @@ impl Weapon {
                 windup: 0.3,
                 recover: 0.6,
                 knockback: 0.45,
+                impact: 22.0,
                 ..base
             },
             WeaponKind::Bow => Weapon {
@@ -388,6 +399,7 @@ impl Weapon {
                 windup: 0.35,
                 recover: 0.25,
                 knockback: 0.1,
+                impact: 8.0,
                 shot_speed: 16.0,
                 shot_range: 16.0,
                 ..base
@@ -398,6 +410,7 @@ impl Weapon {
                 windup: 0.3,
                 recover: 0.45,
                 knockback: 0.15,
+                impact: 12.0,
                 shot_speed: 9.0,
                 shot_range: 14.0,
                 splash: 1.1,
@@ -410,6 +423,7 @@ impl Weapon {
                 windup: 0.14,
                 recover: 0.26,
                 knockback: 0.05,
+                impact: 5.0,
                 shot_speed: 12.0,
                 shot_range: 12.0,
                 splash: 0.0,
@@ -439,6 +453,8 @@ pub struct Shot {
     pub speed: f32,
     pub damage: f32,
     pub knockback: f32,
+    /// How hard it lands (see [`Blow`]).
+    pub impact: f32,
     /// Blast radius on landing, 0 for none.
     pub splash: f32,
     /// Tiles it can still fly.
@@ -483,6 +499,24 @@ impl Default for Fighter {
 impl Fighter {
     pub fn is_dead(&self) -> bool {
         self.health <= 0.0
+    }
+
+    /// An enemy's blow of `damage` has reached the player. `from` is the
+    /// unit vector from the player to the attacker and `facing` the way the
+    /// player looks. Decides how it turns out, takes whatever health it
+    /// costs and says so in `events`. A stand-in: every blow lands in full.
+    pub fn receive(
+        &mut self,
+        damage: f32,
+        from: Vec2,
+        facing: Vec2,
+        events: &mut Vec<Event>,
+    ) -> Outcome {
+        let _ = (from, facing);
+        self.health -= damage;
+        self.hurt = HURT_TIME;
+        events.push(Event::PlayerHit { damage });
+        Outcome::Hit
     }
 
     /// How far through the whole swing (windup then recovery) the weapon is,
@@ -651,18 +685,42 @@ fn clear_walk(grid: &impl TileGrid, a: Vec2, b: Vec2, radius: f32) -> bool {
     line_of_sight(grid, a + side, b + side) && line_of_sight(grid, a - side, b - side)
 }
 
-/// Deals `damage` to `enemy` and shoves it by `push`. A blow wakes an idle
-/// enemy and kills one out of health. An ordinary enemy is knocked back and
-/// out of its own blow; an elite is knocked back but follows through; a
-/// sub-boss or boss does not budge at all.
-fn strike(
-    grid: &impl TileGrid,
-    enemy: &mut Enemy,
-    damage: f32,
-    push: Vec2,
-    events: &mut Vec<Event>,
-) {
-    enemy.health -= damage;
+/// One blow against an enemy: a swing, a shot or the edge of a blast. The
+/// player's side decides what goes into it; [`strike`] decides what it does.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Blow {
+    pub damage: f32,
+    /// The way it drives the enemy: a unit vector on the ground.
+    pub dir: Vec2,
+    /// Tiles it pushes an ordinary enemy back.
+    pub knockback: f32,
+    /// How hard it lands against the enemy's footing. A stand-in: nothing
+    /// reads it yet.
+    pub impact: f32,
+}
+
+/// How a blow that reached the player turned out (see [`Fighter::receive`]).
+/// A stand-in: until the player can guard, every blow is a [`Outcome::Hit`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[allow(dead_code)]
+pub enum Outcome {
+    /// It landed in full.
+    Hit,
+    /// Taken on a raised guard.
+    Blocked,
+    /// Turned aside at the last moment, leaving the attacker open.
+    Parried,
+    /// It passed through where the player had been.
+    Dodged,
+}
+
+/// Lands `blow` on `enemy`. A blow wakes an idle enemy and kills one out of
+/// health. An ordinary enemy is knocked back and out of its own blow; an
+/// elite is knocked back but follows through; a sub-boss or boss does not
+/// budge at all.
+fn strike(grid: &impl TileGrid, enemy: &mut Enemy, blow: Blow, events: &mut Vec<Event>) {
+    let push = blow.dir * blow.knockback;
+    enemy.health -= blow.damage;
     enemy.hurt = HURT_TIME;
     events.push(Event::Struck {
         kind: enemy.kind,
@@ -822,7 +880,7 @@ impl Combat {
             let blocked: Vec<(i32, i32)> = self.chests.iter().map(|c| c.tile).collect();
             self.flow.rebuild(grid, &blocked, origin);
         }
-        self.tick_enemies(grid, *player_pos, dt, events);
+        self.tick_enemies(grid, *player_pos, player_forward, dt, events);
         self.separate(grid);
 
         if self.fighter.is_dead() {
@@ -944,7 +1002,13 @@ impl Combat {
                 continue;
             }
             hit_any = true;
-            strike(grid, e, weapon.damage, toward * weapon.knockback, events);
+            let blow = Blow {
+                damage: weapon.damage,
+                dir: toward,
+                knockback: weapon.knockback,
+                impact: weapon.impact,
+            };
+            strike(grid, e, blow, events);
         }
         events.push(if hit_any {
             Event::SwingHit {
@@ -981,6 +1045,7 @@ impl Combat {
             speed: weapon.shot_speed.max(0.1),
             damage: weapon.damage,
             knockback: weapon.knockback,
+            impact: weapon.impact,
             splash: weapon.splash.max(0.0),
             left: weapon.shot_range.max(0.0),
         });
@@ -1026,13 +1091,13 @@ impl Combat {
                     .min_by(|a, b| a.1.total_cmp(&b.1))
                     .map(|(i, _)| i);
                 if let Some(i) = struck {
-                    strike(
-                        grid,
-                        &mut self.enemies[i],
-                        shot.damage,
-                        shot.dir * shot.knockback,
-                        events,
-                    );
+                    let blow = Blow {
+                        damage: shot.damage,
+                        dir: shot.dir,
+                        knockback: shot.knockback,
+                        impact: shot.impact,
+                    };
+                    strike(grid, &mut self.enemies[i], blow, events);
                     self.burst(grid, shot, Some(i), events);
                     events.push(Event::ShotHit {
                         kind: shot.kind,
@@ -1081,13 +1146,13 @@ impl Combat {
                 continue;
             }
             let away = offset.try_normalize().unwrap_or(shot.dir);
-            strike(
-                grid,
-                e,
-                shot.damage * SPLASH_SHARE,
-                away * shot.knockback,
-                events,
-            );
+            let blow = Blow {
+                damage: shot.damage * SPLASH_SHARE,
+                dir: away,
+                knockback: shot.knockback,
+                impact: shot.impact * SPLASH_SHARE,
+            };
+            strike(grid, e, blow, events);
         }
     }
 
@@ -1095,6 +1160,7 @@ impl Combat {
         &mut self,
         grid: &impl TileGrid,
         player_pos: Vec2,
+        player_forward: Vec2,
         dt: f32,
         events: &mut Vec<Event>,
     ) {
@@ -1160,11 +1226,11 @@ impl Combat {
                     let lands = dist <= touching + e.stats.reach + LUNGE
                         && line_of_sight(grid, e.pos, player_pos);
                     if lands && !fighter.is_dead() {
-                        fighter.health -= e.stats.damage;
-                        fighter.hurt = HURT_TIME;
-                        events.push(Event::PlayerHit {
-                            damage: e.stats.damage,
-                        });
+                        let from = (-offset).try_normalize().unwrap_or(Vec2::NEG_Y);
+                        let outcome = fighter.receive(e.stats.damage, from, player_forward, events);
+                        if outcome == Outcome::Parried {
+                            e.parried();
+                        }
                     }
                     e.mind = Mind::Recovering { t: 0.0 };
                 }
