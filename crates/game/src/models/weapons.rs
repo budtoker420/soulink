@@ -474,7 +474,8 @@ pub(super) fn mace(art: &mut Art) {
             art,
             Affine3A::from_rotation_y(TAU * k as f32 / 6.0),
             &rows,
-            [0.0, 1.0],
+            // Only a worn sliver of the ground edge: flanges are blunt.
+            [AXE_BEVEL - 0.05, 1.0],
             &ts,
             AXE,
             BIT,

@@ -38,7 +38,7 @@ pub const AXE_BEVEL: f32 = 0.3;
 /// round, `t` from the top of the grip (0) to the bottom (1).
 pub const GRIP: Rect = Rect::new(23.0, 51.0, 45.0, 83.0);
 /// Turns of the thong from top to bottom.
-const GRIP_TURNS: f32 = 7.0;
+const GRIP_TURNS: f32 = 10.0;
 
 /// A parchment label with a drawn eye, to wrap part way round a vial.
 pub const LABEL: Rect = Rect::new(23.0, 85.0, 45.0, 101.0);
@@ -357,7 +357,7 @@ fn grip(s: f32, t: f32, _x: f32, _y: f32) -> [f32; 3] {
     let col = leather_at(s * S, t * GRIP.height() * 3.0, 221);
     // Polished dark where the hand holds.
     let held = smoothstep(0.15, 0.35, t) * (1.0 - smoothstep(0.7, 0.9, t));
-    scale(col, k * (1.0 - 0.15 * held) * 1.08)
+    scale(col, k * (1.0 - 0.15 * held) * 0.95)
 }
 
 fn label(s: f32, t: f32, x: f32, y: f32) -> [f32; 3] {
@@ -392,13 +392,15 @@ fn torch(s: f32, t: f32, x: f32, y: f32) -> [f32; 3] {
         let q = t * 9.0 + s;
         let f = q - q.floor();
         let round = (f * PI).sin().max(0.0).powf(0.5);
-        let weave = 0.85 + 0.3 * noise2(x, y, 64, 128, 242);
+        let weave = 0.75 + 0.5 * noise2(x, y, 64, 128, 242);
         let burnt = 1.0 - smoothstep(0.0, TORCH_RAG * 0.8, t);
         let pale =
             smoothstep(TORCH_RAG * 0.75, TORCH_RAG, t) * smoothstep(0.5, 0.6, noise(x, y, 16, 243));
         let base = mix([0.13, 0.09, 0.06], [0.05, 0.04, 0.035], burnt);
-        let col = mix(base, [0.34, 0.26, 0.17], 0.6 * pale);
-        scale(col, (0.55 + 0.6 * round) * weave * (1.0 + 0.4 * g))
+        let col = mix(base, [0.4, 0.3, 0.19], 0.75 * pale);
+        // A dark tuck where each turn laps the last.
+        let tuck = 1.0 - 0.7 * (1.0 - smoothstep(0.0, 0.18, f));
+        scale(col, (0.4 + 0.8 * round) * tuck * weave * (1.0 + 0.5 * g))
     } else {
         // The stick: rough wood with the grain along it, charred into
         // cracked black blocks below the rag and sooted further down.
@@ -412,6 +414,9 @@ fn torch(s: f32, t: f32, x: f32, y: f32) -> [f32; 3] {
         let crack = 1.0 - smoothstep(0.0, 0.1, c.f2 - c.f1);
         let charcoal = scale([0.16, 0.14, 0.13], block / 0.16 * (1.0 - 0.7 * crack));
         let soot = 0.6 * (1.0 - smoothstep(TORCH_RAG, TORCH_RAG + 0.45, t));
+        // Glints of ash grey on the char's blocks.
+        let ash = smoothstep(0.75, 0.9, noise(x * 3.0, y * 3.0, 64, 247)) * (1.0 - crack);
+        let charcoal = mix(charcoal, [0.3, 0.29, 0.27], 0.5 * ash);
         mix(scale(wood, 1.0 - soot), charcoal, char)
     }
 }
@@ -543,8 +548,8 @@ fn chest_face(xm: f32, ym: f32, half: f32, straps: bool, seed: u32) -> [f32; 3] 
             };
             let low = 1.0 - smoothstep(CHEST_FOOT, CHEST_FOOT + 0.06, ym);
             let g = grit(x, y, 303);
-            let grime = smoothstep(0.5, 0.7, fbm(x, y, 8, 3, 304) + 0.12 * g) * 0.5 + 0.4 * low;
-            col = mix(col, SOOT, 0.45 * grime.min(1.0));
+            let grime = smoothstep(0.6, 0.66, fbm(x, y, 8, 3, 304) + 0.15 * g) * 0.5 + 0.4 * low;
+            col = mix(col, SOOT, 0.3 * grime.min(1.0));
             scale(col, 1.0 - 0.5 * shadow)
         }
     }
@@ -799,9 +804,9 @@ fn shield(s: f32, t: f32, _x: f32, _y: f32) -> [f32; 3] {
     let cross = (xm.abs() < 0.017 && zm > -0.125 && zm < 0.155)
         || (zm > -0.075 && zm < -0.041 && xm.abs() < 0.105);
     let paint = if cross {
-        [0.38, 0.07, 0.05]
+        [0.36, 0.07, 0.05]
     } else {
-        [0.42, 0.34, 0.2]
+        [0.31, 0.26, 0.17]
     };
     let paint = scale(paint, 0.85 + 0.15 * fbm(gx, gy, 6, 3, 364) + 0.25 * g);
     let (wx, wy) = warp(gx, gy, 10.0, 365);
