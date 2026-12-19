@@ -72,28 +72,37 @@ fn tap(d: &mut Dice, width: f32) -> Vec<f32> {
     lowpass4(&raw, CEILING)
 }
 
-/// Rings `partials` (frequency ratio to `base`, seconds to -60 dB,
-/// amplitude) from `hit`, leaving out any above the ceiling.
+/// Rings `partials` (Hz, seconds to -60 dB, amplitude) from `hit`, leaving
+/// out any above the ceiling.
 fn ring(hit: &[f32], partials: &[Partial], seconds: f32) -> Vec<f32> {
     let kept: Vec<Partial> = partials.iter().copied().filter(|p| p.0 < CEILING).collect();
     modal(hit, &kept, seconds)
 }
+
+/// How long two edges chatter against each other as they meet: each of a
+/// plate's modes is set off somewhere in this, so they do not all start
+/// in step and spike.
+const CHATTER: f32 = 0.004;
 
 /// Struck steel: a plate's modes from `base` Hz up, loudest around
 /// `centre` Hz and fading an octave or so either side, each doubled a
 /// hair apart so it shimmers. The lowest rings for `t60` seconds, the
 /// higher ones die sooner.
 fn steel(d: &mut Dice, hit: &[f32], base: f32, centre: f32, t60: f32) -> Vec<f32> {
-    let mut partials = Vec::new();
+    let mut l = Layers::new();
     for &r in &PLATE {
         let f = base * r * d.vary(1.0, 0.02);
+        if f >= CEILING {
+            break;
+        }
         let oct = (f / centre).log2();
         let a = (-oct * oct / 1.2).exp() * d.range(0.5, 1.0);
         let t = t60 * r.powf(-0.4) * d.vary(1.0, 0.25);
-        partials.push((f, t, a));
-        partials.push((f * d.range(1.0015, 1.005), t * 0.85, a * 0.5));
+        let pair = [(f, t, a), (f * d.range(1.0015, 1.005), t * 0.85, a * 0.5)];
+        let at = d.range(0.0, CHATTER);
+        l.add_raw(&ring(hit, &pair, t * 1.2 + 0.02), at, 1.0);
     }
-    ring(hit, &partials, t60 * 1.2 + 0.02)
+    l.buf
 }
 
 /// A small bar struck: bone, a shaft, a stick. Dry and gone in tens of
