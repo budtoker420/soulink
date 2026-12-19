@@ -213,88 +213,92 @@ fn trunk(art: &mut Art) {
 fn head(art: &mut Art) {
     // Eyes burning like coals in the dark of the slit.
     let glow = Mat::new(layer::PLAIN, 4.0, 1.0, 0.14);
+    // The whole head a tenth bigger, so it holds its own between the
+    // pauldrons.
     art.part(part::HEAD, |a| {
-        let rings = [
-            (Vec3::new(0.0, 1.13, 0.0), 0.068, 0.072),
-            (Vec3::new(0.0, 1.16, -0.005), 0.084, 0.09),
-            (Vec3::new(0.0, 1.2, -0.01), 0.092, 0.1),
-            (Vec3::new(0.0, 1.245, -0.01), 0.09, 0.098),
-            (Vec3::new(0.0, 1.28, -0.005), 0.075, 0.082),
-            (Vec3::new(0.0, 1.302, 0.0), 0.045, 0.05),
-        ];
-        let round = (-PI, PI);
-        a.smooth(60.0, |a| {
-            a.wrapped(
-                L,
-                skin::HELM,
-                Vec3::new(0.0, 1.13, 0.0),
-                Vec3::new(0.0, 1.31, 0.0),
-                Vec3::NEG_Z,
-                TAU,
-                |a| {
-                    hull(a, &rings, round, 10, 0.9, &[], SKIN);
-                    lid(
-                        a,
-                        rings[5],
-                        round,
-                        10,
-                        0.9,
-                        Vec3::new(0.0, 1.312, 0.002),
-                        true,
-                        SKIN,
-                    );
-                },
-            )
-        });
-        a.mirrored(|a| {
-            front_poly(
-                a,
-                -0.112,
-                &[(0.012, 1.21), (0.04, 1.213), (0.039, 1.222), (0.013, 1.219)],
-                glow,
-            );
-        });
-        // The crown: a band set with stones, and eight points, the front
-        // one tallest.
-        let band = [
-            (Vec3::new(0.0, 1.248, -0.01), 0.1, 0.108),
-            (Vec3::new(0.0, 1.29, -0.008), 0.102, 0.11),
-        ];
-        a.smooth(60.0, |a| {
-            a.wrapped(
-                L,
-                skin::CROWN,
-                band[0].0,
-                band[1].0,
-                Vec3::NEG_Z,
-                TAU,
-                |a| hull(a, &band, round, 10, 1.0, &[], SKIN),
-            )
-        });
-        fill(a, L, skin::GOLD, Vec3::new(0.0, 1.31, -0.1), 0.1, |a| {
-            let (c, rx, rz) = band[1];
-            let at = |t: f32| c + Vec3::new(rx * t.sin(), 0.0, -rz * t.cos());
-            for k in 0..8 {
-                let t = TAU * k as f32 / 8.0;
-                let height = if k == 0 { 0.075 } else { 0.048 };
-                let out = Vec3::new(t.sin(), 0.0, -t.cos());
-                let tip = at(t) + out * 0.012 + Vec3::Y * height;
-                a.sheet(&[at(t + 0.2), at(t - 0.2), tip], SKIN, SKIN);
-            }
-        });
-        // Horns.
-        a.mirrored(|a| {
-            let path = [
-                (Vec3::new(0.065, 1.235, 0.0), 0.03, 0.03),
-                (Vec3::new(0.125, 1.262, 0.012), 0.027, 0.027),
-                (Vec3::new(0.185, 1.3, 0.012), 0.021, 0.021),
-                (Vec3::new(0.212, 1.355, -0.018), 0.013, 0.013),
-                (Vec3::new(0.205, 1.405, -0.06), 0.0, 0.0),
+        a.scaled(Vec3::new(0.0, 1.13, 0.0), 1.1, |a| {
+            let rings = [
+                (Vec3::new(0.0, 1.13, 0.0), 0.068, 0.072),
+                (Vec3::new(0.0, 1.16, -0.005), 0.084, 0.09),
+                (Vec3::new(0.0, 1.2, -0.01), 0.092, 0.1),
+                (Vec3::new(0.0, 1.245, -0.01), 0.09, 0.098),
+                (Vec3::new(0.0, 1.28, -0.005), 0.075, 0.082),
+                (Vec3::new(0.0, 1.302, 0.0), 0.045, 0.05),
             ];
-            a.smooth(70.0, |a| {
-                a.wrapped(L, skin::HORN, path[0].0, path[4].0, Vec3::NEG_Z, TAU, |a| {
-                    a.sweep(&path, 6, PI / 6.0, Vec3::Z, true, SKIN)
-                })
+            let round = (-PI, PI);
+            a.smooth(60.0, |a| {
+                a.wrapped(
+                    L,
+                    skin::HELM,
+                    Vec3::new(0.0, 1.13, 0.0),
+                    Vec3::new(0.0, 1.31, 0.0),
+                    Vec3::NEG_Z,
+                    TAU,
+                    |a| {
+                        hull(a, &rings, round, 10, 0.9, &[], SKIN);
+                        lid(
+                            a,
+                            rings[5],
+                            round,
+                            10,
+                            0.9,
+                            Vec3::new(0.0, 1.312, 0.002),
+                            true,
+                            SKIN,
+                        );
+                    },
+                )
+            });
+            a.mirrored(|a| {
+                front_poly(
+                    a,
+                    -0.112,
+                    &[(0.01, 1.207), (0.045, 1.21), (0.044, 1.226), (0.011, 1.222)],
+                    glow,
+                );
+            });
+            // The crown: a band set with stones, and eight points, the front
+            // one tallest.
+            let band = [
+                (Vec3::new(0.0, 1.248, -0.01), 0.1, 0.108),
+                (Vec3::new(0.0, 1.29, -0.008), 0.102, 0.11),
+            ];
+            a.smooth(60.0, |a| {
+                a.wrapped(
+                    L,
+                    skin::CROWN,
+                    band[0].0,
+                    band[1].0,
+                    Vec3::NEG_Z,
+                    TAU,
+                    |a| hull(a, &band, round, 10, 1.0, &[], SKIN),
+                )
+            });
+            fill(a, L, skin::GOLD, Vec3::new(0.0, 1.31, -0.1), 0.1, |a| {
+                let (c, rx, rz) = band[1];
+                let at = |t: f32| c + Vec3::new(rx * t.sin(), 0.0, -rz * t.cos());
+                for k in 0..8 {
+                    let t = TAU * k as f32 / 8.0;
+                    let height = if k == 0 { 0.075 } else { 0.048 };
+                    let out = Vec3::new(t.sin(), 0.0, -t.cos());
+                    let tip = at(t) + out * 0.012 + Vec3::Y * height;
+                    a.sheet(&[at(t + 0.2), at(t - 0.2), tip], SKIN, SKIN);
+                }
+            });
+            // Horns.
+            a.mirrored(|a| {
+                let path = [
+                    (Vec3::new(0.065, 1.235, 0.0), 0.03, 0.03),
+                    (Vec3::new(0.125, 1.262, 0.012), 0.027, 0.027),
+                    (Vec3::new(0.185, 1.3, 0.012), 0.021, 0.021),
+                    (Vec3::new(0.212, 1.355, -0.018), 0.013, 0.013),
+                    (Vec3::new(0.205, 1.405, -0.06), 0.0, 0.0),
+                ];
+                a.smooth(70.0, |a| {
+                    a.wrapped(L, skin::HORN, path[0].0, path[4].0, Vec3::NEG_Z, TAU, |a| {
+                        a.sweep(&path, 6, PI / 6.0, Vec3::Z, true, SKIN)
+                    })
+                });
             });
         });
     });
@@ -594,10 +598,10 @@ fn greatsword(art: &mut Art) {
 }
 
 /// Which way the sword runs from the fist, in the forearm's frame: a
-/// little behind the forearm's line, so that the lord stands with its
-/// point low and ahead, raises it straight up to strike, and brings it
-/// down level at the target.
-const SWORD: Vec3 = Vec3::new(-0.053, -0.943, 0.33);
+/// little behind the forearm's line and out to the right, so that the
+/// lord stands with its point low, ahead and out, raises it straight up
+/// clear of its helm to strike, and brings it down level at the target.
+const SWORD: Vec3 = Vec3::new(0.183, -0.906, 0.381);
 
 /// The lord's joints, as modelled: the standing pose with its arms in by
 /// its sides (standing, it holds them a little out), the sword low in the
@@ -663,6 +667,30 @@ mod tests {
         assert!(raised.y > 1.6, "{raised}");
         let struck = at("strike");
         assert!(struck.z < -0.75 && struck.y > 0.3, "{struck}");
+    }
+
+    #[test]
+    fn raised_to_strike_the_sword_clears_its_helm() {
+        let parts = build_parts(Model::Lord, false).unwrap();
+        let pose = anim::named(EnemyKind::Lord, "windup").unwrap();
+        let moved = anim::part_transforms(&LORD, &pose);
+        let helm = moved[part::HEAD].transform_point3(Vec3::new(0.0, 1.22, -0.01));
+        // The sword: everything of the forearm beyond the hand.
+        let [_, elbow, wrist] = LORD.arms[0];
+        let nearest = parts[part::forearm(part::RIGHT)]
+            .vertices
+            .iter()
+            .map(|v| Vec3::from(v.position))
+            .filter(|p| p.distance(elbow) > elbow.distance(wrist) + 0.09)
+            .map(|p| {
+                moved[part::forearm(part::RIGHT)]
+                    .transform_point3(p)
+                    .distance(helm)
+            })
+            .fold(f32::MAX, f32::min);
+        // The helm, scaled up, is about 0.11 from its middle to its side:
+        // the blade passes well clear of it.
+        assert!(nearest > 0.27, "{nearest}");
     }
 
     #[test]

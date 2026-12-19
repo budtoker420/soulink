@@ -71,7 +71,7 @@ pub fn lord_skin() -> Image {
         Patch::new(CUIRASS, false, cuirass),
         Patch::new(HELM, true, helm),
         Patch::new(CROWN, true, crown),
-        Patch::new(GOLD, false, |a| scale(metal(a, GILT, -1.0, 500), 0.72)),
+        Patch::new(GOLD, false, |a| scale(metal(a, GILT, -1.0, 500), 0.85)),
         Patch::new(HORN, true, horn),
         Patch::new(LAME, false, lame),
         Patch::new(STEEL, false, |a| blackened(a, 501)),
@@ -93,7 +93,7 @@ pub fn lord_skin() -> Image {
 
 const BLACK_STEEL: [f32; 3] = [0.2, 0.195, 0.2];
 const WORN_STEEL: [f32; 3] = [0.44, 0.43, 0.42];
-const GILT: [f32; 3] = [0.56, 0.43, 0.21];
+const GILT: [f32; 3] = [0.66, 0.51, 0.25];
 const RED: [f32; 3] = [0.41, 0.1, 0.08];
 const DEEP_RED: [f32; 3] = [0.3, 0.075, 0.062];
 const LINING_RED: [f32; 3] = [0.12, 0.05, 0.045];
@@ -107,6 +107,19 @@ fn blackened(a: &At, seed: u32) -> [f32; 3] {
     let pits = smoothstep(0.72, 0.86, grit(a, seed.wrapping_add(10)))
         * smoothstep(0.5, 0.7, fbm(a.nx, a.ny, 8, 2, seed.wrapping_add(11)));
     mix(col, [0.17, 0.11, 0.08], 0.6 * pits)
+}
+
+/// Bare steel worn bright through the black along a plate's edge, chipped
+/// here and there: `d` is how far in from the edge. It keeps the plate's
+/// shape readable in poor light.
+fn wear(col: [f32; 3], a: &At, d: f32, seed: u32) -> [f32; 3] {
+    let chip = 0.5 + 0.5 * smoothstep(0.3, 0.6, noise(a.nx, a.ny, 48, seed));
+    let m = band(d, 0.35, 0.3, 0.35) * chip;
+    mix(
+        col,
+        scale(WORN_STEEL, 0.9 + 0.3 * grit(a, seed.wrapping_add(1))),
+        0.9 * m,
+    )
 }
 
 /// A raised edge of plate catching the light, `d` units in from it.
@@ -206,9 +219,16 @@ fn cuirass(a: &At) -> [f32; 3] {
             * smoothstep(centre.1 - 1.0, centre.1 - 2.0, v);
         let sword = etched(front / 1.2) * band(v, centre.1 + 1.0, 6.0, 0.4);
         let mark = border.max(ring).max(horn).max(sword);
-        col = mix(col, gold, 0.85 * mark);
+        col = mix(col, gold, 0.9 * mark);
     }
-    col
+    if gap >= 2.0 {
+        col = wear(col, a, gap - 2.0, 517);
+    }
+    for lame in [row(1.14), row(1.1)] {
+        col = wear(col, a, lame + 0.15 - v, 518);
+    }
+    col = wear(col, a, front + 0.35 - 0.6, 519);
+    wear(col, a, v - row(0.74), 520)
 }
 
 /// The closed helm, front in the middle: a ridge over the crown, a heavy
@@ -231,7 +251,7 @@ fn helm(a: &At) -> [f32; 3] {
     k *= 1.0 - 0.3 * band(v, brow + 0.5, 0.2, 0.3) * (1.0 - smoothstep(6.0, 8.0, x));
     col = scale(col, k);
     // The slit: across the eyes, and down the middle of the face.
-    let eyes = band(v, row(1.216), 0.55, 0.2) * (1.0 - smoothstep(3.6, 3.9, x));
+    let eyes = band(v, row(1.216), 0.7, 0.2) * (1.0 - smoothstep(3.9, 4.2, x));
     let down = band(du, 0.0, 0.4, 0.15)
         * band(
             v,
@@ -240,7 +260,7 @@ fn helm(a: &At) -> [f32; 3] {
             0.2,
         );
     let slit = eyes.max(down);
-    let rim = (band(v, row(1.216), 1.1, 0.2) * (1.0 - smoothstep(4.2, 4.5, x))).max(
+    let rim = (band(v, row(1.216), 1.25, 0.2) * (1.0 - smoothstep(4.5, 4.8, x))).max(
         band(du, 0.0, 0.9, 0.15)
             * band(
                 v,
@@ -268,7 +288,14 @@ fn helm(a: &At) -> [f32; 3] {
                 * (0.3 * band(v, lame - 0.3, 0.2, 0.3) - 0.4 * band(v, lame + 0.2, 0.15, 0.2)),
         );
     }
-    scale(col, 1.0 - 0.45 * smoothstep(row(1.15), row(1.13), v))
+    col = scale(col, 1.0 - 0.45 * smoothstep(row(1.15), row(1.13), v));
+    col = wear(col, a, (v - (brow - 0.75)).abs() * 1.4 + 0.35 - 0.2, 523);
+    col = wear(col, a, du.abs() + 0.15, 524);
+    col = wear(col, a, row(1.135) - v, 525);
+    for lame in [row(1.185), row(1.16)] {
+        col = mix(col, wear(col, a, lame + 0.25 - v, 526), back);
+    }
+    col
 }
 
 /// The crown's band: tarnished gold, engraved at its edges, set with dull
@@ -321,6 +348,8 @@ fn lame(a: &At) -> [f32; 3] {
     let k = 0.6 + 0.4 * smoothstep(0.0, 2.5, v) + lit_edge(h - v) * 0.6;
     col = scale(col, k);
     col = mix(col, metal(a, GILT, 0.0, 551), etched(v - (h - 1.6)));
+    col = wear(col, a, h - v, 552);
+    col = wear(col, a, u.min(w - u), 553);
     for x in [1.8, w / 2.0, w - 1.8] {
         col = rivet(col, GILT, u - x, v - h * 0.45, 0.55);
     }
@@ -342,6 +371,7 @@ fn fauld(a: &At) -> [f32; 3] {
         metal(a, GILT, 0.0, 561),
         0.8 * etched(lv - (half - 1.0)),
     );
+    col = wear(col, a, half - lv, 562);
     rivet(col, GILT, nearest(u, 2.0, 4.0, 8), lv - 1.2, 0.5)
 }
 
@@ -364,6 +394,11 @@ fn pauldron(a: &At) -> [f32; 3] {
         gold,
         0.6 * etched((spiral - 0.5) * 6.0) * band(v, h * 0.45, h * 0.3, 1.0),
     );
+    col = wear(col, a, h - v, 572);
+    // The flutes' crests worn bright towards the rim.
+    let crest = (a.s() * 8.0 + 0.5).rem_euclid(1.0) - 0.5;
+    let up = 2.0 * smoothstep(h * 0.75, h * 0.3, v);
+    col = wear(col, a, crest.abs() * a.w / 8.0 + 0.35 + up, 573);
     let du = (u + 1.5).rem_euclid(3.0) - 1.5;
     rivet(col, GILT, du, v - (h - 3.6), 0.55)
 }
@@ -470,6 +505,8 @@ fn arm(a: &At) -> [f32; 3] {
             0.8 * etched(outer - 4.8).max(etched(v - h * 0.12)),
         );
         p = rivet(p, GILT, outer - 3.8, nearest(v, h * 0.2, 3.5, 4), 0.45);
+        p = wear(p, a, 5.5 - outer, 602);
+        p = wear(p, a, h * 0.85 - v, 603);
         col = mix(col, p, plate * span);
     }
     scale(col, 1.0 - 0.4 * band(outer, 5.9, 0.2, 0.4) * span)
@@ -496,7 +533,9 @@ fn forearm(a: &At) -> [f32; 3] {
         nearest(v, 3.5, 3.0, 3),
         0.45,
     );
-    col
+    col = wear(col, a, v - 2.3, 612);
+    col = wear(col, a, h - 2.1 - v, 613);
+    wear(col, a, outer + 0.35, 614)
 }
 
 /// A gauntlet: lames across the back of the hand, plates on the fingers.
@@ -508,6 +547,7 @@ fn hand(a: &At) -> [f32; 3] {
     k *= 0.9 + 0.2 * (1.0 - a.t());
     let mut out = scale(col, k);
     out = mix(out, metal(a, GILT, 0.0, 621), 0.7 * etched(v - 1.0));
+    out = wear(out, a, (1.0 - lv) * 1.6, 622);
     scale(out, 1.0 - 0.3 * smoothstep(h - 2.0, h, v))
 }
 
