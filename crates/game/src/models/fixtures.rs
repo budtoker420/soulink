@@ -29,7 +29,7 @@ fn mapped(art: &mut Art, rect: Rect, map: impl Fn(Vec3) -> (f32, f32), f: impl F
 }
 
 /// A board or beam from `min` to `max`, its grain along the longest side.
-fn timber(art: &mut Art, min: Vec3, max: Vec3, m: Mat) {
+pub(super) fn timber(art: &mut Art, min: Vec3, max: Vec3, m: Mat) {
     let size = max - min;
     let grain = if size.x >= size.y && size.x >= size.z {
         Vec3::X

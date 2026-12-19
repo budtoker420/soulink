@@ -34,6 +34,7 @@ mod lord;
 mod portal;
 mod props;
 mod skeleton;
+mod square;
 #[cfg(test)]
 mod tests;
 mod townsfolk;
@@ -44,10 +45,11 @@ pub use self::portal::PORTAL_CENTRE;
 #[cfg(test)]
 pub use self::portal::VEIL_RADIUS;
 pub use self::props::{CHEST_HINGE, SCONCE_FLAME_BASE};
+pub use self::square::LANTERN_FLAME;
 pub use self::townsfolk::{TOWNSFOLK, build_townsfolk, townsfolk};
 use self::{
     brute::*, clutter::*, fixtures::*, furniture::*, ghoul::*, kit::*, loot::*, lord::*, portal::*,
-    props::*, skeleton::*, townsfolk::*, weapons::*,
+    props::*, skeleton::*, square::*, townsfolk::*, weapons::*,
 };
 
 /// Everything that has a model.
@@ -184,10 +186,25 @@ pub enum Model {
     /// The bed of coals in a brazier's bowl, drawn glowing, in the
     /// brazier's own model space.
     Embers,
+    /// The town's well: a round stone kerb, a windlass and bucket between
+    /// two posts, under a little shingled roof.
+    Well,
+    /// A lantern hung from a bracket on a post, without its light.
+    LanternPost,
+    /// A lantern's panes of horn, drawn glowing, in the post's own model
+    /// space; its light is at [`LANTERN_FLAME`].
+    LanternGlass,
+    /// A two-wheeled handcart tipped forward on its shafts, its length
+    /// along Z, the shafts to the front.
+    Cart,
+    /// A merchant's heap of casks, crates and sacks.
+    Stack,
+    /// A plank bench on trestles, its length across X.
+    Bench,
 }
 
 impl Model {
-    pub const ALL: [Model; 55] = [
+    pub const ALL: [Model; 61] = [
         Model::Skeleton,
         Model::Ghoul,
         Model::Brute,
@@ -243,6 +260,12 @@ impl Model {
         Model::Dummy,
         Model::Brazier,
         Model::Embers,
+        Model::Well,
+        Model::LanternPost,
+        Model::LanternGlass,
+        Model::Cart,
+        Model::Stack,
+        Model::Bench,
     ];
 
     /// Things that lie on the floor as loot, each built resting on y = 0
@@ -321,6 +344,12 @@ impl Model {
             Model::Dummy => "dummy",
             Model::Brazier => "brazier",
             Model::Embers => "embers",
+            Model::Well => "well",
+            Model::LanternPost => "lantern-post",
+            Model::LanternGlass => "lantern-glass",
+            Model::Cart => "cart",
+            Model::Stack => "stack",
+            Model::Bench => "bench",
         }
     }
 
@@ -357,6 +386,12 @@ impl Model {
                 | Model::Dummy
                 | Model::Brazier
                 | Model::Embers
+                | Model::Well
+                | Model::LanternPost
+                | Model::LanternGlass
+                | Model::Cart
+                | Model::Stack
+                | Model::Bench
         )
     }
 
@@ -537,6 +572,12 @@ pub fn build(model: Model) -> MeshData {
         Model::Dummy => dummy(&mut art),
         Model::Brazier => brazier(&mut art),
         Model::Embers => embers(&mut art),
+        Model::Well => well(&mut art),
+        Model::LanternPost => lantern_post(&mut art),
+        Model::LanternGlass => lantern_glass(&mut art),
+        Model::Cart => cart(&mut art),
+        Model::Stack => stack(&mut art),
+        Model::Bench => bench(&mut art),
     }
     art.mesh
 }

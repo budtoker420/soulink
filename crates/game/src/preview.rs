@@ -26,6 +26,7 @@ fn glowing(model: Model) -> bool {
             | Model::FocusEyes
             | Model::PortalVeil
             | Model::Embers
+            | Model::LanternGlass
     )
 }
 

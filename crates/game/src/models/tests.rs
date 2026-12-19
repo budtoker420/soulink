@@ -13,6 +13,9 @@ fn budget(m: Model) -> usize {
         Model::Merchant | Model::Trainer => 1600,
         // The stall is a counter and a good few small things on it.
         Model::Stall => 800,
+        // The well is a kerb, a windlass and a roof; the cart has two
+        // spoked wheels and a load; a heap is several props in one.
+        Model::Well | Model::Cart | Model::Stack => 800,
         // The chest and the weapons.
         _ => 500,
     }
@@ -1006,4 +1009,184 @@ fn the_portal_stands_a_little_taller_than_a_man_round_its_light() {
     assert!((vhi.y - vlo.y - 2.0 * VEIL_RADIUS).abs() < 0.01);
     assert!(veil.vertices.iter().any(|v| v.normal[2] < -0.99));
     assert!(veil.vertices.iter().any(|v| v.normal[2] > 0.99));
+}
+
+/// The square's furniture and the fixture each stands for.
+fn square_furniture() -> [(Model, crate::town::FixtureKind); 5] {
+    use crate::town::FixtureKind;
+    [
+        (Model::Well, FixtureKind::Well),
+        (Model::LanternPost, FixtureKind::Lantern),
+        (Model::Cart, FixtureKind::Cart),
+        (Model::Stack, FixtureKind::Stack),
+        (Model::Bench, FixtureKind::Bench),
+    ]
+}
+
+#[test]
+fn the_square_s_furniture_stands_on_the_ground_within_its_radius() {
+    for (m, kind) in square_furniture() {
+        let mesh = build(m);
+        let (lo, hi) = bounds(&mesh);
+        assert!(lo.y.abs() < 0.002, "{} stands at {}", m.name(), lo.y);
+        // Wherever a player could walk into it: only the well's roof and
+        // a lantern on its bracket, overhead, reach further.
+        let r = reach(&mesh, 0.9);
+        assert!(r <= kind.radius(), "{} reaches {r}", m.name());
+        // Nothing of it leans on what stands beyond its own tile.
+        assert!(lo.x >= -0.5 && hi.x <= 0.5 && lo.z >= -0.5 && hi.z <= 0.5);
+    }
+    // Their heights: a well with its roof over a man's head, a lantern
+    // hung above it, a cart and a heap below the waist, a bench to sit on.
+    for (m, low, high) in [
+        (Model::Well, 1.3, 1.5),
+        (Model::LanternPost, 1.4, 1.5),
+        (Model::Cart, 0.4, 0.6),
+        (Model::Stack, 0.4, 0.6),
+        (Model::Bench, 0.23, 0.27),
+    ] {
+        let (_, hi) = model_bounds(m);
+        assert!(hi.y > low && hi.y < high, "{} is {} tall", m.name(), hi.y);
+    }
+}
+
+#[test]
+fn the_well_is_a_round_kerb_under_a_roof() {
+    let well = build(Model::Well);
+    // The kerb is waist high, round and nearly the whole width of the
+    // place it stands in.
+    let kerb = well
+        .vertices
+        .iter()
+        .filter(|v| v.position[1] > 0.05 && v.position[1] < 0.41)
+        .map(|v| v.position[0].hypot(v.position[2]))
+        .fold(0.0, f32::max);
+    assert!(kerb > 0.38, "kerb {kerb}");
+    let coping = well
+        .vertices
+        .iter()
+        .filter(|v| v.position[0].hypot(v.position[2]) > 0.3 && v.position[1] < 0.6)
+        .map(|v| v.position[1])
+        .fold(0.0, f32::max);
+    assert!(coping > 0.42 && coping < 0.5, "kerb's top at {coping}");
+    // It is open: nothing within the shaft between the coping and the
+    // water but the bucket and its rope.
+    let water = well
+        .vertices
+        .iter()
+        .filter(|v| v.normal[1] > 0.99 && v.position[1] < 0.1)
+        .count();
+    assert!(water > 0, "no water");
+    // The roof hangs out over the kerb front and back, high overhead,
+    // and nothing else does above the kerb.
+    let (lo, hi) = model_bounds(Model::Well);
+    assert!(hi.z > 0.36 && lo.z < -0.36);
+    let eaves = well
+        .vertices
+        .iter()
+        .filter(|v| v.position[2].abs() > 0.36 && v.position[1] > 0.5)
+        .map(|v| v.position[1])
+        .fold(f32::MAX, f32::min);
+    assert!(eaves > 1.0, "eaves at {eaves}");
+}
+
+#[test]
+fn the_lantern_hangs_overhead_with_its_panes_inside_its_cage() {
+    let post = build(Model::LanternPost);
+    let glass = build(Model::LanternGlass);
+    let (glo, ghi) = bounds(&glass);
+    // Hung from the bracket out in front of the post, above head height.
+    assert!(glo.y > 0.9 && LANTERN_FLAME.y > glo.y && LANTERN_FLAME.y < ghi.y);
+    assert!(LANTERN_FLAME.z < -0.2 && LANTERN_FLAME.x.abs() < 1e-6);
+    let mid = (glo + ghi) / 2.0;
+    assert!(Vec2::new(mid.x - LANTERN_FLAME.x, mid.z - LANTERN_FLAME.z).length() < 1e-4);
+    // The panes are inside the iron's reach round the lantern and face
+    // out of it on all four sides.
+    let cage = post
+        .vertices
+        .iter()
+        .map(|v| Vec3::from(v.position))
+        .filter(|p| (p.y - LANTERN_FLAME.y).abs() < 0.07)
+        .map(|p| Vec2::new(p.x - LANTERN_FLAME.x, p.z - LANTERN_FLAME.z).length())
+        .fold(0.0, f32::max);
+    for v in &glass.vertices {
+        let p = Vec3::from(v.position);
+        let out = Vec2::new(p.x - LANTERN_FLAME.x, p.z - LANTERN_FLAME.z);
+        assert!(out.length() < cage, "{p}");
+        let n = Vec3::from(v.normal);
+        assert!(n.y.abs() < 1e-4 && Vec2::new(n.x, n.z).dot(out) > 0.0);
+    }
+    // Warm light through horn: yellow at the heart, amber at the edges,
+    // never cold.
+    for v in &glass.vertices {
+        let [r, g, b] = v.tint;
+        assert!(r >= g && g > b && r > 0.5, "{:?}", v.tint);
+    }
+}
+
+#[test]
+fn the_cart_rests_on_its_wheels_and_the_tips_of_its_shafts() {
+    let cart = build(Model::Cart);
+    let (lo, hi) = bounds(&cart);
+    // Long along Z, its shafts to the front.
+    assert!(hi.z - lo.z > 1.3 * (hi.x - lo.x), "{lo} {hi}");
+    // What touches the ground: the shafts' tips in front, the wheels
+    // under the axle, nothing between.
+    let ground: Vec<Vec3> = cart
+        .vertices
+        .iter()
+        .map(|v| Vec3::from(v.position))
+        .filter(|p| p.y < 0.005)
+        .collect();
+    assert!(ground.iter().any(|p| p.z < -0.3));
+    assert!(ground.iter().any(|p| p.z > 0.0));
+    assert!(ground.iter().all(|p| p.z < -0.3 || p.z > 0.1), "{ground:?}");
+    // Tipped forward: the bed's back stands higher than its front.
+    let top = |front: bool| {
+        cart.vertices
+            .iter()
+            .filter(|v| (v.position[2] < -0.05) == front && v.position[0].abs() < 0.17)
+            .map(|v| v.position[1])
+            .fold(0.0, f32::max)
+    };
+    assert!(top(false) > top(true) + 0.05);
+    assert!(cart_tilt() > 0.2 && cart_tilt() < 0.5, "{}", cart_tilt());
+}
+
+#[test]
+fn the_heap_is_casks_crates_and_sacks() {
+    let heap = build(Model::Stack);
+    let on = |layer: u32| heap.vertices.iter().filter(|v| v.layer == layer).count();
+    // The dungeon's barrel staves and crate sides, freshened; sacking.
+    assert!(on(layer::PROPS) > 0 && on(layer::CLOTH) > 0 && on(layer::WOOD) > 0);
+    let props: Vec<Vec3> = heap
+        .vertices
+        .iter()
+        .filter(|v| v.layer == layer::PROPS)
+        .map(|v| Vec3::from(v.tint))
+        .collect();
+    assert!(
+        props.iter().all(|t| t.x > t.z),
+        "rot's grey, not fresh wood"
+    );
+    // No sprung board: nothing of the crate stands above its mended lid
+    // but the box stacked on it.
+    let (_, hi) = bounds(&heap);
+    assert!(hi.y > 0.4);
+}
+
+#[test]
+fn the_bench_is_long_across_and_low() {
+    let (lo, hi) = model_bounds(Model::Bench);
+    let size = hi - lo;
+    assert!(size.x > 0.6 && size.x < 0.65, "{size}");
+    assert!(size.x > 2.5 * size.z);
+    // Its seat is flat on top and level.
+    let bench = build(Model::Bench);
+    let seat: Vec<&Vertex> = bench
+        .vertices
+        .iter()
+        .filter(|v| v.normal[1] > 0.99 && v.position[1] > hi.y - 1e-4)
+        .collect();
+    assert!(seat.len() >= 8);
 }

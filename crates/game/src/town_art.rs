@@ -3,7 +3,9 @@
 //!
 //! The townsfolk breathe, shift their weight and turn their heads to a
 //! player who comes near. The braziers burn like the wall torches, bigger
-//! and a little stronger: they are what light the Town. A portal rises out
+//! and a little stronger: they light the Town by its gate. The lanterns on
+//! their posts are the square's own light: steadier, a little weaker and
+//! yellower than a torch, a pool round each. A portal rises out
 //! of the floor, tears open as a slit of light that widens to a disc,
 //! flares, and settles to a slow pulse, throwing its own cold light about.
 
@@ -16,7 +18,7 @@ use engine::{
 
 use crate::{
     actors::{ModelSet, standing},
-    models::{self, BRAZIER_FIRE, Model, PORTAL_CENTRE},
+    models::{self, BRAZIER_FIRE, LANTERN_FLAME, Model, PORTAL_CENTRE},
     player::EYE_HEIGHT,
     town::{Fixture, FixtureKind, Npc, Portal, Role},
 };
@@ -170,8 +172,51 @@ pub fn brazier_light(fixture: &Fixture, time: f32, brightness: f32) -> (Vec3, Ve
     )
 }
 
-/// Draws a fixture, with its light if it gives one (a brazier's fire).
-/// `brightness` (0 to 1) scales that light, for fades.
+/// A lantern's light: a candle behind horn, a little weaker and yellower
+/// than a wall torch and reaching a little less far, a pool about three
+/// tiles across. Linear RGB, how strong, and where it fades to nothing.
+pub const LANTERN_LIGHT: Vec3 = Vec3::new(1.0, 0.72, 0.4);
+pub const LANTERN_INTENSITY: f32 = 1.9;
+pub const LANTERN_RADIUS: f32 = 5.0;
+/// How bright its panes glow (their colours are their model's).
+const LANTERN_GLOW: Vec3 = Vec3::new(1.3, 1.15, 1.05);
+
+/// How bright a lantern burns at `time`, around 1: a flame shut in from
+/// the wind, so it hardly flickers, far less than an open fire.
+pub fn lantern_flicker(pos: Vec2, time: f32) -> f32 {
+    let p = phase_at(pos);
+    1.0 + 0.025 * (time * 3.7 + p).sin() + 0.012 * (time * 8.9 + p * 1.9).sin()
+}
+
+/// A lantern's light this frame: where it is (in the lantern, out on its
+/// bracket), its colour times strength, and its radius, as
+/// [`Scene::light`] takes them.
+pub fn lantern_light(fixture: &Fixture, time: f32, brightness: f32) -> (Vec3, Vec3, f32) {
+    let f = lantern_flicker(fixture.pos, time);
+    (
+        standing(fixture.pos, fixture.yaw).transform_point3(LANTERN_FLAME),
+        LANTERN_LIGHT * LANTERN_INTENSITY * f * brightness.clamp(0.0, 1.0),
+        LANTERN_RADIUS,
+    )
+}
+
+/// The model a fixture is drawn with (a brazier's and a lantern's fire
+/// and light are drawn besides).
+pub fn fixture_model(kind: FixtureKind) -> Model {
+    match kind {
+        FixtureKind::Stall => Model::Stall,
+        FixtureKind::Dummy => Model::Dummy,
+        FixtureKind::Brazier => Model::Brazier,
+        FixtureKind::Well => Model::Well,
+        FixtureKind::Lantern => Model::LanternPost,
+        FixtureKind::Cart => Model::Cart,
+        FixtureKind::Stack => Model::Stack,
+        FixtureKind::Bench => Model::Bench,
+    }
+}
+
+/// Draws a fixture, with its light if it gives one (a brazier's fire, a
+/// lantern). `brightness` (0 to 1) scales that light, for fades.
 pub fn draw_fixture(
     scene: &mut Scene,
     models: &ModelSet,
@@ -181,8 +226,12 @@ pub fn draw_fixture(
 ) {
     let at = standing(fixture.pos, fixture.yaw);
     match fixture.kind {
-        FixtureKind::Stall => scene.draw(models.id(Model::Stall), at, Vec3::ONE),
-        FixtureKind::Dummy => scene.draw(models.id(Model::Dummy), at, Vec3::ONE),
+        FixtureKind::Stall
+        | FixtureKind::Dummy
+        | FixtureKind::Well
+        | FixtureKind::Cart
+        | FixtureKind::Stack
+        | FixtureKind::Bench => scene.draw(models.id(fixture_model(fixture.kind)), at, Vec3::ONE),
         FixtureKind::Brazier => {
             let brightness = brightness.clamp(0.0, 1.0);
             scene.draw(models.id(Model::Brazier), at, Vec3::ONE);
@@ -211,12 +260,18 @@ pub fn draw_fixture(
             let (position, colour, radius) = brazier_light(fixture, time, brightness);
             scene.light(position, colour, radius);
         }
-        // Seam: the square's own furniture, not yet modelled.
-        FixtureKind::Well
-        | FixtureKind::Lantern
-        | FixtureKind::Cart
-        | FixtureKind::Stack
-        | FixtureKind::Bench => {}
+        FixtureKind::Lantern => {
+            let brightness = brightness.clamp(0.0, 1.0);
+            scene.draw(models.id(Model::LanternPost), at, Vec3::ONE);
+            let f = lantern_flicker(fixture.pos, time);
+            scene.draw_glow(
+                models.id(Model::LanternGlass),
+                at,
+                LANTERN_GLOW * (0.9 + 0.1 * f) * brightness,
+            );
+            let (position, colour, radius) = lantern_light(fixture, time, brightness);
+            scene.light(position, colour, radius);
+        }
     }
 }
 
@@ -487,6 +542,85 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_lantern_glows_steadily_and_lights_a_pool_round_it() {
+        let mut scene = Scene::new();
+        let f = fixture(FixtureKind::Lantern);
+        draw_fixture(&mut scene, &ModelSet::empty(), &f, 2.0, 1.0);
+        // The post lit, its panes glowing, and one light.
+        let drawn = scene.instances();
+        assert_eq!(drawn.len(), 2);
+        assert!(!drawn[0].glow && drawn[1].glow);
+        assert!(
+            drawn
+                .iter()
+                .all(|i| i.transform.abs_diff_eq(standing(f.pos, f.yaw), 1e-6))
+        );
+        assert_eq!(scene.light_count(), 1);
+        // It shines from inside the lantern, out on its bracket over head
+        // height, not from the post.
+        let light = scene.lights()[0];
+        let at = standing(f.pos, f.yaw).transform_point3(LANTERN_FLAME);
+        assert!(light.position.distance(at) < 1e-5);
+        assert!(light.position.y > EYE_HEIGHT + 0.3);
+        assert!(Vec2::new(light.position.x, light.position.z).distance(f.pos) > 0.2);
+        // Warm, in the torch's family: a little weaker, a little yellower,
+        // reaching a little less far, but still a pool tiles across.
+        let torch = TORCH_LIGHT * TORCH_INTENSITY;
+        let mine = LANTERN_LIGHT * LANTERN_INTENSITY;
+        assert!(light.color.x > light.color.y && light.color.y > light.color.z);
+        assert!(mine.length() < torch.length() && mine.length() > 0.6 * torch.length());
+        assert!(LANTERN_LIGHT.y / LANTERN_LIGHT.x > TORCH_LIGHT.y / TORCH_LIGHT.x);
+        assert!(hue(LANTERN_LIGHT) > hue(TORCH_LIGHT) && hue(LANTERN_LIGHT) < 45.0);
+        assert!(light.radius < TORCH_RADIUS && light.radius >= 4.0);
+        // It hardly flickers, far less than an open fire, and its colour
+        // never shifts: only its strength.
+        let range = |k: &dyn Fn(f32) -> f32| {
+            (0..400)
+                .map(|i| k(i as f32 * 0.037))
+                .fold((f32::MAX, f32::MIN), |(lo, hi), x| (lo.min(x), hi.max(x)))
+        };
+        let (lo, hi) = range(&|t| lantern_flicker(f.pos, t));
+        assert!(lo > 0.95 && hi < 1.05 && hi > lo, "{lo}..{hi}");
+        let (blo, bhi) = range(&|t| brazier_flicker(f.pos, t));
+        assert!(hi - lo < 0.5 * (bhi - blo));
+        let hue_at = |t: f32| lantern_light(&f, t, 1.0).1.normalize();
+        for i in 0..50 {
+            assert!(hue_at(i as f32 * 0.21).abs_diff_eq(hue_at(0.0), 1e-5));
+        }
+        // A fade puts it out, panes and all.
+        let mut dark = Scene::new();
+        draw_fixture(&mut dark, &ModelSet::empty(), &f, 2.0, 0.0);
+        assert_eq!(dark.light_count(), 0);
+        assert_eq!(lantern_light(&f, 1.0, 0.0).1, Vec3::ZERO);
+    }
+
+    #[test]
+    fn the_square_s_furniture_is_one_thing_each_and_unlit() {
+        for kind in [
+            FixtureKind::Well,
+            FixtureKind::Cart,
+            FixtureKind::Stack,
+            FixtureKind::Bench,
+        ] {
+            let mut scene = Scene::new();
+            let f = fixture(kind);
+            draw_fixture(&mut scene, &ModelSet::empty(), &f, 2.0, 1.0);
+            assert_eq!(scene.len(), 1, "{kind:?}");
+            assert_eq!(scene.light_count(), 0);
+            assert!(!scene.instances()[0].glow);
+            assert!(
+                scene.instances()[0]
+                    .transform
+                    .abs_diff_eq(standing(f.pos, f.yaw), 1e-6)
+            );
+        }
+        // Every kind of fixture has a model of its own.
+        let models: std::collections::HashSet<Model> =
+            FixtureKind::ALL.into_iter().map(fixture_model).collect();
+        assert_eq!(models.len(), FixtureKind::ALL.len());
+    }
+
     fn portal(age: f32) -> Portal {
         Portal {
             pos: Vec2::new(8.5, 2.5),
@@ -603,6 +737,7 @@ mod tests {
         let mut others = vec![
             ("torch", TORCH_LIGHT),
             ("brazier", BRAZIER_LIGHT),
+            ("lantern", LANTERN_LIGHT),
             ("bolt", Vec3::new(0.6, 1.2, 3.0)),
         ];
         for r in [
