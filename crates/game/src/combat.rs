@@ -1042,6 +1042,12 @@ pub struct Fighter {
     pub guard_ease: f32,
     /// How far a dodge carried the player in the last tick.
     pub dashed: Vec2,
+    /// Stamina comes back this many times as fast as [`STAMINA_REGEN`]
+    /// (trained perks; 1 without).
+    pub stamina_regen: f32,
+    /// Mana comes back this many times as fast as [`MANA_REGEN`] (trained
+    /// perks; 1 without).
+    pub mana_regen: f32,
 }
 
 impl Default for Fighter {
@@ -1069,6 +1075,8 @@ impl Default for Fighter {
             recoil: None,
             guard_ease: 0.0,
             dashed: Vec2::ZERO,
+            stamina_regen: 1.0,
+            mana_regen: 1.0,
         }
     }
 }
@@ -1246,7 +1254,7 @@ impl Fighter {
             let rate = match self.stance {
                 Stance::Guarding { .. } => STAMINA_REGEN * 0.5,
                 _ => STAMINA_REGEN,
-            };
+            } * self.stamina_regen;
             self.stamina = (self.stamina + rate * dt).min(self.max_stamina);
         }
     }
@@ -2017,7 +2025,8 @@ impl Combat {
             return;
         }
 
-        self.fighter.mana = (self.fighter.mana + MANA_REGEN * dt).min(self.fighter.max_mana);
+        let regen = MANA_REGEN * self.fighter.mana_regen;
+        self.fighter.mana = (self.fighter.mana + regen * dt).min(self.fighter.max_mana);
         self.fighter.tick_stamina(controls.sprint, dt);
         self.fighter
             .tick_stance(grid, player_pos, player_forward, controls, dt, events);

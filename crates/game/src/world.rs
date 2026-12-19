@@ -354,13 +354,19 @@ impl World {
                 ..
             })
         );
+        // Trained perks (spec 4.6) add to some of the same numbers.
+        let boons = crate::training::boons(&self.character);
         let fighter = &mut self.combat.fighter;
         fighter.max_health = self.character.max_health().max(1) as f32;
         fighter.health = fighter.health.min(fighter.max_health);
         fighter.max_mana = self.character.max_mana() as f32;
         fighter.mana = fighter.mana.min(fighter.max_mana);
+        fighter.max_stamina = combat::MAX_STAMINA + boons.max_stamina;
+        fighter.stamina = fighter.stamina.min(fighter.max_stamina);
+        fighter.stamina_regen = boons.stamina_regen;
+        fighter.mana_regen = boons.mana_regen;
         fighter.weapon = crate::derived::weapon(&self.character);
-        fighter.block_share = combat::block_share(held.is_none(), shield);
+        fighter.block_share = combat::block_share(held.is_none(), shield) * boons.guard;
     }
 
     /// One tick of the inventory screen. The dungeon is paused meanwhile.
@@ -561,7 +567,7 @@ impl World {
             ..intent
         };
         // Agility quickens (or slows) whatever pace the fight allows.
-        let agility = crate::derived::Derived::of(&self.character.attributes()).movement;
+        let agility = crate::derived::movement(&self.character);
         self.player
             .step_scaled(&self.floor, intent, fighter.move_scale() * agility, dt);
         let controls = read_controls(input, self.player.wish(intent), sprint);

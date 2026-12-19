@@ -904,8 +904,10 @@ impl Character {
     /// Adds `amount` experience, going up a level each time the bar fills
     /// (what is left over carries into the next) and earning
     /// [`POINTS_PER_LEVEL`] attribute points for each. Returns how many
-    /// levels were gained. Levelling changes nothing else: the points do
-    /// that, once spent.
+    /// levels were gained. A new level also brings the perks list in line
+    /// ([`crate::training::refresh`]): what it makes trainable shows there,
+    /// to be paid for in [Town]. Levelling changes nothing else: the points
+    /// do that, once spent.
     pub fn gain_xp(&mut self, amount: u64) -> u32 {
         self.xp = self.xp.saturating_add(amount);
         let mut gained = 0;
@@ -918,6 +920,9 @@ impl Character {
         if self.level >= MAX_LEVEL {
             // Nothing left to fill: the bar stays just short of full.
             self.xp = self.xp.min(self.xp_for_next_level().saturating_sub(1));
+        }
+        if gained > 0 {
+            crate::training::refresh(self);
         }
         gained
     }
@@ -934,14 +939,20 @@ impl Character {
         true
     }
 
-    /// Placeholder: 50 + 10 per Vitality (total, gear included).
+    /// Placeholder: 50 + 10 per Vitality (total, gear included), then any
+    /// trained perk's share more, rounded.
     pub fn max_health(&self) -> u32 {
-        50 + 10 * self.attributes().get(Attribute::Vitality).max(0) as u32
+        let base = 50 + 10 * self.attributes().get(Attribute::Vitality).max(0) as u32;
+        let share = crate::training::boons(self).max_health;
+        (base as f32 * share).round() as u32
     }
 
-    /// Placeholder: 10 + 5 per Intelligence (total, gear included).
+    /// Placeholder: 10 + 5 per Intelligence (total, gear included), then
+    /// any trained perk's share more, rounded.
     pub fn max_mana(&self) -> u32 {
-        10 + 5 * self.attributes().get(Attribute::Intelligence).max(0) as u32
+        let base = 10 + 5 * self.attributes().get(Attribute::Intelligence).max(0) as u32;
+        let share = crate::training::boons(self).max_mana;
+        (base as f32 * share).round() as u32
     }
 }
 
@@ -1075,49 +1086,12 @@ pub fn sample_character(class: Class, seed: u64) -> Character {
         *cell = Some(item);
     }
 
-    // Perks.
-    let names: [&str; 6] = match class {
-        Class::Barbarian => [
-            "Cleave",
-            "Thick Skin",
-            "War Cry",
-            "Bloodlust",
-            "Unstoppable",
-            "Earthshaker",
-        ],
-        Class::Ranger => [
-            "Steady Aim",
-            "Fleet Foot",
-            "Volley",
-            "Shadowstep",
-            "Piercing Shot",
-            "Hawk Eye",
-        ],
-        Class::Mage => [
-            "Arcane Bolt",
-            "Mana Well",
-            "Frost Nova",
-            "Blink",
-            "Chain Lightning",
-            "Soul Siphon",
-        ],
-    };
-    let states = [
-        PerkState::Trained,
-        PerkState::Trained,
-        PerkState::Trainable,
-        PerkState::Locked(c.level + 2),
-        PerkState::Locked(c.level + 5),
-        PerkState::Locked(c.level + 8),
-    ];
-    c.perks = names
-        .iter()
-        .zip(states)
-        .map(|(name, state)| Perk {
-            name: name.to_string(),
-            state,
-        })
-        .collect();
+    // Perks: the class's own, the first two trained, the next trainable at
+    // this level and the last still locked.
+    crate::training::refresh(&mut c);
+    for perk in c.perks.iter_mut().take(2) {
+        perk.state = PerkState::Trained;
+    }
 
     let need = c.xp_for_next_level();
     c.xp = need * u64::from(f.rng.int(15, 85)) / 100;
@@ -2312,8 +2286,16 @@ mod tests {
                     }
                 }
 
-                // Perks: 2 trained, 1 trainable, the rest locked above the
-                // current level, rising.
+                // Perks: the class's own, 2 trained, 1 trainable, the rest
+                // locked above the current level, rising.
+                let names: Vec<&str> = crate::training::catalogue(class)
+                    .iter()
+                    .map(|def| def.name)
+                    .collect();
+                assert_eq!(
+                    c.perks.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),
+                    names
+                );
                 let count = |want: fn(&PerkState) -> bool| {
                     c.perks.iter().filter(|p| want(&p.state)).count()
                 };
@@ -2327,7 +2309,7 @@ mod tests {
                         _ => None,
                     })
                     .collect();
-                assert!(locked.len() >= 2);
+                assert!(!locked.is_empty());
                 assert!(locked.windows(2).all(|w| w[0] < w[1]));
                 assert!(locked.iter().all(|&l| l > c.level));
 

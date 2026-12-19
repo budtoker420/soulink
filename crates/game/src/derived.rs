@@ -12,6 +12,10 @@
 //! multiplier is exactly 1 at [`NEUTRAL`], moves a fixed step per point
 //! either way, and is clamped, so cursed gear or huge totals can never make
 //! damage or timings zero, negative or absurd.
+//!
+//! Trained perks ([`crate::training::Boons`]) work on top of what the
+//! attributes give: [`weapon`], [`movement`] and [`damage_range`] count
+//! both.
 
 use crate::{
     combat::{Attack, FISTS, Weapon},
@@ -144,18 +148,27 @@ pub fn base_weapon(character: &Character) -> Weapon {
 }
 
 /// The weapon `character` fights with: [`base_weapon`] as their total
-/// attributes wield it.
+/// attributes wield it, then as their trained perks do
+/// ([`crate::training::Boons::weapon`]).
 pub fn weapon(character: &Character) -> Weapon {
-    Derived::of(&character.attributes()).weapon(base_weapon(character))
+    let wielded = Derived::of(&character.attributes()).weapon(base_weapon(character));
+    crate::training::boons(character).weapon(wielded)
+}
+
+/// How fast `character` walks and runs, as a multiplier: Agility's, then
+/// their trained perks'.
+pub fn movement(character: &Character) -> f32 {
+    Derived::of(&character.attributes()).movement * crate::training::boons(character).movement
 }
 
 /// The damage range `character` deals, as the character sheet should show
 /// it: the equipped weapon's range (bare hands' without one) scaled by
-/// Strength, or by Wisdom for a magic weapon, rounded to whole points, at
-/// least 1.
+/// Strength, or by Wisdom for a magic weapon, and by any trained perk on
+/// it, rounded to whole points, at least 1.
 pub fn damage_range(character: &Character) -> (u32, u32) {
     let attack = base_weapon(character).attack;
-    let scale = Derived::of(&character.attributes()).damage_for(attack);
+    let scale = Derived::of(&character.attributes()).damage_for(attack)
+        * crate::training::boons(character).damage_for(attack);
     let (low, high) = character.inventory.damage();
     let low = ((low as f32 * scale).round() as u32).max(1);
     let high = ((high as f32 * scale).round() as u32).max(low);
