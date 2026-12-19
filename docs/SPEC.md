@@ -56,31 +56,55 @@ character's power through levels and better equipment.
   the floor.
 - Floor 5 of a layer is a **boss** floor. Killing the boss opens the way down
   to the next layer and its five floors.
-- Killing a layer's boss opens a **portal to [Town]** (section 4.1b). A portal
-  in [Town] takes the player back into the dungeon. **(proposed)** It leads to
-  the first floor of the next layer.
+- Killing a layer's boss opens a **portal to [Town]** (section 4.1b). It
+  tears open in the boss's arena, as near the middle as leaves the stairs,
+  the urns and the fallen boss clear, takes 1.2 seconds to open, and shows
+  on the map. The stairs open too: the portal is a choice, and going down
+  the stairs passes [Town] by. A portal in [Town] takes the player back into
+  the dungeon. **(proposed)** It leads to the first floor of the next layer.
 - Layers are **endless**: there is no final layer. Each one is harder than the
   last.
 - **Permadeath**: death ends the run for good. The character, gear and levels
   are lost.
-- **Carry-over**: 5% of the currency held at death passes to the next run.
-  Nothing else does.
+- **Carry-over**: 5% of the currency held at death passes to the next run
+  (rounded down). Nothing else does. The death screen says how much, and
+  the new run starts in [Town] with it.
 
 ### 4.1b [Town]
-"[Town]" is a placeholder name. It is the safe hub between layers: no enemies,
-no combat.
+"[Town]" is a placeholder name; the game shows it as "Town". It is the safe
+hub between layers: no enemies, no combat, nothing to smash or to find.
 
-- **Arriving**: by portal, after completing a layer.
+- **The place** is one small vaulted hall, laid out by hand and the same on
+  every run: the portal stands in an apse at its north end, the merchant
+  behind a stall in an alcove to the west, the trainer by a practice post
+  in an alcove to the east, and four braziers light the middle. It is
+  brighter than the dungeon (three times the ambient, and the murk stands
+  off at 22 tiles, not 14), and all of it is on the map from the start,
+  with its people and its portal marked.
+- **Arriving**: by portal, after completing a layer. The player arrives in
+  front of the portal, facing the hall, out of its reach. **(proposed)**
+  Arriving rests them: health, mana and stamina are full again.
+- **Dealing with the townsfolk**: the use key, facing one of them from
+  within 1.75 tiles (across the merchant's stall), puts up their screen.
+  While it is up nothing else moves and the mouse is free; Escape or the
+  inventory key takes it down. The townsfolk and what stands in the hall
+  are solid.
 - **Training**: the player trains their class skills and upgrades here, at a
   trainer, for currency. A skill or perk can be trained once the character
   has reached the level that makes it trainable (section 4.6).
 - **Trading**: the player buys and sells consumables, weapons and armour.
-- **Leaving**: a portal in [Town] returns the player to the dungeon.
+  The merchant lays out fresh goods on each visit, made for the layer ahead
+  (section 4.5).
+- **Leaving**: a portal in [Town] returns the player to the dungeon. Its
+  prompt says which layer it leads to.
 - **A run starts in [Town]**, so the currency carried over from the last run
-  can be spent before the first descent.
+  can be spent before the first descent. So does the run after a death.
 - **(proposed)** The run is saved on arriving in [Town].
 - **(proposed)** [Town] is one small hand-laid-out area, not generated. This
   is the single exception to "no hand-built levels".
+- On the command line, `--town` starts there (with `--depth`, its portal
+  leads to that floor) and `--depth` alone starts on a floor of the
+  dungeon. `--coins` fills the purse.
 
 ### 4.1c Furnishings
 The dungeon is not bare. Every floor is furnished from its seed, the same

@@ -44,6 +44,10 @@ const CHEST: Color = Color::rgb8(204, 168, 92);
 /// A chest already opened: dull, dark bronze, spent.
 const CHEST_OPENED: Color = Color::rgb8(84, 62, 34);
 /// The player's mark: bright bone on a dark rim.
+/// A portal: the one cold colour on the map, as it is in the world.
+const PORTAL: Color = Color::rgb8(134, 168, 204);
+/// One of the townsfolk: old cloth, plainly not a chest's brass.
+const PERSON: Color = Color::rgb8(132, 150, 98);
 const PLAYER: Color = Color::rgb8(218, 205, 168);
 const PLAYER_RIM: Color = Color::rgb8(22, 20, 17);
 /// The full map's backing: the dark of the HUD's wells, letting a little of
@@ -91,6 +95,10 @@ pub struct MapView<'a, G: TileGrid> {
     pub pos: Vec2,
     pub forward: Vec2,
     pub chests: &'a [Chest],
+    /// Where an open portal stands on this floor, if one does.
+    pub portal: Option<Vec2>,
+    /// The townsfolk, in [Town]; nobody on a floor of the dungeon.
+    pub people: &'a [crate::town::Npc],
 }
 
 /// Outer size of the minimap's frame, at the design size.
@@ -323,6 +331,44 @@ fn draw_chests<G: TileGrid>(ui: &mut Ui, view: &MapView<G>, area: Rect, origin: 
     }
 }
 
+/// Draws the portal and the townsfolk standing on seen tiles inside `area`:
+/// the portal a ring the size of a tile, each of the townsfolk a dot.
+fn draw_marks<G: TileGrid>(ui: &mut Ui, view: &MapView<G>, area: Rect, origin: Vec2, tile: f32) {
+    let seen = |p: Vec2| {
+        p.is_finite()
+            && view
+                .explored
+                .is_seen(p.x.floor() as i32, p.y.floor() as i32)
+    };
+    let square = |p: Vec2, size: f32| {
+        let at = (origin + p * tile - Vec2::splat(size / 2.0)).round();
+        Rect::new(at.x, at.y, size, size)
+    };
+    for person in view.people.iter().filter(|n| seen(n.pos)) {
+        let r = square(person.pos, (tile * 0.6).round().max(2.0));
+        if let Some(r) = clip(r, area) {
+            ui.rect(r.x, r.y, r.w, r.h, PERSON);
+        }
+    }
+    if let Some(portal) = view.portal.filter(|&p| seen(p)) {
+        let outer = square(portal, tile.round().max(3.0));
+        let t = (tile / 4.0).round().max(1.0);
+        // Four sides, each clipped on its own, so a ring at the edge of the
+        // minimap is cut and not dropped.
+        let sides = [
+            Rect::new(outer.x, outer.y, outer.w, t),
+            Rect::new(outer.x, outer.bottom() - t, outer.w, t),
+            Rect::new(outer.x, outer.y + t, t, outer.h - 2.0 * t),
+            Rect::new(outer.right() - t, outer.y + t, t, outer.h - 2.0 * t),
+        ];
+        for side in sides {
+            if let Some(r) = clip(side, area).filter(|r| r.w > 0.0 && r.h > 0.0) {
+                ui.rect(r.x, r.y, r.w, r.h, PORTAL);
+            }
+        }
+    }
+}
+
 /// How far the player's mark reaches from its centre, for a mark of size
 /// `u`.
 pub fn mark_reach(u: f32) -> f32 {
@@ -407,6 +453,7 @@ pub fn draw_minimap<G: TileGrid>(ui: &mut Ui, view: &MapView<G>) {
     let origin = (centre - pos * l.tile).round();
     draw_tiles(ui, view, v, origin, l.tile);
     draw_chests(ui, view, v, origin, l.tile);
+    draw_marks(ui, view, v, origin, l.tile);
     draw_player(ui, v, centre, view.forward, l.mark);
 }
 
@@ -429,6 +476,7 @@ pub fn draw_full_map<G: TileGrid>(ui: &mut Ui, view: &MapView<G>) {
     let origin = l.origin(pos);
     draw_tiles(ui, view, l.view, origin, l.tile);
     draw_chests(ui, view, l.view, origin, l.tile);
+    draw_marks(ui, view, l.view, origin, l.tile);
     draw_player(ui, l.view, origin + pos * l.tile, view.forward, l.mark);
     let cx = (p.x + p.w / 2.0).round();
     let spacing = LABEL_SPACING * s;
@@ -475,7 +523,48 @@ mod tests {
             pos,
             forward: Vec2::new(0.0, -1.0),
             chests,
+            portal: None,
+            people: &[],
         }
+    }
+
+    #[test]
+    fn a_portal_and_the_townsfolk_show_on_seen_tiles_only() {
+        let grid = AsciiGrid::new(&ROOMS);
+        let me = Vec2::new(2.5, 2.5);
+        let people = [crate::town::Npc {
+            role: crate::town::Role::Merchant,
+            pos: Vec2::new(4.5, 2.5),
+            yaw: 0.0,
+        }];
+        let count = |explored: &Explored, portal, people| {
+            let mut ui = Ui::new(1280, 720);
+            let v = MapView {
+                portal,
+                people,
+                ..view(&grid, explored, me, &[])
+            };
+            draw_full_map(&mut ui, &v);
+            let mut mini = Ui::new(1280, 720);
+            draw_minimap(&mut mini, &v);
+            (ui.quad_count(), mini.quad_count())
+        };
+        let mut seen = Explored::for_grid(&grid);
+        seen.reveal_from(&grid, me, 20.0);
+        let portal = Some(Vec2::new(3.5, 3.5));
+        let bare = count(&seen, None, &[]);
+        // A ring of four sides for the portal, a dot for each person, on
+        // the full map and the minimap alike.
+        assert_eq!(count(&seen, portal, &[]), (bare.0 + 4, bare.1 + 4));
+        assert_eq!(count(&seen, None, &people), (bare.0 + 1, bare.1 + 1));
+        assert_eq!(count(&seen, portal, &people), (bare.0 + 5, bare.1 + 5));
+        // Unseen, neither is drawn.
+        let unseen = Explored::for_grid(&grid);
+        let dark = count(&unseen, None, &[]);
+        assert_eq!(count(&unseen, portal, &people), dark);
+        // A portal nowhere sensible is no portal.
+        let lost = Some(Vec2::new(f32::NAN, 1.0));
+        assert_eq!(count(&seen, lost, &[]), bare);
     }
 
     fn minimap_quads<G: TileGrid>(v: &MapView<G>, (w, h): (u32, u32)) -> usize {
@@ -1113,6 +1202,8 @@ mod tests {
             pos: world.player.pos,
             forward: world.player.forward(),
             chests: &world.combat.chests,
+            portal: None,
+            people: &[],
         };
         draw_minimap(&mut ui, &v);
         assert!(ui.quad_count() < shut);

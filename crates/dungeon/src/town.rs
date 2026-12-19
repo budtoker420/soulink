@@ -1,5 +1,5 @@
 //! [Town]: the one place in the game that is laid out by hand and not
-//! generated. A small walled yard with an apse for the portal at its north
+//! generated. A small vaulted hall with an apse for the portal at its north
 //! end and an alcove either side: the merchant's to the west, the trainer's
 //! to the east. No enemies, no chests, no secret doors, no stairs.
 
@@ -8,7 +8,7 @@ use crate::{Floor, FloorKind, Room, Tile};
 /// The place, drawn as text: `#` wall, `.` open ground, and a letter for
 /// each thing that stands on open ground (see [`TownPlan`]).
 ///
-/// - `P` the portal, `@` where the player arrives, facing the yard;
+/// - `P` the portal, `@` where the player arrives, facing the hall;
 /// - `M` the merchant behind their stall `s`;
 /// - `T` the trainer, and their practice post `d`;
 /// - `b` a brazier.
@@ -26,7 +26,7 @@ const PLAN: [&str; 11] = [
     "#########################",
 ];
 
-/// The yard, the portal's apse and the two alcoves, as rooms.
+/// The hall, the portal's apse and the two alcoves, as rooms.
 const ROOMS: [Room; 4] = [
     Room {
         x: 6,
@@ -70,7 +70,7 @@ pub struct TownPlan {
     /// Where the player stands on arriving, in front of the portal.
     pub arrival: (u32, u32),
     pub merchant: (u32, u32),
-    /// The merchant's stall, between the merchant and the yard.
+    /// The merchant's stall, between the merchant and the hall.
     pub stall: (u32, u32),
     pub trainer: (u32, u32),
     /// The trainer's practice post.
@@ -236,7 +236,7 @@ mod tests {
     }
 
     #[test]
-    fn the_player_arrives_in_front_of_the_portal_facing_the_yard() {
+    fn the_player_arrives_in_front_of_the_portal_facing_the_hall() {
         let plan = town();
         let (p, a) = (plan.portal, plan.arrival);
         assert_eq!(p.0, a.0, "straight in front");

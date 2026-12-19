@@ -875,8 +875,9 @@ pub fn draw_floor_label(ui: &mut Ui, label: &str) {
 }
 
 /// The floor's name shown on arriving, with what kind of floor it is under
-/// it if it is not an ordinary one. `alpha` fades it.
-pub fn draw_banner(ui: &mut Ui, label: &str, kind: Option<&str>, alpha: f32) {
+/// it if it is not an ordinary one: a warning, in blood, unless the place
+/// is `safe`. `alpha` fades it.
+pub fn draw_banner(ui: &mut Ui, label: &str, kind: Option<&str>, safe: bool, alpha: f32) {
     let s = scale(ui);
     let k = s as f32;
     let (w, h) = (ui.width() as f32, ui.height() as f32);
@@ -886,7 +887,8 @@ pub fn draw_banner(ui: &mut Ui, label: &str, kind: Option<&str>, alpha: f32) {
     if let Some(kind) = kind {
         let ky = y + 32.0 * k;
         let text = kind.to_uppercase();
-        ui.text_centered_spaced(cx, ky, s, 3 * s, TEXT_BLOOD.with_alpha(alpha), &text);
+        let color = if safe { TEXT_DIM } else { TEXT_BLOOD };
+        ui.text_centered_spaced(cx, ky, s, 3 * s, color.with_alpha(alpha), &text);
     }
 }
 

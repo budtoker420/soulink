@@ -789,8 +789,8 @@ impl World {
         }
     }
 
-    /// What the map shows of this floor: what has been seen, the player and
-    /// the chests.
+    /// What the map shows of this floor: what has been seen, the player,
+    /// the chests, an open portal, and in [Town] its people.
     fn map_view(&self) -> map_ui::MapView<'_, Floor> {
         map_ui::MapView {
             grid: &self.floor,
@@ -798,6 +798,8 @@ impl World {
             pos: self.player.pos,
             forward: self.player.forward(),
             chests: &self.combat.chests,
+            portal: self.portal.as_ref().map(|p| p.pos),
+            people: self.town.as_ref().map_or(&[], |t| t.npcs.as_slice()),
         }
     }
 
@@ -915,7 +917,8 @@ impl World {
         // The full map covers where the banner goes.
         let banner = self.banner_alpha();
         if banner > 0.0 && !self.map_showing() {
-            hud::draw_banner(ui, &self.floor_label(), self.floor_kind_label(), banner);
+            let (label, kind) = (self.floor_label(), self.floor_kind_label());
+            hud::draw_banner(ui, &label, kind, self.town.is_some(), banner);
         }
         if let Some(prompt) = self.prompt() {
             hud::draw_prompt(ui, &prompt);
@@ -1367,9 +1370,9 @@ pub fn read_intent(input: &InputState) -> MoveIntent {
 /// A test keeps it (and the fog) under a ceiling, so the dark stays dark.
 pub const AMBIENT: Vec3 = Vec3::new(0.030, 0.027, 0.022);
 /// The ambient in [Town]: three times the dungeon's, the same colour. A
-/// kept place, where the far wall of the yard is a wall and not a guess.
+/// kept place, where the far wall of the hall is a wall and not a guess.
 pub const TOWN_AMBIENT: Vec3 = Vec3::new(0.090, 0.081, 0.066);
-/// Where the murk has swallowed everything in [Town]: the whole yard is
+/// Where the murk has swallowed everything in [Town]: the whole hall is
 /// seen from the portal.
 pub const TOWN_FOG_END: f32 = 22.0;
 /// What distance fades into, and the colour behind everything: ART.md's

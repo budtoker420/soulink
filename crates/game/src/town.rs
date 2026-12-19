@@ -198,7 +198,7 @@ pub struct Layout {
     /// The portal down into the dungeon, open.
     pub portal: Portal,
     /// Where the player stands on arriving, and the way they face: into
-    /// the yard, their back to the portal.
+    /// the hall, their back to the portal.
     pub arrival: Vec2,
     pub arrival_yaw: f32,
     pub npcs: Vec<Npc>,
@@ -210,7 +210,7 @@ impl Layout {
     pub fn new() -> Self {
         let plan = dungeon::town();
         let centre = |(x, y): (u32, u32)| Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
-        // The merchant looks east across their stall into the yard, the
+        // The merchant looks east across their stall into the hall, the
         // trainer west; the portal and whoever arrives by it, south.
         let (east, south, west) = (FRAC_PI_2, PI, 3.0 * FRAC_PI_2);
         let mut fixtures = vec![
