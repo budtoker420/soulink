@@ -14,6 +14,12 @@
 //! is grabbed again (if the window has focus; otherwise the next click grabs
 //! it as usual) and mouse motion and button state are dropped, so the view
 //! does not jump and a held menu click does not become an attack.
+//!
+//! Frame rate: [`Game::frame_cap`] is read once per frame. Under a cap the
+//! surface presents without vsync and the loop waits for each frame's turn
+//! ([`crate::pacing`]); the fixed-rate ticks and the interpolation `alpha`
+//! are worked out from real time as ever, so a cap changes only how many
+//! frames are drawn. [`Game::wants_quit`] ends the loop.
 
 use std::{
     sync::Arc,
@@ -34,6 +40,7 @@ use winit::{
 use crate::{
     gpu::Gpu,
     input::{self, InputState},
+    pacing::{self, FrameCap, FramePacer, Wait},
     renderer::FrameParams,
     renderer::Renderer,
     scene::Scene,
@@ -103,6 +110,18 @@ pub trait Game {
         false
     }
 
+    /// How fast to draw frames. Checked once per frame, so a change takes
+    /// effect at once. The default is vsync.
+    fn frame_cap(&self) -> FrameCap {
+        FrameCap::Vsync
+    }
+
+    /// True once the game wants to end (the player chose to quit). Checked
+    /// after each frame.
+    fn wants_quit(&self) -> bool {
+        false
+    }
+
     /// The 2D overlay drawn over the scene: HUD, prompts, menus, fades.
     /// Called once per rendered frame, after [`Game::frame`], with an empty
     /// `ui` sized to the window's current pixel size. `alpha` is as for
@@ -126,6 +145,8 @@ pub fn run<G: Game + 'static>(config: AppConfig, game: G) -> Result<()> {
         error: None,
         scene: Scene::new(),
         ui: Ui::default(),
+        cap: FrameCap::Vsync,
+        pacer: FramePacer::new(FrameCap::Vsync),
     };
     app.timestep = FixedTimestep::new(app.config.tick_hz, 8);
     event_loop
@@ -168,6 +189,20 @@ struct App<G: Game> {
     scene: Scene,
     /// The overlay draw list, refilled every frame; kept to reuse its memory.
     ui: Ui,
+    /// The frame cap in force, as of the last frame.
+    cap: FrameCap,
+    /// When the next frame is due under it.
+    pacer: FramePacer,
+}
+
+/// The present mode for a frame cap: a numeric cap or none at all must not
+/// wait for the display, or a cap above its refresh would mean nothing.
+fn present_mode(cap: FrameCap) -> wgpu::PresentMode {
+    if cap.vsync() {
+        wgpu::PresentMode::AutoVsync
+    } else {
+        wgpu::PresentMode::AutoNoVsync
+    }
 }
 
 impl<G: Game> App<G> {
@@ -200,7 +235,9 @@ impl<G: Game> App<G> {
             .get_default_config(&gpu.adapter, size.width.max(1), size.height.max(1))
             .ok_or_else(|| anyhow!("the GPU cannot present to this window"))?;
         config.format = format;
-        config.present_mode = wgpu::PresentMode::AutoVsync;
+        self.cap = self.game.frame_cap();
+        self.pacer = FramePacer::new(self.cap);
+        config.present_mode = present_mode(self.cap);
         let minimised = size.width == 0 || size.height == 0;
         if !minimised {
             surface.configure(&gpu.device, &config);
@@ -281,8 +318,32 @@ impl<G: Game> App<G> {
         state.surface.configure(&state.gpu.device, &state.config);
     }
 
+    /// Applies a change in [`Game::frame_cap`]: the new beat, and the
+    /// present mode it needs. Called once per frame.
+    fn sync_frame_cap(&mut self) {
+        let cap = self.game.frame_cap();
+        if cap == self.cap {
+            return;
+        }
+        self.cap = cap;
+        self.pacer.set_cap(cap);
+        let Some(state) = &mut self.state else { return };
+        let mode = present_mode(cap);
+        if state.config.present_mode != mode {
+            state.config.present_mode = mode;
+            if !state.minimised {
+                state.surface.configure(&state.gpu.device, &state.config);
+            }
+        }
+    }
+
     fn redraw(&mut self) -> Result<()> {
         let now = Instant::now();
+        // A redraw the system asked for before this frame's turn under a
+        // cap: skip it; about_to_wait asks again when the frame is due.
+        if !self.pacer.is_due(now) {
+            return Ok(());
+        }
         let elapsed = self.last_frame.map_or(0.0, |t| (now - t).as_secs_f64());
         self.last_frame = Some(now);
 
@@ -290,6 +351,8 @@ impl<G: Game> App<G> {
             return Ok(());
         }
         self.sync_cursor_mode();
+        self.sync_frame_cap();
+        self.pacer.frame_started(now);
         let Some(state) = &mut self.state else {
             return Ok(());
         };
@@ -418,6 +481,8 @@ impl<G: Game> ApplicationHandler for App<G> {
             WindowEvent::RedrawRequested => {
                 if let Err(e) = self.redraw() {
                     self.fail(event_loop, e);
+                } else if self.game.wants_quit() {
+                    event_loop.exit();
                 }
             }
             _ => {}
@@ -440,6 +505,17 @@ impl<G: Game> ApplicationHandler for App<G> {
         } else if let Some(at) = state.retry_at.filter(|&at| Instant::now() < at) {
             event_loop.set_control_flow(ControlFlow::WaitUntil(at));
         } else {
+            // Under a frame cap: sleep (still handling input) until just
+            // before the frame's turn, then spin the last stretch, since
+            // timed waits overshoot.
+            match pacing::wait_for(Instant::now(), self.pacer.deadline()) {
+                Wait::Until(at) => {
+                    event_loop.set_control_flow(ControlFlow::WaitUntil(at));
+                    return;
+                }
+                Wait::Spin(at) => pacing::spin_until(at),
+                Wait::Ready => {}
+            }
             event_loop.set_control_flow(ControlFlow::Poll);
             state.window.request_redraw();
         }
