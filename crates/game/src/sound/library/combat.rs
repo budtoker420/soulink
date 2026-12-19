@@ -1,211 +1,388 @@
 //! The player's weapons and guard: swings, blows landing, the bow.
+//!
+//! Kept dark, dry and physical. Air is pink noise through soft bands with
+//! steep filters above them, never white hiss. Metal is carried by its
+//! ring. Contact is a short darkened burst, not a crack. The weight of a
+//! landed blow is the separate thump played with it, so the hits carry
+//! little sub-bass of their own. Nothing here reaches past [`CEILING`].
 
-use super::materials::*;
+use std::f32::consts::TAU;
+
+use super::materials::{BAR, PLATE, WOOD};
 use crate::sound::dsp::*;
+
+/// Nothing in a combat sound reaches past this, in Hz.
+const CEILING: f32 = 7500.0;
+
+/// Silence before every sound, as long as the fade-in every finished sound
+/// gets, so the fade cannot blunt the moment of contact.
+const LEAD: f32 = FADE_IN;
+
+/// The last step of every recipe here: the lead in, and a steep cut above
+/// the ceiling.
+fn done(l: Layers) -> Vec<f32> {
+    let mut out = vec![0.0; samples(LEAD)];
+    out.extend(lowpass4(&l.buf, CEILING));
+    out
+}
+
+// ----- building blocks -----------------------------------------------------------
+
+/// Air pushed aside by something moving: pink noise through a soft band
+/// that rises from `lo` to `hi` Hz and back with the speed of what moves
+/// it (fastest at `peak`, still by `end`), cut steeply above `top`.
+fn air(d: &mut Dice, peak: f32, end: f32, lo: f32, hi: f32, q: f32, top: f32) -> Vec<f32> {
+    let raw = pink(d, samples(end + 0.02));
+    let speed = |t: f32| bump(t, 0.0, peak, end);
+    let swept = sweep(&raw, Shape::BandPass, |t| lo + (hi - lo) * speed(t), |_| q);
+    let mut out = lowpass4(&swept, top);
+    shape(&mut out, speed);
+    out
+}
+
+/// The bulk of the air moved: pink noise below `top` Hz, swelling with
+/// the speed of what moves it.
+fn bulk(d: &mut Dice, peak: f32, end: f32, top: f32) -> Vec<f32> {
+    let mut out = band4(&pink(d, samples(end + 0.02)), 35.0, top);
+    shape(&mut out, |t| bump(t, 0.0, peak, end).powi(2));
+    out
+}
+
+/// The scuff of contact: pink noise falling away over `tau` seconds,
+/// kept between `lo` and `hi` Hz by steep filters.
+fn burst(d: &mut Dice, seconds: f32, tau: f32, lo: f32, hi: f32) -> Vec<f32> {
+    let mut raw = pink(d, samples(seconds));
+    shape(&mut raw, |t| (-t / tau).exp());
+    // Room for the filters to finish.
+    raw.resize(raw.len() + samples(0.004), 0.0);
+    band4(&raw, lo, hi)
+}
+
+/// What sets a struck thing ringing: a smooth pulse `width` seconds wide,
+/// a little rough, with nothing above the ceiling in it.
+fn tap(d: &mut Dice, width: f32) -> Vec<f32> {
+    let n = samples(width).max(3);
+    let mut raw: Vec<f32> = (0..n)
+        .map(|i| {
+            let w = 0.5 - 0.5 * (TAU * i as f32 / (n - 1) as f32).cos();
+            w * (1.0 + 0.2 * d.white())
+        })
+        .collect();
+    raw.resize(n + samples(0.003), 0.0);
+    lowpass4(&raw, CEILING)
+}
+
+/// Rings `partials` (frequency ratio to `base`, seconds to -60 dB,
+/// amplitude) from `hit`, leaving out any above the ceiling.
+fn ring(hit: &[f32], partials: &[Partial], seconds: f32) -> Vec<f32> {
+    let kept: Vec<Partial> = partials.iter().copied().filter(|p| p.0 < CEILING).collect();
+    modal(hit, &kept, seconds)
+}
+
+/// Struck steel: a plate's modes from `base` Hz up, loudest around
+/// `centre` Hz and fading an octave or so either side, each doubled a
+/// hair apart so it shimmers. The lowest rings for `t60` seconds, the
+/// higher ones die sooner.
+fn steel(d: &mut Dice, hit: &[f32], base: f32, centre: f32, t60: f32) -> Vec<f32> {
+    let mut partials = Vec::new();
+    for &r in &PLATE {
+        let f = base * r * d.vary(1.0, 0.02);
+        let oct = (f / centre).log2();
+        let a = (-oct * oct / 1.2).exp() * d.range(0.5, 1.0);
+        let t = t60 * r.powf(-0.4) * d.vary(1.0, 0.25);
+        partials.push((f, t, a));
+        partials.push((f * d.range(1.0015, 1.005), t * 0.85, a * 0.5));
+    }
+    ring(hit, &partials, t60 * 1.2 + 0.02)
+}
+
+/// A small bar struck: bone, a shaft, a stick. Dry and gone in tens of
+/// milliseconds.
+fn stick(d: &mut Dice, freq: f32, t60: f32) -> Vec<f32> {
+    let partials: Vec<Partial> = BAR
+        .iter()
+        .enumerate()
+        .map(|(i, &r)| {
+            let k = i as f32;
+            (
+                freq * r * d.vary(1.0, 0.03),
+                t60 * 0.6f32.powf(k) * d.vary(1.0, 0.2),
+                0.5f32.powf(k) * d.vary(1.0, 0.25),
+            )
+        })
+        .collect();
+    let hit = tap(d, 0.0003);
+    ring(&hit, &partials, t60 * 1.4 + 0.01)
+}
+
+/// A hollow knock: a skull, a ribcage, a haft, a bow's limb.
+fn hollow(d: &mut Dice, freq: f32, t60: f32) -> Vec<f32> {
+    let partials: Vec<Partial> = WOOD
+        .iter()
+        .enumerate()
+        .map(|(i, &r)| {
+            let k = i as f32;
+            (
+                freq * r * d.vary(1.0, 0.04),
+                t60 * 0.55f32.powf(k) * d.vary(1.0, 0.2),
+                0.45f32.powf(k) * d.vary(1.0, 0.25),
+            )
+        })
+        .collect();
+    let hit = tap(d, 0.0008);
+    ring(&hit, &partials, t60 * 1.4 + 0.02)
+}
+
+/// A low thud: a clean sine falling in pitch from `f0` to `f1` Hz.
+fn thud(d: &mut Dice, f0: f32, f1: f32, tau: f32) -> Vec<f32> {
+    let f0 = d.vary(f0, 0.06);
+    let f1 = d.vary(f1, 0.05);
+    glide(tau * 5.0 + 0.05, f0, f1, tau * 0.6, |t| ad(t, 0.003, tau))
+}
+
+// ----- swings ----------------------------------------------------------------------
 
 pub(super) fn swing_light(d: &mut Dice) -> Vec<f32> {
     let peak = d.vary(0.11, 0.1);
     let end = peak + d.vary(0.17, 0.1);
+    let hi = d.vary(700.0, 0.1);
     let mut l = Layers::new();
-    let (top, edge_top) = (d.vary(2000.0, 0.1), d.vary(4200.0, 0.1));
-    let body = whoosh(d, end + 0.02, peak, end, 350.0, top, 1.3);
-    // The blade's edge sings a little at the fastest point.
-    let edge = whoosh(d, end + 0.02, peak, end, 900.0, edge_top, 6.0);
-    let mut air = filter(&noise(d, samples(end)), Shape::LowPass, 420.0, 0.7);
-    shape(&mut air, |t| bump(t, 0.0, peak, end).powi(2));
-    l.add(&body, 0.0, 1.0)
-        .add(&edge, 0.0, 0.22)
-        .add(&air, 0.0, 0.45);
-    l.buf
+    l.add(&air(d, peak, end, 260.0, hi, 1.8, 1500.0), 0.0, 1.0);
+    l.add(&bulk(d, peak, end, 240.0), 0.0, 0.4);
+    done(l)
 }
 
 pub(super) fn swing_heavy(d: &mut Dice) -> Vec<f32> {
     let peak = d.vary(0.26, 0.08);
     let end = peak + d.vary(0.3, 0.1);
+    let hi = d.vary(480.0, 0.1);
     let mut l = Layers::new();
-    let top = d.vary(1500.0, 0.1);
-    let body = whoosh(d, end + 0.02, peak, end, 200.0, top, 1.0);
-    let mut rumble = filter(&noise(d, samples(end)), Shape::LowPass, 260.0, 0.8);
-    shape(&mut rumble, |t| bump(t, 0.0, peak, end).powi(2));
+    l.add(&air(d, peak, end, 170.0, hi, 1.6, 1100.0), 0.0, 1.0);
     // The weight of air pushed aside.
-    let push = glide(end, 70.0, 95.0, 0.2, |t| bump(t, 0.0, peak, end).powi(2));
-    l.add(&body, 0.0, 1.0)
-        .add(&rumble, 0.0, 0.6)
-        .add(&push, 0.0, 0.3);
-    l.buf
+    l.add(&bulk(d, peak, end, 180.0), 0.0, 0.55);
+    done(l)
 }
 
+/// The blow going through nothing: a quick falling breath of air as the
+/// arm follows through, and the cloth of the sleeve.
 pub(super) fn miss(d: &mut Dice) -> Vec<f32> {
-    let raw = noise(d, samples(0.34));
-    let top = d.vary(1800.0, 0.15);
-    let mut tail = sweep(
+    let top = d.vary(900.0, 0.12);
+    let raw = pink(d, samples(0.32));
+    let swept = sweep(
         &raw,
         Shape::BandPass,
-        |t| 300.0 + top * (-t / 0.12).exp(),
-        |_| 1.4,
+        |t| 260.0 + top * (-t / 0.1).exp(),
+        |_| 1.5,
     );
-    shape(&mut tail, |t| ad(t, 0.012, 0.09));
+    let mut tail = lowpass4(&swept, 1800.0);
+    shape(&mut tail, |t| ad(t, 0.02, 0.08));
     let mut l = Layers::new();
     l.add(&tail, 0.0, 1.0);
-    // Cloth flapping as the arm comes through.
     for k in 0..2 {
-        let mut flap = filter(&noise(d, samples(0.05)), Shape::LowPass, 1200.0, 0.7);
-        shape(&mut flap, |t| ad(t, 0.002, 0.012));
+        let mut flap = band4(&pink(d, samples(0.06)), 150.0, 800.0);
+        shape(&mut flap, |t| ad(t, 0.004, 0.014));
         l.add(&flap, 0.02 + 0.05 * k as f32 + d.range(0.0, 0.02), 0.3);
     }
-    l.buf
+    done(l)
 }
 
 // ----- hits ----------------------------------------------------------------------
 
+/// A blade on a skeleton: a dry crack of bone, the hollow knock of a skull
+/// or a ribcage, and loose bones clattering after.
 pub(super) fn hit_bone(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
-    l.add(&crack(d, 0.012, 0.0018, 1800.0, 12_000.0), 0.0, 0.8);
-    let f = d.vary(720.0, 0.12);
-    l.add(&bone(d, f, 0.075), 0.0, 1.0);
-    // The hollow of a skull or a ribcage.
-    let f = d.vary(280.0, 0.1);
-    l.add(&knock(d, f, 0.09, 0.003, 2500.0), 0.0, 0.6);
-    // Loose bones rattling after the blow.
-    let rattles = d.int(3, 5);
-    for k in 0..rattles {
-        let f = d.range(1200.0, 2600.0);
-        let at = d.range(0.02, 0.14);
-        let click = bone(d, f, 0.03);
-        l.add(&click, at, 0.3 * 0.8f32.powi(k as i32));
+    l.add(&burst(d, 0.012, 0.0015, 1500.0, 6500.0), 0.0, 0.6);
+    let f = d.vary(1250.0, 0.12);
+    l.add(&stick(d, f, 0.07), 0.0, 1.0);
+    let f = d.vary(230.0, 0.1);
+    l.add(&hollow(d, f, 0.15), 0.0, 0.6);
+    let mut at = d.range(0.04, 0.07);
+    let mut gain = 0.55;
+    for _ in 0..d.int(5, 7) {
+        let f = d.range(1600.0, 3600.0);
+        let click = stick(d, f, 0.045);
+        l.add(&click, at, gain);
+        at += d.range(0.04, 0.07);
+        gain *= d.range(0.75, 0.9);
     }
-    let tail = breath(d, 0.15, 1500.0, 5000.0, |t| ad(t, 0.001, 0.035));
-    l.add(&tail, 0.0, 0.2);
-    l.buf
+    done(l)
 }
 
+/// A blade in flesh: a short wet slap, the dull give of meat, and a wet
+/// tail that settles over a few hundred milliseconds.
 pub(super) fn hit_flesh(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
-    l.add(&crack(d, 0.008, 0.002, 500.0, 5000.0), 0.0, 0.9);
-    l.add(&thud(d, 170.0, 65.0, 0.045), 0.0, 0.7);
-    // The wet of it: a resonant band falling fast, and a few bubbles.
-    let top = d.vary(1100.0, 0.15);
-    let raw = noise(d, samples(0.2));
-    let mut squelch = sweep(
+    l.add(&burst(d, 0.03, 0.005, 1800.0, 5000.0), 0.0, 0.8);
+    // The meat giving.
+    let mut meat = band4(&pink(d, samples(0.2)), 120.0, 700.0);
+    shape(&mut meat, |t| ad(t, 0.002, 0.04));
+    l.add(&meat, 0.0, 0.9);
+    l.add(&thud(d, 170.0, 90.0, 0.035), 0.0, 0.5);
+    // The wet of it: a soft band falling through the mids, its level
+    // wandering quickly so it squelches.
+    let top = d.vary(2000.0, 0.15);
+    let raw = pink(d, samples(0.5));
+    let swept = sweep(
         &raw,
         Shape::BandPass,
-        |t| 350.0 + top * (-t / 0.05).exp(),
-        |_| 5.0,
+        |t| 450.0 + top * (-t / 0.12).exp(),
+        |_| 1.4,
     );
-    let wet = wander(d, 0.2, 0.015);
-    for (i, x) in squelch.iter_mut().enumerate() {
-        *x *= ad(time(i), 0.004, 0.05) * (0.6 + 0.4 * wet[i]);
+    let mut wet = lowpass4(&swept, 4500.0);
+    let wobble = wander(d, 0.5, 0.012);
+    for (i, x) in wet.iter_mut().enumerate() {
+        *x *= ad(time(i), 0.004, 0.14) * (0.55 + 0.45 * wobble[i]);
     }
-    l.add(&squelch, 0.002, 0.8);
-    for _ in 0..d.int(2, 3) {
-        let b = bubble(d.range(350.0, 800.0), 0.06, d.range(2.0, 5.0), 0.02);
-        let at = d.range(0.01, 0.08);
-        l.add(&b, at, 0.25);
-    }
-    let tail = breath(d, 0.25, 80.0, 900.0, |t| ad(t, 0.002, 0.07));
-    l.add(&tail, 0.0, 0.35);
-    l.buf
+    l.add(&wet, 0.003, 0.5);
+    // The slap's own tail, high and short.
+    let mut hiss = band4(&pink(d, samples(0.3)), 2000.0, 5000.0);
+    shape(&mut hiss, |t| ad(t, 0.003, 0.08));
+    l.add(&hiss, 0.0, 0.35);
+    done(l)
 }
 
+/// A blade on a brute's or a lord's plate: a clang carried by the ring of
+/// the plate, and a loose piece clanking a beat later.
 pub(super) fn hit_armour(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
-    l.add(&crack(d, 0.01, 0.0015, 2500.0, 14_000.0), 0.0, 0.8);
-    let f = d.vary(440.0, 0.1);
-    l.add(&metal(d, f, 0.6, 0.8, 0.0015), 0.0, 1.0);
-    l.add(&thud(d, 120.0, 45.0, 0.08), 0.0, 0.45);
-    // A loose piece of the armour clanking a beat later.
-    let f = f * d.range(1.5, 1.9);
-    let at = d.range(0.03, 0.06);
-    l.add(&metal(d, f, 0.15, 1.4, 0.001), at, 0.3);
-    let tail = breath(d, 0.3, 2500.0, 7000.0, |t| ad(t, 0.001, 0.08));
-    l.add(&tail, 0.0, 0.25);
-    l.buf
+    l.add(&burst(d, 0.01, 0.0015, 1000.0, 5000.0), 0.0, 0.4);
+    let base = d.vary(430.0, 0.1);
+    let hit = tap(d, 0.00015);
+    l.add(&steel(d, &hit, base, 2300.0, 0.9), 0.0, 1.0);
+    // The plate's body under the blow.
+    let f = d.vary(180.0, 0.1);
+    l.add(&hollow(d, f, 0.07), 0.0, 0.25);
+    let hit = tap(d, 0.0001);
+    let (f, at) = (base * d.range(1.5, 1.9), d.range(0.03, 0.06));
+    l.add(&steel(d, &hit, f, 2600.0, 0.18), at, 0.3);
+    done(l)
 }
 
+/// The weight of a landed blow, played under every hit: a short, clean
+/// low thud, no drive in it.
 pub(super) fn thump(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
-    l.add(&thud(d, 120.0, 45.0, 0.12), 0.0, 1.0);
-    let click = filter(
-        &crack(d, 0.015, 0.004, 30.0, 20_000.0),
-        Shape::LowPass,
-        300.0,
-        0.7,
-    );
-    l.add(&click, 0.0, 0.35);
-    l.buf
+    l.add(&thud(d, 110.0, 48.0, 0.07), 0.0, 1.0);
+    let mut body = lowpass4(&brown(d, samples(0.2)), 200.0);
+    shape(&mut body, |t| ad(t, 0.002, 0.035));
+    l.add(&body, 0.0, 0.4);
+    let knock = lowpass4(&tap(d, 0.001), 700.0);
+    l.add(&knock, 0.0, 0.2);
+    done(l)
 }
 
 // ----- the bow ---------------------------------------------------------------------
 
+/// Wood bending under load: stick-slip ticks at an uneven pace, from
+/// `rate0` to `rate1` a second, each ringing a limb's few low modes for an
+/// instant. Uneven, so it creaks rather than buzzes.
+fn bend(d: &mut Dice, seconds: f32, rate0: f32, rate1: f32, base: f32) -> Vec<f32> {
+    let n = samples(seconds);
+    let mut ticks = vec![0.0; n];
+    let mut t = d.range(0.0, 0.02);
+    while samples(t) < n {
+        ticks[samples(t)] = d.range(0.3, 1.0);
+        let rate = rate0 + (rate1 - rate0) * (t / seconds);
+        t += d.range(0.5, 1.5) / rate;
+    }
+    let ticks = lowpass4(&ticks, 2000.0);
+    let partials: Vec<Partial> = WOOD
+        .iter()
+        .enumerate()
+        .map(|(i, &r)| {
+            let k = i as f32;
+            (
+                base * r * d.vary(1.0, 0.04),
+                0.03 * 0.6f32.powf(k),
+                0.5f32.powf(k),
+            )
+        })
+        .collect();
+    ring(&ticks, &partials, seconds + 0.05)
+}
+
 pub(super) fn bow_draw(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
-    let (from, to) = (d.range(25.0, 35.0), d.range(80.0, 100.0));
-    let res = [(420.0, 9.0), (1050.0, 10.0), (2300.0, 12.0)];
-    let mut c = creak(d, 0.38, from, to, &res);
-    shape(&mut c, |t| bump(t, 0.0, 0.25, 0.38));
-    l.add(&c, 0.0, 0.7);
-    let rub = breath(d, 0.38, 300.0, 2000.0, |t| bump(t, 0.0, 0.2, 0.38));
-    l.add(&rub, 0.0, 0.3);
-    l.buf
+    let (from, to) = (d.range(18.0, 26.0), d.range(40.0, 55.0));
+    let base = d.vary(360.0, 0.1);
+    let mut creak = bend(d, 0.38, from, to, base);
+    shape(&mut creak, |t| bump(t, 0.0, 0.25, 0.38));
+    l.add(&creak, 0.0, 0.7);
+    // The hand and the string rubbing on the grip.
+    let mut rub = band4(&pink(d, samples(0.38)), 200.0, 1200.0);
+    shape(&mut rub, |t| bump(t, 0.0, 0.2, 0.38));
+    l.add(&rub, 0.0, 0.35);
+    done(l)
 }
 
+/// The string let go: its low thrum and the limbs' knock carry it, with a
+/// soft breath of the arrow leaving.
 pub(super) fn bow_release(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
-    let f = d.vary(118.0, 0.05);
-    l.add(&pluck(d, f, 0.45, 0.4, 0.32), 0.0, 1.0);
-    l.add(&crack(d, 0.006, 0.0012, 1200.0, 9000.0), 0.0, 0.4);
-    let raw = noise(d, samples(0.06));
-    let mut thwip = sweep(
+    let f = d.vary(100.0, 0.05);
+    let string = lowpass4(&pluck(d, f, 0.5, 0.15, 0.3), 2500.0);
+    l.add(&string, 0.0, 1.0);
+    let f = d.vary(190.0, 0.08);
+    l.add(&hollow(d, f, 0.09), 0.0, 0.55);
+    let raw = pink(d, samples(0.08));
+    let swept = sweep(
         &raw,
         Shape::BandPass,
-        |t| 1200.0 + 2300.0 * (t / 0.06),
-        |_| 2.0,
+        |t| 700.0 + 900.0 * (t / 0.08),
+        |_| 1.5,
     );
-    shape(&mut thwip, |t| bump(t, 0.0, 0.012, 0.06));
-    l.add(&thwip, 0.004, 0.35);
-    let f = d.vary(210.0, 0.08);
-    l.add(&knock(d, f, 0.06, 0.002, 3000.0), 0.0, 0.45);
-    l.buf
+    let mut thwip = lowpass4(&swept, 2500.0);
+    shape(&mut thwip, |t| bump(t, 0.0, 0.012, 0.08));
+    l.add(&thwip, 0.004, 0.3);
+    done(l)
 }
 
+/// An arrow striking home: the tip punching in, the shaft's dull thunk,
+/// and the shaft quivering where it stuck.
 pub(super) fn arrow_impact(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
-    l.add(&crack(d, 0.008, 0.0012, 2000.0, 12_000.0), 0.0, 0.9);
+    l.add(&burst(d, 0.008, 0.0012, 800.0, 4000.0), 0.0, 0.5);
+    let f = d.vary(320.0, 0.1);
+    l.add(&hollow(d, f, 0.06), 0.0, 0.8);
     let f = d.vary(1150.0, 0.1);
-    l.add(&bone(d, f, 0.05), 0.0, 0.9);
-    // The shaft quivering where it stuck.
+    l.add(&stick(d, f, 0.05), 0.0, 0.45);
     let rate = d.range(30.0, 40.0);
     let quiver = glide(0.18, 185.0, 175.0, 0.1, |t| {
-        ad(t, 0.002, 0.05) * (0.5 + 0.5 * (std::f32::consts::TAU * rate * t).sin())
+        ad(t, 0.002, 0.05) * (0.5 + 0.5 * (TAU * rate * t).sin())
     });
     l.add(&quiver, 0.0, 0.12);
     l.add(&thud(d, 220.0, 110.0, 0.025), 0.0, 0.35);
-    l.buf
+    done(l)
 }
 
+/// An arrow spent on stone: the tip's chip, a short stony ring, and the
+/// shaft bouncing and skittering down.
 pub(super) fn arrow_wall(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
-    l.add(&crack(d, 0.006, 0.001, 2500.0, 14_000.0), 0.0, 0.8);
+    l.add(&burst(d, 0.006, 0.001, 1500.0, 6500.0), 0.0, 0.5);
     let f = d.vary(2300.0, 0.1);
-    let stone = modal(
-        &strike(d, 0.0006, 12_000.0),
-        &[(f, 0.02, 1.0), (f * 1.7, 0.015, 0.6)],
-        0.05,
-    );
-    l.add(&stone, 0.0, 0.4);
-    // The shaft bouncing and clattering down.
+    let hit = tap(d, 0.0002);
+    let stone = ring(&hit, &[(f, 0.02, 1.0), (f * 1.7, 0.015, 0.6)], 0.05);
+    l.add(&stone, 0.0, 0.45);
     let mut at = d.range(0.07, 0.11);
     let mut gain = 0.5;
     for _ in 0..d.int(2, 3) {
         let f = d.range(950.0, 1400.0);
-        let click = bone(d, f, 0.04);
+        let click = stick(d, f, 0.06);
         l.add(&click, at, gain);
-        at += d.range(0.04, 0.08);
-        gain *= 0.6;
+        at += d.range(0.04, 0.07);
+        gain *= 0.65;
     }
-    let skitter = grit(d, 0.25, |t| 400.0 * (-t / 0.08).exp(), 2500.0, 8000.0);
-    l.add(&skitter, at - 0.05, 0.12);
-    l.buf
+    // The skitter: a few small ticks of the shaft settling.
+    let mut skitter_at = at - 0.04;
+    for _ in 0..d.int(4, 7) {
+        let f = d.range(1800.0, 3200.0);
+        let tick = stick(d, f, 0.02);
+        l.add(&tick, skitter_at, gain * d.range(0.4, 0.7));
+        skitter_at += d.range(0.01, 0.03);
+    }
+    done(l)
 }
 
 // ----- the player's guard -------------------------------------------------------------
@@ -215,66 +392,62 @@ pub(super) fn arrow_wall(d: &mut Dice) -> Vec<f32> {
 /// knocking under it, and the weight of the blow in the arms.
 pub(super) fn block(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
-    l.add(&crack(d, 0.01, 0.0012, 2200.0, 13_000.0), 0.0, 0.85);
+    l.add(&burst(d, 0.01, 0.0015, 900.0, 4500.0), 0.0, 0.4);
     // Held steel rings short: the hand on it kills the ring.
-    let f = d.vary(620.0, 0.1);
-    l.add(&metal(d, f, 0.22, 1.2, 0.0012), 0.0, 0.9);
+    let base = d.vary(560.0, 0.1);
+    let hit = tap(d, 0.0002);
+    l.add(&steel(d, &hit, base, 2000.0, 0.26), 0.0, 1.0);
     let f = d.vary(210.0, 0.1);
-    l.add(&knock(d, f, 0.08, 0.003, 2200.0), 0.0, 0.55);
-    l.add(&thud(d, 135.0, 55.0, 0.06), 0.0, 0.6);
-    // The edges grinding as the blow is turned.
-    let raw = noise(d, samples(0.12));
-    let lo = d.vary(2600.0, 0.1);
-    let mut grind = sweep(&raw, Shape::BandPass, |t| lo + 1800.0 * (t / 0.12), |_| 4.0);
-    shape(&mut grind, |t| ad(t, 0.004, 0.03));
-    l.add(&grind, 0.01, 0.25);
-    l.buf
+    l.add(&hollow(d, f, 0.08), 0.0, 0.25);
+    l.add(&thud(d, 135.0, 60.0, 0.03), 0.0, 0.18);
+    done(l)
 }
 
 /// A parry: a bright, clean ring of steel meeting steel at the right moment,
-/// left to sing, with a quick scrape of the blades sliding apart. Little low
-/// end: it is all edge.
+/// left to sing, rung again as the blades slide apart. Little low end: it
+/// is all edge.
 pub(super) fn parry(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
-    l.add(&crack(d, 0.008, 0.0012, 3500.0, 16_000.0), 0.0, 0.75);
-    let f = d.vary(1350.0, 0.06);
-    l.add(&metal(d, f, 0.9, 0.7, 0.0008), 0.0, 1.0);
-    // A second, higher ring a hair later: the other blade.
-    let g = f * d.range(1.45, 1.6);
-    l.add(&metal(d, g, 0.6, 0.8, 0.0005), d.range(0.004, 0.009), 0.45);
-    let raw = noise(d, samples(0.1));
-    let mut scrape = sweep(
-        &raw,
-        Shape::BandPass,
-        |t| 3500.0 + 3500.0 * (t / 0.1),
-        |_| 6.0,
-    );
-    shape(&mut scrape, |t| bump(t, 0.0, 0.015, 0.1));
-    l.add(&scrape, 0.005, 0.35);
-    l.buf
+    l.add(&burst(d, 0.006, 0.0008, 2000.0, 6000.0), 0.0, 0.3);
+    // The blades sliding apart drive the ring a little longer: friction
+    // through the steel itself, not a hiss beside it.
+    let mut hit = tap(d, 0.00012);
+    let mut slide = band4(&pink(d, samples(0.1)), 1500.0, 5000.0);
+    shape(&mut slide, |t| bump(t, 0.0, 0.02, 0.1) * 0.08);
+    hit.resize(hit.len().max(samples(0.006) + slide.len()), 0.0);
+    for (h, s) in hit[samples(0.006)..].iter_mut().zip(&slide) {
+        *h += s;
+    }
+    let base = d.vary(780.0, 0.06);
+    l.add(&steel(d, &hit, base, 3000.0, 1.3), 0.0, 1.0);
+    // The other blade, a hair later and a little higher.
+    let hit = tap(d, 0.00012);
+    let f = base * d.range(1.12, 1.25);
+    let other = steel(d, &hit, f, 3400.0, 0.9);
+    l.add(&other, d.range(0.004, 0.009), 0.5);
+    done(l)
 }
 
 /// The guard beaten down: a heavy, dull clang, the weapon knocked aside and
 /// rattling, and the blow's weight thudding through.
 pub(super) fn guard_break(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
-    l.add(&crack(d, 0.014, 0.002, 900.0, 9000.0), 0.0, 0.8);
-    let f = d.vary(310.0, 0.08);
-    l.add(&metal(d, f, 0.45, 1.3, 0.0025), 0.0, 0.85);
-    l.add(&thud(d, 115.0, 38.0, 0.16), 0.0, 0.85);
+    l.add(&burst(d, 0.014, 0.002, 600.0, 4000.0), 0.0, 0.4);
+    let base = d.vary(290.0, 0.08);
+    let hit = tap(d, 0.0003);
+    l.add(&steel(d, &hit, base, 1400.0, 0.9), 0.0, 1.0);
+    l.add(&thud(d, 115.0, 42.0, 0.07), 0.0, 0.35);
     // The weapon knocked loose in the hand, clattering.
     let mut at = d.range(0.06, 0.09);
-    let mut gain = 0.45;
+    let mut gain = 0.4;
     for _ in 0..d.int(2, 3) {
-        let f = d.range(700.0, 1100.0);
-        l.add(&metal(d, f, 0.12, 1.5, 0.001), at, gain);
+        let hit = tap(d, 0.00015);
+        let f = d.range(650.0, 1000.0);
+        l.add(&steel(d, &hit, f, 2200.0, 0.14), at, gain);
         at += d.range(0.05, 0.09);
         gain *= 0.6;
     }
-    let n = d.int(5, 8);
-    let gear = jingle(d, n, 0.02, 0.25, 1.0);
-    l.add(&gear, 0.0, 0.3);
-    l.buf
+    done(l)
 }
 
 #[cfg(test)]
@@ -282,18 +455,50 @@ mod tests {
     use super::super::{SoundId, mean};
 
     #[test]
-    fn weapons_and_blows_sit_where_they_should_in_the_spectrum() {
-        // Heavy things have weight at the bottom; light things do not.
+    fn swings_are_soft_air_with_no_hiss() {
+        let light = mean(SoundId::SwingLight);
+        let heavy = mean(SoundId::SwingHeavy);
+        assert!((400.0..900.0).contains(&light.centroid), "{light:?}");
+        assert!((250.0..600.0).contains(&heavy.centroid), "{heavy:?}");
+        assert!(heavy.centroid < light.centroid);
+        for id in [SoundId::SwingLight, SoundId::SwingHeavy, SoundId::Miss] {
+            let m = mean(id);
+            assert!(m.high < 0.03, "{id:?}: {m:?}");
+        }
+    }
+
+    #[test]
+    fn blows_sit_where_they_should_in_the_spectrum() {
+        // The thump carries a blow's weight; the hits themselves do not.
         assert!(mean(SoundId::Thump).low > 0.6);
-        assert!(mean(SoundId::HitArmour).low > mean(SoundId::HitBone).low);
-        assert!(mean(SoundId::SwingHeavy).centroid < mean(SoundId::SwingLight).centroid);
-        // Metal rings longer than bone.
-        assert!(mean(SoundId::HitArmour).seconds > mean(SoundId::HitBone).seconds);
+        // Flesh and bone take a while to settle; metal rings longer.
+        let flesh = mean(SoundId::HitFlesh);
+        let bone = mean(SoundId::HitBone);
+        let armour = mean(SoundId::HitArmour);
+        assert!(flesh.seconds > 0.3, "{flesh:?}");
+        assert!(bone.seconds > 0.3, "{bone:?}");
+        assert!(armour.seconds > bone.seconds);
+        // Plate is carried by its ring, not a thud under it.
+        assert!(armour.low < 0.2 && armour.high > 0.3, "{armour:?}");
+        // The bow is mostly the low thrum of string and limb.
+        let release = mean(SoundId::BowRelease);
+        assert!(
+            release.centroid < 1200.0 && release.high < 0.1,
+            "{release:?}"
+        );
+    }
+
+    #[test]
+    fn the_guard_rings_by_how_the_blow_was_met() {
+        let parry = mean(SoundId::Parry);
+        let block = mean(SoundId::Block);
+        let broken = mean(SoundId::GuardBreak);
         // A parry rings bright and long; a block is short and duller; a
         // broken guard is the heaviest of the three.
-        assert!(mean(SoundId::Parry).centroid > mean(SoundId::Block).centroid);
-        assert!(mean(SoundId::Parry).seconds > mean(SoundId::Block).seconds);
-        assert!(mean(SoundId::GuardBreak).low > mean(SoundId::Parry).low);
-        assert!(mean(SoundId::GuardBreak).centroid < mean(SoundId::Parry).centroid);
+        assert!(parry.high > 0.6, "{parry:?}");
+        assert!(parry.centroid > block.centroid);
+        assert!(parry.seconds > block.seconds);
+        assert!(broken.low > parry.low);
+        assert!(broken.centroid < parry.centroid);
     }
 }
