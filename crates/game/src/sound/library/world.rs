@@ -79,7 +79,13 @@ pub(super) fn rub(
 /// A wooden hinge working: stick-slip pushes at an uneven rate gliding
 /// from `rate0` to `rate1` a second, each one rounded off, ringing a few
 /// broad wood resonances. Uneven and broad, so it groans and never buzzes.
-fn groan(d: &mut Dice, seconds: f32, rate0: f32, rate1: f32, res: &[(f32, f32)]) -> Vec<f32> {
+pub(super) fn groan(
+    d: &mut Dice,
+    seconds: f32,
+    rate0: f32,
+    rate1: f32,
+    res: &[(f32, f32)],
+) -> Vec<f32> {
     let n = samples(seconds);
     let swell = wander(d, seconds, 0.05);
     let mut pushes = vec![0.0; n];

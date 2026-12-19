@@ -7,8 +7,8 @@
 //! device; [`Sfx`] does the playing. Its jitter has its own seeded generator
 //! and never touches the simulation's.
 //!
-//! Under what happens lies the dungeon's own noise, which never stops:
-//! see [`ambience`].
+//! Under what happens lies the dungeon's own noise, which never stops, or
+//! in [Town] the Town's: see [`ambience`].
 
 pub mod ambience;
 pub mod analysis;
@@ -278,12 +278,26 @@ pub fn bed_trim_for(samples: &[f32]) -> f32 {
 /// to stand out); the big moments (a lord, a brute dying, the
 /// guard broken, the player dying, a bolt bursting) are highest. The
 /// dungeon's own small sounds, heard close, sit down among the handling
-/// of things; they are seldom heard close (see [`ambience`]).
+/// of things; they are seldom heard close (see [`ambience`]). So do
+/// [Town]'s far-off sounds.
+///
+/// In [Town]: a few coins clink with the handling of things and a fistful
+/// poured sits with the tells; the townsfolk greet the player low, under
+/// any of it; a lesson learned rings with the level-up's bell, and going
+/// through a portal rushes with a blow. A portal tearing open, the reward
+/// for a layer, stands over the middle, just under the lord's death that
+/// opens it.
 pub fn tier(id: SoundId) -> f32 {
     use SoundId::*;
     match id {
         Footstep => -11.0,
         Settle | Moan | Chain => -12.0 + ambience::LEVEL,
+        TownBell | Owl | Shutter => -12.0 + ambience::LEVEL,
+        GreetMerchant | GreetTrainer => -7.0,
+        CoinClink => -6.0,
+        CoinSpill => -3.0,
+        Train | PortalThrough => 0.0,
+        PortalOpen => 2.0,
         Skitter => -9.0 + ambience::LEVEL,
         Drip => -7.0 + ambience::LEVEL,
         IdleSkeleton | IdleGhoul | IdleBrute => -6.0 + ambience::LEVEL,
@@ -399,6 +413,8 @@ fn is_voice(id: SoundId) -> bool {
             | IdleSkeleton
             | IdleGhoul
             | IdleBrute
+            | GreetMerchant
+            | GreetTrainer
     )
 }
 
@@ -669,43 +685,63 @@ pub fn level_up_cue() -> Option<Cue> {
     Some(Cue::new(SoundId::LevelUp).delay(LEVEL_UP_DELAY))
 }
 
-// Seam: [Town]'s own sounds, laid out for the Town. Each is heard by the
-// player alone unless it says where it is.
+// [Town]'s own sounds, and the portals'. Each is heard by the player alone
+// unless it says where it is.
 
-/// A portal tearing open at `pos` (a layer's boss has fallen), if that has
-/// a sound.
+/// A portal tearing open at `pos` (a layer's boss has fallen): a rip and a
+/// swell, heard from where it opens. Its hum is the ambience's, from then
+/// on (see [`ambience::Around::portals`]).
 #[allow(dead_code)]
 pub fn portal_open_cue(pos: Vec2) -> Option<Cue> {
-    let _ = pos;
-    None
+    Some(Cue::new(SoundId::PortalOpen).at(pos))
 }
 
-/// Stepping through a portal, if that has a sound.
-#[allow(dead_code)]
+/// Stepping through a portal: a rush that swells as the view goes black,
+/// carries through the dark and falls away as the new place comes in.
+/// Played as the player steps in, by the player alone.
 pub fn portal_cue() -> Option<Cue> {
-    None
+    Some(Cue::new(SoundId::PortalThrough))
 }
 
-/// `amount` coin changing hands: found, paid or spent. More coin may sound
-/// like more.
-#[allow(dead_code)]
+/// Coin up to this is a few coins, a clink; this or more is a fistful
+/// poured out.
+pub const FEW_COINS: u64 = 20;
+/// Coin past this sounds no bigger.
+pub const HEAP_OF_COINS: u64 = 200;
+
+/// `amount` coin changing hands: found, paid or spent. A few coins clink;
+/// a fistful pours; within each, more is a little louder, so more coin
+/// never sounds like less. No coin, no sound.
 pub fn coins_cue(amount: u64) -> Option<Cue> {
-    let _ = amount;
-    None
+    if amount == 0 {
+        return None;
+    }
+    // How far `amount` is from `lo` to `hi`, 0..1, as the ear hears it.
+    let grow = |lo: u64, hi: u64| {
+        let (lo, hi) = (lo as f32, hi as f32);
+        ((amount as f32).clamp(lo, hi) / lo).ln() / (hi / lo).ln()
+    };
+    Some(if amount < FEW_COINS {
+        Cue::new(SoundId::CoinClink).gain(0.7 + 0.3 * grow(1, FEW_COINS))
+    } else {
+        Cue::new(SoundId::CoinSpill).gain(0.8 + 0.2 * grow(FEW_COINS, HEAP_OF_COINS))
+    })
 }
 
-/// Something learned from the trainer, if that has a sound.
-#[allow(dead_code)]
+/// Something learned from the trainer: a small bronze bell, struck three
+/// times, by the player alone.
 pub fn train_cue() -> Option<Cue> {
-    None
+    Some(Cue::new(SoundId::Train))
 }
 
 /// One of the townsfolk at `pos` greeting a player who starts to deal with
-/// them, if they have a voice.
-#[allow(dead_code)]
+/// them: the merchant's hum or the trainer's grunt, from where they stand.
 pub fn greet_cue(role: crate::town::Role, pos: Vec2) -> Option<Cue> {
-    let _ = (role, pos);
-    None
+    let id = match role {
+        crate::town::Role::Merchant => SoundId::GreetMerchant,
+        crate::town::Role::Trainer => SoundId::GreetTrainer,
+    };
+    Some(Cue::new(id).at(pos))
 }
 
 /// How a sound at a place is heard from the listener.
@@ -995,7 +1031,8 @@ pub fn bed_play<'a>(bank: &'a Bank, order: &ambience::BedOrder) -> (Option<&'a C
 /// as `scene.wav`, and returns lines of measurements: one per clip, one per
 /// moment of the scene, and the scene as a whole. The beds are written
 /// too, once round each, and `ambience.wav` is most of a minute of the
-/// dungeon left to itself (see [`hush`]).
+/// dungeon left to itself (see [`hush`]); `town.wav` is [Town], left to
+/// itself and then dealt in and left by its portal (see [`town_scene`]).
 ///
 /// Levels are in dB. `loud` is a clip's own [`analysis::loudness`]; `m.pk`
 /// and `m.ld` are its peak and loudness at the master, as it plays when the
@@ -1105,6 +1142,28 @@ pub fn audition(dir: &Path) -> std::io::Result<Vec<String>> {
     }
     lines.push(String::new());
     lines.extend(scene.summary());
+    let town = town_scene(&bank);
+    wav::write(&dir.join("town.wav"), &town.samples, dsp::RATE, 2)?;
+    let calm = &town.samples[2 * dsp::samples(1.0)..2 * dsp::samples(TOWN_ALONE)];
+    lines.push(String::new());
+    lines.push(format!(
+        "town.wav: the Town left to itself {:.1} dB over the whole, loudest {:.0} ms {:.1} dB",
+        analysis::loudness_mean_stereo(calm),
+        analysis::LOUD_WINDOW * 1000.0,
+        analysis::loudness_stereo(calm),
+    ));
+    lines.push(format!(
+        "{:<6} {:<28} {:>6} {:>6}",
+        "at", "moment", "peak", "loud"
+    ));
+    for m in &town.moments {
+        lines.push(format!(
+            "{:<6.2} {:<28} {:>6.1} {:>6.1}",
+            m.at, m.label, m.peak_db, m.loudness
+        ));
+    }
+    lines.push(String::new());
+    lines.extend(town.summary());
     Ok(lines)
 }
 
@@ -1178,9 +1237,11 @@ pub fn hush(bank: &Bank, seconds: f32, depth: u32) -> Vec<f32> {
     out
 }
 
-/// The test fight, mixed, with what it measures.
+/// A scene, mixed, with what it measures.
 #[derive(Debug, Clone)]
 pub struct Scene {
+    /// The file it is written to.
+    pub name: &'static str,
     /// Interleaved stereo at the render rate.
     pub samples: Vec<f32>,
     /// What the limiter did over the whole of it.
@@ -1210,7 +1271,8 @@ impl Scene {
         let m = &self.meter;
         vec![
             format!(
-                "scene.wav: {:.1} s stereo through the mixer",
+                "{}: {:.1} s stereo through the mixer",
+                self.name,
                 self.samples.len() as f32 / 2.0 / dsp::SR
             ),
             format!(
@@ -1559,6 +1621,207 @@ pub fn scene(bank: &Bank) -> Scene {
         })
         .collect();
     Scene {
+        name: "scene.wav",
+        meter: mixer.take_meter(),
+        samples: out,
+        moments,
+    }
+}
+
+/// Seconds [`town_scene`] lasts, and how long the Town is left to itself
+/// at its start.
+pub const TOWN_SECONDS: f32 = 32.0;
+pub const TOWN_ALONE: f32 = 9.0;
+/// When in [`town_scene`] the player steps into the portal.
+const THROUGH_AT: f32 = 27.0;
+/// When in [`town_scene`] the player stands still, the lesson rung out, by
+/// the trainer, and then by the portal before stepping in.
+const STAND_BY_TRAINER: (f32, f32) = (21.0, 22.0);
+const STAND_BY_PORTAL: (f32, f32) = (26.0, THROUGH_AT);
+/// Seconds the view takes to go black, and to come back: the place changes
+/// in the dark between.
+const PORTAL_FADE: f32 = 0.35;
+
+/// [Town], mixed offline exactly as the game would mix it: the player
+/// stands in the square by a brazier and listens; walks to the merchant,
+/// who greets them, and buys and sells; walks to the trainer, who grunts,
+/// and pays for a lesson; then walks up to the portal, its hum growing,
+/// and steps through into the dungeon.
+pub fn town_scene(bank: &Bank) -> Scene {
+    use crate::town::Role;
+    let v = Vec2::new;
+    let square = ambience::Places {
+        torches: vec![v(-2.5, -1.0), v(3.5, -3.5), v(-1.5, -9.5), v(3.0, -12.5)],
+        drips: Vec::new(),
+        key: 0x70_3E,
+    };
+    let below = ambience::Places {
+        torches: vec![v(1.5, -1.5), v(-3.0, 4.0)],
+        drips: vec![v(-2.0, -3.0)],
+        key: 0xB_E10,
+    };
+    let merchant = v(2.6, -2.2);
+    let trainer = v(-3.0, -5.6);
+    let portal = [v(1.0, -16.0)];
+    // Where the listener stands at each moment, and which way they face.
+    let face = |from: Vec2, to: Vec2| (to.x - from.x).atan2(from.y - to.y);
+    let start = v(0.0, 0.0);
+    let at_merchant = v(1.6, -1.3);
+    let at_trainer = v(-2.0, -4.5);
+    let at_portal = v(1.0, -14.6);
+    let path: [(f32, Vec2, f32); 8] = [
+        (0.0, start, 0.0),
+        (TOWN_ALONE, start, 0.0),
+        (10.5, at_merchant, face(at_merchant, merchant)),
+        (14.5, at_merchant, face(at_merchant, merchant)),
+        (17.0, at_trainer, face(at_trainer, trainer)),
+        (STAND_BY_TRAINER.1, at_trainer, face(at_trainer, trainer)),
+        (STAND_BY_PORTAL.0, at_portal, face(at_portal, portal[0])),
+        (STAND_BY_PORTAL.1, at_portal, face(at_portal, portal[0])),
+    ];
+    let listener_at = |t: f32| -> Listener {
+        let k = path.iter().rposition(|p| p.0 <= t).unwrap_or(0);
+        let (t0, p0, y0) = path[k];
+        let Some(&(t1, p1, y1)) = path.get(k + 1) else {
+            return Listener { pos: p0, yaw: y0 };
+        };
+        let x = ((t - t0) / (t1 - t0)).clamp(0.0, 1.0);
+        Listener {
+            pos: p0.lerp(p1, x),
+            yaw: y0 + (y1 - y0) * x,
+        }
+    };
+    let one = |cue: Option<Cue>| -> Vec<Cue> { cue.into_iter().collect() };
+    let script: Vec<(f32, &'static str, Vec<Cue>)> = vec![
+        (0.0, "the Town left to itself", vec![]),
+        (TOWN_ALONE, "walking to the merchant", vec![]),
+        (
+            10.7,
+            "the merchant greets",
+            one(greet_cue(Role::Merchant, merchant)),
+        ),
+        (12.3, "a purchase (60 coin)", one(coins_cue(60))),
+        (13.6, "a sale (8 coin)", one(coins_cue(8))),
+        (14.5, "walking to the trainer", vec![]),
+        (
+            17.2,
+            "the trainer greets",
+            one(greet_cue(Role::Trainer, trainer)),
+        ),
+        (18.8, "a lesson paid (150 coin)", one(coins_cue(150))),
+        (19.4, "something learned", one(train_cue())),
+        (STAND_BY_TRAINER.1, "walking to the portal", vec![]),
+        (STAND_BY_PORTAL.0, "standing by the portal", vec![]),
+        (THROUGH_AT, "through the portal", one(portal_cue())),
+        (THROUGH_AT + PORTAL_FADE, "the dungeon again", vec![]),
+    ];
+    let mut mixer = Mixer::new(dsp::RATE);
+    let mut dice = Rng::for_floor(3, 0, 0x70_3E);
+    let mut state = ambience::Ambience::default();
+    let mut last: Vec<Option<usize>> = vec![None; SoundId::ALL.len()];
+    let mut play = |mixer: &mut Mixer, dice: &mut Rng, cue: Cue, heard: Heard| {
+        let clips = bank.variants(cue.id);
+        let v = pick_variant(dice, clips.len(), last[cue.id.index()]);
+        last[cue.id.index()] = Some(v);
+        mixer.play(
+            clips[v].clone(),
+            Play {
+                gain: cue.gain * bank.trim(cue.id, v) * heard.gain,
+                pan: heard.pan,
+                rate: cue.rate,
+                reverb: heard.reverb,
+                cutoff: heard.cutoff,
+                delay: cue.delay,
+            },
+        );
+    };
+    let frames = dsp::RATE as usize / 60;
+    let dt = 1.0 / 60.0;
+    let mut buf = vec![0.0f32; 2 * frames];
+    let mut out = Vec::with_capacity(2 * dsp::samples(TOWN_SECONDS));
+    let mut next = 0;
+    let mut starts = Vec::new();
+    let mut to_step = 0.0f32;
+    let mut was = listener_at(0.0);
+    for tick in 0..(TOWN_SECONDS * 60.0) as usize {
+        let t = tick as f32 * dt;
+        let gone = t >= THROUGH_AT + PORTAL_FADE;
+        let me = if gone {
+            Listener {
+                pos: Vec2::ZERO,
+                yaw: 0.0,
+            }
+        } else {
+            listener_at(t)
+        };
+        while let Some((at, label, cues)) = script.get(next)
+            && *at <= t
+        {
+            starts.push((out.len() / 2, *label));
+            for &cue in cues {
+                play(&mut mixer, &mut dice, cue, place(me, cue.at, false));
+            }
+            next += 1;
+        }
+        // Footsteps while walking, a little under two a second.
+        let walked = if gone { 0.0 } else { me.pos.distance(was.pos) };
+        was = me;
+        if walked > 1e-4 {
+            to_step -= walked;
+            if to_step <= 0.0 {
+                to_step += stride(walked / dt);
+                let step = Cue::new(SoundId::Footstep);
+                play(&mut mixer, &mut dice, step, place(me, None, false));
+            }
+        } else {
+            to_step = stride(0.0) * 0.5;
+        }
+        let around = if gone {
+            ambience::Around {
+                listener: me,
+                depth: 6,
+                places: &below,
+                enemies: &[],
+                town: false,
+                portals: &[],
+            }
+        } else {
+            ambience::Around {
+                listener: me,
+                depth: 6,
+                places: &square,
+                enemies: &[],
+                town: true,
+                portals: &portal,
+            }
+        };
+        let orders = state.tick(&around, dt, &mut dice, |_| false);
+        for order in &orders.beds {
+            let (clip, p) = bed_play(bank, order);
+            mixer.bed(order.slot, clip.cloned(), p);
+        }
+        for spot in orders.spots {
+            play(&mut mixer, &mut dice, spot.cue, spot.heard);
+        }
+        mixer.render(&mut buf);
+        out.extend_from_slice(&buf);
+    }
+    let moments = starts
+        .iter()
+        .enumerate()
+        .map(|(i, &(from, label))| {
+            let to = starts.get(i + 1).map_or(out.len() / 2, |s| s.0);
+            let part = &out[2 * from..2 * to];
+            Moment {
+                at: from as f32 / dsp::SR,
+                label,
+                peak_db: analysis::db(dsp::peak(part)),
+                loudness: analysis::loudness_stereo(part),
+            }
+        })
+        .collect();
+    Scene {
+        name: "town.wav",
         meter: mixer.take_meter(),
         samples: out,
         moments,
@@ -2201,6 +2464,153 @@ mod tests {
         // Plainly heard, yet no louder than the kill that brought it.
         assert!(bell.loudness > -32.0, "{bell:?}");
         assert!(bell.peak_db < kill.peak_db, "{bell:?} {kill:?}");
+    }
+
+    #[test]
+    fn the_towns_cues_are_what_they_should_be() {
+        use crate::town::Role;
+        let p = Vec2::new(3.0, -4.0);
+        // A portal tears open where the lord fell, heard from there.
+        let open = portal_open_cue(p).expect("a portal opening is heard");
+        assert_eq!((open.id, open.at), (SoundId::PortalOpen, Some(p)));
+        // A big moment, but under the lord's death that brings it.
+        assert!(tier(SoundId::PortalOpen) > tier(SoundId::HitBone));
+        assert!(tier(SoundId::PortalOpen) < tier(SoundId::DeathLord));
+        // Going through, the lesson and the coin are the player's own.
+        let through = portal_cue().expect("going through is heard");
+        assert_eq!((through.id, through.at), (SoundId::PortalThrough, None));
+        let lesson = train_cue().expect("a lesson is heard");
+        assert_eq!((lesson.id, lesson.at), (SoundId::Train, None));
+        assert_eq!(tier(SoundId::Train), tier(SoundId::LevelUp));
+        assert_eq!(coins_cue(0), None);
+        for amount in [1, 7, FEW_COINS - 1] {
+            let c = coins_cue(amount).unwrap();
+            assert_eq!((c.id, c.at), (SoundId::CoinClink, None), "{amount}");
+        }
+        for amount in [FEW_COINS, 60, HEAP_OF_COINS, u64::MAX] {
+            let c = coins_cue(amount).unwrap();
+            assert_eq!((c.id, c.at), (SoundId::CoinSpill, None), "{amount}");
+        }
+        // The townsfolk greet from where they stand, low in the mix, in
+        // their own voices at their own pitch.
+        let merchant = greet_cue(Role::Merchant, p).unwrap();
+        assert_eq!(
+            (merchant.id, merchant.at),
+            (SoundId::GreetMerchant, Some(p))
+        );
+        let trainer = greet_cue(Role::Trainer, p).unwrap();
+        assert_eq!((trainer.id, trainer.at), (SoundId::GreetTrainer, Some(p)));
+        for cue in [merchant, trainer] {
+            assert!(is_voice(cue.id) && VOICE_RATES.contains(&cue.rate));
+            assert!(tier(cue.id) < tier(SoundId::PickUp), "{cue:?}");
+        }
+        let all = [open, through, lesson, merchant, trainer];
+        assert!(all.iter().all(|c| c.rate <= MAX_REPITCH && c.delay == 0.0));
+    }
+
+    /// How loud `cue` plays at the master from close by: the mean over
+    /// its variants, so no one variant decides it.
+    fn heard_db(cue: Cue) -> f32 {
+        let n = cue.id.variants();
+        (0..n)
+            .map(|v| {
+                let clip = &bank().variants(cue.id)[v];
+                analysis::loudness(clip.samples())
+                    + analysis::db(cue.gain * bank().trim(cue.id, v) * engine::audio::MASTER)
+            })
+            .sum::<f32>()
+            / n as f32
+    }
+
+    #[test]
+    fn more_coin_is_never_quieter_than_less() {
+        let amounts = [
+            1,
+            2,
+            5,
+            9,
+            FEW_COINS - 1,
+            FEW_COINS,
+            50,
+            HEAP_OF_COINS - 1,
+            HEAP_OF_COINS,
+            5000,
+            u64::MAX,
+        ];
+        let heard: Vec<f32> = amounts
+            .iter()
+            .map(|&a| heard_db(coins_cue(a).unwrap()))
+            .collect();
+        for (w, a) in heard.windows(2).zip(amounts.windows(2)) {
+            assert!(
+                w[1] >= w[0] - 0.01,
+                "{} coin at {} dB, {} at {}",
+                a[1],
+                w[1],
+                a[0],
+                w[0]
+            );
+        }
+        // A fistful is plainly more than a coin, and a heap no louder than
+        // the tells of a fight.
+        assert!(heard[heard.len() - 1] > heard[0] + 4.0, "{heard:?}");
+        assert!(heard[heard.len() - 1] <= MID_LOUDNESS + tier(SoundId::CoinSpill) + 0.05);
+    }
+
+    #[test]
+    fn the_town_mixes_clean_and_calm() {
+        let town = town_scene(bank());
+        let s = &town.samples;
+        assert!(s.iter().all(|x| x.is_finite()));
+        let peak = town.peak_db();
+        assert!((-16.0..=-4.0).contains(&peak), "peak {peak} dB");
+        let m = town.meter;
+        assert!(m.max_reduction_db() < 0.5, "{:?}", town.summary());
+        // It starts from silence and comes up, never all at once.
+        assert!(dsp::peak(&s[..96]) < 1e-3);
+        // Left to itself the Town is there to be heard, and calmer than
+        // the dungeon left to itself.
+        let calm = &s[2 * dsp::samples(1.0)..2 * dsp::samples(TOWN_ALONE)];
+        let loud = analysis::loudness_mean_stereo(calm);
+        let dungeon = hush(bank(), TOWN_ALONE, 3);
+        let below = analysis::loudness_mean_stereo(&dungeon[2 * dsp::samples(1.0)..]);
+        assert!((-44.0..=-32.0).contains(&loud), "{loud} dB");
+        assert!(loud < below, "the Town {loud} dB, the dungeon {below} dB");
+        let at = |label: &str| {
+            town.moments
+                .iter()
+                .find(|m| m.label == label)
+                .unwrap_or_else(|| panic!("no moment {label}"))
+                .loudness
+        };
+        // A greeting is low, under the coin, under the lesson; going
+        // through the portal is a moment.
+        let (merchant, trainer) = (at("the merchant greets"), at("the trainer greets"));
+        let (sale, purchase) = (at("a sale (8 coin)"), at("a purchase (60 coin)"));
+        let lesson = at("something learned");
+        let through = at("through the portal");
+        assert!(
+            merchant < lesson - 4.0 && trainer < lesson - 4.0,
+            "{merchant} {trainer} {lesson}"
+        );
+        assert!(sale < purchase, "{sale} {purchase}");
+        assert!(
+            merchant > loud + 3.0 && trainer > loud + 3.0,
+            "{merchant} {trainer} {loud}"
+        );
+        assert!(through > purchase && through > lesson - 3.0, "{through}");
+        // The portal is heard from across the square, and grows as it is
+        // walked up to: standing by it is louder than standing by the
+        // trainer, each by a fire.
+        let still = |(a, b): (f32, f32)| {
+            let (a, b) = (2 * dsp::samples(a + 0.15), 2 * dsp::samples(b - 0.05));
+            analysis::loudness_mean_stereo(&s[a..b])
+        };
+        let (far, near) = (still(STAND_BY_TRAINER), still(STAND_BY_PORTAL));
+        assert!(
+            near > far + 3.0,
+            "{far} dB by the trainer, {near} by the portal"
+        );
     }
 
     #[test]

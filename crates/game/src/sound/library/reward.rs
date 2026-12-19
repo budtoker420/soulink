@@ -36,7 +36,7 @@ const HOLD: f32 = 0.85;
 
 /// A soft mallet: a rounded pulse `width` seconds wide with a little grain
 /// in it, cut above `bright` Hz.
-fn mallet(d: &mut Dice, width: f32, bright: f32) -> Vec<f32> {
+pub(super) fn mallet(d: &mut Dice, width: f32, bright: f32) -> Vec<f32> {
     let n = samples(width).max(3);
     let mut raw: Vec<f32> = (0..n)
         .map(|i| {

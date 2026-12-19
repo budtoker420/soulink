@@ -7,7 +7,7 @@
 //! pitches, timings and balances, so no two variants are alike.
 //!
 //! Beside the sounds that play once are the beds that go round and round
-//! under them, the dungeon's own noise (see [`LoopId`]).
+//! under them, the dungeon's own noise and the Town's (see [`LoopId`]).
 
 mod ambience;
 mod combat;
@@ -16,6 +16,7 @@ mod magic;
 mod materials;
 mod props;
 mod reward;
+mod town;
 mod world;
 
 use super::dsp::{Dice, finish};
@@ -26,6 +27,7 @@ use creatures::*;
 use magic::*;
 use props::*;
 use reward::*;
+use town::*;
 use world::*;
 
 /// A sound the game can play.
@@ -118,10 +120,31 @@ pub enum SoundId {
     /// A brute or a lord that has not seen the player, breathing in its
     /// helm.
     IdleBrute,
+    /// A portal tearing open where a layer's lord fell: a rip, and the
+    /// portal's chord swelling up out of it.
+    PortalOpen,
+    /// Stepping through a portal: a rush that carries over the fade.
+    PortalThrough,
+    /// A few coins changing hands.
+    CoinClink,
+    /// A fistful of coin poured out.
+    CoinSpill,
+    /// Something learned from the trainer: a small solemn bell.
+    Train,
+    /// The merchant greeting a customer: a pedlar's hum.
+    GreetMerchant,
+    /// The trainer greeting a pupil: an old soldier's grunt.
+    GreetTrainer,
+    /// A tower bell far off over the Town's roofs.
+    TownBell,
+    /// An owl somewhere off in the dark.
+    Owl,
+    /// A shutter pulled to somewhere in the Town.
+    Shutter,
 }
 
 impl SoundId {
-    pub const ALL: [SoundId; 50] = [
+    pub const ALL: [SoundId; 60] = [
         SoundId::SwingLight,
         SoundId::SwingHeavy,
         SoundId::Miss,
@@ -172,6 +195,16 @@ impl SoundId {
         SoundId::IdleSkeleton,
         SoundId::IdleGhoul,
         SoundId::IdleBrute,
+        SoundId::PortalOpen,
+        SoundId::PortalThrough,
+        SoundId::CoinClink,
+        SoundId::CoinSpill,
+        SoundId::Train,
+        SoundId::GreetMerchant,
+        SoundId::GreetTrainer,
+        SoundId::TownBell,
+        SoundId::Owl,
+        SoundId::Shutter,
     ];
 
     /// Its position in [`SoundId::ALL`].
@@ -232,6 +265,16 @@ impl SoundId {
             SoundId::IdleSkeleton => "idle_skeleton",
             SoundId::IdleGhoul => "idle_ghoul",
             SoundId::IdleBrute => "idle_brute",
+            SoundId::PortalOpen => "portal_open",
+            SoundId::PortalThrough => "portal_through",
+            SoundId::CoinClink => "coin_clink",
+            SoundId::CoinSpill => "coin_spill",
+            SoundId::Train => "train",
+            SoundId::GreetMerchant => "greet_merchant",
+            SoundId::GreetTrainer => "greet_trainer",
+            SoundId::TownBell => "town_bell",
+            SoundId::Owl => "owl",
+            SoundId::Shutter => "shutter",
         }
     }
 
@@ -240,7 +283,7 @@ impl SoundId {
         match self {
             // Heard over and over (a smash for five kinds of prop): more to
             // go round.
-            SoundId::Footstep | SoundId::WoodSmash | SoundId::Drip => 6,
+            SoundId::Footstep | SoundId::WoodSmash | SoundId::Drip | SoundId::CoinClink => 6,
             SoundId::NoticeLord | SoundId::DeathLord | SoundId::PlayerDeath => 4,
             _ => 5,
         }
@@ -313,6 +356,16 @@ impl SoundId {
             SoundId::IdleSkeleton => idle_skeleton(d),
             SoundId::IdleGhoul => idle_ghoul(d),
             SoundId::IdleBrute => idle_brute(d),
+            SoundId::PortalOpen => portal_open(d),
+            SoundId::PortalThrough => portal_through(d),
+            SoundId::CoinClink => coin_clink(d),
+            SoundId::CoinSpill => coin_spill(d),
+            SoundId::Train => train(d),
+            SoundId::GreetMerchant => greet_merchant(d),
+            SoundId::GreetTrainer => greet_trainer(d),
+            SoundId::TownBell => town_bell(d),
+            SoundId::Owl => owl(d),
+            SoundId::Shutter => shutter(d),
         };
         finish(raw, self.level())
     }

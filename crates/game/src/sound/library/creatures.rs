@@ -16,20 +16,20 @@ use crate::sound::dsp::*;
 
 /// A throat: what a voice is shaped by.
 #[derive(Debug, Clone, Copy)]
-struct Throat {
+pub(super) struct Throat {
     /// The tract's formants: centre and bandwidth in Hz, and how loud.
-    formants: [(f32, f32, f32); 4],
+    pub(super) formants: [(f32, f32, f32); 4],
     /// Share of each period the folds stand open: low is pressed and
     /// harsh, high is slack and breathy.
-    open: f32,
+    pub(super) open: f32,
     /// Breath riding on the voice, 0..1.
-    breath: f32,
+    pub(super) breath: f32,
     /// Roughness: a subharmonic and an uneven growl, 0..1.
-    rough: f32,
+    pub(super) rough: f32,
     /// How unsteady the pitch is, as a fraction.
-    jitter: f32,
+    pub(super) jitter: f32,
     /// The band kept, in Hz: everything outside is cut steeply.
-    band: (f32, f32),
+    pub(super) band: (f32, f32),
 }
 
 /// A rotting throat: a dry, cracked moan.
@@ -104,7 +104,7 @@ fn man_throat(d: &mut Dice) -> Throat {
 /// (0..1), `voiced` (0 is all breath, 1 all voice) and `mouth` (scales the
 /// two lowest formants: below 1 closing, above 1 opening wide).
 #[derive(Debug, Clone, Copy)]
-struct Key {
+pub(super) struct Key {
     at: f32,
     hz: f32,
     loud: f32,
@@ -112,7 +112,7 @@ struct Key {
     mouth: f32,
 }
 
-fn key(at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32) -> Key {
+pub(super) fn key(at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32) -> Key {
     Key {
         at,
         hz,
@@ -166,7 +166,7 @@ fn glottal(phase: f32, open: f32) -> f32 {
 /// subharmonic of a growl), with breath noise gated by the folds, all run
 /// through the formants side by side. The line's loudness shapes the
 /// source, so the formants ring out on their own.
-fn voice(d: &mut Dice, throat: &Throat, keys: &[Key]) -> Vec<f32> {
+pub(super) fn voice(d: &mut Dice, throat: &Throat, keys: &[Key]) -> Vec<f32> {
     let seconds = keys[keys.len() - 1].at;
     let n = samples(seconds);
     let drift = wander(d, seconds, 0.07);

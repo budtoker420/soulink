@@ -31,6 +31,12 @@ pub enum LoopId {
     Drone,
     /// A torch burning: the flutter of its flame and the odd soft crack.
     Torch,
+    /// An open portal humming: a slow, beating chord out of no scale.
+    Portal,
+    /// The Town's open air at night: a soft wind over the walls.
+    TownAir,
+    /// Crickets somewhere in the Town's dark.
+    Crickets,
 }
 
 /// The rate the beds are kept at: they are dark enough to need no more,
@@ -38,7 +44,15 @@ pub enum LoopId {
 pub const LOOP_RATE: u32 = RATE / 2;
 
 impl LoopId {
-    pub const ALL: [LoopId; 4] = [LoopId::Air, LoopId::Draught, LoopId::Drone, LoopId::Torch];
+    pub const ALL: [LoopId; 7] = [
+        LoopId::Air,
+        LoopId::Draught,
+        LoopId::Drone,
+        LoopId::Torch,
+        LoopId::Portal,
+        LoopId::TownAir,
+        LoopId::Crickets,
+    ];
 
     /// Its position in [`LoopId::ALL`].
     pub fn index(self) -> usize {
@@ -52,11 +66,15 @@ impl LoopId {
             LoopId::Draught => "bed_draught",
             LoopId::Drone => "bed_drone",
             LoopId::Torch => "bed_torch",
+            LoopId::Portal => "bed_portal",
+            LoopId::TownAir => "bed_town_air",
+            LoopId::Crickets => "bed_crickets",
         }
     }
 
     /// How many variants are rendered. The wide beds have one for each
-    /// ear; a torch has one for each that can be heard at once.
+    /// ear; a torch and a portal have one for each that can be heard at
+    /// once.
     pub fn variants(self) -> usize {
         match self {
             LoopId::Torch => 4,
@@ -73,6 +91,9 @@ impl LoopId {
             LoopId::Draught => &[23.0, 29.0],
             LoopId::Drone => &[16.0, 20.0],
             LoopId::Torch => &[7.0, 8.0, 9.0, 10.0],
+            LoopId::Portal => &[12.0, 15.0],
+            LoopId::TownAir => &[19.0, 23.0],
+            LoopId::Crickets => &[11.0, 14.0],
         };
         lengths[variant % lengths.len()]
     }
@@ -91,6 +112,9 @@ impl LoopId {
             LoopId::Draught => draught(d, seconds),
             LoopId::Drone => drone(d, seconds),
             LoopId::Torch => torch(d, seconds),
+            LoopId::Portal => super::town::portal_hum(d, seconds),
+            LoopId::TownAir => super::town::town_air(d, seconds),
+            LoopId::Crickets => super::town::crickets(d, seconds),
         };
         full.truncate(full.len() & !1);
         // Halve the rate: everything above the new top is cut away first,
@@ -115,7 +139,7 @@ const OVERLAP: f32 = 1.5;
 
 /// Noise for a bed `seconds` long, made by `make` from as many samples as
 /// it is given: long enough to settle and to fold round.
-fn stock(seconds: f32, make: impl FnOnce(usize) -> Vec<f32>) -> Vec<f32> {
+pub(super) fn stock(seconds: f32, make: impl FnOnce(usize) -> Vec<f32>) -> Vec<f32> {
     let lead = samples(LEAD);
     let mut xs = make(lead + samples(seconds) + samples(OVERLAP));
     xs.drain(..lead);
@@ -126,7 +150,7 @@ fn stock(seconds: f32, make: impl FnOnce(usize) -> Vec<f32>) -> Vec<f32> {
 /// its first, which fade in, at equal power (the two are noise, and do not
 /// know each other). What is left is that much shorter and runs from its
 /// last sample into its first as smoothly as anywhere else.
-fn round(xs: &[f32]) -> Vec<f32> {
+pub(super) fn round(xs: &[f32]) -> Vec<f32> {
     let m = samples(OVERLAP).min(xs.len() / 2);
     let n = xs.len() - m;
     let mut out = xs[..n].to_vec();
@@ -140,7 +164,7 @@ fn round(xs: &[f32]) -> Vec<f32> {
 
 /// A steep low-pass run round a loop: the filter is warmed on the loop's
 /// end before it starts, so the join comes out as smooth as it went in.
-fn lowpass4_round(xs: &[f32], freq: f32) -> Vec<f32> {
+pub(super) fn lowpass4_round(xs: &[f32], freq: f32) -> Vec<f32> {
     let warm = samples(0.05).min(xs.len());
     let mut lapped = xs[xs.len() - warm..].to_vec();
     lapped.extend_from_slice(xs);
@@ -149,7 +173,7 @@ fn lowpass4_round(xs: &[f32], freq: f32) -> Vec<f32> {
 
 /// Slow movement for `n` samples: a wander between `lo` and `hi`, changing
 /// every `step` seconds or so.
-fn drift(d: &mut Dice, n: usize, step: f32, lo: f32, hi: f32) -> Vec<f32> {
+pub(super) fn drift(d: &mut Dice, n: usize, step: f32, lo: f32, hi: f32) -> Vec<f32> {
     let mut w = wander(d, n as f32 / SR + 0.01, step);
     w.truncate(n);
     for x in &mut w {
@@ -159,13 +183,13 @@ fn drift(d: &mut Dice, n: usize, step: f32, lo: f32, hi: f32) -> Vec<f32> {
 }
 
 /// `a` and `b`, sample by sample.
-fn times(a: &[f32], b: &[f32]) -> Vec<f32> {
+pub(super) fn times(a: &[f32], b: &[f32]) -> Vec<f32> {
     a.iter().zip(b).map(|(x, y)| x * y).collect()
 }
 
 /// The layers of a bed, each at its own level against the first: summed,
 /// then made to go round.
-fn bed(layers: &[(Vec<f32>, f32)]) -> Vec<f32> {
+pub(super) fn bed(layers: &[(Vec<f32>, f32)]) -> Vec<f32> {
     let n = layers.iter().map(|(l, _)| l.len()).min().unwrap_or(0);
     let mut sum = vec![0.0; n];
     for (layer, gain) in layers {
