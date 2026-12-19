@@ -11,7 +11,10 @@
 //! the winding, and UVs are projected at a fixed texel density so the
 //! chunky texture pixels are the same size all over a model.
 
-use std::f32::consts::{PI, TAU};
+use std::{
+    f32::consts::{PI, TAU},
+    sync::OnceLock,
+};
 
 use engine::{
     MeshData, Vertex,
@@ -31,8 +34,11 @@ pub enum Model {
     Brute,
     /// A layer's boss.
     Lord,
-    /// A treasure chest.
+    /// A treasure chest without its lid: a hollow banded box, dark inside.
     Chest,
+    /// The chest's lid, in the chest's own model space: drawn where it is
+    /// built, it shuts the chest; turned about [`CHEST_HINGE`] it opens.
+    ChestLid,
     /// The player's sword, as held in first person.
     Sword,
     /// A one-handed bearded hatchet.
@@ -56,15 +62,55 @@ pub enum Model {
     Sconce,
     /// A torch's flame, drawn glowing; its base is at the origin.
     Flame,
+    /// Loot on the floor: an iron nasal helm, for head pieces.
+    Helm,
+    /// Loot on the floor: a breastplate with pauldrons lying on its back,
+    /// for chest and shoulder pieces.
+    Cuirass,
+    /// Loot on the floor: a pair of plated gauntlets, for hand pieces.
+    Gauntlets,
+    /// Loot on the floor: a buckled belt, for waist pieces.
+    Belt,
+    /// Loot on the floor: a pair of greaved boots, for leg and foot pieces.
+    Boots,
+    /// Loot on the floor: a heater shield lying face up.
+    Shield,
+    /// Loot on the floor: a quiver of arrows lying on its side.
+    Quiver,
+    /// Loot on the floor: a skull on a small plinth, a mage's focus.
+    Focus,
+    /// The focus skull's eyes, drawn glowing in the item's rarity colour,
+    /// in the focus's own model space.
+    FocusEyes,
+    /// Loot on the floor: a pendant on a chain. Its gem is [`Model::Gem`].
+    Amulet,
+    /// Loot on the floor: a ring with a raised setting for [`Model::Gem`].
+    Ring,
+    /// Loot on the floor: a carved rune stone set with [`Model::Gem`].
+    Trinket,
+    /// A cut gem, drawn glowing in the item's rarity colour on jewellery;
+    /// its point is at the origin.
+    Gem,
+    /// Loot on the floor: a round flask of red healing draught.
+    HealthPotion,
+    /// Loot on the floor: a round flask of blue mana draught.
+    ManaPotion,
+    /// Loot on the floor: a tall labelled vial of green sight elixir.
+    SightElixir,
+    /// The glint over an item on the floor, drawn glowing in its rarity
+    /// colour: a thin four-pointed star centred on the origin, fading
+    /// towards its points.
+    Glint,
 }
 
 impl Model {
-    pub const ALL: [Model; 16] = [
+    pub const ALL: [Model; 34] = [
         Model::Skeleton,
         Model::Ghoul,
         Model::Brute,
         Model::Lord,
         Model::Chest,
+        Model::ChestLid,
         Model::Sword,
         Model::Axe,
         Model::Mace,
@@ -76,6 +122,42 @@ impl Model {
         Model::Bolt,
         Model::Sconce,
         Model::Flame,
+        Model::Helm,
+        Model::Cuirass,
+        Model::Gauntlets,
+        Model::Belt,
+        Model::Boots,
+        Model::Shield,
+        Model::Quiver,
+        Model::Focus,
+        Model::FocusEyes,
+        Model::Amulet,
+        Model::Ring,
+        Model::Trinket,
+        Model::Gem,
+        Model::HealthPotion,
+        Model::ManaPotion,
+        Model::SightElixir,
+        Model::Glint,
+    ];
+
+    /// Things that lie on the floor as loot, each built resting on y = 0
+    /// around the origin. (Weapons lie on the floor as their held models.)
+    pub const GROUND_ITEMS: [Model; 14] = [
+        Model::Helm,
+        Model::Cuirass,
+        Model::Gauntlets,
+        Model::Belt,
+        Model::Boots,
+        Model::Shield,
+        Model::Quiver,
+        Model::Focus,
+        Model::Amulet,
+        Model::Ring,
+        Model::Trinket,
+        Model::HealthPotion,
+        Model::ManaPotion,
+        Model::SightElixir,
     ];
 
     pub fn name(self) -> &'static str {
@@ -85,6 +167,7 @@ impl Model {
             Model::Brute => "brute",
             Model::Lord => "lord",
             Model::Chest => "chest",
+            Model::ChestLid => "chest-lid",
             Model::Sword => "sword",
             Model::Axe => "axe",
             Model::Mace => "mace",
@@ -96,21 +179,74 @@ impl Model {
             Model::Bolt => "bolt",
             Model::Sconce => "sconce",
             Model::Flame => "flame",
+            Model::Helm => "helm",
+            Model::Cuirass => "cuirass",
+            Model::Gauntlets => "gauntlets",
+            Model::Belt => "belt",
+            Model::Boots => "boots",
+            Model::Shield => "shield",
+            Model::Quiver => "quiver",
+            Model::Focus => "focus",
+            Model::FocusEyes => "focus-eyes",
+            Model::Amulet => "amulet",
+            Model::Ring => "ring",
+            Model::Trinket => "trinket",
+            Model::Gem => "gem",
+            Model::HealthPotion => "health-potion",
+            Model::ManaPotion => "mana-potion",
+            Model::SightElixir => "sight-elixir",
+            Model::Glint => "glint",
         }
     }
 
-    /// Seen up close in the player's hands or flying past: built with finer
-    /// texture pixels.
+    /// Seen up close in the player's hands, flying past or at the player's
+    /// feet: built with finer texture pixels.
     fn close_up(self) -> bool {
         !matches!(
             self,
-            Model::Skeleton | Model::Ghoul | Model::Brute | Model::Lord | Model::Chest
+            Model::Skeleton
+                | Model::Ghoul
+                | Model::Brute
+                | Model::Lord
+                | Model::Chest
+                | Model::ChestLid
         )
     }
 
     pub fn from_name(name: &str) -> Option<Model> {
         Model::ALL.into_iter().find(|m| m.name() == name)
     }
+
+    /// The part drawn glowing in an item's rarity colour on this model, if
+    /// it has one, and where it sits in this model's space.
+    pub fn accent(self) -> Option<(Model, Vec3)> {
+        match self {
+            Model::Focus => Some((Model::FocusEyes, Vec3::ZERO)),
+            Model::Amulet => Some((Model::Gem, AMULET_GEM)),
+            Model::Ring => Some((Model::Gem, RING_GEM)),
+            Model::Trinket => Some((Model::Gem, TRINKET_GEM)),
+            _ => None,
+        }
+    }
+}
+
+/// The smallest box holding every vertex of `model`, as (min, max). Built
+/// once for every model and kept.
+pub fn bounds(model: Model) -> (Vec3, Vec3) {
+    static BOUNDS: OnceLock<[(Vec3, Vec3); Model::ALL.len()]> = OnceLock::new();
+    let all = BOUNDS.get_or_init(|| {
+        Model::ALL.map(|m| {
+            build(m).vertices.iter().fold(
+                (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)),
+                |(lo, hi), v| (lo.min(v.position.into()), hi.max(v.position.into())),
+            )
+        })
+    });
+    let index = Model::ALL
+        .iter()
+        .position(|&m| m == model)
+        .expect("every model is listed in Model::ALL");
+    all[index]
 }
 
 /// Adds an axis-aligned box spanning `min`..`max`, every face textured with
@@ -204,6 +340,7 @@ pub fn build(model: Model) -> MeshData {
         Model::Brute => brute(&mut art),
         Model::Lord => lord(&mut art),
         Model::Chest => chest(&mut art),
+        Model::ChestLid => chest_lid(&mut art),
         Model::Sword => sword(&mut art, SWORD_STEEL, SWORD_GUARD, SWORD_GRIP, true),
         Model::Axe => axe(&mut art),
         Model::Mace => mace(&mut art),
@@ -215,6 +352,23 @@ pub fn build(model: Model) -> MeshData {
         Model::Bolt => bolt(&mut art),
         Model::Sconce => sconce(&mut art),
         Model::Flame => flame(&mut art),
+        Model::Helm => helm(&mut art),
+        Model::Cuirass => cuirass(&mut art),
+        Model::Gauntlets => gauntlets(&mut art),
+        Model::Belt => belt(&mut art),
+        Model::Boots => boots(&mut art),
+        Model::Shield => shield(&mut art),
+        Model::Quiver => quiver(&mut art),
+        Model::Focus => focus(&mut art),
+        Model::FocusEyes => focus_eyes(&mut art),
+        Model::Amulet => amulet(&mut art),
+        Model::Ring => ring(&mut art),
+        Model::Trinket => trinket(&mut art),
+        Model::Gem => gem(&mut art),
+        Model::HealthPotion => flask(&mut art, HEALTH_DRAUGHT),
+        Model::ManaPotion => flask(&mut art, MANA_DRAUGHT),
+        Model::SightElixir => vial(&mut art),
+        Model::Glint => glint(&mut art),
     }
     art.mesh
 }
@@ -731,6 +885,97 @@ impl Art {
         for k in 1..points.len() - 1 {
             self.tri(points[0], points[k], points[k + 1], front);
             self.tri(points[0], points[k + 1], points[k], back);
+        }
+    }
+
+    /// Runs `f`, then moves everything it built by `xf`, which must be a
+    /// rotation, uniform scale and translation: a part modelled upright and
+    /// then laid down, or one placed twice.
+    fn transformed(&mut self, xf: Affine3A, f: impl FnOnce(&mut Art)) {
+        let first = self.mesh.vertices.len();
+        f(self);
+        for v in &mut self.mesh.vertices[first..] {
+            v.position = xf.transform_point3(Vec3::from(v.position)).to_array();
+            v.normal = xf
+                .transform_vector3(Vec3::from(v.normal))
+                .normalize()
+                .to_array();
+        }
+    }
+
+    /// Moves the whole mesh so it rests on y = 0, centred on the origin
+    /// across X and Z.
+    fn settle(&mut self) {
+        let (lo, hi) = self.mesh.vertices.iter().fold(
+            (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)),
+            |(lo, hi), v| (lo.min(v.position.into()), hi.max(v.position.into())),
+        );
+        let shift = Vec3::new(-(lo.x + hi.x) / 2.0, -lo.y, -(lo.z + hi.z) / 2.0);
+        for v in &mut self.mesh.vertices {
+            v.position = (Vec3::from(v.position) + shift).to_array();
+        }
+    }
+
+    /// A closed round tube lying flat around `centre`: an oval hoop with
+    /// radii `radii` across X and Z, its section a `sides`-gon of radius
+    /// `r`, in `segments` pieces. A ring's band, a chain.
+    fn hoop(&mut self, centre: Vec3, radii: Vec2, r: f32, segments: usize, sides: usize, m: Mat) {
+        let point = |i: usize, j: usize| {
+            let a = TAU * i as f32 / segments as f32;
+            let b = TAU * j as f32 / sides as f32;
+            let out = Vec3::new(a.cos(), 0.0, a.sin());
+            centre
+                + Vec3::new(radii.x * a.cos(), 0.0, radii.y * a.sin())
+                + out * (r * b.cos())
+                + Vec3::Y * (r * b.sin())
+        };
+        for i in 0..segments {
+            for j in 0..sides {
+                self.quad(
+                    [
+                        point(i, j),
+                        point(i, j + 1),
+                        point(i + 1, j + 1),
+                        point(i + 1, j),
+                    ],
+                    m,
+                );
+            }
+        }
+    }
+
+    /// A flat-topped solid from `y0` up to `y1` over the convex outline
+    /// `points` `(x, z)`, in either winding: a shield, a plinth.
+    fn prism(&mut self, points: &[(f32, f32)], y0: f32, y1: f32, top: Mat, side: Mat) {
+        let mut p: Vec<Vec2> = points.iter().map(|&(x, z)| Vec2::new(x, z)).collect();
+        // Wound so the top, fanned from the first point, faces up.
+        let area: f32 = (0..p.len())
+            .map(|k| {
+                let (a, b) = (p[k], p[(k + 1) % p.len()]);
+                a.y * b.x - a.x * b.y
+            })
+            .sum();
+        if area < 0.0 {
+            p.reverse();
+        }
+        let at = |q: Vec2, y: f32| Vec3::new(q.x, y, q.y);
+        for k in 1..p.len() - 1 {
+            self.tri(at(p[0], y1), at(p[k], y1), at(p[k + 1], y1), top);
+            self.tri(at(p[0], y0), at(p[k + 1], y0), at(p[k], y0), side);
+        }
+        for k in 0..p.len() {
+            let (a, b) = (p[k], p[(k + 1) % p.len()]);
+            self.quad([at(a, y0), at(b, y0), at(b, y1), at(a, y1)], side);
+        }
+    }
+
+    /// Multiplies the tint of everything built since vertex `first` by
+    /// `shade(normal, position)`: shading baked into things drawn glowing,
+    /// which no light will shade.
+    fn bake(&mut self, first: usize, shade: impl Fn(Vec3, Vec3) -> f32) {
+        for v in &mut self.mesh.vertices[first..] {
+            let k = shade(Vec3::from(v.normal), Vec3::from(v.position));
+            v.tint = (Vec3::from(v.tint) * k).to_array();
         }
     }
 }
@@ -1841,50 +2086,154 @@ fn lord(art: &mut Art) {
     art.append(&blade.mesh, xf);
 }
 
-/// A banded wooden chest with a rounded lid and a lock on the front.
+// The chest: its finishes and measurements, shared by body and lid.
+const CHEST_WOOD: Mat = Mat::new(layer::WOOD, 0.85, 0.8, 0.72);
+const CHEST_IRON: Mat = Mat::new(layer::IRON, 0.75, 0.72, 0.7);
+const CHEST_BRASS: Mat = Mat::new(layer::STEEL, 0.66, 0.5, 0.26);
+/// Half the chest's width and depth, and the height of the seam where the
+/// lid sits on the body.
+const CHEST_HALF: Vec2 = Vec2::new(0.28, 0.18);
+const CHEST_SEAM: f32 = 0.25;
+/// How far straps and rims stand proud of the wood.
+const CHEST_PROUD: f32 = 0.007;
+/// The two iron straps' inner and outer x, mirrored either side.
+const CHEST_STRAP: (f32, f32) = (0.15, 0.19);
+
+/// The line the chest's lid turns about to open: along X, at the back edge
+/// of the seam.
+pub const CHEST_HINGE: Vec3 = Vec3::new(0.0, CHEST_SEAM, CHEST_HALF.y);
+
+/// A banded wooden chest's body: a hollow box, dark inside, with iron
+/// straps, corners and rims, a handle at each end and the lock on the
+/// front. [`chest_lid`] sits on it.
 fn chest(art: &mut Art) {
-    let wood = Mat::new(layer::WOOD, 0.85, 0.8, 0.72);
-    let iron = Mat::new(layer::IRON, 0.75, 0.72, 0.7);
-    let brass = Mat::new(layer::STEEL, 0.66, 0.5, 0.26);
+    let (wood, iron, brass) = (CHEST_WOOD, CHEST_IRON, CHEST_BRASS);
+    // Old boards in shadow inside, darkest at the bottom: an empty chest
+    // reads as a dark hole across a room.
+    let inside = Mat::new(layer::WOOD, 0.3, 0.26, 0.22);
+    let bottom = Mat::new(layer::WOOD, 0.16, 0.14, 0.12);
+    let (hx, hz) = (CHEST_HALF.x, CHEST_HALF.y);
+    let e = CHEST_PROUD;
 
-    // The lid's cross-section: heights and half depths, bottom to top.
-    const LID: [(f32, f32); 4] = [(0.25, 0.18), (0.31, 0.18), (0.36, 0.145), (0.39, 0.075)];
-    // Body and lid.
-    let (hx, hz) = (0.28, 0.18);
-    art.block(Vec3::new(-hx, 0.0, -hz), Vec3::new(hx, 0.25, hz), wood);
-    let lid = |art: &mut Art, x: f32, half_x: f32, grow: f32, m: Mat| {
-        for (i, w) in LID.windows(2).enumerate() {
-            let ((y0, z0), (y1, z1)) = (w[0], w[1]);
-            let top = if i == LID.len() - 2 { grow } else { 0.0 };
-            art.taper(
-                Affine3A::from_translation(Vec3::new(x, 0.0, 0.0)),
-                y0,
-                Vec2::new(half_x, z0 + grow),
-                y1 + top,
-                Vec2::new(half_x, z1 + grow),
-                m,
-            );
-        }
-    };
-    lid(art, 0.0, hx, 0.0, wood);
+    // The box: outer walls, the top of the walls, inner walls and floor.
+    let (wall, floor) = (0.03, 0.05);
+    let (x0, x1, z0, z1, y0, y1) = (-hx, hx, -hz, hz, 0.0, CHEST_SEAM);
+    let (ix0, ix1, iz0, iz1) = (x0 + wall, x1 - wall, z0 + wall, z1 - wall);
+    let p = Vec3::new;
+    for (corners, m) in [
+        // Outside: +Z, -Z, +X, -X and underneath.
+        (
+            [p(x0, y0, z1), p(x1, y0, z1), p(x1, y1, z1), p(x0, y1, z1)],
+            wood,
+        ),
+        (
+            [p(x1, y0, z0), p(x0, y0, z0), p(x0, y1, z0), p(x1, y1, z0)],
+            wood,
+        ),
+        (
+            [p(x1, y0, z1), p(x1, y0, z0), p(x1, y1, z0), p(x1, y1, z1)],
+            wood,
+        ),
+        (
+            [p(x0, y0, z0), p(x0, y0, z1), p(x0, y1, z1), p(x0, y1, z0)],
+            wood,
+        ),
+        (
+            [p(x0, y0, z0), p(x1, y0, z0), p(x1, y0, z1), p(x0, y0, z1)],
+            wood,
+        ),
+        // The top of the walls, front, back, left and right.
+        (
+            [p(x0, y1, iz0), p(x1, y1, iz0), p(x1, y1, z0), p(x0, y1, z0)],
+            wood,
+        ),
+        (
+            [p(x0, y1, z1), p(x1, y1, z1), p(x1, y1, iz1), p(x0, y1, iz1)],
+            wood,
+        ),
+        (
+            [
+                p(x0, y1, iz1),
+                p(ix0, y1, iz1),
+                p(ix0, y1, iz0),
+                p(x0, y1, iz0),
+            ],
+            wood,
+        ),
+        (
+            [
+                p(ix1, y1, iz1),
+                p(x1, y1, iz1),
+                p(x1, y1, iz0),
+                p(ix1, y1, iz0),
+            ],
+            wood,
+        ),
+        // Inner walls, facing in, and the floor.
+        (
+            [
+                p(ix0, floor, iz0),
+                p(ix1, floor, iz0),
+                p(ix1, y1, iz0),
+                p(ix0, y1, iz0),
+            ],
+            inside,
+        ),
+        (
+            [
+                p(ix1, floor, iz1),
+                p(ix0, floor, iz1),
+                p(ix0, y1, iz1),
+                p(ix1, y1, iz1),
+            ],
+            inside,
+        ),
+        (
+            [
+                p(ix0, floor, iz1),
+                p(ix0, floor, iz0),
+                p(ix0, y1, iz0),
+                p(ix0, y1, iz1),
+            ],
+            inside,
+        ),
+        (
+            [
+                p(ix1, floor, iz0),
+                p(ix1, floor, iz1),
+                p(ix1, y1, iz1),
+                p(ix1, y1, iz0),
+            ],
+            inside,
+        ),
+        (
+            [
+                p(ix0, floor, iz1),
+                p(ix1, floor, iz1),
+                p(ix1, floor, iz0),
+                p(ix0, floor, iz0),
+            ],
+            bottom,
+        ),
+    ] {
+        art.quad(corners, m);
+    }
 
-    // Iron straps over body and lid, iron corners, rims at the lid seam and
-    // the foot.
-    let e = 0.007;
+    // Iron straps down the front and back, iron corners, rims round the
+    // seam and the foot.
     art.mirrored(|a| {
-        let (x0, x1) = (0.15, 0.19);
-        a.block(
-            Vec3::new(x0, 0.0, -hz - e),
-            Vec3::new(x1, 0.25, hz + e),
-            iron,
-        );
-        lid(a, (x0 + x1) / 2.0, (x1 - x0) / 2.0, e, iron);
-        // Corners, front and back.
+        let (sx0, sx1) = CHEST_STRAP;
         for z in [-1.0, 1.0] {
+            let (zo, zi) = (z * (hz + e), z * (hz - 0.01));
+            a.block(
+                Vec3::new(sx0, 0.0, zo.min(zi)),
+                Vec3::new(sx1, CHEST_SEAM, zo.max(zi)),
+                iron,
+            );
             let (zn, zf) = (z * (hz + e), z * (hz - 0.03));
             a.block(
                 Vec3::new(hx - 0.03, 0.0, zn.min(zf)),
-                Vec3::new(hx + e, 0.25, zn.max(zf)),
+                Vec3::new(hx + e, CHEST_SEAM, zn.max(zf)),
                 iron,
             );
         }
@@ -1895,21 +2244,28 @@ fn chest(art: &mut Art) {
             iron,
         );
     });
-    art.block(
-        Vec3::new(-hx - e, 0.24, -hz - e),
-        Vec3::new(hx + e, 0.262, hz + e),
-        iron,
-    );
+    // The seam rim: a frame over the top of the walls, so the box stays
+    // open.
+    let (r0, r1) = (0.24, 0.262);
+    for (min, max) in [
+        (p(-hx - e, r0, -hz - e), p(hx + e, r1, iz0)),
+        (p(-hx - e, r0, iz1), p(hx + e, r1, hz + e)),
+        (p(-hx - e, r0, iz0), p(ix0, r1, iz1)),
+        (p(ix1, r0, iz0), p(hx + e, r1, iz1)),
+    ] {
+        art.block(min, max, iron);
+    }
     art.block(
         Vec3::new(-hx - e, 0.0, -hz - e),
         Vec3::new(hx + e, 0.02, hz + e),
         iron,
     );
 
-    // The lock: a brass plate over the seam with a keyhole.
+    // The lock: a brass plate up to the seam with a keyhole; its hasp is
+    // on the lid.
     art.block(
         Vec3::new(-0.045, 0.16, -hz - 2.0 * e),
-        Vec3::new(0.045, 0.3, -hz - e),
+        Vec3::new(0.045, r1, -hz - e),
         brass,
     );
     let z = -hz - 2.0 * e - 0.0015;
@@ -1937,6 +2293,54 @@ fn chest(art: &mut Art) {
         ],
         SOCKET,
     );
+}
+
+/// The chest's rounded lid, shut on the body: wood under two iron straps,
+/// with the lock's hasp on the front. Its underside is dark old wood, seen
+/// once it is thrown open.
+fn chest_lid(art: &mut Art) {
+    // The lid's cross-section: heights and half depths, bottom to top.
+    const LID: [(f32, f32); 4] = [
+        (CHEST_SEAM, CHEST_HALF.y),
+        (0.31, CHEST_HALF.y),
+        (0.36, 0.145),
+        (0.39, 0.075),
+    ];
+    let (hx, hz) = (CHEST_HALF.x, CHEST_HALF.y);
+    let e = CHEST_PROUD;
+    let first = art.mesh.vertices.len();
+    let lid = |art: &mut Art, x: f32, half_x: f32, grow: f32, m: Mat| {
+        for (i, w) in LID.windows(2).enumerate() {
+            let ((y0, z0), (y1, z1)) = (w[0], w[1]);
+            let top = if i == LID.len() - 2 { grow } else { 0.0 };
+            art.taper(
+                Affine3A::from_translation(Vec3::new(x, 0.0, 0.0)),
+                y0,
+                Vec2::new(half_x, z0 + grow),
+                y1 + top,
+                Vec2::new(half_x, z1 + grow),
+                m,
+            );
+        }
+    };
+    lid(art, 0.0, hx, 0.0, CHEST_WOOD);
+    art.mirrored(|a| {
+        let (x0, x1) = CHEST_STRAP;
+        lid(a, (x0 + x1) / 2.0, (x1 - x0) / 2.0, e, CHEST_IRON);
+    });
+    art.block(
+        Vec3::new(-0.045, 0.262, -hz - 2.0 * e),
+        Vec3::new(0.045, 0.3, -hz),
+        CHEST_BRASS,
+    );
+    // Everything facing down is the inside of the lid.
+    let underside = Mat::new(layer::WOOD, 0.2, 0.17, 0.15);
+    for v in &mut art.mesh.vertices[first..] {
+        if v.normal[1] < -0.99 {
+            v.tint = underside.tint.to_array();
+            v.layer = underside.layer;
+        }
+    }
 }
 
 /// A straight arming sword standing on its grip: grip centred on the
@@ -2673,6 +3077,711 @@ fn flame(art: &mut Art) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Loot lying on the floor. Each rests on y = 0 around the origin, seen from
+// above at the player's feet: broad, slightly over-sized shapes that say
+// what they are at a glance. Weapons lie on the floor as their held models.
+
+/// Dull plate armour.
+const ARMOUR_STEEL: Mat = Mat::new(layer::STEEL, 0.62, 0.63, 0.66);
+/// Plate in shadow, for the lames under others.
+const ARMOUR_DARK: Mat = Mat::new(layer::STEEL, 0.42, 0.42, 0.44);
+/// Worn boot and glove leather, and the darker turned edges of it.
+const ARMOUR_LEATHER: Mat = Mat::new(layer::LEATHER, 0.9, 0.78, 0.64);
+const DARK_LEATHER: Mat = Mat::new(layer::LEATHER, 0.5, 0.42, 0.36);
+/// The dark inside of a boot, a quiver, a breastplate.
+const HOLLOW: Mat = Mat::new(layer::LEATHER, 0.12, 0.1, 0.09);
+/// Old grey-green glass: the inventory icons' glass in linear light.
+const GLASS: Mat = Mat::new(layer::PLAIN, 0.22, 0.25, 0.26);
+const CORK: Mat = Mat::new(layer::WOOD, 0.72, 0.58, 0.42);
+/// The draughts: the inventory icons' liquid colours in linear light,
+/// lifted half again so they keep their colour in shadow.
+const HEALTH_DRAUGHT: Mat = Mat::new(layer::PLAIN, 0.48, 0.022, 0.016);
+const MANA_DRAUGHT: Mat = Mat::new(layer::PLAIN, 0.087, 0.225, 0.62);
+const SIGHT_DRAUGHT: Mat = Mat::new(layer::PLAIN, 0.3, 0.53, 0.12);
+
+/// Where [`Model::Gem`] sits on the jewellery, in each one's model space:
+/// its point sunk a little into the setting.
+pub const AMULET_GEM: Vec3 = Vec3::new(0.0, 0.006, -0.085);
+pub const RING_GEM: Vec3 = Vec3::new(0.0, 0.016, -0.033);
+pub const TRINKET_GEM: Vec3 = Vec3::new(0.0, 0.028, -0.015);
+
+/// A quad lying flat, facing up whichever way its corners go round.
+fn up_quad(art: &mut Art, mut corners: [Vec3; 4], m: Mat) {
+    let n = (corners[1] - corners[0]).cross(corners[2] - corners[0]);
+    if n.y < 0.0 {
+        corners.reverse();
+    }
+    art.quad(corners, m);
+}
+
+/// A carved groove on a flat top at height `y`, from `a` to `b` (x, z).
+fn groove(art: &mut Art, y: f32, a: Vec2, b: Vec2, half_width: f32) {
+    let d = (b - a).normalize();
+    let n = Vec2::new(d.y, -d.x) * half_width;
+    let at = |p: Vec2| Vec3::new(p.x, y, p.y);
+    up_quad(art, [at(a + n), at(a - n), at(b - n), at(b + n)], SOCKET);
+}
+
+/// An iron nasal helm standing on its rim: a riveted dome over a brass
+/// brow band, a spike on the crown, a nasal bar with dark eye holes either
+/// side, cheek guards and a neck guard. About 0.21 tall.
+fn helm(art: &mut Art) {
+    let steel = ARMOUR_STEEL;
+    let id = Affine3A::IDENTITY;
+    let flat = PI / 8.0;
+    art.lathe(
+        id,
+        &[
+            (0.0, 0.098),
+            (0.075, 0.1),
+            (0.12, 0.088),
+            (0.155, 0.058),
+            (0.176, 0.024),
+            (0.182, 0.0),
+        ],
+        8,
+        flat,
+        steel,
+    );
+    art.lathe(id, &[(0.07, 0.106), (0.095, 0.104)], 8, flat, GOLD);
+    art.cone(
+        Vec3::new(0.0, 0.172, 0.0),
+        Vec3::new(0.0, 0.212, 0.0),
+        0.014,
+        6,
+        GOLD,
+    );
+    // The nasal, down the middle of the front face.
+    art.beam(
+        Vec3::new(0.0, 0.09, -0.099),
+        Vec3::new(0.0, 0.01, -0.094),
+        Vec2::new(0.012, 0.006),
+        Vec2::new(0.01, 0.006),
+        steel,
+    );
+    // Eye holes either side of it, the guards on the faces beside them.
+    let apothem = 0.098 * (PI / 8.0).cos();
+    art.mirrored(|a| {
+        front_poly(
+            a,
+            -apothem - 0.003,
+            &[
+                (0.016, 0.04),
+                (0.035, 0.043),
+                (0.035, 0.064),
+                (0.016, 0.064),
+            ],
+            SOCKET,
+        );
+        let turn = PI / 4.0;
+        let out = Vec3::new(turn.sin(), 0.0, -turn.cos());
+        a.taper(
+            Affine3A::from_rotation_translation(
+                Quat::from_rotation_y(-turn),
+                out * (apothem + 0.004),
+            ),
+            0.002,
+            Vec2::new(0.026, 0.004),
+            0.072,
+            Vec2::new(0.032, 0.004),
+            steel,
+        );
+    });
+    art.taper(
+        Affine3A::from_rotation_translation(
+            Quat::from_rotation_y(PI),
+            Vec3::new(0.0, 0.0, apothem + 0.004),
+        ),
+        0.002,
+        Vec2::new(0.04, 0.004),
+        0.072,
+        Vec2::new(0.036, 0.004),
+        ARMOUR_DARK,
+    );
+}
+
+/// A breastplate lying on its back, neck towards +Z: a curved front plate,
+/// dark inside, with a ridge down the middle, two lames hanging below the
+/// waist and a domed pauldron at each shoulder. About 0.4 by 0.4.
+fn cuirass(art: &mut Art) {
+    let steel = ARMOUR_STEEL;
+    // Modelled standing and facing -Z, then laid down face up.
+    let lay = Affine3A::from_scale(Vec3::splat(0.92)) * Affine3A::from_rotation_x(PI / 2.0);
+    art.transformed(lay, |a| {
+        let half = (-PI / 2.0, PI / 2.0);
+        a.drape(
+            Vec3::ZERO,
+            half,
+            6,
+            &[
+                (0.0, 0.125, 0.07),
+                (0.09, 0.13, 0.085),
+                (0.18, 0.148, 0.098),
+                (0.26, 0.142, 0.088),
+                (0.31, 0.105, 0.06),
+            ],
+            &[0.0],
+            steel,
+            Some(HOLLOW),
+        );
+        for (y, grow) in [(-0.075, 0.006), (-0.035, 0.003)] {
+            a.drape(
+                Vec3::ZERO,
+                half,
+                6,
+                &[
+                    (y, 0.127 + grow, 0.072 + grow),
+                    (y + 0.045, 0.125 + grow, 0.07 + grow),
+                ],
+                &[0.0],
+                ARMOUR_DARK,
+                Some(HOLLOW),
+            );
+        }
+        a.sweep(
+            &[
+                (Vec3::new(0.0, -0.005, -0.071), 0.008, 0.005),
+                (Vec3::new(0.0, 0.09, -0.086), 0.008, 0.005),
+                (Vec3::new(0.0, 0.18, -0.099), 0.008, 0.005),
+                (Vec3::new(0.0, 0.26, -0.089), 0.007, 0.005),
+            ],
+            4,
+            PI / 4.0,
+            Vec3::Z,
+            true,
+            steel,
+        );
+        a.mirrored(|a| {
+            for (base, r, h, m) in [
+                (Vec3::new(0.165, 0.235, 0.0), 0.062, 0.062, ARMOUR_DARK),
+                (Vec3::new(0.135, 0.285, 0.0), 0.075, 0.08, steel),
+            ] {
+                a.lathe(
+                    along(base, base - Vec3::Z * h, 1.0, 1.0),
+                    &[(0.0, r), (0.5, r * 0.86), (1.0, 0.0)],
+                    6,
+                    0.0,
+                    m,
+                );
+            }
+        });
+    });
+    art.settle();
+}
+
+/// One plated gauntlet lying palm down, fingers to -Z and the cuff to +Z,
+/// its thumb to the `side` (+1 or -1) of X.
+fn gauntlet(art: &mut Art, side: f32) {
+    let steel = ARMOUR_STEEL;
+    let c = Vec3::new(0.0, 0.044, 0.0);
+    let cuff = along(c + Vec3::Z * 0.015, c + Vec3::Z * 0.1, 1.0, 1.0);
+    art.lathe(cuff, &[(0.0, 0.03), (1.0, 0.044)], 6, PI / 6.0, steel);
+    art.lathe(cuff, &[(1.0, 0.037), (1.03, 0.037)], 6, PI / 6.0, HOLLOW);
+    art.block(
+        Vec3::new(-0.036, 0.004, -0.075),
+        Vec3::new(0.036, 0.04, 0.02),
+        ARMOUR_LEATHER,
+    );
+    art.block(
+        Vec3::new(-0.034, 0.04, -0.07),
+        Vec3::new(0.034, 0.048, 0.012),
+        steel,
+    );
+    for (x, len) in [
+        (-0.026, 0.05),
+        (-0.009, 0.06),
+        (0.008, 0.058),
+        (0.025, 0.05),
+    ] {
+        art.beam(
+            Vec3::new(x * side, 0.026, -0.07),
+            Vec3::new(x * side, 0.014, -0.07 - len),
+            Vec2::new(0.0085, 0.012),
+            Vec2::new(0.0075, 0.01),
+            steel,
+        );
+    }
+    art.beam(
+        Vec3::new(side * 0.034, 0.022, -0.02),
+        Vec3::new(side * 0.058, 0.014, -0.062),
+        Vec2::new(0.01, 0.011),
+        Vec2::new(0.008, 0.009),
+        steel,
+    );
+}
+
+/// A pair of plated gauntlets lying side by side, a little askew.
+fn gauntlets(art: &mut Art) {
+    art.transformed(
+        Affine3A::from_rotation_translation(
+            Quat::from_rotation_y(0.3),
+            Vec3::new(-0.075, 0.0, 0.0),
+        ),
+        |a| gauntlet(a, 1.0),
+    );
+    art.transformed(
+        Affine3A::from_rotation_translation(
+            Quat::from_rotation_y(-0.25),
+            Vec3::new(0.08, 0.0, 0.03),
+        ),
+        |a| gauntlet(a, -1.0),
+    );
+    art.settle();
+}
+
+/// A leather belt dropped in a loop on its edge, a big brass buckle at the
+/// front and its holed tail lying out across the floor.
+fn belt(art: &mut Art) {
+    let leather = Mat::new(layer::LEATHER, 0.85, 0.72, 0.58);
+    let (rx, rz, h) = (0.12, 0.085, 0.034);
+    let loop_points: Vec<Vec3> = (0..=10)
+        .map(|k| {
+            let a = TAU * k as f32 / 10.0;
+            Vec3::new(rx * a.sin(), 0.0, -rz * a.cos())
+        })
+        .collect();
+    art.band(&loop_points, h, leather, DARK_LEATHER);
+    // The buckle: a frame standing across the strap, and its tongue.
+    let (z0, z1) = (-rz - 0.008, -rz - 0.002);
+    for (min, max) in [
+        (Vec3::new(-0.03, 0.0, z0), Vec3::new(-0.022, 0.046, z1)),
+        (Vec3::new(0.022, 0.0, z0), Vec3::new(0.03, 0.046, z1)),
+        (Vec3::new(-0.022, 0.038, z0), Vec3::new(0.022, 0.046, z1)),
+        (Vec3::new(-0.022, 0.0, z0), Vec3::new(0.022, 0.008, z1)),
+    ] {
+        art.block(min, max, GOLD);
+    }
+    art.block(
+        Vec3::new(-0.022, 0.019, z0 - 0.004),
+        Vec3::new(0.01, 0.025, z0),
+        GOLD,
+    );
+    // The tail, flat on the floor, with two holes.
+    let (t0, t1) = (-rz - 0.034, -rz);
+    art.block(
+        Vec3::new(0.03, 0.0, t0),
+        Vec3::new(0.165, 0.006, t1),
+        leather,
+    );
+    for x in [0.11, 0.135] {
+        let c = Vec2::new(x, (t0 + t1) / 2.0);
+        groove(art, 0.0065, c - Vec2::X * 0.004, c + Vec2::X * 0.004, 0.004);
+    }
+    art.settle();
+}
+
+/// One boot standing, toe to -Z: a leather shaft with a turned-down cuff
+/// and a dark inside, an iron greave down its front, a heeled sole.
+fn boot(art: &mut Art) {
+    let leather = ARMOUR_LEATHER;
+    let oval = Affine3A::from_scale_rotation_translation(
+        Vec3::new(1.0, 1.0, 1.15),
+        Quat::IDENTITY,
+        Vec3::new(0.0, 0.0, 0.015),
+    );
+    let flat = PI / 6.0;
+    art.revolve(
+        oval,
+        &[(0.02, 0.04), (0.15, 0.041)],
+        6,
+        flat,
+        false,
+        leather,
+    );
+    art.revolve(
+        oval,
+        &[(0.14, 0.047), (0.19, 0.05)],
+        6,
+        flat,
+        false,
+        DARK_LEATHER,
+    );
+    art.lathe(oval, &[(0.17, 0.042), (0.186, 0.044)], 6, flat, HOLLOW);
+    art.beam(
+        Vec3::new(0.0, 0.035, 0.05),
+        Vec3::new(0.0, 0.03, -0.1),
+        Vec2::new(0.038, 0.032),
+        Vec2::new(0.034, 0.024),
+        leather,
+    );
+    art.ball(
+        Vec3::new(0.0, 0.026, -0.1),
+        Vec3::new(0.034, 0.024, 0.035),
+        6,
+        3,
+        leather,
+    );
+    art.block(
+        Vec3::new(-0.04, 0.0, -0.138),
+        Vec3::new(0.04, 0.008, 0.088),
+        DARK_LEATHER,
+    );
+    art.block(
+        Vec3::new(-0.036, 0.0, 0.03),
+        Vec3::new(0.036, 0.018, 0.088),
+        DARK_LEATHER,
+    );
+    art.block(
+        Vec3::new(-0.026, 0.05, -0.034),
+        Vec3::new(0.026, 0.15, -0.024),
+        ARMOUR_STEEL,
+    );
+}
+
+/// A pair of greaved boots standing side by side, a little splayed.
+fn boots(art: &mut Art) {
+    art.transformed(
+        Affine3A::from_rotation_translation(
+            Quat::from_rotation_y(0.12),
+            Vec3::new(-0.065, 0.0, 0.0),
+        ),
+        boot,
+    );
+    art.transformed(
+        Affine3A::from_rotation_translation(
+            Quat::from_rotation_y(-0.2),
+            Vec3::new(0.07, 0.0, 0.035),
+        ),
+        boot,
+    );
+    art.settle();
+}
+
+/// A heater shield lying face up, point to +Z: an iron face painted with a
+/// blood-red cross, a brass rim and a brass boss.
+fn shield(art: &mut Art) {
+    let face = Mat::new(layer::IRON, 0.72, 0.7, 0.68);
+    let outline = [
+        (-0.14, -0.16),
+        (0.14, -0.16),
+        (0.146, -0.06),
+        (0.132, 0.04),
+        (0.092, 0.122),
+        (0.0, 0.2),
+        (-0.092, 0.122),
+        (-0.132, 0.04),
+        (-0.146, -0.06),
+    ];
+    art.prism(&outline, 0.0, 0.02, GOLD, GOLD);
+    let inner: Vec<(f32, f32)> = outline
+        .iter()
+        .map(|&(x, z)| (x * 0.9, 0.01 + (z - 0.01) * 0.9))
+        .collect();
+    art.prism(&inner, 0.0, 0.024, face, face);
+    let (y0, y1) = (0.024, 0.0265);
+    art.block(
+        Vec3::new(-0.017, y0, -0.125),
+        Vec3::new(0.017, y1, 0.155),
+        BLOOD_CLOTH,
+    );
+    art.mirrored(|a| {
+        a.block(
+            Vec3::new(0.017, y0, -0.075),
+            Vec3::new(0.105, y1, -0.041),
+            BLOOD_CLOTH,
+        );
+    });
+    art.ball(
+        Vec3::new(0.0, 0.024, -0.058),
+        Vec3::new(0.03, 0.022, 0.03),
+        6,
+        3,
+        GOLD,
+    );
+}
+
+/// A leather quiver lying on its side, mouth to +X, brass-banded, the
+/// fletchings of its arrows standing out of the mouth.
+fn quiver(art: &mut Art) {
+    let r = 0.042;
+    let (a, b) = (Vec3::new(-0.16, r, 0.0), Vec3::new(0.15, r, 0.0));
+    let tube = along(a, b, 1.0, 1.0);
+    art.lathe(
+        tube,
+        &[(0.0, 0.034), (0.06, 0.04), (1.0, 0.044)],
+        6,
+        0.0,
+        ARMOUR_LEATHER,
+    );
+    for (t0, t1) in [(0.12, 0.17), (0.8, 0.85)] {
+        let radius = |t: f32| 0.04 + (t - 0.06) / 0.94 * 0.004 + 0.003;
+        art.lathe(tube, &[(t0, radius(t0)), (t1, radius(t1))], 6, 0.0, GOLD);
+    }
+    art.lathe(tube, &[(1.0, 0.037), (1.008, 0.037)], 6, 0.0, HOLLOW);
+
+    let shaft = Mat::new(layer::WOOD, 0.9, 0.88, 0.86);
+    let feather = Mat::new(layer::BONE, 0.72, 0.7, 0.66);
+    let dyed = Mat::new(layer::CLOTH, 0.42, 0.07, 0.05);
+    for (dy, dz, len, vane) in [
+        (0.012, -0.013, 0.1, dyed),
+        (-0.01, 0.009, 0.11, feather),
+        (0.014, 0.017, 0.085, feather),
+    ] {
+        let start = Vec3::new(0.11, r + dy, dz);
+        let end = start + Vec3::new(len, dy * 0.4, dz * 0.4);
+        art.limb(start, end, 0.0045, 0.0045, 4, shaft);
+        let d = (end - start).normalize();
+        for u in [Vec3::Y, Vec3::Z] {
+            let u = (u - d * d.dot(u)).normalize();
+            let at = |t: f32, h: f32| end - d * t + u * h;
+            art.sheet(
+                &[
+                    at(0.065, 0.004),
+                    at(0.006, 0.004),
+                    at(0.012, 0.016),
+                    at(0.05, 0.015),
+                ],
+                vane,
+                vane,
+            );
+            art.sheet(
+                &[
+                    at(0.065, -0.004),
+                    at(0.05, -0.015),
+                    at(0.012, -0.016),
+                    at(0.006, -0.004),
+                ],
+                vane,
+                vane,
+            );
+        }
+    }
+    art.settle();
+}
+
+/// The focus's plinth height, and where its skull sits: the skeleton's
+/// skull, scaled up, centred and set on the plinth.
+const FOCUS_PLINTH: f32 = 0.03;
+
+fn focus_skull_xf() -> Affine3A {
+    Affine3A::from_translation(Vec3::new(0.0, FOCUS_PLINTH, 0.02))
+        * Affine3A::from_scale(Vec3::splat(1.3))
+        * Affine3A::from_translation(Vec3::new(0.0, -0.8, 0.0))
+}
+
+/// A mage's focus: a skull on a small dark plinth banded in brass. Its
+/// eyes are [`Model::FocusEyes`].
+fn focus(art: &mut Art) {
+    art.block(
+        Vec3::new(-0.085, 0.0, -0.085),
+        Vec3::new(0.085, FOCUS_PLINTH, 0.085),
+        Mat::new(layer::WOOD, 0.5, 0.42, 0.36),
+    );
+    art.block(
+        Vec3::new(-0.089, 0.006, -0.089),
+        Vec3::new(0.089, 0.014, 0.089),
+        GOLD,
+    );
+    let bone = Mat::new(layer::BONE, 0.82, 0.76, 0.62);
+    art.transformed(focus_skull_xf(), |a| skull(a, bone));
+}
+
+/// The focus skull's two eyes, in the focus's model space: small balls in
+/// its sockets, shaded for drawing glowing.
+fn focus_eyes(art: &mut Art) {
+    let eye = Mat::new(layer::PLAIN, 1.0, 1.0, 1.0);
+    art.transformed(focus_skull_xf(), |a| {
+        a.mirrored(|a| {
+            a.ball(
+                Vec3::new(0.025, 0.869, -0.088),
+                Vec3::splat(0.0075),
+                4,
+                2,
+                eye,
+            );
+        });
+    });
+    art.bake(0, |n, _| 0.8 + 0.2 * n.y);
+}
+
+/// An amulet dropped flat: a brass chain in a loop and, on a bail at its
+/// front, a round pendant whose setting holds [`Model::Gem`] at
+/// [`AMULET_GEM`].
+fn amulet(art: &mut Art) {
+    let chain = Mat::new(layer::STEEL, 0.6, 0.48, 0.28);
+    art.hoop(
+        Vec3::new(0.0, 0.005, 0.03),
+        Vec2::new(0.085, 0.07),
+        0.005,
+        14,
+        4,
+        chain,
+    );
+    art.block(
+        Vec3::new(-0.006, 0.0, -0.06),
+        Vec3::new(0.006, 0.008, -0.036),
+        GOLD,
+    );
+    art.lathe(
+        Affine3A::from_translation(Vec3::new(AMULET_GEM.x, 0.0, AMULET_GEM.z)),
+        &[(0.0, 0.026), (0.008, 0.028), (0.012, 0.022)],
+        8,
+        PI / 8.0,
+        GOLD,
+    );
+}
+
+/// A ring lying flat, much bigger than life so it can be seen: a brass
+/// band and a raised cup at its front holding [`Model::Gem`] at
+/// [`RING_GEM`].
+fn ring(art: &mut Art) {
+    art.hoop(
+        Vec3::new(0.0, 0.007, 0.0),
+        Vec2::splat(0.03),
+        0.007,
+        10,
+        4,
+        GOLD,
+    );
+    art.lathe(
+        Affine3A::from_translation(Vec3::new(RING_GEM.x, 0.0, RING_GEM.z)),
+        &[(0.0, 0.01), (0.016, 0.012), (0.022, 0.015)],
+        6,
+        0.0,
+        GOLD,
+    );
+}
+
+/// A small rune stone lying on its back, its rounded head to -Z: carved
+/// grooves round [`Model::Gem`], set in its face at [`TRINKET_GEM`].
+fn trinket(art: &mut Art) {
+    let stone = Mat::new(layer::BONE, 0.5, 0.5, 0.47);
+    let top = 0.034;
+    art.prism(
+        &[
+            (-0.05, 0.075),
+            (0.05, 0.075),
+            (0.054, -0.03),
+            (0.04, -0.065),
+            (0.0, -0.08),
+            (-0.04, -0.065),
+            (-0.054, -0.03),
+        ],
+        0.0,
+        top,
+        stone,
+        stone,
+    );
+    let y = top + 0.0006;
+    let w = 0.0028;
+    let v = Vec2::new;
+    for (a, b) in [
+        (v(0.0, 0.01), v(0.0, 0.062)),
+        (v(0.0, 0.03), v(0.024, 0.048)),
+        (v(0.0, 0.03), v(-0.024, 0.048)),
+        (v(-0.022, -0.042), v(0.0, -0.058)),
+        (v(0.0, -0.058), v(0.022, -0.042)),
+    ] {
+        groove(art, y, a, b, w);
+    }
+}
+
+/// A small cut gem, point down on the origin with a flat table on top,
+/// about 0.036 across and 0.016 tall, shaded for drawing glowing.
+fn gem(art: &mut Art) {
+    art.lathe(
+        Affine3A::IDENTITY,
+        &[(0.0, 0.0), (0.009, 0.018), (0.016, 0.012)],
+        6,
+        0.0,
+        Mat::new(layer::PLAIN, 1.0, 1.0, 1.0),
+    );
+    art.bake(0, |n, _| 0.72 + 0.28 * n.y + 0.08 * n.x);
+}
+
+/// A round flask of `draught` standing on the floor: the draught filling
+/// its belly, grey glass above, a cork in the neck. About 0.16 tall.
+fn flask(art: &mut Art, draught: Mat) {
+    let id = Affine3A::IDENTITY;
+    let flat = PI / 8.0;
+    art.revolve(
+        id,
+        &[(0.0, 0.03), (0.008, 0.044), (0.034, 0.053), (0.058, 0.049)],
+        8,
+        flat,
+        false,
+        draught,
+    );
+    art.lathe(
+        id,
+        &[
+            (0.058, 0.049),
+            (0.078, 0.038),
+            (0.096, 0.017),
+            (0.124, 0.0135),
+            (0.129, 0.018),
+            (0.136, 0.017),
+        ],
+        8,
+        flat,
+        GLASS,
+    );
+    art.lathe(id, &[(0.134, 0.0115), (0.156, 0.0125)], 6, PI / 6.0, CORK);
+}
+
+/// A tall vial of sight elixir standing on the floor: green to its
+/// shoulder, a bone label with a dark eye drawn on it, a cork. About 0.21
+/// tall.
+fn vial(art: &mut Art) {
+    let id = Affine3A::IDENTITY;
+    let flat = PI / 8.0;
+    art.revolve(
+        id,
+        &[(0.0, 0.022), (0.006, 0.027), (0.115, 0.027)],
+        8,
+        flat,
+        false,
+        SIGHT_DRAUGHT,
+    );
+    art.lathe(
+        id,
+        &[
+            (0.115, 0.027),
+            (0.15, 0.027),
+            (0.166, 0.017),
+            (0.18, 0.0135),
+            (0.186, 0.017),
+            (0.192, 0.016),
+        ],
+        8,
+        flat,
+        GLASS,
+    );
+    art.lathe(id, &[(0.19, 0.011), (0.21, 0.012)], 6, PI / 6.0, CORK);
+    let label = Mat::new(layer::BONE, 0.85, 0.8, 0.66);
+    art.lathe(id, &[(0.05, 0.0285), (0.088, 0.0285)], 8, flat, label);
+    front_poly(
+        art,
+        -0.0285 * flat.cos() - 0.0008,
+        &[(-0.009, 0.069), (0.0, 0.062), (0.009, 0.069), (0.0, 0.076)],
+        SOCKET,
+    );
+}
+
+/// The glint over an item on the floor: a tall thin spindle crossed by two
+/// short ones, bright at the heart and fading to its points, for drawing
+/// glowing.
+fn glint(art: &mut Art) {
+    let m = Mat::new(layer::PLAIN, 1.0, 1.0, 1.0);
+    for (half, r) in [
+        (Vec3::Y * 0.09, 0.014),
+        (Vec3::X * 0.045, 0.01),
+        (Vec3::Z * 0.045, 0.01),
+    ] {
+        let first = art.mesh.vertices.len();
+        art.lathe(
+            along(-half, half, 1.0, 1.0),
+            &[(0.0, 0.0), (0.5, r), (1.0, 0.0)],
+            4,
+            0.0,
+            m,
+        );
+        let reach = half.length();
+        art.bake(first, |_, p| 1.0 - 0.85 * (p.length() / reach).min(1.0));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2717,6 +3826,7 @@ mod tests {
             // Centred on the origin, flying along -Z.
             Model::Arrow => (Vec3::new(-0.02, -0.02, -0.24), Vec3::new(0.02, 0.02, 0.24)),
             Model::Bolt => (Vec3::new(-0.08, -0.08, -0.18), Vec3::new(0.08, 0.08, 0.18)),
+            Model::Glint => (Vec3::splat(-0.1), Vec3::splat(0.1)),
             // Stands on the ground and fits under the ceiling, in one tile.
             _ => (Vec3::new(-0.5, -1e-4, -0.75), Vec3::new(0.5, 1.5, 0.75)),
         }
@@ -2851,7 +3961,8 @@ mod tests {
             (Model::Ghoul, 0.7, 0.8),
             (Model::Brute, 1.2, 1.48),
             (Model::Lord, 1.35, 1.45),
-            (Model::Chest, 0.38, 0.42),
+            (Model::Chest, 0.25, 0.27),
+            (Model::ChestLid, 0.38, 0.42),
         ] {
             let h = height(m);
             assert!(h >= low && h <= high, "{} is {h} tall", m.name());
@@ -3171,5 +4282,167 @@ mod tests {
             .collect();
         assert!(normals.iter().any(|n| n.dot(Vec3::NEG_Z) > 0.99));
         assert!(normals.iter().any(|n| n.dot(Vec3::Z) > 0.99));
+    }
+
+    #[test]
+    fn prisms_and_hoops_face_outwards() {
+        let m = Mat::new(0, 1.0, 1.0, 1.0);
+        // Either winding of the outline gives the same, outward solid.
+        for outline in [
+            [
+                (0.0, 0.0),
+                (0.2, 0.0),
+                (0.25, 0.1),
+                (0.1, 0.2),
+                (-0.05, 0.1),
+            ],
+            [
+                (-0.05, 0.1),
+                (0.1, 0.2),
+                (0.25, 0.1),
+                (0.2, 0.0),
+                (0.0, 0.0),
+            ],
+        ] {
+            let mut art = Art::new(1.0);
+            art.prism(&outline, 0.1, 0.3, m, m);
+            assert_outward(&art, Vec3::new(0.1, 0.2, 0.08));
+        }
+        // Every face of a hoop faces away from the line through its tube.
+        let mut art = Art::new(1.0);
+        art.hoop(Vec3::Y, Vec2::new(0.3, 0.2), 0.05, 12, 4, m);
+        for [a, b, c] in triangles(&art.mesh) {
+            let [pa, pb, pc] = [a, b, c].map(|v| Vec3::from(v.position));
+            let mid = (pa + pb + pc) / 3.0;
+            let flat = Vec2::new(mid.x / 0.3, mid.z / 0.2).normalize();
+            let core = Vec3::new(flat.x * 0.3, 1.0, flat.y * 0.2);
+            let n = (pb - pa).cross(pc - pa);
+            assert!(n.dot(mid - core) > 0.0, "hoop face at {mid} faces inwards");
+        }
+    }
+
+    #[test]
+    fn the_lid_shuts_the_hollow_chest() {
+        let (body_lo, body_hi) = bounds(&build(Model::Chest));
+        let (lid_lo, lid_hi) = bounds(&build(Model::ChestLid));
+        // Shut, the two make the chest as it always was: the lid sits on
+        // the seam, its back edge on the hinge, nothing of it below.
+        assert!((lid_lo.y - CHEST_SEAM).abs() < 1e-4, "{lid_lo}");
+        assert!((lid_hi.y - 0.397).abs() < 1e-3);
+        assert!(body_hi.y < lid_hi.y && body_lo.y.abs() < 1e-4);
+        assert!((lid_hi.z - CHEST_HINGE.z - CHEST_PROUD).abs() < 1e-4);
+        assert!((CHEST_HINGE.y - CHEST_SEAM).abs() < 1e-6);
+        // Opened, the box is hollow: a dark floor faces up well below the
+        // seam, inside the walls.
+        let body = build(Model::Chest);
+        let floor: Vec<&Vertex> = body
+            .vertices
+            .iter()
+            .filter(|v| {
+                v.normal[1] > 0.99
+                    && v.position[1] < 0.1
+                    && v.position[0].abs() < CHEST_HALF.x
+                    && v.position[2].abs() < CHEST_HALF.y
+            })
+            .collect();
+        assert!(!floor.is_empty(), "no floor inside the chest");
+        assert!(floor.iter().all(|v| v.tint.iter().all(|&t| t < 0.3)));
+        // The underside of the lid is dark too.
+        let lid = build(Model::ChestLid);
+        assert!(
+            lid.vertices
+                .iter()
+                .filter(|v| v.normal[1] < -0.99)
+                .all(|v| v.tint.iter().all(|&t| t < 0.3))
+        );
+    }
+
+    #[test]
+    fn ground_items_lie_on_the_floor() {
+        for m in Model::GROUND_ITEMS {
+            let (lo, hi) = bounds(&build(m));
+            // Resting on the floor, low, and centred where they lie.
+            assert!(lo.y.abs() < 0.005, "{} rests at {}", m.name(), lo.y);
+            assert!(hi.y < 0.25, "{} is {} tall", m.name(), hi.y);
+            let reach = Vec2::new(lo.x.abs().max(hi.x.abs()), lo.z.abs().max(hi.z.abs()));
+            assert!(reach.length() < 0.3, "{} reaches {reach}", m.name());
+            let centre = (lo + hi) / 2.0;
+            assert!(
+                Vec2::new(centre.x, centre.z).length() < 0.06,
+                "{} is centred at {centre}",
+                m.name()
+            );
+        }
+        // Each is its own shape.
+        for (i, &a) in Model::GROUND_ITEMS.iter().enumerate() {
+            for &b in &Model::GROUND_ITEMS[i + 1..] {
+                assert_ne!(build(a), build(b), "{} and {}", a.name(), b.name());
+            }
+        }
+    }
+
+    #[test]
+    fn accents_sit_in_their_settings() {
+        for m in Model::ALL {
+            let Some((accent, at)) = m.accent() else {
+                continue;
+            };
+            let (lo, hi) = bounds(&build(m));
+            let (alo, ahi) = bounds(&build(accent));
+            let (alo, ahi) = (alo + at, ahi + at);
+            // Within the model's footprint (eyes stand a little proud of
+            // the face), sunk into it and standing out of it.
+            let (lo, hi) = (lo - Vec3::splat(0.01), hi + Vec3::splat(0.01));
+            assert!(
+                alo.x >= lo.x && ahi.x <= hi.x && alo.z >= lo.z && ahi.z <= hi.z,
+                "{}'s {} is off it",
+                m.name(),
+                accent.name()
+            );
+            assert!(alo.y < hi.y, "{}'s {} floats", m.name(), accent.name());
+            if accent == Model::Gem {
+                assert!(ahi.y > hi.y - 0.01, "{}'s gem is buried", m.name());
+            }
+            // Something of the model sits close round the accent's foot.
+            let middle = (alo + ahi) / 2.0;
+            let base = build(m).vertices.iter().any(|v| {
+                let p = Vec3::from(v.position);
+                (p.y - alo.y).abs() < 0.012
+                    && Vec2::new(p.x - middle.x, p.z - middle.z).length() < 0.04
+            });
+            assert!(base, "{}'s {} floats", m.name(), accent.name());
+        }
+        for m in [Model::Amulet, Model::Ring, Model::Trinket, Model::Focus] {
+            assert!(m.accent().is_some(), "{} has no accent", m.name());
+        }
+    }
+
+    #[test]
+    fn the_glint_fades_towards_its_points() {
+        let glint = build(Model::Glint);
+        let tint = |v: &Vertex| Vec3::from(v.tint).length();
+        let heart = glint
+            .vertices
+            .iter()
+            .filter(|v| Vec3::from(v.position).length() < 0.02)
+            .map(tint)
+            .fold(0.0, f32::max);
+        let tips = glint
+            .vertices
+            .iter()
+            .filter(|v| Vec3::from(v.position).length() > 0.04)
+            .map(tint)
+            .fold(0.0, f32::max);
+        assert!(tips < heart * 0.5, "tips {tips}, heart {heart}");
+        // Taller than it is wide: it stands upright over the item.
+        let (lo, hi) = bounds(&glint);
+        assert!(hi.y - lo.y > 1.5 * (hi.x - lo.x));
+    }
+
+    #[test]
+    fn the_bounds_table_matches_the_meshes() {
+        for m in Model::ALL {
+            assert_eq!(super::bounds(m), bounds(&build(m)), "{}", m.name());
+        }
     }
 }

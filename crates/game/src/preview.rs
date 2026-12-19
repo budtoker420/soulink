@@ -6,20 +6,60 @@ use engine::{
 };
 
 use crate::{
+    actors,
     models::{self, Model},
     player::EYE_HEIGHT,
     textures::layer,
     torches, world,
 };
 
-/// The model (its elite version if `elite` and it has one) on a patch of
-/// floor in front of a wall, turned `spin_degrees` to its right, and a
-/// camera at the player's eye height facing its front.
+/// Models only ever drawn glowing (unlit).
+fn glowing(model: Model) -> bool {
+    matches!(
+        model,
+        Model::Bolt | Model::Flame | Model::Glint | Model::Gem | Model::FocusEyes
+    )
+}
+
+/// What the stage shows for `model` (its elite version if `elite` and it
+/// has one). The chest is shown whole: `chest` with its lid shut,
+/// `chest-lid` with the lid thrown open.
+pub fn shown(model: Model, elite: bool) -> MeshData {
+    let open = match model {
+        Model::Chest => 0.0,
+        Model::ChestLid => 1.0,
+        _ => {
+            return elite
+                .then(|| models::build_elite(model))
+                .flatten()
+                .unwrap_or_else(|| models::build(model));
+        }
+    };
+    let mut mesh = models::build(Model::Chest);
+    let lid = models::build(Model::ChestLid);
+    let pose = actors::lid_pose(open);
+    let base = mesh.vertices.len() as u32;
+    mesh.vertices.extend(lid.vertices.iter().map(|v| {
+        let mut v = *v;
+        v.position = pose.transform_point3(Vec3::from(v.position)).to_array();
+        v.normal = pose
+            .transform_vector3(Vec3::from(v.normal))
+            .normalize()
+            .to_array();
+        v
+    }));
+    mesh.indices.extend(lid.indices.iter().map(|i| i + base));
+    mesh
+}
+
+/// The model (as [`shown`]) on a patch of floor in front of a wall, turned
+/// `spin_degrees` to its right, and a camera at the player's eye height
+/// facing its front: looking down at it, for loot lying on the floor.
 pub fn stage(model: Model, elite: bool, spin_degrees: f32) -> (MeshData, FrameParams) {
     let mut mesh = MeshData::default();
-    // The bolt is shown unlit (see below), so its set is darkened to the
-    // dim stone it would be seen against.
-    let set_tint = if matches!(model, Model::Bolt | Model::Flame) {
+    // Glowing models are shown unlit (see below), so their set is darkened
+    // to the dim stone they would be seen against.
+    let set_tint = if glowing(model) {
         Vec3::splat(0.06)
     } else {
         Vec3::ONE
@@ -75,7 +115,11 @@ pub fn stage(model: Model, elite: bool, spin_degrees: f32) -> (MeshData, FramePa
     // the floor, float at eye height with their middle in the centre of
     // the view.
     let (distance, floating) = match model {
-        Model::Chest => (1.1, false),
+        Model::Chest | Model::ChestLid => (1.1, false),
+        Model::Gem => (0.15, true),
+        Model::FocusEyes => (0.3, true),
+        Model::Glint => (0.35, true),
+        m if Model::GROUND_ITEMS.contains(&m) => (0.5, false),
         Model::Brute | Model::Lord => (2.3, false),
         Model::Sword | Model::Axe | Model::Mace => (0.75, true),
         Model::Greataxe | Model::Bow => (1.0, true),
@@ -88,10 +132,7 @@ pub fn stage(model: Model, elite: bool, spin_degrees: f32) -> (MeshData, FramePa
         Model::Flame => (0.5, true),
         _ => (1.8, false),
     };
-    let model_mesh = elite
-        .then(|| models::build_elite(model))
-        .flatten()
-        .unwrap_or_else(|| models::build(model));
+    let model_mesh = shown(model, elite);
     let lift = if floating {
         let (low, high) = model_mesh
             .vertices
@@ -146,7 +187,7 @@ pub fn stage(model: Model, elite: bool, spin_degrees: f32) -> (MeshData, FramePa
     };
     // Glowing models are drawn unlit: full ambient and no torch shows them
     // as they will look.
-    let lighting = if matches!(model, Model::Bolt | Model::Flame) {
+    let lighting = if glowing(model) {
         Lighting {
             light_color: Vec3::ZERO,
             ambient: Vec3::ONE,
@@ -155,11 +196,18 @@ pub fn stage(model: Model, elite: bool, spin_degrees: f32) -> (MeshData, FramePa
     } else {
         torch
     };
+    // Loot on the floor is looked down at, as the player sees it at their
+    // feet.
+    let pitch = if Model::GROUND_ITEMS.contains(&model) {
+        -(EYE_HEIGHT - 0.06).atan2(distance)
+    } else {
+        0.0
+    };
     let frame = FrameParams {
         camera: Camera {
             position: eye,
             yaw: std::f32::consts::PI,
-            pitch: 0.0,
+            pitch,
             ..Default::default()
         },
         lighting,
@@ -176,7 +224,7 @@ mod tests {
         for m in Model::ALL {
             let (mesh, frame) = stage(m, false, 30.0);
             let set_quads = 16 + 4;
-            assert_eq!(mesh.quad_count(), set_quads + models::build(m).quad_count());
+            assert_eq!(mesh.quad_count(), set_quads + shown(m, false).quad_count());
             if let Some(elite) = models::build_elite(m) {
                 let (mesh, _) = stage(m, true, 30.0);
                 assert_eq!(mesh.quad_count(), set_quads + elite.quad_count());
@@ -186,5 +234,31 @@ mod tests {
             // The camera looks towards the model at the origin.
             assert!(frame.camera.forward().dot(-frame.camera.position) > 0.0);
         }
+    }
+
+    #[test]
+    fn loot_on_the_floor_is_in_view() {
+        for m in Model::GROUND_ITEMS {
+            let (_, frame) = stage(m, false, 0.0);
+            let p = frame
+                .camera
+                .view_proj(16.0 / 9.0)
+                .project_point3(Vec3::ZERO);
+            assert!(p.x.abs() < 0.2 && p.y.abs() < 0.5, "{}: {p}", m.name());
+        }
+    }
+
+    #[test]
+    fn the_chest_is_shown_whole_shut_or_open() {
+        let height = |m| {
+            shown(m, false)
+                .vertices
+                .iter()
+                .map(|v| v.position[1])
+                .fold(0.0, f32::max)
+        };
+        // Shut, as tall as the lid; open, the lid stands up over the body.
+        assert!((height(Model::Chest) - 0.397).abs() < 1e-3);
+        assert!(height(Model::ChestLid) > 0.55);
     }
 }

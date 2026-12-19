@@ -1,11 +1,11 @@
-//! How the moving things are posed and drawn: enemies, chests and the
-//! player's held sword. Everything is a rigid model, so life comes from
-//! moving, tilting and tinting the whole thing.
+//! How the moving things are posed and drawn: enemies, chests, loot on the
+//! floor and the player's held sword. Everything is a rigid model, so life
+//! comes from moving, tilting and tinting the whole thing.
 
-use std::f32::consts::PI;
+use std::f32::consts::{PI, TAU};
 
 use engine::{
-    Gpu, MeshId, Renderer, Scene,
+    Color, Gpu, MeshId, Renderer, Scene,
     glam::{Mat4, Vec2, Vec3},
 };
 
@@ -14,7 +14,8 @@ use crate::{
         Attack, Combat, DEATH_TIME, Enemy, EnemyKind, Fighter, HURT_TIME, Mind, Shot, ShotKind,
         Swing,
     },
-    items::{Item, WeaponKind},
+    inventory_ui::rarity_color,
+    items::{Consumable, Item, ItemId, ItemKind, OffHandKind, Rarity, Slot, WeaponKind},
     models::{self, Model},
 };
 
@@ -367,22 +368,278 @@ pub fn draw(
     draw_held(scene, models, &combat.fighter, held, time, player_moving);
 }
 
+/// How far a fully opened chest's lid is thrown back from shut, in radians:
+/// past upright, so it leans back on its hinge and the chest reads as open
+/// (and emptied) from across a room.
+pub const LID_OPEN_ANGLE: f32 = 1.95;
+
+/// How far the lid stands open, in radians, `open` of the way (0 to 1)
+/// through opening: flung up fast and slowing as it comes to rest, never
+/// going back on itself.
+pub fn lid_angle(open: f32) -> f32 {
+    let t = if open.is_nan() {
+        0.0
+    } else {
+        open.clamp(0.0, 1.0)
+    };
+    LID_OPEN_ANGLE * (1.0 - (1.0 - t).powi(3))
+}
+
+/// The lid's transform in the chest's model space, `open` of the way open:
+/// turned up about its hinge at the back of the seam.
+pub fn lid_pose(open: f32) -> Mat4 {
+    let hinge = models::CHEST_HINGE;
+    Mat4::from_translation(hinge)
+        * Mat4::from_rotation_x(lid_angle(open))
+        * Mat4::from_translation(-hinge)
+}
+
+/// The way a chest at `pos` is turned. Chests face out of their corner well
+/// enough turned a fixed way that varies from chest to chest.
+fn chest_turn(pos: Vec2) -> f32 {
+    ((pos.x * 3.0 + pos.y * 5.0) as i32).rem_euclid(4) as f32 * (PI / 2.0)
+}
+
 /// Adds the chest standing at `pos`. `open` runs from 0 (shut) to 1 (the lid
 /// thrown right back).
 pub fn draw_chest(scene: &mut Scene, models: &ModelSet, pos: Vec2, open: f32) {
-    // The lid cannot move yet.
-    let _ = open;
-    // Chests face out of their corner well enough turned a fixed way that
-    // varies from chest to chest.
-    let turn = ((pos.x * 3.0 + pos.y * 5.0) as i32).rem_euclid(4) as f32 * (PI / 2.0);
-    scene.draw(models.id(Model::Chest), standing(pos, turn), Vec3::ONE);
+    let at = standing(pos, chest_turn(pos));
+    scene.draw(models.id(Model::Chest), at, Vec3::ONE);
+    scene.draw(models.id(Model::ChestLid), at * lid_pose(open), Vec3::ONE);
+}
+
+/// How far from where it lies any part of an item on the floor reaches,
+/// across the floor. Long weapons are drawn smaller to fit, so an item at
+/// least this far from a wall never shows through it.
+pub const GROUND_REACH: f32 = 0.35;
+/// Items lie this far above the floor, so nothing flat on them flickers
+/// against it.
+const GROUND_LIFT: f32 = 0.002;
+/// How far a glint's points reach up and down from its heart, at size 1
+/// (see [`Model::Glint`]), and the clear gap left between them and the item.
+const GLINT_HALF_HEIGHT: f32 = 0.09;
+const GLINT_GAP: f32 = 0.05;
+/// How far the faint light of the rarest items reaches.
+const GLINT_LIGHT_RADIUS: f32 = 1.4;
+
+/// How an item of some rarity shows on the floor.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Shine {
+    /// The glint's size, 1 being [`Model::Glint`] as built.
+    size: f32,
+    /// The glint's brightness, times the rarity colour.
+    brightness: f32,
+    /// How far the glint's brightness swells and ebbs, as a fraction of it.
+    pulse: f32,
+    /// The brightness of a gem or glowing eyes on the item, times the
+    /// rarity colour.
+    accent: f32,
+    /// The strength of the small light thrown on the floor round it, times
+    /// the rarity colour; 0 for none.
+    light: f32,
+}
+
+/// How each rarity shines. Every item has a glint, so even a common one can
+/// be found in the dark; a common one's is small, pale, faint and steady.
+/// Each tier up is bigger, brighter and pulses more, and only the top two
+/// throw a little light, to spare the scene's few lights for the torches.
+fn shine(rarity: Rarity) -> Shine {
+    let (size, brightness, pulse, accent, light) = match rarity {
+        // The darker rarity colours (blue, purple) are pushed harder, so
+        // each tier is brighter to the eye than the one below.
+        Rarity::Common => (0.6, 0.35, 0.0, 0.45, 0.0),
+        Rarity::Uncommon => (0.75, 0.8, 0.08, 0.8, 0.0),
+        Rarity::Rare => (0.9, 1.3, 0.12, 1.4, 0.0),
+        Rarity::Epic => (1.05, 1.8, 0.16, 2.0, 0.22),
+        Rarity::Legendary => (1.25, 2.0, 0.2, 1.6, 0.4),
+    };
+    Shine {
+        size,
+        brightness,
+        pulse,
+        accent,
+        light,
+    }
+}
+
+/// An sRGB colour in the linear light the scene works in.
+fn linear(c: Color) -> Vec3 {
+    let f = |c: f32| {
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    Vec3::new(f(c.r), f(c.g), f(c.b))
+}
+
+/// The model an item lies on the floor as: a weapon as itself, armour as
+/// the piece that says its slot best (some slots share one), the rest as
+/// their own things.
+pub fn ground_model(item: &Item) -> Model {
+    match item.kind {
+        ItemKind::Weapon { kind, .. } => held_model(kind),
+        ItemKind::OffHand { kind, .. } => match kind {
+            OffHandKind::Shield => Model::Shield,
+            OffHandKind::Focus => Model::Focus,
+            OffHandKind::Quiver => Model::Quiver,
+        },
+        ItemKind::Armour { slot, .. } => match slot {
+            Slot::Head => Model::Helm,
+            Slot::Hands => Model::Gauntlets,
+            Slot::Waist => Model::Belt,
+            Slot::Legs | Slot::Feet => Model::Boots,
+            // Chest and shoulders, and (as a fallback) a piece naming a
+            // slot that is not armour's.
+            _ => Model::Cuirass,
+        },
+        ItemKind::Amulet => Model::Amulet,
+        ItemKind::Ring => Model::Ring,
+        ItemKind::Trinket => Model::Trinket,
+        ItemKind::Consumable(c) => match c {
+            Consumable::HealthPotion(_) => Model::HealthPotion,
+            Consumable::ManaPotion(_) => Model::ManaPotion,
+            Consumable::SightElixir => Model::SightElixir,
+        },
+    }
+}
+
+/// The way an item lies, from its id: a turn about the vertical (radians)
+/// and a phase for its glint's bob and pulse, so no two items lie or shine
+/// in step.
+fn item_turn(id: ItemId) -> (f32, f32) {
+    let mut h = id.0.wrapping_mul(0x9E37_79B9);
+    h ^= h >> 16;
+    h = h.wrapping_mul(0x85EB_CA6B);
+    h ^= h >> 13;
+    let unit = |bits: u32| bits as f32 / 65536.0;
+    (unit(h & 0xFFFF) * TAU, unit(h >> 16) * TAU)
+}
+
+/// One mesh to draw: which model, where, its tint, and whether it glows.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Part {
+    pub model: Model,
+    pub transform: Mat4,
+    pub tint: Vec3,
+    /// Drawn with [`Scene::draw_glow`]: unlit, showing its own colour.
+    pub glow: bool,
+}
+
+/// How an item on the floor is drawn at one moment: at most three parts
+/// (the item, a glowing gem or eyes on it, the glint over it) and, for the
+/// rarest, one faint light.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GroundLook {
+    pub parts: [Option<Part>; 3],
+    /// Position, colour and radius, as for [`Scene::light`].
+    pub light: Option<(Vec3, Vec3, f32)>,
+}
+
+impl GroundLook {
+    /// The parts there are.
+    pub fn parts(&self) -> impl Iterator<Item = &Part> {
+        self.parts.iter().flatten()
+    }
+}
+
+/// The smallest box holding the box `lo`..`hi` once moved by `m`.
+fn moved_box(m: Mat4, lo: Vec3, hi: Vec3) -> (Vec3, Vec3) {
+    (0..8).fold(
+        (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)),
+        |(a, b), i| {
+            let corner = Vec3::new(
+                if i & 1 == 0 { lo.x } else { hi.x },
+                if i & 2 == 0 { lo.y } else { hi.y },
+                if i & 4 == 0 { lo.z } else { hi.z },
+            );
+            let p = m.transform_point3(corner);
+            (a.min(p), b.max(p))
+        },
+    )
+}
+
+/// How `item` lying on the floor at `pos` is drawn at `time` (seconds).
+/// The item rests on the floor centred on `pos`, turned a way that comes
+/// from its id, within [`GROUND_REACH`] of it; weapons lie flat. Over it a
+/// glint in its rarity colour bobs and, for better tiers, pulses (see
+/// [`shine`]).
+pub fn ground_item_look(item: &Item, pos: Vec2, time: f32) -> GroundLook {
+    let model = ground_model(item);
+    // Held weapons stand on their grips with their flats to the sides:
+    // tipped over onto a flat.
+    let laid = match item.kind {
+        ItemKind::Weapon { .. } => Mat4::from_rotation_z(-PI / 2.0),
+        _ => Mat4::IDENTITY,
+    };
+    let (lo, hi) = models::bounds(model);
+    let (lo, hi) = moved_box(laid, lo, hi);
+    let centre = (lo + hi) / 2.0;
+    let across = Vec2::new(hi.x - lo.x, hi.z - lo.z).length() / 2.0;
+    let scale = (GROUND_REACH / across.max(1e-6)).min(1.0);
+    let (turn, phase) = item_turn(item.id);
+    let at = Mat4::from_translation(Vec3::new(pos.x, GROUND_LIFT, pos.y))
+        * Mat4::from_rotation_y(turn)
+        * Mat4::from_scale(Vec3::splat(scale))
+        * Mat4::from_translation(Vec3::new(-centre.x, -lo.y, -centre.z))
+        * laid;
+    let top = GROUND_LIFT + (hi.y - lo.y) * scale;
+
+    let shine = shine(item.rarity);
+    let colour = linear(rarity_color(item.rarity));
+    let swell = 1.0 + shine.pulse * (time * 2.4 + phase).sin();
+    let mut parts = [None; 3];
+    parts[0] = Some(Part {
+        model,
+        transform: at,
+        tint: Vec3::ONE,
+        glow: false,
+    });
+    if let Some((accent, offset)) = model.accent() {
+        parts[1] = Some(Part {
+            model: accent,
+            transform: at * Mat4::from_translation(offset),
+            tint: colour * shine.accent * swell,
+            glow: true,
+        });
+    }
+    let bob = 0.012 * (time * 1.7 + phase).sin();
+    let heart = Vec3::new(
+        pos.x,
+        top + GLINT_GAP + GLINT_HALF_HEIGHT * shine.size + bob,
+        pos.y,
+    );
+    parts[2] = Some(Part {
+        model: Model::Glint,
+        transform: Mat4::from_translation(heart)
+            * Mat4::from_rotation_y(time * 0.9 + phase)
+            * Mat4::from_scale(Vec3::splat(shine.size)),
+        tint: colour * shine.brightness * swell,
+        glow: true,
+    });
+    let light =
+        (shine.light > 0.0).then(|| (heart, colour * shine.light * swell, GLINT_LIGHT_RADIUS));
+    GroundLook { parts, light }
 }
 
 /// Adds `item` lying on the floor at `pos`, so the player can tell at a
 /// glance that it is a pickup, what kind of thing it is and how rare.
+/// `time` is the world's running time in seconds. At most three draws and,
+/// for epic and legendary items only, one small light.
 pub fn draw_ground_item(scene: &mut Scene, models: &ModelSet, item: &Item, pos: Vec2, time: f32) {
-    // Nothing lies on the floor yet.
-    let _ = (scene, models, item, pos, time);
+    let look = ground_item_look(item, pos, time);
+    for part in look.parts() {
+        let mesh = models.id(part.model);
+        if part.glow {
+            scene.draw_glow(mesh, part.transform, part.tint);
+        } else {
+            scene.draw(mesh, part.transform, part.tint);
+        }
+    }
+    if let Some((position, color, radius)) = look.light {
+        scene.light(position, color, radius);
+    }
 }
 
 /// Adds the player's held weapon, unless they are dead or bare-handed.
@@ -637,5 +894,294 @@ mod tests {
         let mut seen: Vec<Model> = kinds.map(model_of).to_vec();
         seen.dedup();
         assert_eq!(seen.len(), kinds.len());
+    }
+
+    /// A model set whose ids draw nothing, for counting what is drawn.
+    fn no_models() -> ModelSet {
+        ModelSet {
+            ids: [MeshId::INVALID; Model::ALL.len()],
+            elite_ids: [None; Model::ALL.len()],
+        }
+    }
+
+    #[test]
+    fn the_lid_is_shut_at_0_and_thrown_back_at_1() {
+        assert_eq!(lid_angle(0.0), 0.0);
+        assert!(lid_pose(0.0).abs_diff_eq(Mat4::IDENTITY, 1e-6));
+        assert_eq!(lid_angle(1.0), LID_OPEN_ANGLE);
+        // Out of range or nonsense stays shut or fully open.
+        assert_eq!(lid_angle(-1.0), 0.0);
+        assert_eq!(lid_angle(f32::NAN), 0.0);
+        assert_eq!(lid_angle(3.0), LID_OPEN_ANGLE);
+
+        // The lid's front edge, shut on the front of the seam.
+        let front = Vec3::new(0.0, models::CHEST_HINGE.y, -models::CHEST_HINGE.z);
+        // Fully open it stands high, leaning back past the hinge.
+        let open = at(lid_pose(1.0), front);
+        assert!(open.y > 0.5, "{open}");
+        assert!(open.z > models::CHEST_HINGE.z, "{open}");
+        // On the way it only ever swings up and back, and is quick off the
+        // mark: half way through, it is more than half way open.
+        let mut last = (lid_angle(0.0), at(lid_pose(0.0), front));
+        for i in 1..=40 {
+            let t = i as f32 / 40.0;
+            let angle = lid_angle(t);
+            let edge = at(lid_pose(t), front);
+            assert!(angle > last.0, "angle went back at {t}");
+            assert!(edge.z > last.1.z, "edge went forward at {t}");
+            assert!(edge.y >= models::CHEST_HINGE.y - 1e-4);
+            last = (angle, edge);
+        }
+        assert!(lid_angle(0.5) > 0.75 * LID_OPEN_ANGLE);
+        // The hinge itself never moves.
+        let hinge = at(lid_pose(0.6), models::CHEST_HINGE);
+        assert!((hinge - models::CHEST_HINGE).length() < 1e-5);
+    }
+
+    #[test]
+    fn a_chest_is_drawn_as_body_and_lid() {
+        let mut scene = Scene::new();
+        let pos = Vec2::new(4.5, 2.5);
+        draw_chest(&mut scene, &no_models(), pos, 1.0);
+        let drawn = scene.instances();
+        assert_eq!(drawn.len(), 2);
+        let body = drawn[0].transform;
+        assert_eq!(at(body, Vec3::ZERO), Vec3::new(4.5, 0.0, 2.5));
+        // The lid turns with the body, opened about the hinge.
+        assert!(drawn[1].transform.abs_diff_eq(body * lid_pose(1.0), 1e-6));
+        // A shut chest's lid sits where it was built.
+        let mut shut = Scene::new();
+        draw_chest(&mut shut, &no_models(), pos, 0.0);
+        assert!(shut.instances()[1].transform.abs_diff_eq(body, 1e-6));
+        assert_eq!(shut.light_count(), 0);
+    }
+
+    fn item(id: u32, rarity: Rarity, kind: ItemKind) -> Item {
+        Item {
+            id: ItemId(id),
+            name: "Thing".to_string(),
+            rarity,
+            kind,
+            bonuses: crate::items::Attributes::ZERO,
+            item_level: 1,
+        }
+    }
+
+    /// One item of every kind: each weapon, off-hand, armour slot, piece of
+    /// jewellery and consumable.
+    fn every_kind() -> Vec<ItemKind> {
+        let mut kinds: Vec<ItemKind> = [
+            WeaponKind::Sword,
+            WeaponKind::Axe,
+            WeaponKind::Mace,
+            WeaponKind::Greataxe,
+            WeaponKind::Bow,
+            WeaponKind::Staff,
+            WeaponKind::Wand,
+        ]
+        .into_iter()
+        .map(|kind| ItemKind::Weapon {
+            kind,
+            min_damage: 1,
+            max_damage: 2,
+        })
+        .collect();
+        kinds.extend(
+            [OffHandKind::Shield, OffHandKind::Focus, OffHandKind::Quiver]
+                .map(|kind| ItemKind::OffHand { kind, armour: 1 }),
+        );
+        kinds.extend(Slot::ARMOUR.map(|slot| ItemKind::Armour { slot, armour: 1 }));
+        kinds.extend([ItemKind::Amulet, ItemKind::Ring, ItemKind::Trinket]);
+        kinds.extend(
+            [
+                Consumable::HealthPotion(40),
+                Consumable::ManaPotion(40),
+                Consumable::SightElixir,
+            ]
+            .map(ItemKind::Consumable),
+        );
+        kinds
+    }
+
+    /// Every vertex of `part`, where it is drawn.
+    fn placed(part: &Part) -> Vec<Vec3> {
+        models::build(part.model)
+            .vertices
+            .iter()
+            .map(|v| at(part.transform, Vec3::from(v.position)))
+            .collect()
+    }
+
+    #[test]
+    fn every_item_kind_lies_low_where_it_dropped() {
+        let pos = Vec2::new(6.5, 3.25);
+        for (i, kind) in every_kind().into_iter().enumerate() {
+            for time in [0.0, 1.3, 7.9] {
+                let thing = item(i as u32 + 1, Rarity::Legendary, kind);
+                let look = ground_item_look(&thing, pos, time);
+                let solid: Vec<&Part> = look.parts().filter(|p| !p.glow).collect();
+                assert_eq!(solid.len(), 1, "{kind:?}");
+                assert_eq!(solid[0].model, ground_model(&thing));
+                // The item rests on the floor, low, near where it lies.
+                let points = placed(solid[0]);
+                let floor = points.iter().map(|p| p.y).fold(f32::MAX, f32::min);
+                assert!((0.0..0.01).contains(&floor), "{kind:?} rests at {floor}");
+                for p in &points {
+                    assert!(p.y < 0.3, "{kind:?} stands {} high", p.y);
+                }
+                // Nothing of it, glint and gem included, reaches far enough
+                // across the floor to show through a wall it lies beside.
+                for part in look.parts() {
+                    for p in placed(part) {
+                        let off = Vec2::new(p.x, p.z).distance(pos);
+                        assert!(
+                            off <= GROUND_REACH + 1e-4,
+                            "{kind:?}'s {} reaches {off}",
+                            part.model.name()
+                        );
+                        // Glint and all, below the player's eyes.
+                        assert!(p.y < crate::player::EYE_HEIGHT - 0.1);
+                    }
+                }
+                // Over it, a glint.
+                let glint = look.parts().find(|p| p.model == Model::Glint).unwrap();
+                let heart = at(glint.transform, Vec3::ZERO);
+                let top = points.iter().map(|p| p.y).fold(f32::MIN, f32::max);
+                assert!(heart.y > top, "{kind:?}'s glint is buried");
+            }
+        }
+    }
+
+    #[test]
+    fn weapons_lie_flat_as_themselves() {
+        for (i, kind) in every_kind().into_iter().enumerate() {
+            let ItemKind::Weapon { kind: weapon, .. } = kind else {
+                continue;
+            };
+            let thing = item(i as u32 + 1, Rarity::Common, kind);
+            assert_eq!(ground_model(&thing), held_model(weapon));
+            let look = ground_item_look(&thing, Vec2::ZERO, 0.0);
+            let part = look.parts().next().unwrap();
+            // The held model's length (+Y) lies along the floor.
+            let length = part.transform.transform_vector3(Vec3::Y);
+            assert!(length.y.abs() < 1e-4 * length.length(), "{weapon:?}");
+        }
+    }
+
+    #[test]
+    fn the_same_item_lies_the_same_way_and_others_vary() {
+        let pos = Vec2::new(2.5, 9.5);
+        let ring = item(17, Rarity::Rare, ItemKind::Ring);
+        assert_eq!(
+            ground_item_look(&ring, pos, 3.0),
+            ground_item_look(&ring.clone(), pos, 3.0)
+        );
+        let (mut a, mut b) = (Scene::new(), Scene::new());
+        draw_ground_item(&mut a, &no_models(), &ring, pos, 3.0);
+        draw_ground_item(&mut b, &no_models(), &ring, pos, 3.0);
+        assert_eq!(a.instances(), b.instances());
+        // It lies still; only its glint and gem move with time.
+        let still = |t| ground_item_look(&ring, pos, t).parts[0];
+        assert_eq!(still(0.0), still(5.0));
+        // Other items of the same kind lie turned other ways.
+        let turns: Vec<Mat4> = (1..=8)
+            .map(|id| {
+                let other = item(id, Rarity::Rare, ItemKind::Ring);
+                ground_item_look(&other, pos, 0.0).parts[0]
+                    .unwrap()
+                    .transform
+            })
+            .collect();
+        for (i, t) in turns.iter().enumerate() {
+            for u in &turns[i + 1..] {
+                assert!(!t.abs_diff_eq(*u, 1e-3));
+            }
+        }
+    }
+
+    #[test]
+    fn rarer_items_glow_more() {
+        let pos = Vec2::new(1.5, 1.5);
+        for kind in [
+            ItemKind::Ring,
+            ItemKind::Amulet,
+            ItemKind::Armour {
+                slot: Slot::Head,
+                armour: 3,
+            },
+        ] {
+            for time in [0.0, 0.7, 2.2] {
+                // Brightness to the eye.
+                let luma = |c: Vec3| c.dot(Vec3::new(0.2126, 0.7152, 0.0722));
+                let mut last_glint = 0.0;
+                let mut last_accent = 0.0;
+                for rarity in Rarity::ALL {
+                    let look = ground_item_look(&item(5, rarity, kind), pos, time);
+                    let glint = look.parts().find(|p| p.model == Model::Glint).unwrap();
+                    let size = glint.transform.transform_vector3(Vec3::Y).length();
+                    let strength = luma(glint.tint) * size;
+                    assert!(strength > last_glint, "{rarity:?} {kind:?} at {time}");
+                    last_glint = strength;
+                    if let Some(gem) = look.parts().find(|p| p.glow && p.model != Model::Glint) {
+                        assert!(luma(gem.tint) > last_accent, "{rarity:?} {kind:?}");
+                        last_accent = luma(gem.tint);
+                    }
+                    // Only the top two tiers light the floor.
+                    let lit = matches!(rarity, Rarity::Epic | Rarity::Legendary);
+                    assert_eq!(look.light.is_some(), lit, "{rarity:?}");
+                }
+            }
+        }
+        // Common items still show in the dark, without colour or pulse.
+        let plain = item(9, Rarity::Common, ItemKind::Ring);
+        let glint = |t| {
+            ground_item_look(&plain, pos, t)
+                .parts()
+                .find(|p| p.model == Model::Glint)
+                .unwrap()
+                .tint
+        };
+        assert!(glint(0.0).min_element() > 0.03);
+        assert_eq!(glint(0.0), glint(1.1));
+        // The legendary's light stays small and faint.
+        let best = ground_item_look(&item(9, Rarity::Legendary, ItemKind::Ring), pos, 0.0);
+        let (_, colour, radius) = best.light.unwrap();
+        assert!(radius < 2.0 && colour.max_element() < 0.5);
+    }
+
+    #[test]
+    fn an_item_on_the_floor_takes_a_few_draws() {
+        for (i, kind) in every_kind().into_iter().enumerate() {
+            for rarity in Rarity::ALL {
+                let mut scene = Scene::new();
+                let thing = item(i as u32 + 1, rarity, kind);
+                draw_ground_item(&mut scene, &no_models(), &thing, Vec2::new(3.5, 3.5), 2.0);
+                assert!((2..=3).contains(&scene.len()), "{kind:?}");
+                assert!(scene.light_count() <= 1);
+                // The item itself is lit like everything else; only its
+                // glint and gem glow.
+                assert!(!scene.instances()[0].glow);
+                assert!(scene.instances()[1..].iter().all(|i| i.glow));
+            }
+        }
+    }
+
+    #[test]
+    fn jewellery_and_the_focus_carry_their_rarity_on_them() {
+        for kind in [
+            ItemKind::Amulet,
+            ItemKind::Ring,
+            ItemKind::Trinket,
+            ItemKind::OffHand {
+                kind: OffHandKind::Focus,
+                armour: 0,
+            },
+        ] {
+            let look = ground_item_look(&item(3, Rarity::Epic, kind), Vec2::ZERO, 0.0);
+            let accent = look.parts[1].expect("a gem or eyes");
+            assert!(accent.glow);
+            // Epic purple: more blue than green.
+            assert!(accent.tint.z > accent.tint.y, "{kind:?}");
+        }
     }
 }
