@@ -718,8 +718,22 @@ fn houses(plan: &TownPlan) -> Vec<House> {
             }
         }
         let width = h.upper_shown().1 - h.upper_shown().0;
-        if signs < 2 && h.eaves >= 2.6 && width > 1.5 && h.run.east_west() && dice.chance(0.5) {
-            h.sign = Some(h.upper_shown().1 - 0.25);
+        if signs < 2 && h.eaves >= 2.6 && width > 1.5 && dice.chance(0.6) {
+            // At whichever end of the front is further from an inside
+            // corner, clear of the houses round it.
+            let (a, b) = h.upper_shown();
+            let corners = inside_corners(&h.run);
+            let room = |s: f32| {
+                corners
+                    .iter()
+                    .map(|c| (s - c).abs())
+                    .fold(f32::MAX, f32::min)
+            };
+            h.sign = Some(if room(b - 0.25) >= room(a + 0.25) {
+                b - 0.25
+            } else {
+                a + 0.25
+            });
             signs += 1;
         }
     }
@@ -2206,15 +2220,22 @@ fn build_tower(mesh: &mut MeshData, x0: f32, x1: f32, wz: f32, ashlar: &Paint) {
         (th, 0.85),
     ];
     let shade = |p: Vec3| ramp(&rows, p.y);
+    // A little darker than the wall, and darker still at its arrises, so
+    // it stands out from the face it rises from.
+    let ashlar = &ashlar.tinted(Vec3::new(0.88, 0.86, 0.84));
+    let arris = |p: Vec3| {
+        let edge = (p.x - x0).min(x1 - p.x);
+        shade(p) * (0.72 + 0.28 * smoothstep(0.0, 0.2, edge))
+    };
     grid(
         mesh,
         Vec3::new(x0, BATTER.1, front),
         Vec3::X * (x1 - x0),
         Vec3::Y * (th - BATTER.1),
-        &[0.0, 1.0],
+        &[0.0, 0.16, 0.84, 1.0],
         &[0.0, 0.2, 0.8, 1.0],
         ashlar,
-        &shade,
+        &arris,
     );
     // The batter: a sloping skirt at the foot.
     let foot = front + BATTER.0;

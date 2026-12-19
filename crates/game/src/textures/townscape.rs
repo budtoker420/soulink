@@ -55,8 +55,8 @@ pub fn plaster() -> Image {
         // The daub: brown earth with straw chopped into it.
         let (straw, _) = strokes(x, y, 40, 0x9a, 0.7, 0.4, 0.7, (0.4, 1.2));
         let daub = scale(
-            mix(mix(UMBER, OCHRE, 0.35), OCHRE, 0.6 * straw),
-            0.8 + 0.3 * fbm(x, y, 32, 2, 0x9b),
+            mix(mix(BARK, OCHRE, 0.55), OCHRE, 0.6 * straw),
+            0.95 + 0.3 * fbm(x, y, 32, 2, 0x9b),
         );
         let mut col = mix(wash, daub, flake);
         // Dirt run down in streaks from the timbers above, and damp.
