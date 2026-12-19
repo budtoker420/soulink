@@ -308,6 +308,48 @@ keeps.
   weapons and armour. They are used up.
 - **Currency** is found during a run and spent in [Town] on consumables,
   weapons, armour and training. Unwanted items can be sold there for currency.
+- **(proposed)** **What pays.** Coin is found, not paid out like wages: an
+  ordinary enemy carries a few coins now and then, an elite always a purse,
+  a sub-boss and a boss a hoard. On the first floor:
+
+  | Deed | Pays anything | Coin when it does |
+  |---|---|---|
+  | Slaying a skeleton | 2 in 5 | 1 to 5 |
+  | Slaying a ghoul | 7 in 20 | 1 to 4 |
+  | Slaying an elite | always | 6 to 15 |
+  | Slaying a sub-boss | always | 45 to 65 |
+  | Slaying a layer's boss | always | 150 to 200 |
+  | Opening a chest | 7 in 10 | 4 to 10 |
+  | Finding a secret room | 3 in 5 | 3 to 8 |
+
+  Each is worth 20% more for every floor further down, as experience is.
+  Smashed barrels, crates and urns hold no coin. A cleared first layer pays
+  about 950 to 1,350 coin, the second about 2,400 to 3,200.
+- **(proposed)** **Worth.** Every item has a worth that its prices come
+  from: on the first floor 80 for a weapon, 70 for a chest piece or an
+  amulet, 60 for an off-hand piece, a ring or a trinket, 55 for legs, 50 for
+  a head and 40 for any other armour; times 1, 2, 3, 5 or 8 by rarity,
+  common to legendary; plus 6 for each point of its bonuses. A health
+  potion is worth 15, a mana potion 12, a sight elixir 30. All of it is 20%
+  more for every floor of the item's level.
+- **(proposed)** **Buying and selling.** The merchant asks an item's worth
+  for a consumable and twice its worth for gear, and pays an eighth of its
+  worth for anything, rounded down, so nothing can be bought and sold back
+  at a profit. Worn gear can be sold too. What the player sells joins the
+  merchant's goods and can be bought back at the merchant's asking price.
+- **(proposed)** **The merchant's goods.** Made afresh for each visit, for
+  the player's class and the first floor of the layer below: three to five
+  health potions, two to four mana potions for a Mage (now and then one for
+  anyone else), a sight elixir one visit in two, and seven pieces of gear:
+  two of the class's weapons, its off-hand piece, three pieces of armour and
+  a ring, an amulet or a trinket. The gear is common three times in five,
+  uncommon about one in three, otherwise rare, never better. The merchant is
+  a stopgap and a place to spend coin; loot is the main source of gear.
+- **(proposed)** **What a layer buys.** Clearing the first layer, then
+  selling the thirty best pieces the player is not wearing (about as much
+  again as the coin found), pays for the training the level allows, a few
+  potions and a piece or two of the merchant's gear, never the whole stall.
+  The second layer pays about twice as much, with less left to train.
 
 ### 4.6 Character growth
 - Experience from kills and finds, levels from experience, attribute points
@@ -359,6 +401,32 @@ keeps.
   a given skill or perk *trainable*. The player then visits a trainer in
   [Town] and pays currency to actually unlock it and use it. Levelling alone
   grants nothing but the right to train.
+- **(proposed)** **Perks at 1.0**: four for each class, all passive. Once
+  trained, a perk works for good on numbers the fight already has, on top
+  of what the attributes give (the limits on damage, speed and movement
+  above are the attributes' own). The price rises with the level a perk
+  needs: 150 coin at level 2, 550 at 4, 1,100 at 6 and 2,800 at 9. A
+  cleared first layer reaches about level 6 and pays for the first three; a
+  cleared second about level 10 and the fourth. Active skills remain open
+  (section 9).
+
+  | Class | Perk | Level | Price | Effect |
+  |---|---|---|---|---|
+  | Barbarian | Thick Hide | 2 | 150 | 15% more maximum health |
+  | Barbarian | Heavy Hands | 4 | 550 | 12% more damage with melee weapons and bare hands |
+  | Barbarian | Second Wind | 6 | 1,100 | Stamina comes back 35% faster |
+  | Barbarian | Bulwark | 9 | 2,800 | A blocked blow lets 40% less of its damage through |
+  | Ranger | Steady Aim | 2 | 150 | 12% more damage with bows |
+  | Ranger | Fleet Foot | 4 | 550 | Walks and runs 8% faster |
+  | Ranger | Quick Draw | 6 | 1,100 | Draws and looses a bow 12% faster |
+  | Ranger | Long Wind | 9 | 2,800 | 25 more maximum stamina |
+  | Mage | Deep Well | 2 | 150 | 25% more maximum mana |
+  | Mage | Quick Tongue | 4 | 550 | Casts with a staff or wand 12% faster |
+  | Mage | Wellspring | 6 | 1,100 | Mana comes back 50% faster |
+  | Mage | Arcane Mastery | 9 | 2,800 | 15% more damage with staves and wands |
+
+  The Barbarian's make a heavy hitter harder to bring down, the Ranger's
+  are for the bow and the legs, and the Mage's are all magic.
 - Three classes at 1.0: **Barbarian, Ranger, Mage**. **(proposed)** One per
   attack kind: Barbarian for melee, Ranger for ranged, Mage for magic.
 
