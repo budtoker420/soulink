@@ -13,9 +13,6 @@
 //! on it, or a right click, trains it. The list scrolls when there are more
 //! entries than fit. Drawn in the merchant's frame ([`TownFrame`]).
 
-// Seam: the world does not open the screen yet; goes when it does.
-#![allow(dead_code)]
-
 use std::cell::Cell;
 
 use engine::{Color, Ui, glam::Vec2};
@@ -184,6 +181,7 @@ impl TrainerScreen {
     }
 
     /// The entry selected, by index into the catalogue.
+    #[cfg(test)]
     pub fn selected(&self) -> usize {
         self.selected
     }
@@ -195,10 +193,12 @@ impl TrainerScreen {
     }
 
     /// The first entry on show.
+    #[cfg(test)]
     pub fn scroll(&self) -> usize {
         self.scroll
     }
 
+    #[cfg(test)]
     pub fn message(&self) -> Option<&str> {
         self.notice.text()
     }

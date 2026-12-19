@@ -11,9 +11,6 @@
 //! Everything is worth more further down, as experience is. Smashed barrels,
 //! crates and urns hold no coin. See [`pay`] for the table.
 
-// Seam: laid out for the Town; goes when the world is wired to it.
-#![allow(dead_code)]
-
 use crate::{combat::EnemyKind, growth::Deed, rng::Rng};
 
 /// The share of the currency held at death that passes to the next run.
@@ -34,6 +31,7 @@ impl Pay {
     }
 
     /// What it pays on average on the first floor.
+    #[cfg(test)]
     pub fn mean(self) -> f32 {
         self.chance * (self.low + self.high) as f32 / 2.0
     }

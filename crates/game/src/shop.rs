@@ -17,9 +17,6 @@
 //! - **Sold goods** join the merchant's and can be bought back, at the
 //!   merchant's asking price like everything else.
 
-// Seam: laid out for the Town; goes when the world is wired to it.
-#![allow(dead_code)]
-
 use crate::{
     items::{
         Attribute, Character, Class, Consumable, Item, ItemIds, ItemKind, OffHandKind, Place,

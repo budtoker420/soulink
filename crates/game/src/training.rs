@@ -11,9 +11,6 @@
 //! Every perk is passive: once trained it works for good, on numbers the
 //! fight already has ([`Boons`]). Active skills are still to come (spec 9).
 
-// Seam: laid out for the Town; goes when the world is wired to it.
-#![allow(dead_code)]
-
 use crate::{
     combat::{Attack, Weapon},
     items::{Character, Class, Perk, PerkState},

@@ -18,9 +18,6 @@
 //! with its purse, the status bar, the key hints, the scrolling lists and
 //! the status messages) is here too; [`crate::trainer_ui`] uses it.
 
-// Seam: the world does not open the screen yet; goes when it does.
-#![allow(dead_code)]
-
 use std::cell::Cell;
 
 use engine::{Color, Ui, glam::Vec2};
@@ -849,6 +846,7 @@ impl ShopScreen {
         }
     }
 
+    #[cfg(test)]
     pub fn side(&self) -> Side {
         self.side
     }
@@ -868,10 +866,12 @@ impl ShopScreen {
     }
 
     /// The first of the goods on show.
+    #[cfg(test)]
     pub fn scroll(&self) -> usize {
         self.scroll
     }
 
+    #[cfg(test)]
     pub fn message(&self) -> Option<&str> {
         self.notice.text()
     }
