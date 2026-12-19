@@ -263,6 +263,7 @@ impl World {
         let done = self.effects.tick(&mut self.floor, self.player.pos, dt);
         if done.revealed > 0 {
             self.mesh_dirty = true;
+            self.combat.ground_changed();
         }
         // The elixir finds a secret room as surely as a hand on the wall.
         for _ in 0..done.revealed {
@@ -409,6 +410,8 @@ impl World {
             && self.floor.reveal_secret_door(x as u32, y as u32)
         {
             self.mesh_dirty = true;
+            // Whatever was sealed in has a way out now.
+            self.combat.ground_changed();
             self.award(Deed::FoundSecretRoom);
             return Used::SecretDoor(x as u32, y as u32);
         }
@@ -1664,6 +1667,75 @@ mod tests {
             assert!(reachable_from_entrance(&world.floor).len() > room_before);
         }
         assert!(checked >= 10, "only {checked} floors had a secret door");
+    }
+
+    /// The secret door of the room `(x, y)` is in: the one on its wall.
+    fn door_of_secret_room(floor: &Floor, x: u32, y: u32) -> (u32, u32) {
+        let r = floor.room_at(x, y).expect("in a room");
+        floor
+            .secret_doors()
+            .into_iter()
+            .find(|&(dx, dy)| {
+                let beside = |v: u32, from: u32, len: u32| v + 1 >= from && v <= from + len;
+                beside(dx, r.x, r.w) && beside(dy, r.y, r.h)
+            })
+            .expect("a secret room has its door")
+    }
+
+    #[test]
+    fn an_elite_sealed_in_a_secret_room_waits_for_its_door_to_be_found() {
+        let (mut sealed, mut came) = (0, 0);
+        for seed in 1..=60 {
+            let mut world = World::new(Run::new(seed));
+            // Only what the secret rooms hold.
+            let floor = world.floor.clone();
+            world.combat.enemies.retain(|e| {
+                floor
+                    .room_at(e.pos.x as u32, e.pos.y as u32)
+                    .is_some_and(|r| r.secret)
+            });
+            assert!(world.combat.enemies.iter().all(|e| e.elite), "seed {seed}");
+            let Some(start) = world.combat.enemies.first().map(|e| e.pos) else {
+                continue;
+            };
+            world.combat.enemies.truncate(1);
+            sealed += 1;
+            world.combat.fighter.max_health = 1.0e9;
+            world.combat.fighter.health = 1.0e9;
+
+            // Stood right outside its door, it neither sees nor hears.
+            let door = door_of_secret_room(&floor, start.x as u32, start.y as u32);
+            let (stand, dir) = approach(&floor, door);
+            world.player = Player::new(centre(stand), yaw_of(dir));
+            run_ticks(&mut world, &[], ticks_for(3.0));
+            let elite = &world.combat.enemies[0];
+            assert_eq!(elite.mind, combat::Mind::Idle, "seed {seed}");
+            assert_eq!(elite.pos, start, "seed {seed}");
+
+            // The door found, the one who found it stands where they are.
+            run_ticks(&mut world, &[USE_KEY], 1);
+            assert_eq!(world.floor.tile(door.0 as i32, door.1 as i32), Tile::Door);
+            let in_view = combat::line_of_sight(&world.floor, start, world.player.pos);
+            run_ticks(&mut world, &[], ticks_for(8.0));
+            let elite = &world.combat.enemies[0];
+            if in_view {
+                // It saw them through the doorway, and it came: round its
+                // chests if it had to, with the player not having stirred.
+                came += 1;
+                assert_ne!(elite.mind, combat::Mind::Idle, "seed {seed}");
+                assert!(
+                    elite.pos.distance(world.player.pos) < 2.5,
+                    "seed {seed}: the elite stopped at {:?}, the player at {:?}",
+                    elite.pos,
+                    world.player.pos
+                );
+            } else {
+                // Out of sight of the doorway it is still waiting inside.
+                assert_eq!(elite.mind, combat::Mind::Idle, "seed {seed}");
+            }
+        }
+        assert!(sealed >= 8, "only {sealed} floors had an elite sealed in");
+        assert!(came >= 4, "only {came} of {sealed} saw the door open");
     }
 
     #[test]

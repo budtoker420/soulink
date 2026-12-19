@@ -43,7 +43,10 @@ character's power through levels and better equipment.
 - Rooms joined by corridors, with doors between them. Every ordinary room is
   reachable from the entrance.
 - **Secret rooms**: rooms attached to the layout through a hidden door that
-  looks like a wall until found.
+  looks like a wall until found. Each holds two chests, and two in five an
+  elite sealed in with them. It cannot see, hear or reach anyone until the
+  door is found; then it comes for whoever it sees through the doorway, or
+  waits inside for them if it sees nobody.
 - Each floor has an entrance and stairs down. Depth raises difficulty and loot
   quality.
 
@@ -181,7 +184,8 @@ keeps.
 - Placed by the generator according to depth.
 - Simple state-driven behaviour: idle, notice the player, chase, attack.
 - Four tiers, weakest first: **normal, elite, sub-boss, boss**. Elites are
-  tougher versions of normal enemies that can turn up on any floor.
+  tougher versions of normal enemies that can turn up on any floor, and
+  what a secret room seals in (section 4.1) is always one.
 - Sub-bosses and bosses are placed by the run structure (section 4.1a).
 - **Speed**, in tiles a second: skeleton 1.5, ghoul 2.5, sub-boss 1.25,
   boss 1.6 (the player walks at 1.6 and sprints at 2.6, section 4.2). It

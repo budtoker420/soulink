@@ -1937,6 +1937,13 @@ impl Combat {
         }
     }
 
+    /// The floor's tiles have changed (a secret door was found): what the
+    /// enemies know of the way to the player is worked out afresh on the
+    /// next tick, without waiting for the player to move.
+    pub fn ground_changed(&mut self) {
+        self.flow.origin = None;
+    }
+
     /// Whether the floor's boss still stands. The way down stays sealed until
     /// it falls.
     pub fn boss_alive(&self) -> bool {
@@ -3225,6 +3232,30 @@ mod tests {
         // They got there and fought.
         assert!(count(&events, |e| matches!(e, Event::PlayerHit { .. })) > 0);
         assert!(count(&events, |e| matches!(e, Event::EnemyDied { .. })) > 0);
+    }
+
+    #[test]
+    fn what_a_secret_room_seals_in_is_always_an_elite() {
+        let mut sealed = 0;
+        for seed in 0..40 {
+            let floor = dungeon::generate(seed, &dungeon::GenParams::default());
+            let mut c = Combat::new();
+            c.populate(&floor, seed);
+            for spawn in floor.spawns_of(SpawnKind::Elite) {
+                let at = Vec2::new(spawn.x as f32 + 0.5, spawn.y as f32 + 0.5);
+                let e = c.enemies.iter().find(|e| e.pos == at).expect("an enemy");
+                assert!(e.elite, "seed {seed}");
+                assert!(!e.kind.is_boss_tier(), "seed {seed}");
+                assert_eq!(e.mind, Mind::Idle);
+                sealed += 1;
+            }
+            // Out on the first floor elites stay rare.
+            let open = floor.spawns_of(SpawnKind::Enemy).count();
+            let elites = c.enemies.iter().filter(|e| e.elite).count();
+            let sealed_here = floor.spawns_of(SpawnKind::Elite).count();
+            assert!(elites - sealed_here <= open / 3, "seed {seed}");
+        }
+        assert!(sealed >= 10, "only {sealed} sealed in");
     }
 
     #[test]
