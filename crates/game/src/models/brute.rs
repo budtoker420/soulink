@@ -29,7 +29,7 @@ pub(super) fn hung(art: &mut Art, joint: Vec3, dir: Vec3, f: impl FnOnce(&mut Ar
 /// A point on the ring round the upright axis through `c` with radii `rx`
 /// and `rz`, `a` round from the front (-Z) towards +X; `square` below 1
 /// squares the ring off.
-fn ring_point(c: Vec3, rx: f32, rz: f32, a: f32, square: f32) -> Vec3 {
+pub(super) fn ring_point(c: Vec3, rx: f32, rz: f32, a: f32, square: f32) -> Vec3 {
     let bend = |v: f32| v.signum() * v.abs().powf(square);
     let (s, co) = a.sin_cos();
     c + Vec3::new(rx * bend(s), 0.0, -rz * bend(co))
@@ -178,24 +178,26 @@ pub(super) fn brute(art: &mut Art) {
     }
 }
 
-/// The trunk, breastplate, mantle, pauldrons, belt and kilt.
+/// The trunk, breastplate, fur collar, pauldrons, belt and kilt.
 fn trunk(art: &mut Art) {
-    let dark = Mat::new(layer::LEATHER, 0.45, 0.4, 0.36);
-    let lining = Mat::new(layer::CLOTH, 0.16, 0.12, 0.09);
-    let iron_in = Mat::new(layer::IRON, 0.45, 0.43, 0.42);
-    // A barrel of a body, deep in the chest and thick at the waist.
+    let dark = Mat::new(layer::LEATHER, 0.3, 0.27, 0.24);
+    let iron_in = Mat::new(layer::IRON, 0.35, 0.34, 0.34);
+    // A chest broader and deeper than the waist, and a gut hanging over
+    // the belt.
     let rings = [
-        (Vec3::new(0.0, 0.42, 0.03), 0.2, 0.16),
-        (Vec3::new(0.0, 0.62, 0.02), 0.225, 0.175),
-        (Vec3::new(0.0, 0.75, 0.01), 0.238, 0.182),
-        (Vec3::new(0.0, 0.9, 0.0), 0.25, 0.19),
-        (Vec3::new(0.0, 0.99, 0.01), 0.235, 0.175),
+        (Vec3::new(0.0, 0.5, 0.03), 0.19, 0.15),
+        (Vec3::new(0.0, 0.66, 0.02), 0.2, 0.16),
+        (Vec3::new(0.0, 0.74, 0.0), 0.205, 0.175),
+        (Vec3::new(0.0, 0.8, -0.015), 0.215, 0.19),
+        (Vec3::new(0.0, 0.88, -0.01), 0.245, 0.2),
+        (Vec3::new(0.0, 0.95, 0.0), 0.262, 0.205),
+        (Vec3::new(0.0, 1.0, 0.01), 0.245, 0.185),
         (Vec3::new(0.0, 1.05, 0.02), 0.15, 0.12),
         (Vec3::new(0.0, 1.09, 0.01), 0.085, 0.08),
     ];
     art.smooth(70.0, |a| {
         a.mirrored(|a| {
-            half_wrapped(a, L, skin::TORSO, (0.42, 1.09), 0.02, (0.0, PI), |a| {
+            half_wrapped(a, L, skin::TORSO, (0.5, 1.09), 0.02, (0.0, PI), |a| {
                 hull(a, &rings, (0.0, PI), 6, 0.85, &[], SKIN);
             });
             lid(
@@ -204,56 +206,40 @@ fn trunk(art: &mut Art) {
                 (0.0, PI),
                 6,
                 0.85,
-                Vec3::new(0.0, 0.42, 0.03),
+                Vec3::new(0.0, 0.5, 0.03),
                 false,
                 dark,
             );
         })
     });
 
-    // The breastplate, standing a finger's width off the chest.
-    let plate = [
-        (Vec3::new(0.0, 0.73, 0.01), 0.252, 0.196),
-        (Vec3::new(0.0, 0.83, 0.0), 0.262, 0.203),
-        (Vec3::new(0.0, 0.93, 0.0), 0.266, 0.206),
-        (Vec3::new(0.0, 1.0, 0.012), 0.244, 0.19),
-    ];
-    art.smooth(60.0, |a| {
+    // The breastplate: a bowl over the chest with a keel down its middle,
+    // standing a finger's width off it.
+    art.smooth(30.0, |a| {
         a.projected(
             L,
             skin::PLATE,
-            Vec3::new(0.25, 1.0, 0.0),
-            Vec3::new(-0.5, 0.0, 0.0),
-            Vec3::new(0.0, -0.27, 0.0),
-            |a| a.mirrored(|a| hull(a, &plate, (0.0, 1.15), 4, 0.85, &[], SKIN)),
+            Vec3::new(0.26, 1.01, 0.0),
+            Vec3::new(-0.52, 0.0, 0.0),
+            Vec3::new(0.0, -0.2, 0.0),
+            |a| a.mirrored(breastplate),
         )
     });
 
-    // The fur mantle round the shoulders and back, open in front, ragged
-    // at the bottom; its dark underside shows at the opening.
-    let mantle = [
-        (Vec3::new(0.0, 0.89, 0.04), 0.275, 0.225),
-        (Vec3::new(0.0, 0.99, 0.035), 0.262, 0.21),
-        (Vec3::new(0.0, 1.06, 0.03), 0.17, 0.15),
-        (Vec3::new(0.0, 1.1, 0.03), 0.1, 0.1),
-    ];
-    let hem = [0.0, 0.03, 0.008, 0.035, 0.012, 0.0];
-    let arc = (0.75, PI);
-    art.smooth(75.0, |a| {
+    // A ragged fur collar round the neck and over the shoulders, tufted at
+    // its edge and dropping low behind.
+    art.smooth(80.0, |a| {
         a.mirrored(|a| {
-            half_wrapped(a, L, skin::FUR, (0.87, 1.1), 0.03, arc, |a| {
-                hull(a, &mantle, arc, 5, 0.9, &hem, SKIN);
+            half_wrapped(a, L, skin::FUR, (0.9, 1.12), 0.025, (0.0, PI), |a| {
+                collar(a, false);
             });
-            let under: Vec<(Vec3, f32, f32)> = mantle[..2]
-                .iter()
-                .map(|&(c, rx, rz)| (c, rx - 0.008, rz - 0.008))
-                .collect();
-            let hem_back: Vec<f32> = hem.iter().rev().copied().collect();
-            hull(a, &under, (arc.1, arc.0), 5, 0.9, &hem_back, lining);
+            half_wrapped(a, L, skin::FUR, (0.9, 1.12), 0.025, (0.0, PI), |a| {
+                collar(a, true);
+            });
         })
     });
 
-    // Iron pauldrons: a fluted dome with a brass boss over two lames.
+    // Dark iron pauldrons: a fluted dome over two lames.
     art.mirrored(|a| {
         let base = Vec3::new(0.29, 0.985, 0.01);
         let top = base + Vec3::new(0.42, 0.9, 0.0).normalize() * 0.14;
@@ -289,33 +275,33 @@ fn trunk(art: &mut Art) {
         }
     });
 
-    // A broad belt with a brass buckle.
+    // A broad belt under the gut, with a brass buckle.
     let belt = [
-        (Vec3::new(0.0, 0.575, 0.025), 0.236, 0.186),
-        (Vec3::new(0.0, 0.66, 0.02), 0.234, 0.184),
+        (Vec3::new(0.0, 0.69, 0.006), 0.213, 0.183),
+        (Vec3::new(0.0, 0.77, -0.006), 0.219, 0.191),
     ];
     art.smooth(70.0, |a| {
         a.mirrored(|a| {
-            half_wrapped(a, L, skin::BELT, (0.575, 0.66), 0.02, (0.0, PI), |a| {
+            half_wrapped(a, L, skin::BELT, (0.69, 0.77), 0.0, (0.0, PI), |a| {
                 hull(a, &belt, (0.0, PI), 6, 0.85, &[], SKIN);
             })
         })
     });
-    let buckle = Vec3::new(0.0, 0.618, -0.172);
+    let buckle = Vec3::new(0.0, 0.728, -0.19);
     fill(art, L, skin::BRASS, buckle, 0.08, |a| {
         a.cuboid(buckle, Vec3::new(0.036, 0.032, 0.01), SKIN);
     });
 
-    // The kilt of leather strips, ragged, its inside dark.
+    // A kilt of leather strips to mid-thigh, ragged, its inside dark.
     let kilt = [
-        (Vec3::new(0.0, 0.34, 0.025), 0.262, 0.212),
-        (Vec3::new(0.0, 0.47, 0.025), 0.252, 0.2),
-        (Vec3::new(0.0, 0.6, 0.025), 0.238, 0.19),
+        (Vec3::new(0.0, 0.48, 0.02), 0.252, 0.212),
+        (Vec3::new(0.0, 0.6, 0.015), 0.236, 0.196),
+        (Vec3::new(0.0, 0.71, 0.008), 0.212, 0.182),
     ];
-    let hem = [0.0, 0.04, 0.012, 0.05, 0.0, 0.03, 0.055];
+    let hem = [0.0, 0.035, 0.01, 0.045, 0.0, 0.03, 0.05];
     art.smooth(60.0, |a| {
         a.mirrored(|a| {
-            half_wrapped(a, L, skin::KILT, (0.33, 0.6), 0.025, (0.0, PI), |a| {
+            half_wrapped(a, L, skin::KILT, (0.47, 0.71), 0.015, (0.0, PI), |a| {
                 hull(a, &kilt, (0.0, PI), 6, 1.0, &hem, SKIN);
             });
             let inside: Vec<(Vec3, f32, f32)> = kilt[..2]
@@ -328,13 +314,102 @@ fn trunk(art: &mut Art) {
     });
 }
 
+/// The right half of the breastplate: rings of (centre, radius x, radius
+/// z, how far the keel stands out), bottom to top.
+fn breastplate(art: &mut Art) {
+    const SEGMENTS: usize = 5;
+    const ARC: f32 = 1.2;
+    let rings = [
+        (Vec3::new(0.0, 0.81, -0.013), 0.232, 0.207, 0.008),
+        (Vec3::new(0.0, 0.88, -0.01), 0.26, 0.215, 0.02),
+        (Vec3::new(0.0, 0.95, 0.0), 0.276, 0.218, 0.022),
+        (Vec3::new(0.0, 1.01, 0.012), 0.257, 0.2, 0.012),
+    ];
+    let grid: Vec<Vec<Vec3>> = rings
+        .iter()
+        .map(|&(c, rx, rz, keel)| {
+            (0..=SEGMENTS)
+                .map(|k| {
+                    let a = ARC * k as f32 / SEGMENTS as f32;
+                    let ridge = (1.0 - a / 0.5).max(0.0);
+                    ring_point(c, rx, rz, a, 0.85) - Vec3::Z * (keel * ridge)
+                })
+                .collect()
+        })
+        .collect();
+    for pair in grid.windows(2) {
+        for k in 0..SEGMENTS {
+            art.quad(
+                [pair[0][k + 1], pair[0][k], pair[1][k], pair[1][k + 1]],
+                SKIN,
+            );
+        }
+    }
+}
+
+/// The right half of the fur collar, its outside or (`inside`) its
+/// underside: tufts stand out round its shoulder ring and hang ragged at
+/// its edge.
+fn collar(art: &mut Art, inside: bool) {
+    const SEGMENTS: usize = 7;
+    let rings = [
+        (Vec3::new(0.0, 0.93, 0.03), 0.29, 0.245),
+        (Vec3::new(0.0, 1.0, 0.025), 0.285, 0.235),
+        (Vec3::new(0.0, 1.075, 0.025), 0.18, 0.165),
+        (Vec3::new(0.0, 1.12, 0.025), 0.105, 0.1),
+    ];
+    // The front of the collar sits high over the breastplate; behind, it
+    // hangs low in tatters.
+    let hem = [0.075, 0.06, 0.02, 0.045, 0.0, 0.035, 0.0, 0.02];
+    let tuft = [0.0, 0.07, 0.0, 0.09, 0.01, 0.08, 0.0, 0.06];
+    let shrink = if inside { 0.012 } else { 0.0 };
+    let grid: Vec<Vec<Vec3>> = rings
+        .iter()
+        .enumerate()
+        .map(|(i, &(c, rx, rz))| {
+            (0..=SEGMENTS)
+                .map(|k| {
+                    let a = PI * k as f32 / SEGMENTS as f32;
+                    let grow = match i {
+                        0 => 1.0 + 0.5 * tuft[k],
+                        1 => 1.0 + tuft[k],
+                        _ => 1.0,
+                    };
+                    let lift = if i == 0 { hem[k] } else { 0.0 };
+                    ring_point(c, rx * grow - shrink, rz * grow - shrink, a, 0.9) + Vec3::Y * lift
+                })
+                .collect()
+        })
+        .collect();
+    let bands = if inside { 1 } else { rings.len() - 1 };
+    for pair in grid.windows(2).take(bands) {
+        for k in 0..SEGMENTS {
+            let quad = [pair[0][k + 1], pair[0][k], pair[1][k], pair[1][k + 1]];
+            if inside {
+                let [a, b, c, d] = quad;
+                art.quad([d, c, b, a], SKIN);
+            } else {
+                art.quad(quad, SKIN);
+            }
+        }
+    }
+}
+
 /// The head: a heavy tusked face under an iron half-helm with a nasal.
 fn head(art: &mut Art) {
+    // Heavy on its thick neck: built at a man's size, then scaled up.
     art.part(part::HEAD, |a| {
+        a.scaled(HEAD_PIVOT, HEAD_SCALE, head_at_rest);
+    });
+}
+
+/// The head before it is scaled up.
+fn head_at_rest(a: &mut Art) {
+    {
         let rings = [
             (Vec3::new(0.0, 1.03, -0.005), 0.075, 0.075),
-            (Vec3::new(0.0, 1.07, -0.03), 0.083, 0.086),
-            (Vec3::new(0.0, 1.11, -0.035), 0.088, 0.093),
+            (Vec3::new(0.0, 1.07, -0.032), 0.092, 0.09),
+            (Vec3::new(0.0, 1.11, -0.036), 0.095, 0.096),
             (Vec3::new(0.0, 1.145, -0.03), 0.092, 0.094),
             (Vec3::new(0.0, 1.17, -0.028), 0.09, 0.093),
             (Vec3::new(0.0, 1.195, -0.032), 0.09, 0.1),
@@ -425,7 +500,7 @@ fn head(art: &mut Art) {
                 SKIN,
             );
         });
-    });
+    }
 }
 
 /// An arm: a bare, heavy upper arm; a forearm in a leather bracer; a fist
@@ -643,9 +718,10 @@ fn leg(art: &mut Art, side: usize) {
     let [hip, knee, ankle] = BRUTE.legs.expect("the brute has legs")[side];
     art.part(part::thigh(side), |a| {
         hung(a, hip, knee - hip, |a| {
+            let l = knee.distance(hip);
             let rings = [
-                (Vec3::new(0.0, -0.275, 0.0), 0.07, 0.074),
-                (Vec3::new(0.0, -0.13, -0.008), 0.092, 0.098),
+                (Vec3::new(0.0, -l - 0.025, 0.0), 0.07, 0.074),
+                (Vec3::new(0.0, -0.15, -0.008), 0.093, 0.099),
                 (Vec3::new(sx * 0.005, -0.035, 0.0), 0.1, 0.1),
                 (Vec3::new(0.0, 0.045, 0.01), 0.085, 0.09),
             ];
@@ -653,7 +729,7 @@ fn leg(art: &mut Art, side: usize) {
                 a.wrapped(
                     L,
                     skin::THIGH,
-                    Vec3::new(0.0, -0.275, 0.0),
+                    Vec3::new(0.0, -l - 0.025, 0.0),
                     Vec3::new(0.0, 0.06, 0.0),
                     Vec3::NEG_Z,
                     sx * TAU,
@@ -680,8 +756,8 @@ fn leg(art: &mut Art, side: usize) {
             let l = ankle.distance(knee);
             let rings = [
                 (Vec3::new(0.0, -l - 0.01, 0.004), 0.058, 0.062),
-                (Vec3::new(0.0, -0.15, 0.012), 0.07, 0.08),
-                (Vec3::new(0.0, -0.07, 0.014), 0.077, 0.087),
+                (Vec3::new(0.0, -0.17, 0.012), 0.07, 0.08),
+                (Vec3::new(0.0, -0.08, 0.014), 0.078, 0.088),
                 (Vec3::new(0.0, 0.04, 0.0), 0.066, 0.068),
             ];
             a.smooth(75.0, |a| {
@@ -786,6 +862,10 @@ fn boot(art: &mut Art, sx: f32, ground: f32) {
     });
 }
 
+/// Where the head is scaled up about, and by how much.
+const HEAD_PIVOT: Vec3 = Vec3::new(0.0, 1.04, -0.02);
+const HEAD_SCALE: f32 = 1.16;
+
 /// How far the brute's legs are held out to the side, and its shins tipped
 /// forward, as it stands (from `anim`'s standing pose).
 const BRUTE_LEG_OUT: f32 = 0.16;
@@ -797,10 +877,11 @@ const BRUTE_SHIN: f32 = -0.07;
 const CLUB: Vec3 = Vec3::new(0.242, -0.709, -0.662);
 
 /// The brute's joints, as modelled: the standing pose, feet wide, the club
-/// raised. Six heads tall to the crown, heavy, its arms long.
+/// raised. Some five heads tall to the crown, its legs half of that,
+/// heavy, its arms long.
 pub(super) const BRUTE: Joints = Joints {
     neck: Vec3::new(0.0, 1.06, -0.02),
-    waist: Vec3::new(0.0, 0.62, 0.02),
+    waist: Vec3::new(0.0, 0.7, 0.01),
     arms: [
         [
             Vec3::new(0.27, 0.99, 0.01),
@@ -815,14 +896,14 @@ pub(super) const BRUTE: Joints = Joints {
     ],
     legs: Some([
         [
-            Vec3::new(0.115, 0.56, -0.03),
-            Vec3::new(0.1548, 0.3135, -0.0425),
-            Vec3::new(0.1929, 0.0771, -0.0257),
+            Vec3::new(0.11, 0.64, -0.04),
+            Vec3::new(0.1561, 0.3541, -0.0545),
+            Vec3::new(0.2006, 0.0783, -0.0349),
         ],
         [
-            Vec3::new(-0.115, 0.56, -0.03),
-            Vec3::new(-0.1548, 0.3135, -0.0425),
-            Vec3::new(-0.1929, 0.0771, -0.0257),
+            Vec3::new(-0.11, 0.64, -0.04),
+            Vec3::new(-0.1561, 0.3541, -0.0545),
+            Vec3::new(-0.2006, 0.0783, -0.0349),
         ],
     ]),
 };
@@ -893,15 +974,15 @@ mod tests {
             |(lo, hi), v| (lo.min(v.position.into()), hi.max(v.position.into())),
         );
         // The club rises over the helm, under the ceiling.
-        assert!(hi.y > 1.36 && hi.y < 1.48, "{}", hi.y);
+        assert!(hi.y > 1.39 && hi.y < 1.48, "{}", hi.y);
         // Shoulders at about three quarters of its height to the crown, legs
-        // about half of it, and a head about a sixth.
-        let crown = 1.325;
+        // about half of it, and a head about a fifth.
+        let crown = HEAD_PIVOT.y + (1.324 - HEAD_PIVOT.y) * HEAD_SCALE;
         let [[shoulder, ..], _] = BRUTE.arms;
         let [[hip, ..], _] = BRUTE.legs.unwrap();
-        assert!((shoulder.y / crown - 0.75).abs() < 0.03);
-        assert!((hip.y / crown - 0.43).abs() < 0.04);
-        assert!(((crown - BRUTE.neck.y) / crown - 0.2).abs() < 0.03);
+        assert!((shoulder.y / crown - 0.73).abs() < 0.03);
+        assert!((hip.y / crown - 0.47).abs() < 0.03);
+        assert!(((crown - BRUTE.neck.y) / crown - 0.21).abs() < 0.03);
         // Wider than deep, and wide at the shoulders.
         assert!(hi.x - lo.x > 0.8 && hi.x - lo.x < 1.0);
     }
