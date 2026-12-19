@@ -1,43 +1,229 @@
 //! Weapons as held in first person, and the things they shoot.
+//!
+//! Turned and grown parts (hafts, grips, pommels, staves) are smooth-shaded;
+//! forged and ground ones (blades, bits, flanges, guards' faces) keep their
+//! hard edges. Blades and bits wear the gear sheet's painted patches laid
+//! over their plates column by column, so a painted bevel always lies on
+//! the modelled one.
 
 use super::*;
+use crate::textures::gear::{
+    AXE, AXE_BEVEL, BLADE, BLADE_BEVEL, BLADE_FULLER, BLADE_FULLER_HALF, GRIP,
+};
+
+// ---------------------------------------------------------------------------
+// Laying the gear sheet over parts.
+
+/// An [`Art::plate`] wearing the patch `rect` of the gear sheet: every
+/// corner of column `j` in row `i` takes the picture at `ss[j]` across and
+/// `ts[i]` down, so the picture follows the plate's columns (an edge, a
+/// bevel, a fuller) whatever their shape. `tint` multiplies it.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn painted_plate<const N: usize>(
+    art: &mut Art,
+    xf: Affine3A,
+    rows: &[[(f32, f32, f32); N]],
+    ss: [f32; N],
+    ts: &[f32],
+    rect: Rect,
+    tint: Vec3,
+    back_wall: bool,
+) {
+    debug_assert_eq!(ts.len(), rows.len());
+    let m = Mat {
+        tint,
+        layer: layer::GEAR,
+    };
+    let bottom = rows.len() - 1;
+    for i in 0..bottom {
+        for j in 0..N - 1 {
+            let corner = |k: usize| {
+                let row = if k & 2 != 0 { i } else { i + 1 };
+                let col = if k & 4 != 0 { j + 1 } else { j };
+                (row, col)
+            };
+            let c: [Vec3; 8] = std::array::from_fn(|k| {
+                let (row, col) = corner(k);
+                let (z, y, t) = rows[row][col];
+                xf.transform_point3(Vec3::new(sign(k, 0) * t, y, z))
+            });
+            for (f, face) in HEXA_FACES.iter().enumerate() {
+                // As [`Art::plate`]: the broad faces, and walls only round
+                // the outline.
+                let keep = match f {
+                    0 | 1 => true,
+                    2 => j + 2 == N && back_wall,
+                    3 => j == 0,
+                    4 => i == 0,
+                    _ => i + 1 == bottom,
+                };
+                if !keep {
+                    continue;
+                }
+                let first = art.mesh.vertices.len();
+                art.quad(face.map(|k| c[k]), m);
+                for v in &mut art.mesh.vertices[first..] {
+                    let p = Vec3::from(v.position);
+                    let k = face.iter().copied().find(|&k| c[k] == p).unwrap_or(face[0]);
+                    let (row, col) = corner(k);
+                    v.uv = rect.uv(ss[col], ts[row]);
+                }
+            }
+        }
+    }
+}
+
+/// Runs `f`, then lays the gear sheet over what it built corner by corner:
+/// `at` gives a corner, from its place and its face's normal, a patch and
+/// where in it (across, down), or `None` to leave the corner as it is.
+pub(super) fn mapped(
+    art: &mut Art,
+    at: impl Fn(Vec3, Vec3) -> Option<(Rect, f32, f32)>,
+    f: impl FnOnce(&mut Art),
+) {
+    let first = art.mesh.vertices.len();
+    f(art);
+    for v in &mut art.mesh.vertices[first..] {
+        if let Some((rect, s, t)) = at(Vec3::from(v.position), Vec3::from(v.normal)) {
+            v.uv = rect.uv(s, t);
+            v.layer = layer::GEAR;
+        }
+    }
+}
+
+/// A grip from `y0` up to `y1` round the Y axis of `xf`, through the
+/// `(y, radius)` of `profile`, smooth-shaded and bound in the gear sheet's
+/// wound leather thong, tinted by `m`.
+pub(super) fn bound_grip(
+    art: &mut Art,
+    xf: Affine3A,
+    profile: &[(f32, f32)],
+    sides: usize,
+    m: Mat,
+) {
+    let (y0, y1) = (profile[0].0, profile[profile.len() - 1].0);
+    let (a, b) = (
+        xf.transform_point3(Vec3::Y * y0),
+        xf.transform_point3(Vec3::Y * y1),
+    );
+    art.wrapped(layer::GEAR, GRIP, a, b, Vec3::NEG_Z, TAU, |art| {
+        art.smooth(70.0, |art| {
+            art.lathe(xf, profile, sides, PI / sides as f32, m)
+        });
+    });
+}
+
+/// A straight wrap from `y0` to `y1` round a haft lathed with `xf`.
+pub(super) fn grip_wrap(art: &mut Art, xf: Affine3A, y0: f32, y1: f32, r: f32) {
+    bound_grip(
+        art,
+        xf,
+        &[
+            (y0, r * 0.95),
+            (y0 + 0.006, r),
+            (y1 - 0.006, r),
+            (y1, r * 0.95),
+        ],
+        8,
+        SWORD_GRIP,
+    );
+}
+
+/// A smooth-shaded, wood-grained turned haft round the Y axis of `xf`.
+pub(super) fn turned(art: &mut Art, xf: Affine3A, profile: &[(f32, f32)], caps: bool, m: Mat) {
+    art.smooth(60.0, |art| {
+        art.with_grain(Vec3::Y, |art| {
+            art.revolve(xf, profile, 8, PI / 8.0, caps, m)
+        });
+    });
+}
+
+/// `t` down a painted plate for each of its rows: its first column's
+/// height, from the top row (0) to the bottom (1).
+fn heights<const N: usize>(rows: &[[(f32, f32, f32); N]]) -> Vec<f32> {
+    let (top, bottom) = (rows[0][0].1, rows[rows.len() - 1][0].1);
+    rows.iter()
+        .map(|r| (top - r[0].1) / (top - bottom))
+        .collect()
+}
+
+// ---------------------------------------------------------------------------
+// The sword.
 
 /// A straight arming sword standing on its grip: grip centred on the
-/// origin, blade up +Y, edges along Z and flats facing ±X. About 0.59 long.
+/// origin, blade up +Y, edges along Z and flats facing ±X. About 0.6 long.
 /// `fine` adds the detail worth having when it fills the player's view.
 pub(super) fn sword(art: &mut Art, steel: Mat, guard: Mat, grip: Mat, fine: bool) {
-    // Blade: a flat hexagon in section (flats facing ±X, bevels to the
-    // edges), tapering to the point.
-    const HALF_THICK: f32 = 0.009;
-    const HALF_WIDTH: f32 = 0.034;
-    let blade = [(0.072, 0.8), (0.1, 1.0), (0.42, 0.78), (0.5, 0.0)];
-    let section = Vec3::new(HALF_THICK / (PI / 3.0).sin(), 1.0, HALF_WIDTH);
-    art.lathe(Affine3A::from_scale(section), &blade, 6, 0.0, steel);
-    // A darker fuller down each flat.
-    let fuller = Mat::new(
-        steel.layer,
-        steel.tint.x * 0.5,
-        steel.tint.y * 0.5,
-        steel.tint.z * 0.55,
-    );
-    let radius = |y: f32| 1.0 + (0.78 - 1.0) * (y - 0.1) / (0.42 - 0.1);
-    let (y0, y1) = (0.11, 0.34);
-    let (x0, x1) = (
-        HALF_THICK * radius(y0) + 4e-4,
-        HALF_THICK * radius(y1) + 4e-4,
-    );
-    let (z0, z1) = (0.006, 0.004);
-    art.mirrored(|a| {
-        a.quad(
-            [
-                Vec3::new(x0, y0, z0),
-                Vec3::new(x0, y0, -z0),
-                Vec3::new(x1, y1, -z1),
-                Vec3::new(x1, y1, z1),
-            ],
-            fuller,
+    // The blade from its point (t = 0) down to the shoulder (t = 1): half
+    // width and the half thickness along the bevels' shoulders.
+    const TIP: f32 = 0.505;
+    const SHOULDER: f32 = 0.072;
+    let y = |t: f32| TIP + (SHOULDER - TIP) * t;
+    let section = |t: f32| -> (f32, f32) {
+        let point = (t / 0.3).min(1.0);
+        let w = 0.034 * (0.86 + 0.14 * t) * (1.0 - (1.0 - point).powi(2)).sqrt();
+        (w, 0.0092 * (0.75 + 0.25 * t) * point.sqrt())
+    };
+    if fine {
+        // Edges, bevel shoulders, the fuller's edges and its floor.
+        let ts = [0.0, 0.1, 0.22, BLADE_FULLER, 0.55, 0.78, 1.0];
+        let f = 2.0 * BLADE_FULLER_HALF;
+        let b = 1.0 - 2.0 * BLADE_BEVEL;
+        let rows: Vec<[(f32, f32, f32); 7]> = ts
+            .iter()
+            .map(|&t| {
+                let (w, th) = section(t);
+                let floor = if t > BLADE_FULLER { 0.55 } else { 1.0 };
+                [
+                    (-w, y(t), 0.0),
+                    (-b * w, y(t), th),
+                    (-f * w, y(t), th),
+                    (0.0, y(t), th * floor),
+                    (f * w, y(t), th),
+                    (b * w, y(t), th),
+                    (w, y(t), 0.0),
+                ]
+            })
+            .collect();
+        let ss = [
+            0.0,
+            BLADE_BEVEL,
+            0.5 - BLADE_FULLER_HALF,
+            0.5,
+            0.5 + BLADE_FULLER_HALF,
+            1.0 - BLADE_BEVEL,
+            1.0,
+        ];
+        painted_plate(
+            art,
+            Affine3A::IDENTITY,
+            &rows,
+            ss,
+            &ts,
+            BLADE,
+            steel.tint,
+            false,
         );
-    });
+    } else {
+        let ts = [0.0, 0.2, 0.6, 1.0];
+        let rows: Vec<[(f32, f32, f32); 3]> = ts
+            .iter()
+            .map(|&t| {
+                let (w, th) = section(t);
+                [(-w, y(t), 0.0), (0.0, y(t), th), (w, y(t), 0.0)]
+            })
+            .collect();
+        painted_plate(
+            art,
+            Affine3A::IDENTITY,
+            &rows,
+            [0.0, 0.5, 1.0],
+            &ts,
+            BLADE,
+            steel.tint,
+            false,
+        );
+    }
     if !fine {
         // A plain bar of a guard, a round grip and a block of a pommel.
         art.beam(
@@ -58,42 +244,66 @@ pub(super) fn sword(art: &mut Art, steel: Mat, guard: Mat, grip: Mat, fine: bool
         art.cuboid(Vec3::new(0.0, -0.068, 0.0), Vec3::splat(0.02), guard);
         return;
     }
-    // Crossguard, flaring slightly to the tips.
-    art.mirrored(|a| {
-        a.beam(
-            Vec3::new(0.0, 0.062, 0.0),
-            Vec3::new(0.0, 0.07, 0.082),
-            Vec2::new(0.016, 0.014),
-            Vec2::new(0.015, 0.011),
+    // Crossguard: a forged bar, round in section and swelling to knobbed
+    // tips that curve up towards the blade.
+    let path: Vec<(Vec3, f32, f32)> = [-1.0, -0.82, -0.45, 0.0, 0.45, 0.82, 1.0]
+        .into_iter()
+        .map(|u: f32| {
+            let swell = 1.0 + 0.35 * smoothstep_f(0.6, 1.0, u.abs());
+            (
+                Vec3::new(0.0, 0.06 + 0.011 * u * u, 0.088 * u),
+                0.0105 * swell,
+                0.0085 * swell,
+            )
+        })
+        .collect();
+    art.smooth(65.0, |a| a.sweep(&path, 6, PI / 6.0, Vec3::Y, true, guard));
+    // The block at the guard's middle, over the blade's shoulder.
+    art.taper(
+        Affine3A::IDENTITY,
+        0.048,
+        Vec2::new(0.0145, 0.02),
+        0.078,
+        Vec2::new(0.0125, 0.03),
+        guard,
+    );
+    // Grip, bound and swelling a little in the middle.
+    bound_grip(
+        art,
+        Affine3A::IDENTITY,
+        &[
+            (-0.054, 0.0145),
+            (-0.03, 0.0172),
+            (0.0, 0.018),
+            (0.03, 0.0172),
+            (0.05, 0.015),
+        ],
+        8,
+        grip,
+    );
+    // Pommel: a turned wheel, and a little peen on its foot.
+    art.smooth(70.0, |a| {
+        a.lathe(
+            Affine3A::IDENTITY,
+            &[
+                (-0.098, 0.0),
+                (-0.096, 0.01),
+                (-0.088, 0.02),
+                (-0.075, 0.0235),
+                (-0.063, 0.018),
+                (-0.054, 0.011),
+            ],
+            8,
+            PI / 8.0,
             guard,
         );
     });
-    art.cuboid(
-        Vec3::new(0.0, 0.062, 0.0),
-        Vec3::new(0.019, 0.016, 0.024),
-        guard,
-    );
-    // Grip, wrapped, swelling a little in the middle.
-    art.lathe(
-        Affine3A::IDENTITY,
-        &[
-            (-0.052, 0.015),
-            (-0.025, 0.0175),
-            (0.025, 0.0175),
-            (0.05, 0.015),
-        ],
-        6,
-        PI / 6.0,
-        grip,
-    );
-    // Pommel.
-    art.ball(
-        Vec3::new(0.0, -0.07, 0.0),
-        Vec3::new(0.024, 0.023, 0.026),
-        6,
-        4,
-        guard,
-    );
+}
+
+/// Hermite ease, for shaping.
+fn smoothstep_f(e0: f32, e1: f32, x: f32) -> f32 {
+    let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }
 
 // ---------------------------------------------------------------------------
@@ -108,8 +318,9 @@ pub(super) fn sword(art: &mut Art, steel: Mat, guard: Mat, grip: Mat, fine: bool
 pub(super) const HAFT: Mat = Mat::new(layer::WOOD, 0.75, 0.8, 0.95);
 /// Forged heads: dark iron.
 pub(super) const HEAD: Mat = Mat::new(layer::IRON, 0.62, 0.64, 0.72);
-/// A honed edge: grey steel along the iron, like the sword's blade.
-pub(super) const EDGE: Mat = Mat::new(layer::STEEL, 0.8, 0.83, 0.92);
+/// Painted heads and bits on the gear sheet, which paints their dark
+/// forged iron and bright ground edges itself.
+pub(super) const BIT: Vec3 = Vec3::new(0.8, 0.83, 0.92);
 /// Tarnished brass fittings.
 pub(super) const GOLD: Mat = Mat::new(layer::STEEL, 0.68, 0.55, 0.32);
 /// Arcane crystal, frost blue: its blue runs high enough to stay blue in
@@ -117,118 +328,128 @@ pub(super) const GOLD: Mat = Mat::new(layer::STEEL, 0.68, 0.55, 0.32);
 /// torch turns it pale frost rather than white.
 pub(super) const CRYSTAL: Mat = Mat::new(layer::PLAIN, 0.3, 0.9, 5.0);
 
-/// A leather wrap from `y0` to `y1` around a haft lathed with `xf`.
-pub(super) fn grip_wrap(art: &mut Art, xf: Affine3A, y0: f32, y1: f32, r: f32) {
-    art.lathe(xf, &[(y0, r), (y1, r)], 6, 0.0, SWORD_GRIP);
-}
-
-/// A bearded hatchet: an oval ash haft swelling at the butt, a wrapped
-/// grip, and an iron head with a hooked beard and a honed steel edge. About
-/// 0.55 long.
+/// A bearded hatchet: an oval ash haft swelling to a knob at the butt, a
+/// bound grip, and an iron head with a hooked beard and a honed edge.
+/// About 0.56 long.
 pub(super) fn axe(art: &mut Art) {
     let oval = Affine3A::from_scale(Vec3::new(1.0, 1.0, 1.3));
-    art.with_grain(Vec3::Y, |a| {
-        a.lathe(
-            oval,
-            &[
-                (-0.105, 0.015),
-                (-0.096, 0.0205),
-                (-0.078, 0.0172),
-                (0.3, 0.0155),
-                (0.448, 0.014),
-            ],
-            6,
-            0.0,
-            HAFT,
-        );
-    });
-    grip_wrap(art, oval, -0.068, 0.062, 0.0185);
+    turned(
+        art,
+        oval,
+        &[
+            (-0.108, 0.0),
+            (-0.106, 0.011),
+            (-0.1, 0.0185),
+            (-0.09, 0.0205),
+            (-0.078, 0.0172),
+            (0.3, 0.0155),
+            (0.446, 0.0138),
+            (0.449, 0.0),
+        ],
+        true,
+        HAFT,
+    );
+    grip_wrap(art, oval, -0.07, 0.062, 0.0185);
 
-    // The eye round the haft, and a short flat poll behind it.
-    art.block(
-        Vec3::new(-0.018, 0.335, -0.025),
-        Vec3::new(0.018, 0.44, 0.023),
+    // The eye round the haft, a little waisted, and a short flat poll
+    // behind it.
+    art.taper(
+        Affine3A::from_translation(Vec3::new(0.0, 0.0, -0.001)),
+        0.333,
+        Vec2::new(0.0185, 0.0245),
+        0.442,
+        Vec2::new(0.0172, 0.0235),
         HEAD,
     );
     art.cuboid(
-        Vec3::new(0.0, 0.3875, 0.03),
-        Vec3::new(0.015, 0.034, 0.007),
+        Vec3::new(0.0, 0.3875, 0.029),
+        Vec3::new(0.0155, 0.034, 0.007),
         HEAD,
     );
-    // The blade: the edge, the line where the bevel starts, and the cheek
+    // The bit: the edge, the line where the bevel starts, and the cheek
     // at the eye, from the toe down round the beard.
-    art.plate(
-        Affine3A::IDENTITY,
-        &[
-            [
-                (-0.128, 0.452, 0.0),
-                (-0.108, 0.447, 0.0042),
-                (-0.022, 0.432, 0.0105),
-            ],
-            [
-                (-0.143, 0.415, 0.0),
-                (-0.121, 0.413, 0.0042),
-                (-0.022, 0.405, 0.011),
-            ],
-            [
-                (-0.149, 0.375, 0.0),
-                (-0.127, 0.375, 0.0042),
-                (-0.022, 0.37, 0.011),
-            ],
-            [
-                (-0.146, 0.335, 0.0),
-                (-0.124, 0.338, 0.0042),
-                (-0.022, 0.342, 0.0105),
-            ],
-            [
-                (-0.132, 0.297, 0.0),
-                (-0.111, 0.302, 0.0042),
-                (-0.058, 0.315, 0.0085),
-            ],
-            [
-                (-0.108, 0.262, 0.0),
-                (-0.094, 0.268, 0.0036),
-                (-0.08, 0.278, 0.006),
-            ],
+    let rows = [
+        [
+            (-0.128, 0.452, 0.0),
+            (-0.108, 0.447, 0.0042),
+            (-0.022, 0.432, 0.0105),
         ],
-        &[EDGE, HEAD],
+        [
+            (-0.143, 0.415, 0.0),
+            (-0.121, 0.413, 0.0042),
+            (-0.022, 0.405, 0.011),
+        ],
+        [
+            (-0.149, 0.375, 0.0),
+            (-0.127, 0.375, 0.0042),
+            (-0.022, 0.37, 0.011),
+        ],
+        [
+            (-0.146, 0.335, 0.0),
+            (-0.124, 0.338, 0.0042),
+            (-0.022, 0.342, 0.0105),
+        ],
+        [
+            (-0.132, 0.297, 0.0),
+            (-0.111, 0.302, 0.0042),
+            (-0.058, 0.315, 0.0085),
+        ],
+        [
+            (-0.108, 0.262, 0.0),
+            (-0.094, 0.268, 0.0036),
+            (-0.08, 0.278, 0.006),
+        ],
+    ];
+    let ts = heights(&rows);
+    painted_plate(
+        art,
+        Affine3A::IDENTITY,
+        &rows,
+        [0.0, AXE_BEVEL, 1.0],
+        &ts,
+        AXE,
+        BIT,
         true,
     );
 }
 
-/// A flanged mace: a wrapped grip with an iron pommel, a short ash haft
-/// and an iron collar under a head of six pointed flanges round a spiked
-/// core. About 0.58 long.
+/// A flanged mace: a bound grip with an iron pommel, a short ash haft and
+/// an iron collar under a head of six pointed flanges, their edges ground
+/// bright, round a spiked core. About 0.58 long.
 pub(super) fn mace(art: &mut Art) {
-    art.ball(
-        Vec3::new(0.0, -0.08, 0.0),
-        Vec3::new(0.022, 0.019, 0.022),
-        6,
-        3,
-        HEAD,
-    );
-    art.lathe(
-        Affine3A::IDENTITY,
-        &[(-0.068, 0.015), (0.0, 0.0165), (0.062, 0.015)],
-        6,
-        PI / 6.0,
-        SWORD_GRIP,
-    );
-    art.with_grain(Vec3::Y, |a| {
-        a.revolve(
-            Affine3A::IDENTITY,
-            &[(0.06, 0.0145), (0.25, 0.0138)],
-            6,
-            PI / 6.0,
-            false,
-            HAFT,
+    art.smooth(70.0, |a| {
+        a.ball(
+            Vec3::new(0.0, -0.08, 0.0),
+            Vec3::new(0.022, 0.019, 0.022),
+            8,
+            4,
+            HEAD,
         );
     });
+    bound_grip(
+        art,
+        Affine3A::IDENTITY,
+        &[(-0.068, 0.015), (0.0, 0.0165), (0.062, 0.015)],
+        8,
+        SWORD_GRIP,
+    );
+    turned(
+        art,
+        Affine3A::IDENTITY,
+        &[(0.06, 0.0145), (0.25, 0.0138)],
+        false,
+        HAFT,
+    );
     art.lathe(
         Affine3A::IDENTITY,
-        &[(0.242, 0.0165), (0.272, 0.0185)],
-        6,
-        PI / 6.0,
+        &[
+            (0.242, 0.0165),
+            (0.252, 0.0185),
+            (0.264, 0.0185),
+            (0.272, 0.017),
+        ],
+        8,
+        PI / 8.0,
         HEAD,
     );
     art.lathe(
@@ -240,37 +461,48 @@ pub(super) fn mace(art: &mut Art) {
     );
     // Flanges on the core's corners, their inner edges buried in it: each
     // a hooked point over a notch and a rounded lower lobe.
+    let rows = [
+        [(-0.02, 0.445, 0.0025), (-0.011, 0.43, 0.0075)],
+        [(-0.066, 0.41, 0.004), (-0.011, 0.405, 0.01)],
+        [(-0.047, 0.385, 0.004), (-0.011, 0.385, 0.01)],
+        [(-0.056, 0.335, 0.004), (-0.011, 0.335, 0.01)],
+        [(-0.02, 0.282, 0.0025), (-0.011, 0.282, 0.0075)],
+    ];
+    let ts = heights(&rows);
     for k in 0..6 {
-        art.plate(
+        painted_plate(
+            art,
             Affine3A::from_rotation_y(TAU * k as f32 / 6.0),
-            &[
-                [(-0.02, 0.445, 0.0025), (-0.011, 0.43, 0.0075)],
-                [(-0.066, 0.41, 0.004), (-0.011, 0.405, 0.01)],
-                [(-0.047, 0.385, 0.004), (-0.011, 0.385, 0.01)],
-                [(-0.056, 0.335, 0.004), (-0.011, 0.335, 0.01)],
-                [(-0.02, 0.282, 0.0025), (-0.011, 0.282, 0.0075)],
-            ],
-            &[HEAD],
+            &rows,
+            [0.0, 1.0],
+            &ts,
+            AXE,
+            BIT,
             false,
         );
     }
 }
 
-/// A double-bitted greataxe: a long ash haft with an iron butt, a wrapped
+/// A double-bitted greataxe: a long ash haft with an iron butt, a bound
 /// grip for the lower hand, and two great crescent bits on iron langets
 /// under a spike. About 0.9 long.
 pub(super) fn greataxe(art: &mut Art) {
     let oval = Affine3A::from_scale(Vec3::new(1.0, 1.0, 1.25));
-    art.lathe(
-        oval,
-        &[(-0.218, 0.014), (-0.21, 0.02), (-0.17, 0.019)],
-        6,
-        0.0,
-        HEAD,
-    );
-    art.with_grain(Vec3::Y, |a| {
-        a.revolve(oval, &[(-0.18, 0.018), (0.58, 0.0165)], 6, 0.0, false, HAFT);
+    art.smooth(60.0, |a| {
+        a.lathe(
+            oval,
+            &[
+                (-0.218, 0.0),
+                (-0.216, 0.014),
+                (-0.21, 0.02),
+                (-0.17, 0.019),
+            ],
+            8,
+            PI / 8.0,
+            HEAD,
+        );
     });
+    turned(art, oval, &[(-0.18, 0.018), (0.58, 0.0165)], false, HAFT);
     grip_wrap(art, oval, -0.075, 0.075, 0.0195);
 
     // The eye, the langets strapping it to the haft, and the spike on top.
@@ -295,42 +527,48 @@ pub(super) fn greataxe(art: &mut Art) {
     );
     // Two crescent bits, front and back: edge, bevel line, and the back of
     // the crescent narrowing to the eye.
+    let rows = [
+        [
+            (-0.168, 0.668, 0.0),
+            (-0.152, 0.655, 0.0035),
+            (-0.138, 0.645, 0.006),
+        ],
+        [
+            (-0.19, 0.6, 0.0),
+            (-0.166, 0.598, 0.006),
+            (-0.075, 0.592, 0.013),
+        ],
+        [
+            (-0.2, 0.54, 0.0),
+            (-0.175, 0.54, 0.006),
+            (-0.03, 0.56, 0.015),
+        ],
+        [
+            (-0.2, 0.48, 0.0),
+            (-0.175, 0.48, 0.006),
+            (-0.03, 0.462, 0.015),
+        ],
+        [
+            (-0.19, 0.42, 0.0),
+            (-0.166, 0.422, 0.006),
+            (-0.075, 0.428, 0.013),
+        ],
+        [
+            (-0.168, 0.352, 0.0),
+            (-0.152, 0.365, 0.0035),
+            (-0.138, 0.375, 0.006),
+        ],
+    ];
+    let ts = heights(&rows);
     for turn in [0.0, PI] {
-        art.plate(
+        painted_plate(
+            art,
             Affine3A::from_rotation_y(turn),
-            &[
-                [
-                    (-0.168, 0.668, 0.0),
-                    (-0.152, 0.655, 0.0035),
-                    (-0.138, 0.645, 0.006),
-                ],
-                [
-                    (-0.19, 0.6, 0.0),
-                    (-0.166, 0.598, 0.006),
-                    (-0.075, 0.592, 0.013),
-                ],
-                [
-                    (-0.2, 0.54, 0.0),
-                    (-0.175, 0.54, 0.006),
-                    (-0.03, 0.56, 0.015),
-                ],
-                [
-                    (-0.2, 0.48, 0.0),
-                    (-0.175, 0.48, 0.006),
-                    (-0.03, 0.462, 0.015),
-                ],
-                [
-                    (-0.19, 0.42, 0.0),
-                    (-0.166, 0.422, 0.006),
-                    (-0.075, 0.428, 0.013),
-                ],
-                [
-                    (-0.168, 0.352, 0.0),
-                    (-0.152, 0.365, 0.0035),
-                    (-0.138, 0.375, 0.006),
-                ],
-            ],
-            &[EDGE, HEAD],
+            &rows,
+            [0.0, AXE_BEVEL, 1.0],
+            &ts,
+            AXE,
+            BIT,
             true,
         );
     }
@@ -360,10 +598,13 @@ pub(super) fn bow(art: &mut Art) {
         (Vec3::new(0.0, y, bend(y)), rx, rz)
     })
     .collect();
-    art.with_grain(Vec3::Y, |a| a.sweep(&path, 6, PI / 6.0, Vec3::Z, true, yew));
+    art.smooth(70.0, |a| {
+        a.with_grain(Vec3::Y, |a| a.sweep(&path, 8, PI / 8.0, Vec3::Z, true, yew));
+    });
 
     // The grip, bound in leather and bulging forward.
-    art.lathe(
+    bound_grip(
+        art,
         Affine3A::from_scale_rotation_translation(
             Vec3::new(1.0, 1.0, 1.2),
             Quat::IDENTITY,
@@ -375,8 +616,7 @@ pub(super) fn bow(art: &mut Art) {
             (0.045, 0.016),
             (0.058, 0.0145),
         ],
-        6,
-        PI / 6.0,
+        8,
         SWORD_GRIP,
     );
 
@@ -384,7 +624,9 @@ pub(super) fn bow(art: &mut Art) {
     for s in [-1.0, 1.0] {
         let at = |y: f32| Vec3::new(0.0, s * y, bend(y));
         let dir = (at(0.4) - at(0.37)).normalize();
-        art.cone(at(0.372), at(0.372) + dir * 0.036, 0.0068, 6, horn);
+        art.smooth(70.0, |a| {
+            a.cone(at(0.372), at(0.372) + dir * 0.036, 0.0068, 6, horn)
+        });
     }
     let z = bend(0.38) + 0.0045;
     art.beam(
@@ -396,9 +638,9 @@ pub(super) fn bow(art: &mut Art) {
     );
 }
 
-/// A mage's staff: a gnarled, knotted shaft with an iron butt and a
-/// wrapped grip for the lower hand, splitting at the top into four roots
-/// that clutch a glowing crystal. About 1.05 long.
+/// A mage's staff: a gnarled, knotted shaft with an iron butt and a bound
+/// grip for the lower hand, splitting at the top into four roots that
+/// clutch a glowing crystal. About 1.05 long.
 pub(super) fn staff(art: &mut Art) {
     let wood = Mat::new(layer::WOOD, 0.5, 0.48, 0.52);
     let root = Mat::new(layer::WOOD, 0.44, 0.42, 0.45);
@@ -421,12 +663,14 @@ pub(super) fn staff(art: &mut Art) {
     .into_iter()
     .map(|(x, y, z, rx, rz)| (Vec3::new(x, y, z), rx * 1.1, rz * 1.1))
     .collect();
-    art.with_grain(Vec3::Y, |a| a.sweep(&path, 5, 0.0, Vec3::Z, true, wood));
+    art.smooth(75.0, |a| {
+        a.with_grain(Vec3::Y, |a| a.sweep(&path, 7, 0.0, Vec3::Z, true, wood));
+    });
     art.lathe(
         Affine3A::IDENTITY,
         &[(-0.25, 0.016), (-0.2, 0.0228)],
-        6,
-        PI / 6.0,
+        8,
+        PI / 8.0,
         HEAD,
     );
     grip_wrap(art, Affine3A::IDENTITY, -0.07, 0.07, 0.0225);
@@ -437,21 +681,23 @@ pub(super) fn staff(art: &mut Art) {
         let out = Vec3::new(a.sin(), 0.0, -a.cos());
         let curl = Vec3::new(a.cos(), 0.0, a.sin());
         let p = |r: f32, y: f32, c: f32| out * r + Vec3::Y * y + curl * c;
-        art.with_grain(Vec3::Y, |a| {
-            a.sweep(
-                &[
-                    (p(0.014, 0.62, 0.0), 0.012, 0.012),
-                    (p(0.038, 0.665, 0.0), 0.0098, 0.0098),
-                    (p(0.05, 0.718, 0.005), 0.0078, 0.0078),
-                    (p(0.038, 0.772, 0.011), 0.0055, 0.0055),
-                    (p(0.014, 0.808, 0.016), 0.0, 0.0),
-                ],
-                3,
-                0.0,
-                Vec3::Z,
-                true,
-                root,
-            );
+        art.smooth(80.0, |art| {
+            art.with_grain(Vec3::Y, |a| {
+                a.sweep(
+                    &[
+                        (p(0.014, 0.62, 0.0), 0.012, 0.012),
+                        (p(0.038, 0.665, 0.0), 0.0098, 0.0098),
+                        (p(0.05, 0.718, 0.005), 0.0078, 0.0078),
+                        (p(0.038, 0.772, 0.011), 0.0055, 0.0055),
+                        (p(0.014, 0.808, 0.016), 0.0, 0.0),
+                    ],
+                    4,
+                    0.0,
+                    Vec3::Z,
+                    true,
+                    root,
+                );
+            });
         });
     }
     art.lathe(
@@ -463,50 +709,70 @@ pub(super) fn staff(art: &mut Art) {
     );
 }
 
-/// A bone wand: a brass pommel, a leather grip, a tapering carved bone
-/// rod and a brass cup holding a small glowing crystal. About 0.38 long.
+/// A bone wand: a brass pommel, a bound grip, a tapering carved bone rod
+/// and a brass cup holding a small glowing crystal. About 0.39 long.
 pub(super) fn wand(art: &mut Art) {
     let bone = Mat::new(layer::BONE, 0.8, 0.74, 0.62);
     let id = Affine3A::IDENTITY;
-    art.lathe(
-        id,
-        &[
-            (-0.076, 0.0),
-            (-0.07, 0.0085),
-            (-0.058, 0.0095),
-            (-0.052, 0.0072),
-        ],
-        6,
-        PI / 6.0,
-        GOLD,
-    );
-    art.lathe(
+    art.smooth(55.0, |a| {
+        a.lathe(
+            id,
+            &[
+                (-0.076, 0.0),
+                (-0.074, 0.006),
+                (-0.07, 0.0088),
+                (-0.058, 0.0095),
+                (-0.052, 0.0072),
+            ],
+            8,
+            PI / 8.0,
+            GOLD,
+        );
+    });
+    bound_grip(
+        art,
         id,
         &[(-0.054, 0.0078), (0.0, 0.0088), (0.056, 0.0078)],
-        6,
-        PI / 6.0,
+        8,
         SWORD_GRIP,
     );
-    art.lathe(id, &[(0.054, 0.0094), (0.066, 0.0094)], 6, PI / 6.0, GOLD);
-    art.revolve(
-        id,
-        &[
-            (0.064, 0.0068),
-            (0.1, 0.006),
-            (0.105, 0.0073),
-            (0.11, 0.0058),
-            (0.168, 0.0052),
-            (0.173, 0.0065),
-            (0.178, 0.005),
-            (0.25, 0.0044),
-        ],
-        6,
-        PI / 6.0,
-        false,
-        bone,
-    );
+    art.smooth(45.0, |a| {
+        a.lathe(
+            id,
+            &[
+                (0.054, 0.0088),
+                (0.057, 0.0096),
+                (0.063, 0.0096),
+                (0.066, 0.0088),
+            ],
+            8,
+            PI / 8.0,
+            GOLD,
+        );
+    });
+    art.smooth(70.0, |a| {
+        a.revolve(
+            id,
+            &[
+                (0.064, 0.0068),
+                (0.1, 0.006),
+                (0.105, 0.0073),
+                (0.11, 0.0058),
+                (0.168, 0.0052),
+                (0.173, 0.0065),
+                (0.178, 0.005),
+                (0.25, 0.0044),
+            ],
+            8,
+            PI / 8.0,
+            false,
+            bone,
+        );
+    });
     // The cup and three little claws round the crystal.
-    art.lathe(id, &[(0.244, 0.0046), (0.257, 0.0075)], 6, PI / 6.0, GOLD);
+    art.smooth(55.0, |a| {
+        a.lathe(id, &[(0.244, 0.0046), (0.257, 0.0075)], 8, PI / 8.0, GOLD);
+    });
     for k in 0..3 {
         let a = TAU * k as f32 / 3.0;
         let out = Vec3::new(a.sin(), 0.0, -a.cos());
@@ -538,15 +804,17 @@ pub(super) fn arrow(art: &mut Art) {
     let horn = Mat::new(layer::BONE, 0.42, 0.4, 0.42);
     let r = 0.0042;
 
-    art.with_grain(Vec3::Z, |a| {
-        a.limb(
-            Vec3::new(0.0, 0.0, 0.215),
-            Vec3::new(0.0, 0.0, -0.172),
-            r,
-            r,
-            5,
-            shaft,
-        );
+    art.smooth(80.0, |a| {
+        a.with_grain(Vec3::Z, |a| {
+            a.tube(
+                Vec3::new(0.0, 0.0, 0.215),
+                Vec3::new(0.0, 0.0, -0.172),
+                r,
+                r,
+                5,
+                shaft,
+            );
+        });
     });
     art.limb(
         Vec3::new(0.0, 0.0, -0.15),
@@ -556,19 +824,25 @@ pub(super) fn arrow(art: &mut Art) {
         5,
         HEAD,
     );
-    // A flat diamond-section broadhead: broad up and down, thin side to
-    // side.
-    art.lathe(
-        along(
+    // A flat broadhead, broad up and down and thin side to side, its two
+    // edges ground to nothing: modelled pointing up and turned to fly
+    // along -Z.
+    art.plate(
+        Affine3A::from_rotation_translation(
+            Quat::from_rotation_x(-PI / 2.0),
             Vec3::new(0.0, 0.0, -0.172),
-            Vec3::new(0.0, 0.0, -0.235),
-            0.45,
-            1.0,
         ),
-        &[(0.0, 0.005), (0.35, 0.0135), (1.0, 0.0)],
-        4,
-        0.0,
-        HEAD,
+        &[
+            [(0.0, 0.063, 0.0), (0.0, 0.063, 0.0), (0.0, 0.063, 0.0)],
+            [
+                (-0.0135, 0.022, 0.0),
+                (0.0, 0.022, 0.0026),
+                (0.0135, 0.022, 0.0),
+            ],
+            [(-0.005, 0.0, 0.0), (0.0, 0.0, 0.0028), (0.005, 0.0, 0.0)],
+        ],
+        &[HEAD, HEAD],
+        false,
     );
     // Fletches at 120 degrees, the dyed one standing straight up.
     for k in 0..3 {
@@ -629,33 +903,115 @@ pub(super) fn bolt(art: &mut Art) {
         PI / 6.0,
         core,
     );
-    // The tail, dimming as it thins.
-    for (z0, z1, r0, r1, k) in [
-        (-0.04, 0.04, 0.04, 0.026, 0.8),
-        (0.04, 0.11, 0.026, 0.013, 0.55),
-        (0.11, 0.175, 0.013, 0.0, 0.3),
-    ] {
-        art.revolve(
-            along(z(z0), z(z1), 1.0, 1.0),
-            &[(0.0, r0), (1.0, r1)],
-            5,
-            PI / 5.0,
-            false,
-            Mat::new(layer::PLAIN, 0.16 * k, 0.3 * k, 0.55 * k),
-        );
-    }
-    for (at, r) in [
-        (Vec3::new(0.032, 0.022, 0.05), 0.011),
-        (Vec3::new(-0.036, -0.01, 0.095), 0.009),
-        (Vec3::new(0.014, -0.032, 0.14), 0.007),
-    ] {
-        art.ball(at, Vec3::splat(r), 4, 2, spark);
-    }
+    // The tail, dimming as it thins: smooth, so it reads as light.
+    art.smooth(80.0, |art| {
+        for (z0, z1, r0, r1, k) in [
+            (-0.04, 0.04, 0.04, 0.026, 0.8),
+            (0.04, 0.11, 0.026, 0.013, 0.55),
+            (0.11, 0.175, 0.013, 0.0, 0.3),
+        ] {
+            art.revolve(
+                along(z(z0), z(z1), 1.0, 1.0),
+                &[(0.0, r0), (1.0, r1)],
+                5,
+                PI / 5.0,
+                false,
+                Mat::new(layer::PLAIN, 0.16 * k, 0.3 * k, 0.55 * k),
+            );
+        }
+        for (at, r) in [
+            (Vec3::new(0.032, 0.022, 0.05), 0.011),
+            (Vec3::new(-0.036, -0.01, 0.095), 0.009),
+            (Vec3::new(0.014, -0.032, 0.14), 0.007),
+        ] {
+            art.ball(at, Vec3::splat(r), 4, 2, spark);
+        }
+    });
     // Baked shading: lighter facing up and to the right, so the facets
     // read without a light.
-    for v in &mut art.mesh.vertices[first..] {
-        let n = Vec3::from(v.normal);
-        let k = 0.85 + 0.3 * n.y + 0.12 * n.x;
-        v.tint = (Vec3::from(v.tint) * k).to_array();
+    art.bake(first, |n, _| 0.85 + 0.3 * n.y + 0.12 * n.x);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Vertices of `mesh` painted from `rect` of the gear sheet.
+    fn painted(mesh: &MeshData, rect: Rect) -> Vec<Vertex> {
+        let [u0, v0] = rect.uv(0.0, 0.0);
+        let [u1, v1] = rect.uv(1.0, 1.0);
+        mesh.vertices
+            .iter()
+            .filter(|v| v.layer == layer::GEAR)
+            .filter(|v| (u0..=u1).contains(&v.uv[0]) && (v0..=v1).contains(&v.uv[1]))
+            .copied()
+            .collect()
+    }
+
+    #[test]
+    fn painted_edges_lie_on_the_modelled_edges() {
+        // Every corner of the sword's blade on the gear sheet's edge
+        // columns is on the blade's edge (no thickness), and every corner
+        // on its middle is thickest.
+        let mut art = Art::new(SWORD_DENSITY);
+        sword(&mut art, SWORD_STEEL, SWORD_GUARD, SWORD_GRIP, true);
+        let blade = painted(&art.mesh, BLADE);
+        assert!(blade.len() > 50);
+        let left = BLADE.uv(0.0, 0.0)[0];
+        for v in &blade {
+            if (v.uv[0] - left).abs() < 1e-5 {
+                assert!(v.position[0].abs() < 1e-5, "edge at {:?}", v.position);
+            }
+        }
+        // The axe's ground bevel is out at its edge, in front.
+        let axe = build(Model::Axe);
+        let bevel: Vec<Vertex> = painted(&axe, AXE)
+            .into_iter()
+            .filter(|v| v.uv[0] < AXE.uv(AXE_BEVEL, 0.0)[0] + 1e-5)
+            .collect();
+        assert!(!bevel.is_empty());
+        let z = bevel.iter().map(|v| v.position[2]).sum::<f32>() / bevel.len() as f32;
+        assert!(z < -0.1, "bevel at z {z}");
+    }
+
+    #[test]
+    fn grips_are_bound_and_round() {
+        // Each held weapon's grip at the origin wears the wound thong, and
+        // is smooth-shaded: the corners of each of its faces lean their
+        // own ways, as on a rounded form, rather than sharing one normal.
+        let [u0, v0] = GRIP.uv(0.0, 0.0);
+        let [u1, v1] = GRIP.uv(1.0, 1.0);
+        let on_grip = |v: &Vertex| {
+            v.layer == layer::GEAR && (u0..=u1).contains(&v.uv[0]) && (v0..=v1).contains(&v.uv[1])
+        };
+        for m in [
+            Model::Sword,
+            Model::Axe,
+            Model::Mace,
+            Model::Greataxe,
+            Model::Staff,
+            Model::Wand,
+            Model::Bow,
+        ] {
+            let mesh = build(m);
+            let (mut faces, mut rounded) = (0, 0);
+            for t in mesh.indices.chunks(3) {
+                let [a, b, c] = [0, 1, 2].map(|i| mesh.vertices[t[i] as usize]);
+                if !(on_grip(&a) && on_grip(&b) && on_grip(&c)) || a.normal[1].abs() > 0.5 {
+                    continue;
+                }
+                faces += 1;
+                let n = [a, b, c].map(|v| Vec3::from(v.normal));
+                if n[0].dot(n[1]) < 0.999 || n[0].dot(n[2]) < 0.999 {
+                    rounded += 1;
+                }
+            }
+            assert!(faces >= 16, "{} has no bound grip ({faces})", m.name());
+            assert!(
+                rounded == faces,
+                "{}: {rounded} of {faces} rounded",
+                m.name()
+            );
+        }
     }
 }

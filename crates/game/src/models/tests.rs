@@ -306,9 +306,21 @@ fn held_weapons_stand_on_their_grips() {
             }
         }
     }
-    // The axe's edge faces -Z: its bright steel is out in front.
+    // The axe's edge faces -Z: the part of its head painted as the bright
+    // ground edge is out in front.
     let axe = build(Model::Axe);
-    assert!(centroid(&axe, layer::STEEL).z < -0.1);
+    let (edge, bevel) = (textures::gear::AXE, textures::gear::AXE_BEVEL);
+    let [u0, v0] = edge.uv(0.0, 0.0);
+    let [u1, v1] = edge.uv(bevel, 1.0);
+    let ground: Vec<Vec3> = axe
+        .vertices
+        .iter()
+        .filter(|v| v.layer == layer::GEAR)
+        .filter(|v| (u0..=u1).contains(&v.uv[0]) && (v0..=v1).contains(&v.uv[1]))
+        .map(|v| Vec3::from(v.position))
+        .collect();
+    assert!(!ground.is_empty());
+    assert!(ground.iter().sum::<Vec3>().z / (ground.len() as f32) < -0.1);
     // The greataxe is clearly the heavier axe.
     let (alo, ahi) = bounds(&axe);
     let (glo, ghi) = bounds(&build(Model::Greataxe));
