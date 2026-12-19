@@ -19,12 +19,10 @@
 
 use std::cell::Cell;
 
-use engine::{
-    Color, FrameCap, InputState, KeyCode, MouseButton, Ui, glam::Vec2, ui::text_size_spaced,
-};
+use engine::{Color, FrameCap, InputState, KeyCode, MouseButton, Ui, glam::Vec2};
 
 use crate::{
-    hud,
+    hud::{self, Lettering},
     inventory_ui::{
         BLOOD, BONE, BRONZE, BRONZE_DK, DIM_TEXT, GOLD, LEATHER, Rect, SELECT, board_panel,
         corner_ticks, leather_plate,
@@ -156,8 +154,8 @@ const ROW_H: f32 = 40.0;
 const ROW_Y: f32 = 250.0;
 const ROW_PITCH: f32 = 50.0;
 /// Within a row: where the controls start, and the slider track.
-const CONTROL_X: f32 = 232.0;
-const TRACK_W: f32 = 172.0;
+const CONTROL_X: f32 = 264.0;
+const TRACK_W: f32 = 140.0;
 const TRACK_H: f32 = 8.0;
 const ARROW: f32 = 24.0;
 
@@ -221,6 +219,16 @@ impl PauseLayout {
 
     pub fn row(&self, row: Row) -> Rect {
         self.rows[row.index()]
+    }
+
+    /// The rows' lettering: the inventory's, spaced capitals twice the font.
+    fn body(&self) -> Lettering {
+        Lettering::plain(2 * self.k as u32)
+    }
+
+    /// The key hints' lettering: the HUD's labels.
+    fn label(&self) -> Lettering {
+        Lettering::label(self.k as u32)
     }
 
     /// The track of `row`'s slider, if it has one.
@@ -546,7 +554,8 @@ impl PauseMenu {
         let rule = l.p(ROW_X, 232.0);
         ui.rect(rule.x, rule.y, ROW_W * k, 2.0 * k, BLOOD);
 
-        let text_h = (engine::ui::GLYPH_HEIGHT * t(2)) as f32;
+        let body = l.body();
+        let text_h = body.height();
         for row in Row::ALL {
             let r = l.row(row);
             let picked = row == self.selected;
@@ -560,10 +569,10 @@ impl PauseMenu {
                     } else {
                         label
                     };
-                    ui.text_centered(r.x + r.w / 2.0, ty, t(2), color, row.label());
+                    body.draw_centered(ui, r.x + r.w / 2.0, ty, color, row.label());
                 }
                 _ => {
-                    ui.text(r.x + 16.0 * k, ty, t(2), label, row.label());
+                    body.draw(ui, r.x + 16.0 * k, ty, label, row.label());
                     let right = r.right() - 16.0 * k;
                     if row == Row::FrameRate {
                         for (a, glyph) in [(l.fps_down, "<"), (l.fps_up, ">")] {
@@ -571,13 +580,13 @@ impl PauseMenu {
                             ui.rect_outline(a.x, a.y, a.w, a.h, k, BRONZE);
                             let gy = (a.y + (a.h - text_h) / 2.0).round();
                             let c = a.center();
-                            ui.text_centered(c.x, gy, t(2), GOLD, glyph);
+                            body.draw_centered(ui, c.x, gy, GOLD, glyph);
                         }
                         let mid = (l.fps_down.right() + l.fps_up.x) / 2.0;
-                        ui.text_centered(mid, ty, t(2), BONE, &value_text(row, s));
+                        body.draw_centered(ui, mid, ty, BONE, &value_text(row, s));
                     } else if let Some(track) = l.track(row) {
                         draw_slider(ui, track, slider_fill(row, s), row, k);
-                        ui.text_right(right, ty, t(2), BONE, &value_text(row, s));
+                        body.draw_right(ui, right, ty, BONE, &value_text(row, s));
                     }
                 }
             }
@@ -588,14 +597,13 @@ impl PauseMenu {
             }
         }
 
-        let hint = "Esc resume   Up/Down choose   Left/Right change   Enter select";
         let p = l.p(DESIGN_W / 2.0, 512.0);
-        let spacing = t(1);
-        let (hw, _) = text_size_spaced(t(1), spacing, hint);
-        let hint_scale = if hw as f32 > ROW_W * k { 0 } else { spacing };
-        ui.text_centered_spaced(p.x, p.y, t(1), hint_scale, DIM_TEXT, hint);
+        l.label().draw_centered(ui, p.x, p.y, DIM_TEXT, HINT);
     }
 }
+
+/// The key hints under the rows.
+const HINT: &str = "Esc resume   Up/Down choose   Left/Right change   Enter select";
 
 /// A slider: a sunken brass bar filled `fill` of the way, with a bone knob
 /// at the end of the fill. Sensitivity marks where the default sits.
@@ -717,6 +725,39 @@ mod tests {
             assert_eq!(l.hit(l.fps_down.center()), Some(Hit::FpsStep(-1)));
             assert_eq!(l.hit(l.fps_up.center()), Some(Hit::FpsStep(1)));
             assert_eq!(l.hit(Vec2::new(1.0, 1.0)), None);
+        }
+    }
+
+    #[test]
+    fn the_lettering_fits_its_rows() {
+        let widest = |row: Row| match row {
+            Row::FrameRate => fps_label(FrameCap::Unlimited),
+            Row::Sensitivity => format!("{SENSITIVITY_MAX:.2}x"),
+            _ => format!("{VOLUME_MAX}%"),
+        };
+        for (w, h) in SIZES {
+            let l = PauseLayout::new(w, h);
+            let (k, body) = (l.k, l.body());
+            for row in Row::ALL {
+                let r = l.row(row);
+                let label = body.width(row.label());
+                assert!(label <= r.w - 32.0 * k, "{row:?} at {w}x{h}");
+                if matches!(row, Row::Resume | Row::Quit) {
+                    continue;
+                }
+                // The label ends before the row's controls start...
+                let controls = l.track(row).unwrap_or(l.fps_down).x;
+                assert!(r.x + 16.0 * k + label + 8.0 * k <= controls, "{row:?}");
+                // ...and the value sits clear of them.
+                let value = body.width(&widest(row));
+                if let Some(t) = l.track(row) {
+                    let left = r.right() - 16.0 * k - value;
+                    assert!(t.right() + 6.0 * k <= left, "{row:?} at {w}x{h}");
+                } else {
+                    assert!(value <= l.fps_up.x - l.fps_down.right() - 8.0 * k);
+                }
+            }
+            assert!(l.label().width(HINT) <= ROW_W * k, "hints at {w}x{h}");
         }
     }
 

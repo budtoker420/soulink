@@ -252,6 +252,91 @@ pub(crate) fn label_w(text: &str, k: u32) -> f32 {
     text_size_spaced(k, LABEL_SPACING * k, text).0 as f32
 }
 
+/// Extra space between letters of numbers and running text, in font
+/// pixels: the HUD's own numbers, one apart.
+pub(crate) const PLAIN_SPACING: u32 = 1;
+
+/// One of the HUD's ways of lettering text: a whole-number size and the
+/// extra pixels between letters. It always writes in capitals, as the HUD
+/// does, so the full screens drawn over the game (the inventory, the pause
+/// screen) read as the same hand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Lettering {
+    pub scale: u32,
+    pub spacing: u32,
+}
+
+impl Lettering {
+    /// The HUD's small, widely spaced labels, at pixel scale `k`.
+    pub(crate) const fn label(k: u32) -> Self {
+        Self {
+            scale: k,
+            spacing: LABEL_SPACING * k,
+        }
+    }
+
+    /// Numbers and running text at `size` times the font, spaced as the
+    /// HUD's numbers are: [`PLAIN_SPACING`] font pixels apart.
+    pub(crate) const fn plain(size: u32) -> Self {
+        Self {
+            scale: size,
+            spacing: PLAIN_SPACING * size,
+        }
+    }
+
+    /// The arrival banner's lettering, at pixel scale `k`: twice the
+    /// labels' size and widely spaced, for titles and headings.
+    pub(crate) const fn title(k: u32) -> Self {
+        Self {
+            scale: TITLE_SCALE * k,
+            spacing: TITLE_SPACING * k,
+        }
+    }
+
+    /// Width in pixels of `text` in this lettering, as drawn (capitals).
+    pub(crate) fn width(self, text: &str) -> f32 {
+        text_size_spaced(self.scale, self.spacing, &text.to_uppercase()).0 as f32
+    }
+
+    /// Height in pixels of one line.
+    pub(crate) fn height(self) -> f32 {
+        (GLYPH_HEIGHT * self.scale.max(1)) as f32
+    }
+
+    /// `text` cut down with ".." so it is at most `max_w` pixels wide.
+    pub(crate) fn fit(self, text: &str, max_w: f32) -> String {
+        if self.width(text) <= max_w {
+            return text.to_string();
+        }
+        let mut s = text.to_string();
+        while s.pop().is_some() {
+            let candidate = format!("{}..", s.trim_end());
+            if self.width(&candidate) <= max_w {
+                return candidate;
+            }
+        }
+        String::new()
+    }
+
+    /// `text` in capitals with its top-left corner at (`x`, `y`).
+    pub(crate) fn draw(self, ui: &mut Ui, x: f32, y: f32, color: Color, text: &str) {
+        let text = text.to_uppercase();
+        ui.text_spaced(x, y, self.scale, self.spacing, color, &text);
+    }
+
+    /// As [`Lettering::draw`], centred on `cx`.
+    pub(crate) fn draw_centered(self, ui: &mut Ui, cx: f32, y: f32, color: Color, text: &str) {
+        let text = text.to_uppercase();
+        ui.text_centered_spaced(cx, y, self.scale, self.spacing, color, &text);
+    }
+
+    /// As [`Lettering::draw`], ending at `right`.
+    pub(crate) fn draw_right(self, ui: &mut Ui, right: f32, y: f32, color: Color, text: &str) {
+        let text = text.to_uppercase();
+        ui.text_right_spaced(right, y, self.scale, self.spacing, color, &text);
+    }
+}
+
 /// Width of the health, stamina and mana bars, at the design size.
 const VITALS_BAR_W: f32 = 200.0;
 /// Heights of the health, stamina and mana bars, at the design size.

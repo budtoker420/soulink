@@ -22,7 +22,7 @@ use std::cell::Cell;
 use engine::{Color, InputState, KeyCode, MouseButton, Ui, glam::Vec2};
 
 use crate::{
-    hud,
+    hud::{self, Lettering},
     inventory_icons::{self as icons, Icon, Style},
     items::{
         Attribute, BACKPACK_SIZE, BELT_SIZE, Character, InvError, Item, OffHandKind, PerkState,
@@ -63,11 +63,14 @@ pub(crate) const BRONZE_DK: Color = Color::rgb8(70, 56, 38);
 pub(crate) const GOLD: Color = Color::rgb8(176, 146, 90);
 /// The selection frame: the brightest brass on the screen, so it is found.
 pub(crate) const SELECT: Color = Color::rgb8(206, 174, 108);
-pub(crate) const BONE: Color = Color::rgb8(200, 188, 152);
-pub(crate) const DIM_TEXT: Color = Color::rgb8(146, 132, 106);
+/// Text in the HUD's bone, and its quieter bone for what should not draw
+/// the eye.
+pub(crate) const BONE: Color = hud::TEXT;
+pub(crate) const DIM_TEXT: Color = hud::TEXT_DIM;
 pub(crate) const FAINT: Color = Color::rgb8(92, 80, 62);
 pub(crate) const BLOOD: Color = Color::rgb8(122, 26, 20);
-const BLOOD_BRIGHT: Color = Color::rgb8(184, 62, 44);
+/// Blood light enough to read as text, as on the HUD.
+const BLOOD_BRIGHT: Color = hud::TEXT_BLOOD;
 /// Bonuses and penalties: a mossy green and a dull red.
 const GOOD: Color = Color::rgb8(128, 166, 92);
 const BAD: Color = Color::rgb8(188, 82, 60);
@@ -251,7 +254,7 @@ impl Layout {
         l.panel = l.d(16.0, 12.0, 1248.0, 696.0);
         l.close = l.d(1220.0, 22.0, 28.0, 28.0);
         l.portrait = l.d(32.0, 28.0, 96.0, 96.0);
-        l.points = l.d(388.0, 64.0, 228.0, 26.0);
+        l.points = l.d(466.0, 64.0, 150.0, 26.0);
         for i in 0..6 {
             let x = 34.0 + i as f32 * 98.0;
             l.attributes[i] = l.d(x, 136.0, 90.0, 80.0);
@@ -300,6 +303,36 @@ impl Layout {
     /// The text scale for `n` at the design size.
     pub fn t(&self, n: u32) -> u32 {
         n * self.scale
+    }
+
+    // The screen letters its text as the HUD does (art direction 2.7):
+    // capitals, spaced by role.
+
+    /// Headings and the character's name: the HUD's arrival banner.
+    pub(crate) fn title(&self) -> Lettering {
+        Lettering::title(self.scale)
+    }
+
+    /// Names, values and lines of text: twice the font, spaced as the HUD's
+    /// numbers are.
+    pub(crate) fn body(&self) -> Lettering {
+        Lettering::plain(self.t(2))
+    }
+
+    /// Small notes and hints: the HUD's labels.
+    pub(crate) fn label(&self) -> Lettering {
+        Lettering::label(self.scale)
+    }
+
+    /// Small numbers and lines that have to be packed tight: the HUD's own
+    /// numbers.
+    pub(crate) fn small(&self) -> Lettering {
+        Lettering::plain(self.scale)
+    }
+
+    /// The attribute tiles' big totals.
+    pub(crate) fn big(&self) -> Lettering {
+        Lettering::plain(self.t(3))
     }
 
     /// The cell of `place`, if it is a real place on the screen.
@@ -831,7 +864,8 @@ impl InventoryScreen {
             if let Place::Belt(i) = place {
                 // The key that drinks it in play, small in the corner.
                 let (digit, k) = ((i + 1).to_string(), l.k());
-                ui.text(rect.x + 4.0 * k, rect.y + 3.0 * k, l.t(1), FAINT, &digit);
+                l.small()
+                    .draw(ui, rect.x + 4.0 * k, rect.y + 3.0 * k, FAINT, &digit);
             }
         }
         draw_status(ui, &l, ch, target, self.message.as_deref(), self.held);
@@ -876,38 +910,18 @@ impl InventoryScreen {
 // Drawing
 // ---------------------------------------------------------------------------
 
-/// `text` cut down with ".." so it is at most `max_w` pixels wide at `scale`.
-pub fn fit(text: &str, scale: u32, max_w: f32) -> String {
-    if text_w(scale, text) <= max_w {
-        return text.to_string();
-    }
-    let mut s = text.to_string();
-    while s.pop().is_some() {
-        let candidate = format!("{}..", s.trim_end());
-        if text_w(scale, &candidate) <= max_w {
-            return candidate;
-        }
-    }
-    String::new()
-}
-
-/// Pixel width of `text` at `scale`.
-fn text_w(scale: u32, text: &str) -> f32 {
-    Ui::text_size(scale, text).0 as f32
-}
-
 /// Draws coloured pieces of text one after another from `x`, `gap` pixels
 /// apart.
-fn draw_runs(ui: &mut Ui, x: f32, y: f32, scale: u32, gap: f32, runs: &[(String, Color)]) {
+fn draw_runs(ui: &mut Ui, x: f32, y: f32, lt: Lettering, gap: f32, runs: &[(String, Color)]) {
     let mut x = x;
     for (text, color) in runs {
-        ui.text(x, y, scale, *color, text);
-        x += text_w(scale, text) + gap;
+        lt.draw(ui, x, y, *color, text);
+        x += lt.width(text) + gap;
     }
 }
 
-fn runs_width(scale: u32, gap: f32, runs: &[(String, Color)]) -> f32 {
-    let total: f32 = runs.iter().map(|(t, _)| text_w(scale, t)).sum();
+fn runs_width(lt: Lettering, gap: f32, runs: &[(String, Color)]) -> f32 {
+    let total: f32 = runs.iter().map(|(t, _)| lt.width(t)).sum();
     total + gap * runs.len().saturating_sub(1) as f32
 }
 
@@ -1028,6 +1042,9 @@ pub(crate) fn board_panel(ui: &mut Ui, p: Rect, k: f32) {
     }
 }
 
+/// The top of the character's name, at the design size.
+const NAME_Y: f32 = 38.0;
+
 /// Portrait with the class emblem; the name, level and class; the trait.
 fn draw_header(ui: &mut Ui, l: &Layout, ch: &Character) {
     let k = l.k();
@@ -1060,24 +1077,26 @@ fn draw_header(ui: &mut Ui, l: &Layout, ch: &Character) {
 
     let x = l.p(146.0, 0.0).x;
     let max_w = l.p(616.0, 0.0).x - x;
-    let name = fit(&ch.name, l.t(3), max_w);
-    ui.text(x, l.p(0.0, 32.0).y, l.t(3), BONE, &name);
+    let name = l.title().fit(&ch.name, max_w);
+    l.title().draw(ui, x, l.p(0.0, NAME_Y).y, BONE, &name);
     let level = format!("Level {} {}", ch.level, ch.class.name());
     let level_y = l.p(0.0, 68.0).y;
     let level_w = if ch.points > 0 {
         // Unspent points, in the brightest brass, at the end of the level
-        // line, just above the tiles they go on.
+        // line, just above the tiles they go on: a label, as the HUD has it.
         let p = l.points;
-        let note = fit(&points_to_spend(ch.points), l.t(2), p.w);
-        ui.text_right(p.right(), level_y, l.t(2), SELECT, &note);
-        p.x - x - 12.0 * k
+        let note = l.label().fit(&points_to_spend(ch.points), p.w);
+        l.label()
+            .draw_right(ui, p.right(), level_y + 5.0 * k, SELECT, &note);
+        p.right() - l.label().width(&note) - x - 12.0 * k
     } else {
         max_w
     };
-    ui.text(x, level_y, l.t(2), GOLD, &fit(&level, l.t(2), level_w));
+    l.body()
+        .draw(ui, x, level_y, GOLD, &l.body().fit(&level, level_w));
     if let Some(t) = &ch.trait_name {
-        let line = fit(&format!("Trait: {t}"), l.t(2), max_w);
-        ui.text(x, l.p(0.0, 94.0).y, l.t(2), DIM_TEXT, &line);
+        let line = l.body().fit(&format!("Trait: {t}"), max_w);
+        l.body().draw(ui, x, l.p(0.0, 94.0).y, DIM_TEXT, &line);
     }
     let bar = l.d(146.0, 118.0, 470.0, 2.0);
     ui.rect(bar.x, bar.y, bar.w, bar.h, BLOOD);
@@ -1107,9 +1126,11 @@ fn draw_attributes(ui: &mut Ui, l: &Layout, ch: &Character, lit: Option<Attribut
             plus_button(ui, b, k, lit == Some(a));
         }
         let cx = r.x + r.w / 2.0;
-        ui.text_centered(cx, r.y + 7.0 * k, l.t(2), GOLD, a.short());
+        l.body()
+            .draw_centered(ui, cx, r.y + 7.0 * k, GOLD, a.short());
         let value = total.get(a);
-        ui.text_centered(cx, r.y + 29.0 * k, l.t(3), BONE, &value.to_string());
+        l.big()
+            .draw_centered(ui, cx, r.y + 29.0 * k, BONE, &value.to_string());
         let base = ch.base.get(a);
         let bonus = value - base;
         let mut runs = vec![(base.to_string(), DIM_TEXT)];
@@ -1118,8 +1139,8 @@ fn draw_attributes(ui: &mut Ui, l: &Layout, ch: &Character, lit: Option<Attribut
             runs.push((format!("{bonus:+}"), c));
         }
         let gap = 6.0 * k;
-        let w = runs_width(l.t(1), gap, &runs);
-        draw_runs(ui, cx - w / 2.0, r.y + 63.0 * k, l.t(1), gap, &runs);
+        let w = runs_width(l.small(), gap, &runs);
+        draw_runs(ui, cx - w / 2.0, r.y + 63.0 * k, l.small(), gap, &runs);
     }
 }
 
@@ -1185,15 +1206,10 @@ fn draw_info(ui: &mut Ui, l: &Layout, ch: &Character) {
             Style::Full,
         );
         let tx = r.x + 54.0 * k;
-        ui.text(tx, r.y + 6.0 * k, l.t(1), DIM_TEXT, label);
+        l.label().draw(ui, tx, r.y + 6.0 * k, DIM_TEXT, label);
         let max_w = r.right() - tx - 10.0 * k;
-        ui.text(
-            tx,
-            r.y + 19.0 * k,
-            l.t(2),
-            BONE,
-            &fit(&value, l.t(2), max_w),
-        );
+        let value = l.body().fit(&value, max_w);
+        l.body().draw(ui, tx, r.y + 19.0 * k, BONE, &value);
         if i == 0 {
             let bar = Rect::new(tx, r.y + 40.0 * k, max_w, 3.0 * k);
             let frac = (ch.xp as f32 / next as f32).clamp(0.0, 1.0);
@@ -1207,7 +1223,7 @@ fn draw_info(ui: &mut Ui, l: &Layout, ch: &Character) {
 fn draw_perks(ui: &mut Ui, l: &Layout, ch: &Character) {
     let k = l.k();
     let head = l.p(32.0, 398.0);
-    ui.text(head.x, head.y, l.t(2), GOLD, "Perks");
+    l.title().draw(ui, head.x, head.y, GOLD, "Perks");
     let trainable = ch
         .perks
         .iter()
@@ -1215,15 +1231,17 @@ fn draw_perks(ui: &mut Ui, l: &Layout, ch: &Character) {
         .count();
     if trainable > 0 {
         let note = format!("{trainable} ready to train in town");
-        ui.text_right(l.p(616.0, 0.0).x, head.y + 5.0 * k, l.t(1), DIM_TEXT, &note);
+        let right = l.p(616.0, 0.0).x;
+        l.label()
+            .draw_right(ui, right, head.y + 5.0 * k, DIM_TEXT, &note);
     }
     let r = l.perks;
     plate(ui, l, r);
     if ch.perks.is_empty() {
         // A new character has none yet; say so rather than leave a void.
         let c = r.center();
-        let y = c.y - text_size_h(l.t(2)) / 2.0;
-        ui.text_centered(c.x, y, l.t(2), FAINT, "No perks yet");
+        let y = c.y - l.body().height() / 2.0;
+        l.body().draw_centered(ui, c.x, y, FAINT, "No perks yet");
         return;
     }
     let row_h = 26.0 * k;
@@ -1258,13 +1276,14 @@ fn draw_perks(ui: &mut Ui, l: &Layout, ch: &Character) {
         let note_w = if note.is_empty() {
             0.0
         } else {
-            text_w(l.t(1), &note) + 8.0 * k
+            l.label().width(&note) + 8.0 * k
         };
         let name_x = x + 16.0 * k;
-        let name = fit(&perk.name, l.t(2), right - name_x - note_w);
-        ui.text(name_x, ty, l.t(2), name_color, &name);
+        let name = l.body().fit(&perk.name, right - name_x - note_w);
+        l.body().draw(ui, name_x, ty, name_color, &name);
         if !note.is_empty() {
-            ui.text_right(right, ty + 5.0 * k, l.t(1), note_color, &note);
+            l.label()
+                .draw_right(ui, right, ty + 5.0 * k, note_color, &note);
         }
         if row + 1 < per_col && i + 1 < shown {
             ui.rect(x, y + row_h - k, right - x, k, CELL_SHADE);
@@ -1274,7 +1293,7 @@ fn draw_perks(ui: &mut Ui, l: &Layout, ch: &Character) {
         let more = format!("+{} more", ch.perks.len() - shown);
         let x = r.x + col_w + 28.0 * k;
         let y = r.y + 6.0 * k + (rows - 1) as f32 * row_h + 5.0 * k;
-        ui.text(x, y, l.t(2), DIM_TEXT, &more);
+        l.body().draw(ui, x, y, DIM_TEXT, &more);
     }
 }
 
@@ -1503,11 +1522,12 @@ fn draw_cell_labels(ui: &mut Ui, l: &Layout, ch: &Character) {
     let first = l.pack[0];
     let last = l.pack[PACK_COLS - 1];
     let y = first.y - 26.0 * k;
-    ui.text(first.x - 4.0 * k, y, l.t(2), GOLD, "Pack");
+    l.title().draw(ui, first.x - 4.0 * k, y, GOLD, "Pack");
     let free = ch.inventory.free_backpack_cells();
     let note = format!("{free} of {BACKPACK_SIZE} free");
     let color = if free == 0 { BAD } else { DIM_TEXT };
-    ui.text_right(last.right() + 4.0 * k, y + 5.0 * k, l.t(1), color, &note);
+    l.label()
+        .draw_right(ui, last.right() + 4.0 * k, y + 5.0 * k, color, &note);
     let pack_plate = Rect::new(
         first.x - 8.0 * k,
         first.y - 8.0 * k,
@@ -1518,9 +1538,10 @@ fn draw_cell_labels(ui: &mut Ui, l: &Layout, ch: &Character) {
 
     let b0 = l.belt[0];
     let b1 = l.belt[BELT_SIZE - 1];
-    ui.text(b0.x, b0.y - 26.0 * k, l.t(2), GOLD, "Belt");
+    l.title().draw(ui, b0.x, b0.y - 26.0 * k, GOLD, "Belt");
     let note = format!("Keys 1-{BELT_SIZE} in play");
-    ui.text_right(b1.right(), b0.y - 21.0 * k, l.t(1), DIM_TEXT, &note);
+    l.label()
+        .draw_right(ui, b1.right(), b0.y - 21.0 * k, DIM_TEXT, &note);
     let belt_plate = Rect::new(
         b0.x - 6.0 * k,
         b0.y - 6.0 * k,
@@ -1600,7 +1621,7 @@ pub fn attribute_status(ch: &Character, a: Attribute) -> (String, String, Option
     if ch.points == 0 {
         return (a.name().to_string(), governs, None);
     }
-    let detail = format!("{governs}   Enter or click + to raise it");
+    let detail = format!("{governs}   Raise it with Enter or +");
     (a.name().to_string(), detail, Some(points_left(ch.points)))
 }
 
@@ -1687,22 +1708,16 @@ fn draw_status_lines(
     let right = r.right() - 12.0 * k;
     let line1 = r.y + 7.0 * k;
     let line2 = r.y + 30.0 * k;
-    let s2 = l.t(2);
+    let body = l.body();
     let gap = 10.0 * k;
 
     // Line one: the name, and on the right the comparison or "Equipped".
-    // The comparison drops to scale 1 if it would squeeze the name.
-    // Two character widths between comparison entries, so "+2 STR" reads
-    // as one.
-    let mut tag_scale = s2;
-    let mut tag_gap = 24.0 * k;
-    if runs_width(tag_scale, tag_gap, &tag) > (right - x) * 0.4 {
-        tag_scale = l.t(1);
-        tag_gap = 12.0 * k;
-    }
-    let tag_w = runs_width(tag_scale, tag_gap, &tag);
-    let tag_y = line1 + (text_size_h(s2) - text_size_h(tag_scale)) / 2.0;
-    draw_runs(ui, right - tag_w, tag_y, tag_scale, tag_gap, &tag);
+    // The comparison drops to the small lettering if it would squeeze the
+    // name. Wide gaps between comparison entries, so "+2 STR" reads as one.
+    let (tag_lt, tag_gap) = status_tag_lettering(l, &tag, right - x);
+    let tag_w = runs_width(tag_lt, tag_gap, &tag);
+    let tag_y = line1 + (body.height() - tag_lt.height()) / 2.0;
+    draw_runs(ui, right - tag_w, tag_y, tag_lt, tag_gap, &tag);
     let title_max = right
         - x
         - if tag.is_empty() {
@@ -1710,33 +1725,49 @@ fn draw_status_lines(
         } else {
             tag_w + gap * 2.0
         };
-    ui.text(x, line1, s2, title_color, &fit(&title, s2, title_max));
+    body.draw(ui, x, line1, title_color, &body.fit(&title, title_max));
 
     // Line two: a message if there is one, else the summary (and what is
     // held).
     match message {
-        Some(m) => ui.text(x, line2, s2, BLOOD_BRIGHT, &fit(m, s2, right - x)),
+        Some(m) => body.draw(ui, x, line2, BLOOD_BRIGHT, &body.fit(m, right - x)),
         None => {
             let mut detail_max = right - x;
             if let Some(i) = held.and_then(|h| ch.inventory.get(h)) {
-                let note = fit(&format!("Holding {}", i.name), l.t(1), (right - x) * 0.4);
-                ui.text_right(right, line2 + 5.0 * k, l.t(1), GOLD, &note);
-                detail_max -= text_w(l.t(1), &note) + gap * 2.0;
+                let label = l.label();
+                let note = label.fit(&format!("Holding {}", i.name), (right - x) * 0.4);
+                label.draw_right(ui, right, line2 + 5.0 * k, GOLD, &note);
+                detail_max -= label.width(&note) + gap * 2.0;
             }
-            // Long summaries drop to scale 1 rather than lose their end.
-            let scale = if text_w(s2, &detail) <= detail_max {
-                s2
-            } else {
-                l.t(1)
-            };
-            let y = if scale == s2 { line2 } else { line2 + 5.0 * k };
-            ui.text(x, y, scale, DIM_TEXT, &fit(&detail, scale, detail_max));
+            // Long summaries drop to the small lettering rather than lose
+            // their end.
+            let lt = status_detail_lettering(l, &detail, detail_max);
+            let y = if lt == body { line2 } else { line2 + 5.0 * k };
+            lt.draw(ui, x, y, DIM_TEXT, &lt.fit(&detail, detail_max));
         }
     }
 }
 
-fn text_size_h(scale: u32) -> f32 {
-    Ui::text_size(scale, "A").1 as f32
+/// The lettering and gap for the status bar's comparison `tag` in a bar
+/// `room` pixels wide: full size, or small if it would take more than
+/// two fifths of the room.
+fn status_tag_lettering(l: &Layout, tag: &[(String, Color)], room: f32) -> (Lettering, f32) {
+    let k = l.k();
+    if runs_width(l.body(), 24.0 * k, tag) <= room * 0.4 {
+        (l.body(), 24.0 * k)
+    } else {
+        (l.small(), 10.0 * k)
+    }
+}
+
+/// The lettering for the status bar's detail line, `room` pixels wide:
+/// full size if it fits, else small.
+fn status_detail_lettering(l: &Layout, detail: &str, room: f32) -> Lettering {
+    if l.body().width(detail) <= room {
+        l.body()
+    } else {
+        l.small()
+    }
 }
 
 /// The close button (a check mark) and the key hints.
@@ -1762,7 +1793,8 @@ fn draw_close_and_hints(ui: &mut Ui, l: &Layout, points: u32) {
         ui.rect(r.x + dx * k, r.y + dy * k, s.w, s.h, BONE);
     }
     let p = l.p(1248.0, 616.0);
-    ui.text_right(p.x, p.y, l.t(1), DIM_TEXT, key_hints(points));
+    l.label()
+        .draw_right(ui, p.x, p.y, DIM_TEXT, key_hints(points));
 }
 
 /// The key hints along the bottom; with points to spend, Enter spends them
@@ -2310,11 +2342,42 @@ mod tests {
 
     #[test]
     fn fit_truncates_to_width() {
-        assert_eq!(fit("Short", 2, 1000.0), "Short");
-        let cut = fit("A very long item name indeed", 2, 120.0);
+        let l = Layout::new(DESIGN_W, DESIGN_H);
+        let body = l.body();
+        assert_eq!(body.fit("Short", 1000.0), "Short");
+        let cut = body.fit("A very long item name indeed", 120.0);
         assert!(cut.ends_with(".."));
-        assert!(text_w(2, &cut) <= 120.0);
-        assert_eq!(fit("Anything", 2, 1.0), "");
+        assert!(body.width(&cut) <= 120.0);
+        assert_eq!(body.fit("Anything", 1.0), "");
+        // It measures the spaced capitals it draws, not plain lower case.
+        let spaced = body.width("Short");
+        assert_eq!(spaced, body.width("SHORT"));
+        assert!(spaced > Ui::text_size(2, "Short").0 as f32);
+        let cut = body.fit("Short", spaced - 1.0);
+        assert!(cut.ends_with("..") && body.width(&cut) < spaced);
+    }
+
+    #[test]
+    fn the_screen_letters_as_the_hud_does() {
+        // Capitals, spaced: small text as the HUD's labels and numbers,
+        // headings as its arrival banner.
+        for (w, h) in SIZES {
+            let l = Layout::new(w, h);
+            let s = hud::scale_for(w, h);
+            assert_eq!(l.scale, s, "{w}x{h}");
+            assert_eq!(l.label().scale, s);
+            assert_eq!(l.label().spacing, hud::LABEL_SPACING * s);
+            assert_eq!(l.small(), Lettering::plain(s));
+            assert_eq!(l.title(), Lettering::title(s));
+            assert_eq!(l.body().spacing, hud::PLAIN_SPACING * l.body().scale);
+        }
+        // Mixed case goes down as spaced capitals.
+        let l = Layout::new(DESIGN_W, DESIGN_H);
+        let mut ui = Ui::new(DESIGN_W, DESIGN_H);
+        l.body().draw(&mut ui, 0.0, 0.0, BONE, "Ab");
+        let mut caps = Ui::new(DESIGN_W, DESIGN_H);
+        caps.text_spaced(0.0, 0.0, 2, 2, BONE, "AB");
+        assert_eq!(format!("{ui:?}"), format!("{caps:?}"));
     }
 
     #[test]
@@ -2328,11 +2391,15 @@ mod tests {
             .into_iter()
             .map(|a| (format!("+9 {}", a.short()), GOOD))
             .collect();
-        let tag_w = runs_width(1, 12.0, &tag);
-        let room = l.status.w - 24.0 - tag_w - 20.0;
-        assert!(text_w(2, name) <= room, "{} > {room}", text_w(2, name));
-        // A 60-character summary fits at scale 1 at worst.
-        assert!(text_w(1, &"x".repeat(60)) <= l.status.w - 24.0);
+        let width = l.status.w - 24.0;
+        let (lt, gap) = status_tag_lettering(&l, &tag, width);
+        assert_eq!(lt, l.small(), "a full comparison drops to small");
+        let tag_w = runs_width(lt, gap, &tag);
+        let room = width - tag_w - 20.0;
+        let name_w = l.body().width(name);
+        assert!(name_w <= room, "{name_w} > {room}");
+        // A 60-character summary fits small at worst.
+        assert!(l.small().width(&"x".repeat(60)) <= width);
     }
 
     #[test]
@@ -2470,7 +2537,7 @@ mod tests {
         // With points, how to spend them and how many are left.
         ch.points = 3;
         let (_, detail, left) = attribute_status(&ch, Attribute::Strength);
-        assert_eq!(detail, "Governs damage   Enter or click + to raise it");
+        assert_eq!(detail, "Governs damage   Raise it with Enter or +");
         assert_eq!(left.as_deref(), Some("3 points left"));
         ch.points = 1;
         let (_, _, left) = attribute_status(&ch, Attribute::Strength);
@@ -2616,15 +2683,11 @@ mod tests {
                 assert!(tile.encloses(b), "{w}x{h}: + {i} outside its tile");
                 // Clear of the label and of a three-digit value.
                 let cx = tile.center().x;
-                let (lw, lh) = Ui::text_size(l.t(2), "WIS");
-                let label = Rect::new(cx - lw as f32 / 2.0, tile.y + 7.0 * k, lw as f32, lh as f32);
-                let (vw, vh) = Ui::text_size(l.t(3), "999");
-                let value = Rect::new(
-                    cx - vw as f32 / 2.0,
-                    tile.y + 29.0 * k,
-                    vw as f32,
-                    vh as f32,
-                );
+                let (lw, lh) = (l.body().width("WIS"), l.body().height());
+                let label = Rect::new(cx - lw / 2.0, tile.y + 7.0 * k, lw, lh);
+                let (vw, vh) = (l.big().width("999"), l.big().height());
+                let value = Rect::new(cx - vw / 2.0, tile.y + 29.0 * k, vw, vh);
+                assert!(tile.inset(4.0 * k).encloses(&value), "{w}x{h}: value");
                 assert!(!b.overlaps(&label), "{w}x{h}: + {i} on the label");
                 assert!(!b.overlaps(&value), "{w}x{h}: + {i} on the value");
                 // And clear of the corner rivets.
@@ -2655,23 +2718,28 @@ mod tests {
     fn points_text_fits() {
         let l = Layout::new(DESIGN_W, DESIGN_H);
         // The note in the header, and the level line beside it.
-        assert!(text_w(2, &points_to_spend(99)) <= l.points.w);
-        let level_room = l.points.x - 146.0 - 12.0;
-        assert!(text_w(2, "Level 99 Barbarian") <= level_room);
+        let note_w = l.label().width(&points_to_spend(99));
+        assert!(note_w <= l.points.w);
+        let level_room = l.points.right() - note_w - 146.0 - 12.0;
+        assert!(l.body().width("Level 99 Barbarian") <= level_room);
+        // The name sits clear above the level line.
+        assert!(NAME_Y + l.title().height() + 6.0 <= 68.0);
         // The status bar keeps the description at full size.
         let ch = with_points(99);
         for a in Attribute::ALL {
             let (title, detail, left) = attribute_status(&ch, a);
             let room = l.status.w - 24.0;
-            assert!(text_w(2, &detail) <= room, "{detail}");
-            let tag = text_w(2, left.as_deref().unwrap_or(""));
-            assert!(tag <= room * 0.4);
-            assert!(text_w(2, &title) + tag + 20.0 <= room);
+            assert_eq!(status_detail_lettering(&l, &detail, room), l.body());
+            let tag = vec![(left.unwrap_or_default(), SELECT)];
+            let (lt, gap) = status_tag_lettering(&l, &tag, room);
+            assert_eq!(lt, l.body(), "{tag:?}");
+            let tag = runs_width(lt, gap, &tag);
+            assert!(l.body().width(&title) + tag + 20.0 <= room);
         }
         // The hints with spending still clear the belt's note.
         let belt_note_right = l.belt[BELT_SIZE - 1].right();
         for points in [0, 3] {
-            let left = 1248.0 - text_w(1, key_hints(points));
+            let left = 1248.0 - l.label().width(key_hints(points));
             assert!(left > belt_note_right + 24.0, "{left}");
         }
         assert!(key_hints(3).contains("spend"));
