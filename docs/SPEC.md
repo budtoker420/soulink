@@ -74,20 +74,25 @@ character's power through levels and better equipment.
 "[Town]" is a placeholder name; the game shows it as "Town". It is the safe
 hub between layers: no enemies, no combat, nothing to smash or to find.
 
-- **The place** is one small vaulted hall, laid out by hand and the same on
-  every run: the portal stands in an apse at its north end, the merchant
-  behind a stall in an alcove to the west, the trainer by a practice post
-  in an alcove to the east, and four braziers light the middle. It is
-  brighter than the dungeon (three times the ambient, and the murk stands
-  off at 22 tiles, not 14), and all of it is on the map from the start,
-  with its people and its portal marked.
+- **The place** is a market square under the open night sky, inside the
+  town's wall, laid out by hand and the same on every run. The wall and
+  its great gate, shut, run along the north side, and the portal stands
+  before the gate. Houses front the other three sides, some with a lit
+  window. A well stands in the middle with two benches and two braziers
+  by it, four lanterns hang on posts, the merchant keeps a stall on the
+  west side and the trainer a practice post on the east, and a lane runs
+  off south to a dead end where a cart stands. Nothing of the dungeon is
+  in it: no ceiling, no wall torches, no litter. It is lit by the moon,
+  cool and dim (section 4.8), and by its fires; distance fades into the
+  sky's horizon at 48 tiles, not into murk at 14. All of it is on the map
+  from the start, with its people and its portal marked.
 - **Arriving**: by portal, after completing a layer. The player arrives in
-  front of the portal, facing the hall, out of its reach. **(proposed)**
+  front of the portal, facing the square, out of its reach. **(proposed)**
   Arriving rests them: health, mana and stamina are full again.
 - **Dealing with the townsfolk**: the use key, facing one of them from
   within 1.75 tiles (across the merchant's stall), puts up their screen.
   While it is up nothing else moves and the mouse is free; Escape or the
-  inventory key takes it down. The townsfolk and what stands in the hall
+  inventory key takes it down. The townsfolk and what stands on the square
   are solid.
 - **Training**: the player trains their class skills and upgrades here, at a
   trainer, for currency. A skill or perk can be trained once the character
@@ -505,6 +510,14 @@ keeps.
   hum and an old soldier's grunt, low in the mix. `--sounds` writes
   `town.wav`: [Town] left to itself, then a greeting, buying and selling, a
   lesson, and a walk to the portal and through it.
+- **[Town] has a sky.** A clear night: near black overhead paling to a
+  grey-blue horizon, a scatter of fixed stars that thin out low down, and
+  a moon over the lane to the south. The moon's light is cool, falls
+  fullest on what faces it (the ground and the roofs more than the
+  walls), reaches round to what is turned from it, and casts no shadows.
+  With the ambient it is enough to see the far side of the square and to
+  tell a roof from the sky, never enough to dull a fire. The dungeon has
+  no sky and is drawn as before.
 - **The player carries no light by default.** The dungeon is lit by its
   wall torches and a faint ambient, nothing else. `--light` on the command
   line gives the player the small warm light they used to carry.

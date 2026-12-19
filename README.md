@@ -64,8 +64,8 @@ Working today:
 - **Growth**: experience for kills, chests and secret rooms, levels, and
   attribute points that count in a fight. Four passive perks for each
   class, trained in town once the level allows.
-- **Town**: a safe hall between layers, reached by the portal a layer's
-  boss leaves behind. A merchant buys and sells potions, weapons and
+- **Town**: a market square under a night sky, safe, between layers,
+  reached by the portal a layer's boss leaves behind. A merchant buys and sells potions, weapons and
   armour, a trainer teaches perks, and its own portal leads down into the
   next layer. A run starts there.
 - **Currency**: coin from kills, chests and secret rooms and from selling
@@ -75,7 +75,8 @@ Working today:
 - **Map**: fog of war, a minimap and a full map screen, with portals and
   the townsfolk marked.
 - **Look**: a dark dungeon lit by wall torches, with fog, procedural textures
-  and models built in code.
+  and models built in code; over the town, a night sky with stars and a
+  moon.
 - **Sound**: a mixer with a limiter and room reverb, synthesised effects, and
   ambient beds for the dungeon's own noise.
 - **Screens**: a HUD, a pause screen, and settings for frame rate, mouse
