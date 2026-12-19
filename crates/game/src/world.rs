@@ -865,7 +865,7 @@ impl World {
                 self.phase = Phase::Dead { t };
                 if t >= DEATH_PAUSE && RESTART_KEYS.iter().any(|&k| input.was_pressed(k)) {
                     // On to who is next: the class screen, over the town.
-                    self.open_classes_after(self.character.class);
+                    self.open_classes_after(self.character.class, self.character.run_trait);
                     return;
                 }
             }

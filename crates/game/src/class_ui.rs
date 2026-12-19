@@ -6,16 +6,22 @@
 //!
 //! Three cards side by side, one for each class: its emblem, name and what
 //! it is known for, its six starting attributes with the two it leans on
-//! picked out, its starting health and mana, what it sets out with and what
-//! the trainer can teach it. Over them a heading, and, when the last
-//! character to die passed coin on, a line saying so; along the bottom the
-//! key hints.
+//! picked out, its starting health and mana, what it sets out with, what
+//! the trainer can teach it, and its trait: no trait or one of the class's
+//! own, what the one picked gives and costs, and the class's passive if it
+//! has one. Over them a heading, and, when the last character to die passed
+//! coin on, a line saying so; along the bottom the key hints. A card too
+//! short for all of it leaves out the words naming its kit (the icons say
+//! it), then its emblem.
 //!
 //! Left and Right move between the cards, stopping at the ends; 1, 2 and 3
-//! pick one directly; Enter starts as the class picked. Escape goes back,
-//! when there is somewhere to go back to. Moving the mouse over a card
-//! picks it; a click picks it, and a second click on it, or a click on the
-//! Begin plate at the bottom of the card picked, starts.
+//! pick one directly; Up and Down step through the trait rows of the card
+//! picked, stopping at the ends; Enter starts as the class picked, with the
+//! trait picked on its card. Each card keeps its own trait while the screen
+//! is up. Escape goes back, when there is somewhere to go back to. Moving
+//! the mouse over a card picks it; a click on a trait row picks that trait;
+//! a click elsewhere on a card picks it, and a second click on it, or a
+//! click on the Begin plate at the bottom of the card picked, starts.
 //!
 //! Drawn in the house style of the other screens: aged boards in an iron
 //! frame, leather plates, a brass frame round the card picked. Input
@@ -30,12 +36,13 @@ use crate::{
     hud::{self, Lettering},
     inventory_icons::{self as icons, Icon, Style},
     inventory_ui::{
-        self as inv, BLOOD, BONE, BRONZE, BRONZE_DK, CELL_BG, CELL_EDGE, DIM_TEXT, FAINT, GOLD,
-        Rect, SELECT, board_panel, corner_ticks, leather_plate, rarity_color,
+        self as inv, BLOOD, BLOOD_BRIGHT, BONE, BRONZE, BRONZE_DK, CELL_BG, CELL_EDGE, DIM_TEXT,
+        FAINT, GOLD, Rect, SELECT, board_panel, corner_ticks, leather_plate, rarity_color,
     },
     items::{Attribute, Character, Class, Consumable, Rarity, Slot, WeaponKind},
     shop_ui::draw_selection,
     training,
+    traits::{self, Trait},
 };
 
 /// What the player decided on the class screen.
@@ -136,6 +143,24 @@ fn level_text(level: u32) -> String {
     format!("Lv {level}")
 }
 
+/// What a card's trait rows offer, in order: no trait, then the class's own.
+pub fn trait_choices(class: Class) -> Vec<Option<Trait>> {
+    std::iter::once(None)
+        .chain(Trait::of(class).iter().copied().map(Some))
+        .collect()
+}
+
+/// The words on a trait row.
+pub fn choice_name(choice: Option<Trait>) -> &'static str {
+    choice.map_or(NO_TRAIT, Trait::name)
+}
+
+/// What a trait row's pick gives, as the card says it: the trait's own
+/// words, or for no trait, that nothing changes.
+pub fn choice_gives(choice: Option<Trait>) -> &'static str {
+    choice.map_or(NO_TRAIT_LINE, Trait::gives)
+}
+
 /// The line under the heading when the last character passed coin on.
 pub fn carried_line(carried: u64) -> String {
     format!("{carried} coin passed on by the last character: the new one starts with it")
@@ -147,19 +172,26 @@ pub const FRESH_LINE: &str = "A new character sets out from the town";
 /// The key hints, and a shorter line for a small window; without a way
 /// back, the same without Escape.
 pub const HINTS: &str =
-    "Esc back   Left/Right choose   1/2/3 pick   Enter begin   Click twice begin";
-pub const HINTS_SHORT: &str = "Esc back   Arrows choose   Enter begin";
-pub const HINTS_NO_BACK: &str = "Left/Right choose   1/2/3 pick   Enter begin   Click twice begin";
-pub const HINTS_NO_BACK_SHORT: &str = "Arrows choose   Enter begin";
+    "Esc back   Left/Right class   Up/Down trait   1/2/3 pick   Enter begin   Click twice begin";
+pub const HINTS_SHORT: &str = "Esc back   Left/Right class   Up/Down trait   Enter begin";
+pub const HINTS_NO_BACK: &str =
+    "Left/Right class   Up/Down trait   1/2/3 pick   Enter begin   Click twice begin";
+pub const HINTS_NO_BACK_SHORT: &str = "Left/Right class   Up/Down trait   Enter begin";
 
 /// The screen's heading.
 pub const HEADING: &str = "Choose a class";
 /// The words on the plate that starts and on the one that goes back.
 const BEGIN: &str = "Begin";
 const BACK: &str = "Back";
-/// The headings of a card's last two parts.
+/// The headings of a card's last three parts.
 const KIT_HEAD: &str = "Sets out with";
 const LEARN_HEAD: &str = "Can learn";
+const TRAIT_HEAD: &str = "Trait";
+/// The trait row that picks none, and what the card says of that pick.
+const NO_TRAIT: &str = "No trait";
+const NO_TRAIT_LINE: &str = "The class as it comes: nothing gained, nothing given up.";
+/// The word before the name of the class's passive.
+const PASSIVE_HEAD: &str = "Passive";
 
 // ---------------------------------------------------------------------------
 // Layout
@@ -194,7 +226,8 @@ const BACK_Y: f32 = 24.0;
 
 /// A card's parts from the top, at the design size: the emblem, the name,
 /// two lines of what it is known for, the attribute and vitals tiles, what
-/// it sets out with, what it can learn and the Begin plate.
+/// it sets out with (its icons, then the words naming them), what it can
+/// learn, its trait and the Begin plate.
 const EMBLEM: f32 = 56.0;
 const NAME_H: f32 = 18.0;
 const IDENTITY_H: f32 = 22.0;
@@ -206,17 +239,40 @@ const HEAD_AIR: f32 = 6.0;
 const KIT_CELL: f32 = 28.0;
 const KIT_GAP: f32 = 4.0;
 const KIT_TEXT_H: f32 = 22.0;
-const KIT_H: f32 = HEAD_H + HEAD_AIR + KIT_CELL + HEAD_AIR + KIT_TEXT_H;
+const KIT_ICONS_H: f32 = HEAD_H + HEAD_AIR + KIT_CELL;
+const KIT_WORDS_H: f32 = HEAD_AIR + KIT_TEXT_H;
 const LEARN_PITCH: f32 = 13.0;
 const LEARN_LINES: usize = 4;
 const LEARN_H: f32 = HEAD_H + HEAD_AIR + (LEARN_LINES as f32 - 1.0) * LEARN_PITCH + 9.0;
+/// The trait part: its heading, a row for each choice (no trait, and the
+/// class's own, two at most), then the words on the pick and the passive.
+const TRAIT_ROW: f32 = 14.0;
+const TRAIT_ROWS: usize = 3;
+/// The square at the left of a trait row, filled on the one picked, and
+/// the room between it and the row's words.
+const TRAIT_MARK: f32 = 5.0;
+const MARK_AIR: f32 = 6.0;
+/// Between the rows and the words on the pick.
+const TRAIT_TEXT_AIR: f32 = 6.0;
+/// From one line of the words on the pick to the next; and between them
+/// and the passive, which keeps to the bottom of their room.
+const TEXT_PITCH: f32 = 12.0;
+const PASSIVE_GAP: f32 = 4.0;
+/// Between the passive's heading and its name.
+const PASSIVE_NAME_AIR: f32 = 8.0;
+const TRAIT_FIXED_H: f32 = HEAD_H + HEAD_AIR + TRAIT_ROWS as f32 * TRAIT_ROW + TRAIT_TEXT_AIR;
 const BEGIN_H: f32 = 28.0;
-/// The parts' heights together, and the room between them: as much as the
-/// card has to spare, within these bounds. What is left over goes above
-/// the Begin plate, which keeps to the card's bottom.
-const PARTS_H: f32 = EMBLEM + NAME_H + IDENTITY_H + STATS_H + KIT_H + LEARN_H + BEGIN_H;
-const PARTS: f32 = 7.0;
-const MIN_AIR: f32 = 6.0;
+/// What every card has whatever its room: the name, what it is known for,
+/// the tiles, the kit's icons, what it can learn, the trait part less its
+/// words, and the Begin plate; seven parts. The emblem, an eighth, and the
+/// words naming the kit come on top when there is room, and the words on
+/// the trait as many lines as the longest needs.
+const CORE_H: f32 = NAME_H + IDENTITY_H + STATS_H + KIT_ICONS_H + LEARN_H + TRAIT_FIXED_H + BEGIN_H;
+const CORE_PARTS: f32 = 7.0;
+/// The room between the parts: as much as the card has to spare, within
+/// these bounds. What is left over goes to the trait's words, above the
+/// Begin plate, which keeps to the card's bottom.
+const MIN_AIR: f32 = 4.0;
 const MAX_AIR: f32 = 28.0;
 /// Lines of what a class is known for and of its kit, at most.
 const IDENTITY_LINES: usize = 2;
@@ -248,7 +304,8 @@ pub struct CardLayout {
     pub w: f32,
     /// The top-left of the number key that picks it.
     pub tag: Vec2,
-    pub emblem: Rect,
+    /// The emblem, if the card has room for it.
+    pub emblem: Option<Rect>,
     /// The tops of the name and of the first line of what it is known for.
     pub name_y: f32,
     pub identity_y: f32,
@@ -256,27 +313,94 @@ pub struct CardLayout {
     pub stats: [Rect; 6],
     /// Health and mana.
     pub vitals: [Rect; 2],
-    /// The top of "Sets out with", of its icons and of the line naming them.
+    /// The top of "Sets out with", of its icons and of the line naming
+    /// them, if the card has room for it.
     pub kit_head_y: f32,
     pub kit_y: f32,
-    pub kit_text_y: f32,
+    pub kit_text_y: Option<f32>,
     /// The top of "Can learn" and of its first line.
     pub learn_head_y: f32,
     pub learn_y: f32,
+    /// The top of "Trait", and a row for each choice, as
+    /// [`trait_choices`] gives them (a class with fewer leaves the last
+    /// empty).
+    pub trait_head_y: f32,
+    pub trait_rows: [Rect; TRAIT_ROWS],
+    /// The room for what the pick gives and costs, from the top, and the
+    /// class's passive, from the bottom.
+    pub trait_text: Rect,
     /// The plate that starts, at the bottom.
     pub begin: Rect,
     /// The thin rules between the parts.
-    pub rules: [f32; 3],
+    pub rules: [f32; 4],
 }
 
 /// What the mouse is over on the class screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClassHit {
-    /// A card, by index into [`Class::ALL`], away from its Begin plate.
+    /// A card, by index into [`Class::ALL`], away from its Begin plate and
+    /// its trait rows.
     Card(usize),
+    /// A card's trait row: the card, and the row by index into
+    /// [`trait_choices`].
+    TraitRow(usize, usize),
     /// Where a card's Begin plate is (drawn on the card picked).
     Begin(usize),
     Back,
+}
+
+/// What a card leaves out when it is short of room: the words naming its
+/// kit go first, then its emblem.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Form {
+    emblem: bool,
+    kit_words: bool,
+}
+
+impl Form {
+    /// From the fullest to the barest.
+    const ALL: [Form; 3] = [
+        Form {
+            emblem: true,
+            kit_words: true,
+        },
+        Form {
+            emblem: true,
+            kit_words: false,
+        },
+        Form {
+            emblem: false,
+            kit_words: false,
+        },
+    ];
+
+    /// The parts' heights together, at the design size, with `text_h` for
+    /// the words on the trait.
+    fn height(self, text_h: f32) -> f32 {
+        let mut h = CORE_H + text_h;
+        if self.emblem {
+            h += EMBLEM;
+        }
+        if self.kit_words {
+            h += KIT_WORDS_H;
+        }
+        h
+    }
+
+    /// How many gaps of air there are: one above each part, and one under
+    /// the last.
+    fn gaps(self) -> f32 {
+        CORE_PARTS + f32::from(u8::from(self.emblem)) + 1.0
+    }
+
+    /// The fullest form that fits a card `card_h` high at the least air,
+    /// or the barest if none does.
+    fn for_card(card_h: f32, text_h: f32) -> Form {
+        Form::ALL
+            .into_iter()
+            .find(|f| f.height(text_h) + f.gaps() * MIN_AIR <= card_h)
+            .unwrap_or(Form::ALL[Form::ALL.len() - 1])
+    }
 }
 
 impl ClassLayout {
@@ -391,17 +515,22 @@ impl ClassLayout {
         let card = self.cards[i.min(2)];
         let x = card.x + PAD * k;
         let w = card.w - 2.0 * PAD * k;
-        let spare = card.h / k - PARTS_H;
-        let air = (spare / (PARTS + 1.0)).floor().clamp(MIN_AIR, MAX_AIR) * k;
+        let text_h = self.trait_text_height(w) / k;
+        let form = Form::for_card(card.h / k, text_h);
+        let spare = card.h / k - form.height(text_h);
+        let air = (spare / form.gaps()).floor().clamp(MIN_AIR, MAX_AIR) * k;
         let mut y = card.y + air;
 
-        let emblem = Rect::new(
-            (card.center().x - EMBLEM * k / 2.0).round(),
-            y,
-            EMBLEM * k,
-            EMBLEM * k,
-        );
-        y += EMBLEM * k + air;
+        let emblem = form.emblem.then(|| {
+            let r = Rect::new(
+                (card.center().x - EMBLEM * k / 2.0).round(),
+                y,
+                EMBLEM * k,
+                EMBLEM * k,
+            );
+            y += EMBLEM * k + air;
+            r
+        });
         let name_y = y;
         y += NAME_H * k + air;
         let identity_y = y;
@@ -431,13 +560,27 @@ impl ClassLayout {
 
         let kit_head_y = y;
         let kit_y = y + (HEAD_H + HEAD_AIR) * k;
-        let kit_text_y = kit_y + (KIT_CELL + HEAD_AIR) * k;
-        y += KIT_H * k + air;
+        y += KIT_ICONS_H * k;
+        let kit_text_y = form.kit_words.then(|| {
+            y += KIT_WORDS_H * k;
+            kit_y + (KIT_CELL + HEAD_AIR) * k
+        });
+        y += air;
         let rule2 = y - (air / 2.0).round();
 
         let learn_head_y = y;
         let learn_y = y + (HEAD_H + HEAD_AIR) * k;
+        y += LEARN_H * k + air;
+        let rule3 = y - (air / 2.0).round();
+
+        let trait_head_y = y;
+        let rows_y = y + (HEAD_H + HEAD_AIR) * k;
+        let trait_rows = std::array::from_fn(|n| {
+            Rect::new(x, rows_y + n as f32 * TRAIT_ROW * k, w, TRAIT_ROW * k)
+        });
+        let text_y = rows_y + (TRAIT_ROWS as f32 * TRAIT_ROW + TRAIT_TEXT_AIR) * k;
         let begin = Rect::new(x, card.bottom() - air - BEGIN_H * k, w, BEGIN_H * k);
+        let trait_text = Rect::new(x, text_y, w, (begin.y - air - text_y).max(0.0));
         CardLayout {
             card,
             x,
@@ -453,8 +596,57 @@ impl ClassLayout {
             kit_text_y,
             learn_head_y,
             learn_y,
+            trait_head_y,
+            trait_rows,
+            trait_text,
             begin,
-            rules: [rule0, rule1, rule2],
+            rules: [rule0, rule1, rule2, rule3],
+        }
+    }
+
+    /// From one line of the words on a trait to the next, on screen.
+    fn text_pitch(&self) -> f32 {
+        TEXT_PITCH * self.k()
+    }
+
+    /// The room on screen the words on the trait need, on cards `w` wide:
+    /// enough for the class whose pick and passive say the most.
+    fn trait_text_height(&self, w: f32) -> f32 {
+        let small = self.small();
+        let lines = |text: &str| wrap(small, text, w, usize::MAX).len();
+        Class::ALL
+            .into_iter()
+            .map(|class| {
+                let pick = trait_choices(class)
+                    .into_iter()
+                    .map(|c| lines(choice_gives(c)) + c.and_then(Trait::costs).map_or(0, lines))
+                    .max()
+                    .unwrap_or(0);
+                let passive = traits::passive(class).map_or(0, |p| 1 + lines(p.description));
+                self.text_height(pick + passive, passive > 0)
+            })
+            .fold(0.0, f32::max)
+    }
+
+    /// How high `lines` lines of the words on a trait stand on screen, with
+    /// the gap before the passive if `passive`.
+    fn text_height(&self, lines: usize, passive: bool) -> f32 {
+        if lines == 0 {
+            return 0.0;
+        }
+        let gap = if passive { PASSIVE_GAP * self.k() } else { 0.0 };
+        (lines - 1) as f32 * self.text_pitch() + self.small().height() + gap
+    }
+
+    /// How many lines of the words on a trait fit `h` high, with the gap
+    /// before the passive if `passive`.
+    fn text_lines(&self, h: f32, passive: bool) -> usize {
+        let gap = if passive { PASSIVE_GAP * self.k() } else { 0.0 };
+        let h = h - gap - self.small().height();
+        if h < 0.0 {
+            0
+        } else {
+            (h / self.text_pitch()).floor() as usize + 1
         }
     }
 
@@ -477,14 +669,131 @@ impl ClassLayout {
         }
         (0..3).find_map(|i| {
             if !self.cards[i].contains(pos) {
-                None
-            } else if self.card(i).begin.contains(pos) {
+                return None;
+            }
+            let c = self.card(i);
+            let choices = trait_choices(Class::ALL[i]).len();
+            if c.begin.contains(pos) {
                 Some(ClassHit::Begin(i))
+            } else if let Some(n) = (0..choices).find(|&n| c.trait_rows[n].contains(pos)) {
+                Some(ClassHit::TraitRow(i, n))
             } else {
                 Some(ClassHit::Card(i))
             }
         })
     }
+}
+
+/// A run of text placed on a card: where, in what hand and colour.
+#[derive(Debug, Clone)]
+struct Piece {
+    x: f32,
+    y: f32,
+    lt: Lettering,
+    color: Color,
+    text: String,
+}
+
+/// `n` lines shared out among parts wanting `want` lines each, in order:
+/// first a line to each that wants any, while they last, then the rest to
+/// each in turn up to what it wants.
+fn share(want: &[usize], n: usize) -> Vec<usize> {
+    let mut got = vec![0; want.len()];
+    let mut left = n;
+    for (g, &w) in got.iter_mut().zip(want) {
+        if w > 0 && left > 0 {
+            *g = 1;
+            left -= 1;
+        }
+    }
+    for (g, &w) in got.iter_mut().zip(want) {
+        let more = w.saturating_sub(*g).min(left);
+        *g += more;
+        left -= more;
+    }
+    got
+}
+
+/// The words of card `c`'s trait part under its rows, for `class` with
+/// `pick` picked: what the pick gives, what it costs set apart in blood
+/// red, and at the bottom the class's passive, its name by "Passive". Cut
+/// down with ".." only when the card is too short for them all.
+fn trait_pieces(l: &ClassLayout, c: &CardLayout, class: Class, pick: Option<Trait>) -> Vec<Piece> {
+    let k = l.k();
+    let (small, label) = (l.small(), l.label());
+    let pitch = l.text_pitch();
+    let lines = |text: &str| wrap(small, text, c.w, usize::MAX).len();
+    let passive = traits::passive(class);
+    let gives = choice_gives(pick);
+    let gives_color = if pick.is_some() { BONE } else { DIM_TEXT };
+    let costs = pick.and_then(Trait::costs);
+    let want = [
+        lines(gives),
+        costs.map_or(0, lines),
+        usize::from(passive.is_some()),
+        passive.map_or(0, |p| lines(p.description)),
+    ];
+    let room = l.text_lines(c.trait_text.h, passive.is_some());
+    let got = share(&want, room);
+
+    let mut out = Vec::new();
+    let mut y = c.trait_text.y;
+    for (text, color, n) in [
+        (gives, gives_color, got[0]),
+        (costs.unwrap_or_default(), BLOOD_BRIGHT, got[1]),
+    ] {
+        if n == 0 {
+            continue;
+        }
+        for line in wrap(small, text, c.w, n) {
+            out.push(Piece {
+                x: c.x,
+                y,
+                lt: small,
+                color,
+                text: line,
+            });
+            y += pitch;
+        }
+    }
+    if let Some(p) = passive
+        && got[2] > 0
+    {
+        let shown = got[2] + got[3];
+        let mut y = c.trait_text.bottom() - (shown - 1) as f32 * pitch - small.height();
+        let head = label.fit(PASSIVE_HEAD, c.w);
+        let name_x = c.x + label.width(&head) + PASSIVE_NAME_AIR * k;
+        let name = small.fit(p.name, (c.x + c.w - name_x).max(0.0));
+        out.push(Piece {
+            x: c.x,
+            y,
+            lt: label,
+            color: GOLD,
+            text: head,
+        });
+        if !name.is_empty() {
+            out.push(Piece {
+                x: name_x,
+                y,
+                lt: small,
+                color: BONE,
+                text: name,
+            });
+        }
+        if got[3] > 0 {
+            for line in wrap(small, p.description, c.w, got[3]) {
+                y += pitch;
+                out.push(Piece {
+                    x: c.x,
+                    y,
+                    lt: small,
+                    color: DIM_TEXT,
+                    text: line,
+                });
+            }
+        }
+    }
+    out
 }
 
 /// `text` broken at spaces into at most `max` lines no wider than `room`
@@ -523,6 +832,10 @@ pub struct ClassInput {
     pub left: bool,
     /// Right or D: the card to the right.
     pub right: bool,
+    /// Up or W: the trait row above, on the card picked.
+    pub up: bool,
+    /// Down or S: the trait row below, on the card picked.
+    pub down: bool,
     /// 1, 2 or 3 (on the row or the keypad): that card, counted from 0.
     pub pick: Option<usize>,
     /// Enter, keypad Enter or E: start as the card picked.
@@ -537,6 +850,8 @@ pub struct ClassInput {
 
 const LEFT_KEYS: [KeyCode; 2] = [KeyCode::ArrowLeft, KeyCode::KeyA];
 const RIGHT_KEYS: [KeyCode; 2] = [KeyCode::ArrowRight, KeyCode::KeyD];
+const UP_KEYS: [KeyCode; 2] = [KeyCode::ArrowUp, KeyCode::KeyW];
+const DOWN_KEYS: [KeyCode; 2] = [KeyCode::ArrowDown, KeyCode::KeyS];
 const ACTIVATE_KEYS: [KeyCode; 3] = [KeyCode::Enter, KeyCode::NumpadEnter, KeyCode::KeyE];
 /// The keys that pick each card, on the row and on the keypad.
 const PICK_KEYS: [[KeyCode; 2]; 3] = [
@@ -551,6 +866,8 @@ impl ClassInput {
         Self {
             left: pressed(&LEFT_KEYS),
             right: pressed(&RIGHT_KEYS),
+            up: pressed(&UP_KEYS),
+            down: pressed(&DOWN_KEYS),
             pick: PICK_KEYS.iter().position(|keys| pressed(keys)),
             activate: pressed(&ACTIVATE_KEYS),
             back: input.was_pressed(KeyCode::Escape),
@@ -569,6 +886,9 @@ fn index_of(class: Class) -> usize {
 #[derive(Debug, Clone)]
 pub struct ClassScreen {
     selected: Class,
+    /// Each card's trait row picked, by index into [`trait_choices`]: 0,
+    /// no trait, until the player picks one.
+    picks: [usize; 3],
     /// The card the last click landed on, while nothing else has moved the
     /// choice since: a click on it again starts.
     clicked: Option<Class>,
@@ -584,10 +904,11 @@ impl Default for ClassScreen {
 }
 
 impl ClassScreen {
-    /// The screen with the first class picked.
+    /// The screen with the first class picked, and no trait on any card.
     pub fn new() -> Self {
         Self {
             selected: Class::ALL[0],
+            picks: [0; 3],
             clicked: None,
             cursor: None,
             screen_size: Cell::new((inv::DESIGN_W, inv::DESIGN_H)),
@@ -600,9 +921,10 @@ impl ClassScreen {
     }
 
     /// The trait picked for `class` on its card, if any: what a run begun
-    /// as that class sets out with. (None until the cards offer them.)
-    pub fn run_trait(&self, _class: Class) -> Option<crate::traits::Trait> {
-        None
+    /// as that class sets out with.
+    pub fn run_trait(&self, class: Class) -> Option<Trait> {
+        let n = self.picks[index_of(class)];
+        trait_choices(class).get(n).copied().flatten()
     }
 
     /// Picks `class`, as when the screen comes up after a character of
@@ -610,6 +932,27 @@ impl ClassScreen {
     pub fn select(&mut self, class: Class) {
         self.selected = class;
         self.clicked = None;
+    }
+
+    /// Picks `choice` on `class`'s card, as when the screen comes up after
+    /// a character who had it. A trait of another class is not taken: the
+    /// card keeps what it had.
+    pub fn select_trait(&mut self, class: Class, choice: Option<Trait>) {
+        if let Some(n) = trait_choices(class).iter().position(|&c| c == choice) {
+            self.picks[index_of(class)] = n;
+            self.clicked = None;
+        }
+    }
+
+    /// Steps the trait of the card picked by `by` rows, stopping at the
+    /// ends. True if it moved.
+    fn step_trait(&mut self, by: isize) -> bool {
+        let at = index_of(self.selected);
+        let last = trait_choices(self.selected).len() - 1;
+        let to = self.picks[at].saturating_add_signed(by).min(last);
+        let moved = to != self.picks[at];
+        self.picks[at] = to;
+        moved
     }
 
     /// Picks `class` by the keyboard or the mouse passing over it: a click
@@ -646,7 +989,7 @@ impl ClassScreen {
         // keyboard's choice alone.
         let under = input.cursor.and_then(|c| layout.hit(c, info.can_go_back));
         if input.cursor != self.cursor
-            && let Some(ClassHit::Card(i) | ClassHit::Begin(i)) = under
+            && let Some(ClassHit::Card(i) | ClassHit::Begin(i) | ClassHit::TraitRow(i, _)) = under
         {
             self.move_to(Class::ALL[i]);
         }
@@ -656,6 +999,13 @@ impl ClassScreen {
                 Some(ClassHit::Back) => return Some(ClassChoice::Back),
                 Some(ClassHit::Begin(i)) if Class::ALL[i] == before => {
                     return Some(ClassChoice::Picked(before));
+                }
+                // A trait row picks its trait, and its card; it is neither
+                // click of the two that start.
+                Some(ClassHit::TraitRow(i, n)) => {
+                    self.selected = Class::ALL[i];
+                    self.picks[i] = n.min(trait_choices(self.selected).len() - 1);
+                    self.clicked = None;
                 }
                 Some(ClassHit::Card(i) | ClassHit::Begin(i)) => {
                     let class = Class::ALL[i];
@@ -685,6 +1035,11 @@ impl ClassScreen {
             self.move_to(Class::ALL[to]);
             self.clicked = None;
         }
+        // Up and Down step through the trait rows of the card picked.
+        let by = isize::from(input.down) - isize::from(input.up);
+        if by != 0 && self.step_trait(by) {
+            self.clicked = None;
+        }
         if input.activate {
             return Some(ClassChoice::Picked(self.selected));
         }
@@ -709,7 +1064,14 @@ impl ClassScreen {
         ui.rect(rule.x, rule.y, rule.w, rule.h, BLOOD);
 
         for (i, &class) in Class::ALL.iter().enumerate() {
-            draw_card(ui, &l, i, class, class == self.selected);
+            draw_card(
+                ui,
+                &l,
+                i,
+                class,
+                class == self.selected,
+                self.run_trait(class),
+            );
         }
 
         if info.can_go_back {
@@ -747,8 +1109,16 @@ fn draw_line(ui: &mut Ui, l: &ClassLayout, carried: u64) {
     lt.draw(ui, x + icon + gap, at.y, GOLD, &text);
 }
 
-/// One class's card; `picked` gets the brass frame and the Begin plate.
-fn draw_card(ui: &mut Ui, l: &ClassLayout, i: usize, class: Class, picked: bool) {
+/// One class's card, with `pick` its trait; `picked` gets the brass frame
+/// and the Begin plate.
+fn draw_card(
+    ui: &mut Ui,
+    l: &ClassLayout,
+    i: usize,
+    class: Class,
+    picked: bool,
+    pick: Option<Trait>,
+) {
     let k = l.k();
     let c = l.card(i);
     let r = c.card;
@@ -761,7 +1131,9 @@ fn draw_card(ui: &mut Ui, l: &ClassLayout, i: usize, class: Class, picked: bool)
     let tag_color = if picked { GOLD } else { FAINT };
     label.draw(ui, c.tag.x, c.tag.y, tag_color, &(i + 1).to_string());
 
-    draw_emblem(ui, c.emblem, class, k);
+    if let Some(emblem) = c.emblem {
+        draw_emblem(ui, emblem, class, k);
+    }
     let cx = r.center().x;
     let title = l.title();
     let name_color = if picked { BONE } else { DIM_TEXT };
@@ -827,13 +1199,15 @@ fn draw_card(ui: &mut Ui, l: &ClassLayout, i: usize, class: Class, picked: bool)
         let (ix, iy) = (cell.x + (cell.w - s) / 2.0, cell.y + (cell.h - s) / 2.0);
         icons::draw(ui, icon, ix, iy, u, accent, Style::Full);
     }
-    let pitch = (small.height() + 4.0 * k).round();
-    for (n, line) in wrap(small, &kit_line(class), c.w, KIT_LINES)
-        .iter()
-        .enumerate()
-    {
-        let y = c.kit_text_y + n as f32 * pitch;
-        small.draw(ui, c.x, y, BONE, line);
+    if let Some(text_y) = c.kit_text_y {
+        let pitch = (small.height() + 4.0 * k).round();
+        for (n, line) in wrap(small, &kit_line(class), c.w, KIT_LINES)
+            .iter()
+            .enumerate()
+        {
+            let y = text_y + n as f32 * pitch;
+            small.draw(ui, c.x, y, BONE, line);
+        }
     }
 
     // What the trainer can teach it, and at what level.
@@ -850,6 +1224,16 @@ fn draw_card(ui: &mut Ui, l: &ClassLayout, i: usize, class: Class, picked: bool)
         small.draw(ui, c.x + col, y, BONE, &name);
     }
 
+    // The trait: a row for each choice, the one picked marked and framed,
+    // then what it gives and costs, and the class's passive.
+    label.draw(ui, c.x, c.trait_head_y, GOLD, TRAIT_HEAD);
+    for (n, choice) in trait_choices(class).into_iter().enumerate() {
+        draw_trait_row(ui, l, c.trait_rows[n], choice, choice == pick, picked);
+    }
+    for p in trait_pieces(l, &c, class, pick) {
+        p.lt.draw(ui, p.x, p.y, p.color, &p.text);
+    }
+
     if picked {
         let b = c.begin;
         leather_plate(ui, b, k);
@@ -858,6 +1242,44 @@ fn draw_card(ui: &mut Ui, l: &ClassLayout, i: usize, class: Class, picked: bool)
         body.draw_centered(ui, b.center().x, y, GOLD, BEGIN);
         draw_selection(ui, r, k);
     }
+}
+
+/// One trait row in `r`: a square, filled when `chosen`, and the choice's
+/// name. The row chosen sits in a well, framed in brass on the card picked
+/// (`lit`) and in dark bronze on the others.
+fn draw_trait_row(
+    ui: &mut Ui,
+    l: &ClassLayout,
+    r: Rect,
+    choice: Option<Trait>,
+    chosen: bool,
+    lit: bool,
+) {
+    let k = l.k();
+    let small = l.small();
+    if chosen {
+        ui.rect(r.x, r.y, r.w, r.h, CELL_BG);
+        let edge = if lit { BRONZE } else { BRONZE_DK };
+        ui.rect_outline(r.x, r.y, r.w, r.h, k, edge);
+    }
+    let m = TRAIT_MARK * k;
+    let (mx, my) = (r.x + 4.0 * k, (r.y + (r.h - m) / 2.0).round());
+    if chosen {
+        ui.rect(mx, my, m, m, if lit { GOLD } else { BRONZE });
+    } else {
+        ui.rect_outline(mx, my, m, m, k, FAINT);
+    }
+    let tx = mx + m + MARK_AIR * k;
+    let ty = (r.y + (r.h - small.height()) / 2.0).round();
+    let color = if chosen { BONE } else { DIM_TEXT };
+    let name = small.fit(choice_name(choice), (r.right() - 4.0 * k - tx).max(0.0));
+    small.draw(ui, tx, ty, color, &name);
+}
+
+/// Where the words on a trait row start, past its square.
+#[cfg(test)]
+fn trait_row_text_x(l: &ClassLayout, r: Rect) -> f32 {
+    r.x + (4.0 + TRAIT_MARK + MARK_AIR) * l.k()
 }
 
 /// How far the perks' names stand from the left of a card: past the
@@ -957,6 +1379,17 @@ mod tests {
         })
     }
 
+    /// A point on card `i` away from its rows and plates: its name.
+    fn face(l: &ClassLayout, i: usize) -> Vec2 {
+        let c = l.card(i);
+        Vec2::new(c.card.center().x, c.name_y + 2.0)
+    }
+
+    /// The middle of card `i`'s trait row `n`.
+    fn row(l: &ClassLayout, i: usize, n: usize) -> Vec2 {
+        l.card(i).trait_rows[n].center()
+    }
+
     /// A screen as last drawn at `w` x `h`.
     fn drawn_at(w: u32, h: u32) -> ClassScreen {
         let s = ClassScreen::new();
@@ -983,8 +1416,27 @@ mod tests {
                 }
                 // The parts stay on the card, in order, clear of each other.
                 let c = l.card(i);
-                assert!(card.encloses(&c.emblem) && card.encloses(&c.begin));
-                assert!(c.emblem.bottom() <= c.name_y);
+                assert!(card.encloses(&c.begin));
+                // The full card at the design's height; a short one leaves
+                // out the kit's words and then the emblem.
+                if l.size.y >= DESIGN_H {
+                    assert!(c.emblem.is_some() && c.kit_text_y.is_some(), "{w}x{h}");
+                }
+                if let Some(emblem) = c.emblem {
+                    assert!(card.encloses(&emblem) && emblem.bottom() <= c.name_y);
+                } else {
+                    assert!(c.kit_text_y.is_none(), "the words go first");
+                    assert!(c.name_y >= card.y, "{w}x{h}");
+                }
+                let tag = Rect::new(c.tag.x, c.tag.y, l.label().width("3"), l.label().height());
+                let name_w = l.title().width(Class::ALL[i].name());
+                let name = Rect::new(
+                    card.center().x - name_w / 2.0,
+                    c.name_y,
+                    name_w,
+                    l.title().height(),
+                );
+                assert!(!tag.overlaps(&name), "{w}x{h}");
                 assert!(c.name_y + l.title().height() <= c.identity_y);
                 let pitch = (l.label().height() + 4.0 * k).round();
                 let identity_end = c.identity_y + pitch + l.label().height();
@@ -999,23 +1451,55 @@ mod tests {
                     }
                 }
                 assert!(c.rules[1] < c.kit_head_y);
+                let kit_bottom = c.kit_text_y.unwrap_or(c.rules[2]);
                 for n in 0..KIT_MAX {
                     let cell = l.kit_cell(&c, n);
                     assert!(cell.right() <= c.x + c.w, "kit cell {n} at {w}x{h}");
                     assert!(cell.y >= c.kit_head_y + l.label().height());
-                    assert!(cell.bottom() <= c.kit_text_y);
+                    assert!(cell.bottom() <= kit_bottom, "{w}x{h}");
                 }
-                let pitch = (l.small().height() + 4.0 * k).round();
-                let kit_end = c.kit_text_y + pitch + l.small().height();
-                assert!(kit_end <= c.rules[2], "{w}x{h}");
+                if let Some(text_y) = c.kit_text_y {
+                    let pitch = (l.small().height() + 4.0 * k).round();
+                    let kit_end = text_y + pitch + l.small().height();
+                    assert!(kit_end <= c.rules[2], "{w}x{h}");
+                }
                 assert!(c.rules[2] < c.learn_head_y);
                 assert!(c.learn_head_y + l.label().height() <= c.learn_y);
                 let learn_end =
                     c.learn_y + (LEARN_LINES - 1) as f32 * LEARN_PITCH * k + l.small().height();
-                assert!(learn_end <= c.begin.y, "{w}x{h}");
+                assert!(learn_end <= c.rules[3], "{w}x{h}");
+                // The trait: its heading, then its rows one under another,
+                // then the room for its words, all above the Begin plate.
+                assert!(c.rules[3] < c.trait_head_y);
+                assert!(c.trait_head_y + l.label().height() <= c.trait_rows[0].y);
+                for (n, row) in c.trait_rows.iter().enumerate() {
+                    assert!(row.x >= c.x && row.right() <= c.x + c.w, "{w}x{h}");
+                    assert!(row.h >= l.small().height(), "{w}x{h}");
+                    for other in &c.trait_rows[n + 1..] {
+                        assert!(!row.overlaps(other), "{w}x{h}");
+                        assert!(other.y > row.y);
+                    }
+                }
+                let rows_end = c.trait_rows[TRAIT_ROWS - 1].bottom();
+                assert!(rows_end <= c.trait_text.y, "{w}x{h}");
+                assert!(c.trait_text.bottom() <= c.begin.y, "{w}x{h}");
+                assert!(card.encloses(&c.trait_text), "{w}x{h}");
                 // Found where they are drawn.
                 assert_eq!(l.hit(c.begin.center(), false), Some(ClassHit::Begin(i)));
-                assert_eq!(l.hit(c.emblem.center(), false), Some(ClassHit::Card(i)));
+                assert_eq!(l.hit(face(&l, i), false), Some(ClassHit::Card(i)));
+                if let Some(emblem) = c.emblem {
+                    assert_eq!(l.hit(emblem.center(), false), Some(ClassHit::Card(i)));
+                }
+                let choices = trait_choices(Class::ALL[i]).len();
+                for (n, row) in c.trait_rows.iter().enumerate() {
+                    let hit = l.hit(row.center(), false);
+                    if n < choices {
+                        assert_eq!(hit, Some(ClassHit::TraitRow(i, n)), "{w}x{h}");
+                    } else {
+                        assert_eq!(hit, Some(ClassHit::Card(i)), "an empty row");
+                    }
+                }
+                assert_eq!(l.hit(c.trait_text.center(), false), Some(ClassHit::Card(i)));
             }
             assert_eq!(l.hit(l.back.center(), true), Some(ClassHit::Back));
             assert_eq!(l.hit(l.back.center(), false), None);
@@ -1043,6 +1527,9 @@ mod tests {
                 let hints = l.hints_for(can_go_back);
                 assert!(label.width(hints) <= l.line_room(), "{w}x{h}");
                 assert_eq!(hints.contains("Esc"), can_go_back);
+                // The trait keys are told at every size.
+                assert!(hints.contains("Up/Down trait"), "{w}x{h}");
+                assert!(hints.contains("Left/Right") && hints.contains("Enter"));
             }
             for (i, &class) in Class::ALL.iter().enumerate() {
                 let c = l.card(i);
@@ -1081,6 +1568,14 @@ mod tests {
                 }
                 assert!(training::catalogue(class).len() <= LEARN_LINES);
                 assert!(kit_icons(class).len() <= KIT_MAX);
+                // The trait rows' names, whole past their squares.
+                assert!(trait_choices(class).len() <= TRAIT_ROWS);
+                for (n, choice) in trait_choices(class).into_iter().enumerate() {
+                    let r = c.trait_rows[n];
+                    let room = r.right() - 4.0 * k - trait_row_text_x(&l, r);
+                    assert!(small.width(choice_name(choice)) <= room, "{w}x{h}");
+                }
+                assert!(label.width(TRAIT_HEAD) <= c.w);
                 // Every line fits in its part's height.
                 assert!(body.height() <= TILE_H * k);
             }
@@ -1217,8 +1712,8 @@ mod tests {
         for (w, h) in SIZES {
             let l = ClassLayout::new(w, h);
             let mut s = drawn_at(w, h);
-            let mage = l.card(2).emblem.center();
-            let ranger = l.card(1).emblem.center();
+            let mage = face(&l, 2);
+            let ranger = face(&l, 1);
             // Moving over a card picks it.
             assert_eq!(s.handle(&at(mage), &BACK_OK), None);
             assert_eq!(s.selected(), Class::Mage, "{w}x{h}");
@@ -1303,8 +1798,286 @@ mod tests {
                     s.draw(&mut ui, &info);
                     assert!(ui.quad_count() > 500, "{w}x{h}");
                     assert_eq!(s.screen_size.get(), (w, h));
+                    // And with each of the class's traits picked.
+                    for &t in Trait::of(class) {
+                        s.select_trait(class, Some(t));
+                        let mut ui = Ui::new(w, h);
+                        s.draw(&mut ui, &info);
+                        assert!(ui.quad_count() > 500, "{w}x{h}");
+                    }
                 }
             }
+        }
+    }
+
+    /// The rectangle a piece of text covers.
+    fn covers(p: &Piece) -> Rect {
+        Rect::new(p.x, p.y, p.lt.width(&p.text), p.lt.height())
+    }
+
+    /// The words of a piece list, run together as they were written.
+    fn said(pieces: &[Piece]) -> String {
+        pieces
+            .iter()
+            .map(|p| p.text.as_str())
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    #[test]
+    fn the_trait_rows_offer_none_then_the_class_s_own() {
+        for class in Class::ALL {
+            let choices = trait_choices(class);
+            assert_eq!(choices[0], None);
+            let own: Vec<Trait> = choices[1..].iter().map(|c| c.unwrap()).collect();
+            assert_eq!(own, Trait::of(class));
+            assert!(choices.len() <= TRAIT_ROWS);
+        }
+        assert_eq!(choice_name(None), NO_TRAIT);
+        assert_eq!(choice_name(Some(Trait::Believer)), "Believer");
+        assert_eq!(choice_gives(None), NO_TRAIT_LINE);
+        assert_eq!(
+            choice_gives(Some(Trait::Powersurge)),
+            Trait::Powersurge.gives()
+        );
+        for text in [NO_TRAIT, NO_TRAIT_LINE, TRAIT_HEAD, PASSIVE_HEAD] {
+            assert!(text.is_ascii() && !text.is_empty());
+        }
+    }
+
+    #[test]
+    fn the_words_on_a_trait_are_whole_and_keep_to_their_room() {
+        for (w, h) in SIZES {
+            let l = ClassLayout::new(w, h);
+            for (i, &class) in Class::ALL.iter().enumerate() {
+                let c = l.card(i);
+                for choice in trait_choices(class) {
+                    let pieces = trait_pieces(&l, &c, class, choice);
+                    // All of it: what it gives, what it costs, and the
+                    // passive by its heading.
+                    let mut want = vec![choice_gives(choice).to_string()];
+                    want.extend(choice.and_then(Trait::costs).map(str::to_string));
+                    if let Some(p) = traits::passive(class) {
+                        want.push(format!("{PASSIVE_HEAD} {} {}", p.name, p.description));
+                    }
+                    assert_eq!(said(&pieces), want.join(" "), "{class:?} at {w}x{h}");
+                    // What it costs, and only that, in blood red.
+                    let red: Vec<Piece> = pieces
+                        .iter()
+                        .filter(|p| p.color == BLOOD_BRIGHT)
+                        .cloned()
+                        .collect();
+                    assert_eq!(said(&red), choice.and_then(Trait::costs).unwrap_or(""));
+                    // In their room, clear of each other.
+                    for (n, p) in pieces.iter().enumerate() {
+                        let r = covers(p);
+                        assert!(c.trait_text.encloses(&r), "{:?} at {w}x{h}", p.text);
+                        for q in &pieces[n + 1..] {
+                            assert!(!r.overlaps(&covers(q)), "{w}x{h}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_mage_s_card_shows_its_passive_and_the_others_none() {
+        let l = ClassLayout::new(1280, 720);
+        for (i, &class) in Class::ALL.iter().enumerate() {
+            let pieces = trait_pieces(&l, &l.card(i), class, None);
+            let named = pieces.iter().any(|p| p.text == "Cracked the Books");
+            assert_eq!(named, class == Class::Mage, "{class:?}");
+            assert_eq!(
+                pieces.iter().any(|p| p.text == PASSIVE_HEAD),
+                class == Class::Mage
+            );
+        }
+    }
+
+    #[test]
+    fn a_card_too_short_cuts_the_words_but_keeps_to_its_room() {
+        let l = ClassLayout::new(800, 600);
+        let mut c = l.card(2);
+        let full = c.trait_text.h;
+        let pitch = l.text_pitch();
+        let mut h = full;
+        while h >= 0.0 {
+            c.trait_text.h = h;
+            let pieces = trait_pieces(&l, &c, Class::Mage, Some(Trait::Powersurge));
+            for p in &pieces {
+                assert!(c.trait_text.encloses(&covers(p)), "{h}: {:?}", p.text);
+                assert!(p.lt.width(&p.text) <= c.w);
+            }
+            let lines: std::collections::BTreeSet<_> = pieces.iter().map(|p| p.y as i32).collect();
+            assert!(lines.len() <= l.text_lines(h, true), "{h}");
+            // With four lines, each part has one: the cost is never lost
+            // to the rest.
+            if l.text_lines(h, true) >= 4 {
+                assert!(pieces.iter().any(|p| p.color == BLOOD_BRIGHT), "{h}");
+                assert!(pieces.iter().any(|p| p.text == PASSIVE_HEAD), "{h}");
+            }
+            h -= pitch / 2.0;
+        }
+    }
+
+    #[test]
+    fn lines_are_shared_a_line_each_then_in_order() {
+        assert_eq!(share(&[3, 2, 1, 3], 20), vec![3, 2, 1, 3]);
+        assert_eq!(share(&[3, 2, 1, 3], 6), vec![3, 1, 1, 1]);
+        assert_eq!(share(&[3, 2, 1, 3], 7), vec![3, 2, 1, 1]);
+        assert_eq!(share(&[3, 0, 1, 3], 2), vec![1, 0, 1, 0]);
+        assert_eq!(share(&[3, 2, 1, 3], 0), vec![0, 0, 0, 0]);
+        assert_eq!(share(&[], 4), Vec::<usize>::new());
+    }
+
+    #[test]
+    fn up_and_down_step_the_trait_of_the_card_picked() {
+        let (up, down) = (keys(|i| i.up = true), keys(|i| i.down = true));
+        let mut s = ClassScreen::new();
+        for class in Class::ALL {
+            assert_eq!(s.run_trait(class), None, "none to begin with");
+        }
+        assert_eq!(s.handle(&up, &BACK_OK), None);
+        assert_eq!(s.run_trait(Class::Barbarian), None, "stops at the top");
+        assert_eq!(s.handle(&down, &BACK_OK), None);
+        assert_eq!(s.run_trait(Class::Barbarian), Some(Trait::Bloodinfused));
+        s.handle(&down, &BACK_OK);
+        assert_eq!(s.run_trait(Class::Barbarian), Some(Trait::Alexithymia));
+        s.handle(&down, &BACK_OK);
+        assert_eq!(
+            s.run_trait(Class::Barbarian),
+            Some(Trait::Alexithymia),
+            "stops at the bottom"
+        );
+        s.handle(&up, &BACK_OK);
+        assert_eq!(s.run_trait(Class::Barbarian), Some(Trait::Bloodinfused));
+        assert_eq!(s.selected(), Class::Barbarian, "the card stays");
+
+        // Each card keeps its own.
+        s.handle(&keys(|i| i.right = true), &BACK_OK);
+        assert_eq!(s.run_trait(Class::Ranger), None);
+        s.handle(&down, &BACK_OK);
+        s.handle(&down, &BACK_OK);
+        assert_eq!(s.run_trait(Class::Ranger), Some(Trait::BigGameHunter));
+        s.handle(&keys(|i| i.pick = Some(2)), &BACK_OK);
+        s.handle(&down, &BACK_OK);
+        s.handle(&down, &BACK_OK);
+        assert_eq!(s.run_trait(Class::Mage), Some(Trait::Believer));
+        assert_eq!(s.run_trait(Class::Barbarian), Some(Trait::Bloodinfused));
+        assert_eq!(s.run_trait(Class::Ranger), Some(Trait::BigGameHunter));
+        // Both at once go nowhere.
+        s.handle(
+            &keys(|i| {
+                i.up = true;
+                i.down = true;
+            }),
+            &BACK_OK,
+        );
+        assert_eq!(s.run_trait(Class::Mage), Some(Trait::Believer));
+        // Enter starts as the class picked; its trait is the run's.
+        let out = s.handle(&keys(|i| i.activate = true), &BACK_OK);
+        assert_eq!(out, Some(ClassChoice::Picked(Class::Mage)));
+        assert_eq!(s.run_trait(Class::Mage), Some(Trait::Believer));
+        // Moving to a card and stepping in one tick steps the new card's.
+        s.handle(
+            &keys(|i| {
+                i.left = true;
+                i.up = true;
+            }),
+            &BACK_OK,
+        );
+        assert_eq!(s.selected(), Class::Ranger);
+        assert_eq!(s.run_trait(Class::Ranger), None);
+        assert_eq!(s.run_trait(Class::Mage), Some(Trait::Believer));
+    }
+
+    #[test]
+    fn select_trait_sets_a_class_s_own_and_no_other() {
+        let mut s = ClassScreen::new();
+        s.select_trait(Class::Mage, Some(Trait::Powersurge));
+        assert_eq!(s.run_trait(Class::Mage), Some(Trait::Powersurge));
+        assert_eq!(s.selected(), Class::Barbarian, "the card picked stays");
+        // Another class's trait is not taken.
+        s.select_trait(Class::Mage, Some(Trait::Bloodinfused));
+        assert_eq!(s.run_trait(Class::Mage), Some(Trait::Powersurge));
+        s.select_trait(Class::Ranger, Some(Trait::Believer));
+        assert_eq!(s.run_trait(Class::Ranger), None);
+        s.select_trait(Class::Mage, None);
+        assert_eq!(s.run_trait(Class::Mage), None);
+        // As after a death: the class and its trait, ready for Enter.
+        s.select(Class::Mage);
+        s.select_trait(Class::Mage, Some(Trait::Believer));
+        s.handle(&keys(|i| i.down = true), &BACK_OK);
+        assert_eq!(s.run_trait(Class::Mage), Some(Trait::Believer), "the last");
+        s.handle(&keys(|i| i.up = true), &BACK_OK);
+        assert_eq!(s.run_trait(Class::Mage), Some(Trait::Powersurge));
+    }
+
+    #[test]
+    fn a_click_on_a_trait_row_picks_it_and_never_starts() {
+        for (w, h) in SIZES {
+            let l = ClassLayout::new(w, h);
+            let mut s = drawn_at(w, h);
+            // A row on another card picks the card and the trait.
+            assert_eq!(s.handle(&click(row(&l, 2, 2)), &BACK_OK), None);
+            assert_eq!(s.selected(), Class::Mage, "{w}x{h}");
+            assert_eq!(s.run_trait(Class::Mage), Some(Trait::Believer));
+            // Clicked again and again, it never starts.
+            for _ in 0..3 {
+                assert_eq!(s.handle(&click(row(&l, 2, 2)), &BACK_OK), None);
+            }
+            assert_eq!(s.handle(&click(row(&l, 2, 1)), &BACK_OK), None);
+            assert_eq!(s.run_trait(Class::Mage), Some(Trait::Powersurge));
+            // Nor is it the first of the two clicks that start.
+            assert_eq!(s.handle(&click(face(&l, 2)), &BACK_OK), None);
+            let out = s.handle(&click(face(&l, 2)), &BACK_OK);
+            assert_eq!(out, Some(ClassChoice::Picked(Class::Mage)), "{w}x{h}");
+            assert_eq!(s.run_trait(Class::Mage), Some(Trait::Powersurge));
+            // Between the two, a row click starts the pair over.
+            let mut s = drawn_at(w, h);
+            s.select(Class::Mage);
+            assert_eq!(s.handle(&click(face(&l, 2)), &BACK_OK), None);
+            assert_eq!(s.handle(&click(row(&l, 2, 0)), &BACK_OK), None);
+            assert_eq!(s.run_trait(Class::Mage), None);
+            assert_eq!(s.handle(&click(face(&l, 2)), &BACK_OK), None);
+            // The Begin plate starts with the trait clicked.
+            assert_eq!(s.handle(&click(row(&l, 2, 1)), &BACK_OK), None);
+            let out = s.handle(&click(l.card(2).begin.center()), &BACK_OK);
+            assert_eq!(out, Some(ClassChoice::Picked(Class::Mage)));
+            assert_eq!(s.run_trait(Class::Mage), Some(Trait::Powersurge));
+            // The Ranger's empty last row is only the card.
+            let mut s = drawn_at(w, h);
+            assert_eq!(s.handle(&click(row(&l, 1, 2)), &BACK_OK), None);
+            assert_eq!(s.selected(), Class::Ranger);
+            assert_eq!(s.run_trait(Class::Ranger), None);
+            // Passing over a row of another card picks the card alone.
+            s.handle(&at(row(&l, 0, 1)), &BACK_OK);
+            assert_eq!(s.selected(), Class::Barbarian, "{w}x{h}");
+            assert_eq!(s.run_trait(Class::Barbarian), None);
+            // The keys still step it afterwards, and Enter starts.
+            s.handle(&keys(|i| i.down = true), &BACK_OK);
+            assert_eq!(s.run_trait(Class::Barbarian), Some(Trait::Bloodinfused));
+            let out = s.handle(&keys(|i| i.activate = true), &BACK_OK);
+            assert_eq!(out, Some(ClassChoice::Picked(Class::Barbarian)));
+        }
+    }
+
+    #[test]
+    fn update_reads_the_trait_keys() {
+        let mut s = ClassScreen::new();
+        let mut input = InputState::default();
+        for (key, want) in [
+            (KeyCode::ArrowDown, Some(Trait::Bloodinfused)),
+            (KeyCode::KeyS, Some(Trait::Alexithymia)),
+            (KeyCode::KeyW, Some(Trait::Bloodinfused)),
+            (KeyCode::ArrowUp, None),
+        ] {
+            input.key(key, true);
+            assert_eq!(s.update(&input, &BACK_OK, 0.016), None);
+            assert_eq!(s.run_trait(Class::Barbarian), want, "{key:?}");
+            input.end_tick();
+            input.key(key, false);
         }
     }
 }

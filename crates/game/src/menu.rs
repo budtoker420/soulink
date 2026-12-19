@@ -145,12 +145,18 @@ impl World {
         self.session.menu = Some(Menu::Characters);
     }
 
-    /// Puts up the class screen with `class` picked, after a death: the
-    /// character that fell was one, and may well be again.
-    pub(crate) fn open_classes_after(&mut self, class: Class) {
+    /// Puts up the class screen with `class` and its `run_trait` picked,
+    /// after a death: the character that fell was one, and may well be
+    /// again.
+    pub(crate) fn open_classes_after(
+        &mut self,
+        class: Class,
+        run_trait: Option<crate::traits::Trait>,
+    ) {
         self.become_world(World::backdrop());
         self.session.slot = None;
         self.session.classes.select(class);
+        self.session.classes.select_trait(class, run_trait);
         self.session.menu = Some(Menu::Classes);
     }
 
@@ -576,6 +582,29 @@ mod tests {
         assert_eq!(only_save(&world).currency, 50);
         assert!(matches!(world.phase, Phase::Playing));
         assert_eq!(world.kills, 0);
+    }
+
+    #[test]
+    fn after_a_death_the_classes_come_up_with_the_fallen_one_s_trait() {
+        use crate::traits::Trait;
+        let mut world = opened(8);
+        world.begin_with(Class::Mage, Some(Trait::Believer));
+        ticks(&mut world, &[], 60);
+        world.combat.fighter.health = 0.0;
+        world.die();
+        ticks(&mut world, &[], 70);
+        ticks(&mut world, &[KeyCode::Enter], 1);
+        assert_eq!(world.session.menu, Some(Menu::Classes));
+        assert_eq!(world.session.classes.selected(), Class::Mage);
+        assert_eq!(
+            world.session.classes.run_trait(Class::Mage),
+            Some(Trait::Believer)
+        );
+        // Enter sets out again with it.
+        ticks(&mut world, &[KeyCode::Enter], 1);
+        assert_eq!(world.session.menu, None);
+        assert_eq!(world.character.class, Class::Mage);
+        assert_eq!(world.character.run_trait, Some(Trait::Believer));
     }
 
     #[test]
