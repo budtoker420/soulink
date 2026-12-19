@@ -91,7 +91,8 @@ no combat.
   free. Without the stamina a dodge or a heavy is refused and the stamina
   bar flashes.
 - Controls: attack on the left mouse button or F, guard on the right mouse
-  button or Q, dodge on Space, sprint on Shift.
+  button or Q, dodge on Space, sprint on Shift. Escape pauses (section
+  4.9); when the inventory or the full map is open it closes that first.
 
 ### 4.3 Combat
 - Real-time. The player attacks with their equipped weapon; enemies attack back.
@@ -281,6 +282,33 @@ no combat.
   Screens: inventory, pause, death.
 - Map: a minimap on the HUD and a full map on M, both showing only what the
   player has explored.
+
+### 4.9 Pause and settings
+- Escape puts up the pause screen, unless it is closing the inventory or
+  the full map. Escape again, or Resume, takes it down; Quit ends the game.
+  While it is up the dungeon stands still (nothing ticks) and the mouse is
+  free. The click that closes it never reaches the fight.
+- Three settings, each applied at once:
+  - **Frame rate**: VSync (the default), 30, 60, 90, 120, 144, 165 or 240
+    frames a second, or Unlimited. A number or Unlimited presents without
+    vsync. The world ticks 60 times a second whatever it is set to.
+  - **Mouse sensitivity**: 0.20x to 3.00x the default turn rate (0.0025
+    radians per unit of mouse motion), in steps of 0.05.
+  - **Volume**: master volume, 0 to 100% (default 100%). The slider follows
+    loudness rather than raw gain (half way is 10 dB down), and 0% is
+    silence. A short sound plays as it moves.
+- Mouse: click a row, the frame rate's arrows or a slider, and drag a
+  slider. Keyboard: Up and Down (or W and S) choose a row, Left and Right
+  (A and D) change it (held, a slider keeps going), Enter takes Resume or
+  Quit or steps the frame rate, Escape resumes.
+- Kept between runs in `settings.cfg`, plain `key = value` lines
+  (`fps_cap`, `mouse_sensitivity`, `volume`), in the user's config folder:
+  `%APPDATA%\Dungeon Engine` on Windows, `$XDG_CONFIG_HOME/dungeon-engine`
+  or `~/.config/dungeon-engine` elsewhere, else beside the executable.
+  Written as each change is made. A missing or broken file is the defaults;
+  unknown keys are ignored and values out of range are clamped. The
+  headless runs (`--screenshot`, `--map`, `--sounds`, `--textures`) neither
+  read nor write it.
 
 ## 5. The engine's job
 
