@@ -565,9 +565,12 @@ keeps.
 
 ### 4.9 Pause and settings
 - Escape puts up the pause screen, unless it is closing the inventory or
-  the full map. Escape again, or Resume, takes it down; Quit ends the game.
+  the full map. Escape again, or Resume, takes it down; Main menu leaves
+  the run for the list of characters; Quit ends the game. Both save the
+  run on the way out, and a small line under the rows says so.
   While it is up the dungeon stands still (nothing ticks) and the mouse is
   free. The click that closes it never reaches the fight.
+- From the top: Resume, the three settings, Main menu, Quit.
 - Three settings, each applied at once:
   - **Frame rate**: VSync (the default), 30, 60, 90, 120, 144, 165 or 240
     frames a second, or Unlimited. A number or Unlimited presents without
@@ -579,8 +582,8 @@ keeps.
     silence. A short sound plays as it moves.
 - Mouse: click a row, the frame rate's arrows or a slider, and drag a
   slider. Keyboard: Up and Down (or W and S) choose a row, Left and Right
-  (A and D) change it (held, a slider keeps going), Enter takes Resume or
-  Quit or steps the frame rate, Escape resumes.
+  (A and D) change it (held, a slider keeps going), Enter takes Resume,
+  Main menu or Quit or steps the frame rate, Escape resumes.
 - Kept between runs in `settings.cfg`, plain `key = value` lines
   (`fps_cap`, `mouse_sensitivity`, `volume`), in the user's config folder:
   `%APPDATA%\Dungeon Engine` on Windows, `$XDG_CONFIG_HOME/dungeon-engine`

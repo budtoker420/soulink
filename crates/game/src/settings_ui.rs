@@ -1,11 +1,14 @@
 //! The pause screen: Escape stops the dungeon and puts up a small panel
 //! over it with the settings ([`crate::settings`]) and the way out.
 //!
-//! From the top: Resume, the frame rate cap, mouse sensitivity, volume and
-//! Quit. The mouse clicks a row, steps the frame rate with the arrows
-//! either side of it and drags the sliders; the keyboard moves up and down
-//! the rows, changes the one picked with left and right (held, a slider
-//! keeps going) and takes Resume or Quit with Enter. Escape resumes.
+//! From the top: Resume, the frame rate cap, mouse sensitivity, volume,
+//! Main menu and Quit. Main menu leaves the run for the list of characters
+//! (the game saves the run on the way out, as it does on Quit; a small line
+//! under the rows says so). The mouse clicks a row, steps the frame rate
+//! with the arrows either side of it and drags the sliders; the keyboard
+//! moves up and down the rows, changes the one picked with left and right
+//! (held, a slider keeps going) and takes Resume, Main menu or Quit with
+//! Enter. Escape resumes.
 //!
 //! While the screen is up nothing in the dungeon moves or ticks at all: the
 //! world hands each tick here instead ([`World::tick_pause`]). Every change
@@ -24,7 +27,7 @@ use engine::{Color, FrameCap, InputState, KeyCode, MouseButton, Ui, glam::Vec2};
 use crate::{
     hud::{self, Lettering},
     inventory_ui::{
-        BLOOD, BONE, BRONZE, BRONZE_DK, DIM_TEXT, GOLD, LEATHER, Rect, SELECT, board_panel,
+        BLOOD, BONE, BRONZE, BRONZE_DK, DIM_TEXT, FAINT, GOLD, LEATHER, Rect, SELECT, board_panel,
         corner_ticks, leather_plate,
     },
     settings::{SENSITIVITY_MAX, SENSITIVITY_MIN, Settings, VOLUME_MAX},
@@ -51,15 +54,18 @@ pub enum Row {
     FrameRate,
     Sensitivity,
     Volume,
+    /// Leave the run for the list of characters.
+    MainMenu,
     Quit,
 }
 
 impl Row {
-    pub const ALL: [Row; 5] = [
+    pub const ALL: [Row; 6] = [
         Row::Resume,
         Row::FrameRate,
         Row::Sensitivity,
         Row::Volume,
+        Row::MainMenu,
         Row::Quit,
     ];
 
@@ -73,8 +79,15 @@ impl Row {
             Row::FrameRate => "Frame rate",
             Row::Sensitivity => "Mouse sensitivity",
             Row::Volume => "Volume",
+            Row::MainMenu => "Main menu",
             Row::Quit => "Quit",
         }
+    }
+
+    /// Whether the row is a choice taken with Enter or a click, its label
+    /// centred, rather than a setting.
+    fn is_choice(self) -> bool {
+        matches!(self, Row::Resume | Row::MainMenu | Row::Quit)
     }
 
     /// The slider on this row, if it has one: 0 sensitivity, 1 volume.
@@ -125,7 +138,7 @@ fn step(row: Row, s: &mut Settings, dir: i32) -> bool {
         Row::FrameRate => s.step_fps(dir, false),
         Row::Sensitivity => s.step_sensitivity(dir),
         Row::Volume => s.set_volume(i64::from(s.volume) + VOLUME_KEY_STEP * i64::from(dir)),
-        Row::Resume | Row::Quit => false,
+        Row::Resume | Row::MainMenu | Row::Quit => false,
     }
 }
 
@@ -135,7 +148,7 @@ fn value_text(row: Row, s: &Settings) -> String {
         Row::FrameRate => fps_label(s.fps),
         Row::Sensitivity => format!("{:.2}x", s.sensitivity),
         Row::Volume => format!("{}%", s.volume),
-        Row::Resume | Row::Quit => String::new(),
+        Row::Resume | Row::MainMenu | Row::Quit => String::new(),
     }
 }
 
@@ -147,12 +160,17 @@ fn value_text(row: Row, s: &Settings) -> String {
 /// like the HUD and the inventory screen, and centred.
 const DESIGN_W: f32 = 1280.0;
 const DESIGN_H: f32 = 720.0;
-const PANEL: (f32, f32, f32, f32) = (360.0, 170.0, 560.0, 380.0);
+const PANEL: (f32, f32, f32, f32) = (360.0, 136.0, 560.0, 448.0);
+/// The blood-red rule under the heading.
+const RULE_Y: f32 = PANEL.1 + 62.0;
 const ROW_X: f32 = 392.0;
 const ROW_W: f32 = 496.0;
 const ROW_H: f32 = 40.0;
-const ROW_Y: f32 = 250.0;
+const ROW_Y: f32 = PANEL.1 + 80.0;
 const ROW_PITCH: f32 = 50.0;
+/// The key hints, under the last row, and the line on saving under them.
+const HINT_Y: f32 = ROW_Y + (Row::ALL.len() - 1) as f32 * ROW_PITCH + ROW_H + 22.0;
+const NOTE_Y: f32 = HINT_Y + 17.0;
 /// Within a row: where the controls start, and the slider track.
 const CONTROL_X: f32 = 264.0;
 const TRACK_W: f32 = 140.0;
@@ -166,7 +184,7 @@ pub struct PauseLayout {
     pub k: f32,
     origin: Vec2,
     pub panel: Rect,
-    pub rows: [Rect; 5],
+    pub rows: [Rect; 6],
     /// The frame rate's step arrows.
     pub fps_down: Rect,
     pub fps_up: Rect,
@@ -327,6 +345,8 @@ pub struct PauseOutcome {
     pub resume: bool,
     /// End the game.
     pub quit: bool,
+    /// Leave the run for the list of characters (the game saves it).
+    pub leave: bool,
     /// A setting changed: apply it.
     pub changed: bool,
     /// Play a sound at the new volume so it can be judged.
@@ -340,6 +360,9 @@ pub struct PauseMenu {
     pub open: bool,
     /// The player chose Quit.
     pub quit: bool,
+    /// The player chose Main menu: the game should save the run and go
+    /// back to the list of characters, then clear this.
+    pub leave: bool,
     /// The mouse button that closed the screen may still be down: until it
     /// is let go, the fight does not see it (see [`PauseMenu::mask_click`]).
     swallow_click: bool,
@@ -363,6 +386,7 @@ impl Default for PauseMenu {
         Self {
             open: false,
             quit: false,
+            leave: false,
             swallow_click: false,
             selected: Row::Resume,
             dragging: None,
@@ -522,7 +546,7 @@ impl PauseMenu {
             out.preview = true;
             self.preview_wait = PREVIEW_EVERY;
         }
-        if out.resume || out.quit {
+        if out.resume || out.quit || out.leave {
             self.dragging = None;
             self.holding = false;
         }
@@ -533,6 +557,7 @@ impl PauseMenu {
     fn choose(&mut self, row: Row, s: &mut Settings, out: &mut PauseOutcome) {
         match row {
             Row::Resume => out.resume = true,
+            Row::MainMenu => out.leave = true,
             Row::Quit => out.quit = true,
             Row::FrameRate => out.changed |= s.step_fps(1, true),
             Row::Sensitivity | Row::Volume => {}
@@ -551,7 +576,7 @@ impl PauseMenu {
         // The heading, and a blood-red rule under it.
         let head = l.p(DESIGN_W / 2.0, PANEL.1 + 26.0);
         ui.text_centered_spaced(head.x, head.y, t(3), t(4), GOLD, "PAUSED");
-        let rule = l.p(ROW_X, 232.0);
+        let rule = l.p(ROW_X, RULE_Y);
         ui.rect(rule.x, rule.y, ROW_W * k, 2.0 * k, BLOOD);
 
         let body = l.body();
@@ -563,7 +588,7 @@ impl PauseMenu {
             let ty = (r.y + (r.h - text_h) / 2.0).round();
             let label = if picked { BONE } else { DIM_TEXT };
             match row {
-                Row::Resume | Row::Quit => {
+                _ if row.is_choice() => {
                     let color = if row == Row::Quit && picked {
                         hud::TEXT_BLOOD
                     } else {
@@ -597,13 +622,17 @@ impl PauseMenu {
             }
         }
 
-        let p = l.p(DESIGN_W / 2.0, 512.0);
+        let p = l.p(DESIGN_W / 2.0, HINT_Y);
         l.label().draw_centered(ui, p.x, p.y, DIM_TEXT, HINT);
+        let p = l.p(DESIGN_W / 2.0, NOTE_Y);
+        l.label().draw_centered(ui, p.x, p.y, FAINT, SAVED_NOTE);
     }
 }
 
 /// The key hints under the rows.
 const HINT: &str = "Esc resume   Up/Down choose   Left/Right change   Enter select";
+/// Under the hints, dimmer still: leaving keeps the run.
+const SAVED_NOTE: &str = "The run is saved on leaving";
 
 /// A slider: a sunken brass bar filled `fill` of the way, with a bone knob
 /// at the end of the fill. Sensitivity marks where the default sits.
@@ -666,6 +695,9 @@ impl World {
         }
         if out.quit {
             self.pause.quit = true;
+        }
+        if out.leave {
+            self.pause.leave = true;
         }
         if out.resume {
             self.pause.hide();
@@ -742,7 +774,7 @@ mod tests {
                 let r = l.row(row);
                 let label = body.width(row.label());
                 assert!(label <= r.w - 32.0 * k, "{row:?} at {w}x{h}");
-                if matches!(row, Row::Resume | Row::Quit) {
+                if row.is_choice() {
                     continue;
                 }
                 // The label ends before the row's controls start...
@@ -757,7 +789,20 @@ mod tests {
                     assert!(value <= l.fps_up.x - l.fps_down.right() - 8.0 * k);
                 }
             }
-            assert!(l.label().width(HINT) <= ROW_W * k, "hints at {w}x{h}");
+            // The hints and the line on saving fit across the rows, one
+            // under the other below the last row, inside the panel's frame.
+            let line = l.label().height();
+            for (text, y) in [(HINT, HINT_Y), (SAVED_NOTE, NOTE_Y)] {
+                assert!(l.label().width(text) <= ROW_W * k, "{text:?} at {w}x{h}");
+                let top = l.p(0.0, y).y;
+                let last = l.row(Row::Quit);
+                assert!(top >= last.bottom() + 8.0 * k, "{text:?} at {w}x{h}");
+                assert!(
+                    top + line <= l.panel.bottom() - 24.0 * k,
+                    "{text:?} at {w}x{h}"
+                );
+            }
+            assert!(l.p(0.0, NOTE_Y).y >= l.p(0.0, HINT_Y).y + line + 4.0 * k);
         }
     }
 
@@ -800,14 +845,18 @@ mod tests {
         let out = tick(&mut m, &mut s, keys(|i| i.activate = true));
         assert_eq!(out, PauseOutcome::default());
 
-        // Enter on Resume and Quit, and Escape anywhere.
+        // Enter on Main menu, Quit and Resume, and Escape anywhere.
+        tick(&mut m, &mut s, keys(|i| i.down = true));
+        assert_eq!(m.selected(), Row::MainMenu);
+        let out = tick(&mut m, &mut s, keys(|i| i.activate = true));
+        assert!(out.leave && !out.quit && !out.resume);
         tick(&mut m, &mut s, keys(|i| i.down = true));
         assert_eq!(m.selected(), Row::Quit);
         let out = tick(&mut m, &mut s, keys(|i| i.activate = true));
-        assert!(out.quit && !out.resume);
+        assert!(out.quit && !out.resume && !out.leave);
         tick(&mut m, &mut s, keys(|i| i.down = true));
         let out = tick(&mut m, &mut s, keys(|i| i.activate = true));
-        assert!(out.resume && !out.quit);
+        assert!(out.resume && !out.quit && !out.leave);
         tick(&mut m, &mut s, keys(|i| i.down = true));
         let out = tick(&mut m, &mut s, keys(|i| i.close = true));
         assert!(out.resume);
@@ -895,7 +944,7 @@ mod tests {
                     i.up = true;
                 }),
             );
-            assert_eq!(m.selected(), Row::Volume);
+            assert_eq!(m.selected(), Row::MainMenu);
 
             // The arrows step the frame rate; a click on the row goes round.
             let out = tick(&mut m, &mut s, click(l.fps_up.center()));
@@ -956,9 +1005,12 @@ mod tests {
             assert_eq!(s.sensitivity, 1.0);
             tick(&mut m, &mut s, at(Vec2::new(track.x, y)));
 
-            // Resume and Quit by click.
+            // Resume, Main menu and Quit by click.
             let out = tick(&mut m, &mut s, click(l.row(Row::Quit).center()));
-            assert!(out.quit);
+            assert!(out.quit && !out.leave);
+            let out = tick(&mut m, &mut s, click(l.row(Row::MainMenu).center()));
+            assert!(out.leave && !out.quit);
+            assert_eq!(m.selected(), Row::MainMenu);
             let out = tick(&mut m, &mut s, click(l.row(Row::Resume).center()));
             assert!(out.resume);
             // A click on nothing does nothing.
@@ -966,6 +1018,59 @@ mod tests {
             let out = tick(&mut m, &mut s, click(Vec2::new(2.0, 2.0)));
             assert_eq!((out, s), (PauseOutcome::default(), before));
         }
+    }
+
+    #[test]
+    fn the_main_menu_row_answers_leave_and_nothing_else() {
+        let leave = PauseOutcome {
+            leave: true,
+            ..Default::default()
+        };
+        // By the keyboard: four down from Resume, then Enter.
+        let mut m = menu();
+        let mut s = Settings::default();
+        for _ in 0..4 {
+            tick(&mut m, &mut s, keys(|i| i.down = true));
+        }
+        assert_eq!(m.selected(), Row::MainMenu);
+        assert_eq!(tick(&mut m, &mut s, keys(|i| i.activate = true)), leave);
+        // Left and right do nothing on it.
+        for f in [
+            |i: &mut PauseInput| i.left = true,
+            |i: &mut PauseInput| i.right = true,
+        ] {
+            assert_eq!(tick(&mut m, &mut s, keys(f)), PauseOutcome::default());
+        }
+        assert_eq!(s, Settings::default());
+        // By a click, at every size.
+        for (w, h) in SIZES {
+            let mut m = menu();
+            m.screen_size.set((w, h));
+            let at = PauseLayout::new(w, h).row(Row::MainMenu).center();
+            let out = tick(
+                &mut m,
+                &mut s,
+                keys(|i| {
+                    i.cursor = Some(at);
+                    i.click = true;
+                    i.mouse_down = true;
+                }),
+            );
+            assert_eq!(out, leave, "{w}x{h}");
+        }
+        assert_eq!(s, Settings::default());
+        // The world keeps the flag for the game to act on, and neither
+        // quits nor resumes.
+        use engine::Game;
+        let mut world = calm(6);
+        run_ticks(&mut world, &[KeyCode::Escape], 1);
+        assert!(!world.pause.leave, "not until it is chosen");
+        for _ in 0..4 {
+            run_ticks(&mut world, &[KeyCode::ArrowDown], 1);
+        }
+        run_ticks(&mut world, &[KeyCode::Enter], 1);
+        assert!(world.pause.leave);
+        assert!(!world.pause.quit && !world.wants_quit());
     }
 
     #[test]
