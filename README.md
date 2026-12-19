@@ -1,0 +1,106 @@
+# Dungeon Engine
+
+A real-time, first-person 3D roguelike dungeon crawler with RPG elements and a
+heavy emphasis on looting gear, together with the small engine built for it.
+"Dungeon Engine" is a working name. It is written in Rust for Windows and draws
+with wgpu.
+
+The full design is in [docs/SPEC.md](docs/SPEC.md) and the look is described in
+[docs/ART.md](docs/ART.md). This page is the short version.
+
+## Goals
+
+- **Loot drives everything.** Gear is the main reward and the main source of
+  power.
+- **Exploration pays.** Floors hide secret rooms, and those hold the best
+  rewards.
+- **Every run is different.** Floors, enemies and loot come from a seed. There
+  are no hand-built levels.
+- **Grim and readable.** The mood is gothic, but a wall, a door, an enemy and a
+  pickup can always be told apart.
+
+A run goes down through endless layers of five floors, with sub-bosses on the
+way and a boss on the fifth. Beating the boss opens a portal to a town where the
+player trains and trades before the next layer. Death ends the run, and a small
+share of its currency passes to the next one. Three classes are planned for 1.0:
+Barbarian, Ranger and Mage.
+
+Everything seen and heard is generated in code: textures, models and sounds.
+There is no painted art and no recorded audio. The look aims at a PC
+role-playing game from around 2001.
+
+The engine exists for this one game. It has no editor, no multiplayer, no
+accounts or telemetry, and nothing that contacts a server.
+
+**1.0** means every system works alongside the others: each class can play
+through the first layer, beat its boss, visit the town, carry on into the second
+layer, and save and resume at any point, with no known crashes.
+
+## What is done
+
+| Milestone | Status |
+|---|---|
+| M0 Foundations | Done |
+| M1 Dungeon | Done |
+| M2 Combat | Done |
+| M3 Loot | Done |
+| M4 Growth | Partly: experience, levels and attributes are in; perks and skills are not |
+| M5 Run structure and saves | Partly: layers, sub-bosses and bosses are in; currency and saves are not |
+| M5b Town | Not started |
+| M6 Look and sound | Mostly in |
+| M7 Hardening | Not started |
+
+Working today:
+
+- **Dungeon**: seeded floors with rooms, corridors, doors, secret rooms and
+  stairs, in layers of five with sub-boss and boss floors. The stairs stay
+  sealed while a boss lives.
+- **Combat**: melee, ranged and magic attacks, stamina, light and heavy chains,
+  dodging, guarding and parrying, and enemies that can be staggered.
+- **Enemies**: skeletons and ghouls with elite versions, a sub-boss and a boss,
+  all jointed and animated.
+- **Loot**: generated items with rarities, equipment slots, a backpack and a
+  belt, chests, drops, potions, and an inventory screen with a character sheet.
+- **Growth**: experience for kills, chests and secret rooms, levels, and
+  attribute points that count in a fight.
+- **Furnishings**: barrels, crates, urns and furniture to smash for loot, and
+  litter such as webs, rubble and bones.
+- **Map**: fog of war, a minimap and a full map screen.
+- **Look**: a dark dungeon lit by wall torches, with fog, procedural textures
+  and models built in code.
+- **Sound**: a mixer with a limiter and room reverb, synthesised effects, and
+  ambient beds for the dungeon's own noise.
+- **Screens**: a HUD, a pause screen, and settings for frame rate, mouse
+  sensitivity and volume.
+- **Tooling**: around 770 unit tests, and command-line flags that render a
+  screenshot, a model, the textures or the sounds without anyone at the keyboard.
+
+Not built yet: the town, saving and resuming, earning and carrying over
+currency, perks, traits and active skills, and choosing a class in the game
+(for now it is the `--class` flag).
+
+## Running it
+
+```
+cargo run -p game
+cargo test
+```
+
+Useful flags go after `--`, for example
+`cargo run -p game -- --seed 7 --class mage`. Run with `--help` for the full
+list.
+
+| Key | Action |
+|---|---|
+| WASD or arrows, Shift | Move, run |
+| Left mouse or F | Attack |
+| Right mouse or Q | Guard |
+| Space | Dodge |
+| E | Use |
+| I, M | Inventory, map |
+| 1 to 6 | Potions |
+| Esc | Pause |
+
+The code is three crates: `crates/dungeon` generates floors, `crates/engine`
+holds the window, renderer, input and audio, and `crates/game` is the game
+itself.
