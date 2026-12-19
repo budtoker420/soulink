@@ -32,6 +32,60 @@ const MIN_INSTANCES: usize = 512;
 /// Most texels the sampler blends along a surface seen at a grazing angle.
 const ANISOTROPY: u16 = 8;
 
+/// The alpha below which a texel is a hole (as a byte: 128 / 255 is just
+/// over one half). Must match `CUTOUT` in shader.wgsl.
+const CUTOUT: u8 = 128;
+
+/// Keeps a see-through layer's coverage, the share of its texels the
+/// shader draws, the same down its mip levels. Averaging thin opaque
+/// strands with the holes between them leaves every texel of a small mip
+/// under the cutout, so a cobweb would vanish at the first level or two;
+/// scaling each level's alpha so that as many of its texels pass as did at
+/// full size keeps the web, thinning with distance as its strands merge.
+/// Each level was made from the unscaled one above it, so the scaling does
+/// not compound. Layers that are opaque throughout are left alone.
+fn keep_coverage(chain: &mut [Image]) {
+    let Some((base, levels)) = chain.split_first_mut() else {
+        return;
+    };
+    if base.pixels.iter().all(|p| p[3] == 255) {
+        return;
+    }
+    let share = |img: &Image, scale: f32| {
+        let pass = img
+            .pixels
+            .iter()
+            .filter(|p| f32::from(p[3]) * scale >= f32::from(CUTOUT))
+            .count();
+        pass as f32 / img.pixels.len() as f32
+    };
+    let want = share(base, 1.0);
+    for level in levels {
+        // More scale never passes fewer texels, so search it by halves.
+        // Above about one half, an opaque texel always stays opaque.
+        let (mut lo, mut hi) = (0.51f32, 64.0f32);
+        for _ in 0..24 {
+            let mid = (lo * hi).sqrt();
+            if share(level, mid) < want {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        // Whichever bound comes closer to the full-size share.
+        let scale = if (share(level, lo) - want).abs() < (share(level, hi) - want).abs() {
+            lo
+        } else {
+            hi
+        };
+        for p in &mut level.pixels {
+            // Rounded down, so a texel passes after exactly when it was
+            // counted as passing.
+            p[3] = (f32::from(p[3]) * scale).floor().min(255.0) as u8;
+        }
+    }
+}
+
 /// Light and fog for one frame. Colours are linear RGB.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Lighting {
@@ -409,7 +463,14 @@ impl Renderer {
         layers: &[Image],
     ) -> wgpu::BindGroup {
         let (w, h) = (layers[0].width, layers[0].height);
-        let chains: Vec<Vec<Image>> = layers.iter().map(Image::mip_chain).collect();
+        let chains: Vec<Vec<Image>> = layers
+            .iter()
+            .map(|layer| {
+                let mut chain = layer.mip_chain();
+                keep_coverage(&mut chain);
+                chain
+            })
+            .collect();
         let mip_count = chains[0].len() as u32;
         let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("material array"),
@@ -931,6 +992,105 @@ mod tests {
         )
         .validate(&module)
         .expect("shader is valid");
+    }
+
+    /// Whether `block`, or any function it calls, can throw the fragment
+    /// away.
+    fn discards(module: &naga::Module, block: &naga::Block) -> bool {
+        block.iter().any(|s| match s {
+            naga::Statement::Kill => true,
+            naga::Statement::Block(b) => discards(module, b),
+            naga::Statement::If { accept, reject, .. } => {
+                discards(module, accept) || discards(module, reject)
+            }
+            naga::Statement::Loop {
+                body, continuing, ..
+            } => discards(module, body) || discards(module, continuing),
+            naga::Statement::Switch { cases, .. } => {
+                cases.iter().any(|c| discards(module, &c.body))
+            }
+            naga::Statement::Call { function, .. } => {
+                discards(module, &module.functions[*function].body)
+            }
+            _ => false,
+        })
+    }
+
+    #[test]
+    fn fragment_stages_cut_out_see_through_texels() {
+        let module = shader();
+        for name in ["fs_main", "fs_glow"] {
+            let entry = module
+                .entry_points
+                .iter()
+                .find(|e| e.name == name)
+                .unwrap_or_else(|| panic!("no entry point {name}"));
+            assert!(discards(&module, &entry.function.body), "{name}");
+        }
+        let (_, c) = module
+            .constants
+            .iter()
+            .find(|(_, c)| c.name.as_deref() == Some("CUTOUT"))
+            .expect("no constant CUTOUT in the shader");
+        let naga::Expression::Literal(naga::Literal::F32(cutout)) =
+            module.global_expressions[c.init]
+        else {
+            panic!("CUTOUT is not a float");
+        };
+        // The byte the mips keep coverage at is the first the shader keeps.
+        assert!(f32::from(CUTOUT) / 255.0 >= cutout);
+        assert!(f32::from(CUTOUT - 1) / 255.0 < cutout);
+    }
+
+    /// The share of `img`'s texels the shader draws.
+    fn coverage(img: &Image) -> f32 {
+        let pass = img.pixels.iter().filter(|p| p[3] >= CUTOUT).count();
+        pass as f32 / img.pixels.len() as f32
+    }
+
+    #[test]
+    fn see_through_layers_keep_their_coverage_down_the_mips() {
+        // A web of soft-edged strands about four texels wide, unevenly
+        // spaced, a little over a third of it drawn. Plain averaging
+        // leaves nearly every texel under the cutout a few levels down,
+        // and the web would vanish there.
+        let mut lines = vec![3.0f32];
+        for gap in [13.0, 21.0, 10.0, 17.0, 26.0, 12.0, 19.0, 15.0].repeat(3) {
+            lines.push(lines.last().unwrap() + gap);
+        }
+        let strand = |v: u32| {
+            let d = lines
+                .iter()
+                .map(|l| (v as f32 + 0.5 - l).abs())
+                .fold(f32::MAX, f32::min);
+            (1.0 - (d / 2.5).powi(2)).max(0.0)
+        };
+        let web = Image::from_fn(256, 256, |x, y| {
+            let a = strand(x).max(strand(y));
+            [120, 116, 104, (a * 255.0).round() as u8]
+        });
+        let want = coverage(&web);
+        assert!((0.3..0.45).contains(&want), "{want}");
+        let plain = web.mip_chain();
+        assert!(coverage(&plain[4]) < 0.05, "{}", coverage(&plain[4]));
+        let mut kept = plain.clone();
+        keep_coverage(&mut kept);
+        assert_eq!(kept[0], web);
+        // Down to four texels across (a strand is a texel there), as near
+        // as each level's coarse texels allow.
+        for (i, level) in kept.iter().enumerate().take(7) {
+            let got = coverage(level);
+            assert!((got - want).abs() < 0.13, "level {i}: {got} vs {want}");
+            // Colour is untouched.
+            for (a, b) in level.pixels.iter().zip(&plain[i].pixels) {
+                assert_eq!(a[..3], b[..3]);
+            }
+        }
+        // An opaque layer is left exactly as it was.
+        let opaque = Image::from_fn(64, 64, |x, y| [(x * 3) as u8, (y * 2) as u8, 40, 255]);
+        let mut chain = opaque.mip_chain();
+        keep_coverage(&mut chain);
+        assert_eq!(chain, opaque.mip_chain());
     }
 
     fn frame() -> FrameParams {

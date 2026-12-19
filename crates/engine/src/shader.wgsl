@@ -22,6 +22,12 @@ const WALL_LIGHT_BEHIND: f32 = 0.5;
 // across before the window takes it to nothing at its radius.
 const FALLOFF: f32 = 1.0;
 const PI: f32 = 3.14159265;
+// A texel whose alpha is below this is a hole: nothing is drawn there, as
+// through the gaps of a cobweb. Alpha cutout, with no blending or sorting;
+// every opaque layer has alpha 1 and is untouched. Must match `CUTOUT` in
+// renderer.rs, which keeps a see-through layer's coverage at this level
+// down its mips.
+const CUTOUT: f32 = 0.5;
 
 // Must match `Globals` in renderer.rs.
 struct Globals {
@@ -153,9 +159,20 @@ fn fogged(color: vec3<f32>, world: vec3<f32>) -> vec4<f32> {
     return vec4<f32>(mix(color, g.fog_color.rgb, fog), 1.0);
 }
 
+// The texel under a fragment, with the fragment thrown away where the
+// texel is see-through. Sampled before any discard, so the sampler's
+// derivatives stay in uniform control flow.
+fn texel(i: VsOut) -> vec3<f32> {
+    let t = textureSample(tex, samp, i.uv, i.layer);
+    if t.a < CUTOUT {
+        discard;
+    }
+    return t.rgb;
+}
+
 @fragment
 fn fs_main(i: VsOut) -> @location(0) vec4<f32> {
-    let albedo = textureSample(tex, samp, i.uv, i.layer).rgb * i.tint;
+    let albedo = texel(i) * i.tint;
     let n = normalize(i.normal);
 
     let carried = point_light(g.light_pos, vec4<f32>(g.light_color.rgb, 0.0), i.world, n);
@@ -187,6 +204,6 @@ fn fs_main(i: VsOut) -> @location(0) vec4<f32> {
 // Glowing instances: their own colour, no light at all, still fogged.
 @fragment
 fn fs_glow(i: VsOut) -> @location(0) vec4<f32> {
-    let albedo = textureSample(tex, samp, i.uv, i.layer).rgb * i.tint;
+    let albedo = texel(i) * i.tint;
     return fogged(albedo, i.world);
 }
