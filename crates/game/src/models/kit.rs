@@ -805,5 +805,6 @@ pub(super) fn front_poly(art: &mut Art, z: f32, corners: &[(f32, f32)], m: Mat) 
 pub(super) const SOCKET: Mat = Mat::new(layer::PLAIN, 0.016, 0.016, 0.022);
 
 pub(super) const SWORD_STEEL: Mat = Mat::new(layer::STEEL, 0.8, 0.83, 0.92);
-pub(super) const SWORD_GUARD: Mat = Mat::new(layer::STEEL, 0.4, 0.37, 0.35);
+/// The sword's guard and pommel: forged iron, darker than the blade.
+pub(super) const SWORD_GUARD: Mat = Mat::new(layer::IRON, 0.8, 0.74, 0.7);
 pub(super) const SWORD_GRIP: Mat = Mat::new(layer::LEATHER, 0.78, 0.7, 0.62);

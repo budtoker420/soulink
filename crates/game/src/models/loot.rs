@@ -2,7 +2,8 @@
 
 use super::*;
 use crate::textures::gear::{
-    FLASK, HELM, HELM_BAND, LABEL, SHIELD, SHIELD_BOSS, SHIELD_BOX, SHIELD_OUTLINE,
+    BELT, BOOT, CUIRASS, CUIRASS_BOX, FLASK, FLASK_LEVEL, FOOT, FOOT_BOX, GAUNTLET, GAUNTLET_BOX,
+    HELM, HELM_BAND, LABEL, QUIVER, SHIELD, SHIELD_BOSS, SHIELD_BOX, SHIELD_OUTLINE,
 };
 
 // ---------------------------------------------------------------------------
@@ -17,6 +18,8 @@ pub(super) const ARMOUR_DARK: Mat = Mat::new(layer::STEEL, 0.26, 0.26, 0.27);
 /// Worn boot and glove leather, and the darker turned edges of it.
 pub(super) const ARMOUR_LEATHER: Mat = Mat::new(layer::LEATHER, 0.9, 0.78, 0.64);
 pub(super) const DARK_LEATHER: Mat = Mat::new(layer::LEATHER, 0.5, 0.42, 0.36);
+/// Parts wearing a gear-sheet patch painted at its final colour.
+pub(super) const PAINTED: Mat = Mat::new(layer::GEAR, 1.0, 1.0, 1.0);
 /// The dark inside of a boot, a quiver, a breastplate.
 pub(super) const HOLLOW: Mat = Mat::new(layer::LEATHER, 0.12, 0.1, 0.09);
 /// Dark grey-green glass. Glass and draughts wear the gear sheet's flask
@@ -155,61 +158,70 @@ pub(super) fn helm(art: &mut Art) {
 }
 
 /// A breastplate lying on its back, neck towards +Z: a curved front plate,
-/// dark inside, with a ridge down the middle, two lames hanging below the
-/// waist and a domed pauldron at each shoulder. About 0.4 by 0.4.
+/// dark inside, with a keel down the middle, rolled edges, rivets and
+/// buckled shoulder straps painted from the gear sheet, two lames hanging
+/// below the waist and a domed pauldron at each shoulder. About 0.4 by
+/// 0.4.
 pub(super) fn cuirass(art: &mut Art) {
-    let steel = ARMOUR_STEEL;
+    let (x0, y0, x1, y1) = CUIRASS_BOX;
+    // Faces looking out from the body take the front view of the plate.
+    let front = move |p: Vec3, n: Vec3| {
+        (n.dot(Vec3::new(p.x, 0.0, p.z)) > 0.0)
+            .then(|| (CUIRASS, (x1 - p.x) / (x1 - x0), (y1 - p.y) / (y1 - y0)))
+    };
     // Modelled standing and facing -Z, then laid down face up.
     let lay = Affine3A::from_scale(Vec3::splat(0.92)) * Affine3A::from_rotation_x(PI / 2.0);
     art.transformed(lay, |a| {
         a.smooth(50.0, |a| {
             let half = (-PI / 2.0, PI / 2.0);
-            a.drape(
-                Vec3::ZERO,
-                half,
-                6,
-                &[
-                    (0.0, 0.125, 0.07),
-                    (0.09, 0.13, 0.085),
-                    (0.18, 0.148, 0.098),
-                    (0.26, 0.142, 0.088),
-                    (0.31, 0.105, 0.06),
-                ],
-                &[0.0],
-                steel,
-                Some(HOLLOW),
-            );
-            for (y, grow) in [(-0.075, 0.006), (-0.035, 0.003)] {
+            painted_over(a, front, |a| {
                 a.drape(
                     Vec3::ZERO,
                     half,
                     6,
                     &[
-                        (y, 0.127 + grow, 0.072 + grow),
-                        (y + 0.045, 0.125 + grow, 0.07 + grow),
+                        (0.0, 0.125, 0.07),
+                        (0.09, 0.13, 0.085),
+                        (0.18, 0.148, 0.098),
+                        (0.26, 0.142, 0.088),
+                        (0.31, 0.105, 0.06),
                     ],
                     &[0.0],
-                    ARMOUR_DARK,
+                    PAINTED,
                     Some(HOLLOW),
                 );
-            }
-            a.sweep(
-                &[
-                    (Vec3::new(0.0, -0.005, -0.071), 0.008, 0.005),
-                    (Vec3::new(0.0, 0.09, -0.086), 0.008, 0.005),
-                    (Vec3::new(0.0, 0.18, -0.099), 0.008, 0.005),
-                    (Vec3::new(0.0, 0.26, -0.089), 0.007, 0.005),
-                ],
-                4,
-                PI / 4.0,
-                Vec3::Z,
-                true,
-                steel,
-            );
+                for (y, grow) in [(-0.075, 0.006), (-0.035, 0.003)] {
+                    a.drape(
+                        Vec3::ZERO,
+                        half,
+                        6,
+                        &[
+                            (y, 0.127 + grow, 0.072 + grow),
+                            (y + 0.045, 0.125 + grow, 0.07 + grow),
+                        ],
+                        &[0.0],
+                        PAINTED,
+                        Some(HOLLOW),
+                    );
+                }
+                a.sweep(
+                    &[
+                        (Vec3::new(0.0, -0.005, -0.071), 0.008, 0.005),
+                        (Vec3::new(0.0, 0.09, -0.086), 0.008, 0.005),
+                        (Vec3::new(0.0, 0.18, -0.099), 0.008, 0.005),
+                        (Vec3::new(0.0, 0.26, -0.089), 0.007, 0.005),
+                    ],
+                    4,
+                    PI / 4.0,
+                    Vec3::Z,
+                    true,
+                    PAINTED,
+                );
+            });
             a.mirrored(|a| {
                 for (base, r, h, m) in [
                     (Vec3::new(0.165, 0.235, 0.0), 0.062, 0.062, ARMOUR_DARK),
-                    (Vec3::new(0.135, 0.285, 0.0), 0.075, 0.08, steel),
+                    (Vec3::new(0.135, 0.285, 0.0), 0.075, 0.08, ARMOUR_STEEL),
                 ] {
                     a.lathe(
                         along(base, base - Vec3::Z * h, 1.0, 1.0),
@@ -226,46 +238,59 @@ pub(super) fn cuirass(art: &mut Art) {
 }
 
 /// One plated gauntlet lying palm down, fingers to -Z and the cuff to +Z,
-/// its thumb to the `side` (+1 or -1) of X.
+/// its thumb to the `side` (+1 or -1) of X: segmented plated fingers, a
+/// knuckle plate, lames over the back of the hand and a stitched leather
+/// cuff, painted from the gear sheet seen from above.
 pub(super) fn gauntlet(art: &mut Art, side: f32) {
-    let steel = ARMOUR_STEEL;
+    let (x0, z0, x1, z1) = GAUNTLET_BOX;
+    let above = |p: Vec3, n: Vec3| {
+        (n.y > -0.5).then(|| (GAUNTLET, (p.x - x0) / (x1 - x0), (p.z - z0) / (z1 - z0)))
+    };
     let c = Vec3::new(0.0, 0.044, 0.0);
     let cuff = along(c + Vec3::Z * 0.015, c + Vec3::Z * 0.1, 1.0, 1.0);
-    art.smooth(70.0, |a| {
-        a.lathe(cuff, &[(0.0, 0.03), (1.0, 0.044)], 8, PI / 8.0, steel)
+    painted_over(art, above, |art| {
+        art.smooth(70.0, |a| {
+            a.lathe(
+                cuff,
+                &[(0.0, 0.03), (1.0, 0.044)],
+                8,
+                PI / 8.0,
+                ARMOUR_LEATHER,
+            )
+        });
+        art.block(
+            Vec3::new(-0.036, 0.004, -0.075),
+            Vec3::new(0.036, 0.04, 0.02),
+            ARMOUR_LEATHER,
+        );
+        art.block(
+            Vec3::new(-0.034, 0.04, -0.07),
+            Vec3::new(0.034, 0.048, 0.012),
+            ARMOUR_STEEL,
+        );
+        for (x, len) in [
+            (-0.026, 0.05),
+            (-0.009, 0.06),
+            (0.008, 0.058),
+            (0.025, 0.05),
+        ] {
+            art.beam(
+                Vec3::new(x * side, 0.026, -0.07),
+                Vec3::new(x * side, 0.014, -0.07 - len),
+                Vec2::new(0.0085, 0.012),
+                Vec2::new(0.0075, 0.01),
+                ARMOUR_STEEL,
+            );
+        }
+        art.beam(
+            Vec3::new(side * 0.034, 0.022, -0.02),
+            Vec3::new(side * 0.058, 0.014, -0.062),
+            Vec2::new(0.01, 0.011),
+            Vec2::new(0.008, 0.009),
+            ARMOUR_STEEL,
+        );
     });
     art.lathe(cuff, &[(1.0, 0.037), (1.03, 0.037)], 8, PI / 8.0, HOLLOW);
-    art.block(
-        Vec3::new(-0.036, 0.004, -0.075),
-        Vec3::new(0.036, 0.04, 0.02),
-        ARMOUR_LEATHER,
-    );
-    art.block(
-        Vec3::new(-0.034, 0.04, -0.07),
-        Vec3::new(0.034, 0.048, 0.012),
-        steel,
-    );
-    for (x, len) in [
-        (-0.026, 0.05),
-        (-0.009, 0.06),
-        (0.008, 0.058),
-        (0.025, 0.05),
-    ] {
-        art.beam(
-            Vec3::new(x * side, 0.026, -0.07),
-            Vec3::new(x * side, 0.014, -0.07 - len),
-            Vec2::new(0.0085, 0.012),
-            Vec2::new(0.0075, 0.01),
-            steel,
-        );
-    }
-    art.beam(
-        Vec3::new(side * 0.034, 0.022, -0.02),
-        Vec3::new(side * 0.058, 0.014, -0.062),
-        Vec2::new(0.01, 0.011),
-        Vec2::new(0.008, 0.009),
-        steel,
-    );
 }
 
 /// A pair of plated gauntlets lying side by side, a little askew.
@@ -288,17 +313,28 @@ pub(super) fn gauntlets(art: &mut Art) {
 }
 
 /// A leather belt dropped in a loop on its edge, a big brass buckle at the
-/// front and its holed tail lying out across the floor.
+/// front and its holed tail lying out across the floor: tooled and
+/// stitched, the gear sheet's length of belt laid end to end along it.
 pub(super) fn belt(art: &mut Art) {
-    let leather = Mat::new(layer::LEATHER, 0.85, 0.72, 0.58);
     let (rx, rz, h) = (0.12, 0.085, 0.034);
-    let loop_points: Vec<Vec3> = (0..=10)
+    let points: Vec<Vec3> = (0..=10)
         .map(|k| {
             let a = TAU * k as f32 / 10.0;
             Vec3::new(rx * a.sin(), 0.0, -rz * a.cos())
         })
         .collect();
-    art.band(&loop_points, h, leather, DARK_LEATHER);
+    let first = art.mesh.vertices.len();
+    art.band(&points, h, PAINTED, DARK_LEATHER);
+    // One length of the patch to each piece of the loop, outside: each
+    // piece is a flat quad outside then one inside, the outside's corners
+    // running from its end point back to its start.
+    let pieces = &mut art.mesh.vertices[first..];
+    debug_assert_eq!(pieces.len(), 8 * (points.len() - 1));
+    for piece in pieces.chunks_mut(8) {
+        for (v, t) in piece[..4].iter_mut().zip([1.0, 0.0, 0.0, 1.0]) {
+            v.uv = BELT.uv(1.0 - v.position[1] / h, t);
+        }
+    }
     // The buckle: a frame standing across the strap, and its tongue.
     let (z0, z1) = (-rz - 0.008, -rz - 0.002);
     for (min, max) in [
@@ -316,10 +352,16 @@ pub(super) fn belt(art: &mut Art) {
     );
     // The tail, flat on the floor, with two holes.
     let (t0, t1) = (-rz - 0.034, -rz);
-    art.block(
-        Vec3::new(0.03, 0.0, t0),
-        Vec3::new(0.165, 0.006, t1),
-        leather,
+    painted_over(
+        art,
+        |p, _| Some((BELT, (p.z - t0) / (t1 - t0), (p.x - 0.03) / 0.135)),
+        |a| {
+            a.block(
+                Vec3::new(0.03, 0.0, t0),
+                Vec3::new(0.165, 0.006, t1),
+                PAINTED,
+            )
+        },
     );
     for x in [0.11, 0.135] {
         let c = Vec2::new(x, (t0 + t1) / 2.0);
@@ -328,66 +370,84 @@ pub(super) fn belt(art: &mut Art) {
     art.settle();
 }
 
-/// One boot standing, toe to -Z: a leather shaft with a turned-down cuff
-/// and a dark inside, an iron greave down its front, a heeled sole.
+/// One boot standing, toe to -Z: a stitched leather shaft with a turned
+/// cuff, a buckled ankle strap and a riveted greave down its front (all
+/// wrapped from the gear sheet), a dark inside, and a foot with a welted
+/// sole, a scuffed toe cap and a heel, painted from the side.
 pub(super) fn boot(art: &mut Art) {
-    let leather = ARMOUR_LEATHER;
     let oval = Affine3A::from_scale_rotation_translation(
         Vec3::new(1.0, 1.0, 1.15),
         Quat::IDENTITY,
         Vec3::new(0.0, 0.0, 0.015),
     );
     let flat = PI / 8.0;
-    art.smooth(70.0, |a| {
-        a.revolve(
-            oval,
-            &[(0.02, 0.04), (0.09, 0.0395), (0.15, 0.041)],
-            8,
-            flat,
-            false,
-            leather,
+    art.wrapped(
+        layer::GEAR,
+        BOOT,
+        Vec3::new(0.0, 0.02, 0.015),
+        Vec3::new(0.0, 0.19, 0.015),
+        Vec3::NEG_Z,
+        TAU,
+        |a| {
+            a.smooth(70.0, |a| {
+                a.revolve(
+                    oval,
+                    &[(0.02, 0.04), (0.09, 0.0395), (0.15, 0.041)],
+                    8,
+                    flat,
+                    false,
+                    PAINTED,
+                );
+                a.revolve(
+                    oval,
+                    &[(0.14, 0.047), (0.19, 0.05)],
+                    8,
+                    flat,
+                    false,
+                    PAINTED,
+                );
+            });
+            a.block(
+                Vec3::new(-0.026, 0.05, -0.034),
+                Vec3::new(0.026, 0.15, -0.024),
+                PAINTED,
+            );
+        },
+    );
+    art.lathe(oval, &[(0.17, 0.042), (0.186, 0.044)], 8, flat, HOLLOW);
+    let (z0, y0, z1, y1) = FOOT_BOX;
+    // Only faces seen from the side: the top keeps plain leather.
+    let side = |p: Vec3, n: Vec3| {
+        (n.y.abs() < 0.5).then(|| (FOOT, (p.z - z0) / (z1 - z0), (y1 - p.y) / (y1 - y0)))
+    };
+    painted_over(art, side, |art| {
+        art.beam(
+            Vec3::new(0.0, 0.035, 0.05),
+            Vec3::new(0.0, 0.03, -0.1),
+            Vec2::new(0.038, 0.032),
+            Vec2::new(0.034, 0.024),
+            ARMOUR_LEATHER,
         );
-        a.revolve(
-            oval,
-            &[(0.14, 0.047), (0.19, 0.05)],
-            8,
-            flat,
-            false,
+        art.smooth(80.0, |a| {
+            a.ball(
+                Vec3::new(0.0, 0.026, -0.1),
+                Vec3::new(0.034, 0.024, 0.035),
+                8,
+                4,
+                ARMOUR_LEATHER,
+            );
+        });
+        art.block(
+            Vec3::new(-0.04, 0.0, -0.138),
+            Vec3::new(0.04, 0.008, 0.088),
+            DARK_LEATHER,
+        );
+        art.block(
+            Vec3::new(-0.036, 0.0, 0.03),
+            Vec3::new(0.036, 0.018, 0.088),
             DARK_LEATHER,
         );
     });
-    art.lathe(oval, &[(0.17, 0.042), (0.186, 0.044)], 8, flat, HOLLOW);
-    art.beam(
-        Vec3::new(0.0, 0.035, 0.05),
-        Vec3::new(0.0, 0.03, -0.1),
-        Vec2::new(0.038, 0.032),
-        Vec2::new(0.034, 0.024),
-        leather,
-    );
-    art.smooth(80.0, |a| {
-        a.ball(
-            Vec3::new(0.0, 0.026, -0.1),
-            Vec3::new(0.034, 0.024, 0.035),
-            8,
-            4,
-            leather,
-        );
-    });
-    art.block(
-        Vec3::new(-0.04, 0.0, -0.138),
-        Vec3::new(0.04, 0.008, 0.088),
-        DARK_LEATHER,
-    );
-    art.block(
-        Vec3::new(-0.036, 0.0, 0.03),
-        Vec3::new(0.036, 0.018, 0.088),
-        DARK_LEATHER,
-    );
-    art.block(
-        Vec3::new(-0.026, 0.05, -0.034),
-        Vec3::new(0.026, 0.15, -0.024),
-        ARMOUR_STEEL,
-    );
 }
 
 /// A pair of greaved boots standing side by side, a little splayed.
@@ -441,20 +501,23 @@ pub(super) fn shield(art: &mut Art) {
     });
 }
 
-/// A leather quiver lying on its side, mouth to +X, brass-banded, the
-/// fletchings of its arrows standing out of the mouth.
+/// A leather quiver lying on its side, mouth to +X, brass-banded, stitched
+/// along its underside with a buckled strap along one side (wrapped from
+/// the gear sheet), the fletchings of its arrows standing out of the mouth.
 pub(super) fn quiver(art: &mut Art) {
     let r = 0.042;
     let (a, b) = (Vec3::new(-0.16, r, 0.0), Vec3::new(0.15, r, 0.0));
     let tube = along(a, b, 1.0, 1.0);
-    art.smooth(70.0, |a| {
-        a.lathe(
-            tube,
-            &[(0.0, 0.034), (0.06, 0.04), (1.0, 0.044)],
-            8,
-            0.0,
-            ARMOUR_LEATHER,
-        );
+    art.wrapped(layer::GEAR, QUIVER, a, b, Vec3::Y, TAU, |art| {
+        art.smooth(70.0, |a| {
+            a.lathe(
+                tube,
+                &[(0.0, 0.034), (0.06, 0.04), (1.0, 0.044)],
+                8,
+                0.0,
+                PAINTED,
+            );
+        });
     });
     for (t0, t1) in [(0.12, 0.17), (0.8, 0.85)] {
         let radius = |t: f32| 0.04 + (t - 0.06) / 0.94 * 0.004 + 0.003;
@@ -651,11 +714,14 @@ pub(super) fn gem(art: &mut Art) {
 pub(super) fn flask(art: &mut Art, draught: Mat) {
     let id = Affine3A::IDENTITY;
     let flat = PI / 10.0;
+    // The draught comes up to `level`, and the patch is laid so its
+    // painted surface falls there.
+    let level = 0.083;
     art.wrapped(
         layer::GEAR,
         FLASK,
         Vec3::ZERO,
-        Vec3::Y * 0.136,
+        Vec3::Y * (level / (1.0 - FLASK_LEVEL)),
         Vec3::NEG_Z,
         TAU,
         |a| {
@@ -668,6 +734,9 @@ pub(super) fn flask(art: &mut Art, draught: Mat) {
                         (0.02, 0.051),
                         (0.034, 0.053),
                         (0.058, 0.049),
+                        (0.07, 0.043),
+                        (0.078, 0.038),
+                        (level, 0.0322),
                     ],
                     10,
                     flat,
@@ -677,8 +746,7 @@ pub(super) fn flask(art: &mut Art, draught: Mat) {
                 a.lathe(
                     id,
                     &[
-                        (0.058, 0.049),
-                        (0.078, 0.038),
+                        (level, 0.0322),
                         (0.096, 0.017),
                         (0.124, 0.0135),
                         (0.129, 0.018),
@@ -706,7 +774,7 @@ pub(super) fn vial(art: &mut Art) {
         layer::GEAR,
         FLASK,
         Vec3::ZERO,
-        Vec3::Y * 0.192,
+        Vec3::Y * (0.115 / (1.0 - FLASK_LEVEL)),
         Vec3::NEG_Z,
         TAU,
         |a| {

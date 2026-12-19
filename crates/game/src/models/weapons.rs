@@ -8,7 +8,7 @@
 
 use super::*;
 use crate::textures::gear::{
-    AXE, AXE_BEVEL, BLADE, BLADE_BEVEL, BLADE_FULLER, BLADE_FULLER_HALF, GRIP,
+    AXE, AXE_BEVEL, BLADE, BLADE_BEVEL, BLADE_FULLER, BLADE_FULLER_HALF, GRIP, GRIP_TURNS,
 };
 
 // ---------------------------------------------------------------------------
@@ -102,14 +102,38 @@ pub(super) fn bound_grip(
     m: Mat,
 ) {
     let (y0, y1) = (profile[0].0, profile[profile.len() - 1].0);
-    let (a, b) = (
-        xf.transform_point3(Vec3::Y * y0),
-        xf.transform_point3(Vec3::Y * y1),
-    );
-    art.wrapped(layer::GEAR, GRIP, a, b, Vec3::NEG_Z, TAU, |art| {
-        art.smooth(70.0, |art| {
-            art.lathe(xf, profile, sides, PI / sides as f32, m)
-        });
+    // The patch holds a few whole turns of the thong, so lay it end to
+    // end, a length at a time, about one turn per GRIP_PITCH.
+    const GRIP_PITCH: f32 = 0.0145;
+    let lengths = ((y1 - y0) / (GRIP_PITCH * GRIP_TURNS)).round().max(1.0) as usize;
+    let radius = |y: f32| {
+        let i = profile
+            .windows(2)
+            .position(|w| y <= w[1].0)
+            .unwrap_or(profile.len() - 2);
+        let ((ya, ra), (yb, rb)) = (profile[i], profile[i + 1]);
+        ra + (rb - ra) * ((y - ya) / (yb - ya)).clamp(0.0, 1.0)
+    };
+    art.smooth(70.0, |art| {
+        for k in 0..lengths {
+            let lo = y0 + (y1 - y0) * k as f32 / lengths as f32;
+            let hi = y0 + (y1 - y0) * (k + 1) as f32 / lengths as f32;
+            let mut part = vec![(lo, radius(lo))];
+            part.extend(
+                profile
+                    .iter()
+                    .copied()
+                    .filter(|&(y, _)| y > lo + 1e-4 && y < hi - 1e-4),
+            );
+            part.push((hi, radius(hi)));
+            let (a, b) = (
+                xf.transform_point3(Vec3::Y * lo),
+                xf.transform_point3(Vec3::Y * hi),
+            );
+            art.wrapped(layer::GEAR, GRIP, a, b, Vec3::NEG_Z, TAU, |art| {
+                art.lathe(xf, &part, sides, PI / sides as f32, m)
+            });
+        }
     });
 }
 
@@ -136,6 +160,23 @@ pub(super) fn turned(art: &mut Art, xf: Affine3A, profile: &[(f32, f32)], caps: 
             art.revolve(xf, profile, 8, PI / 8.0, caps, m)
         });
     });
+}
+
+/// Runs `f`, then lays the gear sheet over what it built as [`mapped`]
+/// does, and takes the tint off every corner it lays a patch on: for
+/// patches painted at their final colour.
+pub(super) fn painted_over(
+    art: &mut Art,
+    at: impl Fn(Vec3, Vec3) -> Option<(Rect, f32, f32)>,
+    f: impl FnOnce(&mut Art),
+) {
+    let first = art.mesh.vertices.len();
+    mapped(art, at, f);
+    for v in &mut art.mesh.vertices[first..] {
+        if v.layer == layer::GEAR {
+            v.tint = [1.0; 3];
+        }
+    }
 }
 
 /// `t` down a painted plate for each of its rows: its first column's
@@ -244,12 +285,6 @@ pub(super) fn sword(art: &mut Art, steel: Mat, guard: Mat, grip: Mat, fine: bool
         art.cuboid(Vec3::new(0.0, -0.068, 0.0), Vec3::splat(0.02), guard);
         return;
     }
-    // Up close the guard and pommel are forged iron, a good deal darker
-    // than the blade: `guard`'s tint, lifted, on the iron finish.
-    let guard = Mat {
-        layer: layer::IRON,
-        tint: (guard.tint * 2.0).min(Vec3::ONE),
-    };
     // Crossguard: a forged bar, round in section and swelling to knobbed
     // tips that curve up towards the blade.
     let path: Vec<(Vec3, f32, f32)> = [-1.0, -0.82, -0.45, 0.0, 0.45, 0.82, 1.0]

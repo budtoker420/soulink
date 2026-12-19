@@ -316,13 +316,19 @@ pub(super) fn sconce(art: &mut Art) {
         (rag - 0.02, 0.0125),
         (rag + 0.01, 0.0165),
         (rag + 0.05, 0.0175),
-        (rag + 0.2, 0.0172),
-        (0.96, 0.0155),
-        (0.985, 0.011),
+        (rag + 0.17, 0.017),
+        // The charred crown, a little wider and ragged.
+        (rag + 0.21, 0.0195),
+        (0.96, 0.0205),
+        (0.985, 0.017),
         (1.0, 0.0),
     ];
+    let axis = top - foot;
+    let len = axis.length();
+    let dir = axis / len;
     art.wrapped(layer::GEAR, TORCH, foot, top, Vec3::NEG_Z, TAU, |a| {
         a.smooth(70.0, |a| {
+            let first = a.mesh.vertices.len();
             a.lathe(
                 along(foot, top, 1.0, 1.0),
                 &profile,
@@ -330,31 +336,51 @@ pub(super) fn sconce(art: &mut Art) {
                 PI / 8.0,
                 Mat::new(layer::GEAR, 1.0, 1.0, 1.0),
             );
+            // Fray the crown: push each of its corners in or out a little,
+            // the same way wherever faces share it.
+            for v in &mut a.mesh.vertices[first..] {
+                let p = Vec3::from(v.position);
+                let h = (p - foot).dot(dir) / len;
+                if h > rag + 0.19 && h < 0.999 {
+                    let key = p.to_array().map(|c| (c * 1e4).round() as i32 as u32);
+                    let r = (key[0].wrapping_mul(73_856_093)
+                        ^ key[1].wrapping_mul(19_349_663)
+                        ^ key[2].wrapping_mul(83_492_791))
+                        % 1000;
+                    let out = (p - foot) - dir * h * len;
+                    let k = 1.0 + 0.24 * (r as f32 / 1000.0 - 0.5);
+                    v.position = (p + out * (k - 1.0)).to_array();
+                }
+            }
         });
     });
-    // The small iron cup the head sits in.
-    art.smooth(60.0, |a| {
+    // The small iron cup the head sits in, its rim rolled out.
+    art.smooth(55.0, |a| {
         a.lathe(
             along(foot, top, 1.0, 1.0),
             &[
                 (rag - 0.05, 0.0125),
                 (rag - 0.035, 0.0185),
-                (rag + 0.035, 0.0195),
+                (rag + 0.025, 0.0195),
+                (rag + 0.03, 0.0228),
+                (rag + 0.04, 0.0228),
+                (rag + 0.043, 0.0195),
             ],
             8,
             PI / 8.0,
-            iron,
+            Mat::new(layer::IRON, 1.0, 0.96, 0.92),
         );
     });
 }
 
-/// A torch's flame, drawn glowing (unlit): a bright yellow heart at its
-/// base under a curling main tongue and two lesser ones, yellow low down
-/// and deepening to orange-red at the tips. About 0.1 across and 0.26
-/// tall, its base on the origin. Its faces carry their own shading.
+/// A torch's flame, drawn glowing (unlit): a tall bright yellow core at
+/// its base, as wide there as the torch's head, under a curling main
+/// tongue and two lesser ones, yellow low down and deepening to orange-red
+/// at the tips. About 0.08 across and 0.26 tall (a little less as it
+/// flickers), its base on the origin. Its faces carry their own shading.
 pub(super) fn flame(art: &mut Art) {
     let first = art.mesh.vertices.len();
-    let heart = Mat::new(layer::PLAIN, 1.0, 0.82, 0.46);
+    let heart = Mat::new(layer::PLAIN, 1.0, 0.92, 0.58);
     let tongue = Mat::new(layer::PLAIN, 1.0, 0.5, 0.15);
     let tip = Mat::new(layer::PLAIN, 0.95, 0.36, 0.08);
     let p = Vec3::new;
@@ -362,7 +388,7 @@ pub(super) fn flame(art: &mut Art) {
     art.smooth(85.0, |art| {
         art.sweep(
             &[
-                (p(0.0, 0.0, 0.0), 0.016, 0.016),
+                (p(0.0, 0.0, 0.0), 0.02, 0.02),
                 (p(0.0, 0.03, 0.0), 0.034, 0.032),
                 (p(0.004, 0.075, 0.002), 0.04, 0.037),
                 (p(-0.006, 0.125, 0.004), 0.034, 0.031),
@@ -394,8 +420,8 @@ pub(super) fn flame(art: &mut Art) {
             );
         }
         art.ball(
-            p(0.0, 0.062, 0.0),
-            Vec3::new(0.032, 0.052, 0.032),
+            p(0.0, 0.072, 0.0),
+            Vec3::new(0.028, 0.066, 0.028),
             7,
             4,
             heart,
