@@ -101,6 +101,49 @@ pub struct Lighting {
     /// How moving instances (creatures, loot) are lit apart from the
     /// static world, so a figure stands out from the wall behind it.
     pub actors: ActorFill,
+    /// The sky over the place, if it is under one. `None` indoors: nothing
+    /// is drawn behind the world but the fog's colour.
+    pub sky: Option<Sky>,
+}
+
+/// A night sky, drawn behind everything, and the light it throws down.
+/// Colours are linear RGB. Give `fog_color` the horizon's colour, and what
+/// is far off fades into the sky.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Sky {
+    /// The colour straight up.
+    pub zenith: Vec3,
+    /// The colour at the horizon.
+    pub horizon: Vec3,
+    /// How bright the stars are; 0 for none.
+    pub stars: f32,
+    /// The way to the moon. Need not be a unit vector; zero is treated as
+    /// straight up.
+    pub moon_dir: Vec3,
+    /// The colour of the moon's disc; black for no moon.
+    pub moon_color: Vec3,
+    /// The radius of the moon's disc as seen, in radians.
+    pub moon_radius: f32,
+    /// The light the sky throws on a surface that faces the moon, colour
+    /// times intensity. It reaches round to surfaces turned from it, less
+    /// and less, and casts no shadows.
+    pub light: Vec3,
+}
+
+impl Sky {
+    /// This sky with everything it shows and sheds scaled by `k` (0 to 1),
+    /// for fades.
+    pub fn dimmed(self, k: f32) -> Sky {
+        let k = k.clamp(0.0, 1.0);
+        Sky {
+            zenith: self.zenith * k,
+            horizon: self.horizon * k,
+            stars: self.stars * k,
+            moon_color: self.moon_color * k,
+            light: self.light * k,
+            ..self
+        }
+    }
 }
 
 /// Extra light for moving instances: a higher ambient floor, and the
@@ -147,6 +190,14 @@ struct Globals {
     ambient: [f32; 4],
     fog_color: [f32; 4],
     fog: [f32; 4],
+    inv_view_proj: [[f32; 4]; 4],
+    /// rgb, and in w the stars' brightness.
+    sky_zenith: [f32; 4],
+    sky_horizon: [f32; 4],
+    /// xyz, and in w the cosine of the disc's radius.
+    moon_dir: [f32; 4],
+    moon_color: [f32; 4],
+    sky_light: [f32; 4],
     /// x: how many of `lights` are in use.
     light_count: [u32; 4],
     lights: [LightRaw; MAX_LIGHTS],
@@ -176,6 +227,23 @@ impl Globals {
         let used = lights.len().min(MAX_LIGHTS);
         let mut packed = [LightRaw::zeroed(); MAX_LIGHTS];
         packed[..used].copy_from_slice(&lights[..used]);
+        // No sky is a black one that sheds nothing, and is never drawn.
+        let sky = l.sky.unwrap_or(Sky {
+            zenith: Vec3::ZERO,
+            horizon: Vec3::ZERO,
+            stars: 0.0,
+            moon_dir: Vec3::Y,
+            moon_color: Vec3::ZERO,
+            moon_radius: 0.0,
+            light: Vec3::ZERO,
+        });
+        let moon = sky.moon_dir.try_normalize().unwrap_or(Vec3::Y);
+        let inverse = view_proj.inverse();
+        let inverse = if inverse.is_finite() {
+            inverse
+        } else {
+            Mat4::IDENTITY
+        };
         Self {
             view_proj: view_proj.to_cols_array_2d(),
             camera_pos: frame.camera.position.extend(1.0).to_array(),
@@ -184,6 +252,14 @@ impl Globals {
             ambient: l.ambient.extend(l.actors.ambient).to_array(),
             fog_color: l.fog_color.extend(1.0).to_array(),
             fog: [l.fog_start, l.fog_end, l.actors.falloff, 0.0],
+            inv_view_proj: inverse.to_cols_array_2d(),
+            sky_zenith: sky.zenith.extend(sky.stars.max(0.0)).to_array(),
+            sky_horizon: sky.horizon.extend(0.0).to_array(),
+            moon_dir: moon
+                .extend(sky.moon_radius.clamp(0.0, 1.5).cos())
+                .to_array(),
+            moon_color: sky.moon_color.extend(0.0).to_array(),
+            sky_light: sky.light.extend(0.0).to_array(),
             light_count: [used as u32, 0, 0, 0],
             lights: packed,
         }
@@ -211,6 +287,8 @@ struct DepthTarget {
 pub struct Renderer {
     color_format: wgpu::TextureFormat,
     pipeline: wgpu::RenderPipeline,
+    /// Draws the sky behind everything, in frames that have one.
+    sky_pipeline: wgpu::RenderPipeline,
     /// Instanced pipelines, indexed by [`instance_pipeline_index`]: lit or
     /// glowing, for ordinary or mirrored (negative determinant) transforms;
     /// the mirrored ones treat clockwise triangles as front faces.
@@ -384,6 +462,43 @@ impl Renderer {
                 cache: None,
             })
         };
+        // The sky: one triangle with no vertices of its own, which neither
+        // reads nor writes depth, drawn before anything else.
+        let sky_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("sky pipeline"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_sky"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::Always),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_sky"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: color_format,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
         let pipeline = mesh_pipeline(
             "mesh pipeline",
             "vs_main",
@@ -418,6 +533,7 @@ impl Renderer {
 
         Self {
             color_format,
+            sky_pipeline,
             pipeline,
             instance_pipelines,
             globals_buffer,
@@ -825,9 +941,13 @@ impl Renderer {
                 }),
                 ..Default::default()
             });
-            pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &self.globals_group, &[]);
             pass.set_bind_group(1, &self.material_group, &[]);
+            if frame.lighting.sky.is_some() {
+                pass.set_pipeline(&self.sky_pipeline);
+                pass.draw(0..3, 0..1);
+            }
+            pass.set_pipeline(&self.pipeline);
             for mesh in &self.meshes {
                 pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
@@ -917,6 +1037,12 @@ mod tests {
             ("ambient", offset_of!(Globals, ambient)),
             ("fog_color", offset_of!(Globals, fog_color)),
             ("fog", offset_of!(Globals, fog)),
+            ("inv_view_proj", offset_of!(Globals, inv_view_proj)),
+            ("sky_zenith", offset_of!(Globals, sky_zenith)),
+            ("sky_horizon", offset_of!(Globals, sky_horizon)),
+            ("moon_dir", offset_of!(Globals, moon_dir)),
+            ("moon_color", offset_of!(Globals, moon_color)),
+            ("sky_light", offset_of!(Globals, sky_light)),
             ("light_count", offset_of!(Globals, light_count)),
             ("lights", offset_of!(Globals, lights)),
         ];
@@ -926,7 +1052,7 @@ mod tests {
             .collect();
         assert_eq!(members, rust);
         assert_eq!(span as usize, size_of::<Globals>());
-        assert_eq!(size_of::<Globals>(), 176 + 32 * MAX_LIGHTS);
+        assert_eq!(size_of::<Globals>(), 320 + 32 * MAX_LIGHTS);
 
         let (light_members, light_span) = shader_struct(&module, "PointLight");
         assert_eq!(
@@ -1105,8 +1231,64 @@ mod tests {
                 fog_start: 4.0,
                 fog_end: 18.0,
                 actors: ActorFill::NONE,
+                sky: None,
             },
         }
+    }
+
+    #[test]
+    fn globals_carry_the_sky_or_a_black_one() {
+        // Indoors: nothing to draw and no light from above, whatever the
+        // shader adds up.
+        let none = Globals::new(&frame(), 1.5, &[]);
+        assert_eq!(none.sky_light, [0.0; 4]);
+        assert_eq!(none.sky_zenith, [0.0; 4]);
+        assert_eq!(none.moon_color, [0.0; 4]);
+        let inverse = Mat4::from_cols_array_2d(&none.inv_view_proj);
+        let round_trip = inverse * Mat4::from_cols_array_2d(&none.view_proj);
+        assert!(round_trip.abs_diff_eq(Mat4::IDENTITY, 1e-3));
+
+        let sky = Sky {
+            zenith: Vec3::new(0.01, 0.02, 0.04),
+            horizon: Vec3::new(0.03, 0.04, 0.06),
+            stars: 0.8,
+            moon_dir: Vec3::new(0.0, 3.0, -4.0),
+            moon_color: Vec3::new(0.7, 0.7, 0.6),
+            moon_radius: 0.03,
+            light: Vec3::new(0.1, 0.12, 0.16),
+        };
+        let mut under = frame();
+        under.lighting.sky = Some(sky);
+        let g = Globals::new(&under, 1.5, &[]);
+        assert_eq!(g.sky_zenith, [0.01, 0.02, 0.04, 0.8]);
+        assert_eq!(g.sky_horizon[..3], [0.03, 0.04, 0.06]);
+        assert_eq!(g.sky_light[..3], [0.1, 0.12, 0.16]);
+        // The way to the moon is made a unit vector, with its size beside.
+        let moon = Vec3::from_slice(&g.moon_dir[..3]);
+        assert!((moon - Vec3::new(0.0, 0.6, -0.8)).length() < 1e-6);
+        assert!((g.moon_dir[3] - 0.03f32.cos()).abs() < 1e-6);
+        // A moon nowhere is straight up, not a division by nothing.
+        under.lighting.sky = Some(Sky {
+            moon_dir: Vec3::ZERO,
+            ..sky
+        });
+        let lost = Globals::new(&under, 1.5, &[]);
+        assert_eq!(lost.moon_dir[..3], [0.0, 1.0, 0.0]);
+
+        // Dimmed for a fade, everything it shows and sheds goes down
+        // together and at nothing it is black.
+        let half = sky.dimmed(0.5);
+        assert_eq!(half.zenith, sky.zenith * 0.5);
+        assert_eq!(half.light, sky.light * 0.5);
+        assert_eq!(
+            (half.moon_dir, half.moon_radius),
+            (sky.moon_dir, sky.moon_radius)
+        );
+        let out = sky.dimmed(0.0);
+        assert_eq!(
+            (out.horizon, out.moon_color, out.stars),
+            (Vec3::ZERO, Vec3::ZERO, 0.0)
+        );
     }
 
     #[test]

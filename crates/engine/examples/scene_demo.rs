@@ -454,6 +454,7 @@ fn frame(view: View) -> FrameParams {
             fog_start: 4.0,
             fog_end: 18.0,
             actors: engine::ActorFill::NONE,
+            sky: None,
         },
     }
 }

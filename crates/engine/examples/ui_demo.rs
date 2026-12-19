@@ -165,6 +165,7 @@ fn frame() -> FrameParams {
             fog_start: 6.0,
             fog_end: 18.0,
             actors: engine::ActorFill::NONE,
+            sky: None,
         },
     }
 }

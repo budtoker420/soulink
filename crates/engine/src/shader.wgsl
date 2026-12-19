@@ -1,7 +1,9 @@
 // Static textured meshes lit by one point light (the player's torch) plus up
 // to MAX_LIGHTS extra point lights (some of them wall lights, which stop at
 // their own wall), over an ambient floor, with distance fog. Glowing
-// instances skip the lighting and are only fogged.
+// instances skip the lighting and are only fogged. Where the frame has a
+// sky, it is drawn behind everything (a gradient, stars and a moon) and
+// its light falls on whatever faces the moon.
 
 // An extra point light. Must match `LightRaw` in scene.rs.
 struct PointLight {
@@ -29,6 +31,16 @@ const PI: f32 = 3.14159265;
 // down its mips.
 const CUTOUT: f32 = 0.5;
 
+// How far round from the moon the sky's light still reaches a surface: 0
+// would light only what faces it, 1 everything but what faces straight away.
+const SKY_WRAP: f32 = 0.45;
+// The sky's stars: how many cells of the star grid cross a radian, the
+// share of cells that hold a star, and how low in the sky they fade out.
+const STAR_GRID: f32 = 56.0;
+const STAR_SHARE: f32 = 0.085;
+const STAR_FLOOR: f32 = 0.04;
+const STAR_FULL: f32 = 0.32;
+
 // Must match `Globals` in renderer.rs.
 struct Globals {
     view_proj: mat4x4<f32>,
@@ -46,6 +58,19 @@ struct Globals {
     // x fog start distance, y fog end distance, z the falloff of the
     // carried light's fill on moving instances
     fog: vec4<f32>,
+    // Clip space back to world space, for the sky's view rays.
+    inv_view_proj: mat4x4<f32>,
+    // rgb the sky straight up; w how bright its stars are
+    sky_zenith: vec4<f32>,
+    // rgb the sky at the horizon
+    sky_horizon: vec4<f32>,
+    // xyz unit vector towards the moon; w the cosine of its disc's radius
+    moon_dir: vec4<f32>,
+    // rgb the moon's disc
+    moon_color: vec4<f32>,
+    // rgb the light the sky throws on a surface facing the moon; black
+    // where there is no sky
+    sky_light: vec4<f32>,
     // x number of extra lights in use (0..=MAX_LIGHTS)
     light_count: vec4<u32>,
     lights: array<PointLight, MAX_LIGHTS>,
@@ -190,6 +215,10 @@ fn fs_main(i: VsOut) -> @location(0) vec4<f32> {
         );
         light += max(fill - carried, vec3<f32>(0.0));
     }
+    // The sky's light, where there is one: full on what faces the moon,
+    // wrapped a good way round so a wall turned from it is not left with
+    // the ambient alone, and nothing on what faces straight away.
+    light += g.sky_light.rgb * clamp((dot(n, g.moon_dir.xyz) + SKY_WRAP) / (1.0 + SKY_WRAP), 0.0, 1.0);
     // Only as many iterations as lights in use; the count is uniform, so
     // every pixel takes the same path.
     let count = min(g.light_count.x, MAX_LIGHTS);
@@ -206,4 +235,62 @@ fn fs_main(i: VsOut) -> @location(0) vec4<f32> {
 fn fs_glow(i: VsOut) -> @location(0) vec4<f32> {
     let albedo = texel(i) * i.tint;
     return fogged(albedo, i.world);
+}
+
+// The sky: one triangle over the whole screen, behind everything.
+struct SkyOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) ndc: vec2<f32>,
+};
+
+@vertex
+fn vs_sky(@builtin(vertex_index) index: u32) -> SkyOut {
+    let p = vec2<f32>(f32((index << 1u) & 2u), f32(index & 2u)) * 2.0 - 1.0;
+    var o: SkyOut;
+    o.clip = vec4<f32>(p, 1.0, 1.0);
+    o.ndc = p;
+    return o;
+}
+
+// A number from 0 to 1 for each cell of a grid, the same every time.
+fn hash3(p: vec3<f32>) -> f32 {
+    let q = fract(p * vec3<f32>(0.1031, 0.1030, 0.0973));
+    let r = q + dot(q, q.yzx + 33.33);
+    return fract((r.x + r.y) * r.z);
+}
+
+// The night sky along the view ray: dark overhead and paler towards the
+// horizon, which is the fog's colour, so the far roofs fade into it; stars,
+// fixed and thinning out low down; and the moon, a disc with a bite of
+// shadow out of it and a faint ring of glow.
+@fragment
+fn fs_sky(i: SkyOut) -> @location(0) vec4<f32> {
+    let far = g.inv_view_proj * vec4<f32>(i.ndc, 1.0, 1.0);
+    let dir = normalize(far.xyz / far.w - g.camera_pos.xyz);
+    let up = clamp(dir.y, 0.0, 1.0);
+    var color = mix(g.sky_horizon.rgb, g.sky_zenith.rgb, sqrt(up));
+
+    let p = dir * STAR_GRID;
+    let cell = floor(p);
+    let lit = step(1.0 - STAR_SHARE, hash3(cell));
+    let at = 0.2 + 0.6 * vec3<f32>(hash3(cell + 17.0), hash3(cell + 31.0), hash3(cell + 59.0));
+    let size = 0.07 + 0.11 * hash3(cell + 7.0);
+    let point = 1.0 - smoothstep(0.0, size, length(fract(p) - at));
+    let bright = 0.3 + 0.7 * hash3(cell + 3.0);
+    let low = smoothstep(STAR_FLOOR, STAR_FULL, dir.y);
+    color += vec3<f32>(0.82, 0.86, 1.0) * (lit * point * bright * low * g.sky_zenith.w);
+
+    let moon = g.moon_dir.xyz;
+    let cos_r = g.moon_dir.w;
+    let m = dot(dir, moon);
+    let edge = 0.0004;
+    let disc = smoothstep(cos_r - edge, cos_r + edge, m);
+    // The bite: a second disc the same size, set off to one side.
+    let side = normalize(cross(moon, vec3<f32>(0.0, 1.0, 0.0)) + vec3<f32>(0.0, 0.35, 0.0));
+    let sin_r = sqrt(max(1.0 - cos_r * cos_r, 0.0));
+    let shade = normalize(moon + side * sin_r * 1.05);
+    let bite = smoothstep(cos_r - edge * 2.0, cos_r + edge * 2.0, dot(dir, shade));
+    let glow = pow(clamp(m, 0.0, 1.0), 2500.0) * 0.05;
+    color += g.moon_color.rgb * (disc * (1.0 - 0.94 * bite) + glow);
+    return vec4<f32>(color, 1.0);
 }
