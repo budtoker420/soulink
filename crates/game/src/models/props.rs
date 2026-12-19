@@ -268,7 +268,7 @@ pub const SCONCE_FLAME_BASE: Vec3 = Vec3::new(0.0, 1.075, -0.196);
 /// where the fire has been. Hung on the wall plane z = 0, about a metre
 /// up, reaching about 0.2 out along -Z.
 pub(super) fn sconce(art: &mut Art) {
-    let iron = Mat::new(layer::IRON, 0.55, 0.5, 0.46);
+    let iron = Mat::new(layer::IRON, 0.7, 0.66, 0.62);
     let at = |y: f32, z: f32| Vec3::new(0.0, y, z);
 
     // Back plate, flat on the wall, its corners clipped, two rivets.
@@ -293,11 +293,12 @@ pub(super) fn sconce(art: &mut Art) {
     });
     // Arm out to the ring, and a brace under it: forged bars.
     let bar = Vec2::splat(0.011);
-    art.beam(at(0.93, -0.016), at(0.93, -0.165), bar, bar, iron);
-    art.beam(at(0.79, -0.016), at(0.925, -0.16), bar, bar, iron);
+    let bar = bar * 0.8;
+    art.beam(at(0.93, -0.016), at(0.93, -0.156), bar, bar, iron);
+    art.beam(at(0.79, -0.016), at(0.915, -0.155), bar, bar, iron);
     art.lathe(
-        along(at(0.905, -0.172), at(0.955, -0.172), 1.0, 1.0),
-        &[(0.0, 0.03), (0.5, 0.0345), (1.0, 0.036)],
+        along(at(0.905, -0.172), at(0.945, -0.172), 1.0, 1.0),
+        &[(0.0, 0.0165), (0.5, 0.018), (1.0, 0.0185)],
         8,
         PI / 8.0,
         iron,
@@ -307,15 +308,17 @@ pub(super) fn sconce(art: &mut Art) {
     // then charred wood.
     let (foot, top) = (at(0.82, -0.152), at(1.08, -0.197));
     let rag = 1.0 - TORCH_RAG;
+    // A slim stick, and a head of rag about 1.4 times as wide.
     let profile = [
         (0.0, 0.0),
-        (0.012, 0.0155),
-        (0.35, 0.0185),
-        (rag - 0.04, 0.0215),
-        (rag, 0.0295),
-        (rag + 0.08, 0.0345),
-        (rag + 0.19, 0.033),
-        (0.975, 0.027),
+        (0.012, 0.0105),
+        (0.35, 0.0115),
+        (rag - 0.02, 0.0125),
+        (rag + 0.01, 0.0165),
+        (rag + 0.05, 0.0175),
+        (rag + 0.2, 0.0172),
+        (0.96, 0.0155),
+        (0.985, 0.011),
         (1.0, 0.0),
     ];
     art.wrapped(layer::GEAR, TORCH, foot, top, Vec3::NEG_Z, TAU, |a| {
@@ -328,6 +331,20 @@ pub(super) fn sconce(art: &mut Art) {
                 Mat::new(layer::GEAR, 1.0, 1.0, 1.0),
             );
         });
+    });
+    // The small iron cup the head sits in.
+    art.smooth(60.0, |a| {
+        a.lathe(
+            along(foot, top, 1.0, 1.0),
+            &[
+                (rag - 0.05, 0.0125),
+                (rag - 0.035, 0.0185),
+                (rag + 0.035, 0.0195),
+            ],
+            8,
+            PI / 8.0,
+            iron,
+        );
     });
 }
 
@@ -345,9 +362,9 @@ pub(super) fn flame(art: &mut Art) {
     art.smooth(85.0, |art| {
         art.sweep(
             &[
-                (p(0.0, 0.0, 0.0), 0.024, 0.024),
-                (p(0.0, 0.03, 0.0), 0.042, 0.04),
-                (p(0.004, 0.075, 0.002), 0.044, 0.041),
+                (p(0.0, 0.0, 0.0), 0.016, 0.016),
+                (p(0.0, 0.03, 0.0), 0.034, 0.032),
+                (p(0.004, 0.075, 0.002), 0.04, 0.037),
                 (p(-0.006, 0.125, 0.004), 0.034, 0.031),
                 (p(0.007, 0.175, -0.003), 0.021, 0.019),
                 (p(-0.003, 0.222, 0.002), 0.009, 0.008),
@@ -378,7 +395,7 @@ pub(super) fn flame(art: &mut Art) {
         }
         art.ball(
             p(0.0, 0.062, 0.0),
-            Vec3::new(0.04, 0.055, 0.04),
+            Vec3::new(0.032, 0.052, 0.032),
             7,
             4,
             heart,

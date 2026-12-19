@@ -244,6 +244,12 @@ pub(super) fn sword(art: &mut Art, steel: Mat, guard: Mat, grip: Mat, fine: bool
         art.cuboid(Vec3::new(0.0, -0.068, 0.0), Vec3::splat(0.02), guard);
         return;
     }
+    // Up close the guard and pommel are forged iron, a good deal darker
+    // than the blade: `guard`'s tint, lifted, on the iron finish.
+    let guard = Mat {
+        layer: layer::IRON,
+        tint: (guard.tint * 2.0).min(Vec3::ONE),
+    };
     // Crossguard: a forged bar, round in section and swelling to knobbed
     // tips that curve up towards the blade.
     let path: Vec<(Vec3, f32, f32)> = [-1.0, -0.82, -0.45, 0.0, 0.45, 0.82, 1.0]
@@ -316,13 +322,14 @@ fn smoothstep_f(e0: f32, e1: f32, x: f32) -> f32 {
 
 /// Ash hafts, warm and well handled.
 pub(super) const HAFT: Mat = Mat::new(layer::WOOD, 0.75, 0.8, 0.95);
-/// Forged heads: dark iron.
-pub(super) const HEAD: Mat = Mat::new(layer::IRON, 0.62, 0.64, 0.72);
+/// Forged heads, guards and pommels: dark iron, near neutral (the iron
+/// finish carries its own brown).
+pub(super) const HEAD: Mat = Mat::new(layer::IRON, 0.8, 0.79, 0.78);
 /// Painted heads and bits on the gear sheet, which paints their dark
 /// forged iron and bright ground edges itself.
-pub(super) const BIT: Vec3 = Vec3::new(0.8, 0.83, 0.92);
-/// Tarnished brass fittings.
-pub(super) const GOLD: Mat = Mat::new(layer::STEEL, 0.68, 0.55, 0.32);
+pub(super) const BIT: Vec3 = Vec3::new(0.82, 0.84, 0.9);
+/// Tarnished brass fittings, on the steel finish.
+pub(super) const GOLD: Mat = Mat::new(layer::STEEL, 0.92, 0.74, 0.42);
 /// Arcane crystal, frost blue: its blue runs high enough to stay blue in
 /// shadow, as if it glowed, while red and green stay low enough that the
 /// torch turns it pale frost rather than white.
