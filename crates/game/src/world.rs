@@ -396,9 +396,27 @@ impl World {
         fighter.health_regen = crate::derived::health_regen(&self.character);
         fighter.mana_regen = boons.mana_regen;
         fighter.weapon = crate::derived::weapon(&self.character);
-        fighter.block_share = combat::block_share(held.is_none(), shield) * boons.guard;
+        // Ironhand makes a bare-handed guard as good as a weapon's.
+        let iron = held.is_none() && crate::enchants::ironhand(&self.character) > 0;
+        let block = combat::block_share(held.is_none(), shield);
+        let block = if iron {
+            block.min(crate::enchants::IRONHAND_BLOCK)
+        } else {
+            block
+        };
+        fighter.block_share = block * boons.guard;
         fighter.life_steal = crate::traits::life_steal(&self.character);
         fighter.big_game = crate::traits::big_game(&self.character);
+        // What the worn enchants do in the fight (spec 4.5). A count or a
+        // window whose enchant has come off goes with it.
+        fighter.gear = crate::enchants::Gear::of(&self.character);
+        if fighter.gear.flurry <= 0.0 {
+            fighter.flurry = 0;
+            fighter.flurry_left = 0.0;
+        }
+        if fighter.gear.riposte <= 0.0 {
+            fighter.riposte = 0.0;
+        }
     }
 
     /// One tick of the inventory screen. The dungeon is paused meanwhile.
@@ -3197,6 +3215,93 @@ mod tests {
         let went = walked(&mut ringed, 30);
         assert_eq!(walked(&mut trained, 30), went);
         assert!(walked(&mut calm(1), 30) < went);
+    }
+
+    #[test]
+    fn the_fight_knows_what_enchants_are_worn() {
+        use crate::enchants::{Enchant, Enchantment, Gear, IRONHAND_BLOCK};
+        use items::Slot;
+        let mut world = calm(1);
+        assert_eq!(world.combat.fighter.gear, Gear::NONE);
+        // Bare hands, to begin with: the guard they give is a poor one.
+        for slot in [Slot::MainHand, Slot::OffHand] {
+            if world.character.inventory.equipped(slot).is_some() {
+                world.character.inventory.unequip(slot).expect("room");
+            }
+        }
+        world.apply_gear();
+        let fists = world.combat.fighter.weapon;
+        assert_eq!(world.combat.fighter.block_share, combat::BARE_BLOCK);
+
+        let gloves = Item {
+            id: world.ids.next(),
+            name: "Test gloves".to_string(),
+            rarity: items::Rarity::Epic,
+            kind: items::ItemKind::Armour {
+                slot: Slot::Hands,
+                armour: 1,
+            },
+            bonuses: items::Attributes::ZERO,
+            item_level: 1,
+            enchants: vec![
+                Enchantment {
+                    kind: Enchant::Ironhand,
+                    power: 4,
+                },
+                Enchantment {
+                    kind: Enchant::Riposte,
+                    power: 40,
+                },
+                Enchantment {
+                    kind: Enchant::Flurry,
+                    power: 4,
+                },
+            ],
+        };
+        if world.character.inventory.equipped(Slot::Hands).is_some() {
+            world
+                .character
+                .inventory
+                .unequip(Slot::Hands)
+                .expect("room");
+        }
+        let at = world.character.inventory.add(gloves).expect("room");
+        // In the pack they change nothing.
+        world.apply_gear();
+        assert_eq!(world.combat.fighter.gear, Gear::NONE);
+        world
+            .character
+            .inventory
+            .equip(at)
+            .expect("gloves fit hands");
+        world.apply_gear();
+
+        let fighter = &mut world.combat.fighter;
+        assert_eq!(fighter.gear.riposte, 0.4);
+        assert_eq!(fighter.gear.flurry, 0.04);
+        // Ironhand: the fists hit harder and guard as a weapon does.
+        assert!(fighter.weapon.damage > fists.damage + 3.9);
+        assert_eq!(fighter.block_share, IRONHAND_BLOCK);
+        assert_eq!(
+            (fighter.weapon.windup, fighter.weapon.reach),
+            (fists.windup, fists.reach)
+        );
+
+        // Taken off, they take their count and their opening with them.
+        fighter.flurry = 3;
+        fighter.flurry_left = 1.0;
+        fighter.riposte = 1.0;
+        world
+            .character
+            .inventory
+            .unequip(Slot::Hands)
+            .expect("room");
+        world.apply_gear();
+        let fighter = &world.combat.fighter;
+        assert_eq!(fighter.gear, Gear::NONE);
+        assert_eq!((fighter.flurry, fighter.riposte), (0, 0.0));
+        assert_eq!(fighter.weapon, fists);
+        assert_eq!(fighter.block_share, combat::BARE_BLOCK);
     }
 
     #[test]

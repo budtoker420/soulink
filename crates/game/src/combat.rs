@@ -7,7 +7,10 @@ use engine::glam::Vec2;
 use crate::{
     collision,
     decor::{Prop, PropKind},
-    enchants::{Enchant, Gear},
+    enchants::{
+        BERSERK_FLOOR, Enchant, FLURRY_MAX, FLURRY_WINDOW, Gear, LEECH_SHOT_SHARE, RIPOSTE_WINDOW,
+        STEADY_TIME,
+    },
     grid::TileGrid,
     interact,
     items::WeaponKind,
@@ -1077,6 +1080,9 @@ pub struct Fighter {
     /// Steady: seconds the player has stood still, up to
     /// [`crate::enchants::STEADY_TIME`].
     pub still: f32,
+    /// Slipstream: the dodge in progress has already given its stamina
+    /// back.
+    pub slipped: bool,
 }
 
 impl Default for Fighter {
@@ -1114,6 +1120,7 @@ impl Default for Fighter {
             flurry_left: 0.0,
             riposte: 0.0,
             still: 0.0,
+            slipped: false,
         }
     }
 }
@@ -1142,14 +1149,108 @@ impl Fighter {
             .then(|| ((held - CHARGE_START) / (CHARGE_FULL - CHARGE_START)).clamp(0.0, 1.0))
     }
 
-    /// The windup and recovery of the swing in progress, in seconds.
+    /// The windup and recovery of the swing in progress, in seconds: the
+    /// weapon's, as the stroke paces them, quickened by Flurry's count.
     pub fn swing_times(&self) -> (f32, f32) {
         let (w, r) = if self.is_melee() {
             self.stroke.pace()
         } else {
             (1.0, 1.0)
         };
-        (self.weapon.windup * w, self.weapon.recover * r)
+        let haste = self.haste();
+        (
+            self.weapon.windup * w / haste,
+            self.weapon.recover * r / haste,
+        )
+    }
+
+    /// What Flurry's count divides the swing's times by: 1 without it.
+    pub fn haste(&self) -> f32 {
+        1.0 + self.gear.flurry.max(0.0) * f32::from(self.flurry.min(FLURRY_MAX))
+    }
+
+    /// The share of damage Steady adds now: all of it once the player has
+    /// stood still for [`STEADY_TIME`], none of it on the move.
+    pub fn steadiness(&self) -> f32 {
+        self.gear.steady * (self.still / STEADY_TIME).clamp(0.0, 1.0)
+    }
+
+    /// The share of damage Berserk adds now: nothing at full health, all of
+    /// it at [`BERSERK_FLOOR`] of health and below.
+    pub fn fury(&self) -> f32 {
+        if self.max_health <= 0.0 {
+            return 0.0;
+        }
+        let lost = 1.0 - (self.health / self.max_health).clamp(0.0, 1.0);
+        self.gear.berserk * (lost / (1.0 - BERSERK_FLOOR)).clamp(0.0, 1.0)
+    }
+
+    /// Flurry: a blow of the player's reached an enemy. One more on the
+    /// count, and the count holds a while longer.
+    fn flurry_hit(&mut self, events: &mut Vec<Event>) {
+        if self.gear.flurry <= 0.0 {
+            return;
+        }
+        if self.flurry < FLURRY_MAX {
+            self.flurry += 1;
+            if self.flurry == FLURRY_MAX {
+                events.push(Event::Proc {
+                    enchant: Enchant::Flurry,
+                });
+            }
+        }
+        self.flurry_left = FLURRY_WINDOW;
+    }
+
+    /// Flurry: a swing or a shot reached nothing at all.
+    fn flurry_miss(&mut self) {
+        self.flurry = 0;
+        self.flurry_left = 0.0;
+    }
+
+    /// The clocks the worn enchants run on: Riposte's window closing,
+    /// Flurry's count lapsing, and how long the player has stood still.
+    fn tick_gear(&mut self, moving: bool, dt: f32) {
+        self.riposte = (self.riposte - dt).max(0.0);
+        if self.flurry > 0 {
+            self.flurry_left -= dt;
+            if self.flurry_left <= 0.0 {
+                self.flurry_miss();
+            }
+        }
+        let carried = matches!(self.stance, Stance::Dodging { .. });
+        self.still = if moving || carried {
+            0.0
+        } else {
+            (self.still + dt).min(STEADY_TIME)
+        };
+    }
+
+    /// What a kill gives back: Reaver's stamina and Siphoning's mana. A
+    /// kill by the chain's finisher or a heavy (`plunder`) is marked for
+    /// the purse, which pays Plunder's share.
+    fn reap(&mut self, plunder: bool, events: &mut Vec<Event>) {
+        if self.is_dead() {
+            return;
+        }
+        let gear = self.gear;
+        if plunder && gear.plunder > 0.0 {
+            events.push(Event::Proc {
+                enchant: Enchant::Plunder,
+            });
+        }
+        if gear.reaver > 0.0 {
+            self.stamina = (self.stamina + gear.reaver).min(self.max_stamina.max(self.stamina));
+            events.push(Event::Proc {
+                enchant: Enchant::Reaver,
+            });
+        }
+        if gear.siphon > 0.0 {
+            self.mana = (self.mana + gear.siphon).min(self.max_mana.max(self.mana));
+            events.push(Event::Proc {
+                enchant: Enchant::Siphoning,
+            });
+        }
     }
 
     /// Whether a blow reaching the player now would pass through a dodge.
@@ -1214,6 +1315,14 @@ impl Fighter {
     ) -> Outcome {
         if self.is_invulnerable() {
             events.push(Event::Evaded);
+            if self.gear.slipstream > 0.0 && !self.slipped {
+                self.slipped = true;
+                let back = self.stamina + self.gear.slipstream;
+                self.stamina = back.min(self.max_stamina.max(self.stamina));
+                events.push(Event::Proc {
+                    enchant: Enchant::Slipstream,
+                });
+            }
             return Outcome::Dodged;
         }
         if let Stance::Guarding { t } = self.stance {
@@ -1223,6 +1332,9 @@ impl Fighter {
                 if t <= PARRY_WINDOW + 1e-4 {
                     self.recoil = Some((Outcome::Parried, 0.0));
                     events.push(Event::Parried);
+                    if self.gear.riposte > 0.0 {
+                        self.riposte = RIPOSTE_WINDOW;
+                    }
                     return Outcome::Parried;
                 }
                 let cost = (BLOCK_COST * damage).max(BLOCK_COST_MIN);
@@ -1379,6 +1491,7 @@ impl Fighter {
             return;
         }
         self.spend(DODGE_COST);
+        self.slipped = false;
         let back = -forward.try_normalize().unwrap_or(Vec2::NEG_Y);
         let dir = move_dir.try_normalize().unwrap_or(back);
         self.stance = Stance::Dodging { t: 0.0, dir };
@@ -1705,7 +1818,6 @@ pub enum Event {
     /// count, and Reaver, Siphoning and Plunder on a kill, straight after
     /// its [`Event::EnemyDied`]. The steady ones (Leeching, Cruel and the
     /// like) say nothing.
-    #[allow(dead_code)]
     Proc {
         enchant: Enchant,
     },
@@ -1928,24 +2040,86 @@ fn strike(_grid: &impl TileGrid, enemy: &mut Enemy, blow: Blow, events: &mut Vec
     dealt
 }
 
+/// How a blow of the player's reached its enemy, which decides what the
+/// worn enchants make of it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Hit {
+    /// The weapon itself, swung with this stroke.
+    Swing(Stroke),
+    /// An arrow or a bolt, striking the enemy it met.
+    Shot,
+    /// The edge of a bolt's blast.
+    Blast,
+}
+
 /// Lands a blow of the player's own on `enemy` (see [`strike`]), with what
-/// the player's trait makes of it: against big game (an elite, a sub-boss
-/// or a boss) its damage is multiplied by [`Fighter::big_game`], and
-/// [`Fighter::life_steal`] of the health it takes comes back to the player,
-/// up to their maximum. The dead are given nothing back.
+/// the player's trait and worn enchants ([`Fighter::gear`]) make of it.
+///
+/// The enchants' shares of damage add together: Cruel's against the
+/// staggered, Ambush's against one that has not noticed the player,
+/// Giant-slayer's against big game (an elite, a sub-boss or a boss),
+/// Berserk's as health falls, and for a swing Steady's and, in a parry's
+/// wake, Riposte's (a shot took Steady's as it was loosed, and cannot
+/// answer a parry). Runed's points are added to a swing or a shot, not to
+/// a blast, whatever the stroke. Sundering adds to the impact. Then, against
+/// big game, the damage is multiplied by [`Fighter::big_game`].
+///
+/// Of the health the blow takes, [`Fighter::life_steal`] and Leeching's
+/// share come back to the player, up to their maximum; Leeching gives
+/// [`LEECH_SHOT_SHARE`] as much from a shot or a blast. The dead are given
+/// nothing back. A kill gives what [`Fighter::reap`] does.
 fn strike_as(
     fighter: &mut Fighter,
     grid: &impl TileGrid,
     enemy: &mut Enemy,
     mut blow: Blow,
+    how: Hit,
     events: &mut Vec<Event>,
 ) {
-    if enemy.elite || enemy.kind.is_boss_tier() {
+    let gear = fighter.gear;
+    let big = enemy.elite || enemy.kind.is_boss_tier();
+    let unaware = enemy.mind == Mind::Idle;
+    let mut share = fighter.fury();
+    if enemy.is_staggered() {
+        share += gear.cruel;
+    }
+    if unaware {
+        share += gear.ambush;
+    }
+    if big {
+        share += gear.giant;
+    }
+    if let Hit::Swing(_) = how {
+        share += fighter.steadiness();
+        if fighter.riposte > 0.0 {
+            share += gear.riposte;
+        }
+    }
+    blow.damage *= 1.0 + share.max(0.0);
+    if how != Hit::Blast {
+        blow.damage += gear.runed.max(0.0);
+    }
+    blow.impact *= 1.0 + gear.sunder.max(0.0);
+    if big {
         blow.damage *= fighter.big_game.max(0.0);
     }
     let dealt = strike(grid, enemy, blow, events);
-    if fighter.life_steal > 0.0 && !fighter.is_dead() {
-        fighter.health = (fighter.health + dealt * fighter.life_steal).min(fighter.max_health);
+    let leech = match how {
+        Hit::Swing(_) => gear.leech,
+        Hit::Shot | Hit::Blast => gear.leech * LEECH_SHOT_SHARE,
+    };
+    let back = fighter.life_steal.max(0.0) + leech.max(0.0);
+    if back > 0.0 && !fighter.is_dead() {
+        fighter.health = (fighter.health + dealt * back).min(fighter.max_health);
+    }
+    if !enemy.is_alive() {
+        let plunder = matches!(how, Hit::Swing(Stroke::Finisher | Stroke::Heavy { .. }));
+        fighter.reap(plunder, events);
+    }
+    if unaware && gear.ambush > 0.0 {
+        events.push(Event::Proc {
+            enchant: Enchant::Ambush,
+        });
     }
 }
 
@@ -2102,11 +2276,17 @@ impl Combat {
         self.fighter.mana = (self.fighter.mana + regen * dt).min(self.fighter.max_mana);
         // Health trickles back too, never past full (nor down to it, should
         // something have left it above).
-        let mended = self.fighter.health + self.fighter.health_regen * dt;
+        // Vigil quickens it while nothing on the floor has noticed them.
+        let mut regen = self.fighter.health_regen;
+        if self.fighter.gear.vigil > 0.0 && self.unnoticed() {
+            regen *= 1.0 + self.fighter.gear.vigil;
+        }
+        let mended = self.fighter.health + regen * dt;
         self.fighter.health = mended.min(self.fighter.max_health.max(self.fighter.health));
         self.fighter.tick_stamina(controls.sprint, dt);
         self.fighter
             .tick_stance(grid, player_pos, player_forward, controls, dt, events);
+        self.fighter.tick_gear(controls.move_dir != Vec2::ZERO, dt);
         self.push_player_out(grid, player_pos);
         self.tick_swing(grid, *player_pos, player_forward, controls, dt, events);
         self.tick_shots(grid, *player_pos, player_forward, dt, events);
@@ -2132,6 +2312,15 @@ impl Combat {
             self.fighter.queued = None;
             events.push(Event::PlayerDied);
         }
+    }
+
+    /// Whether no living enemy on the floor has noticed the player: all of
+    /// them idle, or none there at all.
+    pub fn unnoticed(&self) -> bool {
+        self.enemies
+            .iter()
+            .filter(|e| e.is_alive())
+            .all(|e| e.mind == Mind::Idle)
     }
 
     /// Everything that stands on the floor and is solid, as a centre and a
@@ -2266,6 +2455,7 @@ impl Combat {
             .cos();
         let damage = weapon.blow(stroke, forward).damage;
         let mut hit_any = false;
+        let mut hit_enemy = false;
         for e in self.enemies.iter_mut().filter(|e| e.is_alive()) {
             let offset = e.pos - player_pos;
             let dist = offset.length();
@@ -2285,13 +2475,26 @@ impl Combat {
                 continue;
             }
             hit_any = true;
+            hit_enemy = true;
             strike_as(
                 &mut self.fighter,
                 grid,
                 e,
                 weapon.blow(stroke, toward),
+                Hit::Swing(stroke),
                 events,
             );
+        }
+        // One swing is one hit to Flurry, however many it reached, and it
+        // spends the edge a parry gave, on all of them alike.
+        if hit_enemy {
+            self.fighter.flurry_hit(events);
+            if self.fighter.riposte > 0.0 && self.fighter.gear.riposte > 0.0 {
+                events.push(Event::Proc {
+                    enchant: Enchant::Riposte,
+                });
+            }
+            self.fighter.riposte = 0.0;
         }
         // Whatever stands in the swing's way is smashed with them: a
         // finisher or a heavy counts double.
@@ -2320,6 +2523,11 @@ impl Combat {
             }
             hit_any = true;
             self.strike_prop(i, blows, events);
+        }
+        // A swing at the air loses the count; one that only broke a barrel
+        // neither adds to it nor loses it.
+        if !hit_any {
+            self.fighter.flurry_miss();
         }
         events.push(if hit_any {
             Event::SwingHit { damage, stroke }
@@ -2354,7 +2562,9 @@ impl Combat {
             prev_pos: start,
             dir,
             speed: weapon.shot_speed.max(0.1),
-            damage: weapon.damage,
+            // Steady's share is the archer's stillness as the shot leaves,
+            // not as it lands.
+            damage: weapon.damage * (1.0 + self.fighter.steadiness()),
             knockback: weapon.knockback,
             impact: weapon.impact,
             splash: weapon.splash.max(0.0),
@@ -2407,7 +2617,13 @@ impl Combat {
                 }
                 if blocked || prop.is_some() {
                     // It stops where it was, just short of the obstacle.
-                    self.burst(grid, shot, Direct::Nothing, player, events);
+                    let caught = self.burst(grid, shot, Direct::Nothing, player, events);
+                    // The player's shot spent on a wall, its blast on no
+                    // one, is a miss to Flurry; one that broke a barrel is
+                    // neither a hit nor a miss.
+                    if shot.side == Side::Player && prop.is_none() && caught == 0 {
+                        self.fighter.flurry_miss();
+                    }
                     events.push(Event::ShotSpent {
                         kind: shot.kind,
                         pos: shot.pos,
@@ -2453,7 +2669,15 @@ impl Combat {
                         knockback: shot.knockback,
                         impact: shot.impact,
                     };
-                    strike_as(&mut self.fighter, grid, &mut self.enemies[i], blow, events);
+                    strike_as(
+                        &mut self.fighter,
+                        grid,
+                        &mut self.enemies[i],
+                        blow,
+                        Hit::Shot,
+                        events,
+                    );
+                    self.fighter.flurry_hit(events);
                     self.burst(grid, shot, Direct::Enemy(i), player, events);
                     events.push(Event::ShotHit {
                         kind: shot.kind,
@@ -2463,7 +2687,10 @@ impl Combat {
                 }
             }
             if shot.left <= 0.0 {
-                self.burst(grid, shot, Direct::Nothing, player, events);
+                let caught = self.burst(grid, shot, Direct::Nothing, player, events);
+                if shot.side == Side::Player && caught == 0 {
+                    self.fighter.flurry_miss();
+                }
                 events.push(Event::ShotSpent {
                     kind: shot.kind,
                     pos: shot.pos,
@@ -2481,7 +2708,8 @@ impl Combat {
     /// plain sight of the landing point, other than the one it struck
     /// directly, takes a share of its damage. An enemy's shot blasts the
     /// player instead, if it did not strike them directly: `player` is
-    /// where they stand and the way they look.
+    /// where they stand and the way they look. Returns how many enemies
+    /// the blast caught.
     fn burst(
         &mut self,
         grid: &impl TileGrid,
@@ -2489,9 +2717,9 @@ impl Combat {
         direct: Direct,
         player: (Vec2, Vec2),
         events: &mut Vec<Event>,
-    ) {
+    ) -> usize {
         if shot.splash <= 0.0 {
-            return;
+            return 0;
         }
         if shot.side == Side::Enemy {
             let (player_pos, player_forward) = player;
@@ -2505,8 +2733,9 @@ impl Combat {
                 self.fighter
                     .receive(shot.damage * SPLASH_SHARE, from, player_forward, events);
             }
-            return;
+            return 0;
         }
+        let mut caught = 0;
         for (i, e) in self.enemies.iter_mut().enumerate() {
             if Direct::Enemy(i) == direct || !e.is_alive() {
                 continue;
@@ -2525,7 +2754,8 @@ impl Combat {
                 knockback: shot.knockback,
                 impact: shot.impact * SPLASH_SHARE,
             };
-            strike_as(&mut self.fighter, grid, e, blow, events);
+            strike_as(&mut self.fighter, grid, e, blow, Hit::Blast, events);
+            caught += 1;
         }
         // The blast smashes what stands in it, too.
         for i in 0..self.props.len() {
@@ -2537,6 +2767,7 @@ impl Combat {
                 self.strike_prop(i, 1, events);
             }
         }
+        caught
     }
 
     /// Carries every enemy that has been knocked back a little further: the
@@ -2608,8 +2839,12 @@ impl Combat {
             match e.mind {
                 Mind::Dying { .. } => {}
                 Mind::Idle => {
-                    let sees = dist <= e.stats.notice && line_of_sight(grid, e.pos, player_pos);
-                    if sees || dist <= HEARING {
+                    // Muffled brings both how far it sees and how far it
+                    // hears the player from nearer.
+                    let near = (1.0 - fighter.gear.muffle).clamp(0.0, 1.0);
+                    let sees =
+                        dist <= e.stats.notice * near && line_of_sight(grid, e.pos, player_pos);
+                    if sees || dist <= HEARING * near {
                         e.mind = Mind::Chasing;
                         events.push(Event::EnemyNoticed {
                             kind: e.kind,
@@ -2741,6 +2976,26 @@ impl Combat {
                         let outcome = fighter.receive(e.stats.damage, from, player_forward, events);
                         if outcome == Outcome::Parried {
                             e.parried(events);
+                        }
+                        // Thorns: a blow that landed or was taken on the
+                        // guard costs its dealer a share of it. It does not
+                        // shove or unsteady them, and can be the death of
+                        // them.
+                        let thorns = fighter.gear.thorns;
+                        if thorns > 0.0 && matches!(outcome, Outcome::Hit | Outcome::Blocked) {
+                            let blow = Blow {
+                                damage: e.stats.damage * thorns,
+                                dir: -from,
+                                knockback: 0.0,
+                                impact: 0.0,
+                            };
+                            events.push(Event::Proc {
+                                enchant: Enchant::Thorns,
+                            });
+                            strike(grid, e, blow, events);
+                            if !e.is_alive() {
+                                fighter.reap(false, events);
+                            }
                         }
                     }
                 }
@@ -6332,7 +6587,614 @@ mod tests {
             ..Fighter::default()
         };
         let mut e = dummy(Vec2::new(5.5, 3.5));
-        strike_as(&mut fighter, &g, &mut e, blow, &mut events);
+        strike_as(&mut fighter, &g, &mut e, blow, Hit::Shot, &mut events);
         assert_eq!(fighter.health, 0.0);
+    }
+    // ----- worn enchants (spec 4.5) ----------------------------------------
+
+    /// A fighter at full health wearing `gear`.
+    fn wearing(gear: Gear) -> Fighter {
+        Fighter {
+            gear,
+            ..Fighter::default()
+        }
+    }
+
+    /// A light swing of the weapon, as [`strike_as`] is told of one.
+    const LIGHT: Hit = Hit::Swing(Stroke::Light { step: 1 });
+
+    fn proc(enchant: Enchant) -> Event {
+        Event::Proc { enchant }
+    }
+
+    fn nearly(got: f32, want: f32) {
+        assert!((got - want).abs() < 1e-3, "{got}, not {want}");
+    }
+
+    /// The health a blow of 10 takes from a fresh dummy, landed `how` by
+    /// `fighter` once `prepare` has had its way with the dummy, and what
+    /// was said of it.
+    fn landed(fighter: &mut Fighter, how: Hit, prepare: impl Fn(&mut Enemy)) -> (f32, Vec<Event>) {
+        let g = open_room();
+        let mut e = dummy(Vec2::new(5.5, 3.5));
+        prepare(&mut e);
+        let blow = Blow {
+            damage: 10.0,
+            dir: NORTH,
+            knockback: 0.0,
+            impact: 0.0,
+        };
+        let before = e.health;
+        let mut events = Vec::new();
+        strike_as(fighter, &g, &mut e, blow, how, &mut events);
+        (before - e.health, events)
+    }
+
+    #[test]
+    fn enchants_shares_of_damage_add_together_and_the_trait_multiplies_them() {
+        let reeling = |e: &mut Enemy| {
+            e.mind = Mind::Staggered {
+                t: 0.0,
+                length: 1.0,
+            }
+        };
+        let unaware = |e: &mut Enemy| e.mind = Mind::Idle;
+        let elite = |e: &mut Enemy| e.elite = true;
+        assert_eq!(landed(&mut Fighter::default(), LIGHT, |_| {}).0, 10.0);
+
+        // Cruel: only against the staggered, on top of what a stagger gives.
+        let cruel = Gear {
+            cruel: 0.3,
+            ..Gear::NONE
+        };
+        assert_eq!(landed(&mut wearing(cruel), LIGHT, |_| {}).0, 10.0);
+        nearly(
+            landed(&mut wearing(cruel), LIGHT, reeling).0,
+            10.0 * 1.3 * STAGGERED_DAMAGE,
+        );
+
+        // Ambush: only against one that has not noticed the player, and it
+        // says so.
+        let ambush = Gear {
+            ambush: 0.5,
+            ..Gear::NONE
+        };
+        let (dealt, events) = landed(&mut wearing(ambush), Hit::Shot, unaware);
+        nearly(dealt, 15.0);
+        assert_eq!(count(&events, |e| *e == proc(Enchant::Ambush)), 1);
+        let (dealt, events) = landed(&mut wearing(ambush), Hit::Shot, |_| {});
+        assert_eq!(dealt, 10.0);
+        assert!(!events.contains(&proc(Enchant::Ambush)));
+        // An unaware enemy is nothing special to one without it.
+        let (dealt, events) = landed(&mut Fighter::default(), Hit::Shot, unaware);
+        assert_eq!(dealt, 10.0);
+        assert!(!events.iter().any(|e| matches!(e, Event::Proc { .. })));
+
+        // Giant-slayer: only against big game.
+        let giant = Gear {
+            giant: 0.2,
+            ..Gear::NONE
+        };
+        assert_eq!(landed(&mut wearing(giant), LIGHT, |_| {}).0, 10.0);
+        nearly(landed(&mut wearing(giant), LIGHT, elite).0, 12.0);
+
+        // Together they add, and the Big Game Hunter's share multiplies
+        // the sum.
+        let both = Gear {
+            cruel: 0.3,
+            giant: 0.2,
+            ..Gear::NONE
+        };
+        let reeling_elite = |e: &mut Enemy| {
+            reeling(e);
+            elite(e);
+        };
+        nearly(
+            landed(&mut wearing(both), LIGHT, reeling_elite).0,
+            10.0 * 1.5 * STAGGERED_DAMAGE,
+        );
+        let mut hunter = wearing(both);
+        hunter.big_game = 1.25;
+        nearly(
+            landed(&mut hunter, LIGHT, reeling_elite).0,
+            10.0 * 1.5 * 1.25 * STAGGERED_DAMAGE,
+        );
+    }
+
+    #[test]
+    fn runed_adds_its_points_to_a_hit_whatever_the_stroke_and_not_to_a_blast() {
+        let runed = Gear {
+            runed: 4.0,
+            ..Gear::NONE
+        };
+        for how in [
+            LIGHT,
+            Hit::Swing(Stroke::Finisher),
+            Hit::Swing(Stroke::Heavy { charge: 1.0 }),
+            Hit::Shot,
+        ] {
+            nearly(landed(&mut wearing(runed), how, |_| {}).0, 14.0);
+        }
+        nearly(landed(&mut wearing(runed), Hit::Blast, |_| {}).0, 10.0);
+        // The shares of the other enchants do not grow its points.
+        let slayer = Gear {
+            giant: 0.5,
+            ..runed
+        };
+        nearly(
+            landed(&mut wearing(slayer), LIGHT, |e| e.elite = true).0,
+            19.0,
+        );
+    }
+
+    #[test]
+    fn sundering_lands_harder_on_an_enemys_footing() {
+        let g = open_room();
+        let land = |gear: Gear| {
+            let mut e = dummy(Vec2::new(5.5, 3.5));
+            let blow = Blow {
+                damage: 1.0,
+                dir: NORTH,
+                knockback: 0.0,
+                impact: e.stats.poise * 0.5,
+            };
+            strike_as(&mut wearing(gear), &g, &mut e, blow, LIGHT, &mut Vec::new());
+            e
+        };
+        let plain = land(Gear::NONE);
+        assert!(!plain.is_staggered());
+        nearly(plain.poise, plain.stats.poise * 0.5);
+        // Twice the impact: half its footing in one blow becomes all of it.
+        let sundered = land(Gear {
+            sunder: 1.0,
+            ..Gear::NONE
+        });
+        assert!(sundered.is_staggered());
+    }
+
+    #[test]
+    fn leeching_gives_back_health_from_a_blow_and_half_as_much_from_a_shot() {
+        let leech = Gear {
+            leech: 0.1,
+            ..Gear::NONE
+        };
+        let hurt = |gear: Gear| {
+            let mut f = wearing(gear);
+            f.health = 40.0;
+            f
+        };
+        for (how, back) in [(LIGHT, 1.0), (Hit::Shot, 0.5), (Hit::Blast, 0.5)] {
+            let mut f = hurt(leech);
+            landed(&mut f, how, |_| {});
+            nearly(f.health, 40.0 + back);
+        }
+        // It adds to what the Bloodinfused's frenzy gives.
+        let mut f = hurt(leech);
+        f.life_steal = 0.25;
+        landed(&mut f, LIGHT, |_| {});
+        nearly(f.health, 43.5);
+        // Never past full, and nothing for the dead.
+        let mut f = wearing(leech);
+        f.health = f.max_health - 0.2;
+        landed(&mut f, LIGHT, |_| {});
+        assert_eq!(f.health, f.max_health);
+        let mut f = wearing(leech);
+        f.health = 0.0;
+        landed(&mut f, LIGHT, |_| {});
+        assert_eq!(f.health, 0.0);
+    }
+
+    #[test]
+    fn berserk_rises_evenly_as_health_falls_to_a_quarter() {
+        let mut f = wearing(Gear {
+            berserk: 0.3,
+            ..Gear::NONE
+        });
+        let full = f.max_health;
+        assert_eq!(f.fury(), 0.0);
+        for (share, fury) in [(0.625, 0.15), (0.25, 0.3), (0.1, 0.3), (0.0, 0.3)] {
+            f.health = full * share;
+            nearly(f.fury(), fury);
+        }
+        f.health = full * 0.25;
+        nearly(landed(&mut f, LIGHT, |_| {}).0, 13.0);
+        nearly(landed(&mut f, Hit::Blast, |_| {}).0, 13.0);
+        // Nothing without it, however hurt.
+        let mut f = Fighter::default();
+        f.health = 1.0;
+        assert_eq!(f.fury(), 0.0);
+    }
+
+    #[test]
+    fn steady_builds_while_standing_still_and_a_shot_takes_it_as_it_is_loosed() {
+        let g = open_room();
+        let steady = Gear {
+            steady: 0.2,
+            ..Gear::NONE
+        };
+        let moving = Controls {
+            move_dir: Vec2::X,
+            ..Controls::default()
+        };
+        let mut player = Vec2::new(5.5, 4.5);
+        let mut c = armed(WeaponKind::Bow, 10.0);
+        c.fighter.gear = steady;
+        assert_eq!(c.fighter.steadiness(), 0.0);
+        idle(&mut c, &mut player, STEADY_TIME / 2.0);
+        nearly(c.fighter.steadiness(), 0.1);
+        idle(&mut c, &mut player, STEADY_TIME);
+        nearly(c.fighter.steadiness(), 0.2);
+        // A step loses it at once, and so does a dodge.
+        drive(&mut c, &g, &mut player, NORTH, moving, DT);
+        assert_eq!(c.fighter.steadiness(), 0.0);
+        idle(&mut c, &mut player, STEADY_TIME);
+        drive(&mut c, &g, &mut player, NORTH, dodge(Vec2::ZERO), 2.0 * DT);
+        assert_eq!(c.fighter.steadiness(), 0.0);
+
+        // An arrow loosed from a standstill carries the whole share.
+        let shoot = |gear: Gear, controls: Controls| {
+            let mut player = Vec2::new(5.5, 4.5);
+            let mut c = armed(WeaponKind::Bow, 10.0);
+            c.fighter.gear = gear;
+            c.enemies.push(dummy(player + NORTH * 3.0));
+            drive(&mut c, &g, &mut player, NORTH, Controls::default(), 2.0);
+            drive(&mut c, &g, &mut player, NORTH, controls, 1.0);
+            1000.0 - c.enemies[0].health
+        };
+        let held = Controls {
+            attack_held: true,
+            ..Controls::default()
+        };
+        let loosed = shoot(steady, held);
+        let arrows = (loosed / 12.0).round();
+        assert!(arrows >= 1.0);
+        nearly(loosed, arrows * 12.0);
+        // Loosed on the move, none of it; and none without the enchant.
+        let strafing = Controls {
+            attack_held: true,
+            ..moving
+        };
+        nearly(shoot(steady, strafing), arrows * 10.0);
+        nearly(shoot(Gear::NONE, held), arrows * 10.0);
+
+        // A swing takes it as it lands.
+        let mut f = wearing(steady);
+        f.still = STEADY_TIME;
+        nearly(landed(&mut f, LIGHT, |_| {}).0, 12.0);
+        // A shot has had its share already.
+        nearly(landed(&mut f, Hit::Shot, |_| {}).0, 10.0);
+    }
+
+    #[test]
+    fn flurry_counts_hits_in_a_row_quickens_the_swing_and_is_lost_to_a_miss() {
+        let g = open_room();
+        let mut player = Vec2::new(5.5, 4.5);
+        let mut c = armed(WeaponKind::Sword, 1.0);
+        c.fighter.gear = Gear {
+            flurry: 0.05,
+            ..Gear::NONE
+        };
+        // Two in reach of one swing.
+        c.enemies.push(dummy(Vec2::new(5.1, 3.6)));
+        c.enemies.push(dummy(Vec2::new(5.9, 3.6)));
+        let (windup, recover) = c.fighter.swing_times();
+        let mut events = Vec::new();
+        for n in 1..=FLURRY_MAX + 1 {
+            events.extend(one_attack(&mut c, &g, &mut player, NORTH, 0.6));
+            // One swing is one hit, though it reached both.
+            assert_eq!(c.fighter.flurry, n.min(FLURRY_MAX));
+            assert!(c.enemies.iter().all(|e| e.health < 1000.0));
+        }
+        // It says so once, on reaching its full count.
+        assert_eq!(count(&events, |e| *e == proc(Enchant::Flurry)), 1);
+        let (w, r) = c.fighter.swing_times();
+        nearly(w, windup / 1.25);
+        nearly(r, recover / 1.25);
+        nearly(c.fighter.haste(), 1.25);
+
+        // A swing at the air loses the lot.
+        c.enemies.clear();
+        one_attack(&mut c, &g, &mut player, NORTH, 0.6);
+        assert_eq!(c.fighter.flurry, 0);
+        assert_eq!(c.fighter.swing_times(), (windup, recover));
+
+        // And it lapses if no hit follows the last in time.
+        c.enemies.push(dummy(player + NORTH));
+        one_attack(&mut c, &g, &mut player, NORTH, 0.6);
+        assert_eq!(c.fighter.flurry, 1);
+        idle(&mut c, &mut player, FLURRY_WINDOW - 0.6);
+        assert_eq!(c.fighter.flurry, 1, "the window runs from the hit");
+        idle(&mut c, &mut player, 0.6);
+        assert_eq!(c.fighter.flurry, 0);
+
+        // Arrows count as they strike, and one spent on a wall is a miss.
+        let mut c = armed(WeaponKind::Bow, 1.0);
+        c.fighter.gear = Gear {
+            flurry: 0.05,
+            ..Gear::NONE
+        };
+        c.enemies.push(dummy(player + NORTH * 2.0));
+        one_attack(&mut c, &g, &mut player, NORTH, 1.0);
+        one_attack(&mut c, &g, &mut player, NORTH, 1.0);
+        assert_eq!(c.fighter.flurry, 2);
+        c.enemies.clear();
+        one_attack(&mut c, &g, &mut player, NORTH, 1.5);
+        assert_eq!(c.fighter.flurry, 0);
+
+        // Without the enchant nothing is counted.
+        let mut c = armed(WeaponKind::Sword, 1.0);
+        c.enemies.push(dummy(player + NORTH));
+        let events = one_attack(&mut c, &g, &mut player, NORTH, 0.6);
+        assert_eq!(c.fighter.flurry, 0);
+        assert!(!events.iter().any(|e| matches!(e, Event::Proc { .. })));
+    }
+
+    #[test]
+    fn riposte_answers_a_parry_with_one_harder_swing() {
+        let g = open_room();
+        let windup = EnemyKind::Skeleton.base().windup;
+        let lead = PARRY_WINDOW - 0.06;
+        let parry = |gear: Gear| {
+            let (mut c, mut player) = duel();
+            c.fighter.gear = gear;
+            c.fighter.weapon = Weapon::of(WeaponKind::Sword, 10.0);
+            c.enemies[0].health = 1000.0;
+            idle(&mut c, &mut player, windup - lead);
+            let events = drive(&mut c, &g, &mut player, NORTH, guard(), lead + DT);
+            assert!(events.contains(&Event::Parried));
+            (c, player)
+        };
+        let riposte = Gear {
+            riposte: 0.5,
+            ..Gear::NONE
+        };
+        let (mut c, mut player) = parry(riposte);
+        assert!(c.fighter.riposte > RIPOSTE_WINDOW - 0.1);
+        assert!(c.enemies[0].is_staggered());
+        let events = one_attack(&mut c, &g, &mut player, NORTH, 0.5);
+        // Half as much again, on top of what its stagger gives.
+        nearly(1000.0 - c.enemies[0].health, 10.0 * 1.5 * STAGGERED_DAMAGE);
+        assert_eq!(count(&events, |e| *e == proc(Enchant::Riposte)), 1);
+        assert_eq!(c.fighter.riposte, 0.0);
+        // The swing after it is an ordinary one.
+        c.enemies[0] = dummy(c.enemies[0].pos);
+        let events = one_attack(&mut c, &g, &mut player, NORTH, 0.5);
+        nearly(1000.0 - c.enemies[0].health, 10.0);
+        assert!(!events.contains(&proc(Enchant::Riposte)));
+
+        // Left unanswered, the opening closes.
+        let (mut c, mut player) = parry(riposte);
+        c.enemies[0] = dummy(c.enemies[0].pos);
+        idle(&mut c, &mut player, RIPOSTE_WINDOW + DT);
+        assert_eq!(c.fighter.riposte, 0.0);
+        one_attack(&mut c, &g, &mut player, NORTH, 0.5);
+        nearly(1000.0 - c.enemies[0].health, 10.0);
+
+        // A parry arms nothing for one without it.
+        let (c, _) = parry(Gear::NONE);
+        assert_eq!(c.fighter.riposte, 0.0);
+    }
+
+    #[test]
+    fn thorns_cost_an_attacker_a_share_of_a_blow_that_lands_or_is_blocked() {
+        let g = open_room();
+        let stats = EnemyKind::Skeleton.base();
+        let thorns = Gear {
+            thorns: 0.5,
+            ..Gear::NONE
+        };
+        let fight = |gear: Gear, controls: Controls| {
+            let (mut c, mut player) = duel();
+            c.fighter.gear = gear;
+            let events = drive(&mut c, &g, &mut player, NORTH, controls, stats.windup + 0.1);
+            (c, events)
+        };
+        // A blow that lands.
+        let (c, events) = fight(thorns, Controls::default());
+        assert!(events.iter().any(|e| matches!(e, Event::PlayerHit { .. })));
+        nearly(stats.max_health - c.enemies[0].health, stats.damage * 0.5);
+        assert_eq!(count(&events, |e| *e == proc(Enchant::Thorns)), 1);
+        // It is not shoved or unsteadied by them.
+        assert!(!c.enemies[0].is_staggered());
+        assert_eq!(c.enemies[0].poise, stats.poise);
+        assert_eq!(c.enemies[0].knock, Vec2::ZERO);
+
+        // A blow taken on the guard: the same share of the whole blow.
+        let (c, events) = fight(thorns, guard());
+        assert!(events.iter().any(|e| matches!(e, Event::Blocked { .. })));
+        nearly(stats.max_health - c.enemies[0].health, stats.damage * 0.5);
+
+        // Nothing without them.
+        let (c, events) = fight(Gear::NONE, Controls::default());
+        assert_eq!(c.enemies[0].health, stats.max_health);
+        assert!(!events.iter().any(|e| matches!(e, Event::Proc { .. })));
+
+        // A parried blow never reached them.
+        let (mut c, mut player) = duel();
+        c.fighter.gear = thorns;
+        let lead = PARRY_WINDOW - 0.06;
+        idle(&mut c, &mut player, stats.windup - lead);
+        let events = drive(&mut c, &g, &mut player, NORTH, guard(), lead + DT);
+        assert!(events.contains(&Event::Parried));
+        assert_eq!(c.enemies[0].health, stats.max_health);
+        assert!(!events.contains(&proc(Enchant::Thorns)));
+
+        // They can be the death of it, and that is a kill like any other.
+        let (mut c, mut player) = duel();
+        c.fighter.gear = Gear {
+            reaver: 10.0,
+            ..thorns
+        };
+        c.enemies[0].health = 1.0;
+        let events = idle(&mut c, &mut player, stats.windup + 0.1);
+        let at = |f: &dyn Fn(&Event) -> bool| events.iter().position(f).unwrap();
+        let pricked = at(&|e| *e == proc(Enchant::Thorns));
+        let died = at(&|e| matches!(e, Event::EnemyDied { .. }));
+        let reaped = at(&|e| *e == proc(Enchant::Reaver));
+        assert!(pricked < died && died < reaped, "{events:?}");
+        assert!(!c.enemies.iter().any(|e| e.is_alive()));
+    }
+
+    #[test]
+    fn slipstream_gives_stamina_back_for_a_blow_dodged_once_a_dodge() {
+        let g = open_room();
+        let mut c = Combat::new();
+        c.fighter.gear = Gear {
+            slipstream: 15.0,
+            ..Gear::NONE
+        };
+        let mut player = Vec2::new(2.5, 3.5);
+        drive(&mut c, &g, &mut player, NORTH, dodge(Vec2::X), DT);
+        let spent = c.fighter.stamina;
+        assert_eq!(spent, MAX_STAMINA - DODGE_COST);
+        let mut events = Vec::new();
+        assert_eq!(
+            c.fighter.receive(10.0, NORTH, NORTH, &mut events),
+            Outcome::Dodged
+        );
+        assert_eq!(events, [Event::Evaded, proc(Enchant::Slipstream)]);
+        assert_eq!(c.fighter.stamina, spent + 15.0);
+        // A second blow through the same dodge gives nothing more.
+        events.clear();
+        c.fighter.receive(10.0, NORTH, NORTH, &mut events);
+        assert_eq!(events, [Event::Evaded]);
+        assert_eq!(c.fighter.stamina, spent + 15.0);
+
+        // The next dodge pays again, and never past full.
+        while c.fighter.stance != Stance::Open {
+            idle(&mut c, &mut player, DT);
+        }
+        idle(&mut c, &mut player, DODGE_COOLDOWN);
+        c.fighter.stamina = MAX_STAMINA;
+        c.fighter.rested = 0.0;
+        drive(&mut c, &g, &mut player, NORTH, dodge(Vec2::NEG_X), DT);
+        c.fighter.stamina = MAX_STAMINA - 5.0;
+        events.clear();
+        c.fighter.receive(10.0, NORTH, NORTH, &mut events);
+        assert_eq!(events, [Event::Evaded, proc(Enchant::Slipstream)]);
+        assert_eq!(c.fighter.stamina, MAX_STAMINA);
+
+        // Nothing without it.
+        let mut c = Combat::new();
+        drive(&mut c, &g, &mut player, NORTH, dodge(Vec2::X), DT);
+        events.clear();
+        c.fighter.receive(10.0, NORTH, NORTH, &mut events);
+        assert_eq!(events, [Event::Evaded]);
+        assert_eq!(c.fighter.stamina, MAX_STAMINA - DODGE_COST);
+    }
+
+    #[test]
+    fn a_kill_gives_back_what_reaver_and_siphoning_promise_and_marks_plunder() {
+        let gear = Gear {
+            reaver: 10.0,
+            siphon: 4.0,
+            plunder: 0.5,
+            ..Gear::NONE
+        };
+        let tired = || {
+            let mut f = wearing(gear);
+            f.stamina = 20.0;
+            f.mana = 5.0;
+            f
+        };
+        let dying = |e: &mut Enemy| e.health = 1.0;
+        let mut f = tired();
+        let (_, events) = landed(&mut f, Hit::Swing(Stroke::Finisher), dying);
+        // The death, then what it gave, plunder first.
+        assert!(matches!(events[0], Event::Struck { .. }));
+        assert!(matches!(events[1], Event::EnemyDied { .. }));
+        assert_eq!(
+            events[2..],
+            [
+                proc(Enchant::Plunder),
+                proc(Enchant::Reaver),
+                proc(Enchant::Siphoning)
+            ]
+        );
+        assert_eq!((f.stamina, f.mana), (30.0, 9.0));
+
+        // Only the finisher and the heavy plunder.
+        for (how, plunders) in [
+            (Hit::Swing(Stroke::Heavy { charge: 0.0 }), true),
+            (LIGHT, false),
+            (Hit::Shot, false),
+            (Hit::Blast, false),
+        ] {
+            let (_, events) = landed(&mut tired(), how, dying);
+            assert_eq!(
+                events.contains(&proc(Enchant::Plunder)),
+                plunders,
+                "{how:?}"
+            );
+            assert!(events.contains(&proc(Enchant::Reaver)), "{how:?}");
+        }
+
+        // A blow that does not kill gives nothing; nor does a kill past full.
+        let mut f = tired();
+        let (_, events) = landed(&mut f, Hit::Swing(Stroke::Finisher), |_| {});
+        assert!(!events.iter().any(|e| matches!(e, Event::Proc { .. })));
+        assert_eq!((f.stamina, f.mana), (20.0, 5.0));
+        let mut f = wearing(gear);
+        let (stamina, mana) = (f.max_stamina, f.max_mana);
+        f.stamina = stamina - 1.0;
+        f.mana = mana - 1.0;
+        landed(&mut f, LIGHT, dying);
+        assert_eq!((f.stamina, f.mana), (stamina, mana));
+
+        // And nothing is said by one who wears none of them.
+        let (_, events) = landed(&mut Fighter::default(), Hit::Swing(Stroke::Finisher), dying);
+        assert_eq!(events.len(), 2);
+    }
+
+    #[test]
+    fn muffled_brings_an_enemys_notice_nearer() {
+        let notice = EnemyKind::Skeleton.base().notice;
+        let watch = |muffle: f32, dist: f32| {
+            let mut c = with_enemy(EnemyKind::Skeleton, Vec2::new(1.5, 3.5));
+            c.fighter.gear = Gear {
+                muffle,
+                ..Gear::NONE
+            };
+            let mut player = Vec2::new(1.5 + dist, 3.5);
+            idle(&mut c, &mut player, 0.2);
+            c.enemies[0].mind != Mind::Idle
+        };
+        assert!(notice > 5.0 && notice * 0.5 < 5.0);
+        assert!(watch(0.0, 5.0));
+        assert!(!watch(0.5, 5.0));
+        assert!(watch(0.5, notice * 0.5 - 0.1));
+        // It is heard from nearer too: right behind it is too near either way.
+        assert!(watch(0.5, HEARING * 0.5 - 0.1));
+    }
+
+    #[test]
+    fn vigil_quickens_healths_return_only_while_no_enemy_has_noticed() {
+        let mended = |enemy: Option<Enemy>| {
+            let mut c = Combat::new();
+            c.fighter.gear = Gear {
+                vigil: 2.0,
+                ..Gear::NONE
+            };
+            c.fighter.health_regen = 1.0;
+            c.fighter.health = 10.0;
+            c.enemies.extend(enemy);
+            // Far across the room from where any enemy is put.
+            let mut player = Vec2::new(10.5, 5.5);
+            idle(&mut c, &mut player, 1.0);
+            c.fighter.health - 10.0
+        };
+        let far = Vec2::new(1.5, 1.5);
+        // An empty floor, or one whose enemies stand unaware: three times
+        // as fast.
+        assert!((mended(None) - 3.0).abs() < 1e-2);
+        let unaware = Enemy::new(EnemyKind::Skeleton, false, 1, far);
+        assert_eq!(unaware.mind, Mind::Idle);
+        assert!((mended(Some(unaware)) - 3.0).abs() < 1e-2);
+        // One that has noticed: as fast as ever.
+        assert!((mended(Some(dummy(far))) - 1.0).abs() < 1e-2);
+        // A body on its way down no longer counts.
+        let mut dying = dummy(far);
+        dying.mind = Mind::Dying { t: 0.0 };
+        assert!((mended(Some(dying)) - 3.0).abs() < 1e-2);
     }
 }

@@ -66,7 +66,8 @@ pub enum Enchant {
     /// Each hit in a row quickens the next, up to [`FLURRY_MAX`]; a miss
     /// clears them.
     Flurry,
-    /// More damage to an enemy that has not noticed the player.
+    /// More damage to an enemy that has not noticed the player: the opening
+    /// shot from beyond its sight.
     Ambush,
     /// More damage to elites, sub-bosses and bosses.
     GiantSlayer,
@@ -352,13 +353,14 @@ impl Enchant {
         let among = |set: &[Enchant]| set.contains(&self);
         match *kind {
             ItemKind::Weapon { kind, .. } => match kind.attack() {
+                // No Ambush: an enemy sees all round it from further off
+                // than any swing reaches, so only a shot finds one unaware.
                 AttackKind::Melee => among(&[
                     Leeching,
                     Runed,
                     Sundering,
                     Cruel,
                     Flurry,
-                    Ambush,
                     GiantSlayer,
                     Berserk,
                     Plunder,
@@ -416,7 +418,7 @@ impl Enchant {
     pub fn suits(self, class: Class) -> bool {
         use Enchant::*;
         match class {
-            Class::Barbarian => !matches!(self, Siphoning | Steady),
+            Class::Barbarian => !matches!(self, Siphoning | Steady | Ambush),
             Class::Ranger => !matches!(self, Riposte | Plunder | Berserk | Ironhand | Siphoning),
             Class::Mage => !matches!(self, Riposte | Plunder | Berserk | Ironhand | Runed),
         }

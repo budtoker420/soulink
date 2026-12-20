@@ -177,11 +177,20 @@ fn held(character: &Character) -> Option<WeaponKind> {
     }
 }
 
+/// The damage range of what is in `character`'s main hand, before the
+/// attributes: the weapon's own, or bare hands' with Ironhand's points
+/// added to both ends (see [`crate::enchants::ironhand`]).
+fn base_damage(character: &Character) -> (u32, u32) {
+    let (low, high) = character.inventory.damage();
+    let iron = crate::enchants::ironhand(character);
+    (low.saturating_add(iron), high.saturating_add(iron))
+}
+
 /// The weapon in `character`'s main hand as combat sees it, before the
 /// attributes: how it handles from its kind (bare hands without one), its
 /// damage from the middle of the item's range, until hits roll.
 pub fn base_weapon(character: &Character) -> Weapon {
-    let (low, high) = character.inventory.damage();
+    let (low, high) = base_damage(character);
     let damage = ((low + high) as f32 / 2.0).max(1.0);
     match held(character) {
         Some(kind) => Weapon::of(kind, damage),
@@ -231,7 +240,7 @@ pub fn damage_range(character: &Character) -> (u32, u32) {
     let attack = base_weapon(character).attack;
     let scale = Derived::of(&character.attributes()).damage_for(attack)
         * crate::traits::boons(character).damage_for(attack);
-    let (low, high) = character.inventory.damage();
+    let (low, high) = base_damage(character);
     let low = ((low as f32 * scale).round() as u32).max(1);
     let high = ((high as f32 * scale).round() as u32).max(low);
     (low, high)
@@ -301,6 +310,56 @@ mod tests {
             c.inventory.equip(at).unwrap();
         }
         c
+    }
+
+    #[test]
+    fn ironhand_adds_its_points_to_bare_hands_and_to_nothing_held() {
+        use crate::enchants::{Enchant, Enchantment};
+        let neutral = Attributes([NEUTRAL; 6]);
+        let gloves = |id| Item {
+            id: ItemId(id),
+            name: "Test gloves".to_string(),
+            rarity: Rarity::Rare,
+            kind: ItemKind::Armour {
+                slot: Slot::Hands,
+                armour: 1,
+            },
+            bonuses: Attributes::ZERO,
+            item_level: 1,
+            enchants: vec![Enchantment {
+                kind: Enchant::Ironhand,
+                power: 4,
+            }],
+        };
+        let mut bare = wielding(neutral, None, (0, 0));
+        assert_eq!(base_weapon(&bare).damage, 1.5);
+        assert_eq!(damage_range(&bare), (1, 2));
+        let at = bare.inventory.add(gloves(7)).unwrap();
+        // In the pack they do nothing.
+        assert_eq!(base_weapon(&bare).damage, 1.5);
+        bare.inventory.equip(at).unwrap();
+        // Four more at both ends, and they handle as bare hands still.
+        assert_eq!(
+            base_weapon(&bare),
+            Weapon {
+                damage: 5.5,
+                ..FISTS
+            }
+        );
+        assert_eq!(damage_range(&bare), (5, 6));
+        // Strength scales the lot, the points included.
+        let mut strong = wielding(only(Attribute::Strength, 20), None, (0, 0));
+        let at = strong.inventory.add(gloves(7)).unwrap();
+        strong.inventory.equip(at).unwrap();
+        assert!((weapon(&strong).damage - 5.5 * 1.2).abs() < 1e-4);
+        assert_eq!(damage_range(&strong), (6, 7));
+
+        // A sword in the hand is a sword, gloves or no.
+        let mut armed = wielding(neutral, Some(WeaponKind::Sword), (6, 10));
+        let at = armed.inventory.add(gloves(7)).unwrap();
+        armed.inventory.equip(at).unwrap();
+        assert_eq!(base_weapon(&armed), Weapon::of(WeaponKind::Sword, 8.0));
+        assert_eq!(damage_range(&armed), (6, 10));
     }
 
     #[test]
