@@ -1753,6 +1753,8 @@ const CLOAK_DRAPE: [(f32, f32, f32, f32); 8] = [
     (988.0, 280.0, 28.0, 24.0),
     (1016.0, 280.0, 22.0, 34.0),
 ];
+/// Where the hem's pieces start in [`CLOAK_DRAPE`].
+const CLOAK_HEM: usize = 3;
 const CLOAK_HOOD: [(f32, f32, f32, f32); 2] =
     [(924.0, 66.0, 16.0, 24.0), (956.0, 66.0, 16.0, 24.0)];
 /// Darker folds down the drape, each ending just above the hem it is in.
@@ -1799,6 +1801,9 @@ const QUIVER_STRAP: [(f32, f32, f32, f32); 13] = {
 };
 const QUIVER_BUCKLE: (f32, f32, f32, f32) = (933.0, 134.0, 8.0, 8.0);
 
+/// A cloak's cloth on the doll.
+const CLOAK_CLOTH: Color = Color::rgb8(84, 26, 20);
+
 /// What is worn on the back, and which kind it is.
 fn worn_back(ch: &Character) -> Option<(BackKind, &Item)> {
     let item = ch.inventory.equipped(Slot::Back)?;
@@ -1810,18 +1815,25 @@ fn worn_back(ch: &Character) -> Option<(BackKind, &Item)> {
 
 /// What is worn on the back that shows behind the body: drawn before it, so
 /// only what sticks out past the body shows. A cloak is cloth, darker and
-/// flatter than plate, with no sheen; a quiver is leather and brass, its
+/// flatter than plate, with no sheen: the dark red of its icon, with a band
+/// of its rarity's colour along the hem. A quiver is leather and brass, its
 /// fletching in the rarity colour.
 fn draw_back_behind(ui: &mut Ui, l: &Layout, kind: BackKind, item: &Item) {
     match kind {
         BackKind::Cloak => {
-            let cloth = mix(gear_tint(item), OUTLINE, 0.3);
+            let cloth = CLOAK_CLOTH;
             silhouette(ui, l, &CLOAK_DRAPE, cloth, OUTLINE);
             silhouette(ui, l, &CLOAK_HOOD, mix(cloth, SHEEN, 0.06), OUTLINE);
             let fold = mix(cloth, OUTLINE, 0.45);
             for &(x, y, w, h) in &CLOAK_FOLDS {
                 let r = l.d(x, y, w, h);
                 ui.rect(r.x, r.y, r.w, r.h, fold);
+            }
+            // The hem's band, following its ragged edge.
+            let band = mix(rarity_color(item.rarity), OUTLINE, 0.3);
+            for &(x, y, w, h) in &CLOAK_DRAPE[CLOAK_HEM..] {
+                let r = l.d(x, y + h - 5.0, w, 3.0);
+                ui.rect(r.x, r.y, r.w, r.h, band);
             }
         }
         BackKind::Quiver => {
