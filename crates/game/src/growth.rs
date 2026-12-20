@@ -4,8 +4,15 @@
 //! The levels themselves, and the attribute points they bring, are the
 //! character's: [`crate::items::Character::gain_xp`] and
 //! [`crate::items::Character::spend_point`].
+//!
+//! Worn Scholar makes all of it worth more ([`learned`]), counted out in
+//! whole points by [`grow`], which coin found shares.
 
-use crate::combat::EnemyKind;
+use crate::{
+    combat::EnemyKind,
+    enchants::{Enchant, Worn},
+    rng::Rng,
+};
 
 /// Something the player did that earns experience.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,6 +67,35 @@ impl Deed {
     pub fn xp(self, depth: u32) -> u64 {
         let deeper = 1.0 + DEPTH_XP * depth.saturating_sub(1) as f32;
         ((self.base_xp() as f32 * deeper).round() as u64).max(1)
+    }
+}
+
+/// What experience earned is worth, as a multiple, with `worn` on:
+/// Scholar's share more of all of it, whatever earned it.
+pub fn learned(worn: &Worn) -> f64 {
+    1.0 + f64::from(worn.share(Enchant::Scholar))
+}
+
+/// `amount` made `by` times as much (1 or more), in whole units: the whole
+/// part always, and one more with the chance of what is left over, drawn
+/// from `rng`. Rounding would turn a tenth more on a find of three coins
+/// into nothing at all; this way it is worth a tenth more over many finds,
+/// as the enchant says, and the same stream still grows the same. Nothing
+/// is drawn when nothing is left over, so without an enchant worn the
+/// stream is left as it was.
+pub fn grow(amount: u64, by: f64, rng: &mut Rng) -> u64 {
+    if amount == 0 || !by.is_finite() || by <= 1.0 {
+        return amount;
+    }
+    let grown = amount as f64 * by;
+    let whole = grown.floor();
+    let over = grown - whole;
+    // A float-to-integer cast saturates, so nothing can overflow it.
+    let whole = (whole as u64).max(amount);
+    if over > 0.0 && rng.chance(over as f32) {
+        whole.saturating_add(1)
+    } else {
+        whole
     }
 }
 
@@ -169,6 +205,63 @@ mod tests {
             let deeper = 1.0 + DEPTH_XP * (u32::MAX - 1) as f32;
             (BOSS_XP as f32 * deeper).round() as u64
         });
+    }
+
+    #[test]
+    fn growing_pays_the_share_in_whole_points_on_average() {
+        // Nothing grown is nothing, and without a share nothing is drawn.
+        let mut rng = Rng::new(4);
+        let before = rng.clone();
+        assert_eq!(grow(0, 1.5, &mut rng), 0);
+        assert_eq!(grow(12, 1.0, &mut rng), 12);
+        assert_eq!(grow(12, 0.5, &mut rng), 12, "never less");
+        assert_eq!(grow(12, f64::NAN, &mut rng), 12);
+        assert_eq!(rng, before);
+        // A whole share pays exactly, and draws nothing either.
+        assert_eq!(grow(12, 1.5, &mut rng), 18);
+        assert_eq!(rng, before);
+        // A tenth more on three: three or four, a tenth more over many.
+        let n = 20_000;
+        let mut total = 0;
+        for key in 0..n {
+            let got = grow(3, 1.1, &mut Rng::new(key));
+            assert!((3..=4).contains(&got), "{got}");
+            total += got;
+        }
+        let mean = total as f64 / n as f64;
+        assert!((mean - 3.3).abs() < 0.02, "{mean}");
+        // The same stream grows the same.
+        assert_eq!(
+            grow(7, 1.25, &mut Rng::new(9)),
+            grow(7, 1.25, &mut Rng::new(9))
+        );
+        assert_eq!(grow(u64::MAX, 2.0, &mut Rng::new(1)), u64::MAX);
+    }
+
+    #[test]
+    fn scholar_makes_experience_worth_its_share_more() {
+        use crate::{
+            enchants::Enchantment,
+            items::{Attributes, Item, ItemId, ItemKind, Rarity},
+        };
+        let ring = |id, power| Item {
+            id: ItemId(id),
+            name: "Ring".to_string(),
+            rarity: Rarity::Rare,
+            kind: ItemKind::Ring,
+            bonuses: Attributes::ZERO,
+            item_level: 1,
+            enchants: vec![Enchantment {
+                kind: Enchant::Scholar,
+                power,
+            }],
+        };
+        assert_eq!(learned(&Worn::NONE), 1.0);
+        assert!((learned(&Worn::of(&[ring(1, 15)])) - 1.15).abs() < 1e-6);
+        // Two worn rings add up, to Scholar's cap.
+        let three = [ring(1, 15), ring(2, 15), ring(3, 15)];
+        let cap = 1.0 + f64::from(Enchant::Scholar.cap()) / 100.0;
+        assert!((learned(&Worn::of(&three)) - cap).abs() < 1e-6);
     }
 
     #[test]

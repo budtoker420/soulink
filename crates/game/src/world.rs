@@ -1192,10 +1192,23 @@ impl World {
     /// [`crate::purse::door_key`] of a secret door), so each pays the same
     /// whatever the order they are done in. Returns the experience gained.
     pub fn award(&mut self, deed: Deed, key: u64) -> u64 {
-        let xp = deed.xp(self.run.depth);
-        self.gain_xp(xp);
+        self.award_plundered(deed, key, false)
+    }
+
+    /// [`World::award`], for a kill Plunder may have marked (`plundered`,
+    /// see [`plundered`]). What is worn makes the coin and the experience
+    /// worth more (Gilded and Plunder, Scholar); what is left over of a
+    /// whole coin or point is drawn from the deed's own coin stream, after
+    /// its coin is rolled, so the roll itself is as it was.
+    fn award_plundered(&mut self, deed: Deed, key: u64, plundered: bool) -> u64 {
+        let worn = crate::enchants::worn(&self.character.inventory);
         let mut rng = crate::purse::rng_for(self.run.seed, self.run.depth, key);
         let coins = crate::purse::coins(deed, self.run.depth, &mut rng);
+        let by = crate::purse::found(&worn, plundered);
+        let coins = crate::growth::grow(coins, by, &mut rng);
+        let xp = deed.xp(self.run.depth);
+        let xp = crate::growth::grow(xp, crate::growth::learned(&worn), &mut rng);
+        self.gain_xp(xp);
         self.earn(coins);
         xp
     }
@@ -1214,23 +1227,29 @@ impl World {
         }
     }
 
-    /// Gives the player the experience of every enemy slain this tick.
-    fn award_kills(&mut self) {
-        let slain: Vec<(Deed, u64)> = self
+    /// Gives the player the experience and the coin of every enemy slain
+    /// this tick, with Plunder's on the kills it marked.
+    pub(crate) fn award_kills(&mut self) {
+        let slain: Vec<(Deed, u64, bool)> = self
             .events
             .iter()
-            .filter_map(|e| match *e {
+            .enumerate()
+            .filter_map(|(i, e)| match *e {
                 Event::EnemyDied {
                     kind,
                     elite,
                     loot_seed,
                     ..
-                } => Some((Deed::Slew { kind, elite }, loot_seed)),
+                } => Some((
+                    Deed::Slew { kind, elite },
+                    loot_seed,
+                    plundered(&self.events, i),
+                )),
                 _ => None,
             })
             .collect();
-        for (deed, key) in slain {
-            self.award(deed, key);
+        for (deed, key, plundered) in slain {
+            self.award_plundered(deed, key, plundered);
         }
     }
 
@@ -1482,6 +1501,25 @@ pub fn slain_by_magic(events: &[Event], index: usize) -> bool {
             _ => None,
         })
         .unwrap_or(false)
+}
+
+/// Whether the kill reported at `index` of `events` was marked by Plunder:
+/// made by the chain's finisher or a heavy with Plunder worn. Combat says so
+/// with an [`Event::Proc`] after the kill's [`Event::EnemyDied`] and before
+/// any other.
+pub fn plundered(events: &[Event], index: usize) -> bool {
+    events
+        .iter()
+        .skip(index + 1)
+        .take_while(|e| !matches!(e, Event::EnemyDied { .. }))
+        .any(|e| {
+            matches!(
+                e,
+                Event::Proc {
+                    enchant: crate::enchants::Enchant::Plunder
+                }
+            )
+        })
 }
 
 /// How far in front of the player an item thrown out of the pack lands.

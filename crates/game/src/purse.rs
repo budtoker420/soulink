@@ -10,8 +10,17 @@
 //! hoard, a chest mostly a handful, a secret room sometimes a little more.
 //! Everything is worth more further down, as experience is. Smashed barrels,
 //! crates and urns hold no coin. See [`pay`] for the table.
+//!
+//! Worn enchants make coin found worth more ([`found`]): Gilded all of it,
+//! Plunder a kill made by the chain's finisher or a heavy. Coin the
+//! merchant pays is not found, and nothing makes it more.
 
-use crate::{combat::EnemyKind, growth::Deed, rng::Rng};
+use crate::{
+    combat::EnemyKind,
+    enchants::{Enchant, Worn},
+    growth::Deed,
+    rng::Rng,
+};
 
 /// The share of the currency held at death that passes to the next run.
 pub const CARRY_OVER: f32 = 0.05;
@@ -83,6 +92,21 @@ pub fn coins(deed: Deed, depth: u32, rng: &mut Rng) -> u64 {
     let deeper = 1.0 + f64::from(DEPTH_COIN) * f64::from(depth.max(1) - 1);
     // A float-to-integer cast saturates, so no depth can overflow it.
     ((base as f64 * deeper).round() as u64).max(1)
+}
+
+/// What coin found is worth, as a multiple, with `worn` on: Gilded's share
+/// more of all of it, and for a kill Plunder marked (`plundered`),
+/// Plunder's share more on top. The two multiply, so each is worth its
+/// share of what the other already made. [`crate::growth::grow`] counts it
+/// out.
+pub fn found(worn: &Worn, plundered: bool) -> f64 {
+    let gilded = 1.0 + f64::from(worn.share(Enchant::Gilded));
+    let plunder = if plundered {
+        1.0 + f64::from(worn.share(Enchant::Plunder))
+    } else {
+        1.0
+    };
+    gilded * plunder
 }
 
 /// Salts a deed's coin stream so it never lines up with its loot's.
@@ -297,6 +321,37 @@ mod tests {
     }
 
     #[test]
+    fn gilded_and_plunder_multiply() {
+        use crate::{
+            enchants::Enchantment,
+            items::{Attributes, Item, ItemId, ItemKind, Rarity},
+        };
+        let ring = |id, enchants: &[(Enchant, u32)]| Item {
+            id: ItemId(id),
+            name: "Ring".to_string(),
+            rarity: Rarity::Epic,
+            kind: ItemKind::Ring,
+            bonuses: Attributes::ZERO,
+            item_level: 1,
+            enchants: enchants
+                .iter()
+                .map(|&(kind, power)| Enchantment { kind, power })
+                .collect(),
+        };
+        assert_eq!(found(&Worn::NONE, false), 1.0);
+        assert_eq!(found(&Worn::NONE, true), 1.0, "Plunder not worn");
+        let worn = Worn::of(&[ring(1, &[(Enchant::Gilded, 20), (Enchant::Plunder, 50)])]);
+        assert!((found(&worn, false) - 1.2).abs() < 1e-6);
+        assert!((found(&worn, true) - 1.8).abs() < 1e-6);
+        // Each held to its cap: at most 2.625 times as much.
+        let all = [
+            ring(1, &[(Enchant::Gilded, 50), (Enchant::Plunder, 75)]),
+            ring(2, &[(Enchant::Gilded, 50), (Enchant::Plunder, 75)]),
+        ];
+        assert!((found(&Worn::of(&all), true) - 2.625).abs() < 1e-6);
+    }
+
+    #[test]
     fn a_twentieth_passes_on() {
         assert_eq!(carry_over(0), 0);
         assert_eq!(carry_over(19), 0);
@@ -320,5 +375,183 @@ mod tests {
         feed.note(i64::MAX);
         feed.note(i64::MAX);
         assert_eq!(feed.change, i64::MAX);
+    }
+}
+
+/// How the world pays coin found with Gilded, Plunder and Scholar worn.
+#[cfg(test)]
+mod in_the_world {
+    use super::*;
+    use crate::{
+        combat::Event,
+        enchants::Enchantment,
+        items::{Attributes, Item, ItemId, ItemKind, Rarity},
+        run::Run,
+        world::{World, plundered},
+    };
+    use engine::glam::Vec2;
+
+    /// A ring carrying `enchants`, put on.
+    fn wear(world: &mut World, id: u32, enchants: &[(Enchant, u32)]) {
+        let ring = Item {
+            id: ItemId(9000 + id),
+            name: "Ring".to_string(),
+            rarity: Rarity::Epic,
+            kind: ItemKind::Ring,
+            bonuses: Attributes::ZERO,
+            item_level: 1,
+            enchants: enchants
+                .iter()
+                .map(|&(kind, power)| Enchantment { kind, power })
+                .collect(),
+        };
+        let at = world.character.inventory.add(ring).unwrap();
+        world.character.inventory.equip(at).unwrap();
+    }
+
+    fn calm(seed: u64) -> World {
+        let mut world = World::new(Run::new(seed));
+        world.combat.enemies.clear();
+        world
+    }
+
+    fn died(loot_seed: u64) -> Event {
+        Event::EnemyDied {
+            kind: EnemyKind::Lord,
+            elite: false,
+            pos: Vec2::ZERO,
+            loot_seed,
+        }
+    }
+
+    const PLUNDER: Event = Event::Proc {
+        enchant: Enchant::Plunder,
+    };
+
+    #[test]
+    fn plunder_marks_only_the_kill_it_follows() {
+        let events = [
+            died(1),
+            Event::Proc {
+                enchant: Enchant::Reaver,
+            },
+            PLUNDER,
+            died(2),
+            died(3),
+            PLUNDER,
+        ];
+        let marked: Vec<bool> = (0..events.len()).map(|i| plundered(&events, i)).collect();
+        assert_eq!(&marked[..1], &[true]);
+        assert!(!marked[3], "a later kill's mark is not this one's");
+        assert!(marked[4]);
+        assert!(!plundered(&events, events.len()));
+        assert!(!plundered(&[died(1)], 0));
+    }
+
+    #[test]
+    fn gilded_and_plunder_grow_the_coin_of_a_kill_and_scholar_its_experience() {
+        // A boss always pays, 150 to 200 coin, and 450 experience.
+        let paid = |enchants: &[(Enchant, u32)], events: Vec<Event>| {
+            let mut world = calm(5);
+            if !enchants.is_empty() {
+                wear(&mut world, 1, enchants);
+            }
+            let before = world.character.currency;
+            world.events = events;
+            world.award_kills();
+            (world.character.currency - before, world.xp_feed.gained)
+        };
+        // Marked, with no Plunder worn: as it was.
+        let (plain, xp) = paid(&[], vec![died(77), PLUNDER]);
+        assert!((150..=200).contains(&plain), "{plain}");
+        assert_eq!(xp, 450);
+        let marked = vec![died(77), PLUNDER];
+        // Plunder pays only on the kill it marked.
+        let (unmarked, _) = paid(&[(Enchant::Plunder, 50)], vec![died(77)]);
+        assert_eq!(unmarked, plain);
+        let (plunder, _) = paid(&[(Enchant::Plunder, 50)], marked.clone());
+        let near = |got: u64, by: f64| {
+            let want = plain as f64 * by;
+            (got as f64 - want).abs() < 1.0
+        };
+        assert!(near(plunder, 1.5), "{plunder} from {plain}");
+        // Gilded pays on any of it, and the two multiply.
+        let (gilded, _) = paid(&[(Enchant::Gilded, 20)], vec![died(77)]);
+        assert!(near(gilded, 1.2), "{gilded} from {plain}");
+        let both = [(Enchant::Gilded, 20), (Enchant::Plunder, 50)];
+        let (both, _) = paid(&both, marked);
+        assert!(near(both, 1.8), "{both} from {plain}");
+        // Scholar: a tenth more experience, the coin as it was.
+        let (coin, xp) = paid(&[(Enchant::Scholar, 10)], vec![died(77)]);
+        assert_eq!(coin, plain);
+        assert!((495..=496).contains(&xp), "{xp}");
+    }
+
+    #[test]
+    fn gilded_grows_what_chests_and_secret_rooms_pay_but_not_a_sale() {
+        let mut checked = 0;
+        for seed in 1..=40u64 {
+            let mut plain = calm(seed);
+            if plain.combat.chests.is_empty() {
+                continue;
+            }
+            let start = plain.character.currency;
+            plain.open_chest(0);
+            let base = plain.character.currency - start;
+            if base == 0 {
+                continue;
+            }
+            checked += 1;
+            let mut rich = calm(seed);
+            wear(&mut rich, 1, &[(Enchant::Gilded, 25)]);
+            wear(
+                &mut rich,
+                2,
+                &[(Enchant::Gilded, 25), (Enchant::Scholar, 20)],
+            );
+            rich.open_chest(0);
+            let grown = base as f64 * 1.5;
+            let got = (rich.character.currency - start) as f64;
+            assert!(
+                got >= grown.floor() && got <= grown.ceil(),
+                "seed {seed}: {got} from {base}"
+            );
+            // Experience: 5 for a chest, a fifth more, in whole points.
+            assert_eq!(rich.character.xp, 6, "seed {seed}");
+            // A secret room's door, found, is coin found too.
+            let door = crate::purse::door_key((3, 4));
+            let mut a = calm(seed);
+            let mut b = calm(seed);
+            wear(&mut b, 1, &[(Enchant::Gilded, 50)]);
+            a.award(crate::growth::Deed::FoundSecretRoom, door);
+            b.award(crate::growth::Deed::FoundSecretRoom, door);
+            let (a, b) = (a.character.currency - start, b.character.currency - start);
+            assert!(b as f64 >= (a as f64 * 1.5).floor(), "{a} {b}");
+            assert!(b as f64 <= (a as f64 * 1.5).ceil(), "{a} {b}");
+            if checked >= 6 {
+                break;
+            }
+        }
+        assert!(checked >= 6, "only {checked} chests paid");
+        // What the merchant pays for a sale is not found coin: its price,
+        // whatever is worn.
+        let mut world = calm(3);
+        wear(&mut world, 1, &[(Enchant::Gilded, 50)]);
+        let spare = Item {
+            id: ItemId(9100),
+            name: "Spare Ring".to_string(),
+            rarity: Rarity::Rare,
+            kind: ItemKind::Ring,
+            bonuses: Attributes::ZERO,
+            item_level: 1,
+            enchants: Vec::new(),
+        };
+        let price = crate::shop::sell_price(&spare);
+        let at = world.character.inventory.add(spare).unwrap();
+        let before = world.character.currency;
+        let mut stock = crate::shop::Stock::default();
+        let paid = crate::shop::sell(&mut world.character, &mut stock, at).unwrap();
+        assert_eq!(paid, price);
+        assert_eq!(world.character.currency, before + price);
     }
 }

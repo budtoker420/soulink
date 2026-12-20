@@ -10,6 +10,7 @@ use engine::{InputState, KeyCode, glam::Vec2};
 
 use crate::{
     combat::Fighter,
+    enchants::Enchant,
     items::{BELT_SIZE, Character, Consumable, ItemKind, Place},
 };
 
@@ -157,7 +158,8 @@ pub fn drink_from(
     let ItemKind::Consumable(what) = item.kind else {
         return Drink::Refused("That is not something to drink");
     };
-    match drink(what, &item.name, fighter, effects) {
+    let mending = crate::enchants::worn(&character.inventory).share(Enchant::Mending);
+    match drink(what, &item.name, mending, fighter, effects) {
         Ok(text) => {
             // It was there a moment ago, so this cannot fail.
             let _ = character.inventory.take(place);
@@ -168,28 +170,31 @@ pub fn drink_from(
 }
 
 /// What drinking `what` (called `name`) does: health and mana potions
-/// restore their amount at once, never past the maximum, and are refused at
-/// full or when dead; a sight elixir starts (or restarts) its time. Returns
-/// what to tell the player, or why it was refused, in which case nothing
-/// changed.
+/// restore their amount at once, and `mending` (worn Mending's share) more
+/// of it, never past the maximum, and are refused at full or when dead; a
+/// sight elixir starts (or restarts) its time, which Mending does not
+/// touch. Returns what to tell the player, or why it was refused, in which
+/// case nothing changed.
 pub fn drink(
     what: Consumable,
     name: &str,
+    mending: f32,
     fighter: &mut Fighter,
     effects: &mut Effects,
 ) -> Result<String, &'static str> {
     if fighter.is_dead() {
         return Err("You are dead");
     }
+    let mended = |amount: u32| mended(amount, mending);
     match what {
         Consumable::HealthPotion(amount) => {
-            let gain = restore(&mut fighter.health, fighter.max_health, amount)
+            let gain = restore(&mut fighter.health, fighter.max_health, mended(amount))
                 .ok_or("You are not hurt")?;
             Ok(format!("{name}  +{gain} health"))
         }
         Consumable::ManaPotion(amount) => {
-            let gain =
-                restore(&mut fighter.mana, fighter.max_mana, amount).ok_or("Your mana is full")?;
+            let gain = restore(&mut fighter.mana, fighter.max_mana, mended(amount))
+                .ok_or("Your mana is full")?;
             Ok(format!("{name}  +{gain} mana"))
         }
         Consumable::SightElixir => {
@@ -200,6 +205,17 @@ pub fn drink(
             ))
         }
     }
+}
+
+/// What a potion of `amount` restores with `mending` (a share: 0.25 is a
+/// quarter more) worn, to the nearest whole point. A potion is drunk seldom
+/// and its amount is large, so rounding costs the enchant next to nothing.
+pub fn mended(amount: u32, mending: f32) -> u32 {
+    if !(mending.is_finite() && mending > 0.0) {
+        return amount;
+    }
+    // A float-to-integer cast saturates.
+    ((amount as f64 * (1.0 + f64::from(mending))).round() as u32).max(amount)
 }
 
 /// Adds `amount` to `value`, never past `max`. Returns the rise in the
@@ -320,6 +336,56 @@ mod tests {
         assert_eq!(f.mana, f.max_mana);
         assert_eq!(f.health, 30.0, "health untouched");
         assert_eq!(belt_names(&ch), vec![None; BELT_SIZE]);
+    }
+
+    #[test]
+    fn mending_worn_makes_potions_restore_more() {
+        use crate::enchants::Enchantment;
+        let charm = |id, kind, power| Item {
+            id: ItemId(id),
+            name: "Charm".to_string(),
+            rarity: Rarity::Epic,
+            kind,
+            bonuses: Attributes::ZERO,
+            item_level: 1,
+            enchants: vec![Enchantment {
+                kind: Enchant::Mending,
+                power,
+            }],
+        };
+        let mut ch = with_belt(&[
+            potion(1, "Health Potion", Consumable::HealthPotion(40)),
+            potion(2, "Mana Potion", Consumable::ManaPotion(20)),
+            potion(3, "Health Potion", Consumable::HealthPotion(40)),
+        ]);
+        // In the pack it does nothing.
+        let at = ch.inventory.add(charm(10, ItemKind::Amulet, 25)).unwrap();
+        let mut f = hurt_fighter();
+        let mut fx = Effects::default();
+        let got = drink_from(Place::Belt(0), &mut ch, &mut f, &mut fx);
+        assert_eq!(got.message(), Some("Health Potion  +40 health"));
+        // Worn, a quarter more: 50 for 40, 25 for 20.
+        ch.inventory.equip(at).unwrap();
+        f.health = 30.0;
+        let got = drink_from(Place::Belt(2), &mut ch, &mut f, &mut fx);
+        assert_eq!(got.message(), Some("Health Potion  +50 health"));
+        assert_eq!(f.health, 80.0);
+        let got = drink_from(Place::Belt(1), &mut ch, &mut f, &mut fx);
+        assert_eq!(got.message(), Some("Mana Potion  +25 mana"));
+        assert_eq!(f.mana, 30.0);
+        // Rounded to a whole point, never less than the potion's own, and
+        // held to Mending's cap however much is worn.
+        assert_eq!(mended(40, 0.0), 40);
+        assert_eq!(mended(40, f32::NAN), 40);
+        assert_eq!(mended(40, 0.15), 46);
+        assert_eq!(mended(u32::MAX, 0.5), u32::MAX);
+        let many = [
+            charm(20, ItemKind::Ring, 30),
+            charm(21, ItemKind::Ring, 30),
+            charm(22, ItemKind::Trinket, 30),
+        ];
+        let capped = crate::enchants::Worn::of(&many).share(Enchant::Mending);
+        assert_eq!(mended(40, capped), 60);
     }
 
     #[test]
