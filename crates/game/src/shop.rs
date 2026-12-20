@@ -156,7 +156,8 @@ impl Stock {
     /// (for the Ranger, whose bow leaves no hand for one, a quiver), a
     /// cloak, three pieces of armour for different slots and a ring, an
     /// amulet or a trinket. Gear is common three times in five, uncommon about one in
-    /// three and rare the rest: never better.
+    /// three and rare the rest: never better, so a piece carries one enchant
+    /// at most.
     pub fn for_visit(seed: u64, layer: u32, class: Class, ids: &mut ItemIds) -> Stock {
         let depth = (layer.max(1) - 1)
             .saturating_mul(crate::run::FLOORS_PER_LAYER)
@@ -478,6 +479,25 @@ mod tests {
         let mut wild = sword(Rarity::Legendary, u32::MAX);
         wild.bonuses = Attributes([i32::MAX; 6]);
         assert!(value(&wild) > value(&sword(Rarity::Legendary, 100)));
+    }
+
+    #[test]
+    fn the_merchant_s_gear_carries_one_enchant_at_most_and_only_when_rare() {
+        let mut ids = ItemIds::new();
+        let mut enchanted = 0;
+        for class in Class::ALL {
+            for layer in 1..=6 {
+                for seed in 0..40 {
+                    for it in Stock::for_visit(seed, layer, class, &mut ids).items {
+                        let want = usize::from(it.rarity == Rarity::Rare);
+                        assert_eq!(it.enchants.len(), want, "{}", it.name);
+                        enchanted += want;
+                    }
+                }
+            }
+        }
+        // About one piece in twelve: something to look for on the stall.
+        assert!(enchanted > 300, "{enchanted}");
     }
 
     #[test]

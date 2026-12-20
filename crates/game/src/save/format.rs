@@ -9,6 +9,7 @@
 //! depth = 3
 //! class = barbarian
 //! worn = 8 12 0 1 0 0 0 0 0 0 weapon axe 4 7 | Plain Axe
+//! pack = 3 15 2 1 0 2 1 0 0 0 armour 3 9 thorns:52 | Barbed Hauberk
 //! place = floor
 //! enemy = 9f3c21aa04e1b7d2 14.5 9.5 1.2 18 0
 //! ```
@@ -28,6 +29,7 @@ use dungeon::Floor;
 use engine::glam::Vec2;
 
 use super::{SaveId, Summary, Where};
+use crate::enchants::{Enchant, Enchantment};
 use crate::items::{
     Attributes, BACKPACK_SIZE, BELT_SIZE, BackKind, Character, Class, Consumable, Inventory, Item,
     ItemId, ItemKind, OffHandKind, Place, Rarity, Slot, WeaponKind,
@@ -185,7 +187,8 @@ fn word(name: &str) -> String {
 }
 
 /// One item as the rest of a line: its id, rarity, level and six bonuses,
-/// what it is, and after a bar its name.
+/// what it is, its enchants as `key:power` words, and after a bar its name.
+/// An item without enchants is written as it was before there were any.
 fn item_text(item: &Item) -> String {
     let kind = match item.kind {
         ItemKind::Weapon {
@@ -209,8 +212,13 @@ fn item_text(item: &Item) -> String {
         .position(|&r| r == item.rarity)
         .unwrap_or(0);
     let b = item.bonuses.0;
+    let enchants: String = item
+        .enchants
+        .iter()
+        .map(|e| format!(" {}:{}", e.kind.key(), e.power))
+        .collect();
     format!(
-        "{} {rarity} {} {} {} {} {} {} {} {kind} | {}",
+        "{} {rarity} {} {} {} {} {} {} {} {kind}{enchants} | {}",
         item.id.0,
         item.item_level,
         b[0],
@@ -407,6 +415,11 @@ impl<'a> Words<'a> {
         u64::from_str_radix(word, 16).map_err(|_| format!("{}: {word:?} is not hex", self.key))
     }
 
+    /// The next word, if there is one.
+    fn next(&mut self) -> Option<&'a str> {
+        self.words.next()
+    }
+
     /// Nothing may be left over.
     fn end(mut self) -> Result<(), String> {
         match self.words.next() {
@@ -501,7 +514,17 @@ fn parse_item(key: &str, text: &str) -> Result<Item, String> {
         "sight" => ItemKind::Consumable(Consumable::SightElixir),
         other => return Err(format!("{key}: no such kind of item as {other:?}")),
     };
-    w.end()?;
+    // Read since enchants came in; a line from before has nothing after
+    // what the item is, so it reads as it always did and the version
+    // stands.
+    let mut enchants: Vec<Enchantment> = Vec::new();
+    while let Some(word) = w.next() {
+        if let Some(e) = parse_enchant(key, word, &kind)? {
+            if enchants.iter().all(|had| had.kind != e.kind) {
+                enchants.push(e);
+            }
+        }
+    }
     Ok(Item {
         id,
         name: name.trim().to_string(),
@@ -509,8 +532,30 @@ fn parse_item(key: &str, text: &str) -> Result<Item, String> {
         kind,
         bonuses: Attributes(bonuses),
         item_level,
-        enchants: Vec::new(),
+        enchants,
     })
+}
+
+/// One enchant on an item of `kind`, from its `key:power` word. A word not
+/// in that shape is an error, as anything else malformed is. A well-made
+/// one this game cannot put on the item (a key it does not know, from a
+/// game whose enchants have changed, or a kind that cannot sit there) is
+/// passed over and `None`, so the item is not lost for it; so is the same
+/// kind twice, keeping the first. A power is held between 1 and the kind's
+/// cap, as the game would make it.
+fn parse_enchant(key: &str, word: &str, kind: &ItemKind) -> Result<Option<Enchantment>, String> {
+    let (name, power) = word
+        .split_once(':')
+        .ok_or_else(|| format!("{key}: {word:?} is one thing too many"))?;
+    let power: u32 = power
+        .parse()
+        .map_err(|_| format!("{key}: {word:?} has no power it can be"))?;
+    Ok(Enchant::from_key(name)
+        .filter(|e| e.fits(kind))
+        .map(|e| Enchantment {
+            kind: e,
+            power: power.clamp(1, e.cap()),
+        }))
 }
 
 /// A cell number and then an item (a `worn`, `pack` or `belt` line).
@@ -1112,6 +1157,284 @@ pub(crate) mod tests {
         });
         assert!(old.contains(" trinket | "));
         assert_eq!(parse_item("worn", &old).unwrap().kind, ItemKind::Trinket);
+    }
+
+    /// A legendary piece of `kind` carrying `enchants`, each with its power.
+    fn enchanted(id: u32, kind: ItemKind, enchants: &[(Enchant, u32)]) -> Item {
+        Item {
+            id: ItemId(id),
+            name: "Leeching Greataxe of Cruelty".to_string(),
+            rarity: Rarity::Legendary,
+            kind,
+            bonuses: Attributes([3, 0, 2, 0, 1, 4]),
+            item_level: 9,
+            enchants: enchants
+                .iter()
+                .map(|&(kind, power)| Enchantment { kind, power })
+                .collect(),
+        }
+    }
+
+    const GREATAXE: ItemKind = ItemKind::Weapon {
+        kind: WeaponKind::Greataxe,
+        min_damage: 30,
+        max_damage: 44,
+    };
+
+    #[test]
+    fn enchants_come_back_worn_carried_lying_and_on_the_stall() {
+        let axe = enchanted(
+            9001,
+            GREATAXE,
+            &[
+                (Enchant::Leeching, 7),
+                (Enchant::Cruel, 22),
+                (Enchant::Runed, 5),
+            ],
+        );
+        assert_eq!(
+            item_text(&axe),
+            "9001 4 9 3 0 2 0 1 4 weapon greataxe 30 44 leeching:7 cruel:22 runed:5 \
+             | Leeching Greataxe of Cruelty"
+        );
+        let ring = enchanted(9002, ItemKind::Ring, &[(Enchant::Gilded, 20)]);
+        let cloak = enchanted(
+            9003,
+            ItemKind::Back {
+                kind: BackKind::Cloak,
+                armour: 4,
+            },
+            &[(Enchant::Muffled, 30), (Enchant::Slipstream, 12)],
+        );
+        // Every enchant that may sit on every kind of piece comes back as
+        // it went, in its order, from a line of its own.
+        for (i, e) in Enchant::ALL.into_iter().enumerate() {
+            for kind in [
+                GREATAXE,
+                ItemKind::Ring,
+                ItemKind::Armour {
+                    slot: Slot::Hands,
+                    armour: 3,
+                },
+                ItemKind::OffHand {
+                    kind: OffHandKind::Shield,
+                    armour: 9,
+                },
+                ItemKind::Back {
+                    kind: BackKind::Quiver,
+                    armour: 0,
+                },
+            ] {
+                if e.fits(&kind) {
+                    let it = enchanted(i as u32 + 1, kind, &[(e, e.range().1)]);
+                    assert_eq!(parse_item("pack", &item_text(&it)), Ok(it));
+                }
+            }
+        }
+
+        let mut save = sample(Class::Barbarian);
+        let inv = &mut save.character.inventory;
+        let _ = inv.take(Place::Equipped(Slot::MainHand));
+        let _ = inv.take(Place::Equipped(Slot::OffHand));
+        assert!(inv.restore(Place::Equipped(Slot::MainHand), axe.clone()));
+        let _ = inv.take(Place::Backpack(BACKPACK_SIZE - 1));
+        assert!(inv.restore(Place::Backpack(BACKPACK_SIZE - 1), ring.clone()));
+        let Spot::Floor(floor) = &mut save.spot else {
+            unreachable!("the sample is on a floor")
+        };
+        floor.ground.push((cloak.clone(), Vec2::new(1.5, 2.5)));
+        let text = save.to_text();
+        let back = Save::parse(&text).unwrap_or_else(|e| panic!("{e}\n{text}"));
+        assert_eq!(back.to_text(), text, "writing it again changes nothing");
+        let inv = &back.character.inventory;
+        assert_eq!(inv.equipped(Slot::MainHand), Some(&axe));
+        assert_eq!(inv.get(Place::Backpack(BACKPACK_SIZE - 1)), Some(&ring));
+        let Spot::Floor(floor) = &back.spot else {
+            panic!("not on a floor")
+        };
+        assert!(floor.ground.iter().any(|(it, _)| *it == cloak));
+        // What the worn ones add up to is what was worn.
+        assert_eq!(
+            crate::enchants::worn(inv),
+            crate::enchants::worn(&save.character.inventory)
+        );
+
+        // And on the merchant's stall, with what the merchant makes.
+        let mut ids = ItemIds::starting_at(900);
+        let stock: Vec<Item> = (0..20)
+            .flat_map(|seed| crate::shop::Stock::for_visit(seed, 3, Class::Ranger, &mut ids).items)
+            .chain([axe, ring, cloak])
+            .collect();
+        assert!(stock.iter().filter(|it| !it.enchants.is_empty()).count() > 3);
+        save.spot = Spot::Town {
+            leads_to: 11,
+            stock: stock.clone(),
+        };
+        let back = Save::parse(&save.to_text()).unwrap();
+        assert_eq!(
+            back.spot,
+            Spot::Town {
+                leads_to: 11,
+                stock
+            }
+        );
+    }
+
+    #[test]
+    fn real_loot_comes_back_enchants_and_names_and_all() {
+        let mut ids = ItemIds::starting_at(1);
+        let mut rng = crate::rng::Rng::new(19);
+        let mut seen = 0;
+        for class in Class::ALL {
+            for depth in [1, 5, 12, 40] {
+                let source = loot::Source::Enemy {
+                    kind: crate::combat::EnemyKind::Lord,
+                    elite: false,
+                };
+                for _ in 0..30 {
+                    for it in loot::roll(source, depth, class, &mut rng, &mut ids) {
+                        seen += it.enchants.len();
+                        assert_eq!(parse_item("ground", &item_text(&it)), Ok(it));
+                    }
+                }
+            }
+        }
+        assert!(seen > 100, "{seen}");
+    }
+
+    #[test]
+    fn a_line_from_before_enchants_reads_as_it_did() {
+        // An item without enchants is written exactly as before they came
+        // in, so a file from then and one from now say the same of it.
+        let plain = Item {
+            enchants: Vec::new(),
+            ..enchanted(77, GREATAXE, &[])
+        };
+        let old = "77 4 9 3 0 2 0 1 4 weapon greataxe 30 44 | Leeching Greataxe of Cruelty";
+        assert_eq!(item_text(&plain), old);
+        let read = parse_item("worn", old).unwrap();
+        assert!(read.enchants.is_empty());
+        assert_eq!(read, plain);
+        // Every kind of line from then: what ends in a word and what ends
+        // in a number.
+        for old in [
+            "5 3 2 0 1 0 0 0 0 ring | Grim Band",
+            "6 0 1 0 0 0 0 0 0 sight | Sight Elixir",
+            "7 2 4 1 0 0 2 0 0 armour 3 11 | Gloom Hauberk",
+            "8 1 2 0 0 0 0 1 0 offhand quiver 0 | Grim Quiver",
+        ] {
+            let it = parse_item("pack", old).unwrap_or_else(|e| panic!("{e}: {old}"));
+            assert!(it.enchants.is_empty(), "{old}");
+        }
+        // And a whole file from then, with none anywhere, still reads, and
+        // the version is as it was.
+        let mut save = sample(Class::Ranger);
+        let inv = &mut save.character.inventory;
+        let places: Vec<Place> = inv.items().map(|(place, _)| place).collect();
+        for place in places {
+            let mut it = inv.take(place).unwrap();
+            it.enchants.clear();
+            assert!(inv.restore(place, it));
+        }
+        let Spot::Floor(floor) = &mut save.spot else {
+            unreachable!("the sample is on a floor")
+        };
+        for (it, _) in &mut floor.ground {
+            it.enchants.clear();
+        }
+        let text = save.to_text();
+        assert!(!text.contains(':'), "{text}");
+        assert!(text.contains("\nversion = 1\n"));
+        assert_eq!(VERSION, 1);
+        let back = Save::parse(&text).unwrap();
+        assert!(
+            back.character
+                .inventory
+                .items()
+                .all(|(_, it)| it.enchants.is_empty())
+        );
+    }
+
+    #[test]
+    fn a_bad_enchant_is_refused_and_a_strange_one_passed_over() {
+        let line =
+            |enchants: &str| format!("12 3 4 1 0 0 0 0 0 weapon axe 6 9{enchants} | Leeching Axe");
+        let axe = |enchants: &[(Enchant, u32)]| Item {
+            id: ItemId(12),
+            name: "Leeching Axe".to_string(),
+            rarity: Rarity::Epic,
+            kind: ItemKind::Weapon {
+                kind: WeaponKind::Axe,
+                min_damage: 6,
+                max_damage: 9,
+            },
+            bonuses: Attributes([1, 0, 0, 0, 0, 0]),
+            item_level: 4,
+            enchants: enchants
+                .iter()
+                .map(|&(kind, power)| Enchantment { kind, power })
+                .collect(),
+        };
+        assert_eq!(
+            parse_item("worn", &line(" leeching:5 cruel:20")),
+            Ok(axe(&[(Enchant::Leeching, 5), (Enchant::Cruel, 20)]))
+        );
+        // What is not an enchant at all is an error, as anything else
+        // malformed is, and says where.
+        for bad in [
+            " leeching",
+            " leeching:",
+            " leeching:x",
+            " leeching:-3",
+            " leeching:2.5",
+            " leeching:5:6",
+            " leeching:99999999999",
+            " 11",
+            " leeching:5 junk",
+        ] {
+            let err = parse_item("worn", &line(bad)).expect_err(bad);
+            assert!(err.starts_with("worn: "), "{err:?}");
+        }
+        // What is well made but cannot be on it is passed over, and the axe
+        // is kept: a key no enchant has, one that cannot sit on an axe, and
+        // the same one twice, of which the first stands.
+        for (strange, kept) in [
+            (" nosuch:5", &[][..]),
+            (" :5", &[]),
+            (" LEECHING:5", &[]),
+            (" thorns:50 leeching:5", &[(Enchant::Leeching, 5)]),
+            (" leeching:5 leeching:8", &[(Enchant::Leeching, 5)]),
+            (" mending:20 cruel:20", &[(Enchant::Cruel, 20)]),
+        ] {
+            assert_eq!(
+                parse_item("worn", &line(strange)),
+                Ok(axe(kept)),
+                "{strange}"
+            );
+        }
+        // A power is held to what the game could make: at least 1 and no
+        // more than the kind's cap.
+        assert_eq!(
+            parse_item("worn", &line(" leeching:0 cruel:4000000000")),
+            Ok(axe(&[
+                (Enchant::Leeching, 1),
+                (Enchant::Cruel, Enchant::Cruel.cap())
+            ]))
+        );
+        // An enchant word after the bar is part of the name, not an enchant.
+        let named = parse_item("worn", "12 3 4 1 0 0 0 0 0 weapon axe 6 9 | Axe cruel:20").unwrap();
+        assert!(named.enchants.is_empty());
+        assert_eq!(named.name, "Axe cruel:20");
+        // A whole file with a bad one is refused, saying where.
+        let good = sample(Class::Barbarian).to_text();
+        let at = good.find("\nworn = ").unwrap() + 1;
+        let end = at + good[at..].find(" |").unwrap();
+        let bad = format!("{} leeching:x{}", &good[..end], &good[end..]);
+        let err = Save::parse(&bad).expect_err(&bad);
+        assert!(err.contains("worn"), "{err}");
+        // A strange one in a whole file loses nothing else.
+        let strange = format!("{} nosuch:9{}", &good[..end], &good[end..]);
+        assert_eq!(Save::parse(&strange), Save::parse(&good));
     }
 
     #[test]

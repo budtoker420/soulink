@@ -45,9 +45,17 @@
 //!   only healing, sized to restore about a quarter to a third of a starting
 //!   character's health on the first floor; mana potions turn up mostly for
 //!   the Mage; sight elixirs are uncommon.
+//! - **Enchants.** A rare piece carries one, an epic two, a legendary three
+//!   ([`enchants::count`]), all different and all of kinds its own kind may
+//!   carry ([`enchants::pool`]). Each leans towards what suits the class as
+//!   weapons do: most of the time it is one the class gets something from,
+//!   otherwise any. An enchanted piece is named for what it does in place
+//!   of a dark word: "Leeching Greataxe", "Barbed Hauberk of the Reaver". The
+//!   kit a run starts with, potions and trophies carry none.
 
 use crate::{
     combat::{self, EnemyKind},
+    enchants::{self, Enchant, Enchantment},
     items::{
         Attribute, Attributes, BackKind, Character, Class, Consumable, Item, ItemIds, ItemKind,
         OffHandKind, Place, Rarity, Slot, WeaponKind,
@@ -465,7 +473,6 @@ const SUFFIXES: [&str; 7] = [
 ];
 
 /// The longest name the smith gives, in characters.
-#[cfg(test)]
 pub const NAME_MAX: usize = 37;
 
 fn weapon_names(kind: WeaponKind) -> &'static [&'static str] {
@@ -750,6 +757,15 @@ impl<'a> Smith<'a> {
             );
             self.bonuses(rarity, only_bonuses)
         };
+        // Drawn after everything else, and the name above drawn even when
+        // the enchants replace it, so a common or uncommon piece comes out
+        // of a stream exactly as it did before there were enchants.
+        let enchants = if plain {
+            Vec::new()
+        } else {
+            self.enchants(&kind, rarity)
+        };
+        let name = enchanted_name(base, &enchants).unwrap_or(name);
         Item {
             id,
             name,
@@ -757,8 +773,40 @@ impl<'a> Smith<'a> {
             kind,
             bonuses,
             item_level: self.depth,
-            enchants: Vec::new(),
+            enchants,
         }
+    }
+
+    /// As many enchants as `rarity` carries, each of a different kind that
+    /// `kind` may carry. Each is one that suits the class [`CLASS_LEAN`] of
+    /// the time when any is left that does, otherwise any that is left, so
+    /// a kind the class gets nothing from turns up seldom but does turn up.
+    /// Its power is rolled for the rarity and the depth.
+    fn enchants(&mut self, kind: &ItemKind, rarity: Rarity) -> Vec<Enchantment> {
+        let mut left = enchants::pool(kind);
+        let mut out = Vec::new();
+        for _ in 0..enchants::count(rarity) {
+            if left.is_empty() {
+                break;
+            }
+            let suited: Vec<Enchant> = left
+                .iter()
+                .copied()
+                .filter(|e| e.suits(self.class))
+                .collect();
+            let chosen = if !suited.is_empty() && self.rng.chance(CLASS_LEAN) {
+                *self.rng.pick(&suited)
+            } else {
+                *self.rng.pick(&left)
+            };
+            left.retain(|&e| e != chosen);
+            let power = chosen.power(rarity, self.depth, self.rng.unit());
+            out.push(Enchantment {
+                kind: chosen,
+                power,
+            });
+        }
+        out
     }
 
     /// Rarity sets how many attributes get a bonus and how big, depth makes
@@ -825,6 +873,23 @@ impl<'a> Smith<'a> {
             enchants: Vec::new(),
         }
     }
+}
+
+/// The name of a piece called `base` that carries `enchants`, saying at a
+/// glance what it does: the first enchant's word before it, and with more
+/// than one the second's after it ("Barbed Hauberk of the Reaver"), unless that
+/// would pass [`NAME_MAX`]. `None` for a piece without enchants, which keeps
+/// the name it was given.
+fn enchanted_name(base: &str, enchants: &[Enchantment]) -> Option<String> {
+    let first = enchants.first()?;
+    let short = format!("{} {base}", first.kind.prefix());
+    Some(match enchants.get(1) {
+        Some(second) => {
+            let long = format!("{short} {}", second.kind.suffix());
+            if long.len() <= NAME_MAX { long } else { short }
+        }
+        None => short,
+    })
 }
 
 /// Rarity weights, common first, for a roll with `luck`.
@@ -1038,6 +1103,7 @@ mod tests {
             item.name
         );
         assert!(item.name.bytes().all(|b| (b' '..=b'~').contains(&b)));
+        assert_enchants_sane(item);
         if item.is_consumable() {
             assert_eq!(item.rarity, Rarity::Common);
             assert!(item.bonuses.is_zero());
@@ -1066,6 +1132,38 @@ mod tests {
                 assert!(n > 0)
             }
             _ => {}
+        }
+    }
+
+    /// A piece carries as many enchants as its rarity gives, all different,
+    /// each of a kind it may carry and of a power its rarity and depth can
+    /// roll; a potion or a trophy carries none.
+    fn assert_enchants_sane(item: &Item) {
+        let want = match item.kind {
+            ItemKind::Consumable(_) | ItemKind::Trophy => 0,
+            _ => enchants::count(item.rarity),
+        };
+        assert_eq!(
+            item.enchants.len(),
+            want,
+            "{}: {:?}",
+            item.name,
+            item.enchants
+        );
+        for (i, e) in item.enchants.iter().enumerate() {
+            assert!(e.kind.fits(&item.kind), "{}: {:?}", item.name, e.kind);
+            assert!(
+                item.enchants[i + 1..].iter().all(|o| o.kind != e.kind),
+                "{}: {:?} twice",
+                item.name,
+                e.kind
+            );
+            let depth = item.item_level;
+            let (lo, hi) = (
+                e.kind.power(item.rarity, depth, 0.0),
+                e.kind.power(item.rarity, depth, 1.0),
+            );
+            assert!((lo..=hi).contains(&e.power), "{}: {e:?}", item.name);
         }
     }
 
@@ -1622,6 +1720,215 @@ mod tests {
         }
     }
 
+    // ---- enchants ---------------------------------------------------------------
+
+    /// `n` pieces of gear of `rarity` made for `class` at `depth` from a
+    /// stream of `seed`.
+    fn pieces(class: Class, rarity: Rarity, depth: u32, n: usize, seed: u64) -> Vec<Item> {
+        let mut rng = Rng::new(seed);
+        let mut ids = ItemIds::new();
+        let mut smith = Smith::new(&mut rng, &mut ids, class, depth);
+        (0..n).map(|_| smith.gear(rarity)).collect()
+    }
+
+    #[test]
+    fn every_rarity_carries_its_count_of_different_enchants_that_fit() {
+        for class in Class::ALL {
+            for depth in [1, 4, 17, 60] {
+                for rarity in Rarity::ALL {
+                    let gear = pieces(class, rarity, depth, 1500, depth as u64);
+                    for it in &gear {
+                        assert_enchants_sane(it);
+                        assert_eq!(it.enchants.len(), enchants::count(rarity));
+                    }
+                    // Every kind of piece gets them, the back and the
+                    // jewellery as well as weapons and armour.
+                    if rarity >= Rarity::Rare {
+                        for slot in Slot::ALL {
+                            assert!(
+                                gear.iter()
+                                    .any(|it| it.slots().contains(&slot) && !it.enchants.is_empty()),
+                                "{class:?} {rarity:?} {slot:?}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        // The counts themselves: none below rare, then one more a tier.
+        assert_eq!(Rarity::ALL.map(enchants::count), [0, 0, 1, 2, 3]);
+    }
+
+    #[test]
+    fn a_class_s_enchants_lean_to_what_suits_it() {
+        for class in Class::ALL {
+            // A rare carries one, so each is a single choice from its pool.
+            let gear = pieces(class, Rarity::Rare, 5, 20_000, 61);
+            // Only pools with something the class gets nothing from say
+            // anything about the lean.
+            let (mut suited, mut n, mut blind) = (0usize, 0usize, 0.0f32);
+            for it in &gear {
+                let pool = enchants::pool(&it.kind);
+                let fits = pool.iter().filter(|e| e.suits(class)).count();
+                if fits == pool.len() {
+                    continue;
+                }
+                n += 1;
+                suited += usize::from(it.enchants[0].kind.suits(class));
+                // What a choice that did not lean would give.
+                blind += fits as f32 / pool.len() as f32;
+            }
+            let (share, blind) = (suited as f32 / n as f32, blind / n as f32);
+            // Suited CLASS_LEAN of the time, and the rest from the whole pool.
+            let want = CLASS_LEAN + (1.0 - CLASS_LEAN) * blind;
+            println!("{class:?}: {share:.3} suited, {want:.3} wanted, {blind:.3} blind");
+            assert!(
+                (share - want).abs() < 0.02,
+                "{class:?}: {share} against {want}"
+            );
+            assert!(share > blind + 0.1, "{class:?}: {share} against {blind}");
+            // What the class gets nothing from still turns up now and then.
+            assert!(suited < n, "{class:?}");
+        }
+        // Across all of a class's gear, by far the most of what it finds is
+        // of use to it.
+        for class in Class::ALL {
+            let gear = pieces(class, Rarity::Legendary, 5, 4000, 62);
+            let all: Vec<Enchant> = gear
+                .iter()
+                .flat_map(|it| it.enchants.iter().map(|e| e.kind))
+                .collect();
+            let share = all.iter().filter(|e| e.suits(class)).count() as f32 / all.len() as f32;
+            assert!(share > 0.9, "{class:?}: {share}");
+        }
+    }
+
+    #[test]
+    fn the_same_seed_gives_the_same_enchants() {
+        for class in Class::ALL {
+            for rarity in [Rarity::Rare, Rarity::Epic, Rarity::Legendary] {
+                let a = pieces(class, rarity, 7, 200, 5);
+                let b = pieces(class, rarity, 7, 200, 5);
+                let enchants = |gear: &[Item]| -> Vec<Vec<Enchantment>> {
+                    gear.iter().map(|it| it.enchants.clone()).collect()
+                };
+                assert_eq!(enchants(&a), enchants(&b));
+                assert_eq!(a, b);
+                // Another seed, other enchants.
+                assert_ne!(enchants(&a), enchants(&pieces(class, rarity, 7, 200, 6)));
+            }
+        }
+        // Powers are spread across what the rarity can roll, not stuck.
+        let gear = pieces(Class::Barbarian, Rarity::Epic, 3, 2000, 8);
+        let powers: HashSet<(Enchant, u32)> = gear
+            .iter()
+            .flat_map(|it| it.enchants.iter().map(|e| (e.kind, e.power)))
+            .collect();
+        let leech: HashSet<u32> = powers
+            .iter()
+            .filter(|(k, _)| *k == Enchant::Leeching)
+            .map(|&(_, p)| p)
+            .collect();
+        assert!(leech.len() >= 3, "{leech:?}");
+    }
+
+    #[test]
+    fn deeper_pieces_carry_more_points_of_damage_but_the_same_shares() {
+        let mean = |depth: u32, want: Enchant| {
+            let gear = pieces(Class::Mage, Rarity::Legendary, depth, 3000, 12);
+            let powers: Vec<u32> = gear
+                .iter()
+                .flat_map(|it| it.enchants.iter())
+                .filter(|e| e.kind == want)
+                .map(|e| e.power)
+                .collect();
+            powers.iter().sum::<u32>() as f32 / powers.len() as f32
+        };
+        // Runed grows as enemy health does; a share such as Leeching does
+        // not need to.
+        let (shallow, deep) = (mean(1, Enchant::Runed), mean(11, Enchant::Runed));
+        assert!((deep / shallow - 2.0).abs() < 0.25, "{shallow} {deep}");
+        let (shallow, deep) = (mean(1, Enchant::Leeching), mean(11, Enchant::Leeching));
+        assert!((deep - shallow).abs() < 0.5, "{shallow} {deep}");
+    }
+
+    #[test]
+    fn an_enchanted_piece_is_named_for_what_it_does() {
+        let mut long = 0;
+        for class in Class::ALL {
+            for rarity in Rarity::ALL {
+                for it in pieces(class, rarity, 6, 800, 21) {
+                    assert!(
+                        it.name.len() <= NAME_MAX && it.name.is_ascii(),
+                        "{}",
+                        it.name
+                    );
+                    let Some(first) = it.enchants.first() else {
+                        // No enchant, so named as ever: a word before the
+                        // base, plain for a common and dark for an uncommon.
+                        let (word, _) = it.name.split_once(' ').unwrap();
+                        let words: &[&str] = match rarity {
+                            Rarity::Common => &PLAIN_WORDS,
+                            _ => &DARK_WORDS,
+                        };
+                        assert!(words.contains(&word), "{}", it.name);
+                        assert!(!SUFFIXES.iter().any(|s| it.name.ends_with(s)));
+                        continue;
+                    };
+                    // The first enchant's word leads, and no dark word or
+                    // old ending is left.
+                    let prefix = format!("{} ", first.kind.prefix());
+                    assert!(it.name.starts_with(&prefix), "{}", it.name);
+                    let rest = &it.name[prefix.len()..];
+                    let next = rest.split(' ').next().unwrap();
+                    assert!(!DARK_WORDS.contains(&next), "{}", it.name);
+                    assert!(!SUFFIXES.iter().any(|s| it.name.ends_with(s)));
+                    match it.enchants.get(1) {
+                        None => assert!(!rest.contains(" of "), "{}", it.name),
+                        Some(second) => {
+                            let suffix = format!(" {}", second.kind.suffix());
+                            if it.name.ends_with(&suffix) {
+                                assert!(it.name.len() <= NAME_MAX);
+                            } else {
+                                // Only dropped where it would not fit.
+                                assert!(it.name.len() + suffix.len() > NAME_MAX, "{}", it.name);
+                                long += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // As the brief has them, and the longest kept short.
+        let e = |kind, power| Enchantment { kind, power };
+        assert_eq!(
+            enchanted_name("Greataxe", &[e(Enchant::Leeching, 5)]).as_deref(),
+            Some("Leeching Greataxe")
+        );
+        assert_eq!(
+            enchanted_name(
+                "Hauberk",
+                &[
+                    e(Enchant::Thorns, 50),
+                    e(Enchant::Reaver, 9),
+                    e(Enchant::Vigil, 120)
+                ]
+            )
+            .as_deref(),
+            Some("Barbed Hauberk of the Reaver")
+        );
+        assert_eq!(
+            enchanted_name(
+                "Executioner",
+                &[e(Enchant::GiantSlayer, 10), e(Enchant::Sundering, 25)]
+            )
+            .as_deref(),
+            Some("Giant-slaying Executioner")
+        );
+        assert_eq!(enchanted_name("Helm", &[]), None);
+        println!("{long} names too long for their ending");
+    }
+
     // ---- consumables ------------------------------------------------------------
 
     #[test]
@@ -1909,6 +2216,7 @@ mod tests {
                 for (_, it) in inv.items() {
                     assert_eq!(it.rarity, Rarity::Common);
                     assert!(it.bonuses.is_zero(), "{}", it.name);
+                    assert!(it.enchants.is_empty(), "{}", it.name);
                     assert_eq!(it.item_level, 1);
                     let s = it.summary();
                     assert!(s.len() <= 60 && s.is_ascii(), "{s}");
