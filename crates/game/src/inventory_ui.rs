@@ -26,8 +26,8 @@ use crate::{
     hud::{self, Lettering},
     inventory_icons::{self as icons, Icon, Style},
     items::{
-        Attribute, BACKPACK_SIZE, BELT_SIZE, Character, InvError, Item, OffHandKind, PerkState,
-        Place, Rarity, Slot, WeaponKind,
+        Attribute, BACKPACK_SIZE, BELT_SIZE, BackKind, Character, InvError, Item, ItemKind,
+        OffHandKind, PerkState, Place, Rarity, Slot, WeaponKind,
     },
     sigils::{self, Sigil},
     traits::{self, Trait},
@@ -234,11 +234,12 @@ fn equipment_design(slot: Slot) -> Rect {
         Slot::Legs => cell(DOLL_LI, row(4.0)),
         Slot::Feet => cell(DOLL_LI, row(5.0)),
         Slot::Neck => cell(DOLL_RI, row(0.0)),
-        Slot::Trinket => cell(DOLL_RI, row(1.0)),
+        // By the shoulders it hangs from, level with theirs.
+        Slot::Back => cell(DOLL_RI, row(1.0)),
         Slot::Hands => cell(DOLL_RI, row(2.0)),
         Slot::RingLeft => cell(DOLL_RI, row(3.0)),
         Slot::RingRight => cell(DOLL_RI, row(4.0)),
-        Slot::Back => cell(DOLL_RI, row(5.0)),
+        Slot::Trinket => cell(DOLL_RI, row(5.0)),
         Slot::MainHand => Rect::new(DOLL_LO, row(2.0), CELL, 2.0 * CELL + 10.0),
         Slot::OffHand => Rect::new(DOLL_RO, row(2.0), CELL, 2.0 * CELL + 10.0),
     }
@@ -1722,8 +1723,122 @@ fn gear_parts(slot: Slot) -> &'static [(f32, f32, f32, f32)] {
         Slot::RingLeft => &[(866.0, 250.0, 6.0, 6.0)],
         Slot::RingRight => &[(1024.0, 250.0, 6.0, 6.0)],
         Slot::Trinket => &[(976.0, 222.0, 8.0, 14.0)],
+        // With nothing on it, the back is where a cloak would hang.
+        Slot::Back => back_outline(BackKind::Cloak),
         // Weapons are drawn as icons in the hands.
-        Slot::MainHand | Slot::OffHand | Slot::Back => &[],
+        Slot::MainHand | Slot::OffHand => &[],
+    }
+}
+
+/// What the focus outlines for a piece worn on the back, at the design
+/// size: a cloak's collar and drape, or a quiver and its arrows.
+fn back_outline(kind: BackKind) -> &'static [(f32, f32, f32, f32)] {
+    match kind {
+        BackKind::Cloak => &[(924.0, 66.0, 48.0, 20.0), (858.0, 92.0, 180.0, 216.0)],
+        BackKind::Quiver => &[(897.0, 28.0, 21.0, 62.0)],
+    }
+}
+
+/// A cloak at the design size, all of it behind the body: a mantle across
+/// the shoulders, a drape a little wider than the arms that falls past the
+/// knees to a ragged hem, and a hood edge either side of the neck.
+const CLOAK_DRAPE: [(f32, f32, f32, f32); 8] = [
+    (884.0, 84.0, 128.0, 26.0),
+    (862.0, 100.0, 172.0, 80.0),
+    (858.0, 180.0, 180.0, 100.0),
+    // The hem, ragged: longest at the outer corners.
+    (858.0, 280.0, 22.0, 30.0),
+    (880.0, 280.0, 28.0, 20.0),
+    (908.0, 280.0, 80.0, 22.0),
+    (988.0, 280.0, 28.0, 24.0),
+    (1016.0, 280.0, 22.0, 34.0),
+];
+const CLOAK_HOOD: [(f32, f32, f32, f32); 2] =
+    [(924.0, 66.0, 16.0, 24.0), (956.0, 66.0, 16.0, 24.0)];
+/// Darker folds down the drape, each ending just above the hem it is in.
+/// The body hides most of them; they show beside the arms and legs.
+const CLOAK_FOLDS: [(f32, f32, f32, f32); 4] = [
+    (872.0, 110.0, 2.0, 196.0),
+    (897.0, 112.0, 2.0, 186.0),
+    (997.0, 112.0, 2.0, 188.0),
+    (1023.0, 110.0, 2.0, 200.0),
+];
+
+/// A quiver at the design size, slung over the doll's right shoulder (the
+/// weapon hand's, on the left as it faces out): a leather tube leaning out
+/// behind the shoulder, its brass rim and band, and three arrows standing
+/// out of it.
+const QUIVER_TUBE: [(f32, f32, f32, f32); 3] = [
+    (905.0, 74.0, 12.0, 16.0),
+    (902.0, 62.0, 12.0, 14.0),
+    (899.0, 52.0, 12.0, 12.0),
+];
+const QUIVER_BRASS: [(f32, f32, f32, f32); 2] =
+    [(898.0, 50.0, 14.0, 4.0), (905.0, 80.0, 12.0, 2.0)];
+const QUIVER_SHAFTS: [(f32, f32, f32, f32); 3] = [
+    (898.0, 41.0, 2.0, 10.0),
+    (904.0, 37.0, 2.0, 14.0),
+    (910.0, 42.0, 2.0, 9.0),
+];
+const QUIVER_FLETCHING: [(f32, f32, f32, f32); 3] = [
+    (897.0, 33.0, 4.0, 8.0),
+    (903.0, 28.0, 4.0, 9.0),
+    (909.0, 35.0, 4.0, 7.0),
+];
+/// The quiver's strap, over the chest from that shoulder down to the other
+/// hip: a stair of short steps, with a brass buckle on it.
+const QUIVER_STRAP: [(f32, f32, f32, f32); 13] = {
+    let mut s = [(0.0, 0.0, 6.0, 12.0); 13];
+    let mut i = 0;
+    while i < 13 {
+        s[i].0 = 904.0 + 6.0 * i as f32;
+        s[i].1 = 92.0 + 8.0 * i as f32;
+        i += 1;
+    }
+    s
+};
+const QUIVER_BUCKLE: (f32, f32, f32, f32) = (933.0, 134.0, 8.0, 8.0);
+
+/// What is worn on the back, and which kind it is.
+fn worn_back(ch: &Character) -> Option<(BackKind, &Item)> {
+    let item = ch.inventory.equipped(Slot::Back)?;
+    match item.kind {
+        ItemKind::Back { kind, .. } => Some((kind, item)),
+        _ => None,
+    }
+}
+
+/// What is worn on the back that shows behind the body: drawn before it, so
+/// only what sticks out past the body shows. A cloak is cloth, darker and
+/// flatter than plate, with no sheen; a quiver is leather and brass, its
+/// fletching in the rarity colour.
+fn draw_back_behind(ui: &mut Ui, l: &Layout, kind: BackKind, item: &Item) {
+    match kind {
+        BackKind::Cloak => {
+            let cloth = mix(gear_tint(item), OUTLINE, 0.3);
+            silhouette(ui, l, &CLOAK_DRAPE, cloth, OUTLINE);
+            silhouette(ui, l, &CLOAK_HOOD, mix(cloth, SHEEN, 0.06), OUTLINE);
+            let fold = mix(cloth, OUTLINE, 0.45);
+            for &(x, y, w, h) in &CLOAK_FOLDS {
+                let r = l.d(x, y, w, h);
+                ui.rect(r.x, r.y, r.w, r.h, fold);
+            }
+        }
+        BackKind::Quiver => {
+            silhouette(ui, l, &QUIVER_SHAFTS, FAINT, OUTLINE);
+            silhouette(ui, l, &QUIVER_FLETCHING, rarity_color(item.rarity), OUTLINE);
+            silhouette(ui, l, &QUIVER_TUBE, BRONZE_DK, OUTLINE);
+            silhouette(ui, l, &QUIVER_BRASS, GOLD, OUTLINE);
+        }
+    }
+}
+
+/// What is worn on the back that lies over the body, drawn after the rest of
+/// the gear: a quiver's strap across the chest.
+fn draw_back_over(ui: &mut Ui, l: &Layout, kind: BackKind) {
+    if kind == BackKind::Quiver {
+        silhouette(ui, l, &QUIVER_STRAP, BRONZE_DK, OUTLINE);
+        silhouette(ui, l, &[QUIVER_BUCKLE], GOLD, OUTLINE);
     }
 }
 
@@ -1755,8 +1870,9 @@ fn silhouette(ui: &mut Ui, l: &Layout, parts: &[(f32, f32, f32, f32)], fill: Col
     }
 }
 
-/// The paper doll: a body silhouette, the worn gear on it, the weapon and
-/// off-hand piece in the hands. `focus` is outlined in gold.
+/// The paper doll: a body silhouette, a cloak or quiver behind it, the worn
+/// gear on it, the weapon and off-hand piece in the hands. `focus` is
+/// outlined in gold.
 fn draw_doll(ui: &mut Ui, l: &Layout, ch: &Character, focus: Option<Slot>) {
     let k = l.k();
     plate(ui, l, l.doll);
@@ -1780,12 +1896,20 @@ fn draw_doll(ui: &mut Ui, l: &Layout, ch: &Character, focus: Option<Slot>) {
         BRONZE,
     );
 
+    let back = worn_back(ch);
+    if let Some((kind, item)) = back {
+        draw_back_behind(ui, l, kind, item);
+    }
     silhouette(ui, l, &BODY_PARTS, BODY, OUTLINE);
 
     for slot in Slot::ALL {
         let Some(item) = ch.inventory.equipped(slot) else {
             continue;
         };
+        if slot == Slot::Back {
+            // Behind the body, and its strap over everything else.
+            continue;
+        }
         let parts = gear_parts(slot);
         let jewel = matches!(slot, Slot::RingLeft | Slot::RingRight | Slot::Trinket);
         if jewel {
@@ -1838,6 +1962,9 @@ fn draw_doll(ui: &mut Ui, l: &Layout, ch: &Character, focus: Option<Slot>) {
             _ => {}
         }
     }
+    if let Some((kind, _)) = back {
+        draw_back_over(ui, l, kind);
+    }
     // Eyes glowing in the shadow of the face, over any helm.
     for x in [938.0, 952.0] {
         let e = l.d(x, 50.0, 6.0, 3.0);
@@ -1864,7 +1991,11 @@ fn draw_doll(ui: &mut Ui, l: &Layout, ch: &Character, focus: Option<Slot>) {
     }
 
     if let Some(slot) = focus {
-        for &(x, y, w, h) in gear_parts(slot) {
+        let parts = match back {
+            Some((kind, _)) if slot == Slot::Back => back_outline(kind),
+            _ => gear_parts(slot),
+        };
+        for &(x, y, w, h) in parts {
             let r = l.d(x - 3.0, y - 3.0, w + 6.0, h + 6.0);
             ui.rect_outline(r.x, r.y, r.w, r.h, k, GOLD);
         }
@@ -2412,6 +2543,189 @@ mod tests {
         // Down off the bottom of the doll lands in the pack.
         let feet = Place::Equipped(Slot::Feet);
         assert!(matches!(go(feet, Dir::Down), Place::Backpack(_)));
+    }
+
+    #[test]
+    fn the_back_hangs_beside_the_shoulders_and_the_trinket_drops_to_the_bottom() {
+        let l = Layout::new(DESIGN_W, DESIGN_H);
+        let cell = |s: Slot| l.equipment[s.index()];
+        let (back, shoulders) = (cell(Slot::Back), cell(Slot::Shoulders));
+        // The right inner column, on the shoulders' row.
+        assert_eq!(back.x, cell(Slot::Neck).x);
+        assert_eq!(back.y, shoulders.y);
+        // Top to bottom: neck, back, hands, the rings, the trinket.
+        let column = [
+            Slot::Neck,
+            Slot::Back,
+            Slot::Hands,
+            Slot::RingLeft,
+            Slot::RingRight,
+            Slot::Trinket,
+        ];
+        for pair in column.windows(2) {
+            let (a, b) = (cell(pair[0]), cell(pair[1]));
+            assert_eq!(a.x, b.x, "{pair:?}");
+            assert!(a.bottom() < b.y, "{pair:?}");
+        }
+        // Hands stays level with the tall weapon cells; the trinket with
+        // the feet.
+        assert_eq!(cell(Slot::Hands).y, cell(Slot::OffHand).y);
+        assert_eq!(cell(Slot::Trinket).y, cell(Slot::Feet).y);
+    }
+
+    #[test]
+    fn the_arrows_walk_the_right_inner_column_in_order() {
+        let go = |p, d| navigate(p, d, false);
+        let eq = Place::Equipped;
+        assert_eq!(go(eq(Slot::Neck), Dir::Down), eq(Slot::Back));
+        assert_eq!(go(eq(Slot::Back), Dir::Down), eq(Slot::Hands));
+        assert_eq!(go(eq(Slot::Back), Dir::Up), eq(Slot::Neck));
+        assert_eq!(go(eq(Slot::RingRight), Dir::Down), eq(Slot::Trinket));
+        assert_eq!(go(eq(Slot::Trinket), Dir::Up), eq(Slot::RingRight));
+        // Across the doll, the back and the shoulders face each other.
+        assert_eq!(go(eq(Slot::Shoulders), Dir::Right), eq(Slot::Back));
+        assert_eq!(go(eq(Slot::Back), Dir::Left), eq(Slot::Shoulders));
+        // Down off the bottom of the column lands in the pack.
+        assert!(matches!(
+            go(eq(Slot::Trinket), Dir::Down),
+            Place::Backpack(_)
+        ));
+    }
+
+    /// The test character wearing `kind` on its back.
+    fn wearing_on_the_back(kind: BackKind) -> Character {
+        let mut ch = test_character();
+        let armour = u32::from(kind == BackKind::Cloak);
+        let back = item(20, kind.name(), ItemKind::Back { kind, armour }, [0; 6]);
+        ch.inventory.add(back).expect("room");
+        let at = all_places()
+            .find(|&p| name_at(&ch, p) == Some(kind.name()))
+            .expect("in the pack");
+        assert_eq!(ch.inventory.equip(at), Ok(Slot::Back));
+        ch
+    }
+
+    /// Quads the paper doll alone draws.
+    fn doll_quads(ch: &Character, (w, h): (u32, u32), focus: Option<Slot>) -> usize {
+        let mut ui = Ui::new(w, h);
+        draw_doll(&mut ui, &Layout::new(w, h), ch, focus);
+        ui.quad_count()
+    }
+
+    #[test]
+    fn a_cloak_or_quiver_worn_shows_on_the_doll() {
+        let bare = test_character();
+        assert!(bare.inventory.equipped(Slot::Back).is_none());
+        for kind in BackKind::ALL {
+            let ch = wearing_on_the_back(kind);
+            for size in SIZES {
+                assert!(
+                    doll_quads(&ch, size, None) > doll_quads(&bare, size, None),
+                    "{kind:?} {size:?}"
+                );
+                let mut ui = Ui::new(size.0, size.1);
+                InventoryScreen::new().draw(&mut ui, &ch);
+                assert!(ui.quad_count() > 500, "{kind:?} {size:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_focus_outlines_the_back_worn_or_not() {
+        let bare = test_character();
+        let cases = [
+            bare.clone(),
+            wearing_on_the_back(BackKind::Cloak),
+            wearing_on_the_back(BackKind::Quiver),
+        ];
+        for ch in &cases {
+            for size in SIZES {
+                assert!(
+                    doll_quads(ch, size, Some(Slot::Back)) > doll_quads(ch, size, None),
+                    "{size:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn what_is_worn_on_the_back_stays_on_the_doll_and_off_the_cells() {
+        for (w, h) in SIZES {
+            let l = Layout::new(w, h);
+            let k = l.k();
+            let shapes: [&[(f32, f32, f32, f32)]; 9] = [
+                &CLOAK_DRAPE,
+                &CLOAK_HOOD,
+                &CLOAK_FOLDS,
+                &QUIVER_TUBE,
+                &QUIVER_BRASS,
+                &QUIVER_SHAFTS,
+                &QUIVER_FLETCHING,
+                &QUIVER_STRAP,
+                &[QUIVER_BUCKLE],
+            ];
+            // Drawn with an outline round them.
+            let drawn = shapes
+                .into_iter()
+                .flatten()
+                .map(|&(x, y, w, h)| l.d(x, y, w, h).inset(-k));
+            // The focus outline, three wider all round.
+            let outlined = BackKind::ALL
+                .into_iter()
+                .flat_map(back_outline)
+                .chain(gear_parts(Slot::Back))
+                .map(|&(x, y, w, h)| l.d(x - 3.0, y - 3.0, w + 6.0, h + 6.0));
+            for r in drawn.chain(outlined) {
+                assert!(l.doll.encloses(&r), "{w}x{h}: {r:?} off the doll");
+                for (p, cell) in l.cells() {
+                    assert!(!r.overlaps(&cell), "{w}x{h}: {r:?} on {p:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_bow_does_not_block_the_back() {
+        let mut ch = wearing_on_the_back(BackKind::Quiver);
+        let mut s = InventoryScreen::new();
+        s.selected = Place::Backpack(5);
+        s.update(&mut ch, &press(|i| i.activate = true), 0.016);
+        assert_eq!(name_at(&ch, Place::Equipped(Slot::MainHand)), Some("Bow"));
+        assert!(ch.inventory.off_hand_blocked());
+        assert_eq!(
+            name_at(&ch, Place::Equipped(Slot::Back)),
+            Some(BackKind::Quiver.name())
+        );
+        // The arrows still reach the back with the off hand skipped...
+        let seen = reachable(true);
+        assert!(seen.contains(&Place::Equipped(Slot::Back)));
+        // ...and its cell draws the quiver in full, as any worn piece: as
+        // many quads as with a one-handed sword in the hand.
+        let cell_quads = |ch: &Character| {
+            let l = Layout::new(DESIGN_W, DESIGN_H);
+            let mut ui = Ui::new(DESIGN_W, DESIGN_H);
+            let place = Place::Equipped(Slot::Back);
+            draw_cell(&mut ui, &l, ch, place, l.cell(place).unwrap(), false);
+            ui.quad_count()
+        };
+        let mut sword = wearing_on_the_back(BackKind::Quiver);
+        sword.inventory.equip(Place::Backpack(0)).expect("sword");
+        assert!(!sword.inventory.off_hand_blocked());
+        assert_eq!(cell_quads(&ch), cell_quads(&sword));
+        // Taking it off and putting it back on works with the bow held.
+        let before = ch.clone();
+        s.selected = Place::Equipped(Slot::Back);
+        s.update(&mut ch, &press(|i| i.activate = true), 0.016);
+        assert!(ch.inventory.equipped(Slot::Back).is_none());
+        let at = all_places()
+            .find(|&p| name_at(&ch, p) == Some(BackKind::Quiver.name()))
+            .expect("in the pack");
+        s.selected = at;
+        s.update(&mut ch, &press(|i| i.activate = true), 0.016);
+        assert_eq!(
+            ch.inventory.equipped(Slot::Back),
+            before.inventory.equipped(Slot::Back)
+        );
     }
 
     #[test]
@@ -3489,6 +3803,18 @@ mod tests {
             let name = format!("inventory_1280_{}", class.name().to_lowercase());
             shots.push((name, 1280, 720, ch, s));
         }
+        // A cloak worn, its cell selected so the focus outlines it, and a
+        // quiver worn with a helm and a bow.
+        let mut s = InventoryScreen::new();
+        s.selected = Place::Equipped(Slot::Back);
+        let cloak = wearing_on_the_back(BackKind::Cloak);
+        shots.push(("inventory_1280_cloak".into(), 1280, 720, cloak, s));
+        let mut quiver = wearing_on_the_back(BackKind::Quiver);
+        for at in [2, 5] {
+            quiver.inventory.equip(Place::Backpack(at)).expect("equips");
+        }
+        let s = InventoryScreen::new();
+        shots.push(("inventory_1280_quiver".into(), 1280, 720, quiver, s));
         // Points to spend: the keyboard on a tile just after spending one,
         // and the mouse resting on a "+".
         for (w, h) in [(1280, 720), (2560, 1440)] {
