@@ -107,6 +107,9 @@ pub enum Model {
     Shield,
     /// Loot on the floor: a quiver of arrows lying on its side.
     Quiver,
+    /// Loot on the floor: a cloak dropped in a folded heap, its hood at
+    /// one end and a brass clasp at the neck.
+    Cloak,
     /// Loot on the floor: a skull on a small plinth, a mage's focus.
     Focus,
     /// The focus skull's eyes, drawn glowing in the item's rarity colour,
@@ -209,7 +212,7 @@ pub enum Model {
 }
 
 impl Model {
-    pub const ALL: [Model; 62] = [
+    pub const ALL: [Model; 63] = [
         Model::Skeleton,
         Model::Ghoul,
         Model::Brute,
@@ -234,6 +237,7 @@ impl Model {
         Model::Boots,
         Model::Shield,
         Model::Quiver,
+        Model::Cloak,
         Model::Focus,
         Model::FocusEyes,
         Model::Amulet,
@@ -276,7 +280,7 @@ impl Model {
 
     /// Things that lie on the floor as loot, each built resting on y = 0
     /// around the origin. (Weapons lie on the floor as their held models.)
-    pub const GROUND_ITEMS: [Model; 14] = [
+    pub const GROUND_ITEMS: [Model; 15] = [
         Model::Helm,
         Model::Cuirass,
         Model::Gauntlets,
@@ -284,6 +288,7 @@ impl Model {
         Model::Boots,
         Model::Shield,
         Model::Quiver,
+        Model::Cloak,
         Model::Focus,
         Model::Amulet,
         Model::Ring,
@@ -319,6 +324,7 @@ impl Model {
             Model::Boots => "boots",
             Model::Shield => "shield",
             Model::Quiver => "quiver",
+            Model::Cloak => "cloak",
             Model::Focus => "focus",
             Model::FocusEyes => "focus-eyes",
             Model::Amulet => "amulet",
@@ -549,6 +555,7 @@ pub fn build(model: Model) -> MeshData {
         Model::Boots => boots(&mut art),
         Model::Shield => shield(&mut art),
         Model::Quiver => quiver(&mut art),
+        Model::Cloak => cloak(&mut art),
         Model::Focus => focus(&mut art),
         Model::FocusEyes => focus_eyes(&mut art),
         Model::Amulet => amulet(&mut art),

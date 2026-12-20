@@ -2,8 +2,9 @@
 
 use super::*;
 use crate::textures::gear::{
-    BELT, BOOT, CUIRASS, CUIRASS_BOX, FLASK, FLASK_LEVEL, FOOT, FOOT_BOX, GAUNTLET, GAUNTLET_BOX,
-    HELM, HELM_BAND, LABEL, QUIVER, SHIELD, SHIELD_BOSS, SHIELD_BOX, SHIELD_OUTLINE,
+    BELT, BOOT, CLOAK, CLOAK_DYE, CUIRASS, CUIRASS_BOX, FLASK, FLASK_LEVEL, FOOT, FOOT_BOX,
+    GAUNTLET, GAUNTLET_BOX, HELM, HELM_BAND, LABEL, QUIVER, SHIELD, SHIELD_BOSS, SHIELD_BOX,
+    SHIELD_OUTLINE,
 };
 
 // ---------------------------------------------------------------------------
@@ -563,6 +564,182 @@ pub(super) fn quiver(art: &mut Art) {
         }
     }
     art.settle();
+}
+
+/// A cloak dropped in a heap, folded once over itself: a lumpy lower
+/// layer of heavy dyed wool with the upper half lying rucked over most of
+/// it, each with its edge all round the hem painted from the gear sheet
+/// (stitched, frayed, grimed where it lies). The hood lies on its back at
+/// the +X end, dark inside, and a round brass brooch at the neck catches
+/// the light. About 0.3 by 0.2, and 0.07 high.
+pub(super) fn cloak(art: &mut Art) {
+    let [r, g, b] = CLOAK_DYE;
+    let wool = Mat::new(layer::CLOTH, r, g, b);
+    let lining = Mat::new(layer::CLOTH, r * 0.4, g * 0.4, b * 0.4);
+    // The outline of a layer at angle `a` (0 to -Z, turning towards +X):
+    // an uneven rounded oblong `half` across, wobbling by `phase`.
+    let oblong = |a: f32, half: Vec2, phase: f32| {
+        let (sin, cos) = a.sin_cos();
+        let squarish = |c: f32| c.signum() * c.abs().powf(0.75);
+        let wobble = 1.0 + 0.06 * (3.0 * a + phase).sin() + 0.04 * (5.0 * a + 1.7 * phase).sin();
+        Vec2::new(half.x * squarish(sin), -half.y * squarish(cos)) * wobble
+    };
+    // The lower layer, rucked into soft ridges.
+    let lower_half = Vec2::new(0.118, 0.09);
+    let lower = |p: Vec2| {
+        0.027
+            + 0.011 * (p.x * 34.0 + p.y * 19.0 + 0.6).sin()
+            + 0.007 * (p.y * 47.0 - p.x * 13.0).sin()
+    };
+    // How high the lower layer's top is at `p`: its thickness, falling
+    // away over its rounded edge as its loops do.
+    let lower_top = |p: Vec2| {
+        let out = (p / lower_half).length();
+        let up = if out < 0.8 {
+            1.16 - 0.16 * out / 0.8
+        } else {
+            (1.0 - (out - 0.8) / 0.2 * 0.2).max(0.0)
+        };
+        lower(p) * up
+    };
+    heap(
+        art,
+        18,
+        |a| oblong(a, lower_half, 0.5),
+        |_| 0.0,
+        lower,
+        wool,
+    );
+    // The upper half, folded back over the lower towards -X.
+    let centre = Vec2::new(-0.028, 0.006);
+    heap(
+        art,
+        14,
+        |a| centre + oblong(a, Vec2::new(0.08, 0.074), 2.3),
+        |p| lower_top(p) - 0.003,
+        |p| {
+            0.022
+                + 0.01 * (p.y * 41.0 + p.x * 9.0 + 2.0).sin()
+                + 0.006 * (p.x * 57.0 - p.y * 23.0).sin()
+        },
+        wool,
+    );
+    // The hood, modelled standing with its face open to -Z and then laid
+    // on its back, crown to +X and face up, its gathered neck tucked into
+    // the heap.
+    let lay = Affine3A::from_mat3_translation(
+        Mat3::from_cols(Vec3::NEG_Z, Vec3::X, Vec3::NEG_Y),
+        Vec3::new(0.066, 0.034, 0.0),
+    );
+    art.transformed(Affine3A::from_rotation_y(-0.2) * lay, |a| {
+        a.smooth(80.0, |a| {
+            a.drape(
+                Vec3::ZERO,
+                (1.15, TAU - 1.15),
+                6,
+                &[
+                    (0.0, 0.034, 0.024),
+                    (0.04, 0.054, 0.034),
+                    (0.08, 0.046, 0.03),
+                    (0.106, 0.024, 0.018),
+                    (0.122, 0.0, 0.0),
+                ],
+                &[0.0],
+                wool,
+                Some(lining),
+            );
+        });
+    });
+    // The brooch at the neck: a round brass boss with a raised rim.
+    let at = Vec2::new(0.06, -0.052);
+    art.smooth(60.0, |a| {
+        a.lathe(
+            Affine3A::from_translation(Vec3::new(at.x, lower_top(at) - 0.004, at.y)),
+            &[
+                (0.0, 0.014),
+                (0.007, 0.015),
+                (0.009, 0.011),
+                (0.014, 0.007),
+                (0.017, 0.0),
+            ],
+            8,
+            0.0,
+            GOLD,
+        );
+    });
+    // The weave at the cloth's own scale: finer than the finish laid at a
+    // prop's density.
+    for v in &mut art.mesh.vertices {
+        if v.layer == layer::CLOTH {
+            v.uv = v.uv.map(|c| c * 2.0);
+        }
+    }
+    art.settle();
+}
+
+/// One layer of a heap of cloth lying on `ground` (the height under each
+/// point (x, z)), `thick` deep, inside `outline` (its edge at each angle,
+/// 0 to -Z turning towards +X): `sides` pieces round, in loops from its
+/// edge in to its middle, smoothed. Its top is `wool`; its edge, from the
+/// top's rim down to the ground, wears the gear sheet's [`CLOAK`] hem, a
+/// length of it to every two pieces.
+fn heap(
+    art: &mut Art,
+    sides: usize,
+    outline: impl Fn(f32) -> Vec2,
+    ground: impl Fn(Vec2) -> f32,
+    thick: impl Fn(Vec2) -> f32,
+    wool: Mat,
+) {
+    // Loops from the ground in to the middle, as (how far out towards the
+    // outline, how much of the thickness: the middle bunches up a little
+    // higher), and the hem's `t` on the first three.
+    const LOOPS: [(f32, f32); 6] = [
+        (1.1, 0.0),
+        (1.06, 0.45),
+        (1.0, 0.8),
+        (0.8, 1.0),
+        (0.45, 1.1),
+        (0.0, 1.16),
+    ];
+    const HEM_T: [f32; 3] = [1.0, 0.5, 0.0];
+    let mid = (outline(0.0) + outline(PI)) / 2.0;
+    let point = |k: usize, (out, up): (f32, f32)| {
+        let p = mid + (outline(TAU * k as f32 / sides as f32) - mid) * out;
+        Vec3::new(p.x, ground(p) + thick(p) * up, p.y)
+    };
+    art.smooth(85.0, |a| {
+        for (i, pair) in LOOPS.windows(2).enumerate() {
+            for k in 0..sides {
+                let corners = [
+                    point(k + 1, pair[0]),
+                    point(k, pair[0]),
+                    point(k, pair[1]),
+                    point(k + 1, pair[1]),
+                ];
+                if i >= 2 {
+                    a.quad(corners, wool);
+                    continue;
+                }
+                let first = a.mesh.vertices.len();
+                a.quad(corners, PAINTED);
+                let s0 = (k % 2) as f32 / 2.0;
+                let st = [
+                    (s0 + 0.5, HEM_T[i]),
+                    (s0, HEM_T[i]),
+                    (s0, HEM_T[i + 1]),
+                    (s0 + 0.5, HEM_T[i + 1]),
+                ];
+                for v in &mut a.mesh.vertices[first..] {
+                    let at = corners
+                        .iter()
+                        .position(|&c| c == Vec3::from(v.position))
+                        .expect("a corner of the quad");
+                    v.uv = CLOAK.uv(st[at].0, st[at].1);
+                }
+            }
+        }
+    });
 }
 
 /// The focus's plinth height, and where its skull sits: the skeleton's

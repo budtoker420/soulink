@@ -651,8 +651,7 @@ pub fn ground_model(item: &Item) -> Model {
             OffHandKind::Focus => Model::Focus,
         },
         ItemKind::Back { kind, .. } => match kind {
-            // Until a cloak has a model of its own it lies as a quiver does.
-            BackKind::Cloak => Model::Quiver,
+            BackKind::Cloak => Model::Cloak,
             BackKind::Quiver => Model::Quiver,
         },
         ItemKind::Armour { slot, .. } => match slot {

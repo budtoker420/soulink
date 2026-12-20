@@ -109,6 +109,14 @@ pub const BELT: Rect = Rect::new(119.0, 15.0, 125.0, 53.0);
 /// middle, `t` from the mouth (0) to the base (1): a stitched seam
 /// underneath, a buckled strap along one side.
 pub const QUIVER: Rect = Rect::new(23.0, 103.0, 45.0, 125.0);
+/// A length of a cloak's edge, round the sides of the heap it lies in: `s`
+/// along it, repeating end to end, `t` from where the top rounds over (0)
+/// down to the floor (1). Dyed wool hanging in soft folds, the turned hem
+/// stitched above its foot, frayed and grimed where it lies on the floor.
+pub const CLOAK: Rect = Rect::new(87.0, 115.0, 97.0, 127.0);
+/// The cloak's dye, as a tint over the cloth finish: a deep red-brown, the
+/// palette's madder a little lifted. [`CLOAK`] is painted to match it.
+pub const CLOAK_DYE: [f32; 3] = [0.32, 0.12, 0.07];
 
 // ---------------------------------------------------------------------------
 // Measurements shared with the models, in metres.
@@ -1147,13 +1155,53 @@ fn quiver(s: f32, t: f32, _x: f32, _y: f32) -> [f32; 3] {
     scale(col, k)
 }
 
+/// The cloth finish's mean colour (sRGB), which [`CLOAK_DYE`] tints.
+const CLOTH_MEAN: [f32; 3] = [0.514, 0.498, 0.48];
+
+fn cloak(s: f32, t: f32, _x: f32, _y: f32) -> [f32; 3] {
+    // The wool the dye makes of the cloth finish, worked out in linear
+    // light as the tint is applied.
+    let wool: [f32; 3] =
+        std::array::from_fn(|i| (CLOTH_MEAN[i].powf(2.2) * CLOAK_DYE[i]).powf(1.0 / 2.2));
+    let (px, py) = (s * S, t * 30.0);
+    // A plain weave of four threads to each length, so it meets itself end
+    // to end, slubbed along the threads.
+    let (u, v) = (s * 4.0, t * 5.0);
+    let up = (u.floor() as i32 + v.floor() as i32) % 2 == 0;
+    let (across, along) = if up {
+        (u.fract(), v.fract())
+    } else {
+        (v.fract(), u.fract())
+    };
+    let round = (across * PI).sin().max(0.0).powf(0.7);
+    let arch = 0.7 + 0.3 * (along * PI).sin();
+    let slub = noise2(px, py, 32, 4, 451);
+    let mut k = (0.8 + 0.2 * round * arch) * (0.9 + 0.2 * slub);
+    // Soft folds falling down the side, deepest towards the floor.
+    let fold = 0.5 + 0.3 * (TAU * s).cos() + 0.2 * (2.0 * TAU * s + 1.3).cos();
+    k *= 1.0 - (0.18 + 0.2 * t) * (1.0 - fold);
+    // The turned hem: a faint ridge where its edge lies inside, a row of
+    // running stitches, and the rolled foot lit above a dark line on the
+    // floor, frayed.
+    k *= 1.0 + 0.12 * (1.0 - smoothstep(0.0, 0.05, (t - 0.55).abs()));
+    k *= 1.0 - 0.25 * (1.0 - smoothstep(0.0, 0.06, (t - 0.61).abs()));
+    k *= 1.0 - 0.5 * stitches(s, t - 0.74, 0.125, 0.09);
+    k *= 1.0 + 0.2 * (1.0 - smoothstep(0.0, 0.05, (t - 0.86).abs()));
+    let mut col = scale(wool, k);
+    // Damp and grime creep up from the floor in patches.
+    let damp = patches(px, py, 4, 0.55, 452) * smoothstep(0.3, 1.0, t);
+    col = mix(col, scale(wool, 0.55), 0.5 * damp);
+    let edge = 0.92 + 0.05 * (noise(px, 0.0, 32, 453) - 0.5);
+    mix(col, SOOT, 0.85 * smoothstep(edge - 0.04, edge + 0.02, t))
+}
+
 // ---------------------------------------------------------------------------
 // The sheet.
 
 type Painter = fn(f32, f32, f32, f32) -> [f32; 3];
 
 /// Every patch with its painter.
-const PATCHES: [(Rect, Painter); 18] = [
+const PATCHES: [(Rect, Painter); 19] = [
     (BLADE, blade),
     (AXE, axe),
     (GRIP, grip),
@@ -1172,6 +1220,7 @@ const PATCHES: [(Rect, Painter); 18] = [
     (FOOT, foot),
     (BELT, belt),
     (QUIVER, quiver),
+    (CLOAK, cloak),
 ];
 
 /// Painted detail for props, weapons and loot, cut into [`PATCHES`] on a
@@ -1264,5 +1313,13 @@ mod tests {
             let (a, b) = (at(GRIP, 0.0, t), at(GRIP, 1.0, t));
             assert!((a - b).abs() < 40.0, "{a} vs {b}");
         }
+        // A cloak's edge meets itself end to end, and darkens to the floor.
+        for t in [0.2, 0.5, 0.8] {
+            let (a, b) = (at(CLOAK, 0.0, t), at(CLOAK, 1.0, t));
+            assert!((a - b).abs() < 25.0, "{a} vs {b}");
+        }
+        let side = mean(CLOAK, 0.0, 1.0, 0.1, 0.4);
+        let foot = mean(CLOAK, 0.0, 1.0, 0.95, 1.0);
+        assert!(foot < side - 10.0, "foot {foot}, side {side}");
     }
 }
