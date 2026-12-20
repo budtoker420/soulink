@@ -59,8 +59,9 @@ Working today:
   dodging, guarding and parrying, and enemies that can be staggered.
 - **Enemies**: skeletons and ghouls with elite versions, a sub-boss and a boss,
   all jointed and animated.
-- **Loot**: generated items with rarities, equipment slots, a backpack and a
-  belt, chests, drops, potions, and an inventory screen with a character sheet.
+- **Loot**: generated items with rarities, equipment slots (the back among
+  them, for a cloak or a quiver), a backpack and a belt, chests, drops,
+  potions, and an inventory screen with a character sheet.
 - **Growth**: experience for kills, chests and secret rooms, levels, and
   attribute points that count in a fight. Four passive perks for each
   class, trained in town once the level allows.

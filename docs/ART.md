@@ -231,6 +231,12 @@ off):
   HUD shows it as it is; a cell shows it at twice the size, never at a
   size between, so every pixel stays square. An empty slot shows what
   belongs there as the same picture in one dim tone, its outline left out.
+- A cloak is dark red wool wherever it is seen: hooded and clasped in its
+  icon, a folded heap with the hood at one end where it lies on the floor,
+  and on the inventory's figure a drape behind the body, flat and without
+  sheen, with a band of its rarity's colour along a ragged hem. A quiver
+  worn shows over one shoulder, its strap across the chest and its
+  fletching in its rarity's colour.
 - A perk, a trait or a passive is marked by a sigil: a flat picture
   sixteen pixels square in the item icons' colours (steel, leather, brass,
   bone, blood, the cold blue of magic), with no outline and no shading
