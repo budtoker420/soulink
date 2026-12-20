@@ -310,6 +310,15 @@ keeps.
 - Items drop from enemies and sit in chests and secret rooms.
 - Gear goes into equipment slots (weapon, armour pieces, trinkets) and changes
   the player's stats.
+- **The back** is a slot of its own and holds one thing: a cloak or a
+  quiver. A cloak carries a little armour, about as much as a belt. A
+  quiver carries none and one more bonus in its place. Neither takes a
+  hand, so either is worn with any weapon, a bow included. A run does not
+  start with one. **(proposed)** A piece for the back turns up about as
+  often as a piece for any one armour slot. Anyone may wear either; the
+  Barbarian and the Mage mostly find cloaks, the Ranger cloaks and quivers
+  alike, and since a bow takes both hands, most of what would have been
+  the Ranger's off-hand pieces are made for the back instead.
 - Items are generated: a base type, a rarity tier and rolled bonus properties,
   scaled by floor depth.
 - **Who drops what quality.** From worst to best: smashed barrels, crates and
@@ -359,9 +368,10 @@ keeps.
   about 950 to 1,350 coin, the second about 2,400 to 3,200.
 - **(proposed)** **Worth.** Every item has a worth that its prices come
   from: on the first floor 80 for a weapon, 70 for a chest piece or an
-  amulet, 60 for an off-hand piece, a ring or a trinket, 55 for legs, 50 for
-  a head and 40 for any other armour; times 1, 2, 3, 5 or 8 by rarity,
-  common to legendary; plus 6 for each point of its bonuses. A health
+  amulet, 60 for an off-hand piece, a cloak, a quiver, a ring or a trinket,
+  55 for legs, 50 for a head and 40 for any other armour; times 1, 2, 3, 5
+  or 8 by rarity, common to legendary; plus 6 for each point of its
+  bonuses. A health
   potion is worth 15, a mana potion 12, a sight elixir 30. All of it is 20%
   more for every floor of the item's level.
 - **(proposed)** **Buying and selling.** The merchant asks an item's worth
@@ -372,9 +382,10 @@ keeps.
 - **(proposed)** **The merchant's goods.** Made afresh for each visit, for
   the player's class and the first floor of the layer below: three to five
   health potions, two to four mana potions for a Mage (now and then one for
-  anyone else), a sight elixir one visit in two, and seven pieces of gear:
-  two of the class's weapons, its off-hand piece, three pieces of armour and
-  a ring, an amulet or a trinket. The gear is common three times in five,
+  anyone else), a sight elixir one visit in two, and eight pieces of gear:
+  two of the class's weapons, its off-hand piece (for the Ranger, whose bow
+  leaves no hand for one, a quiver), a cloak, three pieces of armour and a
+  ring, an amulet or a trinket. The gear is common three times in five,
   uncommon about one in three, otherwise rare, never better. The merchant is
   a stopgap and a place to spend coin; loot is the main source of gear.
 - **(proposed)** **What a layer buys.** Clearing the first layer, then
