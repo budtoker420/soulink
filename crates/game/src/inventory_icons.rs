@@ -113,8 +113,7 @@ impl Icon {
                 OffHandKind::Focus => &art::FOCUS,
             },
             Icon::Back(kind) => match kind {
-                // Until the cloak's own picture is drawn, the quiver's.
-                BackKind::Cloak => &art::QUIVER,
+                BackKind::Cloak => &art::CLOAK,
                 BackKind::Quiver => &art::QUIVER,
             },
             Icon::Armour(slot) => match slot {
@@ -290,8 +289,7 @@ mod tests {
         ];
         icons.extend(crate::loot::WEAPONS.map(Icon::Weapon));
         icons.extend(OffHandKind::ALL.map(Icon::OffHand));
-        // The cloak joins these with its picture.
-        icons.push(Icon::Back(BackKind::Quiver));
+        icons.extend(BackKind::ALL.map(Icon::Back));
         icons.extend(Slot::ALL.map(Icon::Armour));
         icons
     }
@@ -369,7 +367,7 @@ mod tests {
             }
             seen.push((icon, icon.art()));
         }
-        assert_eq!(seen.len(), 27);
+        assert_eq!(seen.len(), 28);
         for slot in Slot::ALL {
             assert_eq!(Icon::Armour(slot).art(), slot_icon(slot).art(), "{slot:?}");
         }

@@ -285,6 +285,34 @@ pub(super) const QUIVER: Art = [
     "........................",
 ];
 
+/// A cloak: a hood over a shadowed face, heavy folds from a jewelled clasp to a ragged hem.
+pub(super) const CLOAK: Art = [
+    "........................",
+    ".........oooooo.........",
+    "........oPPRRRro........",
+    ".......oPRRRRRrro.......",
+    "......oPRRoooorrro......",
+    "......oPRoddddorro......",
+    ".....oPRoddddddorro.....",
+    ".....oPRRoddddorrro.....",
+    "...ooPPRRRoooorrrrroo...",
+    "..oPRRRRRRoGGoRRRRrrro..",
+    "..oPRRRRRoGAAgoRRrrrro..",
+    "..oPRRRRRoGAagoRRrrrro..",
+    "..oPRrPRRRoggoRrrRRrro..",
+    "..oPRrPRRRrooRRrrRRrro..",
+    "..oPRroPRRrooRRrroRrro..",
+    "..oPRroPRroddoRrroRrro..",
+    ".oPRroPRRroddoRRrroRrro.",
+    ".oPRroPRRroddoRRrroRrro.",
+    ".oPRroPRRroddoRRrroRrro.",
+    "oPRroPRRroddddoRRrroRrro",
+    "oPRroPRRroddddoRRrroRrro",
+    "oPRroPRRrooooooRRrroRrro",
+    "orrroorroo....orrrrooro.",
+    ".ooo..oo.......oooo..o..",
+];
+
 /// A helm: a steel dome, a slit to see through, a nasal bar.
 pub(super) const HELM: Art = [
     "........................",
