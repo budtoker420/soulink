@@ -237,6 +237,7 @@ mod tests {
             kind: ItemKind::Consumable(what),
             bonuses: Attributes::ZERO,
             item_level: 1,
+            enchants: Vec::new(),
         }
     }
 

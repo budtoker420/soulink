@@ -7,6 +7,7 @@ use engine::glam::Vec2;
 use crate::{
     collision,
     decor::{Prop, PropKind},
+    enchants::{Enchant, Gear},
     grid::TileGrid,
     interact,
     items::WeaponKind,
@@ -1063,6 +1064,19 @@ pub struct Fighter {
     /// What the player's blows are multiplied by against elites, sub-bosses
     /// and bosses (a trait, see [`crate::traits::big_game`]; 1 without).
     pub big_game: f32,
+    /// What the worn enchants do in the fight (see [`crate::enchants`];
+    /// nothing without).
+    pub gear: Gear,
+    /// Flurry: hits landed in a row, up to [`crate::enchants::FLURRY_MAX`].
+    pub flurry: u8,
+    /// Flurry: seconds left before the count lapses.
+    pub flurry_left: f32,
+    /// Riposte: seconds left in which the next blow lands harder; 0 when
+    /// there is no parry to answer.
+    pub riposte: f32,
+    /// Steady: seconds the player has stood still, up to
+    /// [`crate::enchants::STEADY_TIME`].
+    pub still: f32,
 }
 
 impl Default for Fighter {
@@ -1095,6 +1109,11 @@ impl Default for Fighter {
             health_regen: 0.0,
             life_steal: 0.0,
             big_game: 1.0,
+            gear: Gear::NONE,
+            flurry: 0,
+            flurry_left: 0.0,
+            riposte: 0.0,
+            still: 0.0,
         }
     }
 }
@@ -1679,6 +1698,16 @@ pub enum Event {
         kind: PropKind,
         pos: Vec2,
         loot_seed: u64,
+    },
+    /// A worn enchant did its work on something that just happened: Riposte
+    /// on the blow after a parry, Thorns on an attacker, Slipstream on a
+    /// blow dodged, Ambush on the unaware, Flurry on reaching its full
+    /// count, and Reaver, Siphoning and Plunder on a kill, straight after
+    /// its [`Event::EnemyDied`]. The steady ones (Leeching, Cruel and the
+    /// like) say nothing.
+    #[allow(dead_code)]
+    Proc {
+        enchant: Enchant,
     },
 }
 

@@ -285,6 +285,7 @@ mod tests {
             kind,
             bonuses,
             item_level: level,
+            enchants: Vec::new(),
         }
     }
 
@@ -466,6 +467,7 @@ mod tests {
                     rarity: Rarity::Common,
                     bonuses: Attributes::ZERO,
                     item_level: level,
+                    enchants: Vec::new(),
                     ..gear.clone()
                 };
                 assert!(value(&common) > sight, "{}", common.name);

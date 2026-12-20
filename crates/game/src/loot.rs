@@ -719,6 +719,7 @@ impl<'a> Smith<'a> {
             kind: ItemKind::Consumable(what),
             bonuses: Attributes::ZERO,
             item_level: self.depth,
+            enchants: Vec::new(),
         }
     }
 
@@ -756,6 +757,7 @@ impl<'a> Smith<'a> {
             kind,
             bonuses,
             item_level: self.depth,
+            enchants: Vec::new(),
         }
     }
 
@@ -820,6 +822,7 @@ impl<'a> Smith<'a> {
             kind: ItemKind::Trophy,
             bonuses,
             item_level: self.depth,
+            enchants: Vec::new(),
         }
     }
 }

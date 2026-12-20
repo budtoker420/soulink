@@ -1305,6 +1305,7 @@ mod tests {
             kind,
             bonuses: crate::items::Attributes::ZERO,
             item_level: 1,
+            enchants: Vec::new(),
         }
     }
 

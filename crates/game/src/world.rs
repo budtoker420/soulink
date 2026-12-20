@@ -2329,6 +2329,7 @@ mod tests {
             kind: items::ItemKind::Trinket,
             bonuses: items::Attributes::ZERO,
             item_level: 1,
+            enchants: Vec::new(),
         }
     }
 
@@ -2957,6 +2958,7 @@ mod tests {
             },
             bonuses: items::Attributes::ZERO,
             item_level: 1,
+            enchants: Vec::new(),
         };
         let inv = &mut world.character.inventory;
         let at = inv.add(item).expect("room in the pack");
@@ -3130,6 +3132,7 @@ mod tests {
             kind: items::ItemKind::Ring,
             bonuses,
             item_level: 1,
+            enchants: Vec::new(),
         };
         let at = world.character.inventory.add(ring).expect("room");
         world.character.inventory.equip(at).expect("a ring slot");
@@ -3176,6 +3179,7 @@ mod tests {
             kind: items::ItemKind::Ring,
             bonuses,
             item_level: 1,
+            enchants: Vec::new(),
         };
         let inv = &mut ringed.character.inventory;
         let at = inv.add(ring).expect("room in the pack");

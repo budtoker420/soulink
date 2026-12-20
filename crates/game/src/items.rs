@@ -17,7 +17,10 @@
 
 #![allow(dead_code)]
 
-use crate::traits::{Trait, TraitState};
+use crate::{
+    enchants::Enchantment,
+    traits::{Trait, TraitState},
+};
 
 /// The six attributes (spec 4.6).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -407,6 +410,9 @@ pub struct Item {
     pub bonuses: Attributes,
     /// The floor depth it was generated for.
     pub item_level: u32,
+    /// What it is enchanted with (see [`crate::enchants`]): none on common
+    /// and uncommon gear and on consumables, more the rarer it is.
+    pub enchants: Vec<Enchantment>,
 }
 
 /// The longest `Item::summary` aims for, in characters.
@@ -694,6 +700,11 @@ impl Inventory {
         self.cell_mut(place)
             .and_then(Option::take)
             .ok_or(InvError::Empty)
+    }
+
+    /// Everything equipped, in [`Slot::ALL`]'s order.
+    pub fn worn(&self) -> impl Iterator<Item = &Item> {
+        self.equipped.iter().flatten()
     }
 
     /// Sum of the bonuses of everything equipped.
@@ -1208,6 +1219,7 @@ mod tests {
             kind,
             bonuses: Attributes::ZERO,
             item_level: 1,
+            enchants: Vec::new(),
         }
     }
 

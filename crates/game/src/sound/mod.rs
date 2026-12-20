@@ -645,6 +645,8 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
             Event::OutOfStamina => out.push(Cue::new(SoundId::Deny).gain(0.6).rate(0.85)),
             Event::PropStruck { kind, pos } => props.push(prop_cue(kind, pos, false)),
             Event::PropBroken { kind, pos, .. } => props.push(prop_cue(kind, pos, true)),
+            // What a worn enchant sounds like when it does its work: none yet.
+            Event::Proc { .. } => {}
         }
     }
     // Anything struck with nothing after it to say how: a plain blow.

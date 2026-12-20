@@ -295,6 +295,7 @@ mod tests {
                 },
                 bonuses: Attributes::ZERO,
                 item_level: 1,
+                enchants: Vec::new(),
             };
             let at = c.inventory.add(item).unwrap();
             c.inventory.equip(at).unwrap();
@@ -564,6 +565,7 @@ mod tests {
             kind: ItemKind::Ring,
             bonuses: bonus,
             item_level: 1,
+            enchants: Vec::new(),
         };
         let at = ringed.inventory.add(ring).unwrap();
         ringed.inventory.equip(at).unwrap();

@@ -1532,6 +1532,7 @@ mod tests {
             kind: crate::items::ItemKind::Consumable(what),
             bonuses: crate::items::Attributes::ZERO,
             item_level: 1,
+            enchants: Vec::new(),
         }
     }
 

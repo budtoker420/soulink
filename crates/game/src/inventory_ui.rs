@@ -2363,6 +2363,7 @@ mod tests {
             kind,
             bonuses: Attributes(bonus),
             item_level: 1,
+            enchants: Vec::new(),
         }
     }
 

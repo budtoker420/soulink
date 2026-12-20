@@ -11,6 +11,7 @@ mod collision;
 mod combat;
 mod decor;
 mod derived;
+mod enchants;
 mod explored;
 mod floor_mesh;
 mod grid;

@@ -509,6 +509,7 @@ fn parse_item(key: &str, text: &str) -> Result<Item, String> {
         kind,
         bonuses: Attributes(bonuses),
         item_level,
+        enchants: Vec::new(),
     })
 }
 
@@ -932,6 +933,7 @@ pub(crate) mod tests {
             kind,
             bonuses: Attributes([id as i32, -3, 0, 7, -1, 2]),
             item_level: id * 3,
+            enchants: Vec::new(),
         };
         let mut kinds = vec![
             ItemKind::Amulet,
@@ -980,6 +982,7 @@ pub(crate) mod tests {
             kind: ItemKind::Back { kind, armour },
             bonuses: Attributes([0, 1, 2, 0, 0, 0]),
             item_level: 3,
+            enchants: Vec::new(),
         };
         for (worn, carried) in [
             (
