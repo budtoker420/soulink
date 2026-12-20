@@ -21,10 +21,10 @@
 
 use crate::{
     items::{
-        Attribute, Character, Class, Consumable, Item, ItemIds, ItemKind, OffHandKind, Place,
-        Rarity, Slot, WeaponKind,
+        Attribute, BackKind, Character, Class, Consumable, Item, ItemIds, ItemKind, Place, Rarity,
+        Slot, WeaponKind,
     },
-    loot::Smith,
+    loot::{Smith, class_off_hand},
     rng::Rng,
 };
 
@@ -32,6 +32,8 @@ use crate::{
 /// before its bonuses.
 pub const WEAPON_WORTH: u64 = 80;
 pub const OFF_HAND_WORTH: u64 = 60;
+/// A cloak or a quiver.
+pub const BACK_WORTH: u64 = 60;
 pub const CHEST_WORTH: u64 = 70;
 pub const LEGS_WORTH: u64 = 55;
 pub const HEAD_WORTH: u64 = 50;
@@ -68,6 +70,7 @@ fn base_worth(item: &Item) -> u64 {
     let kind = match item.kind {
         ItemKind::Weapon { .. } => WEAPON_WORTH,
         ItemKind::OffHand { .. } => OFF_HAND_WORTH,
+        ItemKind::Back { .. } => BACK_WORTH,
         ItemKind::Armour { slot, .. } => match slot {
             Slot::Chest => CHEST_WORTH,
             Slot::Legs => LEGS_WORTH,
@@ -141,15 +144,6 @@ fn class_weapons(class: Class) -> &'static [WeaponKind] {
     }
 }
 
-/// The off-hand piece the merchant keeps for `class`.
-fn class_off_hand(class: Class) -> OffHandKind {
-    match class {
-        Class::Barbarian => OffHandKind::Shield,
-        Class::Ranger => OffHandKind::Quiver,
-        Class::Mage => OffHandKind::Focus,
-    }
-}
-
 impl Stock {
     /// The merchant's goods on the visit before `layer` (1 before the first
     /// descent of a run), for a character of `class`. The same seed, layer
@@ -157,10 +151,11 @@ impl Stock {
     ///
     /// Consumables first: three to five health potions, two to four mana
     /// potions for a Mage (now and then one for anyone else), a sight elixir
-    /// one visit in two. Then seven pieces of gear made for the first floor
-    /// of `layer`, for the class: two of its weapons, its off-hand piece,
-    /// three pieces of armour for different slots and a ring, an amulet or
-    /// a trinket. Gear is common three times in five, uncommon about one in
+    /// one visit in two. Then eight pieces of gear made for the first floor
+    /// of `layer`, for the class: two of its weapons, its off-hand piece
+    /// (for the Ranger, whose bow leaves no hand for one, a quiver), a
+    /// cloak, three pieces of armour for different slots and a ring, an
+    /// amulet or a trinket. Gear is common three times in five, uncommon about one in
     /// three and rare the rest: never better.
     pub fn for_visit(seed: u64, layer: u32, class: Class, ids: &mut ItemIds) -> Stock {
         let depth = (layer.max(1) - 1)
@@ -191,7 +186,12 @@ impl Stock {
             items.push(smith.weapon(kind, r));
         }
         let r = rarity(&mut smith);
-        items.push(smith.off_hand(class_off_hand(class), r));
+        items.push(match class_off_hand(class) {
+            Some(kind) => smith.off_hand(kind, r),
+            None => smith.back(BackKind::Quiver, r),
+        });
+        let r = rarity(&mut smith);
+        items.push(smith.back(BackKind::Cloak, r));
         let mut slots = Slot::ARMOUR;
         smith.rng.shuffle(&mut slots);
         for slot in slots.into_iter().take(3) {
@@ -561,9 +561,10 @@ mod tests {
 
                     let gear: Vec<&Item> =
                         stock.items.iter().filter(|i| !i.is_consumable()).collect();
-                    assert_eq!(gear.len(), 7);
+                    assert_eq!(gear.len(), 8);
                     let mut armour = HashSet::new();
                     let (mut weapons, mut off_hands, mut jewels) = (0, 0, 0);
+                    let (mut cloaks, mut quivers) = (0, 0);
                     for it in &gear {
                         assert!(it.rarity <= Rarity::Rare, "{}", it.name);
                         rarities[it.rarity as usize] += 1;
@@ -573,14 +574,26 @@ mod tests {
                                 weapons += 1;
                             }
                             ItemKind::OffHand { kind, .. } => {
-                                assert_eq!(kind, class_off_hand(class));
+                                assert_eq!(Some(kind), class_off_hand(class));
                                 off_hands += 1;
                             }
+                            ItemKind::Back {
+                                kind: BackKind::Cloak,
+                                ..
+                            } => cloaks += 1,
+                            ItemKind::Back {
+                                kind: BackKind::Quiver,
+                                ..
+                            } => quivers += 1,
                             ItemKind::Armour { slot, .. } => assert!(armour.insert(slot)),
                             _ => jewels += 1,
                         }
                     }
-                    assert_eq!((weapons, off_hands, armour.len(), jewels), (2, 1, 3, 1));
+                    assert_eq!((weapons, armour.len(), jewels, cloaks), (2, 3, 1, 1));
+                    // A quiver stands in for the off-hand piece a bow
+                    // leaves no hand for.
+                    let ranger = usize::from(class == Class::Ranger);
+                    assert_eq!((off_hands, quivers), (1 - ranger, ranger));
                     assert!(stock.items.iter().all(|i| i.item_level == depth));
                 }
             }
@@ -792,7 +805,7 @@ mod in_the_world {
     fn brought_home(gear: &[Item]) -> Vec<&Item> {
         let mut sorted: Vec<&Item> = gear.iter().collect();
         sorted.sort_by_key(|i| std::cmp::Reverse(value(i)));
-        let mut worn = [0usize; 13];
+        let mut worn = [0usize; Slot::ALL.len()];
         sorted
             .into_iter()
             .filter(|item| {

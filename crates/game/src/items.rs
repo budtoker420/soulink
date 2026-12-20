@@ -1,6 +1,6 @@
 //! Items, equipment and the character sheet: pure game logic, no graphics.
 //!
-//! An [`Inventory`] holds three kinds of place ([`Place`]): the thirteen
+//! An [`Inventory`] holds three kinds of place ([`Place`]): the fourteen
 //! equipment slots of the paper doll, the backpack and the belt. Every change
 //! goes through `equip`, `unequip`, `move_item`, `add` or `take`, which keep
 //! these rules:
@@ -143,7 +143,8 @@ impl Rarity {
     }
 }
 
-/// An equipment slot on the character (the paper doll).
+/// An equipment slot on the character (the paper doll). A save names a
+/// slot by its place in this list, so a new one goes at the end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Slot {
     Head,
@@ -159,10 +160,12 @@ pub enum Slot {
     RingLeft,
     RingRight,
     Trinket,
+    /// Over the shoulders and down the back: a cloak or a quiver.
+    Back,
 }
 
 impl Slot {
-    pub const ALL: [Slot; 13] = [
+    pub const ALL: [Slot; 14] = [
         Slot::Head,
         Slot::Neck,
         Slot::Shoulders,
@@ -176,6 +179,7 @@ impl Slot {
         Slot::RingLeft,
         Slot::RingRight,
         Slot::Trinket,
+        Slot::Back,
     ];
 
     /// The seven slots an `ItemKind::Armour` piece may name.
@@ -205,6 +209,7 @@ impl Slot {
             Self::RingLeft => "Left ring",
             Self::RingRight => "Right ring",
             Self::Trinket => "Trinket",
+            Self::Back => "Back",
         }
     }
 
@@ -240,14 +245,35 @@ pub enum OffHandKind {
     Shield,
     /// Magic focus, e.g. a skull or tome.
     Focus,
-    Quiver,
 }
 
 impl OffHandKind {
+    pub const ALL: [OffHandKind; 2] = [OffHandKind::Shield, OffHandKind::Focus];
+
     pub fn name(self) -> &'static str {
         match self {
             Self::Shield => "Shield",
             Self::Focus => "Focus",
+        }
+    }
+}
+
+/// What is worn on the back. Neither takes a hand, so either goes with any
+/// weapon: a bow's quiver hangs here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum BackKind {
+    /// Cloth over the shoulders: a little armour.
+    Cloak,
+    /// No armour; it carries one more bonus instead.
+    Quiver,
+}
+
+impl BackKind {
+    pub const ALL: [BackKind; 2] = [BackKind::Cloak, BackKind::Quiver];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Cloak => "Cloak",
             Self::Quiver => "Quiver",
         }
     }
@@ -308,6 +334,11 @@ pub enum ItemKind {
     },
     OffHand {
         kind: OffHandKind,
+        armour: u32,
+    },
+    /// Worn in the Back slot: a cloak or a quiver.
+    Back {
+        kind: BackKind,
         armour: u32,
     },
     /// Worn in exactly one of the armour slots: Head, Shoulders, Chest,
@@ -390,6 +421,7 @@ impl Item {
         match self.kind {
             ItemKind::Weapon { .. } => &[Slot::MainHand],
             ItemKind::OffHand { .. } => &[Slot::OffHand],
+            ItemKind::Back { .. } => &[Slot::Back],
             ItemKind::Armour { slot, .. } => match slot {
                 Slot::Head => &[Slot::Head],
                 Slot::Shoulders => &[Slot::Shoulders],
@@ -403,7 +435,8 @@ impl Item {
                 | Slot::OffHand
                 | Slot::RingLeft
                 | Slot::RingRight
-                | Slot::Trinket => &[],
+                | Slot::Trinket
+                | Slot::Back => &[],
             },
             ItemKind::Amulet => &[Slot::Neck],
             ItemKind::Ring => &[Slot::RingLeft, Slot::RingRight],
@@ -421,18 +454,21 @@ impl Item {
         matches!(self.kind, ItemKind::Weapon { kind, .. } if kind.two_handed())
     }
 
-    /// Armour value (armour pieces and off-hands), else 0.
+    /// Armour value (armour pieces, off-hands and what is worn on the
+    /// back), else 0.
     pub fn armour(&self) -> u32 {
         match self.kind {
-            ItemKind::OffHand { armour, .. } | ItemKind::Armour { armour, .. } => armour,
+            ItemKind::OffHand { armour, .. }
+            | ItemKind::Back { armour, .. }
+            | ItemKind::Armour { armour, .. } => armour,
             _ => 0,
         }
     }
 
     /// One short line for the screen's status bar, e.g. "Rare Bow  4-9 dmg"
     /// or "Uncommon Chest armour  12 armour" or "Health potion  +40 health".
-    /// Jewellery and off-hands without armour list their bonuses instead
-    /// ("Rare Ring  +3 STR +2 DEX"), as many as fit. Always ASCII and at most
+    /// Jewellery, and off-hands and back pieces without armour, list their
+    /// bonuses instead ("Rare Ring  +3 STR +2 DEX"), as many as fit. Always ASCII and at most
     /// 60 characters.
     pub fn summary(&self) -> String {
         let r = self.rarity.name();
@@ -446,6 +482,10 @@ impl Item {
                 format!("{r} {}  {armour} armour", kind.name())
             }
             ItemKind::OffHand { kind, .. } => self.with_bonuses(format!("{r} {}", kind.name())),
+            ItemKind::Back { kind, armour } if armour > 0 => {
+                format!("{r} {}  {armour} armour", kind.name())
+            }
+            ItemKind::Back { kind, .. } => self.with_bonuses(format!("{r} {}", kind.name())),
             ItemKind::Armour { slot, armour } => {
                 format!("{r} {} armour  {armour} armour", slot.name())
             }
@@ -524,7 +564,7 @@ pub enum Place {
 /// What the character carries and wears.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Inventory {
-    equipped: [Option<Item>; 13],
+    equipped: [Option<Item>; Slot::ALL.len()],
     backpack: [Option<Item>; BACKPACK_SIZE],
     belt: [Option<Item>; BELT_SIZE],
 }
@@ -1010,13 +1050,15 @@ impl Character {
 /// Deterministic for a seed.
 ///
 /// What it always contains, for the screen's edge cases:
-/// - equipped: MainHand, Head, Chest and Feet, plus four of the other eight
+/// - equipped: MainHand, Head, Chest and Feet, plus four of the other nine
 ///   slots (OffHand too when the weapon is one-handed). A Ranger always holds
 ///   a Bow, so OffHand is blocked; a Barbarian holds a Greataxe or an Axe and
-///   Shield; a Mage a Staff or a Wand and Focus.
+///   Shield; a Mage a Staff or a Wand and Focus. On the back, when it is one
+///   of the four, a Ranger wears a quiver and the others a cloak.
 /// - backpack, cells 0 to 11: two rings, a two-hander, a one-hander, an
 ///   off-hand piece (which displaces a held two-hander), an amulet, a
-///   trinket, four armour pieces and a Sight Elixir; every rarity appears.
+///   trinket, three armour pieces, a piece for the back (the Ranger's a
+///   quiver, the others' a cloak) and a Sight Elixir; every rarity appears.
 /// - belt, cells 0 to 2: two health potions and a mana potion.
 #[cfg(test)]
 pub fn sample_character(class: Class, seed: u64) -> Character {
@@ -1028,6 +1070,10 @@ pub fn sample_character(class: Class, seed: u64) -> Character {
     // Salt by class so one seed gives each class its own character.
     let mut rng = Rng::for_floor(seed, 0, 0x5A3F_1E00 + class as u64);
     let mut ids = ItemIds::new();
+    let back = match class {
+        Class::Ranger => BackKind::Quiver,
+        Class::Barbarian | Class::Mage => BackKind::Cloak,
+    };
     let mut c = Character::new(rng.pick(&NAMES), class);
     c.level = rng.int(6, 8);
     let depth = rng.int(4, 8);
@@ -1070,6 +1116,7 @@ pub fn sample_character(class: Class, seed: u64) -> Character {
         Slot::RingLeft,
         Slot::RingRight,
         Slot::Trinket,
+        Slot::Back,
     ];
     f.rng.shuffle(&mut optional);
     for slot in [Slot::Head, Slot::Chest, Slot::Feet]
@@ -1081,6 +1128,7 @@ pub fn sample_character(class: Class, seed: u64) -> Character {
             Slot::Neck => f.jewel(ItemKind::Amulet, r),
             Slot::RingLeft | Slot::RingRight => f.jewel(ItemKind::Ring, r),
             Slot::Trinket => f.jewel(ItemKind::Trinket, r),
+            Slot::Back => f.back(back, r),
             armour => f.armour(armour, r),
         };
         inv.equipped[slot.index()] = Some(item);
@@ -1100,7 +1148,7 @@ pub fn sample_character(class: Class, seed: u64) -> Character {
                 .pick(&[WeaponKind::Sword, WeaponKind::Mace, WeaponKind::Axe]),
             OffHandKind::Shield,
         ),
-        Class::Ranger => (WeaponKind::Bow, WeaponKind::Sword, OffHandKind::Quiver),
+        Class::Ranger => (WeaponKind::Bow, WeaponKind::Sword, OffHandKind::Shield),
         Class::Mage => (WeaponKind::Staff, WeaponKind::Wand, OffHandKind::Focus),
     };
     let mut armour_slots = Slot::ARMOUR;
@@ -1114,9 +1162,10 @@ pub fn sample_character(class: Class, seed: u64) -> Character {
         f.jewel(ItemKind::Trinket, rarities[5]),
         f.jewel(ItemKind::Ring, rarities[6]),
     ];
-    for (i, slot) in armour_slots.into_iter().take(4).enumerate() {
+    for (i, slot) in armour_slots.into_iter().take(3).enumerate() {
         pack.push(f.armour(slot, rarities[7 + i]));
     }
+    pack.push(f.back(back, rarities[10]));
     pack.push(f.sight_elixir());
     f.rng.shuffle(&mut pack);
     for (cell, item) in inv.backpack.iter_mut().zip(pack) {
@@ -1203,6 +1252,18 @@ mod tests {
 
     fn helm(id: u32) -> Item {
         armour(id, Slot::Head, 4)
+    }
+
+    fn back(id: u32, kind: BackKind, armour: u32) -> Item {
+        item(id, ItemKind::Back { kind, armour })
+    }
+
+    fn cloak(id: u32) -> Item {
+        back(id, BackKind::Cloak, 2)
+    }
+
+    fn quiver(id: u32) -> Item {
+        back(id, BackKind::Quiver, 0)
     }
 
     fn ring(id: u32) -> Item {
@@ -1299,6 +1360,8 @@ mod tests {
         assert_eq!(sword(1).slots(), &[Slot::MainHand]);
         assert_eq!(greataxe(1).slots(), &[Slot::MainHand]);
         assert_eq!(shield(1).slots(), &[Slot::OffHand]);
+        assert_eq!(cloak(1).slots(), &[Slot::Back]);
+        assert_eq!(quiver(1).slots(), &[Slot::Back]);
         assert_eq!(item(1, ItemKind::Amulet).slots(), &[Slot::Neck]);
         assert_eq!(ring(1).slots(), &[Slot::RingLeft, Slot::RingRight]);
         assert_eq!(item(1, ItemKind::Trinket).slots(), &[Slot::Trinket]);
@@ -1327,6 +1390,9 @@ mod tests {
         assert!(!shield(1).two_handed());
         assert!(!potion(1).two_handed());
         assert_eq!(shield(1).armour(), 6);
+        assert_eq!(cloak(1).armour(), 2);
+        assert_eq!(quiver(1).armour(), 0);
+        assert!(!cloak(1).two_handed() && !quiver(1).two_handed());
         assert_eq!(armour(1, Slot::Chest, 12).armour(), 12);
         assert_eq!(sword(1).armour(), 0);
         assert_eq!(ring(1).armour(), 0);
@@ -1360,6 +1426,9 @@ mod tests {
         );
         assert_eq!(r.summary(), "Common Ring  +3 STR -2 DEX");
         assert_eq!(item(7, ItemKind::Amulet).summary(), "Common Amulet");
+        assert_eq!(cloak(8).summary(), "Common Cloak  2 armour");
+        let q = bonus(quiver(9), Attribute::Dexterity, 2);
+        assert_eq!(q.summary(), "Common Quiver  +2 DEX");
     }
 
     #[test]
@@ -1588,6 +1657,49 @@ mod tests {
             put(&mut inv, MAIN, weapon(2, k));
             assert!(inv.off_hand_blocked(), "{k:?}");
         }
+    }
+
+    #[test]
+    fn the_back_takes_a_cloak_or_a_quiver_whatever_is_in_hand() {
+        const BACK: Place = Place::Equipped(Slot::Back);
+        // A bow takes both hands and the quiver still goes on.
+        let mut inv = Inventory::new();
+        put(&mut inv, MAIN, weapon(1, WeaponKind::Bow));
+        put(&mut inv, Place::Backpack(0), quiver(2));
+        put(&mut inv, Place::Backpack(1), cloak(3));
+        assert!(inv.off_hand_blocked());
+        assert_eq!(inv.equip(Place::Backpack(0)), Ok(Slot::Back));
+        assert_eq!(id_at(&inv, MAIN), Some(1), "the bow stays in hand");
+        assert_eq!(id_at(&inv, BACK), Some(2));
+        // One or the other: the cloak takes the quiver's place.
+        assert_eq!(inv.equip(Place::Backpack(1)), Ok(Slot::Back));
+        assert_eq!(id_at(&inv, BACK), Some(3));
+        assert_eq!(id_at(&inv, Place::Backpack(1)), Some(2));
+        assert_eq!(id_at(&inv, MAIN), Some(1));
+        assert_invariants(&inv);
+        // Dragged, the same; and a shield in the other hand changes nothing.
+        put(&mut inv, MAIN, sword(4));
+        put(&mut inv, OFF, shield(5));
+        inv.move_item(Place::Backpack(1), BACK).unwrap();
+        assert_eq!(id_at(&inv, BACK), Some(2));
+        assert_eq!(id_at(&inv, Place::Backpack(1)), Some(3));
+        assert_eq!((id_at(&inv, MAIN), id_at(&inv, OFF)), (Some(4), Some(5)));
+        // Neither goes in a hand, and nothing else goes on the back.
+        let before = inv.clone();
+        assert_eq!(inv.move_item(BACK, OFF), Err(InvError::WrongSlot));
+        assert_eq!(
+            inv.move_item(Place::Backpack(1), OFF),
+            Err(InvError::WrongSlot)
+        );
+        assert_eq!(inv.move_item(OFF, BACK), Err(InvError::WrongSlot));
+        assert_eq!(inv.move_item(MAIN, BACK), Err(InvError::WrongSlot));
+        assert_eq!(inv, before);
+        // What is worn there counts.
+        put(&mut inv, BACK, bonus(cloak(6), Attribute::Agility, 3));
+        assert_eq!(inv.armour(), 6 + 2);
+        assert_eq!(inv.bonuses(), attrs([0, 0, 3, 0, 0, 0]));
+        assert_eq!(inv.unequip(Slot::Back), Ok(Place::Backpack(0)));
+        assert!(inv.equipped(Slot::Back).is_none());
     }
 
     #[test]

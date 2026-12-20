@@ -5,7 +5,8 @@
 //! from the run's [`ItemIds`], so the same seed gives the same loot.
 //!
 //! An item is built the way spec 4.5 describes: a base type (a kind of
-//! weapon, off-hand piece, armour slot, jewel or consumable), a rarity tier
+//! weapon, off-hand piece, back piece, armour slot, jewel or consumable), a
+//! rarity tier
 //! and rolled bonus properties, all scaled by the floor depth it was found
 //! on. The numbers are chosen against the enemies in `combat`:
 //!
@@ -35,8 +36,12 @@
 //!   but unseen from ordinary enemies, about one piece in fifty from the
 //!   first layer's boss, and nearer one in twelve from a boss deep down.
 //! - **What kind of item.** Gear leans towards the class: most weapons and
-//!   off-hand pieces are ones the class fights with, and every piece's first
-//!   bonus is on an attribute the class leans on. Health potions are the
+//!   off-hand pieces are ones the class fights with, most of what is made
+//!   for the back is what the class wears there (a quiver or a cloak for
+//!   the Ranger, a cloak for the others), and every piece's first bonus is
+//!   on an attribute the class leans on. The Ranger's bow takes both hands,
+//!   so most of what would have been an off-hand piece is made for the back
+//!   instead. Health potions are the
 //!   only healing, sized to restore about a quarter to a third of a starting
 //!   character's health on the first floor; mana potions turn up mostly for
 //!   the Mage; sight elixirs are uncommon.
@@ -44,8 +49,8 @@
 use crate::{
     combat::{self, EnemyKind},
     items::{
-        Attribute, Attributes, Character, Class, Consumable, Item, ItemIds, ItemKind, OffHandKind,
-        Place, Rarity, Slot, WeaponKind,
+        Attribute, Attributes, BackKind, Character, Class, Consumable, Item, ItemIds, ItemKind,
+        OffHandKind, Place, Rarity, Slot, WeaponKind,
     },
     rng::Rng,
 };
@@ -344,6 +349,8 @@ fn base_armour(slot: Slot) -> f32 {
 
 /// Armour of a common shield on the first floor.
 const SHIELD_ARMOUR: f32 = 6.0;
+/// Armour of a common cloak on the first floor: cloth, as little as a belt.
+const CLOAK_ARMOUR: f32 = 2.0;
 
 /// Health restored by a first-floor health potion: about a quarter of a
 /// starting Barbarian's health, a third of a Ranger's.
@@ -382,9 +389,6 @@ pub const WEAPONS: [WeaponKind; 7] = [
     WeaponKind::Wand,
 ];
 
-/// Every kind of off-hand piece.
-const OFF_HANDS: [OffHandKind; 3] = [OffHandKind::Shield, OffHandKind::Quiver, OffHandKind::Focus];
-
 /// The weapons `class` fights with. The Ranger uses bows only (spec 4.6).
 fn class_weapons(class: Class) -> &'static [WeaponKind] {
     match class {
@@ -399,12 +403,22 @@ fn class_weapons(class: Class) -> &'static [WeaponKind] {
     }
 }
 
-/// The off-hand piece that goes with `class`'s weapons.
-fn class_off_hand(class: Class) -> OffHandKind {
+/// The off-hand piece that goes with `class`'s weapons. The Ranger has
+/// none: a bow takes both hands.
+pub(crate) fn class_off_hand(class: Class) -> Option<OffHandKind> {
     match class {
-        Class::Barbarian => OffHandKind::Shield,
-        Class::Ranger => OffHandKind::Quiver,
-        Class::Mage => OffHandKind::Focus,
+        Class::Barbarian => Some(OffHandKind::Shield),
+        Class::Ranger => None,
+        Class::Mage => Some(OffHandKind::Focus),
+    }
+}
+
+/// What `class` wears on its back. Anyone may wear a cloak; the quiver is
+/// the Ranger's.
+pub(crate) fn class_backs(class: Class) -> &'static [BackKind] {
+    match class {
+        Class::Ranger => &[BackKind::Quiver, BackKind::Cloak],
+        Class::Barbarian | Class::Mage => &[BackKind::Cloak],
     }
 }
 
@@ -417,12 +431,14 @@ fn starter_weapon_kind(class: Class) -> WeaponKind {
     }
 }
 
-/// The chance a weapon or off-hand piece is one the class uses.
+/// The chance a weapon, an off-hand piece or a piece for the back is one
+/// the class uses.
 const CLASS_LEAN: f32 = 0.8;
 
 /// Weights for what kind of gear a piece is: weapon, off-hand, armour,
-/// amulet, ring, trinket.
-const GEAR_WEIGHTS: [f32; 6] = [24.0, 8.0, 48.0, 6.0, 9.0, 5.0];
+/// amulet, ring, trinket, back. The back counts for about as much as any
+/// one of the seven armour slots.
+const GEAR_WEIGHTS: [f32; 7] = [24.0, 8.0, 48.0, 6.0, 9.0, 5.0, 7.0];
 
 /// Rarity weights before luck, common first. Luck multiplies tier `i` by
 /// `luck^i`, so legendaries, tiny at a luck of 1, gain on every other tier
@@ -468,7 +484,13 @@ fn off_hand_names(kind: OffHandKind) -> &'static [&'static str] {
     match kind {
         OffHandKind::Shield => &["Shield", "Buckler", "Pavise"],
         OffHandKind::Focus => &["Skull", "Tome", "Orb", "Grimoire"],
-        OffHandKind::Quiver => &["Quiver", "Arrow Case"],
+    }
+}
+
+fn back_names(kind: BackKind) -> &'static [&'static str] {
+    match kind {
+        BackKind::Cloak => &["Cloak", "Cape", "Shroud", "Mantle"],
+        BackKind::Quiver => &["Quiver", "Arrow Case"],
     }
 }
 
@@ -535,18 +557,34 @@ impl<'a> Smith<'a> {
                 let kind = self.lean(class_weapons(self.class), &WEAPONS);
                 self.weapon(kind, rarity)
             }
-            1 => {
-                let kind = self.lean(&[class_off_hand(self.class)], &OFF_HANDS);
-                self.off_hand(kind, rarity)
-            }
+            1 => match class_off_hand(self.class) {
+                Some(own) => {
+                    let kind = self.lean(&[own], &OffHandKind::ALL);
+                    self.off_hand(kind, rarity)
+                }
+                // Both hands are on the bow: mostly something for the back
+                // in its place.
+                None if self.rng.chance(CLASS_LEAN) => self.back_piece(rarity),
+                None => {
+                    let kind = *self.rng.pick(&OffHandKind::ALL);
+                    self.off_hand(kind, rarity)
+                }
+            },
             2 => {
                 let slot = *self.rng.pick(&Slot::ARMOUR);
                 self.armour(slot, rarity)
             }
             3 => self.jewel(ItemKind::Amulet, rarity),
             4 => self.jewel(ItemKind::Ring, rarity),
-            _ => self.jewel(ItemKind::Trinket, rarity),
+            5 => self.jewel(ItemKind::Trinket, rarity),
+            _ => self.back_piece(rarity),
         }
+    }
+
+    /// Something for the back, leaning towards what the class wears there.
+    fn back_piece(&mut self, rarity: Rarity) -> Item {
+        let kind = self.lean(class_backs(self.class), &BackKind::ALL);
+        self.back(kind, rarity)
     }
 
     /// One of `own` most of the time, else one of the rest of `all`.
@@ -583,17 +621,32 @@ impl<'a> Smith<'a> {
         self.make(weapon_names(kind), rarity, item, plain)
     }
 
-    /// An off-hand piece. Shields carry armour; a focus or quiver carries
-    /// one more bonus instead.
+    /// An off-hand piece. Shields carry armour; a focus carries one more
+    /// bonus instead.
     pub(crate) fn off_hand(&mut self, kind: OffHandKind, rarity: Rarity) -> Item {
         let armour = match kind {
             OffHandKind::Shield => self.armour_value(SHIELD_ARMOUR, rarity),
-            OffHandKind::Focus | OffHandKind::Quiver => 0,
+            OffHandKind::Focus => 0,
         };
         self.make(
             off_hand_names(kind),
             rarity,
             ItemKind::OffHand { kind, armour },
+            false,
+        )
+    }
+
+    /// A piece for the back. A cloak carries a little armour; a quiver
+    /// carries one more bonus instead.
+    pub(crate) fn back(&mut self, kind: BackKind, rarity: Rarity) -> Item {
+        let armour = match kind {
+            BackKind::Cloak => self.armour_value(CLOAK_ARMOUR, rarity),
+            BackKind::Quiver => 0,
+        };
+        self.make(
+            back_names(kind),
+            rarity,
+            ItemKind::Back { kind, armour },
             false,
         )
     }
@@ -692,6 +745,7 @@ impl<'a> Smith<'a> {
                     | ItemKind::Ring
                     | ItemKind::Trinket
                     | ItemKind::OffHand { armour: 0, .. }
+                    | ItemKind::Back { armour: 0, .. }
             );
             self.bonuses(rarity, only_bonuses)
         };
@@ -1002,6 +1056,9 @@ mod tests {
             ItemKind::OffHand { kind, armour } => {
                 assert_eq!(armour > 0, kind == OffHandKind::Shield)
             }
+            ItemKind::Back { kind, armour } => {
+                assert_eq!(armour > 0, kind == BackKind::Cloak)
+            }
             ItemKind::Consumable(Consumable::HealthPotion(n) | Consumable::ManaPotion(n)) => {
                 assert!(n > 0)
             }
@@ -1202,7 +1259,7 @@ mod tests {
                 let table = LADDER
                     .iter()
                     .map(|&(name, source)| {
-                        let (shares, mean) = rarity_odds(source, depth, 30_000, 77);
+                        let (shares, mean) = rarity_odds(source, depth, 300_000, 77);
                         (name, shares, mean)
                     })
                     .collect();
@@ -1235,13 +1292,16 @@ mod tests {
             }
             // Clearly, not by a hair: a sixth of a tier or more on average,
             // even deep down, where every good source crowds towards epic.
+            // There the boss leads the sub-boss by 0.171, so the tables
+            // are rolled many times over to measure it steadily.
             let mean = |name: &str| table.iter().find(|r| r.0 == name).unwrap().2;
             let (secret, sub_boss, boss) = (mean("secret chest"), mean("sub-boss"), mean("boss"));
+            const SIXTH: f32 = 1.0 / 6.0;
             assert!(
-                sub_boss - secret > 0.17,
+                sub_boss - secret > SIXTH,
                 "depth {depth}: {secret} {sub_boss}"
             );
-            assert!(boss - sub_boss > 0.17, "depth {depth}: {sub_boss} {boss}");
+            assert!(boss - sub_boss > SIXTH, "depth {depth}: {sub_boss} {boss}");
             // A breakable's gear is mostly common, more so than an enemy's.
             let (breakable, enemy) = (table[0].1, table[1].1);
             assert!(
@@ -1436,6 +1496,12 @@ mod tests {
             |it| it.armour() as f32,
         );
         assert_grows(&shield, "shield armour");
+        let cloak = grid(
+            200,
+            |s, r| s.back(BackKind::Cloak, r),
+            |it| it.armour() as f32,
+        );
+        assert_grows(&cloak, "cloak armour");
         let total = |it: &Item| it.bonuses.0.iter().sum::<i32>() as f32;
         let bonuses = grid(200, |s, r| s.jewel(ItemKind::Ring, r), total);
         assert_grows(&bonuses, "bonuses");
@@ -1448,6 +1514,11 @@ mod tests {
             assert_eq!(it.bonuses.0.iter().filter(|&&v| v != 0).count(), i + 1);
             let ring = smith.jewel(ItemKind::Ring, r);
             assert_eq!(ring.bonuses.0.iter().filter(|&&v| v != 0).count(), i + 2);
+            // A cloak has its armour; a quiver, having none, one more bonus.
+            let cloak = smith.back(BackKind::Cloak, r);
+            assert_eq!(cloak.bonuses.0.iter().filter(|&&v| v != 0).count(), i + 1);
+            let quiver = smith.back(BackKind::Quiver, r);
+            assert_eq!(quiver.bonuses.0.iter().filter(|&&v| v != 0).count(), i + 2);
         }
     }
 
@@ -1496,12 +1567,42 @@ mod tests {
                     _ => None,
                 })
                 .collect();
-            let own_off = off.iter().filter(|&&k| k == class_off_hand(class)).count() as f32
-                / off.len() as f32;
-            assert!(
-                (0.7..0.9).contains(&own_off),
-                "{class:?} own off-hands {own_off}"
-            );
+            let off_share = off.len() as f32 / gear.len() as f32;
+            match class_off_hand(class) {
+                Some(own) => {
+                    let own_off =
+                        off.iter().filter(|&&k| k == own).count() as f32 / off.len() as f32;
+                    assert!(
+                        (0.7..0.9).contains(&own_off),
+                        "{class:?} own off-hands {own_off}"
+                    );
+                    assert!((0.05..0.1).contains(&off_share), "{class:?} {off_share}");
+                }
+                // Both hands on the bow: few off-hand pieces, though some.
+                None => assert!((0.005..0.03).contains(&off_share), "{class:?} {off_share}"),
+            }
+            // What is made for the back is mostly what the class wears
+            // there, and the Ranger, with no off-hand piece, gets more.
+            let backs: Vec<BackKind> = gear
+                .iter()
+                .filter_map(|it| match it.kind {
+                    ItemKind::Back { kind, .. } => Some(kind),
+                    _ => None,
+                })
+                .collect();
+            let back_share = backs.len() as f32 / gear.len() as f32;
+            let quivers = backs.iter().filter(|&&k| k == BackKind::Quiver).count() as f32
+                / backs.len() as f32;
+            if class == Class::Ranger {
+                assert!((0.09..0.16).contains(&back_share), "{class:?} {back_share}");
+                assert!((0.4..0.6).contains(&quivers), "{class:?} quivers {quivers}");
+            } else {
+                assert!(
+                    (0.045..0.085).contains(&back_share),
+                    "{class:?} {back_share}"
+                );
+                assert!((0.1..0.3).contains(&quivers), "{class:?} quivers {quivers}");
+            }
             // Every piece has a bonus on an attribute the class leans on.
             let [p, q] = class.primary_attributes();
             for it in &gear {

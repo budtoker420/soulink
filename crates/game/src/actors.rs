@@ -17,7 +17,7 @@ use crate::{
         Stance, Stroke, Swing,
     },
     inventory_ui::rarity_color,
-    items::{Consumable, Item, ItemId, ItemKind, OffHandKind, Rarity, Slot, WeaponKind},
+    items::{BackKind, Consumable, Item, ItemId, ItemKind, OffHandKind, Rarity, Slot, WeaponKind},
     models::{self, Model, part},
 };
 
@@ -649,7 +649,11 @@ pub fn ground_model(item: &Item) -> Model {
         ItemKind::OffHand { kind, .. } => match kind {
             OffHandKind::Shield => Model::Shield,
             OffHandKind::Focus => Model::Focus,
-            OffHandKind::Quiver => Model::Quiver,
+        },
+        ItemKind::Back { kind, .. } => match kind {
+            // Until a cloak has a model of its own it lies as a quiver does.
+            BackKind::Cloak => Model::Quiver,
+            BackKind::Quiver => Model::Quiver,
         },
         ItemKind::Armour { slot, .. } => match slot {
             Slot::Head => Model::Helm,
@@ -1305,7 +1309,7 @@ mod tests {
         }
     }
 
-    /// One item of every kind: each weapon, off-hand, armour slot, piece of
+    /// One item of every kind: each weapon, off-hand, back piece, armour slot, piece of
     /// jewellery and consumable.
     fn every_kind() -> Vec<ItemKind> {
         let mut kinds: Vec<ItemKind> = [
@@ -1324,10 +1328,8 @@ mod tests {
             max_damage: 2,
         })
         .collect();
-        kinds.extend(
-            [OffHandKind::Shield, OffHandKind::Focus, OffHandKind::Quiver]
-                .map(|kind| ItemKind::OffHand { kind, armour: 1 }),
-        );
+        kinds.extend(OffHandKind::ALL.map(|kind| ItemKind::OffHand { kind, armour: 1 }));
+        kinds.extend(BackKind::ALL.map(|kind| ItemKind::Back { kind, armour: 1 }));
         kinds.extend(Slot::ARMOUR.map(|slot| ItemKind::Armour { slot, armour: 1 }));
         kinds.extend([ItemKind::Amulet, ItemKind::Ring, ItemKind::Trinket]);
         kinds.extend(

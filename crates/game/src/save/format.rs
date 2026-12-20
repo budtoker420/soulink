@@ -29,8 +29,8 @@ use engine::glam::Vec2;
 
 use super::{SaveId, Summary, Where};
 use crate::items::{
-    Attributes, BACKPACK_SIZE, BELT_SIZE, Character, Class, Consumable, Inventory, Item, ItemId,
-    ItemKind, OffHandKind, Place, Rarity, Slot, WeaponKind,
+    Attributes, BACKPACK_SIZE, BELT_SIZE, BackKind, Character, Class, Consumable, Inventory, Item,
+    ItemId, ItemKind, OffHandKind, Place, Rarity, Slot, WeaponKind,
 };
 
 /// The format this game writes. A file saying a later one is not read.
@@ -178,7 +178,6 @@ const WEAPONS: [WeaponKind; 7] = [
     WeaponKind::Staff,
     WeaponKind::Wand,
 ];
-const OFF_HANDS: [OffHandKind; 3] = [OffHandKind::Shield, OffHandKind::Focus, OffHandKind::Quiver];
 
 /// A name as the file spells it: lower case, no spaces.
 fn word(name: &str) -> String {
@@ -195,6 +194,7 @@ fn item_text(item: &Item) -> String {
             max_damage,
         } => format!("weapon {} {min_damage} {max_damage}", word(kind.name())),
         ItemKind::OffHand { kind, armour } => format!("offhand {} {armour}", word(kind.name())),
+        ItemKind::Back { kind, armour } => format!("back {} {armour}", word(kind.name())),
         ItemKind::Armour { slot, armour } => format!("armour {} {armour}", slot.index()),
         ItemKind::Amulet => "amulet".to_string(),
         ItemKind::Ring => "ring".to_string(),
@@ -447,11 +447,34 @@ fn parse_item(key: &str, text: &str) -> Result<Item, String> {
         }
         "offhand" => {
             let name = w.word()?;
-            let kind = *OFF_HANDS
+            // A quiver was an off-hand piece before there was a back to
+            // wear it on, and a file from then still says so.
+            if name == word(BackKind::Quiver.name()) {
+                ItemKind::Back {
+                    kind: BackKind::Quiver,
+                    armour: w.num()?,
+                }
+            } else {
+                let kind = *OffHandKind::ALL
+                    .iter()
+                    .find(|k| word(k.name()) == name)
+                    .ok_or_else(|| format!("{key}: no such off-hand piece as {name:?}"))?;
+                ItemKind::OffHand {
+                    kind,
+                    armour: w.num()?,
+                }
+            }
+        }
+        // Read since the back became a place to wear things; files from
+        // before hold no such line, so they read as they always did and
+        // the version stands.
+        "back" => {
+            let name = w.word()?;
+            let kind = *BackKind::ALL
                 .iter()
                 .find(|k| word(k.name()) == name)
-                .ok_or_else(|| format!("{key}: no such off-hand piece as {name:?}"))?;
-            ItemKind::OffHand {
+                .ok_or_else(|| format!("{key}: nothing called {name:?} is worn on the back"))?;
+            ItemKind::Back {
                 kind,
                 armour: w.num()?,
             }
@@ -637,9 +660,17 @@ impl Save {
         for (key, size, place) in cells {
             for value in lines.all(key) {
                 let (cell, item) = parse_cell(key, value)?;
-                let place = place(cell)
+                let mut place = place(cell)
                     .filter(|_| cell < size)
                     .ok_or_else(|| format!("{key}: there is no cell {cell}"))?;
+                // A quiver held in the off hand, in a file from before it
+                // went on the back: it goes there now. Such a file has
+                // nothing else on the back to be in its way.
+                if place == Place::Equipped(Slot::OffHand)
+                    && matches!(item.kind, ItemKind::Back { .. })
+                {
+                    place = Place::Equipped(Slot::Back);
+                }
                 if !inventory.restore(place, item) {
                     return Err(format!("{key}: cell {cell} cannot hold what is in it"));
                 }
@@ -918,9 +949,14 @@ pub(crate) mod tests {
         }));
         assert_eq!(loot::WEAPONS.len(), WEAPONS.len());
         kinds.extend(
-            OFF_HANDS
+            OffHandKind::ALL
                 .into_iter()
                 .map(|kind| ItemKind::OffHand { kind, armour: 4 }),
+        );
+        kinds.extend(
+            BackKind::ALL
+                .into_iter()
+                .map(|kind| ItemKind::Back { kind, armour: 2 }),
         );
         kinds.extend(
             Slot::ARMOUR
@@ -933,6 +969,103 @@ pub(crate) mod tests {
             // A bar in a name is kept: only the first bar parts the name off.
             assert_eq!(parse_item("item", &text), Ok(it), "{text}");
         }
+    }
+
+    #[test]
+    fn what_is_worn_on_the_back_comes_back_there() {
+        let piece = |id: u32, kind: BackKind, armour: u32| Item {
+            id: ItemId(id),
+            name: format!("Grim {}", kind.name()),
+            rarity: Rarity::Rare,
+            kind: ItemKind::Back { kind, armour },
+            bonuses: Attributes([0, 1, 2, 0, 0, 0]),
+            item_level: 3,
+        };
+        for (worn, carried) in [
+            (
+                piece(7001, BackKind::Cloak, 3),
+                piece(7002, BackKind::Quiver, 0),
+            ),
+            (
+                piece(7001, BackKind::Quiver, 0),
+                piece(7002, BackKind::Cloak, 3),
+            ),
+        ] {
+            let mut save = sample(Class::Ranger);
+            let inv = &mut save.character.inventory;
+            let _ = inv.take(Place::Equipped(Slot::Back));
+            let _ = inv.take(Place::Backpack(BACKPACK_SIZE - 1));
+            assert!(inv.restore(Place::Equipped(Slot::Back), worn.clone()));
+            assert!(inv.restore(Place::Backpack(BACKPACK_SIZE - 1), carried.clone()));
+            let text = save.to_text();
+            let last = Slot::ALL.len() - 1;
+            assert_eq!(Slot::ALL[last], Slot::Back);
+            assert!(text.contains(&format!("worn = {last} 7001 ")), "{text}");
+            let back = Save::parse(&text).expect("it reads back");
+            assert_eq!(back.to_text(), text);
+            let inv = &back.character.inventory;
+            assert_eq!(inv.equipped(Slot::Back), Some(&worn));
+            assert_eq!(inv.get(Place::Backpack(BACKPACK_SIZE - 1)), Some(&carried));
+        }
+    }
+
+    #[test]
+    fn a_quiver_from_before_the_back_slot_goes_on_the_back() {
+        // A file from before the back was a place to wear things: no slot
+        // past the trinket's, and a quiver an off-hand piece, here held
+        // beside a sword and with another in the pack.
+        let mut save = sample(Class::Ranger);
+        let inv = &mut save.character.inventory;
+        for slot in [Slot::MainHand, Slot::OffHand, Slot::Back] {
+            let _ = inv.take(Place::Equipped(slot));
+        }
+        for cell in 0..BACKPACK_SIZE {
+            let place = Place::Backpack(cell);
+            let for_the_back = matches!(
+                inv.get(place).map(|it| it.kind),
+                Some(ItemKind::Back { .. })
+            );
+            if for_the_back || cell == BACKPACK_SIZE - 1 {
+                let _ = inv.take(place);
+            }
+        }
+        let text = save.to_text();
+        assert!(
+            !text.contains("quiver") && !text.contains("cloak"),
+            "{text}"
+        );
+        let old = format!(
+            "{text}worn = {} 8001 0 1 0 0 0 0 0 0 weapon sword 3 6 | Worn Sword\n\
+             worn = {} 8002 1 2 0 0 0 2 0 0 offhand quiver 0 | Grim Quiver\n\
+             pack = {} 8003 0 1 0 0 1 0 0 0 offhand quiver 0 | Worn Arrow Case\n",
+            Slot::MainHand.index(),
+            Slot::OffHand.index(),
+            BACKPACK_SIZE - 1,
+        );
+        let back = Save::parse(&old).expect("an old file still reads");
+        let inv = &back.character.inventory;
+        assert!(inv.equipped(Slot::OffHand).is_none());
+        let worn = inv.equipped(Slot::Back).expect("the quiver, on the back");
+        assert_eq!((worn.id, worn.name.as_str()), (ItemId(8002), "Grim Quiver"));
+        let quiver = ItemKind::Back {
+            kind: BackKind::Quiver,
+            armour: 0,
+        };
+        assert_eq!(worn.kind, quiver);
+        assert_eq!(worn.bonuses, Attributes([0, 0, 0, 2, 0, 0]));
+        let carried = inv.get(Place::Backpack(BACKPACK_SIZE - 1)).unwrap();
+        assert_eq!((carried.id, carried.kind), (ItemId(8003), quiver));
+        assert_eq!(
+            inv.equipped(Slot::MainHand).map(|it| it.id),
+            Some(ItemId(8001))
+        );
+        // Written again it is a piece for the back, in the back's own slot.
+        let again = back.to_text();
+        assert!(again.contains("back quiver 0 | Grim Quiver"), "{again}");
+        assert!(!again.contains("offhand quiver"), "{again}");
+        let once_more = Save::parse(&again).expect("and reads back again");
+        assert_eq!(once_more.to_text(), again);
+        assert_eq!(once_more.character.inventory, back.character.inventory);
     }
 
     #[test]

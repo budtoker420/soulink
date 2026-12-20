@@ -581,13 +581,14 @@ const SIDE_GAP: f32 = 32.0;
 /// belt fits in one row under them.
 const PACK_COLS: usize = 10;
 const MIN_PACK_COLS: usize = BELT_SIZE;
-/// What is worn, in the order it is shown: weapons, armour head to foot,
-/// jewellery.
-pub const WORN: [Slot; 13] = [
+/// What is worn, in the order it is shown: weapons, armour head to foot
+/// (what hangs on the back after the shoulders it hangs from), jewellery.
+pub const WORN: [Slot; 14] = [
     Slot::MainHand,
     Slot::OffHand,
     Slot::Head,
     Slot::Shoulders,
+    Slot::Back,
     Slot::Chest,
     Slot::Hands,
     Slot::Waist,
@@ -615,7 +616,7 @@ pub struct ShopLayout {
     pub belt: [Rect; BELT_SIZE],
     /// What is worn, in [`WORN`] order, when there is room to show it.
     pub worn_plate: Option<Rect>,
-    pub worn: Option<[Rect; 13]>,
+    pub worn: Option<[Rect; WORN.len()]>,
     /// The line between the two sides.
     pub divider: Rect,
 }

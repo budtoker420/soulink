@@ -193,7 +193,7 @@ pub struct Layout {
     /// The plate behind the paper doll.
     pub doll: Rect,
     /// Indexed by `Slot::index()`.
-    pub equipment: [Rect; 13],
+    pub equipment: [Rect; Slot::ALL.len()],
     pub pack: [Rect; BACKPACK_SIZE],
     pub belt: [Rect; BELT_SIZE],
     pub status: Rect,
@@ -238,6 +238,7 @@ fn equipment_design(slot: Slot) -> Rect {
         Slot::Hands => cell(DOLL_RI, row(2.0)),
         Slot::RingLeft => cell(DOLL_RI, row(3.0)),
         Slot::RingRight => cell(DOLL_RI, row(4.0)),
+        Slot::Back => cell(DOLL_RI, row(5.0)),
         Slot::MainHand => Rect::new(DOLL_LO, row(2.0), CELL, 2.0 * CELL + 10.0),
         Slot::OffHand => Rect::new(DOLL_RO, row(2.0), CELL, 2.0 * CELL + 10.0),
     }
@@ -263,7 +264,7 @@ impl Layout {
             info: [Rect::ZERO; INFO_TILES],
             perks: Rect::ZERO,
             doll: Rect::ZERO,
-            equipment: [Rect::ZERO; 13],
+            equipment: [Rect::ZERO; Slot::ALL.len()],
             pack: [Rect::ZERO; BACKPACK_SIZE],
             belt: [Rect::ZERO; BELT_SIZE],
             status: Rect::ZERO,
@@ -1722,7 +1723,7 @@ fn gear_parts(slot: Slot) -> &'static [(f32, f32, f32, f32)] {
         Slot::RingRight => &[(1024.0, 250.0, 6.0, 6.0)],
         Slot::Trinket => &[(976.0, 222.0, 8.0, 14.0)],
         // Weapons are drawn as icons in the hands.
-        Slot::MainHand | Slot::OffHand => &[],
+        Slot::MainHand | Slot::OffHand | Slot::Back => &[],
     }
 }
 
@@ -2332,7 +2333,10 @@ mod tests {
     #[test]
     fn every_place_has_a_cell() {
         let l = Layout::new(1280, 720);
-        assert_eq!(all_places().count(), 13 + BACKPACK_SIZE + BELT_SIZE);
+        assert_eq!(
+            all_places().count(),
+            Slot::ALL.len() + BACKPACK_SIZE + BELT_SIZE
+        );
         for slot in Slot::ALL {
             assert!(l.cell(Place::Equipped(slot)).is_some());
         }

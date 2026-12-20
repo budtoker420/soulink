@@ -20,7 +20,7 @@ use engine::{Color, Ui};
 
 pub use crate::pixel_art::Style;
 use crate::{
-    items::{Class, Consumable, Item, ItemKind, OffHandKind, Slot, WeaponKind},
+    items::{BackKind, Class, Consumable, Item, ItemKind, OffHandKind, Slot, WeaponKind},
     pixel_art::{self, Inks},
 };
 
@@ -50,6 +50,8 @@ const BONE: Color = Color::rgb8(198, 186, 152);
 pub enum Icon {
     Weapon(WeaponKind),
     OffHand(OffHandKind),
+    /// What is worn on the back.
+    Back(BackKind),
     /// An armour piece for this armour slot.
     Armour(Slot),
     Amulet,
@@ -70,6 +72,7 @@ pub fn item_icon(item: &Item) -> Icon {
     match item.kind {
         ItemKind::Weapon { kind, .. } => Icon::Weapon(kind),
         ItemKind::OffHand { kind, .. } => Icon::OffHand(kind),
+        ItemKind::Back { kind, .. } => Icon::Back(kind),
         ItemKind::Armour { slot, .. } => Icon::Armour(slot),
         ItemKind::Amulet => Icon::Amulet,
         ItemKind::Ring => Icon::Ring,
@@ -87,6 +90,7 @@ pub fn slot_icon(slot: Slot) -> Icon {
         Slot::Neck => Icon::Amulet,
         Slot::RingLeft | Slot::RingRight => Icon::Ring,
         Slot::Trinket => Icon::Trinket,
+        Slot::Back => Icon::Back(BackKind::Cloak),
         armour => Icon::Armour(armour),
     }
 }
@@ -107,7 +111,11 @@ impl Icon {
             Icon::OffHand(kind) => match kind {
                 OffHandKind::Shield => &art::SHIELD,
                 OffHandKind::Focus => &art::FOCUS,
-                OffHandKind::Quiver => &art::QUIVER,
+            },
+            Icon::Back(kind) => match kind {
+                // Until the cloak's own picture is drawn, the quiver's.
+                BackKind::Cloak => &art::QUIVER,
+                BackKind::Quiver => &art::QUIVER,
             },
             Icon::Armour(slot) => match slot {
                 Slot::Head => &art::HELM,
@@ -123,6 +131,7 @@ impl Icon {
                 Slot::Neck => &art::AMULET,
                 Slot::RingLeft | Slot::RingRight => &art::RING,
                 Slot::Trinket => &art::TRINKET,
+                Slot::Back => Icon::Back(BackKind::Cloak).art(),
             },
             Icon::Amulet => &art::AMULET,
             Icon::Ring => &art::RING,
@@ -280,9 +289,9 @@ mod tests {
             Icon::Coins,
         ];
         icons.extend(crate::loot::WEAPONS.map(Icon::Weapon));
-        icons.extend(
-            [OffHandKind::Shield, OffHandKind::Focus, OffHandKind::Quiver].map(Icon::OffHand),
-        );
+        icons.extend(OffHandKind::ALL.map(Icon::OffHand));
+        // The cloak joins these with its picture.
+        icons.push(Icon::Back(BackKind::Quiver));
         icons.extend(Slot::ALL.map(Icon::Armour));
         icons
     }
