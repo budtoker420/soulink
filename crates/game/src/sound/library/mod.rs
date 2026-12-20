@@ -12,6 +12,7 @@
 mod ambience;
 mod combat;
 mod creatures;
+mod enchants;
 mod magic;
 mod materials;
 mod props;
@@ -25,6 +26,7 @@ pub use ambience::{LOOP_RATE, LoopId};
 use ambience::{chain, drip, moan, settle, skitter};
 use combat::*;
 use creatures::*;
+use enchants::*;
 use magic::*;
 use props::*;
 use reward::*;
@@ -149,10 +151,24 @@ pub enum SoundId {
     RageShort,
     /// A Powersurge taking a kill by magic: a brief bright shimmer.
     Surge,
+    /// Riposte's blow after a parry landing: a thin steel ring, rising.
+    Riposte,
+    /// Thorns biting an attacker: a dry, splintering rasp.
+    Thorns,
+    /// Stamina given back, by Slipstream or Reaver: a breath drawn in.
+    Breath,
+    /// Mana given back by Siphoning: a soft tone drawn upwards.
+    Siphon,
+    /// Ambush's blow on the unaware: a deep hollow knock under the hit.
+    Ambush,
+    /// Flurry at its full count: a ratchet wound tight.
+    Flurry,
+    /// Plunder's kill paying more: a coin flicked and caught.
+    Plunder,
 }
 
 impl SoundId {
-    pub const ALL: [SoundId; 63] = [
+    pub const ALL: [SoundId; 70] = [
         SoundId::SwingLight,
         SoundId::SwingHeavy,
         SoundId::Miss,
@@ -216,6 +232,13 @@ impl SoundId {
         SoundId::RageLoosed,
         SoundId::RageShort,
         SoundId::Surge,
+        SoundId::Riposte,
+        SoundId::Thorns,
+        SoundId::Breath,
+        SoundId::Siphon,
+        SoundId::Ambush,
+        SoundId::Flurry,
+        SoundId::Plunder,
     ];
 
     /// Its position in [`SoundId::ALL`].
@@ -289,6 +312,13 @@ impl SoundId {
             SoundId::RageLoosed => "rage_loosed",
             SoundId::RageShort => "rage_short",
             SoundId::Surge => "surge",
+            SoundId::Riposte => "riposte",
+            SoundId::Thorns => "thorns",
+            SoundId::Breath => "breath",
+            SoundId::Siphon => "siphon",
+            SoundId::Ambush => "ambush",
+            SoundId::Flurry => "flurry",
+            SoundId::Plunder => "plunder",
         }
     }
 
@@ -383,6 +413,13 @@ impl SoundId {
             SoundId::RageLoosed => rage_loosed(d),
             SoundId::RageShort => rage_short(d),
             SoundId::Surge => surge(d),
+            SoundId::Riposte => riposte(d),
+            SoundId::Thorns => thorns(d),
+            SoundId::Breath => breath_in(d),
+            SoundId::Siphon => siphon(d),
+            SoundId::Ambush => ambush(d),
+            SoundId::Flurry => flurry(d),
+            SoundId::Plunder => plunder(d),
         };
         finish(raw, self.level())
     }

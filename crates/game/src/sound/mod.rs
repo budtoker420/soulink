@@ -32,6 +32,7 @@ pub use library::{LOOP_RATE, LoopId, SoundId};
 use crate::{
     combat::{Chest, EnemyKind, Event, ShotKind, Stroke},
     decor::{PropKind, Stuff},
+    enchants::Enchant,
     items::WeaponKind,
     rng::Rng,
     world::Used,
@@ -292,9 +293,19 @@ pub fn bed_trim_for(samples: &[f32]) -> f32 {
 /// where a blow lands, a surge taken glitters with the handling of things, under
 /// the death cry it follows, and too little rage to loose is the quietest
 /// thing in the fight, under even a footstep.
+///
+/// The enchants' sounds are the player's own too, and ride on what they
+/// answer: a parry's next blow, a hit, a dodge, a kill. They are heard
+/// time and again, so they sit down by the footsteps, well under the
+/// swing and further still under the hit or the death cry they come with:
+/// a hint laid over the blow, never a sound that hides it.
 pub fn tier(id: SoundId) -> f32 {
     use SoundId::*;
     match id {
+        Riposte | Ambush => -10.0,
+        Thorns | Plunder => -10.5,
+        Flurry | Siphon => -11.0,
+        Breath => -12.0,
         RageShort => -16.5,
         Surge => -7.0,
         RageLoosed => -2.0,
@@ -451,6 +462,7 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
     // struck.
     let mut props: Vec<Cue> = Vec::new();
     let mut noticed: Vec<EnemyKind> = Vec::new();
+    let mut enchanted: Vec<SoundId> = Vec::new();
     let blows = |struck: &mut Vec<(EnemyKind, Vec2)>, out: &mut Vec<Cue>, gain: f32, rate: f32| {
         let heard = struck.len().min(MAX_BLOWS);
         for (k, (kind, pos)) in struck.drain(..).take(MAX_BLOWS).enumerate() {
@@ -645,8 +657,18 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
             Event::OutOfStamina => out.push(Cue::new(SoundId::Deny).gain(0.6).rate(0.85)),
             Event::PropStruck { kind, pos } => props.push(prop_cue(kind, pos, false)),
             Event::PropBroken { kind, pos, .. } => props.push(prop_cue(kind, pos, true)),
-            // What a worn enchant sounds like when it does its work: none yet.
-            Event::Proc { .. } => {}
+            // A worn enchant doing its work. Each sound once a tick: a blow
+            // through a pack, or a heavy felling three, is one riposte or
+            // one coin, and a dodge and a kill both giving stamina back in
+            // the same moment are one breath.
+            Event::Proc { enchant } => {
+                if let Some(cue) = enchant_cue(enchant)
+                    && !enchanted.contains(&cue.id)
+                {
+                    enchanted.push(cue.id);
+                    out.push(cue);
+                }
+            }
         }
     }
     // Anything struck with nothing after it to say how: a plain blow.
@@ -716,6 +738,42 @@ pub const SURGE_DELAY: f32 = 0.15;
 /// added): a brief bright shimmer, once however many fell in the tick.
 pub fn surge_cue() -> Option<Cue> {
     Some(Cue::new(SoundId::Surge).delay(SURGE_DELAY))
+}
+
+// The enchants' sounds (spec 4.5), each heard by the player alone.
+
+/// Seconds an enchant's sound waits after the blow it rode on: the blow's
+/// own crack is heard first and the enchant over its tail.
+pub const ENCHANT_AFTER_BLOW: f32 = 0.03;
+/// Seconds an enchant's sound waits after the kill it rode on: the death
+/// cry has begun (see [`DEATH_AFTER`]), and what the kill gave back is
+/// heard over it, as a surge is.
+pub const ENCHANT_AFTER_KILL: f32 = SURGE_DELAY;
+
+/// What a worn enchant sounds like when it does its work (an
+/// [`Event::Proc`]), if it says anything. Riposte rings over the blow after
+/// a parry and Ambush knocks deep under a blow on the unaware; Thorns
+/// rasps over a blow taken or blocked, as it bites back at whoever dealt
+/// it; Flurry's ratchet tightens on
+/// the hit that fills its count. Stamina given back is a breath drawn in,
+/// whether a dodge (Slipstream, a little quicker, as the dash is still
+/// going) or a kill (Reaver) gave it. After a kill, mana drawn in
+/// (Siphoning) and then a coin flicked (Plunder) follow one another, so a
+/// kill that does all three is three small sounds, not one smear. The
+/// steady enchants (Leeching, Cruel and the like) say nothing.
+pub fn enchant_cue(enchant: Enchant) -> Option<Cue> {
+    use SoundId as S;
+    Some(match enchant {
+        Enchant::Riposte => Cue::new(S::Riposte).delay(ENCHANT_AFTER_BLOW),
+        Enchant::Ambush => Cue::new(S::Ambush),
+        Enchant::Thorns => Cue::new(S::Thorns).delay(ENCHANT_AFTER_BLOW),
+        Enchant::Flurry => Cue::new(S::Flurry).delay(ENCHANT_AFTER_BLOW),
+        Enchant::Slipstream => Cue::new(S::Breath).rate(1.08).delay(0.06),
+        Enchant::Reaver => Cue::new(S::Breath).delay(ENCHANT_AFTER_KILL),
+        Enchant::Siphoning => Cue::new(S::Siphon).delay(ENCHANT_AFTER_KILL + 0.05),
+        Enchant::Plunder => Cue::new(S::Plunder).delay(ENCHANT_AFTER_KILL + 0.12),
+        _ => return None,
+    })
 }
 
 // [Town]'s own sounds, and the portals'. Each is heard by the player alone
@@ -2367,6 +2425,9 @@ mod tests {
             events.push(Event::ShotHit { kind, pos: p });
             events.push(Event::ShotSpent { kind, pos: p });
         }
+        for enchant in Enchant::ALL {
+            events.push(Event::Proc { enchant });
+        }
         for kind in PropKind::ALL {
             events.push(Event::PropStruck { kind, pos: p });
             events.push(Event::PropBroken {
@@ -2576,6 +2637,133 @@ mod tests {
             assert!(surge < heard(kill) - 5.0, "{surge} against {kill:?}");
         }
         assert!(surge < heard(PickUp) && surge > short + 3.0, "{surge}");
+    }
+
+    /// The enchants that announce themselves, and the sound each makes.
+    const ANNOUNCED: [(Enchant, SoundId); 8] = [
+        (Enchant::Riposte, SoundId::Riposte),
+        (Enchant::Thorns, SoundId::Thorns),
+        (Enchant::Slipstream, SoundId::Breath),
+        (Enchant::Ambush, SoundId::Ambush),
+        (Enchant::Flurry, SoundId::Flurry),
+        (Enchant::Reaver, SoundId::Breath),
+        (Enchant::Siphoning, SoundId::Siphon),
+        (Enchant::Plunder, SoundId::Plunder),
+    ];
+
+    #[test]
+    fn worn_enchants_are_heard_by_the_player_alone_after_what_they_answer() {
+        for enchant in Enchant::ALL {
+            let cue = enchant_cue(enchant);
+            let Some(&(_, id)) = ANNOUNCED.iter().find(|a| a.0 == enchant) else {
+                // The steady ones say nothing, and nor does their event.
+                assert_eq!(cue, None, "{enchant:?}");
+                assert!(cues_for(&[Event::Proc { enchant }], Hand::Light).is_empty());
+                continue;
+            };
+            let cue = cue.unwrap_or_else(|| panic!("{enchant:?} is heard"));
+            assert_eq!(cue.id, id, "{enchant:?}");
+            // The player's own, at its own level, never a voice.
+            assert_eq!(cue.at, None, "{enchant:?}");
+            assert_eq!(cue.gain, base_gain(id), "{enchant:?}");
+            assert!(!is_voice(id) && (0.9..=MAX_REPITCH).contains(&cue.rate));
+            // What answers a kill waits for its death cry to begin.
+            let on_kill = matches!(
+                enchant,
+                Enchant::Reaver | Enchant::Siphoning | Enchant::Plunder
+            );
+            if on_kill {
+                assert!(cue.delay > DEATH_AFTER && cue.delay < 0.4, "{cue:?}");
+            } else {
+                assert!(cue.delay < DEATH_AFTER, "{cue:?}");
+            }
+            // The event makes the sound.
+            let heard = cues_for(&[Event::Proc { enchant }], Hand::Light);
+            assert_eq!(heard, vec![cue], "{enchant:?}");
+        }
+        // A kill giving mana, stamina and coin at once is three sounds, one
+        // after another.
+        let kill = [Enchant::Reaver, Enchant::Siphoning, Enchant::Plunder]
+            .map(|e| enchant_cue(e).unwrap().delay);
+        assert!(kill[0] < kill[1] && kill[1] < kill[2], "{kill:?}");
+        // Each once a tick, however many did it: three kills plundered, or
+        // a dodge and a kill both giving stamina, are heard once.
+        let died = Event::EnemyDied {
+            kind: EnemyKind::Skeleton,
+            elite: false,
+            pos: Vec2::ZERO,
+            loot_seed: 0,
+        };
+        let proc = |enchant| Event::Proc { enchant };
+        let mut events = Vec::new();
+        for _ in 0..3 {
+            events.extend([died, proc(Enchant::Plunder), proc(Enchant::Reaver)]);
+        }
+        events.push(proc(Enchant::Slipstream));
+        let heard = ids(&cues_for(&events, Hand::Light));
+        let count = |id| heard.iter().filter(|&&h| h == id).count();
+        assert_eq!((count(SoundId::Plunder), count(SoundId::Breath)), (1, 1));
+        assert_eq!(count(SoundId::DeathSkeleton), 3);
+    }
+
+    /// The peak `cue` plays at at the master from close by, in dB: the
+    /// mean over its variants.
+    fn peak_db(cue: Cue) -> f32 {
+        let n = cue.id.variants();
+        (0..n)
+            .map(|v| {
+                let clip = &bank().variants(cue.id)[v];
+                analysis::db(dsp::peak(clip.samples()))
+                    + analysis::db(cue.gain * bank().trim(cue.id, v) * engine::audio::MASTER)
+            })
+            .sum::<f32>()
+            / n as f32
+    }
+
+    #[test]
+    fn the_enchants_sit_under_the_fight_they_answer() {
+        let heard = |id| heard_db(Cue::new(id));
+        let peak = |id| peak_db(Cue::new(id));
+        use SoundId::*;
+        // What they ride on: each enchant is under it however it is
+        // measured, and its peak far under, so it is a hint laid over the
+        // blow, never a sound that hides it. (A hit is a sharp crack, loud
+        // for its peak and quick, so its loudness over a moment reads low.)
+        let answered = [
+            HitBone,
+            HitFlesh,
+            HitArmour,
+            ArrowImpact,
+            BoltBurst,
+            Parry,
+            Block,
+            PlayerHurt,
+            DeathSkeleton,
+            DeathGhoul,
+        ];
+        for &(enchant, _) in &ANNOUNCED {
+            let cue = enchant_cue(enchant).unwrap();
+            let (me, top) = (heard_db(cue), peak_db(cue));
+            for over in answered {
+                assert!(
+                    me < heard(over) - 2.0 && top < peak(over) - 8.0,
+                    "{enchant:?} {me} ({top}) against {over:?} {} ({})",
+                    heard(over),
+                    peak(over)
+                );
+            }
+            // Under the swing too, the coin and the level-up's bell.
+            for over in [SwingLight, SwingHeavy, LevelUp, CoinSpill] {
+                assert!(
+                    me < heard(over) - 3.0,
+                    "{enchant:?} {me} against {over:?} {}",
+                    heard(over)
+                );
+            }
+            // But there to be heard: over too little rage, the quietest
+            // thing in the fight.
+            assert!(me > heard(RageShort) + 3.0, "{enchant:?} {me}");
+        }
     }
 
     #[test]
