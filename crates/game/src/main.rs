@@ -42,6 +42,7 @@ mod settings_ui;
 mod shop;
 mod shop_ui;
 mod sigils;
+mod skills;
 mod sound;
 mod textures;
 mod torches;

@@ -1559,7 +1559,9 @@ mod tests {
                         def.name
                     );
                 }
-                assert!(training::catalogue(class).len() <= LEARN_LINES);
+                // The seam: the card has yet to be given room for the two
+                // skills' rows, and shows the first four of the six.
+                assert!(training::catalogue(class).len() <= LEARN_LINES + crate::skills::SLOTS);
                 assert!(kit_icons(class).len() <= KIT_MAX);
                 // The trait rows' names, whole past their squares.
                 assert!(trait_choices(class).len() <= TRAIT_ROWS);

@@ -716,6 +716,9 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
             Event::Parried => out.push(Cue::new(SoundId::Parry)),
             Event::GuardBroken => out.push(Cue::new(SoundId::GuardBreak)),
             Event::OutOfStamina => out.push(Cue::new(SoundId::Deny).gain(0.6).rate(0.85)),
+            // The seam: the skills' own sounds go here.
+            Event::SkillStarted { .. } | Event::SkillLanded { .. } | Event::SkillRefused { .. } => {
+            }
             Event::PropStruck { kind, pos } => props.push(prop_cue(kind, pos, false)),
             Event::PropBroken { kind, pos, .. } => props.push(prop_cue(kind, pos, true)),
             // A worn enchant doing its work. Each sound once a tick: a blow

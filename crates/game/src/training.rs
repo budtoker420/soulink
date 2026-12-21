@@ -8,13 +8,16 @@
 //! character has nothing to show); it is filled the first time a level is
 //! gained, and by [`refresh`] or [`train`] whenever they are called.
 //!
-//! Every perk is passive: once trained it works for good, on numbers the
-//! fight already has ([`Boons`]). Active skills are still to come (spec 9).
+//! A perk is passive: once trained it works for good, on numbers the fight
+//! already has ([`Boons`]). An active skill ([`crate::skills`]) is learned
+//! the same way, from a row of the same list that names it
+//! ([`PerkDef::skill`]); [`skills`] says which a character has, by key.
 
 use crate::{
     combat::{Attack, Weapon},
     items::{Character, Class, Perk, PerkState},
     sigils::Sigil,
+    skills::{SLOTS, Skill},
 };
 
 /// One thing a trainer can teach: everything about it in one row of its
@@ -33,8 +36,28 @@ pub struct PerkDef {
     pub level: u32,
     /// What the trainer asks, in coin.
     pub price: u64,
-    /// What it does to the numbers once trained.
+    /// What it does to the numbers once trained. A skill's row has none.
     pub effects: &'static [Effect],
+    /// The active skill it teaches, if it is one and not a perk: its name,
+    /// description and sigil here are the skill's own
+    /// ([`crate::skills::SkillDef`]).
+    pub skill: Option<Skill>,
+}
+
+/// The row that teaches `skill`, under the save word `key`, trainable at
+/// `level` for `price`.
+const fn teaches(key: &'static str, skill: Skill, level: u32, price: u64) -> PerkDef {
+    let def = skill.def();
+    PerkDef {
+        key,
+        name: def.name,
+        description: def.description,
+        sigil: def.sigil,
+        level,
+        price,
+        effects: &[],
+        skill: Some(skill),
+    }
 }
 
 /// What a perk does in play, as a share more (or, for the guard, less) of
@@ -72,6 +95,10 @@ pub const PRICE_LEVEL_2: u64 = 150;
 pub const PRICE_LEVEL_4: u64 = 550;
 pub const PRICE_LEVEL_6: u64 = 1100;
 pub const PRICE_LEVEL_9: u64 = 2800;
+/// The levels that make a class's two skills trainable, and their prices:
+/// each between the perks either side of it.
+pub const SKILL_LEVELS: [u32; SLOTS] = [3, 7];
+pub const SKILL_PRICES: [u64; SLOTS] = [300, 1700];
 
 /// The Barbarian: a heavy hitter but slow. Harder to bring down, harder
 /// blows, wind for more of them, and a guard that holds.
@@ -84,7 +111,9 @@ const BARBARIAN: &[PerkDef] = &[
         level: 2,
         price: PRICE_LEVEL_2,
         effects: &[Effect::MaxHealth(0.15)],
+        skill: None,
     },
+    teaches("whirl", Skill::Whirl, SKILL_LEVELS[0], SKILL_PRICES[0]),
     PerkDef {
         key: "heavy-hands",
         name: "Heavy Hands",
@@ -93,6 +122,7 @@ const BARBARIAN: &[PerkDef] = &[
         level: 4,
         price: PRICE_LEVEL_4,
         effects: &[Effect::MeleeDamage(0.12)],
+        skill: None,
     },
     PerkDef {
         key: "second-wind",
@@ -102,7 +132,9 @@ const BARBARIAN: &[PerkDef] = &[
         level: 6,
         price: PRICE_LEVEL_6,
         effects: &[Effect::StaminaRegen(0.35)],
+        skill: None,
     },
+    teaches("war-cry", Skill::WarCry, SKILL_LEVELS[1], SKILL_PRICES[1]),
     PerkDef {
         key: "bulwark",
         name: "Bulwark",
@@ -111,6 +143,7 @@ const BARBARIAN: &[PerkDef] = &[
         level: 9,
         price: PRICE_LEVEL_9,
         effects: &[Effect::Guard(0.4)],
+        skill: None,
     },
 ];
 
@@ -125,7 +158,9 @@ const RANGER: &[PerkDef] = &[
         level: 2,
         price: PRICE_LEVEL_2,
         effects: &[Effect::RangedDamage(0.12)],
+        skill: None,
     },
+    teaches("volley", Skill::Volley, SKILL_LEVELS[0], SKILL_PRICES[0]),
     PerkDef {
         key: "fleet-foot",
         name: "Fleet Foot",
@@ -134,6 +169,7 @@ const RANGER: &[PerkDef] = &[
         level: 4,
         price: PRICE_LEVEL_4,
         effects: &[Effect::Movement(0.08)],
+        skill: None,
     },
     PerkDef {
         key: "quick-draw",
@@ -143,7 +179,14 @@ const RANGER: &[PerkDef] = &[
         level: 6,
         price: PRICE_LEVEL_6,
         effects: &[Effect::RangedSpeed(0.12)],
+        skill: None,
     },
+    teaches(
+        "piercing-shot",
+        Skill::PiercingShot,
+        SKILL_LEVELS[1],
+        SKILL_PRICES[1],
+    ),
     PerkDef {
         key: "long-wind",
         name: "Long Wind",
@@ -152,6 +195,7 @@ const RANGER: &[PerkDef] = &[
         level: 9,
         price: PRICE_LEVEL_9,
         effects: &[Effect::MaxStamina(25.0)],
+        skill: None,
     },
 ];
 
@@ -166,7 +210,9 @@ const MAGE: &[PerkDef] = &[
         level: 2,
         price: PRICE_LEVEL_2,
         effects: &[Effect::MaxMana(0.25)],
+        skill: None,
     },
+    teaches("nova", Skill::Nova, SKILL_LEVELS[0], SKILL_PRICES[0]),
     PerkDef {
         key: "quick-tongue",
         name: "Quick Tongue",
@@ -175,6 +221,7 @@ const MAGE: &[PerkDef] = &[
         level: 4,
         price: PRICE_LEVEL_4,
         effects: &[Effect::CastSpeed(0.12)],
+        skill: None,
     },
     PerkDef {
         key: "wellspring",
@@ -184,7 +231,9 @@ const MAGE: &[PerkDef] = &[
         level: 6,
         price: PRICE_LEVEL_6,
         effects: &[Effect::ManaRegen(0.5)],
+        skill: None,
     },
+    teaches("blink", Skill::Blink, SKILL_LEVELS[1], SKILL_PRICES[1]),
     PerkDef {
         key: "arcane-mastery",
         name: "Arcane Mastery",
@@ -193,6 +242,7 @@ const MAGE: &[PerkDef] = &[
         level: 9,
         price: PRICE_LEVEL_9,
         effects: &[Effect::SpellPower(0.15)],
+        skill: None,
     },
 ];
 
@@ -417,6 +467,24 @@ pub fn boons(ch: &Character) -> Boons {
         .fold(Boons::NONE, Boons::with)
 }
 
+/// The active skills `ch` has trained, each in its own slot
+/// ([`crate::skills::SkillDef::slot`]). Counted as a perk is: trained, and
+/// standing where the class's [`catalogue`] puts it.
+pub fn skills(ch: &Character) -> [Option<Skill>; SLOTS] {
+    let mut known = [None; SLOTS];
+    for i in 0..ch.perks.len() {
+        if ch.perks[i].state != PerkState::Trained {
+            continue;
+        }
+        if let Some(skill) = def_of(ch, i).and_then(|def| def.skill)
+            && let Some(slot) = known.get_mut(skill.def().slot)
+        {
+            *slot = Some(skill);
+        }
+    }
+    known
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -453,7 +521,21 @@ mod tests {
             for (i, def) in defs.iter().enumerate() {
                 assert!(names.insert(def.name), "{} twice", def.name);
                 assert!(!def.description.is_empty() && def.description.is_ascii());
-                assert!(!def.effects.is_empty(), "{} does nothing", def.name);
+                // A perk changes a number; a skill's row is the skill's own
+                // and changes none.
+                match def.skill {
+                    None => assert!(!def.effects.is_empty(), "{} does nothing", def.name),
+                    Some(skill) => {
+                        let own = skill.def();
+                        assert!(def.effects.is_empty(), "{}", def.name);
+                        assert_eq!(
+                            (def.name, def.description, def.sigil),
+                            (own.name, own.description, own.sigil)
+                        );
+                        assert_eq!(def.level, SKILL_LEVELS[own.slot]);
+                        assert_eq!(def.price, SKILL_PRICES[own.slot]);
+                    }
+                }
                 assert!(sigils.insert(def.sigil), "{} shares a sigil", def.name);
                 // A key is one lower-case word a save can hold, never a
                 // number (old saves name perks by number), and no other
@@ -735,7 +817,14 @@ mod in_the_world {
                     );
                     moved += usize::from(got != was);
                 }
-                assert!(moved >= 1, "{} changed nothing", def.name);
+                // A perk moves a number; a skill moves none, and is there
+                // on its key.
+                assert_eq!(moved >= 1, def.skill.is_none(), "{}", def.name);
+                if let Some(skill) = def.skill {
+                    let slot = skill.def().slot;
+                    assert_eq!(skills(&world.character)[slot], Some(skill));
+                    assert_eq!(world.combat.fighter.skills[slot], Some(skill));
+                }
                 // The fight's weapon is the one the character sheet shows.
                 assert_eq!(
                     world.combat.fighter.weapon,

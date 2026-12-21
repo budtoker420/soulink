@@ -47,6 +47,14 @@ pub enum Sigil {
     Believer,
     // The Mage's passive.
     CrackedTheBooks,
+    // The active skills ([`crate::skills::Skill`]): the Barbarian's two,
+    // the Ranger's, the Mage's.
+    Whirl,
+    WarCry,
+    Volley,
+    PiercingShot,
+    Nova,
+    Blink,
 }
 
 impl Sigil {
@@ -70,6 +78,12 @@ impl Sigil {
         Sigil::Powersurge,
         Sigil::Believer,
         Sigil::CrackedTheBooks,
+        Sigil::Whirl,
+        Sigil::WarCry,
+        Sigil::Volley,
+        Sigil::PiercingShot,
+        Sigil::Nova,
+        Sigil::Blink,
     ];
 
     fn art(self) -> &'static Art {
@@ -92,6 +106,12 @@ impl Sigil {
             Sigil::Powersurge => &POWERSURGE,
             Sigil::Believer => &BELIEVER,
             Sigil::CrackedTheBooks => &CRACKED_THE_BOOKS,
+            Sigil::Whirl => &WHIRL,
+            Sigil::WarCry => &WAR_CRY,
+            Sigil::Volley => &VOLLEY,
+            Sigil::PiercingShot => &PIERCING_SHOT,
+            Sigil::Nova => &NOVA,
+            Sigil::Blink => &BLINK,
         }
     }
 }
@@ -487,6 +507,128 @@ const CRACKED_THE_BOOKS: Art = [
     "................",
 ];
 
+// The active skills. First marks, to be drawn properly.
+
+/// A blade's path all the way round.
+const WHIRL: Art = [
+    "................",
+    ".....SSSSSS.....",
+    "...SSs....sSS...",
+    "..Ss........sS..",
+    ".Ss..........sS.",
+    ".S............S.",
+    ".S............S.",
+    ".S.....GG.....S.",
+    ".S.....GG.....S.",
+    ".S............S.",
+    ".S............S.",
+    ".Ss..........sS.",
+    "..Ss........sS..",
+    "...SSs....sSS...",
+    ".....SSSSSS.....",
+    "................",
+];
+
+/// An open mouth and what comes out of it.
+const WAR_CRY: Art = [
+    "................",
+    "..........R.....",
+    "...........R....",
+    "..BBBB..R...R...",
+    ".BBBBBB..R..R...",
+    ".BdBBBB..R...R..",
+    ".BBBBdd...R..R..",
+    ".BBBddd...R..R..",
+    ".BBBddd...R..R..",
+    ".BBBBdd...R..R..",
+    ".BBBBBB..R...R..",
+    ".BBBBBB..R..R...",
+    "..BBBB..R...R...",
+    "...........R....",
+    "..........R.....",
+    "................",
+];
+
+/// Three arrows, fanned.
+const VOLLEY: Art = [
+    "................",
+    "..S....S....S...",
+    "..SS...S...SS...",
+    "...W...W...W....",
+    "...W...W...W....",
+    "....W..W..W.....",
+    "....W..W..W.....",
+    "....W..W..W.....",
+    ".....W.W.W......",
+    ".....W.W.W......",
+    ".....W.W.W......",
+    "......WWW.......",
+    "......WWW.......",
+    "......bbb.......",
+    "......bbb.......",
+    "................",
+];
+
+/// One arrow, through a ring.
+const PIERCING_SHOT: Art = [
+    "................",
+    "..............S.",
+    ".............SS.",
+    "......GGGG..SS..",
+    ".....G....GW....",
+    "....G....W.G....",
+    "....G...W..G....",
+    "....G..W...G....",
+    "....G.W....G....",
+    "....GW.....G....",
+    "....W.....G.....",
+    "...W.GGGGG......",
+    "..W.............",
+    ".bb.............",
+    ".b..............",
+    "................",
+];
+
+/// A ring of magic, burst outward.
+const NOVA: Art = [
+    "................",
+    ".......MM.......",
+    "..M....MM....M..",
+    "...M........M...",
+    "....mMMMMMMm....",
+    "....MF....FM....",
+    "....M......M....",
+    ".MM.M..FF..M.MM.",
+    ".MM.M..FF..M.MM.",
+    "....M......M....",
+    "....MF....FM....",
+    "....mMMMMMMm....",
+    "...M........M...",
+    "..M....MM....M..",
+    ".......MM.......",
+    "................",
+];
+
+/// A figure here, and gone to there.
+const BLINK: Art = [
+    "................",
+    "................",
+    "..mm.......FF...",
+    "..mm.......FF...",
+    ".mmmm.....FFFF..",
+    ".mmmm.....FFFF..",
+    ".mmmm.N.N.FFFF..",
+    ".mmmm.....FFFF..",
+    ".mmmm.N.N.FFFF..",
+    ".mmmm.....FFFF..",
+    "..mm.......FF...",
+    "..mm.......FF...",
+    "..mm.......FF...",
+    "................",
+    "................",
+    "................",
+];
+
 /// The game's mark: a torch burning in the dark, framed in brass.
 const TORCH: Art = [
     "gGGGGGGGGGGGGGGg",
@@ -549,6 +691,15 @@ mod tests {
             seen.extend(traits::passive(class).map(|p| p.sigil));
         }
         seen.extend(Trait::ALL.map(|t| t.def().sigil));
+        // A skill's row at the trainer shows the skill's own.
+        for class in Class::ALL {
+            for def in training::catalogue(class) {
+                assert_eq!(
+                    def.skill.map(|s| s.def().sigil).unwrap_or(def.sigil),
+                    def.sigil
+                );
+            }
+        }
         // Each stands for one thing, and none is drawn for nothing.
         assert_eq!(seen.len(), Sigil::ALL.len());
         for &s in Sigil::ALL {

@@ -1511,10 +1511,11 @@ pub fn sample_character(class: Class, seed: u64) -> Character {
         *cell = Some(item);
     }
 
-    // Perks: the class's own, the first two trained, the next trainable at
-    // this level and the last still locked.
+    // Perks and skills: the class's own, the first three trained (two perks
+    // and the skill between them), then what this level has reached
+    // trainable and the rest still locked.
     crate::training::refresh(&mut c);
-    for perk in c.perks.iter_mut().take(2) {
+    for perk in c.perks.iter_mut().take(3) {
         perk.state = PerkState::Trained;
     }
 
@@ -2908,8 +2909,9 @@ mod tests {
                     }
                 }
 
-                // Perks: the class's own, 2 trained, 1 trainable, the rest
-                // locked above the current level, rising.
+                // Perks and skills: the class's own, 3 trained (one of them
+                // a skill), what the level has reached past those trainable,
+                // the rest locked above the current level, rising.
                 let names: Vec<&str> = crate::training::catalogue(class)
                     .iter()
                     .map(|def| def.name)
@@ -2921,8 +2923,18 @@ mod tests {
                 let count = |want: fn(&PerkState) -> bool| {
                     c.perks.iter().filter(|p| want(&p.state)).count()
                 };
-                assert_eq!(count(|s| *s == PerkState::Trained), 2);
-                assert_eq!(count(|s| *s == PerkState::Trainable), 1);
+                assert_eq!(count(|s| *s == PerkState::Trained), 3);
+                let reached = crate::training::catalogue(class)
+                    .iter()
+                    .filter(|def| def.level <= c.level)
+                    .count();
+                assert!(reached > 3, "{class:?} at level {}", c.level);
+                assert_eq!(count(|s| *s == PerkState::Trainable), reached - 3);
+                assert_eq!(
+                    crate::training::skills(&c).iter().flatten().count(),
+                    1,
+                    "{class:?}"
+                );
                 let locked: Vec<u32> = c
                     .perks
                     .iter()

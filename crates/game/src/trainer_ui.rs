@@ -598,6 +598,7 @@ mod tests {
                 level: 1 + i as u32,
                 price: 100 * (i as u64 + 1),
                 effects: &[],
+                skill: None,
             })
             .collect()
     }

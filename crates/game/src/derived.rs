@@ -65,6 +65,12 @@ pub const HEALTH_REGEN_PER_POINT: f32 = 0.03;
 /// [`HEALTH_REGEN`]: always a trickle, never a potion's work.
 pub const HEALTH_REGEN_RANGE: (f32, f32) = (0.4, 3.0);
 
+/// Wisdom: how much shorter a skill's cooldown is, per point.
+pub const COOLDOWN_PER_POINT: f32 = 0.01;
+/// A skill's cooldown never goes outside this range of its own length: the
+/// wisest still wait, and a fool does not wait for ever.
+pub const COOLDOWN_RANGE: (f32, f32) = (0.6, 1.25);
+
 /// What a set of attributes does in play, as multipliers. All 1 with every
 /// attribute at [`NEUTRAL`].
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -89,6 +95,9 @@ pub struct Derived {
     pub stamina_regen: f32,
     /// Vitality: health comes back at [`HEALTH_REGEN`] times this.
     pub health_regen: f32,
+    /// Wisdom: a skill's cooldown ([`crate::skills::SkillDef::cooldown`])
+    /// runs this many times as long: under 1 for the wise.
+    pub cooldown: f32,
 }
 
 /// `1 + per_point * (value - NEUTRAL)`, clamped to `range`. Worked in `f32`
@@ -109,6 +118,7 @@ impl Derived {
         max_stamina: 1.0,
         stamina_regen: 1.0,
         health_regen: 1.0,
+        cooldown: 1.0,
     };
 
     /// The multipliers `attributes` (totals, gear included) give.
@@ -131,6 +141,7 @@ impl Derived {
                 HEALTH_REGEN_PER_POINT,
                 HEALTH_REGEN_RANGE,
             ),
+            cooldown: multiplier(get(Attribute::Wisdom), -COOLDOWN_PER_POINT, COOLDOWN_RANGE),
         }
     }
 
@@ -210,6 +221,12 @@ pub fn weapon(character: &Character) -> Weapon {
 /// their trained perks'.
 pub fn movement(character: &Character) -> f32 {
     Derived::of(&character.attributes()).movement * crate::traits::boons(character).movement
+}
+
+/// How long `character` waits between uses of a skill, as a multiplier on
+/// the skill's own cooldown: Wisdom's.
+pub fn cooldown(character: &Character) -> f32 {
+    Derived::of(&character.attributes()).cooldown
 }
 
 /// `character`'s stamina when rested: [`MAX_STAMINA`] as their Agility has

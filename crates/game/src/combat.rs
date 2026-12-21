@@ -17,6 +17,7 @@ use crate::{
     items::WeaponKind,
     player,
     rng::Rng,
+    skills::{Cost, Refusal, SLOTS, Skill},
 };
 
 /// The player's health at the start of a run.
@@ -868,6 +869,9 @@ pub struct Controls {
     pub move_dir: Vec2,
     /// The player is sprinting this tick (see [`Fighter::can_sprint`]).
     pub sprint: bool,
+    /// The skill key that went down since the last tick, as the slot it is
+    /// the key of (see [`Fighter::skills`]).
+    pub skill: Option<usize>,
 }
 
 impl Controls {
@@ -1048,6 +1052,24 @@ pub struct Fighter {
     /// Slipstream: the dodge in progress has already given its stamina
     /// back.
     pub slipped: bool,
+    /// The active skills the character has trained, one to a slot (a key
+    /// each, see [`Controls::skill`]). Set with [`Fighter::learn`].
+    pub skills: [Option<Skill>; SLOTS],
+    /// Seconds before each slot's skill can be used again; 0 when ready.
+    pub cooldowns: [f32; SLOTS],
+    /// How long the cooldown now running in each slot was when it began,
+    /// for showing how far through it is; 0 when none is running.
+    pub cooldown_lengths: [f32; SLOTS],
+    /// A skill's cooldown runs this many times as long as its row says
+    /// (Wisdom, see [`crate::derived::cooldown`]; 1 without a character).
+    pub cooldown_scale: f32,
+    /// The skill the swing in progress is, when it is one and not an
+    /// attack with the weapon: [`Fighter::swing`] is its windup and then
+    /// its recovery, at the skill's own times.
+    pub acting: Option<Skill>,
+    /// A skill key pressed while the weapon was busy: its slot, and how
+    /// many seconds ago.
+    pub skill_queued: Option<(usize, f32)>,
 }
 
 impl Default for Fighter {
@@ -1088,6 +1110,12 @@ impl Default for Fighter {
             riposte: 0.0,
             still: 0.0,
             slipped: false,
+            skills: [None; SLOTS],
+            cooldowns: [0.0; SLOTS],
+            cooldown_lengths: [0.0; SLOTS],
+            cooldown_scale: 1.0,
+            acting: None,
+            skill_queued: None,
         }
     }
 }
@@ -1119,6 +1147,16 @@ impl Fighter {
     /// The windup and recovery of the swing in progress, in seconds: the
     /// weapon's, as the stroke paces them, quickened by Flurry's count.
     pub fn swing_times(&self) -> (f32, f32) {
+        // A skill keeps its own time, measured against the weapon's where
+        // its row says so.
+        if let Some(skill) = self.acting {
+            let def = skill.def();
+            let haste = self.haste();
+            return (
+                def.windup.seconds(self.weapon.windup / haste),
+                def.recover.seconds(self.weapon.recover / haste),
+            );
+        }
         let (w, r) = if self.is_melee() {
             self.stroke.pace()
         } else {
@@ -1355,6 +1393,8 @@ impl Fighter {
             t: GUARD_BREAK_TIME,
         };
         self.swing = Swing::Ready;
+        self.acting = None;
+        self.skill_queued = None;
         self.held = None;
         self.queued = None;
         self.combo = 1;
@@ -1499,6 +1539,7 @@ impl Fighter {
         }
         if matches!(self.swing, Swing::Recovering { .. }) {
             self.swing = Swing::Ready;
+            self.acting = None;
             self.combo = 1;
             self.combo_window = 0.0;
         }
@@ -1657,6 +1698,126 @@ impl Fighter {
                 self.loose_heavy(CHARGE_FULL, events);
             }
         }
+    }
+
+    /// Makes `skills` the ones on the keys. A slot whose skill has changed
+    /// starts ready; one that keeps its skill keeps what is left of its
+    /// cooldown.
+    pub fn learn(&mut self, skills: [Option<Skill>; SLOTS]) {
+        for slot in 0..SLOTS {
+            if self.skills[slot] != skills[slot] {
+                self.skills[slot] = skills[slot];
+                self.cooldowns[slot] = 0.0;
+                self.cooldown_lengths[slot] = 0.0;
+            }
+        }
+    }
+
+    /// How far through its cooldown `slot`'s skill is: 0 as it is used, 1
+    /// when it is ready again (and for a slot with nothing in it).
+    pub fn cooldown_progress(&self, slot: usize) -> f32 {
+        let (Some(&left), Some(&length)) =
+            (self.cooldowns.get(slot), self.cooldown_lengths.get(slot))
+        else {
+            return 1.0;
+        };
+        if left <= 0.0 || length <= 0.0 {
+            1.0
+        } else {
+            (1.0 - left / length).clamp(0.0, 1.0)
+        }
+    }
+
+    /// Why `slot`'s skill would be refused if its key were pressed with the
+    /// weapon free, or `None` if it would start (or the slot is empty).
+    /// The cooldown is said first, then the weapon, then the cost.
+    pub fn skill_refusal(&self, slot: usize) -> Option<Refusal> {
+        let def = self.skills.get(slot).copied().flatten()?.def();
+        if self.cooldowns[slot] > 0.0 {
+            return Some(Refusal::Cooldown);
+        }
+        if !def.needs.met_by(&self.weapon) {
+            return Some(Refusal::Weapon);
+        }
+        match def.cost {
+            Cost::Stamina(cost) if self.stamina < cost => Some(Refusal::Stamina),
+            Cost::Mana(cost) if self.mana < cost => Some(Refusal::Mana),
+            _ => None,
+        }
+    }
+
+    /// The skills' clocks: every cooldown runs down, whatever else is going
+    /// on.
+    fn tick_cooldowns(&mut self, dt: f32) {
+        for slot in 0..SLOTS {
+            self.cooldowns[slot] = (self.cooldowns[slot] - dt).max(0.0);
+            if self.cooldowns[slot] <= 0.0 {
+                self.cooldown_lengths[slot] = 0.0;
+            }
+        }
+    }
+
+    /// The skill keys. A press with the weapon free and the body the
+    /// player's own (not mid-dodge, not with the guard broken) starts the
+    /// slot's skill if it is ready, the right thing is in hand and there is
+    /// the stamina or mana for it; otherwise it is refused and says why. A
+    /// press while the weapon is busy or a dodge carries the player is
+    /// kept, and tried as the weapon comes free if made no more than
+    /// [`PRESS_BUFFER`] before. A press on a slot with nothing in it is
+    /// nothing at all.
+    fn skill_input(&mut self, controls: Controls, dt: f32, events: &mut Vec<Event>) {
+        if let Some((_, age)) = &mut self.skill_queued {
+            *age += dt;
+        }
+        if let Some(slot) = controls.skill
+            && self.skills.get(slot).copied().flatten().is_some()
+        {
+            self.skill_queued = Some((slot, 0.0));
+        }
+        let Some((slot, age)) = self.skill_queued else {
+            return;
+        };
+        if matches!(self.stance, Stance::Broken { .. }) || age > PRESS_BUFFER + 1e-4 {
+            self.skill_queued = None;
+            return;
+        }
+        let free = self.swing == Swing::Ready
+            && matches!(self.stance, Stance::Open | Stance::Guarding { .. });
+        if !free {
+            return;
+        }
+        self.skill_queued = None;
+        let Some(skill) = self.skills[slot] else {
+            return;
+        };
+        if let Some(why) = self.skill_refusal(slot) {
+            match why {
+                Refusal::Stamina => events.push(Event::OutOfStamina),
+                Refusal::Mana => events.push(Event::OutOfMana),
+                Refusal::Cooldown | Refusal::Weapon => {}
+            }
+            events.push(Event::SkillRefused { skill, why });
+            return;
+        }
+        let def = skill.def();
+        match def.cost {
+            Cost::Stamina(cost) => self.spend(cost),
+            Cost::Mana(cost) => self.mana = (self.mana - cost).max(0.0),
+        }
+        let length = def.cooldown * self.cooldown_scale.max(0.0);
+        self.cooldowns[slot] = length;
+        self.cooldown_lengths[slot] = length;
+        // It takes the weapon as a swing does: the guard drops, and a
+        // charge, a press kept for later and the chain are let go.
+        self.stance = Stance::Open;
+        self.held = None;
+        self.queued = None;
+        self.combo = 1;
+        self.combo_window = 0.0;
+        self.winded = false;
+        self.acting = Some(skill);
+        self.swing = Swing::WindingUp { t: 0.0 };
+        events.push(Event::SkillStarted { skill });
     }
 
     /// The attack button with a bow, staff or wand: held (or pressed), it
@@ -1832,6 +1993,26 @@ pub enum Event {
     },
     /// Tried to cast without the mana for it.
     OutOfMana,
+    /// The player began a skill: its cost is paid, its cooldown has begun
+    /// and its windup starts (see [`Fighter::acting`]). In place of an
+    /// [`Event::SwingStarted`].
+    SkillStarted {
+        skill: Skill,
+    },
+    /// A skill took effect, at the end of its windup, with the player at
+    /// `pos` (for Blink, where they stepped from: they are at the far end
+    /// by now). Whatever it struck says so just before, as for any blow.
+    SkillLanded {
+        skill: Skill,
+        pos: Vec2,
+    },
+    /// A skill key was pressed and the skill did not start. For want of
+    /// stamina or mana, an [`Event::OutOfStamina`] or [`Event::OutOfMana`]
+    /// comes just before.
+    SkillRefused {
+        skill: Skill,
+        why: Refusal,
+    },
     /// A prop at `pos` took a blow and still stands. Comes before the
     /// [`Event::SwingHit`], [`Event::ShotHit`] or [`Event::ShotSpent`] that
     /// dealt it.
@@ -2378,6 +2559,7 @@ impl Combat {
         let mended = self.fighter.health + regen * dt;
         self.fighter.health = mended.min(self.fighter.max_health.max(self.fighter.health));
         self.fighter.tick_stamina(controls.sprint, dt);
+        self.fighter.tick_cooldowns(dt);
         self.fighter
             .tick_stance(grid, player_pos, player_forward, controls, dt, events);
         self.fighter.tick_gear(controls.move_dir != Vec2::ZERO, dt);
@@ -2401,6 +2583,8 @@ impl Combat {
         if self.fighter.is_dead() {
             self.fighter.health = 0.0;
             self.fighter.swing = Swing::Ready;
+            self.fighter.acting = None;
+            self.fighter.skill_queued = None;
             self.fighter.stance = Stance::Open;
             self.fighter.held = None;
             self.fighter.queued = None;
@@ -2498,12 +2682,15 @@ impl Combat {
             Swing::WindingUp { t } => {
                 let t = t + dt;
                 if t >= windup {
-                    match weapon.attack {
-                        Attack::Melee => self.land_swing(grid, player_pos, forward, events),
-                        Attack::Ranged => {
+                    match (self.fighter.acting, weapon.attack) {
+                        (Some(skill), _) => {
+                            self.land_skill(grid, skill, player_pos, forward, controls, events)
+                        }
+                        (None, Attack::Melee) => self.land_swing(grid, player_pos, forward, events),
+                        (None, Attack::Ranged) => {
                             self.fire(grid, ShotKind::Arrow, player_pos, forward, events)
                         }
-                        Attack::Magic => {
+                        (None, Attack::Magic) => {
                             self.fire(grid, ShotKind::Bolt, player_pos, forward, events)
                         }
                     }
@@ -2516,11 +2703,26 @@ impl Combat {
                 let t = t + dt;
                 if t >= recover {
                     self.fighter.swing = Swing::Ready;
-                    self.fighter.swing_done();
+                    if self.fighter.acting.take().is_some() {
+                        // A skill is no step of the chain.
+                        self.fighter.combo = 1;
+                        self.fighter.combo_window = 0.0;
+                    } else {
+                        self.fighter.swing_done();
+                    }
                 } else {
                     self.fighter.swing = Swing::Recovering { t };
                 }
             }
+        }
+        self.fighter.skill_input(controls, dt, events);
+        if self.fighter.acting.is_some() && self.fighter.swing == (Swing::WindingUp { t: 0.0 }) {
+            // A skill began this tick: the attack button waits its turn.
+            self.fighter.held = None;
+            if controls.attack_pressed {
+                self.fighter.queued = Some((0.0, controls.attack_held));
+            }
+            return;
         }
         if self.fighter.is_melee() {
             self.fighter.melee_input(controls, dt, events);
@@ -2627,6 +2829,25 @@ impl Combat {
             Event::SwingHit { damage, stroke }
         } else {
             Event::SwingMissed
+        });
+    }
+
+    /// The moment a skill takes effect, at the end of its windup.
+    ///
+    /// The seam: what each skill does to the floor goes here. For now it
+    /// only says that it landed.
+    fn land_skill(
+        &mut self,
+        _grid: &impl TileGrid,
+        skill: Skill,
+        player_pos: Vec2,
+        _forward: Vec2,
+        _controls: Controls,
+        events: &mut Vec<Event>,
+    ) {
+        events.push(Event::SkillLanded {
+            skill,
+            pos: player_pos,
         });
     }
 
@@ -8815,5 +9036,319 @@ mod tests {
             let events = loose_at(&mut c, &g, &mut player, 1.3);
             assert_eq!((sidesteps(&events), shot_hits(&events)), (0, 1), "{mind:?}");
         }
+    }
+}
+
+/// The gate every active skill goes through before it does anything: its
+/// key, its cooldown, what is in hand and what it costs.
+#[cfg(test)]
+mod skill_gate {
+    use super::*;
+    use crate::grid::AsciiGrid;
+
+    const DT: f32 = 1.0 / 60.0;
+    const NORTH: Vec2 = Vec2::NEG_Y;
+
+    fn room() -> AsciiGrid {
+        AsciiGrid::new(&["#######", "#.....#", "#.....#", "#.....#", "#######"])
+    }
+
+    /// A fight with no one in it and `skills` on the keys.
+    fn knowing(skills: [Option<Skill>; SLOTS]) -> Combat {
+        let mut c = Combat::new();
+        c.fighter.learn(skills);
+        c
+    }
+
+    fn press(slot: usize) -> Controls {
+        Controls {
+            skill: Some(slot),
+            ..Controls::default()
+        }
+    }
+
+    /// One tick with `controls`, then `seconds` more with none.
+    fn go(c: &mut Combat, controls: Controls, seconds: f32) -> Vec<Event> {
+        let g = room();
+        let mut pos = Vec2::new(3.5, 2.5);
+        let mut events = Vec::new();
+        c.tick(&g, &mut pos, NORTH, controls, DT, &mut events);
+        for _ in 0..(seconds / DT).round() as u32 {
+            c.tick(&g, &mut pos, NORTH, Controls::default(), DT, &mut events);
+        }
+        events
+    }
+
+    fn started(events: &[Event]) -> Vec<Skill> {
+        events
+            .iter()
+            .filter_map(|e| match e {
+                Event::SkillStarted { skill } => Some(*skill),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn refusals(events: &[Event]) -> Vec<Refusal> {
+        events
+            .iter()
+            .filter_map(|e| match e {
+                Event::SkillRefused { why, .. } => Some(*why),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_key_with_no_skill_on_it_does_nothing() {
+        let mut c = knowing([None, Some(Skill::WarCry)]);
+        let before = c.fighter.clone();
+        assert!(go(&mut c, press(0), 0.0).is_empty());
+        assert_eq!(go(&mut c, press(SLOTS), 0.0), []);
+        assert_eq!(c.fighter.swing, before.swing);
+        assert_eq!(c.fighter.stamina, before.stamina);
+        assert_eq!(c.fighter.skill_queued, None);
+        assert_eq!(c.fighter.cooldown_progress(0), 1.0);
+        assert_eq!(c.fighter.cooldown_progress(SLOTS), 1.0);
+        assert_eq!(c.fighter.skill_refusal(0), None);
+    }
+
+    #[test]
+    fn a_skill_pays_starts_lands_and_gives_the_weapon_back() {
+        let mut c = knowing([Some(Skill::Whirl), Some(Skill::WarCry)]);
+        let def = Skill::WarCry.def();
+        let (Cost::Stamina(cost), stamina) = (def.cost, c.fighter.stamina) else {
+            panic!("War Cry costs stamina");
+        };
+        let events = go(&mut c, press(1), 0.0);
+        assert_eq!(
+            events,
+            [Event::SkillStarted {
+                skill: Skill::WarCry
+            }]
+        );
+        assert_eq!(c.fighter.acting, Some(Skill::WarCry));
+        assert_eq!(c.fighter.swing, Swing::WindingUp { t: 0.0 });
+        assert_eq!(c.fighter.stamina, stamina - cost);
+        assert_eq!(c.fighter.cooldowns, [0.0, def.cooldown]);
+        // Its own times, not the weapon's.
+        let (windup, recover) = c.fighter.swing_times();
+        assert_eq!(
+            (windup, recover),
+            (def.windup.seconds(0.0), def.recover.seconds(0.0))
+        );
+        // It lands once, at the end of its windup, and not before.
+        let landed = |events: &[Event]| {
+            events
+                .iter()
+                .filter(|e| {
+                    matches!(
+                        e,
+                        Event::SkillLanded {
+                            skill: Skill::WarCry,
+                            ..
+                        }
+                    )
+                })
+                .count()
+        };
+        assert_eq!(
+            landed(&go(&mut c, Controls::default(), windup - 3.0 * DT)),
+            0
+        );
+        assert_eq!(landed(&go(&mut c, Controls::default(), 4.0 * DT)), 1);
+        assert!(matches!(c.fighter.swing, Swing::Recovering { .. }));
+        assert_eq!(c.fighter.acting, Some(Skill::WarCry));
+        let rest = go(&mut c, Controls::default(), recover + 2.0 * DT);
+        assert_eq!(landed(&rest), 0);
+        assert_eq!((c.fighter.swing, c.fighter.acting), (Swing::Ready, None));
+        // No swing was made of it, and the chain starts afresh.
+        assert_eq!((c.fighter.combo, c.fighter.combo_window), (1, 0.0));
+        // The other key was never touched.
+        assert_eq!(c.fighter.cooldown_progress(0), 1.0);
+        let p = c.fighter.cooldown_progress(1);
+        assert!(p > 0.0 && p < 0.1, "{p}");
+    }
+
+    #[test]
+    fn a_skill_measured_by_the_weapon_keeps_the_weapon_s_pace() {
+        let mut c = knowing([Some(Skill::Whirl), None]);
+        let weapon = c.fighter.weapon;
+        go(&mut c, press(0), 0.0);
+        let (windup, recover) = c.fighter.swing_times();
+        let def = Skill::Whirl.def();
+        assert_eq!(windup, def.windup.seconds(weapon.windup));
+        assert_eq!(recover, def.recover.seconds(weapon.recover));
+        assert!(windup > weapon.windup && recover > weapon.recover);
+    }
+
+    #[test]
+    fn a_cooldown_runs_down_and_wisdom_sets_its_length() {
+        for scale in [1.0, 0.6, 1.25] {
+            let mut c = knowing([Some(Skill::Whirl), None]);
+            c.fighter.cooldown_scale = scale;
+            go(&mut c, press(0), 0.0);
+            let length = Skill::Whirl.def().cooldown * scale;
+            assert_eq!(c.fighter.cooldowns[0], length);
+            assert_eq!(c.fighter.cooldown_lengths[0], length);
+            go(&mut c, Controls::default(), length / 2.0);
+            let half = c.fighter.cooldown_progress(0);
+            assert!((half - 0.5).abs() < 0.02, "{half}");
+            // Too soon: refused, and nothing is paid.
+            c.fighter.stamina = c.fighter.max_stamina;
+            let events = go(&mut c, press(0), 0.0);
+            assert_eq!(refusals(&events), [Refusal::Cooldown]);
+            assert_eq!(c.fighter.skill_refusal(0), Some(Refusal::Cooldown));
+            assert_eq!(c.fighter.stamina, c.fighter.max_stamina);
+            go(&mut c, Controls::default(), length / 2.0 + 0.1);
+            assert_eq!(c.fighter.cooldowns[0], 0.0);
+            assert_eq!(c.fighter.cooldown_lengths[0], 0.0);
+            assert_eq!(c.fighter.cooldown_progress(0), 1.0);
+            assert_eq!(started(&go(&mut c, press(0), 0.0)), [Skill::Whirl]);
+        }
+    }
+
+    #[test]
+    fn the_wrong_weapon_or_an_empty_bar_refuses_and_costs_nothing() {
+        // A bow's skill with a sword in hand.
+        let mut c = knowing([Some(Skill::Volley), Some(Skill::Blink)]);
+        let stamina = c.fighter.stamina;
+        let events = go(&mut c, press(0), 0.0);
+        assert_eq!(refusals(&events), [Refusal::Weapon]);
+        assert_eq!(events.len(), 1);
+        assert_eq!((c.fighter.swing, c.fighter.acting), (Swing::Ready, None));
+        assert_eq!(c.fighter.stamina, stamina);
+        assert_eq!(c.fighter.cooldowns, [0.0; SLOTS]);
+        // With the bow, it goes.
+        c.fighter.weapon = Weapon::of(WeaponKind::Bow, 5.0);
+        assert_eq!(started(&go(&mut c, press(0), 0.0)), [Skill::Volley]);
+
+        // Too winded: the bar is told as well.
+        let mut c = knowing([Some(Skill::Whirl), Some(Skill::Blink)]);
+        c.fighter.stamina = 5.0;
+        c.fighter.rested = 0.0;
+        let events = go(&mut c, press(0), 0.0);
+        assert_eq!(
+            events,
+            [
+                Event::OutOfStamina,
+                Event::SkillRefused {
+                    skill: Skill::Whirl,
+                    why: Refusal::Stamina
+                }
+            ]
+        );
+        assert_eq!((c.fighter.swing, c.fighter.acting), (Swing::Ready, None));
+        assert_eq!(c.fighter.cooldowns, [0.0; SLOTS]);
+        // Out of mana likewise.
+        c.fighter.mana = 1.0;
+        let events = go(&mut c, press(1), 0.0);
+        assert_eq!(
+            events,
+            [
+                Event::OutOfMana,
+                Event::SkillRefused {
+                    skill: Skill::Blink,
+                    why: Refusal::Mana
+                }
+            ]
+        );
+        assert!(c.fighter.mana < 2.0);
+        assert_eq!(c.fighter.cooldowns, [0.0; SLOTS]);
+        // Mana is what Blink takes, and all of what it costs.
+        c.fighter.mana = c.fighter.max_mana;
+        let Cost::Mana(cost) = Skill::Blink.def().cost else {
+            panic!("Blink costs mana");
+        };
+        let stamina = c.fighter.stamina;
+        assert_eq!(started(&go(&mut c, press(1), 0.0)), [Skill::Blink]);
+        assert!((c.fighter.mana - (c.fighter.max_mana - cost)).abs() < 0.1);
+        assert!(c.fighter.stamina >= stamina);
+    }
+
+    #[test]
+    fn a_press_while_the_weapon_is_busy_is_kept_a_moment() {
+        // Pressed late in a swing: it goes as the weapon comes free.
+        let mut c = knowing([Some(Skill::Whirl), None]);
+        go(&mut c, Controls::tap(true), 0.0);
+        let (windup, recover) = c.fighter.swing_times();
+        let events = go(&mut c, Controls::default(), windup + recover - 0.2);
+        assert!(started(&events).is_empty());
+        assert_ne!(c.fighter.swing, Swing::Ready);
+        let events = go(&mut c, press(0), 0.25);
+        assert_eq!(started(&events), [Skill::Whirl]);
+
+        // Pressed early in one: forgotten by the time it ends.
+        let mut c = knowing([Some(Skill::Whirl), None]);
+        go(&mut c, Controls::tap(true), 0.0);
+        let events = go(&mut c, press(0), windup + recover + 0.5);
+        assert!(started(&events).is_empty() && refusals(&events).is_empty());
+        assert_eq!(c.fighter.skill_queued, None);
+        assert_eq!(c.fighter.swing, Swing::Ready);
+
+        // A skill under way takes no second press, of its own key or the
+        // other's, until the weapon is free.
+        let mut c = knowing([Some(Skill::Whirl), Some(Skill::WarCry)]);
+        go(&mut c, press(0), 0.0);
+        let events = go(&mut c, press(1), 0.05);
+        assert!(started(&events).is_empty());
+        assert_eq!(c.fighter.acting, Some(Skill::Whirl));
+    }
+
+    #[test]
+    fn a_skill_drops_the_guard_and_a_charge_and_a_dodge_cuts_its_recovery() {
+        let mut c = knowing([None, Some(Skill::WarCry)]);
+        let guard = Controls {
+            guard: true,
+            ..Controls::default()
+        };
+        go(&mut c, guard, 0.0);
+        assert!(matches!(c.fighter.stance, Stance::Guarding { .. }));
+        let events = go(
+            &mut c,
+            Controls {
+                guard: false,
+                ..press(1)
+            },
+            0.0,
+        );
+        assert_eq!(started(&events), [Skill::WarCry]);
+        assert_eq!(c.fighter.stance, Stance::Open);
+        assert_eq!((c.fighter.held, c.fighter.queued), (None, None));
+        // No dodge out of the windup; out of the recovery, yes, and the
+        // skill is over with it.
+        let dodge = Controls {
+            dodge: true,
+            ..Controls::default()
+        };
+        go(&mut c, dodge, 0.0);
+        assert_eq!(c.fighter.stance, Stance::Open);
+        let (windup, _) = c.fighter.swing_times();
+        go(&mut c, Controls::default(), windup + 2.0 * DT);
+        assert!(matches!(c.fighter.swing, Swing::Recovering { .. }));
+        go(&mut c, dodge, 0.0);
+        assert!(matches!(c.fighter.stance, Stance::Dodging { .. }));
+        assert_eq!((c.fighter.swing, c.fighter.acting), (Swing::Ready, None));
+        // The cooldown is not given back.
+        assert!(c.fighter.cooldowns[1] > 0.0);
+    }
+
+    #[test]
+    fn learning_keeps_a_cooldown_for_the_same_skill_only() {
+        let mut c = knowing([Some(Skill::Whirl), Some(Skill::WarCry)]);
+        go(&mut c, press(0), 1.0);
+        go(&mut c, press(1), 0.0);
+        let running = c.fighter.cooldowns;
+        assert!(running[0] > 0.0 && running[1] > 0.0);
+        // The same two again (the world does this whenever gear changes).
+        c.fighter.learn([Some(Skill::Whirl), Some(Skill::WarCry)]);
+        assert_eq!(c.fighter.cooldowns, running);
+        // Another in its place starts ready; the one kept goes on waiting.
+        c.fighter.learn([Some(Skill::Whirl), Some(Skill::Blink)]);
+        assert_eq!(c.fighter.cooldowns, [running[0], 0.0]);
+        assert_eq!(c.fighter.cooldown_lengths[1], 0.0);
+        c.fighter.learn([None; SLOTS]);
+        assert_eq!(c.fighter.cooldowns, [0.0; SLOTS]);
+        assert_eq!(c.fighter.skills, [None; SLOTS]);
     }
 }

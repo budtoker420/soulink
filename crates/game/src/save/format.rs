@@ -1135,7 +1135,17 @@ pub(crate) mod tests {
             let mixed = with_trained(&text, &format!("{key} 1"));
             let back = Save::parse(&mixed).unwrap();
             assert_eq!(back.character.perks[0].state, PerkState::Trained);
-            assert_eq!(back.character.perks[1].state, PerkState::Trained);
+            // The number is the perk's place as the list stood then, not
+            // as it stands now with the skills among them.
+            let second = back
+                .character
+                .perks
+                .iter()
+                .find(|p| p.name == names[1])
+                .unwrap();
+            assert_eq!(second.state, PerkState::Trained);
+            let trained = |p: &&crate::items::Perk| p.state == PerkState::Trained;
+            assert_eq!(back.character.perks.iter().filter(trained).count(), 2);
             assert!(text.contains("\nversion = 1\n"), "the version stands");
         }
     }

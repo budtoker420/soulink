@@ -998,13 +998,14 @@ pub(crate) mod in_the_world {
             .collect()
     }
 
-    /// The price of what the trainer will teach `ch` that they have not
-    /// learned, learning it all.
+    /// The price of the perks the trainer will teach `ch` that they have
+    /// not learned, learning them all. The skills are weighed apart: they
+    /// are a choice against the stall, not part of what a layer must pay.
     fn train_everything(ch: &mut Character) -> u64 {
         training::refresh(ch);
         let mut spent = 0;
         for (i, def) in training::catalogue(ch.class).iter().enumerate() {
-            if ch.perks[i].state == crate::items::PerkState::Trainable {
+            if def.skill.is_none() && ch.perks[i].state == crate::items::PerkState::Trainable {
                 ch.currency += def.price;
                 training::train(ch, i).unwrap();
                 spent += def.price;

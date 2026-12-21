@@ -51,6 +51,9 @@ pub const DODGE_KEY: KeyCode = KeyCode::Space;
 /// The key that looses the run's trait, if it is one that is loosed (see
 /// [`crate::traits::loose`]).
 pub const TRAIT_KEY: KeyCode = KeyCode::KeyR;
+/// The keys of the active skills, one to a slot (see
+/// [`crate::skills::KEY_NAMES`], which is what the screens call them).
+pub const SKILL_KEYS: [KeyCode; crate::skills::SLOTS] = [KeyCode::KeyZ, KeyCode::KeyX];
 /// Keys that lead on from the death screen to the next character.
 const RESTART_KEYS: [KeyCode; 3] = [KeyCode::Enter, KeyCode::NumpadEnter, USE_KEY];
 
@@ -455,6 +458,10 @@ impl World {
         fighter.armour = self.character.inventory.armour() as f32;
         fighter.life_steal = crate::traits::life_steal(&self.character);
         fighter.big_game = crate::traits::big_game(&self.character);
+        // The skills on the keys are the ones trained, and Wisdom sets how
+        // long each is waited for.
+        fighter.learn(crate::training::skills(&self.character));
+        fighter.cooldown_scale = crate::derived::cooldown(&self.character);
         // What the worn enchants do in the fight (spec 4.5). A count or a
         // window whose enchant has come off goes with it.
         fighter.gear = crate::enchants::Gear::of(&self.character);
@@ -703,6 +710,7 @@ impl World {
         }
         let mut boss_fell = None;
         let mut died = false;
+        let mut refused = None;
         for event in &self.events {
             match event {
                 Event::EnemyDied { kind, pos, .. } => {
@@ -722,8 +730,13 @@ impl World {
                 } => self.flashes.push((*pos, 0.0)),
                 Event::OutOfMana => self.fizzle = FIZZLE_TIME,
                 Event::OutOfStamina => self.winded = WINDED_TIME,
+                Event::SkillRefused { skill, why } => refused = Some((*skill, *why)),
                 _ => {}
             }
+        }
+        // A skill that would not start says why.
+        if let Some((skill, why)) = refused {
+            self.notify(why.message(skill));
         }
         if let Some(fell) = boss_fell {
             self.open_portal(fell);
@@ -1619,6 +1632,7 @@ pub fn read_controls(input: &InputState, move_dir: Vec2, sprint: bool) -> combat
         dodge: input.was_pressed(DODGE_KEY),
         move_dir,
         sprint,
+        skill: SKILL_KEYS.iter().position(|&k| input.was_pressed(k)),
     }
 }
 
