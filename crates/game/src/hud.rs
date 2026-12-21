@@ -1395,8 +1395,9 @@ const SKILL_AFTER_BELT: f32 = 10.0;
 /// How many of the font's rows a capital or a figure fills, from the top:
 /// none of them reaches into the rows kept for descenders.
 const CAP_ROWS: f32 = 7.0;
-/// Room round a skill key's letter on its plate, at the design size.
-const SKILL_KEY_PAD: f32 = 1.0;
+/// Air between a skill key's letter and the top of its well's frame, at
+/// the design size: as the belt's numbers stand over its end caps.
+const SKILL_KEY_ABOVE: f32 = 3.0;
 /// The size of a cooldown's seconds, in HUD scale units: twice the labels',
 /// to be read at a glance mid-fight.
 const SKILL_SECONDS_SCALE: u32 = 2;
@@ -1441,38 +1442,46 @@ impl SkillsLayout {
         frame.inset(SKILL_RIM * self.scale as f32)
     }
 
-    /// The plate in the well's top-left corner that the key's letter is on.
-    pub(crate) fn key_plate(&self, frame: Rect, key: &str) -> Rect {
+    /// Where the key's letter goes over the well framed by `frame`: centred
+    /// above it, outside the frame, in the belt's lettering for its numbers
+    /// (a whole glyph tall, as [`Ui::text_centered`] draws it).
+    pub(crate) fn key_rect(&self, frame: Rect, key: &str) -> Rect {
         let s = self.scale;
         let k = s as f32;
-        let well = self.well(frame);
-        let tw = text_size(s, key).0 as f32;
-        let pad = SKILL_KEY_PAD * k;
-        Rect::new(well.x, well.y, tw + 2.0 * pad, CAP_ROWS * k + 2.0 * pad)
+        let (tw, th) = text_size(s, key);
+        let (tw, th) = (tw as f32, th as f32);
+        let cx = (frame.x + frame.w / 2.0).round();
+        let y = frame.y - (SKILL_KEY_ABOVE + GLYPH_HEIGHT as f32) * k;
+        Rect::new(cx - (tw / 2.0).round(), y, tw, th)
     }
 
     /// Where a cooldown's seconds, as [`cooldown_text`] gives them, are
-    /// drawn: centred across the well, a little low of its middle so they
-    /// keep clear of the key's plate.
+    /// drawn: in the middle of the well.
     pub(crate) fn seconds_rect(&self, frame: Rect, text: &str) -> Rect {
         let s = self.scale * SKILL_SECONDS_SCALE;
-        let k = self.scale as f32;
         let well = self.well(frame);
         let tw = text_size(s, text).0 as f32;
         let th = CAP_ROWS * s as f32;
         Rect::new(
             (well.center().x - tw / 2.0).round(),
-            (well.center().y - th / 2.0 + 2.0 * k).round(),
+            (well.center().y - th / 2.0).round(),
             tw,
             th,
         )
     }
 
-    /// Everything the wells may draw on: their frames and the frames' soft
-    /// shadows. Nothing when no skill is shown.
+    /// Everything the wells may draw on: their frames, the frames' soft
+    /// shadows and the keys' letters over them, at their widest. Nothing
+    /// when no skill is shown.
     #[cfg(test)]
     pub(crate) fn bounds(&self, k: f32) -> Option<Rect> {
-        self.frames.iter().map(|f| f.inset(-k)).reduce(union)
+        self.frames
+            .iter()
+            .flat_map(|&f| {
+                let keys = KEY_NAMES.map(|key| self.key_rect(f, key));
+                [f.inset(-k), keys.into_iter().reduce(union).unwrap_or(f)]
+            })
+            .reduce(union)
     }
 }
 
@@ -1533,7 +1542,8 @@ fn shown_skills(fighter: &Fighter) -> Vec<(usize, Skill)> {
 }
 
 /// The skills on their keys, right of the belt: a small iron-framed well
-/// each with the skill's sigil and its key's letter in the corner. Cooling
+/// each with the skill's sigil, and its key's letter over it as the belt
+/// numbers its cells, dimmed while the skill cannot be had. Cooling
 /// down, the picture is dimmed and shaded over from the top, the shade
 /// draining away as it comes back, with the seconds left over it; refused
 /// for want of stamina, mana or the right thing in hand, it is dimmed; under
@@ -1594,16 +1604,16 @@ pub fn draw_skills(ui: &mut Ui, fighter: &Fighter) {
                 ui.text(r.x, r.y, size, TEXT, &text);
             }
         }
+        // The key above the well, as the belt numbers its cells: plain while
+        // the skill can be had, barely there while it cannot.
         let key = KEY_NAMES.get(slot).copied().unwrap_or("");
-        let plate = l.key_plate(frame, key);
-        ui.rect(plate.x, plate.y, plate.w, plate.h, WELL.with_alpha(0.75));
         let key_color = match look {
-            SkillLook::Acting => TEXT,
-            SkillLook::Ready => TEXT_DIM,
+            SkillLook::Ready | SkillLook::Acting => TEXT_DIM,
             SkillLook::Cooling { .. } | SkillLook::Unavailable => KEY_EMPTY,
         };
-        let pad = SKILL_KEY_PAD * k;
-        ui.text(plate.x + pad, plate.y + pad, s, key_color, key);
+        let r = l.key_rect(frame, key);
+        let cx = (frame.x + frame.w / 2.0).round();
+        ui.text_centered(cx, r.y, s, key_color, key);
     }
 }
 
@@ -2914,14 +2924,23 @@ mod tests {
                     assert_eq!(inside.w, inside.h);
                     let u = inside.w / sigils::GRID;
                     assert!(u >= 2.0 && u.fract() == 0.0, "{what}: {u}");
-                    // The key's plate and the widest seconds fit in the
-                    // well, apart.
+                    // The widest seconds fit in the well; the key's letter
+                    // stands over it, centred and clear of the frame and
+                    // its shadow, level with the next well's, as the
+                    // belt's numbers stand over its cells.
+                    let seconds = l.seconds_rect(frame, &cooldown_text(99.0));
+                    assert!(inside.encloses(&seconds), "{what}");
                     for key in KEY_NAMES {
-                        let plate = l.key_plate(frame, key);
-                        let seconds = l.seconds_rect(frame, &cooldown_text(99.0));
-                        assert!(inside.encloses(&plate), "{what}: {key}");
-                        assert!(inside.encloses(&seconds), "{what}");
-                        assert!(!plate.overlaps(&seconds), "{what}: {plate:?} {seconds:?}");
+                        let r = l.key_rect(frame, key);
+                        assert!(bounds.encloses(&r), "{what}: {key}");
+                        assert!(r.bottom() < frame.y - k, "{what}: {key} {r:?}");
+                        assert!(frame.y - r.bottom() < 6.0 * k, "{what}: {key} near it");
+                        assert!(frame.x < r.x && r.right() < frame.right(), "{what}");
+                        let mid = r.center().x - frame.center().x;
+                        assert!(mid.abs() <= 1.0, "{what}: {key} {mid}");
+                        if let Some(next) = l.frames.get(i + 1) {
+                            assert_eq!(r.y, l.key_rect(*next, key).y);
+                        }
                     }
                     // A little iron between one well and the next.
                     if let Some(next) = l.frames.get(i + 1) {
