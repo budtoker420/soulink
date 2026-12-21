@@ -47,7 +47,9 @@
 //!   instead. Health potions are the
 //!   only healing, sized to restore about a quarter to a third of a starting
 //!   character's health on the first floor; mana potions turn up mostly for
-//!   the Mage; sight elixirs are uncommon.
+//!   the Mage; sight elixirs are uncommon; a waystone, which opens a
+//!   portal to town and back, turns up about once every two or three
+//!   floors, from chests and enemies but never from a breakable.
 //! - **Enchants.** A rare piece carries one, an epic two, a legendary three
 //!   ([`enchants::count`]), all different and all of kinds its own kind may
 //!   carry ([`enchants::pool`]). Each leans towards what suits the class as
@@ -107,9 +109,10 @@ pub fn roll(
                 return smith.gear(rarity);
             }
             match smith.rng.weighted(&odds.weights()) {
-                1 => smith.health_potion(),
-                2 => smith.mana_potion(),
-                3 => smith.sight_elixir(),
+                1 => smith.waystone(),
+                2 => smith.health_potion(),
+                3 => smith.mana_potion(),
+                4 => smith.sight_elixir(),
                 _ => {
                     let rarity = smith.rarity(luck);
                     smith.gear(rarity)
@@ -226,10 +229,11 @@ fn crowding(depth: u32) -> f32 {
 }
 
 /// The weights for what one item from a source is: gear or one of the
-/// three consumables.
+/// four consumables.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Odds {
     gear: f32,
+    waystone: f32,
     health: f32,
     mana: f32,
     sight: f32,
@@ -237,23 +241,28 @@ struct Odds {
 
 impl Odds {
     /// For a first-floor source the weights add up to 100. Deeper floors
-    /// hold more ordinary enemies, so each one's share of gear thins to
-    /// match and a floor's worth of enemies pays about the same gear at any
-    /// depth; their potions do not thin, since more enemies hurt more.
+    /// hold more ordinary enemies, so each one's share of gear and of
+    /// waystones thins to match and a floor's worth of enemies pays about
+    /// the same of both at any depth; their potions do not thin, since more
+    /// enemies hurt more.
     fn of(source: Source, class: Class, depth: u32) -> Self {
-        // Per hundred items: (health, sight, mana for a Mage, mana for anyone
-        // else), and gear the rest. Only magic weapons spend mana for now, so
-        // mana potions are mostly the Mage's, and they take the place of gear
-        // rather than of health potions.
-        let (health, sight, mage_mana, other_mana) = match source {
-            Source::Enemy { kind, .. } if kind.is_boss_tier() => (14.0, 3.0, 8.0, 2.0),
-            Source::Enemy { elite: true, .. } => (24.0, 5.0, 15.0, 3.0),
-            Source::Enemy { .. } => (28.0, 4.0, 20.0, 3.0),
-            Source::Chest { secret: false } => (18.0, 5.0, 14.0, 3.0),
-            Source::Chest { secret: true } => (12.0, 8.0, 8.0, 2.0),
+        // Per hundred items: (health, sight, waystone, mana for a Mage, mana
+        // for anyone else), and gear the rest. Only magic weapons spend mana
+        // for now, so mana potions are mostly the Mage's, and they take the
+        // place of gear rather than of health potions. A waystone is a find:
+        // about one every two or three floors, a little likelier from what
+        // is harder to reach or to fell, and never from a breakable.
+        let (health, sight, waystone, mage_mana, other_mana) = match source {
+            Source::Enemy { kind, .. } if kind.is_boss_tier() => {
+                (14.0, 3.0, WAYSTONE_BOSS, 8.0, 2.0)
+            }
+            Source::Enemy { elite: true, .. } => (24.0, 5.0, WAYSTONE_ELITE, 15.0, 3.0),
+            Source::Enemy { .. } => (28.0, 4.0, WAYSTONE_ENEMY, 20.0, 3.0),
+            Source::Chest { secret: false } => (18.0, 5.0, WAYSTONE_CHEST, 14.0, 3.0),
+            Source::Chest { secret: true } => (12.0, 8.0, WAYSTONE_SECRET, 8.0, 2.0),
             // Health potions and gear about evenly: what little a floor's
             // breakables hold is about one of each.
-            Source::Breakable => (44.0, 4.0, 12.0, 4.0),
+            Source::Breakable => (44.0, 4.0, 0.0, 12.0, 4.0),
         };
         let mana = if class == Class::Mage {
             mage_mana
@@ -265,7 +274,8 @@ impl Odds {
             _ => 1.0,
         };
         Self {
-            gear: (100.0 - health - sight - mana) / thin,
+            gear: (100.0 - health - sight - mana - waystone) / thin,
+            waystone: waystone / thin,
             health,
             mana,
             sight,
@@ -274,14 +284,27 @@ impl Odds {
 
     /// The sum of the weights: 100, or less where gear has thinned.
     fn total(&self) -> f32 {
-        self.gear + self.health + self.mana + self.sight
+        self.gear + self.waystone + self.health + self.mana + self.sight
     }
 
-    /// In the order [`roll`] reads them: gear, health, mana, sight.
-    fn weights(&self) -> [f32; 4] {
-        [self.gear, self.health, self.mana, self.sight]
+    /// In the order [`roll`] reads them: gear, waystone, health, mana,
+    /// sight. The waystone sits next to gear, whose place it takes, so
+    /// the odds of the potions fall where they did before it came in.
+    fn weights(&self) -> [f32; 5] {
+        [self.gear, self.waystone, self.health, self.mana, self.sight]
     }
 }
+
+/// A waystone's weight among a hundred items from an ordinary enemy (thinned
+/// with depth as its gear is), an elite, a sub-boss or boss, a chest and a
+/// secret chest. With a floor's chests opened and its enemies fought, they
+/// come to about one waystone every two or three floors at any depth (see
+/// `a_waystone_turns_up_every_two_or_three_floors`).
+const WAYSTONE_ENEMY: f32 = 1.5;
+const WAYSTONE_ELITE: f32 = 3.0;
+const WAYSTONE_BOSS: f32 = 4.0;
+const WAYSTONE_CHEST: f32 = 2.0;
+const WAYSTONE_SECRET: f32 = 6.0;
 
 // ---- scaling ----------------------------------------------------------------
 
@@ -735,6 +758,11 @@ impl<'a> Smith<'a> {
     /// An elixir that shows secret doors for a while.
     pub(crate) fn sight_elixir(&mut self) -> Item {
         self.consumable("Sight Elixir".to_string(), Consumable::SightElixir)
+    }
+
+    /// A waystone: set down, it opens a portal to town and back.
+    pub(crate) fn waystone(&mut self) -> Item {
+        self.consumable("Waystone".to_string(), Consumable::Waystone)
     }
 
     fn consumable(&mut self, name: String, what: Consumable) -> Item {
@@ -2077,36 +2105,42 @@ mod tests {
 
     // ---- a whole floor's pay-out -------------------------------------------------
 
+    /// What pays out on the floor at `depth` generated from `seed`: its
+    /// enemies as combat populates it, and its chests, secret or not, by
+    /// the room they stand in.
+    fn floor_sources(seed: u64, depth: u32) -> Vec<Source> {
+        let floor = dungeon::generate(
+            seed,
+            &GenParams {
+                depth,
+                ..GenParams::default()
+            },
+        );
+        let mut combat = Combat::new();
+        combat.populate(&floor, seed);
+        let mut sources: Vec<Source> = combat
+            .enemies
+            .iter()
+            .map(|e| Source::Enemy {
+                kind: e.kind,
+                elite: e.elite,
+            })
+            .collect();
+        sources.extend(floor.spawns_of(SpawnKind::Chest).map(|s| Source::Chest {
+            secret: floor.room_at(s.x, s.y).is_some_and(|r| r.secret),
+        }));
+        sources
+    }
+
     /// Expected health potions and gear pieces from one floor at `depth` for
-    /// `class`, averaged over `floors` generated floors: each floor's
-    /// enemies as combat populates it, its chests, secret or not, by the
-    /// room they stand in.
+    /// `class`, averaged over `floors` generated floors (see
+    /// [`floor_sources`]).
     fn floor_payout(depth: u32, class: Class, floors: u64) -> (f32, f32, f32) {
         let (mut health, mut gear, mut all) = (0usize, 0usize, 0usize);
         let mut ids = ItemIds::new();
         for seed in 0..floors {
-            let floor = dungeon::generate(
-                seed,
-                &GenParams {
-                    depth,
-                    ..GenParams::default()
-                },
-            );
-            let mut combat = Combat::new();
-            combat.populate(&floor, seed);
-            let mut sources: Vec<Source> = combat
-                .enemies
-                .iter()
-                .map(|e| Source::Enemy {
-                    kind: e.kind,
-                    elite: e.elite,
-                })
-                .collect();
-            sources.extend(floor.spawns_of(SpawnKind::Chest).map(|s| Source::Chest {
-                secret: floor.room_at(s.x, s.y).is_some_and(|r| r.secret),
-            }));
             let mut rng = Rng::for_floor(seed, depth, 0x100);
-            for source in sources {
+            for source in floor_sources(seed, depth) {
                 for item in roll(source, depth, class, &mut rng, &mut ids) {
                     all += 1;
                     match item.kind {
@@ -2185,6 +2219,111 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Waystones from one floor at `depth` for `class`, averaged over
+    /// `floors` generated floors (see [`floor_sources`]), and how many of
+    /// them came from chests.
+    fn floor_waystones(depth: u32, class: Class, floors: u64) -> (f32, f32) {
+        let (mut all, mut chests) = (0usize, 0usize);
+        let mut ids = ItemIds::new();
+        for seed in 0..floors {
+            let mut rng = Rng::for_floor(seed, depth, 0x200);
+            for source in floor_sources(seed, depth) {
+                let found = roll(source, depth, class, &mut rng, &mut ids)
+                    .iter()
+                    .filter(|it| it.kind == ItemKind::Consumable(Consumable::Waystone))
+                    .count();
+                all += found;
+                if matches!(source, Source::Chest { .. }) {
+                    chests += found;
+                }
+            }
+        }
+        (all as f32 / floors as f32, chests as f32 / floors as f32)
+    }
+
+    #[test]
+    fn a_waystone_turns_up_every_two_or_three_floors() {
+        // Measured over 600 floors: about 0.38 a floor over the first layer
+        // (0.33 on an ordinary floor, 0.5 on the boss's), 0.4 on the third
+        // floor of the second layer, 0.6 on its boss's and about 0.53 from
+        // the thirteenth floor down, where there are twice the secret
+        // rooms; about half from chests. The bands: one in two to three
+        // floors over the first layer, and on any one floor between one in
+        // four and about three in four.
+        for class in Class::ALL {
+            let mut first_layer = 0.0;
+            for depth in [1, 2, 3, 4, 5, 10, 23] {
+                let (all, chests) = floor_waystones(depth, class, 300);
+                println!(
+                    "depth {depth} {class:?}: {all:.2} waystones a floor, {chests:.2} from chests"
+                );
+                assert!(
+                    (0.25..=0.72).contains(&all),
+                    "{class:?} depth {depth}: {all}"
+                );
+                // Both chests and enemies give them.
+                assert!(
+                    (0.25..=0.75).contains(&(chests / all)),
+                    "{class:?} depth {depth}: {chests} of {all} from chests"
+                );
+                if depth <= crate::run::FLOORS_PER_LAYER {
+                    first_layer += all / crate::run::FLOORS_PER_LAYER as f32;
+                }
+            }
+            assert!(
+                (0.33..=0.47).contains(&first_layer),
+                "{class:?}: {first_layer} a floor over the first layer"
+            );
+        }
+    }
+
+    #[test]
+    fn waystones_come_from_chests_and_enemies_but_never_from_breakables() {
+        let share = |source: Source, depth: u32| {
+            let n = 40_000;
+            let found = many(source, depth, Class::Ranger, n, 31)
+                .iter()
+                .filter(|it| it.kind == ItemKind::Consumable(Consumable::Waystone))
+                .count();
+            found as f32 / n as f32
+        };
+        // Waystones a roll on the first floor, least first, each in a band
+        // round what its weight and its count of items that are not its
+        // promised gear give: a little likelier from a secret chest than an
+        // ordinary one, likelier again from an elite, and likeliest from
+        // the sub-boss and the boss.
+        let ladder = [
+            ("enemy", ENEMY, 0.0015, 0.0045),
+            ("chest", CHEST, 0.015, 0.025),
+            ("secret chest", SECRET, 0.018, 0.03),
+            ("elite", ELITE, 0.022, 0.036),
+            ("sub-boss", SUB_BOSS, 0.045, 0.075),
+            ("boss", BOSS, 0.12, 0.17),
+        ];
+        let rates = ladder.map(|(name, source, lo, hi)| {
+            let rate = share(source, 1);
+            println!("{name}: {rate:.4} waystones a roll");
+            assert!((lo..=hi).contains(&rate), "{name}: {rate}");
+            rate
+        });
+        assert!(rates.windows(2).all(|w| w[0] < w[1]), "{rates:?}");
+        // An ordinary enemy's thin with depth as its gear does, so a
+        // floor's crowd pays about the same.
+        let (first, deep) = (share(ENEMY, 1), share(ENEMY, 21));
+        assert!(deep < first && deep > first / 3.0, "{first} {deep}");
+        for depth in [1, 10, 40] {
+            assert_eq!(share(BREAKABLE, depth), 0.0, "depth {depth}");
+        }
+        // Each is a plain stone, made for where it was found.
+        let stone = many(BOSS, 7, Class::Mage, 200, 5)
+            .into_iter()
+            .find(|it| it.kind == ItemKind::Consumable(Consumable::Waystone))
+            .expect("a boss gives a waystone now and then");
+        assert_eq!(stone.name, "Waystone");
+        assert_eq!(stone.item_level, 7);
+        assert_sane(&stone, 7);
     }
 
     // ---- the starting character ---------------------------------------------------
