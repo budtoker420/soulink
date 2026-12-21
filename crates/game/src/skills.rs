@@ -282,9 +282,9 @@ mod tests {
                 .iter()
                 .filter_map(|d| d.skill)
                 .collect();
-            for slot in 0..SLOTS {
+            for (slot, key) in KEY_NAMES.iter().enumerate() {
                 let n = mine.iter().filter(|s| s.def().slot == slot).count();
-                assert_eq!(n, 1, "{class:?} has {n} skills for {}", KEY_NAMES[slot]);
+                assert_eq!(n, 1, "{class:?} has {n} skills for {key}");
             }
             taught.extend(mine);
         }
@@ -329,7 +329,7 @@ mod in_the_world {
         training,
         world::{SKILL_KEYS, World},
     };
-    use engine::{InputState, glam::Vec2};
+    use engine::InputState;
 
     const DT: f32 = 1.0 / 60.0;
     /// Where Wisdom stands among a character's attributes.
@@ -390,7 +390,7 @@ mod in_the_world {
         for class in Class::ALL {
             let mut world = calm(class);
             assert_eq!(world.combat.fighter.skills, [None; SLOTS]);
-            for slot in 0..SLOTS {
+            for (slot, key) in KEY_NAMES.iter().enumerate() {
                 let fighter = world.combat.fighter.clone();
                 let events = press(&mut world, slot, 0.2);
                 assert!(events.is_empty(), "{class:?}: {events:?}");
