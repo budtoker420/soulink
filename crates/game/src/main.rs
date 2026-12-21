@@ -269,14 +269,26 @@ fn run(opts: &Options) -> Result<()> {
             let frame = world.frame_params(1.0);
             let (w, h) = SCREENSHOT_SIZE;
             if let Some(p) = opts.swing {
-                let weapon = world.combat.fighter.weapon;
-                let t = p.clamp(0.0, 1.0) * (weapon.windup + weapon.recover);
-                world.combat.fighter.swing = if t < weapon.windup {
+                // Without --model, --pose may name an active skill ("whirl",
+                // "war cry", "piercing shot"): the swing pictured is then
+                // that skill's motion, at its own times.
+                if let Some(name) = opts.pose.as_deref() {
+                    let skill = skills::Skill::ALL
+                        .into_iter()
+                        .find(|s| {
+                            s.def()
+                                .name
+                                .eq_ignore_ascii_case(&name.replace(['_', '-'], " "))
+                        })
+                        .with_context(|| format!("--pose: {name:?} is not an active skill"))?;
+                    world.combat.fighter.acting = Some(skill);
+                }
+                let (windup, recover) = world.combat.fighter.swing_times();
+                let t = p.clamp(0.0, 1.0) * (windup + recover);
+                world.combat.fighter.swing = if t < windup {
                     combat::Swing::WindingUp { t }
                 } else {
-                    combat::Swing::Recovering {
-                        t: t - weapon.windup,
-                    }
+                    combat::Swing::Recovering { t: t - windup }
                 };
             }
             if let Some(slot) = opts.use_skill {

@@ -19,6 +19,7 @@ use crate::{
     inventory_ui::rarity_color,
     items::{BackKind, Consumable, Item, ItemId, ItemKind, OffHandKind, Slot, WeaponKind},
     models::{self, Model, part},
+    skills::Skill,
 };
 
 /// Height above the floor at which shots fly: about chest height, a little
@@ -341,6 +342,11 @@ pub fn melee_grip(fighter: &Fighter, time: f32, moving: bool) -> Grip {
             at_rest.lerp(deeper, smooth(into / 0.12))
         }
         (Swing::Ready, None) => at_rest,
+        // A skill moves the weapon its own way: Whirl round the whole view;
+        // the rest move the body, the weapon carried with it (see
+        // [`skill_overlay`]).
+        (_, _) if fighter.acting == Some(Skill::Whirl) => whirl_grip(windup, recover),
+        (_, _) if fighter.acting.is_some() => at_rest,
         (swing, _) => {
             let cut = cut_of(fighter.stroke);
             let heavy = matches!(fighter.stroke, Stroke::Heavy { .. });
@@ -378,6 +384,108 @@ pub fn melee_grip(fighter: &Fighter, time: f32, moving: bool) -> Grip {
     grip
 }
 
+/// Whirl: drawn far back out to the right, the blade lying level, swept
+/// across the whole view to cross its middle as the blow lands, and on
+/// round out to the left and away; then let drop out of sight below and
+/// brought back up to rest. The camera stays where it is: the blade alone
+/// goes round.
+const WHIRL_BACK: Grip = Grip::new(0.36, -0.1, -0.36, -1.35, 0.0, -1.75);
+const WHIRL_ACROSS: Grip = Grip::new(0.04, -0.2, -0.46, -1.57, 0.0, 0.0);
+const WHIRL_ROUND: Grip = Grip::new(-0.38, -0.24, -0.34, -1.57, 0.0, 1.75);
+const WHIRL_DOWN: Grip = Grip::new(-0.12, -0.62, -0.42, -2.5, 0.0, 0.6);
+/// Where Whirl's beats fall: drawn back by this share of the windup; gone
+/// round out to the left, and then dropped, by these shares of the
+/// recovery.
+const WHIRL_DRAWN: f32 = 0.55;
+const WHIRL_GONE: f32 = 0.35;
+const WHIRL_DROPPED: f32 = 0.55;
+
+/// The grip `windup` (0 to 1) of the way through a whirl's windup, or
+/// `recover` of the way through its recovery. Quickening into the middle
+/// and slowing out of it, so it sweeps through rather than stopping there.
+fn whirl_grip(windup: f32, recover: f32) -> Grip {
+    if windup < 1.0 {
+        if windup < WHIRL_DRAWN {
+            REST.lerp(WHIRL_BACK, smooth(windup / WHIRL_DRAWN))
+        } else {
+            let x = (windup - WHIRL_DRAWN) / (1.0 - WHIRL_DRAWN);
+            WHIRL_BACK.lerp(WHIRL_ACROSS, x * x)
+        }
+    } else if recover < WHIRL_GONE {
+        let x = recover / WHIRL_GONE;
+        WHIRL_ACROSS.lerp(WHIRL_ROUND, 1.0 - (1.0 - x) * (1.0 - x))
+    } else if recover < WHIRL_DROPPED {
+        let x = (recover - WHIRL_GONE) / (WHIRL_DROPPED - WHIRL_GONE);
+        WHIRL_ROUND.lerp(WHIRL_DOWN, smooth(x))
+    } else {
+        let x = (recover - WHIRL_DROPPED) / (1.0 - WHIRL_DROPPED);
+        WHIRL_DOWN.lerp(REST, smooth(x))
+    }
+}
+
+/// How far through the skill under way the body is, 0 to 1 and back to
+/// 0: the windup's share of it, then held, then let go over the rest of
+/// the recovery. `hold` is the share of the recovery it is held for.
+fn skill_ease(windup: f32, recover: f32, hold: f32) -> f32 {
+    if windup < 1.0 {
+        smooth(windup)
+    } else if recover < hold {
+        1.0
+    } else {
+        1.0 - smooth((recover - hold) / (1.0 - hold))
+    }
+}
+
+/// `pose` turned by `turn` about its own grip and moved by `shift`, both in
+/// view space.
+fn about_grip(pose: Mat4, shift: Vec3, turn: Mat4) -> Mat4 {
+    let grip = pose.transform_point3(Vec3::ZERO);
+    Mat4::from_translation(grip + shift) * turn * Mat4::from_translation(-grip) * pose
+}
+
+/// What a skill that moves the body does to whatever is held, laid over
+/// the weapon's own pose. War Cry throws it out wide and up as the chest
+/// opens, top tipped outward, shaking with the bellow while it is held,
+/// then brings it back; Blink dips it quickly as the body drops through
+/// the air, and lets it come back up. Anything else leaves it as it is.
+fn skill_overlay(fighter: &Fighter, pose: Mat4, time: f32) -> Mat4 {
+    let (windup, recover) = attack_phases(fighter);
+    match fighter.acting {
+        Some(Skill::WarCry) => {
+            let k = skill_ease(windup, recover, 0.3);
+            let shake = 0.005 * k * (time * 41.0).sin();
+            about_grip(
+                pose,
+                Vec3::new(0.12, 0.13 + shake, 0.03) * k,
+                Mat4::from_rotation_z(-0.5 * k) * Mat4::from_rotation_x(0.3 * k),
+            )
+        }
+        Some(Skill::Blink) => {
+            // No windup: it drops at once and comes back over the recovery.
+            let k = if recover < 0.3 {
+                smooth(recover / 0.3)
+            } else {
+                1.0 - smooth((recover - 0.3) / 0.7)
+            };
+            about_grip(
+                pose,
+                Vec3::new(0.0, -0.08, 0.03) * k,
+                Mat4::from_rotation_x(-0.25 * k),
+            )
+        }
+        _ => pose,
+    }
+}
+
+/// How far through its own attack the weapon is, as [`attack_phases`];
+/// but a skill that moves the body leaves the weapon at rest in the hand.
+fn weapon_phases(fighter: &Fighter) -> (f32, f32) {
+    match fighter.acting {
+        Some(Skill::WarCry | Skill::Blink) => (0.0, 0.0),
+        _ => attack_phases(fighter),
+    }
+}
+
 /// The idle sway of anything held, in view space. On the move it bobs
 /// about as often as a sprinting player's feet land (see the footsteps in
 /// [`crate::sound`]).
@@ -393,13 +501,16 @@ fn sway(time: f32, moving: bool) -> Vec3 {
 
 /// A swung weapon's transform in view space (see [`melee_grip`]).
 pub fn melee_pose(fighter: &Fighter, time: f32, moving: bool) -> Mat4 {
-    melee_grip(fighter, time, moving).matrix()
+    skill_overlay(fighter, melee_grip(fighter, time, moving).matrix(), time)
 }
 
 /// A bow's transform in view space: canted, raised and steadied as it is
-/// drawn, kicking a little on release.
+/// drawn, kicking a little on release. A Volley is drawn canted far over,
+/// for the fan of arrows; a Piercing Shot is drawn in tighter to the eye
+/// and more upright, held longer and straining as it nears full draw, and
+/// kicks harder as it goes.
 pub fn bow_pose(fighter: &Fighter, time: f32, moving: bool) -> Mat4 {
-    let (windup, recover) = attack_phases(fighter);
+    let (windup, recover) = weapon_phases(fighter);
     let drawn = if recover > 0.0 {
         1.0 - smooth(recover)
     } else {
@@ -407,24 +518,74 @@ pub fn bow_pose(fighter: &Fighter, time: f32, moving: bool) -> Mat4 {
     };
     // Held well out in front: a longbow is tall, and has to fit in view.
     let rest = Vec3::new(0.3, -0.2, -0.8);
-    let aimed = Vec3::new(0.19, -0.1, -0.72);
+    let piercing = fighter.acting == Some(Skill::PiercingShot);
+    let (aimed, cant, punch) = match fighter.acting {
+        Some(Skill::Volley) => (Vec3::new(0.19, -0.1, -0.72), -0.5, 1.0),
+        Some(Skill::PiercingShot) => (Vec3::new(0.13, -0.1, -0.66), 0.3, 2.2),
+        _ => (Vec3::new(0.19, -0.1, -0.72), 0.22, 1.0),
+    };
     let kick = if recover > 0.0 && recover < 0.3 {
-        Vec3::new(0.0, 0.0, -0.03) * (1.0 - recover / 0.3)
+        Vec3::new(0.0, 0.008 * (punch - 1.0), -0.03 * punch) * (1.0 - recover / 0.3)
     } else {
         Vec3::ZERO
     };
-    let pos = rest.lerp(aimed, drawn) + kick + sway(time, moving) * (1.0 - drawn);
+    let strain = if piercing && recover == 0.0 {
+        Vec3::new(0.0, 0.003 * (time * 61.0).sin(), 0.0) * drawn.powi(4)
+    } else {
+        Vec3::ZERO
+    };
+    let pos = rest.lerp(aimed, drawn) + kick + strain + sway(time, moving) * (1.0 - drawn);
     // Cant the top of the bow out to the right, less so when aiming.
     // Turned a little as well, so the limbs' curve shows rather than a thin line.
-    Mat4::from_translation(pos)
-        * Mat4::from_rotation_z(-0.4 + 0.22 * drawn)
-        * Mat4::from_rotation_y(-0.45 + 0.3 * drawn)
+    let pose = Mat4::from_translation(pos)
+        * Mat4::from_rotation_z(-0.4 + cant * drawn)
+        * Mat4::from_rotation_y(-0.45 + 0.3 * drawn);
+    skill_overlay(fighter, pose, time)
+}
+
+/// Where each arrow on the string sits on the bow (in the bow's own space)
+/// while it is drawn: one for a plain shot or a Piercing Shot, drawn
+/// further back for the latter; three for a Volley, fanned in the plane of
+/// the bow about their nocks. None while the bow is not being drawn.
+fn nocked_arrows(fighter: &Fighter) -> Vec<Mat4> {
+    if fighter.weapon.attack != Attack::Ranged {
+        return Vec::new();
+    }
+    let Swing::WindingUp { .. } = fighter.swing else {
+        return Vec::new();
+    };
+    let reach = match fighter.acting {
+        None | Some(Skill::Volley) => 0.15,
+        Some(Skill::PiercingShot) => 0.2,
+        Some(_) => return Vec::new(),
+    };
+    let (windup, _) = attack_phases(fighter);
+    // The arrow is 0.46 long and centred; the string sits 0.086 behind the
+    // grip. Start with the nock on the string and draw it back.
+    let centre = Vec3::new(0.018, 0.0, -0.14 + reach * smooth(windup));
+    let nocked = Mat4::from_translation(centre);
+    if fighter.acting != Some(Skill::Volley) {
+        return vec![nocked];
+    }
+    let nock = centre + Vec3::new(0.0, 0.0, 0.23);
+    let spread = crate::combat::VOLLEY_SPREAD;
+    [-spread, 0.0, spread]
+        .into_iter()
+        .map(|a| {
+            Mat4::from_translation(nock)
+                * Mat4::from_rotation_x(a)
+                * Mat4::from_translation(-nock)
+                * nocked
+        })
+        .collect()
 }
 
 /// A staff's or wand's transform in view space: held upright at the side,
-/// thrust forward as the spell leaves.
+/// thrust forward as the spell leaves. A Nova is raised high as it
+/// gathers and brought down and out hard as it bursts, held there a
+/// moment, then lowered back.
 pub fn caster_pose(view: ViewPose, fighter: &Fighter, time: f32, moving: bool) -> Mat4 {
-    let (windup, recover) = attack_phases(fighter);
+    let (windup, recover) = weapon_phases(fighter);
     let thrust = if recover > 0.0 {
         1.0 - smooth(recover)
     } else {
@@ -446,9 +607,63 @@ pub fn caster_pose(view: ViewPose, fighter: &Fighter, time: f32, moving: bool) -
             -1.15,
         )
     };
-    let pos = rest.lerp(cast, thrust) + sway(time, moving);
-    let pitch = rest_pitch + (cast_pitch - rest_pitch) * thrust;
-    Mat4::from_translation(pos) * Mat4::from_rotation_z(0.12) * Mat4::from_rotation_x(pitch)
+    let (pos, pitch) = if fighter.acting == Some(Skill::Nova) {
+        nova_hold(
+            (rest, rest_pitch),
+            (cast, cast_pitch),
+            windup,
+            recover,
+            time,
+        )
+    } else {
+        (
+            rest.lerp(cast, thrust),
+            rest_pitch + (cast_pitch - rest_pitch) * thrust,
+        )
+    };
+    let pose = Mat4::from_translation(pos + sway(time, moving))
+        * Mat4::from_rotation_z(0.12)
+        * Mat4::from_rotation_x(pitch);
+    skill_overlay(fighter, pose, time)
+}
+
+/// When a Nova's staff is raised, as a share of the gathering, and how
+/// long it is held down and out after it bursts, as a share of the
+/// recovery.
+const NOVA_RAISED: f32 = 0.75;
+const NOVA_HELD: f32 = 0.25;
+
+/// Where a caster is held through a Nova, and its pitch, from its own
+/// `rest` and `cast` holds: raised high and tipped back as it gathers,
+/// brought down and thrust out further than a cast as it bursts, held
+/// there trembling a moment, then lowered back to rest.
+fn nova_hold(
+    rest: (Vec3, f32),
+    cast: (Vec3, f32),
+    windup: f32,
+    recover: f32,
+    time: f32,
+) -> (Vec3, f32) {
+    let raised = (rest.0 + Vec3::new(-0.05, 0.2, 0.06), rest.1 + 0.3);
+    let slammed = (cast.0 + Vec3::new(0.0, -0.06, -0.03), cast.1 - 0.15);
+    let mix = |a: (Vec3, f32), b: (Vec3, f32), k: f32| (a.0.lerp(b.0, k), a.1 + (b.1 - a.1) * k);
+    if windup < 1.0 {
+        if windup < NOVA_RAISED {
+            mix(rest, raised, smooth(windup / NOVA_RAISED))
+        } else {
+            let x = (windup - NOVA_RAISED) / (1.0 - NOVA_RAISED);
+            mix(raised, slammed, x * x)
+        }
+    } else if recover < NOVA_HELD {
+        let tremble = 0.004 * (1.0 - recover / NOVA_HELD) * (time * 53.0).sin();
+        (slammed.0 + Vec3::new(0.0, tremble, 0.0), slammed.1)
+    } else {
+        mix(
+            slammed,
+            rest,
+            smooth((recover - NOVA_HELD) / (1.0 - NOVA_HELD)),
+        )
+    }
 }
 
 /// A shot's transform in the world, `alpha` of the way through its last tick.
@@ -822,14 +1037,8 @@ pub fn draw_held(
     let pose = view_pose(kind.def().view, fighter, time, player_moving);
     scene.draw_held(models.id(held_model(kind)), pose, tint);
 
-    // An arrow on the string while the bow is being drawn.
-    if fighter.weapon.attack == Attack::Ranged
-        && let Swing::WindingUp { .. } = fighter.swing
-    {
-        let (windup, _) = attack_phases(fighter);
-        // The arrow is 0.46 long and centred; the string sits 0.086 behind
-        // the grip. Start with the nock on the string and draw it back.
-        let nocked = Mat4::from_translation(Vec3::new(0.018, 0.0, -0.14 + 0.15 * smooth(windup)));
+    // The arrows on the string while the bow is being drawn.
+    for nocked in nocked_arrows(fighter) {
         scene.draw_held(models.id(Model::Arrow), pose * nocked, tint);
     }
 }
@@ -1254,6 +1463,235 @@ mod tests {
             );
             let back = grip(Swing::Recovering { t: w.recover });
             assert!((back - rest).length() < 1e-3);
+        }
+    }
+
+    /// A fighter holding `kind` (fists for `None`), `p` of the way (0 to 1)
+    /// through `skill`, its windup then its recovery.
+    fn mid_skill(skill: Skill, kind: Option<WeaponKind>, p: f32) -> Fighter {
+        let f = Fighter {
+            weapon: kind.map_or(crate::combat::FISTS, |k| crate::combat::Weapon::of(k, 5.0)),
+            acting: Some(skill),
+            ..Fighter::default()
+        };
+        let (windup, recover) = f.swing_times();
+        let t = p.clamp(0.0, 1.0) * (windup + recover);
+        Fighter {
+            swing: if t < windup {
+                Swing::WindingUp { t }
+            } else {
+                Swing::Recovering { t: t - windup }
+            },
+            ..f
+        }
+    }
+
+    /// The same fighter at rest, or swinging its weapon in the ordinary way
+    /// `p` of the way through.
+    fn at_rest(f: &Fighter) -> Fighter {
+        Fighter {
+            acting: None,
+            swing: Swing::Ready,
+            ..f.clone()
+        }
+    }
+    fn swinging(f: &Fighter, p: f32) -> Fighter {
+        let plain = at_rest(f);
+        let (windup, recover) = plain.swing_times();
+        let t = p * (windup + recover);
+        Fighter {
+            swing: if t < windup {
+                Swing::WindingUp { t }
+            } else {
+                Swing::Recovering { t: t - windup }
+            },
+            ..plain
+        }
+    }
+
+    /// The held pose of `f` with `kind` in hand, as the view draws it.
+    fn held_pose(kind: WeaponKind, f: &Fighter, time: f32) -> Mat4 {
+        view_pose(kind.def().view, f, time, false)
+    }
+
+    /// Every skill with each weapon it can be used with.
+    fn skills_in_hand() -> Vec<(Skill, WeaponKind)> {
+        let mut all = Vec::new();
+        for skill in Skill::ALL {
+            for kind in WeaponKind::ALL {
+                if skill
+                    .def()
+                    .needs
+                    .met_by(&crate::combat::Weapon::of(kind, 5.0))
+                {
+                    all.push((skill, kind));
+                }
+            }
+        }
+        all
+    }
+
+    #[test]
+    fn a_skill_shows_in_the_hand_and_not_as_a_swing() {
+        let all = skills_in_hand();
+        // Every skill can be pictured with every kind of weapon it takes.
+        for skill in Skill::ALL {
+            assert!(all.iter().any(|&(s, _)| s == skill), "{skill:?}");
+        }
+        for (skill, kind) in all {
+            let rest = held_pose(kind, &at_rest(&mid_skill(skill, Some(kind), 0.0)), 0.0);
+            let mut moved = false;
+            for i in 0..=40 {
+                let p = i as f32 / 40.0;
+                let f = mid_skill(skill, Some(kind), p);
+                let pose = held_pose(kind, &f, 0.0);
+                // Finite all through, and never inside the eye.
+                assert!(pose.is_finite(), "{skill:?} {kind:?} at {p}");
+                let grip = at(pose, Vec3::ZERO);
+                let tip = at(pose, Vec3::Y * 0.5);
+                assert!(
+                    grip.z < -0.15 && tip.z < -0.1,
+                    "{skill:?} {kind:?} at {p}: {grip} {tip}"
+                );
+                moved |= !pose.abs_diff_eq(rest, 0.05);
+                // Not an ordinary swing at the same point: a skill that
+                // moves the body leaves the weapon's own swing alone, and
+                // the weapon's own skills move it their own way.
+                if (0.3..=0.6).contains(&p) {
+                    let plain = held_pose(kind, &swinging(&f, p), 0.0);
+                    assert!(!pose.abs_diff_eq(plain, 0.02), "{skill:?} {kind:?} at {p}");
+                }
+            }
+            assert!(moved, "{skill:?} {kind:?} never leaves rest");
+            // It starts and ends at rest, so nothing pops.
+            for p in [0.0, 1.0] {
+                let pose = held_pose(kind, &mid_skill(skill, Some(kind), p), 0.0);
+                assert!(pose.abs_diff_eq(rest, 1e-3), "{skill:?} {kind:?} at {p}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_whirl_sweeps_the_blade_across_the_whole_view_and_on_round() {
+        for kind in [WeaponKind::Sword, WeaponKind::Mace, WeaponKind::Greataxe] {
+            let f = |p| mid_skill(Skill::Whirl, Some(kind), p);
+            let (windup, recover) = f(0.0).swing_times();
+            let total = windup + recover;
+            let tip = |p: f32| at(melee_pose(&f(p), 0.0, false), Vec3::Y * 0.5);
+            let rest = tip(0.0);
+            // Drawn far back out to the right...
+            let back = tip(WHIRL_DRAWN * windup / total);
+            assert!(back.x > rest.x + 0.3, "{kind:?}: {back} vs {rest}");
+            // ...crossing the middle as the blow lands...
+            let lands = tip(windup / total);
+            assert!(lands.x.abs() < 0.2, "{kind:?}: {lands}");
+            // ...and on round out to the left, out of sight at either end.
+            let round = tip((windup + WHIRL_GONE * recover) / total);
+            assert!(round.x < -0.6, "{kind:?}: {round}");
+            for (end, side) in [(back, 1.0), (round, -1.0)] {
+                let seen = on_screen(end, 4.0 / 3.0);
+                assert!(seen.x * side > 1.0, "{kind:?}: {end} is {seen} on screen");
+            }
+            // Through the middle it never stops: the windup's last stretch
+            // and the recovery's first both move it far.
+            let just_before = tip((windup * 0.9) / total);
+            let just_after = tip((windup + 0.1 * recover) / total);
+            assert!(just_before.x > lands.x + 0.05 && just_after.x < lands.x - 0.05);
+        }
+    }
+
+    #[test]
+    fn a_war_cry_throws_whatever_is_held_wide_and_up() {
+        for kind in [
+            WeaponKind::Sword,
+            WeaponKind::Bow,
+            WeaponKind::Staff,
+            WeaponKind::Wand,
+        ] {
+            let f = |p| mid_skill(Skill::WarCry, Some(kind), p);
+            let (windup, recover) = f(0.0).swing_times();
+            let grip = |p: f32| at(held_pose(kind, &f(p), 0.0), Vec3::ZERO);
+            let rest = grip(0.0);
+            let cried = grip(windup / (windup + recover));
+            assert!(
+                cried.y > rest.y + 0.08 && cried.x > rest.x + 0.08,
+                "{kind:?}: {cried} vs {rest}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_blink_dips_the_hand_and_lets_it_come_back() {
+        for kind in [WeaponKind::Sword, WeaponKind::Bow, WeaponKind::Staff] {
+            let f = |p| mid_skill(Skill::Blink, Some(kind), p);
+            let grip = |p: f32| at(held_pose(kind, &f(p), 0.0), Vec3::ZERO);
+            let rest = grip(0.0);
+            let dipped = grip(0.3);
+            assert!(dipped.y < rest.y - 0.05, "{kind:?}: {dipped} vs {rest}");
+        }
+    }
+
+    #[test]
+    fn the_bow_s_skills_are_drawn_their_own_ways() {
+        let bow = Some(WeaponKind::Bow);
+        let full = |skill: Option<Skill>| {
+            let f = match skill {
+                Some(skill) => mid_skill(skill, bow, 0.0),
+                None => at_rest(&mid_skill(Skill::Volley, bow, 0.0)),
+            };
+            let (windup, _) = f.swing_times();
+            let f = Fighter {
+                swing: Swing::WindingUp { t: windup },
+                ..f
+            };
+            let pose = bow_pose(&f, 0.0, false);
+            (f, pose, pose.transform_vector3(Vec3::Y))
+        };
+        let (plain, plain_pose, plain_up) = full(None);
+        let (volley, _, volley_up) = full(Some(Skill::Volley));
+        let (piercing, piercing_pose, piercing_up) = full(Some(Skill::PiercingShot));
+        // A volley is canted far over; a piercing shot drawn upright and in
+        // tighter towards the eye.
+        assert!(volley_up.x > plain_up.x + 0.3, "{volley_up} {plain_up}");
+        assert!(piercing_up.x < plain_up.x, "{piercing_up} {plain_up}");
+        let (g, p) = (at(plain_pose, Vec3::ZERO), at(piercing_pose, Vec3::ZERO));
+        assert!(p.x < g.x && p.z > g.z, "{p} {g}");
+        // A piercing shot takes longer to draw.
+        assert!(piercing.swing_times().0 > plain.swing_times().0 * 1.4);
+        // Three arrows on the string for a volley, fanned; one otherwise,
+        // drawn further back for a piercing shot; none for a war cry.
+        let arrows = nocked_arrows(&volley);
+        assert_eq!(arrows.len(), 3);
+        let dirs: Vec<Vec3> = arrows
+            .iter()
+            .map(|m| m.transform_vector3(Vec3::NEG_Z))
+            .collect();
+        assert!(dirs[0].angle_between(dirs[2]) > 0.25, "{dirs:?}");
+        assert_eq!(nocked_arrows(&plain).len(), 1);
+        let back = |f: &Fighter| nocked_arrows(f)[0].transform_point3(Vec3::ZERO).z;
+        assert!(back(&piercing) > back(&plain) + 0.03);
+        let cry = mid_skill(Skill::WarCry, bow, 0.2);
+        assert!(nocked_arrows(&cry).is_empty());
+    }
+
+    #[test]
+    fn a_nova_is_raised_as_it_gathers_and_thrust_down_as_it_bursts() {
+        for kind in [WeaponKind::Staff, WeaponKind::Wand] {
+            let f = |p| mid_skill(Skill::Nova, Some(kind), p);
+            let (windup, recover) = f(0.0).swing_times();
+            let total = windup + recover;
+            let grip = |p: f32| at(held_pose(kind, &f(p), 0.0), Vec3::ZERO);
+            let rest = grip(0.0);
+            let raised = grip(NOVA_RAISED * windup / total);
+            assert!(raised.y > rest.y + 0.15, "{kind:?}: {raised} vs {rest}");
+            let burst = grip(windup / total);
+            assert!(burst.z < rest.z - 0.08 && burst.y < raised.y - 0.1);
+            // Held out a moment after it bursts.
+            let held = grip((windup + 0.5 * NOVA_HELD * recover) / total);
+            assert!(
+                (held - burst).length() < 0.02,
+                "{kind:?}: {held} vs {burst}"
+            );
         }
     }
 
