@@ -341,12 +341,13 @@ impl Save {
             format!("{} {} {} {} {} {}", b[0], b[1], b[2], b[3], b[4], b[5]),
         );
         line("currency", ch.currency.to_string());
-        let trained: Vec<String> = ch
-            .perks
-            .iter()
-            .enumerate()
-            .filter(|(_, p)| p.state == crate::items::PerkState::Trained)
-            .map(|(i, _)| i.to_string())
+        // Each perk learned by its key. Files from before keys wrote the
+        // perk's place in the list instead, and still read
+        // ([`perk_by_old_index`]).
+        let trained: Vec<&str> = (0..ch.perks.len())
+            .filter(|&i| ch.perks[i].state == crate::items::PerkState::Trained)
+            .filter_map(|i| crate::training::catalogue(ch.class).get(i))
+            .map(|def| def.key)
             .collect();
         line("trained", trained.join(" "));
         line("health", self.health.to_string());
@@ -627,6 +628,19 @@ fn parse_bits(key: &str, digits: &str, count: usize) -> Result<Vec<bool>, String
     Ok(bits)
 }
 
+/// The key of the perk a file from before perk keys meant by `index` in a
+/// `trained` line: its place in `class`'s list as the list stood then.
+/// Pinned here, not read from the list, so a list that grows or is put in
+/// another order still reads those files as they were written.
+fn perk_by_old_index(class: Class, index: usize) -> Option<&'static str> {
+    let old: &[&str] = match class {
+        Class::Barbarian => &["thick-hide", "heavy-hands", "second-wind", "bulwark"],
+        Class::Ranger => &["steady-aim", "fleet-foot", "quick-draw", "long-wind"],
+        Class::Mage => &["deep-well", "quick-tongue", "wellspring", "arcane-mastery"],
+    };
+    old.get(index).copied()
+}
+
 /// The lines of a file, by key.
 struct Lines<'a> {
     lines: Vec<(&'a str, &'a str)>,
@@ -722,17 +736,19 @@ impl Save {
         ch.currency = lines.num("currency")?;
 
         // What is learned: the list is made from the class and the level,
-        // then the trained ones marked.
+        // then the trained ones marked. Each is named by its key; a file
+        // from before keys named it by its place in the list as it stood
+        // then, which is read as it always was.
         crate::training::refresh(&mut ch);
-        for index in lines.one("trained")?.split_whitespace() {
-            let i: usize = index
-                .parse()
-                .map_err(|_| format!("trained: {index:?} is not a number"))?;
-            let perk = ch
-                .perks
-                .get_mut(i)
-                .ok_or_else(|| format!("trained: the class has no perk {i}"))?;
-            perk.state = crate::items::PerkState::Trained;
+        for name in lines.one("trained")?.split_whitespace() {
+            let key = match name.parse::<usize>() {
+                Ok(i) => perk_by_old_index(class, i)
+                    .ok_or_else(|| format!("trained: the class has no perk {i}"))?,
+                Err(_) => name,
+            };
+            let (i, _) = crate::training::by_key(class, key)
+                .ok_or_else(|| format!("trained: the class has no perk {key:?}"))?;
+            ch.perks[i].state = crate::items::PerkState::Trained;
         }
 
         let mut inventory = Inventory::new();
@@ -931,7 +947,7 @@ fn parse_floor(lines: &Lines<'_>) -> Result<FloorState, String> {
 pub(crate) mod tests {
     use super::*;
     use crate::{
-        items::{ItemIds, sample_character},
+        items::{ItemIds, PerkState, sample_character},
         loot,
     };
 
@@ -1011,6 +1027,155 @@ pub(crate) mod tests {
             expected.character.mana = save.mana as u32;
             assert_eq!(back, expected, "{text}");
             assert_eq!(back.to_text(), text, "writing it again changes nothing");
+        }
+    }
+
+    /// `text` with its `trained` line saying `value` instead.
+    fn with_trained(text: &str, value: &str) -> String {
+        let line = text
+            .lines()
+            .find(|line| line.starts_with("trained ="))
+            .expect("a trained line");
+        text.replace(line, &format!("trained = {value}").trim_end())
+    }
+
+    #[test]
+    fn trained_perks_are_written_by_their_keys() {
+        for class in Class::ALL {
+            let save = sample(class);
+            let text = save.to_text();
+            let keys: Vec<&str> = crate::training::catalogue(class)
+                .iter()
+                .zip(&save.character.perks)
+                .filter(|(_, p)| p.state == PerkState::Trained)
+                .map(|(d, _)| d.key)
+                .collect();
+            assert!(!keys.is_empty());
+            let line = format!("\ntrained = {}\n", keys.join(" "));
+            assert!(text.contains(&line), "{text}");
+            let back = Save::parse(&text).unwrap();
+            assert_eq!(back.character.perks, save.character.perks);
+            // Every perk learned, in the list's order, and none.
+            let mut all = save.clone();
+            for perk in &mut all.character.perks {
+                perk.state = crate::items::PerkState::Trained;
+            }
+            let text = all.to_text();
+            let keys: Vec<&str> = crate::training::catalogue(class)
+                .iter()
+                .map(|d| d.key)
+                .collect();
+            assert!(text.contains(&format!("\ntrained = {}\n", keys.join(" "))));
+            assert_eq!(
+                Save::parse(&text).unwrap().character.perks,
+                all.character.perks
+            );
+            let mut none = save.clone();
+            none.character.perks.clear();
+            crate::training::refresh(&mut none.character);
+            let text = none.to_text();
+            assert!(text.contains("\ntrained = \n"), "{text}");
+            assert_eq!(
+                Save::parse(&text).unwrap().character.perks,
+                none.character.perks
+            );
+        }
+    }
+
+    #[test]
+    fn a_save_that_names_perks_by_number_still_reads() {
+        // Before perks had keys, a file named each learned perk by its
+        // place in the class's list: these, in this order.
+        let old = [
+            (
+                Class::Barbarian,
+                ["Thick Hide", "Heavy Hands", "Second Wind", "Bulwark"],
+            ),
+            (
+                Class::Ranger,
+                ["Steady Aim", "Fleet Foot", "Quick Draw", "Long Wind"],
+            ),
+            (
+                Class::Mage,
+                ["Deep Well", "Quick Tongue", "Wellspring", "Arcane Mastery"],
+            ),
+        ];
+        for (class, names) in old {
+            let text = sample(class).to_text();
+            for (numbers, learned) in [
+                ("1", vec![1]),
+                ("0 3", vec![0, 3]),
+                ("3 2 1 0", vec![0, 1, 2, 3]),
+                ("", vec![]),
+            ] {
+                let old_text = with_trained(&text, numbers);
+                let back = Save::parse(&old_text).unwrap_or_else(|e| panic!("{e}\n{old_text}"));
+                let mut got: Vec<&str> = back
+                    .character
+                    .perks
+                    .iter()
+                    .filter(|p| p.state == PerkState::Trained)
+                    .map(|p| p.name.as_str())
+                    .collect();
+                got.sort_unstable();
+                let mut want: Vec<&str> = learned.iter().map(|&i| names[i]).collect();
+                want.sort_unstable();
+                assert_eq!(got, want, "{class:?} {numbers:?}");
+                // Written again, it is written by key, and reads the same.
+                let new_text = back.to_text();
+                let line = new_text
+                    .lines()
+                    .find_map(|line| line.strip_prefix("trained ="))
+                    .unwrap();
+                assert!(line.split_whitespace().all(|w| w.parse::<usize>().is_err()));
+                assert_eq!(Save::parse(&new_text).unwrap(), back);
+            }
+            // The numbers and the keys may be mixed, as nothing writes them.
+            let key = crate::training::catalogue(class)[0].key;
+            let mixed = with_trained(&text, &format!("{key} 1"));
+            let back = Save::parse(&mixed).unwrap();
+            assert_eq!(back.character.perks[0].state, PerkState::Trained);
+            assert_eq!(back.character.perks[1].state, PerkState::Trained);
+            assert!(text.contains("\nversion = 1\n"), "the version stands");
+        }
+    }
+
+    #[test]
+    fn a_perk_the_class_does_not_have_is_no_save() {
+        let text = sample(Class::Ranger).to_text();
+        for (value, says) in [
+            ("4", "trained: the class has no perk 4"),
+            ("99", "trained: the class has no perk 99"),
+            (
+                "thick-hide",
+                "trained: the class has no perk \"thick-hide\"",
+            ),
+            (
+                "no-such-perk",
+                "trained: the class has no perk \"no-such-perk\"",
+            ),
+            (
+                "Steady-Aim",
+                "trained: the class has no perk \"Steady-Aim\"",
+            ),
+        ] {
+            let err = Save::parse(&with_trained(&text, value)).unwrap_err();
+            assert_eq!(err, says);
+        }
+    }
+
+    #[test]
+    fn every_old_perk_number_names_a_perk_of_today() {
+        for class in Class::ALL {
+            let mut i = 0;
+            while let Some(key) = perk_by_old_index(class, i) {
+                assert!(
+                    crate::training::by_key(class, key).is_some(),
+                    "{class:?} {i} is {key:?}"
+                );
+                i += 1;
+            }
+            assert_eq!(i, 4, "{class:?}: four perks each, before keys");
         }
     }
 

@@ -208,7 +208,6 @@ pub fn catalogue(class: Class) -> &'static [PerkDef] {
 
 /// The entry of `class`'s [`catalogue`] a save calls `key`, and where it
 /// stands in the list.
-#[cfg(test)]
 pub fn by_key(class: Class, key: &str) -> Option<(usize, &'static PerkDef)> {
     catalogue(class)
         .iter()
