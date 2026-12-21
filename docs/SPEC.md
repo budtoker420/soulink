@@ -400,7 +400,7 @@ keeps.
     | Runed | Its points of magic damage are added to each direct hit (not a blast's edge), scaled by spell power and not by the stroke: a finisher or a heavy adds the same points as a light. | 1 to 3 points | none |
     | Sundering | That share more impact against poise. | 20 to 40% | 60% |
     | Cruel | That share more damage to a staggered enemy. | 15 to 30% | 50% |
-    | Flurry | Each blow that lands on an enemy adds one to a count, up to five; a swing is one hit however many enemies it reaches. Each count quickens windup and recovery by the power's percent, casting included. A swing that hits nothing, or a shot spent on nothing, clears it, and it lapses 2.5 s after the last hit. A swing or shot that only breaks a barrel, a crate or an urn neither adds to the count nor clears it, and nor does a staff's bolt spent on a wall whose blast still catches an enemy. | 3 to 5% a count | 6% |
+    | Flurry | Each blow that lands on an enemy adds one to a count, up to five; a swing is one hit however many enemies it reaches. Each count quickens windup and recovery by the power's percent, casting included, and the counts add: five counts of 5% are 25%. A swing that hits nothing, or a shot spent on nothing, clears it, and it lapses 2.5 s after the last hit. A swing or shot that only breaks a barrel, a crate or an urn neither adds to the count nor clears it, and nor does a staff's bolt spent on a wall whose blast still catches an enemy. | 3 to 5% a count | 6% |
     | Ambush | That share more damage to an enemy that has not noticed the player. | 40 to 70% | 100% |
     | Giant-slayer | That share more damage to elites, sub-bosses and bosses. | 8 to 15% | 25% |
     | Steady | Up to that share more damage, growing evenly over 1.5 s of standing still to its full; moving or dodging starts it again. An arrow or a bolt takes it as it is loosed, the archer's stillness then and not when it lands. | 15 to 25% | 35% |
@@ -493,7 +493,8 @@ keeps.
   amulet, 60 for an off-hand piece, a cloak, a quiver, a ring or a trinket,
   55 for legs, 50 for a head and 40 for any other armour; times 1, 2, 3, 5
   or 8 by rarity, common to legendary; plus 6 for each point of its
-  bonuses. A health
+  bonuses. An enchant adds nothing of its own: rarity sets how many a
+  piece carries, and so already prices them. A health
   potion is worth 15, a mana potion 12, a sight elixir 30. All of it is 20%
   more for every floor of the item's level.
 - **(proposed)** **Buying and selling.** The merchant asks an item's worth
