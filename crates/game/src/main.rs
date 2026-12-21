@@ -30,6 +30,7 @@ mod models;
 mod pixel_art;
 mod player;
 mod potions;
+mod presence;
 mod preview;
 mod purse;
 mod rng;
@@ -336,6 +337,12 @@ fn run(opts: &Options) -> Result<()> {
             world.prefs = settings::Prefs::user();
             world.sfx = sound::Sfx::open();
             world.sfx.set_volume(world.prefs.values.volume_gain());
+            // And only a real game tells Discord, if there is an application
+            // id to tell it as. It is opened whatever the setting says, so
+            // that turning it on mid-game is heard; what is told goes by it.
+            if let Some(id) = world.prefs.values.discord_app_id.or(presence::APP_ID) {
+                world.discord = presence::Link::open(id);
+            }
             // Nor does anything else read or write the player's saves.
             world.session.saves = save::Store::user();
             world.session.next_seed = seed;

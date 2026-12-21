@@ -639,6 +639,62 @@ mod tests {
         assert!(world.town.is_some());
     }
 
+    /// Ticks as the engine does: the tick, then Discord told.
+    fn updates(world: &mut World, keys: &[KeyCode], n: u32) {
+        let mut input = InputState::default();
+        for &k in keys {
+            input.key(k, true);
+        }
+        for _ in 0..n {
+            engine::Game::update(world, &input, DT);
+            input.end_tick();
+        }
+    }
+
+    #[test]
+    fn the_link_to_discord_lasts_from_world_to_world() {
+        use crate::presence::Link;
+        use engine::discord::Presence;
+        let mut world = opened(8);
+        assert!(!world.discord.is_live(), "a test's world is never live");
+        assert_eq!(world.discord.since(), None);
+        world.discord = Link::new(Presence::default(), Some(42));
+        let details = |world: &World| world.discord.shown().map(|a| a.details.clone());
+        let since = |world: &World| world.discord.shown().and_then(|a| a.since);
+        updates(&mut world, &[], 1);
+        assert_eq!(details(&world).as_deref(), Some("Choosing a class"));
+        // A new run.
+        world.begin(Class::Ranger);
+        updates(&mut world, &[], 1);
+        assert_eq!(details(&world).as_deref(), Some("In Town"));
+        assert_eq!(world.discord.shown().unwrap().state, "Level 1 Ranger");
+        assert_eq!(since(&world), Some(42));
+        // The main menu.
+        world.open_characters();
+        updates(&mut world, &[], 1);
+        assert_eq!(details(&world).as_deref(), Some("Choosing a character"));
+        assert_eq!(world.discord.shown().unwrap().state, "");
+        assert_eq!(since(&world), Some(42));
+        // A death, and the classes after it.
+        world.begin(Class::Mage);
+        world.die();
+        updates(&mut world, &[], 70);
+        assert_eq!(details(&world).as_deref(), Some("Died in Town"));
+        assert_eq!(world.discord.shown().unwrap().state, "Level 1 Mage");
+        updates(&mut world, &[KeyCode::Enter], 1);
+        assert_eq!(world.session.menu, Some(Menu::Classes));
+        assert_eq!(details(&world).as_deref(), Some("Choosing a class"));
+        assert_eq!(since(&world), Some(42));
+        assert_eq!(world.discord.since(), Some(42));
+        // The setting turned off takes the game off the profile; on, back.
+        world.prefs.values.discord = false;
+        updates(&mut world, &[], 1);
+        assert_eq!(world.discord.shown(), None);
+        world.prefs.values.discord = true;
+        updates(&mut world, &[], 1);
+        assert_eq!(details(&world).as_deref(), Some("Choosing a class"));
+    }
+
     #[test]
     fn dealing_in_town_is_kept_by_the_next_save() {
         let mut world = opened(12);

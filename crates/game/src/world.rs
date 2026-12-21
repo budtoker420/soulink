@@ -206,6 +206,9 @@ pub struct World {
     /// What lasts beyond a run: the saved characters, which of them this
     /// run is kept in, and the screens before a run (see [`crate::menu`]).
     pub session: crate::menu::Session,
+    /// What the player's Discord profile is told of the game. Off until the
+    /// game opens it; tests and the headless modes never do.
+    pub discord: crate::presence::Link,
 }
 
 impl World {
@@ -283,6 +286,7 @@ impl World {
             deeds: 0,
             made,
             session: crate::menu::Session::default(),
+            discord: crate::presence::Link::default(),
         };
         world.apply_gear();
         world.combat.fighter.health = world.combat.fighter.max_health;
@@ -801,13 +805,14 @@ impl World {
 
     /// Takes over from `old` what belongs to the game and not to a run:
     /// what is on the GPU, the sound, the settings, whether a light is
-    /// carried, the clock, and what lasts between runs. The floor's mesh is
-    /// uploaded afresh at the next frame.
+    /// carried, the clock, what lasts between runs, and the link to Discord.
+    /// The floor's mesh is uploaded afresh at the next frame.
     pub(crate) fn take_fittings(&mut self, old: &mut World) {
         self.models = old.models.take();
         self.sfx = std::mem::take(&mut old.sfx);
         self.prefs = std::mem::take(&mut old.prefs);
         self.session = std::mem::take(&mut old.session);
+        self.discord = std::mem::take(&mut old.discord);
         self.time = old.time;
         self.mesh_dirty = true;
     }
@@ -1823,6 +1828,9 @@ impl engine::Game for World {
 
     fn update(&mut self, input: &InputState, dt: f32) {
         self.tick(input, dt);
+        // After the tick, which returns early in many places, so that
+        // whatever it changed is told.
+        self.tell_discord();
     }
 
     fn sync(&mut self, gpu: &Gpu, renderer: &mut Renderer) {
@@ -2148,6 +2156,34 @@ mod tests {
             assert!(world.tile_underfoot().is_walkable());
         }
         assert_eq!((world.run.layer(), world.run.floor_in_layer()), (2, 2));
+    }
+
+    #[test]
+    fn discord_is_told_of_each_floor_as_it_is_reached() {
+        let mut world = calm(11);
+        let update = |world: &mut World, keys: &[KeyCode], n: u32| {
+            let mut input = InputState::default();
+            for &k in keys {
+                input.key(k, true);
+            }
+            for _ in 0..n {
+                engine::Game::update(world, &input, DT);
+                input.end_tick();
+            }
+        };
+        update(&mut world, &[], 1);
+        let shown = |world: &World| world.discord.shown().unwrap().details.clone();
+        assert_eq!(shown(&world), "Layer 1, floor 1 of 5");
+        for floor in 2..=3 {
+            world.combat.enemies.clear();
+            world.player = Player::new(centre(world.floor.stairs), 0.0);
+            update(&mut world, &[USE_KEY], 1);
+            update(&mut world, &[], ticks_for(FADE_TIME) * 2);
+            assert_eq!(world.run.depth, floor);
+        }
+        assert_eq!(shown(&world), "Layer 1, floor 3 of 5");
+        assert_eq!(world.discord.shown().unwrap().state, "Level 1 Barbarian");
+        assert!(!world.discord.is_live());
     }
 
     /// A walkable tile next to the secret door at `door`, on the side that
