@@ -1,13 +1,24 @@
 //! The player's settings: the frame rate cap, how many lines of pixels the
-//! world is drawn in, mouse sensitivity and the sound volume. Changed on the pause screen ([`crate::settings_ui`]) and
-//! kept between runs in a small text file of `key = value` lines:
+//! world is drawn in, mouse sensitivity, the sound volume and whether
+//! Discord is told what the player is doing (Rich Presence). Changed on the
+//! pause screen ([`crate::settings_ui`]) and kept between runs in a small
+//! text file of `key = value` lines:
 //!
 //! ```text
 //! fps_cap = vsync
 //! screen_lines = native
 //! mouse_sensitivity = 1.00
 //! volume = 100
+//! discord_presence = on
 //! ```
+//!
+//! `discord_presence` is `on` or `off` (read in any case, and `true`,
+//! `yes` and `1` or `false`, `no` and `0` too). One more line may be added
+//! by hand, `discord_app_id = ` and the number of a Discord application of
+//! the player's own, for the game to appear in Discord under that in place
+//! of the one built in. It must be a whole number above zero, or the line
+//! counts for nothing. It is set in the file only, never on a screen, and
+//! written back only when there is one.
 //!
 //! The file lives in the user's config folder, found from the environment
 //! when the game starts ([`default_path`]). Reading it never fails: a
@@ -61,6 +72,8 @@ const KEY_FPS: &str = "fps_cap";
 const KEY_SCREEN_LINES: &str = "screen_lines";
 const KEY_SENSITIVITY: &str = "mouse_sensitivity";
 const KEY_VOLUME: &str = "volume";
+const KEY_DISCORD: &str = "discord_presence";
+const KEY_DISCORD_APP_ID: &str = "discord_app_id";
 
 /// What the player has set.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -164,6 +177,14 @@ impl Settings {
         self.volume != before
     }
 
+    /// Turns telling Discord what the player is doing on or off. True if it
+    /// changed.
+    pub fn set_discord(&mut self, on: bool) -> bool {
+        let before = self.discord;
+        self.discord = on;
+        self.discord != before
+    }
+
     /// The master gain the volume gives (see [`volume_gain`]).
     pub fn volume_gain(&self) -> f32 {
         volume_gain(self.volume)
@@ -199,6 +220,8 @@ impl Settings {
                         s.set_volume(x.round().clamp(-1.0, 1000.0) as i64);
                     }
                 }
+                KEY_DISCORD => s.discord = parse_on_off(value).unwrap_or(s.discord),
+                KEY_DISCORD_APP_ID => s.discord_app_id = parse_app_id(value).or(s.discord_app_id),
                 _ => {}
             }
         }
@@ -213,18 +236,28 @@ impl Settings {
             FrameCap::Fps(n) => n.to_string(),
         };
         let lines = screen_lines_text(self.screen_lines);
-        format!(
+        let discord = if self.discord { "on" } else { "off" };
+        let mut text = format!(
             "# Dungeon Engine settings. fps_cap is vsync, unlimited or a number\n\
              # of frames a second; screen_lines is native or how many lines of\n\
              # pixels to draw the world in (720, 540, 480 or 360);\n\
              # mouse_sensitivity is a multiple of the default\n\
-             # ({SENSITIVITY_MIN:.1} to {SENSITIVITY_MAX:.1}); volume is a percentage.\n\
+             # ({SENSITIVITY_MIN:.1} to {SENSITIVITY_MAX:.1}); volume is a percentage;\n\
+             # discord_presence is on or off, whether Discord shows what you\n\
+             # are doing in the game. A line discord_app_id = a number may be\n\
+             # added: the id of a Discord application of your own, to show\n\
+             # under in place of the game's. Leave it out to use the game's.\n\
              {KEY_FPS} = {fps}\n\
              {KEY_SCREEN_LINES} = {lines}\n\
              {KEY_SENSITIVITY} = {:.2}\n\
-             {KEY_VOLUME} = {}\n",
+             {KEY_VOLUME} = {}\n\
+             {KEY_DISCORD} = {discord}\n",
             self.sensitivity, self.volume
-        )
+        );
+        if let Some(id) = self.discord_app_id {
+            text.push_str(&format!("{KEY_DISCORD_APP_ID} = {id}\n"));
+        }
+        text
     }
 }
 
@@ -253,6 +286,25 @@ fn parse_fps(value: &str) -> Option<FrameCap> {
         })
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(c, _)| c)
+}
+
+/// On or off from the file, in any case: `on`, `true`, `yes` or `1`, or
+/// `off`, `false`, `no` or `0`. `None` if it is none of those.
+fn parse_on_off(value: &str) -> Option<bool> {
+    match value.to_ascii_lowercase().as_str() {
+        "on" | "true" | "yes" | "1" => Some(true),
+        "off" | "false" | "no" | "0" => Some(false),
+        _ => None,
+    }
+}
+
+/// A Discord application id from the file: digits only (no sign, no
+/// spaces inside), fitting a `u64` and not zero. `None` otherwise.
+fn parse_app_id(value: &str) -> Option<u64> {
+    if value.is_empty() || !value.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    value.parse().ok().filter(|&id| id != 0)
 }
 
 /// Screen lines as the file writes them: `native`, or the number.
@@ -413,6 +465,8 @@ mod tests {
         assert_eq!(s.sensitivity, 1.0);
         assert_eq!(s.volume, 100);
         assert_eq!(s.volume_gain(), 1.0);
+        assert!(s.discord, "Discord is told unless the player says not");
+        assert_eq!(s.discord_app_id, None, "the game's own application");
         assert_eq!(Settings::parse(""), s);
     }
 
@@ -425,7 +479,8 @@ mod tests {
                 screen_lines: SCREEN_LINES_CHOICES[i % SCREEN_LINES_CHOICES.len()],
                 sensitivity: snap_sensitivity(0.2 + 0.35 * i as f32),
                 volume: (i as u32 * 13) % 101,
-                ..Settings::default()
+                discord: i % 2 == 0,
+                discord_app_id: [None, Some(1), Some(731_604_219_558_812_345)][i % 3],
             });
         }
         cases.push(Settings {
@@ -433,6 +488,11 @@ mod tests {
             screen_lines: Some(360),
             sensitivity: SENSITIVITY_MIN,
             volume: 0,
+            discord: false,
+            discord_app_id: Some(u64::MAX),
+        });
+        cases.push(Settings {
+            discord_app_id: Some(u64::MAX - 1),
             ..Settings::default()
         });
         for s in cases {
@@ -450,9 +510,164 @@ mod tests {
         assert!(text.contains("\nfps_cap = 165\n"), "{text}");
         assert!(text.contains("\nscreen_lines = 480\n"), "{text}");
         assert!(text.contains("\nmouse_sensitivity = 1.25\n"), "{text}");
-        assert!(text.ends_with("\nvolume = 40\n"), "{text}");
+        assert!(text.contains("\nvolume = 40\n"), "{text}");
+        assert!(text.ends_with("\ndiscord_presence = on\n"), "{text}");
         let text = Settings::default().to_text();
         assert!(text.contains("\nscreen_lines = native\n"), "{text}");
+        let text = Settings {
+            discord: false,
+            discord_app_id: Some(u64::MAX),
+            ..Settings::default()
+        }
+        .to_text();
+        assert!(text.contains("\ndiscord_presence = off\n"), "{text}");
+        assert!(
+            text.ends_with("\ndiscord_app_id = 18446744073709551615\n"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn the_app_id_line_is_written_only_when_there_is_one() {
+        let text = Settings::default().to_text();
+        // The comment at the top tells of both keys...
+        let comment: String = text
+            .lines()
+            .take_while(|l| l.starts_with('#'))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(comment.contains("discord_presence"), "{comment}");
+        assert!(comment.contains("discord_app_id"), "{comment}");
+        // ...but only presence gets a line of its own: one line more than
+        // the four there were, and no id.
+        let lines: Vec<_> = text.lines().filter(|l| !l.starts_with('#')).collect();
+        assert_eq!(
+            lines,
+            [
+                "fps_cap = vsync",
+                "screen_lines = native",
+                "mouse_sensitivity = 1.00",
+                "volume = 100",
+                "discord_presence = on",
+            ]
+        );
+        for on in [true, false] {
+            let text = Settings {
+                discord: on,
+                ..Settings::default()
+            }
+            .to_text();
+            assert!(
+                !text.lines().any(|l| l.starts_with("discord_app_id")),
+                "{text}"
+            );
+        }
+        let text = Settings {
+            discord_app_id: Some(42),
+            ..Settings::default()
+        }
+        .to_text();
+        let ids: Vec<_> = text
+            .lines()
+            .filter(|l| l.starts_with("discord_app_id"))
+            .collect();
+        assert_eq!(ids, ["discord_app_id = 42"]);
+    }
+
+    #[test]
+    fn discord_is_read_leniently_and_nonsense_is_the_default() {
+        let presence = |v: &str| Settings::parse(&format!("discord_presence = {v}")).discord;
+        for v in [
+            "on", "ON", "On", "true", "TRUE", "yes", "Yes", "1", "  on  ",
+        ] {
+            assert!(presence(v), "{v:?}");
+        }
+        for v in [
+            "off", "OFF", "Off", "false", "False", "no", "NO", "0", "\toff",
+        ] {
+            assert!(!presence(v), "{v:?}");
+        }
+        // Nonsense keeps the default, or what an earlier line said.
+        for v in ["", "maybe", "2", "-1", "o n", "onn", "nope", "y", "t"] {
+            assert!(presence(v), "{v:?}");
+        }
+        assert!(!Settings::parse("discord_presence = off\ndiscord_presence = sure").discord);
+        assert!(Settings::parse("discord_presence = off\ndiscord_presence = yes").discord);
+        // The key is exact, as every key is.
+        assert!(Settings::parse("DISCORD_PRESENCE = off").discord);
+
+        let id = |v: &str| Settings::parse(&format!("discord_app_id = {v}")).discord_app_id;
+        assert_eq!(id("123456789012345678"), Some(123_456_789_012_345_678));
+        assert_eq!(id("  7  "), Some(7));
+        assert_eq!(id("0007"), Some(7));
+        assert_eq!(id("18446744073709551615"), Some(u64::MAX));
+        assert_eq!(id("18446744073709551614"), Some(u64::MAX - 1));
+        for v in [
+            "",
+            "0",
+            "000",
+            "18446744073709551616",
+            "99999999999999999999999",
+            "-5",
+            "+5",
+            "5.0",
+            "1e9",
+            "12 34",
+            "0x1f",
+            "abc",
+            "١٢٣",
+        ] {
+            assert_eq!(id(v), None, "{v:?}");
+        }
+        assert_eq!(
+            Settings::parse("discord_app_id = 99\ndiscord_app_id = none").discord_app_id,
+            Some(99)
+        );
+        assert_eq!(
+            Settings::parse("discord_app_id = 99\ndiscord_app_id = 100").discord_app_id,
+            Some(100)
+        );
+        assert_eq!(Settings::parse("Discord_App_Id = 99").discord_app_id, None);
+        // Nonsense in both is the defaults, the rest untouched.
+        let s = Settings::parse("volume = 40\ndiscord_presence = sometimes\ndiscord_app_id = me");
+        assert_eq!(
+            s,
+            Settings {
+                volume: 40,
+                ..Settings::default()
+            }
+        );
+    }
+
+    #[test]
+    fn a_file_from_before_discord_reads_as_its_defaults() {
+        // As an earlier build wrote it, word for word.
+        let old = "# Dungeon Engine settings. fps_cap is vsync, unlimited or a number\n\
+                   # of frames a second; screen_lines is native or how many lines of\n\
+                   # pixels to draw the world in (720, 540, 480 or 360);\n\
+                   # mouse_sensitivity is a multiple of the default\n\
+                   # (0.2 to 3.0); volume is a percentage.\n\
+                   fps_cap = 144\n\
+                   screen_lines = 480\n\
+                   mouse_sensitivity = 1.25\n\
+                   volume = 40\n";
+        let s = Settings::parse(old);
+        assert_eq!(
+            s,
+            Settings {
+                fps: FrameCap::Fps(144),
+                screen_lines: Some(480),
+                sensitivity: 1.25,
+                volume: 40,
+                ..Settings::default()
+            }
+        );
+        assert!(s.discord);
+        assert_eq!(s.discord_app_id, None);
+        // Written again, it gains the presence line and keeps the rest.
+        let again = s.to_text();
+        assert!(again.contains("\ndiscord_presence = on\n"), "{again}");
+        assert_eq!(Settings::parse(&again), s);
     }
 
     #[test]
@@ -577,6 +792,14 @@ mod tests {
         assert!(!s.set_volume(0));
         assert!(s.set_volume(500));
         assert_eq!(s.volume, 100);
+
+        assert!(s.discord);
+        assert!(!s.set_discord(true), "already on");
+        assert!(s.set_discord(false));
+        assert!(!s.discord);
+        assert!(!s.set_discord(false), "already off");
+        assert!(s.set_discord(true));
+        assert!(s.discord);
     }
 
     #[test]
@@ -663,7 +886,8 @@ mod tests {
             screen_lines: Some(540),
             sensitivity: 0.75,
             volume: 64,
-            ..Settings::default()
+            discord: false,
+            discord_app_id: Some(u64::MAX),
         };
         save(&path, &s).unwrap();
         assert_eq!(load(&path), s);
@@ -671,6 +895,8 @@ mod tests {
         let s2 = Settings {
             volume: 3,
             screen_lines: None,
+            discord: true,
+            discord_app_id: None,
             ..s
         };
         save(&path, &s2).unwrap();
@@ -710,6 +936,10 @@ mod tests {
         prefs.touch();
         prefs.save_if_changed();
         assert_eq!(Prefs::at(path.clone()).values.screen_lines, Some(540));
+        prefs.values.set_discord(false);
+        prefs.touch();
+        prefs.save_if_changed();
+        assert!(!Prefs::at(path.clone()).values.discord);
         // In-memory prefs never write anywhere.
         let mut mem = Prefs::default();
         mem.values.set_volume(5);
