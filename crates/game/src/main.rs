@@ -218,6 +218,12 @@ fn run(opts: &Options) -> Result<()> {
     if opts.loot {
         world.loot_everything();
     }
+    if opts.waystone {
+        world.give_waystone();
+        if opts.screenshot.is_some() {
+            world.picture_waystone();
+        }
+    }
     if opts.enchanted {
         // Whatever each piece takes the place of goes into the pack.
         let depth = world.run.depth.max(1);
@@ -333,6 +339,7 @@ fn run(opts: &Options) -> Result<()> {
                 || opts.pos.is_some()
                 || opts.town
                 || opts.loot
+                || opts.waystone
                 || opts.enchanted
                 || opts.xp.is_some()
                 || opts.coins.is_some()

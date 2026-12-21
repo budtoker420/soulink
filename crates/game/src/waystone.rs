@@ -22,7 +22,7 @@ use crate::{
     decor::Litter,
     explored::Explored,
     ground::Ground,
-    items::Place,
+    items::{Attributes, BELT_SIZE, Consumable, Item, ItemId, ItemKind, Place, Rarity},
     player::{self, Player},
     potions::Drink,
     save::{
@@ -45,9 +45,10 @@ pub const SEALED: &str = "Something here holds every way shut";
 /// Why a waystone will not work where there is nowhere near to open it.
 pub const NO_ROOM: &str = "There is no room here for a portal";
 
-/// How far from the player a called portal may open, nearest the best
-/// first: clear of the player, and near enough to step straight through.
-const DISTANCES: [f32; 3] = [1.0, 1.2, 0.85];
+/// How far from the player a called portal may open, the best first: far
+/// enough to be seen whole, clear of the player in any case, and near
+/// enough to step straight through.
+const DISTANCES: [f32; 3] = [1.2, 1.0, 0.85];
 /// The ways round from straight ahead it may open, best first: ahead, then
 /// to either hand, and behind only when there is nowhere else.
 const TURNS: [f32; 8] = [
@@ -69,6 +70,19 @@ const GAP: f32 = 0.05;
 /// How far from the middle of the way down a called portal keeps, so the
 /// use key on the stairs still means the stairs.
 const OFF_THE_STAIRS: f32 = PORTAL_REACH + 0.75;
+
+/// A waystone with this `id`, found on the floor at depth `level`.
+pub fn stone(id: ItemId, level: u32) -> Item {
+    Item {
+        id,
+        name: "Waystone".to_string(),
+        rarity: Rarity::Common,
+        kind: ItemKind::Consumable(Consumable::Waystone),
+        bonuses: Attributes::ZERO,
+        item_level: level.max(1),
+        enchants: Vec::new(),
+    }
+}
 
 /// Where a waystone set down by the player at `pos`, looking along
 /// `forward`, opens its portal on `floor`: open ground in plain sight,
@@ -195,6 +209,38 @@ impl World {
         Drink::Drank(format!("{name}  a portal to town opens"))
     }
 
+    /// Gives the character a waystone: on the belt if a cell is free, else
+    /// in the pack. For trying one out (`--waystone`), not part of play.
+    /// `None` if there is no room for it; else where it went.
+    pub fn give_waystone(&mut self) -> Option<Place> {
+        let stone = stone(self.ids.next(), self.run.depth);
+        let inventory = &mut self.character.inventory;
+        let at = inventory.add(stone).ok()?;
+        let free = (0..BELT_SIZE)
+            .map(Place::Belt)
+            .find(|&cell| inventory.get(cell).is_none());
+        match free {
+            Some(cell) if inventory.move_item(at, cell).is_ok() => Some(cell),
+            _ => Some(at),
+        }
+    }
+
+    /// Sets a waystone down where the player stands and has its portal
+    /// long open, for picturing it. False if it would not open here.
+    pub fn picture_waystone(&mut self) -> bool {
+        let Some(place) = self.give_waystone() else {
+            return false;
+        };
+        let opened = matches!(self.set_waystone(place), Drink::Drank(_));
+        if !opened {
+            let _ = self.character.inventory.take(place);
+        }
+        if let Some(portal) = &mut self.portal {
+            portal.age = portal.age.max(crate::town::PORTAL_OPEN_TIME);
+        }
+        opened
+    }
+
     /// The portal has shut and is gone, and its stones with it.
     pub(crate) fn portal_gone(&mut self) {
         let Some(portal) = self.portal.take() else {
@@ -313,7 +359,6 @@ mod tests {
     use crate::{
         combat::{EnemyKind, Mind},
         grid::TileGrid,
-        items::{Attributes, Consumable, Item, ItemKind, Rarity},
         potions::BELT_KEYS,
         run::Run,
         save::format::{Save, Spot},
@@ -340,15 +385,7 @@ mod tests {
 
     /// Puts a waystone on the belt, in [`CELL`].
     fn give_stone(world: &mut World) -> Item {
-        let stone = Item {
-            id: world.ids.next(),
-            name: "Waystone".to_string(),
-            rarity: Rarity::Common,
-            kind: ItemKind::Consumable(Consumable::Waystone),
-            bonuses: Attributes::ZERO,
-            item_level: world.run.depth,
-            enchants: Vec::new(),
-        };
+        let stone = stone(world.ids.next(), world.run.depth);
         let _ = world.character.inventory.take(Place::Belt(CELL));
         assert!(
             world
@@ -867,6 +904,33 @@ mod tests {
         assert_eq!(carried.player.pos, fresh.player.pos, "at the entrance");
         assert_eq!(carried.notice(), Some(FLOOR_SHIFTED));
         assert!(carried.portal.is_none() && carried.parked.is_none());
+    }
+
+    #[test]
+    fn a_stone_is_given_to_the_belt_or_the_pack_and_pictured_set_down() {
+        let mut world = on_a_floor(2);
+        let before = world.character.inventory.items().count();
+        let free = (0..BELT_SIZE)
+            .filter(|&i| world.character.inventory.get(Place::Belt(i)).is_none())
+            .count();
+        assert!(free > 0);
+        let at = world.give_waystone().expect("room for one");
+        assert!(matches!(at, Place::Belt(_)), "a free cell on the belt");
+        let given = world.character.inventory.get(at).unwrap();
+        assert_eq!(given.kind, ItemKind::Consumable(Consumable::Waystone));
+        assert_eq!(world.character.inventory.items().count(), before + 1);
+        // With the belt full the next goes in the pack.
+        while let Some(Place::Belt(_)) = world.give_waystone() {}
+        let stones = world.character.inventory.items().count() - before;
+        assert_eq!(stones, free + 1, "one for each free cell, and one over");
+        // Pictured: one more, set down and open at once.
+        assert!(world.picture_waystone());
+        assert_eq!(world.character.inventory.items().count() - before, stones);
+        let portal = world.portal.expect("open");
+        assert!(portal.called && portal.open() >= 1.0);
+        // Where one will not open, nothing is left behind.
+        assert!(!world.picture_waystone());
+        assert_eq!(world.character.inventory.items().count() - before, stones);
     }
 
     #[test]
