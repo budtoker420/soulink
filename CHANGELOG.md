@@ -1,0 +1,214 @@
+# Changelog
+
+Everything that has gone into Dungeon Engine, newest first.
+
+Nothing has been released yet: the version is 0.0.0 and there are no tags.
+Until there is a release, entries are grouped by the day the work landed.
+The figures quoted are the ones in force when that day's work landed; the
+spec (`docs/SPEC.md`) holds the current ones.
+
+## Unreleased
+
+### 21 December 2026
+
+#### Enemies that are a match for the player
+
+- **Enemies hit harder and take more killing.** On the first floor a
+  skeleton has 53 health and strikes for 21 (it was 30 and 8), a ghoul 37
+  and 16 (22 and 6), the sub-boss 600 and 44 (260 and 22), the boss 1400
+  and 56 (600 and 28).
+- **Enemies keep pace with depth.** Enemy health grows 60% of its
+  first-floor figure a floor and damage 55%, where both grew 10%. That is
+  as fast as the damage and health of a character who keeps their gear and
+  levels up. Armour on gear and health potions grow to match.
+- **The player's heaviest strokes are trimmed.** A fully charged heavy
+  deals 2.2 times a light blow (it was 2.5) and the chain's finisher 1.5
+  (1.6). A full greataxe heavy no longer kills a same-floor skeleton
+  outright.
+- **Armed skeletons are reined in.** A weapon multiplies a skeleton's blow
+  by less, a greataxe by 1.8 and not 2.5, so an elite's blow stays under
+  the boss's.
+- **Mana.** A staff's cast costs 6.2 mana (it was 9) and a wand's 2.8 (4),
+  so tougher enemies do not starve the Mage.
+
+#### Enemies that close the distance
+
+- **They run.** An enemy that fights hand to hand breaks into a run once
+  the player is more than 3 tiles off, and does not slow until it has
+  struck. A walk gets away from nothing; a sprint still gets clear.
+- **They step into their blows** for as long as they still follow the
+  player, so backing straight off no longer makes every blow miss. A step
+  aside once the blow's facing has locked still does.
+- **Charges.** The ghoul pounces, the sub-boss charges the length of a hall
+  and reels if a wall stops it, and the boss lunges. Each gives warning,
+  and can be sidestepped, dodged through, parried or blocked.
+- **A ghoul springs aside** from every other shot, where it has the room.
+- **The alarm.** An enemy that notices the player, or is struck unawares,
+  rouses those within 5 tiles that can see it. Enemies also notice from
+  about a tile further off.
+- **Shots no longer hold a pack off.** An enemy whose footing held walks on
+  against the shove of a blow, and an arrow or a bolt wears footing down
+  half as fast as steel in the hand.
+- **Poses and sounds for all of it:** a run, a brace and a charge for each
+  kind, and six new sounds. The brace is played louder than an ordinary
+  tell, since it is the warning.
+
+#### The ranged kit costs something
+
+- Drawing a bow or casting holds the player to 55% of their pace, from the
+  start of the draw to the end of its recovery, with no sprint.
+- An arrow costs 7 stamina. It is never refused, but a bow drawn on an
+  empty bar takes twice as long to draw.
+- Shots carry 11 tiles from a bow, 9 from a staff and 8 from a wand (they
+  carried 16, 14 and 12).
+- A bow deals about 72% of a sword's damage a second.
+
+#### Armour
+
+- **Armour counts.** Every blow that lands on the player, or is taken on
+  the guard, first loses the share the armour worn turns. The share is
+  measured against the blow, so armour turns more of a light blow than of a
+  heavy one.
+- The character sheet says what the armour worn is worth against the blows
+  of the floor faced, and gear in the pack or at the merchant's says what
+  wearing it would change.
+
+#### Enchants, shown
+
+- An enchanted item has a card naming each enchant, a glint in the corner
+  of its cell, and the enchants worn are listed on the character sheet.
+- `--enchanted` dresses the character in enchanted gear for every slot, to
+  see enchants worn and at work.
+- An item's name has a third line on its card, so no name is cut short.
+- The third greataxe is a Bardiche, not a Reaver, now that Reaver is an
+  enchant's name.
+
+#### Measured, not guessed
+
+- Three tables can be printed on demand from the tests: what a kept-up
+  kit's armour turns, whether enemies are a match for a character who
+  keeps up over the first two layers, and what becomes of a scripted player
+  who only holds attack and backs away (or only walks in and swings).
+
+#### Housekeeping
+
+- Two pieces of dead code removed; the workspace builds with no warnings.
+
+### 20 December 2026
+
+- **A back slot** that takes a cloak or a quiver. The quiver moves there
+  from the off hand. The cloak has its own icon, shows on the paper doll,
+  and has a model for when it lies on the floor.
+- **Enchants on gear.** Rare, epic and legendary loot rolls enchants,
+  leaning to what suits the class, and is named for what it does. There are
+  twenty-one: some work on the player's blows (Leeching, Runed, Sundering,
+  Cruel, Ambush, Giant-slayer, Steady, Berserk, Flurry, Riposte), some
+  against the enemy (Thorns, Muffled), some on a dodge or a kill
+  (Slipstream, Reaver, Siphoning, Plunder), and some outside the fight
+  (Mending, Gilded, Scholar, Vigil among them). The ones that announce
+  themselves have a small sound each. Enchants are kept in saves.
+
+### 19 December 2026
+
+#### Combat
+
+- **The combat core.** Enemies have poise, stagger when it breaks, and
+  blows that can miss. The player has stamina, a three-step chain with a
+  finisher, a charged heavy, a dodge, a guard and a parry.
+- A held press chains a heavy out of a light. Light swings cost stamina.
+- Skeletons carry weapons: swords, axes, maces, greataxes, bows, staves and
+  wands, each changing how its skeleton fights.
+- The player's eyes are at a man's height, and arrows and spells fly at
+  chest height.
+
+#### Character growth
+
+- **Experience and levels.** Kills, chests and secret rooms give
+  experience; a level gives attribute points to spend on the character
+  sheet. Strength, Agility, Dexterity and Wisdom count in the fight; health
+  comes back slowly by Vitality; Agility sets stamina and how fast it
+  returns.
+- **Perks.** Each class has four passive perks to train in town.
+- **Traits.** Each class has traits to pick at the start of a run, and the
+  Mage a passive. The Big Game Hunter's trophy is its own kind of item.
+- Every perk, trait and passive has a sigil of its own.
+
+#### The town
+
+- **A town between layers**, joined to the dungeon by portals: a square
+  under an open night sky with stars, a moon and drifting cloud, cobbles
+  and moss, jettied houses, a wall and its gate, a well, lantern posts, a
+  cart and benches.
+- **Coin.** Kills, chests and secret rooms pay coin, more further down.
+- **A merchant and a trainer**, each with a screen of their own, and a
+  purse on the HUD.
+
+#### Characters and saves
+
+- A class screen with three cards, and a characters screen listing saved
+  characters to carry on, start anew or delete.
+- Each character's run is saved to a file of its own.
+- Each game started without `--seed` gets a new seed. The seed shows on the
+  pause screen.
+
+#### The dungeon
+
+- **Loot.** Chests open and lay their loot on the floor.
+- **Furnishings.** Barrels, crates, tables, chairs and shelves to smash,
+  some holding loot, and litter: webs, dust, rubble, bones and urns.
+- **Secret rooms** hold two luckier chests and, some of them, an elite
+  sealed inside, let out when the door is found.
+- **A map.** A minimap on the HUD and a full map on M, filled in as the
+  player explores.
+
+#### Look
+
+- **The art pass.** Walls and floors in rough hand-cut stone with variants
+  per tile, doorways framed in timber, beams across the ceiling, soot over
+  the torches, shadow baked into corners, and a real stair well.
+- The skeleton, the ghoul, the brute and the lord rebuilt and repainted;
+  weapons, the chest, the torch and the loot remodelled.
+- **Animation.** Enemies have jointed bodies that walk, strike, flinch and
+  fall.
+- **Darkness.** The dungeon is dark with small pools of firelight, and the
+  player carries no light of their own.
+- Every item icon redrawn as a picture 24 pixels square.
+
+#### Sound
+
+- **Sound output**: a mixer with a stone-room reverb, a look-ahead limiter,
+  and synthesised effects.
+- **The sound rework.** Dark, dry foley for the world, magic and combat;
+  voices for the ghoul, the brute and the lord; the mix staged by measured
+  loudness.
+- **The dungeon's own noise**: air, a draught, a drone, torches, drips and
+  what stirs unseen. The town has a sound of its own too.
+
+#### Settings
+
+- A pause screen with frame rate, mouse sensitivity and volume, and a way
+  back to the list of characters.
+- The frame rate can be capped.
+
+#### Documents
+
+- A readme with the goals and what is done.
+
+### 18 December 2026
+
+- **The start.** The spec and a Rust workspace of three crates: the
+  dungeon generator, the engine and the game.
+- **Dungeon generation.** Seeded floors with rooms and corridors, floor
+  kinds, boss arenas, spawn placements, stairs down and secret doors.
+- **The engine.** A wgpu renderer with first-person walking, a 2D overlay
+  with text, moving mesh instances, point lights and glowing instances.
+- **The game.** A HUD, melee combat, then ranged and magic attacks; items,
+  equipment slots and an inventory and character screen; creatures, the
+  chest, weapons and projectiles as models built in code.
+- **Art direction.** The art direction document, and a first restyle to
+  it: the HUD and inventory in wood, leather and bronze, wall torches,
+  repainted textures, and elites marked by their gear.
+- **Loot.** Generated loot and a starting kit, drops to pick up off the
+  floor, and potions drunk from a belt shown on the HUD.
+- **The spec grew** to cover the run structure and permadeath, endless
+  layers, the town, classes, attributes, traits and elites.

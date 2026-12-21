@@ -6,7 +6,8 @@ heavy emphasis on looting gear, together with the small engine built for it.
 with wgpu.
 
 The full design is in [docs/SPEC.md](docs/SPEC.md) and the look is described in
-[docs/ART.md](docs/ART.md). This page is the short version.
+[docs/ART.md](docs/ART.md). This page is the short version, and
+[CHANGELOG.md](CHANGELOG.md) says what went in and when.
 
 ## Goals
 
