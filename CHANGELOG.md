@@ -11,6 +11,41 @@ spec (`docs/SPEC.md`) holds the current ones.
 
 ### 21 December 2026
 
+#### One row for each kind of thing
+
+Nothing about play changes here: every number, name, roll and picture is
+as it was. What changes is where each is kept, so that adding to the game
+is a row and not a hunt through a dozen files.
+
+- **Enemies have a bestiary.** Each kind is one row: its stats, charge and
+  sidestep, whether it takes up weapons, its rank, its share of the
+  spawns, experience, pay, loot luck, the rig it is drawn with and the
+  voice it has. These were about twenty-five lookups spread over combat,
+  the sounds, the models, growth, the purse, the loot and the HUD.
+- **The boss is a rank, not the lord by name.** The sealed stairs, the way
+  out, the trophy and the rage a kill gives ask for whatever kind holds
+  the rank. Which kinds a floor is peopled with, and how often, is in
+  their rows, and a seed peoples a floor exactly as it did.
+- **Weapons have a table.** One row holds a weapon's name, save word,
+  attack, class, damage, handling in the player's hand and in an enemy's,
+  how often an enemy carries it, and its model, icon, grip, sound and
+  pose. Six copies of the list of weapons and two each of which class
+  uses which and starts with which are gone.
+- **Enchants, rarities and consumables** are a row each. The lists of five
+  that were read by a rarity's place in them are gone, so a sixth rarity
+  could no longer run off the end of one.
+- **Perks and traits** are a row each. A perk's row now holds what it does
+  and its sigil; they were three lists kept in step by hand.
+- **Saves name what is trained by key**, not by its place in the trainer's
+  list, so the list can grow. Older saves read as they always did; a
+  build from before this cannot read a newer save with a perk trained,
+  and leaves it alone. Nothing else in a save changes.
+- **Texture layers** are a row each: number, name, painter and whether it
+  must tile. They come out pixel for pixel as before.
+- The spec's section 6 says where each table is and what a new enemy,
+  weapon, enchant, rarity, potion, perk or trait takes. Twenty-three more
+  tests, most of them holding the tables to their lists.
+
 #### A light of your own
 
 - **A torch and a lantern.** Two plain tools that light the dark round the

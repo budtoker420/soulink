@@ -973,7 +973,14 @@ keeps.
   and a lantern as a kind of its own, in the lantern's slot, the last of
   the fifteen, so every other slot keeps the number it always had; a save
   from before lanterns, with fourteen, reads as it always did, and the
-  version is unchanged.
+  version is unchanged. What is trained is written by each perk's key
+  (`trained = thick-hide heavy-hands`), so the trainer's lists can grow or
+  change their order; a save from before, which wrote each perk's place in
+  its list, reads as it always did, though a build of the game from before
+  cannot read a newer save with anything trained, and leaves it alone. A
+  weapon, a rarity, a potion, an enchant and a trait are each written by a
+  save word of their own, kept apart from the name the screens show, so a
+  name can change without a save noticing.
 - On the command line, asking for a class, a place to start or something
   to start with (`--class`, `--depth`, `--pos`, `--town`, `--xp`, `--coins`,
   `--loot`, `--waystone`, `--light`, `--explored`, `--reveal`) skips both screens and begins that
@@ -1209,6 +1216,32 @@ Rules that keep it testable:
 - All randomness comes from seeded generators, so runs can be reproduced.
 - The game can render a frame to an image file and exit, so the look can be
   checked without a person at the keyboard.
+
+### Content tables
+
+Each kind of thing the game is made of is kept as one row in one table, and
+everything else that asks about it reads the row. A table is a single
+`def()` with an arm for every kind and no catch-all, and a row names every
+field, so a new kind without a row, or a new field a row has not been
+given, does not compile. Each table's list of its kinds is tested
+to hold every one, in the order they are declared. All of it is in
+`crates/game/src`.
+
+| Thing | Where | A new one takes |
+|---|---|---|
+| Enemy | `bestiary.rs`, `EnemyKind::def` | A kind and its row: stats, charge, sidestep, whether it takes up weapons, rank (ordinary, sub-boss, boss), share of its rank's spawns, experience, pay, loot luck, rig and voice. Then the art the row asks for: a rig in `models` (model, joints, body, elite gear), a skin as a row of the texture layers, its sounds. And its arm in each pose in `anim.rs`, which the compiler lists. |
+| Weapon | `weapons.rs`, `WeaponKind::def` | A kind and its row: name, save word, attack, handedness, class, name words, damage per second, how it handles in the player's hand and in an enemy's, how often an enemy carries it, model, icon, grip, sound and first-person pose. Then a model and an icon. A new grip, sound family or pose only if none fits. |
+| Enchant | `enchants.rs`, `Enchant::def` | A kind and its row: name, key, prefix, suffix, unit, range, cap, what it says it does, the classes it does not suit. Its sound, if it makes one, and where it fits. One that only scales a number the fight already reads needs no more; a new effect also needs its number in `Gear` and the line in `combat.rs` that reads it. |
+| Rarity | `items.rs`, `Rarity::def` | A kind and its row: name, save number, colour, shine, damage and armour, bonuses, enchants, name words, drop and stock weights, worth. |
+| Potion or other consumable | `items.rs`, `Consumable::def` | A kind and its row: name, key, worth, what it says it does. Then what using it does (`potions.rs`), a model, an icon, and where it is found and sold. |
+| Trained perk | `training.rs`, a `PerkDef` in its class's list | One row: key, name, what it says, sigil, level, price, effects. And the sigil's picture. The class screen has room for four to a class. |
+| Trait | `traits.rs`, `Trait::def` | A kind and its row: name, key, class, what it gives and costs, sigil, effects. Then its arm in what a kill, a tick and the gauge do, which the compiler lists. The class screen has room for two to a class. |
+| Texture layer | `textures/mod.rs`, `LAYERS` | A number and a row: name, what paints it, whether it is a patched picture or a finish that must tile. |
+
+Not in a table yet: the classes, which are still spread over the class
+screen, the loot and the merchant; and anything that lasts on a fighter
+(a poison, a slow, a potion that wears off), for which there is no system
+at all beyond the sight elixir's one timer.
 
 ## 7. Never **(proposed)**
 

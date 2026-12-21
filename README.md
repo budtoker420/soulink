@@ -150,4 +150,6 @@ Run with `--help` for the full list.
 
 The code is three crates: `crates/dungeon` generates floors, `crates/engine`
 holds the window, renderer, input and audio, and `crates/game` is the game
-itself.
+itself. Enemies, weapons, enchants, rarities, potions, perks and traits are
+each one row to a kind in a table of their own; section 6 of the spec says
+where each is and what a new one takes.
