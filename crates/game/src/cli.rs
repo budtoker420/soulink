@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 
 pub const USAGE: &str = "\
-usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--inventory] [--loot] [--waystone] [--enchanted] [--xp <n>] [--coins <n>] [--class <name>] [--trait <name>] [--trait-count <n>] [--town] [--shop] [--trainer] [--attack <seconds>] [--explored] [--map-screen] [--settings] [--lines <n>] [--class-select] [--saves] [--light] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--textures <file.png>] [--layer <name>]
+usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--inventory] [--loot] [--waystone] [--enchanted] [--xp <n>] [--coins <n>] [--class <name>] [--trait <name>] [--trait-count <n>] [--town] [--shop] [--trainer] [--attack <seconds>] [--explored] [--map-screen] [--settings] [--lines <n>] [--class-select] [--saves] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--textures <file.png>] [--layer <name>]
 
   --seed <u64>          run seed (default: a new one each game; 1 with
                         --screenshot or --map, so they come out the same)
@@ -69,9 +69,10 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
   --saves               with --screenshot: picture the characters screen
                         up over the town, listing made-up saves (the
                         player's own are never read headless)
-  --light               give the player a light of their own to carry; by
-                        default they have none and only the torches light
-                        the dungeon
+  --light <which>       start with a torch (in the off hand) or a lantern
+                        (at the belt) equipped, whatever was in its way
+                        put in the pack; without a light of their own only
+                        the wall torches light the dungeon for the player
   --swing <0..1>        with --screenshot: picture the sword this far through a swing
   --model <name>        with --screenshot: picture one model on a bare stage
                         (skeleton, ghoul, brute, lord, chest, sword, ...;
@@ -111,7 +112,8 @@ pub struct Options {
     pub model: Option<String>,
     pub pose: Option<String>,
     pub wield: Option<String>,
-    pub light: bool,
+    /// A torch or a lantern to start with, equipped.
+    pub light: Option<crate::items::LightSource>,
     pub swing: Option<f32>,
     pub inventory: bool,
     pub loot: bool,
@@ -218,7 +220,13 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
             "--model" => opts.model = Some(value("--model")?),
             "--pose" => opts.pose = Some(value("--pose")?),
             "--wield" => opts.wield = Some(value("--wield")?),
-            "--light" => opts.light = true,
+            "--light" => {
+                opts.light = Some(match value("--light")?.as_str() {
+                    "torch" => crate::items::LightSource::Torch,
+                    "lantern" => crate::items::LightSource::Lantern,
+                    other => bail!("--light: {other:?} is not torch or lantern"),
+                })
+            }
             "--swing" => opts.swing = Some(parse_f32("--swing", &value("--swing")?)?),
             "--sounds" => opts.sounds = Some(PathBuf::from(value("--sounds")?)),
             "--zoom" => {
@@ -341,8 +349,19 @@ mod tests {
         assert!(p(&["--trait"]).is_err() && p(&["--trait-count", "many"]).is_err());
         assert!(USAGE.contains("\n  --trait <name> ") && USAGE.contains("[--trait <name>]"));
         assert!(USAGE.contains("\n  --trait-count <n> ") && USAGE.contains("[--trait-count <n>]"));
-        assert!(p(&["--light"]).unwrap().light && !p(&[]).unwrap().light);
-        assert!(USAGE.contains("\n  --light ") && USAGE.contains("[--light]"));
+        use crate::items::LightSource;
+        assert_eq!(p(&[]).unwrap().light, None);
+        assert_eq!(
+            p(&["--light", "torch"]).unwrap().light,
+            Some(LightSource::Torch)
+        );
+        assert_eq!(
+            p(&["--light", "lantern"]).unwrap().light,
+            Some(LightSource::Lantern)
+        );
+        assert!(p(&["--light"]).is_err() && p(&["--light", "candle"]).is_err());
+        assert!(USAGE.contains("\n  --light <which> "));
+        assert!(USAGE.contains("[--light <torch|lantern>]"));
         assert_eq!(
             p(&["--sounds", "out/sfx"]).unwrap().sounds,
             Some(PathBuf::from("out/sfx"))

@@ -386,6 +386,8 @@ impl Enchant {
             ItemKind::OffHand { kind, .. } => match kind {
                 OffHandKind::Shield => among(&[Thorns, Riposte, Reaver]),
                 OffHandKind::Focus => among(&[Siphoning, Vigil, Mending, Scholar]),
+                // A plain tool.
+                OffHandKind::Torch => false,
             },
             ItemKind::Back { kind, .. } => match kind {
                 BackKind::Cloak => among(&[Slipstream, Muffled, Vigil]),
@@ -404,8 +406,9 @@ impl Enchant {
             ItemKind::Amulet | ItemKind::Ring | ItemKind::Trinket => {
                 among(&[Mending, Vigil, Gilded, Scholar, Reaver, Siphoning])
             }
-            // A trophy's own enchant is for later; consumables carry none.
-            ItemKind::Trophy | ItemKind::Consumable(_) => false,
+            // A trophy's own enchant is for later; a lantern is a plain
+            // tool; consumables carry none.
+            ItemKind::Trophy | ItemKind::Lantern | ItemKind::Consumable(_) => false,
         }
     }
 
@@ -665,8 +668,11 @@ mod tests {
                 max_damage: 2,
             });
         }
+        // But a torch, which is a plain tool and carries none.
         for kind in OffHandKind::ALL {
-            kinds.push(ItemKind::OffHand { kind, armour: 0 });
+            if kind != OffHandKind::Torch {
+                kinds.push(ItemKind::OffHand { kind, armour: 0 });
+            }
         }
         for kind in BackKind::ALL {
             kinds.push(ItemKind::Back { kind, armour: 0 });
@@ -691,6 +697,15 @@ mod tests {
             }
         }
         assert_eq!(Enchant::from_key("no such thing"), None);
+    }
+
+    #[test]
+    fn a_torch_and_a_lantern_carry_no_enchants() {
+        let torch = ItemKind::OffHand {
+            kind: OffHandKind::Torch,
+            armour: 0,
+        };
+        assert!(pool(&torch).is_empty() && pool(&ItemKind::Lantern).is_empty());
     }
 
     #[test]

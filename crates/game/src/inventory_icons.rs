@@ -59,6 +59,8 @@ pub enum Icon {
     Trinket,
     /// A boss's trophy: a horn taken from it, bound in brass, on a cord.
     Trophy,
+    /// A lantern for the belt.
+    Lantern,
     /// A consumable: a flask, the sight elixir's vial or a waystone.
     Potion(Consumable),
     /// Info tiles.
@@ -79,6 +81,7 @@ pub fn item_icon(item: &Item) -> Icon {
         ItemKind::Ring => Icon::Ring,
         ItemKind::Trinket => Icon::Trinket,
         ItemKind::Trophy => Icon::Trophy,
+        ItemKind::Lantern => Icon::Lantern,
         ItemKind::Consumable(c) => Icon::Potion(c),
     }
 }
@@ -92,6 +95,7 @@ pub fn slot_icon(slot: Slot) -> Icon {
         Slot::RingLeft | Slot::RingRight => Icon::Ring,
         Slot::Trinket => Icon::Trinket,
         Slot::Back => Icon::Back(BackKind::Cloak),
+        Slot::Lantern => Icon::Lantern,
         armour => Icon::Armour(armour),
     }
 }
@@ -112,6 +116,8 @@ impl Icon {
             Icon::OffHand(kind) => match kind {
                 OffHandKind::Shield => &art::SHIELD,
                 OffHandKind::Focus => &art::FOCUS,
+                // Until a hand torch has a picture of its own.
+                OffHandKind::Torch => &art::WAND,
             },
             Icon::Back(kind) => match kind {
                 BackKind::Cloak => &art::CLOAK,
@@ -132,11 +138,14 @@ impl Icon {
                 Slot::RingLeft | Slot::RingRight => &art::RING,
                 Slot::Trinket => &art::TRINKET,
                 Slot::Back => Icon::Back(BackKind::Cloak).art(),
+                Slot::Lantern => Icon::Lantern.art(),
             },
             Icon::Amulet => &art::AMULET,
             Icon::Ring => &art::RING,
             Icon::Trinket => &art::TRINKET,
             Icon::Trophy => &art::TROPHY,
+            // Until a lantern has a picture of its own.
+            Icon::Lantern => &art::TRINKET,
             Icon::Potion(Consumable::SightElixir) => &art::VIAL,
             Icon::Potion(Consumable::Waystone) => &art::WAYSTONE,
             Icon::Potion(Consumable::HealthPotion(_) | Consumable::ManaPotion(_)) => &art::FLASK,
@@ -361,8 +370,10 @@ mod tests {
         // no armour shows what it does take. Every other picture is its own.
         let mut seen: Vec<(Icon, &Art)> = Vec::new();
         for icon in every_icon() {
+            // (And a hand torch borrows a picture until it has its own.)
             let same_by_design = matches!(icon, Icon::Potion(Consumable::ManaPotion(_)))
-                || matches!(icon, Icon::Armour(s) if slot_icon(s) != icon);
+                || matches!(icon, Icon::Armour(s) if slot_icon(s) != icon)
+                || icon == Icon::OffHand(OffHandKind::Torch);
             if same_by_design {
                 continue;
             }

@@ -55,6 +55,11 @@ pub const SIGHT_ELIXIR_WORTH: u64 = 30;
 /// in the middle of a layer. It is found, never stocked, so this is only
 /// what it sells for (an eighth: 7 coin on the first floor).
 pub const WAYSTONE_WORTH: u64 = 60;
+/// The plain tools that light the dark, the same on every floor: a torch is
+/// had for a couple of potions (twice its worth, as gear is), a lantern for
+/// about what a good weapon costs.
+pub const TORCH_WORTH: u64 = 10;
+pub const LANTERN_WORTH: u64 = 75;
 /// What each rarity multiplies a piece's worth by, common first: a
 /// legendary is worth eight commons.
 pub const RARITY_WORTH: [u64; 5] = [1, 2, 3, 5, 8];
@@ -73,6 +78,12 @@ pub const GEAR_MARKUP: u64 = 2;
 fn base_worth(item: &Item) -> u64 {
     let kind = match item.kind {
         ItemKind::Weapon { .. } => WEAPON_WORTH,
+        // A tool has no rarity or bonuses to count.
+        ItemKind::OffHand {
+            kind: crate::items::OffHandKind::Torch,
+            ..
+        } => return TORCH_WORTH,
+        ItemKind::Lantern => return LANTERN_WORTH,
         ItemKind::OffHand { .. } => OFF_HAND_WORTH,
         ItemKind::Back { .. } => BACK_WORTH,
         ItemKind::Armour { slot, .. } => match slot {
@@ -1521,6 +1532,8 @@ pub(crate) mod in_the_world {
                         match kind {
                             OffHandKind::Shield => by_armour(Slot::OffHand),
                             OffHandKind::Focus => (Slot::OffHand, self.bonus_worth(item)),
+                            // No class's own piece, so never reached.
+                            OffHandKind::Torch => return,
                         }
                     }
                     ItemKind::Back {

@@ -255,6 +255,8 @@ fn equipment_design(slot: Slot) -> Rect {
         Slot::Trinket => cell(DOLL_RI, row(5.0)),
         Slot::MainHand => Rect::new(DOLL_LO, row(2.0), CELL, 2.0 * CELL + 10.0),
         Slot::OffHand => Rect::new(DOLL_RO, row(2.0), CELL, 2.0 * CELL + 10.0),
+        // Under the off hand, by the hip it hangs at.
+        Slot::Lantern => cell(DOLL_RO, row(4.0)),
     }
 }
 
@@ -2118,7 +2120,8 @@ fn gear_parts(slot: Slot) -> &'static [(f32, f32, f32, f32)] {
         // With nothing on it, the back is where a cloak would hang.
         Slot::Back => back_outline(BackKind::Cloak),
         // Weapons are drawn as icons in the hands.
-        Slot::MainHand | Slot::OffHand => &[],
+        // And a lantern as one at the hip.
+        Slot::MainHand | Slot::OffHand | Slot::Lantern => &[],
     }
 }
 

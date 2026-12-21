@@ -655,6 +655,8 @@ pub fn ground_model(item: &Item) -> Model {
         ItemKind::OffHand { kind, .. } => match kind {
             OffHandKind::Shield => Model::Shield,
             OffHandKind::Focus => Model::Focus,
+            // Until a hand torch has a model of its own.
+            OffHandKind::Torch => Model::Focus,
         },
         ItemKind::Back { kind, .. } => match kind {
             BackKind::Cloak => Model::Cloak,
@@ -672,6 +674,8 @@ pub fn ground_model(item: &Item) -> Model {
         ItemKind::Amulet => Model::Amulet,
         ItemKind::Ring => Model::Ring,
         ItemKind::Trinket | ItemKind::Trophy => Model::Trinket,
+        // Until a lantern has a model of its own.
+        ItemKind::Lantern => Model::Trinket,
         ItemKind::Consumable(c) => match c {
             Consumable::HealthPotion(_) => Model::HealthPotion,
             Consumable::ManaPotion(_) => Model::ManaPotion,

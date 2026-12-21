@@ -479,6 +479,10 @@ fn starter_weapon_kind(class: Class) -> WeaponKind {
     }
 }
 
+/// The off-hand pieces gear is rolled from. A torch is not among them: it
+/// is a plain tool, made by [`Smith::torch`].
+const ROLLED_OFF_HANDS: [OffHandKind; 2] = [OffHandKind::Shield, OffHandKind::Focus];
+
 /// The chance a weapon, an off-hand piece or a piece for the back is one
 /// the class uses.
 const CLASS_LEAN: f32 = 0.8;
@@ -533,6 +537,7 @@ fn off_hand_names(kind: OffHandKind) -> &'static [&'static str] {
     match kind {
         OffHandKind::Shield => &["Shield", "Buckler", "Pavise"],
         OffHandKind::Focus => &["Skull", "Tome", "Orb", "Grimoire"],
+        OffHandKind::Torch => &["Torch"],
     }
 }
 
@@ -560,6 +565,39 @@ fn jewel_names(kind: ItemKind) -> &'static [&'static str] {
         ItemKind::Amulet => &["Amulet", "Talisman", "Pendant"],
         ItemKind::Ring => &["Ring", "Band", "Signet"],
         _ => &["Idol", "Charm", "Relic", "Fetish"],
+    }
+}
+
+/// A torch for the off hand: a plain tool that lights the dark round
+/// whoever holds it.
+pub fn torch(id: crate::items::ItemId) -> Item {
+    tool(
+        id,
+        "Torch",
+        ItemKind::OffHand {
+            kind: OffHandKind::Torch,
+            armour: 0,
+        },
+    )
+}
+
+/// A lantern for the belt: a plain tool that lights a bit more than a
+/// torch and takes no hand.
+pub fn lantern(id: crate::items::ItemId) -> Item {
+    tool(id, "Lantern", ItemKind::Lantern)
+}
+
+/// A common item with no roll, no bonuses and no enchants, of the first
+/// floor's level whatever the depth, so it is worth the same everywhere.
+fn tool(id: crate::items::ItemId, name: &str, kind: ItemKind) -> Item {
+    Item {
+        id,
+        name: name.to_string(),
+        rarity: Rarity::Common,
+        kind,
+        bonuses: Attributes::ZERO,
+        item_level: 1,
+        enchants: Vec::new(),
     }
 }
 
@@ -608,14 +646,14 @@ impl<'a> Smith<'a> {
             }
             1 => match class_off_hand(self.class) {
                 Some(own) => {
-                    let kind = self.lean(&[own], &OffHandKind::ALL);
+                    let kind = self.lean(&[own], &ROLLED_OFF_HANDS);
                     self.off_hand(kind, rarity)
                 }
                 // Both hands are on the bow: mostly something for the back
                 // in its place.
                 None if self.rng.chance(CLASS_LEAN) => self.back_piece(rarity),
                 None => {
-                    let kind = *self.rng.pick(&OffHandKind::ALL);
+                    let kind = *self.rng.pick(&ROLLED_OFF_HANDS);
                     self.off_hand(kind, rarity)
                 }
             },
@@ -675,7 +713,7 @@ impl<'a> Smith<'a> {
     pub(crate) fn off_hand(&mut self, kind: OffHandKind, rarity: Rarity) -> Item {
         let armour = match kind {
             OffHandKind::Shield => self.armour_value(SHIELD_ARMOUR, rarity),
-            OffHandKind::Focus => 0,
+            OffHandKind::Focus | OffHandKind::Torch => 0,
         };
         self.make(
             off_hand_names(kind),
@@ -763,6 +801,16 @@ impl<'a> Smith<'a> {
     /// A waystone: set down, it opens a portal to town and back.
     pub(crate) fn waystone(&mut self) -> Item {
         self.consumable("Waystone".to_string(), Consumable::Waystone)
+    }
+
+    /// A torch for the off hand (see [`torch`]). Nothing is rolled.
+    pub(crate) fn torch(&mut self) -> Item {
+        torch(self.ids.next())
+    }
+
+    /// A lantern for the belt (see [`lantern`]). Nothing is rolled.
+    pub(crate) fn lantern(&mut self) -> Item {
+        lantern(self.ids.next())
     }
 
     fn consumable(&mut self, name: String, what: Consumable) -> Item {
@@ -1813,10 +1861,12 @@ mod tests {
                     it.name
                 );
             }
-            // Every kind of gear turns up.
-            for slot in Slot::ALL {
+            // Every kind of gear turns up. (A lantern is a tool, not
+            // rolled gear; so is a torch.)
+            for slot in Slot::ALL.into_iter().filter(|&s| s != Slot::Lantern) {
                 assert!(gear.iter().any(|it| it.slots().contains(&slot)), "{slot:?}");
             }
+            assert!(gear.iter().all(|it| it.light().is_none()));
         }
     }
 
@@ -1844,7 +1894,8 @@ mod tests {
                     // Every kind of piece gets them, the back and the
                     // jewellery as well as weapons and armour.
                     if rarity >= Rarity::Rare {
-                        for slot in Slot::ALL {
+                        // (But a lantern, a plain tool.)
+                        for slot in Slot::ALL.into_iter().filter(|&s| s != Slot::Lantern) {
                             assert!(
                                 gear.iter()
                                     .any(|it| it.slots().contains(&slot) && !it.enchants.is_empty()),
@@ -2361,10 +2412,12 @@ mod tests {
                 let at = c.inventory.add(item).unwrap();
                 c.inventory.equip(at).unwrap();
             }
-            // Every slot but an off hand a two-hander leaves no room for.
+            // Every slot but an off hand a two-hander leaves no room for,
+            // and the lantern's, which takes a plain tool.
             for slot in Slot::ALL {
                 let worn = c.inventory.equipped(slot).is_some();
-                let free = slot == Slot::OffHand && c.inventory.off_hand_blocked();
+                let free = (slot == Slot::OffHand && c.inventory.off_hand_blocked())
+                    || slot == Slot::Lantern;
                 assert!(worn || free, "{class:?}: nothing in {slot:?}");
             }
         }

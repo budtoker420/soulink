@@ -1,6 +1,6 @@
 //! Items, equipment and the character sheet: pure game logic, no graphics.
 //!
-//! An [`Inventory`] holds three kinds of place ([`Place`]): the fourteen
+//! An [`Inventory`] holds three kinds of place ([`Place`]): the fifteen
 //! equipment slots of the paper doll, the backpack and the belt. Every change
 //! goes through `equip`, `unequip`, `move_item`, `add` or `take`, which keep
 //! these rules:
@@ -165,10 +165,13 @@ pub enum Slot {
     Trinket,
     /// Over the shoulders and down the back: a cloak or a quiver.
     Back,
+    /// A hook at the belt for a lantern: it takes no hand and nothing
+    /// else's place.
+    Lantern,
 }
 
 impl Slot {
-    pub const ALL: [Slot; 14] = [
+    pub const ALL: [Slot; 15] = [
         Slot::Head,
         Slot::Neck,
         Slot::Shoulders,
@@ -183,6 +186,7 @@ impl Slot {
         Slot::RingRight,
         Slot::Trinket,
         Slot::Back,
+        Slot::Lantern,
     ];
 
     /// The seven slots an `ItemKind::Armour` piece may name.
@@ -213,6 +217,7 @@ impl Slot {
             Self::RingRight => "Right ring",
             Self::Trinket => "Trinket",
             Self::Back => "Back",
+            Self::Lantern => "Lantern",
         }
     }
 
@@ -248,17 +253,32 @@ pub enum OffHandKind {
     Shield,
     /// Magic focus, e.g. a skull or tome.
     Focus,
+    /// A burning brand: no armour and no bonus, but it lights the dark
+    /// round whoever holds it (see [`LightSource`]).
+    Torch,
 }
 
 impl OffHandKind {
-    pub const ALL: [OffHandKind; 2] = [OffHandKind::Shield, OffHandKind::Focus];
+    pub const ALL: [OffHandKind; 3] = [OffHandKind::Shield, OffHandKind::Focus, OffHandKind::Torch];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Shield => "Shield",
             Self::Focus => "Focus",
+            Self::Torch => "Torch",
         }
     }
+}
+
+/// A light the character carries, weakest first, so the greater of two is
+/// the brighter. What each one's light is like is the world's to say.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum LightSource {
+    /// Held in the off hand ([`OffHandKind::Torch`]).
+    Torch,
+    /// Hung at the belt ([`ItemKind::Lantern`]): a bit more light than a
+    /// torch, and both hands left free.
+    Lantern,
 }
 
 /// What is worn on the back. Neither takes a hand, so either goes with any
@@ -360,6 +380,9 @@ pub enum ItemKind {
     /// the Trinket slot as a trinket is, and worth far more to the merchant.
     /// Only a boss leaves one; the merchant never stocks one.
     Trophy,
+    /// Hung in the Lantern slot, where it shines (see [`LightSource`]).
+    /// A plain tool: no armour, no bonuses, no enchants.
+    Lantern,
     Consumable(Consumable),
 }
 
@@ -445,12 +468,26 @@ impl Item {
                 | Slot::RingLeft
                 | Slot::RingRight
                 | Slot::Trinket
-                | Slot::Back => &[],
+                | Slot::Back
+                | Slot::Lantern => &[],
             },
             ItemKind::Amulet => &[Slot::Neck],
             ItemKind::Ring => &[Slot::RingLeft, Slot::RingRight],
             ItemKind::Trinket | ItemKind::Trophy => &[Slot::Trinket],
+            ItemKind::Lantern => &[Slot::Lantern],
             ItemKind::Consumable(_) => &[],
+        }
+    }
+
+    /// The light it gives while equipped, if it is one.
+    pub fn light(&self) -> Option<LightSource> {
+        match self.kind {
+            ItemKind::OffHand {
+                kind: OffHandKind::Torch,
+                ..
+            } => Some(LightSource::Torch),
+            ItemKind::Lantern => Some(LightSource::Lantern),
+            _ => None,
         }
     }
 
@@ -487,6 +524,11 @@ impl Item {
                 min_damage,
                 max_damage,
             } => format!("{r} {}  {min_damage}-{max_damage} dmg", kind.name()),
+            ItemKind::OffHand {
+                kind: OffHandKind::Torch,
+                ..
+            } => "Torch  lights the way, held in the off hand".to_string(),
+            ItemKind::Lantern => "Lantern  lights the way and leaves both hands free".to_string(),
             ItemKind::OffHand { kind, armour } if armour > 0 => {
                 format!("{r} {}  {armour} armour", kind.name())
             }
@@ -617,6 +659,12 @@ impl Inventory {
     /// OffHand as blocked. (OffHand itself is always empty then.)
     pub fn off_hand_blocked(&self) -> bool {
         self.equipped(Slot::MainHand).is_some_and(Item::two_handed)
+    }
+
+    /// The brightest light among what is equipped: a lantern over a torch.
+    /// None when neither is; one in the pack lights nothing.
+    pub fn light(&self) -> Option<LightSource> {
+        self.equipped.iter().flatten().filter_map(Item::light).max()
     }
 
     /// Puts `item` in the first free backpack cell. Gives it back if full.

@@ -169,10 +169,6 @@ pub struct World {
     pub explored: Explored,
     /// Whether the full map is up.
     pub map_open: bool,
-    /// Whether the player carries a light of their own (see
-    /// [`CARRIED_LIGHT`]). They do not, unless something says so: the
-    /// dungeon is lit by its torches and nothing else.
-    pub carries_light: bool,
     /// The game's sound. Silent until opened; tests never open it.
     pub sfx: crate::sound::Sfx,
     /// The player's settings, and where they are kept. In memory only
@@ -272,7 +268,6 @@ impl World {
             ground: Ground::new(),
             explored,
             map_open: false,
-            carries_light: false,
             sfx: crate::sound::Sfx::default(),
             prefs: crate::settings::Prefs::default(),
             pause: crate::settings_ui::PauseMenu::default(),
@@ -370,6 +365,32 @@ impl World {
         if done.sight_ended {
             self.notify(crate::potions::SIGHT_ENDED);
         }
+    }
+
+    /// The light the player carries, if any: the brightest of what is
+    /// equipped, a torch in the off hand or a lantern at the belt (see
+    /// [`carried_light`]). Without one the dungeon is lit by its wall
+    /// torches and nothing else.
+    pub fn light(&self) -> Option<items::LightSource> {
+        self.character.inventory.light()
+    }
+
+    /// Gives the character a torch or a lantern and equips it, whatever is
+    /// in its way going into the pack. For trying one out (`--light`), not
+    /// part of play. False if there was no room.
+    pub fn give_light(&mut self, source: items::LightSource) -> bool {
+        let id = self.ids.next();
+        let item = match source {
+            items::LightSource::Torch => crate::loot::torch(id),
+            items::LightSource::Lantern => crate::loot::lantern(id),
+        };
+        let inventory = &mut self.character.inventory;
+        let Ok(at) = inventory.add(item) else {
+            return false;
+        };
+        let equipped = inventory.equip(at).is_ok();
+        self.apply_gear();
+        equipped
     }
 
     /// The kind of weapon in the player's main hand, if any.
@@ -787,7 +808,6 @@ impl World {
         self.sfx = std::mem::take(&mut old.sfx);
         self.prefs = std::mem::take(&mut old.prefs);
         self.session = std::mem::take(&mut old.session);
-        self.carries_light = old.carries_light;
         self.time = old.time;
         self.mesh_dirty = true;
     }
@@ -1208,7 +1228,7 @@ impl World {
             alpha,
             self.time,
             self.brightness(),
-            self.carries_light,
+            self.light(),
         );
         if self.town.is_some() {
             // Under the open sky: night air, not the dungeon's murk.
@@ -1627,8 +1647,9 @@ pub fn read_intent(input: &InputState) -> MoveIntent {
 }
 
 // The atmosphere (docs/ART.md 2.4): darkness is the rule and firelight the
-// exception. Small warm pools under the wall torches, and nothing carried
-// by the player unless they are given a light, in a deep brown-black murk that is never pure black. Colours are linear RGB.
+// exception. Small warm pools under the wall torches, and round the player
+// only what a torch in the off hand or a lantern at the belt gives, in a
+// deep brown-black murk that is never pure black. Colours are linear RGB.
 
 /// The faint olive-brown light everything gets, lit or not: just enough
 /// that an unlit wall is a dim shape rather than a hole, and never blue.
@@ -1675,14 +1696,50 @@ pub const FOG_COLOR: Vec3 = Vec3::new(0.0075, 0.00651, 0.00478);
 /// Still a ramp, so the far end of a room fades rather than cuts off.
 pub const FOG_START: f32 = 1.0;
 pub const FOG_END: f32 = 14.0;
-/// The light the player carries when they carry one, which by default
-/// they do not (see [`World::carries_light`]): warm, but weaker and
-/// shorter than a wall torch ([`crate::torches::TORCH_LIGHT`]), so
-/// torch-lit stretches of a floor feel different from the rest. Its pool
-/// on the walls is a few tiles across; past that the dark takes over.
-pub const CARRIED_LIGHT: Vec3 = Vec3::new(1.0, 0.6, 0.3);
-pub const CARRIED_INTENSITY: f32 = 0.75;
-pub const CARRIED_RADIUS: f32 = 5.0;
+/// A light the player carries (see [`World::light`]): its colour, how
+/// strong it is, where it fades to nothing, how far its flame wavers as a
+/// share of its strength, and where it is held (see [`frame_params`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CarriedLight {
+    pub color: Vec3,
+    pub intensity: f32,
+    pub radius: f32,
+    pub flicker: f32,
+    /// To the player's right (so less than nothing is to the left), ahead
+    /// of them, and below the eyes.
+    pub hold: Vec3,
+}
+
+/// A torch in the off hand: warm, but weaker and shorter than one on a
+/// wall ([`crate::torches::TORCH_LIGHT`]), so torch-lit stretches of a
+/// floor feel different from the rest. Its pool on the walls is a few
+/// tiles across; past that the dark takes over. An open flame, held out
+/// to the left: it wavers.
+pub const HAND_TORCH: CarriedLight = CarriedLight {
+    color: Vec3::new(1.0, 0.6, 0.3),
+    intensity: 0.75,
+    radius: 5.0,
+    flicker: 1.0,
+    hold: Vec3::new(-0.22, 0.14, 0.10),
+};
+/// A lantern at the belt: a bit more light than the torch and a bit
+/// further, a shade paler behind its horn panes, and steady. Still weaker
+/// than a torch on a wall.
+pub const LANTERN: CarriedLight = CarriedLight {
+    color: Vec3::new(1.0, 0.66, 0.36),
+    intensity: 0.95,
+    radius: 6.0,
+    flicker: 0.3,
+    hold: Vec3::new(0.18, 0.12, 0.30),
+};
+
+/// What each light the player may carry is like.
+pub fn carried_light(source: items::LightSource) -> CarriedLight {
+    match source {
+        items::LightSource::Torch => HAND_TORCH,
+        items::LightSource::Lantern => LANTERN,
+    }
+}
 /// How the ambient, and a carried light if there is one, pick out
 /// creatures and loot: a figure gets two and a half times the ambient, so
 /// with no light carried it is still a dim shape against a darker wall.
@@ -1696,15 +1753,15 @@ pub const ACTOR_FILL: engine::ActorFill = engine::ActorFill {
 
 /// The camera and lighting for the player's view at `time`. `brightness`
 /// (0 to 1) scales all light and the fog, for fades: at 0 the frame is black.
-/// `carries_light` says whether the player has a light of their own; without
-/// one the frame's own light is dark, and only the ambient and whatever the
+/// `light` is the light the player carries, if they carry one; without one
+/// the frame's own light is dark, and only the ambient and whatever the
 /// scene adds (wall torches, bolts) light it.
 pub fn frame_params(
     player: &Player,
     alpha: f32,
     time: f32,
     brightness: f32,
-    carries_light: bool,
+    light: Option<items::LightSource>,
 ) -> FrameParams {
     let p = player.interpolated_pos(alpha);
     let camera = Camera {
@@ -1713,22 +1770,23 @@ pub fn frame_params(
         pitch: player.pitch,
         ..Default::default()
     };
-    // A carried light is held a little to the right of and below the eyes.
+    // With nothing carried the frame's light is black, held where a torch
+    // would be and reaching as far.
+    let lit = light.map(carried_light);
+    let held = lit.unwrap_or(HAND_TORCH);
     let fwd = Vec2::new(player.yaw.sin(), -player.yaw.cos());
     let right = Vec2::new(player.yaw.cos(), player.yaw.sin());
-    let hand = p + right * 0.18 + fwd * 0.12;
-    let flicker = 1.0 + 0.05 * (time * 11.0).sin() + 0.035 * (time * 23.7 + 1.3).sin();
+    let hand = p + right * held.hold.x + fwd * held.hold.y;
+    let waver = 0.05 * (time * 11.0).sin() + 0.035 * (time * 23.7 + 1.3).sin();
     let brightness = brightness.clamp(0.0, 1.0);
-    let carried = if carries_light {
-        CARRIED_LIGHT * CARRIED_INTENSITY * flicker
-    } else {
-        Vec3::ZERO
-    };
+    let carried = lit.map_or(Vec3::ZERO, |l| {
+        l.color * l.intensity * (1.0 + l.flicker * waver)
+    });
     FrameParams {
         camera,
         lighting: Lighting {
-            light_pos: Vec3::new(hand.x, EYE_HEIGHT - 0.12, hand.y),
-            light_radius: CARRIED_RADIUS,
+            light_pos: Vec3::new(hand.x, EYE_HEIGHT - held.hold.z, hand.y),
+            light_radius: held.radius,
             light_color: carried * brightness,
             ambient: AMBIENT * brightness,
             fog_color: FOG_COLOR * brightness,
@@ -1982,7 +2040,7 @@ mod tests {
     #[test]
     fn camera_sits_at_eye_height_over_the_player() {
         let player = Player::new(Vec2::new(3.5, 4.5), 0.0);
-        let f = frame_params(&player, 1.0, 0.0, 1.0, false);
+        let f = frame_params(&player, 1.0, 0.0, 1.0, None);
         assert_eq!(f.camera.position, Vec3::new(3.5, EYE_HEIGHT, 4.5));
     }
 
@@ -3456,12 +3514,13 @@ mod tests {
     fn fade_scales_all_light() {
         let player = Player::new(Vec2::new(3.5, 4.5), 0.0);
         // With a light carried, so that there is one to fade.
-        let dark = frame_params(&player, 1.0, 0.0, 0.0, true);
+        let torch = Some(items::LightSource::Torch);
+        let dark = frame_params(&player, 1.0, 0.0, 0.0, torch);
         assert_eq!(dark.lighting.light_color, Vec3::ZERO);
         assert_eq!(dark.lighting.ambient, Vec3::ZERO);
         assert_eq!(dark.lighting.fog_color, Vec3::ZERO);
-        let half = frame_params(&player, 1.0, 0.0, 0.5, true);
-        let full = frame_params(&player, 1.0, 0.0, 1.0, true);
+        let half = frame_params(&player, 1.0, 0.0, 0.5, torch);
+        let full = frame_params(&player, 1.0, 0.0, 1.0, torch);
         assert!(full.lighting.light_color.length() > 0.1);
         assert!((half.lighting.light_color * 2.0 - full.lighting.light_color).length() < 1e-5);
         assert!((half.lighting.fog_color * 2.0 - full.lighting.fog_color).length() < 1e-6);
@@ -3469,9 +3528,14 @@ mod tests {
     }
 
     #[test]
-    fn the_player_carries_no_light_unless_given_one() {
+    fn the_player_carries_no_light_but_a_torch_or_a_lantern_equipped() {
+        use items::LightSource;
         let mut world = World::new(Run::new(5));
-        assert!(!world.carries_light);
+        // Whatever a new character starts with, it comes off first.
+        for slot in [items::Slot::OffHand, items::Slot::Lantern] {
+            let _ = world.character.inventory.take(items::Place::Equipped(slot));
+        }
+        assert_eq!(world.light(), None);
         let dark = world.frame_params(1.0).lighting;
         // Nothing shines from the player: the ambient and the fog are all
         // the frame brings, at any moment of the flicker.
@@ -3479,15 +3543,84 @@ mod tests {
         assert_eq!((dark.ambient, dark.fog_color), (AMBIENT, FOG_COLOR));
         world.time = 3.7;
         assert_eq!(world.frame_params(0.5).lighting.light_color, Vec3::ZERO);
-        // Given one, it shines at the strength set for it, and a new run
-        // keeps it.
-        world.carries_light = true;
+        // One in the pack lights nothing.
+        let id = world.ids.next();
+        let at = world
+            .character
+            .inventory
+            .add(crate::loot::torch(id))
+            .unwrap();
+        assert_eq!(world.light(), None);
+        // In the off hand it shines at the strength set for it, wavering a
+        // little, and changes nothing else about the frame.
+        world.character.inventory.equip(at).unwrap();
+        assert_eq!(world.light(), Some(LightSource::Torch));
         let lit = world.frame_params(1.0).lighting;
-        let full = CARRIED_LIGHT * CARRIED_INTENSITY;
+        let full = HAND_TORCH.color * HAND_TORCH.intensity;
         assert!((lit.light_color - full).length() < 0.1 * full.length());
+        assert_eq!(lit.light_radius, HAND_TORCH.radius);
         assert_eq!((lit.ambient, lit.fog_color), (dark.ambient, dark.fog_color));
-        world.restart();
-        assert!(world.carries_light);
+        // A lantern at the belt outshines it, with the torch still held,
+        // and reaches further.
+        assert!(world.give_light(LightSource::Lantern));
+        assert!(
+            world
+                .character
+                .inventory
+                .equipped(items::Slot::OffHand)
+                .is_some()
+        );
+        assert_eq!(world.light(), Some(LightSource::Lantern));
+        let lantern = world.frame_params(1.0).lighting;
+        assert!(lantern.light_color.length() > lit.light_color.length());
+        assert!(lantern.light_radius > lit.light_radius);
+        // Taken off, the torch is the light again; that off too, none.
+        world
+            .character
+            .inventory
+            .unequip(items::Slot::Lantern)
+            .unwrap();
+        assert_eq!(world.light(), Some(LightSource::Torch));
+        world
+            .character
+            .inventory
+            .unequip(items::Slot::OffHand)
+            .unwrap();
+        assert_eq!(world.frame_params(1.0).lighting.light_color, Vec3::ZERO);
+    }
+
+    #[test]
+    fn a_torch_wavers_and_a_lantern_burns_steadier() {
+        use items::LightSource;
+        let player = Player::new(Vec2::new(3.5, 4.5), 0.0);
+        // How far the light swings over a few seconds, as a share of it.
+        let swing = |source: LightSource| {
+            let at = |t: f32| {
+                frame_params(&player, 1.0, t, 1.0, Some(source))
+                    .lighting
+                    .light_color
+                    .x
+            };
+            let seen: Vec<f32> = (0..400).map(|i| at(i as f32 * 0.01)).collect();
+            let (lo, hi) = seen
+                .iter()
+                .fold((f32::MAX, f32::MIN), |(lo, hi), &v| (lo.min(v), hi.max(v)));
+            (hi - lo) / hi
+        };
+        let (torch, lantern) = (swing(LightSource::Torch), swing(LightSource::Lantern));
+        assert!(torch > 0.08 && torch < 0.25, "{torch}");
+        assert!(lantern > 0.0 && lantern < torch * 0.5, "{lantern}");
+        // The torch is held out to the left, in the off hand; the lantern
+        // hangs lower, at the belt. Both a little ahead, below the eyes.
+        let hold = |source| {
+            let f = frame_params(&player, 1.0, 0.0, 1.0, Some(source));
+            f.lighting.light_pos - f.camera.position
+        };
+        let (torch, lantern) = (hold(LightSource::Torch), hold(LightSource::Lantern));
+        // Facing north (yaw 0): right is +x, ahead is -z.
+        assert!(torch.x < -0.1 && lantern.x > 0.0, "{torch} {lantern}");
+        assert!(torch.z < 0.0 && lantern.z < 0.0);
+        assert!(lantern.y < torch.y && torch.y < 0.0);
     }
 
     /// 8-bit sRGB to linear light.
@@ -3507,8 +3640,8 @@ mod tests {
     fn the_dark_is_a_warm_neutral_murk_and_never_black() {
         // The fog is ART.md's "Deep murk".
         assert!((FOG_COLOR - linear(0x15130f)).length() < 1e-4);
-        let f = frame_params(&Player::new(Vec2::new(3.5, 4.5), 0.0), 1.0, 0.0, 1.0, true);
-        let l = f.lighting;
+        let player = Player::new(Vec2::new(3.5, 4.5), 0.0);
+        let l = frame_params(&player, 1.0, 0.0, 1.0, Some(items::LightSource::Torch)).lighting;
         // Warm-neutral: a little more red than blue, in the ambient and the
         // fog alike, but nowhere near the firelight's orange.
         for c in [l.ambient, l.fog_color] {
@@ -3519,10 +3652,16 @@ mod tests {
         // A carried light is warm and the fog is a gentle ramp.
         assert!(l.light_color.x > l.light_color.y && l.light_color.y > l.light_color.z);
         assert!(l.fog_end - l.fog_start > 10.0);
-        // Weaker and shorter-ranged than a wall torch.
+        // A torch in the hand is weaker and shorter-ranged than one on a
+        // wall. A lantern is a bit more than the hand torch in both, and
+        // still weaker than the wall's.
         const {
-            assert!(CARRIED_RADIUS < crate::torches::TORCH_RADIUS);
-            assert!(CARRIED_INTENSITY < crate::torches::TORCH_INTENSITY);
+            assert!(HAND_TORCH.radius < crate::torches::TORCH_RADIUS);
+            assert!(HAND_TORCH.intensity < crate::torches::TORCH_INTENSITY);
+            assert!(LANTERN.radius > HAND_TORCH.radius);
+            assert!(LANTERN.intensity > HAND_TORCH.intensity);
+            assert!(LANTERN.intensity < 1.5 * HAND_TORCH.intensity);
+            assert!(LANTERN.intensity < crate::torches::TORCH_INTENSITY);
         }
     }
 
@@ -3540,7 +3679,7 @@ mod tests {
     fn the_dungeon_is_dark_and_only_the_fire_lights_it() {
         use crate::torches::{TORCH_INTENSITY, TORCH_LIGHT, TORCH_RADIUS};
         let player = Player::new(Vec2::new(3.5, 4.5), 0.0);
-        let l = frame_params(&player, 1.0, 0.0, 1.0, false).lighting;
+        let l = frame_params(&player, 1.0, 0.0, 1.0, None).lighting;
         // Nothing shines from the player by default.
         assert_eq!(l.light_color, Vec3::ZERO);
         // The unlit dungeon stays dark: a ceiling on the ambient and the
@@ -3567,9 +3706,9 @@ mod tests {
             luminance(color) * (1.0 - x * x).powi(2) / (1.0 + d * d)
         };
         let ambient = luminance(AMBIENT);
-        let carried = CARRIED_LIGHT * CARRIED_INTENSITY;
+        let carried = HAND_TORCH.color * HAND_TORCH.intensity;
         let torch = TORCH_LIGHT * TORCH_INTENSITY;
-        assert!(light(carried, CARRIED_RADIUS, 1.0) > 8.0 * ambient);
+        assert!(light(carried, HAND_TORCH.radius, 1.0) > 8.0 * ambient);
         assert!(light(torch, TORCH_RADIUS, 1.0) > 20.0 * ambient);
         // And the pools are small: by four tiles a torch gives no more than
         // a few times the ambient, so there is real dark between them.

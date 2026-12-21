@@ -224,6 +224,7 @@ fn item_text(item: &Item) -> String {
         ItemKind::Ring => "ring".to_string(),
         ItemKind::Trinket => "trinket".to_string(),
         ItemKind::Trophy => "trophy".to_string(),
+        ItemKind::Lantern => "lantern".to_string(),
         ItemKind::Consumable(Consumable::HealthPotion(n)) => format!("health {n}"),
         ItemKind::Consumable(Consumable::ManaPotion(n)) => format!("mana {n}"),
         ItemKind::Consumable(Consumable::SightElixir) => "sight".to_string(),
@@ -553,6 +554,10 @@ fn parse_item(key: &str, text: &str) -> Result<Item, String> {
         // Read since trophies came in; files from before hold none, so they
         // read as they always did and the version stands.
         "trophy" => ItemKind::Trophy,
+        // Read since lanterns came in, as a torch is among the off-hand
+        // pieces; files from before hold neither, so they read as they
+        // always did and the version stands.
+        "lantern" => ItemKind::Lantern,
         "health" => ItemKind::Consumable(Consumable::HealthPotion(w.num()?)),
         "mana" => ItemKind::Consumable(Consumable::ManaPotion(w.num()?)),
         "sight" => ItemKind::Consumable(Consumable::SightElixir),
@@ -1219,9 +1224,8 @@ pub(crate) mod tests {
             assert!(inv.restore(Place::Equipped(Slot::Back), worn.clone()));
             assert!(inv.restore(Place::Backpack(BACKPACK_SIZE - 1), carried.clone()));
             let text = save.to_text();
-            let last = Slot::ALL.len() - 1;
-            assert_eq!(Slot::ALL[last], Slot::Back);
-            assert!(text.contains(&format!("worn = {last} 7001 ")), "{text}");
+            let slot = Slot::Back.index();
+            assert!(text.contains(&format!("worn = {slot} 7001 ")), "{text}");
             let back = Save::parse(&text).expect("it reads back");
             assert_eq!(back.to_text(), text);
             let inv = &back.character.inventory;

@@ -192,7 +192,9 @@ fn run(opts: &Options) -> Result<()> {
         world.character.health = world.character.max_health();
         world.character.mana = world.character.max_mana();
     }
-    world.carries_light = opts.light;
+    if let Some(source) = opts.light {
+        world.give_light(source);
+    }
     if opts.reveal {
         for (x, y) in world.floor.secret_doors() {
             world.floor.reveal_secret_door(x, y);
@@ -346,6 +348,7 @@ fn run(opts: &Options) -> Result<()> {
                 || opts.town
                 || opts.loot
                 || opts.waystone
+                || opts.light.is_some()
                 || opts.enchanted
                 || opts.xp.is_some()
                 || opts.coins.is_some()
