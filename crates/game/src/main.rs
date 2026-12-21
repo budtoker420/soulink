@@ -5,6 +5,7 @@
 
 mod actors;
 mod anim;
+mod bestiary;
 mod class_ui;
 mod cli;
 mod collision;

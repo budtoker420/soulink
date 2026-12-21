@@ -51,22 +51,14 @@ pub fn held_model(kind: WeaponKind) -> Model {
     }
 }
 
-/// The enemy kinds, in the order their jointed meshes are kept.
-const KINDS: [EnemyKind; 4] = [
-    EnemyKind::Skeleton,
-    EnemyKind::Ghoul,
-    EnemyKind::Brute,
-    EnemyKind::Lord,
-];
-
 /// The uploaded mesh of every model.
 #[derive(Debug, Clone)]
 pub struct ModelSet {
     ids: [MeshId; Model::ALL.len()],
     /// Each enemy kind's mesh cut into its [`part`]s, ordinary then elite,
-    /// in the order of [`KINDS`]. A part the kind lacks is invalid, and
+    /// in the order of [`EnemyKind::ALL`]. A part the kind lacks is invalid, and
     /// drawing it draws nothing.
-    creatures: [[[MeshId; part::COUNT]; 2]; KINDS.len()],
+    creatures: [[[MeshId; part::COUNT]; 2]; EnemyKind::ALL.len()],
     /// Each of the townsfolk cut into body and head, in the order of
     /// [`models::TOWNSFOLK`].
     townsfolk: [[MeshId; 2]; models::TOWNSFOLK.len()],
@@ -86,16 +78,12 @@ impl ModelSet {
             }
         };
         let ids = Model::ALL.map(|m| upload(&models::build(m)));
-        let creatures = KINDS.map(|kind| {
-            let model = anim::model_of(kind);
-            let mut cut = |elite: bool| {
-                models::build_parts(model, elite)
-                    .expect("every enemy kind is a posable model")
-                    .map(|mesh| upload(&mesh))
-            };
+        let creatures = EnemyKind::ALL.map(|kind| {
+            let rig = kind.def().rig;
+            let mut cut = |elite: bool| rig.parts(elite).map(|mesh| upload(&mesh));
             let plain = cut(false);
             // Only some kinds have elites that wear more.
-            let elite = if models::build_elite(model).is_some() {
+            let elite = if rig.has_elite_gear() {
                 cut(true)
             } else {
                 plain
@@ -119,7 +107,7 @@ impl ModelSet {
     pub fn empty() -> Self {
         Self {
             ids: [MeshId::INVALID; Model::ALL.len()],
-            creatures: [[[MeshId::INVALID; part::COUNT]; 2]; KINDS.len()],
+            creatures: [[[MeshId::INVALID; part::COUNT]; 2]; EnemyKind::ALL.len()],
             townsfolk: [[MeshId::INVALID; 2]; models::TOWNSFOLK.len()],
         }
     }
@@ -137,11 +125,7 @@ impl ModelSet {
 
     /// The meshes of an enemy of `kind`, one for each [`part`].
     pub fn creature(&self, kind: EnemyKind, elite: bool) -> &[MeshId; part::COUNT] {
-        let index = KINDS
-            .iter()
-            .position(|&k| k == kind)
-            .expect("every enemy kind is listed in KINDS");
-        &self.creatures[index][usize::from(elite)]
+        &self.creatures[kind.index()][usize::from(elite)]
     }
 
     /// The body and the head of one of the townsfolk (see

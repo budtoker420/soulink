@@ -220,6 +220,69 @@ impl Cue {
     }
 }
 
+/// One sound as a kind of enemy makes it: which, how fast and how loud
+/// beside the sound's own level. A [`Cue`] waiting to be told where.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Call {
+    pub id: SoundId,
+    pub rate: f32,
+    pub gain: f32,
+}
+
+impl Call {
+    pub const fn new(id: SoundId) -> Self {
+        Self {
+            id,
+            rate: 1.0,
+            gain: 1.0,
+        }
+    }
+
+    pub const fn rate(self, rate: f32) -> Self {
+        Self { rate, ..self }
+    }
+
+    pub const fn gain(self, gain: f32) -> Self {
+        Self { gain, ..self }
+    }
+
+    /// The cue that plays it, yet to be placed.
+    pub fn cue(self) -> Cue {
+        Cue::new(self.id).rate(self.rate).gain(self.gain)
+    }
+}
+
+/// The sounds one kind of enemy makes (see [`crate::bestiary::EnemyDef`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Voice {
+    /// A blow landing on it.
+    pub hit: SoundId,
+    /// Noticing the player.
+    pub notice: SoundId,
+    /// Drawing back to strike: the tell.
+    pub tell: Call,
+    pub death: SoundId,
+    /// Its blow coming down: a whoosh paced to be loudest as it arrives,
+    /// the time this kind's blow takes from when its facing locks.
+    pub swing: Call,
+    /// Gathering itself to charge, in a voice of its own and not its tell.
+    pub brace: SoundId,
+    /// Setting off on its charge: a rush of air and feet, lighter and
+    /// quicker for the small, deeper for the heavy.
+    pub rush: Call,
+    /// What cuts the air ahead of it as it sets off, if anything does.
+    pub blade: Option<Call>,
+    /// A wall stopping its charge: a body slammed into stone.
+    pub crash: Call,
+    /// Springing aside from a shot: claws scrabbling on the stone.
+    pub sidestep: Call,
+    /// Its cry as it is thrown off balance, a touch higher than at rest
+    /// (any higher and a voice turns into a chipmunk).
+    pub cry: Call,
+    /// What it mutters to itself while it has not noticed the player.
+    pub idle: Call,
+}
+
 /// The loudness, in dB at the master, a plain cue for a sound of the
 /// middle tier (hits, enemy voices) is heard at from close by: what every
 /// clip is trimmed to before its tier moves it. Loudness is
@@ -376,11 +439,7 @@ impl Hand {
 
 /// The sound of a blow landing on `kind`.
 fn hit_of(kind: EnemyKind) -> SoundId {
-    match kind {
-        EnemyKind::Skeleton => SoundId::HitBone,
-        EnemyKind::Ghoul => SoundId::HitFlesh,
-        EnemyKind::Brute | EnemyKind::Lord => SoundId::HitArmour,
-    }
+    kind.def().voice.hit
 }
 
 /// The sound of a prop struck: smashed (`broken`) or knocked and still
@@ -588,35 +647,18 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
                 // One of each kind per tick: a room waking is one sound.
                 if !noticed.contains(&kind) {
                     noticed.push(kind);
-                    let id = match kind {
-                        EnemyKind::Skeleton => SoundId::NoticeSkeleton,
-                        EnemyKind::Ghoul => SoundId::NoticeGhoul,
-                        EnemyKind::Brute => SoundId::NoticeBrute,
-                        EnemyKind::Lord => SoundId::NoticeLord,
-                    };
                     out.push(
-                        Cue::new(id)
+                        Cue::new(kind.def().voice.notice)
                             .at(pos)
                             .delay(0.04 * (noticed.len() - 1) as f32),
                     );
                 }
             }
-            Event::EnemyWindup { kind, pos } => out.push(match kind {
-                EnemyKind::Skeleton => Cue::new(SoundId::TellSkeleton).at(pos),
-                EnemyKind::Ghoul => Cue::new(SoundId::TellGhoul).at(pos),
-                EnemyKind::Brute => Cue::new(SoundId::TellHeavy).at(pos),
-                EnemyKind::Lord => Cue::new(SoundId::TellHeavy).at(pos).rate(0.9),
-            }),
+            Event::EnemyWindup { kind, pos } => out.push(kind.def().voice.tell.cue().at(pos)),
             Event::EnemyDied {
                 kind, elite, pos, ..
             } => {
-                let id = match kind {
-                    EnemyKind::Skeleton => SoundId::DeathSkeleton,
-                    EnemyKind::Ghoul => SoundId::DeathGhoul,
-                    EnemyKind::Brute => SoundId::DeathBrute,
-                    EnemyKind::Lord => SoundId::DeathLord,
-                };
-                let cue = Cue::new(id).at(pos).delay(DEATH_AFTER);
+                let cue = Cue::new(kind.def().voice.death).at(pos).delay(DEATH_AFTER);
                 out.push(if elite { cue.rate(0.92).gain(1.1) } else { cue });
             }
             Event::PlayerHit { damage } => {
@@ -630,55 +672,35 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
             Event::OutOfMana => out.push(Cue::new(SoundId::Fizzle)),
             // The blow coming down: a whoosh paced to be loudest as it
             // arrives, the time each kind's blow takes from here.
-            Event::EnemyCommitted { kind, pos } => out.push(match kind {
-                EnemyKind::Skeleton => Cue::new(SoundId::SwingLight).at(pos).rate(0.62),
-                EnemyKind::Ghoul => Cue::new(SoundId::SwingLight).at(pos).rate(0.9),
-                EnemyKind::Brute => Cue::new(SoundId::SwingHeavy).at(pos).rate(0.82),
-                EnemyKind::Lord => Cue::new(SoundId::SwingHeavy).at(pos).rate(0.93),
-            }),
+            Event::EnemyCommitted { kind, pos } => {
+                out.push(kind.def().voice.swing.cue().at(pos));
+            }
             // How it turned out is told by the player's own events.
             Event::EnemyBlow { .. } => {}
             // Gathering itself to charge: the warning a player looking
             // elsewhere gets, in a voice of its own and not its tell, and
             // played louder than any tell so that it carries across a room.
             // A skeleton has no charge; should one brace, its jaw chatters.
-            Event::EnemyBraced { kind, pos } => out.push(match kind {
-                EnemyKind::Skeleton => Cue::new(SoundId::NoticeSkeleton).at(pos),
-                EnemyKind::Ghoul => Cue::new(SoundId::BraceGhoul).at(pos),
-                EnemyKind::Brute => Cue::new(SoundId::BraceBrute).at(pos),
-                EnemyKind::Lord => Cue::new(SoundId::BraceLord).at(pos),
-            }),
+            Event::EnemyBraced { kind, pos } => {
+                out.push(Cue::new(kind.def().voice.brace).at(pos));
+            }
             // Setting off: a rush of air and feet, lighter and quicker for
             // the small, deeper for the brute; the lord's blade cuts the air
             // ahead of it.
             Event::EnemyCharged { kind, pos } => {
-                let (rate, gain) = match kind {
-                    EnemyKind::Skeleton => (1.1, 0.7),
-                    EnemyKind::Ghoul => (1.18, 0.75),
-                    EnemyKind::Brute => (0.85, 1.0),
-                    EnemyKind::Lord => (1.0, 0.9),
-                };
-                out.push(Cue::new(SoundId::Rush).at(pos).rate(rate).gain(gain));
-                if kind == EnemyKind::Lord {
-                    out.push(Cue::new(SoundId::SwingHeavy).at(pos).rate(0.88));
+                let voice = kind.def().voice;
+                out.push(voice.rush.cue().at(pos));
+                if let Some(blade) = voice.blade {
+                    out.push(blade.cue().at(pos));
                 }
             }
             // A wall stopping it: a body slammed into stone, heaviest for
             // the brute. Any reel that follows says so itself.
-            Event::EnemyCrashed { kind, pos } => out.push(match kind {
-                EnemyKind::Skeleton => Cue::new(SoundId::Crash).at(pos).rate(1.15).gain(0.6),
-                EnemyKind::Ghoul => Cue::new(SoundId::Crash).at(pos).rate(1.18).gain(0.6),
-                EnemyKind::Brute => Cue::new(SoundId::Crash).at(pos),
-                EnemyKind::Lord => Cue::new(SoundId::Crash).at(pos).rate(0.95).gain(0.85),
-            }),
+            Event::EnemyCrashed { kind, pos } => out.push(kind.def().voice.crash.cue().at(pos)),
             // A spring aside from a shot: claws scrabbling on the stone.
-            Event::EnemySidestepped { kind, pos } => out.push(match kind {
-                EnemyKind::Ghoul => Cue::new(SoundId::Scrabble).at(pos),
-                EnemyKind::Skeleton => Cue::new(SoundId::Scrabble).at(pos).rate(1.1),
-                EnemyKind::Brute | EnemyKind::Lord => {
-                    Cue::new(SoundId::Scrabble).at(pos).rate(0.85).gain(1.2)
-                }
-            }),
+            Event::EnemySidestepped { kind, pos } => {
+                out.push(kind.def().voice.sidestep.cue().at(pos));
+            }
             // The string or the spell let go, over where it stands.
             Event::EnemyShot { shot, pos, .. } => out.push(match shot {
                 ShotKind::Arrow => Cue::new(SoundId::BowRelease).at(pos),
@@ -689,16 +711,7 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
             // higher and a voice turns into a chipmunk).
             Event::EnemyStaggered { kind, pos } => {
                 out.push(Cue::new(SoundId::Thump).at(pos).gain(0.8).rate(0.85));
-                out.push(
-                    match kind {
-                        EnemyKind::Skeleton => Cue::new(SoundId::NoticeSkeleton).at(pos).rate(1.08),
-                        EnemyKind::Ghoul => Cue::new(SoundId::NoticeGhoul).at(pos).rate(1.1),
-                        EnemyKind::Brute => Cue::new(SoundId::NoticeBrute).at(pos).rate(1.06),
-                        EnemyKind::Lord => Cue::new(SoundId::NoticeBrute).at(pos).rate(0.92),
-                    }
-                    .gain(0.7)
-                    .delay(0.04),
-                );
+                out.push(kind.def().voice.cry.cue().at(pos).gain(0.7).delay(0.04));
             }
             // The body thrown through the air: the follow-through, lower.
             Event::DodgeStarted => out.push(Cue::new(SoundId::Miss).gain(0.85).rate(0.8)),
@@ -2233,12 +2246,7 @@ mod tests {
 
         // An enemy's blow whooshes as it commits, says nothing more as it
         // resolves, and a stagger jolts and cries out, all where it stands.
-        for kind in [
-            EnemyKind::Skeleton,
-            EnemyKind::Ghoul,
-            EnemyKind::Brute,
-            EnemyKind::Lord,
-        ] {
+        for kind in EnemyKind::ALL {
             let blow = cues_for(
                 &[
                     Event::EnemyCommitted { kind, pos: p },
@@ -2272,12 +2280,7 @@ mod tests {
             assert!(tier(brace[0].id) > tier(tell[0].id), "{kind:?}");
             assert_eq!(brace[0].at, Some(p));
         }
-        for kind in [
-            EnemyKind::Skeleton,
-            EnemyKind::Ghoul,
-            EnemyKind::Brute,
-            EnemyKind::Lord,
-        ] {
+        for kind in EnemyKind::ALL {
             let one = |e: Event| cues_for(&[e], Hand::Light);
             let rush = one(Event::EnemyCharged { kind, pos: p });
             assert_eq!(rush[0].id, SoundId::Rush, "{kind:?}");

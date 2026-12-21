@@ -21,7 +21,10 @@ use engine::{
     glam::{Affine3A, Mat3, Quat, Vec2, Vec3},
 };
 
-use crate::textures::{Rect, layer};
+use crate::{
+    bestiary::EnemyKind,
+    textures::{Rect, layer},
+};
 
 mod brute;
 mod clutter;
@@ -397,43 +400,40 @@ impl Model {
     /// feet: built with finer texture pixels. Furniture and clutter are
     /// seen across a room, like the chest.
     fn close_up(self) -> bool {
-        !matches!(
-            self,
-            Model::Skeleton
-                | Model::Ghoul
-                | Model::Brute
-                | Model::Lord
-                | Model::Chest
-                | Model::ChestLid
-                | Model::Barrel
-                | Model::Crate
-                | Model::Urn
-                | Model::Table
-                | Model::Chair
-                | Model::Shelf
-                | Model::Planks
-                | Model::Shards
-                | Model::CobwebCorner
-                | Model::CobwebSpan
-                | Model::Rubble
-                | Model::Bones
-                | Model::Dust
-                | Model::Merchant
-                | Model::Trainer
-                | Model::Portal
-                | Model::PortalVeil
-                | Model::Stall
-                | Model::Dummy
-                | Model::Brazier
-                | Model::Embers
-                | Model::Well
-                | Model::LanternPost
-                | Model::LanternGlass
-                | Model::Cart
-                | Model::Stack
-                | Model::Bench
-                | Model::WindowPane
-        )
+        rig(self).is_none()
+            && !matches!(
+                self,
+                Model::Chest
+                    | Model::ChestLid
+                    | Model::Barrel
+                    | Model::Crate
+                    | Model::Urn
+                    | Model::Table
+                    | Model::Chair
+                    | Model::Shelf
+                    | Model::Planks
+                    | Model::Shards
+                    | Model::CobwebCorner
+                    | Model::CobwebSpan
+                    | Model::Rubble
+                    | Model::Bones
+                    | Model::Dust
+                    | Model::Merchant
+                    | Model::Trainer
+                    | Model::Portal
+                    | Model::PortalVeil
+                    | Model::Stall
+                    | Model::Dummy
+                    | Model::Brazier
+                    | Model::Embers
+                    | Model::Well
+                    | Model::LanternPost
+                    | Model::LanternGlass
+                    | Model::Cart
+                    | Model::Stack
+                    | Model::Bench
+                    | Model::WindowPane
+            )
     }
 
     /// Whether this accent (see [`Model::accent`]) glows in a colour of its
@@ -642,11 +642,7 @@ pub fn build(model: Model) -> MeshData {
 /// the ordinary model: the same body plus gear that marks the rank in
 /// silhouette (a helm, a pauldron, horns) and in one accent colour.
 pub fn build_elite(model: Model) -> Option<MeshData> {
-    let gear: fn(&mut Art) = match model {
-        Model::Skeleton => skeleton_elite_gear,
-        Model::Ghoul => ghoul_elite_gear,
-        _ => return None,
-    };
+    let gear = rig(model)?.elite_gear?;
     let mut art = Art::new(DENSITY);
     art.mesh = build(model);
     gear(&mut art);
@@ -699,15 +695,79 @@ pub struct Joints {
     pub legs: Option<[[Vec3; 3]; 2]>,
 }
 
+/// A creature as it is modelled, so that it can be posed: which model it
+/// is, where its joints are in the pose it is modelled in, what builds its
+/// body and what its elites wear over that, if they wear anything. Every
+/// kind of enemy names one (see [`crate::bestiary::EnemyDef::rig`]).
+#[derive(Debug, Clone, Copy)]
+pub struct Rig {
+    pub model: Model,
+    pub joints: Joints,
+    body: fn(&mut Art),
+    /// Gear that marks the rank in silhouette (a helm, a pauldron, horns)
+    /// and in one accent colour.
+    elite_gear: Option<fn(&mut Art)>,
+}
+
+pub const SKELETON_RIG: Rig = Rig {
+    model: Model::Skeleton,
+    joints: SKELETON,
+    body: skeleton,
+    elite_gear: Some(skeleton_elite_gear),
+};
+
+pub const GHOUL_RIG: Rig = Rig {
+    model: Model::Ghoul,
+    joints: GHOUL,
+    body: ghoul,
+    elite_gear: Some(ghoul_elite_gear),
+};
+
+pub const BRUTE_RIG: Rig = Rig {
+    model: Model::Brute,
+    joints: BRUTE,
+    body: brute,
+    elite_gear: None,
+};
+
+pub const LORD_RIG: Rig = Rig {
+    model: Model::Lord,
+    joints: LORD,
+    body: lord,
+    elite_gear: None,
+};
+
+impl Rig {
+    /// Whether its elites wear more than the ordinary model.
+    pub fn has_elite_gear(&self) -> bool {
+        self.elite_gear.is_some()
+    }
+
+    /// Its mesh cut into its [`part`]s, each still where [`build`] puts it,
+    /// to be turned about its joint. With `elite`, the parts wear the
+    /// elite's gear where the kind has any. A part the creature lacks is
+    /// empty.
+    pub fn parts(&self, elite: bool) -> [MeshData; part::COUNT] {
+        let mut art = Art::new(DENSITY);
+        (self.body)(&mut art);
+        if let Some(gear) = self.elite_gear.filter(|_| elite) {
+            gear(&mut art);
+        }
+        art.split()
+    }
+}
+
+/// The rig of `model`, if it is the body of a kind of enemy.
+fn rig(model: Model) -> Option<&'static Rig> {
+    EnemyKind::ALL
+        .into_iter()
+        .map(|kind| kind.def().rig)
+        .find(|rig| rig.model == model)
+}
+
 /// The joints of `model`, if it is a creature that can be posed.
 pub fn joints(model: Model) -> Option<Joints> {
-    match model {
-        Model::Skeleton => Some(SKELETON),
-        Model::Ghoul => Some(GHOUL),
-        Model::Brute => Some(BRUTE),
-        Model::Lord => Some(LORD),
-        _ => None,
-    }
+    rig(model).map(|rig| rig.joints)
 }
 
 /// A creature's mesh cut into its [`part`]s, each still where [`build`]
@@ -715,21 +775,5 @@ pub fn joints(model: Model) -> Option<Joints> {
 /// the parts wear the elite's gear where the kind has any. `None` for
 /// anything that is not a creature. A part the creature lacks is empty.
 pub fn build_parts(model: Model, elite: bool) -> Option<[MeshData; part::COUNT]> {
-    joints(model)?;
-    let mut art = Art::new(DENSITY);
-    match model {
-        Model::Skeleton => skeleton(&mut art),
-        Model::Ghoul => ghoul(&mut art),
-        Model::Brute => brute(&mut art),
-        Model::Lord => lord(&mut art),
-        _ => return None,
-    }
-    if elite {
-        match model {
-            Model::Skeleton => skeleton_elite_gear(&mut art),
-            Model::Ghoul => ghoul_elite_gear(&mut art),
-            _ => {}
-        }
-    }
-    Some(art.split())
+    rig(model).map(|rig| rig.parts(elite))
 }

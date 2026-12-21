@@ -4,8 +4,9 @@
 use dungeon::{Floor, SpawnKind};
 use engine::glam::Vec2;
 
+pub use crate::bestiary::{EnemyKind, Rank};
 use crate::{
-    collision,
+    bestiary, collision,
     decor::{Prop, PropKind},
     enchants::{
         BERSERK_FLOOR, Enchant, FLURRY_MAX, FLURRY_WINDOW, Gear, LEECH_SHOT_SHARE, RIPOSTE_WINDOW,
@@ -132,18 +133,6 @@ const AFTER_STAGGER: f32 = 1.0;
 /// this many seconds first, as its own seed has it.
 const CHARGE_STAGGER: f32 = 1.2;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum EnemyKind {
-    /// The common enemy: slow, sturdy.
-    Skeleton,
-    /// Fast and fragile.
-    Ghoul,
-    /// A sub-boss.
-    Brute,
-    /// A layer's boss.
-    Lord,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EnemyStats {
     pub max_health: f32,
@@ -200,135 +189,6 @@ pub struct Charge {
     /// Seconds it reels when a wall stops it, open to harder blows; 0 if
     /// it only stops.
     pub crash: f32,
-}
-
-impl EnemyKind {
-    /// Stats on the first floor, before depth and elite scaling.
-    pub fn base(self) -> EnemyStats {
-        let degrees = |d: f32| d * std::f32::consts::PI / 180.0;
-        match self {
-            EnemyKind::Skeleton => EnemyStats {
-                max_health: 53.0,
-                damage: 21.0,
-                speed: 1.5,
-                radius: 0.26,
-                reach: 0.45,
-                windup: 0.45,
-                recover: 0.8,
-                notice: 8.0,
-                half_arc: degrees(55.0),
-                poise: 20.0,
-                run: 2.3,
-            },
-            EnemyKind::Ghoul => EnemyStats {
-                max_health: 37.0,
-                damage: 16.0,
-                speed: 2.5,
-                radius: 0.26,
-                reach: 0.4,
-                windup: 0.3,
-                recover: 0.6,
-                notice: 9.0,
-                half_arc: degrees(45.0),
-                poise: 12.0,
-                run: 2.5,
-            },
-            EnemyKind::Brute => EnemyStats {
-                max_health: 600.0,
-                damage: 44.0,
-                speed: 1.25,
-                radius: 0.4,
-                reach: 0.7,
-                windup: 0.8,
-                recover: 1.2,
-                notice: 10.0,
-                half_arc: degrees(75.0),
-                poise: 90.0,
-                run: 1.9,
-            },
-            EnemyKind::Lord => EnemyStats {
-                max_health: 1400.0,
-                damage: 56.0,
-                speed: 1.6,
-                radius: 0.42,
-                reach: 0.8,
-                windup: 0.7,
-                recover: 0.9,
-                notice: 12.0,
-                half_arc: degrees(80.0),
-                poise: 140.0,
-                run: 2.3,
-            },
-        }
-    }
-
-    /// Sub-bosses and bosses: too heavy to knock back or stagger.
-    pub fn is_boss_tier(self) -> bool {
-        matches!(self, EnemyKind::Brute | EnemyKind::Lord)
-    }
-
-    /// Whether this kind picks weapons up and fights with them. A skeleton
-    /// has the hands and the habit. A ghoul fights with its claws and
-    /// teeth; the brute and the lord never put down the club and the
-    /// greatsword they are modelled with, which their own stats describe.
-    pub fn can_wield(self) -> bool {
-        matches!(self, EnemyKind::Skeleton)
-    }
-
-    /// The rush this kind makes at a player standing off from it, if it has
-    /// one. A ghoul pounces: quick to come, short, and it is left sprawling
-    /// if it misses. The sub-boss lowers its head and charges the length of
-    /// a hall, and a wall that stops it leaves it reeling. The boss lunges:
-    /// little warning, and no wall troubles it. A skeleton has none; it
-    /// only runs.
-    pub fn charge(self) -> Option<Charge> {
-        match self {
-            EnemyKind::Skeleton => None,
-            EnemyKind::Ghoul => Some(Charge {
-                nearest: 1.6,
-                furthest: 4.0,
-                brace: 0.45,
-                speed: 7.0,
-                distance: 4.6,
-                damage: 1.25,
-                recover: 0.9,
-                wait: 4.0,
-                crash: 0.7,
-            }),
-            EnemyKind::Brute => Some(Charge {
-                nearest: 3.0,
-                furthest: 9.0,
-                brace: 0.9,
-                speed: 6.0,
-                distance: 10.0,
-                damage: 1.25,
-                recover: 1.3,
-                wait: 7.0,
-                crash: 1.6,
-            }),
-            EnemyKind::Lord => Some(Charge {
-                nearest: 2.4,
-                furthest: 6.5,
-                brace: 0.55,
-                speed: 9.0,
-                distance: 7.0,
-                damage: 1.15,
-                recover: 0.9,
-                wait: 5.0,
-                crash: 0.0,
-            }),
-        }
-    }
-
-    /// Seconds between the springs aside this kind makes from the player's
-    /// shots (see [`SIDESTEP`]), if it is nimble enough to make them. Only
-    /// the ghoul is.
-    pub fn sidestep(self) -> Option<f32> {
-        match self {
-            EnemyKind::Ghoul => Some(1.2),
-            _ => None,
-        }
-    }
 }
 
 /// What an enemy looses instead of striking: an arrow or a bolt.
@@ -2541,11 +2401,7 @@ impl Combat {
             let loot_seed = loot.next_u64();
             let enemy = match spawn.kind {
                 SpawnKind::Enemy | SpawnKind::Elite => {
-                    let kind = if rng.chance(0.35) {
-                        EnemyKind::Ghoul
-                    } else {
-                        EnemyKind::Skeleton
-                    };
+                    let kind = bestiary::spawn(Rank::Ordinary, &mut rng);
                     // What a secret room seals in is always an elite; out
                     // on the floor it is the luck of the depth.
                     let elite = spawn.kind == SpawnKind::Elite || rng.chance(elite_chance(depth));
@@ -2555,8 +2411,12 @@ impl Combat {
                         None => enemy,
                     }
                 }
-                SpawnKind::SubBoss => Enemy::new(EnemyKind::Brute, false, depth, pos),
-                SpawnKind::Boss => Enemy::new(EnemyKind::Lord, false, depth, pos),
+                SpawnKind::SubBoss => {
+                    Enemy::new(bestiary::spawn(Rank::SubBoss, &mut rng), false, depth, pos)
+                }
+                SpawnKind::Boss => {
+                    Enemy::new(bestiary::spawn(Rank::Boss, &mut rng), false, depth, pos)
+                }
                 SpawnKind::Chest => {
                     let tile = (spawn.x as i32, spawn.y as i32);
                     self.chests.push(Chest {
@@ -2586,7 +2446,7 @@ impl Combat {
     pub fn boss_alive(&self) -> bool {
         self.enemies
             .iter()
-            .any(|e| e.kind == EnemyKind::Lord && e.is_alive())
+            .any(|e| e.kind.is_boss() && e.is_alive())
     }
 
     /// Enemies still fighting.
@@ -3724,12 +3584,7 @@ mod tests {
 
     #[test]
     fn deeper_and_elite_enemies_are_stronger() {
-        for kind in [
-            EnemyKind::Skeleton,
-            EnemyKind::Ghoul,
-            EnemyKind::Brute,
-            EnemyKind::Lord,
-        ] {
+        for kind in EnemyKind::ALL {
             let a = enemy_stats(kind, false, 1);
             let b = enemy_stats(kind, false, 6);
             let elite = enemy_stats(kind, true, 1);
@@ -6175,12 +6030,7 @@ mod tests {
         // away, they are slower than every enemy there is.
         let skeleton = EnemyKind::Skeleton.base().speed;
         assert!(player::WALK_SPEED > skeleton);
-        for kind in [
-            EnemyKind::Skeleton,
-            EnemyKind::Ghoul,
-            EnemyKind::Brute,
-            EnemyKind::Lord,
-        ] {
+        for kind in EnemyKind::ALL {
             let speed = kind.base().speed;
             assert!(
                 player::WALK_SPEED * SHOT_PACE < speed,

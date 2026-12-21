@@ -703,7 +703,7 @@ impl World {
             match event {
                 Event::EnemyDied { kind, pos, .. } => {
                     self.kills += 1;
-                    if *kind == combat::EnemyKind::Lord {
+                    if kind.is_boss() {
                         boss_fell = Some(*pos);
                     }
                 }
@@ -1537,7 +1537,7 @@ impl World {
         self.drop_enemy_loot();
         self.award_kills();
         self.events.clear();
-        if let Some(boss) = slain.iter().find(|e| e.kind == combat::EnemyKind::Lord) {
+        if let Some(boss) = slain.iter().find(|e| e.kind.is_boss()) {
             self.open_portal(boss.pos);
             // Long open, for the picture.
             if let Some(portal) = &mut self.portal {

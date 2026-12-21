@@ -1,0 +1,466 @@
+//! The bestiary: every kind of enemy, and one row for each that says all
+//! there is to say of it.
+//!
+//! A kind is an [`EnemyKind`] and its [`EnemyDef`]: how it fights, what it
+//! is worth, how often it turns up, the body it is drawn with and the voice
+//! it has. Everything else that asks about a kind reads its row
+//! ([`EnemyKind::def`]), so a new kind is a new variant, a new row, and the
+//! art the row asks for: a [`Rig`] in `models` and its sounds. What a kind
+//! does that no number says, the way it stands and moves, is in `anim`,
+//! where each pose asks every kind in turn and the compiler says which it
+//! has yet to hear from.
+
+use crate::{
+    combat::{Charge, EnemyStats},
+    growth,
+    models::{self, Rig},
+    purse::{self, Pay},
+    rng::Rng,
+    sound::{Call, SoundId, Voice},
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum EnemyKind {
+    /// The common enemy: slow, sturdy.
+    Skeleton,
+    /// Fast and fragile.
+    Ghoul,
+    /// A sub-boss.
+    Brute,
+    /// A layer's boss.
+    Lord,
+}
+
+/// Where a kind stands among the enemies of a layer: what a floor puts it
+/// in (see [`spawn`]) and what turns on its death.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Rank {
+    /// One of the many: it may be an elite, and can be knocked back and
+    /// staggered.
+    Ordinary,
+    /// The one that guards a layer's middle: too heavy to knock back or
+    /// stagger.
+    SubBoss,
+    /// A layer's boss, as heavy: the stairs stay sealed while it lives and
+    /// the way out opens where it falls.
+    Boss,
+}
+
+/// All there is to say of one kind of enemy.
+#[derive(Debug, Clone, Copy)]
+pub struct EnemyDef {
+    /// As the HUD names it.
+    pub name: &'static str,
+    pub rank: Rank,
+    /// Its share of the enemies of its rank, from 0 to 1 (see [`spawn`]).
+    /// The shares of a rank's kinds add up to 1.
+    pub share: f32,
+    /// Its stats on the first floor, before depth and elite scaling.
+    pub stats: EnemyStats,
+    /// The rush it makes at a player standing off from it, if it has one.
+    pub charge: Option<Charge>,
+    /// Seconds between the springs aside it makes from the player's shots
+    /// (see [`crate::combat::SIDESTEP`]), if it is nimble enough to make
+    /// them.
+    pub sidestep: Option<f32>,
+    /// Whether it picks weapons up and fights with them.
+    pub wields: bool,
+    /// Experience for slaying an ordinary one on the first floor.
+    pub xp: u64,
+    /// What an ordinary one pays on the first floor.
+    pub pay: Pay,
+    /// How lucky the rarity rolls of what it drops are, before depth: 1 for
+    /// an ordinary enemy.
+    pub luck: f32,
+    /// The body it is drawn with.
+    pub rig: &'static Rig,
+    /// The sounds it makes.
+    pub voice: Voice,
+}
+
+const fn degrees(d: f32) -> f32 {
+    d * std::f32::consts::PI / 180.0
+}
+
+/// A skeleton has the hands and the habit of weapons, and no rush: it only
+/// runs. Should one brace, its jaw chatters.
+const SKELETON: EnemyDef = EnemyDef {
+    name: "Skeleton",
+    rank: Rank::Ordinary,
+    share: 0.65,
+    stats: EnemyStats {
+        max_health: 53.0,
+        damage: 21.0,
+        speed: 1.5,
+        radius: 0.26,
+        reach: 0.45,
+        windup: 0.45,
+        recover: 0.8,
+        notice: 8.0,
+        half_arc: degrees(55.0),
+        poise: 20.0,
+        run: 2.3,
+    },
+    charge: None,
+    sidestep: None,
+    wields: true,
+    xp: growth::SKELETON_XP,
+    pay: purse::SKELETON_PAY,
+    luck: 1.0,
+    rig: &models::SKELETON_RIG,
+    voice: Voice {
+        hit: SoundId::HitBone,
+        notice: SoundId::NoticeSkeleton,
+        tell: Call::new(SoundId::TellSkeleton),
+        death: SoundId::DeathSkeleton,
+        swing: Call::new(SoundId::SwingLight).rate(0.62),
+        brace: SoundId::NoticeSkeleton,
+        rush: Call::new(SoundId::Rush).rate(1.1).gain(0.7),
+        blade: None,
+        crash: Call::new(SoundId::Crash).rate(1.15).gain(0.6),
+        sidestep: Call::new(SoundId::Scrabble).rate(1.1),
+        cry: Call::new(SoundId::NoticeSkeleton).rate(1.08),
+        idle: Call::new(SoundId::IdleSkeleton),
+    },
+};
+
+/// A ghoul fights with its claws and teeth. It pounces: quick to come,
+/// short, and it is left sprawling if it misses. Only it is nimble enough
+/// to spring aside from a shot.
+const GHOUL: EnemyDef = EnemyDef {
+    name: "Ghoul",
+    rank: Rank::Ordinary,
+    share: 0.35,
+    stats: EnemyStats {
+        max_health: 37.0,
+        damage: 16.0,
+        speed: 2.5,
+        radius: 0.26,
+        reach: 0.4,
+        windup: 0.3,
+        recover: 0.6,
+        notice: 9.0,
+        half_arc: degrees(45.0),
+        poise: 12.0,
+        run: 2.5,
+    },
+    charge: Some(Charge {
+        nearest: 1.6,
+        furthest: 4.0,
+        brace: 0.45,
+        speed: 7.0,
+        distance: 4.6,
+        damage: 1.25,
+        recover: 0.9,
+        wait: 4.0,
+        crash: 0.7,
+    }),
+    sidestep: Some(1.2),
+    wields: false,
+    xp: growth::GHOUL_XP,
+    pay: purse::GHOUL_PAY,
+    luck: 1.0,
+    rig: &models::GHOUL_RIG,
+    voice: Voice {
+        hit: SoundId::HitFlesh,
+        notice: SoundId::NoticeGhoul,
+        tell: Call::new(SoundId::TellGhoul),
+        death: SoundId::DeathGhoul,
+        swing: Call::new(SoundId::SwingLight).rate(0.9),
+        brace: SoundId::BraceGhoul,
+        rush: Call::new(SoundId::Rush).rate(1.18).gain(0.75),
+        blade: None,
+        crash: Call::new(SoundId::Crash).rate(1.18).gain(0.6),
+        sidestep: Call::new(SoundId::Scrabble),
+        cry: Call::new(SoundId::NoticeGhoul).rate(1.1),
+        idle: Call::new(SoundId::IdleGhoul),
+    },
+};
+
+/// The sub-boss never puts down the club it is modelled with, which its own
+/// stats describe. It lowers its head and charges the length of a hall, and
+/// a wall that stops it leaves it reeling.
+const BRUTE: EnemyDef = EnemyDef {
+    name: "Brute",
+    rank: Rank::SubBoss,
+    share: 1.0,
+    stats: EnemyStats {
+        max_health: 600.0,
+        damage: 44.0,
+        speed: 1.25,
+        radius: 0.4,
+        reach: 0.7,
+        windup: 0.8,
+        recover: 1.2,
+        notice: 10.0,
+        half_arc: degrees(75.0),
+        poise: 90.0,
+        run: 1.9,
+    },
+    charge: Some(Charge {
+        nearest: 3.0,
+        furthest: 9.0,
+        brace: 0.9,
+        speed: 6.0,
+        distance: 10.0,
+        damage: 1.25,
+        recover: 1.3,
+        wait: 7.0,
+        crash: 1.6,
+    }),
+    sidestep: None,
+    wields: false,
+    xp: growth::SUB_BOSS_XP,
+    pay: purse::SUB_BOSS_PAY,
+    luck: 4.0,
+    rig: &models::BRUTE_RIG,
+    voice: Voice {
+        hit: SoundId::HitArmour,
+        notice: SoundId::NoticeBrute,
+        tell: Call::new(SoundId::TellHeavy),
+        death: SoundId::DeathBrute,
+        swing: Call::new(SoundId::SwingHeavy).rate(0.82),
+        brace: SoundId::BraceBrute,
+        rush: Call::new(SoundId::Rush).rate(0.85),
+        blade: None,
+        crash: Call::new(SoundId::Crash),
+        sidestep: Call::new(SoundId::Scrabble).rate(0.85).gain(1.2),
+        cry: Call::new(SoundId::NoticeBrute).rate(1.06),
+        idle: Call::new(SoundId::IdleBrute),
+    },
+};
+
+/// The boss keeps to the greatsword it is modelled with, as the sub-boss
+/// does its club. It lunges: little warning, no wall troubles it, and its
+/// blade cuts the air ahead of it.
+const LORD: EnemyDef = EnemyDef {
+    name: "Lord of the Layer",
+    rank: Rank::Boss,
+    share: 1.0,
+    stats: EnemyStats {
+        max_health: 1400.0,
+        damage: 56.0,
+        speed: 1.6,
+        radius: 0.42,
+        reach: 0.8,
+        windup: 0.7,
+        recover: 0.9,
+        notice: 12.0,
+        half_arc: degrees(80.0),
+        poise: 140.0,
+        run: 2.3,
+    },
+    charge: Some(Charge {
+        nearest: 2.4,
+        furthest: 6.5,
+        brace: 0.55,
+        speed: 9.0,
+        distance: 7.0,
+        damage: 1.15,
+        recover: 0.9,
+        wait: 5.0,
+        crash: 0.0,
+    }),
+    sidestep: None,
+    wields: false,
+    xp: growth::BOSS_XP,
+    pay: purse::BOSS_PAY,
+    luck: 5.0,
+    rig: &models::LORD_RIG,
+    voice: Voice {
+        hit: SoundId::HitArmour,
+        notice: SoundId::NoticeLord,
+        tell: Call::new(SoundId::TellHeavy).rate(0.9),
+        death: SoundId::DeathLord,
+        swing: Call::new(SoundId::SwingHeavy).rate(0.93),
+        brace: SoundId::BraceLord,
+        rush: Call::new(SoundId::Rush).gain(0.9),
+        blade: Some(Call::new(SoundId::SwingHeavy).rate(0.88)),
+        crash: Call::new(SoundId::Crash).rate(0.95).gain(0.85),
+        sidestep: Call::new(SoundId::Scrabble).rate(0.85).gain(1.2),
+        cry: Call::new(SoundId::NoticeBrute).rate(0.92),
+        idle: Call::new(SoundId::IdleBrute).rate(0.9),
+    },
+};
+
+impl EnemyKind {
+    /// Every kind, in the order they are declared.
+    pub const ALL: [EnemyKind; 4] = [
+        EnemyKind::Skeleton,
+        EnemyKind::Ghoul,
+        EnemyKind::Brute,
+        EnemyKind::Lord,
+    ];
+
+    /// The kind's row.
+    pub const fn def(self) -> &'static EnemyDef {
+        match self {
+            EnemyKind::Skeleton => &SKELETON,
+            EnemyKind::Ghoul => &GHOUL,
+            EnemyKind::Brute => &BRUTE,
+            EnemyKind::Lord => &LORD,
+        }
+    }
+
+    /// Where it comes in [`EnemyKind::ALL`].
+    pub const fn index(self) -> usize {
+        self as usize
+    }
+
+    /// Stats on the first floor, before depth and elite scaling.
+    pub fn base(self) -> EnemyStats {
+        self.def().stats
+    }
+
+    /// Sub-bosses and bosses: too heavy to knock back or stagger.
+    pub fn is_boss_tier(self) -> bool {
+        self.def().rank != Rank::Ordinary
+    }
+
+    /// A layer's boss.
+    pub fn is_boss(self) -> bool {
+        self.def().rank == Rank::Boss
+    }
+
+    /// Whether this kind picks weapons up and fights with them.
+    pub fn can_wield(self) -> bool {
+        self.def().wields
+    }
+
+    /// The rush this kind makes at a player standing off from it, if it has
+    /// one.
+    pub fn charge(self) -> Option<Charge> {
+        self.def().charge
+    }
+
+    /// Seconds between the springs aside this kind makes from the player's
+    /// shots (see [`crate::combat::SIDESTEP`]), if it is nimble enough to
+    /// make them.
+    pub fn sidestep(self) -> Option<f32> {
+        self.def().sidestep
+    }
+}
+
+/// The kind a floor puts where it wants an enemy of `rank`. Where a rank
+/// has one kind, that kind, and nothing is rolled. Where it has several,
+/// one roll picks between them by their [`EnemyDef::share`]s, counted from
+/// the last listed back to the first, which takes what is left: it is the
+/// roll the game has always made for a ghoul, so a seed peoples a floor as
+/// it always did.
+pub fn spawn(rank: Rank, rng: &mut Rng) -> EnemyKind {
+    let mut of_rank = EnemyKind::ALL
+        .into_iter()
+        .filter(|kind| kind.def().rank == rank);
+    let first = of_rank.next().expect("every rank has a kind");
+    let rest: Vec<EnemyKind> = of_rank.collect();
+    if rest.is_empty() {
+        return first;
+    }
+    let roll = rng.unit();
+    let mut below = 0.0;
+    for kind in rest.into_iter().rev() {
+        below += kind.def().share;
+        if roll < below {
+            return kind;
+        }
+    }
+    first
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const RANKS: [Rank; 3] = [Rank::Ordinary, Rank::SubBoss, Rank::Boss];
+
+    #[test]
+    fn every_kind_is_listed_once_in_the_order_it_is_declared() {
+        // Counted by a match with no catch-all, so that a kind added to the
+        // enum and not to the list fails here before it fails anywhere.
+        let count = |kind: EnemyKind| match kind {
+            EnemyKind::Skeleton | EnemyKind::Ghoul | EnemyKind::Brute | EnemyKind::Lord => 4,
+        };
+        assert_eq!(EnemyKind::ALL.len(), count(EnemyKind::ALL[0]));
+        for (i, kind) in EnemyKind::ALL.into_iter().enumerate() {
+            assert_eq!(kind.index(), i, "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn every_kind_has_a_name_of_its_own_and_numbers_that_make_sense() {
+        for kind in EnemyKind::ALL {
+            let def = kind.def();
+            assert!(!def.name.is_empty(), "{kind:?}");
+            let named = EnemyKind::ALL
+                .into_iter()
+                .filter(|k| k.def().name == def.name)
+                .count();
+            assert_eq!(named, 1, "{kind:?} shares its name");
+            assert!(
+                def.stats.max_health > 0.0 && def.stats.damage > 0.0,
+                "{kind:?}"
+            );
+            assert!(
+                def.stats.run >= def.stats.speed,
+                "{kind:?} runs slower than it walks"
+            );
+            assert!(def.xp > 0 && def.luck >= 1.0, "{kind:?}");
+            assert!(def.share > 0.0 && def.share <= 1.0, "{kind:?}");
+            assert_eq!(kind.is_boss_tier(), def.rank != Rank::Ordinary, "{kind:?}");
+            assert_eq!(kind.is_boss(), def.rank == Rank::Boss, "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn every_rank_has_a_kind_and_its_shares_add_up_to_the_whole() {
+        for rank in RANKS {
+            let total: f32 = EnemyKind::ALL
+                .into_iter()
+                .filter(|k| k.def().rank == rank)
+                .map(|k| k.def().share)
+                .sum();
+            assert!((total - 1.0).abs() < 1e-4, "{rank:?}: {total}");
+        }
+    }
+
+    #[test]
+    fn a_rank_with_one_kind_rolls_nothing_and_the_ordinary_roll_is_the_ghoul_s() {
+        for seed in 0..64 {
+            let mut rng = Rng::new(seed);
+            let untouched = rng.clone();
+            assert_eq!(spawn(Rank::SubBoss, &mut rng), EnemyKind::Brute);
+            assert_eq!(spawn(Rank::Boss, &mut rng), EnemyKind::Lord);
+            assert_eq!(rng, untouched, "a lone kind is not rolled for");
+
+            // The roll the game has always made: a ghoul 35 times in 100,
+            // from one draw.
+            let mut was = untouched.clone();
+            let expected = if was.chance(0.35) {
+                EnemyKind::Ghoul
+            } else {
+                EnemyKind::Skeleton
+            };
+            assert_eq!(spawn(Rank::Ordinary, &mut rng), expected, "seed {seed}");
+            assert_eq!(rng, was, "seed {seed}: one draw, as before");
+        }
+    }
+
+    #[test]
+    fn the_ordinary_kinds_turn_up_by_their_shares() {
+        let mut rng = Rng::new(7);
+        let n = 20_000;
+        let mut seen = [0u32; EnemyKind::ALL.len()];
+        for _ in 0..n {
+            seen[spawn(Rank::Ordinary, &mut rng).index()] += 1;
+        }
+        for kind in EnemyKind::ALL {
+            let def = kind.def();
+            let share = seen[kind.index()] as f32 / n as f32;
+            if def.rank == Rank::Ordinary {
+                assert!((share - def.share).abs() < 0.02, "{kind:?}: {share}");
+            } else {
+                assert_eq!(seen[kind.index()], 0, "{kind:?}");
+            }
+        }
+    }
+}

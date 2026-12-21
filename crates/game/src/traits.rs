@@ -16,7 +16,7 @@
 //! scale (a point of Vitality is 10 health here), and will be tuned.
 
 use crate::{
-    combat::EnemyKind,
+    combat::{EnemyKind, Rank},
     items::{Attribute, Attributes, Character, Class},
     training::{self, Boons, Effect},
 };
@@ -263,11 +263,11 @@ pub fn on_kill(ch: &mut Character, kill: Kill) -> Gain {
     let state = &mut ch.trait_state;
     match t {
         Trait::Bloodinfused => {
-            let rage = match kill.kind {
-                EnemyKind::Lord => RAGE_BOSS,
-                EnemyKind::Brute => RAGE_SUB_BOSS,
-                _ if kill.elite => RAGE_ELITE,
-                _ => RAGE_KILL,
+            let rage = match kill.kind.def().rank {
+                Rank::Boss => RAGE_BOSS,
+                Rank::SubBoss => RAGE_SUB_BOSS,
+                Rank::Ordinary if kill.elite => RAGE_ELITE,
+                Rank::Ordinary => RAGE_KILL,
             };
             state.rage = (state.rage + rage).min(RAGE_MAX);
             Gain::default()
@@ -455,7 +455,7 @@ pub fn big_game(ch: &Character) -> f32 {
 /// Whether an enemy of `kind`, slain by the character, leaves them a trophy:
 /// a layer's boss does, for a Big Game Hunter.
 pub fn leaves_trophy(ch: &Character, kind: EnemyKind) -> bool {
-    live(ch) == Some(Trait::BigGameHunter) && kind == EnemyKind::Lord
+    live(ch) == Some(Trait::BigGameHunter) && kind.is_boss()
 }
 
 /// What the HUD shows of a trait that keeps a count.

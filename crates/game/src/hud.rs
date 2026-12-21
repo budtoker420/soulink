@@ -1520,10 +1520,7 @@ pub fn enemy_name(enemy: &Enemy) -> String {
             Some(WeaponKind::Bow) => "Skeleton Archer",
             _ => "Skeleton Mage",
         },
-        EnemyKind::Skeleton => "Skeleton",
-        EnemyKind::Ghoul => "Ghoul",
-        EnemyKind::Brute => "Brute",
-        EnemyKind::Lord => "Lord of the Layer",
+        kind => kind.def().name,
     };
     if enemy.elite {
         format!("Elite {kind}")

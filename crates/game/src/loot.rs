@@ -261,11 +261,7 @@ fn lead_floor(source: Source) -> Rarity {
 fn luck(source: Source) -> f32 {
     match source {
         Source::Enemy { kind, elite } => {
-            let base = match kind {
-                EnemyKind::Skeleton | EnemyKind::Ghoul => 1.0,
-                EnemyKind::Brute => 4.0,
-                EnemyKind::Lord => 5.0,
-            };
+            let base = kind.def().luck;
             if elite { base * 1.6 } else { base }
         }
         Source::Chest { secret: false } => 1.9,

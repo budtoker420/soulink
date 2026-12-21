@@ -25,7 +25,7 @@ use engine::glam::Vec2;
 
 use super::{Cue, Heard, Listener, LoopId, SoundId, place};
 use crate::{
-    combat::{Enemy, EnemyKind, Mind},
+    combat::{Enemy, Mind},
     rng::Rng,
     torches::Torch,
 };
@@ -543,14 +543,14 @@ impl Ambience {
         self.idle_in = dice.range(IDLE_GAP.0, IDLE_GAP.1);
         let weights: Vec<f32> = near.iter().map(|&(_, d)| 1.0 / (1.0 + d)).collect();
         let (enemy, _) = near[dice.weighted(&weights).min(near.len() - 1)];
-        let cue = match enemy.kind {
-            EnemyKind::Skeleton => Cue::new(SoundId::IdleSkeleton),
-            EnemyKind::Ghoul => Cue::new(SoundId::IdleGhoul),
-            EnemyKind::Brute => Cue::new(SoundId::IdleBrute),
-            EnemyKind::Lord => Cue::new(SoundId::IdleBrute).rate(0.9),
-        }
-        .at(enemy.pos)
-        .gain(dice.range(0.6, 1.0));
+        let cue = enemy
+            .kind
+            .def()
+            .voice
+            .idle
+            .cue()
+            .at(enemy.pos)
+            .gain(dice.range(0.6, 1.0));
         spots.push(Spot {
             cue,
             heard: place(me, Some(enemy.pos), occluded(enemy.pos)),
@@ -605,7 +605,7 @@ impl Ambience {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::run::Run;
+    use crate::{combat::EnemyKind, run::Run};
 
     fn me() -> Listener {
         Listener {

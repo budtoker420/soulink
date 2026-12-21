@@ -49,12 +49,7 @@ impl Deed {
     pub fn base_xp(self) -> u64 {
         match self {
             Deed::Slew { kind, elite } => {
-                let base = match kind {
-                    EnemyKind::Skeleton => SKELETON_XP,
-                    EnemyKind::Ghoul => GHOUL_XP,
-                    EnemyKind::Brute => SUB_BOSS_XP,
-                    EnemyKind::Lord => BOSS_XP,
-                };
+                let base = kind.def().xp;
                 if elite { base * ELITE_XP } else { base }
             }
             Deed::OpenedChest => CHEST_XP,
@@ -143,12 +138,7 @@ impl XpFeed {
 mod tests {
     use super::*;
 
-    const KINDS: [EnemyKind; 4] = [
-        EnemyKind::Skeleton,
-        EnemyKind::Ghoul,
-        EnemyKind::Brute,
-        EnemyKind::Lord,
-    ];
+    const KINDS: [EnemyKind; EnemyKind::ALL.len()] = EnemyKind::ALL;
 
     fn slew(kind: EnemyKind) -> Deed {
         Deed::Slew { kind, elite: false }

@@ -16,7 +16,6 @@
 //! merchant pays is not found, and nothing makes it more.
 
 use crate::{
-    combat::EnemyKind,
     enchants::{Enchant, Worn},
     growth::Deed,
     rng::Rng,
@@ -69,12 +68,7 @@ pub const DEPTH_COIN: f32 = crate::growth::DEPTH_XP;
 pub fn pay(deed: Deed) -> Pay {
     match deed {
         Deed::Slew { elite: true, kind } if !kind.is_boss_tier() => ELITE_PAY,
-        Deed::Slew { kind, .. } => match kind {
-            EnemyKind::Skeleton => SKELETON_PAY,
-            EnemyKind::Ghoul => GHOUL_PAY,
-            EnemyKind::Brute => SUB_BOSS_PAY,
-            EnemyKind::Lord => BOSS_PAY,
-        },
+        Deed::Slew { kind, .. } => kind.def().pay,
         Deed::OpenedChest => CHEST_PAY,
         Deed::FoundSecretRoom => SECRET_ROOM_PAY,
     }
@@ -165,6 +159,7 @@ impl CoinFeed {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::combat::EnemyKind;
 
     const ORDINARY: [Deed; 2] = [
         Deed::Slew {
@@ -383,7 +378,7 @@ mod tests {
 mod in_the_world {
     use super::*;
     use crate::{
-        combat::Event,
+        combat::{EnemyKind, Event},
         enchants::Enchantment,
         items::{Attributes, Item, ItemId, ItemKind, Rarity},
         run::Run,

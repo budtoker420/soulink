@@ -58,12 +58,7 @@ const CHARGE_SHOWN: f32 = 1.6;
 
 /// The model an enemy kind wears.
 pub fn model_of(kind: EnemyKind) -> Model {
-    match kind {
-        EnemyKind::Skeleton => Model::Skeleton,
-        EnemyKind::Ghoul => Model::Ghoul,
-        EnemyKind::Brute => Model::Brute,
-        EnemyKind::Lord => Model::Lord,
-    }
+    kind.def().rig.model
 }
 
 fn smooth(t: f32) -> f32 {
@@ -1181,14 +1176,9 @@ pub fn named(who: impl Into<Figure>, name: &str) -> Option<Pose> {
 
 /// The enemy kind that wears `model`, if any does.
 pub fn kind_of(model: Model) -> Option<EnemyKind> {
-    [
-        EnemyKind::Skeleton,
-        EnemyKind::Ghoul,
-        EnemyKind::Brute,
-        EnemyKind::Lord,
-    ]
-    .into_iter()
-    .find(|&kind| model_of(kind) == model)
+    EnemyKind::ALL
+        .into_iter()
+        .find(|&kind| model_of(kind) == model)
 }
 
 // ---------------------------------------------------------------------------
@@ -1390,12 +1380,7 @@ mod tests {
 
     use super::*;
 
-    const KINDS: [EnemyKind; 4] = [
-        EnemyKind::Skeleton,
-        EnemyKind::Ghoul,
-        EnemyKind::Brute,
-        EnemyKind::Lord,
-    ];
+    const KINDS: [EnemyKind; EnemyKind::ALL.len()] = EnemyKind::ALL;
 
     fn joints_of(kind: EnemyKind) -> Joints {
         models::joints(model_of(kind)).unwrap()
