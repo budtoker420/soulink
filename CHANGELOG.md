@@ -34,6 +34,13 @@ spec (`docs/SPEC.md`) holds the current ones.
   is unchanged.
 - **`--light torch`** or **`--light lantern`** starts a run with one
   equipped, in place of the bare light `--light` used to give.
+- **A darker dungeon.** The ambient is two fifths of what it was and the
+  fog is deeper with it, a wall torch is a little weaker and shorter, and
+  about two rooms in five hang no torch at all (never the room the player
+  arrives in, nor a boss's or a sub-boss's). A hand torch lights a pool
+  about three tiles across and a lantern about a tile further, both weaker
+  than a torch on a wall. A torch held is seen burning in the lower left of
+  the view.
 
 #### An older screen
 

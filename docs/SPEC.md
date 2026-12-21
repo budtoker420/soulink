@@ -1066,6 +1066,18 @@ keeps.
   its wall torches and a faint ambient, nothing else. `--light torch` or
   `--light lantern` on the command line starts with one equipped, whatever
   was in its way put in the pack.
+  - The torch's light is warm and wavers, a pool about three tiles across
+    (strength 0.8, gone at 4.6 tiles); the lantern's is a shade paler,
+    steady, and reaches about a tile further (1.0, gone at 5.8). Both are
+    weaker than a torch on a wall (2.1, gone at 5.2). With both equipped
+    only the lantern's counts. A held torch is seen burning low on the left
+    of the view; a lantern at the belt is out of sight.
+  - **The dungeon is dark.** The ambient is very faint: without a fire near,
+    a wall across a room is only just told from the dark, and a creature is
+    a dim shape. No corridor has a wall torch, and about two rooms in five
+    have none either; the room the player arrives in and a boss's or a
+    sub-boss's room always do. The art direction (`docs/ART.md` 2.4) holds
+    the look.
 - HUD: health, stamina and mana bars with a slim experience bar under
   them and the level beside ("LV 3"), equipped weapon, floor depth.
   Experience just gained shows by the bars for a moment ("+12 XP"). A new

@@ -115,7 +115,7 @@ Working today:
   was left, floor and all. Death deletes it.
 - **Starting a run**: the game opens on the saved characters, or on the
   class screen if there are none; choosing a class begins a new run.
-- **Tooling**: around 1,050 unit tests, and command-line flags that render a
+- **Tooling**: around 1,100 unit tests, and command-line flags that render a
   screenshot, a model, the textures or the sounds without anyone at the keyboard.
 
 Not built yet: active skills, and the Ranger's Steampunk trait (after 1.0).
