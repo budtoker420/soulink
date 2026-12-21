@@ -20,6 +20,7 @@ pub mod scene;
 pub mod timestep;
 pub mod ui;
 mod ui_pass;
+mod upscale;
 
 pub use app::{AppConfig, Game, run};
 pub use audio::Audio;

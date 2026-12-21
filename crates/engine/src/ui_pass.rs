@@ -28,7 +28,10 @@ struct QuadBuffers {
 
 /// Draws a [`Ui`] into a render pass that is already open on the target.
 pub(crate) struct UiPass {
+    /// For the 3D pass, which has a depth attachment.
     pipeline: wgpu::RenderPipeline,
+    /// For a pass with none (see [`UiPass::draw`]).
+    flat_pipeline: wgpu::RenderPipeline,
     globals_buffer: wgpu::Buffer,
     globals_group: wgpu::BindGroup,
     buffers: Option<QuadBuffers>,
@@ -104,46 +107,56 @@ impl UiPass {
             bind_group_layouts: &[Some(&globals_layout), Some(material_layout)],
             immediate_size: 0,
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("ui pipeline"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_main"),
-                compilation_options: Default::default(),
-                buffers: &[Some(UiVertex::layout())],
-            },
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                cull_mode: None,
-                ..Default::default()
-            },
-            // Drawn inside the 3D pass, so it must match its depth attachment,
-            // but it neither tests nor writes depth.
-            depth_stencil: Some(wgpu::DepthStencilState {
+        let make_pipeline = |label, depth_stencil| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_main"),
+                    compilation_options: Default::default(),
+                    buffers: &[Some(UiVertex::layout())],
+                },
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    cull_mode: None,
+                    ..Default::default()
+                },
+                depth_stencil,
+                multisample: Default::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs_main"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: color_format,
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        // Drawn inside the 3D pass, so it must match its depth attachment,
+        // but it neither tests nor writes depth.
+        let pipeline = make_pipeline(
+            "ui pipeline",
+            Some(wgpu::DepthStencilState {
                 format: depth_format,
                 depth_write_enabled: Some(false),
                 depth_compare: Some(wgpu::CompareFunction::Always),
                 stencil: Default::default(),
                 bias: Default::default(),
             }),
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_main"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: color_format,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+        );
+        // The same, for when the world is drawn elsewhere and the overlay
+        // goes over it in a pass of its own that has no depth attachment.
+        let flat_pipeline = make_pipeline("flat ui pipeline", None);
 
         Self {
             pipeline,
+            flat_pipeline,
             globals_buffer,
             globals_group,
             buffers: None,
@@ -235,15 +248,25 @@ impl UiPass {
     }
 
     /// Records the quads uploaded by the last [`UiPass::prepare`] into `pass`.
-    /// `material_group` is the renderer's current texture array.
-    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, material_group: &wgpu::BindGroup) {
+    /// `material_group` is the renderer's current texture array. `depth`
+    /// says whether `pass` has the 3D pass's depth attachment or none.
+    pub fn draw(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        material_group: &wgpu::BindGroup,
+        depth: bool,
+    ) {
         let Some(buffers) = &self.buffers else { return };
         if self.pending_quads == 0 {
             return;
         }
         let quads = u64::from(self.pending_quads);
         let vertex_bytes = quads * 4 * std::mem::size_of::<UiVertex>() as u64;
-        pass.set_pipeline(&self.pipeline);
+        pass.set_pipeline(if depth {
+            &self.pipeline
+        } else {
+            &self.flat_pipeline
+        });
         pass.set_bind_group(0, &self.globals_group, &[]);
         pass.set_bind_group(1, material_group, &[]);
         pass.set_vertex_buffer(0, buffers.vertices.slice(..vertex_bytes));

@@ -41,6 +41,12 @@ const STAR_GRID: f32 = 56.0;
 const STAR_SHARE: f32 = 0.085;
 const STAR_FLOOR: f32 = 0.04;
 const STAR_FULL: f32 = 0.32;
+// The least a star may measure across its middle, as a share of the pixel
+// it falls in. A picture of 720 lines or more has no star so small, and is
+// drawn as it always was; in fewer lines (see upscale.wgsl) the smallest
+// would slip between the pixels and wink in and out as the view turned, so
+// they are kept big enough to light one.
+const STAR_GRAIN: f32 = 0.64;
 // The sky's cloud: how low it fades out and where it is whole (as the
 // stars, by the height of the view ray); how much of the sky behind a
 // cloud's thickest part it covers; how pale it is away from the moon, as a
@@ -357,7 +363,9 @@ fn fs_sky(i: SkyOut) -> @location(0) vec4<f32> {
     let cell = floor(p);
     let lit = step(1.0 - STAR_SHARE, hash3(cell));
     let at = 0.2 + 0.6 * vec3<f32>(hash3(cell + 17.0), hash3(cell + 31.0), hash3(cell + 59.0));
-    let size = 0.07 + 0.11 * hash3(cell + 7.0);
+    // How much of the grid one pixel spans here.
+    let grain = max(length(dpdx(p)), length(dpdy(p)));
+    let size = max(0.07 + 0.11 * hash3(cell + 7.0), STAR_GRAIN * grain);
     let point = 1.0 - smoothstep(0.0, size, length(fract(p) - at));
     let bright = 0.3 + 0.7 * hash3(cell + 3.0);
     let low = smoothstep(STAR_FLOOR, STAR_FULL, dir.y);

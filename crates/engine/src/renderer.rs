@@ -7,6 +7,11 @@
 //! world, world instances from the [`Scene`] (lit ones, then glowing ones),
 //! held instances (after clearing depth, so they are never hidden by the
 //! world), then the overlay ([`Ui`]) without depth testing.
+//!
+//! The world can be drawn in fewer lines of pixels than the target has
+//! ([`Renderer::set_screen_lines`]): it goes into a small target of its own,
+//! which a last pass stretches over the real one in square pixels before
+//! the overlay is drawn at the real target's size.
 
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
@@ -22,6 +27,7 @@ use crate::{
     },
     ui::Ui,
     ui_pass::UiPass,
+    upscale::{self, Upscale},
 };
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -331,6 +337,7 @@ pub struct Renderer {
     depth: Option<DepthTarget>,
     /// See [`Renderer::set_screen_lines`].
     screen_lines: Option<u32>,
+    upscale: Upscale,
     ui: UiPass,
 }
 
@@ -548,6 +555,7 @@ impl Renderer {
         let white = Image::new(1, 1, [255; 4]);
         let material_group = Self::make_material_group(gpu, &material_layout, &sampler, &[white]);
         let ui = UiPass::new(gpu, color_format, DEPTH_FORMAT, &material_layout);
+        let upscale = Upscale::new(gpu, color_format);
 
         Self {
             color_format,
@@ -570,6 +578,7 @@ impl Renderer {
             light_order: Vec::new(),
             depth: None,
             screen_lines: None,
+            upscale,
             ui,
         }
     }
@@ -927,6 +936,8 @@ impl Renderer {
             ),
             None => self.lights.clear(),
         }
+        // The shape of the picture is the target's, however few lines the
+        // world is drawn in, so the view takes in exactly as much.
         let aspect = size.0 as f32 / size.1.max(1) as f32;
         gpu.queue.write_buffer(
             &self.globals_buffer,
@@ -953,12 +964,25 @@ impl Renderer {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("frame"),
             });
+        // In fewer lines than the target has, the world goes into a small
+        // target of its own and the overlay waits for the last pass.
+        let small = upscale::world_size(self.screen_lines, size);
+        let small_view = match small {
+            Some(world_size) => Some(self.upscale.target(gpu, world_size).clone()),
+            None => {
+                self.upscale.release();
+                None
+            }
+        };
+        let world_target = small_view.as_ref().unwrap_or(target);
+        let world_size = small.unwrap_or(size);
+        let ui_over_world = ui.filter(|_| small.is_none());
         {
-            let depth_view = self.depth_view(gpu, size).clone();
+            let depth_view = self.depth_view(gpu, world_size).clone();
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("main pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: target,
+                    view: world_target,
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
@@ -991,18 +1015,18 @@ impl Renderer {
             if has_instances {
                 self.draw_instances(&mut pass, false);
             }
-            if ui.is_some() && !has_held {
-                self.ui.draw(&mut pass, &self.material_group);
+            if ui_over_world.is_some() && !has_held {
+                self.ui.draw(&mut pass, &self.material_group, true);
             }
         }
         if has_held {
             // A second pass over the same target with depth cleared: held
             // meshes depth-test only against each other, never the world.
-            let depth_view = self.depth_view(gpu, size).clone();
+            let depth_view = self.depth_view(gpu, world_size).clone();
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("held pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: target,
+                    view: world_target,
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
@@ -1021,8 +1045,32 @@ impl Renderer {
                 ..Default::default()
             });
             self.draw_instances(&mut pass, true);
+            if ui_over_world.is_some() {
+                self.ui.draw(&mut pass, &self.material_group, true);
+            }
+        }
+        if small.is_some() {
+            // The last pass, on the real target: the world stretched over
+            // all of it, then the overlay at the target's own size, as sharp
+            // as it ever is. It has no depth attachment, as nothing in it
+            // tests depth.
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("upscale pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: target,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(clear),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                ..Default::default()
+            });
+            self.upscale.draw(&mut pass);
             if ui.is_some() {
-                self.ui.draw(&mut pass, &self.material_group);
+                self.ui.draw(&mut pass, &self.material_group, false);
             }
         }
         gpu.queue.submit([encoder.finish()])
@@ -1252,6 +1300,151 @@ mod tests {
         let mut chain = opaque.mip_chain();
         keep_coverage(&mut chain);
         assert_eq!(chain, opaque.mip_chain());
+    }
+
+    /// Draws a night sky, a thing in the hand and an overlay through the
+    /// GPU, and checks what fewer lines do to the picture.
+    /// `cargo test -p engine fewer_lines -- --ignored`.
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn fewer_lines_coarsen_the_world_and_leave_the_overlay_sharp() {
+        use crate::{offscreen, ui::Color};
+        use glam::Vec2;
+
+        let gpu = match Gpu::new(Gpu::new_instance(), None) {
+            Ok(g) => g,
+            Err(e) => {
+                eprintln!("no GPU adapter, skipping: {e:#}");
+                return;
+            }
+        };
+        let mut renderer = Renderer::new(&gpu, offscreen::OFFSCREEN_FORMAT);
+        let mut quad = MeshData::default();
+        quad.push_quad(
+            [
+                Vec3::new(-0.2, -0.2, 0.0),
+                Vec3::new(0.2, -0.2, 0.0),
+                Vec3::new(0.2, 0.2, 0.0),
+                Vec3::new(-0.2, 0.2, 0.0),
+            ],
+            [Vec2::ZERO, Vec2::X, Vec2::ONE, Vec2::Y],
+            Vec3::Z,
+            Vec3::new(0.9, 0.5, 0.2),
+            0,
+        );
+        let mesh = renderer.add_mesh(&gpu, &quad);
+        let mut scene = Scene::new();
+        scene.draw_held(
+            mesh,
+            Mat4::from_translation(Vec3::new(0.35, -0.25, -1.0)),
+            Vec3::ONE,
+        );
+        let frame = FrameParams {
+            camera: Camera {
+                pitch: 0.5,
+                ..Camera::default()
+            },
+            lighting: Lighting {
+                ambient: Vec3::splat(0.6),
+                fog_color: Vec3::new(0.02, 0.03, 0.05),
+                sky: Some(Sky {
+                    zenith: Vec3::new(0.004, 0.006, 0.014),
+                    horizon: Vec3::new(0.02, 0.03, 0.05),
+                    stars: 1.0,
+                    moon_dir: Vec3::new(0.1, 0.6, -1.0),
+                    moon_color: Vec3::new(0.8, 0.78, 0.7),
+                    moon_radius: 0.06,
+                    moon_ring: 0.3,
+                    cloud: 0.4,
+                    cloud_drift: 0.0,
+                    light: Vec3::splat(0.1),
+                }),
+                ..frame().lighting
+            },
+        };
+        let mut shoot = |lines: Option<u32>, w: u32, h: u32, scene: &Scene, ui: &Ui| {
+            renderer.set_screen_lines(lines);
+            offscreen::render_to_image_scene(&gpu, &mut renderer, w, h, &frame, scene, ui)
+                .expect("the frame renders")
+        };
+        let (w, h) = (256, 128);
+        let bare = Ui::new(w, h);
+
+        // There is a sky with something in it, and the thing in the hand is
+        // drawn over it.
+        let native = shoot(None, w, h, &scene, &bare);
+        let colours: std::collections::HashSet<_> = native.pixels.iter().collect();
+        assert!(colours.len() > 200, "{} colours", colours.len());
+        assert_ne!(native, shoot(None, w, h, &Scene::new(), &bare));
+
+        // As many lines as the picture has, or more, change nothing.
+        assert_eq!(shoot(Some(h), w, h, &scene, &bare), native);
+        assert_eq!(shoot(Some(500), w, h, &scene, &bare), native);
+
+        // In half the lines, every pixel of the picture drawn at half the
+        // size is a square of four, flat and unblended.
+        let half = shoot(None, w / 2, h / 2, &scene, &Ui::new(w / 2, h / 2));
+        let coarse = shoot(Some(h / 2), w, h, &scene, &bare);
+        assert_ne!(coarse, native);
+        for y in 0..h {
+            for x in 0..w {
+                assert_eq!(coarse.get(x, y), half.get(x / 2, y / 2), "at {x}, {y}");
+            }
+        }
+
+        // The overlay is no coarser for it: one pixel of it is one pixel of
+        // the picture, and the world round it is as it was.
+        let mut ui = Ui::new(w, h);
+        let mark = Color::rgb(1.0, 0.0, 1.0);
+        ui.rect(5.0, 7.0, 1.0, 1.0, mark);
+        ui.rect(201.0, 100.0, 1.0, 1.0, mark);
+        let over = shoot(Some(h / 2), w, h, &scene, &ui);
+        for y in 0..h {
+            for x in 0..w {
+                let want = if (x, y) == (5, 7) || (x, y) == (201, 100) {
+                    [255, 0, 255, 255]
+                } else {
+                    coarse.get(x, y)
+                };
+                assert_eq!(over.get(x, y), want, "at {x}, {y}");
+            }
+        }
+
+        // Where the picture is not a whole number of times the size (here
+        // two and two thirds), the middle of every pixel of the world still
+        // shows it untouched, and what lies between is a blend of its
+        // neighbours and nothing else.
+        let (sw, sh) = (96, 48);
+        let small = shoot(None, sw, sh, &scene, &Ui::new(sw, sh));
+        let odd = shoot(Some(sh), w, h, &scene, &bare);
+        for sy in 0..sh {
+            for sx in 0..sw {
+                let x = (2 * sx + 1) * w / (2 * sw);
+                let y = (2 * sy + 1) * h / (2 * sh);
+                assert_eq!(odd.get(x, y), small.get(sx, sy), "at {x}, {y}");
+            }
+        }
+        for y in 0..h {
+            for x in 0..w {
+                // The pixels of the world on either side of the nearest seam.
+                let near = |at: u32, size: u32, small: u32| {
+                    let seam = ((2 * at + 1) * small + size) / (2 * size);
+                    (seam.saturating_sub(1), seam.min(small - 1))
+                };
+                let (x0, x1) = near(x, w, sw);
+                let (y0, y1) = near(y, h, sh);
+                let around = [(x0, y0), (x1, y0), (x0, y1), (x1, y1)].map(|(x, y)| small.get(x, y));
+                let got = odd.get(x, y);
+                for c in 0..4 {
+                    let lo = around.iter().map(|p| p[c]).min().expect("four");
+                    let hi = around.iter().map(|p| p[c]).max().expect("four");
+                    assert!(
+                        (lo.saturating_sub(1)..=hi.saturating_add(1)).contains(&got[c]),
+                        "at {x}, {y}: {got:?} is not among {around:?}"
+                    );
+                }
+            }
+        }
     }
 
     fn frame() -> FrameParams {
