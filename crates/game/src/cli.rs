@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 
 pub const USAGE: &str = "\
-usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--inventory] [--loot] [--waystone] [--enchanted] [--xp <n>] [--coins <n>] [--class <name>] [--trait <name>] [--trait-count <n>] [--town] [--shop] [--trainer] [--attack <seconds>] [--explored] [--map-screen] [--settings] [--lines <n>] [--class-select] [--saves] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--textures <file.png>] [--layer <name>]
+usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--inventory] [--loot] [--waystone] [--enchanted] [--xp <n>] [--skills] [--coins <n>] [--class <name>] [--trait <name>] [--trait-count <n>] [--town] [--shop] [--trainer] [--attack <seconds>] [--explored] [--map-screen] [--settings] [--lines <n>] [--class-select] [--saves] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--textures <file.png>] [--layer <name>]
 
   --seed <u64>          run seed (default: a new one each game; 1 with
                         --screenshot or --map, so they come out the same)
@@ -22,8 +22,8 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
   --reveal              start with every secret door already found
   --class <name>        begin a new run at once as barbarian, ranger or mage,
                         without the screens that choose one (as do --depth,
-                        --pos, --town, --xp, --coins, --loot, --waystone,
-                        --enchanted, --explored and
+                        --pos, --town, --xp, --skills, --coins, --loot,
+                        --waystone, --enchanted, --explored and
                         --reveal, as a barbarian unless told)
   --trait <name>        begin that run with a trait of the class's: bloodinfused
                         or alexithymia (barbarian), big-game-hunter (ranger),
@@ -46,6 +46,10 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
                         enchants can be seen worn and at work
   --xp <n>              start with this much experience already gained, so
                         levels, points to spend and the level-up can be seen
+  --skills              start with the class's two skills trained and on their
+                        keys (Z and X), ready, the character raised to the
+                        level they ask for if short of it, so they can be
+                        tried and their wells on the HUD seen
   --coins <n>           start with this much coin in the purse
   --town                start in the town, not on a floor of the dungeon;
                         with --depth, its portal leads to that floor
@@ -120,6 +124,8 @@ pub struct Options {
     pub waystone: bool,
     pub enchanted: bool,
     pub xp: Option<u64>,
+    /// Start with the class's skills trained.
+    pub skills: bool,
     pub coins: Option<u64>,
     pub town: bool,
     pub shop: bool,
@@ -186,6 +192,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
                         .with_context(|| format!("--xp: {v:?} is not a whole number from 0 up"))?,
                 );
             }
+            "--skills" => opts.skills = true,
             "--coins" => {
                 let v = value("--coins")?;
                 opts.coins =
@@ -314,6 +321,9 @@ mod tests {
         assert_eq!(p(&["--xp", "383"]).unwrap().xp, Some(383));
         assert_eq!(p(&[]).unwrap().xp, None);
         assert!(USAGE.contains("\n  --xp <n> ") && USAGE.contains("[--xp <n>]"));
+        assert!(p(&["--skills"]).unwrap().skills && !p(&[]).unwrap().skills);
+        assert!(USAGE.contains("\n  --skills ") && USAGE.contains("[--skills]"));
+        assert!(p(&["--skills", "2"]).is_err(), "it takes no value");
         assert_eq!(p(&["--coins", "250"]).unwrap().coins, Some(250));
         assert_eq!(p(&[]).unwrap().coins, None);
         assert!(USAGE.contains("\n  --coins <n> ") && USAGE.contains("[--coins <n>]"));

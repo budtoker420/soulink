@@ -400,6 +400,36 @@ impl World {
         equipped
     }
 
+    /// Trains every skill of the character's class, one for each key, and
+    /// puts them on their keys ready, the character raised to the level the
+    /// last of them asks for if short of it and made whole again. Nothing is
+    /// paid. For trying the skills out and picturing them (`--skills`), not
+    /// part of play.
+    pub fn give_skills(&mut self) {
+        let ch = &mut self.character;
+        let defs = crate::training::catalogue(ch.class);
+        let needed = defs
+            .iter()
+            .filter(|d| d.skill.is_some())
+            .map(|d| d.level)
+            .max()
+            .unwrap_or(1);
+        ch.level = ch.level.max(needed);
+        crate::training::refresh(ch);
+        for (perk, def) in ch.perks.iter_mut().zip(defs) {
+            if def.skill.is_some() {
+                perk.state = items::PerkState::Trained;
+            }
+        }
+        self.apply_gear();
+        let (ch, fighter) = (&mut self.character, &mut self.combat.fighter);
+        ch.health = ch.max_health();
+        ch.mana = ch.max_mana();
+        fighter.health = fighter.max_health;
+        fighter.mana = fighter.max_mana;
+        fighter.stamina = fighter.max_stamina;
+    }
+
     /// The kind of weapon in the player's main hand, if any.
     pub fn held(&self) -> Option<items::WeaponKind> {
         match self
@@ -3588,6 +3618,51 @@ mod tests {
         assert!((half.lighting.light_color * 2.0 - full.lighting.light_color).length() < 1e-5);
         assert!((half.lighting.fog_color * 2.0 - full.lighting.fog_color).length() < 1e-6);
         assert!((half.lighting.ambient * 2.0 - full.lighting.ambient).length() < 1e-6);
+    }
+
+    #[test]
+    fn given_skills_are_the_class_s_own_on_their_keys_and_ready() {
+        use crate::skills::SLOTS;
+        for class in items::Class::ALL {
+            let mut world = World::with_class(Run::new(5), class);
+            assert_eq!(world.combat.fighter.skills, [None; SLOTS], "{class:?}");
+            let coin = world.character.currency;
+            world.give_skills();
+            let fighter = &world.combat.fighter;
+            let taught: Vec<_> = crate::training::catalogue(class)
+                .iter()
+                .filter_map(|d| d.skill)
+                .collect();
+            for slot in 0..SLOTS {
+                let skill = fighter.skills[slot].expect("a skill on every key");
+                assert!(taught.contains(&skill), "{class:?}: {skill:?}");
+                assert_eq!(skill.def().slot, slot);
+                assert_eq!(fighter.cooldown_progress(slot), 1.0, "ready");
+            }
+            // Trained as the trainer would have it, at a level that allows
+            // it, for nothing, and whole.
+            assert_eq!(crate::training::skills(&world.character), fighter.skills);
+            let top = crate::training::SKILL_LEVELS.into_iter().max().unwrap();
+            assert_eq!(world.character.level, top);
+            assert_eq!(world.character.currency, coin);
+            assert_eq!(fighter.health, fighter.max_health);
+            assert_eq!(fighter.stamina, fighter.max_stamina);
+            assert_eq!(world.character.health, world.character.max_health());
+            // The perks are left as they were: only the skills are trained.
+            let perks = crate::training::catalogue(class)
+                .iter()
+                .zip(&world.character.perks);
+            for (def, perk) in perks {
+                let trained = perk.state == items::PerkState::Trained;
+                assert_eq!(trained, def.skill.is_some(), "{}", def.name);
+            }
+        }
+        // A character already past that level keeps theirs.
+        let mut world = World::with_class(Run::new(5), items::Class::Mage);
+        world.character.level = 12;
+        world.give_skills();
+        assert_eq!(world.character.level, 12);
+        assert!(world.combat.fighter.skills.iter().all(Option::is_some));
     }
 
     #[test]

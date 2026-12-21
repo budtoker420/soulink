@@ -242,6 +242,9 @@ fn run(opts: &Options) -> Result<()> {
         }
         world.apply_gear();
     }
+    if opts.skills {
+        world.give_skills();
+    }
     if let Some(xp) = opts.xp {
         world.gain_xp(xp);
     }
@@ -361,6 +364,7 @@ fn run(opts: &Options) -> Result<()> {
                 || opts.light.is_some()
                 || opts.enchanted
                 || opts.xp.is_some()
+                || opts.skills
                 || opts.coins.is_some()
                 || opts.explored
                 || opts.reveal;
