@@ -393,7 +393,7 @@ mod in_the_world {
             for (slot, key) in KEY_NAMES.iter().enumerate() {
                 let fighter = world.combat.fighter.clone();
                 let events = press(&mut world, slot, 0.2);
-                assert!(events.is_empty(), "{class:?}: {events:?}");
+                assert!(events.is_empty(), "{class:?} {key}: {events:?}");
                 assert_eq!(world.notice(), None);
                 assert_eq!(world.combat.fighter.swing, fighter.swing);
                 assert_eq!(world.combat.fighter.stamina, fighter.stamina);
