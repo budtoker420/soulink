@@ -1142,8 +1142,8 @@ keeps.
   the same dungeon again.
   While it is up the dungeon stands still (nothing ticks) and the mouse is
   free. The click that closes it never reaches the fight.
-- From the top: Resume, the four settings, Main menu, Quit.
-- Four settings, each applied at once:
+- From the top: Resume, the five settings, Main menu, Quit.
+- Five settings, each applied at once:
   - **Frame rate**: VSync (the default), 30, 60, 90, 120, 144, 165 or 240
     frames a second, or Unlimited. A number or Unlimited presents without
     vsync. The world ticks 60 times a second whatever it is set to.
@@ -1164,14 +1164,20 @@ keeps.
   - **Volume**: master volume, 0 to 100% (default 100%). The slider follows
     loudness rather than raw gain (half way is 10 dB down), and 0% is
     silence. A short sound plays as it moves.
-- Mouse: click a row, the arrows of the frame rate or the screen lines,
-  or a slider, and drag a slider. Keyboard: Up and Down (or W and S)
-  choose a row, Left and Right (A and D) change it (held, a slider keeps
-  going), Enter takes Resume, Main menu or Quit or steps the frame rate or
-  the screen lines, Escape resumes.
+  - **Discord**: On (the default) or Off: whether Discord is told what
+    the player is doing (4.10). Off takes the game off their profile at
+    once, and On puts it back.
+- Mouse: click a row, the arrows of the frame rate, the screen lines or
+  Discord, or a slider, and drag a slider. Keyboard: Up and Down (or W
+  and S) choose a row, Left and Right (A and D) change it (held, a slider
+  keeps going; Left is Off and Right is On for Discord), Enter takes
+  Resume, Main menu or Quit, steps the frame rate or the screen lines or
+  flips Discord, Escape resumes.
 - Kept between runs in `settings.cfg`, plain `key = value` lines
-  (`fps_cap`, `screen_lines`, `mouse_sensitivity`, `volume`; the screen
-  lines as `native` or the number), in the user's config folder:
+  (`fps_cap`, `screen_lines`, `mouse_sensitivity`, `volume`,
+  `discord_presence`; the screen lines as `native` or the number, Discord
+  as `on` or `off`, read too as true, yes or 1 and false, no or 0), in the
+  user's config folder:
   `%APPDATA%\Dungeon Engine` on Windows, `$XDG_CONFIG_HOME/dungeon-engine`
   or `~/.config/dungeon-engine` elsewhere, else beside the executable.
   Written as each change is made. A missing or broken file is the defaults;
@@ -1180,6 +1186,53 @@ keeps.
   nearest. The headless runs (`--screenshot`, `--map`, `--sounds`,
   `--textures`) neither read nor write it; `--lines` gives a `--screenshot`
   run its number of screen lines.
+- The file may also hold `discord_app_id`, a number: a Discord application
+  id of the player's own (4.10). It is never shown or changed on a screen,
+  and the line is written only while there is one. It must be a whole
+  number above zero that fits in 64 bits; anything else is no id at all.
+
+### 4.10 Discord
+- The game can tell the Discord running on the same machine what the
+  player is doing (Rich Presence), and Discord shows it on their profile
+  under the game's name, to whoever the player's own Discord settings let
+  see what they play.
+- It needs a Discord application id, which is what names the game there.
+  None is built in yet (`presence::APP_ID`), so until there is one only a
+  player with `discord_app_id` in their settings file is shown at all;
+  that id is used in place of the built-in one when both exist. With no
+  id nothing is opened and nothing is looked for.
+- Two lines and a clock:
+  - The first says where: "Choosing a character" or "Choosing a class" at
+    the screens before a run; "In Town"; "Trading with the merchant" or
+    "Learning from the trainer" while their screen is up; "Layer 2, floor
+    3 of 5" on a floor, with "(sub-boss floor)" or "(boss floor)" after it
+    on those; "Died on layer 2, floor 3 of 5" or "Died in Town" while the
+    death screen is up.
+  - The second says who: "Level 4 Barbarian". It is left out at the
+    screens before a run, where nobody is being played.
+  - The clock counts from when the game was opened and does not start
+    again with a floor, a run or a death.
+- Nothing else is sent, and nothing that says who the player is: no
+  character or save name, no seed, no path. Discord's answers are read and
+  thrown away.
+- Told once when the game opens and again whenever either line changes.
+  Discord takes five changes in twenty seconds, so one that comes within 4
+  seconds of the last waits, and only the latest is sent. What stands is
+  said again every 30 seconds, which is how a Discord that was closed and
+  opened again is noticed and told afresh.
+- The game talks only to Discord's own pipe on the machine
+  (`\\.\pipe\discord-ipc-0` to `-9`), never to the network, and on a thread
+  of its own, so a Discord that is slow, stuck or not there costs no
+  frame. With no Discord running it is looked for every 15 seconds. Turned
+  off, or with the game closed, the pipe is hung up, which takes the game
+  off the profile.
+- An id Discord does not know is reported once on stderr and not tried
+  again until the game is next opened. Nothing else is reported.
+- The headless runs never open it, nor do the tests.
+- `cargo run -p engine --example discord -- <application id>` shows two
+  lines on one's own profile for half a minute, to try an id out.
+- The socket other systems use is looked for too, but the game is built
+  and tried on Windows only (section 6).
 
 ## 5. The engine's job
 
@@ -1189,6 +1242,7 @@ no editor. It provides:
 - A window, input handling and a fixed-timestep game loop.
 - A 3D renderer for grid-based dungeons, enemies, items and UI.
 - Audio playback for synthesised sounds.
+- Telling Discord what the player is doing, over its pipe on the machine.
 - Save and load.
 
 ## 6. Tech
@@ -1206,7 +1260,7 @@ no editor. It provides:
 | Crate | Kind | Job |
 |---|---|---|
 | `crates/dungeon` | library | Floor generation. Pure logic, no graphics, fully testable. |
-| `crates/engine` | library | Window, input, game loop, renderer, audio. |
+| `crates/engine` | library | Window, input, game loop, renderer, audio, the link to Discord. |
 | `crates/game` | binary | The game itself, built on the two above. |
 
 Rules that keep it testable:

@@ -107,15 +107,20 @@ Working today:
   ambient beds for the dungeon's own noise.
 - **Screens**: a HUD, a pause screen that shows the run's seed, and settings
   for frame rate, screen lines (the world drawn in fewer lines of pixels,
-  as a screen of 2001 had it; off by default), mouse sensitivity and
-  volume. Every perk and trait has a small picture of its own.
+  as a screen of 2001 had it; off by default), mouse sensitivity, volume
+  and whether Discord is told. Every perk and trait has a small picture
+  of its own.
+- **Discord**: Rich Presence. With a Discord application id, the Discord
+  running on the same machine shows where the player is and who they are
+  playing ("Layer 2, floor 3 of 5", "Level 4 Barbarian") and how long the
+  game has been open. No id is built in yet: see below.
 - **Saves**: every character has a save of its own, so several runs wait
   alongside each other, listed by class. The run is written on arriving
   anywhere, every minute and when the game closes, and comes back as it
   was left, floor and all. Death deletes it.
 - **Starting a run**: the game opens on the saved characters, or on the
   class screen if there are none; choosing a class begins a new run.
-- **Tooling**: around 1,100 unit tests, and command-line flags that render a
+- **Tooling**: around 1,300 unit tests, and command-line flags that render a
   screenshot, a model, the textures or the sounds without anyone at the keyboard.
 
 Not built yet: active skills, and the Ranger's Steampunk trait (after 1.0).
@@ -148,8 +153,17 @@ Run with `--help` for the full list.
 | 1 to 6 | Use what is on the belt: potions, a waystone |
 | Esc | Pause |
 
+To be shown on Discord, make an application in Discord's developer portal
+(its name is what the profile says is being played, and its icon is the
+picture), and put its id in `settings.cfg` in `%APPDATA%\Dungeon Engine`
+as a line `discord_app_id = <the id>`. `cargo run -p engine --example
+discord -- <the id>` tries an id without the game. The Discord row on the
+pause screen turns it off and on. Nothing goes over the network from the
+game: it talks to Discord's own pipe on the machine, and sends only where
+the character is, their level and their class.
+
 The code is three crates: `crates/dungeon` generates floors, `crates/engine`
-holds the window, renderer, input and audio, and `crates/game` is the game
-itself. Enemies, weapons, enchants, rarities, potions, perks and traits are
+holds the window, renderer, input, audio and the link to Discord, and
+`crates/game` is the game itself. Enemies, weapons, enchants, rarities, potions, perks and traits are
 each one row to a kind in a table of their own; section 6 of the spec says
 where each is and what a new one takes.

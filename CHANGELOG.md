@@ -11,6 +11,33 @@ spec (`docs/SPEC.md`) holds the current ones.
 
 ### 21 December 2026
 
+#### Discord can say where you are
+
+- **Rich Presence.** The game can tell the Discord running on the same
+  machine what the player is doing, and Discord shows it on their
+  profile: where they are ("Choosing a class", "In Town", "Trading with
+  the merchant", "Layer 2, floor 3 of 5" with the sub-boss and boss floors
+  marked, "Died on layer 2, floor 3 of 5"), who they are playing ("Level 4
+  Barbarian") and how long the game has been open.
+- **It needs a Discord application id, and none is built in yet.** Until
+  there is one, a line `discord_app_id = <the id>` in `settings.cfg` shows
+  a player under an application of their own, and with no id nothing
+  happens at all. `cargo run -p engine --example discord -- <the id>`
+  tries an id out.
+- **A Discord row on the pause screen**, On by default, kept in the
+  settings file as `discord_presence`. Off takes the game off the profile
+  at once.
+- **Nothing goes over the network from the game.** It talks to Discord's
+  own pipe on the machine, on a thread of its own, with no new library:
+  a Discord that is slow, stuck or not running costs nothing, is looked
+  for every 15 seconds and is told afresh when it comes back. Changes are
+  kept to one every 4 seconds, inside what Discord allows.
+- **Only the place, the level and the class are sent**: no character or
+  save name, no seed, no path. Headless runs and tests never open it.
+- Tried against a real Discord as far as it refusing a made-up id. Setting
+  what is shown has not been seen on a real profile yet, for want of an
+  id. About forty more tests.
+
 #### One row for each kind of thing
 
 Nothing about play changes here: every number, name, roll and picture is
