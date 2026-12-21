@@ -290,7 +290,7 @@ impl EnemyKind {
                 brace: 0.45,
                 speed: 7.0,
                 distance: 4.6,
-                damage: 1.3,
+                damage: 1.25,
                 recover: 0.9,
                 wait: 4.0,
                 crash: 0.7,
@@ -301,7 +301,7 @@ impl EnemyKind {
                 brace: 0.9,
                 speed: 6.0,
                 distance: 10.0,
-                damage: 1.4,
+                damage: 1.25,
                 recover: 1.3,
                 wait: 7.0,
                 crash: 1.6,
@@ -312,7 +312,7 @@ impl EnemyKind {
                 brace: 0.55,
                 speed: 9.0,
                 distance: 7.0,
-                damage: 1.2,
+                damage: 1.15,
                 recover: 0.9,
                 wait: 5.0,
                 crash: 0.0,
@@ -384,12 +384,12 @@ impl Arms {
             volley: Some(volley),
         };
         match kind {
-            WeaponKind::Sword => melee(1.35, 0.75, 1.0, 1.0, 55.0),
-            WeaponKind::Axe => melee(1.6, 0.7, 1.25, 1.15, 55.0),
-            WeaponKind::Mace => melee(1.85, 0.65, 1.5, 1.3, 45.0),
-            WeaponKind::Greataxe => melee(2.5, 1.0, 2.0, 1.6, 70.0),
+            WeaponKind::Sword => melee(1.2, 0.75, 1.0, 1.0, 55.0),
+            WeaponKind::Axe => melee(1.35, 0.7, 1.25, 1.15, 55.0),
+            WeaponKind::Mace => melee(1.5, 0.65, 1.5, 1.3, 45.0),
+            WeaponKind::Greataxe => melee(1.8, 1.0, 2.0, 1.6, 70.0),
             WeaponKind::Bow => shooting(
-                1.1,
+                0.85,
                 2.0,
                 1.5,
                 Volley {
@@ -401,7 +401,7 @@ impl Arms {
             ),
             // A slow, heavy bolt that bursts.
             WeaponKind::Staff => shooting(
-                1.6,
+                1.2,
                 2.6,
                 2.0,
                 Volley {
@@ -413,7 +413,7 @@ impl Arms {
             ),
             // A quick, weak dart.
             WeaponKind::Wand => shooting(
-                0.8,
+                0.6,
                 1.5,
                 1.2,
                 Volley {
@@ -1043,6 +1043,10 @@ pub const FINISHER_COST: f32 = 12.0;
 /// Stamina an arrow costs, paid as the draw starts; on less it is still
 /// drawn and loosed. A dozen in a row empty a starting Ranger.
 pub const ARROW_COST: f32 = 7.0;
+/// A bow drawn on less stamina than an arrow costs takes this many times as
+/// long to draw: a winded arm. However quick the bow, the bar sets how many
+/// arrows can be loosed in a rush before the archer has to stop and breathe.
+pub const WINDED_DRAW: f32 = 2.0;
 /// A blocked blow costs this much stamina for each point of its damage...
 pub const BLOCK_COST: f32 = 1.35;
 /// ...and never less than this.
@@ -1318,6 +1322,9 @@ pub struct Fighter {
     pub flurry: u8,
     /// Flurry: seconds left before the count lapses.
     pub flurry_left: f32,
+    /// Whether the bow being drawn was drawn without the stamina for it,
+    /// and so takes [`WINDED_DRAW`] times as long.
+    pub winded: bool,
     /// Riposte: seconds left in which the next blow lands harder; 0 when
     /// there is no parry to answer.
     pub riposte: f32,
@@ -1363,6 +1370,7 @@ impl Default for Fighter {
             gear: Gear::NONE,
             flurry: 0,
             flurry_left: 0.0,
+            winded: false,
             riposte: 0.0,
             still: 0.0,
             slipped: false,
@@ -1403,8 +1411,13 @@ impl Fighter {
             (1.0, 1.0)
         };
         let haste = self.haste();
+        let draw = if self.winded && self.weapon.attack == Attack::Ranged {
+            WINDED_DRAW
+        } else {
+            1.0
+        };
         (
-            self.weapon.windup * w / haste,
+            self.weapon.windup * w * draw / haste,
             self.weapon.recover * r / haste,
         )
     }
@@ -1950,7 +1963,15 @@ impl Fighter {
         }
         match weapon.attack {
             Attack::Magic => self.mana -= weapon.mana_cost,
-            Attack::Ranged => self.spend(ARROW_COST),
+            Attack::Ranged => {
+                // Winded, the arrow is still drawn, slowly, and the bar
+                // says why.
+                self.winded = self.stamina < ARROW_COST;
+                self.spend(ARROW_COST);
+                if self.winded {
+                    events.push(Event::OutOfStamina);
+                }
+            }
             Attack::Melee => {}
         }
         self.stroke = Stroke::Light { step: 1 };
@@ -6130,27 +6151,43 @@ mod tests {
         assert_eq!(events, [Event::SwingStarted]);
         assert_eq!(c.fighter.stamina, MAX_STAMINA - ARROW_COST);
         assert_eq!(c.fighter.rested, 0.0);
+        assert!(!c.fighter.winded);
+        let windup = c.fighter.weapon.windup;
+        assert_eq!(c.fighter.swing_times().0, windup);
         idle(&mut c, &mut player, 1.0);
 
         // Short of the cost, it is drawn and loosed all the same, and takes
-        // what is left.
+        // what is left; but a winded arm draws slowly, and the bar says so.
+        let loosed = |events: &[Event]| {
+            count(events, |e| {
+                *e == Event::ShotFired {
+                    kind: ShotKind::Arrow,
+                }
+            })
+        };
         for left in [ARROW_COST - 2.0, 0.0] {
             c.fighter.stamina = left;
             let mut events = drive(&mut c, &g, &mut player, NORTH, Controls::tap(true), DT);
-            assert_eq!(events, [Event::SwingStarted], "on {left}");
-            assert_eq!(c.fighter.stamina, 0.0);
-            let windup = c.fighter.weapon.windup;
-            events.extend(idle(&mut c, &mut player, windup + 0.1));
             assert_eq!(
-                count(&events, |e| *e
-                    == Event::ShotFired {
-                        kind: ShotKind::Arrow
-                    }),
-                1,
+                events,
+                [Event::OutOfStamina, Event::SwingStarted],
                 "on {left}"
             );
+            assert_eq!(c.fighter.stamina, 0.0);
+            assert!(c.fighter.winded);
+            assert_eq!(c.fighter.swing_times().0, windup * WINDED_DRAW);
+            events.extend(idle(&mut c, &mut player, windup + 0.1));
+            assert_eq!(loosed(&events), 0, "on {left}: loosed as if rested");
+            events.extend(idle(&mut c, &mut player, windup * (WINDED_DRAW - 1.0)));
+            assert_eq!(loosed(&events), 1, "on {left}");
             idle(&mut c, &mut player, 0.5);
         }
+        // Rested again, it draws as quickly as ever.
+        c.fighter.stamina = MAX_STAMINA;
+        drive(&mut c, &g, &mut player, NORTH, Controls::tap(true), DT);
+        assert!(!c.fighter.winded);
+        assert_eq!(c.fighter.swing_times().0, windup);
+        idle(&mut c, &mut player, 1.0);
 
         // Staves and wands cost mana and no stamina.
         for kind in [WeaponKind::Staff, WeaponKind::Wand] {
@@ -6186,7 +6223,14 @@ mod tests {
             more.extend(drive(&mut c, &g, &mut player, NORTH, holding(), DT));
             assert_eq!(c.fighter.stamina, 0.0, "came back while held");
         }
-        assert!(started(&more) >= drawn - 1, "it kept shooting");
+        // It kept shooting, each arrow drawn at a winded arm's pace: over
+        // as long again, clearly fewer than with a full bar.
+        let slow = started(&more);
+        assert!(
+            slow >= drawn / 2 && slow < drawn - 2,
+            "{slow} after {drawn}"
+        );
+        assert_eq!(count(&more, |e| *e == Event::OutOfStamina), slow);
         // With nothing left, there is no dodge out of the next recovery.
         while !matches!(c.fighter.swing, Swing::Recovering { .. }) {
             drive(&mut c, &g, &mut player, NORTH, holding(), DT);

@@ -749,7 +749,7 @@ mod tests {
 /// What a layer pays and what [Town] costs, over real floors: the coin, the
 /// loot to sell, the training and the merchant's gear against each other.
 #[cfg(test)]
-mod in_the_world {
+pub(crate) mod in_the_world {
     use super::*;
     use crate::{
         combat::Combat,
@@ -1328,7 +1328,7 @@ mod in_the_world {
     /// The weapon is measured as the kinds the class fights with: the best
     /// found, as a share above a common first-floor one of its kind (its
     /// depth, rarity and roll together), made into each kind.
-    mod matched {
+    pub(crate) mod matched {
         use super::*;
         use crate::{
             combat::{Arms, EnemyKind, MANA_REGEN, Stroke, Weapon, enemy_stats, turned},
@@ -1567,6 +1567,24 @@ mod in_the_world {
                 keeper.grow(haul.xp);
             }
             stood
+        }
+
+        /// The character of `class` on `seed` who has kept up through every
+        /// floor above `depth`, dressed in the best they found, as they set
+        /// foot on it: for tests elsewhere that want such a character in
+        /// play.
+        pub(crate) fn kept_up_character(class: Class, seed: u64, depth: u32) -> Character {
+            let mut ids = ItemIds::new();
+            let mut keeper = Keeper::new(class, seed, &mut ids);
+            for above in 1..depth {
+                let mut haul = Haul::default();
+                clear_floor(seed, above, class, &mut haul, &mut ids);
+                for item in &haul.gear {
+                    keeper.take(item);
+                }
+                keeper.grow(haul.xp);
+            }
+            keeper.dressed(keeper.best[Slot::MainHand.index()].clone())
         }
 
         /// For each class, each seed's [`kept_up`], measured once for all

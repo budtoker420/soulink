@@ -3735,6 +3735,13 @@ mod tests {
             grid::TileGrid,
         };
         let mut world = World::with_class(Run::at_depth(seed, depth), class);
+        // Below the first floor they come as one who has kept up on the
+        // way down: a starting kit is no measure of anything there.
+        if depth > 1 {
+            world.character =
+                crate::shop::in_the_world::matched::kept_up_character(class, seed, depth);
+            world.apply_gear();
+        }
         let range = if brawl {
             6.5
         } else {

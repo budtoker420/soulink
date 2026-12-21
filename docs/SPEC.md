@@ -195,10 +195,13 @@ keeps.
   and takes what is left, so swinging on empty keeps the bar from coming
   back and leaves nothing for a dodge, a heavy or a block. Nor is an
   arrow: on less than 7 it is still drawn and loosed and takes what is
-  left. A drawn bow is no rest: the 0.6 s wait starts again as the arrow
-  is loosed. So a held bow empties a Ranger's 84 in a dozen arrows and
-  keeps the bar empty, and the same bar pays for the shot and for the
-  dodge or the sprint away.
+  left, but a winded arm draws slowly: that draw takes twice as long, and
+  the stamina bar flashes. A drawn bow is no rest: the 0.6 s wait starts
+  again as the arrow is loosed. So a held bow empties a Ranger's 84 in a
+  dozen arrows, keeps the bar empty and from then on looses at about two
+  thirds of its pace, however quick the bow; the same bar pays for the
+  shot and for the dodge or the sprint away, and sets how many arrows can
+  be loosed in a rush before the archer has to stop and breathe.
 - Controls: attack on the left mouse button or F, guard on the right mouse
   button or Q, dodge on Space, sprint on Shift, and R to loose a trait that
   is loosed (section 4.6). Escape pauses (section 4.9); when the inventory
@@ -407,7 +410,7 @@ keeps.
   | Gathers itself for | 0.45 s | 0.9 s | 0.55 s |
   | Speed, tiles a second | 7 | 6 | 9 |
   | Goes at most | 4.6 tiles | 10 | 7 |
-  | Damage | 1.3 x | 1.4 x | 1.2 x |
+  | Damage | 1.25 x | 1.25 x | 1.15 x |
   | Spent for | 0.9 s | 1.3 s | 0.9 s |
   | Reels if a wall stops it | 0.7 s | 1.6 s | no |
   | Waits before the next | 4 s | 7 s | 5 s |
@@ -433,13 +436,13 @@ keeps.
 
   | Weapon | Damage | Reach | Windup | Recovery | Half-arc |
   |---|---|---|---|---|---|
-  | Sword | 1.35 x | 0.75 | 1 x | 1 x | 55 |
-  | Axe | 1.6 x | 0.7 | 1.25 x | 1.15 x | 55 |
-  | Mace | 1.85 x | 0.65 | 1.5 x | 1.3 x | 45 |
-  | Greataxe | 2.5 x | 1.0 | 2 x | 1.6 x | 70 |
-  | Bow | 1.1 x | shoots | 2 x | 1.5 x | |
-  | Staff | 1.6 x | shoots | 2.6 x | 2 x | |
-  | Wand | 0.8 x | shoots | 1.5 x | 1.2 x | |
+  | Sword | 1.2 x | 0.75 | 1 x | 1 x | 55 |
+  | Axe | 1.35 x | 0.7 | 1.25 x | 1.15 x | 55 |
+  | Mace | 1.5 x | 0.65 | 1.5 x | 1.3 x | 45 |
+  | Greataxe | 1.8 x | 1.0 | 2 x | 1.6 x | 70 |
+  | Bow | 0.85 x | shoots | 2 x | 1.5 x | |
+  | Staff | 1.2 x | shoots | 2.6 x | 2 x | |
+  | Wand | 0.6 x | shoots | 1.5 x | 1.2 x | |
 
   The heavier the weapon, the harder the blow and the longer the warning.
 - **Archers and mages.** A skeleton with a bow, a staff or a wand does not
