@@ -12,10 +12,13 @@
 //!
 //! - **Damage.** Each kind of weapon deals a set amount of damage per second
 //!   of its own attack time, so a slow greataxe hits about twice as hard as
-//!   a quick sword and the two are level over a fight. A common sword, axe,
-//!   mace, bow, staff or wand fells an ordinary skeleton of its own depth in
-//!   three to five blows (a greataxe in two or three); damage grows with
-//!   depth exactly as enemy health does, and each rarity tier adds about 15%.
+//!   a quick sword and the two are level over a fight; the bow deals about a
+//!   quarter less, for fighting from range. A common sword, axe, mace, bow,
+//!   staff or wand fells an ordinary first-floor skeleton in four to eight
+//!   blows before the attributes (a greataxe in three or four). Damage grows
+//!   10% a floor and each rarity tier adds about 15%: slower than enemy
+//!   health grows, so a player keeps level only with rarer finds, attribute
+//!   points and perks together. Armour on gear grows as enemy damage does.
 //! - **How much.** An ordinary enemy drops something one time in five on
 //!   the first floor, an elite most times, a chest always one item, a secret
 //!   chest one and sometimes two or three, a sub-boss two or three and a
@@ -282,8 +285,9 @@ impl Odds {
 
 // ---- scaling ----------------------------------------------------------------
 
-/// Enemy health and damage grow by this much per floor (as in `combat`), and
-/// weapon damage, armour and potions keep pace.
+/// Weapon damage grows by this much per floor. With rarer finds, attribute
+/// points and perks on top, a player who keeps up hits harder by about as
+/// much as enemy health grows ([`combat::HEALTH_DEPTH`]).
 const DEPTH_SCALING: f32 = 0.10;
 /// Bonuses grow by this much per floor.
 const BONUS_SCALING: f32 = 0.12;
@@ -292,20 +296,32 @@ const LUCK_PER_DEPTH: f32 = 0.05;
 /// ...up to this many times its first-floor value.
 const LUCK_DEPTH_CAP: f32 = 3.0;
 
-/// How much tougher things are at `depth` than on the first floor.
+/// How much harder weapons hit at `depth` than on the first floor.
 fn depth_scale(depth: u32) -> f32 {
     1.0 + DEPTH_SCALING * depth.max(1).saturating_sub(1) as f32
 }
 
+/// How much more armour gear carries at `depth` than on the first floor: as
+/// much more as enemies hit there ([`combat::DAMAGE_DEPTH`]), so a kit that
+/// keeps pace turns the same share of their blows.
+fn armour_scale(depth: u32) -> f32 {
+    1.0 + combat::DAMAGE_DEPTH * depth.max(1).saturating_sub(1) as f32
+}
+
+/// Health potions grow by this much per floor: as what an enemy's blow
+/// takes after the armour of a kit that keeps pace, so a potion mends
+/// about as many blows at any depth.
+const HEALTH_POTION_DEPTH: f32 = 0.3;
+
 /// Damage per second of attack time of a common weapon on the first floor,
 /// at the middle of its range. Two-handers get a little extra for giving up
-/// the off-hand; the bow a little less for fighting from range; magic a
-/// little more for costing mana.
+/// the off-hand; the bow about a quarter less than a sword, for fighting
+/// from range; magic a little more for costing mana.
 fn damage_per_second(kind: WeaponKind) -> f32 {
     match kind {
         WeaponKind::Sword | WeaponKind::Axe | WeaponKind::Mace => 18.0,
         WeaponKind::Greataxe => 19.0,
-        WeaponKind::Bow => 16.0,
+        WeaponKind::Bow => 13.0,
         WeaponKind::Staff => 17.0,
         WeaponKind::Wand => 19.0,
     }
@@ -367,10 +383,11 @@ const HEALTH_POTION: f32 = 45.0;
 /// starting Mage's.
 const MANA_POTION: f32 = 35.0;
 
-/// A potion's strength at `depth`: `base`, growing as enemies do, rounded
-/// to a multiple of five.
-fn potion_amount(base: f32, depth: u32) -> u32 {
-    ((base * depth_scale(depth) / 5.0).round() * 5.0) as u32
+/// A potion's strength at `depth`: `base`, grown by `per_floor` for every
+/// floor down, rounded to a multiple of five.
+fn potion_amount(base: f32, per_floor: f32, depth: u32) -> u32 {
+    let grown = 1.0 + per_floor * depth.max(1).saturating_sub(1) as f32;
+    ((base * grown / 5.0).round() * 5.0) as u32
 }
 
 /// The word naming a potion's size at `depth`: "Minor " on the first
@@ -674,7 +691,7 @@ impl<'a> Smith<'a> {
     /// A plain common armour piece with no bonuses and no roll, named for
     /// the class where it shows (a Mage starts in a robe).
     fn starter_armour(&mut self, slot: Slot) -> Item {
-        let armour = (base_armour(slot) * depth_scale(self.depth)).round() as u32;
+        let armour = (base_armour(slot) * armour_scale(self.depth)).round() as u32;
         let names: &[&str] = match (slot, self.class) {
             (Slot::Chest, Class::Barbarian) => &["Hauberk"],
             (Slot::Chest, Class::Ranger) => &["Jerkin"],
@@ -691,7 +708,7 @@ impl<'a> Smith<'a> {
 
     /// `base` armour grown by depth and rarity, rolled a little either side.
     fn armour_value(&mut self, base: f32, rarity: Rarity) -> u32 {
-        let value = base * depth_scale(self.depth) * rarity_armour(rarity);
+        let value = base * armour_scale(self.depth) * rarity_armour(rarity);
         (value * self.rng.range(0.9, 1.1)).round().max(1.0) as u32
     }
 
@@ -703,14 +720,14 @@ impl<'a> Smith<'a> {
 
     /// A health potion sized for the depth.
     pub(crate) fn health_potion(&mut self) -> Item {
-        let amount = potion_amount(HEALTH_POTION, self.depth);
+        let amount = potion_amount(HEALTH_POTION, HEALTH_POTION_DEPTH, self.depth);
         let name = format!("{}Health Potion", potion_size(self.depth));
         self.consumable(name, Consumable::HealthPotion(amount))
     }
 
     /// A mana potion sized for the depth.
     pub(crate) fn mana_potion(&mut self) -> Item {
-        let amount = potion_amount(MANA_POTION, self.depth);
+        let amount = potion_amount(MANA_POTION, DEPTH_SCALING, self.depth);
         let name = format!("{}Mana Potion", potion_size(self.depth));
         self.consumable(name, Consumable::ManaPotion(amount))
     }
@@ -1534,10 +1551,16 @@ mod tests {
 
     #[test]
     fn kinds_are_level_in_damage_over_time() {
+        let dps = |kind| weapon_mid(kind, Rarity::Common, 1) / attack_time(kind);
         for kind in WEAPONS {
-            let dps = weapon_mid(kind, Rarity::Common, 1) / attack_time(kind);
-            assert!((15.5..=19.5).contains(&dps), "{kind:?} {dps}");
+            if kind != WeaponKind::Bow {
+                assert!((16.5..=19.5).contains(&dps(kind)), "{kind:?} {}", dps(kind));
+            }
         }
+        // The bow, loosed from safety, deals about three quarters of what a
+        // sword does.
+        let bow = dps(WeaponKind::Bow) / dps(WeaponKind::Sword);
+        assert!((0.7..=0.75).contains(&bow), "{bow}");
         // Slower kinds hit harder.
         let mut melee = [
             WeaponKind::Sword,
@@ -1554,35 +1577,47 @@ mod tests {
     }
 
     #[test]
-    fn a_common_weapon_keeps_pace_with_its_depth() {
+    fn a_common_weapon_alone_falls_behind_its_depth() {
         // A common one-hander, bow or magic weapon, rolled anywhere in its
-        // range, fells an ordinary skeleton of its own depth in three to
-        // five blows, the greataxe in two or three.
+        // range, before the attributes, fells an ordinary first-floor
+        // skeleton in four to eight blows, the greataxe in three or four.
         let mut rng = Rng::new(12);
         let mut ids = ItemIds::new();
-        for depth in 1..=40 {
+        let mean_blows = |depth: u32, kind, rng: &mut Rng, ids: &mut ItemIds| {
             let skeleton = enemy_stats(EnemyKind::Skeleton, false, depth).max_health;
-            let mut smith = Smith::new(&mut rng, &mut ids, Class::Barbarian, depth);
-            for kind in WEAPONS {
-                for _ in 0..20 {
-                    let n = blows(mid_damage(&smith.weapon(kind, Rarity::Common)), skeleton);
-                    let band = if kind == WeaponKind::Greataxe {
-                        2..=3
-                    } else {
-                        3..=5
-                    };
-                    assert!(band.contains(&n), "{kind:?} depth {depth}: {n} blows");
+            let mut smith = Smith::new(rng, ids, Class::Barbarian, depth);
+            let all: Vec<u32> = (0..20)
+                .map(|_| blows(mid_damage(&smith.weapon(kind, Rarity::Common)), skeleton))
+                .collect();
+            let band = if kind == WeaponKind::Greataxe {
+                3..=4
+            } else {
+                4..=8
+            };
+            if depth == 1 {
+                for n in &all {
+                    assert!(band.contains(n), "{kind:?}: {n} blows");
                 }
             }
+            all.iter().sum::<u32>() as f32 / all.len() as f32
+        };
+        // Deeper down the same common weapon takes far more: enemy health
+        // grows faster than a weapon's damage does with its depth alone. A
+        // player keeps level with rarer finds, attribute points and perks
+        // together (spec 4.4).
+        for kind in WEAPONS {
+            let first = mean_blows(1, kind, &mut rng, &mut ids);
+            let tenth = mean_blows(10, kind, &mut rng, &mut ids);
+            assert!(tenth > 2.5 * first, "{kind:?}: {first} then {tenth}");
         }
     }
 
     #[test]
-    fn damage_follows_enemy_health_with_depth() {
+    fn armour_follows_enemy_damage_with_depth() {
         for depth in [1, 2, 7, 30] {
-            let want = enemy_stats(EnemyKind::Skeleton, false, depth).max_health
-                / EnemyKind::Skeleton.base().max_health;
-            assert!((depth_scale(depth) - want).abs() < 1e-5, "depth {depth}");
+            let want = enemy_stats(EnemyKind::Skeleton, false, depth).damage
+                / EnemyKind::Skeleton.base().damage;
+            assert!((armour_scale(depth) - want).abs() < 1e-5, "depth {depth}");
         }
     }
 
@@ -1881,8 +1916,8 @@ mod tests {
                 .collect();
             powers.iter().sum::<u32>() as f32 / powers.len() as f32
         };
-        // Runed grows as enemy health does; a share such as Leeching does
-        // not need to.
+        // Runed grows as a weapon's damage does; a share such as Leeching
+        // does not need to.
         let (shallow, deep) = (mean(1, Enchant::Runed), mean(11, Enchant::Runed));
         assert!((deep / shallow - 2.0).abs() < 0.25, "{shallow} {deep}");
         let (shallow, deep) = (mean(1, Enchant::Leeching), mean(11, Enchant::Leeching));
@@ -2005,7 +2040,7 @@ mod tests {
 
     #[test]
     fn a_first_floor_potion_restores_a_quarter_to_a_third() {
-        let amount = potion_amount(HEALTH_POTION, 1) as f32;
+        let amount = potion_amount(HEALTH_POTION, HEALTH_POTION_DEPTH, 1) as f32;
         for class in [Class::Barbarian, Class::Ranger] {
             let health = Character::new("Test", class).max_health() as f32;
             let share = amount / health;
@@ -2288,7 +2323,7 @@ mod tests {
     }
 
     #[test]
-    fn a_starter_weapon_fells_a_skeleton_in_three_or_four_blows() {
+    fn a_starter_weapon_fells_a_skeleton_in_five_to_eight_blows() {
         let skeleton = enemy_stats(EnemyKind::Skeleton, false, 1).max_health;
         let ghoul = enemy_stats(EnemyKind::Ghoul, false, 1).max_health;
         for class in Class::ALL {
@@ -2297,7 +2332,7 @@ mod tests {
                 let main = c.inventory.equipped(Slot::MainHand).unwrap();
                 let hit = mid_damage(main);
                 let n = blows(hit, skeleton);
-                assert!((3..=4).contains(&n), "{class:?}: {hit} a hit, {n} blows");
+                assert!((5..=8).contains(&n), "{class:?}: {hit} a hit, {n} blows");
                 assert!(blows(hit, ghoul) <= n);
             }
         }

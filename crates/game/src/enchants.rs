@@ -43,8 +43,8 @@ pub const LEECH_SHOT_SHARE: f32 = 0.5;
 /// The share of a blocked blow that a bare-handed guard lets through with
 /// Ironhand worn (0.6 without).
 pub const IRONHAND_BLOCK: f32 = 0.3;
-/// Powers given in points grow by this much per floor, as enemy health
-/// does.
+/// Powers given in points grow by this much per floor, as a weapon's damage
+/// does with its depth.
 const DEPTH_SCALING: f32 = 0.10;
 
 /// What an enchant does. A save names one by its [`Enchant::key`], so the

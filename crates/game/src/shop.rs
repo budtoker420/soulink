@@ -1230,10 +1230,10 @@ mod in_the_world {
             // 8 to 12 points.
             for (class, worn) in worn_at(1) {
                 let at = format!("{class:?} in {worn} armour");
-                // Measured: 11% to 16% of a bare-handed skeleton's blow...
+                // Measured: 12% to 17% of a bare-handed skeleton's blow...
                 let share = turned(worn as f32, Foe::Skeleton.blow(1));
                 assert!((0.08..=0.2).contains(&share), "{at}: {share}");
-                // ...and 14% to 20% of a ghoul's claw.
+                // ...and 16% to 22% of a ghoul's claw.
                 let share = turned(worn as f32, Foe::Ghoul.blow(1));
                 assert!((0.1..=0.25).contains(&share), "{at}: {share}");
             }
@@ -1243,9 +1243,9 @@ mod in_the_world {
         fn a_kit_kept_up_through_the_first_layer_turns_a_good_share_but_far_from_all() {
             let start = mean_turned(Foe::Skeleton, 1);
             // What meets the layer's boss on its fifth floor, against a
-            // bare-handed skeleton of that floor. Measured: 31% to 42% for
-            // every class and seed, 36% on average, against the starting
-            // kit's 12%.
+            // bare-handed skeleton of that floor. Measured: 27% to 39% for
+            // every class and seed, 33% on average, against the starting
+            // kit's 13%.
             let blow = Foe::Skeleton.blow(FLOORS_PER_LAYER);
             for (class, worn) in worn_at(FLOORS_PER_LAYER) {
                 let share = turned(worn as f32, blow);
@@ -1263,12 +1263,12 @@ mod in_the_world {
             for depth in 1..=FLOORS {
                 for (class, worn) in worn_at(depth) {
                     let at = format!("{class:?} on floor {depth} in {worn} armour");
-                    // Measured: never more than 19% of the boss's blow...
+                    // Measured: never more than 24% of the boss's blow...
                     let share = turned(worn as f32, Foe::Boss.blow(depth));
-                    assert!(share < 0.25, "{at}: {share}");
-                    // ...nor more than 23% of the sub-boss's.
-                    let share = turned(worn as f32, Foe::SubBoss.blow(depth));
                     assert!(share < 0.3, "{at}: {share}");
+                    // ...nor more than 29% of the sub-boss's.
+                    let share = turned(worn as f32, Foe::SubBoss.blow(depth));
+                    assert!(share < 0.35, "{at}: {share}");
                 }
             }
         }
@@ -1277,7 +1277,7 @@ mod in_the_world {
         fn a_kit_that_keeps_pace_turns_about_the_same_share_on_every_floor() {
             // Once the first floors have filled the slots, the third to the
             // fifth floor of each layer side by side, against a bare-handed
-            // skeleton of each floor. Measured: 35% on the first layer's,
+            // skeleton of each floor. Measured: 32% on the first layer's,
             // 39% on the second's, as better finds keep coming.
             let layer = |first: u32| {
                 let floors = first..first + 3;
@@ -1289,8 +1289,8 @@ mod in_the_world {
             };
             let (first, second) = (layer(3), layer(FLOORS_PER_LAYER + 3));
             assert!((second - first).abs() < 0.08, "{first} then {second}");
-            // No floor past the second strays far either. Measured: 33% to
-            // 41% on average, by floor.
+            // No floor past the second strays far either. Measured: 31% to
+            // 40% on average, by floor.
             for depth in 3..=FLOORS {
                 let share = mean_turned(Foe::Skeleton, depth);
                 assert!((0.28..=0.47).contains(&share), "floor {depth}: {share}");
@@ -1304,11 +1304,11 @@ mod in_the_world {
             // cloak ((27 + 6 + 2) x 1.4), each against a ghoul, a
             // bare-handed skeleton, the sub-boss and the boss.
             let blows = [Foe::Ghoul, Foe::Skeleton, Foe::SubBoss, Foe::Boss].map(|foe| foe.blow(1));
-            assert_eq!(blows, [6.0, 8.0, 22.0, 28.0]);
+            assert_eq!(blows, [16.0, 21.0, 44.0, 56.0]);
             for (armour, percent) in [
-                (8.0, [14, 11, 4, 3]),
-                (27.0, [36, 30, 13, 11]),
-                (49.0, [51, 43, 22, 18]),
+                (8.0, [16, 12, 6, 5]),
+                (27.0, [38, 32, 19, 15]),
+                (49.0, [53, 46, 29, 24]),
             ] {
                 let shares = blows.map(|blow| (turned(armour, blow) * 100.0).round() as u32);
                 assert_eq!(shares, percent, "{armour} armour");
@@ -1333,7 +1333,7 @@ mod in_the_world {
         use crate::{
             combat::{Arms, EnemyKind, MANA_REGEN, Stroke, Weapon, enemy_stats, turned},
             derived,
-            items::{Attribute, Inventory, OffHandKind, PerkState},
+            items::{AttackKind, Attribute, Inventory, OffHandKind, PerkState},
             loot::weapon_mid,
         };
         use std::sync::OnceLock;
@@ -1736,10 +1736,10 @@ mod in_the_world {
                      (mean, least-most over {SEEDS} seeds)"
                 );
                 for &kind in kinds(class) {
-                    let melee = kind.attack() == crate::items::AttackKind::Melee;
-                    let magic = kind.attack() == crate::items::AttackKind::Magic;
+                    let melee = kind.attack() == AttackKind::Melee;
+                    let magic = kind.attack() == AttackKind::Magic;
                     let mut head = format!(
-                        "  {:<8} {:>5} {:>5} {:>14} {:>6} {:>6}",
+                        "  {:<8} {:>5} {:>5} {:>14} {:>14} {:>6}",
                         format!("{kind:?}"),
                         "lvl",
                         "light",
@@ -1761,9 +1761,9 @@ mod in_the_world {
                         let light = spread(at().map(|s| s.weapon(kind).damage)).0;
                         let hits = |foe| spread(at().map(|s| blows(s, kind, foe, depth)));
                         let mut line = format!(
-                            "  {depth:>8} {level:>5.1} {light:>5.1} {:>14} {:>6.2} {:>6.2}",
+                            "  {depth:>8} {level:>5.1} {light:>5.1} {:>14} {:>14} {:>6.2}",
                             ranged(hits(Foe::Skeleton), 2),
-                            hits(Foe::Ghoul).0,
+                            ranged(hits(Foe::Ghoul), 2),
                             hits(Foe::EliteSkeleton).0,
                         );
                         if melee {
@@ -1809,6 +1809,172 @@ mod in_the_world {
                     println!("{line}");
                 }
             }
+        }
+
+        // The bands below hold what the table above shows against the
+        // design (spec 4.4), wide enough for a small change to the loot and
+        // tight enough to catch the enemies falling behind again or running
+        // away. Each states the figure measured when it was set.
+
+        /// The mean of `f` over every run of `class` on the floor at
+        /// `depth`.
+        fn mean(class: Class, depth: u32, f: impl Fn(&Standing) -> f32) -> f32 {
+            spread(standing_at(class, depth).map(f)).0
+        }
+
+        /// Every kind of weapon measured, with its class.
+        fn every_kind() -> impl Iterator<Item = (Class, WeaponKind)> {
+            Class::ALL
+                .into_iter()
+                .flat_map(|c| kinds(c).iter().map(move |&k| (c, k)))
+        }
+
+        #[test]
+        fn an_ordinary_skeleton_takes_five_or_six_sword_blows_and_three_of_a_greataxe() {
+            for depth in 1..=FLOORS {
+                let at = |kind, foe| mean(Class::Barbarian, depth, |s| blows(s, kind, foe, depth));
+                // Measured: 5.7 to 6.5 blows of a sword, by floor...
+                let sword = at(WeaponKind::Sword, Foe::Skeleton);
+                assert!((5.0..=7.0).contains(&sword), "floor {depth}: {sword}");
+                // ...and 2.7 to 3.2 of a greataxe.
+                let greataxe = at(WeaponKind::Greataxe, Foe::Skeleton);
+                assert!((2.5..=3.5).contains(&greataxe), "floor {depth}: {greataxe}");
+                // A ghoul takes about two thirds as many: 4.0 to 4.6.
+                let ghoul = at(WeaponKind::Sword, Foe::Ghoul) / sword;
+                assert!((0.6..=0.75).contains(&ghoul), "floor {depth}: {ghoul}");
+            }
+        }
+
+        #[test]
+        fn a_full_heavy_of_a_greataxe_leaves_a_whole_skeleton_a_sliver() {
+            for depth in 1..=FLOORS {
+                let left = |s: &Standing| heavy_leaves(s, WeaponKind::Greataxe, depth);
+                // Measured: never less than 3% on any run...
+                for s in standing_at(Class::Barbarian, depth) {
+                    assert!(left(s) > 0.0, "floor {depth}: {}", left(s));
+                }
+                // ...and 18% to 29% on average, by floor.
+                let mean = mean(Class::Barbarian, depth, left);
+                assert!((0.1..=0.35).contains(&mean), "floor {depth}: {mean}");
+            }
+        }
+
+        #[test]
+        fn no_light_blow_finisher_or_shot_fells_an_ordinary_enemy_at_once() {
+            for depth in 1..=FLOORS {
+                let least = Foe::Ghoul.health(depth).min(Foe::Skeleton.health(depth));
+                for (class, kind) in every_kind() {
+                    for s in standing_at(class, depth) {
+                        let light = s.weapon(kind).damage;
+                        let at = format!("{kind:?} on floor {depth}");
+                        assert!(light < least, "{at}: {light}");
+                        if kind.attack() == AttackKind::Melee {
+                            let finisher = light * Stroke::Finisher.damage();
+                            assert!(finisher < least, "{at}: {finisher}");
+                        }
+                    }
+                }
+            }
+        }
+
+        #[test]
+        fn what_it_takes_to_kill_holds_level_with_depth() {
+            // Measured: 0.94 to 1.2 times as many blows as on the first
+            // floor, for every kind, floor by floor.
+            for (class, kind) in every_kind() {
+                let on = |depth| mean(class, depth, |s| blows(s, kind, Foe::Skeleton, depth));
+                let first = on(1);
+                for depth in 2..=FLOORS {
+                    let ratio = on(depth) / first;
+                    assert!(
+                        (0.75..=1.25).contains(&ratio),
+                        "{kind:?} on floor {depth}: {ratio}"
+                    );
+                }
+            }
+        }
+
+        #[test]
+        fn a_sub_boss_takes_half_a_minute_and_a_boss_a_minute() {
+            // Each on the floors it stands on (spec 4.1a), felled by a
+            // Barbarian's sword. Measured: 26 to 32 seconds for the
+            // sub-boss, 52 and 61 for the boss.
+            for depth in 1..=FLOORS {
+                let (foe, band) = match dungeon::floor_kind(depth) {
+                    dungeon::FloorKind::SubBoss => (Foe::SubBoss, 24.0..=36.0),
+                    dungeon::FloorKind::Boss => (Foe::Boss, 48.0..=72.0),
+                    _ => continue,
+                };
+                let secs = mean(Class::Barbarian, depth, |s| {
+                    seconds(s, WeaponKind::Sword, foe, depth)
+                });
+                assert!(band.contains(&secs), "{foe:?} on floor {depth}: {secs}");
+            }
+        }
+
+        #[test]
+        fn an_ordinary_blow_costs_each_class_its_share_of_health() {
+            // A bare-handed skeleton's blow on the first floor, after the
+            // starting kit's armour. Measured: 9.6% of a Barbarian's
+            // health, 12% of a Ranger's and 18% of a Mage's.
+            let bands = [
+                (Class::Barbarian, 0.07..=0.1),
+                (Class::Ranger, 0.1..=0.13),
+                (Class::Mage, 0.15..=0.2),
+            ];
+            for (class, band) in bands {
+                let share = |depth| mean(class, depth, |s| Blow::Skeleton.share(s, depth));
+                let first = share(1);
+                assert!(band.contains(&first), "{class:?}: {first}");
+                // Deeper down it stays about level for one who keeps up, as
+                // their health and armour grow with the blows. Measured:
+                // 0.71 to 1.18 times the first floor's.
+                for depth in 2..=FLOORS {
+                    let ratio = share(depth) / first;
+                    assert!(
+                        (0.65..=1.3).contains(&ratio),
+                        "{class:?} on floor {depth}: {ratio}"
+                    );
+                }
+            }
+        }
+
+        #[test]
+        fn a_boss_fells_in_three_or_four_clean_hits_and_a_mage_in_two_or_three() {
+            let share = |class, blow: Blow, depth| mean(class, depth, |s| blow.share(s, depth));
+            let hits = |class| (1.0 / share(class, Blow::Boss, 1)).ceil() as u32;
+            // On the first floor. Measured: the sub-boss's blow takes 27% of
+            // a Ranger's health and the boss's 35%...
+            let sub_boss = share(Class::Ranger, Blow::SubBoss, 1);
+            assert!((0.25..=0.34).contains(&sub_boss), "{sub_boss}");
+            let boss = share(Class::Ranger, Blow::Boss, 1);
+            assert!((0.33..=0.4).contains(&boss), "{boss}");
+            // ...so the boss fells a Barbarian or a Ranger in three or four
+            // clean hits, and a Mage in two or three.
+            for class in [Class::Barbarian, Class::Ranger] {
+                assert!((3..=4).contains(&hits(class)), "{class:?}");
+            }
+            assert!((2..=3).contains(&hits(Class::Mage)));
+            // Deeper down the boss's blow never takes much more than half of
+            // a Barbarian's or a Ranger's health, on average. Measured: at
+            // most 50%, the Ranger's on the tenth floor.
+            for class in [Class::Barbarian, Class::Ranger] {
+                for depth in 1..=FLOORS {
+                    let boss = share(class, Blow::Boss, depth);
+                    assert!(boss < 0.55, "{class:?} on floor {depth}: {boss}");
+                }
+            }
+        }
+
+        #[test]
+        fn a_mage_s_pool_still_fells_a_roomful() {
+            // On the first floor, by direct hits alone. Measured: 5.0
+            // skeletons a pool with a staff and 6.7 with a wand, about four
+            // fifths of the 6.1 and 8.3 of weaker enemies and dearer casts.
+            let pool = |kind| mean(Class::Mage, 1, |s| skeletons_a_pool(s, kind, 1));
+            let (staff, wand) = (pool(WeaponKind::Staff), pool(WeaponKind::Wand));
+            assert!((4.8..=6.5).contains(&staff), "{staff}");
+            assert!((6.5..=8.5).contains(&wand), "{wand}");
         }
     }
 }

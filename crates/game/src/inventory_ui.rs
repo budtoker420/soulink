@@ -4254,9 +4254,12 @@ mod tests {
         let l = Layout::new(DESIGN_W, DESIGN_H);
         let r = l.info[ARMOUR_TILE];
         assert_eq!(info_tiles(&test_character())[ARMOUR_TILE].1, "Armour");
-        // A skeleton on the first floor strikes for 8; 64 points turn half.
-        assert_eq!(ordinary_blow(1), 8.0);
-        let note = armour_tile_note(&l, r, "64", 64, 1).expect("room for it");
+        // The blow is a bare-handed skeleton's on the floor faced, and
+        // as many points as it weighs turn half of it.
+        let blow = ordinary_blow(1);
+        assert_eq!(blow, EnemyKind::Skeleton.base().damage);
+        let half = (combat::ARMOUR_WEIGHT * blow).round() as u32;
+        let note = armour_tile_note(&l, r, &half.to_string(), half, 1).expect("room for it");
         assert_eq!(note.text, "turns 50%");
         // The share is the fight's own, for every kit and floor.
         for depth in [1, 2, 5, 6, 13, 40] {
@@ -4352,14 +4355,14 @@ mod tests {
         s.update(&mut ch, &ScreenInput::default(), 0.016);
         assert_eq!(s.focus(), Focus::Armour, "no points needed");
 
-        // A chest of 6 on the first floor: the shares of a ghoul's blow (6),
-        // a skeleton's (8) and a brute's (22), and the cap.
+        // A chest of 6 on the first floor: the shares of a ghoul's blow (16),
+        // a skeleton's (21) and a brute's (44), and the cap.
         assert_eq!(ch.inventory.armour(), 6);
         let (title, color, detail, tag) = armour_status(6, 1);
         assert_eq!((title.as_str(), color), ("Armour", GOLD));
         assert_eq!(
             detail,
-            "Turns 11% of a ghoul's blow, 9% of a skeleton's and 3% of a brute's"
+            "Turns 12% of a ghoul's blow, 10% of a skeleton's and 5% of a brute's"
         );
         assert_eq!(tag, vec![("75% at most".to_string(), DIM_TEXT)]);
         // Each share is the fight's own; on a boss floor the heaviest blow
@@ -4412,7 +4415,7 @@ mod tests {
     #[test]
     fn gear_in_the_pack_says_what_its_armour_would_turn() {
         // The Tester wears a chest of 6; a skeleton's blow on the first
-        // floor is 8, so 6 points turn 9% of it.
+        // floor is 21, so 6 points turn 10% of it.
         let mut ch = test_character();
         let tag = |ch: &Character, place| cell_status(ch, place, 1).3;
         let armour_run = |ch: &Character, place| {
@@ -4423,11 +4426,11 @@ mod tests {
         // The helm (3) and the shield (4) add theirs.
         assert_eq!(
             armour_run(&ch, Place::Backpack(2)),
-            Some(("Turns 9% to 12%".to_string(), GOOD))
+            Some(("Turns 10% to 14%".to_string(), GOOD))
         );
         assert_eq!(
             armour_run(&ch, Place::Backpack(1)),
-            Some(("Turns 9% to 14%".to_string(), GOOD))
+            Some(("Turns 10% to 15%".to_string(), GOOD))
         );
         // Beside the attribute changes, which still come first.
         let helm = tag(&ch, Place::Backpack(2));
@@ -4450,7 +4453,7 @@ mod tests {
         let axe = ch.inventory.add(item(30, "Axe", greataxe, [0; 6])).unwrap();
         assert_eq!(
             armour_run(&ch, axe),
-            Some(("Turns 14% to 9%".to_string(), BAD))
+            Some(("Turns 15% to 10%".to_string(), BAD))
         );
         // A chest as stout as the one worn leaves the share as it is, and
         // says so; the worn one's bonus it would give up is still told.
@@ -4463,7 +4466,7 @@ mod tests {
             tag(&ch, other),
             vec![
                 ("-2 VIT".to_string(), BAD),
-                ("Still turns 14%".to_string(), DIM_TEXT)
+                ("Still turns 15%".to_string(), DIM_TEXT)
             ]
         );
 

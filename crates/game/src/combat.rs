@@ -79,8 +79,16 @@ const SPLASH_SHARE: f32 = 0.6;
 pub const SHOT_IMPACT: f32 = 0.5;
 /// Mana regained per second. A stand-in until Wisdom governs it.
 pub const MANA_REGEN: f32 = 3.0;
-/// Each floor down makes enemies this much tougher and harder-hitting.
-const DEPTH_SCALING: f32 = 0.10;
+/// Each floor down makes enemies tougher: their health grows by this share
+/// of the first floor's for every floor further down. A player who keeps up
+/// with the floors hits harder by about as much, from deeper and rarer
+/// weapons, attribute points and perks together.
+pub const HEALTH_DEPTH: f32 = 0.6;
+/// ...and harder-hitting: their damage grows by this share a floor, as the
+/// health of a player who keeps up does. The armour on gear grows alike,
+/// so a kit that keeps pace turns the same share of a blow all the way
+/// down.
+pub const DAMAGE_DEPTH: f32 = 0.55;
 /// Names the stream [`Combat::populate`] rolls enemies' weapons from, apart
 /// from the one that picks the enemies, so arming them left who stands
 /// where as it was.
@@ -200,8 +208,8 @@ impl EnemyKind {
         let degrees = |d: f32| d * std::f32::consts::PI / 180.0;
         match self {
             EnemyKind::Skeleton => EnemyStats {
-                max_health: 30.0,
-                damage: 8.0,
+                max_health: 53.0,
+                damage: 21.0,
                 speed: 1.5,
                 radius: 0.26,
                 reach: 0.45,
@@ -213,8 +221,8 @@ impl EnemyKind {
                 run: 2.3,
             },
             EnemyKind::Ghoul => EnemyStats {
-                max_health: 22.0,
-                damage: 6.0,
+                max_health: 37.0,
+                damage: 16.0,
                 speed: 2.5,
                 radius: 0.26,
                 reach: 0.4,
@@ -226,8 +234,8 @@ impl EnemyKind {
                 run: 2.5,
             },
             EnemyKind::Brute => EnemyStats {
-                max_health: 260.0,
-                damage: 22.0,
+                max_health: 600.0,
+                damage: 44.0,
                 speed: 1.25,
                 radius: 0.4,
                 reach: 0.7,
@@ -239,8 +247,8 @@ impl EnemyKind {
                 run: 1.9,
             },
             EnemyKind::Lord => EnemyStats {
-                max_health: 600.0,
-                damage: 28.0,
+                max_health: 1400.0,
+                damage: 56.0,
                 speed: 1.6,
                 radius: 0.42,
                 reach: 0.8,
@@ -460,9 +468,9 @@ pub fn enemy_weapon(kind: EnemyKind, elite: bool, depth: u32, rng: &mut Rng) -> 
 /// hit harder and keep their feet better. Poise does not grow with depth.
 pub fn enemy_stats(kind: EnemyKind, elite: bool, depth: u32) -> EnemyStats {
     let mut s = kind.base();
-    let deeper = 1.0 + DEPTH_SCALING * depth.saturating_sub(1) as f32;
-    s.max_health *= deeper;
-    s.damage *= deeper;
+    let deeper = depth.saturating_sub(1) as f32;
+    s.max_health *= 1.0 + HEALTH_DEPTH * deeper;
+    s.damage *= 1.0 + DAMAGE_DEPTH * deeper;
     if elite {
         s.max_health *= 2.2;
         s.damage *= 1.4;
@@ -937,7 +945,7 @@ impl Weapon {
                 shot_speed: 9.0,
                 shot_range: 9.0,
                 splash: 1.1,
-                mana_cost: 9.0,
+                mana_cost: 6.2,
                 ..base
             },
             // A quick, cheap dart.
@@ -950,7 +958,7 @@ impl Weapon {
                 shot_speed: 12.0,
                 shot_range: 8.0,
                 splash: 0.0,
-                mana_cost: 4.0,
+                mana_cost: 2.8,
                 ..base
             },
         }
@@ -1099,7 +1107,7 @@ pub fn block_share(bare_handed: bool, shield: bool) -> f32 {
 
 /// How many points of armour it takes to turn half of a blow of one point:
 /// the weight of a blow against the armour it meets (see [`turned`]).
-pub const ARMOUR_WEIGHT: f32 = 8.0;
+pub const ARMOUR_WEIGHT: f32 = 2.7;
 /// The most of any blow that armour turns, however much is worn.
 pub const ARMOUR_CAP: f32 = 0.75;
 
@@ -1108,11 +1116,12 @@ pub const ARMOUR_CAP: f32 = 0.75;
 /// more than [`ARMOUR_CAP`].
 ///
 /// Armour is measured against the blow it meets: it turns more of a light
-/// blow than of a heavy one. A kit kept up through a layer turns over a
-/// third of a ghoul's claws and about a seventh of a lord's greatsword,
-/// which is still best dodged or parried. Both sides of the measure grow alike with
-/// depth (enemy damage and the armour gear carries), so a kit that keeps
-/// pace with the floor keeps turning the same share.
+/// blow than of a heavy one. A kit kept up through a layer turns about two
+/// fifths of a ghoul's claws and about a sixth of a lord's greatsword,
+/// which is still best dodged or parried. Both sides of the measure grow
+/// alike with depth (enemy damage, [`DAMAGE_DEPTH`], and the armour gear
+/// carries), so a kit that keeps pace with the floor keeps turning the same
+/// share.
 ///
 /// Nothing is turned without armour, nor of a blow that does no damage.
 pub fn turned(armour: f32, blow: f32) -> f32 {
@@ -1181,8 +1190,8 @@ impl Stroke {
     pub fn damage(self) -> f32 {
         match self {
             Stroke::Light { .. } => 1.0,
-            Stroke::Finisher => 1.6,
-            Stroke::Heavy { charge } => 1.8 + 0.7 * charge.clamp(0.0, 1.0),
+            Stroke::Finisher => 1.5,
+            Stroke::Heavy { charge } => 1.7 + 0.5 * charge.clamp(0.0, 1.0),
         }
     }
 
@@ -3768,15 +3777,18 @@ mod tests {
         ]);
         let mut c = with_enemy(EnemyKind::Skeleton, Vec2::new(1.5, 1.5));
         c.enemies[0].mind = Mind::Chasing;
+        // Enough health to take every blow it lands in the time.
+        let full = 10.0 * PLAYER_MAX_HEALTH;
+        (c.fighter.max_health, c.fighter.health) = (full, full);
         let mut player = Vec2::new(9.0, 1.5);
         let start = player;
         let events = run(&mut c, &g, &mut player, NORTH, false, 14.0);
         let hits = count(&events, |e| matches!(e, Event::PlayerHit { .. }));
         assert!(hits >= 1, "never reached the player: {:?}", c.enemies[0]);
-        assert!(c.fighter.health < PLAYER_MAX_HEALTH);
+        assert!(c.fighter.health < full);
         assert_eq!(
             c.fighter.health,
-            PLAYER_MAX_HEALTH - hits as f32 * EnemyKind::Skeleton.base().damage
+            full - hits as f32 * EnemyKind::Skeleton.base().damage
         );
         // It stops at arm's length rather than walking into the player.
         let e = &c.enemies[0];
@@ -5075,8 +5087,12 @@ mod tests {
         let g = long_hall();
         let mut c = armed(WeaponKind::Wand, 5.0);
         let wand = c.fighter.weapon;
-        c.fighter.max_mana = 10.0;
-        c.fighter.mana = 10.0;
+        // A pool of two casts and a half, and mana coming back at three
+        // quarters of a cast a second.
+        let pool = 2.5 * wand.mana_cost;
+        c.fighter.max_mana = pool;
+        c.fighter.mana = pool;
+        c.fighter.mana_regen = 0.75 * wand.mana_cost / MANA_REGEN;
         let mut player = Vec2::new(2.5, 10.0);
 
         // Hold the button: it casts while the mana lasts, then fizzles.
@@ -5087,7 +5103,7 @@ mod tests {
             }
         });
         let fizzled = count(&events, |e| *e == Event::OutOfMana);
-        // 10 mana and a trickle of regeneration pay for two or three casts at 4.
+        // The pool and the trickle pay for two or three casts.
         assert!((2..=3).contains(&fired), "{fired} casts");
         assert!(fizzled >= 1);
         assert!(c.fighter.mana < wand.mana_cost);
@@ -5095,7 +5111,7 @@ mod tests {
 
         // Resting brings it back, never past full.
         run(&mut c, &g, &mut player, NORTH, false, 10.0);
-        assert_eq!(c.fighter.mana, 10.0);
+        assert_eq!(c.fighter.mana, pool);
 
         // Weapons that are not magic spend none.
         let mut bow = armed(WeaponKind::Bow, 5.0);
@@ -5151,7 +5167,7 @@ mod tests {
     #[test]
     fn shots_kill_wake_and_are_cleared_with_the_floor() {
         let g = long_hall();
-        let mut c = armed(WeaponKind::Bow, 50.0);
+        let mut c = armed(WeaponKind::Bow, EnemyKind::Skeleton.base().max_health);
         c.enemies.push(Enemy::new(
             EnemyKind::Skeleton,
             false,
@@ -5565,13 +5581,13 @@ mod tests {
             }
         );
         let fin = SWORD.blow(Stroke::Finisher, dir);
-        assert!(close(fin.damage, SWORD.damage * 1.6, 1e-4));
+        assert!(close(fin.damage, SWORD.damage * 1.5, 1e-4));
         assert!(close(fin.knockback, SWORD.knockback * 2.0, 1e-4));
         assert!(close(fin.impact, SWORD.impact * 1.8, 1e-4));
         let least = SWORD.blow(Stroke::Heavy { charge: 0.0 }, dir);
         let most = SWORD.blow(Stroke::Heavy { charge: 1.0 }, dir);
-        assert!(close(least.damage, SWORD.damage * 1.8, 1e-4));
-        assert!(close(most.damage, SWORD.damage * 2.5, 1e-4));
+        assert!(close(least.damage, SWORD.damage * 1.7, 1e-4));
+        assert!(close(most.damage, SWORD.damage * 2.2, 1e-4));
         assert!(close(most.knockback, SWORD.knockback * 2.5, 1e-4));
         assert!(close(most.impact, SWORD.impact * 3.0, 1e-4));
         // The finisher is wider and slower; a heavy is slower to recover.
@@ -5605,9 +5621,9 @@ mod tests {
         let (light, _) = swing_at(aside, false);
         assert_eq!(light, 0.0, "a light reached that far round");
         let (fin, events) = swing_at(aside, true);
-        assert!(close(fin, SWORD.damage * 1.6, 1e-3), "{fin}");
+        assert!(close(fin, SWORD.damage * 1.5, 1e-3), "{fin}");
         assert!(events.contains(&Event::SwingHit {
-            damage: SWORD.damage * 1.6,
+            damage: SWORD.damage * 1.5,
             stroke: Stroke::Finisher
         }));
         // Straight ahead, a light deals the weapon's damage.
@@ -5659,7 +5675,7 @@ mod tests {
         assert!(matches!(c.fighter.stroke, Stroke::Heavy { .. }));
         assert!(c.fighter.stamina <= MAX_STAMINA - HEAVY_COST + 1.0);
         let dealt = 1000.0 - c.enemies[0].health;
-        let expected = SWORD.damage * (1.8 + 0.7 * loosed[0]);
+        let expected = SWORD.damage * (1.7 + 0.5 * loosed[0]);
         assert!(close(dealt, expected, 1e-3), "{dealt} vs {expected}");
 
         // Held right through, it looses itself at full charge, once.
@@ -8085,9 +8101,11 @@ mod tests {
         }
         // A whole plain kit against a skeleton's bare hand: about three
         // parts in ten.
-        nearly(turned(27.0, 8.0), 27.0 / 91.0);
+        let bare = EnemyKind::Skeleton.base().damage;
+        nearly(turned(27.0, bare), 27.0 / (27.0 + ARMOUR_WEIGHT * bare));
+        assert!((0.25..0.4).contains(&turned(27.0, bare)));
         // As many points as the blow weighs turn half of it.
-        nearly(turned(ARMOUR_WEIGHT * 8.0, 8.0), 0.5);
+        nearly(turned(ARMOUR_WEIGHT * bare, bare), 0.5);
         // More armour turns more, a heavier blow loses less, and no amount
         // turns it all.
         let blows = [
@@ -8111,8 +8129,8 @@ mod tests {
         // A kit that keeps pace with the floor turns the same share: both
         // grow alike with depth.
         for depth in [1, 5, 20] {
-            let deeper = enemy_stats(EnemyKind::Skeleton, false, depth).damage / 8.0;
-            nearly(turned(27.0 * deeper, 8.0 * deeper), turned(27.0, 8.0));
+            let deeper = enemy_stats(EnemyKind::Skeleton, false, depth).damage / bare;
+            nearly(turned(27.0 * deeper, bare * deeper), turned(27.0, bare));
         }
     }
 
@@ -8123,52 +8141,55 @@ mod tests {
             stance,
             ..Fighter::default()
         };
-        let through = 8.0 * (1.0 - 27.0 / 91.0);
+        // A skeleton's bare hand.
+        let blow = EnemyKind::Skeleton.base().damage;
+        let through = blow * (1.0 - turned(27.0, blow));
 
         // A blow that lands: less of it, and the event says how much.
         let mut f = armoured(Stance::Open);
         let mut events = Vec::new();
-        assert_eq!(f.receive(8.0, NORTH, NORTH, &mut events), Outcome::Hit);
+        assert_eq!(f.receive(blow, NORTH, NORTH, &mut events), Outcome::Hit);
         nearly(PLAYER_MAX_HEALTH - f.health, through);
-        nearly(f.armoured(8.0), through);
+        nearly(f.armoured(blow), through);
         assert!(
             matches!(events[..], [Event::PlayerHit { damage }] if (damage - through).abs() < 1e-4)
         );
-        // The heavier blow loses the smaller share.
+        // The boss's heavier blow loses the smaller share.
         let mut f = armoured(Stance::Open);
-        f.receive(28.0, NORTH, NORTH, &mut events);
-        let lost = 1.0 - (PLAYER_MAX_HEALTH - f.health) / 28.0;
-        assert!(lost > 0.0 && lost < 27.0 / 91.0 / 2.0, "{lost}");
+        let heavy = EnemyKind::Lord.base().damage;
+        f.receive(heavy, NORTH, NORTH, &mut events);
+        let lost = 1.0 - (PLAYER_MAX_HEALTH - f.health) / heavy;
+        assert!(lost > 0.0 && lost < turned(27.0, blow) / 2.0, "{lost}");
 
         // A blow on the guard: the guard's share of what the armour let by,
         // for the whole blow's cost in stamina.
         let mut f = armoured(Stance::Guarding { t: 1.0 });
         let mut bare = guarding(1.0);
         events.clear();
-        assert_eq!(f.receive(8.0, NORTH, NORTH, &mut events), Outcome::Blocked);
-        bare.receive(8.0, NORTH, NORTH, &mut Vec::new());
+        assert_eq!(f.receive(blow, NORTH, NORTH, &mut events), Outcome::Blocked);
+        bare.receive(blow, NORTH, NORTH, &mut Vec::new());
         nearly(PLAYER_MAX_HEALTH - f.health, through * WEAPON_BLOCK);
         assert!(
             matches!(events[..], [Event::Blocked { damage }] if (damage - through * WEAPON_BLOCK).abs() < 1e-4)
         );
         assert_eq!(f.stamina, bare.stamina);
-        nearly(PLAYER_MAX_HEALTH - bare.health, 8.0 * WEAPON_BLOCK);
+        nearly(PLAYER_MAX_HEALTH - bare.health, blow * WEAPON_BLOCK);
 
         // A broken guard lets the blow land, on the armour still.
         let mut f = armoured(Stance::Guarding { t: 1.0 });
         f.stamina = 0.0;
-        assert_eq!(f.receive(8.0, NORTH, NORTH, &mut events), Outcome::Hit);
+        assert_eq!(f.receive(blow, NORTH, NORTH, &mut events), Outcome::Hit);
         nearly(PLAYER_MAX_HEALTH - f.health, through);
 
         // A parry and a dodge need none of it.
         let mut f = armoured(Stance::Guarding { t: 0.0 });
-        assert_eq!(f.receive(8.0, NORTH, NORTH, &mut events), Outcome::Parried);
+        assert_eq!(f.receive(blow, NORTH, NORTH, &mut events), Outcome::Parried);
         assert_eq!(f.health, PLAYER_MAX_HEALTH);
 
         // Without armour a blow is what it was.
         let mut f = Fighter::default();
-        f.receive(8.0, NORTH, NORTH, &mut events);
-        assert_eq!(f.health, PLAYER_MAX_HEALTH - 8.0);
+        f.receive(blow, NORTH, NORTH, &mut events);
+        assert_eq!(f.health, PLAYER_MAX_HEALTH - blow);
     }
 
     #[test]
