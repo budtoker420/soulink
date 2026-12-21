@@ -20,12 +20,39 @@ use crate::{
     skills::{Cost, Refusal, SLOTS, Skill},
 };
 
+// What each active skill does as it lands (spec 4.6; see
+// [`Combat::land_skill`]). What it costs and how long it takes is its row's
+// ([`Skill::def`]).
+
+/// Whirl: the weapon's damage, knockback and impact are multiplied by these
+/// for everything the swing reaches, all the way round.
+pub const WHIRL_DAMAGE: f32 = 1.4;
+pub const WHIRL_KNOCKBACK: f32 = 2.0;
+pub const WHIRL_IMPACT: f32 = 2.5;
 /// War Cry: how far the bellow carries, in tiles from the player.
 pub const WAR_CRY_RADIUS: f32 = 4.0;
+/// War Cry: seconds an ordinary enemy or an elite reels.
+pub const WAR_CRY_STAGGER: f32 = 1.5;
+/// War Cry: what a sub-boss or a boss loses of its poise.
+pub const WAR_CRY_POISE: f32 = 60.0;
+/// Volley: how many arrows.
+pub const VOLLEY_ARROWS: usize = 3;
 /// Volley: the angle between one arrow of the fan and the next, in radians.
 pub const VOLLEY_SPREAD: f32 = 9.0 * std::f32::consts::PI / 180.0;
+/// Piercing Shot: an arrow's damage, impact and knockback are multiplied by
+/// these.
+pub const PIERCE_DAMAGE: f32 = 2.0;
+pub const PIERCE_IMPACT: f32 = 3.0;
+pub const PIERCE_KNOCKBACK: f32 = 1.5;
 /// Nova: how far the blast reaches, in tiles from the player.
 pub const NOVA_RADIUS: f32 = 2.5;
+/// Nova: the blast deals what this many seconds of casting with the staff
+/// or wand in hand would, to each enemy it catches.
+pub const NOVA_CASTING: f32 = 2.0;
+/// Nova: how far it hurls an ordinary enemy whose footing it breaks, in
+/// tiles, and how hard it lands against that footing.
+pub const NOVA_KNOCKBACK: f32 = 1.2;
+pub const NOVA_IMPACT: f32 = 45.0;
 /// Blink: how far the step carries, in tiles, if no wall stops it.
 pub const BLINK_DISTANCE: f32 = 4.0;
 
@@ -363,6 +390,9 @@ pub struct Enemy {
     /// It has just noticed the player, or been struck unawares, and has yet
     /// to rouse those near it (see [`ALARM`]).
     pub alarm: bool,
+    /// The last piercing shot to pass through it (see [`Shot::pierce`]),
+    /// which does not strike it again; 0 for none.
+    pub pierced: u32,
 }
 
 impl Enemy {
@@ -389,6 +419,7 @@ impl Enemy {
             sidestep_wait: 0.0,
             spent: false,
             alarm: false,
+            pierced: 0,
         }
     }
 
@@ -542,6 +573,31 @@ impl Enemy {
             }
         } else {
             self.stagger(PARRY_STAGGER, events);
+        }
+    }
+
+    /// A War Cry reached it. An ordinary enemy or an elite reels for
+    /// [`WAR_CRY_STAGGER`], whatever it was doing; a sub-boss or boss loses
+    /// [`WAR_CRY_POISE`] and staggers only if that breaks it. One already
+    /// reeling is left as it is. One that had not noticed the player has
+    /// now, and those near it will hear of it.
+    fn cowed(&mut self, events: &mut Vec<Event>) {
+        if !self.is_alive() || self.is_staggered() {
+            return;
+        }
+        let unawares = self.mind == Mind::Idle;
+        self.alarm |= unawares;
+        self.since_hit = 0.0;
+        if self.kind.is_boss_tier() {
+            if unawares {
+                self.rouse();
+            }
+            self.poise -= WAR_CRY_POISE;
+            if self.poise <= 0.0 {
+                self.stagger(self.stagger_time(), events);
+            }
+        } else {
+            self.stagger(WAR_CRY_STAGGER, events);
         }
     }
 }
@@ -741,6 +797,11 @@ pub struct Shot {
     pub splash: f32,
     /// Tiles it can still fly.
     pub left: f32,
+    /// 0 for a shot that is spent on the first thing it strikes. Otherwise
+    /// it flies on through every enemy in its way, striking each once, and
+    /// this is its own number, which each enemy it strikes keeps
+    /// ([`Enemy::pierced`]). Walls, chests and props still stop it.
+    pub pierce: u32,
 }
 
 // ----- the player's kit: stamina, the chain, the heavy, the dodge, the guard ---
@@ -1079,6 +1140,9 @@ pub struct Fighter {
     /// A skill key pressed while the weapon was busy: its slot, and how
     /// many seconds ago.
     pub skill_queued: Option<(usize, f32)>,
+    /// How many piercing shots have been loosed this run: the last one's
+    /// number (see [`Shot::pierce`]).
+    pub pierces: u32,
 }
 
 impl Default for Fighter {
@@ -1125,6 +1189,7 @@ impl Default for Fighter {
             cooldown_scale: 1.0,
             acting: None,
             skill_queued: None,
+            pierces: 0,
         }
     }
 }
@@ -2578,7 +2643,7 @@ impl Combat {
             .tick_stance(grid, player_pos, player_forward, controls, dt, events);
         self.fighter.tick_gear(controls.move_dir != Vec2::ZERO, dt);
         self.push_player_out(grid, player_pos);
-        self.tick_swing(grid, *player_pos, player_forward, controls, dt, events);
+        self.tick_swing(grid, player_pos, player_forward, controls, dt, events);
         self.tick_shots(grid, *player_pos, player_forward, dt, events);
 
         let origin = tile_of(*player_pos);
@@ -2683,7 +2748,7 @@ impl Combat {
     fn tick_swing(
         &mut self,
         grid: &impl TileGrid,
-        player_pos: Vec2,
+        player_pos: &mut Vec2,
         forward: Vec2,
         controls: Controls,
         dt: f32,
@@ -2700,12 +2765,14 @@ impl Combat {
                         (Some(skill), _) => {
                             self.land_skill(grid, skill, player_pos, forward, controls, events)
                         }
-                        (None, Attack::Melee) => self.land_swing(grid, player_pos, forward, events),
+                        (None, Attack::Melee) => {
+                            self.land_swing(grid, *player_pos, forward, events)
+                        }
                         (None, Attack::Ranged) => {
-                            self.fire(grid, ShotKind::Arrow, player_pos, forward, events)
+                            self.fire(grid, ShotKind::Arrow, *player_pos, forward, events)
                         }
                         (None, Attack::Magic) => {
-                            self.fire(grid, ShotKind::Bolt, player_pos, forward, events)
+                            self.fire(grid, ShotKind::Bolt, *player_pos, forward, events)
                         }
                     }
                     self.fighter.swing = Swing::Recovering { t: 0.0 };
@@ -2759,11 +2826,33 @@ impl Combat {
     ) {
         let weapon = self.fighter.weapon;
         let stroke = self.fighter.stroke;
+        let half_arc = weapon.half_arc + stroke.extra_arc();
+        let blow = weapon.blow(stroke, Vec2::ZERO);
+        self.sweep(grid, player_pos, forward, half_arc, blow, stroke, events);
+    }
+
+    /// A swing of the weapon through `half_arc` radians either side of
+    /// `forward` (a half turn or more is all the way round): every enemy
+    /// within the weapon's reach and that arc, and in plain sight, takes
+    /// `blow`, driven straight away from the player. `stroke` says what
+    /// kind of swing it counts as, to the worn enchants and to whatever
+    /// hears of it. Props are struck as [`Combat::land_swing`] says.
+    #[allow(clippy::too_many_arguments)]
+    fn sweep(
+        &mut self,
+        grid: &impl TileGrid,
+        player_pos: Vec2,
+        forward: Vec2,
+        half_arc: f32,
+        blow: Blow,
+        stroke: Stroke,
+        events: &mut Vec<Event>,
+    ) {
+        let weapon = self.fighter.weapon;
         let forward = forward.try_normalize().unwrap_or(Vec2::NEG_Y);
-        let cos_arc = (weapon.half_arc + stroke.extra_arc())
-            .min(std::f32::consts::PI)
-            .cos();
-        let damage = weapon.blow(stroke, forward).damage;
+        let all_round = half_arc >= std::f32::consts::PI - 1e-4;
+        let cos_arc = if all_round { -1.0 } else { half_arc.cos() };
+        let damage = blow.damage;
         let mut hit_any = false;
         let mut hit_enemy = false;
         for e in self.enemies.iter_mut().filter(|e| e.is_alive()) {
@@ -2778,7 +2867,7 @@ impl Combat {
             let toward = offset.try_normalize().unwrap_or(forward);
             let facing = forward.dot(toward);
             let point_blank = dist <= e.stats.radius + player::RADIUS + 0.1;
-            if !(facing >= cos_arc || (point_blank && facing >= 0.0)) {
+            if !(all_round || facing >= cos_arc || (point_blank && facing >= 0.0)) {
                 continue;
             }
             if !line_of_sight(grid, player_pos, e.pos) {
@@ -2790,7 +2879,10 @@ impl Combat {
                 &mut self.fighter,
                 grid,
                 e,
-                weapon.blow(stroke, toward),
+                Blow {
+                    dir: toward,
+                    ..blow
+                },
                 Hit::Swing(stroke),
                 events,
             );
@@ -2825,7 +2917,7 @@ impl Combat {
             let toward = offset.try_normalize().unwrap_or(forward);
             let facing = forward.dot(toward);
             let point_blank = dist <= prop.radius() + player::RADIUS + 0.1;
-            if !(facing >= cos_arc || (point_blank && facing >= 0.0)) {
+            if !(all_round || facing >= cos_arc || (point_blank && facing >= 0.0)) {
                 continue;
             }
             if !line_of_sight(grid, player_pos, prop.pos) {
@@ -2846,23 +2938,158 @@ impl Combat {
         });
     }
 
-    /// The moment a skill takes effect, at the end of its windup.
+    /// The moment a skill takes effect, at the end of its windup: it says
+    /// so, and then does what it does. If what it needs is no longer in
+    /// hand (the weapon was changed while it wound up) it comes to nothing.
     ///
-    /// The seam: what each skill does to the floor goes here. For now it
-    /// only says that it landed.
+    /// - **Whirl**: a swing all the way round. Everything in the weapon's
+    ///   reach, on any side and in plain sight, takes the weapon's blow
+    ///   scaled by [`WHIRL_DAMAGE`], [`WHIRL_KNOCKBACK`] and
+    ///   [`WHIRL_IMPACT`]. To the worn enchants it is a heavy swing.
+    /// - **War Cry**: every enemy within [`WAR_CRY_RADIUS`] and in plain
+    ///   sight is thrown off its footing (see [`Enemy::cowed`]). It deals no
+    ///   damage.
+    /// - **Volley**: [`VOLLEY_ARROWS`] arrows at once, each a whole arrow,
+    ///   [`VOLLEY_SPREAD`] apart, the middle one straight ahead.
+    /// - **Piercing Shot**: one arrow, its damage, impact and knockback
+    ///   scaled by [`PIERCE_DAMAGE`], [`PIERCE_IMPACT`] and
+    ///   [`PIERCE_KNOCKBACK`], that flies on through every enemy in its
+    ///   line (see [`Shot::pierce`]).
+    /// - **Nova**: every enemy within [`NOVA_RADIUS`] and in plain sight
+    ///   takes what [`NOVA_CASTING`] seconds of casting with the weapon in
+    ///   hand would deal, and is driven straight away from the player. To
+    ///   the worn enchants it is a blast, as the edge of a bolt's is.
+    /// - **Blink**: the player is put down up to [`BLINK_DISTANCE`] away,
+    ///   the way the movement keys point (the way they look if none is
+    ///   held), past enemies, chests and props but never past a wall, and
+    ///   never inside anything solid.
     fn land_skill(
         &mut self,
-        _grid: &impl TileGrid,
+        grid: &impl TileGrid,
         skill: Skill,
-        player_pos: Vec2,
-        _forward: Vec2,
-        _controls: Controls,
+        player_pos: &mut Vec2,
+        forward: Vec2,
+        controls: Controls,
         events: &mut Vec<Event>,
     ) {
-        events.push(Event::SkillLanded {
-            skill,
-            pos: player_pos,
-        });
+        let weapon = self.fighter.weapon;
+        if !skill.def().needs.met_by(&weapon) {
+            return;
+        }
+        let from = *player_pos;
+        let forward = forward.try_normalize().unwrap_or(Vec2::NEG_Y);
+        events.push(Event::SkillLanded { skill, pos: from });
+        match skill {
+            Skill::Whirl => {
+                let blow = Blow {
+                    damage: weapon.damage * WHIRL_DAMAGE,
+                    dir: Vec2::ZERO,
+                    knockback: weapon.knockback * WHIRL_KNOCKBACK,
+                    impact: weapon.impact * WHIRL_IMPACT,
+                };
+                let stroke = Stroke::Heavy { charge: 0.0 };
+                let all_round = std::f32::consts::PI;
+                self.sweep(grid, from, forward, all_round, blow, stroke, events);
+            }
+            Skill::WarCry => {
+                for e in self.enemies.iter_mut().filter(|e| e.is_alive()) {
+                    if e.pos.distance(from) - e.stats.radius <= WAR_CRY_RADIUS
+                        && line_of_sight(grid, from, e.pos)
+                    {
+                        e.cowed(events);
+                    }
+                }
+            }
+            Skill::Volley => {
+                let middle = (VOLLEY_ARROWS as f32 - 1.0) / 2.0;
+                for k in 0..VOLLEY_ARROWS {
+                    let turn = Vec2::from_angle((k as f32 - middle) * VOLLEY_SPREAD);
+                    self.fire(grid, ShotKind::Arrow, from, turn.rotate(forward), events);
+                }
+            }
+            Skill::PiercingShot => {
+                let mut shot = self.shot_along(grid, ShotKind::Arrow, from, forward);
+                self.fighter.pierces = self.fighter.pierces.wrapping_add(1).max(1);
+                shot.pierce = self.fighter.pierces;
+                shot.damage *= PIERCE_DAMAGE;
+                shot.impact *= PIERCE_IMPACT;
+                shot.knockback *= PIERCE_KNOCKBACK;
+                self.shots.push(shot);
+                events.push(Event::ShotFired {
+                    kind: ShotKind::Arrow,
+                });
+            }
+            Skill::Nova => {
+                let cast = (weapon.windup + weapon.recover).max(0.05);
+                let damage = weapon.damage / cast * NOVA_CASTING;
+                let mut caught = false;
+                for e in self.enemies.iter_mut().filter(|e| e.is_alive()) {
+                    let offset = e.pos - from;
+                    if offset.length() - e.stats.radius > NOVA_RADIUS
+                        || !line_of_sight(grid, from, e.pos)
+                    {
+                        continue;
+                    }
+                    let blow = Blow {
+                        damage,
+                        dir: offset.try_normalize().unwrap_or(forward),
+                        knockback: NOVA_KNOCKBACK,
+                        impact: NOVA_IMPACT,
+                    };
+                    strike_as(&mut self.fighter, grid, e, blow, Hit::Blast, events);
+                    caught = true;
+                }
+                // One blast is one hit to Flurry, however many it caught;
+                // one that caught nobody is no miss.
+                if caught {
+                    self.fighter.flurry_hit(events);
+                }
+                for i in 0..self.props.len() {
+                    let prop = &self.props[i];
+                    if prop.stands()
+                        && prop.pos.distance(from) - prop.radius() <= NOVA_RADIUS
+                        && line_of_sight(grid, from, prop.pos)
+                    {
+                        self.strike_prop(i, 1, events);
+                    }
+                }
+            }
+            Skill::Blink => {
+                let dir = controls.move_dir.try_normalize().unwrap_or(forward);
+                // Short steps, so no wall is thin enough to step through,
+                // and the last place with room to stand is where it ends.
+                const STEP: f32 = 0.05;
+                let steps = (BLINK_DISTANCE / STEP).round() as usize;
+                let mut to = from;
+                for k in 1..=steps {
+                    let p = from + dir * (k as f32 * STEP);
+                    if collision::overlaps_wall(grid, p, player::RADIUS) {
+                        break;
+                    }
+                    if !self.crowded(p) {
+                        to = p;
+                    }
+                }
+                *player_pos = to;
+            }
+        }
+    }
+
+    /// Whether the player, standing at `p`, would be inside an enemy, a
+    /// chest, a standing prop or anything else solid on the floor.
+    fn crowded(&self, p: Vec2) -> bool {
+        self.enemies
+            .iter()
+            .filter(|e| e.is_alive())
+            .map(|e| (e.pos, e.stats.radius))
+            .chain(self.solids())
+            .any(|(centre, radius)| centre.distance(p) < radius + player::RADIUS)
+    }
+
+    /// Whether `shot` is a piercing one that has struck someone still on
+    /// the floor: spent on a wall after that, it is no miss.
+    fn pierced_any(&self, shot: &Shot) -> bool {
+        shot.pierce != 0 && self.enemies.iter().any(|e| e.pierced == shot.pierce)
     }
 
     /// Looses a shot of `kind` from the player along `forward`.
@@ -2874,6 +3101,20 @@ impl Combat {
         forward: Vec2,
         events: &mut Vec<Event>,
     ) {
+        let shot = self.shot_along(grid, kind, player_pos, forward);
+        self.shots.push(shot);
+        events.push(Event::ShotFired { kind });
+    }
+
+    /// The shot of `kind` the weapon in hand looses from the player along
+    /// `forward`, as it leaves.
+    fn shot_along(
+        &self,
+        grid: &impl TileGrid,
+        kind: ShotKind,
+        player_pos: Vec2,
+        forward: Vec2,
+    ) -> Shot {
         let weapon = self.fighter.weapon;
         let dir = forward.try_normalize().unwrap_or(Vec2::NEG_Y);
         // Start a little ahead of the body, unless a wall is that close.
@@ -2883,7 +3124,7 @@ impl Combat {
         } else {
             player_pos
         };
-        self.shots.push(Shot {
+        Shot {
             kind,
             side: Side::Player,
             passed: false,
@@ -2898,8 +3139,8 @@ impl Combat {
             impact: weapon.impact * SHOT_IMPACT,
             splash: weapon.splash.max(0.0),
             left: weapon.shot_range.max(0.0),
-        });
-        events.push(Event::ShotFired { kind });
+            pierce: 0,
+        }
     }
 
     /// Flies every shot forward, landing those that meet what they can hit
@@ -2950,7 +3191,11 @@ impl Combat {
                     // The player's shot spent on a wall, its blast on no
                     // one, is a miss to Flurry; one that broke a barrel is
                     // neither a hit nor a miss.
-                    if shot.side == Side::Player && prop.is_none() && caught == 0 {
+                    if shot.side == Side::Player
+                        && prop.is_none()
+                        && caught == 0
+                        && !self.pierced_any(shot)
+                    {
                         self.fighter.flurry_miss();
                     }
                     events.push(Event::ShotSpent {
@@ -2987,6 +3232,8 @@ impl Combat {
                     .iter()
                     .enumerate()
                     .filter(|(_, e)| e.is_alive())
+                    // A piercing shot has already been through some.
+                    .filter(|(_, e)| shot.pierce == 0 || e.pierced != shot.pierce)
                     .map(|(i, e)| (i, e.pos.distance(next) - e.stats.radius))
                     .filter(|&(_, gap)| gap <= SHOT_RADIUS)
                     .min_by(|a, b| a.1.total_cmp(&b.1))
@@ -3007,6 +3254,16 @@ impl Combat {
                         events,
                     );
                     self.fighter.flurry_hit(events);
+                    if shot.pierce != 0 {
+                        // Through it and on: this one will not be struck
+                        // again, and the next in line may be.
+                        self.enemies[i].pierced = shot.pierce;
+                        events.push(Event::ShotHit {
+                            kind: shot.kind,
+                            pos: shot.pos,
+                        });
+                        continue;
+                    }
                     self.burst(grid, shot, Direct::Enemy(i), player, events);
                     events.push(Event::ShotHit {
                         kind: shot.kind,
@@ -3017,7 +3274,7 @@ impl Combat {
             }
             if shot.left <= 0.0 {
                 let caught = self.burst(grid, shot, Direct::Nothing, player, events);
-                if shot.side == Side::Player && caught == 0 {
+                if shot.side == Side::Player && caught == 0 && !self.pierced_any(shot) {
                     self.fighter.flurry_miss();
                 }
                 events.push(Event::ShotSpent {
@@ -3327,6 +3584,7 @@ impl Combat {
                             impact: 0.0,
                             splash: v.splash,
                             left: v.range + OVERSHOOT,
+                            pierce: 0,
                         });
                         events.push(Event::EnemyShot {
                             kind: e.kind,
@@ -6942,6 +7200,7 @@ mod tests {
                 impact: 0.0,
                 splash: 0.0,
                 left: 6.0,
+                pierce: 0,
             });
         };
         let quiet = |weapon| {
@@ -8250,6 +8509,7 @@ mod tests {
                 impact: 0.0,
                 splash,
                 left: 20.0,
+                pierce: 0,
             });
             drive(&mut c, &g, &mut player, NORTH, Controls::default(), 2.0);
             let hurt = PLAYER_MAX_HEALTH - c.fighter.health;
@@ -9364,5 +9624,533 @@ mod skill_gate {
         c.fighter.learn([None; SLOTS]);
         assert_eq!(c.fighter.cooldowns, [0.0; SLOTS]);
         assert_eq!(c.fighter.skills, [None; SLOTS]);
+    }
+}
+
+/// What each active skill does as it lands.
+#[cfg(test)]
+mod skill_landings {
+    use super::*;
+    use crate::grid::AsciiGrid;
+
+    const DT: f32 = 1.0 / 60.0;
+    const NORTH: Vec2 = Vec2::NEG_Y;
+    const EAST: Vec2 = Vec2::X;
+    /// The middle of the [`hall`].
+    const HERE: Vec2 = Vec2::new(6.5, 6.5);
+
+    /// An open hall, eleven tiles each way inside its walls.
+    fn hall() -> AsciiGrid {
+        let wall = "#############";
+        let row = "#...........#";
+        let mut rows = vec![wall];
+        rows.extend([row; 11]);
+        rows.push(wall);
+        AsciiGrid::new(&rows)
+    }
+
+    fn fight(weapon: Weapon, enemies: &[(EnemyKind, Vec2)]) -> Combat {
+        let mut c = Combat::new();
+        c.fighter.weapon = weapon;
+        for &(kind, pos) in enemies {
+            c.enemies.push(Enemy::new(kind, false, 1, pos));
+        }
+        c
+    }
+
+    /// Lands `skill` this instant with the player at `at`, facing north.
+    fn land_at(
+        c: &mut Combat,
+        g: &AsciiGrid,
+        skill: Skill,
+        at: Vec2,
+        controls: Controls,
+    ) -> (Vec2, Vec<Event>) {
+        let mut pos = at;
+        let mut events = Vec::new();
+        c.land_skill(g, skill, &mut pos, NORTH, controls, &mut events);
+        (pos, events)
+    }
+
+    fn land(c: &mut Combat, g: &AsciiGrid, skill: Skill) -> Vec<Event> {
+        let (pos, events) = land_at(c, g, skill, HERE, Controls::default());
+        assert_eq!(pos, HERE, "{skill:?} moved the player");
+        events
+    }
+
+    /// `seconds` of the fight with the player standing at [`HERE`] and
+    /// touching nothing.
+    fn wait(c: &mut Combat, g: &AsciiGrid, seconds: f32) -> Vec<Event> {
+        let mut pos = HERE;
+        let mut events = Vec::new();
+        for _ in 0..(seconds / DT).round() as u32 {
+            c.tick(g, &mut pos, NORTH, Controls::default(), DT, &mut events);
+        }
+        events
+    }
+
+    fn count(events: &[Event], f: impl Fn(&Event) -> bool) -> usize {
+        events.iter().filter(|e| f(e)).count()
+    }
+
+    fn bow() -> Weapon {
+        Weapon::of(WeaponKind::Bow, 10.0)
+    }
+
+    fn staff() -> Weapon {
+        Weapon::of(WeaponKind::Staff, 12.0)
+    }
+
+    #[test]
+    fn whirl_strikes_everything_in_reach_on_every_side() {
+        let g = hall();
+        let ring = [NORTH, -NORTH, EAST, -EAST];
+        let mut foes: Vec<(EnemyKind, Vec2)> = ring
+            .iter()
+            .map(|&d| (EnemyKind::Skeleton, HERE + d))
+            .collect();
+        foes.push((EnemyKind::Skeleton, HERE + NORTH * 2.6));
+        let mut c = fight(SWORD, &foes);
+        let health = c.enemies[0].health;
+        let events = land(&mut c, &g, Skill::Whirl);
+        let dealt = SWORD.damage * WHIRL_DAMAGE;
+        assert_eq!(
+            events[0],
+            Event::SkillLanded {
+                skill: Skill::Whirl,
+                pos: HERE
+            }
+        );
+        for (e, d) in c.enemies.iter().zip(ring) {
+            assert!((health - e.health - dealt).abs() < 1e-3, "{}", e.health);
+            // Driven straight away from the player.
+            assert!(e.knock.dot(d) > 0.0 && e.knock.perp_dot(d).abs() < 1e-4);
+        }
+        assert_eq!(c.enemies[4].health, health, "out of reach");
+        assert_eq!(count(&events, |e| matches!(e, Event::Struck { .. })), 4);
+        assert_eq!(
+            events.last(),
+            Some(&Event::SwingHit {
+                damage: dealt,
+                stroke: Stroke::Heavy { charge: 0.0 }
+            })
+        );
+
+        // An ordinary swing from the same place reaches only what is in
+        // front.
+        let mut plain = fight(SWORD, &foes);
+        let mut events = Vec::new();
+        plain.land_swing(&g, HERE, NORTH, &mut events);
+        assert_eq!(count(&events, |e| matches!(e, Event::Struck { .. })), 1);
+
+        // At the air, it is a miss like any other.
+        let mut alone = fight(SWORD, &[]);
+        let events = land(&mut alone, &g, Skill::Whirl);
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[1], Event::SwingMissed);
+    }
+
+    #[test]
+    fn whirl_is_a_heavy_swing_to_the_worn_enchants_and_smashes_what_stands_near() {
+        let g = hall();
+        let mut c = fight(SWORD, &[(EnemyKind::Ghoul, HERE - NORTH)]);
+        c.enemies[0].health = 1.0;
+        c.fighter.gear.plunder = 0.5;
+        c.fighter.gear.riposte = 0.5;
+        c.fighter.riposte = 1.0;
+        let events = land(&mut c, &g, Skill::Whirl);
+        let procs = |which: Enchant| count(&events, |e| *e == Event::Proc { enchant: which });
+        assert_eq!(procs(Enchant::Plunder), 1);
+        assert_eq!(procs(Enchant::Riposte), 1);
+        assert_eq!(c.fighter.riposte, 0.0);
+        assert!(!c.enemies[0].is_alive());
+    }
+
+    #[test]
+    fn a_war_cry_staggers_the_ordinary_near_and_wears_at_the_great() {
+        let g = hall();
+        let mut c = fight(
+            SWORD,
+            &[
+                (EnemyKind::Skeleton, HERE + NORTH * 2.0),
+                (EnemyKind::Ghoul, HERE - NORTH * 3.5),
+                (EnemyKind::Skeleton, HERE + EAST * 5.0),
+                (EnemyKind::Brute, HERE - EAST * 3.0),
+            ],
+        );
+        let before: Vec<f32> = c.enemies.iter().map(|e| e.health).collect();
+        let poise = c.enemies[3].stats.poise;
+        assert!(c.enemies[3].kind.is_boss_tier() && poise > WAR_CRY_POISE);
+        let events = land(&mut c, &g, Skill::WarCry);
+        assert_eq!(
+            events[0],
+            Event::SkillLanded {
+                skill: Skill::WarCry,
+                pos: HERE
+            }
+        );
+        // No one is hurt by a shout.
+        let after: Vec<f32> = c.enemies.iter().map(|e| e.health).collect();
+        assert_eq!(after, before);
+        let reeling = Mind::Staggered {
+            t: 0.0,
+            length: WAR_CRY_STAGGER,
+        };
+        assert_eq!(c.enemies[0].mind, reeling);
+        assert_eq!(c.enemies[1].mind, reeling);
+        // Out of earshot: it has not so much as noticed.
+        assert_eq!(c.enemies[2].mind, Mind::Idle);
+        // The great keep their feet the first time, and know who shouted.
+        assert_eq!(c.enemies[3].mind, Mind::Chasing);
+        assert_eq!(c.enemies[3].poise, poise - WAR_CRY_POISE);
+        assert_eq!(
+            count(&events, |e| matches!(e, Event::EnemyStaggered { .. })),
+            2
+        );
+        assert_eq!(events.len(), 3);
+        // Those it reached unawares will rouse the ones near them.
+        assert!(c.enemies[0].alarm && c.enemies[3].alarm && !c.enemies[2].alarm);
+        // One already reeling is left as it is; the great break in the end.
+        let cries = (poise / WAR_CRY_POISE).ceil() as usize;
+        for _ in 1..cries {
+            land(&mut c, &g, Skill::WarCry);
+        }
+        assert_eq!(c.enemies[0].mind, reeling);
+        assert!(c.enemies[3].is_staggered());
+        // They reel as long as the cry says, and then come on.
+        wait(&mut c, &g, WAR_CRY_STAGGER - 0.1);
+        assert!(c.enemies[0].is_staggered());
+        wait(&mut c, &g, 0.2);
+        assert!(!c.enemies[0].is_staggered());
+    }
+
+    #[test]
+    fn a_war_cry_does_not_carry_through_a_wall() {
+        let g = AsciiGrid::new(&["#######", "#..#..#", "#..#..#", "#######"]);
+        let at = Vec2::new(1.5, 1.5);
+        let mut c = fight(
+            SWORD,
+            &[
+                (EnemyKind::Skeleton, Vec2::new(4.5, 1.5)),
+                (EnemyKind::Skeleton, Vec2::new(2.5, 2.5)),
+            ],
+        );
+        let (_, events) = land_at(&mut c, &g, Skill::WarCry, at, Controls::default());
+        assert_eq!(c.enemies[0].mind, Mind::Idle);
+        assert!(c.enemies[1].is_staggered());
+        assert_eq!(events.len(), 2);
+    }
+
+    #[test]
+    fn a_volley_is_three_whole_arrows_in_a_fan() {
+        let g = hall();
+        let mut c = fight(bow(), &[]);
+        let events = land(&mut c, &g, Skill::Volley);
+        let fired = Event::ShotFired {
+            kind: ShotKind::Arrow,
+        };
+        assert_eq!(count(&events, |e| *e == fired), VOLLEY_ARROWS);
+        assert_eq!(events.len(), 1 + VOLLEY_ARROWS);
+        assert_eq!(c.shots.len(), 3);
+        for shot in &c.shots {
+            assert_eq!(
+                (shot.kind, shot.side, shot.pierce),
+                (ShotKind::Arrow, Side::Player, 0)
+            );
+            assert_eq!(shot.damage, bow().damage);
+            assert_eq!(shot.left, bow().shot_range);
+            assert!((shot.dir.length() - 1.0).abs() < 1e-5);
+        }
+        // The middle one straight ahead, the others the same angle either
+        // side of it.
+        assert!(c.shots[1].dir.distance(NORTH) < 1e-5);
+        for side in [0, 2] {
+            let angle = c.shots[side].dir.angle_to(NORTH).abs();
+            assert!((angle - VOLLEY_SPREAD).abs() < 1e-4, "{angle}");
+        }
+        assert!(c.shots[0].dir.x * c.shots[2].dir.x < 0.0);
+
+        // Close to, all three find the same mark.
+        let mut c = fight(bow(), &[(EnemyKind::Skeleton, HERE + NORTH * 1.2)]);
+        let health = c.enemies[0].health;
+        land(&mut c, &g, Skill::Volley);
+        let events = wait(&mut c, &g, 0.3);
+        assert_eq!(count(&events, |e| matches!(e, Event::ShotHit { .. })), 3);
+        assert!((health - c.enemies[0].health - 3.0 * bow().damage).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_piercing_shot_flies_through_all_it_strikes_and_strikes_each_once() {
+        let g = hall();
+        let line = [
+            (EnemyKind::Skeleton, HERE + NORTH * 2.0),
+            (EnemyKind::Skeleton, HERE + NORTH * 3.5),
+        ];
+        let mut c = fight(bow(), &line);
+        let health = c.enemies[0].health;
+        let events = land(&mut c, &g, Skill::PiercingShot);
+        assert_eq!(events.len(), 2);
+        let shot = c.shots[0];
+        assert_eq!(c.shots.len(), 1);
+        assert_eq!(shot.pierce, 1);
+        assert_eq!(shot.damage, bow().damage * PIERCE_DAMAGE);
+        assert_eq!(shot.impact, bow().impact * SHOT_IMPACT * PIERCE_IMPACT);
+        assert_eq!(shot.knockback, bow().knockback * PIERCE_KNOCKBACK);
+        let events = wait(&mut c, &g, 1.5);
+        // Both in the line, once each, though the blow drives each along
+        // the arrow's own path; then the wall.
+        assert_eq!(count(&events, |e| matches!(e, Event::ShotHit { .. })), 2);
+        assert_eq!(count(&events, |e| matches!(e, Event::ShotSpent { .. })), 1);
+        assert!(c.shots.is_empty());
+        for e in &c.enemies {
+            assert!(
+                (health - e.health - shot.damage).abs() < 1e-3,
+                "{}",
+                e.health
+            );
+            assert_eq!(e.pierced, 1);
+        }
+        // The next one is a shot of its own and strikes them again.
+        land(&mut c, &g, Skill::PiercingShot);
+        assert_eq!(c.shots[0].pierce, 2);
+
+        // A plain arrow is spent on the first.
+        let mut c = fight(bow(), &line);
+        let mut events = Vec::new();
+        c.fire(&g, ShotKind::Arrow, HERE, NORTH, &mut events);
+        let events = wait(&mut c, &g, 1.5);
+        assert_eq!(count(&events, |e| matches!(e, Event::ShotHit { .. })), 1);
+        assert_eq!(c.enemies[1].health, health);
+    }
+
+    #[test]
+    fn a_piercing_shot_that_struck_someone_is_no_miss_to_flurry() {
+        let g = hall();
+        let mut c = fight(bow(), &[(EnemyKind::Skeleton, HERE + NORTH * 2.0)]);
+        c.fighter.gear.flurry = 0.05;
+        land(&mut c, &g, Skill::PiercingShot);
+        wait(&mut c, &g, 1.5);
+        assert!(c.shots.is_empty());
+        assert_eq!(c.fighter.flurry, 1);
+        // One that struck no one is.
+        let mut c = fight(bow(), &[]);
+        c.fighter.gear.flurry = 0.05;
+        c.fighter.flurry = 2;
+        c.fighter.flurry_left = 10.0;
+        land(&mut c, &g, Skill::PiercingShot);
+        wait(&mut c, &g, 1.5);
+        assert_eq!(c.fighter.flurry, 0);
+    }
+
+    #[test]
+    fn a_nova_hurts_and_hurls_back_what_is_near() {
+        let g = hall();
+        let foes = [
+            (EnemyKind::Skeleton, HERE + NORTH * 1.5),
+            (EnemyKind::Skeleton, HERE - NORTH * 2.0),
+            (EnemyKind::Skeleton, HERE + EAST * 3.5),
+        ];
+        let mut c = fight(staff(), &foes);
+        let health = c.enemies[0].health;
+        let events = land(&mut c, &g, Skill::Nova);
+        let w = staff();
+        let dealt = w.damage / (w.windup + w.recover) * NOVA_CASTING;
+        assert!(dealt > w.damage && dealt < health);
+        assert_eq!(
+            events[0],
+            Event::SkillLanded {
+                skill: Skill::Nova,
+                pos: HERE
+            }
+        );
+        for (e, d) in c.enemies.iter().zip([NORTH, -NORTH]) {
+            assert!((health - e.health - dealt).abs() < 1e-3, "{}", e.health);
+            // Its footing broken, it is thrown the whole way, straight out.
+            assert!(e.is_staggered());
+            assert!(
+                (e.knock - d * NOVA_KNOCKBACK).length() < 1e-4,
+                "{}",
+                e.knock
+            );
+        }
+        assert_eq!(c.enemies[2].health, health, "out of the blast");
+        assert_eq!(c.enemies[2].mind, Mind::Idle);
+        assert_eq!(count(&events, |e| matches!(e, Event::Struck { .. })), 2);
+
+        // A wand's is as much casting, of a wand.
+        let wand = Weapon::of(WeaponKind::Wand, 5.0);
+        let mut c = fight(wand, &foes);
+        land(&mut c, &g, Skill::Nova);
+        let dealt = wand.damage / (wand.windup + wand.recover) * NOVA_CASTING;
+        assert!((health - c.enemies[0].health - dealt).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_nova_is_a_blast_to_the_worn_enchants_and_stops_at_walls() {
+        let g = AsciiGrid::new(&["#######", "#..#..#", "#..#..#", "#######"]);
+        let at = Vec2::new(2.5, 1.5);
+        let mut c = fight(
+            staff(),
+            &[
+                (EnemyKind::Skeleton, Vec2::new(4.5, 1.5)),
+                (EnemyKind::Skeleton, Vec2::new(1.5, 2.5)),
+            ],
+        );
+        let health = c.enemies[0].health;
+        // Runed's points are for a bolt that strikes, not for a blast.
+        c.fighter.gear.runed = 7.0;
+        c.fighter.gear.flurry = 0.05;
+        let (_, events) = land_at(&mut c, &g, Skill::Nova, at, Controls::default());
+        let w = staff();
+        let dealt = w.damage / (w.windup + w.recover) * NOVA_CASTING;
+        assert_eq!(c.enemies[0].health, health, "behind the wall");
+        assert!((health - c.enemies[1].health - dealt).abs() < 1e-3);
+        assert_eq!(count(&events, |e| matches!(e, Event::Struck { .. })), 1);
+        assert_eq!(c.fighter.flurry, 1);
+        // One that catches no one is no miss.
+        c.enemies.clear();
+        let (_, events) = land_at(&mut c, &g, Skill::Nova, at, Controls::default());
+        assert_eq!(events.len(), 1);
+        assert_eq!(c.fighter.flurry, 1);
+    }
+
+    #[test]
+    fn a_blink_steps_the_way_the_keys_point_or_the_way_the_player_looks() {
+        let g = hall();
+        let mut c = fight(staff(), &[]);
+        let (pos, events) = land_at(&mut c, &g, Skill::Blink, HERE, Controls::default());
+        assert!(pos.distance(HERE + NORTH * BLINK_DISTANCE) < 1e-3, "{pos}");
+        assert_eq!(
+            events,
+            [Event::SkillLanded {
+                skill: Skill::Blink,
+                pos: HERE
+            }]
+        );
+        for dir in [EAST, -EAST, -NORTH, Vec2::new(1.0, 1.0)] {
+            let keys = Controls {
+                move_dir: dir,
+                ..Controls::default()
+            };
+            let (pos, _) = land_at(&mut c, &g, Skill::Blink, HERE, keys);
+            let want = HERE + dir.normalize() * BLINK_DISTANCE;
+            assert!(pos.distance(want) < 1e-3, "{dir}: {pos}");
+        }
+        // It needs nothing in hand.
+        let mut c = fight(FISTS, &[]);
+        let (pos, _) = land_at(&mut c, &g, Skill::Blink, HERE, Controls::default());
+        assert!(pos.distance(HERE) > 3.9);
+    }
+
+    #[test]
+    fn a_blink_goes_past_what_stands_in_the_way_but_never_through_a_wall() {
+        let g = hall();
+        // Through an enemy, to the far side of it.
+        let mut c = fight(staff(), &[(EnemyKind::Skeleton, HERE + NORTH * 2.0)]);
+        let (pos, _) = land_at(&mut c, &g, Skill::Blink, HERE, Controls::default());
+        assert!(pos.distance(HERE + NORTH * BLINK_DISTANCE) < 1e-3, "{pos}");
+        // Never into one: it ends short, clear of the body.
+        let mut c = fight(
+            staff(),
+            &[(EnemyKind::Skeleton, HERE + NORTH * BLINK_DISTANCE)],
+        );
+        let (pos, _) = land_at(&mut c, &g, Skill::Blink, HERE, Controls::default());
+        let e = &c.enemies[0];
+        assert!(
+            pos.distance(e.pos) >= e.stats.radius + player::RADIUS,
+            "{pos}"
+        );
+        assert!(pos.y < HERE.y - 2.5 && pos.x == HERE.x, "{pos}");
+        // A wall ends it where there is still room to stand.
+        let near = Vec2::new(6.5, 2.5);
+        let (pos, _) = land_at(&mut c, &g, Skill::Blink, near, Controls::default());
+        assert!(!collision::overlaps_wall(&g, pos, player::RADIUS));
+        assert!(pos.y < 1.0 + player::RADIUS + 0.06 && pos.y >= 1.0 + player::RADIUS - 1e-3);
+        // However thin the wall, and whatever lies beyond it.
+        let thin = AsciiGrid::new(&["#####", "#...#", "#####", "#...#", "#...#", "#####"]);
+        let from = Vec2::new(2.5, 4.5);
+        let (pos, _) = land_at(&mut c, &thin, Skill::Blink, from, Controls::default());
+        assert!(pos.y >= 3.0 + player::RADIUS - 1e-3, "{pos}");
+        assert!(!collision::overlaps_wall(&thin, pos, player::RADIUS));
+        // Hemmed in on every side, it goes no further than the cell.
+        let cell = AsciiGrid::new(&["###", "#.#", "###"]);
+        let at = Vec2::new(1.5, 1.5);
+        let (pos, events) = land_at(&mut c, &cell, Skill::Blink, at, Controls::default());
+        assert!(pos.distance(at) <= 0.5 - player::RADIUS + 1e-3, "{pos}");
+        assert!(!collision::overlaps_wall(&cell, pos, player::RADIUS));
+        assert_eq!(events.len(), 1);
+    }
+
+    #[test]
+    fn a_skill_whose_weapon_has_gone_comes_to_nothing() {
+        let g = hall();
+        let foes = [(EnemyKind::Skeleton, HERE + NORTH)];
+        for (skill, wrong) in [
+            (Skill::Whirl, bow()),
+            (Skill::Volley, SWORD),
+            (Skill::PiercingShot, staff()),
+            (Skill::Nova, SWORD),
+        ] {
+            let mut c = fight(wrong, &foes);
+            let before = c.clone();
+            assert!(land(&mut c, &g, skill).is_empty(), "{skill:?}");
+            assert_eq!(c, before);
+        }
+    }
+
+    #[test]
+    fn each_skill_goes_from_its_key_to_its_landing_in_its_own_time() {
+        let g = hall();
+        for (skill, weapon) in [
+            (Skill::Whirl, SWORD),
+            (Skill::WarCry, SWORD),
+            (Skill::Volley, bow()),
+            (Skill::PiercingShot, bow()),
+            (Skill::Nova, staff()),
+            (Skill::Blink, staff()),
+        ] {
+            let def = skill.def();
+            let mut c = fight(weapon, &[]);
+            c.fighter.max_mana = 100.0;
+            c.fighter.mana = 100.0;
+            let mut skills = [None; SLOTS];
+            skills[def.slot] = Some(skill);
+            c.fighter.learn(skills);
+            let mut pos = HERE;
+            let mut events = Vec::new();
+            let press = Controls {
+                skill: Some(def.slot),
+                ..Controls::default()
+            };
+            c.tick(&g, &mut pos, NORTH, press, DT, &mut events);
+            assert_eq!(events, [Event::SkillStarted { skill }]);
+            let (windup, recover) = c.fighter.swing_times();
+            let mut ticks = 0;
+            while !events
+                .iter()
+                .any(|e| matches!(e, Event::SkillLanded { .. }))
+            {
+                c.tick(&g, &mut pos, NORTH, Controls::default(), DT, &mut events);
+                ticks += 1;
+                assert!(ticks < 200, "{skill:?} never landed");
+            }
+            let took = ticks as f32 * DT;
+            assert!(
+                (took - windup).abs() <= 1.5 * DT,
+                "{skill:?}: {took} for {windup}"
+            );
+            // Blink has carried the player off; nothing else moves them.
+            assert_eq!(pos != HERE, skill == Skill::Blink, "{skill:?}");
+            // A dodge's smear is not for a step through the air.
+            assert_eq!(c.fighter.dashed, Vec2::ZERO);
+            let mut after = 0;
+            while c.fighter.swing != Swing::Ready {
+                c.tick(&g, &mut pos, NORTH, Controls::default(), DT, &mut events);
+                after += 1;
+                assert!(after < 200, "{skill:?} never ended");
+            }
+            assert!((after as f32 * DT - recover).abs() <= 1.5 * DT, "{skill:?}");
+            assert_eq!(c.fighter.acting, None);
+        }
     }
 }
