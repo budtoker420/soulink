@@ -486,6 +486,37 @@ mod tests {
     }
 
     #[test]
+    fn a_light_in_hand_or_at_the_belt_comes_back_lit() {
+        use crate::items::{LightSource, Place};
+        let mut world = World::with_class(Run::at_depth(6, 2), Class::Barbarian);
+        // The kit's torch, taken in hand.
+        let torch = world
+            .character
+            .inventory
+            .items()
+            .find(|(_, it)| it.light() == Some(LightSource::Torch))
+            .map(|(at, _)| at)
+            .expect("a new character carries a torch");
+        assert!(matches!(torch, Place::Backpack(_)));
+        assert_eq!(world.character.inventory.light(), None);
+        world.character.inventory.equip(torch).unwrap();
+        let back = through_a_file(&world);
+        assert_eq!(back.character.inventory, world.character.inventory);
+        assert_eq!(back.character.inventory.light(), Some(LightSource::Torch));
+        // A lantern hung at the belt besides, and another lying about.
+        let lantern = crate::loot::lantern(world.ids.next());
+        let at = world.character.inventory.add(lantern).unwrap();
+        assert_eq!(world.character.inventory.equip(at), Ok(Slot::Lantern));
+        let spare = crate::loot::lantern(world.ids.next());
+        world.drop_at_feet(vec![spare.clone()]);
+        let back = through_a_file(&world);
+        assert_eq!(back.character.inventory, world.character.inventory);
+        assert_eq!(back.character.inventory.light(), Some(LightSource::Lantern));
+        assert!(back.ground.items().iter().any(|g| g.item == spare));
+        assert_eq!(back.ids, world.ids);
+    }
+
+    #[test]
     fn the_dead_are_not_saved() {
         let mut world = World::new(Run::at_depth(4, 1));
         assert!(world.to_save(1).is_some());

@@ -18,6 +18,10 @@
 //!   so nothing can be bought and sold back for a profit.
 //! - **Sold goods** join the merchant's and can be bought back, at the
 //!   merchant's asking price like everything else.
+//! - **Lights.** A torch and a lantern are on the stall every visit, plain
+//!   tools at a fixed worth that does not grow with depth: a torch for 20
+//!   coin, a lantern for 150, a little less than the cheapest piece of gear
+//!   on the stall after the first layer.
 
 use crate::{
     items::{
@@ -56,8 +60,10 @@ pub const SIGHT_ELIXIR_WORTH: u64 = 30;
 /// what it sells for (an eighth: 7 coin on the first floor).
 pub const WAYSTONE_WORTH: u64 = 60;
 /// The plain tools that light the dark, the same on every floor: a torch is
-/// had for a couple of potions (twice its worth, as gear is), a lantern for
-/// about what a good weapon costs.
+/// had for about a potion and a half (twice its worth, as gear is), a
+/// lantern for a quarter of what a first layer leaves to spend once its
+/// training and potions are bought (see
+/// `a_lantern_is_in_reach_after_the_first_layer_but_not_for_nothing`).
 pub const TORCH_WORTH: u64 = 10;
 pub const LANTERN_WORTH: u64 = 75;
 /// What each rarity multiplies a piece's worth by, common first: a
@@ -170,7 +176,9 @@ impl Stock {
     ///
     /// Consumables first: three to five health potions, two to four mana
     /// potions for a Mage (now and then one for anyone else), a sight elixir
-    /// one visit in two. Then eight pieces of gear made for the first floor
+    /// one visit in two. Then a torch and a lantern, on every visit for
+    /// every class and at the same price however deep (20 and 150 coin).
+    /// Then eight pieces of gear made for the first floor
     /// of `layer`, for the class: two of its weapons, its off-hand piece
     /// (for the Ranger, whose bow leaves no hand for one, a quiver), a
     /// cloak, three pieces of armour for different slots and a ring, an
@@ -213,6 +221,10 @@ impl Stock {
         if smith.rng.chance(0.5) {
             items.push(smith.sight_elixir());
         }
+        // The lights, on every visit: nothing is rolled for them, so the
+        // rest of the goods come out as they did before they were sold.
+        items.push(smith.torch());
+        items.push(smith.lantern());
 
         let rarity = |smith: &mut Smith<'_>| Rarity::ALL[smith.rng.weighted(&STOCK_RARITY)];
         for _ in 0..2 {
@@ -538,7 +550,11 @@ mod tests {
             // A waystone is worth two elixirs.
             let waystone = value(&consumable(Consumable::Waystone, level));
             assert_eq!(waystone, 2 * sight, "level {level}");
-            for gear in real_items().iter().filter(|i| !i.is_consumable()) {
+            // (A torch is a plain tool, and cheap.)
+            for gear in real_items()
+                .iter()
+                .filter(|i| !i.is_consumable() && i.light().is_none())
+            {
                 let common = Item {
                     rarity: Rarity::Common,
                     bonuses: Attributes::ZERO,
@@ -640,9 +656,19 @@ mod tests {
                 // Not what was laid out before the layer, on its first
                 // floor or any other.
                 assert_ne!(goods, before(9, layer, class), "{class:?} from {from}");
-                // But no better made: for the layer's first floor.
+                // But no better made: for the layer's first floor (the
+                // lights are the same anywhere).
                 let first = (layer - 1) * crate::run::FLOORS_PER_LAYER + 1;
-                assert!(goods.items.iter().all(|it| it.item_level == first));
+                assert!(
+                    goods
+                        .items
+                        .iter()
+                        .all(|it| it.item_level == first || it.light().is_some())
+                );
+                assert_eq!(
+                    goods.items.iter().filter(|it| it.light().is_some()).count(),
+                    2
+                );
                 assert!(goods.items.iter().any(|it| it.is_consumable()));
                 assert!(goods.items.iter().any(|it| !it.is_consumable()));
             }
@@ -676,12 +702,26 @@ mod tests {
                     }
                     assert!(sight <= 1);
                     elixirs += sight;
-                    // Consumables come first.
+                    // Consumables come first, then a torch and a lantern,
+                    // plain and at their fixed prices whatever the layer.
+                    let consumables = health + mana + sight;
                     let first_gear = stock.items.iter().position(|i| !i.is_consumable()).unwrap();
-                    assert_eq!(first_gear, health + mana + sight);
+                    assert_eq!(first_gear, consumables);
+                    let [torch, lantern] =
+                        [&stock.items[consumables], &stock.items[consumables + 1]];
+                    assert_eq!(torch.light(), Some(crate::items::LightSource::Torch));
+                    assert_eq!(lantern.light(), Some(crate::items::LightSource::Lantern));
+                    for (it, price) in [(torch, 2 * TORCH_WORTH), (lantern, 2 * LANTERN_WORTH)] {
+                        assert_eq!(buy_price(it), price, "{}", it.name);
+                        assert_eq!((it.rarity, it.item_level), (Rarity::Common, 1));
+                        assert!(it.bonuses.is_zero() && it.enchants.is_empty());
+                    }
 
-                    let gear: Vec<&Item> =
-                        stock.items.iter().filter(|i| !i.is_consumable()).collect();
+                    let gear: Vec<&Item> = stock
+                        .items
+                        .iter()
+                        .filter(|i| !i.is_consumable() && i.light().is_none())
+                        .collect();
                     assert_eq!(gear.len(), 8);
                     let mut armour = HashSet::new();
                     let (mut weapons, mut off_hands, mut jewels) = (0, 0, 0);
@@ -715,7 +755,14 @@ mod tests {
                     // leaves no hand for.
                     let ranger = usize::from(class == Class::Ranger);
                     assert_eq!((off_hands, quivers), (1 - ranger, ranger));
-                    assert!(stock.items.iter().all(|i| i.item_level == depth));
+                    assert!(
+                        stock
+                            .items
+                            .iter()
+                            .filter(|i| i.light().is_none())
+                            .all(|i| i.item_level == depth)
+                    );
+                    assert_eq!(stock.items.len(), consumables + 2 + 8);
                 }
             }
         }
@@ -836,12 +883,50 @@ mod tests {
         // It is bought back at the merchant's asking price.
         assert_eq!(buy(&mut ch, &mut stock, n), Err(TradeError::CannotAfford));
         ch.currency = buy_price(&wand);
-        assert_eq!(buy(&mut ch, &mut stock, n), Ok(Place::Backpack(0)));
+        // Into the pack, beside the torch the kit starts with.
+        assert_eq!(buy(&mut ch, &mut stock, n), Ok(Place::Backpack(1)));
         assert_eq!(ch.currency, 0);
         // A full purse never overflows.
         ch.currency = u64::MAX;
-        assert!(sell(&mut ch, &mut stock, Place::Backpack(0)).is_ok());
+        assert!(sell(&mut ch, &mut stock, Place::Backpack(1)).is_ok());
         assert_eq!(ch.currency, u64::MAX);
+    }
+
+    #[test]
+    fn a_torch_and_a_lantern_sell_and_come_back_at_their_fixed_prices() {
+        let mut ids = ItemIds::new();
+        for depth in [1, 6, 40] {
+            let mut stock = Stock::for_call(2, depth, Class::Ranger, &mut ids);
+            let mut ch = shopper(0);
+            for (which, worth) in [
+                (crate::items::LightSource::Torch, TORCH_WORTH),
+                (crate::items::LightSource::Lantern, LANTERN_WORTH),
+            ] {
+                let i = stock
+                    .items
+                    .iter()
+                    .position(|it| it.light() == Some(which))
+                    .unwrap_or_else(|| panic!("no {which:?} on the stall"));
+                let it = stock.items[i].clone();
+                // Worth the same on every floor: a plain tool, no richer for
+                // the depth.
+                assert_eq!(value(&it), worth, "{which:?} at {depth}");
+                assert_eq!(buy_price(&it), GEAR_MARKUP * worth);
+                ch.currency = buy_price(&it);
+                let at = buy(&mut ch, &mut stock, i).unwrap();
+                assert_eq!(ch.currency, 0);
+                // It goes in the pack, not on the belt.
+                assert!(matches!(at, Place::Backpack(_)), "{at:?}");
+                let paid = sell(&mut ch, &mut stock, at).unwrap();
+                assert_eq!(paid, worth / SELL_DIVISOR);
+                assert_eq!(stock.items.last(), Some(&it));
+            }
+        }
+        // The merchant pays a coin for a torch, nine for a lantern.
+        assert_eq!(
+            (TORCH_WORTH / SELL_DIVISOR, LANTERN_WORTH / SELL_DIVISOR),
+            (1, 9)
+        );
     }
 }
 
@@ -956,8 +1041,8 @@ pub(crate) mod in_the_world {
 
     /// One visit to [Town] after clearing `layer`, with `carried` coin
     /// left from the last: (what the layer paid in coin, what its loot
-    /// sold for, what training cost, what three health potions cost, and
-    /// the merchant's gear prices, cheapest first).
+    /// sold for, what training cost, what three health potions cost, the
+    /// merchant's gear prices, cheapest first, and what the lantern costs).
     struct Visit {
         coins: u64,
         sold: u64,
@@ -965,6 +1050,7 @@ pub(crate) mod in_the_world {
         training: u64,
         potions: u64,
         gear: Vec<u64>,
+        lantern: u64,
     }
 
     impl Visit {
@@ -1002,13 +1088,21 @@ pub(crate) mod in_the_world {
             .find(|i| matches!(i.kind, ItemKind::Consumable(Consumable::HealthPotion(_))))
             .map(buy_price)
             .unwrap();
+        // The torch and the lantern are not gear to weigh up, and are
+        // priced apart.
         let mut gear: Vec<u64> = stock
             .items
             .iter()
-            .filter(|i| !i.is_consumable())
+            .filter(|i| !i.is_consumable() && i.light().is_none())
             .map(buy_price)
             .collect();
         gear.sort_unstable();
+        let lantern = stock
+            .items
+            .iter()
+            .find(|i| i.kind == ItemKind::Lantern)
+            .map(buy_price)
+            .unwrap();
         Visit {
             coins: haul.coins,
             sold: home.iter().map(|i| sell_price(i)).sum(),
@@ -1016,6 +1110,7 @@ pub(crate) mod in_the_world {
             training: train_everything(ch),
             potions: 3 * potion,
             gear,
+            lantern,
         }
     }
 
@@ -1059,6 +1154,56 @@ pub(crate) mod in_the_world {
         }
         let mean = pieces as f32 / visits as f32;
         assert!((1.0..=2.25).contains(&mean), "{mean} pieces a visit");
+    }
+
+    #[test]
+    fn a_lantern_is_in_reach_after_the_first_layer_but_not_for_nothing() {
+        let price = LANTERN_WORTH * GEAR_MARKUP;
+        let (mut shares, mut first_floors, mut short) = (Vec::new(), Vec::new(), 0);
+        for class in Class::ALL {
+            for seed in 1..=12 {
+                let mut ids = ItemIds::new();
+                // A new character has no coin: the torch in their kit is
+                // their light until they earn one.
+                let start = loot::starting_character(class, seed, &mut ids);
+                assert!(start.currency < price);
+                let mut floor = Haul::default();
+                clear_floor(seed, 1, class, &mut floor, &mut ids);
+                first_floors.push(floor.coins as f32);
+                let mut ch = Character::new("Test", class);
+                let v = visit(seed, 1, &mut ch, &mut ids);
+                let at = format!("{class:?} seed {seed}");
+                assert_eq!(v.lantern, price);
+                // After the layer and its potions it is always in reach, and
+                // nearly always with all the training bought as well...
+                assert!(v.lantern + v.potions <= v.budget(0), "{at}");
+                let left = v.budget(0).saturating_sub(v.training + v.potions);
+                short += usize::from(left < v.lantern);
+                // ...for a little less than the cheapest piece of gear on
+                // the stall: a choice made against the rest of it.
+                let cheapest = v.gear[0];
+                assert!(
+                    cheapest / 3 < v.lantern && v.lantern <= cheapest,
+                    "{at}: the cheapest piece is {cheapest}"
+                );
+                println!(
+                    "{at}: first floor {} coin, {left} left after the layer, cheapest piece {cheapest}",
+                    floor.coins
+                );
+                if left >= v.lantern {
+                    shares.push(v.lantern as f32 / left as f32);
+                }
+            }
+        }
+        assert!(short <= 2, "{short} short of a lantern after training");
+        // The first floor's coin alone seldom buys one...
+        let first = first_floors.iter().sum::<f32>() / first_floors.len() as f32;
+        assert!(first < price as f32, "{first} coin from the first floor");
+        // ...and it takes a real share of what the layer leaves to spend
+        // once the training and potions are bought, not small change.
+        let mean = shares.iter().sum::<f32>() / shares.len() as f32;
+        println!("a lantern is {mean:.2} of what is left to spend after the first layer");
+        assert!((0.15..=0.4).contains(&mean), "{mean}");
     }
 
     #[test]

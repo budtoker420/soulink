@@ -1163,6 +1163,7 @@ pub(crate) mod tests {
             ItemKind::Ring,
             ItemKind::Trinket,
             ItemKind::Trophy,
+            ItemKind::Lantern,
             ItemKind::Consumable(Consumable::HealthPotion(40)),
             ItemKind::Consumable(Consumable::ManaPotion(25)),
             ItemKind::Consumable(Consumable::SightElixir),
@@ -1335,6 +1336,173 @@ pub(crate) mod tests {
         });
         assert!(old.contains(" trinket | "));
         assert_eq!(parse_item("worn", &old).unwrap().kind, ItemKind::Trinket);
+    }
+
+    /// Takes every torch and lantern off `save`'s character and off the
+    /// floor it is on.
+    fn without_lights(save: &mut Save) {
+        let inv = &mut save.character.inventory;
+        let lit: Vec<Place> = inv
+            .items()
+            .filter(|(_, it)| it.light().is_some())
+            .map(|(at, _)| at)
+            .collect();
+        for at in lit {
+            let _ = inv.take(at);
+        }
+        if let Spot::Floor(floor) = &mut save.spot {
+            floor.ground.retain(|(it, _)| it.light().is_none());
+        }
+    }
+
+    #[test]
+    fn a_torch_and_a_lantern_come_back_held_hung_carried_lying_and_on_the_stall() {
+        let mut ids = ItemIds::starting_at(7100);
+        let mut tool = |lantern: bool| {
+            let id = ids.next();
+            if lantern {
+                loot::lantern(id)
+            } else {
+                loot::torch(id)
+            }
+        };
+        let (held, hung) = (tool(false), tool(true));
+        let (carried_torch, carried_lantern) = (tool(false), tool(true));
+        let (lying_torch, lying_lantern) = (tool(false), tool(true));
+        let mut save = sample(Class::Barbarian);
+        without_lights(&mut save);
+        let inv = &mut save.character.inventory;
+        // A hand free for the torch.
+        if inv.off_hand_blocked() {
+            let _ = inv.take(Place::Equipped(Slot::MainHand));
+        }
+        let _ = inv.take(Place::Equipped(Slot::OffHand));
+        let _ = inv.take(Place::Backpack(BACKPACK_SIZE - 1));
+        let _ = inv.take(Place::Backpack(BACKPACK_SIZE - 2));
+        assert!(inv.restore(Place::Equipped(Slot::OffHand), held.clone()));
+        assert!(inv.restore(Place::Equipped(Slot::Lantern), hung.clone()));
+        assert!(inv.restore(Place::Backpack(BACKPACK_SIZE - 1), carried_torch.clone()));
+        assert!(inv.restore(Place::Backpack(BACKPACK_SIZE - 2), carried_lantern.clone()));
+        let Spot::Floor(floor) = &mut save.spot else {
+            unreachable!("the sample is on a floor")
+        };
+        floor
+            .ground
+            .push((lying_torch.clone(), Vec2::new(2.5, 6.5)));
+        floor
+            .ground
+            .push((lying_lantern.clone(), Vec2::new(3.5, 6.25)));
+
+        let text = save.to_text();
+        // Each on a line of its own: the torch as an off-hand piece, the
+        // lantern as a kind of its own in the last slot.
+        let (off, lamp) = (Slot::OffHand.index(), Slot::Lantern.index());
+        assert!(
+            text.contains(&format!("worn = {off} {} ", held.id.0)),
+            "{text}"
+        );
+        assert!(
+            text.contains(&format!("worn = {lamp} {} ", hung.id.0)),
+            "{text}"
+        );
+        assert!(text.contains(" offhand torch 0 | Torch\n"), "{text}");
+        assert!(text.contains(" lantern | Lantern\n"), "{text}");
+        let back = Save::parse(&text).unwrap_or_else(|e| panic!("{e}\n{text}"));
+        assert_eq!(back.to_text(), text, "writing it again changes nothing");
+        let inv = &back.character.inventory;
+        assert_eq!(inv.equipped(Slot::OffHand), Some(&held));
+        assert_eq!(inv.equipped(Slot::Lantern), Some(&hung));
+        assert_eq!(
+            inv.get(Place::Backpack(BACKPACK_SIZE - 1)),
+            Some(&carried_torch)
+        );
+        assert_eq!(
+            inv.get(Place::Backpack(BACKPACK_SIZE - 2)),
+            Some(&carried_lantern)
+        );
+        assert_eq!(inv.light(), Some(crate::items::LightSource::Lantern));
+        let Spot::Floor(floor) = &back.spot else {
+            panic!("not on a floor")
+        };
+        for lying in [&lying_torch, &lying_lantern] {
+            assert!(floor.ground.iter().any(|(it, _)| it == lying), "{lying:?}");
+        }
+        // And on the merchant's stall, as the merchant lays them out.
+        let stock = crate::shop::Stock::for_visit(5, 3, Class::Barbarian, &mut ids).items;
+        assert_eq!(stock.iter().filter(|it| it.light().is_some()).count(), 2);
+        save.spot = Spot::Town {
+            leads_to: 11,
+            stock,
+            back: None,
+        };
+        let back = Save::parse(&save.to_text()).unwrap();
+        assert_eq!(back.spot, save.spot);
+    }
+
+    #[test]
+    fn a_save_from_before_lanterns_still_reads() {
+        // A file written before there was a lantern's slot: fourteen slots
+        // named by their places, none past the back's, and no torch or
+        // lantern anywhere in it.
+        let mut save = sample(Class::Ranger);
+        without_lights(&mut save);
+        let text = save.to_text();
+        assert!(
+            !text.contains("torch") && !text.contains("lantern"),
+            "{text}"
+        );
+        // The lantern's slot came last, so every other slot is named by the
+        // number it always was.
+        assert_eq!(Slot::ALL.len(), 15);
+        assert_eq!(Slot::ALL[14], Slot::Lantern);
+        assert_eq!(Slot::Lantern.index(), 14);
+        assert_eq!(Slot::Back.index(), 13);
+        let worn: Vec<usize> = text
+            .lines()
+            .filter_map(|line| line.strip_prefix("worn = "))
+            .map(|rest| rest.split(' ').next().unwrap().parse().unwrap())
+            .collect();
+        assert!(!worn.is_empty() && worn.iter().all(|&slot| slot < 14));
+        let back = Save::parse(&text).expect("an old file still reads");
+        assert_eq!(back.character.inventory, save.character.inventory);
+        assert_eq!(back.character.inventory.light(), None);
+        assert!(back.character.inventory.equipped(Slot::Lantern).is_none());
+        assert!(text.contains("\nversion = 1\n"), "the version stands");
+        let lantern = item_text(&loot::lantern(ItemId(9001)));
+        // Hung in its slot, it reads.
+        let hung = format!("{text}worn = 14 {lantern}\n");
+        let back = Save::parse(&hung).expect("a lantern in its slot");
+        assert_eq!(
+            back.character.inventory.light(),
+            Some(crate::items::LightSource::Lantern)
+        );
+        // A slot past the lantern's is no slot at all.
+        let bad = format!("{text}worn = 15 {lantern}\n");
+        assert!(Save::parse(&bad).unwrap_err().contains("no cell 15"));
+        // A lantern is worn only in its own slot, and a torch only in the
+        // off hand.
+        for slot in [Slot::OffHand, Slot::Trinket, Slot::Back] {
+            let odd = format!("{text}worn = {} {lantern}\n", slot.index());
+            let odd = without_slot(&odd, slot);
+            assert!(Save::parse(&odd).is_err(), "a lantern in {slot:?}");
+        }
+        let torch = item_text(&loot::torch(ItemId(9002)));
+        let odd = without_slot(&format!("{text}worn = 14 {torch}\n"), Slot::Lantern);
+        assert!(Save::parse(&odd).is_err(), "a torch at the belt");
+    }
+
+    /// `text` with no `worn` line but the last for `slot`, so whatever was
+    /// worn there before does not stand in the way of what is tried there.
+    fn without_slot(text: &str, slot: Slot) -> String {
+        let prefix = format!("worn = {} ", slot.index());
+        let lines: Vec<&str> = text.lines().collect();
+        let last = lines.iter().rposition(|l| l.starts_with(&prefix));
+        lines
+            .into_iter()
+            .enumerate()
+            .filter(|&(i, l)| !l.starts_with(&prefix) || Some(i) == last)
+            .map(|(_, l)| format!("{l}\n"))
+            .collect()
     }
 
     /// A legendary piece of `kind` carrying `enchants`, each with its power.

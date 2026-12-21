@@ -50,20 +50,26 @@
 //!   the Mage; sight elixirs are uncommon; a waystone, which opens a
 //!   portal to town and back, turns up about once every two or three
 //!   floors, from chests and enemies but never from a breakable.
+//! - **Lights.** A torch turns up now and then in a chest or a smashed
+//!   barrel, crate or urn, about one every floor or two; a lantern comes
+//!   only from a chest or a layer's boss, about once a layer of five
+//!   floors. Each is drawn for after the rest of what a source holds, so
+//!   it never takes another item's place.
 //! - **Enchants.** A rare piece carries one, an epic two, a legendary three
 //!   ([`enchants::count`]), all different and all of kinds its own kind may
 //!   carry ([`enchants::pool`]). Each leans towards what suits the class as
 //!   weapons do: most of the time it is one the class gets something from,
 //!   otherwise any. An enchanted piece is named for what it does in place
 //!   of a dark word: "Leeching Greataxe", "Barbed Hauberk of the Reaver". The
-//!   kit a run starts with, potions and trophies carry none.
+//!   kit a run starts with, potions, trophies, torches and lanterns carry
+//!   none.
 
 use crate::{
     combat::{self, EnemyKind},
     enchants::{self, Enchant, Enchantment},
     items::{
         Attribute, Attributes, BackKind, Character, Class, Consumable, Item, ItemIds, ItemKind,
-        OffHandKind, Place, Rarity, Slot, WeaponKind,
+        LightSource, OffHandKind, Place, Rarity, Slot, WeaponKind,
     },
     rng::Rng,
 };
@@ -87,7 +93,9 @@ pub enum Source {
 /// - a chest, a sub-boss and a boss always yield at least one item;
 /// - an ordinary enemy often yields nothing;
 /// - never more than [`MAX_DROP`] items;
-/// - every item has a fresh id from `ids` and `item_level == depth`.
+/// - every item has a fresh id from `ids` and `item_level == depth`, but a
+///   torch or a lantern, a plain tool of the first floor's level wherever
+///   it is found.
 pub fn roll(
     source: Source,
     depth: u32,
@@ -99,7 +107,7 @@ pub fn roll(
     let count = drop_count(source, odds.total() / 100.0, rng);
     let luck = luck(source);
     let mut smith = Smith::new(rng, ids, class, depth);
-    (0..count)
+    let mut items: Vec<Item> = (0..count)
         .map(|i| {
             // The sources that are a fight or a find in themselves always
             // lead with a piece of gear worth comparing, and a sub-boss's or
@@ -119,8 +127,54 @@ pub fn roll(
                 }
             }
         })
-        .collect()
+        .collect();
+    // A light is drawn for last, so everything else a source gives comes
+    // out as it did before torches and lanterns were found. It comes on top
+    // of the rest where there is room: a breakable that held nothing, any
+    // chest, a boss that left fewer than the most.
+    if let Some(which) = smith.light_find(source)
+        && items.len() < room(source)
+    {
+        items.push(smith.light(which));
+    }
+    items
 }
+
+/// The most items `source` holds with a light found among them: one for a
+/// breakable, as ever, else [`MAX_DROP`].
+fn room(source: Source) -> usize {
+    match source {
+        Source::Breakable => 1,
+        _ => MAX_DROP,
+    }
+}
+
+/// The chance a source holds a torch, and the chance it holds a lantern,
+/// beside whatever else it gives. A floor's breakables and chests come to
+/// about a torch every floor or two; a lantern comes only from a chest or
+/// a layer's boss, about once a layer of five floors (see
+/// `a_torch_turns_up_every_floor_or_two_and_a_lantern_about_once_a_layer`).
+/// Enemies but the boss carry neither.
+fn light_odds(source: Source) -> (f32, f32) {
+    match source {
+        Source::Breakable => (TORCH_BREAKABLE, 0.0),
+        Source::Chest { secret: false } => (TORCH_CHEST, LANTERN_CHEST),
+        Source::Chest { secret: true } => (TORCH_CHEST, LANTERN_SECRET),
+        Source::Enemy {
+            kind: EnemyKind::Lord,
+            ..
+        } => (0.0, LANTERN_BOSS),
+        Source::Enemy { .. } => (0.0, 0.0),
+    }
+}
+
+/// A torch's chance in a breakable that held nothing else, and in a chest.
+const TORCH_BREAKABLE: f32 = 0.006;
+const TORCH_CHEST: f32 = 0.04;
+/// A lantern's chance in a chest, a secret chest and a layer's boss.
+const LANTERN_CHEST: f32 = 0.01;
+const LANTERN_SECRET: f32 = 0.02;
+const LANTERN_BOSS: f32 = 0.15;
 
 /// The most items one [`roll`] gives.
 pub const MAX_DROP: usize = 6;
@@ -813,6 +867,31 @@ impl<'a> Smith<'a> {
         lantern(self.ids.next())
     }
 
+    /// Which light `source` holds, if any ([`light_odds`]). One draw from
+    /// the stream, and none at all from a source that never holds either.
+    fn light_find(&mut self, source: Source) -> Option<LightSource> {
+        let (torch, lantern) = light_odds(source);
+        if torch + lantern <= 0.0 {
+            return None;
+        }
+        let u = self.rng.unit();
+        if u < lantern {
+            Some(LightSource::Lantern)
+        } else if u < lantern + torch {
+            Some(LightSource::Torch)
+        } else {
+            None
+        }
+    }
+
+    /// The light `which`, made (see [`torch`] and [`lantern`]).
+    fn light(&mut self, which: LightSource) -> Item {
+        match which {
+            LightSource::Torch => self.torch(),
+            LightSource::Lantern => self.lantern(),
+        }
+    }
+
     fn consumable(&mut self, name: String, what: Consumable) -> Item {
         Item {
             id: self.ids.next(),
@@ -1043,9 +1122,11 @@ const STARTER_SALT: u64 = 0x57A2_7E25;
 /// The kit: a plain common weapon of the class's own kind in the main hand
 /// (Barbarian an axe, Ranger a bow, Mage a wand), a plain chest piece and
 /// sometimes one more plain piece of armour, none of them with bonuses; two
-/// health potions on the belt, and for the Mage a mana potion as well; an
-/// empty pack. Base attributes, no trait, no perks, no experience or
-/// currency, full health and mana.
+/// health potions on the belt, and for the Mage a mana potion as well; a
+/// torch in the pack and nothing else there, to take in hand in place of
+/// the off-hand piece (or the bow) when the dark calls for it. Base
+/// attributes, no trait, no perks, no experience or currency, full health
+/// and mana.
 pub fn starting_character(class: Class, seed: u64, ids: &mut ItemIds) -> Character {
     let mut rng = Rng::for_floor(seed, 0, STARTER_SALT ^ class as u64);
     let name = *rng.pick(&NAMES);
@@ -1064,6 +1145,8 @@ pub fn starting_character(class: Class, seed: u64, ids: &mut ItemIds) -> Charact
     if class == Class::Mage {
         belt.push(smith.mana_potion());
     }
+    // Made last and from no roll, so the rest of the kit is what it was.
+    let torch = smith.torch();
 
     // An empty inventory has room for all of it, and each piece goes in its
     // own slot, so none of this can be refused.
@@ -1077,6 +1160,7 @@ pub fn starting_character(class: Class, seed: u64, ids: &mut ItemIds) -> Charact
         inv.move_item(at, Place::Belt(cell))
             .expect("potions go on the belt");
     }
+    inv.add(torch).expect("an empty pack has room");
     character.health = character.max_health();
     character.mana = character.max_mana();
     character
@@ -1200,8 +1284,14 @@ mod tests {
             .collect()
     }
 
+    /// Whether `item` is a piece of rolled gear: not a consumable, nor a
+    /// torch or a lantern, which are plain tools found beside the rest.
+    fn is_gear(item: &Item) -> bool {
+        !item.is_consumable() && item.light().is_none()
+    }
+
     fn mean_rarity(items: &[Item]) -> f32 {
-        let gear: Vec<&Item> = items.iter().filter(|it| !it.is_consumable()).collect();
+        let gear: Vec<&Item> = items.iter().filter(|it| is_gear(it)).collect();
         gear.iter().map(|it| it.rarity as usize as f32).sum::<f32>() / gear.len() as f32
     }
 
@@ -1223,7 +1313,6 @@ mod tests {
     }
 
     fn assert_sane(item: &Item, depth: u32) {
-        assert_eq!(item.item_level, depth, "{}", item.name);
         let s = item.summary();
         assert!(s.len() <= 60, "{s:?} too long");
         assert!(s.bytes().all(|b| (b' '..=b'~').contains(&b)), "{s:?}");
@@ -1234,6 +1323,11 @@ mod tests {
         );
         assert!(item.name.bytes().all(|b| (b' '..=b'~').contains(&b)));
         assert_enchants_sane(item);
+        if item.light().is_some() {
+            assert_plain_tool(item);
+            return;
+        }
+        assert_eq!(item.item_level, depth, "{}", item.name);
         if item.is_consumable() {
             assert_eq!(item.rarity, Rarity::Common);
             assert!(item.bonuses.is_zero());
@@ -1297,6 +1391,33 @@ mod tests {
         }
     }
 
+    /// A torch or a lantern is a plain tool wherever it comes from: common,
+    /// of the first floor's level, with no armour, bonuses or enchants, and
+    /// named for what it is.
+    fn assert_plain_tool(item: &Item) {
+        let which = item.light().expect("a light");
+        let (name, kind) = match which {
+            LightSource::Torch => (
+                "Torch",
+                ItemKind::OffHand {
+                    kind: OffHandKind::Torch,
+                    armour: 0,
+                },
+            ),
+            LightSource::Lantern => ("Lantern", ItemKind::Lantern),
+        };
+        assert_eq!((item.name.as_str(), item.kind), (name, kind));
+        assert_eq!(item.rarity, Rarity::Common, "{}", item.name);
+        assert_eq!(item.item_level, 1, "{}", item.name);
+        assert!(item.bonuses.is_zero() && item.enchants.is_empty());
+        assert_eq!(item.armour(), 0);
+        let slot = match which {
+            LightSource::Torch => Slot::OffHand,
+            LightSource::Lantern => Slot::Lantern,
+        };
+        assert_eq!(item.slots(), &[slot]);
+    }
+
     // ---- roll: the contract -------------------------------------------------
 
     #[test]
@@ -1354,7 +1475,7 @@ mod tests {
             let mut ids = ItemIds::new();
             for _ in 0..300 {
                 let items = roll(source, 2, Class::Mage, &mut rng, &mut ids);
-                assert!(!items[0].is_consumable(), "{source:?}");
+                assert!(is_gear(&items[0]), "{source:?}");
             }
         }
     }
@@ -1370,7 +1491,7 @@ mod tests {
                 for _ in 0..2000 {
                     let items = roll(source, depth, Class::Barbarian, &mut rng, &mut ids);
                     let lead = &items[0];
-                    assert!(!lead.is_consumable(), "{source:?} led with {}", lead.name);
+                    assert!(is_gear(lead), "{source:?} led with {}", lead.name);
                     assert!(
                         lead.rarity >= floor,
                         "{source:?} depth {depth}: {}",
@@ -1400,7 +1521,7 @@ mod tests {
         };
         assert!(
             rest.iter()
-                .any(|it| it.rarity == Rarity::Common && !it.is_consumable())
+                .any(|it| it.rarity == Rarity::Common && is_gear(it))
         );
     }
 
@@ -1442,7 +1563,8 @@ mod tests {
         let counts = LADDER.map(|(name, source)| (name, mean(source)));
         println!("items per roll on the first floor: {counts:?}");
         assert!(counts.windows(2).all(|w| w[0].1 < w[1].1), "{counts:?}");
-        // A boss always gives four, and sometimes five or six.
+        // A boss always gives four, and sometimes five or six (now and then
+        // with a lantern among them).
         let boss = counts[6].1;
         assert!((4.5..4.75).contains(&boss), "boss {boss}");
     }
@@ -1460,7 +1582,7 @@ mod tests {
         // a source pays no gear at all.
         for _ in 0..gear * 100 {
             for item in roll(source, depth, Class::Ranger, &mut rng, &mut ids) {
-                if !item.is_consumable() {
+                if is_gear(&item) {
                     tiers[item.rarity as usize] += 1;
                     n += 1;
                 }
@@ -2196,8 +2318,8 @@ mod tests {
                     all += 1;
                     match item.kind {
                         ItemKind::Consumable(Consumable::HealthPotion(_)) => health += 1,
-                        ItemKind::Consumable(_) => {}
-                        _ => gear += 1,
+                        _ if is_gear(&item) => gear += 1,
+                        _ => {}
                     }
                 }
             }
@@ -2258,7 +2380,7 @@ mod tests {
                         })
                         .count(),
                 );
-                let gear = per_floor(items.iter().filter(|it| !it.is_consumable()).count());
+                let gear = per_floor(items.iter().filter(|it| is_gear(it)).count());
                 println!("breakables, {class:?} depth {depth}: {health:.2} health, {gear:.2} gear");
                 assert!(
                     (0.8..1.2).contains(&health),
@@ -2377,6 +2499,149 @@ mod tests {
         assert_sane(&stone, 7);
     }
 
+    // ---- torches and lanterns ---------------------------------------------------
+
+    /// About how many barrels, crates and urns stand on a floor.
+    const BREAKABLES_A_FLOOR: usize = 50;
+
+    /// Torches and lanterns from one floor at `depth`, averaged over
+    /// `floors` generated floors: its enemies and chests (see
+    /// [`floor_sources`]) and its breakables, all smashed.
+    fn floor_lights(depth: u32, floors: u64) -> (f32, f32) {
+        let (mut torches, mut lanterns) = (0usize, 0usize);
+        let mut ids = ItemIds::new();
+        for seed in 0..floors {
+            let mut rng = Rng::for_floor(seed, depth, 0x300);
+            let mut sources = floor_sources(seed, depth);
+            sources.extend([BREAKABLE; BREAKABLES_A_FLOOR]);
+            for source in sources {
+                for item in roll(source, depth, Class::Barbarian, &mut rng, &mut ids) {
+                    match item.light() {
+                        Some(LightSource::Torch) => torches += 1,
+                        Some(LightSource::Lantern) => lanterns += 1,
+                        None => {}
+                    }
+                }
+            }
+        }
+        let per = |n: usize| n as f32 / floors as f32;
+        (per(torches), per(lanterns))
+    }
+
+    #[test]
+    fn a_torch_turns_up_every_floor_or_two_and_a_lantern_about_once_a_layer() {
+        // Measured over 400 floors: about 0.65 torches a floor over the
+        // first layer and 0.8 deeper down, where there are more secret
+        // rooms; about 0.8 lanterns over the first layer, the boss's floor
+        // giving the most, and 0.2 to 0.3 a floor deeper down.
+        let mut first_layer = 0.0;
+        for depth in [1, 2, 3, 4, 5, 10, 23] {
+            let (torches, lanterns) = floor_lights(depth, 400);
+            println!("depth {depth}: {torches:.2} torches, {lanterns:.3} lanterns a floor");
+            assert!(
+                (0.5..=1.0).contains(&torches),
+                "depth {depth}: {torches} torches"
+            );
+            assert!(lanterns < 0.4, "depth {depth}: {lanterns} lanterns");
+            if depth <= crate::run::FLOORS_PER_LAYER {
+                first_layer += lanterns;
+            }
+        }
+        assert!(
+            (0.5..=1.3).contains(&first_layer),
+            "{first_layer} lanterns over the first layer"
+        );
+    }
+
+    #[test]
+    fn lights_come_from_chests_breakables_and_the_boss_only() {
+        // (torches, lanterns) a roll on the first floor and deep down.
+        let rates = |source: Source, depth: u32| {
+            let n = 40_000;
+            let items = many(source, depth, Class::Mage, n, 41);
+            let count = |which| items.iter().filter(|it| it.light() == Some(which)).count();
+            (
+                count(LightSource::Torch) as f32 / n as f32,
+                count(LightSource::Lantern) as f32 / n as f32,
+            )
+        };
+        for depth in [1, 12] {
+            // No enemy carries one but a layer's boss, who never has a torch.
+            for source in [ENEMY, ELITE, SUB_BOSS] {
+                assert_eq!(rates(source, depth), (0.0, 0.0), "{source:?}");
+            }
+            let (torch, lantern) = rates(BOSS, depth);
+            assert_eq!(torch, 0.0);
+            assert!((0.11..0.16).contains(&lantern), "boss {lantern}");
+            // A breakable now and then holds a torch, never a lantern.
+            let (torch, lantern) = rates(BREAKABLE, depth);
+            assert!((0.004..0.008).contains(&torch), "breakable {torch}");
+            assert_eq!(lantern, 0.0);
+            // A chest a torch about one time in twenty-five, a lantern
+            // seldom, and a secret chest twice as often.
+            let (torch, chest) = rates(CHEST, depth);
+            assert!((0.035..0.045).contains(&torch), "chest {torch}");
+            let (torch, secret) = rates(SECRET, depth);
+            assert!((0.035..0.045).contains(&torch), "secret chest {torch}");
+            assert!((0.007..0.013).contains(&chest), "chest {chest}");
+            assert!((0.016..0.024).contains(&secret), "secret chest {secret}");
+        }
+        // Found deep down, each is the plain tool a first floor's is.
+        let deep: Vec<Item> = [CHEST, SECRET, BOSS]
+            .into_iter()
+            .flat_map(|source| many(source, 30, Class::Ranger, 3000, 8))
+            .filter(|it| it.light().is_some())
+            .collect();
+        for which in [LightSource::Torch, LightSource::Lantern] {
+            assert!(deep.iter().any(|it| it.light() == Some(which)), "{which:?}");
+        }
+        for it in &deep {
+            assert_sane(it, 30);
+        }
+    }
+
+    #[test]
+    fn a_light_found_takes_no_other_item_s_place() {
+        // A light is drawn for after everything else, so it comes last, on
+        // top of what the source gives: a chest or a boss still gives its
+        // own besides.
+        for source in [BREAKABLE, CHEST, SECRET, BOSS] {
+            let mut rng = Rng::new(17);
+            let mut ids = ItemIds::new();
+            let mut lit = 0;
+            for _ in 0..20_000 {
+                let items = roll(source, 3, Class::Ranger, &mut rng, &mut ids);
+                let at = items.iter().position(|it| it.light().is_some());
+                if let Some(at) = at {
+                    assert_eq!(at, items.len() - 1, "{source:?}: the light is last");
+                    lit += 1;
+                }
+                if must_pay(source) {
+                    assert!(items.iter().any(|it| it.light().is_none()));
+                }
+            }
+            assert!(lit > 0, "{source:?} gave no light");
+        }
+    }
+
+    #[test]
+    fn the_kit_s_torch_takes_a_free_off_hand_or_puts_the_bow_away() {
+        for class in Class::ALL {
+            let mut c = starting_character(class, 3, &mut ItemIds::new());
+            let main = c.inventory.equipped(Slot::MainHand).unwrap().clone();
+            assert_eq!(c.inventory.equip(Place::Backpack(0)), Ok(Slot::OffHand));
+            assert_eq!(c.inventory.light(), Some(LightSource::Torch));
+            if main.two_handed() {
+                // The bow takes both hands, so it comes off for the torch.
+                assert!(c.inventory.equipped(Slot::MainHand).is_none());
+                assert!(c.inventory.items().any(|(_, it)| *it == main));
+            } else {
+                assert_eq!(c.inventory.equipped(Slot::MainHand), Some(&main));
+            }
+            assert_inventory_rules(&c);
+        }
+    }
+
     // ---- the starting character ---------------------------------------------------
 
     fn assert_inventory_rules(c: &Character) {
@@ -2479,8 +2744,12 @@ mod tests {
                     .filter(|&&s| inv.equipped(s).is_some())
                     .count();
                 assert_eq!(worn, 1 + armour.len());
-
-                assert_eq!(inv.free_backpack_cells(), BACKPACK_SIZE);
+                // No light is worn: the torch waits in the pack.
+                assert_eq!(inv.light(), None);
+                assert_eq!(inv.free_backpack_cells(), BACKPACK_SIZE - 1);
+                let torch = inv.get(Place::Backpack(0)).expect("a torch in the pack");
+                assert_eq!(torch.light(), Some(LightSource::Torch));
+                assert_plain_tool(torch);
                 let belt: Vec<&Item> = (0..BELT_SIZE)
                     .filter_map(|i| inv.get(Place::Belt(i)))
                     .collect();

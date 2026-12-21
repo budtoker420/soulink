@@ -39,7 +39,7 @@ use crate::{
         self as inv, BLOOD, BLOOD_BRIGHT, BONE, BRONZE, BRONZE_DK, CELL_BG, CELL_EDGE, DIM_TEXT,
         FAINT, GOLD, Rect, SELECT, board_panel, corner_ticks, leather_plate, rarity_color,
     },
-    items::{Attribute, Character, Class, Consumable, Rarity, Slot, WeaponKind},
+    items::{Attribute, Character, Class, Consumable, OffHandKind, Rarity, Slot, WeaponKind},
     shop_ui::draw_selection,
     training,
     traits::{self, Trait},
@@ -94,7 +94,7 @@ pub fn starting_potions(class: Class) -> (usize, usize) {
 }
 
 /// What the class sets out with, in words: "Axe, chest piece, 2 health
-/// potions".
+/// potions, torch".
 pub fn kit_line(class: Class) -> String {
     let (health, mana) = starting_potions(class);
     let mut line = format!(
@@ -106,11 +106,13 @@ pub fn kit_line(class: Class) -> String {
         1 => line.push_str(", mana potion"),
         n => line.push_str(&format!(", {n} mana potions")),
     }
+    // In the pack, for the off hand.
+    line.push_str(", torch");
     line
 }
 
 /// The icons of what the class sets out with, in the order the line names
-/// them: the weapon, the chest piece, then the potions.
+/// them: the weapon, the chest piece, the potions, then the torch.
 fn kit_icons(class: Class) -> Vec<Icon> {
     let (health, mana) = starting_potions(class);
     let mut out = vec![
@@ -125,12 +127,13 @@ fn kit_icons(class: Class) -> Vec<Icon> {
         Icon::Potion(Consumable::ManaPotion(0)),
         mana,
     ));
+    out.push(Icon::OffHand(OffHandKind::Torch));
     out
 }
 
 /// The most icons any class's kit has: what the icon row is laid out for.
 #[cfg(test)]
-const KIT_MAX: usize = 5;
+const KIT_MAX: usize = 6;
 
 /// A fresh character of `class`: where the starting health and mana come
 /// from.
@@ -1608,15 +1611,15 @@ mod tests {
         );
         assert_eq!(
             kit_line(Class::Barbarian),
-            "Axe, chest piece, 2 health potions"
+            "Axe, chest piece, 2 health potions, torch"
         );
         assert_eq!(
             kit_line(Class::Ranger),
-            "Bow, chest piece, 2 health potions"
+            "Bow, chest piece, 2 health potions, torch"
         );
         assert_eq!(
             kit_line(Class::Mage),
-            "Wand, chest piece, 2 health potions, mana potion"
+            "Wand, chest piece, 2 health potions, mana potion, torch"
         );
         assert_eq!(
             carried_line(120),
@@ -1647,6 +1650,14 @@ mod tests {
                 let health = count(|c| matches!(c, Consumable::HealthPotion(_)));
                 let mana = count(|c| matches!(c, Consumable::ManaPotion(_)));
                 assert_eq!((health, mana), starting_potions(class), "{class:?}");
+                // A torch in the pack, not in hand.
+                let torches = inv
+                    .items()
+                    .filter(|(_, it)| it.light() == Some(crate::items::LightSource::Torch))
+                    .map(|(at, _)| at)
+                    .collect::<Vec<_>>();
+                assert!(matches!(torches[..], [Place::Backpack(_)]), "{class:?}");
+                assert_eq!(inv.light(), None);
                 // Health and mana as the cards give them.
                 assert_eq!(ch.max_health(), fresh(class).max_health());
                 assert_eq!(ch.max_mana(), fresh(class).max_mana());
