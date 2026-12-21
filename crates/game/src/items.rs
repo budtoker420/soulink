@@ -1080,7 +1080,8 @@ impl Character {
 /// gear from the real loot generator, for testing and looking at the
 /// inventory screen. Roughly two thirds of the slots filled, a dozen
 /// backpack items of mixed rarity and kind (including a two-hander and a
-/// ring), three potions on the belt, a few perks in each state.
+/// ring), three potions and a waystone on the belt, a few perks in each
+/// state.
 /// Deterministic for a seed.
 ///
 /// What it always contains, for the screen's edge cases:
@@ -1093,7 +1094,8 @@ impl Character {
 ///   off-hand piece (which displaces a held two-hander), an amulet, a
 ///   trinket, three armour pieces, a piece for the back (the Ranger's a
 ///   quiver, the others' a cloak) and a Sight Elixir; every rarity appears.
-/// - belt, cells 0 to 2: two health potions and a mana potion.
+/// - belt, cells 0 to 3: two health potions, a mana potion and a
+///   waystone.
 #[cfg(test)]
 pub fn sample_character(class: Class, seed: u64) -> Character {
     use crate::{loot::Smith, rng::Rng};
@@ -1207,7 +1209,12 @@ pub fn sample_character(class: Class, seed: u64) -> Character {
     }
 
     // Belt.
-    let belt = [f.health_potion(), f.health_potion(), f.mana_potion()];
+    let belt = [
+        f.health_potion(),
+        f.health_potion(),
+        f.mana_potion(),
+        f.waystone(),
+    ];
     for (cell, item) in inv.belt.iter_mut().zip(belt) {
         *cell = Some(item);
     }
@@ -1452,6 +1459,10 @@ mod tests {
         assert_eq!(
             item(4, ItemKind::Consumable(Consumable::ManaPotion(30))).summary(),
             "Mana potion  +30 mana"
+        );
+        assert_eq!(
+            item(4, ItemKind::Consumable(Consumable::Waystone)).summary(),
+            "Waystone  opens a portal to town and back"
         );
         assert_eq!(shield(5).summary(), "Common Shield  6 armour");
         let r = bonus(
@@ -2493,11 +2504,12 @@ mod tests {
                     assert!(pack.iter().any(|it| it.rarity == r), "no {r:?}");
                 }
 
-                // Belt: three potions.
+                // Belt: three potions and a waystone.
                 let belt: Vec<&Item> = (0..BELT_SIZE)
                     .filter_map(|i| inv.get(Place::Belt(i)))
                     .collect();
-                assert_eq!(belt.len(), 3);
+                assert_eq!(belt.len(), 4);
+                assert_eq!(belt[3].kind, ItemKind::Consumable(Consumable::Waystone));
 
                 // Every item is sane.
                 for (_, it) in inv.items() {

@@ -715,6 +715,7 @@ mod tests {
         for kind in [
             ItemKind::Trophy,
             ItemKind::Consumable(crate::items::Consumable::SightElixir),
+            ItemKind::Consumable(crate::items::Consumable::Waystone),
         ] {
             assert!(pool(&kind).is_empty());
         }
