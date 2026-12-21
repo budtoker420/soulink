@@ -11,6 +11,27 @@ spec (`docs/SPEC.md`) holds the current ones.
 
 ### 21 December 2026
 
+#### A way back to town
+
+- **Waystones.** A new consumable, found now and then in chests and on the
+  slain: about one every two or three floors over the first layer. It is
+  never for sale. It is worth 60 coin on the first floor.
+- **Set down, it opens a portal to town.** From the belt, on any floor no
+  boss holds, a portal tears open a pace ahead. Through it is the town as
+  after a layer: a rest, the trainer, and the merchant with goods laid out
+  for that visit.
+- **The town's portal leads back to the floor exactly as it was left.**
+  The player comes back where they stepped from. Every enemy is where it
+  stood, with the health it had and after the player if it was. Chests,
+  props, secret doors, what lay on the ground and the map are as they
+  were. The portal then shuts: one stone is one visit.
+- **It is saved like everything else.** A game saved in town on a visit
+  keeps the floor to go back to, and the characters list says which floor
+  the character is away from. Older saves read as they did; the format's
+  version is unchanged.
+- **`--waystone`** starts a run with one on the belt, and for a picture
+  sets one down first.
+
 #### Enemies that are a match for the player
 
 - **Enemies hit harder and take more killing.** On the first floor a

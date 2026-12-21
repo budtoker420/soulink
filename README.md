@@ -85,6 +85,9 @@ Working today:
   reached by the portal a layer's boss leaves behind. A merchant buys and sells potions, weapons and
   armour, a trainer teaches perks, and its own portal leads down into the
   next layer. A run starts there.
+- **Waystones**: a stone found now and then in chests and on the slain.
+  Set down, it opens a portal to the town from the middle of a layer, and
+  the town's portal leads back to the floor exactly as it was left.
 - **Currency**: coin from kills, chests and secret rooms and from selling
   loot. A twentieth of it passes to the next run when the character dies.
 - **Furnishings**: barrels, crates, urns and furniture to smash for loot, and
@@ -133,7 +136,7 @@ output repeats. Run with `--help` for the full list.
 | R | Loose the trait, if it is one that is loosed (Bloodinfused's rage) |
 | E | Use: take, open, search a wall, step through a portal, trade, train |
 | I, M | Inventory, map |
-| 1 to 6 | Potions |
+| 1 to 6 | Use what is on the belt: potions, a waystone |
 | Esc | Pause |
 
 The code is three crates: `crates/dungeon` generates floors, `crates/engine`

@@ -65,6 +65,9 @@ character's power through levels and better equipment.
   on the map. The stairs open too: the portal is a choice, and going down
   the stairs passes [Town] by. A portal in [Town] takes the player back into
   the dungeon. **(proposed)** It leads to the first floor of the next layer.
+- A **waystone** (section 4.1c) opens a portal to [Town] from any floor
+  that no boss holds, and the town's portal then leads back to that floor
+  as it was left.
 - Layers are **endless**: there is no final layer. Each one is harder than the
   last.
 - **Permadeath**: death ends the run for good. The character, gear and levels
@@ -95,7 +98,8 @@ hub between layers: no enemies, no combat, nothing to smash or to find.
   trees, and over the wall the country's trees and a far tower; none of
   it can be reached and none of it is on the map. All of the square is on
   the map from the start, with its people and its portal marked.
-- **Arriving**: by portal, after completing a layer. The player arrives in
+- **Arriving**: by portal, after completing a layer, or part way through
+  one by a waystone (section 4.1c). The player arrives in
   front of the portal, facing the square, out of its reach. **(proposed)**
   Arriving rests them: health, mana and stamina are full again.
 - **Dealing with the townsfolk**: the use key, facing one of them from
@@ -110,7 +114,8 @@ hub between layers: no enemies, no combat, nothing to smash or to find.
   The merchant lays out fresh goods on each visit, made for the layer ahead
   (section 4.5).
 - **Leaving**: a portal in [Town] returns the player to the dungeon. Its
-  prompt says which layer it leads to.
+  prompt says which layer it leads to, or on a visit by waystone which
+  floor it leads back to.
 - **A run starts in [Town]**, so the currency carried over from the last run
   can be spent before the first descent. So does the run after a death.
 - The run is saved on arriving in [Town] (section 4.7).
@@ -119,6 +124,63 @@ hub between layers: no enemies, no combat, nothing to smash or to find.
 - On the command line, `--town` starts there (with `--depth`, its portal
   leads to that floor) and `--depth` alone starts on a floor of the
   dungeon. `--coins` fills the purse.
+
+### 4.1c The waystone
+A **waystone** is a way to [Town] and back in the middle of a layer. It is a
+consumable (section 4.5), found and not bought.
+
+- **Finding one**: waystones drop from enemies and sit in chests, in the
+  place of a piece of gear, so the potions' odds are as they were. Of a
+  hundred items an ordinary enemy drops 1.5 are waystones (thinned with
+  depth as its gear is), an elite's 3, a sub-boss's or a boss's 4, a
+  chest's 2 and a secret chest's 6; a barrel, crate or urn never holds
+  one. That comes to about one waystone every two or three floors over the
+  first layer and about one every other floor deep down. The merchant
+  never stocks them. One is worth 60 coin on the first floor (section
+  4.5), twice a sight elixir, so the merchant pays 7 for it there.
+- **The stone**: a small rough standing stone on a slab, of the grey of
+  the portal's ring, with the rune for a journey cut in its face and lit
+  in the portal's cold sea-green. It goes on the belt like a potion.
+
+- **Setting it down**: from the belt, with its key or from the inventory
+  screen, on a floor of the dungeon. The stone is used up and a portal
+  tears open 1.2 tiles ahead of the player, facing them, on open ground in
+  plain sight; if there is no room ahead it opens to one side, and behind
+  only when there is nowhere else. Where it can it takes a spot with room
+  to walk round it, so it does not stop up a passage it need not. It opens
+  as a boss's does, over 1.2 seconds, is solid, hums, shows on the map,
+  and prompts "Portal to town". Set down from the inventory screen, the
+  screen closes.
+- **Where it will not work**, and the stone is kept: in [Town]; where a
+  portal already stands (its own, or a fallen boss's); on a boss floor
+  while the boss stands, since what seals the way down seals every way
+  out; and where nothing within reach is clear of the walls, the stairs
+  and whatever else stands there. The player is told which.
+- **The visit**: through the portal is [Town], as after a layer. The
+  player is rested, and trades and trains as on any visit. The merchant's
+  goods are that visit's own: of the same sorts and the same make as the
+  ones laid out before the layer, but not the same goods, so what was
+  bought then is not there to buy again. The same floor always gives the
+  same visit's goods. The run stays at the floor it was on.
+- **Coming back**: the town's portal prompts "Portal back to floor N" and
+  leads to the floor the stone was set down on, **exactly as it was left**,
+  the player where they stepped from and facing as they faced. Nothing
+  moved while they were away and nobody followed: every enemy is where it
+  stood, living, dying or in the middle of a blow, with the health it had
+  and after the player if it was; every chest, prop and secret door is as
+  it was; what lay on the ground lies there; the map is as it was drawn.
+  The floor waits as long as the visit lasts.
+- **The portal shuts** behind whoever comes back by it, over 1.2 seconds,
+  and is gone, stones and all. One stone is one visit. Taking the stairs
+  with the portal still open leaves it behind, and the stone is spent.
+- **Saved** like anything else (section 4.7). A game saved beside the open
+  portal finds it open. A game saved in [Town] on a visit keeps the floor
+  it goes back to, as a save keeps any floor, and carried on comes back to
+  it the same way: what is over in a moment (a blow half made, a body
+  still falling) is not kept. If that floor no longer comes out as it did,
+  the player comes back to its entrance and is told so.
+- On the command line, `--waystone` starts with one on the belt, and with
+  `--screenshot` sets one down first so its portal stands open ahead.
 
 ### 4.1c Furnishings
 The dungeon is not bare. Every floor is furnished from its seed, the same
@@ -466,7 +528,8 @@ keeps.
   drop the weapon it carried.
 
 ### 4.5 Loot and gear
-- Items drop from enemies and sit in chests and secret rooms.
+- Items drop from enemies and sit in chests and secret rooms. Among them,
+  now and then, is a waystone (section 4.1c).
 - Gear goes into equipment slots (weapon, armour pieces, trinkets) and changes
   the player's stats.
 - **(proposed)** **Armour** is carried by the seven armour pieces, a shield
@@ -667,7 +730,8 @@ keeps.
   or 8 by rarity, common to legendary; plus 6 for each point of its
   bonuses. An enchant adds nothing of its own: rarity sets how many a
   piece carries, and so already prices them. A health
-  potion is worth 15, a mana potion 12, a sight elixir 30. All of it is 20%
+  potion is worth 15, a mana potion 12, a sight elixir 30, a waystone 60.
+  All of it is 20%
   more for every floor of the item's level.
 - **(proposed)** **Buying and selling.** The merchant asks an item's worth
   for a consumable and twice its worth for gear, and pays an eighth of its
@@ -846,8 +910,9 @@ keeps.
   and what has become of the floor: who is left and where, with their
   health and whether they had noticed the player, which chests are open,
   what is smashed, what lies on the ground, what is on the map, which
-  secret doors are found, and a fallen boss's portal. In [Town], the
-  merchant's goods as they stand. What is over in a moment is not kept: a
+  secret doors are found, and an open portal, a fallen boss's or one a
+  waystone called up. In [Town], the merchant's goods as they stand, and on
+  a visit by waystone the floor it goes back to (section 4.1c). What is over in a moment is not kept: a
   swing half made, an arrow in the air, an enemy's raised arm.
 - **When it is written**: on arriving on a floor or in [Town], every minute
   of play, on leaving for the characters screen, and when the game closes,
@@ -880,7 +945,7 @@ keeps.
   format's version is unchanged.
 - On the command line, asking for a class, a place to start or something
   to start with (`--class`, `--depth`, `--pos`, `--town`, `--xp`, `--coins`,
-  `--loot`, `--explored`, `--reveal`) skips both screens and begins that
+  `--loot`, `--waystone`, `--explored`, `--reveal`) skips both screens and begins that
   run at once as a new character, saved like any other.
 
 ### 4.8 Presentation
