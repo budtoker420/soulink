@@ -163,6 +163,9 @@ keeps.
   on, and the brute and the lord loom. Arrows and spells fly at chest
   height, 0.62 up, for the player and the enemies alike.
 - Health, and the stats that gear and levels modify.
+- **(proposed)** **Armour** is the sum of the armour on everything worn
+  (section 4.5). It turns aside a share of each blow that lands or is
+  blocked, more of a light blow than of a heavy one (section 4.3).
 - **Health comes back by itself**, slowly: 0.2 a second at Vitality 10,
   3% more or less for each point of Vitality either way (section 4.6), so
   a Barbarian sets out mending about 0.22 a second, a Ranger 0.2 and a
@@ -236,6 +239,34 @@ keeps.
   **parried**: no damage, no stamina, and the attacker is left open. The
   guard cannot go up during a windup; attacking from it drops it and swings
   at once; raising it drops a charge.
+- **(proposed)** **Armour.** A blow that reaches the player and is not
+  dodged or parried first loses the share the armour worn turns aside:
+  armour / (armour + 8 x the blow's damage), never more than 75%. The
+  armour is the sum over everything equipped (section 4.5). It is measured
+  against the blow, so the same armour turns more of a light blow than of
+  a heavy one, and a boss's blow is still best dodged or parried. This
+  holds for an enemy's melee blow, an arrow, a bolt and the edge of a
+  bolt's blast, each measured at its own size, so the blast's 60% loses a
+  larger share than the whole bolt would have. A blow that lands loses that
+  share. A blocked blow loses it first, and the guard's share of what is
+  left gets through (30%, 10% with a shield, 60% bare-handed); the stamina
+  a block costs is the whole blow's, armour or no. Thorns returns its share
+  of the whole blow, not of what was felt. Nothing about the enemies changed
+  with it: the player is tougher than before by what their kit turns. On
+  the first floor:
+
+  | Armour worn | Ghoul (6) | Skeleton, bare-handed (8) | Sub-boss (22) | Boss (28) |
+  |---|---|---|---|---|
+  | A starting chest piece (8) | 14%, 5.1 felt | 11%, 7.1 felt | 4%, 21.0 felt | 3%, 27.0 felt |
+  | A full common kit (27) | 36%, 3.8 felt | 30%, 5.6 felt | 13%, 19.1 felt | 11%, 25.0 felt |
+  | A full rare kit with a shield and a cloak (49) | 51%, 3.0 felt | 43%, 4.5 felt | 22%, 17.2 felt | 18%, 23.0 felt |
+
+  Armour on gear grows 10% a floor as enemy damage does, so a kit that
+  keeps pace with the floors turns about the same share all the way down.
+  A character who puts on the best armour found turns about an eighth of a
+  bare-handed skeleton's blow on the first floor, about a third (31% to
+  42%) by the first layer's boss, and about two fifths through the second
+  layer; of a boss's blow it never turns as much as a fifth.
 - Bows, staves and wands keep shooting while the button is held. They have
   no chain, no heavy and no guard, but sprint and dodge like anyone.
 - **(proposed)** **Enchants in the fight** (section 4.5) work on top of all
@@ -328,6 +359,15 @@ keeps.
 - Items drop from enemies and sit in chests and secret rooms.
 - Gear goes into equipment slots (weapon, armour pieces, trinkets) and changes
   the player's stats.
+- **(proposed)** **Armour** is carried by the seven armour pieces, a shield
+  and a cloak, and what is worn adds up. On the first floor a common piece
+  carries: chest 8, legs 5, head 4, shoulders 3, feet 3, hands 2, waist 2
+  (27 for all seven), a shield 6, a cloak 2. An uncommon piece carries 1.2
+  times as much, a rare 1.4, an epic 1.65 and a legendary 1.95, each rolled
+  up to a tenth either way, and all of it 10% more for every floor further
+  down, as enemy damage grows. A run starts in a plain chest piece and,
+  half the time, one plain piece more for the head, hands or feet. What
+  armour does in a fight is in section 4.3.
 - **The back** is a slot of its own and holds one thing: a cloak or a
   quiver. A cloak carries a little armour, about as much as a belt. A
   quiver carries none and one more bonus in its place. Neither takes a
@@ -407,7 +447,7 @@ keeps.
     | Berserk | Up to that share more damage, growing evenly from nothing at full health to its full at a quarter of health and below. | 15 to 30% | 40% |
     | Plunder | A kill made by the chain's finisher or a heavy pays that share more coin. | 25 to 50% | 75% |
     | Siphoning | A kill gives back that much mana. | 2 to 5 mana | 10 |
-    | Thorns | An enemy whose melee blow lands on the player or is blocked takes that share of the blow's damage. Not on a parried or dodged blow, and not from arrows or bolts. It can kill, and that is a kill like any other. | 40 to 80% | 150% |
+    | Thorns | An enemy whose melee blow lands on the player or is blocked takes that share of the blow's damage, the whole blow's before armour turns any of it. Not on a parried or dodged blow, and not from arrows or bolts. It can kill, and that is a kill like any other. | 40 to 80% | 150% |
     | Riposte | After a parry, the next swing that reaches an enemy within 2 s deals that share more, to all it hits, and is then spent. A swing at the air does not spend it. | 30 to 60% | 100% |
     | Slipstream | A blow that passes through a dodge gives back that much stamina, once per dodge. | 10 to 20 stamina | 20 |
     | Reaver | A kill gives back that much stamina. | 8 to 15 stamina | 30 |
@@ -464,8 +504,8 @@ keeps.
 - Inventory screen to compare, equip and drop. It is the character sheet
   too, where attribute points are spent (section 4.6). Under the attributes
   it shows experience across a row, then health, mana and maximum stamina,
-  then armour, damage as dealt and coin. Under the perks it
-  names the run's trait and the class's passive, what each gives and, in
+  then armour (all that is worn, added up), damage as dealt and coin. Under
+  the perks it names the run's trait and the class's passive, what each gives and, in
   red, what it costs, and where a trait's count stands ("Rage 90 of 150").
 - **Consumables** (potions and the like) are a third kind of item beside
   weapons and armour. They are used up.

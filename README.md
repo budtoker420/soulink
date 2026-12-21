@@ -56,7 +56,9 @@ Working today:
   stairs, in layers of five with sub-boss and boss floors. The stairs stay
   sealed while a boss lives.
 - **Combat**: melee, ranged and magic attacks, stamina, light and heavy chains,
-  dodging, guarding and parrying, and enemies that can be staggered.
+  dodging, guarding and parrying, and enemies that can be staggered. The
+  armour worn turns aside a share of every blow that lands or is blocked,
+  more of a light blow than of a heavy one.
 - **Enemies**: skeletons and ghouls with elite versions, a sub-boss and a boss,
   all jointed and animated.
 - **Loot**: generated items with rarities, equipment slots (the back among
