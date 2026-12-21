@@ -741,31 +741,48 @@ impl Inventory {
     /// backpack has room for what comes off (the screen shows the error if
     /// the player tries).
     pub fn compare(&self, place: Place) -> Attributes {
-        let Some(item) = self.get(place) else {
+        let Some((item, off)) = self.swap_for(place) else {
             return Attributes::ZERO;
         };
+        let lost = off
+            .iter()
+            .fold(Attributes::ZERO, |acc, it| acc.plus(it.bonuses));
+        item.bonuses.minus(lost)
+    }
+
+    /// The total armour worn if the item at `place` were equipped via
+    /// `equip`, counting what it would take off as [`Self::compare`] does
+    /// (a two-hander takes the shield off with it). None for consumables
+    /// and items already equipped.
+    pub fn armour_if_equipped(&self, place: Place) -> Option<u32> {
+        let (item, off) = self.swap_for(place)?;
+        let lost: u32 = off.iter().map(|it| it.armour()).sum();
+        Some(self.armour().saturating_sub(lost) + item.armour())
+    }
+
+    /// The item at `place` and what equipping it would take off: whatever is
+    /// in the slot it goes to, the off hand under a two-hander, and a
+    /// two-hander in the way of an off hand. None for consumables, for items
+    /// already equipped and for an empty place.
+    fn swap_for(&self, place: Place) -> Option<(&Item, Vec<&Item>)> {
+        let item = self.get(place)?;
         if matches!(place, Place::Equipped(_)) {
-            return Attributes::ZERO;
+            return None;
         }
-        let Some(slot) = self.best_slot(item) else {
-            return Attributes::ZERO;
-        };
-        let mut lost = Attributes::ZERO;
-        if let Some(old) = self.equipped(slot) {
-            lost = lost.plus(old.bonuses);
-        }
+        let slot = self.best_slot(item)?;
+        let mut off: Vec<&Item> = self.equipped(slot).into_iter().collect();
         if item.two_handed()
-            && let Some(off) = self.equipped(Slot::OffHand)
+            && let Some(hand) = self.equipped(Slot::OffHand)
         {
-            lost = lost.plus(off.bonuses);
+            off.push(hand);
         }
         if slot == Slot::OffHand
             && let Some(main) = self.equipped(Slot::MainHand)
             && main.two_handed()
         {
-            lost = lost.plus(main.bonuses);
+            off.push(main);
         }
-        item.bonuses.minus(lost)
+        Some((item, off))
     }
 
     /// Number of free backpack cells.
@@ -2175,6 +2192,46 @@ mod tests {
             bonus(shield(2), Attribute::Vitality, 4),
         );
         assert_eq!(inv.compare(Place::Backpack(0)), attrs([-8, 4, 0, 0, 0, 0]));
+    }
+
+    #[test]
+    fn armour_if_equipped_counts_what_comes_off() {
+        let mut inv = Inventory::new();
+        put(&mut inv, Place::Equipped(Slot::Head), helm(1));
+        put(&mut inv, MAIN, sword(2));
+        put(&mut inv, OFF, shield(3));
+        put(&mut inv, Place::Backpack(0), armour(4, Slot::Head, 9));
+        put(&mut inv, Place::Backpack(1), greataxe(5));
+        put(&mut inv, Place::Backpack(2), cloak(6));
+        put(&mut inv, Place::Backpack(3), quiver(7));
+        put(&mut inv, Place::Backpack(4), potion(8));
+        assert_eq!(inv.armour(), 4 + 6);
+
+        // A better helm in place of the worn one.
+        assert_eq!(inv.armour_if_equipped(Place::Backpack(0)), Some(9 + 6));
+        // A two-hander takes the shield off with it.
+        assert_eq!(inv.armour_if_equipped(Place::Backpack(1)), Some(4));
+        // A cloak into an empty slot adds its own; a quiver adds nothing.
+        assert_eq!(inv.armour_if_equipped(Place::Backpack(2)), Some(4 + 6 + 2));
+        assert_eq!(inv.armour_if_equipped(Place::Backpack(3)), Some(4 + 6));
+        // Consumables, worn items and empty places have nothing to say.
+        assert_eq!(inv.armour_if_equipped(Place::Backpack(4)), None);
+        assert_eq!(inv.armour_if_equipped(Place::Equipped(Slot::Head)), None);
+        assert_eq!(inv.armour_if_equipped(Place::Backpack(20)), None);
+
+        // It agrees with what equip actually does.
+        for i in 0..4 {
+            let mut after = inv.clone();
+            let want = inv.armour_if_equipped(Place::Backpack(i));
+            after.equip(Place::Backpack(i)).unwrap();
+            assert_eq!(Some(after.armour()), want, "pack cell {i}");
+        }
+
+        // A shield in place of a two-hander takes the two-hander off.
+        let mut inv = Inventory::new();
+        put(&mut inv, MAIN, greataxe(1));
+        put(&mut inv, Place::Backpack(0), shield(2));
+        assert_eq!(inv.armour_if_equipped(Place::Backpack(0)), Some(6));
     }
 
     #[test]

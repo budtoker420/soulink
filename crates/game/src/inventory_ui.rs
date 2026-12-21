@@ -23,6 +23,7 @@ use std::cell::Cell;
 use engine::{Color, InputState, KeyCode, MouseButton, Ui, glam::Vec2};
 
 use crate::{
+    combat::{self, EnemyKind},
     enchants::{self, Enchantment, Unit, Worn},
     hud::{self, Lettering},
     inventory_icons::{self as icons, Icon, Style},
@@ -223,6 +224,8 @@ const BOTTOM_Y: f32 = 636.0;
 /// The info tiles under the attributes, and their rows at the design size:
 /// where the first starts, each one's height and the step to the next.
 const INFO_TILES: usize = 7;
+/// The Armour tile's place among the info tiles.
+pub(crate) const ARMOUR_TILE: usize = 4;
 const INFO_X: f32 = 32.0;
 const INFO_Y: f32 = 228.0;
 const INFO_W: f32 = 584.0;
@@ -391,31 +394,40 @@ impl Layout {
         all_places().map(|p| (p, self.cell(p).expect("every place has a cell")))
     }
 
-    /// The rectangle of `focus`: its item cell or its attribute tile.
+    /// The rectangle of `focus`: its item cell, its attribute tile or the
+    /// Armour tile.
     pub fn focus_rect(&self, focus: Focus) -> Option<Rect> {
         match focus {
             Focus::Cell(p) => self.cell(p),
             Focus::Attribute(a) => Some(self.attributes[a.index()]),
+            Focus::Armour => Some(self.info[ARMOUR_TILE]),
         }
     }
 
-    /// Every item cell, then, if `tiles`, every attribute tile.
-    fn targets(&self, tiles: bool) -> impl Iterator<Item = (Focus, Rect)> + '_ {
+    /// Every item cell, then, if `tiles`, every attribute tile, then, if
+    /// `armour`, the Armour tile.
+    fn targets(&self, tiles: bool, armour: bool) -> impl Iterator<Item = (Focus, Rect)> + '_ {
         let tiles = Attribute::ALL
             .into_iter()
             .zip(self.attributes)
             .filter(move |_| tiles)
             .map(|(a, r)| (Focus::Attribute(a), r));
-        self.cells().map(|(p, r)| (Focus::Cell(p), r)).chain(tiles)
+        let armour = armour.then_some((Focus::Armour, self.info[ARMOUR_TILE]));
+        self.cells()
+            .map(|(p, r)| (Focus::Cell(p), r))
+            .chain(tiles)
+            .chain(armour)
     }
 }
 
 /// What the keyboard selection, the mouse or the status bar is on: an item
-/// cell, or one of the attribute tiles on the character sheet.
+/// cell, one of the attribute tiles on the character sheet, or its Armour
+/// tile, which the status bar explains.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Focus {
     Cell(Place),
     Attribute(Attribute),
+    Armour,
 }
 
 /// Every place an item can be: the 13 slots, the pack cells, the belt cells.
@@ -435,12 +447,12 @@ pub fn hit_test(layout: &Layout, pos: Vec2) -> Option<Place> {
         .map(|(p, _)| p)
 }
 
-/// The item cell or attribute tile under `pos` (screen pixels), if any.
-/// Tiles count whether or not there are points to spend: hovering one
-/// describes it.
+/// The item cell, attribute tile or Armour tile under `pos` (screen
+/// pixels), if any. Tiles count whether or not there are points to spend:
+/// hovering one describes it.
 pub fn hit_focus(layout: &Layout, pos: Vec2) -> Option<Focus> {
     layout
-        .targets(true)
+        .targets(true, true)
         .find(|(_, r)| r.contains(pos))
         .map(|(f, _)| f)
 }
@@ -470,16 +482,22 @@ impl Dir {
 /// it is the same at every resolution. Stays put if nothing is that way.
 /// `skip_off_hand` leaves out the off-hand cell (blocked by a two-hander).
 pub fn navigate(from: Place, dir: Dir, skip_off_hand: bool) -> Place {
-    match navigate_focus(Focus::Cell(from), dir, skip_off_hand, false) {
+    match step(Focus::Cell(from), dir, skip_off_hand, false, false) {
         Focus::Cell(p) => p,
-        Focus::Attribute(_) => from,
+        Focus::Attribute(_) | Focus::Armour => from,
     }
 }
 
-/// As [`navigate`], from a cell or an attribute tile; `tiles` lets the
-/// selection land on the attribute tiles too (while there are points to
-/// spend).
+/// As [`navigate`], from a cell or a tile. The selection may land on the
+/// Armour tile, to read what the armour worn is worth; `tiles` lets it land
+/// on the attribute tiles too (while there are points to spend).
 pub fn navigate_focus(from: Focus, dir: Dir, skip_off_hand: bool, tiles: bool) -> Focus {
+    step(from, dir, skip_off_hand, tiles, true)
+}
+
+/// One step of the selection from `from` in `dir`, among the item cells,
+/// the attribute tiles if `tiles` and the Armour tile if `armour`.
+fn step(from: Focus, dir: Dir, skip_off_hand: bool, tiles: bool, armour: bool) -> Focus {
     let layout = Layout::new(DESIGN_W, DESIGN_H);
     let Some(start) = layout.focus_rect(from) else {
         return from;
@@ -488,7 +506,7 @@ pub fn navigate_focus(from: Focus, dir: Dir, skip_off_hand: bool, tiles: bool) -
     let d = dir.vec();
     let mut best: Option<(f32, Focus)> = None;
     let off_hand = Focus::Cell(Place::Equipped(Slot::OffHand));
-    for (target, rect) in layout.targets(tiles) {
+    for (target, rect) in layout.targets(tiles, armour) {
         if target == from || (skip_off_hand && target == off_hand) {
             continue;
         }
@@ -567,12 +585,12 @@ pub struct ScreenOutcome {
 /// The screen's state between ticks.
 #[derive(Debug, Clone)]
 pub struct InventoryScreen {
-    /// The keyboard selection's item cell. While `attribute` is set the
+    /// The keyboard selection's item cell. While `tile` is set the
     /// selection is on that tile instead, and comes back here.
     selected: Place,
-    /// The attribute tile the keyboard selection is on, if any: only while
-    /// there are points to spend.
-    attribute: Option<Attribute>,
+    /// The tile the keyboard selection is on, if any: the Armour tile, or
+    /// an attribute tile while there are points to spend. Never a cell.
+    tile: Option<Focus>,
     /// A picked-up item waiting to be put down somewhere.
     held: Option<Place>,
     /// Status-bar feedback and the seconds it has left.
@@ -596,7 +614,7 @@ impl InventoryScreen {
     pub fn new() -> Self {
         Self {
             selected: Place::Backpack(0),
-            attribute: None,
+            tile: None,
             held: None,
             message: None,
             message_timer: 0.0,
@@ -612,12 +630,9 @@ impl InventoryScreen {
         self.selected
     }
 
-    /// The keyboard selection: an item cell or an attribute tile.
+    /// The keyboard selection: an item cell or a tile.
     pub fn focus(&self) -> Focus {
-        match self.attribute {
-            Some(a) => Focus::Attribute(a),
-            None => Focus::Cell(self.selected),
-        }
+        self.tile.unwrap_or(Focus::Cell(self.selected))
     }
 
     pub fn held(&self) -> Option<Place> {
@@ -635,11 +650,11 @@ impl InventoryScreen {
     }
 
     /// The item cell the status bar describes: as [`Self::status_focus`],
-    /// with the selected cell standing in for an attribute tile.
+    /// with the selected cell standing in for a tile.
     pub fn status_target(&self) -> Place {
         match self.status_focus() {
             Focus::Cell(p) => p,
-            Focus::Attribute(_) => self.selected,
+            Focus::Attribute(_) | Focus::Armour => self.selected,
         }
     }
 
@@ -648,17 +663,18 @@ impl InventoryScreen {
         match focus {
             Focus::Cell(p) => {
                 self.selected = p;
-                self.attribute = None;
+                self.tile = None;
             }
-            Focus::Attribute(a) => self.attribute = Some(a),
+            Focus::Attribute(_) | Focus::Armour => self.tile = Some(focus),
         }
     }
 
-    /// With no points left the tiles are not selectable: the selection goes
-    /// back to the item cell it came from.
+    /// With no points left the attribute tiles are not selectable: the
+    /// selection goes back to the item cell it came from. The Armour tile
+    /// stays selectable.
     fn settle_focus(&mut self, ch: &Character) {
-        if ch.points == 0 {
-            self.attribute = None;
+        if ch.points == 0 && matches!(self.tile, Some(Focus::Attribute(_))) {
+            self.tile = None;
         }
     }
 
@@ -754,11 +770,14 @@ impl InventoryScreen {
             _ => {}
         }
 
-        // On a tile, Enter spends a point; picking up and dropping have
-        // nothing to act on there, except dropping what is held.
+        // On an attribute tile, Enter spends a point; on the Armour tile it
+        // does nothing. Picking up and dropping have nothing to act on
+        // there, except dropping what is held.
         match self.focus() {
-            Focus::Attribute(a) => {
-                if input.activate {
+            focus @ (Focus::Attribute(_) | Focus::Armour) => {
+                if input.activate
+                    && let Focus::Attribute(a) = focus
+                {
                     self.spend(ch, a);
                 }
                 if input.drop && self.held.is_some() {
@@ -878,8 +897,10 @@ impl InventoryScreen {
         }
     }
 
-    /// Draws the whole screen over whatever is already in `ui`.
-    pub fn draw(&self, ui: &mut Ui, ch: &Character) {
+    /// Draws the whole screen over whatever is already in `ui`, for a
+    /// character facing the floor at `depth`: what the armour worn is worth
+    /// is measured against the blows struck there.
+    pub fn draw(&self, ui: &mut Ui, ch: &Character, depth: u32) {
         self.screen_size.set(ui.size());
         let l = Layout::new(ui.width(), ui.height());
         ui.fade_to_black(DIM);
@@ -888,10 +909,10 @@ impl InventoryScreen {
         draw_header(ui, &l, ch);
         let lit = match target {
             Focus::Attribute(a) => Some(a),
-            Focus::Cell(_) => None,
+            Focus::Cell(_) | Focus::Armour => None,
         };
         draw_attributes(ui, &l, ch, lit);
-        draw_info(ui, &l, ch);
+        draw_info(ui, &l, ch, depth);
         draw_perks(ui, &l, ch);
 
         let focus = match target {
@@ -910,7 +931,8 @@ impl InventoryScreen {
                     .draw(ui, rect.x + 4.0 * k, rect.y + 3.0 * k, FAINT, &digit);
             }
         }
-        draw_status(ui, &l, ch, target, self.message.as_deref(), self.held);
+        let message = self.message.as_deref();
+        draw_status(ui, &l, ch, depth, target, message, self.held);
         draw_close_and_hints(ui, &l, ch.points);
 
         // Selection: a gold frame just outside the cell or tile. Hover: a
@@ -1279,6 +1301,113 @@ fn info_value(lt: Lettering, value: &str, max_w: f32) -> String {
     lt.fit(&value, max_w)
 }
 
+/// Where an info tile's label and value start, right of its icon, and the
+/// room kept on its right, at the design size.
+const INFO_TEXT_X: f32 = 54.0;
+const INFO_TEXT_PAD: f32 = 10.0;
+/// The top of an info tile's value, at the design size.
+const INFO_VALUE_Y: f32 = 19.0;
+/// Air between the Armour tile's points and the share they turn, at the
+/// design size.
+const ARMOUR_NOTE_GAP: f32 = 8.0;
+
+// What the armour worn is worth. Armour turns a share of each blow, and the
+// share depends on the blow (spec 4.3, [`combat::turned`]), so a bare number
+// of points says little. The screens give the share instead, of the blows
+// struck on the floor the character faces.
+
+/// The blow the sheet measures armour against on the floor at `depth`: a
+/// bare-handed skeleton's, the commonest foe's ordinary blow.
+pub(crate) fn ordinary_blow(depth: u32) -> f32 {
+    combat::enemy_stats(EnemyKind::Skeleton, false, depth).damage
+}
+
+/// The share of a blow of `blow` damage that `armour` points turn, as the
+/// fight reckons it ([`combat::turned`]), in whole percent.
+pub(crate) fn turned_percent(armour: u32, blow: f32) -> u32 {
+    (combat::turned(armour as f32, blow) * 100.0).round() as u32
+}
+
+/// A line of text placed on the screen: where it goes and what it says.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Placed {
+    pub rect: Rect,
+    pub text: String,
+}
+
+/// What the Armour tile `tile` says after its points `value` (as drawn), in
+/// the labels' lettering, on the value's line and level with its foot: the
+/// share `armour` points turn of an ordinary blow on the floor at `depth`
+/// ("turns 31%"), or only the share when the points leave no room for the
+/// word. None if not even that fits.
+pub(crate) fn armour_tile_note(
+    l: &Layout,
+    tile: Rect,
+    value: &str,
+    armour: u32,
+    depth: u32,
+) -> Option<Placed> {
+    let k = l.k();
+    let (body, label) = (l.body(), l.label());
+    let x = tile.x + INFO_TEXT_X * k + body.width(value) + ARMOUR_NOTE_GAP * k;
+    let right = tile.right() - INFO_TEXT_PAD * k;
+    let y = tile.y + INFO_VALUE_Y * k + body.height() - label.height();
+    let share = turned_percent(armour, ordinary_blow(depth));
+    [format!("turns {share}%"), format!("{share}%")]
+        .into_iter()
+        .find(|t| x + label.width(t) <= right)
+        .map(|text| Placed {
+            rect: Rect::new(x, y, label.width(&text), label.height()),
+            text,
+        })
+}
+
+/// What the status bar says about the Armour tile, for `armour` points worn
+/// facing the floor at `depth`: the share they turn of a ghoul's light
+/// blow, of a skeleton's (the blow the tile measures) and of the heaviest
+/// there, a brute's, or a lord's on a boss floor; and that armour never
+/// turns more than [`combat::ARMOUR_CAP`] of any blow.
+pub(crate) fn armour_status(armour: u32, depth: u32) -> StatusText {
+    let cap = format!("{:.0}% at most", combat::ARMOUR_CAP * 100.0);
+    let share = |kind| turned_percent(armour, combat::enemy_stats(kind, false, depth).damage);
+    let (heavy, name) = match dungeon::floor_kind(depth) {
+        dungeon::FloorKind::Boss => (EnemyKind::Lord, "lord"),
+        _ => (EnemyKind::Brute, "brute"),
+    };
+    let detail = if armour == 0 {
+        "Armour worn turns a share of every blow, more of a light one than a heavy one".to_string()
+    } else {
+        format!(
+            "Turns {}% of a ghoul's blow, {}% of a skeleton's and {}% of a {name}'s",
+            share(EnemyKind::Ghoul),
+            share(EnemyKind::Skeleton),
+            share(heavy),
+        )
+    };
+    ("Armour".to_string(), GOLD, detail, vec![(cap, DIM_TEXT)])
+}
+
+/// What wearing the item at `place` would do to the share of an ordinary
+/// blow on the floor at `depth` that the armour worn turns, counting what
+/// it would take off: "Turns 31% to 35%", or "Still turns 31%" when the
+/// share stays. None for items that carry no armour and change none worn,
+/// and for what cannot be worn or is worn already.
+pub(crate) fn armour_change(ch: &Character, place: Place, depth: u32) -> Option<(String, Color)> {
+    let item = ch.inventory.get(place)?;
+    let after = ch.inventory.armour_if_equipped(place)?;
+    let before = ch.inventory.armour();
+    if item.armour() == 0 && after == before {
+        return None;
+    }
+    let blow = ordinary_blow(depth);
+    let (from, to) = (turned_percent(before, blow), turned_percent(after, blow));
+    Some(match to.cmp(&from) {
+        std::cmp::Ordering::Equal => (format!("Still turns {to}%"), DIM_TEXT),
+        std::cmp::Ordering::Greater => (format!("Turns {from}% to {to}%"), GOOD),
+        std::cmp::Ordering::Less => (format!("Turns {from}% to {to}%"), BAD),
+    })
+}
+
 /// Screen pixels to a grid unit of an info tile's icon, at the design
 /// size: the picture at one screen pixel to each of its own.
 const INFO_ICON_U: f32 = 2.0;
@@ -1287,8 +1416,10 @@ const INFO_ICON_U: f32 = 2.0;
 pub(crate) const CELL_ICON_U: f32 = 4.0;
 const HAND_ICON_U: f32 = 6.0;
 
-/// Experience, health, mana, stamina, armour, damage and currency.
-fn draw_info(ui: &mut Ui, l: &Layout, ch: &Character) {
+/// Experience, health, mana, stamina, armour, damage and currency. The
+/// armour is given with the share it turns of an ordinary blow on the floor
+/// at `depth`.
+fn draw_info(ui: &mut Ui, l: &Layout, ch: &Character, depth: u32) {
     let k = l.k();
     let next = ch.xp_for_next_level().max(1);
     for (i, ((icon, label, value), r)) in info_tiles(ch).into_iter().zip(l.info).enumerate() {
@@ -1303,11 +1434,17 @@ fn draw_info(ui: &mut Ui, l: &Layout, ch: &Character) {
             GOLD,
             Style::Full,
         );
-        let tx = r.x + 54.0 * k;
+        let tx = r.x + INFO_TEXT_X * k;
         l.label().draw(ui, tx, r.y + 6.0 * k, DIM_TEXT, label);
-        let max_w = r.right() - tx - 10.0 * k;
+        let max_w = r.right() - tx - INFO_TEXT_PAD * k;
         let value = info_value(l.body(), &value, max_w);
-        l.body().draw(ui, tx, r.y + 19.0 * k, BONE, &value);
+        l.body().draw(ui, tx, r.y + INFO_VALUE_Y * k, BONE, &value);
+        if i == ARMOUR_TILE
+            && let Some(note) = armour_tile_note(l, r, &value, ch.inventory.armour(), depth)
+        {
+            let at = note.rect;
+            l.label().draw(ui, at.x, at.y, GOLD, &note.text);
+        }
         if i == 0 {
             let bar = Rect::new(tx, r.y + 40.0 * k, max_w, 3.0 * k);
             let frac = (ch.xp as f32 / next as f32).clamp(0.0, 1.0);
@@ -2531,24 +2668,28 @@ fn draw_status(
     ui: &mut Ui,
     l: &Layout,
     ch: &Character,
+    depth: u32,
     target: Focus,
     message: Option<&str>,
     held: Option<Place>,
 ) {
     plate(ui, l, l.status);
     let text = match target {
-        Focus::Cell(place) => cell_status(ch, place),
+        Focus::Cell(place) => cell_status(ch, place, depth),
         Focus::Attribute(a) => {
             let (title, detail, left) = attribute_status(ch, a);
             let tag = left.map(|t| vec![(t, SELECT)]).unwrap_or_default();
             (title, GOLD, detail, tag)
         }
+        Focus::Armour => armour_status(ch.inventory.armour(), depth),
     };
     draw_status_lines(ui, l, ch, text, message, held);
 }
 
-/// The status bar's text for an item cell.
-pub(crate) fn cell_status(ch: &Character, target: Place) -> StatusText {
+/// The status bar's text for an item cell, for a character facing the
+/// floor at `depth`: gear in the pack says how wearing it would change the
+/// attributes and the share of a blow the armour worn turns.
+pub(crate) fn cell_status(ch: &Character, target: Place, depth: u32) -> StatusText {
     match ch.inventory.get(target) {
         Some(item) => {
             let tag = match target {
@@ -2564,6 +2705,7 @@ pub(crate) fn cell_status(ch: &Character, target: Place) -> StatusText {
                             let c = if v > 0 { GOOD } else { BAD };
                             (format!("{v:+} {}", a.short()), c)
                         })
+                        .chain(armour_change(ch, target, depth))
                         .collect();
                     if runs.is_empty() {
                         vec![("No change".to_string(), DIM_TEXT)]
@@ -3021,7 +3163,7 @@ mod tests {
                     "{kind:?} {size:?}"
                 );
                 let mut ui = Ui::new(size.0, size.1);
-                InventoryScreen::new().draw(&mut ui, &ch);
+                InventoryScreen::new().draw(&mut ui, &ch, 1);
                 assert!(ui.quad_count() > 500, "{kind:?} {size:?}");
             }
         }
@@ -3242,7 +3384,7 @@ mod tests {
             for (w, h) in SIZES {
                 let mut ui = Ui::new(w, h);
                 let s = InventoryScreen::new();
-                s.draw(&mut ui, &ch);
+                s.draw(&mut ui, &ch, 1);
                 assert!(ui.quad_count() > 500, "{class:?} {w}x{h}");
             }
             // Every action on an empty inventory is refused politely.
@@ -3523,7 +3665,7 @@ mod tests {
                 let mut s = InventoryScreen::new();
                 s.held = Some(Place::Backpack(0));
                 s.say("A message");
-                s.draw(&mut ui, &ch);
+                s.draw(&mut ui, &ch, 1);
                 assert!(ui.quad_count() > 500);
             }
         }
@@ -3705,14 +3847,14 @@ mod tests {
         for (w, h) in SIZES {
             for ch in every_gift_case() {
                 let mut ui = Ui::new(w, h);
-                InventoryScreen::new().draw(&mut ui, &ch);
+                InventoryScreen::new().draw(&mut ui, &ch, 1);
                 assert!(ui.quad_count() > 500);
             }
             // The trait and passive add to the sheet; a character without
             // either draws as before.
             let count = |ch: &Character| {
                 let mut ui = Ui::new(w, h);
-                InventoryScreen::new().draw(&mut ui, ch);
+                InventoryScreen::new().draw(&mut ui, ch, 1);
                 ui.quad_count()
             };
             let mut plain = crate::items::sample_character(Class::Barbarian, 1);
@@ -3785,7 +3927,7 @@ mod tests {
         for (w, h) in SIZES {
             let mut ch = with_points(1);
             let mut s = InventoryScreen::new();
-            s.draw(&mut Ui::new(w, h), &ch);
+            s.draw(&mut Ui::new(w, h), &ch, 1);
             let l = Layout::new(w, h);
             let vit = Attribute::Vitality.index();
             s.update(&mut ch, &click_at(l.plus[vit].center()), 0.016);
@@ -3809,16 +3951,22 @@ mod tests {
         }
         assert_eq!(ch, before);
         assert_eq!(s.message(), None);
-        // The keyboard never lands on a tile, whatever it presses.
+        // The keyboard never lands on an attribute tile, whatever it
+        // presses; the Armour tile it may, and Enter there spends nothing.
         s.selected = Place::Belt(0);
         for input in [
             press(|i| i.up = true),
+            press(|i| i.activate = true),
             press(|i| i.up = true),
             press(|i| i.left = true),
             press(|i| i.right = true),
         ] {
             s.update(&mut ch, &input, 0.016);
-            assert!(matches!(s.focus(), Focus::Cell(_)), "{:?}", s.focus());
+            let focus = s.focus();
+            assert!(!matches!(focus, Focus::Attribute(_)), "{focus:?}");
+            if input.activate {
+                assert_eq!((focus, s.message()), (Focus::Armour, None));
+            }
         }
         assert_eq!(ch, before);
     }
@@ -3886,15 +4034,26 @@ mod tests {
             assert_eq!(go(a, Dir::Right), b);
             assert_eq!(go(b, Dir::Left), a);
         }
-        // Up from the belt reaches them, and down comes back.
+        // Up from the belt reaches the Armour tile on the way, then them,
+        // and down comes back the same way.
         let str_tile = Focus::Attribute(Attribute::Strength);
-        assert_eq!(go(Focus::Cell(Place::Belt(0)), Dir::Up), str_tile);
-        assert_eq!(go(str_tile, Dir::Down), Focus::Cell(Place::Belt(0)));
-        // And without the tiles, the same step goes to a cell.
+        let belt = Focus::Cell(Place::Belt(0));
+        assert_eq!(go(belt, Dir::Up), Focus::Armour);
+        assert_eq!(go(Focus::Armour, Dir::Up), str_tile);
+        assert_eq!(go(str_tile, Dir::Down), Focus::Armour);
         assert!(matches!(
-            navigate_focus(Focus::Cell(Place::Belt(0)), Dir::Up, false, false),
-            Focus::Cell(_)
+            go(Focus::Armour, Dir::Down),
+            Focus::Cell(Place::Belt(_))
         ));
+        // Without the attribute tiles, up from the Armour tile goes on to
+        // the paper doll; and the cells alone go from the belt to a cell.
+        let no_tiles = |f, d| navigate_focus(f, d, false, false);
+        assert_eq!(no_tiles(belt, Dir::Up), Focus::Armour);
+        assert!(matches!(
+            no_tiles(Focus::Armour, Dir::Up),
+            Focus::Cell(Place::Equipped(_))
+        ));
+        assert_ne!(navigate(Place::Belt(0), Dir::Up, false), Place::Belt(0));
     }
 
     #[test]
@@ -3902,6 +4061,8 @@ mod tests {
         let mut ch = with_points(3);
         let mut s = InventoryScreen::new();
         s.selected = Place::Belt(0);
+        s.update(&mut ch, &press(|i| i.up = true), 0.016);
+        assert_eq!(s.focus(), Focus::Armour, "on the way");
         s.update(&mut ch, &press(|i| i.up = true), 0.016);
         assert_eq!(s.focus(), Focus::Attribute(Attribute::Strength));
         assert_eq!(s.selected(), Place::Belt(0), "the cell it came from");
@@ -3934,7 +4095,9 @@ mod tests {
         assert_eq!(ch, before);
         assert_eq!(s.held(), None);
 
-        // Down goes back to the item cells.
+        // Down goes back to the item cells, by the Armour tile.
+        s.update(&mut ch, &press(|i| i.down = true), 0.016);
+        assert_eq!(s.focus(), Focus::Armour);
         s.update(&mut ch, &press(|i| i.down = true), 0.016);
         assert!(matches!(s.focus(), Focus::Cell(_)));
     }
@@ -3944,7 +4107,9 @@ mod tests {
         let mut ch = with_points(1);
         let mut s = InventoryScreen::new();
         s.selected = Place::Belt(2);
-        s.update(&mut ch, &press(|i| i.up = true), 0.016);
+        for _ in 0..2 {
+            s.update(&mut ch, &press(|i| i.up = true), 0.016);
+        }
         let Focus::Attribute(a) = s.focus() else {
             panic!("up from the belt reaches a tile");
         };
@@ -3962,7 +4127,9 @@ mod tests {
         let mut ch = with_points(2);
         let mut s = InventoryScreen::new();
         s.selected = Place::Belt(0);
-        s.update(&mut ch, &press(|i| i.up = true), 0.016);
+        for _ in 0..2 {
+            s.update(&mut ch, &press(|i| i.up = true), 0.016);
+        }
         assert!(matches!(s.focus(), Focus::Attribute(_)));
         ch.points = 0;
         s.update(&mut ch, &ScreenInput::default(), 0.016);
@@ -4076,6 +4243,252 @@ mod tests {
         assert!(l.info[6].bottom() < l.perks.y);
     }
 
+    /// The Armour tile's points as drawn on the tile `r` in `l`.
+    fn armour_value(l: &Layout, r: Rect, armour: u32) -> String {
+        let max_w = r.right() - r.x - (INFO_TEXT_X + INFO_TEXT_PAD) * l.k();
+        info_value(l.body(), &armour.to_string(), max_w)
+    }
+
+    #[test]
+    fn the_armour_tile_gives_the_share_of_an_ordinary_blow_it_turns() {
+        let l = Layout::new(DESIGN_W, DESIGN_H);
+        let r = l.info[ARMOUR_TILE];
+        assert_eq!(info_tiles(&test_character())[ARMOUR_TILE].1, "Armour");
+        // A skeleton on the first floor strikes for 8; 64 points turn half.
+        assert_eq!(ordinary_blow(1), 8.0);
+        let note = armour_tile_note(&l, r, "64", 64, 1).expect("room for it");
+        assert_eq!(note.text, "turns 50%");
+        // The share is the fight's own, for every kit and floor.
+        for depth in [1, 2, 5, 6, 13, 40] {
+            let blow = combat::enemy_stats(EnemyKind::Skeleton, false, depth).damage;
+            assert_eq!(ordinary_blow(depth), blow);
+            for armour in [0, 1, 6, 25, 64, 150, 400, 999, 1234, 9999] {
+                let want = (combat::turned(armour as f32, blow) * 100.0).round() as u32;
+                assert_eq!(turned_percent(armour, blow), want);
+                let value = armour_value(&l, r, armour);
+                let note = armour_tile_note(&l, r, &value, armour, depth).expect("a note");
+                let shown = note.text.trim_start_matches("turns ");
+                assert_eq!(shown, format!("{want}%"), "{armour} at depth {depth}");
+            }
+        }
+        // Without armour nothing is turned; past the cap no more is.
+        let value = armour_value(&l, r, 0);
+        assert_eq!(
+            armour_tile_note(&l, r, &value, 0, 1).unwrap().text,
+            "turns 0%"
+        );
+        let value = armour_value(&l, r, 999);
+        assert_eq!(
+            armour_tile_note(&l, r, &value, 999, 1).unwrap().text,
+            "turns 75%"
+        );
+        // The same points turn less of the heavier blows deeper down.
+        assert!(turned_percent(40, ordinary_blow(10)) < turned_percent(40, ordinary_blow(1)));
+    }
+
+    #[test]
+    fn the_armour_tile_s_share_fits_beside_its_points_at_every_size() {
+        for (w, h) in SIZES {
+            let l = Layout::new(w, h);
+            let k = l.k();
+            let r = l.info[ARMOUR_TILE];
+            let tx = r.x + INFO_TEXT_X * k;
+            let room = Rect::new(tx, r.y, r.right() - INFO_TEXT_PAD * k - tx, r.h);
+            let label = Rect::new(
+                tx,
+                r.y + 6.0 * k,
+                l.label().width("Armour"),
+                l.label().height(),
+            );
+            // Nothing, the cap reached, and four and five digits of armour.
+            for armour in [0, 7, 99, 999, 1234, 99999] {
+                let value = armour_value(&l, r, armour);
+                assert_eq!(value, armour.to_string(), "{w}x{h}: the points whole");
+                let (vw, vh) = (l.body().width(&value), l.body().height());
+                let points = Rect::new(tx, r.y + INFO_VALUE_Y * k, vw, vh);
+                let note = armour_tile_note(&l, r, &value, armour, 3)
+                    .unwrap_or_else(|| panic!("{w}x{h}: no room for {armour}'s share"));
+                let at = note.rect;
+                assert!(room.encloses(&at), "{w}x{h}: {armour}'s share off the tile");
+                assert!(
+                    !at.overlaps(&points),
+                    "{w}x{h}: {armour}'s share on its points"
+                );
+                assert!(
+                    !at.overlaps(&label),
+                    "{w}x{h}: {armour}'s share on the label"
+                );
+                assert!(
+                    at.x >= points.right() + 6.0 * k,
+                    "{w}x{h}: {armour} crowded"
+                );
+                // Level with the points' foot, so they read as one line.
+                assert_eq!(at.bottom(), points.bottom(), "{w}x{h}");
+                // Up to three digits the word is said too.
+                if armour < 1000 {
+                    assert!(note.text.starts_with("turns "), "{w}x{h}: {}", note.text);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_armour_tile_is_pointed_at_and_explained_in_the_status_bar() {
+        // Hovering it describes it, and leaves the selection where it was.
+        let mut ch = test_character();
+        let mut s = InventoryScreen::new();
+        let l = Layout::new(DESIGN_W, DESIGN_H);
+        let tile = l.info[ARMOUR_TILE];
+        assert_eq!(hit_focus(&l, tile.center()), Some(Focus::Armour));
+        s.update(&mut ch, &press(|i| i.cursor = Some(tile.center())), 0.016);
+        assert_eq!(s.status_focus(), Focus::Armour);
+        assert_eq!(s.focus(), Focus::Cell(Place::Backpack(0)), "hover only");
+        assert_eq!(l.focus_rect(Focus::Armour), Some(tile));
+        // The keyboard reaches it with no points to spend, and stays.
+        assert!(reachable_with_tiles().contains(&Focus::Armour));
+        s.selected = Place::Belt(0);
+        s.update(&mut ch, &press(|i| i.up = true), 0.016);
+        assert_eq!(s.focus(), Focus::Armour);
+        s.update(&mut ch, &ScreenInput::default(), 0.016);
+        assert_eq!(s.focus(), Focus::Armour, "no points needed");
+
+        // A chest of 6 on the first floor: the shares of a ghoul's blow (6),
+        // a skeleton's (8) and a brute's (22), and the cap.
+        assert_eq!(ch.inventory.armour(), 6);
+        let (title, color, detail, tag) = armour_status(6, 1);
+        assert_eq!((title.as_str(), color), ("Armour", GOLD));
+        assert_eq!(
+            detail,
+            "Turns 11% of a ghoul's blow, 9% of a skeleton's and 3% of a brute's"
+        );
+        assert_eq!(tag, vec![("75% at most".to_string(), DIM_TEXT)]);
+        // Each share is the fight's own; on a boss floor the heaviest blow
+        // is the lord's.
+        for depth in [2, 5, 10] {
+            let (_, _, detail, _) = armour_status(150, depth);
+            let share = |kind| {
+                let blow = combat::enemy_stats(kind, false, depth).damage;
+                turned_percent(150, blow)
+            };
+            let boss = depth % 5 == 0;
+            let heavy = if boss {
+                EnemyKind::Lord
+            } else {
+                EnemyKind::Brute
+            };
+            let name = if boss { "lord" } else { "brute" };
+            let want = format!(
+                "Turns {}% of a ghoul's blow, {}% of a skeleton's and {}% of a {name}'s",
+                share(EnemyKind::Ghoul),
+                share(EnemyKind::Skeleton),
+                share(heavy)
+            );
+            assert_eq!(detail, want, "depth {depth}");
+        }
+        // With none worn, what armour would do.
+        let (_, _, detail, _) = armour_status(0, 1);
+        assert!(detail.starts_with("Armour worn turns a share"), "{detail}");
+
+        // Every line fits the bar whole, at every size, for floors deep down
+        // and kits past the cap.
+        for (w, h) in SIZES {
+            let l = Layout::new(w, h);
+            let room = l.status.w - 24.0 * l.k();
+            for (armour, depth) in [(0, 1), (6, 1), (9999, 5), (40, 999)] {
+                let (title, _, detail, tag) = armour_status(armour, depth);
+                let lt = status_detail_lettering(&l, &detail, room);
+                assert_eq!(lt.fit(&detail, room), detail, "{w}x{h}");
+                let (lt, gap) = status_tag_lettering(&l, &tag, room);
+                let tag = runs_width(lt, gap, &tag);
+                assert!(l.body().width(&title) + tag + 20.0 * l.k() <= room);
+            }
+        }
+        // And the screen draws with it in the bar.
+        let mut ui = Ui::new(DESIGN_W, DESIGN_H);
+        s.draw(&mut ui, &ch, 3);
+        assert!(ui.quad_count() > 500);
+    }
+
+    #[test]
+    fn gear_in_the_pack_says_what_its_armour_would_turn() {
+        // The Tester wears a chest of 6; a skeleton's blow on the first
+        // floor is 8, so 6 points turn 9% of it.
+        let mut ch = test_character();
+        let tag = |ch: &Character, place| cell_status(ch, place, 1).3;
+        let armour_run = |ch: &Character, place| {
+            tag(ch, place)
+                .into_iter()
+                .find(|(t, _)| t.to_lowercase().contains("turns"))
+        };
+        // The helm (3) and the shield (4) add theirs.
+        assert_eq!(
+            armour_run(&ch, Place::Backpack(2)),
+            Some(("Turns 9% to 12%".to_string(), GOOD))
+        );
+        assert_eq!(
+            armour_run(&ch, Place::Backpack(1)),
+            Some(("Turns 9% to 14%".to_string(), GOOD))
+        );
+        // Beside the attribute changes, which still come first.
+        let helm = tag(&ch, Place::Backpack(2));
+        assert_eq!(helm[0], ("+1 VIT".to_string(), GOOD));
+        // A sword, a ring and a potion say nothing of armour.
+        for place in [0, 3, 4].map(Place::Backpack) {
+            assert_eq!(armour_run(&ch, place), None, "{place:?}");
+        }
+        // What is worn says so, as before.
+        let chest = Place::Equipped(Slot::Chest);
+        assert_eq!(tag(&ch, chest), vec![("Equipped".to_string(), GOLD)]);
+
+        // A two-hander would take the shield off: the share falls.
+        ch.inventory.equip(Place::Backpack(1)).unwrap();
+        let greataxe = ItemKind::Weapon {
+            kind: WeaponKind::Greataxe,
+            min_damage: 5,
+            max_damage: 11,
+        };
+        let axe = ch.inventory.add(item(30, "Axe", greataxe, [0; 6])).unwrap();
+        assert_eq!(
+            armour_run(&ch, axe),
+            Some(("Turns 14% to 9%".to_string(), BAD))
+        );
+        // A chest as stout as the one worn leaves the share as it is, and
+        // says so; the worn one's bonus it would give up is still told.
+        let same = ItemKind::Armour {
+            slot: Slot::Chest,
+            armour: 6,
+        };
+        let other = ch.inventory.add(item(31, "Chest", same, [0; 6])).unwrap();
+        assert_eq!(
+            tag(&ch, other),
+            vec![
+                ("-2 VIT".to_string(), BAD),
+                ("Still turns 14%".to_string(), DIM_TEXT)
+            ]
+        );
+
+        // The longest tag there is still leaves the name room in the bar.
+        let mut tag = Attribute::ALL
+            .map(|a| (format!("-12 {}", a.short()), BAD))
+            .to_vec();
+        tag.push(("Turns 75% to 75%".to_string(), GOOD));
+        for (w, h) in SIZES {
+            let l = Layout::new(w, h);
+            let room = l.status.w - 24.0 * l.k();
+            let (lt, gap) = status_tag_lettering(&l, &tag, room);
+            assert!(runs_width(lt, gap, &tag) <= room * 0.6, "{w}x{h}");
+        }
+    }
+
+    #[test]
+    fn the_sheet_faces_the_floor_the_player_is_on_or_the_portal_leads_to() {
+        use crate::{run::Run, world::World};
+        let mut world = World::new(Run::at_depth(7, 3));
+        assert_eq!(world.facing_depth(), 3);
+        world.enter_town(6);
+        assert_eq!(world.facing_depth(), 6);
+    }
+
     #[test]
     fn points_text_fits() {
         let l = Layout::new(DESIGN_W, DESIGN_H);
@@ -4113,22 +4526,24 @@ mod tests {
         for (w, h) in SIZES {
             let without = {
                 let mut ui = Ui::new(w, h);
-                InventoryScreen::new().draw(&mut ui, &test_character());
+                InventoryScreen::new().draw(&mut ui, &test_character(), 1);
                 ui.quad_count()
             };
             let mut ch = with_points(3);
             let mut s = InventoryScreen::new();
             s.selected = Place::Belt(0);
-            s.update(&mut ch, &press(|i| i.up = true), 0.016);
+            for _ in 0..2 {
+                s.update(&mut ch, &press(|i| i.up = true), 0.016);
+            }
             s.update(&mut ch, &press(|i| i.activate = true), 0.016);
             let mut ui = Ui::new(w, h);
-            s.draw(&mut ui, &ch);
+            s.draw(&mut ui, &ch, 1);
             assert!(ui.quad_count() > without, "{w}x{h}: the buttons show");
             // Held items float by a tile too.
             s.held = Some(Place::Backpack(0));
             s.update(&mut ch, &press(|i| i.cursor = None), 0.016);
             let mut ui = Ui::new(w, h);
-            s.draw(&mut ui, &ch);
+            s.draw(&mut ui, &ch, 1);
             assert!(ui.quad_count() > 500);
         }
     }
@@ -4349,7 +4764,7 @@ mod tests {
             .expect("the axe in the pack");
         let count = |s: &InventoryScreen, ch: &Character| {
             let mut ui = Ui::new(1280, 720);
-            s.draw(&mut ui, ch);
+            s.draw(&mut ui, ch, 1);
             ui.quad_count()
         };
         let mut s = InventoryScreen::new();
@@ -4567,7 +4982,7 @@ mod tests {
                     let mut ui = Ui::new(w, h);
                     let mut s = InventoryScreen::new();
                     s.selected = selected;
-                    s.draw(&mut ui, ch);
+                    s.draw(&mut ui, ch, 1);
                     ui.quad_count()
                 };
                 let neck = Place::Equipped(Slot::Neck);
@@ -4637,7 +5052,7 @@ mod tests {
         s.selected = at;
         let mut ui = Ui::new(w, h);
         fake_scene(&mut ui);
-        s.draw(&mut ui, &ch);
+        s.draw(&mut ui, &ch, 1);
         shoot("enchants_inventory", &ui);
 
         // The merchant's, an enchanted ring among the goods selected.
@@ -4656,7 +5071,7 @@ mod tests {
         let shop = crate::shop_ui::ShopScreen::new();
         let mut ui = Ui::new(w, h);
         fake_scene(&mut ui);
-        shop.draw(&mut ui, &ch, &stock);
+        shop.draw(&mut ui, &ch, &stock, 1);
         shoot("enchants_shop", &ui);
 
         // The HUD: Flurry three hits in, a riposte draining, standing still.
@@ -4765,14 +5180,14 @@ mod tests {
             let mut ch = ranger();
             ch.points = 4;
             let mut s = InventoryScreen::new();
-            s.draw(&mut Ui::new(w, h), &ch);
+            s.draw(&mut Ui::new(w, h), &ch, 1);
             s.selected = Place::Belt(0);
             s.update(&mut ch, &press(|i| i.up = true), 0.016);
             s.update(&mut ch, &press(|i| i.right = true), 0.016);
             s.update(&mut ch, &press(|i| i.activate = true), 0.016);
             shots.push((format!("inventory_{w}_points"), w, h, ch.clone(), s));
             let mut s = InventoryScreen::new();
-            s.draw(&mut Ui::new(w, h), &ch);
+            s.draw(&mut Ui::new(w, h), &ch, 1);
             let plus = Layout::new(w, h).plus[Attribute::Dexterity.index()];
             s.update(&mut ch, &press(|i| i.cursor = Some(plus.center())), 0.016);
             shots.push((format!("inventory_{w}_points_hover"), w, h, ch, s));
@@ -4781,7 +5196,7 @@ mod tests {
         for (name, w, h, ch, screen) in shots {
             let mut ui = Ui::new(w, h);
             fake_scene(&mut ui);
-            screen.draw(&mut ui, &ch);
+            screen.draw(&mut ui, &ch, 1);
             let image = offscreen::render_to_image_with_ui(&gpu, &mut renderer, w, h, &frame, &ui)
                 .expect("render");
             let path = dir.join(format!("{name}.png"));

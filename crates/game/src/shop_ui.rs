@@ -1058,8 +1058,10 @@ impl ShopScreen {
     // Drawing
     // -----------------------------------------------------------------------
 
-    /// Draws the whole screen over whatever is already in `ui`.
-    pub fn draw(&self, ui: &mut Ui, ch: &Character, stock: &Stock) {
+    /// Draws the whole screen over whatever is already in `ui`, for a
+    /// character facing the floor at `depth`: what armour on offer would
+    /// turn is measured against the blows struck there.
+    pub fn draw(&self, ui: &mut Ui, ch: &Character, stock: &Stock, depth: u32) {
         self.screen_size.set(ui.size());
         let l = ShopLayout::new(ui.width(), ui.height());
         let f = &l.frame;
@@ -1141,7 +1143,7 @@ impl ShopScreen {
 
         // The status bar, the hints, and the selection and mouse frames.
         let target = self.status_focus();
-        let (text, note) = status(ch, stock, target);
+        let (text, note) = status(ch, stock, target, depth);
         f.draw_status(ui, text, self.notice.text(), note);
         f.draw_hints(ui, SHOP_HINTS, SHOP_HINTS_SHORT);
         let rect_of = |focus: ShopFocus| match focus {
@@ -1218,17 +1220,19 @@ fn draw_goods_row(f: &TownFrame, ui: &mut Ui, r: Rect, item: &Item, held: u64) {
     small.draw(ui, x, line2, DIM_TEXT, &summary);
 }
 
-/// What the status bar says about `focus`, and the note on the right of its
-/// detail line: the price to pay or to be paid.
+/// What the status bar says about `focus` for a character facing the floor
+/// at `depth`, and the note on the right of its detail line: the price to
+/// pay or to be paid.
 fn status(
     ch: &Character,
     stock: &Stock,
     focus: ShopFocus,
+    depth: u32,
 ) -> (StatusText, Option<(String, Color)>) {
     match focus {
         ShopFocus::Goods(i) => match stock.items.get(i) {
             Some(item) => {
-                let text = goods_status(ch, item);
+                let text = goods_status(ch, item, depth);
                 let note = cost_note("Price", shop::buy_price(item), ch.currency);
                 (text, Some(note))
             }
@@ -1243,7 +1247,7 @@ fn status(
             }
         },
         ShopFocus::Own(place) => {
-            let text = inv::cell_status(ch, place);
+            let text = inv::cell_status(ch, place, depth);
             let note = ch.inventory.get(place).map(|item| match place {
                 Place::Equipped(_) => (WORN_NOT_SOLD.to_string(), DIM_TEXT),
                 _ => (format!("Sells for {}", shop::sell_price(item)), GOLD),
@@ -1255,8 +1259,9 @@ fn status(
 
 /// The status bar's lines for one of the merchant's goods, as the inventory
 /// screen gives them for an item in the pack: its name, what it is, and for
-/// gear how wearing it would change the character.
-fn goods_status(ch: &Character, item: &Item) -> StatusText {
+/// gear how wearing it would change the character, facing the floor at
+/// `depth`.
+fn goods_status(ch: &Character, item: &Item, depth: u32) -> StatusText {
     // As if it were in the pack: make room for it if there is none.
     let mut trial = ch.clone();
     let place = match trial.inventory.add(item.clone()) {
@@ -1269,7 +1274,7 @@ fn goods_status(ch: &Character, item: &Item) -> StatusText {
             }
         }
     };
-    inv::cell_status(&trial, place)
+    inv::cell_status(&trial, place, depth)
 }
 
 #[cfg(test)]
@@ -1351,7 +1356,7 @@ mod tests {
 
     fn drawn(s: &ShopScreen, ch: &Character, stock: &Stock, w: u32, h: u32) -> usize {
         let mut ui = Ui::new(w, h);
-        s.draw(&mut ui, ch, stock);
+        s.draw(&mut ui, ch, stock, 1);
         ui.quad_count()
     }
 
@@ -1464,7 +1469,7 @@ mod tests {
         let mut ch = shopper(0);
         let mut stock = stock_of(len, Class::Ranger);
         let start = ShopScreen::new();
-        start.draw(&mut Ui::new(w, h), &ch, &stock);
+        start.draw(&mut Ui::new(w, h), &ch, &stock, 1);
         let mut seen = vec![start.focus()];
         let mut queue = vec![start];
         let keys: [fn(&mut ScreenInput); 5] = [
@@ -1675,7 +1680,7 @@ mod tests {
             let mut ch = shopper(total);
             let mut stock = stock_of(12, Class::Ranger);
             let mut s = ShopScreen::new();
-            s.draw(&mut Ui::new(w, h), &ch, &stock);
+            s.draw(&mut Ui::new(w, h), &ch, &stock, 1);
             let l = ShopLayout::new(w, h);
             // Hovering describes without choosing.
             let row2 = l.list.rows[2].center();
@@ -1781,7 +1786,7 @@ mod tests {
         let stock = stock_of(4, Class::Ranger);
         // Goods: the asking price, red and short when the purse is light.
         let helm = &stock.items[2];
-        let ((title, color, detail, tag), note) = status(&ch, &stock, ShopFocus::Goods(2));
+        let ((title, color, detail, tag), note) = status(&ch, &stock, ShopFocus::Goods(2), 1);
         assert_eq!(title, helm.name);
         assert_eq!(color, inv::rarity_color(helm.rarity));
         assert_eq!(detail, helm.summary());
@@ -1791,29 +1796,58 @@ mod tests {
         assert!(note.contains(&price.to_string()) && note.contains("short"));
         assert_eq!(note_color, BAD);
         ch.currency = price;
-        let (_, note) = status(&ch, &stock, ShopFocus::Goods(2));
+        let (_, note) = status(&ch, &stock, ShopFocus::Goods(2), 1);
         assert_eq!(note, Some((format!("Price {price}"), GOLD)));
         // A potion has nothing to compare.
-        let ((_, _, _, tag), _) = status(&ch, &stock, ShopFocus::Goods(0));
+        let ((_, _, _, tag), _) = status(&ch, &stock, ShopFocus::Goods(0), 1);
         assert!(tag.is_empty());
         // The player's own: what the merchant pays.
         let ring = ch.inventory.get(Place::Backpack(2)).unwrap().clone();
-        let ((title, ..), note) = status(&ch, &stock, ShopFocus::Own(Place::Backpack(2)));
+        let ((title, ..), note) = status(&ch, &stock, ShopFocus::Own(Place::Backpack(2)), 1);
         assert_eq!(title, ring.name);
         let paid = shop::sell_price(&ring);
         assert_eq!(note, Some((format!("Sells for {paid}"), GOLD)));
         // Worn: not for sale. Empty: nothing.
-        let (_, note) = status(&ch, &stock, ShopFocus::Own(Place::Equipped(Slot::Head)));
+        let (_, note) = status(&ch, &stock, ShopFocus::Own(Place::Equipped(Slot::Head)), 1);
         assert_eq!(note.map(|n| n.0), Some(WORN_NOT_SOLD.to_string()));
-        let (_, note) = status(&ch, &stock, ShopFocus::Own(Place::Backpack(20)));
+        let (_, note) = status(&ch, &stock, ShopFocus::Own(Place::Backpack(20)), 1);
         assert_eq!(note, None);
         // Comparing goods with a full pack still works.
         let mut full = ch.clone();
         for item in stock_of(BACKPACK_SIZE, Class::Ranger).items {
             let _ = full.inventory.add(item);
         }
-        let ((title, ..), _) = status(&full, &stock, ShopFocus::Goods(1));
+        let ((title, ..), _) = status(&full, &stock, ShopFocus::Goods(1), 1);
         assert_eq!(title, stock.items[1].name);
+    }
+
+    #[test]
+    fn the_merchant_says_what_a_piece_s_armour_would_turn_on_the_floor_ahead() {
+        let ch = shopper(0);
+        let stock = stock_of(4, Class::Ranger);
+        // The helm on offer in place of the one worn, measured against the
+        // ordinary blow of the floor the portal leads to.
+        let helm = &stock.items[2];
+        let worn = ch.inventory.armour();
+        let offered = worn - ch.inventory.equipped(Slot::Head).unwrap().armour() + helm.armour();
+        for depth in [1, 6, 11] {
+            let ((.., tag), _) = status(&ch, &stock, ShopFocus::Goods(2), depth);
+            let blow = inv::ordinary_blow(depth);
+            let (from, to) = (
+                inv::turned_percent(worn, blow),
+                inv::turned_percent(offered, blow),
+            );
+            let said = if from == to {
+                format!("Still turns {to}%")
+            } else {
+                format!("Turns {from}% to {to}%")
+            };
+            assert!(tag.iter().any(|(t, _)| *t == said), "{depth}: {tag:?}");
+        }
+        // A ring carries no armour and changes none worn: nothing to say.
+        let ((.., tag), _) = status(&ch, &stock, ShopFocus::Goods(3), 1);
+        let turns = |t: &str| t.to_lowercase().contains("turns");
+        assert!(tag.iter().all(|(t, _)| !turns(t)), "{tag:?}");
     }
 
     #[test]

@@ -906,6 +906,13 @@ impl World {
         }
     }
 
+    /// The floor the character faces, whose blows the screens measure the
+    /// armour worn against: the one they are on, or in [Town] the one its
+    /// portal leads to.
+    pub fn facing_depth(&self) -> u32 {
+        self.town.as_ref().map_or(self.run.depth, |t| t.leads_to)
+    }
+
     /// Whether the full map is on show: open, and the player alive to read it.
     pub fn map_showing(&self) -> bool {
         self.map_open && !matches!(self.phase, Phase::Dead { .. })
@@ -1117,11 +1124,14 @@ impl World {
         }
 
         if self.inventory_open {
-            self.screen.draw(ui, &self.character);
+            self.screen.draw(ui, &self.character, self.facing_depth());
         }
         if let (Some(role), Some(town)) = (self.dealing, &self.town) {
             match role {
-                Role::Merchant => self.shop.draw(ui, &self.character, &town.stock),
+                Role::Merchant => {
+                    let depth = self.facing_depth();
+                    self.shop.draw(ui, &self.character, &town.stock, depth);
+                }
                 Role::Trainer => self.trainer.draw(ui, &self.character),
             }
         }
