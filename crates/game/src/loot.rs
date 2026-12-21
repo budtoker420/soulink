@@ -480,7 +480,9 @@ fn weapon_names(kind: WeaponKind) -> &'static [&'static str] {
         WeaponKind::Sword => &["Blade", "Sword", "Falchion"],
         WeaponKind::Axe => &["Hatchet", "Axe", "Cleaver"],
         WeaponKind::Mace => &["Mace", "Morningstar", "Flail"],
-        WeaponKind::Greataxe => &["Greataxe", "Executioner", "Reaver"],
+        // Not "Reaver": that word is an enchant's now, and a greataxe
+        // called one would seem to carry it.
+        WeaponKind::Greataxe => &["Greataxe", "Executioner", "Bardiche"],
         WeaponKind::Bow => &["Longbow", "Bow", "Recurve"],
         WeaponKind::Staff => &["Staff", "Stave", "Crook"],
         WeaponKind::Wand => &["Wand", "Rod", "Sceptre"],
