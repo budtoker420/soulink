@@ -211,12 +211,12 @@ keeps.
 - **Melee is clicked, chained and charged.** A click (pressed and let go)
   swings once; holding the button does not repeat. A click during a swing
   (kept if made up to 0.3 s before it ends) or within 0.35 s after it
-  chains to the next of three steps: two light swings, then a **finisher** (1.6 x damage, 2 x
+  chains to the next of three steps: two light swings, then a **finisher** (1.5 x damage, 2 x
   knockback, 1.8 x impact, 15 degrees wider either side, 1.25 x windup and
   recovery; 12 stamina, or it is a plain light at a light's 6 and the chain
   starts again). Each light swing costs 6 stamina as it starts.
   Holding the button for 0.35 s charges a **heavy**, loosed on release or
-  at full charge 0.55 s later: 1.8 x damage rising to 2.5 x at full, 2.5 x
+  at full charge 0.55 s later: 1.7 x damage rising to 2.2 x at full, 2.5 x
   knockback, 3 x impact, 1.35 x recovery; 28 stamina on release, or it
   comes out as the light it would have been (costing a light's 6) and the
   stamina bar flashes. A press let go before 0.35 s is a light, swung on the
@@ -253,7 +253,7 @@ keeps.
   at once; raising it drops a charge.
 - **(proposed)** **Armour.** A blow that reaches the player and is not
   dodged or parried first loses the share the armour worn turns aside:
-  armour / (armour + 8 x the blow's damage), never more than 75%. The
+  armour / (armour + 2.7 x the blow's damage), never more than 75%. The
   armour is the sum over everything equipped (section 4.5). It is measured
   against the blow, so the same armour turns more of a light blow than of
   a heavy one, and a boss's blow is still best dodged or parried. This
@@ -263,28 +263,32 @@ keeps.
   share. A blocked blow loses it first, and the guard's share of what is
   left gets through (30%, 10% with a shield, 60% bare-handed); the stamina
   a block costs is the whole blow's, armour or no. Thorns returns its share
-  of the whole blow, not of what was felt. Nothing about the enemies changed
-  with it: the player is tougher than before by what their kit turns. On
-  the first floor:
+  of the whole blow, not of what was felt. On the first floor:
 
-  | Armour worn | Ghoul (6) | Skeleton, bare-handed (8) | Sub-boss (22) | Boss (28) |
+  | Armour worn | Ghoul (16) | Skeleton, bare-handed (21) | Sub-boss (44) | Boss (56) |
   |---|---|---|---|---|
-  | A starting chest piece (8) | 14%, 5.1 felt | 11%, 7.1 felt | 4%, 21.0 felt | 3%, 27.0 felt |
-  | A full common kit (27) | 36%, 3.8 felt | 30%, 5.6 felt | 13%, 19.1 felt | 11%, 25.0 felt |
-  | A full rare kit with a shield and a cloak (49) | 51%, 3.0 felt | 43%, 4.5 felt | 22%, 17.2 felt | 18%, 23.0 felt |
+  | A starting chest piece (8) | 16%, 13.5 felt | 12%, 18.4 felt | 6%, 41.2 felt | 5%, 53.2 felt |
+  | A full common kit (27) | 38%, 9.8 felt | 32%, 14.2 felt | 19%, 35.9 felt | 15%, 47.5 felt |
+  | A full rare kit with a shield and a cloak (49) | 53%, 7.5 felt | 46%, 11.3 felt | 29%, 31.2 felt | 24%, 42.3 felt |
 
-  Armour on gear grows 10% a floor as enemy damage does, so a kit that
-  keeps pace with the floors turns about the same share all the way down.
-  A character who puts on the best armour found turns about an eighth of a
-  bare-handed skeleton's blow on the first floor, about a third (31% to
-  42%) by the first layer's boss, and about two fifths through the second
-  layer; of a boss's blow it never turns as much as a fifth.
+  Armour on gear grows as enemy damage does, by 55% of the first floor's
+  for every floor down, so a kit that keeps pace with the floors turns
+  about the same share all the way down. A character who puts on the best
+  armour found turns about an eighth of a bare-handed skeleton's blow on
+  the first floor, about a third (27% to 39%) by the first layer's boss,
+  and about two fifths through the second layer; of a boss's blow it never
+  turns as much as a quarter.
 - Bows, staves and wands keep shooting while the button is held. They have
   no chain, no heavy and no guard; they dodge like anyone, and sprint
   between shots. A shot flies 11 tiles from a bow, 9 from a staff and 8
   from a wand, at 16, 9 and 12 tiles a second, from just ahead of the
   player: the bow a little further than an enemy archer's 8, and the edge
   of a room about the edge of the fight.
+- **(proposed)** **Mana.** A cast costs 6.2 mana with a staff and 2.8
+  with a wand; an empty pool fizzles. Mana comes back at 3 a second, before
+  perks (Wellspring, section 4.6). A Mage's full pool on the first floor
+  fells about five skeletons with a staff and about seven with a wand, by
+  direct hits alone.
 - **(proposed)** **Enchants in the fight** (section 4.5) work on top of all
   of this. The damage shares a blow's enchants give (Cruel, Ambush,
   Giant-slayer, Steady, Berserk, Riposte) add together, then the stagger
@@ -318,6 +322,32 @@ keeps.
   tougher versions of normal enemies that can turn up on any floor, and
   what a secret room seals in (section 4.1) is always one.
 - Sub-bosses and bosses are placed by the run structure (section 4.1a).
+- **(proposed)** **Health and damage**, on the first floor: a skeleton has
+  53 health and a blow of 21, a ghoul 37 and 16, the sub-boss 600 and 44,
+  the boss 1,400 and 56. Elites have 2.2 times the health and hit 1.4 times
+  as hard. Each floor further down adds 60% of the first floor's health
+  and 55% of its damage, so a skeleton on the fifth floor has 180 health
+  and strikes for 67. They grow that fast because a player who keeps up
+  with the floors does: deeper and rarer weapons, attribute points and
+  perks together make their blows about six times as hard by the tenth
+  floor, and Vitality from points and gear, with the perks, gives them four
+  to five times the health.
+- **(proposed)** **A match for the player.** Against a character who keeps
+  up (who wears the best found, spends two of every three points on the
+  attribute their damage comes from and the third on Vitality, and learns
+  each perk the level allows), on every floor of the first two layers: a
+  skeleton falls to five or six light blows of a one-handed sword and about
+  three of a greataxe, a ghoul to about two thirds as many; a fully charged
+  heavy with a greataxe leaves a skeleton a sliver of health; no light
+  blow, finisher or arrow fells an ordinary enemy at once; a sub-boss
+  takes about half a minute of blows landed back to back with a sword, and
+  a boss about a minute. A bow deals about three quarters of what a sword
+  does, from safety, so a Ranger's fights last longer. A bare-handed
+  skeleton's blow takes about a tenth of a Barbarian's health after their
+  armour, an eighth of a Ranger's and a sixth of a Mage's, and stays about
+  that through the floors. The boss's blow takes about a third of a
+  Ranger's health on the first floor: it fells a Barbarian or a Ranger in
+  three or four clean hits and a Mage in two or three.
 - **Speed**, in tiles a second: skeleton 1.5, ghoul 2.5, sub-boss 1.25,
   boss 1.6 (the player walks at 1.6 and sprints at 2.6, section 4.2). It
   does not grow with depth, nor for elites.
@@ -399,7 +429,7 @@ keeps.
   in seven a bow, a few a greataxe, and from the second floor down a few a
   staff or a wand. Elites are nearly always armed, often with a greataxe.
 - A weapon changes how its skeleton fights, against the same skeleton
-  bare-handed (damage 8, reach 0.45, windup 0.45 s, recovery 0.8 s):
+  bare-handed (damage 21, reach 0.45, windup 0.45 s, recovery 0.8 s):
 
   | Weapon | Damage | Reach | Windup | Recovery | Half-arc |
   |---|---|---|---|---|---|
@@ -438,10 +468,10 @@ keeps.
   carries: chest 8, legs 5, head 4, shoulders 3, feet 3, hands 2, waist 2
   (27 for all seven), a shield 6, a cloak 2. An uncommon piece carries 1.2
   times as much, a rare 1.4, an epic 1.65 and a legendary 1.95, each rolled
-  up to a tenth either way, and all of it 10% more for every floor further
-  down, as enemy damage grows. A run starts in a plain chest piece and,
-  half the time, one plain piece more for the head, hands or feet. What
-  armour does in a fight is in section 4.3.
+  up to a tenth either way, and all of it grows by 55% of that for every
+  floor further down, as enemy damage does. A run starts in a plain chest
+  piece and, half the time, one plain piece more for the head, hands or
+  feet. What armour does in a fight is in section 4.3.
 - **The back** is a slot of its own and holds one thing: a cloak or a
   quiver. A cloak carries a little armour, about as much as a belt. A
   quiver carries none and one more bonus in its place. Neither takes a
@@ -453,6 +483,16 @@ keeps.
   the Ranger's off-hand pieces are made for the back instead.
 - Items are generated: a base type, a rarity tier and rolled bonus properties,
   scaled by floor depth.
+- **(proposed)** **Weapon damage.** Each kind of weapon deals a set damage
+  for each second of its own attack time, so a slow greataxe hits about
+  twice as hard as a quick sword and the two are level over a fight. A
+  common weapon on the first floor deals, a second: 18 with a sword, an axe
+  or a mace, 19 with a greataxe, 13 with a bow (about a quarter less than
+  a sword, for fighting from range), 17 with a staff and 19 with a wand.
+  An uncommon hits 1.15 times as hard, a rare 1.3, an epic 1.5 and a
+  legendary 1.75, and each floor further down adds 10%: slower than enemy
+  health grows, so a player keeps level only with rarer finds, attribute
+  points and perks together (section 4.4).
 - **(proposed)** **Enchants.** Where a bonus moves a number, an enchant
   answers something that happens: a blow landing, a kill, a parry, a dodge,
   standing still or going unnoticed. Each is a borrowed piece of a way to
@@ -466,8 +506,8 @@ keeps.
     legendary in the upper (the top 60%). The ranges do not grow with
     depth, since a share keeps pace by itself and stamina and mana do not
     grow with the floors; only Runed's and Ironhand's points of damage do,
-    10% more for each floor further down the item is made for, as enemy
-    health grows.
+    10% more for each floor further down the item is made for, as a
+    weapon's damage grows.
   - **Where each may sit** is fixed by the piece. For the most part
     weapons carry what a blow does, armour what answers a blow, and
     jewellery what the purse and the flask gain:
@@ -581,16 +621,20 @@ keeps.
   then armour (all that is worn, added up), damage as dealt and coin.
   **(proposed)** Beside the armour it gives the share that turns of a
   bare-handed skeleton's blow on the floor faced (in [Town], the floor the
-  portal leads to): "67 turns 47%". Pointed at or selected, the tile says
+  portal leads to): "67 turns 31%". Pointed at or selected, the tile says
   below what it turns of a ghoul's blow, a skeleton's and the floor's
   heaviest (the sub-boss's, or the lord's on his floor), and that no armour
   turns more than 75%. A piece that carries armour, picked out in the pack
   or at the merchant's, says what wearing it would make of that share
-  ("Turns 9% to 12%"), counting what it would take the place of. Under
+  ("Turns 10% to 14%"), counting what it would take the place of. Under
   the perks it names the run's trait and the class's passive, what each gives and, in
   red, what it costs, and where a trait's count stands ("Rage 90 of 150").
 - **Consumables** (potions and the like) are a third kind of item beside
-  weapons and armour. They are used up.
+  weapons and armour. They are used up. **(proposed)** A health potion
+  restores 45 health on the first floor, about a quarter of a starting
+  Barbarian's, and 30% of that more for every floor further down, as what
+  an enemy's blow takes after armour grows; a mana potion restores 35
+  mana, 10% more for every floor down.
 - **Currency** is found during a run and spent in [Town] on consumables,
   weapons, armour and training. Unwanted items can be sold there for currency.
 - **(proposed)** **What pays.** Coin is found, not paid out like wages: an
