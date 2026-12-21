@@ -11,6 +11,20 @@ spec (`docs/SPEC.md`) holds the current ones.
 
 ### 21 December 2026
 
+#### An older screen
+
+- **Screen lines.** A fourth setting on the pause screen, after the frame
+  rate: Native (the default), 720, 540, 480 or 360. The world is drawn in
+  that many lines of pixels and stretched over the window, its pixels
+  square and crisp, as a screen of around 2001 showed it. The HUD, the
+  screens and all lettering stay sharp, and textures are smoothed as
+  before. It is off by default and kept in `settings.cfg` as
+  `screen_lines`.
+- **`--lines`** draws a picture in that many lines, since a headless run
+  never reads the settings.
+- The art direction allows a coarse frame as the player's choice; blocky
+  textures are still never allowed.
+
 #### A way back to town
 
 - **Waystones.** A new consumable, found now and then in chests and on the

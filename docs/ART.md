@@ -11,7 +11,8 @@ silhouettes, small soft textures stretched over them and smoothed by the
 graphics card, a muted palette of earth and stone, and light that comes from
 fire. It is grim and worn rather than clean or cute. Small warm pools of
 torchlight sit in a deep, brown-black murk. Nothing is pixel-art and nothing
-is glossy.
+is glossy. The player may ask for the frame in fewer lines of pixels, as a
+screen of the period had it (section 2.10); it is off by default.
 
 The reference set is a folder of screenshots from games of that period, kept
 out of the repository in `references/art-direction/`. Between them they show
@@ -31,7 +32,8 @@ say what to aim at when that thing is built.
 ### 2.1 Texture and filtering
 - Textures are **smoothed, not blocky**: bilinear filtering with blended mip
   levels. Up close a surface goes soft and slightly smeared, never into
-  visible square pixels.
+  visible square pixels of its own. (A frame drawn in fewer lines, section
+  2.10, has square pixels; the texture seen through them is still smooth.)
 - Textures are 256 px: one for a whole wall tile, one for a whole creature.
   That is small for what it covers, so up close it blurs, as it did then.
 - Textures look like **photographs of real surfaces, painted over**: fine
@@ -390,11 +392,32 @@ has one outdoor place, the Town at night; these rules are for the next.
   plinth, a banner on a pole above the roofs, a sign hung out over a
   door, a great tree with a bench under it. Each is a silhouette first.
 
+### 2.10 The frame
+- The games of the period ran at 640x480 to 1024x768, so their pictures
+  had far fewer lines of pixels than a window has now. The player may ask
+  for that: the pause screen's Screen lines (spec section 4.9) draws the
+  world in 720, 540, 480 or 360 lines and stretches it over the window,
+  so its pixels show. It is off by default, and the look must hold up
+  without it.
+- **A coarse frame is not blocky texturing.** The frame is drawn smaller;
+  what is drawn in it does not change. Textures are smoothed in it as
+  ever (section 2.1), and a surface up close is still soft and smeared,
+  only seen through bigger pixels. Blocky textures stay under "Never".
+- Only the world goes coarse. The HUD, the screens, the map and all
+  lettering are drawn over it at the window's own sharpness, and the field
+  of view and the framing do not change.
+- Its pixels stay square and crisp whatever the window's shape, and the
+  seams between them are blended over one pixel of the screen, so no row
+  or column looks wider than the next. That is all: no scanlines, no
+  blur, no bent glass, no fringes of colour.
+
 ## 3. Never
 
-- Blocky, nearest-neighbour pixel texturing in the 3D world.
+- Blocky, nearest-neighbour pixel texturing in the 3D world. (A frame
+  drawn in fewer lines, section 2.10, is allowed; blocky textures are not.)
 - Bright saturated primaries, neon, or clean flat colour.
 - Pure black fog or shadow, or pure white highlights.
 - Bloom, lens flare, glossy reflections or any other modern post-effect.
+  Drawing the frame in fewer lines is of the period, not one of these.
 - Recognisable characters, places, costumes, interface art or assets from an
   existing game.

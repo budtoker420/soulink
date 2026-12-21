@@ -100,8 +100,9 @@ Working today:
 - **Sound**: a mixer with a limiter and room reverb, synthesised effects, and
   ambient beds for the dungeon's own noise.
 - **Screens**: a HUD, a pause screen that shows the run's seed, and settings
-  for frame rate, mouse sensitivity and volume. Every perk and trait has a
-  small picture of its own.
+  for frame rate, screen lines (the world drawn in fewer lines of pixels,
+  as a screen of 2001 had it; off by default), mouse sensitivity and
+  volume. Every perk and trait has a small picture of its own.
 - **Saves**: every character has a save of its own, so several runs wait
   alongside each other, listed by class. The run is written on arriving
   anywhere, every minute and when the game closes, and comes back as it
@@ -125,7 +126,8 @@ none, and a new run starts in the town with a seed of its own. Useful
 flags go after `--`, for example `cargo run -p game -- --seed 7 --class mage`
 to begin a mage at once on a chosen seed, `--trait believer` to begin with a
 trait, or `--depth 3` to start on a floor of the dungeon. The screenshot and map modes use seed 1 unless given one, so their
-output repeats. Run with `--help` for the full list.
+output repeats, and `--lines 480` draws a screenshot in 480 screen lines.
+Run with `--help` for the full list.
 
 | Key | Action |
 |---|---|

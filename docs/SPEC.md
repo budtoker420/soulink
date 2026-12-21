@@ -1089,28 +1089,44 @@ keeps.
   the same dungeon again.
   While it is up the dungeon stands still (nothing ticks) and the mouse is
   free. The click that closes it never reaches the fight.
-- From the top: Resume, the three settings, Main menu, Quit.
-- Three settings, each applied at once:
+- From the top: Resume, the four settings, Main menu, Quit.
+- Four settings, each applied at once:
   - **Frame rate**: VSync (the default), 30, 60, 90, 120, 144, 165 or 240
     frames a second, or Unlimited. A number or Unlimited presents without
     vsync. The world ticks 60 times a second whatever it is set to.
+  - **Screen lines**: Native (the default), 720, 540, 480 or 360 lines of
+    pixels, for the look of a screen of around 2001 (art direction 2.10).
+    The world is drawn that many lines tall and as wide as the window's
+    shape asks, then stretched over the window: its pixels stay square and
+    crisp, and the seams between them are blended over one pixel of the
+    screen, so they look even at any size of window. As many lines as the
+    window has, or more, looks the same as Native. The HUD, the screens,
+    the map and all lettering are drawn over it at the window's own
+    sharpness; textures are smoothed as ever and the field of view does
+    not change. A fade that dims the world's light goes coarse with the
+    world; the darkening laid over the screen does not. At Native the world
+    is drawn as it always was.
   - **Mouse sensitivity**: 0.20x to 3.00x the default turn rate (0.0025
     radians per unit of mouse motion), in steps of 0.05.
   - **Volume**: master volume, 0 to 100% (default 100%). The slider follows
     loudness rather than raw gain (half way is 10 dB down), and 0% is
     silence. A short sound plays as it moves.
-- Mouse: click a row, the frame rate's arrows or a slider, and drag a
-  slider. Keyboard: Up and Down (or W and S) choose a row, Left and Right
-  (A and D) change it (held, a slider keeps going), Enter takes Resume,
-  Main menu or Quit or steps the frame rate, Escape resumes.
+- Mouse: click a row, the arrows of the frame rate or the screen lines,
+  or a slider, and drag a slider. Keyboard: Up and Down (or W and S)
+  choose a row, Left and Right (A and D) change it (held, a slider keeps
+  going), Enter takes Resume, Main menu or Quit or steps the frame rate or
+  the screen lines, Escape resumes.
 - Kept between runs in `settings.cfg`, plain `key = value` lines
-  (`fps_cap`, `mouse_sensitivity`, `volume`), in the user's config folder:
+  (`fps_cap`, `screen_lines`, `mouse_sensitivity`, `volume`; the screen
+  lines as `native` or the number), in the user's config folder:
   `%APPDATA%\Dungeon Engine` on Windows, `$XDG_CONFIG_HOME/dungeon-engine`
   or `~/.config/dungeon-engine` elsewhere, else beside the executable.
   Written as each change is made. A missing or broken file is the defaults;
-  unknown keys are ignored and values out of range are clamped. The
-  headless runs (`--screenshot`, `--map`, `--sounds`, `--textures`) neither
-  read nor write it.
+  unknown keys are ignored and values out of range are clamped, and a
+  number of screen lines that is not one of the choices is taken to the
+  nearest. The headless runs (`--screenshot`, `--map`, `--sounds`,
+  `--textures`) neither read nor write it; `--lines` gives a `--screenshot`
+  run its number of screen lines.
 
 ## 5. The engine's job
 
