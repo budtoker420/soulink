@@ -679,17 +679,6 @@ impl Enemy {
         }
     }
 
-    /// How far through its charge it is, 0 as it sets off to 1 at the
-    /// furthest it goes, or `None` when it is not charging.
-    pub fn charge_progress(&self) -> Option<f32> {
-        match (self.mind, self.kind.charge()) {
-            (Mind::Charging { gone }, Some(charge)) => {
-                Some((gone / charge.distance).clamp(0.0, 1.0))
-            }
-            _ => None,
-        }
-    }
-
     /// Tiles per second it is making for the player at: its run or its
     /// fighting pace (see [`Enemy::running`]).
     pub fn pace(&self) -> f32 {
@@ -8550,7 +8539,6 @@ mod tests {
             "{gap}"
         );
         assert!(matches!(c.enemies[0].mind, Mind::Recovering { .. }));
-        assert_eq!(c.enemies[0].charge_progress(), None);
         let events = run(&mut c, &g, &mut player, west, false, charge.recover - 0.3);
         assert!(matches!(c.enemies[0].mind, Mind::Recovering { .. }));
         assert!(events.is_empty(), "{events:?}");
