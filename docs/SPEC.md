@@ -169,7 +169,9 @@ keeps.
   Mage 0.17. It comes back only while the player lives, stops at death,
   and never takes health past full. Filling the bar this way takes ten
   minutes and more: it is for the walk between fights, and does not
-  replace potions, which are what mends wounds in a fight.
+  replace potions, which are what mends wounds in a fight. **(proposed)**
+  Vigil worn (section 4.5) makes it come back faster while nothing has
+  noticed the player.
 - **Pace**: the player walks at 1.6 tiles a second and sprints at 2.6, before
   Agility (section 4.6). A walk barely outpaces a skeleton and no boss; a
   ghoul runs down anyone who is not sprinting; a sprint gets clear of
@@ -236,6 +238,22 @@ keeps.
   at once; raising it drops a charge.
 - Bows, staves and wands keep shooting while the button is held. They have
   no chain, no heavy and no guard, but sprint and dodge like anyone.
+- **(proposed)** **Enchants in the fight** (section 4.5) work on top of all
+  of this. The damage shares a blow's enchants give (Cruel, Ambush,
+  Giant-slayer, Steady, Berserk, Riposte) add together, then the stagger
+  bonus and the Big Game Hunter trait multiply as they do without them;
+  only an arrow's or a bolt's Steady is taken apart, as it is loosed.
+  Runed's points are added to a direct hit whatever its stroke, and
+  Leeching gives back a share of what a blow takes. A parry with Riposte
+  worn makes the next swing that reaches an enemy within 2 s hit harder;
+  Flurry's count of hits in a row quickens swings, shots and casts; a blow
+  that
+  passes through a dodge with Slipstream worn gives back stamina, once a
+  dodge; Thorns hurts an enemy whose melee blow lands or is blocked, never
+  one parried or dodged, nor an arrow or a bolt. With Ironhand worn, bare
+  hands hit harder and a bare-handed guard lets 30% of a blocked blow
+  through, not 60%. A kill by the chain's finisher or a heavy with Plunder
+  worn pays more coin.
 
 ### 4.4 Enemies
 - Placed by the generator according to depth.
@@ -321,6 +339,110 @@ keeps.
   the Ranger's off-hand pieces are made for the back instead.
 - Items are generated: a base type, a rarity tier and rolled bonus properties,
   scaled by floor depth.
+- **(proposed)** **Enchants.** Where a bonus moves a number, an enchant
+  answers something that happens: a blow landing, a kill, a parry, a dodge,
+  standing still or going unnoticed. Each is a borrowed piece of a way to
+  play, so a Barbarian with Flurry and Plunder fights like a swashbuckler
+  and a Ranger with Ambush like a rogue.
+  - **How many.** A common or uncommon piece carries none, a rare one, an
+    epic two and a legendary three, never the same one twice.
+  - **How strong.** Each enchant has a power, in percent for most and in
+    points for a few, rolled within its range below: a rare in the lower
+    part of it (the bottom 60%), an epic in the middle (20% to 80%) and a
+    legendary in the upper (the top 60%). The ranges do not grow with
+    depth, since a share keeps pace by itself and stamina and mana do not
+    grow with the floors; only Runed's and Ironhand's points of damage do,
+    10% more for each floor further down the item is made for, as enemy
+    health grows.
+  - **Where each may sit** is fixed by the piece. For the most part
+    weapons carry what a blow does, armour what answers a blow, and
+    jewellery what the purse and the flask gain:
+
+    | Piece | May carry |
+    |---|---|
+    | Sword, axe, mace, greataxe | Leeching, Runed, Sundering, Cruel, Flurry, Giant-slayer, Berserk, Plunder |
+    | Bow | Leeching, Runed, Sundering, Cruel, Flurry, Ambush, Giant-slayer, Steady |
+    | Staff, wand | Leeching, Sundering, Cruel, Flurry, Ambush, Giant-slayer, Steady, Siphoning |
+    | Shield | Thorns, Riposte, Reaver |
+    | Focus | Siphoning, Vigil, Mending, Scholar |
+    | Cloak | Slipstream, Muffled, Vigil |
+    | Quiver | Steady, Ambush, Giant-slayer, Slipstream |
+    | Head | Scholar, Vigil, Reaver |
+    | Shoulders | Thorns, Riposte, Reaver |
+    | Chest | Thorns, Riposte, Reaver, Vigil |
+    | Hands | Ironhand, Riposte, Thorns, Reaver |
+    | Waist | Mending, Reaver, Slipstream |
+    | Legs, feet | Slipstream, Muffled, Reaver |
+    | Amulet, ring, trinket | Mending, Vigil, Gilded, Scholar, Reaver, Siphoning |
+
+    A trophy and the consumables carry none. No melee weapon carries
+    Ambush: an enemy sees all round it from further off than any swing
+    reaches, so only a shot finds one unaware, and Ambush is the Ranger's
+    and the Mage's. Which enchants come up leans on the class: the roll
+    favours what the class gets something from as it is played (a bow
+    cannot parry, and only a Mage spends mana), so the Barbarian seldom
+    sees Siphoning, Steady or Ambush, the Ranger seldom Riposte,
+    Plunder, Berserk, Ironhand or Siphoning, and the Mage seldom Riposte,
+    Plunder, Berserk, Ironhand or Runed. Nothing stops anyone wearing any
+    of it.
+  - **Worn enchants add up.** Only what is equipped counts; what lies in
+    the pack does nothing. The same enchant on several worn pieces adds
+    together, up to a cap of its own, so two rings of Gilded are worth more
+    than one but no stack of them is worth more than 50%. Runed and
+    Ironhand each sit in one slot only (Runed in the main hand, Ironhand on
+    the hands), so they need no cap, which could not keep pace with depth.
+  - **What each does.** Ranges are what one piece rolls; the cap is the
+    most that counts across everything worn:
+
+    | Enchant | What it does | One piece | Cap |
+    |---|---|---|---|
+    | Leeching | That share of the health a blow takes comes back as health; half as much from arrows, bolts and blasts. It adds to Bloodinfused's (section 4.6). | 3 to 8% | 15% |
+    | Runed | Its points of magic damage are added to each direct hit (not a blast's edge), scaled by spell power and not by the stroke: a finisher or a heavy adds the same points as a light. | 1 to 3 points | none |
+    | Sundering | That share more impact against poise. | 20 to 40% | 60% |
+    | Cruel | That share more damage to a staggered enemy. | 15 to 30% | 50% |
+    | Flurry | Each blow that lands on an enemy adds one to a count, up to five; a swing is one hit however many enemies it reaches. Each count quickens windup and recovery by the power's percent, casting included. A swing that hits nothing, or a shot spent on nothing, clears it, and it lapses 2.5 s after the last hit. A swing or shot that only breaks a barrel, a crate or an urn neither adds to the count nor clears it, and nor does a staff's bolt spent on a wall whose blast still catches an enemy. | 3 to 5% a count | 6% |
+    | Ambush | That share more damage to an enemy that has not noticed the player. | 40 to 70% | 100% |
+    | Giant-slayer | That share more damage to elites, sub-bosses and bosses. | 8 to 15% | 25% |
+    | Steady | Up to that share more damage, growing evenly over 1.5 s of standing still to its full; moving or dodging starts it again. An arrow or a bolt takes it as it is loosed, the archer's stillness then and not when it lands. | 15 to 25% | 35% |
+    | Berserk | Up to that share more damage, growing evenly from nothing at full health to its full at a quarter of health and below. | 15 to 30% | 40% |
+    | Plunder | A kill made by the chain's finisher or a heavy pays that share more coin. | 25 to 50% | 75% |
+    | Siphoning | A kill gives back that much mana. | 2 to 5 mana | 10 |
+    | Thorns | An enemy whose melee blow lands on the player or is blocked takes that share of the blow's damage. Not on a parried or dodged blow, and not from arrows or bolts. It can kill, and that is a kill like any other. | 40 to 80% | 150% |
+    | Riposte | After a parry, the next swing that reaches an enemy within 2 s deals that share more, to all it hits, and is then spent. A swing at the air does not spend it. | 30 to 60% | 100% |
+    | Slipstream | A blow that passes through a dodge gives back that much stamina, once per dodge. | 10 to 20 stamina | 20 |
+    | Reaver | A kill gives back that much stamina. | 8 to 15 stamina | 30 |
+    | Ironhand | Bare hands deal that many more points of damage (before Strength), and a bare-handed guard lets 30% of a blocked blow through, not 60%. | 3 to 6 points | none |
+    | Muffled | Enemies see and hear the player from that share nearer. | 15 to 30% | 50% |
+    | Mending | Health and mana potions restore that share more, to the nearest whole point. | 15 to 30% | 50% |
+    | Vigil | Health comes back that share faster while no living enemy on the floor has noticed the player. A floor with no enemy left on it, and so [Town], counts as unnoticed. | 100 to 300% | 400% |
+    | Gilded | All coin found (kills, chests, secret rooms) is worth that share more. | 10 to 25% | 50% |
+    | Scholar | All experience earned is worth that share more. | 5 to 15% | 30% |
+
+  - **How they add to a blow.** The damage shares of a blow's enchants
+    (Cruel, Ambush, Giant-slayer, Steady, Berserk, Riposte) add together
+    into one share more as the blow lands; the Big Game Hunter trait and
+    the stagger bonus then multiply on top as they always have. For an
+    arrow or a bolt, Steady alone is taken as the shot is loosed and
+    multiplies the shot's damage, its blast's included; the other shares
+    are added at the hit as for any blow. Runed's points are added to the
+    hit apart from all of these.
+  - **A kill.** What a kill gives back comes in a fixed order: Plunder's
+    coin if a finisher or a heavy made it, then Reaver's stamina, then
+    Siphoning's mana. A kill by Thorns gives Reaver's and Siphoning's but
+    never Plunder's.
+  - **Coin and experience.** Gilded and Plunder multiply: a finisher's kill
+    with 20% Gilded and 50% Plunder worn pays 1.2 x 1.5 = 1.8 times its
+    coin. Coin and experience are paid in whole coins and points; what an
+    enchant adds past the last whole one is paid as one more with that
+    chance, drawn from the deed's own coin stream, so a tenth more on a
+    find of three coins is a tenth more over many finds, and the same deed
+    still pays the same. Coin from selling to the merchant is not found
+    and is never more.
+  - **Names.** An enchanted piece is named for what it does: with one
+    enchant, its word before the base ("Leeching Greataxe"); with two or
+    three, the first's word before it and the second's after it
+    ("Leeching Greataxe of Sundering"), the part after dropped if the name
+    would pass 37 characters. The third gives no word.
 - **Who drops what quality.** From worst to best: smashed barrels, crates and
   urns, ordinary enemies, elites, chests, secret chests, sub-bosses, bosses.
   Deeper floors lift every source a little.
@@ -412,7 +534,8 @@ keeps.
 
   Each is worth 20% more for every floor further down, so double by the
   sixth floor. A secret room pays when its door is found, by hand or by a
-  sight elixir.
+  sight elixir. **(proposed)** Scholar worn (section 4.5) makes all of it
+  worth its share more, in whole points.
 - **Levels**: going from level L to the next takes 100 x L^1.5 experience
   (100, 283, 520, 800, ...); what is left over carries on. With everything
   on it slain, opened and found, the first floor brings the first level-up,
@@ -522,6 +645,13 @@ keeps.
   outside the attributes' limits. Rage burning and the wait since the last
   kill are over in a moment and are not saved; rage stored, stacks and
   surges are.
+- **(proposed)** **Enchants and growth** (section 4.5). Ironhand's points
+  are added to bare hands before Strength counts, so Strength grows them as
+  it grows the rest; Runed's are scaled by spell power, Wisdom and all that
+  adds to it (Cracked the Books, Arcane Mastery, Believer's cost) included.
+  Leeching's share adds to what Bloodinfused's burning rage gives back.
+  Giant-slayer's share adds with the other enchants' on a blow, and Big
+  Game Hunter's 25% multiplies on top of the lot.
 - **After 1.0**: the Ranger's *Steampunk* trait (guns, cogs as a second
   currency, upgrade stations in the dungeon, pricier merchants). Since guns
   come only with it, there are no guns at 1.0.
@@ -571,7 +701,10 @@ keeps.
   version of the game makes that floor differently, the character is kept
   whole and starts the floor afresh at its entrance, and is told so. A file
   that cannot be read is left alone and left off the list. The headless
-  runs neither read nor write any of it.
+  runs neither read nor write any of it. An item's enchants are written on
+  its line, each as its key and its power (`leeching:5`); a save from
+  before enchants reads as it always did, its gear with none, and the
+  format's version is unchanged.
 - On the command line, asking for a class, a place to start or something
   to start with (`--class`, `--depth`, `--pos`, `--town`, `--xp`, `--coins`,
   `--loot`, `--explored`, `--reveal`) skips both screens and begins that
@@ -616,6 +749,17 @@ keeps.
   hum and an old soldier's grunt, low in the mix. `--sounds` writes
   `town.wav`: [Town] left to itself, then a greeting, buying and selling, a
   lesson, and a walk to the portal and through it.
+- **(proposed)** **Enchants are heard**, by the player alone, when they do
+  their work (section 4.5), each a small sound set down by the footsteps,
+  well under the blow, the parry or the death cry it rides on: a thin steel
+  ring rising for Riposte, a dry splintering rasp for Thorns, a deep knock
+  under an Ambush, a ratchet wound tight when Flurry's count is full, a
+  breath drawn in for stamina given back (Slipstream and Reaver alike), a
+  soft tone drawn upwards for Siphoning's mana, and a coin flicked and
+  caught for Plunder. What answers a kill waits for its death cry to begin,
+  and a kill that gives coin, stamina and mana at once is heard as three
+  small sounds one after another. Each is heard once a tick however many
+  did it. The steady enchants (Leeching, Cruel and the like) make no sound.
 - **[Town] has a sky.** A fine night: near black overhead paling to a
   grey-blue horizon, a scatter of fixed stars that thin out low down, and
   a moon over the lane to the south with a soft ring of light round it.

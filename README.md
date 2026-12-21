@@ -62,6 +62,13 @@ Working today:
 - **Loot**: generated items with rarities, equipment slots (the back among
   them, for a cloak or a quiver), a backpack and a belt, chests, drops,
   potions, and an inventory screen with a character sheet.
+- **Enchants**: rare, epic and legendary gear carries one, two or three of
+  twenty-one enchants that answer what happens in a fight or on the way:
+  life drawn from blows, magic on each hit, more for a blow from the dark
+  or after a parry, stamina or mana from a kill, thorns, more coin and
+  experience, stronger potions. The same enchant on several pieces adds up
+  to a cap, the piece is named for them, and the ones that do something
+  you can hear make a small sound of their own.
 - **Growth**: experience for kills, chests and secret rooms, levels, and
   attribute points that count in a fight. Four passive perks for each
   class, trained in town once the level allows.
