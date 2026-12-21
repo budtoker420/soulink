@@ -149,8 +149,8 @@ pub(crate) const SKILL_TAG: &str = "Skill";
 const BOX_PAD_X: f32 = 3.0;
 const BOX_PAD_Y: f32 = 2.0;
 /// Between a skill's name and its tag, and between the tag and its key.
-const TAG_GAP: f32 = 8.0;
-const KEY_GAP: f32 = 4.0;
+pub(crate) const TAG_GAP: f32 = 8.0;
+pub(crate) const KEY_GAP: f32 = 4.0;
 /// Between one of a skill's facts and the next, and between them and what
 /// else shares their line.
 const FACT_GAP: f32 = 12.0;

@@ -7,7 +7,8 @@
 //! Three cards side by side, one for each class: its emblem, name and what
 //! it is known for, its six starting attributes with the two it leans on
 //! picked out, its starting health and mana, what it sets out with, what
-//! the trainer can teach it, and its trait: no trait or one of the class's
+//! the trainer can teach it (its perks and, tagged so with their keys, its
+//! skills, in the order the trainer lists them), and its trait: no trait or one of the class's
 //! own, what the one picked gives and costs, and the class's passive if it
 //! has one. Over them a heading, and, when the last character to die passed
 //! coin on, a line saying so; along the bottom the key hints. A card too
@@ -41,7 +42,9 @@ use crate::{
     },
     items::{Attribute, Character, Class, Consumable, OffHandKind, Rarity, Slot, WeaponKind},
     shop_ui::draw_selection,
-    training,
+    skills::KEY_NAMES,
+    trainer_ui::{KEY_GAP, SKILL_TAG, TAG_GAP, boxed_rect, draw_boxed},
+    training::{self, PerkDef},
     traits::{self, Trait},
 };
 
@@ -228,18 +231,25 @@ const TILE_H: f32 = 22.0;
 const TILE_GAP: f32 = 4.0;
 const STATS_H: f32 = 3.0 * TILE_H + 2.0 * TILE_GAP;
 const HEAD_H: f32 = 9.0;
-const HEAD_AIR: f32 = 6.0;
+const HEAD_AIR: f32 = 5.0;
 const KIT_CELL: f32 = 28.0;
 const KIT_GAP: f32 = 4.0;
 const KIT_TEXT_H: f32 = 22.0;
 const KIT_ICONS_H: f32 = HEAD_H + HEAD_AIR + KIT_CELL;
 const KIT_WORDS_H: f32 = HEAD_AIR + KIT_TEXT_H;
-const LEARN_PITCH: f32 = 13.0;
-const LEARN_LINES: usize = 4;
+/// What it can learn: a line for each entry of the trainer's list, perks
+/// and skills in the order they come, packed close (the letters are
+/// capitals, so the line under each is clear of them) to leave the trait
+/// its room on a small window.
+const LEARN_PITCH: f32 = 11.0;
+const LEARN_LINES: usize = 6;
 const LEARN_H: f32 = HEAD_H + HEAD_AIR + (LEARN_LINES as f32 - 1.0) * LEARN_PITCH + 9.0;
+/// The tag and key on a skill's line stand this far over and under its
+/// letters, at the design size: a pixel, so the boxes keep to the line.
+const LEARN_BOX_PAD: f32 = 1.0;
 /// The trait part: its heading, a row for each choice (no trait, and the
 /// class's own, two at most), then the words on the pick and the passive.
-const TRAIT_ROW: f32 = 14.0;
+const TRAIT_ROW: f32 = 13.0;
 const TRAIT_ROWS: usize = 3;
 /// The square at the left of a trait row, filled on the one picked, and
 /// the room between it and the row's words.
@@ -1203,18 +1213,22 @@ fn draw_card(
         }
     }
 
-    // What the trainer can teach it, and at what level.
+    // What the trainer can teach it, and at what level; a skill marked so,
+    // with its key, as the trainer's list has it.
     label.draw(ui, c.x, c.learn_head_y, GOLD, LEARN_HEAD);
-    let col = learn_column(l);
     for (n, def) in training::catalogue(class)
         .iter()
         .take(LEARN_LINES)
         .enumerate()
     {
-        let y = c.learn_y + n as f32 * LEARN_PITCH * k;
-        small.draw(ui, c.x, y, DIM_TEXT, &level_text(def.level));
-        let name = small.fit(def.name, c.w - col);
-        small.draw(ui, c.x + col, y, BONE, &name);
+        let line = learn_line(l, &c, n, def);
+        small.draw(ui, c.x, line.y, DIM_TEXT, &level_text(def.level));
+        small.draw(ui, line.name.x, line.y, BONE, &line.text);
+        if let (Some(skill), Some([tag, key])) = (def.skill, line.marks) {
+            draw_boxed(ui, label, tag, SKILL_TAG, k, (BRONZE, GOLD));
+            let key_name = KEY_NAMES[skill.def().slot];
+            draw_boxed(ui, label, key, key_name, k, (BRONZE, BONE));
+        }
     }
 
     // The trait: a row for each choice, the one picked marked and framed,
@@ -1279,6 +1293,47 @@ fn trait_row_text_x(l: &ClassLayout, r: Rect) -> f32 {
 /// widest level.
 fn learn_column(l: &ClassLayout) -> f32 {
     l.small().width(&level_text(99)) + 8.0 * l.k()
+}
+
+/// One line of what a card's class can learn, placed: where its name goes
+/// and what it says, and for a skill the boxes of its tag and key after it.
+#[derive(Debug, Clone, PartialEq)]
+struct LearnLine {
+    /// The line's top.
+    y: f32,
+    name: Rect,
+    text: String,
+    marks: Option<[Rect; 2]>,
+}
+
+/// Line `n` of card `c`'s "Can learn", for `def`: its name past the level
+/// column, cut down only if the card is too narrow for it and, for a
+/// skill, its tag and key.
+fn learn_line(l: &ClassLayout, c: &CardLayout, n: usize, def: &PerkDef) -> LearnLine {
+    let k = l.k();
+    let (small, label) = (l.small(), l.label());
+    let y = c.learn_y + n as f32 * LEARN_PITCH * k;
+    let x = c.x + learn_column(l);
+    let right = c.x + c.w;
+    let box_y = y + (small.height() - label.height()) / 2.0 - LEARN_BOX_PAD * k;
+    let boxed = |text: &str, x: f32| boxed_rect(label, text, x, box_y, k, LEARN_BOX_PAD);
+    let marks_w = def.skill.map_or(0.0, |skill| {
+        let key = KEY_NAMES[skill.def().slot];
+        (TAG_GAP + KEY_GAP) * k + boxed(SKILL_TAG, 0.0).w + boxed(key, 0.0).w
+    });
+    let text = small.fit(def.name, (right - x - marks_w).max(0.0));
+    let name = Rect::new(x, y, small.width(&text), small.height());
+    let marks = def.skill.map(|skill| {
+        let tag = boxed(SKILL_TAG, name.right() + TAG_GAP * k);
+        let key = boxed(KEY_NAMES[skill.def().slot], tag.right() + KEY_GAP * k);
+        [tag, key]
+    });
+    LearnLine {
+        y,
+        name,
+        text,
+        marks,
+    }
 }
 
 /// A tile with `word` at its left and `value` at its right, in the colours
@@ -1461,6 +1516,15 @@ mod tests {
                 let learn_end =
                     c.learn_y + (LEARN_LINES - 1) as f32 * LEARN_PITCH * k + l.small().height();
                 assert!(learn_end <= c.rules[3], "{w}x{h}");
+                // A skill's boxes too, on any of the lines, clear of the
+                // heading over them and the rule under them.
+                let catalogue = training::catalogue(Class::ALL[i]);
+                for (n, def) in catalogue.iter().enumerate() {
+                    for mark in learn_line(&l, &c, n, def).marks.into_iter().flatten() {
+                        assert!(mark.y >= c.learn_head_y + l.label().height(), "{w}x{h}");
+                        assert!(mark.bottom() < c.rules[3], "{w}x{h}");
+                    }
+                }
                 // The trait: its heading, then its rows one under another,
                 // then the room for its words, all above the Begin plate.
                 assert!(c.rules[3] < c.trait_head_y);
@@ -1550,18 +1614,29 @@ mod tests {
                 assert!(fits(c.vitals[0], "Health", &ch.max_health().to_string()));
                 assert!(fits(c.vitals[1], "Mana", &ch.max_mana().to_string()));
                 assert!(fits(c.vitals[0], "Health", "999"), "{w}x{h}");
-                // The perks, whole beside their levels.
+                // The perks and skills, whole beside their levels; a skill
+                // with its tag and key after its name, all on the card.
                 let col = learn_column(&l);
-                for def in training::catalogue(class) {
-                    assert!(
-                        col + small.width(def.name) <= c.w,
-                        "{} at {w}x{h}",
-                        def.name
-                    );
+                for (n, def) in training::catalogue(class).iter().enumerate() {
+                    let what = format!("{} at {w}x{h}", def.name);
+                    assert!(col + small.width(def.name) <= c.w, "{what}");
+                    let line = learn_line(&l, &c, n, def);
+                    assert_eq!(line.text, def.name, "{what}");
+                    assert_eq!(line.name.w, small.width(def.name));
+                    assert!(line.name.x >= c.x + small.width(&level_text(99)));
+                    assert_eq!(line.marks.is_some(), def.skill.is_some(), "{what}");
+                    if let (Some(skill), Some([tag, key])) = (def.skill, line.marks) {
+                        let pad = 2.0 * 3.0 * k;
+                        assert_eq!(tag.w, label.width(SKILL_TAG) + pad);
+                        assert_eq!(key.w, label.width(KEY_NAMES[skill.def().slot]) + pad);
+                        assert!(tag.x > line.name.right() && key.x > tag.right(), "{what}");
+                        assert!(key.right() <= c.x + c.w, "{what}");
+                        // The boxes hold their letters and keep to the line.
+                        assert!(tag.h >= label.height() + 2.0 * k);
+                        assert!(tag.y < line.y && tag.bottom() <= line.y + LEARN_PITCH * k);
+                    }
                 }
-                // The seam: the card has yet to be given room for the two
-                // skills' rows, and shows the first four of the six.
-                assert!(training::catalogue(class).len() <= LEARN_LINES + crate::skills::SLOTS);
+                assert!(training::catalogue(class).len() <= LEARN_LINES);
                 assert!(kit_icons(class).len() <= KIT_MAX);
                 // The trait rows' names, whole past their squares.
                 assert!(trait_choices(class).len() <= TRAIT_ROWS);
