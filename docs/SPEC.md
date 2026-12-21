@@ -504,7 +504,15 @@ keeps.
 - Inventory screen to compare, equip and drop. It is the character sheet
   too, where attribute points are spent (section 4.6). Under the attributes
   it shows experience across a row, then health, mana and maximum stamina,
-  then armour (all that is worn, added up), damage as dealt and coin. Under
+  then armour (all that is worn, added up), damage as dealt and coin.
+  **(proposed)** Beside the armour it gives the share that turns of a
+  bare-handed skeleton's blow on the floor faced (in [Town], the floor the
+  portal leads to): "67 turns 47%". Pointed at or selected, the tile says
+  below what it turns of a ghoul's blow, a skeleton's and the floor's
+  heaviest (the sub-boss's, or the lord's on his floor), and that no armour
+  turns more than 75%. A piece that carries armour, picked out in the pack
+  or at the merchant's, says what wearing it would make of that share
+  ("Turns 9% to 12%"), counting what it would take the place of. Under
   the perks it names the run's trait and the class's passive, what each gives and, in
   red, what it costs, and where a trait's count stands ("Rage 90 of 150").
 - **Consumables** (potions and the like) are a third kind of item beside
