@@ -217,6 +217,18 @@ fn run(opts: &Options) -> Result<()> {
     if opts.loot {
         world.loot_everything();
     }
+    if opts.enchanted {
+        // Whatever each piece takes the place of goes into the pack.
+        let depth = world.run.depth.max(1);
+        let class = world.character.class;
+        for item in loot::enchanted_kit(class, depth, world.run.seed, &mut world.ids) {
+            let inventory = &mut world.character.inventory;
+            if let Ok(at) = inventory.add(item) {
+                let _ = inventory.equip(at);
+            }
+        }
+        world.apply_gear();
+    }
     if let Some(xp) = opts.xp {
         world.gain_xp(xp);
     }
@@ -320,6 +332,7 @@ fn run(opts: &Options) -> Result<()> {
                 || opts.pos.is_some()
                 || opts.town
                 || opts.loot
+                || opts.enchanted
                 || opts.xp.is_some()
                 || opts.coins.is_some()
                 || opts.explored

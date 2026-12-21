@@ -899,6 +899,41 @@ fn rarity_weights(luck: f32) -> [f32; 5] {
     std::array::from_fn(|i| RARITY_BASE[i] * luck.powi(i as i32))
 }
 
+/// Salts the stream [`enchanted_kit`] is made from.
+const KIT_SALT: u64 = 0xE7C4_A27D;
+
+/// A piece of gear for every slot `class` fills, made for `depth`, each
+/// rare, epic or legendary in turn, so every piece is enchanted: for
+/// looking at enchants worn and at work (`--enchanted`), not for play.
+pub fn enchanted_kit(class: Class, depth: u32, seed: u64, ids: &mut ItemIds) -> Vec<Item> {
+    let mut rng = Rng::for_floor(seed, depth, KIT_SALT ^ class as u64);
+    let mut smith = Smith::new(&mut rng, ids, class, depth.max(1));
+    let rarities = [Rarity::Rare, Rarity::Epic, Rarity::Legendary];
+    let mut turn = 0;
+    let mut next = || {
+        turn += 1;
+        rarities[turn % rarities.len()]
+    };
+    let weapon = starter_weapon_kind(class);
+    let mut kit = vec![smith.weapon(weapon, next())];
+    if let Some(kind) = class_off_hand(class).filter(|_| !weapon.two_handed()) {
+        kit.push(smith.off_hand(kind, next()));
+    }
+    kit.push(smith.back(class_backs(class)[0], next()));
+    for slot in Slot::ARMOUR {
+        kit.push(smith.armour(slot, next()));
+    }
+    for kind in [
+        ItemKind::Amulet,
+        ItemKind::Ring,
+        ItemKind::Ring,
+        ItemKind::Trinket,
+    ] {
+        kit.push(smith.jewel(kind, next()));
+    }
+    kit
+}
+
 // ---- the starting character -------------------------------------------------------
 
 /// Names a new character may get.
@@ -2137,6 +2172,27 @@ mod tests {
         let mut ids = HashSet::new();
         for (_, it) in inv.items() {
             assert!(ids.insert(it.id), "duplicate id {:?}", it.id);
+        }
+    }
+
+    #[test]
+    fn the_enchanted_kit_fills_every_slot_with_enchanted_gear() {
+        for class in Class::ALL {
+            let kit = |seed| enchanted_kit(class, 3, seed, &mut ItemIds::new());
+            assert_eq!(kit(1), kit(1), "{class:?}");
+            let mut c = Character::new("Test", class);
+            for item in kit(1) {
+                assert!(!item.enchants.is_empty(), "{}", item.name);
+                assert_eq!(item.item_level, 3);
+                let at = c.inventory.add(item).unwrap();
+                c.inventory.equip(at).unwrap();
+            }
+            // Every slot but an off hand a two-hander leaves no room for.
+            for slot in Slot::ALL {
+                let worn = c.inventory.equipped(slot).is_some();
+                let free = slot == Slot::OffHand && c.inventory.off_hand_blocked();
+                assert!(worn || free, "{class:?}: nothing in {slot:?}");
+            }
         }
     }
 

@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 
 pub const USAGE: &str = "\
-usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--inventory] [--loot] [--xp <n>] [--coins <n>] [--class <name>] [--trait <name>] [--trait-count <n>] [--town] [--shop] [--trainer] [--attack <seconds>] [--explored] [--map-screen] [--settings] [--class-select] [--saves] [--light] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--textures <file.png>] [--layer <name>]
+usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--inventory] [--loot] [--enchanted] [--xp <n>] [--coins <n>] [--class <name>] [--trait <name>] [--trait-count <n>] [--town] [--shop] [--trainer] [--attack <seconds>] [--explored] [--map-screen] [--settings] [--class-select] [--saves] [--light] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--textures <file.png>] [--layer <name>]
 
   --seed <u64>          run seed (default: a new one each game; 1 with
                         --screenshot or --map, so they come out the same)
@@ -22,7 +22,8 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
   --reveal              start with every secret door already found
   --class <name>        begin a new run at once as barbarian, ranger or mage,
                         without the screens that choose one (as do --depth,
-                        --pos, --town, --xp, --coins, --loot, --explored and
+                        --pos, --town, --xp, --coins, --loot, --enchanted,
+                        --explored and
                         --reveal, as a barbarian unless told)
   --trait <name>        begin that run with a trait of the class's: bloodinfused
                         or alexithymia (barbarian), big-game-hunter (ranger),
@@ -37,6 +38,9 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
   --inventory           with --screenshot: picture the inventory screen open
   --loot                slay every enemy and open every chest on the floor
                         first, so all their loot lies about to be seen
+  --enchanted           dress the character in rare, epic and legendary gear
+                        made for the floor, a piece for every slot, so
+                        enchants can be seen worn and at work
   --xp <n>              start with this much experience already gained, so
                         levels, points to spend and the level-up can be seen
   --coins <n>           start with this much coin in the purse
@@ -102,6 +106,7 @@ pub struct Options {
     pub swing: Option<f32>,
     pub inventory: bool,
     pub loot: bool,
+    pub enchanted: bool,
     pub xp: Option<u64>,
     pub coins: Option<u64>,
     pub town: bool,
@@ -157,6 +162,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
             "--map" => opts.map = true,
             "--inventory" => opts.inventory = true,
             "--loot" => opts.loot = true,
+            "--enchanted" => opts.enchanted = true,
             "--xp" => {
                 let v = value("--xp")?;
                 opts.xp = Some(
@@ -264,6 +270,9 @@ mod tests {
         assert!(!o.loot);
         assert!(p(&["--loot", "--inventory"]).unwrap().loot);
         assert!(USAGE.contains("\n  --loot "));
+        assert!(!o.enchanted);
+        assert!(p(&["--enchanted"]).unwrap().enchanted);
+        assert!(USAGE.contains("\n  --enchanted "));
         let o = p(&["--explored", "--map-screen"]).unwrap();
         assert!(o.explored && o.map_screen);
         assert!(
