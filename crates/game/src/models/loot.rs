@@ -1007,6 +1007,102 @@ pub(super) fn vial(art: &mut Art) {
     );
 }
 
+/// A waystone's stone faces front and back at this depth either side of
+/// the middle, flat from its slab up to [`WAYSTONE_SHOULDER`], where its
+/// rune is cut.
+const WAYSTONE_FACE: f32 = 0.03;
+/// The height of the waystone's slab, and of the shoulder where its flat
+/// faces end and the stone narrows to a rough slanted top.
+const WAYSTONE_SLAB: f32 = 0.022;
+const WAYSTONE_SHOULDER: f32 = 0.13;
+
+/// The rune cut in a waystone, raidho, the rune for a journey: a stave and,
+/// to its right as it is read, a bowl from its head and a leg from the
+/// middle of it. Strokes from point to point, (across to the reader's
+/// right, up), on the stone's face.
+const RAIDHO: [(Vec2, Vec2); 4] = [
+    (Vec2::new(-0.014, 0.045), Vec2::new(-0.014, 0.115)),
+    (Vec2::new(-0.014, 0.115), Vec2::new(0.012, 0.096)),
+    (Vec2::new(0.012, 0.096), Vec2::new(-0.014, 0.079)),
+    (Vec2::new(-0.014, 0.079), Vec2::new(0.018, 0.045)),
+];
+
+/// Lays [`RAIDHO`] on both faces of a waystone, each stroke `half_width`
+/// either side of its line and `proud` in front of the face, read the right
+/// way round from in front of either face.
+fn raidho(art: &mut Art, half_width: f32, proud: f32, m: Mat) {
+    for side in [-1.0f32, 1.0] {
+        let z = side * (WAYSTONE_FACE + proud);
+        // Seen from -Z the reader's right is -X; from +Z it is +X.
+        let at = |p: Vec2| Vec3::new(side * p.x, p.y, z);
+        for (a, b) in RAIDHO {
+            // Each stroke runs on past its ends, so the joints are filled.
+            let d = (b - a).normalize() * half_width;
+            let n = d.perp();
+            let mut corners = [at(a - d + n), at(b + d + n), at(b + d - n), at(a - d - n)];
+            let facing = (corners[1] - corners[0]).cross(corners[2] - corners[0]);
+            if facing.z * side < 0.0 {
+                corners.reverse();
+            }
+            art.quad(corners, m);
+        }
+    }
+}
+
+/// A waystone standing on the floor, kin to the stones of the portal's
+/// ring: a rough-cut standing stone, flat faced to its shoulder and leaning
+/// to a slanted top, bedded on a rough slab, with [`RAIDHO`] cut dark in
+/// both faces for [`Model::WaystoneRune`] to glow in. About 0.18 tall.
+pub(super) fn waystone(art: &mut Art) {
+    let stone =
+        |k: usize, shade: f32| Mat::new(layer::WALLS[k % 3], shade, shade * 0.97, shade * 0.92);
+    // The slab, a little askew under the stone.
+    art.taper(
+        Affine3A::from_rotation_y(0.06),
+        0.0,
+        Vec2::new(0.072, 0.05),
+        WAYSTONE_SLAB,
+        Vec2::new(0.066, 0.045),
+        stone(1, 0.66),
+    );
+    // The stone to its shoulder: straight front and back, its sides
+    // drawing in a little.
+    art.taper(
+        Affine3A::from_translation(Vec3::new(0.002, 0.0, 0.0)),
+        WAYSTONE_SLAB,
+        Vec2::new(0.044, WAYSTONE_FACE),
+        WAYSTONE_SHOULDER,
+        Vec2::new(0.04, WAYSTONE_FACE),
+        stone(0, 0.84),
+    );
+    // Above it, narrowing to a rough top that slants down to the right as
+    // the reader sees it, the side towards +X standing taller.
+    let (lo, hi) = (WAYSTONE_SHOULDER, [0.162, 0.184]);
+    let (bottom, top) = ([-0.038, 0.042], [-0.024, 0.03]);
+    let depth = [WAYSTONE_FACE, 0.021];
+    let corners = std::array::from_fn(|i| {
+        let right = i & 1 != 0;
+        let up = i & 2 != 0;
+        let back = i & 4 != 0;
+        let span = if up { top } else { bottom };
+        let x = span[usize::from(right)];
+        let y = if up { hi[usize::from(right)] } else { lo };
+        let z = depth[usize::from(up)] * if back { 1.0 } else { -1.0 };
+        Vec3::new(x, y, z)
+    });
+    art.hexa(corners, stone(2, 0.8));
+    // The rune, cut dark in both faces.
+    raidho(art, 0.0045, 0.0005, SOCKET);
+}
+
+/// The light in a waystone's rune, in the waystone's own model space: its
+/// strokes standing just proud of the dark cut, coloured as a portal's veil
+/// (see `town_art::PORTAL_LIGHT`) and drawn glowing.
+pub(super) fn waystone_rune(art: &mut Art) {
+    let light = Mat::new(layer::PLAIN, VEIL.tint.x, VEIL.tint.y, VEIL.tint.z);
+    raidho(art, 0.0022, 0.001, light);
+}
+
 /// The glint over an item on the floor: a tall thin spindle crossed by two
 /// short ones, bright at the heart and fading to its points, for drawing
 /// glowing.

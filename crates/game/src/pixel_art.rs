@@ -65,8 +65,8 @@ pub fn ink(letter: u8) -> Option<[u8; 3]> {
         b'c' => [112, 122, 124],
         b'V' => [124, 160, 80], // a sickly green
         b'v' => [76, 102, 52],
-        b'N' => [150, 230, 208], // a portal's light: cold, pale sea-green
-        b'n' => [86, 146, 130],
+        b'N' => [95, 216, 192], // a portal's light: cold, pale sea-green
+        b'n' => [58, 134, 119],
         OUTLINE | HOLE => [20, 17, 14],
         _ => return None,
     })

@@ -227,7 +227,8 @@ off):
 - An item's icon is a picture of the thing, twenty-four pixels square:
   outlined in soot, lit from the upper left with one lit and one shaded
   tone to a material, weapons laid on the slant with the point up. Its gem,
-  glow or rune takes the item's rarity colour and nothing else does. The
+  glow or rune takes the item's rarity colour and nothing else does, but
+  for a waystone's rune, which is lit with a portal's light. The
   HUD shows it as it is; a cell shows it at twice the size, never at a
   size between, so every pixel stays square. An empty slot shows what
   belongs there as the same picture in one dim tone, its outline left out.
@@ -342,10 +343,16 @@ off):
   floor and tearing open inside, a slit of light that widens to a disc and
   flares, then settles to a slow pulse.
 - A portal's light is its own colour, cold pale sea-green ("Portal"), and
-  nothing else in the game uses it: it is far from firelight, from a
-  bolt's blue-white and from every rarity's colour, so a portal is known
-  at once across the dungeon's murk or the Town's moonlit square. It is the one
-  light that pulses without being fire; it does so slowly.
+  nothing else in the game uses it but the waystone that opens one: it is
+  far from firelight, from a bolt's blue-white and from every rarity's
+  colour, so a portal is known at once across the dungeon's murk or the
+  Town's moonlit square. It is the one light that pulses without being
+  fire; it does so slowly.
+- A waystone is a small piece of a portal: a rough standing stone of the
+  ring's grey on a rough slab, the rune for a journey (raidho) cut in
+  both its faces and lit from within by the portal's sea-green, whatever
+  the stone's rarity, breathing slowly where it lies. Its icon is the same
+  stone, the rune a stroke of the same light.
 
 ### 2.9 Open air **(proposed)**
 The references spend as much time out of doors as under ground. The game

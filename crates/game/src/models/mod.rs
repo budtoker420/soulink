@@ -130,6 +130,13 @@ pub enum Model {
     ManaPotion,
     /// Loot on the floor: a tall labelled vial of green sight elixir.
     SightElixir,
+    /// Loot on the floor: a waystone, a small rough standing stone on a
+    /// slab with a rune cut in both faces. Its rune's light is
+    /// [`Model::WaystoneRune`].
+    Waystone,
+    /// The light in a waystone's rune, in the waystone's own model space,
+    /// drawn glowing in a portal's sea-green whatever the stone's rarity.
+    WaystoneRune,
     /// The glint over an item on the floor, drawn glowing in its rarity
     /// colour: a thin four-pointed star centred on the origin, fading
     /// towards its points.
@@ -212,7 +219,7 @@ pub enum Model {
 }
 
 impl Model {
-    pub const ALL: [Model; 63] = [
+    pub const ALL: [Model; 65] = [
         Model::Skeleton,
         Model::Ghoul,
         Model::Brute,
@@ -247,6 +254,8 @@ impl Model {
         Model::HealthPotion,
         Model::ManaPotion,
         Model::SightElixir,
+        Model::Waystone,
+        Model::WaystoneRune,
         Model::Glint,
         Model::Barrel,
         Model::Crate,
@@ -280,7 +289,7 @@ impl Model {
 
     /// Things that lie on the floor as loot, each built resting on y = 0
     /// around the origin. (Weapons lie on the floor as their held models.)
-    pub const GROUND_ITEMS: [Model; 15] = [
+    pub const GROUND_ITEMS: [Model; 16] = [
         Model::Helm,
         Model::Cuirass,
         Model::Gauntlets,
@@ -296,6 +305,7 @@ impl Model {
         Model::HealthPotion,
         Model::ManaPotion,
         Model::SightElixir,
+        Model::Waystone,
     ];
 
     pub fn name(self) -> &'static str {
@@ -334,6 +344,8 @@ impl Model {
             Model::HealthPotion => "health-potion",
             Model::ManaPotion => "mana-potion",
             Model::SightElixir => "sight-elixir",
+            Model::Waystone => "waystone",
+            Model::WaystoneRune => "waystone-rune",
             Model::Glint => "glint",
             Model::Barrel => "barrel",
             Model::Crate => "crate",
@@ -409,18 +421,27 @@ impl Model {
         )
     }
 
+    /// Whether this accent (see [`Model::accent`]) glows in a colour of its
+    /// own, built into it, rather than in the item's rarity colour.
+    pub fn accent_is_its_own(self) -> bool {
+        self == Model::WaystoneRune
+    }
+
     pub fn from_name(name: &str) -> Option<Model> {
         Model::ALL.into_iter().find(|m| m.name() == name)
     }
 
-    /// The part drawn glowing in an item's rarity colour on this model, if
-    /// it has one, and where it sits in this model's space.
+    /// The part drawn glowing on this model, if it has one, and where it
+    /// sits in this model's space: in the item's rarity colour, except a
+    /// waystone's rune, which is a portal's sea-green
+    /// ([`Model::accent_is_its_own`]).
     pub fn accent(self) -> Option<(Model, Vec3)> {
         match self {
             Model::Focus => Some((Model::FocusEyes, Vec3::ZERO)),
             Model::Amulet => Some((Model::Gem, AMULET_GEM)),
             Model::Ring => Some((Model::Gem, RING_GEM)),
             Model::Trinket => Some((Model::Gem, TRINKET_GEM)),
+            Model::Waystone => Some((Model::WaystoneRune, Vec3::ZERO)),
             _ => None,
         }
     }
@@ -565,6 +586,8 @@ pub fn build(model: Model) -> MeshData {
         Model::HealthPotion => flask(&mut art, HEALTH_DRAUGHT),
         Model::ManaPotion => flask(&mut art, MANA_DRAUGHT),
         Model::SightElixir => vial(&mut art),
+        Model::Waystone => waystone(&mut art),
+        Model::WaystoneRune => waystone_rune(&mut art),
         Model::Glint => glint(&mut art),
         Model::Barrel => barrel(&mut art),
         Model::Crate => crate_box(&mut art),

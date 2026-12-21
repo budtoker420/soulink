@@ -24,6 +24,7 @@ fn glowing(model: Model) -> bool {
             | Model::Glint
             | Model::Gem
             | Model::FocusEyes
+            | Model::WaystoneRune
             | Model::PortalVeil
             | Model::Embers
             | Model::LanternGlass
@@ -170,7 +171,7 @@ pub fn stage(
     let (distance, floating) = match model {
         Model::Chest | Model::ChestLid => (1.1, false),
         Model::Gem => (0.15, true),
-        Model::FocusEyes => (0.3, true),
+        Model::FocusEyes | Model::WaystoneRune => (0.3, true),
         Model::Glint => (0.35, true),
         m if Model::GROUND_ITEMS.contains(&m) => (0.5, false),
         Model::Brute | Model::Lord => (2.3, false),

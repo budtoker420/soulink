@@ -588,6 +588,12 @@ const GLINT_GAP: f32 = 0.05;
 /// How far the faint light of the rarest items reaches.
 const GLINT_LIGHT_RADIUS: f32 = 1.4;
 
+/// How bright a waystone's rune glows on the floor, times its own colour
+/// (a portal's sea-green, whatever the stone's rarity), and how far that
+/// swells and ebbs as it breathes, as a fraction of it.
+const RUNE_GLOW: f32 = 1.2;
+const RUNE_BREATH: f32 = 0.2;
+
 /// How an item of some rarity shows on the floor.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Shine {
@@ -670,8 +676,7 @@ pub fn ground_model(item: &Item) -> Model {
             Consumable::HealthPotion(_) => Model::HealthPotion,
             Consumable::ManaPotion(_) => Model::ManaPotion,
             Consumable::SightElixir => Model::SightElixir,
-            // A stand-in until the waystone has a model of its own.
-            Consumable::Waystone => Model::Trinket,
+            Consumable::Waystone => Model::Waystone,
         },
     }
 }
@@ -768,10 +773,16 @@ pub fn ground_item_look(item: &Item, pos: Vec2, time: f32) -> GroundLook {
         glow: false,
     });
     if let Some((accent, offset)) = model.accent() {
+        // A waystone's rune keeps its own colour, breathing slowly.
+        let tint = if accent.accent_is_its_own() {
+            Vec3::splat(RUNE_GLOW * (1.0 + RUNE_BREATH * (time * 1.3 + phase).sin()))
+        } else {
+            colour * shine.accent * swell
+        };
         parts[1] = Some(Part {
             model: accent,
             transform: at * Mat4::from_translation(offset),
-            tint: colour * shine.accent * swell,
+            tint,
             glow: true,
         });
     }
@@ -1339,6 +1350,7 @@ mod tests {
                 Consumable::HealthPotion(40),
                 Consumable::ManaPotion(40),
                 Consumable::SightElixir,
+                Consumable::Waystone,
             ]
             .map(ItemKind::Consumable),
         );
@@ -1505,6 +1517,38 @@ mod tests {
                 assert!(!scene.instances()[0].glow);
                 assert!(scene.instances()[1..].iter().all(|i| i.glow));
             }
+        }
+    }
+
+    #[test]
+    fn a_waystone_s_rune_glows_a_portal_s_green_whatever_its_rarity() {
+        let stone = |rarity| item(4, rarity, ItemKind::Consumable(Consumable::Waystone));
+        for time in [0.0, 0.9, 3.4] {
+            let looks = Rarity::ALL.map(|r| ground_item_look(&stone(r), Vec2::ZERO, time));
+            for look in &looks {
+                assert_eq!(look.parts[0].unwrap().model, Model::Waystone);
+                let rune = look.parts[1].expect("a rune");
+                assert!(rune.glow && rune.model == Model::WaystoneRune);
+                // The same at every rarity: its colour is its own.
+                assert_eq!(rune.tint, looks[0].parts[1].unwrap().tint);
+                let grey = rune.tint;
+                assert!(grey.x == grey.y && grey.y == grey.z && grey.x > 0.5);
+            }
+        }
+        // It breathes.
+        let tint = |t| {
+            ground_item_look(&stone(Rarity::Common), Vec2::ZERO, t).parts[1]
+                .unwrap()
+                .tint
+        };
+        assert_ne!(tint(0.0), tint(1.0));
+        // And its own colour is the portal's: most green, then blue, least
+        // red, as the veil is.
+        let light = crate::town_art::PORTAL_LIGHT;
+        for v in models::build(Model::WaystoneRune).vertices {
+            let [r, g, b] = v.tint;
+            assert!(g > b && b > r, "{:?}", v.tint);
+            assert!(light.y > light.z && light.z > light.x);
         }
     }
 
