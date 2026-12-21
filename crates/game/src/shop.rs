@@ -25,8 +25,8 @@
 
 use crate::{
     items::{
-        Attribute, BackKind, Character, Class, Consumable, Item, ItemIds, ItemKind, Place, Rarity,
-        Slot, WeaponKind,
+        Attribute, BackKind, Character, Class, Item, ItemIds, ItemKind, Place, Rarity, Slot,
+        WeaponKind,
     },
     loot::{Smith, class_off_hand},
     rng::Rng,
@@ -51,14 +51,6 @@ pub const JEWEL_WORTH: u64 = 60;
 /// layer's sells for about 550 to 600 coin, about half what the layer pays
 /// in coin found: a windfall once a layer, not a fortune.
 pub const TROPHY_WORTH: u64 = 5 * JEWEL_WORTH;
-/// Consumables on the first floor: potions are cheap, an elixir less so.
-pub const HEALTH_POTION_WORTH: u64 = 15;
-pub const MANA_POTION_WORTH: u64 = 12;
-pub const SIGHT_ELIXIR_WORTH: u64 = 30;
-/// A waystone is worth two elixirs: a full rest and a trip to the merchant
-/// in the middle of a layer. It is found, never stocked, so this is only
-/// what it sells for (an eighth: 7 coin on the first floor).
-pub const WAYSTONE_WORTH: u64 = 60;
 /// The plain tools that light the dark, the same on every floor: a torch is
 /// had for about a potion and a half (twice its worth, as gear is), a
 /// lantern for a quarter of what a first layer leaves to spend once its
@@ -98,11 +90,9 @@ fn base_worth(item: &Item) -> u64 {
         ItemKind::Amulet => AMULET_WORTH,
         ItemKind::Ring | ItemKind::Trinket => JEWEL_WORTH,
         ItemKind::Trophy => TROPHY_WORTH,
-        // A consumable is always common and has no bonuses.
-        ItemKind::Consumable(Consumable::HealthPotion(_)) => return HEALTH_POTION_WORTH,
-        ItemKind::Consumable(Consumable::ManaPotion(_)) => return MANA_POTION_WORTH,
-        ItemKind::Consumable(Consumable::SightElixir) => return SIGHT_ELIXIR_WORTH,
-        ItemKind::Consumable(Consumable::Waystone) => return WAYSTONE_WORTH,
+        // A consumable is always common and has no bonuses (see
+        // [`crate::items::ConsumableDef::worth`]).
+        ItemKind::Consumable(what) => return what.def().worth,
     };
     let bonus: u64 = Attribute::ALL
         .iter()
@@ -319,7 +309,7 @@ pub fn sell(ch: &mut Character, stock: &mut Stock, place: Place) -> Result<u64, 
 mod tests {
     use super::*;
     use crate::{
-        items::{Attributes, BACKPACK_SIZE, BELT_SIZE, ItemId},
+        items::{Attributes, BACKPACK_SIZE, BELT_SIZE, Consumable, ItemId},
         loot::{self, Source},
     };
     use std::collections::HashSet;
@@ -494,9 +484,9 @@ mod tests {
         // One found on the first floor sells for an eighth of its worth;
         // sold, it joins the stall and can be bought back at its worth.
         let stone = consumable(Consumable::Waystone, 1);
-        assert_eq!(value(&stone), WAYSTONE_WORTH);
+        assert_eq!(value(&stone), Consumable::Waystone.def().worth);
         assert_eq!(sell_price(&stone), 7);
-        assert_eq!(buy_price(&stone), WAYSTONE_WORTH);
+        assert_eq!(buy_price(&stone), Consumable::Waystone.def().worth);
         let mut ch = shopper(0);
         let at = ch.inventory.add(stone.clone()).unwrap();
         let mut stock = Stock::default();
@@ -933,6 +923,7 @@ pub(crate) mod in_the_world {
     use crate::{
         combat::Combat,
         growth::Deed,
+        items::Consumable,
         loot::{self, Source},
         purse,
         run::{FLOORS_PER_LAYER, Run},

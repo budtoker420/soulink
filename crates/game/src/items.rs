@@ -545,6 +545,103 @@ pub enum Consumable {
     Waystone,
 }
 
+/// Everything that is one kind of consumable's own, in one place: what it
+/// is called, what a save calls it, what it is worth and how its line reads.
+/// [`Consumable::def`] gives each its row; a potion's amount is on the
+/// potion itself, not here. What it does when used is `potions`' (and a
+/// waystone's the world's), how it looks the screens', and where it is
+/// found and sold `loot`'s and the merchant's.
+#[derive(Debug, Clone, Copy)]
+pub struct ConsumableDef {
+    /// Its name, after the size word a potion takes for its depth.
+    pub name: &'static str,
+    /// What a save calls it: lower case ASCII, never changed once shipped.
+    /// A kind that holds an amount writes it after.
+    pub key: &'static str,
+    /// What it is worth on the first floor, in coin; a consumable is always
+    /// common and has no bonuses, so this is all its worth.
+    pub worth: u64,
+    /// Its one-line summary, for a potion holding the amount given.
+    pub summary: fn(u32) -> String,
+}
+
+impl Consumable {
+    /// Every kind, in declaration order, a potion holding nothing.
+    pub const KINDS: [Consumable; 4] = [
+        Consumable::HealthPotion(0),
+        Consumable::ManaPotion(0),
+        Consumable::SightElixir,
+        Consumable::Waystone,
+    ];
+
+    /// Its kind's row (see [`ConsumableDef`]).
+    pub const fn def(self) -> &'static ConsumableDef {
+        match self {
+            Self::HealthPotion(_) => &ConsumableDef {
+                name: "Health Potion",
+                key: "health",
+                // Potions are cheap.
+                worth: 15,
+                summary: |n| format!("Health potion  +{n} health"),
+            },
+            Self::ManaPotion(_) => &ConsumableDef {
+                name: "Mana Potion",
+                key: "mana",
+                worth: 12,
+                summary: |n| format!("Mana potion  +{n} mana"),
+            },
+            Self::SightElixir => &ConsumableDef {
+                name: "Sight Elixir",
+                key: "sight",
+                // An elixir less so.
+                worth: 30,
+                summary: |_| "Sight elixir  reveals secret doors".to_string(),
+            },
+            // A save has read its key since waystones came in; files from
+            // before hold none, so they read as they always did and the
+            // version stands.
+            Self::Waystone => &ConsumableDef {
+                name: "Waystone",
+                key: "waystone",
+                // Worth two elixirs: a full rest and a trip to the merchant
+                // in the middle of a layer. It is found, never stocked, so
+                // this is only what it sells for (an eighth: 7 coin on the
+                // first floor).
+                worth: 60,
+                summary: |_| "Waystone  opens a portal to town and back".to_string(),
+            },
+        }
+    }
+
+    /// What it holds: a potion's amount, `None` for a kind that holds none.
+    pub fn amount(self) -> Option<u32> {
+        match self {
+            Self::HealthPotion(n) | Self::ManaPotion(n) => Some(n),
+            Self::SightElixir | Self::Waystone => None,
+        }
+    }
+
+    /// The same kind holding `amount`; a kind that holds none is itself.
+    pub fn with_amount(self, amount: u32) -> Consumable {
+        match self {
+            Self::HealthPotion(_) => Self::HealthPotion(amount),
+            Self::ManaPotion(_) => Self::ManaPotion(amount),
+            Self::SightElixir | Self::Waystone => self,
+        }
+    }
+
+    /// The kind a save calls `key`, a potion holding nothing, if there is
+    /// one.
+    pub fn from_key(key: &str) -> Option<Consumable> {
+        Self::KINDS.into_iter().find(|c| c.def().key == key)
+    }
+
+    /// Its one-line summary (see [`Item::summary`]).
+    pub fn summary(self) -> String {
+        (self.def().summary)(self.amount().unwrap_or(0))
+    }
+}
+
 /// What an item is, beyond its name and bonuses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ItemKind {
@@ -739,16 +836,7 @@ impl Item {
             ItemKind::Ring => self.with_bonuses(format!("{r} Ring")),
             ItemKind::Trinket => self.with_bonuses(format!("{r} Trinket")),
             ItemKind::Trophy => self.with_bonuses(format!("{r} Trophy")),
-            ItemKind::Consumable(Consumable::HealthPotion(n)) => {
-                format!("Health potion  +{n} health")
-            }
-            ItemKind::Consumable(Consumable::ManaPotion(n)) => format!("Mana potion  +{n} mana"),
-            ItemKind::Consumable(Consumable::SightElixir) => {
-                "Sight elixir  reveals secret doors".to_string()
-            }
-            ItemKind::Consumable(Consumable::Waystone) => {
-                "Waystone  opens a portal to town and back".to_string()
-            }
+            ItemKind::Consumable(what) => what.summary(),
         }
     }
 
@@ -1533,6 +1621,40 @@ mod tests {
             .filter(|r| r.def().stock_weight > 0.0)
             .collect();
         assert_eq!(sold, [Rarity::Common, Rarity::Uncommon, Rarity::Rare]);
+    }
+
+    // ---- consumables --------------------------------------------------------
+
+    #[test]
+    fn kinds_holds_every_consumable_once_and_each_key_reads_back() {
+        // Each kind and the one declared after it. The match names every
+        // one, so a new kind does not build until it is placed here, and
+        // then this walk finds it whether or not `KINDS` was given it.
+        fn after(c: Consumable) -> Option<Consumable> {
+            match c {
+                Consumable::HealthPotion(_) => Some(Consumable::ManaPotion(0)),
+                Consumable::ManaPotion(_) => Some(Consumable::SightElixir),
+                Consumable::SightElixir => Some(Consumable::Waystone),
+                Consumable::Waystone => None,
+            }
+        }
+        let walked: Vec<Consumable> =
+            std::iter::successors(Some(Consumable::HealthPotion(0)), |&c| after(c)).collect();
+        assert_eq!(walked, Consumable::KINDS.to_vec());
+        for (i, a) in Consumable::KINDS.into_iter().enumerate() {
+            let d = a.def();
+            assert_eq!(Consumable::from_key(d.key), Some(a));
+            assert!(d.key.bytes().all(|b| b.is_ascii_lowercase()), "{a:?}");
+            assert!(d.worth > 0 && d.name.is_ascii(), "{a:?}");
+            // The amount is the potion's, the row the kind's.
+            assert_eq!(a.with_amount(7).def().key, d.key);
+            assert_eq!(a.with_amount(7).amount(), a.amount().map(|_| 7));
+            for b in Consumable::KINDS.into_iter().skip(i + 1) {
+                assert_ne!(d.key, b.def().key);
+                assert_ne!(d.name, b.def().name);
+            }
+        }
+        assert_eq!(Consumable::from_key("no such thing"), None);
     }
 
     // ---- helpers ----------------------------------------------------------

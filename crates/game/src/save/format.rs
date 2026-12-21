@@ -225,10 +225,10 @@ fn item_text(item: &Item) -> String {
         ItemKind::Trinket => "trinket".to_string(),
         ItemKind::Trophy => "trophy".to_string(),
         ItemKind::Lantern => "lantern".to_string(),
-        ItemKind::Consumable(Consumable::HealthPotion(n)) => format!("health {n}"),
-        ItemKind::Consumable(Consumable::ManaPotion(n)) => format!("mana {n}"),
-        ItemKind::Consumable(Consumable::SightElixir) => "sight".to_string(),
-        ItemKind::Consumable(Consumable::Waystone) => "waystone".to_string(),
+        ItemKind::Consumable(what) => match what.amount() {
+            Some(n) => format!("{} {n}", what.def().key),
+            None => what.def().key.to_string(),
+        },
     };
     let rarity = item.rarity.def().key;
     let b = item.bonuses.0;
@@ -556,13 +556,14 @@ fn parse_item(key: &str, text: &str) -> Result<Item, String> {
         // pieces; files from before hold neither, so they read as they
         // always did and the version stands.
         "lantern" => ItemKind::Lantern,
-        "health" => ItemKind::Consumable(Consumable::HealthPotion(w.num()?)),
-        "mana" => ItemKind::Consumable(Consumable::ManaPotion(w.num()?)),
-        "sight" => ItemKind::Consumable(Consumable::SightElixir),
-        // Read since waystones came in; files from before hold none, so
-        // they read as they always did and the version stands.
-        "waystone" => ItemKind::Consumable(Consumable::Waystone),
-        other => return Err(format!("{key}: no such kind of item as {other:?}")),
+        // A consumable by its key, and its amount after if it holds one.
+        other => match Consumable::from_key(other) {
+            Some(what) if what.amount().is_some() => {
+                ItemKind::Consumable(what.with_amount(w.num()?))
+            }
+            Some(what) => ItemKind::Consumable(what),
+            None => return Err(format!("{key}: no such kind of item as {other:?}")),
+        },
     };
     // Read since enchants came in; a line from before has nothing after
     // what the item is, so it reads as it always did and the version
@@ -1872,5 +1873,25 @@ pub(crate) mod tests {
         let (x, y) = found.secret_doors()[0];
         found.reveal_secret_door(x, y);
         assert_ne!(before, fingerprint(&found));
+    }
+
+    #[test]
+    fn every_consumable_comes_back_written_as_it_always_was() {
+        let written = ["health 40", "mana 40", "sight", "waystone"];
+        for (what, words) in Consumable::KINDS.into_iter().zip(written) {
+            let it = Item {
+                id: ItemId(7),
+                name: "Thing".to_string(),
+                rarity: Rarity::Common,
+                kind: ItemKind::Consumable(what.with_amount(40)),
+                bonuses: Attributes::ZERO,
+                item_level: 2,
+                enchants: Vec::new(),
+            };
+            let text = item_text(&it);
+            assert_eq!(text, format!("7 0 2 0 0 0 0 0 0 {words} | Thing"));
+            assert_eq!(parse_item("item", &text), Ok(it), "{text}");
+        }
+        assert_eq!(Consumable::KINDS.len(), written.len());
     }
 }

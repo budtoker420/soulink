@@ -826,25 +826,23 @@ impl<'a> Smith<'a> {
     /// A health potion sized for the depth.
     pub(crate) fn health_potion(&mut self) -> Item {
         let amount = potion_amount(HEALTH_POTION, HEALTH_POTION_DEPTH, self.depth);
-        let name = format!("{}Health Potion", potion_size(self.depth));
-        self.consumable(name, Consumable::HealthPotion(amount))
+        self.consumable(Consumable::HealthPotion(amount))
     }
 
     /// A mana potion sized for the depth.
     pub(crate) fn mana_potion(&mut self) -> Item {
         let amount = potion_amount(MANA_POTION, DEPTH_SCALING, self.depth);
-        let name = format!("{}Mana Potion", potion_size(self.depth));
-        self.consumable(name, Consumable::ManaPotion(amount))
+        self.consumable(Consumable::ManaPotion(amount))
     }
 
     /// An elixir that shows secret doors for a while.
     pub(crate) fn sight_elixir(&mut self) -> Item {
-        self.consumable("Sight Elixir".to_string(), Consumable::SightElixir)
+        self.consumable(Consumable::SightElixir)
     }
 
     /// A waystone: set down, it opens a portal to town and back.
     pub(crate) fn waystone(&mut self) -> Item {
-        self.consumable("Waystone".to_string(), Consumable::Waystone)
+        self.consumable(Consumable::Waystone)
     }
 
     /// A torch for the off hand (see [`torch`]). Nothing is rolled.
@@ -882,10 +880,17 @@ impl<'a> Smith<'a> {
         }
     }
 
-    fn consumable(&mut self, name: String, what: Consumable) -> Item {
+    /// `what`, named for its kind, and for a potion, which holds an amount,
+    /// with the word for its size at the depth before.
+    fn consumable(&mut self, what: Consumable) -> Item {
+        let size = if what.amount().is_some() {
+            potion_size(self.depth)
+        } else {
+            ""
+        };
         Item {
             id: self.ids.next(),
-            name,
+            name: format!("{size}{}", what.def().name),
             rarity: Rarity::Common,
             kind: ItemKind::Consumable(what),
             bonuses: Attributes::ZERO,
