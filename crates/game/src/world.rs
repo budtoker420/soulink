@@ -3716,12 +3716,30 @@ mod tests {
     /// lasts until nothing that has noticed them lives, they die, or 45
     /// seconds pass. Up to `stands` of them.
     fn kiter_stands(class: items::Class, seed: u64, depth: u32, stands: usize) -> Vec<Stand> {
+        stands_of(class, seed, depth, stands, false)
+    }
+
+    /// [`kiter_stands`], or with `brawl` the opposite sort of player: one
+    /// who starts six tiles off, walks straight at whatever is nearest and
+    /// clicks attack over and over, never guarding, dodging or giving
+    /// ground.
+    fn stands_of(
+        class: items::Class,
+        seed: u64,
+        depth: u32,
+        stands: usize,
+        brawl: bool,
+    ) -> Vec<Stand> {
         use crate::{
             combat::{Mind, line_of_sight},
             grid::TileGrid,
         };
         let mut world = World::with_class(Run::at_depth(seed, depth), class);
-        let range = crate::derived::weapon(&world.character).shot_range;
+        let range = if brawl {
+            6.5
+        } else {
+            crate::derived::weapon(&world.character).shot_range
+        };
         assert!(
             range > 0.0,
             "{class:?} does not start with something that shoots"
@@ -3809,8 +3827,13 @@ mod tests {
                 }
                 let aim = awake.unwrap_or(target.1) - me;
                 world.player.yaw = aim.x.atan2(-aim.y);
-                input.mouse_button(MouseButton::Left, true);
-                input.key(KeyCode::KeyS, awake.is_some());
+                if brawl {
+                    input.key(KeyCode::KeyF, tick % 2 == 0);
+                    input.key(KeyCode::KeyW, aim.length() > 1.0);
+                } else {
+                    input.mouse_button(MouseButton::Left, true);
+                    input.key(KeyCode::KeyS, awake.is_some());
+                }
                 world.tick(&input, DT);
                 input.end_tick();
                 stand.seconds += DT;
@@ -3845,6 +3868,13 @@ mod tests {
             .collect()
     }
 
+    /// Every stand of the brawler's (see [`stands_of`]) likewise.
+    fn brawler(class: items::Class, depth: u32, seeds: u64) -> Vec<Stand> {
+        (1..=seeds)
+            .flat_map(|seed| stands_of(class, seed, depth, 5, true))
+            .collect()
+    }
+
     #[test]
     #[ignore = "prints what holding attack and backing away costs; run it by name with --ignored --nocapture"]
     fn the_kiter_report() {
@@ -3852,9 +3882,18 @@ mod tests {
             "{:>9} {:>5} {:>6} {:>9} {:>9} {:>6} {:>6} {:>8}",
             "class", "floor", "stands", "untouched", "mean lost", "deaths", "kills", "seconds"
         );
-        for class in [items::Class::Ranger, items::Class::Mage] {
+        let players = [
+            (items::Class::Ranger, false),
+            (items::Class::Mage, false),
+            (items::Class::Barbarian, true),
+        ];
+        for (class, brawl) in players {
             for depth in [1, 3, 6] {
-                let stands = kiter(class, depth, 8);
+                let stands = if brawl {
+                    brawler(class, depth, 8)
+                } else {
+                    kiter(class, depth, 8)
+                };
                 let n = stands.len().max(1) as f32;
                 let untouched = stands.iter().filter(|s| !s.touched).count();
                 let lost = stands.iter().map(|s| s.lost).sum::<f32>() / n;
