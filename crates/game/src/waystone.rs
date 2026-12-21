@@ -132,7 +132,6 @@ pub struct Live {
     explored: Explored,
     portal: Option<Portal>,
     deeds: u64,
-    on_floor_for: f32,
 }
 
 /// The floor a visit to [Town] by waystone was made from: the one at the
@@ -325,7 +324,6 @@ impl World {
             explored: self.explored.clone(),
             portal: self.portal.take(),
             deeds: self.deeds,
-            on_floor_for: self.on_floor_for,
         }
     }
 
@@ -346,7 +344,8 @@ impl World {
         self.explored = live.explored;
         self.portal = live.portal;
         self.deeds = live.deeds;
-        self.on_floor_for = live.on_floor_for;
+        // An arrival like any other: the floor's name goes up again.
+        self.on_floor_for = 0.0;
         self.town = None;
         self.dealing = None;
         self.floor_changed();
@@ -731,6 +730,7 @@ mod tests {
         assert!(world.town.is_none() && world.parked.is_none());
         assert_eq!(stood(&world), left, "everything where it was");
         assert!(world.mesh_dirty(), "and the floor is drawn again");
+        assert!(world.banner_alpha() > 0.0, "under its name, as on arriving");
         assert_eq!(world.character.level, level);
         assert_eq!(
             world.character.currency,
