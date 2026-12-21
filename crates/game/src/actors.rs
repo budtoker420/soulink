@@ -34,6 +34,97 @@ const BOLT_LIGHT: Vec3 = Vec3::new(0.6, 1.2, 3.0);
 const BOLT_LIGHT_RADIUS: f32 = 4.0;
 /// Seconds a burst of light lingers where a bolt landed.
 pub const FLASH_TIME: f32 = 0.22;
+/// Seconds a Nova's burst of light lingers, and how many motes of it fly
+/// out to the edge of its blast.
+const NOVA_FLASH_TIME: f32 = 0.45;
+const NOVA_MOTES: usize = 16;
+/// Seconds the light lingers at either end of a Blink.
+const BLINK_FLASH_TIME: f32 = 0.18;
+
+/// What went off where a burst of light is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FlashKind {
+    /// A bolt landing.
+    Bolt,
+    /// A Nova bursting round the mage: far bigger and brighter than a
+    /// bolt's, longer to fade, with a ring of light flying out to the edge
+    /// of the blast.
+    Nova,
+    /// Either end of a Blink: small and quick.
+    Blink,
+}
+
+impl FlashKind {
+    /// Seconds it lingers.
+    pub fn life(self) -> f32 {
+        match self {
+            FlashKind::Bolt => FLASH_TIME,
+            FlashKind::Nova => NOVA_FLASH_TIME,
+            FlashKind::Blink => BLINK_FLASH_TIME,
+        }
+    }
+
+    /// Its light at its brightest, and how far that reaches.
+    fn light(self) -> (Vec3, f32) {
+        match self {
+            FlashKind::Bolt => (BOLT_LIGHT * 2.0, BOLT_LIGHT_RADIUS * 1.3),
+            FlashKind::Nova => (BOLT_LIGHT * 3.5, crate::combat::NOVA_RADIUS * 2.6),
+            FlashKind::Blink => (BOLT_LIGHT * 1.2, 2.2),
+        }
+    }
+}
+
+/// A burst of light where something went off, and how long ago.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Flash {
+    pub kind: FlashKind,
+    pub pos: Vec2,
+    /// Seconds since it went off.
+    pub age: f32,
+}
+
+impl Flash {
+    /// A burst of `kind` going off at `pos` now.
+    pub fn new(kind: FlashKind, pos: Vec2) -> Self {
+        Self {
+            kind,
+            pos,
+            age: 0.0,
+        }
+    }
+
+    /// Whether it is still to be seen.
+    pub fn alive(&self) -> bool {
+        self.age < self.kind.life()
+    }
+}
+
+/// Adds `flash` to `scene`: its light, and for a Nova the ring of motes
+/// flying out from the mage to the edge of the blast, fading as they go.
+fn draw_flash(scene: &mut Scene, models: &ModelSet, flash: &Flash) {
+    let x = (flash.age / flash.kind.life()).clamp(0.0, 1.0);
+    let fade = 1.0 - x;
+    if fade <= 0.0 {
+        return;
+    }
+    let (color, radius) = flash.kind.light();
+    let at = Vec3::new(flash.pos.x, SHOT_HEIGHT, flash.pos.y);
+    scene.light(at, color * fade, radius);
+    if flash.kind == FlashKind::Nova {
+        // Quick off the mark, slowing as they reach the edge.
+        let reach = 0.4 + (crate::combat::NOVA_RADIUS - 0.4) * (1.0 - fade * fade);
+        for i in 0..NOVA_MOTES {
+            let a = TAU * i as f32 / NOVA_MOTES as f32;
+            let dir = Vec2::new(a.sin(), -a.cos());
+            let p = flash.pos + dir * reach;
+            let yaw = dir.x.atan2(-dir.y);
+            let transform = Mat4::from_translation(Vec3::new(p.x, SHOT_HEIGHT * 0.7, p.y))
+                * Mat4::from_rotation_y(-yaw)
+                * Mat4::from_scale(Vec3::splat(1.3));
+            scene.draw_glow(models.id(Model::Bolt), transform, BOLT_GLOW * fade);
+        }
+    }
+}
 /// How far the light gathering on an enemy's staff or wand reaches as its
 /// cast comes to a head: the warning that a bolt is coming, seen across a
 /// dark room.
@@ -681,9 +772,9 @@ pub fn shot_pose(shot: &Shot, alpha: f32, time: f32) -> Mat4 {
 
 /// Adds everything that moves to `scene`. `held` is the kind of weapon in
 /// the player's hand, if any, and `torch` whether a torch burns in their
-/// off hand; `flashes` are the places bolts have just landed, each with
-/// how long ago in seconds. `brightness` (0 to 1) dims what glows in the
-/// player's hands, for fades.
+/// off hand; `flashes` are the bursts of light where bolts have just
+/// landed and skills gone off. `brightness` (0 to 1) dims what glows in
+/// the player's hands, for fades.
 #[allow(clippy::too_many_arguments)]
 pub fn draw(
     scene: &mut Scene,
@@ -691,7 +782,7 @@ pub fn draw(
     combat: &Combat,
     held: Option<WeaponKind>,
     torch: bool,
-    flashes: &[(Vec2, f32)],
+    flashes: &[Flash],
     alpha: f32,
     time: f32,
     player_moving: bool,
@@ -745,15 +836,8 @@ pub fn draw(
             }
         }
     }
-    for &(pos, age) in flashes {
-        let fade = 1.0 - (age / FLASH_TIME).clamp(0.0, 1.0);
-        if fade > 0.0 {
-            scene.light(
-                Vec3::new(pos.x, SHOT_HEIGHT, pos.y),
-                BOLT_LIGHT * 2.0 * fade,
-                BOLT_LIGHT_RADIUS * 1.3,
-            );
-        }
+    for flash in flashes {
+        draw_flash(scene, models, flash);
     }
     draw_held(scene, models, &combat.fighter, held, time, player_moving);
     if torch {
@@ -1692,6 +1776,67 @@ mod tests {
                 (held - burst).length() < 0.02,
                 "{kind:?}: {held} vs {burst}"
             );
+        }
+    }
+
+    #[test]
+    fn a_nova_flashes_bigger_than_a_bolt_and_a_blink_smaller() {
+        let pos = Vec2::new(4.5, 6.5);
+        let drawn = |kind, age| {
+            let mut scene = Scene::new();
+            let flash = Flash { kind, pos, age };
+            draw_flash(&mut scene, &no_models(), &flash);
+            scene
+        };
+        let light = |kind| drawn(kind, 0.0).lights()[0];
+        let (bolt, nova, blink) = (
+            light(FlashKind::Bolt),
+            light(FlashKind::Nova),
+            light(FlashKind::Blink),
+        );
+        // A bolt's is as it always was.
+        assert_eq!(bolt.radius, BOLT_LIGHT_RADIUS * 1.3);
+        assert_eq!(bolt.color, BOLT_LIGHT * 2.0);
+        assert_eq!(FlashKind::Bolt.life(), FLASH_TIME);
+        // A nova's is bigger, brighter and longer; a blink's smaller and
+        // quicker.
+        assert!(nova.radius > bolt.radius * 1.2 && nova.color.z > bolt.color.z);
+        assert!(FlashKind::Nova.life() > FLASH_TIME);
+        assert!(blink.radius < bolt.radius && blink.color.z < bolt.color.z);
+        assert!(FlashKind::Blink.life() < FLASH_TIME);
+        // Only a nova throws out a ring of light, which spreads as it fades
+        // and stops at the edge of the blast.
+        assert_eq!(drawn(FlashKind::Bolt, 0.0).len(), 0);
+        assert_eq!(drawn(FlashKind::Blink, 0.0).len(), 0);
+        let ring = |age| {
+            let scene = drawn(FlashKind::Nova, age);
+            let far = scene
+                .instances()
+                .iter()
+                .map(|i| {
+                    let p = i.transform.transform_point3(Vec3::ZERO);
+                    Vec2::new(p.x, p.z).distance(pos)
+                })
+                .fold(0.0f32, f32::max);
+            (scene.len(), far, scene.instances().iter().all(|i| i.glow))
+        };
+        let (n, near, glow) = ring(0.0);
+        assert_eq!(n, NOVA_MOTES);
+        assert!(glow);
+        let (_, mid, _) = ring(NOVA_FLASH_TIME * 0.5);
+        let (_, late, _) = ring(NOVA_FLASH_TIME * 0.99);
+        assert!(near < mid && mid < late, "{near} {mid} {late}");
+        assert!(late <= crate::combat::NOVA_RADIUS + 1e-3);
+        // Each fades to nothing as it ends, and is gone after.
+        for kind in [FlashKind::Bolt, FlashKind::Nova, FlashKind::Blink] {
+            let mut flash = Flash::new(kind, pos);
+            assert!(flash.alive());
+            let dim = drawn(kind, kind.life() * 0.95).lights()[0];
+            assert!(dim.color.z < light(kind).color.z * 0.1, "{kind:?}");
+            flash.age = kind.life();
+            assert!(!flash.alive());
+            let gone = drawn(kind, kind.life());
+            assert_eq!((gone.light_count(), gone.len()), (0, 0), "{kind:?}");
         }
     }
 

@@ -144,8 +144,8 @@ pub struct World {
     screen: InventoryScreen,
     /// Whether that screen is up. The dungeon stands still while it is.
     pub inventory_open: bool,
-    /// Where bolts have just landed, and how many seconds ago.
-    flashes: Vec<(Vec2, f32)>,
+    /// Bursts of light where bolts have just landed and skills gone off.
+    flashes: Vec<actors::Flash>,
     /// Seconds left of the mana bar's out-of-mana flash.
     fizzle: f32,
     /// Seconds left of the stamina bar's out-of-stamina flash.
@@ -705,9 +705,9 @@ impl World {
         self.fizzle = (self.fizzle - dt).max(0.0);
         self.winded = (self.winded - dt).max(0.0);
         for flash in &mut self.flashes {
-            flash.1 += dt;
+            flash.age += dt;
         }
-        self.flashes.retain(|f| f.1 < actors::FLASH_TIME);
+        self.flashes.retain(actors::Flash::alive);
         // The fight slows the player and decides whether they may sprint.
         let fighter = &self.combat.fighter;
         let intent = read_intent(input);
@@ -757,7 +757,26 @@ impl World {
                 | Event::ShotSpent {
                     kind: ShotKind::Bolt,
                     pos,
-                } => self.flashes.push((*pos, 0.0)),
+                } => self
+                    .flashes
+                    .push(actors::Flash::new(actors::FlashKind::Bolt, *pos)),
+                // A nova bursts round where the mage stands; a blink flashes
+                // where they left and where they now are.
+                Event::SkillLanded {
+                    skill: crate::skills::Skill::Nova,
+                    pos,
+                } => self
+                    .flashes
+                    .push(actors::Flash::new(actors::FlashKind::Nova, *pos)),
+                Event::SkillLanded {
+                    skill: crate::skills::Skill::Blink,
+                    pos,
+                } => {
+                    for at in [*pos, self.player.pos] {
+                        self.flashes
+                            .push(actors::Flash::new(actors::FlashKind::Blink, at));
+                    }
+                }
                 Event::OutOfMana => self.fizzle = FIZZLE_TIME,
                 Event::OutOfStamina => self.winded = WINDED_TIME,
                 Event::SkillRefused { skill, why } => refused = Some((*skill, *why)),
@@ -1669,9 +1688,26 @@ pub fn read_controls(input: &InputState, move_dir: Vec2, sprint: bool) -> combat
 
 /// The camera's small part in the fight: how far it dips (world units) and
 /// nods down (radians) right now. A dodge ducks the head through it; a
-/// broken guard jolts it down and lets it come back up.
+/// broken guard jolts it down and lets it come back up; a war cry shudders
+/// it, swelling as the bellow comes and dying away after. A whirl leaves
+/// it be: the blade goes round, not the head.
 pub fn camera_cue(fighter: &combat::Fighter) -> (f32, f32) {
     use std::f32::consts::PI;
+    if fighter.acting == Some(crate::skills::Skill::WarCry) {
+        let (windup, recover) = fighter.swing_times();
+        let (k, t) = match fighter.swing {
+            combat::Swing::WindingUp { t } => ((t / windup.max(1e-3)).clamp(0.0, 1.0), t),
+            combat::Swing::Recovering { t } => {
+                (1.0 - (t / recover.max(1e-3)).clamp(0.0, 1.0), windup + t)
+            }
+            combat::Swing::Ready => (0.0, 0.0),
+        };
+        let k = k * k;
+        return (
+            0.006 * k * (t * 2.0 * PI * 23.0).sin(),
+            0.012 * k * (t * 2.0 * PI * 17.0).sin(),
+        );
+    }
     match fighter.stance {
         combat::Stance::Dodging { t, .. } => {
             let k = (t / combat::DODGE_TIME).clamp(0.0, 1.0);
@@ -3571,6 +3607,75 @@ mod tests {
         assert_eq!((fighter.flurry, fighter.riposte), (0, 0.0));
         assert_eq!(fighter.weapon, fists);
         assert_eq!(fighter.block_share, combat::BARE_BLOCK);
+    }
+
+    #[test]
+    fn a_nova_and_a_blink_flash_and_a_war_cry_shudders_the_view() {
+        use crate::skills::Skill;
+        let mut world = World::with_class(Run::new(3), items::Class::Mage);
+        world.combat.enemies.clear();
+        world
+            .combat
+            .fighter
+            .learn([Some(Skill::Nova), Some(Skill::Blink)]);
+        world.combat.fighter.mana = world.combat.fighter.max_mana;
+        let kinds = |world: &World| world.flashes.iter().map(|f| f.kind).collect::<Vec<_>>();
+        // A nova bursts round where the mage stands.
+        let at = world.player.pos;
+        run_ticks(&mut world, &[SKILL_KEYS[0]], 1);
+        let mut ticks = 0;
+        while world.flashes.is_empty() && ticks < 120 {
+            run_ticks(&mut world, &[], 1);
+            ticks += 1;
+        }
+        assert_eq!(kinds(&world), [actors::FlashKind::Nova]);
+        assert!(world.flashes[0].pos.distance(at) < 0.3);
+        run_ticks(
+            &mut world,
+            &[],
+            ticks_for(actors::FlashKind::Nova.life()) + 30,
+        );
+        assert!(world.flashes.is_empty());
+        // A blink flashes at either end of its step.
+        run_ticks(&mut world, &[SKILL_KEYS[1]], 1);
+        let mut ticks = 0;
+        while world.flashes.is_empty() && ticks < 60 {
+            run_ticks(&mut world, &[], 1);
+            ticks += 1;
+        }
+        assert_eq!(kinds(&world), [actors::FlashKind::Blink; 2]);
+        assert_eq!(world.flashes[1].pos, world.player.pos);
+
+        // A war cry shudders the view while it is under way, from nothing
+        // as it starts to nothing as it ends; a whirl leaves it still.
+        let fighter = |skill, swing| combat::Fighter {
+            acting: Some(skill),
+            swing,
+            ..combat::Fighter::default()
+        };
+        let mut shook = 0.0f32;
+        for skill in [Skill::WarCry, Skill::Whirl] {
+            let (windup, recover) = fighter(skill, combat::Swing::Ready).swing_times();
+            for i in 0..=40 {
+                let t = i as f32 / 40.0;
+                for swing in [
+                    combat::Swing::WindingUp { t: t * windup },
+                    combat::Swing::Recovering { t: t * recover },
+                ] {
+                    let (dip, nod) = camera_cue(&fighter(skill, swing));
+                    assert!(dip.abs() < 0.01 && nod.abs() < 0.02, "{skill:?}");
+                    if skill == Skill::Whirl {
+                        assert_eq!((dip, nod), (0.0, 0.0));
+                    }
+                    shook = shook.max(nod.abs());
+                }
+            }
+            let start = fighter(skill, combat::Swing::WindingUp { t: 0.0 });
+            let end = fighter(skill, combat::Swing::Recovering { t: recover });
+            assert_eq!(camera_cue(&start), (0.0, 0.0), "{skill:?}");
+            assert_eq!(camera_cue(&end), (0.0, 0.0), "{skill:?}");
+        }
+        assert!(shook > 0.005, "{shook}");
     }
 
     #[test]
