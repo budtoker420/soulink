@@ -1723,13 +1723,16 @@ pub struct CarriedLight {
 /// wall ([`crate::torches::TORCH_LIGHT`]), so torch-lit stretches of a
 /// floor feel different from the rest. Its pool on the walls is a few
 /// tiles across; past that the dark takes over. An open flame, held out
-/// to the left: it wavers.
+/// to the left: it wavers. The light hangs on the side and at the height
+/// the flame is drawn at ([`crate::actors::HELD_TORCH_FLAME`]) but nearer
+/// the player, inside their own girth, so that it never passes into a wall
+/// they are pressed against.
 pub const HAND_TORCH: CarriedLight = CarriedLight {
     color: Vec3::new(1.0, 0.6, 0.3),
     intensity: 0.8,
     radius: 4.6,
     flicker: 1.0,
-    hold: Vec3::new(-0.22, 0.14, 0.10),
+    hold: Vec3::new(-0.2, 0.14, crate::actors::HELD_TORCH_FLAME.z),
 };
 /// A lantern at the belt: a bit more light than the torch and a bit
 /// further, a shade paler behind its horn panes, and steady. Still weaker
@@ -3630,6 +3633,14 @@ mod tests {
         assert!(torch.x < -0.1 && lantern.x > 0.0, "{torch} {lantern}");
         assert!(torch.z < 0.0 && lantern.z < 0.0);
         assert!(lantern.y < torch.y && torch.y < 0.0);
+        // The torch's light is on the side and at the height its flame is
+        // drawn at, and both lights stay inside the player's own girth, so
+        // neither passes into a wall the player is pressed against.
+        let flame = crate::actors::HELD_TORCH_FLAME;
+        assert!(flame.x < 0.0 && (HAND_TORCH.hold.z - flame.z).abs() < 1e-6);
+        for held in [HAND_TORCH, LANTERN] {
+            assert!(held.hold.truncate().length() < crate::player::RADIUS);
+        }
     }
 
     /// 8-bit sRGB to linear light.

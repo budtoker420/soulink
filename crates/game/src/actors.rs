@@ -894,10 +894,15 @@ const TORCH_REST: Grip = Grip::new(-0.4, -0.495, -0.43, -0.372, -0.12, 0.0);
 /// Where the held torch's flame burns relative to the eye, at its bright
 /// heart, with the torch at rest: in the terms of
 /// [`crate::world::CarriedLight::hold`], to the player's right (so less
-/// than nothing is to the left), ahead of them and below the eyes.
-// Until the carried torch's light is hung there, nothing reads this.
-#[allow(dead_code)]
-pub const HELD_TORCH_FLAME: Vec3 = Vec3::new(-0.3604, 0.559, 0.0947);
+/// than nothing is to the left), ahead of them and below the eyes. The
+/// carried light is hung at its height and on its side, but nearer (see
+/// [`crate::world::HAND_TORCH`]).
+pub const HELD_TORCH_FLAME: Vec3 = Vec3::new(-0.3604, 0.559, 0.1271);
+
+/// The held flame's size against a wall torch's ([`Model::Flame`] as
+/// built): it burns half an arm from the eye, where a flame as big as one
+/// on a wall would fill a corner of the view.
+const HELD_FLAME_SIZE: f32 = 0.55;
 
 /// How high a [`Model::Flame`]'s bright heart is over its base, as built.
 #[cfg(test)]
@@ -940,7 +945,7 @@ pub fn held_flame_pose(torch: Mat4, time: f32, moving: bool) -> Mat4 {
     Mat4::from_translation(base)
         * Mat4::from_rotation_x(drag)
         * Mat4::from_rotation_z(0.12 * (time * 5.1).sin())
-        * Mat4::from_scale(Vec3::new(1.0, 0.8 + 0.6 * (f - 0.86), 1.0))
+        * Mat4::from_scale(Vec3::new(1.0, 0.8 + 0.6 * (f - 0.86), 1.0) * HELD_FLAME_SIZE)
 }
 
 /// Adds the torch in the player's off hand, burning, unless they are dead:
@@ -1823,7 +1828,8 @@ mod tests {
     fn the_held_flame_constant_is_where_the_flame_burns() {
         // At rest (no sway at time 0), the heart of the flame as built.
         let torch = torch_pose(0.0, false);
-        let heart = at(torch, models::HAND_TORCH_FLAME_BASE) + Vec3::Y * FLAME_HEART;
+        let heart =
+            at(torch, models::HAND_TORCH_FLAME_BASE) + Vec3::Y * FLAME_HEART * HELD_FLAME_SIZE;
         // Right, ahead and below, as a carried light is held.
         let hold = Vec3::new(heart.x, -heart.z, -heart.y);
         assert!(
