@@ -14,18 +14,27 @@
 use crate::{
     combat::{Attack, Weapon},
     items::{Character, Class, Perk, PerkState},
+    sigils::Sigil,
 };
 
-/// One thing a trainer can teach.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// One thing a trainer can teach: everything about it in one row of its
+/// class's [`catalogue`], what it does in play included.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PerkDef {
+    /// The word a save knows it by: lower-case ASCII, no spaces. Never
+    /// changed once shipped, or the files that learned it forget it.
+    pub key: &'static str,
     pub name: &'static str,
     /// What it does, in a line for the trainer's screen.
     pub description: &'static str,
+    /// The picture that stands for it, here and on the character sheet.
+    pub sigil: Sigil,
     /// The character level that makes it trainable.
     pub level: u32,
     /// What the trainer asks, in coin.
     pub price: u64,
+    /// What it does to the numbers once trained.
+    pub effects: &'static [Effect],
 }
 
 /// What a perk does in play, as a share more (or, for the guard, less) of
@@ -64,112 +73,154 @@ pub const PRICE_LEVEL_4: u64 = 550;
 pub const PRICE_LEVEL_6: u64 = 1100;
 pub const PRICE_LEVEL_9: u64 = 2800;
 
-const fn perk(name: &'static str, description: &'static str, level: u32, price: u64) -> PerkDef {
-    PerkDef {
-        name,
-        description,
-        level,
-        price,
-    }
-}
-
 /// The Barbarian: a heavy hitter but slow. Harder to bring down, harder
 /// blows, wind for more of them, and a guard that holds.
-const BARBARIAN: [PerkDef; 4] = [
-    perk("Thick Hide", "15% more maximum health.", 2, PRICE_LEVEL_2),
-    perk(
-        "Heavy Hands",
-        "12% more damage with melee weapons and bare hands.",
-        4,
-        PRICE_LEVEL_4,
-    ),
-    perk(
-        "Second Wind",
-        "Stamina comes back 35% faster.",
-        6,
-        PRICE_LEVEL_6,
-    ),
-    perk(
-        "Bulwark",
-        "A blocked blow lets 40% less of its damage through.",
-        9,
-        PRICE_LEVEL_9,
-    ),
-];
-const BARBARIAN_EFFECTS: [Effect; 4] = [
-    Effect::MaxHealth(0.15),
-    Effect::MeleeDamage(0.12),
-    Effect::StaminaRegen(0.35),
-    Effect::Guard(0.4),
+const BARBARIAN: &[PerkDef] = &[
+    PerkDef {
+        key: "thick-hide",
+        name: "Thick Hide",
+        description: "15% more maximum health.",
+        sigil: Sigil::ThickHide,
+        level: 2,
+        price: PRICE_LEVEL_2,
+        effects: &[Effect::MaxHealth(0.15)],
+    },
+    PerkDef {
+        key: "heavy-hands",
+        name: "Heavy Hands",
+        description: "12% more damage with melee weapons and bare hands.",
+        sigil: Sigil::HeavyHands,
+        level: 4,
+        price: PRICE_LEVEL_4,
+        effects: &[Effect::MeleeDamage(0.12)],
+    },
+    PerkDef {
+        key: "second-wind",
+        name: "Second Wind",
+        description: "Stamina comes back 35% faster.",
+        sigil: Sigil::SecondWind,
+        level: 6,
+        price: PRICE_LEVEL_6,
+        effects: &[Effect::StaminaRegen(0.35)],
+    },
+    PerkDef {
+        key: "bulwark",
+        name: "Bulwark",
+        description: "A blocked blow lets 40% less of its damage through.",
+        sigil: Sigil::Bulwark,
+        level: 9,
+        price: PRICE_LEVEL_9,
+        effects: &[Effect::Guard(0.4)],
+    },
 ];
 
 /// The Ranger: excels with bows. Harder shots, quicker feet, a quicker
 /// draw, and the wind to keep running.
-const RANGER: [PerkDef; 4] = [
-    perk("Steady Aim", "12% more damage with bows.", 2, PRICE_LEVEL_2),
-    perk("Fleet Foot", "Walks and runs 8% faster.", 4, PRICE_LEVEL_4),
-    perk(
-        "Quick Draw",
-        "Draws and looses a bow 12% faster.",
-        6,
-        PRICE_LEVEL_6,
-    ),
-    perk("Long Wind", "25 more maximum stamina.", 9, PRICE_LEVEL_9),
-];
-const RANGER_EFFECTS: [Effect; 4] = [
-    Effect::RangedDamage(0.12),
-    Effect::Movement(0.08),
-    Effect::RangedSpeed(0.12),
-    Effect::MaxStamina(25.0),
+const RANGER: &[PerkDef] = &[
+    PerkDef {
+        key: "steady-aim",
+        name: "Steady Aim",
+        description: "12% more damage with bows.",
+        sigil: Sigil::SteadyAim,
+        level: 2,
+        price: PRICE_LEVEL_2,
+        effects: &[Effect::RangedDamage(0.12)],
+    },
+    PerkDef {
+        key: "fleet-foot",
+        name: "Fleet Foot",
+        description: "Walks and runs 8% faster.",
+        sigil: Sigil::FleetFoot,
+        level: 4,
+        price: PRICE_LEVEL_4,
+        effects: &[Effect::Movement(0.08)],
+    },
+    PerkDef {
+        key: "quick-draw",
+        name: "Quick Draw",
+        description: "Draws and looses a bow 12% faster.",
+        sigil: Sigil::QuickDraw,
+        level: 6,
+        price: PRICE_LEVEL_6,
+        effects: &[Effect::RangedSpeed(0.12)],
+    },
+    PerkDef {
+        key: "long-wind",
+        name: "Long Wind",
+        description: "25 more maximum stamina.",
+        sigil: Sigil::LongWind,
+        level: 9,
+        price: PRICE_LEVEL_9,
+        effects: &[Effect::MaxStamina(25.0)],
+    },
 ];
 
 /// The Mage: a master of magic but physically incapable. Every perk is
 /// magic.
-const MAGE: [PerkDef; 4] = [
-    perk("Deep Well", "25% more maximum mana.", 2, PRICE_LEVEL_2),
-    perk(
-        "Quick Tongue",
-        "Casts with a staff or wand 12% faster.",
-        4,
-        PRICE_LEVEL_4,
-    ),
-    perk(
-        "Wellspring",
-        "Mana comes back 50% faster.",
-        6,
-        PRICE_LEVEL_6,
-    ),
-    perk(
-        "Arcane Mastery",
-        "15% more damage with staves and wands.",
-        9,
-        PRICE_LEVEL_9,
-    ),
-];
-const MAGE_EFFECTS: [Effect; 4] = [
-    Effect::MaxMana(0.25),
-    Effect::CastSpeed(0.12),
-    Effect::ManaRegen(0.5),
-    Effect::SpellPower(0.15),
+const MAGE: &[PerkDef] = &[
+    PerkDef {
+        key: "deep-well",
+        name: "Deep Well",
+        description: "25% more maximum mana.",
+        sigil: Sigil::DeepWell,
+        level: 2,
+        price: PRICE_LEVEL_2,
+        effects: &[Effect::MaxMana(0.25)],
+    },
+    PerkDef {
+        key: "quick-tongue",
+        name: "Quick Tongue",
+        description: "Casts with a staff or wand 12% faster.",
+        sigil: Sigil::QuickTongue,
+        level: 4,
+        price: PRICE_LEVEL_4,
+        effects: &[Effect::CastSpeed(0.12)],
+    },
+    PerkDef {
+        key: "wellspring",
+        name: "Wellspring",
+        description: "Mana comes back 50% faster.",
+        sigil: Sigil::Wellspring,
+        level: 6,
+        price: PRICE_LEVEL_6,
+        effects: &[Effect::ManaRegen(0.5)],
+    },
+    PerkDef {
+        key: "arcane-mastery",
+        name: "Arcane Mastery",
+        description: "15% more damage with staves and wands.",
+        sigil: Sigil::ArcaneMastery,
+        level: 9,
+        price: PRICE_LEVEL_9,
+        effects: &[Effect::SpellPower(0.15)],
+    },
 ];
 
 /// Everything a character of `class` can learn, in the order it is shown.
+/// A class's list may be any length: a new perk is one more row.
 pub fn catalogue(class: Class) -> &'static [PerkDef] {
     match class {
-        Class::Barbarian => &BARBARIAN,
-        Class::Ranger => &RANGER,
-        Class::Mage => &MAGE,
+        Class::Barbarian => BARBARIAN,
+        Class::Ranger => RANGER,
+        Class::Mage => MAGE,
     }
 }
 
-/// What the `index`th entry of `class`'s [`catalogue`] does once trained.
-pub fn effect(class: Class, index: usize) -> Option<Effect> {
-    let effects: &[Effect] = match class {
-        Class::Barbarian => &BARBARIAN_EFFECTS,
-        Class::Ranger => &RANGER_EFFECTS,
-        Class::Mage => &MAGE_EFFECTS,
-    };
-    effects.get(index).copied()
+/// The entry of `class`'s [`catalogue`] a save calls `key`, and where it
+/// stands in the list.
+#[cfg(test)]
+pub fn by_key(class: Class, key: &str) -> Option<(usize, &'static PerkDef)> {
+    catalogue(class)
+        .iter()
+        .enumerate()
+        .find(|(_, d)| d.key == key)
+}
+
+/// The [`catalogue`] entry the character's `index`th perk is, if it stands
+/// where its class's catalogue puts it, by name.
+pub fn def_of(ch: &Character, index: usize) -> Option<&'static PerkDef> {
+    let def = catalogue(ch.class).get(index)?;
+    (ch.perks.get(index)?.name == def.name).then_some(def)
 }
 
 /// Brings `ch.perks` in line with their class's [`catalogue`] and their
@@ -360,15 +411,10 @@ impl Default for Boons {
 /// What `ch`'s trained perks do in play. A perk counts only when it is
 /// trained and stands where its class's [`catalogue`] puts it, by name.
 pub fn boons(ch: &Character) -> Boons {
-    catalogue(ch.class)
-        .iter()
-        .enumerate()
-        .filter(|(i, def)| {
-            ch.perks
-                .get(*i)
-                .is_some_and(|p| p.state == PerkState::Trained && p.name == def.name)
-        })
-        .filter_map(|(i, _)| effect(ch.class, i))
+    (0..ch.perks.len())
+        .filter(|&i| ch.perks[i].state == PerkState::Trained)
+        .filter_map(|i| def_of(ch, i))
+        .flat_map(|def| def.effects.iter().copied())
         .fold(Boons::NONE, Boons::with)
 }
 
@@ -377,6 +423,12 @@ mod tests {
     use super::*;
     use crate::combat::{FISTS, SWORD};
     use crate::items::WeaponKind;
+
+    /// The level that makes all of `class`'s perks trainable, and never
+    /// less than 10.
+    pub(super) fn top_level(class: Class) -> u32 {
+        catalogue(class).iter().map(|d| d.level).fold(10, u32::max)
+    }
 
     fn at_level(class: Class, level: u32, coin: u64) -> Character {
         let mut ch = Character::new("Test", class);
@@ -387,23 +439,37 @@ mod tests {
     }
 
     #[test]
-    fn each_class_has_four_perks_spread_over_the_first_two_layers() {
+    fn every_catalogue_rises_and_every_perk_is_whole() {
         let mut names = std::collections::HashSet::new();
+        let mut keys = std::collections::HashSet::new();
+        let mut sigils = std::collections::HashSet::new();
         for class in Class::ALL {
             let defs = catalogue(class);
-            assert_eq!(defs.len(), 4, "{class:?}");
-            // Trainable from level 2 to about 10, and dearer further on.
-            assert_eq!(defs[0].level, 2);
-            assert!((9..=10).contains(&defs[3].level));
+            // Something to learn from level 2, and each later one needs a
+            // higher level and more coin than the one before.
+            assert_eq!(defs.first().map(|d| d.level), Some(2), "{class:?}");
             for w in defs.windows(2) {
                 assert!(w[0].level < w[1].level && w[0].price < w[1].price);
             }
             for (i, def) in defs.iter().enumerate() {
                 assert!(names.insert(def.name), "{} twice", def.name);
                 assert!(!def.description.is_empty() && def.description.is_ascii());
-                assert!(effect(class, i).is_some());
+                assert!(!def.effects.is_empty(), "{} does nothing", def.name);
+                assert!(sigils.insert(def.sigil), "{} shares a sigil", def.name);
+                // A key is one lower-case word a save can hold, never a
+                // number (old saves name perks by number), and no other
+                // perk's.
+                let key = def.key;
+                assert!(key.starts_with(|c: char| c.is_ascii_lowercase()), "{key:?}");
+                assert!(
+                    key.bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'),
+                    "{key:?}"
+                );
+                assert!(keys.insert(key), "{key:?} twice");
+                assert_eq!(by_key(class, key), Some((i, def)));
             }
-            assert_eq!(effect(class, defs.len()), None);
+            assert_eq!(by_key(class, "something-else"), None);
         }
     }
 
@@ -427,7 +493,7 @@ mod tests {
             assert_eq!(fresh.perks[0].state, PerkState::Trainable);
             assert_eq!(fresh.perks[1].state, PerkState::Locked(defs[1].level));
             // What was trained stays trained, whatever the level says.
-            let mut ch = at_level(class, 5, 10_000);
+            let mut ch = at_level(class, defs[1].level, defs[1].price);
             train(&mut ch, 1).unwrap();
             ch.level = 1;
             refresh(&mut ch);
@@ -444,7 +510,8 @@ mod tests {
     fn training_takes_the_price_and_lasts() {
         for class in Class::ALL {
             let defs = catalogue(class);
-            let mut ch = at_level(class, 10, 100_000);
+            let coin = defs.iter().map(|d| d.price).sum();
+            let mut ch = at_level(class, top_level(class), coin);
             for (i, def) in defs.iter().enumerate() {
                 let before = ch.currency;
                 assert_eq!(train(&mut ch, i), Ok(()));
@@ -468,11 +535,12 @@ mod tests {
                 assert_eq!(&c, ch);
                 assert!(!want.message().is_empty());
             };
-            let ch = at_level(class, 4, 100_000);
+            // At the second perk's level, the third is out of reach.
+            let ch = at_level(class, defs[1].level, 100_000);
             check(&ch, 2, TrainError::Locked(defs[2].level));
             check(&ch, defs.len(), TrainError::Nothing);
             check(&ch, usize::MAX, TrainError::Nothing);
-            let poor = at_level(class, 4, defs[1].price - 1);
+            let poor = at_level(class, defs[1].level, defs[1].price - 1);
             check(&poor, 1, TrainError::CannotAfford);
             let mut done = ch.clone();
             train(&mut done, 0).unwrap();
@@ -485,7 +553,7 @@ mod tests {
     fn nothing_trained_changes_nothing() {
         for class in Class::ALL {
             assert_eq!(boons(&Character::new("Test", class)), Boons::NONE);
-            assert_eq!(boons(&at_level(class, 20, 0)), Boons::NONE);
+            assert_eq!(boons(&at_level(class, top_level(class), 0)), Boons::NONE);
         }
         for w in [SWORD, FISTS, Weapon::of(WeaponKind::Bow, 7.0)] {
             assert_eq!(Boons::NONE.weapon(w), w);
@@ -495,7 +563,7 @@ mod tests {
 
     #[test]
     fn a_perk_counts_only_under_its_own_name() {
-        let mut ch = at_level(Class::Barbarian, 10, 0);
+        let mut ch = at_level(Class::Barbarian, top_level(Class::Barbarian), 0);
         ch.perks[0] = Perk {
             name: "Something Else".to_string(),
             state: PerkState::Trained,
@@ -560,20 +628,26 @@ mod in_the_world {
 
     const DT: f32 = 1.0 / 60.0;
 
-    /// A world with no enemies, playing `class` at level 10 with coin to
-    /// train anything.
+    /// A world with no enemies, playing `class` at level 10 (or whatever
+    /// level its last perk needs) with coin to train anything.
     fn calm(class: Class) -> World {
         let mut world = World::with_class(Run::new(1), class);
         world.combat.enemies.clear();
-        world.character.level = 10;
+        world.character.level = super::tests::top_level(class);
         world.character.currency = 100_000;
         refresh(&mut world.character);
         world
     }
 
-    fn learn(world: &mut World, index: usize) {
+    fn learn_at(world: &mut World, index: usize) {
         train(&mut world.character, index).unwrap();
         world.apply_gear();
+    }
+
+    /// Trains the perk a save calls `key`, wherever it stands in the list.
+    fn learn(world: &mut World, key: &str) {
+        let (index, _) = by_key(world.character.class, key).expect(key);
+        learn_at(world, index);
     }
 
     fn run_ticks(world: &mut World, keys: &[KeyCode], ticks: u32) {
@@ -648,9 +722,9 @@ mod in_the_world {
             for (i, def) in catalogue(class).iter().enumerate() {
                 let mut world = calm(class);
                 let before = numbers(&world);
-                learn(&mut world, i);
+                learn_at(&mut world, i);
                 let after = numbers(&world);
-                let want = expected(before, effect(class, i).unwrap());
+                let want = def.effects.iter().fold(before, |n, &e| expected(n, e));
                 let mut moved = 0;
                 for k in 0..NAMES.len() {
                     let (got, want, was) = (after.0[k], want.0[k], before.0[k]);
@@ -676,7 +750,7 @@ mod in_the_world {
     fn heavy_hands_shows_on_the_sheet() {
         let mut world = calm(Class::Barbarian);
         let (low, high) = crate::derived::damage_range(&world.character);
-        learn(&mut world, 1);
+        learn(&mut world, "heavy-hands");
         let (l, h) = crate::derived::damage_range(&world.character);
         assert!(l >= low && h > high, "{low}-{high} to {l}-{h}");
     }
@@ -685,7 +759,7 @@ mod in_the_world {
     fn thick_hide_and_deep_well_raise_the_pools() {
         let mut barbarian = calm(Class::Barbarian);
         let health = barbarian.character.max_health();
-        learn(&mut barbarian, 0);
+        learn(&mut barbarian, "thick-hide");
         assert_eq!(
             barbarian.character.max_health(),
             (health as f32 * 1.15).round() as u32
@@ -696,7 +770,7 @@ mod in_the_world {
         );
         let mut mage = calm(Class::Mage);
         let mana = mage.character.max_mana();
-        learn(&mut mage, 0);
+        learn(&mut mage, "deep-well");
         assert_eq!(
             mage.character.max_mana(),
             (mana as f32 * 1.25).round() as u32
@@ -707,10 +781,10 @@ mod in_the_world {
 
     #[test]
     fn second_wind_and_long_wind_bring_more_stamina_back() {
-        let regained = |class: Class, perk: Option<usize>, seconds: f32| {
+        let regained = |class: Class, perk: Option<&str>, seconds: f32| {
             let mut world = calm(class);
-            if let Some(i) = perk {
-                learn(&mut world, i);
+            if let Some(key) = perk {
+                learn(&mut world, key);
             }
             world.combat.fighter.stamina = 0.0;
             world.combat.fighter.rested = STAMINA_DELAY;
@@ -721,12 +795,12 @@ mod in_the_world {
         let agility = |class: Class| crate::derived::Derived::of(&class.base_attributes());
         let rate = STAMINA_REGEN * agility(Class::Barbarian).stamina_regen;
         let plain = regained(Class::Barbarian, None, 1.0);
-        let winded = regained(Class::Barbarian, Some(2), 1.0);
+        let winded = regained(Class::Barbarian, Some("second-wind"), 1.0);
         assert!((plain - rate).abs() < 0.5, "{plain}");
         assert!((winded - rate * 1.35).abs() < 0.5, "{winded}");
         // Long Wind: more to fill, and it fills.
         let rested = combat::MAX_STAMINA * agility(Class::Ranger).max_stamina;
-        let full = regained(Class::Ranger, Some(3), 10.0);
+        let full = regained(Class::Ranger, Some("long-wind"), 10.0);
         assert_eq!(full, rested + 25.0);
         assert_eq!(regained(Class::Ranger, None, 10.0), rested);
     }
@@ -736,7 +810,7 @@ mod in_the_world {
         let regained = |perk: bool| {
             let mut world = calm(Class::Mage);
             if perk {
-                learn(&mut world, 2);
+                learn(&mut world, "wellspring");
             }
             world.combat.fighter.mana = 0.0;
             run_ticks(&mut world, &[], 120);
@@ -752,7 +826,7 @@ mod in_the_world {
         let walked = |perk: bool| {
             let mut world = calm(Class::Ranger);
             if perk {
-                learn(&mut world, 1);
+                learn(&mut world, "fleet-foot");
             }
             let start = world.player.pos;
             run_ticks(&mut world, &[KeyCode::KeyW], 30);
@@ -775,7 +849,7 @@ mod in_the_world {
         let taken = |perk: bool| {
             let mut world = calm(Class::Barbarian);
             if perk {
-                learn(&mut world, 3);
+                learn(&mut world, "bulwark");
             }
             let f = &mut world.combat.fighter;
             f.stance = Stance::Guarding { t: 1.0 };

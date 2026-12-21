@@ -442,10 +442,17 @@ pub(crate) fn sigil_style(state: PerkState) -> Style {
 }
 
 /// A perk's mark with its top-left at (`x`, `y`), `u` screen pixels to
-/// each of a sigil's own: its sigil, or for a perk that has none a plain
-/// square the size of half of one, filled once learned.
-pub(crate) fn draw_perk_mark(ui: &mut Ui, name: &str, state: PerkState, x: f32, y: f32, u: f32) {
-    if let Some(sigil) = Sigil::named(name) {
+/// each of a sigil's own: its `sigil`, or for a perk the catalogue does not
+/// know a plain square the size of half of one, filled once learned.
+pub(crate) fn draw_perk_mark(
+    ui: &mut Ui,
+    sigil: Option<Sigil>,
+    state: PerkState,
+    x: f32,
+    y: f32,
+    u: f32,
+) {
+    if let Some(sigil) = sigil {
         sigils::draw(ui, sigil, x, y, u, sigil_style(state));
         return;
     }
@@ -479,7 +486,14 @@ fn draw_row(l: &TrainerLayout, ui: &mut Ui, r: Rect, def: &PerkDef, state: PerkS
     ui.rect(w.x, w.y, w.w, 2.0 * k, CELL_SHADE);
     ui.rect(w.x, w.y, 2.0 * k, w.h, CELL_SHADE);
     let pad = (WELL - SIGIL_U * sigils::GRID) / 2.0 * k;
-    draw_perk_mark(ui, def.name, state, w.x + pad, w.y + pad, SIGIL_U * k);
+    draw_perk_mark(
+        ui,
+        Some(def.sigil),
+        state,
+        w.x + pad,
+        w.y + pad,
+        SIGIL_U * k,
+    );
     ui.rect_outline(w.x, w.y, w.w, w.h, k, edge);
     let (body, small, label) = (f.body(), f.small(), f.label());
     let room = p.text_right - p.text_x;
@@ -576,11 +590,14 @@ mod tests {
             .iter()
             .enumerate()
             .map(|(i, &name)| PerkDef {
+                key: "test",
                 name,
                 description: "A line long enough to need cutting down on a narrow window, \
                               and then some more",
+                sigil: Sigil::ThickHide,
                 level: 1 + i as u32,
                 price: 100 * (i as u64 + 1),
+                effects: &[],
             })
             .collect()
     }

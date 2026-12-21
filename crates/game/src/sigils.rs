@@ -19,7 +19,9 @@ const SIZE: usize = 16;
 /// A picture: sixteen rows of sixteen letters, top to bottom.
 type Art = [&'static str; SIZE];
 
-/// Something a sigil stands for.
+/// Something a sigil stands for. Which perk, trait or passive has which
+/// is said in its own row ([`crate::training::PerkDef::sigil`],
+/// [`crate::traits::TraitDef::sigil`], [`crate::traits::Passive::sigil`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Sigil {
     // The Barbarian's perks.
@@ -69,26 +71,6 @@ impl Sigil {
         Sigil::Believer,
         Sigil::CrackedTheBooks,
     ];
-
-    /// The sigil of the perk or passive called `name`, if it has one.
-    pub fn named(name: &str) -> Option<Sigil> {
-        Some(match name {
-            "Thick Hide" => Sigil::ThickHide,
-            "Heavy Hands" => Sigil::HeavyHands,
-            "Second Wind" => Sigil::SecondWind,
-            "Bulwark" => Sigil::Bulwark,
-            "Steady Aim" => Sigil::SteadyAim,
-            "Fleet Foot" => Sigil::FleetFoot,
-            "Quick Draw" => Sigil::QuickDraw,
-            "Long Wind" => Sigil::LongWind,
-            "Deep Well" => Sigil::DeepWell,
-            "Quick Tongue" => Sigil::QuickTongue,
-            "Wellspring" => Sigil::Wellspring,
-            "Arcane Mastery" => Sigil::ArcaneMastery,
-            "Cracked the Books" => Sigil::CrackedTheBooks,
-            _ => return None,
-        })
-    }
 
     fn art(self) -> &'static Art {
         match self {
@@ -563,9 +545,7 @@ mod tests {
     fn every_perk_trait_and_passive_has_a_sigil_of_its_own() {
         let mut seen = Vec::new();
         for class in Class::ALL {
-            for def in training::catalogue(class) {
-                seen.push(Sigil::named(def.name).unwrap_or_else(|| panic!("{}", def.name)));
-            }
+            seen.extend(training::catalogue(class).iter().map(|d| d.sigil));
             seen.extend(traits::passive(class).map(|p| p.sigil));
         }
         seen.extend(Trait::ALL.map(|t| t.def().sigil));
@@ -574,7 +554,6 @@ mod tests {
         for &s in Sigil::ALL {
             assert_eq!(seen.iter().filter(|&&t| t == s).count(), 1, "{s:?}");
         }
-        assert_eq!(Sigil::named("Something Else"), None);
     }
 
     #[test]

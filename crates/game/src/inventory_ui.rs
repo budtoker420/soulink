@@ -1537,6 +1537,7 @@ fn draw_perks(ui: &mut Ui, l: &Layout, ch: &Character) {
     // Fill the left column first, so a short list reads top to bottom.
     let per_col = shown.div_ceil(2).max(1).min(rows);
     for (i, perk) in ch.perks.iter().take(shown).enumerate() {
+        let sigil = crate::training::def_of(ch, i).map(|d| d.sigil);
         let (col, row) = (i / per_col, i % per_col);
         let x = r.x + col as f32 * col_w + 12.0 * k;
         let y = r.y + 6.0 * k + row as f32 * row_h;
@@ -1550,7 +1551,7 @@ fn draw_perks(ui: &mut Ui, l: &Layout, ch: &Character) {
         // The perk's sigil, as the trainer shows it: a dim silhouette
         // while it is locked.
         let m = perk_mark_rect(x, ty, k);
-        crate::trainer_ui::draw_perk_mark(ui, &perk.name, perk.state, m.x, m.y, k);
+        crate::trainer_ui::draw_perk_mark(ui, sigil, perk.state, m.x, m.y, k);
         let note_w = if note.is_empty() {
             0.0
         } else {
