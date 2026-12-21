@@ -84,6 +84,8 @@ fn base_worth(item: &Item) -> u64 {
         ItemKind::Consumable(Consumable::HealthPotion(_)) => return HEALTH_POTION_WORTH,
         ItemKind::Consumable(Consumable::ManaPotion(_)) => return MANA_POTION_WORTH,
         ItemKind::Consumable(Consumable::SightElixir) => return SIGHT_ELIXIR_WORTH,
+        // A stand-in until the waystone has a worth of its own.
+        ItemKind::Consumable(Consumable::Waystone) => return SIGHT_ELIXIR_WORTH,
     };
     let bonus: u64 = Attribute::ALL
         .iter()

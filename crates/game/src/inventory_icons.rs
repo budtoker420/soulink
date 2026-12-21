@@ -137,6 +137,8 @@ impl Icon {
             Icon::Trinket => &art::TRINKET,
             Icon::Trophy => &art::TROPHY,
             Icon::Potion(Consumable::SightElixir) => &art::VIAL,
+            // A stand-in until the waystone has a picture of its own.
+            Icon::Potion(Consumable::Waystone) => &art::TRINKET,
             Icon::Potion(Consumable::HealthPotion(_) | Consumable::ManaPotion(_)) => &art::FLASK,
             Icon::Star => &art::STAR,
             Icon::Heart => &art::HEART,

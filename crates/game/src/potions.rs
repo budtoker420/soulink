@@ -204,6 +204,9 @@ pub fn drink(
                 SIGHT_TIME as u32
             ))
         }
+        // Set down, not drunk: the world it opens a way out of sees to it
+        // (see `World::drink_belt`).
+        Consumable::Waystone => Err("A waystone is set down, not drunk"),
     }
 }
 

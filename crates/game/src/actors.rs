@@ -670,6 +670,8 @@ pub fn ground_model(item: &Item) -> Model {
             Consumable::HealthPotion(_) => Model::HealthPotion,
             Consumable::ManaPotion(_) => Model::ManaPotion,
             Consumable::SightElixir => Model::SightElixir,
+            // A stand-in until the waystone has a model of its own.
+            Consumable::Waystone => Model::Trinket,
         },
     }
 }

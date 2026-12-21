@@ -206,6 +206,7 @@ fn item_text(item: &Item) -> String {
         ItemKind::Consumable(Consumable::HealthPotion(n)) => format!("health {n}"),
         ItemKind::Consumable(Consumable::ManaPotion(n)) => format!("mana {n}"),
         ItemKind::Consumable(Consumable::SightElixir) => "sight".to_string(),
+        ItemKind::Consumable(Consumable::Waystone) => "waystone".to_string(),
     };
     let rarity = Rarity::ALL
         .iter()
@@ -512,6 +513,9 @@ fn parse_item(key: &str, text: &str) -> Result<Item, String> {
         "health" => ItemKind::Consumable(Consumable::HealthPotion(w.num()?)),
         "mana" => ItemKind::Consumable(Consumable::ManaPotion(w.num()?)),
         "sight" => ItemKind::Consumable(Consumable::SightElixir),
+        // Read since waystones came in; files from before hold none, so
+        // they read as they always did and the version stands.
+        "waystone" => ItemKind::Consumable(Consumable::Waystone),
         other => return Err(format!("{key}: no such kind of item as {other:?}")),
     };
     // Read since enchants came in; a line from before has nothing after

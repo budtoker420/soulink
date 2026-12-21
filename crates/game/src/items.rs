@@ -325,6 +325,9 @@ pub enum Consumable {
     ManaPotion(u32),
     /// Reveals secret doors near the player for a while.
     SightElixir,
+    /// Opens a portal to [Town] where the player stands, and back again to
+    /// the floor as it was left (spec 4.1c). Not drunk: set down.
+    Waystone,
 }
 
 /// What an item is, beyond its name and bonuses.
@@ -505,6 +508,9 @@ impl Item {
             ItemKind::Consumable(Consumable::ManaPotion(n)) => format!("Mana potion  +{n} mana"),
             ItemKind::Consumable(Consumable::SightElixir) => {
                 "Sight elixir  reveals secret doors".to_string()
+            }
+            ItemKind::Consumable(Consumable::Waystone) => {
+                "Waystone  opens a portal to town and back".to_string()
             }
         }
     }
