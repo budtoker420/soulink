@@ -7,6 +7,7 @@ mod actors;
 mod anim;
 mod bestiary;
 mod class_ui;
+mod classes;
 mod cli;
 mod collision;
 mod combat;
@@ -132,9 +133,8 @@ fn run(opts: &Options) -> Result<()> {
     let run_trait = match opts.run_trait.as_deref() {
         None => None,
         Some(name) => Some(traits::Trait::from_name(name).with_context(|| {
-            format!(
-                "--trait: {name:?} is not bloodinfused, alexithymia, big-game-hunter, powersurge or believer"
-            )
+            let keys = traits::Trait::ALL.map(|t| t.def().key);
+            format!("--trait: {name:?} is not {}", cli::one_of(&keys))
         })?),
     };
     let class = match opts.class.as_deref() {
@@ -143,7 +143,10 @@ fn run(opts: &Options) -> Result<()> {
         Some(name) => items::Class::ALL
             .into_iter()
             .find(|c| c.name().eq_ignore_ascii_case(name))
-            .with_context(|| format!("--class: {name:?} is not barbarian, ranger or mage"))?,
+            .with_context(|| {
+                let keys = items::Class::ALL.map(|c| c.def().key);
+                format!("--class: {name:?} is not {}", cli::one_of(&keys))
+            })?,
     };
     if let Some(t) = run_trait
         && t.class() != class

@@ -74,16 +74,12 @@ pub struct ClassInfo {
 
 /// What the class is known for, in a line (spec 4.6).
 pub fn identity(class: Class) -> &'static str {
-    match class {
-        Class::Barbarian => "Heavy hitter but slow.",
-        Class::Ranger => "Excels with bows.",
-        Class::Mage => "A master of magic but physically incapable.",
-    }
+    class.def().identity
 }
 
 /// How many health and mana potions the class sets out with on its belt.
 pub fn starting_potions(class: Class) -> (usize, usize) {
-    (2, usize::from(class == Class::Mage))
+    class.def().potions
 }
 
 /// What the class sets out with, in words: "Axe, chest piece, 2 health
@@ -193,6 +189,9 @@ const PASSIVE_HEAD: &str = "Passive";
 // Layout
 // ---------------------------------------------------------------------------
 
+/// How many cards there are: one for each class.
+const CLASSES: usize = Class::ALL.len();
+
 /// The design is 1280 x 720, grown by a whole number on bigger screens and
 /// shrunk to fit a smaller window, as the town's screens are.
 const DESIGN_W: f32 = inv::DESIGN_W as f32;
@@ -295,7 +294,7 @@ pub struct ClassLayout {
     /// The Back plate, drawn and live only when there is a way back.
     pub back: Rect,
     /// The cards, in the order of [`Class::ALL`].
-    pub cards: [Rect; 3],
+    pub cards: [Rect; CLASSES],
 }
 
 /// Where the parts of one card go.
@@ -424,13 +423,14 @@ impl ClassLayout {
             size,
             panel: Rect::ZERO,
             back: Rect::ZERO,
-            cards: [Rect::ZERO; 3],
+            cards: [Rect::ZERO; CLASSES],
         };
         let (dw, dh) = (size.x, size.y);
         l.panel = l.d(MARGIN_X, MARGIN_Y, dw - 2.0 * MARGIN_X, dh - 2.0 * MARGIN_Y);
         l.back = l.d(dw - SIDE - BACK_W, BACK_Y, BACK_W, BACK_H);
-        let card_w = ((dw - 2.0 * SIDE - 2.0 * CARD_GAP) / 3.0).floor();
-        let total = 3.0 * card_w + 2.0 * CARD_GAP;
+        let n = CLASSES as f32;
+        let card_w = ((dw - 2.0 * SIDE - (n - 1.0) * CARD_GAP) / n).floor();
+        let total = n * card_w + (n - 1.0) * CARD_GAP;
         let x0 = ((dw - total) / 2.0).floor();
         let card_h = dh - CARDS_UP - CARDS_Y;
         for (i, r) in l.cards.iter_mut().enumerate() {
@@ -515,7 +515,7 @@ impl ClassLayout {
     /// The parts of card `i`.
     pub fn card(&self, i: usize) -> CardLayout {
         let k = self.k();
-        let card = self.cards[i.min(2)];
+        let card = self.cards[i.min(CLASSES - 1)];
         let x = card.x + PAD * k;
         let w = card.w - 2.0 * PAD * k;
         let text_h = self.trait_text_height(w) / k;
@@ -670,7 +670,7 @@ impl ClassLayout {
         if can_go_back && self.back.contains(pos) {
             return Some(ClassHit::Back);
         }
-        (0..3).find_map(|i| {
+        (0..CLASSES).find_map(|i| {
             if !self.cards[i].contains(pos) {
                 return None;
             }
@@ -857,7 +857,7 @@ const UP_KEYS: [KeyCode; 2] = [KeyCode::ArrowUp, KeyCode::KeyW];
 const DOWN_KEYS: [KeyCode; 2] = [KeyCode::ArrowDown, KeyCode::KeyS];
 const ACTIVATE_KEYS: [KeyCode; 3] = [KeyCode::Enter, KeyCode::NumpadEnter, KeyCode::KeyE];
 /// The keys that pick each card, on the row and on the keypad.
-const PICK_KEYS: [[KeyCode; 2]; 3] = [
+const PICK_KEYS: [[KeyCode; 2]; CLASSES] = [
     [KeyCode::Digit1, KeyCode::Numpad1],
     [KeyCode::Digit2, KeyCode::Numpad2],
     [KeyCode::Digit3, KeyCode::Numpad3],
@@ -891,7 +891,7 @@ pub struct ClassScreen {
     selected: Class,
     /// Each card's trait row picked, by index into [`trait_choices`]: 0,
     /// no trait, until the player picks one.
-    picks: [usize; 3],
+    picks: [usize; CLASSES],
     /// The card the last click landed on, while nothing else has moved the
     /// choice since: a click on it again starts.
     clicked: Option<Class>,
@@ -911,7 +911,7 @@ impl ClassScreen {
     pub fn new() -> Self {
         Self {
             selected: Class::ALL[0],
-            picks: [0; 3],
+            picks: [0; CLASSES],
             clicked: None,
             cursor: None,
             screen_size: Cell::new((inv::DESIGN_W, inv::DESIGN_H)),

@@ -295,9 +295,29 @@ fn parse_f32(name: &str, v: &str) -> Result<f32> {
     Ok(f)
 }
 
+/// `words` as a choice in a sentence: "a, b or c".
+pub fn one_of(words: &[&str]) -> String {
+    match words {
+        [] => String::new(),
+        [one] => one.to_string(),
+        [rest @ .., last] => format!("{} or {last}", rest.join(", ")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_of_says_a_choice() {
+        assert_eq!(one_of(&[]), "");
+        assert_eq!(one_of(&["mage"]), "mage");
+        assert_eq!(one_of(&["ranger", "mage"]), "ranger or mage");
+        assert_eq!(
+            one_of(&["barbarian", "ranger", "mage"]),
+            "barbarian, ranger or mage"
+        );
+    }
 
     fn p(args: &[&str]) -> Result<Options> {
         parse(args.iter().map(|s| s.to_string()))

@@ -381,9 +381,10 @@ impl Stock {
         for _ in 0..smith.rng.int(3, 5) {
             items.push(smith.health_potion());
         }
-        let mana = match class {
-            Class::Mage => smith.rng.int(2, 4),
-            _ => u32::from(smith.rng.chance(0.3)),
+        let mana = if class.def().spends_mana {
+            smith.rng.int(2, 4)
+        } else {
+            u32::from(smith.rng.chance(0.3))
         };
         for _ in 0..mana {
             items.push(smith.mana_potion());

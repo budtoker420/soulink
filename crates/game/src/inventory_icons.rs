@@ -188,88 +188,37 @@ pub fn draw(ui: &mut Ui, icon: Icon, x: f32, y: f32, u: f32, accent: Color, styl
     }
 }
 
-/// Draws rectangles in grid units relative to an origin: the emblems' pen.
-struct Pen<'a> {
-    ui: &'a mut Ui,
-    x: f32,
-    y: f32,
-    u: f32,
+/// Which of an emblem's inks a [`Stroke`] is drawn in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ink {
+    /// The emblem's own colour.
+    Ink,
+    /// Its details.
+    Accent,
+    /// The dark of an eye socket or a pupil.
+    Hole,
+    /// A glint, always bone.
+    Bone,
 }
 
-impl Pen<'_> {
-    fn r(&mut self, gx: f32, gy: f32, gw: f32, gh: f32, c: Color) {
-        self.ui.rect(
-            self.x + gx * self.u,
-            self.y + gy * self.u,
-            gw * self.u,
-            gh * self.u,
-            c,
-        );
-    }
-}
+/// One rectangle of an emblem, in grid units from its top-left: x, y,
+/// width, height and ink. An emblem is drawn stroke by stroke, in order.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Stroke(pub f32, pub f32, pub f32, pub f32, pub Ink);
 
-/// Draws the emblem of `class` with its top-left at (`x`, `y`), `u` pixels
-/// per emblem grid unit, in `ink` with `accent` details.
+/// Draws the emblem of `class` (its row's strokes) with its top-left at
+/// (`x`, `y`), `u` pixels per emblem grid unit, in `ink` with `accent`
+/// details.
 pub fn draw_emblem(ui: &mut Ui, class: Class, x: f32, y: f32, u: f32, ink: Color, accent: Color) {
-    let mut p = Pen { ui, x, y, u };
     let hole = Color::rgb8(30, 12, 10);
-    match class {
-        Class::Barbarian => {
-            // A horned skull.
-            p.r(1.0, 1.0, 2.0, 4.0, ink);
-            p.r(2.0, 5.0, 3.0, 2.0, ink);
-            p.r(13.0, 1.0, 2.0, 4.0, ink);
-            p.r(11.0, 5.0, 3.0, 2.0, ink);
-            p.r(0.5, 0.0, 1.0, 1.0, ink);
-            p.r(14.5, 0.0, 1.0, 1.0, ink);
-            p.r(5.0, 3.0, 6.0, 1.0, ink);
-            p.r(4.0, 4.0, 8.0, 7.0, ink);
-            p.r(5.0, 11.0, 6.0, 3.0, ink);
-            p.r(5.0, 6.0, 2.0, 2.0, hole);
-            p.r(9.0, 6.0, 2.0, 2.0, hole);
-            p.r(5.5, 6.5, 1.0, 1.0, accent);
-            p.r(9.5, 6.5, 1.0, 1.0, accent);
-            p.r(7.5, 9.0, 1.0, 1.5, hole);
-            for i in 0..3 {
-                p.r(6.0 + i as f32 * 1.5, 12.0, 0.5, 2.0, hole);
-            }
-        }
-        Class::Ranger => {
-            // A drawn bow with an arrow on the string.
-            p.r(6.0, 0.5, 2.0, 1.0, ink);
-            p.r(4.5, 1.5, 1.5, 2.0, ink);
-            p.r(3.5, 3.5, 1.5, 3.0, ink);
-            p.r(3.0, 6.5, 1.5, 3.0, ink);
-            p.r(3.5, 9.5, 1.5, 3.0, ink);
-            p.r(4.5, 12.5, 1.5, 2.0, ink);
-            p.r(6.0, 14.5, 2.0, 1.0, ink);
-            p.r(2.5, 7.0, 2.5, 2.0, accent);
-            p.r(7.5, 1.0, 0.5, 6.0, accent);
-            p.r(7.5, 9.0, 0.5, 6.0, accent);
-            p.r(8.0, 6.5, 1.0, 3.0, accent);
-            p.r(6.0, 7.5, 8.0, 1.0, ink);
-            p.r(13.0, 6.5, 1.0, 3.0, ink);
-            p.r(14.0, 7.0, 1.0, 2.0, ink);
-            p.r(15.0, 7.5, 0.75, 1.0, ink);
-            p.r(5.0, 6.0, 2.0, 1.5, accent);
-            p.r(5.0, 8.5, 2.0, 1.5, accent);
-        }
-        Class::Mage => {
-            // An open eye under a crown of rays.
-            p.r(7.5, 0.5, 1.0, 3.0, ink);
-            p.r(3.0, 2.0, 1.0, 2.0, ink);
-            p.r(12.0, 2.0, 1.0, 2.0, ink);
-            p.r(0.5, 5.0, 2.0, 1.0, ink);
-            p.r(13.5, 5.0, 2.0, 1.0, ink);
-            p.r(2.0, 8.0, 12.0, 2.0, ink);
-            p.r(3.0, 7.0, 10.0, 4.0, ink);
-            p.r(5.0, 6.0, 6.0, 6.0, ink);
-            p.r(6.0, 7.0, 4.0, 4.0, accent);
-            p.r(7.0, 8.0, 2.0, 2.0, hole);
-            p.r(6.5, 7.5, 0.75, 0.75, BONE);
-            p.r(6.0, 13.0, 4.0, 1.0, ink);
-            p.r(7.0, 14.0, 2.0, 1.5, ink);
-        }
+    for &Stroke(gx, gy, gw, gh, which) in class.def().emblem {
+        let c = match which {
+            Ink::Ink => ink,
+            Ink::Accent => accent,
+            Ink::Hole => hole,
+            Ink::Bone => BONE,
+        };
+        ui.rect(x + gx * u, y + gy * u, gw * u, gh * u, c);
     }
 }
 

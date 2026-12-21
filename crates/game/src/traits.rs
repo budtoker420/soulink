@@ -271,7 +271,7 @@ pub struct Passive {
 /// The Mage's: decades in a tower. A fifth more of everything magic. What it
 /// costs is already in the class's attributes: the Mage's Vitality of 5 is
 /// the 12 of someone who trained, less the draft's 7.
-const CRACKED_THE_BOOKS: Passive = Passive {
+pub(crate) const CRACKED_THE_BOOKS: Passive = Passive {
     name: "Cracked the Books",
     description: "20% more mana, spell power and casting speed. The years indoors show in the Vitality.",
     sigil: Sigil::CrackedTheBooks,
@@ -284,10 +284,7 @@ const CRACKED_THE_BOOKS: Passive = Passive {
 
 /// The passive `class` starts with, if it has one.
 pub fn passive(class: Class) -> Option<&'static Passive> {
-    match class {
-        Class::Mage => Some(&CRACKED_THE_BOOKS),
-        Class::Barbarian | Class::Ranger => None,
-    }
+    class.def().passive
 }
 
 /// What a trait has counted up this run. All nothing for a trait that keeps

@@ -468,11 +468,7 @@ impl WeaponKind {
     /// [`crate::loot::starting_character`] gives it and the class screen
     /// shows.
     pub fn starting(class: Class) -> WeaponKind {
-        match class {
-            Class::Barbarian => WeaponKind::Axe,
-            Class::Ranger => WeaponKind::Bow,
-            Class::Mage => WeaponKind::Wand,
-        }
+        class.def().weapon
     }
 
     /// The kind of weapon whose model is `model`, if it is one.

@@ -1211,46 +1211,8 @@ impl Inventory {
     }
 }
 
-/// The three classes at 1.0 (spec 4.6).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Class {
-    Barbarian,
-    Ranger,
-    Mage,
-}
-
-impl Class {
-    pub const ALL: [Class; 3] = [Class::Barbarian, Class::Ranger, Class::Mage];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Barbarian => "Barbarian",
-            Self::Ranger => "Ranger",
-            Self::Mage => "Mage",
-        }
-    }
-
-    /// Placeholder starting attributes, to be tuned in M4. Barbarian leans
-    /// Strength/Vitality, Ranger Dexterity/Agility, Mage Intelligence/Wisdom
-    /// with low Vitality.
-    pub fn base_attributes(self) -> Attributes {
-        // STR, VIT, AGI, DEX, INT, WIS
-        Attributes(match self {
-            Self::Barbarian => [15, 14, 8, 9, 5, 6],
-            Self::Ranger => [9, 10, 14, 15, 7, 8],
-            Self::Mage => [5, 5, 8, 9, 15, 14],
-        })
-    }
-
-    /// The two attributes the class leans on, strongest first.
-    pub fn primary_attributes(self) -> [Attribute; 2] {
-        match self {
-            Self::Barbarian => [Attribute::Strength, Attribute::Vitality],
-            Self::Ranger => [Attribute::Dexterity, Attribute::Agility],
-            Self::Mage => [Attribute::Intelligence, Attribute::Wisdom],
-        }
-    }
-}
+/// Every class and what sets each apart is in [`crate::classes`].
+pub use crate::classes::Class;
 
 /// A perk or skill line shown on the sheet. M4 fills this in properly.
 #[derive(Debug, Clone, PartialEq, Eq)]

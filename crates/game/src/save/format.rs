@@ -326,7 +326,7 @@ impl Save {
         line("kills", self.kills.to_string());
         line("next_item_id", self.next_item_id.to_string());
         line("name", one_line(&ch.name));
-        line("class", word(ch.class.name()));
+        line("class", ch.class.def().key.to_string());
         if let Some(t) = ch.run_trait {
             line("trait", t.def().key.to_string());
             // What it has counted up. Rage that is burning and the wait
@@ -656,12 +656,7 @@ fn parse_bits(key: &str, digits: &str, count: usize) -> Result<Vec<bool>, String
 /// Pinned here, not read from the list, so a list that grows or is put in
 /// another order still reads those files as they were written.
 fn perk_by_old_index(class: Class, index: usize) -> Option<&'static str> {
-    let old: &[&str] = match class {
-        Class::Barbarian => &["thick-hide", "heavy-hands", "second-wind", "bulwark"],
-        Class::Ranger => &["steady-aim", "fleet-foot", "quick-draw", "long-wind"],
-        Class::Mage => &["deep-well", "quick-tongue", "wellspring", "arcane-mastery"],
-    };
-    old.get(index).copied()
+    class.def().old_perks.get(index).copied()
 }
 
 /// The lines of a file, by key.
@@ -728,9 +723,7 @@ impl Save {
             ));
         }
         let class_name = lines.one("class")?;
-        let class = Class::ALL
-            .into_iter()
-            .find(|c| word(c.name()) == class_name)
+        let class = Class::from_key(class_name)
             .ok_or_else(|| format!("class: no such class as {class_name:?}"))?;
         let mut ch = Character::new(lines.one("name")?, class);
         if let Some(name) = lines.opt("trait") {

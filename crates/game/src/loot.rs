@@ -463,7 +463,7 @@ impl Odds {
             Source::Breakable => (44.0, 4.0, 0.0, 12.0, 4.0),
             Source::Trove(_) => unreachable!("a trove's odds are its row's"),
         };
-        let mana = if class == Class::Mage {
+        let mana = if class.def().spends_mana {
             mage_mana
         } else {
             other_mana
@@ -614,20 +614,13 @@ fn potion_size(depth: u32) -> &'static str {
 /// The off-hand piece that goes with `class`'s weapons. The Ranger has
 /// none: a bow takes both hands.
 pub(crate) fn class_off_hand(class: Class) -> Option<OffHandKind> {
-    match class {
-        Class::Barbarian => Some(OffHandKind::Shield),
-        Class::Ranger => None,
-        Class::Mage => Some(OffHandKind::Focus),
-    }
+    class.def().off_hand
 }
 
 /// What `class` wears on its back. Anyone may wear a cloak; the quiver is
 /// the Ranger's.
 pub(crate) fn class_backs(class: Class) -> &'static [BackKind] {
-    match class {
-        Class::Ranger => &[BackKind::Quiver, BackKind::Cloak],
-        Class::Barbarian | Class::Mage => &[BackKind::Cloak],
-    }
+    class.def().backs
 }
 
 /// The off-hand pieces gear is rolled from. A torch is not among them: it
@@ -870,10 +863,8 @@ impl<'a> Smith<'a> {
     /// otherwise as a base that suits it. It carries what its base does:
     /// a robe turns less than a hauberk from the first.
     fn starter_armour(&mut self, slot: Slot) -> Item {
-        let base = match (slot, self.class) {
-            (Slot::Chest, Class::Barbarian) => Base::Hauberk,
-            (Slot::Chest, Class::Ranger) => Base::Jerkin,
-            (Slot::Chest, Class::Mage) => Base::Robe,
+        let base = match slot {
+            Slot::Chest => self.class.def().chest,
             _ => self.base(Piece::Armour(slot)),
         };
         let armour = (base_armour(slot) * base.armour() * armour_scale(self.depth))
@@ -1265,10 +1256,9 @@ pub fn starting_character(class: Class, seed: u64, ids: &mut ItemIds) -> Charact
         let slot = *smith.rng.pick(&[Slot::Feet, Slot::Hands, Slot::Head]);
         gear.push(smith.starter_armour(slot));
     }
-    let mut belt = vec![smith.health_potion(), smith.health_potion()];
-    if class == Class::Mage {
-        belt.push(smith.mana_potion());
-    }
+    let (health, mana) = class.def().potions;
+    let mut belt: Vec<Item> = (0..health).map(|_| smith.health_potion()).collect();
+    belt.extend((0..mana).map(|_| smith.mana_potion()));
     // Made last and from no roll, so the rest of the kit is what it was.
     let torch = smith.torch();
 
