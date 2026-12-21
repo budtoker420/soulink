@@ -1654,7 +1654,7 @@ pub fn read_intent(input: &InputState) -> MoveIntent {
 /// The faint olive-brown light everything gets, lit or not: just enough
 /// that an unlit wall is a dim shape rather than a hole, and never blue.
 /// A test keeps it (and the fog) under a ceiling, so the dark stays dark.
-pub const AMBIENT: Vec3 = Vec3::new(0.030, 0.027, 0.022);
+pub const AMBIENT: Vec3 = Vec3::new(0.0120, 0.0108, 0.0088);
 /// The ambient in [Town]: night under an open sky. About twice the
 /// dungeon's and cool where the dungeon's is warm, so the fires and the lit
 /// windows are the warm things in it; the moon adds the rest
@@ -1690,8 +1690,8 @@ pub const TOWN_CLOUD_DRIFT: f32 = 0.003;
 pub const TOWN_FOG_START: f32 = 8.0;
 pub const TOWN_FOG_END: f32 = 48.0;
 /// What distance fades into, and the colour behind everything: ART.md's
-/// "Deep murk", #15130f, a brown-black, in linear RGB.
-pub const FOG_COLOR: Vec3 = Vec3::new(0.0075, 0.00651, 0.00478);
+/// "Deep murk", #0e0d0b, a brown-black, in linear RGB.
+pub const FOG_COLOR: Vec3 = Vec3::new(0.00439, 0.00402, 0.00335);
 /// Distance at which the murk begins, and where it has swallowed everything.
 /// Still a ramp, so the far end of a room fades rather than cuts off.
 pub const FOG_START: f32 = 1.0;
@@ -1717,8 +1717,8 @@ pub struct CarriedLight {
 /// to the left: it wavers.
 pub const HAND_TORCH: CarriedLight = CarriedLight {
     color: Vec3::new(1.0, 0.6, 0.3),
-    intensity: 0.75,
-    radius: 5.0,
+    intensity: 0.8,
+    radius: 4.6,
     flicker: 1.0,
     hold: Vec3::new(-0.22, 0.14, 0.10),
 };
@@ -1727,8 +1727,8 @@ pub const HAND_TORCH: CarriedLight = CarriedLight {
 /// than a torch on a wall.
 pub const LANTERN: CarriedLight = CarriedLight {
     color: Vec3::new(1.0, 0.66, 0.36),
-    intensity: 0.95,
-    radius: 6.0,
+    intensity: 1.0,
+    radius: 5.8,
     flicker: 0.3,
     hold: Vec3::new(0.18, 0.12, 0.30),
 };
@@ -3639,7 +3639,7 @@ mod tests {
     #[test]
     fn the_dark_is_a_warm_neutral_murk_and_never_black() {
         // The fog is ART.md's "Deep murk".
-        assert!((FOG_COLOR - linear(0x15130f)).length() < 1e-4);
+        assert!((FOG_COLOR - linear(0x0e0d0b)).length() < 1e-4);
         let player = Player::new(Vec2::new(3.5, 4.5), 0.0);
         let l = frame_params(&player, 1.0, 0.0, 1.0, Some(items::LightSource::Torch)).lighting;
         // Warm-neutral: a little more red than blue, in the ambient and the
@@ -3659,6 +3659,7 @@ mod tests {
             assert!(HAND_TORCH.radius < crate::torches::TORCH_RADIUS);
             assert!(HAND_TORCH.intensity < crate::torches::TORCH_INTENSITY);
             assert!(LANTERN.radius > HAND_TORCH.radius);
+            assert!(LANTERN.radius < 1.5 * HAND_TORCH.radius);
             assert!(LANTERN.intensity > HAND_TORCH.intensity);
             assert!(LANTERN.intensity < 1.5 * HAND_TORCH.intensity);
             assert!(LANTERN.intensity < crate::torches::TORCH_INTENSITY);
@@ -3667,8 +3668,8 @@ mod tests {
 
     /// The most the ambient and the fog may give, as linear luminance: the
     /// ceiling that keeps the unlit dungeon from drifting bright again.
-    const MAX_AMBIENT_LUMINANCE: f32 = 0.04;
-    const MAX_FOG_LUMINANCE: f32 = 0.01;
+    const MAX_AMBIENT_LUMINANCE: f32 = 0.015;
+    const MAX_FOG_LUMINANCE: f32 = 0.005;
 
     /// Linear luminance (Rec. 709) of a linear RGB colour.
     fn luminance(c: Vec3) -> f32 {

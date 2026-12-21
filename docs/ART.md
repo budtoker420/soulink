@@ -92,7 +92,7 @@ Base palette (sRGB). Variation around these is expected; they are anchors.
 | Ember | `#e8862a` | Fire, torchlight, glowing metal |
 | Flame core | `#ffd98a` | The centre of a flame only |
 | Murk | `#2a2722` | Stone in shadow; the faint ambient light is this hue |
-| Deep murk | `#15130f` | Fog and the far dark: what distance fades into |
+| Deep murk | `#0e0d0b` | Fog and the far dark: what distance fades into |
 | Night | `#232b3a` | Magic in shadow, moonlit accents |
 | Frost | `#6f9fd0` | Magic, mana, moonlight accents |
 | Portal | `#5fd8c0` | A portal's light only: cold, pale sea-green |
@@ -137,13 +137,24 @@ off):
   Everything outside it falls to a faint olive-brown ambient, never blue
   (the Town's moonlight is the one exception, section 2.8) and never pure
   black: an unlit wall is a dim shape, not a hole, and the whole
-  frame reads warm. The far field and the unlit stretches are near black.
+  frame reads warm. The ambient is very faint: without a fire near, a wall
+  across a room is only just told from the dark, and the far field and the
+  unlit stretches are near black.
 - Fixed torches on the walls make pools of light with real dark between
-  them: by four tiles from a torch its light is down to a few times the
-  ambient. The player carries no light of their own by default: between
-  the torches there is only the ambient, and a torch seen down a corridor
-  is somewhere to make for. (A carried light, when the player is given
-  one, is weaker and shorter than a wall torch.)
+  them: by four tiles from a torch its light is down to about the
+  ambient. Not every room has one. About two rooms in five hang no torch
+  at all (never the room the player arrives in, nor a boss's or a
+  sub-boss's), and no corridor does, so whole stretches of a floor are
+  dark, and a torch seen down a corridor or across a dark room is
+  somewhere to make for.
+- The player has no light of their own unless they carry one. A **torch**
+  held in the off hand throws a warm, wavering pool about three tiles
+  across, weaker and shorter than a wall torch's; a **lantern** at the
+  belt gives a bit more and a bit further (about a tile), a shade paler
+  behind its panes and steady where the torch's flame wavers, and still
+  weaker than a torch on a wall. With both, only the lantern's light
+  counts. Neither turns the dungeon bright: past its pool the dark is as
+  deep as ever.
 - Figures stay readable in the dark: creatures and loot get two and a half
   times the ambient of the walls, so away from the torches a figure is a
   dim shape against a darker wall, and in a torch's pool it is plainly

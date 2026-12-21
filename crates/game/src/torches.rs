@@ -3,9 +3,11 @@
 //!
 //! Placement is worked out from a floor as generated and the run's seed, so
 //! the same floor always has the same torches, and it leaves the floor
-//! itself untouched. Each room gets a few torches, spread around its walls so
+//! itself untouched. A room gets a few torches, spread around its walls so
 //! it has pools of light with darker stretches between them; corridors get
-//! none. A torch never hangs on a door, beside one, or on a secret door, and
+//! none, and some rooms are left dark altogether (never the one the player
+//! arrives in, nor a boss's or a sub-boss's), so that whole stretches of a
+//! floor are only seen by a light the player brings. A torch never hangs on a door, beside one, or on a secret door, and
 //! never in a secret room (its light would show through the walls and give
 //! the room away). Secret doors count as plain wall when torches are spread
 //! out, so where the torches hang says nothing about where one is.
@@ -27,10 +29,10 @@ use crate::{
 
 /// A torch's light: warm amber firelight, linear RGB, and how strong it is.
 pub const TORCH_LIGHT: Vec3 = Vec3::new(1.0, 0.64, 0.34);
-pub const TORCH_INTENSITY: f32 = 2.4;
+pub const TORCH_INTENSITY: f32 = 2.1;
 /// Where a torch's light fades to nothing: a pool a few tiles across, with
 /// real dark between torches.
-pub const TORCH_RADIUS: f32 = 5.5;
+pub const TORCH_RADIUS: f32 = 5.2;
 /// The flame's own colour, drawn glowing: brighter than anything it lights.
 const FLAME_GLOW: Vec3 = Vec3::new(1.5, 1.2, 1.0);
 /// Most torches lit in one frame, the ones nearest the camera. The engine
@@ -48,6 +50,8 @@ const LIGHT_HEIGHT: f32 = 1.18;
 /// at most [`MAX_PER_ROOM`].
 const WALL_PER_TORCH: f32 = 14.0;
 const MAX_PER_ROOM: usize = 4;
+/// The share of rooms that hang no torch at all: about two in five.
+pub const DARK_ROOMS: f32 = 0.4;
 /// Torches in the same room hang at least this far apart.
 pub const MIN_SPACING: f32 = 4.0;
 /// Names this purpose's random stream.
@@ -115,7 +119,12 @@ impl Torch {
 pub fn place(floor: &Floor, seed: u64) -> Vec<Torch> {
     let mut rng = Rng::for_floor(seed, floor.depth, SALT);
     let mut torches = Vec::new();
-    for room in floor.rooms.iter().filter(|r| !r.secret) {
+    let always_lit = [
+        floor.room_index_at(floor.entrance.0, floor.entrance.1),
+        floor.boss_room,
+        floor.sub_boss_room,
+    ];
+    for (index, room) in floor.rooms.iter().enumerate().filter(|(_, r)| !r.secret) {
         let mut spots = Vec::new();
         for y in room.y..room.y + room.h {
             for x in room.x..room.x + room.w {
@@ -131,6 +140,12 @@ pub fn place(floor: &Floor, seed: u64) -> Vec<Torch> {
             }
         }
         if spots.is_empty() {
+            continue;
+        }
+        // Left dark: rolled for every room, so the ones that must be lit
+        // take the same from the stream as the rest.
+        let dark = rng.chance(DARK_ROOMS);
+        if dark && !always_lit.contains(&Some(index)) {
             continue;
         }
         let wall_len = 2.0 * (room.w + room.h) as f32;
@@ -341,9 +356,35 @@ mod tests {
                 }
             }
         }
-        // Nearly every room is lit (one that is all doors and corners may not be).
-        assert!(lit * 10 >= rooms * 9, "only {lit} of {rooms} rooms lit");
-        assert!(total >= rooms && total <= rooms * MAX_PER_ROOM);
+        // Most rooms are lit and a good share are left dark: about two in
+        // five, less the ones that are always lit.
+        let share = lit as f32 / rooms as f32;
+        assert!((0.55..0.72).contains(&share), "{lit} of {rooms} rooms lit");
+        assert!(total >= lit && total <= lit * MAX_PER_ROOM);
+    }
+
+    #[test]
+    fn the_way_in_and_a_boss_are_never_left_dark() {
+        let (mut bosses, mut sub_bosses) = (0, 0);
+        for (floor, seed) in floors() {
+            let torches = place(&floor, seed);
+            let lit = |room: Option<usize>| {
+                torches
+                    .iter()
+                    .any(|t| floor.room_index_at(t.tile.0, t.tile.1) == room)
+            };
+            let entrance = floor.room_index_at(floor.entrance.0, floor.entrance.1);
+            assert!(
+                entrance.is_some() && lit(entrance),
+                "seed {seed}: {floor:?}"
+            );
+            for room in [floor.boss_room, floor.sub_boss_room].into_iter().flatten() {
+                assert!(lit(Some(room)), "seed {seed} depth {}", floor.depth);
+            }
+            bosses += usize::from(floor.boss_room.is_some());
+            sub_bosses += usize::from(floor.sub_boss_room.is_some());
+        }
+        assert!(bosses > 0 && sub_bosses > 0);
     }
 
     #[test]
