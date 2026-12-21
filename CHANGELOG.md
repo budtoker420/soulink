@@ -11,6 +11,52 @@ spec (`docs/SPEC.md`) holds the current ones.
 
 ### 21 December 2026
 
+#### Two skills for every class
+
+- **Six active skills**, two to a class. The Barbarian has Whirl, a swing
+  all the way round at 1.4 times the weapon's damage, and War Cry, which
+  throws every enemy within 4 tiles off its footing for a second and a
+  half (a sub-boss or a boss loses 60 poise instead) and hurts no one.
+  The Ranger has Volley, three whole arrows 9 degrees apart, and Piercing
+  Shot, one arrow at twice the damage that flies on through every enemy
+  in its line. The Mage has Nova, a blast all round that deals what two
+  seconds of casting would and hurls back what is within 2.5 tiles, and
+  Blink, a step of up to 4 tiles the way the player is moving, past
+  enemies and props but never through a wall.
+- **Z and X.** The first skill goes on Z and the second on X. A key with
+  nothing trained on it does nothing.
+- **Learned from the trainer**, like the perks and between them in the
+  list: the first at level 3 for 300 coin, the second at level 7 for
+  1,700.
+- **Each costs stamina or mana and then has to be waited for**: 8 to 20
+  seconds by the skill. Wisdom shortens the wait by 1% a point over 10
+  and lengthens it by 1% a point under, between 0.6 and 1.25 times its
+  length, so cooldown reduction, which Wisdom always said it governed,
+  now has a system. A wait already running is not changed.
+- **A skill takes the weapon as a swing does**: a windup, the moment it
+  lands, a recovery. It drops the guard and lets go of a charge and the
+  chain; a press while the weapon is busy is kept for 0.3 s; a dodge can
+  cut its recovery short, but the cooldown is not given back.
+- **A skill that cannot start says why** and costs nothing: "Whirl is not
+  ready", "Volley needs a bow", "Too winded for Whirl", "Not enough mana
+  for Nova".
+- **The enchants count them as the blows they are made of.** A Whirl is a
+  heavy swing (Plunder pays on its kill, Riposte answers through it), the
+  arrows of a Volley and a Piercing Shot are arrows, and a Nova is a
+  blast.
+  Flurry counts a Whirl or a Nova as one hit however many it reaches,
+  and a Piercing Shot once for each enemy it goes through.
+- **Saves** write a trained skill by its key with the perks (`whirl`,
+  `war-cry`, `volley`, `piercing-shot`, `nova`, `blink`), and it comes
+  back on its key. Cooldowns are not kept.
+- **The purse.** A skill is a choice against the merchant's stall, not
+  part of what a layer must pay for. Over the same simulated runs as the
+  economy's other figures, the first is in reach after a cleared first
+  layer, with the perks and potions, in 35 runs of 36, at the cost of a
+  piece of gear; the second after a cleared second layer in every run,
+  with the last perk.
+- About thirty more tests.
+
 #### Discord can say where you are
 
 - **Rich Presence.** The game can tell the Discord running on the same

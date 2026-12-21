@@ -268,9 +268,10 @@ keeps.
   shot and for the dodge or the sprint away, and sets how many arrows can
   be loosed in a rush before the archer has to stop and breathe.
 - Controls: attack on the left mouse button or F, guard on the right mouse
-  button or Q, dodge on Space, sprint on Shift, and R to loose a trait that
-  is loosed (section 4.6). Escape pauses (section 4.9); when the inventory
-  or the full map is open it closes that first.
+  button or Q, dodge on Space, sprint on Shift, R to loose a trait that
+  is loosed, and Z and X for the class's two skills once they are trained
+  (section 4.6). Escape pauses (section 4.9); when the inventory or the
+  full map is open it closes that first.
 
 ### 4.3 Combat
 - Real-time. The player attacks with their equipped weapon; enemies attack back.
@@ -373,6 +374,17 @@ keeps.
   hands hit harder and a bare-handed guard lets 30% of a blocked blow
   through, not 60%. A kill by the chain's finisher or a heavy with Plunder
   worn pays more coin.
+  **(proposed)** The skills (section 4.6) count as the blows they are
+  made of. A Whirl is a heavy swing: Plunder pays on its kill, Riposte
+  answers through it and is spent, and Steady and Leeching count it as a
+  swing; it is one hit to Flurry however many it reaches, and a miss if it
+  reaches nothing. A Volley's arrows are arrows like any other. A Piercing
+  Shot is a shot each time it strikes, so Flurry counts each enemy it goes
+  through, and spent on a wall after striking someone it is no miss. A
+  Nova is a blast, as the edge of a bolt's is: Runed's points are not
+  added, Leeching gives its smaller share, and it is one hit to Flurry if
+  it catches anyone and no miss if it catches no one. Big Game Hunter's
+  25% multiplies all of them as it does any blow.
 
 ### 4.4 Enemies
 - Placed by the generator according to depth.
@@ -668,6 +680,10 @@ keeps.
     multiplies the shot's damage, its blast's included; the other shares
     are added at the hit as for any blow. Runed's points are added to the
     hit apart from all of these.
+  - **Skills** (section 4.6) count as the blows they are made of: a
+    Whirl as a heavy swing, the arrows of a Volley and a Piercing Shot as
+    arrows, and a Nova as a blast. Section 4.3 says what that makes of
+    each enchant.
   - **A kill.** What a kill gives back comes in a fixed order: Plunder's
     coin if a finisher or a heavy made it, then Reaver's stamina, then
     Siphoning's mana. A kill by Thorns gives Reaver's and Siphoning's but
@@ -771,13 +787,14 @@ keeps.
   a stopgap and a place to spend coin; loot is the main source of gear.
 - **(proposed)** **What a layer buys.** Clearing the first layer, then
   selling the thirty best pieces the player is not wearing (about as much
-  again as the coin found), pays for the training the level allows, a few
+  again as the coin found), pays for the perks the level allows, a few
   potions and a piece or two of the merchant's gear, never the whole stall.
   The second layer pays about twice as much, with less left to train. A
   lantern is a choice on the first visit back: it costs a little less than
   the cheapest piece of gear on the stall, about a quarter of what the
-  first layer leaves once the training and potions are bought, while the
-  first floor's coin alone seldom covers it.
+  first layer leaves once the perks and potions are bought, while the
+  first floor's coin alone seldom covers it. A skill is a choice of the
+  same kind, and a dearer one (section 4.6).
 
 ### 4.6 Character growth
 - Experience from kills and finds, levels from experience, attribute points
@@ -819,14 +836,18 @@ keeps.
   | Agility | Movement speed, maximum stamina and stamina regeneration | 1% walking and running speed, 1 maximum stamina (1.25% of 80) and 1% faster stamina regeneration (19 a second at 10) |
   | Dexterity | Attack speed and stealth | 1% faster windup and recovery with melee and ranged weapons |
   | Intelligence | Spell memory and spell casting speed | 5 mana, on top of 10, and 1% faster casting with a staff or wand |
-  | Wisdom | Spell power and cooldown reduction | 2% damage with a staff or wand |
+  | Wisdom | Spell power and cooldown reduction | 2% damage with a staff or wand, and **(proposed)** 1% shorter skill cooldowns |
 
   Damage and spell power stay between 0.5 x and 4 x, attack and casting
   speed between 0.7 x and 1.6 x, movement and stamina regeneration between
   0.8 x and 1.4 x, maximum stamina between 0.75 x and 1.5 x (60 to 120,
   before perks), and health regeneration between 0.4 x and 3 x, whatever
-  the total.
-  Stealth and cooldowns have no system yet. On the character sheet an
+  the total. **(proposed)** A skill's cooldown stays between 0.6 x and
+  1.25 x its length: Wisdom under 10 lengthens it by 1% a point, as Wisdom
+  over 10 shortens it, so a Mage (Wisdom 14) sets out waiting 4% less
+  than a skill's row says, a Ranger (8) 2% more and a Barbarian (6) 4%
+  more.
+  Stealth has no system yet. On the character sheet an
   attribute says in a few words what it governs ("Governs health and
   regeneration", "Governs pace and stamina").
 - **Classes**: the player picks a class at the start of a run. A class sets
@@ -859,8 +880,8 @@ keeps.
   rises with the level a perk needs: 150 coin at level 2, 550 at 4, 1,100
   at 6 and 2,800 at 9. A
   cleared first layer reaches about level 6 and pays for the first three; a
-  cleared second about level 10 and the fourth. Active skills remain open
-  (section 9).
+  cleared second about level 10 and the fourth. The class's two skills
+  (below) are learned from the same list, between the perks.
 
   | Class | Perk | Level | Price | Effect |
   |---|---|---|---|---|
@@ -879,6 +900,61 @@ keeps.
 
   The Barbarian's make a heavy hitter harder to bring down, the Ranger's
   are for the bow and the legs, and the Mage's are all magic.
+- **(proposed)** **Skills at 1.0**: two for each class, each done on a key
+  and then waited for. They are this project's own: the class ideas
+  document has none. A skill is learned from the trainer exactly as a perk
+  is, by reaching the level and then paying: the first at level 3 for 300
+  coin, the second at level 7 for 1,700, so each sits between two perks in
+  the trainer's list. The first goes on Z and the second on X; a key with
+  no skill trained on it does nothing at all.
+
+  | Class | Skill | Key | Level | Price | Costs | Cooldown | In hand | What it does |
+  |---|---|---|---|---|---|---|---|---|
+  | Barbarian | Whirl | Z | 3 | 300 | 30 stamina | 8 s | A melee weapon or bare hands | A swing all the way round: everything within the weapon's reach on any side, in plain sight, takes 1.4 x the weapon's damage, 2 x its knockback and 2.5 x its impact, and a prop there is struck as by a heavy. Windup 1.25 x the weapon's, recovery 1.35 x. |
+  | Barbarian | War Cry | X | 7 | 1,700 | 20 stamina | 20 s | Anything | A bellow: every enemy within 4 tiles and in plain sight is thrown off its footing. An ordinary enemy or an elite reels for 1.5 s whatever it was doing; a sub-boss or a boss loses 60 poise and staggers only if that breaks it. One already reeling is left as it is. It deals no damage. One that had not noticed the player has now, and rouses those near it as if struck unawares. Windup 0.25 s, recovery 0.4 s. |
+  | Ranger | Volley | Z | 3 | 300 | 20 stamina | 8 s | A bow | Three arrows at once, each a whole arrow, 9 degrees apart, the middle one straight ahead. Drawn and recovered from as an arrow is. |
+  | Ranger | Piercing Shot | X | 7 | 1,700 | 25 stamina | 12 s | A bow | One arrow at 2 x damage, 3 x impact and 1.5 x knockback that flies on through every enemy in its line, striking each once. Walls, chests and props stop it as they stop any arrow. Drawn 1.5 x as long as an arrow, recovered from as one. |
+  | Mage | Nova | Z | 3 | 300 | 20 mana | 10 s | A staff or a wand | A blast all round: every enemy within 2.5 tiles and in plain sight takes what 2 seconds of casting with the staff or wand in hand would deal (its damage a cast, divided by its windup and recovery together, times 2), and is driven straight back from the player: 1.2 tiles for an ordinary enemy whose footing it breaks, with an impact of 45 against that footing. Every prop in it is struck, as a bolt's blast strikes them. Windup 0.35 s, recovery 0.45 s. |
+  | Mage | Blink | X | 7 | 1,700 | 14 mana | 10 s | Anything | A step through the air: the player is put down up to 4 tiles away, the way the movement keys point, or the way they look if none is held. It passes enemies, chests and props, but never a wall however thin, and never ends inside anything solid: it ends at the last place on the way with room to stand. It is instant (no windup, a recovery of 0.2 s), and the view goes with it at once. |
+
+  The Barbarian's are for the press of bodies round a heavy hitter, the
+  Ranger's are more arrows and a harder one, and the Mage's are room to
+  breathe: a blast to clear it and a step to leave it.
+  - **Using one.** A press starts the skill if it is ready (not cooling
+    down), the right thing is in hand and there is the stamina or mana.
+    Its cost is taken and its cooldown begins at once, and it takes the
+    weapon as a swing does: a windup, the moment it takes effect, then a
+    recovery, with the player slowed through them as the weapon in hand
+    slows them (section 4.3). It drops a raised guard and lets go of a
+    heavy being charged and of the chain, which starts again after it. If
+    what it needs has left the hand by the time it would take effect, it
+    comes to nothing. A time measured against the weapon's is quickened
+    by whatever quickens the weapon. Skills work in [Town] as in the
+    dungeon.
+  - **Refused.** Otherwise it does not start, nothing is spent, and a line
+    on the screen says why: "Whirl is not ready", "Volley needs a bow",
+    "Too winded for Whirl" (and the stamina bar flashes) or "Not enough
+    mana for Nova" (and the cast fizzles as an empty cast does). The
+    cooldown is asked about first, then what is in hand, then the cost.
+  - **When.** A skill cannot start during a swing's windup or recovery,
+    during a dodge, or with the guard broken. A press made while the
+    weapon is busy or a dodge carries the player is kept for 0.3 s and
+    goes as the weapon comes free, like a click of attack; the guard
+    breaking forgets it. A dodge can cut a skill's recovery short as it
+    can a swing's, never its windup, and the cooldown is not given back.
+  - **Cooldowns.** Each key has its own, and it runs down whatever else
+    is going on. Its length is set as it begins, by the skill's row and
+    the character's Wisdom (above). A cooldown already running is not
+    changed by Wisdom gained while it runs. Cooldowns are not saved
+    (section 4.7).
+  - **What the purse allows.** A skill is not part of what a layer must
+    pay for (section 4.5): it is a choice against the merchant's stall.
+    Over the same simulated runs the other figures come from, a cleared
+    first layer always brings the level for the first skill, and it is in
+    reach with the perks the level allows and the potions in nearly every
+    run (35 of 36), at the cost of a piece of the merchant's gear. A
+    cleared second layer always brings the level for the second, and it
+    is in reach then in every run (36 of 36), with the last perk.
 - Three classes at 1.0: **Barbarian, Ranger, Mage**. **(proposed)** One per
   attack kind: Barbarian for melee, Ranger for ranged, Mage for magic.
 
@@ -940,7 +1016,9 @@ keeps.
   secret doors are found, and an open portal, a fallen boss's or one a
   waystone called up. In [Town], the merchant's goods as they stand, and on
   a visit by waystone the floor it goes back to (section 4.1c). What is over in a moment is not kept: a
-  swing half made, an arrow in the air, an enemy's raised arm.
+  swing half made, an arrow in the air, an enemy's raised arm, and
+  **(proposed)** a skill's cooldown, so a character carried on finds
+  their skills ready.
 - **When it is written**: on arriving on a floor or in [Town], every minute
   of play, on leaving for the characters screen, and when the game closes,
   however it closes.
@@ -973,9 +1051,12 @@ keeps.
   and a lantern as a kind of its own, in the lantern's slot, the last of
   the fifteen, so every other slot keeps the number it always had; a save
   from before lanterns, with fourteen, reads as it always did, and the
-  version is unchanged. What is trained is written by each perk's key
-  (`trained = thick-hide heavy-hands`), so the trainer's lists can grow or
-  change their order; a save from before, which wrote each perk's place in
+  version is unchanged. What is trained is written by each perk's or
+  skill's key (`trained = thick-hide whirl heavy-hands`), so the trainer's
+  lists can grow or change their order. **(proposed)** The skills' keys
+  are `whirl`, `war-cry`, `volley`, `piercing-shot`, `nova` and `blink`,
+  and a skill read back goes on its own key, Z or X, as it was. A save
+  from before, which wrote each perk's place in
   its list, reads as it always did, though a build of the game from before
   cannot read a newer save with anything trained, and leaves it alone. A
   weapon, a rarity, a potion, an enchant and a trait are each written by a
@@ -1289,6 +1370,7 @@ to hold every one, in the order they are declared. All of it is in
 | Rarity | `items.rs`, `Rarity::def` | A kind and its row: name, save number, colour, shine, damage and armour, bonuses, enchants, name words, drop and stock weights, worth. |
 | Potion or other consumable | `items.rs`, `Consumable::def` | A kind and its row: name, key, worth, what it says it does. Then what using it does (`potions.rs`), a model, an icon, and where it is found and sold. |
 | Trained perk | `training.rs`, a `PerkDef` in its class's list | One row: key, name, what it says, sigil, level, price, effects. And the sigil's picture. The class screen has room for four to a class. |
+| Skill | `skills.rs`, `Skill::def` | A kind and its row: name, what it says, key, cost in stamina or mana, cooldown, what it needs in hand, windup and recovery, sigil. Then what it does as it lands, its arm in `Combat::land_skill`, which the compiler lists; a row in its class's training list (`training.rs`) with its save key, level and price; the sigil's picture; and its sounds and motion. Each class has one skill to a key. |
 | Trait | `traits.rs`, `Trait::def` | A kind and its row: name, key, class, what it gives and costs, sigil, effects. Then its arm in what a kill, a tick and the gauge do, which the compiler lists. The class screen has room for two to a class. |
 | Texture layer | `textures/mod.rs`, `LAYERS` | A number and a row: name, what paints it, whether it is a patched picture or a finish that must tile. |
 
@@ -1324,9 +1406,11 @@ currency to the next one.
   Ranger is settled: bows only.)
 - What do "stealth" (Dexterity) and "spell memory" (Intelligence) mean in
   play? Neither has a system yet.
-- The active skills for all three classes, and the level at which each
-  becomes trainable. The class ideas document has none; the nearest thing
-  to one is Bloodinfused's rage, loosed on a key.
+- Whether the six skills proposed in section 4.6, two for each class at
+  levels 3 and 7, are the ones, and their numbers: what each costs, how
+  long each waits and how hard each hits. The class ideas document has
+  none to take them from; the nearest thing to one there is
+  Bloodinfused's rage, loosed on a key.
 - Starting passives for the Barbarian and the Ranger. Only the Mage has one.
 - Whether the Mage's Vitality should be raised and Cracked the Books made
   to take its 7 points openly, so the sheet shows the price.

@@ -45,7 +45,7 @@ layer, and save and resume at any point, with no known crashes.
 | M1 Dungeon | Done |
 | M2 Combat | Done |
 | M3 Loot | Done |
-| M4 Growth | Partly: experience, levels, attributes, a first set of passive perks and the classes' traits are in; active skills are not |
+| M4 Growth | Done: experience, levels, attributes, passive perks, active skills and the classes' traits |
 | M5 Run structure and saves | Done |
 | M5b Town | Done |
 | M6 Look and sound | Mostly in |
@@ -83,13 +83,20 @@ Working today:
 - **Growth**: experience for kills, chests and secret rooms, levels, and
   attribute points that count in a fight. Four passive perks for each
   class, trained in town once the level allows.
+- **Skills**: two active skills for each class, trained like the perks
+  (at levels 3 and 7) and used on Z and X for stamina or mana, then
+  waited for; Wisdom shortens the wait. The Barbarian has Whirl, a swing
+  all the way round, and War Cry, which throws everything near off its
+  footing; the Ranger Volley, three arrows at once, and Piercing Shot, an
+  arrow that flies on through all it strikes; the Mage Nova, a blast that
+  hurls back what crowds them, and Blink, a step through the air.
 - **Traits**: one may be picked for a run on the class screen, free, to
   reshape how the class plays: Bloodinfused or Alexithymia for the
   Barbarian, Big Game Hunter for the Ranger, Powersurge or Believer for the
   Mage, who also starts with a passive, Cracked the Books.
 - **Town**: a market square under a night sky, safe, between layers,
   reached by the portal a layer's boss leaves behind. A merchant buys and sells potions, weapons,
-  armour and lights, a trainer teaches perks, and its own portal leads down into the
+  armour and lights, a trainer teaches perks and skills, and its own portal leads down into the
   next layer. A run starts there.
 - **Waystones**: a stone found now and then in chests and on the slain.
   Set down, it opens a portal to the town from the middle of a layer, and
@@ -123,7 +130,7 @@ Working today:
 - **Tooling**: around 1,300 unit tests, and command-line flags that render a
   screenshot, a model, the textures or the sounds without anyone at the keyboard.
 
-Not built yet: active skills, and the Ranger's Steampunk trait (after 1.0).
+Not built yet: the Ranger's Steampunk trait (after 1.0).
 
 ## Running it
 
@@ -148,6 +155,7 @@ Run with `--help` for the full list.
 | Right mouse or Q | Guard |
 | Space | Dodge |
 | R | Loose the trait, if it is one that is loosed (Bloodinfused's rage) |
+| Z, X | The class's first and second skill, once trained |
 | E | Use: take, open, search a wall, step through a portal, trade, train |
 | I, M | Inventory, map |
 | 1 to 6 | Use what is on the belt: potions, a waystone |
@@ -164,6 +172,6 @@ the character is, their level and their class.
 
 The code is three crates: `crates/dungeon` generates floors, `crates/engine`
 holds the window, renderer, input, audio and the link to Discord, and
-`crates/game` is the game itself. Enemies, weapons, enchants, rarities, potions, perks and traits are
+`crates/game` is the game itself. Enemies, weapons, enchants, rarities, potions, perks, skills and traits are
 each one row to a kind in a table of their own; section 6 of the spec says
 where each is and what a new one takes.
