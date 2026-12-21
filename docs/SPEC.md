@@ -182,7 +182,10 @@ keeps.
   lasts, and out of the path of a charge.
 - **Stamina**, 80 at full, before Agility. It comes back at 19 a second,
   before Agility, once 0.6 s have passed since it was last spent, at half
-  that rate while guarding. Agility gives one point of stamina and 1% of
+  that rate while guarding, and not at all while a melee swing is under
+  way: the 0.6 s are counted through the swing, but nothing comes back
+  until the weapon is free again, so a slow weapon gets none back in the
+  tail of its own swing. Agility gives one point of stamina and 1% of
   the rate for each point either side of 10 (section 4.6), so a Ranger
   sets out with 84 and a Barbarian or a Mage with 78.
   Sprinting costs 12 a second (it takes 10 to start; once going it runs to

@@ -1013,7 +1013,8 @@ pub struct Shot {
 
 /// The player's stamina when rested.
 pub const MAX_STAMINA: f32 = 80.0;
-/// Stamina regained each second once rested; half that while guarding.
+/// Stamina regained each second once rested; half that while guarding,
+/// none while a melee swing is under way.
 pub const STAMINA_REGEN: f32 = 19.0;
 /// Seconds after the last spend before stamina starts coming back.
 pub const STAMINA_DELAY: f32 = 0.6;
@@ -1654,8 +1655,10 @@ impl Fighter {
 // stamina, then the stance (dodge and guard), then the swing.
 impl Fighter {
     /// Sprinting drains stamina; once rested it comes back, slower while
-    /// guarding. Holding a bow drawn is no rest: the wait starts again as
-    /// the arrow is loosed.
+    /// guarding, and not at all while a melee swing is under way: the rest
+    /// is counted through the swing, but nothing comes back until the
+    /// weapon is free again, however slow the weapon. Holding a bow drawn
+    /// is no rest: the wait starts again as the arrow is loosed.
     fn tick_stamina(&mut self, sprint: bool, dt: f32) {
         self.sprinting = sprint && self.stamina > 0.0;
         if self.sprinting {
@@ -1667,7 +1670,8 @@ impl Fighter {
         } else {
             self.rested += dt;
         }
-        if self.rested >= STAMINA_DELAY {
+        let swinging = self.is_melee() && self.swing != Swing::Ready;
+        if self.rested >= STAMINA_DELAY && !swinging {
             let rate = match self.stance {
                 Stance::Guarding { .. } => STAMINA_REGEN * 0.5,
                 _ => STAMINA_REGEN,
@@ -5417,6 +5421,42 @@ mod tests {
         // It comes back after the usual rest.
         idle(&mut c, &mut player, STAMINA_DELAY + 1.0);
         assert_eq!(c.fighter.stamina, MAX_STAMINA);
+    }
+
+    #[test]
+    fn stamina_does_not_come_back_until_the_weapon_is_free() {
+        // A greataxe's swing outlasts the rest that stamina waits for.
+        let mut c = armed(WeaponKind::Greataxe, 10.0);
+        let (windup, recover) = c.fighter.swing_times();
+        assert!(windup + recover > STAMINA_DELAY + 0.2);
+        let mut player = Vec2::new(5.5, 3.5);
+        click(&mut c, &mut player);
+        let spent = MAX_STAMINA - LIGHT_COST;
+        assert_eq!(c.fighter.stamina, spent);
+        // Rested long enough, but the axe is still coming round: nothing
+        // back yet.
+        idle(&mut c, &mut player, STAMINA_DELAY + 0.1);
+        assert_ne!(c.fighter.swing, Swing::Ready);
+        assert!(c.fighter.rested >= STAMINA_DELAY);
+        assert_eq!(c.fighter.stamina, spent);
+        // The rest was counted through the swing, so it comes back the
+        // moment the weapon is free, with no second wait.
+        while c.fighter.swing != Swing::Ready {
+            idle(&mut c, &mut player, DT);
+            assert_eq!(c.fighter.stamina, spent, "came back mid-swing");
+        }
+        idle(&mut c, &mut player, 3.0 * DT);
+        assert!(c.fighter.stamina > spent);
+
+        // A cast is no swing: what a dodge cost comes back through it.
+        let mut c = armed(WeaponKind::Staff, 10.0);
+        c.fighter.stamina = MAX_STAMINA - DODGE_COST;
+        c.fighter.rested = STAMINA_DELAY;
+        click(&mut c, &mut player);
+        assert_ne!(c.fighter.swing, Swing::Ready);
+        idle(&mut c, &mut player, 3.0 * DT);
+        assert_ne!(c.fighter.swing, Swing::Ready);
+        assert!(c.fighter.stamina > MAX_STAMINA - DODGE_COST);
     }
 
     #[test]

@@ -63,6 +63,12 @@ spec (`docs/SPEC.md`) holds the current ones.
   carried 16, 14 and 12).
 - A bow deals about 72% of a sword's damage a second.
 
+#### Stamina
+
+- Stamina no longer comes back while a melee swing is under way. The rest
+  is counted through the swing, so it returns the moment the weapon is
+  free, but a slow weapon gets none back in the tail of its own swing.
+
 #### Armour
 
 - **Armour counts.** Every blow that lands on the player, or is taken on
