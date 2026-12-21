@@ -1,6 +1,7 @@
 //! The heads-up display: slim health, stamina and mana bars in a dark worked-metal
 //! frame at the bottom left with the held weapon beside them, the belt's
-//! six potion wells at the bottom centre, the floor's depth in the top
+//! six potion wells at the bottom centre and the trained skills' wells
+//! beside them, the floor's depth in the top
 //! right, the arrival banner and prompts, the character's experience and
 //! level, the gauge of a trait that keeps a count over the level and over
 //! that the enchants worn that keep one too, their
@@ -14,7 +15,7 @@
 use engine::{
     Color, Ui,
     glam::Vec2,
-    ui::{GLYPH_HEIGHT, text_size_spaced},
+    ui::{GLYPH_HEIGHT, text_size, text_size_spaced},
 };
 
 use crate::{
@@ -25,7 +26,8 @@ use crate::{
     inventory_icons::{self as icons, Style},
     inventory_ui::{Rect, rarity_color},
     items::{BELT_SIZE, Character, Consumable, Inventory, Item, Place, Slot},
-    potions,
+    potions, sigils,
+    skills::{KEY_NAMES, Refusal, SLOTS, Skill},
 };
 
 // The palette (docs/ART.md 2.3): dark iron, tarnished bronze, bone text,
@@ -1379,6 +1381,232 @@ pub fn draw_belt(ui: &mut Ui, inventory: &Inventory, sight_left: f32) {
     }
 }
 
+/// A skill well's inside, at the design size: a sigil at two pixels to
+/// each of its own, filling it.
+const SKILL_WELL: f32 = sigils::GRID * 2.0;
+/// The iron round a skill well, at the design size: the frame and the
+/// groove inside it.
+const SKILL_RIM: f32 = BORDER + 1.0;
+/// Air between two skill wells' frames, at the design size.
+const SKILL_GAP: f32 = 4.0;
+/// Air between the room the belt keeps for the sight elixir's mark and
+/// the first skill well, at the design size.
+const SKILL_AFTER_BELT: f32 = 10.0;
+/// How many of the font's rows a capital or a figure fills, from the top:
+/// none of them reaches into the rows kept for descenders.
+const CAP_ROWS: f32 = 7.0;
+/// Room round a skill key's letter on its plate, at the design size.
+const SKILL_KEY_PAD: f32 = 1.0;
+/// The size of a cooldown's seconds, in HUD scale units: twice the labels',
+/// to be read at a glance mid-fight.
+const SKILL_SECONDS_SCALE: u32 = 2;
+/// How much of a skill's picture is shaded over while it cannot be used:
+/// all of it, this strongly, while it is refused for want of stamina, mana
+/// or the right thing in hand, or while it cools down...
+const SKILL_DIM: f32 = 0.62;
+/// ...and while it cools down, the part not yet filled back up as well,
+/// this strongly over that.
+const SKILL_DRAIN: f32 = 0.55;
+/// The light round a skill's well while it is under way: brass caught in
+/// the light, as a trait's gauge brightens while it burns.
+const SKILL_LIT: Color = Color::rgb8(222, 178, 98);
+
+/// Where the skill wells go on a `w` x `h` screen with `shown` skills
+/// trained: bottom centre, right of the belt past the room it keeps for the
+/// sight elixir's mark, a small iron-framed well each in slot order, their
+/// bottoms level with the vitals' well and the belt's end caps.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct SkillsLayout {
+    /// Each shown skill's iron frame, the first trained slot's first.
+    pub frames: Vec<Rect>,
+    scale: u32,
+}
+
+impl SkillsLayout {
+    pub(crate) fn new(w: u32, h: u32, shown: usize) -> Self {
+        let scale = scale_for(w, h);
+        let k = scale as f32;
+        let belt = BeltLayout::new(w, h);
+        let side = (SKILL_WELL + 2.0 * SKILL_RIM) * k;
+        let x = belt.mark.right() + SKILL_AFTER_BELT * k;
+        let y = h as f32 - MARGIN * k - side;
+        let frames = (0..shown.min(SLOTS))
+            .map(|i| Rect::new(x + i as f32 * (side + SKILL_GAP * k), y, side, side))
+            .collect();
+        Self { frames, scale }
+    }
+
+    /// The dark inside of the well framed by `frame`, where the sigil goes.
+    pub(crate) fn well(&self, frame: Rect) -> Rect {
+        frame.inset(SKILL_RIM * self.scale as f32)
+    }
+
+    /// The plate in the well's top-left corner that the key's letter is on.
+    pub(crate) fn key_plate(&self, frame: Rect, key: &str) -> Rect {
+        let s = self.scale;
+        let k = s as f32;
+        let well = self.well(frame);
+        let tw = text_size(s, key).0 as f32;
+        let pad = SKILL_KEY_PAD * k;
+        Rect::new(well.x, well.y, tw + 2.0 * pad, CAP_ROWS * k + 2.0 * pad)
+    }
+
+    /// Where a cooldown's seconds, as [`cooldown_text`] gives them, are
+    /// drawn: centred across the well, a little low of its middle so they
+    /// keep clear of the key's plate.
+    pub(crate) fn seconds_rect(&self, frame: Rect, text: &str) -> Rect {
+        let s = self.scale * SKILL_SECONDS_SCALE;
+        let k = self.scale as f32;
+        let well = self.well(frame);
+        let tw = text_size(s, text).0 as f32;
+        let th = CAP_ROWS * s as f32;
+        Rect::new(
+            (well.center().x - tw / 2.0).round(),
+            (well.center().y - th / 2.0 + 2.0 * k).round(),
+            tw,
+            th,
+        )
+    }
+
+    /// Everything the wells may draw on: their frames and the frames' soft
+    /// shadows. Nothing when no skill is shown.
+    #[cfg(test)]
+    pub(crate) fn bounds(&self, k: f32) -> Option<Rect> {
+        self.frames.iter().map(|f| f.inset(-k)).reduce(union)
+    }
+}
+
+/// A cooldown's seconds left as the HUD shows them: whole seconds, rounded
+/// up, so the last sliver is 1, and nothing over 99.
+pub(crate) fn cooldown_text(left: f32) -> String {
+    let left = if left > 0.0 { left.min(99.0) } else { 0.0 };
+    format!("{}", left.ceil() as u32)
+}
+
+/// How a skill's well looks now.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum SkillLook {
+    /// Ready: the key would start it.
+    Ready,
+    /// Under way: lit.
+    Acting,
+    /// Cooling down: dimmed, filling back up from the bottom as `progress`
+    /// goes from 0 to 1, with `left` seconds to go.
+    Cooling { progress: f32, left: f32 },
+    /// Refused for another reason (stamina, mana, the wrong thing in
+    /// hand): dimmed.
+    Unavailable,
+}
+
+/// How `fighter`'s skill in `slot` looks now. A skill under way is lit
+/// even though its cooldown began as it started.
+pub(crate) fn skill_look(fighter: &Fighter, slot: usize) -> SkillLook {
+    let skill = fighter.skills.get(slot).copied().flatten();
+    if skill.is_some() && fighter.acting == skill {
+        return SkillLook::Acting;
+    }
+    match fighter.skill_refusal(slot) {
+        None => SkillLook::Ready,
+        Some(Refusal::Cooldown) => {
+            let progress = fighter.cooldown_progress(slot);
+            SkillLook::Cooling {
+                progress: if progress.is_nan() {
+                    0.0
+                } else {
+                    progress.clamp(0.0, 1.0)
+                },
+                left: fighter.cooldowns.get(slot).copied().unwrap_or(0.0),
+            }
+        }
+        Some(Refusal::Stamina | Refusal::Mana | Refusal::Weapon) => SkillLook::Unavailable,
+    }
+}
+
+/// The trained skills of `fighter`, in slot order: each slot that has one.
+fn shown_skills(fighter: &Fighter) -> Vec<(usize, Skill)> {
+    fighter
+        .skills
+        .iter()
+        .enumerate()
+        .filter_map(|(slot, s)| s.map(|s| (slot, s)))
+        .collect()
+}
+
+/// The skills on their keys, right of the belt: a small iron-framed well
+/// each with the skill's sigil and its key's letter in the corner. Cooling
+/// down, the picture is dimmed and shaded over from the top, the shade
+/// draining away as it comes back, with the seconds left over it; refused
+/// for want of stamina, mana or the right thing in hand, it is dimmed; under
+/// way, its well is lit. A slot with nothing trained is not drawn, so a
+/// character with no skills draws nothing here.
+pub fn draw_skills(ui: &mut Ui, fighter: &Fighter) {
+    let shown = shown_skills(fighter);
+    if shown.is_empty() {
+        return;
+    }
+    let s = scale(ui);
+    let k = s as f32;
+    let l = SkillsLayout::new(ui.width(), ui.height(), shown.len());
+    for (&(slot, skill), &frame) in shown.iter().zip(&l.frames) {
+        let look = skill_look(fighter, slot);
+        metal_frame(ui, frame, k);
+        let well = l.well(frame);
+        let edge = if look == SkillLook::Acting {
+            SKILL_LIT
+        } else {
+            GROOVE
+        };
+        groove(ui, well, k, edge);
+        ui.rect(well.x, well.y, well.w, well.h, WELL);
+        sigils::draw(
+            ui,
+            skill.def().sigil,
+            well.x,
+            well.y,
+            well.w / sigils::GRID,
+            Style::Full,
+        );
+        match look {
+            SkillLook::Ready => {}
+            SkillLook::Acting => {
+                // Lit: a ring of light just inside the groove as well.
+                ui.rect_outline(well.x, well.y, well.w, well.h, k, SKILL_LIT.with_alpha(0.5));
+            }
+            SkillLook::Unavailable => {
+                ui.rect(well.x, well.y, well.w, well.h, WELL.with_alpha(SKILL_DIM));
+            }
+            SkillLook::Cooling { progress, left } => {
+                ui.rect(well.x, well.y, well.w, well.h, WELL.with_alpha(SKILL_DIM));
+                // What is still to come back, shaded from the top down; its
+                // edge a hairline, so the level reads at a glance.
+                let shade = (well.h * (1.0 - progress)).round();
+                if shade > 0.0 {
+                    let dark = WELL.with_alpha(SKILL_DRAIN);
+                    ui.rect(well.x, well.y, well.w, shade, dark);
+                    let edge_y = (well.y + shade - k).max(well.y);
+                    ui.rect(well.x, edge_y, well.w, k, RULE.with_alpha(0.6));
+                }
+                let text = cooldown_text(left);
+                let r = l.seconds_rect(frame, &text);
+                let size = s * SKILL_SECONDS_SCALE;
+                let shadow = Color::rgb8(12, 11, 9).with_alpha(0.8);
+                ui.text(r.x + k, r.y + k, size, shadow, &text);
+                ui.text(r.x, r.y, size, TEXT, &text);
+            }
+        }
+        let key = KEY_NAMES.get(slot).copied().unwrap_or("");
+        let plate = l.key_plate(frame, key);
+        ui.rect(plate.x, plate.y, plate.w, plate.h, WELL.with_alpha(0.75));
+        let key_color = match look {
+            SkillLook::Acting => TEXT,
+            SkillLook::Ready => TEXT_DIM,
+            SkillLook::Cooling { .. } | SkillLook::Unavailable => KEY_EMPTY,
+        };
+        let pad = SKILL_KEY_PAD * k;
+        ui.text(plate.x + pad, plate.y + pad, s, key_color, key);
+    }
+}
+
 /// The floor's depth in the top right corner, small and widely spaced.
 pub fn draw_floor_label(ui: &mut Ui, label: &str) {
     let s = scale(ui);
@@ -2591,6 +2819,238 @@ mod tests {
         // either way, Riposte's and Steady's bars gain a fill.
         let rest = count(&all, &states[0], (1280, 720));
         assert!(count(&all, &states[1], (1280, 720)) > rest);
+    }
+
+    /// A fighter with `skills` on its keys, as if trained, and a sword in
+    /// hand.
+    fn skilled(skills: [Option<Skill>; SLOTS]) -> Fighter {
+        let mut f = Fighter::default();
+        f.learn(skills);
+        f
+    }
+
+    /// Every way of having skills on the keys: none, either one alone, and
+    /// both.
+    fn skill_sets() -> [[Option<Skill>; SLOTS]; 4] {
+        [
+            [None, None],
+            [Some(Skill::Whirl), None],
+            [None, Some(Skill::WarCry)],
+            [Some(Skill::Whirl), Some(Skill::WarCry)],
+        ]
+    }
+
+    #[test]
+    fn the_skill_wells_clear_the_rest_of_the_hud_at_every_size() {
+        let long = "Taken: Greater Health Potion of the Deep Halls, and more";
+        let label = "Layer 12  Floor 5/5";
+        for (w, h) in HUD_SIZES {
+            let k = scale_for(w, h) as f32;
+            let screen = Rect::new(0.0, 0.0, w as f32, h as f32);
+            let vitals = VitalsLayout::new(w, h);
+            let [well, caps, numbers] = vitals.parts(k);
+            let belt = BeltLayout::new(w, h).bounds(k);
+            let mut others = vec![
+                ("weapon well", well),
+                ("vitals' bars", caps),
+                ("vitals' numbers", numbers),
+                ("experience bar", vitals.xp),
+                ("belt", belt),
+                ("floor label", floor_label_rect(w, h, label)),
+                ("minimap", crate::map_ui::MinimapLayout::new(w, h).bounds()),
+                ("enemy bar", enemy_bar_bounds(w, h)),
+                ("banner", banner_bounds(w, h, label)),
+                ("prompt", prompt_rect(w, h, long)),
+                ("notice", notice_rect(w, h, long)),
+            ];
+            // The lines over the level, wherever the gauge and the tallies
+            // under them send them.
+            for over in 0..=1 + Tally::ALL.len() {
+                let l = ExperienceLayout::with_over(w, h, over);
+                others.extend([
+                    ("level", l.level_rect(&level_text(999))),
+                    ("points", l.points_rect(&points_text(99))),
+                    ("gain", l.gain_rect(&gain_text(99_999))),
+                ]);
+            }
+            others.push(("level-up", level_up_bounds(w, h, 999)));
+            others.extend(purse_pieces(w, h));
+            for name in gauge_labels() {
+                others.push(("trait gauge", TraitLayout::new(w, h, name, "150").bounds(k)));
+            }
+            for gauge in [false, true] {
+                for (i, t) in Tally::ALL.into_iter().enumerate() {
+                    others.push(("tally", TallyLayout::new(w, h, gauge, i, t).bounds(k)));
+                }
+            }
+            // An open full map never hides them, as it never hides the
+            // level or the gauge.
+            if w >= 1280 {
+                for floor in [(64, 64), (512, 512), (12, 12)] {
+                    let map = crate::map_ui::FullMapLayout::new(w, h, floor.0, floor.1);
+                    others.push(("full map", map.panel));
+                }
+            }
+            // Nothing new for a character with no skills.
+            let none = SkillsLayout::new(w, h, 0);
+            assert!(none.frames.is_empty() && none.bounds(k).is_none());
+            for shown in 1..=SLOTS {
+                let l = SkillsLayout::new(w, h, shown);
+                let what = format!("{w}x{h} with {shown}");
+                assert_eq!(l.frames.len(), shown);
+                let bounds = l.bounds(k).expect("something shown");
+                assert!(screen.encloses(&bounds), "{what}: off screen {bounds:?}");
+                for (other, o) in &others {
+                    assert!(
+                        !bounds.inset(-2.0 * k).overlaps(o),
+                        "{what}: the skill wells crowd the {other}: {bounds:?} {o:?}"
+                    );
+                }
+                for (i, &frame) in l.frames.iter().enumerate() {
+                    let inside = l.well(frame);
+                    assert!(frame.encloses(&inside), "{what}");
+                    // The sigil fills the well at a whole number of pixels
+                    // to each of its own.
+                    assert_eq!(inside.w, inside.h);
+                    let u = inside.w / sigils::GRID;
+                    assert!(u >= 2.0 && u.fract() == 0.0, "{what}: {u}");
+                    // The key's plate and the widest seconds fit in the
+                    // well, apart.
+                    for key in KEY_NAMES {
+                        let plate = l.key_plate(frame, key);
+                        let seconds = l.seconds_rect(frame, &cooldown_text(99.0));
+                        assert!(inside.encloses(&plate), "{what}: {key}");
+                        assert!(inside.encloses(&seconds), "{what}");
+                        assert!(!plate.overlaps(&seconds), "{what}: {plate:?} {seconds:?}");
+                    }
+                    // A little iron between one well and the next.
+                    if let Some(next) = l.frames.get(i + 1) {
+                        assert!(frame.right() + k < next.x, "{what}");
+                        assert_eq!(frame.y, next.y);
+                    }
+                    // Level at the bottom with the vitals' well, by the belt.
+                    assert_eq!(frame.bottom(), well.bottom(), "{what}");
+                }
+                assert!(bounds.x > belt.right(), "{what}: right of the belt");
+                // Low on the screen, and small: they never hide the fight.
+                assert!(bounds.y > h as f32 * 0.8, "{what}");
+                assert!(bounds.w < w as f32 * 0.15, "{what}");
+                // A second skill adds a well and moves none.
+                assert_eq!(l.frames[0], SkillsLayout::new(w, h, 1).frames[0]);
+            }
+        }
+    }
+
+    #[test]
+    fn a_skill_well_looks_as_the_skill_stands() {
+        // Ready: a sword in hand and the wind for it.
+        let mut f = skilled([Some(Skill::Whirl), Some(Skill::WarCry)]);
+        assert_eq!(skill_look(&f, 0), SkillLook::Ready);
+        assert_eq!(skill_look(&f, 1), SkillLook::Ready);
+        // Cooling down, half way back.
+        (f.cooldowns[0], f.cooldown_lengths[0]) = (4.0, 8.0);
+        assert_eq!(
+            skill_look(&f, 0),
+            SkillLook::Cooling {
+                progress: 0.5,
+                left: 4.0
+            }
+        );
+        assert_eq!(skill_look(&f, 1), SkillLook::Ready, "each key its own");
+        // Under way: lit, though its cooldown began as it started.
+        f.acting = Some(Skill::Whirl);
+        assert_eq!(skill_look(&f, 0), SkillLook::Acting);
+        assert_eq!(skill_look(&f, 1), SkillLook::Ready);
+        // Too winded: dimmed, whichever costs stamina.
+        let mut f = skilled([Some(Skill::Whirl), Some(Skill::WarCry)]);
+        f.stamina = 0.0;
+        assert_eq!(skill_look(&f, 0), SkillLook::Unavailable);
+        assert_eq!(skill_look(&f, 1), SkillLook::Unavailable);
+        // Not the mana, or not the right thing in hand.
+        let mut mage = skilled([Some(Skill::Nova), Some(Skill::Blink)]);
+        assert_eq!(skill_look(&mage, 0), SkillLook::Unavailable, "a sword");
+        mage.weapon = combat::Weapon::of(WeaponKind::Staff, 5.0);
+        mage.mana = 100.0;
+        assert_eq!(skill_look(&mage, 0), SkillLook::Ready);
+        mage.mana = 0.0;
+        assert_eq!(skill_look(&mage, 0), SkillLook::Unavailable);
+        assert_eq!(skill_look(&mage, 1), SkillLook::Unavailable);
+        // A broken clock reads as just used, never as nonsense.
+        let mut f = skilled([Some(Skill::Whirl), None]);
+        (f.cooldowns[0], f.cooldown_lengths[0]) = (5.0, f32::NAN);
+        match skill_look(&f, 0) {
+            SkillLook::Cooling { progress, .. } => assert!((0.0..=1.0).contains(&progress)),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(cooldown_text(4.0), "4");
+        assert_eq!(cooldown_text(3.2), "4");
+        assert_eq!(cooldown_text(0.01), "1");
+        for gone in [0.0, -1.0, f32::NAN, f32::NEG_INFINITY] {
+            assert_eq!(cooldown_text(gone), "0", "{gone}");
+        }
+        assert_eq!(cooldown_text(1e9), "99");
+        assert_eq!(cooldown_text(f32::INFINITY), "99");
+    }
+
+    #[test]
+    fn the_skill_wells_show_only_what_is_trained_and_draw_in_every_state() {
+        // A character with no skills draws nothing new: the HUD of a level
+        // 1 character is as it was.
+        let fresh = Character::new("Hero", crate::items::Class::Barbarian);
+        assert_eq!(crate::training::skills(&fresh), [None; SLOTS]);
+        let count = |f: &Fighter, (w, h): (u32, u32)| {
+            let mut ui = Ui::new(w, h);
+            draw_skills(&mut ui, f);
+            ui.quad_count()
+        };
+        for size in HUD_SIZES {
+            assert_eq!(count(&Fighter::default(), size), 0, "{size:?}");
+            let [none, z, x, both] = skill_sets().map(|s| count(&skilled(s), size));
+            assert_eq!(none, 0);
+            assert!(0 < z && z < both && 0 < x && x < both, "{size:?}");
+            // Every state draws, odd numbers and all.
+            for set in skill_sets() {
+                for (left, length, acting, stamina) in [
+                    (0.0, 0.0, false, 100.0),
+                    (4.0, 8.0, false, 100.0),
+                    (4.0, 8.0, true, 100.0),
+                    (0.0, 0.0, false, 0.0),
+                    (f32::NAN, f32::INFINITY, false, f32::NAN),
+                    (f32::INFINITY, 0.0, true, -1.0),
+                ] {
+                    let mut f = skilled(set);
+                    f.cooldowns = [left; SLOTS];
+                    f.cooldown_lengths = [length; SLOTS];
+                    f.stamina = stamina;
+                    f.acting = if acting { set[0].or(set[1]) } else { None };
+                    let n = count(&f, size);
+                    assert_eq!(n == 0, set == [None, None], "{set:?} {size:?}");
+                }
+            }
+        }
+        // Each state over the plain picture: dimmed when it cannot be used,
+        // and more when cooling down (the shade, its edge, the seconds); lit
+        // while under way.
+        let size = (1280, 720);
+        let ready = count(&skilled([Some(Skill::Whirl), None]), size);
+        let mut f = skilled([Some(Skill::Whirl), None]);
+        f.stamina = 0.0;
+        let winded = count(&f, size);
+        let mut f = skilled([Some(Skill::Whirl), None]);
+        (f.cooldowns[0], f.cooldown_lengths[0]) = (4.0, 8.0);
+        let cooling = count(&f, size);
+        f.acting = Some(Skill::Whirl);
+        let acting = count(&f, size);
+        assert!(
+            ready < winded && winded < cooling,
+            "{ready} {winded} {cooling}"
+        );
+        assert!(ready < acting, "{ready} {acting}");
+        // The shade drains: nearly back, it is gone but the dimming stays.
+        let mut f = skilled([Some(Skill::Whirl), None]);
+        (f.cooldowns[0], f.cooldown_lengths[0]) = (1e-4, 8.0);
+        let nearly = count(&f, size);
+        assert!(winded < nearly && nearly < cooling, "{nearly}");
     }
 
     #[test]

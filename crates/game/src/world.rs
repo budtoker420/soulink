@@ -1183,6 +1183,7 @@ impl World {
         };
         hud::draw_vitals(ui, fighter, alarms, weapon);
         hud::draw_belt(ui, &self.character.inventory, self.effects.sight_left());
+        hud::draw_skills(ui, fighter);
         hud::draw_experience(ui, &self.character, &self.xp_feed);
         hud::draw_purse(ui, self.character.currency, &self.coin_feed);
         if let Some(gauge) = crate::traits::gauge(&self.character) {
