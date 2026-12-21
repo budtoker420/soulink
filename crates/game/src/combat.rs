@@ -91,11 +91,11 @@ const KEEP_AWAY: f32 = 2.2;
 const BACKPEDAL: f32 = 0.7;
 /// How far past the range it starts shooting from an enemy's shot flies.
 const OVERSHOOT: f32 = 4.0;
-/// An enemy that fights hand to hand runs (at its [`EnemyStats::run`]) once
-/// the player is further off than this, in tiles...
+/// An enemy that fights hand to hand breaks into a run (at its
+/// [`EnemyStats::run`]) once the player is further off than this, in tiles,
+/// and does not slow again until it has struck at them: there is no
+/// walking away from one.
 pub const RUN_FROM: f32 = 3.0;
-/// ...and drops back to its fighting pace once it has closed to this.
-pub const RUN_UNTIL: f32 = 2.2;
 /// An enemy that notices the player, or is struck unawares, rouses every
 /// idle enemy within this many tiles that it can see.
 pub const ALARM: f32 = 5.0;
@@ -107,6 +107,18 @@ pub const SIDESTEP_WARNING: f32 = 0.3;
 /// How near a charge's path must pass the player to reach them, past
 /// touching distance, in tiles.
 pub const CHARGE_REACH: f32 = 0.15;
+/// How much room to one side a nimble enemy needs to spring aside at all,
+/// in tiles: enough to carry its body clear of the shot. In a passage one
+/// tile wide there is not that much.
+const SIDESTEP_ROOM: f32 = 0.5;
+/// How near its body a shot's path must pass for it to spring aside, past
+/// touching, in tiles.
+const SIDESTEP_MARGIN: f32 = 0.1;
+/// Seconds after it finds its feet again before an enemy charges.
+const AFTER_STAGGER: f32 = 1.0;
+/// A pack that notices together does not charge as one: each waits up to
+/// this many seconds first, as its own seed has it.
+const CHARGE_STAGGER: f32 = 1.2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnemyKind {
@@ -191,7 +203,7 @@ impl EnemyKind {
                 reach: 0.45,
                 windup: 0.45,
                 recover: 0.8,
-                notice: 7.0,
+                notice: 8.0,
                 half_arc: degrees(55.0),
                 poise: 20.0,
                 run: 2.3,
@@ -204,7 +216,7 @@ impl EnemyKind {
                 reach: 0.4,
                 windup: 0.3,
                 recover: 0.6,
-                notice: 8.0,
+                notice: 9.0,
                 half_arc: degrees(45.0),
                 poise: 12.0,
                 run: 2.5,
@@ -217,7 +229,7 @@ impl EnemyKind {
                 reach: 0.7,
                 windup: 0.8,
                 recover: 1.2,
-                notice: 9.0,
+                notice: 10.0,
                 half_arc: degrees(75.0),
                 poise: 90.0,
                 run: 1.9,
@@ -523,6 +535,12 @@ pub struct Enemy {
     /// Seconds until it can spring aside from a shot again (see
     /// [`EnemyKind::sidestep`]).
     pub sidestep_wait: f32,
+    /// Its charge has had its chance at the player (they dodged through
+    /// it) and carries on without another.
+    pub spent: bool,
+    /// It has just noticed the player, or been struck unawares, and has yet
+    /// to rouse those near it (see [`ALARM`]).
+    pub alarm: bool,
 }
 
 impl Enemy {
@@ -547,6 +565,8 @@ impl Enemy {
             running: false,
             charge_wait: 0.0,
             sidestep_wait: 0.0,
+            spent: false,
+            alarm: false,
         }
     }
 
@@ -665,6 +685,27 @@ impl Enemy {
             self.stats.run.max(self.stats.speed)
         } else {
             self.stats.speed
+        }
+    }
+
+    /// Wakes it to the chase. A pack roused together does not charge as
+    /// one: each holds its charge back a little, as its own seed has it.
+    fn rouse(&mut self) {
+        self.mind = Mind::Chasing;
+        self.charge_wait = (self.loot_seed % 997) as f32 / 997.0 * CHARGE_STAGGER;
+    }
+
+    /// Its charge is over, however it ended: it is spent for
+    /// [`Charge::recover`] (unless something has already thrown it off
+    /// balance or killed it) and cannot make another for [`Charge::wait`].
+    fn end_charge(&mut self, charge: Charge) {
+        self.spent = false;
+        self.charge_wait = charge.wait;
+        if self.is_alive() && !self.is_staggered() {
+            // A recovery that starts early runs that much longer.
+            self.mind = Mind::Recovering {
+                t: self.stats.recover - charge.recover,
+            };
         }
     }
 
@@ -2216,6 +2257,9 @@ enum Direct {
 /// left if that was less.
 fn strike(_grid: &impl TileGrid, enemy: &mut Enemy, blow: Blow, events: &mut Vec<Event>) -> f32 {
     let reeling = enemy.is_staggered();
+    // Struck unawares, it cries out (or falls loudly), killed or not.
+    let unawares = enemy.mind == Mind::Idle;
+    enemy.alarm |= unawares;
     let damage = if reeling {
         blow.damage * STAGGERED_DAMAGE
     } else {
@@ -2243,8 +2287,8 @@ fn strike(_grid: &impl TileGrid, enemy: &mut Enemy, blow: Blow, events: &mut Vec
         });
         return dealt;
     }
-    if enemy.mind == Mind::Idle {
-        enemy.mind = Mind::Chasing;
+    if unawares {
+        enemy.rouse();
     }
     let mut broken = false;
     if !reeling {
@@ -2344,6 +2388,45 @@ fn strike_as(
             enchant: Enchant::Ambush,
         });
     }
+}
+
+/// `enemy`'s blow or charge of `damage` has reached the player, who stands
+/// `offset` from it and looks along `player_forward`: the player takes it
+/// as [`Fighter::receive`] decides, a parry throws the enemy off (see
+/// [`Enemy::parried`]), and Thorns costs it a share of a blow that landed
+/// or was taken on the guard. That does not shove or unsteady it, and can
+/// be the death of it.
+fn land_on_player(
+    grid: &impl TileGrid,
+    enemy: &mut Enemy,
+    fighter: &mut Fighter,
+    damage: f32,
+    offset: Vec2,
+    player_forward: Vec2,
+    events: &mut Vec<Event>,
+) -> Outcome {
+    let from = (-offset).try_normalize().unwrap_or(Vec2::NEG_Y);
+    let outcome = fighter.receive(damage, from, player_forward, events);
+    if outcome == Outcome::Parried {
+        enemy.parried(events);
+    }
+    let thorns = fighter.gear.thorns;
+    if thorns > 0.0 && matches!(outcome, Outcome::Hit | Outcome::Blocked) {
+        let blow = Blow {
+            damage: damage * thorns,
+            dir: -from,
+            knockback: 0.0,
+            impact: 0.0,
+        };
+        events.push(Event::Proc {
+            enchant: Enchant::Thorns,
+        });
+        strike(grid, enemy, blow, events);
+        if !enemy.is_alive() {
+            fighter.reap(false, events);
+        }
+    }
+    outcome
 }
 
 /// Everything that fights on one floor, and the player's own fighting state.
@@ -3042,6 +3125,8 @@ impl Combat {
         events: &mut Vec<Event>,
     ) {
         self.tick_knockback(grid, dt);
+        self.raise_alarms(grid, events);
+        self.spring_aside(grid, events);
         let solids: Vec<(Vec2, f32)> = self.solids().collect();
         let flow = &self.flow;
         let fighter = &mut self.fighter;
@@ -3051,6 +3136,12 @@ impl Combat {
             let offset = player_pos - e.pos;
             let dist = offset.length();
             let touching = e.stats.radius + player::RADIUS;
+            e.charge_wait = (e.charge_wait - dt).max(0.0);
+            e.sidestep_wait = (e.sidestep_wait - dt).max(0.0);
+            // A run lasts through the blow it ends in.
+            if !matches!(e.mind, Mind::Chasing | Mind::WindingUp { .. }) {
+                e.running = false;
+            }
             if e.is_alive() {
                 // Footing comes back once it has been left alone a while.
                 e.since_hit += dt;
@@ -3068,7 +3159,8 @@ impl Combat {
                     let sees =
                         dist <= e.stats.notice * near && line_of_sight(grid, e.pos, player_pos);
                     if sees || dist <= HEARING * near {
-                        e.mind = Mind::Chasing;
+                        e.rouse();
+                        e.alarm = true;
                         events.push(Event::EnemyNoticed {
                             kind: e.kind,
                             pos: e.pos,
@@ -3099,7 +3191,33 @@ impl Combat {
                         // Being carried back: no walking forward against it.
                         continue;
                     }
-                    let step = e.stats.speed * dt;
+                    // A player who stands off is charged, by a kind that
+                    // has a charge, given a clear run at them.
+                    if let Some(charge) = e.kind.charge()
+                        && e.charge_wait <= 0.0
+                        && in_sight
+                        && (charge.nearest..=charge.furthest).contains(&dist)
+                        && clear_walk(grid, e.pos, player_pos, e.stats.radius)
+                        && !solid_in_the_way(&solids, e.pos, player_pos, e.stats.radius)
+                    {
+                        e.face(offset);
+                        e.spent = false;
+                        e.mind = Mind::Bracing { t: 0.0 };
+                        events.push(Event::EnemyBraced {
+                            kind: e.kind,
+                            pos: e.pos,
+                        });
+                        continue;
+                    }
+                    // One that fights hand to hand breaks into a run at a
+                    // player who stands off, and keeps it up until it has
+                    // struck at them; one that shoots runs only to get
+                    // within range.
+                    match volley {
+                        Some(v) => e.running = dist > v.range,
+                        None => e.running |= dist > RUN_FROM,
+                    }
+                    let step = e.pace() * dt;
                     // Straight at them, stopping at arm's length.
                     let straight = || {
                         let room = (dist - touching).max(0.0);
@@ -3136,6 +3254,18 @@ impl Combat {
                     // and the blow goes where it points.
                     if !e.committed() {
                         e.face(offset);
+                        // It steps into its blow for as long as it follows
+                        // them, at the pace it came in at, so backing off
+                        // in a straight line does not carry the player out
+                        // of a blow that has only just begun.
+                        if volley.is_none()
+                            && e.knock_left <= 0.0
+                            && let Some(toward) = offset.try_normalize()
+                        {
+                            let room = (dist - touching).max(0.0);
+                            let step = toward * (e.pace() * dt).min(room);
+                            e.pos = collision::move_circle(grid, e.pos, step, e.stats.radius);
+                        }
                     }
                     let tracking = !e.committed();
                     let t = t + dt;
@@ -3152,6 +3282,7 @@ impl Combat {
                         continue;
                     }
                     e.mind = Mind::Recovering { t: 0.0 };
+                    e.running = false;
                     if let Some(v) = volley {
                         // The shot goes the way it faces, from just ahead
                         // of its body unless a wall is that close.
@@ -3195,31 +3326,8 @@ impl Combat {
                         reached,
                     });
                     if reached {
-                        let from = (-offset).try_normalize().unwrap_or(Vec2::NEG_Y);
-                        let outcome = fighter.receive(e.stats.damage, from, player_forward, events);
-                        if outcome == Outcome::Parried {
-                            e.parried(events);
-                        }
-                        // Thorns: a blow that landed or was taken on the
-                        // guard costs its dealer a share of it. It does not
-                        // shove or unsteady them, and can be the death of
-                        // them.
-                        let thorns = fighter.gear.thorns;
-                        if thorns > 0.0 && matches!(outcome, Outcome::Hit | Outcome::Blocked) {
-                            let blow = Blow {
-                                damage: e.stats.damage * thorns,
-                                dir: -from,
-                                knockback: 0.0,
-                                impact: 0.0,
-                            };
-                            events.push(Event::Proc {
-                                enchant: Enchant::Thorns,
-                            });
-                            strike(grid, e, blow, events);
-                            if !e.is_alive() {
-                                fighter.reap(false, events);
-                            }
-                        }
+                        let damage = e.stats.damage;
+                        land_on_player(grid, e, fighter, damage, offset, player_forward, events);
                     }
                 }
                 Mind::Recovering { t } => {
@@ -3241,18 +3349,207 @@ impl Combat {
                         Mind::Recovering { t }
                     };
                 }
-                // Stubs: the charge itself is still to be written.
-                Mind::Bracing { .. } | Mind::Charging { .. } => e.mind = Mind::Chasing,
+                Mind::Bracing { t } => {
+                    let Some(charge) = e.kind.charge() else {
+                        e.mind = Mind::Chasing;
+                        continue;
+                    };
+                    // As with a blow, it follows the player early on and
+                    // then its facing locks: the charge goes where it
+                    // points.
+                    if t < charge.brace * TRACKING {
+                        e.face(offset);
+                    }
+                    let t = t + dt;
+                    if t < charge.brace {
+                        e.mind = Mind::Bracing { t };
+                        continue;
+                    }
+                    e.mind = Mind::Charging { gone: 0.0 };
+                    events.push(Event::EnemyCharged {
+                        kind: e.kind,
+                        pos: e.pos,
+                    });
+                }
+                Mind::Charging { gone } => {
+                    let Some(charge) = e.kind.charge() else {
+                        e.mind = Mind::Chasing;
+                        continue;
+                    };
+                    let dir = e.facing();
+                    let step = (charge.speed * dt).min((charge.distance - gone).max(0.0));
+                    let from = e.pos;
+                    let to = collision::move_circle(grid, from, dir * step, e.stats.radius);
+                    let advanced = (to - from).dot(dir).max(0.0);
+                    // Where along this step it passes nearest the player.
+                    let ahead = offset.dot(dir);
+                    let aside = (offset - dir * ahead).length();
+                    let gap = (offset - dir * ahead.clamp(0.0, advanced)).length();
+                    let reaches = !e.spent
+                        && !fighter.is_dead()
+                        && gap <= touching + CHARGE_REACH
+                        && line_of_sight(grid, from, player_pos);
+                    e.pos = to;
+                    if reaches {
+                        // It pulls up against them, not inside them.
+                        let short = (touching * touching - aside * aside).max(0.0).sqrt();
+                        let stop = (ahead - short).clamp(0.0, advanced);
+                        let met = from + dir * stop;
+                        e.pos = met;
+                        events.push(Event::EnemyBlow {
+                            kind: e.kind,
+                            pos: e.pos,
+                            reached: true,
+                        });
+                        let damage = e.stats.damage * charge.damage;
+                        let offset = player_pos - e.pos;
+                        let outcome = land_on_player(
+                            grid,
+                            e,
+                            fighter,
+                            damage,
+                            offset,
+                            player_forward,
+                            events,
+                        );
+                        if outcome != Outcome::Dodged {
+                            e.end_charge(charge);
+                            continue;
+                        }
+                        // Through where they had been: it carries on, with
+                        // no second chance at them.
+                        e.spent = true;
+                        e.pos = to;
+                    }
+                    let gone = gone + advanced;
+                    // A wall, a chest or whatever else stands in its way
+                    // stops it dead.
+                    let stopped = step > 0.0
+                        && (advanced < step * 0.5
+                            || solids
+                                .iter()
+                                .any(|&(c, r)| c.distance(e.pos) < e.stats.radius + r));
+                    if stopped {
+                        events.push(Event::EnemyCrashed {
+                            kind: e.kind,
+                            pos: e.pos,
+                        });
+                        if charge.crash > 0.0 {
+                            e.stagger(charge.crash, events);
+                        }
+                        e.end_charge(charge);
+                    } else if gone >= charge.distance - 1e-4 {
+                        e.end_charge(charge);
+                    } else {
+                        e.mind = Mind::Charging { gone };
+                    }
+                }
                 Mind::Staggered { t, length } => {
                     let t = t + dt;
                     e.mind = if t >= length {
                         e.poise = e.stats.poise;
+                        // It finds its feet before it thinks of charging.
+                        e.charge_wait = e.charge_wait.max(AFTER_STAGGER);
                         Mind::Chasing
                     } else {
                         Mind::Staggered { t, length }
                     };
                 }
             }
+        }
+    }
+
+    /// Every enemy that has just noticed the player, or been struck
+    /// unawares (killed outright or not), rouses the idle ones within
+    /// [`ALARM`] that it can see, Muffled bringing that nearer as it does
+    /// their own notice. Those roused this way do not pass it on, so one
+    /// cry wakes a room and not the floor.
+    fn raise_alarms(&mut self, grid: &impl TileGrid, events: &mut Vec<Event>) {
+        let mut cries: Vec<Vec2> = Vec::new();
+        for e in &mut self.enemies {
+            if std::mem::take(&mut e.alarm) {
+                cries.push(e.pos);
+            }
+        }
+        if cries.is_empty() {
+            return;
+        }
+        let near = ALARM * (1.0 - self.fighter.gear.muffle).clamp(0.0, 1.0);
+        for e in &mut self.enemies {
+            if e.mind != Mind::Idle {
+                continue;
+            }
+            let hears =
+                |&cry: &Vec2| cry.distance(e.pos) <= near && line_of_sight(grid, cry, e.pos);
+            if cries.iter().any(hears) {
+                e.rouse();
+                events.push(Event::EnemyNoticed {
+                    kind: e.kind,
+                    pos: e.pos,
+                });
+            }
+        }
+    }
+
+    /// A nimble enemy (see [`EnemyKind::sidestep`]) closing on the player
+    /// springs aside from a shot of theirs about to reach it: [`SIDESTEP`]
+    /// tiles off the shot's path, to the side it already stands on unless
+    /// there is more room on the other, [`SIDESTEP_WARNING`] before the
+    /// shot arrives. It does so only while it is making for the player
+    /// (not mid-blow, mid-charge or reeling), only once every so often, and
+    /// only with room to: in a narrow passage it has to take the shot.
+    fn spring_aside(&mut self, grid: &impl TileGrid, events: &mut Vec<Event>) {
+        for e in &mut self.enemies {
+            let Some(wait) = e.kind.sidestep() else {
+                continue;
+            };
+            if e.mind != Mind::Chasing || e.sidestep_wait > 0.0 || e.knock_left > 0.0 {
+                continue;
+            }
+            let near = e.stats.radius + SHOT_RADIUS + SIDESTEP_MARGIN;
+            let threat = self
+                .shots
+                .iter()
+                .filter(|s| s.side == Side::Player)
+                .find_map(|s| {
+                    let to = e.pos - s.pos;
+                    let along = to.dot(s.dir);
+                    let off = to - s.dir * along;
+                    let coming = along > 0.0
+                        && along <= s.left + near
+                        && along <= s.speed * SIDESTEP_WARNING
+                        && off.length() <= near;
+                    coming.then_some((s.dir, off))
+                });
+            let Some((dir, off)) = threat else {
+                continue;
+            };
+            let across = Vec2::new(-dir.y, dir.x);
+            let lean = off.dot(across);
+            let own = if lean > 0.0 || (lean == 0.0 && e.loot_seed & 1 == 0) {
+                across
+            } else {
+                -across
+            };
+            let room = |way: Vec2| {
+                let to = collision::move_circle(grid, e.pos, way * SIDESTEP, e.stats.radius);
+                (to - e.pos).dot(way)
+            };
+            let (here, there) = (room(own), room(-own));
+            let way = if here >= SIDESTEP_ROOM || here >= there {
+                own
+            } else {
+                -own
+            };
+            if here.max(there) < SIDESTEP_ROOM {
+                continue;
+            }
+            e.sidestep_wait = wait;
+            e.shove(way * SIDESTEP);
+            events.push(Event::EnemySidestepped {
+                kind: e.kind,
+                pos: e.pos,
+            });
         }
     }
 
@@ -7569,6 +7866,797 @@ mod tests {
                 12.0
             };
             nearly(hurt, through(blow));
+        }
+    }
+
+    // ----- enemies that close the distance: the run, the charges, the alarm, the sidestep ---
+
+    /// A hall fourteen tiles long and three wide, running west to east.
+    fn gallery() -> AsciiGrid {
+        AsciiGrid::new(&[
+            "################",
+            "#..............#",
+            "#..............#",
+            "#..............#",
+            "################",
+        ])
+    }
+
+    /// One enemy of `kind` at `pos` that has already noticed the player.
+    fn awake(kind: EnemyKind, pos: Vec2) -> Combat {
+        let mut c = with_enemy(kind, pos);
+        c.enemies[0].mind = Mind::Chasing;
+        c
+    }
+
+    /// Runs `seconds` with the player moving `pace` tiles a second along
+    /// `way`, stopped by walls, and looking along `forward`.
+    fn retreat(
+        c: &mut Combat,
+        grid: &AsciiGrid,
+        player: &mut Vec2,
+        forward: Vec2,
+        way: Vec2,
+        pace: f32,
+        seconds: f32,
+    ) -> Vec<Event> {
+        let mut events = Vec::new();
+        for _ in 0..(seconds / DT).round() as u32 {
+            *player = collision::move_circle(grid, *player, way * pace * DT, player::RADIUS);
+            c.tick(grid, player, forward, Controls::default(), DT, &mut events);
+        }
+        events
+    }
+
+    fn braced(events: &[Event]) -> usize {
+        count(events, |e| matches!(e, Event::EnemyBraced { .. }))
+    }
+
+    /// Ticks until the first enemy's mind satisfies `is`, for at most
+    /// `limit` seconds, and returns what happened meanwhile.
+    fn until(
+        c: &mut Combat,
+        grid: &AsciiGrid,
+        player: &mut Vec2,
+        forward: Vec2,
+        limit: f32,
+        is: impl Fn(&Enemy) -> bool,
+    ) -> Vec<Event> {
+        let mut events = Vec::new();
+        for _ in 0..(limit / DT).round() as u32 {
+            if is(&c.enemies[0]) {
+                return events;
+            }
+            c.tick(grid, player, forward, Controls::default(), DT, &mut events);
+        }
+        assert!(
+            is(&c.enemies[0]),
+            "never got there: {:?}",
+            c.enemies[0].mind
+        );
+        events
+    }
+
+    #[test]
+    fn it_runs_at_a_player_standing_off_and_does_not_slow_until_it_has_struck() {
+        let g = gallery();
+        for kind in [EnemyKind::Skeleton, EnemyKind::Brute, EnemyKind::Lord] {
+            let start = Vec2::new(1.5, 2.5);
+            let mut c = awake(kind, start);
+            // The run alone: no charge.
+            c.enemies[0].charge_wait = 1000.0;
+            let stats = c.enemies[0].stats;
+            assert!(stats.run > stats.speed, "{kind:?}");
+            assert!(
+                stats.run < player::RUN_SPEED,
+                "a sprint gets clear of a {kind:?}"
+            );
+            assert!(stats.run > player::WALK_SPEED, "a walk does not");
+            let mut player = Vec2::new(13.5, 2.5);
+            run(&mut c, &g, &mut player, Vec2::NEG_X, false, 1.0);
+            assert!(c.enemies[0].running, "{kind:?}");
+            assert_eq!(c.enemies[0].pace(), stats.run);
+            let covered = c.enemies[0].pos.x - start.x;
+            assert!(close(covered, stats.run, 0.05), "{kind:?} ran {covered}");
+
+            // Nearer than it started running from, it runs on...
+            let from = c.enemies[0].pos;
+            player = from + Vec2::new(RUN_FROM - 0.6, 0.0);
+            run(&mut c, &g, &mut player, Vec2::NEG_X, false, 0.2);
+            assert!(c.enemies[0].running, "{kind:?}");
+            let covered = c.enemies[0].pos.x - from.x;
+            assert!(
+                close(covered, stats.run * 0.2, 0.03),
+                "{kind:?} ran {covered}"
+            );
+            // ...until it has struck at them.
+            until(&mut c, &g, &mut player, Vec2::NEG_X, 4.0, |e| {
+                matches!(e.mind, Mind::Recovering { .. })
+            });
+            assert!(!c.enemies[0].running, "{kind:?}");
+            until(&mut c, &g, &mut player, Vec2::NEG_X, 4.0, |e| {
+                e.mind == Mind::Chasing
+            });
+            // Then, with them close by, it comes on at its fighting pace.
+            let from = c.enemies[0].pos;
+            player = from + Vec2::new(RUN_FROM - 0.6, 0.0);
+            run(&mut c, &g, &mut player, Vec2::NEG_X, false, 0.2);
+            assert!(!c.enemies[0].running, "{kind:?}");
+            let covered = c.enemies[0].pos.x - from.x;
+            assert!(
+                close(covered, stats.speed * 0.2, 0.03),
+                "{kind:?} walked {covered}"
+            );
+        }
+        // A ghoul is as fast as it gets already.
+        let ghoul = EnemyKind::Ghoul.base();
+        assert_eq!(ghoul.run, ghoul.speed);
+        // One that shoots runs only to get within range, then stands and
+        // draws.
+        let mut c = skeleton_with(WeaponKind::Bow, Vec2::new(1.5, 2.5));
+        let range = c.enemies[0].volley().unwrap().range;
+        let mut player = Vec2::new(1.5 + range + 3.0, 2.5);
+        run(&mut c, &g, &mut player, Vec2::NEG_X, false, 0.5);
+        assert!(c.enemies[0].running);
+        until(&mut c, &g, &mut player, Vec2::NEG_X, 3.0, |e| {
+            matches!(e.mind, Mind::WindingUp { .. })
+        });
+        assert!(c.enemies[0].pos.distance(player) > range - 0.2);
+    }
+
+    #[test]
+    fn backing_away_at_a_walk_does_not_shake_a_skeleton_off_but_a_sprint_does() {
+        let g = gallery();
+        let fight = |pace: f32, seconds: f32| {
+            let mut c = awake(EnemyKind::Skeleton, Vec2::new(2.5, 2.5));
+            let mut player = Vec2::new(2.5 + RUN_FROM + 0.2, 2.5);
+            let events = retreat(&mut c, &g, &mut player, Vec2::NEG_X, Vec2::X, pace, seconds);
+            assert!(player.x < 14.0, "ran out of hall at {pace}");
+            hits(&events).len()
+        };
+        // Straight back at a walk: it runs them down and its blow, stepped
+        // into, still reaches.
+        assert!(fight(player::WALK_SPEED, 5.0) >= 1);
+        // Slower still, as one drawing a bow goes, it is no contest.
+        assert!(fight(player::WALK_SPEED * 0.55, 5.0) >= 2);
+        // A sprint gets clear.
+        assert_eq!(fight(player::RUN_SPEED, 3.0), 0);
+    }
+
+    #[test]
+    fn a_blow_already_falling_can_still_be_walked_out_of_sideways() {
+        // What stepping into a blow did not take away: once its facing has
+        // locked, a step out of its arc makes it miss.
+        let g = open_room();
+        let (mut c, mut player) = duel();
+        let windup = c.enemies[0].stats.windup;
+        run(
+            &mut c,
+            &g,
+            &mut player,
+            NORTH,
+            false,
+            windup * TRACKING + 0.03,
+        );
+        assert!(c.enemies[0].committed());
+        let at = c.enemies[0].pos;
+        player = at + Vec2::new(1.0, 0.0);
+        let events = run(&mut c, &g, &mut player, NORTH, false, windup);
+        assert_eq!(c.enemies[0].pos, at, "locked, it no longer steps in");
+        assert!(hits(&events).is_empty());
+    }
+
+    #[test]
+    fn only_some_kinds_charge_and_each_gives_fair_warning() {
+        assert_eq!(EnemyKind::Skeleton.charge(), None);
+        for kind in [EnemyKind::Ghoul, EnemyKind::Brute, EnemyKind::Lord] {
+            let charge = kind.charge().unwrap();
+            let stats = kind.base();
+            // From beyond its own reach, and from no further than it sees.
+            assert!(charge.nearest > stats.radius + player::RADIUS + stats.reach + LUNGE);
+            assert!(charge.furthest > charge.nearest && charge.furthest <= stats.notice);
+            // It can reach what it starts at, far faster than it runs.
+            assert!(charge.distance >= charge.furthest, "{kind:?}");
+            assert!(charge.speed > 2.0 * stats.run, "{kind:?}");
+            // Warning enough to act on, and a cost for missing.
+            assert!(charge.brace >= 0.4, "{kind:?}");
+            assert!(charge.recover >= stats.recover, "{kind:?}");
+            assert!(charge.wait > charge.brace + charge.recover, "{kind:?}");
+            assert!(charge.damage > 1.0, "{kind:?}");
+        }
+        // The heavier it is, the longer the warning and the worse the wall.
+        let (ghoul, brute, lord) = (
+            EnemyKind::Ghoul.charge().unwrap(),
+            EnemyKind::Brute.charge().unwrap(),
+            EnemyKind::Lord.charge().unwrap(),
+        );
+        assert!(brute.brace > lord.brace && lord.brace > ghoul.brace);
+        assert!(brute.crash > ghoul.crash && ghoul.crash > 0.0);
+        assert_eq!(lord.crash, 0.0);
+    }
+
+    #[test]
+    fn a_ghoul_pounces_on_a_player_standing_off() {
+        let g = gallery();
+        let at = Vec2::new(3.5, 2.5);
+        let mut c = awake(EnemyKind::Ghoul, at);
+        let charge = EnemyKind::Ghoul.charge().unwrap();
+        let stats = c.enemies[0].stats;
+        let mut player = Vec2::new(6.5, 2.5);
+        let west = Vec2::NEG_X;
+        // It gathers itself where it stands, and says so.
+        let events = run(&mut c, &g, &mut player, west, false, DT);
+        assert_eq!(
+            events,
+            [Event::EnemyBraced {
+                kind: EnemyKind::Ghoul,
+                pos: at
+            }]
+        );
+        assert_eq!(c.enemies[0].mind, Mind::Bracing { t: 0.0 });
+        let events = run(
+            &mut c,
+            &g,
+            &mut player,
+            west,
+            false,
+            charge.brace - 2.0 * DT,
+        );
+        assert!(events.is_empty(), "{events:?}");
+        assert_eq!(c.enemies[0].pos, at);
+        assert!(c.enemies[0].brace_progress().unwrap() > 0.9);
+        // Then it comes, far faster than it runs, and its blow lands
+        // harder than its claws do.
+        let events = run(&mut c, &g, &mut player, west, false, 3.0 * DT);
+        assert!(events.contains(&Event::EnemyCharged {
+            kind: EnemyKind::Ghoul,
+            pos: at
+        }));
+        assert!(matches!(c.enemies[0].mind, Mind::Charging { .. }));
+        let flight = (player.x - at.x) / charge.speed;
+        let events = run(&mut c, &g, &mut player, west, false, flight);
+        let landed = hits(&events);
+        assert_eq!(landed.len(), 1, "{events:?}");
+        nearly(landed[0], stats.damage * charge.damage);
+        assert_eq!(
+            count(&events, |e| matches!(
+                e,
+                Event::EnemyBlow { reached: true, .. }
+            )),
+            1
+        );
+        // It pulled up against them, and is spent for a while.
+        let gap = c.enemies[0].pos.distance(player);
+        let touching = stats.radius + player::RADIUS;
+        assert!(
+            gap >= touching - 0.01 && gap <= touching + CHARGE_REACH + 0.01,
+            "{gap}"
+        );
+        assert!(matches!(c.enemies[0].mind, Mind::Recovering { .. }));
+        assert_eq!(c.enemies[0].charge_progress(), None);
+        let events = run(&mut c, &g, &mut player, west, false, charge.recover - 0.3);
+        assert!(matches!(c.enemies[0].mind, Mind::Recovering { .. }));
+        assert!(events.is_empty(), "{events:?}");
+        run(&mut c, &g, &mut player, west, false, 0.35);
+        assert!(!matches!(c.enemies[0].mind, Mind::Recovering { .. }));
+    }
+
+    #[test]
+    fn a_pounce_goes_where_it_was_aimed_and_is_not_made_again_at_once() {
+        let g = gallery();
+        let at = Vec2::new(3.5, 1.5);
+        let mut c = awake(EnemyKind::Ghoul, at);
+        let charge = EnemyKind::Ghoul.charge().unwrap();
+        let mut player = Vec2::new(6.5, 1.5);
+        let west = Vec2::NEG_X;
+        // Its facing locks part way through gathering itself...
+        run(
+            &mut c,
+            &g,
+            &mut player,
+            west,
+            false,
+            charge.brace * TRACKING + 0.03,
+        );
+        // ...so a step aside after that lets it go by, the whole way.
+        player = Vec2::new(6.5, 3.5);
+        let events = run(&mut c, &g, &mut player, west, false, charge.brace + 1.0);
+        assert!(hits(&events).is_empty());
+        assert!(!events.iter().any(|e| matches!(e, Event::EnemyBlow { .. })));
+        assert!(
+            !events
+                .iter()
+                .any(|e| matches!(e, Event::EnemyCrashed { .. }))
+        );
+        let e = &c.enemies[0];
+        assert!(close(e.pos.x, at.x + charge.distance, 0.01), "{}", e.pos);
+        assert!(close(e.pos.y, at.y, 1e-3));
+        // It lies spent out there for as long as a pounce costs it.
+        assert!(matches!(e.mind, Mind::Recovering { .. }));
+
+        // Back on its feet with them standing off again, it comes on, but
+        // does not pounce until it has waited.
+        let mut c = awake(EnemyKind::Ghoul, at);
+        let mut player = Vec2::new(6.5, 1.5);
+        run(
+            &mut c,
+            &g,
+            &mut player,
+            west,
+            false,
+            charge.brace * TRACKING + 0.03,
+        );
+        player = Vec2::new(6.5, 3.5);
+        run(&mut c, &g, &mut player, west, false, charge.brace + 0.7);
+        let left = c.enemies[0].charge_wait;
+        assert!(left > charge.wait - 0.5 && left < charge.wait, "{left}");
+        let mut events = Vec::new();
+        let mut waited = 0.0;
+        // Keep them three tiles off whatever it does.
+        while braced(&events) == 0 && waited < charge.wait + 2.0 {
+            player = c.enemies[0].pos + Vec2::new(-3.0, 0.0);
+            if player.x < 1.5 {
+                player = c.enemies[0].pos + Vec2::new(3.0, 0.0);
+            }
+            c.tick(&g, &mut player, west, Controls::default(), DT, &mut events);
+            waited += DT;
+        }
+        assert_eq!(braced(&events), 1);
+        assert!(close(waited, left, 0.05), "pounced again after {waited}");
+    }
+
+    #[test]
+    fn a_charge_can_be_dodged_through_parried_or_taken_on_the_guard() {
+        let g = gallery();
+        let charge = EnemyKind::Ghoul.charge().unwrap();
+        let west = Vec2::NEG_X;
+        // A ghoul in the air, about to arrive.
+        let arriving = || {
+            let mut c = awake(EnemyKind::Ghoul, Vec2::new(3.5, 2.5));
+            c.fighter.weapon = SWORD;
+            let mut player = Vec2::new(6.5, 2.5);
+            until(&mut c, &g, &mut player, west, 2.0, |e| {
+                matches!(e.mind, Mind::Charging { .. })
+            });
+            let reach = c.enemies[0].stats.radius + player::RADIUS + CHARGE_REACH;
+            until(&mut c, &g, &mut player, west, 2.0, |e| {
+                e.pos.distance(Vec2::new(6.5, 2.5)) < reach + 0.5
+            });
+            (c, player)
+        };
+
+        // A dodge to the side or straight at it: it passes them by, or
+        // through them, once, and goes on to the end of its leap.
+        for way in [Vec2::Y, Vec2::NEG_X] {
+            let (mut c, mut player) = arriving();
+            let mut events = drive(&mut c, &g, &mut player, west, dodge(way), DT);
+            events.extend(drive(
+                &mut c,
+                &g,
+                &mut player,
+                west,
+                Controls::default(),
+                0.8,
+            ));
+            // Straight at it, it goes through them; to the side they may
+            // be clear of it before it arrives.
+            let evaded = count(&events, |e| *e == Event::Evaded);
+            assert!(evaded == 1 || (way == Vec2::Y && evaded == 0), "{way}");
+            assert!(hits(&events).is_empty(), "{way}");
+            assert_eq!(c.fighter.health, PLAYER_MAX_HEALTH);
+            assert!(
+                close(c.enemies[0].pos.x, 3.5 + charge.distance, 0.3),
+                "{way}"
+            );
+            assert!(!c.enemies[0].spent, "the next one has its chance again");
+        }
+
+        // Straight back is no way out: it flies faster than they dash, and
+        // is on them as the dash ends.
+        let (mut c, mut player) = arriving();
+        let mut events = drive(&mut c, &g, &mut player, west, dodge(Vec2::X), DT);
+        events.extend(drive(
+            &mut c,
+            &g,
+            &mut player,
+            west,
+            Controls::default(),
+            0.8,
+        ));
+        assert_eq!(hits(&events).len(), 1, "{events:?}");
+
+        // The guard going up as it arrives turns it aside and throws it off.
+        let (mut c, mut player) = arriving();
+        let events = drive(&mut c, &g, &mut player, west, guard(), 0.3);
+        assert!(events.contains(&Event::Parried));
+        assert!(hits(&events).is_empty());
+        assert_eq!(c.fighter.health, PLAYER_MAX_HEALTH);
+        assert!(matches!(
+            c.enemies[0].mind,
+            Mind::Staggered { length, .. } if length == PARRY_STAGGER
+        ));
+
+        // A guard already up takes it, at the price of a heavier blow.
+        let mut c = awake(EnemyKind::Ghoul, Vec2::new(3.5, 2.5));
+        c.fighter.weapon = SWORD;
+        let mut player = Vec2::new(6.5, 2.5);
+        let stats = c.enemies[0].stats;
+        let events = drive(&mut c, &g, &mut player, west, guard(), 1.2);
+        let blocked: Vec<f32> = events
+            .iter()
+            .filter_map(|e| match e {
+                Event::Blocked { damage } => Some(*damage),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(blocked.len(), 1, "{events:?}");
+        nearly(blocked[0], stats.damage * charge.damage * WEAPON_BLOCK);
+        assert!(matches!(c.enemies[0].mind, Mind::Recovering { .. }));
+    }
+
+    #[test]
+    fn a_wall_stops_a_charge_and_leaves_the_heavy_reeling() {
+        let g = gallery();
+        let east = Vec2::X;
+        for kind in [EnemyKind::Ghoul, EnemyKind::Brute, EnemyKind::Lord] {
+            let charge = kind.charge().unwrap();
+            let at = Vec2::new(14.0 - charge.nearest - 1.2, 1.5);
+            let mut c = awake(kind, at);
+            let stats = c.enemies[0].stats;
+            // Standing with their back to the east wall...
+            let mut player = Vec2::new(at.x + charge.nearest + 0.5, 1.5);
+            run(
+                &mut c,
+                &g,
+                &mut player,
+                -east,
+                false,
+                charge.brace * TRACKING + 0.03,
+            );
+            assert!(
+                matches!(c.enemies[0].mind, Mind::Bracing { .. }),
+                "{kind:?}"
+            );
+            // ...they step out of its way once it can no longer turn.
+            player = Vec2::new(player.x, 3.6);
+            let events = run(&mut c, &g, &mut player, -east, false, charge.brace + 0.8);
+            assert!(hits(&events).is_empty(), "{kind:?}");
+            let crashes: Vec<Vec2> = events
+                .iter()
+                .filter_map(|e| match e {
+                    Event::EnemyCrashed { kind: k, pos } if *k == kind => Some(*pos),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(crashes.len(), 1, "{kind:?}: {events:?}");
+            assert!(close(crashes[0].x, 15.0 - stats.radius, 0.02), "{kind:?}");
+            let reeled = count(&events, |e| matches!(e, Event::EnemyStaggered { .. }));
+            if charge.crash > 0.0 {
+                assert_eq!(reeled, 1, "{kind:?}");
+                let e = &c.enemies[0];
+                assert!(
+                    matches!(e.mind, Mind::Staggered { length, .. } if length == charge.crash),
+                    "{kind:?}: {:?}",
+                    e.mind
+                );
+                // Open to harder blows while it reels, and whole again
+                // after.
+                let health = e.health;
+                hit(
+                    &mut c,
+                    &g,
+                    Blow {
+                        damage: 10.0,
+                        ..blow(0.0)
+                    },
+                );
+                nearly(health - c.enemies[0].health, 10.0 * STAGGERED_DAMAGE);
+                let e = &c.enemies[0];
+                let Mind::Staggered { t, .. } = e.mind else {
+                    unreachable!()
+                };
+                run(
+                    &mut c,
+                    &g,
+                    &mut player,
+                    -east,
+                    false,
+                    charge.crash - t + 0.05,
+                );
+                assert!(!c.enemies[0].is_staggered(), "{kind:?}");
+                assert_eq!(c.enemies[0].poise, stats.poise);
+            } else {
+                assert_eq!(reeled, 0, "{kind:?}");
+                assert!(matches!(c.enemies[0].mind, Mind::Recovering { .. }));
+            }
+            assert!(c.enemies[0].charge_wait > 0.0);
+        }
+    }
+
+    #[test]
+    fn the_sub_boss_charges_the_length_of_a_hall_and_the_boss_lunges() {
+        let g = gallery();
+        for kind in [EnemyKind::Brute, EnemyKind::Lord] {
+            let charge = kind.charge().unwrap();
+            let at = Vec2::new(1.5, 2.5);
+            let mut c = awake(kind, at);
+            let stats = c.enemies[0].stats;
+            let far = charge.furthest - 0.5;
+            let mut player = Vec2::new(at.x + far, 2.5);
+            let walking = far / stats.run;
+            let coming = charge.brace + far / charge.speed + 0.1;
+            assert!(coming < walking * 0.75, "{kind:?}");
+            let events = run(&mut c, &g, &mut player, Vec2::NEG_X, false, coming);
+            assert_eq!(braced(&events), 1, "{kind:?}");
+            let landed = hits(&events);
+            assert_eq!(landed.len(), 1, "{kind:?}: {events:?}");
+            nearly(landed[0], stats.damage * charge.damage);
+            // No charge is so long that it cannot be seen coming.
+            assert!(charge.brace + far / charge.speed > 1.0, "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn nothing_charges_without_a_clear_run_or_from_the_wrong_distance() {
+        let west = Vec2::NEG_X;
+        let charge = EnemyKind::Ghoul.charge().unwrap();
+        // Too far: it comes on instead.
+        let g = gallery();
+        let mut c = awake(EnemyKind::Ghoul, Vec2::new(1.5, 2.5));
+        let mut player = Vec2::new(1.5 + charge.furthest + 1.0, 2.5);
+        assert_eq!(braced(&run(&mut c, &g, &mut player, west, false, 0.2)), 0);
+        assert_eq!(c.enemies[0].mind, Mind::Chasing);
+        assert!(c.enemies[0].pos.x > 1.5);
+        // In reach: it strikes as it always did.
+        let mut c = awake(EnemyKind::Ghoul, Vec2::new(5.5, 2.5));
+        let mut player = Vec2::new(6.3, 2.5);
+        let events = run(&mut c, &g, &mut player, west, false, 0.2);
+        assert_eq!(braced(&events), 0);
+        assert!(matches!(c.enemies[0].mind, Mind::WindingUp { .. }));
+        // A pillar between them: it goes round.
+        let pillar = AsciiGrid::new(&[
+            "##########",
+            "#........#",
+            "#...#....#",
+            "#........#",
+            "##########",
+        ]);
+        let mut c = awake(EnemyKind::Ghoul, Vec2::new(2.5, 2.5));
+        let mut player = Vec2::new(6.0, 2.5);
+        assert_eq!(
+            braced(&run(&mut c, &pillar, &mut player, west, false, 0.3)),
+            0
+        );
+        // A barrel in the way: the same.
+        let mut c = awake(EnemyKind::Ghoul, Vec2::new(2.5, 2.5));
+        c.props
+            .push(Prop::new(PropKind::Barrel, Vec2::new(4.5, 2.5)));
+        let mut player = Vec2::new(6.0, 2.5);
+        assert_eq!(braced(&run(&mut c, &g, &mut player, west, false, 0.3)), 0);
+        // One that has not noticed them does nothing at all.
+        let mut c = with_enemy(EnemyKind::Ghoul, Vec2::new(2.5, 2.5));
+        c.fighter.gear.muffle = 1.0;
+        let mut player = Vec2::new(5.5, 2.5);
+        assert!(run(&mut c, &g, &mut player, west, false, 0.5).is_empty());
+    }
+
+    /// A room with a pillar in its top row and a cell at its east end,
+    /// sealed off, for a player no one in the room can see or reach.
+    fn room_and_cell() -> AsciiGrid {
+        AsciiGrid::new(&[
+            "################",
+            "#..#........#..#",
+            "#...........#..#",
+            "#...........#..#",
+            "################",
+        ])
+    }
+
+    #[test]
+    fn one_struck_unawares_rouses_those_near_that_can_see_it_and_no_further() {
+        let g = room_and_cell();
+        let pack = || {
+            let mut c = Combat::new();
+            for pos in [
+                // The one struck.
+                Vec2::new(4.5, 1.5),
+                // Near it and in plain sight.
+                Vec2::new(7.5, 1.5),
+                // Near it behind the pillar.
+                Vec2::new(2.5, 1.5),
+                // Out of its earshot, though within the second one's.
+                Vec2::new(11.5, 3.5),
+            ] {
+                c.enemies
+                    .push(Enemy::new(EnemyKind::Skeleton, false, 1, pos));
+            }
+            assert!(c.enemies[3].pos.distance(c.enemies[0].pos) > ALARM);
+            assert!(c.enemies[3].pos.distance(c.enemies[1].pos) < ALARM);
+            assert!(c.enemies[2].pos.distance(c.enemies[0].pos) < ALARM);
+            c
+        };
+        let noticed = |events: &[Event]| -> Vec<Vec2> {
+            events
+                .iter()
+                .filter_map(|e| match e {
+                    Event::EnemyNoticed { pos, .. } => Some(*pos),
+                    _ => None,
+                })
+                .collect()
+        };
+        let mut player = Vec2::new(13.5, 2.5);
+        // Nothing stirs by itself.
+        let mut c = pack();
+        assert!(run(&mut c, &g, &mut player, NORTH, false, 0.5).is_empty());
+        assert!(c.unnoticed());
+        // Hurt or killed outright, the one struck brings the one that can
+        // see it, and that one brings no one.
+        for damage in [1.0, 10_000.0] {
+            let mut c = pack();
+            hit(
+                &mut c,
+                &g,
+                Blow {
+                    damage,
+                    ..blow(0.0)
+                },
+            );
+            assert!(c.enemies[0].alarm);
+            let events = run(&mut c, &g, &mut player, NORTH, false, 1.0);
+            assert_eq!(noticed(&events), [Vec2::new(7.5, 1.5)], "{damage}");
+            assert!(!c.enemies.iter().any(|e| e.alarm));
+        }
+        // Muffled, the cry carries less far.
+        let mut c = pack();
+        c.fighter.gear.muffle = 0.5;
+        hit(
+            &mut c,
+            &g,
+            Blow {
+                damage: 1.0,
+                ..blow(0.0)
+            },
+        );
+        assert!(noticed(&run(&mut c, &g, &mut player, NORTH, false, 1.0)).is_empty());
+    }
+
+    #[test]
+    fn one_that_sees_the_player_brings_its_fellows_along() {
+        let g = gallery();
+        let mut c = Combat::new();
+        let (near, far) = (Vec2::new(8.0, 2.5), Vec2::new(12.5, 2.5));
+        c.enemies
+            .push(Enemy::new(EnemyKind::Skeleton, false, 1, near));
+        c.enemies
+            .push(Enemy::new(EnemyKind::Skeleton, false, 1, far));
+        let mut player = Vec2::new(1.5, 2.5);
+        let notice = c.enemies[0].stats.notice;
+        assert!(near.distance(player) < notice && far.distance(player) > notice);
+        let events = run(&mut c, &g, &mut player, Vec2::X, false, DT);
+        assert_eq!(
+            events,
+            [Event::EnemyNoticed {
+                kind: EnemyKind::Skeleton,
+                pos: near
+            }]
+        );
+        assert_eq!(c.enemies[1].mind, Mind::Idle);
+        let events = run(&mut c, &g, &mut player, Vec2::X, false, DT);
+        assert_eq!(
+            events,
+            [Event::EnemyNoticed {
+                kind: EnemyKind::Skeleton,
+                pos: far
+            }]
+        );
+        assert_eq!(c.enemies[1].mind, Mind::Chasing);
+    }
+
+    /// Looses one shot from `player` straight at the first enemy and runs
+    /// `seconds` in all.
+    fn loose_at(c: &mut Combat, grid: &AsciiGrid, player: &mut Vec2, seconds: f32) -> Vec<Event> {
+        let mut events = Vec::new();
+        for i in 0..(seconds / DT).round() as u32 {
+            let aim = (c.enemies[0].pos - *player).normalize();
+            c.tick(grid, player, aim, Controls::tap(i == 0), DT, &mut events);
+        }
+        events
+    }
+
+    fn sidesteps(events: &[Event]) -> usize {
+        count(events, |e| matches!(e, Event::EnemySidestepped { .. }))
+    }
+
+    fn shot_hits(events: &[Event]) -> usize {
+        count(events, |e| matches!(e, Event::ShotHit { .. }))
+    }
+
+    #[test]
+    fn a_ghoul_springs_aside_from_a_shot_but_not_from_the_next() {
+        let g = gallery();
+        let wait = EnemyKind::Ghoul.sidestep().unwrap();
+        assert_eq!(EnemyKind::Skeleton.sidestep(), None);
+        let mut c = armed(WeaponKind::Bow, 1.0);
+        let mut ghoul = Enemy::new(EnemyKind::Ghoul, false, 1, Vec2::new(12.5, 2.5));
+        ghoul.mind = Mind::Chasing;
+        // The spring alone: no pounce.
+        ghoul.charge_wait = 1000.0;
+        ghoul.health = 1000.0;
+        c.enemies.push(ghoul);
+        let mut player = Vec2::new(1.5, 2.5);
+        // The first arrow: it springs as the arrow nears...
+        let mut events = loose_at(&mut c, &g, &mut player, DT);
+        while sidesteps(&events) == 0 {
+            assert!(c.shots.len() <= 1 && events.len() < 10, "{events:?}");
+            events.extend(drive(
+                &mut c,
+                &g,
+                &mut player,
+                Vec2::X,
+                Controls::default(),
+                DT,
+            ));
+        }
+        assert!(close(c.enemies[0].sidestep_wait, wait, 2.0 * DT));
+        // ...and the second, hard on its heels, finds it: the first flies
+        // on to the wall behind.
+        let events = loose_at(&mut c, &g, &mut player, 1.0);
+        assert_eq!(sidesteps(&events), 0);
+        assert_eq!(shot_hits(&events), 1, "{events:?}");
+        assert_eq!(
+            count(&events, |e| matches!(e, Event::ShotSpent { .. })),
+            1,
+            "{events:?}"
+        );
+        // It sprang clear of the arrow's path, about its own width and more.
+        let stats = c.enemies[0].stats;
+        assert!(SIDESTEP > 2.0 * (stats.radius + SHOT_RADIUS));
+
+        // A skeleton never does.
+        let mut c = armed(WeaponKind::Bow, 1.0);
+        c.enemies.push(dummy(Vec2::new(12.5, 2.5)));
+        c.enemies[0].mind = Mind::Chasing;
+        let events = loose_at(&mut c, &g, &mut player, 1.3);
+        assert_eq!((sidesteps(&events), shot_hits(&events)), (0, 1));
+    }
+
+    #[test]
+    fn a_ghoul_cannot_spring_aside_in_a_narrow_passage_or_mid_blow() {
+        let passage = AsciiGrid::new(&["################", "#..............#", "################"]);
+        let ghoul = |mind: Mind| {
+            let mut c = armed(WeaponKind::Bow, 1.0);
+            let mut e = Enemy::new(EnemyKind::Ghoul, false, 1, Vec2::new(12.5, 1.5));
+            e.mind = mind;
+            e.charge_wait = 1000.0;
+            e.health = 1000.0;
+            c.enemies.push(e);
+            c
+        };
+        let mut player = Vec2::new(1.5, 1.5);
+        let mut c = ghoul(Mind::Chasing);
+        let events = loose_at(&mut c, &passage, &mut player, 1.3);
+        assert_eq!((sidesteps(&events), shot_hits(&events)), (0, 1));
+        assert_eq!(
+            c.enemies[0].sidestep_wait, 0.0,
+            "not spent on a spring not made"
+        );
+
+        // With all the room in the world, one busy with its own blow or
+        // reeling takes the shot too.
+        let g = gallery();
+        let mut player = Vec2::new(1.5, 2.5);
+        for mind in [
+            Mind::WindingUp { t: -10.0 },
+            Mind::Recovering { t: -10.0 },
+            Mind::Staggered {
+                t: 0.0,
+                length: 10.0,
+            },
+        ] {
+            let mut c = ghoul(mind);
+            c.enemies[0].pos = Vec2::new(12.5, 2.5);
+            let events = loose_at(&mut c, &g, &mut player, 1.3);
+            assert_eq!((sidesteps(&events), shot_hits(&events)), (0, 1), "{mind:?}");
         }
     }
 }
