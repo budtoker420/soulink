@@ -75,6 +75,11 @@ pub struct Settings {
     pub sensitivity: f32,
     /// Master volume in percent, 0 to [`VOLUME_MAX`].
     pub volume: u32,
+    /// Whether Discord is told what the player is doing (Rich Presence).
+    pub discord: bool,
+    /// The Discord application id to appear under, in place of the one
+    /// built into the game. Set in the settings file only.
+    pub discord_app_id: Option<u64>,
 }
 
 impl Default for Settings {
@@ -86,6 +91,8 @@ impl Default for Settings {
             screen_lines: None,
             sensitivity: 1.0,
             volume: VOLUME_MAX,
+            discord: true,
+            discord_app_id: None,
         }
     }
 }
@@ -418,6 +425,7 @@ mod tests {
                 screen_lines: SCREEN_LINES_CHOICES[i % SCREEN_LINES_CHOICES.len()],
                 sensitivity: snap_sensitivity(0.2 + 0.35 * i as f32),
                 volume: (i as u32 * 13) % 101,
+                ..Settings::default()
             });
         }
         cases.push(Settings {
@@ -425,6 +433,7 @@ mod tests {
             screen_lines: Some(360),
             sensitivity: SENSITIVITY_MIN,
             volume: 0,
+            ..Settings::default()
         });
         for s in cases {
             let text = s.to_text();
@@ -435,6 +444,7 @@ mod tests {
             screen_lines: Some(480),
             sensitivity: 1.25,
             volume: 40,
+            ..Settings::default()
         }
         .to_text();
         assert!(text.contains("\nfps_cap = 165\n"), "{text}");
@@ -653,6 +663,7 @@ mod tests {
             screen_lines: Some(540),
             sensitivity: 0.75,
             volume: 64,
+            ..Settings::default()
         };
         save(&path, &s).unwrap();
         assert_eq!(load(&path), s);

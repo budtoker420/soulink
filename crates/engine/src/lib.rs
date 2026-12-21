@@ -8,6 +8,7 @@
 pub mod app;
 pub mod audio;
 pub mod camera;
+pub mod discord;
 mod font;
 pub mod gpu;
 pub mod image;
