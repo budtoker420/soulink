@@ -89,7 +89,9 @@ Working today:
   all the way round, and War Cry, which throws everything near off its
   footing; the Ranger Volley, three arrows at once, and Piercing Shot, an
   arrow that flies on through all it strikes; the Mage Nova, a blast that
-  hurls back what crowds them, and Blink, a step through the air.
+  hurls back what crowds them, and Blink, a step through the air. Each
+  has a well on the HUD that shows it ready, cooling down with the
+  seconds left, or out of reach, and its own sound and motion in the hand.
 - **Traits**: one may be picked for a run on the class screen, free, to
   reshape how the class plays: Bloodinfused or Alexithymia for the
   Barbarian, Big Game Hunter for the Ranger, Powersurge or Believer for the
@@ -115,8 +117,8 @@ Working today:
 - **Screens**: a HUD, a pause screen that shows the run's seed, and settings
   for frame rate, screen lines (the world drawn in fewer lines of pixels,
   as a screen of 2001 had it; off by default), mouse sensitivity, volume
-  and whether Discord is told. Every perk and trait has a small picture
-  of its own.
+  and whether Discord is told. Every perk, skill and trait has a small
+  picture of its own.
 - **Discord**: Rich Presence. With a Discord application id, the Discord
   running on the same machine shows where the player is and who they are
   playing ("Layer 2, floor 3 of 5", "Level 4 Barbarian") and how long the
@@ -127,7 +129,7 @@ Working today:
   was left, floor and all. Death deletes it.
 - **Starting a run**: the game opens on the saved characters, or on the
   class screen if there are none; choosing a class begins a new run.
-- **Tooling**: around 1,300 unit tests, and command-line flags that render a
+- **Tooling**: around 1,370 unit tests, and command-line flags that render a
   screenshot, a model, the textures or the sounds without anyone at the keyboard.
 
 Not built yet: the Ranger's Steampunk trait (after 1.0).
@@ -144,7 +146,8 @@ none, and a new run starts in the town with a seed of its own. Useful
 flags go after `--`, for example `cargo run -p game -- --seed 7 --class mage`
 to begin a mage at once on a chosen seed, `--trait believer` to begin with a
 trait, `--depth 3` to start on a floor of the dungeon, or `--light lantern`
-to start with a lantern at the belt (or `--light torch`, a torch in hand). The screenshot and map modes use seed 1 unless given one, so their
+to start with a lantern at the belt (or `--light torch`, a torch in hand), or
+`--skills` to start with the class's two skills trained. The screenshot and map modes use seed 1 unless given one, so their
 output repeats, and `--lines 480` draws a screenshot in 480 screen lines.
 Run with `--help` for the full list.
 

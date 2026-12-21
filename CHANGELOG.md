@@ -43,9 +43,47 @@ spec (`docs/SPEC.md`) holds the current ones.
 - **The enchants count them as the blows they are made of.** A Whirl is a
   heavy swing (Plunder pays on its kill, Riposte answers through it), the
   arrows of a Volley and a Piercing Shot are arrows, and a Nova is a
-  blast.
-  Flurry counts a Whirl or a Nova as one hit however many it reaches,
-  and a Piercing Shot once for each enemy it goes through.
+  blast. Flurry counts a Whirl or a Nova as one hit however many it
+  reaches, and a Piercing Shot once for each enemy it goes through.
+- **A well on the HUD for each skill trained**, right of the belt, with
+  the skill's sigil and its key over it: full colour when ready, dimmed
+  and shaded from the top with the seconds left while it cools down,
+  dimmed when there is not the stamina, the mana or the right thing in
+  hand, lit in brass while it is under way. With no skill trained there
+  is nothing new to see.
+- **The screens know the skills.** The trainer's row for a skill carries
+  a "Skill" tag and its key, and says what it costs, how long this
+  character waits for it and what it needs in hand ("30 stamina", "8.5 s
+  cooldown", "needs a melee weapon"). The class screen's card lists all
+  six things a class can learn, perks and skills in the trainer's order.
+  The character sheet shows all six in two columns, a trained skill with
+  its tag and key, and the mouse over any of them says what it is in the
+  status bar. Wisdom now "Governs spell power, cooldowns". Each skill has
+  a sigil of its own.
+- **Each skill has a voice of its own**, synthesised like everything
+  else: a round whoosh for Whirl that peaks as it lands, a breath and a
+  bellow for War Cry, one thick release of three strings for Volley, a
+  tighter draw and a harder release for Piercing Shot, a gathering and a
+  burst bigger than a bolt's for Nova, air snapping shut for Blink. A
+  skill not ready or wanting another weapon gives a soft refusal. A pack
+  staggered or felled in one tick is now heard as three at most, spread a
+  little and the later ones softer, for every blow and not only the
+  skills. `--sounds` writes them and a `skills.wav`. They have been
+  measured and tested but not yet listened to by anyone.
+- **The weapon in hand shows each skill**: swept across the whole view
+  for a Whirl, thrown wide and shaking for a War Cry, canted with three
+  arrows on the string for a Volley, drawn tighter and harder for a
+  Piercing Shot, raised and brought down for a Nova, dipped for a Blink.
+  A War Cry shudders the view; a Whirl never turns it. A Nova throws a
+  cold burst of light with a ring going out along the ground to the
+  blast's edge, and a Blink a small flash where the mage was and where
+  they now stand.
+- **New flags.** `--skills` starts with the class's two skills trained,
+  the character raised to level 7 if short of it, nothing paid.
+  `--use-skill z` or `x` with `--screenshot` also presses that skill and
+  runs on for the `--attack` seconds, or half a second, before the
+  picture. `--pose` with a skill's name and `--swing` pictures the
+  weapon that far through the skill.
 - **Saves** write a trained skill by its key with the perks (`whirl`,
   `war-cry`, `volley`, `piercing-shot`, `nova`, `blink`), and it comes
   back on its key. Cooldowns are not kept.
@@ -55,7 +93,7 @@ spec (`docs/SPEC.md`) holds the current ones.
   layer, with the perks and potions, in 35 runs of 36, at the cost of a
   piece of gear; the second after a cleared second layer in every run,
   with the last perk.
-- About thirty more tests.
+- About sixty more tests.
 
 #### Discord can say where you are
 

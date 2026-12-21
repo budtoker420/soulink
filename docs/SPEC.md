@@ -730,7 +730,13 @@ keeps.
   heaviest (the sub-boss's, or the lord's on his floor), and that no armour
   turns more than 75%. A piece that carries armour, picked out in the pack
   or at the merchant's, says what wearing it would make of that share
-  ("Turns 10% to 14%"), counting what it would take the place of. Under
+  ("Turns 10% to 14%"), counting what it would take the place of.
+  **(proposed)** The perks and skills, all six, stand in two columns, the
+  rows drawn closer and in smaller lettering when a trait and the enchants
+  worn leave less room. A trained skill shows the "Skill" tag and its key
+  where a perk's note would be, and pointing at any row with the mouse
+  says in the status bar what it is: its name, where it stands and what it
+  does, and for a skill its key, cost, cooldown and what it needs. Under
   the perks it names the run's trait and the class's passive, what each gives and, in
   red, what it costs, and where a trait's count stands ("Rage 90 of 150").
 - **Consumables** (potions and the like) are a third kind of item beside
@@ -849,7 +855,8 @@ keeps.
   more.
   Stealth has no system yet. On the character sheet an
   attribute says in a few words what it governs ("Governs health and
-  regeneration", "Governs pace and stamina").
+  regeneration", "Governs pace and stamina", "Governs spell power,
+  cooldowns").
 - **Classes**: the player picks a class at the start of a run. A class sets
   the character's base attributes and has its own perks and skills.
 - **The class screen** comes up whenever a new character is to set out:
@@ -858,7 +865,9 @@ keeps.
   picked. It shows the three classes side by side, each with its emblem, a
   line on what it is, its starting attributes (the two it leans on picked
   out), health and mana, what it sets out with (its weapon, a chest piece,
-  its potions and a torch), what it can learn, and its
+  its potions and a torch), what it can learn (its four perks and two
+  skills, in the trainer's order with their levels, a skill marked with
+  the same tag and key as on the trainer's screen), and its
   traits: "No trait" and each of the class's own, one of them picked, with
   what the pick gives and, in red, what it costs, and under them the
   class's passive if it has one. Over the cards, the coin passed on that
@@ -955,6 +964,14 @@ keeps.
     run (35 of 36), at the cost of a piece of the merchant's gear. A
     cleared second layer always brings the level for the second, and it
     is in reach then in every run (36 of 36), with the last perk.
+  - **On the command line**, `--skills` starts with the class's two skills
+    trained and on their keys, ready, the character raised to level 7 if
+    short of it, nothing paid and no perk trained with them. `--use-skill
+    z` or `x` with `--screenshot` does the same, then presses that skill's
+    key and lets the game run on for the `--attack` seconds if given (no
+    attack is made), else half a second, before the picture is taken from
+    where the player then stands. How a skill looks and sounds is in
+    section 4.8.
 - Three classes at 1.0: **Barbarian, Ranger, Mage**. **(proposed)** One per
   attack kind: Barbarian for melee, Ranger for ranged, Mage for magic.
 
@@ -1063,8 +1080,9 @@ keeps.
   save word of their own, kept apart from the name the screens show, so a
   name can change without a save noticing.
 - On the command line, asking for a class, a place to start or something
-  to start with (`--class`, `--depth`, `--pos`, `--town`, `--xp`, `--coins`,
-  `--loot`, `--waystone`, `--light`, `--explored`, `--reveal`) skips both screens and begins that
+  to start with (`--class`, `--depth`, `--pos`, `--town`, `--xp`, `--skills`,
+  `--use-skill`, `--coins`, `--loot`, `--waystone`, `--light`, `--explored`,
+  `--reveal`) skips both screens and begins that
   run at once as a new character, saved like any other.
 
 ### 4.8 Presentation
@@ -1136,6 +1154,40 @@ keeps.
   and a kill that gives coin, stamina and mana at once is heard as three
   small sounds one after another. Each is heard once a tick however many
   did it. The steady enchants (Leeching, Cruel and the like) make no sound.
+- **(proposed)** **The skills are heard**, each in a synthesised voice of
+  its own (section 4.6). Whirl is a long round whoosh that starts with
+  the skill and is paced by the weapon in hand to be loudest as the blow
+  lands, its blows through a pack heard a little further apart than a
+  plain swing's. War Cry is a deep breath drawn in as it starts and the
+  player's own bellow as it lands, rough and open, and a pack it throws
+  off its feet answers a moment later. Volley is the bow's own draw and
+  then one thick release of three strings let go a hair apart. Piercing
+  Shot is a longer, tighter draw and a harder, sharper release. Nova is a
+  quick gathering rise, cut off as it bursts, then a bolt's burst made
+  bigger and colder, smaller from a wand. Blink is the air snapping shut.
+  A skill refused because it is not ready or wants another weapon gives a
+  soft refusal; one refused for want of stamina or mana gives only the
+  bar's own sound. In any tick, a pack staggered or felled at once is
+  heard as three at most, one after another and the later ones softer, so
+  a Whirl or a Nova among five neither clips nor rattles; one alone sounds
+  as it always did. `--sounds` writes each new sound and `skills.wav`, the
+  six used among a pack of five. These sounds have been measured and
+  tested but not yet listened to by anyone.
+- **(proposed)** **The skills are seen in the hand.** While a skill is
+  under way the held weapon shows it in place of a swing. Whirl draws the
+  weapon far back to the right and sweeps it across the whole view and on
+  round out of sight to the left, and the view itself never turns. War
+  Cry throws whatever is held out wide and up, shaking with the bellow,
+  and the view shudders, strongest as the bellow comes. Volley is drawn
+  with the bow canted far over and three arrows on the string; Piercing
+  Shot drawn upright, tighter to the eye and harder. Nova raises the staff
+  or wand high as it gathers and brings it down hard as it bursts. Blink
+  dips the hand. In the world, a Nova throws a cold burst of light bigger
+  than a bolt's, with a ring going out along the ground to the blast's
+  edge, and a Blink leaves a small flash where the mage was and where they
+  now stand. `--pose` with a skill's name (`--pose whirl`, `--pose
+  war-cry`) and `--swing` pictures the held weapon that far through the
+  skill in a `--screenshot`.
 - **[Town] has a sky.** A fine night: near black overhead paling to a
   grey-blue horizon, a scatter of fixed stars that thin out low down, and
   a moon over the lane to the south with a soft ring of light round it.
@@ -1176,7 +1228,18 @@ keeps.
   a slim bar in a colour of its own and the count, brighter while it is at
   work, with the key beside it ("R") when it can be loosed. Loosing the
   rage is heard as a rush of blood, too little rage as a dull beat, and
-  each Powersurge kill as a small shimmer. The coin held shows small under
+  each Powersurge kill as a small shimmer. **(proposed)** Each trained
+  skill has a small iron-framed well at the bottom of the screen, right of
+  the belt past the room the belt keeps for the sight elixir's mark, in key
+  order, with the skill's sigil in it and its key's letter over it as the
+  belt numbers its cells. Ready, the picture is in full colour. Cooling
+  down, it is dimmed, a shade lies over the part not yet back and drains
+  away from the top as it comes back, and the whole seconds left stand in
+  the middle. Unable to start for want of stamina, mana or the right thing
+  in hand, it is dimmed. Under way, the well is lit in brass. The letter
+  is plain while the skill can be had and barely there while it cools
+  down or cannot start. A skill not trained has no well, so a character
+  with none sees nothing there. The coin held shows small under
   the minimap; coin just gained shows under it in old brass ("+12") and
   coin just spent dimmer ("-40"), fading as the experience gain does. In
   [Town] the floor depth reads "Town".
@@ -1199,14 +1262,23 @@ keeps.
   right click, buys or sells.
 - **The trainer's screen** lists everything the class can learn, in order,
   a row each: its sigil, its name and what it does, whether it is learned,
-  ready to train or locked, the level it needs and its price. Up and Down
-  choose, Enter or E trains; the mouse works as at the merchant's.
-- **Sigils.** Every perk, every trait and the Mage's passive has a small
-  picture of its own, sixteen pixels square (a stretched hide for Thick
-  Hide, a winged boot for Fleet Foot, a stroke of lightning for
-  Powersurge). The trainer's rows and the character sheet show it beside
-  the name: in its own colours once the perk can be had, a dim silhouette
-  while it is locked.
+  ready to train or locked, the level it needs and its price. **(proposed)**
+  A skill's row carries a small "Skill" tag and its key in a box after its
+  name, and says what it costs to use, its cooldown as this character's
+  Wisdom has it, to the half second, and what it needs in hand if
+  anything: "30 stamina", "8.5 s cooldown", "needs a melee weapon", dotted
+  apart. On a narrower window these go to the line under the name, and
+  on the narrowest the cooldown is shortened to "8.5 s". The status bar
+  names it a skill with its key ("Skill, key Z") and gives what it does
+  with the same facts. Up and Down choose, Enter or E trains; the mouse
+  works as at the merchant's.
+- **Sigils.** Every perk, every skill, every trait and the Mage's passive
+  has a small picture of its own, sixteen pixels square (a stretched hide
+  for Thick Hide, a winged boot for Fleet Foot, a ring bursting outward
+  for Nova, a stroke of lightning for Powersurge). The trainer's rows and
+  the character sheet show it beside the name: in its own colours once
+  the perk can be had, a dim silhouette while it is locked. A skill's is
+  the picture in its well on the HUD as well.
 - The window carries the game's own mark in its title bar and on the
   taskbar: a torch burning in the dark, framed in brass.
 - Map: a minimap on the HUD and a full map on M, both showing only what the
@@ -1369,8 +1441,8 @@ to hold every one, in the order they are declared. All of it is in
 | Enchant | `enchants.rs`, `Enchant::def` | A kind and its row: name, key, prefix, suffix, unit, range, cap, what it says it does, the classes it does not suit. Its sound, if it makes one, and where it fits. One that only scales a number the fight already reads needs no more; a new effect also needs its number in `Gear` and the line in `combat.rs` that reads it. |
 | Rarity | `items.rs`, `Rarity::def` | A kind and its row: name, save number, colour, shine, damage and armour, bonuses, enchants, name words, drop and stock weights, worth. |
 | Potion or other consumable | `items.rs`, `Consumable::def` | A kind and its row: name, key, worth, what it says it does. Then what using it does (`potions.rs`), a model, an icon, and where it is found and sold. |
-| Trained perk | `training.rs`, a `PerkDef` in its class's list | One row: key, name, what it says, sigil, level, price, effects. And the sigil's picture. The class screen has room for four to a class. |
-| Skill | `skills.rs`, `Skill::def` | A kind and its row: name, what it says, key, cost in stamina or mana, cooldown, what it needs in hand, windup and recovery, sigil. Then what it does as it lands, its arm in `Combat::land_skill`, which the compiler lists; a row in its class's training list (`training.rs`) with its save key, level and price; the sigil's picture; and its sounds and motion. Each class has one skill to a key. |
+| Trained perk | `training.rs`, a `PerkDef` in its class's list | One row: key, name, what it says, sigil, level, price, effects. And the sigil's picture. The class screen has room for six lines to a class, the perks and the skills together. |
+| Skill | `skills.rs`, `Skill::def` | A kind and its row: name, what it says, key, cost in stamina or mana, cooldown, what it needs in hand, windup and recovery, sigil. Then what it does as it lands, its arm in `Combat::land_skill`, which the compiler lists; a row in its class's training list (`training.rs`) with its save key, level and price; the sigil's picture, which is its well on the HUD too; its sounds, its arms in `skill_started_cue` and `skill_landed_cue` in `sound/mod.rs`, which the compiler lists; and its motion in the hand in `actors.rs` (`skill_overlay`, or the melee, bow or staff pose it changes), which the compiler does not list, since a skill with no motion of its own is left at the weapon's. Each class has one skill to a key. |
 | Trait | `traits.rs`, `Trait::def` | A kind and its row: name, key, class, what it gives and costs, sigil, effects. Then its arm in what a kill, a tick and the gauge do, which the compiler lists. The class screen has room for two to a class. |
 | Texture layer | `textures/mod.rs`, `LAYERS` | A number and a row: name, what paints it, whether it is a patched picture or a finish that must tile. |
 
