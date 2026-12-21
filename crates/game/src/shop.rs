@@ -51,6 +51,10 @@ pub const TROPHY_WORTH: u64 = 5 * JEWEL_WORTH;
 pub const HEALTH_POTION_WORTH: u64 = 15;
 pub const MANA_POTION_WORTH: u64 = 12;
 pub const SIGHT_ELIXIR_WORTH: u64 = 30;
+/// A waystone is worth two elixirs: a full rest and a trip to the merchant
+/// in the middle of a layer. It is found, never stocked, so this is only
+/// what it sells for (an eighth: 7 coin on the first floor).
+pub const WAYSTONE_WORTH: u64 = 60;
 /// What each rarity multiplies a piece's worth by, common first: a
 /// legendary is worth eight commons.
 pub const RARITY_WORTH: [u64; 5] = [1, 2, 3, 5, 8];
@@ -84,8 +88,7 @@ fn base_worth(item: &Item) -> u64 {
         ItemKind::Consumable(Consumable::HealthPotion(_)) => return HEALTH_POTION_WORTH,
         ItemKind::Consumable(Consumable::ManaPotion(_)) => return MANA_POTION_WORTH,
         ItemKind::Consumable(Consumable::SightElixir) => return SIGHT_ELIXIR_WORTH,
-        // A stand-in until the waystone has a worth of its own.
-        ItemKind::Consumable(Consumable::Waystone) => return SIGHT_ELIXIR_WORTH,
+        ItemKind::Consumable(Consumable::Waystone) => return WAYSTONE_WORTH,
     };
     let bonus: u64 = Attribute::ALL
         .iter()
@@ -454,6 +457,37 @@ mod tests {
     }
 
     #[test]
+    fn the_merchant_never_stocks_a_waystone_but_buys_one() {
+        let mut ids = ItemIds::new();
+        for class in Class::ALL {
+            for layer in 1..=8 {
+                for seed in 0..40 {
+                    let stock = Stock::for_visit(seed, layer, class, &mut ids);
+                    assert!(
+                        stock
+                            .items
+                            .iter()
+                            .all(|i| i.kind != ItemKind::Consumable(Consumable::Waystone)),
+                        "{class:?} layer {layer} seed {seed}"
+                    );
+                }
+            }
+        }
+        // One found on the first floor sells for an eighth of its worth;
+        // sold, it joins the stall and can be bought back at its worth.
+        let stone = consumable(Consumable::Waystone, 1);
+        assert_eq!(value(&stone), WAYSTONE_WORTH);
+        assert_eq!(sell_price(&stone), 7);
+        assert_eq!(buy_price(&stone), WAYSTONE_WORTH);
+        let mut ch = shopper(0);
+        let at = ch.inventory.add(stone.clone()).unwrap();
+        let mut stock = Stock::default();
+        assert_eq!(sell(&mut ch, &mut stock, at), Ok(7));
+        assert_eq!(ch.currency, 7);
+        assert_eq!(stock.items, vec![stone]);
+    }
+
+    #[test]
     fn worth_follows_kind_rarity_level_and_bonuses() {
         // A common sword with one bonus point on the first floor.
         assert_eq!(value(&sword(Rarity::Common, 1)), WEAPON_WORTH + BONUS_WORTH);
@@ -490,6 +524,9 @@ mod tests {
             let mana = value(&consumable(Consumable::ManaPotion(35), level));
             let sight = value(&consumable(Consumable::SightElixir, level));
             assert!(mana < health && health < sight);
+            // A waystone is worth two elixirs.
+            let waystone = value(&consumable(Consumable::Waystone, level));
+            assert_eq!(waystone, 2 * sight, "level {level}");
             for gear in real_items().iter().filter(|i| !i.is_consumable()) {
                 let common = Item {
                     rarity: Rarity::Common,
