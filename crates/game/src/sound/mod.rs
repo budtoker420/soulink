@@ -282,6 +282,13 @@ pub fn bed_trim_for(samples: &[f32]) -> f32 {
 /// of things; they are seldom heard close (see [`ambience`]). So do
 /// [Town]'s far-off sounds.
 ///
+/// An enemy gathering itself to charge is the warning for something
+/// coming from across the room, and stands over the middle, above any
+/// tell and above the voices: the brute's roar, harsh and peaky, a step
+/// higher still to come out as loud. Its setting off rushes a little over
+/// a swing, a wall stopping it thuds over the middle, and a spring aside
+/// from a shot scrabbles with the swings.
+///
 /// In [Town]: a few coins clink with the handling of things and a fistful
 /// poured sits with the tells; the townsfolk greet the player low, under
 /// any of it; a lesson learned rings with the level-up's bell, and going
@@ -329,6 +336,10 @@ pub fn tier(id: SoundId) -> f32 {
         NoticeSkeleton | NoticeGhoul | NoticeBrute | DeathSkeleton | DeathGhoul => 0.0,
         PlayerHurt | SecretDoor | LevelUp => 0.0,
         NoticeLord | DeathBrute | DeathLord | GuardBreak | PlayerDeath | BoltBurst => 4.0,
+        Scrabble => -4.0,
+        Rush => -2.0,
+        BraceGhoul | BraceLord | Crash => 2.0,
+        BraceBrute => 3.0,
     }
 }
 
@@ -434,6 +445,8 @@ fn is_voice(id: SoundId) -> bool {
             | IdleBrute
             | GreetMerchant
             | GreetTrainer
+            | BraceGhoul
+            | BraceBrute
     )
 }
 
@@ -625,12 +638,47 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
             }),
             // How it turned out is told by the player's own events.
             Event::EnemyBlow { .. } => {}
-            // Stand-ins until the charge and the sidestep have sounds of
-            // their own.
-            Event::EnemyBraced { .. }
-            | Event::EnemyCharged { .. }
-            | Event::EnemyCrashed { .. }
-            | Event::EnemySidestepped { .. } => {}
+            // Gathering itself to charge: the warning a player looking
+            // elsewhere gets, in a voice of its own and not its tell, and
+            // played louder than any tell so that it carries across a room.
+            // A skeleton has no charge; should one brace, its jaw chatters.
+            Event::EnemyBraced { kind, pos } => out.push(match kind {
+                EnemyKind::Skeleton => Cue::new(SoundId::NoticeSkeleton).at(pos),
+                EnemyKind::Ghoul => Cue::new(SoundId::BraceGhoul).at(pos),
+                EnemyKind::Brute => Cue::new(SoundId::BraceBrute).at(pos),
+                EnemyKind::Lord => Cue::new(SoundId::BraceLord).at(pos),
+            }),
+            // Setting off: a rush of air and feet, lighter and quicker for
+            // the small, deeper for the brute; the lord's blade cuts the air
+            // ahead of it.
+            Event::EnemyCharged { kind, pos } => {
+                let (rate, gain) = match kind {
+                    EnemyKind::Skeleton => (1.1, 0.7),
+                    EnemyKind::Ghoul => (1.18, 0.75),
+                    EnemyKind::Brute => (0.85, 1.0),
+                    EnemyKind::Lord => (1.0, 0.9),
+                };
+                out.push(Cue::new(SoundId::Rush).at(pos).rate(rate).gain(gain));
+                if kind == EnemyKind::Lord {
+                    out.push(Cue::new(SoundId::SwingHeavy).at(pos).rate(0.88));
+                }
+            }
+            // A wall stopping it: a body slammed into stone, heaviest for
+            // the brute. Any reel that follows says so itself.
+            Event::EnemyCrashed { kind, pos } => out.push(match kind {
+                EnemyKind::Skeleton => Cue::new(SoundId::Crash).at(pos).rate(1.15).gain(0.6),
+                EnemyKind::Ghoul => Cue::new(SoundId::Crash).at(pos).rate(1.18).gain(0.6),
+                EnemyKind::Brute => Cue::new(SoundId::Crash).at(pos),
+                EnemyKind::Lord => Cue::new(SoundId::Crash).at(pos).rate(0.95).gain(0.85),
+            }),
+            // A spring aside from a shot: claws scrabbling on the stone.
+            Event::EnemySidestepped { kind, pos } => out.push(match kind {
+                EnemyKind::Ghoul => Cue::new(SoundId::Scrabble).at(pos),
+                EnemyKind::Skeleton => Cue::new(SoundId::Scrabble).at(pos).rate(1.1),
+                EnemyKind::Brute | EnemyKind::Lord => {
+                    Cue::new(SoundId::Scrabble).at(pos).rate(0.85).gain(1.2)
+                }
+            }),
             // The string or the spell let go, over where it stands.
             Event::EnemyShot { shot, pos, .. } => out.push(match shot {
                 ShotKind::Arrow => Cue::new(SoundId::BowRelease).at(pos),
@@ -2212,6 +2260,41 @@ mod tests {
             assert!(reel.iter().all(|c| c.at == Some(p)));
         }
 
+        // Closing the distance: a brace in a voice of its own, louder than
+        // the tell before a blow and not the same sound; a rush as it sets
+        // off; a crash against a wall; a scrabble aside from a shot; all
+        // where it is.
+        for kind in [EnemyKind::Ghoul, EnemyKind::Brute, EnemyKind::Lord] {
+            let brace = cues_for(&[Event::EnemyBraced { kind, pos: p }], Hand::Bow);
+            let tell = cues_for(&[Event::EnemyWindup { kind, pos: p }], Hand::Bow);
+            assert_eq!(brace.len(), 1, "{kind:?}");
+            assert_ne!(brace[0].id, tell[0].id, "{kind:?}");
+            assert!(tier(brace[0].id) > tier(tell[0].id), "{kind:?}");
+            assert_eq!(brace[0].at, Some(p));
+        }
+        for kind in [
+            EnemyKind::Skeleton,
+            EnemyKind::Ghoul,
+            EnemyKind::Brute,
+            EnemyKind::Lord,
+        ] {
+            let one = |e: Event| cues_for(&[e], Hand::Light);
+            let rush = one(Event::EnemyCharged { kind, pos: p });
+            assert_eq!(rush[0].id, SoundId::Rush, "{kind:?}");
+            assert_eq!(rush.len(), if kind == EnemyKind::Lord { 2 } else { 1 });
+            let crash = one(Event::EnemyCrashed { kind, pos: p });
+            assert_eq!(ids(&crash), [SoundId::Crash], "{kind:?}");
+            let aside = one(Event::EnemySidestepped { kind, pos: p });
+            assert_eq!(ids(&aside), [SoundId::Scrabble], "{kind:?}");
+            assert_eq!(one(Event::EnemyBraced { kind, pos: p }).len(), 1);
+            for cue in rush.iter().chain(&crash).chain(&aside) {
+                assert_eq!(cue.at, Some(p), "{kind:?}");
+            }
+        }
+        // The brute's is the heaviest crash.
+        let crash = |kind| cues_for(&[Event::EnemyCrashed { kind, pos: p }], Hand::Light)[0];
+        assert!(crash(EnemyKind::Brute).rate < crash(EnemyKind::Ghoul).rate);
+
         // The player hurt, hard and soft, and dying.
         assert_eq!(
             ids(&cues_for(&[Event::PlayerHit { damage: 5.0 }], Hand::Light)),
@@ -2448,6 +2531,10 @@ mod tests {
             events.push(Event::EnemyWindup { kind, pos: p });
             events.push(Event::EnemyCommitted { kind, pos: p });
             events.push(Event::EnemyStaggered { kind, pos: p });
+            events.push(Event::EnemyBraced { kind, pos: p });
+            events.push(Event::EnemyCharged { kind, pos: p });
+            events.push(Event::EnemyCrashed { kind, pos: p });
+            events.push(Event::EnemySidestepped { kind, pos: p });
             for elite in [false, true] {
                 events.push(Event::EnemyDied {
                     kind,

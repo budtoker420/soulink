@@ -1,5 +1,6 @@
-//! The dungeon's creatures noticing, drawing back to strike and dying, and
-//! the player's own body taking a blow and falling.
+//! The dungeon's creatures noticing, drawing back to strike, gathering
+//! themselves to charge, charging and dying, and the player's own body
+//! taking a blow and falling.
 //!
 //! The ghoul, the brute, the lord and the player have voices: a glottal
 //! pulse train with an unsteady pitch, through the formants of a throat.
@@ -500,6 +501,180 @@ pub(super) fn tell_heavy(d: &mut Dice) -> Vec<f32> {
     darken(&l, 5000.0)
 }
 
+// ----- enemies closing the distance ----------------------------------------------------
+//
+// The brace is the warning a player looking elsewhere gets that something
+// is about to rush them from across the room: each kind's is its own,
+// longer, higher or harsher than its tell before a blow, and it is played
+// louder (see `tier` in the sound module).
+
+/// A ghoul gathering itself to pounce: a hiss through bared teeth that
+/// rises into a shriek, at its height as it springs. Far higher than its
+/// snarl before a blow, the mouth wide.
+pub(super) fn brace_ghoul(d: &mut Dice) -> Vec<f32> {
+    let throat = ghoul_throat(d);
+    let p = d.vary(1.0, 0.06);
+    let k =
+        |at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32| key(at, hz * p, loud, voiced, mouth);
+    let keys = [
+        k(0.0, 120.0, 0.0, 0.0, 1.2),
+        k(0.1, 124.0, 0.55, 0.0, 1.25),
+        k(0.22, 150.0, 0.65, 0.45, 1.3),
+        k(0.34, 228.0, 1.0, 1.0, 1.45),
+        k(0.5, 238.0, 0.95, 1.0, 1.45),
+        k(0.58, 230.0, 0.0, 0.7, 1.4),
+    ];
+    let mut l = Layers::new();
+    l.add(&voice(d, &throat, &keys), 0.0, 1.0);
+    // Spittle and air through the teeth under the hiss, gone as the voice
+    // takes over.
+    let teeth = rustle(d, 0.34, 1800.0, 4600.0, |t| bump(t, 0.0, 0.12, 0.34));
+    l.add(&teeth, 0.0, 0.3);
+    darken(&l, 6000.0)
+}
+
+/// The sub-boss gathering itself to charge: a roar out of its chest, the
+/// mouth thrown wide, rising and held; its plate shifting as it rears and
+/// a heel dragged back twice over the stone as it paws.
+pub(super) fn brace_brute(d: &mut Dice) -> Vec<f32> {
+    let mut throat = brute_throat(d);
+    throat.rough = d.range(0.7, 0.78);
+    let p = d.vary(1.0, 0.06);
+    let k =
+        |at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32| key(at, hz * p, loud, voiced, mouth);
+    let keys = [
+        k(0.0, 60.0, 0.0, 0.3, 1.0),
+        k(0.12, 68.0, 0.75, 0.9, 1.2),
+        k(0.35, 90.0, 1.0, 1.0, 1.35),
+        k(0.65, 94.0, 1.0, 1.0, 1.35),
+        k(0.85, 80.0, 0.6, 0.9, 1.2),
+        k(1.0, 70.0, 0.0, 0.6, 1.0),
+    ];
+    let mut l = Layers::new();
+    l.add(&voice(d, &throat, &keys), 0.0, 1.0);
+    let f = d.vary(220.0, 0.08);
+    l.add(&clank(d, f, 0.3, 2200.0), 0.02, 0.15);
+    for at in [d.range(0.5, 0.56), d.range(0.78, 0.84)] {
+        let scrape = rustle(d, 0.16, 200.0, 1500.0, |t| ad(t, 0.01, 0.05));
+        l.add(&scrape, at, 0.2);
+        l.add(&slump(d, 120.0, 60.0, 0.03, 900.0, 0.7), at, 0.08);
+    }
+    darken(&l, 5000.0)
+}
+
+/// The boss gathering itself to lunge: a breath hauled in inside its helm,
+/// and over it the greatsword's steel scraping back along the stone as it
+/// is drawn low, ringing as it stops.
+pub(super) fn brace_lord(d: &mut Dice) -> Vec<f32> {
+    let throat = lord_throat(d);
+    let keys = [
+        key(0.0, 44.0, 0.0, 0.0, 0.9),
+        key(0.25, 44.0, 0.9, 0.0, 0.95),
+        key(0.42, 44.0, 0.0, 0.0, 0.9),
+    ];
+    let mut l = Layers::new();
+    let breath = helm(&voice(d, &throat, &keys), d.range(1.1, 1.5), 0.45);
+    l.add(&breath, 0.0, 0.6);
+    // Steel dragged: noise through a blade's modes, swelling as it is
+    // drawn and stopping short.
+    let (start, stop) = (d.range(0.06, 0.1), d.range(0.44, 0.5));
+    let mut drag = band4(&pink(d, samples(stop + 0.01)), 700.0, 5000.0);
+    let grain = wander(d, stop + 0.01, 0.008);
+    for (i, x) in drag.iter_mut().enumerate() {
+        *x *= bump(time(i), start, stop * 0.8, stop) * (0.6 + 0.4 * grain[i]);
+    }
+    let base = d.vary(540.0, 0.06);
+    let blade: Vec<Partial> = PLATE
+        .iter()
+        .take(10)
+        .map(|&r| {
+            (
+                base * r * d.vary(1.0, 0.02),
+                0.3 * r.powf(-0.5),
+                r.powf(-0.6) * d.range(0.6, 1.0),
+            )
+        })
+        .collect();
+    let mut scrape = modal(&drag, &blade, stop + 0.4);
+    normalize(&mut scrape, 1.0);
+    l.add(&scrape, 0.0, 1.0);
+    let mut grit = drag.clone();
+    normalize(&mut grit, 1.0);
+    l.add(&grit, 0.0, 0.25);
+    let f = d.vary(base * 1.5, 0.05);
+    l.add(&clank(d, f, 0.5, 4500.0), stop - 0.01, 0.35);
+    darken(&l, 5000.0)
+}
+
+/// Something setting off on a charge: the air it shoves aside swelling
+/// and falling away, and a quick drum of feet on stone under it, closer
+/// together as it gathers speed.
+pub(super) fn rush(d: &mut Dice) -> Vec<f32> {
+    let seconds = d.range(0.6, 0.7);
+    let crest = d.range(0.25, 0.32);
+    let speed = move |t: f32| bump(t, 0.0, crest, seconds);
+    let raw = pink(d, samples(seconds));
+    let top = d.vary(700.0, 0.1);
+    let swept = sweep(&raw, Shape::BandPass, |t| 180.0 + top * speed(t), |_| 1.2);
+    let mut air = lowpass4(&swept, 1800.0);
+    shape(&mut air, speed);
+    let mut l = Layers::new();
+    l.add(&air, 0.0, 1.0);
+    let mut bulk = band4(&pink(d, samples(seconds)), 35.0, 220.0);
+    shape(&mut bulk, |t| speed(t).powi(2));
+    l.add(&bulk, 0.0, 0.5);
+    let (mut at, mut gap) = (0.0, d.range(0.15, 0.18));
+    for k in 0..d.int(4, 5) {
+        let fall = slump(d, 120.0, 55.0, 0.03, 1000.0, 0.7);
+        l.add(&fall, at, 0.55 + 0.1 * k as f32);
+        at += gap;
+        gap *= d.range(0.75, 0.85);
+    }
+    darken(&l, 4000.0)
+}
+
+/// A charge stopped by a wall: the whole weight of a body slammed into
+/// stone, its plate jarring, and grit and small stones shaken down after.
+pub(super) fn crash(d: &mut Dice) -> Vec<f32> {
+    let mut l = Layers::new();
+    l.add(&slump(d, 90.0, 36.0, 0.14, 1000.0, 1.0), 0.0, 1.0);
+    l.add(&thwack(d, 1500.0), 0.0, 0.45);
+    let f = d.vary(200.0, 0.08);
+    l.add(&clank(d, f, 0.3, 2000.0), 0.004, 0.3);
+    let grit = rustle(d, 0.8, 300.0, 1400.0, |t| bump(t, 0.02, 0.12, 0.8));
+    l.add(&grit, 0.0, 0.12);
+    let mut at = d.range(0.1, 0.2);
+    for k in 0..d.int(3, 5) {
+        let f = d.range(420.0, 1000.0);
+        l.add(
+            &knock(d, f, 0.04, 0.002, 1500.0),
+            at,
+            0.22 * 0.8f32.powi(k as i32),
+        );
+        at += d.range(0.07, 0.2);
+    }
+    darken(&l, 4500.0)
+}
+
+/// A spring aside from a shot: claws scrabbling for a hold on the stone,
+/// the scuff of the body thrown over, and its weight coming down.
+pub(super) fn scrabble(d: &mut Dice) -> Vec<f32> {
+    let mut l = Layers::new();
+    let mut at = 0.0;
+    let rate = d.range(26.0, 34.0);
+    for _ in 0..d.int(4, 6) {
+        let f = d.range(1300.0, 2400.0);
+        let claw = tick(d, f, 0.02);
+        l.add(&claw, at, d.range(0.4, 0.9));
+        at += d.range(0.7, 1.3) / rate;
+    }
+    let scuff = rustle(d, 0.2, 250.0, 1800.0, |t| bump(t, 0.0, 0.05, 0.2));
+    l.add(&scuff, 0.0, 0.5);
+    let land = d.range(0.11, 0.15);
+    l.add(&slump(d, 140.0, 70.0, 0.03, 1200.0, 0.8), land, 0.45);
+    darken(&l, 5000.0)
+}
+
 // ----- enemies dying -------------------------------------------------------------------
 
 pub(super) fn death_skeleton(d: &mut Dice) -> Vec<f32> {
@@ -789,7 +964,7 @@ mod tests {
     use super::super::{SoundId, mean};
     use crate::sound::dsp::{SR, highpass4};
 
-    const CREATURES: [SoundId; 13] = [
+    const CREATURES: [SoundId; 19] = [
         SoundId::NoticeSkeleton,
         SoundId::NoticeGhoul,
         SoundId::NoticeBrute,
@@ -803,6 +978,12 @@ mod tests {
         SoundId::DeathLord,
         SoundId::PlayerHurt,
         SoundId::PlayerDeath,
+        SoundId::BraceGhoul,
+        SoundId::BraceBrute,
+        SoundId::BraceLord,
+        SoundId::Rush,
+        SoundId::Crash,
+        SoundId::Scrabble,
     ];
 
     /// The strongest repeat of `xs` at a period between 2.5 and 25 ms (a
@@ -882,6 +1063,46 @@ mod tests {
             let m = mean(id);
             assert!(m.mid > 0.6 && m.high < 0.25, "{id:?}: {m:?}");
         }
+    }
+
+    #[test]
+    fn a_brace_is_its_own_warning_and_not_a_tell() {
+        // The ghoul's and the brute's are voices...
+        for id in [SoundId::BraceGhoul, SoundId::BraceBrute] {
+            for v in 0..id.variants() {
+                let xs = id.render(v);
+                let r = periodicity(loudest(&xs, 0.1));
+                assert!(r > 0.4, "{id:?} {v}: periodicity {r}");
+            }
+        }
+        // ...the ghoul's rising far above its snarl before a blow, and
+        // lasting longer...
+        let (brace, tell) = (mean(SoundId::BraceGhoul), mean(SoundId::TellGhoul));
+        assert!(brace.centroid > tell.centroid * 1.15, "{brace:?} {tell:?}");
+        assert!(brace.seconds > tell.seconds + 0.15, "{brace:?} {tell:?}");
+        // ...the brute's roar held longer than its heave before a blow.
+        let (brace, tell) = (mean(SoundId::BraceBrute), mean(SoundId::TellHeavy));
+        assert!(brace.seconds > tell.seconds + 0.15, "{brace:?} {tell:?}");
+        // The lord's is steel over a breath: brighter than its voice ever is.
+        let (brace, tell) = (mean(SoundId::BraceLord), mean(SoundId::TellHeavy));
+        assert!(brace.centroid > tell.centroid * 1.3, "{brace:?} {tell:?}");
+    }
+
+    #[test]
+    fn a_crash_is_heavy_a_scrabble_light_and_a_rush_air() {
+        let (crash, scrabble, rush) = (
+            mean(SoundId::Crash),
+            mean(SoundId::Scrabble),
+            mean(SoundId::Rush),
+        );
+        assert!(
+            crash.low > 0.5 && crash.low > scrabble.low + 0.2,
+            "{crash:?}"
+        );
+        assert!(scrabble.centroid > crash.centroid * 2.0, "{scrabble:?}");
+        assert!(scrabble.seconds < 0.5, "{scrabble:?}");
+        assert!((0.5..1.0).contains(&rush.seconds), "{rush:?}");
+        assert!(rush.high < 0.1, "{rush:?}");
     }
 
     #[test]

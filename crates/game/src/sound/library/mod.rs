@@ -165,10 +165,25 @@ pub enum SoundId {
     Flurry,
     /// Plunder's kill paying more: a coin flicked and caught.
     Plunder,
+    /// A ghoul gathering itself to pounce: a hiss rising into a shriek.
+    BraceGhoul,
+    /// The sub-boss gathering itself to charge: a roar, and a heel pawing
+    /// the stone.
+    BraceBrute,
+    /// The boss gathering itself to lunge: a breath drawn in its helm and
+    /// the greatsword's steel scraping back.
+    BraceLord,
+    /// Something setting off on a charge: a rush of air and a drum of feet.
+    Rush,
+    /// A charge stopped by a wall: a body slammed into stone, and grit
+    /// falling.
+    Crash,
+    /// A spring aside from a shot: claws scrabbling on stone.
+    Scrabble,
 }
 
 impl SoundId {
-    pub const ALL: [SoundId; 70] = [
+    pub const ALL: [SoundId; 76] = [
         SoundId::SwingLight,
         SoundId::SwingHeavy,
         SoundId::Miss,
@@ -239,6 +254,12 @@ impl SoundId {
         SoundId::Ambush,
         SoundId::Flurry,
         SoundId::Plunder,
+        SoundId::BraceGhoul,
+        SoundId::BraceBrute,
+        SoundId::BraceLord,
+        SoundId::Rush,
+        SoundId::Crash,
+        SoundId::Scrabble,
     ];
 
     /// Its position in [`SoundId::ALL`].
@@ -319,6 +340,12 @@ impl SoundId {
             SoundId::Ambush => "ambush",
             SoundId::Flurry => "flurry",
             SoundId::Plunder => "plunder",
+            SoundId::BraceGhoul => "brace_ghoul",
+            SoundId::BraceBrute => "brace_brute",
+            SoundId::BraceLord => "brace_lord",
+            SoundId::Rush => "rush",
+            SoundId::Crash => "crash",
+            SoundId::Scrabble => "scrabble",
         }
     }
 
@@ -420,6 +447,12 @@ impl SoundId {
             SoundId::Ambush => ambush(d),
             SoundId::Flurry => flurry(d),
             SoundId::Plunder => plunder(d),
+            SoundId::BraceGhoul => brace_ghoul(d),
+            SoundId::BraceBrute => brace_brute(d),
+            SoundId::BraceLord => brace_lord(d),
+            SoundId::Rush => rush(d),
+            SoundId::Crash => crash(d),
+            SoundId::Scrabble => scrabble(d),
         };
         finish(raw, self.level())
     }
