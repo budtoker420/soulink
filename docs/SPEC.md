@@ -872,6 +872,25 @@ keeps.
   hum and an old soldier's grunt, low in the mix. `--sounds` writes
   `town.wav`: [Town] left to itself, then a greeting, buying and selling, a
   lesson, and a walk to the portal and through it.
+- **Enemies show and sound what they are about to do.** Before a blow an
+  enemy draws back, its weapon or claws raised high, with a tell in its own
+  voice. Gathering itself to charge (section 4.4) it does the opposite: it
+  goes low and raises nothing, gathering for the first third of the brace
+  and set by the time its facing locks. A ghoul drops flat and crouches,
+  quivering, its claws swept back, then leaps stretched out with its claws
+  reaching and comes down skidding. The sub-boss rears and roars with its
+  arms flung wide, then lowers its head and shoulder and paws the stone,
+  and charges bent double behind them. The boss turns side on and draws its
+  greatsword back low at its hip, point ahead, its left hand marking its
+  prey, then lunges with the blade thrust out level. The brace is heard
+  above any tell, so a player looking elsewhere knows what is coming: the
+  ghoul's hiss rising into a shriek, the sub-boss's roar, the boss's breath
+  drawn in its helm under steel scraping on stone. Setting off is a rush of
+  air and feet, a wall that stops a charge a body slammed into stone, and a
+  ghoul springing aside from a shot a scrabble of claws. An enemy running
+  down a player who stands off strides longer, pumps its arms and leans
+  into it; the ghoul's lope is already its run. `--pose` pictures each
+  (`gather`, `brace`, `charge`, `run`).
 - **(proposed)** **Enchants are heard**, by the player alone, when they do
   their work (section 4.5), each a small sound set down by the footsteps,
   well under the blow, the parry or the death cry it rides on: a thin steel
