@@ -10,6 +10,11 @@
 //! purse cannot meet it. The purse is in the header; the status bar along
 //! the bottom says all of it about the entry selected or under the mouse.
 //!
+//! An active skill's row reads as one: a "Skill" tag and the key it goes on
+//! beside its name, and what it costs to use, how long it waits between
+//! uses (as this character's Wisdom has it) and what it needs in hand,
+//! beside the name where there is room and else on the line under it.
+//!
 //! Up and Down choose; Enter trains. A click picks an entry; a second click
 //! on it, or a right click, trains it. The list scrolls when there are more
 //! entries than fit. Drawn in the merchant's frame ([`TownFrame`]).
@@ -19,6 +24,8 @@ use std::cell::Cell;
 use engine::{Color, Ui, glam::Vec2};
 
 use crate::{
+    derived,
+    hud::Lettering,
     inventory_icons::Style,
     inventory_ui::{
         BAD, BLOOD_BRIGHT, BONE, BRONZE, CELL_BG, CELL_EDGE, CELL_SHADE, DIM_TEXT, FAINT, GOLD,
@@ -30,6 +37,7 @@ use crate::{
         draw_selection, max_scroll, scroll_to_show,
     },
     sigils::{self, Sigil},
+    skills::{Cost, KEY_NAMES, Needs, Skill},
     training::{self, PerkDef, TrainError},
 };
 
@@ -130,6 +138,256 @@ impl TrainerLayout {
             line1: r.y + 3.0 * k,
             line2: r.y + 25.0 * k,
         }
+    }
+}
+
+/// The word on the tag that marks a skill's row, here and on the other
+/// screens that list what a class learns.
+pub(crate) const SKILL_TAG: &str = "Skill";
+/// Air inside a tag or a key's box, either side and over and under the
+/// letters, at the design size: the trainer's rows and the character sheet.
+const BOX_PAD_X: f32 = 3.0;
+const BOX_PAD_Y: f32 = 2.0;
+/// Between a skill's name and its tag, and between the tag and its key.
+const TAG_GAP: f32 = 8.0;
+const KEY_GAP: f32 = 4.0;
+/// Between one of a skill's facts and the next, and between them and what
+/// else shares their line.
+const FACT_GAP: f32 = 12.0;
+const LINE_GAP: f32 = 16.0;
+
+/// How long `ch` waits between uses of `skill`, in seconds: its own
+/// cooldown as their Wisdom has it ([`derived::cooldown`]).
+pub(crate) fn skill_wait(skill: Skill, ch: &Character) -> f32 {
+    skill.def().cooldown * derived::cooldown(ch)
+}
+
+/// Seconds as the screens say them, to the nearest half: "8", "7.5".
+pub(crate) fn seconds_text(seconds: f32) -> String {
+    let halves = (seconds.max(0.0) * 2.0).round() as u32;
+    if halves % 2 == 0 {
+        (halves / 2).to_string()
+    } else {
+        format!("{}.5", halves / 2)
+    }
+}
+
+/// What a skill takes as it starts, in words: "30 stamina", "20 mana".
+pub(crate) fn cost_text(cost: Cost) -> String {
+    let whole = |v: f32| v.max(0.0).round() as u32;
+    match cost {
+        Cost::Stamina(v) => format!("{} stamina", whole(v)),
+        Cost::Mana(v) => format!("{} mana", whole(v)),
+    }
+}
+
+/// What a player wants to know of `skill` before paying for it, waiting
+/// `wait` seconds between uses: what it costs, how long it waits ("8 s
+/// cooldown", or with `short` "8 s") and, unless anything will do, what
+/// has to be in hand ("needs a bow").
+pub(crate) fn skill_facts(skill: Skill, wait: f32, short: bool) -> Vec<String> {
+    let def = skill.def();
+    let seconds = seconds_text(wait);
+    let mut facts = vec![
+        cost_text(def.cost),
+        if short {
+            format!("{seconds} s")
+        } else {
+            format!("{seconds} s cooldown")
+        },
+    ];
+    if def.needs != Needs::Nothing {
+        facts.push(format!("needs {}", def.needs.words()));
+    }
+    facts
+}
+
+/// The box round a tag or a key, `text` in `lt` with its top-left at
+/// (`x`, `y`), at pixel scale `k`, with `pad_y` design pixels over and
+/// under the letters.
+pub(crate) fn boxed_rect(lt: Lettering, text: &str, x: f32, y: f32, k: f32, pad_y: f32) -> Rect {
+    Rect::new(
+        x,
+        y,
+        lt.width(text) + 2.0 * BOX_PAD_X * k,
+        lt.height() + 2.0 * pad_y * k,
+    )
+}
+
+/// `text` in `lt` and `ink` in the box `r` ([`boxed_rect`]), on a cell's
+/// dark ground, framed in `edge`.
+pub(crate) fn draw_boxed(
+    ui: &mut Ui,
+    lt: Lettering,
+    r: Rect,
+    text: &str,
+    k: f32,
+    (edge, ink): (Color, Color),
+) {
+    ui.rect(r.x, r.y, r.w, r.h, CELL_BG);
+    ui.rect_outline(r.x, r.y, r.w, r.h, k, edge);
+    let y = (r.y + (r.h - lt.height()) / 2.0).round();
+    lt.draw(ui, r.x + BOX_PAD_X * k, y, ink, text);
+}
+
+/// One piece of a skill's row, placed: where it goes, what it says, in what
+/// lettering and colour, and whether it sits in a box (the tag, the key).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Placed {
+    pub rect: Rect,
+    pub text: String,
+    pub lettering: Lettering,
+    pub color: Color,
+    /// The box's frame, for the tag and the key.
+    pub edge: Option<Color>,
+    pub what: Part,
+}
+
+/// What a piece of a skill's row is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Part {
+    Name,
+    Tag,
+    Key,
+    Fact,
+    Description,
+}
+
+/// The pieces of a skill's row laid out in `p`, for `def`, which teaches
+/// `skill`, waiting `wait` seconds between uses, in `state`: on the first
+/// line its name, the "Skill" tag and its key, and what it costs, waits and
+/// needs at the right if they fit there; on the second what it does, or, if
+/// they did not fit over it, those first and what it does in what is left.
+pub(crate) fn skill_row(
+    l: &TrainerLayout,
+    p: &RowLayout,
+    def: &PerkDef,
+    skill: Skill,
+    wait: f32,
+    state: PerkState,
+) -> Vec<Placed> {
+    let f = &l.frame;
+    let k = f.k();
+    let (body, small, label) = (f.body(), f.small(), f.label());
+    let (edge, name_color, line_color) = state_colors(state);
+    let locked = matches!(state, PerkState::Locked(_));
+    let (tag_ink, key_ink, fact_ink) = if locked {
+        (FAINT, FAINT, FAINT)
+    } else {
+        (GOLD, BONE, BONE)
+    };
+    let key = KEY_NAMES[skill.def().slot];
+    let mut out = Vec::new();
+
+    // The name, as long as the tag and the key leave it room for.
+    let tag_w = boxed_rect(label, SKILL_TAG, 0.0, 0.0, k, BOX_PAD_Y).w;
+    let key_w = boxed_rect(label, key, 0.0, 0.0, k, BOX_PAD_Y).w;
+    let marks_w = (TAG_GAP + KEY_GAP) * k + tag_w + key_w;
+    let room = p.text_right - p.text_x;
+    let name = body.fit(def.name, (room - marks_w).max(0.0));
+    let name_w = body.width(&name);
+    out.push(Placed {
+        rect: Rect::new(p.text_x, p.line1, name_w, body.height()),
+        text: name,
+        lettering: body,
+        color: name_color,
+        edge: None,
+        what: Part::Name,
+    });
+    let box_h = label.height() + 2.0 * BOX_PAD_Y * k;
+    let box_y = (p.line1 + (body.height() - box_h) / 2.0).round();
+    let tag = boxed_rect(
+        label,
+        SKILL_TAG,
+        p.text_x + name_w + TAG_GAP * k,
+        box_y,
+        k,
+        BOX_PAD_Y,
+    );
+    let key_box = boxed_rect(label, key, tag.right() + KEY_GAP * k, box_y, k, BOX_PAD_Y);
+    out.push(Placed {
+        rect: tag,
+        text: SKILL_TAG.to_string(),
+        lettering: label,
+        color: tag_ink,
+        edge: Some(edge),
+        what: Part::Tag,
+    });
+    out.push(Placed {
+        rect: key_box,
+        text: key.to_string(),
+        lettering: label,
+        color: key_ink,
+        edge: Some(edge),
+        what: Part::Key,
+    });
+
+    // What it costs, waits and needs: a run of facts.
+    let run_w = |facts: &[String]| {
+        facts.iter().map(|t| small.width(t)).sum::<f32>()
+            + FACT_GAP * k * facts.len().saturating_sub(1) as f32
+    };
+    let full = skill_facts(skill, wait, false);
+    let full_w = run_w(&full);
+    let beside = key_box.right() + LINE_GAP * k + full_w <= p.text_right;
+    let under = p.line2 + 2.0 * k;
+    let (facts, mut x, y) = if beside {
+        let y = (p.line1 + (body.height() - small.height()) / 2.0).round();
+        (full, key_box.right() + LINE_GAP * k, y)
+    } else if full_w <= room {
+        (full, p.text_x, under)
+    } else {
+        (skill_facts(skill, wait, true), p.text_x, under)
+    };
+    for fact in facts {
+        let text = small.fit(&fact, (p.text_right - x).max(0.0));
+        let w = small.width(&text);
+        out.push(Placed {
+            rect: Rect::new(x, y, w, small.height()),
+            text,
+            lettering: small,
+            color: fact_ink,
+            edge: None,
+            what: Part::Fact,
+        });
+        x += w + FACT_GAP * k;
+    }
+
+    // What it does, on the second line, after the facts if they are there.
+    let desc_x = if beside {
+        p.text_x
+    } else {
+        x - FACT_GAP * k + LINE_GAP * k
+    };
+    let desc_room = p.text_right - desc_x;
+    // Only if a few words of it fit: the status bar says it all.
+    if desc_room >= small.width("A few words..") {
+        let text = small.fit(def.description, desc_room);
+        out.push(Placed {
+            rect: Rect::new(desc_x, under, small.width(&text), small.height()),
+            text,
+            lettering: small,
+            color: line_color,
+            edge: None,
+            what: Part::Description,
+        });
+    }
+    out
+}
+
+/// A dot in the gap between each two of a skill's facts on a line, so
+/// "20 mana" and "10 s cooldown" read apart, in `color`.
+pub(crate) fn draw_fact_dots(ui: &mut Ui, pieces: &[Placed], k: f32, color: Color) {
+    let facts: Vec<&Placed> = pieces.iter().filter(|q| q.what == Part::Fact).collect();
+    for pair in facts.windows(2) {
+        let (a, b) = (pair[0].rect, pair[1].rect);
+        if a.y != b.y {
+            continue;
+        }
+        let side = 2.0 * k;
+        let x = ((a.right() + b.x - side) / 2.0).round();
+        let y = (a.y + (a.h - side) / 2.0 - k).round();
+        ui.rect(x, y, side, side, color);
     }
 }
 
@@ -368,7 +626,8 @@ impl TrainerScreen {
             let Some(def) = defs.get(i) else {
                 break;
             };
-            draw_row(&l, ui, *r, def, entry_state(ch, i, def), ch.currency);
+            let state = entry_state(ch, i, def);
+            draw_row(&l, ui, *r, def, state, ch);
             if i + 1 < len && row_i + 1 < l.list.visible() {
                 let y = r.bottom() + (PITCH - ROW) / 2.0 * k;
                 ui.rect(r.x, y, r.w, k, CELL_SHADE);
@@ -475,11 +734,20 @@ fn state_word(state: PerkState) -> (&'static str, Color) {
 }
 
 /// One entry: its sigil in a well framed in its state's colour, the name
-/// and what it does, the state, the level it needs and the price.
-fn draw_row(l: &TrainerLayout, ui: &mut Ui, r: Rect, def: &PerkDef, state: PerkState, held: u64) {
+/// and what it does (for a skill, [`skill_row`]'s pieces), the state, the
+/// level it needs and the price, for `ch`.
+fn draw_row(
+    l: &TrainerLayout,
+    ui: &mut Ui,
+    r: Rect,
+    def: &PerkDef,
+    state: PerkState,
+    ch: &Character,
+) {
     let f = &l.frame;
     let k = f.k();
     let p = l.row(r);
+    let held = ch.currency;
     let (edge, name_color, line_color) = state_colors(state);
     let w = p.well;
     ui.rect(w.x, w.y, w.w, w.h, CELL_BG);
@@ -496,10 +764,25 @@ fn draw_row(l: &TrainerLayout, ui: &mut Ui, r: Rect, def: &PerkDef, state: PerkS
     );
     ui.rect_outline(w.x, w.y, w.w, w.h, k, edge);
     let (body, small, label) = (f.body(), f.small(), f.label());
-    let room = p.text_right - p.text_x;
-    body.draw(ui, p.text_x, p.line1, name_color, &body.fit(def.name, room));
-    let line = small.fit(def.description, room);
-    small.draw(ui, p.text_x, p.line2 + 2.0 * k, line_color, &line);
+    if let Some(skill) = def.skill {
+        let pieces = skill_row(l, &p, def, skill, skill_wait(skill, ch), state);
+        draw_fact_dots(ui, &pieces, k, edge);
+        for piece in pieces {
+            let lt = piece.lettering;
+            match piece.edge {
+                Some(edge) => {
+                    let colors = (edge, piece.color);
+                    draw_boxed(ui, lt, piece.rect, &piece.text, k, colors);
+                }
+                None => lt.draw(ui, piece.rect.x, piece.rect.y, piece.color, &piece.text),
+            }
+        }
+    } else {
+        let room = p.text_right - p.text_x;
+        body.draw(ui, p.text_x, p.line1, name_color, &body.fit(def.name, room));
+        let line = small.fit(def.description, room);
+        small.draw(ui, p.text_x, p.line2 + 2.0 * k, line_color, &line);
+    }
 
     let (word, word_color) = state_word(state);
     let word = label.fit(word, STATE_COL * k);
@@ -543,13 +826,23 @@ fn status(ch: &Character, defs: &[PerkDef], i: usize) -> (StatusText, Option<(St
             Some((format!("Costs {}", def.price), DIM_TEXT)),
         ),
     };
-    let text = (
-        def.name.to_string(),
-        name_color,
-        def.description.to_string(),
-        vec![tag],
-    );
+    // A skill says so, and its key, by the state; and after what it does,
+    // what it costs, waits and needs.
+    let (detail, tags) = match def.skill {
+        Some(skill) => {
+            let facts = skill_facts(skill, skill_wait(skill, ch), false).join(", ");
+            let detail = format!("{}   {facts}", def.description);
+            (detail, vec![(key_tag(skill), GOLD), tag])
+        }
+        None => (def.description.to_string(), vec![tag]),
+    };
+    let text = (def.name.to_string(), name_color, detail, tags);
     (text, note)
+}
+
+/// What the status bars say of a skill's key: "Skill, key Z".
+pub(crate) fn key_tag(skill: Skill) -> String {
+    format!("{SKILL_TAG}, key {}", KEY_NAMES[skill.def().slot])
 }
 
 #[cfg(test)]
@@ -703,6 +996,158 @@ mod tests {
         // In full at the design size.
         let f = TrainerLayout::new(1280, 720).frame;
         assert_eq!(f.hints(TRAINER_HINTS, TRAINER_HINTS_SHORT), TRAINER_HINTS);
+    }
+
+    #[test]
+    fn a_skill_s_row_says_what_it_needs_before_paying() {
+        let (lo, hi) = derived::COOLDOWN_RANGE;
+        for (w, h) in SIZES {
+            let l = TrainerLayout::new(w, h);
+            let k = l.frame.k();
+            let r = l.list.rows[0];
+            let p = l.row(r);
+            let full_size = l.frame.size == Vec2::new(1280.0, 720.0);
+            let mut skills = 0;
+            for class in Class::ALL {
+                for def in training::catalogue(class) {
+                    let Some(skill) = def.skill else {
+                        continue;
+                    };
+                    skills += 1;
+                    let own = skill.def();
+                    for wait in [own.cooldown * lo, own.cooldown, own.cooldown * hi, 7.5] {
+                        let states = [
+                            PerkState::Trained,
+                            PerkState::Trainable,
+                            PerkState::Locked(def.level),
+                        ];
+                        for state in states {
+                            let parts = skill_row(&l, &p, def, skill, wait, state);
+                            let what = format!("{} at {w}x{h}, {wait} s", def.name);
+                            let of = |part: Part| -> Vec<&Placed> {
+                                parts.iter().filter(|q| q.what == part).collect()
+                            };
+                            // Its name, the tag and its key, whole, once each.
+                            let one = |part: Part| {
+                                let found = of(part);
+                                assert_eq!(found.len(), 1, "{what}: {part:?}");
+                                found[0].text.clone()
+                            };
+                            assert_eq!(one(Part::Name), def.name, "{what}");
+                            assert_eq!(one(Part::Tag), SKILL_TAG, "{what}");
+                            assert_eq!(one(Part::Key), KEY_NAMES[own.slot], "{what}");
+                            // What it costs, waits and needs, whole: in
+                            // full, or at the least the short way.
+                            let facts: Vec<String> =
+                                of(Part::Fact).iter().map(|q| q.text.clone()).collect();
+                            let full = skill_facts(skill, wait, false);
+                            let short = skill_facts(skill, wait, true);
+                            assert!(facts == full || facts == short, "{what}: {facts:?}");
+                            assert_eq!(facts[0], cost_text(own.cost));
+                            assert!(facts[1].starts_with(&format!("{} s", seconds_text(wait))));
+                            let needs = format!("needs {}", own.needs.words());
+                            let said = facts.contains(&needs);
+                            assert_eq!(said, own.needs != Needs::Nothing, "{what}");
+                            // Each piece in the row's room for words, whole
+                            // in its rect, clear of the others.
+                            for (n, q) in parts.iter().enumerate() {
+                                let b = q.rect;
+                                assert!(b.x >= p.text_x && b.right() <= p.text_right, "{what}");
+                                assert!(b.y >= r.y && b.bottom() <= r.bottom(), "{what}");
+                                let ink = q.lettering.width(&q.text);
+                                match q.edge {
+                                    Some(_) => {
+                                        assert_eq!(b.w, ink + 2.0 * BOX_PAD_X * k);
+                                        assert!(b.h >= q.lettering.height() + 2.0 * k);
+                                    }
+                                    None => assert_eq!(b.w, ink, "{what}"),
+                                }
+                                if q.what != Part::Description {
+                                    assert!(!q.text.ends_with(".."), "{what}: {:?}", q.text);
+                                }
+                                for o in &parts[n + 1..] {
+                                    let (a, c) = (&q.text, &o.text);
+                                    assert!(!b.overlaps(&o.rect), "{what}: {a:?} on {c:?}");
+                                }
+                            }
+                            // At the design size and up, all of it in full:
+                            // the facts by the name, what it does under it.
+                            if full_size {
+                                assert_eq!(facts, full, "{what}");
+                                assert!(of(Part::Fact).iter().all(|q| q.rect.y < p.line2));
+                                assert_eq!(one(Part::Description), def.description);
+                            }
+                        }
+                    }
+                }
+            }
+            assert_eq!(skills, crate::skills::Skill::ALL.len());
+        }
+    }
+
+    #[test]
+    fn a_skill_s_facts_are_its_own_and_the_character_s() {
+        assert_eq!(
+            skill_facts(Skill::Whirl, 8.0, false),
+            ["30 stamina", "8 s cooldown", "needs a melee weapon"]
+        );
+        assert_eq!(
+            skill_facts(Skill::Whirl, 8.0, true),
+            ["30 stamina", "8 s", "needs a melee weapon"]
+        );
+        // Nothing said of what is in hand when anything will do.
+        assert_eq!(
+            skill_facts(Skill::WarCry, 20.0, false),
+            ["20 stamina", "20 s cooldown"]
+        );
+        assert_eq!(skill_facts(Skill::Volley, 8.0, false)[2], "needs a bow");
+        assert_eq!(
+            skill_facts(Skill::Nova, 10.0, false),
+            ["20 mana", "10 s cooldown", "needs a staff or a wand"]
+        );
+        assert_eq!(
+            skill_facts(Skill::Blink, 6.0, false),
+            ["14 mana", "6 s cooldown"]
+        );
+        for (seconds, said) in [
+            (8.0, "8"),
+            (7.5, "7.5"),
+            (7.7, "7.5"),
+            (7.8, "8"),
+            (4.8, "5"),
+            (12.5, "12.5"),
+            (25.0, "25"),
+            (0.0, "0"),
+        ] {
+            assert_eq!(seconds_text(seconds), said, "{seconds}");
+        }
+
+        // The wait is this character's: Wisdom shortens it.
+        let mut ch = Character::new("Tester", Class::Mage);
+        let nova = Skill::Nova.def().cooldown;
+        assert_eq!(skill_wait(Skill::Nova, &ch), nova * derived::cooldown(&ch));
+        let before = skill_wait(Skill::Nova, &ch);
+        let wis = crate::items::Attribute::Wisdom;
+        ch.base.set(wis, ch.base.get(wis) + 20);
+        assert!(skill_wait(Skill::Nova, &ch) < before);
+
+        // The status bar says it is a skill, its key, and all of it.
+        let defs = training::catalogue(Class::Mage);
+        for (i, def) in defs.iter().enumerate() {
+            let ((title, _, detail, tags), _) = status(&ch, defs, i);
+            assert_eq!(title, def.name);
+            assert!(detail.starts_with(def.description));
+            match def.skill {
+                Some(skill) => {
+                    let key = KEY_NAMES[skill.def().slot];
+                    assert_eq!(tags[0].0, format!("Skill, key {key}"));
+                    let facts = skill_facts(skill, skill_wait(skill, &ch), false);
+                    assert!(detail.ends_with(&facts.join(", ")), "{detail}");
+                    assert_eq!(tags.len(), 2);
+                }
+                None => assert_eq!((detail.as_str(), tags.len()), (def.description, 1)),
+            }
+        }
     }
 
     #[test]
