@@ -32,7 +32,8 @@ const LIT: f32 = 0.35;
 /// The colour a letter stands for, as 8-bit sRGB; none for `.`, which is
 /// nothing at all, and for the letters the caller colours. The palette is
 /// the art direction's (2.3, 2.5): dull steel, worn wood and leather,
-/// tarnished brass, old bone, blood, and the cold blue of magic. A capital
+/// tarnished brass, old bone, blood, the cold blue of magic and a portal's
+/// sea-green (`town_art::PORTAL_LIGHT`). A capital
 /// is the lit colour and its small letter the same in shade.
 pub fn ink(letter: u8) -> Option<[u8; 3]> {
     Some(match letter {
@@ -64,6 +65,8 @@ pub fn ink(letter: u8) -> Option<[u8; 3]> {
         b'c' => [112, 122, 124],
         b'V' => [124, 160, 80], // a sickly green
         b'v' => [76, 102, 52],
+        b'N' => [150, 230, 208], // a portal's light: cold, pale sea-green
+        b'n' => [86, 146, 130],
         OUTLINE | HOLE => [20, 17, 14],
         _ => return None,
     })

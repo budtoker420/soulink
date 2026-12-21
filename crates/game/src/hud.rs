@@ -1733,14 +1733,16 @@ mod tests {
         }
     }
 
-    /// An inventory with potions in the belt cells `cells`.
+    /// An inventory with potions, an elixir and a waystone in turn in the
+    /// belt cells `cells`.
     fn belt_of(cells: &[usize]) -> Inventory {
         let mut inv = Inventory::new();
         for (n, &i) in cells.iter().enumerate() {
-            let what = match n % 3 {
+            let what = match n % 4 {
                 0 => Consumable::HealthPotion(40),
                 1 => Consumable::ManaPotion(30),
-                _ => Consumable::SightElixir,
+                2 => Consumable::SightElixir,
+                _ => Consumable::Waystone,
             };
             let at = inv.add(potion(n as u32 + 1, what)).unwrap();
             inv.move_item(at, Place::Belt(i)).unwrap();

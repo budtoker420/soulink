@@ -678,6 +678,35 @@ pub(super) const VIAL: Art = [
     "........................",
 ];
 
+/// A waystone: a rough standing stone on a slab, the rune for a journey
+/// cut in its face and lit from within by a portal's cold sea-green.
+pub(super) const WAYSTONE: Art = [
+    "........................",
+    "..........ooo...........",
+    ".........oSSToo.........",
+    "........oSTTTTTo........",
+    ".......oSTTTTTTto.......",
+    ".......oSTTTTTTtto......",
+    "......oSTNNTTTTtto......",
+    "......oSTNTNTTTtto......",
+    "......oSTNTTNTTttto.....",
+    "......oSTNTNTTTttto.....",
+    ".....oSTTNNTTTTttto.....",
+    ".....oSTTNTNTTTtto......",
+    ".....oSTTNTTNTTttto.....",
+    ".....oSTTNTTTNTttto.....",
+    ".....oSTTTTTTTTttto.....",
+    "....oSTTTTTTTTTtttto....",
+    "....oSTTTTTTTTTtttto....",
+    "..oooooooooooooooooooo..",
+    ".oSSTTTTTTTTTTTTTTTttto.",
+    ".otTTTTTTTTTTTTTTTtttto.",
+    ".otttttttttttttttttttto.",
+    "..oooooooooooooooooooo..",
+    "........................",
+    "........................",
+];
+
 /// Experience: a four-pointed star.
 pub(super) const STAR: Art = [
     "........................",

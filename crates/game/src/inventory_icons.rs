@@ -59,6 +59,7 @@ pub enum Icon {
     Trinket,
     /// A boss's trophy: a horn taken from it, bound in brass, on a cord.
     Trophy,
+    /// A consumable: a flask, the sight elixir's vial or a waystone.
     Potion(Consumable),
     /// Info tiles.
     Star,
@@ -137,8 +138,7 @@ impl Icon {
             Icon::Trinket => &art::TRINKET,
             Icon::Trophy => &art::TROPHY,
             Icon::Potion(Consumable::SightElixir) => &art::VIAL,
-            // A stand-in until the waystone has a picture of its own.
-            Icon::Potion(Consumable::Waystone) => &art::TRINKET,
+            Icon::Potion(Consumable::Waystone) => &art::WAYSTONE,
             Icon::Potion(Consumable::HealthPotion(_) | Consumable::ManaPotion(_)) => &art::FLASK,
             Icon::Star => &art::STAR,
             Icon::Heart => &art::HEART,
@@ -157,7 +157,8 @@ impl Icon {
     }
 
     /// What fills its flask, for the potions that are one flask in two
-    /// colours.
+    /// colours. The sight elixir's colours are its own, and a waystone is
+    /// no flask: its rune glows a colour of its own.
     fn liquid(self) -> Color {
         match self {
             Icon::Potion(Consumable::HealthPotion(_)) => HEALTH,
@@ -272,7 +273,7 @@ pub fn draw_emblem(ui: &mut Ui, class: Class, x: f32, y: f32, u: f32, ink: Color
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pixel_art::{HOLE, OUTLINE, blocks, is_letter};
+    use crate::pixel_art::{Block, HOLE, OUTLINE, blocks, is_letter};
 
     /// Every icon there is, each kind of everything.
     fn every_icon() -> Vec<Icon> {
@@ -284,6 +285,7 @@ mod tests {
             Icon::Potion(Consumable::HealthPotion(0)),
             Icon::Potion(Consumable::ManaPotion(0)),
             Icon::Potion(Consumable::SightElixir),
+            Icon::Potion(Consumable::Waystone),
             Icon::Star,
             Icon::Heart,
             Icon::Drop,
@@ -369,7 +371,7 @@ mod tests {
             }
             seen.push((icon, icon.art()));
         }
-        assert_eq!(seen.len(), 28);
+        assert_eq!(seen.len(), 29);
         for slot in Slot::ALL {
             assert_eq!(Icon::Armour(slot).art(), slot_icon(slot).art(), "{slot:?}");
         }
@@ -420,6 +422,31 @@ mod tests {
                 assert!(reach(icon, u) <= GRID * u, "{icon:?} at {u}");
             }
         }
+    }
+
+    #[test]
+    fn a_waystone_is_a_stone_whose_rune_glows_the_portal_s_green() {
+        let stone = Icon::Potion(Consumable::Waystone);
+        // No flask, so nothing fills it, and its rune is not its rarity.
+        assert_eq!(stone.liquid(), Color::TRANSPARENT);
+        let letters = || stone.art().iter().flat_map(|row| row.bytes());
+        assert!(letters().all(|l| !matches!(l, b'A' | b'a' | b'Q' | b'q' | b'U')));
+        // The rune is cut tall in its face, a stroke a pixel wide.
+        let rune: Vec<Block> = blocks(stone.art())
+            .into_iter()
+            .filter(|b| b.letter == b'N')
+            .collect();
+        let lit: usize = rune.iter().map(|b| b.w * b.h).sum();
+        assert!((12..=30).contains(&lit), "{lit} lit pixels");
+        let top = rune.iter().map(|b| b.y).min().unwrap();
+        let bottom = rune.iter().map(|b| b.y + b.h).max().unwrap();
+        assert!(bottom - top >= 7, "the rune is {} tall", bottom - top);
+        // Its colour leans as the portal's light does: most green, then
+        // blue, least red.
+        let [r, g, b] = crate::pixel_art::ink(b'N').unwrap();
+        let light = crate::town_art::PORTAL_LIGHT;
+        assert!(light.y > light.z && light.z > light.x);
+        assert!(g > b && b > r, "{:?}", [r, g, b]);
     }
 
     #[test]

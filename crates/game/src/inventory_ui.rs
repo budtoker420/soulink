@@ -574,9 +574,10 @@ impl ScreenInput {
 pub struct ScreenOutcome {
     /// Items the player dropped: the game puts them on the floor.
     pub dropped: Vec<Item>,
-    /// The belt cell the player chose to drink from: the game drinks it
-    /// (the screen does not know the live health and mana) and reports back
-    /// with [`InventoryScreen::tell`].
+    /// The belt cell the player chose to use: the game drinks it, or sets
+    /// a waystone down (the screen does not know the live health and mana,
+    /// or whether a portal can open there), and reports back with
+    /// [`InventoryScreen::tell`].
     pub drink: Option<usize>,
     /// The player closed the screen.
     pub close: bool,
@@ -833,8 +834,8 @@ impl InventoryScreen {
         }
     }
 
-    /// Equips from the pack, takes off what is equipped, puts a potion on
-    /// the belt, or asks the game to drink one from the belt.
+    /// Equips from the pack, takes off what is equipped, puts a potion (or
+    /// a waystone) on the belt, or asks the game to use one from the belt.
     fn activate(&mut self, ch: &mut Character, place: Place, out: &mut ScreenOutcome) {
         if self.is_blocked(ch, place) {
             self.say(Self::blocked_message(ch));
@@ -925,7 +926,7 @@ impl InventoryScreen {
             let ghost = self.held == Some(place);
             draw_cell(ui, &l, ch, place, rect, ghost);
             if let Place::Belt(i) = place {
-                // The key that drinks it in play, small in the corner.
+                // The key that uses it in play, small in the corner.
                 let (digit, k) = ((i + 1).to_string(), l.k());
                 l.small()
                     .draw(ui, rect.x + 4.0 * k, rect.y + 3.0 * k, FAINT, &digit);
@@ -2864,12 +2865,13 @@ pub(crate) fn close_button(ui: &mut Ui, r: Rect, k: f32) {
 }
 
 /// The key hints along the bottom; with points to spend, Enter spends them
-/// too.
+/// too. What is on the belt is used, not only drunk: a waystone is set
+/// down.
 fn key_hints(points: u32) -> &'static str {
     if points > 0 {
-        "I/Esc close   Arrows move   Enter equip/drink/spend point   Space pick up/place   X drop"
+        "I/Esc close   Arrows move   Enter equip/use/spend point   Space pick up/place   X drop"
     } else {
-        "I/Esc close   Arrows move   Enter equip/drink   Space pick up/place   X drop"
+        "I/Esc close   Arrows move   Enter equip/use   Space pick up/place   X drop"
     }
 }
 
