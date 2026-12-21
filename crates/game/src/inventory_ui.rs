@@ -1411,6 +1411,40 @@ pub(crate) fn armour_change(ch: &Character, place: Place, depth: u32) -> Option<
     })
 }
 
+/// What wearing the item at `place` would do to the light carried, counting
+/// what it would take off as [`crate::items::Inventory::compare`] does: a
+/// torch lights the dark where there was none, a lantern is brighter than a
+/// torch, and a shield or a two-hander in place of a torch puts its light
+/// out. None when the light stays as it is, and for what cannot be worn or
+/// is worn already.
+pub(crate) fn light_change(ch: &Character, place: Place) -> Option<(String, Color)> {
+    let inv = &ch.inventory;
+    let item = inv.get(place)?;
+    if matches!(place, Place::Equipped(_)) {
+        return None;
+    }
+    let slot = *item.slots().first()?;
+    let comes_off = |s: Slot| {
+        s == slot
+            || (s == Slot::OffHand && item.two_handed())
+            || (s == Slot::MainHand && slot == Slot::OffHand && inv.off_hand_blocked())
+    };
+    let after = Slot::ALL
+        .into_iter()
+        .filter(|&s| !comes_off(s))
+        .filter_map(|s| inv.equipped(s)?.light())
+        .chain(item.light())
+        .max();
+    let before = inv.light();
+    match (before, after) {
+        _ if after == before => None,
+        (None, Some(_)) => Some(("Lights the dark".to_string(), GOOD)),
+        (_, None) => Some(("No light".to_string(), BAD)),
+        _ if after > before => Some(("Brighter light".to_string(), GOOD)),
+        _ => Some(("Dimmer light".to_string(), BAD)),
+    }
+}
+
 /// Screen pixels to a grid unit of an info tile's icon, at the design
 /// size: the picture at one screen pixel to each of its own.
 const INFO_ICON_U: f32 = 2.0;
@@ -2119,11 +2153,24 @@ fn gear_parts(slot: Slot) -> &'static [(f32, f32, f32, f32)] {
         Slot::Trinket => &[(976.0, 222.0, 8.0, 14.0)],
         // With nothing on it, the back is where a cloak would hang.
         Slot::Back => back_outline(BackKind::Cloak),
+        // A lantern is drawn as an icon at the hip; this is its strap and
+        // the lamp under it, for the focus to outline, worn or not.
+        Slot::Lantern => &[LANTERN_HANG],
         // Weapons are drawn as icons in the hands.
-        // And a lantern as one at the hip.
-        Slot::MainHand | Slot::OffHand | Slot::Lantern => &[],
+        Slot::MainHand | Slot::OffHand => &[],
     }
 }
+
+/// Where a lantern hangs on the doll, at the design size: from a short
+/// strap off the belt on the weapon hand's hip (the off hand's is behind
+/// what that hand holds, and the trinket hangs there), in front of the
+/// thigh and clear of both hands' icons. The strap, the top-left of the
+/// lantern's icon, drawn a screen pixel to each of the picture's, and the
+/// two together.
+const LANTERN_STRAP: (f32, f32, f32, f32) = (927.0, 221.0, 2.0, 17.0);
+const LANTERN_ICON: (f32, f32) = (916.0, 236.0);
+const LANTERN_HANG: (f32, f32, f32, f32) = (920.0, 221.0, 16.0, 38.0);
+const LANTERN_ICON_U: f32 = 2.0;
 
 /// What the focus outlines for a piece worn on the back, at the design
 /// size: a cloak's collar and drape, or a quiver and its arrows.
@@ -2313,8 +2360,9 @@ fn draw_doll(ui: &mut Ui, l: &Layout, ch: &Character, focus: Option<Slot>) {
         let Some(item) = ch.inventory.equipped(slot) else {
             continue;
         };
-        if slot == Slot::Back {
-            // Behind the body, and its strap over everything else.
+        if matches!(slot, Slot::Back | Slot::Lantern) {
+            // Behind the body, and its strap over everything else; a
+            // lantern hangs over the gear, after it.
             continue;
         }
         let parts = gear_parts(slot);
@@ -2371,6 +2419,20 @@ fn draw_doll(ui: &mut Ui, l: &Layout, ch: &Character, focus: Option<Slot>) {
     }
     if let Some((kind, _)) = back {
         draw_back_over(ui, l, kind);
+    }
+    // A lantern at the hip, on its strap, over the belt and the leg armour.
+    if let Some(item) = ch.inventory.equipped(Slot::Lantern) {
+        silhouette(ui, l, &[LANTERN_STRAP], BRONZE_DK, OUTLINE);
+        let at = l.p(LANTERN_ICON.0, LANTERN_ICON.1);
+        icons::draw(
+            ui,
+            icons::item_icon(item),
+            at.x,
+            at.y,
+            LANTERN_ICON_U * k,
+            rarity_color(item.rarity),
+            Style::Full,
+        );
     }
     // Eyes glowing in the shadow of the face, over any helm.
     for x in [938.0, 952.0] {
@@ -2710,6 +2772,7 @@ pub(crate) fn cell_status(ch: &Character, target: Place, depth: u32) -> StatusTe
                             (format!("{v:+} {}", a.short()), c)
                         })
                         .chain(armour_change(ch, target, depth))
+                        .chain(light_change(ch, target))
                         .collect();
                     if runs.is_empty() {
                         vec![("No change".to_string(), DIM_TEXT)]
@@ -3270,6 +3333,189 @@ mod tests {
             ch.inventory.equipped(Slot::Back),
             before.inventory.equipped(Slot::Back)
         );
+    }
+
+    /// The test character with a torch and a lantern in the pack, and where
+    /// each is.
+    fn with_lights() -> (Character, Place, Place) {
+        let mut ch = test_character();
+        let torch = ch.inventory.add(crate::loot::torch(ItemId(30))).unwrap();
+        let lantern = ch.inventory.add(crate::loot::lantern(ItemId(31))).unwrap();
+        (ch, torch, lantern)
+    }
+
+    #[test]
+    fn the_lantern_hangs_under_the_off_hand_level_with_the_right_ring() {
+        for (w, h) in SIZES {
+            let l = Layout::new(w, h);
+            let cell = |s: Slot| l.equipment[s.index()];
+            let (lantern, off_hand) = (cell(Slot::Lantern), cell(Slot::OffHand));
+            assert_eq!(lantern.x, off_hand.x, "{w}x{h}");
+            assert!(off_hand.bottom() < lantern.y, "{w}x{h}");
+            assert_eq!(lantern.y, cell(Slot::RingRight).y, "{w}x{h}");
+            assert!(l.doll.encloses(&lantern), "{w}x{h}");
+        }
+        // Empty, it shows a lantern and its name.
+        assert_eq!(icons::slot_icon(Slot::Lantern), Icon::Lantern);
+        let ch = test_character();
+        let (title, _, detail, tag) = cell_status(&ch, Place::Equipped(Slot::Lantern), 1);
+        assert_eq!((title.as_str(), detail.as_str()), ("Lantern", "Empty"));
+        assert!(tag.is_empty());
+    }
+
+    #[test]
+    fn the_arrows_reach_the_lantern_and_leave_it_every_way() {
+        let eq = Place::Equipped;
+        let lantern = eq(Slot::Lantern);
+        let go = |p, d| navigate(p, d, false);
+        // Up and down the right outer column, and across to the ring.
+        assert_eq!(go(eq(Slot::OffHand), Dir::Down), lantern);
+        assert_eq!(go(lantern, Dir::Up), eq(Slot::OffHand));
+        assert_eq!(go(lantern, Dir::Left), eq(Slot::RingRight));
+        assert_eq!(go(eq(Slot::RingRight), Dir::Right), lantern);
+        assert_eq!(go(eq(Slot::Trinket), Dir::Right), lantern);
+        // Down into the pack, and back up from the pack's corner under it.
+        let below = go(lantern, Dir::Down);
+        assert!(matches!(below, Place::Backpack(_)), "{below:?}");
+        assert_eq!(go(below, Dir::Up), lantern);
+        // Nothing lies to its right but the pack's far corner, below.
+        assert_eq!(go(lantern, Dir::Right), Place::Backpack(PACK_COLS - 1));
+        // With a two-hander blocking the off hand, the arrows step round it:
+        // up to the rings' column, and in from beside it.
+        let skip = |p, d| navigate(p, d, true);
+        assert_eq!(skip(lantern, Dir::Up), eq(Slot::RingLeft));
+        assert_eq!(skip(eq(Slot::RingLeft), Dir::Right), lantern);
+        assert_eq!(skip(eq(Slot::Hands), Dir::Right), lantern);
+        assert_eq!(skip(eq(Slot::RingRight), Dir::Right), lantern);
+        assert!(reachable(true).contains(&lantern));
+    }
+
+    #[test]
+    fn a_torch_in_the_off_hand_and_a_lantern_at_the_hip_show_on_the_doll() {
+        let (bare, torch, lantern) = with_lights();
+        let mut lit = bare.clone();
+        assert_eq!(lit.inventory.equip(torch), Ok(Slot::OffHand));
+        let mut both = lit.clone();
+        let at = all_places()
+            .find(|&p| name_at(&both, p) == Some("Lantern"))
+            .unwrap();
+        assert_eq!(both.inventory.equip(at), Ok(Slot::Lantern));
+        let mut hung = bare.clone();
+        assert_eq!(hung.inventory.equip(lantern), Ok(Slot::Lantern));
+        for size in SIZES {
+            assert!(doll_quads(&lit, size, None) > doll_quads(&bare, size, None));
+            assert!(doll_quads(&hung, size, None) > doll_quads(&bare, size, None));
+            assert!(doll_quads(&both, size, None) > doll_quads(&lit, size, None));
+            // The focus outlines where a lantern hangs, worn or not.
+            for ch in [&bare, &hung] {
+                let focused = doll_quads(ch, size, Some(Slot::Lantern));
+                assert!(focused > doll_quads(ch, size, None), "{size:?}");
+            }
+            let mut ui = Ui::new(size.0, size.1);
+            InventoryScreen::new().draw(&mut ui, &both, 1);
+            assert!(ui.quad_count() > 500, "{size:?}");
+        }
+    }
+
+    #[test]
+    fn the_lantern_at_the_hip_stays_on_the_doll_clear_of_the_cells_and_the_hands() {
+        let side = icons::GRID * LANTERN_ICON_U;
+        let icon = (LANTERN_ICON.0, LANTERN_ICON.1, side, side);
+        for (w, h) in SIZES {
+            let l = Layout::new(w, h);
+            let k = l.k();
+            let drawn = [LANTERN_STRAP]
+                .into_iter()
+                .map(|(x, y, w, h)| l.d(x, y, w, h).inset(-k))
+                .chain([l.d(icon.0, icon.1, icon.2, icon.3)]);
+            let outlined = gear_parts(Slot::Lantern)
+                .iter()
+                .map(|&(x, y, w, h)| l.d(x - 3.0, y - 3.0, w + 6.0, h + 6.0));
+            for r in drawn.chain(outlined) {
+                assert!(l.doll.encloses(&r), "{w}x{h}: {r:?} off the doll");
+                for (p, cell) in l.cells() {
+                    assert!(!r.overlaps(&cell), "{w}x{h}: {r:?} on {p:?}");
+                }
+                // Clear of what either hand holds.
+                let hand = HAND_ICON_U * icons::GRID;
+                for slot in [Slot::MainHand, Slot::OffHand] {
+                    let (cx, cy) = hand_center(slot);
+                    let held = l.d(cx - hand / 2.0, cy - hand / 2.0, hand, hand);
+                    assert!(!r.overlaps(&held), "{w}x{h}: {r:?} on the {slot:?}");
+                }
+            }
+            // The strap runs from the belt down to the lantern's ring.
+            let (x, y, sw, sh) = LANTERN_STRAP;
+            let strap = l.d(x, y, sw, sh);
+            let belt = gear_parts(Slot::Waist)[0];
+            assert!(strap.y <= l.p(0.0, belt.1 + belt.3).y, "{w}x{h}");
+            assert!(strap.bottom() > l.p(icon.0, icon.1).y, "{w}x{h}");
+        }
+    }
+
+    #[test]
+    fn the_status_bar_says_what_a_light_does_to_the_dark() {
+        let (mut ch, torch, lantern) = with_lights();
+        let tag = |ch: &Character, p: Place| cell_status(ch, p, 1).3;
+        let says = |ch: &Character, p: Place, text: &str, color: Color| {
+            tag(ch, p).contains(&(text.to_string(), color))
+        };
+        let lights = |ch: &Character, p: Place| {
+            tag(ch, p)
+                .iter()
+                .any(|(t, _)| t.to_lowercase().contains("light"))
+        };
+        // What each is, in plain words, and no armour to speak of.
+        for place in [torch, lantern] {
+            let (title, _, detail, _) = cell_status(&ch, place, 1);
+            assert!(detail.contains("lights the way"), "{detail}");
+            assert!(!detail.contains("armour") && detail.is_ascii(), "{detail}");
+            assert!(detail.starts_with(title.as_str()));
+        }
+        assert!(cell_status(&ch, torch, 1).2.contains("off hand"));
+        assert!(cell_status(&ch, lantern, 1).2.contains("both hands free"));
+        // In the dark, either lights it, and neither touches the armour.
+        for place in [torch, lantern] {
+            assert!(says(&ch, place, "Lights the dark", GOOD));
+            assert!(armour_change(&ch, place, 1).is_none());
+        }
+        // A shield in hand: the torch in its place lights the dark, but
+        // the shield's armour and bonus come off with it.
+        let shield = Place::Backpack(1);
+        assert_eq!(name_at(&ch, shield), Some("Shield"));
+        ch.inventory.equip(shield).unwrap();
+        let torch_tag = tag(&ch, torch);
+        assert!(says(&ch, torch, "Lights the dark", GOOD), "{torch_tag:?}");
+        let (before, blow) = (ch.inventory.armour(), ordinary_blow(1));
+        let (from, to) = (
+            turned_percent(before, blow),
+            turned_percent(before - 4, blow),
+        );
+        assert!(from > to);
+        assert!(torch_tag.contains(&(format!("Turns {from}% to {to}%"), BAD)));
+        assert!(
+            torch_tag.contains(&("-1 VIT".to_string(), BAD)),
+            "{torch_tag:?}"
+        );
+        // The torch in hand: the shield would put it out, and so would the
+        // bow, which takes both hands; the lantern is brighter.
+        ch.inventory.equip(torch).unwrap();
+        let shield = all_places()
+            .find(|&p| name_at(&ch, p) == Some("Shield"))
+            .unwrap();
+        assert!(says(&ch, shield, "No light", BAD));
+        assert!(says(&ch, Place::Backpack(5), "No light", BAD));
+        assert!(says(&ch, lantern, "Brighter light", GOOD));
+        // The lantern at the hip outshines the torch: putting the torch
+        // away, or the shield in its hand, leaves the light as it is.
+        ch.inventory.equip(lantern).unwrap();
+        assert!(!lights(&ch, shield));
+        assert!(!lights(&ch, Place::Backpack(5)));
+        // And what is worn says only that.
+        for slot in [Slot::OffHand, Slot::Lantern] {
+            let (_, _, _, tag) = cell_status(&ch, Place::Equipped(slot), 1);
+            assert_eq!(tag, vec![("Equipped".to_string(), GOLD)]);
+        }
     }
 
     #[test]

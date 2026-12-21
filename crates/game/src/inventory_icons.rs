@@ -116,8 +116,7 @@ impl Icon {
             Icon::OffHand(kind) => match kind {
                 OffHandKind::Shield => &art::SHIELD,
                 OffHandKind::Focus => &art::FOCUS,
-                // Until a hand torch has a picture of its own.
-                OffHandKind::Torch => &art::WAND,
+                OffHandKind::Torch => &art::TORCH,
             },
             Icon::Back(kind) => match kind {
                 BackKind::Cloak => &art::CLOAK,
@@ -144,8 +143,7 @@ impl Icon {
             Icon::Ring => &art::RING,
             Icon::Trinket => &art::TRINKET,
             Icon::Trophy => &art::TROPHY,
-            // Until a lantern has a picture of its own.
-            Icon::Lantern => &art::TRINKET,
+            Icon::Lantern => &art::LANTERN,
             Icon::Potion(Consumable::SightElixir) => &art::VIAL,
             Icon::Potion(Consumable::Waystone) => &art::WAYSTONE,
             Icon::Potion(Consumable::HealthPotion(_) | Consumable::ManaPotion(_)) => &art::FLASK,
@@ -291,6 +289,7 @@ mod tests {
             Icon::Ring,
             Icon::Trinket,
             Icon::Trophy,
+            Icon::Lantern,
             Icon::Potion(Consumable::HealthPotion(0)),
             Icon::Potion(Consumable::ManaPotion(0)),
             Icon::Potion(Consumable::SightElixir),
@@ -370,10 +369,8 @@ mod tests {
         // no armour shows what it does take. Every other picture is its own.
         let mut seen: Vec<(Icon, &Art)> = Vec::new();
         for icon in every_icon() {
-            // (And a hand torch borrows a picture until it has its own.)
             let same_by_design = matches!(icon, Icon::Potion(Consumable::ManaPotion(_)))
-                || matches!(icon, Icon::Armour(s) if slot_icon(s) != icon)
-                || icon == Icon::OffHand(OffHandKind::Torch);
+                || matches!(icon, Icon::Armour(s) if slot_icon(s) != icon);
             if same_by_design {
                 continue;
             }
@@ -382,7 +379,7 @@ mod tests {
             }
             seen.push((icon, icon.art()));
         }
-        assert_eq!(seen.len(), 29);
+        assert_eq!(seen.len(), 31);
         for slot in Slot::ALL {
             assert_eq!(Icon::Armour(slot).art(), slot_icon(slot).art(), "{slot:?}");
         }
@@ -458,6 +455,45 @@ mod tests {
         let light = crate::town_art::PORTAL_LIGHT;
         assert!(light.y > light.z && light.z > light.x);
         assert!(g > b && b > r, "{:?}", [r, g, b]);
+    }
+
+    #[test]
+    fn a_torch_and_a_lantern_burn_in_their_own_colours_above_the_wood_and_inside_the_frame() {
+        let torch = Icon::OffHand(OffHandKind::Torch);
+        let fire = |l: u8| matches!(l, b'E' | b'e' | b'Y' | b'H');
+        for icon in [torch, Icon::Lantern] {
+            // Plain tools: fire is fire, whatever the rarity, and no flask.
+            assert_eq!(icon.liquid(), Color::TRANSPARENT);
+            let letters = || icon.art().iter().flat_map(|row| row.bytes());
+            assert!(letters().all(|l| !matches!(l, b'A' | b'a' | b'Q' | b'q' | b'U')));
+            let lit = letters().filter(|&l| fire(l)).count();
+            assert!(lit >= 30, "{icon:?}: {lit} pixels of fire");
+        }
+        // The torch's flame stands up off its head, all of it over the
+        // brand it burns on.
+        let rows_of = |icon: Icon, f: &dyn Fn(u8) -> bool| -> Vec<usize> {
+            let art = icon.art();
+            (0..ART).filter(|&y| art[y].bytes().any(f)).collect()
+        };
+        // Told by its ember: the heart of a flame is also brass in the light,
+        // as on the lantern's rims.
+        let ember = |l: u8| matches!(l, b'E' | b'e');
+        let flame = rows_of(torch, &ember);
+        let wood = rows_of(torch, &|l| matches!(l, b'W' | b'w'));
+        assert!(flame.last() < wood.first(), "{flame:?} over {wood:?}");
+        // The lantern's burns behind its pane: brass on either side of every
+        // row of it, and its roof and ring above.
+        let art = Icon::Lantern.art();
+        let glow = rows_of(Icon::Lantern, &ember);
+        for &y in &glow {
+            let row = art[y].as_bytes();
+            let first = row.iter().position(|&l| ember(l)).unwrap();
+            let last = row.iter().rposition(|&l| ember(l)).unwrap();
+            assert!(row[..first].contains(&b'G'), "row {y}");
+            assert!(row[last..].contains(&b'g'), "row {y}");
+        }
+        let brass = rows_of(Icon::Lantern, &|l| matches!(l, b'G' | b'g'));
+        assert!(brass.first() < glow.first());
     }
 
     #[test]

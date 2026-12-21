@@ -582,8 +582,9 @@ const SIDE_GAP: f32 = 32.0;
 const PACK_COLS: usize = 10;
 const MIN_PACK_COLS: usize = BELT_SIZE;
 /// What is worn, in the order it is shown: weapons, armour head to foot
-/// (what hangs on the back after the shoulders it hangs from), jewellery.
-pub const WORN: [Slot; 14] = [
+/// (what hangs on the back after the shoulders it hangs from, and a lantern
+/// after the belt it hangs at), jewellery.
+pub const WORN: [Slot; 15] = [
     Slot::MainHand,
     Slot::OffHand,
     Slot::Head,
@@ -592,6 +593,7 @@ pub const WORN: [Slot; 14] = [
     Slot::Chest,
     Slot::Hands,
     Slot::Waist,
+    Slot::Lantern,
     Slot::Legs,
     Slot::Feet,
     Slot::Neck,
@@ -599,8 +601,8 @@ pub const WORN: [Slot; 14] = [
     Slot::RingRight,
     Slot::Trinket,
 ];
-/// Worn cells in a row.
-const WORN_COLS: usize = 7;
+/// Worn cells in a row: two rows hold all fifteen.
+const WORN_COLS: usize = 8;
 
 /// Where everything on the merchant's screen goes, for one screen size.
 #[derive(Debug, Clone, PartialEq)]
@@ -1819,6 +1821,71 @@ mod tests {
         }
         let ((title, ..), _) = status(&full, &stock, ShopFocus::Goods(1), 1);
         assert_eq!(title, stock.items[1].name);
+    }
+
+    #[test]
+    fn what_is_worn_shows_every_slot_once_the_lantern_after_the_belt() {
+        for slot in Slot::ALL {
+            assert_eq!(WORN.iter().filter(|&&s| s == slot).count(), 1, "{slot:?}");
+        }
+        let at = |slot| WORN.iter().position(|&s| s == slot).unwrap();
+        assert_eq!(at(Slot::Lantern), at(Slot::Waist) + 1);
+        // Two rows, shown wherever there is room as before.
+        assert_eq!(WORN.len().div_ceil(WORN_COLS), 2);
+        for (w, h) in SIZES {
+            let l = ShopLayout::new(w, h);
+            let shown = l.cell(Place::Equipped(Slot::Lantern));
+            assert_eq!(shown.is_some(), l.worn.is_some(), "{w}x{h}");
+            assert_eq!(l.worn.is_some(), w >= 1280, "{w}x{h}");
+        }
+    }
+
+    #[test]
+    fn a_torch_and_a_lantern_are_sold_and_bought_like_anything_else() {
+        let mut ch = shopper(0);
+        let mut ids = ItemIds::new();
+        let stock = Stock {
+            items: vec![
+                crate::loot::torch(ids.next()),
+                crate::loot::lantern(ids.next()),
+            ],
+        };
+        for (w, h) in SIZES {
+            assert!(
+                drawn(&ShopScreen::new(), &ch, &stock, w, h) > 300,
+                "{w}x{h}"
+            );
+        }
+        // On the stall: what it is, its price, and the light it would give.
+        for (i, item) in stock.items.iter().enumerate() {
+            let ((title, _, detail, tag), note) = status(&ch, &stock, ShopFocus::Goods(i), 1);
+            assert_eq!((title, detail), (item.name.clone(), item.summary()));
+            assert!(tag.contains(&("Lights the dark".to_string(), inv::GOOD)));
+            let price = shop::buy_price(item);
+            assert!(price > 0 && note.unwrap().0.contains(&price.to_string()));
+        }
+        // In the pack, what the merchant pays; worn, the lantern is shown
+        // with the rest and not for sale.
+        for item in stock.items.clone() {
+            ch.inventory.add(item).unwrap();
+        }
+        let lantern = (0..BACKPACK_SIZE)
+            .map(Place::Backpack)
+            .find(|&p| ch.inventory.get(p).is_some_and(|i| i.name == "Lantern"))
+            .unwrap();
+        let paid = shop::sell_price(ch.inventory.get(lantern).unwrap());
+        let (_, note) = status(&ch, &stock, ShopFocus::Own(lantern), 1);
+        assert_eq!(note, Some((format!("Sells for {paid}"), GOLD)));
+        assert_eq!(ch.inventory.equip(lantern), Ok(Slot::Lantern));
+        let worn = Place::Equipped(Slot::Lantern);
+        let (_, note) = status(&ch, &stock, ShopFocus::Own(worn), 1);
+        assert_eq!(note.map(|n| n.0), Some(WORN_NOT_SOLD.to_string()));
+        for (w, h) in SIZES {
+            assert!(
+                drawn(&ShopScreen::new(), &ch, &stock, w, h) > 300,
+                "{w}x{h}"
+            );
+        }
     }
 
     #[test]

@@ -257,6 +257,36 @@ pub(super) const FOCUS: Art = [
     "........................",
 ];
 
+/// A torch: an ash brand leaning a little, its head wrapped in pitch-soaked
+/// rag under a brass band, a flame standing up off it, white at its heart,
+/// and a spark flying loose.
+pub(super) const TORCH: Art = [
+    "........................",
+    "...............o........",
+    "..............oEo.......",
+    "..............oEEo..o...",
+    ".............oEYEo.oEo..",
+    ".............oEYEeo.o...",
+    "............oEYYEeo.....",
+    "...........oEYYHYEeo....",
+    "..........oEYYHHYYEeo...",
+    "..........oEYYHYYYEeo...",
+    "..........oeEYYYYYEeo...",
+    "...........oeEEEEEeo....",
+    "..........oKKKKKKKKlo...",
+    "..........oLlLlLlLllo...",
+    "...........oLLLLLLlo....",
+    "...........oGGGGGgo.....",
+    "...........ooWWwoo......",
+    "............oWWwo.......",
+    "...........oWWwo........",
+    "...........oWWwo........",
+    "..........oWWwo.........",
+    "..........oWWwo.........",
+    "..........owwwo.........",
+    "...........ooo..........",
+];
+
 /// A quiver: tooled leather, three arrows fletched.
 pub(super) const QUIVER: Art = [
     ".............oo.oo......",
@@ -618,6 +648,35 @@ pub(super) const TROPHY: Art = [
     "...........oobbBbo......",
     ".............oobbo......",
     "...............oo.......",
+    "........................",
+    "........................",
+];
+
+/// A lantern: a brass lamp hung by the ring on its roof, its pane lit
+/// ember-orange round a flame burning on the wick, a glint on the glass.
+pub(super) const LANTERN: Art = [
+    "........................",
+    "..........oooo..........",
+    ".........oGGggo.........",
+    "........oGoooogo........",
+    "........oGo..ogo........",
+    "........ogoooogo........",
+    ".......ooGGGGGGoo.......",
+    "......oGGGGGGGGggo......",
+    ".....oYGGGGGGGGGGgo.....",
+    ".....oggggggggggggo.....",
+    "......oGHEEEEEEego......",
+    "......oGHEEYYEEego......",
+    "......oGHEYYYYEego......",
+    "......oGEEYHHYEego......",
+    "......oGEEYHHYEego......",
+    "......oGEEeYYeEego......",
+    "......oGeeeiieeego......",
+    "......oGeeeeeeeego......",
+    ".....oYGGGGGGGGGGgo.....",
+    ".....oggggggggggggo.....",
+    "......oGGGGGGGGGgo......",
+    "......oooooooooooo......",
     "........................",
     "........................",
 ];
