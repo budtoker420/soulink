@@ -190,7 +190,7 @@ fn level_and_class(s: &Summary) -> String {
 /// "Waits in Town, before layer 2" or "Waits on Layer 1  Floor 3/5".
 fn waits(at: Where) -> String {
     match at {
-        Where::Town { .. } => format!("Waits in {}", at.label()),
+        Where::Town { .. } | Where::Visit { .. } => format!("Waits in {}", at.label()),
         Where::Floor { .. } => format!("Waits on {}", at.label()),
     }
 }

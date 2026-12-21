@@ -33,16 +33,25 @@ pub struct SaveId(pub String);
 pub enum Where {
     /// In [Town], its portal leading to the floor at depth `leads_to`.
     Town { leads_to: u32 },
+    /// In [Town] on a visit by waystone, its portal leading back to the
+    /// floor at `depth`, which they left part way through.
+    Visit { depth: u32 },
     /// On the floor at `depth`, counted from the top and starting at 1.
     Floor { depth: u32 },
 }
 
 impl Where {
-    /// As a list says it: "Town, before layer 2" or "Layer 1  Floor 3/5".
+    /// As a list says it: "Town, before layer 2", "Town, away from layer 1
+    /// floor 3" or "Layer 1  Floor 3/5".
     pub fn label(self) -> String {
         let layer = |depth: u32| (depth.max(1) - 1) / FLOORS_PER_LAYER + 1;
         match self {
             Where::Town { leads_to } => format!("Town, before layer {}", layer(leads_to)),
+            Where::Visit { depth } => format!(
+                "Town, away from layer {} floor {}",
+                layer(depth),
+                (depth.max(1) - 1) % FLOORS_PER_LAYER + 1
+            ),
             Where::Floor { depth } => format!(
                 "Layer {}  Floor {}/{}",
                 layer(depth),
@@ -167,6 +176,10 @@ mod tests {
         assert_eq!(Where::Floor { depth: 0 }.label(), "Layer 1  Floor 1/5");
         assert_eq!(Where::Town { leads_to: 1 }.label(), "Town, before layer 1");
         assert_eq!(Where::Town { leads_to: 6 }.label(), "Town, before layer 2");
+        assert_eq!(
+            Where::Visit { depth: 8 }.label(),
+            "Town, away from layer 2 floor 3"
+        );
     }
 
     #[test]

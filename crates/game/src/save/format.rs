@@ -144,6 +144,7 @@ impl Save {
             class: self.character.class,
             level: self.character.level,
             at: match &self.spot {
+                Spot::Town { back: Some(_), .. } => Where::Visit { depth: self.depth },
                 Spot::Town { leads_to, .. } => Where::Town {
                     leads_to: *leads_to,
                 },
@@ -1076,11 +1077,11 @@ pub(crate) mod tests {
         let back = Save::parse(&text).unwrap_or_else(|e| panic!("{e}\n{text}"));
         assert_eq!(back.spot, save.spot);
         assert_eq!(back.to_text(), text, "writing it again changes nothing");
-        // The list still says where they are: in town.
-        assert!(matches!(
+        // The list says where they are, and where they are bound.
+        assert_eq!(
             back.summary(SaveId("a".to_string())).at,
-            Where::Town { .. }
-        ));
+            Where::Visit { depth: save.depth }
+        );
         // A visit with its floor gone missing, or half there, is no save.
         let broken: String = text
             .lines()
