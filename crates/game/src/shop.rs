@@ -1229,6 +1229,50 @@ pub(crate) mod in_the_world {
         }
     }
 
+    #[test]
+    fn the_skills_are_in_reach_as_they_come_and_a_choice_against_the_stall() {
+        let [first_price, second_price] = training::SKILL_PRICES;
+        let (mut firsts, mut seconds, mut visits) = (0, 0, 0);
+        for class in Class::ALL {
+            for seed in 1..=12 {
+                let mut ids = ItemIds::new();
+                let mut ch = Character::new("Test", class);
+                let at = format!("{class:?} seed {seed}");
+                // The first layer brings the level for the first skill.
+                let v = visit(seed, 1, &mut ch, &mut ids);
+                assert!(ch.level >= training::SKILL_LEVELS[0], "{at}");
+                let left = v.budget(0).saturating_sub(v.training + v.potions);
+                let first = left >= first_price;
+                // It is never small change: dearer than the lantern, and it
+                // costs a piece of gear whenever one was in reach.
+                assert!(first_price > v.lantern, "{at}");
+                let after = left.saturating_sub(if first { first_price } else { 0 });
+                if first && left >= v.gear[0] {
+                    assert!(after < left && first_price * 3 > v.gear[0], "{at}");
+                }
+                // The second layer brings the level for the second, at
+                // about the time it brings the last perk.
+                let v2 = visit(seed, 2, &mut ch, &mut ids);
+                assert!(ch.level >= training::SKILL_LEVELS[1], "{at}");
+                let left2 = v2.budget(after).saturating_sub(v2.training + v2.potions);
+                let second = left2 >= second_price;
+                println!(
+                    "{at}: {left} left after the first layer, {left2} after the second \
+                     (level {}, training {})",
+                    ch.level, v2.training
+                );
+                firsts += usize::from(first);
+                seconds += usize::from(second);
+                visits += 1;
+            }
+        }
+        println!("{firsts} and {seconds} of {visits}");
+        // The first skill is nearly always there to be had with the perks
+        // and the potions, and the second in most runs, with the last perk.
+        assert!(firsts * 10 >= visits * 9, "{firsts} of {visits}");
+        assert!(seconds * 4 >= visits * 3, "{seconds} of {visits}");
+    }
+
     /// What armour is worth through a run (spec 4.3), over the same real
     /// floors: a character who keeps up puts on, after each floor, the most
     /// armour found so far for each place it is worn, and meets the next

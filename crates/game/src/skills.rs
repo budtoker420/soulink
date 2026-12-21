@@ -314,3 +314,294 @@ mod tests {
         assert_eq!(Time::Fixed(0.25).seconds(0.4), 0.25);
     }
 }
+
+/// The skills in the running game: learned from the trainer's list, on
+/// their keys, through the world's own tick.
+#[cfg(test)]
+mod in_the_world {
+    use super::*;
+    use crate::{
+        combat::{self, Enemy, EnemyKind, Event},
+        derived,
+        items::Class,
+        run::Run,
+        save::format::Save,
+        training,
+        world::{SKILL_KEYS, World},
+    };
+    use engine::{InputState, glam::Vec2};
+
+    const DT: f32 = 1.0 / 60.0;
+    /// Where Wisdom stands among a character's attributes.
+    const WISDOM: usize = 5;
+
+    /// A world with no enemies, playing `class` at a level that makes
+    /// everything trainable, with coin for all of it.
+    fn calm(class: Class) -> World {
+        let mut world = World::with_class(Run::new(1), class);
+        world.combat.enemies.clear();
+        world.combat.props.clear();
+        world.character.level = 10;
+        world.character.currency = 100_000;
+        training::refresh(&mut world.character);
+        world
+    }
+
+    /// Pays the trainer for both of the class's skills.
+    fn learn_both(world: &mut World) -> [Skill; SLOTS] {
+        let class = world.character.class;
+        let mut learned = Vec::new();
+        for (i, def) in training::catalogue(class).iter().enumerate() {
+            if let Some(skill) = def.skill {
+                training::train(&mut world.character, i).unwrap();
+                learned.push(skill);
+            }
+        }
+        world.apply_gear();
+        learned.sort_by_key(|s| s.def().slot);
+        learned.try_into().expect("two skills a class")
+    }
+
+    /// One tick with `slot`'s key pressed, then `seconds` with none.
+    fn press(world: &mut World, slot: usize, seconds: f32) -> Vec<Event> {
+        let mut input = InputState::default();
+        input.key(SKILL_KEYS[slot], true);
+        world.tick(&input, DT);
+        let mut events = world.events.clone();
+        input.end_tick();
+        input.key(SKILL_KEYS[slot], false);
+        for _ in 0..(seconds / DT).round() as u32 {
+            world.tick(&input, DT);
+            events.extend(world.events.iter().copied());
+            input.end_tick();
+        }
+        events
+    }
+
+    fn landed(events: &[Event], skill: Skill) -> usize {
+        events
+            .iter()
+            .filter(|e| matches!(e, Event::SkillLanded { skill: s, .. } if *s == skill))
+            .count()
+    }
+
+    #[test]
+    fn the_keys_do_nothing_until_a_skill_is_trained() {
+        for class in Class::ALL {
+            let mut world = calm(class);
+            assert_eq!(world.combat.fighter.skills, [None; SLOTS]);
+            for slot in 0..SLOTS {
+                let fighter = world.combat.fighter.clone();
+                let events = press(&mut world, slot, 0.2);
+                assert!(events.is_empty(), "{class:?}: {events:?}");
+                assert_eq!(world.notice(), None);
+                assert_eq!(world.combat.fighter.swing, fighter.swing);
+                assert_eq!(world.combat.fighter.stamina, fighter.stamina);
+            }
+        }
+    }
+
+    #[test]
+    fn each_class_s_skills_go_on_their_keys_once_paid_for_and_work() {
+        for class in Class::ALL {
+            let mut world = calm(class);
+            let coin = world.character.currency;
+            let skills = learn_both(&mut world);
+            assert_eq!(
+                world.character.currency,
+                coin - training::SKILL_PRICES.iter().sum::<u64>()
+            );
+            assert_eq!(world.combat.fighter.skills, skills.map(Some));
+            assert_eq!(training::skills(&world.character), skills.map(Some));
+            for (slot, skill) in skills.into_iter().enumerate() {
+                let def = skill.def();
+                assert_eq!(def.slot, slot);
+                // The class sets out with what its skills need in hand.
+                assert_eq!(
+                    world.combat.fighter.skill_refusal(slot),
+                    None,
+                    "{}",
+                    def.name
+                );
+                let events = press(&mut world, slot, 1.5);
+                assert_eq!(events[0], Event::SkillStarted { skill });
+                assert_eq!(landed(&events, skill), 1, "{}", def.name);
+                let refused = |e: &Event| matches!(e, Event::SkillRefused { .. });
+                assert!(!events.iter().any(refused), "{}", def.name);
+                // It waits as long as its row and the character's Wisdom
+                // say, and says so if asked again too soon.
+                let length = def.cooldown * derived::cooldown(&world.character);
+                assert_eq!(world.combat.fighter.cooldown_lengths[slot], length);
+                assert!(world.combat.fighter.cooldowns[slot] > length - 1.6);
+                let again = press(&mut world, slot, 0.1);
+                assert_eq!(
+                    again,
+                    [Event::SkillRefused {
+                        skill,
+                        why: Refusal::Cooldown
+                    }]
+                );
+                assert_eq!(
+                    world.notice(),
+                    Some(Refusal::Cooldown.message(skill).as_str())
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_whirl_fells_what_stands_behind_and_a_war_cry_stops_a_blow() {
+        let mut world = calm(Class::Barbarian);
+        learn_both(&mut world);
+        let here = world.player.pos;
+        let back = -world.player.forward();
+        let mut ghoul = Enemy::new(EnemyKind::Ghoul, false, 1, here + back * 0.9);
+        ghoul.health = 5.0;
+        world.combat.enemies.push(ghoul);
+        let kills = world.kills;
+        press(&mut world, 0, 1.0);
+        assert_eq!(world.kills, kills + 1);
+
+        // A skeleton come to strike is thrown off its footing instead.
+        let ahead = world.player.pos + world.player.forward() * 1.5;
+        world
+            .combat
+            .enemies
+            .push(Enemy::new(EnemyKind::Skeleton, false, 1, ahead));
+        let health = world.combat.fighter.health;
+        let events = press(&mut world, 1, 0.6);
+        assert_eq!(landed(&events, Skill::WarCry), 1);
+        let foe = world.combat.enemies.last().unwrap();
+        assert!(foe.is_staggered(), "{:?}", foe.mind);
+        assert_eq!(world.combat.fighter.health, health);
+    }
+
+    #[test]
+    fn a_volley_puts_three_arrows_in_the_air_and_a_piercing_shot_one() {
+        let mut world = calm(Class::Ranger);
+        learn_both(&mut world);
+        let fired = |events: &[Event]| {
+            events
+                .iter()
+                .filter(|e| matches!(e, Event::ShotFired { .. }))
+                .count()
+        };
+        assert_eq!(fired(&press(&mut world, 0, 1.2)), combat::VOLLEY_ARROWS);
+        assert_eq!(fired(&press(&mut world, 1, 1.2)), 1);
+        // Without the bow neither will start, and each says what it wants.
+        world.combat.fighter.weapon = combat::SWORD;
+        world.combat.fighter.cooldowns = [0.0; SLOTS];
+        let events = press(&mut world, 0, 0.1);
+        assert_eq!(
+            events,
+            [Event::SkillRefused {
+                skill: Skill::Volley,
+                why: Refusal::Weapon
+            }]
+        );
+        assert_eq!(world.notice(), Some("Volley needs a bow"));
+    }
+
+    #[test]
+    fn a_nova_hurls_back_what_crowds_the_mage_and_a_blink_is_not_smeared() {
+        let mut world = calm(Class::Mage);
+        learn_both(&mut world);
+        let here = world.player.pos;
+        let side = world.player.forward().perp();
+        for d in [side, -side] {
+            world
+                .combat
+                .enemies
+                .push(Enemy::new(EnemyKind::Skeleton, false, 1, here + d * 1.2));
+        }
+        let health = world.combat.enemies[0].health;
+        let mana = world.combat.fighter.mana;
+        let events = press(&mut world, 0, 1.0);
+        assert_eq!(landed(&events, Skill::Nova), 1);
+        for e in &world.combat.enemies {
+            assert!(e.health < health, "{}", e.health);
+            assert!(e.pos.distance(here) > 1.5, "not thrown back: {}", e.pos);
+        }
+        assert!(world.combat.fighter.mana < mana);
+
+        // The step is taken in one tick, and the eye goes with it at once.
+        world.combat.enemies.clear();
+        let from = world.player.pos;
+        let mut input = InputState::default();
+        input.key(SKILL_KEYS[1], true);
+        world.tick(&input, DT);
+        input.end_tick();
+        input.key(SKILL_KEYS[1], false);
+        world.tick(&input, DT);
+        let gone = world.player.pos.distance(from);
+        assert!(
+            gone > 0.2 && gone <= combat::BLINK_DISTANCE + 1e-3,
+            "{gone}"
+        );
+        assert_eq!(world.player.prev_pos, world.player.pos);
+        assert!(!crate::collision::overlaps_wall(
+            &world.floor,
+            world.player.pos,
+            crate::player::RADIUS
+        ));
+    }
+
+    #[test]
+    fn wisdom_shortens_the_wait_and_gear_changes_do_not_reset_it() {
+        let mut world = calm(Class::Mage);
+        learn_both(&mut world);
+        let scale = derived::cooldown(&world.character);
+        assert!(scale < 1.0, "a Mage is wise: {scale}");
+        assert_eq!(world.combat.fighter.cooldown_scale, scale);
+        // Wiser still, the next one is shorter; the one running is not
+        // touched, by that or by anything else that brings the fighter in
+        // line with the character.
+        press(&mut world, 1, 0.5);
+        let running = world.combat.fighter.cooldowns;
+        world.character.base.0[WISDOM] += 10;
+        world.apply_gear();
+        assert_eq!(world.combat.fighter.cooldowns, running);
+        let wiser = derived::cooldown(&world.character);
+        assert!((wiser - (scale - 0.1)).abs() < 1e-5, "{wiser}");
+        press(&mut world, 0, 0.5);
+        assert_eq!(
+            world.combat.fighter.cooldown_lengths[0],
+            Skill::Nova.def().cooldown * wiser
+        );
+        // A fool waits longer, and no one waits outside the limits.
+        let barbarian = calm(Class::Barbarian);
+        assert!(derived::cooldown(&barbarian.character) > 1.0);
+        let (low, high) = derived::COOLDOWN_RANGE;
+        world.character.base.0[WISDOM] += 500;
+        assert_eq!(derived::cooldown(&world.character), low);
+        world.character.base.0[WISDOM] -= 5000;
+        assert_eq!(derived::cooldown(&world.character), high);
+    }
+
+    #[test]
+    fn a_trained_skill_is_saved_by_its_key_and_comes_back_on_its_key() {
+        for class in Class::ALL {
+            let mut world = calm(class);
+            let skills = learn_both(&mut world);
+            press(&mut world, 0, 0.3);
+            let save = world.to_save(0).expect("a living character is saved");
+            let text = save.to_text();
+            let line = text
+                .lines()
+                .find(|l| l.starts_with("trained ="))
+                .expect("a trained line");
+            for def in training::catalogue(class) {
+                assert_eq!(
+                    line.split_whitespace().any(|w| w == def.key),
+                    def.skill.is_some(),
+                    "{line}"
+                );
+            }
+            let back = World::from_save(&Save::parse(&text).unwrap());
+            assert_eq!(back.combat.fighter.skills, skills.map(Some));
+            // A wait is over in a moment and is not kept.
+            assert_eq!(back.combat.fighter.cooldowns, [0.0; SLOTS]);
+            assert_eq!(back.combat.fighter.acting, None);
+        }
+    }
+}
