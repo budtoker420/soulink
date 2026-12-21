@@ -746,10 +746,6 @@ mod tests {
             .count()
     }
 
-    fn quads_with_layers(mesh: &MeshData, layers: &[u32]) -> usize {
-        layers.iter().map(|&l| quads_with_layer(mesh, l)).sum()
-    }
-
     /// How many whole faces of `area` the quads in `layers` add up to:
     /// walls and floors are cut into several quads for their shading.
     fn faces(mesh: &MeshData, layers: &[u32], area: f32) -> usize {
