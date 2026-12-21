@@ -43,6 +43,8 @@ fn envelope(m: Model) -> (Vec3, Vec3) {
             Vec3::new(-0.015, -0.08, -0.015),
             Vec3::new(0.015, 0.33, 0.015),
         ),
+        // Held like a weapon, grip on the origin, head up.
+        Model::HandTorch => (Vec3::new(-0.03, -0.11, -0.03), Vec3::new(0.03, 0.37, 0.03)),
         // Grip on the origin, limbs at +-0.4, string behind.
         Model::Bow => (Vec3::new(-0.02, -0.43, -0.03), Vec3::new(0.02, 0.43, 0.11)),
         // Centred on the origin, flying along -Z.
@@ -333,6 +335,93 @@ fn held_weapons_stand_on_their_grips() {
     let (glo, ghi) = bounds(&build(Model::Greataxe));
     assert!(ghi.y - glo.y > 1.4 * (ahi.y - alo.y));
     assert!(ghi.z - glo.z > 1.8 * (ahi.z - alo.z));
+}
+
+#[test]
+fn the_hand_torch_stands_on_its_grip_with_its_flame_on_its_head() {
+    let torch = build(Model::HandTorch);
+    let (lo, hi) = bounds(&torch);
+    let size = hi - lo;
+    // Long along +Y, a little of it below the hand and most above.
+    assert!(size.y > 5.0 * size.x.max(size.z), "{size}");
+    assert!(lo.y < 0.0 && hi.y > 3.0 * -lo.y, "{lo} {hi}");
+    // The grip runs up the Y axis through the origin, bound in leather.
+    for v in &torch.vertices {
+        let p = Vec3::from(v.position);
+        if p.y.abs() < 0.04 {
+            assert!(p.x.hypot(p.z) < 0.02, "grip at {p}");
+        }
+    }
+    assert!(centroid(&torch, layer::LEATHER).y.abs() < 0.02);
+    // Its head is wider than the stick, and the flame's base sits on top
+    // of it, on the axis, as the wall torch's does on its head.
+    let radius = |y0: f32, y1: f32| {
+        torch
+            .vertices
+            .iter()
+            .map(|v| Vec3::from(v.position))
+            .filter(|p| (y0..y1).contains(&p.y))
+            .map(|p| p.x.hypot(p.z))
+            .fold(0.0, f32::max)
+    };
+    assert!(radius(0.27, 0.35) > 1.4 * radius(0.06, 0.2));
+    let base = HAND_TORCH_FLAME_BASE;
+    assert!(base.x == 0.0 && base.z == 0.0);
+    assert!(base.y < hi.y && base.y > hi.y - 0.01, "{base} under {hi}");
+    // The head is as wide as the flame's foot, so the flame sits on it
+    // as on a wall torch's.
+    let head = radius(base.y - 0.05, base.y - 0.03);
+    let foot = bounds_where(&build(Model::Flame), |p| p.y < 0.005);
+    let foot = foot.1.x.max(foot.1.z);
+    assert!((0.016..0.025).contains(&head), "head {head}");
+    assert!(foot <= head + 0.003, "flame {foot} on a head {head}");
+}
+
+/// The smallest box holding the vertices of `mesh` that pass `keep`.
+fn bounds_where(mesh: &MeshData, keep: impl Fn(Vec3) -> bool) -> (Vec3, Vec3) {
+    mesh.vertices
+        .iter()
+        .map(|v| Vec3::from(v.position))
+        .filter(|&p| keep(p))
+        .fold(
+            (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)),
+            |(lo, hi), p| (lo.min(p), hi.max(p)),
+        )
+}
+
+#[test]
+fn the_lantern_stands_upright_caged_in_iron_under_its_ring() {
+    let lantern = build(Model::Lantern);
+    let (lo, hi) = bounds(&lantern);
+    // Taller than it is wide, standing on its foot.
+    assert!(
+        hi.y - lo.y > 2.0 * (hi.x - lo.x).max(hi.z - lo.z),
+        "{lo} {hi}"
+    );
+    // Its panes of horn round the middle, inside the iron ribs; brass at
+    // its foot and hood; the iron ring on top is the highest part of it.
+    let horn = centroid(&lantern, layer::BONE);
+    assert!(horn.y > 0.05 && horn.y < 0.11, "{horn}");
+    let top = lantern
+        .vertices
+        .iter()
+        .filter(|v| v.position[1] > hi.y - 0.005)
+        .all(|v| v.layer == layer::IRON);
+    assert!(top, "something other than the ring is on top");
+    let reach = |layer: u32| {
+        lantern
+            .vertices
+            .iter()
+            .filter(|v| v.layer == layer && (0.04..0.12).contains(&v.position[1]))
+            .map(|v| v.position[0].hypot(v.position[2]))
+            .fold(0.0, f32::max)
+    };
+    assert!(reach(layer::IRON) > reach(layer::BONE));
+    assert!(lantern.vertices.iter().any(|v| v.layer == layer::STEEL));
+    // Out: it is drawn lit, never glowing, and nothing of it is a flame's
+    // or a pane's own colour.
+    assert!(Model::Lantern.accent().is_none());
+    assert!(Model::HandTorch.accent().is_none());
 }
 
 #[test]

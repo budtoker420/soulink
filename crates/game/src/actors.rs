@@ -466,18 +466,22 @@ pub fn shot_pose(shot: &Shot, alpha: f32, time: f32) -> Mat4 {
 }
 
 /// Adds everything that moves to `scene`. `held` is the kind of weapon in
-/// the player's hand, if any; `flashes` are the places bolts have just
-/// landed, each with how long ago in seconds.
+/// the player's hand, if any, and `torch` whether a torch burns in their
+/// off hand; `flashes` are the places bolts have just landed, each with
+/// how long ago in seconds. `brightness` (0 to 1) dims what glows in the
+/// player's hands, for fades.
 #[allow(clippy::too_many_arguments)]
 pub fn draw(
     scene: &mut Scene,
     models: &ModelSet,
     combat: &Combat,
     held: Option<WeaponKind>,
+    torch: bool,
     flashes: &[(Vec2, f32)],
     alpha: f32,
     time: f32,
     player_moving: bool,
+    brightness: f32,
 ) {
     for (index, enemy) in combat.enemies.iter().enumerate() {
         let (transforms, tint) = anim::enemy_parts(enemy, alpha, time, index);
@@ -538,6 +542,16 @@ pub fn draw(
         }
     }
     draw_held(scene, models, &combat.fighter, held, time, player_moving);
+    if torch {
+        draw_held_torch(
+            scene,
+            models,
+            &combat.fighter,
+            time,
+            player_moving,
+            brightness,
+        );
+    }
 }
 
 /// How far a fully opened chest's lid is thrown back from shut, in radians:
@@ -646,17 +660,17 @@ fn linear(c: Color) -> Vec3 {
     Vec3::new(f(c.r), f(c.g), f(c.b))
 }
 
-/// The model an item lies on the floor as: a weapon as itself, armour as
-/// the piece that says its slot best (some slots share one), the rest as
-/// their own things.
+/// The model an item lies on the floor as: a weapon or a torch as itself,
+/// armour as the piece that says its slot best (some slots share one), the
+/// rest as their own things. A torch or a lantern on the floor is out: it
+/// neither burns nor throws light.
 pub fn ground_model(item: &Item) -> Model {
     match item.kind {
         ItemKind::Weapon { kind, .. } => held_model(kind),
         ItemKind::OffHand { kind, .. } => match kind {
             OffHandKind::Shield => Model::Shield,
             OffHandKind::Focus => Model::Focus,
-            // Until a hand torch has a model of its own.
-            OffHandKind::Torch => Model::Focus,
+            OffHandKind::Torch => Model::HandTorch,
         },
         ItemKind::Back { kind, .. } => match kind {
             BackKind::Cloak => Model::Cloak,
@@ -674,8 +688,7 @@ pub fn ground_model(item: &Item) -> Model {
         ItemKind::Amulet => Model::Amulet,
         ItemKind::Ring => Model::Ring,
         ItemKind::Trinket | ItemKind::Trophy => Model::Trinket,
-        // Until a lantern has a model of its own.
-        ItemKind::Lantern => Model::Trinket,
+        ItemKind::Lantern => Model::Lantern,
         ItemKind::Consumable(c) => match c {
             Consumable::HealthPotion(_) => Model::HealthPotion,
             Consumable::ManaPotion(_) => Model::ManaPotion,
@@ -748,9 +761,14 @@ fn moved_box(m: Mat4, lo: Vec3, hi: Vec3) -> (Vec3, Vec3) {
 pub fn ground_item_look(item: &Item, pos: Vec2, time: f32) -> GroundLook {
     let model = ground_model(item);
     // Held weapons stand on their grips with their flats to the sides:
-    // tipped over onto a flat.
+    // tipped over onto a flat. A torch is held the same way, and lies down
+    // the same way.
     let laid = match item.kind {
-        ItemKind::Weapon { .. } => Mat4::from_rotation_z(-PI / 2.0),
+        ItemKind::Weapon { .. }
+        | ItemKind::OffHand {
+            kind: OffHandKind::Torch,
+            ..
+        } => Mat4::from_rotation_z(-PI / 2.0),
         _ => Mat4::IDENTITY,
     };
     let (lo, hi) = models::bounds(model);
@@ -841,7 +859,7 @@ pub fn draw_held(
     if fighter.is_dead() {
         return;
     }
-    let tint = Vec3::ONE.lerp(HURT_TINT, (fighter.hurt / HURT_TIME).clamp(0.0, 1.0) * 0.5);
+    let tint = held_tint(fighter);
     let pose = match fighter.weapon.attack {
         Attack::Melee => melee_pose(fighter, time, player_moving),
         Attack::Ranged => bow_pose(fighter, time, player_moving),
@@ -859,6 +877,94 @@ pub fn draw_held(
         let nocked = Mat4::from_translation(Vec3::new(0.018, 0.0, -0.14 + 0.15 * smooth(windup)));
         scene.draw_held(models.id(Model::Arrow), pose * nocked, tint);
     }
+}
+
+/// What anything in the player's hands is tinted with: reddened for a
+/// moment when they are hurt.
+fn held_tint(fighter: &Fighter) -> Vec3 {
+    Vec3::ONE.lerp(HURT_TINT, (fighter.hurt / HURT_TIME).clamp(0.0, 1.0) * 0.5)
+}
+
+/// How a torch in the off hand is held, in view space: low on the left,
+/// across from the weapon, the grip out of sight below the view and the
+/// head leaning forward and a little in, so that its flame burns in the
+/// lower left of the view, clear of the middle and of the weapon.
+const TORCH_REST: Grip = Grip::new(-0.4, -0.495, -0.43, -0.372, -0.12, 0.0);
+
+/// Where the held torch's flame burns relative to the eye, at its bright
+/// heart, with the torch at rest: in the terms of
+/// [`crate::world::CarriedLight::hold`], to the player's right (so less
+/// than nothing is to the left), ahead of them and below the eyes.
+// Until the carried torch's light is hung there, nothing reads this.
+#[allow(dead_code)]
+pub const HELD_TORCH_FLAME: Vec3 = Vec3::new(-0.3604, 0.559, 0.0947);
+
+/// How high a [`Model::Flame`]'s bright heart is over its base, as built.
+#[cfg(test)]
+const FLAME_HEART: f32 = 0.072;
+/// The held flame's own colour, drawn glowing: as a wall torch's.
+const HELD_FLAME_GLOW: Vec3 = Vec3::new(1.5, 1.2, 1.0);
+/// How far the held flame is blown back towards the eye while the player
+/// moves, in radians.
+const FLAME_DRAG: f32 = 0.18;
+
+/// The held torch's transform in view space at `time`: at rest (see
+/// [`TORCH_REST`]), swaying as a held weapon does, mirrored, so that the
+/// two hands swing against each other on the move.
+pub fn torch_pose(time: f32, moving: bool) -> Mat4 {
+    let sway = sway(time, moving);
+    Grip {
+        pos: TORCH_REST.pos + Vec3::new(-sway.x, sway.y, sway.z),
+        ..TORCH_REST
+    }
+    .matrix()
+}
+
+/// How brightly the held flame burns at `time`, around 1: the waver of a
+/// wall torch's (see [`crate::torches::Torch::flicker`]).
+fn held_flicker(time: f32) -> f32 {
+    1.0 + 0.07 * (time * 7.3).sin()
+        + 0.045 * (time * 13.1 + 1.7).sin()
+        + 0.025 * (time * 23.9 + 2.3).sin()
+}
+
+/// The held flame's transform in view space, on the head of the torch
+/// posed by `torch`, at `time`: standing upright however the torch leans,
+/// as fire does, stretching and leaning as it burns as a wall torch's
+/// flame does, and blown back a little towards the eye while the player
+/// moves.
+pub fn held_flame_pose(torch: Mat4, time: f32, moving: bool) -> Mat4 {
+    let base = torch.transform_point3(models::HAND_TORCH_FLAME_BASE);
+    let f = held_flicker(time);
+    let drag = if moving { FLAME_DRAG } else { 0.0 };
+    Mat4::from_translation(base)
+        * Mat4::from_rotation_x(drag)
+        * Mat4::from_rotation_z(0.12 * (time * 5.1).sin())
+        * Mat4::from_scale(Vec3::new(1.0, 0.8 + 0.6 * (f - 0.86), 1.0))
+}
+
+/// Adds the torch in the player's off hand, burning, unless they are dead:
+/// the torch low on the left and its flame glowing on its head.
+/// `brightness` (0 to 1) dims the flame for fades, as the light is.
+pub fn draw_held_torch(
+    scene: &mut Scene,
+    models: &ModelSet,
+    fighter: &Fighter,
+    time: f32,
+    player_moving: bool,
+    brightness: f32,
+) {
+    if fighter.is_dead() {
+        return;
+    }
+    let pose = torch_pose(time, player_moving);
+    scene.draw_held(models.id(Model::HandTorch), pose, held_tint(fighter));
+    let glow = HELD_FLAME_GLOW * (0.85 + 0.15 * held_flicker(time)) * brightness.clamp(0.0, 1.0);
+    scene.draw_held_glow(
+        models.id(Model::Flame),
+        held_flame_pose(pose, time, player_moving),
+        glow,
+    );
 }
 
 #[cfg(test)]
@@ -1348,7 +1454,12 @@ mod tests {
         kinds.extend(OffHandKind::ALL.map(|kind| ItemKind::OffHand { kind, armour: 1 }));
         kinds.extend(BackKind::ALL.map(|kind| ItemKind::Back { kind, armour: 1 }));
         kinds.extend(Slot::ARMOUR.map(|slot| ItemKind::Armour { slot, armour: 1 }));
-        kinds.extend([ItemKind::Amulet, ItemKind::Ring, ItemKind::Trinket]);
+        kinds.extend([
+            ItemKind::Amulet,
+            ItemKind::Ring,
+            ItemKind::Trinket,
+            ItemKind::Lantern,
+        ]);
         kinds.extend(
             [
                 Consumable::HealthPotion(40),
@@ -1423,6 +1534,36 @@ mod tests {
             // The held model's length (+Y) lies along the floor.
             let length = part.transform.transform_vector3(Vec3::Y);
             assert!(length.y.abs() < 1e-4 * length.length(), "{weapon:?}");
+        }
+    }
+
+    #[test]
+    fn a_torch_lies_flat_as_itself_and_a_lantern_stands_and_neither_burns() {
+        let torch = ItemKind::OffHand {
+            kind: OffHandKind::Torch,
+            armour: 0,
+        };
+        for (kind, model) in [
+            (torch, Model::HandTorch),
+            (ItemKind::Lantern, Model::Lantern),
+        ] {
+            let thing = item(7, Rarity::Common, kind);
+            assert_eq!(ground_model(&thing), model);
+            let look = ground_item_look(&thing, Vec2::new(4.5, 2.5), 1.0);
+            let part = look.parts[0].unwrap();
+            assert_eq!(part.model, model);
+            // Out on the floor: only the glint glows, and nothing lights.
+            assert!(look.parts().all(|p| !p.glow || p.model == Model::Glint));
+            assert!(look.parts().all(|p| p.model != Model::Flame));
+            assert!(look.light.is_none());
+            let length = part.transform.transform_vector3(Vec3::Y);
+            if model == Model::HandTorch {
+                // Its length (+Y) along the floor, like a weapon's.
+                assert!(length.y.abs() < 1e-4 * length.length());
+            } else {
+                // Upright.
+                assert!(length.normalize().y > 0.999);
+            }
         }
     }
 
@@ -1573,5 +1714,171 @@ mod tests {
             // Epic purple: more blue than green.
             assert!(accent.tint.z > accent.tint.y, "{kind:?}");
         }
+    }
+
+    /// Where `p` in view space falls in a picture of `aspect`, from -1 to 1
+    /// across and up, through the game's camera.
+    fn on_screen(p: Vec3, aspect: f32) -> Vec2 {
+        let tan = (engine::Camera::default().fov_y / 2.0).tan();
+        Vec2::new(p.x / (-p.z * tan * aspect), p.y / (-p.z * tan))
+    }
+
+    /// Every vertex of `model` placed by `pose`, in view space.
+    fn posed(model: Model, pose: Mat4) -> Vec<Vec3> {
+        models::build(model)
+            .vertices
+            .iter()
+            .map(|v| at(pose, Vec3::from(v.position)))
+            .collect()
+    }
+
+    /// The held torch and its flame in view space, at `time`.
+    fn held_torch(time: f32, moving: bool) -> Vec<Vec3> {
+        let torch = torch_pose(time, moving);
+        let mut points = posed(Model::HandTorch, torch);
+        points.extend(posed(Model::Flame, held_flame_pose(torch, time, moving)));
+        points
+    }
+
+    #[test]
+    fn the_held_torch_burns_low_on_the_left_clear_of_the_middle_and_the_weapon() {
+        for aspect in [4.0 / 3.0, 16.0 / 9.0, 21.0 / 9.0] {
+            for moving in [false, true] {
+                for i in 0..40 {
+                    let time = i as f32 * 0.137;
+                    let points = held_torch(time, moving);
+                    // In front of the eye, well clear of the near plane.
+                    assert!(points.iter().all(|p| p.z < -0.3), "at {time}");
+                    let screen: Vec<Vec2> = points.iter().map(|&p| on_screen(p, aspect)).collect();
+                    // All of it on the left, out of the middle of the view.
+                    let right = screen.iter().map(|s| s.x).fold(f32::MIN, f32::max);
+                    assert!(right < -0.25, "reaches {right} across at {aspect}");
+                    // Its head and flame in view, low: the flame's tip
+                    // not much above the middle's height, the grip below
+                    // the bottom of the picture.
+                    let flame = on_screen(
+                        at(torch_pose(time, moving), models::HAND_TORCH_FLAME_BASE),
+                        aspect,
+                    );
+                    assert!(
+                        flame.x > -0.95 && flame.y > -0.9 && flame.y < 0.0,
+                        "{flame}"
+                    );
+                    let top = screen.iter().map(|s| s.y).fold(f32::MIN, f32::max);
+                    assert!(top < 0.35, "the flame rises to {top}");
+                    let grip = on_screen(at(torch_pose(time, moving), Vec3::ZERO), aspect);
+                    assert!(grip.y < -1.0, "the hand shows at {grip}");
+                }
+                // Every one-handed weapon at rest is wholly to its right.
+                let left = held_torch(0.0, moving)
+                    .iter()
+                    .map(|&p| on_screen(p, aspect).x)
+                    .fold(f32::MIN, f32::max);
+                for kind in [
+                    WeaponKind::Sword,
+                    WeaponKind::Axe,
+                    WeaponKind::Mace,
+                    WeaponKind::Wand,
+                ] {
+                    let fighter = Fighter {
+                        weapon: crate::combat::Weapon::of(kind, 5.0),
+                        ..Fighter::default()
+                    };
+                    let pose = match fighter.weapon.attack {
+                        Attack::Magic => caster_pose(kind, &fighter, 0.0, moving),
+                        _ => melee_pose(&fighter, 0.0, moving),
+                    };
+                    let nearest = posed(held_model(kind), pose)
+                        .iter()
+                        .map(|&p| on_screen(p, aspect).x)
+                        .fold(f32::MAX, f32::min);
+                    assert!(
+                        nearest > left + 0.2,
+                        "{kind:?} at {nearest}, torch to {left}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_held_flame_stands_upright_on_the_torch_s_head_and_flickers() {
+        for moving in [false, true] {
+            let torch = torch_pose(0.4, moving);
+            let flame = held_flame_pose(torch, 0.4, moving);
+            // Its foot on the head, however the torch leans.
+            let foot = at(flame, Vec3::ZERO);
+            assert!((foot - at(torch, models::HAND_TORCH_FLAME_BASE)).length() < 1e-5);
+            // It rises, leaning back towards the eye on the move.
+            let up = flame.transform_vector3(Vec3::Y).normalize();
+            assert!(up.y > 0.95, "{up}");
+            assert_eq!(up.z > 0.05, moving, "{up}");
+        }
+        // It stirs and swells with time.
+        let flame = |t| held_flame_pose(torch_pose(t, false), t, false);
+        assert!(!flame(0.0).abs_diff_eq(flame(0.3), 1e-4));
+    }
+
+    #[test]
+    fn the_held_flame_constant_is_where_the_flame_burns() {
+        // At rest (no sway at time 0), the heart of the flame as built.
+        let torch = torch_pose(0.0, false);
+        let heart = at(torch, models::HAND_TORCH_FLAME_BASE) + Vec3::Y * FLAME_HEART;
+        // Right, ahead and below, as a carried light is held.
+        let hold = Vec3::new(heart.x, -heart.z, -heart.y);
+        assert!(
+            (hold - HELD_TORCH_FLAME).length() < 1e-3,
+            "the flame burns at {hold}"
+        );
+        // To the left, ahead and below the eyes.
+        assert!(hold.x < 0.0 && hold.y > 0.0 && hold.z > 0.0);
+    }
+
+    #[test]
+    fn the_torch_is_drawn_burning_only_when_held_and_not_by_the_dead() {
+        let models = no_models();
+        let combat = Combat::default();
+        let count = |torch: bool, combat: &Combat| {
+            let mut scene = Scene::new();
+            draw(
+                &mut scene,
+                &models,
+                combat,
+                Some(WeaponKind::Sword),
+                torch,
+                &[],
+                1.0,
+                0.5,
+                false,
+                1.0,
+            );
+            let held: Vec<_> = scene
+                .instances()
+                .iter()
+                .filter(|i| i.held)
+                .copied()
+                .collect();
+            held
+        };
+        // A sword alone; a sword and a burning torch, its flame glowing.
+        let without = count(false, &combat);
+        assert_eq!(without.len(), 1);
+        let with = count(true, &combat);
+        assert_eq!(with.len(), 3);
+        assert_eq!(with.iter().filter(|i| i.glow).count(), 1);
+        // Nothing lights: the carried light is the world's to throw.
+        let mut scene = Scene::new();
+        draw_held_torch(&mut scene, &models, &combat.fighter, 0.5, false, 1.0);
+        assert_eq!(scene.light_count(), 0);
+        // The flame fades with the light.
+        let mut dark = Scene::new();
+        draw_held_torch(&mut dark, &models, &combat.fighter, 0.5, false, 0.0);
+        assert_eq!(dark.instances()[1].tint, Vec3::ZERO);
+        // The dead hold nothing.
+        let mut dead = Scene::new();
+        let mut fighter = combat.fighter.clone();
+        fighter.health = 0.0;
+        draw_held_torch(&mut dead, &models, &fighter, 0.5, false, 1.0);
+        assert!(dead.is_empty());
     }
 }

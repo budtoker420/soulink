@@ -29,6 +29,7 @@ mod fixtures;
 mod furniture;
 mod ghoul;
 mod kit;
+mod lights;
 mod loot;
 mod lord;
 mod portal;
@@ -42,6 +43,7 @@ mod weapons;
 mod windows;
 
 pub use self::fixtures::BRAZIER_FIRE;
+pub use self::lights::HAND_TORCH_FLAME_BASE;
 pub use self::portal::PORTAL_CENTRE;
 #[cfg(test)]
 pub use self::portal::VEIL_RADIUS;
@@ -49,8 +51,8 @@ pub use self::props::{CHEST_HINGE, SCONCE_FLAME_BASE};
 pub use self::square::LANTERN_FLAME;
 pub use self::townsfolk::{TOWNSFOLK, build_townsfolk, townsfolk};
 use self::{
-    brute::*, clutter::*, fixtures::*, furniture::*, ghoul::*, kit::*, loot::*, lord::*, portal::*,
-    props::*, skeleton::*, square::*, townsfolk::*, weapons::*, windows::*,
+    brute::*, clutter::*, fixtures::*, furniture::*, ghoul::*, kit::*, lights::*, loot::*, lord::*,
+    portal::*, props::*, skeleton::*, square::*, townsfolk::*, weapons::*, windows::*,
 };
 
 /// Everything that has a model.
@@ -92,6 +94,11 @@ pub enum Model {
     Sconce,
     /// A torch's flame, drawn glowing; its base is at the origin.
     Flame,
+    /// A torch to carry in the off hand, unlit, held like a weapon: its
+    /// grip on the origin and its head up +Y. Its fire is a
+    /// [`Model::Flame`] at [`HAND_TORCH_FLAME_BASE`]. Lies on the floor as
+    /// itself, as weapons do.
+    HandTorch,
     /// Loot on the floor: an iron nasal helm, for head pieces.
     Helm,
     /// Loot on the floor: a breastplate with pauldrons lying on its back,
@@ -134,6 +141,9 @@ pub enum Model {
     /// slab with a rune cut in both faces. Its rune's light is
     /// [`Model::WaystoneRune`].
     Waystone,
+    /// Loot on the floor: a hand lantern standing upright, unlit, a ring
+    /// on top to hang it at the belt by.
+    Lantern,
     /// The light in a waystone's rune, in the waystone's own model space,
     /// drawn glowing in a portal's sea-green whatever the stone's rarity.
     WaystoneRune,
@@ -219,7 +229,7 @@ pub enum Model {
 }
 
 impl Model {
-    pub const ALL: [Model; 65] = [
+    pub const ALL: [Model; 67] = [
         Model::Skeleton,
         Model::Ghoul,
         Model::Brute,
@@ -237,6 +247,7 @@ impl Model {
         Model::Bolt,
         Model::Sconce,
         Model::Flame,
+        Model::HandTorch,
         Model::Helm,
         Model::Cuirass,
         Model::Gauntlets,
@@ -255,6 +266,7 @@ impl Model {
         Model::ManaPotion,
         Model::SightElixir,
         Model::Waystone,
+        Model::Lantern,
         Model::WaystoneRune,
         Model::Glint,
         Model::Barrel,
@@ -289,7 +301,7 @@ impl Model {
 
     /// Things that lie on the floor as loot, each built resting on y = 0
     /// around the origin. (Weapons lie on the floor as their held models.)
-    pub const GROUND_ITEMS: [Model; 16] = [
+    pub const GROUND_ITEMS: [Model; 17] = [
         Model::Helm,
         Model::Cuirass,
         Model::Gauntlets,
@@ -306,6 +318,7 @@ impl Model {
         Model::ManaPotion,
         Model::SightElixir,
         Model::Waystone,
+        Model::Lantern,
     ];
 
     pub fn name(self) -> &'static str {
@@ -327,6 +340,7 @@ impl Model {
             Model::Bolt => "bolt",
             Model::Sconce => "sconce",
             Model::Flame => "flame",
+            Model::HandTorch => "hand-torch",
             Model::Helm => "helm",
             Model::Cuirass => "cuirass",
             Model::Gauntlets => "gauntlets",
@@ -345,6 +359,7 @@ impl Model {
             Model::ManaPotion => "mana-potion",
             Model::SightElixir => "sight-elixir",
             Model::Waystone => "waystone",
+            Model::Lantern => "lantern",
             Model::WaystoneRune => "waystone-rune",
             Model::Glint => "glint",
             Model::Barrel => "barrel",
@@ -569,6 +584,7 @@ pub fn build(model: Model) -> MeshData {
         Model::Bolt => bolt(&mut art),
         Model::Sconce => sconce(&mut art),
         Model::Flame => flame(&mut art),
+        Model::HandTorch => hand_torch(&mut art),
         Model::Helm => helm(&mut art),
         Model::Cuirass => cuirass(&mut art),
         Model::Gauntlets => gauntlets(&mut art),
@@ -587,6 +603,7 @@ pub fn build(model: Model) -> MeshData {
         Model::ManaPotion => flask(&mut art, MANA_DRAUGHT),
         Model::SightElixir => vial(&mut art),
         Model::Waystone => waystone(&mut art),
+        Model::Lantern => hand_lantern(&mut art),
         Model::WaystoneRune => waystone_rune(&mut art),
         Model::Glint => glint(&mut art),
         Model::Barrel => barrel(&mut art),

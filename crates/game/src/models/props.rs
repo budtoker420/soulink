@@ -323,37 +323,7 @@ pub(super) fn sconce(art: &mut Art) {
         (0.985, 0.017),
         (1.0, 0.0),
     ];
-    let axis = top - foot;
-    let len = axis.length();
-    let dir = axis / len;
-    art.wrapped(layer::GEAR, TORCH, foot, top, Vec3::NEG_Z, TAU, |a| {
-        a.smooth(70.0, |a| {
-            let first = a.mesh.vertices.len();
-            a.lathe(
-                along(foot, top, 1.0, 1.0),
-                &profile,
-                8,
-                PI / 8.0,
-                Mat::new(layer::GEAR, 1.0, 1.0, 1.0),
-            );
-            // Fray the crown: push each of its corners in or out a little,
-            // the same way wherever faces share it.
-            for v in &mut a.mesh.vertices[first..] {
-                let p = Vec3::from(v.position);
-                let h = (p - foot).dot(dir) / len;
-                if h > rag + 0.19 && h < 0.999 {
-                    let key = p.to_array().map(|c| (c * 1e4).round() as i32 as u32);
-                    let r = (key[0].wrapping_mul(73_856_093)
-                        ^ key[1].wrapping_mul(19_349_663)
-                        ^ key[2].wrapping_mul(83_492_791))
-                        % 1000;
-                    let out = (p - foot) - dir * h * len;
-                    let k = 1.0 + 0.24 * (r as f32 / 1000.0 - 0.5);
-                    v.position = (p + out * (k - 1.0)).to_array();
-                }
-            }
-        });
-    });
+    torch_stick(art, foot, top, &profile);
     // The small iron cup the head sits in, its rim rolled out.
     art.smooth(55.0, |a| {
         a.lathe(
@@ -370,6 +340,46 @@ pub(super) fn sconce(art: &mut Art) {
             PI / 8.0,
             Mat::new(layer::IRON, 1.0, 0.96, 0.92),
         );
+    });
+}
+
+/// A torch's stick and its bound head from `foot` to `top`, one turned
+/// piece of eight sides wearing the gear sheet's torch picture from end to
+/// end: rag down to [`TORCH_RAG`] from the top, then charred wood. Its
+/// `profile` lists `(height, radius)`, the height a fraction of the way
+/// from `foot` to `top`. The crown, from a little under the top of the
+/// rag's charred third, is frayed: each corner of it pushed in or out a
+/// little, the same way wherever faces share it.
+pub(super) fn torch_stick(art: &mut Art, foot: Vec3, top: Vec3, profile: &[(f32, f32)]) {
+    let rag = 1.0 - TORCH_RAG;
+    let axis = top - foot;
+    let len = axis.length();
+    let dir = axis / len;
+    art.wrapped(layer::GEAR, TORCH, foot, top, Vec3::NEG_Z, TAU, |a| {
+        a.smooth(70.0, |a| {
+            let first = a.mesh.vertices.len();
+            a.lathe(
+                along(foot, top, 1.0, 1.0),
+                profile,
+                8,
+                PI / 8.0,
+                Mat::new(layer::GEAR, 1.0, 1.0, 1.0),
+            );
+            for v in &mut a.mesh.vertices[first..] {
+                let p = Vec3::from(v.position);
+                let h = (p - foot).dot(dir) / len;
+                if h > rag + 0.19 && h < 0.999 {
+                    let key = p.to_array().map(|c| (c * 1e4).round() as i32 as u32);
+                    let r = (key[0].wrapping_mul(73_856_093)
+                        ^ key[1].wrapping_mul(19_349_663)
+                        ^ key[2].wrapping_mul(83_492_791))
+                        % 1000;
+                    let out = (p - foot) - dir * h * len;
+                    let k = 1.0 + 0.24 * (r as f32 / 1000.0 - 0.5);
+                    v.position = (p + out * (k - 1.0)).to_array();
+                }
+            }
+        });
     });
 }
 

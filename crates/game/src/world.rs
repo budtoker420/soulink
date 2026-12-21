@@ -1077,15 +1077,24 @@ impl World {
             self.brightness(),
         );
         let moving = self.player.pos.distance_squared(self.player.prev_pos) > 1e-8;
+        // A torch in the off hand shows, burning, whatever else is carried.
+        let torch = self
+            .character
+            .inventory
+            .equipped(items::Slot::OffHand)
+            .and_then(items::Item::light)
+            == Some(items::LightSource::Torch);
         actors::draw(
             scene,
             models,
             &self.combat,
             self.held(),
+            torch,
             &self.flashes,
             alpha,
             self.time,
             moving,
+            self.brightness(),
         );
         decor::draw(scene, models, &self.combat.props, p);
         if let Some(town) = &self.town {

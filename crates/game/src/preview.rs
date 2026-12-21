@@ -179,6 +179,8 @@ pub fn stage(
         Model::Greataxe | Model::Bow => (1.0, true),
         Model::Staff => (1.15, true),
         Model::Wand => (0.55, true),
+        // A torch to carry is seen as it is held, at arm's length, unlit.
+        Model::HandTorch => (0.6, true),
         Model::Arrow => (0.6, true),
         Model::Bolt => (0.5, true),
         // A torch is seen on a wall, a little above the eyes.
@@ -393,6 +395,7 @@ mod tests {
             Model::Bow,
             Model::Staff,
             Model::Wand,
+            Model::HandTorch,
             Model::Arrow,
         ];
         for m in floating {
