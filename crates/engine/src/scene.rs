@@ -234,6 +234,15 @@ impl Scene {
         self.push(mesh, transform, tint, false, true);
     }
 
+    /// Draw `mesh` fixed to the camera and glowing: placed as by
+    /// [`Scene::draw_held`] (`transform` is model to view space, drawn after
+    /// the world and never hidden by it) and coloured as by
+    /// [`Scene::draw_glow`] (its own colours times `tint`, whatever the
+    /// light). The flame of a torch in the player's hand.
+    pub fn draw_held_glow(&mut self, mesh: MeshId, transform: Mat4, tint: Vec3) {
+        self.push(mesh, transform, tint, true, true);
+    }
+
     fn push(&mut self, mesh: MeshId, transform: Mat4, tint: Vec3, held: bool, glow: bool) {
         if !transform.is_finite() || tint.is_nan() {
             return;
@@ -865,5 +874,28 @@ mod tests {
         assert_eq!(xs, vec![2.0, 5.0, 1.0, 4.0, 0.0, 3.0]);
         // Each instance keeps its own tint through the sort.
         assert_eq!(out.instances[2].tint, [MAX_TINT, 2.0, 0.0]);
+    }
+
+    #[test]
+    fn a_held_glowing_instance_is_drawn_with_the_held_and_glowing_last() {
+        let mut s = Scene::new();
+        let at = |x: f32| Mat4::from_translation(Vec3::new(x, 0.0, 0.0));
+        s.draw_held_glow(ID_A, at(1.0), Vec3::new(1.5, 1.2, 1.0));
+        s.draw_held(ID_A, at(2.0), Vec3::ONE);
+        s.draw_glow(ID_A, at(3.0), Vec3::ONE);
+        let first = s.instances()[0];
+        assert!(first.held && first.glow);
+        assert_eq!(first.tint, Vec3::new(1.5, 1.2, 1.0));
+        let mut out = BatchScratch::default();
+        build_batches(&s, resolve_gen7, Mat4::IDENTITY, &mut out);
+        let summary: Vec<_> = out
+            .batches
+            .iter()
+            .map(|b| (b.held, b.glow, b.instances.clone()))
+            .collect();
+        assert_eq!(
+            summary,
+            vec![(false, true, 0..1), (true, false, 1..2), (true, true, 2..3)]
+        );
     }
 }
