@@ -3695,6 +3695,183 @@ mod tests {
         assert!(held >= 5 && held * 8 < containers, "{held} of {containers}");
     }
 
+    // ----- the kiter: holding attack and backing away, and nothing else ------
+
+    /// How one stand of the kiter's went.
+    struct Stand {
+        /// The share of their health it cost them.
+        lost: f32,
+        kills: u32,
+        died: bool,
+        /// Whether anything laid a hand on them at all.
+        touched: bool,
+        seconds: f32,
+    }
+
+    /// The kiter's stands on one floor: a character of `class` who, time
+    /// after time, takes up a place as far from an idle enemy as their
+    /// weapon carries (four tiles at least), in plain sight of it, healed
+    /// and rested, and then only ever holds attack and backs straight away,
+    /// turning to face whatever has noticed them and is nearest. Each stand
+    /// lasts until nothing that has noticed them lives, they die, or 45
+    /// seconds pass. Up to `stands` of them.
+    fn kiter_stands(class: items::Class, seed: u64, depth: u32, stands: usize) -> Vec<Stand> {
+        use crate::{
+            combat::{Mind, line_of_sight},
+            grid::TileGrid,
+        };
+        let mut world = World::with_class(Run::at_depth(seed, depth), class);
+        let range = crate::derived::weapon(&world.character).shot_range;
+        assert!(
+            range > 0.0,
+            "{class:?} does not start with something that shoots"
+        );
+        let mut out = Vec::new();
+        let mut tried: Vec<u64> = Vec::new();
+        while out.len() < stands {
+            // The idle enemy nearest the way in that has not been tried.
+            let entrance = centre(world.floor.entrance);
+            let Some(target) = world
+                .combat
+                .enemies
+                .iter()
+                .filter(|e| e.is_alive() && e.mind == Mind::Idle)
+                .filter(|e| !tried.contains(&e.loot_seed))
+                .min_by(|a, b| {
+                    a.pos
+                        .distance(entrance)
+                        .total_cmp(&b.pos.distance(entrance))
+                })
+                .map(|e| (e.loot_seed, e.pos))
+            else {
+                break;
+            };
+            tried.push(target.0);
+            // The furthest open tile in sight of it within the weapon's
+            // carry.
+            let mut place: Option<(f32, Vec2)> = None;
+            for y in 0..world.floor.height as i32 {
+                for x in 0..world.floor.width as i32 {
+                    if world.floor.blocks(x, y) {
+                        continue;
+                    }
+                    let at = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
+                    let d = at.distance(target.1);
+                    if d < 4.0 || d > range - 0.5 || !line_of_sight(&world.floor, at, target.1) {
+                        continue;
+                    }
+                    if world.combat.solids().any(|(c, r)| c.distance(at) < r + 0.4) {
+                        continue;
+                    }
+                    if place.is_none_or(|(best, _)| d > best) {
+                        place = Some((d, at));
+                    }
+                }
+            }
+            let Some((_, at)) = place else {
+                continue;
+            };
+            world.player.pos = at;
+            world.player.prev_pos = at;
+            world.combat.shots.clear();
+            let fighter = &mut world.combat.fighter;
+            fighter.health = fighter.max_health;
+            fighter.stamina = fighter.max_stamina;
+            fighter.mana = fighter.max_mana;
+            let (health, kills) = (fighter.health, world.kills);
+            let mut input = InputState::default();
+            let mut stand = Stand {
+                lost: 0.0,
+                kills: 0,
+                died: false,
+                touched: false,
+                seconds: 0.0,
+            };
+            for tick in 0..(45.0 / DT) as u32 {
+                let me = world.player.pos;
+                let nearest = |awake: bool| {
+                    world
+                        .combat
+                        .enemies
+                        .iter()
+                        .filter(|e| e.is_alive() && (e.mind != Mind::Idle) == awake)
+                        .map(|e| e.pos)
+                        .min_by(|a, b| a.distance(me).total_cmp(&b.distance(me)))
+                };
+                let awake = nearest(true);
+                let still_there = world
+                    .combat
+                    .enemies
+                    .iter()
+                    .any(|e| e.is_alive() && e.loot_seed == target.0);
+                if awake.is_none() && (!still_there || tick > 120) {
+                    break;
+                }
+                let aim = awake.unwrap_or(target.1) - me;
+                world.player.yaw = aim.x.atan2(-aim.y);
+                input.mouse_button(MouseButton::Left, true);
+                input.key(KeyCode::KeyS, awake.is_some());
+                world.tick(&input, DT);
+                input.end_tick();
+                stand.seconds += DT;
+                stand.touched |= world
+                    .events
+                    .iter()
+                    .any(|e| matches!(e, Event::PlayerHit { .. } | Event::Blocked { .. }));
+                if world.combat.fighter.is_dead() || matches!(world.phase, Phase::Dead { .. }) {
+                    stand.died = true;
+                    break;
+                }
+            }
+            stand.lost = if stand.died {
+                1.0
+            } else {
+                ((health - world.combat.fighter.health) / health).max(0.0)
+            };
+            stand.kills = world.kills.saturating_sub(kills);
+            let died = stand.died;
+            out.push(stand);
+            if died {
+                break;
+            }
+        }
+        out
+    }
+
+    /// Every stand of the kiter's over `seeds` floors at `depth`.
+    fn kiter(class: items::Class, depth: u32, seeds: u64) -> Vec<Stand> {
+        (1..=seeds)
+            .flat_map(|seed| kiter_stands(class, seed, depth, 5))
+            .collect()
+    }
+
+    #[test]
+    #[ignore = "prints what holding attack and backing away costs; run it by name with --ignored --nocapture"]
+    fn the_kiter_report() {
+        println!(
+            "{:>9} {:>5} {:>6} {:>9} {:>9} {:>6} {:>6} {:>8}",
+            "class", "floor", "stands", "untouched", "mean lost", "deaths", "kills", "seconds"
+        );
+        for class in [items::Class::Ranger, items::Class::Mage] {
+            for depth in [1, 3, 6] {
+                let stands = kiter(class, depth, 8);
+                let n = stands.len().max(1) as f32;
+                let untouched = stands.iter().filter(|s| !s.touched).count();
+                let lost = stands.iter().map(|s| s.lost).sum::<f32>() / n;
+                let deaths = stands.iter().filter(|s| s.died).count();
+                let kills: u32 = stands.iter().map(|s| s.kills).sum();
+                let seconds = stands.iter().map(|s| s.seconds).sum::<f32>() / n;
+                println!(
+                    "{:>9} {depth:>5} {:>6} {:>8.0}% {:>8.0}% {deaths:>6} {kills:>6} {seconds:>8.1}",
+                    format!("{class:?}"),
+                    stands.len(),
+                    100.0 * untouched as f32 / n,
+                    100.0 * lost,
+                );
+            }
+        }
+    }
+
     impl World {
         /// Pretends the mesh was uploaded, so tests can watch it go stale.
         fn upload_done_for_test(&mut self) {
