@@ -90,7 +90,10 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
                         then turns the model instead of the player
   --pose <name>         with --model: picture a creature in a pose (stand, walk,
                         stride, run, windup, strike, through, gather, brace,
-                        charge, hurt, stagger, dying, dead)
+                        charge, hurt, stagger, dying, dead); without --model,
+                        with --swing: picture an active skill instead of a
+                        swing (whirl, war-cry, volley, piercing-shot, nova,
+                        blink)
   --wield <weapon>      with --model skeleton: picture it carrying a sword, axe,
                         mace, greataxe, bow, staff or wand (standing, unless
                         --pose says otherwise)
@@ -348,6 +351,13 @@ mod tests {
         assert_eq!((o.use_skill, o.attack), (Some(1), Some(2.0)));
         assert!(USAGE.contains("\n  --use-skill <key> "));
         assert!(USAGE.contains("[--use-skill <z|x>]"));
+        // --pose names a skill too, pictured with --swing.
+        let o = p(&["--pose", "war-cry", "--swing", "0.3"]).unwrap();
+        assert_eq!((o.pose.as_deref(), o.swing), (Some("war-cry"), Some(0.3)));
+        for skill in crate::skills::Skill::ALL {
+            let name = skill.def().name.to_ascii_lowercase().replace(' ', "-");
+            assert!(USAGE.contains(&name), "{name} is not in the --pose help");
+        }
         assert_eq!(p(&["--coins", "250"]).unwrap().coins, Some(250));
         assert_eq!(p(&[]).unwrap().coins, None);
         assert!(USAGE.contains("\n  --coins <n> ") && USAGE.contains("[--coins <n>]"));

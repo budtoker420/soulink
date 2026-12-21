@@ -34,10 +34,21 @@ const BOLT_LIGHT: Vec3 = Vec3::new(0.6, 1.2, 3.0);
 const BOLT_LIGHT_RADIUS: f32 = 4.0;
 /// Seconds a burst of light lingers where a bolt landed.
 pub const FLASH_TIME: f32 = 0.22;
-/// Seconds a Nova's burst of light lingers, and how many motes of it fly
-/// out to the edge of its blast.
+/// Seconds a Nova's burst of light lingers, and how many motes of it race
+/// out along the floor to the edge of its blast.
 const NOVA_FLASH_TIME: f32 = 0.45;
-const NOVA_MOTES: usize = 16;
+const NOVA_MOTES: usize = 32;
+/// How thick a Nova's motes are as they set off, against a bolt's; each
+/// is laid along the ring and drawn out to nearly meet the next, so they
+/// read as one ring, and they shrink to nothing as they go.
+const NOVA_MOTE_SIZE: f32 = 0.25;
+/// A bolt's length, along its line of flight.
+const BOLT_LENGTH: f32 = 0.35;
+/// How far from the mage the ring sets off, so nothing is drawn against the
+/// eye, and how high: about the knee, sinking to the floor as it goes.
+const NOVA_RING_START: f32 = 0.5;
+const NOVA_RING_HIGH: f32 = 0.3;
+const NOVA_RING_LOW: f32 = 0.04;
 /// Seconds the light lingers at either end of a Blink.
 const BLINK_FLASH_TIME: f32 = 0.18;
 
@@ -99,8 +110,11 @@ impl Flash {
     }
 }
 
-/// Adds `flash` to `scene`: its light, and for a Nova the ring of motes
-/// flying out from the mage to the edge of the blast, fading as they go.
+/// Adds `flash` to `scene`: its light, and for a Nova a wave of force
+/// racing out along the floor from the mage: a close ring of small motes
+/// setting off half a tile out at knee height, sinking to the floor as
+/// they reach the edge of the blast with the end of the flash, shrinking
+/// and dimming to nothing as they go, fastest at the start.
 fn draw_flash(scene: &mut Scene, models: &ModelSet, flash: &Flash) {
     let x = (flash.age / flash.kind.life()).clamp(0.0, 1.0);
     let fade = 1.0 - x;
@@ -111,17 +125,29 @@ fn draw_flash(scene: &mut Scene, models: &ModelSet, flash: &Flash) {
     let at = Vec3::new(flash.pos.x, SHOT_HEIGHT, flash.pos.y);
     scene.light(at, color * fade, radius);
     if flash.kind == FlashKind::Nova {
-        // Quick off the mark, slowing as they reach the edge.
-        let reach = 0.4 + (crate::combat::NOVA_RADIUS - 0.4) * (1.0 - fade * fade);
+        // Quick off the mark, slowing as it reaches the edge; shrinking and
+        // dimming fastest at the start, gone by the end.
+        let out = 1.0 - fade * fade;
+        let reach = NOVA_RING_START + (crate::combat::NOVA_RADIUS - NOVA_RING_START) * out;
+        let height = NOVA_RING_HIGH + (NOVA_RING_LOW - NOVA_RING_HIGH) * out;
+        let left = fade * fade;
         for i in 0..NOVA_MOTES {
             let a = TAU * i as f32 / NOVA_MOTES as f32;
             let dir = Vec2::new(a.sin(), -a.cos());
             let p = flash.pos + dir * reach;
-            let yaw = dir.x.atan2(-dir.y);
-            let transform = Mat4::from_translation(Vec3::new(p.x, SHOT_HEIGHT * 0.7, p.y))
+            // Laid along the ring, flat, and as long as most of the gap to
+            // the next.
+            let yaw = dir.x.atan2(-dir.y) + PI / 2.0;
+            let gap = TAU * reach / NOVA_MOTES as f32;
+            let thick = NOVA_MOTE_SIZE * left;
+            let transform = Mat4::from_translation(Vec3::new(p.x, height, p.y))
                 * Mat4::from_rotation_y(-yaw)
-                * Mat4::from_scale(Vec3::splat(1.3));
-            scene.draw_glow(models.id(Model::Bolt), transform, BOLT_GLOW * fade);
+                * Mat4::from_scale(Vec3::new(
+                    thick,
+                    0.5 * thick,
+                    0.9 * gap / BOLT_LENGTH * left,
+                ));
+            scene.draw_glow(models.id(Model::Bolt), transform, BOLT_GLOW * left);
         }
     }
 }
@@ -1823,6 +1849,31 @@ mod tests {
         let (n, near, glow) = ring(0.0);
         assert_eq!(n, NOVA_MOTES);
         assert!(glow);
+        assert!((near - NOVA_RING_START).abs() < 1e-3, "{near}");
+        // Low, sinking, and shrinking and dimming to nothing, fastest at
+        // the start.
+        let mote = |age| {
+            let scene = drawn(FlashKind::Nova, age);
+            let i = scene.instances()[0];
+            let (scale, _, at) = i.transform.to_scale_rotation_translation();
+            // Each laid along the ring, never longer than the gap to the
+            // next, so they never overlap into a blob.
+            let reach = Vec2::new(at.x, at.z).distance(pos);
+            assert!(scale.z * BOLT_LENGTH <= TAU * reach / NOVA_MOTES as f32);
+            let along = i.transform.transform_vector3(Vec3::Z).normalize();
+            let out = (Vec3::new(at.x, 0.0, at.z) - Vec3::new(pos.x, 0.0, pos.y)).normalize();
+            assert!(along.dot(out).abs() < 1e-3, "{along} {out}");
+            (scale.x, at.y, i.tint.z)
+        };
+        let (s0, h0, g0) = mote(0.0);
+        let (s1, h1, g1) = mote(NOVA_FLASH_TIME * 0.3);
+        let (s2, h2, g2) = mote(NOVA_FLASH_TIME * 0.99);
+        assert!(
+            h0 <= NOVA_RING_HIGH + 1e-4 && h1 < h0 && h2 < h1,
+            "{h0} {h1} {h2}"
+        );
+        assert!(s0 <= NOVA_MOTE_SIZE + 1e-4 && s1 < 0.5 * s0 && s2 < 0.01 * s0);
+        assert!(g1 < 0.5 * g0 && g2 < 0.01 * g0);
         let (_, mid, _) = ring(NOVA_FLASH_TIME * 0.5);
         let (_, late, _) = ring(NOVA_FLASH_TIME * 0.99);
         assert!(near < mid && mid < late, "{near} {mid} {late}");
