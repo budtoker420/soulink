@@ -781,13 +781,16 @@ mod in_the_world {
             f.stance = Stance::Guarding { t: 1.0 };
             let before = f.health;
             let ahead = Vec2::new(0.0, -1.0);
+            // What the armour the run starts in lets by reaches the guard.
+            let past_armour = f.armoured(20.0);
+            assert!(past_armour < 20.0);
             let outcome = f.receive(20.0, ahead, ahead, &mut Vec::new());
             assert_eq!(outcome, combat::Outcome::Blocked);
-            before - f.health
+            (before - f.health, past_armour)
         };
-        let (plain, held) = (taken(false), taken(true));
+        let ((plain, past_armour), (held, _)) = (taken(false), taken(true));
         assert!(
-            (plain - 20.0 * combat::WEAPON_BLOCK).abs() < 1e-4,
+            (plain - past_armour * combat::WEAPON_BLOCK).abs() < 1e-4,
             "{plain}"
         );
         assert!((held - plain * 0.6).abs() < 1e-4, "{held}");

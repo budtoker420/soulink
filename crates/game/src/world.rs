@@ -405,6 +405,7 @@ impl World {
             block
         };
         fighter.block_share = block * boons.guard;
+        fighter.armour = self.character.inventory.armour() as f32;
         fighter.life_steal = crate::traits::life_steal(&self.character);
         fighter.big_game = crate::traits::big_game(&self.character);
         // What the worn enchants do in the fight (spec 4.5). A count or a
@@ -3254,6 +3255,37 @@ mod tests {
         let went = walked(&mut ringed, 30);
         assert_eq!(walked(&mut trained, 30), went);
         assert!(walked(&mut calm(1), 30) < went);
+    }
+
+    #[test]
+    fn the_fight_knows_how_much_armour_is_worn() {
+        use items::Slot;
+        let mut world = calm(1);
+        // A run starts in a chest piece at least.
+        let worn = world.character.inventory.armour();
+        assert!(worn > 0);
+        assert_eq!(world.combat.fighter.armour, worn as f32);
+        // Taken off, it is gone from the fight too; put back, it returns.
+        let at = world
+            .character
+            .inventory
+            .unequip(Slot::Chest)
+            .expect("room in the pack");
+        world.apply_gear();
+        assert!(world.combat.fighter.armour < worn as f32);
+        assert_eq!(
+            world.combat.fighter.armour,
+            world.character.inventory.armour() as f32
+        );
+        world.character.inventory.equip(at).expect("it fits");
+        world.apply_gear();
+        assert_eq!(world.combat.fighter.armour, worn as f32);
+        // And a blow is the lighter for it.
+        let fighter = &world.combat.fighter;
+        assert!(fighter.armoured(8.0) < 8.0);
+        assert!(
+            (fighter.armoured(8.0) - 8.0 * (1.0 - combat::turned(worn as f32, 8.0))).abs() < 1e-4
+        );
     }
 
     #[test]

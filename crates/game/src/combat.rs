@@ -891,6 +891,32 @@ pub fn block_share(bare_handed: bool, shield: bool) -> f32 {
     }
 }
 
+/// How many points of armour it takes to turn half of a blow of one point:
+/// the weight of a blow against the armour it meets (see [`turned`]).
+pub const ARMOUR_WEIGHT: f32 = 8.0;
+/// The most of any blow that armour turns, however much is worn.
+pub const ARMOUR_CAP: f32 = 0.75;
+
+/// The share of a blow of `blow` damage that `armour` points of armour
+/// turn aside (spec 4.3): `armour / (armour + ARMOUR_WEIGHT x blow)`, never
+/// more than [`ARMOUR_CAP`].
+///
+/// Armour is measured against the blow it meets. A light blow is mostly
+/// turned and a heavy one mostly gets through, so the same kit that shrugs
+/// off a ghoul's claws does little against a lord's greatsword, which is
+/// still best dodged or parried. Both sides of the measure grow alike with
+/// depth (enemy damage and the armour gear carries), so a kit that keeps
+/// pace with the floor keeps turning the same share.
+///
+/// Nothing is turned without armour, nor of a blow that does no damage.
+pub fn turned(armour: f32, blow: f32) -> f32 {
+    let sound = |v: f32| v.is_finite() && v > 0.0;
+    if !sound(armour) || !sound(blow) {
+        return 0.0;
+    }
+    (armour / (armour + ARMOUR_WEIGHT * blow)).min(ARMOUR_CAP)
+}
+
 /// What the player asks of their kit this tick, already read from the
 /// input devices.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -1029,6 +1055,9 @@ pub struct Fighter {
     /// The share of a blocked blow's damage that gets through (see
     /// [`block_share`]).
     pub block_share: f32,
+    /// The armour worn, in points: every blow that lands or is blocked
+    /// loses the share of itself that this turns (see [`turned`]).
+    pub armour: f32,
     /// The chain step the next light swing is, 1 to 3, while
     /// [`Fighter::combo_window`] is open.
     pub combo: u8,
@@ -1102,6 +1131,7 @@ impl Default for Fighter {
             sprinting: false,
             stance: Stance::Open,
             block_share: WEAPON_BLOCK,
+            armour: 0.0,
             combo: 1,
             combo_window: 0.0,
             queued: None,
@@ -1306,6 +1336,11 @@ impl Fighter {
     /// more than [`PARRY_WINDOW`] ago, and otherwise blocked: a share of its
     /// damage gets through and it costs stamina. With too little stamina to
     /// block it the guard breaks and the blow lands in full.
+    ///
+    /// Whatever lands, on the guard or past it, first loses the share the
+    /// armour worn turns ([`turned`], measured against the whole blow). What
+    /// a block costs in stamina is the whole blow's: the arm takes the
+    /// weight whatever the mail does.
     pub fn receive(
         &mut self,
         damage: f32,
@@ -1340,7 +1375,7 @@ impl Fighter {
                 let cost = (BLOCK_COST * damage).max(BLOCK_COST_MIN);
                 if self.stamina >= cost {
                     self.spend(cost);
-                    let taken = damage * self.block_share;
+                    let taken = self.armoured(damage) * self.block_share;
                     self.health -= taken;
                     if taken > 0.0 {
                         self.hurt = self.hurt.max(HURT_TIME * 0.4);
@@ -1353,10 +1388,17 @@ impl Fighter {
                 events.push(Event::GuardBroken);
             }
         }
+        let damage = self.armoured(damage);
         self.health -= damage;
         self.hurt = HURT_TIME;
         events.push(Event::PlayerHit { damage });
         Outcome::Hit
+    }
+
+    /// What is left of a blow of `damage` once the armour worn has turned
+    /// its share.
+    pub fn armoured(&self, damage: f32) -> f32 {
+        damage * (1.0 - turned(self.armour, damage))
     }
 
     /// The guard gives way: no stamina left, and nothing to be done for
@@ -1754,6 +1796,7 @@ pub enum Event {
         pos: Vec2,
         loot_seed: u64,
     },
+    /// A blow landed on the player; `damage` of it got past their armour.
     PlayerHit {
         damage: f32,
     },
@@ -1769,7 +1812,8 @@ pub enum Event {
     DodgeStarted,
     /// A blow passed through the player early in a dodge.
     Evaded,
-    /// A blow was taken on the guard; `damage` of it got through.
+    /// A blow was taken on the guard; `damage` of it got through the
+    /// guard and the armour both.
     Blocked {
         damage: f32,
     },
@@ -7196,5 +7240,154 @@ mod tests {
         let mut dying = dummy(far);
         dying.mind = Mind::Dying { t: 0.0 };
         assert!((mended(Some(dying)) - 3.0).abs() < 1e-2);
+    }
+    // ----- armour (spec 4.3) -------------------------------------------------
+
+    #[test]
+    fn armour_turns_more_of_a_light_blow_than_of_a_heavy_one() {
+        // None worn, none turned; nor of a blow that is no blow.
+        assert_eq!(turned(0.0, 8.0), 0.0);
+        assert_eq!(turned(-5.0, 8.0), 0.0);
+        assert_eq!(turned(27.0, 0.0), 0.0);
+        for junk in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            assert_eq!(turned(junk, 8.0), 0.0);
+            assert_eq!(turned(27.0, junk), 0.0);
+        }
+        // A whole plain kit against a skeleton's bare hand: about three
+        // parts in ten.
+        nearly(turned(27.0, 8.0), 27.0 / 91.0);
+        // As many points as the blow weighs turn half of it.
+        nearly(turned(ARMOUR_WEIGHT * 8.0, 8.0), 0.5);
+        // More armour turns more, a heavier blow loses less, and no amount
+        // turns it all.
+        let blows = [
+            EnemyKind::Ghoul,
+            EnemyKind::Skeleton,
+            EnemyKind::Brute,
+            EnemyKind::Lord,
+        ]
+        .map(|kind| kind.base().damage);
+        for armour in [8.0, 27.0, 68.0] {
+            for pair in blows.windows(2) {
+                assert!(pair[0] < pair[1]);
+                assert!(turned(armour, pair[0]) > turned(armour, pair[1]));
+            }
+            for blow in blows {
+                assert!(turned(armour, blow) < turned(armour + 10.0, blow));
+                assert!(turned(armour, blow) < ARMOUR_CAP);
+            }
+        }
+        assert_eq!(turned(1.0e9, 8.0), ARMOUR_CAP);
+        // A kit that keeps pace with the floor turns the same share: both
+        // grow alike with depth.
+        for depth in [1, 5, 20] {
+            let deeper = enemy_stats(EnemyKind::Skeleton, false, depth).damage / 8.0;
+            nearly(turned(27.0 * deeper, 8.0 * deeper), turned(27.0, 8.0));
+        }
+    }
+
+    #[test]
+    fn a_blow_that_lands_or_is_blocked_loses_what_the_armour_turns() {
+        let armoured = |stance: Stance| Fighter {
+            armour: 27.0,
+            stance,
+            ..Fighter::default()
+        };
+        let through = 8.0 * (1.0 - 27.0 / 91.0);
+
+        // A blow that lands: less of it, and the event says how much.
+        let mut f = armoured(Stance::Open);
+        let mut events = Vec::new();
+        assert_eq!(f.receive(8.0, NORTH, NORTH, &mut events), Outcome::Hit);
+        nearly(PLAYER_MAX_HEALTH - f.health, through);
+        nearly(f.armoured(8.0), through);
+        assert!(
+            matches!(events[..], [Event::PlayerHit { damage }] if (damage - through).abs() < 1e-4)
+        );
+        // The heavier blow loses the smaller share.
+        let mut f = armoured(Stance::Open);
+        f.receive(28.0, NORTH, NORTH, &mut events);
+        let lost = 1.0 - (PLAYER_MAX_HEALTH - f.health) / 28.0;
+        assert!(lost > 0.0 && lost < 27.0 / 91.0 / 2.0, "{lost}");
+
+        // A blow on the guard: the guard's share of what the armour let by,
+        // for the whole blow's cost in stamina.
+        let mut f = armoured(Stance::Guarding { t: 1.0 });
+        let mut bare = guarding(1.0);
+        events.clear();
+        assert_eq!(f.receive(8.0, NORTH, NORTH, &mut events), Outcome::Blocked);
+        bare.receive(8.0, NORTH, NORTH, &mut Vec::new());
+        nearly(PLAYER_MAX_HEALTH - f.health, through * WEAPON_BLOCK);
+        assert!(
+            matches!(events[..], [Event::Blocked { damage }] if (damage - through * WEAPON_BLOCK).abs() < 1e-4)
+        );
+        assert_eq!(f.stamina, bare.stamina);
+        nearly(PLAYER_MAX_HEALTH - bare.health, 8.0 * WEAPON_BLOCK);
+
+        // A broken guard lets the blow land, on the armour still.
+        let mut f = armoured(Stance::Guarding { t: 1.0 });
+        f.stamina = 0.0;
+        assert_eq!(f.receive(8.0, NORTH, NORTH, &mut events), Outcome::Hit);
+        nearly(PLAYER_MAX_HEALTH - f.health, through);
+
+        // A parry and a dodge need none of it.
+        let mut f = armoured(Stance::Guarding { t: 0.0 });
+        assert_eq!(f.receive(8.0, NORTH, NORTH, &mut events), Outcome::Parried);
+        assert_eq!(f.health, PLAYER_MAX_HEALTH);
+
+        // Without armour a blow is what it was.
+        let mut f = Fighter::default();
+        f.receive(8.0, NORTH, NORTH, &mut events);
+        assert_eq!(f.health, PLAYER_MAX_HEALTH - 8.0);
+    }
+
+    #[test]
+    fn armour_meets_an_enemys_blow_shot_and_blast_and_thorns_answer_the_whole_blow() {
+        let g = open_room();
+        let stats = EnemyKind::Skeleton.base();
+        let through = |blow: f32| blow * (1.0 - turned(27.0, blow));
+        // A skeleton's bare hand.
+        let (mut c, mut player) = duel();
+        c.fighter.armour = 27.0;
+        c.fighter.gear = Gear {
+            thorns: 0.5,
+            ..Gear::NONE
+        };
+        idle(&mut c, &mut player, stats.windup + 0.1);
+        nearly(PLAYER_MAX_HEALTH - c.fighter.health, through(stats.damage));
+        // Thorns cost it a share of the blow as it was swung, not as it
+        // was felt.
+        nearly(stats.max_health - c.enemies[0].health, stats.damage * 0.5);
+
+        // An arrow, and the edge of a staff's blast.
+        for (kind, splash, aside) in [(ShotKind::Arrow, 0.0, 0.0), (ShotKind::Bolt, 0.9, 0.6)] {
+            let mut c = Combat::new();
+            c.fighter.armour = 27.0;
+            // Against the far wall, where a bolt that passes them bursts.
+            let mut player = Vec2::new(5.5, 5.5);
+            let from = player + NORTH * 3.0 + Vec2::X * aside;
+            c.shots.push(Shot {
+                kind,
+                side: Side::Enemy,
+                passed: false,
+                pos: from,
+                prev_pos: from,
+                dir: -NORTH,
+                speed: 9.0,
+                damage: 12.0,
+                knockback: 0.0,
+                impact: 0.0,
+                splash,
+                left: 20.0,
+            });
+            drive(&mut c, &g, &mut player, NORTH, Controls::default(), 2.0);
+            let hurt = PLAYER_MAX_HEALTH - c.fighter.health;
+            let blow = if aside > 0.0 {
+                12.0 * SPLASH_SHARE
+            } else {
+                12.0
+            };
+            nearly(hurt, through(blow));
+        }
     }
 }
