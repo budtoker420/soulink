@@ -2400,9 +2400,12 @@ const CARD_GAP: f32 = 4.0;
 const CARD_RULE_GAP: f32 = 6.0;
 /// Air between one enchant and the next on the card, at the design size.
 const CARD_ENCHANT_GAP: f32 = 6.0;
-/// The most lines an item's name, what it is, or what an enchant does is
-/// given on the card before it is cut short.
+/// The most lines what an item is, or what an enchant does, is given on
+/// the card before it is cut short.
 const CARD_MAX_LINES: usize = 2;
+/// The most lines an item's name is given: enough that the longest name the
+/// smith gives ([`crate::loot::NAME_MAX`]) is never cut.
+const CARD_NAME_LINES: usize = 3;
 
 /// An enchanted item's card, placed: a leather plate beside the item's cell
 /// with its name in its rarity's colour and what it is (its bonuses), a
@@ -2444,7 +2447,7 @@ pub(crate) fn item_card(l: &Layout, item: &Item, cell: Rect, bounds: Rect) -> Op
         *y += step;
     };
     let name_color = rarity_color(item.rarity);
-    for line in wrap_text(body, &item.name, room, CARD_MAX_LINES) {
+    for line in wrap_text(body, &item.name, room, CARD_NAME_LINES) {
         put(&mut y, line, body, name_color, body_step);
     }
     y += CARD_GAP * k - GIFT_NAME_GAP * k;
@@ -4250,6 +4253,35 @@ mod tests {
             assert_eq!(does.join(" "), e.kind.describe(e.power));
         }
         assert!(rest.next().is_none());
+    }
+
+    #[test]
+    fn no_name_the_smith_gives_is_cut_on_the_card() {
+        use crate::{items::ItemIds, rng::Rng};
+        let l = Layout::new(DESIGN_W, DESIGN_H);
+        let room = (CARD_W - 2.0 * CARD_PAD) * l.k();
+        let mut longest = 0;
+        for class in Class::ALL {
+            for seed in 0..40 {
+                for depth in [1, 7, 30] {
+                    let kit = crate::loot::enchanted_kit(class, depth, seed, &mut ItemIds::new());
+                    let mut rng = Rng::for_floor(seed, depth, 77);
+                    let mut ids = ItemIds::new();
+                    let boss = crate::loot::Source::Enemy {
+                        kind: crate::combat::EnemyKind::Lord,
+                        elite: false,
+                    };
+                    let drops = crate::loot::roll(boss, depth, class, &mut rng, &mut ids);
+                    for item in kit.iter().chain(&drops) {
+                        let lines = wrap_text(l.body(), &item.name, room, CARD_NAME_LINES);
+                        assert_eq!(lines.join(" "), item.name, "cut: {lines:?}");
+                        longest = longest.max(item.name.len());
+                    }
+                }
+            }
+        }
+        // The long ones were among them.
+        assert!(longest >= crate::loot::NAME_MAX - 3, "{longest}");
     }
 
     #[test]

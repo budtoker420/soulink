@@ -18,9 +18,6 @@
 //! flask gain. Which class it suits ([`Enchant::suits`]) only leans the
 //! roll; anyone may wear anything.
 
-// Until loot rolls them and the fight reads them.
-#![allow(dead_code)]
-
 use crate::{
     derived::Derived,
     items::{
@@ -460,13 +457,6 @@ impl Enchant {
 pub struct Enchantment {
     pub kind: Enchant,
     pub power: u32,
-}
-
-impl Enchantment {
-    /// "Leeching: Heals for 5% of damage dealt".
-    pub fn line(&self) -> String {
-        format!("{}: {}", self.kind.name(), self.kind.describe(self.power))
-    }
 }
 
 /// How many enchants a piece of `rarity` carries.
