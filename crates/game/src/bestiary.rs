@@ -412,6 +412,40 @@ mod tests {
     }
 
     #[test]
+    fn every_kind_s_body_and_voice_are_ones_the_game_has() {
+        for kind in EnemyKind::ALL {
+            let def = kind.def();
+            assert!(
+                models::Model::ALL.contains(&def.rig.model),
+                "{kind:?}: its model is not listed"
+            );
+            let bodies = EnemyKind::ALL
+                .into_iter()
+                .filter(|k| k.def().rig.model == def.rig.model)
+                .count();
+            assert_eq!(bodies, 1, "{kind:?} shares its body");
+            let v = def.voice;
+            let calls = [v.tell, v.swing, v.rush, v.crash, v.sidestep, v.cry, v.idle];
+            let ids = [v.hit, v.notice, v.death, v.brace]
+                .into_iter()
+                .chain(calls.into_iter().chain(v.blade).map(|call| call.id));
+            for id in ids {
+                assert_eq!(
+                    SoundId::ALL.get(id.index()),
+                    Some(&id),
+                    "{kind:?}: {id:?} is not listed where it is declared"
+                );
+            }
+            // A cue of each: one outside what a voice may be played at
+            // fails as it is made.
+            for call in calls.into_iter().chain(v.blade) {
+                assert!(call.gain > 0.0, "{kind:?}: {:?}", call.id);
+                let _ = call.cue();
+            }
+        }
+    }
+
+    #[test]
     fn every_rank_has_a_kind_and_its_shares_add_up_to_the_whole() {
         for rank in RANKS {
             let total: f32 = EnemyKind::ALL

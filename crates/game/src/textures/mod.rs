@@ -248,122 +248,122 @@ pub mod layer {
     ];
 
     /// Each layer's name, for `--textures`.
-    pub const NAMES: [&str; COUNT as usize] = [
-        "wall",
-        "floor",
-        "ceiling",
-        "door",
-        "stairs",
-        "bone",
-        "flesh",
-        "iron",
-        "cloth",
-        "wood",
-        "steel",
-        "leather",
-        "plain",
-        "skin-skeleton",
-        "skin-ghoul",
-        "skin-brute",
-        "skin-lord",
-        "gear",
-        "wall-2",
-        "wall-3",
-        "floor-2",
-        "floor-3",
-        "beam",
-        "props",
-        "clutter",
-        "town",
-        "cobbles",
-        "cobbles-2",
-        "cobbles-3",
-        "earth",
-        "plaster",
-        "house-stone",
-        "rampart",
-        "shingles",
-        "thatch",
-        "gate",
-        "window",
-        "crown",
-        "cobbles-mossy",
-        "cobbles-mossy-2",
-        "cobbles-mossy-3",
-        "cobbles-overgrown",
-        "cobbles-overgrown-2",
-        "cobbles-overgrown-3",
-    ];
-
-    /// Layers that are one picture cut into patches rather than a finish
-    /// that repeats, and so need not tile.
-    #[allow(dead_code)]
-    pub const PATCHED: [u32; 12] = [
-        STAIRS,
-        SKIN_SKELETON,
-        SKIN_GHOUL,
-        SKIN_BRUTE,
-        SKIN_LORD,
-        GEAR,
-        PROPS,
-        CLUTTER,
-        TOWN,
-        GATE,
-        WINDOW,
-        CROWN,
-    ];
+    pub const NAMES: [&str; COUNT as usize] = {
+        let mut names = [""; COUNT as usize];
+        let mut i = 0;
+        while i < names.len() {
+            names[i] = super::LAYERS[i].name;
+            i += 1;
+        }
+        names
+    };
 }
+
+/// One texture layer: its number, which models and meshes name it by (a
+/// constant in [`layer`]), its name for `--textures`, what paints it, and
+/// whether it is one picture cut into patches rather than a finish that
+/// repeats, and so need not tile.
+#[derive(Debug, Clone, Copy)]
+pub struct Layer {
+    pub index: u32,
+    pub name: &'static str,
+    pub paint: fn() -> Image,
+    // Only the tests ask: a finish must tile, a patched layer need not.
+    #[allow(dead_code)]
+    pub patched: bool,
+}
+
+impl Layer {
+    const fn tiled(index: u32, name: &'static str, paint: fn() -> Image) -> Layer {
+        Layer {
+            index,
+            name,
+            paint,
+            patched: false,
+        }
+    }
+
+    const fn patched(index: u32, name: &'static str, paint: fn() -> Image) -> Layer {
+        Layer {
+            index,
+            name,
+            paint,
+            patched: true,
+        }
+    }
+}
+
+/// Every layer, in the order of their numbers. A new layer is a constant
+/// in [`layer`], one more in [`layer::COUNT`], and a row here.
+pub const LAYERS: [Layer; layer::COUNT as usize] = [
+    Layer::tiled(layer::WALL, "wall", stone_wall),
+    Layer::tiled(layer::FLOOR, "floor", flagstone_floor),
+    Layer::tiled(layer::CEILING, "ceiling", ceiling),
+    Layer::tiled(layer::DOOR, "door", wooden_door),
+    Layer::patched(layer::STAIRS, "stairs", stairs_down),
+    Layer::tiled(layer::BONE, "bone", bone),
+    Layer::tiled(layer::FLESH, "flesh", flesh),
+    Layer::tiled(layer::IRON, "iron", iron),
+    Layer::tiled(layer::CLOTH, "cloth", cloth),
+    Layer::tiled(layer::WOOD, "wood", wood),
+    Layer::tiled(layer::STEEL, "steel", steel),
+    Layer::tiled(layer::LEATHER, "leather", leather),
+    Layer::tiled(layer::PLAIN, "plain", plain),
+    Layer::patched(layer::SKIN_SKELETON, "skin-skeleton", skeleton_skin),
+    Layer::patched(layer::SKIN_GHOUL, "skin-ghoul", ghoul_skin),
+    Layer::patched(layer::SKIN_BRUTE, "skin-brute", brute_skin),
+    Layer::patched(layer::SKIN_LORD, "skin-lord", lord_skin),
+    Layer::patched(layer::GEAR, "gear", gear),
+    Layer::tiled(layer::WALL_2, "wall-2", stone_wall_2),
+    Layer::tiled(layer::WALL_3, "wall-3", stone_wall_3),
+    Layer::tiled(layer::FLOOR_2, "floor-2", flagstone_floor_2),
+    Layer::tiled(layer::FLOOR_3, "floor-3", flagstone_floor_3),
+    Layer::tiled(layer::BEAM, "beam", timber_beam),
+    Layer::patched(layer::PROPS, "props", props),
+    Layer::patched(layer::CLUTTER, "clutter", clutter),
+    Layer::patched(layer::TOWN, "town", town),
+    Layer::tiled(layer::COBBLES, "cobbles", cobbles),
+    Layer::tiled(layer::COBBLES_2, "cobbles-2", cobbles_2),
+    Layer::tiled(layer::COBBLES_3, "cobbles-3", cobbles_3),
+    Layer::tiled(layer::EARTH, "earth", earth),
+    Layer::tiled(layer::PLASTER, "plaster", plaster),
+    Layer::tiled(layer::HOUSE_STONE, "house-stone", house_stone),
+    Layer::tiled(layer::RAMPART, "rampart", rampart_stone),
+    Layer::tiled(layer::SHINGLES, "shingles", shingles),
+    Layer::tiled(layer::THATCH, "thatch", thatch),
+    Layer::patched(layer::GATE, "gate", gate),
+    Layer::patched(layer::WINDOW, "window", window_pane),
+    Layer::patched(layer::CROWN, "crown", crown),
+    Layer::tiled(layer::COBBLES_MOSSY, "cobbles-mossy", cobbles_mossy),
+    Layer::tiled(layer::COBBLES_MOSSY_2, "cobbles-mossy-2", cobbles_mossy_2),
+    Layer::tiled(layer::COBBLES_MOSSY_3, "cobbles-mossy-3", cobbles_mossy_3),
+    Layer::tiled(
+        layer::COBBLES_OVERGROWN,
+        "cobbles-overgrown",
+        cobbles_overgrown,
+    ),
+    Layer::tiled(
+        layer::COBBLES_OVERGROWN_2,
+        "cobbles-overgrown-2",
+        cobbles_overgrown_2,
+    ),
+    Layer::tiled(
+        layer::COBBLES_OVERGROWN_3,
+        "cobbles-overgrown-3",
+        cobbles_overgrown_3,
+    ),
+];
 
 /// Every texture layer, indexed by the constants in [`layer`].
 pub fn all() -> Vec<Image> {
-    let layers = vec![
-        stone_wall(),
-        flagstone_floor(),
-        ceiling(),
-        wooden_door(),
-        stairs_down(),
-        bone(),
-        flesh(),
-        iron(),
-        cloth(),
-        wood(),
-        steel(),
-        leather(),
-        plain(),
-        skeleton_skin(),
-        ghoul_skin(),
-        brute_skin(),
-        lord_skin(),
-        gear(),
-        stone_wall_2(),
-        stone_wall_3(),
-        flagstone_floor_2(),
-        flagstone_floor_3(),
-        timber_beam(),
-        props(),
-        clutter(),
-        town(),
-        cobbles(),
-        cobbles_2(),
-        cobbles_3(),
-        earth(),
-        plaster(),
-        house_stone(),
-        rampart_stone(),
-        shingles(),
-        thatch(),
-        gate(),
-        window_pane(),
-        crown(),
-        cobbles_mossy(),
-        cobbles_mossy_2(),
-        cobbles_mossy_3(),
-        cobbles_overgrown(),
-        cobbles_overgrown_2(),
-        cobbles_overgrown_3(),
-    ];
-    debug_assert_eq!(layers.len(), layer::COUNT as usize);
-    layers
+    debug_assert!(
+        LAYERS
+            .iter()
+            .enumerate()
+            .all(|(i, layer)| layer.index as usize == i),
+        "every layer sits at its own number"
+    );
+    LAYERS.iter().map(|layer| (layer.paint)()).collect()
 }
 
 /// Every layer in one picture, `columns` across in layer order with a thin
@@ -661,54 +661,16 @@ mod tests {
         sum / img.pixels.len() as f32
     }
 
-    /// Every layer constant with the generator that must sit at its index.
+    /// Every layer's number with the generator that sits at it.
     fn generators() -> Vec<(u32, fn() -> Image)> {
-        vec![
-            (layer::WALL, stone_wall),
-            (layer::FLOOR, flagstone_floor),
-            (layer::CEILING, ceiling),
-            (layer::DOOR, wooden_door),
-            (layer::STAIRS, stairs_down),
-            (layer::BONE, bone),
-            (layer::FLESH, flesh),
-            (layer::IRON, iron),
-            (layer::CLOTH, cloth),
-            (layer::WOOD, wood),
-            (layer::STEEL, steel),
-            (layer::LEATHER, leather),
-            (layer::PLAIN, plain),
-            (layer::SKIN_SKELETON, skeleton_skin),
-            (layer::SKIN_GHOUL, ghoul_skin),
-            (layer::SKIN_BRUTE, brute_skin),
-            (layer::SKIN_LORD, lord_skin),
-            (layer::GEAR, gear),
-            (layer::WALL_2, stone_wall_2),
-            (layer::WALL_3, stone_wall_3),
-            (layer::FLOOR_2, flagstone_floor_2),
-            (layer::FLOOR_3, flagstone_floor_3),
-            (layer::BEAM, timber_beam),
-            (layer::PROPS, props),
-            (layer::CLUTTER, clutter),
-            (layer::TOWN, town),
-            (layer::COBBLES, cobbles),
-            (layer::COBBLES_2, cobbles_2),
-            (layer::COBBLES_3, cobbles_3),
-            (layer::EARTH, earth),
-            (layer::PLASTER, plaster),
-            (layer::HOUSE_STONE, house_stone),
-            (layer::RAMPART, rampart_stone),
-            (layer::SHINGLES, shingles),
-            (layer::THATCH, thatch),
-            (layer::GATE, gate),
-            (layer::WINDOW, window_pane),
-            (layer::CROWN, crown),
-            (layer::COBBLES_MOSSY, cobbles_mossy),
-            (layer::COBBLES_MOSSY_2, cobbles_mossy_2),
-            (layer::COBBLES_MOSSY_3, cobbles_mossy_3),
-            (layer::COBBLES_OVERGROWN, cobbles_overgrown),
-            (layer::COBBLES_OVERGROWN_2, cobbles_overgrown_2),
-            (layer::COBBLES_OVERGROWN_3, cobbles_overgrown_3),
-        ]
+        LAYERS.iter().map(|l| (l.index, l.paint)).collect()
+    }
+
+    #[test]
+    fn every_layer_sits_at_its_own_number() {
+        for (i, layer) in LAYERS.iter().enumerate() {
+            assert_eq!(layer.index as usize, i, "{}", layer.name);
+        }
     }
 
     #[test]
@@ -900,7 +862,7 @@ mod tests {
                 / n as f32
         };
         for (index, generate) in generators() {
-            if layer::PATCHED.contains(&index) {
+            if LAYERS[index as usize].patched {
                 continue;
             }
             let img = generate();
