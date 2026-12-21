@@ -70,7 +70,8 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
                         skeleton-elite, ghoul-elite for elites); --yaw
                         then turns the model instead of the player
   --pose <name>         with --model: picture a creature in a pose (stand, walk,
-                        stride, windup, strike, through, hurt, dying, dead)
+                        stride, run, windup, strike, through, gather, brace,
+                        charge, hurt, stagger, dying, dead)
   --wield <weapon>      with --model skeleton: picture it carrying a sword, axe,
                         mace, greataxe, bow, staff or wand (standing, unless
                         --pose says otherwise)

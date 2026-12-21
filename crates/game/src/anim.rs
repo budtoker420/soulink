@@ -1,8 +1,9 @@
 //! How creatures move. A creature's mesh is cut into rigid parts (see
 //! [`models::part`]): torso, head, and two-part arms and legs. A [`Pose`]
 //! is a handful of joint angles; this module chooses the pose for whatever
-//! an enemy is doing (standing, walking, drawing back for a blow, striking,
-//! flinching, reeling, dying) and turns it into one transform per part.
+//! an enemy is doing (standing, walking, running, drawing back for a blow,
+//! striking, gathering itself to charge, charging, flinching, reeling,
+//! dying) and turns it into one transform per part.
 //!
 //! Nothing here is stored between frames: a pose is a pure function of the
 //! enemy's state and the clock, so it can be tested without a window.
@@ -37,6 +38,23 @@ const SETTLE: f32 = 0.4;
 const REEL_IN: f32 = 0.08;
 /// Seconds at the end of a stagger spent finding its feet again.
 const REEL_OUT: f32 = 0.2;
+/// The share of a brace spent gathering itself (the ghoul dropping flat,
+/// the brute rearing to roar, the lord turning side on) before it settles,
+/// by the time its facing locks, into the set it charges from.
+const GATHER: f32 = 0.35;
+/// Seconds of brace, and tiles of charge, taken for a kind that has no
+/// charge of its own, should one ever be in those minds.
+const STAND_IN_BRACE: f32 = 0.5;
+const STAND_IN_CHARGE: f32 = 5.0;
+/// Tiles a charge takes to come out of its brace into its full stride.
+const BREAK_OUT: f32 = 0.5;
+/// How high a pouncing ghoul's leap carries it, in tiles, and the share of
+/// its pounce's length the leap takes before it is down and skidding.
+const LEAP_HEIGHT: f32 = 0.16;
+const LEAP_SHARE: f32 = 0.7;
+/// Tiles of charge the preview shows (`--pose charge`): well into its
+/// stride, or the top of a ghoul's leap.
+const CHARGE_SHOWN: f32 = 1.6;
 
 /// The model an enemy kind wears.
 pub fn model_of(kind: EnemyKind) -> Model {
@@ -613,17 +631,62 @@ fn gait(kind: EnemyKind) -> Gait {
     }
 }
 
+/// How a kind runs a player down: a longer stride with the knees folding
+/// higher, the arms pumping, and a lean into it. The ghoul's lope is
+/// already its run.
+fn run_gait(kind: EnemyKind) -> Gait {
+    match kind {
+        EnemyKind::Skeleton => Gait {
+            stride: 0.85,
+            knee: 1.45,
+            arm: 0.8,
+            twist: 0.16,
+            rock: 0.03,
+            lean: 0.32,
+        },
+        EnemyKind::Ghoul => gait(kind),
+        EnemyKind::Brute => Gait {
+            stride: 0.62,
+            knee: 1.05,
+            arm: 0.45,
+            twist: 0.16,
+            rock: 0.08,
+            lean: 0.26,
+        },
+        // Its robe hangs to the floor: it leans from there (see [`run`]),
+        // hardly at all over the waist.
+        EnemyKind::Lord => Gait {
+            stride: 0.0,
+            knee: 0.0,
+            arm: 0.14,
+            twist: 0.06,
+            rock: 0.035,
+            lean: 0.08,
+        },
+    }
+}
+
 /// How fast a kind's walk cycle turns, in radians per second, at `speed`
 /// tiles per second: fast enough that its feet keep up with the ground.
 fn cadence(kind: EnemyKind, speed: f32) -> f32 {
-    let gait = gait(kind);
+    steps(kind, gait(kind).stride, speed)
+}
+
+/// How fast a kind's run turns, as [`cadence`] does its walk.
+fn run_cadence(kind: EnemyKind, speed: f32) -> f32 {
+    steps(kind, run_gait(kind).stride, speed)
+}
+
+/// Radians per second of a cycle whose thighs swing `stride` either way,
+/// at `speed` tiles per second.
+fn steps(kind: EnemyKind, stride: f32, speed: f32) -> f32 {
     let legs = models::joints(model_of(kind)).and_then(|j| j.legs);
     let Some([[hip, knee, ankle], _]) = legs else {
         return 3.0;
     };
     let length = hip.distance(knee) + knee.distance(ankle);
     // One cycle is two steps, each covering the leg's swing fore and aft.
-    let ground = 4.0 * length * gait.stride.sin();
+    let ground = 4.0 * length * stride.sin();
     if ground > 1e-3 {
         TAU * speed / ground
     } else {
@@ -666,6 +729,250 @@ fn walk(who: impl Into<Figure>, phase: f32) -> Pose {
         }
     }
     pose
+}
+
+/// Running a player down, `phase` radians through the cycle: as a walk,
+/// but the stride longer, the knees folding higher, the free arms pumping
+/// with the elbows bent, and the body leant well into it with the head
+/// up to see where it goes. The ghoul lopes as it always does.
+fn run(who: impl Into<Figure>, phase: f32) -> Pose {
+    let who: Figure = who.into();
+    let kind = who.kind;
+    if kind == EnemyKind::Ghoul {
+        return walk(who, phase);
+    }
+    let gait = run_gait(kind);
+    let ready = stand(who);
+    let mut pose = ready;
+    let (s, c) = phase.sin_cos();
+    for (side, sign) in [1.0, -1.0].into_iter().enumerate() {
+        pose.legs[side].swing += sign * gait.stride * s;
+        pose.legs[side].bend += gait.knee * (sign * c).max(0.0);
+        let free = who.hold.arm_swing(side);
+        pose.arms[side].swing -= sign * gait.arm * s * free;
+        pose.arms[side].bend += 0.7 * free;
+    }
+    // A weapon is carried a little higher at a run, clear of the stride.
+    pose.arms = steady(who, pose.arms, gait.lean + 0.2);
+    pose.twist -= gait.twist * s;
+    pose.roll += gait.rock * s;
+    pose.bow += gait.lean;
+    pose.nod -= 0.7 * gait.lean;
+    match kind {
+        EnemyKind::Skeleton | EnemyKind::Ghoul => {}
+        // The club stays on its shoulder, bouncing a little; the free fist
+        // pumps.
+        EnemyKind::Brute => {
+            pose.arms[0] = ready.arms[0];
+            pose.arms[0].swing -= 0.25 * gait.arm * s;
+        }
+        // Tipped into a quicker drift, bobbing, the greatsword held low and
+        // forward at its side and the left hand reaching.
+        EnemyKind::Lord => {
+            pose.pitch -= 0.14;
+            pose.lift += 0.02 + 0.02 * (phase * 1.4).sin();
+            pose.arms[0] = ready.arms[0];
+            pose.arms[0].swing += 0.35 - 0.3 * gait.arm * s;
+            pose.arms[1] = limb(1.1 - gait.arm * s, 0.2, 0.4);
+        }
+    }
+    pose
+}
+
+/// `arms` holding a weapon as they were while the body bows `bow` over
+/// it, not tipped down with it; a free hand goes where the body takes it.
+fn steady(who: Figure, mut arms: [Limb; 2], bow: f32) -> [Limb; 2] {
+    for (side, arm) in arms.iter_mut().enumerate() {
+        arm.swing += (1.0 - who.hold.arm_swing(side)) * bow;
+    }
+    arms
+}
+
+/// The first of gathering itself to charge: the ghoul drops flat on its
+/// belly, the brute rears up roaring with its arms flung wide, the lord
+/// rises and turns side on.
+fn gathered(who: impl Into<Figure>) -> Pose {
+    let who: Figure = who.into();
+    let base = stand(who);
+    let armed = who.hold != Hold::Empty;
+    match who.kind {
+        // Sinking onto bent knees, hands loose.
+        EnemyKind::Skeleton => Pose {
+            bow: 0.25,
+            nod: -0.15,
+            arms: if armed {
+                steady(who, base.arms, 0.25)
+            } else {
+                [limb(0.3, 0.2, 0.6), limb(0.25, 0.2, 0.6)]
+            },
+            legs: [limb(0.5, 0.05, 0.9); 2],
+            ..base
+        },
+        // Flattened to the floor, claws spread on the stone, eyes up.
+        EnemyKind::Ghoul => Pose {
+            pitch: -0.04,
+            bow: 0.35,
+            nod: -0.4,
+            arms: [limb(0.35, 0.35, 0.25); 2],
+            legs: [limb(1.05, 0.2, 1.65); 2],
+            ..base
+        },
+        // Rocked back, chest out, head thrown back in a roar, the club off
+        // its shoulder and both arms flung out wide.
+        EnemyKind::Brute => Pose {
+            pitch: 0.08,
+            bow: -0.2,
+            nod: -0.45,
+            arms: [limb(0.5, 0.75, 2.0), limb(0.8, 0.95, 0.5)],
+            legs: [limb(-0.15, 0.2, 0.2), limb(0.25, 0.2, 0.3)],
+            ..base
+        },
+        // Risen a little, turned side on with its blade side away, the
+        // left hand coming up; the head stays on its prey.
+        EnemyKind::Lord => Pose {
+            lift: 0.04,
+            pitch: 0.05,
+            twist: -0.45,
+            look: 0.4,
+            nod: -0.05,
+            arms: [limb(0.1, 0.25, 1.0), limb(1.0, 0.15, 0.35)],
+            ..base
+        },
+    }
+}
+
+/// Set to charge, the moment before it goes: low and coiled, all of it
+/// pointed at the player and nothing raised to strike. The ghoul crouched
+/// to spring with its claws swept back; the brute with its head and left
+/// shoulder lowered like a bull's, the club tucked on its shoulder and its
+/// back foot pawing; the lord side on and leant in, the greatsword drawn
+/// back low at its hip with the point aimed ahead, its left hand marking
+/// its prey. Told apart from a windup at a glance: a windup raises the
+/// weapon high, a brace keeps everything low.
+fn braced(who: impl Into<Figure>) -> Pose {
+    let who: Figure = who.into();
+    let base = stand(who);
+    let armed = who.hold != Hold::Empty;
+    match who.kind {
+        // A sprinter's set: the left foot forward, the body low over it.
+        EnemyKind::Skeleton => Pose {
+            bow: 0.4,
+            nod: -0.3,
+            arms: if armed {
+                steady(who, base.arms, 0.4)
+            } else {
+                [limb(-0.4, 0.2, 0.9), limb(0.6, 0.15, 0.9)]
+            },
+            legs: [limb(-0.2, 0.05, 0.6), limb(0.7, 0.05, 1.2)],
+            ..base
+        },
+        EnemyKind::Ghoul => Pose {
+            pitch: -0.06,
+            advance: -0.05,
+            bow: 0.5,
+            nod: -0.6,
+            arms: [limb(-0.55, 0.35, 0.9); 2],
+            legs: [limb(1.2, 0.22, 1.95); 2],
+            ..base
+        },
+        EnemyKind::Brute => Pose {
+            bow: 0.5,
+            twist: -0.35,
+            nod: 0.3,
+            look: -0.15,
+            arms: [limb(0.0, 0.3, 2.5), limb(0.5, 0.15, 1.35)],
+            legs: [limb(-0.35, 0.18, 0.25), limb(0.45, 0.18, 0.7)],
+            ..base
+        },
+        EnemyKind::Lord => Pose {
+            advance: -0.08,
+            bow: 0.2,
+            twist: -0.65,
+            look: 0.55,
+            nod: 0.05,
+            arms: [limb(-0.35, 0.3, 1.75), limb(1.4, 0.1, 0.15)],
+            ..base
+        },
+    }
+}
+
+/// Gathering itself to charge, `p` of the way (0 to 1) through its brace:
+/// from `from` into the gathering, then by the time its facing locks (at
+/// [`TRACKING`]) into the set it goes from, held there and alive until it
+/// goes: the ghoul quivering, the brute pawing the stone, the lord drawing
+/// its blade a little further back. `clock` is this enemy's own.
+fn bracing(who: impl Into<Figure>, from: Pose, p: f32, clock: f32) -> Pose {
+    let who: Figure = who.into();
+    let p = p.clamp(0.0, 1.0);
+    let gather = smooth(p / GATHER);
+    let set = smooth((p - GATHER) / (TRACKING - GATHER));
+    let mut pose = from.mix(gathered(who), gather).mix(braced(who), set);
+    match who.kind {
+        EnemyKind::Skeleton => {}
+        EnemyKind::Ghoul => {
+            pose.roll += 0.03 * set * (clock * 37.0).sin();
+            pose.bow += 0.03 * set * (clock * 29.0).sin();
+        }
+        EnemyKind::Brute => {
+            let paw = clock * 8.0;
+            pose.legs[0].swing += 0.25 * gather * paw.sin();
+            pose.legs[0].bend += 0.5 * gather * paw.cos().max(0.0);
+        }
+        EnemyKind::Lord => pose.arms[0].swing -= 0.15 * smooth((p - TRACKING) / (1.0 - TRACKING)),
+    }
+    pose
+}
+
+/// Charging, `gone` tiles along: out of its brace into the rush. A ghoul
+/// leaps, stretched out flat with its claws reaching and its legs trailing,
+/// and comes down claws first to skid the rest of the way. The brute runs
+/// bent double behind its lowered head and shoulder. The lord lunges, tipped
+/// far forward, the greatsword thrust out level ahead of it. A skeleton,
+/// which has no charge, only runs.
+fn charging(who: impl Into<Figure>, gone: f32) -> Pose {
+    let who: Figure = who.into();
+    let kind = who.kind;
+    let gone = gone.max(0.0);
+    let length = kind.charge().map_or(STAND_IN_CHARGE, |c| c.distance);
+    // Its stride keeps up with the ground it covers.
+    let phase = gone * run_cadence(kind, 1.0);
+    let base = stand(who);
+    let rush = match kind {
+        EnemyKind::Skeleton => run(who, phase),
+        EnemyKind::Ghoul => {
+            let leap = length * LEAP_SHARE;
+            let flying = Pose {
+                lift: LEAP_HEIGHT * (std::f32::consts::PI * (gone / leap).min(1.0)).sin(),
+                pitch: -0.4,
+                bow: 0.2,
+                nod: -0.55,
+                arms: [limb(2.0, 0.25, 0.15); 2],
+                legs: [limb(-0.25, 0.15, 0.4); 2],
+                ..base
+            };
+            flying.mix(landed(who), smooth((gone - leap) / 0.6))
+        }
+        EnemyKind::Brute => {
+            let mut pose = run(who, phase);
+            pose.bow += 0.28;
+            pose.twist -= 0.3;
+            pose.nod = 0.25;
+            pose.arms[1] = limb(0.5, 0.2, 1.35);
+            pose
+        }
+        EnemyKind::Lord => Pose {
+            lift: 0.06,
+            advance: 0.1,
+            pitch: -0.26,
+            bow: 0.1,
+            twist: 0.35,
+            nod: -0.2,
+            look: -0.3,
+            arms: [limb(1.65, -0.05, 0.05), limb(-0.45, 0.5, 0.3)],
+            ..base
+        },
+    };
+    braced(who).mix(rush, smooth(gone / BREAK_OUT))
 }
 
 /// Standing about, breathing and looking round. `clock` is this enemy's own.
@@ -814,14 +1121,21 @@ pub fn pose_of(enemy: &Enemy, time: f32, seed: usize) -> Pose {
     let moving = enemy.pos.distance_squared(enemy.prev_pos) > 1e-10;
     let pose = match enemy.mind {
         Mind::Idle => idle(who, clock),
-        Mind::Chasing if moving => walk(who, time * cadence(kind, enemy.stats.speed) + offset),
+        Mind::Chasing if moving && enemy.running => {
+            run(who, time * run_cadence(kind, enemy.pace()) + offset)
+        }
+        Mind::Chasing if moving => walk(who, time * cadence(kind, enemy.pace()) + offset),
         Mind::Chasing => idle(who, clock),
         Mind::WindingUp { .. } => {
             winding_up(who, stand(who), enemy.windup_progress().unwrap_or(0.0))
         }
-        // Stand-ins until the charge has poses of its own.
-        Mind::Bracing { .. } => winding_up(who, stand(who), enemy.brace_progress().unwrap_or(0.0)),
-        Mind::Charging { gone } => walk(who, gone * 6.0 + offset),
+        Mind::Bracing { t } => {
+            let p = enemy
+                .brace_progress()
+                .unwrap_or_else(|| (t / STAND_IN_BRACE).clamp(0.0, 1.0));
+            bracing(who, stand(who), p, clock)
+        }
+        Mind::Charging { gone } => charging(who, gone),
         Mind::Recovering { t } => recovering(who, stand(who), t),
         Mind::Staggered { t, length } => staggered(who, stand(who), t, length),
         Mind::Dying { t } => dying(kind, stand(who), t / DEATH_TIME),
@@ -834,12 +1148,14 @@ pub fn pose_of(enemy: &Enemy, time: f32, seed: usize) -> Pose {
 }
 
 /// The poses [`named`] knows.
-pub const POSE_NAMES: [&str; 10] = [
-    "stand", "walk", "stride", "windup", "strike", "through", "hurt", "stagger", "dying", "dead",
+pub const POSE_NAMES: [&str; 14] = [
+    "stand", "walk", "stride", "run", "windup", "strike", "through", "gather", "brace", "charge",
+    "hurt", "stagger", "dying", "dead",
 ];
 
 /// One of a kind's poses by name (see [`POSE_NAMES`]), for looking at it
-/// in the model preview. `walk` and `stride` are the two halves of a step.
+/// in the model preview. `walk` and `stride` are the two halves of a step;
+/// `gather` and `brace` the two parts of gathering itself to charge.
 pub fn named(who: impl Into<Figure>, name: &str) -> Option<Pose> {
     let who: Figure = who.into();
     let kind = who.kind;
@@ -848,6 +1164,10 @@ pub fn named(who: impl Into<Figure>, name: &str) -> Option<Pose> {
         "stand" => ready,
         "walk" => walk(who, TAU / 4.0),
         "stride" => walk(who, 0.0),
+        "run" => run(who, TAU / 4.0),
+        "gather" => gathered(who),
+        "brace" => braced(who),
+        "charge" => charging(who, CHARGE_SHOWN),
         "windup" => drawn_back(who),
         "strike" => landed(who),
         "through" => carried_through(who),
@@ -1107,10 +1427,17 @@ mod tests {
             for pose in [
                 stand(kind),
                 walk(kind, 1.0),
+                run(kind, 1.0),
                 drawn_back(kind),
                 landed(kind),
                 carried_through(kind),
                 reeling(kind),
+                gathered(kind),
+                braced(kind),
+                bracing(kind, stand(kind), 0.8, 3.3),
+                charging(kind, 0.3),
+                charging(kind, CHARGE_SHOWN),
+                charging(kind, 4.2),
             ] {
                 let parts = part_transforms(&j, &pose);
                 for (side, arm) in j.arms.into_iter().enumerate() {
@@ -1169,8 +1496,21 @@ mod tests {
                 continue;
             };
             let sole = legs[0][2].y.min(legs[1][2].y);
-            let mut poses = vec![stand(kind), drawn_back(kind), landed(kind), reeling(kind)];
+            let mut poses = vec![
+                stand(kind),
+                drawn_back(kind),
+                landed(kind),
+                reeling(kind),
+                gathered(kind),
+                braced(kind),
+            ];
             poses.extend((0..16).map(|i| walk(kind, i as f32 * TAU / 16.0)));
+            poses.extend((0..16).map(|i| run(kind, i as f32 * TAU / 16.0)));
+            poses.extend((0..=20).map(|i| bracing(kind, stand(kind), i as f32 / 20.0, i as f32)));
+            // Every charge but the ghoul's, which leaps.
+            if kind != EnemyKind::Ghoul {
+                poses.extend((0..24).map(|i| charging(kind, i as f32 * 0.3)));
+            }
             for pose in poses {
                 let [right, left] = ankles(kind, &pose).unwrap();
                 // Rocking from side to side tips the feet a little.
@@ -1443,13 +1783,260 @@ mod tests {
                 },
                 Mind::Dying { t: 0.3 },
                 Mind::Dying { t: 100.0 },
+                Mind::Bracing { t: -1.0 },
+                Mind::Bracing { t: 0.0 },
+                Mind::Bracing { t: 0.2 },
+                Mind::Bracing { t: 100.0 },
+                Mind::Charging { gone: -1.0 },
+                Mind::Charging { gone: 0.0 },
+                Mind::Charging { gone: 1.3 },
+                Mind::Charging { gone: 100.0 },
             ] {
-                e.mind = mind;
-                e.hurt = 0.1;
-                let (parts, tint) = enemy_parts(&e, 0.5, 1234.5, 7);
-                assert!(parts.iter().all(|m| m.is_finite()), "{kind:?} {mind:?}");
-                assert!(tint.is_finite());
+                for running in [false, true] {
+                    e.mind = mind;
+                    e.running = running;
+                    e.hurt = 0.1;
+                    let (parts, tint) = enemy_parts(&e, 0.5, 1234.5, 7);
+                    assert!(parts.iter().all(|m| m.is_finite()), "{kind:?} {mind:?}");
+                    assert!(tint.is_finite());
+                }
             }
+        }
+    }
+
+    // ----- closing the distance -----------------------------------------------
+
+    /// Every kind, whether it has a charge or not, in every moment of a
+    /// brace and a charge and every step of a run: what [`pose_of`] can
+    /// give while an enemy closes in.
+    fn closing_in(who: impl Into<Figure>) -> Vec<(String, Pose)> {
+        let who: Figure = who.into();
+        let mut poses = vec![
+            ("gather".to_string(), gathered(who)),
+            ("brace".to_string(), braced(who)),
+        ];
+        for i in 0..=20 {
+            let p = i as f32 / 20.0;
+            poses.push((format!("bracing {p}"), bracing(who, stand(who), p, p * 7.3)));
+        }
+        for i in 0..=40 {
+            let gone = i as f32 * 0.25;
+            poses.push((format!("charging {gone}"), charging(who, gone)));
+        }
+        for i in 0..16 {
+            let phase = i as f32 * TAU / 16.0;
+            poses.push((format!("run {phase}"), run(who, phase)));
+        }
+        poses
+    }
+
+    #[test]
+    fn nothing_goes_through_the_floor_while_closing_in() {
+        for kind in KINDS {
+            let j = joints_of(kind);
+            for (what, pose) in closing_in(kind) {
+                let parts = part_transforms(&j, &pose);
+                assert!(parts.iter().all(|m| m.is_finite()), "{kind:?} {what}");
+                let mut points = vec![
+                    parts[part::HEAD].transform_point3(j.neck),
+                    parts[part::TORSO].transform_point3(j.waist),
+                ];
+                for (side, arm) in j.arms.into_iter().enumerate() {
+                    points.push(parts[part::forearm(side)].transform_point3(arm[2]));
+                    points.push(parts[part::arm(side)].transform_point3(arm[1]));
+                }
+                for (side, leg) in j.legs.into_iter().flatten().enumerate() {
+                    points.push(parts[part::shin(side)].transform_point3(leg[2]));
+                    points.push(parts[part::thigh(side)].transform_point3(leg[1]));
+                }
+                for p in points {
+                    assert!(p.y > 0.02, "{kind:?} {what}: {p}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_brace_keeps_low_where_a_windup_raises_the_blow() {
+        // The player has to tell "about to rush me from across the room"
+        // from "about to hit me" at a glance: a windup's hand goes up over
+        // the shoulder, a brace's stays down, and the whole body is lower.
+        for kind in KINDS {
+            let j = joints_of(kind);
+            let shoulder = j.arms[0][0].y;
+            let head = |pose: &Pose| part_transforms(&j, pose)[part::HEAD].transform_point3(j.neck);
+            let set = braced(kind);
+            let windup = drawn_back(kind);
+            assert!(
+                wrist(kind, &set).y < shoulder,
+                "{kind:?}: {}",
+                wrist(kind, &set)
+            );
+            assert!(
+                wrist(kind, &windup).y > wrist(kind, &set).y + 0.25,
+                "{kind:?}"
+            );
+            assert!(head(&set).y < head(&windup).y - 0.04, "{kind:?}");
+            // (The lord hangs in the air on its robe, and only leans in.)
+            if kind != EnemyKind::Lord {
+                assert!(head(&set).y < head(&stand(kind)).y - 0.04, "{kind:?}");
+            }
+            assert_ne!(gathered(kind), set, "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn a_brace_gathers_then_sets_by_the_time_it_locks_and_the_charge_breaks_out_of_it() {
+        for kind in KINDS {
+            let j = joints_of(kind);
+            let head = |pose: &Pose| part_transforms(&j, pose)[part::HEAD].transform_point3(j.neck);
+            let from = stand(kind);
+            assert_eq!(bracing(kind, from, 0.0, 1.7), from, "{kind:?}");
+            // Gathered a third of the way in, set from the moment its
+            // facing locks; the quiver, the paw or the last of the draw
+            // on top of that moves it a little and no more.
+            for clock in [0.0, 0.4, 1.3, 2.9] {
+                let at = |p: f32| head(&bracing(kind, from, p, clock));
+                assert!(
+                    at(GATHER).distance(head(&gathered(kind))) < 0.03,
+                    "{kind:?}"
+                );
+                for p in [TRACKING, 0.8, 1.0] {
+                    assert!(at(p).distance(head(&braced(kind))) < 0.03, "{kind:?} {p}");
+                }
+            }
+            // A charge sets off from where the brace left it, and is in its
+            // stride with its head well forward of standing by the time it
+            // has broken out.
+            assert_eq!(charging(kind, 0.0), braced(kind), "{kind:?}");
+            assert_eq!(charging(kind, -2.0), braced(kind), "{kind:?}");
+            let away = head(&charging(kind, BREAK_OUT + 0.3));
+            assert!(away.z < head(&from).z - 0.05, "{kind:?}: {away}");
+
+            // And that is what a bracing and a charging enemy show, a kind
+            // with no charge as well as one with.
+            let mut e = enemy(kind, Mind::Bracing { t: 0.0 });
+            assert_eq!(pose_of(&e, 1.0, 0), from, "{kind:?}");
+            let brace = kind.charge().map_or(STAND_IN_BRACE, |c| c.brace);
+            e.mind = Mind::Bracing { t: brace * 0.9 };
+            let clock = 1.0 + 3.0 * 2.4;
+            assert_eq!(pose_of(&e, 1.0, 3), bracing(kind, from, 0.9, clock));
+            e.mind = Mind::Charging { gone: 1.1 };
+            assert_eq!(pose_of(&e, 1.0, 3), charging(kind, 1.1));
+        }
+    }
+
+    #[test]
+    fn a_ghoul_pounces_through_the_air_and_comes_down_claws_first() {
+        let kind = EnemyKind::Ghoul;
+        let j = joints_of(kind);
+        let legs = j.legs.unwrap();
+        let sole = legs[0][2].y.min(legs[1][2].y);
+        let lowest = |pose: &Pose| {
+            let parts = part_transforms(&j, pose);
+            let feet = [0, 1].map(|s| parts[part::shin(s)].transform_point3(legs[s][2]).y);
+            let hands = [0, 1].map(|s| parts[part::forearm(s)].transform_point3(j.arms[s][2]).y);
+            feet.into_iter().chain(hands).fold(f32::INFINITY, f32::min)
+        };
+        let length = kind.charge().unwrap().distance;
+        let leap = length * LEAP_SHARE;
+        // Clear of the floor through the middle of the leap...
+        let top = charging(kind, leap * 0.5);
+        assert!(lowest(&top) > sole + 0.08, "{}", lowest(&top));
+        // ...stretched out, claws reaching ahead of its head...
+        let parts = part_transforms(&j, &top);
+        let claw = parts[part::forearm(part::RIGHT)].transform_point3(j.arms[0][2]);
+        let head = parts[part::HEAD].transform_point3(j.neck);
+        assert!(claw.z < head.z - 0.05, "{claw} {head}");
+        // ...and down on the floor again, skidding, once the leap is done.
+        let down = charging(kind, length);
+        assert_eq!(down.lift, 0.0);
+        let [right, left] = ankles(kind, &down).unwrap();
+        assert!((right.y.min(left.y) - sole).abs() < 0.03);
+    }
+
+    /// Where the lord's sword point is in `pose`, in model space.
+    fn sword_point(pose: &Pose) -> Vec3 {
+        let parts = models::build_parts(Model::Lord, false).unwrap();
+        let blade = &parts[part::forearm(part::RIGHT)];
+        let wrist = joints_of(EnemyKind::Lord).arms[0][2];
+        let point = blade
+            .vertices
+            .iter()
+            .filter(|v| v.layer == crate::textures::layer::SKIN_LORD)
+            .map(|v| Vec3::from(v.position))
+            .max_by(|a, b| a.distance(wrist).total_cmp(&b.distance(wrist)))
+            .unwrap();
+        part_transforms(&joints_of(EnemyKind::Lord), pose)[part::forearm(part::RIGHT)]
+            .transform_point3(point)
+    }
+
+    #[test]
+    fn the_lord_draws_its_blade_back_low_and_lunges_point_first() {
+        let set = sword_point(&braced(EnemyKind::Lord));
+        let lunge = sword_point(&charging(EnemyKind::Lord, CHARGE_SHOWN));
+        let up = sword_point(&drawn_back(EnemyKind::Lord));
+        // Drawn back low, still aimed ahead, never in the floor...
+        assert!(set.y > 0.15 && set.y < 0.9, "{set}");
+        assert!(set.y < up.y - 0.8, "{set} {up}");
+        // ...then thrust out well ahead of it, level, as it goes.
+        assert!(lunge.z < set.z - 0.4, "{lunge} {set}");
+        assert!(lunge.z < -1.0 && lunge.y > 0.4, "{lunge}");
+        for (what, pose) in closing_in(EnemyKind::Lord) {
+            assert!(
+                sword_point(&pose).y > 0.05,
+                "{what}: {}",
+                sword_point(&pose)
+            );
+        }
+    }
+
+    #[test]
+    fn a_run_strides_longer_and_leans_further_than_a_walk_and_turns_quicker() {
+        for kind in [EnemyKind::Skeleton, EnemyKind::Brute, EnemyKind::Lord] {
+            let (w, r) = (walk(kind, TAU / 4.0), run(kind, TAU / 4.0));
+            assert!(r.bow + -r.pitch > w.bow - w.pitch + 0.1, "{kind:?}");
+            let stats = kind.base();
+            assert!(
+                run_cadence(kind, stats.run) >= cadence(kind, stats.speed),
+                "{kind:?}"
+            );
+            if kind != EnemyKind::Lord {
+                let reach = |p: &Pose| p.legs[0].swing - p.legs[1].swing;
+                assert!(reach(&r) > reach(&w) + 0.3, "{kind:?}");
+                let [right, left] = ankles(kind, &run(kind, 0.0)).unwrap();
+                let [wr, wl] = ankles(kind, &walk(kind, 0.0)).unwrap();
+                assert!(
+                    right.y - left.y > wr.y - wl.y + 0.02,
+                    "{kind:?}: knee not up"
+                );
+            }
+        }
+        // The ghoul's lope is already its run.
+        assert_eq!(run(EnemyKind::Ghoul, 1.3), walk(EnemyKind::Ghoul, 1.3));
+        assert_eq!(
+            run_cadence(EnemyKind::Ghoul, 2.5),
+            cadence(EnemyKind::Ghoul, 2.5)
+        );
+
+        // A running enemy that is moving runs; one at its fighting pace
+        // walks; one standing still does neither.
+        for kind in KINDS {
+            let mut e = enemy(kind, Mind::Chasing);
+            e.prev_pos = e.pos - Vec2::new(0.0, 0.02);
+            let (time, seed) = (3.0, 2);
+            let offset = seed as f32 * 2.4;
+            assert_eq!(
+                pose_of(&e, time, seed),
+                walk(kind, time * cadence(kind, e.stats.speed) + offset)
+            );
+            e.running = true;
+            assert_eq!(
+                pose_of(&e, time, seed),
+                run(kind, time * run_cadence(kind, e.pace()) + offset)
+            );
+            e.prev_pos = e.pos;
+            assert_eq!(pose_of(&e, time, seed), idle(kind, time + offset));
         }
     }
 
@@ -1548,7 +2135,14 @@ mod tests {
             assert!((0.2..0.8).contains(&hit.y), "{weapon:?}: {hit}");
             // Nothing is ever swung through the floor.
             for name in POSE_NAMES.iter().filter(|n| !n.starts_with('d')) {
-                assert!(tip(name).y > 0.0, "{weapon:?} {name}");
+                assert!(tip(name).y > 0.0, "{weapon:?} {name}: {}", tip(name));
+            }
+            // Nor carried through it while closing in.
+            let who = Figure::armed(EnemyKind::Skeleton, Some(weapon));
+            for (what, pose) in closing_in(who) {
+                let (grip, way) = weapon_in(weapon, &pose);
+                let tip = grip + way * length;
+                assert!(tip.y > 0.0, "{weapon:?} {what}: {tip}");
             }
         }
     }
