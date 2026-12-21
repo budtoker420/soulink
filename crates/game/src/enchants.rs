@@ -38,7 +38,7 @@ pub const STEADY_TIME: f32 = 1.5;
 /// evenly from nothing at full health.
 pub const BERSERK_FLOOR: f32 = 0.25;
 /// Leeching gives back this share of its usual from an arrow, a bolt or a
-/// blast: a held bow costs nothing to keep loosing.
+/// blast: dealt from out of reach, they risk less than a blow does.
 pub const LEECH_SHOT_SHARE: f32 = 0.5;
 /// The share of a blocked blow that a bare-handed guard lets through with
 /// Ironhand worn (0.6 without).

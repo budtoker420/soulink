@@ -188,11 +188,17 @@ keeps.
   Sprinting costs 12 a second (it takes 10 to start; once going it runs to
   empty and then stops); a dodge 25; a heavy swing 28; a light melee swing
   6; the chain's finisher 12 (in place of the light's 6); a blocked blow
-  1.35 times its damage, at least 9. Bows, staves and wands cost none.
+  1.35 times its damage, at least 9; an arrow 7, as the draw starts.
+  Staves and wands cost none: they cost mana.
   Without the stamina a dodge or a heavy is refused and the stamina bar
   flashes. A light swing is never refused: on less than 6 it still swings
   and takes what is left, so swinging on empty keeps the bar from coming
-  back and leaves nothing for a dodge, a heavy or a block.
+  back and leaves nothing for a dodge, a heavy or a block. Nor is an
+  arrow: on less than 7 it is still drawn and loosed and takes what is
+  left. A drawn bow is no rest: the 0.6 s wait starts again as the arrow
+  is loosed. So a held bow empties a Ranger's 84 in a dozen arrows and
+  keeps the bar empty, and the same bar pays for the shot and for the
+  dodge or the sprint away.
 - Controls: attack on the left mouse button or F, guard on the right mouse
   button or Q, dodge on Space, sprint on Shift, and R to loose a trait that
   is loosed (section 4.6). Escape pauses (section 4.9); when the inventory
@@ -223,8 +229,13 @@ keeps.
   weapon is free; the charge itself fills only from then. After a heavy the
   chain starts again.
 - **Commitment.** The player moves at 70% during a melee swing's windup and
-  the first half of its recovery, and at 50% while charging or guarding,
-  and cannot sprint during any of them.
+  the first half of its recovery, at 55% while drawing a bow or casting and
+  all through its recovery, and at 50% while charging or guarding, and
+  cannot sprint during any of them. Backing away while shooting, the
+  player walks about 0.9 tiles a second before Agility, slower than any
+  enemy. Let go of
+  the button and full pace comes back as the shot in hand is recovered
+  from: shoot, move, shoot.
 - **Dodge.** A 0.28 s dash of 1.6 tiles the way the movement keys point
   (straight back if none), stopped by walls. Blows pass through the player
   for its first 0.2 s. It can start from rest, from a guard, while charging
@@ -269,7 +280,11 @@ keeps.
   42%) by the first layer's boss, and about two fifths through the second
   layer; of a boss's blow it never turns as much as a fifth.
 - Bows, staves and wands keep shooting while the button is held. They have
-  no chain, no heavy and no guard, but sprint and dodge like anyone.
+  no chain, no heavy and no guard; they dodge like anyone, and sprint
+  between shots. A shot flies 11 tiles from a bow, 9 from a staff and 8
+  from a wand, at 16, 9 and 12 tiles a second, from just ahead of the
+  player: the bow a little further than an enemy archer's 8, and the edge
+  of a room about the edge of the fight.
 - **(proposed)** **Enchants in the fight** (section 4.5) work on top of all
   of this. The damage shares a blow's enchants give (Cruel, Ambush,
   Giant-slayer, Steady, Berserk, Riposte) add together, then the stagger
