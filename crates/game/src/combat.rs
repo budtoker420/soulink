@@ -901,10 +901,10 @@ pub const ARMOUR_CAP: f32 = 0.75;
 /// turn aside (spec 4.3): `armour / (armour + ARMOUR_WEIGHT x blow)`, never
 /// more than [`ARMOUR_CAP`].
 ///
-/// Armour is measured against the blow it meets. A light blow is mostly
-/// turned and a heavy one mostly gets through, so the same kit that shrugs
-/// off a ghoul's claws does little against a lord's greatsword, which is
-/// still best dodged or parried. Both sides of the measure grow alike with
+/// Armour is measured against the blow it meets: it turns more of a light
+/// blow than of a heavy one. A kit kept up through a layer turns over a
+/// third of a ghoul's claws and about a seventh of a lord's greatsword,
+/// which is still best dodged or parried. Both sides of the measure grow alike with
 /// depth (enemy damage and the armour gear carries), so a kit that keeps
 /// pace with the floor keeps turning the same share.
 ///
