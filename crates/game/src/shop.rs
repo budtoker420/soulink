@@ -1315,4 +1315,500 @@ mod in_the_world {
             }
         }
     }
+
+    /// Whether the enemies are a match for the player (spec 4.3, 4.4), over
+    /// the same real floors: a character who keeps up wears, after each
+    /// floor, the best found so far for each place (the most armour, the
+    /// best weapon of their class's kinds, the jewels that add most to
+    /// their damage and health), spends two of every three points a level
+    /// brings on the attribute their damage comes from and the third on
+    /// Vitality, and learns each perk as soon as the level allows. They meet
+    /// the next floor's enemies so.
+    ///
+    /// The weapon is measured as the kinds the class fights with: the best
+    /// found, as a share above a common first-floor one of its kind (its
+    /// depth, rarity and roll together), made into each kind.
+    mod matched {
+        use super::*;
+        use crate::{
+            combat::{Arms, EnemyKind, MANA_REGEN, Stroke, Weapon, enemy_stats, turned},
+            derived,
+            items::{Attribute, Inventory, OffHandKind, PerkState},
+            loot::weapon_mid,
+        };
+        use std::sync::OnceLock;
+
+        /// The floors measured: the first two layers.
+        const FLOORS: u32 = 2 * FLOORS_PER_LAYER;
+        /// The seeds measured, as the economy's tests above use.
+        const SEEDS: u64 = 12;
+
+        /// The kinds of weapon measured for `class`: for the Barbarian a
+        /// one-handed sword and a greataxe, the quickest and the slowest.
+        fn kinds(class: Class) -> &'static [WeaponKind] {
+            match class {
+                Class::Barbarian => &[WeaponKind::Sword, WeaponKind::Greataxe],
+                Class::Ranger => &[WeaponKind::Bow],
+                Class::Mage => &[WeaponKind::Staff, WeaponKind::Wand],
+            }
+        }
+
+        /// The attribute `class`'s damage comes from: Strength for steel
+        /// and the bow, Wisdom for magic (spec 4.6).
+        fn damage_attribute(class: Class) -> Attribute {
+            match class {
+                Class::Barbarian | Class::Ranger => Attribute::Strength,
+                Class::Mage => Attribute::Wisdom,
+            }
+        }
+
+        /// How a weapon's damage stands against a plain common first-floor
+        /// one of its kind.
+        fn power(item: &Item) -> f32 {
+            match item.kind {
+                ItemKind::Weapon {
+                    kind,
+                    min_damage,
+                    max_damage,
+                } => {
+                    let mid = (min_damage + max_damage) as f32 / 2.0;
+                    mid / weapon_mid(kind, Rarity::Common, 1)
+                }
+                _ => 0.0,
+            }
+        }
+
+        /// What the fight sees of a character on a floor.
+        #[derive(Debug, Clone)]
+        struct Standing {
+            level: u32,
+            health: f32,
+            armour: f32,
+            mana: f32,
+            /// Mana regained a second.
+            mana_regen: f32,
+            /// One for each of [`kinds`], as the character wields it.
+            weapons: Vec<(WeaponKind, Weapon)>,
+        }
+
+        /// A character who keeps up, and the best found for each place.
+        struct Keeper {
+            ch: Character,
+            /// By slot; both ring slots hold the best two rings.
+            best: [Option<Item>; Slot::ALL.len()],
+            /// Attribute points spent so far.
+            spent: u32,
+        }
+
+        impl Keeper {
+            fn new(class: Class, seed: u64, ids: &mut ItemIds) -> Self {
+                let start = loot::starting_character(class, seed, ids);
+                let mut keeper = Self {
+                    ch: Character::new("Test", class),
+                    best: Default::default(),
+                    spent: 0,
+                };
+                for item in start.inventory.worn() {
+                    keeper.take(item);
+                }
+                keeper
+            }
+
+            /// What a jewel, a focus or a quiver adds to damage and health.
+            fn bonus_worth(&self, item: &Item) -> i32 {
+                let b = item.bonuses;
+                2 * b.get(damage_attribute(self.ch.class)) + b.get(Attribute::Vitality)
+            }
+
+            /// Wears `item` if it is better than what is worn in its place.
+            fn take(&mut self, item: &Item) {
+                let class = self.ch.class;
+                let by_armour = |slot: Slot| (slot, item.armour() as i32);
+                let (slot, worth) = match item.kind {
+                    ItemKind::Weapon { kind, .. } if class_weapons(class).contains(&kind) => {
+                        (Slot::MainHand, (power(item) * 1000.0) as i32)
+                    }
+                    ItemKind::Armour { slot, .. } => by_armour(slot),
+                    ItemKind::OffHand { kind, .. } if class_off_hand(class) == Some(kind) => {
+                        match kind {
+                            OffHandKind::Shield => by_armour(Slot::OffHand),
+                            OffHandKind::Focus => (Slot::OffHand, self.bonus_worth(item)),
+                        }
+                    }
+                    ItemKind::Back {
+                        kind: BackKind::Cloak,
+                        ..
+                    } => by_armour(Slot::Back),
+                    ItemKind::Amulet => (Slot::Neck, self.bonus_worth(item)),
+                    ItemKind::Trinket => (Slot::Trinket, self.bonus_worth(item)),
+                    ItemKind::Ring => {
+                        // The weaker of the two worn gives way.
+                        let worth = self.bonus_worth(item);
+                        let score = |slot: Slot| {
+                            self.best[slot.index()]
+                                .as_ref()
+                                .map_or(i32::MIN, |r| self.bonus_worth(r))
+                        };
+                        let slot = if score(Slot::RingLeft) <= score(Slot::RingRight) {
+                            Slot::RingLeft
+                        } else {
+                            Slot::RingRight
+                        };
+                        (slot, worth)
+                    }
+                    _ => return,
+                };
+                let worn = self.best[slot.index()].as_ref().map(|w| match slot {
+                    Slot::MainHand => (power(w) * 1000.0) as i32,
+                    Slot::Neck | Slot::Trinket | Slot::RingLeft | Slot::RingRight => {
+                        self.bonus_worth(w)
+                    }
+                    Slot::OffHand if class_off_hand(class) == Some(OffHandKind::Focus) => {
+                        self.bonus_worth(w)
+                    }
+                    _ => w.armour() as i32,
+                });
+                if worn.is_none_or(|w| worth > w) {
+                    self.best[slot.index()] = Some(item.clone());
+                }
+            }
+
+            /// Levels from `xp`, the points they bring spent, and every perk
+            /// the level allows learned.
+            fn grow(&mut self, xp: u64) {
+                self.ch.gain_xp(xp);
+                let damage = damage_attribute(self.ch.class);
+                while self.ch.points > 0 {
+                    let a = if self.spent % 3 == 2 {
+                        Attribute::Vitality
+                    } else {
+                        damage
+                    };
+                    self.ch.spend_point(a);
+                    self.spent += 1;
+                }
+                training::refresh(&mut self.ch);
+                for perk in &mut self.ch.perks {
+                    if perk.state == PerkState::Trainable {
+                        perk.state = PerkState::Trained;
+                    }
+                }
+            }
+
+            /// The character wearing what is best, with `weapon` in hand
+            /// (and nothing in the off hand if it takes both).
+            fn dressed(&self, weapon: Option<Item>) -> Character {
+                let mut ch = self.ch.clone();
+                ch.inventory = Inventory::new();
+                let two_handed = weapon.as_ref().is_some_and(Item::two_handed);
+                for (slot, item) in Slot::ALL.iter().zip(&self.best) {
+                    let skip = *slot == Slot::MainHand || (two_handed && *slot == Slot::OffHand);
+                    if let (false, Some(item)) = (skip, item) {
+                        assert!(ch.inventory.restore(Place::Equipped(*slot), item.clone()));
+                    }
+                }
+                if let Some(w) = weapon {
+                    assert!(ch.inventory.restore(Place::Equipped(Slot::MainHand), w));
+                }
+                ch
+            }
+
+            /// The best weapon worn, made into a `kind` as good against a
+            /// common first-floor one of its own.
+            fn weapon_as(&self, kind: WeaponKind) -> Item {
+                let best = self.best[Slot::MainHand.index()].clone().unwrap();
+                let mid = power(&best) * weapon_mid(kind, Rarity::Common, 1);
+                let sum = (mid * 2.0).round().max(2.0) as u32;
+                Item {
+                    kind: ItemKind::Weapon {
+                        kind,
+                        min_damage: sum / 2,
+                        max_damage: sum - sum / 2,
+                    },
+                    ..best
+                }
+            }
+
+            fn standing(&self) -> Standing {
+                let class = self.ch.class;
+                let worn = self.dressed(self.best[Slot::MainHand.index()].clone());
+                let armour: u32 = self.best.iter().flatten().map(Item::armour).sum();
+                let weapons = kinds(class)
+                    .iter()
+                    .map(|&kind| {
+                        let ch = self.dressed(Some(self.weapon_as(kind)));
+                        (kind, derived::weapon(&ch))
+                    })
+                    .collect();
+                Standing {
+                    level: worn.level,
+                    health: worn.max_health() as f32,
+                    armour: armour as f32,
+                    mana: worn.max_mana() as f32,
+                    mana_regen: MANA_REGEN * crate::traits::boons(&worn).mana_regen,
+                    weapons,
+                }
+            }
+        }
+
+        /// How a character of `class` on `seed` stands on each floor of the
+        /// first two layers, first floor first.
+        fn kept_up(class: Class, seed: u64) -> Vec<Standing> {
+            let mut ids = ItemIds::new();
+            let mut keeper = Keeper::new(class, seed, &mut ids);
+            let mut stood = Vec::new();
+            for depth in 1..=FLOORS {
+                stood.push(keeper.standing());
+                let mut haul = Haul::default();
+                clear_floor(seed, depth, class, &mut haul, &mut ids);
+                for item in &haul.gear {
+                    keeper.take(item);
+                }
+                keeper.grow(haul.xp);
+            }
+            stood
+        }
+
+        /// For each class, each seed's [`kept_up`], measured once for all
+        /// the tests below.
+        fn measured() -> &'static [(Class, Vec<Vec<Standing>>)] {
+            static MEASURED: OnceLock<Vec<(Class, Vec<Vec<Standing>>)>> = OnceLock::new();
+            MEASURED.get_or_init(|| {
+                Class::ALL
+                    .iter()
+                    .map(|&class| (class, (1..=SEEDS).map(|s| kept_up(class, s)).collect()))
+                    .collect()
+            })
+        }
+
+        /// How every run of `class` stands on the floor at `depth`.
+        fn standing_at(class: Class, depth: u32) -> impl Iterator<Item = &'static Standing> {
+            let runs = &measured().iter().find(|(c, _)| *c == class).unwrap().1;
+            runs.iter().map(move |r| &r[depth as usize - 1])
+        }
+
+        /// The ordinary enemies and the bosses whose health is measured.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        enum Foe {
+            Skeleton,
+            Ghoul,
+            EliteSkeleton,
+            SubBoss,
+            Boss,
+        }
+
+        impl Foe {
+            fn health(self, depth: u32) -> f32 {
+                let (kind, elite) = match self {
+                    Foe::Skeleton => (EnemyKind::Skeleton, false),
+                    Foe::Ghoul => (EnemyKind::Ghoul, false),
+                    Foe::EliteSkeleton => (EnemyKind::Skeleton, true),
+                    Foe::SubBoss => (EnemyKind::Brute, false),
+                    Foe::Boss => (EnemyKind::Lord, false),
+                };
+                enemy_stats(kind, elite, depth).max_health
+            }
+        }
+
+        /// The blows measured, each named for the enemy that deals it.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        enum Blow {
+            Ghoul,
+            Skeleton,
+            SwordSkeleton,
+            SubBoss,
+            Boss,
+        }
+
+        impl Blow {
+            const ALL: [Blow; 5] = [
+                Blow::Ghoul,
+                Blow::Skeleton,
+                Blow::SwordSkeleton,
+                Blow::SubBoss,
+                Blow::Boss,
+            ];
+
+            fn label(self) -> &'static str {
+                match self {
+                    Blow::Ghoul => "ghoul",
+                    Blow::Skeleton => "skeleton",
+                    Blow::SwordSkeleton => "sword",
+                    Blow::SubBoss => "sub-boss",
+                    Blow::Boss => "boss",
+                }
+            }
+
+            fn damage(self, depth: u32) -> f32 {
+                let stats = |kind| enemy_stats(kind, false, depth);
+                match self {
+                    Blow::Ghoul => stats(EnemyKind::Ghoul).damage,
+                    Blow::Skeleton => stats(EnemyKind::Skeleton).damage,
+                    Blow::SwordSkeleton => {
+                        Arms::of(WeaponKind::Sword)
+                            .apply(stats(EnemyKind::Skeleton))
+                            .damage
+                    }
+                    Blow::SubBoss => stats(EnemyKind::Brute).damage,
+                    Blow::Boss => stats(EnemyKind::Lord).damage,
+                }
+            }
+
+            /// The share of `s`'s maximum health this blow takes on the
+            /// floor at `depth`, after their armour.
+            fn share(self, s: &Standing, depth: u32) -> f32 {
+                let blow = self.damage(depth);
+                blow * (1.0 - turned(s.armour, blow)) / s.health
+            }
+        }
+
+        impl Standing {
+            fn weapon(&self, kind: WeaponKind) -> Weapon {
+                self.weapons.iter().find(|(k, _)| *k == kind).unwrap().1
+            }
+        }
+
+        /// Light blows (shots, casts) of `kind` it takes `s` to fell `foe`
+        /// on the floor at `depth`.
+        fn blows(s: &Standing, kind: WeaponKind, foe: Foe, depth: u32) -> f32 {
+            foe.health(depth) / s.weapon(kind).damage
+        }
+
+        /// The share of a full-health ordinary skeleton's health a fully
+        /// charged heavy of `kind` leaves it; at most 0 if it kills.
+        fn heavy_leaves(s: &Standing, kind: WeaponKind, depth: u32) -> f32 {
+            let heavy = s.weapon(kind).damage * Stroke::Heavy { charge: 1.0 }.damage();
+            1.0 - heavy / Foe::Skeleton.health(depth)
+        }
+
+        /// Seconds of light blows, shots or casts landed back to back it
+        /// takes `s` to fell `foe`.
+        fn seconds(s: &Standing, kind: WeaponKind, foe: Foe, depth: u32) -> f32 {
+            let w = s.weapon(kind);
+            blows(s, kind, foe, depth) * (w.windup + w.recover)
+        }
+
+        /// Ordinary skeletons a full pool of mana fells with `kind`, by
+        /// direct hits alone.
+        fn skeletons_a_pool(s: &Standing, kind: WeaponKind, depth: u32) -> f32 {
+            let w = s.weapon(kind);
+            s.mana / w.mana_cost * w.damage / Foe::Skeleton.health(depth)
+        }
+
+        /// As [`seconds`], for a weapon that casts from a full pool of
+        /// mana: casting back to back while the pool lasts, then as fast
+        /// as mana comes back.
+        fn seconds_on_mana(s: &Standing, kind: WeaponKind, foe: Foe, depth: u32) -> f32 {
+            let w = s.weapon(kind);
+            let (health, time) = (foe.health(depth), w.windup + w.recover);
+            let (dps, spend) = (w.damage / time, w.mana_cost / time);
+            if spend <= s.mana_regen {
+                return health / dps;
+            }
+            let lasts = s.mana / (spend - s.mana_regen);
+            if dps * lasts >= health {
+                return health / dps;
+            }
+            let after = s.mana_regen / w.mana_cost * w.damage;
+            lasts + (health - dps * lasts) / after
+        }
+
+        /// Mean, least and most.
+        fn spread(xs: impl IntoIterator<Item = f32>) -> (f32, f32, f32) {
+            let xs: Vec<f32> = xs.into_iter().collect();
+            let mean = xs.iter().sum::<f32>() / xs.len() as f32;
+            let least = xs.iter().copied().fold(f32::INFINITY, f32::min);
+            let most = xs.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+            (mean, least, most)
+        }
+
+        #[test]
+        #[ignore = "prints the table of what the player deals and takes; run it by name with --ignored --nocapture"]
+        fn the_match_through_two_layers_table() {
+            let ranged = |(mean, least, most): (f32, f32, f32), digits: usize| {
+                format!("{mean:.digits$} {least:.digits$}-{most:.digits$}")
+            };
+            for (class, _) in measured() {
+                let class = *class;
+                println!();
+                println!(
+                    "{class:?}: what a character who keeps up deals, on each floor \
+                     (mean, least-most over {SEEDS} seeds)"
+                );
+                for &kind in kinds(class) {
+                    let melee = kind.attack() == crate::items::AttackKind::Melee;
+                    let magic = kind.attack() == crate::items::AttackKind::Magic;
+                    let mut head = format!(
+                        "  {:<8} {:>5} {:>5} {:>14} {:>6} {:>6}",
+                        format!("{kind:?}"),
+                        "lvl",
+                        "light",
+                        "skeleton",
+                        "ghoul",
+                        "elite"
+                    );
+                    if melee {
+                        head += &format!(" {:>16}", "heavy leaves %");
+                    }
+                    head += &format!(" {:>9} {:>9}", "sub-boss s", "boss s");
+                    if magic {
+                        head += &format!(" {:>14} {:>12}", "skel/pool", "on mana s");
+                    }
+                    println!("{head}");
+                    for depth in 1..=FLOORS {
+                        let at = || standing_at(class, depth);
+                        let level = spread(at().map(|s| s.level as f32)).0;
+                        let light = spread(at().map(|s| s.weapon(kind).damage)).0;
+                        let hits = |foe| spread(at().map(|s| blows(s, kind, foe, depth)));
+                        let mut line = format!(
+                            "  {depth:>8} {level:>5.1} {light:>5.1} {:>14} {:>6.2} {:>6.2}",
+                            ranged(hits(Foe::Skeleton), 2),
+                            hits(Foe::Ghoul).0,
+                            hits(Foe::EliteSkeleton).0,
+                        );
+                        if melee {
+                            let left = spread(at().map(|s| heavy_leaves(s, kind, depth) * 100.0));
+                            line += &format!(" {:>16}", ranged(left, 0));
+                        }
+                        let secs = |foe| spread(at().map(|s| seconds(s, kind, foe, depth))).0;
+                        line += &format!(" {:>9.1} {:>9.1}", secs(Foe::SubBoss), secs(Foe::Boss));
+                        if magic {
+                            let pool = spread(at().map(|s| skeletons_a_pool(s, kind, depth)));
+                            let on_mana =
+                                |foe| spread(at().map(|s| seconds_on_mana(s, kind, foe, depth))).0;
+                            line += &format!(
+                                " {:>14} {:>5.0} {:>6.0}",
+                                ranged(pool, 1),
+                                on_mana(Foe::SubBoss),
+                                on_mana(Foe::Boss)
+                            );
+                        }
+                        println!("{line}");
+                    }
+                }
+                println!(
+                    "{class:?}: the share of maximum health each blow takes, after armour, \
+                     in percent (mean, least-most)"
+                );
+                let mut head = format!("  {:>5} {:>6} {:>6}", "floor", "health", "armour");
+                for blow in Blow::ALL {
+                    head += &format!(" {:>11}", blow.label());
+                }
+                println!("{head}");
+                for depth in 1..=FLOORS {
+                    let at = || standing_at(class, depth);
+                    let mut line = format!(
+                        "  {depth:>5} {:>6.0} {:>6.1}",
+                        spread(at().map(|s| s.health)).0,
+                        spread(at().map(|s| s.armour)).0
+                    );
+                    for blow in Blow::ALL {
+                        let (m, l, h) = spread(at().map(|s| blow.share(s, depth) * 100.0));
+                        line += &format!(" {:>11}", format!("{m:.1} {l:.0}-{h:.0}"));
+                    }
+                    println!("{line}");
+                }
+            }
+        }
+    }
 }

@@ -329,7 +329,7 @@ fn rarity_armour(rarity: Rarity) -> f32 {
 
 /// The middle of the damage range of a weapon of `kind` and `rarity` at
 /// `depth`, before its own roll.
-fn weapon_mid(kind: WeaponKind, rarity: Rarity, depth: u32) -> f32 {
+pub(crate) fn weapon_mid(kind: WeaponKind, rarity: Rarity, depth: u32) -> f32 {
     damage_per_second(kind) * attack_time(kind) * depth_scale(depth) * rarity_damage(rarity)
 }
 
