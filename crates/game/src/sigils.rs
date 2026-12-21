@@ -10,10 +10,7 @@
 
 use engine::{Image, Ui};
 
-use crate::{
-    pixel_art::{self, Inks, Style, ink},
-    traits::Trait,
-};
+use crate::pixel_art::{self, Inks, Style, ink};
 
 /// Pixels across (and down) a sigil.
 pub const GRID: f32 = 16.0;
@@ -52,7 +49,7 @@ pub enum Sigil {
 
 impl Sigil {
     #[cfg(test)]
-    pub const ALL: [Sigil; 18] = [
+    pub const ALL: &[Sigil] = &[
         Sigil::ThickHide,
         Sigil::HeavyHands,
         Sigil::SecondWind,
@@ -91,17 +88,6 @@ impl Sigil {
             "Cracked the Books" => Sigil::CrackedTheBooks,
             _ => return None,
         })
-    }
-
-    /// The sigil of a trait.
-    pub fn of_trait(t: Trait) -> Sigil {
-        match t {
-            Trait::Bloodinfused => Sigil::Bloodinfused,
-            Trait::Alexithymia => Sigil::Alexithymia,
-            Trait::BigGameHunter => Sigil::BigGameHunter,
-            Trait::Powersurge => Sigil::Powersurge,
-            Trait::Believer => Sigil::Believer,
-        }
     }
 
     fn art(self) -> &'static Art {
@@ -545,7 +531,8 @@ mod tests {
     use crate::{
         items::Class,
         pixel_art::{HOLE, blocks, is_letter},
-        training, traits,
+        training,
+        traits::{self, Trait},
     };
     use engine::Color;
 
@@ -579,13 +566,12 @@ mod tests {
             for def in training::catalogue(class) {
                 seen.push(Sigil::named(def.name).unwrap_or_else(|| panic!("{}", def.name)));
             }
-            if let Some(passive) = traits::passive(class) {
-                seen.push(Sigil::named(passive.name).expect(passive.name));
-            }
+            seen.extend(traits::passive(class).map(|p| p.sigil));
         }
-        seen.extend(Trait::ALL.map(Sigil::of_trait));
+        seen.extend(Trait::ALL.map(|t| t.def().sigil));
+        // Each stands for one thing, and none is drawn for nothing.
         assert_eq!(seen.len(), Sigil::ALL.len());
-        for s in Sigil::ALL {
+        for &s in Sigil::ALL {
             assert_eq!(seen.iter().filter(|&&t| t == s).count(), 1, "{s:?}");
         }
         assert_eq!(Sigil::named("Something Else"), None);
@@ -593,7 +579,7 @@ mod tests {
 
     #[test]
     fn a_sigil_is_drawn_inside_its_square_and_a_silhouette_keeps_its_holes() {
-        for s in Sigil::ALL {
+        for &s in Sigil::ALL {
             let all = blocks(s.art());
             let covered: usize = all.iter().map(|b| b.w * b.h).sum();
             assert!(covered >= 24, "{s:?} is too faint to read");

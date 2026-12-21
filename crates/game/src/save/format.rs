@@ -323,7 +323,7 @@ impl Save {
         line("name", one_line(&ch.name));
         line("class", word(ch.class.name()));
         if let Some(t) = ch.run_trait {
-            line("trait", word(t.name()));
+            line("trait", t.def().key.to_string());
             // What it has counted up. Rage that is burning and the wait
             // since the last kill are over in a moment, and not kept.
             let state = &ch.trait_state;
@@ -697,7 +697,8 @@ impl Save {
             .ok_or_else(|| format!("class: no such class as {class_name:?}"))?;
         let mut ch = Character::new(lines.one("name")?, class);
         if let Some(name) = lines.opt("trait") {
-            let t = crate::traits::Trait::from_name(name)
+            let t = crate::traits::Trait::from_key(name)
+                .or_else(|| crate::traits::Trait::from_name(name))
                 .filter(|t| t.class() == class)
                 .ok_or_else(|| format!("trait: {} has no trait called {name:?}", class.name()))?;
             ch.run_trait = Some(t);
@@ -1010,6 +1011,20 @@ pub(crate) mod tests {
             expected.character.mana = save.mana as u32;
             assert_eq!(back, expected, "{text}");
             assert_eq!(back.to_text(), text, "writing it again changes nothing");
+        }
+    }
+
+    #[test]
+    fn a_trait_is_written_by_its_key_as_it_always_was() {
+        for t in crate::traits::Trait::ALL {
+            // The key is the word the name always made, so files written
+            // before and after keys are the same.
+            assert_eq!(t.def().key, word(t.name()));
+            let mut save = sample(t.class());
+            save.character.run_trait = Some(t);
+            let text = save.to_text();
+            assert!(text.contains(&format!("\ntrait = {}\n", t.def().key)));
+            assert_eq!(Save::parse(&text).unwrap().character.run_trait, Some(t));
         }
     }
 

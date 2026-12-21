@@ -18,6 +18,7 @@
 use crate::{
     combat::{EnemyKind, Rank},
     items::{Attribute, Attributes, Character, Class},
+    sigils::Sigil,
     training::{self, Boons, Effect},
 };
 
@@ -96,7 +97,43 @@ pub const BELIEVER_POWER: f32 = 0.4;
 /// Damage to elites, sub-bosses and bosses, as a share more.
 pub const BIG_GAME: f32 = 0.25;
 
+/// Everything about a trait that is not what it counts: one row each,
+/// reached by [`Trait::def`]. What a trait does with its count as the run
+/// goes ([`on_kill`], [`tick`], [`boons`], [`gauge`]) is code, and stays
+/// with that code.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TraitDef {
+    pub name: &'static str,
+    /// The word a save knows it by: lower-case ASCII, no spaces. Never
+    /// changed once shipped, or the files that picked it cannot be read.
+    pub key: &'static str,
+    /// The class whose trait it is.
+    pub class: Class,
+    /// What it gives, in a line or two.
+    pub gives: &'static str,
+    /// What it costs, in a line, if anything.
+    pub costs: Option<&'static str>,
+    /// The picture that stands for it.
+    pub sigil: Sigil,
+    /// What it does to the numbers for as long as it is held, whatever it
+    /// has counted, as a trained perk would.
+    pub effects: &'static [Effect],
+    /// The share of the damage dealt that comes back as health with a full
+    /// store of rage burning ([`life_steal`]); 0 for a trait that steals
+    /// none.
+    pub frenzy_steal: f32,
+    /// Damage to elites, sub-bosses and bosses, as a share more
+    /// ([`big_game`]).
+    pub big_game: f32,
+    /// The Vitality a point of Wisdom is worth, for maximum health alone
+    /// ([`vitality`]).
+    pub wisdom_vitality: f32,
+    /// Whether a layer's boss leaves a trophy ([`leaves_trophy`]).
+    pub trophy: bool,
+}
+
 impl Trait {
+    /// Every trait, in the order the class screen offers them.
     pub const ALL: [Trait; 5] = [
         Trait::Bloodinfused,
         Trait::Alexithymia,
@@ -105,32 +142,94 @@ impl Trait {
         Trait::Believer,
     ];
 
-    pub fn name(self) -> &'static str {
+    /// Its row: everything about it that is not what it counts.
+    pub fn def(self) -> &'static TraitDef {
         match self {
-            Self::Bloodinfused => "Bloodinfused",
-            Self::Alexithymia => "Alexithymia",
-            Self::BigGameHunter => "Big Game Hunter",
-            Self::Powersurge => "Powersurge",
-            Self::Believer => "Believer",
+            Self::Bloodinfused => &TraitDef {
+                name: "Bloodinfused",
+                key: "bloodinfused",
+                class: Class::Barbarian,
+                gives: "Kills store rage, up to 150. Loosed, it gives attack speed and life steal that fade.",
+                costs: None,
+                sigil: Sigil::Bloodinfused,
+                effects: &[],
+                frenzy_steal: FRENZY_STEAL,
+                big_game: 0.0,
+                wisdom_vitality: 0.0,
+                trophy: false,
+            },
+            Self::Alexithymia => &TraitDef {
+                name: "Alexithymia",
+                key: "alexithymia",
+                class: Class::Barbarian,
+                gives: "Each kill stacks 2 health; every ten, 4% pace; every twenty, 6% attack speed.",
+                costs: Some("The stacks fall away when the killing stops."),
+                sigil: Sigil::Alexithymia,
+                effects: &[],
+                frenzy_steal: 0.0,
+                big_game: 0.0,
+                wisdom_vitality: 0.0,
+                trophy: false,
+            },
+            Self::BigGameHunter => &TraitDef {
+                name: "Big Game Hunter",
+                key: "big-game-hunter",
+                class: Class::Ranger,
+                gives: "25% more damage to elites and bosses. A layer's boss leaves a trophy to wear or sell.",
+                costs: None,
+                sigil: Sigil::BigGameHunter,
+                effects: &[],
+                frenzy_steal: 0.0,
+                big_game: BIG_GAME,
+                wisdom_vitality: 0.0,
+                trophy: true,
+            },
+            Self::Powersurge => &TraitDef {
+                name: "Powersurge",
+                key: "powersurge",
+                class: Class::Mage,
+                gives: "Each kill by magic adds 2 Wisdom and 1 Intelligence, up to 20 kills.",
+                costs: Some("60% less maximum health."),
+                sigil: Sigil::Powersurge,
+                effects: &[Effect::MaxHealth(-SURGE_HEALTH)],
+                frenzy_steal: 0.0,
+                big_game: 0.0,
+                wisdom_vitality: 0.0,
+                trophy: false,
+            },
+            Self::Believer => &TraitDef {
+                name: "Believer",
+                key: "believer",
+                class: Class::Mage,
+                gives: "Each point of Wisdom gives health as 0.7 of Vitality does.",
+                costs: Some("40% less spell power."),
+                sigil: Sigil::Believer,
+                effects: &[Effect::SpellPower(-BELIEVER_POWER)],
+                frenzy_steal: 0.0,
+                big_game: 0.0,
+                wisdom_vitality: BELIEVER_VITALITY,
+                trophy: false,
+            },
         }
+    }
+
+    pub fn name(self) -> &'static str {
+        self.def().name
     }
 
     /// The class whose trait it is.
     pub fn class(self) -> Class {
-        match self {
-            Self::Bloodinfused | Self::Alexithymia => Class::Barbarian,
-            Self::BigGameHunter => Class::Ranger,
-            Self::Powersurge | Self::Believer => Class::Mage,
-        }
+        self.def().class
     }
 
     /// The traits `class` may pick from, in the order they are shown.
-    pub fn of(class: Class) -> &'static [Trait] {
-        match class {
-            Class::Barbarian => &[Trait::Bloodinfused, Trait::Alexithymia],
-            Class::Ranger => &[Trait::BigGameHunter],
-            Class::Mage => &[Trait::Powersurge, Trait::Believer],
-        }
+    pub fn of(class: Class) -> impl Iterator<Item = Trait> {
+        Trait::ALL.into_iter().filter(move |t| t.class() == class)
+    }
+
+    /// The trait a save calls `key`.
+    pub fn from_key(key: &str) -> Option<Trait> {
+        Trait::ALL.into_iter().find(|t| t.def().key == key)
     }
 
     /// The trait called `name`, however it is cased and whether its words
@@ -148,31 +247,12 @@ impl Trait {
 
     /// What it gives, in a line or two.
     pub fn gives(self) -> &'static str {
-        match self {
-            Self::Bloodinfused => {
-                "Kills store rage, up to 150. Loosed, it gives attack speed and life steal that fade."
-            }
-            Self::Alexithymia => {
-                "Each kill stacks 2 health; every ten, 4% pace; every twenty, 6% attack speed."
-            }
-            Self::BigGameHunter => {
-                "25% more damage to elites and bosses. A layer's boss leaves a trophy to wear or sell."
-            }
-            Self::Powersurge => {
-                "Each kill by magic adds 2 Wisdom and 1 Intelligence, up to 20 kills."
-            }
-            Self::Believer => "Each point of Wisdom gives health as 0.7 of Vitality does.",
-        }
+        self.def().gives
     }
 
     /// What it costs, in a line, if anything.
     pub fn costs(self) -> Option<&'static str> {
-        match self {
-            Self::Bloodinfused | Self::BigGameHunter => None,
-            Self::Alexithymia => Some("The stacks fall away when the killing stops."),
-            Self::Powersurge => Some("60% less maximum health."),
-            Self::Believer => Some("40% less spell power."),
-        }
+        self.def().costs
     }
 }
 
@@ -182,6 +262,8 @@ pub struct Passive {
     pub name: &'static str,
     /// What it does, in a line or two.
     pub description: &'static str,
+    /// The picture that stands for it.
+    pub sigil: Sigil,
     /// What it does to the numbers, as a trained perk would.
     pub effects: &'static [Effect],
 }
@@ -192,6 +274,7 @@ pub struct Passive {
 const CRACKED_THE_BOOKS: Passive = Passive {
     name: "Cracked the Books",
     description: "20% more mana, spell power and casting speed. The years indoors show in the Vitality.",
+    sigil: Sigil::CrackedTheBooks,
     effects: &[
         Effect::MaxMana(0.2),
         Effect::SpellPower(0.2),
@@ -380,22 +463,25 @@ pub fn boons(ch: &Character) -> Boons {
     if let Some(passive) = passive(ch.class) {
         boons = passive.effects.iter().copied().fold(boons, Boons::with);
     }
+    let Some(t) = live(ch) else {
+        return boons;
+    };
+    boons = t.def().effects.iter().copied().fold(boons, Boons::with);
+    // What the trait has counted, for those that count.
     let state = &ch.trait_state;
-    match live(ch) {
-        Some(Trait::Bloodinfused) => {
+    match t {
+        Trait::Bloodinfused => {
             let speed = 1.0 + FRENZY_SPEED * frenzy_share(state);
             boons.melee_speed *= speed;
             boons.ranged_speed *= speed;
         }
-        Some(Trait::Alexithymia) => {
+        Trait::Alexithymia => {
             boons.movement *= 1.0 + STACK_PACE * (state.stacks / STACKS_PER_PACE) as f32;
             let speed = 1.0 + STACK_SPEED * (state.stacks / STACKS_PER_SPEED) as f32;
             boons.melee_speed *= speed;
             boons.ranged_speed *= speed;
         }
-        Some(Trait::Powersurge) => boons = boons.with(Effect::MaxHealth(-SURGE_HEALTH)),
-        Some(Trait::Believer) => boons = boons.with(Effect::SpellPower(-BELIEVER_POWER)),
-        Some(Trait::BigGameHunter) | None => {}
+        Trait::BigGameHunter | Trait::Powersurge | Trait::Believer => {}
     }
     boons
 }
@@ -415,11 +501,11 @@ pub fn attributes(ch: &Character) -> Attributes {
 /// Vitality the character has for maximum health alone, on top of their
 /// own: a Believer's Wisdom.
 pub fn vitality(ch: &Character) -> f32 {
-    if live(ch) == Some(Trait::Believer) {
-        BELIEVER_VITALITY * ch.attributes().get(Attribute::Wisdom).max(0) as f32
-    } else {
-        0.0
+    let share = live(ch).map_or(0.0, |t| t.def().wisdom_vitality);
+    if share == 0.0 {
+        return 0.0;
     }
+    share * ch.attributes().get(Attribute::Wisdom).max(0) as f32
 }
 
 /// Maximum health added outright, after everything that scales it:
@@ -435,27 +521,23 @@ pub fn bonus_health(ch: &Character) -> f32 {
 /// The share of the damage the character deals that comes back to them as
 /// health: Bloodinfused's rage, while it burns.
 pub fn life_steal(ch: &Character) -> f32 {
-    if live(ch) == Some(Trait::Bloodinfused) {
-        FRENZY_STEAL * frenzy_share(&ch.trait_state)
-    } else {
-        0.0
+    let steal = live(ch).map_or(0.0, |t| t.def().frenzy_steal);
+    if steal == 0.0 {
+        return 0.0;
     }
+    steal * frenzy_share(&ch.trait_state)
 }
 
 /// What the character's blows are multiplied by against elites, sub-bosses
 /// and bosses: more for a Big Game Hunter, 1 for anyone else.
 pub fn big_game(ch: &Character) -> f32 {
-    if live(ch) == Some(Trait::BigGameHunter) {
-        1.0 + BIG_GAME
-    } else {
-        1.0
-    }
+    1.0 + live(ch).map_or(0.0, |t| t.def().big_game)
 }
 
 /// Whether an enemy of `kind`, slain by the character, leaves them a trophy:
 /// a layer's boss does, for a Big Game Hunter.
 pub fn leaves_trophy(ch: &Character, kind: EnemyKind) -> bool {
-    live(ch) == Some(Trait::BigGameHunter) && kind.is_boss()
+    live(ch).is_some_and(|t| t.def().trophy) && kind.is_boss()
 }
 
 /// What the HUD shows of a trait that keeps a count.
@@ -544,22 +626,61 @@ mod tests {
     }
 
     #[test]
-    fn every_class_has_its_own_traits() {
-        let mut seen = std::collections::HashSet::new();
-        for class in Class::ALL {
-            let traits = Trait::of(class);
-            assert!((1..=2).contains(&traits.len()), "{class:?}");
-            for &t in traits {
-                assert_eq!(t.class(), class);
-                assert!(seen.insert(t), "{t:?} twice");
+    fn all_holds_every_trait_once_in_the_order_they_are_declared() {
+        // Each trait and the one declared after it. The match has an arm
+        // for every trait, so a new one does not build until it is given
+        // its place here, and then this fails until it is in `ALL`.
+        fn after(t: Option<Trait>) -> Option<Trait> {
+            match t {
+                None => Some(Trait::Bloodinfused),
+                Some(Trait::Bloodinfused) => Some(Trait::Alexithymia),
+                Some(Trait::Alexithymia) => Some(Trait::BigGameHunter),
+                Some(Trait::BigGameHunter) => Some(Trait::Powersurge),
+                Some(Trait::Powersurge) => Some(Trait::Believer),
+                Some(Trait::Believer) => None,
             }
         }
-        assert_eq!(seen.len(), Trait::ALL.len());
+        let declared: Vec<Trait> =
+            std::iter::successors(after(None), |&t| after(Some(t))).collect();
+        assert_eq!(declared, Trait::ALL);
+    }
+
+    #[test]
+    fn every_trait_is_one_class_s_and_whole() {
+        // Each class offers its own, in the order of `ALL`, and between
+        // them they offer every trait once.
+        let mut offered = Vec::new();
+        for class in Class::ALL {
+            for t in Trait::of(class) {
+                assert_eq!(t.class(), class);
+                offered.push(t);
+            }
+        }
+        offered.sort_by_key(|t| Trait::ALL.iter().position(|a| a == t));
+        assert_eq!(offered, Trait::ALL);
+        let mut keys = std::collections::HashSet::new();
         for t in Trait::ALL {
+            let def = t.def();
             assert!(!t.name().is_empty() && t.name().is_ascii());
             assert!(!t.gives().is_empty() && t.gives().is_ascii());
             assert!(t.costs().is_none_or(|c| !c.is_empty() && c.is_ascii()));
+            // A key is one lower-case word a save can hold, and no other
+            // trait's.
+            let key = def.key;
+            assert!(key.starts_with(|c: char| c.is_ascii_lowercase()), "{key:?}");
+            assert!(
+                key.bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'),
+                "{key:?}"
+            );
+            assert!(keys.insert(key), "{key:?} twice");
+            assert_eq!(Trait::from_key(key), Some(t));
+            assert_eq!(Trait::from_name(key), Some(t));
+            for share in [def.frenzy_steal, def.big_game, def.wisdom_vitality] {
+                assert!(share.is_finite() && share >= 0.0, "{t:?}");
+            }
         }
+        assert_eq!(Trait::from_key("Believer"), None);
     }
 
     #[test]

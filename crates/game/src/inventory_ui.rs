@@ -1623,7 +1623,7 @@ pub(crate) fn gifts(ch: &Character) -> Vec<Gift> {
             gives: t.gives(),
             costs: t.costs(),
             standing: trait_standing(ch),
-            sigil: Some(Sigil::of_trait(t)),
+            sigil: Some(t.def().sigil),
         });
     }
     if let Some(p) = traits::passive(ch.class) {
@@ -1633,7 +1633,7 @@ pub(crate) fn gifts(ch: &Character) -> Vec<Gift> {
             gives: p.description,
             costs: None,
             standing: None,
-            sigil: Sigil::named(p.name),
+            sigil: Some(p.sigil),
         });
     }
     gifts

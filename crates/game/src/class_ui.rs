@@ -139,7 +139,7 @@ fn level_text(level: u32) -> String {
 /// What a card's trait rows offer, in order: no trait, then the class's own.
 pub fn trait_choices(class: Class) -> Vec<Option<Trait>> {
     std::iter::once(None)
-        .chain(Trait::of(class).iter().copied().map(Some))
+        .chain(Trait::of(class).map(Some))
         .collect()
 }
 
@@ -1800,7 +1800,7 @@ mod tests {
                     assert!(ui.quad_count() > 500, "{w}x{h}");
                     assert_eq!(s.screen_size.get(), (w, h));
                     // And with each of the class's traits picked.
-                    for &t in Trait::of(class) {
+                    for t in Trait::of(class) {
                         s.select_trait(class, Some(t));
                         let mut ui = Ui::new(w, h);
                         s.draw(&mut ui, &info);
@@ -1831,7 +1831,7 @@ mod tests {
             let choices = trait_choices(class);
             assert_eq!(choices[0], None);
             let own: Vec<Trait> = choices[1..].iter().map(|c| c.unwrap()).collect();
-            assert_eq!(own, Trait::of(class));
+            assert_eq!(own, Trait::of(class).collect::<Vec<_>>());
             assert!(choices.len() <= TRAIT_ROWS);
         }
         assert_eq!(choice_name(None), NO_TRAIT);
