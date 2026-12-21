@@ -330,9 +330,12 @@ keeps.
 - **Poise**: every enemy has a footing that the impact of each blow wears
   down (skeleton 20, ghoul 12, sub-boss 90, boss 140; elites 1.8 times as
   much; it does not grow with depth). A hit that leaves some poise does not
-  interrupt the enemy: it keeps coming or follows its blow through, flinches,
-  and is knocked back only a third as far. Poise comes back by itself after
-  1.5 seconds without a hit, at 40% of its full amount a second.
+  interrupt the enemy: it keeps coming, walking on against the shove, or
+  follows its blow through, flinches, and is knocked back only a third as
+  far. An arrow or a bolt lands with half its weapon's impact, the blast
+  with 60% of that, so shots alone do not hold a pack off. Poise comes back
+  by itself after 1.5 seconds without a hit, at 40% of its full amount a
+  second.
 - **Stagger**: a hit that empties poise staggers the enemy. Whatever it was
   doing stops and it reels for 0.5 seconds (elites 0.4, sub-boss and boss
   0.8), takes full knockback and takes 1.3 times the damage from blows that

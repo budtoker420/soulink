@@ -73,6 +73,10 @@ pub const SHOT_RADIUS: f32 = 0.08;
 pub const MUZZLE: f32 = 0.35;
 /// The share of a blast's damage dealt to everything but its direct target.
 const SPLASH_SHARE: f32 = 0.6;
+/// The share of the weapon's impact an arrow or a bolt lands with: there is
+/// no arm behind it, so it takes twice as many to break an enemy's footing
+/// as the weapon's figure says, and a pack is not held off by shots alone.
+pub const SHOT_IMPACT: f32 = 0.5;
 /// Mana regained per second. A stand-in until Wisdom governs it.
 pub const MANA_REGEN: f32 = 3.0;
 /// Each floor down makes enemies this much tougher and harder-hitting.
@@ -2891,7 +2895,7 @@ impl Combat {
             // not as it lands.
             damage: weapon.damage * (1.0 + self.fighter.steadiness()),
             knockback: weapon.knockback,
-            impact: weapon.impact,
+            impact: weapon.impact * SHOT_IMPACT,
             splash: weapon.splash.max(0.0),
             left: weapon.shot_range.max(0.0),
         });
@@ -3206,10 +3210,9 @@ impl Combat {
                         });
                         continue;
                     }
-                    if e.knock_left > 0.0 {
-                        // Being carried back: no walking forward against it.
-                        continue;
-                    }
+                    // A blow its footing held shoves it a little (see
+                    // [`STEADY_KNOCKBACK`]) and does not stop it coming:
+                    // it walks on against the shove.
                     // A player who stands off is charged, by a kind that
                     // has a charge, given a clear run at them.
                     if let Some(charge) = e.kind.charge()
@@ -3278,7 +3281,6 @@ impl Combat {
                         // in a straight line does not carry the player out
                         // of a blow that has only just begun.
                         if volley.is_none()
-                            && e.knock_left <= 0.0
                             && let Some(toward) = offset.try_normalize()
                         {
                             let room = (dist - touching).max(0.0);
@@ -4914,10 +4916,18 @@ mod tests {
     /// it never did within `limit`), the arrows drawn by then, the archer's
     /// stamina then and where they stood.
     fn chase(limit: f32) -> (Option<f32>, usize, f32, Vec2) {
+        chase_with(limit, false)
+    }
+
+    /// [`chase`], with arrows that shove and unsteady the skeleton as a
+    /// real bow's do if `real`.
+    fn chase_with(limit: f32, real: bool) -> (Option<f32>, usize, f32, Vec2) {
         let g = hall(40);
         let mut c = armed(WeaponKind::Bow, 1.0);
-        c.fighter.weapon.knockback = 0.0;
-        c.fighter.weapon.impact = 0.0;
+        if !real {
+            c.fighter.weapon.knockback = 0.0;
+            c.fighter.weapon.impact = 0.0;
+        }
         let start = Vec2::new(2.5, 2.5);
         let mut e = Enemy::new(EnemyKind::Skeleton, false, 1, start);
         e.health = 1.0e6;
@@ -4975,6 +4985,33 @@ mod tests {
             "{arrows} arrows"
         );
         assert!(stamina < DODGE_COST, "{stamina} left after {arrows} arrows");
+    }
+
+    #[test]
+    fn arrows_that_shove_and_unsteady_it_do_not_hold_a_skeleton_off() {
+        // A real bow's arrows, every one of them landing: each shoves it a
+        // little and every so often its footing breaks, and still it is on
+        // the archer in a few seconds, because it runs, walks on against a
+        // shove its footing held, and an arrow wears that footing down only
+        // half as fast as steel in the hand.
+        let stats = EnemyKind::Skeleton.base();
+        let bow = Weapon::of(WeaponKind::Bow, 1.0);
+        assert!(
+            (stats.poise / (bow.impact * SHOT_IMPACT)).ceil() >= 5.0,
+            "an arrow or two should not break a skeleton's footing"
+        );
+        let (caught, arrows, _, _) = chase_with(60.0, true);
+        let caught = caught.expect("the skeleton never caught the archer");
+        // Unhindered, running the whole way, it would take this long...
+        let reach = stats.radius + player::RADIUS + stats.reach;
+        let backing = player::WALK_SPEED * SHOT_PACE;
+        let unhindered = (bow.shot_range - reach) / (stats.run - backing);
+        // ...and the arrows, staggering it every fifth or so, cost it less
+        // than as long again. (Measured: 11.1 s against 7.0.)
+        assert!(
+            caught <= unhindered * 2.0,
+            "{caught} s under {arrows} arrows, {unhindered} s unhindered"
+        );
     }
 
     #[test]
