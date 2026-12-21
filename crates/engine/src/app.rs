@@ -131,6 +131,14 @@ pub trait Game {
         FrameCap::Vsync
     }
 
+    /// How many lines of pixels to draw the world in (see
+    /// [`Renderer::set_screen_lines`]). Checked once per frame, so a change
+    /// takes effect at once. The default, `None`, is as many as the window
+    /// has.
+    fn screen_lines(&self) -> Option<u32> {
+        None
+    }
+
     /// True once the game wants to end (the player chose to quit). Checked
     /// after each frame.
     fn wants_quit(&self) -> bool {
@@ -464,6 +472,7 @@ impl<G: Game> App<G> {
         };
         state.retry_at = None;
         let view = texture.texture.create_view(&Default::default());
+        state.renderer.set_screen_lines(self.game.screen_lines());
         state
             .renderer
             .render_scene(&state.gpu, &view, size, &frame, &self.scene, &self.ui);

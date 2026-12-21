@@ -329,6 +329,8 @@ pub struct Renderer {
     lights: Vec<LightRaw>,
     light_order: Vec<(f32, u32)>,
     depth: Option<DepthTarget>,
+    /// See [`Renderer::set_screen_lines`].
+    screen_lines: Option<u32>,
     ui: UiPass,
 }
 
@@ -567,12 +569,29 @@ impl Renderer {
             lights: Vec::with_capacity(MAX_LIGHTS),
             light_order: Vec::new(),
             depth: None,
+            screen_lines: None,
             ui,
         }
     }
 
     pub fn color_format(&self) -> wgpu::TextureFormat {
         self.color_format
+    }
+
+    /// How many lines of pixels the world is drawn in, top to bottom, as a
+    /// screen of an older kind had them: the world is drawn that many lines
+    /// tall and as wide as the target's shape asks, then stretched over the
+    /// target in square pixels. The overlay ([`Ui`]) is not part of it and
+    /// stays as sharp as the target. `None`, or as many lines as the target
+    /// has or more, draws the world at the target's own size, as a renderer
+    /// does until told otherwise. Takes effect from the next frame.
+    pub fn set_screen_lines(&mut self, lines: Option<u32>) {
+        self.screen_lines = lines;
+    }
+
+    /// What [`Renderer::set_screen_lines`] was last given.
+    pub fn screen_lines(&self) -> Option<u32> {
+        self.screen_lines
     }
 
     /// Replaces the texture array. Every layer must be the same size; layer
