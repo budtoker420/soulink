@@ -230,10 +230,7 @@ fn item_text(item: &Item) -> String {
         ItemKind::Consumable(Consumable::SightElixir) => "sight".to_string(),
         ItemKind::Consumable(Consumable::Waystone) => "waystone".to_string(),
     };
-    let rarity = Rarity::ALL
-        .iter()
-        .position(|&r| r == item.rarity)
-        .unwrap_or(0);
+    let rarity = item.rarity.def().key;
     let b = item.bonuses.0;
     let enchants: String = item
         .enchants
@@ -482,8 +479,9 @@ fn parse_item(key: &str, text: &str) -> Result<Item, String> {
     let mut w = Words::of(key, head);
     let id = ItemId(w.num()?);
     let rarity: usize = w.num()?;
-    let rarity = *Rarity::ALL
-        .get(rarity)
+    let rarity = u32::try_from(rarity)
+        .ok()
+        .and_then(Rarity::from_key)
         .ok_or_else(|| format!("{key}: no such rarity as {rarity}"))?;
     let item_level = w.num()?;
     let mut bonuses = [0i32; 6];

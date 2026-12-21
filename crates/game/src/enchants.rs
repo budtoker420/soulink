@@ -483,11 +483,7 @@ impl Enchant {
     /// legendary in the upper.
     pub fn power(self, rarity: Rarity, depth: u32, t: f32) -> u32 {
         let (lo, hi) = self.range();
-        let band = match rarity {
-            Rarity::Common | Rarity::Uncommon | Rarity::Rare => (0.0, 0.6),
-            Rarity::Epic => (0.2, 0.8),
-            Rarity::Legendary => (0.4, 1.0),
-        };
+        let band = rarity.def().enchant_band;
         let t = if t.is_finite() {
             t.clamp(0.0, 1.0)
         } else {
@@ -593,12 +589,7 @@ pub struct Enchantment {
 
 /// How many enchants a piece of `rarity` carries.
 pub fn count(rarity: Rarity) -> usize {
-    match rarity {
-        Rarity::Common | Rarity::Uncommon => 0,
-        Rarity::Rare => 1,
-        Rarity::Epic => 2,
-        Rarity::Legendary => 3,
-    }
+    rarity.def().enchants
 }
 
 /// The kinds an item of `kind` may carry, in [`Enchant::ALL`]'s order.

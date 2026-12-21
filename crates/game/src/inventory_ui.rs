@@ -100,13 +100,8 @@ pub(crate) const SHEEN: Color = Color::rgb8(214, 204, 178);
 /// so they sit in the scene while staying easy to tell apart. A cell's
 /// border takes its item's.
 pub fn rarity_color(r: Rarity) -> Color {
-    match r {
-        Rarity::Common => Color::rgb8(186, 180, 162),
-        Rarity::Uncommon => Color::rgb8(106, 172, 82),
-        Rarity::Rare => Color::rgb8(86, 134, 212),
-        Rarity::Epic => Color::rgb8(156, 98, 202),
-        Rarity::Legendary => Color::rgb8(224, 138, 50),
-    }
+    let [red, green, blue] = r.def().colour;
+    Color::rgb8(red, green, blue)
 }
 
 /// Linear blend of two colours, `t` of the way from `a` to `b`.

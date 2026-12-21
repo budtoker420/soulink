@@ -126,6 +126,73 @@ pub enum Rarity {
     Legendary,
 }
 
+/// Everything that is one rarity's own, in one place: what a piece of it
+/// is called and how it shows, how much more it hits, guards and is worth
+/// than a common, what it rolls, and how often it is found and sold.
+/// [`Rarity::def`] gives each its row. The order of [`Rarity::ALL`] is the
+/// order of the tiers: luck favours the later ones (see `loot`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RarityDef {
+    pub name: &'static str,
+    /// What a save writes for it: never changed once shipped.
+    pub key: u32,
+    /// Its colour, sRGB: the standard rarity colours, pulled a little
+    /// towards the muted palette so they sit in the scene while staying
+    /// easy to tell apart. A cell's border takes its item's.
+    pub colour: [u8; 3],
+    /// How a piece of it shows on the floor.
+    pub shine: Shine,
+    /// How much harder a weapon of it hits than a common.
+    pub damage: f32,
+    /// How much more armour a piece of it gives than a common.
+    pub armour: f32,
+    /// How many attributes a piece of it gives a bonus to, and the least
+    /// and the most each is on the first floor.
+    pub bonuses: usize,
+    pub bonus_range: (u32, u32),
+    /// How many enchants a piece of it carries.
+    pub enchants: usize,
+    /// The part of an enchant's range its power rolls in, 0 to 1 (see
+    /// [`crate::enchants::Enchant::power`]).
+    pub enchant_band: (f32, f32),
+    /// Which words the smith names a piece of it with.
+    pub name_words: NameWords,
+    /// Its weight in a roll for a found piece, before luck.
+    pub drop_weight: f32,
+    /// Its weight in a roll for the merchant's gear; 0 for one never sold.
+    pub stock_weight: f32,
+    /// What it multiplies a piece's worth by.
+    pub worth: u64,
+}
+
+/// How an item of some rarity shows on the floor.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Shine {
+    /// The glint's size, 1 being the glint's model as built.
+    pub size: f32,
+    /// The glint's brightness, times the rarity colour.
+    pub brightness: f32,
+    /// How far the glint's brightness swells and ebbs, as a fraction of it.
+    pub pulse: f32,
+    /// The brightness of a gem or glowing eyes on the item, times the
+    /// rarity colour.
+    pub accent: f32,
+    /// The strength of the small light thrown on the floor round it, times
+    /// the rarity colour; 0 for none.
+    pub light: f32,
+}
+
+/// The words the smith names a piece with when no enchant names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NameWords {
+    /// A plain word before the base: "Rusted Axe".
+    Plain,
+    /// A dark word before the base: "Grim Axe".
+    Dark,
+    /// A dark word before it and an ending after: "Grim Axe of Ash".
+    DarkWithEnding,
+}
+
 impl Rarity {
     pub const ALL: [Rarity; 5] = [
         Rarity::Common,
@@ -135,14 +202,142 @@ impl Rarity {
         Rarity::Legendary,
     ];
 
-    pub fn name(self) -> &'static str {
+    /// Its row: everything that is this rarity's own (see [`RarityDef`]).
+    ///
+    /// Every item has a glint, so even a common one can be found in the
+    /// dark; a common one's is small, pale, faint and steady. Each tier up
+    /// is bigger, brighter and pulses more, and only the top two throw a
+    /// little light, to spare the scene's few lights for the torches. The
+    /// darker rarity colours (blue, purple) are pushed harder, so each tier
+    /// is brighter to the eye than the one below. A common or uncommon piece
+    /// carries no enchant; a rare one rolls in the lower part of each
+    /// enchant's range, a legendary in the upper. Luck multiplies tier `i`'s
+    /// drop weight by `luck^i`, so legendaries, tiny at a luck of 1, gain on
+    /// every other tier as luck grows. The merchant sells nothing better
+    /// than rare, so a piece of his carries one enchant at most, and a
+    /// legendary is worth eight commons.
+    pub const fn def(self) -> &'static RarityDef {
         match self {
-            Self::Common => "Common",
-            Self::Uncommon => "Uncommon",
-            Self::Rare => "Rare",
-            Self::Epic => "Epic",
-            Self::Legendary => "Legendary",
+            Self::Common => &RarityDef {
+                name: "Common",
+                key: 0,
+                colour: [186, 180, 162],
+                shine: Shine {
+                    size: 0.6,
+                    brightness: 0.35,
+                    pulse: 0.0,
+                    accent: 0.45,
+                    light: 0.0,
+                },
+                damage: 1.0,
+                armour: 1.0,
+                bonuses: 1,
+                bonus_range: (1, 1),
+                enchants: 0,
+                enchant_band: (0.0, 0.6),
+                name_words: NameWords::Plain,
+                drop_weight: 100.0,
+                stock_weight: 60.0,
+                worth: 1,
+            },
+            Self::Uncommon => &RarityDef {
+                name: "Uncommon",
+                key: 1,
+                colour: [106, 172, 82],
+                shine: Shine {
+                    size: 0.75,
+                    brightness: 0.8,
+                    pulse: 0.08,
+                    accent: 0.8,
+                    light: 0.0,
+                },
+                damage: 1.15,
+                armour: 1.2,
+                bonuses: 2,
+                bonus_range: (1, 2),
+                enchants: 0,
+                enchant_band: (0.0, 0.6),
+                name_words: NameWords::Dark,
+                drop_weight: 35.0,
+                stock_weight: 32.0,
+                worth: 2,
+            },
+            Self::Rare => &RarityDef {
+                name: "Rare",
+                key: 2,
+                colour: [86, 134, 212],
+                shine: Shine {
+                    size: 0.9,
+                    brightness: 1.3,
+                    pulse: 0.12,
+                    accent: 1.4,
+                    light: 0.0,
+                },
+                damage: 1.3,
+                armour: 1.4,
+                bonuses: 3,
+                bonus_range: (1, 3),
+                enchants: 1,
+                enchant_band: (0.0, 0.6),
+                name_words: NameWords::Dark,
+                drop_weight: 10.0,
+                stock_weight: 8.0,
+                worth: 3,
+            },
+            Self::Epic => &RarityDef {
+                name: "Epic",
+                key: 3,
+                colour: [156, 98, 202],
+                shine: Shine {
+                    size: 1.05,
+                    brightness: 1.8,
+                    pulse: 0.16,
+                    accent: 2.0,
+                    light: 0.22,
+                },
+                damage: 1.5,
+                armour: 1.65,
+                bonuses: 4,
+                bonus_range: (2, 3),
+                enchants: 2,
+                enchant_band: (0.2, 0.8),
+                name_words: NameWords::DarkWithEnding,
+                drop_weight: 2.5,
+                stock_weight: 0.0,
+                worth: 5,
+            },
+            Self::Legendary => &RarityDef {
+                name: "Legendary",
+                key: 4,
+                colour: [224, 138, 50],
+                shine: Shine {
+                    size: 1.25,
+                    brightness: 2.0,
+                    pulse: 0.2,
+                    accent: 1.6,
+                    light: 0.4,
+                },
+                damage: 1.75,
+                armour: 1.95,
+                bonuses: 5,
+                bonus_range: (2, 4),
+                enchants: 3,
+                enchant_band: (0.4, 1.0),
+                name_words: NameWords::DarkWithEnding,
+                drop_weight: 0.02,
+                stock_weight: 0.0,
+                worth: 8,
+            },
         }
+    }
+
+    pub fn name(self) -> &'static str {
+        self.def().name
+    }
+
+    /// The rarity a save wrote as `key`, if there is one.
+    pub fn from_key(key: u32) -> Option<Rarity> {
+        Self::ALL.into_iter().find(|r| r.def().key == key)
     }
 }
 
@@ -1286,6 +1481,59 @@ pub fn sample_character(class: Class, seed: u64) -> Character {
 mod tests {
     use super::*;
     use std::collections::HashSet;
+
+    // ---- rarities -----------------------------------------------------------
+
+    #[test]
+    fn all_holds_every_rarity_once_in_declaration_order() {
+        // Each rarity and the one above it. The match names every one, so a
+        // new rarity does not build until it is placed here, and then this
+        // walk finds it whether or not `ALL` was given it.
+        fn above(r: Rarity) -> Option<Rarity> {
+            match r {
+                Rarity::Common => Some(Rarity::Uncommon),
+                Rarity::Uncommon => Some(Rarity::Rare),
+                Rarity::Rare => Some(Rarity::Epic),
+                Rarity::Epic => Some(Rarity::Legendary),
+                Rarity::Legendary => None,
+            }
+        }
+        let walked: Vec<Rarity> =
+            std::iter::successors(Some(Rarity::Common), |&r| above(r)).collect();
+        assert_eq!(walked, Rarity::ALL.to_vec());
+        for (i, r) in walked.into_iter().enumerate() {
+            assert_eq!(r as usize, i, "{r:?} is not where it was declared");
+        }
+    }
+
+    #[test]
+    fn each_rarity_tier_is_better_than_the_one_below() {
+        for (i, a) in Rarity::ALL.into_iter().enumerate() {
+            let d = a.def();
+            assert_eq!(Rarity::from_key(d.key), Some(a), "{a:?}");
+            assert!(d.drop_weight > 0.0 && d.worth > 0, "{a:?}");
+            let (lo, hi) = d.enchant_band;
+            assert!(0.0 <= lo && lo < hi && hi <= 1.0, "{a:?}");
+            assert!(d.bonus_range.0 >= 1 && d.bonus_range.0 <= d.bonus_range.1);
+            for b in Rarity::ALL.into_iter().skip(i + 1) {
+                let e = b.def();
+                assert_ne!(d.key, e.key);
+                assert_ne!(d.name, e.name);
+                assert_ne!(d.colour, e.colour);
+                assert!(d.damage < e.damage && d.armour < e.armour, "{a:?} {b:?}");
+                assert!(d.bonuses < e.bonuses && d.worth < e.worth, "{a:?} {b:?}");
+                assert!(d.enchants <= e.enchants && d.drop_weight > e.drop_weight);
+                assert!(d.shine.size < e.shine.size, "{a:?} {b:?}");
+            }
+        }
+        assert_eq!(Rarity::from_key(Rarity::ALL.len() as u32), None);
+        // The merchant sells something, and nothing better than rare.
+        let sold: Vec<Rarity> = Rarity::ALL
+            .into_iter()
+            .filter(|r| r.def().stock_weight > 0.0)
+            .collect();
+        assert_eq!(sold, [Rarity::Common, Rarity::Uncommon, Rarity::Rare]);
+    }
 
     // ---- helpers ----------------------------------------------------------
 

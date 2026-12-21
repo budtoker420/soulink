@@ -66,9 +66,6 @@ pub const WAYSTONE_WORTH: u64 = 60;
 /// `a_lantern_is_in_reach_after_the_first_layer_but_not_for_nothing`).
 pub const TORCH_WORTH: u64 = 10;
 pub const LANTERN_WORTH: u64 = 75;
-/// What each rarity multiplies a piece's worth by, common first: a
-/// legendary is worth eight commons.
-pub const RARITY_WORTH: [u64; 5] = [1, 2, 3, 5, 8];
 /// Coin each point of an item's bonuses adds to its worth on the first
 /// floor. Only bonuses count, not maluses.
 pub const BONUS_WORTH: u64 = 6;
@@ -111,7 +108,7 @@ fn base_worth(item: &Item) -> u64 {
         .iter()
         .map(|&a| u64::try_from(item.bonuses.get(a)).unwrap_or(0))
         .fold(0, u64::saturating_add);
-    kind.saturating_mul(RARITY_WORTH[item.rarity as usize])
+    kind.saturating_mul(item.rarity.def().worth)
         .saturating_add(bonus.saturating_mul(BONUS_WORTH))
 }
 
@@ -150,10 +147,6 @@ const STOCK_SALT: u64 = 0x5709_C0DE;
 /// Tells the goods of a visit by waystone from the ones laid out before
 /// the layer.
 const CALL_SALT: u64 = 0xCA11_ED00_0000;
-
-/// The rarity weights of the merchant's gear: common, uncommon, rare. Never
-/// better.
-pub const STOCK_RARITY: [f32; 3] = [60.0, 32.0, 8.0];
 
 /// The weapons the merchant keeps for `class`: the ones it fights with.
 fn class_weapons(class: Class) -> &'static [WeaponKind] {
@@ -226,7 +219,9 @@ impl Stock {
         items.push(smith.torch());
         items.push(smith.lantern());
 
-        let rarity = |smith: &mut Smith<'_>| Rarity::ALL[smith.rng.weighted(&STOCK_RARITY)];
+        // Each rarity's stock weight: common, uncommon and rare, never better.
+        let weights = Rarity::ALL.map(|r| r.def().stock_weight);
+        let rarity = |smith: &mut Smith<'_>| Rarity::ALL[smith.rng.weighted(&weights)];
         for _ in 0..2 {
             let kind = *smith.rng.pick(class_weapons(class));
             let r = rarity(&mut smith);
@@ -436,7 +431,7 @@ mod tests {
         let points: u64 = t.bonuses.0.iter().map(|&v| v as u64).sum();
         assert_eq!(
             value(&t),
-            TROPHY_WORTH * RARITY_WORTH[Rarity::Legendary as usize] + points * BONUS_WORTH
+            TROPHY_WORTH * Rarity::Legendary.def().worth + points * BONUS_WORTH
         );
         // The first layer's boss's sells for a windfall: well past the best
         // of anything else it drops, short of what a cleared layer pays in

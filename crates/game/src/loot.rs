@@ -69,7 +69,7 @@ use crate::{
     enchants::{self, Enchant, Enchantment},
     items::{
         Attribute, Attributes, BackKind, Character, Class, Consumable, Item, ItemIds, ItemKind,
-        LightSource, OffHandKind, Place, Rarity, Slot, WeaponKind,
+        LightSource, NameWords, OffHandKind, Place, Rarity, Slot, WeaponKind,
     },
     rng::Rng,
 };
@@ -408,12 +408,12 @@ fn attack_time(kind: WeaponKind) -> f32 {
 
 /// How much harder each rarity tier hits than a common.
 fn rarity_damage(rarity: Rarity) -> f32 {
-    [1.0, 1.15, 1.3, 1.5, 1.75][rarity as usize]
+    rarity.def().damage
 }
 
 /// How much more armour each rarity tier gives than a common.
 fn rarity_armour(rarity: Rarity) -> f32 {
-    [1.0, 1.2, 1.4, 1.65, 1.95][rarity as usize]
+    rarity.def().armour
 }
 
 /// The middle of the damage range of a weapon of `kind` and `rarity` at
@@ -541,12 +541,6 @@ const CLASS_LEAN: f32 = 0.8;
 /// amulet, ring, trinket, back. The back counts for about as much as any
 /// one of the seven armour slots.
 const GEAR_WEIGHTS: [f32; 7] = [24.0, 8.0, 48.0, 6.0, 9.0, 5.0, 7.0];
-
-/// Rarity weights before luck, common first. Luck multiplies tier `i` by
-/// `luck^i`, so legendaries, tiny at a luck of 1, gain on every other tier
-/// as luck grows: a real event from a deep boss, all but unseen from an
-/// ordinary enemy.
-const RARITY_BASE: [f32; 5] = [100.0, 35.0, 10.0, 2.5, 0.02];
 
 /// Name words for common items.
 const PLAIN_WORDS: [&str; 6] = ["Rusted", "Tarnished", "Worn", "Chipped", "Mouldy", "Dented"];
@@ -905,10 +899,10 @@ impl<'a> Smith<'a> {
     fn make(&mut self, base: &[&str], rarity: Rarity, kind: ItemKind, plain: bool) -> Item {
         let id = self.ids.next();
         let base = *self.rng.pick(base);
-        let name = match rarity {
-            Rarity::Common => format!("{} {base}", self.rng.pick(&PLAIN_WORDS)),
-            Rarity::Uncommon | Rarity::Rare => format!("{} {base}", self.rng.pick(&DARK_WORDS)),
-            Rarity::Epic | Rarity::Legendary => format!(
+        let name = match rarity.def().name_words {
+            NameWords::Plain => format!("{} {base}", self.rng.pick(&PLAIN_WORDS)),
+            NameWords::Dark => format!("{} {base}", self.rng.pick(&DARK_WORDS)),
+            NameWords::DarkWithEnding => format!(
                 "{} {base} {}",
                 self.rng.pick(&DARK_WORDS),
                 self.rng.pick(&SUFFIXES)
@@ -983,13 +977,8 @@ impl<'a> Smith<'a> {
     /// them bigger; the first is always one the class leans on. `extra`
     /// adds one more bonus, for pieces that carry nothing else.
     fn bonuses(&mut self, rarity: Rarity, extra: bool) -> Attributes {
-        let (count, lo, hi) = match rarity {
-            Rarity::Common => (1, 1, 1),
-            Rarity::Uncommon => (2, 1, 2),
-            Rarity::Rare => (3, 1, 3),
-            Rarity::Epic => (4, 2, 3),
-            Rarity::Legendary => (5, 2, 4),
-        };
+        let def = rarity.def();
+        let (count, (lo, hi)) = (def.bonuses, def.bonus_range);
         let count = (count + usize::from(extra)).min(Attribute::ALL.len());
         let mut order = Attribute::ALL;
         self.rng.shuffle(&mut order);
@@ -1062,9 +1051,13 @@ fn enchanted_name(base: &str, enchants: &[Enchantment]) -> Option<String> {
     })
 }
 
-/// Rarity weights, common first, for a roll with `luck`.
-fn rarity_weights(luck: f32) -> [f32; 5] {
-    std::array::from_fn(|i| RARITY_BASE[i] * luck.powi(i as i32))
+/// Rarity weights, in [`Rarity::ALL`]'s order, for a roll with `luck`: each
+/// rarity's drop weight, times `luck` to the power of its tier (its place
+/// in that order). So legendaries, tiny at a luck of 1, gain on every other
+/// tier as luck grows: a real event from a deep boss, all but unseen from
+/// an ordinary enemy.
+fn rarity_weights(luck: f32) -> [f32; Rarity::ALL.len()] {
+    Rarity::ALL.map(|r| r.def().drop_weight * luck.powi(r as i32))
 }
 
 /// Salts the stream [`enchanted_kit`] is made from.

@@ -17,7 +17,7 @@ use crate::{
         Stance, Stroke, Swing,
     },
     inventory_ui::rarity_color,
-    items::{BackKind, Consumable, Item, ItemId, ItemKind, OffHandKind, Rarity, Slot, WeaponKind},
+    items::{BackKind, Consumable, Item, ItemId, ItemKind, OffHandKind, Slot, WeaponKind},
     models::{self, Model, part},
 };
 
@@ -592,46 +592,6 @@ const GLINT_LIGHT_RADIUS: f32 = 1.4;
 const RUNE_GLOW: f32 = 1.2;
 const RUNE_BREATH: f32 = 0.2;
 
-/// How an item of some rarity shows on the floor.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Shine {
-    /// The glint's size, 1 being [`Model::Glint`] as built.
-    size: f32,
-    /// The glint's brightness, times the rarity colour.
-    brightness: f32,
-    /// How far the glint's brightness swells and ebbs, as a fraction of it.
-    pulse: f32,
-    /// The brightness of a gem or glowing eyes on the item, times the
-    /// rarity colour.
-    accent: f32,
-    /// The strength of the small light thrown on the floor round it, times
-    /// the rarity colour; 0 for none.
-    light: f32,
-}
-
-/// How each rarity shines. Every item has a glint, so even a common one can
-/// be found in the dark; a common one's is small, pale, faint and steady.
-/// Each tier up is bigger, brighter and pulses more, and only the top two
-/// throw a little light, to spare the scene's few lights for the torches.
-fn shine(rarity: Rarity) -> Shine {
-    let (size, brightness, pulse, accent, light) = match rarity {
-        // The darker rarity colours (blue, purple) are pushed harder, so
-        // each tier is brighter to the eye than the one below.
-        Rarity::Common => (0.6, 0.35, 0.0, 0.45, 0.0),
-        Rarity::Uncommon => (0.75, 0.8, 0.08, 0.8, 0.0),
-        Rarity::Rare => (0.9, 1.3, 0.12, 1.4, 0.0),
-        Rarity::Epic => (1.05, 1.8, 0.16, 2.0, 0.22),
-        Rarity::Legendary => (1.25, 2.0, 0.2, 1.6, 0.4),
-    };
-    Shine {
-        size,
-        brightness,
-        pulse,
-        accent,
-        light,
-    }
-}
-
 /// An sRGB colour in the linear light the scene works in.
 fn linear(c: Color) -> Vec3 {
     let f = |c: f32| {
@@ -768,7 +728,7 @@ pub fn ground_item_look(item: &Item, pos: Vec2, time: f32) -> GroundLook {
         * laid;
     let top = GROUND_LIFT + (hi.y - lo.y) * scale;
 
-    let shine = shine(item.rarity);
+    let shine = item.rarity.def().shine;
     let colour = linear(rarity_color(item.rarity));
     let swell = 1.0 + shine.pulse * (time * 2.4 + phase).sin();
     let mut parts = [None; 3];
@@ -960,6 +920,7 @@ pub fn draw_held_torch(
 mod tests {
     use super::*;
     use crate::combat::{CHARGE_FULL, CHARGE_START, Swing};
+    use crate::items::Rarity;
 
     fn at(m: Mat4, p: Vec3) -> Vec3 {
         m.transform_point3(p)
