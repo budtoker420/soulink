@@ -109,6 +109,42 @@ pub enum Unit {
     Points,
 }
 
+/// Everything that is one enchant's own, in one place: what it is called,
+/// what a save calls it, how it names an item, what its power counts, how
+/// strong it rolls and how far it adds up, who it suits and how it reads.
+/// [`Enchant::def`] gives each its row. What it does in the fight is not
+/// here: [`Gear::of`] turns the worn totals into the numbers combat reads,
+/// and where it may sit is [`Enchant::fits`]'s, by kind of item.
+#[derive(Debug, Clone, Copy)]
+pub struct EnchantDef {
+    /// As the tooltip and the sheet name it.
+    pub name: &'static str,
+    /// What a save calls it: lower case ASCII, never changed once shipped.
+    pub key: &'static str,
+    /// The word it puts before an item's name: "Leeching Greataxe".
+    pub prefix: &'static str,
+    /// What it puts after an item's name: "Helm of Thorns".
+    pub suffix: &'static str,
+    /// What its power counts.
+    pub unit: Unit,
+    /// The least and the most power one piece can carry on the first floor.
+    pub range: (u32, u32),
+    /// The most power that counts, however many worn pieces carry it. The
+    /// kinds that grow with depth sit on one slot only and have none
+    /// (`u32::MAX`).
+    pub cap: u32,
+    /// Whether its power grows with the floor an item is made for. Points
+    /// of damage must keep pace with what they are dealt to; a share keeps
+    /// pace by itself, and stamina and mana do not grow with depth.
+    pub grows_with_depth: bool,
+    /// The classes that get nothing from it as they are played (see
+    /// [`Enchant::suits`]).
+    pub unsuited: &'static [Class],
+    /// One line on what a power of it does, ASCII, for a tooltip or the
+    /// sheet.
+    pub describe: fn(u32) -> String,
+}
+
 impl Enchant {
     pub const ALL: [Enchant; 21] = [
         Enchant::Leeching,
@@ -134,62 +170,277 @@ impl Enchant {
         Enchant::Scholar,
     ];
 
+    /// Its row: everything that is this enchant's own (see [`EnchantDef`]).
+    pub const fn def(self) -> &'static EnchantDef {
+        match self {
+            Self::Leeching => &EnchantDef {
+                name: "Leeching",
+                key: "leeching",
+                prefix: "Leeching",
+                suffix: "of the Leech",
+                unit: Unit::Percent,
+                range: (3, 8),
+                cap: 15,
+                grows_with_depth: false,
+                unsuited: &[],
+                describe: |p| format!("Heals for {p}% of damage dealt"),
+            },
+            Self::Runed => &EnchantDef {
+                name: "Runed",
+                key: "runed",
+                prefix: "Runed",
+                suffix: "of Runes",
+                unit: Unit::Points,
+                range: (1, 3),
+                cap: u32::MAX,
+                grows_with_depth: true,
+                unsuited: &[Class::Mage],
+                describe: |p| format!("+{p} magic damage a hit, by Wisdom"),
+            },
+            Self::Sundering => &EnchantDef {
+                name: "Sundering",
+                key: "sundering",
+                prefix: "Sundering",
+                suffix: "of Sundering",
+                unit: Unit::Percent,
+                range: (20, 40),
+                cap: 60,
+                grows_with_depth: false,
+                unsuited: &[],
+                describe: |p| format!("Blows break footing {p}% harder"),
+            },
+            Self::Cruel => &EnchantDef {
+                name: "Cruel",
+                key: "cruel",
+                prefix: "Cruel",
+                suffix: "of Cruelty",
+                unit: Unit::Percent,
+                range: (15, 30),
+                cap: 50,
+                grows_with_depth: false,
+                unsuited: &[],
+                describe: |p| format!("{p}% more damage to the staggered"),
+            },
+            Self::Flurry => &EnchantDef {
+                name: "Flurry",
+                key: "flurry",
+                prefix: "Flurrying",
+                suffix: "of the Flurry",
+                unit: Unit::Percent,
+                range: (3, 5),
+                cap: 6,
+                grows_with_depth: false,
+                unsuited: &[],
+                describe: |p| format!("Each hit in a row: {p}% faster, to {FLURRY_MAX}"),
+            },
+            Self::Ambush => &EnchantDef {
+                name: "Ambush",
+                key: "ambush",
+                prefix: "Lurking",
+                suffix: "of Ambush",
+                unit: Unit::Percent,
+                range: (40, 70),
+                cap: 100,
+                grows_with_depth: false,
+                unsuited: &[Class::Barbarian],
+                describe: |p| format!("{p}% more damage to the unaware"),
+            },
+            Self::GiantSlayer => &EnchantDef {
+                name: "Giant-slayer",
+                key: "giantslayer",
+                prefix: "Giant-slaying",
+                suffix: "of Giant-slaying",
+                unit: Unit::Percent,
+                range: (8, 15),
+                cap: 25,
+                grows_with_depth: false,
+                unsuited: &[],
+                describe: |p| format!("{p}% more damage to elites and bosses"),
+            },
+            Self::Steady => &EnchantDef {
+                name: "Steady",
+                key: "steady",
+                prefix: "Steady",
+                suffix: "of the Steady",
+                unit: Unit::Percent,
+                range: (15, 25),
+                cap: 35,
+                grows_with_depth: false,
+                unsuited: &[Class::Barbarian],
+                describe: |p| format!("Up to {p}% more damage standing still"),
+            },
+            Self::Berserk => &EnchantDef {
+                name: "Berserk",
+                key: "berserk",
+                prefix: "Berserk",
+                suffix: "of the Berserk",
+                unit: Unit::Percent,
+                range: (15, 30),
+                cap: 40,
+                grows_with_depth: false,
+                unsuited: &[Class::Ranger, Class::Mage],
+                describe: |p| format!("Up to {p}% more damage as health falls"),
+            },
+            Self::Plunder => &EnchantDef {
+                name: "Plunder",
+                key: "plunder",
+                prefix: "Plundering",
+                suffix: "of Plunder",
+                unit: Unit::Percent,
+                range: (25, 50),
+                cap: 75,
+                grows_with_depth: false,
+                unsuited: &[Class::Ranger, Class::Mage],
+                describe: |p| format!("Finisher and heavy kills pay {p}% more"),
+            },
+            Self::Siphoning => &EnchantDef {
+                name: "Siphoning",
+                key: "siphoning",
+                prefix: "Siphoning",
+                suffix: "of Siphoning",
+                unit: Unit::Points,
+                range: (2, 5),
+                cap: 10,
+                grows_with_depth: false,
+                unsuited: &[Class::Barbarian, Class::Ranger],
+                describe: |p| format!("A kill gives back {p} mana"),
+            },
+            Self::Thorns => &EnchantDef {
+                name: "Thorns",
+                key: "thorns",
+                prefix: "Barbed",
+                suffix: "of Thorns",
+                unit: Unit::Percent,
+                range: (40, 80),
+                cap: 150,
+                grows_with_depth: false,
+                unsuited: &[],
+                describe: |p| format!("Attackers take {p}% of their blow"),
+            },
+            Self::Riposte => &EnchantDef {
+                name: "Riposte",
+                key: "riposte",
+                prefix: "Vengeful",
+                suffix: "of Riposte",
+                unit: Unit::Percent,
+                range: (30, 60),
+                cap: 100,
+                grows_with_depth: false,
+                unsuited: &[Class::Ranger, Class::Mage],
+                describe: |p| format!("After a parry, next blow {p}% harder"),
+            },
+            Self::Slipstream => &EnchantDef {
+                name: "Slipstream",
+                key: "slipstream",
+                prefix: "Slipping",
+                suffix: "of the Slip",
+                unit: Unit::Points,
+                range: (10, 20),
+                // Never the whole of a dodge's cost back.
+                cap: 20,
+                grows_with_depth: false,
+                unsuited: &[],
+                describe: |p| format!("A blow dodged gives back {p} stamina"),
+            },
+            Self::Reaver => &EnchantDef {
+                name: "Reaver",
+                key: "reaver",
+                prefix: "Reaving",
+                suffix: "of the Reaver",
+                unit: Unit::Points,
+                range: (8, 15),
+                cap: 30,
+                grows_with_depth: false,
+                unsuited: &[],
+                describe: |p| format!("A kill gives back {p} stamina"),
+            },
+            Self::Ironhand => &EnchantDef {
+                name: "Ironhand",
+                key: "ironhand",
+                prefix: "Iron",
+                suffix: "of the Iron Hand",
+                unit: Unit::Points,
+                range: (3, 6),
+                cap: u32::MAX,
+                grows_with_depth: true,
+                unsuited: &[Class::Ranger, Class::Mage],
+                describe: |p| format!("Bare hands: +{p} damage, firmer guard"),
+            },
+            Self::Muffled => &EnchantDef {
+                name: "Muffled",
+                key: "muffled",
+                prefix: "Muffled",
+                suffix: "of Hush",
+                unit: Unit::Percent,
+                range: (15, 30),
+                cap: 50,
+                grows_with_depth: false,
+                unsuited: &[],
+                describe: |p| format!("Enemies notice you from {p}% nearer"),
+            },
+            Self::Mending => &EnchantDef {
+                name: "Mending",
+                key: "mending",
+                prefix: "Mending",
+                suffix: "of Mending",
+                unit: Unit::Percent,
+                range: (15, 30),
+                cap: 50,
+                grows_with_depth: false,
+                unsuited: &[],
+                describe: |p| format!("Potions restore {p}% more"),
+            },
+            Self::Vigil => &EnchantDef {
+                name: "Vigil",
+                key: "vigil",
+                prefix: "Watchful",
+                suffix: "of the Vigil",
+                unit: Unit::Percent,
+                range: (100, 300),
+                cap: 400,
+                grows_with_depth: false,
+                unsuited: &[],
+                describe: |p| format!("Health returns {p}% faster unnoticed"),
+            },
+            Self::Gilded => &EnchantDef {
+                name: "Gilded",
+                key: "gilded",
+                prefix: "Gilded",
+                suffix: "of Gilt",
+                unit: Unit::Percent,
+                range: (10, 25),
+                cap: 50,
+                grows_with_depth: false,
+                unsuited: &[],
+                describe: |p| format!("{p}% more coin found"),
+            },
+            Self::Scholar => &EnchantDef {
+                name: "Scholar",
+                key: "scholar",
+                prefix: "Learned",
+                suffix: "of the Scholar",
+                unit: Unit::Percent,
+                range: (5, 15),
+                cap: 30,
+                grows_with_depth: false,
+                unsuited: &[],
+                describe: |p| format!("{p}% more experience"),
+            },
+        }
+    }
+
     pub fn index(self) -> usize {
         self as usize
     }
 
     /// As the tooltip and the sheet name it.
     pub fn name(self) -> &'static str {
-        match self {
-            Self::Leeching => "Leeching",
-            Self::Runed => "Runed",
-            Self::Sundering => "Sundering",
-            Self::Cruel => "Cruel",
-            Self::Flurry => "Flurry",
-            Self::Ambush => "Ambush",
-            Self::GiantSlayer => "Giant-slayer",
-            Self::Steady => "Steady",
-            Self::Berserk => "Berserk",
-            Self::Plunder => "Plunder",
-            Self::Siphoning => "Siphoning",
-            Self::Thorns => "Thorns",
-            Self::Riposte => "Riposte",
-            Self::Slipstream => "Slipstream",
-            Self::Reaver => "Reaver",
-            Self::Ironhand => "Ironhand",
-            Self::Muffled => "Muffled",
-            Self::Mending => "Mending",
-            Self::Vigil => "Vigil",
-            Self::Gilded => "Gilded",
-            Self::Scholar => "Scholar",
-        }
+        self.def().name
     }
 
     /// What a save calls it: lower case ASCII, never changed once shipped.
     pub fn key(self) -> &'static str {
-        match self {
-            Self::Leeching => "leeching",
-            Self::Runed => "runed",
-            Self::Sundering => "sundering",
-            Self::Cruel => "cruel",
-            Self::Flurry => "flurry",
-            Self::Ambush => "ambush",
-            Self::GiantSlayer => "giantslayer",
-            Self::Steady => "steady",
-            Self::Berserk => "berserk",
-            Self::Plunder => "plunder",
-            Self::Siphoning => "siphoning",
-            Self::Thorns => "thorns",
-            Self::Riposte => "riposte",
-            Self::Slipstream => "slipstream",
-            Self::Reaver => "reaver",
-            Self::Ironhand => "ironhand",
-            Self::Muffled => "muffled",
-            Self::Mending => "mending",
-            Self::Vigil => "vigil",
-            Self::Gilded => "gilded",
-            Self::Scholar => "scholar",
-        }
+        self.def().key
     }
 
     pub fn from_key(key: &str) -> Option<Enchant> {
@@ -198,127 +449,33 @@ impl Enchant {
 
     /// The word it puts before an item's name: "Leeching Greataxe".
     pub fn prefix(self) -> &'static str {
-        match self {
-            Self::Leeching => "Leeching",
-            Self::Runed => "Runed",
-            Self::Sundering => "Sundering",
-            Self::Cruel => "Cruel",
-            Self::Flurry => "Flurrying",
-            Self::Ambush => "Lurking",
-            Self::GiantSlayer => "Giant-slaying",
-            Self::Steady => "Steady",
-            Self::Berserk => "Berserk",
-            Self::Plunder => "Plundering",
-            Self::Siphoning => "Siphoning",
-            Self::Thorns => "Barbed",
-            Self::Riposte => "Vengeful",
-            Self::Slipstream => "Slipping",
-            Self::Reaver => "Reaving",
-            Self::Ironhand => "Iron",
-            Self::Muffled => "Muffled",
-            Self::Mending => "Mending",
-            Self::Vigil => "Watchful",
-            Self::Gilded => "Gilded",
-            Self::Scholar => "Learned",
-        }
+        self.def().prefix
     }
 
     /// What it puts after an item's name: "Helm of Thorns".
     pub fn suffix(self) -> &'static str {
-        match self {
-            Self::Leeching => "of the Leech",
-            Self::Runed => "of Runes",
-            Self::Sundering => "of Sundering",
-            Self::Cruel => "of Cruelty",
-            Self::Flurry => "of the Flurry",
-            Self::Ambush => "of Ambush",
-            Self::GiantSlayer => "of Giant-slaying",
-            Self::Steady => "of the Steady",
-            Self::Berserk => "of the Berserk",
-            Self::Plunder => "of Plunder",
-            Self::Siphoning => "of Siphoning",
-            Self::Thorns => "of Thorns",
-            Self::Riposte => "of Riposte",
-            Self::Slipstream => "of the Slip",
-            Self::Reaver => "of the Reaver",
-            Self::Ironhand => "of the Iron Hand",
-            Self::Muffled => "of Hush",
-            Self::Mending => "of Mending",
-            Self::Vigil => "of the Vigil",
-            Self::Gilded => "of Gilt",
-            Self::Scholar => "of the Scholar",
-        }
+        self.def().suffix
     }
 
     pub fn unit(self) -> Unit {
-        match self {
-            Self::Runed | Self::Siphoning | Self::Slipstream | Self::Reaver | Self::Ironhand => {
-                Unit::Points
-            }
-            _ => Unit::Percent,
-        }
+        self.def().unit
     }
 
     /// The least and the most power one piece can carry on the first floor.
     pub fn range(self) -> (u32, u32) {
-        match self {
-            Self::Leeching => (3, 8),
-            Self::Runed => (1, 3),
-            Self::Sundering => (20, 40),
-            Self::Cruel => (15, 30),
-            Self::Flurry => (3, 5),
-            Self::Ambush => (40, 70),
-            Self::GiantSlayer => (8, 15),
-            Self::Steady => (15, 25),
-            Self::Berserk => (15, 30),
-            Self::Plunder => (25, 50),
-            Self::Siphoning => (2, 5),
-            Self::Thorns => (40, 80),
-            Self::Riposte => (30, 60),
-            Self::Slipstream => (10, 20),
-            Self::Reaver => (8, 15),
-            Self::Ironhand => (3, 6),
-            Self::Muffled => (15, 30),
-            Self::Mending => (15, 30),
-            Self::Vigil => (100, 300),
-            Self::Gilded => (10, 25),
-            Self::Scholar => (5, 15),
-        }
+        self.def().range
     }
 
-    /// Whether its power grows with the floor an item is made for. Points
-    /// of damage must keep pace with what they are dealt to; a share keeps
-    /// pace by itself, and stamina and mana do not grow with depth.
+    /// Whether its power grows with the floor an item is made for (see
+    /// [`EnchantDef::grows_with_depth`]).
     pub fn grows_with_depth(self) -> bool {
-        matches!(self, Self::Runed | Self::Ironhand)
+        self.def().grows_with_depth
     }
 
     /// The most power that counts, however many worn pieces carry it. The
     /// kinds that grow with depth sit on one slot only and have none.
     pub fn cap(self) -> u32 {
-        match self {
-            Self::Leeching => 15,
-            Self::Runed | Self::Ironhand => u32::MAX,
-            Self::Sundering => 60,
-            Self::Cruel => 50,
-            Self::Flurry => 6,
-            Self::Ambush => 100,
-            Self::GiantSlayer => 25,
-            Self::Steady => 35,
-            Self::Berserk => 40,
-            Self::Plunder => 75,
-            Self::Siphoning => 10,
-            Self::Thorns => 150,
-            Self::Riposte => 100,
-            // Never the whole of a dodge's cost back.
-            Self::Slipstream => 20,
-            Self::Reaver => 30,
-            Self::Muffled => 50,
-            Self::Mending => 50,
-            Self::Vigil => 400,
-            Self::Gilded => 50,
-            Self::Scholar => 30,
-        }
+        self.def().cap
     }
 
     /// The power a piece of `rarity` made for `depth` carries, for a roll
@@ -416,41 +573,13 @@ impl Enchant {
     /// cannot parry, and only a Mage spends mana. The loot roll leans on
     /// this; nothing forbids wearing the rest.
     pub fn suits(self, class: Class) -> bool {
-        use Enchant::*;
-        match class {
-            Class::Barbarian => !matches!(self, Siphoning | Steady | Ambush),
-            Class::Ranger => !matches!(self, Riposte | Plunder | Berserk | Ironhand | Siphoning),
-            Class::Mage => !matches!(self, Riposte | Plunder | Berserk | Ironhand | Runed),
-        }
+        !self.def().unsuited.contains(&class)
     }
 
     /// One line on what `power` of it does, ASCII, for a tooltip or the
     /// sheet.
     pub fn describe(self, power: u32) -> String {
-        let p = power;
-        match self {
-            Self::Leeching => format!("Heals for {p}% of damage dealt"),
-            Self::Runed => format!("+{p} magic damage a hit, by Wisdom"),
-            Self::Sundering => format!("Blows break footing {p}% harder"),
-            Self::Cruel => format!("{p}% more damage to the staggered"),
-            Self::Flurry => format!("Each hit in a row: {p}% faster, to {FLURRY_MAX}"),
-            Self::Ambush => format!("{p}% more damage to the unaware"),
-            Self::GiantSlayer => format!("{p}% more damage to elites and bosses"),
-            Self::Steady => format!("Up to {p}% more damage standing still"),
-            Self::Berserk => format!("Up to {p}% more damage as health falls"),
-            Self::Plunder => format!("Finisher and heavy kills pay {p}% more"),
-            Self::Siphoning => format!("A kill gives back {p} mana"),
-            Self::Thorns => format!("Attackers take {p}% of their blow"),
-            Self::Riposte => format!("After a parry, next blow {p}% harder"),
-            Self::Slipstream => format!("A blow dodged gives back {p} stamina"),
-            Self::Reaver => format!("A kill gives back {p} stamina"),
-            Self::Ironhand => format!("Bare hands: +{p} damage, firmer guard"),
-            Self::Muffled => format!("Enemies notice you from {p}% nearer"),
-            Self::Mending => format!("Potions restore {p}% more"),
-            Self::Vigil => format!("Health returns {p}% faster unnoticed"),
-            Self::Gilded => format!("{p}% more coin found"),
-            Self::Scholar => format!("{p}% more experience"),
-        }
+        (self.def().describe)(power)
     }
 }
 
@@ -684,6 +813,56 @@ mod tests {
     }
 
     #[test]
+    fn all_holds_every_enchant_once_in_declaration_order() {
+        // Each enchant and the one declared after it. The match names every
+        // one, so a new enchant does not build until it is placed here, and
+        // then this walk finds it whether or not `ALL` was given it.
+        fn after(e: Enchant) -> Option<Enchant> {
+            use Enchant::*;
+            match e {
+                Leeching => Some(Runed),
+                Runed => Some(Sundering),
+                Sundering => Some(Cruel),
+                Cruel => Some(Flurry),
+                Flurry => Some(Ambush),
+                Ambush => Some(GiantSlayer),
+                GiantSlayer => Some(Steady),
+                Steady => Some(Berserk),
+                Berserk => Some(Plunder),
+                Plunder => Some(Siphoning),
+                Siphoning => Some(Thorns),
+                Thorns => Some(Riposte),
+                Riposte => Some(Slipstream),
+                Slipstream => Some(Reaver),
+                Reaver => Some(Ironhand),
+                Ironhand => Some(Muffled),
+                Muffled => Some(Mending),
+                Mending => Some(Vigil),
+                Vigil => Some(Gilded),
+                Gilded => Some(Scholar),
+                Scholar => None,
+            }
+        }
+        let walked: Vec<Enchant> =
+            std::iter::successors(Some(Enchant::Leeching), |&e| after(e)).collect();
+        assert_eq!(walked, Enchant::ALL.to_vec());
+        for (i, e) in walked.into_iter().enumerate() {
+            assert_eq!(e.index(), i, "{e:?} is not where it was declared");
+        }
+    }
+
+    #[test]
+    fn every_enchant_fits_some_item_and_suits_some_class() {
+        for e in Enchant::ALL {
+            assert!(every_kind().iter().any(|k| e.fits(k)), "{e:?} fits nothing");
+            assert!(
+                Class::ALL.into_iter().any(|c| e.suits(c)),
+                "{e:?} suits no one"
+            );
+        }
+    }
+
+    #[test]
     fn keys_and_names_are_distinct_and_keys_read_back() {
         for (i, a) in Enchant::ALL.into_iter().enumerate() {
             assert_eq!(a.index(), i, "{a:?} is out of place in ALL");
@@ -721,11 +900,6 @@ mod tests {
                     "{kind:?} for {class:?}"
                 );
             }
-        }
-        // Every enchant has somewhere to sit and someone it suits.
-        for e in Enchant::ALL {
-            assert!(every_kind().iter().any(|k| e.fits(k)), "{e:?} fits nothing");
-            assert!(Class::ALL.into_iter().any(|c| e.suits(c)), "{e:?}");
         }
         for kind in [
             ItemKind::Trophy,

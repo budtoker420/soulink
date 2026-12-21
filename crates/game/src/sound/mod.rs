@@ -828,6 +828,9 @@ pub const ENCHANT_AFTER_KILL: f32 = SURGE_DELAY;
 /// (Siphoning) and then a coin flicked (Plunder) follow one another, so a
 /// kill that does all three is three small sounds, not one smear. The
 /// steady enchants (Leeching, Cruel and the like) say nothing.
+///
+/// Every enchant is named here, so a new one must say whether it makes a
+/// sound before the game builds.
 pub fn enchant_cue(enchant: Enchant) -> Option<Cue> {
     use SoundId as S;
     Some(match enchant {
@@ -839,7 +842,19 @@ pub fn enchant_cue(enchant: Enchant) -> Option<Cue> {
         Enchant::Reaver => Cue::new(S::Breath).delay(ENCHANT_AFTER_KILL),
         Enchant::Siphoning => Cue::new(S::Siphon).delay(ENCHANT_AFTER_KILL + 0.05),
         Enchant::Plunder => Cue::new(S::Plunder).delay(ENCHANT_AFTER_KILL + 0.12),
-        _ => return None,
+        Enchant::Leeching
+        | Enchant::Runed
+        | Enchant::Sundering
+        | Enchant::Cruel
+        | Enchant::GiantSlayer
+        | Enchant::Steady
+        | Enchant::Berserk
+        | Enchant::Ironhand
+        | Enchant::Muffled
+        | Enchant::Mending
+        | Enchant::Vigil
+        | Enchant::Gilded
+        | Enchant::Scholar => return None,
     })
 }
 
