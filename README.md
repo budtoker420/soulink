@@ -67,6 +67,12 @@ Working today:
 - **Loot**: generated items with rarities, equipment slots (the back among
   them, for a cloak or a quiver), a backpack and a belt, chests, drops,
   potions, and an inventory screen with a character sheet.
+- **Light**: a torch held in the off hand lights the dark round the
+  player, and a lantern hung at the belt a bit more, with both hands free.
+  Every character starts with a torch in the pack, the merchant sells
+  both, a torch turns up now and then in a chest or a smashed barrel, and
+  a lantern, seldom, in a chest or with a layer's boss.
+  With neither, only the wall torches light the dungeon.
 - **Enchants**: rare, epic and legendary gear carries one, two or three of
   twenty-one enchants that answer what happens in a fight or on the way:
   life drawn from blows, magic on each hit, more for a blow from the dark
@@ -82,8 +88,8 @@ Working today:
   Barbarian, Big Game Hunter for the Ranger, Powersurge or Believer for the
   Mage, who also starts with a passive, Cracked the Books.
 - **Town**: a market square under a night sky, safe, between layers,
-  reached by the portal a layer's boss leaves behind. A merchant buys and sells potions, weapons and
-  armour, a trainer teaches perks, and its own portal leads down into the
+  reached by the portal a layer's boss leaves behind. A merchant buys and sells potions, weapons,
+  armour and lights, a trainer teaches perks, and its own portal leads down into the
   next layer. A run starts there.
 - **Waystones**: a stone found now and then in chests and on the slain.
   Set down, it opens a portal to the town from the middle of a layer, and
@@ -125,7 +131,8 @@ The game opens on the saved characters, or on the class screen if there are
 none, and a new run starts in the town with a seed of its own. Useful
 flags go after `--`, for example `cargo run -p game -- --seed 7 --class mage`
 to begin a mage at once on a chosen seed, `--trait believer` to begin with a
-trait, or `--depth 3` to start on a floor of the dungeon. The screenshot and map modes use seed 1 unless given one, so their
+trait, `--depth 3` to start on a floor of the dungeon, or `--light lantern`
+to start with a lantern at the belt (or `--light torch`, a torch in hand). The screenshot and map modes use seed 1 unless given one, so their
 output repeats, and `--lines 480` draws a screenshot in 480 screen lines.
 Run with `--help` for the full list.
 

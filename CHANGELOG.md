@@ -11,6 +11,30 @@ spec (`docs/SPEC.md`) holds the current ones.
 
 ### 21 December 2026
 
+#### A light of your own
+
+- **A torch and a lantern.** Two plain tools that light the dark round the
+  player: always common, with no armour, bonuses or enchants. A torch is
+  held in the off hand, so it takes the place of a shield or a focus, and
+  a bow, a greataxe or a staff leaves no hand for it. A lantern hangs at
+  the belt in a slot of its own, the fifteenth, takes no hand and lights a
+  bit more. With neither, only the wall torches light the dungeon.
+- **Every new character carries a torch** in the pack, not in hand, and
+  the class screen names it with the rest of the kit.
+- **The merchant sells both on every visit**, for every class: a torch for
+  20 coin and a lantern for 150, the same on every layer. The merchant
+  pays 1 and 9 for them. A lantern is in reach after the first layer, for
+  a little less than the cheapest piece of gear on the stall.
+- **Found in the dungeon.** A torch turns up now and then in a chest or a
+  smashed barrel, crate or urn, about one every floor or two; a lantern
+  only in a chest or with a layer's boss, about once a layer. Either comes
+  on top of what else is found there, never in its place.
+- **Saved like everything else**, held, hung, carried, lying about or on
+  the merchant's stall. Older saves read as they did; the format's version
+  is unchanged.
+- **`--light torch`** or **`--light lantern`** starts a run with one
+  equipped, in place of the bare light `--light` used to give.
+
 #### An older screen
 
 - **Screen lines.** A fourth setting on the pause screen, after the frame

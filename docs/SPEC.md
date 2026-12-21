@@ -529,7 +529,7 @@ keeps.
 
 ### 4.5 Loot and gear
 - Items drop from enemies and sit in chests and secret rooms. Among them,
-  now and then, is a waystone (section 4.1c).
+  now and then, is a waystone (section 4.1c), a torch or a lantern (below).
 - Gear goes into equipment slots (weapon, armour pieces, trinkets) and changes
   the player's stats.
 - **(proposed)** **Armour** is carried by the seven armour pieces, a shield
@@ -550,6 +550,25 @@ keeps.
   Barbarian and the Mage mostly find cloaks, the Ranger cloaks and quivers
   alike, and since a bow takes both hands, most of what would have been
   the Ranger's off-hand pieces are made for the back instead.
+- **A torch and a lantern** are what light the dark round the player. Both
+  are plain tools: always common, with no armour, no bonuses and no
+  enchants, made the same and worth the same on every floor. A **torch** is
+  an off-hand piece: held, it lights the dark round the player, but it
+  takes the place of a shield or a focus, and a bow, a greataxe or a staff
+  leaves no hand for it. A **lantern** hangs at the belt in a slot of its
+  own, the fifteenth, which takes no hand and nothing else's place, and
+  lights a little more than a torch, with both hands left free. With both,
+  the lantern's light is the one that counts; one in the pack lights
+  nothing. With neither, only the wall torches light the dungeon (section
+  4.8). A run starts with a torch in the pack, not in hand, so the off
+  hand stays as it was until the player chooses. The merchant has both on
+  every visit (below). **(proposed)** A torch is found in about one chest
+  in twenty-five and one smashed barrel, crate or urn in a hundred and
+  seventy, about one every floor or two; a lantern in about one chest in a
+  hundred, one secret chest in fifty and with a layer's boss about one
+  time in seven, about once a layer, and never on any other enemy. Each
+  comes on top of whatever else is found there, never in its place, and a
+  barrel, crate or urn still holds one thing at most.
 - Items are generated: a base type, a rarity tier and rolled bonus properties,
   scaled by floor depth.
 - **(proposed)** **Weapon damage.** Each kind of weapon deals a set damage
@@ -598,7 +617,7 @@ keeps.
     | Legs, feet | Slipstream, Muffled, Reaver |
     | Amulet, ring, trinket | Mending, Vigil, Gilded, Scholar, Reaver, Siphoning |
 
-    A trophy and the consumables carry none. No melee weapon carries
+    A trophy, a torch, a lantern and the consumables carry none. No melee weapon carries
     Ambush: an enemy sees all round it from further off than any swing
     reaches, so only a shot finds one unaware, and Ambush is the Ranger's
     and the Mage's. Which enchants come up leans on the class: the roll
@@ -732,7 +751,8 @@ keeps.
   piece carries, and so already prices them. A health
   potion is worth 15, a mana potion 12, a sight elixir 30, a waystone 60.
   All of it is 20%
-  more for every floor of the item's level.
+  more for every floor of the item's level, but a torch and a lantern,
+  worth 10 and 75 wherever they are found.
 - **(proposed)** **Buying and selling.** The merchant asks an item's worth
   for a consumable and twice its worth for gear, and pays an eighth of its
   worth for anything, rounded down, so nothing can be bought and sold back
@@ -741,7 +761,9 @@ keeps.
 - **(proposed)** **The merchant's goods.** Made afresh for each visit, for
   the player's class and the first floor of the layer below: three to five
   health potions, two to four mana potions for a Mage (now and then one for
-  anyone else), a sight elixir one visit in two, and eight pieces of gear:
+  anyone else), a sight elixir one visit in two, a torch and a lantern on
+  every visit for every class (20 and 150 coin, the same on every layer;
+  the merchant pays 1 and 9 for them), and eight pieces of gear:
   two of the class's weapons, its off-hand piece (for the Ranger, whose bow
   leaves no hand for one, a quiver), a cloak, three pieces of armour and a
   ring, an amulet or a trinket. The gear is common three times in five,
@@ -751,7 +773,11 @@ keeps.
   selling the thirty best pieces the player is not wearing (about as much
   again as the coin found), pays for the training the level allows, a few
   potions and a piece or two of the merchant's gear, never the whole stall.
-  The second layer pays about twice as much, with less left to train.
+  The second layer pays about twice as much, with less left to train. A
+  lantern is a choice on the first visit back: it costs a little less than
+  the cheapest piece of gear on the stall, about a quarter of what the
+  first layer leaves once the training and potions are bought, while the
+  first floor's coin alone seldom covers it.
 
 ### 4.6 Character growth
 - Experience from kills and finds, levels from experience, attribute points
@@ -810,7 +836,8 @@ keeps.
   opens with nothing saved, and after a death, with the class of the fallen
   picked. It shows the three classes side by side, each with its emblem, a
   line on what it is, its starting attributes (the two it leans on picked
-  out), health and mana, what it sets out with, what it can learn, and its
+  out), health and mana, what it sets out with (its weapon, a chest piece,
+  its potions and a torch), what it can learn, and its
   traits: "No trait" and each of the class's own, one of them picked, with
   what the pick gives and, in red, what it costs, and under them the
   class's passive if it has one. Over the cards, the coin passed on that
@@ -942,10 +969,14 @@ keeps.
   runs neither read nor write any of it. An item's enchants are written on
   its line, each as its key and its power (`leeching:5`); a save from
   before enchants reads as it always did, its gear with none, and the
-  format's version is unchanged.
+  format's version is unchanged. A torch is written as an off-hand piece
+  and a lantern as a kind of its own, in the lantern's slot, the last of
+  the fifteen, so every other slot keeps the number it always had; a save
+  from before lanterns, with fourteen, reads as it always did, and the
+  version is unchanged.
 - On the command line, asking for a class, a place to start or something
   to start with (`--class`, `--depth`, `--pos`, `--town`, `--xp`, `--coins`,
-  `--loot`, `--waystone`, `--explored`, `--reveal`) skips both screens and begins that
+  `--loot`, `--waystone`, `--light`, `--explored`, `--reveal`) skips both screens and begins that
   run at once as a new character, saved like any other.
 
 ### 4.8 Presentation
@@ -1029,9 +1060,12 @@ keeps.
   With the ambient it is enough to see the far side of the square and to
   tell a roof from the sky, never enough to dull a fire. The dungeon has
   no sky and is drawn as before.
-- **The player carries no light by default.** The dungeon is lit by its
-  wall torches and a faint ambient, nothing else. `--light` on the command
-  line gives the player the small warm light they used to carry.
+- **The player's light is what they equip.** A torch held in the off hand
+  lights the dark round the player, and a lantern at the belt a bit more,
+  with both hands free (section 4.5). With neither, the dungeon is lit by
+  its wall torches and a faint ambient, nothing else. `--light torch` or
+  `--light lantern` on the command line starts with one equipped, whatever
+  was in its way put in the pack.
 - HUD: health, stamina and mana bars with a slim experience bar under
   them and the level beside ("LV 3"), equipped weapon, floor depth.
   Experience just gained shows by the bars for a moment ("+12 XP"). A new
