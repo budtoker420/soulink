@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 
 pub const USAGE: &str = "\
-usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--inventory] [--loot] [--waystone] [--enchanted] [--xp <n>] [--skills] [--coins <n>] [--class <name>] [--trait <name>] [--trait-count <n>] [--town] [--shop] [--trainer] [--attack <seconds>] [--explored] [--map-screen] [--settings] [--lines <n>] [--class-select] [--saves] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--textures <file.png>] [--layer <name>]
+usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--inventory] [--loot] [--waystone] [--enchanted] [--xp <n>] [--skills] [--coins <n>] [--class <name>] [--trait <name>] [--trait-count <n>] [--town] [--shop] [--trainer] [--attack <seconds>] [--use-skill <z|x>] [--explored] [--map-screen] [--settings] [--lines <n>] [--class-select] [--saves] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--textures <file.png>] [--layer <name>]
 
   --seed <u64>          run seed (default: a new one each game; 1 with
                         --screenshot or --map, so they come out the same)
@@ -35,6 +35,12 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
   --attack <seconds>    with --screenshot: attack again and again for this long
                         first (light swings, or shots), to picture a swing or
                         a shot in flight
+  --use-skill <key>     with --screenshot: start with the class's skills (as
+                        --skills does), press the skill on this key, z or x,
+                        and let the game run on for the --attack seconds if
+                        given (no attack is made), else half a second, so
+                        the skill can be pictured at work and its well lit
+                        or cooling down
   --inventory           with --screenshot: picture the inventory screen open
   --loot                slay every enemy and open every chest on the floor
                         first, so all their loot lies about to be seen
@@ -136,6 +142,8 @@ pub struct Options {
     /// How much that trait has counted up already.
     pub trait_count: Option<u32>,
     pub attack: Option<f32>,
+    /// The skill slot to press before the picture is taken.
+    pub use_skill: Option<usize>,
     pub explored: bool,
     pub map_screen: bool,
     pub settings: bool,
@@ -223,6 +231,15 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
                 })?);
             }
             "--attack" => opts.attack = Some(parse_f32("--attack", &value("--attack")?)?),
+            "--use-skill" => {
+                let v = value("--use-skill")?;
+                let keys = crate::skills::KEY_NAMES;
+                opts.use_skill = Some(
+                    keys.iter()
+                        .position(|k| k.eq_ignore_ascii_case(&v))
+                        .with_context(|| format!("--use-skill: {v:?} is not z or x"))?,
+                );
+            }
             "--reveal" => opts.reveal = true,
             "--model" => opts.model = Some(value("--model")?),
             "--pose" => opts.pose = Some(value("--pose")?),
@@ -324,6 +341,13 @@ mod tests {
         assert!(p(&["--skills"]).unwrap().skills && !p(&[]).unwrap().skills);
         assert!(USAGE.contains("\n  --skills ") && USAGE.contains("[--skills]"));
         assert!(p(&["--skills", "2"]).is_err(), "it takes no value");
+        assert_eq!(p(&["--use-skill", "z"]).unwrap().use_skill, Some(0));
+        assert_eq!(p(&["--use-skill", "X"]).unwrap().use_skill, Some(1));
+        assert_eq!(p(&[]).unwrap().use_skill, None);
+        let o = p(&["--use-skill", "x", "--attack", "2"]).unwrap();
+        assert_eq!((o.use_skill, o.attack), (Some(1), Some(2.0)));
+        assert!(USAGE.contains("\n  --use-skill <key> "));
+        assert!(USAGE.contains("[--use-skill <z|x>]"));
         assert_eq!(p(&["--coins", "250"]).unwrap().coins, Some(250));
         assert_eq!(p(&[]).unwrap().coins, None);
         assert!(USAGE.contains("\n  --coins <n> ") && USAGE.contains("[--coins <n>]"));
@@ -428,6 +452,10 @@ mod tests {
         assert!(p(&["--coins"]).is_err());
         assert!(p(&["--coins", "-5"]).is_err());
         assert!(p(&["--lines"]).is_err());
+        assert!(p(&["--use-skill"]).is_err());
+        assert!(p(&["--use-skill", "c"]).is_err());
+        assert!(p(&["--use-skill", "zx"]).is_err());
+        assert!(p(&["--use-skill", "1"]).is_err());
         assert!(p(&["--lines", "chunky"]).is_err());
         assert!(p(&["--lines", "NaN"]).is_err());
     }

@@ -242,7 +242,8 @@ fn run(opts: &Options) -> Result<()> {
         }
         world.apply_gear();
     }
-    if opts.skills {
+    // Using a skill needs it trained.
+    if opts.skills || opts.use_skill.is_some() {
         world.give_skills();
     }
     if let Some(xp) = opts.xp {
@@ -278,7 +279,21 @@ fn run(opts: &Options) -> Result<()> {
                     }
                 };
             }
-            if let Some(seconds) = opts.attack {
+            if let Some(slot) = opts.use_skill {
+                // Press the skill's key once, then let the game run on: for
+                // the --attack seconds if given, no attack made, else half a
+                // second.
+                let mut input = engine::InputState::default();
+                let key = world::SKILL_KEYS[slot];
+                let dt = 1.0 / 60.0;
+                let seconds = opts.attack.unwrap_or(0.5);
+                for i in 0..(seconds.clamp(0.0, 60.0) / dt).round().max(1.0) as u32 {
+                    input.key(key, i == 0);
+                    world.tick(&input, dt);
+                    input.end_tick();
+                }
+                world.sync_floor(&gpu, &mut renderer);
+            } else if let Some(seconds) = opts.attack {
                 // Click attack over and over: light swings, chained, or
                 // shot after shot.
                 let mut input = engine::InputState::default();
@@ -365,6 +380,7 @@ fn run(opts: &Options) -> Result<()> {
                 || opts.enchanted
                 || opts.xp.is_some()
                 || opts.skills
+                || opts.use_skill.is_some()
                 || opts.coins.is_some()
                 || opts.explored
                 || opts.reveal;
