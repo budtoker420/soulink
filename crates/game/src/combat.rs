@@ -2501,6 +2501,24 @@ impl Combat {
         Self::default()
     }
 
+    /// Takes away everything that is the floor's (its enemies, living and
+    /// dead, its chests and props, what stands on it, what is in the air)
+    /// and leaves the fight with none of it. The player's own state stays
+    /// where it is. What is returned goes back with [`Combat::put_floor`].
+    pub fn take_floor(&mut self) -> Combat {
+        let mut floor = std::mem::take(self);
+        std::mem::swap(&mut self.fighter, &mut floor.fighter);
+        floor
+    }
+
+    /// Puts back what [`Combat::take_floor`] took, exactly as it was, in
+    /// place of whatever floor the fight has now. The player's own state
+    /// stays as it is now.
+    pub fn put_floor(&mut self, mut floor: Combat) {
+        std::mem::swap(&mut self.fighter, &mut floor.fighter);
+        *self = floor;
+    }
+
     /// Replaces this floor's enemies and chests with the ones `floor` calls
     /// for, and clears away the last floor's props. The player's own state
     /// carries over. Which ordinary enemy stands

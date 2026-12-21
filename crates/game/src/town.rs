@@ -131,16 +131,53 @@ pub struct Portal {
     /// Radians; the way its face looks.
     pub yaw: f32,
     /// Seconds since it opened: it tears open over [`PORTAL_OPEN_TIME`].
+    /// One that is shutting runs the same seconds back down.
     pub age: f32,
+    /// Whether a waystone called it up (spec 4.1c), where the player stood,
+    /// and no boss left it: it leads to [Town] and back to this floor as it
+    /// is left, and shuts behind whoever comes back by it.
+    pub called: bool,
+    /// Shutting: it closes as it opened, and then it is gone.
+    pub shutting: bool,
 }
 
-/// Seconds a portal takes to open fully.
+/// Seconds a portal takes to open fully, and to shut again.
 pub const PORTAL_OPEN_TIME: f32 = 1.2;
 
 impl Portal {
+    /// A portal standing at `pos`, its face looking along `yaw`, long open:
+    /// one a boss left, or [Town]'s own.
+    pub fn standing(pos: Vec2, yaw: f32) -> Self {
+        Self {
+            pos,
+            yaw,
+            age: PORTAL_OPEN_TIME,
+            called: false,
+            shutting: false,
+        }
+    }
+
     /// How far open it is, 0 to 1.
     pub fn open(&self) -> f32 {
         (self.age / PORTAL_OPEN_TIME).clamp(0.0, 1.0)
+    }
+
+    /// Begins to shut. It cannot be stepped through from now on.
+    pub fn shut(&mut self) {
+        self.shutting = true;
+        self.age = self.age.min(PORTAL_OPEN_TIME);
+    }
+
+    /// `dt` seconds pass: it opens further, or shuts further. False once
+    /// it has shut altogether and is gone.
+    pub fn tick(&mut self, dt: f32) -> bool {
+        if self.shutting {
+            self.age -= dt;
+            self.age > 0.0
+        } else {
+            self.age += dt;
+            true
+        }
     }
 }
 
@@ -156,10 +193,10 @@ pub const NPC_REACH: f32 = 1.75;
 /// anything solid or to where the boss fell (its loot lies there).
 const PORTAL_CLEAR: f32 = 1.2;
 
-/// The portal within the player's reach, if `portal` is open and the
-/// player at `pos` is near enough to step through.
+/// The portal within the player's reach, if `portal` is open, is not
+/// shutting, and the player at `pos` is near enough to step through.
 pub fn portal_in_reach(portal: Option<&Portal>, pos: Vec2) -> bool {
-    portal.is_some_and(|p| p.open() >= 1.0 && p.pos.distance(pos) <= PORTAL_REACH)
+    portal.is_some_and(|p| !p.shutting && p.open() >= 1.0 && p.pos.distance(pos) <= PORTAL_REACH)
 }
 
 /// Which of `npcs` the player at `pos`, looking along `forward`, is turned
@@ -267,11 +304,7 @@ impl Layout {
             })
             .collect();
         Self {
-            portal: Portal {
-                pos: centre(plan.one(Mark::Portal)),
-                yaw: south,
-                age: PORTAL_OPEN_TIME,
-            },
+            portal: Portal::standing(centre(plan.one(Mark::Portal)), south),
             arrival: centre(plan.one(Mark::Arrival)),
             arrival_yaw: south,
             npcs: vec![
@@ -318,7 +351,8 @@ pub struct Town {
     /// What the merchant has for sale this visit.
     pub stock: Stock,
     /// The depth the portal leads to: the first floor of the layer the
-    /// player has yet to enter.
+    /// player has yet to enter, or on a visit by waystone (spec 4.1c) the
+    /// floor they came from.
     pub leads_to: u32,
     /// The lit windows of the houses round the square.
     pub windows: Vec<crate::town_mesh::Window>,
@@ -344,6 +378,13 @@ impl World {
     /// the floor at depth `leads_to`. The merchant lays out fresh goods,
     /// and the player is rested: health, mana and stamina are full again.
     pub fn enter_town(&mut self, leads_to: u32) {
+        self.arrive_in_town(leads_to, false);
+    }
+
+    /// As [`World::enter_town`]. On a `visit`, by a waystone's portal from
+    /// the floor at `leads_to`, the merchant's goods are that visit's own:
+    /// not the ones laid out before the layer.
+    pub(crate) fn arrive_in_town(&mut self, leads_to: u32, visit: bool) {
         let layout = Layout::new();
         let leads_to = leads_to.max(1);
         let pitch = self.player.pitch;
@@ -363,12 +404,12 @@ impl World {
         self.portal = Some(layout.portal);
         // What the trainer has to teach, in line with the level reached.
         crate::training::refresh(&mut self.character);
-        let stock = Stock::for_visit(
-            self.run.seed,
-            layer_of(leads_to),
-            self.character.class,
-            &mut self.ids,
-        );
+        let class = self.character.class;
+        let stock = if visit {
+            Stock::for_call(self.run.seed, leads_to, class, &mut self.ids)
+        } else {
+            Stock::for_visit(self.run.seed, layer_of(leads_to), class, &mut self.ids)
+        };
         self.town = Some(Town {
             npcs: layout.npcs,
             fixtures: layout.fixtures,
@@ -386,11 +427,17 @@ impl World {
     }
 
     /// Takes the player out of [Town] and down to the floor its portal
-    /// leads to. Does nothing anywhere else.
+    /// leads to: the first of the layer ahead, or on a visit by waystone
+    /// the floor they came from, as they left it. Does nothing anywhere
+    /// else.
     pub fn leave_town(&mut self) {
         let Some(town) = self.town.take() else {
             return;
         };
+        if let Some(parked) = self.parked.take() {
+            self.come_back(parked);
+            return;
+        }
         self.run.depth = town.leads_to.max(1);
         self.set_floor(self.run.generate_floor());
     }
@@ -406,9 +453,8 @@ impl World {
         let pos = portal_spot(&self.floor, &solids, fell);
         let toward = self.player.pos - pos;
         self.portal = Some(Portal {
-            pos,
-            yaw: toward.x.atan2(-toward.y),
             age: 0.0,
+            ..Portal::standing(pos, toward.x.atan2(-toward.y))
         });
         self.combat.fixed.push((pos, PORTAL_RADIUS));
         self.notify("A portal opens");
@@ -425,10 +471,10 @@ impl World {
     pub(crate) fn use_in_town(&mut self) -> Option<Used> {
         let me = Listener::of(&self.player);
         if portal_in_reach(self.portal.as_ref(), self.player.pos) {
-            self.travel = if self.town.is_some() {
-                Travel::FromTown
-            } else {
-                Travel::ToTown
+            self.travel = match self.portal {
+                _ if self.town.is_some() => Travel::FromTown,
+                Some(portal) if portal.called => Travel::Visit,
+                _ => Travel::ToTown,
             };
             self.phase = Phase::Leaving { t: 0.0 };
             if let Some(cue) = sound::portal_cue() {
@@ -465,9 +511,13 @@ impl World {
     /// now, as a prompt.
     pub(crate) fn town_prompt(&self) -> Option<String> {
         if portal_in_reach(self.portal.as_ref(), self.player.pos) {
-            return Some(match &self.town {
-                Some(town) => format!("E  Portal to layer {}", layer_of(town.leads_to)),
-                None => "E  Portal to town".to_string(),
+            return Some(match (&self.town, &self.parked) {
+                // The run stands at the floor they came from all the while.
+                (Some(_), Some(_)) => {
+                    format!("E  Portal back to floor {}", self.run.floor_in_layer())
+                }
+                (Some(town), None) => format!("E  Portal to layer {}", layer_of(town.leads_to)),
+                (None, _) => "E  Portal to town".to_string(),
             });
         }
         let town = self.town.as_ref()?;
@@ -572,9 +622,8 @@ mod tests {
     #[test]
     fn a_portal_cannot_be_taken_until_it_is_open_and_near() {
         let mut portal = Portal {
-            pos: Vec2::new(5.5, 5.5),
-            yaw: 0.0,
             age: 0.0,
+            ..Portal::standing(Vec2::new(5.5, 5.5), 0.0)
         };
         let near = portal.pos + Vec2::X;
         assert_eq!(portal.open(), 0.0);
@@ -583,6 +632,12 @@ mod tests {
         assert!(portal_in_reach(Some(&portal), near));
         assert!(!portal_in_reach(Some(&portal), portal.pos + Vec2::X * 2.0));
         assert!(!portal_in_reach(None, near));
+        // One that is shutting cannot be taken, and is soon gone.
+        portal.shut();
+        assert!(!portal_in_reach(Some(&portal), near));
+        assert!(portal.tick(PORTAL_OPEN_TIME / 2.0));
+        assert!(portal.open() < 1.0 && portal.open() > 0.0);
+        assert!(!portal.tick(PORTAL_OPEN_TIME / 2.0), "shut and gone");
     }
 
     #[test]

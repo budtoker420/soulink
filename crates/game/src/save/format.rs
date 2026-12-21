@@ -70,18 +70,38 @@ pub struct FloorState {
     pub explored: (u32, u32, Vec<bool>),
     /// The secret doors found.
     pub doors_found: Vec<(u32, u32)>,
-    /// The portal a fallen boss left: where it stands and the way it faces.
+    /// The open portal: where it stands and the way it faces.
     pub portal: Option<(Vec2, f32)>,
+    /// Whether that portal is one a waystone called up, and not one a
+    /// fallen boss left.
+    pub called: bool,
     /// How many secret rooms an elixir has found here.
     pub deeds: u64,
+}
+
+/// The floor a character visiting [Town] by waystone left behind, which
+/// the town's portal takes them back to: the floor at the save's depth.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Back {
+    /// Where they stood on it as they stepped through, and the way they
+    /// faced.
+    pub pos: Vec2,
+    pub yaw: f32,
+    /// The floor as they left it.
+    pub floor: FloorState,
 }
 
 /// Where a saved character is, and what of the place is theirs alone.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Spot {
     /// In [Town], with its portal leading to the floor at depth `leads_to`
-    /// and the merchant's goods as they stand.
-    Town { leads_to: u32, stock: Vec<Item> },
+    /// and the merchant's goods as they stand. On a visit by waystone
+    /// (spec 4.1c), `back` is the floor they came from and go back to.
+    Town {
+        leads_to: u32,
+        stock: Vec<Item>,
+        back: Option<Back>,
+    },
     /// On the floor the run has reached.
     Floor(FloorState),
 }
@@ -251,6 +271,49 @@ fn bits_text(bits: &[bool]) -> String {
         .collect()
 }
 
+/// Writes the lines that tell of a floor of the dungeon, each through
+/// `line` as a key and its value.
+fn floor_lines(f: &FloorState, line: &mut impl FnMut(&str, String)) {
+    line("floor", format!("{:016x}", f.fingerprint));
+    for e in &f.enemies {
+        line(
+            "enemy",
+            format!(
+                "{:016x} {} {} {} {} {}",
+                e.loot_seed,
+                e.pos.x,
+                e.pos.y,
+                e.yaw,
+                e.health,
+                u8::from(e.awake)
+            ),
+        );
+    }
+    let chests: String = f
+        .chests_open
+        .iter()
+        .map(|&open| if open { '1' } else { '0' })
+        .collect();
+    line("chests", chests);
+    let props: Vec<String> = f.props.iter().map(u8::to_string).collect();
+    line("props", props.join(" "));
+    for (item, pos) in &f.ground {
+        line("ground", format!("{} {} {}", pos.x, pos.y, item_text(item)));
+    }
+    let (w, h, bits) = &f.explored;
+    line("explored", format!("{w} {h} {}", bits_text(bits)));
+    for (x, y) in &f.doors_found {
+        line("door", format!("{x} {y}"));
+    }
+    if let Some((pos, yaw)) = f.portal {
+        // A last word since waystones came in, on the portals they call
+        // up; a boss's is written as it always was.
+        let called = if f.called { " called" } else { "" };
+        line("portal", format!("{} {} {yaw}{called}", pos.x, pos.y));
+    }
+    line("deeds", f.deeds.to_string());
+}
+
 impl Save {
     /// The save as the text of its file.
     pub fn to_text(&self) -> String {
@@ -313,50 +376,29 @@ impl Save {
             line(key, format!("{cell} {}", item_text(item)));
         }
         match &self.spot {
-            Spot::Town { leads_to, stock } => {
+            Spot::Town {
+                leads_to,
+                stock,
+                back,
+            } => {
                 line("place", "town".to_string());
                 line("leads_to", leads_to.to_string());
                 for item in stock {
                     line("stock", item_text(item));
                 }
+                // Written since waystones came in: the floor a visit goes
+                // back to, in the lines a floor always had.
+                if let Some(back) = back {
+                    line(
+                        "back",
+                        format!("{} {} {}", back.pos.x, back.pos.y, back.yaw),
+                    );
+                    floor_lines(&back.floor, &mut line);
+                }
             }
             Spot::Floor(f) => {
                 line("place", "floor".to_string());
-                line("floor", format!("{:016x}", f.fingerprint));
-                for e in &f.enemies {
-                    line(
-                        "enemy",
-                        format!(
-                            "{:016x} {} {} {} {} {}",
-                            e.loot_seed,
-                            e.pos.x,
-                            e.pos.y,
-                            e.yaw,
-                            e.health,
-                            u8::from(e.awake)
-                        ),
-                    );
-                }
-                let chests: String = f
-                    .chests_open
-                    .iter()
-                    .map(|&open| if open { '1' } else { '0' })
-                    .collect();
-                line("chests", chests);
-                let props: Vec<String> = f.props.iter().map(u8::to_string).collect();
-                line("props", props.join(" "));
-                for (item, pos) in &f.ground {
-                    line("ground", format!("{} {} {}", pos.x, pos.y, item_text(item)));
-                }
-                let (w, h, bits) = &f.explored;
-                line("explored", format!("{w} {h} {}", bits_text(bits)));
-                for (x, y) in &f.doors_found {
-                    line("door", format!("{x} {y}"));
-                }
-                if let Some((pos, yaw)) = f.portal {
-                    line("portal", format!("{} {} {yaw}", pos.x, pos.y));
-                }
-                line("deeds", f.deeds.to_string());
+                floor_lines(f, &mut line);
             }
         }
         format!("# A Dungeon Engine character. Written by the game; not meant to be edited.\n{out}")
@@ -744,6 +786,22 @@ impl Save {
                     .all("stock")
                     .map(|value| parse_item("stock", value))
                     .collect::<Result<_, _>>()?,
+                // Read since waystones came in; a file from before has no
+                // such line, so it reads as it always did and the version
+                // stands.
+                back: match lines.opt("back") {
+                    None => None,
+                    Some(value) => {
+                        let mut w = Words::of("back", value);
+                        let (pos, yaw) = (w.point()?, w.float()?);
+                        w.end()?;
+                        Some(Back {
+                            pos,
+                            yaw,
+                            floor: parse_floor(&lines)?,
+                        })
+                    }
+                },
             },
             "floor" => Spot::Floor(parse_floor(&lines)?),
             other => return Err(format!("place: no such place as {other:?}")),
@@ -844,13 +902,20 @@ fn parse_floor(lines: &Lines<'_>) -> Result<FloorState, String> {
         w.end()?;
     }
 
-    let portal = match lines.opt("portal") {
-        None => None,
+    // A portal a waystone called up says so in a last word; a boss's has
+    // none, as it never did.
+    let (portal, called) = match lines.opt("portal") {
+        None => (None, false),
         Some(value) => {
             let mut w = Words::of("portal", value);
             let portal = (w.point()?, w.float()?);
+            let called = match w.next() {
+                None => false,
+                Some("called") => true,
+                Some(other) => return Err(format!("portal: {other:?} is one thing too many")),
+            };
             w.end()?;
-            Some(portal)
+            (Some(portal), called)
         }
     };
 
@@ -863,6 +928,7 @@ fn parse_floor(lines: &Lines<'_>) -> Result<FloorState, String> {
         explored: (w, h, bits),
         doors_found,
         portal,
+        called,
         deeds: lines.num("deeds")?,
     })
 }
@@ -932,6 +998,7 @@ pub(crate) mod tests {
                 explored: (7, 5, bits),
                 doors_found: vec![(3, 4), (11, 2)],
                 portal: Some((Vec2::new(9.5, 9.5), 3.0)),
+                called: false,
                 deeds: 2,
             }),
         }
@@ -962,15 +1029,116 @@ pub(crate) mod tests {
         save.spot = Spot::Town {
             leads_to: 6,
             stock: stock.clone(),
+            back: None,
         };
         let back = Save::parse(&save.to_text()).unwrap();
-        assert_eq!(back.spot, Spot::Town { leads_to: 6, stock });
+        assert_eq!(
+            back.spot,
+            Spot::Town {
+                leads_to: 6,
+                stock,
+                back: None
+            }
+        );
         // With nothing left on the stall, too.
         save.spot = Spot::Town {
             leads_to: 1,
             stock: Vec::new(),
+            back: None,
         };
         assert_eq!(Save::parse(&save.to_text()).unwrap().spot, save.spot);
+    }
+
+    #[test]
+    fn a_visit_by_waystone_keeps_the_floor_it_goes_back_to() {
+        let mut save = sample(Class::Ranger);
+        let Spot::Floor(floor) = save.spot.clone() else {
+            panic!("the sample is on a floor");
+        };
+        // The floor they left has their own portal standing on it.
+        let floor = FloorState {
+            called: true,
+            ..floor
+        };
+        save.spot = Spot::Town {
+            leads_to: save.depth,
+            stock: Vec::new(),
+            back: Some(Back {
+                pos: Vec2::new(14.25, 9.5),
+                yaw: -1.5,
+                floor,
+            }),
+        };
+        let text = save.to_text();
+        assert!(text.contains("\nplace = town\n"));
+        assert!(text.contains("\nback = 14.25 9.5 -1.5\n"));
+        assert!(text.contains("\nportal = 9.5 9.5 3 called\n"), "{text}");
+        let back = Save::parse(&text).unwrap_or_else(|e| panic!("{e}\n{text}"));
+        assert_eq!(back.spot, save.spot);
+        assert_eq!(back.to_text(), text, "writing it again changes nothing");
+        // The list still says where they are: in town.
+        assert!(matches!(
+            back.summary(SaveId("a".to_string())).at,
+            Where::Town { .. }
+        ));
+        // A visit with its floor gone missing, or half there, is no save.
+        let broken: String = text
+            .lines()
+            .filter(|line| !line.starts_with("explored"))
+            .map(|line| format!("{line}\n"))
+            .collect();
+        assert!(Save::parse(&broken).unwrap_err().contains("explored"));
+        for bad in ["back = 1 2", "back = 1 2 3 4", "back = 1 x 3"] {
+            let text = text.replace("back = 14.25 9.5 -1.5", bad);
+            assert!(Save::parse(&text).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_called_portal_is_told_from_a_boss_s_and_the_version_stands() {
+        let mut save = sample(Class::Barbarian);
+        let Spot::Floor(floor) = &mut save.spot else {
+            panic!("the sample is on a floor");
+        };
+        // A boss's portal is written as it always was.
+        assert!(!floor.called);
+        assert!(save.to_text().contains("\nportal = 9.5 9.5 3\n"));
+        let Spot::Floor(floor) = &mut save.spot else {
+            unreachable!()
+        };
+        floor.called = true;
+        let text = save.to_text();
+        assert!(text.contains("\nportal = 9.5 9.5 3 called\n"));
+        assert_eq!(Save::parse(&text).unwrap().spot, save.spot);
+        assert!(text.contains("\nversion = 1\n"));
+        // Any other last word is one thing too many.
+        let bad = text.replace("3 called", "3 summoned");
+        assert!(Save::parse(&bad).is_err());
+        let bad = text.replace("3 called", "3 called twice");
+        assert!(Save::parse(&bad).is_err());
+        // A waystone itself is carried and comes back.
+        let stone = Item {
+            id: ItemId(4242),
+            name: "Waystone".to_string(),
+            rarity: Rarity::Common,
+            kind: ItemKind::Consumable(Consumable::Waystone),
+            bonuses: Attributes::ZERO,
+            item_level: 3,
+            enchants: Vec::new(),
+        };
+        let cell = (0..BELT_SIZE)
+            .find(|&i| save.character.inventory.get(Place::Belt(i)).is_none())
+            .expect("the sample's belt has a free cell");
+        assert!(
+            save.character
+                .inventory
+                .restore(Place::Belt(cell), stone.clone())
+        );
+        let back = Save::parse(&save.to_text()).unwrap();
+        assert_eq!(
+            back.character.inventory.get(Place::Belt(cell)),
+            Some(&stone)
+        );
     }
 
     #[test]
@@ -1151,6 +1319,7 @@ pub(crate) mod tests {
         save.spot = Spot::Town {
             leads_to: 6,
             stock: vec![carried.clone()],
+            back: None,
         };
         let back = Save::parse(&save.to_text()).unwrap();
         assert_eq!(back.spot, save.spot);
@@ -1273,13 +1442,15 @@ pub(crate) mod tests {
         save.spot = Spot::Town {
             leads_to: 11,
             stock: stock.clone(),
+            back: None,
         };
         let back = Save::parse(&save.to_text()).unwrap();
         assert_eq!(
             back.spot,
             Spot::Town {
                 leads_to: 11,
-                stock
+                stock,
+                back: None
             }
         );
     }
@@ -1503,6 +1674,7 @@ pub(crate) mod tests {
             spot: Spot::Town {
                 leads_to: 11,
                 stock: Vec::new(),
+                back: None,
             },
             ..save
         };

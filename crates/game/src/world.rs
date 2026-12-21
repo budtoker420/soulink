@@ -108,8 +108,12 @@ pub enum Travel {
     Stairs,
     /// Through a slain boss's portal, to [Town].
     ToTown,
-    /// Through [Town]'s portal, to the first floor of the next layer.
+    /// Through [Town]'s portal: to the first floor of the next layer, or
+    /// on a visit by waystone back to the floor it was made from.
     FromTown,
+    /// Through a portal a waystone called up, to [Town] for a visit: the
+    /// floor is kept as it stands, to come back to (spec 4.1c).
+    Visit,
 }
 
 pub struct World {
@@ -183,9 +187,12 @@ pub struct World {
     /// [Town], while the player is in it: `floor` is then the town itself
     /// and `run.depth` the last floor they left (or 1 before the first).
     pub town: Option<Town>,
-    /// The open portal on this floor, if there is one: [Town]'s own, or the
-    /// one a layer's boss leaves behind.
+    /// The open portal on this floor, if there is one: [Town]'s own, the
+    /// one a layer's boss leaves behind, or one a waystone called up.
     pub portal: Option<Portal>,
+    /// The floor a visit to [Town] by waystone was made from, kept as it
+    /// was left, while the player is away from it (spec 4.1c).
+    pub parked: Option<crate::waystone::Parked>,
     /// Where the fade the player is leaving by leads.
     pub travel: Travel,
     /// Which of the townsfolk the player is dealing with: their screen is
@@ -273,6 +280,7 @@ impl World {
             coin_feed: crate::purse::CoinFeed::default(),
             town: None,
             portal: None,
+            parked: None,
             travel: Travel::default(),
             dealing: None,
             shop: ShopScreen::new(),
@@ -303,14 +311,28 @@ impl World {
 
     /// Drinks from belt cell `cell` and tells the player how it went: in the
     /// inventory screen's status bar while that is open, else on the HUD.
+    ///
+    /// A waystone is not drunk but set down, and opens its portal
+    /// ([`World::set_waystone`]).
     pub fn drink_belt(&mut self, cell: usize) -> crate::potions::Drink {
-        let drink = crate::potions::drink_from(
-            items::Place::Belt(cell),
-            &mut self.character,
-            &mut self.combat.fighter,
-            &mut self.effects,
-        );
-        if let Some(cue) = crate::sound::drink_cue(&drink) {
+        let place = items::Place::Belt(cell);
+        let stone = self.character.inventory.get(place).is_some_and(|item| {
+            item.kind == items::ItemKind::Consumable(items::Consumable::Waystone)
+        });
+        let drink = if stone {
+            self.set_waystone(place)
+        } else {
+            crate::potions::drink_from(
+                place,
+                &mut self.character,
+                &mut self.combat.fighter,
+                &mut self.effects,
+            )
+        };
+        // A stone set down is heard as its portal tearing open, not as a
+        // swallow.
+        let swallowed = !(stone && matches!(drink, crate::potions::Drink::Drank(_)));
+        if swallowed && let Some(cue) = crate::sound::drink_cue(&drink) {
             let me = crate::sound::Listener::of(&self.player);
             self.sfx.play(cue, me, false);
         }
@@ -471,6 +493,12 @@ impl World {
         }
     }
 
+    /// The floor under the player is not the one whose mesh was last
+    /// uploaded: it is uploaded afresh at the next frame.
+    pub(crate) fn floor_changed(&mut self) {
+        self.mesh_dirty = true;
+    }
+
     /// Whether the floor mesh on the GPU is out of date.
     #[cfg(test)]
     pub fn mesh_dirty(&self) -> bool {
@@ -547,6 +575,8 @@ impl World {
     /// goes with it: its torches, what sounds on it, its enemies and
     /// chests, and for a floor of the dungeon its furnishings. Whatever lay
     /// about on the last floor is gone, and so are its portal and [Town].
+    /// (A floor kept for a visit by waystone is not put back this way: see
+    /// [`World::come_back`].)
     pub(crate) fn set_floor(&mut self, floor: Floor) {
         let in_town = floor.kind == dungeon::FloorKind::Town;
         self.made = crate::save::world::AsMade::of(&floor);
@@ -830,8 +860,10 @@ impl World {
         self.on_floor_for += dt;
         self.xp_feed.tick(dt);
         self.coin_feed.tick(dt);
-        if let Some(portal) = &mut self.portal {
-            portal.age += dt;
+        if let Some(portal) = &mut self.portal
+            && !portal.tick(dt)
+        {
+            self.portal_gone();
         }
         if let Some((_, left)) = &mut self.notice {
             *left -= dt;
@@ -861,6 +893,7 @@ impl World {
                         // The portal back leads to the floor after this one.
                         Travel::ToTown => self.enter_town(self.run.depth.saturating_add(1)),
                         Travel::FromTown => self.leave_town(),
+                        Travel::Visit => self.visit_town(),
                     }
                     self.phase = Phase::Arriving { t: 0.0 };
                     // Arrived: the run is kept from here.

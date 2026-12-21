@@ -10,7 +10,7 @@
 
 use dungeon::Floor;
 
-use super::format::{EnemyState, FloorState, Save, Spot, fingerprint};
+use super::format::{Back, EnemyState, FloorState, Save, Spot, fingerprint};
 use crate::{
     collision,
     combat::{self, Mind},
@@ -21,7 +21,8 @@ use crate::{
     player::{self, Player},
     potions::Effects,
     run::Run,
-    town::{PORTAL_OPEN_TIME, PORTAL_RADIUS, Portal},
+    town::{PORTAL_RADIUS, Portal},
+    waystone::Parked,
     world::{Phase, World},
 };
 
@@ -65,6 +66,12 @@ impl World {
             Some(town) => Spot::Town {
                 leads_to: town.leads_to,
                 stock: town.stock.items.clone(),
+                // On a visit by waystone, the floor it goes back to.
+                back: self.parked.as_ref().map(|parked| Back {
+                    pos: parked.pos,
+                    yaw: parked.yaw,
+                    floor: parked.state.clone(),
+                }),
             },
             None => Spot::Floor(self.floor_state()),
         };
@@ -87,8 +94,10 @@ impl World {
     }
 
     /// What has changed on this floor of the dungeon since it was made.
-    fn floor_state(&self) -> FloorState {
+    pub(crate) fn floor_state(&self) -> FloorState {
         let hidden = self.floor.secret_doors();
+        // A portal that is shutting is as good as gone.
+        let portal = self.portal.filter(|p| !p.shutting);
         FloorState {
             fingerprint: self.made.fingerprint,
             enemies: self
@@ -123,7 +132,8 @@ impl World {
                 .copied()
                 .filter(|door| !hidden.contains(door))
                 .collect(),
-            portal: self.portal.map(|p| (p.pos, p.yaw)),
+            portal: portal.map(|p| (p.pos, p.yaw)),
+            called: portal.is_some_and(|p| p.called),
             deeds: self.deeds,
         }
     }
@@ -143,11 +153,27 @@ impl World {
         crate::training::refresh(&mut world.character);
         world.kills = save.kills;
         let as_left = match &save.spot {
-            Spot::Town { leads_to, stock } => {
-                world.enter_town(*leads_to);
+            Spot::Town {
+                leads_to,
+                stock,
+                back,
+            } => {
+                // A visit by waystone goes back to the floor the run is on.
+                let leads_to = if back.is_some() {
+                    save.depth
+                } else {
+                    *leads_to
+                };
+                world.arrive_in_town(leads_to, back.is_some());
                 if let Some(town) = &mut world.town {
                     town.stock.items = stock.clone();
                 }
+                world.parked = back.as_ref().map(|back| Parked {
+                    pos: back.pos,
+                    yaw: back.yaw,
+                    state: back.floor.clone(),
+                    live: None,
+                });
                 true
             }
             Spot::Floor(state) => world.restore_floor(state),
@@ -165,6 +191,12 @@ impl World {
                     .town
                     .iter()
                     .flat_map(|town| town.stock.items.iter().map(|item| item.id.0)),
+            )
+            .chain(
+                world
+                    .parked
+                    .iter()
+                    .flat_map(|parked| parked.state.ground.iter().map(|(item, _)| item.id.0)),
             )
             .max()
             .unwrap_or(0);
@@ -199,7 +231,7 @@ impl World {
     /// Brings this floor, fresh from the generator, to how `state` says it
     /// was left. False, and nothing is changed, if `state` is not of this
     /// floor as it is made now.
-    fn restore_floor(&mut self, state: &FloorState) -> bool {
+    pub(crate) fn restore_floor(&mut self, state: &FloorState) -> bool {
         let known = |e: &EnemyState| {
             self.combat
                 .enemies
@@ -269,9 +301,8 @@ impl World {
         if let Some((pos, yaw)) = state.portal {
             // Long open, as it was by the time anyone could leave by it.
             self.portal = Some(Portal {
-                pos,
-                yaw,
-                age: PORTAL_OPEN_TIME,
+                called: state.called,
+                ..Portal::standing(pos, yaw)
             });
             self.combat.fixed.push((pos, PORTAL_RADIUS));
         }

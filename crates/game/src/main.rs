@@ -49,6 +49,7 @@ mod town_mesh;
 mod trainer_ui;
 mod training;
 mod traits;
+mod waystone;
 mod world;
 
 use std::process::ExitCode;

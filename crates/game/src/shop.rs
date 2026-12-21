@@ -127,6 +127,9 @@ pub struct Stock {
 
 /// Salts the merchant's stream so it never lines up with a floor's.
 const STOCK_SALT: u64 = 0x5709_C0DE;
+/// Tells the goods of a visit by waystone from the ones laid out before
+/// the layer.
+const CALL_SALT: u64 = 0xCA11_ED00_0000;
 
 /// The rarity weights of the merchant's gear: common, uncommon, rare. Never
 /// better.
@@ -161,11 +164,26 @@ impl Stock {
     /// three and rare the rest: never better, so a piece carries one enchant
     /// at most.
     pub fn for_visit(seed: u64, layer: u32, class: Class, ids: &mut ItemIds) -> Stock {
-        let depth = (layer.max(1) - 1)
-            .saturating_mul(crate::run::FLOORS_PER_LAYER)
-            .saturating_add(1);
+        let depth = first_floor(layer);
         let mut rng = Rng::for_floor(seed, depth, STOCK_SALT ^ class as u64);
-        let mut smith = Smith::new(&mut rng, ids, class, depth);
+        Self::laid_out(&mut rng, depth, class, ids)
+    }
+
+    /// What the merchant has on a visit by waystone from the floor at
+    /// `from` (spec 4.1c): goods of the same sorts and the same make as
+    /// [`Stock::for_visit`] lays out before that floor's layer, but that
+    /// visit's own, so what was bought before the layer is not there to
+    /// buy again. The same seed, floor and class always give the same.
+    pub fn for_call(seed: u64, from: u32, class: Class, ids: &mut ItemIds) -> Stock {
+        let from = from.max(1);
+        let layer = (from - 1) / crate::run::FLOORS_PER_LAYER + 1;
+        let mut rng = Rng::for_floor(seed, from, STOCK_SALT ^ CALL_SALT ^ class as u64);
+        Self::laid_out(&mut rng, first_floor(layer), class, ids)
+    }
+
+    /// The goods themselves, rolled from `rng` and made for `depth`.
+    fn laid_out(rng: &mut Rng, depth: u32, class: Class, ids: &mut ItemIds) -> Stock {
+        let mut smith = Smith::new(rng, ids, class, depth);
         let mut items = Vec::new();
 
         for _ in 0..smith.rng.int(3, 5) {
@@ -208,6 +226,13 @@ impl Stock {
         items.push(smith.jewel(kind, r));
         Stock { items }
     }
+}
+
+/// The depth of the first floor of `layer` (1 is the first layer).
+fn first_floor(layer: u32) -> u32 {
+    (layer.max(1) - 1)
+        .saturating_mul(crate::run::FLOORS_PER_LAYER)
+        .saturating_add(1)
 }
 
 /// Why a trade did not happen.
@@ -551,6 +576,30 @@ mod tests {
         let b = Stock::for_visit(1, 2, Class::Mage, &mut ids);
         let seen: HashSet<ItemId> = a.items.iter().chain(&b.items).map(|i| i.id).collect();
         assert_eq!(seen.len(), a.items.len() + b.items.len());
+    }
+
+    #[test]
+    fn a_visit_by_waystone_has_goods_of_its_own_made_for_the_layer() {
+        let called = |seed, from, class| Stock::for_call(seed, from, class, &mut ItemIds::new());
+        let before = |seed, layer, class| Stock::for_visit(seed, layer, class, &mut ItemIds::new());
+        for class in Class::ALL {
+            for from in 1..=12u32 {
+                let layer = (from - 1) / crate::run::FLOORS_PER_LAYER + 1;
+                let goods = called(9, from, class);
+                assert_eq!(goods, called(9, from, class), "the same each time");
+                assert_ne!(goods, called(10, from, class));
+                assert_ne!(goods, called(9, from + 1, class));
+                // Not what was laid out before the layer, on its first
+                // floor or any other.
+                assert_ne!(goods, before(9, layer, class), "{class:?} from {from}");
+                // But no better made: for the layer's first floor.
+                let first = (layer - 1) * crate::run::FLOORS_PER_LAYER + 1;
+                assert!(goods.items.iter().all(|it| it.item_level == first));
+                assert!(goods.items.iter().any(|it| it.is_consumable()));
+                assert!(goods.items.iter().any(|it| !it.is_consumable()));
+            }
+        }
+        assert_eq!(called(9, 0, Class::Mage), called(9, 1, Class::Mage));
     }
 
     #[test]

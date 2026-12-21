@@ -623,9 +623,8 @@ mod tests {
 
     fn portal(age: f32) -> Portal {
         Portal {
-            pos: Vec2::new(8.5, 2.5),
-            yaw: 0.3,
             age,
+            ..Portal::standing(Vec2::new(8.5, 2.5), 0.3)
         }
     }
 
