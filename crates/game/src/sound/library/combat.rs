@@ -473,6 +473,121 @@ pub(super) fn guard_break(d: &mut Dice) -> Vec<f32> {
     done(l)
 }
 
+// ----- the skills ---------------------------------------------------------------------
+
+/// Seconds into a whirl at which it is loudest: as the blow lands with a
+/// sword. The sound module plays it quicker for fists and slower and later
+/// for a heavy weapon, whose whirls take longer to wind up.
+pub(crate) const WHIRL_PEAK: f32 = 0.17;
+
+/// Whirl: a long, round whoosh. It swells as the weapon is drawn back and
+/// swept across, loudest as it lands, then carries on round behind,
+/// falling away and coming back fainter and darker as the blade comes
+/// round again. Rounder than a swing: a broader band, lower down.
+pub(super) fn whirl(d: &mut Dice) -> Vec<f32> {
+    let peak = d.vary(WHIRL_PEAK, 0.04);
+    let fall = d.vary(0.3, 0.08);
+    let round = d.vary(0.42, 0.05);
+    let seconds = peak + 0.78;
+    let env = move |t: f32| {
+        let taper = 1.0 - bump(t, seconds - 0.2, seconds, seconds + 0.2);
+        let taper = if t >= seconds { 0.0 } else { taper };
+        if t < peak {
+            (t / peak).powi(2)
+        } else {
+            let u = t - peak;
+            (-u / fall).exp() * (0.6 + 0.4 * (TAU * u / round).cos()) * taper
+        }
+    };
+    let (lo, hi) = (d.vary(170.0, 0.08), d.vary(620.0, 0.1));
+    let raw = pink(d, samples(seconds + 0.02));
+    let swept = sweep(&raw, Shape::BandPass, |t| lo + (hi - lo) * env(t), |_| 1.2);
+    let mut air = lowpass4(&swept, 1300.0);
+    shape(&mut air, env);
+    let mut l = Layers::new();
+    l.add(&air, 0.0, 1.0);
+    // The weight of the air thrown round.
+    let mut weight = band4(&pink(d, samples(seconds + 0.02)), 35.0, 200.0);
+    shape(&mut weight, |t| env(t).powi(2));
+    l.add(&weight, 0.0, 0.6);
+    done(l)
+}
+
+/// Three strings let go a hair apart, each with its limbs' knock and its
+/// arrow's breath, a little out of tune with one another: one thick
+/// release rather than the same one three times over.
+pub(super) fn volley_release(d: &mut Dice) -> Vec<f32> {
+    let mut l = Layers::new();
+    let mut at = 0.0;
+    for (tune, gain) in [(1.0, 1.0), (1.06, 0.85), (0.95, 0.8)] {
+        let f = d.vary(100.0, 0.04) * tune;
+        let string = lowpass4(&pluck(d, f, 0.5, 0.18, 0.3), 2500.0);
+        l.add(&string, at, gain);
+        let f = d.vary(190.0, 0.08);
+        l.add(&hollow(d, f, 0.09), at, 0.5 * gain);
+        let rise = d.range(800.0, 1100.0);
+        let raw = pink(d, samples(0.08));
+        let swept = sweep(
+            &raw,
+            Shape::BandPass,
+            |t| 700.0 + rise * (t / 0.08),
+            |_| 1.5,
+        );
+        let mut thwip = lowpass4(&swept, 2500.0);
+        shape(&mut thwip, |t| bump(t, 0.0, 0.012, 0.08));
+        l.add(&thwip, at + 0.004, 0.3 * gain);
+        at += d.range(0.006, 0.012);
+    }
+    done(l)
+}
+
+/// Piercing Shot drawn: the bow bent further and harder than for a plain
+/// shot, the creak quicker and higher as the limbs tighten, the hand
+/// rubbing on the grip, and the string straining under it all.
+pub(super) fn piercing_draw(d: &mut Dice) -> Vec<f32> {
+    let len = d.range(0.55, 0.58);
+    let full = len * 0.88;
+    let mut l = Layers::new();
+    let (from, to) = (d.range(26.0, 32.0), d.range(70.0, 85.0));
+    let base = d.vary(430.0, 0.08);
+    let mut creak = bend(d, len, from, to, base);
+    shape(&mut creak, |t| bump(t, 0.0, full, len));
+    l.add(&creak, 0.0, 0.75);
+    let mut rub = band4(&pink(d, samples(len)), 250.0, 1500.0);
+    shape(&mut rub, |t| bump(t, 0.0, full * 0.7, len));
+    l.add(&rub, 0.0, 0.3);
+    // The string under strain: a faint tone tightening upward.
+    let (lo, hi) = (d.vary(260.0, 0.05), d.vary(420.0, 0.05));
+    let strain = glide(len, lo, hi, len * 0.5, |t| bump(t, 0.1, full, len));
+    l.add(&strain, 0.0, 0.12);
+    done(l)
+}
+
+/// Piercing Shot loosed: harder and sharper than a plain release. The
+/// string slaps the bracer, rings higher and brighter, the limbs knock
+/// harder with weight under them, and the arrow is gone in a quick thwip.
+pub(super) fn piercing_release(d: &mut Dice) -> Vec<f32> {
+    let mut l = Layers::new();
+    l.add(&burst(d, 0.008, 0.0012, 1200.0, 5000.0), 0.0, 0.45);
+    let f = d.vary(118.0, 0.05);
+    let string = lowpass4(&pluck(d, f, 0.5, 0.75, 0.22), 3200.0);
+    l.add(&string, 0.0, 1.0);
+    let f = d.vary(240.0, 0.08);
+    l.add(&hollow(d, f, 0.07), 0.0, 0.7);
+    l.add(&thud(d, 150.0, 70.0, 0.025), 0.0, 0.35);
+    let raw = pink(d, samples(0.06));
+    let swept = sweep(
+        &raw,
+        Shape::BandPass,
+        |t| 1000.0 + 1800.0 * (t / 0.06),
+        |_| 1.8,
+    );
+    let mut thwip = lowpass4(&swept, 3500.0);
+    shape(&mut thwip, |t| bump(t, 0.0, 0.008, 0.06));
+    l.add(&thwip, 0.003, 0.4);
+    done(l)
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::{SoundId, mean};
@@ -523,5 +638,41 @@ mod tests {
         assert!(parry.seconds > block.seconds);
         assert!(broken.low > parry.low);
         assert!(broken.centroid < parry.centroid);
+    }
+
+    #[test]
+    fn a_whirl_is_a_longer_rounder_whoosh_that_peaks_as_it_lands() {
+        use crate::sound::{analysis::measure, dsp::samples};
+        let whirl = mean(SoundId::Whirl);
+        let heavy = mean(SoundId::SwingHeavy);
+        // Longer than any swing, and as soft: air, no hiss.
+        assert!(whirl.seconds > heavy.seconds + 0.2, "{whirl:?}");
+        assert!(whirl.high < 0.03 && whirl.centroid < 600.0, "{whirl:?}");
+        for v in 0..SoundId::Whirl.variants() {
+            let s = SoundId::Whirl.render(v);
+            let rms = |a: f32, b: f32| measure(&s[samples(a)..samples(b)]).rms;
+            // Loudest about where a sword's whirl lands...
+            let at_peak = rms(super::WHIRL_PEAK - 0.04, super::WHIRL_PEAK + 0.04);
+            assert!(at_peak > 2.0 * rms(0.0, 0.06), "variant {v}");
+            // ...and still going round well after it.
+            let after = rms(super::WHIRL_PEAK + 0.3, super::WHIRL_PEAK + 0.5);
+            assert!(after > 0.08 * at_peak && after < at_peak, "variant {v}");
+        }
+    }
+
+    #[test]
+    fn the_skills_bows_are_their_own() {
+        let (draw, piercing) = (mean(SoundId::BowDraw), mean(SoundId::PiercingDraw));
+        // Piercing Shot's draw is longer and tighter.
+        assert!(piercing.seconds > draw.seconds + 0.1, "{piercing:?}");
+        assert!(piercing.centroid > draw.centroid, "{piercing:?} {draw:?}");
+        // Its release harder and sharper than a plain one, still no hiss.
+        let (plain, hard) = (mean(SoundId::BowRelease), mean(SoundId::PiercingRelease));
+        assert!(hard.centroid > plain.centroid, "{hard:?} {plain:?}");
+        assert!(hard.high < 0.25, "{hard:?}");
+        // A volley's release is the bow's, thickened: as low, a little longer.
+        let volley = mean(SoundId::VolleyRelease);
+        assert!(volley.seconds > plain.seconds, "{volley:?} {plain:?}");
+        assert!(volley.centroid < 1200.0 && volley.high < 0.1, "{volley:?}");
     }
 }

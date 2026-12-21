@@ -35,6 +35,7 @@ use crate::{
     enchants::Enchant,
     items::WeaponKind,
     rng::Rng,
+    skills::{Refusal, Skill},
     world::Used,
 };
 
@@ -369,6 +370,14 @@ pub fn bed_trim_for(samples: &[f32]) -> f32 {
 /// time and again, so they sit down by the footsteps, well under the
 /// swing and further still under the hit or the death cry they come with:
 /// a hint laid over the blow, never a sound that hides it.
+///
+/// The skills are the player's big moves and sound it. Whirl's whoosh and
+/// the strings of a Volley or a Piercing Shot sit a step over a plain
+/// swing or release; Piercing Shot's draw a step over a plain draw, and
+/// Nova's gathering with a cast. A Blink's clap sits with the tells. The
+/// War Cry is bellowed to stagger, and stands with the braces over the
+/// middle; a Nova's burst is a bolt's made bigger, and stands a step over
+/// it, the loudest thing the player does.
 pub fn tier(id: SoundId) -> f32 {
     use SoundId::*;
     match id {
@@ -403,6 +412,13 @@ pub fn tier(id: SoundId) -> f32 {
         Rush => -2.0,
         BraceGhoul | BraceLord | Crash => 2.0,
         BraceBrute => 3.0,
+        Whirl | PiercingRelease => -2.0,
+        VolleyRelease => -3.0,
+        PiercingDraw => -5.0,
+        NovaGather => -4.0,
+        Blink => -3.0,
+        WarCry => 2.0,
+        NovaBurst => 5.0,
     }
 }
 
@@ -467,6 +483,10 @@ const BLOW_SPREAD: f32 = 0.018;
 /// Seconds a death waits after the blow that dealt it: the blow, then the
 /// fall, rather than both on top of each other.
 const DEATH_AFTER: f32 = 0.07;
+/// Seconds between the deaths of one tick (a whirl or a nova felling
+/// several): one fall after another, the later ones softer, and no more
+/// than [`MAX_BLOWS`] of them heard.
+const DEATH_SPREAD: f32 = 0.09;
 /// The most a cue speeds a sound up: past this a bright sound folds its top
 /// back down into hearing (see the mixer's tests). Voices keep closer
 /// still, within [`VOICE_RATES`].
@@ -500,6 +520,7 @@ fn is_voice(id: SoundId) -> bool {
             | GreetTrainer
             | BraceGhoul
             | BraceBrute
+            | WarCry
     )
 }
 
@@ -519,9 +540,89 @@ fn swing_cue(hand: Hand, big: bool) -> Cue {
     }
 }
 
+/// Seconds between the blows of a whirl: further apart than a plain
+/// burst's, so the blade is heard going round through them, yet still one
+/// sweep and not a rattle.
+const WHIRL_SPREAD: f32 = 0.04;
+/// Seconds between the reels of a pack thrown off its feet at once.
+const STAGGER_SPREAD: f32 = 0.06;
+/// Seconds a pack thrown off its feet by a war cry waits to reel: the
+/// bellow is heard first, and they answer it.
+const AFTER_CRY: f32 = 0.12;
+
+/// The whoosh of a whirl starting, holding `hand`, paced to be loudest as
+/// the blow lands: its windup is the weapon's own, a quarter longer (see
+/// [`crate::skills`]), so it comes quicker with fists, and slower and later
+/// with a heavy weapon.
+fn whirl_cue(hand: Hand) -> Cue {
+    let cue = Cue::new(SoundId::Whirl);
+    match hand {
+        Hand::Fists => cue.gain(0.6).rate(1.15),
+        Hand::Heavy => cue.gain(1.1).rate(0.8).delay(0.08),
+        _ => cue,
+    }
+}
+
+/// A spell's sound as a wand makes it: smaller and a touch higher than a
+/// staff's.
+fn by_wand(cue: Cue, hand: Hand) -> Cue {
+    match hand {
+        Hand::Wand => cue.gain(0.75).rate(1.1),
+        _ => cue,
+    }
+}
+
+/// The sound of `skill` starting, holding `hand`: its windup. Whirl's
+/// whoosh runs from here through the blow and on round; War Cry hauls in a
+/// deep breath to bellow with; Volley draws as any bow does, Piercing Shot
+/// longer and tighter; Nova gathers to the moment it bursts. Blink has no
+/// windup to hear.
+pub fn skill_started_cue(skill: Skill, hand: Hand) -> Option<Cue> {
+    match skill {
+        Skill::Whirl => Some(whirl_cue(hand)),
+        Skill::WarCry => Some(Cue::new(SoundId::Breath).gain(2.0).rate(0.9)),
+        Skill::Volley => Some(swing_cue(Hand::Bow, false)),
+        Skill::PiercingShot => Some(Cue::new(SoundId::PiercingDraw)),
+        Skill::Nova => Some(by_wand(Cue::new(SoundId::NovaGather), hand)),
+        Skill::Blink => None,
+    }
+}
+
+/// The sound of `skill` taking effect, holding `hand`. Whirl says nothing
+/// more: its whoosh is still going round, and its blows speak for
+/// themselves. War Cry bellows; Volley's three strings go as one thick
+/// release, Piercing Shot's hard and sharp; Nova bursts all round; Blink
+/// claps the air shut. All the player's own, heard as they would hear
+/// themselves.
+pub fn skill_landed_cue(skill: Skill, hand: Hand) -> Option<Cue> {
+    match skill {
+        Skill::Whirl => None,
+        Skill::WarCry => Some(Cue::new(SoundId::WarCry)),
+        Skill::Volley => Some(Cue::new(SoundId::VolleyRelease)),
+        Skill::PiercingShot => Some(Cue::new(SoundId::PiercingRelease)),
+        Skill::Nova => Some(by_wand(Cue::new(SoundId::NovaBurst), hand)),
+        Skill::Blink => Some(Cue::new(SoundId::Blink)),
+    }
+}
+
+/// The sound of a skill key refused: the quiet deny, softly, when it is
+/// not ready or the wrong thing is in hand. Want of stamina or mana has
+/// already been heard in the bar's own sound, so that says nothing more.
+pub fn skill_refused_cue(why: Refusal) -> Option<Cue> {
+    match why {
+        Refusal::Cooldown | Refusal::Weapon => Some(Cue::new(SoundId::Deny).gain(0.5)),
+        Refusal::Stamina | Refusal::Mana => None,
+    }
+}
+
 /// The sounds one tick's combat events make, holding `hand`.
 pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
     let mut out = Vec::new();
+    // The skill that took effect this tick, if one did: what follows it
+    // (its blows, its arrows, the pack it staggered) is heard its way.
+    let mut landed: Option<Skill> = None;
+    let mut staggered = 0;
+    let mut died = 0;
     // Blows wait for the swing or shot that dealt them, which says how.
     let mut struck: Vec<(EnemyKind, Vec2)> = Vec::new();
     // Props wait the same way, and are heard after the bodies the blow
@@ -529,7 +630,11 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
     let mut props: Vec<Cue> = Vec::new();
     let mut noticed: Vec<EnemyKind> = Vec::new();
     let mut enchanted: Vec<SoundId> = Vec::new();
-    let blows = |struck: &mut Vec<(EnemyKind, Vec2)>, out: &mut Vec<Cue>, gain: f32, rate: f32| {
+    let blows = |struck: &mut Vec<(EnemyKind, Vec2)>,
+                 out: &mut Vec<Cue>,
+                 gain: f32,
+                 rate: f32,
+                 spread: f32| {
         let heard = struck.len().min(MAX_BLOWS);
         for (k, (kind, pos)) in struck.drain(..).take(MAX_BLOWS).enumerate() {
             let g = if k == 0 { gain } else { gain * 0.5 };
@@ -538,7 +643,7 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
                     .at(pos)
                     .gain(g)
                     .rate(rate)
-                    .delay(BLOW_SPREAD * k as f32),
+                    .delay(spread * k as f32),
             );
         }
         heard
@@ -579,7 +684,13 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
                     (_, false) => (1.0, 1.0, 0.0),
                     (_, true) => (1.0, 0.9, 0.9),
                 };
-                let after = blows(&mut struck, &mut out, gain, rate);
+                // A whirl's blade goes round through what it strikes.
+                let spread = if landed == Some(Skill::Whirl) {
+                    WHIRL_SPREAD
+                } else {
+                    BLOW_SPREAD
+                };
+                let after = blows(&mut struck, &mut out, gain, rate, spread);
                 smashed(&mut props, &mut out, after);
                 if weight > 0.0 {
                     let thump = Cue::new(SoundId::Thump).gain(weight);
@@ -589,7 +700,14 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
                     });
                 }
             }
+            // A whirl that met nothing is still going round: its own
+            // whoosh is the follow-through.
+            Event::SwingMissed if landed == Some(Skill::Whirl) => {}
             Event::SwingMissed => out.push(Cue::new(SoundId::Miss)),
+            // A skill's arrows were let go in its own release.
+            Event::ShotFired {
+                kind: ShotKind::Arrow,
+            } if matches!(landed, Some(Skill::Volley | Skill::PiercingShot)) => {}
             Event::ShotFired {
                 kind: ShotKind::Arrow,
             } => out.push(Cue::new(SoundId::BowRelease)),
@@ -604,7 +722,7 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
                 pos,
             } => {
                 out.push(Cue::new(SoundId::ArrowImpact).at(pos));
-                let after = blows(&mut struck, &mut out, 0.55, 1.1);
+                let after = blows(&mut struck, &mut out, 0.55, 1.1, BLOW_SPREAD);
                 smashed(&mut props, &mut out, after);
             }
             Event::ShotSpent {
@@ -634,7 +752,7 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
                     Hand::Wand => Cue::new(SoundId::BoltBurst).at(pos).gain(0.6).rate(1.15),
                     _ => Cue::new(SoundId::BoltBurst).at(pos),
                 });
-                let after = blows(&mut struck, &mut out, 0.45, 1.0);
+                let after = blows(&mut struck, &mut out, 0.45, 1.0, BLOW_SPREAD);
                 smashed(&mut props, &mut out, after);
             }
             Event::EnemyNoticed { kind, pos } => {
@@ -652,8 +770,14 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
             Event::EnemyDied {
                 kind, elite, pos, ..
             } => {
-                let cue = Cue::new(kind.def().voice.death).at(pos).delay(DEATH_AFTER);
-                out.push(if elite { cue.rate(0.92).gain(1.1) } else { cue });
+                if died < MAX_BLOWS {
+                    let cue = Cue::new(kind.def().voice.death)
+                        .at(pos)
+                        .delay(DEATH_AFTER + DEATH_SPREAD * died as f32);
+                    let cue = if died == 0 { cue } else { cue.gain(0.6) };
+                    out.push(if elite { cue.rate(0.92).gain(1.1) } else { cue });
+                }
+                died += 1;
             }
             Event::PlayerHit { damage } => {
                 let heft = (damage / 20.0).clamp(0.0, 1.0);
@@ -702,10 +826,37 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
             }),
             // Thrown off balance: a heavy jolt, and the thing itself
             // crying out in its own voice, a touch higher than at rest (any
-            // higher and a voice turns into a chipmunk).
+            // higher and a voice turns into a chipmunk). A pack thrown off
+            // its feet at once (a war cry, which they answer once its
+            // bellow is heard) is a few of them, one after another, the
+            // later ones softer.
             Event::EnemyStaggered { kind, pos } => {
-                out.push(Cue::new(SoundId::Thump).at(pos).gain(0.8).rate(0.85));
-                out.push(kind.def().voice.cry.cue().at(pos).gain(0.7).delay(0.04));
+                if staggered < MAX_BLOWS {
+                    let first = if landed == Some(Skill::WarCry) {
+                        AFTER_CRY
+                    } else {
+                        0.0
+                    };
+                    let at = first + STAGGER_SPREAD * staggered as f32;
+                    let soft = if staggered == 0 { 1.0 } else { 0.6 };
+                    out.push(
+                        Cue::new(SoundId::Thump)
+                            .at(pos)
+                            .gain(0.8 * soft)
+                            .rate(0.85)
+                            .delay(at),
+                    );
+                    out.push(
+                        kind.def()
+                            .voice
+                            .cry
+                            .cue()
+                            .at(pos)
+                            .gain(0.7 * soft)
+                            .delay(at + 0.04),
+                    );
+                }
+                staggered += 1;
             }
             // The body thrown through the air: the follow-through, lower.
             Event::DodgeStarted => out.push(Cue::new(SoundId::Miss).gain(0.85).rate(0.8)),
@@ -716,9 +867,14 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
             Event::Parried => out.push(Cue::new(SoundId::Parry)),
             Event::GuardBroken => out.push(Cue::new(SoundId::GuardBreak)),
             Event::OutOfStamina => out.push(Cue::new(SoundId::Deny).gain(0.6).rate(0.85)),
-            // The seam: the skills' own sounds go here.
-            Event::SkillStarted { .. } | Event::SkillLanded { .. } | Event::SkillRefused { .. } => {
+            // The skills: in place of a swing as one starts, its own sound
+            // as it takes effect, and a soft deny as one is refused.
+            Event::SkillStarted { skill } => out.extend(skill_started_cue(skill, hand)),
+            Event::SkillLanded { skill, .. } => {
+                landed = Some(skill);
+                out.extend(skill_landed_cue(skill, hand));
             }
+            Event::SkillRefused { why, .. } => out.extend(skill_refused_cue(why)),
             Event::PropStruck { kind, pos } => props.push(prop_cue(kind, pos, false)),
             Event::PropBroken { kind, pos, .. } => props.push(prop_cue(kind, pos, true)),
             // A worn enchant doing its work. Each sound once a tick: a blow
@@ -735,8 +891,14 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
             }
         }
     }
-    // Anything struck with nothing after it to say how: a plain blow.
-    let after = blows(&mut struck, &mut out, 0.8, 1.0);
+    // Anything struck with nothing after it to say how: a plain blow; or,
+    // caught in a nova, a blow under its burst as under a bolt's.
+    let gain = if landed == Some(Skill::Nova) {
+        0.45
+    } else {
+        0.8
+    };
+    let after = blows(&mut struck, &mut out, gain, 1.0, BLOW_SPREAD);
     smashed(&mut props, &mut out, after);
     out
 }
@@ -1200,7 +1362,8 @@ pub fn bed_play<'a>(bank: &'a Bank, order: &ambience::BedOrder) -> (Option<&'a C
 /// as `scene.wav`, and returns lines of measurements: one per clip, one per
 /// moment of the scene, and the scene as a whole. The beds are written
 /// too, once round each, and `ambience.wav` is most of a minute of the
-/// dungeon left to itself (see [`hush`]); `town.wav` is [Town], left to
+/// dungeon left to itself (see [`hush`]); `skills.wav` is the active skills
+/// among a pack (see [`skill_scene`]); `town.wav` is [Town], left to
 /// itself and then dealt in and left by its portal (see [`town_scene`]).
 ///
 /// Levels are in dB. `loud` is a clip's own [`analysis::loudness`]; `m.pk`
@@ -1311,6 +1474,21 @@ pub fn audition(dir: &Path) -> std::io::Result<Vec<String>> {
     }
     lines.push(String::new());
     lines.extend(scene.summary());
+    let skills = skill_scene(&bank);
+    wav::write(&dir.join("skills.wav"), &skills.samples, dsp::RATE, 2)?;
+    lines.push(String::new());
+    lines.push(format!(
+        "{:<6} {:<28} {:>6} {:>6}",
+        "at", "moment", "peak", "loud"
+    ));
+    for m in &skills.moments {
+        lines.push(format!(
+            "{:<6.2} {:<28} {:>6.1} {:>6.1}",
+            m.at, m.label, m.peak_db, m.loudness
+        ));
+    }
+    lines.push(String::new());
+    lines.extend(skills.summary());
     let town = town_scene(&bank);
     wav::write(&dir.join("town.wav"), &town.samples, dsp::RATE, 2)?;
     let calm = &town.samples[2 * dsp::samples(1.0)..2 * dsp::samples(TOWN_ALONE)];
@@ -1467,10 +1645,6 @@ impl Scene {
 /// dodge, a block, a parry, a heavy, and the guard beaten down; and last
 /// the furniture: a table knocked and smashed, a barrel and an urn smashed.
 pub fn scene(bank: &Bank) -> Scene {
-    let me = Listener {
-        pos: Vec2::new(0.0, 0.0),
-        yaw: 0.0,
-    };
     let ahead = Vec2::new(0.4, -1.0);
     let left = Vec2::new(-1.1, -0.4);
     let far = Vec2::new(3.0, -8.0);
@@ -1739,10 +1913,23 @@ pub fn scene(bank: &Bank) -> Scene {
             ),
         ),
     ];
+    mix_script(bank, "scene.wav", script, 23.0, 1)
+}
+
+/// A scripted scene: at each time, what happens and the cues it plays.
+type Script = Vec<(f32, &'static str, Vec<Cue>)>;
+
+/// `script` mixed offline exactly as the game would mix it, for `total`
+/// seconds, heard by a listener standing still at the origin and facing
+/// north; `seed` picks the variants. Saved as `name`.
+fn mix_script(bank: &Bank, name: &'static str, script: Script, total: f32, seed: u64) -> Scene {
+    let me = Listener {
+        pos: Vec2::new(0.0, 0.0),
+        yaw: 0.0,
+    };
     let mut mixer = Mixer::new(dsp::RATE);
-    let mut dice = Rng::for_floor(1, 0, 0x5CE);
+    let mut dice = Rng::for_floor(seed, 0, 0x5CE);
     let mut last: Vec<Option<usize>> = vec![None; SoundId::ALL.len()];
-    let total = 23.0;
     let block = 480;
     let mut out = Vec::with_capacity(dsp::samples(total) * 2);
     let mut buf = vec![0.0f32; 2 * block];
@@ -1790,11 +1977,143 @@ pub fn scene(bank: &Bank) -> Scene {
         })
         .collect();
     Scene {
-        name: "scene.wav",
+        name,
         meter: mixer.take_meter(),
         samples: out,
         moments,
     }
+}
+
+/// Seconds [`skill_scene`] lasts.
+pub const SKILL_SECONDS: f32 = 12.0;
+
+/// The skills, mixed offline exactly as the game would mix them, among a
+/// pack of five: a Whirl through all five and a War Cry staggering them;
+/// a plain arrow, then a Volley and a Piercing Shot; a plain bolt bursting
+/// close by, then a Nova among the five; a Blink; and a key pressed for a
+/// skill that is not ready.
+pub fn skill_scene(bank: &Bank) -> Scene {
+    let v = Vec2::new;
+    let pack = [
+        (EnemyKind::Skeleton, v(0.4, -1.0)),
+        (EnemyKind::Ghoul, v(-1.1, -0.4)),
+        (EnemyKind::Skeleton, v(1.0, -0.6)),
+        (EnemyKind::Brute, v(-0.3, -1.3)),
+        (EnemyKind::Ghoul, v(0.2, 1.1)),
+    ];
+    let struck: Vec<Event> = pack
+        .iter()
+        .map(|&(kind, pos)| Event::Struck { kind, pos })
+        .collect();
+    let died = |(kind, pos): (EnemyKind, Vec2)| Event::EnemyDied {
+        kind,
+        elite: false,
+        pos,
+        loot_seed: 0,
+    };
+    let started = |skill| Event::SkillStarted { skill };
+    let landed = |skill| Event::SkillLanded {
+        skill,
+        pos: Vec2::ZERO,
+    };
+    let arrow = Event::ShotFired {
+        kind: ShotKind::Arrow,
+    };
+    let whirl: Vec<Event> = std::iter::once(landed(Skill::Whirl))
+        .chain(struck.iter().copied())
+        .chain([
+            died(pack[0]),
+            died(pack[2]),
+            Event::SwingHit {
+                damage: 20.0,
+                stroke: Stroke::Light { step: 1 },
+            },
+        ])
+        .collect();
+    let cry: Vec<Event> = std::iter::once(landed(Skill::WarCry))
+        .chain(
+            pack.iter()
+                .map(|&(kind, pos)| Event::EnemyStaggered { kind, pos }),
+        )
+        .collect();
+    let nova: Vec<Event> = std::iter::once(landed(Skill::Nova))
+        .chain(struck.iter().copied())
+        .chain([died(pack[1])])
+        .collect();
+    let script: Script = vec![
+        (
+            0.0,
+            "whirl starts, sword",
+            cues_for(&[started(Skill::Whirl)], Hand::Light),
+        ),
+        (0.15, "whirl through five", cues_for(&whirl, Hand::Light)),
+        (
+            1.6,
+            "war cry drawn",
+            cues_for(&[started(Skill::WarCry)], Hand::Light),
+        ),
+        (1.85, "war cry staggers five", cues_for(&cry, Hand::Light)),
+        (
+            3.6,
+            "bow drawn",
+            cues_for(&[Event::SwingStarted], Hand::Bow),
+        ),
+        (3.95, "one arrow loosed", cues_for(&[arrow], Hand::Bow)),
+        (
+            4.7,
+            "volley drawn",
+            cues_for(&[started(Skill::Volley)], Hand::Bow),
+        ),
+        (
+            5.05,
+            "volley loosed",
+            cues_for(&[landed(Skill::Volley), arrow, arrow, arrow], Hand::Bow),
+        ),
+        (
+            5.8,
+            "piercing shot drawn",
+            cues_for(&[started(Skill::PiercingShot)], Hand::Bow),
+        ),
+        (
+            6.33,
+            "piercing shot loosed",
+            cues_for(&[landed(Skill::PiercingShot), arrow], Hand::Bow),
+        ),
+        (
+            7.3,
+            "bolt bursts, near",
+            cues_for(
+                &[Event::ShotHit {
+                    kind: ShotKind::Bolt,
+                    pos: pack[0].1,
+                }],
+                Hand::Staff,
+            ),
+        ),
+        (
+            8.4,
+            "nova gathers",
+            cues_for(&[started(Skill::Nova)], Hand::Staff),
+        ),
+        (8.75, "nova among five", cues_for(&nova, Hand::Staff)),
+        (
+            10.6,
+            "blink",
+            cues_for(&[landed(Skill::Blink)], Hand::Staff),
+        ),
+        (
+            11.3,
+            "not ready",
+            cues_for(
+                &[Event::SkillRefused {
+                    skill: Skill::Nova,
+                    why: Refusal::Cooldown,
+                }],
+                Hand::Staff,
+            ),
+        ),
+    ];
+    mix_script(bank, "skills.wav", script, SKILL_SECONDS, 4)
 }
 
 /// Seconds [`town_scene`] lasts, and how long the Town is left to itself
@@ -2532,6 +2851,18 @@ mod tests {
         for enchant in Enchant::ALL {
             events.push(Event::Proc { enchant });
         }
+        for skill in Skill::ALL {
+            events.push(Event::SkillStarted { skill });
+            events.push(Event::SkillLanded { skill, pos: p });
+            for why in [
+                Refusal::Cooldown,
+                Refusal::Weapon,
+                Refusal::Stamina,
+                Refusal::Mana,
+            ] {
+                events.push(Event::SkillRefused { skill, why });
+            }
+        }
         for kind in PropKind::ALL {
             events.push(Event::PropStruck { kind, pos: p });
             events.push(Event::PropBroken {
@@ -2601,6 +2932,287 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn skills_make_their_own_sounds() {
+        let p = Vec2::new(1.0, 2.0);
+        let started = |skill, hand| ids(&cues_for(&[Event::SkillStarted { skill }], hand));
+        let landed = |skill, hand| {
+            ids(&cues_for(
+                &[Event::SkillLanded {
+                    skill,
+                    pos: Vec2::ZERO,
+                }],
+                hand,
+            ))
+        };
+        use SoundId::*;
+        // As each starts, in place of a swing.
+        assert_eq!(started(Skill::Whirl, Hand::Light), [Whirl]);
+        assert_eq!(started(Skill::Whirl, Hand::Heavy), [Whirl]);
+        assert_eq!(started(Skill::WarCry, Hand::Light), [Breath]);
+        assert_eq!(started(Skill::WarCry, Hand::Wand), [Breath]);
+        assert_eq!(started(Skill::Volley, Hand::Bow), [BowDraw]);
+        assert_eq!(started(Skill::PiercingShot, Hand::Bow), [PiercingDraw]);
+        assert_eq!(started(Skill::Nova, Hand::Staff), [NovaGather]);
+        assert!(started(Skill::Blink, Hand::Staff).is_empty());
+        // As each takes effect.
+        assert!(landed(Skill::Whirl, Hand::Light).is_empty());
+        assert_eq!(landed(Skill::WarCry, Hand::Bow), [WarCry]);
+        assert_eq!(landed(Skill::Volley, Hand::Bow), [VolleyRelease]);
+        assert_eq!(landed(Skill::PiercingShot, Hand::Bow), [PiercingRelease]);
+        assert_eq!(landed(Skill::Nova, Hand::Staff), [NovaBurst]);
+        assert_eq!(landed(Skill::Blink, Hand::Light), [Blink]);
+        // A wand's nova is smaller than a staff's.
+        let nova = |hand| {
+            cues_for(
+                &[Event::SkillLanded {
+                    skill: Skill::Nova,
+                    pos: p,
+                }],
+                hand,
+            )[0]
+        };
+        assert!(nova(Hand::Wand).gain < nova(Hand::Staff).gain);
+        // All of them the player's own.
+        for skill in Skill::ALL {
+            for hand in [
+                Hand::Fists,
+                Hand::Light,
+                Hand::Heavy,
+                Hand::Bow,
+                Hand::Staff,
+                Hand::Wand,
+            ] {
+                let both = [
+                    Event::SkillStarted { skill },
+                    Event::SkillLanded { skill, pos: p },
+                ];
+                assert!(cues_for(&both, hand).iter().all(|c| c.at.is_none()));
+            }
+        }
+
+        // A refusal for a skill not ready, or the wrong thing in hand, is a
+        // soft deny; for want of stamina or mana, only the bar's own sound.
+        let refused = |why| {
+            cues_for(
+                &[Event::SkillRefused {
+                    skill: Skill::Whirl,
+                    why,
+                }],
+                Hand::Light,
+            )
+        };
+        for why in [Refusal::Cooldown, Refusal::Weapon] {
+            let deny = refused(why);
+            assert_eq!(ids(&deny), [Deny], "{why:?}");
+            assert!(deny[0].gain < base_gain(Deny), "{why:?}");
+        }
+        assert!(refused(Refusal::Stamina).is_empty());
+        assert!(refused(Refusal::Mana).is_empty());
+        let winded = cues_for(
+            &[
+                Event::OutOfStamina,
+                Event::SkillRefused {
+                    skill: Skill::Whirl,
+                    why: Refusal::Stamina,
+                },
+            ],
+            Hand::Light,
+        );
+        assert_eq!(ids(&winded), [Deny]);
+        let dry = cues_for(
+            &[
+                Event::OutOfMana,
+                Event::SkillRefused {
+                    skill: Skill::Nova,
+                    why: Refusal::Mana,
+                },
+            ],
+            Hand::Staff,
+        );
+        assert_eq!(ids(&dry), [Fizzle]);
+
+        // A volley's three arrows are one thick release, not three; a
+        // piercing shot's one arrow is its own release.
+        let arrow = Event::ShotFired {
+            kind: ShotKind::Arrow,
+        };
+        let volley = cues_for(
+            &[
+                Event::SkillLanded {
+                    skill: Skill::Volley,
+                    pos: p,
+                },
+                arrow,
+                arrow,
+                arrow,
+            ],
+            Hand::Bow,
+        );
+        assert_eq!(ids(&volley), [VolleyRelease]);
+        let piercing = cues_for(
+            &[
+                Event::SkillLanded {
+                    skill: Skill::PiercingShot,
+                    pos: p,
+                },
+                arrow,
+            ],
+            Hand::Bow,
+        );
+        assert_eq!(ids(&piercing), [PiercingRelease]);
+        // A plain arrow in another tick is still a plain release.
+        assert_eq!(ids(&cues_for(&[arrow], Hand::Bow)), [BowRelease]);
+
+        // A whirl through five: three blows heard, spread wider than a plain
+        // burst's, the later softer; no miss when it struck nothing.
+        let pack: Vec<Event> = (0..5)
+            .map(|_| Event::Struck {
+                kind: EnemyKind::Ghoul,
+                pos: p,
+            })
+            .collect();
+        let mut whirl = vec![Event::SkillLanded {
+            skill: Skill::Whirl,
+            pos: p,
+        }];
+        whirl.extend(pack.iter().copied());
+        whirl.push(Event::SwingHit {
+            damage: 9.0,
+            stroke: Stroke::Light { step: 1 },
+        });
+        let heard = cues_for(&whirl, Hand::Light);
+        assert_eq!(heard.len(), MAX_BLOWS, "{heard:?}");
+        assert!(heard[1].delay >= WHIRL_SPREAD - 1e-6 && heard[2].delay > heard[1].delay);
+        assert!(heard[1].gain < heard[0].gain);
+        let missed = [
+            Event::SkillLanded {
+                skill: Skill::Whirl,
+                pos: p,
+            },
+            Event::SwingMissed,
+        ];
+        assert!(cues_for(&missed, Hand::Light).is_empty());
+
+        // A nova among five: its burst, then three blows under it, softer
+        // than a plain blow, as under a bolt's.
+        let mut nova = vec![Event::SkillLanded {
+            skill: Skill::Nova,
+            pos: p,
+        }];
+        nova.extend(pack.iter().copied());
+        let heard = cues_for(&nova, Hand::Staff);
+        assert_eq!(heard.len(), 1 + MAX_BLOWS, "{heard:?}");
+        assert_eq!(heard[0].id, NovaBurst);
+        let plain = cues_for(&pack[..1], Hand::Staff)[0];
+        assert!(heard[1].gain < plain.gain);
+
+        // A war cry staggering five: three of them heard reeling, one after
+        // another, after the bellow has begun; the later ones softer.
+        let mut cry = vec![Event::SkillLanded {
+            skill: Skill::WarCry,
+            pos: p,
+        }];
+        cry.extend((0..5).map(|_| Event::EnemyStaggered {
+            kind: EnemyKind::Brute,
+            pos: p,
+        }));
+        let heard = cues_for(&cry, Hand::Light);
+        assert_eq!(heard[0].id, WarCry);
+        let thumps: Vec<&Cue> = heard.iter().filter(|c| c.id == Thump).collect();
+        assert_eq!(thumps.len(), MAX_BLOWS);
+        assert_eq!(heard.len(), 1 + 2 * MAX_BLOWS);
+        assert!(thumps[0].delay >= AFTER_CRY);
+        assert!(thumps[1].delay > thumps[0].delay && thumps[2].delay > thumps[1].delay);
+        assert!(thumps[1].gain < thumps[0].gain);
+
+        // Several felled in one tick fall one after another, the later
+        // ones softer, and no more than a few of them are heard.
+        let mut felled = whirl.clone();
+        felled.extend((0..5).map(|_| Event::EnemyDied {
+            kind: EnemyKind::Skeleton,
+            elite: false,
+            pos: p,
+            loot_seed: 0,
+        }));
+        let heard = cues_for(&felled, Hand::Light);
+        let deaths: Vec<&Cue> = heard.iter().filter(|c| c.id == DeathSkeleton).collect();
+        assert_eq!(deaths.len(), MAX_BLOWS);
+        assert!(deaths[0].delay >= DEATH_AFTER);
+        assert!(deaths[1].delay > deaths[0].delay && deaths[2].delay > deaths[1].delay);
+        assert!(deaths[1].gain < deaths[0].gain);
+    }
+
+    #[test]
+    fn a_whirl_is_loudest_as_it_lands_whatever_the_weapon() {
+        let mut kinds: Vec<Option<WeaponKind>> = WeaponKind::ALL
+            .into_iter()
+            .filter(|k| crate::combat::Weapon::of(*k, 1.0).attack == crate::combat::Attack::Melee)
+            .map(Some)
+            .collect();
+        kinds.push(None);
+        assert!(kinds.len() >= 3);
+        for held in kinds {
+            let weapon = held.map_or(crate::combat::FISTS, |k| crate::combat::Weapon::of(k, 1.0));
+            let windup = Skill::Whirl.def().windup.seconds(weapon.windup);
+            let cue = whirl_cue(Hand::of(held));
+            let peak = library::WHIRL_PEAK / cue.rate + cue.delay;
+            assert!(
+                (peak - windup).abs() < 0.1,
+                "{held:?}: loudest at {peak} s, lands at {windup} s"
+            );
+        }
+    }
+
+    #[test]
+    fn the_skills_mix_clean_among_a_pack() {
+        let scene = skill_scene(bank());
+        let s = &scene.samples;
+        assert!(s.iter().all(|x| x.is_finite()));
+        // Five struck, staggered or burst at once neither clip nor lean on
+        // the limiter.
+        let peak = scene.peak_db();
+        assert!((-10.0..=-3.0).contains(&peak), "peak {peak} dB");
+        let m = scene.meter;
+        assert!(m.max_reduction_db() < 1.0, "{:?}", scene.summary());
+        assert!(m.reducing_share() < 0.005, "{:?}", scene.summary());
+        let at = |label: &str| {
+            scene
+                .moments
+                .iter()
+                .find(|m| m.label == label)
+                .unwrap_or_else(|| panic!("no moment {label}"))
+                .clone()
+        };
+        for label in [
+            "whirl through five",
+            "war cry staggers five",
+            "nova among five",
+        ] {
+            assert!(at(label).peak_db < -4.0, "{:?}", at(label));
+        }
+        // A volley is thicker than one arrow, not three times as loud.
+        let (one, three) = (at("one arrow loosed"), at("volley loosed"));
+        assert!(
+            three.loudness > one.loudness && three.loudness < one.loudness + 4.0,
+            "{one:?} {three:?}"
+        );
+        // Piercing Shot's release is harder than a plain one.
+        assert!(
+            at("piercing shot loosed").loudness > one.loudness,
+            "{one:?}"
+        );
+        // A nova is bigger than a bolt bursting close by.
+        let (bolt, nova) = (at("bolt bursts, near"), at("nova among five"));
+        assert!(nova.loudness > bolt.loudness, "{bolt:?} {nova:?}");
+        // The war cry is heard plainly over its own breath drawn in.
+        let (breath, cry) = (at("war cry drawn"), at("war cry staggers five"));
+        assert!(cry.loudness > breath.loudness + 6.0, "{breath:?} {cry:?}");
+        // Not ready: a quiet word, well under any of it.
+        let deny = at("not ready");
+        assert!(deny.loudness < one.loudness - 3.0, "{deny:?}");
     }
 
     #[test]

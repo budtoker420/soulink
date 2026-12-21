@@ -883,6 +883,47 @@ pub(super) fn player_death(d: &mut Dice) -> Vec<f32> {
     darken(&l, 5500.0)
 }
 
+/// War Cry: the player's own chest thrown open in a bellow. An open-mouthed
+/// shout out of a pressed, rough throat, rising hard and held, then broken
+/// off, with the weight of the chest under it: big enough to stagger
+/// something.
+pub(super) fn war_cry(d: &mut Dice) -> Vec<f32> {
+    let throat = Throat {
+        formants: [
+            (d.vary(720.0, 0.05), 110.0, 1.0),
+            (d.vary(1180.0, 0.05), 140.0, 0.75),
+            (d.vary(2450.0, 0.04), 200.0, 0.45),
+            (d.vary(3300.0, 0.04), 280.0, 0.25),
+        ],
+        open: d.range(0.38, 0.44),
+        breath: d.range(0.2, 0.28),
+        rough: d.range(0.55, 0.68),
+        jitter: 0.02,
+        band: (80.0, 4500.0),
+    };
+    let p = d.vary(1.0, 0.05);
+    let s = d.vary(1.0, 0.05);
+    let k = |at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32| {
+        key(at * s, hz * p, loud, voiced, mouth)
+    };
+    let keys = [
+        k(0.0, 96.0, 0.0, 0.5, 0.95),
+        k(0.04, 112.0, 0.8, 0.95, 1.15),
+        k(0.16, 128.0, 1.0, 1.0, 1.3),
+        k(0.5, 124.0, 0.95, 1.0, 1.3),
+        k(0.7, 110.0, 0.55, 0.9, 1.15),
+        k(0.86, 94.0, 0.0, 0.55, 1.0),
+    ];
+    let mut l = Layers::new();
+    l.add(&voice(d, &throat, &keys), 0.0, 1.0);
+    // The chest under it: low and dark, swelling with the shout.
+    let len = 0.86 * s;
+    let mut chest = band4(&brown(d, samples(len)), 60.0, 260.0);
+    shape(&mut chest, |t| bump(t, 0.0, 0.18 * s, len));
+    l.add(&chest, 0.0, 0.3);
+    darken(&l, 5000.0)
+}
+
 // ----- creatures left alone --------------------------------------------------------------
 
 /// A skeleton standing where it was left: dry bones shifting against each
@@ -964,7 +1005,8 @@ mod tests {
     use super::super::{SoundId, mean};
     use crate::sound::dsp::{SR, highpass4};
 
-    const CREATURES: [SoundId; 19] = [
+    const CREATURES: [SoundId; 20] = [
+        SoundId::WarCry,
         SoundId::NoticeSkeleton,
         SoundId::NoticeGhoul,
         SoundId::NoticeBrute,
@@ -1048,6 +1090,7 @@ mod tests {
             SoundId::TellGhoul,
             SoundId::DeathGhoul,
             SoundId::DeathBrute,
+            SoundId::WarCry,
         ] {
             for v in 0..id.variants() {
                 let xs = id.render(v);
@@ -1103,6 +1146,20 @@ mod tests {
         assert!(scrabble.seconds < 0.5, "{scrabble:?}");
         assert!((0.5..1.0).contains(&rush.seconds), "{rush:?}");
         assert!(rush.high < 0.1, "{rush:?}");
+    }
+
+    #[test]
+    fn a_war_cry_is_a_bellow_out_of_the_chest() {
+        let cry = mean(SoundId::WarCry);
+        let hurt = mean(SoundId::PlayerHurt);
+        // Held far longer than a grunt, and a voice through and through.
+        assert!((0.7..1.2).contains(&cry.seconds), "{cry:?}");
+        assert!(cry.seconds > hurt.seconds + 0.4, "{cry:?}");
+        // An open, rough shout: most of it in the voice's own band, a
+        // chest under it, nothing hissing.
+        assert!(cry.mid > 0.5 && cry.high < 0.25, "{cry:?}");
+        assert!(cry.low > 0.03, "{cry:?}");
+        assert!((400.0..1500.0).contains(&cry.centroid), "{cry:?}");
     }
 
     #[test]

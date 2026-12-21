@@ -24,6 +24,8 @@ mod world;
 use super::dsp::{Dice, finish};
 pub use ambience::{LOOP_RATE, LoopId};
 use ambience::{chain, drip, moan, settle, skitter};
+#[cfg(test)]
+pub(crate) use combat::WHIRL_PEAK;
 use combat::*;
 use creatures::*;
 use enchants::*;
@@ -180,10 +182,27 @@ pub enum SoundId {
     Crash,
     /// A spring aside from a shot: claws scrabbling on stone.
     Scrabble,
+    /// Whirl: a long round whoosh, loudest as the blow lands and carrying
+    /// on round behind.
+    Whirl,
+    /// War Cry: the player's own bellow, out of the chest.
+    WarCry,
+    /// Volley: three strings let go at once.
+    VolleyRelease,
+    /// Piercing Shot drawn: longer and tighter than a plain draw.
+    PiercingDraw,
+    /// Piercing Shot loosed: a harder, sharper release.
+    PiercingRelease,
+    /// Nova gathering: air drawn in hard and a cold tone climbing.
+    NovaGather,
+    /// Nova bursting all round the mage: a bolt's burst, bigger and colder.
+    NovaBurst,
+    /// Blink: the air snapping shut where the mage was.
+    Blink,
 }
 
 impl SoundId {
-    pub const ALL: [SoundId; 76] = [
+    pub const ALL: [SoundId; 84] = [
         SoundId::SwingLight,
         SoundId::SwingHeavy,
         SoundId::Miss,
@@ -260,6 +279,14 @@ impl SoundId {
         SoundId::Rush,
         SoundId::Crash,
         SoundId::Scrabble,
+        SoundId::Whirl,
+        SoundId::WarCry,
+        SoundId::VolleyRelease,
+        SoundId::PiercingDraw,
+        SoundId::PiercingRelease,
+        SoundId::NovaGather,
+        SoundId::NovaBurst,
+        SoundId::Blink,
     ];
 
     /// Its position in [`SoundId::ALL`].
@@ -346,6 +373,14 @@ impl SoundId {
             SoundId::Rush => "rush",
             SoundId::Crash => "crash",
             SoundId::Scrabble => "scrabble",
+            SoundId::Whirl => "whirl",
+            SoundId::WarCry => "war_cry",
+            SoundId::VolleyRelease => "volley_release",
+            SoundId::PiercingDraw => "piercing_draw",
+            SoundId::PiercingRelease => "piercing_release",
+            SoundId::NovaGather => "nova_gather",
+            SoundId::NovaBurst => "nova_burst",
+            SoundId::Blink => "blink",
         }
     }
 
@@ -453,6 +488,14 @@ impl SoundId {
             SoundId::Rush => rush(d),
             SoundId::Crash => crash(d),
             SoundId::Scrabble => scrabble(d),
+            SoundId::Whirl => whirl(d),
+            SoundId::WarCry => war_cry(d),
+            SoundId::VolleyRelease => volley_release(d),
+            SoundId::PiercingDraw => piercing_draw(d),
+            SoundId::PiercingRelease => piercing_release(d),
+            SoundId::NovaGather => nova_gather(d),
+            SoundId::NovaBurst => nova_burst(d),
+            SoundId::Blink => blink(d),
         };
         finish(raw, self.level())
     }
