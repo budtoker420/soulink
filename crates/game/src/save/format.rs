@@ -192,16 +192,6 @@ pub fn fingerprint(floor: &Floor) -> u64 {
 // Writing
 // ---------------------------------------------------------------------------
 
-const WEAPONS: [WeaponKind; 7] = [
-    WeaponKind::Sword,
-    WeaponKind::Axe,
-    WeaponKind::Mace,
-    WeaponKind::Greataxe,
-    WeaponKind::Bow,
-    WeaponKind::Staff,
-    WeaponKind::Wand,
-];
-
 /// A name as the file spells it: lower case, no spaces.
 fn word(name: &str) -> String {
     name.to_ascii_lowercase().replace(' ', "-")
@@ -216,7 +206,7 @@ fn item_text(item: &Item) -> String {
             kind,
             min_damage,
             max_damage,
-        } => format!("weapon {} {min_damage} {max_damage}", word(kind.name())),
+        } => format!("weapon {} {min_damage} {max_damage}", kind.def().save_key),
         ItemKind::OffHand { kind, armour } => format!("offhand {} {armour}", word(kind.name())),
         ItemKind::Back { kind, armour } => format!("back {} {armour}", word(kind.name())),
         ItemKind::Armour { slot, armour } => format!("armour {} {armour}", slot.index()),
@@ -491,9 +481,7 @@ fn parse_item(key: &str, text: &str) -> Result<Item, String> {
     let kind = match w.word()? {
         "weapon" => {
             let name = w.word()?;
-            let kind = *WEAPONS
-                .iter()
-                .find(|k| word(k.name()) == name)
+            let kind = WeaponKind::from_save_key(name)
                 .ok_or_else(|| format!("{key}: no such weapon as {name:?}"))?;
             ItemKind::Weapon {
                 kind,
@@ -1167,12 +1155,11 @@ pub(crate) mod tests {
             ItemKind::Consumable(Consumable::ManaPotion(25)),
             ItemKind::Consumable(Consumable::SightElixir),
         ];
-        kinds.extend(loot::WEAPONS.into_iter().map(|kind| ItemKind::Weapon {
+        kinds.extend(WeaponKind::ALL.into_iter().map(|kind| ItemKind::Weapon {
             kind,
             min_damage: 3,
             max_damage: 9,
         }));
-        assert_eq!(loot::WEAPONS.len(), WEAPONS.len());
         kinds.extend(
             OffHandKind::ALL
                 .into_iter()

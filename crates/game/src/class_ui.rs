@@ -78,16 +78,6 @@ pub fn identity(class: Class) -> &'static str {
     }
 }
 
-/// The weapon the class sets out with, as [`crate::loot::starting_character`]
-/// gives it.
-pub fn starting_weapon(class: Class) -> WeaponKind {
-    match class {
-        Class::Barbarian => WeaponKind::Axe,
-        Class::Ranger => WeaponKind::Bow,
-        Class::Mage => WeaponKind::Wand,
-    }
-}
-
 /// How many health and mana potions the class sets out with on its belt.
 pub fn starting_potions(class: Class) -> (usize, usize) {
     (2, usize::from(class == Class::Mage))
@@ -99,7 +89,7 @@ pub fn kit_line(class: Class) -> String {
     let (health, mana) = starting_potions(class);
     let mut line = format!(
         "{}, chest piece, {health} health potions",
-        starting_weapon(class).name()
+        WeaponKind::starting(class).name()
     );
     match mana {
         0 => {}
@@ -116,7 +106,7 @@ pub fn kit_line(class: Class) -> String {
 fn kit_icons(class: Class) -> Vec<Icon> {
     let (health, mana) = starting_potions(class);
     let mut out = vec![
-        Icon::Weapon(starting_weapon(class)),
+        Icon::Weapon(WeaponKind::starting(class)),
         Icon::Armour(Slot::Chest),
     ];
     out.extend(std::iter::repeat_n(
@@ -1635,7 +1625,7 @@ mod tests {
                 let inv = &ch.inventory;
                 let main = inv.equipped(Slot::MainHand).expect("a weapon");
                 assert!(
-                    matches!(main.kind, ItemKind::Weapon { kind, .. } if kind == starting_weapon(class)),
+                    matches!(main.kind, ItemKind::Weapon { kind, .. } if kind == WeaponKind::starting(class)),
                     "{class:?}"
                 );
                 assert!(inv.equipped(Slot::Chest).is_some());

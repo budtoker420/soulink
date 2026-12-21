@@ -24,7 +24,7 @@ use crate::{
     growth::{LEVEL_UP_TIME, XpFeed},
     inventory_icons::{self as icons, Style},
     inventory_ui::{Rect, rarity_color},
-    items::{BELT_SIZE, Character, Consumable, Inventory, Item, Place, Slot, WeaponKind},
+    items::{BELT_SIZE, Character, Consumable, Inventory, Item, Place, Slot},
     potions,
 };
 
@@ -1516,10 +1516,10 @@ pub fn draw_notice(ui: &mut Ui, text: &str, alpha: f32) {
 pub fn enemy_name(enemy: &Enemy) -> String {
     let kind = match enemy.kind {
         // What it shoots with names it: the player fights these differently.
-        EnemyKind::Skeleton if enemy.volley().is_some() => match enemy.weapon {
-            Some(WeaponKind::Bow) => "Skeleton Archer",
-            _ => "Skeleton Mage",
-        },
+        EnemyKind::Skeleton => enemy
+            .weapon
+            .and_then(|w| w.def().enemy_title)
+            .unwrap_or(enemy.kind.def().name),
         kind => kind.def().name,
     };
     if enemy.elite {
@@ -1647,7 +1647,7 @@ pub(crate) fn level_up_bounds(w: u32, h: u32, level: u32) -> Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::grid::AsciiGrid;
+    use crate::{grid::AsciiGrid, items::WeaponKind};
 
     fn enemy_at(kind: EnemyKind, x: f32, y: f32) -> Enemy {
         Enemy::new(kind, false, 1, Vec2::new(x, y))

@@ -83,16 +83,9 @@ pub enum Hold {
 }
 
 impl Hold {
+    /// How `weapon` is held, as its row in [`crate::weapons`] says.
     pub fn of(weapon: Option<WeaponKind>) -> Hold {
-        match weapon {
-            None => Hold::Empty,
-            Some(WeaponKind::Sword | WeaponKind::Axe | WeaponKind::Mace | WeaponKind::Wand) => {
-                Hold::OneHand
-            }
-            Some(WeaponKind::Greataxe) => Hold::TwoHand,
-            Some(WeaponKind::Bow) => Hold::Bow,
-            Some(WeaponKind::Staff) => Hold::Staff,
-        }
+        weapon.map_or(Hold::Empty, |k| k.def().hold)
     }
 
     /// The side of the hand the weapon is in.
@@ -2027,16 +2020,6 @@ mod tests {
 
     // ----- weapons in hand ----------------------------------------------------
 
-    const WEAPONS: [WeaponKind; 7] = [
-        WeaponKind::Sword,
-        WeaponKind::Axe,
-        WeaponKind::Mace,
-        WeaponKind::Greataxe,
-        WeaponKind::Bow,
-        WeaponKind::Staff,
-        WeaponKind::Wand,
-    ];
-
     /// Where a skeleton's `weapon` is in `pose`: its grip, and the way its
     /// business end points.
     fn weapon_in(weapon: WeaponKind, pose: &Pose) -> (Vec3, Vec3) {
@@ -2054,7 +2037,7 @@ mod tests {
 
     #[test]
     fn only_a_kind_that_uses_weapons_holds_one() {
-        for weapon in WEAPONS {
+        for weapon in WeaponKind::ALL {
             assert!(held(EnemyKind::Skeleton, weapon).is_some());
             for kind in [EnemyKind::Ghoul, EnemyKind::Brute, EnemyKind::Lord] {
                 assert_eq!(held(kind, weapon), None);
@@ -2071,7 +2054,7 @@ mod tests {
     #[test]
     fn a_weapon_stays_in_the_hand_through_every_pose() {
         let j = joints_of(EnemyKind::Skeleton);
-        for weapon in WEAPONS {
+        for weapon in WeaponKind::ALL {
             let (part, _) = held(EnemyKind::Skeleton, weapon).unwrap();
             let side = if part == part::forearm(part::LEFT) {
                 part::LEFT
@@ -2165,7 +2148,7 @@ mod tests {
 
     #[test]
     fn an_armed_enemy_is_posed_with_its_weapon_in_every_state() {
-        for weapon in WEAPONS {
+        for weapon in WeaponKind::ALL {
             let mut e = enemy(EnemyKind::Skeleton, Mind::Idle).wielding(weapon);
             let bare = enemy(EnemyKind::Skeleton, Mind::Idle);
             // It does not stand as an empty-handed one does.

@@ -6,7 +6,7 @@
 use super::{Art, Small};
 
 /// A sword: a straight blade, a brass guard, a bound grip.
-pub(super) const SWORD: Art = [
+pub(crate) const SWORD: Art = [
     ".....................o..",
     "....................oHo.",
     "...................oHSo.",
@@ -34,7 +34,7 @@ pub(super) const SWORD: Art = [
 ];
 
 /// A hand axe: a bearded head on an ash haft.
-pub(super) const AXE: Art = [
+pub(crate) const AXE: Art = [
     "........................",
     "...........o............",
     ".........ooso...........",
@@ -62,7 +62,7 @@ pub(super) const AXE: Art = [
 ];
 
 /// A mace: a flanged iron head on a short haft.
-pub(super) const MACE: Art = [
+pub(crate) const MACE: Art = [
     "...............oo.......",
     "...........oo.osso.oo...",
     "..........ossoossoosso..",
@@ -90,7 +90,7 @@ pub(super) const MACE: Art = [
 ];
 
 /// A greataxe: two broad bits on a long haft.
-pub(super) const GREATAXE: Art = [
+pub(crate) const GREATAXE: Art = [
     "........................",
     "...........oo...........",
     ".........ooHso..........",
@@ -118,7 +118,7 @@ pub(super) const GREATAXE: Art = [
 ];
 
 /// A bow, strung, with an arrow on the string.
-pub(super) const BOW: Art = [
+pub(crate) const BOW: Art = [
     "......oo................",
     ".....owWoo..............",
     ".....obWWwo.............",
@@ -146,7 +146,7 @@ pub(super) const BOW: Art = [
 ];
 
 /// A staff: gnarled wood cupping a stone that glows.
-pub(super) const STAFF: Art = [
+pub(crate) const STAFF: Art = [
     "...............o........",
     "..............owo.......",
     ".............oWWwooo....",
@@ -174,7 +174,7 @@ pub(super) const STAFF: Art = [
 ];
 
 /// A wand: a slim rod banded in brass, a spark at its tip.
-pub(super) const WAND: Art = [
+pub(crate) const WAND: Art = [
     "........................",
     "..................o.....",
     ".................oAo....",

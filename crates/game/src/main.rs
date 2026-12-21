@@ -51,6 +51,7 @@ mod trainer_ui;
 mod training;
 mod traits;
 mod waystone;
+mod weapons;
 mod world;
 
 use std::process::ExitCode;
@@ -392,7 +393,7 @@ fn model_screenshot(name: &str, opts: &Options) -> Result<()> {
     let wield = match &opts.wield {
         None => None,
         Some(name) => Some(
-            loot::WEAPONS
+            items::WeaponKind::ALL
                 .into_iter()
                 .find(|&w| actors::held_model(w).name() == name)
                 .filter(|&w| anim::kind_of(model).is_some_and(|kind| anim::held(kind, w).is_some()))

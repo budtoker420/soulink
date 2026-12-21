@@ -138,20 +138,6 @@ const STOCK_SALT: u64 = 0x5709_C0DE;
 /// the layer.
 const CALL_SALT: u64 = 0xCA11_ED00_0000;
 
-/// The weapons the merchant keeps for `class`: the ones it fights with.
-fn class_weapons(class: Class) -> &'static [WeaponKind] {
-    match class {
-        Class::Barbarian => &[
-            WeaponKind::Sword,
-            WeaponKind::Axe,
-            WeaponKind::Mace,
-            WeaponKind::Greataxe,
-        ],
-        Class::Ranger => &[WeaponKind::Bow],
-        Class::Mage => &[WeaponKind::Staff, WeaponKind::Wand],
-    }
-}
-
 impl Stock {
     /// The merchant's goods on the visit before `layer` (1 before the first
     /// descent of a run), for a character of `class`. The same seed, layer
@@ -212,8 +198,10 @@ impl Stock {
         // Each rarity's stock weight: common, uncommon and rare, never better.
         let weights = Rarity::ALL.map(|r| r.def().stock_weight);
         let rarity = |smith: &mut Smith<'_>| Rarity::ALL[smith.rng.weighted(&weights)];
+        // The weapons it keeps for the class are the ones it fights with.
+        let weapons = WeaponKind::of_class(class);
         for _ in 0..2 {
-            let kind = *smith.rng.pick(class_weapons(class));
+            let kind = *smith.rng.pick(&weapons);
             let r = rarity(&mut smith);
             items.push(smith.weapon(kind, r));
         }
@@ -716,7 +704,7 @@ mod tests {
                         rarities[it.rarity as usize] += 1;
                         match it.kind {
                             ItemKind::Weapon { kind, .. } => {
-                                assert!(class_weapons(class).contains(&kind));
+                                assert!(WeaponKind::of_class(class).contains(&kind));
                                 weapons += 1;
                             }
                             ItemKind::OffHand { kind, .. } => {
@@ -1655,7 +1643,9 @@ pub(crate) mod in_the_world {
                 let class = self.ch.class;
                 let by_armour = |slot: Slot| (slot, item.armour() as i32);
                 let (slot, worth) = match item.kind {
-                    ItemKind::Weapon { kind, .. } if class_weapons(class).contains(&kind) => {
+                    ItemKind::Weapon { kind, .. }
+                        if WeaponKind::of_class(class).contains(&kind) =>
+                    {
                         (Slot::MainHand, (power(item) * 1000.0) as i32)
                     }
                     ItemKind::Armour { slot, .. } => by_armour(slot),

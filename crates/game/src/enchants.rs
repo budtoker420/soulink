@@ -781,7 +781,7 @@ mod tests {
 
     fn every_kind() -> Vec<ItemKind> {
         let mut kinds = vec![ItemKind::Amulet, ItemKind::Ring, ItemKind::Trinket];
-        for kind in crate::loot::WEAPONS {
+        for kind in WeaponKind::ALL {
             kinds.push(ItemKind::Weapon {
                 kind,
                 min_damage: 1,

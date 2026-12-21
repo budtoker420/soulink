@@ -40,14 +40,29 @@ const CAST_LIGHT_RADIUS: f32 = 2.6;
 
 /// The model held for a weapon kind.
 pub fn held_model(kind: WeaponKind) -> Model {
-    match kind {
-        WeaponKind::Sword => Model::Sword,
-        WeaponKind::Axe => Model::Axe,
-        WeaponKind::Mace => Model::Mace,
-        WeaponKind::Greataxe => Model::Greataxe,
-        WeaponKind::Bow => Model::Bow,
-        WeaponKind::Staff => Model::Staff,
-        WeaponKind::Wand => Model::Wand,
+    kind.def().model
+}
+
+/// How the player's view shows a weapon held: swung, drawn or cast. Each
+/// kind of weapon names its own (see [`crate::weapons`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ViewPose {
+    /// Swung through an arc (see [`melee_pose`]).
+    Swung,
+    /// Drawn and loosed like a bow (see [`bow_pose`]).
+    Bow,
+    /// A long caster, gripped low (see [`caster_pose`]).
+    Staff,
+    /// A short caster, held up at the side (see [`caster_pose`]).
+    Wand,
+}
+
+/// A held weapon's transform in view space, posed as `view` says.
+pub fn view_pose(view: ViewPose, fighter: &Fighter, time: f32, moving: bool) -> Mat4 {
+    match view {
+        ViewPose::Swung => melee_pose(fighter, time, moving),
+        ViewPose::Bow => bow_pose(fighter, time, moving),
+        ViewPose::Staff | ViewPose::Wand => caster_pose(view, fighter, time, moving),
     }
 }
 
@@ -408,14 +423,14 @@ pub fn bow_pose(fighter: &Fighter, time: f32, moving: bool) -> Mat4 {
 
 /// A staff's or wand's transform in view space: held upright at the side,
 /// thrust forward as the spell leaves.
-pub fn caster_pose(kind: WeaponKind, fighter: &Fighter, time: f32, moving: bool) -> Mat4 {
+pub fn caster_pose(view: ViewPose, fighter: &Fighter, time: f32, moving: bool) -> Mat4 {
     let (windup, recover) = attack_phases(fighter);
     let thrust = if recover > 0.0 {
         1.0 - smooth(recover)
     } else {
         smooth(windup)
     };
-    let (rest, cast, rest_pitch, cast_pitch) = if kind == WeaponKind::Staff {
+    let (rest, cast, rest_pitch, cast_pitch) = if view == ViewPose::Staff {
         // Long, gripped low: sits lower so its head is in view.
         (
             Vec3::new(0.27, -0.5, -0.6),
@@ -804,11 +819,7 @@ pub fn draw_held(
         return;
     }
     let tint = held_tint(fighter);
-    let pose = match fighter.weapon.attack {
-        Attack::Melee => melee_pose(fighter, time, player_moving),
-        Attack::Ranged => bow_pose(fighter, time, player_moving),
-        Attack::Magic => caster_pose(kind, fighter, time, player_moving),
-    };
+    let pose = view_pose(kind.def().view, fighter, time, player_moving);
     scene.draw_held(models.id(held_model(kind)), pose, tint);
 
     // An arrow on the string while the bow is being drawn.
@@ -1225,13 +1236,13 @@ mod tests {
             let w = crate::combat::Weapon::of(kind, 5.0);
             let grip = |swing| {
                 at(
-                    caster_pose(kind, &fighter_with(kind, swing), 0.0, false),
+                    caster_pose(kind.def().view, &fighter_with(kind, swing), 0.0, false),
                     Vec3::ZERO,
                 )
             };
             let tip = |swing| {
                 at(
-                    caster_pose(kind, &fighter_with(kind, swing), 0.0, false),
+                    caster_pose(kind.def().view, &fighter_with(kind, swing), 0.0, false),
                     Vec3::Y * 0.3,
                 )
             };
@@ -1385,22 +1396,14 @@ mod tests {
     /// One item of every kind: each weapon, off-hand, back piece, armour slot, piece of
     /// jewellery and consumable.
     fn every_kind() -> Vec<ItemKind> {
-        let mut kinds: Vec<ItemKind> = [
-            WeaponKind::Sword,
-            WeaponKind::Axe,
-            WeaponKind::Mace,
-            WeaponKind::Greataxe,
-            WeaponKind::Bow,
-            WeaponKind::Staff,
-            WeaponKind::Wand,
-        ]
-        .into_iter()
-        .map(|kind| ItemKind::Weapon {
-            kind,
-            min_damage: 1,
-            max_damage: 2,
-        })
-        .collect();
+        let mut kinds: Vec<ItemKind> = WeaponKind::ALL
+            .into_iter()
+            .map(|kind| ItemKind::Weapon {
+                kind,
+                min_damage: 1,
+                max_damage: 2,
+            })
+            .collect();
         kinds.extend(OffHandKind::ALL.map(|kind| ItemKind::OffHand { kind, armour: 1 }));
         kinds.extend(BackKind::ALL.map(|kind| ItemKind::Back { kind, armour: 1 }));
         kinds.extend(Slot::ARMOUR.map(|slot| ItemKind::Armour { slot, armour: 1 }));
@@ -1724,20 +1727,12 @@ mod tests {
                     .iter()
                     .map(|&p| on_screen(p, aspect).x)
                     .fold(f32::MIN, f32::max);
-                for kind in [
-                    WeaponKind::Sword,
-                    WeaponKind::Axe,
-                    WeaponKind::Mace,
-                    WeaponKind::Wand,
-                ] {
+                for kind in WeaponKind::ALL.into_iter().filter(|k| !k.two_handed()) {
                     let fighter = Fighter {
                         weapon: crate::combat::Weapon::of(kind, 5.0),
                         ..Fighter::default()
                     };
-                    let pose = match fighter.weapon.attack {
-                        Attack::Magic => caster_pose(kind, &fighter, 0.0, moving),
-                        _ => melee_pose(&fighter, 0.0, moving),
-                    };
+                    let pose = view_pose(kind.def().view, &fighter, 0.0, moving);
                     let nearest = posed(held_model(kind), pose)
                         .iter()
                         .map(|&p| on_screen(p, aspect).x)

@@ -386,20 +386,6 @@ fn armour_scale(depth: u32) -> f32 {
 /// about as many blows at any depth.
 const HEALTH_POTION_DEPTH: f32 = 0.3;
 
-/// Damage per second of attack time of a common weapon on the first floor,
-/// at the middle of its range. Two-handers get a little extra for giving up
-/// the off-hand; the bow about a quarter less than a sword, for fighting
-/// from range; magic a little more for costing mana.
-fn damage_per_second(kind: WeaponKind) -> f32 {
-    match kind {
-        WeaponKind::Sword | WeaponKind::Axe | WeaponKind::Mace => 18.0,
-        WeaponKind::Greataxe => 19.0,
-        WeaponKind::Bow => 13.0,
-        WeaponKind::Staff => 17.0,
-        WeaponKind::Wand => 19.0,
-    }
-}
-
 /// Seconds from one attack with `kind` to the next, as combat swings it.
 fn attack_time(kind: WeaponKind) -> f32 {
     let w = combat::Weapon::of(kind, 1.0);
@@ -419,7 +405,7 @@ fn rarity_armour(rarity: Rarity) -> f32 {
 /// The middle of the damage range of a weapon of `kind` and `rarity` at
 /// `depth`, before its own roll.
 pub(crate) fn weapon_mid(kind: WeaponKind, rarity: Rarity, depth: u32) -> f32 {
-    damage_per_second(kind) * attack_time(kind) * depth_scale(depth) * rarity_damage(rarity)
+    kind.def().damage_per_second * attack_time(kind) * depth_scale(depth) * rarity_damage(rarity)
 }
 
 /// A whole-number damage range whose middle is `mid` (to the nearest half),
@@ -476,31 +462,6 @@ fn potion_size(depth: u32) -> &'static str {
 
 // ---- the smith ----------------------------------------------------------------
 
-/// Every kind of weapon.
-pub const WEAPONS: [WeaponKind; 7] = [
-    WeaponKind::Sword,
-    WeaponKind::Axe,
-    WeaponKind::Mace,
-    WeaponKind::Greataxe,
-    WeaponKind::Bow,
-    WeaponKind::Staff,
-    WeaponKind::Wand,
-];
-
-/// The weapons `class` fights with. The Ranger uses bows only (spec 4.6).
-fn class_weapons(class: Class) -> &'static [WeaponKind] {
-    match class {
-        Class::Barbarian => &[
-            WeaponKind::Sword,
-            WeaponKind::Axe,
-            WeaponKind::Mace,
-            WeaponKind::Greataxe,
-        ],
-        Class::Ranger => &[WeaponKind::Bow],
-        Class::Mage => &[WeaponKind::Staff, WeaponKind::Wand],
-    }
-}
-
 /// The off-hand piece that goes with `class`'s weapons. The Ranger has
 /// none: a bow takes both hands.
 pub(crate) fn class_off_hand(class: Class) -> Option<OffHandKind> {
@@ -517,15 +478,6 @@ pub(crate) fn class_backs(class: Class) -> &'static [BackKind] {
     match class {
         Class::Ranger => &[BackKind::Quiver, BackKind::Cloak],
         Class::Barbarian | Class::Mage => &[BackKind::Cloak],
-    }
-}
-
-/// The weapon `class` starts a run with.
-fn starter_weapon_kind(class: Class) -> WeaponKind {
-    match class {
-        Class::Barbarian => WeaponKind::Axe,
-        Class::Ranger => WeaponKind::Bow,
-        Class::Mage => WeaponKind::Wand,
     }
 }
 
@@ -562,20 +514,6 @@ const SUFFIXES: [&str; 7] = [
 
 /// The longest name the smith gives, in characters.
 pub const NAME_MAX: usize = 37;
-
-fn weapon_names(kind: WeaponKind) -> &'static [&'static str] {
-    match kind {
-        WeaponKind::Sword => &["Blade", "Sword", "Falchion"],
-        WeaponKind::Axe => &["Hatchet", "Axe", "Cleaver"],
-        WeaponKind::Mace => &["Mace", "Morningstar", "Flail"],
-        // Not "Reaver": that word is an enchant's now, and a greataxe
-        // called one would seem to carry it.
-        WeaponKind::Greataxe => &["Greataxe", "Executioner", "Bardiche"],
-        WeaponKind::Bow => &["Longbow", "Bow", "Recurve"],
-        WeaponKind::Staff => &["Staff", "Stave", "Crook"],
-        WeaponKind::Wand => &["Wand", "Rod", "Sceptre"],
-    }
-}
 
 fn off_hand_names(kind: OffHandKind) -> &'static [&'static str] {
     match kind {
@@ -685,7 +623,7 @@ impl<'a> Smith<'a> {
     pub(crate) fn gear(&mut self, rarity: Rarity) -> Item {
         match self.rng.weighted(&GEAR_WEIGHTS) {
             0 => {
-                let kind = self.lean(class_weapons(self.class), &WEAPONS);
+                let kind = self.lean(&WeaponKind::of_class(self.class), &WeaponKind::ALL);
                 self.weapon(kind, rarity)
             }
             1 => match class_off_hand(self.class) {
@@ -749,7 +687,7 @@ impl<'a> Smith<'a> {
             min_damage,
             max_damage,
         };
-        self.make(weapon_names(kind), rarity, item, plain)
+        self.make(kind.def().names, rarity, item, plain)
     }
 
     /// An off-hand piece. Shields carry armour; a focus carries one more
@@ -1080,7 +1018,7 @@ pub fn enchanted_kit(class: Class, depth: u32, seed: u64, ids: &mut ItemIds) -> 
         turn += 1;
         rarities[turn % rarities.len()]
     };
-    let weapon = starter_weapon_kind(class);
+    let weapon = WeaponKind::starting(class);
     let mut kit = vec![smith.weapon(weapon, next())];
     if let Some(kind) = class_off_hand(class).filter(|_| !weapon.two_handed()) {
         kit.push(smith.off_hand(kind, next()));
@@ -1128,7 +1066,7 @@ pub fn starting_character(class: Class, seed: u64, ids: &mut ItemIds) -> Charact
 
     let mut smith = Smith::new(&mut rng, ids, class, 1);
     let mut gear = vec![
-        smith.starter_weapon(starter_weapon_kind(class)),
+        smith.starter_weapon(WeaponKind::starting(class)),
         smith.starter_armour(Slot::Chest),
     ];
     if smith.rng.chance(0.5) {
@@ -1744,7 +1682,7 @@ mod tests {
     #[test]
     fn kinds_are_level_in_damage_over_time() {
         let dps = |kind| weapon_mid(kind, Rarity::Common, 1) / attack_time(kind);
-        for kind in WEAPONS {
+        for kind in WeaponKind::ALL {
             if kind != WeaponKind::Bow {
                 assert!((16.5..=19.5).contains(&dps(kind)), "{kind:?} {}", dps(kind));
             }
@@ -1797,7 +1735,7 @@ mod tests {
         // grows faster than a weapon's damage does with its depth alone. A
         // player keeps level with rarer finds, attribute points and perks
         // together (spec 4.4).
-        for kind in WEAPONS {
+        for kind in WeaponKind::ALL {
             let first = mean_blows(1, kind, &mut rng, &mut ids);
             let tenth = mean_blows(10, kind, &mut rng, &mut ids);
             assert!(tenth > 2.5 * first, "{kind:?}: {first} then {tenth}");
@@ -1920,7 +1858,7 @@ mod tests {
                 .collect();
             let own = weapons
                 .iter()
-                .filter(|k| class_weapons(class).contains(k))
+                .filter(|k| WeaponKind::of_class(class).contains(k))
                 .count() as f32
                 / weapons.len() as f32;
             assert!((0.75..0.85).contains(&own), "{class:?} own weapons {own}");
@@ -2721,8 +2659,8 @@ mod tests {
                 let ItemKind::Weapon { kind, .. } = main.kind else {
                     panic!("main hand holds {:?}", main.kind);
                 };
-                assert_eq!(kind, starter_weapon_kind(class));
-                assert!(class_weapons(class).contains(&kind));
+                assert_eq!(kind, WeaponKind::starting(class));
+                assert!(WeaponKind::of_class(class).contains(&kind));
                 assert_eq!(main.rarity, Rarity::Common);
                 if kind.two_handed() {
                     assert!(inv.equipped(Slot::OffHand).is_none());

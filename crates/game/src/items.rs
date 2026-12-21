@@ -22,6 +22,9 @@ use crate::{
     traits::{Trait, TraitState},
 };
 
+/// Every kind of weapon and what sets each apart is in [`crate::weapons`].
+pub use crate::weapons::WeaponKind;
+
 /// The six attributes (spec 4.6).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Attribute {
@@ -426,22 +429,6 @@ impl Slot {
     }
 }
 
-/// The kind of weapon. Decides its attack kind (spec 4.3) and handedness.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum WeaponKind {
-    Sword,
-    Axe,
-    Mace,
-    /// Two-handed.
-    Greataxe,
-    /// Two-handed, ranged.
-    Bow,
-    /// Two-handed, magic.
-    Staff,
-    /// One-handed, magic.
-    Wand,
-}
-
 /// Off-hand pieces.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum OffHandKind {
@@ -503,32 +490,6 @@ pub enum AttackKind {
     Melee,
     Ranged,
     Magic,
-}
-
-impl WeaponKind {
-    pub fn two_handed(self) -> bool {
-        matches!(self, Self::Greataxe | Self::Bow | Self::Staff)
-    }
-
-    pub fn attack(self) -> AttackKind {
-        match self {
-            Self::Sword | Self::Axe | Self::Mace | Self::Greataxe => AttackKind::Melee,
-            Self::Bow => AttackKind::Ranged,
-            Self::Staff | Self::Wand => AttackKind::Magic,
-        }
-    }
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Sword => "Sword",
-            Self::Axe => "Axe",
-            Self::Mace => "Mace",
-            Self::Greataxe => "Greataxe",
-            Self::Bow => "Bow",
-            Self::Staff => "Staff",
-            Self::Wand => "Wand",
-        }
-    }
 }
 
 /// What a consumable does when used.

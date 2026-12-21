@@ -14,7 +14,7 @@
 //! Class emblems are built from flat rectangles on a 16 x 16 grid
 //! ([`EMBLEM_GRID`]).
 
-mod art;
+pub(crate) mod art;
 
 use engine::{Color, Ui};
 
@@ -35,7 +35,7 @@ const ART: usize = 24;
 const SMALL: usize = 12;
 
 /// An item's picture: its rows from the top, a letter a pixel.
-type Art = [&'static str; ART];
+pub(crate) type Art = [&'static str; ART];
 /// A small picture, for a line of text.
 type Small = [&'static str; SMALL];
 
@@ -104,15 +104,7 @@ impl Icon {
     /// Its picture.
     fn art(self) -> &'static Art {
         match self {
-            Icon::Weapon(kind) => match kind {
-                WeaponKind::Sword => &art::SWORD,
-                WeaponKind::Axe => &art::AXE,
-                WeaponKind::Mace => &art::MACE,
-                WeaponKind::Greataxe => &art::GREATAXE,
-                WeaponKind::Bow => &art::BOW,
-                WeaponKind::Staff => &art::STAFF,
-                WeaponKind::Wand => &art::WAND,
-            },
+            Icon::Weapon(kind) => kind.def().icon,
             Icon::OffHand(kind) => match kind {
                 OffHandKind::Shield => &art::SHIELD,
                 OffHandKind::Focus => &art::FOCUS,
@@ -299,7 +291,7 @@ mod tests {
             Icon::Drop,
             Icon::Coins,
         ];
-        icons.extend(crate::loot::WEAPONS.map(Icon::Weapon));
+        icons.extend(WeaponKind::ALL.map(Icon::Weapon));
         icons.extend(OffHandKind::ALL.map(Icon::OffHand));
         icons.extend(BackKind::ALL.map(Icon::Back));
         icons.extend(Slot::ALL.map(Icon::Armour));

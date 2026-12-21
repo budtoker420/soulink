@@ -1,0 +1,566 @@
+//! Every kind of weapon, and everything that differs from one kind to the
+//! next, in one table: [`WeaponKind::def`] gives each kind one
+//! [`WeaponDef`] row, and the rest of the game reads its facts from there.
+//!
+//! To add a kind of weapon: add its variant to [`WeaponKind`] and to
+//! [`WeaponKind::ALL`], write its row in [`WeaponKind::def`], and give it
+//! what is genuinely new about it: a model to hold (a [`Model`] and its
+//! mesh), an icon (in [`crate::inventory_icons`]), and a new [`Hold`],
+//! [`Hand`] or [`ViewPose`] only if none of those there already fits. The
+//! compiler points at each match that has to learn of it.
+
+use std::f32::consts::PI;
+
+use crate::{
+    actors::ViewPose,
+    anim::Hold,
+    combat::{Arms, Attack, ShotKind, Volley, Weapon},
+    inventory_icons::{Art, art},
+    items::{AttackKind, Class},
+    models::Model,
+    sound::Hand,
+};
+
+/// The kind of weapon. Decides its attack kind (spec 4.3) and handedness.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum WeaponKind {
+    Sword,
+    Axe,
+    Mace,
+    /// Two-handed.
+    Greataxe,
+    /// Two-handed, ranged.
+    Bow,
+    /// Two-handed, magic.
+    Staff,
+    /// One-handed, magic.
+    Wand,
+}
+
+/// Everything about one kind of weapon that is not the item's own roll.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WeaponDef {
+    /// What it is called on the screens: "Sword".
+    pub name: &'static str,
+    /// The word a save writes for it. It never changes once saves carry
+    /// it, whatever becomes of the name.
+    pub save_key: &'static str,
+    /// Melee, ranged or magic (spec 4.3).
+    pub attack: AttackKind,
+    /// Whether it leaves no hand for the off-hand slot.
+    pub two_handed: bool,
+    /// The class that fights with it: its loot leans to it and the
+    /// merchant keeps it for that class (spec 4.6).
+    pub class: Class,
+    /// The words the smith names one by, picked from at random.
+    pub names: &'static [&'static str],
+    /// Damage per second of attack time of a common one on the first
+    /// floor, at the middle of its range. Two-handers get a little extra
+    /// for giving up the off-hand; the bow about a quarter less than a
+    /// sword, for fighting from range; magic a little more for costing
+    /// mana.
+    pub damage_per_second: f32,
+    /// How it handles in the player's hand. Its damage is the item's, so
+    /// it is 0 here.
+    pub handling: Weapon,
+    /// How it changes the way an enemy carrying it fights. The heavier the
+    /// weapon the harder and further it hits and the longer the blow takes
+    /// to come, so the warning grows with the danger.
+    pub arms: Arms,
+    /// How often an enemy turns up carrying it.
+    pub spawn: Spawn,
+    /// What the HUD calls a skeleton carrying it, when it sets it apart:
+    /// those that shoot are fought differently.
+    pub enemy_title: Option<&'static str>,
+    /// The model held, and lying in the world.
+    pub model: Model,
+    /// Its picture on the screens.
+    pub icon: &'static Art,
+    /// How an enemy holds it.
+    pub hold: Hold,
+    /// What it sounds like in the player's hand.
+    pub hand: Hand,
+    /// How the player's view shows it held.
+    pub view: ViewPose,
+    /// How far off the model viewer stands from it, in tiles.
+    pub preview: f32,
+}
+
+/// Spawn weights of a weapon an enemy may carry (see
+/// [`crate::combat::enemy_weapon`]), against coming bare-handed.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Spawn {
+    /// Its weight for an ordinary enemy.
+    pub ordinary: f32,
+    /// Its weight for an elite.
+    pub elite: f32,
+    /// The first floor it turns up on; 0 for any.
+    pub from_depth: u32,
+}
+
+impl WeaponKind {
+    /// Every kind of weapon, in the order loot and spawns roll them.
+    pub const ALL: [WeaponKind; 7] = [
+        WeaponKind::Sword,
+        WeaponKind::Axe,
+        WeaponKind::Mace,
+        WeaponKind::Greataxe,
+        WeaponKind::Bow,
+        WeaponKind::Staff,
+        WeaponKind::Wand,
+    ];
+
+    /// Its row in the table. Each row is a constant the compiler keeps for
+    /// the life of the program, so it holds plain values and arithmetic
+    /// only: no calls.
+    pub const fn def(self) -> &'static WeaponDef {
+        match self {
+            Self::Sword => &WeaponDef {
+                name: "Sword",
+                save_key: "sword",
+                attack: AttackKind::Melee,
+                two_handed: false,
+                class: Class::Barbarian,
+                names: &["Blade", "Sword", "Falchion"],
+                damage_per_second: 18.0,
+                handling: Weapon {
+                    attack: Attack::Melee,
+                    damage: 0.0,
+                    reach: 1.15,
+                    half_arc: 50.0 * PI / 180.0,
+                    windup: 0.12,
+                    recover: 0.33,
+                    knockback: 0.22,
+                    impact: 10.0,
+                    shot_speed: 0.0,
+                    shot_range: 0.0,
+                    splash: 0.0,
+                    mana_cost: 0.0,
+                },
+                arms: Arms {
+                    damage: 1.2,
+                    reach: 0.75,
+                    windup: 1.0,
+                    recover: 1.0,
+                    half_arc: 55.0,
+                    volley: None,
+                },
+                spawn: Spawn {
+                    ordinary: 24.0,
+                    elite: 20.0,
+                    from_depth: 0,
+                },
+                enemy_title: None,
+                model: Model::Sword,
+                icon: &art::SWORD,
+                hold: Hold::OneHand,
+                hand: Hand::Light,
+                view: ViewPose::Swung,
+                preview: 0.75,
+            },
+            // Slower than a sword, and it shoves harder.
+            Self::Axe => &WeaponDef {
+                name: "Axe",
+                save_key: "axe",
+                attack: AttackKind::Melee,
+                two_handed: false,
+                class: Class::Barbarian,
+                names: &["Hatchet", "Axe", "Cleaver"],
+                damage_per_second: 18.0,
+                handling: Weapon {
+                    attack: Attack::Melee,
+                    damage: 0.0,
+                    reach: 1.1,
+                    half_arc: 50.0 * PI / 180.0,
+                    windup: 0.16,
+                    recover: 0.4,
+                    knockback: 0.28,
+                    impact: 12.0,
+                    shot_speed: 0.0,
+                    shot_range: 0.0,
+                    splash: 0.0,
+                    mana_cost: 0.0,
+                },
+                arms: Arms {
+                    damage: 1.35,
+                    reach: 0.7,
+                    windup: 1.25,
+                    recover: 1.15,
+                    half_arc: 55.0,
+                    volley: None,
+                },
+                spawn: Spawn {
+                    ordinary: 14.0,
+                    elite: 18.0,
+                    from_depth: 0,
+                },
+                enemy_title: None,
+                model: Model::Axe,
+                icon: &art::AXE,
+                hold: Hold::OneHand,
+                hand: Hand::Light,
+                view: ViewPose::Swung,
+                preview: 0.75,
+            },
+            // Slowest of the one-handers; staggers by sheer weight.
+            Self::Mace => &WeaponDef {
+                name: "Mace",
+                save_key: "mace",
+                attack: AttackKind::Melee,
+                two_handed: false,
+                class: Class::Barbarian,
+                names: &["Mace", "Morningstar", "Flail"],
+                damage_per_second: 18.0,
+                handling: Weapon {
+                    attack: Attack::Melee,
+                    damage: 0.0,
+                    reach: 1.05,
+                    half_arc: 45.0 * PI / 180.0,
+                    windup: 0.2,
+                    recover: 0.45,
+                    knockback: 0.38,
+                    impact: 16.0,
+                    shot_speed: 0.0,
+                    shot_range: 0.0,
+                    splash: 0.0,
+                    mana_cost: 0.0,
+                },
+                arms: Arms {
+                    damage: 1.5,
+                    reach: 0.65,
+                    windup: 1.5,
+                    recover: 1.3,
+                    half_arc: 45.0,
+                    volley: None,
+                },
+                spawn: Spawn {
+                    ordinary: 9.0,
+                    elite: 15.0,
+                    from_depth: 0,
+                },
+                enemy_title: None,
+                model: Model::Mace,
+                icon: &art::MACE,
+                hold: Hold::OneHand,
+                hand: Hand::Heavy,
+                view: ViewPose::Swung,
+                preview: 0.75,
+            },
+            // Long, wide and ponderous.
+            Self::Greataxe => &WeaponDef {
+                name: "Greataxe",
+                save_key: "greataxe",
+                attack: AttackKind::Melee,
+                two_handed: true,
+                class: Class::Barbarian,
+                // Not "Reaver": that word is an enchant's now, and a
+                // greataxe called one would seem to carry it.
+                names: &["Greataxe", "Executioner", "Bardiche"],
+                damage_per_second: 19.0,
+                handling: Weapon {
+                    attack: Attack::Melee,
+                    damage: 0.0,
+                    reach: 1.4,
+                    half_arc: 70.0 * PI / 180.0,
+                    windup: 0.3,
+                    recover: 0.6,
+                    knockback: 0.45,
+                    impact: 22.0,
+                    shot_speed: 0.0,
+                    shot_range: 0.0,
+                    splash: 0.0,
+                    mana_cost: 0.0,
+                },
+                arms: Arms {
+                    damage: 1.8,
+                    reach: 1.0,
+                    windup: 2.0,
+                    recover: 1.6,
+                    half_arc: 70.0,
+                    volley: None,
+                },
+                spawn: Spawn {
+                    ordinary: 3.0,
+                    elite: 20.0,
+                    from_depth: 0,
+                },
+                enemy_title: None,
+                model: Model::Greataxe,
+                icon: &art::GREATAXE,
+                hold: Hold::TwoHand,
+                hand: Hand::Heavy,
+                view: ViewPose::Swung,
+                preview: 1.0,
+            },
+            Self::Bow => &WeaponDef {
+                name: "Bow",
+                save_key: "bow",
+                attack: AttackKind::Ranged,
+                two_handed: true,
+                class: Class::Ranger,
+                names: &["Longbow", "Bow", "Recurve"],
+                damage_per_second: 13.0,
+                handling: Weapon {
+                    attack: Attack::Ranged,
+                    damage: 0.0,
+                    reach: 1.15,
+                    half_arc: 50.0 * PI / 180.0,
+                    windup: 0.35,
+                    recover: 0.25,
+                    knockback: 0.1,
+                    impact: 8.0,
+                    shot_speed: 16.0,
+                    shot_range: 11.0,
+                    splash: 0.0,
+                    mana_cost: 0.0,
+                },
+                arms: Arms {
+                    damage: 0.85,
+                    reach: 0.0,
+                    windup: 2.0,
+                    recover: 1.5,
+                    half_arc: 20.0,
+                    volley: Some(Volley {
+                        shot: ShotKind::Arrow,
+                        range: 8.0,
+                        speed: 11.0,
+                        splash: 0.0,
+                    }),
+                },
+                spawn: Spawn {
+                    ordinary: 14.0,
+                    elite: 12.0,
+                    from_depth: 0,
+                },
+                enemy_title: Some("Skeleton Archer"),
+                model: Model::Bow,
+                icon: &art::BOW,
+                hold: Hold::Bow,
+                hand: Hand::Bow,
+                view: ViewPose::Bow,
+                preview: 1.0,
+            },
+            // A slow, heavy bolt that bursts.
+            Self::Staff => &WeaponDef {
+                name: "Staff",
+                save_key: "staff",
+                attack: AttackKind::Magic,
+                two_handed: true,
+                class: Class::Mage,
+                names: &["Staff", "Stave", "Crook"],
+                damage_per_second: 17.0,
+                handling: Weapon {
+                    attack: Attack::Magic,
+                    damage: 0.0,
+                    reach: 1.15,
+                    half_arc: 50.0 * PI / 180.0,
+                    windup: 0.3,
+                    recover: 0.45,
+                    knockback: 0.15,
+                    impact: 12.0,
+                    shot_speed: 9.0,
+                    shot_range: 9.0,
+                    splash: 1.1,
+                    mana_cost: 6.2,
+                },
+                arms: Arms {
+                    damage: 1.2,
+                    reach: 0.0,
+                    windup: 2.6,
+                    recover: 2.0,
+                    half_arc: 20.0,
+                    volley: Some(Volley {
+                        shot: ShotKind::Bolt,
+                        range: 8.0,
+                        speed: 6.5,
+                        splash: 0.9,
+                    }),
+                },
+                // Only from the second floor down.
+                spawn: Spawn {
+                    ordinary: 3.0,
+                    elite: 8.0,
+                    from_depth: 2,
+                },
+                enemy_title: Some("Skeleton Mage"),
+                model: Model::Staff,
+                icon: &art::STAFF,
+                hold: Hold::Staff,
+                hand: Hand::Staff,
+                view: ViewPose::Staff,
+                preview: 1.15,
+            },
+            // A quick, cheap dart; an enemy's is weak, too.
+            Self::Wand => &WeaponDef {
+                name: "Wand",
+                save_key: "wand",
+                attack: AttackKind::Magic,
+                two_handed: false,
+                class: Class::Mage,
+                names: &["Wand", "Rod", "Sceptre"],
+                damage_per_second: 19.0,
+                handling: Weapon {
+                    attack: Attack::Magic,
+                    damage: 0.0,
+                    reach: 1.15,
+                    half_arc: 50.0 * PI / 180.0,
+                    windup: 0.14,
+                    recover: 0.26,
+                    knockback: 0.05,
+                    impact: 5.0,
+                    shot_speed: 12.0,
+                    shot_range: 8.0,
+                    splash: 0.0,
+                    mana_cost: 2.8,
+                },
+                arms: Arms {
+                    damage: 0.6,
+                    reach: 0.0,
+                    windup: 1.5,
+                    recover: 1.2,
+                    half_arc: 20.0,
+                    volley: Some(Volley {
+                        shot: ShotKind::Bolt,
+                        range: 7.0,
+                        speed: 9.0,
+                        splash: 0.0,
+                    }),
+                },
+                // Only from the second floor down.
+                spawn: Spawn {
+                    ordinary: 3.0,
+                    elite: 2.0,
+                    from_depth: 2,
+                },
+                enemy_title: Some("Skeleton Mage"),
+                model: Model::Wand,
+                icon: &art::WAND,
+                hold: Hold::OneHand,
+                hand: Hand::Wand,
+                view: ViewPose::Wand,
+                preview: 0.55,
+            },
+        }
+    }
+
+    pub fn two_handed(self) -> bool {
+        self.def().two_handed
+    }
+
+    pub fn attack(self) -> AttackKind {
+        self.def().attack
+    }
+
+    pub fn name(self) -> &'static str {
+        self.def().name
+    }
+
+    /// The weapons `class` fights with, in [`WeaponKind::ALL`]'s order. The
+    /// Ranger uses bows only (spec 4.6).
+    pub fn of_class(class: Class) -> Vec<WeaponKind> {
+        Self::ALL
+            .into_iter()
+            .filter(|k| k.def().class == class)
+            .collect()
+    }
+
+    /// The weapon `class` sets out with: what
+    /// [`crate::loot::starting_character`] gives it and the class screen
+    /// shows.
+    pub fn starting(class: Class) -> WeaponKind {
+        match class {
+            Class::Barbarian => WeaponKind::Axe,
+            Class::Ranger => WeaponKind::Bow,
+            Class::Mage => WeaponKind::Wand,
+        }
+    }
+
+    /// The kind of weapon whose model is `model`, if it is one.
+    pub fn of_model(model: Model) -> Option<WeaponKind> {
+        Self::ALL.into_iter().find(|k| k.def().model == model)
+    }
+
+    /// The kind of weapon a save writes as `key`.
+    pub fn from_save_key(key: &str) -> Option<WeaponKind> {
+        Self::ALL.into_iter().find(|k| k.def().save_key == key)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_holds_every_kind_once_in_declaration_order() {
+        // Each kind and the one declared after it. Exhaustive, so a new
+        // kind breaks this until it is linked in where it was declared.
+        let next = |k: WeaponKind| match k {
+            WeaponKind::Sword => Some(WeaponKind::Axe),
+            WeaponKind::Axe => Some(WeaponKind::Mace),
+            WeaponKind::Mace => Some(WeaponKind::Greataxe),
+            WeaponKind::Greataxe => Some(WeaponKind::Bow),
+            WeaponKind::Bow => Some(WeaponKind::Staff),
+            WeaponKind::Staff => Some(WeaponKind::Wand),
+            WeaponKind::Wand => None,
+        };
+        let mut declared = vec![WeaponKind::Sword];
+        while let Some(k) = declared.last().copied().and_then(next) {
+            assert!(!declared.contains(&k), "{k:?} twice");
+            declared.push(k);
+        }
+        assert_eq!(declared, WeaponKind::ALL);
+    }
+
+    #[test]
+    fn rows_are_whole_and_apart() {
+        for (i, k) in WeaponKind::ALL.into_iter().enumerate() {
+            let d = k.def();
+            assert!(!d.name.is_empty() && !d.names.is_empty(), "{k:?}");
+            // A save key is one lower-case word, and no two share one.
+            assert!(
+                !d.save_key.is_empty()
+                    && d.save_key
+                        .chars()
+                        .all(|c| c.is_ascii_lowercase() || c == '-'),
+                "{k:?}"
+            );
+            for other in &WeaponKind::ALL[i + 1..] {
+                assert_ne!(d.save_key, other.def().save_key, "{k:?} {other:?}");
+                assert_ne!(d.model, other.def().model, "{k:?} {other:?}");
+            }
+            assert_eq!(WeaponKind::from_save_key(d.save_key), Some(k));
+            assert_eq!(WeaponKind::of_model(d.model), Some(k));
+            // Its damage is the item's.
+            assert_eq!(d.handling.damage, 0.0, "{k:?}");
+            assert_ne!(d.hold, Hold::Empty, "{k:?}");
+            assert_ne!(d.hand, Hand::Fists, "{k:?}");
+            // Only what shoots is named for it.
+            assert_eq!(d.enemy_title.is_some(), d.arms.volley.is_some(), "{k:?}");
+        }
+    }
+
+    #[test]
+    fn save_keys_stay_as_saves_have_them() {
+        // Saves already carry these words: a kind keeps its key for good.
+        for (k, key) in [
+            (WeaponKind::Sword, "sword"),
+            (WeaponKind::Axe, "axe"),
+            (WeaponKind::Mace, "mace"),
+            (WeaponKind::Greataxe, "greataxe"),
+            (WeaponKind::Bow, "bow"),
+            (WeaponKind::Staff, "staff"),
+            (WeaponKind::Wand, "wand"),
+        ] {
+            assert_eq!(k.def().save_key, key);
+        }
+    }
+
+    #[test]
+    fn every_class_starts_with_one_of_its_own_weapons() {
+        for class in Class::ALL {
+            let own = WeaponKind::of_class(class);
+            assert!(!own.is_empty(), "{class:?}");
+            assert!(own.contains(&WeaponKind::starting(class)), "{class:?}");
+        }
+    }
+}

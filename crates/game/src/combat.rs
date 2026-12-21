@@ -223,67 +223,10 @@ pub struct Arms {
 }
 
 impl Arms {
-    /// What a weapon of `kind` does for the enemy that carries it. The
-    /// heavier the weapon the harder and further it hits and the longer the
-    /// blow takes to come, so the warning grows with the danger.
+    /// What a weapon of `kind` does for the enemy that carries it (see
+    /// [`crate::weapons::WeaponDef::arms`]).
     pub fn of(kind: WeaponKind) -> Arms {
-        let melee = |damage, reach, windup, recover, half_arc| Arms {
-            damage,
-            reach,
-            windup,
-            recover,
-            half_arc,
-            volley: None,
-        };
-        let shooting = |damage, windup, recover, volley| Arms {
-            damage,
-            reach: 0.0,
-            windup,
-            recover,
-            half_arc: 20.0,
-            volley: Some(volley),
-        };
-        match kind {
-            WeaponKind::Sword => melee(1.2, 0.75, 1.0, 1.0, 55.0),
-            WeaponKind::Axe => melee(1.35, 0.7, 1.25, 1.15, 55.0),
-            WeaponKind::Mace => melee(1.5, 0.65, 1.5, 1.3, 45.0),
-            WeaponKind::Greataxe => melee(1.8, 1.0, 2.0, 1.6, 70.0),
-            WeaponKind::Bow => shooting(
-                0.85,
-                2.0,
-                1.5,
-                Volley {
-                    shot: ShotKind::Arrow,
-                    range: 8.0,
-                    speed: 11.0,
-                    splash: 0.0,
-                },
-            ),
-            // A slow, heavy bolt that bursts.
-            WeaponKind::Staff => shooting(
-                1.2,
-                2.6,
-                2.0,
-                Volley {
-                    shot: ShotKind::Bolt,
-                    range: 8.0,
-                    speed: 6.5,
-                    splash: 0.9,
-                },
-            ),
-            // A quick, weak dart.
-            WeaponKind::Wand => shooting(
-                0.6,
-                1.5,
-                1.2,
-                Volley {
-                    shot: ShotKind::Bolt,
-                    range: 7.0,
-                    speed: 9.0,
-                    splash: 0.0,
-                },
-            ),
-        }
+        kind.def().arms
     }
 
     /// `stats` as they are with this weapon in hand.
@@ -304,23 +247,20 @@ impl Arms {
 /// floor down a few a staff or a wand. Elites are nearly always armed, and
 /// often with a greataxe.
 pub fn enemy_weapon(kind: EnemyKind, elite: bool, depth: u32, rng: &mut Rng) -> Option<WeaponKind> {
-    const KINDS: [Option<WeaponKind>; 8] = [
-        None,
-        Some(WeaponKind::Sword),
-        Some(WeaponKind::Axe),
-        Some(WeaponKind::Mace),
-        Some(WeaponKind::Greataxe),
-        Some(WeaponKind::Bow),
-        Some(WeaponKind::Staff),
-        Some(WeaponKind::Wand),
-    ];
-    let magic = if depth >= 2 { 1.0 } else { 0.0 };
-    let weights = if elite {
-        [5.0, 20.0, 18.0, 15.0, 20.0, 12.0, 8.0 * magic, 2.0 * magic]
-    } else {
-        [32.0, 24.0, 14.0, 9.0, 3.0, 14.0, 3.0 * magic, 3.0 * magic]
-    };
-    let rolled = KINDS[rng.weighted(&weights)];
+    // Bare hands first, then every weapon by its row's weights.
+    let mut weights = [if elite { 5.0 } else { 32.0 }; WeaponKind::ALL.len() + 1];
+    for (w, weapon) in weights[1..].iter_mut().zip(WeaponKind::ALL) {
+        let spawn = weapon.def().spawn;
+        *w = match (depth >= spawn.from_depth, elite) {
+            (false, _) => 0.0,
+            (true, true) => spawn.elite,
+            (true, false) => spawn.ordinary,
+        };
+    }
+    let rolled = rng
+        .weighted(&weights)
+        .checked_sub(1)
+        .map(|i| WeaponKind::ALL[i]);
     if kind.can_wield() { rolled } else { None }
 }
 
@@ -712,18 +652,8 @@ pub struct Weapon {
 
 /// The starting sword.
 pub const SWORD: Weapon = Weapon {
-    attack: Attack::Melee,
     damage: 14.0,
-    reach: 1.15,
-    half_arc: 50.0 * std::f32::consts::PI / 180.0,
-    windup: 0.12,
-    recover: 0.33,
-    knockback: 0.22,
-    impact: 10.0,
-    shot_speed: 0.0,
-    shot_range: 0.0,
-    splash: 0.0,
-    mana_cost: 0.0,
+    ..WeaponKind::Sword.def().handling
 };
 
 /// Bare hands: short, quick and weak.
@@ -741,75 +671,9 @@ impl Weapon {
     /// How a weapon of `kind` handles, dealing `damage` per hit. Damage comes
     /// from the item; everything else from the kind of weapon it is.
     pub fn of(kind: WeaponKind, damage: f32) -> Weapon {
-        let degrees = |d: f32| d * std::f32::consts::PI / 180.0;
-        let base = Weapon { damage, ..SWORD };
-        match kind {
-            WeaponKind::Sword => base,
-            // Slower than a sword, and it shoves harder.
-            WeaponKind::Axe => Weapon {
-                reach: 1.1,
-                windup: 0.16,
-                recover: 0.4,
-                knockback: 0.28,
-                impact: 12.0,
-                ..base
-            },
-            // Slowest of the one-handers; staggers by sheer weight.
-            WeaponKind::Mace => Weapon {
-                reach: 1.05,
-                half_arc: degrees(45.0),
-                windup: 0.2,
-                recover: 0.45,
-                knockback: 0.38,
-                impact: 16.0,
-                ..base
-            },
-            // Long, wide and ponderous.
-            WeaponKind::Greataxe => Weapon {
-                reach: 1.4,
-                half_arc: degrees(70.0),
-                windup: 0.3,
-                recover: 0.6,
-                knockback: 0.45,
-                impact: 22.0,
-                ..base
-            },
-            WeaponKind::Bow => Weapon {
-                attack: Attack::Ranged,
-                windup: 0.35,
-                recover: 0.25,
-                knockback: 0.1,
-                impact: 8.0,
-                shot_speed: 16.0,
-                shot_range: 11.0,
-                ..base
-            },
-            // A slow, heavy bolt that bursts.
-            WeaponKind::Staff => Weapon {
-                attack: Attack::Magic,
-                windup: 0.3,
-                recover: 0.45,
-                knockback: 0.15,
-                impact: 12.0,
-                shot_speed: 9.0,
-                shot_range: 9.0,
-                splash: 1.1,
-                mana_cost: 6.2,
-                ..base
-            },
-            // A quick, cheap dart.
-            WeaponKind::Wand => Weapon {
-                attack: Attack::Magic,
-                windup: 0.14,
-                recover: 0.26,
-                knockback: 0.05,
-                impact: 5.0,
-                shot_speed: 12.0,
-                shot_range: 8.0,
-                splash: 0.0,
-                mana_cost: 2.8,
-                ..base
-            },
+        Weapon {
+            damage,
+            ..kind.def().handling
         }
     }
 }
@@ -4626,16 +4490,7 @@ mod tests {
     #[test]
     fn weapon_kinds_attack_the_way_their_items_say() {
         use crate::items::AttackKind;
-        let kinds = [
-            WeaponKind::Sword,
-            WeaponKind::Axe,
-            WeaponKind::Mace,
-            WeaponKind::Greataxe,
-            WeaponKind::Bow,
-            WeaponKind::Staff,
-            WeaponKind::Wand,
-        ];
-        for kind in kinds {
+        for kind in WeaponKind::ALL {
             let w = Weapon::of(kind, 10.0);
             assert_eq!(w.damage, 10.0);
             assert!(w.windup > 0.0 && w.recover > 0.0);
@@ -6610,16 +6465,6 @@ mod tests {
 
     // ----- enemies with weapons ---------------------------------------------
 
-    const ALL_WEAPONS: [WeaponKind; 7] = [
-        WeaponKind::Sword,
-        WeaponKind::Axe,
-        WeaponKind::Mace,
-        WeaponKind::Greataxe,
-        WeaponKind::Bow,
-        WeaponKind::Staff,
-        WeaponKind::Wand,
-    ];
-
     /// A skeleton carrying `weapon` at `pos`, already after the player.
     fn skeleton_with(weapon: WeaponKind, pos: Vec2) -> Combat {
         let mut c = Combat::new();
@@ -6646,7 +6491,7 @@ mod tests {
     #[test]
     fn only_skeletons_take_up_weapons_and_each_changes_the_fight() {
         let bare = EnemyKind::Skeleton.base();
-        for weapon in ALL_WEAPONS {
+        for weapon in WeaponKind::ALL {
             let e = Enemy::new(EnemyKind::Skeleton, false, 1, Vec2::ZERO).wielding(weapon);
             assert_eq!(e.weapon, Some(weapon));
             assert_eq!(e.stats, Arms::of(weapon).apply(bare));
@@ -6691,7 +6536,7 @@ mod tests {
             assert!(heavy.recover > light.recover, "{pair:?}");
         }
         // Bows, staves and wands shoot; nothing else does.
-        for weapon in ALL_WEAPONS {
+        for weapon in WeaponKind::ALL {
             let shoots = matches!(
                 weapon,
                 WeaponKind::Bow | WeaponKind::Staff | WeaponKind::Wand
@@ -7036,8 +6881,7 @@ mod tests {
                             let bare = enemy_stats(e.kind, e.elite, depth);
                             assert_eq!(e.stats, Arms::of(weapon).apply(bare));
                             // The first floor keeps magic out of their hands.
-                            let magic = matches!(weapon, WeaponKind::Staff | WeaponKind::Wand);
-                            assert!(depth >= 2 || !magic);
+                            assert!(depth >= weapon.def().spawn.from_depth, "{weapon:?}");
                             seen.insert(weapon);
                             armed += 1;
                         }
@@ -7051,7 +6895,7 @@ mod tests {
         // of weapon turns up somewhere.
         let share = armed as f32 / skeletons as f32;
         assert!((0.5..0.85).contains(&share), "{armed} of {skeletons}");
-        assert_eq!(seen.len(), ALL_WEAPONS.len(), "{seen:?}");
+        assert_eq!(seen.len(), WeaponKind::ALL.len(), "{seen:?}");
     }
 
     // ----- props: solid while they stand, smashed by the player's blows ----

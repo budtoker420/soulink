@@ -1,5 +1,5 @@
 use super::*;
-use crate::textures;
+use crate::{anim::Hold, items::WeaponKind, textures};
 
 /// The most triangles each model may have: about what a character or a
 /// prop had in the games the art direction looks to.
@@ -22,14 +22,13 @@ fn budget(m: Model) -> usize {
 }
 
 /// Weapons held like the sword: grip on the origin, business end up.
-const HELD: [Model; 6] = [
-    Model::Sword,
-    Model::Axe,
-    Model::Mace,
-    Model::Greataxe,
-    Model::Staff,
-    Model::Wand,
-];
+/// Every weapon but the bow, which is held in the other hand and across.
+fn held() -> impl Iterator<Item = Model> {
+    WeaponKind::ALL
+        .into_iter()
+        .filter(|k| k.def().hold != Hold::Bow)
+        .map(|k| k.def().model)
+}
 
 /// The box each model must fit in, as (min, max).
 fn envelope(m: Model) -> (Vec3, Vec3) {
@@ -298,7 +297,7 @@ fn creatures_face_minus_z() {
 
 #[test]
 fn held_weapons_stand_on_their_grips() {
-    for m in HELD {
+    for m in held() {
         let mesh = build(m);
         let (lo, hi) = bounds(&mesh);
         let size = hi - lo;
@@ -494,8 +493,7 @@ fn missiles_fly_along_minus_z() {
 
 #[test]
 fn weapons_differ_in_silhouette() {
-    let shapes: Vec<(Model, Vec3)> = HELD
-        .into_iter()
+    let shapes: Vec<(Model, Vec3)> = held()
         .chain([Model::Bow])
         .map(|m| {
             let (lo, hi) = bounds(&build(m));

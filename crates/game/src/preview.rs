@@ -169,16 +169,13 @@ pub fn stage(
     // the floor, float at eye height with their middle in the centre of
     // the view.
     let (distance, floating) = match model {
+        m if let Some(weapon) = WeaponKind::of_model(m) => (weapon.def().preview, true),
         Model::Chest | Model::ChestLid => (1.1, false),
         Model::Gem => (0.15, true),
         Model::FocusEyes | Model::WaystoneRune => (0.3, true),
         Model::Glint => (0.35, true),
         m if Model::GROUND_ITEMS.contains(&m) => (0.5, false),
         Model::Brute | Model::Lord => (2.3, false),
-        Model::Sword | Model::Axe | Model::Mace => (0.75, true),
-        Model::Greataxe | Model::Bow => (1.0, true),
-        Model::Staff => (1.15, true),
-        Model::Wand => (0.55, true),
         // A torch to carry is seen as it is held, at arm's length, unlit.
         Model::HandTorch => (0.6, true),
         Model::Arrow => (0.6, true),

@@ -978,6 +978,7 @@ pub(super) fn bolt(art: &mut Art) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::items::WeaponKind;
 
     /// Vertices of `mesh` painted from `rect` of the gear sheet.
     fn painted(mesh: &MeshData, rect: Rect) -> Vec<Vertex> {
@@ -1027,15 +1028,7 @@ mod tests {
         let on_grip = |v: &Vertex| {
             v.layer == layer::GEAR && (u0..=u1).contains(&v.uv[0]) && (v0..=v1).contains(&v.uv[1])
         };
-        for m in [
-            Model::Sword,
-            Model::Axe,
-            Model::Mace,
-            Model::Greataxe,
-            Model::Staff,
-            Model::Wand,
-            Model::Bow,
-        ] {
+        for m in WeaponKind::ALL.map(|k| k.def().model) {
             let mesh = build(m);
             let (mut faces, mut rounded) = (0, 0);
             for t in mesh.indices.chunks(3) {

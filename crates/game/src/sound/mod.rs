@@ -425,15 +425,9 @@ pub enum Hand {
 }
 
 impl Hand {
+    /// The sound of `held`, as its row in [`crate::weapons`] says.
     pub fn of(held: Option<WeaponKind>) -> Self {
-        match held {
-            None => Hand::Fists,
-            Some(WeaponKind::Sword | WeaponKind::Axe) => Hand::Light,
-            Some(WeaponKind::Mace | WeaponKind::Greataxe) => Hand::Heavy,
-            Some(WeaponKind::Bow) => Hand::Bow,
-            Some(WeaponKind::Staff) => Hand::Staff,
-            Some(WeaponKind::Wand) => Hand::Wand,
-        }
+        held.map_or(Hand::Fists, |k| k.def().hand)
     }
 }
 
