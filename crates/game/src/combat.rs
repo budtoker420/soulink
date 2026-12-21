@@ -920,7 +920,7 @@ impl Weapon {
                 knockback: 0.1,
                 impact: 8.0,
                 shot_speed: 16.0,
-                shot_range: 16.0,
+                shot_range: 11.0,
                 ..base
             },
             // A slow, heavy bolt that bursts.
@@ -931,7 +931,7 @@ impl Weapon {
                 knockback: 0.15,
                 impact: 12.0,
                 shot_speed: 9.0,
-                shot_range: 14.0,
+                shot_range: 9.0,
                 splash: 1.1,
                 mana_cost: 9.0,
                 ..base
@@ -944,7 +944,7 @@ impl Weapon {
                 knockback: 0.05,
                 impact: 5.0,
                 shot_speed: 12.0,
-                shot_range: 12.0,
+                shot_range: 8.0,
                 splash: 0.0,
                 mana_cost: 4.0,
                 ..base
@@ -1028,6 +1028,9 @@ pub const HEAVY_COST: f32 = 28.0;
 pub const LIGHT_COST: f32 = 6.0;
 /// Stamina the chain's finisher costs, in place of a light's.
 pub const FINISHER_COST: f32 = 12.0;
+/// Stamina an arrow costs, paid as the draw starts; on less it is still
+/// drawn and loosed. A dozen in a row empty a starting Ranger.
+pub const ARROW_COST: f32 = 7.0;
 /// A blocked blow costs this much stamina for each point of its damage...
 pub const BLOCK_COST: f32 = 1.35;
 /// ...and never less than this.
@@ -1048,6 +1051,9 @@ pub const CHARGE_FULL: f32 = 0.9;
 pub const SWING_PACE: f32 = 0.7;
 /// The share of full speed left while charging a heavy or guarding.
 pub const BRACED_PACE: f32 = 0.5;
+/// The share of full speed left while a bow is drawn or a spell cast, and
+/// all through its recovery: slower, backing away, than a skeleton walks.
+pub const SHOT_PACE: f32 = 0.55;
 
 /// Seconds a dodge lasts.
 pub const DODGE_TIME: f32 = 0.28;
@@ -1485,8 +1491,9 @@ impl Fighter {
     }
 
     /// The share of their full speed the player may move at: slowed while a
-    /// melee swing is committed, while charging and while guarding, and
-    /// none at all of their own while a dodge carries them.
+    /// melee swing is committed, while a bow is drawn or a spell cast and
+    /// through its recovery, while charging and while guarding, and none at
+    /// all of their own while a dodge carries them.
     pub fn move_scale(&self) -> f32 {
         let mut scale: f32 = 1.0;
         match self.stance {
@@ -1495,6 +1502,9 @@ impl Fighter {
             _ => {}
         }
         if !self.is_melee() {
+            if self.swing != Swing::Ready {
+                scale = scale.min(SHOT_PACE);
+            }
             return scale;
         }
         if self.charge().is_some() {
@@ -1629,11 +1639,16 @@ impl Fighter {
 // stamina, then the stance (dodge and guard), then the swing.
 impl Fighter {
     /// Sprinting drains stamina; once rested it comes back, slower while
-    /// guarding.
+    /// guarding. Holding a bow drawn is no rest: the wait starts again as
+    /// the arrow is loosed.
     fn tick_stamina(&mut self, sprint: bool, dt: f32) {
         self.sprinting = sprint && self.stamina > 0.0;
         if self.sprinting {
             self.spend(SPRINT_COST * dt);
+        } else if self.weapon.attack == Attack::Ranged
+            && matches!(self.swing, Swing::WindingUp { .. })
+        {
+            self.rested = 0.0;
         } else {
             self.rested += dt;
         }
@@ -1903,7 +1918,9 @@ impl Fighter {
 
     /// The attack button with a bow, staff or wand: held (or pressed), it
     /// draws or casts whenever the weapon is ready, as long as the mana
-    /// lasts.
+    /// lasts. An arrow costs [`ARROW_COST`] stamina as the draw starts, but
+    /// like a light swing it is never refused: short of that, it takes what
+    /// stamina is left.
     fn shooting_input(&mut self, controls: Controls, events: &mut Vec<Event>) {
         self.held = None;
         self.queued = None;
@@ -1918,8 +1935,10 @@ impl Fighter {
             events.push(Event::OutOfMana);
             return;
         }
-        if weapon.attack == Attack::Magic {
-            self.mana -= weapon.mana_cost;
+        match weapon.attack {
+            Attack::Magic => self.mana -= weapon.mana_cost,
+            Attack::Ranged => self.spend(ARROW_COST),
+            Attack::Melee => {}
         }
         self.stroke = Stroke::Light { step: 1 };
         self.swing = Swing::WindingUp { t: 0.0 };
@@ -4845,6 +4864,119 @@ mod tests {
         assert!(c.shots.is_empty());
     }
 
+    /// A hall three tiles wide with `rows` rows of floor, walled all round.
+    fn hall(rows: usize) -> AsciiGrid {
+        let mut lines = vec!["#####"];
+        lines.extend(std::iter::repeat_n("#...#", rows));
+        lines.push("#####");
+        AsciiGrid::new(&lines)
+    }
+
+    #[test]
+    fn the_players_shots_carry_to_the_edge_of_a_room() {
+        let range = |kind| Weapon::of(kind, 1.0).shot_range;
+        let (bow, staff, wand) = (
+            range(WeaponKind::Bow),
+            range(WeaponKind::Staff),
+            range(WeaponKind::Wand),
+        );
+        assert_eq!((bow, staff, wand), (11.0, 9.0, 8.0));
+        // The bow carries a little further than an enemy archer's, and
+        // further than the staff, which carries further than the wand.
+        let archer = Arms::of(WeaponKind::Bow).volley.unwrap().range;
+        assert!(bow > archer && bow <= archer + 4.0);
+        assert!(bow > staff && staff > wand);
+
+        // Down a long hall: a target a little inside the range is struck, one
+        // well past it (past a staff's blast) is not touched.
+        let g = hall(30);
+        for kind in [WeaponKind::Bow, WeaponKind::Staff, WeaponKind::Wand] {
+            for (past, struck) in [(-0.5, true), (2.0, false)] {
+                let mut c = armed(kind, 5.0);
+                let mut player = Vec2::new(2.5, 29.5);
+                let far = c.fighter.weapon.shot_range + MUZZLE + past;
+                c.enemies.push(dummy(player - Vec2::new(0.0, far)));
+                one_attack(&mut c, &g, &mut player, NORTH, 3.0);
+                assert_eq!(c.enemies[0].health < 1000.0, struck, "{kind:?} at {far}");
+            }
+        }
+    }
+
+    /// The fight that was cheese: an archer holds attack and backs straight
+    /// away down a long hall, at whatever pace the fight allows (moved, as
+    /// the world moves them, before each tick of the fight), from a
+    /// skeleton chasing them from as far off as the bow carries. It soaks up
+    /// every arrow, and the arrows neither shove nor unsteady it, so what is
+    /// measured is the walk against the backing off: the stop a real arrow's
+    /// knockback costs and the stagger its impact builds to are the
+    /// enemies' business, and the kill the weapon's. Returns the seconds
+    /// until the skeleton came within reach and wound up a blow (`None` if
+    /// it never did within `limit`), the arrows drawn by then, the archer's
+    /// stamina then and where they stood.
+    fn chase(limit: f32) -> (Option<f32>, usize, f32, Vec2) {
+        let g = hall(40);
+        let mut c = armed(WeaponKind::Bow, 1.0);
+        c.fighter.weapon.knockback = 0.0;
+        c.fighter.weapon.impact = 0.0;
+        let start = Vec2::new(2.5, 2.5);
+        let mut e = Enemy::new(EnemyKind::Skeleton, false, 1, start);
+        e.health = 1.0e6;
+        e.mind = Mind::Chasing;
+        c.enemies.push(e);
+        let mut player = start + Vec2::new(0.0, c.fighter.weapon.shot_range);
+        let mut events = Vec::new();
+        for tick in 0..(limit / DT) as u32 {
+            let step = Vec2::Y * player::WALK_SPEED * c.fighter.move_scale() * DT;
+            player = collision::move_circle(&g, player, step, player::RADIUS);
+            let controls = if tick == 0 {
+                press_and_hold()
+            } else {
+                holding()
+            };
+            c.tick(&g, &mut player, NORTH, controls, DT, &mut events);
+            if events
+                .iter()
+                .any(|e| matches!(e, Event::EnemyWindup { .. }))
+            {
+                let caught = (tick + 1) as f32 * DT;
+                return (Some(caught), started(&events), c.fighter.stamina, player);
+            }
+        }
+        (None, started(&events), c.fighter.stamina, player)
+    }
+
+    #[test]
+    fn a_skeleton_that_only_walks_catches_an_archer_backing_off_as_they_shoot() {
+        // Before, the archer backed off at the full walk, a little quicker
+        // than a skeleton, and could shoot it for ever. Now they back off at
+        // the shooting pace, which a walking skeleton outpaces.
+        let stats = EnemyKind::Skeleton.base();
+        assert!(player::WALK_SPEED > stats.speed);
+        let backing = player::WALK_SPEED * SHOT_PACE;
+        assert!(backing < stats.speed);
+        let (caught, arrows, stamina, player) = chase(120.0);
+        let caught = caught.expect("the skeleton never caught the archer");
+        // It closed the gap from the bow's range to its reach at no less
+        // than the difference in pace (a skeleton that runs closes it
+        // sooner), and not with the far wall's help.
+        let reach = stats.radius + player::RADIUS + stats.reach;
+        let gap = Weapon::of(WeaponKind::Bow, 1.0).shot_range - reach;
+        let expected = gap / (stats.speed - backing);
+        assert!(caught <= expected + 0.5, "{caught} s for {expected} s");
+        assert!(
+            player.y < 40.0,
+            "backed into the end of the hall at {player}"
+        );
+        // Every arrow drawn was paid for, and none of it came back: the bar
+        // is empty by the time it arrives, with nothing for a dodge.
+        assert_eq!(
+            stamina,
+            (MAX_STAMINA - ARROW_COST * arrows as f32).max(0.0),
+            "{arrows} arrows"
+        );
+        assert!(stamina < DODGE_COST, "{stamina} left after {arrows} arrows");
+    }
+
     #[test]
     fn a_fast_shot_does_not_skip_through_its_target() {
         let g = long_hall();
@@ -5260,15 +5392,20 @@ mod tests {
     }
 
     #[test]
-    fn shooting_costs_no_stamina() {
+    fn casting_costs_no_stamina_and_an_arrow_its_own() {
         let hall = long_hall();
         let mut player = Vec2::new(2.5, 9.5);
         for kind in [WeaponKind::Bow, WeaponKind::Staff, WeaponKind::Wand] {
             let mut c = armed(kind, 5.0);
             let mut events = drive(&mut c, &hall, &mut player, NORTH, press_and_hold(), DT);
             events.extend(drive(&mut c, &hall, &mut player, NORTH, holding(), 1.0));
-            assert!(started(&events) >= 1, "{kind:?} never shot");
-            assert_eq!(c.fighter.stamina, MAX_STAMINA, "{kind:?}");
+            let shots = started(&events);
+            assert!(shots >= 1, "{kind:?} never shot");
+            let cost = match kind {
+                WeaponKind::Bow => ARROW_COST * shots as f32,
+                _ => 0.0,
+            };
+            assert_eq!(c.fighter.stamina, MAX_STAMINA - cost, "{kind:?}");
         }
     }
 
@@ -5840,13 +5977,191 @@ mod tests {
         };
         assert_eq!(f.move_scale(), 0.0);
         assert_eq!((SWING_PACE, BRACED_PACE), (0.7, 0.5));
-        // A bow being drawn does not slow anyone.
-        let bow = Fighter {
-            weapon: Weapon::of(WeaponKind::Bow, 5.0),
-            swing: Swing::WindingUp { t: 0.1 },
-            ..Fighter::default()
+    }
+
+    #[test]
+    fn drawing_and_casting_slow_the_player_until_the_recovery_ends() {
+        for kind in [WeaponKind::Bow, WeaponKind::Staff, WeaponKind::Wand] {
+            let mut f = Fighter {
+                weapon: Weapon::of(kind, 5.0),
+                ..Fighter::default()
+            };
+            assert_eq!(f.move_scale(), 1.0, "{kind:?} at rest");
+            assert!(f.can_sprint());
+            let (windup, recover) = f.swing_times();
+            let slowed = [
+                Swing::WindingUp { t: 0.0 },
+                Swing::WindingUp { t: windup * 0.9 },
+                Swing::Recovering { t: 0.0 },
+                Swing::Recovering { t: recover * 0.5 },
+                Swing::Recovering { t: recover * 0.95 },
+            ];
+            for swing in slowed {
+                f.swing = swing;
+                assert_eq!(f.move_scale(), SHOT_PACE, "{kind:?} {swing:?}");
+                assert!(!f.can_sprint(), "{kind:?} sprints in {swing:?}");
+            }
+            f.swing = Swing::Ready;
+            assert_eq!(f.move_scale(), 1.0);
+            // A dodge still carries them at its own pace.
+            f.stance = Stance::Dodging {
+                t: 0.1,
+                dir: Vec2::X,
+            };
+            assert_eq!(f.move_scale(), 0.0);
+        }
+        assert_eq!(SHOT_PACE, 0.55);
+    }
+
+    #[test]
+    fn held_attack_with_a_bow_or_staff_keeps_the_player_slowed_and_letting_go_frees_them() {
+        let g = open_room();
+        for kind in [WeaponKind::Bow, WeaponKind::Staff, WeaponKind::Wand] {
+            let mut c = armed(kind, 5.0);
+            c.fighter.max_mana = 1000.0;
+            c.fighter.mana = 1000.0;
+            let mut player = Vec2::new(5.5, 3.5);
+            drive(&mut c, &g, &mut player, NORTH, press_and_hold(), DT);
+            // Shot after shot, every tick of it is at the shooting pace: the
+            // next draw starts the tick the last recovery ends.
+            for _ in 0..(3.0 / DT) as u32 {
+                assert_eq!(c.fighter.move_scale(), SHOT_PACE, "{kind:?}");
+                assert!(!c.fighter.can_sprint());
+                drive(&mut c, &g, &mut player, NORTH, holding(), DT);
+            }
+            // Let go: full pace once the shot in hand has been loosed and
+            // recovered from, and not a tick later.
+            let (windup, recover) = c.fighter.swing_times();
+            let mut ticks = 0;
+            while c.fighter.move_scale() < 1.0 {
+                drive(&mut c, &g, &mut player, NORTH, Controls::default(), DT);
+                ticks += 1;
+                assert!(ticks as f32 * DT <= windup + recover + 2.0 * DT, "{kind:?}");
+            }
+            assert_eq!(c.fighter.swing, Swing::Ready);
+            assert!(c.fighter.can_sprint());
+        }
+        // Melee keeps its own paces.
+        let mut c = Combat::new();
+        let mut player = Vec2::new(5.5, 3.5);
+        click(&mut c, &mut player);
+        assert_eq!(c.fighter.move_scale(), SWING_PACE);
+    }
+
+    #[test]
+    fn backing_off_while_shooting_is_slower_than_any_enemy_walks() {
+        // Walking, the player outpaces a skeleton; shooting as they back
+        // away, they are slower than every enemy there is.
+        let skeleton = EnemyKind::Skeleton.base().speed;
+        assert!(player::WALK_SPEED > skeleton);
+        for kind in [
+            EnemyKind::Skeleton,
+            EnemyKind::Ghoul,
+            EnemyKind::Brute,
+            EnemyKind::Lord,
+        ] {
+            let speed = kind.base().speed;
+            assert!(
+                player::WALK_SPEED * SHOT_PACE < speed,
+                "{kind:?} at {speed}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_arrow_costs_stamina_as_the_draw_starts_and_is_never_refused() {
+        let g = open_room();
+        let mut c = armed(WeaponKind::Bow, 5.0);
+        let mut player = Vec2::new(5.5, 3.5);
+        let events = drive(&mut c, &g, &mut player, NORTH, Controls::tap(true), DT);
+        assert_eq!(events, [Event::SwingStarted]);
+        assert_eq!(c.fighter.stamina, MAX_STAMINA - ARROW_COST);
+        assert_eq!(c.fighter.rested, 0.0);
+        idle(&mut c, &mut player, 1.0);
+
+        // Short of the cost, it is drawn and loosed all the same, and takes
+        // what is left.
+        for left in [ARROW_COST - 2.0, 0.0] {
+            c.fighter.stamina = left;
+            let mut events = drive(&mut c, &g, &mut player, NORTH, Controls::tap(true), DT);
+            assert_eq!(events, [Event::SwingStarted], "on {left}");
+            assert_eq!(c.fighter.stamina, 0.0);
+            let windup = c.fighter.weapon.windup;
+            events.extend(idle(&mut c, &mut player, windup + 0.1));
+            assert_eq!(
+                count(&events, |e| *e
+                    == Event::ShotFired {
+                        kind: ShotKind::Arrow
+                    }),
+                1,
+                "on {left}"
+            );
+            idle(&mut c, &mut player, 0.5);
+        }
+
+        // Staves and wands cost mana and no stamina.
+        for kind in [WeaponKind::Staff, WeaponKind::Wand] {
+            let mut c = armed(kind, 5.0);
+            let mana = c.fighter.mana;
+            drive(&mut c, &g, &mut player, NORTH, Controls::tap(true), DT);
+            assert!(matches!(c.fighter.swing, Swing::WindingUp { .. }));
+            assert_eq!(c.fighter.stamina, MAX_STAMINA, "{kind:?}");
+            assert_eq!(c.fighter.mana, mana - c.fighter.weapon.mana_cost);
+        }
+    }
+
+    #[test]
+    fn a_held_bow_empties_the_bar_and_keeps_it_empty() {
+        let g = open_room();
+        let mut c = armed(WeaponKind::Bow, 5.0);
+        let mut player = Vec2::new(5.5, 3.5);
+        let mut events = drive(&mut c, &g, &mut player, NORTH, press_and_hold(), DT);
+        // Hold until the bar is empty, then for as long again.
+        let mut ticks = 1;
+        while c.fighter.stamina > 0.0 {
+            events.extend(drive(&mut c, &g, &mut player, NORTH, holding(), DT));
+            ticks += 1;
+            assert!(ticks < 6000, "the bar never emptied");
+        }
+        let drawn = started(&events);
+        assert_eq!(drawn, (MAX_STAMINA / ARROW_COST).ceil() as usize);
+        // Every arrow was paid for in full until the last, and nothing came
+        // back between them.
+        assert!(c.fighter.stamina == 0.0);
+        let mut more = Vec::new();
+        for _ in 0..ticks {
+            more.extend(drive(&mut c, &g, &mut player, NORTH, holding(), DT));
+            assert_eq!(c.fighter.stamina, 0.0, "came back while held");
+        }
+        assert!(started(&more) >= drawn - 1, "it kept shooting");
+        // With nothing left, there is no dodge out of the next recovery.
+        while !matches!(c.fighter.swing, Swing::Recovering { .. }) {
+            drive(&mut c, &g, &mut player, NORTH, holding(), DT);
+        }
+        let out = Controls {
+            attack_held: true,
+            ..dodge(Vec2::X)
         };
-        assert_eq!(bow.move_scale(), 1.0);
+        let tried = drive(&mut c, &g, &mut player, NORTH, out, DT);
+        assert!(tried.contains(&Event::OutOfStamina));
+        assert!(!matches!(c.fighter.stance, Stance::Dodging { .. }));
+        // Let go, and it comes back once the last shot is done and rested.
+        let (windup, recover) = c.fighter.swing_times();
+        idle(&mut c, &mut player, windup + recover + STAMINA_DELAY + 0.5);
+        assert!(c.fighter.stamina > 0.0);
+    }
+
+    #[test]
+    fn a_dozen_arrows_empty_a_starting_ranger() {
+        let ranger = crate::items::Character::new("Test", crate::items::Class::Ranger);
+        let stamina = crate::derived::max_stamina(&ranger);
+        let arrows = (stamina / ARROW_COST).ceil();
+        assert!((11.0..=13.0).contains(&arrows), "{arrows} from {stamina}");
+        // A Ranger's held bow is never at rest long enough for the bar to
+        // start coming back, even before the rule that a draw is no rest.
+        let deft = crate::derived::Derived::of(&ranger.attributes());
+        let bow = deft.weapon(Weapon::of(WeaponKind::Bow, 5.0));
+        assert!(bow.windup + bow.recover < STAMINA_DELAY);
     }
 
     #[test]
