@@ -249,6 +249,12 @@ fn run(opts: &Options) -> Result<()> {
         Some(path) => {
             let gpu = Gpu::new(Gpu::new_instance(), None)?;
             let mut renderer = Renderer::new(&gpu, offscreen::OFFSCREEN_FORMAT);
+            // The world in as many lines as asked for; the run's own setting
+            // otherwise, which headless is always the default, native.
+            if let Some(lines) = opts.lines {
+                world.prefs.values.screen_lines = lines;
+            }
+            renderer.set_screen_lines(engine::Game::screen_lines(&world));
             world.upload(&gpu, &mut renderer);
             let frame = world.frame_params(1.0);
             let (w, h) = SCREENSHOT_SIZE;

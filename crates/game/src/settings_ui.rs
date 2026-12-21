@@ -1,11 +1,13 @@
 //! The pause screen: Escape stops the dungeon and puts up a small panel
 //! over it with the settings ([`crate::settings`]) and the way out.
 //!
-//! From the top: Resume, the frame rate cap, mouse sensitivity, volume,
-//! Main menu and Quit. Main menu leaves the run for the list of characters
-//! (the game saves the run on the way out, as it does on Quit; a small line
-//! under the rows says so). The mouse clicks a row, steps the frame rate
-//! with the arrows either side of it and drags the sliders; the keyboard
+//! From the top: Resume, the frame rate cap, the screen lines (how many
+//! lines of pixels the world is drawn in, for an older look), mouse
+//! sensitivity, volume, Main menu and Quit. Main menu leaves the run for
+//! the list of characters (the game saves the run on the way out, as it
+//! does on Quit; a small line under the rows says so). The mouse clicks a
+//! row, steps the frame rate and the screen lines with the arrows either
+//! side of their values and drags the sliders; the keyboard
 //! moves up and down the rows, changes the one picked with left and right
 //! (held, a slider keeps going) and takes Resume, Main menu or Quit with
 //! Enter. Escape resumes.
@@ -52,6 +54,8 @@ const VOLUME_KEY_STEP: i64 = 5;
 pub enum Row {
     Resume,
     FrameRate,
+    /// How many lines of pixels the world is drawn in.
+    ScreenLines,
     Sensitivity,
     Volume,
     /// Leave the run for the list of characters.
@@ -60,9 +64,10 @@ pub enum Row {
 }
 
 impl Row {
-    pub const ALL: [Row; 6] = [
+    pub const ALL: [Row; 7] = [
         Row::Resume,
         Row::FrameRate,
+        Row::ScreenLines,
         Row::Sensitivity,
         Row::Volume,
         Row::MainMenu,
@@ -77,6 +82,7 @@ impl Row {
         match self {
             Row::Resume => "Resume",
             Row::FrameRate => "Frame rate",
+            Row::ScreenLines => "Screen lines",
             Row::Sensitivity => "Mouse sensitivity",
             Row::Volume => "Volume",
             Row::MainMenu => "Main menu",
@@ -88,6 +94,16 @@ impl Row {
     /// centred, rather than a setting.
     fn is_choice(self) -> bool {
         matches!(self, Row::Resume | Row::MainMenu | Row::Quit)
+    }
+
+    /// The step arrows on this row, if it has them: 0 the frame rate, 1 the
+    /// screen lines.
+    fn stepper(self) -> Option<usize> {
+        match self {
+            Row::FrameRate => Some(0),
+            Row::ScreenLines => Some(1),
+            _ => None,
+        }
     }
 
     /// The slider on this row, if it has one: 0 sensitivity, 1 volume.
@@ -107,6 +123,11 @@ pub fn fps_label(cap: FrameCap) -> String {
         FrameCap::Fps(n) => format!("{n} FPS"),
         FrameCap::Unlimited => "Unlimited".to_string(),
     }
+}
+
+/// The screen lines as the screen shows them.
+pub fn screen_lines_label(lines: Option<u32>) -> String {
+    lines.map_or_else(|| "Native".to_string(), |n| n.to_string())
 }
 
 /// How far along its slider (0 to 1) a setting stands.
@@ -136,6 +157,7 @@ fn set_from_slider(row: Row, s: &mut Settings, t: f32) -> bool {
 fn step(row: Row, s: &mut Settings, dir: i32) -> bool {
     match row {
         Row::FrameRate => s.step_fps(dir, false),
+        Row::ScreenLines => s.step_screen_lines(dir, false),
         Row::Sensitivity => s.step_sensitivity(dir),
         Row::Volume => s.set_volume(i64::from(s.volume) + VOLUME_KEY_STEP * i64::from(dir)),
         Row::Resume | Row::MainMenu | Row::Quit => false,
@@ -146,6 +168,7 @@ fn step(row: Row, s: &mut Settings, dir: i32) -> bool {
 fn value_text(row: Row, s: &Settings) -> String {
     match row {
         Row::FrameRate => fps_label(s.fps),
+        Row::ScreenLines => screen_lines_label(s.screen_lines),
         Row::Sensitivity => format!("{:.2}x", s.sensitivity),
         Row::Volume => format!("{}%", s.volume),
         Row::Resume | Row::MainMenu | Row::Quit => String::new(),
@@ -160,7 +183,9 @@ fn value_text(row: Row, s: &Settings) -> String {
 /// like the HUD and the inventory screen, and centred.
 const DESIGN_W: f32 = 1280.0;
 const DESIGN_H: f32 = 720.0;
-const PANEL: (f32, f32, f32, f32) = (360.0, 136.0, 560.0, 448.0);
+/// The panel, centred on the design: its height is what the rows, the
+/// hints and the line on saving take.
+const PANEL: (f32, f32, f32, f32) = (360.0, 111.0, 560.0, 498.0);
 /// The blood-red rule under the heading.
 const RULE_Y: f32 = PANEL.1 + 62.0;
 const ROW_X: f32 = 392.0;
@@ -184,10 +209,10 @@ pub struct PauseLayout {
     pub k: f32,
     origin: Vec2,
     pub panel: Rect,
-    pub rows: [Rect; 6],
-    /// The frame rate's step arrows.
-    pub fps_down: Rect,
-    pub fps_up: Rect,
+    pub rows: [Rect; 7],
+    /// The step arrows, left then right, of the frame rate and of the
+    /// screen lines.
+    pub arrows: [[Rect; 2]; 2],
     /// The sliders' tracks: sensitivity, volume.
     pub tracks: [Rect; 2],
 }
@@ -196,8 +221,8 @@ pub struct PauseLayout {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Hit {
     Row(Row),
-    /// One of the frame rate's arrows: -1 the left, 1 the right.
-    FpsStep(i32),
+    /// One of a row's step arrows: -1 the left, 1 the right.
+    Step(Row, i32),
     /// A slider, and how far along it (0 to 1).
     Slider(Row, f32),
 }
@@ -223,8 +248,12 @@ impl PauseLayout {
             origin,
             panel: d(PANEL.0, PANEL.1, PANEL.2, PANEL.3),
             rows,
-            fps_down: in_row(Row::FrameRate, CONTROL_X, mid, ARROW, ARROW),
-            fps_up: in_row(Row::FrameRate, ROW_W - 16.0 - ARROW, mid, ARROW, ARROW),
+            arrows: [Row::FrameRate, Row::ScreenLines].map(|r| {
+                [
+                    in_row(r, CONTROL_X, mid, ARROW, ARROW),
+                    in_row(r, ROW_W - 16.0 - ARROW, mid, ARROW, ARROW),
+                ]
+            }),
             tracks: [Row::Sensitivity, Row::Volume]
                 .map(|r| in_row(r, CONTROL_X, track_y, TRACK_W, TRACK_H)),
         }
@@ -249,6 +278,11 @@ impl PauseLayout {
         Lettering::label(self.k as u32)
     }
 
+    /// `row`'s step arrows, left then right, if it has them.
+    pub fn arrows(&self, row: Row) -> Option<[Rect; 2]> {
+        row.stepper().map(|i| self.arrows[i])
+    }
+
     /// The track of `row`'s slider, if it has one.
     pub fn track(&self, row: Row) -> Option<Rect> {
         row.slider().map(|i| self.tracks[i])
@@ -263,11 +297,15 @@ impl PauseLayout {
     /// What is under `p`. A slider can be grabbed a little beyond its ends
     /// and anywhere up and down its row.
     pub fn hit(&self, p: Vec2) -> Option<Hit> {
-        if self.fps_down.contains(p) {
-            return Some(Hit::FpsStep(-1));
-        }
-        if self.fps_up.contains(p) {
-            return Some(Hit::FpsStep(1));
+        for row in Row::ALL {
+            if let Some([down, up]) = self.arrows(row) {
+                if down.contains(p) {
+                    return Some(Hit::Step(row, -1));
+                }
+                if up.contains(p) {
+                    return Some(Hit::Step(row, 1));
+                }
+            }
         }
         for row in Row::ALL {
             let r = self.row(row);
@@ -300,7 +338,8 @@ pub struct PauseInput {
     /// Left or right held down (for a slider to keep moving).
     pub left_held: bool,
     pub right_held: bool,
-    /// Enter: take Resume or Quit, or step the frame rate.
+    /// Enter: take Resume or Quit, or step the frame rate or the screen
+    /// lines.
     pub activate: bool,
     /// Escape: resume.
     pub close: bool,
@@ -489,8 +528,7 @@ impl PauseMenu {
             && let Some(hit) = under
         {
             self.selected = match hit {
-                Hit::Row(r) | Hit::Slider(r, _) => r,
-                Hit::FpsStep(_) => Row::FrameRate,
+                Hit::Row(r) | Hit::Slider(r, _) | Hit::Step(r, _) => r,
             };
         }
         self.cursor = input.cursor;
@@ -500,9 +538,9 @@ impl PauseMenu {
                     self.selected = row;
                     self.choose(row, s, &mut out);
                 }
-                Some(Hit::FpsStep(dir)) => {
-                    self.selected = Row::FrameRate;
-                    out.changed |= step(Row::FrameRate, s, dir);
+                Some(Hit::Step(row, dir)) => {
+                    self.selected = row;
+                    out.changed |= step(row, s, dir);
                 }
                 Some(Hit::Slider(row, t)) => {
                     self.selected = row;
@@ -560,6 +598,7 @@ impl PauseMenu {
             Row::MainMenu => out.leave = true,
             Row::Quit => out.quit = true,
             Row::FrameRate => out.changed |= s.step_fps(1, true),
+            Row::ScreenLines => out.changed |= s.step_screen_lines(1, true),
             Row::Sensitivity | Row::Volume => {}
         }
     }
@@ -599,15 +638,15 @@ impl PauseMenu {
                 _ => {
                     body.draw(ui, r.x + 16.0 * k, ty, label, row.label());
                     let right = r.right() - 16.0 * k;
-                    if row == Row::FrameRate {
-                        for (a, glyph) in [(l.fps_down, "<"), (l.fps_up, ">")] {
+                    if let Some([down, up]) = l.arrows(row) {
+                        for (a, glyph) in [(down, "<"), (up, ">")] {
                             ui.rect(a.x, a.y, a.w, a.h, LEATHER);
                             ui.rect_outline(a.x, a.y, a.w, a.h, k, BRONZE);
                             let gy = (a.y + (a.h - text_h) / 2.0).round();
                             let c = a.center();
                             body.draw_centered(ui, c.x, gy, GOLD, glyph);
                         }
-                        let mid = (l.fps_down.right() + l.fps_up.x) / 2.0;
+                        let mid = (down.right() + up.x) / 2.0;
                         body.draw_centered(ui, mid, ty, BONE, &value_text(row, s));
                     } else if let Some(track) = l.track(row) {
                         draw_slider(ui, track, slider_fill(row, s), row, k);
@@ -770,9 +809,14 @@ mod tests {
                     assert!(!r.overlaps(other));
                 }
             }
-            let fps = l.row(Row::FrameRate);
-            assert!(fps.encloses(&l.fps_down) && fps.encloses(&l.fps_up));
-            assert!(!l.fps_down.overlaps(&l.fps_up));
+            for row in [Row::FrameRate, Row::ScreenLines] {
+                let [down, up] = l.arrows(row).unwrap();
+                assert!(l.row(row).encloses(&down) && l.row(row).encloses(&up));
+                assert!(!down.overlaps(&up));
+            }
+            // The panel stays centred on the design.
+            let middle = l.p(DESIGN_W / 2.0, DESIGN_H / 2.0);
+            assert!((l.panel.center() - middle).length() < 1.0, "{w}x{h}");
             for row in [Row::Sensitivity, Row::Volume] {
                 assert!(l.row(row).encloses(&l.track(row).unwrap()));
             }
@@ -782,8 +826,11 @@ mod tests {
                 let hit = l.hit(Vec2::new(l.row(row).x + 4.0, c.y));
                 assert_eq!(hit, Some(Hit::Row(row)), "{row:?} at {w}x{h}");
             }
-            assert_eq!(l.hit(l.fps_down.center()), Some(Hit::FpsStep(-1)));
-            assert_eq!(l.hit(l.fps_up.center()), Some(Hit::FpsStep(1)));
+            for row in [Row::FrameRate, Row::ScreenLines] {
+                let [down, up] = l.arrows(row).unwrap();
+                assert_eq!(l.hit(down.center()), Some(Hit::Step(row, -1)));
+                assert_eq!(l.hit(up.center()), Some(Hit::Step(row, 1)));
+            }
             assert_eq!(l.hit(Vec2::new(1.0, 1.0)), None);
         }
     }
@@ -792,6 +839,7 @@ mod tests {
     fn the_lettering_fits_its_rows() {
         let widest = |row: Row| match row {
             Row::FrameRate => fps_label(FrameCap::Unlimited),
+            Row::ScreenLines => screen_lines_label(None),
             Row::Sensitivity => format!("{SENSITIVITY_MAX:.2}x"),
             _ => format!("{VOLUME_MAX}%"),
         };
@@ -806,7 +854,7 @@ mod tests {
                     continue;
                 }
                 // The label ends before the row's controls start...
-                let controls = l.track(row).unwrap_or(l.fps_down).x;
+                let controls = l.track(row).or(l.arrows(row).map(|a| a[0])).unwrap().x;
                 assert!(r.x + 16.0 * k + label + 8.0 * k <= controls, "{row:?}");
                 // ...and the value sits clear of them.
                 let value = body.width(&widest(row));
@@ -814,7 +862,8 @@ mod tests {
                     let left = r.right() - 16.0 * k - value;
                     assert!(t.right() + 6.0 * k <= left, "{row:?} at {w}x{h}");
                 } else {
-                    assert!(value <= l.fps_up.x - l.fps_down.right() - 8.0 * k);
+                    let [down, up] = l.arrows(row).unwrap();
+                    assert!(value <= up.x - down.right() - 8.0 * k, "{row:?}");
                 }
             }
             // The hints and the line on saving fit across the rows, one
@@ -900,6 +949,28 @@ mod tests {
         tick(&mut m, &mut s, keys(|i| i.activate = true));
         assert_eq!(s.fps, FrameCap::Vsync);
 
+        // The screen lines the same: off to start with, then fewer and
+        // fewer, stopping at the ends; Enter goes round.
+        tick(&mut m, &mut s, keys(|i| i.down = true));
+        assert_eq!(m.selected(), Row::ScreenLines);
+        assert_eq!(s.screen_lines, None);
+        let out = tick(&mut m, &mut s, keys(|i| i.left = true));
+        assert!(!out.changed);
+        let out = tick(&mut m, &mut s, keys(|i| i.right = true));
+        assert!(out.changed && !out.preview);
+        assert_eq!(s.screen_lines, Some(720));
+        for _ in 0..5 {
+            tick(&mut m, &mut s, keys(|i| i.right = true));
+        }
+        assert_eq!(s.screen_lines, Some(360));
+        let out = tick(&mut m, &mut s, keys(|i| i.activate = true));
+        assert!(out.changed);
+        assert_eq!(s.screen_lines, None);
+        tick(&mut m, &mut s, keys(|i| i.activate = true));
+        assert_eq!(s.screen_lines, Some(720));
+        tick(&mut m, &mut s, keys(|i| i.left = true));
+        assert_eq!(s.screen_lines, None);
+
         tick(&mut m, &mut s, keys(|i| i.down = true));
         assert_eq!(m.selected(), Row::Sensitivity);
         tick(&mut m, &mut s, keys(|i| i.left = true));
@@ -933,7 +1004,7 @@ mod tests {
     fn a_held_key_keeps_a_slider_going() {
         let mut m = menu();
         let mut s = Settings::default();
-        for _ in 0..3 {
+        for _ in 0..4 {
             tick(&mut m, &mut s, keys(|i| i.down = true));
         }
         assert_eq!(m.selected(), Row::Volume);
@@ -967,13 +1038,19 @@ mod tests {
         assert!(m.adjusting(), "held: not written yet");
         tick(&mut m, &mut s, PauseInput::default());
         assert!(!m.adjusting(), "let go: written");
-        // Let go, it stops; the frame rate row does not run on its own.
+        // Let go, it stops; the rows with arrows do not run on their own.
         let v = s.sensitivity;
         tick(&mut m, &mut s, keys(|i| i.up = true));
         for _ in 0..60 {
             tick(&mut m, &mut s, keys(|i| i.right_held = true));
         }
         assert!(s.sensitivity > v);
+        tick(&mut m, &mut s, keys(|i| i.up = true));
+        assert_eq!(m.selected(), Row::ScreenLines);
+        for _ in 0..60 {
+            tick(&mut m, &mut s, keys(|i| i.right_held = true));
+        }
+        assert_eq!(s.screen_lines, None);
         tick(&mut m, &mut s, keys(|i| i.up = true));
         assert_eq!(m.selected(), Row::FrameRate);
         for _ in 0..60 {
@@ -1014,11 +1091,12 @@ mod tests {
             assert_eq!(m.selected(), Row::MainMenu);
 
             // The arrows step the frame rate; a click on the row goes round.
-            let out = tick(&mut m, &mut s, click(l.fps_up.center()));
+            let [fps_down, fps_up] = l.arrows(Row::FrameRate).unwrap();
+            let out = tick(&mut m, &mut s, click(fps_up.center()));
             assert!(out.changed);
             assert_eq!(s.fps, FrameCap::Fps(30));
-            tick(&mut m, &mut s, click(l.fps_up.center()));
-            tick(&mut m, &mut s, click(l.fps_down.center()));
+            tick(&mut m, &mut s, click(fps_up.center()));
+            tick(&mut m, &mut s, click(fps_down.center()));
             assert_eq!(s.fps, FrameCap::Fps(30));
             let fps_row = l.row(Row::FrameRate);
             tick(
@@ -1026,6 +1104,27 @@ mod tests {
                 &mut s,
                 click(Vec2::new(fps_row.x + 20.0, fps_row.center().y)),
             );
+            assert_eq!(s.fps, FrameCap::Fps(60));
+
+            // The screen lines' arrows step them, and pick their row; the
+            // frame rate is left alone.
+            let [lines_down, lines_up] = l.arrows(Row::ScreenLines).unwrap();
+            let out = tick(&mut m, &mut s, click(lines_up.center()));
+            assert!(out.changed);
+            assert_eq!(m.selected(), Row::ScreenLines);
+            assert_eq!(s.screen_lines, Some(720));
+            tick(&mut m, &mut s, click(lines_up.center()));
+            tick(&mut m, &mut s, click(lines_up.center()));
+            assert_eq!(s.screen_lines, Some(480));
+            tick(&mut m, &mut s, click(lines_down.center()));
+            assert_eq!(s.screen_lines, Some(540));
+            let lines_row = l.row(Row::ScreenLines);
+            tick(
+                &mut m,
+                &mut s,
+                click(Vec2::new(lines_row.x + 20.0, lines_row.center().y)),
+            );
+            assert_eq!(s.screen_lines, Some(480));
             assert_eq!(s.fps, FrameCap::Fps(60));
 
             // Grabbing the volume slider sets it where it was clicked, and
@@ -1093,10 +1192,10 @@ mod tests {
             leave: true,
             ..Default::default()
         };
-        // By the keyboard: four down from Resume, then Enter.
+        // By the keyboard: five down from Resume, then Enter.
         let mut m = menu();
         let mut s = Settings::default();
-        for _ in 0..4 {
+        for _ in 0..5 {
             tick(&mut m, &mut s, keys(|i| i.down = true));
         }
         assert_eq!(m.selected(), Row::MainMenu);
@@ -1132,7 +1231,7 @@ mod tests {
         let mut world = calm(6);
         run_ticks(&mut world, &[KeyCode::Escape], 1);
         assert!(!world.pause.leave, "not until it is chosen");
-        for _ in 0..4 {
+        for _ in 0..5 {
             run_ticks(&mut world, &[KeyCode::ArrowDown], 1);
         }
         run_ticks(&mut world, &[KeyCode::Enter], 1);
@@ -1154,12 +1253,18 @@ mod tests {
                 assert_eq!(m.screen_size.get(), (w, h));
             }
             s.step_fps(-1, true);
+            s.step_screen_lines(-1, true);
             s.set_volume(0);
             s.set_sensitivity(SENSITIVITY_MAX);
         }
         assert_eq!(fps_label(FrameCap::Vsync), "VSync");
         assert_eq!(fps_label(FrameCap::Fps(144)), "144 FPS");
         assert_eq!(fps_label(FrameCap::Unlimited), "Unlimited");
+        let shown: Vec<_> = crate::settings::SCREEN_LINES_CHOICES
+            .into_iter()
+            .map(screen_lines_label)
+            .collect();
+        assert_eq!(shown, ["Native", "720", "540", "480", "360"]);
     }
 
     // The world with the screen up.
@@ -1344,6 +1449,7 @@ mod tests {
         let mut world = calm(4);
         world.prefs = crate::settings::Prefs::at(path.clone());
         assert_eq!(world.frame_cap(), FrameCap::Vsync);
+        assert_eq!(world.screen_lines(), None, "off unless asked for");
         run_ticks(&mut world, &[KeyCode::Escape], 1);
         run_ticks(&mut world, &[KeyCode::ArrowDown], 1);
         run_ticks(&mut world, &[KeyCode::ArrowRight], 1);
@@ -1351,6 +1457,16 @@ mod tests {
         assert_eq!(
             crate::settings::load(&path).fps,
             FrameCap::Fps(30),
+            "and is saved"
+        );
+        // The screen lines likewise.
+        run_ticks(&mut world, &[KeyCode::ArrowDown], 1);
+        run_ticks(&mut world, &[KeyCode::ArrowRight], 1);
+        run_ticks(&mut world, &[KeyCode::ArrowRight], 1);
+        assert_eq!(world.screen_lines(), Some(540), "applies at once");
+        assert_eq!(
+            crate::settings::load(&path).screen_lines,
+            Some(540),
             "and is saved"
         );
         run_ticks(&mut world, &[KeyCode::ArrowDown], 1);
@@ -1382,6 +1498,7 @@ mod tests {
         run_ticks(&mut world, &[KeyCode::Enter], 1);
         assert_eq!(world.phase, Phase::Playing);
         assert_eq!(world.frame_cap(), FrameCap::Fps(30));
+        assert_eq!(world.screen_lines(), Some(540));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

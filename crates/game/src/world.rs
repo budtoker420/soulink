@@ -1780,6 +1780,10 @@ impl engine::Game for World {
         self.prefs.values.fps
     }
 
+    fn screen_lines(&self) -> Option<u32> {
+        self.prefs.values.screen_lines
+    }
+
     fn wants_quit(&self) -> bool {
         self.pause.quit
     }

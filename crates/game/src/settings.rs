@@ -1,9 +1,10 @@
-//! The player's settings: the frame rate cap, mouse sensitivity and the
-//! sound volume. Changed on the pause screen ([`crate::settings_ui`]) and
+//! The player's settings: the frame rate cap, how many lines of pixels the
+//! world is drawn in, mouse sensitivity and the sound volume. Changed on the pause screen ([`crate::settings_ui`]) and
 //! kept between runs in a small text file of `key = value` lines:
 //!
 //! ```text
 //! fps_cap = vsync
+//! screen_lines = native
 //! mouse_sensitivity = 1.00
 //! volume = 100
 //! ```
@@ -36,6 +37,13 @@ pub const FPS_CHOICES: [FrameCap; 9] = [
     FrameCap::Unlimited,
 ];
 
+/// How many lines of pixels the world can be drawn in, in the order the
+/// screen steps through them: `None` is as many as the window has, and the
+/// fewer there are the older the game looks. The HUD and the menus are
+/// always drawn at the window's own size.
+pub const SCREEN_LINES_CHOICES: [Option<u32>; 5] =
+    [None, Some(720), Some(540), Some(480), Some(360)];
+
 /// Mouse sensitivity, as a multiple of the game's own turn rate.
 pub const SENSITIVITY_MIN: f32 = 0.2;
 pub const SENSITIVITY_MAX: f32 = 3.0;
@@ -50,6 +58,7 @@ const XDG_APP_DIR: &str = "dungeon-engine";
 const FILE_NAME: &str = "settings.cfg";
 
 const KEY_FPS: &str = "fps_cap";
+const KEY_SCREEN_LINES: &str = "screen_lines";
 const KEY_SENSITIVITY: &str = "mouse_sensitivity";
 const KEY_VOLUME: &str = "volume";
 
@@ -58,6 +67,9 @@ const KEY_VOLUME: &str = "volume";
 pub struct Settings {
     /// How fast frames are drawn: always one of [`FPS_CHOICES`].
     pub fps: FrameCap,
+    /// How many lines of pixels the world is drawn in, `None` for the
+    /// window's own: always one of [`SCREEN_LINES_CHOICES`].
+    pub screen_lines: Option<u32>,
     /// Mouse look speed as a multiple of the default, [`SENSITIVITY_MIN`]
     /// to [`SENSITIVITY_MAX`] in [`SENSITIVITY_STEP`]s.
     pub sensitivity: f32,
@@ -66,11 +78,12 @@ pub struct Settings {
 }
 
 impl Default for Settings {
-    /// What the game did before it had settings: vsync, the turn rate it
-    /// was tuned at, full volume.
+    /// What the game did before it had settings: vsync, the world drawn at
+    /// the window's own size, the turn rate it was tuned at, full volume.
     fn default() -> Self {
         Self {
             fps: FrameCap::Vsync,
+            screen_lines: None,
             sensitivity: 1.0,
             volume: VOLUME_MAX,
         }
@@ -96,6 +109,29 @@ impl Settings {
         let before = self.fps;
         self.fps = FPS_CHOICES[i as usize];
         self.fps != before
+    }
+
+    /// Where the screen lines stand in [`SCREEN_LINES_CHOICES`].
+    pub fn screen_lines_index(&self) -> usize {
+        SCREEN_LINES_CHOICES
+            .iter()
+            .position(|&c| c == self.screen_lines)
+            .unwrap_or(0)
+    }
+
+    /// Moves the screen lines `by` places along [`SCREEN_LINES_CHOICES`],
+    /// stopping at the ends, or going round if `wrap`. True if it changed.
+    pub fn step_screen_lines(&mut self, by: i32, wrap: bool) -> bool {
+        let n = SCREEN_LINES_CHOICES.len() as i32;
+        let i = self.screen_lines_index() as i32 + by;
+        let i = if wrap {
+            i.rem_euclid(n)
+        } else {
+            i.clamp(0, n - 1)
+        };
+        let before = self.screen_lines;
+        self.screen_lines = SCREEN_LINES_CHOICES[i as usize];
+        self.screen_lines != before
     }
 
     /// Sets the sensitivity to the step nearest `x`, kept in range. True if
@@ -141,6 +177,9 @@ impl Settings {
             let value = value.trim();
             match key.trim() {
                 KEY_FPS => s.fps = parse_fps(value).unwrap_or(s.fps),
+                KEY_SCREEN_LINES => {
+                    s.screen_lines = parse_screen_lines(value).unwrap_or(s.screen_lines)
+                }
                 KEY_SENSITIVITY => {
                     if let Ok(x) = value.parse::<f32>() {
                         s.set_sensitivity(x);
@@ -166,11 +205,15 @@ impl Settings {
             FrameCap::Unlimited => "unlimited".to_string(),
             FrameCap::Fps(n) => n.to_string(),
         };
+        let lines = screen_lines_text(self.screen_lines);
         format!(
             "# Dungeon Engine settings. fps_cap is vsync, unlimited or a number\n\
-             # of frames a second; mouse_sensitivity is a multiple of the\n\
-             # default ({SENSITIVITY_MIN:.1} to {SENSITIVITY_MAX:.1}); volume is a percentage.\n\
+             # of frames a second; screen_lines is native or how many lines of\n\
+             # pixels to draw the world in (720, 540, 480 or 360);\n\
+             # mouse_sensitivity is a multiple of the default\n\
+             # ({SENSITIVITY_MIN:.1} to {SENSITIVITY_MAX:.1}); volume is a percentage.\n\
              {KEY_FPS} = {fps}\n\
+             {KEY_SCREEN_LINES} = {lines}\n\
              {KEY_SENSITIVITY} = {:.2}\n\
              {KEY_VOLUME} = {}\n",
             self.sensitivity, self.volume
@@ -201,6 +244,25 @@ fn parse_fps(value: &str) -> Option<FrameCap> {
             FrameCap::Fps(m) => Some((c, (f64::from(m) - n).abs())),
             _ => None,
         })
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(c, _)| c)
+}
+
+/// Screen lines as the file writes them: `native`, or the number.
+fn screen_lines_text(lines: Option<u32>) -> String {
+    lines.map_or_else(|| "native".to_string(), |n| n.to_string())
+}
+
+/// Screen lines from the file or the command line: `native`, or a number
+/// taken to the nearest choice there is. `None` if it is neither.
+pub fn parse_screen_lines(value: &str) -> Option<Option<u32>> {
+    if value.trim().eq_ignore_ascii_case("native") {
+        return Some(None);
+    }
+    let n: f64 = value.trim().parse().ok().filter(|n: &f64| n.is_finite())?;
+    SCREEN_LINES_CHOICES
+        .iter()
+        .filter_map(|&c| c.map(|m| (c, (f64::from(m) - n).abs())))
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(c, _)| c)
 }
@@ -340,6 +402,7 @@ mod tests {
     fn the_defaults_are_how_the_game_was_before() {
         let s = Settings::default();
         assert_eq!(s.fps, FrameCap::Vsync);
+        assert_eq!(s.screen_lines, None, "the window's own size: off");
         assert_eq!(s.sensitivity, 1.0);
         assert_eq!(s.volume, 100);
         assert_eq!(s.volume_gain(), 1.0);
@@ -352,12 +415,14 @@ mod tests {
         for (i, &fps) in FPS_CHOICES.iter().enumerate() {
             cases.push(Settings {
                 fps,
+                screen_lines: SCREEN_LINES_CHOICES[i % SCREEN_LINES_CHOICES.len()],
                 sensitivity: snap_sensitivity(0.2 + 0.35 * i as f32),
                 volume: (i as u32 * 13) % 101,
             });
         }
         cases.push(Settings {
             fps: FrameCap::Fps(144),
+            screen_lines: Some(360),
             sensitivity: SENSITIVITY_MIN,
             volume: 0,
         });
@@ -367,13 +432,17 @@ mod tests {
         }
         let text = Settings {
             fps: FrameCap::Fps(165),
+            screen_lines: Some(480),
             sensitivity: 1.25,
             volume: 40,
         }
         .to_text();
         assert!(text.contains("\nfps_cap = 165\n"), "{text}");
+        assert!(text.contains("\nscreen_lines = 480\n"), "{text}");
         assert!(text.contains("\nmouse_sensitivity = 1.25\n"), "{text}");
         assert!(text.ends_with("\nvolume = 40\n"), "{text}");
+        let text = Settings::default().to_text();
+        assert!(text.contains("\nscreen_lines = native\n"), "{text}");
     }
 
     #[test]
@@ -386,9 +455,12 @@ mod tests {
              FPS_CAP = 60\n\
              fps_cap=Unlimited\r\n\
              \tmouse_sensitivity   =   2.5   \n\
+             SCREEN_LINES = 360\n\
+             screen_lines =  540 \n\
              volume = 35.4\n",
         );
         assert_eq!(s.fps, FrameCap::Unlimited, "keys are exact, values not");
+        assert_eq!(s.screen_lines, Some(540));
         assert_eq!(s.sensitivity, 2.5);
         assert_eq!(s.volume, 35);
         // Out of range clamps; nonsense keeps the default.
@@ -405,6 +477,28 @@ mod tests {
         let s =
             Settings::parse("mouse_sensitivity = NaN\nvolume = inf\nfps_cap = fast\nvolume\n= 3\n");
         assert_eq!(s, Settings::default());
+        // Screen lines: native in any case, nonsense the default, and any
+        // number to the nearest choice, the ends included.
+        let lines = |v: &str| Settings::parse(&format!("screen_lines = {v}")).screen_lines;
+        assert_eq!(lines("NATIVE"), None);
+        assert_eq!(
+            Settings::parse("screen_lines = 360\nscreen_lines = Native").screen_lines,
+            None
+        );
+        for v in ["chunky", "", "NaN", "inf", "-inf", "1e999"] {
+            assert_eq!(lines(v), None, "{v:?}");
+        }
+        assert_eq!(
+            Settings::parse("screen_lines = 480\nscreen_lines = lots").screen_lines,
+            Some(480)
+        );
+        assert_eq!(lines("600"), Some(540));
+        assert_eq!(lines("650"), Some(720));
+        assert_eq!(lines("500"), Some(480));
+        assert_eq!(lines("400.5"), Some(360));
+        assert_eq!(lines("2160"), Some(720));
+        assert_eq!(lines("0"), Some(360));
+        assert_eq!(lines("-90"), Some(360));
         // A number between the choices goes to the nearest.
         assert_eq!(Settings::parse("fps_cap = 75").fps, FrameCap::Fps(60));
         assert_eq!(Settings::parse("fps_cap = 150").fps, FrameCap::Fps(144));
@@ -429,6 +523,25 @@ mod tests {
         // A cap not on the list counts as the first.
         s.fps = FrameCap::Fps(75);
         assert_eq!(s.fps_index(), 0);
+
+        // Screen lines step the same way, from Native to the fewest.
+        assert_eq!(s.screen_lines, None);
+        assert!(!s.step_screen_lines(-1, false), "already at the start");
+        assert!(s.step_screen_lines(1, false));
+        assert_eq!(s.screen_lines, Some(720));
+        assert!(s.step_screen_lines(3, false));
+        assert_eq!(s.screen_lines, Some(360));
+        assert!(!s.step_screen_lines(1, false), "already at the end");
+        assert!(s.step_screen_lines(1, true));
+        assert_eq!(s.screen_lines, None, "round to the start");
+        assert!(s.step_screen_lines(-1, true));
+        assert_eq!(s.screen_lines, Some(360));
+        assert!(s.step_screen_lines(-2, false));
+        assert_eq!(s.screen_lines, Some(540));
+        // A count not on the list counts as the first.
+        s.screen_lines = Some(1000);
+        assert_eq!(s.screen_lines_index(), 0);
+        s.screen_lines = None;
 
         assert!(s.step_sensitivity(1));
         assert_eq!(s.sensitivity, 1.05);
@@ -537,13 +650,18 @@ mod tests {
         assert_eq!(load(&path), Settings::default());
         let s = Settings {
             fps: FrameCap::Fps(120),
+            screen_lines: Some(540),
             sensitivity: 0.75,
             volume: 64,
         };
         save(&path, &s).unwrap();
         assert_eq!(load(&path), s);
         // Saving again replaces it, and leaves no scratch file behind.
-        let s2 = Settings { volume: 3, ..s };
+        let s2 = Settings {
+            volume: 3,
+            screen_lines: None,
+            ..s
+        };
         save(&path, &s2).unwrap();
         assert_eq!(load(&path), s2);
         let names: Vec<_> = std::fs::read_dir(path.parent().unwrap())
@@ -577,6 +695,10 @@ mod tests {
         prefs.save_if_changed();
         assert!(!prefs.is_dirty());
         assert_eq!(Prefs::at(path.clone()).values.volume, 30);
+        prefs.values.step_screen_lines(2, false);
+        prefs.touch();
+        prefs.save_if_changed();
+        assert_eq!(Prefs::at(path.clone()).values.screen_lines, Some(540));
         // In-memory prefs never write anywhere.
         let mut mem = Prefs::default();
         mem.values.set_volume(5);

@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 
 pub const USAGE: &str = "\
-usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--inventory] [--loot] [--waystone] [--enchanted] [--xp <n>] [--coins <n>] [--class <name>] [--trait <name>] [--trait-count <n>] [--town] [--shop] [--trainer] [--attack <seconds>] [--explored] [--map-screen] [--settings] [--class-select] [--saves] [--light] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--textures <file.png>] [--layer <name>]
+usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--inventory] [--loot] [--waystone] [--enchanted] [--xp <n>] [--coins <n>] [--class <name>] [--trait <name>] [--trait-count <n>] [--town] [--shop] [--trainer] [--attack <seconds>] [--explored] [--map-screen] [--settings] [--lines <n>] [--class-select] [--saves] [--light] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--textures <file.png>] [--layer <name>]
 
   --seed <u64>          run seed (default: a new one each game; 1 with
                         --screenshot or --map, so they come out the same)
@@ -59,6 +59,11 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
   --settings            with --screenshot: picture the pause screen and its
                         settings open (at their defaults; the player's own
                         settings file is never read or written headless)
+  --lines <n>           with --screenshot: draw the world in this many lines
+                        of pixels, as the Screen lines setting does, the HUD
+                        and screens sharp over it (720, 540, 480 or 360; any
+                        other number takes the nearest; native, the default,
+                        draws it at the picture's own size)
   --class-select        with --screenshot: picture the class screen, which
                         starts a run, up over the town
   --saves               with --screenshot: picture the characters screen
@@ -126,6 +131,9 @@ pub struct Options {
     pub explored: bool,
     pub map_screen: bool,
     pub settings: bool,
+    /// The screen lines to picture the world in, if asked for: `Some(None)`
+    /// is native, the picture's own size.
+    pub lines: Option<Option<u32>>,
     pub class_select: bool,
     pub saves: bool,
     pub sounds: Option<PathBuf>,
@@ -189,6 +197,12 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
             "--explored" => opts.explored = true,
             "--map-screen" => opts.map_screen = true,
             "--settings" => opts.settings = true,
+            "--lines" => {
+                let v = value("--lines")?;
+                opts.lines = Some(crate::settings::parse_screen_lines(&v).with_context(|| {
+                    format!("--lines: {v:?} is not native or a number of lines")
+                })?);
+            }
             "--class-select" => opts.class_select = true,
             "--saves" => opts.saves = true,
             "--class" => opts.class = Some(value("--class")?),
@@ -305,6 +319,12 @@ mod tests {
         }
         assert!(p(&["--settings"]).unwrap().settings && !p(&[]).unwrap().settings);
         assert!(USAGE.contains("\n  --settings ") && USAGE.contains("[--settings]"));
+        assert_eq!(p(&[]).unwrap().lines, None);
+        assert_eq!(p(&["--lines", "360"]).unwrap().lines, Some(Some(360)));
+        assert_eq!(p(&["--lines", "600"]).unwrap().lines, Some(Some(540)));
+        assert_eq!(p(&["--lines", "100"]).unwrap().lines, Some(Some(360)));
+        assert_eq!(p(&["--lines", "native"]).unwrap().lines, Some(None));
+        assert!(USAGE.contains("\n  --lines <n> ") && USAGE.contains("[--lines <n>]"));
         let o = p(&["--class-select", "--saves"]).unwrap();
         assert!(o.class_select && o.saves);
         let o = p(&[]).unwrap();
@@ -378,5 +398,8 @@ mod tests {
         assert!(p(&["--xp", "lots"]).is_err());
         assert!(p(&["--coins"]).is_err());
         assert!(p(&["--coins", "-5"]).is_err());
+        assert!(p(&["--lines"]).is_err());
+        assert!(p(&["--lines", "chunky"]).is_err());
+        assert!(p(&["--lines", "NaN"]).is_err());
     }
 }
