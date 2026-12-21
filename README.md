@@ -60,7 +60,9 @@ Working today:
   armour worn turns aside a share of every blow that lands or is blocked,
   more of a light blow than of a heavy one.
 - **Enemies**: skeletons and ghouls with elite versions, a sub-boss and a boss,
-  all jointed and animated.
+  all jointed and animated. They run down a player who stands off, rouse
+  each other, and the ghoul, the sub-boss and the boss each have a charge
+  to be sidestepped, dodged or parried.
 - **Loot**: generated items with rarities, equipment slots (the back among
   them, for a cloak or a quiver), a backpack and a belt, chests, drops,
   potions, and an inventory screen with a character sheet.

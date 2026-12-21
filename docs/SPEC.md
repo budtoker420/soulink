@@ -176,9 +176,10 @@ keeps.
   Vigil worn (section 4.5) makes it come back faster while nothing has
   noticed the player.
 - **Pace**: the player walks at 1.6 tiles a second and sprints at 2.6, before
-  Agility (section 4.6). A walk barely outpaces a skeleton and no boss; a
-  ghoul runs down anyone who is not sprinting; a sprint gets clear of
-  everything, a ghoul only just.
+  Agility (section 4.6). A walk gets away from nothing that has seen the
+  player: everything runs faster than that (section 4.4). A sprint gets
+  clear of everything, a ghoul only just, for as long as the stamina
+  lasts, and out of the path of a charge.
 - **Stamina**, 80 at full, before Agility. It comes back at 19 a second,
   before Agility, once 0.6 s have passed since it was last spent, at half
   that rate while guarding. Agility gives one point of stamina and 1% of
@@ -289,6 +290,15 @@ keeps.
 ### 4.4 Enemies
 - Placed by the generator according to depth.
 - Simple state-driven behaviour: idle, notice the player, chase, attack.
+  An enemy notices a player in plain sight within 8 tiles (a skeleton), 9
+  (a ghoul), 10 (the sub-boss) or 12 (the boss), and one within 1.5 tiles
+  whatever stands between.
+- **The alarm.** An enemy that notices the player, or is struck unawares,
+  rouses every idle enemy within 5 tiles that it can see. One killed
+  outright by that blow rouses them as it falls. Those roused this way do
+  not pass it on, so one cry wakes a room and not the floor. Muffled worn
+  (section 4.5) brings the 5 tiles nearer as it does an enemy's own
+  notice.
 - Four tiers, weakest first: **normal, elite, sub-boss, boss**. Elites are
   tougher versions of normal enemies that can turn up on any floor, and
   what a secret room seals in (section 4.1) is always one.
@@ -296,6 +306,12 @@ keeps.
 - **Speed**, in tiles a second: skeleton 1.5, ghoul 2.5, sub-boss 1.25,
   boss 1.6 (the player walks at 1.6 and sprints at 2.6, section 4.2). It
   does not grow with depth, nor for elites.
+- **Running a player down.** An enemy that fights hand to hand breaks into
+  a run once a player it has noticed is more than 3 tiles off: skeleton
+  2.3, sub-boss 1.9, boss 2.3 (a ghoul is at its 2.5 already). It does not
+  slow until it has struck at them; after that blow it comes on at its
+  fighting pace until they are 3 tiles off again. One with a bow, a staff
+  or a wand runs only to get within range.
 - **Poise**: every enemy has a footing that the impact of each blow wears
   down (skeleton 20, ghoul 12, sub-boss 90, boss 140; elites 1.8 times as
   much; it does not grow with depth). A hit that leaves some poise does not
@@ -313,10 +329,50 @@ keeps.
   walls and stopping against other enemies. Sub-bosses and bosses are never
   moved.
 - **Blows the player can answer**: an enemy turns to follow the player for
-  the first 60% of its windup, then its facing locks. Its blow lands only on
-  a player still within its reach, in sight and inside its arc about that
-  facing (half-arcs: skeleton 55 degrees, ghoul 45, sub-boss 75, boss 80),
-  so a late sidestep or dash, or getting behind it, makes it miss.
+  the first 60% of its windup, then its facing locks. While it still
+  follows them it also steps into the blow, at the pace it came in at, so
+  backing straight off from a blow that has only just begun does not carry
+  the player out of it. Its blow lands only on a player still within its
+  reach, in sight and inside its arc about that facing (half-arcs: skeleton
+  55 degrees, ghoul 45, sub-boss 75, boss 80), so a late sidestep or dash,
+  or getting behind it, makes it miss.
+- **Charges.** A ghoul, the sub-boss and the boss each rush a player who
+  stands off from them; a skeleton only runs. With the player in sight
+  between the nearest and furthest distances below, and a clear run at
+  them (no wall, chest or prop in the way), it gathers itself where it
+  stands, turning to follow them for the first 60% of that, then goes
+  straight along its facing. If its path comes within 0.15 tiles of
+  touching the player its blow lands, harder than its ordinary one, and it
+  stops against them. The blow can be dodged through (it then carries on
+  with no second chance at them), blocked at a heavier blow's price, or
+  parried as any blow is. A step out of its path once its facing has
+  locked lets it go by; dashing straight back from a pounce does not, as
+  it flies faster than the dash. A wall, a chest or a standing prop stops
+  it dead, and leaves a ghoul or the sub-boss reeling as a stagger does.
+  Afterwards it is spent for the recovery below, and cannot charge again
+  until the wait has passed. A pack that notices together does not charge
+  as one: each holds back up to 1.2 seconds first.
+
+  | | Ghoul: pounce | Sub-boss: charge | Boss: lunge |
+  |---|---|---|---|
+  | From | 1.6 to 4 tiles | 3 to 9 | 2.4 to 6.5 |
+  | Gathers itself for | 0.45 s | 0.9 s | 0.55 s |
+  | Speed, tiles a second | 7 | 6 | 9 |
+  | Goes at most | 4.6 tiles | 10 | 7 |
+  | Damage | 1.3 x | 1.4 x | 1.2 x |
+  | Spent for | 0.9 s | 1.3 s | 0.9 s |
+  | Reels if a wall stops it | 0.7 s | 1.6 s | no |
+  | Waits before the next | 4 s | 7 s | 5 s |
+
+  An enemy just out of a stagger waits a second before it charges.
+- **Springing aside.** A ghoul making for the player springs 0.8 tiles
+  aside from an arrow or a bolt about to reach it, 0.3 seconds before it
+  would, to the side it already stands on unless there is more room on the
+  other. It can do so once every 1.2 seconds, so the next shot hard on the
+  heels of the first finds it. It needs half a
+  tile of room to one side, so in a passage one tile wide it takes the
+  shot, and it does not spring while striking, pouncing or reeling. No
+  other kind does it.
 - **Enemies with weapons.** Skeletons take up the same kinds of weapon the
   player finds, and carry them in the hand. Ghouls fight with their claws;
   the sub-boss keeps its club and the boss its greatsword. Which skeleton
