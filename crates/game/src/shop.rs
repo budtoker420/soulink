@@ -1009,4 +1009,310 @@ mod in_the_world {
             }
         }
     }
+
+    /// What armour is worth through a run (spec 4.3), over the same real
+    /// floors: a character who keeps up puts on, after each floor, the most
+    /// armour found so far for each place it is worn, and meets the next
+    /// floor's blows in it.
+    mod armour_kept_up {
+        use super::*;
+        use crate::{
+            combat::{ARMOUR_CAP, Arms, EnemyKind, enemy_stats, turned},
+            items::OffHandKind,
+        };
+        use std::sync::OnceLock;
+
+        /// The floors measured: the first two layers.
+        const FLOORS: u32 = 2 * FLOORS_PER_LAYER;
+        /// The seeds measured, as the economy's tests above use.
+        const SEEDS: u64 = 12;
+
+        /// The blows measured, each named for the enemy that deals it.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        enum Foe {
+            Ghoul,
+            Skeleton,
+            SwordSkeleton,
+            EliteSwordSkeleton,
+            SubBoss,
+            Boss,
+        }
+
+        impl Foe {
+            const ALL: [Foe; 6] = [
+                Foe::Ghoul,
+                Foe::Skeleton,
+                Foe::SwordSkeleton,
+                Foe::EliteSwordSkeleton,
+                Foe::SubBoss,
+                Foe::Boss,
+            ];
+
+            fn label(self) -> &'static str {
+                match self {
+                    Foe::Ghoul => "ghoul",
+                    Foe::Skeleton => "skeleton",
+                    Foe::SwordSkeleton => "sword",
+                    Foe::EliteSwordSkeleton => "elite sword",
+                    Foe::SubBoss => "sub-boss",
+                    Foe::Boss => "boss",
+                }
+            }
+
+            /// Its blow on a floor at `depth`. The sub-boss and the boss
+            /// are measured on every floor, as the heaviest blows of that
+            /// depth, though they stand only on some (spec 4.1a).
+            fn blow(self, depth: u32) -> f32 {
+                let sword = |elite| {
+                    let bare = enemy_stats(EnemyKind::Skeleton, elite, depth);
+                    Arms::of(WeaponKind::Sword).apply(bare).damage
+                };
+                match self {
+                    Foe::Ghoul => enemy_stats(EnemyKind::Ghoul, false, depth).damage,
+                    Foe::Skeleton => enemy_stats(EnemyKind::Skeleton, false, depth).damage,
+                    Foe::SwordSkeleton => sword(false),
+                    Foe::EliteSwordSkeleton => sword(true),
+                    Foe::SubBoss => enemy_stats(EnemyKind::Brute, false, depth).damage,
+                    Foe::Boss => enemy_stats(EnemyKind::Lord, false, depth).damage,
+                }
+            }
+        }
+
+        /// The most armour found so far for each place a character of
+        /// `class` wears it: the seven armour slots, a cloak on the back for
+        /// anyone, and a shield for the class whose off-hand piece it is
+        /// (the Barbarian; the Mage's focus and the Ranger's bow carry
+        /// none).
+        struct Kit {
+            class: Class,
+            best: [u32; Slot::ALL.len()],
+        }
+
+        impl Kit {
+            fn new(class: Class) -> Self {
+                Self {
+                    class,
+                    best: [0; Slot::ALL.len()],
+                }
+            }
+
+            fn take(&mut self, item: &Item) {
+                let shield = class_off_hand(self.class) == Some(OffHandKind::Shield);
+                let slot = match item.kind {
+                    ItemKind::Armour { slot, .. } => slot,
+                    ItemKind::OffHand {
+                        kind: OffHandKind::Shield,
+                        ..
+                    } if shield => Slot::OffHand,
+                    ItemKind::Back {
+                        kind: BackKind::Cloak,
+                        ..
+                    } => Slot::Back,
+                    _ => return,
+                };
+                let best = &mut self.best[slot.index()];
+                *best = (*best).max(item.armour());
+            }
+
+            fn armour(&self) -> u32 {
+                self.best.iter().sum()
+            }
+        }
+
+        /// The armour a character of `class` on `seed` wears on each floor
+        /// of the first two layers, first floor first: the starting kit on
+        /// the first, then what it put on after each floor before.
+        fn worn_through(class: Class, seed: u64) -> Vec<u32> {
+            let mut ids = ItemIds::new();
+            let start = loot::starting_character(class, seed, &mut ids);
+            let mut kit = Kit::new(class);
+            for item in start.inventory.worn() {
+                kit.take(item);
+            }
+            let mut worn = Vec::new();
+            for depth in 1..=FLOORS {
+                worn.push(kit.armour());
+                let mut haul = Haul::default();
+                clear_floor(seed, depth, class, &mut haul, &mut ids);
+                for item in &haul.gear {
+                    kit.take(item);
+                }
+            }
+            worn
+        }
+
+        /// For each class, each seed's [`worn_through`]. Clearing a hundred
+        /// and twenty floors a class is slow, so it is done once for all the
+        /// tests below.
+        fn measured() -> &'static [(Class, Vec<Vec<u32>>)] {
+            static MEASURED: OnceLock<Vec<(Class, Vec<Vec<u32>>)>> = OnceLock::new();
+            MEASURED.get_or_init(|| {
+                Class::ALL
+                    .iter()
+                    .map(|&class| {
+                        let runs = (1..=SEEDS).map(|s| worn_through(class, s)).collect();
+                        (class, runs)
+                    })
+                    .collect()
+            })
+        }
+
+        /// The armour every run wears on the floor at `depth`, all classes.
+        fn worn_at(depth: u32) -> impl Iterator<Item = (Class, u32)> {
+            measured().iter().flat_map(move |(class, runs)| {
+                runs.iter().map(move |r| (*class, r[depth as usize - 1]))
+            })
+        }
+
+        /// Mean, least and most.
+        fn spread(xs: impl IntoIterator<Item = f32>) -> (f32, f32, f32) {
+            let xs: Vec<f32> = xs.into_iter().collect();
+            let mean = xs.iter().sum::<f32>() / xs.len() as f32;
+            let least = xs.iter().copied().fold(f32::INFINITY, f32::min);
+            let most = xs.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+            (mean, least, most)
+        }
+
+        /// The mean share turned of `foe`'s blow on the floor at `depth`,
+        /// over every class and seed.
+        fn mean_turned(foe: Foe, depth: u32) -> f32 {
+            let blow = foe.blow(depth);
+            spread(worn_at(depth).map(|(_, a)| turned(a as f32, blow))).0
+        }
+
+        #[test]
+        #[ignore = "prints the table of armour worn and turned; run it by name with --ignored --nocapture"]
+        fn armour_through_two_layers_table() {
+            let percent = |(mean, least, most): (f32, f32, f32)| {
+                format!(
+                    "{:>3.0} {:>3.0}-{:<3.0}",
+                    mean * 100.0,
+                    least * 100.0,
+                    most * 100.0
+                )
+            };
+            for (class, runs) in measured() {
+                println!();
+                println!(
+                    "{class:?}: armour worn on each floor and the share of each blow it turns, \
+                     in percent (mean, least-most over {SEEDS} seeds)"
+                );
+                let mut head = format!("{:>5} {:>15}", "floor", "armour");
+                for foe in Foe::ALL {
+                    head += &format!(" {:>11}", foe.label());
+                }
+                println!("{head}");
+                for depth in 1..=FLOORS {
+                    let worn: Vec<f32> =
+                        runs.iter().map(|r| r[depth as usize - 1] as f32).collect();
+                    let (mean, least, most) = spread(worn.iter().copied());
+                    let mut line = format!("{depth:>5} {mean:>5.1} {least:>4.0}-{most:<4.0}");
+                    for foe in Foe::ALL {
+                        let blow = foe.blow(depth);
+                        line += &format!(
+                            " {:>11}",
+                            percent(spread(worn.iter().map(|&a| turned(a, blow))))
+                        );
+                    }
+                    println!("{line}");
+                }
+            }
+        }
+
+        // The bands below hold the shape of what the table above shows, wide
+        // enough for a small change to the loot and tight enough to catch
+        // armour going dead or going wild. Each states the figure measured
+        // when it was set.
+
+        #[test]
+        fn a_new_character_s_kit_turns_a_little_of_an_ordinary_blow() {
+            // A plain chest piece and, half the time, one small piece more:
+            // 8 to 12 points.
+            for (class, worn) in worn_at(1) {
+                let at = format!("{class:?} in {worn} armour");
+                // Measured: 11% to 16% of a bare-handed skeleton's blow...
+                let share = turned(worn as f32, Foe::Skeleton.blow(1));
+                assert!((0.08..=0.2).contains(&share), "{at}: {share}");
+                // ...and 14% to 20% of a ghoul's claw.
+                let share = turned(worn as f32, Foe::Ghoul.blow(1));
+                assert!((0.1..=0.25).contains(&share), "{at}: {share}");
+            }
+        }
+
+        #[test]
+        fn a_kit_kept_up_through_the_first_layer_turns_a_good_share_but_far_from_all() {
+            let start = mean_turned(Foe::Skeleton, 1);
+            // What meets the layer's boss on its fifth floor, against a
+            // bare-handed skeleton of that floor. Measured: 31% to 42% for
+            // every class and seed, 36% on average, against the starting
+            // kit's 12%.
+            let blow = Foe::Skeleton.blow(FLOORS_PER_LAYER);
+            for (class, worn) in worn_at(FLOORS_PER_LAYER) {
+                let share = turned(worn as f32, blow);
+                let at = format!("{class:?} in {worn} armour: {share}");
+                assert!((0.25..=0.5).contains(&share), "{at}");
+                assert!(share < ARMOUR_CAP - 0.2, "{at}");
+            }
+            let kept = mean_turned(Foe::Skeleton, FLOORS_PER_LAYER);
+            assert!((0.3..=0.45).contains(&kept), "{kept}");
+            assert!(kept > 2.2 * start, "{kept} against {start} at the start");
+        }
+
+        #[test]
+        fn a_boss_s_blow_always_gets_mostly_through() {
+            for depth in 1..=FLOORS {
+                for (class, worn) in worn_at(depth) {
+                    let at = format!("{class:?} on floor {depth} in {worn} armour");
+                    // Measured: never more than 19% of the boss's blow...
+                    let share = turned(worn as f32, Foe::Boss.blow(depth));
+                    assert!(share < 0.25, "{at}: {share}");
+                    // ...nor more than 23% of the sub-boss's.
+                    let share = turned(worn as f32, Foe::SubBoss.blow(depth));
+                    assert!(share < 0.3, "{at}: {share}");
+                }
+            }
+        }
+
+        #[test]
+        fn a_kit_that_keeps_pace_turns_about_the_same_share_on_every_floor() {
+            // Once the first floors have filled the slots, the third to the
+            // fifth floor of each layer side by side, against a bare-handed
+            // skeleton of each floor. Measured: 35% on the first layer's,
+            // 39% on the second's, as better finds keep coming.
+            let layer = |first: u32| {
+                let floors = first..first + 3;
+                floors
+                    .clone()
+                    .map(|d| mean_turned(Foe::Skeleton, d))
+                    .sum::<f32>()
+                    / 3.0
+            };
+            let (first, second) = (layer(3), layer(FLOORS_PER_LAYER + 3));
+            assert!((second - first).abs() < 0.08, "{first} then {second}");
+            // No floor past the second strays far either. Measured: 33% to
+            // 41% on average, by floor.
+            for depth in 3..=FLOORS {
+                let share = mean_turned(Foe::Skeleton, depth);
+                assert!((0.28..=0.47).contains(&share), "floor {depth}: {share}");
+            }
+        }
+
+        #[test]
+        fn the_spec_s_worked_figures_hold() {
+            // Spec 4.3's table, on the first floor: a starting chest piece,
+            // a full common kit, and a full rare kit with a shield and a
+            // cloak ((27 + 6 + 2) x 1.4), each against a ghoul, a
+            // bare-handed skeleton, the sub-boss and the boss.
+            let blows = [Foe::Ghoul, Foe::Skeleton, Foe::SubBoss, Foe::Boss].map(|foe| foe.blow(1));
+            assert_eq!(blows, [6.0, 8.0, 22.0, 28.0]);
+            for (armour, percent) in [
+                (8.0, [14, 11, 4, 3]),
+                (27.0, [36, 30, 13, 11]),
+                (49.0, [51, 43, 22, 18]),
+            ] {
+                let shares = blows.map(|blow| (turned(armour, blow) * 100.0).round() as u32);
+                assert_eq!(shares, percent, "{armour} armour");
+            }
+        }
+    }
 }
