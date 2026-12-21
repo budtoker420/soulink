@@ -266,7 +266,7 @@ fn run(opts: &Options) -> Result<()> {
             }
             renderer.set_screen_lines(engine::Game::screen_lines(&world));
             world.upload(&gpu, &mut renderer);
-            let frame = world.frame_params(1.0);
+            let mut frame = world.frame_params(1.0);
             let (w, h) = SCREENSHOT_SIZE;
             if let Some(p) = opts.swing {
                 // Without --model, --pose may name an active skill ("whirl",
@@ -317,6 +317,11 @@ fn run(opts: &Options) -> Result<()> {
                     input.end_tick();
                 }
                 world.sync_floor(&gpu, &mut renderer);
+            }
+            // What was done may have moved the player (a Blink does): the
+            // picture is taken from where they stand now.
+            if opts.use_skill.is_some() || opts.attack.is_some() {
+                frame = world.frame_params(1.0);
             }
             world.inventory_open = opts.inventory;
             world.map_open = opts.map_screen;
