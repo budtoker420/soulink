@@ -819,6 +819,9 @@ pub fn pose_of(enemy: &Enemy, time: f32, seed: usize) -> Pose {
         Mind::WindingUp { .. } => {
             winding_up(who, stand(who), enemy.windup_progress().unwrap_or(0.0))
         }
+        // Stand-ins until the charge has poses of its own.
+        Mind::Bracing { .. } => winding_up(who, stand(who), enemy.brace_progress().unwrap_or(0.0)),
+        Mind::Charging { gone } => walk(who, gone * 6.0 + offset),
         Mind::Recovering { t } => recovering(who, stand(who), t),
         Mind::Staggered { t, length } => staggered(who, stand(who), t, length),
         Mind::Dying { t } => dying(kind, stand(who), t / DEATH_TIME),

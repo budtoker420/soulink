@@ -625,6 +625,12 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
             }),
             // How it turned out is told by the player's own events.
             Event::EnemyBlow { .. } => {}
+            // Stand-ins until the charge and the sidestep have sounds of
+            // their own.
+            Event::EnemyBraced { .. }
+            | Event::EnemyCharged { .. }
+            | Event::EnemyCrashed { .. }
+            | Event::EnemySidestepped { .. } => {}
             // The string or the spell let go, over where it stands.
             Event::EnemyShot { shot, pos, .. } => out.push(match shot {
                 ShotKind::Arrow => Cue::new(SoundId::BowRelease).at(pos),

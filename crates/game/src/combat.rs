@@ -91,6 +91,22 @@ const KEEP_AWAY: f32 = 2.2;
 const BACKPEDAL: f32 = 0.7;
 /// How far past the range it starts shooting from an enemy's shot flies.
 const OVERSHOOT: f32 = 4.0;
+/// An enemy that fights hand to hand runs (at its [`EnemyStats::run`]) once
+/// the player is further off than this, in tiles...
+pub const RUN_FROM: f32 = 3.0;
+/// ...and drops back to its fighting pace once it has closed to this.
+pub const RUN_UNTIL: f32 = 2.2;
+/// An enemy that notices the player, or is struck unawares, rouses every
+/// idle enemy within this many tiles that it can see.
+pub const ALARM: f32 = 5.0;
+/// How far a nimble enemy springs aside from a shot (see
+/// [`EnemyKind::sidestep`]), in tiles.
+pub const SIDESTEP: f32 = 0.8;
+/// It springs when the shot is this many seconds from reaching it.
+pub const SIDESTEP_WARNING: f32 = 0.3;
+/// How near a charge's path must pass the player to reach them, past
+/// touching distance, in tiles.
+pub const CHARGE_REACH: f32 = 0.15;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnemyKind {
@@ -126,6 +142,40 @@ pub struct EnemyStats {
     pub half_arc: f32,
     /// How much impact it takes to break its footing (see [`Blow`]).
     pub poise: f32,
+    /// Tiles per second when it runs down a player standing off from it
+    /// (see [`RUN_FROM`]). No slower than `speed`.
+    pub run: f32,
+}
+
+/// A rush an enemy makes at a player who stands off from it: the ghoul's
+/// pounce, the sub-boss's charge and the boss's lunge. It gathers itself
+/// first, turning to follow the player for [`TRACKING`] of that, then goes
+/// straight along its facing. If its path reaches the player its blow lands
+/// as any other does, to be dodged through, blocked or parried, and it
+/// stops there; a sidestep lets it go by.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Charge {
+    /// It starts one with the player at least this far off, in tiles...
+    pub nearest: f32,
+    /// ...and no further than this, in sight, with a clear run at them.
+    pub furthest: f32,
+    /// Seconds it gathers itself first (see [`Mind::Bracing`]): the
+    /// warning.
+    pub brace: f32,
+    /// Tiles per second it then covers...
+    pub speed: f32,
+    /// ...and how far it goes at most, in tiles.
+    pub distance: f32,
+    /// Its blow's damage is multiplied by this when the charge reaches the
+    /// player.
+    pub damage: f32,
+    /// Seconds it is spent afterwards, whether it reached them or not.
+    pub recover: f32,
+    /// Seconds after one ends before it can start another.
+    pub wait: f32,
+    /// Seconds it reels when a wall stops it, open to harder blows; 0 if
+    /// it only stops.
+    pub crash: f32,
 }
 
 impl EnemyKind {
@@ -144,6 +194,7 @@ impl EnemyKind {
                 notice: 7.0,
                 half_arc: degrees(55.0),
                 poise: 20.0,
+                run: 2.3,
             },
             EnemyKind::Ghoul => EnemyStats {
                 max_health: 22.0,
@@ -156,6 +207,7 @@ impl EnemyKind {
                 notice: 8.0,
                 half_arc: degrees(45.0),
                 poise: 12.0,
+                run: 2.5,
             },
             EnemyKind::Brute => EnemyStats {
                 max_health: 260.0,
@@ -168,6 +220,7 @@ impl EnemyKind {
                 notice: 9.0,
                 half_arc: degrees(75.0),
                 poise: 90.0,
+                run: 1.9,
             },
             EnemyKind::Lord => EnemyStats {
                 max_health: 600.0,
@@ -180,6 +233,7 @@ impl EnemyKind {
                 notice: 12.0,
                 half_arc: degrees(80.0),
                 poise: 140.0,
+                run: 2.3,
             },
         }
     }
@@ -195,6 +249,61 @@ impl EnemyKind {
     /// greatsword they are modelled with, which their own stats describe.
     pub fn can_wield(self) -> bool {
         matches!(self, EnemyKind::Skeleton)
+    }
+
+    /// The rush this kind makes at a player standing off from it, if it has
+    /// one. A ghoul pounces: quick to come, short, and it is left sprawling
+    /// if it misses. The sub-boss lowers its head and charges the length of
+    /// a hall, and a wall that stops it leaves it reeling. The boss lunges:
+    /// little warning, and no wall troubles it. A skeleton has none; it
+    /// only runs.
+    pub fn charge(self) -> Option<Charge> {
+        match self {
+            EnemyKind::Skeleton => None,
+            EnemyKind::Ghoul => Some(Charge {
+                nearest: 1.6,
+                furthest: 4.0,
+                brace: 0.45,
+                speed: 7.0,
+                distance: 4.6,
+                damage: 1.3,
+                recover: 0.9,
+                wait: 4.0,
+                crash: 0.7,
+            }),
+            EnemyKind::Brute => Some(Charge {
+                nearest: 3.0,
+                furthest: 9.0,
+                brace: 0.9,
+                speed: 6.0,
+                distance: 10.0,
+                damage: 1.4,
+                recover: 1.3,
+                wait: 7.0,
+                crash: 1.6,
+            }),
+            EnemyKind::Lord => Some(Charge {
+                nearest: 2.4,
+                furthest: 6.5,
+                brace: 0.55,
+                speed: 9.0,
+                distance: 7.0,
+                damage: 1.2,
+                recover: 0.9,
+                wait: 5.0,
+                crash: 0.0,
+            }),
+        }
+    }
+
+    /// Seconds between the springs aside this kind makes from the player's
+    /// shots (see [`SIDESTEP`]), if it is nimble enough to make them. Only
+    /// the ghoul is.
+    pub fn sidestep(self) -> Option<f32> {
+        match self {
+            EnemyKind::Ghoul => Some(1.2),
+            _ => None,
+        }
     }
 }
 
@@ -363,6 +472,11 @@ pub enum Mind {
     WindingUp { t: f32 },
     /// Catching its breath after a blow.
     Recovering { t: f32 },
+    /// Gathering itself for a charge (see [`Charge`]), which starts when
+    /// `t` reaches the charge's `brace`.
+    Bracing { t: f32 },
+    /// Charging along its facing; `gone` is how far it has come, in tiles.
+    Charging { gone: f32 },
     /// Its poise broken or its blow parried: reeling, open to harder blows,
     /// until `t` reaches `length`. Then its poise is whole again and it
     /// goes back to the chase.
@@ -401,6 +515,14 @@ pub struct Enemy {
     /// The weapon it carries, if any (see [`Enemy::wielding`]). Its stats
     /// already count it.
     pub weapon: Option<WeaponKind>,
+    /// Whether it is running the player down (see [`RUN_FROM`]) and not at
+    /// its fighting pace.
+    pub running: bool,
+    /// Seconds until it can charge again (see [`Charge::wait`]).
+    pub charge_wait: f32,
+    /// Seconds until it can spring aside from a shot again (see
+    /// [`EnemyKind::sidestep`]).
+    pub sidestep_wait: f32,
 }
 
 impl Enemy {
@@ -422,6 +544,9 @@ impl Enemy {
             knock: Vec2::ZERO,
             knock_left: 0.0,
             weapon: None,
+            running: false,
+            charge_wait: 0.0,
+            sidestep_wait: 0.0,
         }
     }
 
@@ -510,6 +635,36 @@ impl Enemy {
         match self.mind {
             Mind::WindingUp { t } => Some((t / self.stats.windup).clamp(0.0, 1.0)),
             _ => None,
+        }
+    }
+
+    /// How far through gathering itself for a charge it is, 0 to 1, or
+    /// `None` when it is not (see [`Mind::Bracing`]).
+    pub fn brace_progress(&self) -> Option<f32> {
+        match (self.mind, self.kind.charge()) {
+            (Mind::Bracing { t }, Some(charge)) => Some((t / charge.brace).clamp(0.0, 1.0)),
+            _ => None,
+        }
+    }
+
+    /// How far through its charge it is, 0 as it sets off to 1 at the
+    /// furthest it goes, or `None` when it is not charging.
+    pub fn charge_progress(&self) -> Option<f32> {
+        match (self.mind, self.kind.charge()) {
+            (Mind::Charging { gone }, Some(charge)) => {
+                Some((gone / charge.distance).clamp(0.0, 1.0))
+            }
+            _ => None,
+        }
+    }
+
+    /// Tiles per second it is making for the player at: its run or its
+    /// fighting pace (see [`Enemy::running`]).
+    pub fn pace(&self) -> f32 {
+        if self.running {
+            self.stats.run.max(self.stats.speed)
+        } else {
+            self.stats.speed
         }
     }
 
@@ -1780,6 +1935,30 @@ pub enum Event {
     EnemyShot {
         kind: EnemyKind,
         shot: ShotKind,
+        pos: Vec2,
+    },
+    /// An enemy at `pos` gathered itself to charge the player (see
+    /// [`Charge`]): the warning, [`Charge::brace`] seconds before it goes.
+    EnemyBraced {
+        kind: EnemyKind,
+        pos: Vec2,
+    },
+    /// An enemy at `pos` set off on its charge. If it reaches the player an
+    /// [`Event::EnemyBlow`] follows from where it does, as for any blow.
+    EnemyCharged {
+        kind: EnemyKind,
+        pos: Vec2,
+    },
+    /// An enemy's charge ran into a wall at `pos`. If that leaves it
+    /// reeling (see [`Charge::crash`]) its [`Event::EnemyStaggered`]
+    /// follows.
+    EnemyCrashed {
+        kind: EnemyKind,
+        pos: Vec2,
+    },
+    /// An enemy at `pos` sprang aside from a shot of the player's.
+    EnemySidestepped {
+        kind: EnemyKind,
         pos: Vec2,
     },
     /// An enemy at `pos` was thrown off balance: its poise broke or its blow
@@ -3062,6 +3241,8 @@ impl Combat {
                         Mind::Recovering { t }
                     };
                 }
+                // Stubs: the charge itself is still to be written.
+                Mind::Bracing { .. } | Mind::Charging { .. } => e.mind = Mind::Chasing,
                 Mind::Staggered { t, length } => {
                     let t = t + dt;
                     e.mind = if t >= length {
