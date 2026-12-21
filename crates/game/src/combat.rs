@@ -20,6 +20,15 @@ use crate::{
     skills::{Cost, Refusal, SLOTS, Skill},
 };
 
+/// War Cry: how far the bellow carries, in tiles from the player.
+pub const WAR_CRY_RADIUS: f32 = 4.0;
+/// Volley: the angle between one arrow of the fan and the next, in radians.
+pub const VOLLEY_SPREAD: f32 = 9.0 * std::f32::consts::PI / 180.0;
+/// Nova: how far the blast reaches, in tiles from the player.
+pub const NOVA_RADIUS: f32 = 2.5;
+/// Blink: how far the step carries, in tiles, if no wall stops it.
+pub const BLINK_DISTANCE: f32 = 4.0;
+
 /// The player's health at the start of a run.
 pub const PLAYER_MAX_HEALTH: f32 = 100.0;
 /// Health the player gets back each second, alive, at neutral Vitality (see
@@ -2001,7 +2010,12 @@ pub enum Event {
     },
     /// A skill took effect, at the end of its windup, with the player at
     /// `pos` (for Blink, where they stepped from: they are at the far end
-    /// by now). Whatever it struck says so just before, as for any blow.
+    /// by now). It comes first; what the skill struck or loosed follows in
+    /// the same tick, as it would for any blow or shot: Whirl's
+    /// [`Event::Struck`]s and its [`Event::SwingHit`] or
+    /// [`Event::SwingMissed`], War Cry's [`Event::EnemyStaggered`]s,
+    /// Volley's three [`Event::ShotFired`] and Piercing Shot's one, Nova's
+    /// [`Event::Struck`]s.
     SkillLanded {
         skill: Skill,
         pos: Vec2,
