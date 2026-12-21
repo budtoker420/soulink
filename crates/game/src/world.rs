@@ -1100,6 +1100,7 @@ impl World {
         if let Some(gauge) = crate::traits::gauge(&self.character) {
             hud::draw_trait(ui, &gauge);
         }
+        hud::draw_enchants(ui, &self.character, fighter);
 
         // The map: the minimap top right, or the full map over the middle.
         if self.map_showing() {

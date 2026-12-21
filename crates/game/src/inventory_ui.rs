@@ -23,6 +23,7 @@ use std::cell::Cell;
 use engine::{Color, InputState, KeyCode, MouseButton, Ui, glam::Vec2};
 
 use crate::{
+    enchants::{self, Enchantment, Unit, Worn},
     hud::{self, Lettering},
     inventory_icons::{self as icons, Icon, Style},
     items::{
@@ -77,6 +78,15 @@ pub(crate) const BLOOD_BRIGHT: Color = hud::TEXT_BLOOD;
 /// Bonuses and penalties: a mossy green and a dull red.
 pub(crate) const GOOD: Color = Color::rgb8(128, 166, 92);
 pub(crate) const BAD: Color = Color::rgb8(188, 82, 60);
+/// Enchants: verdigris, the green-blue bloom on old bronze and copper, for
+/// what is worked into a piece of gear. It sits with the panel's tarnished
+/// bronze and reads as something old and arcane, and it is none of the
+/// rarity colours, the moss green of a bonus or the blood of a cost. The
+/// name takes the full colour; what it does takes a paler one, so the name
+/// leads; the glint's heart takes the palest.
+pub(crate) const ENCHANT: Color = Color::rgb8(98, 178, 158);
+pub(crate) const ENCHANT_TEXT: Color = Color::rgb8(150, 180, 164);
+pub(crate) const ENCHANT_LIT: Color = Color::rgb8(186, 224, 206);
 const GLYPH: Color = Color::rgb8(48, 39, 30);
 pub(crate) const GHOST: Color = Color::rgb8(74, 63, 50);
 /// The paper doll's body, the dark line round its shapes, and the pale bone
@@ -292,7 +302,9 @@ impl Layout {
                 )
             }
         });
-        l.perks = l.d(32.0, 422.0, 584.0, 168.0);
+        // Down to the bottom of the pack's plate beside it, so the enchants
+        // worn have a line under the trait and passive.
+        l.perks = l.d(32.0, 418.0, 584.0, 182.0);
         l.doll = l.d(DOLL_LO - 10.0, 22.0, DOLL_RO + CELL - DOLL_LO + 20.0, 380.0);
         for slot in Slot::ALL {
             let r = equipment_design(slot);
@@ -916,6 +928,16 @@ impl InventoryScreen {
             ui.rect_outline(o.x, o.y, o.w, o.h, k, BONE);
         }
 
+        // An enchanted item under the mouse or the selection shows its card
+        // beside it, unless something is being moved.
+        if self.held.is_none()
+            && let Focus::Cell(place) = target
+            && let (Some(item), Some(cell)) = (ch.inventory.get(place), l.cell(place))
+            && let Some(card) = item_card(&l, item, cell, l.panel)
+        {
+            draw_item_card(ui, &card, k);
+        }
+
         // The held item floats at the cursor, or up and to the right of the
         // selected cell or tile.
         if let Some(item) = self.held.and_then(|h| ch.inventory.get(h)) {
@@ -1011,7 +1033,7 @@ fn draw_panel(ui: &mut Ui, l: &Layout) {
     let k = l.k();
     board_panel(ui, l.panel, k);
     // Dividers between the halves and above the bottom row.
-    let div = l.d(632.0, 28.0, 2.0, 562.0);
+    let div = l.d(632.0, 28.0, 2.0, 572.0);
     ui.rect(div.x, div.y, div.w, div.h, BRONZE_DK);
     let bottom = l.d(32.0, 604.0, 1216.0, 1.0);
     ui.rect(bottom.x, bottom.y, bottom.w, bottom.h, BRONZE_DK);
@@ -1303,10 +1325,11 @@ pub(crate) fn perk_mark_rect(x: f32, ty: f32, k: f32) -> Rect {
 }
 
 /// The perks list, two columns, styled by state; under it, in the same
-/// plate, what the run's trait and the class's passive do.
+/// plate, what the run's trait and the class's passive do, and the
+/// enchants worn.
 fn draw_perks(ui: &mut Ui, l: &Layout, ch: &Character) {
     let k = l.k();
-    let gifts = gifts_layout(l, &gifts(ch));
+    let gifts = gifts_layout_with(l, &gifts(ch), &enchants::worn(&ch.inventory));
     let head = l.p(32.0, 398.0);
     l.title().draw(ui, head.x, head.y, GOLD, "Perks");
     let trainable = ch
@@ -1527,27 +1550,80 @@ pub(crate) struct PlacedGift {
     pub bounds: Rect,
 }
 
+/// The enchants worn, placed under the trait and passive: a glint where
+/// the sigils go, then each enchant's name and total, strongest first, as
+/// many lines as the plate can spare, and how many more there are.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct PlacedEnchants {
+    /// Where the glint goes: in the sigils' column.
+    pub marker: Rect,
+    pub texts: Vec<GiftText>,
+    /// Everything it draws on.
+    pub bounds: Rect,
+    /// How many enchants are named, of how many worn.
+    pub shown: usize,
+    pub worn: usize,
+}
+
 /// Where the trait and passive go in the perks plate, and what that leaves
 /// for the perks.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct GiftsLayout {
     /// The part of the plate left for the perks: all of it when there is
-    /// nothing given.
+    /// nothing given and nothing worn.
     pub perks: Rect,
     /// The rule between the perks and the rest, if there is a rest.
     pub rule: Option<Rect>,
     pub gifts: Vec<PlacedGift>,
+    /// The enchants worn, if any are.
+    pub enchants: Option<PlacedEnchants>,
+}
+
+/// The most lines the enchants worn are given on the sheet, however much
+/// room the plate has: the perks keep the rest.
+const ENCHANT_MAX_LINES: usize = 3;
+/// Air between one enchant and the next on a line of the sheet, at the
+/// design size: two spaces' worth, so a name and its total read as one.
+const ENCHANT_CHIP_GAP: f32 = 14.0;
+/// What the perks must keep of the plate, at the design size: two rows and
+/// the air over them, so a class's four perks still show.
+const PERKS_KEEP: f32 = 8.0 + 2.0 * PERK_ROW;
+
+/// An enchant's total as the sheet shows it, in its own unit: "15%", "+3".
+pub(crate) fn worn_value(e: &Enchantment) -> String {
+    match e.kind.unit() {
+        Unit::Percent => format!("{}%", e.power),
+        Unit::Points => format!("+{}", e.power),
+    }
+}
+
+/// The enchants in `worn`, strongest first: by their total against the
+/// most one piece can carry of them, so a cap reached leads. Ties keep
+/// [`enchants::Enchant::ALL`]'s order.
+pub(crate) fn strongest_first(worn: &Worn) -> Vec<Enchantment> {
+    let mut all: Vec<Enchantment> = worn.iter().collect();
+    let strength = |e: &Enchantment| e.power as f32 / e.kind.range().1.max(1) as f32;
+    all.sort_by(|a, b| strength(b).total_cmp(&strength(a)));
+    all
 }
 
 /// Lays `gifts` out along the bottom of the perks plate, one under the
 /// other across its width, and leaves the rest of the plate to the perks.
 pub(crate) fn gifts_layout(l: &Layout, gifts: &[Gift]) -> GiftsLayout {
+    gifts_layout_with(l, gifts, &Worn::NONE)
+}
+
+/// [`gifts_layout`] with the enchants in `worn` under the trait and the
+/// passive, on as many lines as the perks can spare (at least one, at most
+/// [`ENCHANT_MAX_LINES`]).
+pub(crate) fn gifts_layout_with(l: &Layout, gifts: &[Gift], worn: &Worn) -> GiftsLayout {
     let r = l.perks;
-    if gifts.is_empty() {
+    if gifts.is_empty() && worn.is_empty() {
         return GiftsLayout {
             perks: r,
             rule: None,
             gifts: Vec::new(),
+            enchants: None,
         };
     }
     let k = l.k();
@@ -1615,6 +1691,20 @@ pub(crate) fn gifts_layout(l: &Layout, gifts: &[Gift]) -> GiftsLayout {
         });
     }
 
+    // The enchants worn, under the rest, on what the perks can spare.
+    let mut enchants = None;
+    if !worn.is_empty() {
+        if !placed.is_empty() {
+            y += GIFT_GAP * k;
+        }
+        let spare = r.h - GIFT_PAD * k - (GIFT_RULE_GAP + 1.0) * k - PERKS_KEEP * k - y;
+        let lines =
+            (((spare + GIFT_LEADING * k) / step).floor().max(1.0) as usize).min(ENCHANT_MAX_LINES);
+        let block = enchants_block(l, worn, x, right, y, lines);
+        y = block.bounds.bottom();
+        enchants = Some(block);
+    }
+
     // Down into place, against the bottom of the plate; the perks keep what
     // is over the rule.
     let shift = r.bottom() - GIFT_PAD * k - y;
@@ -1626,11 +1716,139 @@ pub(crate) fn gifts_layout(l: &Layout, gifts: &[Gift]) -> GiftsLayout {
             t.rect = moved(t.rect);
         }
     }
+    if let Some(block) = &mut enchants {
+        block.marker = moved(block.marker);
+        block.bounds = moved(block.bounds);
+        for t in &mut block.texts {
+            t.rect = moved(t.rect);
+        }
+    }
     let rule = Rect::new(x, shift - (GIFT_RULE_GAP + 1.0) * k, right - x, k);
     GiftsLayout {
         perks: Rect::new(r.x, r.y, r.w, rule.y - r.y),
         rule: Some(rule),
         gifts: placed,
+        enchants,
+    }
+}
+
+/// The enchants in `worn` laid out from a top of `top`, between the sigils'
+/// column at `x` and `right`, on at most `lines` lines of the small
+/// lettering: what they are on the right of the first, as the trait's is,
+/// then each one's name and total, strongest first, and "+N more" for those
+/// there is no room for.
+fn enchants_block(
+    l: &Layout,
+    worn: &Worn,
+    x: f32,
+    right: f32,
+    top: f32,
+    lines: usize,
+) -> PlacedEnchants {
+    let k = l.k();
+    let (small, label) = (l.small(), l.label());
+    let text_x = x + 16.0 * k;
+    let step = small.height() + GIFT_LEADING * k;
+    let gap = ENCHANT_CHIP_GAP * k;
+    // As wide as a space between letters, and the space's own gaps.
+    let space = small.width("A A") - 2.0 * small.width("A");
+    let all = strongest_first(worn);
+
+    let kind = "Enchants";
+    let kind_w = label.width(kind);
+    let kind_rect = Rect::new(right - kind_w, top, kind_w, label.height());
+    let line_end = |line: usize| {
+        if line == 0 {
+            kind_rect.x - 12.0 * k
+        } else {
+            right
+        }
+    };
+    let chip_w = |e: &Enchantment| small.width(e.kind.name()) + space + small.width(&worn_value(e));
+
+    // Each one named takes the line it fits on: (line, left edge).
+    let mut placed: Vec<(usize, f32)> = Vec::new();
+    let (mut line, mut at) = (0, text_x);
+    for e in &all {
+        let w = chip_w(e);
+        if at + w > line_end(line) {
+            if line + 1 >= lines {
+                break;
+            }
+            (line, at) = (line + 1, text_x);
+        }
+        placed.push((line, at));
+        at += w + gap;
+    }
+    // What is left over is counted at the end of the last line, making room
+    // for it by naming fewer if it must.
+    let mut more = None;
+    if placed.len() < all.len() {
+        loop {
+            let text = format!("+{} more", all.len() - placed.len());
+            let (line, at) = match placed.last() {
+                Some(&(line, at)) => (line, at + chip_w(&all[placed.len() - 1]) + gap),
+                None => (0, text_x),
+            };
+            if at + small.width(&text) <= line_end(line) || placed.is_empty() {
+                more = Some((text, line, at));
+                break;
+            }
+            placed.pop();
+        }
+    }
+
+    let mut texts = vec![GiftText {
+        rect: kind_rect,
+        text: kind.to_string(),
+        lettering: label,
+        color: DIM_TEXT,
+    }];
+    let mut put = |text: String, at: f32, line: usize, color: Color| {
+        let rect = Rect::new(
+            at,
+            top + line as f32 * step,
+            small.width(&text),
+            small.height(),
+        );
+        texts.push(GiftText {
+            rect,
+            text,
+            lettering: small,
+            color,
+        });
+    };
+    for (e, &(line, at)) in all.iter().zip(&placed) {
+        let name = e.kind.name();
+        put(name.to_string(), at, line, ENCHANT);
+        let value_x = at + small.width(name) + space;
+        put(worn_value(e), value_x, line, ENCHANT_TEXT);
+    }
+    let last_line = match &more {
+        Some((text, line, at)) => {
+            put(text.clone(), *at, *line, DIM_TEXT);
+            *line
+        }
+        None => placed.last().map_or(0, |&(line, _)| line),
+    };
+
+    // The glint stands in the sigils' column, its middle level with the
+    // first line's.
+    let side = 5.0 * GLINT_PX * k;
+    let marker = Rect::new(
+        x - 3.0 * k,
+        (top + (small.height() - side) / 2.0).round(),
+        side,
+        side,
+    );
+    let bottom = (top + (last_line + 1) as f32 * step - GIFT_LEADING * k).max(marker.bottom());
+    let bounds = Rect::new(marker.x, marker.y, right - marker.x, bottom - marker.y);
+    PlacedEnchants {
+        marker,
+        texts,
+        bounds,
+        shown: placed.len(),
+        worn: all.len(),
     }
 }
 
@@ -1656,6 +1874,42 @@ fn draw_gifts(ui: &mut Ui, l: &Layout, layout: &GiftsLayout) {
             t.lettering.draw(ui, t.rect.x, t.rect.y, t.color, &t.text);
         }
     }
+    if let Some(block) = &layout.enchants {
+        draw_glint(ui, block.marker.x, block.marker.y, GLINT_PX * k);
+        for t in &block.texts {
+            t.lettering.draw(ui, t.rect.x, t.rect.y, t.color, &t.text);
+        }
+    }
+}
+
+/// Screen pixels to each of the glint's own, at the design size: an item
+/// icon's in a cell, so it is drawn in the same pixels.
+const GLINT_PX: f32 = CELL_ICON_U / 2.0;
+
+/// The mark of an enchant: a small four-pointed glint in verdigris with a
+/// pale heart, five of its pixels across with its top-left at (`x`, `y`),
+/// `px` screen pixels to each, outlined in soot as the item icons are.
+pub(crate) fn draw_glint(ui: &mut Ui, x: f32, y: f32, px: f32) {
+    // The outline: the cross grown by a pixel all round.
+    ui.rect(x + px, y, 3.0 * px, 5.0 * px, SOOT);
+    ui.rect(x, y + px, 5.0 * px, 3.0 * px, SOOT);
+    ui.rect(x + 2.0 * px, y + px, px, 3.0 * px, ENCHANT);
+    ui.rect(x + px, y + 2.0 * px, 3.0 * px, px, ENCHANT);
+    ui.rect(x + 2.0 * px, y + 2.0 * px, px, px, ENCHANT_LIT);
+}
+
+/// The glint an enchanted item's cell carries in its top-left corner, so
+/// enchanted loot reads at a glance without a look at its card: the corner
+/// a weapon laid on the slant leaves empty, inside the rarity border.
+pub(crate) fn draw_enchant_mark(ui: &mut Ui, cell: Rect, k: f32) {
+    let r = enchant_mark_rect(cell, k);
+    draw_glint(ui, r.x, r.y, GLINT_PX * k);
+}
+
+/// Where [`draw_enchant_mark`] draws in `cell`.
+pub(crate) fn enchant_mark_rect(cell: Rect, k: f32) -> Rect {
+    let side = 5.0 * GLINT_PX * k;
+    Rect::new(cell.x + 3.0 * k, cell.y + 3.0 * k, side, side)
 }
 
 /// Body parts of the paper doll at the design size: (x, y, w, h).
@@ -2105,6 +2359,9 @@ pub(crate) fn draw_cell(
             ui.rect(inner.x, inner.y, inner.w, inner.h, rc.with_alpha(0.045));
             draw_item_icon(ui, l, r, item, Style::Full);
             ui.rect_outline(r.x, r.y, r.w, r.h, 2.0 * k, rc.with_alpha(0.9));
+            if !item.enchants.is_empty() {
+                draw_enchant_mark(ui, r, k);
+            }
         }
         Some(item) => {
             draw_item_icon(ui, l, r, item, Style::Mono(GHOST));
@@ -2123,6 +2380,129 @@ pub(crate) fn draw_cell(
             }
             ui.rect_outline(r.x, r.y, r.w, r.h, k, CELL_EDGE);
         }
+    }
+}
+
+/// Width of an enchanted item's card, at the design size: room inside its
+/// padding for the longest line an enchant's description runs to (40
+/// letters, [`enchants::Enchant::describe`]) in the small lettering.
+const CARD_W: f32 = 304.0;
+/// Padding inside the card, at the design size.
+const CARD_PAD: f32 = 10.0;
+/// Air between the card and the cell it describes, at the design size.
+const CARD_OFFSET: f32 = 10.0;
+/// Air the card keeps from the edge of what holds it, at the design size:
+/// more than its shadow reaches.
+const CARD_MARGIN: f32 = 10.0;
+/// Air under the item's name, and round the rule over the enchants, at the
+/// design size.
+const CARD_GAP: f32 = 4.0;
+const CARD_RULE_GAP: f32 = 6.0;
+/// Air between one enchant and the next on the card, at the design size.
+const CARD_ENCHANT_GAP: f32 = 6.0;
+/// The most lines an item's name, what it is, or what an enchant does is
+/// given on the card before it is cut short.
+const CARD_MAX_LINES: usize = 2;
+
+/// An enchanted item's card, placed: a leather plate beside the item's cell
+/// with its name in its rarity's colour and what it is (its bonuses), a
+/// rule, and under it each enchant: its name in verdigris and what it does.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ItemCard {
+    pub rect: Rect,
+    pub rule: Rect,
+    pub texts: Vec<GiftText>,
+}
+
+/// The card for `item` in the cell `cell`, laid out in `l`'s lettering and
+/// kept inside `bounds`: to the right of the cell, or to its left when
+/// there is no room on the right, its top level with the cell's and moved
+/// up if it would run off the bottom. None for an item with no enchants:
+/// the status bar says all there is about it.
+pub(crate) fn item_card(l: &Layout, item: &Item, cell: Rect, bounds: Rect) -> Option<ItemCard> {
+    if item.enchants.is_empty() {
+        return None;
+    }
+    let k = l.k();
+    let (body, small) = (l.body(), l.small());
+    let (pad, w) = (CARD_PAD * k, CARD_W * k);
+    let room = w - 2.0 * pad;
+    let small_step = small.height() + GIFT_LEADING * k;
+    let body_step = body.height() + GIFT_NAME_GAP * k;
+
+    // Laid out from a top-left of (0, 0), then moved into place.
+    let mut texts = Vec::new();
+    let mut y = pad;
+    let mut put = |y: &mut f32, text: String, lettering: Lettering, color: Color, step: f32| {
+        let rect = Rect::new(pad, *y, lettering.width(&text), lettering.height());
+        texts.push(GiftText {
+            rect,
+            text,
+            lettering,
+            color,
+        });
+        *y += step;
+    };
+    let name_color = rarity_color(item.rarity);
+    for line in wrap_text(body, &item.name, room, CARD_MAX_LINES) {
+        put(&mut y, line, body, name_color, body_step);
+    }
+    y += CARD_GAP * k - GIFT_NAME_GAP * k;
+    for line in wrap_text(small, &item.summary(), room, CARD_MAX_LINES) {
+        put(&mut y, line, small, DIM_TEXT, small_step);
+    }
+    y += CARD_RULE_GAP * k - GIFT_LEADING * k;
+    let rule = Rect::new(pad, y, room, k);
+    y += k + CARD_RULE_GAP * k;
+    for (i, e) in item.enchants.iter().enumerate() {
+        if i > 0 {
+            y += CARD_ENCHANT_GAP * k;
+        }
+        put(&mut y, e.kind.name().to_string(), body, ENCHANT, body_step);
+        let does = e.kind.describe(e.power);
+        for line in wrap_text(small, &does, room, CARD_MAX_LINES) {
+            put(&mut y, line, small, ENCHANT_TEXT, small_step);
+        }
+        y -= GIFT_LEADING * k;
+    }
+    let h = y + pad;
+
+    // Beside the cell, inside the bounds.
+    let (margin, offset) = (CARD_MARGIN * k, CARD_OFFSET * k);
+    let mut x = cell.right() + offset;
+    if x + w > bounds.right() - margin {
+        x = cell.x - offset - w;
+    }
+    let x = x
+        .min(bounds.right() - margin - w)
+        .max(bounds.x + margin)
+        .round();
+    let top = cell
+        .y
+        .min(bounds.bottom() - margin - h)
+        .max(bounds.y + margin)
+        .round();
+    let moved = |r: Rect| Rect::new(r.x + x, r.y + top, r.w, r.h);
+    for t in &mut texts {
+        t.rect = moved(t.rect);
+    }
+    Some(ItemCard {
+        rect: Rect::new(x, top, w, h),
+        rule: moved(rule),
+        texts,
+    })
+}
+
+/// Draws `card` at pixel scale `k`: a shadow under a leather plate, the
+/// rule and the text.
+pub(crate) fn draw_item_card(ui: &mut Ui, card: &ItemCard, k: f32) {
+    let r = card.rect;
+    ui.rect(r.x + 4.0 * k, r.y + 5.0 * k, r.w, r.h, SOOT.with_alpha(0.7));
+    leather_plate(ui, r, k);
+    let rule = card.rule;
+    ui.rect(rule.x, rule.y, rule.w, rule.h, BRONZE_DK);
+    for t in &card.texts {
+        t.lettering.draw(ui, t.rect.x, t.rect.y, t.color, &t.text);
     }
 }
 
@@ -2351,6 +2731,7 @@ fn key_hints(points: u32) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::enchants::Enchant;
     use crate::items::{Attributes, Class, Consumable, ItemId, ItemKind};
 
     const SIZES: [(u32, u32); 4] = [(1280, 720), (1920, 1080), (2560, 1440), (3840, 2160)];
@@ -3747,6 +4128,524 @@ mod tests {
             s.draw(&mut ui, &ch);
             assert!(ui.quad_count() > 500);
         }
+    }
+
+    /// `item` with `enchants` on it, at their powers.
+    pub(crate) fn enchanted(mut item: Item, enchants: &[(Enchant, u32)]) -> Item {
+        item.enchants = enchants
+            .iter()
+            .map(|&(kind, power)| Enchantment { kind, power })
+            .collect();
+        item
+    }
+
+    /// The three enchants that say the most at the most one piece carries:
+    /// the widest a card is asked to hold.
+    fn longest_three() -> Vec<(Enchant, u32)> {
+        let mut all: Vec<_> = Enchant::ALL.into_iter().map(|e| (e, e.range().1)).collect();
+        all.sort_by_key(|&(e, p)| std::cmp::Reverse(e.describe(p).len()));
+        all.truncate(3);
+        all
+    }
+
+    /// A legendary greataxe with a name too long for one line and the
+    /// three wordiest enchants.
+    pub(crate) fn legendary_with_three(id: u32) -> Item {
+        let kind = ItemKind::Weapon {
+            kind: WeaponKind::Greataxe,
+            min_damage: 120,
+            max_damage: 240,
+        };
+        let name = "Giant-slaying Greataxe of the Iron Hand and the Long Night";
+        let mut axe = item(id, name, kind, [12, -3, 7, 0, 4, 0]);
+        axe.rarity = Rarity::Legendary;
+        enchanted(axe, &longest_three())
+    }
+
+    /// An amulet carrying every enchant there is, each at its cap (the
+    /// kinds with none at a deep floor's worth): everything worn at once.
+    fn amulet_of_everything(id: u32) -> Item {
+        let all: Vec<_> = Enchant::ALL
+            .into_iter()
+            .map(|e| (e, e.cap().min(e.range().1 * 40)))
+            .collect();
+        let mut amulet = item(id, "Amulet of Everything", ItemKind::Amulet, [0; 6]);
+        amulet.rarity = Rarity::Legendary;
+        enchanted(amulet, &all)
+    }
+
+    /// `ch` wearing `item` in its slot, whatever was there put aside.
+    fn wearing(mut ch: Character, item: Item) -> Character {
+        let slot = item.slots()[0];
+        let _ = ch.inventory.take(Place::Equipped(slot));
+        if ch.inventory.free_backpack_cells() == 0 {
+            let _ = ch.inventory.take(Place::Backpack(0));
+        }
+        let at = ch.inventory.add(item).expect("room in the pack");
+        ch.inventory.equip(at).expect("it equips");
+        ch
+    }
+
+    #[test]
+    fn the_enchant_colours_are_their_own() {
+        // Not a rarity's, not a bonus's or a cost's, not the headings'
+        // brass: enchanted reads as enchanted.
+        let mut others: Vec<Color> = Rarity::ALL.into_iter().map(rarity_color).collect();
+        others.extend([GOOD, BAD, BLOOD, BLOOD_BRIGHT, GOLD, SELECT, BONE, DIM_TEXT]);
+        for c in [ENCHANT, ENCHANT_TEXT, ENCHANT_LIT] {
+            for o in &others {
+                let apart = (c.r - o.r).abs() + (c.g - o.g).abs() + (c.b - o.b).abs();
+                assert!(apart > 0.12, "{c:?} is too near {o:?}");
+            }
+        }
+        // Verdigris: green and blue over red.
+        assert!(ENCHANT.g > ENCHANT.r && ENCHANT.b > ENCHANT.r);
+    }
+
+    #[test]
+    fn an_enchanted_item_shows_a_card_naming_each_enchant_under_its_bonuses() {
+        let l = Layout::new(DESIGN_W, DESIGN_H);
+        let cell = l.pack[0];
+        let plain = item(1, "Sword", ItemKind::Ring, [1, 0, 0, 0, 0, 0]);
+        assert!(
+            item_card(&l, &plain, cell, l.panel).is_none(),
+            "plain: no card"
+        );
+
+        let axe = legendary_with_three(2);
+        let card = item_card(&l, &axe, cell, l.panel).expect("a card");
+        let texts = &card.texts;
+        // The name in its rarity's colour, then what it is, over the rule.
+        assert_eq!(texts[0].color, rarity_color(Rarity::Legendary));
+        assert!(
+            axe.name
+                .to_uppercase()
+                .starts_with(&texts[0].text.to_uppercase())
+        );
+        let summary: Vec<&str> = texts
+            .iter()
+            .filter(|t| t.color == DIM_TEXT)
+            .map(|t| t.text.as_str())
+            .collect();
+        let words = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert_eq!(summary.join(" "), words(&axe.summary()));
+        for t in texts.iter().filter(|t| t.color == DIM_TEXT) {
+            assert!(
+                t.rect.bottom() <= card.rule.y,
+                "{:?} under the rule",
+                t.text
+            );
+        }
+        // Under the rule each enchant in turn: its name, then what it does,
+        // whole, in a paler verdigris.
+        let below: Vec<&GiftText> = texts.iter().filter(|t| t.rect.y > card.rule.y).collect();
+        let mut rest = below.iter().peekable();
+        for e in &axe.enchants {
+            let name = rest.next().expect("the enchant's name");
+            assert_eq!((name.text.as_str(), name.color), (e.kind.name(), ENCHANT));
+            let mut does = Vec::new();
+            while let Some(t) = rest.next_if(|t| t.color == ENCHANT_TEXT) {
+                does.push(t.text.as_str());
+            }
+            assert_eq!(does.join(" "), e.kind.describe(e.power));
+        }
+        assert!(rest.next().is_none());
+    }
+
+    #[test]
+    fn every_enchant_says_what_it_does_on_one_line_of_the_card() {
+        // The card is as wide as the longest description, whatever the
+        // power: at its cap, and for those with none far down.
+        let l = Layout::new(DESIGN_W, DESIGN_H);
+        let room = (CARD_W - 2.0 * CARD_PAD) * l.k();
+        for e in Enchant::ALL {
+            let power = e.cap().min(999);
+            let does = e.describe(power);
+            assert!(l.small().width(&does) <= room, "{e:?}: {does}");
+            assert!(l.body().width(e.name()) <= room, "{e:?}");
+        }
+    }
+
+    #[test]
+    fn the_card_stays_on_screen_beside_every_cell_at_every_size() {
+        let axe = legendary_with_three(1);
+        for (w, h) in SIZES {
+            let l = Layout::new(w, h);
+            let k = l.k();
+            let inside = l.panel.inset(4.0 * k);
+            for (place, cell) in l.cells() {
+                let card = item_card(&l, &axe, cell, l.panel).expect("a card");
+                let what = format!("{w}x{h} {place:?}");
+                let r = card.rect;
+                let shadow = Rect::new(r.x + 4.0 * k, r.y + 5.0 * k, r.w, r.h);
+                assert!(
+                    inside.encloses(&r) && inside.encloses(&shadow),
+                    "{what}: {r:?}"
+                );
+                assert!(!r.overlaps(&cell), "{what}: the card hides its cell");
+                assert!(r.y <= cell.y + 1.0 || r.bottom() >= inside.bottom() - 8.0 * k);
+                let room = r.inset(CARD_PAD * k);
+                assert!(room.encloses(&card.rule), "{what}");
+                for (i, t) in card.texts.iter().enumerate() {
+                    assert!(room.encloses(&t.rect), "{what}: {:?} overflows", t.text);
+                    assert_eq!(t.rect.w, t.lettering.width(&t.text), "{what}");
+                    assert!(!t.rect.overlaps(&card.rule), "{what}: {:?}", t.text);
+                    // Only the item's name may run too long and be cut.
+                    if t.color != rarity_color(axe.rarity) {
+                        assert!(!t.text.ends_with(".."), "{what}: {:?} cut", t.text);
+                    }
+                    for u in &card.texts[i + 1..] {
+                        assert!(
+                            !t.rect.overlaps(&u.rect),
+                            "{what}: {:?} on {:?}",
+                            t.text,
+                            u.text
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_card_follows_the_mouse_or_the_selection_and_not_a_held_item() {
+        let mut ch = test_character();
+        ch.inventory.add(legendary_with_three(20)).expect("room");
+        let axe = (0..BACKPACK_SIZE)
+            .map(Place::Backpack)
+            .find(|&p| name_at(&ch, p).is_some_and(|n| n.starts_with("Giant")))
+            .expect("the axe in the pack");
+        let count = |s: &InventoryScreen, ch: &Character| {
+            let mut ui = Ui::new(1280, 720);
+            s.draw(&mut ui, ch);
+            ui.quad_count()
+        };
+        let mut s = InventoryScreen::new();
+        s.selected = Place::Backpack(BACKPACK_SIZE - 1);
+        let quiet = count(&s, &ch);
+        s.selected = axe;
+        let selected = count(&s, &ch);
+        assert!(selected > quiet + 10, "the card shows for the selection");
+        // The mouse over it shows it too, wherever the selection is.
+        let mut s = InventoryScreen::new();
+        s.selected = Place::Backpack(BACKPACK_SIZE - 1);
+        let at = Layout::new(1280, 720).cell(axe).unwrap().center();
+        s.update(&mut ch, &press(|i| i.cursor = Some(at)), 0.016);
+        assert_eq!(s.status_focus(), Focus::Cell(axe));
+        assert!(count(&s, &ch) > quiet + 10);
+        // Moving something, no card gets in the way.
+        let mut s = InventoryScreen::new();
+        s.selected = axe;
+        s.held = Some(Place::Backpack(0));
+        // The same axe with nothing on it draws only the glint fewer.
+        let mut bare = ch.clone();
+        let mut plain_axe = bare.inventory.take(axe).expect("the axe");
+        plain_axe.enchants.clear();
+        // Back where it was: the first free cell.
+        bare.inventory.add(plain_axe).expect("room");
+        assert!(
+            bare.inventory
+                .get(axe)
+                .is_some_and(|i| i.enchants.is_empty())
+        );
+        assert_eq!(count(&s, &ch), count(&s, &bare) + 5);
+    }
+
+    #[test]
+    fn an_enchanted_items_cell_carries_a_glint() {
+        let l = Layout::new(DESIGN_W, DESIGN_H);
+        let mut ch = test_character();
+        let plain_ring = Place::Backpack(3);
+        ch.inventory
+            .add(enchanted(
+                item(30, "Ring", ItemKind::Ring, [0, 0, 0, 1, 0, 0]),
+                &[(Enchant::Gilded, 20)],
+            ))
+            .expect("room");
+        let gilded = Place::Backpack(6);
+        assert_eq!(name_at(&ch, gilded), Some("Ring"));
+        let quads = |place: Place, ghost: bool| {
+            let mut ui = Ui::new(1280, 720);
+            draw_cell(&mut ui, &l, &ch, place, l.cell(place).unwrap(), ghost);
+            ui.quad_count()
+        };
+        // A few quads more than the same ring without, and none while it is
+        // held and shown as a ghost.
+        let more = quads(gilded, false) - quads(plain_ring, false);
+        assert!((1..=6).contains(&more), "{more}");
+        assert_eq!(quads(gilded, true), quads(plain_ring, true));
+        // Small, in the corner, inside the rarity border at every size.
+        for (w, h) in SIZES {
+            let l = Layout::new(w, h);
+            let k = l.k();
+            for (_, cell) in l.cells() {
+                let mark = enchant_mark_rect(cell, k);
+                assert!(cell.inset(2.0 * k).encloses(&mark));
+                assert!(mark.w * mark.h < cell.w * cell.h / 20.0, "subtle");
+                assert!(mark.center().x < cell.center().x && mark.center().y < cell.center().y);
+            }
+        }
+    }
+
+    #[test]
+    fn the_sheet_lists_what_is_worn_strongest_first() {
+        let amulet = enchanted(
+            item(40, "Amulet", ItemKind::Amulet, [0; 6]),
+            &[(Enchant::Gilded, 20), (Enchant::Scholar, 10)],
+        );
+        let gloves = enchanted(
+            item(
+                41,
+                "Gloves",
+                ItemKind::Armour {
+                    slot: Slot::Hands,
+                    armour: 2,
+                },
+                [0; 6],
+            ),
+            &[(Enchant::Ironhand, 6), (Enchant::Thorns, 40)],
+        );
+        let mut ch = wearing(wearing(test_character(), amulet), gloves);
+        // In the pack, it counts for nothing.
+        ch.inventory
+            .add(enchanted(
+                item(42, "Ring", ItemKind::Ring, [0; 6]),
+                &[(Enchant::Mending, 30)],
+            ))
+            .expect("room");
+        let worn = enchants::worn(&ch.inventory);
+        let order: Vec<_> = strongest_first(&worn).iter().map(|e| e.kind).collect();
+        // Ironhand at the most one piece carries leads; then Gilded (20 of
+        // 25), Scholar (10 of 15), Thorns (40 of 80).
+        assert_eq!(
+            order,
+            [
+                Enchant::Ironhand,
+                Enchant::Gilded,
+                Enchant::Scholar,
+                Enchant::Thorns
+            ]
+        );
+
+        let l = Layout::new(DESIGN_W, DESIGN_H);
+        let g = gifts_layout_with(&l, &gifts(&ch), &worn);
+        let block = g.enchants.expect("the enchants worn");
+        assert_eq!((block.shown, block.worn), (4, 4));
+        let words: Vec<(&str, Color)> = block
+            .texts
+            .iter()
+            .map(|t| (t.text.as_str(), t.color))
+            .collect();
+        assert_eq!(
+            words,
+            [
+                ("Enchants", DIM_TEXT),
+                ("Ironhand", ENCHANT),
+                ("+6", ENCHANT_TEXT),
+                ("Gilded", ENCHANT),
+                ("20%", ENCHANT_TEXT),
+                ("Scholar", ENCHANT),
+                ("10%", ENCHANT_TEXT),
+                ("Thorns", ENCHANT),
+                ("40%", ENCHANT_TEXT),
+            ]
+        );
+        // A rule over them even with no trait or passive to share it.
+        assert!(gifts(&ch).is_empty());
+        let rule = g.rule.expect("a rule");
+        assert!(block.bounds.y > rule.bottom());
+        // Nothing worn, nothing said, and the perks keep the plate.
+        let bare = gifts_layout_with(&l, &[], &Worn::NONE);
+        assert!(bare.enchants.is_none() && bare.rule.is_none());
+        assert_eq!(bare.perks, l.perks);
+    }
+
+    #[test]
+    fn every_enchant_worn_at_once_still_fits_the_sheet() {
+        for (w, h) in SIZES {
+            let l = Layout::new(w, h);
+            let k = l.k();
+            let inside = l.perks.inset(4.0 * k);
+            for ch in every_gift_case() {
+                let ch = wearing(ch, amulet_of_everything(90));
+                let worn = enchants::worn(&ch.inventory);
+                assert_eq!(worn.iter().count(), Enchant::ALL.len());
+                let g = gifts_layout_with(&l, &gifts(&ch), &worn);
+                let what = format!("{w}x{h} {:?} {:?}", ch.class, ch.run_trait);
+                let block = g.enchants.as_ref().expect("the enchants worn");
+                let b = block.bounds;
+                assert!(inside.encloses(&b), "{what}: {b:?} out of the plate");
+                assert!(b.encloses(&block.marker), "{what}");
+                let rule = g.rule.expect("a rule");
+                assert!(b.y > rule.bottom(), "{what}: on the rule");
+                for gift in &g.gifts {
+                    assert!(b.y >= gift.bounds.bottom() + 4.0 * k, "{what}: air");
+                }
+                // The strongest few, and how many more.
+                assert!(block.shown >= 3 && block.shown < block.worn, "{what}");
+                let more = format!("+{} more", block.worn - block.shown);
+                assert!(block.texts.iter().any(|t| t.text == more), "{what}");
+                let lines: std::collections::BTreeSet<i64> =
+                    block.texts.iter().map(|t| t.rect.y as i64).collect();
+                assert!(lines.len() <= ENCHANT_MAX_LINES, "{what}");
+                for (j, t) in block.texts.iter().enumerate() {
+                    assert!(b.encloses(&t.rect), "{what}: {:?} overflows", t.text);
+                    assert!(!t.rect.overlaps(&block.marker), "{what}");
+                    assert!(!t.text.ends_with(".."), "{what}: {:?} cut", t.text);
+                    for u in &block.texts[j + 1..] {
+                        assert!(
+                            !t.rect.overlaps(&u.rect),
+                            "{what}: {:?} on {:?}",
+                            t.text,
+                            u.text
+                        );
+                    }
+                }
+                // Each total right after its name, on its line.
+                for pair in block.texts[1..].chunks(2) {
+                    if let [name, value] = pair
+                        && name.color == ENCHANT
+                    {
+                        assert_eq!(value.color, ENCHANT_TEXT, "{what}");
+                        assert_eq!(name.rect.y, value.rect.y, "{what}");
+                        assert!(value.rect.x > name.rect.right(), "{what}");
+                    }
+                }
+                // The perks still keep two rows, clear of the rule.
+                let row = PERK_ROW * k;
+                let rows = ((g.perks.h - 8.0 * k) / row).floor();
+                assert!(rows >= 2.0, "{what}: {rows} rows");
+                let last_text = g.perks.y + 6.0 * k + row + 5.0 * k + l.body().height();
+                assert!(last_text < rule.y, "{what}");
+            }
+        }
+    }
+
+    #[test]
+    fn drawing_with_enchants_works_at_every_size() {
+        for class in Class::ALL {
+            let ch = wearing(
+                crate::items::sample_character(class, 1),
+                amulet_of_everything(90),
+            );
+            let mut ch = ch;
+            ch.inventory.add(legendary_with_three(91)).ok();
+            for (w, h) in SIZES {
+                let count = |ch: &Character, selected: Place| {
+                    let mut ui = Ui::new(w, h);
+                    let mut s = InventoryScreen::new();
+                    s.selected = selected;
+                    s.draw(&mut ui, ch);
+                    ui.quad_count()
+                };
+                let neck = Place::Equipped(Slot::Neck);
+                let mut bare = ch.clone();
+                let _ = bare.inventory.take(neck);
+                assert!(count(&ch, neck) > count(&bare, neck), "{w}x{h}: {class:?}");
+            }
+        }
+    }
+
+    /// Renders the enchants where they show to PNGs under the target
+    /// directory, to look at: the inventory with an enchanted axe's card up
+    /// and everything worn listed on the sheet, the merchant's with an
+    /// enchanted piece selected, and the HUD with every tally worn.
+    /// `cargo test -p game enchants_screenshot -- --ignored`.
+    #[test]
+    #[ignore = "needs a GPU; writes PNGs to look at"]
+    fn enchants_screenshot() {
+        use engine::{Camera, FrameParams, Gpu, Lighting, Renderer, glam::Vec3, offscreen};
+        let gpu = match Gpu::new(Gpu::new_instance(), None) {
+            Ok(g) => g,
+            Err(e) => {
+                eprintln!("no GPU adapter, skipping: {e:#}");
+                return;
+            }
+        };
+        let mut renderer = Renderer::new(&gpu, offscreen::OFFSCREEN_FORMAT);
+        let frame = FrameParams {
+            camera: Camera::default(),
+            lighting: Lighting {
+                light_pos: Vec3::ZERO,
+                light_radius: 1.0,
+                light_color: Vec3::ZERO,
+                ambient: Vec3::ZERO,
+                fog_color: Vec3::new(0.01, 0.008, 0.007),
+                fog_start: 1.0,
+                fog_end: 2.0,
+                actors: engine::ActorFill::NONE,
+                sky: None,
+            },
+        };
+        let dir = std::env::var_os("CARGO_TARGET_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| {
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target")
+            });
+        std::fs::create_dir_all(&dir).expect("target dir");
+        let (w, h) = (1280, 720);
+        let mut shoot = |name: &str, ui: &Ui| {
+            let image = offscreen::render_to_image_with_ui(&gpu, &mut renderer, w, h, &frame, ui)
+                .expect("render");
+            let path = dir.join(format!("{name}.png"));
+            image.save_png(&path).expect("save");
+            println!("wrote {name}.png");
+        };
+
+        // A Mage with a trait and the passive, so the sheet is at its
+        // fullest, wearing everything, with the axe in the pack selected.
+        let mut ch = crate::items::sample_character(Class::Mage, 1);
+        ch.run_trait = Some(Trait::Powersurge);
+        let mut ch = wearing(ch, amulet_of_everything(90));
+        if ch.inventory.free_backpack_cells() == 0 {
+            let _ = ch.inventory.take(Place::Backpack(0));
+        }
+        let at = ch.inventory.add(legendary_with_three(91)).expect("room");
+        let mut s = InventoryScreen::new();
+        s.selected = at;
+        let mut ui = Ui::new(w, h);
+        fake_scene(&mut ui);
+        s.draw(&mut ui, &ch);
+        shoot("enchants_inventory", &ui);
+
+        // The merchant's, an enchanted ring among the goods selected.
+        let ring = enchanted(
+            item(
+                92,
+                "Gilded Ring of the Scholar",
+                ItemKind::Ring,
+                [0, 0, 0, 2, 1, 0],
+            ),
+            &[(Enchant::Gilded, 18), (Enchant::Scholar, 9)],
+        );
+        let mut stock = crate::shop::Stock::default();
+        stock.items.push(legendary_with_three(93));
+        stock.items.push(ring);
+        let shop = crate::shop_ui::ShopScreen::new();
+        let mut ui = Ui::new(w, h);
+        fake_scene(&mut ui);
+        shop.draw(&mut ui, &ch, &stock);
+        shoot("enchants_shop", &ui);
+
+        // The HUD: Flurry three hits in, a riposte draining, standing still.
+        let fighter = crate::combat::Fighter {
+            health: 60.0,
+            max_health: 100.0,
+            flurry: 3,
+            riposte: 1.2,
+            still: 0.9,
+            ..crate::combat::Fighter::default()
+        };
+        let mut ui = Ui::new(w, h);
+        fake_scene(&mut ui);
+        hud::draw_vitals(&mut ui, &fighter, hud::Alarms::default(), None);
+        hud::draw_belt(&mut ui, &ch.inventory, 0.0);
+        hud::draw_experience(&mut ui, &ch, &crate::growth::XpFeed::default());
+        if let Some(gauge) = traits::gauge(&ch) {
+            hud::draw_trait(&mut ui, &gauge);
+        }
+        hud::draw_enchants(&mut ui, &ch, &fighter);
+        shoot("enchants_hud", &ui);
     }
 
     /// Renders the screen to PNGs under the target directory, to look at:

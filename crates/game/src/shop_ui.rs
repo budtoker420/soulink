@@ -1157,6 +1157,18 @@ impl ShopScreen {
         {
             draw_hover(ui, r, k);
         }
+
+        // An enchanted piece under the mouse or the selection, goods or the
+        // player's own, shows its card beside it, as in the inventory.
+        let item = match target {
+            ShopFocus::Goods(i) => stock.items.get(i),
+            ShopFocus::Own(p) => ch.inventory.get(p),
+        };
+        if let (Some(item), Some(r)) = (item, rect_of(target))
+            && let Some(card) = inv::item_card(&f.kit, item, r, f.panel)
+        {
+            inv::draw_item_card(ui, &card, k);
+        }
     }
 }
 
@@ -1181,6 +1193,9 @@ fn draw_goods_row(f: &TownFrame, ui: &mut Ui, r: Rect, item: &Item, held: u64) {
     ui.rect(inner.x, inner.y, inner.w, inner.h, rc.with_alpha(0.045));
     inv::draw_item_icon(ui, &f.kit, well, item, Style::Full);
     ui.rect_outline(well.x, well.y, well.w, well.h, 2.0 * k, rc.with_alpha(0.9));
+    if !item.enchants.is_empty() {
+        inv::draw_enchant_mark(ui, well, k);
+    }
 
     let price = shop::buy_price(item);
     let short = held < price;
@@ -1871,6 +1886,91 @@ mod tests {
             // A purse too big for anything.
             ch.currency = u64::MAX;
             assert!(drawn(&s, &ch, &stock, w, h) > empty);
+        }
+    }
+
+    /// `item` with the first `n` enchants that fit it, each at the most one
+    /// piece carries.
+    fn with_enchants(mut item: Item, n: usize) -> Item {
+        item.enchants = crate::enchants::pool(&item.kind)
+            .into_iter()
+            .take(n)
+            .map(|kind| crate::enchants::Enchantment {
+                kind,
+                power: kind.range().1,
+            })
+            .collect();
+        item
+    }
+
+    #[test]
+    fn an_enchanted_piece_shows_its_glint_and_its_card_inside_the_screen() {
+        for (w, h) in SIZES {
+            let l = ShopLayout::new(w, h);
+            let f = &l.frame;
+            let k = f.k();
+            let inside = f.panel.inset(4.0 * k);
+            let plain_stock = stock_of(12, Class::Ranger);
+            let stock = Stock {
+                items: plain_stock
+                    .items
+                    .iter()
+                    .map(|i| with_enchants(i.clone(), 3))
+                    .collect(),
+            };
+            let mut ch = shopper(100_000);
+            let mut rng = Rng::for_floor(3, 1, 0xCAFE);
+            let mut ids = ItemIds::new();
+            let mut smith = Smith::new(&mut rng, &mut ids, Class::Ranger, 2);
+            for _ in 0..4 {
+                let ring = smith.jewel(ItemKind::Ring, Rarity::Legendary);
+                ch.inventory.add(with_enchants(ring, 3)).expect("room");
+            }
+            let at = (0..BACKPACK_SIZE)
+                .map(Place::Backpack)
+                .find(|&p| ch.inventory.get(p).is_some_and(|i| !i.enchants.is_empty()))
+                .expect("a ring");
+            ch.inventory.equip(at).expect("a ring on");
+
+            // Beside every row of goods and every cell of the player's that
+            // holds something enchanted, on the screen and off what it names.
+            let mut places: Vec<(Rect, &Item)> = l
+                .list
+                .rows
+                .iter()
+                .zip(&stock.items)
+                .map(|(r, i)| (*r, i))
+                .collect();
+            for (place, r) in l.cells() {
+                if let Some(item) = ch.inventory.get(place) {
+                    places.push((r, item));
+                }
+            }
+            let mut cards = 0;
+            for (r, item) in places {
+                let Some(card) = inv::item_card(&f.kit, item, r, f.panel) else {
+                    assert!(item.enchants.is_empty());
+                    continue;
+                };
+                cards += 1;
+                let c = card.rect;
+                let shadow = Rect::new(c.x + 4.0 * k, c.y + 5.0 * k, c.w, c.h);
+                assert!(
+                    inside.encloses(&c) && inside.encloses(&shadow),
+                    "{w}x{h}: {c:?}"
+                );
+                assert!(!c.overlaps(&r), "{w}x{h}: the card hides what it names");
+                for t in &card.texts {
+                    assert!(c.encloses(&t.rect), "{w}x{h}: {:?} overflows", t.text);
+                }
+            }
+            assert!(cards >= 6, "{w}x{h}: {cards}");
+
+            // Drawn: the glints in the list, and the card for the selection.
+            let mut s = ShopScreen::new();
+            s.goods = 1;
+            let plain = drawn(&s, &ch, &plain_stock, w, h);
+            assert!(drawn(&s, &ch, &stock, w, h) > plain + 20, "{w}x{h}");
         }
     }
 

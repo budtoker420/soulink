@@ -2,7 +2,8 @@
 //! frame at the bottom left with the held weapon beside them, the belt's
 //! six potion wells at the bottom centre, the floor's depth in the top
 //! right, the arrival banner and prompts, the character's experience and
-//! level, the gauge of a trait that keeps a count over the level, their
+//! level, the gauge of a trait that keeps a count over the level and over
+//! that the enchants worn that keep one too, their
 //! purse under the minimap, and a matching bar for the enemy
 //! in the player's sights at the top centre (art direction 2.6).
 //!
@@ -18,6 +19,7 @@ use engine::{
 
 use crate::{
     combat::{self, Enemy, EnemyKind, Fighter},
+    enchants::{self, Enchant, Worn},
     grid::TileGrid,
     growth::{LEVEL_UP_TIME, XpFeed},
     inventory_icons::{self as icons, Style},
@@ -627,7 +629,16 @@ impl ExperienceLayout {
     /// The layout with or without the trait's `gauge` over the level
     /// ([`TraitLayout`]): the lines stacked above the level, when they go
     /// there, go above the gauge instead.
+    #[cfg(test)]
     pub(crate) fn with_gauge(w: u32, h: u32, gauge: bool) -> Self {
+        Self::with_over(w, h, gauge as usize)
+    }
+
+    /// The layout with `over` lines of the HUD's own stacked over the level
+    /// (the trait's gauge, then the enchants' tallies, [`TallyLayout`]):
+    /// the lines stacked above the level, when they go there, go above
+    /// those.
+    pub(crate) fn with_over(w: u32, h: u32, over: usize) -> Self {
         let scale = scale_for(w, h);
         let k = scale as f32;
         let v = VitalsLayout::new(w, h);
@@ -636,11 +647,7 @@ impl ExperienceLayout {
         let side_x = v.bars.right() + (2.0 + 8.0) * k;
         let side_end = belt.frame.x - (2.0 + 8.0) * k;
         let line = HUD_LINE * k;
-        let above = if gauge {
-            v.numbers_y - line
-        } else {
-            v.numbers_y
-        };
+        let above = v.numbers_y - over as f32 * line;
         Self {
             bar: v.xp,
             level: (v.well.x, v.numbers_y),
@@ -749,7 +756,8 @@ pub fn draw_experience(ui: &mut Ui, character: &Character, feed: &XpFeed) {
     let s = scale(ui);
     let (w, h) = (ui.width(), ui.height());
     let gauge = crate::traits::gauge(character).is_some();
-    let l = ExperienceLayout::with_gauge(w, h, gauge);
+    let worn = tallies(&enchants::worn(&character.inventory)).len();
+    let l = ExperienceLayout::with_over(w, h, gauge as usize + worn);
 
     let bar = l.bar;
     let need = character.xp_for_next_level();
@@ -1008,6 +1016,195 @@ pub fn draw_trait(ui: &mut Ui, gauge: &crate::traits::Gauge) {
         ui.rect_outline(b.x, b.y, b.w, b.h, k, GAUGE_KEY_BOX);
         let pad = GAUGE_KEY_PAD * k;
         ui.text(b.x + pad, b.y + pad, s, GAUGE_KEY, &trait_key_text());
+    }
+}
+
+/// An enchant whose state the HUD shows while it is worn: one that counts
+/// hits, waits on a parry, or charges while the player stands still.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Tally {
+    /// Hits in a row, as pips.
+    Flurry,
+    /// The blow a parry has earned, as a bar draining while it waits.
+    Riposte,
+    /// Standing still, as a bar filling.
+    Steady,
+}
+
+impl Tally {
+    /// Every one, in the order they stack upwards from the level.
+    pub(crate) const ALL: [Tally; 3] = [Tally::Flurry, Tally::Riposte, Tally::Steady];
+
+    pub(crate) fn enchant(self) -> Enchant {
+        match self {
+            Self::Flurry => Enchant::Flurry,
+            Self::Riposte => Enchant::Riposte,
+            Self::Steady => Enchant::Steady,
+        }
+    }
+
+    /// Its label, as the HUD letters it.
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Flurry => "FLURRY",
+            Self::Riposte => "RIPOSTE",
+            Self::Steady => "STEADY",
+        }
+    }
+}
+
+/// The tallies `worn` shows, in the order they stack.
+pub(crate) fn tallies(worn: &Worn) -> Vec<Tally> {
+    Tally::ALL
+        .into_iter()
+        .filter(|t| worn.power(t.enchant()) > 0)
+        .collect()
+}
+
+/// What a tally shows now: how full its pips or bar are (0 to 1), how many
+/// pips are lit (Flurry's hits), and whether it is at work (drawn brighter):
+/// a hit counted, a riposte waiting, the full charge of standing still.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct TallyState {
+    pub fill: f32,
+    pub pips: u8,
+    pub lit: bool,
+}
+
+/// What `tally` shows for `fighter`.
+pub(crate) fn tally_state(tally: Tally, fighter: &Fighter) -> TallyState {
+    match tally {
+        Tally::Flurry => {
+            let pips = fighter.flurry.min(enchants::FLURRY_MAX);
+            TallyState {
+                fill: pips as f32 / enchants::FLURRY_MAX as f32,
+                pips,
+                lit: pips > 0,
+            }
+        }
+        Tally::Riposte => TallyState {
+            fill: share(fighter.riposte, enchants::RIPOSTE_WINDOW),
+            pips: 0,
+            lit: fighter.riposte > 0.0,
+        },
+        Tally::Steady => TallyState {
+            fill: share(fighter.still, enchants::STEADY_TIME),
+            pips: 0,
+            lit: fighter.still >= enchants::STEADY_TIME,
+        },
+    }
+}
+
+/// [`ratio`], with nothing for a count that is not a number.
+fn share(value: f32, max: f32) -> f32 {
+    let r = ratio(value, max);
+    if r.is_nan() { 0.0 } else { r }
+}
+
+/// Width of a tally's bar, and of Flurry's row of pips, at the design size:
+/// one pip a hit, with a unit of iron between.
+const PIP_W: f32 = 5.0;
+const PIP_GAP: f32 = 2.0;
+const TALLY_BAR_W: f32 =
+    enchants::FLURRY_MAX as f32 * PIP_W + (enchants::FLURRY_MAX as f32 - 1.0) * PIP_GAP;
+/// How strong a tally's fill is while it is not at work, as the trait's
+/// gauge at rest.
+const TALLY_REST: f32 = GAUGE_REST;
+
+/// A tally's fill: the verdigris of the enchants on the screens, darkened
+/// for the HUD's slim bars as the vitals' colours are.
+pub const ENCHANTED: BarColors = BarColors {
+    fill: Color::rgb8(70, 140, 124),
+    lit: crate::inventory_ui::ENCHANT,
+    shade: Color::rgb8(42, 92, 80),
+    track: Color::rgb8(14, 22, 20),
+};
+
+/// Where the `i`th tally up from the level goes on a `w` x `h` screen, with
+/// or without the trait's `gauge` under it: one small line each, stacked
+/// over the trait's gauge (over the level when there is none), from the
+/// weapon well's left edge, so they read as the character's state with the
+/// vitals and the gauge. The bars line up whatever the label.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct TallyLayout {
+    pub label: Rect,
+    /// The bar's track, or the row the pips fill; its groove is a unit
+    /// wider all round.
+    pub bar: Rect,
+}
+
+impl TallyLayout {
+    pub(crate) fn new(w: u32, h: u32, gauge: bool, i: usize, tally: Tally) -> Self {
+        let s = scale_for(w, h);
+        let k = s as f32;
+        let v = VitalsLayout::new(w, h);
+        let up = 1 + gauge as usize + i;
+        let (x, y) = (v.well.x, v.numbers_y - up as f32 * HUD_LINE * k);
+        let glyph_h = GLYPH_HEIGHT as f32 * k;
+        let label = Rect::new(x, y, label_w(tally.label(), s), glyph_h);
+        let widest = Tally::ALL
+            .into_iter()
+            .map(|t| label_w(t.label(), s))
+            .fold(0.0, f32::max);
+        let bar = Rect::new(
+            x + widest + GAUGE_GAP * k,
+            y + GAUGE_BAR_DROP * k,
+            TALLY_BAR_W * k,
+            GAUGE_BAR_H * k,
+        );
+        Self { label, bar }
+    }
+
+    /// Everything the tally may draw on: the label and the bar in its
+    /// groove.
+    #[cfg(test)]
+    pub(crate) fn bounds(&self, k: f32) -> Rect {
+        union(self.label, self.bar.inset(-k))
+    }
+}
+
+/// The enchants worn that keep a count or a charge (see [`Tally`]), stacked
+/// over the trait's gauge: from `fighter`, Flurry's hits in a row as pips,
+/// the riposte a parry has earned draining away, and the charge of standing
+/// still. Each shows only while `character` wears it, and is brighter at
+/// work.
+pub fn draw_enchants(ui: &mut Ui, character: &Character, fighter: &Fighter) {
+    let shown = tallies(&enchants::worn(&character.inventory));
+    if shown.is_empty() {
+        return;
+    }
+    let s = scale(ui);
+    let k = s as f32;
+    let gauge = crate::traits::gauge(character).is_some();
+    for (i, &tally) in shown.iter().enumerate() {
+        let l = TallyLayout::new(ui.width(), ui.height(), gauge, i, tally);
+        let state = tally_state(tally, fighter);
+        let (label_color, colors) = if state.lit {
+            (TEXT, ENCHANTED)
+        } else {
+            (TEXT_DIM, ENCHANTED.faded(TALLY_REST))
+        };
+        let label = l.label;
+        let spacing = LABEL_SPACING * s;
+        ui.text_spaced(label.x, label.y, s, spacing, label_color, tally.label());
+        groove(ui, l.bar, k, GROOVE);
+        match tally {
+            Tally::Flurry => {
+                // A pip a hit: the track between them left as iron.
+                ui.rect(l.bar.x, l.bar.y, l.bar.w, l.bar.h, IRON_SHADE);
+                for p in 0..enchants::FLURRY_MAX {
+                    let x = l.bar.x + p as f32 * (PIP_W + PIP_GAP) * k;
+                    let pip = Rect::new(x, l.bar.y, PIP_W * k, l.bar.h);
+                    let c = if p < state.pips {
+                        colors.lit
+                    } else {
+                        colors.track
+                    };
+                    ui.rect(pip.x, pip.y, pip.w, pip.h, c);
+                }
+            }
+            Tally::Riposte | Tally::Steady => bar_fill(ui, l.bar, state.fill, colors, k),
+        }
     }
 }
 
@@ -2191,6 +2388,210 @@ mod tests {
         assert_eq!(count(&gauge(0.6, 90, true, false)), rest);
         // An empty gauge is a bare track.
         assert!(count(&gauge(0.0, 0, false, false)) < rest);
+    }
+
+    /// A character of `class` wearing an amulet that carries `kinds`.
+    fn wearing_enchants(class: crate::items::Class, kinds: &[Enchant]) -> Character {
+        let mut c = Character::new("Hero", class);
+        let amulet = Item {
+            id: crate::items::ItemId(1),
+            name: "Amulet".to_string(),
+            rarity: crate::items::Rarity::Legendary,
+            kind: crate::items::ItemKind::Amulet,
+            bonuses: crate::items::Attributes::ZERO,
+            item_level: 1,
+            enchants: kinds
+                .iter()
+                .map(|&kind| enchants::Enchantment {
+                    kind,
+                    power: kind.range().1,
+                })
+                .collect(),
+        };
+        let at = c.inventory.add(amulet).expect("room");
+        c.inventory.equip(at).expect("it equips");
+        c
+    }
+
+    #[test]
+    fn the_enchant_tallies_clear_the_rest_of_the_hud() {
+        let long = "Taken: Greater Health Potion of the Deep Halls, and more";
+        let label = "Layer 12  Floor 5/5";
+        for (w, h) in HUD_SIZES {
+            let k = scale_for(w, h) as f32;
+            let screen = Rect::new(0.0, 0.0, w as f32, h as f32);
+            let vitals = VitalsLayout::new(w, h);
+            let [well, caps, numbers] = vitals.parts(k);
+            for gauge in [false, true] {
+                let mut others = vec![
+                    ("weapon well", well),
+                    ("vitals' bars", caps),
+                    ("vitals' numbers", numbers),
+                    ("experience bar", vitals.xp),
+                    ("belt", BeltLayout::new(w, h).bounds(k)),
+                    ("floor label", floor_label_rect(w, h, label)),
+                    ("minimap", crate::map_ui::MinimapLayout::new(w, h).bounds()),
+                    ("enemy bar", enemy_bar_bounds(w, h)),
+                    ("banner", banner_bounds(w, h, label)),
+                    ("prompt", prompt_rect(w, h, long)),
+                    ("notice", notice_rect(w, h, long)),
+                ];
+                // The lines over the level go over the tallies too.
+                let l = ExperienceLayout::with_over(w, h, gauge as usize + Tally::ALL.len());
+                others.extend([
+                    ("level", l.level_rect(&level_text(999))),
+                    ("points", l.points_rect(&points_text(99))),
+                    ("gain", l.gain_rect(&gain_text(99_999))),
+                    ("level-up", level_up_bounds(w, h, 999)),
+                ]);
+                others.extend(purse_pieces(w, h));
+                if gauge {
+                    for name in gauge_labels() {
+                        let g = TraitLayout::new(w, h, name, "150").bounds(k);
+                        others.push(("trait gauge", g));
+                    }
+                }
+                // An open full map never hides them, as it never hides the
+                // gauge.
+                if w >= 1280 {
+                    for floor in [(64, 64), (512, 512), (12, 12)] {
+                        let map = crate::map_ui::FullMapLayout::new(w, h, floor.0, floor.1);
+                        others.push(("full map", map.panel));
+                    }
+                }
+                let all: Vec<TallyLayout> = Tally::ALL
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, t)| TallyLayout::new(w, h, gauge, i, t))
+                    .collect();
+                for (i, (t, l)) in Tally::ALL.into_iter().zip(&all).enumerate() {
+                    let b = l.bounds(k);
+                    let what = format!("{w}x{h} gauge {gauge}: {t:?}");
+                    assert!(screen.encloses(&b), "{what} off screen");
+                    for (other, o) in &others {
+                        assert!(
+                            !b.inset(-2.0 * k).overlaps(o),
+                            "{what} crowds the {other}: {b:?} {o:?}"
+                        );
+                    }
+                    for u in &all[i + 1..] {
+                        assert!(!b.overlaps(&u.bounds(k)), "{what}");
+                    }
+                    // A column from the weapon well's edge, the bars lined
+                    // up, small beside the vitals.
+                    assert_eq!(l.label.x, well.x);
+                    assert_eq!(l.bar.x, all[0].bar.x);
+                    assert!(l.label.right() < l.bar.x - k, "{what}");
+                    assert!(b.w < caps.w * 0.6, "{what}");
+                }
+                // Stacked upwards from the level, the first just over it or
+                // over the gauge.
+                for pair in all.windows(2) {
+                    assert!(pair[1].bounds(k).bottom() < pair[0].bounds(k).y);
+                }
+                let level = l.level_rect(&level_text(999));
+                assert!(all[0].bounds(k).bottom() < level.y);
+            }
+        }
+    }
+
+    #[test]
+    fn with_tallies_on_a_small_screen_the_lines_go_above_them() {
+        let (w, h) = (800, 600);
+        let top = TallyLayout::new(w, h, true, 2, Tally::Steady).bounds(1.0);
+        let l = ExperienceLayout::with_over(w, h, 1 + 3);
+        let points = l.points_rect(&points_text(99));
+        let gain = l.gain_rect(&gain_text(99_999));
+        assert!(points.bottom() < top.y && gain.bottom() < points.y);
+        // As they go above the gauge alone.
+        assert_eq!(
+            ExperienceLayout::with_over(w, h, 1).points_rect("X").y,
+            ExperienceLayout::with_gauge(w, h, true).points_rect("X").y
+        );
+    }
+
+    #[test]
+    fn the_tallies_say_what_the_fight_counts() {
+        let fighter = |flurry: u8, riposte: f32, still: f32| Fighter {
+            flurry,
+            riposte,
+            still,
+            ..Fighter::default()
+        };
+        let state = |t, f: &Fighter| tally_state(t, f);
+        // Flurry: a pip a hit, to its most.
+        let f = fighter(3, 0.0, 0.0);
+        assert_eq!(state(Tally::Flurry, &f).pips, 3);
+        assert!(state(Tally::Flurry, &f).lit);
+        assert_eq!(
+            state(Tally::Flurry, &fighter(200, 0.0, 0.0)).pips,
+            enchants::FLURRY_MAX
+        );
+        assert!(!state(Tally::Flurry, &fighter(0, 0.0, 0.0)).lit);
+        // Riposte: lit while a parry waits to be answered, draining.
+        let half = state(
+            Tally::Riposte,
+            &fighter(0, enchants::RIPOSTE_WINDOW / 2.0, 0.0),
+        );
+        assert!(half.lit && (half.fill - 0.5).abs() < 1e-6);
+        for gone in [0.0, -1.0, f32::NAN] {
+            let s = state(Tally::Riposte, &fighter(0, gone, 0.0));
+            assert!(!s.lit && s.fill == 0.0, "{gone}");
+        }
+        // Steady: filling while still, lit once full.
+        let s = state(Tally::Steady, &fighter(0, 0.0, enchants::STEADY_TIME / 2.0));
+        assert!(!s.lit && (s.fill - 0.5).abs() < 1e-6);
+        let s = state(Tally::Steady, &fighter(0, 0.0, enchants::STEADY_TIME * 3.0));
+        assert!(s.lit && s.fill == 1.0);
+    }
+
+    #[test]
+    fn the_tallies_show_only_while_worn_and_draw_in_every_state() {
+        use crate::items::Class;
+        assert!(tallies(&Worn::NONE).is_empty());
+        let bare = Character::new("Hero", Class::Ranger);
+        let ranger = wearing_enchants(Class::Ranger, &[Enchant::Steady, Enchant::Flurry]);
+        assert_eq!(
+            tallies(&enchants::worn(&ranger.inventory)),
+            [Tally::Flurry, Tally::Steady]
+        );
+        // Not every enchant keeps a count.
+        let gilded = wearing_enchants(Class::Mage, &[Enchant::Gilded, Enchant::Leeching]);
+        assert!(tallies(&enchants::worn(&gilded.inventory)).is_empty());
+        let all = wearing_enchants(Class::Barbarian, &Tally::ALL.map(Tally::enchant));
+        let count = |c: &Character, f: &Fighter, (w, h): (u32, u32)| {
+            let mut ui = Ui::new(w, h);
+            draw_enchants(&mut ui, c, f);
+            ui.quad_count()
+        };
+        let states = [
+            Fighter::default(),
+            Fighter {
+                flurry: 5,
+                riposte: 1.0,
+                still: 9.0,
+                ..Fighter::default()
+            },
+            Fighter {
+                flurry: u8::MAX,
+                riposte: f32::NAN,
+                still: f32::INFINITY,
+                ..Fighter::default()
+            },
+        ];
+        for size in HUD_SIZES {
+            for f in &states {
+                assert_eq!(count(&bare, f, size), 0, "nothing worn, nothing shown");
+                assert_eq!(count(&gilded, f, size), 0);
+                let some = count(&ranger, f, size);
+                let every = count(&all, f, size);
+                assert!(0 < some && some < every, "{size:?}");
+            }
+        }
+        // At work a tally is brighter, not bigger: Flurry's pips are drawn
+        // either way, Riposte's and Steady's bars gain a fill.
+        let rest = count(&all, &states[0], (1280, 720));
+        assert!(count(&all, &states[1], (1280, 720)) > rest);
     }
 
     #[test]
