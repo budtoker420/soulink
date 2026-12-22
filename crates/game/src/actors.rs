@@ -16,8 +16,10 @@ use crate::{
         Attack, Combat, EnemyKind, Fighter, GUARD_BREAK_TIME, HURT_TIME, Outcome, Shot, ShotKind,
         Stance, Stroke, Swing,
     },
+    forms::Form,
+    gear::Base,
     inventory_ui::rarity_color,
-    items::{BackKind, Consumable, Item, ItemId, ItemKind, OffHandKind, Slot, WeaponKind},
+    items::{Consumable, Item, ItemId, ItemKind, OffHandKind, WeaponKind},
     models::{self, Model, part},
     skills::Skill,
 };
@@ -253,7 +255,8 @@ pub fn view_pose(view: ViewPose, fighter: &Fighter, time: f32, moving: bool) -> 
 /// The uploaded mesh of every model.
 #[derive(Debug, Clone)]
 pub struct ModelSet {
-    ids: [MeshId; Model::ALL.len()],
+    /// By [`Model::index`].
+    ids: Vec<MeshId>,
     /// Each enemy kind's mesh cut into its [`part`]s, ordinary then elite,
     /// in the order of [`EnemyKind::ALL`]. A part the kind lacks is invalid, and
     /// drawing it draws nothing.
@@ -276,7 +279,10 @@ impl ModelSet {
                 renderer.add_mesh(gpu, mesh)
             }
         };
-        let ids = Model::ALL.map(|m| upload(&models::build(m)));
+        let ids = Model::every()
+            .iter()
+            .map(|&m| upload(&models::build(m)))
+            .collect();
         let creatures = EnemyKind::ALL.map(|kind| {
             let rig = kind.def().rig;
             let mut cut = |elite: bool| rig.parts(elite).map(|mesh| upload(&mesh));
@@ -305,21 +311,14 @@ impl ModelSet {
     #[cfg(test)]
     pub fn empty() -> Self {
         Self {
-            ids: [MeshId::INVALID; Model::ALL.len()],
+            ids: vec![MeshId::INVALID; Model::every().len()],
             creatures: [[[MeshId::INVALID; part::COUNT]; 2]; EnemyKind::ALL.len()],
             townsfolk: [[MeshId::INVALID; 2]; models::TOWNSFOLK.len()],
         }
     }
 
-    fn index(model: Model) -> usize {
-        Model::ALL
-            .iter()
-            .position(|&m| m == model)
-            .expect("every model is listed in Model::ALL")
-    }
-
     pub fn id(&self, model: Model) -> MeshId {
-        self.ids[Self::index(model)]
+        self.ids[model.index()]
     }
 
     /// The meshes of an enemy of `kind`, one for each [`part`].
@@ -872,7 +871,7 @@ pub fn draw(
     scene: &mut Scene,
     models: &ModelSet,
     combat: &Combat,
-    held: Option<WeaponKind>,
+    held: Option<Form>,
     torch: bool,
     flashes: &[Flash],
     alpha: f32,
@@ -1010,34 +1009,18 @@ fn linear(c: Color) -> Vec3 {
     Vec3::new(f(c.r), f(c.g), f(c.b))
 }
 
-/// The model an item lies on the floor as: a weapon or a torch as itself,
-/// armour as the piece that says its slot best (some slots share one), the
-/// rest as their own things. A torch or a lantern on the floor is out: it
+/// The model an item is: what lies on the floor, what is held and what the
+/// inventory pictures. A weapon is its form's, a piece of gear its base's,
+/// both read from its name. A torch or a lantern on the floor is out: it
 /// neither burns nor throws light.
 pub fn ground_model(item: &Item) -> Model {
+    if let Some(form) = Form::of_item(item) {
+        return Model::Arm(form);
+    }
+    if let Some(base) = Base::of_item(item) {
+        return Model::Gear(base);
+    }
     match item.kind {
-        ItemKind::Weapon { kind, .. } => held_model(kind),
-        ItemKind::OffHand { kind, .. } => match kind {
-            OffHandKind::Shield => Model::Shield,
-            OffHandKind::Focus => Model::Focus,
-            OffHandKind::Torch => Model::HandTorch,
-        },
-        ItemKind::Back { kind, .. } => match kind {
-            BackKind::Cloak => Model::Cloak,
-            BackKind::Quiver => Model::Quiver,
-        },
-        ItemKind::Armour { slot, .. } => match slot {
-            Slot::Head => Model::Helm,
-            Slot::Hands => Model::Gauntlets,
-            Slot::Waist => Model::Belt,
-            Slot::Legs | Slot::Feet => Model::Boots,
-            // Chest and shoulders, and (as a fallback) a piece naming a
-            // slot that is not armour's.
-            _ => Model::Cuirass,
-        },
-        ItemKind::Amulet => Model::Amulet,
-        ItemKind::Ring => Model::Ring,
-        ItemKind::Trinket | ItemKind::Trophy => Model::Trinket,
         ItemKind::Lantern => Model::Lantern,
         ItemKind::Consumable(c) => match c {
             Consumable::HealthPotion(_) => Model::HealthPotion,
@@ -1047,6 +1030,9 @@ pub fn ground_model(item: &Item) -> Model {
         },
         // A valuable lies as the jewel its row names.
         ItemKind::Valuable(what) => what.def().model,
+        ItemKind::OffHand { .. } => Model::HandTorch,
+        // A trophy; everything else has a form or a base.
+        _ => Model::Trinket,
     }
 }
 
@@ -1208,17 +1194,17 @@ pub fn draw_held(
     scene: &mut Scene,
     models: &ModelSet,
     fighter: &Fighter,
-    held: Option<WeaponKind>,
+    held: Option<Form>,
     time: f32,
     player_moving: bool,
 ) {
-    let Some(kind) = held else { return };
+    let Some(form) = held else { return };
     if fighter.is_dead() {
         return;
     }
     let tint = held_tint(fighter);
-    let pose = view_pose(kind.def().view, fighter, time, player_moving);
-    scene.draw_held(models.id(held_model(kind)), pose, tint);
+    let pose = view_pose(form.kind().def().view, fighter, time, player_moving);
+    scene.draw_held(models.id(Model::Arm(form)), pose, tint);
 
     // The arrows on the string while the bow is being drawn.
     for nocked in nocked_arrows(fighter) {
@@ -1324,6 +1310,7 @@ mod tests {
     use super::*;
     use crate::combat::{CHARGE_FULL, CHARGE_START, Swing};
     use crate::items::Rarity;
+    use crate::items::{BackKind, Slot};
 
     fn at(m: Mat4, p: Vec3) -> Vec3 {
         m.transform_point3(p)
@@ -2228,7 +2215,7 @@ mod tests {
                 continue;
             };
             let thing = item(i as u32 + 1, Rarity::Common, kind);
-            assert_eq!(ground_model(&thing), held_model(weapon));
+            assert_eq!(ground_model(&thing), Model::Arm(Form::plain(weapon)));
             let look = ground_item_look(&thing, Vec2::ZERO, 0.0);
             let part = look.parts().next().unwrap();
             // The held model's length (its longest side: +Y, or a
@@ -2543,7 +2530,7 @@ mod tests {
                 &mut scene,
                 &models,
                 combat,
-                Some(WeaponKind::Sword),
+                Some(Form::Sword),
                 torch,
                 &[],
                 1.0,

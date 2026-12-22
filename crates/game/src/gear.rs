@@ -29,7 +29,7 @@
 //! To add a base: its variant in [`Base`] and in [`Base::ALL`], and its
 //! row. Nothing else has to learn of it.
 
-use crate::items::{Attribute, BackKind, Class, ItemKind, OffHandKind, Slot};
+use crate::items::{Attribute, BackKind, Class, Item, ItemKind, OffHandKind, Slot};
 
 /// How a piece of armour is made: what it trades of its armour for a bonus
 /// of its own.
@@ -237,7 +237,7 @@ macro_rules! row {
 
 impl Base {
     /// Every base, in declaration order.
-    pub const ALL: [Base; 58] = [
+    pub const ALL: &[Base] = &[
         Base::Helm,
         Base::Coif,
         Base::Hood,
@@ -447,10 +447,39 @@ impl Base {
     /// Every base for `piece`, in [`Base::ALL`]'s order.
     pub fn of(piece: Piece) -> Vec<Base> {
         Self::ALL
-            .into_iter()
+            .iter()
+            .copied()
             .filter(|b| b.def().piece == piece)
             .collect()
     }
+
+    /// The base `item` was made as, read back from its name: every piece
+    /// keeps its base's name in its own ("Grim Tower Shield of Ash"), so
+    /// nothing more has to be saved to know its picture. A piece whose name
+    /// says none of its bases (one from an older game) is the first of
+    /// them. `None` for what has no bases.
+    pub fn of_item(item: &Item) -> Option<Base> {
+        let piece = Piece::of(&item.kind)?;
+        let bases = || Self::ALL.iter().copied().filter(|b| b.def().piece == piece);
+        named(&item.name, bases(), Base::name).or_else(|| bases().next())
+    }
+}
+
+/// Which of `all` the item name `text` holds the name of, as whole words:
+/// the longest, so a "Tower Shield" is not taken for a "Shield".
+pub fn named<T: Copy>(
+    text: &str,
+    all: impl Iterator<Item = T>,
+    name: impl Fn(T) -> &'static str,
+) -> Option<T> {
+    let holds = |word: &str| {
+        text.match_indices(word).any(|(at, _)| {
+            let clear = |c: Option<char>| c.is_none_or(|c| !c.is_alphanumeric());
+            clear(text[..at].chars().next_back()) && clear(text[at + word.len()..].chars().next())
+        })
+    };
+    all.filter(|&t| holds(name(t)))
+        .max_by_key(|&t| name(t).len())
 }
 
 #[cfg(test)]
@@ -474,7 +503,7 @@ mod tests {
 
     #[test]
     fn all_holds_every_base_once() {
-        for (i, b) in Base::ALL.into_iter().enumerate() {
+        for (i, &b) in Base::ALL.iter().enumerate() {
             assert!(!Base::ALL[i + 1..].contains(&b), "{b:?} twice");
         }
         // A variant left out of ALL would be made by nothing: this fails to
@@ -502,7 +531,7 @@ mod tests {
             Base::Idol | Base::Charm | Base::Relic | Base::Fetish | Base::Bauble | Base::Totem => 6,
         };
         // Each base counts the bases of its own piece, itself included.
-        for b in Base::ALL {
+        for &b in Base::ALL {
             assert_eq!(Base::of(b.def().piece).len(), counted(b), "{b:?}");
         }
         let total: usize = pieces().into_iter().map(|p| Base::of(p).len()).sum();
@@ -511,7 +540,7 @@ mod tests {
 
     #[test]
     fn rows_are_whole_and_apart() {
-        for (i, b) in Base::ALL.into_iter().enumerate() {
+        for (i, &b) in Base::ALL.iter().enumerate() {
             let d = b.def();
             assert!(!d.name.is_empty() && d.name.is_ascii(), "{b:?}");
             assert!(d.weight > 0.0 && d.armour > 0.0, "{b:?}");
@@ -577,7 +606,7 @@ mod tests {
         assert!(share(Make::Mail) > share(Make::Leather));
         assert!(share(Make::Leather) > share(Make::Cloth));
         assert_eq!(share(Make::Mail), 1.0);
-        for b in Base::ALL {
+        for &b in Base::ALL {
             let d = b.def();
             let Some(make) = d.make else { continue };
             match make {
@@ -590,7 +619,7 @@ mod tests {
         }
         // What is not armour and carries none (a focus, a quiver,
         // jewellery) always favours something.
-        for b in Base::ALL {
+        for &b in Base::ALL {
             let d = b.def();
             let bare = matches!(
                 d.piece,

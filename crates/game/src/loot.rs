@@ -81,6 +81,7 @@ use crate::{
     classes::Wearer,
     combat::{self, EnemyKind},
     enchants::{self, Enchant, Enchantment},
+    forms::Form,
     gear::{Base, Piece},
     items::{
         Attribute, Attributes, BackKind, Character, Class, Consumable, Item, ItemIds, ItemKind,
@@ -821,14 +822,27 @@ impl<'a> Smith<'a> {
         self.make_weapon(kind, Rarity::Common, mid, true)
     }
 
+    /// A weapon of `kind` in one of its forms ([`crate::forms`]), drawn by
+    /// their weights: named for it, hitting as hard as it does against the
+    /// kind's usual `mid`, with a bonus on the attribute it favours.
     fn make_weapon(&mut self, kind: WeaponKind, rarity: Rarity, mid: f32, plain: bool) -> Item {
+        let forms: Vec<Form> = Form::of(kind).collect();
+        let weights: Vec<f32> = forms.iter().map(|f| f.def().weight).collect();
+        let form = forms[self.rng.weighted(&weights)];
+        // A plain weapon is the kind's usual, whatever it is called.
+        let form = if plain { Form::plain(kind) } else { form };
+        self.arm(form, rarity, mid * form.def().damage, plain)
+    }
+
+    /// A weapon made as `form`, its damage about `mid`.
+    pub(crate) fn arm(&mut self, form: Form, rarity: Rarity, mid: f32, plain: bool) -> Item {
         let (min_damage, max_damage) = damage_range(mid);
         let item = ItemKind::Weapon {
-            kind,
+            kind: form.kind(),
             min_damage,
             max_damage,
         };
-        self.make(kind.def().names, rarity, item, plain)
+        self.make_named(&[form.name()], rarity, item, plain, form.def().own)
     }
 
     /// An off-hand piece, made as one of its kind's bases. Shields carry

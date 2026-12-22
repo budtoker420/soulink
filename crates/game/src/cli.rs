@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 
 pub const USAGE: &str = "\
-usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--inventory] [--loot] [--waystone] [--enchanted] [--xp <n>] [--skills] [--coins <n>] [--class <name>] [--trait <name>] [--trait-count <n>] [--town] [--shop] [--trainer] [--jeweller] [--valuables] [--attack <seconds>] [--use-skill <z|x>] [--explored] [--map-screen] [--settings] [--lines <n>] [--class-select] [--saves] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--textures <file.png>] [--layer <name>]
+usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--inventory] [--loot] [--waystone] [--enchanted] [--xp <n>] [--skills] [--coins <n>] [--class <name>] [--trait <name>] [--trait-count <n>] [--town] [--shop] [--trainer] [--jeweller] [--valuables] [--attack <seconds>] [--use-skill <z|x>] [--explored] [--map-screen] [--settings] [--lines <n>] [--class-select] [--saves] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--wares <file.png>] [--textures <file.png>] [--layer <name>]
 
   --seed <u64>          run seed (default: a new one each game; 1 with
                         --screenshot or --map, so they come out the same)
@@ -110,6 +110,10 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
                         picture (1), or closer still (2 shows half of it, ...)
   --aim <0..1>          with --zoom: the height on the model to centre on,
                         0 its foot, 1 its top (default 0.5)
+  --wares <path>        write the inventory's picture of every weapon, piece
+                        of gear and other thing side by side to a PNG, print
+                        their names in order and exit (no window); with
+                        --model <part>, only those whose name holds it
   --textures <path>     write every texture layer side by side to a PNG and
                         exit (no window)
   --layer <name>        with --textures: write only this layer, repeated
@@ -172,6 +176,8 @@ pub struct Options {
     pub zoom: Option<f32>,
     pub aim: Option<f32>,
     pub textures: Option<PathBuf>,
+    /// Write the inventory's pictures to this file.
+    pub wares: Option<PathBuf>,
     pub layer: Option<String>,
     pub help: bool,
 }
@@ -281,6 +287,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
                 );
             }
             "--aim" => opts.aim = Some(parse_f32("--aim", &value("--aim")?)?),
+            "--wares" => opts.wares = Some(PathBuf::from(value("--wares")?)),
             "--textures" => opts.textures = Some(PathBuf::from(value("--textures")?)),
             "--layer" => opts.layer = Some(value("--layer")?),
             "-h" | "--help" => opts.help = true,

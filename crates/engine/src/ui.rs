@@ -93,6 +93,8 @@ impl From<[u8; 3]> for Color {
 pub(crate) const MODE_SOLID: u32 = 0;
 pub(crate) const MODE_GLYPH: u32 = 1;
 pub(crate) const MODE_IMAGE: u32 = 2;
+pub(crate) const MODE_PICTURE: u32 = 3;
+pub(crate) const MODE_SHADE: u32 = 4;
 
 /// One corner of a UI quad, as uploaded to the GPU.
 #[repr(C)]
@@ -376,6 +378,45 @@ impl Ui {
             layer,
             MODE_IMAGE,
             w > 0.0 && h > 0.0,
+        );
+    }
+
+    /// Part of texture array layer `layer`, from `uv`'s (left, top) to its
+    /// (right, bottom) as fractions of the layer, over the rectangle
+    /// `rect` (x, y, width, height), multiplied by `tint`. Smoothed, and
+    /// drawn from the mip levels where it is shrunk. A `uv` running past 1
+    /// repeats the layer, so a finish that tiles can cover any size.
+    pub fn picture(&mut self, rect: [f32; 4], layer: u32, uv: [f32; 4], tint: impl Into<Color>) {
+        let [x, y, w, h] = rect;
+        let ok = w > 0.0 && h > 0.0;
+        self.quad(
+            [x, y, x + w, y + h],
+            uv,
+            tint.into(),
+            layer,
+            MODE_PICTURE,
+            ok,
+        );
+    }
+
+    /// As [`Ui::picture`], in the one colour `color`: the picture's shape,
+    /// with only a little of its light and shade left to tell its parts.
+    pub fn picture_shade(
+        &mut self,
+        rect: [f32; 4],
+        layer: u32,
+        uv: [f32; 4],
+        color: impl Into<Color>,
+    ) {
+        let [x, y, w, h] = rect;
+        let ok = w > 0.0 && h > 0.0;
+        self.quad(
+            [x, y, x + w, y + h],
+            uv,
+            color.into(),
+            layer,
+            MODE_SHADE,
+            ok,
         );
     }
 

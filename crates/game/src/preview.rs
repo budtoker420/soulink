@@ -174,7 +174,8 @@ pub fn stage(
         Model::Gem => (0.15, true),
         Model::FocusEyes | Model::WaystoneRune => (0.3, true),
         Model::Glint => (0.35, true),
-        m if Model::GROUND_ITEMS.contains(&m) => (0.5, false),
+        Model::Arm(form) => (form.kind().def().preview, true),
+        m if m.is_ground_item() => (0.5, false),
         Model::Brute
         | Model::Lord
         | Model::TombGuardian
@@ -261,7 +262,7 @@ pub fn stage(
     };
     // Loot on the floor is looked down at, as the player sees it at their
     // feet.
-    let pitch = if Model::GROUND_ITEMS.contains(&model) {
+    let pitch = if model.is_ground_item() {
         -(EYE_HEIGHT - 0.06).atan2(distance)
     } else {
         0.0

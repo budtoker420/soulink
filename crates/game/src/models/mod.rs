@@ -12,6 +12,7 @@
 //! chunky texture pixels are the same size all over a model.
 
 use std::{
+    collections::HashMap,
     f32::consts::{PI, TAU},
     sync::OnceLock,
 };
@@ -23,10 +24,14 @@ use engine::{
 
 use crate::{
     bestiary::EnemyKind,
+    forms::Form,
+    gear::{Base, Piece},
     textures::{Rect, layer},
+    weapons::WeaponKind,
 };
 
 mod armoury;
+mod arsenal;
 mod bloat;
 mod bone_abbot;
 mod broodmother;
@@ -43,6 +48,7 @@ mod lord;
 mod portal;
 mod props;
 mod rat;
+mod regalia;
 mod skeleton;
 mod square;
 #[cfg(test)]
@@ -50,6 +56,7 @@ mod tests;
 mod tomb_guardian;
 mod townsfolk;
 mod treasure;
+mod wardrobe;
 mod weapons;
 mod windows;
 
@@ -274,9 +281,110 @@ pub enum Model {
     /// A spanned crossbow, held like the bow: its fore-grip on the origin,
     /// shooting along -Z, its prod across X.
     Crossbow,
+    /// A weapon in one of its named forms, held as its kind's plain model
+    /// is and lying on the floor as itself (see [`arsenal`]).
+    Arm(Form),
+    /// A piece of gear made as one of its bases, lying on the floor and
+    /// pictured in the inventory: armour from [`wardrobe`], the rest from
+    /// [`regalia`].
+    Gear(Base),
+}
+
+/// How a thing is shown: what glows on it and how it is turned to have its
+/// picture taken for the inventory.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Look {
+    /// The part drawn glowing in the item's rarity colour, if it has one,
+    /// and where it sits in the model's own space.
+    pub accent: Option<(Model, Vec3)>,
+    pub view: IconView,
+}
+
+/// Where the inventory's picture of a thing is taken from, in degrees.
+/// With all three 0 it is seen level from its front (from -Z, +Y up).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct IconView {
+    /// How far the thing is turned about its own upright.
+    pub yaw: f32,
+    /// How far over it the eye stands: 90 looks straight down, with -Z at
+    /// the bottom of the picture.
+    pub pitch: f32,
+    /// How far the picture is then turned, clockwise.
+    pub roll: f32,
+}
+
+impl IconView {
+    pub const fn new(yaw: f32, pitch: f32, roll: f32) -> Self {
+        Self { yaw, pitch, roll }
+    }
+
+    /// A weapon held by its grip, its flat to the side: seen on the flat,
+    /// on the slant, its head to the upper right.
+    pub const SLANT: Self = Self::new(90.0, 0.0, 45.0);
+    /// A thing that stands: from a little over it and to one side.
+    pub const STOOD: Self = Self::new(24.0, 20.0, 0.0);
+    /// A thing that lies on its back, its foot to -Z: from well over it.
+    pub const LAID: Self = Self::new(0.0, 68.0, 0.0);
+}
+
+impl Look {
+    pub const fn plain(view: IconView) -> Self {
+        Self { accent: None, view }
+    }
+
+    pub const fn lit(accent: Model, at: Vec3, view: IconView) -> Self {
+        Self {
+            accent: Some((accent, at)),
+            view,
+        }
+    }
 }
 
 impl Model {
+    /// Every model there is: [`Model::ALL`], then every weapon's form and
+    /// every base of gear. In a fixed order, so a place in it names a
+    /// model for the life of the program.
+    pub fn every() -> &'static [Model] {
+        static EVERY: OnceLock<Vec<Model>> = OnceLock::new();
+        EVERY.get_or_init(|| {
+            let mut all = Model::ALL.to_vec();
+            all.extend(Form::ALL.iter().map(|&f| Model::Arm(f)));
+            all.extend(Base::ALL.iter().map(|&b| Model::Gear(b)));
+            all
+        })
+    }
+
+    /// Its place in [`Model::every`].
+    pub fn index(self) -> usize {
+        static PLACES: OnceLock<HashMap<Model, usize>> = OnceLock::new();
+        *PLACES
+            .get_or_init(|| Model::every().iter().copied().zip(0..).collect())
+            .get(&self)
+            .expect("every model is listed in Model::every")
+    }
+
+    /// Whether it lies on the floor resting on y = 0 about the origin, as
+    /// loot that is not a weapon does.
+    pub fn is_ground_item(self) -> bool {
+        matches!(self, Model::Gear(_)) || Model::GROUND_ITEMS.contains(&self)
+    }
+
+    /// How the inventory pictures it.
+    pub fn view(self) -> IconView {
+        match self {
+            Model::Arm(form) => arsenal::look(form).view,
+            Model::Gear(base) => gear_look(base).view,
+            m if WeaponKind::of_model(m).is_some() || m == Model::HandTorch => IconView::SLANT,
+            Model::Lantern
+            | Model::HealthPotion
+            | Model::ManaPotion
+            | Model::SightElixir
+            | Model::Waystone
+            | Model::Focus => IconView::STOOD,
+            _ => IconView::LAID,
+        }
+    }
+
     pub const ALL: [Model; 81] = [
         Model::Skeleton,
         Model::Rat,
@@ -466,6 +574,7 @@ impl Model {
             Model::Spear => "spear",
             Model::Warhammer => "warhammer",
             Model::Crossbow => "crossbow",
+            Model::Arm(_) | Model::Gear(_) => made_name(self),
         }
     }
 
@@ -520,7 +629,7 @@ impl Model {
     }
 
     pub fn from_name(name: &str) -> Option<Model> {
-        Model::ALL.into_iter().find(|m| m.name() == name)
+        Model::every().iter().copied().find(|m| m.name() == name)
     }
 
     /// The part drawn glowing on this model, if it has one, and where it
@@ -534,28 +643,54 @@ impl Model {
             Model::Ring => Some((Model::Gem, RING_GEM)),
             Model::Trinket => Some((Model::Gem, TRINKET_GEM)),
             Model::Waystone => Some((Model::WaystoneRune, Vec3::ZERO)),
+            Model::Arm(form) => arsenal::look(form).accent,
+            Model::Gear(base) => gear_look(base).accent,
             _ => None,
         }
     }
 }
 
+/// How a piece of gear is shown.
+fn gear_look(base: Base) -> Look {
+    match base.def().piece {
+        Piece::Armour(_) => wardrobe::look(base),
+        _ => regalia::look(base),
+    }
+}
+
+/// The name `--model` knows a form or a base by: "arm-falchion",
+/// "gear-tower-shield". Made once and kept, as the others' are constants.
+fn made_name(model: Model) -> &'static str {
+    static NAMES: OnceLock<HashMap<Model, String>> = OnceLock::new();
+    let word = |name: &str| name.to_ascii_lowercase().replace(' ', "-");
+    let names = NAMES.get_or_init(|| {
+        let arms = Form::ALL
+            .iter()
+            .map(|&f| (Model::Arm(f), format!("arm-{}", word(f.name()))));
+        let gear = Base::ALL
+            .iter()
+            .map(|&b| (Model::Gear(b), format!("gear-{}", word(b.name()))));
+        arms.chain(gear).collect()
+    });
+    names.get(&model).map_or("", String::as_str)
+}
+
 /// The smallest box holding every vertex of `model`, as (min, max). Built
 /// once for every model and kept.
 pub fn bounds(model: Model) -> (Vec3, Vec3) {
-    static BOUNDS: OnceLock<[(Vec3, Vec3); Model::ALL.len()]> = OnceLock::new();
+    static BOUNDS: OnceLock<Vec<(Vec3, Vec3)>> = OnceLock::new();
     let all = BOUNDS.get_or_init(|| {
-        Model::ALL.map(|m| {
-            build(m).vertices.iter().fold(
-                (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)),
-                |(lo, hi), v| (lo.min(v.position.into()), hi.max(v.position.into())),
-            )
-        })
+        Model::every()
+            .iter()
+            .map(|&m| {
+                build(m).vertices.iter().fold(
+                    (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)),
+                    |(lo, hi), v| (lo.min(v.position.into()), hi.max(v.position.into())),
+                )
+            })
+            .collect()
     });
-    let index = Model::ALL
-        .iter()
-        .position(|&m| m == model)
-        .expect("every model is listed in Model::ALL");
-    all[index]
+    all[model.index()]
 }
 
 /// Adds an axis-aligned box spanning `min`..`max`, every face textured with
@@ -725,6 +860,11 @@ pub fn build(model: Model) -> MeshData {
         Model::Spear => spear(&mut art),
         Model::Warhammer => warhammer(&mut art),
         Model::Crossbow => crossbow(&mut art),
+        Model::Arm(form) => arsenal::build(form, &mut art),
+        Model::Gear(base) => match base.def().piece {
+            Piece::Armour(_) => wardrobe::build(base, &mut art),
+            _ => regalia::build(base, &mut art),
+        },
     }
     art.mesh
 }

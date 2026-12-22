@@ -15,7 +15,6 @@ use crate::{
     actors::ViewPose,
     anim::Hold,
     combat::{Arms, Attack, ShotKind, Volley, Weapon},
-    inventory_icons::{Art, art},
     items::{AttackKind, Class},
     models::Model,
     sound::Hand,
@@ -60,8 +59,6 @@ pub struct WeaponDef {
     /// The class that fights with it: its loot leans to it and the
     /// merchant keeps it for that class (spec 4.6).
     pub class: Class,
-    /// The words the smith names one by, picked from at random.
-    pub names: &'static [&'static str],
     /// Damage per second of attack time of a common one on the first
     /// floor, at the middle of its range. Two-handers get a little extra
     /// for giving up the off-hand; the bow about a quarter less than a
@@ -82,8 +79,6 @@ pub struct WeaponDef {
     pub enemy_title: Option<&'static str>,
     /// The model held, and lying in the world.
     pub model: Model,
-    /// Its picture on the screens.
-    pub icon: &'static Art,
     /// How an enemy holds it.
     pub hold: Hold,
     /// What it sounds like in the player's hand.
@@ -133,7 +128,6 @@ impl WeaponKind {
                 attack: AttackKind::Melee,
                 two_handed: false,
                 class: Class::Barbarian,
-                names: &["Blade", "Sword", "Falchion"],
                 damage_per_second: 18.0,
                 handling: Weapon {
                     attack: Attack::Melee,
@@ -164,7 +158,6 @@ impl WeaponKind {
                 },
                 enemy_title: None,
                 model: Model::Sword,
-                icon: &art::SWORD,
                 hold: Hold::OneHand,
                 hand: Hand::Light,
                 view: ViewPose::Swung,
@@ -177,7 +170,6 @@ impl WeaponKind {
                 attack: AttackKind::Melee,
                 two_handed: false,
                 class: Class::Barbarian,
-                names: &["Hatchet", "Axe", "Cleaver"],
                 damage_per_second: 18.0,
                 handling: Weapon {
                     attack: Attack::Melee,
@@ -208,7 +200,6 @@ impl WeaponKind {
                 },
                 enemy_title: None,
                 model: Model::Axe,
-                icon: &art::AXE,
                 hold: Hold::OneHand,
                 hand: Hand::Light,
                 view: ViewPose::Swung,
@@ -221,7 +212,6 @@ impl WeaponKind {
                 attack: AttackKind::Melee,
                 two_handed: false,
                 class: Class::Barbarian,
-                names: &["Mace", "Morningstar", "Flail"],
                 damage_per_second: 18.0,
                 handling: Weapon {
                     attack: Attack::Melee,
@@ -252,7 +242,6 @@ impl WeaponKind {
                 },
                 enemy_title: None,
                 model: Model::Mace,
-                icon: &art::MACE,
                 hold: Hold::OneHand,
                 hand: Hand::Heavy,
                 view: ViewPose::Swung,
@@ -265,9 +254,6 @@ impl WeaponKind {
                 attack: AttackKind::Melee,
                 two_handed: true,
                 class: Class::Barbarian,
-                // Not "Reaver": that word is an enchant's now, and a
-                // greataxe called one would seem to carry it.
-                names: &["Greataxe", "Executioner", "Bardiche"],
                 damage_per_second: 19.0,
                 handling: Weapon {
                     attack: Attack::Melee,
@@ -298,7 +284,6 @@ impl WeaponKind {
                 },
                 enemy_title: None,
                 model: Model::Greataxe,
-                icon: &art::GREATAXE,
                 hold: Hold::TwoHand,
                 hand: Hand::Heavy,
                 view: ViewPose::Swung,
@@ -310,7 +295,6 @@ impl WeaponKind {
                 attack: AttackKind::Ranged,
                 two_handed: true,
                 class: Class::Ranger,
-                names: &["Longbow", "Bow", "Recurve"],
                 damage_per_second: 13.0,
                 handling: Weapon {
                     attack: Attack::Ranged,
@@ -346,7 +330,6 @@ impl WeaponKind {
                 },
                 enemy_title: Some("Skeleton Archer"),
                 model: Model::Bow,
-                icon: &art::BOW,
                 hold: Hold::Bow,
                 hand: Hand::Bow,
                 view: ViewPose::Bow,
@@ -359,7 +342,6 @@ impl WeaponKind {
                 attack: AttackKind::Magic,
                 two_handed: true,
                 class: Class::Mage,
-                names: &["Staff", "Stave", "Crook"],
                 damage_per_second: 17.0,
                 handling: Weapon {
                     attack: Attack::Magic,
@@ -396,7 +378,6 @@ impl WeaponKind {
                 },
                 enemy_title: Some("Skeleton Mage"),
                 model: Model::Staff,
-                icon: &art::STAFF,
                 hold: Hold::Staff,
                 hand: Hand::Staff,
                 view: ViewPose::Staff,
@@ -409,7 +390,6 @@ impl WeaponKind {
                 attack: AttackKind::Magic,
                 two_handed: false,
                 class: Class::Mage,
-                names: &["Wand", "Rod", "Sceptre"],
                 damage_per_second: 19.0,
                 handling: Weapon {
                     attack: Attack::Magic,
@@ -446,7 +426,6 @@ impl WeaponKind {
                 },
                 enemy_title: Some("Skeleton Mage"),
                 model: Model::Wand,
-                icon: &art::WAND,
                 hold: Hold::OneHand,
                 hand: Hand::Wand,
                 view: ViewPose::Wand,
@@ -460,7 +439,6 @@ impl WeaponKind {
                 attack: AttackKind::Melee,
                 two_handed: true,
                 class: Class::Monk,
-                names: &["Quarterstaff", "Bo", "Longstaff"],
                 damage_per_second: 19.0,
                 handling: Weapon {
                     attack: Attack::Melee,
@@ -493,7 +471,6 @@ impl WeaponKind {
                 },
                 enemy_title: None,
                 model: Model::Quarterstaff,
-                icon: &art::QUARTERSTAFF,
                 hold: Hold::TwoHand,
                 hand: Hand::Light,
                 view: ViewPose::Swung,
@@ -507,7 +484,6 @@ impl WeaponKind {
                 attack: AttackKind::Melee,
                 two_handed: true,
                 class: Class::Barbarian,
-                names: &["Spear", "Pike", "Partisan"],
                 damage_per_second: 19.0,
                 handling: Weapon {
                     attack: Attack::Melee,
@@ -538,7 +514,6 @@ impl WeaponKind {
                 },
                 enemy_title: None,
                 model: Model::Spear,
-                icon: &art::SPEAR,
                 hold: Hold::TwoHand,
                 hand: Hand::Light,
                 view: ViewPose::Swung,
@@ -552,7 +527,6 @@ impl WeaponKind {
                 attack: AttackKind::Melee,
                 two_handed: true,
                 class: Class::Barbarian,
-                names: &["Warhammer", "Maul", "Sledge"],
                 // A little less over time than the greataxe, for the poise
                 // it breaks; and a blow no heavier than its finisher can bear
                 // without felling a ghoul outright.
@@ -587,7 +561,6 @@ impl WeaponKind {
                 },
                 enemy_title: None,
                 model: Model::Warhammer,
-                icon: &art::WARHAMMER,
                 hold: Hold::TwoHand,
                 hand: Hand::Heavy,
                 view: ViewPose::Swung,
@@ -602,7 +575,6 @@ impl WeaponKind {
                 attack: AttackKind::Ranged,
                 two_handed: true,
                 class: Class::Ranger,
-                names: &["Crossbow", "Arbalest", "Latchbow"],
                 damage_per_second: 13.0,
                 handling: Weapon {
                     attack: Attack::Ranged,
@@ -639,7 +611,6 @@ impl WeaponKind {
                 },
                 enemy_title: Some("Skeleton Crossbowman"),
                 model: Model::Crossbow,
-                icon: &art::CROSSBOW,
                 hold: Hold::Bow,
                 hand: Hand::Bow,
                 view: ViewPose::Bow,
@@ -720,7 +691,7 @@ mod tests {
     fn rows_are_whole_and_apart() {
         for (i, k) in WeaponKind::ALL.into_iter().enumerate() {
             let d = k.def();
-            assert!(!d.name.is_empty() && !d.names.is_empty(), "{k:?}");
+            assert!(!d.name.is_empty(), "{k:?}");
             // A save key is one lower-case word, and no two share one.
             assert!(
                 !d.save_key.is_empty()

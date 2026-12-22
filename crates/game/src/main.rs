@@ -16,11 +16,13 @@ mod derived;
 mod enchants;
 mod explored;
 mod floor_mesh;
+mod forms;
 mod gear;
 mod grid;
 mod ground;
 mod growth;
 mod hud;
+mod icon_sheet;
 mod interact;
 mod inventory_icons;
 mod inventory_ui;
@@ -101,6 +103,17 @@ fn run(opts: &Options) -> Result<()> {
             println!("{line}");
         }
         println!("wrote every sound to {}", dir.display());
+        return Ok(());
+    }
+    if let Some(path) = &opts.wares {
+        const COLUMNS: u32 = 10;
+        let (image, names) = icon_sheet::contact_sheet(COLUMNS, opts.model.as_deref());
+        image
+            .save_png(path)
+            .with_context(|| format!("saving {}", path.display()))?;
+        for (row, names) in names.chunks(COLUMNS as usize).enumerate() {
+            println!("row {}: {}", row + 1, names.join(", "));
+        }
         return Ok(());
     }
     if let Some(path) = &opts.textures {
@@ -443,7 +456,7 @@ fn model_screenshot(name: &str, opts: &Options) -> Result<()> {
         None => (name, false),
     };
     let model = models::Model::from_name(base).with_context(|| {
-        let names: Vec<_> = models::Model::ALL.iter().map(|m| m.name()).collect();
+        let names: Vec<_> = models::Model::every().iter().map(|m| m.name()).collect();
         format!(
             "--model: unknown model {name:?} (one of: {}, or a creature's name with -elite)",
             names.join(", ")

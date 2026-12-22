@@ -31,6 +31,8 @@ struct VsOut {
 
 const MODE_GLYPH: u32 = 1u;
 const MODE_IMAGE: u32 = 2u;
+const MODE_PICTURE: u32 = 3u;
+const MODE_SHADE: u32 = 4u;
 
 // The target is sRGB, so the shader works in linear light and the hardware
 // encodes on write: an opaque sRGB colour lands on screen exactly as given.
@@ -55,11 +57,22 @@ fn vs_main(v: VsIn) -> VsOut {
 @fragment
 fn fs_main(i: VsOut) -> @location(0) vec4<f32> {
     var c = i.color;
+    // Taken before the branches: a mip level needs them, and they may only
+    // be asked for where every pixel goes the same way.
+    let across = dpdx(i.uv);
+    let down = dpdy(i.uv);
     if i.mode == MODE_GLYPH {
         c.a *= textureLoad(font, vec2<i32>(floor(i.uv)), 0).r;
     } else if i.mode == MODE_IMAGE {
         let t = textureSampleLevel(tex, samp, i.uv, i.layer, 0.0);
         c = vec4<f32>(c.rgb * t.rgb, c.a * t.a);
+    } else if i.mode == MODE_PICTURE {
+        let t = textureSampleGrad(tex, samp, i.uv, i.layer, across, down);
+        c = vec4<f32>(c.rgb * t.rgb, c.a * t.a);
+    } else if i.mode == MODE_SHADE {
+        let t = textureSampleGrad(tex, samp, i.uv, i.layer, across, down);
+        let light = sqrt(dot(t.rgb, vec3<f32>(0.2126, 0.7152, 0.0722)));
+        c = vec4<f32>(c.rgb * (0.45 + 1.1 * light), c.a * t.a);
     }
     if c.a <= 0.0 {
         discard;

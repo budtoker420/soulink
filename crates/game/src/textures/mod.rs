@@ -505,6 +505,15 @@ pub fn all() -> Vec<Image> {
     painted.into_iter().map(|(_, image)| image).collect()
 }
 
+/// Every painted layer and, after them, the inventory's pictures of things
+/// ([`crate::icon_sheet`]): what the renderer is given.
+pub fn all_with_pictures() -> Vec<Image> {
+    let mut layers = all();
+    let pictures = crate::icon_sheet::layers(&layers);
+    layers.extend(pictures);
+    layers
+}
+
 /// Every layer in one picture, `columns` across in layer order with a thin
 /// gap between them, for looking them all over at once.
 pub fn sheet(columns: u32) -> Image {

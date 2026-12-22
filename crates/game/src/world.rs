@@ -438,6 +438,15 @@ impl World {
         fighter.stamina = fighter.max_stamina;
     }
 
+    /// The form of the weapon in the player's main hand, if any: what is
+    /// seen there.
+    pub fn held_form(&self) -> Option<crate::forms::Form> {
+        self.character
+            .inventory
+            .equipped(items::Slot::MainHand)
+            .and_then(crate::forms::Form::of_item)
+    }
+
     /// The kind of weapon in the player's main hand, if any.
     pub fn held(&self) -> Option<items::WeaponKind> {
         match self
@@ -536,7 +545,7 @@ impl World {
 
     /// Uploads textures and the floor mesh.
     pub fn upload(&mut self, gpu: &Gpu, renderer: &mut Renderer) {
-        renderer.set_texture_layers(gpu, &textures::all());
+        renderer.set_texture_layers(gpu, &textures::all_with_pictures());
         self.models = Some(ModelSet::upload(gpu, renderer));
         self.upload_floor(gpu, renderer);
     }
@@ -1204,7 +1213,7 @@ impl World {
             scene,
             models,
             &self.combat,
-            self.held(),
+            self.held_form(),
             torch,
             &self.flashes,
             alpha,

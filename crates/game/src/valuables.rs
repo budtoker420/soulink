@@ -16,11 +16,7 @@
 //! ([`words`]): a common one is copper or pewter, a rare one gold, a
 //! legendary one a king's.
 
-use crate::{
-    inventory_icons::{Art, art},
-    items::Rarity,
-    models::Model,
-};
+use crate::{items::Rarity, models::Model};
 
 /// A kind of valuable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -46,8 +42,6 @@ pub struct ValuableDef {
     pub worth: u64,
     /// How often it turns up among valuables, against the others.
     pub weight: f32,
-    /// Its picture on the screens.
-    pub icon: &'static Art,
     /// The model it lies on the floor as.
     pub model: Model,
 }
@@ -72,7 +66,6 @@ impl Valuable {
                 key: "brooch",
                 worth: 10,
                 weight: 24.0,
-                icon: &art::BROOCH,
                 model: Model::Trinket,
             },
             Self::Bangle => &ValuableDef {
@@ -80,7 +73,6 @@ impl Valuable {
                 key: "bangle",
                 worth: 12,
                 weight: 22.0,
-                icon: &art::BANGLE,
                 model: Model::Ring,
             },
             Self::Necklace => &ValuableDef {
@@ -88,7 +80,6 @@ impl Valuable {
                 key: "necklace",
                 worth: 15,
                 weight: 18.0,
-                icon: &art::NECKLACE,
                 model: Model::Amulet,
             },
             Self::Figurine => &ValuableDef {
@@ -96,7 +87,6 @@ impl Valuable {
                 key: "figurine",
                 worth: 17,
                 weight: 14.0,
-                icon: &art::FIGURINE,
                 model: Model::Trinket,
             },
             Self::Goblet => &ValuableDef {
@@ -104,7 +94,6 @@ impl Valuable {
                 key: "goblet",
                 worth: 20,
                 weight: 14.0,
-                icon: &art::GOBLET,
                 model: Model::Trinket,
             },
             Self::Circlet => &ValuableDef {
@@ -112,7 +101,6 @@ impl Valuable {
                 key: "circlet",
                 worth: 28,
                 weight: 8.0,
-                icon: &art::CIRCLET,
                 model: Model::Ring,
             },
         }
@@ -177,10 +165,6 @@ mod tests {
             for other in &Valuable::ALL[i + 1..] {
                 assert_ne!(d.key, other.def().key, "{v:?} {other:?}");
                 assert_ne!(d.name, other.def().name, "{v:?} {other:?}");
-                assert!(
-                    !std::ptr::eq(d.icon, other.def().icon),
-                    "{v:?} and {other:?} share a picture"
-                );
             }
             assert_eq!(Valuable::from_key(d.key), Some(v));
             // No consumable is saved by the same word: a save tells the

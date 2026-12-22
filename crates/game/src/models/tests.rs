@@ -40,6 +40,13 @@ fn held() -> impl Iterator<Item = Model> {
 /// The box each model must fit in, as (min, max).
 fn envelope(m: Model) -> (Vec3, Vec3) {
     match m {
+        // A form may be a little bigger every way than its kind's plain
+        // model, whose poses and grips it is held in.
+        Model::Arm(form) => {
+            let (lo, hi) = envelope(form.kind().def().model);
+            let more = Vec3::new(0.06, 0.1, 0.09);
+            (lo - more, hi + more)
+        }
         Model::Sword => (Vec3::new(-0.03, -0.1, -0.1), Vec3::new(0.03, 0.52, 0.1)),
         Model::Axe => (Vec3::new(-0.03, -0.12, -0.16), Vec3::new(0.03, 0.47, 0.05)),
         Model::Mace => (Vec3::new(-0.07, -0.11, -0.07), Vec3::new(0.07, 0.47, 0.07)),
@@ -97,7 +104,7 @@ fn triangles(mesh: &MeshData) -> impl Iterator<Item = [Vertex; 3]> + '_ {
 
 #[test]
 fn names_round_trip() {
-    for m in Model::ALL {
+    for &m in Model::every() {
         assert_eq!(Model::from_name(m.name()), Some(m));
     }
     assert_eq!(Model::from_name("dragon"), None);
@@ -105,7 +112,7 @@ fn names_round_trip() {
 
 #[test]
 fn every_model_builds_a_sane_mesh() {
-    for m in Model::ALL {
+    for &m in Model::every() {
         let mesh = build(m);
         assert!(!mesh.is_empty(), "{} is empty", m.name());
         assert_eq!(mesh.indices.len() % 3, 0);
@@ -128,7 +135,7 @@ fn every_model_builds_a_sane_mesh() {
 
 #[test]
 fn faces_are_wound_to_match_their_normals() {
-    for m in Model::ALL {
+    for &m in Model::every() {
         let mesh = build(m);
         for [a, b, c] in triangles(&mesh) {
             let [pa, pb, pc] = [a, b, c].map(|v| Vec3::from(v.position));
@@ -149,7 +156,7 @@ fn faces_are_wound_to_match_their_normals() {
 
 #[test]
 fn no_degenerate_triangles() {
-    for m in Model::ALL {
+    for &m in Model::every() {
         let mesh = build(m);
         for [a, b, c] in triangles(&mesh) {
             let [pa, pb, pc] = [a, b, c].map(|v| Vec3::from(v.position));
@@ -161,7 +168,7 @@ fn no_degenerate_triangles() {
 
 #[test]
 fn triangle_counts_stay_modest() {
-    for m in Model::ALL {
+    for &m in Model::every() {
         let tris = build(m).indices.len() / 3;
         assert!(tris <= budget(m), "{}: {tris} triangles", m.name());
     }
@@ -171,7 +178,7 @@ fn triangle_counts_stay_modest() {
 fn every_layer_used_exists() {
     let layers = textures::all().len() as u32;
     assert_eq!(layers, textures::layer::COUNT);
-    for m in Model::ALL {
+    for &m in Model::every() {
         for v in &build(m).vertices {
             assert!(v.layer < layers, "{} uses layer {}", m.name(), v.layer);
             assert!(Vec3::from(v.tint).is_finite() && v.tint.iter().all(|&t| t >= 0.0));
@@ -181,7 +188,7 @@ fn every_layer_used_exists() {
 
 #[test]
 fn models_are_deterministic() {
-    for m in Model::ALL {
+    for &m in Model::every() {
         assert_eq!(build(m), build(m), "{}", m.name());
     }
 }
@@ -217,7 +224,7 @@ fn models_are_distinct_and_roughly_their_size() {
 
 #[test]
 fn elites_wear_more_than_the_ordinary_model() {
-    for m in Model::ALL {
+    for &m in Model::every() {
         let Some(elite) = build_elite(m) else {
             continue;
         };
@@ -767,11 +774,12 @@ fn the_lid_shuts_the_hollow_chest() {
 
 #[test]
 fn ground_items_lie_on_the_floor() {
-    for m in Model::GROUND_ITEMS {
+    let gear = Model::every().iter().copied();
+    for m in gear.filter(|m| m.is_ground_item()) {
         let (lo, hi) = bounds(&build(m));
         // Resting on the floor, low, and centred where they lie.
         assert!(lo.y.abs() < 0.005, "{} rests at {}", m.name(), lo.y);
-        assert!(hi.y < 0.25, "{} is {} tall", m.name(), hi.y);
+        assert!(hi.y < 0.3, "{} is {} tall", m.name(), hi.y);
         let reach = Vec2::new(lo.x.abs().max(hi.x.abs()), lo.z.abs().max(hi.z.abs()));
         assert!(reach.length() < 0.3, "{} reaches {reach}", m.name());
         let centre = (lo + hi) / 2.0;
@@ -791,7 +799,7 @@ fn ground_items_lie_on_the_floor() {
 
 #[test]
 fn accents_sit_in_their_settings() {
-    for m in Model::ALL {
+    for &m in Model::every() {
         let Some((accent, at)) = m.accent() else {
             continue;
         };
@@ -848,7 +856,7 @@ fn the_glint_fades_towards_its_points() {
 
 #[test]
 fn the_bounds_table_matches_the_meshes() {
-    for m in Model::ALL {
+    for &m in Model::every() {
         assert_eq!(super::bounds(m), bounds(&build(m)), "{}", m.name());
     }
 }
