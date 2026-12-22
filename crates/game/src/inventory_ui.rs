@@ -860,9 +860,16 @@ impl InventoryScreen {
             _ => {}
         }
 
+        // With the mouse on a tile that is not selected, the keys would act
+        // on an item out of sight while the status bar speaks of the tile:
+        // they do nothing, but for dropping what is held.
+        let aside = self
+            .hovered
+            .is_some_and(|h| !matches!(h, Focus::Cell(_)) && h != self.focus());
+        let (activate, pick) = (input.activate && !aside, input.pick && !aside);
         // The drop key in the same tick as the click drops nothing more.
-        let drop = input.drop && !drop_clicked;
-        if input.activate || input.pick || drop {
+        let drop = input.drop && !drop_clicked && (!aside || self.held.is_some());
+        if activate || pick || drop {
             self.keyboard_used();
         }
         // On an attribute tile, Enter spends a point; on the Armour tile it
@@ -870,9 +877,7 @@ impl InventoryScreen {
         // there, except dropping what is held.
         match self.focus() {
             focus @ (Focus::Attribute(_) | Focus::Armour) => {
-                if input.activate
-                    && let Focus::Attribute(a) = focus
-                {
+                if activate && let Focus::Attribute(a) = focus {
                     self.spend(ch, a);
                 }
                 if drop && self.held.is_some() {
@@ -880,10 +885,10 @@ impl InventoryScreen {
                 }
             }
             Focus::Cell(place) => {
-                if input.activate {
+                if activate {
                     self.activate(ch, place, &mut out);
                 }
-                if input.pick {
+                if pick {
                     self.pick(ch, self.selected);
                 }
                 if drop {
@@ -1012,6 +1017,26 @@ impl InventoryScreen {
         }
     }
 
+    /// What the status bar says for a character facing the floor at `depth`:
+    /// what the perk, the attribute or the armour under the mouse or the
+    /// selection does. On an item cell nothing, so the hints show: the
+    /// item's card says all there is.
+    fn status_text(&self, ch: &Character, depth: u32) -> Option<StatusText> {
+        if let Some(i) = self.hovered_perk.filter(|&i| i < ch.perks.len()) {
+            return Some(perk_status(ch, i));
+        }
+        let target = self.status_focus();
+        match target {
+            Focus::Cell(_) => None,
+            Focus::Attribute(a) => {
+                let (title, detail, left) = attribute_status(ch, a, target == self.focus());
+                let tag = left.map(|t| vec![(t, SELECT)]).unwrap_or_default();
+                Some((title, GOLD, detail, tag))
+            }
+            Focus::Armour => Some(armour_status(ch.inventory.armour(), depth)),
+        }
+    }
+
     /// Draws the whole screen over whatever is already in `ui`, for a
     /// character facing the floor at `depth`: what the armour worn is worth
     /// is measured against the blows struck there.
@@ -1047,12 +1072,10 @@ impl InventoryScreen {
         }
         let message = self.message.as_deref();
         let perk = self.hovered_perk.filter(|&i| i < ch.perks.len());
-        match perk {
-            Some(i) => {
-                plate(ui, &l, l.status);
-                draw_status_lines(ui, &l, ch, perk_status(ch, i), message, self.held);
-            }
-            None => draw_status(ui, &l, ch, depth, target, message, self.held),
+        plate(ui, &l, l.status);
+        match self.status_text(ch, depth) {
+            Some(text) => draw_status_lines(ui, &l, ch, text, message, self.held),
+            None => draw_hints(ui, &l, ch, message, self.held),
         }
         close_button(ui, l.close, l.k());
 
@@ -2729,15 +2752,35 @@ pub(crate) fn item_card(
     card.place(cell, bounds)
 }
 
-/// The card for the cell at `place`, for a character facing the floor at
-/// `depth`: the item in it, or for a bare equipment cell what goes there and
-/// why nothing can if a two-hander is in the way. None for an empty cell of
-/// the pack or the belt.
+/// What holds this screen's cards: the panel down to the status bar, whose
+/// messages and hints no card may hide.
+fn card_bounds(l: &Layout) -> Rect {
+    let p = l.panel;
+    Rect::new(p.x, p.y, p.w, l.status.y - p.y)
+}
+
+/// The card for the cell at `place` on this screen, for a character facing
+/// the floor at `depth` ([`place_card`]).
 pub(crate) fn cell_card(l: &Layout, ch: &Character, place: Place, depth: u32) -> Option<ItemCard> {
-    let cell = l.cell(place)?;
+    place_card(l, ch, place, depth, l.cell(place)?, card_bounds(l))
+}
+
+/// The card for what `ch`, facing the floor at `depth`, has at `place`,
+/// shown in the cell `cell` of a screen that keeps it inside `bounds`: the
+/// item there, or for a bare equipment cell what goes there and why nothing
+/// can if a two-hander is in the way. None for an empty cell of the pack or
+/// the belt.
+pub(crate) fn place_card(
+    l: &Layout,
+    ch: &Character,
+    place: Place,
+    depth: u32,
+    cell: Rect,
+    bounds: Rect,
+) -> Option<ItemCard> {
     if let Some(item) = ch.inventory.get(place) {
         let standing = worn_standing(ch, place, depth);
-        return Some(item_card(l, item, &standing, cell, l.panel));
+        return Some(item_card(l, item, &standing, cell, bounds));
     }
     let Place::Equipped(slot) = place else {
         return None;
@@ -2754,14 +2797,15 @@ pub(crate) fn cell_card(l: &Layout, ch: &Character, place: Place, depth: u32) ->
     let mut card = CardDraft::new((words + 2.0 * CARD_PAD * k).min(CARD_W * k), k);
     card.text(body, GOLD, 0.0, slot.name(), 1);
     card.text(small, DIM_TEXT, CARD_GAP, &note, CARD_MAX_LINES);
-    Some(card.place(cell, l.panel))
+    Some(card.place(cell, bounds))
 }
 
 /// How the item at `place` stands to what is worn, as its card ends, line by
-/// line: that it is worn, or what wearing it would change, first of the
-/// damage dealt, then of the attributes, then of the share of a blow turned
-/// on the floor at `depth` and the light carried. Nothing for what is never
-/// worn.
+/// line: that it is worn, or why it cannot be, or what it would take the
+/// place of and what wearing it would change, first of the damage dealt,
+/// then of the attributes, of the share of a blow turned on the floor at
+/// `depth` and the light carried, and of the enchants. Nothing for what is
+/// never worn.
 pub(crate) fn worn_standing(ch: &Character, place: Place, depth: u32) -> Vec<Vec<(String, Color)>> {
     let Some(item) = ch.inventory.get(place) else {
         return Vec::new();
@@ -2769,23 +2813,57 @@ pub(crate) fn worn_standing(ch: &Character, place: Place, depth: u32) -> Vec<Vec
     if matches!(place, Place::Equipped(_)) {
         return vec![vec![("Equipped".to_string(), GOLD)]];
     }
-    if item.slots().is_empty() {
-        return Vec::new();
+    if let Some(why) = traits::refuses(ch, item) {
+        return vec![vec![(why, BAD)]];
     }
+    let Some(tried) = tried_on(ch, place) else {
+        return Vec::new();
+    };
+    let on = |id| tried.inventory.worn().any(|it| it.id == id);
+    let off: Vec<Vec<_>> = ch
+        .inventory
+        .worn()
+        .filter(|it| !on(it.id))
+        .map(|it| vec![(it.name.clone(), rarity_color(it.rarity))])
+        .collect();
+    let heading = if off.is_empty() {
+        "If worn"
+    } else {
+        "If worn, in place of"
+    };
     let changes: Vec<Vec<_>> = [
-        damage_change(ch, place).into_iter().collect(),
+        damage_change(ch, &tried).into_iter().collect(),
         attribute_changes(ch, place),
         guard_changes(ch, place, depth),
+        enchant_changes(ch, &tried),
     ]
     .into_iter()
     .filter(|line: &Vec<_>| !line.is_empty())
     .collect();
-    let mut lines = vec![vec![("If worn".to_string(), GOLD)]];
+    let mut lines = vec![vec![(heading.to_string(), GOLD)]];
+    lines.extend(off);
     if changes.is_empty() {
         lines.push(vec![("No change".to_string(), DIM_TEXT)]);
     }
     lines.extend(changes);
     lines
+}
+
+/// `ch` with the item at `place` in the pack equipped, with the rest of the
+/// pack out of the way of what comes off. None for what cannot be worn or is
+/// worn already.
+fn tried_on(ch: &Character, place: Place) -> Option<Character> {
+    if !matches!(place, Place::Backpack(_)) {
+        return None;
+    }
+    let mut trial = ch.clone();
+    for i in 0..BACKPACK_SIZE {
+        if Place::Backpack(i) != place {
+            let _ = trial.inventory.take(Place::Backpack(i));
+        }
+    }
+    trial.inventory.equip(place).ok()?;
+    Some(trial)
 }
 
 /// What wearing the item at `place` would change of the attributes.
@@ -2811,24 +2889,13 @@ fn guard_changes(ch: &Character, place: Place, depth: u32) -> Vec<(String, Color
         .collect()
 }
 
-/// What wearing the item at `place` would do to the damage dealt, as the
-/// sheet's Damage tile gives it: "Damage 3-8 to 5-11". None when it stays,
-/// and for what cannot be worn or is worn already.
-pub(crate) fn damage_change(ch: &Character, place: Place) -> Option<(String, Color)> {
-    if !matches!(place, Place::Backpack(_)) || ch.inventory.get(place)?.slots().is_empty() {
-        return None;
-    }
-    // Tried on, with the rest of the pack out of the way of what comes off.
-    let mut trial = ch.clone();
-    for i in 0..BACKPACK_SIZE {
-        if Place::Backpack(i) != place {
-            let _ = trial.inventory.take(Place::Backpack(i));
-        }
-    }
-    trial.inventory.equip(place).ok()?;
+/// What `tried`, the character with something else on, deals against what
+/// `ch` does, as the sheet's Damage tile gives it: "Damage 3-8 to 5-11".
+/// None when it stays.
+fn damage_change(ch: &Character, tried: &Character) -> Option<(String, Color)> {
     let (from, to) = (
         crate::derived::damage_range(ch),
-        crate::derived::damage_range(&trial),
+        crate::derived::damage_range(tried),
     );
     let color = match (to.0 + to.1).cmp(&(from.0 + from.1)) {
         _ if from == to => return None,
@@ -2838,6 +2905,32 @@ pub(crate) fn damage_change(ch: &Character, place: Place) -> Option<(String, Col
     };
     let text = format!("Damage {}-{} to {}-{}", from.0, from.1, to.0, to.1);
     Some((text, color))
+}
+
+/// How the enchants worn by `tried`, the character with something else on,
+/// differ from `ch`'s, each held to its cap: "+20% Mending", "-3 Runed".
+fn enchant_changes(ch: &Character, tried: &Character) -> Vec<(String, Color)> {
+    let (from, to) = (
+        enchants::worn(&ch.inventory),
+        enchants::worn(&tried.inventory),
+    );
+    enchants::Enchant::ALL
+        .into_iter()
+        .filter(|&e| from.power(e) != to.power(e))
+        .map(|e| {
+            let by = from.power(e).abs_diff(to.power(e));
+            let (sign, color) = if to.power(e) > from.power(e) {
+                ('+', GOOD)
+            } else {
+                ('-', BAD)
+            };
+            let unit = match e.unit() {
+                Unit::Percent => "%",
+                Unit::Points => "",
+            };
+            (format!("{sign}{by}{unit} {}", e.name()), color)
+        })
+        .collect()
 }
 
 /// Draws `card` at pixel scale `k`: a shadow under a leather plate, the
@@ -2860,39 +2953,20 @@ pub(crate) type StatusText = (String, Color, String, Vec<(String, Color)>);
 
 /// What the status bar says about an attribute tile: its name, what it
 /// governs, and, with points to spend, how to spend them and how many are
-/// left.
-pub fn attribute_status(ch: &Character, a: Attribute) -> (String, String, Option<String>) {
+/// left. Enter spends one only where the selection is, so it is told only
+/// of a tile that is `chosen` and not of one the mouse is merely over.
+pub fn attribute_status(
+    ch: &Character,
+    a: Attribute,
+    chosen: bool,
+) -> (String, String, Option<String>) {
     let governs = format!("Governs {}", a.governs().to_lowercase());
     if ch.points == 0 {
         return (a.name().to_string(), governs, None);
     }
-    let detail = format!("{governs}   Raise it with Enter or +");
+    let with = if chosen { "Enter or +" } else { "+" };
+    let detail = format!("{governs}   Raise it with {with}");
     (a.name().to_string(), detail, Some(points_left(ch.points)))
-}
-
-/// The status bar: what an attribute or the armour under the selection or
-/// mouse does. On an item cell it has nothing to say of the item, whose card
-/// says it all, and gives the hints.
-fn draw_status(
-    ui: &mut Ui,
-    l: &Layout,
-    ch: &Character,
-    depth: u32,
-    target: Focus,
-    message: Option<&str>,
-    held: Option<Place>,
-) {
-    plate(ui, l, l.status);
-    let text = match target {
-        Focus::Cell(_) => return draw_hints(ui, l, ch, message, held),
-        Focus::Attribute(a) => {
-            let (title, detail, left) = attribute_status(ch, a);
-            let tag = left.map(|t| vec![(t, SELECT)]).unwrap_or_default();
-            (title, GOLD, detail, tag)
-        }
-        Focus::Armour => armour_status(ch.inventory.armour(), depth),
-    };
-    draw_status_lines(ui, l, ch, text, message, held);
 }
 
 /// What the mouse and the keys do, a line each in the status bar. What is
@@ -2918,45 +2992,6 @@ fn draw_hints(ui: &mut Ui, l: &Layout, ch: &Character, message: Option<&str>, he
         (None, None) => label.draw(ui, x, line1 + 5.0 * k, DIM_TEXT, MOUSE_HINTS),
     }
     label.draw(ui, x, r.y + 33.0 * k, DIM_TEXT, KEY_HINTS);
-}
-
-/// The text for an item cell in the status bar of the merchant's screen and
-/// the jeweller's, for a character facing the floor at `depth`: gear in the pack says how wearing it would change the
-/// attributes and the share of a blow the armour worn turns.
-pub(crate) fn cell_status(ch: &Character, target: Place, depth: u32) -> StatusText {
-    match ch.inventory.get(target) {
-        Some(item) => {
-            let tag = match target {
-                Place::Equipped(_) => vec![("Equipped".to_string(), GOLD)],
-                _ if item.slots().is_empty() => Vec::new(),
-                _ => {
-                    let mut runs = attribute_changes(ch, target);
-                    runs.extend(guard_changes(ch, target, depth));
-                    if runs.is_empty() {
-                        vec![("No change".to_string(), DIM_TEXT)]
-                    } else {
-                        runs
-                    }
-                }
-            };
-            let color = rarity_color(item.rarity);
-            (item.name.clone(), color, item.summary(), tag)
-        }
-        None => {
-            let title = match target {
-                Place::Equipped(slot) => slot.name().to_string(),
-                Place::Backpack(_) => "Pack".to_string(),
-                Place::Belt(_) => "Belt".to_string(),
-            };
-            let detail =
-                if target == Place::Equipped(Slot::OffHand) && ch.inventory.off_hand_blocked() {
-                    InventoryScreen::blocked_message(ch)
-                } else {
-                    "Empty".to_string()
-                };
-            (title, DIM_TEXT, detail, Vec::new())
-        }
-    }
 }
 
 /// Draws the status bar's two lines of text.
@@ -4756,19 +4791,19 @@ mod tests {
         assert_eq!(s.status_focus(), Focus::Attribute(Attribute::Vitality));
         assert_eq!(s.focus(), Focus::Cell(Place::Backpack(0)), "hover only");
         assert_eq!(s.status_target(), Place::Backpack(0));
-        let (title, detail, left) = attribute_status(&ch, Attribute::Vitality);
+        let (title, detail, left) = attribute_status(&ch, Attribute::Vitality, true);
         assert_eq!(title, "Vitality");
         assert_eq!(detail, "Governs health and regeneration");
         assert_eq!(left, None);
-        let (_, detail, _) = attribute_status(&ch, Attribute::Agility);
+        let (_, detail, _) = attribute_status(&ch, Attribute::Agility, true);
         assert_eq!(detail, "Governs pace and stamina");
         // Wisdom shortens a skill's cooldown, and says so.
-        let (_, detail, _) = attribute_status(&ch, Attribute::Wisdom);
+        let (_, detail, _) = attribute_status(&ch, Attribute::Wisdom, true);
         assert_eq!(detail, "Governs spell power, cooldowns");
 
         // With points, how to spend them and how many are left.
         ch.points = 3;
-        let (_, detail, left) = attribute_status(&ch, Attribute::Strength);
+        let (_, detail, left) = attribute_status(&ch, Attribute::Strength, true);
         assert_eq!(detail, "Governs damage   Raise it with Enter or +");
         assert_eq!(left.as_deref(), Some("3 points left"));
         // Each attribute's words, with how to raise it, in the status bar's
@@ -4777,7 +4812,7 @@ mod tests {
             let l = Layout::new(w, h);
             let room = l.status.w - 24.0 * l.k();
             for a in Attribute::ALL {
-                let (_, detail, _) = attribute_status(&ch, a);
+                let (_, detail, _) = attribute_status(&ch, a, true);
                 assert_eq!(
                     status_detail_lettering(&l, &detail, room),
                     l.body(),
@@ -4786,7 +4821,7 @@ mod tests {
             }
         }
         ch.points = 1;
-        let (_, _, left) = attribute_status(&ch, Attribute::Strength);
+        let (_, _, left) = attribute_status(&ch, Attribute::Strength, true);
         assert_eq!(left.as_deref(), Some("1 point left"));
         assert_eq!(points_to_spend(1), "1 point to spend");
         assert_eq!(points_to_spend(3), "3 points to spend");
@@ -5286,7 +5321,7 @@ mod tests {
         // The status bar keeps the description at full size.
         let ch = with_points(99);
         for a in Attribute::ALL {
-            let (title, detail, left) = attribute_status(&ch, a);
+            let (title, detail, left) = attribute_status(&ch, a, true);
             let room = l.status.w - 24.0;
             assert_eq!(status_detail_lettering(&l, &detail, room), l.body());
             let tag = vec![(left.unwrap_or_default(), SELECT)];
@@ -5503,30 +5538,119 @@ mod tests {
             ch.inventory.add(ring).expect("room");
         }
         let (lo, hi) = crate::derived::damage_range(&ch);
-        let (said, color) = damage_change(&ch, Place::Backpack(0)).expect("a sword");
+        let tried = tried_on(&ch, Place::Backpack(0)).expect("a sword");
+        let (said, color) = damage_change(&ch, &tried).expect("a change");
         assert_eq!(color, GOOD);
         assert_eq!(texts(&ch, Place::Backpack(0))[1], said);
-        assert!(damage_change(&ch, Place::Backpack(4)).is_none());
         ch.inventory.equip(Place::Backpack(0)).expect("the sword");
         let (a, b) = crate::derived::damage_range(&ch);
         assert_eq!(said, format!("Damage {lo}-{hi} to {a}-{b}"));
-        assert!(damage_change(&ch, Place::Equipped(Slot::MainHand)).is_none());
     }
 
     #[test]
     fn the_status_bar_leaves_the_item_to_its_card() {
-        // Whatever is selected, the bar draws the same: the hints.
-        let l = Layout::new(DESIGN_W, DESIGN_H);
         let ch = test_character();
-        let bar = |place, message| {
-            let mut ui = Ui::new(DESIGN_W, DESIGN_H);
-            draw_status(&mut ui, &l, &ch, 1, Focus::Cell(place), message, None);
-            format!("{ui:?}")
+        let mut s = InventoryScreen::new();
+        for place in all_places() {
+            s.set_focus(Focus::Cell(place));
+            assert_eq!(s.status_text(&ch, 1), None, "{place:?}");
+        }
+        s.set_focus(Focus::Armour);
+        assert!(s.status_text(&ch, 1).is_some());
+    }
+
+    #[test]
+    fn the_keys_leave_items_alone_while_the_mouse_is_on_a_tile() {
+        let l = Layout::new(DESIGN_W, DESIGN_H);
+        let vitality = l.attributes[Attribute::Vitality.index()].center();
+        for tile in [vitality, l.info[ARMOUR_TILE].center()] {
+            let mut ch = with_points(2);
+            let mut s = InventoryScreen::new();
+            let sword = Place::Backpack(0);
+            let at = |place| press(|i| i.cursor = Some(l.cell(place).unwrap().center()));
+            // The mouse crosses the sword on its way to the tile.
+            s.update(&mut ch, &at(sword), 0.016);
+            let on_tile = press(|i| i.cursor = Some(tile));
+            s.update(&mut ch, &on_tile, 0.016);
+            let before = ch.clone();
+            let keys: [fn(&mut ScreenInput); 3] =
+                [|i| i.activate = true, |i| i.pick = true, |i| i.drop = true];
+            for key in keys {
+                let mut input = on_tile;
+                key(&mut input);
+                let out = s.update(&mut ch, &input, 0.016);
+                assert_eq!((&ch, s.held()), (&before, None));
+                assert!(out.dropped.is_empty() && out.drink.is_none());
+            }
+            // What is held still drops there.
+            s.held = Some(sword);
+            let mut drop = on_tile;
+            drop.drop = true;
+            assert_eq!(s.update(&mut ch, &drop, 0.016).dropped.len(), 1);
+        }
+        // Enter is promised only where it works.
+        let ch = with_points(2);
+        let a = Attribute::Vitality;
+        assert!(attribute_status(&ch, a, true).1.ends_with("Enter or +"));
+        assert!(
+            attribute_status(&ch, a, false)
+                .1
+                .ends_with("Raise it with +")
+        );
+    }
+
+    #[test]
+    fn a_weapon_ironfist_refuses_is_not_promised() {
+        let mut ch = with_trait(Trait::Ironfist, 0);
+        let axe = ItemKind::Weapon {
+            kind: WeaponKind::Axe,
+            min_damage: 50,
+            max_damage: 90,
         };
-        let sword = bar(Place::Backpack(0), None);
-        assert_eq!(sword, bar(Place::Backpack(3), None));
-        assert_eq!(sword, bar(Place::Backpack(20), None));
-        assert_ne!(sword, bar(Place::Backpack(0), Some("Dropped Sword")));
+        let axe = item(60, "Axe", axe, [5, 0, 0, 0, 0, 0]);
+        let why = traits::refuses(&ch, &axe).expect("refused");
+        let at = ch.inventory.add(axe).expect("room");
+        assert_eq!(worn_standing(&ch, at, 1), [[(why, BAD)]]);
+    }
+
+    #[test]
+    fn the_card_names_what_would_come_off_and_its_enchants() {
+        let mut ch = test_character();
+        let ring = |id, name: &str, enchants: &[(Enchant, u32)]| {
+            enchanted(item(id, name, ItemKind::Ring, [0; 6]), enchants)
+        };
+        for (id, name) in [(61, "Left"), (62, "Right")] {
+            let worn = ring(id, name, &[(Enchant::Mending, 20)]);
+            let at = ch.inventory.add(worn).expect("room");
+            ch.inventory.equip(at).expect("on");
+        }
+        let texts = |ch: &Character, it: Item| -> Vec<(String, Color)> {
+            let mut ch = ch.clone();
+            let at = ch.inventory.add(it).expect("room");
+            worn_standing(&ch, at, 1).into_iter().flatten().collect()
+        };
+        // Both hands full: the left one comes off, and its Mending with it.
+        let plain = texts(&ch, ring(63, "Plain", &[]));
+        assert_eq!(
+            plain,
+            [
+                ("If worn, in place of".to_string(), GOLD),
+                ("Left".to_string(), rarity_color(Rarity::Rare)),
+                ("-20% Mending".to_string(), BAD),
+            ]
+        );
+        // As much of the same enchant is no change; more, and another, is.
+        let same = texts(&ch, ring(64, "Same", &[(Enchant::Mending, 20)]));
+        assert_eq!(same[2].0, "No change");
+        let more = [(Enchant::Mending, 25), (Enchant::Gilded, 7)];
+        let more: Vec<_> = texts(&ch, ring(65, "More", &more)).split_off(2);
+        assert_eq!(
+            more,
+            [
+                ("+5% Mending".to_string(), GOOD),
+                ("+7% Gilded".to_string(), GOOD)
+            ]
+        );
     }
 
     #[test]
@@ -5587,12 +5711,19 @@ mod tests {
                 ("Brighter light".to_string(), GOOD),
             ],
         ];
+        let long = "Blighted Idol of Lost Souls and Bones";
+        let lost = Enchant::ALL.map(|e| (format!("-15% {}", e.name()), BAD));
+        let mut standing = standing.to_vec();
+        standing.insert(1, vec![(long.to_string(), BONE)]);
+        standing.insert(1, vec![(long.to_string(), BONE)]);
+        standing.push(lost[..6].to_vec());
         for (w, h) in SIZES {
             let l = Layout::new(w, h);
             let k = l.k();
+            let bounds = card_bounds(&l);
             let inside = l.panel.inset(4.0 * k);
             for (place, cell) in l.cells() {
-                let card = item_card(&l, &axe, &standing, cell, l.panel);
+                let card = item_card(&l, &axe, &standing, cell, bounds);
                 let what = format!("{w}x{h} {place:?}");
                 let r = card.rect;
                 let shadow = Rect::new(r.x + 4.0 * k, r.y + 5.0 * k, r.w, r.h);
@@ -5601,7 +5732,8 @@ mod tests {
                     "{what}: {r:?}"
                 );
                 assert!(!r.overlaps(&cell), "{what}: the card hides its cell");
-                assert!(r.y <= cell.y + 1.0 || r.bottom() >= inside.bottom() - 8.0 * k);
+                assert!(!shadow.overlaps(&l.status), "{what}: hides the messages");
+                assert!(r.y <= cell.y + 1.0 || r.bottom() >= bounds.bottom() - 11.0 * k);
                 let room = r.inset(CARD_PAD * k);
                 assert!(card.rules.iter().all(|r| room.encloses(r)), "{what}");
                 for (i, t) in card.texts.iter().enumerate() {

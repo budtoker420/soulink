@@ -6,8 +6,9 @@
 //! meet it), scrolling when there are more than fit. Right: the player's
 //! pack and belt, and, when there is room, what they wear. In the header:
 //! the purse. Along the bottom, as on the inventory screen: a status bar
-//! naming what is selected or under the mouse, with its details, how it
-//! compares with what is worn and its price, then the key hints.
+//! naming what is selected or under the mouse and its price, then the key
+//! hints. All else there is to know of it is on the inventory's card, beside
+//! it.
 //!
 //! The arrows move within a side and cross to the other at its edge; Space
 //! crosses too. Enter buys the selected goods or sells the selected thing
@@ -796,6 +797,10 @@ pub struct ShopScreen {
     notice: Notice,
     /// What is under the mouse, while the mouse is the latest thing used.
     hovered: Option<ShopFocus>,
+    /// The mouse, not the keyboard, is the latest thing used. Where it
+    /// happens to be when the screen opens is not a use of it, unless that
+    /// is on something.
+    mouse_used: bool,
     cursor: Option<Vec2>,
     /// The screen size at the last draw, for the mouse in `update`.
     screen_size: Cell<(u32, u32)>,
@@ -823,9 +828,23 @@ impl ShopScreen {
             scroll: 0,
             notice: Notice::default(),
             hovered: None,
+            mouse_used: false,
             cursor: None,
             screen_size: Cell::new((inv::DESIGN_W, inv::DESIGN_H)),
         }
+    }
+
+    /// Call as the screen opens: it is kept while closed, and must not
+    /// remember where the mouse was.
+    pub fn opened(&mut self) {
+        self.cursor = None;
+        self.keyboard_used();
+    }
+
+    /// The keyboard takes over from the mouse, wherever that rests.
+    fn keyboard_used(&mut self) {
+        self.mouse_used = false;
+        self.hovered = None;
     }
 
     #[cfg(test)]
@@ -845,6 +864,17 @@ impl ShopScreen {
     /// selection.
     pub fn status_focus(&self) -> ShopFocus {
         self.hovered.unwrap_or(self.focus())
+    }
+
+    /// What the item card is about: what is under the mouse, or the
+    /// selection if the keyboard was used last. None with the mouse off
+    /// everything, so the card is not left lying over the pack.
+    pub fn card_focus(&self) -> Option<ShopFocus> {
+        if self.mouse_used {
+            self.hovered
+        } else {
+            Some(self.focus())
+        }
     }
 
     /// The first of the goods on show.
@@ -951,7 +981,7 @@ impl ShopScreen {
             moved = true;
         }
         if moved {
-            self.hovered = None;
+            self.keyboard_used();
             self.settle(&layout, stock.items.len(), true);
         }
 
@@ -966,7 +996,9 @@ impl ShopScreen {
         };
         if input.cursor != self.cursor {
             self.hovered = focus_of(under);
+            self.mouse_used |= self.hovered.is_some() || self.cursor.is_some();
         }
+        self.mouse_used |= input.left_click || input.right_click;
         self.cursor = input.cursor;
         let page = layout.list.visible().saturating_sub(1).max(1);
         match under {
@@ -994,6 +1026,7 @@ impl ShopScreen {
         }
 
         if input.activate {
+            self.keyboard_used();
             self.trade(ch, stock, &mut out);
         }
         self.settle(&layout, stock.items.len(), false);
@@ -1124,8 +1157,8 @@ impl ShopScreen {
 
         // The status bar, the hints, and the selection and mouse frames.
         let target = self.status_focus();
-        let (text, note) = status_for(self.keeper, ch, stock, target, depth);
-        f.draw_status(ui, text, self.notice.text(), note);
+        let text = status_for(self.keeper, ch, stock, target);
+        f.draw_status(ui, text, self.notice.text(), None);
         f.draw_hints(ui, SHOP_HINTS, SHOP_HINTS_SHORT);
         let rect_of = |focus: ShopFocus| match focus {
             ShopFocus::Goods(i) if i < len => l.list.row(scroll, i),
@@ -1141,17 +1174,12 @@ impl ShopScreen {
             draw_hover(ui, r, k);
         }
 
-        // An enchanted piece under the mouse or the selection, goods or the
-        // player's own, shows its card beside it; what it would change if
-        // worn is in the status bar.
-        let item = match target {
-            ShopFocus::Goods(i) => stock.items.get(i),
-            ShopFocus::Own(p) => ch.inventory.get(p),
-        };
-        if let (Some(item), Some(r)) = (item, rect_of(target))
-            && !item.enchants.is_empty()
+        // The item under the mouse or the selection, goods or the player's
+        // own, shows its card beside it, as in the inventory.
+        if let Some(focus) = self.card_focus()
+            && let Some(r) = rect_of(focus)
+            && let Some(card) = card_for(f, ch, stock, focus, depth, r)
         {
-            let card = inv::item_card(&f.kit, item, &[], r, f.panel);
             inv::draw_item_card(ui, &card, k);
         }
     }
@@ -1201,54 +1229,71 @@ fn draw_goods_row(f: &TownFrame, ui: &mut Ui, r: Rect, item: &Item, price: u64, 
     small.draw(ui, x, line2, DIM_TEXT, &summary);
 }
 
-/// What the status bar says about `focus` for a character facing the floor
-/// at `depth`, and the note on the right of its detail line: the price to
-/// pay or to be paid.
-#[cfg(test)]
-fn status(
+/// The card for `focus`, shown at `at`, for a character facing the floor at
+/// `depth`: all there is to know of the item, as the inventory's card says
+/// it, and for gear what wearing it would change. None where there is
+/// nothing.
+fn card_for(
+    f: &TownFrame,
     ch: &Character,
     stock: &Stock,
     focus: ShopFocus,
     depth: u32,
-) -> (StatusText, Option<(String, Color)>) {
-    status_for(Keeper::Merchant, ch, stock, focus, depth)
+    at: Rect,
+) -> Option<inv::ItemCard> {
+    // Clear of the status bar and its messages.
+    let p = f.panel;
+    let bounds = Rect::new(p.x, p.y, p.w, f.status.y - p.y);
+    match focus {
+        ShopFocus::Goods(i) => {
+            let item = stock.items.get(i)?;
+            let standing = goods_standing(ch, item, depth);
+            Some(inv::item_card(&f.kit, item, &standing, at, bounds))
+        }
+        ShopFocus::Own(place) => inv::place_card(&f.kit, ch, place, depth, at, bounds),
+    }
 }
 
-/// As [`status`], dealing with `keeper`: their prices, and their word for
-/// what they will not take.
-fn status_for(
-    keeper: Keeper,
-    ch: &Character,
-    stock: &Stock,
-    focus: ShopFocus,
-    depth: u32,
-) -> (StatusText, Option<(String, Color)>) {
-    match focus {
+/// What the status bar says about `focus`, dealing with the merchant.
+#[cfg(test)]
+fn status(ch: &Character, stock: &Stock, focus: ShopFocus) -> StatusText {
+    status_for(Keeper::Merchant, ch, stock, focus)
+}
+
+/// What the status bar says about `focus`, dealing with `keeper`: the item's
+/// name and, on the right, the price to pay or to be paid, or their word for
+/// what they will not take. What the item is, its card says.
+fn status_for(keeper: Keeper, ch: &Character, stock: &Stock, focus: ShopFocus) -> StatusText {
+    let (item, price) = match focus {
         ShopFocus::Goods(i) => match stock.items.get(i) {
             Some(item) => {
-                let text = goods_status(ch, item, depth);
-                let note = cost_note("Price", keeper.buy_price(item), ch.currency);
-                (text, Some(note))
+                let price = keeper.buy_price(item);
+                (item, cost_note("Price", price, ch.currency))
             }
             None => {
-                let text = (
-                    keeper.def().name.to_string(),
-                    DIM_TEXT,
-                    "Nothing left for sale".to_string(),
-                    Vec::new(),
-                );
-                (text, None)
+                let name = keeper.def().name.to_string();
+                let left = "Nothing left for sale".to_string();
+                return (name, DIM_TEXT, left, Vec::new());
             }
         },
-        ShopFocus::Own(place) => {
-            let text = inv::cell_status(ch, place, depth);
-            let note = ch.inventory.get(place).map(|item| match place {
-                Place::Equipped(_) => (WORN_NOT_SOLD.to_string(), DIM_TEXT),
-                _ => sale_note(keeper, item),
-            });
-            (text, note)
-        }
-    }
+        ShopFocus::Own(place) => match ch.inventory.get(place) {
+            Some(item) => match place {
+                Place::Equipped(_) => (item, (WORN_NOT_SOLD.to_string(), DIM_TEXT)),
+                _ => (item, sale_note(keeper, item)),
+            },
+            None => {
+                let name = match place {
+                    Place::Equipped(slot) => slot.name(),
+                    Place::Backpack(_) => "Pack",
+                    Place::Belt(_) => "Belt",
+                };
+                let empty = "Empty".to_string();
+                return (name.to_string(), DIM_TEXT, empty, Vec::new());
+            }
+        },
+    };
+    let color = inv::rarity_color(item.rarity);
+    (item.name.clone(), color, String::new(), vec![price])
 }
 
 /// What the status bar says `keeper` would pay for `item`, or that they will
@@ -1267,24 +1312,18 @@ pub(crate) fn sale_note(keeper: Keeper, item: &Item) -> (String, Color) {
     }
 }
 
-/// The status bar's lines for one of the merchant's goods, as the inventory
-/// screen gives them for an item in the pack: its name, what it is, and for
-/// gear how wearing it would change the character, facing the floor at
-/// `depth`.
-fn goods_status(ch: &Character, item: &Item, depth: u32) -> StatusText {
+/// How `item`, one of a keeper's goods, stands to what the character wears,
+/// facing the floor at `depth`, as its card ends ([`inv::worn_standing`]).
+fn goods_standing(ch: &Character, item: &Item, depth: u32) -> Vec<Vec<(String, Color)>> {
     // As if it were in the pack: make room for it if there is none.
     let mut trial = ch.clone();
-    let place = match trial.inventory.add(item.clone()) {
-        Ok(place) => place,
-        Err(item) => {
-            let _ = trial.inventory.take(Place::Backpack(0));
-            match trial.inventory.add(item) {
-                Ok(place) => place,
-                Err(_) => Place::Backpack(0),
-            }
-        }
-    };
-    inv::cell_status(&trial, place, depth)
+    if trial.inventory.free_backpack_cells() == 0 {
+        let _ = trial.inventory.take(Place::Backpack(0));
+    }
+    match trial.inventory.add(item.clone()) {
+        Ok(place) => inv::worn_standing(&trial, place, depth),
+        Err(_) => Vec::new(),
+    }
 }
 
 #[cfg(test)]
@@ -1797,48 +1836,112 @@ mod tests {
         let stock = stock_of(4, Class::Ranger);
         // Goods: the asking price, red and short when the purse is light.
         let helm = &stock.items[2];
-        let ((title, color, detail, tag), note) = status(&ch, &stock, ShopFocus::Goods(2), 1);
+        let (title, color, detail, tag) = status(&ch, &stock, ShopFocus::Goods(2));
         assert_eq!(title, helm.name);
         assert_eq!(color, inv::rarity_color(helm.rarity));
-        assert_eq!(detail, helm.summary());
-        assert!(!tag.is_empty(), "gear compares with what is worn");
+        assert_eq!(detail, "", "what it is, its card says");
         let price = shop::buy_price(helm);
-        let (note, note_color) = note.unwrap();
+        let (note, note_color) = &tag[0];
         assert!(note.contains(&price.to_string()) && note.contains("short"));
-        assert_eq!(note_color, BAD);
+        assert_eq!(*note_color, BAD);
         ch.currency = price;
-        let (_, note) = status(&ch, &stock, ShopFocus::Goods(2), 1);
-        assert_eq!(note, Some((format!("Price {price}"), GOLD)));
-        // A potion has nothing to compare.
-        let ((_, _, _, tag), _) = status(&ch, &stock, ShopFocus::Goods(0), 1);
-        assert!(tag.is_empty());
+        let (.., tag) = status(&ch, &stock, ShopFocus::Goods(2));
+        assert_eq!(tag, [(format!("Price {price}"), GOLD)]);
         // The player's own: what the merchant pays.
         let ring = ch.inventory.get(Place::Backpack(2)).unwrap().clone();
-        let ((title, ..), note) = status(&ch, &stock, ShopFocus::Own(Place::Backpack(2)), 1);
+        let (title, .., tag) = status(&ch, &stock, ShopFocus::Own(Place::Backpack(2)));
         assert_eq!(title, ring.name);
         // And since the jeweller pays more for a ring, it says so.
         let paid = shop::sell_price(&ring);
         let more = Keeper::Jeweller.sell_price(&ring).unwrap();
         assert!(more > paid);
         let line = format!("Sells for {paid}  (the jeweller pays {more})");
-        assert_eq!(note, Some((line, GOLD)));
+        assert_eq!(tag, [(line, GOLD)]);
         // The jeweller's own screen names its own price, and turns away
         // what is not jewellery.
         let at = ShopFocus::Own(Place::Backpack(2));
-        let (_, note) = status_for(Keeper::Jeweller, &ch, &stock, at, 1);
-        assert_eq!(note, Some((format!("Sells for {more}"), GOLD)));
+        let (.., tag) = status_for(Keeper::Jeweller, &ch, &stock, at);
+        assert_eq!(tag, [(format!("Sells for {more}"), GOLD)]);
         // Worn: not for sale. Empty: nothing.
-        let (_, note) = status(&ch, &stock, ShopFocus::Own(Place::Equipped(Slot::Head)), 1);
-        assert_eq!(note.map(|n| n.0), Some(WORN_NOT_SOLD.to_string()));
-        let (_, note) = status(&ch, &stock, ShopFocus::Own(Place::Backpack(20)), 1);
-        assert_eq!(note, None);
-        // Comparing goods with a full pack still works.
+        let (.., tag) = status(&ch, &stock, ShopFocus::Own(Place::Equipped(Slot::Head)));
+        assert_eq!(tag[0].0, WORN_NOT_SOLD);
+        let (_, _, detail, tag) = status(&ch, &stock, ShopFocus::Own(Place::Backpack(20)));
+        assert_eq!((detail.as_str(), tag.len()), ("Empty", 0));
+    }
+
+    /// What the card of the merchant's `item` says wearing it would change.
+    fn changes(ch: &Character, item: &Item, depth: u32) -> Vec<String> {
+        let lines = goods_standing(ch, item, depth);
+        lines.into_iter().flatten().map(|(t, _)| t).collect()
+    }
+
+    #[test]
+    fn goods_compare_with_what_is_worn_as_they_would_from_the_pack() {
+        let ch = shopper(10);
+        let stock = stock_of(12, Class::Ranger);
         let mut full = ch.clone();
         for item in stock_of(BACKPACK_SIZE, Class::Ranger).items {
             let _ = full.inventory.add(item);
         }
-        let ((title, ..), _) = status(&full, &stock, ShopFocus::Goods(1), 1);
-        assert_eq!(title, stock.items[1].name);
+        assert_eq!(full.inventory.free_backpack_cells(), 0);
+        for item in &stock.items {
+            let said = changes(&ch, item, 1);
+            // Nothing to compare in a potion; all else says something.
+            assert_eq!(said.is_empty(), item.slots().is_empty(), "{}", item.name);
+            assert_eq!(said, changes(&full, item, 1), "a full pack or not");
+            let mut bought = ch.clone();
+            let at = bought.inventory.add(item.clone()).expect("room");
+            let own = inv::worn_standing(&bought, at, 1);
+            assert_eq!(goods_standing(&ch, item, 1), own, "{}", item.name);
+        }
+    }
+
+    #[test]
+    fn everything_shows_its_card_and_none_with_the_mouse_off_it() {
+        let (w, h) = (1280, 720);
+        let l = ShopLayout::new(w, h);
+        for keeper in [Keeper::Merchant, Keeper::Jeweller] {
+            let mut ch = shopper(0);
+            let mut stock = stock_of(6, Class::Ranger);
+            let mut s = ShopScreen::of(keeper);
+            let mut tick = |s: &mut ShopScreen, input: ScreenInput| {
+                s.update(&mut ch, &mut stock, &input, 0.016);
+            };
+            let at = |pos: Vec2| press(|i| i.cursor = Some(pos));
+            let off = Vec2::new(1.0, 1.0);
+            assert_eq!(l.hit(off, 0, 6), None);
+            // Just opened, the mouse wherever it was: the selection's.
+            tick(&mut s, at(off));
+            assert_eq!(s.card_focus(), Some(ShopFocus::Goods(0)));
+            // Under the mouse, goods and own, and gone when it leaves.
+            tick(&mut s, at(l.list.rows[2].center()));
+            assert_eq!(s.card_focus(), Some(ShopFocus::Goods(2)));
+            let own = Place::Backpack(2);
+            tick(&mut s, at(l.cell(own).unwrap().center()));
+            assert_eq!(s.card_focus(), Some(ShopFocus::Own(own)));
+            tick(&mut s, at(off));
+            assert_eq!(s.card_focus(), None);
+            // The keys bring back the selection's.
+            let mut down = at(off);
+            down.down = true;
+            tick(&mut s, down);
+            assert_eq!(s.card_focus(), Some(ShopFocus::Goods(1)));
+            // Opened again, the mouse is forgotten.
+            tick(&mut s, at(l.list.rows[3].center()));
+            s.opened();
+            assert_eq!(s.card_focus(), Some(ShopFocus::Goods(1)));
+
+            // Every one of the goods has a card, a plain potion too.
+            for (i, item) in stock.items.iter().enumerate() {
+                let r = l.list.rows[i];
+                let card = card_for(&l.frame, &ch, &stock, ShopFocus::Goods(i), 1, r);
+                let name = &card.expect("a card").texts[0].text;
+                assert!(item.name.starts_with(name.as_str()));
+            }
+            let empty = ShopFocus::Own(Place::Backpack(20));
+            let r = l.cell(Place::Backpack(20)).unwrap();
+            assert!(card_for(&l.frame, &ch, &stock, empty, 1, r).is_none());
+        }
     }
 
     #[test]
@@ -1876,11 +1979,11 @@ mod tests {
         }
         // On the stall: what it is, its price, and the light it would give.
         for (i, item) in stock.items.iter().enumerate() {
-            let ((title, _, detail, tag), note) = status(&ch, &stock, ShopFocus::Goods(i), 1);
-            assert_eq!((title, detail), (item.name.clone(), item.summary()));
-            assert!(tag.contains(&("Lights the dark".to_string(), inv::GOOD)));
+            let (title, .., tag) = status(&ch, &stock, ShopFocus::Goods(i));
+            assert_eq!(title, item.name);
+            assert!(changes(&ch, item, 1).contains(&"Lights the dark".to_string()));
             let price = shop::buy_price(item);
-            assert!(price > 0 && note.unwrap().0.contains(&price.to_string()));
+            assert!(price > 0 && tag[0].0.contains(&price.to_string()));
         }
         // In the pack, what the merchant pays; worn, the lantern is shown
         // with the rest and not for sale.
@@ -1892,12 +1995,12 @@ mod tests {
             .find(|&p| ch.inventory.get(p).is_some_and(|i| i.name == "Lantern"))
             .unwrap();
         let paid = shop::sell_price(ch.inventory.get(lantern).unwrap());
-        let (_, note) = status(&ch, &stock, ShopFocus::Own(lantern), 1);
-        assert_eq!(note, Some((format!("Sells for {paid}"), GOLD)));
+        let (.., tag) = status(&ch, &stock, ShopFocus::Own(lantern));
+        assert_eq!(tag, [(format!("Sells for {paid}"), GOLD)]);
         assert_eq!(ch.inventory.equip(lantern), Ok(Slot::Lantern));
         let worn = Place::Equipped(Slot::Lantern);
-        let (_, note) = status(&ch, &stock, ShopFocus::Own(worn), 1);
-        assert_eq!(note.map(|n| n.0), Some(WORN_NOT_SOLD.to_string()));
+        let (.., tag) = status(&ch, &stock, ShopFocus::Own(worn));
+        assert_eq!(tag[0].0, WORN_NOT_SOLD);
         for (w, h) in SIZES {
             assert!(
                 drawn(&ShopScreen::new(), &ch, &stock, w, h) > 300,
@@ -1916,7 +2019,7 @@ mod tests {
         let worn = ch.inventory.armour();
         let offered = worn - ch.inventory.equipped(Slot::Head).unwrap().armour() + helm.armour();
         for depth in [1, 6, 11] {
-            let ((.., tag), _) = status(&ch, &stock, ShopFocus::Goods(2), depth);
+            let said_all = changes(&ch, helm, depth);
             let blow = inv::ordinary_blow(depth);
             let (from, to) = (
                 inv::turned_percent(worn, blow),
@@ -1927,12 +2030,12 @@ mod tests {
             } else {
                 format!("Turns {from}% to {to}%")
             };
-            assert!(tag.iter().any(|(t, _)| *t == said), "{depth}: {tag:?}");
+            assert!(said_all.contains(&said), "{depth}: {said_all:?}");
         }
         // A ring carries no armour and changes none worn: nothing to say.
-        let ((.., tag), _) = status(&ch, &stock, ShopFocus::Goods(3), 1);
-        let turns = |t: &str| t.to_lowercase().contains("turns");
-        assert!(tag.iter().all(|(t, _)| !turns(t)), "{tag:?}");
+        let said = changes(&ch, &stock.items[3], 1);
+        let turns = |t: &String| t.to_lowercase().contains("turns");
+        assert!(!said.iter().any(turns), "{said:?}");
     }
 
     #[test]
@@ -2023,7 +2126,7 @@ mod tests {
     }
 
     #[test]
-    fn an_enchanted_piece_shows_its_glint_and_its_card_inside_the_screen() {
+    fn every_piece_shows_its_card_inside_the_screen_and_an_enchanted_one_its_glint() {
         for (w, h) in SIZES {
             let l = ShopLayout::new(w, h);
             let f = &l.frame;
@@ -2052,25 +2155,16 @@ mod tests {
             ch.inventory.equip(at).expect("a ring on");
 
             // Beside every row of goods and every cell of the player's that
-            // holds something enchanted, on the screen and off what it names.
-            let mut places: Vec<(Rect, &Item)> = l
-                .list
-                .rows
-                .iter()
-                .zip(&stock.items)
-                .map(|(r, i)| (*r, i))
-                .collect();
-            for (place, r) in l.cells() {
-                if let Some(item) = ch.inventory.get(place) {
-                    places.push((r, item));
-                }
-            }
+            // holds something, on the screen and off what it names.
+            let rows = l.list.rows.iter().enumerate();
+            let mut places: Vec<(Rect, ShopFocus)> =
+                rows.map(|(i, r)| (*r, ShopFocus::Goods(i))).collect();
+            places.extend(l.cells().map(|(p, r)| (r, ShopFocus::Own(p))));
             let mut cards = 0;
-            for (r, item) in places {
-                if item.enchants.is_empty() {
+            for (r, focus) in places {
+                let Some(card) = card_for(f, &ch, &stock, focus, 1, r) else {
                     continue;
-                }
-                let card = inv::item_card(&f.kit, item, &[], r, f.panel);
+                };
                 cards += 1;
                 let c = card.rect;
                 let shadow = Rect::new(c.x + 4.0 * k, c.y + 5.0 * k, c.w, c.h);
@@ -2079,6 +2173,7 @@ mod tests {
                     "{w}x{h}: {c:?}"
                 );
                 assert!(!c.overlaps(&r), "{w}x{h}: the card hides what it names");
+                assert!(!shadow.overlaps(&f.status), "{w}x{h}: hides the price");
                 for t in &card.texts {
                     assert!(c.encloses(&t.rect), "{w}x{h}: {:?} overflows", t.text);
                 }

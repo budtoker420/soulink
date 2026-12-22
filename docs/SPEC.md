@@ -1068,17 +1068,19 @@ keeps.
   beside its cell, and that card is the only place the inventory describes
   an item, so it says everything: its name, quality and kind, its damage or
   armour and how a weapon handles, every bonus, the floor it was made for,
-  what it sells for, each enchant and what it does, and last what wearing
-  it would change: the damage dealt, the attributes, the share of a blow
-  turned and the light. A bare equipment cell's card names the slot. No
-  card shows while an item is being moved, or with the mouse off every
-  cell. The bar along the bottom gives the mouse and key hints and the
-  screen's messages.
+  what it sells for, each enchant and what it does, and last what it would
+  take the place of and what wearing it would change: the damage dealt, the
+  attributes, the share of a blow turned, the light and the enchants; or
+  that the character's trait refuses it. A bare equipment cell's card
+  names the slot. No card shows while an item is being moved, or with the
+  mouse off every cell, and none covers the bar. The bar along the bottom
+  gives the mouse and key hints and the screen's messages.
   **(proposed)** Pointing at a cell selects it, so the keys act on what is
   under the mouse: X drops it, Enter or E equips or uses it, Space picks it
   up. A left click picks up and puts down, a right click equips or uses,
   and Shift with a right click drops. Pointing at an attribute only
-  describes it, since a point spent is spent for good.
+  describes it, since a point spent is spent for good, and there the keys
+  leave items alone.
   **(proposed)** The perks and skills, all six (the Monk's four), stand in
   two columns, the rows drawn closer and in smaller lettering when a trait
   and the enchants worn leave less room. A trained skill shows the "Skill" tag and its key
@@ -1679,9 +1681,11 @@ keeps.
   price, in red with what the purse is short by when it cannot cover it.
   The list scrolls. On the right are the pack and the belt, and the worn
   gear, which is not for sale until it is taken off. The purse is in the
-  header. The status bar names what is selected or under the mouse, how
-  gear compares with what is worn, and its price: the asking price for
-  goods, what the merchant pays for the player's own. Arrows or WASD move
+  header. The item selected or under the mouse, goods or the player's own,
+  shows the inventory's card beside it (section 4.5) with all there is to
+  know of it and how gear compares with what is worn; it goes away when the
+  mouse is off everything. The status bar names the item and its price: the
+  asking price for goods, what the merchant pays for the player's own. Arrows or WASD move
   within a side and cross at its edge, Space crosses at any time, Enter or
   E buys or sells; with the mouse a click selects and a second click, or a
   right click, buys or sells. **The jeweller's screen** is the same one

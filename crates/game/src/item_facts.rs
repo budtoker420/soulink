@@ -11,7 +11,7 @@
 //! for anything loot can make.
 
 use crate::{
-    combat::{ARROW_COST, Attack, HEAVY_COST, LIGHT_COST, SHIELD_BLOCK, Weapon},
+    combat::{ARROW_COST, Attack, FINISHER_COST, HEAVY_COST, LIGHT_COST, SHIELD_BLOCK, Weapon},
     items::{Attribute, Consumable, Item, ItemKind, LightSource, OffHandKind},
     potions::SIGHT_TIME,
     run::Run,
@@ -185,7 +185,9 @@ fn name_and_effect(what: Consumable) -> (String, String) {
 fn handling(kind: WeaponKind) -> [String; 3] {
     let w = kind.def().handling;
     let costs = match w.attack {
-        Attack::Melee => format!("{LIGHT_COST} stamina a light swing, {HEAVY_COST} a heavy"),
+        Attack::Melee => {
+            format!("Stamina: {LIGHT_COST} light, {FINISHER_COST} finisher, {HEAVY_COST} heavy")
+        }
         // Only a melee weapon can be raised to guard.
         Attack::Ranged => format!("{ARROW_COST} stamina a shot, cannot block"),
         Attack::Magic => format!("{} mana a cast, cannot block", w.mana_cost),
@@ -438,7 +440,7 @@ mod tests {
         let want = [
             (Tone::Plain, "14-22 damage"),
             (Tone::Plain, "Slow and weighty, long reach, wide arc"),
-            (Tone::Plain, "6 stamina a light swing, 28 a heavy"),
+            (Tone::Plain, "Stamina: 6 light, 12 finisher, 28 heavy"),
             (Tone::Plain, "Damage by Strength, speed by Dexterity"),
             (Tone::Bonus, "+3 Strength"),
             (Tone::Penalty, "-1 Agility"),

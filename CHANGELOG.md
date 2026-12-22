@@ -61,12 +61,15 @@ spec (`docs/SPEC.md`) holds the current ones.
 #### The inventory, pointed at
 
 - **Every item has a card**, not only the enchanted ones, and it says all
-  there is to know: damage or armour, how a weapon handles, every bonus,
-  the floor it was made for, what it sells for, enchants, and what wearing it would change,
-  the damage dealt among it. Bonuses on weapons and armour were listed
-  nowhere before.
-- **The bar at the bottom no longer describes items.** It holds the mouse
-  and key hints, and the screen's messages.
+  there is to know: damage or armour, how a weapon handles, every bonus, the
+  floor it was made for, what it sells for, enchants, what it would take the
+  place of and what wearing it would change, damage and enchants among it.
+  Bonuses on weapons and armour were listed nowhere before.
+- **The merchant's and the jeweller's screens show the same card** for
+  everything on the stall and everything of yours, with how it compares with
+  what you wear. Their status bar keeps to the name and the price.
+- **The inventory's bar at the bottom no longer describes items.** It holds
+  the mouse and key hints, and the screen's messages.
 - **Pointing at an item selects it**, so X, Enter and Space act on it with no
   click first.
 - **Shift + right click drops** the item under the mouse. X still does too.

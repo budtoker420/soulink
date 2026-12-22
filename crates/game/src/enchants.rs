@@ -183,7 +183,7 @@ impl Enchant {
                 cap: 15,
                 grows_with_depth: false,
                 unsuited: &[],
-                describe: |p| format!("Heals for {p}% of damage dealt"),
+                describe: |p| format!("Heals {p}% of damage, half that at range"),
             },
             Self::Runed => &EnchantDef {
                 name: "Runed",

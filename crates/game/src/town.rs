@@ -540,6 +540,8 @@ impl World {
             town.greeted = Some((role, now));
         }
         self.dealing = Some(role);
+        self.shop.opened();
+        self.jeweller.opened();
         self.inventory_open = false;
         self.map_open = false;
         self.player.prev_pos = self.player.pos;
