@@ -775,7 +775,7 @@ keeps.
 - Items are generated: a base type, a rarity tier and rolled bonus properties,
   scaled by floor depth.
 - **(proposed)** **Bases.** Every piece of gear but a weapon is made as
-  one of the bases for where it goes, fifty-eight in all. The base gives
+  one of the bases for where it goes, eighty-six in all. The base gives
   the piece its name, says how much of the usual armour it carries, and
   may favour an attribute: a piece of it then always carries one bonus
   more, on that attribute, beside what its rarity rolls (which go on the
@@ -784,25 +784,25 @@ keeps.
   - **Armour comes in four makes.** Plate carries a quarter more armour
     than mail and nothing else. Mail is the measure. Leather carries a
     fifth less and favours Dexterity or Agility; cloth two fifths less
-    and favours Intelligence or Wisdom. Every armour slot has one of
-    each:
+    and favours Intelligence or Wisdom. Every armour slot has at
+    least one of each. A figure is a base's share of what its make
+    carries, where that is not the whole:
 
     | Slot | Plate | Mail | Leather | Cloth |
     |---|---|---|---|---|
-    | Head | Helm | Coif | Hood (Agility) | Cowl (Intelligence) |
-    | Shoulders | Pauldrons | Spaulders | Epaulettes (Dexterity) | Mantlet (Wisdom) |
-    | Chest | Cuirass | Hauberk | Jerkin (Dexterity) | Robe (Intelligence) |
-    | Hands | Gauntlets | Bracers | Gloves (Dexterity) | Wraps (Wisdom) |
-    | Waist | Girdle | Fauld | Belt (Agility) | Sash (Intelligence) |
-    | Legs | Greaves | Chausses | Leggings (Agility) | Breeches (Wisdom) |
-    | Feet | Sabatons | Treads | Boots (Agility) | Slippers (Intelligence) |
+    | Head | Helm, great helm (1.12), sallet (0.92) | Coif, kettle hat (0.95), bascinet (1.1) | Hood (Agility), skullcap (Dexterity) | Cowl (Intelligence), crown (0.6, Wisdom) |
+    | Shoulders | Pauldrons, gorget (0.95) | Spaulders, aventail (1.05) | Epaulettes (Dexterity), ailettes (Agility) | Mantlet (Wisdom), shawl (Intelligence) |
+    | Chest | Cuirass, breastplate (0.9) | Hauberk, haubergeon (0.92), brigandine (1.12), vestment, gambeson (0.85) | Jerkin (Dexterity), doublet (Agility) | Robe (Intelligence), habit (Wisdom) |
+    | Hands | Gauntlets, vambraces (0.95) | Bracers, mitts (1.05) | Gloves (Dexterity) | Wraps (Wisdom), cuffs (Intelligence) |
+    | Waist | Girdle, tassets (0.95) | Fauld, war belt (0.95) | Belt (Agility), baldric (Dexterity) | Sash (Intelligence), cincture (Wisdom) |
+    | Legs | Greaves, cuisses (0.95) | Chausses, splints (1.08) | Leggings (Agility), kilt (Dexterity) | Breeches (Wisdom), hose (Intelligence) |
+    | Feet | Sabatons, sollerets (0.95) | Treads, clogs (0.85) | Boots (Agility), buskins (Dexterity) | Slippers (Intelligence), sandals (Wisdom) |
 
-    Three more are odd ones out: a **brigandine**, plate sewn into cloth,
-    carries an eighth more than a hauberk and is found half as often; a
-    **vestment**, a monk's, padded and bound as stout as mail, carries
-    what a hauberk does and is found half as often; a **crown** carries
-    hardly more than a third of a coif's armour, favours Wisdom, and is
-    seldom found.
+    The first of each is the usual one; the others are found from half as
+    often to four times in five, and a crown one time in three. Not all
+    are what their make says: a brigandine is plate sewn into cloth, a
+    vestment and a gambeson are padding, and clogs are wood, but each is
+    as stout as mail or near it, and counts as mail.
   - **The rest.** A shield is a buckler (seven tenths of a shield's
     armour, favouring Dexterity), a shield or a tower shield (a third
     more, nothing else). A focus is a skull (Vitality), a tome
@@ -824,9 +824,9 @@ keeps.
     the Barbarian and the Monk mostly find plate and mail, the Ranger
     mail and leather, the Mage mail and cloth. Nothing stops anyone wearing any
     of it.
-  - The base is in the making only. A piece keeps its name, its armour
-    and its bonuses, not which base it came from; its picture is its
-    slot's.
+  - A piece keeps its name, its armour and its bonuses, not which base
+    it came from: that is read back from its name, and gives it its model,
+    seen on the floor, in its picture and on the hero.
 - **(proposed)** **Valuables** are jewellery good for nothing but selling:
   never worn, with no bonus and no enchant, each taking a cell of the pack
   (never the belt) until it is sold.
@@ -1816,7 +1816,7 @@ to hold every one, in the order they are declared. All of it is in
 | Weapon form | `forms.rs`, `Form::def` | A kind and its row: name, the kind of weapon it is, how often it is made, its share of the kind's damage, the attribute it favours. Then its model, in `models/arsenal/`, about the size of the kind's others. Its picture and its place in the hand and on the hero follow from that. |
 | Enchant | `enchants.rs`, `Enchant::def` | A kind and its row: name, key, prefix, suffix, unit, range, cap, what it says it does, the classes it does not suit. Its sound, if it makes one, and where it fits. One that only scales a number the fight already reads needs no more; a new effect also needs its number in `Gear` and the line in `combat.rs` that reads it. |
 | Rarity | `items.rs`, `Rarity::def` | A kind and its row: name, save number, colour, shine, damage and armour, bonuses, enchants, name words, drop and stock weights, worth, and what a valuable of it is made of and is worth. |
-| Base piece of gear | `gear.rs`, `Base::def` | A kind and its row: name, where it goes, its make if it is armour, its share of the usual armour, the attribute it favours, how often it is made. Nothing else has to learn of it. The four makes of armour are a table beside it, `Make::def`: name, share of armour, the attributes it is for. |
+| Base piece of gear | `gear.rs`, `Base::def` | A kind and its row: name, where it goes, its make if it is armour, its share of the usual armour, the attribute it favours, how often it is made. Then its model (armour in `models/wardrobe/`), and for armour how it sits on the hero (`figure.rs`, `worn`). The four makes of armour are a table beside it, `Make::def`: name, share of armour, the attributes it is for. |
 | Valuable | `valuables.rs`, `Valuable::def` | A kind and its row: name, save word, worth, how often it turns up, picture, and the model it lies on the floor as. Then the picture. |
 | Trove | `loot.rs`, `Trove::def` | A kind and its row: name, how many things it holds, the share of them that are valuables, what the rest are rolled as, its luck. Then the prop that stands for it. |
 | Prop | `decor.rs`, `PropKind::def` | A kind and its row: name, model, what it is made of, radius, blows to smash, what its loot is rolled as, how it sounds struck, its letter on the printed map. Then a model, and where it stands (`Placer::furnish`, or `Theme::trove` for a trove). |

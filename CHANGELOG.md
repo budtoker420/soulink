@@ -18,6 +18,12 @@ spec (`docs/SPEC.md`) holds the current ones.
   cleavers, sickles, flails, halberds, hornbows, repeaters. The lighter
   ones trade 2 to 10% of their damage for a bonus on an attribute; the
   heavy ones hit 2 to 8% harder.
+- **Fifty-nine pieces of armour**, where there were thirty-one, each with a
+  model of its own: great helms, kettle hats, bascinets and sallets;
+  gorgets, aventails and shawls; breastplates, gambesons, doublets and
+  habits; tassets, baldrics and cinctures; cuisses, splints, hose and
+  kilts; sollerets, buskins, clogs and sandals. The hero wears each where
+  it belongs.
 - **Weapons are held so that you can see them**: axes and bows were held
   edge-on and looked like sticks. They show their flat at rest and turn the
   edge forward for the blow.

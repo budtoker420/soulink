@@ -76,9 +76,10 @@ Working today:
   the Monk's quarterstaff. Each comes in at least six forms, seventy in
   all, from a hatchet to an executioner's axe, and every one is modelled as
   what its name says.
-- **Gear**: every piece but a weapon is made as one of fifty-eight bases.
+- **Gear**: every piece but a weapon is made as one of eighty-six bases,
+  each modelled as what its name says.
   Armour comes in plate, mail, leather and cloth for every slot (a helm, a
-  coif, a hood or a cowl for the head): plate turns the most, and leather
+  kettle hat, a hood or a cowl for the head): plate turns the most, and leather
   and cloth give up armour for a bonus of their own. There are bucklers and
   tower shields, tomes, orbs and censers, capes and mantles, torcs, signets
   and totems, each favouring an attribute, and loot leans to what suits the
