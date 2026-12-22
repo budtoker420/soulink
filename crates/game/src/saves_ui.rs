@@ -941,7 +941,7 @@ mod tests {
                 .map(|i| Summary {
                     id: SaveId(format!("many-{i}")),
                     name: format!("Character {i}"),
-                    class: Class::ALL[i % 3],
+                    class: Class::ALL[i % Class::ALL.len()],
                     level: 1 + i as u32,
                     at: Where::Floor {
                         depth: 1 + i as u32,
@@ -1061,7 +1061,10 @@ mod tests {
                 (p.played_right, PLAYED_COL, "Last played"),
             ] {
                 assert!(label.width(caption) <= col * k, "{caption}");
-                assert!(right - label.width(caption) > p.text_x + f.title().width("Barbarian"));
+                for class in Class::ALL {
+                    let name_end = p.text_x + f.title().width(class.name());
+                    assert!(right - label.width(caption) > name_end, "{class:?}");
+                }
             }
             // A name of fourteen letters at least, twenty at the design size
             // and up, and the line under it.
@@ -1069,7 +1072,10 @@ mod tests {
             assert!(body.width("Fourteen chars") <= room, "{w}x{h}");
             if w >= 1280 {
                 assert!(body.width("Twenty letters, near") <= room, "{w}x{h}");
-                assert!(small.width("Level 12 Barbarian   Town, before layer 4") <= room);
+                for class in Class::ALL {
+                    let line = format!("Level 12 {}   Town, before layer 4", class.name());
+                    assert!(small.width(&line) <= room, "{line}");
+                }
             }
             // The two lines stay in the row, clear of each other.
             let r = l.list.rows[0];
