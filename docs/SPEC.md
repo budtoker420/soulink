@@ -1389,10 +1389,18 @@ keeps.
   | Monk | Open Palm | 4 | 550 | 10% more damage with melee weapons and bare hands |
   | Monk | Light Step | 6 | 1,100 | Walks and runs 6% faster |
   | Monk | Unmoved | 9 | 2,800 | A blocked blow lets 35% less of its damage through |
+  | Apprentice | Hard Knocks | 2 | 150 | 12% more maximum health |
+  | Apprentice | By Rote | 4 | 550 | 8% more damage with every kind of weapon |
+  | Apprentice | Long Hours | 6 | 1,100 | Stamina and mana come back 30% faster |
+  | Apprentice | Masterpiece | 9 | 2,800 | 12% more damage with every kind of weapon |
   | Necromancer | Grave Cold | 2 | 150 | 15% more maximum health |
   | Necromancer | Last Rites | 4 | 550 | What it raises fights on for 5 more seconds |
   | Necromancer | Black Well | 6 | 1,100 | 30% more maximum mana |
   | Necromancer | Black Tongue | 9 | 2,800 | 15% more damage with staves and wands |
+  | Swashbuckler | Sea Legs | 2 | 150 | Walks and runs 6% faster |
+  | Swashbuckler | Cut and Thrust | 4 | 550 | 10% more damage with melee weapons and bare hands |
+  | Swashbuckler | Full Sails | 6 | 1,100 | 25 more maximum stamina |
+  | Swashbuckler | Turned Blade | 9 | 2,800 | A blocked blow lets 35% less of its damage through |
   | Rogue | Soft Soles | 2 | 150 | Walks and runs 7% faster |
   | Rogue | Knife Work | 4 | 550 | 10% more damage with melee weapons and bare hands |
   | Rogue | Catch Breath | 6 | 1,100 | Stamina comes back 30% faster |
@@ -1480,10 +1488,12 @@ keeps.
   | Class | Identity |
   |---|---|
   | Barbarian | Heavy hitter but slow. |
-  | Ranger | Excels with bows, the crossbow among them. Guns come only with the Steampunk trait. |
+  | Ranger | Excels with bows, the crossbow among them. Its own guns come only with the Steampunk trait. |
   | Mage | A master of magic but physically incapable. |
   | Monk | Tanky, with limited weaponry. |
+  | Apprentice | A master of one. |
   | Necromancer | Reanimates the dead. |
+  | Swashbuckler | Excels with blades. |
   | Rogue | Conniving and tricky. |
 
   **(proposed)** The classes as they start:
@@ -1494,7 +1504,9 @@ keeps.
   | Ranger | 9 | 10 | 14 | 15 | 7 | 8 | Dexterity, Agility | Bow | None | Quiver, cloak |
   | Mage | 5 | 5 | 8 | 9 | 15 | 14 | Intelligence, Wisdom | Wand | Focus | Cloak |
   | Monk | 12 | 15 | 11 | 10 | 5 | 7 | Vitality, Strength | Quarterstaff | None | Cloak |
+  | Apprentice | 11 | 10 | 10 | 11 | 10 | 10 | Strength, Dexterity | The one picked | Shield, or a focus with a wand | Cloak |
   | Necromancer | 5 | 8 | 8 | 7 | 15 | 14 | Intelligence, Wisdom | Staff | Focus, with a wand | Cloak |
+  | Swashbuckler | 13 | 10 | 11 | 14 | 6 | 6 | Dexterity, Strength | Sword | Shield | Cloak |
   | Rogue | 10 | 9 | 13 | 14 | 6 | 9 | Dexterity, Agility | Dagger | Shield | Cloak |
 
   Each sets out with its weapon in hand, a plain chest piece (a hauberk,
@@ -1507,6 +1519,12 @@ keeps.
   carries one. Its bare hands deal 5 points more than anyone else's
   (before Strength), about a common sword's damage a second on the first
   floor, with a fist's reach and speed, so it can fight without one.
+  **(proposed)** The Apprentice sets out with the weapon it has picked to
+  specialise in, and a plain buckler beside a one-handed one (a focus with
+  a wand). With a staff or a wand it wears a robe, has the Mage's mana
+  potion, and its loot and the merchant's goods lean as a Mage's do; with
+  a bow or a crossbow as a Ranger's. Only that one kind of weapon is what
+  its loot leans to.
   **(proposed)** The Rogue's is the **dagger** (section 4.5), and it fights
   with swords too: both are light weapons, which its poison coats.
 
@@ -1527,15 +1545,19 @@ keeps.
   | Mage | Believer | Each point of Wisdom counts as 0.7 of a point of Vitality towards maximum health. | 40% less spell power |
   | Monk | Ironfist **(proposed)** | Each floor completed bare-handed, down its stairs or through its boss's portal, adds 2 Strength, up to 25 floors. A run with it sets out bare-handed. | No weapon can be equipped: the inventory refuses one, the merchant stocks none and loot leans to no kind of weapon |
   | Monk | Master's Disciple **(proposed)** | 100% more experience from everything. | 100% less coin found: none at all from kills, chests or secret rooms. Coin from selling is not found and still pays |
-  | Rogue | Barter **(proposed)** | The merchant and the jeweller take treasure in place of coin, at the whole of its worth (section 4.5). Luck with everything found in the dungeon is 150% better, two and a half times anyone's: the first floor gives what others find on the thirty-first. Luck that grows with depth and this together stop at three times, where depth alone stops, so legendaries stay a real event. | 100% less coin found, as for a Master's Disciple. The trainer takes nothing but coin: selling gear, or treasure to the jeweller, pays for lessons |
-  | Rogue | Thief **(proposed)** | The black market deals with them (sections 4.1b and 4.5): gear for three quarters of the honest price, and the smoke bombs and venom vials only a Rogue can use. | The merchant and the jeweller will not trade with them, and four of the black market's ten pieces of gear are unidentified |
+  | Apprentice | Well Disciplined **(proposed)** | 3 more of every attribute. | No medium or heavy armour: plate and mail are refused, and never among its loot or the merchant's goods. A shield is no armour and stays |
+  | Apprentice | Spell Specialization **(proposed)** | 4 more Intelligence and Wisdom, and a kind of magic to specialise in. | Only the staff or the wand can be picked, and steel and string are 30% weaker and slower on top of the 40% any other weapon is |
   | Necromancer | Gravelord **(proposed)** | A quarter of those raised rise as elites. | 7 less Intelligence, and elites are 60% more common on every floor |
   | Swashbuckler | Captain **(proposed)** | A deckhand fights alongside (below). After each swing of the player's that lands, its next blow is followed straight by another. | Nothing |
+  | Swashbuckler | Parrrley **(proposed)** | A flintlock on R (below), 5.5 seconds to reload. An enemy the bullet itself fells pays 40% more coin. | Nothing |
+  | Rogue | Barter **(proposed)** | The merchant and the jeweller take treasure in place of coin, at the whole of its worth (section 4.5). Luck with everything found in the dungeon is 150% better, two and a half times anyone's: the first floor gives what others find on the thirty-first. Luck that grows with depth and this together stop at three times, where depth alone stops, so legendaries stay a real event. | 100% less coin found, as for a Master's Disciple. The trainer takes nothing but coin: selling gear, or treasure to the jeweller, pays for lessons |
+  | Rogue | Thief **(proposed)** | The black market deals with them (sections 4.1b and 4.5): gear for three quarters of the honest price, and the smoke bombs and venom vials only a Rogue can use. | The merchant and the jeweller will not trade with them, and four of the black market's ten pieces of gear are unidentified |
 
   Attack speed here is the windup and recovery of melee and ranged
   weapons. A trait's shares work on top of the attributes' and the perks',
   outside the attributes' limits. Rage burning and the wait since the last
-  kill are over in a moment and are not saved; rage stored, stacks,
+  kill are over in a moment and are not saved, nor is a flintlock's
+  reload; rage stored, stacks,
   surges and Ironfist's floors are. Ironfist's 25 floors are five layers'
   worth, as Powersurge stops at 20 kills: layers are endless.
 - **(proposed)** **Enchants and growth** (section 4.5). Ironhand's points
@@ -1545,20 +1567,56 @@ keeps.
   Leeching's share adds to what Bloodinfused's burning rage gives back.
   Giant-slayer's share adds with the other enchants' on a blow, and Big
   Game Hunter's 25% multiplies on top of the lot.
+- **(proposed)** **The flintlock** (`flintlock.rs`), a Swashbuckler's with
+  Parrrley. R fires it, whatever is in the other hand, for no stamina: one
+  bullet, straight ahead at 40 tiles a second for up to 18 tiles, stopped
+  by the first wall, chest, prop or enemy, and passing allies by. It needs
+  a hand: not in the draw of a blow or a cast, in a skill, behind a guard
+  or in a dodge, though the recovery from a blow does not hold it up. A
+  press made up to 0.3 s too early waits.
+  - It deals what one second of light blows with the weapon in hand would,
+    or with a common sword of the floor if that is more, so it grows with
+    the character. That is 2.3 light blows of a sword on the first floor
+    and 3.4 on the tenth, 0.37 to 0.53 of an ordinary skeleton's health and
+    0.53 to 0.76 of a ghoul's: it finishes the wounded and never fells
+    either whole. Fired whenever it is loaded it adds 18% to the blade's
+    damage. Impact 20, knockback 0.5.
+  - It is no item: it is never lost, found, sold or seen in the pack, and
+    is held in view only for the half second it is fired in, in the left
+    hand, or in the right beside a bow.
 - **After 1.0**: the Ranger's *Steampunk* trait (guns, cogs as a second
-  currency, upgrade stations in the dungeon, pricier merchants). Since guns
-  come only with it, there are no guns at 1.0.
+  currency, upgrade stations in the dungeon, pricier merchants). Guns as
+  weapons, to be found, bought and carried, come only with it: at 1.0 there
+  are none but the Swashbuckler's flintlock.
 - **(proposed)** **Starting passives**: what a class has from the start,
-  whatever else is picked. **(proposed)** The Rogue's is *Poisoned Weapon*:
+  whatever else is picked. The Mage's is *Cracked the Books*: 20%
+  more maximum mana (spell memory, until that has a system of its own),
+  spell power and casting speed. The draft's price, 7 Vitality, is already
+  in the class's attributes: the Mage starts with 5. The Necromancer's is
+  told under Allies, below, and the Barbarian, the Ranger and the Monk
+  have none. **(proposed)** The Rogue's is *Poisoned Weapon*:
   every hit with a light weapon, a dagger or a sword, poisons, for 3 s at
   first and for longer and harder with each hit after (section 4.3), by the
   character's spell power. With it a Rogue with a dagger who keeps up
   brings a boss down in about nine tenths of the time a Barbarian with a
-  sword takes, having to stand closer to do it. The Mage has *Cracked the
-  Books*: 20%
-  more maximum mana (spell memory, until that has a system of its own),
-  spell power and casting speed. The draft's price, 7 Vitality, is already
-  in the class's attributes: the Mage starts with 5.
+  sword takes, having to stand closer to do it.
+- **(proposed)** **Weapon Specialization**, the Apprentice's passive
+  (`mastery.rs`). One kind of weapon is picked with the class and kept for
+  the run. With it in hand every level after the first adds 1% damage and
+  0.5% attack speed, up to 20% and 10% at level 21. Any other weapon is 40%
+  weaker and 40% slower. Bare hands are as they are. Measured on what a
+  character who keeps up carries, its sword deals about 6% less than a
+  Barbarian's on the first floor, 7% more on the eighth, and 27% more on
+  the tenth, where its last perk comes in.
+- **(proposed)** **Seadog**, the Swashbuckler's passive, for one-handed
+  blades: the sword and the dagger (a weapon's row says whether it is one,
+  `blade`). Every level after the first adds 0.5% attack speed, up to 10%
+  at level 21. And blows chain: a light blow or a finisher that lands on an
+  enemy saves 30% of its recovery, so the next follows at once. A miss, a
+  prop, a heavy and a blow there was not the stamina to pay for save
+  nothing, so a flurry lasts as long as the stamina does. Measured in the
+  fight itself, against a Barbarian's sword it deals 23 to 33% more over
+  the first four seconds and 3 to 12% more over half a minute.
 
 - **(proposed)** **Allies** (`allies.rs`): two classes do not fight alone.
   - **The raised.** *Putrid Magic* is the Necromancer's passive: an enemy
@@ -1649,9 +1707,12 @@ keeps.
   cannot read a newer save with anything trained, and leaves it alone. A
   weapon, a rarity, a potion, an enchant and a trait are each written by a
   save word of their own, kept apart from the name the screens show, so a
-  name can change without a save noticing.
+  name can change without a save noticing. **(proposed)** The Apprentice's
+  pick has a line of its own (`specialty = sword`); a save without one
+  reads as the first kind its trait allows.
 - On the command line, asking for a class, a place to start or something
-  to start with (`--class`, `--depth`, `--pos`, `--town`, `--xp`, `--skills`,
+  to start with (`--class`, `--trait`, `--specialty`, `--depth`, `--pos`,
+  `--town`, `--xp`, `--skills`,
   `--use-skill`, `--coins`, `--loot`, `--waystone`, `--light`, `--explored`,
   `--reveal`) skips both screens and begins that
   run at once as a new character, saved like any other.
@@ -1748,6 +1809,15 @@ keeps.
   as it always did. `--sounds` writes each new sound and `skills.wav`, the
   six used among a pack of five. These sounds have been measured and
   tested but not yet listened to by anyone.
+- **(proposed)** **The flintlock is seen and heard.** It comes up into the
+  free hand as it fires, kicks, and goes back under the coat within half a
+  second; a torch in that hand is out of view meanwhile, though its light
+  stays. Its muzzle burns for an instant, lights the room warmly for an
+  eighth of a second and lets out smoke and sparks along the shot; the
+  bullet is a thin hot streak that chips the wall it strikes. The bang is a
+  crack over a deep thud, with an echo off the halls, a step under a Nova.
+  Two small iron clicks say it is loaded again, and a press while it is not
+  gives the soft refusal of a skill that is not ready.
 - **(proposed)** **The skills are seen in the hand.** While a skill is
   under way the held weapon shows it in place of a swing. Whirl draws the
   weapon far back to the right and sweeps it across the whole view and on
@@ -1821,7 +1891,8 @@ keeps.
   in by a low bronze bell, and while there are attribute points to spend
   the HUD says so ("I  SPEND 3 POINTS"). A trait that keeps a count has a
   small gauge over the level: what is counted ("RAGE", "KILLS", "SURGE",
-  "IRON"),
+  "IRON", or "SHOT" for a flintlock, filling as it reloads, with the seconds
+  left),
   a slim bar in a colour of its own and the count, brighter while it is at
   work, with the key beside it ("R") when it can be loosed. Loosing the
   rage is heard as a rush of blood, too little rage as a dull beat, and
@@ -2043,7 +2114,7 @@ to hold every one, in the order they are declared. All of it is in
 |---|---|---|
 | Enemy | `bestiary.rs`, `EnemyKind::def` | A kind and its row: stats, charge, sidestep, the burst it goes off in when slain, its feats if it has any (a slam, a spell, a summons), the trophies a boss leaves, whether it takes up weapons, rank (ordinary, sub-boss, boss), share of its rank's spawns in each stratum, the size of its pack if it comes in one (what a kill of it is worth follows from that, `EnemyKind::kill_share`), experience, pay, loot luck, rig, what it sheds when struck and voice. Then the art the row asks for: a rig in `models` (model, joints, body, elite gear), a skin as a row of the texture layers, its sounds. And its arm in each pose in `anim.rs`, which the compiler lists. |
 | Class | `classes.rs`, `Class::def` | A kind and its row: name, save word, what it is known for, starting attributes and the two it leans on, the attribute its damage comes from, its weapon, off-hand piece and back pieces, what its bare hands add, the base its starting chest piece is made as, its potions, whether it spends mana, its passive, its emblem in strokes, and the perk numbers of saves from before keys (none for a new class). Then its weapons (a row's `class`), its traits, its perk list in `training.rs` and the enchants that do not suit it, each in its own table. The class screen shows four cards at a time and slides to the rest; its strip has room for eleven classes, and the number keys reach the first nine. |
-| Weapon | `weapons.rs`, `WeaponKind::def` | A kind and its row: name, save word, attack, handedness, class, name words, damage per second, how it handles in the player's hand and in an enemy's, how often an enemy carries it, model, icon, grip, sound and how it moves in the player's hands. Then a model, an icon and its moves (`moves/`): a set for one that is swung, in `one_handed.rs` or `two_handed.rs`, or its ways of shooting, in `shooting.rs`. `--hold <name> --moves <file.png>` pictures them all. A new grip or sound family only if none fits. |
+| Weapon | `weapons.rs`, `WeaponKind::def` | A kind and its row: name, save word, attack, handedness, whether it is a one-handed blade, class, name words, damage per second, how it handles in the player's hand and in an enemy's, how often an enemy carries it, model, icon, grip, sound and how it moves in the player's hands. Then a model, an icon and its moves (`moves/`): a set for one that is swung, in `one_handed.rs` or `two_handed.rs`, or its ways of shooting, in `shooting.rs`. `--hold <name> --moves <file.png>` pictures them all. A new grip or sound family only if none fits. |
 | Weapon form | `forms.rs`, `Form::def` | A kind and its row: name, the kind of weapon it is, how often it is made, its share of the kind's damage, the attribute it favours. Then its model, in `models/arsenal/`, about the size of the kind's others. Its picture and its place in the hand follow from that. |
 | Enchant | `enchants.rs`, `Enchant::def` | A kind and its row: name, key, prefix, suffix, unit, range, cap, what it says it does, the classes it does not suit. Its sound, if it makes one, and where it fits. One that only scales a number the fight already reads needs no more; a new effect also needs its number in `Gear` and the line in `combat.rs` that reads it. |
 | Rarity | `items.rs`, `Rarity::def` | A kind and its row: name, save number, colour, shine, damage and armour, bonuses, enchants, name words, drop and stock weights, worth, and what a valuable of it is made of and is worth. |
@@ -2056,7 +2127,7 @@ to hold every one, in the order they are declared. All of it is in
 | Lasting effect | `poison.rs`, `Lasting::def` | A kind and its row: how long the first dose lasts, what each more adds, the longest it runs, how many doses it grows by, how often it takes its toll. Then whatever gives a dose of it (`Ails::dose`), its tint in `anim.rs` and its sounds. |
 | Trained perk | `training.rs`, a `PerkDef` in its class's list | One row: key, name, what it says, sigil, level, price, effects. And the sigil's picture. The class screen has room for six lines to a class, the perks and the skills together, or four for a class that picks a weapon to specialise in. |
 | Skill | `skills.rs`, `Skill::def` | A kind and its row: name, what it says, key, cost in stamina or mana, cooldown, what it needs in hand, windup and recovery, sigil. Then what it does as it lands, its arm in `Combat::land_skill`, which the compiler lists; a row in its class's training list (`training.rs`) with its save key, level and price; the sigil's picture, which is its well on the HUD too; its sounds, its arms in `skill_started_cue` and `skill_landed_cue` in `sound/mod.rs`, which the compiler lists; and its motion in the hand in `moves/` (`skill_overlay`, or the melee, bow or staff pose it changes), which the compiler does not list, since a skill with no motion of its own is left at the weapon's. Each class has one skill to a key, or none at all (the Monk). |
-| Particle effect | `particles.rs`, `Effect::def` | A kind and its row: how many flecks, how fast, how far they spread and from how wide a place, gravity, drag, life, size, shape, whether they gather out of nothing, three colours, whether they are lit or glow, and whether they lie on the floor or are gone when they reach it. Then whatever sets it off, with one call to `Particles::burst`: an event of the fight in `particles/hooks.rs`, or anywhere else that has the world. Poison, Raise and Gunsmoke have rows and nothing yet that sets them off. |
+| Particle effect | `particles.rs`, `Effect::def` | A kind and its row: how many flecks, how fast, how far they spread and from how wide a place, gravity, drag, life, size, shape, whether they gather out of nothing, three colours, whether they are lit or glow, and whether they lie on the floor or are gone when they reach it. Then whatever sets it off, with one call to `Particles::burst`: an event of the fight in `particles/hooks.rs`, or anywhere else that has the world. |
 | Stratum | `strata.rs`, `Stratum::def` | A kind and its row: name, the stone of its passages (three walls and three floors that fit beside each other, a ceiling, a tint, whether beams cross it), its ambient, fog and torch colours, how often a room was each thing, and its litter. Then the texture layers it names, and its column in each enemy's `share` (`bestiary.rs`). |
 | Trait | `traits.rs`, `Trait::def` | A kind and its row: name, key, class, what it gives and costs, sigil, effects. Then its arm in what a kill, a tick and the gauge do, which the compiler lists. The class screen has room for two to a class. |
 | Texture layer | `textures/mod.rs`, `LAYERS` | A number and a row: name, what paints it, whether it is a patched picture or a finish that must tile. |
@@ -2099,6 +2170,9 @@ currency to the next one.
   Bloodinfused's rage, loosed on a key.
 - Starting passives for the Barbarian, the Ranger and the Monk, who have
   none.
+- Whether the Apprentice's 27% over a Barbarian's sword on the tenth floor
+  is the reward for mastering one weapon or too much of one, and whether a
+  flintlock should cost the Swashbuckler something.
 - Skills for the Monk, the Apprentice, the Necromancer, the Swashbuckler and
   the Rogue, who have none yet. And whether its fists should grow
   with depth as a weapon does, or Ironfist's Strength is growth enough.
