@@ -597,6 +597,33 @@ keeps.
   to a head. The HUD names them Skeleton Archer and Skeleton Mage.
 - **(proposed)** An armed enemy drops loot as any other does; it does not
   drop the weapon it carried.
+- **The Bloat.** A corpse swollen with gas, the third ordinary kind: slow,
+  fat and sturdy, bare-handed, with one heavy slow slam; it neither charges
+  nor springs aside. Slain, it swells for a moment and bursts, hurting
+  everything near it that it can see, the player and other enemies alike.
+  **(proposed)** Its numbers, on the first floor: 85 health, a blow of 24
+  (windup 0.6 s, recovery 1 s, reach 0.5, half-arc 60 degrees), poise 30,
+  1.0 tiles a second and 1.3 running a player down, radius 0.34, and it
+  notices a player within 7 tiles. It is 12% of the ordinary enemies, taken
+  from the skeletons (53% now, and 35% ghouls), pays 14 experience, and
+  2 to 5 coins 2 times in 5. Elites of it turn up as of any ordinary kind,
+  in riveted irons, and depth makes it stronger as it does them.
+  **(proposed)** The burst comes 0.7 s after the killing blow. The kill
+  counts, pays and drops loot at the blow; until it bursts the body is out
+  of the fight, does nothing and cannot be struck. Its trunk swells and
+  glows, it shudders, and a gurgle climbs to the moment it goes in a flash
+  and a ring of sickly light. It deals 1.5 times the bloat's own blow (36
+  on the first floor, 50 from an elite) to a body touching its own, falling
+  evenly to half of that at 1.3 tiles from its middle, measured to the
+  body's near side, and nothing beyond or behind a wall. A player dodges,
+  blocks or parries it as an enemy bolt's blast, and armour turns its share;
+  Thorns does not answer it. Undodged at its worst it takes 13 to 34% of the
+  health of a character who keeps up, by class and floor. Enemies take the
+  same damage, are thrown back up to 0.45 tiles and take up to 24 impact
+  against poise, both falling off with it; one slain by it is a kill like
+  any other, but by no weapon or spell, so nothing worn answers it. A bloat
+  slain by a burst swells and bursts in its turn. It breaks no props. A
+  game saved while one swells carries on with the rest of its fuse.
 
 ### 4.5 Loot and gear
 - Items drop from enemies and sit in chests and secret rooms. Among them,
@@ -1672,7 +1699,7 @@ to hold every one, in the order they are declared. All of it is in
 
 | Thing | Where | A new one takes |
 |---|---|---|
-| Enemy | `bestiary.rs`, `EnemyKind::def` | A kind and its row: stats, charge, sidestep, whether it takes up weapons, rank (ordinary, sub-boss, boss), share of its rank's spawns, experience, pay, loot luck, rig and voice. Then the art the row asks for: a rig in `models` (model, joints, body, elite gear), a skin as a row of the texture layers, its sounds. And its arm in each pose in `anim.rs`, which the compiler lists. |
+| Enemy | `bestiary.rs`, `EnemyKind::def` | A kind and its row: stats, charge, sidestep, the burst it goes off in when slain, whether it takes up weapons, rank (ordinary, sub-boss, boss), share of its rank's spawns, experience, pay, loot luck, rig and voice. Then the art the row asks for: a rig in `models` (model, joints, body, elite gear), a skin as a row of the texture layers, its sounds. And its arm in each pose in `anim.rs`, which the compiler lists. |
 | Class | `classes.rs`, `Class::def` | A kind and its row: name, save word, what it is known for, starting attributes and the two it leans on, the attribute its damage comes from, its weapon, off-hand piece and back pieces, what its bare hands add, the base its starting chest piece is made as, its potions, whether it spends mana, its passive, its emblem in strokes, and the perk numbers of saves from before keys (none for a new class). Then its weapons (a row's `class`), its traits, its perk list in `training.rs` and the enchants that do not suit it, each in its own table. The class screen has room for four cards, closing up on a narrow window. |
 | Weapon | `weapons.rs`, `WeaponKind::def` | A kind and its row: name, save word, attack, handedness, class, name words, damage per second, how it handles in the player's hand and in an enemy's, how often an enemy carries it, model, icon, grip, sound and first-person pose. Then a model and an icon. A new grip, sound family or pose only if none fits. |
 | Enchant | `enchants.rs`, `Enchant::def` | A kind and its row: name, key, prefix, suffix, unit, range, cap, what it says it does, the classes it does not suit. Its sound, if it makes one, and where it fits. One that only scales a number the fight already reads needs no more; a new effect also needs its number in `Gear` and the line in `combat.rs` that reads it. |

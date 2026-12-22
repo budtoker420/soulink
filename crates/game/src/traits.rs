@@ -1211,7 +1211,12 @@ mod tests {
         assert!(close(big_game(&ch), 1.0 + BIG_GAME));
         assert_eq!(boons(&ch), Boons::NONE);
         assert!(leaves_trophy(&ch, EnemyKind::Lord));
-        for kind in [EnemyKind::Skeleton, EnemyKind::Ghoul, EnemyKind::Brute] {
+        for kind in [
+            EnemyKind::Skeleton,
+            EnemyKind::Ghoul,
+            EnemyKind::Bloat,
+            EnemyKind::Brute,
+        ] {
             assert!(!leaves_trophy(&ch, kind));
         }
         assert_eq!(gauge(&ch), None);

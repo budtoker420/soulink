@@ -49,6 +49,9 @@ pub struct EnemyState {
     pub health: f32,
     /// Whether it had noticed the player.
     pub awake: bool,
+    /// Seconds it had been swelling, if it was slain and yet to burst (see
+    /// [`crate::combat::Mind::Swelling`]).
+    pub swelling: Option<f32>,
 }
 
 /// What has changed on a floor of the dungeon since it was made.
@@ -270,18 +273,21 @@ fn bits_text(bits: &[bool]) -> String {
 fn floor_lines(f: &FloorState, line: &mut impl FnMut(&str, String)) {
     line("floor", format!("{:016x}", f.fingerprint));
     for e in &f.enemies {
-        line(
-            "enemy",
-            format!(
-                "{:016x} {} {} {} {} {}",
-                e.loot_seed,
-                e.pos.x,
-                e.pos.y,
-                e.yaw,
-                e.health,
-                u8::from(e.awake)
-            ),
+        let mut text = format!(
+            "{:016x} {} {} {} {} {}",
+            e.loot_seed,
+            e.pos.x,
+            e.pos.y,
+            e.yaw,
+            e.health,
+            u8::from(e.awake)
         );
+        // Written only of one about to burst, so that every other line
+        // reads as it always did.
+        if let Some(t) = e.swelling {
+            text.push_str(&format!(" {t}"));
+        }
+        line("enemy", text);
     }
     let chests: String = f
         .chests_open
@@ -888,6 +894,15 @@ fn parse_floor(lines: &Lines<'_>) -> Result<FloorState, String> {
             yaw: w.float()?,
             health: w.float()?,
             awake: w.num::<u8>()? != 0,
+            swelling: match w.next() {
+                None => None,
+                Some(t) => Some(
+                    t.parse()
+                        .ok()
+                        .filter(|t: &f32| t.is_finite())
+                        .ok_or_else(|| format!("enemy: {t:?} is not a number it can be"))?,
+                ),
+            },
         });
         w.end()?;
     }
@@ -1030,6 +1045,7 @@ pub(crate) mod tests {
                         yaw: 0.1,
                         health: 17.0,
                         awake: true,
+                        swelling: None,
                     },
                     EnemyState {
                         loot_seed: 3,
@@ -1037,6 +1053,15 @@ pub(crate) mod tests {
                         yaw: 6.0,
                         health: 0.5,
                         awake: false,
+                        swelling: None,
+                    },
+                    EnemyState {
+                        loot_seed: 4,
+                        pos: Vec2::new(21.5, 9.0),
+                        yaw: 2.5,
+                        health: 0.0,
+                        awake: true,
+                        swelling: Some(0.35),
                     },
                 ],
                 chests_open: vec![true, false, true],

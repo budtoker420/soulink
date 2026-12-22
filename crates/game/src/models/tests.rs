@@ -8,7 +8,7 @@ fn budget(m: Model) -> usize {
         Model::Arrow | Model::Bolt => 120,
         // The sub-boss and the boss get a little more.
         Model::Brute | Model::Lord => 2000,
-        Model::Skeleton | Model::Ghoul => 1600,
+        Model::Skeleton | Model::Ghoul | Model::Bloat => 1600,
         // The townsfolk are people, as the creatures are.
         Model::Merchant | Model::Trainer | Model::Jeweller => 1600,
         // The stall is a counter and a good few small things on it.
@@ -194,6 +194,7 @@ fn models_are_distinct_and_roughly_their_size() {
     for (m, low, high) in [
         (Model::Skeleton, 0.9, 1.0),
         (Model::Ghoul, 0.7, 0.8),
+        (Model::Bloat, 0.9, 1.0),
         (Model::Brute, 1.2, 1.48),
         (Model::Lord, 1.35, 1.45),
         (Model::Chest, 0.25, 0.27),
@@ -231,12 +232,19 @@ fn elites_wear_more_than_the_ordinary_model() {
     // The enemies that can be elite have the gear.
     assert!(build_elite(Model::Skeleton).is_some());
     assert!(build_elite(Model::Ghoul).is_some());
+    assert!(build_elite(Model::Bloat).is_some());
     assert!(build_elite(Model::Sword).is_none());
 }
 
 #[test]
 fn creatures_are_cut_into_parts_that_add_up_to_the_whole() {
-    for m in [Model::Skeleton, Model::Ghoul, Model::Brute, Model::Lord] {
+    for m in [
+        Model::Skeleton,
+        Model::Ghoul,
+        Model::Bloat,
+        Model::Brute,
+        Model::Lord,
+    ] {
         let j = joints(m).unwrap();
         for elite in [false, true] {
             let parts = build_parts(m, elite).unwrap();
@@ -288,7 +296,7 @@ fn creatures_are_cut_into_parts_that_add_up_to_the_whole() {
 fn creatures_face_minus_z() {
     // Each creature's head or reach is in front: more of it lies on -Z
     // above the waist than behind.
-    for m in [Model::Skeleton, Model::Ghoul, Model::Lord] {
+    for m in [Model::Skeleton, Model::Ghoul, Model::Bloat, Model::Lord] {
         let mesh = build(m);
         let min_z = mesh
             .vertices

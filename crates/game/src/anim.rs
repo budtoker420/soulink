@@ -26,6 +26,9 @@ pub const ELITE_SCALE: f32 = 1.15;
 pub const ELITE_TINT: Vec3 = Vec3::new(0.88, 0.86, 0.84);
 /// The flash of something that has just been hit.
 pub const HURT_TINT: Vec3 = Vec3::new(1.0, 0.3, 0.3);
+/// What a slain bloat's skin comes to as it is about to burst: lit sickly
+/// yellow-green from within.
+pub const SWELL_TINT: Vec3 = Vec3::new(1.75, 1.8, 0.75);
 
 /// The share of a windup spent drawing back; the rest is the blow coming
 /// down, so that it arrives as the windup ends and the damage lands.
@@ -48,6 +51,8 @@ const STAND_IN_BRACE: f32 = 0.5;
 const STAND_IN_CHARGE: f32 = 5.0;
 /// Tiles a charge takes to come out of its brace into its full stride.
 const BREAK_OUT: f32 = 0.5;
+/// The share of a burst bloat's dying its belly takes to cave in.
+const CAVE_IN: f32 = 0.2;
 /// How high a pouncing ghoul's leap carries it, in tiles, and the share of
 /// its pounce's length the leap takes before it is down and skidding.
 const LEAP_HEIGHT: f32 = 0.16;
@@ -305,6 +310,9 @@ pub struct Pose {
     pub squash: f32,
     /// 0 whole, 1 fallen apart in a heap.
     pub crumble: f32,
+    /// The trunk blown up with gas: 0 as modelled, 1 about to burst, -1
+    /// burst and caved in.
+    pub swell: f32,
 }
 
 impl Pose {
@@ -321,6 +329,7 @@ impl Pose {
         legs: [limb(0.0, 0.0, 0.0); 2],
         squash: 1.0,
         crumble: 0.0,
+        swell: 0.0,
     };
 
     /// This pose `t` of the way to `to`.
@@ -339,6 +348,7 @@ impl Pose {
             legs: [0, 1].map(|i| self.legs[i].mix(to.legs[i], t)),
             squash: f(self.squash, to.squash),
             crumble: f(self.crumble, to.crumble),
+            swell: f(self.swell, to.swell),
         }
     }
 }
@@ -362,6 +372,14 @@ fn stand(who: impl Into<Figure>) -> Pose {
         EnemyKind::Ghoul => Pose {
             arms: [limb(0.5, 0.2, 0.6); 2],
             legs: [limb(0.75, 0.15, 1.12); 2],
+            ..Pose::UPRIGHT
+        },
+        // Splay-legged, leaning back against the weight of its belly, its
+        // arms held off its sides by it.
+        EnemyKind::Bloat => Pose {
+            bow: -0.06,
+            arms: [limb(0.1, 0.5, 0.35); 2],
+            legs: [limb(0.06, 0.12, 0.12); 2],
             ..Pose::UPRIGHT
         },
         // Feet wide, the club resting back on its right shoulder.
@@ -403,6 +421,15 @@ fn drawn_back(who: impl Into<Figure>) -> Pose {
             nod: -0.3,
             arms: [limb(2.3, 0.6, 1.0); 2],
             legs: [limb(0.9, 0.15, 1.4); 2],
+            ..base
+        },
+        // Rocked back on its heels, both fists heaved up over its head.
+        EnemyKind::Bloat => Pose {
+            pitch: 0.1,
+            bow: -0.22,
+            nod: -0.15,
+            arms: [limb(2.65, 0.4, 0.45), limb(2.5, 0.4, 0.55)],
+            legs: [limb(-0.12, 0.14, 0.2), limb(0.25, 0.14, 0.2)],
             ..base
         },
         // The club heaved up and back over its head.
@@ -451,6 +478,15 @@ fn landed(who: impl Into<Figure>) -> Pose {
             legs: [limb(0.5, 0.15, 0.7); 2],
             ..base
         },
+        // All its weight thrown forward behind both fists coming down.
+        EnemyKind::Bloat => Pose {
+            advance: 0.14,
+            bow: 0.4,
+            nod: 0.1,
+            arms: [limb(1.35, 0.05, 0.05); 2],
+            legs: [limb(-0.3, 0.12, 0.15), limb(0.4, 0.12, 0.45)],
+            ..base
+        },
         // Bent double behind the club as it comes down.
         EnemyKind::Brute => Pose {
             advance: 0.12,
@@ -490,6 +526,12 @@ fn carried_through(who: impl Into<Figure>) -> Pose {
             advance: 0.24,
             bow: 0.45,
             arms: [limb(0.7, -0.25, 0.3); 2],
+            ..hit
+        },
+        EnemyKind::Bloat => Pose {
+            advance: 0.16,
+            bow: 0.55,
+            arms: [limb(1.05, 0.2, 0.1); 2],
             ..hit
         },
         EnemyKind::Brute => Pose {
@@ -540,6 +582,20 @@ fn reeling(who: impl Into<Figure>) -> Pose {
             look: 0.3,
             arms: [limb(0.9, 1.25, 0.3), limb(0.7, 1.35, 0.4)],
             legs: [limb(0.2, 0.2, 0.7), limb(0.85, 0.2, 1.1)],
+            ..base
+        },
+        // Its belly swung away with it, arms wheeling, head lolling.
+        EnemyKind::Bloat => Pose {
+            lift: 0.03,
+            advance: -0.14,
+            pitch: 0.28,
+            roll: 0.1,
+            bow: 0.0,
+            twist: -0.2,
+            nod: 0.5,
+            look: 0.25,
+            arms: [limb(0.3, 1.35, 0.15), limb(0.2, 1.4, 0.2)],
+            legs: [limb(-0.35, 0.2, 0.3), limb(0.3, 0.2, 0.3)],
             ..base
         },
         // The club flung up and out, the great body sagging back.
@@ -599,6 +655,15 @@ fn gait(kind: EnemyKind) -> Gait {
             rock: 0.04,
             lean: 0.0,
         },
+        // A waddle: short steps, all of it swaying over each.
+        EnemyKind::Bloat => Gait {
+            stride: 0.4,
+            knee: 0.5,
+            arm: 0.18,
+            twist: 0.16,
+            rock: 0.08,
+            lean: 0.03,
+        },
         EnemyKind::Brute => Gait {
             stride: 0.45,
             knee: 0.55,
@@ -633,6 +698,15 @@ fn run_gait(kind: EnemyKind) -> Gait {
             lean: 0.32,
         },
         EnemyKind::Ghoul => gait(kind),
+        // It can hardly hurry: the same waddle, quicker.
+        EnemyKind::Bloat => Gait {
+            stride: 0.48,
+            knee: 0.7,
+            arm: 0.3,
+            twist: 0.2,
+            rock: 0.09,
+            lean: 0.18,
+        },
         EnemyKind::Brute => Gait {
             stride: 0.62,
             knee: 1.05,
@@ -708,6 +782,8 @@ fn walk(who: impl Into<Figure>, phase: f32) -> Pose {
                 arm.bend -= 0.2;
             }
         }
+        // Its belly swings over the foot it is on, after the rest of it.
+        EnemyKind::Bloat => pose.swell += 0.05 * (2.0 * phase).sin(),
         // The club stays on the shoulder: that arm hardly swings.
         EnemyKind::Brute => pose.arms[0].swing += gait.arm * s * 0.7,
         // Bobbing as it drifts, the left hand reaching.
@@ -747,7 +823,7 @@ fn run(who: impl Into<Figure>, phase: f32) -> Pose {
     pose.bow += gait.lean;
     pose.nod -= 0.7 * gait.lean;
     match kind {
-        EnemyKind::Skeleton | EnemyKind::Ghoul => {}
+        EnemyKind::Skeleton | EnemyKind::Ghoul | EnemyKind::Bloat => {}
         // The club stays on its shoulder, bouncing a little; the free fist
         // pumps.
         EnemyKind::Brute => {
@@ -803,6 +879,14 @@ fn gathered(who: impl Into<Figure>) -> Pose {
             nod: -0.4,
             arms: [limb(0.35, 0.35, 0.25); 2],
             legs: [limb(1.05, 0.2, 1.65); 2],
+            ..base
+        },
+        // Squatting under its own weight, arms out for balance.
+        EnemyKind::Bloat => Pose {
+            bow: 0.15,
+            nod: -0.1,
+            arms: [limb(0.3, 0.7, 0.4); 2],
+            legs: [limb(0.5, 0.2, 0.9); 2],
             ..base
         },
         // Rocked back, chest out, head thrown back in a roar, the club off
@@ -863,6 +947,14 @@ fn braced(who: impl Into<Figure>) -> Pose {
             legs: [limb(1.2, 0.22, 1.95); 2],
             ..base
         },
+        // Hunched low over its belly, fists hanging back.
+        EnemyKind::Bloat => Pose {
+            bow: 0.45,
+            nod: -0.3,
+            arms: [limb(-0.3, 0.5, 0.6); 2],
+            legs: [limb(0.6, 0.2, 1.05); 2],
+            ..base
+        },
         EnemyKind::Brute => Pose {
             bow: 0.5,
             twist: -0.35,
@@ -896,7 +988,7 @@ fn bracing(who: impl Into<Figure>, from: Pose, p: f32, clock: f32) -> Pose {
     let set = smooth((p - GATHER) / (TRACKING - GATHER));
     let mut pose = from.mix(gathered(who), gather).mix(braced(who), set);
     match who.kind {
-        EnemyKind::Skeleton => {}
+        EnemyKind::Skeleton | EnemyKind::Bloat => {}
         EnemyKind::Ghoul => {
             pose.roll += 0.03 * set * (clock * 37.0).sin();
             pose.bow += 0.03 * set * (clock * 29.0).sin();
@@ -915,8 +1007,8 @@ fn bracing(who: impl Into<Figure>, from: Pose, p: f32, clock: f32) -> Pose {
 /// leaps, stretched out flat with its claws reaching and its legs trailing,
 /// and comes down claws first to skid the rest of the way. The brute runs
 /// bent double behind its lowered head and shoulder. The lord lunges, tipped
-/// far forward, the greatsword thrust out level ahead of it. A skeleton,
-/// which has no charge, only runs.
+/// far forward, the greatsword thrust out level ahead of it. A skeleton
+/// or a bloat, which have no charge, only run.
 fn charging(who: impl Into<Figure>, gone: f32) -> Pose {
     let who: Figure = who.into();
     let kind = who.kind;
@@ -940,6 +1032,7 @@ fn charging(who: impl Into<Figure>, gone: f32) -> Pose {
             };
             flying.mix(landed(who), smooth((gone - leap) / 0.6))
         }
+        EnemyKind::Bloat => run(who, phase),
         EnemyKind::Brute => {
             let mut pose = run(who, phase);
             pose.bow += 0.28;
@@ -981,6 +1074,13 @@ fn idle(who: impl Into<Figure>, clock: f32) -> Pose {
             pose.look = 0.35 * (clock * 0.9).sin() + 0.15 * (clock * 2.3).sin();
             pose.nod = 0.1 * (clock * 1.7).sin();
             pose.roll = 0.03 * (clock * 0.8).sin();
+        }
+        // Swaying on its feet, the gas shifting in it, head lolling.
+        EnemyKind::Bloat => {
+            pose.swell = 0.07 * (clock * 1.1).sin();
+            pose.roll = 0.04 * (clock * 0.7).sin();
+            pose.nod = 0.12 + 0.08 * (clock * 0.7).cos();
+            pose.look = 0.22 * (clock * 0.4).sin();
         }
         // Heavy breathing, shifting from foot to foot.
         EnemyKind::Brute => {
@@ -1056,6 +1156,31 @@ fn staggered(who: impl Into<Figure>, to: Pose, t: f32, length: f32) -> Pose {
     thrown.mix(to, found)
 }
 
+/// Slain and swelling, `p` of the way (0 to 1) to bursting: the trunk
+/// blowing up, a little at first and then fast, the arms forced out and up
+/// by it and the head back, all of it shuddering harder and harder.
+/// `clock` is this enemy's own.
+fn swelling(from: Pose, p: f32, clock: f32) -> Pose {
+    let p = p.clamp(0.0, 1.0);
+    let full = Pose {
+        advance: 0.0,
+        pitch: 0.05,
+        bow: -0.2,
+        nod: -0.5,
+        arms: [limb(0.35, 1.25, 0.3), limb(0.25, 1.3, 0.35)],
+        legs: [limb(0.1, 0.22, 0.2); 2],
+        swell: 1.0,
+        ..from
+    };
+    let mut pose = from.mix(full, smooth(p * 1.4));
+    pose.swell = 0.4 * smooth(p / 0.35) + 0.6 * p * p;
+    let shudder = 0.05 * p;
+    pose.roll += shudder * (clock * 47.0).sin();
+    pose.twist += shudder * (clock * 39.0).sin();
+    pose.look += 2.0 * shudder * (clock * 31.0).sin();
+    pose
+}
+
 /// Dying, `p` of the way (0 to 1).
 fn dying(kind: EnemyKind, from: Pose, p: f32) -> Pose {
     let p = p.clamp(0.0, 1.0);
@@ -1064,6 +1189,14 @@ fn dying(kind: EnemyKind, from: Pose, p: f32) -> Pose {
         EnemyKind::Skeleton => Pose {
             crumble: p,
             pitch: 0.25 * smooth(p),
+            ..from
+        },
+        // Burst: the belly caves in at once and what is left drops where it
+        // stood.
+        EnemyKind::Bloat => Pose {
+            swell: -smooth(p / CAVE_IN),
+            crumble: p,
+            pitch: 0.2 * smooth(p),
             ..from
         },
         // Knees give, arms fly out, and it goes over backwards.
@@ -1126,6 +1259,7 @@ pub fn pose_of(enemy: &Enemy, time: f32, seed: usize) -> Pose {
         Mind::Charging { gone } => charging(who, gone),
         Mind::Recovering { t } => recovering(who, stand(who), t),
         Mind::Staggered { t, length } => staggered(who, stand(who), t, length),
+        Mind::Swelling { .. } => swelling(stand(who), enemy.swell_progress().unwrap_or(0.0), clock),
         Mind::Dying { t } => dying(kind, stand(who), t / DEATH_TIME),
     };
     if enemy.hurt > 0.0 && enemy.is_alive() {
@@ -1136,14 +1270,15 @@ pub fn pose_of(enemy: &Enemy, time: f32, seed: usize) -> Pose {
 }
 
 /// The poses [`named`] knows.
-pub const POSE_NAMES: [&str; 14] = [
+pub const POSE_NAMES: [&str; 15] = [
     "stand", "walk", "stride", "run", "windup", "strike", "through", "gather", "brace", "charge",
-    "hurt", "stagger", "dying", "dead",
+    "hurt", "stagger", "swell", "dying", "dead",
 ];
 
 /// One of a kind's poses by name (see [`POSE_NAMES`]), for looking at it
 /// in the model preview. `walk` and `stride` are the two halves of a step;
-/// `gather` and `brace` the two parts of gathering itself to charge.
+/// `gather` and `brace` the two parts of gathering itself to charge;
+/// `swell` the moment before a slain bloat bursts.
 pub fn named(who: impl Into<Figure>, name: &str) -> Option<Pose> {
     let who: Figure = who.into();
     let kind = who.kind;
@@ -1161,6 +1296,7 @@ pub fn named(who: impl Into<Figure>, name: &str) -> Option<Pose> {
         "through" => carried_through(who),
         "hurt" => flinch(ready, 1.0),
         "stagger" => reeling(who),
+        "swell" => swelling(ready, 1.0, 0.0),
         "dying" => dying(kind, ready, 0.5),
         "dead" => dying(kind, ready, 1.0),
         _ => return None,
@@ -1221,6 +1357,19 @@ fn scatter(index: usize) -> (Vec3, Vec3) {
     )
 }
 
+/// A trunk blown up by `swell` (see [`Pose::swell`]): grown about the
+/// middle of the belly, sideways and forward far more than upward, so that
+/// the head and the limbs it is hung with stay on it.
+fn swollen(joints: &Joints, swell: f32) -> Mat4 {
+    if swell == 0.0 {
+        return Mat4::IDENTITY;
+    }
+    let middle = joints.waist.lerp(joints.neck, 0.4);
+    let (wide, high) = if swell > 0.0 { (0.3, 0.1) } else { (0.4, 0.2) };
+    let scale = Vec3::new(1.0 + wide * swell, 1.0 + high * swell, 1.0 + wide * swell);
+    Mat4::from_translation(middle) * Mat4::from_scale(scale) * Mat4::from_translation(-middle)
+}
+
 /// The transform of every part of a creature with `joints` in `pose`, in
 /// its own model space (origin between the feet, facing -Z).
 pub fn part_transforms(joints: &Joints, pose: &Pose) -> [Mat4; part::COUNT] {
@@ -1255,7 +1404,7 @@ pub fn part_transforms(joints: &Joints, pose: &Pose) -> [Mat4; part::COUNT] {
         joints.waist,
         Quat::from_rotation_y(pose.twist) * Quat::from_rotation_x(-pose.bow),
     );
-    out[part::TORSO] = torso;
+    out[part::TORSO] = torso * swollen(joints, pose.swell);
     out[part::HEAD] = torso
         * about(
             joints.neck,
@@ -1358,8 +1507,16 @@ pub fn enemy_parts(
     if let Mind::Dying { t } = enemy.mind {
         // The dead go dark.
         tint *= 1.0 - 0.85 * (t / DEATH_TIME).clamp(0.0, 1.0);
-    } else if enemy.hurt > 0.0 {
-        tint = tint.lerp(HURT_TINT, (enemy.hurt / HURT_TIME).clamp(0.0, 1.0));
+    } else {
+        if let Some(p) = enemy.swell_progress() {
+            // The skin stretched thin, what is under it glowing through in
+            // quickening throbs.
+            let throb = 0.75 + 0.25 * (40.0 * p * p).cos();
+            tint = tint.lerp(SWELL_TINT, p * throb);
+        }
+        if enemy.hurt > 0.0 {
+            tint = tint.lerp(HURT_TINT, (enemy.hurt / HURT_TIME).clamp(0.0, 1.0));
+        }
     }
     let joints = models::joints(model_of(enemy.kind)).expect("every enemy kind is a posable model");
     let world = standing(pos, enemy.yaw) * Mat4::from_scale(Vec3::splat(scale));
@@ -1504,7 +1661,12 @@ mod tests {
 
     #[test]
     fn walking_swings_the_legs_against_each_other_and_the_arms_against_the_legs() {
-        for kind in [EnemyKind::Skeleton, EnemyKind::Ghoul, EnemyKind::Brute] {
+        for kind in [
+            EnemyKind::Skeleton,
+            EnemyKind::Ghoul,
+            EnemyKind::Bloat,
+            EnemyKind::Brute,
+        ] {
             let quarter = walk(kind, TAU / 4.0);
             let [right, left] = ankles(kind, &quarter).unwrap();
             assert!(right.z < left.z - 0.1, "{kind:?}: right foot not forward");
@@ -1759,6 +1921,9 @@ mod tests {
                     t: 0.0,
                     length: 0.0,
                 },
+                Mind::Swelling { t: 0.0 },
+                Mind::Swelling { t: 0.5 },
+                Mind::Swelling { t: 100.0 },
                 Mind::Dying { t: 0.3 },
                 Mind::Dying { t: 100.0 },
                 Mind::Bracing { t: -1.0 },
@@ -1778,6 +1943,49 @@ mod tests {
                     assert!(parts.iter().all(|m| m.is_finite()), "{kind:?} {mind:?}");
                     assert!(tint.is_finite());
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn a_slain_bloat_blows_up_plainly_then_caves_in() {
+        let kind = EnemyKind::Bloat;
+        let j = joints_of(kind);
+        // How far its flank stands from its middle, `tint` with it.
+        let girth = |mind| {
+            let (parts, tint) = enemy_parts(&enemy(kind, mind), 1.0, 0.0, 0);
+            let at = |x| parts[part::TORSO].transform_point3(Vec3::new(x, 0.55, 0.0));
+            ((at(0.22) - at(-0.22)).length(), tint)
+        };
+        let fuse = kind.burst().unwrap().fuse;
+        let (alive, plain) = girth(Mind::Chasing);
+        let mut last = alive;
+        for i in 1..=10 {
+            let (now, _) = girth(Mind::Swelling {
+                t: fuse * i as f32 / 10.0,
+            });
+            assert!(now > last, "{i}: {now} after {last}");
+            last = now;
+        }
+        assert!(last > alive * 1.25, "{last} from {alive}");
+        assert!(girth(Mind::Swelling { t: fuse }).1.y > plain.y * 1.2);
+        let (husk, dark) = girth(Mind::Dying { t: DEATH_TIME });
+        assert!(husk < alive * 0.7 && dark.y < plain.y * 0.3, "{husk}");
+        // Its feet stay on the floor and its arms are forced out while it
+        // swells.
+        let ready = part_transforms(&j, &stand(kind));
+        let full = part_transforms(&j, &named(kind, "swell").unwrap());
+        let wrist =
+            |m: &[Mat4; part::COUNT]| m[part::forearm(part::RIGHT)].transform_point3(j.arms[0][2]);
+        assert!(wrist(&full).x > wrist(&ready).x + 0.05);
+        let ankle = |m: &[Mat4; part::COUNT]| {
+            m[part::shin(part::RIGHT)].transform_point3(j.legs.unwrap()[0][2])
+        };
+        assert!((ankle(&full).y - ankle(&ready).y).abs() < 0.03);
+        // Nothing else is ever drawn swollen.
+        for other in KINDS.into_iter().filter(|&k| k != kind) {
+            for name in POSE_NAMES.iter().filter(|n| **n != "swell") {
+                assert_eq!(named(other, name).unwrap().swell, 0.0, "{other:?}");
             }
         }
     }
@@ -2039,7 +2247,12 @@ mod tests {
     fn only_a_kind_that_uses_weapons_holds_one() {
         for weapon in WeaponKind::ALL {
             assert!(held(EnemyKind::Skeleton, weapon).is_some());
-            for kind in [EnemyKind::Ghoul, EnemyKind::Brute, EnemyKind::Lord] {
+            for kind in [
+                EnemyKind::Ghoul,
+                EnemyKind::Bloat,
+                EnemyKind::Brute,
+                EnemyKind::Lord,
+            ] {
                 assert_eq!(held(kind, weapon), None);
                 // And it stands just as it would without.
                 assert_eq!(

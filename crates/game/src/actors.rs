@@ -51,6 +51,15 @@ const NOVA_RING_HIGH: f32 = 0.3;
 const NOVA_RING_LOW: f32 = 0.04;
 /// Seconds the light lingers at either end of a Blink.
 const BLINK_FLASH_TIME: f32 = 0.18;
+/// Seconds the light of an enemy's burst lingers, its colour, and its
+/// motes' own, far brighter than anything lit.
+const BURST_FLASH_TIME: f32 = 0.4;
+const BURST_LIGHT: Vec3 = Vec3::new(4.2, 4.6, 1.0);
+const BURST_GLOW: Vec3 = Vec3::new(2.2, 2.4, 0.7);
+/// How far from its middle a burst's rings set off, and how high: one at
+/// the belly that stays up, and one that falls to the floor.
+const BURST_RING_START: f32 = 0.25;
+const BURST_RING_HIGH: f32 = 0.55;
 
 /// What went off where a burst of light is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,6 +72,10 @@ pub enum FlashKind {
     Nova,
     /// Either end of a Blink: small and quick.
     Blink,
+    /// A slain enemy of this kind bursting (see [`crate::bestiary::Burst`]):
+    /// a sickly yellow-green, thrown out as a nova is, to the edge of what
+    /// it hurts.
+    Burst(EnemyKind),
 }
 
 impl FlashKind {
@@ -72,6 +85,7 @@ impl FlashKind {
             FlashKind::Bolt => FLASH_TIME,
             FlashKind::Nova => NOVA_FLASH_TIME,
             FlashKind::Blink => BLINK_FLASH_TIME,
+            FlashKind::Burst(_) => BURST_FLASH_TIME,
         }
     }
 
@@ -81,6 +95,17 @@ impl FlashKind {
             FlashKind::Bolt => (BOLT_LIGHT * 2.0, BOLT_LIGHT_RADIUS * 1.3),
             FlashKind::Nova => (BOLT_LIGHT * 3.5, crate::combat::NOVA_RADIUS * 2.6),
             FlashKind::Blink => (BOLT_LIGHT * 1.2, 2.2),
+            FlashKind::Burst(_) => (BURST_LIGHT, 3.0 * self.blast().unwrap_or(1.0)),
+        }
+    }
+
+    /// How far from its middle what went off reaches, for one that throws
+    /// a ring of light out to there.
+    fn blast(self) -> Option<f32> {
+        match self {
+            FlashKind::Nova => Some(crate::combat::NOVA_RADIUS),
+            FlashKind::Burst(kind) => kind.burst().map(|b| b.radius),
+            FlashKind::Bolt | FlashKind::Blink => None,
         }
     }
 }
@@ -114,7 +139,9 @@ impl Flash {
 /// racing out along the floor from the mage: a close ring of small motes
 /// setting off half a tile out at knee height, sinking to the floor as
 /// they reach the edge of the blast with the end of the flash, shrinking
-/// and dimming to nothing as they go, fastest at the start.
+/// and dimming to nothing as they go, fastest at the start. An enemy's
+/// burst throws out two such rings, one along the floor and one at the
+/// height of its belly.
 fn draw_flash(scene: &mut Scene, models: &ModelSet, flash: &Flash) {
     let x = (flash.age / flash.kind.life()).clamp(0.0, 1.0);
     let fade = 1.0 - x;
@@ -124,12 +151,30 @@ fn draw_flash(scene: &mut Scene, models: &ModelSet, flash: &Flash) {
     let (color, radius) = flash.kind.light();
     let at = Vec3::new(flash.pos.x, SHOT_HEIGHT, flash.pos.y);
     scene.light(at, color * fade, radius);
-    if flash.kind == FlashKind::Nova {
+    let Some(edge) = flash.kind.blast() else {
+        return;
+    };
+    let (start, glow, rings): (f32, Vec3, &[(f32, f32)]) = match flash.kind {
+        FlashKind::Burst(_) => (
+            BURST_RING_START,
+            BURST_GLOW,
+            &[
+                (BURST_RING_HIGH, NOVA_RING_LOW),
+                (BURST_RING_HIGH, BURST_RING_HIGH),
+            ],
+        ),
+        _ => (
+            NOVA_RING_START,
+            BOLT_GLOW,
+            &[(NOVA_RING_HIGH, NOVA_RING_LOW)],
+        ),
+    };
+    for &(high, low) in rings {
         // Quick off the mark, slowing as it reaches the edge; shrinking and
         // dimming fastest at the start, gone by the end.
         let out = 1.0 - fade * fade;
-        let reach = NOVA_RING_START + (crate::combat::NOVA_RADIUS - NOVA_RING_START) * out;
-        let height = NOVA_RING_HIGH + (NOVA_RING_LOW - NOVA_RING_HIGH) * out;
+        let reach = start + (edge - start) * out;
+        let height = high + (low - high) * out;
         let left = fade * fade;
         for i in 0..NOVA_MOTES {
             let a = TAU * i as f32 / NOVA_MOTES as f32;
@@ -147,7 +192,7 @@ fn draw_flash(scene: &mut Scene, models: &ModelSet, flash: &Flash) {
                     0.5 * thick,
                     0.9 * gap / BOLT_LENGTH * left,
                 ));
-            scene.draw_glow(models.id(Model::Bolt), transform, BOLT_GLOW * left);
+            scene.draw_glow(models.id(Model::Bolt), transform, glow * left);
         }
     }
 }
@@ -1931,11 +1976,44 @@ mod tests {
     }
 
     #[test]
+    fn a_burst_is_seen_as_far_as_it_hurts() {
+        let kind = FlashKind::Burst(EnemyKind::Bloat);
+        let pos = Vec2::new(4.5, 6.5);
+        let edge = EnemyKind::Bloat.burst().unwrap().radius;
+        let drawn = |age| {
+            let mut scene = Scene::new();
+            draw_flash(&mut scene, &no_models(), &Flash { kind, pos, age });
+            scene
+        };
+        let far = |scene: &Scene| {
+            scene
+                .instances()
+                .iter()
+                .map(|i| {
+                    let p = i.transform.transform_point3(Vec3::ZERO);
+                    Vec2::new(p.x, p.z).distance(pos)
+                })
+                .fold(0.0f32, f32::max)
+        };
+        let (first, late) = (drawn(0.0), drawn(kind.life() * 0.99));
+        assert_eq!(first.len(), 2 * NOVA_MOTES);
+        assert!(first.instances().iter().all(|i| i.glow));
+        assert!(far(&first) < edge * 0.5);
+        assert!((far(&late) - edge).abs() < 0.02, "{}", far(&late));
+        // Sickly, where all the player's own flashes are blue, and gone
+        // once it is over.
+        let light = first.lights()[0];
+        assert!(light.color.y > 2.0 * light.color.z && light.radius > edge);
+        let gone = drawn(kind.life());
+        assert_eq!((gone.light_count(), gone.len()), (0, 0));
+    }
+
+    #[test]
     fn shots_fly_at_the_chest_and_leave_in_view() {
         use crate::player::EYE_HEIGHT;
         // Through a skeleton between its elbows and its shoulders, where
         // its ribs are, and through a crouching ghoul's body.
-        for m in [Model::Skeleton, Model::Ghoul] {
+        for m in [Model::Skeleton, Model::Ghoul, Model::Bloat] {
             let j = models::joints(m).unwrap();
             let (shoulder, elbow) = (j.arms[0][0].y, j.arms[0][1].y);
             assert!(
@@ -1957,6 +2035,7 @@ mod tests {
         let kinds = [
             EnemyKind::Skeleton,
             EnemyKind::Ghoul,
+            EnemyKind::Bloat,
             EnemyKind::Brute,
             EnemyKind::Lord,
         ];

@@ -398,14 +398,19 @@ pub fn tier(id: SoundId) -> f32 {
         PortalOpen => 2.0,
         Skitter => -9.0 + ambience::LEVEL,
         Drip => -7.0 + ambience::LEVEL,
-        IdleSkeleton | IdleGhoul | IdleBrute => -6.0 + ambience::LEVEL,
+        IdleSkeleton | IdleGhoul | IdleBrute | IdleBloat => -6.0 + ambience::LEVEL,
         PickUp | Deny | BowDraw | Fizzle => -6.0,
         SwingLight | SwingHeavy | Miss | Cast | BowRelease | BoltRelease | Thump => -4.0,
         WoodKnock => -4.0,
         TellSkeleton | TellGhoul | TellHeavy | ArrowWall | Drink | Stairs | ChestOpen => -3.0,
+        TellBloat => -3.0,
         HitBone | HitFlesh | HitArmour | ArrowImpact | Block | Parry => 0.0,
         WoodSmash | ClaySmash => 0.0,
         NoticeSkeleton | NoticeGhoul | NoticeBrute | DeathSkeleton | DeathGhoul => 0.0,
+        NoticeBloat => 0.0,
+        // A warning to get clear, and what it warned of.
+        SwellBloat => 2.0,
+        BurstBloat => 4.0,
         PlayerHurt | SecretDoor | LevelUp => 0.0,
         NoticeLord | DeathBrute | DeathLord | GuardBreak | PlayerDeath | BoltBurst => 4.0,
         Scrabble => -4.0,
@@ -514,6 +519,10 @@ fn is_voice(id: SoundId) -> bool {
             | BraceGhoul
             | BraceBrute
             | WarCry
+            | NoticeBloat
+            | TellBloat
+            | SwellBloat
+            | IdleBloat
     )
 }
 
@@ -622,6 +631,7 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
     // struck.
     let mut props: Vec<Cue> = Vec::new();
     let mut noticed: Vec<EnemyKind> = Vec::new();
+    let mut burst = false;
     let mut enchanted: Vec<SoundId> = Vec::new();
     let blows = |struck: &mut Vec<(EnemyKind, Vec2)>,
                  out: &mut Vec<Cue>,
@@ -772,6 +782,12 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
                 }
                 died += 1;
             }
+            // The slain thing going off: over everything, and what it caught
+            // is heard under it.
+            Event::EnemyBurst { kind, pos } => {
+                burst = true;
+                out.extend(kind.burst().map(|b| b.sound.cue().at(pos)));
+            }
             Event::PlayerHit { damage } => {
                 let heft = (damage / 20.0).clamp(0.0, 1.0);
                 out.push(Cue::new(SoundId::PlayerHurt).gain(0.7 + 0.3 * heft));
@@ -885,8 +901,9 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
         }
     }
     // Anything struck with nothing after it to say how: a plain blow; or,
-    // caught in a nova, a blow under its burst as under a bolt's.
-    let gain = if landed == Some(Skill::Nova) {
+    // caught in a nova or a bloat's burst, a blow under it as under a
+    // bolt's.
+    let gain = if burst || landed == Some(Skill::Nova) {
         0.45
     } else {
         0.8
@@ -2437,6 +2454,7 @@ mod tests {
         // A quick cut is the blow alone; weight brings a thump under it.
         assert_eq!(hit(EnemyKind::Skeleton), [SoundId::HitBone]);
         assert_eq!(hit(EnemyKind::Ghoul), [SoundId::HitFlesh]);
+        assert_eq!(hit(EnemyKind::Bloat), [SoundId::HitFlesh]);
         assert_eq!(hit(EnemyKind::Brute), [SoundId::HitArmour]);
         assert_eq!(hit(EnemyKind::Lord), [SoundId::HitArmour]);
 
@@ -2586,7 +2604,8 @@ mod tests {
                 Hand::Light,
             );
             assert_eq!(blow.len(), 1, "{kind:?}");
-            let heavy = kind.is_boss_tier();
+            // The bosses' and the bloat's slam.
+            let heavy = kind.is_boss_tier() || kind == EnemyKind::Bloat;
             assert_eq!(blow[0].id == SoundId::SwingHeavy, heavy, "{kind:?}");
             assert!(blow[0].rate < 1.0 && blow[0].at == Some(p));
             let reel = cues_for(&[Event::EnemyStaggered { kind, pos: p }], Hand::Light);
@@ -2819,11 +2838,44 @@ mod tests {
     }
 
     #[test]
+    fn a_slain_bloat_is_heard_swelling_then_bursting_over_what_it_catches() {
+        let (p, q) = (Vec2::new(3.0, 1.0), Vec2::new(4.0, 1.0));
+        let kind = EnemyKind::Bloat;
+        let died = Event::EnemyDied {
+            kind,
+            elite: false,
+            pos: p,
+            loot_seed: 0,
+        };
+        let swell = cues_for(&[died], Hand::Light);
+        assert_eq!(ids(&swell), [SoundId::SwellBloat]);
+        assert_eq!(swell[0].at, Some(p));
+        let struck = Event::Struck {
+            kind: EnemyKind::Skeleton,
+            pos: q,
+        };
+        let burst = cues_for(&[Event::EnemyBurst { kind, pos: p }, struck], Hand::Heavy);
+        assert_eq!(ids(&burst), [SoundId::BurstBloat, SoundId::HitBone]);
+        assert_eq!((burst[0].at, burst[1].at), (Some(p), Some(q)));
+        assert!(burst[1].gain < burst[0].gain);
+        // The warning carries over any tell, and the burst over the warning.
+        assert!(tier(SoundId::SwellBloat) > tier(SoundId::TellHeavy));
+        assert!(tier(SoundId::BurstBloat) > tier(SoundId::SwellBloat));
+        // Nothing else goes off.
+        let quiet = Event::EnemyBurst {
+            kind: EnemyKind::Ghoul,
+            pos: p,
+        };
+        assert!(cues_for(&[quiet], Hand::Light).is_empty());
+    }
+
+    #[test]
     fn cues_keep_pitches_natural() {
         let p = Vec2::new(1.0, 2.0);
         let kinds = [
             EnemyKind::Skeleton,
             EnemyKind::Ghoul,
+            EnemyKind::Bloat,
             EnemyKind::Brute,
             EnemyKind::Lord,
         ];
@@ -2877,6 +2929,7 @@ mod tests {
             events.push(Event::EnemyCharged { kind, pos: p });
             events.push(Event::EnemyCrashed { kind, pos: p });
             events.push(Event::EnemySidestepped { kind, pos: p });
+            events.push(Event::EnemyBurst { kind, pos: p });
             for elite in [false, true] {
                 events.push(Event::EnemyDied {
                     kind,

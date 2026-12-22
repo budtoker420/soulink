@@ -90,13 +90,13 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
                         the wall torches light the dungeon for the player
   --swing <0..1>        with --screenshot: picture the sword this far through a swing
   --model <name>        with --screenshot: picture one model on a bare stage
-                        (skeleton, ghoul, brute, lord, chest, sword, ...;
-                        skeleton-elite, ghoul-elite for elites); --yaw
-                        then turns the model instead of the player
+                        (skeleton, ghoul, bloat, brute, lord, chest, sword,
+                        ...; skeleton-elite, ghoul-elite, bloat-elite for
+                        elites); --yaw then turns the model instead of the player
   --pose <name>         with --model: picture a creature in a pose (stand, walk,
                         stride, run, windup, strike, through, gather, brace,
-                        charge, hurt, stagger, dying, dead); without --model,
-                        with --swing: picture an active skill instead of a
+                        charge, hurt, stagger, swell, dying, dead); without
+                        --model, with --swing: picture an active skill instead of a
                         swing (whirl, war-cry, volley, piercing-shot, nova,
                         blink)
   --wield <weapon>      with --model skeleton: picture it carrying a sword, axe,

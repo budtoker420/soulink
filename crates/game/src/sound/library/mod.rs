@@ -199,10 +199,21 @@ pub enum SoundId {
     NovaBurst,
     /// Blink: the air snapping shut where the mage was.
     Blink,
+    /// A bloat noticing the player: a belch of a moan, bubbling.
+    NoticeBloat,
+    /// A bloat heaving its fists up to strike: a wet grunt.
+    TellBloat,
+    /// A slain bloat swelling to burst: a gurgle climbing as its skin
+    /// creaks tight.
+    SwellBloat,
+    /// A bloat bursting: a deep wet clap, and what was in it coming down.
+    BurstBloat,
+    /// A bloat that has not seen the player: gas shifting in it.
+    IdleBloat,
 }
 
 impl SoundId {
-    pub const ALL: [SoundId; 84] = [
+    pub const ALL: [SoundId; 89] = [
         SoundId::SwingLight,
         SoundId::SwingHeavy,
         SoundId::Miss,
@@ -287,6 +298,11 @@ impl SoundId {
         SoundId::NovaGather,
         SoundId::NovaBurst,
         SoundId::Blink,
+        SoundId::NoticeBloat,
+        SoundId::TellBloat,
+        SoundId::SwellBloat,
+        SoundId::BurstBloat,
+        SoundId::IdleBloat,
     ];
 
     /// Its position in [`SoundId::ALL`].
@@ -381,6 +397,11 @@ impl SoundId {
             SoundId::NovaGather => "nova_gather",
             SoundId::NovaBurst => "nova_burst",
             SoundId::Blink => "blink",
+            SoundId::NoticeBloat => "notice_bloat",
+            SoundId::TellBloat => "tell_bloat",
+            SoundId::SwellBloat => "swell_bloat",
+            SoundId::BurstBloat => "burst_bloat",
+            SoundId::IdleBloat => "idle_bloat",
         }
     }
 
@@ -496,6 +517,11 @@ impl SoundId {
             SoundId::NovaGather => nova_gather(d),
             SoundId::NovaBurst => nova_burst(d),
             SoundId::Blink => blink(d),
+            SoundId::NoticeBloat => notice_bloat(d),
+            SoundId::TellBloat => tell_bloat(d),
+            SoundId::SwellBloat => swell_bloat(d),
+            SoundId::BurstBloat => burst_bloat(d),
+            SoundId::IdleBloat => idle_bloat(d),
         };
         finish(raw, self.level())
     }

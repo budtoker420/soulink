@@ -4,7 +4,8 @@
 //! Everything that lasts is kept: who the character is and what they carry,
 //! where they stand, and what has become of the floor they are on. What is
 //! over in a moment is not: a swing half made, an arrow in the air, an
-//! enemy's raised arm. Carried on, the character stands where they stood
+//! enemy's raised arm. (A slain enemy still swelling is kept, for it has yet
+//! to burst.) Carried on, the character stands where they stood
 //! with their weapon at rest; whoever had noticed them is still after them,
 //! and everybody has their footing back.
 
@@ -105,13 +106,17 @@ impl World {
                 .combat
                 .enemies
                 .iter()
-                .filter(|e| e.is_alive())
+                .filter(|e| e.is_alive() || e.swell_progress().is_some())
                 .map(|e| EnemyState {
                     loot_seed: e.loot_seed,
                     pos: e.pos,
                     yaw: e.yaw,
                     health: e.health,
                     awake: e.mind != Mind::Idle,
+                    swelling: match e.mind {
+                        Mind::Swelling { t } => Some(t),
+                        _ => None,
+                    },
                 })
                 .collect(),
             chests_open: self.combat.chests.iter().map(|c| c.is_open()).collect(),
@@ -277,6 +282,13 @@ impl World {
                 enemy.prev_pos = left.pos;
             }
             enemy.yaw = left.yaw;
+            if let Some(t) = left.swelling {
+                // Slain, and yet to burst; one of a kind that does not is
+                // only slain.
+                enemy.health = 0.0;
+                enemy.mind = Mind::Swelling { t: t.max(0.0) };
+                return enemy.kind.burst().is_some();
+            }
             enemy.health = left.health.clamp(f32::MIN_POSITIVE, enemy.stats.max_health);
             enemy.mind = if left.awake {
                 Mind::Chasing
@@ -325,7 +337,7 @@ impl World {
 mod tests {
     use super::*;
     use crate::{
-        combat::EnemyKind,
+        combat::{EnemyKind, Event},
         items::{Class, Slot},
         town::Role,
     };
@@ -522,6 +534,54 @@ mod tests {
         assert_eq!(back.character.inventory.light(), Some(LightSource::Lantern));
         assert!(back.ground.items().iter().any(|g| g.item == spare));
         assert_eq!(back.ids, world.ids);
+    }
+
+    #[test]
+    fn a_bloat_slain_and_swelling_still_bursts_once_after_carrying_on() {
+        let bloat = |w: &World| {
+            w.combat
+                .enemies
+                .iter()
+                .position(|e| e.kind == EnemyKind::Bloat)
+        };
+        let mut world = (1..200)
+            .map(|seed| World::new(Run::at_depth(seed, 2)))
+            .find(|w| bloat(w).is_some())
+            .expect("some floor has a bloat on it");
+        let i = bloat(&world).unwrap();
+        let slain = &mut world.combat.enemies[i];
+        let (pos, seed) = (slain.pos, slain.loot_seed);
+        slain.health = 0.0;
+        slain.mind = Mind::Swelling { t: 0.4 };
+        let (xp, others) = (world.character.xp, world.combat.enemies.len() - 1);
+        let mut back = through_a_file(&world);
+        assert_eq!(back.combat.enemies.len(), others + 1);
+        let e = back
+            .combat
+            .enemies
+            .iter()
+            .find(|e| e.loot_seed == seed)
+            .expect("it is still there");
+        assert_eq!((e.kind, e.pos, e.health), (EnemyKind::Bloat, pos, 0.0));
+        assert_eq!(e.mind, Mind::Swelling { t: 0.4 });
+        assert!(!e.is_alive());
+        // It goes once, where it stood, when what was left of its fuse is
+        // out, and pays nothing a second time.
+        let mut went = Vec::new();
+        for tick in 0..120 {
+            idle(&mut back, 1);
+            went.extend(back.events.iter().filter_map(|e| match *e {
+                Event::EnemyBurst { pos, .. } => Some((tick, pos)),
+                _ => None,
+            }));
+        }
+        assert_eq!(went.len(), 1, "{went:?}");
+        assert_eq!(went[0].1, pos);
+        assert!((15..=20).contains(&went[0].0), "{went:?}");
+        assert_eq!((back.kills, back.character.xp), (world.kills, xp));
+        assert!(back.combat.enemies.iter().all(|e| e.loot_seed != seed));
+        // And one that has burst is not there to burst again.
+        assert_eq!(through_a_file(&back).combat.enemies.len(), others);
     }
 
     #[test]

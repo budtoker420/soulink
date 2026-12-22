@@ -11,7 +11,7 @@
 //! has yet to hear from.
 
 use crate::{
-    combat::{Charge, EnemyStats},
+    combat::{Burst, Charge, EnemyStats},
     growth,
     models::{self, Rig},
     purse::{self, Pay},
@@ -25,6 +25,8 @@ pub enum EnemyKind {
     Skeleton,
     /// Fast and fragile.
     Ghoul,
+    /// Slow, fat with gas, and bursts when it is slain.
+    Bloat,
     /// A sub-boss.
     Brute,
     /// A layer's boss.
@@ -63,6 +65,8 @@ pub struct EnemyDef {
     /// (see [`crate::combat::SIDESTEP`]), if it is nimble enough to make
     /// them.
     pub sidestep: Option<f32>,
+    /// How it bursts once it is slain, if it does.
+    pub burst: Option<Burst>,
     /// Whether it picks weapons up and fights with them.
     pub wields: bool,
     /// Experience for slaying an ordinary one on the first floor.
@@ -87,7 +91,7 @@ const fn degrees(d: f32) -> f32 {
 const SKELETON: EnemyDef = EnemyDef {
     name: "Skeleton",
     rank: Rank::Ordinary,
-    share: 0.65,
+    share: 0.53,
     stats: EnemyStats {
         max_health: 53.0,
         damage: 21.0,
@@ -103,6 +107,7 @@ const SKELETON: EnemyDef = EnemyDef {
     },
     charge: None,
     sidestep: None,
+    burst: None,
     wields: true,
     xp: growth::SKELETON_XP,
     pay: purse::SKELETON_PAY,
@@ -156,6 +161,7 @@ const GHOUL: EnemyDef = EnemyDef {
         crash: 0.7,
     }),
     sidestep: Some(1.2),
+    burst: None,
     wields: false,
     xp: growth::GHOUL_XP,
     pay: purse::GHOUL_PAY,
@@ -174,6 +180,60 @@ const GHOUL: EnemyDef = EnemyDef {
         sidestep: Call::new(SoundId::Scrabble),
         cry: Call::new(SoundId::NoticeGhoul).rate(1.1),
         idle: Call::new(SoundId::IdleGhoul),
+    },
+};
+
+/// A bloat is a corpse blown up with its own gas: slow, sturdier than a
+/// skeleton, with one heavy slam it takes its time over. Killing it is the
+/// start of the trouble: it swells, and then it bursts over everything
+/// near it, its own kind and the rest of the pack as much as the player.
+const BLOAT: EnemyDef = EnemyDef {
+    name: "Bloat",
+    rank: Rank::Ordinary,
+    share: 0.12,
+    stats: EnemyStats {
+        max_health: 85.0,
+        damage: 24.0,
+        speed: 1.0,
+        radius: 0.34,
+        reach: 0.5,
+        windup: 0.6,
+        recover: 1.0,
+        notice: 7.0,
+        half_arc: degrees(60.0),
+        poise: 30.0,
+        run: 1.3,
+    },
+    charge: None,
+    sidestep: None,
+    burst: Some(Burst {
+        fuse: 0.7,
+        radius: 1.3,
+        damage: 1.5,
+        edge: 0.5,
+        knockback: 0.45,
+        impact: 24.0,
+        sound: Call::new(SoundId::BurstBloat),
+    }),
+    wields: false,
+    xp: growth::BLOAT_XP,
+    pay: purse::BLOAT_PAY,
+    luck: 1.0,
+    rig: &models::BLOAT_RIG,
+    voice: Voice {
+        hit: SoundId::HitFlesh,
+        notice: SoundId::NoticeBloat,
+        tell: Call::new(SoundId::TellBloat),
+        // Not a fall: the swelling, which runs up to the burst.
+        death: SoundId::SwellBloat,
+        swing: Call::new(SoundId::SwingHeavy).rate(0.95).gain(0.8),
+        brace: SoundId::NoticeBloat,
+        rush: Call::new(SoundId::Rush).rate(0.9).gain(0.8),
+        blade: None,
+        crash: Call::new(SoundId::Crash).rate(1.05).gain(0.8),
+        sidestep: Call::new(SoundId::Scrabble).rate(0.9),
+        cry: Call::new(SoundId::NoticeBloat).rate(1.08),
+        idle: Call::new(SoundId::IdleBloat),
     },
 };
 
@@ -209,6 +269,7 @@ const BRUTE: EnemyDef = EnemyDef {
         crash: 1.6,
     }),
     sidestep: None,
+    burst: None,
     wields: false,
     xp: growth::SUB_BOSS_XP,
     pay: purse::SUB_BOSS_PAY,
@@ -262,6 +323,7 @@ const LORD: EnemyDef = EnemyDef {
         crash: 0.0,
     }),
     sidestep: None,
+    burst: None,
     wields: false,
     xp: growth::BOSS_XP,
     pay: purse::BOSS_PAY,
@@ -285,9 +347,10 @@ const LORD: EnemyDef = EnemyDef {
 
 impl EnemyKind {
     /// Every kind, in the order they are declared.
-    pub const ALL: [EnemyKind; 4] = [
+    pub const ALL: [EnemyKind; 5] = [
         EnemyKind::Skeleton,
         EnemyKind::Ghoul,
+        EnemyKind::Bloat,
         EnemyKind::Brute,
         EnemyKind::Lord,
     ];
@@ -297,6 +360,7 @@ impl EnemyKind {
         match self {
             EnemyKind::Skeleton => &SKELETON,
             EnemyKind::Ghoul => &GHOUL,
+            EnemyKind::Bloat => &BLOAT,
             EnemyKind::Brute => &BRUTE,
             EnemyKind::Lord => &LORD,
         }
@@ -339,14 +403,19 @@ impl EnemyKind {
     pub fn sidestep(self) -> Option<f32> {
         self.def().sidestep
     }
+
+    /// How this kind bursts once it is slain, if it does.
+    pub fn burst(self) -> Option<Burst> {
+        self.def().burst
+    }
 }
 
 /// The kind a floor puts where it wants an enemy of `rank`. Where a rank
 /// has one kind, that kind, and nothing is rolled. Where it has several,
 /// one roll picks between them by their [`EnemyDef::share`]s, counted from
-/// the last listed back to the first, which takes what is left: it is the
-/// roll the game has always made for a ghoul, so a seed peoples a floor as
-/// it always did.
+/// the last listed back to the first, which takes what is left. It is one
+/// draw however many kinds there are, so a new kind changes which enemy
+/// stands in a place and nothing else about a seed's floors.
 pub fn spawn(rank: Rank, rng: &mut Rng) -> EnemyKind {
     let mut of_rank = EnemyKind::ALL
         .into_iter()
@@ -378,7 +447,11 @@ mod tests {
         // Counted by a match with no catch-all, so that a kind added to the
         // enum and not to the list fails here before it fails anywhere.
         let count = |kind: EnemyKind| match kind {
-            EnemyKind::Skeleton | EnemyKind::Ghoul | EnemyKind::Brute | EnemyKind::Lord => 4,
+            EnemyKind::Skeleton
+            | EnemyKind::Ghoul
+            | EnemyKind::Bloat
+            | EnemyKind::Brute
+            | EnemyKind::Lord => 5,
         };
         assert_eq!(EnemyKind::ALL.len(), count(EnemyKind::ALL[0]));
         for (i, kind) in EnemyKind::ALL.into_iter().enumerate() {
@@ -406,6 +479,13 @@ mod tests {
             );
             assert!(def.xp > 0 && def.luck >= 1.0, "{kind:?}");
             assert!(def.share > 0.0 && def.share <= 1.0, "{kind:?}");
+            if let Some(burst) = def.burst {
+                // Time to see it coming, and further than its own body.
+                assert!(burst.fuse >= 0.4, "{kind:?}");
+                assert!(burst.radius > def.stats.radius * 1.5, "{kind:?}");
+                assert!(burst.damage > 0.0 && burst.impact >= 0.0, "{kind:?}");
+                assert!(burst.edge > 0.0 && burst.edge <= 1.0, "{kind:?}");
+            }
             assert_eq!(kind.is_boss_tier(), def.rank != Rank::Ordinary, "{kind:?}");
             assert_eq!(kind.is_boss(), def.rank == Rank::Boss, "{kind:?}");
         }
@@ -426,9 +506,10 @@ mod tests {
             assert_eq!(bodies, 1, "{kind:?} shares its body");
             let v = def.voice;
             let calls = [v.tell, v.swing, v.rush, v.crash, v.sidestep, v.cry, v.idle];
+            let burst = def.burst.map(|burst| burst.sound);
             let ids = [v.hit, v.notice, v.death, v.brace]
                 .into_iter()
-                .chain(calls.into_iter().chain(v.blade).map(|call| call.id));
+                .chain(calls.into_iter().chain(v.blade).chain(burst).map(|c| c.id));
             for id in ids {
                 assert_eq!(
                     SoundId::ALL.get(id.index()),
@@ -438,7 +519,7 @@ mod tests {
             }
             // A cue of each: one outside what a voice may be played at
             // fails as it is made.
-            for call in calls.into_iter().chain(v.blade) {
+            for call in calls.into_iter().chain(v.blade).chain(burst) {
                 assert!(call.gain > 0.0, "{kind:?}: {:?}", call.id);
                 let _ = call.cue();
             }
@@ -458,7 +539,7 @@ mod tests {
     }
 
     #[test]
-    fn a_rank_with_one_kind_rolls_nothing_and_the_ordinary_roll_is_the_ghoul_s() {
+    fn a_rank_with_one_kind_rolls_nothing_and_the_ordinary_kinds_share_one_draw() {
         for seed in 0..64 {
             let mut rng = Rng::new(seed);
             let untouched = rng.clone();
@@ -466,10 +547,13 @@ mod tests {
             assert_eq!(spawn(Rank::Boss, &mut rng), EnemyKind::Lord);
             assert_eq!(rng, untouched, "a lone kind is not rolled for");
 
-            // The roll the game has always made: a ghoul 35 times in 100,
-            // from one draw.
+            // One draw, as when there were two kinds: a bloat 12 times in
+            // 100, then a ghoul 35, and the rest skeletons.
             let mut was = untouched.clone();
-            let expected = if was.chance(0.35) {
+            let roll = was.unit();
+            let expected = if roll < 0.12 {
+                EnemyKind::Bloat
+            } else if roll < 0.12 + 0.35 {
                 EnemyKind::Ghoul
             } else {
                 EnemyKind::Skeleton

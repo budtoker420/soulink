@@ -27,6 +27,7 @@ use crate::{
 };
 
 mod armoury;
+mod bloat;
 mod brute;
 mod clutter;
 mod fixtures;
@@ -56,9 +57,9 @@ pub use self::props::{CHEST_HINGE, SCONCE_FLAME_BASE};
 pub use self::square::LANTERN_FLAME;
 pub use self::townsfolk::{TOWNSFOLK, build_townsfolk, townsfolk};
 use self::{
-    armoury::*, brute::*, clutter::*, fixtures::*, furniture::*, ghoul::*, kit::*, lights::*,
-    loot::*, lord::*, portal::*, props::*, skeleton::*, square::*, townsfolk::*, treasure::*,
-    weapons::*, windows::*,
+    armoury::*, bloat::*, brute::*, clutter::*, fixtures::*, furniture::*, ghoul::*, kit::*,
+    lights::*, loot::*, lord::*, portal::*, props::*, skeleton::*, square::*, townsfolk::*,
+    treasure::*, weapons::*, windows::*,
 };
 
 /// Everything that has a model.
@@ -68,6 +69,7 @@ pub enum Model {
     Skeleton,
     /// A faster, hunched enemy.
     Ghoul,
+    Bloat,
     /// A sub-boss: big and heavy.
     Brute,
     /// A layer's boss.
@@ -258,9 +260,10 @@ pub enum Model {
 }
 
 impl Model {
-    pub const ALL: [Model; 75] = [
+    pub const ALL: [Model; 76] = [
         Model::Skeleton,
         Model::Ghoul,
+        Model::Bloat,
         Model::Brute,
         Model::Lord,
         Model::Chest,
@@ -362,6 +365,7 @@ impl Model {
         match self {
             Model::Skeleton => "skeleton",
             Model::Ghoul => "ghoul",
+            Model::Bloat => "bloat",
             Model::Brute => "brute",
             Model::Lord => "lord",
             Model::Chest => "chest",
@@ -615,6 +619,7 @@ pub fn build(model: Model) -> MeshData {
     match model {
         Model::Skeleton => skeleton(&mut art),
         Model::Ghoul => ghoul(&mut art),
+        Model::Bloat => bloat(&mut art),
         Model::Brute => brute(&mut art),
         Model::Lord => lord(&mut art),
         Model::Chest => chest(&mut art),
@@ -775,6 +780,13 @@ pub const GHOUL_RIG: Rig = Rig {
     joints: GHOUL,
     body: ghoul,
     elite_gear: Some(ghoul_elite_gear),
+};
+
+pub const BLOAT_RIG: Rig = Rig {
+    model: Model::Bloat,
+    joints: BLOAT,
+    body: bloat,
+    elite_gear: Some(bloat_elite_gear),
 };
 
 pub const BRUTE_RIG: Rig = Rig {

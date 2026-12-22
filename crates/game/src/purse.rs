@@ -49,7 +49,9 @@ impl Pay {
 pub const SKELETON_PAY: Pay = Pay::new(0.4, 1, 5);
 /// A ghoul carries a little less, as it is worth a little less experience.
 pub const GHOUL_PAY: Pay = Pay::new(0.35, 1, 4);
-/// An elite of either kind: always a purse.
+/// A bloat: a little more than a skeleton, as it is worth more experience.
+pub const BLOAT_PAY: Pay = Pay::new(0.4, 2, 5);
+/// An elite of any kind: always a purse.
 pub const ELITE_PAY: Pay = Pay::new(1.0, 6, 15);
 /// A sub-boss: a hoard.
 pub const SUB_BOSS_PAY: Pay = Pay::new(1.0, 45, 65);
@@ -161,13 +163,17 @@ mod tests {
     use super::*;
     use crate::combat::EnemyKind;
 
-    const ORDINARY: [Deed; 2] = [
+    const ORDINARY: [Deed; 3] = [
         Deed::Slew {
             kind: EnemyKind::Skeleton,
             elite: false,
         },
         Deed::Slew {
             kind: EnemyKind::Ghoul,
+            elite: false,
+        },
+        Deed::Slew {
+            kind: EnemyKind::Bloat,
             elite: false,
         },
     ];
@@ -181,6 +187,10 @@ mod tests {
             },
             Deed::Slew {
                 kind: EnemyKind::Ghoul,
+                elite: true,
+            },
+            Deed::Slew {
+                kind: EnemyKind::Bloat,
                 elite: true,
             },
             Deed::Slew {
@@ -243,7 +253,7 @@ mod tests {
         }
         // The rest always pay something, but a chest and a secret room not
         // always.
-        for deed in every_deed().into_iter().skip(2) {
+        for deed in every_deed().into_iter().skip(ORDINARY.len()) {
             let (_, none) = sample(deed, 1, 500);
             match deed {
                 Deed::OpenedChest | Deed::FoundSecretRoom => assert!(none > 0 && none < 250),
@@ -257,6 +267,7 @@ mod tests {
         let mean = |deed| sample(deed, 1, 2000).0 as f32 / 2000.0;
         let skeleton = mean(ORDINARY[0]);
         let ghoul = mean(ORDINARY[1]);
+        let bloat = mean(ORDINARY[2]);
         let elite = mean(Deed::Slew {
             kind: EnemyKind::Ghoul,
             elite: true,
@@ -272,6 +283,7 @@ mod tests {
         let chest = mean(Deed::OpenedChest);
         let secret = mean(Deed::FoundSecretRoom);
         assert!(ghoul < skeleton, "{ghoul} {skeleton}");
+        assert!(bloat > skeleton, "{bloat} {skeleton}");
         assert!(elite > 4.0 * skeleton, "{elite} {skeleton}");
         assert!(sub_boss > 4.0 * elite, "{sub_boss} {elite}");
         assert!(boss > 3.0 * sub_boss, "{boss} {sub_boss}");

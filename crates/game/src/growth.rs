@@ -29,6 +29,9 @@ pub enum Deed {
 pub const SKELETON_XP: u64 = 12;
 /// A ghoul falls faster than a skeleton and is worth a little less.
 pub const GHOUL_XP: u64 = 10;
+/// A bloat takes longer to fell than a skeleton, and has to be stepped back
+/// from after.
+pub const BLOAT_XP: u64 = 14;
 /// An elite is worth this many of the ordinary enemy it is a tougher kind of.
 pub const ELITE_XP: u64 = 3;
 /// A sub-boss: "a lot".
@@ -152,18 +155,20 @@ mod tests {
         let secret = Deed::FoundSecretRoom.xp(1);
         let ghoul = slew(EnemyKind::Ghoul).xp(1);
         let skeleton = slew(EnemyKind::Skeleton).xp(1);
+        let bloat = slew(EnemyKind::Bloat).xp(1);
         let sub_boss = slew(EnemyKind::Brute).xp(1);
         let boss = slew(EnemyKind::Lord).xp(1);
         assert!(chest > 0 && chest < ghoul);
         assert!(chest < secret && secret < 2 * skeleton);
         assert!(ghoul <= skeleton);
+        assert!(bloat > skeleton && bloat < 2 * skeleton);
         assert!(sub_boss >= 10 * skeleton, "a sub-boss is worth a roomful");
         assert!(boss >= 2 * sub_boss, "a boss is worth sub-bosses");
     }
 
     #[test]
     fn elites_are_worth_more_than_what_they_are_made_from() {
-        for kind in [EnemyKind::Skeleton, EnemyKind::Ghoul] {
+        for kind in [EnemyKind::Skeleton, EnemyKind::Ghoul, EnemyKind::Bloat] {
             let elite = Deed::Slew { kind, elite: true };
             for depth in [1, 3, 9] {
                 assert_eq!(elite.base_xp(), ELITE_XP * slew(kind).base_xp());

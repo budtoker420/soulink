@@ -2710,6 +2710,31 @@ pub(crate) mod in_the_world {
         }
 
         #[test]
+        fn a_bloat_s_burst_hurts_but_never_fells_anyone_whole() {
+            // At its very worst, taken against its body, unguarded and
+            // undodged, after armour, by a character who keeps up. Measured:
+            // 13% (a Barbarian) to 34% (a Mage) of their health on average
+            // and 50% at most; an elite's 74% at most.
+            let worst = |class, depth, elite| {
+                let burst = EnemyKind::Bloat.burst().unwrap();
+                let blow = enemy_stats(EnemyKind::Bloat, elite, depth).damage * burst.damage;
+                spread(
+                    standing_at(class, depth)
+                        .map(move |s| blow * (1.0 - turned(s.armour, blow)) / s.health),
+                )
+            };
+            for class in Class::ALL {
+                for depth in 1..=FLOORS {
+                    let at = format!("{class:?} on floor {depth}");
+                    let (mean, _, most) = worst(class, depth, false);
+                    assert!(mean > 0.1 && most < 0.6, "{at}: {mean} {most}");
+                    let (_, _, most) = worst(class, depth, true);
+                    assert!(most < 0.9, "{at}: an elite's {most}");
+                }
+            }
+        }
+
+        #[test]
         fn a_mage_s_pool_still_fells_a_roomful() {
             // On the first floor, by direct hits alone. Measured: 5.0
             // skeletons a pool with a staff and 6.7 with a wand, about four

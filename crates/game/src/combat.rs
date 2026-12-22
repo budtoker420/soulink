@@ -18,6 +18,7 @@ use crate::{
     player,
     rng::Rng,
     skills::{Cost, Refusal, SLOTS, Skill},
+    sound::Call,
 };
 
 // What each active skill does as it lands (spec 4.6; see
@@ -228,6 +229,45 @@ pub struct Charge {
     pub crash: f32,
 }
 
+/// What a slain enemy does to whatever stands near it. Its killing blow
+/// sets it swelling ([`Mind::Swelling`]): no longer solid nor to be struck,
+/// but still to be shoved by that blow. When the fuse runs out it bursts,
+/// once, over the player and every other living enemy it reaches in plain
+/// sight, and is only then a body like any other.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Burst {
+    /// Seconds it swells first: the warning, and the time to step back.
+    pub fuse: f32,
+    /// How far from its middle it reaches, in tiles, to the nearest side of
+    /// a body.
+    pub radius: f32,
+    /// Its damage at the middle: its own blow's, multiplied by this. All
+    /// of that lands on a body touching its own.
+    pub damage: f32,
+    /// The share of the damage, the knockback and the impact left at the
+    /// edge. They fall away evenly from its body out to there.
+    pub edge: f32,
+    /// Tiles it throws an ordinary enemy back, close to.
+    pub knockback: f32,
+    /// How hard it lands on an enemy's footing, close to (see [`Blow`]).
+    pub impact: f32,
+    /// What it sounds like.
+    pub sound: Call,
+}
+
+impl Burst {
+    /// The share of it that lands on a body whose nearest side is `gap`
+    /// from its middle, bursting out of a body `radius` round: all of it
+    /// against that body, [`Burst::edge`] at its furthest, nothing beyond.
+    pub fn share(&self, gap: f32, radius: f32) -> f32 {
+        if gap > self.radius {
+            return 0.0;
+        }
+        let out = (gap - radius) / (self.radius - radius).max(1e-4);
+        1.0 - (1.0 - self.edge) * out.clamp(0.0, 1.0)
+    }
+}
+
 /// What an enemy looses instead of striking: an arrow or a bolt.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Volley {
@@ -342,6 +382,9 @@ pub enum Mind {
     /// until `t` reaches `length`. Then its poise is whole again and it
     /// goes back to the chase.
     Staggered { t: f32, length: f32 },
+    /// Slain, and about to burst (see [`Burst`]) when `t` reaches its fuse.
+    /// Only a kind that bursts is ever here; once it has, it is dying.
+    Swelling { t: f32 },
     /// Slain; removed when `t` reaches [`DEATH_TIME`].
     Dying { t: f32 },
 }
@@ -498,9 +541,18 @@ impl Enemy {
         self.knock_left = KNOCK_TIME;
     }
 
-    /// Still fighting (a dying body is not).
+    /// Still fighting (a dying body is not, nor one about to burst).
     pub fn is_alive(&self) -> bool {
-        !matches!(self.mind, Mind::Dying { .. })
+        !matches!(self.mind, Mind::Dying { .. } | Mind::Swelling { .. })
+    }
+
+    /// How far it is through swelling up to burst, 0 to 1, or `None` when
+    /// it is not (see [`Mind::Swelling`]).
+    pub fn swell_progress(&self) -> Option<f32> {
+        match (self.mind, self.kind.burst()) {
+            (Mind::Swelling { t }, Some(burst)) => Some((t / burst.fuse).clamp(0.0, 1.0)),
+            _ => None,
+        }
     }
 
     /// How far through its blow it is, 0 to 1, or `None` when not swinging.
@@ -2014,6 +2066,13 @@ pub enum Event {
         kind: EnemyKind,
         pos: Vec2,
     },
+    /// An enemy already slain burst at `pos` (see [`Burst`]). What it did
+    /// follows: the player's own events, then an [`Event::Struck`] for each
+    /// enemy caught.
+    EnemyBurst {
+        kind: EnemyKind,
+        pos: Vec2,
+    },
     /// An enemy was slain at `pos`. Its loot is rolled from `loot_seed`.
     EnemyDied {
         kind: EnemyKind,
@@ -2277,7 +2336,8 @@ enum Direct {
 /// [`STAGGERED_DAMAGE`] times as much but shove it no further than a steady
 /// one, so it stays within reach to be punished. Knockback carries the enemy back over
 /// the next few ticks (see [`KNOCK_TIME`]); a sub-boss or boss is never
-/// moved. The killing blow shoves the body back in full.
+/// moved. The killing blow shoves the body back in full, and sets one that
+/// bursts swelling (see [`Burst`]).
 ///
 /// A stagger it causes is announced just before its [`Event::Struck`], so
 /// the struck event still comes straight before the hit that dealt it.
@@ -2306,7 +2366,10 @@ fn strike(_grid: &impl TileGrid, enemy: &mut Enemy, blow: Blow, events: &mut Vec
     };
     if enemy.health <= 0.0 {
         enemy.health = 0.0;
-        enemy.mind = Mind::Dying { t: 0.0 };
+        enemy.mind = match enemy.kind.burst() {
+            Some(_) => Mind::Swelling { t: 0.0 },
+            None => Mind::Dying { t: 0.0 },
+        };
         enemy.shove(push);
         events.push(struck);
         events.push(Event::EnemyDied {
@@ -2658,6 +2721,7 @@ impl Combat {
         }
         self.tick_enemies(grid, *player_pos, player_forward, dt, events);
         self.separate(grid);
+        self.tick_bursts(grid, *player_pos, player_forward, dt, events);
 
         if self.fighter.is_dead() {
             self.fighter.health = 0.0;
@@ -3431,7 +3495,8 @@ impl Combat {
                 }
             }
             match e.mind {
-                Mind::Dying { .. } => {}
+                // Out of the fight: see [`Combat::tick_bursts`].
+                Mind::Swelling { .. } | Mind::Dying { .. } => {}
                 Mind::Idle => {
                     // Muffled brings both how far it sees and how far it
                     // hears the player from nearer.
@@ -3734,6 +3799,63 @@ impl Combat {
                         Mind::Staggered { t, length }
                     };
                 }
+            }
+        }
+    }
+
+    /// Swells every slain enemy that is to burst a little further, and
+    /// bursts each whose fuse has run out (see [`Burst`]). It reaches the
+    /// player as a bolt's blast does (see [`Fighter::receive`]): it can be
+    /// dodged through, blocked or parried, and it is no blow for Thorns to
+    /// answer. It is no blow of the player's either, so what it does to
+    /// other enemies owes nothing to what they wear; but whatever it slays
+    /// is slain as by any blow, and one that bursts itself starts to swell.
+    /// Walls stop it, and props stand through it.
+    fn tick_bursts(
+        &mut self,
+        grid: &impl TileGrid,
+        player_pos: Vec2,
+        player_forward: Vec2,
+        dt: f32,
+        events: &mut Vec<Event>,
+    ) {
+        let mut bursting = Vec::new();
+        for e in &mut self.enemies {
+            let Mind::Swelling { t } = e.mind else {
+                continue;
+            };
+            let t = t + dt;
+            match e.kind.burst() {
+                Some(burst) if t < burst.fuse => e.mind = Mind::Swelling { t },
+                burst => {
+                    e.mind = Mind::Dying { t: 0.0 };
+                    bursting.extend(burst.map(|b| (b, e.kind, e.pos, e.stats)));
+                }
+            }
+        }
+        for (burst, kind, pos, stats) in bursting {
+            events.push(Event::EnemyBurst { kind, pos });
+            let damage = stats.damage * burst.damage;
+            let offset = pos - player_pos;
+            let share = burst.share(offset.length() - player::RADIUS, stats.radius);
+            if share > 0.0 && !self.fighter.is_dead() && line_of_sight(grid, pos, player_pos) {
+                let from = offset.try_normalize().unwrap_or(-player_forward);
+                self.fighter
+                    .receive(damage * share, from, player_forward, events);
+            }
+            for e in self.enemies.iter_mut().filter(|e| e.is_alive()) {
+                let offset = e.pos - pos;
+                let share = burst.share(offset.length() - e.stats.radius, stats.radius);
+                if share <= 0.0 || !line_of_sight(grid, pos, e.pos) {
+                    continue;
+                }
+                let blow = Blow {
+                    damage: damage * share,
+                    dir: offset.try_normalize().unwrap_or(Vec2::X),
+                    knockback: burst.knockback * share,
+                    impact: burst.impact * share,
+                };
+                strike(grid, e, blow, events);
             }
         }
     }
@@ -4502,6 +4624,7 @@ mod tests {
         let expected = [
             (EnemyKind::Skeleton, 20.0, 55.0),
             (EnemyKind::Ghoul, 12.0, 45.0),
+            (EnemyKind::Bloat, 30.0, 60.0),
             (EnemyKind::Brute, 90.0, 75.0),
             (EnemyKind::Lord, 140.0, 80.0),
         ];
@@ -7006,7 +7129,12 @@ mod tests {
             );
             // Armed once: a second weapon does not stack on the first.
             assert_eq!(e.clone().wielding(WeaponKind::Greataxe), e);
-            for kind in [EnemyKind::Ghoul, EnemyKind::Brute, EnemyKind::Lord] {
+            for kind in [
+                EnemyKind::Ghoul,
+                EnemyKind::Bloat,
+                EnemyKind::Brute,
+                EnemyKind::Lord,
+            ] {
                 let other = Enemy::new(kind, false, 1, Vec2::ZERO);
                 assert_eq!(other.clone().wielding(weapon), other, "{kind:?}");
                 assert_eq!(other.volley(), None);
@@ -7321,6 +7449,206 @@ mod tests {
             stats.windup + 1.2,
         );
         assert_eq!(hits(&events), [stats.damage]);
+    }
+
+    // ----- a slain bloat bursting ---------------------------------------------
+
+    /// What a bloat of the first floor bursts for against a body touching
+    /// its own.
+    fn full_burst() -> f32 {
+        EnemyKind::Bloat.base().damage * EnemyKind::Bloat.burst().unwrap().damage
+    }
+
+    /// A fight with a bloat at `pos` that has just been slain, and what its
+    /// death announced.
+    fn slain_bloat(g: &AsciiGrid, pos: Vec2) -> (Combat, Vec<Event>) {
+        let mut c = with_enemy(EnemyKind::Bloat, pos);
+        let mut events = Vec::new();
+        let killing = Blow {
+            damage: 1000.0,
+            dir: Vec2::X,
+            knockback: 0.0,
+            impact: 0.0,
+        };
+        strike(g, &mut c.enemies[0], killing, &mut events);
+        (c, events)
+    }
+
+    fn bursts(events: &[Event]) -> usize {
+        count(events, |e| matches!(e, Event::EnemyBurst { .. }))
+    }
+
+    #[test]
+    fn a_slain_bloat_swells_then_bursts_once_and_is_gone() {
+        let g = open_room();
+        let burst = EnemyKind::Bloat.burst().unwrap();
+        let (mut c, events) = slain_bloat(&g, Vec2::new(8.5, 3.5));
+        // Dead at the blow, and said so then: what a kill pays comes at once.
+        assert_eq!(count(&events, |e| matches!(e, Event::EnemyDied { .. })), 1);
+        assert!(!c.enemies[0].is_alive());
+        assert_eq!(c.enemies[0].swell_progress(), Some(0.0));
+        let mut player = Vec2::new(2.5, 3.5);
+        // It does nothing but swell until its fuse is out.
+        let quiet = run(&mut c, &g, &mut player, NORTH, false, burst.fuse - 0.05);
+        assert!(quiet.is_empty(), "{quiet:?}");
+        assert!(c.enemies[0].swell_progress().unwrap() > 0.9);
+        let events = run(&mut c, &g, &mut player, NORTH, false, 5.0);
+        assert_eq!(
+            events,
+            [Event::EnemyBurst {
+                kind: EnemyKind::Bloat,
+                pos: Vec2::new(8.5, 3.5)
+            }]
+        );
+        assert!(c.enemies.is_empty());
+    }
+
+    #[test]
+    fn a_burst_hurts_a_player_in_reach_but_not_out_of_it_or_behind_a_wall() {
+        let g = open_room();
+        let at = Vec2::new(5.5, 3.5);
+        let body = EnemyKind::Bloat.base().radius;
+        let burst = EnemyKind::Bloat.burst().unwrap();
+        let taken = |g: &AsciiGrid, player: Vec2| {
+            let (mut c, _) = slain_bloat(g, at);
+            let mut player = player;
+            hits(&run(&mut c, g, &mut player, NORTH, false, 1.0))
+        };
+        let beside = |gap: f32| at + Vec2::new(player::RADIUS + gap, 0.0);
+        // Against it, in full; half as much at the edge; nothing past that.
+        let near = taken(&g, beside(body));
+        assert!((near[0] - full_burst()).abs() < 1e-2, "{near:?}");
+        assert_eq!(near.len(), 1);
+        let far = taken(&g, beside(burst.radius - 0.01));
+        assert!(
+            (far[0] / full_burst() - burst.edge).abs() < 0.02 && far.len() == 1,
+            "{far:?}"
+        );
+        assert!(taken(&g, beside(burst.radius + 0.05)).is_empty());
+        // A tile of wall is thicker than the burst reaches, so this is at a
+        // corner, where the two are close and cannot see each other.
+        let corner = AsciiGrid::new(&["######", "#...##", "#...##", "####.#", "####.#", "######"]);
+        let (at, mut player) = (Vec2::new(3.6, 2.6), Vec2::new(4.6, 3.4));
+        assert!(at.distance(player) - player::RADIUS < burst.radius);
+        assert!(!line_of_sight(&corner, at, player));
+        let (mut c, _) = slain_bloat(&corner, at);
+        let events = run(&mut c, &corner, &mut player, NORTH, false, 1.0);
+        assert_eq!((bursts(&events), hits(&events)), (1, vec![]));
+    }
+
+    #[test]
+    fn a_burst_is_dodged_blocked_and_turned_by_armour_as_a_blast_is() {
+        let g = open_room();
+        let at = Vec2::new(5.5, 3.5);
+        let body = EnemyKind::Bloat.base().radius;
+        let mut player = at + Vec2::new(0.0, body + player::RADIUS);
+        // Just about to go.
+        let ready = || {
+            let (mut c, _) = slain_bloat(&g, at);
+            c.enemies[0].mind = Mind::Swelling {
+                t: EnemyKind::Bloat.burst().unwrap().fuse - DT / 2.0,
+            };
+            c
+        };
+        let tick = |c: &mut Combat, player: &mut Vec2, controls| {
+            let mut events = Vec::new();
+            c.tick(&g, player, NORTH, controls, DT, &mut events);
+            assert_eq!(bursts(&events), 1);
+            events
+        };
+        // Worn armour turns a share of it.
+        let mut c = ready();
+        c.fighter.armour = 30.0;
+        let hit = hits(&tick(&mut c, &mut player, Controls::default()));
+        let left = full_burst() * (1.0 - turned(30.0, full_burst()));
+        assert!((hit[0] - left).abs() < 1e-2, "{hit:?} against {left}");
+        // A guard raised a while ago blocks it, for stamina.
+        let mut c = ready();
+        let mind = c.enemies[0].mind;
+        c.enemies[0].mind = Mind::Swelling { t: 0.0 };
+        let guard = Controls {
+            guard: true,
+            ..Controls::default()
+        };
+        let mut events = Vec::new();
+        for _ in 0..30 {
+            c.tick(&g, &mut player, NORTH, guard, DT, &mut events);
+        }
+        c.enemies[0].mind = mind;
+        let events = tick(&mut c, &mut player, guard);
+        assert!(hits(&events).is_empty(), "{events:?}");
+        assert_eq!(count(&events, |e| matches!(e, Event::Blocked { .. })), 1);
+        // A dodge goes through it.
+        let mut c = ready();
+        let away = Controls {
+            dodge: true,
+            move_dir: Vec2::X,
+            ..Controls::default()
+        };
+        let events = tick(&mut c, &mut player, away);
+        assert_eq!(count(&events, |e| matches!(e, Event::Evaded)), 1);
+        assert_eq!(c.fighter.health, c.fighter.max_health);
+    }
+
+    #[test]
+    fn a_burst_hurts_the_pack_round_it() {
+        let g = open_room();
+        let at = Vec2::new(5.5, 3.5);
+        let (mut c, _) = slain_bloat(&g, at);
+        let burst = EnemyKind::Bloat.burst().unwrap();
+        let body = EnemyKind::Bloat.base().radius;
+        let gap = |e: &Enemy| e.pos.distance(at) - e.stats.radius;
+        for x in [-0.8, 1.2, 3.5] {
+            c.enemies.push(dummy(at + Vec2::new(x, 0.0)));
+        }
+        let gaps: Vec<f32> = c.enemies[1..].iter().map(gap).collect();
+        assert!(gaps[1] < burst.radius && gaps[2] > burst.radius);
+        c.enemies[0].mind = Mind::Swelling { t: burst.fuse };
+        let mut player = Vec2::new(1.5, 1.5);
+        let events = run(&mut c, &g, &mut player, NORTH, false, DT);
+        let lost: Vec<f32> = c.enemies[1..].iter().map(|e| 1000.0 - e.health).collect();
+        for (lost, gap) in lost.iter().zip(&gaps) {
+            let due = full_burst() * burst.share(*gap, body);
+            assert!((lost - due).abs() < 1e-2, "{lost} for {due}");
+        }
+        assert!(lost[0] > lost[1] && lost[1] > 0.0 && lost[2] == 0.0);
+        assert_eq!(count(&events, |e| matches!(e, Event::Struck { .. })), 2);
+        // Enough to matter: a third of a skeleton's health and more.
+        assert!(full_burst() > EnemyKind::Skeleton.base().max_health / 3.0);
+        // Thrown away from it.
+        c.enemies[0].mind = Mind::Dying { t: 0.0 };
+        run(&mut c, &g, &mut player, NORTH, false, 0.3);
+        assert!(c.enemies[1].pos.x < at.x - 0.85, "{}", c.enemies[1].pos);
+    }
+
+    #[test]
+    fn one_burst_sets_off_the_next_bloat_and_each_kill_counts_once() {
+        let g = open_room();
+        let (mut c, _) = slain_bloat(&g, Vec2::new(3.5, 3.5));
+        // Three more coming up behind it, each into reach of the burst of
+        // the one before: two worn down and the last whole.
+        for (x, health) in [(4.9, 5.0), (6.9, 5.0), (9.0, 85.0)] {
+            let mut e = Enemy::new(EnemyKind::Bloat, false, 1, Vec2::new(x, 3.5));
+            e.health = health;
+            e.mind = Mind::Chasing;
+            c.enemies.push(e);
+        }
+        let mut player = Vec2::new(1.5, 1.5);
+        let events = run(&mut c, &g, &mut player, NORTH, false, 3.0);
+        assert_eq!(bursts(&events), 3);
+        assert_eq!(count(&events, |e| matches!(e, Event::EnemyDied { .. })), 2);
+        // One after another, not all at once.
+        let order: Vec<bool> = events
+            .iter()
+            .filter_map(|e| match e {
+                Event::EnemyBurst { .. } => Some(true),
+                Event::EnemyDied { .. } => Some(false),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(order, [true, false, true, false, true]);
+        assert_eq!(c.enemies.len(), 1);
+        assert!(c.enemies[0].is_alive() && c.enemies[0].health < c.enemies[0].stats.max_health);
     }
 
     #[test]
@@ -8708,6 +9036,7 @@ mod tests {
     #[test]
     fn only_some_kinds_charge_and_each_gives_fair_warning() {
         assert_eq!(EnemyKind::Skeleton.charge(), None);
+        assert_eq!(EnemyKind::Bloat.charge(), None);
         for kind in [EnemyKind::Ghoul, EnemyKind::Brute, EnemyKind::Lord] {
             let charge = kind.charge().unwrap();
             let stats = kind.base();

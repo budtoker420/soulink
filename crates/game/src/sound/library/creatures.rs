@@ -2,13 +2,13 @@
 //! themselves to charge, charging and dying, and the player's own body
 //! taking a blow and falling.
 //!
-//! The ghoul, the brute, the lord and the player have voices: a glottal
+//! The ghoul, the bloat, the brute, the lord and the player have voices: a glottal
 //! pulse train with an unsteady pitch, through the formants of a throat.
 //! The skeleton has none: it is dry bone knocking. Bodies hit the floor as
 //! weight and soft noise, armour as a few dull plate modes. Nothing here
 //! reaches past about 7 kHz.
 
-use std::f32::consts::PI;
+use std::f32::consts::{PI, TAU};
 
 use super::materials::*;
 use crate::sound::dsp::*;
@@ -47,6 +47,23 @@ fn ghoul_throat(d: &mut Dice) -> Throat {
         rough: d.range(0.45, 0.6),
         jitter: 0.02,
         band: (150.0, 4800.0),
+    }
+}
+
+/// A throat full of fluid under a bellyful of gas: low, slack and dull.
+fn bloat_throat(d: &mut Dice) -> Throat {
+    Throat {
+        formants: [
+            (d.vary(400.0, 0.06), 90.0, 1.0),
+            (d.vary(760.0, 0.06), 130.0, 0.75),
+            (d.vary(1750.0, 0.05), 220.0, 0.3),
+            (d.vary(2500.0, 0.05), 320.0, 0.14),
+        ],
+        open: d.range(0.5, 0.6),
+        breath: d.range(0.25, 0.35),
+        rough: d.range(0.5, 0.65),
+        jitter: 0.03,
+        band: (70.0, 3200.0),
     }
 }
 
@@ -327,6 +344,30 @@ fn rustle(d: &mut Dice, seconds: f32, lo: f32, hi: f32, env: impl Fn(f32) -> f32
     out
 }
 
+/// Gas coming up through thick fluid: `rate(u)` bubbles a second, `u` of
+/// the way through `seconds`, each a short blip whose pitch climbs as it
+/// breaks, about `hz(u)`.
+fn bubbles(
+    d: &mut Dice,
+    seconds: f32,
+    rate: impl Fn(f32) -> f32,
+    hz: impl Fn(f32) -> f32,
+) -> Vec<f32> {
+    let mut l = Layers::new();
+    let mut at = 0.0;
+    while at < seconds {
+        let u = at / seconds;
+        let f = hz(u) * d.range(0.75, 1.35);
+        let tau = d.range(0.010, 0.022);
+        let blip = glide(tau * 6.0, f, f * d.range(1.3, 1.7), tau * 1.5, |t| {
+            ad(t, 0.003, tau)
+        });
+        l.add(&blip, at, d.range(0.4, 1.0));
+        at += d.range(0.5, 1.5) / rate(u).max(1.0);
+    }
+    l.buf
+}
+
 /// The finished mix with its top cut away steeply.
 fn darken(l: &Layers, top: f32) -> Vec<f32> {
     lowpass4(&l.buf, top)
@@ -380,6 +421,27 @@ pub(super) fn notice_ghoul(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
     l.add(&voice(d, &throat, &keys), 0.0, 1.0);
     darken(&l, 6000.0)
+}
+
+pub(super) fn notice_bloat(d: &mut Dice) -> Vec<f32> {
+    let throat = bloat_throat(d);
+    let p = d.vary(1.0, 0.08);
+    let s = d.vary(1.0, 0.05);
+    let k = |at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32| {
+        key(at * s, hz * p, loud, voiced, mouth)
+    };
+    // Gas forced up and out as a long slack moan.
+    let keys = [
+        k(0.0, 70.0, 0.0, 0.6, 0.8),
+        k(0.1, 82.0, 0.8, 0.95, 0.9),
+        k(0.35, 92.0, 1.0, 1.0, 1.15),
+        k(0.7, 80.0, 0.8, 0.95, 1.0),
+        k(1.05, 62.0, 0.0, 0.6, 0.8),
+    ];
+    let mut l = Layers::new();
+    l.add(&voice(d, &throat, &keys), 0.0, 1.0);
+    l.add(&bubbles(d, 0.8, |_| 13.0, |u| 330.0 - 90.0 * u), 0.1, 0.28);
+    darken(&l, 5000.0)
 }
 
 pub(super) fn notice_brute(d: &mut Dice) -> Vec<f32> {
@@ -473,6 +535,25 @@ pub(super) fn tell_ghoul(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
     l.add(&voice(d, &throat, &keys), 0.0, 1.0);
     darken(&l, 6000.0)
+}
+
+pub(super) fn tell_bloat(d: &mut Dice) -> Vec<f32> {
+    let throat = bloat_throat(d);
+    let p = d.vary(1.0, 0.08);
+    let k =
+        |at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32| key(at, hz * p, loud, voiced, mouth);
+    // A heave: a gurgle, then a grunt squeezed out as the fists go up.
+    let keys = [
+        k(0.0, 72.0, 0.0, 0.5, 0.8),
+        k(0.08, 76.0, 0.4, 0.8, 0.85),
+        k(0.24, 100.0, 1.0, 1.0, 1.15),
+        k(0.38, 96.0, 0.6, 0.95, 1.1),
+        k(0.48, 84.0, 0.0, 0.8, 0.95),
+    ];
+    let mut l = Layers::new();
+    l.add(&voice(d, &throat, &keys), 0.0, 1.0);
+    l.add(&bubbles(d, 0.2, |_| 20.0, |u| 280.0 + 120.0 * u), 0.0, 0.3);
+    darken(&l, 5000.0)
 }
 
 pub(super) fn tell_heavy(d: &mut Dice) -> Vec<f32> {
@@ -743,6 +824,74 @@ pub(super) fn death_ghoul(d: &mut Dice) -> Vec<f32> {
     darken(&l, 6000.0)
 }
 
+/// How long a slain bloat's gurgle climbs before it breaks off: with the
+/// moment every death waits after its blow, just as it bursts.
+const SWELLING: f32 = 0.6;
+
+pub(super) fn swell_bloat(d: &mut Dice) -> Vec<f32> {
+    // Drawn tight, it sounds clearer than at rest.
+    let throat = Throat {
+        rough: 0.3,
+        jitter: 0.015,
+        ..bloat_throat(d)
+    };
+    let p = d.vary(1.0, 0.06);
+    let k =
+        |at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32| key(at, hz * p, loud, voiced, mouth);
+    // A groan driven up out of it by the gas, faster and faster.
+    let keys = [
+        k(0.0, 78.0, 0.0, 0.8, 0.8),
+        k(0.05, 84.0, 0.4, 1.0, 0.9),
+        k(0.25, 100.0, 0.55, 1.0, 1.0),
+        k(0.44, 140.0, 0.95, 1.0, 1.2),
+        k(SWELLING - 0.02, 156.0, 1.0, 1.0, 1.35),
+        k(SWELLING, 158.0, 0.0, 1.0, 1.35),
+    ];
+    let mut l = Layers::new();
+    l.add(&voice(d, &throat, &keys), 0.0, 1.0);
+    // Bubbles crowding up under it.
+    let up = bubbles(
+        d,
+        SWELLING - 0.06,
+        |u| 14.0 + 34.0 * u,
+        |u| 260.0 + 520.0 * u * u,
+    );
+    l.add(&up, 0.0, 0.25);
+    // Skin creaking as it is drawn tight.
+    let tight = rustle(d, SWELLING, 500.0, 2600.0, |t| {
+        let u = t / SWELLING;
+        u * u * (0.6 + 0.4 * (TAU * (14.0 + 20.0 * u) * t).sin()) * bump(t, 0.0, 0.55, SWELLING)
+    });
+    l.add(&tight, 0.0, 0.16);
+    darken(&l, 5000.0)
+}
+
+pub(super) fn burst_bloat(d: &mut Dice) -> Vec<f32> {
+    let mut l = Layers::new();
+    // The clap of it going, and the thump under that.
+    l.add(&slump(d, 150.0, 42.0, 0.1, 2600.0, 1.0), 0.0, 1.0);
+    let raw: Vec<f32> = pink(d, samples(0.2))
+        .iter()
+        .enumerate()
+        .map(|(i, x)| x * ad(time(i), 0.001, 0.028))
+        .collect();
+    let mut clap = band4(&raw, 250.0, 4200.0);
+    normalize(&mut clap, 0.9);
+    l.add(&clap, 0.0, 0.8);
+    // The gas rushing out.
+    let gas = rustle(d, 0.5, 200.0, 1500.0, |t| ad(t, 0.02, 0.12));
+    l.add(&gas, 0.01, 0.5);
+    // What was in it slapping down all round.
+    for _ in 0..d.int(6, 9) {
+        let at = d.range(0.16, 0.6);
+        let (f, tau) = (d.range(140.0, 260.0), d.range(0.012, 0.03));
+        let gob = slump(d, f, f * 0.5, tau, 1800.0, 1.4);
+        l.add(&gob, at, d.range(0.12, 0.3) * (1.2 - at));
+    }
+    l.add(&bubbles(d, 0.35, |u| 22.0 - 12.0 * u, |_| 300.0), 0.2, 0.12);
+    darken(&l, 5500.0)
+}
+
 pub(super) fn death_brute(d: &mut Dice) -> Vec<f32> {
     let throat = brute_throat(d);
     let p = d.vary(1.0, 0.07);
@@ -975,6 +1124,27 @@ pub(super) fn idle_ghoul(d: &mut Dice) -> Vec<f32> {
 
 /// A brute or a lord at rest: a long breath through the helm, slow and
 /// heavy, and its plate easing as the chest falls.
+pub(super) fn idle_bloat(d: &mut Dice) -> Vec<f32> {
+    let throat = bloat_throat(d);
+    let p = d.vary(1.0, 0.08);
+    let s = d.vary(1.0, 0.1);
+    let k = |at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32| {
+        key(at * s, hz * p, loud, voiced, mouth)
+    };
+    // Its belly gurgling, then a little of it let out as a groan.
+    let keys = [
+        k(0.0, 64.0, 0.0, 0.2, 0.8),
+        k(0.5, 66.0, 0.25, 0.3, 0.8),
+        k(0.9, 74.0, 1.0, 0.75, 0.95),
+        k(1.3, 68.0, 0.6, 0.6, 0.9),
+        k(1.7, 58.0, 0.0, 0.3, 0.8),
+    ];
+    let mut l = Layers::new();
+    l.add(&voice(d, &throat, &keys), 0.0, 1.0);
+    l.add(&bubbles(d, 1.1, |_| 8.0, |u| 200.0 + 60.0 * u), 0.05, 0.4);
+    darken(&l, 4500.0)
+}
+
 pub(super) fn idle_brute(d: &mut Dice) -> Vec<f32> {
     let throat = brute_throat(d);
     let p = d.vary(1.0, 0.06);
@@ -1005,7 +1175,7 @@ mod tests {
     use super::super::{SoundId, mean};
     use crate::sound::dsp::{SR, highpass4};
 
-    const CREATURES: [SoundId; 20] = [
+    const CREATURES: [SoundId; 25] = [
         SoundId::WarCry,
         SoundId::NoticeSkeleton,
         SoundId::NoticeGhoul,
@@ -1026,6 +1196,11 @@ mod tests {
         SoundId::Rush,
         SoundId::Crash,
         SoundId::Scrabble,
+        SoundId::NoticeBloat,
+        SoundId::TellBloat,
+        SoundId::SwellBloat,
+        SoundId::BurstBloat,
+        SoundId::IdleBloat,
     ];
 
     /// The strongest repeat of `xs` at a period between 2.5 and 25 ms (a
@@ -1091,6 +1266,9 @@ mod tests {
             SoundId::DeathGhoul,
             SoundId::DeathBrute,
             SoundId::WarCry,
+            SoundId::NoticeBloat,
+            SoundId::TellBloat,
+            SoundId::SwellBloat,
         ] {
             for v in 0..id.variants() {
                 let xs = id.render(v);
@@ -1129,6 +1307,26 @@ mod tests {
         // The lord's is steel over a breath: brighter than its voice ever is.
         let (brace, tell) = (mean(SoundId::BraceLord), mean(SoundId::TellHeavy));
         assert!(brace.centroid > tell.centroid * 1.3, "{brace:?} {tell:?}");
+    }
+
+    #[test]
+    fn a_bloat_swells_up_to_its_burst_and_goes_with_a_wet_thump() {
+        let fuse = crate::bestiary::EnemyKind::Bloat.burst().unwrap().fuse;
+        for v in 0..SoundId::SwellBloat.variants() {
+            let xs = SoundId::SwellBloat.render(v);
+            // It breaks off as the body goes, not long before and not over
+            // what follows.
+            let seconds = xs.len() as f32 / SR;
+            assert!((fuse - 0.2..=fuse).contains(&seconds), "{v}: {seconds}");
+            // Growing all the way: a warning that says how long is left.
+            let third = xs.len() / 3;
+            let energy = |xs: &[f32]| xs.iter().map(|x| x * x).sum::<f32>();
+            let (first, last) = (energy(&xs[..third]), energy(&xs[2 * third..]));
+            assert!(last > 1.3 * first, "{v}: {first} then {last}");
+        }
+        let (swell, burst) = (mean(SoundId::SwellBloat), mean(SoundId::BurstBloat));
+        assert!(burst.low > 0.35 && burst.low > swell.low, "{burst:?}");
+        assert!(burst.high < 0.2, "{burst:?}");
     }
 
     #[test]

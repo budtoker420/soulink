@@ -12,7 +12,7 @@
 //!   directions.
 //! - [`materials`]: finishes shared by models, which project them at a
 //!   fixed texel density, so these tile too.
-//! - skins ([`skeleton`], [`ghoul`], [`brute`], [`lord`]) and [`gear`]:
+//! - skins ([`skeleton`], [`ghoul`], [`bloat`], [`brute`], [`lord`]) and [`gear`]:
 //!   one picture per creature (and one for props, weapons and loot), cut
 //!   into patches that the model lays over its parts. These need not tile.
 //!
@@ -28,6 +28,7 @@ use std::{
 
 use engine::Image;
 
+pub mod bloat;
 pub mod brute;
 pub mod clutter;
 pub mod gear;
@@ -42,6 +43,7 @@ pub mod townscape;
 mod world;
 
 pub use self::{
+    bloat::bloat_skin,
     brute::brute_skin,
     clutter::clutter,
     gear::gear,
@@ -272,8 +274,10 @@ pub mod layer {
     pub const DEEP_FLOOR_3: u32 = 63;
     /// Sooted rock overhead.
     pub const DEEP_CEILING: u32 = 64;
+    /// The bloat's skin.
+    pub const SKIN_BLOAT: u32 = 65;
     /// How many layers there are.
-    pub const COUNT: u32 = 65;
+    pub const COUNT: u32 = 66;
 
     /// The wall variants, for picking one per face.
     pub const WALLS: [u32; 3] = [WALL, WALL_2, WALL_3];
@@ -428,6 +432,7 @@ pub const LAYERS: [Layer; layer::COUNT as usize] = [
     Layer::tiled(layer::DEEP_FLOOR_2, "deep-floor-2", deep_floor_2),
     Layer::tiled(layer::DEEP_FLOOR_3, "deep-floor-3", deep_floor_3),
     Layer::tiled(layer::DEEP_CEILING, "deep-ceiling", deep_ceiling),
+    Layer::patched(layer::SKIN_BLOAT, "skin-bloat", bloat_skin),
 ];
 
 /// Every texture layer, indexed by the constants in [`layer`].
