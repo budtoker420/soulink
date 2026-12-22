@@ -145,18 +145,19 @@ impl World {
         self.session.menu = Some(Menu::Characters);
     }
 
-    /// Puts up the class screen with `class` and its `run_trait` picked,
-    /// after a death: the character that fell was one, and may well be
-    /// again.
-    pub(crate) fn open_classes_after(
-        &mut self,
-        class: Class,
-        run_trait: Option<crate::traits::Trait>,
-    ) {
+    /// Puts up the class screen after a death with the class, the trait and
+    /// the weapon specialised in of the character that fell picked: they were
+    /// that, and may well be again.
+    pub(crate) fn open_classes_after_death(&mut self) {
+        let fallen = &self.character;
+        let (class, run_trait, specialty) = (fallen.class, fallen.run_trait, fallen.specialty);
         self.become_world(World::backdrop());
         self.session.slot = None;
         self.session.classes.select(class);
         self.session.classes.select_trait(class, run_trait);
+        if let Some(weapon) = specialty {
+            self.session.classes.select_specialty(class, weapon);
+        }
         self.session.menu = Some(Menu::Classes);
     }
 
@@ -202,7 +203,8 @@ impl World {
                 match self.session.classes.update(input, &info, dt) {
                     Some(ClassChoice::Picked(class)) => {
                         let run_trait = self.session.classes.run_trait(class);
-                        self.begin_with(class, run_trait);
+                        let specialty = self.session.classes.specialty(class);
+                        self.begin_with(class, run_trait, specialty);
                     }
                     Some(ClassChoice::Back) => {
                         self.session.listing = self.session.saves.list();
@@ -240,13 +242,20 @@ impl World {
     /// save of its own from the first moment.
     #[cfg(test)]
     pub fn begin(&mut self, class: Class) {
-        self.begin_with(class, None);
+        self.begin_with(class, None, None);
     }
 
-    /// As [`World::begin`], with `run_trait` picked for the run.
-    pub fn begin_with(&mut self, class: Class, run_trait: Option<crate::traits::Trait>) {
+    /// As [`World::begin`], with `run_trait` picked for the run and
+    /// `specialty` as the weapon to specialise in, for a class that does.
+    pub fn begin_with(
+        &mut self,
+        class: Class,
+        run_trait: Option<crate::traits::Trait>,
+        specialty: Option<crate::items::WeaponKind>,
+    ) {
         let seed = self.take_seed();
-        self.become_world(World::with_trait(Run::at_depth(seed, 1), class, run_trait));
+        let run = Run::at_depth(seed, 1);
+        self.become_world(World::with_specialty(run, class, run_trait, specialty));
         self.enter_town(1);
         self.adopt();
     }
@@ -588,7 +597,7 @@ mod tests {
     fn after_a_death_the_classes_come_up_with_the_fallen_one_s_trait() {
         use crate::traits::Trait;
         let mut world = opened(8);
-        world.begin_with(Class::Mage, Some(Trait::Believer));
+        world.begin_with(Class::Mage, Some(Trait::Believer), None);
         ticks(&mut world, &[], 60);
         world.combat.fighter.health = 0.0;
         world.die();
@@ -605,6 +614,36 @@ mod tests {
         assert_eq!(world.session.menu, None);
         assert_eq!(world.character.class, Class::Mage);
         assert_eq!(world.character.run_trait, Some(Trait::Believer));
+    }
+
+    #[test]
+    fn the_weapon_picked_on_the_class_screen_is_the_one_carried_and_outlives_its_owner() {
+        use crate::traits::{self, Trait};
+        for pick in [None, Some(Trait::SpellSpecialization)] {
+            for &weapon in traits::specialties(Class::Apprentice, pick) {
+                let mut world = opened(8);
+                world.session.menu = Some(Menu::Classes);
+                world.session.classes.select(Class::Apprentice);
+                world.session.classes.select_trait(Class::Apprentice, pick);
+                let screen = &mut world.session.classes;
+                screen.select_specialty(Class::Apprentice, weapon);
+                ticks(&mut world, &[KeyCode::Enter], 1);
+                for life in 0..2 {
+                    assert_eq!(world.session.menu, None, "{weapon:?} life {life}");
+                    assert_eq!(world.character.specialty, Some(weapon));
+                    assert_eq!(world.character.inventory.held(), Some(weapon));
+                    if life == 0 {
+                        ticks(&mut world, &[], 60);
+                        world.combat.fighter.health = 0.0;
+                        world.die();
+                        ticks(&mut world, &[], 70);
+                        ticks(&mut world, &[KeyCode::Enter], 1);
+                        assert_eq!(world.session.menu, Some(Menu::Classes));
+                        ticks(&mut world, &[KeyCode::Enter], 1);
+                    }
+                }
+            }
+        }
     }
 
     #[test]

@@ -423,6 +423,9 @@ fn run(opts: &Options) -> Result<()> {
                 let mut screen = class_ui::ClassScreen::new();
                 screen.select(class);
                 screen.select_trait(class, run_trait);
+                if let Some(weapon) = specialty {
+                    screen.select_specialty(class, weapon);
+                }
                 debug_assert_eq!(screen.selected(), class);
                 debug_assert_eq!(screen.run_trait(class), run_trait);
                 let _ = screen.update(&engine::InputState::default(), &info, 0.0);
