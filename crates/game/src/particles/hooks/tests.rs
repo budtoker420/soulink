@@ -214,6 +214,21 @@ fn an_ally_rises_in_light_sheds_what_its_kind_does_and_is_let_go() {
 }
 
 #[test]
+fn poison_shows_as_it_takes_hold_and_works_and_a_bomb_smokes_all_round() {
+    let pos = Vec2::new(3.5, 2.5);
+    let kind = EnemyKind::Ghoul;
+    let dosed = |share| {
+        let events = [Event::Poisoned { kind, pos, share }];
+        flecks(&seen(&events), Effect::Poison)
+    };
+    assert!(dosed(0.2) > 0.0 && dosed(1.0) > dosed(0.2));
+    let bit = seen(&[Event::PoisonBit { kind, pos }]);
+    assert!(flecks(&bit, Effect::Poison) > 0.0);
+    let smoke = seen(&[Event::SmokeBurst { pos }]);
+    assert!(flecks(&smoke, Effect::Gunsmoke) > 40.0);
+}
+
+#[test]
 fn a_bloat_bursts_in_ichor_and_a_slam_in_dust() {
     let pos = Vec2::new(3.5, 2.5);
     let kind = EnemyKind::Bloat;

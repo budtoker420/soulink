@@ -194,6 +194,19 @@ impl Particles {
                     let at = over(pos, 0.7 * chest_height(kind));
                     self.burst(Effect::Raise, at, Vec3::Y, 0.8);
                 }
+                // Poison taking hold, more with every dose, and at its work.
+                Event::Poisoned { kind, pos, share } => {
+                    let at = over(pos, chest_height(kind));
+                    self.burst(Effect::Poison, at, Vec3::Y, 0.8 + 0.8 * share);
+                }
+                Event::PoisonBit { kind, pos } => {
+                    let at = over(pos, chest_height(kind));
+                    self.burst(Effect::Poison, at, Vec3::Y, 0.6);
+                }
+                Event::SmokeBurst { pos } => {
+                    self.round(Effect::Gunsmoke, pos, 0.7, 0.25, 1.5);
+                    self.round(Effect::Gunsmoke, pos, 1.3, 0.7, 1.0);
+                }
                 Event::PropStruck { kind, pos } => {
                     let at = over(pos, 0.6 * models::bounds(kind.model()).1.y);
                     self.burst(off_prop(kind), at, over(pos - me.pos, 0.5), 0.6);
@@ -364,8 +377,10 @@ impl World {
             Consumable::HealthPotion(_) => 0xb03024,
             Consumable::ManaPotion(_) => 0x6f9fd0,
             Consumable::SightElixir => 0x7aa050,
-            // Set down, not drunk: its portal has motes of its own.
-            Consumable::Waystone => return,
+            Consumable::VenomVial => 0x7a9030,
+            // Set down, not drunk: its portal has motes of its own. And a
+            // bomb has its smoke.
+            Consumable::Waystone | Consumable::SmokeBomb => return,
         };
         let at = self.player.pos + self.player.forward() * BEFORE;
         self.particles.burst_in(

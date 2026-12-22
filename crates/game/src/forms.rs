@@ -106,6 +106,14 @@ pub enum Form {
     Repeater,
     Handbow,
     Stonebow,
+    // Daggers.
+    Dagger,
+    Dirk,
+    Stiletto,
+    Kris,
+    Kukri,
+    Baselard,
+    Poniard,
 }
 
 /// Everything that is one form's own.
@@ -216,6 +224,13 @@ impl Form {
         Form::Repeater,
         Form::Handbow,
         Form::Stonebow,
+        Form::Dagger,
+        Form::Dirk,
+        Form::Stiletto,
+        Form::Kris,
+        Form::Kukri,
+        Form::Baselard,
+        Form::Poniard,
     ];
 
     /// Its row.
@@ -297,6 +312,13 @@ impl Form {
             Self::Repeater => &const { row("Repeater", K::Crossbow, 0.94, Some(Dexterity), 6.0) },
             Self::Handbow => &const { row("Handbow", K::Crossbow, 0.91, Some(Dexterity), 8.0) },
             Self::Stonebow => &const { row("Stonebow", K::Crossbow, 0.96, Some(Strength), 6.0) },
+            Self::Dagger => &const { row("Dagger", K::Dagger, 1.0, None, 10.0) },
+            Self::Dirk => &const { row("Dirk", K::Dagger, 1.03, None, 9.0) },
+            Self::Stiletto => &const { row("Stiletto", K::Dagger, 0.94, Some(Agility), 8.0) },
+            Self::Kris => &const { row("Kris", K::Dagger, 0.93, Some(Wisdom), 6.0) },
+            Self::Kukri => &const { row("Kukri", K::Dagger, 1.06, None, 7.0) },
+            Self::Baselard => &const { row("Baselard", K::Dagger, 0.96, Some(Strength), 7.0) },
+            Self::Poniard => &const { row("Poniard", K::Dagger, 0.95, Some(Dexterity), 7.0) },
         }
     }
 

@@ -52,6 +52,7 @@ mod portal;
 mod props;
 mod rat;
 mod regalia;
+mod satchel;
 mod skeleton;
 mod square;
 #[cfg(test)]
@@ -76,8 +77,8 @@ pub use self::townsfolk::{TOWNSFOLK, build_townsfolk, townsfolk};
 use self::{
     armoury::*, blaze::blaze, bloat::*, bone_abbot::*, broodmother::*, brute::*, cave_troll::*,
     clutter::*, fixtures::*, furniture::*, ghoul::*, kit::*, lights::*, loot::*, lord::*,
-    portal::*, props::*, rat::*, skeleton::*, square::*, tomb_guardian::*, townsfolk::*,
-    treasure::*, weapons::*, windows::*,
+    portal::*, props::*, rat::*, satchel::*, skeleton::*, square::*, tomb_guardian::*,
+    townsfolk::*, treasure::*, weapons::*, windows::*,
 };
 
 /// Everything that has a model.
@@ -290,6 +291,9 @@ pub enum Model {
     /// A spanned crossbow, held like the bow: its fore-grip on the origin,
     /// shooting along -Z, its prod across X.
     Crossbow,
+    Dagger,
+    SmokeBomb,
+    VenomVial,
     /// A weapon in one of its named forms, held as its kind's plain model
     /// is and lying on the floor as itself (see [`arsenal`]).
     Arm(Form),
@@ -419,12 +423,14 @@ impl Model {
             | Model::ManaPotion
             | Model::SightElixir
             | Model::Waystone
+            | Model::SmokeBomb
+            | Model::VenomVial
             | Model::Focus => IconView::STOOD,
             _ => IconView::LAID,
         }
     }
 
-    pub const ALL: [Model; 81] = [
+    pub const ALL: [Model; 84] = [
         Model::Skeleton,
         Model::Rat,
         Model::Ghoul,
@@ -506,11 +512,14 @@ impl Model {
         Model::Spear,
         Model::Warhammer,
         Model::Crossbow,
+        Model::Dagger,
+        Model::SmokeBomb,
+        Model::VenomVial,
     ];
 
     /// Things that lie on the floor as loot, each built resting on y = 0
     /// around the origin. (Weapons lie on the floor as their held models.)
-    pub const GROUND_ITEMS: [Model; 17] = [
+    pub const GROUND_ITEMS: [Model; 19] = [
         Model::Helm,
         Model::Cuirass,
         Model::Gauntlets,
@@ -528,6 +537,8 @@ impl Model {
         Model::SightElixir,
         Model::Waystone,
         Model::Lantern,
+        Model::SmokeBomb,
+        Model::VenomVial,
     ];
 
     pub fn name(self) -> &'static str {
@@ -614,6 +625,9 @@ impl Model {
             Model::Spear => "spear",
             Model::Warhammer => "warhammer",
             Model::Crossbow => "crossbow",
+            Model::Dagger => "dagger",
+            Model::SmokeBomb => "smoke-bomb",
+            Model::VenomVial => "venom-vial",
             Model::Arm(_)
             | Model::Gear(_)
             | Model::Prize(_)
@@ -916,6 +930,9 @@ pub fn build(model: Model) -> MeshData {
         Model::Spear => spear(&mut art),
         Model::Warhammer => warhammer(&mut art),
         Model::Crossbow => crossbow(&mut art),
+        Model::Dagger => arsenal::daggers::dagger(&mut art),
+        Model::SmokeBomb => smoke_bomb(&mut art),
+        Model::VenomVial => venom_vial(&mut art),
         Model::Arm(form) => arsenal::build(form, &mut art),
         Model::Gear(base) => match base.def().piece {
             Piece::Armour(_) => wardrobe::build(base, &mut art),

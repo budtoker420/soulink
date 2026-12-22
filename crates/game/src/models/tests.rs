@@ -49,6 +49,7 @@ fn envelope(m: Model) -> (Vec3, Vec3) {
             (lo - more, hi + more)
         }
         Model::Sword => (Vec3::new(-0.03, -0.1, -0.1), Vec3::new(0.03, 0.52, 0.1)),
+        Model::Dagger => (Vec3::new(-0.03, -0.1, -0.08), Vec3::new(0.03, 0.31, 0.08)),
         Model::Axe => (Vec3::new(-0.03, -0.12, -0.16), Vec3::new(0.03, 0.47, 0.05)),
         Model::Mace => (Vec3::new(-0.07, -0.11, -0.07), Vec3::new(0.07, 0.47, 0.07)),
         Model::Greataxe => (Vec3::new(-0.03, -0.23, -0.21), Vec3::new(0.03, 0.7, 0.21)),

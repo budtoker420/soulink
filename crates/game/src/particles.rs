@@ -160,7 +160,6 @@ pub enum Effect {
     Draught,
     /// Poison at work on whoever has it: asked for now and then while it
     /// lasts.
-    #[allow(dead_code)] // For the classes to come.
     Poison,
     /// A corpse raised to fight for whoever called it: light up out of the
     /// floor it lay on.

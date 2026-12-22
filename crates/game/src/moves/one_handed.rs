@@ -1,4 +1,4 @@
-//! The moves of the weapons swung in one hand: sword, axe and mace.
+//! The moves of the weapons swung in one hand: sword, axe, mace and dagger.
 //!
 //! Each kind has a [`Moveset`] of its own. How the numbers read is
 //! [`Grip`]'s to say, and how a move is played [`super::melee`]'s.
@@ -375,6 +375,107 @@ pub const MACE: Moveset = Moveset {
     guard: Grip::new(-0.04, -0.27, -0.5, -0.1, -0.7, 0.0),
 };
 
+// ---------------------------------------------------------------------------
+// The dagger: a point on the end of a fist. It is hardly drawn back at all,
+// goes in and out along its own length, and is already home when a sword
+// would still be going round.
+
+/// Punched straight out from the shoulder, and back.
+const DAGGER_JAB: Move = Move {
+    windup: &[
+        key(0.45, Smooth, Grip::new(0.25, -0.25, -0.3, -1.12, 0.5, 0.15)),
+        key(1.0, In, Grip::new(0.11, -0.2, -0.5, -1.35, 0.35, 0.1)),
+    ],
+    recover: &[
+        key(0.24, Out, Grip::new(0.08, -0.19, -0.6, -1.4, 0.3, 0.08)),
+        key(0.55, Smooth, Grip::new(0.2, -0.23, -0.4, -0.95, 0.35, 0.05)),
+    ],
+};
+/// A flick of the wrist across the face, from the right.
+const DAGGER_NICK: Move = Move {
+    windup: &[
+        key(0.5, Smooth, Grip::new(0.25, -0.15, -0.42, -0.35, -1.0, 0.0)),
+        key(1.0, In, Grip::new(0.09, -0.18, -0.48, -1.25, -1.3, 0.0)),
+    ],
+    recover: &[key(
+        0.3,
+        Out,
+        Grip::new(-0.09, -0.2, -0.46, -1.7, -1.4, 0.9),
+    )],
+};
+/// The fist turned over and driven in from the left.
+const DAGGER_CROSS: Move = Move {
+    windup: &[
+        key(
+            0.5,
+            Smooth,
+            Grip::new(-0.09, -0.2, -0.32, -1.15, 1.6, -0.45),
+        ),
+        key(1.0, In, Grip::new(0.02, -0.19, -0.5, -1.4, 1.6, -0.2)),
+    ],
+    recover: &[
+        key(0.24, Out, Grip::new(0.07, -0.185, -0.6, -1.45, 1.6, -0.08)),
+        key(0.55, Smooth, Grip::new(0.19, -0.23, -0.42, -1.0, 0.9, 0.0)),
+    ],
+};
+/// Dropped beside the hip and brought up under the ribs.
+const DAGGER_GUT: Move = Move {
+    windup: &[
+        key(0.5, Smooth, Grip::new(0.2, -0.4, -0.36, -1.35, -0.1, 0.1)),
+        key(1.0, In, Grip::new(0.1, -0.27, -0.5, -1.05, -0.1, 0.08)),
+    ],
+    recover: &[
+        key(0.24, Out, Grip::new(0.08, -0.15, -0.54, -0.8, -0.1, 0.06)),
+        key(0.55, Smooth, Grip::new(0.18, -0.24, -0.42, -0.9, 0.2, 0.0)),
+    ],
+};
+/// Spun over in the fist and stabbed down from above, point first.
+const DAGGER_PLUNGE: Move = Move {
+    windup: &[
+        key(0.58, Smooth, Grip::new(0.17, 0.05, -0.46, -2.1, 0.0, 0.1)),
+        key(1.0, In, Grip::new(0.1, -0.12, -0.5, -2.5, 0.0, 0.08)),
+    ],
+    recover: &[
+        key(0.24, Out, Grip::new(0.08, -0.29, -0.52, -2.8, 0.0, 0.06)),
+        key(0.5, Smooth, Grip::new(0.15, -0.2, -0.42, -1.9, 0.2, 0.05)),
+    ],
+};
+/// Run in to the hilt, and turned there on the way out.
+const DAGGER_TWIST: Move = Move {
+    windup: &[
+        key(0.5, Smooth, Grip::new(0.23, -0.28, -0.26, -1.2, -0.9, 0.2)),
+        key(1.0, In, Grip::new(0.1, -0.21, -0.5, -1.38, -0.9, 0.1)),
+    ],
+    recover: &[
+        key(0.24, Out, Grip::new(0.06, -0.195, -0.63, -1.42, -0.8, 0.07)),
+        key(0.55, Smooth, Grip::new(0.11, -0.22, -0.46, -1.3, 1.2, 0.1)),
+    ],
+};
+/// All the body's weight behind the point, and out again with a wrench.
+const DAGGER_HEAVY: Move = Move {
+    windup: &[key(1.0, In, Grip::new(0.09, -0.2, -0.52, -1.4, 0.5, 0.08))],
+    recover: &[
+        key(0.24, Out, Grip::new(0.04, -0.2, -0.7, -1.45, 0.4, 0.05)),
+        key(0.56, Smooth, Grip::new(0.1, -0.25, -0.46, -1.2, 1.7, 0.1)),
+    ],
+};
+
+/// The dagger's.
+pub const DAGGER: Moveset = Moveset {
+    // Close in, the point at the height of a throat.
+    rest: Grip::new(0.22, -0.25, -0.43, -0.72, 0.4, 0.0),
+    steps: [
+        &[DAGGER_JAB, DAGGER_NICK],
+        &[DAGGER_CROSS, DAGGER_GUT],
+        &[DAGGER_PLUNGE, DAGGER_TWIST],
+    ],
+    // Back beside the ear, still pointed at the mark.
+    charged: Grip::new(0.29, -0.1, -0.3, -1.25, 0.6, 0.15),
+    heavy: &[DAGGER_HEAVY],
+    // Across before the face, short as it is.
+    guard: Grip::new(0.12, -0.15, -0.42, -0.2, 1.0, 0.1),
+};
+
 #[cfg(test)]
 mod tests {
     use engine::glam::Vec3;
@@ -386,10 +487,11 @@ mod tests {
         moves::testing::*,
     };
 
-    const SETS: [(WeaponKind, &Moveset); 3] = [
+    const SETS: [(WeaponKind, &Moveset); 4] = [
         (WeaponKind::Sword, &SWORD),
         (WeaponKind::Axe, &AXE),
         (WeaponKind::Mace, &MACE),
+        (WeaponKind::Dagger, &DAGGER),
     ];
 
     const STROKES: [Stroke; 4] = [
@@ -466,6 +568,27 @@ mod tests {
                 assert!(across > go.z.abs(), "{stroke:?} {way}: {go}");
             }
         }
+    }
+
+    #[test]
+    fn a_dagger_stabs_where_a_sword_cuts() {
+        // Its point goes out along its own length in all but the flick, and
+        // the hand is well on its way home by the time a sword's comes back.
+        for (stroke, way, m) in ways(WeaponKind::Dagger) {
+            let kind = WeaponKind::Dagger;
+            let grip = |w, r| held_pose(kind, &part_way(kind, stroke, way, w, r), 0.0);
+            let go = at(grip(1.0, 0.1), Vec3::ZERO) - at(grip(0.6, 0.0), Vec3::ZERO);
+            let lands = grip(1.0, 0.0).transform_vector3(Vec3::Y).normalize();
+            let along = go.normalize().dot(lands);
+            if m == DAGGER_NICK {
+                assert!(along < 0.6, "{along}");
+            } else {
+                assert!(along > 0.75, "{stroke:?} {way}: {along}");
+            }
+        }
+        let (dagger, sword) = (WeaponKind::Dagger.def(), WeaponKind::Sword.def());
+        let time = |d: &crate::weapons::WeaponDef| d.handling.windup + d.handling.recover;
+        assert!(time(dagger) < 0.75 * time(sword));
     }
 
     #[test]

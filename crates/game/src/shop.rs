@@ -2123,7 +2123,8 @@ pub(crate) mod in_the_world {
                 // Whichever they have made their own: see [`goers`].
                 Class::Apprentice => &[],
                 Class::Necromancer => &[WeaponKind::Staff, WeaponKind::Wand],
-                Class::Swashbuckler | Class::Rogue => &[WeaponKind::Sword],
+                Class::Swashbuckler => &[WeaponKind::Sword],
+                Class::Rogue => &[WeaponKind::Dagger, WeaponKind::Sword],
             }
         }
 
@@ -2180,6 +2181,8 @@ pub(crate) mod in_the_world {
             mana_regen: f32,
             /// One for each of [`wields`], as the character wields it.
             weapons: Vec<(WeaponKind, Weapon)>,
+            /// What one dose of poison off the first of them takes a second.
+            venom: f32,
         }
 
         /// A character who keeps up, and the best found for each place.
@@ -2336,6 +2339,8 @@ pub(crate) mod in_the_world {
                         (kind, derived::weapon(&ch))
                     })
                     .collect();
+                let venom =
+                    crate::poison::venom(&self.dressed(Some(self.weapon_as(wields(self.who)[0]))));
                 Standing {
                     level: worn.level,
                     health: worn.max_health() as f32,
@@ -2343,6 +2348,7 @@ pub(crate) mod in_the_world {
                     mana: worn.max_mana() as f32,
                     mana_regen: MANA_REGEN * crate::traits::boons(&worn).mana_regen,
                     weapons,
+                    venom,
                 }
             }
         }
@@ -2756,6 +2762,30 @@ pub(crate) mod in_the_world {
                     seconds(s, WeaponKind::Sword, foe, depth)
                 });
                 assert!(band.contains(&secs), "{foe:?} on floor {depth}: {secs}");
+            }
+        }
+
+        #[test]
+        fn a_rogue_s_poison_makes_up_for_a_dagger_s_light_blows() {
+            // A boss's length of a fight, all five doses on it all the way.
+            // Measured: a Rogue's dagger and its poison together take 0.84 to
+            // 0.93 times as long as a Barbarian's sword, blow on blow, from
+            // a step nearer and with a good deal less health behind them.
+            for depth in 1..=FLOORS {
+                let sword = mean(Class::Barbarian, depth, |s| {
+                    seconds(s, WeaponKind::Sword, Foe::Boss, depth)
+                });
+                let dagger = mean(Class::Rogue, depth, |s| {
+                    let bare = seconds(s, WeaponKind::Dagger, Foe::Boss, depth);
+                    let health = Foe::Boss.health(depth);
+                    let poison = crate::poison::Lasting::Poison.def().doses * s.venom;
+                    let share = poison / (health / bare);
+                    // It is a help, and not the fight.
+                    assert!((0.08..=0.25).contains(&share), "floor {depth}: {share}");
+                    health / (health / bare + poison)
+                });
+                let ratio = dagger / sword;
+                assert!((0.75..=1.1).contains(&ratio), "floor {depth}: {ratio}");
             }
         }
 

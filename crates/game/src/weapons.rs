@@ -43,6 +43,8 @@ pub enum WeaponKind {
     Warhammer,
     /// Two-handed, ranged: a bow for the Ranger, slow to span.
     Crossbow,
+    /// One-handed: the quickest blow, the lightest and the shortest.
+    Dagger,
 }
 
 /// Everything about one kind of weapon that is not the item's own roll.
@@ -104,7 +106,7 @@ pub struct Spawn {
 
 impl WeaponKind {
     /// Every kind of weapon, in the order loot and spawns roll them.
-    pub const ALL: [WeaponKind; 11] = [
+    pub const ALL: [WeaponKind; 12] = [
         WeaponKind::Sword,
         WeaponKind::Axe,
         WeaponKind::Mace,
@@ -116,6 +118,7 @@ impl WeaponKind {
         WeaponKind::Spear,
         WeaponKind::Warhammer,
         WeaponKind::Crossbow,
+        WeaponKind::Dagger,
     ];
 
     /// Its row in the table. Each row is a constant the compiler keeps for
@@ -621,6 +624,50 @@ impl WeaponKind {
                 view: ViewPose::Crossbow,
                 preview: 1.0,
             },
+            // Three stabs to a sword's two, from a step nearer: a little
+            // more damage for standing there, and hardly a shove.
+            Self::Dagger => &WeaponDef {
+                name: "Dagger",
+                save_key: "dagger",
+                attack: AttackKind::Melee,
+                two_handed: false,
+                classes: &[Class::Rogue],
+                damage_per_second: 19.0,
+                handling: Weapon {
+                    attack: Attack::Melee,
+                    damage: 0.0,
+                    reach: 0.95,
+                    half_arc: 40.0 * PI / 180.0,
+                    windup: 0.08,
+                    recover: 0.24,
+                    knockback: 0.1,
+                    impact: 6.0,
+                    shot_speed: 0.0,
+                    shot_range: 0.0,
+                    splash: 0.0,
+                    mana_cost: 0.0,
+                },
+                arms: Arms {
+                    damage: 1.0,
+                    reach: 0.62,
+                    windup: 0.85,
+                    recover: 0.75,
+                    half_arc: 45.0,
+                    volley: None,
+                },
+                // Only from the second floor down.
+                spawn: Spawn {
+                    ordinary: 6.0,
+                    elite: 4.0,
+                    from_depth: 2,
+                },
+                enemy_title: None,
+                model: Model::Dagger,
+                hold: Hold::Dagger,
+                hand: Hand::Knife,
+                view: ViewPose::Swung(&one_handed::DAGGER),
+                preview: 0.55,
+            },
         }
     }
 
@@ -682,7 +729,8 @@ mod tests {
             WeaponKind::Quarterstaff => Some(WeaponKind::Spear),
             WeaponKind::Spear => Some(WeaponKind::Warhammer),
             WeaponKind::Warhammer => Some(WeaponKind::Crossbow),
-            WeaponKind::Crossbow => None,
+            WeaponKind::Crossbow => Some(WeaponKind::Dagger),
+            WeaponKind::Dagger => None,
         };
         let mut declared = vec![WeaponKind::Sword];
         while let Some(k) = declared.last().copied().and_then(next) {
@@ -735,6 +783,7 @@ mod tests {
             (WeaponKind::Spear, "spear"),
             (WeaponKind::Warhammer, "warhammer"),
             (WeaponKind::Crossbow, "crossbow"),
+            (WeaponKind::Dagger, "dagger"),
         ] {
             assert_eq!(k.def().save_key, key);
         }

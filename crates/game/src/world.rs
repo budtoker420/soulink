@@ -135,6 +135,9 @@ pub struct World {
     pub combat: Combat,
     /// What happened in combat during the last tick.
     pub events: Vec<Event>,
+    /// What the player threw since the last tick of the fight, to be heard
+    /// and seen in the next: the pack may have been open.
+    thrown: Vec<Event>,
     /// Enemies slain this run.
     pub kills: u32,
     /// Uploaded models, once the GPU is ready.
@@ -283,6 +286,7 @@ impl World {
             on_floor_for: 0.0,
             combat,
             events: Vec::new(),
+            thrown: Vec::new(),
             kills: 0,
             models: None,
             character,
@@ -351,8 +355,11 @@ impl World {
             _ => None,
         };
         let stone = what == Some(items::Consumable::Waystone);
+        let bomb = what == Some(items::Consumable::SmokeBomb);
         let drink = if stone {
             self.set_waystone(place)
+        } else if bomb {
+            self.throw_smoke(place)
         } else {
             crate::potions::drink_from(
                 place,
@@ -365,8 +372,8 @@ impl World {
             self.drunk(what);
         }
         // A stone set down is heard as its portal tearing open, not as a
-        // swallow.
-        let swallowed = !(stone && matches!(drink, crate::potions::Drink::Drank(_)));
+        // swallow, and a bomb as itself.
+        let swallowed = !((stone || bomb) && matches!(drink, crate::potions::Drink::Drank(_)));
         if swallowed && let Some(cue) = crate::sound::drink_cue(&drink) {
             let me = crate::sound::Listener::of(&self.player);
             self.sfx.play(cue, me, false);
@@ -379,6 +386,30 @@ impl World {
             }
         }
         drink
+    }
+
+    /// Bursts the smoke bomb at `place` where the player stands (see
+    /// [`crate::smoke`]).
+    fn throw_smoke(&mut self, place: items::Place) -> crate::potions::Drink {
+        use crate::potions::Drink;
+        if let Some(refused) =
+            crate::potions::not_for(items::Consumable::SmokeBomb, &self.character)
+        {
+            return refused;
+        }
+        if self.combat.fighter.is_dead() {
+            return Drink::Refused("You are dead");
+        }
+        let Ok(bomb) = self.character.inventory.take(place) else {
+            return Drink::Nothing;
+        };
+        let pos = self.player.pos;
+        let fooled = crate::smoke::burst(&mut self.combat.enemies, pos, &mut self.thrown);
+        Drink::Drank(match fooled {
+            0 => bomb.name,
+            1 => format!("{}  1 enemy has lost you", bomb.name),
+            n => format!("{}  {n} enemies have lost you", bomb.name),
+        })
     }
 
     /// Potions in play: the belt keys in normal play, then the lasting
@@ -531,6 +562,11 @@ impl World {
         fighter.life_steal = crate::traits::life_steal(&self.character);
         fighter.big_game = crate::traits::big_game(&self.character);
         fighter.raises = crate::traits::raising(&self.character);
+        // A coat of oil goes with the weapon it was on.
+        fighter.venom = crate::poison::venom(&self.character);
+        if fighter.venom <= 0.0 {
+            fighter.coated = 0;
+        }
         // The skills on the keys are the ones trained, and Wisdom sets how
         // long each is waited for.
         fighter.learn(crate::training::skills(&self.character));
@@ -784,6 +820,7 @@ impl World {
         self.combat.fighter.captain = mate.then_some(self.run.depth.max(1));
         let before = self.player.pos;
         let forward = self.player.forward();
+        self.events.append(&mut self.thrown);
         self.combat.tick(
             &self.floor,
             &mut self.player.pos,

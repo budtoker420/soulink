@@ -24,6 +24,7 @@ mod axes;
 mod blades;
 mod blunts;
 mod bows;
+pub(super) mod daggers;
 mod magic;
 mod poles;
 
@@ -110,6 +111,14 @@ pub(super) fn build(form: Form, art: &mut Art) {
         Form::Repeater => bows::repeater(art),
         Form::Handbow => bows::handbow(art),
         Form::Stonebow => bows::stonebow(art),
+
+        Form::Dagger => daggers::dagger(art),
+        Form::Dirk => daggers::dirk(art),
+        Form::Stiletto => daggers::stiletto(art),
+        Form::Kris => daggers::kris(art),
+        Form::Kukri => daggers::kukri(art),
+        Form::Baselard => daggers::baselard(art),
+        Form::Poniard => daggers::poniard(art),
     }
 }
 

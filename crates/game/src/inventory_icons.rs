@@ -128,6 +128,8 @@ impl Icon {
                 Consumable::ManaPotion(_) => Model::ManaPotion,
                 Consumable::SightElixir => Model::SightElixir,
                 Consumable::Waystone => Model::Waystone,
+                Consumable::SmokeBomb => Model::SmokeBomb,
+                Consumable::VenomVial => Model::VenomVial,
             },
             Icon::Valuable(kind) => Model::Prize(kind),
             Icon::Star | Icon::Heart | Icon::Drop | Icon::Coins => return None,

@@ -177,7 +177,7 @@ impl Derived {
 }
 
 /// The kind of weapon in `character`'s main hand, if any.
-fn held(character: &Character) -> Option<WeaponKind> {
+pub fn held(character: &Character) -> Option<WeaponKind> {
     character.inventory.held()
 }
 

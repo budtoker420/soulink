@@ -996,9 +996,9 @@ mod in_the_world {
 
     /// Every number a perk might change, as the world has it.
     #[derive(Debug, Clone, Copy, PartialEq)]
-    struct Numbers([f32; 11]);
+    struct Numbers([f32; 12]);
 
-    const NAMES: [&str; 11] = [
+    const NAMES: [&str; 12] = [
         "max health",
         "max mana",
         "max stamina",
@@ -1010,6 +1010,7 @@ mod in_the_world {
         "mana regen",
         "movement",
         "the raised's time",
+        "venom",
     ];
 
     fn numbers(world: &World) -> Numbers {
@@ -1026,6 +1027,7 @@ mod in_the_world {
             f.mana_regen,
             crate::derived::movement(&world.character),
             f.raises.map_or(0.0, |r| r.life),
+            f.venom,
         ])
     }
 
@@ -1040,8 +1042,9 @@ mod in_the_world {
             Effect::MeleeDamage(s) if armed == AttackKind::Melee => n[3] *= 1.0 + s,
             Effect::RangedDamage(s) if armed == AttackKind::Ranged => n[3] *= 1.0 + s,
             Effect::SpellPower(s) if armed == AttackKind::Magic => n[3] *= 1.0 + s,
+            Effect::SpellPower(s) => n[11] *= 1.0 + s,
             // For another kind of weapon than the one in hand.
-            Effect::MeleeDamage(_) | Effect::RangedDamage(_) | Effect::SpellPower(_) => {}
+            Effect::MeleeDamage(_) | Effect::RangedDamage(_) => {}
             Effect::RangedSpeed(s) | Effect::CastSpeed(s) => {
                 n[4] /= 1.0 + s;
                 n[5] /= 1.0 + s;
@@ -1080,9 +1083,9 @@ mod in_the_world {
                 }
                 // A perk moves a number; a skill moves none, and is there
                 // on its key.
-                // A Rogue's spell power is their poison's, not the blade's.
-                let brew = def.key == "strong-brew";
-                assert_eq!(moved >= 1, def.skill.is_none() && !brew, "{}", def.name);
+                // A Rogue's spell power is their poison's, not the blade's,
+                // and nobody else has any.
+                assert_eq!(moved >= 1, def.skill.is_none(), "{}", def.name);
                 if let Some(skill) = def.skill {
                     let slot = skill.def().slot;
                     assert_eq!(skills(&world.character)[slot], Some(skill));

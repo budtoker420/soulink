@@ -17,6 +17,7 @@ use crate::{
     combat::{DEATH_TIME, Enemy, EnemyKind, Feat, HURT_TIME, Mind, RISE_TIME, TRACKING},
     items::WeaponKind,
     models::{self, Joints, Model, part},
+    poison::Lasting,
 };
 
 /// How much bigger an elite stands than its ordinary kind.
@@ -26,6 +27,9 @@ pub const ELITE_SCALE: f32 = 1.15;
 pub const ELITE_TINT: Vec3 = Vec3::new(0.88, 0.86, 0.84);
 /// The flash of something that has just been hit.
 pub const HURT_TINT: Vec3 = Vec3::new(1.0, 0.3, 0.3);
+/// What something with all the poison in it that it can hold comes to: a
+/// sick green, over whatever else it is.
+pub const POISON_TINT: Vec3 = Vec3::new(0.5, 1.15, 0.4);
 /// What a slain bloat's skin comes to as it is about to burst: lit sickly
 /// yellow-green from within.
 pub const SWELL_TINT: Vec3 = Vec3::new(1.75, 1.8, 0.75);
@@ -114,6 +118,9 @@ pub enum Hold {
     Staff,
     /// In the right hand: raised by the head, then pointed.
     Wand,
+    /// Turned over in the right fist, point down: raised by the ear and
+    /// stabbed down.
+    Dagger,
 }
 
 impl Hold {
@@ -155,6 +162,7 @@ impl Hold {
             Hold::Empty => [1.0, 1.0],
             Hold::Sword | Hold::Wand => [0.35, 1.0],
             Hold::Axe => [0.25, 1.0],
+            Hold::Dagger => [0.5, 0.6],
             Hold::Mace | Hold::Staff => [0.15, 1.0],
             Hold::Greataxe
             | Hold::Warhammer
@@ -290,6 +298,14 @@ impl Hold {
             (Hold::Wand, Key::Landed, _) => [limb(1.7, -0.29, 0.0), limb(-0.3, 0.35, 0.6)],
             (Hold::Wand, Key::Through, _) => [limb(1.47, -0.53, 0.0), limb(-0.35, 0.35, 0.5)],
             (Hold::Wand, Key::Reeling, _) => [limb(0.5, 1.1, 0.7), left],
+            // Both fists up before the ribs, as one who boxes; the knife
+            // up by the ear and the other hand out to catch hold; driven
+            // down in front, and dragged on to the hip.
+            (Hold::Dagger, Key::Stand, _) => [limb(0.05, 0.22, 1.45), limb(0.35, 0.1, 1.3)],
+            (Hold::Dagger, Key::DrawnBack, _) => [limb(1.75, 0.35, 1.35), limb(1.05, 0.0, 0.45)],
+            (Hold::Dagger, Key::Landed, _) => [limb(1.1, -0.35, 0.1), limb(0.5, 0.2, 1.2)],
+            (Hold::Dagger, Key::Through, _) => [limb(0.6, -0.4, 0.25), limb(0.35, 0.3, 1.2)],
+            (Hold::Dagger, Key::Reeling, _) => [limb(0.6, 1.0, 1.0), left],
         }
     }
 
@@ -534,6 +550,27 @@ impl Hold {
                 twist: if key == Key::Landed { 0.1 } else { 0.2 },
                 nod: 0.0,
                 legs: [limb(-0.3, 0.03, 0.1), limb(0.4, 0.03, 0.35)],
+                ..pose
+            },
+            // Up on its toes, then all its weight dropped in behind the point.
+            (Hold::Dagger, Key::DrawnBack, _) => Pose {
+                bow: -0.05,
+                twist: -0.5,
+                look: 0.4,
+                ..pose
+            },
+            (Hold::Dagger, Key::Landed, _) => Pose {
+                advance: 0.12,
+                bow: 0.4,
+                twist: 0.35,
+                look: -0.15,
+                ..pose
+            },
+            (Hold::Dagger, Key::Through, _) => Pose {
+                advance: 0.14,
+                bow: 0.55,
+                twist: 0.5,
+                look: -0.25,
                 ..pose
             },
             _ => pose,
@@ -2620,6 +2657,8 @@ pub fn held(kind: EnemyKind, weapon: WeaponKind) -> Option<(usize, Mat4)> {
         Hold::Staff => stood(0.0, -0.06),
         // Level ahead, and still in line with the arm held out straight.
         Hold::Wand => stood(1.35, -0.53),
+        // Out of the bottom of the fist, square to the forearm.
+        Hold::Dagger => stood(3.35, 0.0),
     };
     let grip = Mat4::from_translation(palm)
         * Mat4::from_quat(turn)
@@ -2649,6 +2688,11 @@ pub fn enemy_parts(
             // quickening throbs.
             let throb = 0.75 + 0.25 * (40.0 * p * p).cos();
             tint = tint.lerp(SWELL_TINT, p * throb);
+        }
+        if let Some(on) = enemy.ails.get(Lasting::Poison) {
+            // Seen from the first dose, and fading as it runs out.
+            let fading = on.left.min(1.0);
+            tint = tint.lerp(POISON_TINT, (0.35 + 0.45 * on.share) * fading);
         }
         if enemy.hurt > 0.0 {
             tint = tint.lerp(HURT_TINT, (enemy.hurt / HURT_TIME).clamp(0.0, 1.0));

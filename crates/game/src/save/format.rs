@@ -2237,7 +2237,14 @@ pub(crate) mod tests {
 
     #[test]
     fn every_consumable_comes_back_written_as_it_always_was() {
-        let written = ["health 40", "mana 40", "sight", "waystone"];
+        let written = [
+            "health 40",
+            "mana 40",
+            "sight",
+            "waystone",
+            "smoke",
+            "venom",
+        ];
         for (what, words) in Consumable::KINDS.into_iter().zip(written) {
             let it = Item {
                 id: ItemId(7),

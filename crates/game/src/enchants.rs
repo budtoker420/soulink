@@ -907,6 +907,8 @@ mod tests {
             ItemKind::Trophy,
             ItemKind::Consumable(crate::items::Consumable::SightElixir),
             ItemKind::Consumable(crate::items::Consumable::Waystone),
+            ItemKind::Consumable(crate::items::Consumable::SmokeBomb),
+            ItemKind::Consumable(crate::items::Consumable::VenomVial),
         ] {
             assert!(pool(&kind).is_empty());
         }

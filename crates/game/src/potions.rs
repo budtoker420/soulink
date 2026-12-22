@@ -12,6 +12,7 @@ use crate::{
     combat::Fighter,
     enchants::Enchant,
     items::{BELT_SIZE, Character, Consumable, ItemKind, Place},
+    poison::COATED_HITS,
 };
 
 /// Seconds a sight elixir lasts, counted in play: it stands still while the
@@ -158,6 +159,9 @@ pub fn drink_from(
     let ItemKind::Consumable(what) = item.kind else {
         return Drink::Refused("That is not something to drink");
     };
+    if let Some(refused) = not_for(what, character) {
+        return refused;
+    }
     let mending = crate::enchants::worn(&character.inventory).share(Enchant::Mending);
     match drink(what, &item.name, mending, fighter, effects) {
         Ok(text) => {
@@ -167,6 +171,13 @@ pub fn drink_from(
         }
         Err(why) => Drink::Refused(why),
     }
+}
+
+/// The refusal `character` meets with if `what` is of no use to their class
+/// (see [`crate::items::ConsumableDef::class`]).
+pub fn not_for(what: Consumable, character: &Character) -> Option<Drink> {
+    let class = what.def().class?;
+    (class != character.class).then_some(Drink::Refused("You do not know the use of it"))
 }
 
 /// What drinking `what` (called `name`) does: health and mana potions
@@ -207,6 +218,21 @@ pub fn drink(
         // Set down, not drunk: the world it opens a way out of sees to it
         // (see `World::drink_belt`).
         Consumable::Waystone => Err("A waystone is set down, not drunk"),
+        // As for the waystone: what it does it does to the floor round the
+        // thrower.
+        Consumable::SmokeBomb => Err("A smoke bomb is thrown, not drunk"),
+        Consumable::VenomVial => {
+            if fighter.venom <= 0.0 {
+                return Err("It wants a light weapon in hand");
+            }
+            if fighter.coated >= COATED_HITS {
+                return Err("The blade is coated already");
+            }
+            fighter.coated = COATED_HITS;
+            Ok(format!(
+                "{name}  your next {COATED_HITS} hits poison harder"
+            ))
+        }
     }
 }
 

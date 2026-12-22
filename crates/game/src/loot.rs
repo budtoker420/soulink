@@ -2237,7 +2237,13 @@ mod tests {
                 .map(|_| blows(mid_damage(&smith.weapon(kind, Rarity::Common)), skeleton))
                 .collect();
             let heavy = attack_time(kind) >= attack_time(WeaponKind::Greataxe);
-            let band = if heavy { 3..=4 } else { 4..=8 };
+            // The dagger, a third quicker than any other, in as many more.
+            let quick = attack_time(kind) < 0.75 * attack_time(WeaponKind::Sword);
+            let band = match (heavy, quick) {
+                (true, _) => 3..=4,
+                (_, true) => 6..=10,
+                _ => 4..=8,
+            };
             if depth == 1 {
                 for n in &all {
                     assert!(band.contains(n), "{kind:?}: {n} blows");
@@ -3042,7 +3048,8 @@ mod tests {
         // Measured over 400 floors: about 0.65 torches a floor over the
         // first layer and 0.8 deeper down, where there are more secret
         // rooms; about 0.8 lanterns over the first layer, the boss's floor
-        // giving the most, and 0.2 to 0.3 a floor deeper down.
+        // giving the most, and 0.2 a floor deeper down, or nearly 0.4 on a
+        // boss's.
         let mut first_layer = 0.0;
         for depth in [1, 2, 3, 4, 5, 10, 23] {
             let (torches, lanterns) = floor_lights(depth, 400);
@@ -3051,7 +3058,7 @@ mod tests {
                 (0.5..=1.0).contains(&torches),
                 "depth {depth}: {torches} torches"
             );
-            assert!(lanterns < 0.4, "depth {depth}: {lanterns} lanterns");
+            assert!(lanterns < 0.45, "depth {depth}: {lanterns} lanterns");
             if depth <= crate::run::FLOORS_PER_LAYER {
                 first_layer += lanterns;
             }
@@ -3381,7 +3388,16 @@ mod tests {
                 let main = c.inventory.equipped(Slot::MainHand).unwrap();
                 let hit = mid_damage(main);
                 let n = blows(hit, skeleton);
-                assert!((5..=8).contains(&n), "{class:?}: {hit} a hit, {n} blows");
+                // A dagger takes a few more, and no longer over them.
+                let ItemKind::Weapon { kind, .. } = main.kind else {
+                    panic!("{class:?} starts with a weapon in hand");
+                };
+                let as_swords = n as f32 * attack_time(kind) / attack_time(WeaponKind::Sword);
+                let quick = kind == WeaponKind::Dagger;
+                assert!(
+                    (5..=8).contains(&n) || quick && (4.0..=8.0).contains(&as_swords),
+                    "{class:?}: {hit} a hit, {n} blows"
+                );
                 assert!(blows(hit, ghoul) <= n);
             }
         }

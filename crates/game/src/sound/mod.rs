@@ -459,6 +459,8 @@ pub enum Hand {
     Light,
     /// Mace, great axe: slow and heavy.
     Heavy,
+    /// Dagger: hardly more than a hand moving.
+    Knife,
     Bow,
     Staff,
     Wand,
@@ -570,6 +572,8 @@ fn swing_cue(hand: Hand, big: bool) -> Cue {
         (Hand::Fists, true) => Cue::new(SoundId::SwingHeavy).gain(0.6).rate(1.2),
         (Hand::Light, false) => Cue::new(SoundId::SwingLight),
         (Hand::Light, true) => Cue::new(SoundId::SwingHeavy).rate(1.12),
+        (Hand::Knife, false) => Cue::new(SoundId::SwingLight).gain(0.7).rate(1.3),
+        (Hand::Knife, true) => Cue::new(SoundId::SwingLight).gain(1.05).rate(0.95),
         (Hand::Heavy, false) => Cue::new(SoundId::SwingHeavy),
         (Hand::Heavy, true) => Cue::new(SoundId::SwingHeavy).gain(1.15).rate(0.85),
         (Hand::Bow, _) => Cue::new(SoundId::BowDraw),
@@ -596,6 +600,7 @@ fn whirl_cue(hand: Hand) -> Cue {
     let cue = Cue::new(SoundId::Whirl);
     match hand {
         Hand::Fists => cue.gain(0.6).rate(1.15),
+        Hand::Knife => cue.gain(0.8).rate(1.2),
         Hand::Heavy => cue.gain(1.1).rate(0.8).delay(0.08),
         _ => cue,
     }
@@ -718,6 +723,8 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
                 let (gain, rate, weight) = match (hand, big) {
                     (Hand::Fists, false) => (0.5, 1.1, 0.0),
                     (Hand::Fists, true) => (0.65, 1.05, 0.5),
+                    (Hand::Knife, false) => (0.8, 1.2, 0.0),
+                    (Hand::Knife, true) => (0.95, 1.05, 0.5),
                     (Hand::Heavy, false) => (1.0, 0.88, 0.8),
                     (Hand::Heavy, true) => (1.0, 0.8, 1.0),
                     (_, false) => (1.0, 1.0, 0.0),
@@ -832,6 +839,20 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
                 }
             }
             Event::PlayerDied => out.push(Cue::new(SoundId::PlayerDeath)),
+            // A wet tick or two where the poison works, under everything:
+            // the first dose a little louder than those on top of it.
+            Event::Poisoned { pos, share, .. } => {
+                let gain = if share < 0.3 { 0.9 } else { 0.5 };
+                out.push(Cue::new(SoundId::Drip).at(pos).gain(gain).rate(0.75));
+            }
+            Event::PoisonBit { pos, .. } => {
+                out.push(Cue::new(SoundId::Drip).at(pos).gain(0.45).rate(1.25));
+            }
+            // Whatever was in the ball broken, and its breath let out.
+            Event::SmokeBurst { pos } => {
+                out.push(Cue::new(SoundId::ClaySmash).at(pos).gain(0.6).rate(1.15));
+                out.push(Cue::new(SoundId::BurstBloat).at(pos).gain(0.35).rate(0.7));
+            }
             Event::OutOfMana => out.push(Cue::new(SoundId::Fizzle)),
             // The blow coming down: a whoosh paced to be loudest as it
             // arrives, the time each kind's blow takes from here.

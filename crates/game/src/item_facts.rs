@@ -13,9 +13,11 @@
 use crate::{
     combat::{ARROW_COST, Attack, FINISHER_COST, HEAVY_COST, LIGHT_COST, SHIELD_BLOCK, Weapon},
     items::{Attribute, Consumable, Item, ItemKind, LightSource, OffHandKind},
+    poison,
     potions::SIGHT_TIME,
     run::Run,
     shop::Keeper,
+    smoke,
     weapons::WeaponKind,
 };
 
@@ -161,7 +163,19 @@ fn effect(item: &Item) -> Vec<String> {
                 out.push(format!("Near you, through walls, for {SIGHT_TIME:.0}s"));
             }
             Consumable::Waystone => out.push("Will not open while a boss stands".to_string()),
+            Consumable::SmokeBomb => {
+                out.push(format!(
+                    "Within {:.0} paces, for {:.0}s",
+                    smoke::REACH,
+                    smoke::LOST_TIME
+                ));
+                out.push("Bosses are not fooled".to_string());
+            }
+            Consumable::VenomVial => out.push(format!("For {} hits", poison::COATED_HITS)),
             Consumable::HealthPotion(_) | Consumable::ManaPotion(_) => {}
+        }
+        if let Some(class) = what.def().class {
+            out.push(format!("Only a {} can use it", class.name()));
         }
     }
     out
@@ -215,6 +229,7 @@ fn driven_by(attack: Attack) -> (Attribute, Attribute) {
 /// the telling. "Slow and weighty, long reach, wide arc".
 fn feel(w: &Weapon) -> String {
     let mut out = match w.windup + w.recover {
+        t if t < 0.35 => "Very quick",
         t if t < 0.5 => "Quick",
         t if t < 0.7 => "Measured",
         _ => "Slow",
@@ -227,7 +242,8 @@ fn feel(w: &Weapon) -> String {
         out.push_str(match w.reach {
             r if r >= 1.6 => ", very long reach",
             r if r >= 1.3 => ", long reach",
-            _ => ", short reach",
+            r if r >= 1.0 => ", short reach",
+            _ => ", very short reach",
         });
         out.push_str(match w.half_arc.to_degrees() {
             a if a < 30.0 => ", narrow arc",
@@ -412,6 +428,20 @@ mod tests {
                 false,
             ),
             (
+                K::Consumable(Consumable::SmokeBomb),
+                Rarity::Common,
+                "Smoke bomb",
+                "Enemies near you lose you",
+                false,
+            ),
+            (
+                K::Consumable(Consumable::VenomVial),
+                Rarity::Common,
+                "Venom vial",
+                "Your poison is twice as strong",
+                false,
+            ),
+            (
                 K::Valuable(Valuable::Brooch),
                 Rarity::Rare,
                 "Rare Brooch",
@@ -468,6 +498,7 @@ mod tests {
             (WeaponKind::Spear, "Quick, very long reach, narrow arc"),
             (WeaponKind::Warhammer, "Slow and weighty, short reach"),
             (WeaponKind::Crossbow, "Slow and weighty, very long range"),
+            (WeaponKind::Dagger, "Very quick, very short reach"),
         ] {
             assert_eq!(handling(kind)[0], want, "{kind:?}");
         }

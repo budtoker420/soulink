@@ -243,7 +243,7 @@ impl Class {
                 base: Attributes([10, 9, 13, 14, 6, 9]),
                 primary: [Attribute::Dexterity, Attribute::Agility],
                 damage: Attribute::Strength,
-                weapon: WeaponKind::Sword,
+                weapon: WeaponKind::Dagger,
                 off_hand: Some(OffHandKind::Shield),
                 backs: &[BackKind::Cloak],
                 bare_hands: 0,

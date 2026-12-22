@@ -563,6 +563,12 @@ pub struct Enemy {
     /// What the blows of this tick did to it, if any reached it. For the eye
     /// alone (see [`crate::particles`]): the fight never reads it.
     pub wound: Option<Wound>,
+    /// What is still at work on it from blows already landed (see
+    /// [`crate::poison`]).
+    pub ails: crate::poison::Ails,
+    /// Seconds more it cannot find the player for the smoke in its eyes
+    /// (see [`crate::smoke`]).
+    pub lost: f32,
 }
 
 /// The way a blow drove an enemy, and how much of its full health it took,
@@ -606,6 +612,8 @@ impl Enemy {
             rising: 0.0,
             quarrel: None,
             wound: None,
+            ails: crate::poison::Ails::default(),
+            lost: 0.0,
         }
     }
 
@@ -740,6 +748,39 @@ impl Enemy {
     /// Still fighting (a dying body is not, nor one about to burst).
     pub fn is_alive(&self) -> bool {
         !matches!(self.mind, Mind::Dying { .. } | Mind::Swelling { .. })
+    }
+
+    /// Whether it lives and has the player in mind.
+    pub fn is_after_the_player(&self) -> bool {
+        self.is_alive() && self.mind != Mind::Idle
+    }
+
+    /// It loses the player for `seconds` (see [`Enemy::lost`]), whatever it
+    /// was about to do to them. One already reeling finishes that first.
+    pub fn lose(&mut self, seconds: f32) {
+        self.lost = seconds;
+        self.alarm = false;
+        self.running = false;
+        self.spent = false;
+        if !self.is_staggered() {
+            self.mind = Mind::Idle;
+        }
+    }
+
+    /// Its health is gone: it falls, or swells to burst if it is of a kind
+    /// that does, and is announced dead.
+    pub fn fall(&mut self, events: &mut Vec<Event>) {
+        self.health = 0.0;
+        self.mind = match self.kind.burst() {
+            Some(_) => Mind::Swelling { t: 0.0 },
+            None => Mind::Dying { t: 0.0 },
+        };
+        events.push(Event::EnemyDied {
+            kind: self.kind,
+            elite: self.elite,
+            pos: self.pos,
+            loot_seed: self.loot_seed,
+        });
     }
 
     /// How far it is through swelling up to burst, 0 to 1, or `None` when
@@ -1403,6 +1444,13 @@ pub struct Fighter {
     /// A Captain's deckhand fights beside the player: the floor it is
     /// matched to. `None` for anyone else, and in [Town].
     pub captain: Option<u32>,
+    /// Health a second that each hit with the weapon in hand poisons an
+    /// enemy for (the Rogue's passive, see [`crate::poison::venom`]; 0
+    /// without).
+    pub venom: f32,
+    /// Hits left in which a Venom Vial's coat makes the poison stronger
+    /// (see [`crate::poison::COATING`]).
+    pub coated: u8,
 }
 
 impl Default for Fighter {
@@ -1454,6 +1502,8 @@ impl Default for Fighter {
             raises: None,
             slain: Vec::new(),
             captain: None,
+            venom: 0.0,
+            coated: 0,
         }
     }
 }
@@ -1578,7 +1628,7 @@ impl Fighter {
     /// for one of a pack its `share` of them (see
     /// [`EnemyKind::kill_share`]). A kill by the chain's finisher or a heavy
     /// (`plunder`) is marked for the purse, which pays Plunder's share.
-    fn reap(&mut self, share: f32, plunder: bool, events: &mut Vec<Event>) {
+    pub fn reap(&mut self, share: f32, plunder: bool, events: &mut Vec<Event>) {
         if self.is_dead() {
             return;
         }
@@ -2303,6 +2353,24 @@ pub enum Event {
         kind: EnemyKind,
         pos: Vec2,
     },
+    /// A blow of the player's left poison in an enemy at `pos` (see
+    /// [`crate::poison`]); `share` is how strong it now is there, 0 to 1.
+    /// After the blow's own [`Event::Struck`].
+    Poisoned {
+        kind: EnemyKind,
+        pos: Vec2,
+        share: f32,
+    },
+    /// The poison in an enemy at `pos` took its toll, twice a second. Any
+    /// death it causes follows.
+    PoisonBit {
+        kind: EnemyKind,
+        pos: Vec2,
+    },
+    /// The player burst a smoke bomb at `pos` (see [`crate::smoke`]).
+    SmokeBurst {
+        pos: Vec2,
+    },
     /// An enemy was slain at `pos`. Its loot is rolled from `loot_seed`.
     EnemyDied {
         kind: EnemyKind,
@@ -2621,25 +2689,17 @@ pub(crate) fn strike(
         dir: blow.dir,
         share: enemy.wound.map_or(0.0, |w| w.share) + dealt / enemy.stats.max_health.max(1.0),
     });
+    // Whoever struck it is right there, smoke or no smoke.
+    enemy.lost = 0.0;
     let push = blow.dir * blow.knockback;
     let struck = Event::Struck {
         kind: enemy.kind,
         pos: enemy.pos,
     };
     if enemy.health <= 0.0 {
-        enemy.health = 0.0;
-        enemy.mind = match enemy.kind.burst() {
-            Some(_) => Mind::Swelling { t: 0.0 },
-            None => Mind::Dying { t: 0.0 },
-        };
         enemy.shove(push);
         events.push(struck);
-        events.push(Event::EnemyDied {
-            kind: enemy.kind,
-            elite: enemy.elite,
-            pos: enemy.pos,
-            loot_seed: enemy.loot_seed,
-        });
+        enemy.fall(events);
         return dealt;
     }
     if unawares {
@@ -2733,6 +2793,9 @@ fn strike_as(
     let back = fighter.life_steal.max(0.0) + leech.max(0.0);
     if back > 0.0 && !fighter.is_dead() {
         fighter.health = (fighter.health + dealt * back).min(fighter.max_health);
+    }
+    if let Hit::Swing(_) = how {
+        crate::poison::envenom(fighter, enemy, events);
     }
     if !enemy.is_alive() {
         let plunder = matches!(how, Hit::Swing(Stroke::Finisher | Stroke::Heavy { .. }));
@@ -3039,6 +3102,7 @@ impl Combat {
             self.crew.inspire();
         }
         self.tick_shots(grid, *player_pos, player_forward, dt, events);
+        crate::poison::tick(&mut self.enemies, &mut self.fighter, dt, events);
 
         let origin = tile_of(*player_pos);
         if self.flow.origin != Some(origin) {
@@ -3875,6 +3939,12 @@ impl Combat {
                     e.poise = (e.poise + POISE_REGEN * max * dt).min(max);
                 }
             }
+            // Lost in the smoke it stands where it is, whatever it was at.
+            e.lost = (e.lost - dt).max(0.0);
+            if e.lost > 0.0 && e.is_alive() && !e.is_staggered() {
+                e.mind = Mind::Idle;
+                continue;
+            }
             match e.mind {
                 // Out of the fight: see [`Combat::tick_bursts`].
                 Mind::Swelling { .. } | Mind::Dying { .. } => {}
@@ -4484,7 +4554,7 @@ impl Combat {
         }
         let near = ALARM * (1.0 - self.fighter.gear.muffle).clamp(0.0, 1.0);
         for e in &mut self.enemies {
-            if e.mind != Mind::Idle {
+            if e.mind != Mind::Idle || e.lost > 0.0 {
                 continue;
             }
             let hears =

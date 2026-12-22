@@ -524,6 +524,12 @@ pub enum Consumable {
     /// Opens a portal to [Town] where the player stands, and back again to
     /// the floor as it was left (spec 4.1c). Not drunk: set down.
     Waystone,
+    /// Hides a Rogue from what is near for a few seconds (see
+    /// [`crate::smoke`]). Not drunk: thrown.
+    SmokeBomb,
+    /// Makes a Rogue's poison stronger for a number of hits (see
+    /// [`crate::poison`]). Not drunk: run along the blade.
+    VenomVial,
 }
 
 /// Everything that is one kind of consumable's own, in one place: what it
@@ -544,15 +550,19 @@ pub struct ConsumableDef {
     pub worth: u64,
     /// Its one-line summary, for a potion holding the amount given.
     pub summary: fn(u32) -> String,
+    /// The only class that can use it, for what is no use to the rest.
+    pub class: Option<Class>,
 }
 
 impl Consumable {
     /// Every kind, in declaration order, a potion holding nothing.
-    pub const KINDS: [Consumable; 4] = [
+    pub const KINDS: [Consumable; 6] = [
         Consumable::HealthPotion(0),
         Consumable::ManaPotion(0),
         Consumable::SightElixir,
         Consumable::Waystone,
+        Consumable::SmokeBomb,
+        Consumable::VenomVial,
     ];
 
     /// Its kind's row (see [`ConsumableDef`]).
@@ -564,12 +574,14 @@ impl Consumable {
                 // Potions are cheap.
                 worth: 15,
                 summary: |n| format!("Health potion  +{n} health"),
+                class: None,
             },
             Self::ManaPotion(_) => &ConsumableDef {
                 name: "Mana Potion",
                 key: "mana",
                 worth: 12,
                 summary: |n| format!("Mana potion  +{n} mana"),
+                class: None,
             },
             Self::SightElixir => &ConsumableDef {
                 name: "Sight Elixir",
@@ -577,6 +589,7 @@ impl Consumable {
                 // An elixir less so.
                 worth: 30,
                 summary: |_| "Sight elixir  reveals secret doors".to_string(),
+                class: None,
             },
             // A save has read its key since waystones came in; files from
             // before hold none, so they read as they always did and the
@@ -590,6 +603,23 @@ impl Consumable {
                 // first floor).
                 worth: 60,
                 summary: |_| "Waystone  opens a portal to town and back".to_string(),
+                class: None,
+            },
+            // Only the black market has these two (spec 4.6). Each is asked
+            // a little over a potion: it wins a moment, not health.
+            Self::SmokeBomb => &ConsumableDef {
+                name: "Smoke Bomb",
+                key: "smoke",
+                worth: 24,
+                summary: |_| "Smoke bomb  enemies near you lose you".to_string(),
+                class: Some(Class::Rogue),
+            },
+            Self::VenomVial => &ConsumableDef {
+                name: "Venom Vial",
+                key: "venom",
+                worth: 20,
+                summary: |_| "Venom vial  your poison is twice as strong".to_string(),
+                class: Some(Class::Rogue),
             },
         }
     }
@@ -598,7 +628,7 @@ impl Consumable {
     pub fn amount(self) -> Option<u32> {
         match self {
             Self::HealthPotion(n) | Self::ManaPotion(n) => Some(n),
-            Self::SightElixir | Self::Waystone => None,
+            Self::SightElixir | Self::Waystone | Self::SmokeBomb | Self::VenomVial => None,
         }
     }
 
@@ -607,7 +637,7 @@ impl Consumable {
         match self {
             Self::HealthPotion(_) => Self::HealthPotion(amount),
             Self::ManaPotion(_) => Self::ManaPotion(amount),
-            Self::SightElixir | Self::Waystone => self,
+            Self::SightElixir | Self::Waystone | Self::SmokeBomb | Self::VenomVial => self,
         }
     }
 
@@ -1633,7 +1663,9 @@ mod tests {
                 Consumable::HealthPotion(_) => Some(Consumable::ManaPotion(0)),
                 Consumable::ManaPotion(_) => Some(Consumable::SightElixir),
                 Consumable::SightElixir => Some(Consumable::Waystone),
-                Consumable::Waystone => None,
+                Consumable::Waystone => Some(Consumable::SmokeBomb),
+                Consumable::SmokeBomb => Some(Consumable::VenomVial),
+                Consumable::VenomVial => None,
             }
         }
         let walked: Vec<Consumable> =
