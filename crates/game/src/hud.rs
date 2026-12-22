@@ -142,6 +142,14 @@ pub const SURGE: BarColors = BarColors {
     track: Color::rgb8(19, 16, 26),
 };
 
+/// Ironfist's floors: the dull bronze of a knuckle band.
+pub const FLOORS: BarColors = BarColors {
+    fill: Color::rgb8(140, 104, 62),
+    lit: Color::rgb8(182, 142, 92),
+    shade: Color::rgb8(92, 66, 38),
+    track: Color::rgb8(24, 19, 14),
+};
+
 impl BarColors {
     /// The same colours with the fill and its edges faded by `alpha` over
     /// the track: a bar at rest.
@@ -973,14 +981,15 @@ pub(crate) fn trait_key_text() -> String {
 }
 
 /// The colours of a trait's gauge: rage in the blood reds, hotter while it
-/// burns; kills in worn steel; surges in a dusky violet. A gauge this does
-/// not know takes the experience's bone.
+/// burns; kills in worn steel; surges in a dusky violet; floors in dull
+/// bronze. A gauge this does not know takes the experience's bone.
 pub(crate) fn gauge_colors(gauge: &crate::traits::Gauge) -> BarColors {
     match gauge.label {
         "RAGE" if gauge.lit => FRENZY,
         "RAGE" => RAGE,
         "KILLS" => KILLS,
         "SURGE" => SURGE,
+        "IRON" => FLOORS,
         _ => EXPERIENCE,
     }
 }
@@ -2565,8 +2574,10 @@ mod tests {
             colors(&burning),
             colors(&with_trait(Trait::Alexithymia, 7)),
             colors(&with_trait(Trait::Powersurge, 7)),
+            colors(&with_trait(Trait::Ironfist, 7)),
         ];
         assert_eq!(all[0], RAGE);
+        assert_eq!(all[4], FLOORS);
         assert_eq!(all[1], FRENZY, "loosed rage burns hotter");
         for (i, a) in all.iter().enumerate() {
             for b in &all[i + 1..] {
