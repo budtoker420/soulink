@@ -368,6 +368,13 @@ fn stand(who: impl Into<Figure>) -> Pose {
             legs: [limb(0.0, 0.03, 0.06); 2],
             ..Pose::UPRIGHT
         },
+        // On all fours: its arms are its forelegs, set under its shoulders
+        // with the elbows back, its hind legs folded under its haunches.
+        EnemyKind::Rat => Pose {
+            arms: [limb(-0.59, 0.1, 1.11); 2],
+            legs: [limb(0.83, 0.3, 1.8); 2],
+            ..Pose::UPRIGHT
+        },
         // Crouched on bent legs, long arms hanging forward.
         EnemyKind::Ghoul => Pose {
             arms: [limb(0.5, 0.2, 0.6); 2],
@@ -412,6 +419,14 @@ fn drawn_back(who: impl Into<Figure>) -> Pose {
             nod: 0.1,
             arms: [limb(2.7, 0.35, 0.9), limb(0.6, 0.2, 0.8)],
             legs: [limb(-0.25, 0.03, 0.2), limb(0.35, 0.03, 0.15)],
+            ..base
+        },
+        // Reared up on its haunches, forepaws raised, jaws at the player.
+        EnemyKind::Rat => Pose {
+            bow: -0.62,
+            nod: 0.4,
+            arms: [limb(1.15, 0.3, 0.7); 2],
+            legs: [limb(0.95, 0.35, 1.95); 2],
             ..base
         },
         // Reared up on its haunches, both claws high and wide.
@@ -469,6 +484,15 @@ fn landed(who: impl Into<Figure>) -> Pose {
             legs: [limb(-0.45, 0.03, 0.1), limb(0.5, 0.03, 0.5)],
             ..base
         },
+        // Thrown forward off its hind legs, teeth first, paws reaching.
+        EnemyKind::Rat => Pose {
+            advance: 0.14,
+            bow: 0.02,
+            nod: -0.2,
+            arms: [limb(1.25, 0.15, 0.1); 2],
+            legs: [limb(0.3, 0.25, 1.1); 2],
+            ..base
+        },
         // Sprung forward off its legs, both claws and the jaws arriving.
         EnemyKind::Ghoul => Pose {
             advance: 0.2,
@@ -522,6 +546,14 @@ fn carried_through(who: impl Into<Figure>) -> Pose {
             arms: [limb(0.6, -0.5, 0.3), hit.arms[1]],
             ..hit
         },
+        // The bite worried downwards, the paws coming to the floor.
+        EnemyKind::Rat => Pose {
+            advance: 0.16,
+            bow: 0.06,
+            nod: 0.3,
+            arms: [limb(0.5, 0.15, 0.3); 2],
+            ..hit
+        },
         EnemyKind::Ghoul => Pose {
             advance: 0.24,
             bow: 0.45,
@@ -568,6 +600,17 @@ fn reeling(who: impl Into<Figure>) -> Pose {
             look: -0.3,
             arms: [limb(0.6, 1.2, 0.3), limb(0.3, 1.0, 0.6)],
             legs: [limb(-0.4, 0.06, 0.3), limb(0.3, 0.06, 0.25)],
+            ..base
+        },
+        // Bowled back onto its rump, forelegs splayed, snout hanging.
+        EnemyKind::Rat => Pose {
+            advance: -0.12,
+            bow: -0.5,
+            roll: 0.12,
+            nod: 0.6,
+            look: -0.35,
+            arms: [limb(0.35, 1.4, 0.1), limb(0.2, 1.3, 0.2)],
+            legs: [limb(1.0, 0.4, 2.0), limb(0.7, 0.45, 1.6)],
             ..base
         },
         // Knocked up off its crouch, claws thrown out, head down.
@@ -647,6 +690,15 @@ fn gait(kind: EnemyKind) -> Gait {
             rock: 0.02,
             lean: 0.1,
         },
+        // A scurry: short quick steps, the body level, the rump swaying.
+        EnemyKind::Rat => Gait {
+            stride: 0.5,
+            knee: 0.7,
+            arm: 0.45,
+            twist: 0.06,
+            rock: 0.03,
+            lean: 0.0,
+        },
         EnemyKind::Ghoul => Gait {
             stride: 0.65,
             knee: 0.6,
@@ -696,6 +748,15 @@ fn run_gait(kind: EnemyKind) -> Gait {
             twist: 0.16,
             rock: 0.03,
             lean: 0.32,
+        },
+        // The same, at full stretch.
+        EnemyKind::Rat => Gait {
+            stride: 0.75,
+            knee: 0.9,
+            arm: 0.65,
+            twist: 0.08,
+            rock: 0.04,
+            lean: 0.0,
         },
         EnemyKind::Ghoul => gait(kind),
         // It can hardly hurry: the same waddle, quicker.
@@ -756,6 +817,26 @@ fn steps(kind: EnemyKind, stride: f32, speed: f32) -> f32 {
     }
 }
 
+/// A rat's scurry, `phase` radians through the cycle, over `pose` with its
+/// body and hind thighs already swung: a trot, each foreleg moving with the
+/// hind leg across from it. The hind shin keeps the foot under the body
+/// however the thigh swings, so the back stays level, and a forepaw is
+/// tucked up as it comes through.
+fn scurry(mut pose: Pose, gait: &Gait, phase: f32) -> Pose {
+    let ready = stand(EnemyKind::Rat);
+    let (s, c) = phase.sin_cos();
+    for (side, sign) in [1.0, -1.0].into_iter().enumerate() {
+        pose.legs[side].bend += 0.6 * sign * gait.stride * s;
+        pose.arms[side] = ready.arms[side];
+        pose.arms[side].swing -= sign * gait.arm * s;
+        pose.arms[side].bend += gait.knee * (-sign * c).max(0.0);
+    }
+    // Bounding a little, and nosing along.
+    pose.lift += 0.012 * gait.stride * (1.0 - (2.0 * phase).cos());
+    pose.nod = ready.nod + 0.06 * (2.0 * phase).sin();
+    pose
+}
+
 /// Walking, `phase` radians through the cycle.
 fn walk(who: impl Into<Figure>, phase: f32) -> Pose {
     let who: Figure = who.into();
@@ -775,6 +856,7 @@ fn walk(who: impl Into<Figure>, phase: f32) -> Pose {
     pose.bow += gait.lean;
     match kind {
         EnemyKind::Skeleton => {}
+        EnemyKind::Rat => pose = scurry(pose, &gait, phase),
         // Claws out in front as it lopes.
         EnemyKind::Ghoul => {
             for arm in &mut pose.arms {
@@ -824,6 +906,7 @@ fn run(who: impl Into<Figure>, phase: f32) -> Pose {
     pose.nod -= 0.7 * gait.lean;
     match kind {
         EnemyKind::Skeleton | EnemyKind::Ghoul | EnemyKind::Bloat => {}
+        EnemyKind::Rat => pose = scurry(pose, &gait, phase),
         // The club stays on its shoulder, bouncing a little; the free fist
         // pumps.
         EnemyKind::Brute => {
@@ -870,6 +953,13 @@ fn gathered(who: impl Into<Figure>) -> Pose {
                 [limb(0.3, 0.2, 0.6), limb(0.25, 0.2, 0.6)]
             },
             legs: [limb(0.5, 0.05, 0.9); 2],
+            ..base
+        },
+        // Sinking low on all fours, nose up.
+        EnemyKind::Rat => Pose {
+            nod: -0.2,
+            arms: [limb(-0.95, 0.2, 1.98); 2],
+            legs: [limb(1.02, 0.33, 2.24); 2],
             ..base
         },
         // Flattened to the floor, claws spread on the stone, eyes up.
@@ -938,6 +1028,13 @@ fn braced(who: impl Into<Figure>) -> Pose {
             legs: [limb(-0.2, 0.05, 0.6), limb(0.7, 0.05, 1.2)],
             ..base
         },
+        // Flat to the floor, all four legs folded under it.
+        EnemyKind::Rat => Pose {
+            nod: -0.25,
+            arms: [limb(-1.15, 0.25, 2.33); 2],
+            legs: [limb(1.13, 0.35, 2.46); 2],
+            ..base
+        },
         EnemyKind::Ghoul => Pose {
             pitch: -0.06,
             advance: -0.05,
@@ -988,7 +1085,7 @@ fn bracing(who: impl Into<Figure>, from: Pose, p: f32, clock: f32) -> Pose {
     let set = smooth((p - GATHER) / (TRACKING - GATHER));
     let mut pose = from.mix(gathered(who), gather).mix(braced(who), set);
     match who.kind {
-        EnemyKind::Skeleton | EnemyKind::Bloat => {}
+        EnemyKind::Skeleton | EnemyKind::Rat | EnemyKind::Bloat => {}
         EnemyKind::Ghoul => {
             pose.roll += 0.03 * set * (clock * 37.0).sin();
             pose.bow += 0.03 * set * (clock * 29.0).sin();
@@ -1007,8 +1104,8 @@ fn bracing(who: impl Into<Figure>, from: Pose, p: f32, clock: f32) -> Pose {
 /// leaps, stretched out flat with its claws reaching and its legs trailing,
 /// and comes down claws first to skid the rest of the way. The brute runs
 /// bent double behind its lowered head and shoulder. The lord lunges, tipped
-/// far forward, the greatsword thrust out level ahead of it. A skeleton
-/// or a bloat, which have no charge, only run.
+/// far forward, the greatsword thrust out level ahead of it. A skeleton,
+/// a rat or a bloat, which have no charge, only run.
 fn charging(who: impl Into<Figure>, gone: f32) -> Pose {
     let who: Figure = who.into();
     let kind = who.kind;
@@ -1019,6 +1116,10 @@ fn charging(who: impl Into<Figure>, gone: f32) -> Pose {
     let base = stand(who);
     let rush = match kind {
         EnemyKind::Skeleton => run(who, phase),
+        EnemyKind::Rat => Pose {
+            advance: 0.08,
+            ..run(who, phase)
+        },
         EnemyKind::Ghoul => {
             let leap = length * LEAP_SHARE;
             let flying = Pose {
@@ -1069,6 +1170,21 @@ fn idle(who: impl Into<Figure>, clock: f32) -> Pose {
     match kind {
         // A slow sweep of the skull from side to side.
         EnemyKind::Skeleton => pose.look = 0.4 * (clock * 0.45).sin(),
+        // Nosing about, whiskers going; now and then it sits up on its
+        // haunches to sniff the air.
+        EnemyKind::Rat => {
+            let up = smooth(((clock * 0.6).sin() - 0.75) / 0.2);
+            let sat = Pose {
+                bow: -0.5,
+                nod: 0.15,
+                arms: [limb(0.5, 0.05, 1.5); 2],
+                legs: [limb(1.0, 0.35, 2.05); 2],
+                ..pose
+            };
+            pose = pose.mix(sat, up);
+            pose.look = (1.0 - 0.6 * up) * 0.35 * (clock * 0.8).sin();
+            pose.nod += 0.1 * (clock * 1.1).sin() * (1.0 - up) + 0.03 * (clock * 19.0).sin();
+        }
         // Restless: head darting, weight shifting.
         EnemyKind::Ghoul => {
             pose.look = 0.35 * (clock * 0.9).sin() + 0.15 * (clock * 2.3).sin();
@@ -1199,6 +1315,20 @@ fn dying(kind: EnemyKind, from: Pose, p: f32) -> Pose {
             pitch: 0.2 * smooth(p),
             ..from
         },
+        // Knocked over onto its side, legs curling up.
+        EnemyKind::Rat => {
+            let fallen = Pose {
+                lift: 0.04,
+                roll: 1.5,
+                bow: 0.0,
+                nod: -0.25,
+                arms: [limb(0.3, 0.0, 0.9), limb(0.0, 0.2, 1.2)],
+                legs: [limb(0.75, 0.1, 1.7), limb(0.45, 0.2, 1.4)],
+                squash: 0.85,
+                ..from
+            };
+            from.mix(fallen, smooth(p * 1.4))
+        }
         // Knees give, arms fly out, and it goes over backwards.
         _ => {
             let fallen = Pose {

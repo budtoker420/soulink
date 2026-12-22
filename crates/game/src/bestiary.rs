@@ -23,6 +23,8 @@ use crate::{
 pub enum EnemyKind {
     /// The common enemy: slow, sturdy.
     Skeleton,
+    /// Small, quick and weak, and never alone: it comes in packs.
+    Rat,
     /// Fast and fragile.
     Ghoul,
     /// Slow, fat with gas, and bursts when it is slain.
@@ -48,6 +50,28 @@ pub enum Rank {
     Boss,
 }
 
+/// How many of a kind turn up together where a floor puts one, each on a
+/// free tile of its own near the first (see
+/// [`crate::combat::Combat::populate`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Pack {
+    pub least: usize,
+    pub most: usize,
+}
+
+impl Pack {
+    /// How many this one is, any size as likely as another.
+    pub fn size(self, rng: &mut Rng) -> usize {
+        self.least + rng.below(self.most - self.least + 1)
+    }
+
+    /// One member's share of a pack of the usual size: what it counts for
+    /// where the whole pack should count as one enemy.
+    pub fn share(self) -> f32 {
+        2.0 / (self.least + self.most) as f32
+    }
+}
+
 /// All there is to say of one kind of enemy.
 #[derive(Debug, Clone, Copy)]
 pub struct EnemyDef {
@@ -57,6 +81,10 @@ pub struct EnemyDef {
     /// Its share of the enemies of its rank, from 0 to 1 (see [`spawn`]).
     /// The shares of a rank's kinds add up to 1.
     pub share: f32,
+    /// The pack it comes in, if it does not come alone. Its share is then
+    /// of the places a floor wants an enemy, each of which gets a pack, and
+    /// its experience and pay are for one member of it.
+    pub pack: Option<Pack>,
     /// Its stats on the first floor, before depth and elite scaling.
     pub stats: EnemyStats,
     /// The rush it makes at a player standing off from it, if it has one.
@@ -91,7 +119,8 @@ const fn degrees(d: f32) -> f32 {
 const SKELETON: EnemyDef = EnemyDef {
     name: "Skeleton",
     rank: Rank::Ordinary,
-    share: 0.53,
+    share: 0.40,
+    pack: None,
     stats: EnemyStats {
         max_health: 53.0,
         damage: 21.0,
@@ -129,6 +158,53 @@ const SKELETON: EnemyDef = EnemyDef {
     },
 };
 
+/// A rat is nothing by itself: a bite that armour mostly turns and health
+/// that one good blow takes. It is quick, though, and there are always three
+/// or four of it, so what counts is how many a swing reaches. It has no
+/// rush: it only runs, no faster than a ghoul, so that a sprint still gets
+/// clear of it. A whole pack is worth about a skeleton.
+const RAT: EnemyDef = EnemyDef {
+    name: "Rat",
+    rank: Rank::Ordinary,
+    share: 0.13,
+    pack: Some(Pack { least: 3, most: 4 }),
+    stats: EnemyStats {
+        max_health: 14.0,
+        damage: 7.0,
+        speed: 2.4,
+        radius: 0.16,
+        reach: 0.3,
+        windup: 0.22,
+        recover: 0.5,
+        notice: 7.0,
+        half_arc: degrees(50.0),
+        poise: 4.0,
+        run: 2.5,
+    },
+    charge: None,
+    sidestep: None,
+    burst: None,
+    wields: false,
+    xp: growth::RAT_XP,
+    pay: purse::RAT_PAY,
+    luck: 1.0,
+    rig: &models::RAT_RIG,
+    voice: Voice {
+        hit: SoundId::HitFlesh,
+        notice: SoundId::NoticeRat,
+        tell: Call::new(SoundId::TellRat),
+        death: SoundId::DeathRat,
+        swing: Call::new(SoundId::SwingLight).rate(0.98).gain(0.4),
+        brace: SoundId::NoticeRat,
+        rush: Call::new(SoundId::Rush).rate(1.2).gain(0.4),
+        blade: None,
+        crash: Call::new(SoundId::Crash).rate(1.2).gain(0.3),
+        sidestep: Call::new(SoundId::Scrabble).rate(1.2).gain(0.6),
+        cry: Call::new(SoundId::NoticeRat).rate(1.08),
+        idle: Call::new(SoundId::IdleRat),
+    },
+};
+
 /// A ghoul fights with its claws and teeth. It pounces: quick to come,
 /// short, and it is left sprawling if it misses. Only it is nimble enough
 /// to spring aside from a shot.
@@ -136,6 +212,7 @@ const GHOUL: EnemyDef = EnemyDef {
     name: "Ghoul",
     rank: Rank::Ordinary,
     share: 0.35,
+    pack: None,
     stats: EnemyStats {
         max_health: 37.0,
         damage: 16.0,
@@ -191,6 +268,7 @@ const BLOAT: EnemyDef = EnemyDef {
     name: "Bloat",
     rank: Rank::Ordinary,
     share: 0.12,
+    pack: None,
     stats: EnemyStats {
         max_health: 85.0,
         damage: 24.0,
@@ -244,6 +322,7 @@ const BRUTE: EnemyDef = EnemyDef {
     name: "Brute",
     rank: Rank::SubBoss,
     share: 1.0,
+    pack: None,
     stats: EnemyStats {
         max_health: 600.0,
         damage: 44.0,
@@ -298,6 +377,7 @@ const LORD: EnemyDef = EnemyDef {
     name: "Lord of the Layer",
     rank: Rank::Boss,
     share: 1.0,
+    pack: None,
     stats: EnemyStats {
         max_health: 1400.0,
         damage: 56.0,
@@ -347,8 +427,9 @@ const LORD: EnemyDef = EnemyDef {
 
 impl EnemyKind {
     /// Every kind, in the order they are declared.
-    pub const ALL: [EnemyKind; 5] = [
+    pub const ALL: [EnemyKind; 6] = [
         EnemyKind::Skeleton,
+        EnemyKind::Rat,
         EnemyKind::Ghoul,
         EnemyKind::Bloat,
         EnemyKind::Brute,
@@ -359,6 +440,7 @@ impl EnemyKind {
     pub const fn def(self) -> &'static EnemyDef {
         match self {
             EnemyKind::Skeleton => &SKELETON,
+            EnemyKind::Rat => &RAT,
             EnemyKind::Ghoul => &GHOUL,
             EnemyKind::Bloat => &BLOAT,
             EnemyKind::Brute => &BRUTE,
@@ -408,6 +490,41 @@ impl EnemyKind {
     pub fn burst(self) -> Option<Burst> {
         self.def().burst
     }
+
+    /// What slaying one counts for wherever kills are counted alike
+    /// whatever fell (what loot, traits and enchants give for one): 1, or
+    /// for a kind that comes in packs its share of a pack, so that a whole
+    /// pack counts about as one enemy. An elite always counts whole: a pack
+    /// has at most one.
+    pub fn kill_share(self, elite: bool) -> f32 {
+        match self.def().pack {
+            Some(pack) if !elite => pack.share(),
+            _ => 1.0,
+        }
+    }
+
+    /// Whether the slaying of the one with this `loot_seed` is the one of
+    /// its pack's that counts, where kills are counted in whole numbers:
+    /// always for a kind that comes alone, else as often as its
+    /// [`EnemyKind::kill_share`] says. The same enemy always counts or
+    /// never does.
+    pub fn kill_counts(self, elite: bool, loot_seed: u64) -> bool {
+        let share = self.kill_share(elite);
+        share >= 1.0 || Rng::for_floor(loot_seed, 0, COUNT_SALT).chance(share)
+    }
+}
+
+/// Names the stream [`EnemyKind::kill_counts`] rolls from, apart from the
+/// enemy's loot and coin.
+const COUNT_SALT: u64 = 0xC0_1175;
+
+/// The kind that stands in where a floor has `rank` to put and it must be
+/// one enemy alone: the first of the rank that does not come in packs.
+pub fn loner(rank: Rank) -> EnemyKind {
+    EnemyKind::ALL
+        .into_iter()
+        .find(|kind| kind.def().rank == rank && kind.def().pack.is_none())
+        .expect("every rank has a kind that comes alone")
 }
 
 /// The kind a floor puts where it wants an enemy of `rank`. Where a rank
@@ -448,10 +565,11 @@ mod tests {
         // enum and not to the list fails here before it fails anywhere.
         let count = |kind: EnemyKind| match kind {
             EnemyKind::Skeleton
+            | EnemyKind::Rat
             | EnemyKind::Ghoul
             | EnemyKind::Bloat
             | EnemyKind::Brute
-            | EnemyKind::Lord => 5,
+            | EnemyKind::Lord => 6,
         };
         assert_eq!(EnemyKind::ALL.len(), count(EnemyKind::ALL[0]));
         for (i, kind) in EnemyKind::ALL.into_iter().enumerate() {
@@ -548,19 +666,51 @@ mod tests {
             assert_eq!(rng, untouched, "a lone kind is not rolled for");
 
             // One draw, as when there were two kinds: a bloat 12 times in
-            // 100, then a ghoul 35, and the rest skeletons.
+            // 100, then a ghoul 35, a rat 13, and the rest skeletons.
             let mut was = untouched.clone();
-            let roll = was.unit();
-            let expected = if roll < 0.12 {
-                EnemyKind::Bloat
-            } else if roll < 0.12 + 0.35 {
-                EnemyKind::Ghoul
-            } else {
-                EnemyKind::Skeleton
+            let expected = match was.unit() {
+                roll if roll < 0.12 => EnemyKind::Bloat,
+                roll if roll < 0.12 + 0.35 => EnemyKind::Ghoul,
+                roll if roll < 0.12 + 0.35 + 0.13 => EnemyKind::Rat,
+                _ => EnemyKind::Skeleton,
             };
             assert_eq!(spawn(Rank::Ordinary, &mut rng), expected, "seed {seed}");
             assert_eq!(rng, was, "seed {seed}: one draw, as before");
         }
+    }
+
+    #[test]
+    fn a_pack_counts_as_one_enemy_and_only_a_loner_stands_in_alone() {
+        for kind in EnemyKind::ALL {
+            assert_eq!(kind.kill_share(true), 1.0, "{kind:?}: an elite");
+            assert!(kind.kill_counts(true, 5));
+            let Some(pack) = kind.def().pack else {
+                assert_eq!(kind.kill_share(false), 1.0, "{kind:?}");
+                assert!((0..100).all(|seed| kind.kill_counts(false, seed)));
+                continue;
+            };
+            assert_eq!(kind.def().rank, Rank::Ordinary, "{kind:?}");
+            assert!(pack.least >= 2 && pack.most >= pack.least, "{kind:?}");
+            let mut rng = Rng::new(3);
+            let n = 20_000u64;
+            let (mut members, mut sizes) = (0, vec![0; pack.most + 1]);
+            for _ in 0..n {
+                let size = pack.size(&mut rng);
+                sizes[size] += 1;
+                members += size as u64;
+            }
+            assert!(sizes[..pack.least].iter().all(|&n| n == 0));
+            assert!(sizes[pack.least..].iter().all(|&n| n > 0), "{sizes:?}");
+            // A pack's shares come to one, and so do its kills that count.
+            let whole = members as f32 / n as f32 * kind.kill_share(false);
+            assert!((whole - 1.0).abs() < 0.02, "{kind:?}: {whole}");
+            let counted = (0..members).filter(|&s| kind.kill_counts(false, s)).count();
+            let per_pack = counted as f32 / n as f32;
+            assert!((per_pack - 1.0).abs() < 0.03, "{kind:?}: {per_pack}");
+        }
+        assert_eq!(loner(Rank::Ordinary), EnemyKind::Skeleton);
+        assert_eq!(loner(Rank::SubBoss), EnemyKind::Brute);
+        assert_eq!(loner(Rank::Boss), EnemyKind::Lord);
     }
 
     #[test]

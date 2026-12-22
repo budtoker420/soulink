@@ -33,6 +33,23 @@ pub(super) struct Throat {
     pub(super) band: (f32, f32),
 }
 
+/// A rat's: a small, tight, narrow throat, all squeak.
+fn rat_throat(d: &mut Dice) -> Throat {
+    Throat {
+        formants: [
+            (d.vary(1250.0, 0.06), 220.0, 1.0),
+            (d.vary(2500.0, 0.06), 320.0, 0.8),
+            (d.vary(3900.0, 0.05), 450.0, 0.35),
+            (d.vary(5000.0, 0.05), 600.0, 0.12),
+        ],
+        open: d.range(0.5, 0.6),
+        breath: d.range(0.1, 0.18),
+        rough: d.range(0.1, 0.25),
+        jitter: 0.02,
+        band: (450.0, 5400.0),
+    }
+}
+
 /// A rotting throat: a dry, cracked moan.
 fn ghoul_throat(d: &mut Dice) -> Throat {
     Throat {
@@ -401,6 +418,33 @@ pub(super) fn notice_skeleton(d: &mut Dice) -> Vec<f32> {
     darken(&l, 6000.0)
 }
 
+/// Two or three short squeaks, each flicking up, the last the longest.
+pub(super) fn notice_rat(d: &mut Dice) -> Vec<f32> {
+    let throat = rat_throat(d);
+    let base = d.vary(820.0, 0.08);
+    let mut l = Layers::new();
+    let mut at = 0.0;
+    let n = d.int(2, 3);
+    for k in 0..n {
+        let last = k + 1 == n;
+        let long = if last {
+            d.vary(0.17, 0.1)
+        } else {
+            d.vary(0.08, 0.15)
+        };
+        let hz = base * d.vary(1.0, 0.06);
+        let keys = [
+            key(0.0, hz * 0.8, 0.0, 0.8, 0.9),
+            key(0.25 * long, hz, 1.0, 1.0, 1.0),
+            key(0.6 * long, hz * 1.25, 0.9, 1.0, 1.1),
+            key(long, hz * 1.05, 0.0, 0.8, 0.95),
+        ];
+        l.add(&voice(d, &throat, &keys), at, if last { 1.0 } else { 0.7 });
+        at += long + d.range(0.02, 0.045);
+    }
+    darken(&l, 5500.0)
+}
+
 pub(super) fn notice_ghoul(d: &mut Dice) -> Vec<f32> {
     let throat = ghoul_throat(d);
     let p = d.vary(1.0, 0.08);
@@ -517,6 +561,25 @@ pub(super) fn tell_skeleton(d: &mut Dice) -> Vec<f32> {
         l.add(&click, snap + k as f32 * d.range(0.012, 0.02), 0.85);
     }
     darken(&l, 6000.0)
+}
+
+/// A thin chitter climbing to the bite, over inside a rat's short windup.
+pub(super) fn tell_rat(d: &mut Dice) -> Vec<f32> {
+    let throat = rat_throat(d);
+    let base = d.vary(640.0, 0.08);
+    let mut l = Layers::new();
+    let n = d.int(4, 5);
+    for k in 0..n {
+        let u = k as f32 / (n - 1) as f32;
+        let hz = base * (1.0 + 0.35 * u) * d.vary(1.0, 0.04);
+        let keys = [
+            key(0.0, hz * 0.9, 0.0, 0.7, 0.95),
+            key(0.012, hz, 1.0, 1.0, 1.05),
+            key(0.042, hz * 0.92, 0.0, 0.8, 0.95),
+        ];
+        l.add(&voice(d, &throat, &keys), 0.042 * k as f32, 0.45 + 0.55 * u);
+    }
+    darken(&l, 5500.0)
 }
 
 pub(super) fn tell_ghoul(d: &mut Dice) -> Vec<f32> {
@@ -798,6 +861,24 @@ pub(super) fn death_skeleton(d: &mut Dice) -> Vec<f32> {
         l.add(&click, at, d.range(0.08, 0.16));
     }
     darken(&l, 6500.0)
+}
+
+/// A squeal thrown up and falling away, and a small body hitting the stone.
+pub(super) fn death_rat(d: &mut Dice) -> Vec<f32> {
+    let throat = rat_throat(d);
+    let hz = d.vary(900.0, 0.08);
+    let keys = [
+        key(0.0, hz * 0.8, 0.0, 0.9, 1.0),
+        key(0.03, hz * 1.15, 1.0, 1.0, 1.15),
+        key(0.12, hz * 1.05, 0.8, 1.0, 1.05),
+        key(0.24, hz * 0.7, 0.35, 0.8, 0.9),
+        key(0.32, hz * 0.5, 0.0, 0.5, 0.85),
+    ];
+    let mut l = Layers::new();
+    l.add(&voice(d, &throat, &keys), 0.0, 0.9);
+    let fall = d.range(0.2, 0.26);
+    l.add(&slump(d, 190.0, 110.0, 0.025, 1600.0, 1.0), fall, 0.35);
+    darken(&l, 5500.0)
 }
 
 pub(super) fn death_ghoul(d: &mut Dice) -> Vec<f32> {
@@ -1099,6 +1180,33 @@ pub(super) fn idle_skeleton(d: &mut Dice) -> Vec<f32> {
     darken(&l, 5000.0)
 }
 
+/// A rat with nothing to chase: a run of quick sniffs, the tick of a claw
+/// or two, and seldom more than a breath of a squeak.
+pub(super) fn idle_rat(d: &mut Dice) -> Vec<f32> {
+    let mut l = Layers::new();
+    let mut at = 0.0;
+    for _ in 0..d.int(4, 7) {
+        let long = d.range(0.045, 0.07);
+        let sniff = rustle(d, long, 900.0, 3200.0, |t| bump(t, 0.0, 0.6 * long, long));
+        l.add(&sniff, at, d.range(0.5, 1.0));
+        at += long + d.range(0.02, 0.06);
+    }
+    for _ in 0..d.int(2, 4) {
+        let f = d.range(1500.0, 2600.0);
+        let click = tick(d, f, 0.012);
+        l.add(&click, d.range(0.0, at), d.range(0.1, 0.25));
+    }
+    let throat = rat_throat(d);
+    let hz = d.vary(700.0, 0.08);
+    let keys = [
+        key(0.0, hz, 0.0, 0.6, 0.95),
+        key(0.03, hz * 1.1, 1.0, 0.8, 1.0),
+        key(0.08, hz, 0.0, 0.5, 0.95),
+    ];
+    l.add(&voice(d, &throat, &keys), at, 0.25);
+    darken(&l, 5000.0)
+}
+
 /// A ghoul with nothing to chase: a wet, ragged breath drawn in, and let
 /// out again with a little of its voice caught in it.
 pub(super) fn idle_ghoul(d: &mut Dice) -> Vec<f32> {
@@ -1175,7 +1283,11 @@ mod tests {
     use super::super::{SoundId, mean};
     use crate::sound::dsp::{SR, highpass4};
 
-    const CREATURES: [SoundId; 25] = [
+    const CREATURES: [SoundId; 29] = [
+        SoundId::NoticeRat,
+        SoundId::TellRat,
+        SoundId::DeathRat,
+        SoundId::IdleRat,
         SoundId::WarCry,
         SoundId::NoticeSkeleton,
         SoundId::NoticeGhoul,
@@ -1284,6 +1396,24 @@ mod tests {
             let m = mean(id);
             assert!(m.mid > 0.6 && m.high < 0.25, "{id:?}: {m:?}");
         }
+    }
+
+    #[test]
+    fn a_rat_is_small_and_high_and_soon_over() {
+        for (rat, ghoul) in [
+            (SoundId::NoticeRat, SoundId::NoticeGhoul),
+            (SoundId::TellRat, SoundId::TellGhoul),
+            (SoundId::DeathRat, SoundId::DeathGhoul),
+            (SoundId::IdleRat, SoundId::IdleGhoul),
+        ] {
+            let (rat, ghoul) = (mean(rat), mean(ghoul));
+            assert!(rat.centroid > 1.4 * ghoul.centroid, "{rat:?} {ghoul:?}");
+            assert!(rat.seconds < ghoul.seconds, "{rat:?} {ghoul:?}");
+            assert!(rat.low < 0.3, "{rat:?}");
+        }
+        // The chitter is over about when the bite lands.
+        let windup = crate::combat::EnemyKind::Rat.base().windup;
+        assert!(mean(SoundId::TellRat).seconds < windup + 0.1);
     }
 
     #[test]

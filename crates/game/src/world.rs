@@ -849,11 +849,18 @@ impl World {
         let mut health = 0.0;
         let mut surged = false;
         for (i, event) in self.events.iter().enumerate() {
-            if let Event::EnemyDied { kind, elite, .. } = *event {
+            if let Event::EnemyDied {
+                kind,
+                elite,
+                loot_seed,
+                ..
+            } = *event
+            {
                 let kill = crate::traits::Kill {
                     kind,
                     elite,
                     magic: slain_by_magic(&self.events, i),
+                    counts: kind.kill_counts(elite, loot_seed),
                 };
                 let gain = crate::traits::on_kill(&mut self.character, kill);
                 changed |= gain.changed;

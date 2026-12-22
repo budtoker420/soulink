@@ -2034,6 +2034,7 @@ mod tests {
     fn every_enemy_kind_has_a_model() {
         let kinds = [
             EnemyKind::Skeleton,
+            EnemyKind::Rat,
             EnemyKind::Ghoul,
             EnemyKind::Bloat,
             EnemyKind::Brute,

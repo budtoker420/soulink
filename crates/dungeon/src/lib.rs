@@ -289,6 +289,14 @@ impl Floor {
             .filter(move |s| r.is_some_and(|r| r.contains(s.x, s.y)))
     }
 
+    /// The free tiles of the room `(x, y)` is in where a hostile spawn may
+    /// stand by the rules every [`Spawn`] keeps, nearest to `(x, y)` first:
+    /// where the rest of a pack goes whose first stands there. None in the
+    /// entrance room or a secret one, nor for a tile outside every room.
+    pub fn prowl(&self, x: u32, y: u32) -> Vec<(u32, u32)> {
+        placement::prowl(self, (x, y))
+    }
+
     /// Spawns of one kind.
     pub fn spawns_of(&self, kind: SpawnKind) -> impl Iterator<Item = &Spawn> + '_ {
         self.spawns.iter().filter(move |s| s.kind == kind)

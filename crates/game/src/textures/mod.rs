@@ -12,7 +12,7 @@
 //!   directions.
 //! - [`materials`]: finishes shared by models, which project them at a
 //!   fixed texel density, so these tile too.
-//! - skins ([`skeleton`], [`ghoul`], [`bloat`], [`brute`], [`lord`]) and [`gear`]:
+//! - skins ([`skeleton`], [`mod@rat`], [`ghoul`], [`bloat`], [`brute`], [`lord`]) and [`gear`]:
 //!   one picture per creature (and one for props, weapons and loot), cut
 //!   into patches that the model lays over its parts. These need not tile.
 //!
@@ -36,6 +36,7 @@ pub mod ghoul;
 pub mod lord;
 mod materials;
 pub mod props;
+pub mod rat;
 pub mod skeleton;
 mod strata;
 pub mod town;
@@ -51,6 +52,7 @@ pub use self::{
     lord::lord_skin,
     materials::{bone, cloth, flesh, iron, leather, plain, steel, wood},
     props::props,
+    rat::rat_skin,
     skeleton::skeleton_skin,
     strata::{
         cave_ceiling, cave_floor, cave_floor_2, cave_floor_3, cave_wall, cave_wall_2, cave_wall_3,
@@ -276,8 +278,10 @@ pub mod layer {
     pub const DEEP_CEILING: u32 = 64;
     /// The bloat's skin.
     pub const SKIN_BLOAT: u32 = 65;
+    /// The rat's skin.
+    pub const SKIN_RAT: u32 = 66;
     /// How many layers there are.
-    pub const COUNT: u32 = 66;
+    pub const COUNT: u32 = 67;
 
     /// The wall variants, for picking one per face.
     pub const WALLS: [u32; 3] = [WALL, WALL_2, WALL_3];
@@ -433,6 +437,7 @@ pub const LAYERS: [Layer; layer::COUNT as usize] = [
     Layer::tiled(layer::DEEP_FLOOR_3, "deep-floor-3", deep_floor_3),
     Layer::tiled(layer::DEEP_CEILING, "deep-ceiling", deep_ceiling),
     Layer::patched(layer::SKIN_BLOAT, "skin-bloat", bloat_skin),
+    Layer::patched(layer::SKIN_RAT, "skin-rat", rat_skin),
 ];
 
 /// Every texture layer, indexed by the constants in [`layer`].

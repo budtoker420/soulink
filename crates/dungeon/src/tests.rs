@@ -1192,6 +1192,46 @@ fn spawn_queries() {
 }
 
 #[test]
+fn a_pack_prowls_only_where_a_hostile_may_stand() {
+    let mut found = 0;
+    for_each_placed_floor(|seed, p, f| {
+        let dist = walk(f, f.entrance);
+        for s in f.spawns.iter().filter(|s| s.kind.is_hostile()) {
+            let room = f.room_at(s.x, s.y).unwrap();
+            let tiles = f.prowl(s.x, s.y);
+            if room.secret {
+                assert!(tiles.is_empty(), "{}", ctx_spawns(seed, p, f));
+            }
+            let mut last = 0;
+            for &(x, y) in &tiles {
+                let steps = dist[(y * f.width + x) as usize];
+                let beside_a_door = [(0, -1), (1, 0), (0, 1), (-1, 0)]
+                    .iter()
+                    .any(|&(dx, dy)| f.tile(x as i32 + dx, y as i32 + dy) == Tile::Door);
+                let away = x.abs_diff(s.x).pow(2) + y.abs_diff(s.y).pow(2);
+                assert!(
+                    room.contains(x, y)
+                        && !room.contains(f.entrance.0, f.entrance.1)
+                        && at(f, x, y) == Tile::Floor
+                        && f.spawn_at(x, y).is_none()
+                        && steps != u32::MAX
+                        && steps >= SAFE_DISTANCE
+                        && !beside_a_door
+                        && away >= last,
+                    "({x}, {y}) {}",
+                    ctx_spawns(seed, p, f)
+                );
+                last = away;
+            }
+            found += tiles.len();
+        }
+        assert!(f.prowl(f.entrance.0, f.entrance.1).is_empty());
+        assert!(f.prowl(u32::MAX, 0).is_empty());
+    });
+    assert!(found > 1000, "{found}");
+}
+
+#[test]
 fn reveal_secret_door_only_changes_secret_doors() {
     let mut f = generate(4, &GenParams::default());
     let (x, y) = f.secret_doors()[0];

@@ -541,7 +541,11 @@ impl Ambience {
             return;
         }
         self.idle_in = dice.range(IDLE_GAP.0, IDLE_GAP.1);
-        let weights: Vec<f32> = near.iter().map(|&(_, d)| 1.0 / (1.0 + d)).collect();
+        // A pack is heard as often as one creature, not as many.
+        let weights: Vec<f32> = near
+            .iter()
+            .map(|&(e, d)| e.kind.kill_share(e.elite) / (1.0 + d))
+            .collect();
         let (enemy, _) = near[dice.weighted(&weights).min(near.len() - 1)];
         let cue = enemy
             .kind

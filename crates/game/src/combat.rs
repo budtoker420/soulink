@@ -132,6 +132,13 @@ pub const DAMAGE_DEPTH: f32 = 0.55;
 /// from the one that picks the enemies, so arming them left who stands
 /// where as it was.
 const ARMS_SALT: u64 = 0xA235;
+/// Names the stream [`Combat::populate`] gathers packs from (how many, on
+/// which tiles, their facings and loot seeds), apart from the rest, so that
+/// packs left everything else where it was.
+const PACK_SALT: u64 = 0x9ACC;
+/// The rest of a pack start on tiles picked from among this many of the
+/// free ones nearest the first.
+const PACK_SPREAD: usize = 8;
 /// The share of its draw or cast an enemy with a bow, a staff or a wand
 /// spends turning to follow the player: longer than a blow's [`TRACKING`],
 /// since the shot still has to fly.
@@ -1362,10 +1369,11 @@ impl Fighter {
         };
     }
 
-    /// What a kill gives back: Reaver's stamina and Siphoning's mana. A
-    /// kill by the chain's finisher or a heavy (`plunder`) is marked for
-    /// the purse, which pays Plunder's share.
-    fn reap(&mut self, plunder: bool, events: &mut Vec<Event>) {
+    /// What a kill gives back: Reaver's stamina and Siphoning's mana, or
+    /// for one of a pack its `share` of them (see
+    /// [`EnemyKind::kill_share`]). A kill by the chain's finisher or a heavy
+    /// (`plunder`) is marked for the purse, which pays Plunder's share.
+    fn reap(&mut self, share: f32, plunder: bool, events: &mut Vec<Event>) {
         if self.is_dead() {
             return;
         }
@@ -1376,13 +1384,14 @@ impl Fighter {
             });
         }
         if gear.reaver > 0.0 {
-            self.stamina = (self.stamina + gear.reaver).min(self.max_stamina.max(self.stamina));
+            self.stamina =
+                (self.stamina + gear.reaver * share).min(self.max_stamina.max(self.stamina));
             events.push(Event::Proc {
                 enchant: Enchant::Reaver,
             });
         }
         if gear.siphon > 0.0 {
-            self.mana = (self.mana + gear.siphon).min(self.max_mana.max(self.mana));
+            self.mana = (self.mana + gear.siphon * share).min(self.max_mana.max(self.mana));
             events.push(Event::Proc {
                 enchant: Enchant::Siphoning,
             });
@@ -2474,7 +2483,7 @@ fn strike_as(
     }
     if !enemy.is_alive() {
         let plunder = matches!(how, Hit::Swing(Stroke::Finisher | Stroke::Heavy { .. }));
-        fighter.reap(plunder, events);
+        fighter.reap(enemy.kind.kill_share(enemy.elite), plunder, events);
     }
     if unaware && gear.ambush > 0.0 {
         events.push(Event::Proc {
@@ -2516,7 +2525,7 @@ fn land_on_player(
         });
         strike(grid, enemy, blow, events);
         if !enemy.is_alive() {
-            fighter.reap(false, events);
+            fighter.reap(enemy.kind.kill_share(enemy.elite), false, events);
         }
     }
     outcome
@@ -2571,12 +2580,24 @@ impl Combat {
     /// carries over. Which ordinary enemy stands
     /// where, and which are elite, is rolled from `seed` and the floor's depth,
     /// and so is the loot seed of every enemy and chest. The one a secret
-    /// room seals in ([`SpawnKind::Elite`]) is always an elite.
+    /// room seals in ([`SpawnKind::Elite`]) is always an elite, and never of
+    /// a kind that comes in packs: it has to be a match by itself.
+    ///
+    /// A kind that comes in packs ([`bestiary::Pack`]) stands where the
+    /// floor puts it with the rest of its pack about it, each on a free tile
+    /// of the same room that the floor's own rules allow an enemy
+    /// ([`Floor::prowl`]). Only the first of a pack can be an elite. Where
+    /// there is no room for a whole pack, one enemy stands alone instead
+    /// ([`bestiary::loner`]).
     pub fn populate(&mut self, floor: &Floor, seed: u64) {
         let depth = floor.depth.max(1);
         let mut rng = Rng::for_floor(seed, depth, 0xE1E);
         let mut loot = Rng::for_floor(seed, depth, LOOT_SEED_SALT);
         let mut arms = Rng::for_floor(seed, depth, ARMS_SALT);
+        let mut packs = Rng::for_floor(seed, depth, PACK_SALT);
+        // The rest of every pack, and the tiles they start on.
+        let mut rest: Vec<Enemy> = Vec::new();
+        let mut packed: Vec<(u32, u32)> = Vec::new();
         self.enemies.clear();
         self.chests.clear();
         self.props.clear();
@@ -2588,10 +2609,30 @@ impl Combat {
             let loot_seed = loot.next_u64();
             let enemy = match spawn.kind {
                 SpawnKind::Enemy | SpawnKind::Elite => {
-                    let kind = bestiary::spawn(Rank::Ordinary, &mut rng);
+                    let mut kind = bestiary::spawn(Rank::Ordinary, &mut rng);
                     // What a secret room seals in is always an elite; out
                     // on the floor it is the luck of the depth.
                     let elite = spawn.kind == SpawnKind::Elite || rng.chance(elite_chance(depth));
+                    if let Some(pack) = kind.def().pack {
+                        let mut near = floor.prowl(spawn.x, spawn.y);
+                        near.retain(|tile| !packed.contains(tile));
+                        if spawn.kind == SpawnKind::Elite || near.len() + 1 < pack.least {
+                            kind = bestiary::loner(Rank::Ordinary);
+                        } else {
+                            let more = pack.size(&mut packs) - 1;
+                            near.truncate(PACK_SPREAD.max(more));
+                            packs.shuffle(&mut near);
+                            for &(x, y) in near.iter().take(more) {
+                                let at = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
+                                packed.push((x, y));
+                                rest.push(Enemy {
+                                    loot_seed: packs.next_u64(),
+                                    yaw: packs.range(0.0, std::f32::consts::TAU),
+                                    ..Enemy::new(kind, false, depth, at)
+                                });
+                            }
+                        }
+                    }
                     let enemy = Enemy::new(kind, elite, depth, pos);
                     match enemy_weapon(kind, elite, depth, &mut arms) {
                         Some(weapon) => enemy.wielding(weapon),
@@ -2619,6 +2660,15 @@ impl Combat {
         for e in &mut self.enemies {
             e.yaw = rng.range(0.0, std::f32::consts::TAU);
         }
+        self.enemies.append(&mut rest);
+    }
+
+    /// The tiles where whatever [`Combat::populate`] puts on `floor` starts,
+    /// packs and all: what the furnishing leaves clear.
+    pub fn starts(floor: &Floor, seed: u64) -> Vec<(i32, i32)> {
+        let mut combat = Combat::new();
+        combat.populate(floor, seed);
+        combat.enemies.iter().map(|e| tile_of(e.pos)).collect()
     }
 
     /// The floor's tiles have changed (a secret door was found): what the
@@ -4439,7 +4489,21 @@ mod tests {
             c.populate(&floor, 11);
             let hostile = floor.spawns.iter().filter(|s| s.kind.is_hostile()).count();
             let chests = floor.spawns_of(SpawnKind::Chest).count();
-            assert_eq!(c.enemies.len(), hostile);
+            // Every spawn's own enemy first, in the floor's order; after
+            // them only the rest of the packs.
+            for (e, s) in c
+                .enemies
+                .iter()
+                .zip(floor.spawns.iter().filter(|s| s.kind.is_hostile()))
+            {
+                assert_eq!(e.pos, Vec2::new(s.x as f32 + 0.5, s.y as f32 + 0.5));
+            }
+            assert!(c.enemies.len() >= hostile);
+            assert!(
+                c.enemies[hostile..]
+                    .iter()
+                    .all(|e| e.kind.def().pack.is_some())
+            );
             assert_eq!(c.chests.len(), chests);
             assert!(hostile > 0 && chests > 0);
             assert_eq!(c.fighter.health, 37.0, "the player's state carries over");
@@ -4462,7 +4526,7 @@ mod tests {
             seeds.extend(c.chests.iter().map(|ch| ch.loot_seed));
             seeds.sort_unstable();
             seeds.dedup();
-            assert_eq!(seeds.len(), hostile + chests);
+            assert_eq!(seeds.len(), c.enemies.len() + chests);
             assert!(c.chests.iter().all(|ch| !ch.is_open()));
 
             // The same run gives the same enemies; another run differs.
@@ -4476,7 +4540,7 @@ mod tests {
 
             // Populating again replaces rather than adds.
             c.populate(&floor, 11);
-            assert_eq!(c.enemies.len(), hostile);
+            assert_eq!(c.enemies.len(), again.enemies.len());
         }
     }
 
@@ -4520,6 +4584,109 @@ mod tests {
     }
 
     #[test]
+    fn a_pack_starts_together_on_free_tiles_with_at_most_one_elite() {
+        let (mut packs, mut elites, mut fours) = (0, 0, 0);
+        for seed in 0..60 {
+            for depth in [1, 2, 5, 9] {
+                let params = dungeon::GenParams {
+                    depth,
+                    ..Default::default()
+                };
+                let floor = dungeon::generate(seed, &params);
+                let mut c = Combat::new();
+                c.populate(&floor, seed);
+                let mut again = Combat::new();
+                again.populate(&floor, seed);
+                assert_eq!(c.enemies, again.enemies, "seed {seed}: not the same twice");
+
+                let ctx = format!("seed {seed} depth {depth}");
+                let tile = |e: &Enemy| (e.pos.x as u32, e.pos.y as u32);
+                let mut tiles: Vec<_> = c.enemies.iter().map(tile).collect();
+                tiles.sort_unstable();
+                tiles.dedup();
+                assert_eq!(tiles.len(), c.enemies.len(), "{ctx}: two on a tile");
+                let mut seeds: Vec<_> = c.enemies.iter().map(|e| e.loot_seed).collect();
+                seeds.sort_unstable();
+                seeds.dedup();
+                assert_eq!(seeds.len(), c.enemies.len(), "{ctx}: loot seeds shared");
+
+                let (rat, hostile) = (
+                    EnemyKind::Rat,
+                    floor.spawns.iter().filter(|s| s.kind.is_hostile()).count(),
+                );
+                let (first, rest) = c.enemies.split_at(hostile);
+                let pack = rat.def().pack.unwrap();
+                // The rest come in the order of the packs' firsts.
+                let mut rest = rest.iter().peekable();
+                let firsts: Vec<_> = first.iter().filter(|e| e.kind == rat).collect();
+                let per_room = |x, y| {
+                    let room = floor.room_index_at(x, y);
+                    let here = |e: &&Enemy| {
+                        let (x, y) = tile(e);
+                        e.kind == rat && floor.room_index_at(x, y) == room
+                    };
+                    (
+                        firsts.iter().copied().filter(here).count(),
+                        c.enemies.iter().filter(here).count(),
+                    )
+                };
+                for one in &firsts {
+                    let (x, y) = tile(one);
+                    let (packs_here, rats_here) = per_room(x, y);
+                    assert!(
+                        (pack.least * packs_here..=pack.most * packs_here).contains(&rats_here),
+                        "{ctx}: {rats_here} rats in {packs_here} packs"
+                    );
+                    packs += 1;
+                    elites += u32::from(one.elite);
+                    fours += u32::from(rats_here > pack.least * packs_here);
+                }
+                for e in rest.by_ref() {
+                    let (x, y) = tile(e);
+                    assert!(e.kind == rat && !e.elite && e.weapon.is_none(), "{ctx}");
+                    assert_eq!(e.health, e.stats.max_health);
+                    assert_eq!(e.mind, Mind::Idle);
+                    // In a room some pack's first stands in, on bare floor
+                    // that is nobody else's, out of every way in or out.
+                    let room = floor.room_at(x, y).expect("in a room");
+                    assert!(!room.secret, "{ctx}");
+                    assert!(!room.contains(floor.entrance.0, floor.entrance.1), "{ctx}");
+                    assert!(per_room(x, y).0 > 0, "{ctx}: strays from its pack");
+                    assert_eq!(floor.tile(x as i32, y as i32), dungeon::Tile::Floor);
+                    assert!(floor.spawn_at(x, y).is_none(), "{ctx}");
+                    let far = x.abs_diff(floor.entrance.0) + y.abs_diff(floor.entrance.1);
+                    assert!(far > 1, "{ctx}: beside the entrance");
+                    assert!(!collision::overlaps_wall(&floor, e.pos, e.stats.radius));
+                }
+            }
+        }
+        assert!(
+            packs > 100 && elites > 0 && fours > 0,
+            "{packs} {elites} {fours}"
+        );
+    }
+
+    #[test]
+    fn one_of_a_pack_gives_back_its_share_of_reaver_and_siphoning() {
+        let gained = |kind: EnemyKind, elite| {
+            let mut c = Combat::new();
+            c.fighter.gear.reaver = 10.0;
+            c.fighter.gear.siphon = 7.0;
+            c.fighter.stamina = 1.0;
+            c.fighter.mana = 1.0;
+            c.fighter
+                .reap(kind.kill_share(elite), false, &mut Vec::new());
+            (c.fighter.stamina - 1.0, c.fighter.mana - 1.0)
+        };
+        let near = |a: (f32, f32), b: (f32, f32)| {
+            assert!((a.0 - b.0).abs() < 1e-3 && (a.1 - b.1).abs() < 1e-3);
+        };
+        near(gained(EnemyKind::Skeleton, false), (10.0, 7.0));
+        near(gained(EnemyKind::Rat, true), (10.0, 7.0));
+        near(gained(EnemyKind::Rat, false), (20.0 / 7.0, 2.0));
+    }
+
+    #[test]
     fn what_a_secret_room_seals_in_is_always_an_elite() {
         let mut sealed = 0;
         for seed in 0..40 {
@@ -4531,6 +4698,8 @@ mod tests {
                 let e = c.enemies.iter().find(|e| e.pos == at).expect("an enemy");
                 assert!(e.elite, "seed {seed}");
                 assert!(!e.kind.is_boss_tier(), "seed {seed}");
+                // A match by itself, never one of a pack.
+                assert!(e.kind.def().pack.is_none(), "seed {seed}");
                 assert_eq!(e.mind, Mind::Idle);
                 sealed += 1;
             }

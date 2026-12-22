@@ -582,6 +582,11 @@ impl<'a> Placer<'a> {
                 }
             }
         }
+        // And where the rest of a pack starts, which no spawn says.
+        for (x, y) in crate::combat::Combat::starts(f, seed) {
+            let i = p.idx(x, y);
+            p.taken[i] = true;
+        }
         p
     }
 
@@ -1189,6 +1194,29 @@ mod tests {
             .spawns_of(SpawnKind::Chest)
             .map(|s| (s.x as i32, s.y as i32))
             .collect()
+    }
+
+    #[test]
+    fn nothing_is_furnished_where_a_pack_starts() {
+        let mut packed = 0;
+        for seed in 0..40 {
+            let floor = dungeon::generate(seed, &dungeon::GenParams::default());
+            let decor = place(&floor, &crate::torches::place(&floor, seed), seed);
+            let mut combat = crate::combat::Combat::new();
+            combat.populate(&floor, seed);
+            for e in &combat.enemies {
+                packed += u32::from(e.kind.def().pack.is_some());
+                for prop in &decor.props {
+                    let clear = e.stats.radius + prop.radius();
+                    assert!(
+                        prop.pos.distance(e.pos) >= clear,
+                        "seed {seed}: {:?}",
+                        e.kind
+                    );
+                }
+            }
+        }
+        assert!(packed > 50, "{packed}");
     }
 
     #[test]

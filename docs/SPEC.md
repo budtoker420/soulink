@@ -550,6 +550,36 @@ keeps.
   tile of room to one side, so in a passage one tile wide it takes the
   shot, and it does not spring while striking, pouncing or reeling. No
   other kind does it.
+- **(proposed)** **Rats.** A third ordinary enemy, the size of a dog,
+  knee-high on all fours and weak alone, which comes in packs: where the floor puts
+  a rat it puts 3 or 4. Rats take 13 of every 100 places the floor has for
+  an ordinary enemy, all of them the skeleton's (skeleton 52, ghoul 35).
+  - *Each one*, on the first floor: 14 health, a bite of 7, poise 4. Speed
+    2.4 tiles a second, 2.5 at a run, so a sprint gets clear of a pack.
+    It notices the player within 7 tiles, bites from 0.3 tiles off through
+    a half-arc of 50 degrees, after a windup of 0.22 s in which it rears
+    up, and recovers in 0.5 s. It has no charge, takes up no weapon and
+    does not spring aside. Depth and elites scale it as they do any other.
+    One good blow kills it, the one exception to no light blow felling an
+    ordinary enemy at once: a pack has about a skeleton's health between
+    it, and what counts is how many a swing reaches.
+  - *The pack* starts in one room, the rest on free tiles picked from the
+    8 nearest the first, under the rules for any enemy (section 4.1): never
+    in the entrance room, within 6 steps of the entrance, in or beside a
+    doorway, nor on the tile of a chest, a furnishing or another enemy. A
+    room with no space for three gets one skeleton instead.
+  - *A whole pack is worth about one skeleton.* Each rat gives 3
+    experience, 1 to 4 coins 12 times in 100, and two sevenths
+    of an ordinary enemy's chance to drop loot, of what Reaver and
+    Siphoning give back and of Bloodinfused's rage. Where a trait counts
+    kills one by one (Alexithymia, Powersurge), about one rat in a pack
+    counts, though any kill keeps Alexithymia's stacks standing.
+  - At most one of a pack is an elite, in a spiked iron collar, rolled
+    once for the pack as for any lone enemy, and it pays as any elite does.
+    What a secret room seals in is never a rat but an elite skeleton in
+    its place: it has to be a match by itself.
+  - Its voice is small and high, and an idle pack is heard no more often
+    than one creature.
 - **Enemies with weapons.** Skeletons take up the same kinds of weapon the
   player finds, and carry them in the hand. Ghouls fight with their claws;
   the sub-boss keeps its club and the boss its greatsword. Which skeleton
@@ -1699,7 +1729,7 @@ to hold every one, in the order they are declared. All of it is in
 
 | Thing | Where | A new one takes |
 |---|---|---|
-| Enemy | `bestiary.rs`, `EnemyKind::def` | A kind and its row: stats, charge, sidestep, the burst it goes off in when slain, whether it takes up weapons, rank (ordinary, sub-boss, boss), share of its rank's spawns, experience, pay, loot luck, rig and voice. Then the art the row asks for: a rig in `models` (model, joints, body, elite gear), a skin as a row of the texture layers, its sounds. And its arm in each pose in `anim.rs`, which the compiler lists. |
+| Enemy | `bestiary.rs`, `EnemyKind::def` | A kind and its row: stats, charge, sidestep, the burst it goes off in when slain, whether it takes up weapons, rank (ordinary, sub-boss, boss), share of its rank's spawns, the size of its pack if it comes in one (what a kill of it is worth follows from that, `EnemyKind::kill_share`), experience, pay, loot luck, rig and voice. Then the art the row asks for: a rig in `models` (model, joints, body, elite gear), a skin as a row of the texture layers, its sounds. And its arm in each pose in `anim.rs`, which the compiler lists. |
 | Class | `classes.rs`, `Class::def` | A kind and its row: name, save word, what it is known for, starting attributes and the two it leans on, the attribute its damage comes from, its weapon, off-hand piece and back pieces, what its bare hands add, the base its starting chest piece is made as, its potions, whether it spends mana, its passive, its emblem in strokes, and the perk numbers of saves from before keys (none for a new class). Then its weapons (a row's `class`), its traits, its perk list in `training.rs` and the enchants that do not suit it, each in its own table. The class screen has room for four cards, closing up on a narrow window. |
 | Weapon | `weapons.rs`, `WeaponKind::def` | A kind and its row: name, save word, attack, handedness, class, name words, damage per second, how it handles in the player's hand and in an enemy's, how often an enemy carries it, model, icon, grip, sound and first-person pose. Then a model and an icon. A new grip, sound family or pose only if none fits. |
 | Enchant | `enchants.rs`, `Enchant::def` | A kind and its row: name, key, prefix, suffix, unit, range, cap, what it says it does, the classes it does not suit. Its sound, if it makes one, and where it fits. One that only scales a number the fight already reads needs no more; a new effect also needs its number in `Gear` and the line in `combat.rs` that reads it. |

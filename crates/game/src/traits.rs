@@ -396,6 +396,10 @@ pub struct Kill {
     pub elite: bool,
     /// Whether magic did it: a staff's or a wand's bolt, or its blast.
     pub magic: bool,
+    /// Whether it counts where a trait counts kills one by one: always but
+    /// for one of a pack, of which about one kill a pack does (see
+    /// [`EnemyKind::kill_counts`]).
+    pub counts: bool,
 }
 
 /// What a kill did for the character's trait.
@@ -423,14 +427,16 @@ pub fn on_kill(ch: &mut Character, kill: Kill) -> Gain {
                 Rank::Boss => RAGE_BOSS,
                 Rank::SubBoss => RAGE_SUB_BOSS,
                 Rank::Ordinary if kill.elite => RAGE_ELITE,
-                Rank::Ordinary => RAGE_KILL,
+                // One of a pack stokes only its share.
+                Rank::Ordinary => RAGE_KILL * kill.kind.kill_share(false),
             };
             state.rage = (state.rage + rage).min(RAGE_MAX);
             Gain::default()
         }
         Trait::Alexithymia => {
+            // Any kill keeps the stacks standing.
             state.since_kill = 0.0;
-            if state.stacks >= STACK_MAX {
+            if !kill.counts || state.stacks >= STACK_MAX {
                 return Gain::default();
             }
             state.stacks += 1;
@@ -441,7 +447,7 @@ pub fn on_kill(ch: &mut Character, kill: Kill) -> Gain {
             }
         }
         Trait::Powersurge => {
-            if !kill.magic || state.surges >= SURGE_CAP {
+            if !kill.magic || !kill.counts || state.surges >= SURGE_CAP {
                 return Gain::default();
             }
             state.surges += 1;
@@ -749,6 +755,7 @@ mod tests {
             kind,
             elite: false,
             magic: false,
+            counts: true,
         }
     }
 
@@ -756,6 +763,7 @@ mod tests {
         kind: EnemyKind::Skeleton,
         elite: false,
         magic: true,
+        counts: true,
     };
 
     fn close(a: f32, b: f32) -> bool {
@@ -1203,6 +1211,34 @@ mod tests {
         ));
         assert_eq!(ch.max_mana(), plain.max_mana());
         assert_eq!(gauge(&ch), None);
+    }
+
+    #[test]
+    fn a_pack_stokes_a_trait_as_one_enemy_does() {
+        let rat = |counts| Kill {
+            kind: EnemyKind::Rat,
+            elite: false,
+            magic: true,
+            counts,
+        };
+        // Rage by the share: seven rats, two packs' worth, are two kills.
+        let mut ch = with(Trait::Bloodinfused.class(), Trait::Bloodinfused);
+        for _ in 0..7 {
+            on_kill(&mut ch, rat(false));
+        }
+        assert!(close(ch.trait_state.rage, 2.0 * RAGE_KILL));
+        // Whole numbers only for the one that counts.
+        let mut ch = with(Trait::Alexithymia.class(), Trait::Alexithymia);
+        ch.trait_state.since_kill = 3.0;
+        on_kill(&mut ch, rat(false));
+        assert_eq!((ch.trait_state.stacks, ch.trait_state.since_kill), (0, 0.0));
+        on_kill(&mut ch, rat(true));
+        assert_eq!(ch.trait_state.stacks, 1);
+        let mut ch = with(Trait::Powersurge.class(), Trait::Powersurge);
+        on_kill(&mut ch, rat(false));
+        assert_eq!(ch.trait_state.surges, 0);
+        on_kill(&mut ch, rat(true));
+        assert_eq!(ch.trait_state.surges, 1);
     }
 
     #[test]

@@ -262,6 +262,35 @@ impl<'a> Placer<'a> {
     }
 }
 
+/// The tiles of the room round `(x, y)` where another hostile spawn could
+/// stand, nearest first. See [`Floor::prowl`].
+pub(crate) fn prowl(f: &Floor, (x, y): (u32, u32)) -> Vec<(u32, u32)> {
+    let Some(r) = f.room_at(x, y).filter(|r| !r.secret) else {
+        return Vec::new();
+    };
+    if r.contains(f.entrance.0, f.entrance.1) {
+        return Vec::new();
+    }
+    let dist = walk_distances(f, f.entrance);
+    let mut tiles: Vec<(u32, u32)> = room_tiles(r)
+        .filter(|&(tx, ty)| {
+            let steps = dist[(ty * f.width + tx) as usize];
+            f.tile(tx as i32, ty as i32) == Tile::Floor
+                && f.spawn_at(tx, ty).is_none()
+                && steps != NONE
+                && steps >= SAFE_DISTANCE
+                && !DIRS.iter().any(|&(dx, dy)| {
+                    matches!(
+                        f.tile(tx as i32 + dx, ty as i32 + dy),
+                        Tile::Door | Tile::SecretDoor
+                    )
+                })
+        })
+        .collect();
+    tiles.sort_by_key(|&(tx, ty)| (tx.abs_diff(x).pow(2) + ty.abs_diff(y).pow(2), ty, tx));
+    tiles
+}
+
 fn room_tiles(r: &Room) -> impl Iterator<Item = (u32, u32)> + use<> {
     let r = *r;
     (r.y..r.y + r.h).flat_map(move |y| (r.x..r.x + r.w).map(move |x| (x, y)))

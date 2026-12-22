@@ -483,6 +483,44 @@ mod tests {
     }
 
     #[test]
+    fn a_pack_comes_back_as_it_was_left() {
+        let rats = |w: &World| {
+            let rat = |e: &&crate::combat::Enemy| e.kind == EnemyKind::Rat;
+            w.combat
+                .enemies
+                .iter()
+                .filter(rat)
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        let mut world = (0..200)
+            .map(|seed| World::new(Run::new(seed)))
+            .find(|w| rats(w).len() >= 3)
+            .expect("some floor has a pack");
+        // One is slain, one hurt and after the player, one has wandered.
+        let is_rat = |e: &crate::combat::Enemy| e.kind == EnemyKind::Rat;
+        let slain = world.combat.enemies.iter().rposition(is_rat).unwrap();
+        world.combat.enemies.remove(slain);
+        let hurt = world
+            .combat
+            .enemies
+            .iter_mut()
+            .rfind(|e| is_rat(e))
+            .unwrap();
+        hurt.health = 5.0;
+        hurt.mind = Mind::Chasing;
+        hurt.pos += Vec2::new(0.2, -0.1);
+        let left = rats(&world);
+        let back = rats(&through_a_file(&world));
+        assert_eq!(back.len(), left.len());
+        for (was, is) in left.iter().zip(&back) {
+            assert_eq!((was.loot_seed, was.elite), (is.loot_seed, is.elite));
+            assert!((was.pos - is.pos).length() < 1e-3, "{} {}", was.pos, is.pos);
+            assert_eq!((was.health, was.mind), (is.health, is.mind));
+        }
+    }
+
+    #[test]
     fn play_goes_on_after_carrying_on() {
         let mut world = on_a_floor_with_a_secret(2);
         world.combat.enemies[0].mind = Mind::Chasing;

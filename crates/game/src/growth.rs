@@ -27,6 +27,9 @@ pub enum Deed {
 
 /// Experience for an ordinary skeleton on the first floor: "some".
 pub const SKELETON_XP: u64 = 12;
+/// One rat of a pack of three or four, which together are worth about a
+/// skeleton.
+pub const RAT_XP: u64 = 3;
 /// A ghoul falls faster than a skeleton and is worth a little less.
 pub const GHOUL_XP: u64 = 10;
 /// A bloat takes longer to fell than a skeleton, and has to be stepped back
@@ -167,8 +170,23 @@ mod tests {
     }
 
     #[test]
+    fn a_pack_of_rats_teaches_no_more_than_a_skeleton() {
+        for depth in 1..30 {
+            let (rat, skeleton) = (slew(EnemyKind::Rat), slew(EnemyKind::Skeleton));
+            assert!(3 * rat.xp(depth) >= skeleton.xp(depth) / 2, "{depth}");
+            // Rounding aside.
+            assert!(4 * rat.xp(depth) <= skeleton.xp(depth) + 2, "{depth}");
+        }
+    }
+
+    #[test]
     fn elites_are_worth_more_than_what_they_are_made_from() {
-        for kind in [EnemyKind::Skeleton, EnemyKind::Ghoul, EnemyKind::Bloat] {
+        for kind in [
+            EnemyKind::Skeleton,
+            EnemyKind::Rat,
+            EnemyKind::Ghoul,
+            EnemyKind::Bloat,
+        ] {
             let elite = Deed::Slew { kind, elite: true };
             for depth in [1, 3, 9] {
                 assert_eq!(elite.base_xp(), ELITE_XP * slew(kind).base_xp());

@@ -399,6 +399,10 @@ pub fn tier(id: SoundId) -> f32 {
         Skitter => -9.0 + ambience::LEVEL,
         Drip => -7.0 + ambience::LEVEL,
         IdleSkeleton | IdleGhoul | IdleBrute | IdleBloat => -6.0 + ambience::LEVEL,
+        // Small, and several at once: each well under a man-sized thing's.
+        IdleRat => -9.0 + ambience::LEVEL,
+        TellRat => -7.0,
+        NoticeRat | DeathRat => -4.0,
         PickUp | Deny | BowDraw | Fizzle => -6.0,
         SwingLight | SwingHeavy | Miss | Cast | BowRelease | BoltRelease | Thump => -4.0,
         WoodKnock => -4.0,
@@ -511,6 +515,10 @@ fn is_voice(id: SoundId) -> bool {
             | DeathLord
             | PlayerHurt
             | PlayerDeath
+            | NoticeRat
+            | TellRat
+            | DeathRat
+            | IdleRat
             | IdleSkeleton
             | IdleGhoul
             | IdleBrute
@@ -2874,6 +2882,7 @@ mod tests {
         let p = Vec2::new(1.0, 2.0);
         let kinds = [
             EnemyKind::Skeleton,
+            EnemyKind::Rat,
             EnemyKind::Ghoul,
             EnemyKind::Bloat,
             EnemyKind::Brute,

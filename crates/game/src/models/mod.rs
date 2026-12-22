@@ -39,6 +39,7 @@ mod loot;
 mod lord;
 mod portal;
 mod props;
+mod rat;
 mod skeleton;
 mod square;
 #[cfg(test)]
@@ -58,7 +59,7 @@ pub use self::square::LANTERN_FLAME;
 pub use self::townsfolk::{TOWNSFOLK, build_townsfolk, townsfolk};
 use self::{
     armoury::*, bloat::*, brute::*, clutter::*, fixtures::*, furniture::*, ghoul::*, kit::*,
-    lights::*, loot::*, lord::*, portal::*, props::*, skeleton::*, square::*, townsfolk::*,
+    lights::*, loot::*, lord::*, portal::*, props::*, rat::*, skeleton::*, square::*, townsfolk::*,
     treasure::*, weapons::*, windows::*,
 };
 
@@ -67,8 +68,11 @@ use self::{
 pub enum Model {
     /// The common enemy: a walking skeleton.
     Skeleton,
+    /// A rat the size of a dog.
+    Rat,
     /// A faster, hunched enemy.
     Ghoul,
+    /// A corpse swollen with gas.
     Bloat,
     /// A sub-boss: big and heavy.
     Brute,
@@ -260,8 +264,9 @@ pub enum Model {
 }
 
 impl Model {
-    pub const ALL: [Model; 76] = [
+    pub const ALL: [Model; 77] = [
         Model::Skeleton,
+        Model::Rat,
         Model::Ghoul,
         Model::Bloat,
         Model::Brute,
@@ -364,6 +369,7 @@ impl Model {
     pub fn name(self) -> &'static str {
         match self {
             Model::Skeleton => "skeleton",
+            Model::Rat => "rat",
             Model::Ghoul => "ghoul",
             Model::Bloat => "bloat",
             Model::Brute => "brute",
@@ -618,6 +624,7 @@ pub fn build(model: Model) -> MeshData {
     });
     match model {
         Model::Skeleton => skeleton(&mut art),
+        Model::Rat => rat(&mut art),
         Model::Ghoul => ghoul(&mut art),
         Model::Bloat => bloat(&mut art),
         Model::Brute => brute(&mut art),
@@ -773,6 +780,13 @@ pub const SKELETON_RIG: Rig = Rig {
     joints: SKELETON,
     body: skeleton,
     elite_gear: Some(skeleton_elite_gear),
+};
+
+pub const RAT_RIG: Rig = Rig {
+    model: Model::Rat,
+    joints: RAT,
+    body: rat,
+    elite_gear: Some(rat_elite_gear),
 };
 
 pub const GHOUL_RIG: Rig = Rig {

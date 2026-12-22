@@ -312,7 +312,7 @@ const LANTERN_BOSS: f32 = 0.15;
 pub const MAX_DROP: usize = 6;
 
 /// The chance an ordinary (not elite) enemy on the first floor drops
-/// anything at all.
+/// anything at all; one of a pack has only its share of it.
 const ENEMY_DROP_CHANCE: f32 = 0.2;
 /// The chance an elite on the first floor drops anything at all.
 const ELITE_DROP_CHANCE: f32 = 0.8;
@@ -336,7 +336,13 @@ fn drop_count(source: Source, thinning: f32, rng: &mut Rng) -> usize {
             ..
         } => (2, 0.5, &[]),
         Source::Enemy { elite: true, .. } => (0, ELITE_DROP_CHANCE * thinning, &[0.2]),
-        Source::Enemy { .. } => (0, ENEMY_DROP_CHANCE * thinning, &[]),
+        // One of a pack has its share of the chance, so a pack drops about
+        // what one enemy does.
+        Source::Enemy { kind, .. } => (
+            0,
+            ENEMY_DROP_CHANCE * kind.kill_share(false) * thinning,
+            &[],
+        ),
         // Floors hold several chests each (about five ordinary ones at any
         // depth, and two in every secret room: four on the first four
         // floors, rising to eight from the ninth), so a chest gives one item
@@ -2844,6 +2850,21 @@ mod tests {
     }
 
     #[test]
+    fn a_pack_drops_what_one_enemy_does() {
+        // Ordinary enemies one by one against packs of three and four.
+        let n = 60_000;
+        let rat = Source::Enemy {
+            kind: EnemyKind::Rat,
+            elite: false,
+        };
+        for depth in [1, 6] {
+            let alone = many(ENEMY, depth, Class::Barbarian, n, 5).len() as f32;
+            let pack = many(rat, depth, Class::Barbarian, n * 7 / 2, 6).len() as f32;
+            assert!((pack / alone - 1.0).abs() < 0.06, "{depth}: {pack} {alone}");
+        }
+    }
+
+    #[test]
     fn a_waystone_turns_up_every_two_or_three_floors() {
         // Measured over 600 floors: about 0.38 a floor over the first layer
         // (0.33 on an ordinary floor, 0.5 on the boss's), 0.4 on the third
@@ -2855,7 +2876,7 @@ mod tests {
         for class in Class::ALL {
             let mut first_layer = 0.0;
             for depth in [1, 2, 3, 4, 5, 10, 23] {
-                let (all, chests) = floor_waystones(depth, class, 300);
+                let (all, chests) = floor_waystones(depth, class, 600);
                 println!(
                     "depth {depth} {class:?}: {all:.2} waystones a floor, {chests:.2} from chests"
                 );

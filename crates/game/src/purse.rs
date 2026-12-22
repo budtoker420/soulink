@@ -47,11 +47,14 @@ impl Pay {
 
 /// An ordinary skeleton: two times in five, a few coins.
 pub const SKELETON_PAY: Pay = Pay::new(0.4, 1, 5);
+/// One rat of a pack, among whose nest a coin turns up now and then: a pack
+/// together pays about what a skeleton does.
+pub const RAT_PAY: Pay = Pay::new(0.12, 1, 4);
 /// A ghoul carries a little less, as it is worth a little less experience.
 pub const GHOUL_PAY: Pay = Pay::new(0.35, 1, 4);
 /// A bloat: a little more than a skeleton, as it is worth more experience.
 pub const BLOAT_PAY: Pay = Pay::new(0.4, 2, 5);
-/// An elite of any kind: always a purse.
+/// An elite of any ordinary kind: always a purse.
 pub const ELITE_PAY: Pay = Pay::new(1.0, 6, 15);
 /// A sub-boss: a hoard.
 pub const SUB_BOSS_PAY: Pay = Pay::new(1.0, 45, 65);
@@ -205,6 +208,20 @@ mod tests {
             Deed::FoundSecretRoom,
         ]);
         deeds
+    }
+
+    #[test]
+    fn a_pack_of_rats_pays_about_what_a_skeleton_does() {
+        let rat = Deed::Slew {
+            kind: EnemyKind::Rat,
+            elite: false,
+        };
+        for depth in [1, 5, 12] {
+            let (skeleton, _) = sample(ORDINARY[0], depth, 40_000);
+            let (rat, _) = sample(rat, depth, 40_000);
+            let pack = 3.5 * rat as f32 / skeleton as f32;
+            assert!((0.75..=1.1).contains(&pack), "{depth}: {pack}");
+        }
     }
 
     /// What `deed` pays at `depth` over `n` streams, one each, and how many

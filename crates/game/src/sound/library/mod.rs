@@ -47,7 +47,7 @@ pub enum SoundId {
     Miss,
     /// A blow landing on a skeleton.
     HitBone,
-    /// A blow landing on a ghoul.
+    /// A blow landing on a ghoul or a rat.
     HitFlesh,
     /// A blow landing on a brute's or a lord's armour.
     HitArmour,
@@ -210,10 +210,18 @@ pub enum SoundId {
     BurstBloat,
     /// A bloat that has not seen the player: gas shifting in it.
     IdleBloat,
+    /// A rat noticing the player: a couple of squeaks.
+    NoticeRat,
+    /// A rat rearing to bite: a thin chitter.
+    TellRat,
+    /// A rat slain: a squeal cut short, and a small body dropping.
+    DeathRat,
+    /// A rat that has not seen the player, snuffling along the floor.
+    IdleRat,
 }
 
 impl SoundId {
-    pub const ALL: [SoundId; 89] = [
+    pub const ALL: [SoundId; 93] = [
         SoundId::SwingLight,
         SoundId::SwingHeavy,
         SoundId::Miss,
@@ -303,6 +311,10 @@ impl SoundId {
         SoundId::SwellBloat,
         SoundId::BurstBloat,
         SoundId::IdleBloat,
+        SoundId::NoticeRat,
+        SoundId::TellRat,
+        SoundId::DeathRat,
+        SoundId::IdleRat,
     ];
 
     /// Its position in [`SoundId::ALL`].
@@ -402,6 +414,10 @@ impl SoundId {
             SoundId::SwellBloat => "swell_bloat",
             SoundId::BurstBloat => "burst_bloat",
             SoundId::IdleBloat => "idle_bloat",
+            SoundId::NoticeRat => "notice_rat",
+            SoundId::TellRat => "tell_rat",
+            SoundId::DeathRat => "death_rat",
+            SoundId::IdleRat => "idle_rat",
         }
     }
 
@@ -522,6 +538,10 @@ impl SoundId {
             SoundId::SwellBloat => swell_bloat(d),
             SoundId::BurstBloat => burst_bloat(d),
             SoundId::IdleBloat => idle_bloat(d),
+            SoundId::NoticeRat => notice_rat(d),
+            SoundId::TellRat => tell_rat(d),
+            SoundId::DeathRat => death_rat(d),
+            SoundId::IdleRat => idle_rat(d),
         };
         finish(raw, self.level())
     }
