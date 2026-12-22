@@ -33,9 +33,14 @@ pub(crate) fn figure_layer() -> u32 {
     first_layer() + panels::LAYERS
 }
 
+/// The first of the doll's layers ([`crate::doll`]), after those.
+pub(crate) fn doll_layer() -> u32 {
+    figure_layer() + crate::figure::LAYERS
+}
+
 /// The first of the marks' layers ([`crate::etching`]), after those.
 pub(crate) fn mark_layer() -> u32 {
-    figure_layer() + crate::figure::LAYERS
+    doll_layer() + crate::doll::LAYERS
 }
 
 /// How many layers there are in all.

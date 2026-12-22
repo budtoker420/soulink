@@ -16,6 +16,7 @@ mod derived;
 mod enchants;
 mod etching;
 mod explored;
+mod doll;
 mod figure;
 mod fire;
 mod floor_mesh;

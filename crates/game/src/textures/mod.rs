@@ -561,6 +561,7 @@ pub fn all_with_pictures() -> Vec<Image> {
     layers.extend(pictures);
     layers.extend(panels::layers());
     layers.extend(crate::figure::blank());
+    layers.extend(crate::doll::layers());
     layers.extend(crate::etching::layers());
     layers
 }
