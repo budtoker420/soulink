@@ -982,6 +982,7 @@ impl World {
             if input.was_pressed(inventory_ui::TOGGLE_KEY) {
                 // Opened this tick: the same key press must not close it again.
                 self.inventory_open = true;
+                self.screen.opened();
                 self.map_open = false;
                 self.player.prev_pos = self.player.pos;
                 return;
@@ -3212,6 +3213,28 @@ mod tests {
                 .items()
                 .any(|(_, item)| item.id == id)
         );
+    }
+
+    #[test]
+    fn shift_right_click_in_the_inventory_puts_it_on_the_floor() {
+        let mut world = calm(2);
+        let charm = trinket(&mut world.ids);
+        let id = charm.id;
+        let place = world.character.inventory.add(charm).expect("room");
+        run_ticks(&mut world, &[inventory_ui::TOGGLE_KEY], 1);
+        let cell = inventory_ui::Layout::new(inventory_ui::DESIGN_W, inventory_ui::DESIGN_H)
+            .cell(place)
+            .unwrap();
+        let mut input = InputState::default();
+        input.set_cursor_pos(Some(cell.center()));
+        input.key(KeyCode::ShiftLeft, true);
+        input.mouse_button(MouseButton::Right, true);
+        world.tick(&input, DT);
+        assert!(world.inventory_open);
+        assert!(world.character.inventory.get(place).is_none());
+        assert_eq!(world.ground.items().len(), 1);
+        assert_eq!(world.ground.items()[0].item.id, id);
+        assert_on_open_ground(&world);
     }
 
     #[test]

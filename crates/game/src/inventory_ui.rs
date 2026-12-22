@@ -559,6 +559,8 @@ pub struct ScreenInput {
     pub cursor: Option<Vec2>,
     pub left_click: bool,
     pub right_click: bool,
+    /// A Shift key is down: a right click drops instead.
+    pub shift: bool,
 }
 
 impl ScreenInput {
@@ -578,6 +580,7 @@ impl ScreenInput {
             cursor: input.cursor_pos(),
             left_click: input.mouse_pressed(MouseButton::Left),
             right_click: input.mouse_pressed(MouseButton::Right),
+            shift: input.is_held(KeyCode::ShiftLeft) || input.is_held(KeyCode::ShiftRight),
         }
     }
 }
@@ -599,8 +602,9 @@ pub struct ScreenOutcome {
 /// The screen's state between ticks.
 #[derive(Debug, Clone)]
 pub struct InventoryScreen {
-    /// The keyboard selection's item cell. While `tile` is set the
-    /// selection is on that tile instead, and comes back here.
+    /// The selection's item cell, moved by the arrows and by the mouse
+    /// going onto a cell. While `tile` is set the selection is on that tile
+    /// instead, and comes back here.
     selected: Place,
     /// The tile the keyboard selection is on, if any: the Armour tile, or
     /// an attribute tile while there are points to spend. Never a cell.
@@ -616,6 +620,10 @@ pub struct InventoryScreen {
     /// The perk under the mouse, by index into the character's, while the
     /// mouse is the latest thing used: the status bar describes it.
     hovered_perk: Option<usize>,
+    /// The mouse, not the keyboard, is the latest thing used. Where it
+    /// happens to be when the screen opens is not a use of it, unless that
+    /// is on a cell.
+    mouse_used: bool,
     cursor: Option<Vec2>,
     /// The screen size at the last draw, for mouse hit tests in `update`.
     screen_size: Cell<(u32, u32)>,
@@ -641,9 +649,26 @@ impl InventoryScreen {
             message_timer: 0.0,
             hovered: None,
             hovered_perk: None,
+            mouse_used: false,
             cursor: None,
             screen_size: Cell::new((DESIGN_W, DESIGN_H)),
         }
+    }
+
+    /// Call as the screen opens: it is kept while closed, and must not
+    /// remember where the mouse was, nor hold anything. The selection stays
+    /// where it was left.
+    pub fn opened(&mut self) {
+        self.held = None;
+        self.cursor = None;
+        self.keyboard_used();
+    }
+
+    /// The keyboard takes over from the mouse, wherever that rests.
+    fn keyboard_used(&mut self) {
+        self.mouse_used = false;
+        self.hovered = None;
+        self.hovered_perk = None;
     }
 
     /// The perk the status bar describes, if the mouse is over one.
@@ -685,7 +710,23 @@ impl InventoryScreen {
         }
     }
 
-    /// Moves the keyboard selection to `focus`.
+    /// The cell whose item the tooltip describes: the one under the mouse,
+    /// or the selected one if the keyboard was used last. None while an
+    /// item is held, or with the mouse or the selection off every cell. The
+    /// cell may be empty.
+    pub fn tooltip_place(&self) -> Option<Place> {
+        let on = if self.mouse_used {
+            self.hovered
+        } else {
+            Some(self.focus())
+        };
+        match on {
+            Some(Focus::Cell(place)) if self.held.is_none() => Some(place),
+            _ => None,
+        }
+    }
+
+    /// Moves the selection to `focus`.
     fn set_focus(&mut self, focus: Focus) {
         match focus {
             Focus::Cell(p) => {
@@ -759,27 +800,43 @@ impl InventoryScreen {
             if pressed {
                 let to = navigate_focus(self.focus(), dir, blocked, tiles);
                 self.set_focus(to);
-                self.hovered = None;
-                self.hovered_perk = None;
+                self.keyboard_used();
             }
         }
 
-        // The mouse: hovering picks the status bar's subject; clicks act on
-        // the cell under the cursor, or on a tile's "+" button.
+        // The mouse: moving it onto a cell selects that cell, so the keys
+        // act on what is under it. Over a tile it only describes: Enter
+        // there would spend a point for good. At rest it leaves the
+        // selection to the arrows. Clicks act on the cell under the cursor,
+        // or on a tile's "+" button.
         let (w, h) = self.screen_size.get();
         let layout = Layout::new(w, h);
         let under = input.cursor.and_then(|c| hit_focus(&layout, c));
-        if input.cursor != self.cursor {
+        let clicked = input.left_click || input.right_click;
+        // (With the mouse in use, something else can only be under it at rest
+        // if the screen changed size.)
+        let resized = self.mouse_used && under != self.hovered;
+        if clicked || resized || input.cursor != self.cursor {
             self.hovered = under;
             self.hovered_perk = input.cursor.and_then(|c| perk_at(&layout, ch, c));
+            let on_cell = matches!(under, Some(Focus::Cell(_)));
+            if on_cell && let Some(cell) = under {
+                self.set_focus(cell);
+            }
+            self.mouse_used |= clicked || on_cell || self.cursor.is_some();
         }
         self.cursor = input.cursor;
+        // Shift and a right click drop what is held, wherever the cursor
+        // is, or else what is in the cell under it.
+        let drop_click = input.right_click && input.shift;
+        let drop_clicked =
+            drop_click && (self.held.is_some() || matches!(under, Some(Focus::Cell(_))));
+        if drop_clicked {
+            self.drop(ch, &mut out);
+        }
         match under {
-            Some(Focus::Cell(place)) if input.left_click || input.right_click => {
-                self.hovered = under;
-                if !self.is_blocked(ch, place) {
-                    self.set_focus(Focus::Cell(place));
-                }
+            _ if drop_click => {}
+            Some(Focus::Cell(place)) if clicked => {
                 if input.left_click {
                     self.pick(ch, place);
                 } else {
@@ -787,7 +844,6 @@ impl InventoryScreen {
                 }
             }
             Some(Focus::Attribute(a)) if input.left_click => {
-                self.hovered = under;
                 let on_plus = input
                     .cursor
                     .is_some_and(|c| layout.plus[a.index()].contains(c));
@@ -799,6 +855,11 @@ impl InventoryScreen {
             _ => {}
         }
 
+        // The drop key in the same tick as the click drops nothing more.
+        let drop = input.drop && !drop_clicked;
+        if input.activate || input.pick || drop {
+            self.keyboard_used();
+        }
         // On an attribute tile, Enter spends a point; on the Armour tile it
         // does nothing. Picking up and dropping have nothing to act on
         // there, except dropping what is held.
@@ -809,7 +870,7 @@ impl InventoryScreen {
                 {
                     self.spend(ch, a);
                 }
-                if input.drop && self.held.is_some() {
+                if drop && self.held.is_some() {
                     self.drop(ch, &mut out);
                 }
             }
@@ -820,7 +881,7 @@ impl InventoryScreen {
                 if input.pick {
                     self.pick(ch, self.selected);
                 }
-                if input.drop {
+                if drop {
                     self.drop(ch, &mut out);
                 }
             }
@@ -3742,14 +3803,14 @@ mod tests {
                 i.right_click = !left;
             })
         };
-        // Hovering sets the status target without moving the selection.
+        // Hovering sets the status target and moves the selection with it.
         s.update(
             &mut ch,
             &press(|i| i.cursor = Some(at(Place::Backpack(2)))),
             0.016,
         );
         assert_eq!(s.status_target(), Place::Backpack(2));
-        assert_eq!(s.selected(), Place::Backpack(0));
+        assert_eq!(s.selected(), Place::Backpack(2));
         // Left click picks up, a second left click elsewhere places.
         s.update(&mut ch, &click(Place::Backpack(2), true), 0.016);
         assert_eq!(s.held(), Some(Place::Backpack(2)));
@@ -3769,6 +3830,327 @@ mod tests {
             0.016,
         );
         assert_eq!(s.status_target(), s.selected());
+        assert_ne!(s.selected(), head);
+    }
+
+    /// The mouse at the middle of `p`'s cell on the design-size screen.
+    fn over(p: Place) -> ScreenInput {
+        let l = Layout::new(DESIGN_W, DESIGN_H);
+        press(|i| i.cursor = Some(l.cell(p).unwrap().center()))
+    }
+
+    /// The mouse on the screen but off every cell and tile.
+    fn over_nothing() -> ScreenInput {
+        let pos = Vec2::new(1.0, 1.0);
+        assert_eq!(hit_focus(&Layout::new(DESIGN_W, DESIGN_H), pos), None);
+        press(|i| i.cursor = Some(pos))
+    }
+
+    /// `input` with a Shift + right click.
+    fn drop_click(input: ScreenInput) -> ScreenInput {
+        ScreenInput {
+            right_click: true,
+            shift: true,
+            ..input
+        }
+    }
+
+    #[test]
+    fn the_keys_act_on_what_the_mouse_is_over() {
+        // Moved there before the key, or in the same tick.
+        for same_tick in [false, true] {
+            let mut ch = test_character();
+            let mut s = InventoryScreen::new();
+            let mut key = |s: &mut InventoryScreen, p, f: fn(&mut ScreenInput)| {
+                let mut input = over(p);
+                if !same_tick {
+                    s.update(&mut ch, &input, 0.016);
+                    assert_eq!(s.focus(), Focus::Cell(p));
+                }
+                f(&mut input);
+                let out = s.update(&mut ch, &input, 0.016);
+                assert_eq!(s.focus(), Focus::Cell(p));
+                (out, ch.clone())
+            };
+            let (out, ch) = key(&mut s, Place::Backpack(2), |i| i.drop = true);
+            assert_eq!(out.dropped.len(), 1);
+            assert_eq!(out.dropped[0].name, "Helm");
+            assert_eq!(name_at(&ch, Place::Backpack(0)), Some("Sword"));
+            let (_, ch) = key(&mut s, Place::Backpack(0), |i| i.activate = true);
+            assert_eq!(name_at(&ch, Place::Equipped(Slot::MainHand)), Some("Sword"));
+            key(&mut s, Place::Backpack(3), |i| i.pick = true);
+            assert_eq!(s.held(), Some(Place::Backpack(3)));
+            let (_, ch) = key(&mut s, Place::Backpack(20), |i| i.pick = true);
+            assert_eq!(name_at(&ch, Place::Backpack(20)), Some("Ring"));
+        }
+    }
+
+    #[test]
+    fn a_resting_mouse_leaves_the_selection_to_the_arrows() {
+        let mut ch = test_character();
+        let mut s = InventoryScreen::new();
+        let rest = over(Place::Backpack(2));
+        s.update(&mut ch, &rest, 0.016);
+        let right = ScreenInput {
+            right: true,
+            ..rest
+        };
+        s.update(&mut ch, &right, 0.016);
+        for _ in 0..3 {
+            s.update(&mut ch, &rest, 0.016);
+            assert_eq!(s.selected(), Place::Backpack(3), "from where it was");
+        }
+        let drop = ScreenInput { drop: true, ..rest };
+        let out = s.update(&mut ch, &drop, 0.016);
+        assert_eq!(out.dropped[0].name, "Ring");
+        assert_eq!(name_at(&ch, Place::Backpack(2)), Some("Helm"));
+        // Off every cell the selection stays on the last.
+        s.update(&mut ch, &over(Place::Backpack(1)), 0.016);
+        s.update(&mut ch, &over_nothing(), 0.016);
+        assert_eq!(s.selected(), Place::Backpack(1));
+        // A click with the resting mouse takes it back.
+        s.update(&mut ch, &rest, 0.016);
+        s.update(&mut ch, &right, 0.016);
+        let click = ScreenInput {
+            left_click: true,
+            ..rest
+        };
+        s.update(&mut ch, &click, 0.016);
+        assert_eq!(s.selected(), Place::Backpack(2));
+        assert_eq!(s.held(), Some(Place::Backpack(2)));
+    }
+
+    #[test]
+    fn the_mouse_selects_a_blocked_off_hand_which_refuses() {
+        let mut ch = test_character();
+        ch.inventory.equip(Place::Backpack(5)).expect("the bow");
+        let off = Place::Equipped(Slot::OffHand);
+        let before = ch.clone();
+        let acts: [fn(&mut ScreenInput); 6] = [
+            |i| i.drop = true,
+            |i| i.activate = true,
+            |i| i.pick = true,
+            |i| i.left_click = true,
+            |i| i.right_click = true,
+            |i| *i = drop_click(*i),
+        ];
+        for act in acts {
+            let mut s = InventoryScreen::new();
+            s.update(&mut ch, &over(off), 0.016);
+            assert_eq!(s.focus(), Focus::Cell(off));
+            assert_eq!(s.message(), None, "only pointed at");
+            let mut input = over(off);
+            act(&mut input);
+            let out = s.update(&mut ch, &input, 0.016);
+            assert_eq!(out, ScreenOutcome::default());
+            assert_eq!(ch, before);
+            assert_eq!(s.focus(), Focus::Cell(off));
+            assert!(s.message().is_some_and(|m| m.contains("Bow")));
+        }
+    }
+
+    #[test]
+    fn hovering_never_selects_a_tile() {
+        let mut ch = with_points(2);
+        let l = Layout::new(DESIGN_W, DESIGN_H);
+        let base = ch.base;
+        for tile in l.attributes.into_iter().chain([l.info[ARMOUR_TILE]]) {
+            let mut s = InventoryScreen::new();
+            s.update(&mut ch, &over(Place::Backpack(29)), 0.016);
+            let mut input = press(|i| i.cursor = Some(tile.center()));
+            s.update(&mut ch, &input, 0.016);
+            assert!(!matches!(s.status_focus(), Focus::Cell(_)), "described");
+            assert_eq!(s.focus(), Focus::Cell(Place::Backpack(29)));
+            assert_eq!(s.tooltip_place(), None);
+            input.activate = true;
+            s.update(&mut ch, &input, 0.016);
+            assert_eq!((ch.base, ch.points), (base, 2), "nothing spent");
+        }
+    }
+
+    #[test]
+    fn shift_right_click_drops_what_is_under_the_mouse() {
+        let mut ch = test_character();
+        ch.inventory
+            .move_item(Place::Backpack(4), Place::Belt(2))
+            .unwrap();
+        let mut s = InventoryScreen::new();
+        // From the pack, off the body and off the belt: dropped, not
+        // equipped, taken off or drunk.
+        for (place, name) in [
+            (Place::Backpack(2), "Helm"),
+            (Place::Equipped(Slot::Chest), "Chest"),
+            (Place::Belt(2), "Potion"),
+        ] {
+            let items = ch.inventory.items().count();
+            let out = s.update(&mut ch, &drop_click(over(place)), 0.016);
+            assert_eq!(out.dropped.len(), 1);
+            assert_eq!(out.dropped[0].name, name);
+            assert_eq!(out.drink, None);
+            assert_eq!(s.message(), Some(format!("Dropped {name}").as_str()));
+            assert_eq!(s.focus(), Focus::Cell(place));
+            assert_eq!(ch.inventory.items().count(), items - 1);
+        }
+        // An empty cell says so, as the key does.
+        let before = ch.clone();
+        let out = s.update(&mut ch, &drop_click(over(Place::Belt(2))), 0.016);
+        assert_eq!(out, ScreenOutcome::default());
+        assert_eq!(s.message(), Some(InvError::Empty.message()));
+        // Off every cell, or on a tile, nothing at all happens.
+        let tile = Layout::new(DESIGN_W, DESIGN_H).info[ARMOUR_TILE].center();
+        for input in [over_nothing(), press(|i| i.cursor = Some(tile))] {
+            let mut s = InventoryScreen::new();
+            let out = s.update(&mut ch, &drop_click(input), 0.016);
+            assert_eq!(out, ScreenOutcome::default());
+            assert_eq!(s.message(), None);
+            assert_eq!(ch, before);
+        }
+        // Without Shift a right click equips, and Shift alone does nothing.
+        let sword = over(Place::Backpack(0));
+        let shift = ScreenInput {
+            shift: true,
+            ..sword
+        };
+        s.update(&mut ch, &shift, 0.016);
+        assert_eq!(ch, before);
+        let click = ScreenInput {
+            right_click: true,
+            ..sword
+        };
+        let out = s.update(&mut ch, &click, 0.016);
+        assert!(out.dropped.is_empty());
+        assert_eq!(name_at(&ch, Place::Equipped(Slot::MainHand)), Some("Sword"));
+    }
+
+    #[test]
+    fn shift_right_click_drops_the_held_item_wherever_the_mouse_is() {
+        let tile = Layout::new(DESIGN_W, DESIGN_H).attributes[0].center();
+        for input in [
+            over(Place::Backpack(1)),
+            over(Place::Backpack(25)),
+            over_nothing(),
+            press(|i| i.cursor = Some(tile)),
+            ScreenInput::default(),
+        ] {
+            // The drop key in the same tick does not drop a second thing.
+            for drop in [false, true] {
+                let mut ch = test_character();
+                let mut s = InventoryScreen::new();
+                s.update(&mut ch, &over(Place::Backpack(3)), 0.016);
+                s.update(&mut ch, &press(|i| i.pick = true), 0.016);
+                assert_eq!(s.held(), Some(Place::Backpack(3)));
+                let items = ch.inventory.items().count();
+                let input = ScreenInput {
+                    drop,
+                    ..drop_click(input)
+                };
+                let out = s.update(&mut ch, &input, 0.016);
+                assert_eq!(out.dropped.len(), 1);
+                assert_eq!(out.dropped[0].name, "Ring");
+                assert_eq!(s.held(), None);
+                assert_eq!(s.message(), Some("Dropped Ring"));
+                assert_eq!(ch.inventory.items().count(), items - 1);
+            }
+        }
+    }
+
+    #[test]
+    fn from_input_reads_either_shift() {
+        for key in [KeyCode::ShiftLeft, KeyCode::ShiftRight] {
+            let mut input = InputState::default();
+            input.key(key, true);
+            // Held from before the click.
+            input.end_tick();
+            input.mouse_button(MouseButton::Right, true);
+            let si = ScreenInput::from_input(&input);
+            assert!(si.shift && si.right_click, "{key:?}");
+            input.key(key, false);
+            assert!(!ScreenInput::from_input(&input).shift);
+        }
+    }
+
+    #[test]
+    fn the_tooltip_is_for_what_the_latest_thing_used_is_on() {
+        let mut ch = test_character();
+        let mut s = InventoryScreen::new();
+        // As it opens: the selection, also with the mouse lying off it.
+        assert_eq!(s.tooltip_place(), Some(Place::Backpack(0)));
+        s.update(&mut ch, &over_nothing(), 0.016);
+        s.update(&mut ch, &over_nothing(), 0.016);
+        assert_eq!(s.tooltip_place(), Some(Place::Backpack(0)));
+        // The mouse: the cell under it, and nothing off every cell.
+        let rest = over(Place::Backpack(2));
+        s.update(&mut ch, &rest, 0.016);
+        assert_eq!(s.tooltip_place(), Some(Place::Backpack(2)));
+        s.update(&mut ch, &over_nothing(), 0.016);
+        assert_eq!(s.tooltip_place(), None);
+        s.update(&mut ch, &rest, 0.016);
+        s.update(&mut ch, &ScreenInput::default(), 0.016);
+        assert_eq!(s.tooltip_place(), None, "out of the window");
+        // The arrows, with the mouse at rest on a cell or off them all.
+        for at in [rest, over_nothing()] {
+            s.update(&mut ch, &over(Place::Backpack(1)), 0.016);
+            s.update(&mut ch, &rest, 0.016);
+            s.update(&mut ch, &at, 0.016);
+            s.update(&mut ch, &ScreenInput { right: true, ..at }, 0.016);
+            s.update(&mut ch, &at, 0.016);
+            assert_eq!(s.tooltip_place(), Some(Place::Backpack(3)));
+        }
+        // A click off every cell is a use of the mouse.
+        let click = ScreenInput {
+            left_click: true,
+            ..over_nothing()
+        };
+        s.update(&mut ch, &click, 0.016);
+        assert_eq!(s.tooltip_place(), None);
+        // Not while something is held, by either.
+        s.update(&mut ch, &rest, 0.016);
+        s.update(&mut ch, &ScreenInput { pick: true, ..rest }, 0.016);
+        assert!(s.held().is_some());
+        assert_eq!(s.tooltip_place(), None);
+        s.update(&mut ch, &over(Place::Backpack(1)), 0.016);
+        assert_eq!(s.tooltip_place(), None);
+        let out = s.update(&mut ch, &drop_click(rest), 0.016);
+        assert_eq!(out.dropped.len(), 1);
+        // The cell stays the tooltip's though what was in it is gone.
+        assert_eq!(s.tooltip_place(), Some(Place::Backpack(2)));
+        // The selection on a tile.
+        s.selected = Place::Belt(0);
+        s.update(&mut ch, &ScreenInput { up: true, ..rest }, 0.016);
+        assert_eq!(s.focus(), Focus::Armour);
+        assert_eq!(s.tooltip_place(), None);
+    }
+
+    #[test]
+    fn opening_again_forgets_the_mouse_and_lets_go() {
+        let mut ch = test_character();
+        let mut s = InventoryScreen::new();
+        s.update(&mut ch, &over(Place::Backpack(2)), 0.016);
+        s.update(&mut ch, &press(|i| i.pick = true), 0.016);
+        s.update(&mut ch, &over_nothing(), 0.016);
+        s.opened();
+        assert_eq!(s.held(), None);
+        assert_eq!(s.tooltip_place(), Some(Place::Backpack(2)));
+        s.update(&mut ch, &over_nothing(), 0.016);
+        assert_eq!(s.tooltip_place(), Some(Place::Backpack(2)));
+        // Lying on a cell as the screen opens, it points at that cell.
+        s.opened();
+        s.update(&mut ch, &over(Place::Backpack(1)), 0.016);
+        assert_eq!(s.selected(), Place::Backpack(1));
+        assert_eq!(s.tooltip_place(), Some(Place::Backpack(1)));
+    }
+
+    #[test]
+    fn a_screen_changing_size_moves_the_cells_under_a_resting_mouse() {
+        let mut ch = test_character();
+        let mut s = InventoryScreen::new();
+        let rest = over(Place::Backpack(2));
+        s.update(&mut ch, &rest, 0.016);
+        s.screen_size.set((2560, 1440));
+        s.update(&mut ch, &rest, 0.016);
+        let under = hit_test(&Layout::new(2560, 1440), rest.cursor.unwrap());
+        assert_ne!(under, Some(Place::Backpack(2)));
+        assert_eq!(s.tooltip_place(), under);
     }
 
     #[test]
