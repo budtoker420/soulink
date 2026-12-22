@@ -4,7 +4,8 @@
 //! gate, houses round the other three sides, a well in the middle, and a
 //! lane leading off south to a dead end where a cart stands. The merchant keeps a stall
 //! on the west side of the square and the trainer a practice post on the
-//! east. No enemies, no chests, no secret doors, no stairs.
+//! east; the jeweller sits behind a showcase in the square's north-east
+//! corner. No enemies, no chests, no secret doors, no stairs.
 
 use crate::{Floor, FloorKind, Room, Tile};
 
@@ -19,7 +20,7 @@ const PLAN: [&str; 17] = [
     "######...............######",
     "######.......@.......######",
     "#k........................#",
-    "#.........................#",
+    "#.......................jJ#",
     "#.........................#",
     "#.l.......b..w..b.......l.#",
     "#..........n...n.........k#",
@@ -99,6 +100,9 @@ pub enum Mark {
     /// A heap of barrels, crates and sacks.
     Stack,
     Bench,
+    Jeweller,
+    /// The jeweller's showcase, between the jeweller and the square.
+    Showcase,
 }
 
 impl Mark {
@@ -117,10 +121,12 @@ impl Mark {
             Mark::Cart => 'c',
             Mark::Stack => 'k',
             Mark::Bench => 'n',
+            Mark::Jeweller => 'J',
+            Mark::Showcase => 'j',
         }
     }
 
-    pub const ALL: [Mark; 12] = [
+    pub const ALL: [Mark; 14] = [
         Mark::Portal,
         Mark::Arrival,
         Mark::Merchant,
@@ -133,6 +139,8 @@ impl Mark {
         Mark::Cart,
         Mark::Stack,
         Mark::Bench,
+        Mark::Jeweller,
+        Mark::Showcase,
     ];
 
     /// Whether the player cannot walk through it. They arrive on open

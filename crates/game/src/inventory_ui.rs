@@ -607,6 +607,10 @@ pub struct InventoryScreen {
     screen_size: Cell<(u32, u32)>,
 }
 
+/// What the screen says when a valuable is asked to be worn or used: it is
+/// only for selling.
+pub const VALUABLE_NOT_WORN: &str = "Only for selling: the jeweller pays most";
+
 impl Default for InventoryScreen {
     fn default() -> Self {
         Self::new()
@@ -857,6 +861,11 @@ impl InventoryScreen {
         };
         let name = item.name.clone();
         let consumable = item.is_consumable();
+        // A valuable goes nowhere but to market.
+        if item.is_valuable() && matches!(place, Place::Backpack(_)) {
+            self.say(VALUABLE_NOT_WORN);
+            return;
+        }
         let result = match place {
             Place::Equipped(slot) => ch
                 .inventory
@@ -3849,6 +3858,34 @@ mod tests {
         assert_eq!(name_at(&ch, Place::Belt(0)), Some("Potion"));
         assert_eq!(s.message(), Some("Potion on the belt, key 1"));
         assert_eq!(out.drink, None, "moving it is not drinking it");
+    }
+
+    #[test]
+    fn a_valuable_is_neither_worn_nor_used_and_says_what_it_is_for() {
+        let mut ch = test_character();
+        let mut ids = crate::items::ItemIds::starting_at(500);
+        let kit = crate::loot::valuables_kit(ch.class, 1, 3, &mut ids);
+        let at = ch.inventory.add(kit[0].clone()).unwrap();
+        let before = ch.clone();
+        let mut s = InventoryScreen::new();
+        s.selected = at;
+        let out = s.update(&mut ch, &press(|i| i.activate = true), 0.016);
+        assert_eq!(ch, before, "nothing moved");
+        assert_eq!(out.drink, None);
+        assert_eq!(s.message(), Some(VALUABLE_NOT_WORN));
+        // Its line says what it is and where to take it, in its rarity's
+        // name, and fits the status bar.
+        for item in &kit {
+            let line = item.summary();
+            assert!(line.starts_with(item.rarity.name()), "{line}");
+            assert!(line.contains("jeweller") && line.len() <= 60, "{line}");
+            assert!(item.slots().is_empty() && item.armour() == 0);
+        }
+        // It goes in the pack, never on the belt.
+        assert_eq!(
+            ch.inventory.move_item(at, Place::Belt(0)),
+            Err(InvError::NotConsumable)
+        );
     }
 
     #[test]

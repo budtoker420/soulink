@@ -979,6 +979,8 @@ pub fn ground_model(item: &Item) -> Model {
             Consumable::SightElixir => Model::SightElixir,
             Consumable::Waystone => Model::Waystone,
         },
+        // A valuable lies as the jewel its row names.
+        ItemKind::Valuable(what) => what.def().model,
     }
 }
 

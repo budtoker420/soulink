@@ -15,7 +15,7 @@ use crate::{
     inventory_ui::ScreenInput,
     player::Player,
     run::FLOORS_PER_LAYER,
-    shop::Stock,
+    shop::{Keeper, Stock},
     sound::{self, Listener},
     world::{Phase, Travel, Used, World},
 };
@@ -30,17 +30,31 @@ pub enum Role {
     Merchant,
     /// Teaches the class's perks and skills, for coin.
     Trainer,
+    /// Buys jewellery for far more than the merchant does, and sells it.
+    Jeweller,
 }
 
 impl Role {
     #[cfg(test)]
-    pub const ALL: [Role; 2] = [Role::Merchant, Role::Trainer];
+    pub const ALL: [Role; 3] = [Role::Merchant, Role::Trainer, Role::Jeweller];
 
     /// What the use key does with them, as the prompt says it.
     pub fn deal(self) -> &'static str {
         match self {
             Role::Merchant => "Trade",
             Role::Trainer => "Train",
+            Role::Jeweller => "Sell jewellery",
+        }
+    }
+
+    /// Whose goods and prices their trade screen shows, for those who
+    /// trade.
+    #[cfg(test)]
+    pub fn keeper(self) -> Option<Keeper> {
+        match self {
+            Role::Merchant => Some(Keeper::Merchant),
+            Role::Jeweller => Some(Keeper::Jeweller),
+            Role::Trainer => None,
         }
     }
 }
@@ -82,11 +96,14 @@ pub enum FixtureKind {
     Stack,
     /// A plank bench. Whoever sat on it would face the way its yaw points.
     Bench,
+    /// The jeweller's showcase: a table under a dark cloth, with trays of
+    /// what glints. Its front faces the way its yaw points.
+    Showcase,
 }
 
 impl FixtureKind {
     #[cfg(test)]
-    pub const ALL: [FixtureKind; 8] = [
+    pub const ALL: [FixtureKind; 9] = [
         FixtureKind::Stall,
         FixtureKind::Dummy,
         FixtureKind::Brazier,
@@ -95,6 +112,7 @@ impl FixtureKind {
         FixtureKind::Cart,
         FixtureKind::Stack,
         FixtureKind::Bench,
+        FixtureKind::Showcase,
     ];
 
     /// The radius of the circle that keeps the player out of it.
@@ -108,6 +126,7 @@ impl FixtureKind {
             FixtureKind::Cart => 0.46,
             FixtureKind::Stack => 0.42,
             FixtureKind::Bench => 0.32,
+            FixtureKind::Showcase => 0.4,
         }
     }
 }
@@ -294,7 +313,13 @@ impl Layout {
                     Mark::Stack => (FixtureKind::Stack, north),
                     // By the well, facing it.
                     Mark::Bench => (FixtureKind::Bench, north),
-                    Mark::Portal | Mark::Arrival | Mark::Merchant | Mark::Trainer => return None,
+                    // Its front to the square, as the jeweller faces.
+                    Mark::Showcase => (FixtureKind::Showcase, west),
+                    Mark::Portal
+                    | Mark::Arrival
+                    | Mark::Merchant
+                    | Mark::Trainer
+                    | Mark::Jeweller => return None,
                 };
                 Some(Fixture {
                     kind,
@@ -316,6 +341,13 @@ impl Layout {
                 Npc {
                     role: Role::Trainer,
                     pos: centre(plan.one(Mark::Trainer)),
+                    yaw: west,
+                },
+                // The jeweller looks west over the showcase, down the
+                // length of the square.
+                Npc {
+                    role: Role::Jeweller,
+                    pos: centre(plan.one(Mark::Jeweller)),
                     yaw: west,
                 },
             ],
@@ -350,6 +382,8 @@ pub struct Town {
     pub fixtures: Vec<Fixture>,
     /// What the merchant has for sale this visit.
     pub stock: Stock,
+    /// What the jeweller has for sale this visit.
+    pub jewels: Stock,
     /// The depth the portal leads to: the first floor of the layer the
     /// player has yet to enter, or on a visit by waystone (spec 4.1c) the
     /// floor they came from.
@@ -405,15 +439,23 @@ impl World {
         // What the trainer has to teach, in line with the level reached.
         crate::training::refresh(&mut self.character);
         let class = self.character.class;
-        let stock = if visit {
-            Stock::for_call(self.run.seed, leads_to, class, &mut self.ids)
-        } else {
-            Stock::for_visit(self.run.seed, layer_of(leads_to), class, &mut self.ids)
+        let seed = self.run.seed;
+        let mut goods = |keeper: Keeper| {
+            if visit {
+                keeper.for_call(seed, leads_to, class, &mut self.ids)
+            } else {
+                keeper.for_visit(seed, layer_of(leads_to), class, &mut self.ids)
+            }
         };
+        // The merchant's first, so they come out as they did before the
+        // jeweller came to town.
+        let stock = goods(Keeper::Merchant);
+        let jewels = goods(Keeper::Jeweller);
         self.town = Some(Town {
             npcs: layout.npcs,
             fixtures: layout.fixtures,
             stock,
+            jewels,
             leads_to,
             windows: crate::town_mesh::windows(&dungeon::town()),
             greeted: None,
@@ -549,6 +591,12 @@ impl World {
                     .update(&mut self.character, &mut town.stock, &input, dt);
                 (out.close, out.spent, out.earned, false)
             }
+            Role::Jeweller => {
+                let out = self
+                    .jeweller
+                    .update(&mut self.character, &mut town.jewels, &input, dt);
+                (out.close, out.spent, out.earned, false)
+            }
             Role::Trainer => {
                 let out = self.trainer.update(&mut self.character, &input, dt);
                 (out.close, out.spent, 0, out.trained)
@@ -587,7 +635,7 @@ mod tests {
         let town = Layout::new();
         let solids = town.solids();
         assert_eq!(solids.len(), Role::ALL.len() + town.fixtures.len());
-        assert_eq!(town.fixtures.len(), 14);
+        assert_eq!(town.fixtures.len(), 15);
         for (i, &(at, r)) in solids.iter().enumerate() {
             assert!(!collision::overlaps_wall(&town.floor, at, r), "{at:?}");
             for &(other, s) in &solids[i + 1..] {
@@ -755,9 +803,9 @@ mod in_the_world {
             .unwrap();
         let (s, c) = npc.yaw.sin_cos();
         let facing = Vec2::new(s, -c);
-        // Across the stall from the merchant; an arm's length from the
-        // trainer.
-        let back = if role == Role::Merchant { 1.75 } else { 1.0 };
+        // Across the stall from the merchant and the showcase from the
+        // jeweller; an arm's length from the trainer.
+        let back = if role.keeper().is_some() { 1.75 } else { 1.0 };
         let pos = npc.pos + facing * back;
         world.player = Player::new(pos, (-facing).x.atan2(facing.y));
         assert!((world.player.forward() + facing).length() < 1e-4);
@@ -773,13 +821,14 @@ mod in_the_world {
         let mut world = in_town(3);
         let town = world.town.as_ref().expect("in town");
         assert_eq!(town.leads_to, 1);
-        assert_eq!((town.npcs.len(), town.fixtures.len()), (2, 14));
+        assert_eq!((town.npcs.len(), town.fixtures.len()), (3, 15));
         assert!(!town.stock.items.is_empty(), "the merchant has goods");
+        assert!(!town.jewels.items.is_empty(), "the jeweller has goods");
         assert_eq!(world.floor.kind, dungeon::FloorKind::Town);
         assert!(world.combat.enemies.is_empty() && world.combat.chests.is_empty());
         assert!(world.combat.props.is_empty() && world.litter.is_empty());
-        // Two people, fourteen fixtures and the portal's stones.
-        assert_eq!(world.combat.fixed.len(), 17);
+        // Three people, fifteen fixtures and the portal's stones.
+        assert_eq!(world.combat.fixed.len(), 19);
         assert!(world.ground.items().is_empty());
         assert!(world.torches.is_empty(), "no sconces on the house fronts");
         assert!(world.places.drips.is_empty());
@@ -1099,6 +1148,62 @@ mod in_the_world {
         ticks(&mut world, &[KeyCode::Escape], 1);
         ticks(&mut world, &[USE_KEY], 1);
         assert_eq!(world.town.as_ref().unwrap().stock, left);
+    }
+
+    #[test]
+    fn the_jeweller_buys_a_valuable_for_far_more_than_the_merchant_would() {
+        let mut world = in_town(5);
+        // A gold goblet in the first cell of the pack, where the trade
+        // screen's selection starts on the player's side.
+        let goblet = {
+            let mut rng = crate::rng::Rng::new(4);
+            let mut smith =
+                crate::loot::Smith::new(&mut rng, &mut world.ids, world.character.class, 1);
+            smith.valuable_of(crate::items::Valuable::Goblet, crate::items::Rarity::Rare)
+        };
+        let pack: Vec<_> = (0..crate::items::BACKPACK_SIZE)
+            .map(crate::items::Place::Backpack)
+            .collect();
+        for &cell in &pack {
+            let _ = world.character.inventory.take(cell);
+        }
+        assert_eq!(world.character.inventory.add(goblet.clone()), Ok(pack[0]));
+        let (poor, dear) = (
+            crate::shop::Keeper::Merchant.sell_price(&goblet).unwrap(),
+            crate::shop::Keeper::Jeweller.sell_price(&goblet).unwrap(),
+        );
+        assert!(dear >= 4 * poor && poor > 0, "{poor} against {dear}");
+        let coin = world.character.currency;
+        before(&mut world, Role::Jeweller);
+        assert_eq!(world.prompt(), Some("E  Sell jewellery".to_string()));
+        ticks(&mut world, &[USE_KEY], 1);
+        assert_eq!(world.dealing, Some(Role::Jeweller));
+        let goods = world.town.as_ref().unwrap().jewels.items.len();
+        // Across to the player's own things, and Enter sells it.
+        ticks(&mut world, &[KeyCode::Space], 1);
+        ticks(&mut world, &[KeyCode::Enter], 1);
+        assert_eq!(world.character.currency, coin + dear);
+        assert_eq!(world.coin_feed.change, dear as i64);
+        assert!(world.character.inventory.get(pack[0]).is_none());
+        // It joins the jeweller's goods, not the merchant's.
+        let town = world.town.as_ref().unwrap();
+        assert_eq!(town.jewels.items.len(), goods + 1);
+        assert_eq!(town.jewels.items.last(), Some(&goblet));
+        assert!(town.stock.items.iter().all(|i| i.id != goblet.id));
+        // A sword is not the jeweller's trade: it stays, and nothing is
+        // paid.
+        let sword = town
+            .stock
+            .items
+            .iter()
+            .find(|i| !i.is_consumable() && i.light().is_none());
+        let sword = sword.expect("the merchant has gear").clone();
+        assert!(crate::shop::Keeper::Jeweller.sell_price(&sword).is_none());
+        assert_eq!(world.character.inventory.add(sword.clone()), Ok(pack[0]));
+        let coin = world.character.currency;
+        ticks(&mut world, &[KeyCode::Enter], 1);
+        assert_eq!(world.character.currency, coin);
+        assert_eq!(world.character.inventory.get(pack[0]), Some(&sword));
     }
 
     #[test]

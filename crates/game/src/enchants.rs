@@ -560,8 +560,12 @@ impl Enchant {
                 among(&[Mending, Vigil, Gilded, Scholar, Reaver, Siphoning])
             }
             // A trophy's own enchant is for later; a lantern is a plain
-            // tool; consumables carry none.
-            ItemKind::Trophy | ItemKind::Lantern | ItemKind::Consumable(_) => false,
+            // tool; consumables carry none, and nor does a valuable, which
+            // nobody wears.
+            ItemKind::Trophy
+            | ItemKind::Lantern
+            | ItemKind::Consumable(_)
+            | ItemKind::Valuable(_) => false,
         }
     }
 

@@ -15,6 +15,7 @@ mod derived;
 mod enchants;
 mod explored;
 mod floor_mesh;
+mod gear;
 mod grid;
 mod ground;
 mod growth;
@@ -52,6 +53,7 @@ mod town_mesh;
 mod trainer_ui;
 mod training;
 mod traits;
+mod valuables;
 mod waystone;
 mod weapons;
 mod world;
@@ -168,6 +170,7 @@ fn run(opts: &Options) -> Result<()> {
     let in_town = opts.town
         || opts.shop
         || opts.trainer
+        || opts.jeweller
         || opts.class_select
         || opts.saves
         || (!headless && opts.depth.is_none() && opts.pos.is_none());
@@ -228,6 +231,13 @@ fn run(opts: &Options) -> Result<()> {
         world.give_waystone();
         if opts.screenshot.is_some() {
             world.picture_waystone();
+        }
+    }
+    if opts.valuables {
+        let depth = world.run.depth.max(1);
+        let class = world.character.class;
+        for item in loot::valuables_kit(class, depth, world.run.seed, &mut world.ids) {
+            let _ = world.character.inventory.add(item);
         }
     }
     if opts.enchanted {
@@ -336,6 +346,8 @@ fn run(opts: &Options) -> Result<()> {
             } else if opts.trainer {
                 training::refresh(&mut world.character);
                 world.dealing = Some(town::Role::Trainer);
+            } else if opts.jeweller {
+                world.dealing = Some(town::Role::Jeweller);
             }
             // The screens before a run have the picture to themselves: no
             // HUD under them.
@@ -395,6 +407,7 @@ fn run(opts: &Options) -> Result<()> {
                 || opts.waystone
                 || opts.light.is_some()
                 || opts.enchanted
+                || opts.valuables
                 || opts.xp.is_some()
                 || opts.skills
                 || opts.use_skill.is_some()

@@ -199,6 +199,8 @@ pub struct World {
     pub dealing: Option<Role>,
     /// The merchant's screen and the trainer's.
     pub shop: ShopScreen,
+    /// The jeweller's side of the same screen.
+    pub jeweller: ShopScreen,
     pub trainer: TrainerScreen,
     /// How many secret rooms an elixir has found on this floor: each takes
     /// its coin from a stream of its own.
@@ -285,6 +287,7 @@ impl World {
             travel: Travel::default(),
             dealing: None,
             shop: ShopScreen::new(),
+            jeweller: ShopScreen::of(crate::shop::Keeper::Jeweller),
             trainer: TrainerScreen::new(),
             deeds: 0,
             made,
@@ -1262,6 +1265,10 @@ impl World {
                     let depth = self.facing_depth();
                     self.shop.draw(ui, &self.character, &town.stock, depth);
                 }
+                Role::Jeweller => {
+                    let depth = self.facing_depth();
+                    self.jeweller.draw(ui, &self.character, &town.jewels, depth);
+                }
                 Role::Trainer => self.trainer.draw(ui, &self.character),
             }
         }
@@ -1441,7 +1448,7 @@ impl World {
                     kind,
                     pos,
                     loot_seed,
-                } if kind.holds_loot() => Some((loot::Source::Breakable, pos, loot_seed)),
+                } => kind.holds().map(|source| (source, pos, loot_seed)),
                 _ => None,
             })
             .collect();
@@ -4071,10 +4078,10 @@ mod tests {
                 .combat
                 .props
                 .iter()
-                .filter(|p| p.kind.holds_loot())
-                .map(|p| {
+                .filter_map(|p| p.kind.holds().map(|source| (p, source)))
+                .map(|(p, source)| {
                     loot::roll(
-                        loot::Source::Breakable,
+                        source,
                         world.run.depth,
                         world.character.class,
                         &mut world.loot_rng(p.loot_seed),
@@ -4097,14 +4104,23 @@ mod tests {
                     }
                 })
                 .collect();
+            // A coffer or a reliquary always holds something; of the many
+            // barrels, crates and urns most hold nothing.
+            let troves = world
+                .combat
+                .props
+                .iter()
+                .filter(|p| p.kind.holds_loot() && !p.kind.is_breakable())
+                .count();
             containers += world
                 .combat
                 .props
                 .iter()
-                .filter(|p| p.kind.holds_loot())
+                .filter(|p| p.kind.is_breakable())
                 .count();
             world.drop_enemy_loot();
             assert_eq!(world.ground.items().len(), expected, "seed {seed}");
+            assert!(expected >= troves, "seed {seed}: an empty trove");
             assert_on_open_ground(&world);
             // Each lies by a container that was smashed.
             for lying in world.ground.items() {
@@ -4117,9 +4133,10 @@ mod tests {
                     .fold(f32::MAX, f32::min);
                 assert!(near < 1.5, "seed {seed}: {near} from any container");
             }
-            held += expected;
+            held += expected - troves.min(expected);
         }
-        // Most hold nothing; a few hold something.
+        // Most hold nothing; a few hold something. (A trove's second and
+        // third finds are counted with them, and change nothing.)
         assert!(held >= 5 && held * 8 < containers, "{held} of {containers}");
     }
 

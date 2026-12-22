@@ -38,6 +38,12 @@
 //!   never below rare, so the best gear comes from them. Legendaries are all
 //!   but unseen from ordinary enemies, about one piece in fifty from the
 //!   first layer's boss, and nearer one in twelve from a boss deep down.
+//! - **What it is made as.** Every piece but a weapon is made as one of the
+//!   bases for where it goes ([`crate::gear`]): a helm, a coif, a hood or a
+//!   cowl for the head, a buckler or a tower shield, a tome or an orb. The
+//!   base sets its name, how much of the usual armour it carries, and the
+//!   attribute it always favours, if it has one. Most of the time the base
+//!   is one that suits the class, as with weapons.
 //! - **What kind of item.** Gear leans towards the class: most weapons and
 //!   off-hand pieces are ones the class fights with, most of what is made
 //!   for the back is what the class wears there (a quiver or a cloak for
@@ -63,13 +69,21 @@
 //!   of a dark word: "Leeching Greataxe", "Barbed Hauberk of the Reaver". The
 //!   kit a run starts with, potions, trophies, torches and lanterns carry
 //!   none.
+//! - **Valuables.** Jewellery that is only for selling
+//!   ([`crate::valuables`]) is a find on top of the rest, as a light is:
+//!   drawn for last, so it takes nothing's place. Its home is the
+//!   [`Trove`], a coffer or a reliquary standing somewhere on a floor, of
+//!   which most of what it holds is valuables; a chest holds one now and
+//!   then, a secret chest more often, a sub-boss about one time in three
+//!   and a layer's boss always. A floor pays about one and a half.
 
 use crate::{
     combat::{self, EnemyKind},
     enchants::{self, Enchant, Enchantment},
+    gear::{Base, Piece},
     items::{
         Attribute, Attributes, BackKind, Character, Class, Consumable, Item, ItemIds, ItemKind,
-        LightSource, NameWords, OffHandKind, Place, Rarity, Slot, WeaponKind,
+        LightSource, NameWords, OffHandKind, Place, Rarity, Slot, Valuable, WeaponKind,
     },
     rng::Rng,
 };
@@ -84,6 +98,67 @@ pub enum Source {
     /// A barrel, a crate or an urn, smashed open. There are many on a
     /// floor, so most hold nothing and none more than one item.
     Breakable,
+    /// A coffer or a reliquary, broken open: few stand on a floor, each
+    /// holds something, and most of it is valuables.
+    Trove(Trove),
+}
+
+/// A container that is not a chest, standing here and there on a floor:
+/// where the dungeon's valuables mostly are. Every kind and what sets it
+/// apart is one [`TroveDef`] row ([`Trove::def`]); the thing that stands
+/// on the floor is a prop ([`crate::decor::PropKind`]) that names its
+/// trove.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Trove {
+    /// An iron-bound strongbox somebody hid and never came back for.
+    Coffer,
+    /// A gilt casket for a saint's bones, and for what was laid up with
+    /// them: fewer, and richer.
+    Reliquary,
+}
+
+/// Everything that is one kind of trove's own.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TroveDef {
+    pub name: &'static str,
+    /// How many things it holds: a sure number, then the chance of one
+    /// more, and of one more again after that.
+    pub holds: (usize, f32, f32),
+    /// The share of what it holds that is valuables.
+    pub valuables: f32,
+    /// What the rest of what it holds is rolled as.
+    pub rest: Source,
+    /// How lucky its rarity rolls are, before depth: 1 for an ordinary
+    /// enemy (see [`luck`]).
+    pub luck: f32,
+}
+
+impl Trove {
+    /// Every kind, in declaration order.
+    #[cfg(test)]
+    pub const ALL: [Trove; 2] = [Trove::Coffer, Trove::Reliquary];
+
+    /// Its row. A coffer is as lucky as a chest and holds what a chest
+    /// might where it holds no valuable; a reliquary is luckier than any
+    /// chest in an ordinary room, and nearly all it holds is valuables.
+    pub const fn def(self) -> &'static TroveDef {
+        match self {
+            Self::Coffer => &TroveDef {
+                name: "Coffer",
+                holds: (1, 0.25, 0.0),
+                valuables: 0.6,
+                rest: Source::Chest { secret: false },
+                luck: 1.9,
+            },
+            Self::Reliquary => &TroveDef {
+                name: "Reliquary",
+                holds: (1, 0.4, 0.15),
+                valuables: 0.85,
+                rest: Source::Chest { secret: false },
+                luck: 2.6,
+            },
+        }
+    }
 }
 
 /// Rolls what `source` yields on a floor at `depth` (1 is the first floor),
@@ -106,6 +181,7 @@ pub fn roll(
     let odds = Odds::of(source, class, depth);
     let count = drop_count(source, odds.total() / 100.0, rng);
     let luck = luck(source);
+    let valuables = valuable_share(source);
     let mut smith = Smith::new(rng, ids, class, depth);
     let mut items: Vec<Item> = (0..count)
         .map(|i| {
@@ -115,6 +191,13 @@ pub fn roll(
             if i == 0 && promises_gear(source) {
                 let rarity = smith.rarity_at_least(luck, lead_floor(source));
                 return smith.gear(rarity);
+            }
+            // A trove's own: most of what it holds is valuables. Nothing
+            // is drawn for this from any other source, so theirs come out
+            // as they did before there were troves.
+            if valuables > 0.0 && smith.rng.chance(valuables) {
+                let rarity = smith.rarity(luck);
+                return smith.valuable(rarity);
             }
             match smith.rng.weighted(&odds.weights()) {
                 1 => smith.waystone(),
@@ -137,15 +220,60 @@ pub fn roll(
     {
         items.push(smith.light(which));
     }
+    // And a valuable after even that, on the same terms: a find on top of
+    // the rest, where there is room.
+    let find = valuable_find(source);
+    if find > 0.0 && smith.rng.chance(find) && items.len() < room(source) {
+        let rarity = smith.rarity(luck);
+        items.push(smith.valuable(rarity));
+    }
     items
 }
+
+/// The share of a source's own items that are valuables: a trove's, and
+/// nothing's else.
+fn valuable_share(source: Source) -> f32 {
+    match source {
+        Source::Trove(trove) => trove.def().valuables,
+        Source::Enemy { .. } | Source::Chest { .. } | Source::Breakable => 0.0,
+    }
+}
+
+/// The chance a source holds one valuable beside whatever else it gives.
+/// A trove's are among its own items ([`valuable_share`]), so it has none
+/// on top. With a floor's troves they come to about one and a half
+/// valuables a floor (see `a_floor_pays_a_valuable_or_two`).
+fn valuable_find(source: Source) -> f32 {
+    match source {
+        Source::Trove(_) => 0.0,
+        Source::Breakable => VALUABLE_BREAKABLE,
+        Source::Chest { secret: false } => VALUABLE_CHEST,
+        Source::Chest { secret: true } => VALUABLE_SECRET,
+        Source::Enemy { kind, elite } => match kind.def().rank {
+            crate::bestiary::Rank::Boss => VALUABLE_BOSS,
+            crate::bestiary::Rank::SubBoss => VALUABLE_SUB_BOSS,
+            crate::bestiary::Rank::Ordinary if elite => VALUABLE_ELITE,
+            crate::bestiary::Rank::Ordinary => 0.0,
+        },
+    }
+}
+
+/// A valuable's chance in a smashed barrel, crate or urn, a chest and a
+/// secret chest, and on an elite, a sub-boss and a layer's boss. An
+/// ordinary enemy never carries one.
+const VALUABLE_BREAKABLE: f32 = 0.003;
+const VALUABLE_CHEST: f32 = 0.03;
+const VALUABLE_SECRET: f32 = 0.1;
+const VALUABLE_ELITE: f32 = 0.04;
+const VALUABLE_SUB_BOSS: f32 = 0.35;
+const VALUABLE_BOSS: f32 = 1.0;
 
 /// The most items `source` holds with a light found among them: one for a
 /// breakable, as ever, else [`MAX_DROP`].
 fn room(source: Source) -> usize {
     match source {
         Source::Breakable => 1,
-        _ => MAX_DROP,
+        Source::Enemy { .. } | Source::Chest { .. } | Source::Trove(_) => MAX_DROP,
     }
 }
 
@@ -165,6 +293,8 @@ fn light_odds(source: Source) -> (f32, f32) {
             ..
         } => (0.0, LANTERN_BOSS),
         Source::Enemy { .. } => (0.0, 0.0),
+        // A trove is for treasure, not tools.
+        Source::Trove(_) => (0.0, 0.0),
     }
 }
 
@@ -215,9 +345,21 @@ fn drop_count(source: Source, thinning: f32, rng: &mut Rng) -> usize {
         // than one item, and its odds do not thin with depth: the number of
         // breakables does not grow.
         Source::Breakable => (0, BREAKABLE_DROP_CHANCE, &[]),
+        // Few stand on a floor, and none is empty.
+        Source::Trove(trove) => {
+            let (sure, first, second) = trove.def().holds;
+            return n_of(sure, &[first, second], rng);
+        }
     };
+    let chain: Vec<f32> = std::iter::once(first).chain(more.iter().copied()).collect();
+    n_of(sure, &chain, rng)
+}
+
+/// `sure`, and one more for each of `chain`'s chances that comes off, each
+/// tried only if the one before did; never more than [`MAX_DROP`].
+fn n_of(sure: usize, chain: &[f32], rng: &mut Rng) -> usize {
     let mut n = sure;
-    for p in std::iter::once(first).chain(more.iter().copied()) {
+    for &p in chain {
         if !rng.chance(p) {
             break;
         }
@@ -232,7 +374,7 @@ fn promises_gear(source: Source) -> bool {
     match source {
         Source::Enemy { kind, .. } => kind.is_boss_tier(),
         Source::Chest { secret } => secret,
-        Source::Breakable => false,
+        Source::Breakable | Source::Trove(_) => false,
     }
 }
 
@@ -267,6 +409,7 @@ fn luck(source: Source) -> f32 {
         Source::Chest { secret: false } => 1.9,
         Source::Chest { secret: true } => 3.4,
         Source::Breakable => 0.7,
+        Source::Trove(trove) => trove.def().luck,
     }
 }
 
@@ -296,6 +439,11 @@ impl Odds {
     /// the same of both at any depth; their potions do not thin, since more
     /// enemies hurt more.
     fn of(source: Source, class: Class, depth: u32) -> Self {
+        // What a trove holds beside its valuables is rolled as its row
+        // says.
+        if let Source::Trove(trove) = source {
+            return Self::of(trove.def().rest, class, depth);
+        }
         // Per hundred items: (health, sight, waystone, mana for a Mage, mana
         // for anyone else), and gear the rest. Only magic weapons spend mana
         // for now, so mana potions are mostly the Mage's, and they take the
@@ -313,6 +461,7 @@ impl Odds {
             // Health potions and gear about evenly: what little a floor's
             // breakables hold is about one of each.
             Source::Breakable => (44.0, 4.0, 0.0, 12.0, 4.0),
+            Source::Trove(_) => unreachable!("a trove's odds are its row's"),
         };
         let mana = if class == Class::Mage {
             mage_mana
@@ -515,41 +664,6 @@ const SUFFIXES: [&str; 7] = [
 /// The longest name the smith gives, in characters.
 pub const NAME_MAX: usize = 37;
 
-fn off_hand_names(kind: OffHandKind) -> &'static [&'static str] {
-    match kind {
-        OffHandKind::Shield => &["Shield", "Buckler", "Pavise"],
-        OffHandKind::Focus => &["Skull", "Tome", "Orb", "Grimoire"],
-        OffHandKind::Torch => &["Torch"],
-    }
-}
-
-fn back_names(kind: BackKind) -> &'static [&'static str] {
-    match kind {
-        BackKind::Cloak => &["Cloak", "Cape", "Shroud", "Mantle"],
-        BackKind::Quiver => &["Quiver", "Arrow Case"],
-    }
-}
-
-fn armour_names(slot: Slot) -> &'static [&'static str] {
-    match slot {
-        Slot::Head => &["Helm", "Hood", "Coif", "Crown"],
-        Slot::Shoulders => &["Pauldrons", "Mantle", "Spaulders"],
-        Slot::Chest => &["Hauberk", "Cuirass", "Robe", "Brigandine", "Jerkin"],
-        Slot::Hands => &["Gauntlets", "Gloves", "Grips"],
-        Slot::Waist => &["Girdle", "Belt", "Sash"],
-        Slot::Legs => &["Greaves", "Leggings", "Tassets"],
-        _ => &["Boots", "Sabatons", "Treads"],
-    }
-}
-
-fn jewel_names(kind: ItemKind) -> &'static [&'static str] {
-    match kind {
-        ItemKind::Amulet => &["Amulet", "Talisman", "Pendant"],
-        ItemKind::Ring => &["Ring", "Band", "Signet"],
-        _ => &["Idol", "Charm", "Relic", "Fetish"],
-    }
-}
-
 /// A torch for the off hand: a plain tool that lights the dark round
 /// whoever holds it.
 pub fn torch(id: crate::items::ItemId) -> Item {
@@ -656,6 +770,21 @@ impl<'a> Smith<'a> {
         self.back(kind, rarity)
     }
 
+    /// A base for `piece` ([`crate::gear`]): one that suits the class
+    /// [`CLASS_LEAN`] of the time, else one of the rest, drawn by the
+    /// bases' weights either way.
+    pub(crate) fn base(&mut self, piece: Piece) -> Base {
+        let all = Base::of(piece);
+        let (own, rest): (Vec<Base>, Vec<Base>) = all.iter().partition(|b| b.suits(self.class));
+        let from = if rest.is_empty() || (!own.is_empty() && self.rng.chance(CLASS_LEAN)) {
+            own
+        } else {
+            rest
+        };
+        let weights: Vec<f32> = from.iter().map(|b| b.def().weight).collect();
+        from[self.rng.weighted(&weights)]
+    }
+
     /// One of `own` most of the time, else one of the rest of `all`.
     fn lean<T: Copy + PartialEq>(&mut self, own: &[T], all: &[T]) -> T {
         let others: Vec<T> = all.iter().copied().filter(|k| !own.contains(k)).collect();
@@ -690,59 +819,68 @@ impl<'a> Smith<'a> {
         self.make(kind.def().names, rarity, item, plain)
     }
 
-    /// An off-hand piece. Shields carry armour; a focus carries one more
-    /// bonus instead.
+    /// An off-hand piece, made as one of its kind's bases. Shields carry
+    /// armour, a buckler less and a tower shield more; a focus carries a
+    /// bonus on the attribute it favours instead. (A torch is a plain
+    /// tool: [`torch`].)
     pub(crate) fn off_hand(&mut self, kind: OffHandKind, rarity: Rarity) -> Item {
+        if kind == OffHandKind::Torch {
+            return self.torch();
+        }
+        let base = self.base(Piece::OffHand(kind));
         let armour = match kind {
-            OffHandKind::Shield => self.armour_value(SHIELD_ARMOUR, rarity),
+            OffHandKind::Shield => self.armour_value(SHIELD_ARMOUR * base.armour(), rarity),
             OffHandKind::Focus | OffHandKind::Torch => 0,
         };
-        self.make(
-            off_hand_names(kind),
-            rarity,
-            ItemKind::OffHand { kind, armour },
-            false,
-        )
+        self.make_as(base, rarity, ItemKind::OffHand { kind, armour })
     }
 
-    /// A piece for the back. A cloak carries a little armour; a quiver
-    /// carries one more bonus instead.
+    /// A piece for the back, made as one of its kind's bases. A cloak
+    /// carries a little armour, a cape or a shroud less with a bonus of
+    /// its own; a quiver carries a bonus on the attribute it favours
+    /// instead.
     pub(crate) fn back(&mut self, kind: BackKind, rarity: Rarity) -> Item {
+        let base = self.base(Piece::Back(kind));
         let armour = match kind {
-            BackKind::Cloak => self.armour_value(CLOAK_ARMOUR, rarity),
+            BackKind::Cloak => self.armour_value(CLOAK_ARMOUR * base.armour(), rarity),
             BackKind::Quiver => 0,
         };
-        self.make(
-            back_names(kind),
-            rarity,
-            ItemKind::Back { kind, armour },
-            false,
-        )
+        self.make_as(base, rarity, ItemKind::Back { kind, armour })
     }
 
-    /// An armour piece for `slot`, which should be one of [`Slot::ARMOUR`].
+    /// An armour piece for `slot`, which should be one of [`Slot::ARMOUR`],
+    /// made as one of the slot's bases: plate, mail, leather or cloth.
     pub(crate) fn armour(&mut self, slot: Slot, rarity: Rarity) -> Item {
-        let armour = self.armour_value(base_armour(slot), rarity);
-        self.make(
-            armour_names(slot),
-            rarity,
-            ItemKind::Armour { slot, armour },
-            false,
-        )
+        let base = self.base(Piece::Armour(slot));
+        self.armour_as(base, rarity)
     }
 
-    /// A plain common armour piece with no bonuses and no roll, named for
-    /// the class where it shows (a Mage starts in a robe).
-    fn starter_armour(&mut self, slot: Slot) -> Item {
-        let armour = (base_armour(slot) * armour_scale(self.depth)).round() as u32;
-        let names: &[&str] = match (slot, self.class) {
-            (Slot::Chest, Class::Barbarian) => &["Hauberk"],
-            (Slot::Chest, Class::Ranger) => &["Jerkin"],
-            (Slot::Chest, Class::Mage) => &["Robe"],
-            _ => armour_names(slot),
+    /// An armour piece made as `base`, which should be a base for an
+    /// armour slot.
+    pub(crate) fn armour_as(&mut self, base: Base, rarity: Rarity) -> Item {
+        let Piece::Armour(slot) = base.def().piece else {
+            unreachable!("{base:?} is not armour");
         };
+        let armour = self.armour_value(base_armour(slot) * base.armour(), rarity);
+        self.make_as(base, rarity, ItemKind::Armour { slot, armour })
+    }
+
+    /// A plain common armour piece with no bonuses and no roll, made as
+    /// the class's own where it shows (a Mage starts in a robe) and
+    /// otherwise as a base that suits it. It carries what its base does:
+    /// a robe turns less than a hauberk from the first.
+    fn starter_armour(&mut self, slot: Slot) -> Item {
+        let base = match (slot, self.class) {
+            (Slot::Chest, Class::Barbarian) => Base::Hauberk,
+            (Slot::Chest, Class::Ranger) => Base::Jerkin,
+            (Slot::Chest, Class::Mage) => Base::Robe,
+            _ => self.base(Piece::Armour(slot)),
+        };
+        let armour = (base_armour(slot) * base.armour() * armour_scale(self.depth))
+            .round()
+            .max(1.0) as u32;
         self.make(
-            names,
+            &[base.name()],
             Rarity::Common,
             ItemKind::Armour { slot, armour },
             true,
@@ -755,10 +893,36 @@ impl<'a> Smith<'a> {
         (value * self.rng.range(0.9, 1.1)).round().max(1.0) as u32
     }
 
-    /// An amulet, ring or trinket (`kind` says which). These carry one more
-    /// bonus than other gear, having nothing else.
+    /// An amulet, ring or trinket (`kind` says which), made as one of its
+    /// bases. These carry one more bonus than other gear, having nothing
+    /// else: the one on the attribute the base favours.
     pub(crate) fn jewel(&mut self, kind: ItemKind, rarity: Rarity) -> Item {
-        self.make(jewel_names(kind), rarity, kind, false)
+        let piece = Piece::of(&kind).expect("an amulet, a ring or a trinket");
+        let base = self.base(piece);
+        self.make_as(base, rarity, kind)
+    }
+
+    /// A valuable of `rarity` (see [`crate::valuables`]): its kind drawn
+    /// by the kinds' weights.
+    pub(crate) fn valuable(&mut self, rarity: Rarity) -> Item {
+        let kind = Valuable::ALL[self.rng.weighted(&Valuable::weights())];
+        self.valuable_of(kind, rarity)
+    }
+
+    /// A valuable of `kind` and `rarity`, named for what its rarity makes
+    /// it of ("Silver Brooch"). It carries no bonus and no enchant: its
+    /// rarity is all its worth.
+    pub(crate) fn valuable_of(&mut self, kind: Valuable, rarity: Rarity) -> Item {
+        let word = *self.rng.pick(crate::valuables::words(rarity));
+        Item {
+            id: self.ids.next(),
+            name: format!("{word} {}", kind.name()),
+            rarity,
+            kind: ItemKind::Valuable(kind),
+            bonuses: Attributes::ZERO,
+            item_level: self.depth,
+            enchants: Vec::new(),
+        }
     }
 
     /// A health potion sized for the depth.
@@ -837,9 +1001,27 @@ impl<'a> Smith<'a> {
         }
     }
 
+    /// A new item of `kind` made as `base`: named for it, with rolled
+    /// bonuses and one more on the attribute the base favours, if any.
+    fn make_as(&mut self, base: Base, rarity: Rarity, kind: ItemKind) -> Item {
+        self.make_named(&[base.name()], rarity, kind, false, base.def().own)
+    }
+
     /// A new item with a rolled name (from the `base` names) and, unless
     /// `plain`, rolled bonuses.
     fn make(&mut self, base: &[&str], rarity: Rarity, kind: ItemKind, plain: bool) -> Item {
+        self.make_named(base, rarity, kind, plain, None)
+    }
+
+    /// As [`Smith::make`], with one bonus more on `own` unless `plain`.
+    fn make_named(
+        &mut self,
+        base: &[&str],
+        rarity: Rarity,
+        kind: ItemKind,
+        plain: bool,
+        own: Option<Attribute>,
+    ) -> Item {
         let id = self.ids.next();
         let base = *self.rng.pick(base);
         let name = match rarity.def().name_words {
@@ -854,15 +1036,7 @@ impl<'a> Smith<'a> {
         let bonuses = if plain {
             Attributes::ZERO
         } else {
-            let only_bonuses = matches!(
-                kind,
-                ItemKind::Amulet
-                    | ItemKind::Ring
-                    | ItemKind::Trinket
-                    | ItemKind::OffHand { armour: 0, .. }
-                    | ItemKind::Back { armour: 0, .. }
-            );
-            self.bonuses(rarity, only_bonuses)
+            self.bonuses(rarity, own)
         };
         // Drawn after everything else, and the name above drawn even when
         // the enchants replace it, so a common or uncommon piece comes out
@@ -917,12 +1091,14 @@ impl<'a> Smith<'a> {
     }
 
     /// Rarity sets how many attributes get a bonus and how big, depth makes
-    /// them bigger; the first is always one the class leans on. `extra`
-    /// adds one more bonus, for pieces that carry nothing else.
-    fn bonuses(&mut self, rarity: Rarity, extra: bool) -> Attributes {
+    /// them bigger; the first is always one the class leans on. `own` adds
+    /// one more bonus, on the attribute the piece's base favours: the
+    /// rolled ones go on the others, so no attribute gets two.
+    fn bonuses(&mut self, rarity: Rarity, own: Option<Attribute>) -> Attributes {
         let def = rarity.def();
         let (count, (lo, hi)) = (def.bonuses, def.bonus_range);
-        let count = (count + usize::from(extra)).min(Attribute::ALL.len());
+        let others = Attribute::ALL.len() - usize::from(own.is_some());
+        let count = count.min(others);
         let mut order = Attribute::ALL;
         self.rng.shuffle(&mut order);
         let primary = *self.rng.pick(&self.class.primary_attributes());
@@ -930,7 +1106,10 @@ impl<'a> Smith<'a> {
             order.swap(0, p);
         }
         let mut out = Attributes::ZERO;
-        for a in order.into_iter().take(count) {
+        for a in order.into_iter().filter(|&a| Some(a) != own).take(count) {
+            out.set(a, self.bonus(lo, hi));
+        }
+        if let Some(a) = own {
             out.set(a, self.bonus(lo, hi));
         }
         out
@@ -1005,6 +1184,19 @@ fn rarity_weights(luck: f32) -> [f32; Rarity::ALL.len()] {
 
 /// Salts the stream [`enchanted_kit`] is made from.
 const KIT_SALT: u64 = 0xE7C4_A27D;
+
+/// A valuable of every kind made for `depth`, each of the next rarity in
+/// turn so every rarity is among them: for looking at valuables and at the
+/// jeweller's prices (`--valuables`), not for play.
+pub fn valuables_kit(class: Class, depth: u32, seed: u64, ids: &mut ItemIds) -> Vec<Item> {
+    let mut rng = Rng::for_floor(seed, depth, KIT_SALT ^ 0x7A1);
+    let mut smith = Smith::new(&mut rng, ids, class, depth);
+    Valuable::ALL
+        .into_iter()
+        .enumerate()
+        .map(|(i, kind)| smith.valuable_of(kind, Rarity::ALL[i % Rarity::ALL.len()]))
+        .collect()
+}
 
 /// A piece of gear for every slot `class` fills, made for `depth`, each
 /// rare, epic or legendary in turn, so every piece is enchanted: for
@@ -1204,6 +1396,7 @@ mod tests {
             Source::Chest { .. } => true,
             Source::Enemy { kind, .. } => kind.is_boss_tier(),
             Source::Breakable => false,
+            Source::Trove(_) => true,
         }
     }
 
@@ -1219,7 +1412,7 @@ mod tests {
     /// Whether `item` is a piece of rolled gear: not a consumable, nor a
     /// torch or a lantern, which are plain tools found beside the rest.
     fn is_gear(item: &Item) -> bool {
-        !item.is_consumable() && item.light().is_none()
+        !item.is_consumable() && item.light().is_none() && !item.is_valuable()
     }
 
     fn mean_rarity(items: &[Item]) -> f32 {
@@ -1260,6 +1453,13 @@ mod tests {
             return;
         }
         assert_eq!(item.item_level, depth, "{}", item.name);
+        if item.is_valuable() {
+            // Only for selling: nothing to wear, nothing it gives.
+            assert!(item.bonuses.is_zero() && item.enchants.is_empty());
+            assert!(item.slots().is_empty(), "{}", item.name);
+            assert!(item.name.len() <= NAME_MAX, "{}", item.name);
+            return;
+        }
         if item.is_consumable() {
             assert_eq!(item.rarity, Rarity::Common);
             assert!(item.bonuses.is_zero());
@@ -1296,7 +1496,7 @@ mod tests {
     /// roll; a potion or a trophy carries none.
     fn assert_enchants_sane(item: &Item) {
         let want = match item.kind {
-            ItemKind::Consumable(_) | ItemKind::Trophy => 0,
+            ItemKind::Consumable(_) | ItemKind::Trophy | ItemKind::Valuable(_) => 0,
             _ => enchants::count(item.rarity),
         };
         assert_eq!(
@@ -1496,9 +1696,247 @@ mod tests {
         println!("items per roll on the first floor: {counts:?}");
         assert!(counts.windows(2).all(|w| w[0].1 < w[1].1), "{counts:?}");
         // A boss always gives four, and sometimes five or six (now and then
-        // with a lantern among them).
+        // with a lantern among them), and a valuable on top wherever there
+        // is room for one.
         let boss = counts[6].1;
-        assert!((4.5..4.75).contains(&boss), "boss {boss}");
+        assert!((5.45..5.75).contains(&boss), "boss {boss}");
+    }
+
+    // ---- valuables and troves -------------------------------------------------
+
+    /// What a floor's troves are rolled as, in the order they stand.
+    fn floor_troves(seed: u64, depth: u32) -> Vec<Source> {
+        let floor = dungeon::generate(
+            seed,
+            &GenParams {
+                depth,
+                ..GenParams::default()
+            },
+        );
+        let torches = crate::torches::place(&floor, seed);
+        crate::decor::place(&floor, &torches, seed)
+            .props
+            .iter()
+            .filter_map(|p| p.kind.holds())
+            .filter(|s| matches!(s, Source::Trove(_)))
+            .collect()
+    }
+
+    #[test]
+    fn a_trove_always_holds_something_and_mostly_valuables() {
+        for trove in Trove::ALL {
+            let source = Source::Trove(trove);
+            let mut rng = Rng::new(5);
+            let mut ids = ItemIds::new();
+            let (mut items, mut valuables) = (0usize, 0usize);
+            let rolls = 4000;
+            for _ in 0..rolls {
+                let held = roll(source, 2, Class::Barbarian, &mut rng, &mut ids);
+                assert!(!held.is_empty() && held.len() <= 3, "{trove:?}");
+                for item in &held {
+                    assert_sane(item, 2);
+                    // Treasure, not tools.
+                    assert!(item.light().is_none(), "{}", item.name);
+                }
+                items += held.len();
+                valuables += held.iter().filter(|i| i.is_valuable()).count();
+            }
+            let def = trove.def();
+            let share = valuables as f32 / items as f32;
+            assert!((share - def.valuables).abs() < 0.03, "{trove:?}: {share}");
+            assert!(share > 0.5, "{trove:?}: mostly valuables");
+            let mean = items as f32 / rolls as f32;
+            let (sure, first, second) = def.holds;
+            let want = sure as f32 + first + first * second;
+            assert!((mean - want).abs() < 0.05, "{trove:?}: {mean} items");
+        }
+        // The reliquary is the richer: more in it, more of it valuables,
+        // and of better make.
+        let (coffer, reliquary) = (Trove::Coffer.def(), Trove::Reliquary.def());
+        assert!(reliquary.valuables > coffer.valuables && reliquary.luck > coffer.luck);
+        let rarity = |trove| {
+            let all = many(Source::Trove(trove), 3, Class::Ranger, 4000, 9);
+            let valuables: Vec<&Item> = all.iter().filter(|i| i.is_valuable()).collect();
+            let sum: f32 = valuables.iter().map(|i| i.rarity as usize as f32).sum();
+            sum / valuables.len() as f32
+        };
+        assert!(rarity(Trove::Reliquary) > rarity(Trove::Coffer));
+    }
+
+    #[test]
+    fn a_valuable_is_named_for_what_its_rarity_makes_it_of() {
+        let mut rng = Rng::new(3);
+        let mut ids = ItemIds::new();
+        let mut smith = Smith::new(&mut rng, &mut ids, Class::Mage, 4);
+        let mut kinds = std::collections::HashSet::new();
+        for _ in 0..400 {
+            for rarity in Rarity::ALL {
+                let item = smith.valuable(rarity);
+                let ItemKind::Valuable(kind) = item.kind else {
+                    panic!("{} is no valuable", item.name);
+                };
+                kinds.insert(kind);
+                assert_eq!(item.rarity, rarity);
+                let word = item.name.strip_suffix(kind.name()).unwrap().trim_end();
+                assert!(rarity.def().valuable_words.contains(&word), "{}", item.name);
+                assert_sane(&item, 4);
+            }
+        }
+        // Every kind turns up.
+        assert_eq!(kinds.len(), Valuable::ALL.len());
+    }
+
+    #[test]
+    fn a_floor_pays_a_valuable_or_two() {
+        // Most from its troves, a coffer or a reliquary here and there;
+        // the rest from its chests, secret ones most. Measured on the first
+        // floor: about 1.8 troves and 2.5 valuables.
+        let floors = 120u64;
+        let (mut from_troves, mut from_rest, mut troves) = (0usize, 0usize, 0usize);
+        for seed in 0..floors {
+            let mut ids = ItemIds::new();
+            let mut rng = Rng::for_floor(seed, 1, 0x100);
+            let count = |source, rng: &mut Rng, ids: &mut ItemIds| {
+                roll(source, 1, Class::Barbarian, rng, ids)
+                    .iter()
+                    .filter(|i| i.is_valuable())
+                    .count()
+            };
+            for source in floor_troves(seed, 1) {
+                troves += 1;
+                from_troves += count(source, &mut rng, &mut ids);
+            }
+            for source in floor_sources(seed, 1) {
+                from_rest += count(source, &mut rng, &mut ids);
+            }
+        }
+        let per = |n: usize| n as f32 / floors as f32;
+        println!(
+            "a first floor: {:.2} troves, {:.2} valuables from them and {:.2} from the rest",
+            per(troves),
+            per(from_troves),
+            per(from_rest)
+        );
+        assert!((1.2..=2.6).contains(&per(troves)), "{} troves", per(troves));
+        let all = per(from_troves + from_rest);
+        assert!((1.5..=3.5).contains(&all), "{all} valuables");
+        // The troves are where they mostly are.
+        assert!(from_troves > from_rest);
+    }
+
+    #[test]
+    fn an_ordinary_enemy_never_carries_a_valuable_and_a_boss_always_leaves_one() {
+        for kind in ORDINARY {
+            let items = many(
+                Source::Enemy { kind, elite: false },
+                3,
+                Class::Mage,
+                6000,
+                2,
+            );
+            assert!(items.iter().all(|i| !i.is_valuable()), "{kind:?}");
+        }
+        let mut rng = Rng::new(21);
+        let mut ids = ItemIds::new();
+        let mut with = 0;
+        let rolls = 2000;
+        for _ in 0..rolls {
+            let items = roll(BOSS, 5, Class::Mage, &mut rng, &mut ids);
+            let n = items.iter().filter(|i| i.is_valuable()).count();
+            // One at most, and always unless it left the most it can.
+            assert!(n <= 1);
+            assert!(n == 1 || items.len() == MAX_DROP);
+            with += n;
+        }
+        // (Which it does about one time in six.)
+        assert!(with * 5 > rolls * 4, "{with} of {rolls}");
+    }
+
+    // ---- bases ----------------------------------------------------------------
+
+    #[test]
+    fn gear_is_made_as_bases_that_mostly_suit_the_class() {
+        for class in Class::ALL {
+            let mut rng = Rng::new(31);
+            let mut ids = ItemIds::new();
+            let mut smith = Smith::new(&mut rng, &mut ids, class, 2);
+            for slot in Slot::ARMOUR {
+                let n = 2000;
+                let mut suited = 0;
+                let mut seen = HashSet::new();
+                for _ in 0..n {
+                    let base = smith.base(Piece::Armour(slot));
+                    assert_eq!(base.def().piece, Piece::Armour(slot));
+                    suited += usize::from(base.suits(class));
+                    seen.insert(base);
+                }
+                let share = suited as f32 / n as f32;
+                assert!(
+                    (CLASS_LEAN - 0.04..=CLASS_LEAN + 0.04).contains(&share),
+                    "{class:?} {slot:?}: {share}"
+                );
+                // Everything for the slot turns up, what suits and what
+                // does not.
+                assert_eq!(seen.len(), Base::of(Piece::Armour(slot)).len());
+            }
+        }
+    }
+
+    #[test]
+    fn a_piece_carries_what_its_base_makes_of_it() {
+        let mut rng = Rng::new(8);
+        let mut ids = ItemIds::new();
+        let mut smith = Smith::new(&mut rng, &mut ids, Class::Barbarian, 6);
+        let mean = |smith: &mut Smith<'_>, base: Base| {
+            let n = 200;
+            let sum: u32 = (0..n)
+                .map(|_| smith.armour_as(base, Rarity::Rare).armour())
+                .sum();
+            sum as f32 / n as f32
+        };
+        // Plate, mail, leather and cloth for the chest, by their makes.
+        let (plate, mail) = (
+            mean(&mut smith, Base::Cuirass),
+            mean(&mut smith, Base::Hauberk),
+        );
+        let (leather, cloth) = (mean(&mut smith, Base::Jerkin), mean(&mut smith, Base::Robe));
+        for (got, want) in [(plate, 1.25), (leather, 0.8), (cloth, 0.6)] {
+            let share = got / mail;
+            assert!((share - want).abs() < 0.03, "{share} for {want}");
+        }
+        // The name says which it is, and what gives up armour favours its
+        // own attribute.
+        let robe = smith.armour_as(Base::Robe, Rarity::Common);
+        assert!(robe.name.ends_with("Robe"), "{}", robe.name);
+        assert!(robe.bonuses.get(Attribute::Intelligence) > 0);
+        let cuirass = smith.armour_as(Base::Cuirass, Rarity::Common);
+        assert_eq!(cuirass.bonuses.0.iter().filter(|&&v| v != 0).count(), 1);
+        // Every rolled piece is named for a base of its own piece, and a
+        // shield's armour is its base's share of a shield's.
+        for item in many(CHEST, 4, Class::Ranger, 3000, 12) {
+            let Some(piece) = Piece::of(&item.kind) else {
+                continue;
+            };
+            assert!(
+                Base::of(piece).iter().any(|b| item.name.contains(b.name())),
+                "{} is no {piece:?}",
+                item.name
+            );
+        }
+        let shield = |smith: &mut Smith<'_>| smith.off_hand(OffHandKind::Shield, Rarity::Common);
+        let (mut bucklers, mut towers) = (Vec::new(), Vec::new());
+        for _ in 0..400 {
+            let it = shield(&mut smith);
+            if it.name.ends_with("Buckler") {
+                bucklers.push(it.armour());
+            } else if it.name.ends_with("Tower Shield") {
+                towers.push(it.armour());
+            }
+        }
+        assert!(!bucklers.is_empty() && !towers.is_empty());
+        assert!(bucklers.iter().max() < towers.iter().min());
+        // A torch asked for as an off-hand piece is the plain tool.
+        assert_plain_tool(&smith.off_hand(OffHandKind::Torch, Rarity::Epic));
     }
 
     // ---- rarity ---------------------------------------------------------------
@@ -1812,16 +2250,27 @@ mod tests {
         let mut rng = Rng::new(2);
         let mut ids = ItemIds::new();
         let mut smith = Smith::new(&mut rng, &mut ids, Class::Mage, 4);
+        let count = |it: &Item| it.bonuses.0.iter().filter(|&&v| v != 0).count();
         for (i, r) in Rarity::ALL.into_iter().enumerate() {
-            let it = smith.armour(Slot::Legs, r);
-            assert_eq!(it.bonuses.0.iter().filter(|&&v| v != 0).count(), i + 1);
+            // Mail has its armour and its rarity's bonuses; cloth gives up
+            // armour for one more, on the attribute it favours.
+            let mail = smith.armour_as(Base::Chausses, r);
+            assert_eq!(count(&mail), i + 1);
+            let cloth = smith.armour_as(Base::Breeches, r);
+            assert_eq!(count(&cloth), i + 2);
+            assert!(cloth.bonuses.get(Attribute::Wisdom) > 0, "{}", cloth.name);
+            assert!(cloth.armour() < mail.armour(), "{}", cloth.name);
+            // A ring, having nothing else, always has its one more.
             let ring = smith.jewel(ItemKind::Ring, r);
-            assert_eq!(ring.bonuses.0.iter().filter(|&&v| v != 0).count(), i + 2);
-            // A cloak has its armour; a quiver, having none, one more bonus.
-            let cloak = smith.back(BackKind::Cloak, r);
-            assert_eq!(cloak.bonuses.0.iter().filter(|&&v| v != 0).count(), i + 1);
+            assert_eq!(count(&ring), i + 2);
+            // And so has a quiver, which carries no armour.
             let quiver = smith.back(BackKind::Quiver, r);
-            assert_eq!(quiver.bonuses.0.iter().filter(|&&v| v != 0).count(), i + 2);
+            assert_eq!(count(&quiver), i + 2);
+            assert_eq!(quiver.armour(), 0);
+            // Whatever a piece is made as, no attribute gets two bonuses:
+            // one more bonus at the most.
+            let cloak = smith.back(BackKind::Cloak, r);
+            assert!((i + 1..=i + 2).contains(&count(&cloak)), "{}", cloak.name);
         }
     }
 
@@ -2247,6 +2696,11 @@ mod tests {
             let mut rng = Rng::for_floor(seed, depth, 0x100);
             for source in floor_sources(seed, depth) {
                 for item in roll(source, depth, class, &mut rng, &mut ids) {
+                    // A valuable is a find on top of the rest, counted
+                    // apart (see `a_floor_pays_a_valuable_or_two`).
+                    if item.is_valuable() {
+                        continue;
+                    }
                     all += 1;
                     match item.kind {
                         ItemKind::Consumable(Consumable::HealthPotion(_)) => health += 1,
@@ -2544,8 +2998,11 @@ mod tests {
             for _ in 0..20_000 {
                 let items = roll(source, 3, Class::Ranger, &mut rng, &mut ids);
                 let at = items.iter().position(|it| it.light().is_some());
+                // (Last but for a valuable, which is a find on top of the
+                // rest in the same way and is drawn for after it.)
+                let last = items.iter().rposition(|it| !it.is_valuable());
                 if let Some(at) = at {
-                    assert_eq!(at, items.len() - 1, "{source:?}: the light is last");
+                    assert_eq!(Some(at), last, "{source:?}: the light is last");
                     lit += 1;
                 }
                 if must_pay(source) {

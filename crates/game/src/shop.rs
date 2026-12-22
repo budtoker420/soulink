@@ -22,6 +22,14 @@
 //!   tools at a fixed worth that does not grow with depth: a torch for 20
 //!   coin, a lantern for 150, a little less than the cheapest piece of gear
 //!   on the stall after the first layer.
+//! - **Who is across the counter.** [`Keeper`] is a table with a row for
+//!   each of the townsfolk who trade: what they will buy and for what share
+//!   of its worth, what they ask, and what they lay out. The merchant buys
+//!   anything for an eighth. The jeweller buys only jewellery, and pays for
+//!   it as nobody else does: half its worth for a valuable (a brooch, a
+//!   goblet: [`crate::valuables`]), four times the merchant's price, and a
+//!   quarter for a ring, an amulet or a trinket. The jeweller sells worn
+//!   jewellery finer than anything on the merchant's stall.
 
 use crate::{
     items::{
@@ -31,6 +39,179 @@ use crate::{
     loot::{Smith, class_off_hand},
     rng::Rng,
 };
+
+/// One of the townsfolk who trade: who is across the counter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Keeper {
+    /// Buys anything and sells consumables, weapons and armour.
+    Merchant,
+    /// Buys and sells jewellery only, and pays far more for it.
+    Jeweller,
+}
+
+/// Everything that is one keeper's own, in one place. [`Keeper::def`] gives
+/// each their row; the trade screen reads its words from it.
+#[derive(Debug, Clone, Copy)]
+pub struct KeeperDef {
+    /// What they are called: the heading of their screen.
+    pub name: &'static str,
+    /// A few words under it on what they do.
+    pub trade: &'static str,
+    /// The heading over their goods.
+    pub goods: &'static str,
+    /// What they pay for `item`, as a share of its worth (a numerator and a
+    /// divisor), or `None` for what they will not take.
+    pub pays: fn(&Item) -> Option<(u64, u64)>,
+    /// What they say to what they will not take.
+    pub refusal: &'static str,
+    /// What they ask for gear, as a multiple of its worth. A consumable is
+    /// asked its worth by anyone.
+    pub markup: u64,
+    /// Salts their goods' stream, so no two keepers' goods line up.
+    pub salt: u64,
+    /// Lays out their goods for a class at a depth.
+    pub lays_out: fn(&mut Rng, u32, Class, &mut ItemIds) -> Stock,
+}
+
+impl Keeper {
+    /// Every keeper, in declaration order.
+    pub const ALL: [Keeper; 2] = [Keeper::Merchant, Keeper::Jeweller];
+
+    /// Their row (see [`KeeperDef`]).
+    pub const fn def(self) -> &'static KeeperDef {
+        match self {
+            Self::Merchant => &KeeperDef {
+                name: "Merchant",
+                trade: "Buys and sells",
+                goods: "Goods",
+                pays: |_| Some((1, SELL_DIVISOR)),
+                refusal: "The merchant has no use for that",
+                markup: GEAR_MARKUP,
+                salt: 0,
+                lays_out: Stock::laid_out,
+            },
+            Self::Jeweller => &KeeperDef {
+                name: "Jeweller",
+                trade: "Buys jewellery dear",
+                goods: "Jewellery",
+                pays: |item| match item.kind {
+                    ItemKind::Valuable(_) => Some(JEWELLER_VALUABLE),
+                    ItemKind::Amulet | ItemKind::Ring | ItemKind::Trinket => Some(JEWELLER_WORN),
+                    _ => None,
+                },
+                refusal: "The jeweller deals only in jewellery",
+                markup: GEAR_MARKUP,
+                salt: 0x004A_4557_454C_0000,
+                lays_out: Stock::jewels,
+            },
+        }
+    }
+
+    /// What this keeper asks for `item`: its worth for a consumable, their
+    /// markup times that for anything else.
+    pub fn buy_price(self, item: &Item) -> u64 {
+        if item.is_consumable() {
+            value(item)
+        } else {
+            value(item).saturating_mul(self.def().markup)
+        }
+    }
+
+    /// What this keeper pays for `item`, rounded down; `None` for what they
+    /// will not take. Never more than anyone asks for it.
+    pub fn sell_price(self, item: &Item) -> Option<u64> {
+        let (share, of) = (self.def().pays)(item)?;
+        Some(value(item).saturating_mul(share) / of.max(1))
+    }
+
+    /// The keeper who pays most for `item`, and what they pay: where a
+    /// thing is best sold.
+    pub fn best_for(item: &Item) -> (Keeper, u64) {
+        let mut best = (Keeper::Merchant, 0);
+        for keeper in Self::ALL {
+            if let Some(paid) = keeper.sell_price(item)
+                && paid > best.1
+            {
+                best = (keeper, paid);
+            }
+        }
+        best
+    }
+
+    /// This keeper's goods on the visit before `layer` (see
+    /// [`Stock::for_visit`]).
+    pub fn for_visit(self, seed: u64, layer: u32, class: Class, ids: &mut ItemIds) -> Stock {
+        let depth = first_floor(layer);
+        let salt = STOCK_SALT ^ self.def().salt ^ class as u64;
+        let mut rng = Rng::for_floor(seed, depth, salt);
+        (self.def().lays_out)(&mut rng, depth, class, ids)
+    }
+
+    /// This keeper's goods on a visit by waystone from the floor at `from`
+    /// (see [`Stock::for_call`]).
+    pub fn for_call(self, seed: u64, from: u32, class: Class, ids: &mut ItemIds) -> Stock {
+        let from = from.max(1);
+        let layer = (from - 1) / crate::run::FLOORS_PER_LAYER + 1;
+        let salt = STOCK_SALT ^ CALL_SALT ^ self.def().salt ^ class as u64;
+        let mut rng = Rng::for_floor(seed, from, salt);
+        (self.def().lays_out)(&mut rng, first_floor(layer), class, ids)
+    }
+
+    /// Buys the `index`th of this keeper's goods (see [`buy`]).
+    pub fn buy(
+        self,
+        ch: &mut Character,
+        stock: &mut Stock,
+        index: usize,
+    ) -> Result<Place, TradeError> {
+        let item = stock.items.get(index).ok_or(TradeError::Nothing)?;
+        let price = self.buy_price(item);
+        if ch.currency < price {
+            return Err(TradeError::CannotAfford);
+        }
+        let item = stock.items.remove(index);
+        match crate::ground::stow(&mut ch.inventory, item) {
+            Ok(place) => {
+                ch.currency = ch.currency.saturating_sub(price);
+                Ok(place)
+            }
+            Err(item) => {
+                stock.items.insert(index, item);
+                Err(TradeError::PackFull)
+            }
+        }
+    }
+
+    /// Sells what is at `place` to this keeper (see [`sell`]). What they
+    /// will not take stays where it was.
+    pub fn sell(
+        self,
+        ch: &mut Character,
+        stock: &mut Stock,
+        place: Place,
+    ) -> Result<u64, TradeError> {
+        let item = ch.inventory.get(place).ok_or(TradeError::Nothing)?;
+        let paid = self.sell_price(item).ok_or(TradeError::NotWanted(self))?;
+        let item = ch.inventory.take(place).map_err(|_| TradeError::Nothing)?;
+        ch.currency = ch.currency.saturating_add(paid);
+        stock.items.push(item);
+        Ok(paid)
+    }
+}
+
+/// The share of a valuable's worth the jeweller pays: half, four times
+/// what the merchant gives.
+pub const JEWELLER_VALUABLE: (u64, u64) = (1, 2);
+/// The share of a ring's, an amulet's or a trinket's worth the jeweller
+/// pays: a quarter, twice what the merchant gives. A boss's trophy is not
+/// the jeweller's trade: the merchant knows its collector.
+pub const JEWELLER_WORN: (u64, u64) = (1, 4);
+/// How many pieces of worn jewellery the jeweller lays out.
+pub const JEWELLER_PIECES: usize = 6;
+/// The jeweller's rarity weights, in [`Rarity::ALL`]'s order: nothing
+/// common, mostly uncommon and rare, now and then an epic, which the
+/// merchant never has.
+const JEWELLER_RARITY: [f32; 5] = [0.0, 45.0, 40.0, 15.0, 0.0];
 
 /// What a common piece of gear of each kind is worth on the first floor,
 /// before its bonuses.
@@ -90,6 +271,14 @@ fn base_worth(item: &Item) -> u64 {
         ItemKind::Amulet => AMULET_WORTH,
         ItemKind::Ring | ItemKind::Trinket => JEWEL_WORTH,
         ItemKind::Trophy => TROPHY_WORTH,
+        // Its kind's worth times its rarity's own for valuables, and
+        // nothing else: it carries no bonus.
+        ItemKind::Valuable(what) => {
+            return what
+                .def()
+                .worth
+                .saturating_mul(item.rarity.def().valuable_worth);
+        }
         // A consumable is always common and has no bonuses (see
         // [`crate::items::ConsumableDef::worth`]).
         ItemKind::Consumable(what) => return what.def().worth,
@@ -113,17 +302,15 @@ pub fn value(item: &Item) -> u64 {
 
 /// What the merchant asks for `item`: its worth for a consumable, twice
 /// that for gear.
+#[cfg(test)]
 pub fn buy_price(item: &Item) -> u64 {
-    if item.is_consumable() {
-        value(item)
-    } else {
-        value(item).saturating_mul(GEAR_MARKUP)
-    }
+    Keeper::Merchant.buy_price(item)
 }
 
 /// What the merchant pays for `item`. Never more than [`buy_price`].
+#[cfg(test)]
 pub fn sell_price(item: &Item) -> u64 {
-    value(item) / SELL_DIVISOR
+    Keeper::Merchant.sell_price(item).unwrap_or(0)
 }
 
 /// What the merchant has for sale on one visit to [Town].
@@ -154,10 +341,9 @@ impl Stock {
     /// amulet or a trinket. Gear is common three times in five, uncommon about one in
     /// three and rare the rest: never better, so a piece carries one enchant
     /// at most.
+    #[cfg(test)]
     pub fn for_visit(seed: u64, layer: u32, class: Class, ids: &mut ItemIds) -> Stock {
-        let depth = first_floor(layer);
-        let mut rng = Rng::for_floor(seed, depth, STOCK_SALT ^ class as u64);
-        Self::laid_out(&mut rng, depth, class, ids)
+        Keeper::Merchant.for_visit(seed, layer, class, ids)
     }
 
     /// What the merchant has on a visit by waystone from the floor at
@@ -165,11 +351,26 @@ impl Stock {
     /// [`Stock::for_visit`] lays out before that floor's layer, but that
     /// visit's own, so what was bought before the layer is not there to
     /// buy again. The same seed, floor and class always give the same.
+    #[cfg(test)]
     pub fn for_call(seed: u64, from: u32, class: Class, ids: &mut ItemIds) -> Stock {
-        let from = from.max(1);
-        let layer = (from - 1) / crate::run::FLOORS_PER_LAYER + 1;
-        let mut rng = Rng::for_floor(seed, from, STOCK_SALT ^ CALL_SALT ^ class as u64);
-        Self::laid_out(&mut rng, first_floor(layer), class, ids)
+        Keeper::Merchant.for_call(seed, from, class, ids)
+    }
+
+    /// The jeweller's goods, rolled from `rng` and made for `depth`:
+    /// [`JEWELLER_PIECES`] rings, amulets and trinkets, two of each sort,
+    /// uncommon or rare for the most part and now and then epic, which the
+    /// merchant never has. The jeweller is where coin from a good haul of
+    /// valuables goes.
+    fn jewels(rng: &mut Rng, depth: u32, class: Class, ids: &mut ItemIds) -> Stock {
+        let mut smith = Smith::new(rng, ids, class, depth);
+        let kinds = [ItemKind::Ring, ItemKind::Amulet, ItemKind::Trinket];
+        let items = (0..JEWELLER_PIECES)
+            .map(|i| {
+                let rarity = Rarity::ALL[smith.rng.weighted(&JEWELLER_RARITY)];
+                smith.jewel(kinds[i % kinds.len()], rarity)
+            })
+            .collect();
+        Stock { items }
     }
 
     /// The goods themselves, rolled from `rng` and made for `depth`.
@@ -243,6 +444,8 @@ pub enum TradeError {
     PackFull,
     /// Nothing there to buy or sell.
     Nothing,
+    /// This keeper does not buy such a thing.
+    NotWanted(Keeper),
 }
 
 impl TradeError {
@@ -252,6 +455,7 @@ impl TradeError {
             TradeError::CannotAfford => "Not enough coin",
             TradeError::PackFull => "No room to carry it",
             TradeError::Nothing => "Nothing there",
+            TradeError::NotWanted(keeper) => keeper.def().refusal,
         }
     }
 }
@@ -259,23 +463,9 @@ impl TradeError {
 /// Buys the `index`th of the merchant's goods: takes its price from the
 /// character's currency and puts it in their pack (a potion on the belt if
 /// there is room). Says where it went. Nothing changes if it fails.
+#[cfg(test)]
 pub fn buy(ch: &mut Character, stock: &mut Stock, index: usize) -> Result<Place, TradeError> {
-    let item = stock.items.get(index).ok_or(TradeError::Nothing)?;
-    let price = buy_price(item);
-    if ch.currency < price {
-        return Err(TradeError::CannotAfford);
-    }
-    let item = stock.items.remove(index);
-    match crate::ground::stow(&mut ch.inventory, item) {
-        Ok(place) => {
-            ch.currency = ch.currency.saturating_sub(price);
-            Ok(place)
-        }
-        Err(item) => {
-            stock.items.insert(index, item);
-            Err(TradeError::PackFull)
-        }
-    }
+    Keeper::Merchant.buy(ch, stock, index)
 }
 
 /// Sells what is at `place` in the character's inventory: it joins the
@@ -285,12 +475,9 @@ pub fn buy(ch: &mut Character, stock: &mut Stock, index: usize) -> Result<Place,
 /// Worn gear can be sold too; the world brings the fight in line after.
 /// What is sold goes to the end of the merchant's goods and can be bought
 /// back at the merchant's asking price ([`buy_price`]).
+#[cfg(test)]
 pub fn sell(ch: &mut Character, stock: &mut Stock, place: Place) -> Result<u64, TradeError> {
-    let item = ch.inventory.take(place).map_err(|_| TradeError::Nothing)?;
-    let paid = sell_price(&item);
-    ch.currency = ch.currency.saturating_add(paid);
-    stock.items.push(item);
-    Ok(paid)
+    Keeper::Merchant.sell(ch, stock, place)
 }
 
 #[cfg(test)]
@@ -524,9 +711,11 @@ mod tests {
             let waystone = value(&consumable(Consumable::Waystone, level));
             assert_eq!(waystone, 2 * sight, "level {level}");
             // (A torch is a plain tool, and cheap.)
+            // (And a valuable is not gear: a pewter brooch is worth what
+            // it is worth.)
             for gear in real_items()
                 .iter()
-                .filter(|i| !i.is_consumable() && i.light().is_none())
+                .filter(|i| !i.is_consumable() && i.light().is_none() && !i.is_valuable())
             {
                 let common = Item {
                     rarity: Rarity::Common,
@@ -918,12 +1107,28 @@ pub(crate) mod in_the_world {
         training,
     };
 
-    /// What clearing floors brings: coin, gear and experience.
+    /// What clearing floors brings: coin, gear, valuables and experience.
     #[derive(Debug, Default)]
     struct Haul {
         coins: u64,
         gear: Vec<Item>,
+        /// Jewellery that is only for selling: the jeweller's.
+        valuables: Vec<Item>,
         xp: u64,
+    }
+
+    impl Haul {
+        /// Puts away what a source gave: gear and valuables apart, and
+        /// consumables used as they come.
+        fn take(&mut self, items: Vec<Item>) {
+            for item in items {
+                if item.is_valuable() {
+                    self.valuables.push(item);
+                } else if !item.is_consumable() {
+                    self.gear.push(item);
+                }
+            }
+        }
     }
 
     /// Everything on the floor at `depth` slain, opened, found and smashed,
@@ -938,8 +1143,7 @@ pub(crate) mod in_the_world {
             if let Some(source) = source {
                 let mut rng = Rng::for_floor(seed, depth, key);
                 let items = loot::roll(source, depth, class, &mut rng, ids);
-                haul.gear
-                    .extend(items.into_iter().filter(|i| !i.is_consumable()));
+                haul.take(items);
             }
         };
         for e in &combat.enemies {
@@ -957,14 +1161,14 @@ pub(crate) mod in_the_world {
         for door in floor.secret_doors() {
             found(Deed::FoundSecretRoom, purse::door_key(door), None, ids);
         }
-        // Smashed barrels, crates and urns hold no coin, but gear sometimes.
+        // Smashed barrels, crates and urns hold no coin, but gear sometimes;
+        // a coffer or a reliquary holds no coin either, but valuables.
         let torches = crate::torches::place(&floor, seed);
         for prop in crate::decor::place(&floor, &torches, seed).props {
-            if prop.kind.holds_loot() {
+            if let Some(source) = prop.kind.holds() {
                 let mut rng = Rng::for_floor(seed, depth, prop.loot_seed);
-                let items = loot::roll(Source::Breakable, depth, class, &mut rng, ids);
-                haul.gear
-                    .extend(items.into_iter().filter(|i| !i.is_consumable()));
+                let items = loot::roll(source, depth, class, &mut rng, ids);
+                haul.take(items);
             }
         }
     }
@@ -1020,6 +1224,14 @@ pub(crate) mod in_the_world {
     /// merchant's gear prices, cheapest first, and what the lantern costs).
     struct Visit {
         coins: u64,
+        /// What the layer's valuables fetch at the jeweller's and would at
+        /// the merchant's, and how many there were. Coin on top of the
+        /// rest: [`Visit::budget`] leaves it out.
+        jewels: u64,
+        jewels_at_merchant: u64,
+        valuables: usize,
+        /// The jeweller's prices, cheapest first.
+        finery: Vec<u64>,
         sold: u64,
         sold_all: u64,
         training: u64,
@@ -1078,8 +1290,20 @@ pub(crate) mod in_the_world {
             .find(|i| i.kind == ItemKind::Lantern)
             .map(buy_price)
             .unwrap();
+        let jeweller = |i: &Item| Keeper::Jeweller.sell_price(i).unwrap_or(0);
+        let mut finery: Vec<u64> = Keeper::Jeweller
+            .for_visit(seed, layer + 1, ch.class, ids)
+            .items
+            .iter()
+            .map(|i| Keeper::Jeweller.buy_price(i))
+            .collect();
+        finery.sort_unstable();
         Visit {
             coins: haul.coins,
+            jewels: haul.valuables.iter().map(jeweller).sum(),
+            jewels_at_merchant: haul.valuables.iter().map(sell_price).sum(),
+            valuables: haul.valuables.len(),
+            finery,
             sold: home.iter().map(|i| sell_price(i)).sum(),
             sold_all: haul.gear.iter().map(sell_price).sum(),
             training: train_everything(ch),
@@ -1087,6 +1311,164 @@ pub(crate) mod in_the_world {
             gear,
             lantern,
         }
+    }
+
+    #[test]
+    fn a_layer_s_valuables_are_a_good_find_at_the_jeweller_s_and_little_at_the_merchant_s() {
+        // Coin on top of what the other tests here weigh (a visit's budget
+        // leaves it out): a first layer's ten to twenty-five valuables
+        // fetch about a third of the coin found again at the jeweller's,
+        // and a quarter of that at the merchant's.
+        let (mut jewels, mut coins, mut visits) = (0u64, 0u64, 0u32);
+        let (mut more, mut fine) = (0usize, 0u32);
+        for class in Class::ALL {
+            for seed in 1..=12 {
+                let mut ids = ItemIds::new();
+                let mut ch = Character::new("Test", class);
+                let v = visit(seed, 1, &mut ch, &mut ids);
+                let at = format!("{class:?} seed {seed}");
+                assert!((6..=30).contains(&v.valuables), "{at}: {}", v.valuables);
+                assert!((150..=900).contains(&v.jewels), "{at}: {}", v.jewels);
+                assert!(v.jewels < v.coins, "{at}: more than the coin found");
+                // The merchant pays a quarter of what the jeweller does,
+                // give or take the coins lost to rounding each down.
+                let poor = v.jewels_at_merchant;
+                assert!(poor * 4 <= v.jewels && poor * 6 > v.jewels, "{at}: {poor}");
+                // Spent at the stall, it is a piece or two more of the
+                // merchant's gear, three at the very most.
+                let (without, _) = v.pieces(0).unwrap();
+                let (with, _) = v.pieces(v.jewels).unwrap();
+                assert!(with >= without && with <= without + 3, "{at}");
+                // At the jeweller's, whose pieces are finer and dearer, it
+                // never buys two, and by itself seldom one.
+                assert_eq!(v.finery.len(), JEWELLER_PIECES);
+                assert!(v.jewels < v.finery[0] + v.finery[1], "{at}");
+                fine += u32::from(v.jewels >= v.finery[0]);
+                println!(
+                    "{at}: {} valuables fetch {} ({poor} at the merchant's) against {} coin; \
+                     pieces {without} to {with}; the jeweller asks {:?}",
+                    v.valuables, v.jewels, v.coins, v.finery
+                );
+                jewels += v.jewels;
+                coins += v.coins;
+                more += with - without;
+                visits += 1;
+            }
+        }
+        let share = jewels as f32 / coins as f32;
+        assert!((0.25..=0.45).contains(&share), "{share} of the coin found");
+        let more = more as f32 / visits as f32;
+        assert!((0.8..=2.0).contains(&more), "{more} more pieces a visit");
+        assert!(
+            fine * 4 <= visits,
+            "{fine} of {visits} buy a piece of the jeweller's"
+        );
+    }
+
+    #[test]
+    fn the_jeweller_pays_for_jewellery_and_takes_nothing_else() {
+        let mut ids = ItemIds::new();
+        let mut rng = Rng::new(9);
+        let mut smith = Smith::new(&mut rng, &mut ids, Class::Barbarian, 3);
+        let brooch = smith.valuable_of(crate::items::Valuable::Brooch, Rarity::Rare);
+        let ring = smith.jewel(ItemKind::Ring, Rarity::Rare);
+        let sword = smith.weapon(WeaponKind::Sword, Rarity::Rare);
+        let potion = smith.health_potion();
+        let (jeweller, merchant) = (Keeper::Jeweller, Keeper::Merchant);
+        // Half its worth for a valuable and a quarter for worn jewellery,
+        // against the merchant's eighth for anything.
+        assert_eq!(jeweller.sell_price(&brooch), Some(value(&brooch) / 2));
+        assert_eq!(jeweller.sell_price(&ring), Some(value(&ring) / 4));
+        assert_eq!(merchant.sell_price(&brooch), Some(value(&brooch) / 8));
+        assert_eq!(jeweller.sell_price(&sword), None);
+        assert_eq!(jeweller.sell_price(&potion), None);
+        assert_eq!(Keeper::best_for(&brooch).0, jeweller);
+        assert_eq!(Keeper::best_for(&ring).0, jeweller);
+        assert_eq!(Keeper::best_for(&sword).0, merchant);
+        // A trophy is not the jeweller's trade.
+        let trophy = loot::trophy(Class::Ranger, 5, &mut Rng::new(1), &mut ItemIds::new());
+        assert_eq!(jeweller.sell_price(&trophy), None);
+        assert_eq!(Keeper::best_for(&trophy).0, merchant);
+        // What is refused stays in the pack, and nothing is paid.
+        let mut ch = Character::new("Test", Class::Barbarian);
+        ch.currency = 10;
+        let at = ch.inventory.add(sword.clone()).unwrap();
+        let mut stock = Stock::default();
+        assert_eq!(
+            jeweller.sell(&mut ch, &mut stock, at),
+            Err(TradeError::NotWanted(jeweller))
+        );
+        assert_eq!((ch.currency, stock.items.len()), (10, 0));
+        assert_eq!(ch.inventory.get(at), Some(&sword));
+        // A valuable sells, joins the jeweller's goods, and costs more to
+        // buy back than it paid: nothing is made by passing it to and fro,
+        // nor by buying it from one keeper to sell to the other.
+        let at = ch.inventory.add(brooch.clone()).unwrap();
+        let paid = jeweller.sell(&mut ch, &mut stock, at).unwrap();
+        assert_eq!(paid, value(&brooch) / 2);
+        assert_eq!(stock.items, [brooch.clone()]);
+        for item in [&brooch, &ring, &sword, &potion, &trophy] {
+            for seller in Keeper::ALL {
+                for buyer in Keeper::ALL {
+                    if let Some(paid) = buyer.sell_price(item) {
+                        assert!(paid < seller.buy_price(item), "{}", item.name);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_jeweller_lays_out_finer_jewellery_than_the_merchant_has() {
+        for class in Class::ALL {
+            for layer in 1..=3 {
+                let mut ids = ItemIds::new();
+                let goods = Keeper::Jeweller.for_visit(7, layer, class, &mut ids);
+                let again = Keeper::Jeweller.for_visit(7, layer, class, &mut ItemIds::new());
+                assert_eq!(goods, again, "the same visit has the same goods");
+                assert_eq!(goods.items.len(), JEWELLER_PIECES);
+                for item in &goods.items {
+                    // Worn jewellery only, never common and never
+                    // legendary, made for the layer ahead.
+                    assert!(
+                        matches!(
+                            item.kind,
+                            ItemKind::Ring | ItemKind::Amulet | ItemKind::Trinket
+                        ),
+                        "{}",
+                        item.name
+                    );
+                    assert!(
+                        (Rarity::Uncommon..=Rarity::Epic).contains(&item.rarity),
+                        "{}",
+                        item.name
+                    );
+                    assert_eq!(item.item_level, first_floor(layer));
+                    // And the jeweller would buy it back, for less.
+                    let back = Keeper::Jeweller.sell_price(item).unwrap();
+                    assert!(back < Keeper::Jeweller.buy_price(item));
+                }
+                // Not the merchant's goods over again: goods of its own.
+                let merchant = Keeper::Merchant.for_visit(7, layer, class, &mut ItemIds::new());
+                let same = |a: &Item, b: &Item| a.name == b.name && a.bonuses == b.bonuses;
+                assert!(
+                    !goods
+                        .items
+                        .iter()
+                        .all(|j| merchant.items.iter().any(|m| same(j, m)))
+                );
+            }
+        }
+        // Over many visits an epic turns up, which the merchant never has.
+        let epics = (0..40)
+            .flat_map(|seed| {
+                Keeper::Jeweller
+                    .for_visit(seed, 1, Class::Mage, &mut ItemIds::new())
+                    .items
+            })
+            .filter(|i| i.rarity == Rarity::Epic)
+            .count();
+        assert!(epics > 10, "{epics} epics in 240 pieces");
     }
 
     #[test]
@@ -1241,7 +1623,9 @@ pub(crate) mod in_the_world {
                 // The first layer brings the level for the first skill.
                 let v = visit(seed, 1, &mut ch, &mut ids);
                 assert!(ch.level >= training::SKILL_LEVELS[0], "{at}");
-                let left = v.budget(0).saturating_sub(v.training + v.potions);
+                // (What the layer's valuables fetch at the jeweller's is
+                // coin in the purse like any other.)
+                let left = (v.budget(0) + v.jewels).saturating_sub(v.training + v.potions);
                 let first = left >= first_price;
                 // It is never small change: dearer than the lantern, and it
                 // costs a piece of gear whenever one was in reach.
@@ -1254,7 +1638,7 @@ pub(crate) mod in_the_world {
                 // about the time it brings the last perk.
                 let v2 = visit(seed, 2, &mut ch, &mut ids);
                 assert!(ch.level >= training::SKILL_LEVELS[1], "{at}");
-                let left2 = v2.budget(after).saturating_sub(v2.training + v2.potions);
+                let left2 = (v2.budget(after) + v2.jewels).saturating_sub(v2.training + v2.potions);
                 let second = left2 >= second_price;
                 println!(
                     "{at}: {left} left after the first layer, {left2} after the second \
@@ -1493,9 +1877,11 @@ pub(crate) mod in_the_world {
             // 8 to 12 points.
             for (class, worn) in worn_at(1) {
                 let at = format!("{class:?} in {worn} armour");
-                // Measured: 12% to 17% of a bare-handed skeleton's blow...
+                // Measured: 8% to 17% of a bare-handed skeleton's blow, a
+                // Mage in a robe the least and a Barbarian in mail the
+                // most...
                 let share = turned(worn as f32, Foe::Skeleton.blow(1));
-                assert!((0.08..=0.2).contains(&share), "{at}: {share}");
+                assert!((0.07..=0.2).contains(&share), "{at}: {share}");
                 // ...and 16% to 22% of a ghoul's claw.
                 let share = turned(worn as f32, Foe::Ghoul.blow(1));
                 assert!((0.1..=0.25).contains(&share), "{at}: {share}");

@@ -40,7 +40,7 @@ pub struct Townsfolk {
 
 /// The townsfolk models, in the order [`crate::town::Role::ALL`] lists the
 /// roles.
-pub const TOWNSFOLK: [Model; 2] = [Model::Merchant, Model::Trainer];
+pub const TOWNSFOLK: [Model; 3] = [Model::Merchant, Model::Trainer, Model::Jeweller];
 
 /// Where `model`'s head turns and its eyes are, if it is one of the
 /// townsfolk.

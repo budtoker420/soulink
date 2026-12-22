@@ -457,14 +457,7 @@ fn hit_of(kind: EnemyKind) -> SoundId {
 /// weight: a barrel lower and hollower, a chair lighter, a table or a
 /// bookshelf heavier still; a knock on clay is a lighter, higher tock.
 fn prop_cue(kind: PropKind, pos: Vec2, broken: bool) -> Cue {
-    let (rate, gain) = match kind {
-        PropKind::Barrel => (0.85, 1.0),
-        PropKind::Crate => (1.0, 0.95),
-        PropKind::Chair => (1.15, 0.75),
-        PropKind::Table => (0.82, 1.1),
-        PropKind::Shelf => (0.78, 1.15),
-        PropKind::Urn => (1.0, 1.0),
-    };
+    let (rate, gain) = kind.def().voice;
     let cue = match (kind.stuff(), broken) {
         (Stuff::Wood, true) => Cue::new(SoundId::WoodSmash).rate(rate),
         (Stuff::Clay, true) => Cue::new(SoundId::ClaySmash).rate(rate),
@@ -1068,11 +1061,14 @@ pub fn train_cue() -> Option<Cue> {
 /// One of the townsfolk at `pos` greeting a player who starts to deal with
 /// them: the merchant's hum or the trainer's grunt, from where they stand.
 pub fn greet_cue(role: crate::town::Role, pos: Vec2) -> Option<Cue> {
-    let id = match role {
-        crate::town::Role::Merchant => SoundId::GreetMerchant,
-        crate::town::Role::Trainer => SoundId::GreetTrainer,
+    let (id, rate) = match role {
+        crate::town::Role::Merchant => (SoundId::GreetMerchant, 1.0),
+        crate::town::Role::Trainer => (SoundId::GreetTrainer, 1.0),
+        // The jeweller hums a greeting as the merchant does, pitched up:
+        // a smaller, brisker voice, until it has one of its own.
+        crate::town::Role::Jeweller => (SoundId::GreetMerchant, 1.1),
     };
-    Some(Cue::new(id).at(pos))
+    Some(Cue::new(id).at(pos).rate(rate))
 }
 
 /// How a sound at a place is heard from the listener.

@@ -30,7 +30,7 @@ use crate::{
         GAP, GOLD, MESSAGE_TIME, Rect, SELECT, SHEEN, ScreenInput, StatusText,
     },
     items::{BACKPACK_SIZE, BELT_SIZE, Character, Class, Item, Place, Slot},
-    shop::{self, Stock, TradeError},
+    shop::{Keeper, Stock, TradeError},
 };
 
 // ---------------------------------------------------------------------------
@@ -814,6 +814,8 @@ pub enum ShopFocus {
 /// The screen's state between ticks.
 #[derive(Debug, Clone)]
 pub struct ShopScreen {
+    /// Who is across the counter: whose prices and words these are.
+    keeper: Keeper,
     side: Side,
     /// The selected goods, and the selected cell of the player's: each side
     /// keeps its own, so crossing back finds it again.
@@ -836,8 +838,15 @@ impl Default for ShopScreen {
 }
 
 impl ShopScreen {
+    /// The merchant's screen.
     pub fn new() -> Self {
+        Self::of(Keeper::Merchant)
+    }
+
+    /// The screen for trading with `keeper`.
+    pub fn of(keeper: Keeper) -> Self {
         Self {
+            keeper,
             side: Side::Goods,
             goods: 0,
             own: Place::Backpack(0),
@@ -1027,7 +1036,7 @@ impl ShopScreen {
         match self.focus() {
             ShopFocus::Goods(i) => {
                 let before = ch.currency;
-                match shop::buy(ch, stock, i) {
+                match self.keeper.buy(ch, stock, i) {
                     Ok(place) => {
                         let paid = before.saturating_sub(ch.currency);
                         out.spent += paid;
@@ -1044,7 +1053,7 @@ impl ShopScreen {
             },
             ShopFocus::Own(place) => {
                 let name = ch.inventory.get(place).map(|it| it.name.clone());
-                match shop::sell(ch, stock, place) {
+                match self.keeper.sell(ch, stock, place) {
                     Ok(paid) => {
                         out.earned += paid;
                         let name = name.unwrap_or_default();
@@ -1079,8 +1088,8 @@ impl ShopScreen {
         f.draw_header(
             ui,
             Portrait::Coins,
-            "Merchant",
-            "Buys and sells",
+            self.keeper.def().name,
+            self.keeper.def().trade,
             ch.currency,
         );
 
@@ -1100,7 +1109,7 @@ impl ShopScreen {
             lp.x,
             lp.right(),
             lp.y - HEAD_H * k,
-            "Goods",
+            self.keeper.def().goods,
             Some((&note, DIM_TEXT)),
         );
         l.list.draw_frame(ui, k, scroll, len);
@@ -1114,7 +1123,7 @@ impl ShopScreen {
             let Some(item) = stock.items.get(index) else {
                 break;
             };
-            draw_goods_row(f, ui, *row, item, ch.currency);
+            draw_goods_row(f, ui, *row, item, self.keeper.buy_price(item), ch.currency);
             let next = index + 1 < len && i + 1 < l.list.visible();
             if next {
                 let y = row.bottom() + (GOODS_PITCH - GOODS_ROW) / 2.0 * k;
@@ -1145,7 +1154,7 @@ impl ShopScreen {
 
         // The status bar, the hints, and the selection and mouse frames.
         let target = self.status_focus();
-        let (text, note) = status(ch, stock, target, depth);
+        let (text, note) = status_for(self.keeper, ch, stock, target, depth);
         f.draw_status(ui, text, self.notice.text(), note);
         f.draw_hints(ui, SHOP_HINTS, SHOP_HINTS_SHORT);
         let rect_of = |focus: ShopFocus| match focus {
@@ -1186,7 +1195,7 @@ pub const SHOP_HINTS_SHORT: &str = "Esc close   Arrows move   Space other side  
 /// One of the merchant's goods: its well and icon, its name in its
 /// rarity's colour, what it is, and its price, red when the purse falls
 /// short, with by how much.
-fn draw_goods_row(f: &TownFrame, ui: &mut Ui, r: Rect, item: &Item, held: u64) {
+fn draw_goods_row(f: &TownFrame, ui: &mut Ui, r: Rect, item: &Item, price: u64, held: u64) {
     let k = f.k();
     let well = Rect::new(r.x, r.y, r.h, r.h);
     let rc = inv::rarity_color(item.rarity);
@@ -1201,7 +1210,6 @@ fn draw_goods_row(f: &TownFrame, ui: &mut Ui, r: Rect, item: &Item, held: u64) {
         inv::draw_enchant_mark(ui, well, k);
     }
 
-    let price = shop::buy_price(item);
     let short = held < price;
     let (body, small) = (f.body(), f.small());
     let right = r.right() - 8.0 * k;
@@ -1225,7 +1233,20 @@ fn draw_goods_row(f: &TownFrame, ui: &mut Ui, r: Rect, item: &Item, held: u64) {
 /// What the status bar says about `focus` for a character facing the floor
 /// at `depth`, and the note on the right of its detail line: the price to
 /// pay or to be paid.
+#[cfg(test)]
 fn status(
+    ch: &Character,
+    stock: &Stock,
+    focus: ShopFocus,
+    depth: u32,
+) -> (StatusText, Option<(String, Color)>) {
+    status_for(Keeper::Merchant, ch, stock, focus, depth)
+}
+
+/// As [`status`], dealing with `keeper`: their prices, and their word for
+/// what they will not take.
+fn status_for(
+    keeper: Keeper,
     ch: &Character,
     stock: &Stock,
     focus: ShopFocus,
@@ -1235,12 +1256,12 @@ fn status(
         ShopFocus::Goods(i) => match stock.items.get(i) {
             Some(item) => {
                 let text = goods_status(ch, item, depth);
-                let note = cost_note("Price", shop::buy_price(item), ch.currency);
+                let note = cost_note("Price", keeper.buy_price(item), ch.currency);
                 (text, Some(note))
             }
             None => {
                 let text = (
-                    "Merchant".to_string(),
+                    keeper.def().name.to_string(),
                     DIM_TEXT,
                     "Nothing left for sale".to_string(),
                     Vec::new(),
@@ -1252,10 +1273,26 @@ fn status(
             let text = inv::cell_status(ch, place, depth);
             let note = ch.inventory.get(place).map(|item| match place {
                 Place::Equipped(_) => (WORN_NOT_SOLD.to_string(), DIM_TEXT),
-                _ => (format!("Sells for {}", shop::sell_price(item)), GOLD),
+                _ => sale_note(keeper, item),
             });
             (text, note)
         }
+    }
+}
+
+/// What the status bar says `keeper` would pay for `item`, or that they will
+/// not take it; and where it would fetch more, if another keeper pays more
+/// for it, so nobody sells a gold brooch to the merchant unawares.
+pub(crate) fn sale_note(keeper: Keeper, item: &Item) -> (String, Color) {
+    let Some(paid) = keeper.sell_price(item) else {
+        return (keeper.def().refusal.to_string(), DIM_TEXT);
+    };
+    let (best, most) = Keeper::best_for(item);
+    if best != keeper && most > paid {
+        let who = best.def().name.to_ascii_lowercase();
+        (format!("Sells for {paid}  (the {who} pays {most})"), GOLD)
+    } else {
+        (format!("Sells for {paid}"), GOLD)
     }
 }
 
@@ -1282,6 +1319,7 @@ fn goods_status(ch: &Character, item: &Item, depth: u32) -> StatusText {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shop;
     use crate::{
         items::{Attributes, ItemId, ItemIds, ItemKind, Rarity, WeaponKind},
         loot::Smith,
@@ -1807,8 +1845,17 @@ mod tests {
         let ring = ch.inventory.get(Place::Backpack(2)).unwrap().clone();
         let ((title, ..), note) = status(&ch, &stock, ShopFocus::Own(Place::Backpack(2)), 1);
         assert_eq!(title, ring.name);
+        // And since the jeweller pays more for a ring, it says so.
         let paid = shop::sell_price(&ring);
-        assert_eq!(note, Some((format!("Sells for {paid}"), GOLD)));
+        let more = Keeper::Jeweller.sell_price(&ring).unwrap();
+        assert!(more > paid);
+        let line = format!("Sells for {paid}  (the jeweller pays {more})");
+        assert_eq!(note, Some((line, GOLD)));
+        // The jeweller's own screen names its own price, and turns away
+        // what is not jewellery.
+        let at = ShopFocus::Own(Place::Backpack(2));
+        let (_, note) = status_for(Keeper::Jeweller, &ch, &stock, at, 1);
+        assert_eq!(note, Some((format!("Sells for {more}"), GOLD)));
         // Worn: not for sale. Empty: nothing.
         let (_, note) = status(&ch, &stock, ShopFocus::Own(Place::Equipped(Slot::Head)), 1);
         assert_eq!(note.map(|n| n.0), Some(WORN_NOT_SOLD.to_string()));

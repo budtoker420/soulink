@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 
 pub const USAGE: &str = "\
-usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--inventory] [--loot] [--waystone] [--enchanted] [--xp <n>] [--skills] [--coins <n>] [--class <name>] [--trait <name>] [--trait-count <n>] [--town] [--shop] [--trainer] [--attack <seconds>] [--use-skill <z|x>] [--explored] [--map-screen] [--settings] [--lines <n>] [--class-select] [--saves] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--textures <file.png>] [--layer <name>]
+usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--inventory] [--loot] [--waystone] [--enchanted] [--xp <n>] [--skills] [--coins <n>] [--class <name>] [--trait <name>] [--trait-count <n>] [--town] [--shop] [--trainer] [--jeweller] [--valuables] [--attack <seconds>] [--use-skill <z|x>] [--explored] [--map-screen] [--settings] [--lines <n>] [--class-select] [--saves] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--textures <file.png>] [--layer <name>]
 
   --seed <u64>          run seed (default: a new one each game; 1 with
                         --screenshot or --map, so they come out the same)
@@ -63,6 +63,10 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
                         open, in the town
   --trainer             with --screenshot: picture the trainer's screen
                         open, in the town
+  --jeweller            with --screenshot: picture the jeweller's screen
+                        open, in the town
+  --valuables           start with a valuable of every kind in the pack,
+                        one of each rarity among them
   --explored            start with the floor already explored, so the map
                         is filled in
   --map-screen          with --screenshot: picture the full map open
@@ -139,6 +143,10 @@ pub struct Options {
     pub town: bool,
     pub shop: bool,
     pub trainer: bool,
+    /// Picture the jeweller's screen.
+    pub jeweller: bool,
+    /// Start with a valuable of every kind in the pack.
+    pub valuables: bool,
     pub class: Option<String>,
     /// The trait to start with, as named on the command line.
     pub run_trait: Option<String>,
@@ -214,6 +222,8 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
             "--town" => opts.town = true,
             "--shop" => opts.shop = true,
             "--trainer" => opts.trainer = true,
+            "--jeweller" => opts.jeweller = true,
+            "--valuables" => opts.valuables = true,
             "--explored" => opts.explored = true,
             "--map-screen" => opts.map_screen = true,
             "--settings" => opts.settings = true,

@@ -34,6 +34,7 @@ use engine::{
 
 use crate::{
     actors::{self, ModelSet},
+    loot::{Source, Trove},
     models::{self, Model},
     rng::Rng,
     torches::Torch,
@@ -41,6 +42,12 @@ use crate::{
 };
 
 /// A thing that stands on the floor and can be smashed. Solid until it is.
+///
+/// Every kind and what sets it apart is one [`PropDef`] row
+/// ([`PropKind::def`]). To add a kind: its variant here and in
+/// [`PropKind::ALL`], its row, a model, and where it stands
+/// ([`Placer::furnish`], or [`Placer::troves`] for one that holds
+/// treasure).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PropKind {
     Barrel,
@@ -49,6 +56,12 @@ pub enum PropKind {
     Table,
     Chair,
     Shelf,
+    /// An iron-bound strongbox somebody hid: a trove (see
+    /// [`crate::loot::Trove`]).
+    Coffer,
+    /// A gilt casket on a plinth, laid up in a crypt: a trove, and the
+    /// richer of the two.
+    Reliquary,
 }
 
 /// What a prop is made of: how it sounds and what it leaves.
@@ -58,34 +71,139 @@ pub enum Stuff {
     Clay,
 }
 
+/// Everything that is one kind of prop's own.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PropDef {
+    /// What it is called.
+    pub name: &'static str,
+    /// Its model while it stands.
+    pub model: Model,
+    /// What it is made of: how it sounds and what it leaves.
+    pub stuff: Stuff,
+    /// Collision radius in tiles.
+    pub radius: f32,
+    /// How many blows it takes to smash: a light swing or a shot is one, a
+    /// finisher or a heavy two.
+    pub blows: u8,
+    /// What its loot is rolled as, if anything may be inside.
+    pub holds: Option<Source>,
+    /// How it sounds struck, against its stuff's own sound: how fast the
+    /// sound is played (lower is deeper and hollower) and how loud.
+    pub voice: (f32, f32),
+    /// The character [`map_text`] draws for it.
+    pub glyph: char,
+}
+
 impl PropKind {
+    /// Every kind, in declaration order.
     #[cfg(test)]
-    pub const ALL: [PropKind; 6] = [
+    pub const ALL: [PropKind; 8] = [
         PropKind::Barrel,
         PropKind::Crate,
         PropKind::Urn,
         PropKind::Table,
         PropKind::Chair,
         PropKind::Shelf,
+        PropKind::Coffer,
+        PropKind::Reliquary,
     ];
 
-    /// Its model while it stands.
-    pub fn model(self) -> Model {
+    /// Its row. Wood tells its kinds apart by pitch and weight: a barrel
+    /// lower and hollower, a chair lighter, a table or a bookshelf heavier
+    /// still. A coffer is small, thick and banded with iron, so it takes
+    /// two blows and sounds dull; a reliquary's thin gilt work rings high.
+    pub const fn def(self) -> &'static PropDef {
         match self {
-            PropKind::Barrel => Model::Barrel,
-            PropKind::Crate => Model::Crate,
-            PropKind::Urn => Model::Urn,
-            PropKind::Table => Model::Table,
-            PropKind::Chair => Model::Chair,
-            PropKind::Shelf => Model::Shelf,
+            PropKind::Barrel => &PropDef {
+                name: "Barrel",
+                model: Model::Barrel,
+                stuff: Stuff::Wood,
+                radius: 0.19,
+                blows: 1,
+                holds: Some(Source::Breakable),
+                voice: (0.85, 1.0),
+                glyph: 'o',
+            },
+            PropKind::Crate => &PropDef {
+                name: "Crate",
+                model: Model::Crate,
+                stuff: Stuff::Wood,
+                radius: 0.24,
+                blows: 1,
+                holds: Some(Source::Breakable),
+                voice: (1.0, 0.95),
+                glyph: 'x',
+            },
+            PropKind::Urn => &PropDef {
+                name: "Urn",
+                model: Model::Urn,
+                stuff: Stuff::Clay,
+                radius: 0.15,
+                blows: 1,
+                holds: Some(Source::Breakable),
+                voice: (1.0, 1.0),
+                glyph: 'u',
+            },
+            PropKind::Table => &PropDef {
+                name: "Table",
+                model: Model::Table,
+                stuff: Stuff::Wood,
+                radius: 0.3,
+                blows: 2,
+                holds: None,
+                voice: (0.82, 1.1),
+                glyph: 'T',
+            },
+            PropKind::Chair => &PropDef {
+                name: "Chair",
+                model: Model::Chair,
+                stuff: Stuff::Wood,
+                radius: 0.15,
+                blows: 1,
+                holds: None,
+                voice: (1.15, 0.75),
+                glyph: 'h',
+            },
+            PropKind::Shelf => &PropDef {
+                name: "Bookshelf",
+                model: Model::Shelf,
+                stuff: Stuff::Wood,
+                radius: 0.3,
+                blows: 2,
+                holds: None,
+                voice: (0.78, 1.15),
+                glyph: '=',
+            },
+            PropKind::Coffer => &PropDef {
+                name: "Coffer",
+                model: Model::Coffer,
+                stuff: Stuff::Wood,
+                radius: 0.2,
+                blows: 2,
+                holds: Some(Source::Trove(Trove::Coffer)),
+                voice: (0.7, 1.1),
+                glyph: '$',
+            },
+            PropKind::Reliquary => &PropDef {
+                name: "Reliquary",
+                model: Model::Reliquary,
+                stuff: Stuff::Clay,
+                radius: 0.17,
+                blows: 1,
+                holds: Some(Source::Trove(Trove::Reliquary)),
+                voice: (1.18, 1.0),
+                glyph: '%',
+            },
         }
     }
 
+    /// Its model while it stands.
+    pub fn model(self) -> Model {
+        self.def().model
+    }
+
     pub fn stuff(self) -> Stuff {
-        match self {
-            PropKind::Urn => Stuff::Clay,
-            _ => Stuff::Wood,
-        }
+        self.def().stuff
     }
 
     /// What lies where it stood once it is smashed.
@@ -98,40 +216,37 @@ impl PropKind {
 
     /// Collision radius in tiles.
     pub fn radius(self) -> f32 {
-        match self {
-            PropKind::Barrel => 0.19,
-            PropKind::Crate => 0.24,
-            PropKind::Urn => 0.15,
-            PropKind::Table => 0.3,
-            PropKind::Chair => 0.15,
-            PropKind::Shelf => 0.3,
-        }
+        self.def().radius
     }
 
     /// How many blows it takes to smash: a light swing or a shot is one, a
     /// finisher or a heavy two.
     pub fn blows(self) -> u8 {
-        match self {
-            PropKind::Table | PropKind::Shelf => 2,
-            _ => 1,
-        }
+        self.def().blows
     }
 
-    /// Whether something may be inside: the barrel, the crate and the urn.
+    /// What its loot is rolled as, if anything may be inside: a barrel's,
+    /// a crate's and an urn's as a breakable's, a coffer's and a
+    /// reliquary's as their trove's.
+    pub fn holds(self) -> Option<Source> {
+        self.def().holds
+    }
+
+    /// Whether something may be inside.
     pub fn holds_loot(self) -> bool {
-        matches!(self, PropKind::Barrel | PropKind::Crate | PropKind::Urn)
+        self.holds().is_some()
+    }
+
+    /// Whether it is one of the many a floor is furnished with that
+    /// mostly hold nothing: the barrel, the crate and the urn.
+    #[cfg(test)]
+    pub fn is_breakable(self) -> bool {
+        self.holds() == Some(Source::Breakable)
     }
 
     /// The character [`map_text`] draws for it.
     pub fn to_char(self) -> char {
-        match self {
-            PropKind::Barrel => 'o',
-            PropKind::Crate => 'x',
-            PropKind::Urn => 'u',
-            PropKind::Table => 'T',
-            PropKind::Chair => 'h',
-            PropKind::Shelf => '=',
-        }
+        self.def().glyph
     }
 }
 
@@ -260,6 +375,10 @@ pub struct Decor {
 /// Names this purpose's random streams.
 const SALT: u64 = 0x0000_6465_636f_7200;
 const LOOT_SALT: u64 = 0x0000_6465_636f_724c;
+/// The troves' own streams: where they stand and what they hold. Apart
+/// from the rest, so a floor is furnished as it was before there were any.
+const TROVE_SALT: u64 = 0x0000_7472_6f76_6500;
+const TROVE_LOOT_SALT: u64 = 0x0000_7472_6f76_654c;
 
 /// The four ways from a tile to a tile beside it.
 const STEPS: [(i32, i32); 4] = [(0, -1), (1, 0), (0, 1), (-1, 0)];
@@ -314,6 +433,22 @@ const CORRIDOR: Gathers = Gathers {
 };
 
 impl Theme {
+    /// The trove a room of this kind may hold, and the chance it does. A
+    /// floor's rooms come to about two troves between them (see
+    /// `a_floor_holds_a_trove_or_two`).
+    fn trove(self) -> (PropKind, f32) {
+        match self {
+            Theme::Store => (PropKind::Coffer, 0.06),
+            Theme::Quarters => (PropKind::Coffer, 0.08),
+            Theme::Crypt => (PropKind::Reliquary, 0.085),
+            Theme::Ruin => (PropKind::Coffer, 0.03),
+            // Whoever sealed the room left their strongbox in it.
+            Theme::Hoard => (PropKind::Coffer, 0.15),
+            // What the lord was buried with.
+            Theme::Arena => (PropKind::Reliquary, 0.4),
+        }
+    }
+
     fn gathers(self) -> Gathers {
         // An ordinary room, then what its character adds.
         let base = Gathers {
@@ -363,6 +498,7 @@ pub fn place(floor: &Floor, torches: &[Torch], seed: u64) -> Decor {
     for (i, &theme) in themes.iter().enumerate() {
         p.furnish(&floor.rooms[i], theme);
     }
+    p.troves(&themes);
     p.gather(&themes);
     Decor {
         props: p.props,
@@ -374,6 +510,10 @@ struct Placer<'a> {
     f: &'a Floor,
     rng: Rng,
     loot: Rng,
+    /// The troves' streams (see [`TROVE_SALT`]): where they stand, taken
+    /// when they are stood, and what they hold.
+    troves: Option<Rng>,
+    trove_loot: Rng,
     /// Tiles nothing more may stand on: where an enemy or a chest starts,
     /// the tiles beside a chest, the entrance, and every tile a prop has
     /// taken.
@@ -394,6 +534,8 @@ impl<'a> Placer<'a> {
             f,
             rng: Rng::for_floor(seed, f.depth, SALT),
             loot: Rng::for_floor(seed, f.depth, LOOT_SALT),
+            troves: Some(Rng::for_floor(seed, f.depth, TROVE_SALT)),
+            trove_loot: Rng::for_floor(seed, f.depth, TROVE_LOOT_SALT),
             taken: vec![false; n],
             solid: vec![false; n],
             torches: torches
@@ -581,6 +723,65 @@ impl<'a> Placer<'a> {
                 }
             }
         }
+    }
+
+    /// Stands the troves: a coffer or a reliquary here and there, each
+    /// against a wall with its back to it, in a corner where there is one.
+    /// What a room was says which and how likely: a coffer is hidden where
+    /// people lived and kept things, a reliquary laid up among the dead.
+    /// After the rest of the furnishing and from streams of their own, so
+    /// nothing else on the floor stands differently for them.
+    fn troves(&mut self, themes: &[Theme]) {
+        let mut rng = self.troves.take().expect("the troves are stood once");
+        std::mem::swap(&mut self.rng, &mut rng);
+        std::mem::swap(&mut self.loot, &mut self.trove_loot);
+        for (i, &theme) in themes.iter().enumerate() {
+            let (kind, chance) = theme.trove();
+            // Rolled for every room, so one room's lot never shifts
+            // another's.
+            let stands = self.rng.chance(chance);
+            let corner = self.rng.chance(0.75);
+            let pick = self.rng.unit();
+            let out = self.rng.range(0.03, 0.07);
+            if stands {
+                self.trove(&self.f.rooms[i].clone(), kind, corner, pick, out);
+            }
+        }
+        std::mem::swap(&mut self.rng, &mut rng);
+        std::mem::swap(&mut self.loot, &mut self.trove_loot);
+    }
+
+    /// One trove of `kind` against a wall of `room`: in a corner if
+    /// `corner` and there is one, the `pick`th of the spots to be had, its
+    /// back `out` from the wall.
+    fn trove(&mut self, room: &Room, kind: PropKind, corner: bool, pick: f32, out: f32) {
+        let spots = self.wall_spots(room);
+        let corners: Vec<(i32, i32)> = spots
+            .iter()
+            .copied()
+            .filter(|&(x, y)| self.walls(x, y).len() >= 2)
+            .collect();
+        let from = if corner && !corners.is_empty() {
+            &corners
+        } else {
+            &spots
+        };
+        if from.is_empty() {
+            return;
+        }
+        let (x, y) = from[((pick * from.len() as f32) as usize).min(from.len() - 1)];
+        // Its back to the first wall it stands by, clear of a torch if
+        // there is a wall without one.
+        let walls = self.walls(x, y);
+        let wall = walls
+            .iter()
+            .copied()
+            .find(|&w| !self.torches.contains(&((x, y), w)))
+            .unwrap_or(walls[0]);
+        let to_wall = Vec2::new(wall.0 as f32, wall.1 as f32);
+        let facing = -to_wall;
+        let pos = Vec2::new(x as f32 + 0.5, y as f32 + 0.5) + to_wall * (0.5 - kind.radius() - out);
+        self.stand(kind, pos, facing.x.atan2(-facing.y));
     }
 
     /// The tiles of `room` against a wall where a prop may stand.
@@ -881,7 +1082,8 @@ pub fn draw(scene: &mut Scene, models: &ModelSet, props: &[Prop], camera: Vec2) 
 
 /// `floor` as text with what stands on it drawn over its tiles, for
 /// `--map`: spawns as [`Floor::to_ascii_with_spawns`] draws them, then `o`
-/// barrel, `x` crate, `u` urn, `T` table, `h` chair, `=` bookshelf.
+/// barrel, `x` crate, `u` urn, `T` table, `h` chair, `=` bookshelf, `$`
+/// coffer, `%` reliquary.
 pub fn map_text(floor: &Floor, props: &[Prop]) -> String {
     let mut grid: Vec<Vec<char>> = floor
         .to_ascii_with_spawns()
@@ -1155,7 +1357,7 @@ mod tests {
         let mut kinds: HashSet<PropKind> = HashSet::new();
         let mut models: HashSet<Model> = HashSet::new();
         for (floor, _, decor) in floors() {
-            let holds = decor.props.iter().filter(|p| p.kind.holds_loot()).count();
+            let holds = decor.props.iter().filter(|p| p.kind.is_breakable()).count();
             containers.push(holds);
             kinds.extend(decor.props.iter().map(|p| p.kind));
             models.extend(decor.litter.iter().map(|l| l.model));
@@ -1198,6 +1400,58 @@ mod tests {
         assert!(containers.iter().all(|&n| (20..=90).contains(&n)));
         assert_eq!(kinds.len(), PropKind::ALL.len(), "{kinds:?}");
         assert_eq!(models.len(), 5, "{models:?}");
+    }
+
+    #[test]
+    fn a_floor_holds_a_trove_or_two() {
+        let (mut coffers, mut reliquaries, mut seen) = (0usize, 0usize, 0usize);
+        for (floor, _, decor) in floors() {
+            let count = |kind| decor.props.iter().filter(|p| p.kind == kind).count();
+            coffers += count(PropKind::Coffer);
+            reliquaries += count(PropKind::Reliquary);
+            seen += 1;
+            for p in &decor.props {
+                let Some(Source::Trove(_)) = p.kind.holds() else {
+                    continue;
+                };
+                // Against a wall, its back to it, in a room.
+                let (x, y) = p.tile;
+                assert!(floor.room_at(x as u32, y as u32).is_some());
+                let (s, c) = p.yaw.sin_cos();
+                let behind = p.pos - Vec2::new(s, -c) * 0.5;
+                assert!(
+                    matches!(
+                        floor.tile(behind.x.floor() as i32, behind.y.floor() as i32),
+                        Tile::Wall | Tile::SecretDoor
+                    ),
+                    "depth {}: a {:?} at {:?} stands out in the room",
+                    floor.depth,
+                    p.kind,
+                    p.pos
+                );
+                // Each has a seed of its own to roll what it holds from.
+                assert!(
+                    decor
+                        .props
+                        .iter()
+                        .filter(|q| q.loot_seed == p.loot_seed)
+                        .count()
+                        == 1
+                );
+            }
+        }
+        let per = |n: usize| n as f32 / seen as f32;
+        // Few enough to be a find, enough that most floors have one.
+        assert!(
+            (0.8..=2.0).contains(&per(coffers)),
+            "{} coffers",
+            per(coffers)
+        );
+        assert!(
+            (0.2..=0.8).contains(&per(reliquaries)),
+            "{} reliquaries",
+            per(reliquaries)
+        );
     }
 
     #[test]

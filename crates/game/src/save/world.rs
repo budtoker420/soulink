@@ -66,6 +66,7 @@ impl World {
             Some(town) => Spot::Town {
                 leads_to: town.leads_to,
                 stock: town.stock.items.clone(),
+                jewels: Some(town.jewels.items.clone()),
                 // On a visit by waystone, the floor it goes back to.
                 back: self.parked.as_ref().map(|parked| Back {
                     pos: parked.pos,
@@ -156,6 +157,7 @@ impl World {
             Spot::Town {
                 leads_to,
                 stock,
+                jewels,
                 back,
             } => {
                 // A visit by waystone goes back to the floor the run is on.
@@ -167,6 +169,11 @@ impl World {
                 world.arrive_in_town(leads_to, back.is_some());
                 if let Some(town) = &mut world.town {
                     town.stock.items = stock.clone();
+                    // A file from before the jeweller keeps the goods just
+                    // laid out.
+                    if let Some(jewels) = jewels {
+                        town.jewels.items = jewels.clone();
+                    }
                 }
                 world.parked = back.as_ref().map(|back| Parked {
                     pos: back.pos,
@@ -190,7 +197,8 @@ impl World {
                 world
                     .town
                     .iter()
-                    .flat_map(|town| town.stock.items.iter().map(|item| item.id.0)),
+                    .flat_map(|town| town.stock.items.iter().chain(&town.jewels.items))
+                    .map(|item| item.id.0),
             )
             .chain(
                 world

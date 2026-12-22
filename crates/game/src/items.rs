@@ -22,6 +22,8 @@ use crate::{
     traits::{Trait, TraitState},
 };
 
+/// Every kind of valuable is in [`crate::valuables`].
+pub use crate::valuables::Valuable;
 /// Every kind of weapon and what sets each apart is in [`crate::weapons`].
 pub use crate::weapons::WeaponKind;
 
@@ -166,6 +168,14 @@ pub struct RarityDef {
     pub stock_weight: f32,
     /// What it multiplies a piece's worth by.
     pub worth: u64,
+    /// What a valuable of it is made of or set with, said before its name
+    /// ("Silver Brooch"): one is picked at random. No word serves two
+    /// rarities, so the name alone says what a piece will fetch.
+    pub valuable_words: &'static [&'static str],
+    /// What it multiplies a valuable's worth by: steeper than gear's, since
+    /// a valuable has nothing but what it is made of. A copper brooch is
+    /// pennies and a king's circlet a windfall.
+    pub valuable_worth: u64,
 }
 
 /// How an item of some rarity shows on the floor.
@@ -242,6 +252,8 @@ impl Rarity {
                 drop_weight: 100.0,
                 stock_weight: 60.0,
                 worth: 1,
+                valuable_worth: 1,
+                valuable_words: &["Copper", "Pewter", "Brass", "Tin"],
             },
             Self::Uncommon => &RarityDef {
                 name: "Uncommon",
@@ -264,6 +276,8 @@ impl Rarity {
                 drop_weight: 35.0,
                 stock_weight: 32.0,
                 worth: 2,
+                valuable_worth: 2,
+                valuable_words: &["Silver", "Bronze", "Jet"],
             },
             Self::Rare => &RarityDef {
                 name: "Rare",
@@ -286,6 +300,8 @@ impl Rarity {
                 drop_weight: 10.0,
                 stock_weight: 8.0,
                 worth: 3,
+                valuable_worth: 3,
+                valuable_words: &["Gold", "Electrum", "Amber"],
             },
             Self::Epic => &RarityDef {
                 name: "Epic",
@@ -308,6 +324,8 @@ impl Rarity {
                 drop_weight: 2.5,
                 stock_weight: 0.0,
                 worth: 5,
+                valuable_worth: 6,
+                valuable_words: &["Sapphire", "Emerald", "Ruby", "Opal"],
             },
             Self::Legendary => &RarityDef {
                 name: "Legendary",
@@ -330,6 +348,8 @@ impl Rarity {
                 drop_weight: 0.02,
                 stock_weight: 0.0,
                 worth: 8,
+                valuable_worth: 15,
+                valuable_words: &["Royal", "Starfire", "Pale King's"],
             },
         }
     }
@@ -637,6 +657,10 @@ pub enum ItemKind {
     /// A plain tool: no armour, no bonuses, no enchants.
     Lantern,
     Consumable(Consumable),
+    /// Jewellery found in the dungeon that is good only for selling (see
+    /// [`crate::valuables`]): never worn, no bonuses, no enchants. The
+    /// jeweller pays far more for one than the merchant does.
+    Valuable(Valuable),
 }
 
 /// Unique within a run, so the screen can track an item as it moves.
@@ -728,7 +752,7 @@ impl Item {
             ItemKind::Ring => &[Slot::RingLeft, Slot::RingRight],
             ItemKind::Trinket | ItemKind::Trophy => &[Slot::Trinket],
             ItemKind::Lantern => &[Slot::Lantern],
-            ItemKind::Consumable(_) => &[],
+            ItemKind::Consumable(_) | ItemKind::Valuable(_) => &[],
         }
     }
 
@@ -746,6 +770,11 @@ impl Item {
 
     pub fn is_consumable(&self) -> bool {
         matches!(self.kind, ItemKind::Consumable(_))
+    }
+
+    /// True for a valuable: jewellery that is only for selling.
+    pub fn is_valuable(&self) -> bool {
+        matches!(self.kind, ItemKind::Valuable(_))
     }
 
     /// True for two-handed weapons.
@@ -798,6 +827,9 @@ impl Item {
             ItemKind::Trinket => self.with_bonuses(format!("{r} Trinket")),
             ItemKind::Trophy => self.with_bonuses(format!("{r} Trophy")),
             ItemKind::Consumable(what) => what.summary(),
+            ItemKind::Valuable(what) => {
+                format!("{r} {}  for selling: the jeweller pays most", what.name())
+            }
         }
     }
 

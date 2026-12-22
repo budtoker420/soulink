@@ -100,6 +100,10 @@ pub enum Spot {
     Town {
         leads_to: u32,
         stock: Vec<Item>,
+        /// The jeweller's goods as they stand; `None` from a file written
+        /// before there was a jeweller, whose goods are then laid out
+        /// afresh.
+        jewels: Option<Vec<Item>>,
         back: Option<Back>,
     },
     /// On the floor the run has reached.
@@ -219,6 +223,7 @@ fn item_text(item: &Item) -> String {
             Some(n) => format!("{} {n}", what.def().key),
             None => what.def().key.to_string(),
         },
+        ItemKind::Valuable(what) => format!("valuable {}", what.def().key),
     };
     let rarity = item.rarity.def().key;
     let b = item.bonuses.0;
@@ -369,12 +374,22 @@ impl Save {
             Spot::Town {
                 leads_to,
                 stock,
+                jewels,
                 back,
             } => {
                 line("place", "town".to_string());
                 line("leads_to", leads_to.to_string());
                 for item in stock {
                     line("stock", item_text(item));
+                }
+                // Written since the jeweller came to town: how many pieces
+                // the jeweller has, so none left is told from a file that
+                // never knew of one, and then each piece.
+                if let Some(jewels) = jewels {
+                    line("jeweller", jewels.len().to_string());
+                    for item in jewels {
+                        line("jewel", item_text(item));
+                    }
                 }
                 // Written since waystones came in: the floor a visit goes
                 // back to, in the lines a floor always had.
@@ -545,6 +560,14 @@ fn parse_item(key: &str, text: &str) -> Result<Item, String> {
         // pieces; files from before hold neither, so they read as they
         // always did and the version stands.
         "lantern" => ItemKind::Lantern,
+        // Read since valuables came in; files from before hold none, so
+        // they read as they always did and the version stands.
+        "valuable" => {
+            let name = w.word()?;
+            let what = crate::valuables::Valuable::from_key(name)
+                .ok_or_else(|| format!("{key}: no such valuable as {name:?}"))?;
+            ItemKind::Valuable(what)
+        }
         // A consumable by its key, and its amount after if it holds one.
         other => match Consumable::from_key(other) {
             Some(what) if what.amount().is_some() => {
@@ -796,6 +819,18 @@ impl Save {
                     .all("stock")
                     .map(|value| parse_item("stock", value))
                     .collect::<Result<_, _>>()?,
+                // Read since the jeweller came to town; a file from before
+                // has no such line, so it reads as it always did and the
+                // version stands.
+                jewels: match lines.opt("jeweller") {
+                    None => None,
+                    Some(_) => Some(
+                        lines
+                            .all("jewel")
+                            .map(|value| parse_item("jewel", value))
+                            .collect::<Result<_, _>>()?,
+                    ),
+                },
                 // Read since waystones came in; a file from before has no
                 // such line, so it reads as it always did and the version
                 // stands.
@@ -1212,6 +1247,7 @@ pub(crate) mod tests {
         save.spot = Spot::Town {
             leads_to: 6,
             stock: stock.clone(),
+            jewels: None,
             back: None,
         };
         let back = Save::parse(&save.to_text()).unwrap();
@@ -1220,6 +1256,7 @@ pub(crate) mod tests {
             Spot::Town {
                 leads_to: 6,
                 stock,
+                jewels: None,
                 back: None
             }
         );
@@ -1227,9 +1264,72 @@ pub(crate) mod tests {
         save.spot = Spot::Town {
             leads_to: 1,
             stock: Vec::new(),
+            jewels: None,
             back: None,
         };
         assert_eq!(Save::parse(&save.to_text()).unwrap().spot, save.spot);
+    }
+
+    #[test]
+    fn a_save_keeps_valuables_and_the_jewellers_goods() {
+        let mut save = sample(Class::Barbarian);
+        let mut ids = ItemIds::starting_at(700);
+        // A valuable of every kind, every rarity among them, in the pack.
+        let kit = crate::loot::valuables_kit(Class::Barbarian, 3, 11, &mut ids);
+        assert_eq!(kit.len(), crate::items::Valuable::ALL.len());
+        for cell in 0..crate::items::BACKPACK_SIZE {
+            let _ = save.character.inventory.take(Place::Backpack(cell));
+        }
+        for item in &kit {
+            save.character.inventory.add(item.clone()).unwrap();
+        }
+        let jewels = crate::shop::Keeper::Jeweller
+            .for_visit(5, 2, Class::Barbarian, &mut ids)
+            .items;
+        assert!(!jewels.is_empty());
+        save.spot = Spot::Town {
+            leads_to: 6,
+            stock: Vec::new(),
+            jewels: Some(jewels.clone()),
+            back: None,
+        };
+        let text = save.to_text();
+        for what in crate::items::Valuable::ALL {
+            let word = format!(" valuable {} |", what.def().key);
+            assert!(text.contains(&word), "{word:?} in\n{text}");
+        }
+        assert!(text.contains(&format!("\njeweller = {}\n", jewels.len())));
+        let back = Save::parse(&text).unwrap_or_else(|e| panic!("{e}\n{text}"));
+        assert_eq!(back.spot, save.spot);
+        assert_eq!(back.to_text(), text, "writing it again changes nothing");
+        for (cell, item) in kit.iter().enumerate() {
+            assert_eq!(
+                back.character.inventory.get(Place::Backpack(cell)),
+                Some(item)
+            );
+        }
+        // A jeweller with nothing left is told from a file that never knew
+        // of one: the first keeps the empty counter, the second has the
+        // goods laid out afresh.
+        let Spot::Town { jewels, .. } = &mut save.spot else {
+            unreachable!()
+        };
+        *jewels = Some(Vec::new());
+        let sold_out = save.to_text();
+        assert!(sold_out.contains("\njeweller = 0\n"));
+        assert_eq!(Save::parse(&sold_out).unwrap().spot, save.spot);
+        let before: String = sold_out
+            .lines()
+            .filter(|l| !l.starts_with("jeweller"))
+            .map(|l| format!("{l}\n"))
+            .collect();
+        let Spot::Town { jewels, .. } = Save::parse(&before).unwrap().spot else {
+            unreachable!()
+        };
+        assert_eq!(jewels, None);
+        // A valuable this game does not know is an error, as any item is.
+        let bad = text.replace(" valuable brooch |", " valuable tiara |");
+        assert!(Save::parse(&bad).unwrap_err().contains("tiara"));
     }
 
     #[test]
@@ -1246,6 +1346,7 @@ pub(crate) mod tests {
         save.spot = Spot::Town {
             leads_to: save.depth,
             stock: Vec::new(),
+            jewels: None,
             back: Some(Back {
                 pos: Vec2::new(14.25, 9.5),
                 yaw: -1.5,
@@ -1501,6 +1602,7 @@ pub(crate) mod tests {
         save.spot = Spot::Town {
             leads_to: 6,
             stock: vec![carried.clone()],
+            jewels: None,
             back: None,
         };
         let back = Save::parse(&save.to_text()).unwrap();
@@ -1609,6 +1711,7 @@ pub(crate) mod tests {
         save.spot = Spot::Town {
             leads_to: 11,
             stock,
+            jewels: None,
             back: None,
         };
         let back = Save::parse(&save.to_text()).unwrap();
@@ -1791,6 +1894,7 @@ pub(crate) mod tests {
         save.spot = Spot::Town {
             leads_to: 11,
             stock: stock.clone(),
+            jewels: None,
             back: None,
         };
         let back = Save::parse(&save.to_text()).unwrap();
@@ -1799,6 +1903,7 @@ pub(crate) mod tests {
             Spot::Town {
                 leads_to: 11,
                 stock,
+                jewels: None,
                 back: None
             }
         );
@@ -2023,6 +2128,7 @@ pub(crate) mod tests {
             spot: Spot::Town {
                 leads_to: 11,
                 stock: Vec::new(),
+                jewels: None,
                 back: None,
             },
             ..save

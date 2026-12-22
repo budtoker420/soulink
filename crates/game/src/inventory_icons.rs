@@ -20,7 +20,7 @@ use engine::{Color, Ui};
 
 pub use crate::pixel_art::Style;
 use crate::{
-    items::{BackKind, Class, Consumable, Item, ItemKind, OffHandKind, Slot, WeaponKind},
+    items::{BackKind, Class, Consumable, Item, ItemKind, OffHandKind, Slot, Valuable, WeaponKind},
     pixel_art::{self, Inks},
 };
 
@@ -63,6 +63,8 @@ pub enum Icon {
     Lantern,
     /// A consumable: a flask, the sight elixir's vial or a waystone.
     Potion(Consumable),
+    /// A valuable: jewellery that is only for selling.
+    Valuable(Valuable),
     /// Info tiles.
     Star,
     Heart,
@@ -83,6 +85,7 @@ pub fn item_icon(item: &Item) -> Icon {
         ItemKind::Trophy => Icon::Trophy,
         ItemKind::Lantern => Icon::Lantern,
         ItemKind::Consumable(c) => Icon::Potion(c),
+        ItemKind::Valuable(v) => Icon::Valuable(v),
     }
 }
 
@@ -139,6 +142,7 @@ impl Icon {
             Icon::Potion(Consumable::SightElixir) => &art::VIAL,
             Icon::Potion(Consumable::Waystone) => &art::WAYSTONE,
             Icon::Potion(Consumable::HealthPotion(_) | Consumable::ManaPotion(_)) => &art::FLASK,
+            Icon::Valuable(kind) => kind.def().icon,
             Icon::Star => &art::STAR,
             Icon::Heart => &art::HEART,
             Icon::Drop => &art::DROP,
@@ -295,6 +299,7 @@ mod tests {
         icons.extend(OffHandKind::ALL.map(Icon::OffHand));
         icons.extend(BackKind::ALL.map(Icon::Back));
         icons.extend(Slot::ALL.map(Icon::Armour));
+        icons.extend(Valuable::ALL.map(Icon::Valuable));
         icons
     }
 
@@ -371,7 +376,7 @@ mod tests {
             }
             seen.push((icon, icon.art()));
         }
-        assert_eq!(seen.len(), 31);
+        assert_eq!(seen.len(), 37);
         for slot in Slot::ALL {
             assert_eq!(Icon::Armour(slot).art(), slot_icon(slot).art(), "{slot:?}");
         }

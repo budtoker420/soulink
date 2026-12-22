@@ -41,6 +41,7 @@ pub fn model_of(role: Role) -> Model {
     match role {
         Role::Merchant => Model::Merchant,
         Role::Trainer => Model::Trainer,
+        Role::Jeweller => Model::Jeweller,
     }
 }
 
@@ -75,6 +76,7 @@ pub fn npc_pose(npc: &Npc, player: Vec2, time: f32) -> NpcPose {
     let phase = match npc.role {
         Role::Merchant => 0.0,
         Role::Trainer => 2.3,
+        Role::Jeweller => 4.1,
     };
     // A breath every four seconds or so; a slow shift of weight from one
     // foot to the other, about the feet.
@@ -212,6 +214,7 @@ pub fn fixture_model(kind: FixtureKind) -> Model {
         FixtureKind::Cart => Model::Cart,
         FixtureKind::Stack => Model::Stack,
         FixtureKind::Bench => Model::Bench,
+        FixtureKind::Showcase => Model::Showcase,
     }
 }
 
@@ -231,7 +234,10 @@ pub fn draw_fixture(
         | FixtureKind::Well
         | FixtureKind::Cart
         | FixtureKind::Stack
-        | FixtureKind::Bench => scene.draw(models.id(fixture_model(fixture.kind)), at, Vec3::ONE),
+        | FixtureKind::Bench
+        | FixtureKind::Showcase => {
+            scene.draw(models.id(fixture_model(fixture.kind)), at, Vec3::ONE)
+        }
         FixtureKind::Brazier => {
             let brightness = brightness.clamp(0.0, 1.0);
             scene.draw(models.id(Model::Brazier), at, Vec3::ONE);
