@@ -23,7 +23,7 @@ pub mod two_handed;
 use engine::glam::{Mat4, Vec3};
 
 pub use melee::{Moveset, melee_pose};
-pub use shooting::{bow_pose, caster_pose, crossbow_pose, nocked_arrows};
+pub use shooting::{arrows_in_hand, bow_pose, caster_pose, crossbow_pose};
 
 use crate::{
     combat::{Attack, CHARGE_FULL, CHARGE_START, Fighter, Outcome, Stance, Stroke, Swing},
@@ -216,12 +216,10 @@ pub fn sway(time: f32, moving: bool) -> Vec3 {
 
 /// How far a weapon is turned about its own length in the hand at rest, in
 /// radians, so that the flat of it shows: the wide side of an axe, the bend
-/// of a crook. A bow is turned by its own pose, which a crossbow shares and
-/// is turned back from, to point ahead.
+/// of a crook. A bow or a crossbow is turned by its own pose.
 fn shown_turn(kind: WeaponKind) -> f32 {
     match kind {
-        WeaponKind::Bow => 0.0,
-        WeaponKind::Crossbow => -0.4,
+        WeaponKind::Bow | WeaponKind::Crossbow => 0.0,
         WeaponKind::Sword => 0.55,
         _ => 0.95,
     }
@@ -456,8 +454,9 @@ mod tests {
             let edge = |swing| turn(swing).transform_vector3(Vec3::NEG_Z);
             let rest = edge(Swing::Ready);
             match kind {
-                WeaponKind::Bow => assert_eq!(turn(Swing::Ready), Mat4::IDENTITY),
-                WeaponKind::Crossbow => assert!(rest.x > 0.2, "{rest}"),
+                WeaponKind::Bow | WeaponKind::Crossbow => {
+                    assert_eq!(turn(Swing::Ready), Mat4::IDENTITY);
+                }
                 _ => assert!(rest.x < -0.4, "{kind:?} {rest}"),
             }
             let lands = edge(Swing::WindingUp { t: w.windup });

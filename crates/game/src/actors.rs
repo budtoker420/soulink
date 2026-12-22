@@ -19,7 +19,7 @@ use crate::{
     inventory_ui::rarity_color,
     items::{Consumable, Item, ItemId, ItemKind, OffHandKind, WeaponKind},
     models::{self, Model, part},
-    moves::{Grip, nocked_arrows, sway, turned, view_pose},
+    moves::{Grip, arrows_in_hand, sway, turned, view_pose},
     trophies::Trophy,
 };
 
@@ -679,9 +679,9 @@ pub fn draw_held(
     let turn = turned(form.kind(), fighter);
     scene.draw_held(models.id(Model::Arm(form)), pose * turn, tint);
 
-    // The arrows on the string while the bow is being drawn.
-    for nocked in nocked_arrows(fighter) {
-        scene.draw_held(models.id(Model::Arrow), pose * nocked, tint);
+    // The arrows on a bow's string, or the quarrel in a crossbow's groove.
+    for arrow in arrows_in_hand(form, fighter, pose) {
+        scene.draw_held(models.id(Model::Arrow), arrow, tint);
     }
 }
 
