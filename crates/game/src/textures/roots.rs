@@ -74,7 +74,11 @@ pub fn roots() -> Image {
         // Nothing within a unit of the picture's sides or its foot, so that
         // what wraps round never shows.
         let inside = x > 1.0 && x < S - 1.5 && y < S - 1.5;
-        let alpha = if inside { smoothstep(0.35, -0.35, gap) } else { 0.0 };
+        let alpha = if inside {
+            smoothstep(0.35, -0.35, gap)
+        } else {
+            0.0
+        };
         (col, alpha)
     })
 }

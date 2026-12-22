@@ -1231,12 +1231,12 @@ const TORCH_REST: Grip = Grip::new(-0.4, -0.495, -0.43, -0.372, -0.12, 0.0);
 /// than nothing is to the left), ahead of them and below the eyes. The
 /// carried light is hung at its height and on its side, but nearer (see
 /// [`crate::world::HAND_TORCH`]).
-pub const HELD_TORCH_FLAME: Vec3 = Vec3::new(-0.3604, 0.559, 0.1271);
+pub const HELD_TORCH_FLAME: Vec3 = Vec3::new(-0.3604, 0.559, 0.1335);
 
 /// The held flame's size against a wall torch's: it burns half an arm from
 /// the eye, where a flame as big as one on a wall would fill a corner of
 /// the view.
-const HELD_FLAME_SIZE: f32 = 0.55;
+const HELD_FLAME_SIZE: f32 = 0.46;
 
 /// How high a flame's bright heart is over its foot, at a wall torch's size.
 #[cfg(test)]

@@ -832,7 +832,11 @@ fn planking(variant: u32) -> Image {
         let bottom = S * (0.62 + 0.22 * rand(i, 3, v.own));
         let down = y.rem_euclid(S);
         let own = cut && down > top && down < bottom;
-        let id = if own { hash(i, 7, v.own) } else { hash(i, 7, v.shared) };
+        let id = if own {
+            hash(i, 7, v.own)
+        } else {
+            hash(i, 7, v.shared)
+        };
         let to_end = if cut {
             (down - top).abs().min((down - bottom).abs())
         } else {
@@ -853,8 +857,14 @@ fn planking(variant: u32) -> Image {
 
         // A crack that runs in from some of the ends.
         let split = f32::from(rand(id, 5, 6) < 0.6)
-            * (1.0 - smoothstep(0.15, 0.55, (across - wide * (0.3 + 0.4 * rand(id, 6, 6))
-                + 1.6 * (noise2(x, y, 3, 14, v.k(8)) - 0.5)).abs()))
+            * (1.0
+                - smoothstep(
+                    0.15,
+                    0.55,
+                    (across - wide * (0.3 + 0.4 * rand(id, 6, 6))
+                        + 1.6 * (noise2(x, y, 3, 14, v.k(8)) - 0.5))
+                        .abs(),
+                ))
             * (1.0 - smoothstep(4.0, 15.0, to_end));
 
         let edge = arris(side.min(to_end) - 0.35 - 0.5 * coarse, 1.7);
@@ -884,11 +894,19 @@ fn planking(variant: u32) -> Image {
         col = scale(col, 0.62 + 0.42 * ring + 0.34 * fibre);
         // Trodden pale down the middle of the boards and in broad paths.
         let trod = smoothstep(0.42, 0.7, v.stain(x, y, 3, 3, 9)) * smoothstep(1.5, 9.0, side);
-        col = mix(col, scale(dull(mix(OCHRE, BONE, 0.35), 0.3), 0.72 + 0.3 * fibre), 0.42 * trod);
+        col = mix(
+            col,
+            scale(dull(mix(OCHRE, BONE, 0.35), 0.3), 0.72 + 0.3 * fibre),
+            0.42 * trod,
+        );
         // Dirt in the grain, the gaps and slow old stains.
         let grime = smoothstep(0.5, 0.74, v.stain(x, y, 4, 4, 10));
         col = mix(col, scale(UMBER, 0.7), 0.55 * grime);
-        col = mix(col, scale(UMBER, 0.55), 0.7 * near * smoothstep(0.35, 0.6, ring + 0.3 * near));
+        col = mix(
+            col,
+            scale(UMBER, 0.55),
+            0.7 * near * smoothstep(0.35, 0.6, ring + 0.3 * near),
+        );
         col = mix(col, scale(SOOT, 1.0), 0.8 * split);
         col = mix(scale(SOOT, 0.9), col, smoothstep(0.0, 0.5, edge));
         col = mix(col, scale(mix(SLATE, BARK, 0.4), 0.62), 0.9 * nailed);

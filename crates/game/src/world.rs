@@ -1254,14 +1254,7 @@ impl World {
                 town_art::draw_npc(scene, models, npc, p, self.time);
             }
             for fixture in &town.fixtures {
-                town_art::draw_fixture(
-                    scene,
-                    models,
-                    fixture,
-                    eye,
-                    self.time,
-                    self.brightness(),
-                );
+                town_art::draw_fixture(scene, models, fixture, eye, self.time, self.brightness());
             }
             crate::town_mesh::draw_windows(
                 scene,

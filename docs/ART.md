@@ -155,6 +155,13 @@ off):
   weaker than a torch on a wall. With both, only the lantern's light
   counts. Neither turns the dungeon bright: past its pool the dark is as
   deep as ever.
+- The faint ambient has a shape: floors take about a third more of it,
+  ceilings a third less, and walls a little more or less by which way they
+  face, so an unlit corner is told by its planes and not by its outline.
+- What the player holds is in front of their eyes, which are used to the
+  dark: it takes thirteen times the ambient of the walls (under three in
+  the Town), so a weapon away from a torch is worn wood and dull steel and
+  never a black shape.
 - Figures stay readable in the dark: creatures and loot get two and a half
   times the ambient of the walls, so away from the torches a figure is a
   dim shape against a darker wall, and in a torch's pool it is plainly
@@ -162,6 +169,12 @@ off):
 - Fog is the deep brown-black "Deep murk", never pure black: distance fades
   to dark rather than cutting off, and it is never brighter than an unlit
   wall, so the distance reads as deeper dark, not as a glowing haze.
+- Fire is light, not a thing: it is painted on black and added over what is
+  behind it, so it is never flat and never has an outline. Three tongues,
+  yellow-white at the root through gold to a deep amber at their tips,
+  tear and close again; scraps come off the top, with a spark now and then
+  and a thread of smoke. It is the same fire on a wall, in the hand and in
+  a brazier, bigger or smaller.
 - Flames flicker a little. Nothing else pulses or glows without a reason.
 - **(proposed)** A place may have one light that is not fire, and then it
   owns the place: the red glow of molten rock coming up from the floor of
@@ -208,16 +221,20 @@ off):
   loot do; litter sits in it, lit as the walls are.
 - Cobwebs are cut out, not blended: grey with dust, never white, and seen
   through between the strands.
-- **(proposed)** A cave is rock, not building: no courses and no straight
-  edges, a floor of gravel and trodden earth, the walls leaning in. Dead
-  roots hang through the roof, black and cut out like the cobwebs.
-  Whatever people brought into it (a shelf, a rug, a cask) stands on the
+- A cave is rock, not building: no courses, a floor of gravel and trodden
+  earth, walls and roof that lean, swell and hang, flat only where a door
+  or a torch is fixed to them. Dead roots hang through the roof here and
+  there, dark and cut out like the cobwebs. **(proposed)** Its rooms are
+  not square either, and whatever people brought into it (a shelf, a rug, a cask) stands on the
   bare rock, at odds with it.
 - **(proposed)** A crypt is the opposite, dressed stone built to last and
   laid out in order: niches round the wall with a stone coffin in each, a
   carved band running round above them, and a floor inlaid with a pattern
   centred on the room, pale bands through dark crazy paving. Its torches
   hang in pairs, either side of what matters.
+- A room people lived in has a floor of wide, worn boards, whatever the
+  layer: brown in the Cellars, grey in the Crypt, gone green in the Caves,
+  charred in the Burning Deep.
 - **(proposed)** A room people live in is the warmest and best-lit kind of
   place: walls of upright planks or of rubble stone, a floor of wide
   boards worn pale along the grain, low beams. Its furniture is heavy,

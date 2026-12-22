@@ -423,9 +423,7 @@ pub(crate) fn build_batches(
             normal: normal.to_cols_array_2d(),
             tint: item.tint.to_array(),
         };
-        let key = (
-            item.held, item.fire, item.glow, mirrored, slot, seq as u32,
-        );
+        let key = (item.held, item.fire, item.glow, mirrored, slot, seq as u32);
         scratch.sorted.push((key, raw));
     }
     scratch.sorted.sort_unstable_by_key(|(key, _)| *key);
@@ -632,7 +630,11 @@ mod tests {
         s.draw(ID_B, Mat4::IDENTITY, Vec3::ONE);
         let mut out = BatchScratch::default();
         build_batches(&s, resolve_gen7, Mat4::IDENTITY, &mut out);
-        let order: Vec<_> = out.batches.iter().map(|b| (b.held, b.glow, b.fire)).collect();
+        let order: Vec<_> = out
+            .batches
+            .iter()
+            .map(|b| (b.held, b.glow, b.fire))
+            .collect();
         assert_eq!(
             order,
             [

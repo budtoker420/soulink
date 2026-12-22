@@ -67,7 +67,11 @@ impl Rock {
     /// The rock of `grid`, whose open tiles are made of what `finish` says,
     /// with torches hung on it: for each, the open tile before it and the
     /// step from that to its wall.
-    pub fn new(grid: &impl TileGrid, torches: &[((u32, u32), (i32, i32))], finish: impl Fn(i32, i32) -> Finish) -> Self {
+    pub fn new(
+        grid: &impl TileGrid,
+        torches: &[((u32, u32), (i32, i32))],
+        finish: impl Fn(i32, i32) -> Finish,
+    ) -> Self {
         let (w, h) = grid.size();
         let across = w as usize + 1;
         let mut corners = Vec::with_capacity(across * (h as usize + 1));
@@ -112,7 +116,10 @@ impl Rock {
         let down = self.corners.len() / self.across;
         let cx = (x.floor().max(0.0) as usize).min(self.across - 2);
         let cz = (z.floor().max(0.0) as usize).min(down - 2);
-        let (u, v) = ((x - cx as f32).clamp(0.0, 1.0), (z - cz as f32).clamp(0.0, 1.0));
+        let (u, v) = (
+            (x - cx as f32).clamp(0.0, 1.0),
+            (z - cz as f32).clamp(0.0, 1.0),
+        );
         let mut out = Corner::default();
         for (dx, dz, k) in [
             (0, 0, (1.0 - u) * (1.0 - v)),
@@ -149,14 +156,11 @@ impl Rock {
             return p;
         }
         let high = (p.y / WALL_HEIGHT).clamp(0.0, 1.0);
-        let out = LEAN * high * high.sqrt() + SWELL * (FOOT + (1.0 - FOOT) * high.sqrt()) * swell(p);
+        let out =
+            LEAN * high * high.sqrt() + SWELL * (FOOT + (1.0 - FOOT) * high.sqrt()) * swell(p);
         let hang = DROOP * 2.0 * about.walls + HANG * (lumps(p * 1.9 + 31.7) - 0.35);
         let push = about.push * (out * k);
-        Vec3::new(
-            p.x + push.x,
-            p.y - hang * k * high * high,
-            p.z + push.y,
-        )
+        Vec3::new(p.x + push.x, p.y - hang * k * high * high, p.z + push.y)
     }
 
     /// Bends the vertices of `mesh` from the `first` on, which must have
@@ -304,7 +308,10 @@ mod tests {
         for z in 0..grid.size().1 * 4 {
             for x in 0..grid.size().0 * 4 {
                 let q = rock.bend(Vec3::new(x as f32 / 4.0, WALL_HEIGHT, z as f32 / 4.0));
-                assert!(q.y > player::EYE_HEIGHT + 0.3 && q.y < WALL_HEIGHT + 0.06, "{q}");
+                assert!(
+                    q.y > player::EYE_HEIGHT + 0.3 && q.y < WALL_HEIGHT + 0.06,
+                    "{q}"
+                );
             }
         }
     }

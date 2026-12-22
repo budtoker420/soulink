@@ -1566,9 +1566,9 @@ keeps.
   `--light lantern` on the command line starts with one equipped, whatever
   was in its way put in the pack.
   - The torch's light is warm and wavers, a pool about three tiles across
-    (strength 0.8, gone at 4.6 tiles); the lantern's is a shade paler,
-    steady, and reaches about a tile further (1.0, gone at 5.8). Both are
-    weaker than a torch on a wall (2.1, gone at 5.2). With both equipped
+    (strength 1.35, gone at 4.6 tiles); the lantern's is a shade paler,
+    steady, and reaches about a tile further (1.65, gone at 5.8). Both are
+    weaker than a torch on a wall (3.7, gone at 5.9). With both equipped
     only the lantern's counts. A held torch is seen burning low on the left
     of the view; a lantern at the belt is out of sight.
   - **The dungeon is dark.** The ambient is very faint: without a fire near,

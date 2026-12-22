@@ -62,8 +62,8 @@ mod wardrobe;
 mod weapons;
 mod windows;
 
-pub use self::figure::{GRIP, build_figure};
 pub use self::blaze::{Blaze, TONGUE_HEIGHT};
+pub use self::figure::{GRIP, build_figure};
 pub use self::fixtures::BRAZIER_FIRE;
 pub use self::lights::HAND_TORCH_FLAME_BASE;
 pub use self::portal::PORTAL_CENTRE;
@@ -73,10 +73,10 @@ pub use self::props::{CHEST_HINGE, SCONCE_FLAME_BASE};
 pub use self::square::LANTERN_FLAME;
 pub use self::townsfolk::{TOWNSFOLK, build_townsfolk, townsfolk};
 use self::{
-    armoury::*, blaze::blaze, bloat::*, bone_abbot::*, broodmother::*, brute::*, cave_troll::*, clutter::*,
-    fixtures::*, furniture::*, ghoul::*, kit::*, lights::*, loot::*, lord::*, portal::*, props::*,
-    rat::*, skeleton::*, square::*, tomb_guardian::*, townsfolk::*, treasure::*, weapons::*,
-    windows::*,
+    armoury::*, blaze::blaze, bloat::*, bone_abbot::*, broodmother::*, brute::*, cave_troll::*,
+    clutter::*, fixtures::*, furniture::*, ghoul::*, kit::*, lights::*, loot::*, lord::*,
+    portal::*, props::*, rat::*, skeleton::*, square::*, tomb_guardian::*, townsfolk::*,
+    treasure::*, weapons::*, windows::*,
 };
 
 /// Everything that has a model.

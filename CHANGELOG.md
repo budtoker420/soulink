@@ -11,6 +11,20 @@ spec (`docs/SPEC.md`) holds the current ones.
 
 ### 22 December 2026
 
+#### Fire, and what it lights
+
+- **Fire looks like fire**: tongues of painted flame that tear and flicker,
+  with sparks and a little smoke, on the walls, in the hand and in the
+  Town's braziers, where it was a flat orange leaf.
+- **Torches and lanterns throw more light**, and the dark between them has
+  shape. It is still dark: the ambient is raised only a little.
+- **A weapon away from a torch reads as wood and steel**, not as a black
+  shape.
+- **The Caves are rock**: the walls and roof lean, swell and hang, with dead
+  roots through the roof.
+- Rooms people lived in have worn boards of their own in each layer, and the
+  Town's square is laid in bigger setts.
+
 #### The menus, made of something
 
 - **Every menu is wood, leather, iron and bronze**, painted, where they were

@@ -123,9 +123,12 @@ impl Flame {
         let to_eye = (eye - at).normalize_or(Vec3::Z);
         // Square to the eye, or as near as may be if it looks straight
         // down the flame.
-        let square = (self.up - to_eye * self.up.dot(to_eye)).normalize_or(to_eye.any_orthogonal_vector());
+        let square =
+            (self.up - to_eye * self.up.dot(to_eye)).normalize_or(to_eye.any_orthogonal_vector());
         let up = self.up.lerp(square, TIP).normalize_or(square);
-        let left = to_eye.cross(up).normalize_or(to_eye.any_orthonormal_vector());
+        let left = to_eye
+            .cross(up)
+            .normalize_or(to_eye.any_orthonormal_vector());
         let back = left.cross(up);
         Mat4::from_cols(
             left.extend(0.0),
@@ -215,7 +218,14 @@ impl Flame {
 
     /// Adds the flame to `scene` as it burns at `time`, its glow scaled by
     /// `brightness`.
-    pub fn draw(&self, scene: &mut Scene, models: &ModelSet, seen: Seen, time: f32, brightness: f32) {
+    pub fn draw(
+        &self,
+        scene: &mut Scene,
+        models: &ModelSet,
+        seen: Seen,
+        time: f32,
+        brightness: f32,
+    ) {
         let eye = match seen {
             Seen::From(eye) => eye,
             Seen::InHand => Vec3::ZERO,
@@ -316,6 +326,10 @@ mod tests {
         }
         let mut dark = Scene::new();
         FLAME.draw(&mut dark, &models, Seen::InHand, 0.4, 0.0);
-        assert!(dark.instances().iter().all(|i| i.held && i.tint == Vec3::ZERO));
+        assert!(
+            dark.instances()
+                .iter()
+                .all(|i| i.held && i.tint == Vec3::ZERO)
+        );
     }
 }
