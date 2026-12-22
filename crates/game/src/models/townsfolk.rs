@@ -19,7 +19,7 @@ use crate::textures::town as sheet;
 const PAINTED: Mat = Mat::new(layer::TOWN, 1.0, 1.0, 1.0);
 const L: u32 = layer::TOWN;
 /// Weathered skin on hands and necks, warm.
-const SKIN: Mat = Mat::new(layer::FLESH, 0.72, 0.42, 0.27);
+pub(super) const SKIN: Mat = Mat::new(layer::FLESH, 0.72, 0.42, 0.27);
 const BOOT: Mat = Mat::new(layer::LEATHER, 0.72, 0.64, 0.56);
 const BELT: Mat = Mat::new(layer::LEATHER, 0.62, 0.52, 0.42);
 /// The dark inside of a hood or a mantle.
@@ -57,6 +57,10 @@ pub fn townsfolk(model: Model) -> Option<Townsfolk> {
             neck: TRAINER_NECK,
             eyes: TRAINER_NECK + TRAINER_HEAD + Vec3::new(0.0, 0.0, -0.06),
         }),
+        Model::Jeweller => Some(Townsfolk {
+            neck: JEWELLER_NECK,
+            eyes: JEWELLER_NECK + JEWELLER_HEAD + Vec3::new(0.0, 0.0, -0.06),
+        }),
         _ => None,
     }
 }
@@ -69,6 +73,7 @@ pub fn build_townsfolk(model: Model) -> Option<[MeshData; 2]> {
     let mut art = Art::new(DENSITY);
     match model {
         Model::Merchant => merchant(&mut art),
+        Model::Jeweller => jeweller(&mut art),
         _ => trainer(&mut art),
     }
     let [body, head, ..] = art.split();
@@ -135,7 +140,7 @@ fn boot(art: &mut Art, x: f32, top: f32, wide: f32) {
 }
 
 /// A hand at `at`, its palm towards `dir`'s side, a little loose.
-fn hand(art: &mut Art, at: Vec3, size: f32) {
+pub(super) fn hand(art: &mut Art, at: Vec3, size: f32) {
     art.smooth(ROUND, |a| {
         a.ball(at, Vec3::new(0.02, 0.022, 0.026) * size, 7, 4, SKIN);
     });
@@ -144,7 +149,7 @@ fn hand(art: &mut Art, at: Vec3, size: f32) {
 /// A head about its own middle, the eyes at y = 0, facing -Z: an egg
 /// flattened a little in front, with a nose, wearing `face` of the town
 /// sheet wrapped round it; `ears` and `beard` if they show.
-fn head(art: &mut Art, face: Rect, ears: bool, beard: bool) {
+pub(super) fn head(art: &mut Art, face: Rect, ears: bool, beard: bool) {
     let rings: [(Vec3, f32, f32); 9] = [
         (Vec3::new(0.0, -0.07, -0.014), 0.013, 0.012),
         (Vec3::new(0.0, -0.062, -0.004), 0.031, 0.04),

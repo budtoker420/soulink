@@ -42,6 +42,7 @@ mod square;
 #[cfg(test)]
 mod tests;
 mod townsfolk;
+mod treasure;
 mod weapons;
 mod windows;
 
@@ -55,7 +56,7 @@ pub use self::square::LANTERN_FLAME;
 pub use self::townsfolk::{TOWNSFOLK, build_townsfolk, townsfolk};
 use self::{
     brute::*, clutter::*, fixtures::*, furniture::*, ghoul::*, kit::*, lights::*, loot::*, lord::*,
-    portal::*, props::*, skeleton::*, square::*, townsfolk::*, weapons::*, windows::*,
+    portal::*, props::*, skeleton::*, square::*, townsfolk::*, treasure::*, weapons::*, windows::*,
 };
 
 /// Everything that has a model.
@@ -229,10 +230,24 @@ pub enum Model {
     /// one unit wide and one high, standing on y = 0 about the Y axis in
     /// the plane z = 0 and facing -Z, to be scaled to the window's size.
     WindowPane,
+    /// An iron-bound strongbox somebody hid: small, squat and dark, its
+    /// lid shut and padlocked. Smashed open like a barrel, it leaves
+    /// [`Model::Planks`]; stands on y = 0 about the origin.
+    Coffer,
+    /// A gilt casket for a saint's bones, a little house of tarnished
+    /// brass on a stone plinth. Smashed, it leaves [`Model::Shards`].
+    Reliquary,
+    /// One of the townsfolk: a slight, upright old jeweller in a long
+    /// robe, holding a stone up to the light. Whole here; drawn as body
+    /// and turning head (see [`build_townsfolk`]).
+    Jeweller,
+    /// The jeweller's counter: trays of rings and stones, a casket and a
+    /// balance on a table under a dark cloth, its front to -Z.
+    Showcase,
 }
 
 impl Model {
-    pub const ALL: [Model; 67] = [
+    pub const ALL: [Model; 71] = [
         Model::Skeleton,
         Model::Ghoul,
         Model::Brute,
@@ -300,6 +315,10 @@ impl Model {
         Model::Stack,
         Model::Bench,
         Model::WindowPane,
+        Model::Coffer,
+        Model::Reliquary,
+        Model::Jeweller,
+        Model::Showcase,
     ];
 
     /// Things that lie on the floor as loot, each built resting on y = 0
@@ -393,6 +412,10 @@ impl Model {
             Model::Stack => "stack",
             Model::Bench => "bench",
             Model::WindowPane => "window-pane",
+            Model::Coffer => "coffer",
+            Model::Reliquary => "reliquary",
+            Model::Jeweller => "jeweller",
+            Model::Showcase => "showcase",
         }
     }
 
@@ -433,6 +456,10 @@ impl Model {
                     | Model::Stack
                     | Model::Bench
                     | Model::WindowPane
+                    | Model::Coffer
+                    | Model::Reliquary
+                    | Model::Jeweller
+                    | Model::Showcase
             )
     }
 
@@ -634,6 +661,10 @@ pub fn build(model: Model) -> MeshData {
         Model::Stack => stack(&mut art),
         Model::Bench => bench(&mut art),
         Model::WindowPane => window_pane(&mut art),
+        Model::Coffer => coffer(&mut art),
+        Model::Reliquary => reliquary(&mut art),
+        Model::Jeweller => jeweller(&mut art),
+        Model::Showcase => showcase(&mut art),
     }
     art.mesh
 }

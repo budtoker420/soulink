@@ -10,9 +10,11 @@ fn budget(m: Model) -> usize {
         Model::Brute | Model::Lord => 2000,
         Model::Skeleton | Model::Ghoul => 1600,
         // The townsfolk are people, as the creatures are.
-        Model::Merchant | Model::Trainer => 1600,
+        Model::Merchant | Model::Trainer | Model::Jeweller => 1600,
         // The stall is a counter and a good few small things on it.
         Model::Stall => 800,
+        // The showcase is a counter with trays of small things on it.
+        Model::Showcase => 800,
         // The well is a kerb, a windlass and a roof; the cart has two
         // spoked wheels and a load; a heap is several props in one.
         Model::Well | Model::Cart | Model::Stack => 800,

@@ -185,6 +185,8 @@ pub fn stage(
         Model::Flame => (0.5, true),
         Model::Embers => (0.8, false),
         Model::Portal | Model::PortalVeil | Model::Stall => (2.2, false),
+        Model::Coffer | Model::Reliquary => (1.1, false),
+        Model::Showcase => (1.5, false),
         _ => (1.8, false),
     };
     let model_mesh = shown(model, elite, pose, wield);
