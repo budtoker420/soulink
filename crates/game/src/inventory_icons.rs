@@ -237,7 +237,7 @@ pub fn draw_emblem(ui: &mut Ui, class: Class, x: f32, y: f32, u: f32, tint: Colo
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pixel_art::{HOLE, OUTLINE, blocks, is_letter};
+    use crate::pixel_art::{OUTLINE, blocks, is_letter};
 
     const MARKS: [Icon; 4] = [Icon::Star, Icon::Heart, Icon::Drop, Icon::Coins];
 

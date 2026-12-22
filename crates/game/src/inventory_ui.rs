@@ -211,7 +211,7 @@ pub struct Layout {
 /// The paper doll's plate at the design size, and the square its picture
 /// fills on it.
 const DOLL_PLATE: Rect = Rect::new(718.0, 22.0, 460.0, 380.0);
-const DOLL_PICTURE: Rect = Rect::new(762.0, 26.0, 372.0, 372.0);
+pub(crate) const DOLL_PICTURE: Rect = Rect::new(762.0, 26.0, 372.0, 372.0);
 /// Columns of the paper doll's cells at the design size: under the hand it
 /// holds out, down its middle, and the inner and outer ones on its other
 /// side.
