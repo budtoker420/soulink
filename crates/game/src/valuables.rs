@@ -7,25 +7,29 @@
 //! one table: [`Valuable::def`] gives each kind one [`ValuableDef`] row.
 //!
 //! To add a kind of valuable: add its variant to [`Valuable`] and to
-//! [`Valuable::ALL`], write its row in [`Valuable::def`], and give it a
-//! picture (in [`crate::inventory_icons`]). It lies on the floor as one of
-//! the jewels already modelled, so it needs no model of its own. The
-//! compiler points at each match that has to learn of it.
+//! [`Valuable::ALL`], write its row in [`Valuable::def`], and build its
+//! model in `models/regalia/prizes.rs`: it lies on the floor as that, and
+//! the inventory's picture of it is taken of that. The compiler points at
+//! each match that has to learn of it.
 //!
 //! What a piece is made of is its rarity's to say, in the rarity's own row
 //! ([`words`]): a common one is copper or pewter, a rare one gold, a
 //! legendary one a king's.
 
-use crate::{items::Rarity, models::Model};
+use crate::items::Rarity;
 
 /// A kind of valuable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Valuable {
     Brooch,
+    Comb,
     Bangle,
+    Snuffbox,
     Necklace,
     Figurine,
+    Candlestick,
     Goblet,
+    Ewer,
     Circlet,
 }
 
@@ -42,18 +46,20 @@ pub struct ValuableDef {
     pub worth: u64,
     /// How often it turns up among valuables, against the others.
     pub weight: f32,
-    /// The model it lies on the floor as.
-    pub model: Model,
 }
 
 impl Valuable {
     /// Every kind, in declaration order: the order loot rolls them in.
-    pub const ALL: [Valuable; 6] = [
+    pub const ALL: [Valuable; 10] = [
         Valuable::Brooch,
+        Valuable::Comb,
         Valuable::Bangle,
+        Valuable::Snuffbox,
         Valuable::Necklace,
         Valuable::Figurine,
+        Valuable::Candlestick,
         Valuable::Goblet,
+        Valuable::Ewer,
         Valuable::Circlet,
     ];
 
@@ -65,43 +71,61 @@ impl Valuable {
                 name: "Brooch",
                 key: "brooch",
                 worth: 10,
-                weight: 24.0,
-                model: Model::Trinket,
+                weight: 20.0,
+            },
+            Self::Comb => &ValuableDef {
+                name: "Comb",
+                key: "comb",
+                worth: 11,
+                weight: 18.0,
             },
             Self::Bangle => &ValuableDef {
                 name: "Bangle",
                 key: "bangle",
                 worth: 12,
-                weight: 22.0,
-                model: Model::Ring,
+                weight: 16.0,
+            },
+            Self::Snuffbox => &ValuableDef {
+                name: "Snuffbox",
+                key: "snuffbox",
+                worth: 14,
+                weight: 14.0,
             },
             Self::Necklace => &ValuableDef {
                 name: "Necklace",
                 key: "necklace",
                 worth: 15,
-                weight: 18.0,
-                model: Model::Amulet,
+                weight: 12.0,
             },
             Self::Figurine => &ValuableDef {
                 name: "Figurine",
                 key: "figurine",
                 worth: 17,
-                weight: 14.0,
-                model: Model::Trinket,
+                weight: 10.0,
+            },
+            Self::Candlestick => &ValuableDef {
+                name: "Candlestick",
+                key: "candlestick",
+                worth: 18,
+                weight: 10.0,
             },
             Self::Goblet => &ValuableDef {
                 name: "Goblet",
                 key: "goblet",
                 worth: 20,
-                weight: 14.0,
-                model: Model::Trinket,
+                weight: 10.0,
+            },
+            Self::Ewer => &ValuableDef {
+                name: "Ewer",
+                key: "ewer",
+                worth: 23,
+                weight: 8.0,
             },
             Self::Circlet => &ValuableDef {
                 name: "Circlet",
                 key: "circlet",
                 worth: 28,
-                weight: 8.0,
-                model: Model::Ring,
+                weight: 7.0,
             },
         }
     }
@@ -136,11 +160,15 @@ mod tests {
         // Each kind and the one declared after it. Exhaustive, so a new
         // kind breaks this until it is linked in where it was declared.
         let next = |v: Valuable| match v {
-            Valuable::Brooch => Some(Valuable::Bangle),
-            Valuable::Bangle => Some(Valuable::Necklace),
+            Valuable::Brooch => Some(Valuable::Comb),
+            Valuable::Comb => Some(Valuable::Bangle),
+            Valuable::Bangle => Some(Valuable::Snuffbox),
+            Valuable::Snuffbox => Some(Valuable::Necklace),
             Valuable::Necklace => Some(Valuable::Figurine),
-            Valuable::Figurine => Some(Valuable::Goblet),
-            Valuable::Goblet => Some(Valuable::Circlet),
+            Valuable::Figurine => Some(Valuable::Candlestick),
+            Valuable::Candlestick => Some(Valuable::Goblet),
+            Valuable::Goblet => Some(Valuable::Ewer),
+            Valuable::Ewer => Some(Valuable::Circlet),
             Valuable::Circlet => None,
         };
         let mut declared = vec![Valuable::Brooch];
@@ -183,6 +211,10 @@ mod tests {
             (Valuable::Figurine, "figurine"),
             (Valuable::Goblet, "goblet"),
             (Valuable::Circlet, "circlet"),
+            (Valuable::Comb, "comb"),
+            (Valuable::Snuffbox, "snuffbox"),
+            (Valuable::Candlestick, "candlestick"),
+            (Valuable::Ewer, "ewer"),
         ] {
             assert_eq!(v.def().key, key);
         }

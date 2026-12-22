@@ -43,6 +43,7 @@ mod materials;
 pub mod panels;
 pub mod props;
 pub mod rat;
+pub mod regalia;
 mod roots;
 pub mod skeleton;
 mod strata;
@@ -67,6 +68,7 @@ pub use self::{
     materials::{bone, cloth, flesh, iron, leather, plain, steel, wood},
     props::props,
     rat::rat_skin,
+    regalia::regalia,
     roots::roots,
     skeleton::skeleton_skin,
     strata::{
@@ -320,8 +322,11 @@ pub mod layer {
     pub const ARSENAL: u32 = 76;
     /// Painted detail for armour and clothes, cut into patches.
     pub const WARDROBE: u32 = 77;
+    /// Painted detail for shields, foci, cloaks, jewellery, prizes and
+    /// trophies, cut into patches.
+    pub const REGALIA: u32 = 78;
     /// How many layers there are.
-    pub const COUNT: u32 = 78;
+    pub const COUNT: u32 = 79;
 
     /// The wall variants, for picking one per face.
     pub const WALLS: [u32; 3] = [WALL, WALL_2, WALL_3];
@@ -499,6 +504,7 @@ pub const LAYERS: [Layer; layer::COUNT as usize] = [
     Layer::patched(layer::ROOTS, "roots", roots),
     Layer::patched(layer::ARSENAL, "arsenal", arsenal),
     Layer::patched(layer::WARDROBE, "wardrobe", wardrobe),
+    Layer::patched(layer::REGALIA, "regalia", regalia),
 ];
 
 /// Every texture layer, indexed by the constants in [`layer`].

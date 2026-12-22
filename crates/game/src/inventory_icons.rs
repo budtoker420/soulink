@@ -27,6 +27,7 @@ use crate::{
     items::{BackKind, Class, Consumable, Item, OffHandKind, Slot, Valuable, WeaponKind},
     models::Model,
     pixel_art::{self, Inks},
+    trophies::Trophy,
 };
 
 /// Grid units across (and down) an item icon.
@@ -119,7 +120,8 @@ impl Icon {
             },
             Icon::Amulet => Model::Gear(Base::Amulet),
             Icon::Ring => Model::Gear(Base::Ring),
-            Icon::Trinket | Icon::Trophy => Model::Gear(Base::Idol),
+            Icon::Trinket => Model::Gear(Base::Idol),
+            Icon::Trophy => Model::Trophy(Trophy::Horn),
             Icon::Lantern => Model::Lantern,
             Icon::Potion(what) => match what {
                 Consumable::HealthPotion(_) => Model::HealthPotion,
@@ -127,7 +129,7 @@ impl Icon {
                 Consumable::SightElixir => Model::SightElixir,
                 Consumable::Waystone => Model::Waystone,
             },
-            Icon::Valuable(kind) => kind.def().model,
+            Icon::Valuable(kind) => Model::Prize(kind),
             Icon::Star | Icon::Heart | Icon::Drop | Icon::Coins => return None,
         })
     }

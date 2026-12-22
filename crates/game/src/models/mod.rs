@@ -27,6 +27,8 @@ use crate::{
     forms::Form,
     gear::{Base, Piece},
     textures::{Rect, layer},
+    trophies::Trophy,
+    valuables::Valuable,
     weapons::WeaponKind,
 };
 
@@ -70,6 +72,7 @@ pub use self::portal::PORTAL_CENTRE;
 #[cfg(test)]
 pub use self::portal::VEIL_RADIUS;
 pub use self::props::{CHEST_HINGE, SCONCE_FLAME_BASE};
+pub use self::regalia::Lit;
 pub use self::square::LANTERN_FLAME;
 pub use self::townsfolk::{TOWNSFOLK, build_townsfolk, townsfolk};
 use self::{
@@ -293,6 +296,13 @@ pub enum Model {
     /// pictured in the inventory: armour from [`wardrobe`], the rest from
     /// [`regalia`].
     Gear(Base),
+    /// A valuable, which is only for selling (see [`regalia`]).
+    Prize(Valuable),
+    /// A part taken from a boss (see [`regalia`]).
+    Trophy(Trophy),
+    /// What glows on a piece of [`regalia`], in that piece's own model
+    /// space, drawn in the item's rarity colour.
+    Glow(Lit),
 }
 
 /// How a thing is shown: what glows on it and how it is turned to have its
@@ -361,8 +371,9 @@ impl Look {
 }
 
 impl Model {
-    /// Every model there is: [`Model::ALL`], then the cards of fire,
-    /// every weapon's form and every base of gear. In a fixed order, so a place in it names a
+    /// Every model there is: [`Model::ALL`], then the cards of fire, every
+    /// weapon's form, every base of gear, every valuable and trophy, and
+    /// what glows on any of those. In a fixed order, so a place in it names a
     /// model for the life of the program.
     pub fn every() -> &'static [Model] {
         static EVERY: OnceLock<Vec<Model>> = OnceLock::new();
@@ -371,6 +382,9 @@ impl Model {
             all.extend(Blaze::ALL.iter().map(|&b| Model::Fire(b)));
             all.extend(Form::ALL.iter().map(|&f| Model::Arm(f)));
             all.extend(Base::ALL.iter().map(|&b| Model::Gear(b)));
+            all.extend(Valuable::ALL.map(Model::Prize));
+            all.extend(Trophy::ALL.map(Model::Trophy));
+            all.extend(Lit::all().map(Model::Glow));
             all
         })
     }
@@ -387,7 +401,8 @@ impl Model {
     /// Whether it lies on the floor resting on y = 0 about the origin, as
     /// loot that is not a weapon does.
     pub fn is_ground_item(self) -> bool {
-        matches!(self, Model::Gear(_)) || Model::GROUND_ITEMS.contains(&self)
+        matches!(self, Model::Gear(_) | Model::Prize(_) | Model::Trophy(_))
+            || Model::GROUND_ITEMS.contains(&self)
     }
 
     /// How the inventory pictures it.
@@ -395,6 +410,8 @@ impl Model {
         match self {
             Model::Arm(form) => arsenal::look(form).view,
             Model::Gear(base) => gear_look(base).view,
+            Model::Prize(what) => Lit::Prize(what).look().view,
+            Model::Trophy(what) => Lit::Trophy(what).look().view,
             m if WeaponKind::of_model(m).is_some() || m == Model::HandTorch => IconView::SLANT,
             Model::Lantern
             | Model::HealthPotion
@@ -594,7 +611,11 @@ impl Model {
             Model::Spear => "spear",
             Model::Warhammer => "warhammer",
             Model::Crossbow => "crossbow",
-            Model::Arm(_) | Model::Gear(_) => made_name(self),
+            Model::Arm(_)
+            | Model::Gear(_)
+            | Model::Prize(_)
+            | Model::Trophy(_)
+            | Model::Glow(_) => made_name(self),
         }
     }
 
@@ -665,6 +686,8 @@ impl Model {
             Model::Waystone => Some((Model::WaystoneRune, Vec3::ZERO)),
             Model::Arm(form) => arsenal::look(form).accent,
             Model::Gear(base) => gear_look(base).accent,
+            Model::Prize(what) => Lit::Prize(what).look().accent,
+            Model::Trophy(what) => Lit::Trophy(what).look().accent,
             _ => None,
         }
     }
@@ -678,8 +701,9 @@ fn gear_look(base: Base) -> Look {
     }
 }
 
-/// The name `--model` knows a form or a base by: "arm-falchion",
-/// "gear-tower-shield". Made once and kept, as the others' are constants.
+/// The name `--model` knows a form, a base, a valuable, a trophy or a glow
+/// by: "arm-falchion", "gear-tower-shield", "prize-goblet",
+/// "trophy-horn", "glow-gear-orb". Made once and kept, as the others' are constants.
 fn made_name(model: Model) -> &'static str {
     static NAMES: OnceLock<HashMap<Model, String>> = OnceLock::new();
     let word = |name: &str| name.to_ascii_lowercase().replace(' ', "-");
@@ -690,7 +714,15 @@ fn made_name(model: Model) -> &'static str {
         let gear = Base::ALL
             .iter()
             .map(|&b| (Model::Gear(b), format!("gear-{}", word(b.name()))));
-        arms.chain(gear).collect()
+        let mut names: HashMap<Model, String> = arms.chain(gear).collect();
+        names.extend(Valuable::ALL.map(|v| (Model::Prize(v), format!("prize-{}", word(v.name())))));
+        names.extend(Trophy::ALL.map(|t| (Model::Trophy(t), format!("trophy-{}", word(t.name())))));
+        // A glow is named for the thing it is on, whose name is made by now.
+        let glows: Vec<(Model, String)> = Lit::all()
+            .map(|l| (Model::Glow(l), format!("glow-{}", names[&l.model()])))
+            .collect();
+        names.extend(glows);
+        names
     });
     names.get(&model).map_or("", String::as_str)
 }
@@ -885,6 +917,9 @@ pub fn build(model: Model) -> MeshData {
             Piece::Armour(_) => wardrobe::build(base, &mut art),
             _ => regalia::build(base, &mut art),
         },
+        Model::Prize(what) => Lit::Prize(what).build(&mut art),
+        Model::Trophy(what) => Lit::Trophy(what).build(&mut art),
+        Model::Glow(lit) => lit.build_glow(&mut art),
     }
     art.mesh
 }

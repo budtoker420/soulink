@@ -228,8 +228,14 @@ fn take(model: Model, glow: bool, textures: &[Image], size: u32) -> Image {
     let body = models::build(model);
     let accent = model.accent().map(|(part, at)| (models::build(part), at));
     let turn = eye(model.view());
-    // Framed on the thing itself either way, so the two lie together.
-    let frame = Frame::round(&body, turn, model.view().from, size);
+    // Framed on the thing and its glow together either way, so that the two
+    // lie together and a flame that stands over a candle is not cut off.
+    let frame = Frame::round(
+        std::iter::once((&body, Vec3::ZERO)).chain(accent.as_ref().map(|(m, at)| (m, *at))),
+        turn,
+        model.view().from,
+        size,
+    );
     let mut plate = Plate::new(size);
     if glow {
         let (mesh, at) = accent.expect("only asked of what glows");
@@ -308,24 +314,33 @@ impl Frame {
         }
     }
 
-    /// Round what stands above the height `from` of `mesh`.
-    fn round(mesh: &MeshData, turn: Mat3, from: f32, size: u32) -> Frame {
+    /// Round what stands above the height `from` of `meshes`, each moved to
+    /// its own place.
+    fn round<'a>(
+        meshes: impl Iterator<Item = (&'a MeshData, Vec3)>,
+        turn: Mat3,
+        from: f32,
+        size: u32,
+    ) -> Frame {
         let (mut lo, mut hi) = (Vec2::splat(f32::MAX), Vec2::splat(f32::MIN));
         let mut top = f32::MIN;
-        for t in mesh.indices.as_chunks::<3>().0 {
-            let p = [t[0], t[1], t[2]].map(|i| Vec3::from(mesh.vertices[i as usize].position));
-            for k in 0..3 {
-                let (a, b) = (p[k], p[(k + 1) % 3]);
-                top = top.max(a.y);
-                // Its corners, and where its sides cross the cut.
-                let cross = (a.y < from) != (b.y < from);
-                let at = [
-                    (a.y >= from).then_some(a),
-                    cross.then(|| a.lerp(b, (from - a.y) / (b.y - a.y))),
-                ];
-                for q in at.into_iter().flatten() {
-                    let q = (turn * q).truncate();
-                    (lo, hi) = (lo.min(q), hi.max(q));
+        for (mesh, at) in meshes {
+            for t in mesh.indices.as_chunks::<3>().0 {
+                let p =
+                    [t[0], t[1], t[2]].map(|i| at + Vec3::from(mesh.vertices[i as usize].position));
+                for k in 0..3 {
+                    let (a, b) = (p[k], p[(k + 1) % 3]);
+                    top = top.max(a.y);
+                    // Its corners, and where its sides cross the cut.
+                    let cross = (a.y < from) != (b.y < from);
+                    let at = [
+                        (a.y >= from).then_some(a),
+                        cross.then(|| a.lerp(b, (from - a.y) / (b.y - a.y))),
+                    ];
+                    for q in at.into_iter().flatten() {
+                        let q = (turn * q).truncate();
+                        (lo, hi) = (lo.min(q), hi.max(q));
+                    }
                 }
             }
         }
@@ -600,8 +615,8 @@ mod tests {
         slab(Vec3::new(-0.01, 0.0, -0.01), Vec3::new(0.01, 1.0, 0.01));
         slab(Vec3::new(-0.05, 0.9, -0.05), Vec3::new(0.05, 1.0, 0.05));
         let turn = eye(IconView::SLANT);
-        let frame = Frame::round(&mesh, turn, 0.5, TILE);
-        let whole = Frame::round(&mesh, turn, f32::MIN, TILE);
+        let frame = Frame::round(std::iter::once((&mesh, Vec3::ZERO)), turn, 0.5, TILE);
+        let whole = Frame::round(std::iter::once((&mesh, Vec3::ZERO)), turn, f32::MIN, TILE);
         assert!(frame.scale > 1.7 * whole.scale);
         let pixel = |y: f32| {
             let p = frame.place(turn * Vec3::Y * y) / FINE as f32;

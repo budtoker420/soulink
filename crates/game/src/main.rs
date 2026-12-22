@@ -62,6 +62,7 @@ mod trainer_ui;
 mod training;
 mod traits;
 mod trim;
+mod trophies;
 mod valuables;
 mod waystone;
 mod weapons;

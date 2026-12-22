@@ -197,28 +197,54 @@ pub enum Base {
     Buckler,
     Shield,
     TowerShield,
+    Heater,
+    KiteShield,
+    Targe,
+    Pavise,
+    RoundShield,
+    HideShield,
     // Foci.
     Skull,
     Tome,
     Orb,
     Censer,
+    Grimoire,
+    Candle,
+    Bell,
+    Mirror,
+    Hourglass,
+    Chalice,
     // The back.
     Cloak,
     Cape,
     Shroud,
     Mantle,
+    Pelisse,
+    Cope,
+    Pelt,
     Quiver,
     ArrowCase,
+    BoltCase,
+    Sheaf,
     // The neck.
     Amulet,
     Talisman,
     Pendant,
     Torc,
+    Locket,
+    Choker,
+    Rosary,
+    Medallion,
+    Collar,
     // The fingers.
     Ring,
     Band,
     Signet,
     Seal,
+    Loop,
+    Coil,
+    ClawRing,
+    Knuckle,
     // Trinkets.
     Idol,
     Charm,
@@ -226,6 +252,13 @@ pub enum Base {
     Fetish,
     Bauble,
     Totem,
+    Harefoot,
+    Knucklebones,
+    Whistle,
+    Vial,
+    Compass,
+    Dice,
+    Key,
 }
 
 /// Everything that is one base's own.
@@ -330,30 +363,63 @@ impl Base {
         Base::Buckler,
         Base::Shield,
         Base::TowerShield,
+        Base::Heater,
+        Base::KiteShield,
+        Base::Targe,
+        Base::Pavise,
+        Base::RoundShield,
+        Base::HideShield,
         Base::Skull,
         Base::Tome,
         Base::Orb,
         Base::Censer,
+        Base::Grimoire,
+        Base::Candle,
+        Base::Bell,
+        Base::Mirror,
+        Base::Hourglass,
+        Base::Chalice,
         Base::Cloak,
         Base::Cape,
         Base::Shroud,
         Base::Mantle,
+        Base::Pelisse,
+        Base::Cope,
+        Base::Pelt,
         Base::Quiver,
         Base::ArrowCase,
+        Base::BoltCase,
+        Base::Sheaf,
         Base::Amulet,
         Base::Talisman,
         Base::Pendant,
         Base::Torc,
+        Base::Locket,
+        Base::Choker,
+        Base::Rosary,
+        Base::Medallion,
+        Base::Collar,
         Base::Ring,
         Base::Band,
         Base::Signet,
         Base::Seal,
+        Base::Loop,
+        Base::Coil,
+        Base::ClawRing,
+        Base::Knuckle,
         Base::Idol,
         Base::Charm,
         Base::Relic,
         Base::Fetish,
         Base::Bauble,
         Base::Totem,
+        Base::Harefoot,
+        Base::Knucklebones,
+        Base::Whistle,
+        Base::Vial,
+        Base::Compass,
+        Base::Dice,
+        Base::Key,
     ];
 
     /// Its row.
@@ -367,7 +433,11 @@ impl Base {
     /// Monk sets out in.
     ///
     /// A buckler gives up armour for the quickness it leaves the arm, a
-    /// tower shield carries a third more than a shield and nothing else.
+    /// tower shield carries a third more than a shield and nothing else, a
+    /// pavise more again and is seldom found; the light shields (a targe, a
+    /// round shield, one of hide) each give something back. What is worn on
+    /// the back trades the same way: a pelisse is lined and warm, a cope is
+    /// for show and for prayer.
     /// Each focus, each piece of jewellery and each quiver favours an
     /// attribute, so there is one for every way a character is built.
     pub const fn def(self) -> &'static BaseDef {
@@ -476,28 +546,54 @@ impl Base {
             Self::Buckler => row!("Buckler", SHIELD, None, 0.7, Some(Dexterity), 8.0),
             Self::Shield => row!("Shield", SHIELD, None, 1.0, None, 12.0),
             Self::TowerShield => row!("Tower Shield", SHIELD, None, 1.3, None, 6.0),
+            Self::Heater => row!("Heater", SHIELD, None, 1.05, None, 8.0),
+            Self::KiteShield => row!("Kite Shield", SHIELD, None, 1.15, None, 7.0),
+            Self::Targe => row!("Targe", SHIELD, None, 0.75, Some(Agility), 6.0),
+            Self::Pavise => row!("Pavise", SHIELD, None, 1.4, None, 3.0),
+            Self::RoundShield => row!("Round Shield", SHIELD, None, 0.85, Some(Strength), 7.0),
+            Self::HideShield => row!("Hide Shield", SHIELD, None, 0.75, Some(Vitality), 6.0),
 
             Self::Skull => row!("Skull", FOCUS, None, 1.0, Some(Vitality), 8.0),
             Self::Tome => row!("Tome", FOCUS, None, 1.0, Some(Intelligence), 10.0),
             Self::Orb => row!("Orb", FOCUS, None, 1.0, Some(Wisdom), 10.0),
             Self::Censer => row!("Censer", FOCUS, None, 1.0, Some(Agility), 5.0),
+            Self::Grimoire => row!("Grimoire", FOCUS, None, 1.0, Some(Intelligence), 7.0),
+            Self::Candle => row!("Candle", FOCUS, None, 1.0, Some(Wisdom), 7.0),
+            Self::Bell => row!("Bell", FOCUS, None, 1.0, Some(Strength), 4.0),
+            Self::Mirror => row!("Mirror", FOCUS, None, 1.0, Some(Dexterity), 5.0),
+            Self::Hourglass => row!("Hourglass", FOCUS, None, 1.0, Some(Agility), 5.0),
+            Self::Chalice => row!("Chalice", FOCUS, None, 1.0, Some(Vitality), 7.0),
 
             Self::Cloak => row!("Cloak", CLOAK, None, 1.0, None, 12.0),
             Self::Cape => row!("Cape", CLOAK, None, 0.6, Some(Agility), 8.0),
             Self::Shroud => row!("Shroud", CLOAK, None, 0.6, Some(Wisdom), 8.0),
             Self::Mantle => row!("Mantle", CLOAK, None, 1.4, None, 6.0),
+            Self::Pelisse => row!("Pelisse", CLOAK, None, 1.2, None, 7.0),
+            Self::Cope => row!("Cope", CLOAK, None, 0.6, Some(Intelligence), 6.0),
+            Self::Pelt => row!("Pelt", CLOAK, None, 0.7, Some(Vitality), 7.0),
             Self::Quiver => row!("Quiver", QUIVER, None, 1.0, Some(Dexterity), 10.0),
             Self::ArrowCase => row!("Arrow Case", QUIVER, None, 1.0, Some(Agility), 6.0),
+            Self::BoltCase => row!("Bolt Case", QUIVER, None, 1.0, Some(Strength), 5.0),
+            Self::Sheaf => row!("Sheaf", QUIVER, None, 1.0, Some(Dexterity), 6.0),
 
             Self::Amulet => row!("Amulet", Piece::Amulet, None, 1.0, Some(Vitality), 10.0),
             Self::Talisman => row!("Talisman", Piece::Amulet, None, 1.0, Some(Wisdom), 10.0),
             Self::Pendant => row!("Pendant", Piece::Amulet, None, 1.0, Some(Dexterity), 10.0),
             Self::Torc => row!("Torc", Piece::Amulet, None, 1.0, Some(Strength), 10.0),
+            Self::Locket => row!("Locket", Piece::Amulet, None, 1.0, Some(Intelligence), 9.0),
+            Self::Choker => row!("Choker", Piece::Amulet, None, 1.0, Some(Agility), 8.0),
+            Self::Rosary => row!("Rosary", Piece::Amulet, None, 1.0, Some(Wisdom), 8.0),
+            Self::Medallion => row!("Medallion", Piece::Amulet, None, 1.0, Some(Strength), 8.0),
+            Self::Collar => row!("Collar", Piece::Amulet, None, 1.0, Some(Vitality), 7.0),
 
             Self::Ring => row!("Ring", Piece::Ring, None, 1.0, Some(Agility), 10.0),
             Self::Band => row!("Band", Piece::Ring, None, 1.0, Some(Strength), 10.0),
             Self::Signet => row!("Signet", Piece::Ring, None, 1.0, Some(Intelligence), 10.0),
             Self::Seal => row!("Seal", Piece::Ring, None, 1.0, Some(Vitality), 10.0),
+            Self::Loop => row!("Loop", Piece::Ring, None, 1.0, Some(Dexterity), 10.0),
+            Self::Coil => row!("Coil", Piece::Ring, None, 1.0, Some(Wisdom), 10.0),
+            Self::ClawRing => row!("Claw Ring", Piece::Ring, None, 1.0, Some(Agility), 7.0),
+            Self::Knuckle => row!("Knuckle", Piece::Ring, None, 1.0, Some(Strength), 6.0),
 
             Self::Idol => row!("Idol", Piece::Trinket, None, 1.0, Some(Strength), 10.0),
             Self::Charm => row!("Charm", Piece::Trinket, None, 1.0, Some(Agility), 10.0),
@@ -512,6 +608,22 @@ impl Base {
                 10.0
             ),
             Self::Totem => row!("Totem", Piece::Trinket, None, 1.0, Some(Dexterity), 10.0),
+            Self::Harefoot => row!("Harefoot", Piece::Trinket, None, 1.0, Some(Agility), 8.0),
+            Self::Knucklebones => {
+                row!("Knucklebones", Piece::Trinket, None, 1.0, Some(Wisdom), 8.0)
+            }
+            Self::Whistle => row!("Whistle", Piece::Trinket, None, 1.0, Some(Dexterity), 8.0),
+            Self::Vial => row!("Vial", Piece::Trinket, None, 1.0, Some(Vitality), 8.0),
+            Self::Compass => row!(
+                "Compass",
+                Piece::Trinket,
+                None,
+                1.0,
+                Some(Intelligence),
+                8.0
+            ),
+            Self::Dice => row!("Dice", Piece::Trinket, None, 1.0, Some(Dexterity), 8.0),
+            Self::Key => row!("Key", Piece::Trinket, None, 1.0, Some(Strength), 8.0),
         }
     }
 
@@ -671,13 +783,63 @@ mod tests {
             | Base::Buskins
             | Base::Clogs
             | Base::Sandals => 8,
-            Base::Buckler | Base::Shield | Base::TowerShield => 3,
-            Base::Skull | Base::Tome | Base::Orb | Base::Censer => 4,
-            Base::Cloak | Base::Cape | Base::Shroud | Base::Mantle => 4,
-            Base::Quiver | Base::ArrowCase => 2,
-            Base::Amulet | Base::Talisman | Base::Pendant | Base::Torc => 4,
-            Base::Ring | Base::Band | Base::Signet | Base::Seal => 4,
-            Base::Idol | Base::Charm | Base::Relic | Base::Fetish | Base::Bauble | Base::Totem => 6,
+            Base::Buckler
+            | Base::Shield
+            | Base::TowerShield
+            | Base::Heater
+            | Base::KiteShield
+            | Base::Targe
+            | Base::Pavise
+            | Base::RoundShield
+            | Base::HideShield => 9,
+            Base::Skull
+            | Base::Tome
+            | Base::Orb
+            | Base::Censer
+            | Base::Grimoire
+            | Base::Candle
+            | Base::Bell
+            | Base::Mirror
+            | Base::Hourglass
+            | Base::Chalice => 10,
+            Base::Cloak
+            | Base::Cape
+            | Base::Shroud
+            | Base::Mantle
+            | Base::Pelisse
+            | Base::Cope
+            | Base::Pelt => 7,
+            Base::Quiver | Base::ArrowCase | Base::BoltCase | Base::Sheaf => 4,
+            Base::Amulet
+            | Base::Talisman
+            | Base::Pendant
+            | Base::Torc
+            | Base::Locket
+            | Base::Choker
+            | Base::Rosary
+            | Base::Medallion
+            | Base::Collar => 9,
+            Base::Ring
+            | Base::Band
+            | Base::Signet
+            | Base::Seal
+            | Base::Loop
+            | Base::Coil
+            | Base::ClawRing
+            | Base::Knuckle => 8,
+            Base::Idol
+            | Base::Charm
+            | Base::Relic
+            | Base::Fetish
+            | Base::Bauble
+            | Base::Totem
+            | Base::Harefoot
+            | Base::Knucklebones
+            | Base::Whistle
+            | Base::Vial
+            | Base::Compass
+            | Base::Dice
+            | Base::Key => 13,
         };
         // Each base counts the bases of its own piece, itself included.
         for &b in Base::ALL {

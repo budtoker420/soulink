@@ -23,6 +23,7 @@ use crate::{
     items::{Consumable, Item, ItemId, ItemKind, OffHandKind, WeaponKind},
     models::{self, Model, part},
     skills::Skill,
+    trophies::Trophy,
 };
 
 /// Height above the floor at which shots fly: about chest height, a little
@@ -1030,10 +1031,10 @@ pub fn ground_model(item: &Item) -> Model {
             Consumable::SightElixir => Model::SightElixir,
             Consumable::Waystone => Model::Waystone,
         },
-        // A valuable lies as the jewel its row names.
-        ItemKind::Valuable(what) => what.def().model,
+        ItemKind::Valuable(what) => Model::Prize(what),
+        ItemKind::Trophy => Model::Trophy(Trophy::of_item(item)),
         ItemKind::OffHand { .. } => Model::HandTorch,
-        // A trophy; everything else has a form or a base.
+        // Everything else has a form or a base.
         _ => Model::Trinket,
     }
 }
