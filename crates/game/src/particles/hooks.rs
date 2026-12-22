@@ -224,10 +224,17 @@ impl Particles {
                     kind: ShotKind::Bolt,
                     pos,
                 } => self.burst(Effect::BoltBurst, over(pos, SHOT_HEIGHT), Vec3::Y, 1.0),
-                // Only an arrow that has met a wall, not one that fell short
-                // or struck the player or a barrel.
+                // The powder of the player's flintlock going off: smoke and
+                // sparks out of the muzzle, along the shot.
+                Event::Gunshot { pos, dir } => {
+                    let at = over(pos, SHOT_HEIGHT);
+                    self.burst(Effect::Gunsmoke, at, over(dir, 0.15), 1.0);
+                    self.burst(Effect::Spark, at, over(dir, 0.1), 1.0);
+                }
+                // Only an arrow or a bullet that has met a wall, not one that
+                // fell short or struck the player or a barrel.
                 Event::ShotSpent {
-                    kind: ShotKind::Arrow,
+                    kind: ShotKind::Arrow | ShotKind::Bullet,
                     pos,
                 } => {
                     if let Some(out) = off_wall(grid, pos) {

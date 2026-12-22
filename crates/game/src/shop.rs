@@ -2953,6 +2953,41 @@ pub(crate) mod in_the_world {
             }
         }
 
+        #[test]
+        fn a_flintlock_s_shot_is_worth_a_few_blows_and_fells_nothing_whole() {
+            use crate::flintlock;
+            const SEEDS: u64 = 12;
+            for depth in 1..=FLOORS {
+                let mut sum = [0.0; 4];
+                for seed in 0..SEEDS {
+                    let ch = kept_up_character(Class::Swashbuckler, seed, depth);
+                    let w = crate::derived::weapon(&ch);
+                    let shot = flintlock::damage(&ch, depth);
+                    let blade = w.damage / (w.windup + w.recover);
+                    let found = [
+                        shot / w.damage,
+                        shot / flintlock::RELOAD / blade,
+                        shot / Foe::Skeleton.health(depth),
+                        shot / Foe::Ghoul.health(depth),
+                    ];
+                    // However good the blade, what is whole still stands.
+                    assert!(found[2] < 1.0 && found[3] < 1.0, "{depth}: {found:?}");
+                    for (s, f) in sum.iter_mut().zip(found) {
+                        *s += f / SEEDS as f32;
+                    }
+                }
+                let [blows, more, skeleton, ghoul] = sum;
+                // Measured: 2.3 blows on the first floor to 3.4 on the tenth, as
+                // the blade quickens; 18% of what the blade deals; 0.37 to 0.53
+                // of a skeleton, and 0.53 to 0.76 of a ghoul.
+                assert!((2.1..=3.7).contains(&blows), "floor {depth}: {blows}");
+                // Fired whenever it is loaded, against the blade by itself.
+                assert!((0.15..=0.22).contains(&more), "floor {depth}: {more}");
+                assert!((0.3..0.65).contains(&skeleton), "floor {depth}: {skeleton}");
+                assert!((0.45..0.85).contains(&ghoul), "floor {depth}: {ghoul}");
+            }
+        }
+
         // The bands below hold what the table above shows against the
         // design (spec 4.4), wide enough for a small change to the loot and
         // tight enough to catch the enemies falling behind again or running

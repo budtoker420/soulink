@@ -66,6 +66,8 @@ fn envelope(m: Model) -> (Vec3, Vec3) {
         Model::Warhammer => (Vec3::new(-0.05, -0.22, -0.11), Vec3::new(0.05, 0.7, 0.17)),
         // Fore-grip on the origin, shooting along -Z, prod across X.
         Model::Crossbow => (Vec3::new(-0.27, -0.12, -0.38), Vec3::new(0.27, 0.03, 0.37)),
+        // Grip on the origin, shooting along -Z, the butt below and behind.
+        Model::Flintlock => (Vec3::new(-0.02, -0.09, -0.24), Vec3::new(0.03, 0.08, 0.09)),
         // Held like a weapon, grip on the origin, head up.
         Model::HandTorch => (Vec3::new(-0.03, -0.11, -0.03), Vec3::new(0.03, 0.37, 0.03)),
         // Grip on the origin, limbs at +-0.4, string behind.

@@ -260,10 +260,15 @@ pub enum SoundId {
     HeaveTroll,
     /// A Cave Troll brought down: a groan, and a hill falling.
     DeathTroll,
+    /// The Swashbuckler's flintlock fired: a crack and a deep bang, and its
+    /// echo running off down the halls.
+    Gunshot,
+    /// The flintlock loaded again: its cock drawn back, two small clicks.
+    FlintlockReady,
 }
 
 impl SoundId {
-    pub const ALL: [SoundId; 112] = [
+    pub const ALL: [SoundId; 114] = [
         SoundId::SwingLight,
         SoundId::SwingHeavy,
         SoundId::Miss,
@@ -376,6 +381,8 @@ impl SoundId {
         SoundId::BraceTroll,
         SoundId::HeaveTroll,
         SoundId::DeathTroll,
+        SoundId::Gunshot,
+        SoundId::FlintlockReady,
     ];
 
     /// Its position in [`SoundId::ALL`].
@@ -449,6 +456,8 @@ impl SoundId {
             SoundId::RageLoosed => "rage_loosed",
             SoundId::RageShort => "rage_short",
             SoundId::Surge => "surge",
+            SoundId::Gunshot => "gunshot",
+            SoundId::FlintlockReady => "flintlock_ready",
             SoundId::Riposte => "riposte",
             SoundId::Thorns => "thorns",
             SoundId::Breath => "breath",
@@ -598,6 +607,8 @@ impl SoundId {
             SoundId::RageLoosed => rage_loosed(d),
             SoundId::RageShort => rage_short(d),
             SoundId::Surge => surge(d),
+            SoundId::Gunshot => gunshot(d),
+            SoundId::FlintlockReady => flintlock_ready(d),
             SoundId::Riposte => riposte(d),
             SoundId::Thorns => thorns(d),
             SoundId::Breath => breath_in(d),

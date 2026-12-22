@@ -152,7 +152,7 @@ pub struct World {
     /// Whether that screen is up. The dungeon stands still while it is.
     pub inventory_open: bool,
     /// Bursts of light where bolts have just landed and skills gone off.
-    flashes: Vec<actors::Flash>,
+    pub(crate) flashes: Vec<actors::Flash>,
     /// Blood, sparks, dust and the like: for the eye alone, in no save.
     pub particles: Particles,
     /// Seconds left of the mana bar's out-of-mana flash.
@@ -980,6 +980,9 @@ impl World {
                 self.sfx.play(cue, me, false);
             }
         }
+        if crate::flintlock::carries(&self.character) {
+            self.tick_flintlock(input, dt);
+        }
         if changed {
             self.apply_gear();
             let fighter = &mut self.combat.fighter;
@@ -1298,18 +1301,31 @@ impl World {
             .equipped(items::Slot::OffHand)
             .and_then(items::Item::light)
             == Some(items::LightSource::Torch);
+        // The hand that fires a flintlock puts the torch away to do it.
+        let shot = crate::flintlock::shown(&self.character);
         actors::draw(
             scene,
             models,
             &self.combat,
             self.held_form(),
-            torch,
+            torch && shot.is_none(),
             &self.flashes,
             alpha,
             self.time,
             moving,
             self.brightness(),
         );
+        if let Some(age) = shot {
+            crate::flintlock::draw(
+                scene,
+                models,
+                &self.combat.fighter,
+                self.held_form().map(crate::forms::Form::kind),
+                age,
+                self.time,
+                moving,
+            );
+        }
         decor::draw(scene, models, &self.combat.props, p);
         if let Some(town) = &self.town {
             for npc in &town.npcs {
@@ -1505,19 +1521,21 @@ impl World {
     /// [`crate::purse::door_key`] of a secret door), so each pays the same
     /// whatever the order they are done in. Returns the experience gained.
     pub fn award(&mut self, deed: Deed, key: u64) -> u64 {
-        self.award_plundered(deed, key, false)
+        self.award_plundered(deed, key, false, 1.0)
     }
 
     /// [`World::award`], for a kill Plunder may have marked (`plundered`,
     /// see [`plundered`]). What is worn makes the coin and the experience
     /// worth more (Gilded and Plunder, Scholar); what is left over of a
     /// whole coin or point is drawn from the deed's own coin stream, after
-    /// its coin is rolled, so the roll itself is as it was.
-    fn award_plundered(&mut self, deed: Deed, key: u64, plundered: bool) -> u64 {
+    /// its coin is rolled, so the roll itself is as it was. A kill's coin is
+    /// worth `bounty` times as much on top (see
+    /// [`crate::flintlock::bounty`]).
+    fn award_plundered(&mut self, deed: Deed, key: u64, plundered: bool, bounty: f64) -> u64 {
         let worn = crate::enchants::worn(&self.character.inventory);
         let mut rng = crate::purse::rng_for(self.run.seed, self.run.depth, key);
         let coins = crate::purse::coins(deed, self.run.depth, &mut rng);
-        let by = crate::purse::found(&worn, plundered);
+        let by = crate::purse::found(&worn, plundered) * bounty;
         let coins = crate::growth::grow(coins, by, &mut rng);
         // A Master's Disciple finds none of it, and learns twice as much.
         let coins = (coins as f64 * crate::traits::finds_coin(&self.character)).round() as u64;
@@ -1546,7 +1564,7 @@ impl World {
     /// Gives the player the experience and the coin of every enemy slain
     /// this tick, with Plunder's on the kills it marked.
     pub(crate) fn award_kills(&mut self) {
-        let slain: Vec<(Deed, u64, bool)> = self
+        let slain: Vec<(Deed, u64, bool, f64)> = self
             .events
             .iter()
             .enumerate()
@@ -1560,12 +1578,13 @@ impl World {
                     Deed::Slew { kind, elite },
                     loot_seed,
                     plundered(&self.events, i),
+                    crate::flintlock::bounty(&self.events, i),
                 )),
                 _ => None,
             })
             .collect();
-        for (deed, key, plundered) in slain {
-            self.award_plundered(deed, key, plundered);
+        for (deed, key, plundered, bounty) in slain {
+            self.award_plundered(deed, key, plundered, bounty);
         }
     }
 
@@ -1805,21 +1824,25 @@ impl World {
     }
 }
 
-/// Whether the death reported at `index` of `events` was by magic. The blow
-/// that dealt it is the next swing or shot to be reported (see
-/// [`Event::Struck`]), and of those only a bolt, or its blast, is magic.
+/// Whether the death reported at `index` of `events` was by magic: of all
+/// that can deal one, only a bolt, or its blast, is.
 pub fn slain_by_magic(events: &[Event], index: usize) -> bool {
+    slain_by(events, index) == Some(ShotKind::Bolt)
+}
+
+/// The kind of shot that dealt the death reported at `index` of `events`,
+/// or nothing if a swing did. The blow that dealt it is the next swing or
+/// shot to be reported (see [`Event::Struck`]).
+pub fn slain_by(events: &[Event], index: usize) -> Option<ShotKind> {
     events
         .iter()
         .skip(index + 1)
         .find_map(|e| match e {
-            Event::SwingHit { .. } | Event::SwingMissed => Some(false),
-            Event::ShotHit { kind, .. } | Event::ShotSpent { kind, .. } => {
-                Some(*kind == ShotKind::Bolt)
-            }
+            Event::SwingHit { .. } | Event::SwingMissed => Some(None),
+            Event::ShotHit { kind, .. } | Event::ShotSpent { kind, .. } => Some(Some(*kind)),
             _ => None,
         })
-        .unwrap_or(false)
+        .flatten()
 }
 
 /// Whether the kill reported at `index` of `events` was marked by Plunder:

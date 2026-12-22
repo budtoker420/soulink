@@ -2002,9 +2002,16 @@ pub(crate) fn trait_standing(ch: &Character) -> Option<String> {
         | Trait::SpellSpecialization
         | Trait::Gravelord
         | Trait::Captain
-        | Trait::Parrrley
         | Trait::Barter
         | Trait::Thief => None,
+        Trait::Parrrley => Some(
+            if state.reload > 0.0 {
+                "Reloading"
+            } else {
+                "Loaded"
+            }
+            .to_string(),
+        ),
     }
 }
 

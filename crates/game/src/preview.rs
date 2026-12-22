@@ -185,7 +185,7 @@ pub fn stage(
         | Model::CaveTroll => (2.3, false),
         // A torch to carry is seen as it is held, at arm's length, unlit.
         Model::HandTorch => (0.6, true),
-        Model::Arrow => (0.6, true),
+        Model::Arrow | Model::Flintlock => (0.6, true),
         Model::Bolt => (0.5, true),
         // A torch is seen on a wall, a little above the eyes.
         Model::Sconce => (0.9, false),

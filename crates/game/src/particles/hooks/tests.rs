@@ -199,6 +199,26 @@ fn an_arrow_chips_the_wall_it_strikes_and_nothing_else() {
 }
 
 #[test]
+fn a_gunshot_smokes_and_sparks_out_of_the_muzzle_along_the_shot() {
+    let (pos, dir) = (Vec2::new(3.5, 3.15), Vec2::NEG_Y);
+    let shot = seen(&[Event::Gunshot { pos, dir }]);
+    for effect in [Effect::Gunsmoke, Effect::Spark] {
+        assert!(flecks(&shot, effect) > 0.0, "{effect:?}");
+    }
+    for ask in &shot.asked {
+        assert_eq!(ask.pos, Vec3::new(pos.x, SHOT_HEIGHT, pos.y));
+        assert!(ask.dir.z < 0.0 && ask.dir.x == 0.0, "{:?}", ask.dir);
+    }
+    // The bullet itself chips stone as an arrow does, and nothing else.
+    let spent = |pos| {
+        let kind = ShotKind::Bullet;
+        flecks(&seen(&[Event::ShotSpent { kind, pos }]), Effect::Chip)
+    };
+    assert!(spent(Vec2::new(3.5, 1.05)) > 0.0);
+    assert_eq!(spent(Vec2::new(3.5, 3.5)), 0.0);
+}
+
+#[test]
 fn an_ally_rises_in_light_sheds_what_its_kind_does_and_is_let_go() {
     let pos = Vec2::new(3.5, 2.5);
     let kind = EnemyKind::Ghoul;

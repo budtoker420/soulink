@@ -443,6 +443,10 @@ pub fn tier(id: SoundId) -> f32 {
         Blink => -3.0,
         WarCry => 2.0,
         NovaBurst => 5.0,
+        // A step under a Nova: near as loud, and heard far oftener. Its
+        // reload clicks home with the small sounds of the hands.
+        Gunshot => 4.0,
+        FlintlockReady => -7.0,
     }
 }
 
@@ -763,6 +767,33 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
                 Hand::Wand => Cue::new(SoundId::BoltRelease).gain(0.8).rate(1.12),
                 _ => Cue::new(SoundId::BoltRelease),
             }),
+            // The bullet is told of by the gun's own bang.
+            Event::ShotFired {
+                kind: ShotKind::Bullet,
+            } => {}
+            Event::Gunshot { .. } => out.push(Cue::new(SoundId::Gunshot)),
+            // Too quick to be heard coming: the blow itself, and the bang.
+            Event::ShotHit {
+                kind: ShotKind::Bullet,
+                pos,
+            } => {
+                out.push(Cue::new(SoundId::ArrowImpact).at(pos).rate(1.2));
+                let after = blows(&mut struck, &mut out, 0.8, 1.0, BLOW_SPREAD);
+                smashed(&mut props, &mut out, after);
+            }
+            Event::ShotSpent {
+                kind: ShotKind::Bullet,
+                pos,
+            } => {
+                let id = if props.is_empty() {
+                    SoundId::ArrowWall
+                } else {
+                    SoundId::ArrowImpact
+                };
+                out.push(Cue::new(id).at(pos).rate(1.3));
+                struck.clear();
+                smashed(&mut props, &mut out, 0);
+            }
             Event::ShotHit {
                 kind: ShotKind::Arrow,
                 pos,
@@ -922,6 +953,7 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
             Event::EnemyShot { shot, pos, .. } => out.push(match shot {
                 ShotKind::Arrow => Cue::new(SoundId::BowRelease).at(pos),
                 ShotKind::Bolt => Cue::new(SoundId::BoltRelease).at(pos).rate(0.94),
+                ShotKind::Bullet => Cue::new(SoundId::Gunshot).at(pos),
             }),
             // Thrown off balance: a heavy jolt, and the thing itself
             // crying out in its own voice, a touch higher than at rest (any
@@ -1064,6 +1096,17 @@ pub const SURGE_DELAY: f32 = 0.15;
 /// added): a brief bright shimmer, once however many fell in the tick.
 pub fn surge_cue() -> Option<Cue> {
     Some(Cue::new(SoundId::Surge).delay(SURGE_DELAY))
+}
+
+/// The Swashbuckler's flintlock loaded again: its cock drawn back.
+pub fn flintlock_ready_cue() -> Cue {
+    Cue::new(SoundId::FlintlockReady)
+}
+
+/// The trait's key pressed while the flintlock is empty: the quiet deny,
+/// as a skill that is not ready has.
+pub fn flintlock_dry_cue() -> Cue {
+    Cue::new(SoundId::Deny).gain(0.5)
 }
 
 // The enchants' sounds (spec 4.5), each heard by the player alone.

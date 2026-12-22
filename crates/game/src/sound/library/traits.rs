@@ -1,6 +1,7 @@
 //! The traits' own sounds (spec 4.6), each heard by the player alone: a
 //! Barbarian's rage loosed, or too little of it to loose, and a Mage's
-//! Powersurge taking a kill. The rage is blood and breath, heard from
+//! Powersurge taking a kill; and a Swashbuckler's flintlock, its bang and
+//! the click of its being loaded again. The rage is blood and breath, heard from
 //! inside the head, low and dry. The surge is the one bright thing among
 //! them, and kept small: a Mage hears it kill after kill.
 
@@ -117,6 +118,68 @@ pub(super) fn surge(d: &mut Dice) -> Vec<f32> {
     lowpass4(&l.buf, 4500.0)
 }
 
+/// Seconds the gunshot's echo takes to run off down the halls.
+const REPORT: f32 = 0.75;
+
+/// The flintlock fired: the crack of the powder, a deep bang falling away
+/// under it, and the report rolling off along the stone, darker as it goes.
+pub(super) fn gunshot(d: &mut Dice) -> Vec<f32> {
+    let mut l = Layers::new();
+    // The crack: a hard edge, all of the top there is.
+    let crack = samples(0.05);
+    let mut edge = band4(&noise(d, crack), 700.0, d.vary(4200.0, 0.08));
+    shape(&mut edge, |t| ad(t, 0.0006, 0.009));
+    l.add(&edge, 0.0, 0.9);
+    // The bang: the powder's body, and the thud of it in the chest.
+    let mut body = band4(&pink(d, samples(0.3)), 90.0, 1100.0);
+    shape(&mut body, |t| ad(t, 0.0015, 0.045));
+    l.add(&body, 0.0, 1.5);
+    let (f0, f1) = (d.vary(170.0, 0.06), d.vary(52.0, 0.06));
+    l.add(&glide(0.4, f0, f1, 0.03, |t| ad(t, 0.0015, 0.07)), 0.0, 1.0);
+    // The report: dark noise falling off, with two walls' answers in it.
+    let raw = pink(d, samples(REPORT));
+    let mut tail = sweep(
+        &raw,
+        Shape::LowPass,
+        |t| 260.0 + 900.0 * (-t / 0.16).exp(),
+        |_| 0.7,
+    );
+    let (near, far) = (d.range(0.07, 0.09), d.range(0.17, 0.21));
+    let answer = |t: f32, attack, tau| ad(t.max(0.0), attack, tau);
+    shape(&mut tail, |t| {
+        ad(t, 0.02, 0.13) + 0.5 * answer(t - near, 0.006, 0.05) + 0.3 * answer(t - far, 0.01, 0.08)
+    });
+    l.add(&tail, 0.004, 0.5);
+    lowpass4(&l.buf, 6000.0)
+}
+
+/// The flintlock loaded again: the cock drawn back over its two notches,
+/// two small clicks of iron, the second the deeper and the harder.
+pub(super) fn flintlock_ready(d: &mut Dice) -> Vec<f32> {
+    let mut l = Layers::new();
+    let gap = d.range(0.07, 0.085);
+    // The spring drawn against, from the one to the other.
+    let mut spring = band4(&pink(d, samples(gap)), 700.0, 2600.0);
+    shape(&mut spring, |t| bump(t, 0.0, gap * 0.7, gap));
+    l.add(&spring, 0.0, 0.14);
+    for (at, f, loud) in [(0.0, 1900.0, 0.6), (gap, 1450.0, 1.0)] {
+        let f = d.vary(f, 0.04);
+        let hit = strike(d, 0.0012, 5200.0);
+        let partials: [Partial; 4] = [
+            (f * 0.36, 0.03, 0.5),
+            (f, 0.05, 1.0),
+            (f * 1.63, 0.035, 0.5),
+            (f * 2.41, 0.02, 0.25),
+        ];
+        l.add(&modal(&hit, &partials, 0.09), at, loud);
+        // The wood of the stock it is set in.
+        let mut knock = band4(&pink(d, samples(0.04)), 250.0, 900.0);
+        shape(&mut knock, |t| ad(t, 0.0008, 0.008));
+        l.add(&knock, at, 0.5 * loud);
+    }
+    lowpass4(&l.buf, 5500.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::{SoundId, mean};
@@ -158,5 +221,33 @@ mod tests {
         );
         assert!((800.0..2500.0).contains(&m.centroid), "{m:?}");
         assert!(m.low < 0.05, "{m:?}");
+    }
+
+    #[test]
+    fn a_gunshot_is_a_crack_a_bang_and_its_echo() {
+        let m = mean(SoundId::Gunshot);
+        assert!((0.4..=1.0).contains(&m.seconds), "{m:?}");
+        // Deep in the body, with an edge on it that does not hiss.
+        assert!(m.low > 0.15 && m.high < 0.1, "{m:?}");
+        for v in 0..SoundId::Gunshot.variants() {
+            let s = SoundId::Gunshot.render(v);
+            let rms = |a: f32, b: f32| measure(&s[samples(a)..samples(b)]).rms;
+            // All at once, and then the halls: heard, but far under it.
+            let (bang, echo) = (rms(0.0, 0.05), rms(0.15, 0.3));
+            assert!(bang > 4.0 * echo && echo > 0.01 * bang, "variant {v}");
+        }
+    }
+
+    #[test]
+    fn the_flintlock_s_reload_ends_in_two_small_clicks() {
+        let m = mean(SoundId::FlintlockReady);
+        assert!((0.1..0.35).contains(&m.seconds), "{m:?}");
+        assert!((900.0..3500.0).contains(&m.centroid), "{m:?}");
+        for v in 0..SoundId::FlintlockReady.variants() {
+            let s = SoundId::FlintlockReady.render(v);
+            let rms = |a: f32, b: f32| measure(&s[samples(a)..samples(b)]).rms;
+            assert!(rms(0.0, 0.03) > 1.5 * rms(0.045, 0.065), "variant {v}");
+            assert!(rms(0.07, 0.115) > rms(0.0, 0.045), "variant {v}");
+        }
     }
 }

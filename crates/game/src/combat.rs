@@ -1052,6 +1052,8 @@ impl Weapon {
 pub enum ShotKind {
     Arrow,
     Bolt,
+    /// The Swashbuckler's flintlock's (see [`crate::flintlock`]).
+    Bullet,
 }
 
 /// Whose shot it is, and so what it can hit.
@@ -2435,6 +2437,13 @@ pub enum Event {
     /// An arrow was loosed or a bolt cast.
     ShotFired {
         kind: ShotKind,
+    },
+    /// The player fired their flintlock (see [`crate::flintlock`]): where
+    /// its muzzle was, and the way it pointed, one tile long. It leaves in
+    /// place of a [`Event::ShotFired`].
+    Gunshot {
+        pos: Vec2,
+        dir: Vec2,
     },
     /// A shot struck an enemy at `pos`.
     ShotHit {

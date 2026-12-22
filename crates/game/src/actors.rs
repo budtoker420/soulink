@@ -53,6 +53,15 @@ const NOVA_RING_HIGH: f32 = 0.3;
 const NOVA_RING_LOW: f32 = 0.04;
 /// Seconds the light lingers at either end of a Blink.
 const BLINK_FLASH_TIME: f32 = 0.18;
+/// Seconds the fire at a flintlock's muzzle lights the room, its colour and
+/// how far it reaches: as bright as a Nova's, warm, and gone in a blink.
+const MUZZLE_FLASH_TIME: f32 = 0.12;
+const MUZZLE_LIGHT: Vec3 = Vec3::new(4.2, 2.7, 1.1);
+const MUZZLE_LIGHT_RADIUS: f32 = 6.0;
+/// A bullet's glow in flight: hot lead, a streak of dull orange. What it is
+/// against a bolt, whose shape it takes: far thinner.
+const BULLET_GLOW: Vec3 = Vec3::new(2.2, 1.3, 0.5);
+const BULLET_SIZE: Vec3 = Vec3::new(0.16, 0.16, 0.75);
 /// Seconds the light of an enemy's burst lingers, its colour, and its
 /// motes' own, far brighter than anything lit.
 const BURST_FLASH_TIME: f32 = 0.4;
@@ -80,6 +89,9 @@ pub enum FlashKind {
     Nova,
     /// Either end of a Blink: small and quick.
     Blink,
+    /// The fire at the muzzle of the Swashbuckler's flintlock: warm, and
+    /// gone at once.
+    Muzzle,
     /// A slain enemy of this kind bursting (see [`crate::bestiary::Burst`]):
     /// a sickly yellow-green, thrown out as a nova is, to the edge of what
     /// it hurts.
@@ -97,6 +109,7 @@ impl FlashKind {
             FlashKind::Bolt => FLASH_TIME,
             FlashKind::Nova => NOVA_FLASH_TIME,
             FlashKind::Blink => BLINK_FLASH_TIME,
+            FlashKind::Muzzle => MUZZLE_FLASH_TIME,
             FlashKind::Burst(_) => BURST_FLASH_TIME,
             FlashKind::Slam(_) => SLAM_FLASH_TIME,
         }
@@ -108,6 +121,7 @@ impl FlashKind {
             FlashKind::Bolt => (BOLT_LIGHT * 2.0, BOLT_LIGHT_RADIUS * 1.3),
             FlashKind::Nova => (BOLT_LIGHT * 3.5, crate::combat::NOVA_RADIUS * 2.6),
             FlashKind::Blink => (BOLT_LIGHT * 1.2, 2.2),
+            FlashKind::Muzzle => (MUZZLE_LIGHT, MUZZLE_LIGHT_RADIUS),
             FlashKind::Burst(_) => (BURST_LIGHT, 3.0 * self.blast().unwrap_or(1.0)),
             FlashKind::Slam(_) => (SLAM_LIGHT, 2.0 * self.blast().unwrap_or(1.0)),
         }
@@ -120,7 +134,7 @@ impl FlashKind {
             FlashKind::Nova => Some(crate::combat::NOVA_RADIUS),
             FlashKind::Burst(kind) => kind.burst().map(|b| b.radius),
             FlashKind::Slam(kind) => kind.slam().map(|s| s.radius),
-            FlashKind::Bolt | FlashKind::Blink => None,
+            FlashKind::Bolt | FlashKind::Blink | FlashKind::Muzzle => None,
         }
     }
 }
@@ -329,6 +343,7 @@ pub fn shot_pose(shot: &Shot, alpha: f32, time: f32) -> Mat4 {
         Mat4::from_translation(Vec3::new(p.x, SHOT_HEIGHT, p.y)) * Mat4::from_rotation_y(-yaw);
     match shot.kind {
         ShotKind::Arrow => base,
+        ShotKind::Bullet => base * Mat4::from_scale(BULLET_SIZE),
         // Bolts tumble about their line of flight.
         ShotKind::Bolt => base * Mat4::from_rotation_z(time * 9.0),
     }
@@ -443,6 +458,7 @@ pub fn draw(
                     BOLT_LIGHT_RADIUS,
                 );
             }
+            ShotKind::Bullet => scene.draw_glow(models.id(Model::Bolt), transform, BULLET_GLOW),
         }
     }
     for flash in flashes {
@@ -735,7 +751,7 @@ pub fn draw_held(
 
 /// What anything in the player's hands is tinted with: reddened for a
 /// moment when they are hurt.
-fn held_tint(fighter: &Fighter) -> Vec3 {
+pub(crate) fn held_tint(fighter: &Fighter) -> Vec3 {
     Vec3::ONE.lerp(HURT_TINT, (fighter.hurt / HURT_TIME).clamp(0.0, 1.0) * 0.5)
 }
 

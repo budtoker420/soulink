@@ -166,7 +166,6 @@ pub enum Effect {
     Raise,
     /// The smoke of a pistol, along the shot. Its flash is a
     /// [`Effect::Spark`] with it.
-    #[allow(dead_code)] // For the classes to come.
     Gunsmoke,
 }
 

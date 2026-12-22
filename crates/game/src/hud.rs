@@ -152,6 +152,14 @@ pub const FLOORS: BarColors = BarColors {
     track: Color::rgb8(24, 19, 14),
 };
 
+/// A flintlock's reload: powder and brass smoke, a pale straw grey.
+pub const SHOT: BarColors = BarColors {
+    fill: Color::rgb8(128, 122, 96),
+    lit: Color::rgb8(176, 168, 132),
+    shade: Color::rgb8(80, 76, 58),
+    track: Color::rgb8(22, 21, 17),
+};
+
 impl BarColors {
     /// The same colours with the fill and its edges faded by `alpha` over
     /// the track: a bar at rest.
@@ -984,7 +992,7 @@ pub(crate) fn trait_key_text() -> String {
 
 /// The colours of a trait's gauge: rage in the blood reds, hotter while it
 /// burns; kills in worn steel; surges in a dusky violet; floors in dull
-/// bronze. A gauge this does not know takes the experience's bone.
+/// bronze; a flintlock's reload in powder's straw grey. A gauge this does not know takes the experience's bone.
 pub(crate) fn gauge_colors(gauge: &crate::traits::Gauge) -> BarColors {
     match gauge.label {
         "RAGE" if gauge.lit => FRENZY,
@@ -992,6 +1000,7 @@ pub(crate) fn gauge_colors(gauge: &crate::traits::Gauge) -> BarColors {
         "KILLS" => KILLS,
         "SURGE" => SURGE,
         "IRON" => FLOORS,
+        "SHOT" => SHOT,
         _ => EXPERIENCE,
     }
 }
@@ -2492,7 +2501,7 @@ mod tests {
         let long = "Taken: Greater Health Potion of the Deep Halls, and more";
         let label = "Layer 12  Floor 5/5";
         let labels = gauge_labels();
-        assert_eq!(labels.len(), 4, "rage, kills, surges and floors");
+        assert_eq!(labels.len(), 5, "rage, kills, surges, floors and shot");
         for (w, h) in HUD_SIZES {
             let k = scale_for(w, h) as f32;
             let screen = Rect::new(0.0, 0.0, w as f32, h as f32);
@@ -2577,6 +2586,7 @@ mod tests {
             colors(&with_trait(Trait::Alexithymia, 7)),
             colors(&with_trait(Trait::Powersurge, 7)),
             colors(&with_trait(Trait::Ironfist, 7)),
+            colors(&with_trait(Trait::Parrrley, 0)),
         ];
         assert_eq!(all[0], RAGE);
         assert_eq!(all[4], FLOORS);

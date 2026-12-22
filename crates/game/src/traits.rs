@@ -611,6 +611,13 @@ pub struct TraitState {
     pub surges: u32,
     /// Ironfist: floors completed bare-handed, 0 to [`IRON_CAP`].
     pub floors: u32,
+    /// Parrrley: seconds until the flintlock is loaded again (see
+    /// [`crate::flintlock`]). Not saved: a game taken up again finds it
+    /// loaded.
+    pub reload: f32,
+    /// Parrrley: seconds a press of the trait's key still waits for a hand
+    /// to be free. Not saved.
+    pub trigger: f32,
 }
 
 /// The character's trait, if it is one their class has.
@@ -1075,9 +1082,9 @@ pub fn gauge(ch: &Character) -> Option<Gauge> {
         | Trait::SpellSpecialization
         | Trait::Gravelord
         | Trait::Captain
-        | Trait::Parrrley
         | Trait::Barter
         | Trait::Thief => None,
+        Trait::Parrrley => Some(crate::flintlock::gauge(state)),
     }
 }
 
@@ -1211,6 +1218,8 @@ mod tests {
         let d = Trait::MastersDisciple;
         assert!(says(d.gives(), DISCIPLE_XP * 100.0));
         assert!(says(d.costs().unwrap(), DISCIPLE_COIN * 100.0));
+        let f = Trait::Parrrley.gives();
+        assert!(says(f, crate::flintlock::RELOAD) && says(f, crate::flintlock::BOUNTY * 100.0));
     }
 
     #[test]
@@ -1916,6 +1925,7 @@ mod in_the_world {
                 since_kill: 2.0,
                 surges: 3,
                 floors: 4,
+                ..TraitState::default()
             };
             world.apply_gear();
             let save = world.to_save(0).expect("the living can be saved");

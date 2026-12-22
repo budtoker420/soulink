@@ -42,6 +42,7 @@ mod brute;
 mod cave_troll;
 mod clutter;
 mod fixtures;
+mod flintlock;
 mod furniture;
 mod ghoul;
 mod kit;
@@ -67,6 +68,7 @@ mod windows;
 
 pub use self::blaze::{Blaze, TONGUE_HEIGHT};
 pub use self::fixtures::BRAZIER_FIRE;
+pub use self::flintlock::FLINTLOCK_MUZZLE;
 pub use self::lights::HAND_TORCH_FLAME_BASE;
 pub use self::portal::PORTAL_CENTRE;
 #[cfg(test)]
@@ -77,9 +79,9 @@ pub use self::square::LANTERN_FLAME;
 pub use self::townsfolk::{TOWNSFOLK, build_townsfolk, townsfolk};
 use self::{
     armoury::*, blaze::blaze, bloat::*, bone_abbot::*, broodmother::*, brute::*, cave_troll::*,
-    clutter::*, fixtures::*, furniture::*, ghoul::*, kit::*, lights::*, loot::*, lord::*,
-    portal::*, props::*, rat::*, satchel::*, skeleton::*, square::*, tomb_guardian::*,
-    townsfolk::*, treasure::*, weapons::*, windows::*,
+    clutter::*, fixtures::*, flintlock::flintlock, furniture::*, ghoul::*, kit::*, lights::*,
+    loot::*, lord::*, portal::*, props::*, rat::*, satchel::*, skeleton::*, square::*,
+    tomb_guardian::*, townsfolk::*, treasure::*, weapons::*, windows::*,
 };
 
 /// Everything that has a model.
@@ -289,6 +291,9 @@ pub enum Model {
     Spear,
     /// A two-handed warhammer, held like the greataxe.
     Warhammer,
+    /// The Swashbuckler's flintlock pistol, as it fires: its grip on the
+    /// origin, shooting along -Z.
+    Flintlock,
     /// A spanned crossbow, held like the bow: its fore-grip on the origin,
     /// shooting along -Z, its prod across X.
     Crossbow,
@@ -435,7 +440,7 @@ impl Model {
         }
     }
 
-    pub const ALL: [Model; 85] = [
+    pub const ALL: [Model; 86] = [
         Model::Skeleton,
         Model::Rat,
         Model::Ghoul,
@@ -516,6 +521,7 @@ impl Model {
         Model::Quarterstaff,
         Model::Spear,
         Model::Warhammer,
+        Model::Flintlock,
         Model::Crossbow,
         Model::Dagger,
         Model::SmokeBomb,
@@ -630,6 +636,7 @@ impl Model {
             Model::Quarterstaff => "quarterstaff",
             Model::Spear => "spear",
             Model::Warhammer => "warhammer",
+            Model::Flintlock => "flintlock",
             Model::Crossbow => "crossbow",
             Model::Dagger => "dagger",
             Model::SmokeBomb => "smoke-bomb",
@@ -937,6 +944,7 @@ pub fn build(model: Model) -> MeshData {
         Model::Quarterstaff => quarterstaff(&mut art),
         Model::Spear => spear(&mut art),
         Model::Warhammer => warhammer(&mut art),
+        Model::Flintlock => flintlock(&mut art),
         Model::Crossbow => crossbow(&mut art),
         Model::Dagger => arsenal::daggers::dagger(&mut art),
         Model::SmokeBomb => smoke_bomb(&mut art),

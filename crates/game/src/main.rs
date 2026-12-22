@@ -21,6 +21,7 @@ mod enchants;
 mod etching;
 mod explored;
 mod fire;
+mod flintlock;
 mod floor_mesh;
 mod forms;
 mod gear;
