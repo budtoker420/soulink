@@ -6,9 +6,9 @@
 //! and the class's passive do). Points earned by levelling are spent on
 //! the attribute tiles: each shows a "+" button while there are any, and the
 //! keyboard selection can then reach the tiles too. Right half: the paper
-//! doll ([`crate::doll`]) with every equipment
-//! slot around it, and the
-//! backpack. Along the bottom: the belt, a status bar and the key hints.
+//! doll (a plain cloaked figure, [`crate::doll`]) with every equipment slot
+//! laid over the part of the body it is worn on, and the backpack. Along
+//! the bottom: the belt, a status bar and the key hints.
 //!
 //! It is made of the painted pieces [`crate::trim`] lays. The
 //! layout is designed at 1280 x 720 ([`DESIGN_W`] x [`DESIGN_H`]) and scaled
@@ -25,6 +25,7 @@ use engine::{Color, InputState, KeyCode, MouseButton, Ui, glam::Vec2};
 
 use crate::{
     combat::{self, EnemyKind},
+    doll,
     enchants::{self, Enchantment, Unit, Worn},
     hud::{self, Lettering},
     inventory_icons::{self as icons, Icon, Style},
@@ -95,10 +96,7 @@ pub(crate) const ENCHANT_TEXT: Color = Color::rgb8(150, 180, 164);
 pub(crate) const ENCHANT_LIT: Color = Color::rgb8(186, 224, 206);
 const GLYPH: Color = Color::rgb8(48, 39, 30);
 pub(crate) const GHOST: Color = Color::rgb8(74, 63, 50);
-/// The paper doll's body, the dark line round its shapes, and the pale bone
-/// its gear's edges catch the light towards.
-const BODY: Color = Color::rgb8(56, 46, 38);
-const OUTLINE: Color = Color::rgb8(14, 11, 9);
+/// The pale bone that edges catch the light towards.
 pub(crate) const SHEEN: Color = Color::rgb8(214, 204, 178);
 
 /// The standard rarity colours, pulled a little towards the muted palette
@@ -210,12 +208,17 @@ pub struct Layout {
     pub status: Rect,
 }
 
-/// Columns of the paper doll at the design size: left outer and inner,
-/// right inner and outer.
-const DOLL_LO: f32 = 728.0;
-const DOLL_LI: f32 = 798.0;
-const DOLL_RI: f32 = 1046.0;
-const DOLL_RO: f32 = 1116.0;
+/// The paper doll's plate at the design size, and the square its picture
+/// fills on it.
+const DOLL_PLATE: Rect = Rect::new(718.0, 22.0, 460.0, 380.0);
+const DOLL_PICTURE: Rect = Rect::new(762.0, 26.0, 372.0, 372.0);
+/// Columns of the paper doll's cells at the design size: under the hand it
+/// holds out, down its middle, and the inner and outer ones on its other
+/// side.
+const DOLL_L: f32 = 754.0;
+const DOLL_C: f32 = 922.0;
+const DOLL_RI: f32 = 1000.0;
+const DOLL_RO: f32 = 1090.0;
 const PACK_X: f32 = 661.0;
 const PACK_Y: f32 = 424.0;
 const PACK_COLS: usize = 10;
@@ -235,28 +238,32 @@ const INFO_STEP: f32 = 56.0;
 const INFO_GAP: f32 = 10.0;
 const INFO_THIRD: f32 = (INFO_W - 2.0 * INFO_GAP) / 3.0;
 
-/// An equipment cell at the design size.
+/// An equipment cell at the design size: over the part of the doll it is
+/// worn on.
 fn equipment_design(slot: Slot) -> Rect {
-    let row = |i: f32| 30.0 + i * (CELL + 10.0);
+    let row = |i: f32| 32.0 + i * (CELL + 26.0);
     let cell = |x: f32, y: f32| Rect::new(x, y, CELL, CELL);
     match slot {
-        Slot::Head => cell(DOLL_LI, row(0.0)),
-        Slot::Shoulders => cell(DOLL_LI, row(1.0)),
-        Slot::Chest => cell(DOLL_LI, row(2.0)),
-        Slot::Waist => cell(DOLL_LI, row(3.0)),
-        Slot::Legs => cell(DOLL_LI, row(4.0)),
-        Slot::Feet => cell(DOLL_LI, row(5.0)),
+        // Down the middle of the body, head to foot.
+        Slot::Head => cell(DOLL_C, row(0.0)),
+        Slot::Chest => cell(DOLL_C, row(1.0)),
+        Slot::Waist => cell(DOLL_C, row(2.0)),
+        Slot::Legs => cell(DOLL_C, row(3.0)),
+        Slot::Feet => cell(DOLL_C, row(4.0)),
+        // In the hand held out, which is a little above a row; the small
+        // things in a column under it.
+        Slot::MainHand => cell(DOLL_L, 64.0),
+        Slot::RingLeft => cell(DOLL_L, row(2.0)),
+        Slot::RingRight => cell(DOLL_L, row(3.0)),
+        Slot::Trinket => cell(DOLL_L, row(4.0)),
+        // Down the arm at the figure's side, to the lantern at its hip.
         Slot::Neck => cell(DOLL_RI, row(0.0)),
-        // By the shoulders it hangs from, level with theirs.
-        Slot::Back => cell(DOLL_RI, row(1.0)),
+        Slot::Shoulders => cell(DOLL_RI, row(1.0)),
         Slot::Hands => cell(DOLL_RI, row(2.0)),
-        Slot::RingLeft => cell(DOLL_RI, row(3.0)),
-        Slot::RingRight => cell(DOLL_RI, row(4.0)),
-        Slot::Trinket => cell(DOLL_RI, row(5.0)),
-        Slot::MainHand => Rect::new(DOLL_LO, row(2.0), CELL, 2.0 * CELL + 10.0),
-        Slot::OffHand => Rect::new(DOLL_RO, row(2.0), CELL, 2.0 * CELL + 10.0),
-        // Under the off hand, by the hip it hangs at.
-        Slot::Lantern => cell(DOLL_RO, row(4.0)),
+        Slot::Lantern => cell(DOLL_RI, row(3.0)),
+        // Beyond that hand, and where the cloak hangs behind.
+        Slot::OffHand => cell(DOLL_RO, row(2.0)),
+        Slot::Back => cell(DOLL_RO, row(3.0)),
     }
 }
 
@@ -310,10 +317,9 @@ impl Layout {
         // Down to the bottom of the pack's plate beside it, so the enchants
         // worn have a line under the trait and passive.
         l.perks = l.d(32.0, 418.0, 584.0, 182.0);
-        l.doll = l.d(DOLL_LO - 10.0, 22.0, DOLL_RO + CELL - DOLL_LO + 20.0, 380.0);
+        l.doll = l.r(DOLL_PLATE);
         for slot in Slot::ALL {
-            let r = equipment_design(slot);
-            l.equipment[slot.index()] = l.d(r.x, r.y, r.w, r.h);
+            l.equipment[slot.index()] = l.r(equipment_design(slot));
         }
         for i in 0..BACKPACK_SIZE {
             let (col, row) = ((i % PACK_COLS) as f32, (i / PACK_COLS) as f32);
@@ -335,6 +341,11 @@ impl Layout {
     pub fn d(&self, x: f32, y: f32, w: f32, h: f32) -> Rect {
         let k = self.k();
         Rect::new(self.origin.x + x * k, self.origin.y + y * k, w * k, h * k)
+    }
+
+    /// `r`, given at the design size, on screen.
+    fn r(&self, r: Rect) -> Rect {
+        self.d(r.x, r.y, r.w, r.h)
     }
 
     /// A point given at the design size, on screen.
@@ -957,7 +968,10 @@ impl InventoryScreen {
         draw_cell_labels(ui, &l, ch);
         for (place, rect) in l.cells() {
             let ghost = self.held == Some(place);
-            draw_cell(ui, &l, ch, place, rect, ghost);
+            match bare_slot(ch, place) {
+                Some(slot) => draw_bare_slot(ui, &l, ch, slot, rect),
+                None => draw_cell(ui, &l, ch, place, rect, ghost),
+            }
             if let Place::Belt(i) = place {
                 // The key that uses it in play, small in the corner.
                 let (digit, k) = ((i + 1).to_string(), l.k());
@@ -1407,10 +1421,9 @@ pub(crate) fn light_change(ch: &Character, place: Place) -> Option<(String, Colo
 /// Screen pixels to a grid unit of an info tile's icon, at the design
 /// size: the picture at one screen pixel to each of its own.
 const INFO_ICON_U: f32 = 2.0;
-/// The same for an item in a cell, and for a weapon in the doll's hand:
-/// two and three screen pixels to each of the picture's.
+/// The same for an item in a cell: two screen pixels to each of the
+/// picture's.
 pub(crate) const CELL_ICON_U: f32 = 4.0;
-const HAND_ICON_U: f32 = 6.0;
 
 /// Experience, health, mana, stamina, armour, damage and currency. The
 /// armour is given with the share it turns of an ordinary blow on the floor
@@ -2295,10 +2308,44 @@ pub(crate) fn enchant_mark_rect(cell: Rect, k: f32) -> Rect {
     Rect::new(cell.x + 3.0 * k, cell.y + 3.0 * k, side, side)
 }
 
-/// The paper doll ([`crate::doll`]) on its plate, behind the cells.
+/// The paper doll on its leather, for the equipment cells to lie over. The
+/// cell chosen has a frame of its own, so nothing is marked here.
 fn draw_doll(ui: &mut Ui, l: &Layout) {
     plate(ui, l, l.doll);
-    crate::doll::draw(ui, l.d(762.0, 26.0, 372.0, 372.0));
+    doll::draw(ui, l.r(DOLL_PICTURE));
+}
+
+/// How much of the well of an empty equipment cell there is on the doll:
+/// enough for the glyph in it to be read, little enough for the body behind
+/// to go on through it.
+const SHEER_WELL: f32 = 0.6;
+
+/// The slot at `place` if it is one nothing is worn in, through which the
+/// doll is seen. One whose item is picked up is not: it is still taken.
+fn bare_slot(ch: &Character, place: Place) -> Option<Slot> {
+    match place {
+        Place::Equipped(slot) if ch.inventory.equipped(slot).is_none() => Some(slot),
+        _ => None,
+    }
+}
+
+/// An empty equipment cell over the doll: as [`draw_cell`]'s, but with the
+/// doll showing through the well. Its glyph is paler than one in a solid
+/// well, over a shadow of itself, so that it is read on cloth and leather
+/// alike.
+fn draw_bare_slot(ui: &mut Ui, l: &Layout, ch: &Character, slot: Slot, r: Rect) {
+    let k = l.k();
+    let tint = Color::rgb8(255, 255, 255).with_alpha(SHEER_WELL);
+    trim::laid(ui, panels::WELL, r, k, tint, true);
+    // A two-hander reaches into the off hand: show it there, as the glyph.
+    let reaching = (slot == Slot::OffHand && ch.inventory.off_hand_blocked())
+        .then(|| ch.inventory.equipped(Slot::MainHand))
+        .flatten();
+    let icon = reaching.map_or(icons::slot_icon(slot), icons::item_icon);
+    let under = Rect::new(r.x + k, r.y + k, r.w, r.h);
+    for (r, color) in [(under, SOOT.with_alpha(0.8)), (r, FAINT)] {
+        draw_icon_in(ui, l, r, icon, color, Style::Mono(color));
+    }
 }
 
 /// Section labels and backing plates: "Pack" with the free count, "Belt".
@@ -2919,7 +2966,10 @@ mod tests {
     }
 
     fn reachable(skip_off_hand: bool) -> Vec<Place> {
-        let start = InventoryScreen::new().selected();
+        reachable_from(InventoryScreen::new().selected(), skip_off_hand)
+    }
+
+    fn reachable_from(start: Place, skip_off_hand: bool) -> Vec<Place> {
         let mut seen = vec![start];
         let mut queue = vec![start];
         while let Some(p) = queue.pop() {
@@ -2941,9 +2991,18 @@ mod tests {
             assert!(seen.contains(&p), "{p:?} unreachable");
         }
         // With a two-hander held, everything but the off hand.
+        let off_hand = Place::Equipped(Slot::OffHand);
         let seen = reachable(true);
-        assert!(!seen.contains(&Place::Equipped(Slot::OffHand)));
+        assert!(!seen.contains(&off_hand));
         assert_eq!(seen.len(), all_places().count() - 1);
+        // And so from any cell to any other: none is a dead end.
+        for p in all_places() {
+            let n = all_places().count();
+            assert_eq!(reachable_from(p, false).len(), n, "from {p:?}");
+            if p != off_hand {
+                assert_eq!(reachable_from(p, true).len(), n - 1, "from {p:?}");
+            }
+        }
     }
 
     #[test]
@@ -2956,59 +3015,160 @@ mod tests {
         assert_eq!(go(Place::Belt(0), Dir::Right), Place::Belt(1));
         assert_eq!(go(Place::Belt(0), Dir::Left), Place::Belt(0));
         let head = Place::Equipped(Slot::Head);
-        assert_eq!(go(head, Dir::Down), Place::Equipped(Slot::Shoulders));
+        assert_eq!(go(head, Dir::Down), Place::Equipped(Slot::Chest));
         assert_eq!(go(head, Dir::Up), head);
         assert_eq!(go(head, Dir::Right), Place::Equipped(Slot::Neck));
         // Down off the bottom of the doll lands in the pack.
         let feet = Place::Equipped(Slot::Feet);
-        assert!(matches!(go(feet, Dir::Down), Place::Backpack(_)));
+        let below = go(feet, Dir::Down);
+        assert!(matches!(below, Place::Backpack(_)), "{below:?}");
+        assert_eq!(go(below, Dir::Up), feet);
     }
 
+    /// The columns of the doll's cells, each from the top down.
+    const MIDDLE: [Slot; 5] = [Slot::Head, Slot::Chest, Slot::Waist, Slot::Legs, Slot::Feet];
+    const LEFT: [Slot; 4] = [
+        Slot::MainHand,
+        Slot::RingLeft,
+        Slot::RingRight,
+        Slot::Trinket,
+    ];
+    const RIGHT_INNER: [Slot; 4] = [Slot::Neck, Slot::Shoulders, Slot::Hands, Slot::Lantern];
+    const RIGHT_OUTER: [Slot; 2] = [Slot::OffHand, Slot::Back];
+
     #[test]
-    fn the_back_hangs_beside_the_shoulders_and_the_trinket_drops_to_the_bottom() {
-        let l = Layout::new(DESIGN_W, DESIGN_H);
-        let cell = |s: Slot| l.equipment[s.index()];
-        let (back, shoulders) = (cell(Slot::Back), cell(Slot::Shoulders));
-        // The right inner column, on the shoulders' row.
-        assert_eq!(back.x, cell(Slot::Neck).x);
-        assert_eq!(back.y, shoulders.y);
-        // Top to bottom: neck, back, hands, the rings, the trinket.
-        let column = [
-            Slot::Neck,
-            Slot::Back,
-            Slot::Hands,
-            Slot::RingLeft,
-            Slot::RingRight,
-            Slot::Trinket,
-        ];
-        for pair in column.windows(2) {
-            let (a, b) = (cell(pair[0]), cell(pair[1]));
-            assert_eq!(a.x, b.x, "{pair:?}");
-            assert!(a.bottom() < b.y, "{pair:?}");
+    fn every_equipment_cell_lies_on_the_doll_s_plate_in_its_column() {
+        let columns: [&[Slot]; 4] = [&LEFT, &MIDDLE, &RIGHT_INNER, &RIGHT_OUTER];
+        // Every slot is in one of them, once.
+        for slot in Slot::ALL {
+            let n = columns.iter().flat_map(|c| *c).filter(|&&s| s == slot);
+            assert_eq!(n.count(), 1, "{slot:?}");
         }
-        // Hands stays level with the tall weapon cells; the trinket with
-        // the feet.
-        assert_eq!(cell(Slot::Hands).y, cell(Slot::OffHand).y);
-        assert_eq!(cell(Slot::Trinket).y, cell(Slot::Feet).y);
+        for (w, h) in SIZES {
+            let l = Layout::new(w, h);
+            let k = l.k();
+            let cell = |s: Slot| l.equipment[s.index()];
+            for (i, &slot) in Slot::ALL.iter().enumerate() {
+                let r = cell(slot);
+                assert_eq!((r.w, r.h), (CELL * k, CELL * k), "{w}x{h}: {slot:?}");
+                // Clear of the plate's bronze edge.
+                assert!(l.doll.inset(4.0 * k).encloses(&r), "{w}x{h}: {slot:?}");
+                // Room between any two for the frame round the chosen one.
+                for &other in &Slot::ALL[i + 1..] {
+                    let near = cell(other).inset(-7.0 * k);
+                    assert!(!r.overlaps(&near), "{w}x{h}: {slot:?} by {other:?}");
+                }
+            }
+            for column in columns {
+                for pair in column.windows(2) {
+                    let (a, b) = (cell(pair[0]), cell(pair[1]));
+                    assert_eq!(a.x, b.x, "{w}x{h}: {pair:?}");
+                    assert!(a.bottom() < b.y, "{w}x{h}: {pair:?}");
+                }
+            }
+            for pair in columns.windows(2) {
+                assert!(cell(pair[0][0]).right() < cell(pair[1][0]).x, "{w}x{h}");
+            }
+        }
     }
 
     #[test]
-    fn the_arrows_walk_the_right_inner_column_in_order() {
-        let go = |p, d| navigate(p, d, false);
+    fn the_cells_lie_over_the_part_of_the_body_they_are_worn_on() {
+        for (w, h) in SIZES {
+            let l = Layout::new(w, h);
+            let cell = |s: Slot| l.equipment[s.index()];
+            let picture = l.r(DOLL_PICTURE);
+            assert_eq!(picture.w, picture.h, "{w}x{h}: the doll is square");
+            assert!(l.doll.encloses(&picture), "{w}x{h}");
+            // The body's five down the middle of the picture, all on it.
+            let middle = picture.center().x;
+            for slot in MIDDLE {
+                assert_eq!(cell(slot).center().x, middle, "{w}x{h}: {slot:?}");
+                assert!(picture.encloses(&cell(slot)), "{w}x{h}: {slot:?}");
+            }
+            // A hand each side of the body: the weapon's held out and up,
+            // the other's level with the gloves.
+            let (main, off) = (cell(Slot::MainHand), cell(Slot::OffHand));
+            assert!(main.right() < cell(Slot::Chest).x, "{w}x{h}");
+            assert!(off.x > cell(Slot::Chest).right(), "{w}x{h}");
+            assert!(main.bottom() < off.y, "{w}x{h}");
+            assert_eq!(off.y, cell(Slot::Hands).y, "{w}x{h}");
+            // What goes with each part of the body is beside it.
+            for (a, b) in [
+                (Slot::Neck, Slot::Head),
+                (Slot::Shoulders, Slot::Chest),
+                (Slot::Hands, Slot::Waist),
+                (Slot::RingLeft, Slot::Waist),
+                (Slot::Lantern, Slot::Legs),
+                (Slot::Back, Slot::Legs),
+                (Slot::RingRight, Slot::Legs),
+                (Slot::Trinket, Slot::Feet),
+            ] {
+                assert_eq!(cell(a).y, cell(b).y, "{w}x{h}: {a:?} by {b:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_arrows_walk_every_column_of_the_doll_in_order() {
         let eq = Place::Equipped;
-        assert_eq!(go(eq(Slot::Neck), Dir::Down), eq(Slot::Back));
-        assert_eq!(go(eq(Slot::Back), Dir::Down), eq(Slot::Hands));
-        assert_eq!(go(eq(Slot::Back), Dir::Up), eq(Slot::Neck));
-        assert_eq!(go(eq(Slot::RingRight), Dir::Down), eq(Slot::Trinket));
-        assert_eq!(go(eq(Slot::Trinket), Dir::Up), eq(Slot::RingRight));
-        // Across the doll, the back and the shoulders face each other.
-        assert_eq!(go(eq(Slot::Shoulders), Dir::Right), eq(Slot::Back));
-        assert_eq!(go(eq(Slot::Back), Dir::Left), eq(Slot::Shoulders));
-        // Down off the bottom of the column lands in the pack.
-        assert!(matches!(
-            go(eq(Slot::Trinket), Dir::Down),
-            Place::Backpack(_)
-        ));
+        let check = |column: &[Slot], skip: bool| {
+            let go = |p, d| navigate(p, d, skip);
+            for pair in column.windows(2) {
+                let (a, b) = (eq(pair[0]), eq(pair[1]));
+                assert_eq!(go(a, Dir::Down), b, "down from {a:?}");
+                assert_eq!(go(b, Dir::Up), a, "up from {b:?}");
+            }
+            // Nothing is above the top but in a further column; off the
+            // bottom is the pack, and back up from there.
+            let last = eq(*column.last().expect("a column"));
+            let below = go(last, Dir::Down);
+            assert!(matches!(below, Place::Backpack(0..PACK_COLS)), "{below:?}");
+            assert_eq!(go(below, Dir::Up), last);
+        };
+        for column in [&MIDDLE[..], &LEFT, &RIGHT_INNER, &RIGHT_OUTER] {
+            check(column, false);
+        }
+        for column in [&MIDDLE[..], &LEFT, &RIGHT_INNER] {
+            check(column, true);
+        }
+        for slot in [Slot::MainHand, Slot::Head, Slot::Neck] {
+            assert_eq!(navigate(eq(slot), Dir::Up, false), eq(slot), "the top");
+        }
+    }
+
+    #[test]
+    fn the_arrows_cross_the_doll_from_neighbour_to_neighbour() {
+        use Slot::*;
+        let eq = Place::Equipped;
+        let rows: [(&[Slot], bool); 6] = [
+            (&[MainHand, Head, Neck], false),
+            (&[Chest, Shoulders], false),
+            (&[RingLeft, Waist, Hands, OffHand], false),
+            (&[RingRight, Legs, Lantern, Back], false),
+            (&[Trinket, Feet], false),
+            // The off hand blocked: the rows without it are as they were.
+            (&[RingLeft, Waist, Hands], true),
+        ];
+        for (row, skip) in rows {
+            for pair in row.windows(2) {
+                let (a, b) = (eq(pair[0]), eq(pair[1]));
+                assert_eq!(navigate(a, Dir::Right, skip), b, "right from {a:?}");
+                assert_eq!(navigate(b, Dir::Left, skip), a, "left from {b:?}");
+            }
+        }
+        // The arm held out is between the head's row and the chest's, and
+        // is got to from either.
+        assert_eq!(navigate(eq(Chest), Dir::Left, false), eq(MainHand));
+        // Nothing is level with the neck or the shoulders further out: right
+        // goes down the arm to the off hand, or past it if it is blocked.
+        for slot in [Neck, Shoulders] {
+            assert_eq!(navigate(eq(slot), Dir::Right, false), eq(OffHand));
+            assert_eq!(navigate(eq(slot), Dir::Right, true), eq(Back));
+        }
+        assert_eq!(navigate(eq(OffHand), Dir::Up, false), eq(Shoulders));
+        assert_eq!(navigate(eq(Hands), Dir::Right, true), eq(Back));
+        assert_eq!(navigate(eq(Back), Dir::Up, true), eq(Hands));
     }
 
     /// The test character wearing `kind` on its back.
@@ -3022,6 +3182,37 @@ mod tests {
             .expect("in the pack");
         assert_eq!(ch.inventory.equip(at), Ok(Slot::Back));
         ch
+    }
+
+    #[test]
+    fn the_doll_is_seen_through_the_cells_nothing_is_worn_in() {
+        // Only cells on the doll: the pack's and the belt's empty ones have
+        // no doll behind them.
+        let bare = |ch: &Character| -> Vec<Slot> {
+            all_places().filter_map(|p| bare_slot(ch, p)).collect()
+        };
+        let but = |worn: &[Slot]| -> Vec<Slot> {
+            let slots = Slot::ALL.into_iter();
+            slots.filter(|s| !worn.contains(s)).collect()
+        };
+        let mut ch = test_character();
+        assert_eq!(bare(&ch), but(&[Slot::Chest]));
+        assert_eq!(ch.inventory.equip(Place::Backpack(0)), Ok(Slot::MainHand));
+        assert_eq!(bare(&ch), but(&[Slot::Chest, Slot::MainHand]));
+        // A two-hander only reaches into the off hand: nothing is worn there.
+        let mut ch = test_character();
+        assert_eq!(ch.inventory.equip(Place::Backpack(5)), Ok(Slot::MainHand));
+        assert!(ch.inventory.off_hand_blocked());
+        assert_eq!(bare(&ch), but(&[Slot::Chest, Slot::MainHand]));
+        // Every one of them says what goes there, over its well.
+        let l = Layout::new(DESIGN_W, DESIGN_H);
+        for slot in bare(&ch) {
+            let r = l.equipment[slot.index()];
+            let (mut cell, mut well) = (Ui::new(1280, 720), Ui::new(1280, 720));
+            draw_bare_slot(&mut cell, &l, &ch, slot, r);
+            trim::well(&mut well, r, l.k());
+            assert!(cell.quad_count() > well.quad_count(), "{slot:?}");
+        }
     }
 
     #[test]
@@ -3078,14 +3269,14 @@ mod tests {
     }
 
     #[test]
-    fn the_lantern_hangs_under_the_off_hand_level_with_the_right_ring() {
+    fn the_lantern_hangs_at_the_hip_under_the_hand() {
         for (w, h) in SIZES {
             let l = Layout::new(w, h);
             let cell = |s: Slot| l.equipment[s.index()];
-            let (lantern, off_hand) = (cell(Slot::Lantern), cell(Slot::OffHand));
-            assert_eq!(lantern.x, off_hand.x, "{w}x{h}");
-            assert!(off_hand.bottom() < lantern.y, "{w}x{h}");
-            assert_eq!(lantern.y, cell(Slot::RingRight).y, "{w}x{h}");
+            let (lantern, hands) = (cell(Slot::Lantern), cell(Slot::Hands));
+            assert_eq!(lantern.x, hands.x, "{w}x{h}");
+            assert!(hands.bottom() < lantern.y, "{w}x{h}");
+            assert_eq!(lantern.y, cell(Slot::Legs).y, "{w}x{h}");
             assert!(l.doll.encloses(&lantern), "{w}x{h}");
         }
         // Empty, it shows a lantern and its name.
@@ -3101,25 +3292,26 @@ mod tests {
         let eq = Place::Equipped;
         let lantern = eq(Slot::Lantern);
         let go = |p, d| navigate(p, d, false);
-        // Up and down the right outer column, and across to the ring.
-        assert_eq!(go(eq(Slot::OffHand), Dir::Down), lantern);
-        assert_eq!(go(lantern, Dir::Up), eq(Slot::OffHand));
-        assert_eq!(go(lantern, Dir::Left), eq(Slot::RingRight));
-        assert_eq!(go(eq(Slot::RingRight), Dir::Right), lantern);
-        assert_eq!(go(eq(Slot::Trinket), Dir::Right), lantern);
-        // Down into the pack, and back up from the pack's corner under it.
+        // Up and down the right inner column, and across to either side.
+        assert_eq!(go(eq(Slot::Hands), Dir::Down), lantern);
+        assert_eq!(go(lantern, Dir::Up), eq(Slot::Hands));
+        assert_eq!(go(lantern, Dir::Left), eq(Slot::Legs));
+        assert_eq!(go(eq(Slot::Legs), Dir::Right), lantern);
+        assert_eq!(go(lantern, Dir::Right), eq(Slot::Back));
+        assert_eq!(go(eq(Slot::Back), Dir::Left), lantern);
+        // Down into the pack, and back up from the cell under it.
         let below = go(lantern, Dir::Down);
         assert!(matches!(below, Place::Backpack(_)), "{below:?}");
         assert_eq!(go(below, Dir::Up), lantern);
-        // Nothing lies to its right but the pack's far corner, below.
-        assert_eq!(go(lantern, Dir::Right), Place::Backpack(PACK_COLS - 1));
-        // With a two-hander blocking the off hand, the arrows step round it:
-        // up to the rings' column, and in from beside it.
-        let skip = |p, d| navigate(p, d, true);
-        assert_eq!(skip(lantern, Dir::Up), eq(Slot::RingLeft));
-        assert_eq!(skip(eq(Slot::RingLeft), Dir::Right), lantern);
-        assert_eq!(skip(eq(Slot::Hands), Dir::Right), lantern);
-        assert_eq!(skip(eq(Slot::RingRight), Dir::Right), lantern);
+        // Nothing lies to the right of the back beside it but the pack's far
+        // corner, below.
+        let corner = Place::Backpack(PACK_COLS - 1);
+        assert_eq!(go(eq(Slot::Back), Dir::Right), corner);
+        assert_eq!(go(corner, Dir::Up), eq(Slot::Back));
+        // A two-hander blocking the off hand changes none of it.
+        for d in [Dir::Up, Dir::Down, Dir::Left, Dir::Right] {
+            assert_eq!(navigate(lantern, d, true), go(lantern, d), "{d:?}");
+        }
         assert!(reachable(true).contains(&lantern));
     }
 
@@ -5325,8 +5517,8 @@ mod tests {
             let name = format!("inventory_1280_{}", class.name().to_lowercase());
             shots.push((name, 1280, 720, ch, s));
         }
-        // A cloak worn, its cell selected so the focus outlines it, and a
-        // quiver worn with a helm and a bow.
+        // A cloak worn, its cell selected, and a quiver worn with a helm and
+        // a bow.
         let mut s = InventoryScreen::new();
         s.selected = Place::Equipped(Slot::Back);
         let cloak = wearing_on_the_back(BackKind::Cloak);
