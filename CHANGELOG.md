@@ -11,6 +11,27 @@ spec (`docs/SPEC.md`) holds the current ones.
 
 ### 22 December 2026
 
+#### Strata, rats and bloats
+
+- **Each layer is a place of its own.** The Cellars, the Crypt, the Caves
+  and the Burning Deep lie one under another and then round again, each
+  with its own walls, floors and ceilings (21 new textures), its own dark,
+  fog and torchlight, and its own furnishings, litter and mix of enemies.
+  An ordinary floor's banner names the place.
+- **One floor is no longer all one stone.** Crypts are dressed stone
+  wherever they lie, quarters have a boarded floor, ruins are down to bare
+  earth, and from the third floor of a layer they have broken through into
+  the place below.
+- **Rats**, quick, knee-high and weak, in packs of three or four that
+  together are worth about one skeleton. How wide a weapon sweeps matters.
+- **The Bloat**, slow, fat and sturdy, which swells for 0.7 seconds when
+  slain and then bursts, hurting the player and other enemies alike. One
+  burst can set off the next.
+- **The game starts faster**: textures are painted on every core at once.
+- **Saves**: a floor saved before this may be laid out afresh when it is
+  next loaded, with the game's usual line saying so. The character and
+  what they carry are untouched.
+
 #### The Monk
 
 - **A fourth class, the Monk**, from the class ideas document: tanky,

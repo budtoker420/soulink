@@ -17,6 +17,7 @@ use crate::{
     purse::{self, Pay},
     rng::Rng,
     sound::{Call, SoundId, Voice},
+    strata::Stratum,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -78,9 +79,11 @@ pub struct EnemyDef {
     /// As the HUD names it.
     pub name: &'static str,
     pub rank: Rank,
-    /// Its share of the enemies of its rank, from 0 to 1 (see [`spawn`]).
-    /// The shares of a rank's kinds add up to 1.
-    pub share: f32,
+    /// Its share of the enemies of its rank, from 0 to 1 (see [`spawn`]),
+    /// in each stratum in the order they lie: the Cellars, the Crypt, the
+    /// Caves, the Burning Deep. In each, the shares of a rank's kinds add
+    /// up to 1.
+    pub share: [f32; Stratum::ALL.len()],
     /// The pack it comes in, if it does not come alone. Its share is then
     /// of the places a floor wants an enemy, each of which gets a pack, and
     /// its experience and pay are for one member of it.
@@ -119,7 +122,7 @@ const fn degrees(d: f32) -> f32 {
 const SKELETON: EnemyDef = EnemyDef {
     name: "Skeleton",
     rank: Rank::Ordinary,
-    share: 0.40,
+    share: [0.40, 0.62, 0.18, 0.34],
     pack: None,
     stats: EnemyStats {
         max_health: 53.0,
@@ -166,7 +169,7 @@ const SKELETON: EnemyDef = EnemyDef {
 const RAT: EnemyDef = EnemyDef {
     name: "Rat",
     rank: Rank::Ordinary,
-    share: 0.13,
+    share: [0.13, 0.08, 0.28, 0.08],
     pack: Some(Pack { least: 3, most: 4 }),
     stats: EnemyStats {
         max_health: 14.0,
@@ -211,7 +214,7 @@ const RAT: EnemyDef = EnemyDef {
 const GHOUL: EnemyDef = EnemyDef {
     name: "Ghoul",
     rank: Rank::Ordinary,
-    share: 0.35,
+    share: [0.35, 0.18, 0.40, 0.28],
     pack: None,
     stats: EnemyStats {
         max_health: 37.0,
@@ -267,7 +270,7 @@ const GHOUL: EnemyDef = EnemyDef {
 const BLOAT: EnemyDef = EnemyDef {
     name: "Bloat",
     rank: Rank::Ordinary,
-    share: 0.12,
+    share: [0.12, 0.12, 0.14, 0.30],
     pack: None,
     stats: EnemyStats {
         max_health: 85.0,
@@ -321,7 +324,7 @@ const BLOAT: EnemyDef = EnemyDef {
 const BRUTE: EnemyDef = EnemyDef {
     name: "Brute",
     rank: Rank::SubBoss,
-    share: 1.0,
+    share: [1.0; Stratum::ALL.len()],
     pack: None,
     stats: EnemyStats {
         max_health: 600.0,
@@ -376,7 +379,7 @@ const BRUTE: EnemyDef = EnemyDef {
 const LORD: EnemyDef = EnemyDef {
     name: "Lord of the Layer",
     rank: Rank::Boss,
-    share: 1.0,
+    share: [1.0; Stratum::ALL.len()],
     pack: None,
     stats: EnemyStats {
         max_health: 1400.0,
@@ -527,13 +530,13 @@ pub fn loner(rank: Rank) -> EnemyKind {
         .expect("every rank has a kind that comes alone")
 }
 
-/// The kind a floor puts where it wants an enemy of `rank`. Where a rank
+/// The kind a floor in `stratum` puts where it wants an enemy of `rank`. Where a rank
 /// has one kind, that kind, and nothing is rolled. Where it has several,
 /// one roll picks between them by their [`EnemyDef::share`]s, counted from
 /// the last listed back to the first, which takes what is left. It is one
 /// draw however many kinds there are, so a new kind changes which enemy
 /// stands in a place and nothing else about a seed's floors.
-pub fn spawn(rank: Rank, rng: &mut Rng) -> EnemyKind {
+pub fn spawn(rank: Rank, stratum: Stratum, rng: &mut Rng) -> EnemyKind {
     let mut of_rank = EnemyKind::ALL
         .into_iter()
         .filter(|kind| kind.def().rank == rank);
@@ -545,7 +548,7 @@ pub fn spawn(rank: Rank, rng: &mut Rng) -> EnemyKind {
     let roll = rng.unit();
     let mut below = 0.0;
     for kind in rest.into_iter().rev() {
-        below += kind.def().share;
+        below += kind.def().share[stratum as usize];
         if roll < below {
             return kind;
         }
@@ -596,7 +599,7 @@ mod tests {
                 "{kind:?} runs slower than it walks"
             );
             assert!(def.xp > 0 && def.luck >= 1.0, "{kind:?}");
-            assert!(def.share > 0.0 && def.share <= 1.0, "{kind:?}");
+            assert!(def.share.iter().all(|&s| s > 0.0 && s <= 1.0), "{kind:?}");
             if let Some(burst) = def.burst {
                 // Time to see it coming, and further than its own body.
                 assert!(burst.fuse >= 0.4, "{kind:?}");
@@ -646,13 +649,13 @@ mod tests {
 
     #[test]
     fn every_rank_has_a_kind_and_its_shares_add_up_to_the_whole() {
-        for rank in RANKS {
+        for (rank, stratum) in RANKS.into_iter().flat_map(|r| Stratum::ALL.map(|s| (r, s))) {
             let total: f32 = EnemyKind::ALL
                 .into_iter()
                 .filter(|k| k.def().rank == rank)
-                .map(|k| k.def().share)
+                .map(|k| k.def().share[stratum as usize])
                 .sum();
-            assert!((total - 1.0).abs() < 1e-4, "{rank:?}: {total}");
+            assert!((total - 1.0).abs() < 1e-4, "{rank:?} {stratum:?}: {total}");
         }
     }
 
@@ -661,8 +664,14 @@ mod tests {
         for seed in 0..64 {
             let mut rng = Rng::new(seed);
             let untouched = rng.clone();
-            assert_eq!(spawn(Rank::SubBoss, &mut rng), EnemyKind::Brute);
-            assert_eq!(spawn(Rank::Boss, &mut rng), EnemyKind::Lord);
+            assert_eq!(
+                spawn(Rank::SubBoss, Stratum::Cellars, &mut rng),
+                EnemyKind::Brute
+            );
+            assert_eq!(
+                spawn(Rank::Boss, Stratum::Cellars, &mut rng),
+                EnemyKind::Lord
+            );
             assert_eq!(rng, untouched, "a lone kind is not rolled for");
 
             // One draw, as when there were two kinds: a bloat 12 times in
@@ -674,7 +683,11 @@ mod tests {
                 roll if roll < 0.12 + 0.35 + 0.13 => EnemyKind::Rat,
                 _ => EnemyKind::Skeleton,
             };
-            assert_eq!(spawn(Rank::Ordinary, &mut rng), expected, "seed {seed}");
+            assert_eq!(
+                spawn(Rank::Ordinary, Stratum::Cellars, &mut rng),
+                expected,
+                "seed {seed}"
+            );
             assert_eq!(rng, was, "seed {seed}: one draw, as before");
         }
     }
@@ -715,19 +728,37 @@ mod tests {
 
     #[test]
     fn the_ordinary_kinds_turn_up_by_their_shares() {
-        let mut rng = Rng::new(7);
-        let n = 20_000;
-        let mut seen = [0u32; EnemyKind::ALL.len()];
-        for _ in 0..n {
-            seen[spawn(Rank::Ordinary, &mut rng).index()] += 1;
+        for stratum in Stratum::ALL {
+            let mut rng = Rng::new(7);
+            let n = 20_000;
+            let mut seen = [0u32; EnemyKind::ALL.len()];
+            for _ in 0..n {
+                seen[spawn(Rank::Ordinary, stratum, &mut rng).index()] += 1;
+            }
+            for kind in EnemyKind::ALL {
+                let def = kind.def();
+                let share = seen[kind.index()] as f32 / n as f32;
+                if def.rank == Rank::Ordinary {
+                    let due = def.share[stratum as usize];
+                    assert!((share - due).abs() < 0.02, "{kind:?} {stratum:?}: {share}");
+                } else {
+                    assert_eq!(seen[kind.index()], 0, "{kind:?}");
+                }
+            }
         }
-        for kind in EnemyKind::ALL {
-            let def = kind.def();
-            let share = seen[kind.index()] as f32 / n as f32;
-            if def.rank == Rank::Ordinary {
-                assert!((share - def.share).abs() < 0.02, "{kind:?}: {share}");
-            } else {
-                assert_eq!(seen[kind.index()], 0, "{kind:?}");
+    }
+
+    #[test]
+    fn no_two_strata_have_the_same_enemies() {
+        let mix = |s: Stratum| EnemyKind::ALL.map(|k| k.def().share[s as usize]);
+        for a in Stratum::ALL {
+            for b in Stratum::ALL.into_iter().filter(|&b| b != a) {
+                // Some kind is at least half as common again in one.
+                let apart = mix(a)
+                    .into_iter()
+                    .zip(mix(b))
+                    .any(|(x, y)| x.max(y) >= 1.5 * x.min(y));
+                assert!(apart, "{a:?} {b:?}");
             }
         }
     }

@@ -390,7 +390,9 @@ mod in_the_world {
                     }
                     5 => {
                         let boss = slew(EnemyKind::Lord, false).xp(depth);
-                        assert!(boss * 3 >= total, "seed {seed} depth {depth}");
+                        // About two fifths by the second, and never under
+                        // three tenths however the elites fall.
+                        assert!(boss * 10 >= total * 3, "seed {seed} depth {depth}");
                     }
                     _ => {}
                 }

@@ -2591,6 +2591,7 @@ impl Combat {
     /// ([`bestiary::loner`]).
     pub fn populate(&mut self, floor: &Floor, seed: u64) {
         let depth = floor.depth.max(1);
+        let stratum = crate::strata::Stratum::at(depth);
         let mut rng = Rng::for_floor(seed, depth, 0xE1E);
         let mut loot = Rng::for_floor(seed, depth, LOOT_SEED_SALT);
         let mut arms = Rng::for_floor(seed, depth, ARMS_SALT);
@@ -2609,7 +2610,7 @@ impl Combat {
             let loot_seed = loot.next_u64();
             let enemy = match spawn.kind {
                 SpawnKind::Enemy | SpawnKind::Elite => {
-                    let mut kind = bestiary::spawn(Rank::Ordinary, &mut rng);
+                    let mut kind = bestiary::spawn(Rank::Ordinary, stratum, &mut rng);
                     // What a secret room seals in is always an elite; out
                     // on the floor it is the luck of the depth.
                     let elite = spawn.kind == SpawnKind::Elite || rng.chance(elite_chance(depth));
@@ -2639,12 +2640,18 @@ impl Combat {
                         None => enemy,
                     }
                 }
-                SpawnKind::SubBoss => {
-                    Enemy::new(bestiary::spawn(Rank::SubBoss, &mut rng), false, depth, pos)
-                }
-                SpawnKind::Boss => {
-                    Enemy::new(bestiary::spawn(Rank::Boss, &mut rng), false, depth, pos)
-                }
+                SpawnKind::SubBoss => Enemy::new(
+                    bestiary::spawn(Rank::SubBoss, stratum, &mut rng),
+                    false,
+                    depth,
+                    pos,
+                ),
+                SpawnKind::Boss => Enemy::new(
+                    bestiary::spawn(Rank::Boss, stratum, &mut rng),
+                    false,
+                    depth,
+                    pos,
+                ),
                 SpawnKind::Chest => {
                     let tile = (spawn.x as i32, spawn.y as i32);
                     self.chests.push(Chest {

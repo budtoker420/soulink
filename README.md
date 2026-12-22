@@ -61,7 +61,8 @@ Working today:
   dodging, guarding and parrying, and enemies that can be staggered. The
   armour worn turns aside a share of every blow that lands or is blocked,
   more of a light blow than of a heavy one.
-- **Enemies**: skeletons and ghouls with elite versions, a sub-boss and a boss,
+- **Enemies**: skeletons, ghouls, packs of rats and bloats that burst when
+  slain, all with elite versions, a sub-boss and a boss,
   all jointed and animated. They run down a player who stands off, rouse
   each other, and the ghoul, the sub-boss and the boss each have a charge
   to be sidestepped, dodged or parried.
