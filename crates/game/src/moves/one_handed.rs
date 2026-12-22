@@ -61,11 +61,11 @@ const SWORD_RISING: Move = Move {
 /// at it, the blade flat to slip between ribs.
 const SWORD_THRUST: Move = Move {
     windup: &[
-        key(0.5, Smooth, Grip::new(0.25, -0.25, -0.29, -1.3, -0.8, 0.25)),
-        key(1.0, In, Grip::new(0.12, -0.2, -0.47, -1.33, -1.1, 0.12)),
+        key(0.5, Smooth, Grip::new(0.25, -0.31, -0.21, -1.2, -0.8, 0.2)),
+        key(1.0, In, Grip::new(0.14, -0.27, -0.45, -1.2, -1.1, 0.12)),
     ],
     recover: &[
-        key(0.16, Out, Grip::new(0.07, -0.16, -0.66, -1.36, -1.2, 0.08)),
+        key(0.16, Out, Grip::new(0.11, -0.26, -0.55, -1.2, -1.2, 0.09)),
         key(0.5, Smooth, Grip::new(0.23, -0.24, -0.44, -1.0, -0.4, 0.1)),
     ],
 };
