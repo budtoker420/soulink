@@ -82,7 +82,7 @@ use crate::{
     combat::{self, EnemyKind},
     enchants::{self, Enchant, Enchantment},
     forms::Form,
-    gear::{Base, Piece},
+    gear::{Base, Make, Piece},
     items::{
         Attribute, Attributes, BackKind, Character, Class, Consumable, Item, ItemIds, ItemKind,
         LightSource, NameWords, OffHandKind, Place, Rarity, Slot, Valuable, WeaponKind,
@@ -181,7 +181,7 @@ pub fn roll(
     ids: &mut ItemIds,
 ) -> Vec<Item> {
     let who = who.into();
-    let odds = Odds::of(source, who.class, depth);
+    let odds = Odds::of(source, who.kin(), depth);
     let count = drop_count(source, odds.total() / 100.0, rng);
     let luck = luck(source);
     let valuables = valuable_share(source);
@@ -701,12 +701,19 @@ fn tool(id: crate::items::ItemId, name: &str, kind: ItemKind) -> Item {
 pub(crate) struct Smith<'a> {
     pub(crate) rng: &'a mut Rng,
     ids: &'a mut ItemIds,
+    /// The class the goods lean to: whoever they are for's own, or the one
+    /// nearest to how they fight ([`Wearer::kin`]).
     class: Class,
     /// The floor depth items are made for; also their item level.
     pub(crate) depth: u32,
     /// Whether the weapons it makes lean to the class's own: not for one
     /// who may take up none (Ironfist).
     armed: bool,
+    /// The kinds of weapon it leans to ([`Wearer::weapons`]).
+    weapons: Vec<WeaponKind>,
+    /// Whether it makes no plate and no mail: for one who may not wear them
+    /// (Well Disciplined).
+    light: bool,
 }
 
 impl<'a> Smith<'a> {
@@ -720,9 +727,11 @@ impl<'a> Smith<'a> {
         Self {
             rng,
             ids,
-            class: who.class,
+            class: who.kin(),
             depth,
             armed: who.armed,
+            weapons: who.weapons(),
+            light: who.light,
         }
     }
 
@@ -747,7 +756,8 @@ impl<'a> Smith<'a> {
         match self.rng.weighted(&GEAR_WEIGHTS) {
             0 => {
                 let kind = if self.armed {
-                    self.lean(&WeaponKind::of_class(self.class), &WeaponKind::ALL)
+                    let own = self.weapons.clone();
+                    self.lean(&own, &WeaponKind::ALL)
                 } else {
                     *self.rng.pick(&WeaponKind::ALL)
                 };
@@ -785,9 +795,13 @@ impl<'a> Smith<'a> {
 
     /// A base for `piece` ([`crate::gear`]): one that suits the class
     /// [`CLASS_LEAN`] of the time, else one of the rest, drawn by the
-    /// bases' weights either way.
+    /// bases' weights either way. Never plate or mail for one who may not
+    /// wear them.
     pub(crate) fn base(&mut self, piece: Piece) -> Base {
-        let all = Base::of(piece);
+        let mut all = Base::of(piece);
+        if self.light {
+            all.retain(|b| !b.def().make.is_some_and(Make::is_heavy));
+        }
         let (own, rest): (Vec<Base>, Vec<Base>) = all.iter().partition(|b| b.suits(self.class));
         let from = if rest.is_empty() || (!own.is_empty() && self.rng.chance(CLASS_LEAN)) {
             own
@@ -909,6 +923,24 @@ impl<'a> Smith<'a> {
             ItemKind::Armour { slot, armour },
             true,
         )
+    }
+
+    /// A plain common off-hand piece of `kind`, with no bonuses and no roll
+    /// of its armour, made as the lightest of its bases: a buckler, where
+    /// it is a shield.
+    fn starter_off_hand(&mut self, kind: OffHandKind) -> Item {
+        let base = Base::of(Piece::OffHand(kind))
+            .into_iter()
+            .min_by(|a, b| a.armour().total_cmp(&b.armour()))
+            .expect("every off-hand piece has a base");
+        let armour = match kind {
+            OffHandKind::Shield => (SHIELD_ARMOUR * base.armour() * armour_scale(self.depth))
+                .round()
+                .max(1.0) as u32,
+            OffHandKind::Focus | OffHandKind::Torch => 0,
+        };
+        let item = ItemKind::OffHand { kind, armour };
+        self.make(&[base.name()], Rarity::Common, item, true)
     }
 
     /// `base` armour grown by depth and rarity, rolled a little either side.
@@ -1226,16 +1258,23 @@ pub fn valuables_kit(class: Class, depth: u32, seed: u64, ids: &mut ItemIds) -> 
 /// A piece of gear for every slot `class` fills, made for `depth`, each
 /// rare, epic or legendary in turn, so every piece is enchanted: for
 /// looking at enchants worn and at work (`--enchanted`), not for play.
-pub fn enchanted_kit(class: Class, depth: u32, seed: u64, ids: &mut ItemIds) -> Vec<Item> {
-    let mut rng = Rng::for_floor(seed, depth, KIT_SALT ^ class as u64);
-    let mut smith = Smith::new(&mut rng, ids, class, depth.max(1));
+pub fn enchanted_kit(
+    who: impl Into<Wearer>,
+    depth: u32,
+    seed: u64,
+    ids: &mut ItemIds,
+) -> Vec<Item> {
+    let who = who.into();
+    let class = who.kin();
+    let mut rng = Rng::for_floor(seed, depth, KIT_SALT ^ who.class as u64);
+    let mut smith = Smith::new(&mut rng, ids, who, depth.max(1));
     let rarities = [Rarity::Rare, Rarity::Epic, Rarity::Legendary];
     let mut turn = 0;
     let mut next = || {
         turn += 1;
         rarities[turn % rarities.len()]
     };
-    let weapon = WeaponKind::starting(class);
+    let weapon = who.starting();
     let mut kit = vec![smith.weapon(weapon, next())];
     if let Some(kind) = class_off_hand(class).filter(|_| !weapon.two_handed()) {
         kit.push(smith.off_hand(kind, next()));
@@ -1284,23 +1323,39 @@ const STARTER_SALT: u64 = 0x57A2_7E25;
 /// the off-hand piece (or the bow) when the dark calls for it. Base
 /// attributes, no trait, no perks, no experience or currency, full health
 /// and mana.
-pub fn starting_character(class: Class, seed: u64, ids: &mut ItemIds) -> Character {
+///
+/// An Apprentice's is all for the kind of weapon they have made their own
+/// ([`Wearer::kin`]): that weapon, what goes in the other hand with it if
+/// it leaves one free (a shield, or a focus with a wand), the Mage's robe
+/// and mana potion for a magic one, and no plate or mail for one who may
+/// not wear them.
+pub fn starting_character(who: impl Into<Wearer>, seed: u64, ids: &mut ItemIds) -> Character {
+    let who = who.into();
+    let class = who.class;
     let mut rng = Rng::for_floor(seed, 0, STARTER_SALT ^ class as u64);
     let name = *rng.pick(&NAMES);
     let mut character = Character::new(name, class);
+    character.specialty = who.specialty;
 
-    let mut smith = Smith::new(&mut rng, ids, class, 1);
+    let mut smith = Smith::new(&mut rng, ids, who, 1);
     let mut gear = vec![
-        smith.starter_weapon(WeaponKind::starting(class)),
+        smith.starter_weapon(who.starting()),
         smith.starter_armour(Slot::Chest),
     ];
     if smith.rng.chance(0.5) {
         let slot = *smith.rng.pick(&[Slot::Feet, Slot::Hands, Slot::Head]);
         gear.push(smith.starter_armour(slot));
     }
-    let (health, mana) = class.def().potions;
+    let (health, mana) = who.kin().def().potions;
     let mut belt: Vec<Item> = (0..health).map(|_| smith.health_potion()).collect();
     belt.extend((0..mana).map(|_| smith.mana_potion()));
+    // One who has practised with one kind of weapon has practised with what
+    // goes beside it, too.
+    if who.specialty.is_some_and(|kind| !kind.two_handed())
+        && let Some(off) = class_off_hand(who.kin())
+    {
+        gear.push(smith.starter_off_hand(off));
+    }
     // Made last and from no roll, so the rest of the kit is what it was.
     let torch = smith.torch();
 
@@ -1351,6 +1406,7 @@ mod tests {
     use crate::{
         combat::{Combat, enemy_stats},
         items::{BACKPACK_SIZE, BELT_SIZE},
+        traits::Trait,
     };
     use dungeon::{GenParams, SpawnKind};
     use std::collections::HashSet;
@@ -2327,7 +2383,7 @@ mod tests {
                 .collect();
             let own = weapons
                 .iter()
-                .filter(|k| WeaponKind::of_class(class).contains(k))
+                .filter(|k| Wearer::from(class).weapons().contains(k))
                 .count() as f32
                 / weapons.len() as f32;
             assert!((0.75..0.85).contains(&own), "{class:?} own weapons {own}");
@@ -2455,8 +2511,8 @@ mod tests {
         };
         let (armed, armed_n) = share(Class::Monk.into());
         let (bare, bare_n) = share(Wearer {
-            class: Class::Monk,
             armed: false,
+            ..Class::Monk.into()
         });
         assert!((0.75..0.85).contains(&armed), "{armed}");
         // Every kind alike, and weapons still found to sell.
@@ -3121,6 +3177,78 @@ mod tests {
         }
     }
 
+    /// Every way an Apprentice may set out: each trait or none, with each
+    /// kind of weapon it lets them make their own.
+    fn every_apprentice() -> Vec<Wearer> {
+        use crate::traits::specialties;
+        let (class, mut all) = (Class::Apprentice, Vec::new());
+        for t in std::iter::once(None).chain(Trait::of(class).map(Some)) {
+            let own = specialties(class, t).iter();
+            all.extend(own.map(|&kind| Wearer::picked(class, t, Some(kind))));
+        }
+        all
+    }
+
+    #[test]
+    fn an_apprentice_sets_out_with_what_goes_with_their_own_weapon() {
+        assert_eq!(every_apprentice().len(), 6 + 6 + 2);
+        for who in every_apprentice() {
+            let own = who.specialty.expect("one of their own");
+            for seed in 0..40 {
+                let c = starting_character(who, seed, &mut ItemIds::new());
+                assert_inventory_rules(&c);
+                assert_eq!(c.specialty, Some(own));
+                assert_eq!(c.inventory.held(), Some(own));
+                let beside = c.inventory.equipped(Slot::OffHand).map(|it| it.kind);
+                let magic = own.attack() == crate::items::AttackKind::Magic;
+                match beside {
+                    None => assert!(own.two_handed(), "{own:?}"),
+                    Some(ItemKind::OffHand { kind, armour }) => {
+                        assert_eq!(kind == OffHandKind::Focus, magic, "{own:?}");
+                        assert_eq!(kind == OffHandKind::Shield, armour > 0, "{own:?}");
+                    }
+                    Some(other) => panic!("{other:?} in the off hand"),
+                }
+                let mana =
+                    |it: &Item| matches!(it.kind, ItemKind::Consumable(Consumable::ManaPotion(_)));
+                assert_eq!(c.inventory.items().any(|(_, it)| mana(it)), magic);
+                // Nothing in the kit is refused by the trait it goes with.
+                for t in Trait::of(Class::Apprentice).filter(|t| t.wears_light() == who.light) {
+                    let mut ch = c.clone();
+                    ch.run_trait = Some(t);
+                    for item in ch.inventory.worn() {
+                        assert_eq!(crate::traits::refuses(&ch, item), None);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_apprentice_s_loot_leans_to_their_own_weapon_and_never_offers_what_they_cannot_wear() {
+        for who in every_apprentice() {
+            let own = who.specialty.expect("one of their own");
+            let (mut rng, mut ids) = (Rng::new(5), ItemIds::new());
+            let mut smith = Smith::new(&mut rng, &mut ids, who, 3);
+            let gear: Vec<Item> = (0..3000).map(|_| smith.gear(Rarity::Common)).collect();
+            let weapons: Vec<WeaponKind> = gear
+                .iter()
+                .filter_map(|it| match it.kind {
+                    ItemKind::Weapon { kind, .. } => Some(kind),
+                    _ => None,
+                })
+                .collect();
+            let share = weapons.iter().filter(|&&k| k == own).count() as f32 / weapons.len() as f32;
+            assert!((0.75..=0.85).contains(&share), "{own:?}: {share}");
+            let heavy = gear
+                .iter()
+                .filter(|it| matches!(it.kind, ItemKind::Armour { .. }))
+                .filter_map(|it| Base::of_item(it)?.def().make)
+                .any(Make::is_heavy);
+            assert_eq!(heavy, !who.light, "{who:?}");
+        }
+    }
+
     #[test]
     fn the_enchanted_kit_fills_every_slot_with_enchanted_gear() {
         for class in Class::ALL {
@@ -3199,7 +3327,11 @@ mod tests {
                     .iter()
                     .filter(|&&s| inv.equipped(s).is_some())
                     .count();
-                assert_eq!(worn, 1 + armour.len());
+                // Only one who has made a weapon their own sets out with
+                // what goes beside it.
+                let beside = inv.equipped(Slot::OffHand).is_some();
+                assert_eq!(beside, c.specialty.is_some());
+                assert_eq!(worn, 1 + armour.len() + usize::from(beside));
                 // No light is worn: the torch waits in the pack.
                 assert_eq!(inv.light(), None);
                 assert_eq!(inv.free_backpack_cells(), BACKPACK_SIZE - 1);

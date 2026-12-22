@@ -238,11 +238,25 @@ impl World {
         class: items::Class,
         run_trait: Option<crate::traits::Trait>,
     ) -> Self {
+        Self::with_specialty(run, class, run_trait, None)
+    }
+
+    /// As [`World::with_trait`], with `specialty` picked as the kind of
+    /// weapon an Apprentice makes their own (spec 4.6): one of
+    /// [`crate::traits::specialties`], the first of them if it is not or
+    /// none is picked. Nothing to any other class.
+    pub fn with_specialty(
+        run: Run,
+        class: items::Class,
+        run_trait: Option<crate::traits::Trait>,
+        specialty: Option<items::WeaponKind>,
+    ) -> Self {
+        let who = crate::classes::Wearer::picked(class, run_trait, specialty);
         let floor = run.generate_floor();
         let made = crate::save::world::AsMade::of(&floor);
         let player = Player::spawn(&floor, floor.entrance);
         let mut ids = ItemIds::new();
-        let mut character = loot::starting_character(class, run.seed, &mut ids);
+        let mut character = loot::starting_character(who, run.seed, &mut ids);
         character.run_trait = run_trait.filter(|t| t.class() == class);
         let mut combat = Combat::new();
         combat.more_elites = crate::traits::more_elites(&character);
@@ -253,6 +267,7 @@ impl World {
             let _ = character.inventory.take(hand);
         }
         character.health = character.max_health();
+        character.mana = character.max_mana();
         let torches = torches::place(&floor, run.seed);
         let furnishing = decor::place(&floor, &torches, run.seed);
         combat.props = furnishing.props;

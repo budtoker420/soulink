@@ -14,8 +14,9 @@
 use crate::{
     gear::Base,
     inventory_icons::{Ink, Stroke},
-    items::{Attribute, Attributes, BackKind, Character, OffHandKind, WeaponKind},
-    traits::{self, Passive},
+    items::{AttackKind, Attribute, Attributes, BackKind, Character, OffHandKind, WeaponKind},
+    mastery,
+    traits::{self, Passive, Trait},
 };
 
 /// The classes (spec 4.6).
@@ -284,22 +285,66 @@ pub struct Wearer {
     pub class: Class,
     /// Whether they may take up a weapon.
     pub armed: bool,
+    /// The one kind of weapon they fight with, for a class that makes one
+    /// its own (the Apprentice): the only kind their goods lean to.
+    pub specialty: Option<WeaponKind>,
+    /// Whether they wear nothing heavier than leather (Well Disciplined):
+    /// no plate and no mail is made for them.
+    pub light: bool,
 }
 
 impl Wearer {
-    /// What `ch`'s class and their run's trait make of them.
+    /// What `ch`'s class, their run's trait and their own kind of weapon
+    /// make of them.
     pub fn of(ch: &Character) -> Wearer {
+        Self::picked(ch.class, ch.run_trait, ch.specialty)
+    }
+
+    /// Someone of `class` with `run_trait` picked and, for a class that
+    /// makes one its own, the kind of weapon `asked` for
+    /// ([`mastery::settle`]).
+    pub fn picked(class: Class, run_trait: Option<Trait>, asked: Option<WeaponKind>) -> Wearer {
+        let own = run_trait.filter(|t| t.class() == class);
         Wearer {
-            class: ch.class,
-            armed: !traits::weaponless(ch),
+            class,
+            armed: !own.is_some_and(|t| t.def().weaponless),
+            specialty: mastery::settle(class, own, asked),
+            light: own.is_some_and(Trait::wears_light),
         }
+    }
+
+    /// The class whose goods serve them best: their own, but the Mage's for
+    /// one who has made a staff or a wand their own (a robe, a focus, mana
+    /// potions, Intelligence and Wisdom) and the Ranger's for one who has
+    /// made a bow (leather, a quiver, Dexterity and Agility).
+    pub fn kin(&self) -> Class {
+        match self.specialty.map(|kind| kind.def().attack) {
+            Some(AttackKind::Magic) => Class::Mage,
+            Some(AttackKind::Ranged) => Class::Ranger,
+            Some(AttackKind::Melee) | None => self.class,
+        }
+    }
+
+    /// The kinds of weapon made for them: the one they have made their own,
+    /// or else every kind their class fights with.
+    pub fn weapons(&self) -> Vec<WeaponKind> {
+        match self.specialty {
+            Some(kind) => vec![kind],
+            None => WeaponKind::of_class(self.class),
+        }
+    }
+
+    /// The kind of weapon they set out with.
+    pub fn starting(&self) -> WeaponKind {
+        self.specialty
+            .unwrap_or_else(|| WeaponKind::starting(self.class))
     }
 }
 
 impl From<Class> for Wearer {
     /// Anyone of `class`, as the class comes.
     fn from(class: Class) -> Wearer {
-        Wearer { class, armed: true }
+        Self::picked(class, None, None)
     }
 }
 

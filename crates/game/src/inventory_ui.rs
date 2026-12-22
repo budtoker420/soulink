@@ -912,12 +912,15 @@ impl InventoryScreen {
     }
 
     /// Why the item at `from` may not go to `to`, if the character's trait
-    /// keeps it out of their hand (Ironfist and a weapon).
+    /// keeps it out of their hand (Ironfist and a weapon) or off their back
+    /// (Well Disciplined and plate). What is at `to` lands at `from`, and
+    /// is held to the same.
     fn refused(ch: &Character, from: Place, to: Place) -> Option<String> {
-        if to != Place::Equipped(Slot::MainHand) {
-            return None;
-        }
-        traits::refuses(ch, ch.inventory.get(from)?)
+        let kept_off = |item: Place, at: Place| {
+            let worn = matches!(at, Place::Equipped(_));
+            traits::refuses(ch, ch.inventory.get(item).filter(|_| worn)?)
+        };
+        kept_off(from, to).or_else(|| kept_off(to, from))
     }
 
     /// Picks up the item at `place`, or puts the held one down there.
@@ -982,7 +985,7 @@ impl InventoryScreen {
                     .map(|()| format!("{name} on the belt, key {}", i + 1))
             }
             Place::Backpack(_) => {
-                if let Some(no) = Self::refused(ch, place, Place::Equipped(Slot::MainHand)) {
+                if let Some(no) = traits::refuses(ch, item) {
                     self.say(no);
                     return;
                 }
@@ -1940,7 +1943,7 @@ pub(crate) fn gifts(ch: &Character) -> Vec<Gift> {
             name: p.name,
             gives: p.description,
             costs: None,
-            standing: None,
+            standing: crate::mastery::standing(ch),
             sigil: Some(p.sigil),
         });
     }
@@ -5620,6 +5623,68 @@ mod tests {
         let why = traits::refuses(&ch, &axe).expect("refused");
         let at = ch.inventory.add(axe).expect("room");
         assert_eq!(worn_standing(&ch, at, 1), [[(why, BAD)]]);
+    }
+
+    #[test]
+    fn well_disciplined_puts_on_no_plate_or_mail_whichever_way_it_is_tried() {
+        let piece = |id, name: &str| {
+            let kind = ItemKind::Armour {
+                slot: Slot::Chest,
+                armour: 20,
+            };
+            item(id, name, kind, [0; 6])
+        };
+        let mut plain = Character::new("T", Class::Apprentice);
+        plain.run_trait = Some(Trait::WellDisciplined);
+        let cases = [
+            ("Rusted Cuirass", Some("Well Disciplined wears no plate")),
+            ("Rusted Hauberk", Some("Well Disciplined wears no mail")),
+            ("Rusted Jerkin", None),
+            ("Rusted Robe", None),
+        ];
+        for (name, why) in cases {
+            let mut ch = plain.clone();
+            let at = ch.inventory.add(piece(70, name)).expect("room");
+            assert_eq!(traits::refuses(&ch, &piece(70, name)).as_deref(), why);
+            // Straight on, by the key.
+            let mut s = InventoryScreen::new();
+            s.selected = at;
+            s.update(&mut ch, &press(|i| i.activate = true), 0.016);
+            let on = |ch: &Character| {
+                let worn = ch.inventory.equipped(Slot::Chest);
+                worn.is_some_and(|it| it.name == name)
+            };
+            assert_eq!(on(&ch), why.is_none(), "{name}");
+            // Carried over to its place.
+            let mut ch = plain.clone();
+            let at = ch.inventory.add(piece(70, name)).expect("room");
+            let mut s = InventoryScreen::new();
+            s.held = Some(at);
+            s.pick(&mut ch, Place::Equipped(Slot::Chest));
+            assert_eq!(on(&ch), why.is_none(), "{name}");
+            // What is worn put down on it, which would change the two over.
+            let mut ch = plain.clone();
+            let worn = ch.inventory.add(piece(71, "Worn Jerkin")).expect("room");
+            ch.inventory.equip(worn).expect("on");
+            let at = ch.inventory.add(piece(70, name)).expect("room");
+            let mut s = InventoryScreen::new();
+            s.held = Some(Place::Equipped(Slot::Chest));
+            s.pick(&mut ch, at);
+            assert_eq!(on(&ch), why.is_none(), "{name}");
+            if let Some(why) = why {
+                assert_eq!(s.message(), Some(why));
+            }
+        }
+        // A shield is carried, whatever it is made of.
+        let shield = ItemKind::OffHand {
+            kind: OffHandKind::Shield,
+            armour: 9,
+        };
+        let shield = item(72, "Rusted Tower Shield", shield, [0; 6]);
+        assert_eq!(traits::refuses(&plain, &shield), None);
+        // Nobody else is kept from any of it.
+        plain.run_trait = None;
+        assert_eq!(traits::refuses(&plain, &piece(70, "Rusted Cuirass")), None);
     }
 
     #[test]

@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 
 pub const USAGE: &str = "\
-usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--inventory] [--loot] [--waystone] [--enchanted] [--hold <name>] [--xp <n>] [--skills] [--coins <n>] [--class <name>] [--trait <name>] [--trait-count <n>] [--town] [--shop] [--trainer] [--jeweller] [--valuables] [--attack <seconds>] [--use-skill <z|x>] [--explored] [--map-screen] [--settings] [--lines <n>] [--class-select] [--saves] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--wares <file.png>] [--moves <file.png>] [--textures <file.png>] [--layer <name>]
+usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--inventory] [--loot] [--waystone] [--enchanted] [--hold <name>] [--xp <n>] [--skills] [--coins <n>] [--class <name>] [--trait <name>] [--trait-count <n>] [--specialty <weapon>] [--town] [--shop] [--trainer] [--jeweller] [--valuables] [--attack <seconds>] [--use-skill <z|x>] [--explored] [--map-screen] [--settings] [--lines <n>] [--class-select] [--saves] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--wares <file.png>] [--moves <file.png>] [--textures <file.png>] [--layer <name>]
 
   --seed <u64>          run seed (default: a new one each game; 1 with
                         --screenshot or --map, so they come out the same)
@@ -37,6 +37,10 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
   --trait-count <n>     with --trait: start with the trait having counted
                         this much already (rage stored, kills stacked,
                         surges taken, floors completed), to see it at work
+  --specialty <weapon>  begin that run as an apprentice who has made this
+                        kind of weapon their own: sword, axe, mace, bow,
+                        staff or wand (with the trait spell-specialization,
+                        staff or wand alone)
   --attack <seconds>    with --screenshot: attack again and again for this long
                         first (light swings, or shots), to picture a swing or
                         a shot in flight
@@ -176,6 +180,9 @@ pub struct Options {
     pub run_trait: Option<String>,
     /// How much that trait has counted up already.
     pub trait_count: Option<u32>,
+    /// The kind of weapon the Apprentice makes their own, as named on the
+    /// command line.
+    pub specialty: Option<String>,
     pub attack: Option<f32>,
     /// The skill slot to press before the picture is taken.
     pub use_skill: Option<usize>,
@@ -275,6 +282,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
             "--saves" => opts.saves = true,
             "--class" => opts.class = Some(value("--class")?),
             "--trait" => opts.run_trait = Some(value("--trait")?),
+            "--specialty" => opts.specialty = Some(value("--specialty")?),
             "--trait-count" => {
                 let v = value("--trait-count")?;
                 opts.trait_count = Some(v.parse().with_context(|| {
@@ -470,6 +478,11 @@ mod tests {
         assert!(p(&["--trait"]).is_err() && p(&["--trait-count", "many"]).is_err());
         assert!(USAGE.contains("\n  --trait <name> ") && USAGE.contains("[--trait <name>]"));
         assert!(USAGE.contains("\n  --trait-count <n> ") && USAGE.contains("[--trait-count <n>]"));
+        let o = p(&["--specialty", "wand"]).unwrap();
+        assert_eq!(o.specialty.as_deref(), Some("wand"));
+        assert!(p(&["--specialty"]).is_err() && p(&[]).unwrap().specialty.is_none());
+        assert!(USAGE.contains("\n  --specialty <weapon> "));
+        assert!(USAGE.contains("[--specialty <weapon>]"));
         use crate::items::LightSource;
         assert_eq!(p(&[]).unwrap().light, None);
         assert_eq!(

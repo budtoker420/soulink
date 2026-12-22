@@ -34,6 +34,7 @@ mod item_facts;
 mod items;
 mod loot;
 mod map_ui;
+mod mastery;
 mod menu;
 mod models;
 mod moves;
@@ -166,7 +167,9 @@ fn run(opts: &Options) -> Result<()> {
         })?),
     };
     let class = match opts.class.as_deref() {
-        // The class whose trait was asked for, if one was.
+        // The class whose trait was asked for, if one was, or the one that
+        // specialises.
+        None if opts.specialty.is_some() && run_trait.is_none() => items::Class::Apprentice,
         None => run_trait.map_or(items::Class::Barbarian, traits::Trait::class),
         Some(name) => items::Class::ALL
             .into_iter()
@@ -186,6 +189,20 @@ fn run(opts: &Options) -> Result<()> {
             class.name()
         );
     }
+    let specialty = match opts.specialty.as_deref() {
+        None => None,
+        Some(name) => {
+            let may = traits::specialties(class, run_trait);
+            if may.is_empty() {
+                anyhow::bail!("--specialty: a {} has none", class.name());
+            }
+            let kind = may.iter().copied().find(|k| k.def().save_key == name);
+            Some(kind.with_context(|| {
+                let keys: Vec<&str> = may.iter().map(|k| k.def().save_key).collect();
+                format!("--specialty: {name:?} is not {}", cli::one_of(&keys))
+            })?)
+        }
+    };
     // The seed asked for; else 1 for a picture or a printed map, so they
     // come out the same every time; else a new one, so no two games are
     // the same dungeon.
@@ -208,14 +225,16 @@ fn run(opts: &Options) -> Result<()> {
     let mut world = if in_town {
         // Its portal leads to the floor asked for, or to the first.
         let leads_to = opts.depth.unwrap_or(1);
-        let mut world = World::with_trait(Run::at_depth(seed, leads_to - 1), class, run_trait);
+        let run = Run::at_depth(seed, leads_to - 1);
+        let mut world = World::with_specialty(run, class, run_trait, specialty);
         world.enter_town(leads_to);
         world
     } else {
-        World::with_trait(
+        World::with_specialty(
             Run::at_depth(seed, opts.depth.unwrap_or(1)),
             class,
             run_trait,
+            specialty,
         )
     };
     if let Some(count) = opts.trait_count {
@@ -275,8 +294,8 @@ fn run(opts: &Options) -> Result<()> {
     if opts.enchanted {
         // Whatever each piece takes the place of goes into the pack.
         let depth = world.run.depth.max(1);
-        let class = world.character.class;
-        for item in loot::enchanted_kit(class, depth, world.run.seed, &mut world.ids) {
+        let who = classes::Wearer::of(&world.character);
+        for item in loot::enchanted_kit(who, depth, world.run.seed, &mut world.ids) {
             let inventory = &mut world.character.inventory;
             if let Ok(at) = inventory.add(item) {
                 let _ = inventory.equip(at);
@@ -445,6 +464,7 @@ fn run(opts: &Options) -> Result<()> {
             // on its screens: the saved characters, or the classes.
             let outright = opts.class.is_some()
                 || opts.run_trait.is_some()
+                || opts.specialty.is_some()
                 || opts.depth.is_some()
                 || opts.pos.is_some()
                 || opts.town

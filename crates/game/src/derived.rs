@@ -21,7 +21,7 @@
 
 use crate::{
     combat::{Attack, FISTS, HEALTH_REGEN, MAX_STAMINA, Weapon},
-    items::{Attribute, Attributes, Character, ItemKind, Slot, WeaponKind},
+    items::{Attribute, Attributes, Character, Slot, WeaponKind},
 };
 
 /// The attribute value at which every multiplier is 1.
@@ -178,14 +178,7 @@ impl Derived {
 
 /// The kind of weapon in `character`'s main hand, if any.
 fn held(character: &Character) -> Option<WeaponKind> {
-    match character
-        .inventory
-        .equipped(Slot::MainHand)
-        .map(|item| item.kind)
-    {
-        Some(ItemKind::Weapon { kind, .. }) => Some(kind),
-        _ => None,
-    }
+    character.inventory.held()
 }
 
 /// The damage range of what is in `character`'s main hand, before the
@@ -276,7 +269,7 @@ mod tests {
     use super::*;
     use crate::{
         combat::SWORD,
-        items::{Class, Item, ItemId, Rarity},
+        items::{Class, Item, ItemId, ItemKind, Rarity},
     };
 
     /// Attributes all at [`NEUTRAL`] but `a`, which is `value`.

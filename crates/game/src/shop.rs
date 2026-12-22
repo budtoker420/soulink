@@ -33,10 +33,7 @@
 
 use crate::{
     classes::Wearer,
-    items::{
-        Attribute, BackKind, Character, Class, Item, ItemIds, ItemKind, Place, Rarity, Slot,
-        WeaponKind,
-    },
+    items::{Attribute, BackKind, Character, Class, Item, ItemIds, ItemKind, Place, Rarity, Slot},
     loot::{Smith, class_off_hand},
     rng::Rng,
 };
@@ -388,7 +385,7 @@ impl Stock {
 
     /// The goods themselves, rolled from `rng` and made for `depth`.
     fn laid_out(rng: &mut Rng, depth: u32, who: Wearer, ids: &mut ItemIds) -> Stock {
-        let class: Class = who.class;
+        let class: Class = who.kin();
         let mut smith = Smith::new(rng, ids, who, depth);
         let mut items = Vec::new();
 
@@ -416,7 +413,7 @@ impl Stock {
         let rarity = |smith: &mut Smith<'_>| Rarity::ALL[smith.rng.weighted(&weights)];
         // The weapons it keeps for the class are the ones it fights with,
         // and none for one who may take up none.
-        let weapons = WeaponKind::of_class(class);
+        let weapons = who.weapons();
         for _ in 0..if who.armed { 2 } else { 0 } {
             let kind = *smith.rng.pick(&weapons);
             let r = rarity(&mut smith);
@@ -513,7 +510,7 @@ pub fn sell(ch: &mut Character, stock: &mut Stock, place: Place) -> Result<u64, 
 mod tests {
     use super::*;
     use crate::{
-        items::{Attributes, BACKPACK_SIZE, BELT_SIZE, Consumable, ItemId},
+        items::{Attributes, BACKPACK_SIZE, BELT_SIZE, Consumable, ItemId, WeaponKind},
         loot::{self, Source},
     };
     use std::collections::HashSet;
@@ -984,8 +981,8 @@ mod tests {
     #[test]
     fn the_merchant_keeps_no_weapon_for_one_who_takes_up_none() {
         let bare = Wearer {
-            class: Class::Monk,
             armed: false,
+            ..Class::Monk.into()
         };
         for seed in 0..40 {
             for layer in 1..=3 {
@@ -1008,6 +1005,37 @@ mod tests {
         assert_eq!(Wearer::of(&ch), bare);
         ch.run_trait = None;
         assert_eq!(Wearer::of(&ch), Class::Monk.into());
+    }
+
+    #[test]
+    fn the_merchant_keeps_an_apprentice_s_own_weapon_and_only_what_they_may_wear() {
+        use crate::{gear::Base, items::AttackKind, traits::Trait};
+        let class = Class::Apprentice;
+        for t in [None, Some(Trait::WellDisciplined)] {
+            for &own in crate::traits::specialties(class, t) {
+                let who = Wearer::picked(class, t, Some(own));
+                let mut ch = Character::new("Test", class);
+                (ch.run_trait, ch.specialty) = (t, Some(own));
+                assert_eq!(Wearer::of(&ch), who);
+                let mut mana = 0;
+                for seed in 0..40 {
+                    for item in Stock::for_visit(seed, 2, who, &mut ItemIds::new()).items {
+                        match item.kind {
+                            ItemKind::Weapon { kind, .. } => assert_eq!(kind, own),
+                            ItemKind::Consumable(Consumable::ManaPotion(_)) => mana += 1,
+                            ItemKind::Armour { .. } if who.light => {
+                                let make = Base::of_item(&item).unwrap().def().make.unwrap();
+                                assert!(!make.is_heavy(), "{}", item.name);
+                            }
+                            _ => {}
+                        }
+                        assert_eq!(crate::traits::refuses(&ch, &item), None);
+                    }
+                }
+                // Two to four a visit for one who casts, else one in three.
+                assert_eq!(mana >= 80, own.attack() == AttackKind::Magic, "{own:?}");
+            }
+        }
     }
 
     #[test]
@@ -1166,7 +1194,7 @@ pub(crate) mod in_the_world {
     use crate::{
         combat::Combat,
         growth::Deed,
-        items::Consumable,
+        items::{Consumable, WeaponKind},
         loot::{self, Source},
         purse,
         run::{FLOORS_PER_LAYER, Run},
@@ -1199,7 +1227,14 @@ pub(crate) mod in_the_world {
 
     /// Everything on the floor at `depth` slain, opened, found and smashed,
     /// with the streams the world rolls it from.
-    fn clear_floor(seed: u64, depth: u32, class: Class, haul: &mut Haul, ids: &mut ItemIds) {
+    fn clear_floor(
+        seed: u64,
+        depth: u32,
+        who: impl Into<Wearer>,
+        haul: &mut Haul,
+        ids: &mut ItemIds,
+    ) {
+        let who = who.into();
         let floor = Run::at_depth(seed, depth).generate_floor();
         let mut combat = Combat::new();
         combat.populate(&floor, seed);
@@ -1208,7 +1243,7 @@ pub(crate) mod in_the_world {
             haul.xp += deed.xp(depth);
             if let Some(source) = source {
                 let mut rng = Rng::for_floor(seed, depth, key);
-                let items = loot::roll(source, depth, class, &mut rng, ids);
+                let items = loot::roll(source, depth, who, &mut rng, ids);
                 haul.take(items);
             }
         };
@@ -1233,7 +1268,7 @@ pub(crate) mod in_the_world {
         for prop in crate::decor::place(&floor, &torches, seed).props {
             if let Some(source) = prop.kind.holds() {
                 let mut rng = Rng::for_floor(seed, depth, prop.loot_seed);
-                let items = loot::roll(source, depth, class, &mut rng, ids);
+                let items = loot::roll(source, depth, who, &mut rng, ids);
                 haul.take(items);
             }
         }
@@ -1954,12 +1989,13 @@ pub(crate) mod in_the_world {
                 let at = format!("{class:?} in {worn} armour");
                 // Measured: 8% to 17% of a bare-handed skeleton's blow, a
                 // Mage in a robe the least and a Barbarian in mail the
-                // most...
+                // most, but for an Apprentice, who sets out with a buckler
+                // as well: 21%...
                 let share = turned(worn as f32, Foe::Skeleton.blow(1));
-                assert!((0.07..=0.2).contains(&share), "{at}: {share}");
-                // ...and 16% to 22% of a ghoul's claw.
+                assert!((0.07..=0.22).contains(&share), "{at}: {share}");
+                // ...and 16% to 22% of a ghoul's claw (the Apprentice 26%).
                 let share = turned(worn as f32, Foe::Ghoul.blow(1));
-                assert!((0.1..=0.25).contains(&share), "{at}: {share}");
+                assert!((0.1..=0.27).contains(&share), "{at}: {share}");
             }
         }
 
@@ -2084,16 +2120,37 @@ pub(crate) mod in_the_world {
                 Class::Ranger => &[WeaponKind::Bow, WeaponKind::Crossbow],
                 Class::Mage => &[WeaponKind::Staff, WeaponKind::Wand],
                 Class::Monk => &[WeaponKind::Quarterstaff],
-                Class::Apprentice => &[WeaponKind::Sword, WeaponKind::Bow],
+                // Whichever they have made their own: see [`goers`].
+                Class::Apprentice => &[],
                 Class::Necromancer => &[WeaponKind::Staff, WeaponKind::Wand],
                 Class::Swashbuckler | Class::Rogue => &[WeaponKind::Sword],
             }
         }
 
-        /// The attribute `class`'s damage comes from: Strength for steel
+        /// The kinds of weapon measured for `who`: their own, or their
+        /// class's [`kinds`].
+        fn wields(who: Wearer) -> Vec<WeaponKind> {
+            match who.specialty {
+                Some(kind) => vec![kind],
+                None => kinds(who.class).to_vec(),
+            }
+        }
+
+        /// Everyone measured: each class as it comes, and the Apprentice
+        /// once more for a bow and for each weapon of magic made their own.
+        fn goers() -> Vec<Wearer> {
+            let own = [WeaponKind::Bow, WeaponKind::Staff, WeaponKind::Wand];
+            Class::ALL
+                .into_iter()
+                .map(Wearer::from)
+                .chain(own.map(|k| Wearer::picked(Class::Apprentice, None, Some(k))))
+                .collect()
+        }
+
+        /// The attribute `who`'s damage comes from: Strength for steel
         /// and the bow, Wisdom for magic (spec 4.6).
-        fn damage_attribute(class: Class) -> Attribute {
-            class.def().damage
+        fn damage_attribute(who: Wearer) -> Attribute {
+            who.kin().def().damage
         }
 
         /// How a weapon's damage stands against a plain common first-floor
@@ -2121,13 +2178,14 @@ pub(crate) mod in_the_world {
             mana: f32,
             /// Mana regained a second.
             mana_regen: f32,
-            /// One for each of [`kinds`], as the character wields it.
+            /// One for each of [`wields`], as the character wields it.
             weapons: Vec<(WeaponKind, Weapon)>,
         }
 
         /// A character who keeps up, and the best found for each place.
         struct Keeper {
             ch: Character,
+            who: Wearer,
             /// By slot; both ring slots hold the best two rings.
             best: [Option<Item>; Slot::ALL.len()],
             /// Attribute points spent so far.
@@ -2135,10 +2193,13 @@ pub(crate) mod in_the_world {
         }
 
         impl Keeper {
-            fn new(class: Class, seed: u64, ids: &mut ItemIds) -> Self {
-                let start = loot::starting_character(class, seed, ids);
+            fn new(who: Wearer, seed: u64, ids: &mut ItemIds) -> Self {
+                let start = loot::starting_character(who, seed, ids);
+                let mut ch = Character::new("Test", who.class);
+                ch.specialty = who.specialty;
                 let mut keeper = Self {
-                    ch: Character::new("Test", class),
+                    ch,
+                    who,
                     best: Default::default(),
                     spent: 0,
                 };
@@ -2151,17 +2212,15 @@ pub(crate) mod in_the_world {
             /// What a jewel, a focus or a quiver adds to damage and health.
             fn bonus_worth(&self, item: &Item) -> i32 {
                 let b = item.bonuses;
-                2 * b.get(damage_attribute(self.ch.class)) + b.get(Attribute::Vitality)
+                2 * b.get(damage_attribute(self.who)) + b.get(Attribute::Vitality)
             }
 
             /// Wears `item` if it is better than what is worn in its place.
             fn take(&mut self, item: &Item) {
-                let class = self.ch.class;
+                let class = self.who.kin();
                 let by_armour = |slot: Slot| (slot, item.armour() as i32);
                 let (slot, worth) = match item.kind {
-                    ItemKind::Weapon { kind, .. }
-                        if WeaponKind::of_class(class).contains(&kind) =>
-                    {
+                    ItemKind::Weapon { kind, .. } if self.who.weapons().contains(&kind) => {
                         (Slot::MainHand, (power(item) * 1000.0) as i32)
                     }
                     ItemKind::Armour { slot, .. } => by_armour(slot),
@@ -2215,7 +2274,7 @@ pub(crate) mod in_the_world {
             /// the level allows learned.
             fn grow(&mut self, xp: u64) {
                 self.ch.gain_xp(xp);
-                let damage = damage_attribute(self.ch.class);
+                let damage = damage_attribute(self.who);
                 while self.ch.points > 0 {
                     let a = if self.spent % 3 == 2 {
                         Attribute::Vitality
@@ -2268,12 +2327,11 @@ pub(crate) mod in_the_world {
             }
 
             fn standing(&self) -> Standing {
-                let class = self.ch.class;
                 let worn = self.dressed(self.best[Slot::MainHand.index()].clone());
                 let armour: u32 = self.best.iter().flatten().map(Item::armour).sum();
-                let weapons = kinds(class)
-                    .iter()
-                    .map(|&kind| {
+                let weapons = wields(self.who)
+                    .into_iter()
+                    .map(|kind| {
                         let ch = self.dressed(Some(self.weapon_as(kind)));
                         (kind, derived::weapon(&ch))
                     })
@@ -2289,16 +2347,16 @@ pub(crate) mod in_the_world {
             }
         }
 
-        /// How a character of `class` on `seed` stands on each floor of the
-        /// first two layers, first floor first.
-        fn kept_up(class: Class, seed: u64) -> Vec<Standing> {
+        /// How `who` on `seed` stands on each floor of the first two
+        /// layers, first floor first.
+        fn kept_up(who: Wearer, seed: u64) -> Vec<Standing> {
             let mut ids = ItemIds::new();
-            let mut keeper = Keeper::new(class, seed, &mut ids);
+            let mut keeper = Keeper::new(who, seed, &mut ids);
             let mut stood = Vec::new();
             for depth in 1..=FLOORS {
                 stood.push(keeper.standing());
                 let mut haul = Haul::default();
-                clear_floor(seed, depth, class, &mut haul, &mut ids);
+                clear_floor(seed, depth, who, &mut haul, &mut ids);
                 for item in &haul.gear {
                     keeper.take(item);
                 }
@@ -2307,16 +2365,21 @@ pub(crate) mod in_the_world {
             stood
         }
 
-        /// The character of `class` on `seed` who has kept up through every
+        /// The character of `who`'s class on `seed` who has kept up through every
         /// floor above `depth`, dressed in the best they found, as they set
         /// foot on it: for tests elsewhere that want such a character in
         /// play.
-        pub(crate) fn kept_up_character(class: Class, seed: u64, depth: u32) -> Character {
+        pub(crate) fn kept_up_character(
+            who: impl Into<Wearer>,
+            seed: u64,
+            depth: u32,
+        ) -> Character {
+            let who = who.into();
             let mut ids = ItemIds::new();
-            let mut keeper = Keeper::new(class, seed, &mut ids);
+            let mut keeper = Keeper::new(who, seed, &mut ids);
             for above in 1..depth {
                 let mut haul = Haul::default();
-                clear_floor(seed, above, class, &mut haul, &mut ids);
+                clear_floor(seed, above, who, &mut haul, &mut ids);
                 for item in &haul.gear {
                     keeper.take(item);
                 }
@@ -2325,21 +2388,25 @@ pub(crate) mod in_the_world {
             keeper.dressed(keeper.best[Slot::MainHand.index()].clone())
         }
 
-        /// For each class, each seed's [`kept_up`], measured once for all
-        /// the tests below.
-        fn measured() -> &'static [(Class, Vec<Vec<Standing>>)] {
-            static MEASURED: OnceLock<Vec<(Class, Vec<Vec<Standing>>)>> = OnceLock::new();
+        /// For each of [`goers`], each seed's [`kept_up`], measured once for
+        /// all the tests below.
+        fn measured() -> &'static [(Wearer, Vec<Vec<Standing>>)] {
+            static MEASURED: OnceLock<Vec<(Wearer, Vec<Vec<Standing>>)>> = OnceLock::new();
             MEASURED.get_or_init(|| {
-                Class::ALL
-                    .iter()
-                    .map(|&class| (class, (1..=SEEDS).map(|s| kept_up(class, s)).collect()))
+                goers()
+                    .into_iter()
+                    .map(|who| (who, (1..=SEEDS).map(|s| kept_up(who, s)).collect()))
                     .collect()
             })
         }
 
-        /// How every run of `class` stands on the floor at `depth`.
-        fn standing_at(class: Class, depth: u32) -> impl Iterator<Item = &'static Standing> {
-            let runs = &measured().iter().find(|(c, _)| *c == class).unwrap().1;
+        /// How every run of `who` stands on the floor at `depth`.
+        fn standing_at(
+            who: impl Into<Wearer>,
+            depth: u32,
+        ) -> impl Iterator<Item = &'static Standing> {
+            let who = who.into();
+            let runs = &measured().iter().find(|(w, _)| *w == who).unwrap().1;
             runs.iter().map(move |r| &r[depth as usize - 1])
         }
 
@@ -2484,14 +2551,14 @@ pub(crate) mod in_the_world {
             let ranged = |(mean, least, most): (f32, f32, f32), digits: usize| {
                 format!("{mean:.digits$} {least:.digits$}-{most:.digits$}")
             };
-            for (class, _) in measured() {
-                let class = *class;
+            for (who, _) in measured() {
+                let (class, who) = (who.class, *who);
                 println!();
                 println!(
                     "{class:?}: what a character who keeps up deals, on each floor \
                      (mean, least-most over {SEEDS} seeds)"
                 );
-                for &kind in kinds(class) {
+                for kind in wields(who) {
                     let melee = kind.attack() == AttackKind::Melee;
                     let magic = kind.attack() == AttackKind::Magic;
                     let mut head = format!(
@@ -2512,7 +2579,7 @@ pub(crate) mod in_the_world {
                     }
                     println!("{head}");
                     for depth in 1..=FLOORS {
-                        let at = || standing_at(class, depth);
+                        let at = || standing_at(who, depth);
                         let level = spread(at().map(|s| s.level as f32)).0;
                         let light = spread(at().map(|s| s.weapon(kind).damage)).0;
                         let hits = |foe| spread(at().map(|s| blows(s, kind, foe, depth)));
@@ -2552,7 +2619,7 @@ pub(crate) mod in_the_world {
                 }
                 println!("{head}");
                 for depth in 1..=FLOORS {
-                    let at = || standing_at(class, depth);
+                    let at = || standing_at(who, depth);
                     let mut line = format!(
                         "  {depth:>5} {:>6.0} {:>6.1}",
                         spread(at().map(|s| s.health)).0,
@@ -2567,22 +2634,44 @@ pub(crate) mod in_the_world {
             }
         }
 
+        /// What `s` deals a second with light blows, shots or casts of
+        /// `kind`, landed back to back.
+        fn a_second(s: &Standing, kind: WeaponKind) -> f32 {
+            let w = s.weapon(kind);
+            w.damage / (w.windup + w.recover)
+        }
+
+        #[test]
+        #[ignore = "prints what each class deals a second, side by side; run it by name with --ignored --nocapture"]
+        fn damage_a_second_side_by_side_table() {
+            print!("{:<26}", "damage a second, by floor");
+            (1..=FLOORS).for_each(|depth| print!(" {depth:>6}"));
+            println!();
+            for (who, kind) in every_kind() {
+                print!("{:<26}", format!("{:?}, {kind:?}", who.class));
+                for depth in 1..=FLOORS {
+                    print!(" {:>6.1}", mean(who, depth, |s| a_second(s, kind)));
+                }
+                println!();
+            }
+        }
+
         // The bands below hold what the table above shows against the
         // design (spec 4.4), wide enough for a small change to the loot and
         // tight enough to catch the enemies falling behind again or running
         // away. Each states the figure measured when it was set.
 
-        /// The mean of `f` over every run of `class` on the floor at
+        /// The mean of `f` over every run of `who` on the floor at
         /// `depth`.
-        fn mean(class: Class, depth: u32, f: impl Fn(&Standing) -> f32) -> f32 {
-            spread(standing_at(class, depth).map(f)).0
+        fn mean(who: impl Into<Wearer>, depth: u32, f: impl Fn(&Standing) -> f32) -> f32 {
+            spread(standing_at(who, depth).map(f)).0
         }
 
-        /// Every kind of weapon measured, with its class.
-        fn every_kind() -> impl Iterator<Item = (Class, WeaponKind)> {
-            Class::ALL
+        /// Every kind of weapon measured, with whose it is.
+        fn every_kind() -> impl Iterator<Item = (Wearer, WeaponKind)> {
+            goers()
                 .into_iter()
-                .flat_map(|c| kinds(c).iter().map(move |&k| (c, k)))
+                .flat_map(|who| wields(who).into_iter().map(move |k| (who, k)))
         }
 
         #[test]
@@ -2619,8 +2708,8 @@ pub(crate) mod in_the_world {
         fn no_light_blow_finisher_or_shot_fells_an_ordinary_enemy_at_once() {
             for depth in 1..=FLOORS {
                 let least = Foe::Ghoul.health(depth).min(Foe::Skeleton.health(depth));
-                for (class, kind) in every_kind() {
-                    for s in standing_at(class, depth) {
+                for (who, kind) in every_kind() {
+                    for s in standing_at(who, depth) {
                         let light = s.weapon(kind).damage;
                         let at = format!("{kind:?} on floor {depth}");
                         assert!(light < least, "{at}: {light}");
@@ -2639,8 +2728,8 @@ pub(crate) mod in_the_world {
             // floor, for every kind, floor by floor. The staff is the one
             // that strays, by the same floors for the Mage (1.23) and the
             // Necromancer (1.28): on the eighth, before the last perk.
-            for (class, kind) in every_kind() {
-                let on = |depth| mean(class, depth, |s| blows(s, kind, Foe::Skeleton, depth));
+            for (who, kind) in every_kind() {
+                let on = |depth| mean(who, depth, |s| blows(s, kind, Foe::Skeleton, depth));
                 let first = on(1);
                 for depth in 2..=FLOORS {
                     let ratio = on(depth) / first;

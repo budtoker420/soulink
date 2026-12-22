@@ -84,6 +84,15 @@ impl Make {
             },
         }
     }
+
+    /// Whether it is too heavy for one who may wear nothing over leather
+    /// (Well Disciplined, spec 4.6): plate and mail.
+    pub fn is_heavy(self) -> bool {
+        match self {
+            Self::Plate | Self::Mail => true,
+            Self::Leather | Self::Cloth => false,
+        }
+    }
 }
 
 /// What a base is a base of: where the piece goes.

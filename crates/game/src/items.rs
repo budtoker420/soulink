@@ -931,6 +931,14 @@ impl Inventory {
         }
     }
 
+    /// The kind of weapon in MainHand; `None` for bare hands.
+    pub fn held(&self) -> Option<WeaponKind> {
+        match self.equipped(Slot::MainHand)?.kind {
+            ItemKind::Weapon { kind, .. } => Some(kind),
+            _ => None,
+        }
+    }
+
     /// True while a two-handed weapon is in MainHand: the screen draws
     /// OffHand as blocked. (OffHand itself is always empty then.)
     pub fn off_hand_blocked(&self) -> bool {
@@ -1403,7 +1411,12 @@ pub fn sample_character(class: Class, seed: u64) -> Character {
     let mut c = Character::new(rng.pick(&NAMES), class);
     c.level = rng.int(6, 8);
     let depth = rng.int(4, 8);
-    let mut f = Smith::new(&mut rng, &mut ids, class, depth);
+    // Nothing heavier than leather for an Apprentice, whatever their trait.
+    let who = crate::classes::Wearer {
+        light: class == Class::Apprentice,
+        ..class.into()
+    };
+    let mut f = Smith::new(&mut rng, &mut ids, who, depth);
     // Mostly common and uncommon, legendaries rare.
     let rarity = |f: &mut Smith<'_>| Rarity::ALL[f.rng.weighted(&[35.0, 30.0, 20.0, 10.0, 5.0])];
 
@@ -1433,6 +1446,11 @@ pub fn sample_character(class: Class, seed: u64) -> Character {
         Class::Mage => (WeaponKind::Wand, Some(OffHandKind::Focus)),
         Class::Monk => (WeaponKind::Quarterstaff, None),
         Class::Necromancer => (WeaponKind::Staff, None),
+        // An Apprentice who has taken to magic holds a wand of their own.
+        Class::Apprentice if c.run_trait == Some(Trait::SpellSpecialization) => {
+            c.specialty = Some(WeaponKind::Wand);
+            (WeaponKind::Wand, Some(OffHandKind::Focus))
+        }
         Class::Apprentice | Class::Swashbuckler | Class::Rogue => {
             (class.def().weapon, Some(OffHandKind::Shield))
         }
@@ -2887,6 +2905,7 @@ mod tests {
                         assert!(matches!(main, WeaponKind::Staff | WeaponKind::Wand))
                     }
                     Class::Monk => assert_eq!(main, WeaponKind::Quarterstaff),
+                    Class::Apprentice => assert_eq!(Some(main), c.specialty),
                     _ => assert_eq!(main, class.def().weapon),
                 }
                 assert_eq!(inv.equipped(Slot::OffHand).is_some(), !main.two_handed());

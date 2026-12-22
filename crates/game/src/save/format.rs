@@ -346,6 +346,9 @@ impl Save {
             }
             line("trait_state", counted);
         }
+        if let Some(kind) = ch.specialty {
+            line("specialty", kind.def().save_key.to_string());
+        }
         line("level", ch.level.to_string());
         line("xp", ch.xp.to_string());
         line("points", ch.points.to_string());
@@ -756,6 +759,16 @@ impl Save {
                 w.end()?;
             }
         }
+        // A file from before there was a choice has no such line: the first
+        // of what the class and its trait allow, then.
+        let asked = lines
+            .opt("specialty")
+            .map(|key| {
+                WeaponKind::from_save_key(key)
+                    .ok_or_else(|| format!("specialty: no such weapon as {key:?}"))
+            })
+            .transpose()?;
+        ch.specialty = crate::mastery::settle(class, ch.run_trait, asked);
         ch.level = lines.num::<u32>("level")?.clamp(1, crate::items::MAX_LEVEL);
         ch.xp = lines.num("xp")?;
         ch.points = lines.num("points")?;
@@ -1265,6 +1278,40 @@ pub(crate) mod tests {
             let text = save.to_text();
             assert!(text.contains(&format!("\ntrait = {}\n", t.def().key)));
             assert_eq!(Save::parse(&text).unwrap().character.run_trait, Some(t));
+        }
+    }
+
+    #[test]
+    fn an_apprentice_s_own_weapon_is_kept_and_a_save_without_one_takes_the_first() {
+        use crate::traits::Trait;
+        let mut save = sample(Class::Apprentice);
+        save.character.run_trait = None;
+        for kind in crate::traits::specialties(Class::Apprentice, None) {
+            save.character.specialty = Some(*kind);
+            let text = save.to_text();
+            let line = format!("\nspecialty = {}\n", kind.def().save_key);
+            assert!(text.contains(&line));
+            let read = Save::parse(&text).unwrap().character;
+            assert_eq!(read.specialty, Some(*kind));
+            // As a file from before there was a choice.
+            let old = text.replace(&line, "\n");
+            let read = Save::parse(&old).unwrap().character;
+            assert_eq!(read.specialty, Some(WeaponKind::Sword));
+            // A word that is no weapon's is a broken file, and one the
+            // trait does not allow gives way to the first that it does.
+            let broken = text.replace(&line, "\nspecialty = spoon\n");
+            assert!(Save::parse(&broken).unwrap_err().contains("specialty"));
+        }
+        save.character.run_trait = Some(Trait::SpellSpecialization);
+        save.character.specialty = Some(WeaponKind::Axe);
+        let read = Save::parse(&save.to_text()).unwrap().character;
+        assert_eq!(read.specialty, Some(WeaponKind::Staff));
+        // No other class writes the line.
+        for class in Class::ALL.into_iter().filter(|&c| c != Class::Apprentice) {
+            assert!(
+                !sample(class).to_text().contains("\nspecialty"),
+                "{class:?}"
+            );
         }
     }
 

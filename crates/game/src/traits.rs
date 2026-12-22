@@ -18,7 +18,9 @@
 use crate::{
     allies::Raising,
     combat::{EnemyKind, Rank},
+    gear::Base,
     items::{Attribute, Attributes, Character, Class, WeaponKind},
+    mastery,
     sigils::Sigil,
     training::{self, Boons, Effect},
 };
@@ -148,6 +150,17 @@ pub const GRAVELORD_ELITE: f32 = 0.25;
 pub const GRAVELORD_FOES: f32 = 0.6;
 /// The Intelligence the trait costs.
 pub const GRAVELORD_INTELLIGENCE: i32 = 7;
+
+// Well Disciplined.
+
+/// Points added to every attribute.
+pub const DISCIPLINE: i32 = 3;
+
+// Spell Specialization. What it takes from steel and string is with the
+// rest of what a weapon is worth in practised hands, in `crate::mastery`.
+
+/// Points added to Intelligence and to Wisdom.
+pub const SPELL_LEARNING: i32 = 4;
 
 // Barter.
 
@@ -486,6 +499,12 @@ impl Trait {
     pub fn costs(self) -> Option<&'static str> {
         self.def().costs
     }
+
+    /// Whether whoever has it wears nothing heavier than leather
+    /// ([`refuses`]).
+    pub fn wears_light(self) -> bool {
+        self == Trait::WellDisciplined
+    }
 }
 
 /// What a class has from the start, whatever else is picked.
@@ -786,13 +805,15 @@ pub fn loose(ch: &mut Character) -> Loosed {
 }
 
 /// Everything standing that scales the character's numbers: their trained
-/// perks ([`training::boons`]), then their class's passive, then their trait
+/// perks ([`training::boons`]), then their class's passive, with what it
+/// makes of the weapon in hand ([`mastery::practised`]), then their trait
 /// as it stands now. What the fight and the character sheet go by.
 pub fn boons(ch: &Character) -> Boons {
     let mut boons = training::boons(ch);
     if let Some(passive) = passive(ch.class) {
         boons = passive.effects.iter().copied().fold(boons, Boons::with);
     }
+    boons = mastery::practised(ch, boons);
     let Some(t) = live(ch) else {
         return boons;
     };
@@ -829,7 +850,8 @@ pub fn boons(ch: &Character) -> Boons {
 
 /// What the character's trait adds to their attributes, on top of their own
 /// and their gear's: Powersurge's Wisdom and Intelligence, Ironfist's
-/// Strength.
+/// Strength, Well Disciplined's little of everything and Spell
+/// Specialization's Intelligence and Wisdom.
 pub fn attributes(ch: &Character) -> Attributes {
     let mut added = Attributes::ZERO;
     if live(ch) == Some(Trait::Powersurge) {
@@ -843,6 +865,15 @@ pub fn attributes(ch: &Character) -> Attributes {
     }
     if live(ch) == Some(Trait::Gravelord) {
         added.set(Attribute::Intelligence, -GRAVELORD_INTELLIGENCE);
+    }
+    if live(ch) == Some(Trait::WellDisciplined) {
+        for a in Attribute::ALL {
+            added.set(a, DISCIPLINE);
+        }
+    }
+    if live(ch) == Some(Trait::SpellSpecialization) {
+        added.set(Attribute::Intelligence, SPELL_LEARNING);
+        added.set(Attribute::Wisdom, SPELL_LEARNING);
     }
     added
 }
@@ -883,11 +914,22 @@ pub fn weaponless(ch: &Character) -> bool {
 }
 
 /// Why the character may not equip `item`, if their trait forbids it: a
-/// line for the player.
+/// line for the player. Ironfist takes up no weapon, and Well Disciplined
+/// puts on no plate and no mail. A shield is carried, not worn, whatever it
+/// is made of.
 pub fn refuses(ch: &Character, item: &crate::items::Item) -> Option<String> {
-    let t = live(ch).filter(|t| t.def().weaponless)?;
-    matches!(item.kind, crate::items::ItemKind::Weapon { .. })
-        .then(|| format!("{} takes up no weapon", t.name()))
+    let t = live(ch)?;
+    match item.kind {
+        crate::items::ItemKind::Weapon { .. } if t.def().weaponless => {
+            Some(format!("{} takes up no weapon", t.name()))
+        }
+        crate::items::ItemKind::Armour { .. } if t.wears_light() => {
+            let make = Base::of_item(item)?.def().make?;
+            make.is_heavy()
+                .then(|| format!("{} wears no {}", t.name(), make.def().name.to_lowercase()))
+        }
+        _ => None,
+    }
 }
 
 /// What the character's experience is multiplied by: twice as much for a

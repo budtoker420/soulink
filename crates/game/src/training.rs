@@ -967,6 +967,8 @@ mod in_the_world {
         world.character.level = super::tests::top_level(class);
         world.character.currency = 100_000;
         refresh(&mut world.character);
+        // An Apprentice's own weapon goes by the level.
+        world.apply_gear();
         world
     }
 
