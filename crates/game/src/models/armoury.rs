@@ -3,10 +3,9 @@
 //! The spear and the warhammer are held as the greataxe is: the lower
 //! hand's grip on the origin, the business end up +Y, the striking face
 //! towards -Z. The crossbow is held as the bow is, in the other hand (see
-//! [`crate::anim::Hold::Bow`]), and is built to lie as a crossbow does
-//! there: its fore-grip on the origin, shooting along -Z with its prod
-//! across X and the top of its stock up +Y, so a hand that holds it out
-//! levels it at the mark.
+//! [`crate::anim::Hold::Crossbow`]), and is built to lie as a crossbow
+//! does there: its fore-grip on the origin, shooting along -Z with its prod
+//! across X and the top of its stock up +Y.
 
 use super::*;
 

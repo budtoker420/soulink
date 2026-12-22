@@ -502,7 +502,8 @@ fn model_screenshot(name: &str, opts: &Options) -> Result<()> {
                 .with_context(|| {
                     format!(
                         "--wield: {name:?} is not a weapon {} can carry (the skeleton \
-                         carries a sword, axe, mace, greataxe, bow, staff or wand)",
+                         carries a sword, axe, mace, greataxe, warhammer, quarterstaff, \
+                         spear, bow, crossbow, staff or wand)",
                         model.name()
                     )
                 })?,

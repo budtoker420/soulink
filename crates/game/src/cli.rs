@@ -101,13 +101,16 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
                         stride, run, windup, strike, through, gather, brace,
                         charge, hurt, stagger, swell, dying, dead, and for a
                         boss's feats slam, spell and summons, each also
-                        with -up for the moment before); without
+                        with -up for the moment before; windup-2, strike-2
+                        and through-2 are the other way a sword or a spear
+                        is used); without
                         --model, with --swing: picture an active skill instead of a
                         swing (whirl, war-cry, volley, piercing-shot, nova,
                         blink)
   --wield <weapon>      with --model skeleton: picture it carrying a sword, axe,
-                        mace, greataxe, bow, staff or wand (standing, unless
-                        --pose says otherwise)
+                        mace, greataxe, warhammer, quarterstaff, spear, bow,
+                        crossbow, staff or wand (standing, unless --pose
+                        says otherwise)
   --zoom <k>            with --model: move in until the model fills the
                         picture (1), or closer still (2 shows half of it, ...)
   --aim <0..1>          with --zoom: the height on the model to centre on,

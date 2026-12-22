@@ -29,11 +29,12 @@ fn budget(m: Model) -> usize {
 }
 
 /// Weapons held like the sword: grip on the origin, business end up.
-/// Every weapon but the bow, which is held in the other hand and across.
+/// Every weapon but the bow and the crossbow, which are held in the other
+/// hand and across.
 fn held() -> impl Iterator<Item = Model> {
     WeaponKind::ALL
         .into_iter()
-        .filter(|k| k.def().hold != Hold::Bow)
+        .filter(|k| !matches!(k.def().hold, Hold::Bow | Hold::Crossbow))
         .map(|k| k.def().model)
 }
 

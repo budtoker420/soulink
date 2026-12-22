@@ -37,6 +37,14 @@ const DRAW_BACK: f32 = 0.7;
 const FOLLOW_THROUGH: f32 = 0.12;
 /// Seconds to come back to a ready stance after the follow-through.
 const SETTLE: f32 = 0.4;
+/// Seconds after a crossbow's shot by which it is dipped, by which its
+/// string has been hauled back, and by which it is up again: all of it well
+/// inside the long recovery it has (see [`crate::combat::Arms::recover`]).
+const DIPPED: f32 = 0.35;
+const HAULED: f32 = 1.05;
+const SPANNED: f32 = 1.55;
+/// The arm that spans a crossbow, once the string is back at the nut.
+const HAUL: Limb = limb(0.25, -1.07, 1.33);
 /// Seconds a staggered enemy takes to be thrown into its reel.
 const REEL_IN: f32 = 0.08;
 /// Seconds at the end of a stagger spent finding its feet again.
@@ -75,20 +83,37 @@ fn smooth(t: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// How a creature holds the weapon it carries, which shapes its poses.
+/// How a creature holds the weapon it carries, which shapes its poses. A
+/// kind of weapon has a hold of its own wherever it is fought with in a way
+/// of its own, so that what is coming can be told from how it is drawn back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Hold {
     /// Nothing but what it was modelled with.
     #[default]
     Empty,
-    /// A sword, an axe, a mace or a wand in the right hand.
-    OneHand,
-    /// A greataxe: the right hand on its grip, the left further up the haft.
-    TwoHand,
+    /// In the right hand, low and forward: cut slantwise across the body.
+    Sword,
+    /// In the right hand, its head up ahead: hacked down from the shoulder.
+    Axe,
+    /// Upright before the right shoulder: clubbed down from over the head.
+    Mace,
+    /// Both hands, across the chest: swung round level from the right.
+    Greataxe,
+    /// Both hands, upright: heaved overhead and brought straight down.
+    Warhammer,
+    /// Both hands, its long end ahead: struck round level.
+    Quarterstaff,
+    /// Both hands, slanting up ahead: levelled and thrust.
+    Spear,
     /// A bow in the left hand, drawn with the right.
     Bow,
+    /// The stock in the left hand and the trigger in the right: shouldered
+    /// to shoot, and dipped to be spanned again.
+    Crossbow,
     /// A staff carried upright in the right hand.
     Staff,
+    /// In the right hand: raised by the head, then pointed.
+    Wand,
 }
 
 impl Hold {
@@ -100,7 +125,7 @@ impl Hold {
     /// The side of the hand the weapon is in.
     fn side(self) -> usize {
         match self {
-            Hold::Bow => part::LEFT,
+            Hold::Bow | Hold::Crossbow => part::LEFT,
             _ => part::RIGHT,
         }
     }
@@ -109,19 +134,34 @@ impl Hold {
     /// straight down in the standing pose: what the weapon's set in the
     /// hand is worked out against (see [`held`]).
     fn rest(self) -> f32 {
-        let arm = self.arms(Key::Stand, [limb(0.0, 0.0, 0.0); 2])[self.side()];
+        let arm = self.arms(Key::Stand, Way::First, [limb(0.0, 0.0, 0.0); 2])[self.side()];
         arm.swing + arm.bend
     }
 
+    /// Whether the other hand is on the weapon too, at rest as in a blow.
+    fn both_hands(self) -> bool {
+        matches!(
+            self,
+            Hold::Greataxe | Hold::Warhammer | Hold::Quarterstaff | Hold::Spear | Hold::Crossbow
+        )
+    }
+
     /// The share of a walk's arm swing each arm keeps, right then left: a
-    /// hand with a weapon in it is held steadier.
+    /// hand with a weapon in it is held steadier, and two hands on one
+    /// weapon go only where the body takes them, or they would swing off
+    /// it.
     fn arm_swing(self, side: usize) -> f32 {
         let [right, left] = match self {
             Hold::Empty => [1.0, 1.0],
-            Hold::OneHand => [0.35, 1.0],
-            Hold::TwoHand => [0.12, 0.12],
+            Hold::Sword | Hold::Wand => [0.35, 1.0],
+            Hold::Axe => [0.25, 1.0],
+            Hold::Mace | Hold::Staff => [0.15, 1.0],
+            Hold::Greataxe
+            | Hold::Warhammer
+            | Hold::Quarterstaff
+            | Hold::Spear
+            | Hold::Crossbow => [0.0, 0.0],
             Hold::Bow => [1.0, 0.3],
-            Hold::Staff => [0.15, 1.0],
         };
         if side == part::RIGHT { right } else { left }
     }
@@ -129,66 +169,303 @@ impl Hold {
     /// Whether the windup is a draw or a cast and not a blow: the body
     /// stays upright behind it.
     fn shoots(self) -> bool {
-        matches!(self, Hold::Bow | Hold::Staff)
+        matches!(self, Hold::Bow | Hold::Crossbow | Hold::Staff | Hold::Wand)
     }
 
     /// The arms of a key pose with this hold, given the bare-handed ones.
-    fn arms(self, key: Key, bare: [Limb; 2]) -> [Limb; 2] {
+    /// Where both hands are on the weapon the free arm's angles put its
+    /// hand on the haft (or the trigger).
+    fn arms(self, key: Key, way: Way, bare: [Limb; 2]) -> [Limb; 2] {
         let [right, left] = bare;
-        match (self, key) {
-            (Hold::Empty, _) => bare,
-            // The blade low and forward; up over the shoulder; chopped down
-            // level in front; on down across the body.
-            (Hold::OneHand, Key::Stand) => [limb(0.05, 0.12, 0.3), left],
-            (Hold::OneHand, Key::DrawnBack) => [limb(2.7, 0.3, 0.5), left],
-            (Hold::OneHand, Key::Landed) => [limb(1.15, -0.1, 0.05), left],
-            (Hold::OneHand, Key::Through) => [limb(0.35, -0.4, 0.1), left],
-            (Hold::OneHand, Key::Reeling) => [limb(0.5, 1.1, 0.5), left],
-            // Carried across the chest, head up by the left shoulder; both
-            // hands heave it up and bring it down.
-            (Hold::TwoHand, Key::Stand) => [limb(0.25, 0.05, 0.9), limb(0.7, -0.15, 1.15)],
-            (Hold::TwoHand, Key::DrawnBack) => [limb(2.6, 0.2, 0.6), limb(2.4, 0.05, 0.9)],
-            (Hold::TwoHand, Key::Landed) => [limb(1.0, -0.1, 0.05), limb(1.2, -0.2, 0.3)],
-            (Hold::TwoHand, Key::Through) => [limb(0.3, -0.35, 0.1), limb(0.6, -0.3, 0.5)],
-            (Hold::TwoHand, Key::Reeling) => [limb(0.7, 0.9, 0.6), left],
+        match (self, key, way) {
+            (Hold::Empty, ..) => bare,
+            // The point low and forward; cocked out over the right
+            // shoulder; cut down level in front; on down past the left hip.
+            (Hold::Sword, Key::Stand, _) => [limb(-0.12, 0.22, 0.99), left],
+            (Hold::Sword, Key::DrawnBack, Way::First) => [limb(1.64, -0.71, 1.39), left],
+            (Hold::Sword, Key::Landed, Way::First) => [limb(0.66, -0.54, 1.11), left],
+            (Hold::Sword, Key::Through, Way::First) => [limb(0.29, -0.67, 0.93), left],
+            // Backhanded: up across the face over the left shoulder, and
+            // down and out to the right.
+            (Hold::Sword, Key::DrawnBack, Way::Second) => {
+                [limb(1.71, 0.75, 1.08), limb(0.1, 0.45, 0.7)]
+            }
+            (Hold::Sword, Key::Landed, Way::Second) => {
+                [limb(1.36, 0.86, 0.0), limb(-0.2, 0.35, 0.6)]
+            }
+            (Hold::Sword, Key::Through, Way::Second) => {
+                [limb(0.33, 0.98, 0.63), limb(-0.1, 0.4, 0.6)]
+            }
+            (Hold::Sword, Key::Reeling, _) => [limb(0.5, 1.1, 0.5), left],
+            // The haft level with the head up ahead; laid back over the
+            // shoulder, elbow up, the left hand measuring the blow; hacked
+            // down in front, and on to the shins.
+            (Hold::Axe, Key::Stand, _) => [limb(-0.09, 0.36, 1.57), left],
+            (Hold::Axe, Key::DrawnBack, _) => [limb(1.71, -0.35, 1.71), limb(1.1, 0.1, 0.35)],
+            (Hold::Axe, Key::Landed, _) => [limb(0.52, 0.26, 1.01), left],
+            (Hold::Axe, Key::Through, _) => [limb(-0.09, -0.01, 1.12), left],
+            (Hold::Axe, Key::Reeling, _) => [limb(0.4, 1.0, 1.1), left],
+            // The head up by the ear; the whole arm thrown up overhead and
+            // the other out against the weight; down at arm's length.
+            (Hold::Mace, Key::Stand, _) => [limb(-0.2, 0.18, 2.22), left],
+            (Hold::Mace, Key::DrawnBack, _) => [limb(2.05, 0.05, 0.69), limb(0.45, 0.85, 0.5)],
+            (Hold::Mace, Key::Landed, _) => [limb(1.13, -0.01, 0.0), left],
+            (Hold::Mace, Key::Through, _) => [limb(0.77, -0.11, 0.0), left],
+            (Hold::Mace, Key::Reeling, _) => [limb(0.3, 0.6, 1.3), left],
+            // Across the chest, head up by the left shoulder; hauled back
+            // over the right one; round level at arm's length, and on round
+            // past the left side.
+            (Hold::Greataxe, Key::Stand, _) => [limb(0.03, 0.07, 1.59), limb(0.51, -1.0, 0.62)],
+            (Hold::Greataxe, Key::DrawnBack, _) => [limb(0.63, -1.1, 1.71), limb(2.27, 1.25, 0.49)],
+            (Hold::Greataxe, Key::Landed, _) => [limb(1.08, -0.93, 0.0), limb(1.13, -1.0, 0.28)],
+            (Hold::Greataxe, Key::Through, _) => [limb(0.58, -0.85, 0.0), limb(0.77, 0.14, 0.62)],
+            (Hold::Greataxe, Key::Reeling, _) => [limb(0.6, 0.9, 1.0), left],
+            // Upright before the right shoulder; both arms straight up and
+            // the head hung behind the skull; straight down in front.
+            (Hold::Warhammer, Key::Stand, _) => [limb(0.12, -0.12, 1.82), limb(-0.02, -1.0, 1.4)],
+            (Hold::Warhammer, Key::DrawnBack, _) => [limb(1.97, 0.19, 0.5), limb(2.26, 0.55, 0.6)],
+            (Hold::Warhammer, Key::Landed, _) => [limb(0.84, -0.49, 0.0), limb(0.87, -0.76, 0.29)],
+            (Hold::Warhammer, Key::Through, _) => [limb(0.78, -0.45, 0.0), limb(0.82, -0.67, 0.28)],
+            (Hold::Warhammer, Key::Reeling, _) => [limb(0.4, 0.45, 1.3), left],
+            // The long end ahead at the height of the face; swung back out
+            // to the right at the shoulder; round level to the front, and
+            // on round.
+            (Hold::Quarterstaff, Key::Stand, _) => [limb(-0.1, 0.24, 1.87), limb(0.47, -1.0, 0.48)],
+            (Hold::Quarterstaff, Key::DrawnBack, _) => {
+                [limb(0.27, -1.1, 2.38), limb(2.31, 1.3, 0.71)]
+            }
+            (Hold::Quarterstaff, Key::Landed, _) => {
+                [limb(0.05, -0.06, 1.62), limb(0.62, -1.0, 0.35)]
+            }
+            (Hold::Quarterstaff, Key::Through, _) => {
+                [limb(-0.35, -0.12, 1.95), limb(0.49, -1.0, 0.39)]
+            }
+            (Hold::Quarterstaff, Key::Reeling, _) => [limb(0.3, 0.45, 1.3), left],
+            // Point up ahead; the elbow drawn back and the point levelled
+            // at the hip; the arm run out straight behind it. The forearm
+            // keeps to the line of the haft all the way, so the point goes
+            // forward and not down.
+            (Hold::Spear, Key::Stand, _) => [limb(-0.01, -0.19, 2.1), limb(1.97, 1.3, 0.25)],
+            (Hold::Spear, Key::DrawnBack, Way::First) => {
+                [limb(-0.4, 0.51, 2.4), limb(0.69, -1.0, 0.58)]
+            }
+            (Hold::Spear, Key::Landed, _) => [limb(0.63, -0.59, 1.25), limb(1.04, -1.0, 0.23)],
+            (Hold::Spear, Key::Through, _) => [limb(0.67, -0.66, 1.27), limb(1.08, -1.0, 0.17)],
+            // From the shoulder, down at the mark: the elbow out high, the
+            // haft by the jaw.
+            (Hold::Spear, Key::DrawnBack, Way::Second) => {
+                [limb(-0.5, 1.26, 2.4), limb(0.78, -1.0, 0.11)]
+            }
+            (Hold::Spear, Key::Reeling, _) => [limb(0.2, 0.4, 1.6), left],
             // The bow hangs level at the left side; comes up at arm's
             // length as the right hand draws to the cheek; the right hand
             // flies back off the string.
-            (Hold::Bow, Key::Stand) => [right, limb(0.15, 0.12, 0.3)],
-            (Hold::Bow, Key::DrawnBack) => [limb(1.0, 0.25, 2.0), limb(1.5, 0.0, 0.07)],
-            (Hold::Bow, Key::Landed) => [limb(1.0, 0.3, 1.9), limb(1.5, 0.0, 0.07)],
-            (Hold::Bow, Key::Through) => [limb(0.6, 0.55, 1.2), limb(1.35, 0.0, 0.1)],
-            (Hold::Bow, Key::Reeling) => [right, limb(0.4, 0.9, 0.5)],
+            (Hold::Bow, Key::Stand, _) => [right, limb(0.15, 0.12, 0.3)],
+            (Hold::Bow, Key::DrawnBack, _) => [limb(1.0, 0.25, 2.0), limb(1.5, 0.0, 0.07)],
+            (Hold::Bow, Key::Landed, _) => [limb(1.0, 0.3, 1.9), limb(1.5, 0.0, 0.07)],
+            (Hold::Bow, Key::Through, _) => [limb(0.6, 0.55, 1.2), limb(1.35, 0.0, 0.1)],
+            (Hold::Bow, Key::Reeling, _) => [right, limb(0.4, 0.9, 0.5)],
+            // Pointed at the floor ahead, both hands on it; up to the right
+            // shoulder and levelled; kicked back into it; dipped nose down
+            // with the right hand gone to the string.
+            (Hold::Crossbow, Key::Stand, _) => [limb(-0.58, -0.51, 1.94), limb(0.14, -0.69, 1.03)],
+            (Hold::Crossbow, Key::DrawnBack, _) => {
+                [limb(-0.24, -1.0, 1.78), limb(0.74, -0.6, 1.23)]
+            }
+            (Hold::Crossbow, Key::Landed, _) => [limb(0.13, -1.0, 1.32), limb(0.8, -0.62, 1.15)],
+            (Hold::Crossbow, Key::Through, _) => [limb(1.01, -0.58, 0.04), limb(0.97, -0.6, 0.18)],
+            (Hold::Crossbow, Key::Reeling, _) => [right, limb(0.4, 0.8, 0.8)],
             // The staff upright in front of the right hip; lifted; tipped
             // forward as the bolt leaves it.
-            (Hold::Staff, Key::Stand) => [limb(0.0, 0.15, 1.0), left],
-            (Hold::Staff, Key::DrawnBack) => [limb(0.9, 0.2, 0.35), limb(0.9, 0.3, 0.8)],
-            (Hold::Staff, Key::Landed) => [limb(1.0, 0.0, 0.0), limb(0.2, 0.4, 0.5)],
-            (Hold::Staff, Key::Through) => [limb(0.8, 0.0, 0.0), limb(0.1, 0.4, 0.4)],
-            (Hold::Staff, Key::Reeling) => [limb(0.6, 0.9, 0.8), left],
+            (Hold::Staff, Key::Stand, _) => [limb(0.0, 0.15, 1.0), left],
+            (Hold::Staff, Key::DrawnBack, _) => [limb(0.9, 0.2, 0.35), limb(0.9, 0.3, 0.8)],
+            (Hold::Staff, Key::Landed, _) => [limb(1.0, 0.0, 0.0), limb(0.2, 0.4, 0.5)],
+            (Hold::Staff, Key::Through, _) => [limb(0.8, 0.0, 0.0), limb(0.1, 0.4, 0.4)],
+            (Hold::Staff, Key::Reeling, _) => [limb(0.6, 0.9, 0.8), left],
+            // Held out level from the elbow; drawn up beside the head, its
+            // tip in the air, the left hand marking the mark; flung out
+            // straight at it, and flicked on down.
+            (Hold::Wand, Key::Stand, _) => [limb(-0.15, 0.31, 1.71), left],
+            (Hold::Wand, Key::DrawnBack, _) => [limb(1.18, -0.1, 1.92), limb(1.15, 0.05, 0.4)],
+            (Hold::Wand, Key::Landed, _) => [limb(1.7, -0.29, 0.0), limb(-0.3, 0.35, 0.6)],
+            (Hold::Wand, Key::Through, _) => [limb(1.47, -0.53, 0.0), limb(-0.35, 0.35, 0.5)],
+            (Hold::Wand, Key::Reeling, _) => [limb(0.5, 1.1, 0.7), left],
         }
     }
 
-    /// The key pose `pose` (bare-handed) as it is with this hold.
-    fn shape(self, key: Key, pose: Pose) -> Pose {
+    /// The key pose `pose` (bare-handed) as it is with this hold, the blow
+    /// made `way`.
+    fn shape(self, key: Key, way: Way, pose: Pose) -> Pose {
         let pose = Pose {
-            arms: self.arms(key, pose.arms),
+            arms: self.arms(key, way, pose.arms),
             ..pose
         };
-        match (self, key) {
-            // A heavier heave, and a deeper bend behind it.
-            (Hold::TwoHand, Key::DrawnBack) => Pose {
-                pitch: 0.14,
-                twist: -0.5,
+        match (self, key, way) {
+            // Wound up to the right behind it and let go to the left, or
+            // the other way about; the skull stays on its mark.
+            (Hold::Sword, Key::DrawnBack, Way::First) => Pose {
+                twist: -0.6,
+                look: 0.35,
                 ..pose
             },
-            (Hold::TwoHand, Key::Landed | Key::Through) => Pose {
-                bow: pose.bow + 0.1,
+            (Hold::Sword, Key::Landed, Way::First) => Pose { twist: 0.4, ..pose },
+            (Hold::Sword, Key::Through, Way::First) => Pose {
+                twist: 0.75,
+                look: -0.4,
+                ..pose
+            },
+            (Hold::Sword, Key::DrawnBack, Way::Second) => Pose {
+                twist: 0.6,
+                look: -0.45,
+                ..pose
+            },
+            (Hold::Sword, Key::Landed, Way::Second) => Pose {
+                twist: 0.05,
+                ..pose
+            },
+            (Hold::Sword, Key::Through, Way::Second) => Pose {
+                twist: -0.45,
+                look: 0.3,
+                ..pose
+            },
+            (Hold::Axe, Key::DrawnBack, _) => Pose {
+                bow: -0.14,
+                twist: -0.35,
+                look: 0.2,
+                ..pose
+            },
+            (Hold::Axe, Key::Landed, _) => Pose {
+                bow: 0.42,
+                twist: 0.2,
+                ..pose
+            },
+            (Hold::Axe, Key::Through, _) => Pose {
+                bow: 0.65,
+                twist: 0.35,
+                ..pose
+            },
+            // Bent back under it, then the weight dropped with it onto
+            // bent knees.
+            (Hold::Mace, Key::DrawnBack, _) => Pose {
+                pitch: 0.15,
+                bow: -0.26,
+                twist: -0.15,
+                nod: 0.2,
+                legs: [limb(-0.3, 0.12, 0.3), limb(0.4, 0.12, 0.35)],
+                ..pose
+            },
+            (Hold::Mace, Key::Landed, _) => Pose {
+                bow: 0.5,
+                twist: 0.15,
+                legs: [limb(-0.3, 0.06, 0.4), limb(0.6, 0.06, 0.75)],
+                ..pose
+            },
+            (Hold::Mace, Key::Through, _) => Pose {
+                bow: 0.68,
+                twist: 0.2,
+                legs: [limb(-0.25, 0.06, 0.5), limb(0.65, 0.06, 0.9)],
+                ..pose
+            },
+            // Turned right away on wide feet, and all the way round.
+            (Hold::Greataxe, Key::DrawnBack, _) => Pose {
+                pitch: 0.12,
+                twist: -0.85,
+                look: 0.7,
+                legs: [limb(-0.3, 0.12, 0.3), limb(0.4, 0.12, 0.35)],
+                ..pose
+            },
+            (Hold::Greataxe, Key::Landed, _) => Pose {
+                bow: 0.4,
+                twist: 0.15,
+                legs: [limb(-0.4, 0.1, 0.3), limb(0.55, 0.1, 0.6)],
+                ..pose
+            },
+            (Hold::Greataxe, Key::Through, _) => Pose {
+                bow: 0.4,
+                twist: 0.85,
+                look: -0.5,
+                ..pose
+            },
+            // Square on, arched back as far as it goes under the head of
+            // it; then folded over it nearly to its knees.
+            (Hold::Warhammer, Key::DrawnBack, _) => Pose {
+                pitch: 0.15,
+                bow: -0.3,
+                twist: 0.0,
+                nod: 0.25,
+                legs: [limb(-0.3, 0.16, 0.35), limb(0.35, 0.16, 0.35)],
+                ..pose
+            },
+            (Hold::Warhammer, Key::Landed, _) => Pose {
+                bow: 0.62,
+                twist: 0.0,
+                nod: -0.3,
+                legs: [limb(-0.05, 0.14, 0.75), limb(0.8, 0.14, 1.1)],
+                ..pose
+            },
+            (Hold::Warhammer, Key::Through, _) => Pose {
+                bow: 0.78,
+                twist: 0.0,
+                nod: -0.4,
+                legs: [limb(0.05, 0.14, 0.95), limb(0.95, 0.14, 1.3)],
+                ..pose
+            },
+            // Upright, all of it in the turn of the shoulders.
+            (Hold::Quarterstaff, Key::DrawnBack, _) => Pose {
+                pitch: 0.04,
+                bow: 0.0,
+                twist: -0.85,
+                look: 0.7,
+                ..pose
+            },
+            (Hold::Quarterstaff, Key::Landed, _) => Pose {
+                bow: 0.2,
+                twist: 0.2,
+                ..pose
+            },
+            (Hold::Quarterstaff, Key::Through, _) => Pose {
+                bow: 0.25,
+                twist: 0.85,
+                look: -0.5,
+                ..pose
+            },
+            // Side on and sunk on both knees behind the point; then a long
+            // lunge after it.
+            (Hold::Spear, Key::DrawnBack, Way::First) => Pose {
+                advance: -0.1,
+                pitch: 0.0,
+                bow: 0.1,
+                twist: -0.5,
+                look: 0.45,
+                nod: -0.05,
+                legs: [limb(-0.1, 0.06, 0.8), limb(0.75, 0.06, 1.0)],
+                ..pose
+            },
+            // Side on and drawn up tall.
+            (Hold::Spear, Key::DrawnBack, Way::Second) => Pose {
+                advance: -0.1,
+                twist: -0.75,
+                look: 0.65,
+                legs: [limb(-0.3, 0.05, 0.35), limb(0.4, 0.05, 0.35)],
+                ..pose
+            },
+            (Hold::Spear, Key::Landed, _) => Pose {
+                advance: 0.22,
+                bow: if way == Way::First { 0.25 } else { 0.4 },
+                twist: 0.05,
+                legs: [limb(-0.55, 0.03, 0.1), limb(0.65, 0.03, 0.6)],
+                ..pose
+            },
+            (Hold::Spear, Key::Through, _) => Pose {
+                advance: 0.25,
+                bow: if way == Way::First { 0.3 } else { 0.5 },
+                twist: 0.12,
+                legs: [limb(-0.55, 0.03, 0.1), limb(0.7, 0.03, 0.7)],
                 ..pose
             },
             // Shooting, it stands its ground: upright, square to its
             // mark, left foot forward, no lunge.
-            (Hold::Bow, Key::DrawnBack | Key::Landed | Key::Through) => Pose {
+            (Hold::Bow, Key::DrawnBack | Key::Landed | Key::Through, _) => Pose {
                 advance: 0.0,
                 pitch: 0.04,
                 bow: -0.04,
@@ -197,14 +474,45 @@ impl Hold {
                 legs: [limb(-0.25, 0.03, 0.2), limb(0.35, 0.03, 0.15)],
                 ..pose
             },
-            (Hold::Staff, Key::DrawnBack) => Pose {
+            // The same, but the stock's shoulder turned back and the skull
+            // down behind it; the shot rocks it.
+            (Hold::Crossbow, Key::DrawnBack, _) => Pose {
+                pitch: 0.03,
+                bow: 0.0,
+                twist: -0.45,
+                nod: 0.05,
+                look: 0.4,
+                ..pose
+            },
+            (Hold::Crossbow, Key::Landed, _) => Pose {
+                advance: 0.0,
+                pitch: 0.07,
+                bow: -0.04,
+                twist: -0.5,
+                nod: 0.0,
+                look: 0.45,
+                legs: [limb(-0.25, 0.03, 0.2), limb(0.35, 0.03, 0.15)],
+                ..pose
+            },
+            // Bent over it to span it.
+            (Hold::Crossbow, Key::Through, _) => Pose {
+                advance: 0.0,
+                pitch: 0.0,
+                bow: 0.5,
+                twist: -0.1,
+                nod: 0.2,
+                look: 0.1,
+                legs: [limb(-0.1, 0.05, 0.4), limb(0.6, 0.05, 0.75)],
+                ..pose
+            },
+            (Hold::Staff, Key::DrawnBack, _) => Pose {
                 pitch: 0.08,
                 bow: -0.1,
                 twist: -0.15,
                 nod: -0.1,
                 ..pose
             },
-            (Hold::Staff, Key::Landed | Key::Through) => Pose {
+            (Hold::Staff, Key::Landed | Key::Through, _) => Pose {
                 advance: 0.05,
                 bow: if key == Key::Landed { 0.3 } else { 0.35 },
                 twist: 0.1,
@@ -212,9 +520,34 @@ impl Hold {
                 legs: [limb(-0.25, 0.03, 0.15), limb(0.35, 0.03, 0.3)],
                 ..pose
             },
+            // A duellist's turn of the shoulders, and half a step into it.
+            (Hold::Wand, Key::DrawnBack, _) => Pose {
+                pitch: 0.06,
+                twist: -0.35,
+                nod: 0.0,
+                look: 0.3,
+                ..pose
+            },
+            (Hold::Wand, Key::Landed | Key::Through, _) => Pose {
+                advance: 0.05,
+                bow: if key == Key::Landed { 0.15 } else { 0.2 },
+                twist: if key == Key::Landed { 0.1 } else { 0.2 },
+                nod: 0.0,
+                legs: [limb(-0.3, 0.03, 0.1), limb(0.4, 0.03, 0.35)],
+                ..pose
+            },
             _ => pose,
         }
     }
+}
+
+/// Which of the ways a hold has of making its blow. Those with only one
+/// make it the same either way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Way {
+    #[default]
+    First,
+    Second,
 }
 
 /// The moments of a blow, and the reel, that each kind and each hold has a
@@ -228,24 +561,39 @@ enum Key {
     Reeling,
 }
 
-/// Whose pose it is: a kind of enemy and how it holds what it carries. A
-/// bare [`EnemyKind`] stands for that kind empty-handed.
+/// Whose pose it is: a kind of enemy, how it holds what it carries and which
+/// way it strikes with it. A bare [`EnemyKind`] stands for that kind
+/// empty-handed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Figure {
     pub kind: EnemyKind,
     pub hold: Hold,
+    pub way: Way,
 }
 
 impl Figure {
+    /// `enemy`, with a way of striking that is its own for life: taken from
+    /// the seed it was made with, which nothing that happens to it changes,
+    /// so it cannot change in the middle of a blow either.
     pub fn of(enemy: &Enemy) -> Figure {
-        Figure::armed(enemy.kind, enemy.weapon)
+        let way = if (enemy.loot_seed >> 17) & 1 == 0 {
+            Way::First
+        } else {
+            Way::Second
+        };
+        Figure {
+            way,
+            ..Figure::armed(enemy.kind, enemy.weapon)
+        }
     }
 
-    /// A `kind` carrying `weapon`, if it is a kind that uses weapons.
+    /// A `kind` carrying `weapon`, if it is a kind that uses weapons,
+    /// striking the first way.
     pub fn armed(kind: EnemyKind, weapon: Option<WeaponKind>) -> Figure {
         Figure {
             kind,
             hold: Hold::of(weapon.filter(|_| kind.can_wield())),
+            way: Way::First,
         }
     }
 }
@@ -255,6 +603,7 @@ impl From<EnemyKind> for Figure {
         Figure {
             kind,
             hold: Hold::Empty,
+            way: Way::First,
         }
     }
 }
@@ -434,7 +783,7 @@ fn stand(who: impl Into<Figure>) -> Pose {
             ..Pose::UPRIGHT
         },
     };
-    who.hold.shape(Key::Stand, pose)
+    who.hold.shape(Key::Stand, who.way, pose)
 }
 
 /// Drawn back as far as it goes, the blow about to fall: the warning the
@@ -541,7 +890,7 @@ fn drawn_back(who: impl Into<Figure>) -> Pose {
             ..base
         },
     };
-    who.hold.shape(Key::DrawnBack, pose)
+    who.hold.shape(Key::DrawnBack, who.way, pose)
 }
 
 /// The instant the blow lands.
@@ -645,7 +994,7 @@ fn landed(who: impl Into<Figure>) -> Pose {
             ..base
         },
     };
-    who.hold.shape(Key::Landed, pose)
+    who.hold.shape(Key::Landed, who.way, pose)
 }
 
 /// Where the blow ends up once it has carried through.
@@ -722,7 +1071,7 @@ fn carried_through(who: impl Into<Figure>) -> Pose {
             ..hit
         },
     };
-    who.hold.shape(Key::Through, pose)
+    who.hold.shape(Key::Through, who.way, pose)
 }
 
 /// Thrown off balance: reeling back with its weight on a back foot, arms
@@ -849,7 +1198,7 @@ fn reeling(who: impl Into<Figure>) -> Pose {
             ..base
         },
     };
-    who.hold.shape(Key::Reeling, pose)
+    who.hold.shape(Key::Reeling, who.way, pose)
 }
 
 /// How a kind walks: how far its thighs swing either way, how far a knee
@@ -1159,8 +1508,10 @@ fn run(who: impl Into<Figure>, phase: f32) -> Pose {
         pose.arms[side].swing -= sign * gait.arm * s * free;
         pose.arms[side].bend += 0.7 * free;
     }
-    // A weapon is carried a little higher at a run, clear of the stride.
-    pose.arms = steady(who, pose.arms, gait.lean + 0.2);
+    // A weapon in one hand is carried a little higher at a run, clear of the
+    // stride. One in both is up already.
+    let raised = if who.hold.both_hands() { 0.0 } else { 0.2 };
+    pose.arms = steady(who, pose.arms, gait.lean + raised);
     pose.twist -= gait.twist * s;
     pose.roll += gait.rock * s;
     pose.bow += gait.lean;
@@ -1766,6 +2117,13 @@ fn winding_up(who: impl Into<Figure>, from: Pose, p: f32) -> Pose {
     // Setting itself; the landing pose takes over as the blow comes down.
     let set = smooth((p - TRACKING) / (DRAW_BACK - TRACKING)) * (1.0 - down);
     back = set_for(back, set);
+    if who.hold == Hold::Spear {
+        // A point already on its mark is kept on it as the body tips.
+        let tipped = drawn_back(who);
+        let lean =
+            (tipped.pitch - set_for(tipped, set).pitch) + (set_for(tipped, set).bow - tipped.bow);
+        back.arms = steady(who, back.arms, lean);
+    }
     back.mix(landed(who), down * down)
 }
 
@@ -1780,10 +2138,16 @@ fn set_for(mut pose: Pose, k: f32) -> Pose {
 }
 
 /// Recovering, `t` seconds after the blow: carry through, then come back to
-/// `to`.
+/// `to`. A crossbow is spanned again on the way.
 fn recovering(who: impl Into<Figure>, to: Pose, t: f32) -> Pose {
     let who: Figure = who.into();
     let t = t.max(0.0);
+    if who.hold == Hold::Crossbow {
+        let mut dipped = landed(who).mix(carried_through(who), smooth(t / DIPPED));
+        let haul = smooth((t - DIPPED) / (HAULED - DIPPED));
+        dipped.arms[part::RIGHT] = dipped.arms[part::RIGHT].mix(HAUL, haul);
+        return dipped.mix(to, smooth((t - HAULED) / (SPANNED - HAULED)));
+    }
     let through = landed(who).mix(carried_through(who), smooth(t / FOLLOW_THROUGH));
     through.mix(to, smooth((t - FOLLOW_THROUGH) / SETTLE))
 }
@@ -1983,7 +2347,7 @@ pub fn pose_of(enemy: &Enemy, time: f32, seed: usize) -> Pose {
 }
 
 /// The poses [`named`] knows.
-pub const POSE_NAMES: [&str; 21] = [
+pub const POSE_NAMES: [&str; 24] = [
     "stand",
     "walk",
     "stride",
@@ -1991,6 +2355,9 @@ pub const POSE_NAMES: [&str; 21] = [
     "windup",
     "strike",
     "through",
+    "windup-2",
+    "strike-2",
+    "through-2",
     "gather",
     "brace",
     "charge",
@@ -2008,7 +2375,8 @@ pub const POSE_NAMES: [&str; 21] = [
 ];
 
 /// One of a kind's poses by name (see [`POSE_NAMES`]), for looking at it
-/// in the model preview. `walk` and `stride` are the two halves of a step;
+/// in the model preview. `windup-2`, `strike-2` and `through-2` are a blow
+/// made the other way, by a weapon that has one (see [`Way`]); `walk` and `stride` are the two halves of a step;
 /// `gather` and `brace` the two parts of gathering itself to charge;
 /// `swell` the moment before a slain bloat bursts; `slam`, `spell` and
 /// `summons` a boss's feats as they come off, and with `-up` the moment
@@ -2017,6 +2385,10 @@ pub fn named(who: impl Into<Figure>, name: &str) -> Option<Pose> {
     let who: Figure = who.into();
     let kind = who.kind;
     let ready = stand(who);
+    let other = Figure {
+        way: Way::Second,
+        ..who
+    };
     Some(match name {
         "stand" => ready,
         "walk" => walk(who, TAU / 4.0),
@@ -2028,6 +2400,9 @@ pub fn named(who: impl Into<Figure>, name: &str) -> Option<Pose> {
         "windup" => drawn_back(who),
         "strike" => landed(who),
         "through" => carried_through(who),
+        "windup-2" => drawn_back(other),
+        "strike-2" => landed(other),
+        "through-2" => carried_through(other),
         "hurt" => flinch(ready, 1.0),
         "stagger" => reeling(who),
         "swell" => swelling(ready, 1.0, 0.0),
@@ -2206,24 +2581,45 @@ pub fn held(kind: EnemyKind, weapon: WeaponKind) -> Option<(usize, Mat4)> {
     let palm = joints.arms[side][2] + Vec3::new(-0.012 * sx, -0.062, -0.002);
     // The forearm was modelled hanging, and stands swung `rest` forward of
     // that. Each turn below sets the weapon as it should stand then:
-    // tipped forward from upright (about X) and leant to the creature's
-    // left (about Z).
-    let stood = |forward: f32, left: f32| {
+    // tipped forward from upright (about X), leant to the creature's left
+    // (about Z), and first turned in the grip (about its own haft) where
+    // which way its edge or its bolt goes matters. The arms of a hold and
+    // its turn here are fitted to each other: change one and the blow no
+    // longer goes where it should.
+    let turned = |forward: f32, left: f32, about: f32| {
         Quat::from_rotation_x(-who.hold.rest())
             * Quat::from_rotation_z(left)
             * Quat::from_rotation_x(-forward)
+            * Quat::from_rotation_y(about)
     };
+    let stood = |forward: f32, left: f32| turned(forward, left, 0.0);
     let turn = match who.hold {
         Hold::Empty => return None,
         // Point forward and a little down.
-        Hold::OneHand => stood(1.92, 0.0),
-        // Up across the chest to the left shoulder.
-        Hold::TwoHand => stood(0.35, 0.6),
+        Hold::Sword => stood(1.92, 0.0),
+        // The head up ahead, the haft square enough to the forearm to hack
+        // with.
+        Hold::Axe => stood(0.99, -0.41),
+        // Upright by the ear.
+        Hold::Mace => stood(-0.21, -0.19),
+        // Up across the chest to the left shoulder, the bits turned to lie
+        // flat when it comes round.
+        Hold::Greataxe => turned(0.46, 0.44, 0.69),
+        // Upright, its face ahead.
+        Hold::Warhammer => turned(-0.36, 0.13, -0.3),
+        // The long end ahead and up.
+        Hold::Quarterstaff => stood(1.0, -0.15),
+        // The haft along the forearm, near enough.
+        Hold::Spear => stood(0.93, 0.36),
         // Level along the hanging forearm, string up: upright, string to
         // the archer, once the arm is held out.
         Hold::Bow => Quat::from_rotation_x(-FRAC_PI_2),
+        // Nose down ahead: level, once it is at the shoulder.
+        Hold::Crossbow => turned(0.58, -0.66, 0.04),
         // Upright, a touch outwards.
         Hold::Staff => stood(0.0, -0.06),
+        // Level ahead, and still in line with the arm held out straight.
+        Hold::Wand => stood(1.35, -0.53),
     };
     let grip = Mat4::from_translation(palm)
         * Mat4::from_quat(turn)
@@ -3116,8 +3512,12 @@ mod tests {
             } else {
                 part::RIGHT
             };
-            // A bow is in the left hand; everything else in the right.
-            assert_eq!(side == part::LEFT, weapon.def().hold == Hold::Bow);
+            // What looses a shaft is in the left hand, everything else in
+            // the right.
+            assert_eq!(
+                side == part::LEFT,
+                matches!(weapon, WeaponKind::Bow | WeaponKind::Crossbow)
+            );
             for name in POSE_NAMES {
                 let pose = armed_pose(weapon, name);
                 let (grip, way) = weapon_in(weapon, &pose);
@@ -3148,26 +3548,288 @@ mod tests {
             assert!(back.y > 0.95, "{weapon:?}: {back}");
             assert!(back.y > hit.y + 0.3, "{weapon:?}");
             // (A greataxe is carried with its head up by the shoulder
-            // already; the rest hang low.)
-            if weapon != WeaponKind::Greataxe {
+            // already, and a mace by the ear; the rest hang low.)
+            if !matches!(weapon, WeaponKind::Greataxe | WeaponKind::Mace) {
                 assert!(back.y > rest.y + 0.2, "{weapon:?}");
             }
             // ...and brought down well out in front (forward is -Z).
             assert!(hit.z < -0.35, "{weapon:?}: {hit}");
             assert!(hit.z < rest.z - 0.1 && hit.z < back.z - 0.2, "{weapon:?}");
             assert!((0.2..0.8).contains(&hit.y), "{weapon:?}: {hit}");
-            // Nothing is ever swung through the floor.
-            for name in POSE_NAMES.iter().filter(|n| !n.starts_with('d')) {
-                assert!(tip(name).y > 0.0, "{weapon:?} {name}: {}", tip(name));
-            }
-            // Nor carried through it while closing in.
-            let who = Figure::armed(EnemyKind::Skeleton, Some(weapon));
-            for (what, pose) in closing_in(who) {
-                let (grip, way) = weapon_in(weapon, &pose);
-                let tip = grip + way * length;
-                assert!(tip.y > 0.0, "{weapon:?} {what}: {tip}");
+        }
+    }
+
+    /// Every pose a skeleton with `weapon` passes through: at rest, on the
+    /// move, and all the way through a blow, made either way.
+    fn every_moment(weapon: WeaponKind) -> Vec<(String, Pose)> {
+        let first = Figure::armed(EnemyKind::Skeleton, Some(weapon));
+        let mut poses = closing_in(first);
+        // (The feats are a boss's: nothing with a weapon in hand has one.)
+        let its_own = POSE_NAMES.iter().take_while(|n| !n.starts_with("slam"));
+        for name in its_own.filter(|n| !n.starts_with('d')) {
+            poses.push((name.to_string(), named(first, name).unwrap()));
+        }
+        for i in 0..16 {
+            let phase = i as f32 * TAU / 16.0;
+            poses.push((format!("walk {phase}"), walk(first, phase)));
+        }
+        for way in [Way::First, Way::Second] {
+            let who = Figure { way, ..first };
+            for i in 0..=40 {
+                let p = i as f32 / 40.0;
+                poses.push((format!("{way:?} {p}"), winding_up(who, stand(who), p)));
+                let t = p * SPANNED;
+                let after = recovering(who, stand(who), t);
+                poses.push((format!("{way:?} {t} after"), after));
             }
         }
+        poses
+    }
+
+    /// Where every corner of a skeleton's `weapon` is in `pose`.
+    fn corners(mesh: &[Vec3], weapon: WeaponKind, pose: &Pose) -> Vec<Vec3> {
+        let (part, grip) = held(EnemyKind::Skeleton, weapon).unwrap();
+        let at = part_transforms(&joints_of(EnemyKind::Skeleton), pose)[part] * grip;
+        mesh.iter().map(|&p| at.transform_point3(p)).collect()
+    }
+
+    fn mesh_of(weapon: WeaponKind) -> Vec<Vec3> {
+        let mesh = models::build(weapon.def().model);
+        mesh.vertices.iter().map(|v| v.position.into()).collect()
+    }
+
+    fn highest(points: &[Vec3]) -> f32 {
+        points.iter().map(|p| p.y).fold(f32::MIN, f32::max)
+    }
+
+    #[test]
+    fn no_weapon_goes_through_the_floor_or_is_held_through_the_ceiling() {
+        for weapon in WeaponKind::ALL {
+            let mesh = mesh_of(weapon);
+            for (what, pose) in every_moment(weapon) {
+                let points = corners(&mesh, weapon, &pose);
+                let low = points.iter().map(|p| p.y).fold(f32::MAX, f32::min);
+                assert!(low > 0.0, "{weapon:?} {what}: {low}");
+                // One swung over the top may brush the roof in passing.
+                if !POSE_NAMES.contains(&what.as_str()) {
+                    continue;
+                }
+                let high = highest(&points) * ELITE_SCALE;
+                assert!(high < 1.5 + 0.03, "{weapon:?} {what}: {high}");
+            }
+        }
+    }
+
+    /// How far a skeleton's free hand is from the haft of `weapon`, which
+    /// it is on somewhere between the grip and `up` along it.
+    fn off_the_haft(weapon: WeaponKind, pose: &Pose, up: f32) -> f32 {
+        let j = joints_of(EnemyKind::Skeleton);
+        let palm = j.arms[part::LEFT][2] + Vec3::new(0.012, -0.062, -0.002);
+        let hand = part_transforms(&j, pose)[part::forearm(part::LEFT)].transform_point3(palm);
+        let (grip, way) = weapon_in(weapon, pose);
+        let along = (hand - grip).dot(way).clamp(0.0, up * HELD_SCALE);
+        hand.distance(grip + way * along)
+    }
+
+    #[test]
+    fn a_long_haft_has_both_hands_on_it() {
+        for (weapon, up) in [
+            (WeaponKind::Greataxe, 0.45),
+            (WeaponKind::Warhammer, 0.45),
+            (WeaponKind::Quarterstaff, 0.6),
+            (WeaponKind::Spear, 0.6),
+        ] {
+            for name in [
+                "stand",
+                "windup",
+                "strike",
+                "through",
+                "windup-2",
+                "strike-2",
+                "through-2",
+                "walk",
+                "run",
+            ] {
+                let off = off_the_haft(weapon, &armed_pose(weapon, name), up);
+                assert!(off < 0.15, "{weapon:?} {name}: {off}");
+            }
+        }
+    }
+
+    /// The business end of a skeleton's `weapon` in `pose`.
+    fn point_of(weapon: WeaponKind, pose: &Pose) -> Vec3 {
+        let (grip, way) = weapon_in(weapon, pose);
+        grip + way * models::bounds(weapon.def().model).1.y * HELD_SCALE
+    }
+
+    #[test]
+    fn a_spear_is_levelled_and_thrust() {
+        let weapon = WeaponKind::Spear;
+        // Carried with its point up out of the way.
+        assert!(weapon_in(weapon, &armed_pose(weapon, "stand")).1.y > 0.4);
+        for way in [Way::First, Way::Second] {
+            let who = Figure {
+                way,
+                ..Figure::armed(EnemyKind::Skeleton, Some(weapon))
+            };
+            let at = |p: f32| winding_up(who, stand(who), p);
+            // From fully drawn back to landed the point never leaves the
+            // mark, and it goes forward far more than down or across.
+            for i in 0..=10 {
+                let p = DRAW_BACK + (1.0 - DRAW_BACK) * i as f32 / 10.0;
+                let (_, aim) = weapon_in(weapon, &at(p));
+                assert!(aim.z < -0.94, "{way:?} {p}: {aim}");
+            }
+            let gone = point_of(weapon, &at(1.0)) - point_of(weapon, &at(DRAW_BACK));
+            assert!(gone.z < -0.4, "{way:?}: {gone}");
+            assert!(gone.z < -4.0 * gone.y.abs(), "{way:?}: {gone}");
+            assert!(gone.z < -1.2 * gone.x.abs(), "{way:?}: {gone}");
+        }
+    }
+
+    #[test]
+    fn heavier_heads_go_higher_and_the_warhammers_highest() {
+        let top = |weapon: WeaponKind| {
+            highest(&corners(
+                &mesh_of(weapon),
+                weapon,
+                &armed_pose(weapon, "windup"),
+            ))
+        };
+        let hammer = top(WeaponKind::Warhammer);
+        for weapon in [
+            WeaponKind::Sword,
+            WeaponKind::Axe,
+            WeaponKind::Mace,
+            WeaponKind::Greataxe,
+            WeaponKind::Quarterstaff,
+            WeaponKind::Spear,
+        ] {
+            let other = top(weapon);
+            assert!(hammer > other + 0.02, "{weapon:?}: {other} to {hammer}");
+        }
+        // And it comes down straight, onto the lowest mark of any.
+        let weapon = WeaponKind::Warhammer;
+        let [back, hit, end] =
+            ["windup", "strike", "through"].map(|n| point_of(weapon, &armed_pose(weapon, n)));
+        assert!(back.y - hit.y > 0.7, "{back} to {hit}");
+        assert!((back.x - hit.x).abs() < 0.35, "{back} to {hit}");
+        assert!(end.y < 0.25, "{end}");
+    }
+
+    #[test]
+    fn a_greataxe_and_a_quarterstaff_come_round_from_the_side() {
+        for weapon in [WeaponKind::Greataxe, WeaponKind::Quarterstaff] {
+            let [back, hit, end] =
+                ["windup", "strike", "through"].map(|n| point_of(weapon, &armed_pose(weapon, n)));
+            // Out on its right, in front of it, and round on its left.
+            assert!(back.x > 0.35 && back.z > 0.2, "{weapon:?}: {back}");
+            assert!(hit.x.abs() < 0.2 && hit.z < -0.7, "{weapon:?}: {hit}");
+            assert!(end.x < -0.5, "{weapon:?}: {end}");
+            assert!((hit.y - end.y).abs() < 0.3, "{weapon:?}: {hit} to {end}");
+        }
+    }
+
+    #[test]
+    fn a_wand_and_a_crossbow_point_at_the_mark_as_they_shoot() {
+        let wand = |name: &str| weapon_in(WeaponKind::Wand, &armed_pose(WeaponKind::Wand, name));
+        // Up beside its head first, where the light gathers at its tip.
+        let (hand, up) = wand("windup");
+        assert!(up.y > 0.9 && hand.y > 0.8, "{hand} {up}");
+        let (hand, aim) = wand("strike");
+        assert!(aim.z < -0.98 && hand.z < -0.4, "{hand} {aim}");
+
+        let bolt = |name: &str| {
+            let pose = armed_pose(WeaponKind::Crossbow, name);
+            let (part, grip) = held(EnemyKind::Skeleton, WeaponKind::Crossbow).unwrap();
+            let at = part_transforms(&joints_of(EnemyKind::Skeleton), &pose)[part] * grip;
+            at.transform_vector3(Vec3::NEG_Z).normalize()
+        };
+        // Levelled from the end of the draw on, its prod level too.
+        for name in ["windup", "strike"] {
+            assert!(bolt(name).z < -0.98, "{name}: {}", bolt(name));
+            let pose = armed_pose(WeaponKind::Crossbow, name);
+            assert!(weapon_in(WeaponKind::Crossbow, &pose).1.y > 0.97, "{name}");
+        }
+        assert!(bolt("stand").y < -0.5, "carried nose down");
+        assert!(bolt("through").y < -0.8, "dipped to be spanned");
+    }
+
+    #[test]
+    fn a_crossbow_is_spanned_and_up_again_before_its_next_shot() {
+        let e = enemy(EnemyKind::Skeleton, Mind::Idle).wielding(WeaponKind::Crossbow);
+        assert!(SPANNED < e.stats.recover);
+        let who = Figure::of(&e);
+        let ready = stand(who);
+        let up = recovering(who, ready, SPANNED);
+        assert!((up.bow - ready.bow).abs() < 1e-4);
+        assert!((up.arms[1].bend - ready.arms[1].bend).abs() < 1e-4);
+        // The string hand comes up its stock from the prod.
+        let j = joints_of(EnemyKind::Skeleton);
+        let hand = |t: f32| {
+            let pose = recovering(who, ready, t);
+            part_transforms(&j, &pose)[part::forearm(part::RIGHT)]
+                .transform_point3(j.arms[part::RIGHT][2])
+        };
+        assert!(hand(HAULED).y > hand(DIPPED).y + 0.07);
+    }
+
+    #[test]
+    fn every_weapon_that_is_held_its_own_way_looks_it() {
+        for (i, a) in WeaponKind::ALL.into_iter().enumerate() {
+            for b in WeaponKind::ALL.into_iter().skip(i + 1) {
+                assert_ne!(a.def().hold, b.def().hold, "{a:?} {b:?}");
+                // Told apart by what the player reads: where the weapon is
+                // and which way it points as it is drawn back.
+                let [(ga, wa), (gb, wb)] = [a, b].map(|w| weapon_in(w, &armed_pose(w, "windup")));
+                let apart = ga.distance(gb) + 0.4 * wa.distance(wb);
+                assert!(apart > 0.12, "{a:?} {b:?}: {apart}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_enemy_has_one_way_of_striking_for_life() {
+        let of = |weapon: WeaponKind, seed: u64| {
+            let mut e = enemy(EnemyKind::Skeleton, Mind::WindingUp { t: 0.2 }).wielding(weapon);
+            e.loot_seed = seed;
+            e
+        };
+        let (one, other) = (0, 1 << 17);
+        for weapon in WeaponKind::ALL {
+            // Only the sword and the spear have a second way.
+            let two = matches!(weapon, WeaponKind::Sword | WeaponKind::Spear);
+            let [a, b] = [one, other].map(|seed| pose_of(&of(weapon, seed), 1.0, 0));
+            assert_eq!(a != b, two, "{weapon:?}");
+            assert_eq!(
+                armed_pose(weapon, "windup") != armed_pose(weapon, "windup-2"),
+                two
+            );
+        }
+        // Nothing done to it in the middle of a blow turns it to the other.
+        for seed in [one, other] {
+            let mut e = of(WeaponKind::Sword, seed);
+            let way = Figure::of(&e);
+            e.health *= 0.5;
+            e.poise = 1.0;
+            e.pos.x += 0.3;
+            e.yaw = 1.0;
+            assert_eq!(Figure::of(&e), way);
+            e.mind = Mind::Recovering { t: 0.1 };
+            assert_eq!(Figure::of(&e), way);
+        }
+        // Bare hands know only the one.
+        let bare = Figure::from(EnemyKind::Skeleton);
+        let second = Figure {
+            way: Way::Second,
+            ..bare
+        };
+        assert_eq!(drawn_back(bare), drawn_back(second));
+        // Both backhand and forehand are raised to be seen.
+        let up = |name: &str| point_of(WeaponKind::Sword, &armed_pose(WeaponKind::Sword, name));
+        let (fore, back) = (up("windup"), up("windup-2"));
+        assert!(fore.y > 1.1 && back.y > 1.1, "{fore} {back}");
+        assert!(fore.x > 0.3 && back.x < -0.2, "{fore} {back}");
     }
 
     #[test]
@@ -3232,11 +3894,14 @@ mod tests {
             };
             let late = pose_of(&e, 0.0, 0);
             let who = Figure::of(&e);
-            let held_back = late.arms[0].swing - drawn_back(who).arms[0].swing;
+            let (from, at) = (drawn_back(who), landed(who));
+            let from = point_of(weapon, &from);
+            let gone = point_of(weapon, &late).distance(from);
+            let all = point_of(weapon, &at).distance(from);
             if who.hold.shoots() {
-                assert!(held_back.abs() < 0.05, "{weapon:?}: {held_back}");
+                assert!(gone < 0.2 * all + 0.01, "{weapon:?}: {gone} of {all}");
             } else {
-                assert!(held_back < -0.2, "{weapon:?}: {held_back}");
+                assert!(gone > 0.3 * all, "{weapon:?}: {gone} of {all}");
             }
         }
     }
