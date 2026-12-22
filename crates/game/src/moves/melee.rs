@@ -354,6 +354,8 @@ mod tests {
     #[test]
     fn every_blow_lands_in_the_middle_of_the_view_still_moving() {
         for (kind, set) in sets() {
+            let (low, high) = crate::models::bounds(kind.def().model);
+            let (foot, head) = (low.y, high.y);
             for stroke in STROKES {
                 for way in 0..set.ways(stroke).len() {
                     let name = format!("{kind:?} {stroke:?} {way}");
@@ -365,7 +367,8 @@ mod tests {
                     // Some of the weapon crosses the middle of the picture.
                     let nearest = (0..=20)
                         .map(|i| {
-                            let p = at(pose(windup), Vec3::Y * (0.05 * i as f32));
+                            let y = foot + (head - foot) * i as f32 / 20.0;
+                            let p = at(pose(windup), Vec3::Y * y);
                             on_screen(p, 16.0 / 9.0).length()
                         })
                         .fold(f32::MAX, f32::min);
