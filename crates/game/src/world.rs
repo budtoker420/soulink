@@ -102,6 +102,9 @@ pub enum Used {
     Portal,
     /// Turned to one of the townsfolk to trade or to train.
     Dealt(Role),
+    /// Turned to one of the honest keepers, who will not trade with a
+    /// Thief.
+    TurnedAway(Role),
 }
 
 /// Where the player is bound while [`Phase::Leaving`] fades the floor out.
@@ -207,6 +210,8 @@ pub struct World {
     pub shop: ShopScreen,
     /// The jeweller's side of the same screen.
     pub jeweller: ShopScreen,
+    /// The black market's.
+    pub smuggler: ShopScreen,
     pub trainer: TrainerScreen,
     /// How many secret rooms an elixir has found on this floor: each takes
     /// its coin from a stream of its own.
@@ -317,6 +322,7 @@ impl World {
             dealing: None,
             shop: ShopScreen::new(),
             jeweller: ShopScreen::of(crate::shop::Keeper::Jeweller),
+            smuggler: ShopScreen::of(crate::shop::Keeper::Smuggler),
             trainer: TrainerScreen::new(),
             deeds: 0,
             made,
@@ -1413,6 +1419,11 @@ impl World {
                 Role::Jeweller => {
                     let depth = self.facing_depth();
                     self.jeweller.draw(ui, &self.character, &town.jewels, depth);
+                }
+                Role::Smuggler => {
+                    let depth = self.facing_depth();
+                    let goods = &town.contraband;
+                    self.smuggler.draw(ui, &self.character, goods, depth);
                 }
                 Role::Trainer => self.trainer.draw(ui, &self.character),
             }

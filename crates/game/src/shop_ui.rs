@@ -19,12 +19,13 @@
 //! with its purse, the status bar, the key hints, the scrolling lists and
 //! the status messages) is here too; [`crate::trainer_ui`] uses it.
 
-use std::cell::Cell;
+use std::{borrow::Cow, cell::Cell};
 
 use engine::{Color, Ui, glam::Vec2};
 
 use crate::{
     barter::{self, Payment},
+    black_market,
     hud::{self, Lettering},
     inventory_icons::{self as icons, Icon, Style},
     inventory_ui::{
@@ -1042,7 +1043,8 @@ impl ShopScreen {
     fn trade(&mut self, ch: &mut Character, stock: &mut Stock, out: &mut ShopOutcome) {
         match self.focus() {
             ShopFocus::Goods(i) => {
-                let price = stock.items.get(i).map_or(0, |it| self.keeper.buy_price(it));
+                let goods = stock.items.get(i);
+                let price = goods.map_or(0, |it| self.keeper.asks(stock, it));
                 let payment = Payment::of(ch, price).unwrap_or_default();
                 let words = payment.words(ch);
                 match self.keeper.buy(ch, stock, i) {
@@ -1136,7 +1138,13 @@ impl ShopScreen {
             let Some(item) = stock.items.get(index) else {
                 break;
             };
-            draw_goods_row(f, ui, *row, item, self.keeper.buy_price(item), means);
+            let price = self.keeper.asks(stock, item);
+            let says = if stock.is_unknown(item) {
+                black_market::sort_of(item)
+            } else {
+                item.summary()
+            };
+            draw_goods_row(f, ui, *row, &stock.shown(item), &says, price, means);
             let next = index + 1 < len && i + 1 < l.list.visible();
             if next {
                 let y = row.bottom() + (GOODS_PITCH - GOODS_ROW) / 2.0 * k;
@@ -1211,9 +1219,17 @@ pub const SHOP_HINTS: &str = "I/Esc close   Arrows move   Space other side   Ent
 pub const SHOP_HINTS_SHORT: &str = "Esc close   Arrows move   Space other side   Enter buy/sell";
 
 /// One of the merchant's goods: its well and icon, its name in its
-/// rarity's colour, what it is, and its price, red when the purse falls
-/// short, with by how much.
-fn draw_goods_row(f: &TownFrame, ui: &mut Ui, r: Rect, item: &Item, price: u64, held: u64) {
+/// rarity's colour, what it `says` it is, and its price, red when the purse
+/// falls short, with by how much.
+fn draw_goods_row(
+    f: &TownFrame,
+    ui: &mut Ui,
+    r: Rect,
+    item: &Item,
+    says: &str,
+    price: u64,
+    held: u64,
+) {
     let k = f.k();
     let well = Rect::new(r.x, r.y, r.h, r.h);
     inv::draw_item_well(ui, &f.kit, well, item);
@@ -1243,7 +1259,7 @@ fn draw_goods_row(f: &TownFrame, ui: &mut Ui, r: Rect, item: &Item, price: u64, 
         inv::rarity_color(item.rarity),
         &body.fit(&item.name, room),
     );
-    let summary = small.fit(&item.summary(), room);
+    let summary = small.fit(says, room);
     small.draw(ui, x, line2, DIM_TEXT, &summary);
 }
 
@@ -1265,8 +1281,12 @@ fn card_for(
     match focus {
         ShopFocus::Goods(i) => {
             let item = stock.items.get(i)?;
+            if stock.is_unknown(item) {
+                return Some(inv::unknown_card(&f.kit, item, at, bounds));
+            }
             let standing = goods_standing(ch, item, depth);
-            Some(inv::item_card(&f.kit, item, &standing, at, bounds))
+            let thief = traits::shunned(ch);
+            Some(inv::item_card(&f.kit, item, thief, &standing, at, bounds))
         }
         ShopFocus::Own(place) => inv::place_card(&f.kit, ch, place, depth, at, bounds),
     }
@@ -1286,8 +1306,11 @@ fn status_for(keeper: Keeper, ch: &Character, stock: &Stock, focus: ShopFocus) -
     let (item, price) = match focus {
         ShopFocus::Goods(i) => match stock.items.get(i) {
             Some(item) => {
-                let price = keeper.buy_price(item);
-                (item, cost_note("Price", price, barter::means(ch)))
+                let price = keeper.asks(stock, item);
+                (
+                    stock.shown(item),
+                    cost_note("Price", price, barter::means(ch)),
+                )
             }
             None => {
                 let name = keeper.def().name.to_string();
@@ -1297,8 +1320,14 @@ fn status_for(keeper: Keeper, ch: &Character, stock: &Stock, focus: ShopFocus) -
         },
         ShopFocus::Own(place) => match ch.inventory.get(place) {
             Some(item) => match place {
-                Place::Equipped(_) => (item, (WORN_NOT_SOLD.to_string(), DIM_TEXT)),
-                _ => (item, sale_note(keeper, item)),
+                Place::Equipped(_) => {
+                    let worn = (WORN_NOT_SOLD.to_string(), DIM_TEXT);
+                    (Cow::Borrowed(item), worn)
+                }
+                _ => {
+                    let note = sale_note(keeper, item, traits::shunned(ch));
+                    (Cow::Borrowed(item), note)
+                }
             },
             None => {
                 let name = match place {
@@ -1312,19 +1341,25 @@ fn status_for(keeper: Keeper, ch: &Character, stock: &Stock, focus: ShopFocus) -
         },
     };
     let color = inv::rarity_color(item.rarity);
-    let detail = barter_note(keeper, ch, item, focus);
+    let detail = barter_note(keeper, ch, stock, &item, focus);
     (item.name.clone(), color, detail, vec![price])
 }
 
 /// What the status bar says under the name of `item` to one who pays in
 /// treasure: what they would hand over for it, or what a treasure of theirs
 /// counts for. Nothing to anyone else.
-fn barter_note(keeper: Keeper, ch: &Character, item: &Item, focus: ShopFocus) -> String {
+fn barter_note(
+    keeper: Keeper,
+    ch: &Character,
+    stock: &Stock,
+    item: &Item,
+    focus: ShopFocus,
+) -> String {
     if !traits::barters(ch) {
         return String::new();
     }
     match focus {
-        ShopFocus::Goods(_) => match Payment::of(ch, keeper.buy_price(item)) {
+        ShopFocus::Goods(_) => match Payment::of(ch, keeper.asks(stock, item)) {
             Some(payment) => payment
                 .words(ch)
                 .map_or_else(String::new, |words| format!("You hand over {words}")),
@@ -1346,18 +1381,19 @@ fn handed_over(keeper: Keeper, ch: &Character, stock: &Stock, focus: ShopFocus) 
     stock
         .items
         .get(i)
-        .and_then(|item| Payment::of(ch, keeper.buy_price(item)))
+        .and_then(|item| Payment::of(ch, keeper.asks(stock, item)))
         .map_or_else(Vec::new, |payment| payment.pieces)
 }
 
 /// What the status bar says `keeper` would pay for `item`, or that they will
 /// not take it; and where it would fetch more, if another keeper pays more
-/// for it, so nobody sells a gold brooch to the merchant unawares.
-pub(crate) fn sale_note(keeper: Keeper, item: &Item) -> (String, Color) {
+/// for it, so nobody sells a gold brooch to the merchant unawares. A Thief
+/// (`thief`) is told only of those who would trade with them.
+pub(crate) fn sale_note(keeper: Keeper, item: &Item, thief: bool) -> (String, Color) {
     let Some(paid) = keeper.sell_price(item) else {
         return (keeper.def().refusal.to_string(), DIM_TEXT);
     };
-    let (best, most) = Keeper::best_for(item);
+    let (best, most) = Keeper::best_for_whom(item, thief);
     if best != keeper && most > paid {
         let who = best.def().name.to_ascii_lowercase();
         (format!("Sells for {paid}  (the {who} pays {most})"), GOLD)
@@ -1430,7 +1466,7 @@ mod tests {
                 _ => smith.gear(Rarity::ALL[i % 5]),
             })
             .collect();
-        Stock { items }
+        Stock::of(items)
     }
 
     /// A Ranger with a few things in the pack and on the belt, wearing a
@@ -1458,6 +1494,61 @@ mod tests {
     }
 
     #[test]
+    fn an_unidentified_piece_shows_its_sort_and_its_price_and_nothing_else() {
+        let mut ch = Character::new("Tester", Class::Rogue);
+        ch.run_trait = Some(traits::Trait::Thief);
+        ch.currency = 5_000;
+        let keeper = Keeper::Smuggler;
+        let mut stock = keeper.for_visit(3, 2, Class::Rogue, &mut ItemIds::new());
+        let at = stock
+            .items
+            .iter()
+            .position(|i| stock.is_unknown(i) && i.rarity > Rarity::Common)
+            .unwrap();
+        let item = stock.items[at].clone();
+        let (name, color, detail, tag) = status_for(keeper, &ch, &stock, ShopFocus::Goods(at));
+        assert_eq!(name, black_market::masked(&item).name);
+        assert_ne!(name, item.name);
+        assert_eq!(color, inv::rarity_color(Rarity::Common));
+        assert_eq!(detail, "");
+        let price = black_market::unknown_price(&item);
+        assert_eq!(tag, [(format!("Price {price}"), GOLD)]);
+        // The card is the same whatever the piece turns out to be.
+        let mut plain = stock.clone();
+        plain.items[at] = black_market::masked(&item);
+        for (w, h) in SIZES {
+            let f = TownFrame::new(w, h);
+            let cell = Rect::new(f.panel.x + 40.0, f.panel.y + 120.0, 40.0, 40.0);
+            let mut quads = [&stock, &plain].map(|stock| {
+                let focus = ShopFocus::Goods(at);
+                let card = card_for(&f, &ch, stock, focus, 6, cell).unwrap();
+                let mut ui = Ui::new(w, h);
+                inv::draw_item_card(&mut ui, &card, f.k());
+                ui.quad_count()
+            });
+            assert_eq!(quads[0], quads[1], "{w}x{h}");
+            quads.sort_unstable();
+            assert!(quads[0] > 0);
+            assert!(drawn(&ShopScreen::of(keeper), &ch, &stock, w, h) > 300);
+        }
+        // Bought, it says what it is.
+        let mut screen = ShopScreen::of(keeper);
+        screen.select(ShopFocus::Goods(at));
+        let out = screen.update(&mut ch, &mut stock, &press(|i| i.activate = true), 0.1);
+        assert_eq!(out.spent, price);
+        let said = screen.message().unwrap();
+        assert!(said.contains(&item.name), "{said}");
+        // What a Thief carries sells to nobody but the trader, and its card
+        // names no one else.
+        let place = Place::Backpack(0);
+        let (_, _, _, tag) = status_for(keeper, &ch, &stock, ShopFocus::Own(place));
+        assert!(tag[0].0.starts_with("Sells for ") && !tag[0].0.contains("pays"));
+        let facts = crate::item_facts::facts_for(&item, true);
+        let sells = &facts.last().unwrap().text;
+        assert!(sells.ends_with("coin to the black market"), "{sells}");
+    }
+
+    #[test]
     fn what_treasure_will_be_handed_over_is_said_before_it_is() {
         use crate::items::Valuable;
         let mut ch = Character::new("Tester", Class::Rogue);
@@ -1472,9 +1563,8 @@ mod tests {
                 .add(smith.valuable_of(what, Rarity::Common))
                 .unwrap();
         }
-        let mut stock = Stock {
-            items: vec![potion, smith.weapon(WeaponKind::Dagger, Rarity::Rare)],
-        };
+        let dagger = smith.weapon(WeaponKind::Dagger, Rarity::Rare);
+        let mut stock = Stock::of(vec![potion, dagger]);
         // Nothing is said of treasure to one who pays in coin.
         ch.run_trait = None;
         assert_eq!(status(&ch, &stock, ShopFocus::Goods(0)).2, "");
@@ -1510,8 +1600,7 @@ mod tests {
         }
 
         let mut screen = ShopScreen::new();
-        let mut enter = ScreenInput::default();
-        enter.activate = true;
+        let enter = press(|i| i.activate = true);
         let out = screen.update(&mut ch, &mut stock, &enter, 0.1);
         assert_eq!((out.spent, out.bartered), (0, payment.treasure));
         let said = screen.message().unwrap().to_string();
@@ -2084,12 +2173,10 @@ mod tests {
     fn a_torch_and_a_lantern_are_sold_and_bought_like_anything_else() {
         let mut ch = shopper(0);
         let mut ids = ItemIds::new();
-        let stock = Stock {
-            items: vec![
-                crate::loot::torch(ids.next()),
-                crate::loot::lantern(ids.next()),
-            ],
-        };
+        let stock = Stock::of(vec![
+            crate::loot::torch(ids.next()),
+            crate::loot::lantern(ids.next()),
+        ]);
         for (w, h) in SIZES {
             assert!(
                 drawn(&ShopScreen::new(), &ch, &stock, w, h) > 300,
@@ -2253,6 +2340,7 @@ mod tests {
             let inside = f.panel.inset(4.0 * k);
             let plain_stock = stock_of(12, Class::Ranger);
             let stock = Stock {
+                unknown: Vec::new(),
                 items: plain_stock
                     .items
                     .iter()

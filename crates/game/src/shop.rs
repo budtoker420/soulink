@@ -29,12 +29,19 @@
 //!   it as nobody else does: half its worth for a valuable (a brooch, a
 //!   goblet: [`crate::valuables`]), four times the merchant's price, and a
 //!   quarter for a ring, an amulet or a trinket. The jeweller sells worn
-//!   jewellery finer than anything on the merchant's stall.
+//!   jewellery finer than anything on the merchant's stall. Neither will
+//!   trade with a Thief, who has the black market's trader instead
+//!   ([`crate::black_market`]).
+
+use std::borrow::Cow;
 
 use crate::{
     barter::Payment,
+    black_market,
     classes::Wearer,
-    items::{Attribute, BackKind, Character, Class, Item, ItemIds, ItemKind, Place, Rarity, Slot},
+    items::{
+        Attribute, BackKind, Character, Class, Item, ItemId, ItemIds, ItemKind, Place, Rarity, Slot,
+    },
     loot::{Smith, class_off_hand},
     rng::Rng,
 };
@@ -46,6 +53,9 @@ pub enum Keeper {
     Merchant,
     /// Buys and sells jewellery only, and pays far more for it.
     Jeweller,
+    /// The black market's trader: buys anything and sells cheap, to a Thief
+    /// and nobody else.
+    Smuggler,
 }
 
 /// Everything that is one keeper's own, in one place. [`Keeper::def`] gives
@@ -63,9 +73,9 @@ pub struct KeeperDef {
     pub pays: fn(&Item) -> Option<(u64, u64)>,
     /// What they say to what they will not take.
     pub refusal: &'static str,
-    /// What they ask for gear, as a multiple of its worth. A consumable is
-    /// asked its worth by anyone.
-    pub markup: u64,
+    /// What they ask for gear, as a multiple of its worth (a numerator and
+    /// a divisor). A consumable is asked its worth by anyone.
+    pub markup: (u64, u64),
     /// Salts their goods' stream, so no two keepers' goods line up.
     pub salt: u64,
     /// Lays out their goods for a class at a depth.
@@ -74,7 +84,7 @@ pub struct KeeperDef {
 
 impl Keeper {
     /// Every keeper, in declaration order.
-    pub const ALL: [Keeper; 2] = [Keeper::Merchant, Keeper::Jeweller];
+    pub const ALL: [Keeper; 3] = [Keeper::Merchant, Keeper::Jeweller, Keeper::Smuggler];
 
     /// Their row (see [`KeeperDef`]).
     pub const fn def(self) -> &'static KeeperDef {
@@ -85,7 +95,7 @@ impl Keeper {
                 goods: "Goods",
                 pays: |_| Some((1, SELL_DIVISOR)),
                 refusal: "The merchant has no use for that",
-                markup: GEAR_MARKUP,
+                markup: (GEAR_MARKUP, 1),
                 salt: 0,
                 lays_out: Stock::laid_out,
             },
@@ -99,9 +109,25 @@ impl Keeper {
                     _ => None,
                 },
                 refusal: "The jeweller deals only in jewellery",
-                markup: GEAR_MARKUP,
+                markup: (GEAR_MARKUP, 1),
                 salt: 0x004A_4557_454C_0000,
                 lays_out: Stock::jewels,
+            },
+            Self::Smuggler => &KeeperDef {
+                name: "Black Market",
+                trade: "No names, no questions",
+                goods: "Goods",
+                pays: |item| {
+                    Some(match item.kind {
+                        ItemKind::Valuable(_) => SMUGGLER_VALUABLE,
+                        ItemKind::Amulet | ItemKind::Ring | ItemKind::Trinket => SMUGGLER_WORN,
+                        _ => (1, SELL_DIVISOR),
+                    })
+                },
+                refusal: "Not even the black market wants that",
+                markup: SMUGGLER_MARKUP,
+                salt: 0x424C_4143_4B00_0000,
+                lays_out: black_market::laid_out,
             },
         }
     }
@@ -112,7 +138,19 @@ impl Keeper {
         if item.is_consumable() {
             value(item)
         } else {
-            value(item).saturating_mul(self.def().markup)
+            let (times, over) = self.def().markup;
+            value(item).saturating_mul(times) / over.max(1)
+        }
+    }
+
+    /// What this keeper asks for `item`, one of the goods in `stock`: what
+    /// [`Keeper::buy_price`] says, or for a piece that is unidentified there
+    /// a price that tells nothing of it.
+    pub fn asks(self, stock: &Stock, item: &Item) -> u64 {
+        if stock.is_unknown(item) {
+            black_market::unknown_price(item)
+        } else {
+            self.buy_price(item)
         }
     }
 
@@ -123,11 +161,23 @@ impl Keeper {
         Some(value(item).saturating_mul(share) / of.max(1))
     }
 
-    /// The keeper who pays most for `item`, and what they pay: where a
-    /// thing is best sold.
+    /// [`Keeper::best_for_whom`] for anyone but a Thief.
+    #[cfg(test)]
     pub fn best_for(item: &Item) -> (Keeper, u64) {
-        let mut best = (Keeper::Merchant, 0);
-        for keeper in Self::ALL {
+        Self::best_for_whom(item, false)
+    }
+
+    /// The keeper who pays most for `item`, and what they pay: where a
+    /// thing is best sold by a Thief (`thief`), or by anyone else. Only
+    /// those who would trade with them count.
+    pub fn best_for_whom(item: &Item, thief: bool) -> (Keeper, u64) {
+        let open = || {
+            Self::ALL
+                .into_iter()
+                .filter(|&keeper| black_market::trades_with(keeper, thief))
+        };
+        let mut best = (open().next().unwrap_or(Keeper::Merchant), 0);
+        for keeper in open() {
             if let Some(paid) = keeper.sell_price(item)
                 && paid > best.1
             {
@@ -179,7 +229,7 @@ impl Keeper {
         index: usize,
     ) -> Result<Place, TradeError> {
         let item = stock.items.get(index).ok_or(TradeError::Nothing)?;
-        let price = self.buy_price(item);
+        let price = self.asks(stock, item);
         let payment = Payment::of(ch, price).ok_or(TradeError::CannotAfford)?;
         // Tried on a copy, so nothing changes hands if there is no room.
         let mut inventory = ch.inventory.clone();
@@ -190,7 +240,8 @@ impl Keeper {
             .collect();
         let place =
             crate::ground::stow(&mut inventory, item.clone()).map_err(|_| TradeError::PackFull)?;
-        stock.items.remove(index);
+        let bought = stock.items.remove(index);
+        stock.unknown.retain(|&id| id != bought.id);
         stock.items.extend(handed);
         ch.inventory = inventory;
         ch.currency = ch.currency.saturating_sub(payment.coin);
@@ -221,6 +272,14 @@ pub const JEWELLER_VALUABLE: (u64, u64) = (1, 2);
 /// pays: a quarter, twice what the merchant gives. A boss's trophy is not
 /// the jeweller's trade: the merchant knows its collector.
 pub const JEWELLER_WORN: (u64, u64) = (1, 4);
+/// What the black market pays for a valuable and for worn jewellery: a
+/// little less than the jeweller, who will not deal with a Thief. For
+/// anything else, what the merchant would.
+pub const SMUGGLER_VALUABLE: (u64, u64) = (2, 5);
+pub const SMUGGLER_WORN: (u64, u64) = (1, 5);
+/// What the black market asks for gear: one and a half times its worth,
+/// three quarters of what the honest ask.
+pub const SMUGGLER_MARKUP: (u64, u64) = (3, 2);
 /// How many pieces of worn jewellery the jeweller lays out.
 pub const JEWELLER_PIECES: usize = 6;
 /// The jeweller's rarity weights, in [`Rarity::ALL`]'s order: nothing
@@ -332,6 +391,10 @@ pub fn sell_price(item: &Item) -> u64 {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Stock {
     pub items: Vec<Item>,
+    /// Which of them are unidentified: shown by kind and make only until
+    /// they are bought ([`crate::black_market`]). None but at the black
+    /// market.
+    pub unknown: Vec<ItemId>,
 }
 
 /// Salts the merchant's stream so it never lines up with a floor's.
@@ -341,6 +404,28 @@ const STOCK_SALT: u64 = 0x5709_C0DE;
 const CALL_SALT: u64 = 0xCA11_ED00_0000;
 
 impl Stock {
+    /// `items`, every one of them known for what it is.
+    pub fn of(items: Vec<Item>) -> Stock {
+        Stock {
+            items,
+            unknown: Vec::new(),
+        }
+    }
+
+    /// Whether `item`, one of the goods, is unidentified.
+    pub fn is_unknown(&self, item: &Item) -> bool {
+        self.unknown.contains(&item.id)
+    }
+
+    /// `item`, one of the goods, as the buyer sees it.
+    pub fn shown<'a>(&self, item: &'a Item) -> Cow<'a, Item> {
+        if self.is_unknown(item) {
+            Cow::Owned(black_market::masked(item))
+        } else {
+            Cow::Borrowed(item)
+        }
+    }
+
     /// The merchant's goods on the visit before `layer` (1 before the first
     /// descent of a run), for a character of `class`. The same seed, layer
     /// and class always give the same goods; each takes its id from `ids`.
@@ -385,7 +470,7 @@ impl Stock {
                 smith.jewel(kinds[i % kinds.len()], rarity)
             })
             .collect();
-        Stock { items }
+        Stock::of(items)
     }
 
     /// The goods themselves, rolled from `rng` and made for `depth`.
@@ -455,7 +540,7 @@ impl Stock {
             let r = rarity(&mut smith);
             items.push(smith.jewel(kind, r));
         }
-        Stock { items }
+        Stock::of(items)
     }
 }
 
@@ -1667,6 +1752,69 @@ pub(crate) mod in_the_world {
             (0.75..=1.5).contains(&(theirs / others)),
             "{theirs} pieces a visit against {others}"
         );
+    }
+
+    #[test]
+    fn a_thief_trains_and_buys_out_of_the_black_market_alone() {
+        let smuggler = Keeper::Smuggler;
+        let (mut theirs, mut others) = (0usize, 0usize);
+        for seed in 1..=12 {
+            let mut ids = ItemIds::new();
+            let mut ch = Character::new("Test", Class::Rogue);
+            let plain = visit(seed, 1, &mut ch, &mut ids);
+            let mut ch = Character::new("Test", Class::Rogue);
+            ch.run_trait = Some(crate::traits::Trait::Thief);
+            let v = visit(seed, 1, &mut ch, &mut ids);
+            assert_eq!((v.coins, v.training), (plain.coins, plain.training));
+            // All they brought home, valuables and all, goes to one trader:
+            // for gear what the merchant gives, for the rest a little less
+            // than the jeweller.
+            let haul = clear_layer(seed, 1, Wearer::of(&ch), &mut ids);
+            let sold: u64 = brought_home(&haul.gear)
+                .into_iter()
+                .chain(&haul.valuables)
+                .filter_map(|i| smuggler.sell_price(i))
+                .sum();
+            assert!(sold >= plain.sold, "seed {seed}");
+            assert!(sold < plain.sold * 5 / 4 + plain.jewels, "seed {seed}");
+            let stock = smuggler.for_visit(seed, 2, Class::Rogue, &mut ids);
+            let mut prices: Vec<u64> = stock
+                .items
+                .iter()
+                .filter(|i| !i.is_consumable() && i.light().is_none())
+                .map(|i| smuggler.asks(&stock, i))
+                .collect();
+            prices.sort_unstable();
+            let budget = v.coins + sold;
+            // The training and the potions, two smoke bombs and two vials,
+            // with something over for gear.
+            let tools: u64 = [Consumable::SmokeBomb, Consumable::VenomVial]
+                .map(|what| 2 * what.def().worth)
+                .iter()
+                .sum();
+            let mut left = budget
+                .checked_sub(v.training + v.potions + tools)
+                .unwrap_or_else(|| panic!("seed {seed}: cannot train"));
+            let mut n = 0;
+            for price in &prices {
+                if *price > left {
+                    break;
+                }
+                left -= price;
+                n += 1;
+            }
+            let (m, _) = plain.pieces(plain.jewels).unwrap();
+            println!(
+                "seed {seed}: {budget} to spend, {n} pieces of {}, else {m}; asked {prices:?}",
+                prices.len()
+            );
+            assert!(n >= 1 && n < prices.len(), "seed {seed}: {n}");
+            theirs += n;
+            others += m;
+        }
+        // Cheaper than the honest, so a piece or so more; never the stall.
+        let more = (theirs as f32 - others as f32) / 12.0;
+        assert!((0.0..=2.0).contains(&more), "{more} more pieces a visit");
     }
 
     #[test]

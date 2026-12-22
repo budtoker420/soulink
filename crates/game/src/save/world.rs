@@ -68,6 +68,8 @@ impl World {
                 leads_to: town.leads_to,
                 stock: town.stock.items.clone(),
                 jewels: Some(town.jewels.items.clone()),
+                contraband: crate::traits::shunned(&self.character)
+                    .then(|| town.contraband.clone()),
                 // On a visit by waystone, the floor it goes back to.
                 back: self.parked.as_ref().map(|parked| Back {
                     pos: parked.pos,
@@ -165,6 +167,7 @@ impl World {
                 leads_to,
                 stock,
                 jewels,
+                contraband,
                 back,
             } => {
                 // A visit by waystone goes back to the floor the run is on.
@@ -180,6 +183,9 @@ impl World {
                     // laid out.
                     if let Some(jewels) = jewels {
                         town.jewels.items = jewels.clone();
+                    }
+                    if let Some(contraband) = contraband {
+                        town.contraband = contraband.clone();
                     }
                 }
                 world.parked = back.as_ref().map(|back| Parked {
@@ -204,7 +210,8 @@ impl World {
                 world
                     .town
                     .iter()
-                    .flat_map(|town| town.stock.items.iter().chain(&town.jewels.items))
+                    .flat_map(|town| [&town.stock, &town.jewels, &town.contraband])
+                    .flat_map(|stock| &stock.items)
                     .map(|item| item.id.0),
             )
             .chain(

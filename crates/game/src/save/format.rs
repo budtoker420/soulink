@@ -34,6 +34,7 @@ use crate::items::{
     Attributes, BACKPACK_SIZE, BELT_SIZE, BackKind, Character, Class, Consumable, Inventory, Item,
     ItemId, ItemKind, OffHandKind, Place, Rarity, Slot, WeaponKind,
 };
+use crate::shop::Stock;
 
 /// The format this game writes. A file saying a later one is not read.
 pub const VERSION: u32 = 1;
@@ -107,6 +108,9 @@ pub enum Spot {
         /// before there was a jeweller, whose goods are then laid out
         /// afresh.
         jewels: Option<Vec<Item>>,
+        /// The black market's goods as they stand and which of them are
+        /// unidentified: a Thief's, and `None` for anyone else.
+        contraband: Option<Stock>,
         back: Option<Back>,
     },
     /// On the floor the run has reached.
@@ -387,6 +391,7 @@ impl Save {
                 leads_to,
                 stock,
                 jewels,
+                contraband,
                 back,
             } => {
                 line("place", "town".to_string());
@@ -401,6 +406,18 @@ impl Save {
                     line("jeweller", jewels.len().to_string());
                     for item in jewels {
                         line("jewel", item_text(item));
+                    }
+                }
+                // Written since the black market opened, for a Thief: how
+                // many pieces it has, each piece, and the ids of those
+                // nobody has identified.
+                if let Some(contraband) = contraband {
+                    line("black_market", contraband.items.len().to_string());
+                    for item in &contraband.items {
+                        line("contraband", item_text(item));
+                    }
+                    for id in &contraband.unknown {
+                        line("unidentified", id.0.to_string());
                     }
                 }
                 // Written since waystones came in: the floor a visit goes
@@ -851,6 +868,26 @@ impl Save {
                             .map(|value| parse_item("jewel", value))
                             .collect::<Result<_, _>>()?,
                     ),
+                },
+                // Read since the black market opened; no such line in a file
+                // from before, or in one that is not a Thief's.
+                contraband: match lines.opt("black_market") {
+                    None => None,
+                    Some(_) => Some(Stock {
+                        items: lines
+                            .all("contraband")
+                            .map(|value| parse_item("contraband", value))
+                            .collect::<Result<_, _>>()?,
+                        unknown: lines
+                            .all("unidentified")
+                            .map(|value| {
+                                let mut w = Words::of("unidentified", value);
+                                let id = w.num::<u32>()?;
+                                w.end()?;
+                                Ok(ItemId(id))
+                            })
+                            .collect::<Result<_, String>>()?,
+                    }),
                 },
                 // Read since waystones came in; a file from before has no
                 // such line, so it reads as it always did and the version
@@ -1325,6 +1362,7 @@ pub(crate) mod tests {
             leads_to: 6,
             stock: stock.clone(),
             jewels: None,
+            contraband: None,
             back: None,
         };
         let back = Save::parse(&save.to_text()).unwrap();
@@ -1334,6 +1372,7 @@ pub(crate) mod tests {
                 leads_to: 6,
                 stock,
                 jewels: None,
+                contraband: None,
                 back: None
             }
         );
@@ -1342,9 +1381,45 @@ pub(crate) mod tests {
             leads_to: 1,
             stock: Vec::new(),
             jewels: None,
+            contraband: None,
             back: None,
         };
         assert_eq!(Save::parse(&save.to_text()).unwrap().spot, save.spot);
+    }
+
+    #[test]
+    fn a_thief_s_save_keeps_the_black_market_and_what_nobody_has_identified() {
+        let mut save = sample(Class::Rogue);
+        save.character.run_trait = Some(crate::traits::Trait::Thief);
+        let goods =
+            crate::shop::Keeper::Smuggler.for_visit(5, 2, Class::Rogue, &mut ItemIds::new());
+        assert!(!goods.unknown.is_empty());
+        save.spot = Spot::Town {
+            leads_to: 6,
+            stock: Vec::new(),
+            jewels: None,
+            contraband: Some(goods),
+            back: None,
+        };
+        let text = save.to_text();
+        let back = Save::parse(&text).unwrap_or_else(|e| panic!("{e}\n{text}"));
+        assert_eq!(back.spot, save.spot);
+        assert_eq!(back.to_text(), text);
+        // Without the lines it is a file from before, not one sold out.
+        let before: String = text
+            .lines()
+            .filter(|l| {
+                let key = l.split(' ').next().unwrap_or("");
+                !["black_market", "contraband", "unidentified"].contains(&key)
+            })
+            .map(|l| format!("{l}\n"))
+            .collect();
+        let Spot::Town { contraband, .. } = Save::parse(&before).unwrap().spot else {
+            unreachable!()
+        };
+        assert_eq!(contraband, None);
+        let bad = text.replacen("\nunidentified = ", "\nunidentified = x", 1);
+        assert!(Save::parse(&bad).is_err());
     }
 
     #[test]
@@ -1368,6 +1443,7 @@ pub(crate) mod tests {
             leads_to: 6,
             stock: Vec::new(),
             jewels: Some(jewels.clone()),
+            contraband: None,
             back: None,
         };
         let text = save.to_text();
@@ -1424,6 +1500,7 @@ pub(crate) mod tests {
             leads_to: save.depth,
             stock: Vec::new(),
             jewels: None,
+            contraband: None,
             back: Some(Back {
                 pos: Vec2::new(14.25, 9.5),
                 yaw: -1.5,
@@ -1680,6 +1757,7 @@ pub(crate) mod tests {
             leads_to: 6,
             stock: vec![carried.clone()],
             jewels: None,
+            contraband: None,
             back: None,
         };
         let back = Save::parse(&save.to_text()).unwrap();
@@ -1789,6 +1867,7 @@ pub(crate) mod tests {
             leads_to: 11,
             stock,
             jewels: None,
+            contraband: None,
             back: None,
         };
         let back = Save::parse(&save.to_text()).unwrap();
@@ -1972,6 +2051,7 @@ pub(crate) mod tests {
             leads_to: 11,
             stock: stock.clone(),
             jewels: None,
+            contraband: None,
             back: None,
         };
         let back = Save::parse(&save.to_text()).unwrap();
@@ -1981,6 +2061,7 @@ pub(crate) mod tests {
                 leads_to: 11,
                 stock,
                 jewels: None,
+                contraband: None,
                 back: None
             }
         );
@@ -2206,6 +2287,7 @@ pub(crate) mod tests {
                 leads_to: 11,
                 stock: Vec::new(),
                 jewels: None,
+                contraband: None,
                 back: None,
             },
             ..save

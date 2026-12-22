@@ -82,11 +82,18 @@ pub fn kind_line(item: &Item) -> String {
     }
 }
 
+/// [`facts_for`] anyone but a Thief.
+#[cfg(test)]
+pub fn facts(item: &Item) -> Vec<Fact> {
+    facts_for(item, false)
+}
+
 /// Everything else about `item` itself, one short line each, in reading
 /// order: what it does, how a weapon handles, every bonus and penalty, the
 /// floor it was made for and what it sells for. The numbers are the item's
-/// own, before the wearer's attributes, perks and enchants.
-pub fn facts(item: &Item) -> Vec<Fact> {
+/// own, before the wearer's attributes, perks and enchants. Whoever pays
+/// most for it is not the same for a Thief (`thief`) as for anyone else.
+pub fn facts_for(item: &Item, thief: bool) -> Vec<Fact> {
     let mut out: Vec<Fact> = effect(item)
         .into_iter()
         .map(|text| Fact::new(Tone::Plain, text))
@@ -115,7 +122,7 @@ pub fn facts(item: &Item) -> Vec<Fact> {
     if item.is_valuable() {
         out.push(Fact::new(Tone::Plain, "Good only for selling"));
     }
-    let (keeper, paid) = Keeper::best_for(item);
+    let (keeper, paid) = Keeper::best_for_whom(item, thief);
     if paid > 0 {
         let who = keeper.def().name.to_ascii_lowercase();
         let text = format!("Sells for {paid} coin to the {who}");

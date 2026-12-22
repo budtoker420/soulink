@@ -12,6 +12,7 @@
 //! folded.
 
 use super::brute::{hull, lid};
+use super::smuggler::{SMUGGLER_HEAD, SMUGGLER_NECK, smuggler};
 use super::*;
 use crate::textures::town as sheet;
 
@@ -40,7 +41,12 @@ pub struct Townsfolk {
 
 /// The townsfolk models, in the order [`crate::town::Role::ALL`] lists the
 /// roles.
-pub const TOWNSFOLK: [Model; 3] = [Model::Merchant, Model::Trainer, Model::Jeweller];
+pub const TOWNSFOLK: [Model; 4] = [
+    Model::Merchant,
+    Model::Trainer,
+    Model::Jeweller,
+    Model::Smuggler,
+];
 
 /// Where `model`'s head turns and its eyes are, if it is one of the
 /// townsfolk.
@@ -61,6 +67,10 @@ pub fn townsfolk(model: Model) -> Option<Townsfolk> {
             neck: JEWELLER_NECK,
             eyes: JEWELLER_NECK + JEWELLER_HEAD + Vec3::new(0.0, 0.0, -0.06),
         }),
+        Model::Smuggler => Some(Townsfolk {
+            neck: SMUGGLER_NECK,
+            eyes: SMUGGLER_NECK + SMUGGLER_HEAD + Vec3::new(0.0, 0.0, -0.06),
+        }),
         _ => None,
     }
 }
@@ -74,6 +84,7 @@ pub fn build_townsfolk(model: Model) -> Option<[MeshData; 2]> {
     match model {
         Model::Merchant => merchant(&mut art),
         Model::Jeweller => jeweller(&mut art),
+        Model::Smuggler => smuggler(&mut art),
         _ => trainer(&mut art),
     }
     let [body, head, ..] = art.split();

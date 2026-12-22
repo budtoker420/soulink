@@ -1015,8 +1015,8 @@ pub fn use_cue(used: Used, chests: &[Chest]) -> Option<Cue> {
         }
         Used::Stairs => Some(Cue::new(SoundId::Stairs)),
         // The portal and the townsfolk speak for themselves (see
-        // `portal_cue` and `greet_cue`).
-        Used::Portal | Used::Dealt(_) => None,
+        // `portal_cue`, `greet_cue` and `turned_away_cue`).
+        Used::Portal | Used::Dealt(_) | Used::TurnedAway(_) => None,
         Used::SecretDoor(x, y) => {
             Some(Cue::new(SoundId::SecretDoor).at(Vec2::new(x as f32 + 0.5, y as f32 + 0.5)))
         }
@@ -1174,8 +1174,16 @@ pub fn greet_cue(role: crate::town::Role, pos: Vec2) -> Option<Cue> {
         // The jeweller hums a greeting as the merchant does, pitched up:
         // a smaller, brisker voice, until it has one of its own.
         crate::town::Role::Jeweller => (SoundId::GreetMerchant, 1.1),
+        // And the smuggler's is lower and slower, under the breath.
+        crate::town::Role::Smuggler => (SoundId::GreetMerchant, 0.9),
     };
     Some(Cue::new(id).at(pos).rate(rate))
+}
+
+/// One of the townsfolk at `pos` turning a Thief away: a short grunt, with
+/// nothing of a greeting in it.
+pub fn turned_away_cue(pos: Vec2) -> Option<Cue> {
+    Some(Cue::new(SoundId::GreetTrainer).at(pos).rate(1.1))
 }
 
 /// How a sound at a place is heard from the listener.

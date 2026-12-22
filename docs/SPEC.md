@@ -120,6 +120,14 @@ hub between layers: no enemies, no combat, nothing to smash or to find.
   gives, and rings, amulets and trinkets for twice, and sells jewellery
   finer than anything on the merchant's stall (section 4.5). The prompt
   is "Sell jewellery".
+- **(proposed)** **The black market.** To a Rogue with Thief (section 4.6)
+  the merchant and the jeweller say one short, unfriendly thing each and
+  trade nothing. A trader in an ash-grey cloak and hood stands at the dead
+  end of the south lane instead, behind the cart, out of the square's
+  light and out of its sight, and deals with a Thief alone: for anyone
+  else nobody is there. The prompt is "Black market". What the trader asks,
+  pays and lays out is in section 4.5. The trainer teaches a Thief as
+  anybody. A save keeps the trader's goods, and which are unidentified.
 - **Leaving**: a portal in [Town] returns the player to the dungeon. Its
   prompt says which layer it leads to, or on a visit by waystone which
   floor it leads back to.
@@ -357,6 +365,7 @@ keeps.
   | Weapon | First step | Second step | Finisher | Heavy |
   |---|---|---|---|---|
   | Sword | A slanting cut; a level cut | A rising cut; a thrust | Straight down from overhead; a backhand that runs on a whole turn | The slanting cut, made big |
+  | Dagger | Punched straight out; a flick of the wrist across | The fist turned over and driven in from the left; brought up from the hip | Turned point down in the fist and driven in from over the shoulder; in to the hilt and twisted | A long lunge behind the point |
   | Axe | Hacked down from the shoulder; swung in level | A backhand that hooks and hauls back; a backhand chop | Split straight down; slung in from the right, caught, and torn through | Felled in on a slant, sunk deep and wrenched out |
   | Mace | Hammered down; clubbed in from the right | Clubbed in from the left; swung up underarm | Dropped from overhead, bouncing twice; swung a whole circle and down | Down from overhead, thrown back up by the blow |
   | Greataxe | Reaped level; felled from the shoulder | Reaped back; hooked up from low on the left | Split straight down; cloven from over the left shoulder | A slanting sweep through the whole view |
@@ -365,7 +374,8 @@ keeps.
   | Spear | A thrust at the chest; one up from the hip | A thrust from the left; one down over a guard | A long lunge; driven in low and heaved up | The whole length run in, held, and dragged free |
 
   An axe sticks a moment where it bites, a mace and a warhammer spring back
-  off the blow, and a spear is never swung. What shoots has ways of its own
+  off the blow, and a spear is never swung. A dagger is hardly drawn back
+  at all and is home again when a sword would still be going round. What shoots has ways of its own
   too, also taken in turn, and all are on the mark as the shot leaves:
   - **Bow** (two): raised onto the mark from below, or brought down onto it
     from above. The arrow comes up onto the string as the draw begins, and
@@ -434,6 +444,21 @@ keeps.
   enemy archer's 8, and the edge of a room about the edge of the fight. A
   crossbow's bolt costs the stamina an arrow does; it is quick to loose
   (0.32 s) and slow to span again (0.95 s).
+- **(proposed)** **What lasts on an enemy.** An enemy can be left with
+  something that wears it down after the blow: so far only the Rogue's
+  poison, from their passive (section 4.6). Each hit with a dagger or a
+  sword gives a dose. The first lasts 3 s and each one after adds 1 s to
+  what is left, up to 7; the poison grows a dose stronger with each, up to
+  five, and then only keeps going. It takes its toll every half second. A
+  dose is 4% of what the weapon deals a second before attributes, times
+  spell power, so Wisdom and Strong Brew make it stronger and Strength
+  does not; five doses are a fifth of the weapon's damage a second. Poison
+  is no blow: it does not shove, stagger or wake anyone, no trait or
+  enchant of a blow's adds to it, and it bites elites and bosses alike.
+  What it kills the player has killed, for experience, coin and loot. What
+  is poisoned is tinted green, more the stronger it is, and fades as it
+  runs out; a drip is heard as a dose goes in and, quieter, as it bites.
+  Poison is over in a moment and is not saved.
 - **(proposed)** **Mana.** A cast costs 6.2 mana with a staff and 2.8
   with a wand; an empty pool fizzles. Mana comes back at 3 a second, before
   perks (Wellspring, section 4.6). A Mage's full pool on the first floor
@@ -676,7 +701,7 @@ keeps.
   carries what is rolled from the floor's seed: about a third come
   bare-handed, most of the rest carry a sword, an axe or a mace, about one
   in seven a bow, a few a greataxe or a spear, and from the second floor
-  down a few a staff, a wand, a crossbow or a warhammer. Elites are nearly
+  down a few a staff, a wand, a crossbow, a warhammer or a dagger. Elites are nearly
   always armed, often with a greataxe, a warhammer or a sword.
 - A weapon changes how its skeleton fights, against the same skeleton
   bare-handed (damage 21, reach 0.45, windup 0.45 s, recovery 0.8 s):
@@ -684,6 +709,7 @@ keeps.
   | Weapon | Damage | Reach | Windup | Recovery | Half-arc |
   |---|---|---|---|---|---|
   | Sword | 1.2 x | 0.75 | 1 x | 1 x | 55 |
+  | Dagger | 1 x | 0.62 | 0.85 x | 0.75 x | 45 |
   | Axe | 1.35 x | 0.7 | 1.25 x | 1.15 x | 55 |
   | Mace | 1.5 x | 0.65 | 1.5 x | 1.3 x | 45 |
   | Greataxe | 1.8 x | 1.0 | 2 x | 1.6 x | 70 |
@@ -897,9 +923,10 @@ keeps.
   - **How many.** A first floor pays about two and a half, most of them
     from its two troves. A cleared first layer brings ten to twenty-five.
 - **(proposed)** **Forms.** Every weapon is made as one of the forms of its
-  kind, seventy in all and at least six to a kind: a sword may be a
+  kind, seventy-seven in all and at least six to a kind: a sword may be a
   falchion, a rapier or a flamberge, an axe a hatchet, a cleaver or a
-  sickle, a crossbow an arbalest or a repeater. The form gives the weapon
+  sickle, a dagger a stiletto or a kris, a crossbow an arbalest or a
+  repeater. The form gives the weapon
   its name and its looks: it has a model of its own, seen on the floor, in
   the hand and in its picture. It fights as its kind does. A
   lighter form deals 2 to 10% less damage and carries one bonus more, on
@@ -910,12 +937,17 @@ keeps.
   for each second of its own attack time, so a slow greataxe hits about
   twice as hard as a quick sword and the two are level over a fight. A
   common weapon on the first floor deals, a second: 18 with a sword, an axe
-  or a mace, 19 with a greataxe, a spear or a quarterstaff, 17.5 with a warhammer (a little
+  or a mace, 19 with a dagger, a greataxe, a spear or a quarterstaff, 17.5 with a warhammer (a little
   less, for the footing it breaks), 13 with a bow or a crossbow (about a
   quarter less than a sword, for fighting from range), 17 with a staff and
   19 with a wand. So the spear's quick thrust hits about as hard as a
   sword's cut, and the crossbow's slow bolt about twice as hard as an
   arrow and the warhammer's blow a little harder than a greataxe's. The
+  dagger is the quickest thing there is (0.08 s to strike, 0.24 to
+  recover), so each stab is light, and it has to be close: it reaches 0.95
+  tiles, 40 degrees either side, and shoves least of all with a blade. It
+  is the Rogue's alone, whose poison makes up for the light blow, and
+  skeletons carry one from the second floor down. The
   spear reaches furthest of anything (1.65 tiles) in the narrowest arc (22
   degrees either side) and shoves least; the warhammer reaches 1.2 tiles,
   the least of the two-handers, and has the most impact and knockback of
@@ -945,7 +977,7 @@ keeps.
 
     | Piece | May carry |
     |---|---|
-    | Sword, axe, mace, greataxe, quarterstaff, spear, warhammer | Leeching, Runed, Sundering, Cruel, Flurry, Giant-slayer, Berserk, Plunder |
+    | Sword, dagger, axe, mace, greataxe, quarterstaff, spear, warhammer | Leeching, Runed, Sundering, Cruel, Flurry, Giant-slayer, Berserk, Plunder |
     | Bow, crossbow | Leeching, Runed, Sundering, Cruel, Flurry, Ambush, Giant-slayer, Steady |
     | Staff, wand | Leeching, Sundering, Cruel, Flurry, Ambush, Giant-slayer, Steady, Siphoning |
     | Shield | Thorns, Riposte, Reaver |
@@ -1094,7 +1126,14 @@ keeps.
   restores 45 health on the first floor, about a quarter of a starting
   Barbarian's, and 30% of that more for every floor further down, as what
   an enemy's blow takes after armour grows; a mana potion restores 35
-  mana, 10% more for every floor down.
+  mana, 10% more for every floor down. **(proposed)** Two are for a Rogue
+  alone, and anyone else is told so and keeps them. A **smoke bomb** bursts
+  at the thrower's feet: every enemy within 5 tiles but a sub-boss or a
+  boss loses the player for 4 s and stands as one that never noticed them,
+  so a blow out of the smoke is a blow at one unaware; being struck brings
+  it round. A **venom vial** goes over the blades: the next 12 hits that
+  poison give a dose twice as strong. Only the black market sells either
+  (below), and neither is found in the dungeon.
 - **Currency** is found during a run and spent in [Town] on consumables,
   weapons, armour and training. Unwanted items can be sold there for currency.
 - **(proposed)** **What pays.** Coin is found, not paid out like wages: an
@@ -1122,7 +1161,8 @@ keeps.
   bonuses. An enchant adds nothing of its own: rarity sets how many a
   piece carries, and so already prices them. A valuable's worth is its
   kind's times its rarity's own for valuables (above), and nothing else. A health
-  potion is worth 15, a mana potion 12, a sight elixir 30, a waystone 60.
+  potion is worth 15, a mana potion 12, a sight elixir 30, a waystone 60,
+  a smoke bomb 24 and a venom vial 20.
   All of it is 20%
   more for every floor of the item's level, but a torch and a lantern,
   worth 10 and 75 wherever they are found.
@@ -1147,6 +1187,39 @@ keeps.
   trinkets, uncommon 45 times in 100, rare 40 and epic 15, never common
   and never legendary. An epic is what the merchant never has. On the
   first visit back they ask 550 to 1,950 coin.
+- **(proposed)** **The black market** (section 4.6, Thief) asks one and a
+  half times its worth for gear, three quarters of what the honest ask,
+  and its worth for a consumable as everyone does. It pays two fifths of
+  its worth for a valuable and a fifth for a ring, an amulet or a trinket,
+  a little under the jeweller, and an eighth for anything else. Its goods
+  are made afresh for each visit as the merchant's are: three to five
+  health potions, now and then a mana potion, a sight elixir one visit in
+  two, two or three smoke bombs, two or three venom vials, a torch, a
+  lantern, and ten pieces of gear: two weapons, a shield, a cloak, three
+  pieces of armour, a ring, an amulet and a trinket. Six are known, and as
+  plain as the merchant's. **Four are unidentified**: shown by kind and
+  make only ("Unidentified Kris", "Dagger, one-handed"), with no rarity,
+  number, bonus, enchant or comparison on the row or the card, until they
+  are bought. An unidentified piece costs two and a half times what a
+  common one of its make is worth with no bonus, whatever it is, so its
+  price gives nothing away. It may be anything: common 40 in 100, uncommon
+  32, rare 20, epic 7, legendary 1. On average it is worth a little more
+  than it costs, where a known piece costs half as much again as it is
+  worth, so it is a gamble but never the worse deal. A piece sold back is
+  known, and has a known piece's price. What is found in the dungeon is
+  always identified.
+- **(proposed)** **Paying in treasure** (section 4.6, Barter). The merchant
+  and the jeweller take a Barter Rogue's valuables in place of coin, each
+  for the whole of its worth, twice what the jeweller gives in coin.
+  Selling still pays coin, as for anyone. What is handed over is chosen for
+  the player: the most treasure that, with coin for the rest, meets the
+  price exactly; or if nothing does, the pieces that come to the least over
+  it, since no change is given. So nothing dear goes where something
+  cheaper would do. Before anything is bought the status bar says what will
+  be handed over and what is lost ("You hand over 2 treasures worth 38 and
+  7 coin", "Gold Brooch worth 30, 6 over"), and the pieces are framed in
+  gold in the pack. A price shows red only when treasure and coin together
+  fall short. Treasure handed over joins the keeper's goods.
 - **(proposed)** **The merchant's goods.** Made afresh for each visit, for
   the player's class and the first floor of the layer below: three to five
   health potions, two to four mana potions for a class that spends mana,
@@ -1175,7 +1248,13 @@ keeps.
   of all that.** A first layer's fetch 150 to 900 coin at the jeweller's,
   about a third of the coin found again, and a quarter of that at the
   merchant's: a piece or two more of the merchant's gear, or most of the
-  way to one of the jeweller's, never two of those.
+  way to one of the jeweller's, never two of those. **(proposed)** A Rogue
+  with Barter finds no coin, but what their luck turns up sells for about
+  half as much again, which pays the trainer, and their treasure counts for
+  about 800 to 1,500 at the counter: in all four pieces of gear or so, to
+  another Rogue's three. A Thief, with cheaper goods and a slightly poorer
+  price for valuables, buys about four at the black market and has a
+  couple of smoke bombs and vials besides.
 
 ### 4.6 Character growth
 - Experience from kills and finds, levels from experience, attribute points
@@ -1314,6 +1393,10 @@ keeps.
   | Necromancer | Last Rites | 4 | 550 | What it raises fights on for 5 more seconds |
   | Necromancer | Black Well | 6 | 1,100 | 30% more maximum mana |
   | Necromancer | Black Tongue | 9 | 2,800 | 15% more damage with staves and wands |
+  | Rogue | Soft Soles | 2 | 150 | Walks and runs 7% faster |
+  | Rogue | Knife Work | 4 | 550 | 10% more damage with melee weapons and bare hands |
+  | Rogue | Catch Breath | 6 | 1,100 | Stamina comes back 30% faster |
+  | Rogue | Strong Brew | 9 | 2,800 | 25% more spell power, and so poison that much stronger |
 
   The Barbarian's make a heavy hitter harder to bring down, the Ranger's
   are for the bow and the legs, the Mage's are all magic, and the Monk's,
@@ -1401,6 +1484,7 @@ keeps.
   | Mage | A master of magic but physically incapable. |
   | Monk | Tanky, with limited weaponry. |
   | Necromancer | Reanimates the dead. |
+  | Rogue | Conniving and tricky. |
 
   **(proposed)** The classes as they start:
 
@@ -1411,6 +1495,7 @@ keeps.
   | Mage | 5 | 5 | 8 | 9 | 15 | 14 | Intelligence, Wisdom | Wand | Focus | Cloak |
   | Monk | 12 | 15 | 11 | 10 | 5 | 7 | Vitality, Strength | Quarterstaff | None | Cloak |
   | Necromancer | 5 | 8 | 8 | 7 | 15 | 14 | Intelligence, Wisdom | Staff | Focus, with a wand | Cloak |
+  | Rogue | 10 | 9 | 13 | 14 | 6 | 9 | Dexterity, Agility | Dagger | Shield | Cloak |
 
   Each sets out with its weapon in hand, a plain chest piece (a hauberk,
   a jerkin, a robe, a vestment), two health potions (the Mage a mana
@@ -1422,6 +1507,8 @@ keeps.
   carries one. Its bare hands deal 5 points more than anyone else's
   (before Strength), about a common sword's damage a second on the first
   floor, with a fist's reach and speed, so it can fight without one.
+  **(proposed)** The Rogue's is the **dagger** (section 4.5), and it fights
+  with swords too: both are light weapons, which its poison coats.
 
 - **Traits**: at the start of a run the player may pick one trait for their
   class, or none. A trait is free, needs no training, and reshapes how the
@@ -1440,7 +1527,8 @@ keeps.
   | Mage | Believer | Each point of Wisdom counts as 0.7 of a point of Vitality towards maximum health. | 40% less spell power |
   | Monk | Ironfist **(proposed)** | Each floor completed bare-handed, down its stairs or through its boss's portal, adds 2 Strength, up to 25 floors. A run with it sets out bare-handed. | No weapon can be equipped: the inventory refuses one, the merchant stocks none and loot leans to no kind of weapon |
   | Monk | Master's Disciple **(proposed)** | 100% more experience from everything. | 100% less coin found: none at all from kills, chests or secret rooms. Coin from selling is not found and still pays |
-
+  | Rogue | Barter **(proposed)** | The merchant and the jeweller take treasure in place of coin, at the whole of its worth (section 4.5). Luck with everything found in the dungeon is 150% better, two and a half times anyone's: the first floor gives what others find on the thirty-first. Luck that grows with depth and this together stop at three times, where depth alone stops, so legendaries stay a real event. | 100% less coin found, as for a Master's Disciple. The trainer takes nothing but coin: selling gear, or treasure to the jeweller, pays for lessons |
+  | Rogue | Thief **(proposed)** | The black market deals with them (sections 4.1b and 4.5): gear for three quarters of the honest price, and the smoke bombs and venom vials only a Rogue can use. | The merchant and the jeweller will not trade with them, and four of the black market's ten pieces of gear are unidentified |
   | Necromancer | Gravelord **(proposed)** | A quarter of those raised rise as elites. | 7 less Intelligence, and elites are 60% more common on every floor |
   | Swashbuckler | Captain **(proposed)** | A deckhand fights alongside (below). After each swing of the player's that lands, its next blow is followed straight by another. | Nothing |
 
@@ -1461,7 +1549,13 @@ keeps.
   currency, upgrade stations in the dungeon, pricier merchants). Since guns
   come only with it, there are no guns at 1.0.
 - **(proposed)** **Starting passives**: what a class has from the start,
-  whatever else is picked. Only the Mage has one, *Cracked the Books*: 20%
+  whatever else is picked. **(proposed)** The Rogue's is *Poisoned Weapon*:
+  every hit with a light weapon, a dagger or a sword, poisons, for 3 s at
+  first and for longer and harder with each hit after (section 4.3), by the
+  character's spell power. With it a Rogue with a dagger who keeps up
+  brings a boss down in about nine tenths of the time a Barbarian with a
+  sword takes, having to stand closer to do it. The Mage has *Cracked the
+  Books*: 20%
   more maximum mana (spell memory, until that has a system of its own),
   spell power and casting speed. The draft's price, 7 Vitality, is already
   in the class's attributes: the Mage starts with 5.
@@ -1507,7 +1601,8 @@ keeps.
   health and whether they had noticed the player, which chests are open,
   what is smashed, what lies on the ground, what is on the map, which
   secret doors are found, and an open portal, a fallen boss's or one a
-  waystone called up. In [Town], the merchant's goods and the jeweller's as they stand, and on
+  waystone called up. In [Town], the merchant's goods and the jeweller's as they stand (and for
+  a Thief the black market's, with which of them are unidentified), and on
   a visit by waystone the floor it goes back to (section 4.1c). What is over in a moment is not kept: a
   swing half made, an arrow in the air, an enemy's raised arm, and
   **(proposed)** a skill's cooldown, so a character carried on finds
@@ -1598,7 +1693,8 @@ keeps.
   and more is never quieter; a lesson learned rings a small bronze bell;
   the merchant and the trainer greet the player without words, a pedlar's
   hum and an old soldier's grunt, low in the mix; the jeweller hums as the
-  merchant does, a little higher, until there is a voice for it. A coffer
+  merchant does, a little higher, until there is a voice for it, and the
+  black market's trader lower. A Thief is turned away with a grunt. A coffer
   struck sounds as wood does, dull and low, and a reliquary breaks as clay
   does, higher. `--sounds` writes
   `town.wav`: [Town] left to itself, then a greeting, buying and selling, a
@@ -1765,7 +1861,9 @@ keeps.
   right click, buys or sells. **The jeweller's screen** is the same one
   with the jeweller's goods and prices, headed "Jeweller" over
   "Jewellery"; what the jeweller will not take says so where its price
-  would be.
+  would be. **The black market's screen** is the same one again, headed
+  "Black Market"; the card of an unidentified piece says what sort of thing
+  it is and that the rest shows once it is bought.
 - **The trainer's screen** lists everything the class can learn, in order,
   a row each: its sigil, its name and what it does, whether it is learned,
   ready to train or locked, the level it needs and its price. **(proposed)**
@@ -1953,8 +2051,9 @@ to hold every one, in the order they are declared. All of it is in
 | Valuable | `valuables.rs`, `Valuable::def` | A kind and its row: name, save word, worth, how often it turns up, picture, and the model it lies on the floor as. Then the picture. |
 | Trove | `loot.rs`, `Trove::def` | A kind and its row: name, how many things it holds, the share of them that are valuables, what the rest are rolled as, its luck. Then the prop that stands for it. |
 | Prop | `decor.rs`, `PropKind::def` | A kind and its row: name, model, what it is made of, radius, blows to smash, what its loot is rolled as, how it sounds struck, its letter on the printed map. Then a model, and where it stands (`Placer::furnish`, or `Theme::trove` for a trove). |
-| Keeper | `shop.rs`, `Keeper::def` | One of the townsfolk who trade, and their row: name, a few words on their trade, the heading over their goods, what share of its worth they pay for a thing or that they will not take it, what they say then, their markup, and what they lay out. Then someone to stand in [Town] for them (`town.rs`), with a model. |
-| Potion or other consumable | `items.rs`, `Consumable::def` | A kind and its row: name, key, worth, what it says it does. Then what using it does (`potions.rs`), a model, an icon, and where it is found and sold. |
+| Keeper | `shop.rs`, `Keeper::def` | One of the townsfolk who trade, and their row: name, a few words on their trade, the heading over their goods, what share of its worth they pay for a thing or that they will not take it, what they say then, their markup, and what they lay out. Then who they will trade with (`trades_with` in `black_market.rs`), and someone to stand in [Town] for them (`town.rs`), with a model. |
+| Potion or other consumable | `items.rs`, `Consumable::def` | A kind and its row: name, key, worth, what it says it does. Then the one class that can use it if it is not for all, what using it does (`potions.rs`, or `world.rs` for what is thrown), a model, an icon, and where it is found and sold. |
+| Lasting effect | `poison.rs`, `Lasting::def` | A kind and its row: how long the first dose lasts, what each more adds, the longest it runs, how many doses it grows by, how often it takes its toll. Then whatever gives a dose of it (`Ails::dose`), its tint in `anim.rs` and its sounds. |
 | Trained perk | `training.rs`, a `PerkDef` in its class's list | One row: key, name, what it says, sigil, level, price, effects. And the sigil's picture. The class screen has room for six lines to a class, the perks and the skills together, or four for a class that picks a weapon to specialise in. |
 | Skill | `skills.rs`, `Skill::def` | A kind and its row: name, what it says, key, cost in stamina or mana, cooldown, what it needs in hand, windup and recovery, sigil. Then what it does as it lands, its arm in `Combat::land_skill`, which the compiler lists; a row in its class's training list (`training.rs`) with its save key, level and price; the sigil's picture, which is its well on the HUD too; its sounds, its arms in `skill_started_cue` and `skill_landed_cue` in `sound/mod.rs`, which the compiler lists; and its motion in the hand in `moves/` (`skill_overlay`, or the melee, bow or staff pose it changes), which the compiler does not list, since a skill with no motion of its own is left at the weapon's. Each class has one skill to a key, or none at all (the Monk). |
 | Particle effect | `particles.rs`, `Effect::def` | A kind and its row: how many flecks, how fast, how far they spread and from how wide a place, gravity, drag, life, size, shape, whether they gather out of nothing, three colours, whether they are lit or glow, and whether they lie on the floor or are gone when they reach it. Then whatever sets it off, with one call to `Particles::burst`: an event of the fight in `particles/hooks.rs`, or anywhere else that has the world. Poison, Raise and Gunsmoke have rows and nothing yet that sets them off. |
@@ -1962,9 +2061,9 @@ to hold every one, in the order they are declared. All of it is in
 | Trait | `traits.rs`, `Trait::def` | A kind and its row: name, key, class, what it gives and costs, sigil, effects. Then its arm in what a kill, a tick and the gauge do, which the compiler lists. The class screen has room for two to a class. |
 | Texture layer | `textures/mod.rs`, `LAYERS` | A number and a row: name, what paints it, whether it is a patched picture or a finish that must tile. |
 
-Not in a table yet: anything that lasts on a fighter (a poison, a slow, a
-potion that wears off), for which there is no system at all beyond the
-sight elixir's one timer.
+Not in a table yet: anything that lasts on the player (a slow, a potion
+that wears off), for which there is no system beyond the sight elixir's
+one timer and a venom vial's count of hits.
 
 ## 7. Never **(proposed)**
 

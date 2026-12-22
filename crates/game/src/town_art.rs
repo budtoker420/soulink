@@ -43,6 +43,7 @@ pub fn model_of(role: Role) -> Model {
         Role::Merchant => Model::Merchant,
         Role::Trainer => Model::Trainer,
         Role::Jeweller => Model::Jeweller,
+        Role::Smuggler => Model::Smuggler,
     }
 }
 
@@ -78,6 +79,7 @@ pub fn npc_pose(npc: &Npc, player: Vec2, time: f32) -> NpcPose {
         Role::Merchant => 0.0,
         Role::Trainer => 2.3,
         Role::Jeweller => 4.1,
+        Role::Smuggler => 5.6,
     };
     // A breath every four seconds or so; a slow shift of weight from one
     // foot to the other, about the feet.

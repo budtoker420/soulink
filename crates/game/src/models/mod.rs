@@ -54,6 +54,7 @@ mod rat;
 mod regalia;
 mod satchel;
 mod skeleton;
+mod smuggler;
 mod square;
 #[cfg(test)]
 mod tests;
@@ -294,6 +295,10 @@ pub enum Model {
     Dagger,
     SmokeBomb,
     VenomVial,
+    /// One of the townsfolk, for a Thief: a lean figure in an ash-grey
+    /// cloak and hood, holding it open on the wares inside. Whole here;
+    /// drawn as body and turning head (see [`build_townsfolk`]).
+    Smuggler,
     /// A weapon in one of its named forms, held as its kind's plain model
     /// is and lying on the floor as itself (see [`arsenal`]).
     Arm(Form),
@@ -430,7 +435,7 @@ impl Model {
         }
     }
 
-    pub const ALL: [Model; 84] = [
+    pub const ALL: [Model; 85] = [
         Model::Skeleton,
         Model::Rat,
         Model::Ghoul,
@@ -515,6 +520,7 @@ impl Model {
         Model::Dagger,
         Model::SmokeBomb,
         Model::VenomVial,
+        Model::Smuggler,
     ];
 
     /// Things that lie on the floor as loot, each built resting on y = 0
@@ -628,6 +634,7 @@ impl Model {
             Model::Dagger => "dagger",
             Model::SmokeBomb => "smoke-bomb",
             Model::VenomVial => "venom-vial",
+            Model::Smuggler => "smuggler",
             Model::Arm(_)
             | Model::Gear(_)
             | Model::Prize(_)
@@ -677,6 +684,7 @@ impl Model {
                     | Model::Reliquary
                     | Model::Jeweller
                     | Model::Showcase
+                    | Model::Smuggler
             )
     }
 
@@ -933,6 +941,7 @@ pub fn build(model: Model) -> MeshData {
         Model::Dagger => arsenal::daggers::dagger(&mut art),
         Model::SmokeBomb => smoke_bomb(&mut art),
         Model::VenomVial => venom_vial(&mut art),
+        Model::Smuggler => smuggler::smuggler(&mut art),
         Model::Arm(form) => arsenal::build(form, &mut art),
         Model::Gear(base) => match base.def().piece {
             Piece::Armour(_) => wardrobe::build(base, &mut art),

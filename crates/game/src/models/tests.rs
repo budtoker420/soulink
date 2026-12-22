@@ -15,7 +15,7 @@ fn budget(m: Model) -> usize {
         | Model::CaveTroll => 2000,
         Model::Skeleton | Model::Rat | Model::Ghoul | Model::Bloat => 1600,
         // The townsfolk are people, as the creatures are.
-        Model::Merchant | Model::Trainer | Model::Jeweller => 1600,
+        Model::Merchant | Model::Trainer | Model::Jeweller | Model::Smuggler => 1600,
         // The stall is a counter and a good few small things on it.
         Model::Stall => 800,
         // The showcase is a counter with trays of small things on it.

@@ -952,6 +952,12 @@ pub fn barters(ch: &Character) -> bool {
     live(ch) == Some(Trait::Barter)
 }
 
+/// Whether the honest merchants know the character for a thief and turn
+/// them away, and the black market deals with them ([`crate::black_market`]).
+pub fn shunned(ch: &Character) -> bool {
+    live(ch) == Some(Trait::Thief)
+}
+
 /// What luck with loot is multiplied by for one with `run_trait`: two and a
 /// half times for one who barters, 1 for anyone else (see
 /// [`crate::classes::Wearer::luck`]).
@@ -1885,7 +1891,7 @@ mod in_the_world {
         assert_eq!(disciple.character.currency, 0, "and none with it");
         // Coin from selling is not found, and still pays.
         let place = crate::items::Place::Equipped(crate::items::Slot::Chest);
-        let mut stock = crate::shop::Stock { items: Vec::new() };
+        let mut stock = crate::shop::Stock::default();
         let paid = crate::shop::sell(&mut disciple.character, &mut stock, place).unwrap();
         assert!(paid > 0);
         assert_eq!(disciple.character.currency, paid);

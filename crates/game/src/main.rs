@@ -8,6 +8,7 @@ mod allies;
 mod anim;
 mod barter;
 mod bestiary;
+mod black_market;
 mod class_ui;
 mod classes;
 mod cli;

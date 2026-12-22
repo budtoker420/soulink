@@ -118,6 +118,10 @@ impl Doing {
                 ..
             } => "Trading with the jeweller".to_string(),
             Self::Playing {
+                dealing: Some(Role::Smuggler),
+                ..
+            } => "Trading in the dark".to_string(),
+            Self::Playing {
                 at: Where::Town, ..
             } => format!("In {}", town::NAME),
             Self::Playing {

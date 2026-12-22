@@ -5,7 +5,8 @@
 //! lane leading off south to a dead end where a cart stands. The merchant keeps a stall
 //! on the west side of the square and the trainer a practice post on the
 //! east; the jeweller sits behind a showcase in the square's north-east
-//! corner. No enemies, no chests, no secret doors, no stairs.
+//! corner. A corner at the lane's dead end is kept for one who trades out
+//! of sight. No enemies, no chests, no secret doors, no stairs.
 
 use crate::{Floor, FloorKind, Room, Tile};
 
@@ -29,7 +30,7 @@ const PLAN: [&str; 17] = [
     "######...............######",
     "############...############",
     "############...############",
-    "############.c.############",
+    "############.cB############",
     "###########################",
 ];
 
@@ -103,6 +104,9 @@ pub enum Mark {
     Jeweller,
     /// The jeweller's showcase, between the jeweller and the square.
     Showcase,
+    /// The black market trader's corner, at the dead end behind the cart.
+    /// The game has somebody in it for a Thief and for nobody else.
+    Smuggler,
 }
 
 impl Mark {
@@ -123,10 +127,11 @@ impl Mark {
             Mark::Bench => 'n',
             Mark::Jeweller => 'J',
             Mark::Showcase => 'j',
+            Mark::Smuggler => 'B',
         }
     }
 
-    pub const ALL: [Mark; 14] = [
+    pub const ALL: [Mark; 15] = [
         Mark::Portal,
         Mark::Arrival,
         Mark::Merchant,
@@ -141,6 +146,7 @@ impl Mark {
         Mark::Bench,
         Mark::Jeweller,
         Mark::Showcase,
+        Mark::Smuggler,
     ];
 
     /// Whether the player cannot walk through it. They arrive on open
@@ -352,6 +358,7 @@ mod tests {
             Mark::Dummy,
             Mark::Well,
             Mark::Cart,
+            Mark::Smuggler,
         ] {
             assert_eq!(plan.all(mark).count(), 1, "{mark:?}");
         }
@@ -374,7 +381,13 @@ mod tests {
                 .into_iter()
                 .any(|(dx, dy)| reach.contains(&((x as i32 + dx) as u32, (y as i32 + dy) as u32)))
         };
-        for mark in [Mark::Trainer, Mark::Stall, Mark::Portal, Mark::Well] {
+        for mark in [
+            Mark::Trainer,
+            Mark::Stall,
+            Mark::Portal,
+            Mark::Well,
+            Mark::Smuggler,
+        ] {
             assert!(beside(plan.one(mark)), "{mark:?} cannot be walked up to");
         }
         // Nothing is cut off by what stands in the way.

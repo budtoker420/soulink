@@ -1004,6 +1004,16 @@ impl<'a> Smith<'a> {
         self.consumable(Consumable::SightElixir)
     }
 
+    /// A smoke bomb, for a Rogue to vanish in.
+    pub(crate) fn smoke_bomb(&mut self) -> Item {
+        self.consumable(Consumable::SmokeBomb)
+    }
+
+    /// A vial of venom for a Rogue's blades.
+    pub(crate) fn venom_vial(&mut self) -> Item {
+        self.consumable(Consumable::VenomVial)
+    }
+
     /// A waystone: set down, it opens a portal to town and back.
     pub(crate) fn waystone(&mut self) -> Item {
         self.consumable(Consumable::Waystone)

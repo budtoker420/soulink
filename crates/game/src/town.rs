@@ -9,7 +9,7 @@ use dungeon::{Floor, Tile};
 use engine::glam::Vec2;
 
 use crate::{
-    collision,
+    black_market, collision,
     grid::TileGrid,
     interact,
     inventory_ui::ScreenInput,
@@ -32,11 +32,19 @@ pub enum Role {
     Trainer,
     /// Buys jewellery for far more than the merchant does, and sells it.
     Jeweller,
+    /// The black market's trader, at the lane's dead end: there for a Thief
+    /// and for nobody else ([`crate::black_market`]).
+    Smuggler,
 }
 
 impl Role {
     #[cfg(test)]
-    pub const ALL: [Role; 3] = [Role::Merchant, Role::Trainer, Role::Jeweller];
+    pub const ALL: [Role; 4] = [
+        Role::Merchant,
+        Role::Trainer,
+        Role::Jeweller,
+        Role::Smuggler,
+    ];
 
     /// What the use key does with them, as the prompt says it.
     pub fn deal(self) -> &'static str {
@@ -44,6 +52,17 @@ impl Role {
             Role::Merchant => "Trade",
             Role::Trainer => "Train",
             Role::Jeweller => "Sell jewellery",
+            Role::Smuggler => "Black market",
+        }
+    }
+
+    /// What they say to a Thief in place of trading, if they are one of the
+    /// honest keepers. The trainer teaches anyone who pays.
+    pub fn refusal(self) -> Option<&'static str> {
+        match self {
+            Role::Merchant => Some(black_market::MERCHANT_REFUSES),
+            Role::Jeweller => Some(black_market::JEWELLER_REFUSES),
+            Role::Trainer | Role::Smuggler => None,
         }
     }
 
@@ -54,6 +73,7 @@ impl Role {
         match self {
             Role::Merchant => Some(Keeper::Merchant),
             Role::Jeweller => Some(Keeper::Jeweller),
+            Role::Smuggler => Some(Keeper::Smuggler),
             Role::Trainer => None,
         }
     }
@@ -319,7 +339,8 @@ impl Layout {
                     | Mark::Arrival
                     | Mark::Merchant
                     | Mark::Trainer
-                    | Mark::Jeweller => return None,
+                    | Mark::Jeweller
+                    | Mark::Smuggler => return None,
                 };
                 Some(Fixture {
                     kind,
@@ -349,6 +370,13 @@ impl Layout {
                     role: Role::Jeweller,
                     pos: centre(plan.one(Mark::Jeweller)),
                     yaw: west,
+                },
+                // Behind the cart, their back to the wall, watching the
+                // lane they would be come at by.
+                Npc {
+                    role: Role::Smuggler,
+                    pos: centre(plan.one(Mark::Smuggler)),
+                    yaw: north,
                 },
             ],
             fixtures,
@@ -384,6 +412,9 @@ pub struct Town {
     pub stock: Stock,
     /// What the jeweller has for sale this visit.
     pub jewels: Stock,
+    /// What the black market has for sale this visit: nothing but for a
+    /// Thief.
+    pub contraband: Stock,
     /// The depth the portal leads to: the first floor of the layer the
     /// player has yet to enter, or on a visit by waystone (spec 4.1c) the
     /// floor they came from.
@@ -419,7 +450,11 @@ impl World {
     /// the floor at `leads_to`, the merchant's goods are that visit's own:
     /// not the ones laid out before the layer.
     pub(crate) fn arrive_in_town(&mut self, leads_to: u32, visit: bool) {
-        let layout = Layout::new();
+        let mut layout = Layout::new();
+        let thief = crate::traits::shunned(&self.character);
+        if !thief {
+            layout.npcs.retain(|npc| npc.role != Role::Smuggler);
+        }
         let leads_to = leads_to.max(1);
         let pitch = self.player.pitch;
         self.set_floor(layout.floor.clone());
@@ -451,11 +486,17 @@ impl World {
         // jeweller came to town.
         let stock = goods(Keeper::Merchant);
         let jewels = goods(Keeper::Jeweller);
+        let contraband = if thief {
+            goods(Keeper::Smuggler)
+        } else {
+            Stock::default()
+        };
         self.town = Some(Town {
             npcs: layout.npcs,
             fixtures: layout.fixtures,
             stock,
             jewels,
+            contraband,
             leads_to,
             windows: crate::town_mesh::windows(&dungeon::town()),
             greeted: None,
@@ -539,9 +580,20 @@ impl World {
         if fresh {
             town.greeted = Some((role, now));
         }
+        // An honest keeper has a word for a Thief, and nothing else.
+        if crate::traits::shunned(&self.character)
+            && let Some(refusal) = role.refusal()
+        {
+            self.notify(refusal);
+            if fresh && let Some(cue) = at.and_then(sound::turned_away_cue) {
+                self.sfx.play(cue, me, false);
+            }
+            return Some(Used::TurnedAway(role));
+        }
         self.dealing = Some(role);
         self.shop.opened();
         self.jeweller.opened();
+        self.smuggler.opened();
         self.inventory_open = false;
         self.map_open = false;
         self.player.prev_pos = self.player.pos;
@@ -600,6 +652,11 @@ impl World {
                     .jeweller
                     .update(&mut self.character, &mut town.jewels, &input, dt);
                 bartered = out.bartered;
+                (out.close, out.spent, out.earned, false)
+            }
+            Role::Smuggler => {
+                let goods = &mut town.contraband;
+                let out = self.smuggler.update(&mut self.character, goods, &input, dt);
                 (out.close, out.spent, out.earned, false)
             }
             Role::Trainer => {
@@ -787,6 +844,14 @@ mod in_the_world {
 
     fn in_town(seed: u64) -> World {
         let mut world = World::new(Run::new(seed));
+        world.enter_town(1);
+        world
+    }
+
+    /// As [`in_town`], for a Rogue whose trait is Thief.
+    fn thief_in_town(seed: u64) -> World {
+        let thief = Some(crate::traits::Trait::Thief);
+        let mut world = World::with_trait(Run::new(seed), crate::items::Class::Rogue, thief);
         world.enter_town(1);
         world
     }
@@ -1064,7 +1129,10 @@ mod in_the_world {
     #[test]
     fn the_use_key_turns_to_the_townsfolk_and_their_screens_take_over() {
         for role in Role::ALL {
-            let mut world = in_town(5);
+            let mut world = match role {
+                Role::Smuggler => thief_in_town(5),
+                _ => in_town(5),
+            };
             before(&mut world, role);
             assert_eq!(world.prompt(), Some(format!("E  {}", role.deal())));
             ticks(&mut world, &[USE_KEY], 1);
@@ -1084,6 +1152,60 @@ mod in_the_world {
             ticks(&mut world, &[KeyCode::Escape], 1);
             assert!(world.pause.open);
         }
+    }
+
+    #[test]
+    fn a_thief_is_turned_away_by_the_honest_and_dealt_with_in_the_lane() {
+        // For anyone else nobody stands there.
+        let plain = in_town(5);
+        let town = plain.town.as_ref().unwrap();
+        assert!(town.npcs.iter().all(|n| n.role != Role::Smuggler));
+        assert!(town.contraband.items.is_empty());
+        let mut world = thief_in_town(5);
+        let town = world.town.as_ref().unwrap();
+        assert!(town.npcs.iter().any(|n| n.role == Role::Smuggler));
+        assert!(!town.contraband.items.is_empty());
+        assert_eq!(world.combat.fixed.len(), plain.combat.fixed.len() + 1);
+        for role in [Role::Merchant, Role::Jeweller] {
+            before(&mut world, role);
+            assert!(world.prompt().is_some());
+            assert_eq!(world.use_key(), Used::TurnedAway(role));
+            assert_eq!(
+                world.dealing, None,
+                "{role:?} trades with nobody of the sort"
+            );
+            assert_eq!(world.notice(), role.refusal());
+        }
+        // The trainer asks nothing but the price.
+        before(&mut world, Role::Trainer);
+        assert_eq!(world.use_key(), Used::Dealt(Role::Trainer));
+        ticks(&mut world, &[KeyCode::Escape], 1);
+        // Something out of the lane: bought, paid for and in the pack.
+        before(&mut world, Role::Smuggler);
+        assert_eq!(world.prompt().as_deref(), Some("E  Black market"));
+        assert_eq!(world.use_key(), Used::Dealt(Role::Smuggler));
+        world.character.currency = 10_000;
+        let goods = world.town.as_ref().unwrap().contraband.items.len();
+        ticks(&mut world, &[KeyCode::Enter], 1);
+        assert_eq!(
+            world.town.as_ref().unwrap().contraband.items.len(),
+            goods - 1
+        );
+        assert!(world.character.currency < 10_000);
+        let mut ui = Ui::new(1280, 720);
+        world.draw_ui(&mut ui);
+        assert!(!ui.is_empty());
+        // They stand out of the light, out of sight of the square.
+        let town = world.town.as_ref().unwrap();
+        let npc = town.npcs.iter().find(|n| n.role == Role::Smuggler).unwrap();
+        for lit in &town.fixtures {
+            if matches!(lit.kind, FixtureKind::Lantern | FixtureKind::Brazier) {
+                assert!(lit.pos.distance(npc.pos) > 3.0);
+            }
+        }
+        let arrival = Layout::new().arrival;
+        let seen = crate::combat::line_of_sight(&world.floor, arrival + Vec2::X * 4.0, npc.pos);
+        assert!(!seen, "seen from the square");
     }
 
     #[test]

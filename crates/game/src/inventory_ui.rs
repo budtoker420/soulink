@@ -638,6 +638,18 @@ pub struct InventoryScreen {
 /// only for selling.
 pub const VALUABLE_NOT_WORN: &str = "Only for selling: the jeweller pays most";
 
+/// [`VALUABLE_NOT_WORN`], or for a Rogue whose trait makes something else of
+/// a valuable, what that is.
+fn valuable_note(ch: &Character) -> &'static str {
+    if crate::traits::barters(ch) {
+        "Not worn: it pays for goods in town"
+    } else if crate::traits::shunned(ch) {
+        "Only for selling: the black market takes it"
+    } else {
+        VALUABLE_NOT_WORN
+    }
+}
+
 impl Default for InventoryScreen {
     fn default() -> Self {
         Self::new()
@@ -961,7 +973,7 @@ impl InventoryScreen {
         let consumable = item.is_consumable();
         // A valuable goes nowhere but to market.
         if item.is_valuable() && matches!(place, Place::Backpack(_)) {
-            self.say(VALUABLE_NOT_WORN);
+            self.say(valuable_note(ch));
             return;
         }
         let result = match place {
@@ -2726,10 +2738,11 @@ fn tone_color(tone: Tone) -> Color {
 /// in its rarity's colour, what it is, and its facts; under a rule each
 /// enchant, its name in verdigris and what it does; and under another
 /// `standing`, how it stands to what is worn ([`worn_standing`]), if that is
-/// for the card to say.
+/// for the card to say. A Thief (`thief`) sells to other people.
 pub(crate) fn item_card(
     l: &Layout,
     item: &Item,
+    thief: bool,
     standing: &[Vec<(String, Color)>],
     cell: Rect,
     bounds: Rect,
@@ -2741,7 +2754,7 @@ pub(crate) fn item_card(
     card.text(body, rarity, 0.0, &item.name, CARD_NAME_LINES);
     let kind = item_facts::kind_line(item);
     card.text(small, DIM_TEXT, CARD_GAP, &kind, CARD_MAX_LINES);
-    for (i, fact) in item_facts::facts(item).iter().enumerate() {
+    for (i, fact) in item_facts::facts_for(item, thief).iter().enumerate() {
         let gap = if i == 0 { CARD_RULE_GAP } else { CARD_GAP };
         let color = tone_color(fact.tone);
         card.text(small, color, gap, &fact.text, CARD_MAX_LINES);
@@ -2761,6 +2774,21 @@ pub(crate) fn item_card(
             card.runs(small, if i == 0 { 0.0 } else { CARD_GAP }, line);
         }
     }
+    card.place(cell, bounds)
+}
+
+/// The card for `item`, one of a keeper's goods that is unidentified: what
+/// it was made as and what sort of thing it is, and that nobody says more.
+pub(crate) fn unknown_card(l: &Layout, item: &Item, cell: Rect, bounds: Rect) -> ItemCard {
+    use crate::black_market;
+    let k = l.k();
+    let mut card = CardDraft::new(CARD_W * k, k);
+    let name = black_market::masked(item).name;
+    card.text(l.body(), BONE, 0.0, &name, CARD_NAME_LINES);
+    let sort = black_market::sort_of(item);
+    card.text(l.small(), DIM_TEXT, CARD_GAP, &sort, CARD_MAX_LINES);
+    let note = black_market::UNKNOWN_NOTE;
+    card.text(l.small(), GOLD, CARD_RULE_GAP, note, CARD_MAX_LINES);
     card.place(cell, bounds)
 }
 
@@ -2792,7 +2820,8 @@ pub(crate) fn place_card(
 ) -> Option<ItemCard> {
     if let Some(item) = ch.inventory.get(place) {
         let standing = worn_standing(ch, place, depth);
-        return Some(item_card(l, item, &standing, cell, bounds));
+        let thief = crate::traits::shunned(ch);
+        return Some(item_card(l, item, thief, &standing, cell, bounds));
     }
     let Place::Equipped(slot) = place else {
         return None;
@@ -5472,7 +5501,7 @@ mod tests {
         let cell = l.pack[0];
         let axe = legendary_with_three(2);
         let standing = [vec![("If worn".to_string(), GOLD)]];
-        let card = item_card(&l, &axe, &standing, cell, l.panel);
+        let card = item_card(&l, &axe, false, &standing, cell, l.panel);
         let texts: Vec<&str> = card.texts.iter().map(|t| t.text.as_str()).collect();
         let all = texts.join(" ");
         // The name in its rarity's colour, then what it is and its facts.
@@ -5503,7 +5532,11 @@ mod tests {
         assert_eq!(said(&card, ENCHANT_TEXT), does.join(" "));
         // With neither, no rule stands over nothing.
         let ring = item(1, "Ring", ItemKind::Ring, [1, 0, 0, 0, 0, 0]);
-        assert!(item_card(&l, &ring, &[], cell, l.panel).rules.is_empty());
+        assert!(
+            item_card(&l, &ring, false, &[], cell, l.panel)
+                .rules
+                .is_empty()
+        );
     }
 
     #[test]
@@ -5797,7 +5830,7 @@ mod tests {
             let bounds = card_bounds(&l);
             let inside = l.panel.inset(4.0 * k);
             for (place, cell) in l.cells() {
-                let card = item_card(&l, &axe, &standing, cell, bounds);
+                let card = item_card(&l, &axe, false, &standing, cell, bounds);
                 let what = format!("{w}x{h} {place:?}");
                 let r = card.rect;
                 let shadow = Rect::new(r.x + 4.0 * k, r.y + 5.0 * k, r.w, r.h);
