@@ -78,6 +78,14 @@ pub enum Model {
     Brute,
     /// A layer's boss.
     Lord,
+    /// The Crypt's sub-boss.
+    TombGuardian,
+    /// The Crypt's boss.
+    BoneAbbot,
+    /// The Caves' sub-boss.
+    Broodmother,
+    /// The Caves' boss.
+    CaveTroll,
     /// A treasure chest without its lid: a hollow banded box, dark inside.
     Chest,
     /// The chest's lid, in the chest's own model space: drawn where it is
@@ -264,13 +272,17 @@ pub enum Model {
 }
 
 impl Model {
-    pub const ALL: [Model; 77] = [
+    pub const ALL: [Model; 81] = [
         Model::Skeleton,
         Model::Rat,
         Model::Ghoul,
         Model::Bloat,
         Model::Brute,
         Model::Lord,
+        Model::TombGuardian,
+        Model::BoneAbbot,
+        Model::Broodmother,
+        Model::CaveTroll,
         Model::Chest,
         Model::ChestLid,
         Model::Sword,
@@ -374,6 +386,10 @@ impl Model {
             Model::Bloat => "bloat",
             Model::Brute => "brute",
             Model::Lord => "lord",
+            Model::TombGuardian => "tomb-guardian",
+            Model::BoneAbbot => "bone-abbot",
+            Model::Broodmother => "broodmother",
+            Model::CaveTroll => "cave-troll",
             Model::Chest => "chest",
             Model::ChestLid => "chest-lid",
             Model::Sword => "sword",
@@ -629,6 +645,10 @@ pub fn build(model: Model) -> MeshData {
         Model::Bloat => bloat(&mut art),
         Model::Brute => brute(&mut art),
         Model::Lord => lord(&mut art),
+        Model::TombGuardian => brute(&mut art),
+        Model::BoneAbbot => lord(&mut art),
+        Model::Broodmother => rat(&mut art),
+        Model::CaveTroll => brute(&mut art),
         Model::Chest => chest(&mut art),
         Model::ChestLid => chest_lid(&mut art),
         Model::Sword => sword(&mut art, SWORD_STEEL, SWORD_GUARD, SWORD_GRIP, true),
@@ -814,6 +834,34 @@ pub const LORD_RIG: Rig = Rig {
     model: Model::Lord,
     joints: LORD,
     body: lord,
+    elite_gear: None,
+};
+
+pub const TOMB_GUARDIAN_RIG: Rig = Rig {
+    model: Model::TombGuardian,
+    joints: BRUTE,
+    body: brute,
+    elite_gear: None,
+};
+
+pub const BONE_ABBOT_RIG: Rig = Rig {
+    model: Model::BoneAbbot,
+    joints: LORD,
+    body: lord,
+    elite_gear: None,
+};
+
+pub const BROODMOTHER_RIG: Rig = Rig {
+    model: Model::Broodmother,
+    joints: RAT,
+    body: rat,
+    elite_gear: None,
+};
+
+pub const CAVE_TROLL_RIG: Rig = Rig {
+    model: Model::CaveTroll,
+    joints: BRUTE,
+    body: brute,
     elite_gear: None,
 };
 

@@ -7,7 +7,12 @@ fn budget(m: Model) -> usize {
     match m {
         Model::Arrow | Model::Bolt => 120,
         // The sub-boss and the boss get a little more.
-        Model::Brute | Model::Lord => 2000,
+        Model::Brute
+        | Model::Lord
+        | Model::TombGuardian
+        | Model::BoneAbbot
+        | Model::Broodmother
+        | Model::CaveTroll => 2000,
         Model::Skeleton | Model::Rat | Model::Ghoul | Model::Bloat => 1600,
         // The townsfolk are people, as the creatures are.
         Model::Merchant | Model::Trainer | Model::Jeweller => 1600,
@@ -247,6 +252,10 @@ fn creatures_are_cut_into_parts_that_add_up_to_the_whole() {
         Model::Bloat,
         Model::Brute,
         Model::Lord,
+        Model::TombGuardian,
+        Model::BoneAbbot,
+        Model::Broodmother,
+        Model::CaveTroll,
     ] {
         let j = joints(m).unwrap();
         for elite in [false, true] {

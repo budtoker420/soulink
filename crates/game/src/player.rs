@@ -176,7 +176,13 @@ mod tests {
         }
         // A crouching ghoul is looked down on; the brute and the lord loom.
         assert!(top(Model::Ghoul) < EYE_HEIGHT);
-        for m in [Model::Brute, Model::Lord] {
+        for m in [
+            Model::Brute,
+            Model::Lord,
+            Model::TombGuardian,
+            Model::BoneAbbot,
+            Model::CaveTroll,
+        ] {
             assert!(top(m) > EYE_HEIGHT + 0.3, "{}", m.name());
         }
     }

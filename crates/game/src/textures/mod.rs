@@ -280,8 +280,16 @@ pub mod layer {
     pub const SKIN_BLOAT: u32 = 65;
     /// The rat's skin.
     pub const SKIN_RAT: u32 = 66;
+    /// The tomb guardian's skin.
+    pub const SKIN_TOMB_GUARDIAN: u32 = 67;
+    /// The bone abbot's skin.
+    pub const SKIN_BONE_ABBOT: u32 = 68;
+    /// The broodmother's skin.
+    pub const SKIN_BROODMOTHER: u32 = 69;
+    /// The cave troll's skin.
+    pub const SKIN_CAVE_TROLL: u32 = 70;
     /// How many layers there are.
-    pub const COUNT: u32 = 67;
+    pub const COUNT: u32 = 71;
 
     /// The wall variants, for picking one per face.
     pub const WALLS: [u32; 3] = [WALL, WALL_2, WALL_3];
@@ -438,6 +446,10 @@ pub const LAYERS: [Layer; layer::COUNT as usize] = [
     Layer::tiled(layer::DEEP_CEILING, "deep-ceiling", deep_ceiling),
     Layer::patched(layer::SKIN_BLOAT, "skin-bloat", bloat_skin),
     Layer::patched(layer::SKIN_RAT, "skin-rat", rat_skin),
+    Layer::patched(layer::SKIN_TOMB_GUARDIAN, "skin-tomb-guardian", brute_skin),
+    Layer::patched(layer::SKIN_BONE_ABBOT, "skin-bone-abbot", lord_skin),
+    Layer::patched(layer::SKIN_BROODMOTHER, "skin-broodmother", rat_skin),
+    Layer::patched(layer::SKIN_CAVE_TROLL, "skin-cave-troll", brute_skin),
 ];
 
 /// Every texture layer, indexed by the constants in [`layer`].

@@ -11,7 +11,7 @@
 //! has yet to hear from.
 
 use crate::{
-    combat::{Burst, Charge, EnemyStats},
+    combat::{Burst, Charge, EnemyStats, Feat, Slam, Spell, Summons},
     growth,
     models::{self, Rig},
     purse::{self, Pay},
@@ -30,10 +30,18 @@ pub enum EnemyKind {
     Ghoul,
     /// Slow, fat with gas, and bursts when it is slain.
     Bloat,
-    /// A sub-boss.
+    /// The sub-boss of the Cellars and the Burning Deep.
     Brute,
-    /// A layer's boss.
+    /// The boss of the Cellars and the Burning Deep.
     Lord,
+    /// The Crypt's sub-boss: slow, plated in stone, and slams the floor.
+    TombGuardian,
+    /// The Crypt's boss: casts bolts and raises the dead.
+    BoneAbbot,
+    /// The Caves' sub-boss: a huge rat that pounces and calls her brood.
+    Broodmother,
+    /// The Caves' boss: charges, and slams the floor.
+    CaveTroll,
 }
 
 /// Where a kind stands among the enemies of a layer: what a floor puts it
@@ -82,7 +90,8 @@ pub struct EnemyDef {
     /// Its share of the enemies of its rank, from 0 to 1 (see [`spawn`]),
     /// in each stratum in the order they lie: the Cellars, the Crypt, the
     /// Caves, the Burning Deep. In each, the shares of a rank's kinds add
-    /// up to 1.
+    /// up to 1. A sub-boss or a boss may have no share of a place at all;
+    /// an ordinary kind turns up everywhere.
     pub share: [f32; Stratum::ALL.len()],
     /// The pack it comes in, if it does not come alone. Its share is then
     /// of the places a floor wants an enemy, each of which gets a pack, and
@@ -98,6 +107,13 @@ pub struct EnemyDef {
     pub sidestep: Option<f32>,
     /// How it bursts once it is slain, if it does.
     pub burst: Option<Burst>,
+    /// What it can do beside its blow and its charge.
+    pub slam: Option<Slam>,
+    pub spell: Option<Spell>,
+    pub summons: Option<Summons>,
+    /// What a Big Game Hunter's trophy may be taken from it as, for a boss
+    /// (see [`crate::loot::trophy`]).
+    pub trophies: &'static [&'static str],
     /// Whether it picks weapons up and fights with them.
     pub wields: bool,
     /// Experience for slaying an ordinary one on the first floor.
@@ -140,6 +156,10 @@ const SKELETON: EnemyDef = EnemyDef {
     charge: None,
     sidestep: None,
     burst: None,
+    slam: None,
+    spell: None,
+    summons: None,
+    trophies: &[],
     wields: true,
     xp: growth::SKELETON_XP,
     pay: purse::SKELETON_PAY,
@@ -187,6 +207,10 @@ const RAT: EnemyDef = EnemyDef {
     charge: None,
     sidestep: None,
     burst: None,
+    slam: None,
+    spell: None,
+    summons: None,
+    trophies: &[],
     wields: false,
     xp: growth::RAT_XP,
     pay: purse::RAT_PAY,
@@ -242,6 +266,10 @@ const GHOUL: EnemyDef = EnemyDef {
     }),
     sidestep: Some(1.2),
     burst: None,
+    slam: None,
+    spell: None,
+    summons: None,
+    trophies: &[],
     wields: false,
     xp: growth::GHOUL_XP,
     pay: purse::GHOUL_PAY,
@@ -296,6 +324,10 @@ const BLOAT: EnemyDef = EnemyDef {
         impact: 24.0,
         sound: Call::new(SoundId::BurstBloat),
     }),
+    slam: None,
+    spell: None,
+    summons: None,
+    trophies: &[],
     wields: false,
     xp: growth::BLOAT_XP,
     pay: purse::BLOAT_PAY,
@@ -324,7 +356,7 @@ const BLOAT: EnemyDef = EnemyDef {
 const BRUTE: EnemyDef = EnemyDef {
     name: "Brute",
     rank: Rank::SubBoss,
-    share: [1.0; Stratum::ALL.len()],
+    share: [1.0, 0.0, 0.0, 1.0],
     pack: None,
     stats: EnemyStats {
         max_health: 600.0,
@@ -352,6 +384,10 @@ const BRUTE: EnemyDef = EnemyDef {
     }),
     sidestep: None,
     burst: None,
+    slam: None,
+    spell: None,
+    summons: None,
+    trophies: &[],
     wields: false,
     xp: growth::SUB_BOSS_XP,
     pay: purse::SUB_BOSS_PAY,
@@ -379,7 +415,7 @@ const BRUTE: EnemyDef = EnemyDef {
 const LORD: EnemyDef = EnemyDef {
     name: "Lord of the Layer",
     rank: Rank::Boss,
-    share: [1.0; Stratum::ALL.len()],
+    share: [1.0, 0.0, 0.0, 1.0],
     pack: None,
     stats: EnemyStats {
         max_health: 1400.0,
@@ -407,6 +443,17 @@ const LORD: EnemyDef = EnemyDef {
     }),
     sidestep: None,
     burst: None,
+    slam: None,
+    spell: None,
+    summons: None,
+    trophies: &[
+        "Horn",
+        "Crown",
+        "Burning Eye",
+        "Severed Claw",
+        "Broken Crown",
+        "Gilded Horn",
+    ],
     wields: false,
     xp: growth::BOSS_XP,
     pay: purse::BOSS_PAY,
@@ -428,15 +475,281 @@ const LORD: EnemyDef = EnemyDef {
     },
 };
 
+/// The knight carved on a tomb's lid, got up off it: slower than anything
+/// else that hunts here, sure of its footing, and with nothing to say to a
+/// player who keeps away but to come on. Close to, it brings its maul down
+/// on the floor, and the shock runs out all round it.
+const TOMB_GUARDIAN: EnemyDef = EnemyDef {
+    name: "Tomb Guardian",
+    rank: Rank::SubBoss,
+    share: [0.0, 1.0, 0.0, 0.0],
+    pack: None,
+    stats: EnemyStats {
+        max_health: 660.0,
+        damage: 46.0,
+        speed: 1.1,
+        radius: 0.4,
+        reach: 0.75,
+        windup: 0.95,
+        recover: 1.2,
+        notice: 9.0,
+        half_arc: degrees(70.0),
+        poise: 120.0,
+        run: 1.8,
+    },
+    charge: None,
+    sidestep: None,
+    burst: None,
+    slam: Some(Slam {
+        windup: 1.1,
+        radius: 2.1,
+        damage: 1.15,
+        recover: 1.5,
+        wait: 6.0,
+        tell: Call::new(SoundId::BraceBrute).rate(0.9),
+        sound: Call::new(SoundId::Crash).rate(0.82).gain(1.2),
+    }),
+    spell: None,
+    summons: None,
+    trophies: &[],
+    wields: false,
+    xp: growth::SUB_BOSS_XP,
+    pay: purse::SUB_BOSS_PAY,
+    luck: 4.0,
+    rig: &models::TOMB_GUARDIAN_RIG,
+    voice: Voice {
+        hit: SoundId::HitArmour,
+        notice: SoundId::NoticeBrute,
+        tell: Call::new(SoundId::TellHeavy).rate(0.9),
+        death: SoundId::DeathBrute,
+        swing: Call::new(SoundId::SwingHeavy).rate(0.82),
+        brace: SoundId::BraceBrute,
+        rush: Call::new(SoundId::Rush).rate(0.85),
+        blade: None,
+        crash: Call::new(SoundId::Crash).rate(0.95),
+        sidestep: Call::new(SoundId::Scrabble).rate(0.85).gain(1.2),
+        cry: Call::new(SoundId::NoticeBrute).rate(0.95),
+        idle: Call::new(SoundId::IdleBrute).rate(0.9),
+    },
+};
+
+/// Whoever kept the Crypt's dead keeps them still. It fights from across
+/// the room with a fan of bolts to be stepped between, beats off a player
+/// who closes with its crozier, and twice as it fails has the dead up out
+/// of the floor to stand between.
+const BONE_ABBOT: EnemyDef = EnemyDef {
+    name: "Bone Abbot",
+    rank: Rank::Boss,
+    share: [0.0, 1.0, 0.0, 0.0],
+    pack: None,
+    stats: EnemyStats {
+        max_health: 1200.0,
+        damage: 50.0,
+        speed: 1.4,
+        radius: 0.38,
+        reach: 0.85,
+        windup: 0.75,
+        recover: 1.0,
+        notice: 12.0,
+        half_arc: degrees(75.0),
+        poise: 120.0,
+        run: 1.9,
+    },
+    charge: None,
+    sidestep: None,
+    burst: None,
+    slam: None,
+    spell: Some(Spell {
+        nearest: 2.2,
+        furthest: 8.0,
+        windup: 0.9,
+        bolts: 3,
+        spread: degrees(16.0),
+        damage: 0.75,
+        speed: 6.0,
+        recover: 0.8,
+        wait: 2.6,
+        tell: Call::new(SoundId::BraceLord),
+    }),
+    summons: Some(Summons {
+        kind: EnemyKind::Skeleton,
+        count: 3,
+        at: &[0.66, 0.33],
+        windup: 1.4,
+        recover: 0.8,
+        tell: Call::new(SoundId::NoticeLord).rate(0.9),
+        sound: Call::new(SoundId::Crash).rate(1.1).gain(0.7),
+    }),
+    trophies: &["Skull", "Jaw", "Finger", "Rosary", "Mitre", "Crozier"],
+    wields: false,
+    xp: growth::BOSS_XP,
+    pay: purse::BOSS_PAY,
+    luck: 5.0,
+    rig: &models::BONE_ABBOT_RIG,
+    voice: Voice {
+        hit: SoundId::HitBone,
+        notice: SoundId::NoticeLord,
+        tell: Call::new(SoundId::TellHeavy),
+        death: SoundId::DeathLord,
+        swing: Call::new(SoundId::SwingHeavy).rate(0.97),
+        brace: SoundId::BraceLord,
+        rush: Call::new(SoundId::Rush).gain(0.9),
+        blade: None,
+        crash: Call::new(SoundId::Crash).gain(0.8),
+        sidestep: Call::new(SoundId::Scrabble).gain(1.1),
+        cry: Call::new(SoundId::NoticeLord).rate(1.08),
+        idle: Call::new(SoundId::IdleBrute).rate(1.1),
+    },
+};
+
+/// The mother of every rat in the Caves, grown to the size of a cow. She is
+/// lighter than the other sub-bosses and far quicker, springs across a room
+/// and lies winded if a wall catches her, and calls her young when hurt.
+const BROODMOTHER: EnemyDef = EnemyDef {
+    name: "Broodmother",
+    rank: Rank::SubBoss,
+    share: [0.0, 0.0, 1.0, 0.0],
+    pack: None,
+    stats: EnemyStats {
+        max_health: 540.0,
+        damage: 38.0,
+        speed: 1.7,
+        radius: 0.42,
+        reach: 0.6,
+        windup: 0.6,
+        recover: 0.95,
+        notice: 10.0,
+        half_arc: degrees(60.0),
+        poise: 80.0,
+        run: 2.35,
+    },
+    charge: Some(Charge {
+        nearest: 2.0,
+        furthest: 5.5,
+        brace: 0.7,
+        speed: 7.5,
+        distance: 6.0,
+        damage: 1.25,
+        recover: 1.1,
+        wait: 5.5,
+        crash: 1.3,
+    }),
+    sidestep: None,
+    burst: None,
+    slam: None,
+    spell: None,
+    summons: Some(Summons {
+        kind: EnemyKind::Rat,
+        count: 4,
+        at: &[0.7, 0.35],
+        windup: 1.0,
+        recover: 0.6,
+        tell: Call::new(SoundId::NoticeGhoul).rate(0.9),
+        sound: Call::new(SoundId::Scrabble).rate(0.9),
+    }),
+    trophies: &[],
+    wields: false,
+    xp: growth::SUB_BOSS_XP,
+    pay: purse::SUB_BOSS_PAY,
+    luck: 4.0,
+    rig: &models::BROODMOTHER_RIG,
+    voice: Voice {
+        hit: SoundId::HitFlesh,
+        notice: SoundId::NoticeBrute,
+        tell: Call::new(SoundId::TellHeavy).rate(1.1),
+        death: SoundId::DeathBrute,
+        swing: Call::new(SoundId::SwingHeavy).rate(0.98),
+        brace: SoundId::BraceBrute,
+        rush: Call::new(SoundId::Rush).rate(0.95),
+        blade: None,
+        crash: Call::new(SoundId::Crash).rate(1.05),
+        sidestep: Call::new(SoundId::Scrabble).rate(0.85).gain(1.2),
+        cry: Call::new(SoundId::NoticeBrute).rate(1.1),
+        idle: Call::new(SoundId::IdleBrute).rate(1.1),
+    },
+};
+
+/// The Caves' own: rock and moss grown over something that eats. It has no
+/// tricks, only weight. It runs a player down from across the arena, and a
+/// wall stops it as nothing else does; near it, the floor itself is the
+/// weapon.
+const CAVE_TROLL: EnemyDef = EnemyDef {
+    name: "Cave Troll",
+    rank: Rank::Boss,
+    share: [0.0, 0.0, 1.0, 0.0],
+    pack: None,
+    stats: EnemyStats {
+        max_health: 1500.0,
+        damage: 58.0,
+        speed: 1.4,
+        radius: 0.45,
+        reach: 0.8,
+        windup: 0.85,
+        recover: 1.0,
+        notice: 11.0,
+        half_arc: degrees(80.0),
+        poise: 150.0,
+        run: 2.2,
+    },
+    charge: Some(Charge {
+        nearest: 3.0,
+        furthest: 8.5,
+        brace: 0.8,
+        speed: 7.0,
+        distance: 9.5,
+        damage: 1.2,
+        recover: 1.1,
+        wait: 7.0,
+        crash: 1.5,
+    }),
+    sidestep: None,
+    burst: None,
+    slam: Some(Slam {
+        windup: 1.15,
+        radius: 2.4,
+        damage: 1.1,
+        recover: 1.2,
+        wait: 7.0,
+        tell: Call::new(SoundId::BraceBrute).rate(0.95),
+        sound: Call::new(SoundId::Crash).rate(0.85).gain(1.2),
+    }),
+    spell: None,
+    summons: None,
+    trophies: &["Tusk", "Tooth", "Knuckle", "Hide", "Ear", "Heart"],
+    wields: false,
+    xp: growth::BOSS_XP,
+    pay: purse::BOSS_PAY,
+    luck: 5.0,
+    rig: &models::CAVE_TROLL_RIG,
+    voice: Voice {
+        hit: SoundId::HitFlesh,
+        notice: SoundId::NoticeLord,
+        tell: Call::new(SoundId::TellHeavy).rate(0.9),
+        death: SoundId::DeathLord,
+        swing: Call::new(SoundId::SwingHeavy).rate(0.85),
+        brace: SoundId::BraceBrute,
+        rush: Call::new(SoundId::Rush).rate(0.82),
+        blade: None,
+        crash: Call::new(SoundId::Crash).rate(0.9),
+        sidestep: Call::new(SoundId::Scrabble).rate(0.85).gain(1.2),
+        cry: Call::new(SoundId::NoticeBrute).rate(0.9),
+        idle: Call::new(SoundId::IdleBrute).rate(0.9),
+    },
+};
+
 impl EnemyKind {
     /// Every kind, in the order they are declared.
-    pub const ALL: [EnemyKind; 6] = [
+    pub const ALL: [EnemyKind; 10] = [
         EnemyKind::Skeleton,
         EnemyKind::Rat,
         EnemyKind::Ghoul,
         EnemyKind::Bloat,
         EnemyKind::Brute,
         EnemyKind::Lord,
+        EnemyKind::TombGuardian,
+        EnemyKind::BoneAbbot,
+        EnemyKind::Broodmother,
+        EnemyKind::CaveTroll,
     ];
 
     /// The kind's row.
@@ -448,6 +761,10 @@ impl EnemyKind {
             EnemyKind::Bloat => &BLOAT,
             EnemyKind::Brute => &BRUTE,
             EnemyKind::Lord => &LORD,
+            EnemyKind::TombGuardian => &TOMB_GUARDIAN,
+            EnemyKind::BoneAbbot => &BONE_ABBOT,
+            EnemyKind::Broodmother => &BROODMOTHER,
+            EnemyKind::CaveTroll => &CAVE_TROLL,
         }
     }
 
@@ -494,6 +811,27 @@ impl EnemyKind {
         self.def().burst
     }
 
+    pub fn slam(self) -> Option<Slam> {
+        self.def().slam
+    }
+
+    pub fn spell(self) -> Option<Spell> {
+        self.def().spell
+    }
+
+    pub fn summons(self) -> Option<Summons> {
+        self.def().summons
+    }
+
+    /// Seconds this kind works up to `feat` for, if it has it.
+    pub fn feat_windup(self, feat: Feat) -> Option<f32> {
+        match feat {
+            Feat::Slam => self.slam().map(|s| s.windup),
+            Feat::Spell => self.spell().map(|s| s.windup),
+            Feat::Summons => self.summons().map(|s| s.windup),
+        }
+    }
+
     /// What slaying one counts for wherever kills are counted alike
     /// whatever fell (what loot, traits and enchants give for one): 1, or
     /// for a kind that comes in packs its share of a pack, so that a whole
@@ -530,17 +868,21 @@ pub fn loner(rank: Rank) -> EnemyKind {
         .expect("every rank has a kind that comes alone")
 }
 
-/// The kind a floor in `stratum` puts where it wants an enemy of `rank`. Where a rank
-/// has one kind, that kind, and nothing is rolled. Where it has several,
-/// one roll picks between them by their [`EnemyDef::share`]s, counted from
-/// the last listed back to the first, which takes what is left. It is one
-/// draw however many kinds there are, so a new kind changes which enemy
-/// stands in a place and nothing else about a seed's floors.
+/// The kind a floor in `stratum` puts where it wants an enemy of `rank`.
+/// Only kinds with a share of that place come into it. Where there is one,
+/// that one, and nothing is rolled. Where there are several, one roll picks
+/// between them by their [`EnemyDef::share`]s, counted from the last listed
+/// back to the first, which takes what is left. It is one draw however many
+/// kinds there are, so a new kind changes which enemy stands in a place and
+/// nothing else about a seed's floors.
 pub fn spawn(rank: Rank, stratum: Stratum, rng: &mut Rng) -> EnemyKind {
+    let share = |kind: EnemyKind| kind.def().share[stratum as usize];
     let mut of_rank = EnemyKind::ALL
         .into_iter()
-        .filter(|kind| kind.def().rank == rank);
-    let first = of_rank.next().expect("every rank has a kind");
+        .filter(|&kind| kind.def().rank == rank && share(kind) > 0.0);
+    let first = of_rank
+        .next()
+        .expect("every rank has a kind in every stratum");
     let rest: Vec<EnemyKind> = of_rank.collect();
     if rest.is_empty() {
         return first;
@@ -548,12 +890,23 @@ pub fn spawn(rank: Rank, stratum: Stratum, rng: &mut Rng) -> EnemyKind {
     let roll = rng.unit();
     let mut below = 0.0;
     for kind in rest.into_iter().rev() {
-        below += kind.def().share[stratum as usize];
+        below += share(kind);
         if roll < below {
             return kind;
         }
     }
     first
+}
+
+/// The kind of `rank` met most on the floor at `depth`: for a sub-boss or a
+/// boss, the one that reigns in that layer.
+pub fn reigning(rank: Rank, depth: u32) -> EnemyKind {
+    let share = |kind: &EnemyKind| kind.def().share[Stratum::at(depth) as usize];
+    EnemyKind::ALL
+        .into_iter()
+        .filter(|kind| kind.def().rank == rank)
+        .max_by(|a, b| share(a).total_cmp(&share(b)))
+        .expect("every rank has a kind")
 }
 
 #[cfg(test)]
@@ -572,7 +925,11 @@ mod tests {
             | EnemyKind::Ghoul
             | EnemyKind::Bloat
             | EnemyKind::Brute
-            | EnemyKind::Lord => 6,
+            | EnemyKind::Lord
+            | EnemyKind::TombGuardian
+            | EnemyKind::BoneAbbot
+            | EnemyKind::Broodmother
+            | EnemyKind::CaveTroll => 10,
         };
         assert_eq!(EnemyKind::ALL.len(), count(EnemyKind::ALL[0]));
         for (i, kind) in EnemyKind::ALL.into_iter().enumerate() {
@@ -599,7 +956,37 @@ mod tests {
                 "{kind:?} runs slower than it walks"
             );
             assert!(def.xp > 0 && def.luck >= 1.0, "{kind:?}");
-            assert!(def.share.iter().all(|&s| s > 0.0 && s <= 1.0), "{kind:?}");
+            let everywhere = def.rank == Rank::Ordinary;
+            assert!(
+                def.share.iter().all(|&s| (0.0..=1.0).contains(&s))
+                    && def.share.iter().any(|&s| s > 0.0)
+                    && (!everywhere || def.share.iter().all(|&s| s > 0.0)),
+                "{kind:?}"
+            );
+            // Only a boss leaves a trophy.
+            assert_eq!(!def.trophies.is_empty(), def.rank == Rank::Boss, "{kind:?}");
+            if let Some(slam) = def.slam {
+                // Time to walk clear of it from a sword's reach away.
+                assert!(slam.radius > def.stats.radius + def.stats.reach, "{kind:?}");
+                assert!(1.0 + 1.6 * slam.windup > slam.radius, "{kind:?}");
+                assert!(slam.damage > 0.0 && slam.wait > slam.recover, "{kind:?}");
+            }
+            if let Some(spell) = def.spell {
+                assert!(spell.bolts > 0 && spell.windup >= 0.5, "{kind:?}");
+                assert!(spell.nearest < spell.furthest, "{kind:?}");
+                // Two of the fan never reach the player together.
+                let apart = 2.0 * spell.nearest * (spell.spread / 2.0).sin();
+                let body = crate::player::RADIUS + crate::combat::SHOT_RADIUS;
+                assert!(apart > 0.5 * body, "{kind:?}: {apart}");
+            }
+            if let Some(summons) = def.summons {
+                assert!(summons.count > 0 && summons.windup >= 0.8, "{kind:?}");
+                assert!(summons.at.iter().all(|&s| s > 0.0 && s < 1.0), "{kind:?}");
+                assert!(summons.at.is_sorted_by(|a, b| a > b), "{kind:?}");
+                // What is called up calls nothing up in its turn.
+                let called = summons.kind.def();
+                assert!(called.summons.is_none() && called.rank == Rank::Ordinary);
+            }
             if let Some(burst) = def.burst {
                 // Time to see it coming, and further than its own body.
                 assert!(burst.fuse >= 0.4, "{kind:?}");
@@ -628,9 +1015,20 @@ mod tests {
             let v = def.voice;
             let calls = [v.tell, v.swing, v.rush, v.crash, v.sidestep, v.cry, v.idle];
             let burst = def.burst.map(|burst| burst.sound);
+            let feats: Vec<Call> = [
+                def.slam.map(|s| s.tell),
+                def.slam.map(|s| s.sound),
+                def.spell.map(|s| s.tell),
+                def.summons.map(|s| s.tell),
+                def.summons.map(|s| s.sound),
+            ]
+            .into_iter()
+            .flatten()
+            .collect();
             let ids = [v.hit, v.notice, v.death, v.brace]
                 .into_iter()
-                .chain(calls.into_iter().chain(v.blade).chain(burst).map(|c| c.id));
+                .chain(calls.into_iter().chain(v.blade).chain(burst).map(|c| c.id))
+                .chain(feats.iter().map(|c| c.id));
             for id in ids {
                 assert_eq!(
                     SoundId::ALL.get(id.index()),
@@ -640,7 +1038,7 @@ mod tests {
             }
             // A cue of each: one outside what a voice may be played at
             // fails as it is made.
-            for call in calls.into_iter().chain(v.blade).chain(burst) {
+            for call in calls.into_iter().chain(v.blade).chain(burst).chain(feats) {
                 assert!(call.gain > 0.0, "{kind:?}: {:?}", call.id);
                 let _ = call.cue();
             }
@@ -745,6 +1143,28 @@ mod tests {
                     assert_eq!(seen[kind.index()], 0, "{kind:?}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn the_crypt_and_the_caves_have_a_sub_boss_and_a_boss_of_their_own() {
+        for (depth, sub_boss, boss) in [
+            (1, EnemyKind::Brute, EnemyKind::Lord),
+            (6, EnemyKind::TombGuardian, EnemyKind::BoneAbbot),
+            (11, EnemyKind::Broodmother, EnemyKind::CaveTroll),
+            (16, EnemyKind::Brute, EnemyKind::Lord),
+            (26, EnemyKind::TombGuardian, EnemyKind::BoneAbbot),
+        ] {
+            let mut rng = Rng::new(1);
+            let untouched = rng.clone();
+            for depth in depth..depth + 5 {
+                let stratum = Stratum::at(depth);
+                assert_eq!(spawn(Rank::SubBoss, stratum, &mut rng), sub_boss);
+                assert_eq!(spawn(Rank::Boss, stratum, &mut rng), boss);
+                assert_eq!(reigning(Rank::SubBoss, depth), sub_boss);
+                assert_eq!(reigning(Rank::Boss, depth), boss);
+            }
+            assert_eq!(rng, untouched, "a lone kind is not rolled for");
         }
     }
 

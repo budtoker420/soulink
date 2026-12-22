@@ -14,7 +14,7 @@ use engine::glam::{Mat4, Quat, Vec3};
 
 use crate::{
     actors::standing,
-    combat::{DEATH_TIME, Enemy, EnemyKind, HURT_TIME, Mind, TRACKING},
+    combat::{DEATH_TIME, Enemy, EnemyKind, Feat, HURT_TIME, Mind, RISE_TIME, TRACKING},
     items::WeaponKind,
     models::{self, Joints, Model, part},
 };
@@ -51,6 +51,10 @@ const STAND_IN_BRACE: f32 = 0.5;
 const STAND_IN_CHARGE: f32 = 5.0;
 /// Tiles a charge takes to come out of its brace into its full stride.
 const BREAK_OUT: f32 = 0.5;
+/// The share of a feat's windup spent working up to it, and where in it the
+/// feat begins to come down.
+const FEAT_UP: f32 = 0.55;
+const FEAT_DOWN: f32 = 0.85;
 /// The share of a burst bloat's dying its belly takes to cave in.
 const CAVE_IN: f32 = 0.2;
 /// How high a pouncing ghoul's leap carries it, in tiles, and the share of
@@ -370,7 +374,7 @@ fn stand(who: impl Into<Figure>) -> Pose {
         },
         // On all fours: its arms are its forelegs, set under its shoulders
         // with the elbows back, its hind legs folded under its haunches.
-        EnemyKind::Rat => Pose {
+        EnemyKind::Rat | EnemyKind::Broodmother => Pose {
             arms: [limb(-0.59, 0.1, 1.11); 2],
             legs: [limb(0.83, 0.3, 1.8); 2],
             ..Pose::UPRIGHT
@@ -390,13 +394,13 @@ fn stand(who: impl Into<Figure>) -> Pose {
             ..Pose::UPRIGHT
         },
         // Feet wide, the club resting back on its right shoulder.
-        EnemyKind::Brute => Pose {
+        EnemyKind::Brute | EnemyKind::TombGuardian | EnemyKind::CaveTroll => Pose {
             arms: [limb(0.1, 0.25, 2.5), limb(0.1, 0.25, 0.4)],
             legs: [limb(0.05, 0.16, 0.12); 2],
             ..Pose::UPRIGHT
         },
         // Sword low and forward in the right hand, the left half raised.
-        EnemyKind::Lord => Pose {
+        EnemyKind::Lord | EnemyKind::BoneAbbot => Pose {
             arms: [limb(0.45, 0.15, 0.6), limb(0.3, 0.2, 0.9)],
             ..Pose::UPRIGHT
         },
@@ -422,7 +426,7 @@ fn drawn_back(who: impl Into<Figure>) -> Pose {
             ..base
         },
         // Reared up on its haunches, forepaws raised, jaws at the player.
-        EnemyKind::Rat => Pose {
+        EnemyKind::Rat | EnemyKind::Broodmother => Pose {
             bow: -0.62,
             nod: 0.4,
             arms: [limb(1.15, 0.3, 0.7); 2],
@@ -448,7 +452,7 @@ fn drawn_back(who: impl Into<Figure>) -> Pose {
             ..base
         },
         // The club heaved up and back over its head.
-        EnemyKind::Brute => Pose {
+        EnemyKind::Brute | EnemyKind::TombGuardian | EnemyKind::CaveTroll => Pose {
             pitch: 0.12,
             bow: -0.2,
             twist: -0.25,
@@ -457,7 +461,7 @@ fn drawn_back(who: impl Into<Figure>) -> Pose {
             ..base
         },
         // Risen, the sword straight up, the left hand marking its prey.
-        EnemyKind::Lord => Pose {
+        EnemyKind::Lord | EnemyKind::BoneAbbot => Pose {
             lift: 0.05,
             pitch: 0.08,
             twist: -0.4,
@@ -485,7 +489,7 @@ fn landed(who: impl Into<Figure>) -> Pose {
             ..base
         },
         // Thrown forward off its hind legs, teeth first, paws reaching.
-        EnemyKind::Rat => Pose {
+        EnemyKind::Rat | EnemyKind::Broodmother => Pose {
             advance: 0.14,
             bow: 0.02,
             nod: -0.2,
@@ -512,7 +516,7 @@ fn landed(who: impl Into<Figure>) -> Pose {
             ..base
         },
         // Bent double behind the club as it comes down.
-        EnemyKind::Brute => Pose {
+        EnemyKind::Brute | EnemyKind::TombGuardian | EnemyKind::CaveTroll => Pose {
             advance: 0.12,
             bow: 0.5,
             twist: 0.3,
@@ -521,7 +525,7 @@ fn landed(who: impl Into<Figure>) -> Pose {
             ..base
         },
         // Swept down and forward, leaning into the cut.
-        EnemyKind::Lord => Pose {
+        EnemyKind::Lord | EnemyKind::BoneAbbot => Pose {
             advance: 0.15,
             pitch: -0.12,
             bow: 0.1,
@@ -547,7 +551,7 @@ fn carried_through(who: impl Into<Figure>) -> Pose {
             ..hit
         },
         // The bite worried downwards, the paws coming to the floor.
-        EnemyKind::Rat => Pose {
+        EnemyKind::Rat | EnemyKind::Broodmother => Pose {
             advance: 0.16,
             bow: 0.06,
             nod: 0.3,
@@ -566,12 +570,12 @@ fn carried_through(who: impl Into<Figure>) -> Pose {
             arms: [limb(1.05, 0.2, 0.1); 2],
             ..hit
         },
-        EnemyKind::Brute => Pose {
+        EnemyKind::Brute | EnemyKind::TombGuardian | EnemyKind::CaveTroll => Pose {
             bow: 0.6,
             arms: [limb(0.9, -0.1, 0.0), hit.arms[1]],
             ..hit
         },
-        EnemyKind::Lord => Pose {
+        EnemyKind::Lord | EnemyKind::BoneAbbot => Pose {
             twist: 0.6,
             bow: 0.15,
             arms: [limb(0.85, -0.5, 0.1), hit.arms[1]],
@@ -603,7 +607,7 @@ fn reeling(who: impl Into<Figure>) -> Pose {
             ..base
         },
         // Bowled back onto its rump, forelegs splayed, snout hanging.
-        EnemyKind::Rat => Pose {
+        EnemyKind::Rat | EnemyKind::Broodmother => Pose {
             advance: -0.12,
             bow: -0.5,
             roll: 0.12,
@@ -642,7 +646,7 @@ fn reeling(who: impl Into<Figure>) -> Pose {
             ..base
         },
         // The club flung up and out, the great body sagging back.
-        EnemyKind::Brute => Pose {
+        EnemyKind::Brute | EnemyKind::TombGuardian | EnemyKind::CaveTroll => Pose {
             advance: -0.12,
             pitch: 0.28,
             roll: 0.1,
@@ -654,7 +658,7 @@ fn reeling(who: impl Into<Figure>) -> Pose {
             ..base
         },
         // Hurled back through the air, sword arm thrown wide, head bowed.
-        EnemyKind::Lord => Pose {
+        EnemyKind::Lord | EnemyKind::BoneAbbot => Pose {
             advance: -0.15,
             pitch: 0.3,
             roll: -0.12,
@@ -691,7 +695,7 @@ fn gait(kind: EnemyKind) -> Gait {
             lean: 0.1,
         },
         // A scurry: short quick steps, the body level, the rump swaying.
-        EnemyKind::Rat => Gait {
+        EnemyKind::Rat | EnemyKind::Broodmother => Gait {
             stride: 0.5,
             knee: 0.7,
             arm: 0.45,
@@ -716,7 +720,7 @@ fn gait(kind: EnemyKind) -> Gait {
             rock: 0.08,
             lean: 0.03,
         },
-        EnemyKind::Brute => Gait {
+        EnemyKind::Brute | EnemyKind::TombGuardian | EnemyKind::CaveTroll => Gait {
             stride: 0.45,
             knee: 0.55,
             arm: 0.2,
@@ -725,7 +729,7 @@ fn gait(kind: EnemyKind) -> Gait {
             lean: 0.06,
         },
         // It has no legs to show: it drifts.
-        EnemyKind::Lord => Gait {
+        EnemyKind::Lord | EnemyKind::BoneAbbot => Gait {
             stride: 0.0,
             knee: 0.0,
             arm: 0.06,
@@ -750,7 +754,7 @@ fn run_gait(kind: EnemyKind) -> Gait {
             lean: 0.32,
         },
         // The same, at full stretch.
-        EnemyKind::Rat => Gait {
+        EnemyKind::Rat | EnemyKind::Broodmother => Gait {
             stride: 0.75,
             knee: 0.9,
             arm: 0.65,
@@ -768,7 +772,7 @@ fn run_gait(kind: EnemyKind) -> Gait {
             rock: 0.09,
             lean: 0.18,
         },
-        EnemyKind::Brute => Gait {
+        EnemyKind::Brute | EnemyKind::TombGuardian | EnemyKind::CaveTroll => Gait {
             stride: 0.62,
             knee: 1.05,
             arm: 0.45,
@@ -778,7 +782,7 @@ fn run_gait(kind: EnemyKind) -> Gait {
         },
         // Its robe hangs to the floor: it leans from there (see [`run`]),
         // hardly at all over the waist.
-        EnemyKind::Lord => Gait {
+        EnemyKind::Lord | EnemyKind::BoneAbbot => Gait {
             stride: 0.0,
             knee: 0.0,
             arm: 0.14,
@@ -822,8 +826,8 @@ fn steps(kind: EnemyKind, stride: f32, speed: f32) -> f32 {
 /// hind leg across from it. The hind shin keeps the foot under the body
 /// however the thigh swings, so the back stays level, and a forepaw is
 /// tucked up as it comes through.
-fn scurry(mut pose: Pose, gait: &Gait, phase: f32) -> Pose {
-    let ready = stand(EnemyKind::Rat);
+fn scurry(kind: EnemyKind, mut pose: Pose, gait: &Gait, phase: f32) -> Pose {
+    let ready = stand(kind);
     let (s, c) = phase.sin_cos();
     for (side, sign) in [1.0, -1.0].into_iter().enumerate() {
         pose.legs[side].bend += 0.6 * sign * gait.stride * s;
@@ -856,7 +860,7 @@ fn walk(who: impl Into<Figure>, phase: f32) -> Pose {
     pose.bow += gait.lean;
     match kind {
         EnemyKind::Skeleton => {}
-        EnemyKind::Rat => pose = scurry(pose, &gait, phase),
+        EnemyKind::Rat | EnemyKind::Broodmother => pose = scurry(kind, pose, &gait, phase),
         // Claws out in front as it lopes.
         EnemyKind::Ghoul => {
             for arm in &mut pose.arms {
@@ -867,9 +871,11 @@ fn walk(who: impl Into<Figure>, phase: f32) -> Pose {
         // Its belly swings over the foot it is on, after the rest of it.
         EnemyKind::Bloat => pose.swell += 0.05 * (2.0 * phase).sin(),
         // The club stays on the shoulder: that arm hardly swings.
-        EnemyKind::Brute => pose.arms[0].swing += gait.arm * s * 0.7,
+        EnemyKind::Brute | EnemyKind::TombGuardian | EnemyKind::CaveTroll => {
+            pose.arms[0].swing += gait.arm * s * 0.7
+        }
         // Bobbing as it drifts, the left hand reaching.
-        EnemyKind::Lord => {
+        EnemyKind::Lord | EnemyKind::BoneAbbot => {
             pose.lift += 0.02 * (phase * 0.7).sin();
             pose.arms[1] = limb(0.9, 0.2, 0.5);
         }
@@ -906,16 +912,16 @@ fn run(who: impl Into<Figure>, phase: f32) -> Pose {
     pose.nod -= 0.7 * gait.lean;
     match kind {
         EnemyKind::Skeleton | EnemyKind::Ghoul | EnemyKind::Bloat => {}
-        EnemyKind::Rat => pose = scurry(pose, &gait, phase),
+        EnemyKind::Rat | EnemyKind::Broodmother => pose = scurry(kind, pose, &gait, phase),
         // The club stays on its shoulder, bouncing a little; the free fist
         // pumps.
-        EnemyKind::Brute => {
+        EnemyKind::Brute | EnemyKind::TombGuardian | EnemyKind::CaveTroll => {
             pose.arms[0] = ready.arms[0];
             pose.arms[0].swing -= 0.25 * gait.arm * s;
         }
         // Tipped into a quicker drift, bobbing, the greatsword held low and
         // forward at its side and the left hand reaching.
-        EnemyKind::Lord => {
+        EnemyKind::Lord | EnemyKind::BoneAbbot => {
             pose.pitch -= 0.14;
             pose.lift += 0.02 + 0.02 * (phase * 1.4).sin();
             pose.arms[0] = ready.arms[0];
@@ -956,7 +962,7 @@ fn gathered(who: impl Into<Figure>) -> Pose {
             ..base
         },
         // Sinking low on all fours, nose up.
-        EnemyKind::Rat => Pose {
+        EnemyKind::Rat | EnemyKind::Broodmother => Pose {
             nod: -0.2,
             arms: [limb(-0.95, 0.2, 1.98); 2],
             legs: [limb(1.02, 0.33, 2.24); 2],
@@ -981,7 +987,7 @@ fn gathered(who: impl Into<Figure>) -> Pose {
         },
         // Rocked back, chest out, head thrown back in a roar, the club off
         // its shoulder and both arms flung out wide.
-        EnemyKind::Brute => Pose {
+        EnemyKind::Brute | EnemyKind::TombGuardian | EnemyKind::CaveTroll => Pose {
             pitch: 0.08,
             bow: -0.2,
             nod: -0.45,
@@ -991,7 +997,7 @@ fn gathered(who: impl Into<Figure>) -> Pose {
         },
         // Risen a little, turned side on with its blade side away, the
         // left hand coming up; the head stays on its prey.
-        EnemyKind::Lord => Pose {
+        EnemyKind::Lord | EnemyKind::BoneAbbot => Pose {
             lift: 0.04,
             pitch: 0.05,
             twist: -0.45,
@@ -1029,7 +1035,7 @@ fn braced(who: impl Into<Figure>) -> Pose {
             ..base
         },
         // Flat to the floor, all four legs folded under it.
-        EnemyKind::Rat => Pose {
+        EnemyKind::Rat | EnemyKind::Broodmother => Pose {
             nod: -0.25,
             arms: [limb(-1.15, 0.25, 2.33); 2],
             legs: [limb(1.13, 0.35, 2.46); 2],
@@ -1052,7 +1058,7 @@ fn braced(who: impl Into<Figure>) -> Pose {
             legs: [limb(0.6, 0.2, 1.05); 2],
             ..base
         },
-        EnemyKind::Brute => Pose {
+        EnemyKind::Brute | EnemyKind::TombGuardian | EnemyKind::CaveTroll => Pose {
             bow: 0.5,
             twist: -0.35,
             nod: 0.3,
@@ -1061,7 +1067,7 @@ fn braced(who: impl Into<Figure>) -> Pose {
             legs: [limb(-0.35, 0.18, 0.25), limb(0.45, 0.18, 0.7)],
             ..base
         },
-        EnemyKind::Lord => Pose {
+        EnemyKind::Lord | EnemyKind::BoneAbbot => Pose {
             advance: -0.08,
             bow: 0.2,
             twist: -0.65,
@@ -1085,17 +1091,19 @@ fn bracing(who: impl Into<Figure>, from: Pose, p: f32, clock: f32) -> Pose {
     let set = smooth((p - GATHER) / (TRACKING - GATHER));
     let mut pose = from.mix(gathered(who), gather).mix(braced(who), set);
     match who.kind {
-        EnemyKind::Skeleton | EnemyKind::Rat | EnemyKind::Bloat => {}
+        EnemyKind::Skeleton | EnemyKind::Rat | EnemyKind::Broodmother | EnemyKind::Bloat => {}
         EnemyKind::Ghoul => {
             pose.roll += 0.03 * set * (clock * 37.0).sin();
             pose.bow += 0.03 * set * (clock * 29.0).sin();
         }
-        EnemyKind::Brute => {
+        EnemyKind::Brute | EnemyKind::TombGuardian | EnemyKind::CaveTroll => {
             let paw = clock * 8.0;
             pose.legs[0].swing += 0.25 * gather * paw.sin();
             pose.legs[0].bend += 0.5 * gather * paw.cos().max(0.0);
         }
-        EnemyKind::Lord => pose.arms[0].swing -= 0.15 * smooth((p - TRACKING) / (1.0 - TRACKING)),
+        EnemyKind::Lord | EnemyKind::BoneAbbot => {
+            pose.arms[0].swing -= 0.15 * smooth((p - TRACKING) / (1.0 - TRACKING))
+        }
     }
     pose
 }
@@ -1116,7 +1124,7 @@ fn charging(who: impl Into<Figure>, gone: f32) -> Pose {
     let base = stand(who);
     let rush = match kind {
         EnemyKind::Skeleton => run(who, phase),
-        EnemyKind::Rat => Pose {
+        EnemyKind::Rat | EnemyKind::Broodmother => Pose {
             advance: 0.08,
             ..run(who, phase)
         },
@@ -1134,7 +1142,7 @@ fn charging(who: impl Into<Figure>, gone: f32) -> Pose {
             flying.mix(landed(who), smooth((gone - leap) / 0.6))
         }
         EnemyKind::Bloat => run(who, phase),
-        EnemyKind::Brute => {
+        EnemyKind::Brute | EnemyKind::TombGuardian | EnemyKind::CaveTroll => {
             let mut pose = run(who, phase);
             pose.bow += 0.28;
             pose.twist -= 0.3;
@@ -1142,7 +1150,7 @@ fn charging(who: impl Into<Figure>, gone: f32) -> Pose {
             pose.arms[1] = limb(0.5, 0.2, 1.35);
             pose
         }
-        EnemyKind::Lord => Pose {
+        EnemyKind::Lord | EnemyKind::BoneAbbot => Pose {
             lift: 0.06,
             advance: 0.1,
             pitch: -0.26,
@@ -1155,6 +1163,73 @@ fn charging(who: impl Into<Figure>, gone: f32) -> Pose {
         },
     };
     braced(who).mix(rush, smooth(gone / BREAK_OUT))
+}
+
+/// Worked up to `feat` as far as it goes, the moment before it comes: the
+/// warning the player reads, and told apart from a blow's.
+fn worked_up(who: impl Into<Figure>, feat: Feat) -> Pose {
+    let who: Figure = who.into();
+    let back = drawn_back(who);
+    match (who.kind, feat) {
+        // Whatever it brings down on the floor held as high as it goes.
+        (_, Feat::Slam) => Pose {
+            pitch: 0.14,
+            bow: -0.3,
+            nod: -0.2,
+            arms: [limb(2.8, 0.25, 0.4); 2],
+            ..back
+        },
+        (_, Feat::Spell) => Pose {
+            arms: [limb(2.4, 0.2, 0.4), limb(1.5, 0.1, 0.2)],
+            ..back
+        },
+        (_, Feat::Summons) => Pose {
+            nod: -0.5,
+            arms: [limb(2.0, 0.9, 0.3); 2],
+            ..back
+        },
+    }
+}
+
+/// The instant `feat` comes off.
+fn let_go(who: impl Into<Figure>, feat: Feat) -> Pose {
+    let who: Figure = who.into();
+    let hit = landed(who);
+    match (who.kind, feat) {
+        // Down on the floor with both hands, bent double.
+        (_, Feat::Slam) => Pose {
+            bow: 0.75,
+            arms: [limb(0.9, 0.05, 0.0); 2],
+            ..hit
+        },
+        (_, Feat::Spell) => Pose {
+            arms: [limb(1.5, 0.1, 0.1), limb(1.4, 0.3, 0.1)],
+            ..hit
+        },
+        (_, Feat::Summons) => Pose {
+            bow: 0.1,
+            arms: [limb(0.9, 0.7, 0.4); 2],
+            ..hit
+        },
+    }
+}
+
+/// Working up to `feat`, `p` of the way (0 to 1): raised, held there
+/// shaking with it, and let go so that it arrives at 1.
+fn performing(who: impl Into<Figure>, from: Pose, feat: Feat, p: f32, clock: f32) -> Pose {
+    let who: Figure = who.into();
+    let p = p.clamp(0.0, 1.0);
+    let up = smooth(p / FEAT_UP);
+    let mut pose = from.mix(worked_up(who, feat), up);
+    pose.roll += 0.015 * up * (clock * 31.0).sin();
+    let down = ((p - FEAT_DOWN) / (1.0 - FEAT_DOWN)).clamp(0.0, 1.0);
+    pose.mix(let_go(who, feat), down * down)
+}
+
+/// Spent, `t` seconds after `feat` came off: held a moment where it ended,
+/// then back to `to`.
+fn spent(who: impl Into<Figure>, to: Pose, feat: Feat, t: f32) -> Pose {
+    let_go(who, feat).mix(to, smooth((t.max(0.0) - FOLLOW_THROUGH) / SETTLE))
 }
 
 /// Standing about, breathing and looking round. `clock` is this enemy's own.
@@ -1172,7 +1247,7 @@ fn idle(who: impl Into<Figure>, clock: f32) -> Pose {
         EnemyKind::Skeleton => pose.look = 0.4 * (clock * 0.45).sin(),
         // Nosing about, whiskers going; now and then it sits up on its
         // haunches to sniff the air.
-        EnemyKind::Rat => {
+        EnemyKind::Rat | EnemyKind::Broodmother => {
             let up = smooth(((clock * 0.6).sin() - 0.75) / 0.2);
             let sat = Pose {
                 bow: -0.5,
@@ -1199,13 +1274,13 @@ fn idle(who: impl Into<Figure>, clock: f32) -> Pose {
             pose.look = 0.22 * (clock * 0.4).sin();
         }
         // Heavy breathing, shifting from foot to foot.
-        EnemyKind::Brute => {
+        EnemyKind::Brute | EnemyKind::TombGuardian | EnemyKind::CaveTroll => {
             pose.bow += 0.02 * breath;
             pose.roll = 0.025 * (clock * 0.6).sin();
             pose.look = 0.2 * (clock * 0.3).sin();
         }
         // Hanging in the air, almost still.
-        EnemyKind::Lord => {
+        EnemyKind::Lord | EnemyKind::BoneAbbot => {
             pose.lift = 0.015 * (clock * 0.9).sin();
             pose.look = 0.15 * (clock * 0.25).sin();
         }
@@ -1316,7 +1391,7 @@ fn dying(kind: EnemyKind, from: Pose, p: f32) -> Pose {
             ..from
         },
         // Knocked over onto its side, legs curling up.
-        EnemyKind::Rat => {
+        EnemyKind::Rat | EnemyKind::Broodmother => {
             let fallen = Pose {
                 lift: 0.04,
                 roll: 1.5,
@@ -1387,7 +1462,23 @@ pub fn pose_of(enemy: &Enemy, time: f32, seed: usize) -> Pose {
             bracing(who, stand(who), p, clock)
         }
         Mind::Charging { gone } => charging(who, gone),
-        Mind::Recovering { t } => recovering(who, stand(who), t),
+        // Coming up out of the floor, having been called.
+        Mind::Recovering { .. } if enemy.rising > 0.0 => {
+            let ready = stand(who);
+            let under = models::joints(model_of(kind)).map_or(1.0, |j| j.neck.y) * 1.4;
+            Pose {
+                lift: ready.lift - under * smooth(enemy.rising / RISE_TIME),
+                ..ready
+            }
+        }
+        Mind::Recovering { t } => match enemy.after {
+            Some(feat) => spent(who, stand(who), feat, t),
+            None => recovering(who, stand(who), t),
+        },
+        Mind::Performing { feat, .. } => {
+            let p = enemy.feat_progress().map_or(0.0, |(_, p)| p);
+            performing(who, stand(who), feat, p, clock)
+        }
         Mind::Staggered { t, length } => staggered(who, stand(who), t, length),
         Mind::Swelling { .. } => swelling(stand(who), enemy.swell_progress().unwrap_or(0.0), clock),
         Mind::Dying { t } => dying(kind, stand(who), t / DEATH_TIME),
@@ -1400,15 +1491,36 @@ pub fn pose_of(enemy: &Enemy, time: f32, seed: usize) -> Pose {
 }
 
 /// The poses [`named`] knows.
-pub const POSE_NAMES: [&str; 15] = [
-    "stand", "walk", "stride", "run", "windup", "strike", "through", "gather", "brace", "charge",
-    "hurt", "stagger", "swell", "dying", "dead",
+pub const POSE_NAMES: [&str; 21] = [
+    "stand",
+    "walk",
+    "stride",
+    "run",
+    "windup",
+    "strike",
+    "through",
+    "gather",
+    "brace",
+    "charge",
+    "hurt",
+    "stagger",
+    "swell",
+    "dying",
+    "dead",
+    "slam-up",
+    "slam",
+    "spell-up",
+    "spell",
+    "summons-up",
+    "summons",
 ];
 
 /// One of a kind's poses by name (see [`POSE_NAMES`]), for looking at it
 /// in the model preview. `walk` and `stride` are the two halves of a step;
 /// `gather` and `brace` the two parts of gathering itself to charge;
-/// `swell` the moment before a slain bloat bursts.
+/// `swell` the moment before a slain bloat bursts; `slam`, `spell` and
+/// `summons` a boss's feats as they come off, and with `-up` the moment
+/// before.
 pub fn named(who: impl Into<Figure>, name: &str) -> Option<Pose> {
     let who: Figure = who.into();
     let kind = who.kind;
@@ -1429,6 +1541,12 @@ pub fn named(who: impl Into<Figure>, name: &str) -> Option<Pose> {
         "swell" => swelling(ready, 1.0, 0.0),
         "dying" => dying(kind, ready, 0.5),
         "dead" => dying(kind, ready, 1.0),
+        "slam-up" => worked_up(who, Feat::Slam),
+        "slam" => let_go(who, Feat::Slam),
+        "spell-up" => worked_up(who, Feat::Spell),
+        "spell" => let_go(who, Feat::Spell),
+        "summons-up" => worked_up(who, Feat::Summons),
+        "summons" => let_go(who, Feat::Summons),
         _ => return None,
     })
 }
@@ -1932,6 +2050,46 @@ mod tests {
     }
 
     #[test]
+    fn a_feat_is_plain_to_see_coming_and_comes_back_to_rest() {
+        for kind in KINDS {
+            let ready = stand(kind);
+            for feat in Feat::ALL {
+                if kind.feat_windup(feat).is_none() {
+                    continue;
+                }
+                let (up, off) = (worked_up(kind, feat), let_go(kind, feat));
+                assert_ne!(up, ready, "{kind:?} {feat:?}");
+                assert_ne!(up, drawn_back(kind), "{kind:?} {feat:?}: as a blow");
+                assert_ne!(up, off, "{kind:?} {feat:?}");
+                // From rest, to where it comes off, to rest again.
+                assert_eq!(performing(kind, ready, feat, 0.0, 0.0), ready);
+                let end = performing(kind, ready, feat, 1.0, 0.0);
+                assert!((wrist(kind, &end) - wrist(kind, &off)).length() < 1e-3);
+                assert_eq!(spent(kind, ready, feat, 0.0), off);
+                let rested = spent(kind, ready, feat, FOLLOW_THROUGH + SETTLE);
+                assert!((wrist(kind, &rested) - wrist(kind, &ready)).length() < 1e-3);
+            }
+        }
+    }
+
+    #[test]
+    fn one_called_up_climbs_out_of_the_floor() {
+        for kind in [EnemyKind::Skeleton, EnemyKind::Rat] {
+            let j = joints_of(kind);
+            let head = |rising: f32| {
+                let mut e = enemy(kind, Mind::Recovering { t: 0.0 });
+                e.rising = rising;
+                enemy_parts(&e, 1.0, 0.0, 0).0[part::HEAD]
+                    .transform_point3(j.neck)
+                    .y
+            };
+            assert!(head(RISE_TIME) < 0.0, "{kind:?}: {}", head(RISE_TIME));
+            assert!(head(RISE_TIME) < head(0.5 * RISE_TIME));
+            assert!(head(0.01 * RISE_TIME) > 0.9 * j.neck.y, "{kind:?}");
+        }
+    }
+
+    #[test]
     fn poses_have_names_for_the_preview() {
         for kind in KINDS {
             assert_eq!(kind_of(model_of(kind)), Some(kind));
@@ -2050,6 +2208,18 @@ mod tests {
                 Mind::Staggered {
                     t: 0.0,
                     length: 0.0,
+                },
+                Mind::Performing {
+                    feat: Feat::Slam,
+                    t: -1.0,
+                },
+                Mind::Performing {
+                    feat: Feat::Spell,
+                    t: 0.5,
+                },
+                Mind::Performing {
+                    feat: Feat::Summons,
+                    t: 100.0,
                 },
                 Mind::Swelling { t: 0.0 },
                 Mind::Swelling { t: 0.5 },
@@ -2193,8 +2363,8 @@ mod tests {
                 "{kind:?}"
             );
             assert!(head(&set).y < head(&windup).y - 0.04, "{kind:?}");
-            // (The lord hangs in the air on its robe, and only leans in.)
-            if kind != EnemyKind::Lord {
+            // (What hangs in the air on its robe only leans in.)
+            if joints_of(kind).legs.is_some() {
                 assert!(head(&set).y < head(&stand(kind)).y - 0.04, "{kind:?}");
             }
             assert_ne!(gathered(kind), set, "{kind:?}");

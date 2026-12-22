@@ -175,7 +175,12 @@ pub fn stage(
         Model::FocusEyes | Model::WaystoneRune => (0.3, true),
         Model::Glint => (0.35, true),
         m if Model::GROUND_ITEMS.contains(&m) => (0.5, false),
-        Model::Brute | Model::Lord => (2.3, false),
+        Model::Brute
+        | Model::Lord
+        | Model::TombGuardian
+        | Model::BoneAbbot
+        | Model::Broodmother
+        | Model::CaveTroll => (2.3, false),
         // A torch to carry is seen as it is held, at arm's length, unlit.
         Model::HandTorch => (0.6, true),
         Model::Arrow => (0.6, true),

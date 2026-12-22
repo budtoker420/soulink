@@ -290,10 +290,7 @@ fn light_odds(source: Source) -> (f32, f32) {
         Source::Breakable => (TORCH_BREAKABLE, 0.0),
         Source::Chest { secret: false } => (TORCH_CHEST, LANTERN_CHEST),
         Source::Chest { secret: true } => (TORCH_CHEST, LANTERN_SECRET),
-        Source::Enemy {
-            kind: EnemyKind::Lord,
-            ..
-        } => (0.0, LANTERN_BOSS),
+        Source::Enemy { kind, .. } if kind.is_boss() => (0.0, LANTERN_BOSS),
         Source::Enemy { .. } => (0.0, 0.0),
         // A trove is for treasure, not tools.
         Source::Trove(_) => (0.0, 0.0),
@@ -1141,7 +1138,8 @@ impl<'a> Smith<'a> {
     /// The trophy a layer's boss leaves a Big Game Hunter (see [`trophy`]).
     fn trophy(&mut self) -> Item {
         let id = self.ids.next();
-        let name = format!("{} of the {BOSS_NAME}", self.rng.pick(&TROPHY_PARTS));
+        let boss = crate::bestiary::reigning(crate::bestiary::Rank::Boss, self.depth).def();
+        let name = format!("{} of the {}", self.rng.pick(boss.trophies), boss.name);
         let leans = self.class.primary_attributes();
         let mut rest: Vec<Attribute> = Attribute::ALL
             .into_iter()
@@ -1303,21 +1301,6 @@ pub fn starting_character(class: Class, seed: u64, ids: &mut ItemIds) -> Charact
 }
 
 // ---- the Big Game Hunter's trophy -------------------------------------------------
-
-/// What a layer's boss is called on the screen (`hud::enemy_name`): its
-/// trophy is named for it.
-const BOSS_NAME: &str = "Lord of the Layer";
-
-/// What a trophy is taken from the lord: it is crowned and horned, its
-/// hands are clawed, and its eyes burn in its helm.
-const TROPHY_PARTS: [&str; 6] = [
-    "Horn",
-    "Crown",
-    "Burning Eye",
-    "Severed Claw",
-    "Broken Crown",
-    "Gilded Horn",
-];
 
 /// A trophy's bonus to each attribute the class leans on (the hunter's
 /// Dexterity and Agility), on the first floor: more than any legendary
@@ -3292,11 +3275,17 @@ mod tests {
     }
 
     #[test]
-    fn a_trophy_is_a_legendary_worn_as_a_trinket_and_named_for_the_lord() {
-        let lord = combat::Enemy::new(EnemyKind::Lord, false, 5, engine::glam::Vec2::ZERO);
-        let lord = crate::hud::enemy_name(&lord);
-        assert_eq!(lord, BOSS_NAME);
-        for depth in [1, 5, 10, 25, 60] {
+    fn a_trophy_is_a_legendary_worn_as_a_trinket_and_named_for_its_boss() {
+        for (depth, boss) in [
+            (1, EnemyKind::Lord),
+            (5, EnemyKind::Lord),
+            (10, EnemyKind::BoneAbbot),
+            (15, EnemyKind::CaveTroll),
+            (20, EnemyKind::Lord),
+            (55, EnemyKind::CaveTroll),
+        ] {
+            let lord = combat::Enemy::new(boss, false, depth, engine::glam::Vec2::ZERO);
+            let lord = crate::hud::enemy_name(&lord);
             for seed in 0..30 {
                 let t = a_trophy(Class::Ranger, depth, seed);
                 assert_sane(&t, depth);

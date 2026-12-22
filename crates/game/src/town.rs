@@ -722,7 +722,7 @@ mod tests {
                 let boss = combat
                     .enemies
                     .iter()
-                    .find(|e| e.kind == crate::combat::EnemyKind::Lord)
+                    .find(|e| e.kind.is_boss())
                     .expect("a boss floor has its boss");
                 let at = portal_spot(&floor, &solids, boss.pos);
                 let c = format!("seed {seed} depth {depth}: {at:?}");

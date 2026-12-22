@@ -165,6 +165,14 @@ pub const SIDESTEP_WARNING: f32 = 0.3;
 /// How near a charge's path must pass the player to reach them, past
 /// touching distance, in tiles.
 pub const CHARGE_REACH: f32 = 0.15;
+/// Seconds one called up takes to climb out of the floor (see [`Summons`]).
+/// It can be struck meanwhile and does nothing.
+pub const RISE_TIME: f32 = 0.7;
+/// A slam starts once the player is within this share of its reach, so that
+/// standing still is always to be caught by it.
+const SLAM_FROM: f32 = 0.8;
+/// Names the stream what is called up rolls its loot seed from.
+const CALL_SALT: u64 = 0xCA11;
 /// How much room to one side a nimble enemy needs to spring aside at all,
 /// in tiles: enough to carry its body clear of the shot. In a passage one
 /// tile wide there is not that much.
@@ -273,6 +281,93 @@ impl Burst {
         let out = (gap - radius) / (self.radius - radius).max(1e-4);
         1.0 - (1.0 - self.edge) * out.clamp(0.0, 1.0)
     }
+}
+
+/// A second kind of attack or trick a sub-boss or a boss has beside its
+/// blow and its charge. Each has its own row on the enemy table
+/// ([`Slam`], [`Spell`], [`Summons`]) and is worked up to in
+/// [`Mind::Performing`]; a stagger on the way stops it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Feat {
+    /// Bringing its weight down on the floor, for everything round it.
+    Slam,
+    /// Casting a fan of bolts at a player who stands off.
+    Spell,
+    /// Calling lesser enemies up out of the floor.
+    Summons,
+}
+
+impl Feat {
+    #[cfg(test)]
+    pub const ALL: [Feat; 3] = [Feat::Slam, Feat::Spell, Feat::Summons];
+}
+
+/// A blow on the floor whose shock runs out all round: getting behind it
+/// is no help. It is answered by being out of [`Slam::radius`] when it
+/// lands, by a dodge through it, by a guard or by a parry.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Slam {
+    /// Seconds it heaves itself up first: the warning, and the time to
+    /// walk clear.
+    pub windup: f32,
+    /// How far from its middle the shock reaches, in tiles, to the nearest
+    /// side of a body.
+    pub radius: f32,
+    /// Its own blow's damage, multiplied by this.
+    pub damage: f32,
+    /// Seconds it is spent afterwards.
+    pub recover: f32,
+    /// Seconds after one before it can make another.
+    pub wait: f32,
+    /// What it sounds like heaving itself up, and landing.
+    pub tell: Call,
+    pub sound: Call,
+}
+
+/// A fan of bolts cast at a player who stands off. It turns to follow them
+/// for [`AIMING`] of the windup and then lets go the way it faces.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Spell {
+    /// It casts with the player at least this far off, in tiles...
+    pub nearest: f32,
+    /// ...and no further than this, in sight, with a clear line to them.
+    pub furthest: f32,
+    /// Seconds it gathers the spell first.
+    pub windup: f32,
+    /// How many bolts, and the angle between one and the next in radians:
+    /// wide enough that no more than one can reach the player.
+    pub bolts: usize,
+    pub spread: f32,
+    /// Each bolt's damage: its own blow's, multiplied by this.
+    pub damage: f32,
+    /// Tiles per second a bolt flies.
+    pub speed: f32,
+    /// Seconds it is spent afterwards.
+    pub recover: f32,
+    /// Seconds after one before it can cast another.
+    pub wait: f32,
+    /// What it sounds like gathering.
+    pub tell: Call,
+}
+
+/// Lesser enemies called up out of the floor as its health falls: once at
+/// each share in [`Summons::at`] and never again, so a fight has only so
+/// many. They come up round it, bare-handed and awake, and are worth what
+/// any of their kind is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Summons {
+    pub kind: EnemyKind,
+    /// How many come at each call.
+    pub count: usize,
+    /// The shares of its full health it calls at, highest first.
+    pub at: &'static [f32],
+    /// Seconds it takes to call them: long enough to be stopped.
+    pub windup: f32,
+    /// Seconds it is spent afterwards.
+    pub recover: f32,
+    /// What it sounds like calling, and what comes of it.
+    pub tell: Call,
+    pub sound: Call,
 }
 
 /// What an enemy looses instead of striking: an arrow or a bolt.
@@ -385,6 +480,9 @@ pub enum Mind {
     Bracing { t: f32 },
     /// Charging along its facing; `gone` is how far it has come, in tiles.
     Charging { gone: f32 },
+    /// Working up to a [`Feat`], which comes off when `t` reaches its
+    /// windup.
+    Performing { feat: Feat, t: f32 },
     /// Its poise broken or its blow parried: reeling, open to harder blows,
     /// until `t` reaches `length`. Then its poise is whole again and it
     /// goes back to the chase.
@@ -443,6 +541,19 @@ pub struct Enemy {
     /// The last piercing shot to pass through it (see [`Shot::pierce`]),
     /// which does not strike it again; 0 for none.
     pub pierced: u32,
+    /// The floor it was made for (see [`enemy_stats`]).
+    pub depth: u32,
+    /// Seconds until it can slam the floor again (see [`Slam::wait`]).
+    pub slam_wait: f32,
+    /// Seconds until it can cast again (see [`Spell::wait`]).
+    pub spell_wait: f32,
+    /// How many times it has called others up (see [`Summons::at`]).
+    pub called: usize,
+    /// What it is recovering from, if that was a feat and not a blow.
+    pub after: Option<Feat>,
+    /// Seconds it still has to climb out of the floor, having been called
+    /// up (see [`RISE_TIME`]).
+    pub rising: f32,
 }
 
 impl Enemy {
@@ -470,6 +581,65 @@ impl Enemy {
             spent: false,
             alarm: false,
             pierced: 0,
+            depth,
+            slam_wait: 0.0,
+            spell_wait: 0.0,
+            called: 0,
+            after: None,
+            rising: 0.0,
+        }
+    }
+
+    /// How far through working up to a feat it is, 0 to 1, and which (see
+    /// [`Mind::Performing`]).
+    pub fn feat_progress(&self) -> Option<(Feat, f32)> {
+        match self.mind {
+            Mind::Performing { feat, t } => {
+                let windup = self.kind.feat_windup(feat).unwrap_or(1.0);
+                Some((feat, (t / windup).clamp(0.0, 1.0)))
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether its health has fallen to where it next calls others up.
+    fn calls_now(&self) -> bool {
+        self.kind.summons().is_some_and(|s| {
+            s.at.get(self.called)
+                .is_some_and(|&share| self.health <= share * self.stats.max_health)
+        })
+    }
+
+    /// Counts every call its health has already fallen past as made: for
+    /// one brought back from a save, whose called are brought back too.
+    pub fn count_calls(&mut self) {
+        while self.calls_now() {
+            self.called += 1;
+        }
+    }
+
+    /// Everything it could ever call up, in the order it calls them, each
+    /// standing where it does. They are the same every time: their loot
+    /// seeds come from its own.
+    pub fn could_call(&self) -> Vec<Enemy> {
+        let Some(s) = self.kind.summons() else {
+            return Vec::new();
+        };
+        (0..(s.at.len() * s.count) as u32)
+            .map(|nth| Enemy {
+                loot_seed: Rng::for_floor(self.loot_seed, nth, CALL_SALT).next_u64(),
+                ..Enemy::new(s.kind, false, self.depth, self.pos)
+            })
+            .collect()
+    }
+
+    /// It has done `feat` and is spent for `recover` seconds.
+    fn end_feat(&mut self, feat: Feat, recover: f32) {
+        if self.is_alive() && !self.is_staggered() {
+            self.after = Some(feat);
+            self.mind = Mind::Recovering {
+                t: self.stats.recover - recover,
+            };
         }
     }
 
@@ -2075,6 +2245,20 @@ pub enum Event {
         kind: EnemyKind,
         pos: Vec2,
     },
+    /// An enemy at `pos` began to work up to a feat: the warning, its
+    /// windup before it comes.
+    EnemyFeat {
+        kind: EnemyKind,
+        feat: Feat,
+        pos: Vec2,
+    },
+    /// An enemy at `pos` brought its feat off. What came of it follows: the
+    /// player's own events for a slam, an [`Event::EnemyShot`] for a spell.
+    EnemyFeatDone {
+        kind: EnemyKind,
+        feat: Feat,
+        pos: Vec2,
+    },
     /// An enemy already slain burst at `pos` (see [`Burst`]). What it did
     /// follows: the player's own events, then an [`Event::Struck`] for each
     /// enemy caught.
@@ -3532,13 +3716,21 @@ impl Combat {
         let flow = &self.flow;
         let fighter = &mut self.fighter;
         let shots = &mut self.shots;
-        for e in &mut self.enemies {
+        // Which of them have just called others up.
+        let mut callers: Vec<usize> = Vec::new();
+        for (index, e) in self.enemies.iter_mut().enumerate() {
             let volley = e.volley();
             let offset = player_pos - e.pos;
             let dist = offset.length();
             let touching = e.stats.radius + player::RADIUS;
             e.charge_wait = (e.charge_wait - dt).max(0.0);
             e.sidestep_wait = (e.sidestep_wait - dt).max(0.0);
+            e.slam_wait = (e.slam_wait - dt).max(0.0);
+            e.spell_wait = (e.spell_wait - dt).max(0.0);
+            e.rising = (e.rising - dt).max(0.0);
+            if !matches!(e.mind, Mind::Recovering { .. }) {
+                e.after = None;
+            }
             // A run lasts through the blow it ends in.
             if !matches!(e.mind, Mind::Chasing | Mind::WindingUp { .. }) {
                 e.running = false;
@@ -3571,6 +3763,36 @@ impl Combat {
                 }
                 Mind::Chasing => {
                     let in_sight = line_of_sight(grid, e.pos, player_pos);
+                    // What it can do beside striking comes first, when it
+                    // is ready to.
+                    let feat = if e.calls_now() {
+                        Some(Feat::Summons)
+                    } else if e.kind.slam().is_some_and(|s| {
+                        in_sight
+                            && e.slam_wait <= 0.0
+                            && dist - player::RADIUS <= s.radius * SLAM_FROM
+                    }) {
+                        Some(Feat::Slam)
+                    } else if e.kind.spell().is_some_and(|s| {
+                        in_sight
+                            && e.spell_wait <= 0.0
+                            && (s.nearest..=s.furthest).contains(&dist)
+                            && clear_walk(grid, e.pos, player_pos, SHOT_RADIUS)
+                    }) {
+                        Some(Feat::Spell)
+                    } else {
+                        None
+                    };
+                    if let Some(feat) = feat {
+                        e.face(offset);
+                        e.mind = Mind::Performing { feat, t: 0.0 };
+                        events.push(Event::EnemyFeat {
+                            kind: e.kind,
+                            feat,
+                            pos: e.pos,
+                        });
+                        continue;
+                    }
                     // A blow starts in reach; a shot from as far off as the
                     // weapon carries, once the way is clear the whole width
                     // of the shot.
@@ -3845,6 +4067,100 @@ impl Combat {
                         e.mind = Mind::Charging { gone };
                     }
                 }
+                Mind::Performing { feat, t } => {
+                    let windup = e.kind.feat_windup(feat).unwrap_or(0.0);
+                    let follows = match feat {
+                        Feat::Slam => TRACKING,
+                        Feat::Spell => AIMING,
+                        Feat::Summons => 0.0,
+                    };
+                    if t < windup * follows {
+                        e.face(offset);
+                    }
+                    let t = t + dt;
+                    if t < windup {
+                        e.mind = Mind::Performing { feat, t };
+                        continue;
+                    }
+                    events.push(Event::EnemyFeatDone {
+                        kind: e.kind,
+                        feat,
+                        pos: e.pos,
+                    });
+                    match feat {
+                        Feat::Slam => {
+                            let Some(slam) = e.kind.slam() else {
+                                e.mind = Mind::Chasing;
+                                continue;
+                            };
+                            e.slam_wait = slam.wait;
+                            if dist - player::RADIUS <= slam.radius
+                                && !fighter.is_dead()
+                                && line_of_sight(grid, e.pos, player_pos)
+                            {
+                                let damage = e.stats.damage * slam.damage;
+                                land_on_player(
+                                    grid,
+                                    e,
+                                    fighter,
+                                    damage,
+                                    offset,
+                                    player_forward,
+                                    events,
+                                );
+                            }
+                            e.end_feat(feat, slam.recover);
+                        }
+                        Feat::Spell => {
+                            let Some(spell) = e.kind.spell() else {
+                                e.mind = Mind::Chasing;
+                                continue;
+                            };
+                            e.spell_wait = spell.wait;
+                            let middle = (spell.bolts as f32 - 1.0) / 2.0;
+                            for i in 0..spell.bolts {
+                                let turn = Vec2::from_angle((i as f32 - middle) * spell.spread);
+                                let dir = turn.rotate(e.facing());
+                                let ahead = e.pos + dir * (e.stats.radius + SHOT_RADIUS);
+                                let start = if line_of_sight(grid, e.pos, ahead) {
+                                    ahead
+                                } else {
+                                    e.pos
+                                };
+                                shots.push(Shot {
+                                    kind: ShotKind::Bolt,
+                                    side: Side::Enemy,
+                                    passed: false,
+                                    pos: start,
+                                    prev_pos: start,
+                                    dir,
+                                    speed: spell.speed,
+                                    damage: e.stats.damage * spell.damage,
+                                    knockback: 0.0,
+                                    impact: 0.0,
+                                    splash: 0.0,
+                                    left: spell.furthest + OVERSHOOT,
+                                    pierce: 0,
+                                });
+                            }
+                            // One release, however many bolts leave by it.
+                            events.push(Event::EnemyShot {
+                                kind: e.kind,
+                                shot: ShotKind::Bolt,
+                                pos: e.pos,
+                            });
+                            e.end_feat(feat, spell.recover);
+                        }
+                        Feat::Summons => {
+                            let Some(summons) = e.kind.summons() else {
+                                e.mind = Mind::Chasing;
+                                continue;
+                            };
+                            callers.push(index);
+                            e.end_feat(feat, summons.recover);
+                        }
+                    }
+                }
                 Mind::Staggered { t, length } => {
                     let t = t + dt;
                     e.mind = if t >= length {
@@ -3857,6 +4173,60 @@ impl Combat {
                     };
                 }
             }
+        }
+        for index in callers {
+            self.call_up(grid, index, player_pos);
+        }
+    }
+
+    /// Brings up what the enemy at `index` calls this time (see
+    /// [`Summons`]): round it, each on open ground it can see, clear of
+    /// everything solid, of each other and of the player. One there is no
+    /// room for does not come.
+    fn call_up(&mut self, grid: &impl TileGrid, index: usize, player_pos: Vec2) {
+        /// How far from the caller's middle they may come up, in tiles, the
+        /// likeliest first, and how many ways round are tried.
+        const OUT: [f32; 4] = [1.4, 1.9, 1.0, 2.5];
+        const WAYS: usize = 12;
+        let caller = &mut self.enemies[index];
+        let Some(summons) = caller.kind.summons() else {
+            return;
+        };
+        let first = caller.called * summons.count;
+        caller.called += 1;
+        let (from, yaw) = (caller.pos, caller.yaw);
+        let due = caller.could_call();
+        for (n, mut e) in due.into_iter().skip(first).take(summons.count).enumerate() {
+            let radius = e.stats.radius;
+            let start = n * WAYS / summons.count;
+            let spot =
+                OUT.into_iter()
+                    .flat_map(|out| (0..WAYS).map(move |i| (out, (start + i) % WAYS)))
+                    .map(|(out, way)| {
+                        let a = yaw + std::f32::consts::TAU * way as f32 / WAYS as f32;
+                        from + Vec2::new(a.sin(), -a.cos()) * out
+                    })
+                    .find(|&p| {
+                        !collision::overlaps_wall(grid, p, radius)
+                            && line_of_sight(grid, from, p)
+                            && p.distance(player_pos) > radius + player::RADIUS + 0.3
+                            && !self.solids().any(|(c, r)| c.distance(p) < r + radius)
+                            && !self.enemies.iter().any(|o| {
+                                o.is_alive() && o.pos.distance(p) < o.stats.radius + radius
+                            })
+                    });
+            let Some(pos) = spot else {
+                continue;
+            };
+            e.pos = pos;
+            e.prev_pos = pos;
+            e.face(player_pos - pos);
+            e.rouse();
+            e.rising = RISE_TIME;
+            e.mind = Mind::Recovering {
+                t: e.stats.recover - RISE_TIME,
+            };
+            self.enemies.push(e);
         }
     }
 
@@ -4483,6 +4853,10 @@ mod tests {
             (1, None),
             (2, Some(EnemyKind::Brute)),
             (5, Some(EnemyKind::Lord)),
+            (7, Some(EnemyKind::TombGuardian)),
+            (10, Some(EnemyKind::BoneAbbot)),
+            (14, Some(EnemyKind::Broodmother)),
+            (15, Some(EnemyKind::CaveTroll)),
         ] {
             let floor = dungeon::generate(
                 11,
@@ -4527,7 +4901,7 @@ mod tests {
                     assert_eq!(bosses[0].kind, kind);
                 }
             }
-            assert_eq!(c.boss_alive(), boss_kind == Some(EnemyKind::Lord));
+            assert_eq!(c.boss_alive(), boss_kind.is_some_and(EnemyKind::is_boss));
             // Every enemy and chest has its own loot seed, all shut to begin.
             let mut seeds: Vec<u64> = c.enemies.iter().map(|e| e.loot_seed).collect();
             seeds.extend(c.chests.iter().map(|ch| ch.loot_seed));
@@ -9821,6 +10195,220 @@ mod tests {
             let events = loose_at(&mut c, &g, &mut player, 1.3);
             assert_eq!((sidesteps(&events), shot_hits(&events)), (0, 1), "{mind:?}");
         }
+    }
+
+    // ---- what the sub-bosses and bosses do beside striking
+
+    /// An arena sixteen tiles by twelve inside its walls.
+    fn arena() -> AsciiGrid {
+        let wall = "#".repeat(18);
+        let open = format!("#{}#", ".".repeat(16));
+        let mut rows = vec![wall.as_str()];
+        rows.extend(std::iter::repeat_n(open.as_str(), 12));
+        rows.push(wall.as_str());
+        AsciiGrid::new(&rows)
+    }
+
+    /// Runs until `kind` brings `feat` off, and returns everything that
+    /// happened up to then and in that tick.
+    fn until_done(c: &mut Combat, player: &mut Vec2, feat: Feat) -> Vec<Event> {
+        let grid = arena();
+        let mut all = Vec::new();
+        for _ in 0..600 {
+            let events = run(c, &grid, player, NORTH, false, DT);
+            let done = count(
+                &events,
+                |e| matches!(e, Event::EnemyFeatDone { feat: f, .. } if *f == feat),
+            );
+            all.extend(events);
+            if done > 0 {
+                return all;
+            }
+        }
+        panic!("{feat:?} never came");
+    }
+
+    fn hardy(kind: EnemyKind, pos: Vec2) -> Combat {
+        let mut c = with_enemy(kind, pos);
+        c.enemies[0].mind = Mind::Chasing;
+        c.fighter.max_health = 10_000.0;
+        c.fighter.health = 10_000.0;
+        c
+    }
+
+    fn harms(events: &[Event]) -> usize {
+        count(events, |e| matches!(e, Event::PlayerHit { .. }))
+    }
+
+    #[test]
+    fn a_slam_reaches_all_round_and_can_be_walked_out_of() {
+        for kind in [EnemyKind::TombGuardian, EnemyKind::CaveTroll] {
+            let slam = kind.slam().unwrap();
+            let at = Vec2::new(8.0, 6.0);
+            // Behind it as it lands is no better than in front.
+            for side in [Vec2::X, Vec2::NEG_X] {
+                let mut c = hardy(kind, at);
+                c.enemies[0].charge_wait = 100.0;
+                let mut player = at + side * 1.2;
+                let grid = arena();
+                run(&mut c, &grid, &mut player, NORTH, false, 0.8 * slam.windup);
+                assert!(matches!(
+                    c.enemies[0].mind,
+                    Mind::Performing {
+                        feat: Feat::Slam,
+                        ..
+                    }
+                ));
+                // Round to the other side of it, still near.
+                player = at - side * 1.2;
+                let before = c.fighter.health;
+                let events = until_done(&mut c, &mut player, Feat::Slam);
+                assert_eq!(harms(&events), 1, "{kind:?}");
+                let blow = kind.base().damage * slam.damage;
+                assert!((before - c.fighter.health - blow).abs() < 0.5, "{kind:?}");
+                assert_eq!(c.enemies[0].after, Some(Feat::Slam));
+            }
+            // Walking straight off from arm's length as it starts gets clear
+            // of it, at the player's own walk.
+            let mut c = hardy(kind, at);
+            c.enemies[0].charge_wait = 100.0;
+            let mut player = at + Vec2::X * 1.2;
+            let grid = arena();
+            let mut events = Vec::new();
+            for _ in 0..(1.2 * slam.windup / DT) as u32 {
+                player.x += 1.6 * DT;
+                events.extend(run(&mut c, &grid, &mut player, NORTH, false, DT));
+            }
+            let landed = |e: &Event| matches!(e, Event::EnemyFeatDone { .. });
+            assert_eq!(count(&events, landed), 1, "{kind:?}");
+            assert_eq!(harms(&events), 0, "{kind:?}");
+            // And it is a while before it slams again.
+            assert!(c.enemies[0].slam_wait > slam.wait - 1.0);
+        }
+    }
+
+    #[test]
+    fn a_wall_stops_a_slam_and_a_stagger_stops_any_feat() {
+        let grid = AsciiGrid::new(&["#######", "#..#..#", "#..#..#", "#..#..#", "#######"]);
+        let mut c = hardy(EnemyKind::CaveTroll, Vec2::new(2.4, 2.5));
+        c.enemies[0].mind = Mind::Performing {
+            feat: Feat::Slam,
+            t: 1.1,
+        };
+        let mut player = Vec2::new(4.4, 2.5);
+        let events = run(&mut c, &grid, &mut player, NORTH, false, 0.2);
+        assert_eq!(
+            count(&events, |e| matches!(e, Event::EnemyFeatDone { .. })),
+            1
+        );
+        assert_eq!(harms(&events), 0);
+
+        for kind in EnemyKind::ALL {
+            for feat in Feat::ALL {
+                if kind.feat_windup(feat).is_none() {
+                    continue;
+                }
+                let mut c = hardy(kind, Vec2::new(8.0, 6.0));
+                c.enemies[0].mind = Mind::Performing { feat, t: 0.1 };
+                let blow = Blow {
+                    damage: 1.0,
+                    dir: Vec2::X,
+                    knockback: 0.0,
+                    impact: 1000.0,
+                };
+                strike(&arena(), &mut c.enemies[0], blow, &mut Vec::new());
+                assert!(c.enemies[0].is_staggered(), "{kind:?} {feat:?}");
+                assert_eq!(c.enemies[0].called, 0);
+            }
+        }
+    }
+
+    #[test]
+    fn the_abbot_casts_a_fan_that_one_bolt_of_reaches() {
+        let kind = EnemyKind::BoneAbbot;
+        let spell = kind.spell().unwrap();
+        for off in [spell.nearest + 0.1, 4.0, 6.0] {
+            let mut c = hardy(kind, Vec2::new(2.5, 6.0));
+            let mut player = Vec2::new(2.5 + off, 6.0);
+            let events = until_done(&mut c, &mut player, Feat::Spell);
+            assert_eq!(c.shots.len(), spell.bolts);
+            let loosed = |e: &Event| matches!(e, Event::EnemyShot { .. });
+            assert_eq!(count(&events, loosed), 1);
+            // Standing still, the middle one and only that one lands.
+            c.enemies[0].mind = Mind::Dying { t: 0.0 };
+            let events = run(&mut c, &arena(), &mut player, NORTH, false, 3.0);
+            assert_eq!(harms(&events), 1, "from {off}");
+            assert!(c.shots.is_empty());
+        }
+        // Too near, it strikes instead.
+        let mut c = hardy(kind, Vec2::new(8.0, 6.0));
+        let mut player = Vec2::new(9.0, 6.0);
+        run(&mut c, &arena(), &mut player, NORTH, false, 0.2);
+        assert!(matches!(c.enemies[0].mind, Mind::WindingUp { .. }));
+    }
+
+    #[test]
+    fn the_abbot_and_the_broodmother_call_so_many_and_no_more() {
+        for kind in [EnemyKind::BoneAbbot, EnemyKind::Broodmother] {
+            let summons = kind.summons().unwrap();
+            let at = Vec2::new(8.0, 6.0);
+            let mut c = hardy(kind, at);
+            c.enemies[0].loot_seed = 77;
+            c.enemies[0].charge_wait = 1e6;
+            let mut player = Vec2::new(9.5, 6.0);
+            for (n, &share) in summons.at.iter().enumerate() {
+                let e = &mut c.enemies[0];
+                e.health = share * e.stats.max_health - 1.0;
+                until_done(&mut c, &mut player, Feat::Summons);
+                assert_eq!(c.enemies.len(), 1 + summons.count * (n + 1), "{kind:?}");
+                assert_eq!(c.enemies[0].called, n + 1);
+                let new = &c.enemies[1 + summons.count * n..];
+                for (i, e) in new.iter().enumerate() {
+                    assert_eq!((e.kind, e.elite, e.weapon), (summons.kind, false, None));
+                    assert!(e.rising > 0.0 && e.mind != Mind::Idle);
+                    assert!(!collision::overlaps_wall(&arena(), e.pos, e.stats.radius));
+                    assert!(e.pos.distance(player) > e.stats.radius + player::RADIUS);
+                    for o in &new[..i] {
+                        assert!(o.pos.distance(e.pos) >= o.stats.radius + e.stats.radius - 1e-3);
+                    }
+                }
+            }
+            // As good as dead, it has no more to call.
+            c.enemies[0].health = 1.0;
+            let events = run(&mut c, &arena(), &mut player, NORTH, false, 8.0);
+            let calls = count(&events, |e| {
+                matches!(
+                    e,
+                    Event::EnemyFeat {
+                        feat: Feat::Summons,
+                        ..
+                    }
+                )
+            });
+            assert_eq!(calls, 0, "{kind:?}");
+            // Each of them has a loot seed of its own, the same each time.
+            let could = c.enemies[0].could_call();
+            assert_eq!(could, c.enemies[0].could_call());
+            let mut seeds: Vec<u64> = could.iter().map(|e| e.loot_seed).collect();
+            seeds.sort_unstable();
+            seeds.dedup();
+            assert_eq!(seeds.len(), summons.at.len() * summons.count);
+            // They come up and join the fight, once they are out.
+            assert!(c.enemies[1..].iter().all(|e| e.rising == 0.0));
+        }
+    }
+
+    #[test]
+    fn what_is_called_up_is_as_strong_as_the_floor_it_is_on() {
+        let boss = Enemy::new(EnemyKind::BoneAbbot, false, 10, Vec2::ZERO);
+        let called = boss.could_call();
+        let due = enemy_stats(EnemyKind::Skeleton, false, 10);
+        assert!(!called.is_empty() && called.iter().all(|e| e.stats == due));
+        assert!(
+            Enemy::new(EnemyKind::Lord, false, 5, Vec2::ZERO)
+                .could_call()
+                .is_empty()
+        );
     }
 }
 

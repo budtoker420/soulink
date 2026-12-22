@@ -794,6 +794,13 @@ impl World {
                 Event::EnemyBurst { kind, pos } => self
                     .flashes
                     .push(actors::Flash::new(actors::FlashKind::Burst(*kind), *pos)),
+                Event::EnemyFeatDone {
+                    kind,
+                    feat: combat::Feat::Slam,
+                    pos,
+                } => self
+                    .flashes
+                    .push(actors::Flash::new(actors::FlashKind::Slam(*kind), *pos)),
                 Event::OutOfMana => self.fizzle = FIZZLE_TIME,
                 Event::OutOfStamina => self.winded = WINDED_TIME,
                 Event::SkillRefused { skill, why } => refused = Some((*skill, *why)),

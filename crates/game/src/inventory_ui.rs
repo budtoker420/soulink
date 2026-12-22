@@ -1413,20 +1413,29 @@ pub(crate) fn armour_tile_note(
 /// What the status bar says about the Armour tile, for `armour` points worn
 /// facing the floor at `depth`: the share they turn of a ghoul's light
 /// blow, of a skeleton's (the blow the tile measures) and of the heaviest
-/// there, a brute's, or a lord's on a boss floor; and that armour never
+/// there, that of the layer's sub-boss, or of its boss on a boss floor; and that armour never
 /// turns more than [`combat::ARMOUR_CAP`] of any blow.
 pub(crate) fn armour_status(armour: u32, depth: u32) -> StatusText {
     let cap = format!("{:.0}% at most", combat::ARMOUR_CAP * 100.0);
     let share = |kind| turned_percent(armour, combat::enemy_stats(kind, false, depth).damage);
-    let (heavy, name) = match dungeon::floor_kind(depth) {
-        dungeon::FloorKind::Boss => (EnemyKind::Lord, "lord"),
-        _ => (EnemyKind::Brute, "brute"),
+    let heavy = match dungeon::floor_kind(depth) {
+        dungeon::FloorKind::Boss => crate::bestiary::Rank::Boss,
+        _ => crate::bestiary::Rank::SubBoss,
+    };
+    let heavy = crate::bestiary::reigning(heavy, depth);
+    let name = match heavy {
+        EnemyKind::Lord => "a lord",
+        EnemyKind::TombGuardian => "a guardian",
+        EnemyKind::BoneAbbot => "an abbot",
+        EnemyKind::Broodmother => "a broodmother",
+        EnemyKind::CaveTroll => "a troll",
+        _ => "a brute",
     };
     let detail = if armour == 0 {
         "Armour worn turns a share of every blow, more of a light one than a heavy one".to_string()
     } else {
         format!(
-            "Turns {}% of a ghoul's blow, {}% of a skeleton's and {}% of a {name}'s",
+            "Turns {}% of a ghoul's blow, {}% of a skeleton's and {}% of {name}'s",
             share(EnemyKind::Ghoul),
             share(EnemyKind::Skeleton),
             share(heavy),
@@ -4993,22 +5002,22 @@ mod tests {
         );
         assert_eq!(tag, vec![("75% at most".to_string(), DIM_TEXT)]);
         // Each share is the fight's own; on a boss floor the heaviest blow
-        // is the lord's.
-        for depth in [2, 5, 10] {
+        // is the boss's of that layer.
+        for (depth, heavy, name) in [
+            (2, EnemyKind::Brute, "a brute"),
+            (5, EnemyKind::Lord, "a lord"),
+            (7, EnemyKind::TombGuardian, "a guardian"),
+            (10, EnemyKind::BoneAbbot, "an abbot"),
+            (12, EnemyKind::Broodmother, "a broodmother"),
+            (15, EnemyKind::CaveTroll, "a troll"),
+        ] {
             let (_, _, detail, _) = armour_status(150, depth);
             let share = |kind| {
                 let blow = combat::enemy_stats(kind, false, depth).damage;
                 turned_percent(150, blow)
             };
-            let boss = depth % 5 == 0;
-            let heavy = if boss {
-                EnemyKind::Lord
-            } else {
-                EnemyKind::Brute
-            };
-            let name = if boss { "lord" } else { "brute" };
             let want = format!(
-                "Turns {}% of a ghoul's blow, {}% of a skeleton's and {}% of a {name}'s",
+                "Turns {}% of a ghoul's blow, {}% of a skeleton's and {}% of {name}'s",
                 share(EnemyKind::Ghoul),
                 share(EnemyKind::Skeleton),
                 share(heavy)

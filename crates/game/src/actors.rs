@@ -56,6 +56,12 @@ const BLINK_FLASH_TIME: f32 = 0.18;
 const BURST_FLASH_TIME: f32 = 0.4;
 const BURST_LIGHT: Vec3 = Vec3::new(4.2, 4.6, 1.0);
 const BURST_GLOW: Vec3 = Vec3::new(2.2, 2.4, 0.7);
+/// Seconds the dust of an enemy's slam takes to run out, the faint light
+/// that shows it, and the dust's own colour: warm and pale, no brighter than
+/// a torch would have it.
+const SLAM_FLASH_TIME: f32 = 0.45;
+const SLAM_LIGHT: Vec3 = Vec3::new(0.9, 0.72, 0.5);
+const SLAM_GLOW: Vec3 = Vec3::new(0.62, 0.5, 0.36);
 /// How far from its middle a burst's rings set off, and how high: one at
 /// the belly that stays up, and one that falls to the floor.
 const BURST_RING_START: f32 = 0.25;
@@ -76,6 +82,10 @@ pub enum FlashKind {
     /// a sickly yellow-green, thrown out as a nova is, to the edge of what
     /// it hurts.
     Burst(EnemyKind),
+    /// An enemy of this kind slamming the floor (see
+    /// [`crate::combat::Slam`]): dust and grit thrown out along it, to the
+    /// edge of what it hurts, with hardly a light.
+    Slam(EnemyKind),
 }
 
 impl FlashKind {
@@ -86,6 +96,7 @@ impl FlashKind {
             FlashKind::Nova => NOVA_FLASH_TIME,
             FlashKind::Blink => BLINK_FLASH_TIME,
             FlashKind::Burst(_) => BURST_FLASH_TIME,
+            FlashKind::Slam(_) => SLAM_FLASH_TIME,
         }
     }
 
@@ -96,6 +107,7 @@ impl FlashKind {
             FlashKind::Nova => (BOLT_LIGHT * 3.5, crate::combat::NOVA_RADIUS * 2.6),
             FlashKind::Blink => (BOLT_LIGHT * 1.2, 2.2),
             FlashKind::Burst(_) => (BURST_LIGHT, 3.0 * self.blast().unwrap_or(1.0)),
+            FlashKind::Slam(_) => (SLAM_LIGHT, 2.0 * self.blast().unwrap_or(1.0)),
         }
     }
 
@@ -105,6 +117,7 @@ impl FlashKind {
         match self {
             FlashKind::Nova => Some(crate::combat::NOVA_RADIUS),
             FlashKind::Burst(kind) => kind.burst().map(|b| b.radius),
+            FlashKind::Slam(kind) => kind.slam().map(|s| s.radius),
             FlashKind::Bolt | FlashKind::Blink => None,
         }
     }
@@ -161,6 +174,14 @@ fn draw_flash(scene: &mut Scene, models: &ModelSet, flash: &Flash) {
             &[
                 (BURST_RING_HIGH, NOVA_RING_LOW),
                 (BURST_RING_HIGH, BURST_RING_HIGH),
+            ],
+        ),
+        FlashKind::Slam(_) => (
+            BURST_RING_START,
+            SLAM_GLOW,
+            &[
+                (NOVA_RING_LOW, NOVA_RING_LOW),
+                (NOVA_RING_LOW, NOVA_RING_HIGH),
             ],
         ),
         _ => (
@@ -2039,6 +2060,10 @@ mod tests {
             EnemyKind::Bloat,
             EnemyKind::Brute,
             EnemyKind::Lord,
+            EnemyKind::TombGuardian,
+            EnemyKind::BoneAbbot,
+            EnemyKind::Broodmother,
+            EnemyKind::CaveTroll,
         ];
         let mut seen: Vec<Model> = kinds.map(anim::model_of).to_vec();
         seen.dedup();

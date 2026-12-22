@@ -30,7 +30,7 @@ use engine::{
 pub use library::{LOOP_RATE, LoopId, SoundId};
 
 use crate::{
-    combat::{Chest, EnemyKind, Event, ShotKind, Stroke},
+    combat::{Chest, EnemyKind, Event, Feat, ShotKind, Stroke},
     decor::{PropKind, Stuff},
     enchants::Enchant,
     items::WeaponKind,
@@ -828,6 +828,24 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
                 if let Some(blade) = voice.blade {
                     out.push(blade.cue().at(pos));
                 }
+            }
+            // Working up to a feat, and bringing it off. A spell let go is
+            // told by its shot.
+            Event::EnemyFeat { kind, feat, pos } => {
+                let tell = match feat {
+                    Feat::Slam => kind.slam().map(|s| s.tell),
+                    Feat::Spell => kind.spell().map(|s| s.tell),
+                    Feat::Summons => kind.summons().map(|s| s.tell),
+                };
+                out.extend(tell.map(|call| call.cue().at(pos)));
+            }
+            Event::EnemyFeatDone { kind, feat, pos } => {
+                let sound = match feat {
+                    Feat::Slam => kind.slam().map(|s| s.sound),
+                    Feat::Spell => None,
+                    Feat::Summons => kind.summons().map(|s| s.sound),
+                };
+                out.extend(sound.map(|call| call.cue().at(pos)));
             }
             // A wall stopping it: a body slammed into stone, heaviest for
             // the brute. Any reel that follows says so itself.

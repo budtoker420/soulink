@@ -245,11 +245,20 @@ impl World {
     /// was left. False, and nothing is changed, if `state` is not of this
     /// floor as it is made now.
     pub(crate) fn restore_floor(&mut self, state: &FloorState) -> bool {
+        // What a boss had called up is no part of the floor as made; it is
+        // told by its seed, and stands whether its caller still does or not.
+        let callable: Vec<combat::Enemy> = self
+            .combat
+            .enemies
+            .iter()
+            .flat_map(combat::Enemy::could_call)
+            .collect();
         let known = |e: &EnemyState| {
             self.combat
                 .enemies
                 .iter()
                 .any(|x| x.loot_seed == e.loot_seed)
+                || callable.iter().any(|x| x.loot_seed == e.loot_seed)
         };
         let same = state.fingerprint == self.made.fingerprint
             && state.chests_open.len() == self.combat.chests.len()
@@ -267,6 +276,7 @@ impl World {
             self.floor.reveal_secret_door(x, y);
         }
         let floor = &self.floor;
+        self.combat.enemies.extend(callable);
         self.combat.enemies.retain_mut(|enemy| {
             let Some(left) = state
                 .enemies
@@ -290,6 +300,7 @@ impl World {
                 return enemy.kind.burst().is_some();
             }
             enemy.health = left.health.clamp(f32::MIN_POSITIVE, enemy.stats.max_health);
+            enemy.count_calls();
             enemy.mind = if left.awake {
                 Mind::Chasing
             } else {
@@ -572,6 +583,44 @@ mod tests {
         assert_eq!(back.character.inventory.light(), Some(LightSource::Lantern));
         assert!(back.ground.items().iter().any(|g| g.item == spare));
         assert_eq!(back.ids, world.ids);
+    }
+
+    #[test]
+    fn what_a_boss_called_up_is_kept_and_not_called_again() {
+        // The Crypt's boss floor, with half of what it calls already up and
+        // one of those slain.
+        let mut world = World::new(Run::at_depth(7, 10));
+        let at = |world: &World| {
+            let bosses = &world.combat.enemies;
+            bosses.iter().position(|e| e.kind.is_boss()).unwrap()
+        };
+        let i = at(&world);
+        let boss = &mut world.combat.enemies[i];
+        assert_eq!(boss.kind, EnemyKind::BoneAbbot);
+        boss.health = 0.6 * boss.stats.max_health;
+        boss.count_calls();
+        boss.mind = Mind::Chasing;
+        assert_eq!(boss.called, 1);
+        let up: Vec<_> = boss.could_call().drain(..2).collect();
+        let seeds: Vec<u64> = up.iter().map(|e| e.loot_seed).collect();
+        world.combat.enemies.extend(up);
+        for slain in [false, true] {
+            if slain {
+                let i = at(&world);
+                world.combat.enemies.remove(i);
+            }
+            let state = world.floor_state();
+            let mut back = World::new(Run::at_depth(7, 10));
+            assert!(back.restore_floor(&state), "slain: {slain}");
+            assert_eq!(back.combat.enemies.len(), world.combat.enemies.len());
+            for seed in &seeds {
+                let e = back.combat.enemies.iter().find(|e| e.loot_seed == *seed);
+                assert_eq!(e.map(|e| e.kind), Some(EnemyKind::Skeleton));
+            }
+            if !slain {
+                assert_eq!(back.combat.enemies[at(&back)].called, 1);
+            }
+        }
     }
 
     #[test]
