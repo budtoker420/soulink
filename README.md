@@ -67,6 +67,17 @@ Working today:
 - **Loot**: generated items with rarities, equipment slots (the back among
   them, for a cloak or a quiver), a backpack and a belt, chests, drops,
   potions, and an inventory screen with a character sheet.
+- **Gear**: every piece but a weapon is made as one of fifty-seven bases.
+  Armour comes in plate, mail, leather and cloth for every slot (a helm, a
+  coif, a hood or a cowl for the head): plate turns the most, and leather
+  and cloth give up armour for a bonus of their own. There are bucklers and
+  tower shields, tomes, orbs and censers, capes and mantles, torcs, signets
+  and totems, each favouring an attribute, and loot leans to what suits the
+  class.
+- **Valuables**: brooches, bangles, necklaces, figurines, goblets and
+  circlets, from copper to a king's, good for nothing but selling. Most are
+  in the coffers and reliquaries that stand here and there on a floor; a
+  chest or a boss gives one now and then.
 - **Light**: a torch held in the off hand lights the dark round the
   player, and a lantern hung at the belt a bit more, with both hands free.
   Every character starts with a torch in the pack, the merchant sells
@@ -98,15 +109,18 @@ Working today:
   Mage, who also starts with a passive, Cracked the Books.
 - **Town**: a market square under a night sky, safe, between layers,
   reached by the portal a layer's boss leaves behind. A merchant buys and sells potions, weapons,
-  armour and lights, a trainer teaches perks and skills, and its own portal leads down into the
+  armour and lights, a trainer teaches perks and skills, a jeweller pays
+  four times the merchant's price for valuables and sells finer jewellery
+  than the merchant has, and its own portal leads down into the
   next layer. A run starts there.
 - **Waystones**: a stone found now and then in chests and on the slain.
   Set down, it opens a portal to the town from the middle of a layer, and
   the town's portal leads back to the floor exactly as it was left.
 - **Currency**: coin from kills, chests and secret rooms and from selling
   loot. A twentieth of it passes to the next run when the character dies.
-- **Furnishings**: barrels, crates, urns and furniture to smash for loot, and
-  litter such as webs, rubble and bones.
+- **Furnishings**: barrels, crates, urns and furniture to smash for loot,
+  a coffer or a reliquary now and then that is never empty, and litter such
+  as webs, rubble and bones.
 - **Map**: fog of war, a minimap and a full map screen, with portals and
   the townsfolk marked.
 - **Look**: a dark dungeon lit by wall torches, with fog, procedural textures

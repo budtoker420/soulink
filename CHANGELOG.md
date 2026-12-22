@@ -9,6 +9,78 @@ spec (`docs/SPEC.md`) holds the current ones.
 
 ## Unreleased
 
+### 22 December 2026
+
+#### Valuables, troves and a jeweller
+
+- **Valuables.** Jewellery that is good for nothing but selling: a
+  brooch, a bangle, a necklace, a figurine, a goblet or a circlet, never
+  worn, with no bonus and no enchant, a cell of the pack each. Its rarity
+  is all its worth and its name says which: copper or pewter for a common
+  one, silver, gold, then set with sapphire or ruby, and for a legendary
+  one the Pale King's. A common brooch is worth 10 coin on the first floor
+  and a circlet 28; an uncommon one twice that, a rare 3 times, an epic 6
+  and a legendary 15.
+- **Troves.** Two new things stand here and there in the dungeon, about
+  two to a floor: a **coffer**, an iron-bound strongbox that takes two
+  blows, mostly where people lived and in secret rooms, and a
+  **reliquary**, a gilt casket on a plinth, in crypts and in the boss's
+  arena. Neither is ever empty. Three in five of what a coffer holds are
+  valuables and 85 in 100 of a reliquary's, which is the luckier of the
+  two.
+- **Valuables elsewhere.** One turns up on top of whatever else is there
+  in 3 chests in 100, one secret chest in ten, on one elite in twenty-five
+  and one sub-boss in three, and with a layer's boss nearly always. A
+  first floor pays about two and a half in all.
+- **A jeweller in town**, behind a showcase in the north-east corner of
+  the square. The jeweller buys only jewellery: a valuable for half its
+  worth, four times what the merchant gives, and a ring, an amulet or a
+  trinket for a quarter, twice the merchant's. The jeweller sells six
+  pieces of worn jewellery on each visit, uncommon to epic, which the
+  merchant never has. At the merchant's the status bar now says when a
+  piece would fetch more elsewhere.
+- **What it comes to.** A cleared first layer's ten to twenty-five
+  valuables fetch about a third of the coin found again at the jeweller's:
+  a piece or two more of the merchant's gear, or most of the way to one of
+  the jeweller's.
+- **Saves** keep valuables and the jeweller's goods; a save from before
+  reads as it did, and the jeweller lays out fresh goods for it.
+- `--valuables` starts with one of every kind in the pack and `--jeweller`
+  pictures the jeweller's screen.
+
+#### Fifty-seven bases of gear
+
+- **Every piece of gear but a weapon is now made as a base** that says
+  what it is: its name, how much of the usual armour it carries, and the
+  attribute it favours, on which it always carries one bonus more.
+- **Armour in four makes**, one of each for every slot: plate carries a
+  quarter more than mail and nothing else, leather a fifth less with
+  Dexterity or Agility of its own, cloth two fifths less with
+  Intelligence or Wisdom. A helm, a coif, a hood and a cowl are four
+  different things to find. A crown and a brigandine are the odd ones out.
+- **Shields, foci, cloaks and jewellery** have bases too: a buckler or a
+  tower shield; a skull, a tome, an orb or a censer; a cape, a shroud or a
+  mantle; a quiver or an arrow case; four kinds of amulet, four of ring
+  and six of trinket, one for every attribute.
+- **Loot leans to the class** in bases as in weapons: four pieces in five
+  are made as something that suits it, so the Barbarian mostly finds plate
+  and mail, the Ranger mail and leather, the Mage mail and cloth.
+- **A run starts as its class is dressed**: a Barbarian's hauberk carries
+  8 armour, a Ranger's jerkin 6 and a Mage's robe 5.
+- No attribute gets two bonuses from one piece any more than it did: what
+  a base favours is kept apart from what the rarity rolls.
+
+#### More on tables
+
+- **Props** (barrels, crates, urns, furniture and the troves) are one row
+  each in `PropKind::def`, their sounds included.
+- **Keepers**, the townsfolk who trade, are one row each in `Keeper::def`:
+  what they pay for what, what they ask, and what they lay out. The trade
+  screen reads its words and prices from the row.
+- **Valuables**, **troves**, **bases** and the **makes** of armour are
+  tables from the start, and a rarity's row now says what a valuable of it
+  is made of and is worth.
+
 ### 21 December 2026
 
 #### Two skills for every class

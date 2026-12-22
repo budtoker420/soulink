@@ -89,7 +89,8 @@ hub between layers: no enemies, no combat, nothing to smash or to find.
   before the gate. Houses front the other three sides, some with a lit
   window. A well stands in the middle with two benches and two braziers
   by it, four lanterns hang on posts, the merchant keeps a stall on the
-  west side and the trainer a practice post on the east, and a lane runs
+  west side and the trainer a practice post on the east, the jeweller sits
+  behind a showcase in the north-east corner, and a lane runs
   off south to a dead end where a cart stands. Nothing of the dungeon is
   in it: no ceiling, no wall torches, no litter. It is lit by the moon,
   cool and dim (section 4.8), and by its fires; distance fades into the
@@ -103,7 +104,8 @@ hub between layers: no enemies, no combat, nothing to smash or to find.
   front of the portal, facing the square, out of its reach. **(proposed)**
   Arriving rests them: health, mana and stamina are full again.
 - **Dealing with the townsfolk**: the use key, facing one of them from
-  within 1.75 tiles (across the merchant's stall), puts up their screen.
+  within 1.75 tiles (across the merchant's stall or the jeweller's
+  showcase), puts up their screen.
   While it is up nothing else moves and the mouse is free; Escape or the
   inventory key takes it down. The townsfolk and what stands on the square
   are solid.
@@ -113,6 +115,11 @@ hub between layers: no enemies, no combat, nothing to smash or to find.
 - **Trading**: the player buys and sells consumables, weapons and armour.
   The merchant lays out fresh goods on each visit, made for the layer ahead
   (section 4.5).
+- **(proposed)** **The jeweller** deals in jewellery and nothing else:
+  buys the valuables found in the dungeon for four times what the merchant
+  gives, and rings, amulets and trinkets for twice, and sells jewellery
+  finer than anything on the merchant's stall (section 4.5). The prompt
+  is "Sell jewellery".
 - **Leaving**: a portal in [Town] returns the player to the dungeon. Its
   prompt says which layer it leads to, or on a visit by waystone which
   floor it leads back to.
@@ -123,7 +130,9 @@ hub between layers: no enemies, no combat, nothing to smash or to find.
   is the single exception to "no hand-built levels".
 - On the command line, `--town` starts there (with `--depth`, its portal
   leads to that floor) and `--depth` alone starts on a floor of the
-  dungeon. `--coins` fills the purse.
+  dungeon. `--coins` fills the purse. `--valuables` starts with a valuable
+  of every kind in the pack, every rarity among them, and `--jeweller`
+  with `--screenshot` pictures the jeweller's screen.
 
 ### 4.1c The waystone
 A **waystone** is a way to [Town] and back in the middle of a layer. It is a
@@ -193,13 +202,14 @@ keeps.
   and dust. A secret room holds a few things nobody has touched in an age;
   the boss's arena keeps its middle clear, with urns along the walls.
 - **Props** are the barrel, the crate, the urn, the table, the chair and
-  the bookshelf. Each is solid until it is smashed: the player and the
-  enemies walk round it, and enemies find their way round rather than
-  through.
+  the bookshelf, and the two troves, the coffer and the reliquary. Each is
+  solid until it is smashed: the player and the enemies walk round it, and
+  enemies find their way round rather than through.
 - **Smashing.** A prop inside a swing's reach and arc, and in plain sight,
-  is struck along with any enemies there. A barrel, a crate, an urn or a
-  chair breaks at one blow; a table or a bookshelf takes two, and a
-  finisher or a heavy counts as two. The player's arrows and bolts smash
+  is struck along with any enemies there. A barrel, a crate, an urn, a
+  chair or a reliquary breaks at one blow; a table, a bookshelf or a
+  coffer, banded with iron, takes two, and a finisher or a heavy counts
+  as two. The player's arrows and bolts smash
   the prop they meet and stop there, and a staff bolt's blast strikes
   every prop in it. Enemies do not break props, and their shots fly over
   them. What is left is a heap of boards or shards that is in nobody's
@@ -207,6 +217,18 @@ keeps.
 - **What they hold.** A barrel, a crate or an urn may hold something
   (section 4.5): most hold nothing. Furniture holds nothing. A floor has
   about fifty of the three.
+- **(proposed)** **Troves.** A **coffer** is an iron-bound strongbox
+  somebody hid and never came back for; a **reliquary** a gilt casket on
+  a plinth, laid up among the dead. Neither is ever empty, and most of
+  what they hold is valuables (section 4.5). Each stands against a wall
+  with its back to it, three times in four in a corner where the room has
+  one. What a room was says which it may hold and how likely: a store a
+  coffer 6 times in 100, somebody's quarters 8, a ruin 3 and a secret
+  room 15; a crypt a reliquary 8.5 times in 100 and the boss's arena 40.
+  A floor's twenty-seven or so rooms come to about two troves between
+  them, three coffers to every reliquary. They are stood after everything
+  else and from random streams of their own, so the rest of a floor is
+  furnished as it would be without them.
 - **Litter** changes nothing in play: cobwebs across the top corners of
   rooms and corridors and under the ceiling, drifts of dust at the foot of
   walls, heaps of rubble and of old bones on the floor.
@@ -541,18 +563,22 @@ keeps.
 
 ### 4.5 Loot and gear
 - Items drop from enemies and sit in chests and secret rooms. Among them,
-  now and then, is a waystone (section 4.1c), a torch or a lantern (below).
+  now and then, is a waystone (section 4.1c), a torch or a lantern, or a
+  valuable (both below).
 - Gear goes into equipment slots (weapon, armour pieces, trinkets) and changes
   the player's stats.
 - **(proposed)** **Armour** is carried by the seven armour pieces, a shield
   and a cloak, and what is worn adds up. On the first floor a common piece
-  carries: chest 8, legs 5, head 4, shoulders 3, feet 3, hands 2, waist 2
-  (27 for all seven), a shield 6, a cloak 2. An uncommon piece carries 1.2
+  of mail carries: chest 8, legs 5, head 4, shoulders 3, feet 3, hands 2,
+  waist 2 (27 for all seven), a shield 6, a cloak 2; what a piece is made
+  as moves that up or down (the bases, below). An uncommon piece carries 1.2
   times as much, a rare 1.4, an epic 1.65 and a legendary 1.95, each rolled
   up to a tenth either way, and all of it grows by 55% of that for every
   floor further down, as enemy damage does. A run starts in a plain chest
   piece and, half the time, one plain piece more for the head, hands or
-  feet. What armour does in a fight is in section 4.3.
+  feet, each carrying what its base does: a Barbarian's hauberk 8, a
+  Ranger's jerkin 6, a Mage's robe 5. What armour does in a fight is in
+  section 4.3.
 - **The back** is a slot of its own and holds one thing: a cloak or a
   quiver. A cloak carries a little armour, about as much as a belt. A
   quiver carries none and one more bonus in its place. Neither takes a
@@ -583,6 +609,88 @@ keeps.
   barrel, crate or urn still holds one thing at most.
 - Items are generated: a base type, a rarity tier and rolled bonus properties,
   scaled by floor depth.
+- **(proposed)** **Bases.** Every piece of gear but a weapon is made as
+  one of the bases for where it goes, fifty-seven in all. The base gives
+  the piece its name, says how much of the usual armour it carries, and
+  may favour an attribute: a piece of it then always carries one bonus
+  more, on that attribute, beside what its rarity rolls (which go on the
+  others, so no attribute gets two). So a hood and a helm of the same
+  rarity are different things to find.
+  - **Armour comes in four makes.** Plate carries a quarter more armour
+    than mail and nothing else. Mail is the measure. Leather carries a
+    fifth less and favours Dexterity or Agility; cloth two fifths less
+    and favours Intelligence or Wisdom. Every armour slot has one of
+    each:
+
+    | Slot | Plate | Mail | Leather | Cloth |
+    |---|---|---|---|---|
+    | Head | Helm | Coif | Hood (Agility) | Cowl (Intelligence) |
+    | Shoulders | Pauldrons | Spaulders | Epaulettes (Dexterity) | Mantlet (Wisdom) |
+    | Chest | Cuirass | Hauberk | Jerkin (Dexterity) | Robe (Intelligence) |
+    | Hands | Gauntlets | Bracers | Gloves (Dexterity) | Wraps (Wisdom) |
+    | Waist | Girdle | Fauld | Belt (Agility) | Sash (Intelligence) |
+    | Legs | Greaves | Chausses | Leggings (Agility) | Breeches (Wisdom) |
+    | Feet | Sabatons | Treads | Boots (Agility) | Slippers (Intelligence) |
+
+    Two more are odd ones out: a **brigandine**, plate sewn into cloth,
+    carries an eighth more than a hauberk and is found half as often; a
+    **crown** carries hardly more than a third of a coif's armour,
+    favours Wisdom, and is seldom found.
+  - **The rest.** A shield is a buckler (seven tenths of a shield's
+    armour, favouring Dexterity), a shield or a tower shield (a third
+    more, nothing else). A focus is a skull (Vitality), a tome
+    (Intelligence), an orb (Wisdom) or a censer (Agility). What is worn
+    on the back is a cloak, a cape or a shroud (three fifths of a cloak's
+    armour, favouring Agility and Wisdom), a mantle (two fifths more,
+    nothing else), a quiver (Dexterity) or an arrow case (Agility). An
+    amulet is an amulet (Vitality), a talisman (Wisdom), a pendant
+    (Dexterity) or a torc (Strength); a ring a ring (Agility), a band
+    (Strength), a signet (Intelligence) or a seal (Vitality); a trinket
+    an idol (Strength), a charm (Agility), a relic (Wisdom), a fetish
+    (Vitality), a bauble (Intelligence) or a totem (Dexterity). What
+    carries no armour (a focus, a quiver, all jewellery) always favours
+    something: that is its one bonus more.
+  - **Whose it is.** A base suits a class that leans on an attribute it
+    is for (plate is for Strength and Vitality), and a base for no
+    attribute in particular suits everyone. Loot and the merchant make a
+    base that suits the class four times in five, as with weapons:
+    the Barbarian mostly finds plate and mail, the Ranger mail and
+    leather, the Mage mail and cloth. Nothing stops anyone wearing any
+    of it.
+  - The base is in the making only. A piece keeps its name, its armour
+    and its bonuses, not which base it came from; its picture is its
+    slot's.
+- **(proposed)** **Valuables** are jewellery good for nothing but selling:
+  never worn, with no bonus and no enchant, each taking a cell of the pack
+  (never the belt) until it is sold.
+  - **Six kinds**, the small ones the common finds: a brooch (worth 10
+    coin as a common one on the first floor), a bangle (12), a necklace
+    (15), a figurine (17), a goblet (20) and a circlet (28), the last
+    found a third as often as the first.
+  - **Rarity is all its worth.** An uncommon one is worth twice a common,
+    a rare 3 times, an epic 6 and a legendary 15: steeper than gear, since
+    it has nothing but what it is made of. Its name says which: a common
+    one is copper, pewter, brass or tin, an uncommon one silver, bronze or
+    jet, a rare one gold, electrum or amber, an epic one set with
+    sapphire, emerald, ruby or opal, a legendary one royal, starfire or
+    the Pale King's ("Silver Brooch", "Ruby Goblet"). Like everything it
+    is worth 20% more for every floor of its level.
+  - **Where they are.** Mostly in troves (section 4.1c). A **coffer**
+    holds one thing and one time in four a second; three in five of them
+    are valuables and the rest what a chest might hold, a waystone
+    included; its rarity rolls are as lucky as a chest's. A **reliquary**
+    holds one, two times in five a second and now and then a third; 85 in
+    100 are valuables, and it is luckier than any chest in an ordinary
+    room. A trove never holds coin, a torch or a lantern. Elsewhere a
+    valuable is a find on top of whatever else is there, as a light is,
+    and takes nothing's place: in 3 chests in 100, one secret chest in
+    ten, on one elite in twenty-five and one sub-boss in three, with a
+    layer's boss always (unless it left the most it can, one time in
+    six), and in 3 smashed barrels, crates or urns in a thousand. An
+    ordinary enemy never carries one. A valuable's rarity is rolled
+    as a piece of gear's is, with its source's luck and the depth's.
+  - **How many.** A first floor pays about two and a half, most of them
+    from its two troves. A cleared first layer brings ten to twenty-five.
 - **(proposed)** **Weapon damage.** Each kind of weapon deals a set damage
   for each second of its own attack time, so a slow greataxe hits about
   twice as hard as a quick sword and the two are level over a fight. A
@@ -702,8 +810,8 @@ keeps.
     ("Leeching Greataxe of Sundering"), the part after dropped if the name
     would pass 37 characters. The third gives no word.
 - **Who drops what quality.** From worst to best: smashed barrels, crates and
-  urns, ordinary enemies, elites, chests, secret chests, sub-bosses, bosses.
-  Deeper floors lift every source a little.
+  urns, ordinary enemies, elites, chests and coffers, reliquaries, secret
+  chests, sub-bosses, bosses. Deeper floors lift every source a little.
   - A chest holds one item. A secret room holds two chests, and each one
     holds a piece of gear, sometimes with one or two more items, and leans
     further towards the better tiers than an ordinary chest.
@@ -770,7 +878,8 @@ keeps.
   55 for legs, 50 for a head and 40 for any other armour; times 1, 2, 3, 5
   or 8 by rarity, common to legendary; plus 6 for each point of its
   bonuses. An enchant adds nothing of its own: rarity sets how many a
-  piece carries, and so already prices them. A health
+  piece carries, and so already prices them. A valuable's worth is its
+  kind's times its rarity's own for valuables (above), and nothing else. A health
   potion is worth 15, a mana potion 12, a sight elixir 30, a waystone 60.
   All of it is 20%
   more for every floor of the item's level, but a torch and a lantern,
@@ -780,6 +889,22 @@ keeps.
   worth for anything, rounded down, so nothing can be bought and sold back
   at a profit. Worn gear can be sold too. What the player sells joins the
   merchant's goods and can be bought back at the merchant's asking price.
+- **(proposed)** **The jeweller** buys jewellery and nothing else. For a
+  valuable the jeweller pays half its worth, four times what the merchant
+  gives; for a ring, an amulet or a trinket a quarter, twice the
+  merchant's; for anything else nothing ("The jeweller deals only in
+  jewellery"), a boss's trophy included, whose collector the merchant
+  knows. What is sold joins the jeweller's goods and can be bought back at
+  the asking price, twice its worth, so nothing is made by passing a piece
+  to and fro or from one counter to the other. At the merchant's, the
+  status bar says where a piece would fetch more ("Sells for 5  (the
+  jeweller pays 20)").
+- **(proposed)** **The jeweller's goods.** Made afresh for each visit as
+  the merchant's are, for the class and the first floor of the layer
+  below: six pieces of worn jewellery, two rings, two amulets and two
+  trinkets, uncommon 45 times in 100, rare 40 and epic 15, never common
+  and never legendary. An epic is what the merchant never has. On the
+  first visit back they ask 550 to 1,950 coin.
 - **(proposed)** **The merchant's goods.** Made afresh for each visit, for
   the player's class and the first floor of the layer below: three to five
   health potions, two to four mana potions for a Mage (now and then one for
@@ -800,7 +925,11 @@ keeps.
   the cheapest piece of gear on the stall, about a quarter of what the
   first layer leaves once the perks and potions are bought, while the
   first floor's coin alone seldom covers it. A skill is a choice of the
-  same kind, and a dearer one (section 4.6).
+  same kind, and a dearer one (section 4.6). **Valuables are coin on top
+  of all that.** A first layer's fetch 150 to 900 coin at the jeweller's,
+  about a third of the coin found again, and a quarter of that at the
+  merchant's: a piece or two more of the merchant's gear, or most of the
+  way to one of the jeweller's, never two of those.
 
 ### 4.6 Character growth
 - Experience from kills and finds, levels from experience, attribute points
@@ -959,9 +1088,10 @@ keeps.
   - **What the purse allows.** A skill is not part of what a layer must
     pay for (section 4.5): it is a choice against the merchant's stall.
     Over the same simulated runs the other figures come from, a cleared
-    first layer always brings the level for the first skill, and it is in
-    reach with the perks the level allows and the potions in nearly every
-    run (35 of 36), at the cost of a piece of the merchant's gear. A
+    first layer always brings the level for the first skill, and with what
+    the layer's valuables fetch at the jeweller's it is in reach with the
+    perks the level allows and the potions in every run (36 of 36), at
+    the cost of a piece of the merchant's gear. A
     cleared second layer always brings the level for the second, and it
     is in reach then in every run (36 of 36), with the last perk.
   - **On the command line**, `--skills` starts with the class's two skills
@@ -1031,7 +1161,7 @@ keeps.
   health and whether they had noticed the player, which chests are open,
   what is smashed, what lies on the ground, what is on the map, which
   secret doors are found, and an open portal, a fallen boss's or one a
-  waystone called up. In [Town], the merchant's goods as they stand, and on
+  waystone called up. In [Town], the merchant's goods and the jeweller's as they stand, and on
   a visit by waystone the floor it goes back to (section 4.1c). What is over in a moment is not kept: a
   swing half made, an arrow in the air, an enemy's raised arm, and
   **(proposed)** a skill's cooldown, so a character carried on finds
@@ -1121,7 +1251,10 @@ keeps.
   back. Coin changing hands clinks for a few (under 20) and pours for more,
   and more is never quieter; a lesson learned rings a small bronze bell;
   the merchant and the trainer greet the player without words, a pedlar's
-  hum and an old soldier's grunt, low in the mix. `--sounds` writes
+  hum and an old soldier's grunt, low in the mix; the jeweller hums as the
+  merchant does, a little higher, until there is a voice for it. A coffer
+  struck sounds as wood does, dull and low, and a reliquary breaks as clay
+  does, higher. `--sounds` writes
   `town.wav`: [Town] left to itself, then a greeting, buying and selling, a
   lesson, and a walk to the portal and through it.
 - **Enemies show and sound what they are about to do.** Before a blow an
@@ -1259,7 +1392,10 @@ keeps.
   goods, what the merchant pays for the player's own. Arrows or WASD move
   within a side and cross at its edge, Space crosses at any time, Enter or
   E buys or sells; with the mouse a click selects and a second click, or a
-  right click, buys or sells.
+  right click, buys or sells. **The jeweller's screen** is the same one
+  with the jeweller's goods and prices, headed "Jeweller" over
+  "Jewellery"; what the jeweller will not take says so where its price
+  would be.
 - **The trainer's screen** lists everything the class can learn, in order,
   a row each: its sigil, its name and what it does, whether it is learned,
   ready to train or locked, the level it needs and its price. **(proposed)**
@@ -1356,8 +1492,9 @@ keeps.
   id nothing is opened and nothing is looked for.
 - Two lines and a clock:
   - The first says where: "Choosing a character" or "Choosing a class" at
-    the screens before a run; "In Town"; "Trading with the merchant" or
-    "Learning from the trainer" while their screen is up; "Layer 2, floor
+    the screens before a run; "In Town"; "Trading with the merchant",
+    "Learning from the trainer" or "Trading with the jeweller" while their
+    screen is up; "Layer 2, floor
     3 of 5" on a floor, with "(sub-boss floor)" or "(boss floor)" after it
     on those; "Died on layer 2, floor 3 of 5" or "Died in Town" while the
     death screen is up.
@@ -1439,7 +1576,12 @@ to hold every one, in the order they are declared. All of it is in
 | Enemy | `bestiary.rs`, `EnemyKind::def` | A kind and its row: stats, charge, sidestep, whether it takes up weapons, rank (ordinary, sub-boss, boss), share of its rank's spawns, experience, pay, loot luck, rig and voice. Then the art the row asks for: a rig in `models` (model, joints, body, elite gear), a skin as a row of the texture layers, its sounds. And its arm in each pose in `anim.rs`, which the compiler lists. |
 | Weapon | `weapons.rs`, `WeaponKind::def` | A kind and its row: name, save word, attack, handedness, class, name words, damage per second, how it handles in the player's hand and in an enemy's, how often an enemy carries it, model, icon, grip, sound and first-person pose. Then a model and an icon. A new grip, sound family or pose only if none fits. |
 | Enchant | `enchants.rs`, `Enchant::def` | A kind and its row: name, key, prefix, suffix, unit, range, cap, what it says it does, the classes it does not suit. Its sound, if it makes one, and where it fits. One that only scales a number the fight already reads needs no more; a new effect also needs its number in `Gear` and the line in `combat.rs` that reads it. |
-| Rarity | `items.rs`, `Rarity::def` | A kind and its row: name, save number, colour, shine, damage and armour, bonuses, enchants, name words, drop and stock weights, worth. |
+| Rarity | `items.rs`, `Rarity::def` | A kind and its row: name, save number, colour, shine, damage and armour, bonuses, enchants, name words, drop and stock weights, worth, and what a valuable of it is made of and is worth. |
+| Base piece of gear | `gear.rs`, `Base::def` | A kind and its row: name, where it goes, its make if it is armour, its share of the usual armour, the attribute it favours, how often it is made. Nothing else has to learn of it. The four makes of armour are a table beside it, `Make::def`: name, share of armour, the attributes it is for. |
+| Valuable | `valuables.rs`, `Valuable::def` | A kind and its row: name, save word, worth, how often it turns up, picture, and the model it lies on the floor as. Then the picture. |
+| Trove | `loot.rs`, `Trove::def` | A kind and its row: name, how many things it holds, the share of them that are valuables, what the rest are rolled as, its luck. Then the prop that stands for it. |
+| Prop | `decor.rs`, `PropKind::def` | A kind and its row: name, model, what it is made of, radius, blows to smash, what its loot is rolled as, how it sounds struck, its letter on the printed map. Then a model, and where it stands (`Placer::furnish`, or `Theme::trove` for a trove). |
+| Keeper | `shop.rs`, `Keeper::def` | One of the townsfolk who trade, and their row: name, a few words on their trade, the heading over their goods, what share of its worth they pay for a thing or that they will not take it, what they say then, their markup, and what they lay out. Then someone to stand in [Town] for them (`town.rs`), with a model. |
 | Potion or other consumable | `items.rs`, `Consumable::def` | A kind and its row: name, key, worth, what it says it does. Then what using it does (`potions.rs`), a model, an icon, and where it is found and sold. |
 | Trained perk | `training.rs`, a `PerkDef` in its class's list | One row: key, name, what it says, sigil, level, price, effects. And the sigil's picture. The class screen has room for six lines to a class, the perks and the skills together. |
 | Skill | `skills.rs`, `Skill::def` | A kind and its row: name, what it says, key, cost in stamina or mana, cooldown, what it needs in hand, windup and recovery, sigil. Then what it does as it lands, its arm in `Combat::land_skill`, which the compiler lists; a row in its class's training list (`training.rs`) with its save key, level and price; the sigil's picture, which is its well on the HUD too; its sounds, its arms in `skill_started_cue` and `skill_landed_cue` in `sound/mod.rs`, which the compiler lists; and its motion in the hand in `actors.rs` (`skill_overlay`, or the melee, bow or staff pose it changes), which the compiler does not list, since a skill with no motion of its own is left at the weapon's. Each class has one skill to a key. |
