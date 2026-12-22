@@ -548,7 +548,12 @@ impl World {
             crate::town_mesh::build(&dungeon::town())
         } else {
             let soot: Vec<_> = self.torches.iter().map(|t| (t.tile, t.wall)).collect();
-            let mut mesh = floor_mesh::build_with_soot(&self.floor, &soot);
+            let themes = decor::themes(&self.floor, self.run.seed);
+            let depth = self.floor.depth;
+            let mut mesh = floor_mesh::build_finished(&self.floor, &soot, |x, y| {
+                let room = self.floor.room_index_at(x as u32, y as u32);
+                crate::strata::finish(depth, room.map(|i| themes[i]))
+            });
             decor::bake(&mut mesh, &self.litter);
             mesh
         };
@@ -1116,6 +1121,11 @@ impl World {
         )
     }
 
+    /// What the floor underfoot is cut from (in [Town], nothing asks).
+    fn stratum(&self) -> &'static crate::strata::StratumDef {
+        crate::strata::Stratum::at(self.floor.depth).def()
+    }
+
     /// How far the character got, e.g. "Level 4 Barbarian": what the death
     /// screen says of them.
     pub fn level_label(&self) -> String {
@@ -1126,10 +1136,11 @@ impl World {
         )
     }
 
-    /// A word for what kind of floor this is, if it is not an ordinary one.
+    /// A word for what kind of floor this is: an ordinary one goes by the
+    /// name of the stratum it lies in.
     pub fn floor_kind_label(&self) -> Option<&'static str> {
         match self.floor.kind {
-            dungeon::FloorKind::Normal => None,
+            dungeon::FloorKind::Normal => Some(self.stratum().name),
             dungeon::FloorKind::SubBoss => Some("Something strong lurks here"),
             dungeon::FloorKind::Boss => Some("The layer's master waits"),
             dungeon::FloorKind::Town => Some("Nothing hunts you here"),
@@ -1155,6 +1166,10 @@ impl World {
             scene,
             models,
             &self.torches,
+            match self.town {
+                Some(_) => torches::TORCH_LIGHT,
+                None => self.stratum().torch_light,
+            },
             Vec3::new(p.x, EYE_HEIGHT, p.y),
             self.time,
             self.brightness(),
@@ -1216,7 +1231,11 @@ impl World {
         let banner = self.banner_alpha();
         if banner > 0.0 && !self.map_showing() {
             let (label, kind) = (self.floor_label(), self.floor_kind_label());
-            hud::draw_banner(ui, &label, kind, self.town.is_some(), banner);
+            let calm = matches!(
+                self.floor.kind,
+                dungeon::FloorKind::Normal | dungeon::FloorKind::Town
+            );
+            hud::draw_banner(ui, &label, kind, calm, banner);
         }
         if let Some(prompt) = self.prompt() {
             hud::draw_prompt(ui, &prompt);
@@ -1338,6 +1357,13 @@ impl World {
                 cloud_drift: self.time * TOWN_CLOUD_DRIFT,
                 ..TOWN_SKY.dimmed(brightness)
             });
+        } else {
+            let brightness = self.brightness();
+            let stratum = self.stratum();
+            f.lighting.ambient = stratum.ambient * brightness;
+            f.lighting.fog_color = stratum.fog_color * brightness;
+            f.lighting.fog_start = stratum.fog_start;
+            f.lighting.fog_end = stratum.fog_end;
         }
         let (dip, nod) = camera_cue(&self.combat.fighter);
         f.camera.position.y -= dip;
@@ -2454,7 +2480,11 @@ mod tests {
             world.floor_kind_label(),
             Some("Something strong lurks here")
         );
-        assert_eq!(World::new(Run::new(3)).floor_kind_label(), None);
+        assert_eq!(
+            World::new(Run::new(3)).floor_kind_label(),
+            Some("The Cellars"),
+            "an ordinary floor goes by its stratum"
+        );
         assert!(World::new(Run::at_depth(3, 5)).floor_kind_label().is_some());
 
         // The banner is up on arrival and gone a few seconds later.

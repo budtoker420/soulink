@@ -222,8 +222,14 @@ pub struct TorchLight {
 }
 
 /// The lights of the [`LIT_TORCHES`] torches nearest `camera` at `time`,
-/// nearest first, scaled by `brightness` (0 to 1, for fades).
-pub fn lights(torches: &[Torch], camera: Vec3, time: f32, brightness: f32) -> Vec<TorchLight> {
+/// nearest first, burning `color`, scaled by `brightness` (0 to 1, for fades).
+pub fn lights(
+    torches: &[Torch],
+    color: Vec3,
+    camera: Vec3,
+    time: f32,
+    brightness: f32,
+) -> Vec<TorchLight> {
     let mut near: Vec<(f32, &Torch)> = torches
         .iter()
         .map(|t| (t.light_pos().distance_squared(camera), t))
@@ -237,7 +243,7 @@ pub fn lights(torches: &[Torch], camera: Vec3, time: f32, brightness: f32) -> Ve
             let f = t.facing();
             TorchLight {
                 position: t.light_pos(),
-                color: TORCH_LIGHT * TORCH_INTENSITY * t.flicker(time) * brightness,
+                color: color * TORCH_INTENSITY * t.flicker(time) * brightness,
                 radius: TORCH_RADIUS,
                 facing: Vec3::new(f.x, 0.0, f.y),
             }
@@ -252,6 +258,7 @@ pub fn draw(
     scene: &mut Scene,
     models: &ModelSet,
     torches: &[Torch],
+    color: Vec3,
     camera: Vec3,
     time: f32,
     brightness: f32,
@@ -275,7 +282,7 @@ pub fn draw(
             glow,
         );
     }
-    for l in lights(torches, camera, time, brightness) {
+    for l in lights(torches, color, camera, time, brightness) {
         scene.wall_light(l.position, l.color, l.radius, l.facing);
     }
 }
@@ -448,7 +455,7 @@ mod tests {
             0.62,
             floor.entrance.1 as f32 + 0.5,
         );
-        let lit = lights(&torches, camera, 1.0, 1.0);
+        let lit = lights(&torches, TORCH_LIGHT, camera, 1.0, 1.0);
         assert!(lit.len() <= LIT_TORCHES && !lit.is_empty());
         assert!(
             lit.len() + 6 <= engine::MAX_LIGHTS,
@@ -487,7 +494,7 @@ mod tests {
 
         // A fade to black puts them out.
         assert!(
-            lights(&torches, camera, 1.0, 0.0)
+            lights(&torches, TORCH_LIGHT, camera, 1.0, 0.0)
                 .iter()
                 .all(|l| l.color == Vec3::ZERO)
         );

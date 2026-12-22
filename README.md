@@ -134,6 +134,9 @@ Working today:
   as webs, rubble and bones.
 - **Map**: fog of war, a minimap and a full map screen, with portals and
   the townsfolk marked.
+- **Strata**: each layer is its own place, going round every four: brown
+  cellars, a pale crypt, living caves and a burning deep, each with its own
+  stone, air, torchlight, furnishings and mix of enemies.
 - **Look**: a dark dungeon lit by wall torches, with fog, procedural textures
   and models built in code; over the town, a night sky with stars and a
   moon.

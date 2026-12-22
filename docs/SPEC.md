@@ -191,6 +191,31 @@ consumable (section 4.5), found and not bought.
 - On the command line, `--waystone` starts with one on the belt, and with
   `--screenshot` sets one down first so its portal stands open ahead.
 
+### 4.1d Strata **(proposed)**
+Each layer of five floors is cut from one **stratum**, and the strata lie
+one under another in this order, then round again from the first for as
+long as the player goes down:
+
+| Layers | Stratum | Stone | Air and fire | What its rooms were |
+|---|---|---|---|---|
+| 1, 5, 9... | The Cellars | Rough brown masonry, flagstones, timber beams overhead | Warm brown murk, amber torches | Stores and quarters most, then ruins, then crypts |
+| 2, 6, 10... | The Crypt | Pale dressed blocks under a carved band, dark paving inlaid with pale bands | Near neutral, the palest fire | Nearly half crypts |
+| 3, 7, 11... | The Caves | Living rock, gravel and trodden earth | A green cast, the dark two tiles nearer | Ruins most, then stores |
+| 4, 8, 12... | The Burning Deep | Black stone split by heat, dull red in the cracks of its floor | A faint red glow in everything, redder torches | Ruins most, then crypts and stores |
+
+- The stratum changes how a layer looks, what its rooms were (and so what
+  stands in them, section 4.1c), what litter gathers (the Crypt has two
+  and a half times the bones, the Caves three times the rubble, the
+  Burning Deep hardly a web) and which enemies are common there (section
+  4.4). It does not change how a floor is laid out or how hard it is.
+- **Rooms differ from their passages**, so one floor is not all one
+  stone. A crypt is dressed stone wherever it lies; somebody's quarters
+  have a boarded floor; a ruin has lost its paving to bare earth. From the
+  third floor of a layer its ruins have broken through and are the stone
+  of the stratum below.
+- An ordinary floor's banner names its stratum. A sub-boss or boss floor
+  keeps its warning instead.
+
 ### 4.1c Furnishings
 The dungeon is not bare. Every floor is furnished from its seed, the same
 way each time, with things to smash and with the litter of a place nobody
@@ -1660,6 +1685,7 @@ to hold every one, in the order they are declared. All of it is in
 | Potion or other consumable | `items.rs`, `Consumable::def` | A kind and its row: name, key, worth, what it says it does. Then what using it does (`potions.rs`), a model, an icon, and where it is found and sold. |
 | Trained perk | `training.rs`, a `PerkDef` in its class's list | One row: key, name, what it says, sigil, level, price, effects. And the sigil's picture. The class screen has room for six lines to a class, the perks and the skills together. |
 | Skill | `skills.rs`, `Skill::def` | A kind and its row: name, what it says, key, cost in stamina or mana, cooldown, what it needs in hand, windup and recovery, sigil. Then what it does as it lands, its arm in `Combat::land_skill`, which the compiler lists; a row in its class's training list (`training.rs`) with its save key, level and price; the sigil's picture, which is its well on the HUD too; its sounds, its arms in `skill_started_cue` and `skill_landed_cue` in `sound/mod.rs`, which the compiler lists; and its motion in the hand in `actors.rs` (`skill_overlay`, or the melee, bow or staff pose it changes), which the compiler does not list, since a skill with no motion of its own is left at the weapon's. Each class has one skill to a key, or none at all (the Monk). |
+| Stratum | `strata.rs`, `Stratum::def` | A kind and its row: name, the stone of its passages (three walls and three floors that fit beside each other, a ceiling, a tint, whether beams cross it), its ambient, fog and torch colours, how often a room was each thing, and its litter. Then the texture layers it names, and its column in each enemy's `share` (`bestiary.rs`). |
 | Trait | `traits.rs`, `Trait::def` | A kind and its row: name, key, class, what it gives and costs, sigil, effects. Then its arm in what a kill, a tick and the gauge do, which the compiler lists. The class screen has room for two to a class. |
 | Texture layer | `textures/mod.rs`, `LAYERS` | A number and a row: name, what paints it, whether it is a patched picture or a finish that must tile. |
 

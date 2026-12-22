@@ -21,7 +21,10 @@
 //! at any [`SIZE`]. Use [`paint`], which hands over each pixel's position
 //! in units.
 
-use std::f32::consts::TAU;
+use std::{
+    f32::consts::TAU,
+    sync::atomic::{AtomicUsize, Ordering},
+};
 
 use engine::Image;
 
@@ -239,56 +242,35 @@ pub mod layer {
     pub const COBBLES_OVERGROWN_3: u32 = 43;
     /// The Crypt's walls: big pale dressed blocks under a carved band. The
     /// variants fit beside each other either way, as the wall's do.
-    #[allow(dead_code)]
     pub const CRYPT_WALL: u32 = 44;
-    #[allow(dead_code)]
     pub const CRYPT_WALL_2: u32 = 45;
-    #[allow(dead_code)]
     pub const CRYPT_WALL_3: u32 = 46;
     /// The Crypt's floor: dark crazy paving inlaid with pale bands. The
     /// variants fit on every side, as the floor's do.
-    #[allow(dead_code)]
     pub const CRYPT_FLOOR: u32 = 47;
-    #[allow(dead_code)]
     pub const CRYPT_FLOOR_2: u32 = 48;
-    #[allow(dead_code)]
     pub const CRYPT_FLOOR_3: u32 = 49;
     /// Plain large slabs overhead.
-    #[allow(dead_code)]
     pub const CRYPT_CEILING: u32 = 50;
     /// The Caves' walls: living rock in broken layers, mossy low down.
-    #[allow(dead_code)]
     pub const CAVE_WALL: u32 = 51;
-    #[allow(dead_code)]
     pub const CAVE_WALL_2: u32 = 52;
-    #[allow(dead_code)]
     pub const CAVE_WALL_3: u32 = 53;
     /// The Caves' floor: gravel and trodden earth.
-    #[allow(dead_code)]
     pub const CAVE_FLOOR: u32 = 54;
-    #[allow(dead_code)]
     pub const CAVE_FLOOR_2: u32 = 55;
-    #[allow(dead_code)]
     pub const CAVE_FLOOR_3: u32 = 56;
     /// Rough rock overhead.
-    #[allow(dead_code)]
     pub const CAVE_CEILING: u32 = 57;
     /// The Burning Deep's walls: black blocks split by heat.
-    #[allow(dead_code)]
     pub const DEEP_WALL: u32 = 58;
-    #[allow(dead_code)]
     pub const DEEP_WALL_2: u32 = 59;
-    #[allow(dead_code)]
     pub const DEEP_WALL_3: u32 = 60;
     /// The Burning Deep's floor: basalt slabs, a few cracks dull red.
-    #[allow(dead_code)]
     pub const DEEP_FLOOR: u32 = 61;
-    #[allow(dead_code)]
     pub const DEEP_FLOOR_2: u32 = 62;
-    #[allow(dead_code)]
     pub const DEEP_FLOOR_3: u32 = 63;
     /// Sooted rock overhead.
-    #[allow(dead_code)]
     pub const DEEP_CEILING: u32 = 64;
     /// How many layers there are.
     pub const COUNT: u32 = 65;
@@ -298,22 +280,16 @@ pub mod layer {
     /// The floor variants, for picking one per tile.
     pub const FLOORS: [u32; 3] = [FLOOR, FLOOR_2, FLOOR_3];
     /// The Crypt's wall variants, for picking one per face.
-    #[allow(dead_code)]
     pub const CRYPT_WALLS: [u32; 3] = [CRYPT_WALL, CRYPT_WALL_2, CRYPT_WALL_3];
     /// The Crypt's floor variants, for picking one per tile.
-    #[allow(dead_code)]
     pub const CRYPT_FLOORS: [u32; 3] = [CRYPT_FLOOR, CRYPT_FLOOR_2, CRYPT_FLOOR_3];
     /// The Caves' wall variants, for picking one per face.
-    #[allow(dead_code)]
     pub const CAVE_WALLS: [u32; 3] = [CAVE_WALL, CAVE_WALL_2, CAVE_WALL_3];
     /// The Caves' floor variants, for picking one per tile.
-    #[allow(dead_code)]
     pub const CAVE_FLOORS: [u32; 3] = [CAVE_FLOOR, CAVE_FLOOR_2, CAVE_FLOOR_3];
     /// The Burning Deep's wall variants, for picking one per face.
-    #[allow(dead_code)]
     pub const DEEP_WALLS: [u32; 3] = [DEEP_WALL, DEEP_WALL_2, DEEP_WALL_3];
     /// The Burning Deep's floor variants, for picking one per tile.
-    #[allow(dead_code)]
     pub const DEEP_FLOORS: [u32; 3] = [DEEP_FLOOR, DEEP_FLOOR_2, DEEP_FLOOR_3];
     /// The cobble variants, for picking one per tile.
     pub const COBBLE_SET: [u32; 3] = [COBBLES, COBBLES_2, COBBLES_3];
@@ -463,7 +439,32 @@ pub fn all() -> Vec<Image> {
             .all(|(i, layer)| layer.index as usize == i),
         "every layer sits at its own number"
     );
-    LAYERS.iter().map(|layer| (layer.paint)()).collect()
+    // Each is painted on its own, so they are shared out among the cores:
+    // every worker takes the next one not yet begun.
+    let next = AtomicUsize::new(0);
+    let workers = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let mut painted: Vec<(usize, Image)> = std::thread::scope(|scope| {
+        let hands: Vec<_> = (0..workers.min(LAYERS.len()))
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut done = Vec::new();
+                    while let Some((i, layer)) = {
+                        let i = next.fetch_add(1, Ordering::Relaxed);
+                        LAYERS.get(i).map(|layer| (i, layer))
+                    } {
+                        done.push((i, (layer.paint)()));
+                    }
+                    done
+                })
+            })
+            .collect();
+        hands
+            .into_iter()
+            .flat_map(|hand| hand.join().expect("every layer paints"))
+            .collect()
+    });
+    painted.sort_by_key(|&(i, _)| i);
+    painted.into_iter().map(|(_, image)| image).collect()
 }
 
 /// Every layer in one picture, `columns` across in layer order with a thin

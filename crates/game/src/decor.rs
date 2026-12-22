@@ -37,6 +37,7 @@ use crate::{
     loot::{Source, Trove},
     models::{self, Model},
     rng::Rng,
+    strata::Stratum,
     torches::Torch,
     world::FOG_END,
 };
@@ -396,7 +397,7 @@ const RING: [(i32, i32); 8] = [
 
 /// What a room was, which decides what is left in it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Theme {
+pub enum Theme {
     /// Barrels and crates stacked along the walls.
     Store,
     /// A table and chairs, shelves on the walls.
@@ -415,12 +416,25 @@ enum Theme {
 /// each top corner, of a web and of a drift on each tile of wall, and of a
 /// heap of rubble and of bones on each tile of floor.
 #[derive(Debug, Clone, Copy)]
-struct Gathers {
-    corner_web: f32,
-    span_web: f32,
-    dust: f32,
-    rubble: f32,
-    bones: f32,
+pub struct Gathers {
+    pub corner_web: f32,
+    pub span_web: f32,
+    pub dust: f32,
+    pub rubble: f32,
+    pub bones: f32,
+}
+
+impl Gathers {
+    /// Each kind of litter by its share in `by`: a stratum's own.
+    fn times(self, by: Gathers) -> Gathers {
+        Gathers {
+            corner_web: self.corner_web * by.corner_web,
+            span_web: self.span_web * by.span_web,
+            dust: self.dust * by.dust,
+            rubble: self.rubble * by.rubble,
+            bones: self.bones * by.bones,
+        }
+    }
 }
 
 /// What a corridor gathers.
@@ -494,7 +508,7 @@ impl Theme {
 /// give the same furnishing, in the same order.
 pub fn place(floor: &Floor, torches: &[Torch], seed: u64) -> Decor {
     let mut p = Placer::new(floor, torches, seed);
-    let themes: Vec<Theme> = (0..floor.rooms.len()).map(|i| p.theme(i)).collect();
+    let themes = p.themes();
     for (i, &theme) in themes.iter().enumerate() {
         p.furnish(&floor.rooms[i], theme);
     }
@@ -504,6 +518,12 @@ pub fn place(floor: &Floor, torches: &[Torch], seed: u64) -> Decor {
         props: p.props,
         litter: p.litter,
     }
+}
+
+/// What each room of `floor` was, in the order of its rooms, for the run
+/// with `seed`: what [`place`] furnishes them as.
+pub fn themes(floor: &Floor, seed: u64) -> Vec<Theme> {
+    Placer::new(floor, &[], seed).themes()
 }
 
 struct Placer<'a> {
@@ -645,11 +665,16 @@ impl<'a> Placer<'a> {
         self.rng.range(0.0, std::f32::consts::TAU)
     }
 
+    /// What every room was: the first thing rolled.
+    fn themes(&mut self) -> Vec<Theme> {
+        (0..self.f.rooms.len()).map(|i| self.theme(i)).collect()
+    }
+
     /// What room `index` was.
     fn theme(&mut self, index: usize) -> Theme {
         let room = &self.f.rooms[index];
         // Rolled for every room, so one room's lot never shifts another's.
-        let roll = self.rng.weighted(&[30.0, 26.0, 20.0, 24.0]);
+        let roll = self.rng.weighted(&Stratum::at(self.f.depth).def().rooms);
         if Some(index) == self.f.boss_room {
             Theme::Arena
         } else if room.secret {
@@ -935,6 +960,7 @@ impl<'a> Placer<'a> {
     /// floor. `themes` says what each room was.
     fn gather(&mut self, themes: &[Theme]) {
         let f = self.f;
+        let stratum = Stratum::at(f.depth).def();
         for y in 0..f.height as i32 {
             for x in 0..f.width as i32 {
                 if f.tile(x, y) != Tile::Floor {
@@ -942,7 +968,8 @@ impl<'a> Placer<'a> {
                 }
                 let odds = f
                     .room_index_at(x as u32, y as u32)
-                    .map_or(CORRIDOR, |i| themes[i].gathers());
+                    .map_or(CORRIDOR, |i| themes[i].gathers())
+                    .times(stratum.litter);
                 let centre = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
                 let walls = self.walls(x, y);
                 let lit = |p: &Self, wall: (i32, i32)| p.torches.contains(&((x, y), wall));

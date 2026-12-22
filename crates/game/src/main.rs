@@ -46,6 +46,7 @@ mod shop_ui;
 mod sigils;
 mod skills;
 mod sound;
+mod strata;
 mod textures;
 mod torches;
 mod town;

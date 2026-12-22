@@ -181,6 +181,13 @@ off):
   warm goes out of everything and wet stone shows a little more of its
   colour, never a shine.
 
+- **Each stratum has its own air** (SPEC section 4.1d), and all keep the
+  rules above: dark, never blue, the fog darker than an unlit wall. The
+  Cellars are the brown murk described here. The Crypt is nearly neutral
+  and its fire palest; the Caves lean green and close in sooner; the
+  Burning Deep's own light is the heat in the ground, so its dark is red
+  and its torches redder.
+
 ### 2.5 Creatures and gear
 - Undead are pale, grey-green and stained; bone is tan and old, never white.
 - Living enemies wear layered leather, cloth and dull plate in earth

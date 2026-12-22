@@ -11,7 +11,7 @@ use engine::{
     glam::{Vec2, Vec3},
 };
 
-use crate::{grid::TileGrid, textures::layer};
+use crate::{grid::TileGrid, strata::Finish, textures::layer};
 
 /// Height of walls and ceilings.
 pub const WALL_HEIGHT: f32 = 1.5;
@@ -577,10 +577,21 @@ pub fn build(grid: &impl TileGrid) -> MeshData {
     build_with_soot(grid, &[])
 }
 
+/// [`build_finished`] all in the stone of the first floor's passages.
+#[cfg(test)]
+pub fn build_with_soot(grid: &impl TileGrid, torches: &[((u32, u32), (i32, i32))]) -> MeshData {
+    build_finished(grid, torches, |_, _| crate::strata::finish(1, None))
+}
+
 /// Builds the static mesh for every tile of `grid`, with soot over a torch
 /// on each wall face in `torches`: the open tile in front of it and the
-/// step from that tile to the wall.
-pub fn build_with_soot(grid: &impl TileGrid, torches: &[((u32, u32), (i32, i32))]) -> MeshData {
+/// step from that tile to the wall. `finish` says what each open tile is
+/// made of: its floor and ceiling and the walls that face it.
+pub fn build_finished(
+    grid: &impl TileGrid,
+    torches: &[((u32, u32), (i32, i32))],
+    finish: impl Fn(i32, i32) -> Finish,
+) -> MeshData {
     let mut mesh = MeshData::default();
     let (w, h) = grid.size();
     for ty in 0..h as i32 {
@@ -591,7 +602,8 @@ pub fn build_with_soot(grid: &impl TileGrid, torches: &[((u32, u32), (i32, i32))
             }
             let corner = Vec3::new(tx as f32, 0.0, ty as f32);
             let (fx, fz) = (tx as f32, ty as f32);
-            let shade = Vec3::splat(jitter(tx, ty, 1));
+            let made = finish(tx, ty);
+            let shade = made.tint * jitter(tx, ty, 1);
             let is_door = tile == Tile::Door;
 
             // Floor and ceiling, each darker towards its corners by the walls
@@ -606,13 +618,14 @@ pub fn build_with_soot(grid: &impl TileGrid, torches: &[((u32, u32), (i32, i32))
                 [(tx, ty), (tx + 1, ty), (tx, ty + 1), (tx + 1, ty + 1)]
                     .map(|(cx, cz)| 1.0 - k * walls_at(cx, cz))
             };
-            let beam = (!is_door && ty.rem_euclid(BEAM_EVERY) == 0).then_some(BEAM_AT);
+            let beam =
+                (made.beams && !is_door && ty.rem_euclid(BEAM_EVERY) == 0).then_some(BEAM_AT);
             if tile == Tile::StairsDown {
                 push_stair_well(
                     &mut mesh,
                     (fx, fz),
-                    pick(&layer::FLOORS, tx, ty, 3),
-                    pick(&layer::WALLS, tx, ty, 4),
+                    pick(&made.floors, tx, ty, 3),
+                    pick(&made.walls, tx, ty, 4),
                 );
             } else {
                 push_shaded_flat(
@@ -620,7 +633,7 @@ pub fn build_with_soot(grid: &impl TileGrid, torches: &[((u32, u32), (i32, i32))
                     (fx, fz, 0.0),
                     true,
                     shade,
-                    pick(&layer::FLOORS, tx, ty, 3),
+                    pick(&made.floors, tx, ty, 3),
                     corners(FLOOR_EDGE),
                     beam,
                     BEAM_SHADOW_FLOOR,
@@ -631,8 +644,8 @@ pub fn build_with_soot(grid: &impl TileGrid, torches: &[((u32, u32), (i32, i32))
                 &mut mesh,
                 (fx, fz, if is_door { DOOR_HEIGHT } else { WALL_HEIGHT }),
                 false,
-                Vec3::splat(jitter(tx, ty, 2)),
-                layer::CEILING,
+                made.tint * jitter(tx, ty, 2),
+                made.ceiling,
                 corners(CEILING_EDGE),
                 beam,
                 BEAM_SHADOW_CEILING,
@@ -664,8 +677,8 @@ pub fn build_with_soot(grid: &impl TileGrid, torches: &[((u32, u32), (i32, i32))
                 if grid.blocks(nx, ny) {
                     if is_door {
                         // The passage's stone sides.
-                        let tint = Vec3::splat(jitter(tx, ty, 10 + i as u32));
-                        let wall = pick(&layer::WALLS, tx, ty, 10 + i as u32);
+                        let tint = made.tint * jitter(tx, ty, 10 + i as u32);
+                        let wall = pick(&made.walls, tx, ty, 10 + i as u32);
                         push_wall(&mut mesh, left, right, 0.0, DOOR_HEIGHT, tint, wall);
                         shade_last_quad(
                             &mut mesh,
@@ -694,11 +707,11 @@ pub fn build_with_soot(grid: &impl TileGrid, torches: &[((u32, u32), (i32, i32))
                             }
                         }
                     } else {
-                        let mut tint = Vec3::splat(jitter(tx, ty, 10 + i as u32));
+                        let mut tint = made.tint * jitter(tx, ty, 10 + i as u32);
                         if grid.tile(nx, ny) == Tile::SecretDoor {
                             tint *= SECRET_TELL;
                         }
-                        let wall = pick(&layer::WALLS, tx, ty, 10 + i as u32);
+                        let wall = pick(&made.walls, tx, ty, 10 + i as u32);
                         let sooted = torches.iter().any(|&((x, y), step)| {
                             (x as i32, y as i32) == (tx, ty) && step == (side.dx, side.dy)
                         });
@@ -710,8 +723,9 @@ pub fn build_with_soot(grid: &impl TileGrid, torches: &[((u32, u32), (i32, i32))
                     // The stone over the opening, facing out of the doorway
                     // towards the neighbouring tile, in line with the wall
                     // either side; and the timber frame round the mouth.
-                    let tint = Vec3::splat(jitter(tx, ty, 30 + i as u32));
-                    let wall = pick(&layer::WALLS, tx, ty, 30 + i as u32);
+                    let beside = finish(nx, ny);
+                    let tint = beside.tint * jitter(tx, ty, 30 + i as u32);
+                    let wall = pick(&beside.walls, tx, ty, 30 + i as u32);
                     push_wall(&mut mesh, right, left, DOOR_HEIGHT, WALL_HEIGHT, tint, wall);
                     shade_last_quad(
                         &mut mesh,
