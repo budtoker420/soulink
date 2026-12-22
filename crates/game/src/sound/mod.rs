@@ -415,6 +415,21 @@ pub fn tier(id: SoundId) -> f32 {
         // A warning to get clear, and what it warned of.
         SwellBloat => 2.0,
         BurstBloat => 4.0,
+        // The deeper bosses: the sub-bosses notice as the brute does and
+        // the bosses as the lord does; all of them die as big.
+        TellGuardian => -3.0,
+        NoticeGuardian | NoticeBroodmother => 0.0,
+        NoticeAbbot | NoticeTroll => 4.0,
+        DeathGuardian | DeathAbbot | DeathBroodmother | DeathTroll => 4.0,
+        IdleAbbot => -6.0 + ambience::LEVEL,
+        // What they work up to is told as a charge is, over any tell, and a
+        // roar a step higher, as the brute's is.
+        HeaveGuardian | GatherAbbot | TollAbbot | CallBrood | BraceBroodmother | HeaveTroll => 2.0,
+        BraceTroll => 3.0,
+        // A slam coming down is as big as anything in a fight; the dead it
+        // calls up clatter with the blows.
+        Slam => 4.0,
+        BonesRise => 0.0,
         PlayerHurt | SecretDoor | LevelUp => 0.0,
         NoticeLord | DeathBrute | DeathLord | GuardBreak | PlayerDeath | BoltBurst => 4.0,
         Scrabble => -4.0,
@@ -531,6 +546,19 @@ fn is_voice(id: SoundId) -> bool {
             | TellBloat
             | SwellBloat
             | IdleBloat
+            | NoticeAbbot
+            | GatherAbbot
+            | TollAbbot
+            | DeathAbbot
+            | IdleAbbot
+            | NoticeBroodmother
+            | BraceBroodmother
+            | CallBrood
+            | DeathBroodmother
+            | NoticeTroll
+            | BraceTroll
+            | HeaveTroll
+            | DeathTroll
     )
 }
 
@@ -2483,6 +2511,10 @@ mod tests {
         assert_eq!(hit(EnemyKind::Bloat), [SoundId::HitFlesh]);
         assert_eq!(hit(EnemyKind::Brute), [SoundId::HitArmour]);
         assert_eq!(hit(EnemyKind::Lord), [SoundId::HitArmour]);
+        assert_eq!(hit(EnemyKind::TombGuardian), [SoundId::HitArmour]);
+        assert_eq!(hit(EnemyKind::BoneAbbot), [SoundId::HitBone]);
+        assert_eq!(hit(EnemyKind::Broodmother), [SoundId::HitFlesh]);
+        assert_eq!(hit(EnemyKind::CaveTroll), [SoundId::HitFlesh]);
 
         // The swing differs between light and heavy weapons, and the hand.
         let swing = |hand| ids(&cues_for(&[Event::SwingStarted], hand));
@@ -2644,7 +2676,7 @@ mod tests {
         // the tell before a blow and not the same sound; a rush as it sets
         // off; a crash against a wall; a scrabble aside from a shot; all
         // where it is.
-        for kind in [EnemyKind::Ghoul, EnemyKind::Brute, EnemyKind::Lord] {
+        for kind in EnemyKind::ALL.into_iter().filter(|k| k.charge().is_some()) {
             let brace = cues_for(&[Event::EnemyBraced { kind, pos: p }], Hand::Bow);
             let tell = cues_for(&[Event::EnemyWindup { kind, pos: p }], Hand::Bow);
             assert_eq!(brace.len(), 1, "{kind:?}");
@@ -2896,16 +2928,61 @@ mod tests {
     }
 
     #[test]
+    fn a_feat_is_warned_of_and_heard_where_it_happens() {
+        let p = Vec2::new(3.0, 1.0);
+        let one = |e: Event| cues_for(&[e], Hand::Light);
+        let mut seen = 0;
+        for kind in EnemyKind::ALL {
+            let voice = kind.def().voice;
+            for feat in Feat::ALL {
+                let tell = one(Event::EnemyFeat { kind, feat, pos: p });
+                let done = one(Event::EnemyFeatDone { kind, feat, pos: p });
+                if kind.feat_windup(feat).is_none() {
+                    assert!(tell.is_empty() && done.is_empty(), "{kind:?} {feat:?}");
+                    continue;
+                }
+                seen += 1;
+                assert_eq!(tell.len(), 1, "{kind:?} {feat:?}");
+                assert_eq!(tell[0].at, Some(p), "{kind:?} {feat:?}");
+                // A warning, as a brace is: not the tell before a blow, and
+                // louder than it...
+                assert_ne!(tell[0].id, voice.tell.id, "{kind:?} {feat:?}");
+                assert!(tier(tell[0].id) >= tier(SoundId::BraceGhoul));
+                assert!(tier(tell[0].id) > tier(voice.tell.id));
+                // ...and not what it does before a charge, which is met
+                // another way.
+                if kind.charge().is_some() {
+                    assert_ne!(tell[0].id, voice.brace, "{kind:?} {feat:?}");
+                }
+                // A spell let go is heard as its shot.
+                let heard = if feat == Feat::Spell { 0 } else { 1 };
+                assert_eq!(done.len(), heard, "{kind:?} {feat:?}");
+                for cue in &done {
+                    assert_eq!(cue.at, Some(p), "{kind:?} {feat:?}");
+                    assert_ne!(cue.id, tell[0].id, "{kind:?} {feat:?}");
+                }
+            }
+        }
+        assert_eq!(seen, 5);
+        // The two that slam share the sound of it, the bigger one deeper.
+        let slam = |kind| {
+            one(Event::EnemyFeatDone {
+                kind,
+                feat: Feat::Slam,
+                pos: p,
+            })[0]
+        };
+        let (guardian, troll) = (slam(EnemyKind::TombGuardian), slam(EnemyKind::CaveTroll));
+        assert_eq!((guardian.id, troll.id), (SoundId::Slam, SoundId::Slam));
+        assert!(troll.rate < guardian.rate);
+        // It lands over anything it was warned of by, and over a crash.
+        assert!(tier(SoundId::Slam) > tier(SoundId::HeaveTroll));
+        assert!(tier(SoundId::Slam) > tier(SoundId::Crash));
+    }
+
+    #[test]
     fn cues_keep_pitches_natural() {
         let p = Vec2::new(1.0, 2.0);
-        let kinds = [
-            EnemyKind::Skeleton,
-            EnemyKind::Rat,
-            EnemyKind::Ghoul,
-            EnemyKind::Bloat,
-            EnemyKind::Brute,
-            EnemyKind::Lord,
-        ];
         let mut events = vec![
             Event::SwingStarted,
             Event::SwingMissed,
@@ -2946,7 +3023,7 @@ mod tests {
                 loot_seed: 0,
             });
         }
-        for kind in kinds {
+        for kind in EnemyKind::ALL {
             events.push(Event::Struck { kind, pos: p });
             events.push(Event::EnemyNoticed { kind, pos: p });
             events.push(Event::EnemyWindup { kind, pos: p });
@@ -2957,6 +3034,10 @@ mod tests {
             events.push(Event::EnemyCrashed { kind, pos: p });
             events.push(Event::EnemySidestepped { kind, pos: p });
             events.push(Event::EnemyBurst { kind, pos: p });
+            for feat in Feat::ALL {
+                events.push(Event::EnemyFeat { kind, feat, pos: p });
+                events.push(Event::EnemyFeatDone { kind, feat, pos: p });
+            }
             for elite in [false, true] {
                 events.push(Event::EnemyDied {
                     kind,

@@ -10,6 +10,7 @@
 //! under them, the dungeon's own noise and the Town's (see [`LoopId`]).
 
 mod ambience;
+mod bosses;
 mod combat;
 mod creatures;
 mod enchants;
@@ -24,6 +25,7 @@ mod world;
 use super::dsp::{Dice, finish};
 pub use ambience::{LOOP_RATE, LoopId};
 use ambience::{chain, drip, moan, settle, skitter};
+use bosses::*;
 #[cfg(test)]
 pub(crate) use combat::WHIRL_PEAK;
 use combat::*;
@@ -218,10 +220,50 @@ pub enum SoundId {
     DeathRat,
     /// A rat that has not seen the player, snuffling along the floor.
     IdleRat,
+    /// A Tomb Guardian noticing the player: a slab grinding round.
+    NoticeGuardian,
+    /// A Tomb Guardian's maul going up: a short grate of stone.
+    TellGuardian,
+    /// A Tomb Guardian working up to a slam: the maul scraped in over the
+    /// floor.
+    HeaveGuardian,
+    /// A Tomb Guardian falling to blocks and grit.
+    DeathGuardian,
+    /// A slam landing, whoever's: the floor booming, and grit falling after.
+    Slam,
+    /// A Bone Abbot noticing the player: two notes of a hollow chant.
+    NoticeAbbot,
+    /// A Bone Abbot's bolts gathering: a note climbing an octave.
+    GatherAbbot,
+    /// A Bone Abbot calling the dead: a cracked bell over a chant.
+    TollAbbot,
+    /// The called dead coming up: the floor breaking, bones clattering
+    /// together.
+    BonesRise,
+    /// A Bone Abbot dying: the chant sinks, the bones and the crozier fall.
+    DeathAbbot,
+    /// A Bone Abbot that has not seen the player, muttering its office.
+    IdleAbbot,
+    /// A Broodmother noticing the player: a deep, ragged screech.
+    NoticeBroodmother,
+    /// A Broodmother about to spring: a chatter climbing into a screech.
+    BraceBroodmother,
+    /// A Broodmother calling her young: three shrill cries.
+    CallBrood,
+    /// A Broodmother dying: a screech run down to a gurgle, and her weight.
+    DeathBroodmother,
+    /// A Cave Troll noticing the player: a long, vast bellow.
+    NoticeTroll,
+    /// A Cave Troll about to charge: a roar, and its feet stamped.
+    BraceTroll,
+    /// A Cave Troll working up to a slam: a breath hauled in, a rising groan.
+    HeaveTroll,
+    /// A Cave Troll brought down: a groan, and a hill falling.
+    DeathTroll,
 }
 
 impl SoundId {
-    pub const ALL: [SoundId; 93] = [
+    pub const ALL: [SoundId; 112] = [
         SoundId::SwingLight,
         SoundId::SwingHeavy,
         SoundId::Miss,
@@ -315,6 +357,25 @@ impl SoundId {
         SoundId::TellRat,
         SoundId::DeathRat,
         SoundId::IdleRat,
+        SoundId::NoticeGuardian,
+        SoundId::TellGuardian,
+        SoundId::HeaveGuardian,
+        SoundId::DeathGuardian,
+        SoundId::Slam,
+        SoundId::NoticeAbbot,
+        SoundId::GatherAbbot,
+        SoundId::TollAbbot,
+        SoundId::BonesRise,
+        SoundId::DeathAbbot,
+        SoundId::IdleAbbot,
+        SoundId::NoticeBroodmother,
+        SoundId::BraceBroodmother,
+        SoundId::CallBrood,
+        SoundId::DeathBroodmother,
+        SoundId::NoticeTroll,
+        SoundId::BraceTroll,
+        SoundId::HeaveTroll,
+        SoundId::DeathTroll,
     ];
 
     /// Its position in [`SoundId::ALL`].
@@ -418,6 +479,25 @@ impl SoundId {
             SoundId::TellRat => "tell_rat",
             SoundId::DeathRat => "death_rat",
             SoundId::IdleRat => "idle_rat",
+            SoundId::NoticeGuardian => "notice_guardian",
+            SoundId::TellGuardian => "tell_guardian",
+            SoundId::HeaveGuardian => "heave_guardian",
+            SoundId::DeathGuardian => "death_guardian",
+            SoundId::Slam => "slam",
+            SoundId::NoticeAbbot => "notice_abbot",
+            SoundId::GatherAbbot => "gather_abbot",
+            SoundId::TollAbbot => "toll_abbot",
+            SoundId::BonesRise => "bones_rise",
+            SoundId::DeathAbbot => "death_abbot",
+            SoundId::IdleAbbot => "idle_abbot",
+            SoundId::NoticeBroodmother => "notice_broodmother",
+            SoundId::BraceBroodmother => "brace_broodmother",
+            SoundId::CallBrood => "call_brood",
+            SoundId::DeathBroodmother => "death_broodmother",
+            SoundId::NoticeTroll => "notice_troll",
+            SoundId::BraceTroll => "brace_troll",
+            SoundId::HeaveTroll => "heave_troll",
+            SoundId::DeathTroll => "death_troll",
         }
     }
 
@@ -428,6 +508,12 @@ impl SoundId {
             // go round.
             SoundId::Footstep | SoundId::WoodSmash | SoundId::Drip | SoundId::CoinClink => 6,
             SoundId::NoticeLord | SoundId::DeathLord | SoundId::PlayerDeath => 4,
+            // The same: long, and heard once in a layer.
+            SoundId::NoticeAbbot | SoundId::NoticeTroll => 4,
+            SoundId::DeathGuardian
+            | SoundId::DeathAbbot
+            | SoundId::DeathBroodmother
+            | SoundId::DeathTroll => 4,
             _ => 5,
         }
     }
@@ -542,6 +628,25 @@ impl SoundId {
             SoundId::TellRat => tell_rat(d),
             SoundId::DeathRat => death_rat(d),
             SoundId::IdleRat => idle_rat(d),
+            SoundId::NoticeGuardian => notice_guardian(d),
+            SoundId::TellGuardian => tell_guardian(d),
+            SoundId::HeaveGuardian => heave_guardian(d),
+            SoundId::DeathGuardian => death_guardian(d),
+            SoundId::Slam => slam(d),
+            SoundId::NoticeAbbot => notice_abbot(d),
+            SoundId::GatherAbbot => gather_abbot(d),
+            SoundId::TollAbbot => toll_abbot(d),
+            SoundId::BonesRise => bones_rise(d),
+            SoundId::DeathAbbot => death_abbot(d),
+            SoundId::IdleAbbot => idle_abbot(d),
+            SoundId::NoticeBroodmother => notice_broodmother(d),
+            SoundId::BraceBroodmother => brace_broodmother(d),
+            SoundId::CallBrood => call_brood(d),
+            SoundId::DeathBroodmother => death_broodmother(d),
+            SoundId::NoticeTroll => notice_troll(d),
+            SoundId::BraceTroll => brace_troll(d),
+            SoundId::HeaveTroll => heave_troll(d),
+            SoundId::DeathTroll => death_troll(d),
         };
         finish(raw, self.level())
     }

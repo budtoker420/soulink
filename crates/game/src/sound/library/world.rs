@@ -50,7 +50,7 @@ pub(super) fn dull_knock(
 
 /// Ratios of a stone flag's or a boot heel's first modes: close together
 /// and low, so a knock on them is a thud, never a ring.
-const SLAB: [f32; 3] = [1.0, 1.62, 2.7];
+pub(super) const SLAB: [f32; 3] = [1.0, 1.62, 2.7];
 
 /// A low thump: a clean sine falling in pitch, with no drive to roughen it.
 pub(super) fn low_thump(d: &mut Dice, f0: f32, f1: f32, tau: f32) -> Vec<f32> {

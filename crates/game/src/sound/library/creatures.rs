@@ -157,6 +157,17 @@ pub(super) fn key(at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32) -> Key {
     }
 }
 
+impl Key {
+    /// The same moment with its pitch `k` times as high: for a second voice
+    /// going along with the first.
+    pub(super) fn raised(self, k: f32) -> Key {
+        Key {
+            hz: self.hz * k,
+            ..self
+        }
+    }
+}
+
 /// Where a line is at `t`: its keys eased between.
 fn along(keys: &[Key], t: f32) -> Key {
     let first = keys[0];
@@ -259,7 +270,7 @@ const AIR: f32 = 4.0;
 
 /// The inside of a closed helm: a short echo fed back on itself, which
 /// colours a voice like a pot held to the mouth.
-fn helm(xs: &[f32], ms: f32, feedback: f32) -> Vec<f32> {
+pub(super) fn helm(xs: &[f32], ms: f32, feedback: f32) -> Vec<f32> {
     let delay = samples(ms * 0.001).max(1);
     let mut out = xs.to_vec();
     for i in delay..out.len() {
@@ -272,7 +283,7 @@ fn helm(xs: &[f32], ms: f32, feedback: f32) -> Vec<f32> {
 
 /// Dry bone knocking on bone or stone: a bar's modes kept under 6 kHz,
 /// struck softly enough not to fizz, gone in tens of milliseconds.
-fn tick(d: &mut Dice, freq: f32, t60: f32) -> Vec<f32> {
+pub(super) fn tick(d: &mut Dice, freq: f32, t60: f32) -> Vec<f32> {
     let partials: Vec<Partial> = BAR
         .iter()
         .enumerate()
@@ -305,7 +316,7 @@ fn tick(d: &mut Dice, freq: f32, t60: f32) -> Vec<f32> {
 /// Armour plate knocked dull: only its lowest modes, short, struck by
 /// something soft (a knee, a body), nothing above `top` Hz. No detuned
 /// pairs, so it never beats or wobbles.
-fn clank(d: &mut Dice, freq: f32, t60: f32, top: f32) -> Vec<f32> {
+pub(super) fn clank(d: &mut Dice, freq: f32, t60: f32, top: f32) -> Vec<f32> {
     let partials: Vec<Partial> = PLATE
         .iter()
         .filter(|&&r| freq * r < 0.9 * top)
@@ -325,7 +336,7 @@ fn clank(d: &mut Dice, freq: f32, t60: f32, top: f32) -> Vec<f32> {
 /// dull burst of soft noise, the give of flesh, fur or cloth. `soft` is
 /// how high that burst reaches, in Hz, and `give` how loud it is against
 /// the thump.
-fn slump(d: &mut Dice, f0: f32, f1: f32, tau: f32, soft: f32, give: f32) -> Vec<f32> {
+pub(super) fn slump(d: &mut Dice, f0: f32, f1: f32, tau: f32, soft: f32, give: f32) -> Vec<f32> {
     let f0 = d.vary(f0, 0.06);
     let f1 = d.vary(f1, 0.05);
     // Long enough for the decay to reach -60 dB, so it never stops short.
@@ -355,7 +366,13 @@ fn thwack(d: &mut Dice, top: f32) -> Vec<f32> {
 }
 
 /// Pink noise in a fixed band under `env(t)`: fur, cloth or an arm moving.
-fn rustle(d: &mut Dice, seconds: f32, lo: f32, hi: f32, env: impl Fn(f32) -> f32) -> Vec<f32> {
+pub(super) fn rustle(
+    d: &mut Dice,
+    seconds: f32,
+    lo: f32,
+    hi: f32,
+    env: impl Fn(f32) -> f32,
+) -> Vec<f32> {
     let mut out = band4(&pink(d, samples(seconds)), lo, hi);
     shape(&mut out, env);
     out
@@ -364,7 +381,7 @@ fn rustle(d: &mut Dice, seconds: f32, lo: f32, hi: f32, env: impl Fn(f32) -> f32
 /// Gas coming up through thick fluid: `rate(u)` bubbles a second, `u` of
 /// the way through `seconds`, each a short blip whose pitch climbs as it
 /// breaks, about `hz(u)`.
-fn bubbles(
+pub(super) fn bubbles(
     d: &mut Dice,
     seconds: f32,
     rate: impl Fn(f32) -> f32,
@@ -386,7 +403,7 @@ fn bubbles(
 }
 
 /// The finished mix with its top cut away steeply.
-fn darken(l: &Layers, top: f32) -> Vec<f32> {
+pub(super) fn darken(l: &Layers, top: f32) -> Vec<f32> {
     lowpass4(&l.buf, top)
 }
 
