@@ -38,6 +38,9 @@ const FINE: usize = 3;
 /// Pixels left clear round a picture, so its smaller mip levels do not run
 /// into the next one's.
 const MARGIN: f32 = 7.0;
+/// How much of what a picture shows of a thing cut short
+/// ([`IconView::from`]) goes to its fading away.
+const FADE: f32 = 0.16;
 
 /// The light a picture is taken by, linear: a fire up to the left and
 /// towards the eye, a cool faint fill from the right, and what is left in
@@ -226,7 +229,7 @@ fn take(model: Model, glow: bool, textures: &[Image], size: u32) -> Image {
     let accent = model.accent().map(|(part, at)| (models::build(part), at));
     let turn = eye(model.view());
     // Framed on the thing itself either way, so the two lie together.
-    let frame = Frame::round(&body, turn, size);
+    let frame = Frame::round(&body, turn, model.view().from, size);
     let mut plate = Plate::new(size);
     if glow {
         let (mesh, at) = accent.expect("only asked of what glows");
@@ -243,12 +246,12 @@ fn take(model: Model, glow: bool, textures: &[Image], size: u32) -> Image {
                 Vec3::splat(0.45 + 0.75 * n.dot(KEY_DIR.normalize()).max(0.0))
             })
         });
-        return plate.develop(false);
+        return plate.develop(&frame, false);
     }
     plate.mesh(&body, Vec3::ZERO, turn, &frame, |v, uv, n| {
         lamplit(textures, v, uv, n)
     });
-    plate.develop(true)
+    plate.develop(&frame, true)
 }
 
 /// What a point on a thing looks like by the light a picture is taken by:
@@ -264,7 +267,7 @@ pub(crate) fn lamplit(textures: &[Image], v: &Vertex, uv: Vec2, n: Vec3) -> Opti
     // from cloth, never a mirror.
     let half = (KEY_DIR.normalize() + Vec3::Z).normalize();
     let gloss = match v.layer {
-        layer::STEEL | layer::IRON | layer::GEAR => 0.22,
+        layer::STEEL | layer::IRON | layer::GEAR | layer::ARSENAL => 0.22,
         _ => 0.05,
     };
     let sheen = n.dot(half).max(0.0).powi(18) * gloss;
@@ -288,6 +291,9 @@ pub(crate) struct Frame {
     scale: f32,
     centre: Vec2,
     middle: f32,
+    /// For a thing cut short: which way up it runs on the picture, and how
+    /// far along that it begins to be there and is there in full.
+    fade: Option<(Vec2, f32, f32)>,
 }
 
 impl Frame {
@@ -298,22 +304,56 @@ impl Frame {
             scale: size as f32 * FINE as f32 / span,
             centre,
             middle: size as f32 / 2.0 * FINE as f32,
+            fade: None,
         }
     }
 
-    fn round(mesh: &MeshData, turn: Mat3, size: u32) -> Frame {
+    /// Round what stands above the height `from` of `mesh`.
+    fn round(mesh: &MeshData, turn: Mat3, from: f32, size: u32) -> Frame {
         let (mut lo, mut hi) = (Vec2::splat(f32::MAX), Vec2::splat(f32::MIN));
-        for v in &mesh.vertices {
-            let p = (turn * Vec3::from(v.position)).truncate();
-            (lo, hi) = (lo.min(p), hi.max(p));
+        let mut top = f32::MIN;
+        for t in mesh.indices.as_chunks::<3>().0 {
+            let p = [t[0], t[1], t[2]].map(|i| Vec3::from(mesh.vertices[i as usize].position));
+            for k in 0..3 {
+                let (a, b) = (p[k], p[(k + 1) % 3]);
+                top = top.max(a.y);
+                // Its corners, and where its sides cross the cut.
+                let cross = (a.y < from) != (b.y < from);
+                let at = [
+                    (a.y >= from).then_some(a),
+                    cross.then(|| a.lerp(b, (from - a.y) / (b.y - a.y))),
+                ];
+                for q in at.into_iter().flatten() {
+                    let q = (turn * q).truncate();
+                    (lo, hi) = (lo.min(q), hi.max(q));
+                }
+            }
         }
         let clear = size as f32 - 2.0 * MARGIN * size as f32 / TILE as f32;
         let span = (hi - lo).max_element().max(1e-5);
+        let up = (turn * Vec3::Y).truncate();
+        // Along the way up, a height of 1 covers the square of its length.
+        let far = |y: f32| y * up.length_squared();
+        let cut = from > f32::MIN;
         Frame {
             scale: clear / span * FINE as f32,
             centre: (lo + hi) / 2.0,
             middle: size as f32 / 2.0 * FINE as f32,
+            fade: cut.then(|| (up, far(from), far(from + FADE * (top - from)))),
         }
+    }
+
+    /// How much of the thing is to be seen at the middle of the pixel
+    /// (`x`, `y`) of the finished picture: all of it, but where one cut
+    /// short fades away.
+    fn there(&self, x: u32, y: u32) -> f32 {
+        let Some((up, none, all)) = self.fade else {
+            return 1.0;
+        };
+        let sample = |v: u32| (v as f32 + 0.5) * FINE as f32 - self.middle;
+        let p = self.centre + Vec2::new(sample(x), -sample(y)) / self.scale;
+        let t = ((p.dot(up) - none) / (all - none)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
     }
 
     fn place(&self, p: Vec3) -> Vec3 {
@@ -400,8 +440,8 @@ impl Plate {
     }
 
     /// The finished picture, its samples averaged, with a soft dark edge
-    /// round the thing if `edged`.
-    pub(crate) fn develop(&self, edged: bool) -> Image {
+    /// round the thing if `edged`, and faded where `frame` cuts it short.
+    pub(crate) fn develop(&self, frame: &Frame, edged: bool) -> Image {
         let size = self.size / FINE;
         let cover: Vec<(Vec3, f32)> = (0..size * size)
             .map(|i| {
@@ -456,7 +496,7 @@ impl Plate {
             if all <= 0.0 && !edged {
                 return [255, 255, 255, 0];
             }
-            [r, g, b, (all * 255.0).round() as u8]
+            [r, g, b, (all * frame.there(x, y) * 255.0).round() as u8]
         })
     }
 }
@@ -548,6 +588,31 @@ mod tests {
             let span = (hi.0 - lo.0).max(hi.1 - lo.1);
             assert!(span > TILE * 3 / 4, "{} is small: {span}", m.name());
         }
+    }
+
+    #[test]
+    fn a_long_thing_shows_its_head_and_fades_out_below_it() {
+        // A pole from the ground to 1 with a knob on it, cut at a half.
+        let mut mesh = MeshData::default();
+        let mut slab = |lo: Vec3, hi: Vec3| {
+            models::push_box(&mut mesh, lo, hi, Vec3::ONE, layer::PLAIN);
+        };
+        slab(Vec3::new(-0.01, 0.0, -0.01), Vec3::new(0.01, 1.0, 0.01));
+        slab(Vec3::new(-0.05, 0.9, -0.05), Vec3::new(0.05, 1.0, 0.05));
+        let turn = eye(IconView::SLANT);
+        let frame = Frame::round(&mesh, turn, 0.5, TILE);
+        let whole = Frame::round(&mesh, turn, f32::MIN, TILE);
+        assert!(frame.scale > 1.7 * whole.scale);
+        let pixel = |y: f32| {
+            let p = frame.place(turn * Vec3::Y * y) / FINE as f32;
+            frame.there(p.x as u32, p.y as u32)
+        };
+        assert!(pixel(0.95) == 1.0 && pixel(0.7) == 1.0);
+        let half = 0.5 + 0.5 * FADE / 2.0;
+        assert!(pixel(half) > 0.2 && pixel(half) < 0.8);
+        assert!(pixel(0.5) < 0.05 && pixel(0.4) == 0.0);
+        // Seen whole, nothing fades.
+        assert_eq!(whole.there(0, TILE - 1), 1.0);
     }
 
     #[test]

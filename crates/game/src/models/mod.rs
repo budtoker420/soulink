@@ -316,11 +316,26 @@ pub struct IconView {
     pub pitch: f32,
     /// How far the picture is then turned, clockwise.
     pub roll: f32,
+    /// How high up the thing the picture starts, in its own space. What is
+    /// below is left out, and what crosses this height fades away: a long
+    /// pole is a hairline if it is all to be seen, so it is its head and
+    /// the haft below it that are shown.
+    pub from: f32,
 }
 
 impl IconView {
     pub const fn new(yaw: f32, pitch: f32, roll: f32) -> Self {
-        Self { yaw, pitch, roll }
+        Self {
+            yaw,
+            pitch,
+            roll,
+            from: f32::MIN,
+        }
+    }
+
+    /// The same, but of no more than what stands above the height `from`.
+    pub const fn above(self, from: f32) -> Self {
+        Self { from, ..self }
     }
 
     /// A weapon held by its grip, its flat to the side: seen on the flat,

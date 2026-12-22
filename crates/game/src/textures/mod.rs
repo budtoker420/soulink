@@ -28,6 +28,7 @@ use std::{
 
 use engine::Image;
 
+pub mod arsenal;
 pub mod bloat;
 pub mod bone_abbot;
 pub mod broodmother;
@@ -51,6 +52,7 @@ pub mod townscape;
 mod world;
 
 pub use self::{
+    arsenal::arsenal,
     bloat::bloat_skin,
     bone_abbot::bone_abbot_skin,
     broodmother::broodmother_skin,
@@ -312,8 +314,10 @@ pub mod layer {
     /// A clump of dead roots hanging from a cave's roof, cut out. Its alpha
     /// matters, as [`CLUTTER`]'s does.
     pub const ROOTS: u32 = 75;
+    /// Painted detail for the weapons' named forms, cut into patches.
+    pub const ARSENAL: u32 = 76;
     /// How many layers there are.
-    pub const COUNT: u32 = 76;
+    pub const COUNT: u32 = 77;
 
     /// The wall variants, for picking one per face.
     pub const WALLS: [u32; 3] = [WALL, WALL_2, WALL_3];
@@ -489,6 +493,7 @@ pub const LAYERS: [Layer; layer::COUNT as usize] = [
     Layer::tiled(layer::BOARDS_2, "boards-2", boards_2),
     Layer::tiled(layer::BOARDS_3, "boards-3", boards_3),
     Layer::patched(layer::ROOTS, "roots", roots),
+    Layer::patched(layer::ARSENAL, "arsenal", arsenal),
 ];
 
 /// Every texture layer, indexed by the constants in [`layer`].

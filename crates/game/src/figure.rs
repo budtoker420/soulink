@@ -373,7 +373,7 @@ pub fn paint(outfit: &Outfit, textures: &[Image]) -> Vec<Image> {
             _ => sitting.wear(slot, model, colour),
         }
     }
-    let picture = sitting.plate.develop(true);
+    let picture = sitting.plate.develop(&sitting.frame, true);
     // The middle half of it, across; the ends of each half repeated.
     let left = (size - SIZE) / 2;
     (0..LAYERS)
