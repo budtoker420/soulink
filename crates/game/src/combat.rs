@@ -1276,6 +1276,10 @@ pub struct Fighter {
     pub swing: Swing,
     /// Which blow the swing in progress is; the last one, at rest.
     pub stroke: Stroke,
+    /// How many swings and shots have been begun this run. Only for the
+    /// look of them: a weapon with more than one way of making a stroke
+    /// takes them in turn (see [`crate::moves::turn_of`]).
+    pub strokes: u32,
     /// Seconds of hurt flash left.
     pub hurt: f32,
     pub weapon: Weapon,
@@ -1381,6 +1385,7 @@ impl Default for Fighter {
             max_health: PLAYER_MAX_HEALTH,
             swing: Swing::Ready,
             stroke: Stroke::Light { step: 1 },
+            strokes: 0,
             hurt: 0.0,
             weapon: SWORD,
             mana: 30.0,
@@ -1874,6 +1879,7 @@ impl Fighter {
         }
         self.swing = Swing::WindingUp { t: 0.0 };
         self.stroke = stroke;
+        self.strokes = self.strokes.wrapping_add(1);
         self.combo_window = 0.0;
         self.queued = None;
         self.held = None;
@@ -2158,6 +2164,7 @@ impl Fighter {
             Attack::Melee => {}
         }
         self.stroke = Stroke::Light { step: 1 };
+        self.strokes = self.strokes.wrapping_add(1);
         self.swing = Swing::WindingUp { t: 0.0 };
         events.push(Event::SwingStarted);
     }

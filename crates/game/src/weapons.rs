@@ -5,18 +5,19 @@
 //! To add a kind of weapon: add its variant to [`WeaponKind`] and to
 //! [`WeaponKind::ALL`], write its row in [`WeaponKind::def`], and give it
 //! what is genuinely new about it: a model to hold (a [`Model`] and its
-//! mesh), an icon (in [`crate::inventory_icons`]), and a new [`Hold`],
-//! [`Hand`] or [`ViewPose`] only if none of those there already fits. The
+//! mesh), an icon (in [`crate::inventory_icons`]), a set of moves (in
+//! [`crate::moves`]), and a new [`Hold`] or [`Hand`] only if none of those
+//! there already fits. The
 //! compiler points at each match that has to learn of it.
 
 use std::f32::consts::PI;
 
 use crate::{
-    actors::ViewPose,
     anim::Hold,
     combat::{Arms, Attack, ShotKind, Volley, Weapon},
     items::{AttackKind, Class},
     models::Model,
+    moves::{ViewPose, one_handed, two_handed},
     sound::Hand,
 };
 
@@ -160,7 +161,7 @@ impl WeaponKind {
                 model: Model::Sword,
                 hold: Hold::OneHand,
                 hand: Hand::Light,
-                view: ViewPose::Swung,
+                view: ViewPose::Swung(&one_handed::SWORD),
                 preview: 0.75,
             },
             // Slower than a sword, and it shoves harder.
@@ -202,7 +203,7 @@ impl WeaponKind {
                 model: Model::Axe,
                 hold: Hold::OneHand,
                 hand: Hand::Light,
-                view: ViewPose::Swung,
+                view: ViewPose::Swung(&one_handed::AXE),
                 preview: 0.75,
             },
             // Slowest of the one-handers; staggers by sheer weight.
@@ -244,7 +245,7 @@ impl WeaponKind {
                 model: Model::Mace,
                 hold: Hold::OneHand,
                 hand: Hand::Heavy,
-                view: ViewPose::Swung,
+                view: ViewPose::Swung(&one_handed::MACE),
                 preview: 0.75,
             },
             // Long, wide and ponderous.
@@ -286,7 +287,7 @@ impl WeaponKind {
                 model: Model::Greataxe,
                 hold: Hold::TwoHand,
                 hand: Hand::Heavy,
-                view: ViewPose::Swung,
+                view: ViewPose::Swung(&two_handed::GREATAXE),
                 preview: 1.0,
             },
             Self::Bow => &WeaponDef {
@@ -473,7 +474,7 @@ impl WeaponKind {
                 model: Model::Quarterstaff,
                 hold: Hold::TwoHand,
                 hand: Hand::Light,
-                view: ViewPose::Swung,
+                view: ViewPose::Swung(&two_handed::QUARTERSTAFF),
                 preview: 1.1,
             },
             // The longest reach there is, in a narrow thrust that comes
@@ -516,7 +517,7 @@ impl WeaponKind {
                 model: Model::Spear,
                 hold: Hold::TwoHand,
                 hand: Hand::Light,
-                view: ViewPose::Swung,
+                view: ViewPose::Swung(&two_handed::SPEAR),
                 preview: 1.15,
             },
             // The slowest and heaviest: short for a two-hander, and every
@@ -563,7 +564,7 @@ impl WeaponKind {
                 model: Model::Warhammer,
                 hold: Hold::TwoHand,
                 hand: Hand::Heavy,
-                view: ViewPose::Swung,
+                view: ViewPose::Swung(&two_handed::WARHAMMER),
                 preview: 1.0,
             },
             // Slow to span, its bolt flying faster and further than an
@@ -613,7 +614,7 @@ impl WeaponKind {
                 model: Model::Crossbow,
                 hold: Hold::Bow,
                 hand: Hand::Bow,
-                view: ViewPose::Bow,
+                view: ViewPose::Crossbow,
                 preview: 1.0,
             },
         }

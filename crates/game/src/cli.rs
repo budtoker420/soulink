@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 
 pub const USAGE: &str = "\
-usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--inventory] [--loot] [--waystone] [--enchanted] [--hold <name>] [--xp <n>] [--skills] [--coins <n>] [--class <name>] [--trait <name>] [--trait-count <n>] [--town] [--shop] [--trainer] [--jeweller] [--valuables] [--attack <seconds>] [--use-skill <z|x>] [--explored] [--map-screen] [--settings] [--lines <n>] [--class-select] [--saves] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--wares <file.png>] [--textures <file.png>] [--layer <name>]
+usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--inventory] [--loot] [--waystone] [--enchanted] [--hold <name>] [--xp <n>] [--skills] [--coins <n>] [--class <name>] [--trait <name>] [--trait-count <n>] [--town] [--shop] [--trainer] [--jeweller] [--valuables] [--attack <seconds>] [--use-skill <z|x>] [--explored] [--map-screen] [--settings] [--lines <n>] [--class-select] [--saves] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--wares <file.png>] [--moves <file.png>] [--textures <file.png>] [--layer <name>]
 
   --seed <u64>          run seed (default: a new one each game; 1 with
                         --screenshot or --map, so they come out the same)
@@ -116,6 +116,10 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
                         of gear and other thing side by side to a PNG, print
                         their names in order and exit (no window); with
                         --model <part>, only those whose name holds it
+  --moves <path>        picture everything the weapon in hand does, a row to
+                        each move and a column to each moment, to a PNG,
+                        print what the rows are and exit (no window); with
+                        --hold, that weapon's
   --textures <path>     write every texture layer side by side to a PNG and
                         exit (no window)
   --layer <name>        with --textures: write only this layer, repeated
@@ -182,6 +186,8 @@ pub struct Options {
     pub textures: Option<PathBuf>,
     /// Write the inventory's pictures to this file.
     pub wares: Option<PathBuf>,
+    /// Where to picture every move of the weapon in hand.
+    pub moves: Option<PathBuf>,
     pub layer: Option<String>,
     pub help: bool,
 }
@@ -302,6 +308,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
             }
             "--aim" => opts.aim = Some(parse_f32("--aim", &value("--aim")?)?),
             "--wares" => opts.wares = Some(PathBuf::from(value("--wares")?)),
+            "--moves" => opts.moves = Some(PathBuf::from(value("--moves")?)),
             "--textures" => opts.textures = Some(PathBuf::from(value("--textures")?)),
             "--layer" => opts.layer = Some(value("--layer")?),
             "-h" | "--help" => opts.help = true,
