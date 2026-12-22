@@ -11,6 +11,7 @@ use engine::{
 };
 
 use crate::{
+    allies::{Ally, Bond},
     anim::{self, HURT_TINT},
     combat::{Combat, EnemyKind, Fighter, HURT_TIME, Shot, ShotKind},
     fire::{Flame, Seen},
@@ -333,6 +334,31 @@ pub fn shot_pose(shot: &Shot, alpha: f32, time: f32) -> Mat4 {
     }
 }
 
+/// The colour laid over one on the player's side, so that nobody takes it
+/// for a foe: grave-light green on the raised, failing in its last seconds,
+/// and drowned blue on a Captain's deckhand.
+const RAISED_WASH: Vec3 = Vec3::new(0.5, 1.5, 0.8);
+const DECKHAND_WASH: Vec3 = Vec3::new(0.55, 1.0, 1.6);
+/// The light about one, against its wash: how bright, how far it reaches and
+/// how high up it hangs.
+const ALLY_LIGHT: f32 = 0.55;
+const ALLY_LIGHT_RADIUS: f32 = 1.7;
+const ALLY_LIGHT_HEIGHT: f32 = 0.55;
+/// Seconds before the raised fall that the light in them begins to fail.
+const FAILING: f32 = 2.5;
+
+/// The colour laid over `ally` at `time`.
+fn ally_wash(ally: &Ally, time: f32) -> Vec3 {
+    match ally.bond {
+        Bond::Raised { left } if left < FAILING => {
+            let beat = 0.5 + 0.5 * (time * 14.0).sin();
+            RAISED_WASH * (1.0 - 0.55 * beat * (1.0 - (left / FAILING).max(0.0)))
+        }
+        Bond::Raised { .. } => RAISED_WASH,
+        Bond::Deckhand { .. } => DECKHAND_WASH,
+    }
+}
+
 /// Adds everything that moves to `scene`. `held` is the kind of weapon in
 /// the player's hand, if any, and `torch` whether a torch burns in their
 /// off hand; `flashes` are the bursts of light where bolts have just
@@ -351,8 +377,28 @@ pub fn draw(
     player_moving: bool,
     brightness: f32,
 ) {
-    for (index, enemy) in combat.enemies.iter().enumerate() {
+    let foes = combat
+        .enemies
+        .iter()
+        .enumerate()
+        .map(|(i, e)| (i, e, Vec3::ONE));
+    let friends = combat
+        .crew
+        .allies
+        .iter()
+        .map(|a| (a.id as usize, &a.body, ally_wash(a, time)));
+    // A faint light of their own sets them apart in the dark.
+    for ally in combat.crew.allies.iter().filter(|a| a.body.is_alive()) {
+        let at = ally
+            .body
+            .prev_pos
+            .lerp(ally.body.pos, alpha.clamp(0.0, 1.0));
+        let up = Vec3::new(at.x, ALLY_LIGHT_HEIGHT, at.y);
+        scene.light(up, ally_wash(ally, time) * ALLY_LIGHT, ALLY_LIGHT_RADIUS);
+    }
+    for (index, enemy, wash) in foes.chain(friends) {
         let (transforms, tint) = anim::enemy_parts(enemy, alpha, time, index);
+        let tint = tint * wash;
         let meshes = models.creature(enemy.kind, enemy.elite);
         for (&mesh, transform) in meshes.iter().zip(transforms) {
             scene.draw(mesh, transform, tint);

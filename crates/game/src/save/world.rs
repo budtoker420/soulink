@@ -154,7 +154,9 @@ impl World {
     /// it comes out now, and is told so.
     pub fn from_save(save: &Save) -> World {
         let class = save.character.class;
-        let mut world = World::with_class(Run::at_depth(save.seed, save.depth), class);
+        // The trait has a say in who is on the floor.
+        let run = Run::at_depth(save.seed, save.depth);
+        let mut world = World::with_trait(run, class, save.character.run_trait);
         world.character = save.character.clone();
         crate::training::refresh(&mut world.character);
         world.kills = save.kills;

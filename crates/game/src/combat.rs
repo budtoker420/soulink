@@ -6,6 +6,7 @@ use engine::glam::Vec2;
 
 pub use crate::bestiary::{EnemyKind, Rank};
 use crate::{
+    allies::{self, Crew, Raising, Slain, Wound},
     bestiary, collision,
     decor::{Prop, PropKind},
     enchants::{
@@ -80,6 +81,8 @@ const LOOT_SEED_SALT: u64 = 0x1007;
 const LUNGE: f32 = 0.25;
 /// An enemy this close notices the player even without seeing them.
 const HEARING: f32 = 1.5;
+/// How far off an enemy turns on one of the player's allies, at most.
+const ALLY_NOTICE: f32 = 6.0;
 /// The share of its windup an enemy spends turning to follow the player.
 /// After that its facing is locked and the blow goes where it points, so a
 /// late sidestep makes it miss.
@@ -554,6 +557,9 @@ pub struct Enemy {
     /// Seconds it still has to climb out of the floor, having been called
     /// up (see [`RISE_TIME`]).
     pub rising: f32,
+    /// The ally of the player's it is after, by [`allies::Ally::id`], and
+    /// not the player.
+    pub quarrel: Option<u32>,
 }
 
 impl Enemy {
@@ -587,6 +593,7 @@ impl Enemy {
             called: 0,
             after: None,
             rising: 0.0,
+            quarrel: None,
         }
     }
 
@@ -780,7 +787,7 @@ impl Enemy {
         }
     }
 
-    fn face(&mut self, dir: Vec2) {
+    pub(crate) fn face(&mut self, dir: Vec2) {
         if dir.length_squared() > 1e-8 {
             self.yaw = dir.x.atan2(-dir.y);
         }
@@ -1376,6 +1383,14 @@ pub struct Fighter {
     /// How many piercing shots have been loosed this run: the last one's
     /// number (see [`Shot::pierce`]).
     pub pierces: u32,
+    /// What the player's kills may bring back to fight for them (a
+    /// Necromancer's, see [`crate::traits::raising`]).
+    pub raises: Option<Raising>,
+    /// Those just slain by the player's own blows that may yet get up.
+    pub slain: Vec<Slain>,
+    /// A Captain's deckhand fights beside the player: the floor it is
+    /// matched to. `None` for anyone else, and in [Town].
+    pub captain: Option<u32>,
 }
 
 impl Default for Fighter {
@@ -1424,6 +1439,9 @@ impl Default for Fighter {
             acting: None,
             skill_queued: None,
             pierces: 0,
+            raises: None,
+            slain: Vec::new(),
+            captain: None,
         }
     }
 }
@@ -2374,12 +2392,35 @@ pub enum Event {
     Proc {
         enchant: Enchant,
     },
+    /// One on the player's side got up out of the floor at `pos` (see
+    /// [`crate::allies`]).
+    AllyRose {
+        kind: EnemyKind,
+        pos: Vec2,
+    },
+    /// An ally's blow came down at `pos`. If it `landed` the
+    /// [`Event::Struck`] of what it hit follows.
+    AllyBlow {
+        kind: EnemyKind,
+        pos: Vec2,
+        landed: bool,
+    },
+    /// An ally at `pos` took a blow.
+    AllyStruck {
+        kind: EnemyKind,
+        pos: Vec2,
+    },
+    /// An ally at `pos` was slain, or its time was up.
+    AllyFell {
+        kind: EnemyKind,
+        pos: Vec2,
+    },
 }
 
 /// Walking distance to the player from every tile, for enemies that cannot
 /// see them. Rebuilt only when the player changes tile.
 #[derive(Debug, Clone, Default, PartialEq)]
-struct Flow {
+pub(crate) struct Flow {
     origin: Option<(i32, i32)>,
     width: i32,
     height: i32,
@@ -2432,7 +2473,7 @@ impl Flow {
     }
 
     /// The neighbouring tile one step closer to the player, if there is one.
-    fn next_step(&self, tile: (i32, i32)) -> Option<(i32, i32)> {
+    pub(crate) fn next_step(&self, tile: (i32, i32)) -> Option<(i32, i32)> {
         let here = self.at(tile.0, tile.1);
         [(1, 0), (-1, 0), (0, 1), (0, -1)]
             .into_iter()
@@ -2442,11 +2483,11 @@ impl Flow {
     }
 }
 
-fn tile_of(p: Vec2) -> (i32, i32) {
+pub(crate) fn tile_of(p: Vec2) -> (i32, i32) {
     (p.x.floor() as i32, p.y.floor() as i32)
 }
 
-fn tile_centre(t: (i32, i32)) -> Vec2 {
+pub(crate) fn tile_centre(t: (i32, i32)) -> Vec2 {
     Vec2::new(t.0 as f32 + 0.5, t.1 as f32 + 0.5)
 }
 
@@ -2465,7 +2506,7 @@ pub fn line_of_sight(grid: &impl TileGrid, a: Vec2, b: Vec2) -> bool {
 
 /// Whether a body of `radius` can walk straight from `a` to `b`: both of its
 /// shoulders have a clear line.
-fn clear_walk(grid: &impl TileGrid, a: Vec2, b: Vec2, radius: f32) -> bool {
+pub(crate) fn clear_walk(grid: &impl TileGrid, a: Vec2, b: Vec2, radius: f32) -> bool {
     let Some(dir) = (b - a).try_normalize() else {
         return true;
     };
@@ -2476,7 +2517,7 @@ fn clear_walk(grid: &impl TileGrid, a: Vec2, b: Vec2, radius: f32) -> bool {
 /// Whether a body of `radius` walking straight from `a` to `b` would run
 /// into one of `solids` (each a centre and a radius) on the way. One it is
 /// already beside or has passed is not in its way.
-fn solid_in_the_way(solids: &[(Vec2, f32)], a: Vec2, b: Vec2, radius: f32) -> bool {
+pub(crate) fn solid_in_the_way(solids: &[(Vec2, f32)], a: Vec2, b: Vec2, radius: f32) -> bool {
     /// How far into a solid's edge a body may brush and still be past it.
     const BRUSH: f32 = 0.03;
     let along = b - a;
@@ -2545,7 +2586,12 @@ enum Direct {
 ///
 /// Returns the health the blow took: its damage, or what the enemy had
 /// left if that was less.
-fn strike(_grid: &impl TileGrid, enemy: &mut Enemy, blow: Blow, events: &mut Vec<Event>) -> f32 {
+pub(crate) fn strike(
+    _grid: &impl TileGrid,
+    enemy: &mut Enemy,
+    blow: Blow,
+    events: &mut Vec<Event>,
+) -> f32 {
     let reeling = enemy.is_staggered();
     // Struck unawares, it cries out (or falls loudly), killed or not.
     let unawares = enemy.mind == Mind::Idle;
@@ -2675,6 +2721,9 @@ fn strike_as(
     if !enemy.is_alive() {
         let plunder = matches!(how, Hit::Swing(Stroke::Finisher | Stroke::Heavy { .. }));
         fighter.reap(enemy.kind.kill_share(enemy.elite), plunder, events);
+        if fighter.raises.is_some() {
+            fighter.slain.extend(Slain::of(enemy));
+        }
     }
     if unaware && gear.ambush > 0.0 {
         events.push(Event::Proc {
@@ -2740,7 +2789,13 @@ pub struct Combat {
     pub fighter: Fighter,
     /// Arrows and bolts in flight.
     pub shots: Vec<Shot>,
-    flow: Flow,
+    /// Those who fight on the player's side (see [`crate::allies`]).
+    pub crew: Crew,
+    /// Elites are this share more common than the depth makes them (a
+    /// trait, see [`crate::traits::more_elites`]; 0 without). Set before
+    /// [`Combat::populate`].
+    pub more_elites: f32,
+    pub(crate) flow: Flow,
 }
 
 impl Combat {
@@ -2795,6 +2850,8 @@ impl Combat {
         self.props.clear();
         self.fixed.clear();
         self.shots.clear();
+        self.crew.dismiss();
+        self.fighter.slain.clear();
         self.flow = Flow::default();
         for spawn in &floor.spawns {
             let pos = Vec2::new(spawn.x as f32 + 0.5, spawn.y as f32 + 0.5);
@@ -2804,7 +2861,8 @@ impl Combat {
                     let mut kind = bestiary::spawn(Rank::Ordinary, stratum, &mut rng);
                     // What a secret room seals in is always an elite; out
                     // on the floor it is the luck of the depth.
-                    let elite = spawn.kind == SpawnKind::Elite || rng.chance(elite_chance(depth));
+                    let odds = elite_chance(depth) * (1.0 + self.more_elites);
+                    let elite = spawn.kind == SpawnKind::Elite || rng.chance(odds);
                     if let Some(pack) = kind.def().pack {
                         let mut near = floor.prowl(spawn.x, spawn.y);
                         near.retain(|tile| !packed.contains(tile));
@@ -2926,6 +2984,7 @@ impl Combat {
         }
         self.enemies
             .retain(|e| !matches!(e.mind, Mind::Dying { t } if t >= DEATH_TIME));
+        self.crew.settle(dt);
         // Opened lids finish swinging back the same way.
         for chest in &mut self.chests {
             if let Some(t) = &mut chest.opened {
@@ -2954,7 +3013,14 @@ impl Combat {
             .tick_stance(grid, player_pos, player_forward, controls, dt, events);
         self.fighter.tick_gear(controls.move_dir != Vec2::ZERO, dt);
         self.push_player_out(grid, player_pos);
+        let told = events.len();
         self.tick_swing(grid, player_pos, player_forward, controls, dt, events);
+        let swung = |e: &Event| matches!(e, Event::SwingHit { .. });
+        let struck = |e: &Event| matches!(e, Event::Struck { .. });
+        let new = &events[told..];
+        if new.iter().any(swung) && new.iter().any(struck) {
+            self.crew.inspire();
+        }
         self.tick_shots(grid, *player_pos, player_forward, dt, events);
 
         let origin = tile_of(*player_pos);
@@ -2967,6 +3033,7 @@ impl Combat {
                 .collect();
             self.flow.rebuild(grid, &blocked, origin);
         }
+        self.tick_crew(grid, *player_pos, player_forward, dt, events);
         self.tick_enemies(grid, *player_pos, player_forward, dt, events);
         self.separate(grid);
         self.tick_bursts(grid, *player_pos, player_forward, dt, events);
@@ -3518,6 +3585,25 @@ impl Combat {
                 }
                 shot.pos = next;
                 if shot.side == Side::Enemy {
+                    // An ally in its way takes it.
+                    let met = self
+                        .crew
+                        .standing()
+                        .into_iter()
+                        .find(|a| a.pos.distance(next) <= a.radius + SHOT_RADIUS);
+                    if let Some(ally) = met {
+                        let wound = Wound {
+                            id: ally.id,
+                            damage: shot.damage,
+                        };
+                        self.crew.wound(wound, events);
+                        self.burst(grid, shot, Direct::Nothing, player, events);
+                        events.push(Event::ShotSpent {
+                            kind: shot.kind,
+                            pos: shot.pos,
+                        });
+                        return false;
+                    }
                     let reaches = !shot.passed
                         && !self.fighter.is_dead()
                         && player_pos.distance(next) <= player::RADIUS + SHOT_RADIUS;
@@ -3725,11 +3811,33 @@ impl Combat {
         let shots = &mut self.shots;
         // Which of them have just called others up.
         let mut callers: Vec<usize> = Vec::new();
+        // Who stands with the player, and what is done to them.
+        let standing = self.crew.standing();
+        let mut wounds: Vec<Wound> = Vec::new();
         for (index, e) in self.enemies.iter_mut().enumerate() {
             let volley = e.volley();
+            // It goes for the nearer of the player and any ally it can see,
+            // and once it has begun a blow it sees that blow through. A
+            // charge or a feat is always for the player.
+            let player_dist = player_pos.distance(e.pos);
+            match e.mind {
+                Mind::Idle | Mind::Chasing => {
+                    let notice = e.stats.notice.min(ALLY_NOTICE);
+                    e.quarrel =
+                        allies::nearest_ally(grid, &standing, e.pos, notice, player_dist - 0.4)
+                            .map(|a| a.id);
+                }
+                Mind::WindingUp { .. } | Mind::Recovering { .. } => {}
+                _ => e.quarrel = None,
+            }
+            let rival = standing.iter().find(|a| Some(a.id) == e.quarrel).copied();
+            let (player_pos, target_radius) = match rival {
+                Some(ally) => (ally.pos, ally.radius),
+                None => (player_pos, player::RADIUS),
+            };
             let offset = player_pos - e.pos;
             let dist = offset.length();
-            let touching = e.stats.radius + player::RADIUS;
+            let touching = e.stats.radius + target_radius;
             e.charge_wait = (e.charge_wait - dt).max(0.0);
             e.sidestep_wait = (e.sidestep_wait - dt).max(0.0);
             e.slam_wait = (e.slam_wait - dt).max(0.0);
@@ -3759,7 +3867,7 @@ impl Combat {
                     let near = (1.0 - fighter.gear.muffle).clamp(0.0, 1.0);
                     let sees =
                         dist <= e.stats.notice * near && line_of_sight(grid, e.pos, player_pos);
-                    if sees || dist <= HEARING * near {
+                    if sees || dist <= HEARING * near || rival.is_some() {
                         e.rouse();
                         e.alarm = true;
                         events.push(Event::EnemyNoticed {
@@ -3772,7 +3880,9 @@ impl Combat {
                     let in_sight = line_of_sight(grid, e.pos, player_pos);
                     // What it can do beside striking comes first, when it
                     // is ready to.
-                    let feat = if e.calls_now() {
+                    let feat = if rival.is_some() {
+                        None
+                    } else if e.calls_now() {
                         Some(Feat::Summons)
                     } else if e.kind.slam().is_some_and(|s| {
                         in_sight
@@ -3825,6 +3935,7 @@ impl Combat {
                     // has a charge, given a clear run at them.
                     if let Some(charge) = e.kind.charge()
                         && e.charge_wait <= 0.0
+                        && rival.is_none()
                         && in_sight
                         && (charge.nearest..=charge.furthest).contains(&dist)
                         && clear_walk(grid, e.pos, player_pos, e.stats.radius)
@@ -3854,21 +3965,22 @@ impl Combat {
                         offset.try_normalize().map(|d| d * step.min(room))
                     };
                     let clear = in_sight && clear_walk(grid, e.pos, player_pos, e.stats.radius);
-                    let heading =
-                        if clear && !solid_in_the_way(&solids, e.pos, player_pos, e.stats.radius) {
-                            straight()
-                        } else {
-                            // Round the walls, the chests and whatever stands
-                            // in the way; or, when there is no way round to be
-                            // found, straight on and shouldering past it.
-                            flow.next_step(tile_of(e.pos))
-                                .and_then(|next| {
-                                    (tile_centre(next) - e.pos)
-                                        .try_normalize()
-                                        .map(|d| d * step)
-                                })
-                                .or_else(|| clear.then(straight).flatten())
-                        };
+                    let heading = if rival.is_some()
+                        || clear && !solid_in_the_way(&solids, e.pos, player_pos, e.stats.radius)
+                    {
+                        straight()
+                    } else {
+                        // Round the walls, the chests and whatever stands
+                        // in the way; or, when there is no way round to be
+                        // found, straight on and shouldering past it.
+                        flow.next_step(tile_of(e.pos))
+                            .and_then(|next| {
+                                (tile_centre(next) - e.pos)
+                                    .try_normalize()
+                                    .map(|d| d * step)
+                            })
+                            .or_else(|| clear.then(straight).flatten())
+                    };
                     match heading {
                         Some(delta) => {
                             e.face(delta);
@@ -3942,6 +4054,27 @@ impl Combat {
                             shot: v.shot,
                             pos: e.pos,
                         });
+                        continue;
+                    }
+                    if let Some(ally) = rival {
+                        // One of the player's side is caught as the player
+                        // would be, and has no guard to raise.
+                        let toward = offset.try_normalize();
+                        let caught = toward
+                            .is_none_or(|d| e.facing().dot(d) >= e.stats.half_arc.cos())
+                            && dist <= touching + e.stats.reach + LUNGE
+                            && line_of_sight(grid, e.pos, ally.pos);
+                        events.push(Event::EnemyBlow {
+                            kind: e.kind,
+                            pos: e.pos,
+                            reached: false,
+                        });
+                        if caught {
+                            wounds.push(Wound {
+                                id: ally.id,
+                                damage: e.stats.damage,
+                            });
+                        }
                         continue;
                     }
                     let toward = offset.try_normalize();
@@ -4101,6 +4234,16 @@ impl Combat {
                                 continue;
                             };
                             e.slam_wait = slam.wait;
+                            for ally in &standing {
+                                if ally.pos.distance(e.pos) - ally.radius <= slam.radius
+                                    && line_of_sight(grid, e.pos, ally.pos)
+                                {
+                                    wounds.push(Wound {
+                                        id: ally.id,
+                                        damage: e.stats.damage * slam.damage,
+                                    });
+                                }
+                            }
                             if dist - player::RADIUS <= slam.radius
                                 && !fighter.is_dead()
                                 && line_of_sight(grid, e.pos, player_pos)
@@ -4180,6 +4323,9 @@ impl Combat {
                     };
                 }
             }
+        }
+        for wound in wounds {
+            self.crew.wound(wound, events);
         }
         for index in callers {
             self.call_up(grid, index, player_pos);
@@ -4276,6 +4422,16 @@ impl Combat {
                 let from = offset.try_normalize().unwrap_or(-player_forward);
                 self.fighter
                     .receive(damage * share, from, player_forward, events);
+            }
+            for ally in self.crew.standing() {
+                let share = burst.share(ally.pos.distance(pos) - ally.radius, stats.radius);
+                if share > 0.0 && line_of_sight(grid, pos, ally.pos) {
+                    let wound = Wound {
+                        id: ally.id,
+                        damage: damage * share,
+                    };
+                    self.crew.wound(wound, events);
+                }
             }
             for e in self.enemies.iter_mut().filter(|e| e.is_alive()) {
                 let offset = e.pos - pos;

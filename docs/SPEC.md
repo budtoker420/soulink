@@ -1293,6 +1293,10 @@ keeps.
   | Monk | Open Palm | 4 | 550 | 10% more damage with melee weapons and bare hands |
   | Monk | Light Step | 6 | 1,100 | Walks and runs 6% faster |
   | Monk | Unmoved | 9 | 2,800 | A blocked blow lets 35% less of its damage through |
+  | Necromancer | Grave Cold | 2 | 150 | 15% more maximum health |
+  | Necromancer | Last Rites | 4 | 550 | What it raises fights on for 5 more seconds |
+  | Necromancer | Black Well | 6 | 1,100 | 30% more maximum mana |
+  | Necromancer | Black Tongue | 9 | 2,800 | 15% more damage with staves and wands |
 
   The Barbarian's make a heavy hitter harder to bring down, the Ranger's
   are for the bow and the legs, the Mage's are all magic, and the Monk's,
@@ -1377,6 +1381,7 @@ keeps.
   | Ranger | Excels with bows, the crossbow among them. Guns come only with the Steampunk trait. |
   | Mage | A master of magic but physically incapable. |
   | Monk | Tanky, with limited weaponry. |
+  | Necromancer | Reanimates the dead. |
 
   **(proposed)** The classes as they start:
 
@@ -1386,6 +1391,7 @@ keeps.
   | Ranger | 9 | 10 | 14 | 15 | 7 | 8 | Dexterity, Agility | Bow | None | Quiver, cloak |
   | Mage | 5 | 5 | 8 | 9 | 15 | 14 | Intelligence, Wisdom | Wand | Focus | Cloak |
   | Monk | 12 | 15 | 11 | 10 | 5 | 7 | Vitality, Strength | Quarterstaff | None | Cloak |
+  | Necromancer | 5 | 8 | 8 | 7 | 15 | 14 | Intelligence, Wisdom | Staff | Focus, with a wand | Cloak |
 
   Each sets out with its weapon in hand, a plain chest piece (a hauberk,
   a jerkin, a robe, a vestment), two health potions (the Mage a mana
@@ -1416,6 +1422,9 @@ keeps.
   | Monk | Ironfist **(proposed)** | Each floor completed bare-handed, down its stairs or through its boss's portal, adds 2 Strength, up to 25 floors. A run with it sets out bare-handed. | No weapon can be equipped: the inventory refuses one, the merchant stocks none and loot leans to no kind of weapon |
   | Monk | Master's Disciple **(proposed)** | 100% more experience from everything. | 100% less coin found: none at all from kills, chests or secret rooms. Coin from selling is not found and still pays |
 
+  | Necromancer | Gravelord **(proposed)** | A quarter of those raised rise as elites. | 7 less Intelligence, and elites are 60% more common on every floor |
+  | Swashbuckler | Captain **(proposed)** | A deckhand fights alongside (below). After each swing of the player's that lands, its next blow is followed straight by another. | Nothing |
+
   Attack speed here is the windup and recovery of melee and ranged
   weapons. A trait's shares work on top of the attributes' and the perks',
   outside the attributes' limits. Rage burning and the wait since the last
@@ -1437,6 +1446,34 @@ keeps.
   more maximum mana (spell memory, until that has a system of its own),
   spell power and casting speed. The draft's price, 7 Vitality, is already
   in the class's attributes: the Mage starts with 5.
+
+- **(proposed)** **Allies** (`allies.rs`): two classes do not fight alone.
+  - **The raised.** *Putrid Magic* is the Necromancer's passive: an enemy
+    slain by its own blow has a 40% chance to get up where it fell, once the
+    body has settled, and fight for it. As many stand at once as a fifth of
+    its Intelligence, and always one. One lasts 10 seconds, and a second
+    longer for each kill of its own. It has 60% of the health it had alive
+    and strikes for 60% of the Necromancer's weapon's damage, more or less
+    as its kind hits harder or softer than a skeleton. A sub-boss, a boss
+    and anything that bursts stay down, and a bow or a staff is left where
+    it fell.
+  - **The deckhand.** A Captain's: a drowned skeleton with a sword, one and
+    a half times as hardy as a skeleton of the floor, that strikes for 45%
+    of the Captain's weapon's damage. Slain, it is back in 40 seconds, and
+    at once on a new floor. It leaves alone what has not noticed anybody. It
+    does not come to [Town]. The document's trait is about companions; there
+    are no other players here, so the trait brings its own.
+  - **How they fight.** An ally goes for the nearest enemy it can see within
+    7 tiles, never further than 9 from the player, and with none it keeps
+    beside and behind the player, out of their view. The player's blows and
+    shots pass it by and it always gives way to the player. An enemy goes
+    for whichever is nearer, the player or an ally; a shot, a slam and a
+    burst hurt an ally in their way, and a charge or a feat is always aimed
+    at the player. What an ally slays is the player's kill: experience,
+    coin and loot come as ever.
+  - The raised glow a sickly green, which flickers in their last seconds,
+    and the deckhand a cold blue. Allies are not saved: a deckhand comes
+    back with the game, the raised do not.
 
 ### 4.7 Saves
 - Required. The run in progress can be saved and resumed: floor seed and state,

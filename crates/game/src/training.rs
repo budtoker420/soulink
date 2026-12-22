@@ -88,6 +88,8 @@ pub enum Effect {
     ManaRegen(f32),
     /// The share of a blocked blow that gets through, as a share less.
     Guard(f32),
+    /// How long what a Necromancer raises lasts, in seconds more.
+    RaisedLife(f32),
 }
 
 /// The trainer's prices, by the level a perk needs: dearer the further on.
@@ -363,11 +365,11 @@ const NECROMANCER: &[PerkDef] = &[
     PerkDef {
         key: "last-rites",
         name: "Last Rites",
-        description: "Casts with a staff or wand 10% faster.",
+        description: "What you raise fights on for 5 more seconds.",
         sigil: Sigil::LastRites,
         level: 4,
         price: PRICE_LEVEL_4,
-        effects: &[Effect::CastSpeed(0.1)],
+        effects: &[Effect::RaisedLife(5.0)],
         skill: None,
     },
     PerkDef {
@@ -622,6 +624,8 @@ pub struct Boons {
     pub mana_regen: f32,
     /// The share of a blocked blow that gets through is multiplied by this.
     pub guard: f32,
+    /// Seconds added to how long the raised last.
+    pub raised_life: f32,
 }
 
 impl Boons {
@@ -640,6 +644,7 @@ impl Boons {
         stamina_regen: 1.0,
         mana_regen: 1.0,
         guard: 1.0,
+        raised_life: 0.0,
     };
 
     /// These boons with `effect` added: shares multiply, so two perks on
@@ -658,6 +663,7 @@ impl Boons {
             Effect::StaminaRegen(s) => self.stamina_regen *= 1.0 + s,
             Effect::ManaRegen(s) => self.mana_regen *= 1.0 + s,
             Effect::Guard(s) => self.guard *= (1.0 - s).max(0.0),
+            Effect::RaisedLife(n) => self.raised_life += n,
         }
         self
     }
@@ -988,9 +994,9 @@ mod in_the_world {
 
     /// Every number a perk might change, as the world has it.
     #[derive(Debug, Clone, Copy, PartialEq)]
-    struct Numbers([f32; 10]);
+    struct Numbers([f32; 11]);
 
-    const NAMES: [&str; 10] = [
+    const NAMES: [&str; 11] = [
         "max health",
         "max mana",
         "max stamina",
@@ -1001,6 +1007,7 @@ mod in_the_world {
         "stamina regen",
         "mana regen",
         "movement",
+        "the raised's time",
     ];
 
     fn numbers(world: &World) -> Numbers {
@@ -1016,6 +1023,7 @@ mod in_the_world {
             f.stamina_regen,
             f.mana_regen,
             crate::derived::movement(&world.character),
+            f.raises.map_or(0.0, |r| r.life),
         ])
     }
 
@@ -1040,6 +1048,7 @@ mod in_the_world {
             Effect::StaminaRegen(s) => n[7] *= 1.0 + s,
             Effect::ManaRegen(s) => n[8] *= 1.0 + s,
             Effect::Movement(s) => n[9] *= 1.0 + s,
+            Effect::RaisedLife(add) => n[10] += add,
         }
         Numbers(n)
     }

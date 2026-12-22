@@ -16,6 +16,7 @@
 //! scale (a point of Vitality is 10 health here), and will be tuned.
 
 use crate::{
+    allies::Raising,
     combat::{EnemyKind, Rank},
     items::{Attribute, Attributes, Character, Class, WeaponKind},
     sigils::Sigil,
@@ -128,6 +129,25 @@ pub const IRON_CAP: u32 = 25;
 pub const DISCIPLE_XP: f32 = 1.0;
 /// Coin found, as a share less: all of it.
 pub const DISCIPLE_COIN: f32 = 1.0;
+
+// Putrid Magic.
+
+/// The chance that one slain by the Necromancer's own blow gets up.
+pub const RAISE_CHANCE: f32 = 0.4;
+/// How many stand at once: this many for each point of Intelligence, and
+/// never fewer than one.
+pub const RAISED_PER_INTELLIGENCE: f32 = 0.2;
+/// Seconds one lasts.
+pub const RAISED_LIFE: f32 = 10.0;
+
+// Gravelord.
+
+/// The chance that one that gets up is an elite.
+pub const GRAVELORD_ELITE: f32 = 0.25;
+/// How much more common elites are among the living, as a share more.
+pub const GRAVELORD_FOES: f32 = 0.6;
+/// The Intelligence the trait costs.
+pub const GRAVELORD_INTELLIGENCE: i32 = 7;
 
 // Barter.
 
@@ -821,7 +841,40 @@ pub fn attributes(ch: &Character) -> Attributes {
         let floors = ch.trait_state.floors.min(IRON_CAP) as i32;
         added.set(Attribute::Strength, IRON_STRENGTH * floors);
     }
+    if live(ch) == Some(Trait::Gravelord) {
+        added.set(Attribute::Intelligence, -GRAVELORD_INTELLIGENCE);
+    }
     added
+}
+
+/// What the character's kills may bring back to fight for them: a
+/// Necromancer's Putrid Magic, some of them elites for a Gravelord.
+pub fn raising(ch: &Character) -> Option<Raising> {
+    let has = passive(ch.class).is_some_and(|p| p.sigil == Sigil::PutridMagic);
+    has.then(|| {
+        let mind = ch.attributes().get(Attribute::Intelligence).max(0) as f32;
+        let lord = live(ch) == Some(Trait::Gravelord);
+        Raising {
+            chance: RAISE_CHANCE,
+            most: ((mind * RAISED_PER_INTELLIGENCE + 1e-3) as usize).max(1),
+            life: RAISED_LIFE + training::boons(ch).raised_life,
+            elite: if lord { GRAVELORD_ELITE } else { 0.0 },
+        }
+    })
+}
+
+/// How much more common elites are for the character, as a share more: a
+/// Gravelord angers the powers that be.
+pub fn more_elites(ch: &Character) -> f32 {
+    match live(ch) {
+        Some(Trait::Gravelord) => GRAVELORD_FOES,
+        _ => 0.0,
+    }
+}
+
+/// Whether a deckhand fights beside the character: a Captain's.
+pub fn has_deckhand(ch: &Character) -> bool {
+    live(ch) == Some(Trait::Captain)
 }
 
 /// Whether the character's trait forbids them a weapon: Ironfist's.

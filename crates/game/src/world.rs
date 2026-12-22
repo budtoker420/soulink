@@ -238,11 +238,12 @@ impl World {
         let floor = run.generate_floor();
         let made = crate::save::world::AsMade::of(&floor);
         let player = Player::spawn(&floor, floor.entrance);
-        let mut combat = Combat::new();
-        combat.populate(&floor, run.seed);
         let mut ids = ItemIds::new();
         let mut character = loot::starting_character(class, run.seed, &mut ids);
         character.run_trait = run_trait.filter(|t| t.class() == class);
+        let mut combat = Combat::new();
+        combat.more_elites = crate::traits::more_elites(&character);
+        combat.populate(&floor, run.seed);
         // A trait that forbids a weapon sets out bare-handed.
         if crate::traits::weaponless(&character) {
             let hand = items::Place::Equipped(items::Slot::MainHand);
@@ -505,6 +506,7 @@ impl World {
         fighter.armour = self.character.inventory.armour() as f32;
         fighter.life_steal = crate::traits::life_steal(&self.character);
         fighter.big_game = crate::traits::big_game(&self.character);
+        fighter.raises = crate::traits::raising(&self.character);
         // The skills on the keys are the ones trained, and Wisdom sets how
         // long each is waited for.
         fighter.learn(crate::training::skills(&self.character));
@@ -527,6 +529,7 @@ impl World {
         for e in &mut self.combat.enemies {
             e.prev_pos = e.pos;
         }
+        self.combat.crew.hold_still();
         self.character.health = self.combat.fighter.health.ceil().max(0.0) as u32;
         self.character.mana = self.combat.fighter.mana.max(0.0) as u32;
         let outcome = self
@@ -683,6 +686,7 @@ impl World {
         self.player.pitch = pitch;
         self.mesh_dirty = true;
         self.on_floor_for = 0.0;
+        self.combat.more_elites = crate::traits::more_elites(&self.character);
         self.combat.populate(&self.floor, seed);
         // Nobody keeps the dungeon; somebody keeps the town.
         let furnishing = if in_town {
@@ -749,6 +753,10 @@ impl World {
         self.player
             .step_scaled(&self.floor, intent, fighter.move_scale() * agility, dt);
         let controls = read_controls(input, self.player.wish(intent), sprint);
+        // A deckhand comes along everywhere but [Town], where there is
+        // nothing to fight.
+        let mate = crate::traits::has_deckhand(&self.character) && self.town.is_none();
+        self.combat.fighter.captain = mate.then_some(self.run.depth.max(1));
         let before = self.player.pos;
         let forward = self.player.forward();
         self.combat.tick(

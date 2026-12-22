@@ -840,6 +840,21 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
             }
             // How it turned out is told by the player's own events.
             Event::EnemyBlow { .. } => {}
+            // Those on the player's side: up out of the floor, a blow
+            // through the air (what it struck is heard as any blow is),
+            // hurt, and down.
+            Event::AllyRose { pos, .. } => {
+                out.push(Cue::new(SoundId::BonesRise).at(pos).gain(0.8));
+            }
+            Event::AllyBlow { kind, pos, .. } => {
+                out.push(kind.def().voice.swing.cue().at(pos).gain(0.6));
+            }
+            Event::AllyStruck { kind, pos } => {
+                out.push(Cue::new(kind.def().voice.hit).at(pos).gain(0.5));
+            }
+            Event::AllyFell { kind, pos } => {
+                out.push(Cue::new(kind.def().voice.death).at(pos).gain(0.5));
+            }
             // Gathering itself to charge: the warning a player looking
             // elsewhere gets, in a voice of its own and not its tell, and
             // played louder than any tell so that it carries across a room.

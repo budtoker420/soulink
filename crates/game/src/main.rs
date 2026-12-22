@@ -4,6 +4,7 @@
 //! look can be checked without a window or a person at the keyboard.
 
 mod actors;
+mod allies;
 mod anim;
 mod bestiary;
 mod class_ui;

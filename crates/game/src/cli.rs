@@ -20,15 +20,19 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
   --map                 print the floor as text and exit (o barrel, x crate,
                         u urn, T table, h chair, = bookshelf)
   --reveal              start with every secret door already found
-  --class <name>        begin a new run at once as barbarian, ranger, mage or
-                        monk, without the screens that choose one (as do
+  --class <name>        begin a new run at once as barbarian, ranger, mage,
+                        monk, apprentice, necromancer, swashbuckler or
+                        rogue, without the screens that choose one (as do
                         --depth, --pos, --town, --xp, --skills, --coins,
                         --loot, --waystone, --enchanted, --hold, --explored
                         and --reveal, as a barbarian unless told)
   --trait <name>        begin that run with a trait of the class's: bloodinfused
                         or alexithymia (barbarian), big-game-hunter (ranger),
                         powersurge or believer (mage), ironfist or
-                        masters-disciple (monk). Without --class, as the
+                        masters-disciple (monk), well-disciplined or
+                        spell-specialization (apprentice), gravelord
+                        (necromancer), captain or parrrley (swashbuckler),
+                        barter or thief (rogue). Without --class, as the
                         class whose trait it is
   --trait-count <n>     with --trait: start with the trait having counted
                         this much already (rage stored, kills stacked,
