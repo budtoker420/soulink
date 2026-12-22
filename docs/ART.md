@@ -296,11 +296,10 @@ off):
   item's rarity colour and nothing else does, but for a waystone's rune,
   which is lit with a portal's light. An empty slot shows what belongs
   there as the same picture in one dim tone.
-- The inventory's figure is the hero, standing in a niche in a little
-  firelight: long dark hair, a short beard, a linen shirt and breeches,
-  bare feet. What is worn is put on him from the same models, fitted to the
-  part of the body it is for; what is held is upright in the fist; a cloak
-  or a quiver hangs behind. A new model needs nothing more to be worn.
+- The inventory's paper doll is a plain cloaked figure in flat blue cloth
+  with a thin gold line round it, one arm held out. It is the same whoever
+  the hero is and whatever is worn. The equipment cells lie over the part
+  of the body each is for, and an empty one lets the figure show through.
 - A perk, a trait or a passive is marked by a sigil, and a class by an
   emblem: a small picture written out as a grid of colours (steel, leather,
   brass, bone, blood, the cold blue of magic), and shown engraved, its

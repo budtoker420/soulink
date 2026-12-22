@@ -263,7 +263,7 @@ fn take(model: Model, glow: bool, textures: &[Image], size: u32) -> Image {
 /// What a point on a thing looks like by the light a picture is taken by:
 /// its finish at `uv` and its normal `n` in the picture's space. `None`
 /// where the finish is cut out.
-pub(crate) fn lamplit(textures: &[Image], v: &Vertex, uv: Vec2, n: Vec3) -> Option<Vec3> {
+fn lamplit(textures: &[Image], v: &Vertex, uv: Vec2, n: Vec3) -> Option<Vec3> {
     let c = sample(&textures[v.layer as usize], uv)?;
     // Two-sided things (cloth) are lit on the side that is seen.
     let n = if n.z < 0.0 { -n } else { n };
@@ -283,7 +283,7 @@ pub(crate) fn lamplit(textures: &[Image], v: &Vertex, uv: Vec2, n: Vec3) -> Opti
 
 /// The turn from a model's space to the picture's: +X right, +Y up, +Z
 /// towards the eye.
-pub(crate) fn eye(view: IconView) -> Mat3 {
+fn eye(view: IconView) -> Mat3 {
     // From the front, at -Z looking to +Z: the model's +X is on the left.
     let front = Mat3::from_rotation_y(std::f32::consts::PI);
     Mat3::from_rotation_z(-view.roll.to_radians())
@@ -293,7 +293,7 @@ pub(crate) fn eye(view: IconView) -> Mat3 {
 }
 
 /// Where a thing falls on the picture: scaled to fill it, and centred.
-pub(crate) struct Frame {
+struct Frame {
     scale: f32,
     centre: Vec2,
     middle: f32,
@@ -303,17 +303,6 @@ pub(crate) struct Frame {
 }
 
 impl Frame {
-    /// A picture whose middle is `centre` and which takes in `span` each
-    /// way.
-    pub(crate) fn over(centre: Vec2, span: f32, size: u32) -> Frame {
-        Frame {
-            scale: size as f32 * FINE as f32 / span,
-            centre,
-            middle: size as f32 / 2.0 * FINE as f32,
-            fade: None,
-        }
-    }
-
     /// Round what stands above the height `from` of `meshes`, each moved to
     /// its own place.
     fn round<'a>(
@@ -381,14 +370,14 @@ impl Frame {
 }
 
 /// A picture being taken: colour and depth at every sample.
-pub(crate) struct Plate {
+struct Plate {
     size: usize,
     colour: Vec<Option<Vec3>>,
     depth: Vec<f32>,
 }
 
 impl Plate {
-    pub(crate) fn new(size: u32) -> Plate {
+    fn new(size: u32) -> Plate {
         let n = size as usize * FINE;
         Plate {
             size: n,
@@ -401,7 +390,7 @@ impl Plate {
     /// vertex's finish, a place on the texture and a normal in the
     /// picture's space. Where it gives none, the sample is hidden if the
     /// texture is there and seen through if it is not.
-    pub(crate) fn mesh(
+    fn mesh(
         &mut self,
         mesh: &MeshData,
         at: Vec3,
@@ -456,7 +445,7 @@ impl Plate {
 
     /// The finished picture, its samples averaged, with a soft dark edge
     /// round the thing if `edged`, and faded where `frame` cuts it short.
-    pub(crate) fn develop(&self, frame: &Frame, edged: bool) -> Image {
+    fn develop(&self, frame: &Frame, edged: bool) -> Image {
         let size = self.size / FINE;
         let cover: Vec<(Vec3, f32)> = (0..size * size)
             .map(|i| {

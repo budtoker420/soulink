@@ -6,7 +6,7 @@
 //! and the class's passive do). Points earned by levelling are spent on
 //! the attribute tiles: each shows a "+" button while there are any, and the
 //! keyboard selection can then reach the tiles too. Right half: the paper
-//! doll (the hero in what is worn, [`crate::figure`]) with every equipment
+//! doll ([`crate::doll`]) with every equipment
 //! slot around it, and the
 //! backpack. Along the bottom: the belt, a status bar and the key hints.
 //!
@@ -26,7 +26,6 @@ use engine::{Color, InputState, KeyCode, MouseButton, Ui, glam::Vec2};
 use crate::{
     combat::{self, EnemyKind},
     enchants::{self, Enchantment, Unit, Worn},
-    figure,
     hud::{self, Lettering},
     inventory_icons::{self as icons, Icon, Style},
     items::{
@@ -954,11 +953,7 @@ impl InventoryScreen {
         draw_info(ui, &l, ch, depth);
         draw_perks(ui, &l, ch);
 
-        let focus = match target {
-            Focus::Cell(Place::Equipped(s)) => Some(s),
-            _ => None,
-        };
-        draw_doll(ui, &l, focus);
+        draw_doll(ui, &l);
         draw_cell_labels(ui, &l, ch);
         for (place, rect) in l.cells() {
             let ghost = self.held == Some(place);
@@ -2300,29 +2295,10 @@ pub(crate) fn enchant_mark_rect(cell: Rect, k: f32) -> Rect {
     Rect::new(cell.x + 3.0 * k, cell.y + 3.0 * k, side, side)
 }
 
-/// Where the figure's picture goes, at the design size: between the two
-/// columns of cells beside it.
-const FIGURE: (f32, f32, f32, f32) = (852.0, 24.0, 188.0, 376.0);
-
-/// The hero in what they have on ([`crate::figure`]), standing in a little
-/// light before the leather. The part `focus` is worn on is framed.
-fn draw_doll(ui: &mut Ui, l: &Layout, focus: Option<Slot>) {
-    let k = l.k();
+/// The paper doll ([`crate::doll`]) on its plate, behind the cells.
+fn draw_doll(ui: &mut Ui, l: &Layout) {
     plate(ui, l, l.doll);
-    let (x, y, w, h) = FIGURE;
-    let r = l.d(x, y, w, h);
-    trim::well(ui, r.inset(-2.0 * k), k);
-    // Firelight on the wall behind, and the figure's shadow on the floor.
-    let glow = l.d(x + 4.0, y + 6.0, w - 8.0, h - 40.0);
-    trim::pool(ui, glow, Color::rgb8(150, 96, 52).with_alpha(0.3));
-    let foot = figure::place(r, 0.0, 0.0);
-    let under = Rect::new(foot.x - 72.0 * k, foot.y - 14.0 * k, 144.0 * k, 26.0 * k);
-    trim::pool(ui, under, SOOT.with_alpha(0.95));
-    figure::draw(ui, trim::figure_layer(), r);
-    if let Some(slot) = focus {
-        let part = figure::region(slot, r).inset(-2.0 * k);
-        corner_ticks(ui, part, 7.0 * k, k, GOLD);
-    }
+    crate::doll::draw(ui, l.d(762.0, 26.0, 372.0, 372.0));
 }
 
 /// Section labels and backing plates: "Pack" with the free count, "Belt".
@@ -3049,31 +3025,6 @@ mod tests {
     }
 
     #[test]
-    fn the_figure_keeps_to_its_niche_and_the_focus_frames_a_part_of_it() {
-        for (w, h) in SIZES {
-            let l = Layout::new(w, h);
-            let (x, y, fw, fh) = FIGURE;
-            let r = l.d(x, y, fw, fh);
-            assert_eq!(fh, 2.0 * fw, "the picture is twice as tall as wide");
-            assert!(l.doll.encloses(&r), "{w}x{h}");
-            for (p, cell) in l.cells() {
-                assert!(!r.overlaps(&cell), "{w}x{h}: the figure is on {p:?}");
-            }
-            let quads = |focus| {
-                let mut ui = Ui::new(w, h);
-                draw_doll(&mut ui, &l, focus);
-                ui.quad_count()
-            };
-            for slot in Slot::ALL {
-                let part = figure::region(slot, r);
-                assert!(r.encloses(&part), "{w}x{h}: {slot:?} is off the figure");
-                assert!(part.w > 0.0 && part.h > 0.0, "{slot:?}");
-                assert!(quads(Some(slot)) > quads(None), "{slot:?}");
-            }
-        }
-    }
-
-    #[test]
     fn a_bow_does_not_block_the_back() {
         let mut ch = wearing_on_the_back(BackKind::Quiver);
         let mut s = InventoryScreen::new();
@@ -3170,23 +3121,6 @@ mod tests {
         assert_eq!(skip(eq(Slot::Hands), Dir::Right), lantern);
         assert_eq!(skip(eq(Slot::RingRight), Dir::Right), lantern);
         assert!(reachable(true).contains(&lantern));
-    }
-
-    #[test]
-    fn the_figure_wears_what_is_worn() {
-        let (bare, torch, lantern) = with_lights();
-        let worn = |ch: &Character| figure::Outfit::of(ch);
-        let mut lit = bare.clone();
-        assert_eq!(lit.inventory.equip(torch), Ok(Slot::OffHand));
-        let mut hung = bare.clone();
-        assert_eq!(hung.inventory.equip(lantern), Ok(Slot::Lantern));
-        assert_eq!(worn(&bare), worn(&bare.clone()));
-        assert_ne!(worn(&bare), worn(&lit));
-        assert_ne!(worn(&bare), worn(&hung));
-        assert_ne!(worn(&lit), worn(&hung));
-        for kind in BackKind::ALL {
-            assert_ne!(worn(&wearing_on_the_back(kind)), worn(&test_character()));
-        }
     }
 
     #[test]

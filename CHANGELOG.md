@@ -22,15 +22,13 @@ spec (`docs/SPEC.md`) holds the current ones.
   model of its own: great helms, kettle hats, bascinets and sallets;
   gorgets, aventails and shawls; breastplates, gambesons, doublets and
   habits; tassets, baldrics and cinctures; cuisses, splints, hose and
-  kilts; sollerets, buskins, clogs and sandals. The hero wears each where
-  it belongs.
+  kilts; sollerets, buskins, clogs and sandals.
 - **Sixty shields, books, cloaks, quivers and jewels**, where there were
   twenty-seven, each with a model of its own: heaters, kite shields and
   pavises; grimoires, bells, mirrors and hourglasses; pelisses, copes and
   pelts; lockets, chokers and rosaries; claw rings and knuckles; whistles,
   compasses, dice and keys. Gems, flames and the like glow in the rarity's
   colour.
-- **Cloaks hang on the hero** from the shoulders, behind the armour.
 - **Four new valuables** (a comb, a snuffbox, a candlestick and a ewer), and
   a model for each of the ten. What a find is worth on the whole is as it
   was.
@@ -61,10 +59,9 @@ spec (`docs/SPEC.md`) holds the current ones.
   flat rectangles: nailed planks in a hammered iron frame, stitched leather
   plates, sunken wells, raised bronze buttons, brass knobs on the sliders,
   and a metal rim of its rarity's colour round every item.
-- **The inventory shows the hero**, not a figure of blocks, wearing the very
-  things that are worn: the same models that lie on the floor, fitted to the
-  body, with the weapon in one hand and the shield, book or torch in the
-  other.
+- **The inventory has a plain paper doll**, not a figure of blocks: a cloaked
+  figure in blue cloth with a gold line round it, one arm held out, with each
+  equipment cell over the part of the body it is for.
 - **An item's picture is the item**: every picture in the pack is taken from
   the thing's own model at startup.
 - **The lettering is written with a pen** at every size above the smallest,

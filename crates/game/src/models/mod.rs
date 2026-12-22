@@ -41,7 +41,6 @@ mod broodmother;
 mod brute;
 mod cave_troll;
 mod clutter;
-mod figure;
 mod fixtures;
 mod furniture;
 mod ghoul;
@@ -65,14 +64,13 @@ mod weapons;
 mod windows;
 
 pub use self::blaze::{Blaze, TONGUE_HEIGHT};
-pub use self::figure::{GRIP, build_figure};
 pub use self::fixtures::BRAZIER_FIRE;
 pub use self::lights::HAND_TORCH_FLAME_BASE;
 pub use self::portal::PORTAL_CENTRE;
 #[cfg(test)]
 pub use self::portal::VEIL_RADIUS;
 pub use self::props::{CHEST_HINGE, SCONCE_FLAME_BASE};
-pub use self::regalia::{Hung, Lit, as_worn};
+pub use self::regalia::Lit;
 pub use self::square::LANTERN_FLAME;
 pub use self::townsfolk::{TOWNSFOLK, build_townsfolk, townsfolk};
 use self::{

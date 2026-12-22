@@ -4,7 +4,7 @@
 //! [`crate::inventory_icons::Stroke`]); here the grid is read as shapes,
 //! their stairs rounded into curves, raised a little and lit from the upper
 //! left by the light the pictures of things are taken by, and kept as a
-//! picture in the texture layers after the figure's.
+//! picture in the texture layers after the doll's.
 
 use std::sync::OnceLock;
 

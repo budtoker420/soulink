@@ -13,7 +13,7 @@ use crate::{
     combat::{self, Combat, Event, ShotKind},
     decor,
     explored::Explored,
-    figure, floor_mesh,
+    floor_mesh,
     ground::{self, Ground, GroundItem},
     growth::{Deed, XpFeed},
     hud, interact,
@@ -29,7 +29,6 @@ use crate::{
     town::{self, Portal, Role, Town},
     town_art,
     trainer_ui::TrainerScreen,
-    trim,
 };
 
 /// Radians of turn per unit of mouse motion.
@@ -145,8 +144,6 @@ pub struct World {
     screen: InventoryScreen,
     /// Whether that screen is up. The dungeon stands still while it is.
     pub inventory_open: bool,
-    /// What the inventory's figure was last pictured in.
-    figure: Option<figure::Outfit>,
     /// Bursts of light where bolts have just landed and skills gone off.
     flashes: Vec<actors::Flash>,
     /// Seconds left of the mana bar's out-of-mana flash.
@@ -272,7 +269,6 @@ impl World {
             character,
             screen: InventoryScreen::new(),
             inventory_open: false,
-            figure: None,
             flashes: Vec::new(),
             fizzle: 0.0,
             winded: 0.0,
@@ -584,23 +580,6 @@ impl World {
         if self.mesh_dirty {
             self.upload_floor(gpu, renderer);
         }
-    }
-
-    /// Takes the inventory's figure afresh if it is to be seen and what is
-    /// worn has changed since it was last taken.
-    pub fn sync_figure(&mut self, gpu: &Gpu, renderer: &mut Renderer) {
-        if !self.inventory_open {
-            return;
-        }
-        let outfit = figure::Outfit::of(&self.character);
-        if self.figure.as_ref() == Some(&outfit) {
-            return;
-        }
-        let layers = figure::paint(&outfit, textures::kept());
-        for (layer, image) in (trim::figure_layer()..).zip(&layers) {
-            renderer.set_texture_layer(gpu, layer, image);
-        }
-        self.figure = Some(outfit);
     }
 
     /// The floor under the player is not the one whose mesh was last
@@ -2028,7 +2007,6 @@ impl engine::Game for World {
 
     fn sync(&mut self, gpu: &Gpu, renderer: &mut Renderer) {
         self.sync_floor(gpu, renderer);
-        self.sync_figure(gpu, renderer);
     }
 
     fn frame(&self, alpha: f32) -> FrameParams {

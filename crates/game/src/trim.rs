@@ -28,14 +28,9 @@ fn first_layer() -> u32 {
     layer::COUNT + icon_sheet::layer_count() as u32
 }
 
-/// The first of the figure's layers ([`crate::figure`]), which follow.
-pub(crate) fn figure_layer() -> u32 {
-    first_layer() + panels::LAYERS
-}
-
-/// The first of the doll's layers ([`crate::doll`]), after those.
+/// The first of the doll's layers ([`crate::doll`]), which follow.
 pub(crate) fn doll_layer() -> u32 {
-    figure_layer() + crate::figure::LAYERS
+    first_layer() + panels::LAYERS
 }
 
 /// The first of the marks' layers ([`crate::etching`]), after those.

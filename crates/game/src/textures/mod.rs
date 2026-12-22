@@ -544,23 +544,15 @@ pub fn all() -> Vec<Image> {
     painted.into_iter().map(|(_, image)| image).collect()
 }
 
-/// Every painted layer, kept: the figure on the inventory screen is taken
-/// from them again whenever its gear changes.
-pub fn kept() -> &'static [Image] {
-    static KEPT: std::sync::OnceLock<Vec<Image>> = std::sync::OnceLock::new();
-    KEPT.get_or_init(all)
-}
-
 /// Every painted layer and, after them, the inventory's pictures of things
-/// ([`crate::icon_sheet`]) what the menus are made of ([`panels`]) and
-/// room for the figure ([`crate::figure`]) and the marks
-/// ([`crate::etching`]): what the renderer is given.
+/// ([`crate::icon_sheet`]), what the menus are made of ([`panels`]), the
+/// paper doll ([`crate::doll`]) and the marks ([`crate::etching`]): what the
+/// renderer is given.
 pub fn all_with_pictures() -> Vec<Image> {
-    let mut layers = kept().to_vec();
+    let mut layers = all();
     let pictures = crate::icon_sheet::layers(&layers);
     layers.extend(pictures);
     layers.extend(panels::layers());
-    layers.extend(crate::figure::blank());
     layers.extend(crate::doll::layers());
     layers.extend(crate::etching::layers());
     layers
