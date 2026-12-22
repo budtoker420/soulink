@@ -11,6 +11,25 @@ spec (`docs/SPEC.md`) holds the current ones.
 
 ### 22 December 2026
 
+#### Every weapon moves as itself
+
+- **Each of the eleven kinds of weapon has animations of its own.** All the
+  swung ones shared four swings, so a spear was chopped like a sword.
+  Now each has its own rest, guard, charge and heavy, and two ways of making
+  each step of the chain, taken in turn: an axe sticks where it bites, a
+  mace and a warhammer bounce off the blow, a quarterstaff strikes with both
+  ends and is spun on its way home, and a spear is only ever thrust.
+- **Crossbows are loaded.** One was posed as a bow and never seen to be
+  spanned. It now kicks, is spanned in one of two ways, and has a quarrel
+  laid in the groove.
+- **Bows have two ways of drawing, staffs and wands four of casting.**
+- **Skeletons fight like what they carry**: spears are levelled and thrust,
+  warhammers go straight up and straight down, wands are flicked. Swords and
+  spears have a second way.
+- Only the look has changed: no blow lands sooner, later, further or harder.
+- `--moves <file.png>` pictures everything the weapon in hand does, moment
+  by moment, and `--wield` takes every kind of weapon.
+
 #### Things that are what they are called
 
 - **Seventy named weapons**, at least six to each kind, and every one has a

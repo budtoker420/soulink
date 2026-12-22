@@ -463,8 +463,7 @@ impl WeaponKind {
                     half_arc: 65.0,
                     volley: None,
                 },
-                // No enemy carries one: its whole length below the grip
-                // would pass through a skeleton's body as it is held.
+                // No enemy carries one: it is the Monk's.
                 spawn: Spawn {
                     ordinary: 0.0,
                     elite: 0.0,

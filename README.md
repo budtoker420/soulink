@@ -105,6 +105,9 @@ Working today:
   row in a table: attributes, starting kit, what its loot and the merchant
   lean to, its passive and its emblem. The Monk is tanky and fights with a
   quarterstaff or its fists, which hit harder than anyone else's.
+- **Weapons that move as themselves**: each of the eleven kinds has its own
+  swings, thrusts, shots or casts, more than one way of making each, its
+  own guard and heavy, and an enemy carrying one fights to match.
 - **Growth**: experience for kills, chests and secret rooms, levels, and
   attribute points that count in a fight. Four passive perks for each
   class, trained in town once the level allows.

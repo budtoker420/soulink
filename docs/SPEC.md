@@ -696,9 +696,18 @@ keeps.
 
   The heavier the weapon, the harder the blow and the longer the warning.
   A spearman reaches furthest of all, in a narrow thrust; a skeleton with a
-  warhammer hits hardest and is slowest to swing. Each carries it as a
-  greataxe is carried, and a crossbowman holds his as an archer holds a
-  bow, levelled at arm's length to loose.
+  warhammer hits hardest and is slowest to swing.
+- **(proposed)** **It fights like what it carries**, and its warning says
+  which blow is coming. A sword is cocked over the shoulder and cut
+  slantwise, or backhand; an axe is laid back and hacked down; a mace goes
+  up at the whole arm's length and is clubbed down; a greataxe is hauled
+  back and swung round level; a warhammer goes straight up, higher than
+  anything else, and straight down. A spear is levelled at the player as
+  its bearer sinks behind it, or held high by the jaw, and thrust. A
+  crossbow is shouldered, kicks, and is dipped to be spanned; a wand is
+  drawn up beside the head and flicked out. A skeleton with a sword or a
+  spear keeps to one of its two ways for life. When the blows land is as
+  the table says.
 - **Archers and mages.** A skeleton with a bow, a crossbow, a staff or a
   wand does not close in: with a clear line to the player within 8 tiles
   (9 for a crossbow, 7 for a wand) it stops and draws or casts, turning to
