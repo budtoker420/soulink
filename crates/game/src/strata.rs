@@ -39,8 +39,13 @@ pub struct Finish {
     pub ceiling: u32,
     /// What all of it is multiplied by.
     pub tint: Vec3,
+    /// What its floor is multiplied by besides.
+    pub floor_tint: Vec3,
     /// Whether timber beams cross the ceiling.
     pub beams: bool,
+    /// Whether it is living rock, whose walls and roof are bent out of the
+    /// square ([`crate::rock`]).
+    pub rough: bool,
 }
 
 /// All there is to say of one stratum.
@@ -58,6 +63,9 @@ pub struct StratumDef {
     pub fog_end: f32,
     /// The colour its wall torches throw, linear RGB.
     pub torch_light: Vec3,
+    /// What has become of the boards of the rooms people lived in: what
+    /// they are multiplied by.
+    pub boards: Vec3,
     /// How often a room was a store, quarters, a crypt or a ruin.
     pub rooms: [f32; 4],
     /// What the litter of its rooms and passages is multiplied by.
@@ -69,28 +77,38 @@ const CELLAR_STONE: Finish = Finish {
     floors: layer::FLOORS,
     ceiling: layer::CEILING,
     tint: Vec3::ONE,
+    floor_tint: Vec3::ONE,
     beams: true,
+    rough: false,
 };
 const CRYPT_STONE: Finish = Finish {
     walls: layer::CRYPT_WALLS,
     floors: layer::CRYPT_FLOORS,
     ceiling: layer::CRYPT_CEILING,
     tint: Vec3::ONE,
+    floor_tint: Vec3::ONE,
     beams: false,
+    rough: false,
 };
 const CAVE_ROCK: Finish = Finish {
     walls: layer::CAVE_WALLS,
     floors: layer::CAVE_FLOORS,
     ceiling: layer::CAVE_CEILING,
-    tint: Vec3::ONE,
+    // Its painted rock is the darkest stone there is, and its torches the
+    // fewest: lifted, so that what light there is shows it.
+    tint: Vec3::splat(1.5),
+    floor_tint: Vec3::splat(1.35),
     beams: false,
+    rough: true,
 };
 const DEEP_STONE: Finish = Finish {
     walls: layer::DEEP_WALLS,
     floors: layer::DEEP_FLOORS,
     ceiling: layer::DEEP_CEILING,
     tint: Vec3::ONE,
+    floor_tint: Vec3::ONE,
     beams: false,
+    rough: false,
 };
 
 const CELLARS: StratumDef = StratumDef {
@@ -101,6 +119,7 @@ const CELLARS: StratumDef = StratumDef {
     fog_start: crate::world::FOG_START,
     fog_end: crate::world::FOG_END,
     torch_light: crate::torches::TORCH_LIGHT,
+    boards: Vec3::ONE,
     rooms: [30.0, 26.0, 20.0, 24.0],
     litter: Gathers {
         corner_web: 1.0,
@@ -116,11 +135,13 @@ const CELLARS: StratumDef = StratumDef {
 const CRYPT: StratumDef = StratumDef {
     name: "The Crypt",
     stone: CRYPT_STONE,
-    ambient: Vec3::new(0.0112, 0.0110, 0.0104),
+    ambient: Vec3::new(0.0152, 0.0149, 0.0140),
     fog_color: Vec3::new(0.0040, 0.0040, 0.0038),
     fog_start: 1.0,
     fog_end: 14.0,
     torch_light: Vec3::new(1.0, 0.72, 0.45),
+    // Dried out and grey with dust.
+    boards: Vec3::new(0.80, 0.88, 0.98),
     rooms: [18.0, 16.0, 46.0, 20.0],
     litter: Gathers {
         corner_web: 1.2,
@@ -135,11 +156,13 @@ const CRYPT: StratumDef = StratumDef {
 const CAVES: StratumDef = StratumDef {
     name: "The Caves",
     stone: CAVE_ROCK,
-    ambient: Vec3::new(0.0092, 0.0112, 0.0080),
+    ambient: Vec3::new(0.0149, 0.0152, 0.0118),
     fog_color: Vec3::new(0.0034, 0.0042, 0.0030),
     fog_start: 0.5,
     fog_end: 12.0,
     torch_light: Vec3::new(1.0, 0.68, 0.32),
+    // Damp, going green.
+    boards: Vec3::new(0.66, 0.80, 0.62),
     rooms: [28.0, 18.0, 12.0, 42.0],
     litter: Gathers {
         corner_web: 0.6,
@@ -155,11 +178,13 @@ const CAVES: StratumDef = StratumDef {
 const BURNING_DEEP: StratumDef = StratumDef {
     name: "The Burning Deep",
     stone: DEEP_STONE,
-    ambient: Vec3::new(0.0210, 0.0092, 0.0058),
+    ambient: Vec3::new(0.0230, 0.0130, 0.0094),
     fog_color: Vec3::new(0.0092, 0.0032, 0.0018),
     fog_start: 1.0,
     fog_end: 13.0,
-    torch_light: Vec3::new(1.0, 0.52, 0.22),
+    torch_light: Vec3::new(1.0, 0.56, 0.26),
+    // Charred.
+    boards: Vec3::new(0.40, 0.42, 0.46),
     rooms: [24.0, 14.0, 26.0, 36.0],
     litter: Gathers {
         corner_web: 0.15,
@@ -218,9 +243,10 @@ pub fn finish(depth: u32, room: Option<Theme>) -> Finish {
             tint: stone.tint,
             ..CRYPT_STONE
         },
-        // Boards where people lived.
+        // Boards where people lived, as the place has left them.
         Some(Theme::Quarters) => Finish {
-            floors: [layer::WOOD; 3],
+            floors: layer::BOARD_SET,
+            floor_tint: stratum.def().boards,
             ..stone
         },
         Some(Theme::Ruin) if breaks => stratum.below().def().stone,

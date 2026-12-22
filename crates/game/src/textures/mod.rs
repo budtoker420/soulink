@@ -34,6 +34,7 @@ pub mod broodmother;
 pub mod brute;
 pub mod cave_troll;
 pub mod clutter;
+pub mod fire;
 pub mod gear;
 pub mod ghoul;
 pub mod lord;
@@ -41,6 +42,7 @@ mod materials;
 pub mod panels;
 pub mod props;
 pub mod rat;
+mod roots;
 pub mod skeleton;
 mod strata;
 pub mod tomb_guardian;
@@ -55,15 +57,17 @@ pub use self::{
     brute::brute_skin,
     cave_troll::cave_troll_skin,
     clutter::clutter,
+    fire::fire,
     gear::gear,
     ghoul::ghoul_skin,
     lord::lord_skin,
     materials::{bone, cloth, flesh, iron, leather, plain, steel, wood},
     props::props,
     rat::rat_skin,
+    roots::roots,
     skeleton::skeleton_skin,
     strata::{
-        cave_ceiling, cave_floor, cave_floor_2, cave_floor_3, cave_wall, cave_wall_2, cave_wall_3,
+        boards, boards_2, boards_3, cave_ceiling, cave_floor, cave_floor_2, cave_floor_3, cave_wall, cave_wall_2, cave_wall_3,
         crypt_ceiling, crypt_floor, crypt_floor_2, crypt_floor_3, crypt_wall, crypt_wall_2,
         crypt_wall_3, deep_ceiling, deep_floor, deep_floor_2, deep_floor_3, deep_wall, deep_wall_2,
         deep_wall_3,
@@ -297,8 +301,19 @@ pub mod layer {
     pub const SKIN_BROODMOTHER: u32 = 69;
     /// The cave troll's skin.
     pub const SKIN_CAVE_TROLL: u32 = 70;
+    /// Fire: pictures of light on black, cut into patches, added to what
+    /// is behind them rather than drawn over it (see [`super::fire`]).
+    pub const FIRE: u32 = 71;
+    /// The floor of a room people lived in: wide boards, worn pale along the
+    /// grain, running down the picture. The variants fit on every side.
+    pub const BOARDS: u32 = 72;
+    pub const BOARDS_2: u32 = 73;
+    pub const BOARDS_3: u32 = 74;
+    /// A clump of dead roots hanging from a cave's roof, cut out. Its alpha
+    /// matters, as [`CLUTTER`]'s does.
+    pub const ROOTS: u32 = 75;
     /// How many layers there are.
-    pub const COUNT: u32 = 71;
+    pub const COUNT: u32 = 76;
 
     /// The wall variants, for picking one per face.
     pub const WALLS: [u32; 3] = [WALL, WALL_2, WALL_3];
@@ -316,6 +331,8 @@ pub mod layer {
     pub const DEEP_WALLS: [u32; 3] = [DEEP_WALL, DEEP_WALL_2, DEEP_WALL_3];
     /// The Burning Deep's floor variants, for picking one per tile.
     pub const DEEP_FLOORS: [u32; 3] = [DEEP_FLOOR, DEEP_FLOOR_2, DEEP_FLOOR_3];
+    /// The board variants, for picking one per tile.
+    pub const BOARD_SET: [u32; 3] = [BOARDS, BOARDS_2, BOARDS_3];
     /// The cobble variants, for picking one per tile.
     pub const COBBLE_SET: [u32; 3] = [COBBLES, COBBLES_2, COBBLES_3];
     /// The cobble variants by how overgrown: bare, mossy, overgrown. A
@@ -467,6 +484,11 @@ pub const LAYERS: [Layer; layer::COUNT as usize] = [
         broodmother_skin,
     ),
     Layer::patched(layer::SKIN_CAVE_TROLL, "skin-cave-troll", cave_troll_skin),
+    Layer::patched(layer::FIRE, "fire", fire),
+    Layer::tiled(layer::BOARDS, "boards", boards),
+    Layer::tiled(layer::BOARDS_2, "boards-2", boards_2),
+    Layer::tiled(layer::BOARDS_3, "boards-3", boards_3),
+    Layer::patched(layer::ROOTS, "roots", roots),
 ];
 
 /// Every texture layer, indexed by the constants in [`layer`].
@@ -1021,6 +1043,9 @@ mod tests {
             layer::DEEP_FLOOR_2,
             layer::DEEP_FLOOR_3,
             layer::DEEP_CEILING,
+            layer::BOARDS,
+            layer::BOARDS_2,
+            layer::BOARDS_3,
         ];
         let n = SIZE;
         // Mean difference between column (or row) `a` and `b`.

@@ -18,6 +18,7 @@ use engine::{
 
 use crate::{
     actors::{ModelSet, standing},
+    fire::{Flame, Seen},
     models::{self, BRAZIER_FIRE, LANTERN_FLAME, Model, PORTAL_CENTRE},
     player::EYE_HEIGHT,
     town::{Fixture, FixtureKind, Npc, Portal, Role},
@@ -133,13 +134,12 @@ pub fn draw_npc(scene: &mut Scene, models: &ModelSet, npc: &Npc, player: Vec2, t
 /// and reaching further, since the braziers light the Town. Linear RGB,
 /// how strong, and where it fades to nothing.
 pub const BRAZIER_LIGHT: Vec3 = Vec3::new(1.0, 0.6, 0.3);
-pub const BRAZIER_INTENSITY: f32 = 3.0;
+pub const BRAZIER_INTENSITY: f32 = 4.4;
 pub const BRAZIER_RADIUS: f32 = 6.5;
 /// How high over the ground its light sits: in the flames.
 pub const BRAZIER_LIGHT_HEIGHT: f32 = 0.85;
-/// The coals' and the flames' own colours, drawn glowing.
-const EMBER_GLOW: Vec3 = Vec3::new(1.4, 1.1, 1.0);
-const FLAME_GLOW: Vec3 = Vec3::new(1.5, 1.2, 1.0);
+/// How bright the coals glow (their colours are their picture's).
+const EMBER_GLOW: Vec3 = Vec3::new(1.25, 1.1, 1.0);
 /// The brazier's flames: where each stands on the coals, how big it is
 /// against a torch's, and its own place in the flicker.
 const FLAMES: [(Vec3, f32, f32); 3] = [
@@ -178,7 +178,7 @@ pub fn brazier_light(fixture: &Fixture, time: f32, brightness: f32) -> (Vec3, Ve
 /// than a wall torch and reaching a little less far, a pool about three
 /// tiles across. Linear RGB, how strong, and where it fades to nothing.
 pub const LANTERN_LIGHT: Vec3 = Vec3::new(1.0, 0.72, 0.4);
-pub const LANTERN_INTENSITY: f32 = 1.9;
+pub const LANTERN_INTENSITY: f32 = 2.5;
 pub const LANTERN_RADIUS: f32 = 5.0;
 /// How bright its panes glow (their colours are their model's).
 const LANTERN_GLOW: Vec3 = Vec3::new(1.3, 1.15, 1.05);
@@ -219,11 +219,13 @@ pub fn fixture_model(kind: FixtureKind) -> Model {
 }
 
 /// Draws a fixture, with its light if it gives one (a brazier's fire, a
-/// lantern). `brightness` (0 to 1) scales that light, for fades.
+/// lantern). A fire is turned to `eye`. `brightness` (0 to 1) scales that
+/// light, for fades.
 pub fn draw_fixture(
     scene: &mut Scene,
     models: &ModelSet,
     fixture: &Fixture,
+    eye: Vec3,
     time: f32,
     brightness: f32,
 ) {
@@ -248,20 +250,14 @@ pub fn draw_fixture(
                 EMBER_GLOW * (0.8 + 0.2 * f) * brightness,
             );
             let p = phase_at(fixture.pos);
-            let flame = models.id(Model::Flame);
             for (offset, size, own) in FLAMES {
-                // Each tongue stretches and leans on its own, as a torch's.
-                let t = time + own;
-                let stir = Mat4::from_rotation_z(0.14 * (t * 4.3 + p * 3.0).sin())
-                    * Mat4::from_rotation_x(0.08 * (t * 3.1 + p).sin())
-                    * Mat4::from_scale(Vec3::new(1.0, 0.75 + 0.6 * (f - 0.86), 1.0));
-                scene.draw_glow(
-                    flame,
-                    at * Mat4::from_translation(BRAZIER_FIRE + offset)
-                        * Mat4::from_scale(Vec3::splat(size))
-                        * stir,
-                    FLAME_GLOW * (0.85 + 0.15 * f) * brightness,
-                );
+                let flame = Flame {
+                    foot: at.transform_point3(BRAZIER_FIRE + offset),
+                    up: Vec3::Y,
+                    size,
+                    phase: p + own,
+                };
+                flame.draw(scene, models, Seen::From(eye), time, f * brightness);
             }
             let (position, colour, radius) = brazier_light(fixture, time, brightness);
             scene.light(position, colour, radius);
@@ -371,6 +367,9 @@ mod tests {
         torches::{TORCH_INTENSITY, TORCH_LIGHT, TORCH_RADIUS},
         town::{NPC_RADIUS, PORTAL_OPEN_TIME},
     };
+
+    /// Whoever looks at a fixture in these tests, a few steps off.
+    const EYE: Vec3 = Vec3::new(3.5, EYE_HEIGHT, 10.0);
 
     fn npc(role: Role) -> Npc {
         Npc {
@@ -494,11 +493,11 @@ mod tests {
     fn a_brazier_burns_and_lights_the_place_round_it() {
         let mut scene = Scene::new();
         let f = fixture(FixtureKind::Brazier);
-        draw_fixture(&mut scene, &ModelSet::empty(), &f, 2.0, 1.0);
-        // The bowl lit, the coals and three flames glowing, and a light.
+        draw_fixture(&mut scene, &ModelSet::empty(), &f, EYE, 2.0, 1.0);
+        // The bowl lit, the coals glowing, fire over them, and a light.
         let drawn = scene.instances();
-        assert_eq!(drawn.len(), 5);
-        assert!(!drawn[0].glow && drawn[1..].iter().all(|i| i.glow));
+        assert!(!drawn[0].glow && drawn[1].glow && !drawn[1].fire);
+        assert!(drawn.len() > 2 + 3 * 6 && drawn[2..].iter().all(|i| i.fire));
         assert_eq!(scene.light_count(), 1);
         let light = scene.lights()[0];
         assert!(light.color.x > light.color.y && light.color.y > light.color.z);
@@ -522,13 +521,19 @@ mod tests {
             assert!((0.75..1.25).contains(&k), "{k}");
         }
         let mut dark = Scene::new();
-        draw_fixture(&mut dark, &ModelSet::empty(), &f, 2.0, 0.0);
+        draw_fixture(&mut dark, &ModelSet::empty(), &f, EYE, 2.0, 0.0);
         assert_eq!(dark.light_count(), 0);
-        // The flames stand on the coals, in the bowl.
+        // The flames stand on the coals, in the bowl, and what comes away
+        // from them goes up.
+        let at = standing(f.pos, f.yaw).transform_point3(BRAZIER_FIRE);
+        let foot = |i: &engine::Instance| i.transform.transform_point3(Vec3::ZERO);
+        // Three flames of three tongues, each fading between two pictures.
+        let rooted = drawn[2..].iter().filter(|i| foot(i).distance(at) < 0.1);
+        assert!(rooted.count() >= 3 * 3 * 2);
         for i in &drawn[2..] {
-            let base = i.transform.transform_point3(Vec3::ZERO);
-            let at = standing(f.pos, f.yaw).transform_point3(BRAZIER_FIRE);
-            assert!(base.distance(at) < 0.1);
+            let base = foot(i);
+            let out = Vec2::new(base.x - at.x, base.z - at.z).length();
+            assert!(out < 0.4 && base.y > at.y - 0.05, "{base}");
         }
     }
 
@@ -537,7 +542,7 @@ mod tests {
         for kind in [FixtureKind::Stall, FixtureKind::Dummy] {
             let mut scene = Scene::new();
             let f = fixture(kind);
-            draw_fixture(&mut scene, &ModelSet::empty(), &f, 2.0, 1.0);
+            draw_fixture(&mut scene, &ModelSet::empty(), &f, EYE, 2.0, 1.0);
             assert_eq!(scene.len(), 1);
             assert_eq!(scene.light_count(), 0);
             assert!(
@@ -552,7 +557,7 @@ mod tests {
     fn a_lantern_glows_steadily_and_lights_a_pool_round_it() {
         let mut scene = Scene::new();
         let f = fixture(FixtureKind::Lantern);
-        draw_fixture(&mut scene, &ModelSet::empty(), &f, 2.0, 1.0);
+        draw_fixture(&mut scene, &ModelSet::empty(), &f, EYE, 2.0, 1.0);
         // The post lit, its panes glowing, and one light.
         let drawn = scene.instances();
         assert_eq!(drawn.len(), 2);
@@ -596,7 +601,7 @@ mod tests {
         }
         // A fade puts it out, panes and all.
         let mut dark = Scene::new();
-        draw_fixture(&mut dark, &ModelSet::empty(), &f, 2.0, 0.0);
+        draw_fixture(&mut dark, &ModelSet::empty(), &f, EYE, 2.0, 0.0);
         assert_eq!(dark.light_count(), 0);
         assert_eq!(lantern_light(&f, 1.0, 0.0).1, Vec3::ZERO);
     }
@@ -611,7 +616,7 @@ mod tests {
         ] {
             let mut scene = Scene::new();
             let f = fixture(kind);
-            draw_fixture(&mut scene, &ModelSet::empty(), &f, 2.0, 1.0);
+            draw_fixture(&mut scene, &ModelSet::empty(), &f, EYE, 2.0, 1.0);
             assert_eq!(scene.len(), 1, "{kind:?}");
             assert_eq!(scene.light_count(), 0);
             assert!(!scene.instances()[0].glow);

@@ -20,7 +20,7 @@ fn glowing(model: Model) -> bool {
     matches!(
         model,
         Model::Bolt
-            | Model::Flame
+            | Model::Fire(_)
             | Model::Glint
             | Model::Gem
             | Model::FocusEyes
@@ -188,7 +188,7 @@ pub fn stage(
         Model::Bolt => (0.5, true),
         // A torch is seen on a wall, a little above the eyes.
         Model::Sconce => (0.9, false),
-        Model::Flame => (0.5, true),
+        Model::Fire(_) => (0.5, true),
         Model::Embers => (0.8, false),
         Model::Portal | Model::PortalVeil | Model::Stall => (2.2, false),
         Model::Coffer | Model::Reliquary => (1.1, false),

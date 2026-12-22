@@ -806,6 +806,112 @@ pub fn deep_ceiling() -> Image {
         Point { h, col, glow: 0.0 }
     })
 }
+// ---------------------------------------------------------------------------
+// Boards, laid over any of them where people lived.
+
+/// How many boards lie side by side across a tile.
+const BOARDS: f32 = 5.0;
+
+/// Wide old boards running down the picture: each its own brown, the grain
+/// drawn out along it round a knot here and there, its edges worn round and
+/// its crown walked pale, nailed down in pairs and split at the ends. Every
+/// board runs on from one tile to the next; between two butt joints some
+/// way in from the edges each variant has lengths of its own.
+fn planking(variant: u32) -> Image {
+    let v = Variant::floor(0xb0a2, variant);
+    let wide = S / BOARDS;
+    carve(0.4, 0.35, move |x, y| {
+        let wx = x + 0.7 * (noise2(x, y, 4, 3, v.k(1)) - 0.5);
+        let n = (wx / wide).floor();
+        let i = n.rem_euclid(BOARDS) as u32;
+        let across = wx - n * wide;
+        // The two joints of this board, if it has them, and whether this is
+        // the length between them.
+        let cut = rand(i, 1, v.own) < 0.55;
+        let top = S * (0.16 + 0.2 * rand(i, 2, v.own));
+        let bottom = S * (0.62 + 0.22 * rand(i, 3, v.own));
+        let down = y.rem_euclid(S);
+        let own = cut && down > top && down < bottom;
+        let id = if own { hash(i, 7, v.own) } else { hash(i, 7, v.shared) };
+        let to_end = if cut {
+            (down - top).abs().min((down - bottom).abs())
+        } else {
+            S
+        };
+        let side = across.min(wide - across);
+
+        // The grain: fibres along the board, bowed by slow swells and
+        // thrown round the knots.
+        let knot = worley(x, y, 4, v.k(2));
+        let near = f32::from(rand(knot.id, 1, 3) < 0.35) * smoothstep(9.0, 1.0, knot.f1);
+        let bow = 3.4 * (fbm2(x, y, 5, 2, 2, v.k(3)) - 0.5) + 2.2 * near;
+        let gx = x + bow + 37.0 * rand(id, 4, 6);
+        let ring = noise2(gx, y, 48, 2, v.k(4));
+        let fibre = noise2(gx, y, 128, 5, v.k(5));
+        let fine = grit(x, y, v.k(6));
+        let coarse = fbm2(x, y, 12, 5, 3, v.k(7));
+
+        // A crack that runs in from some of the ends.
+        let split = f32::from(rand(id, 5, 6) < 0.6)
+            * (1.0 - smoothstep(0.15, 0.55, (across - wide * (0.3 + 0.4 * rand(id, 6, 6))
+                + 1.6 * (noise2(x, y, 3, 14, v.k(8)) - 0.5)).abs()))
+            * (1.0 - smoothstep(4.0, 15.0, to_end));
+
+        let edge = arris(side.min(to_end) - 0.35 - 0.5 * coarse, 1.7);
+        let mut face = 1.4 + 0.25 * (rand(id, 8, 6) - 0.5);
+        face += 0.38 * (ring - 0.5) + 0.26 * (fibre - 0.5) + 0.08 * fine;
+        face += 0.35 * smoothstep(0.0, wide * 0.5, side) - 0.9 * split - 0.3 * near;
+        // Pairs of nails either side of each joint, and over the joists.
+        let mut nail = 1.0f32;
+        for at in [top - 3.2, top + 3.2, bottom - 3.2, bottom + 3.2] {
+            if cut {
+                for a in [0.22, 0.78] {
+                    nail = nail.min((across - a * wide).hypot(down - at) / 0.95);
+                }
+            }
+        }
+        for a in [0.24, 0.76] {
+            nail = nail.min((across - a * wide).hypot(down - 0.5 * S) / 0.95);
+        }
+        let nailed = 1.0 - smoothstep(0.55, 1.0, nail);
+        face -= 0.25 * nailed;
+        let wood = edge * face;
+
+        // Its colour: browns that have gone grey, no two alike.
+        let base = mix(BARK, mix(UMBER, OCHRE, 0.55), rand(id, 9, 6));
+        let base = mix(base, ASH, 0.10 + 0.16 * rand(id, 10, 6));
+        let mut col = scale(dull(base, 0.2), 0.84 + 0.26 * rand(id, 11, 6));
+        col = scale(col, 0.62 + 0.42 * ring + 0.34 * fibre);
+        // Trodden pale down the middle of the boards and in broad paths.
+        let trod = smoothstep(0.42, 0.7, v.stain(x, y, 3, 3, 9)) * smoothstep(1.5, 9.0, side);
+        col = mix(col, scale(dull(mix(OCHRE, BONE, 0.35), 0.3), 0.72 + 0.3 * fibre), 0.42 * trod);
+        // Dirt in the grain, the gaps and slow old stains.
+        let grime = smoothstep(0.5, 0.74, v.stain(x, y, 4, 4, 10));
+        col = mix(col, scale(UMBER, 0.7), 0.55 * grime);
+        col = mix(col, scale(UMBER, 0.55), 0.7 * near * smoothstep(0.35, 0.6, ring + 0.3 * near));
+        col = mix(col, scale(SOOT, 1.0), 0.8 * split);
+        col = mix(scale(SOOT, 0.9), col, smoothstep(0.0, 0.5, edge));
+        col = mix(col, scale(mix(SLATE, BARK, 0.4), 0.62), 0.9 * nailed);
+        Point {
+            h: wood,
+            col,
+            glow: 0.0,
+        }
+    })
+}
+
+pub fn boards() -> Image {
+    planking(0)
+}
+
+pub fn boards_2() -> Image {
+    planking(1)
+}
+
+pub fn boards_3() -> Image {
+    planking(2)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

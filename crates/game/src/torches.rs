@@ -22,6 +22,7 @@ use engine::{
 
 use crate::{
     actors::{self, ModelSet},
+    fire::{Flame, Seen},
     models::{Model, SCONCE_FLAME_BASE},
     rng::Rng,
     world::FOG_END,
@@ -29,12 +30,10 @@ use crate::{
 
 /// A torch's light: warm amber firelight, linear RGB, and how strong it is.
 pub const TORCH_LIGHT: Vec3 = Vec3::new(1.0, 0.64, 0.34);
-pub const TORCH_INTENSITY: f32 = 2.1;
+pub const TORCH_INTENSITY: f32 = 3.7;
 /// Where a torch's light fades to nothing: a pool a few tiles across, with
 /// real dark between torches.
-pub const TORCH_RADIUS: f32 = 5.2;
-/// The flame's own colour, drawn glowing: brighter than anything it lights.
-const FLAME_GLOW: Vec3 = Vec3::new(1.5, 1.2, 1.0);
+pub const TORCH_RADIUS: f32 = 5.9;
 /// Most torches lit in one frame, the ones nearest the camera. The engine
 /// takes [`engine::MAX_LIGHTS`] in all; the rest is left for bolts and
 /// their bursts.
@@ -251,8 +250,8 @@ pub fn lights(
         .collect()
 }
 
-/// Adds the torches near `camera` to `scene`: each sconce, its flame drawn
-/// glowing and stirring, and the nearest ones' light. `brightness` (0 to 1)
+/// Adds the torches near `camera` to `scene`: each sconce, its flame turned
+/// to `camera` as it burns ([`crate::fire`]), and the nearest ones' light. `brightness` (0 to 1)
 /// dims light and flame alike, for fades.
 pub fn draw(
     scene: &mut Scene,
@@ -264,23 +263,22 @@ pub fn draw(
     brightness: f32,
 ) {
     let brightness = brightness.clamp(0.0, 1.0);
-    let (sconce, flame) = (models.id(Model::Sconce), models.id(Model::Flame));
+    let sconce = models.id(Model::Sconce);
     for t in torches {
         let at = t.transform();
         if at.transform_point3(SCONCE_FLAME_BASE).distance(camera) > DRAW_DISTANCE {
             continue;
         }
         scene.draw(sconce, at, Vec3::ONE);
-        let f = t.flicker(time);
-        // The flame stretches and leans a little as it burns.
-        let stir = Mat4::from_rotation_z(0.12 * (time * 5.1 + t.phase * 3.0).sin())
-            * Mat4::from_scale(Vec3::new(1.0, 0.8 + 0.6 * (f - 0.86), 1.0));
-        let glow = FLAME_GLOW * (0.85 + 0.15 * f) * brightness;
-        scene.draw_glow(
-            flame,
-            at * Mat4::from_translation(SCONCE_FLAME_BASE) * stir,
-            glow,
-        );
+        // The flame burns as bright as the light it throws.
+        let flame = Flame {
+            foot: at.transform_point3(SCONCE_FLAME_BASE),
+            up: Vec3::Y,
+            size: 1.0,
+            phase: t.phase,
+        };
+        let glow = t.flicker(time) * brightness;
+        flame.draw(scene, models, Seen::From(camera), time, glow);
     }
     for l in lights(torches, color, camera, time, brightness) {
         scene.wall_light(l.position, l.color, l.radius, l.facing);

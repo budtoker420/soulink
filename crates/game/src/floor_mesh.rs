@@ -11,7 +11,12 @@ use engine::{
     glam::{Vec2, Vec3},
 };
 
-use crate::{grid::TileGrid, strata::Finish, textures::layer};
+use crate::{
+    grid::TileGrid,
+    rock::{self, Rock},
+    strata::Finish,
+    textures::layer,
+};
 
 /// Height of walls and ceilings.
 pub const WALL_HEIGHT: f32 = 1.5;
@@ -234,7 +239,9 @@ fn push_grid(
 /// Adds a full-height wall face on `left`..`right` (as seen from the side
 /// it faces), shaded by height ([`WALL_ROWS`]), darker towards an inside
 /// corner at either end (`corners`), and if a torch hangs in its middle,
-/// with a fan of soot above the flame, darkest straight above.
+/// with a fan of soot above the flame, darkest straight above. A `rough`
+/// one is cut finer, to be bent ([`crate::rock`]).
+#[allow(clippy::too_many_arguments)]
 fn push_shaded_wall(
     mesh: &mut MeshData,
     [left, right]: [Vec3; 2],
@@ -242,10 +249,16 @@ fn push_shaded_wall(
     layer: u32,
     corners: [bool; 2],
     sooted: bool,
+    rough: bool,
 ) {
     let along = right - left;
     let normal = Vec3::new(-along.z, 0.0, along.x).normalize();
-    let heights = WALL_ROWS.map(|(h, _)| h / WALL_HEIGHT);
+    let rows = WALL_ROWS.map(|(h, _)| h / WALL_HEIGHT);
+    let (columns, heights): (&[f32], &[f32]) = if rough {
+        (&rock::LINES, &rock::LINES)
+    } else {
+        (&WALL_COLUMNS, &rows)
+    };
     let corner = |u: f32| {
         let fall = |d: f32| WALL_CORNER + (1.0 - WALL_CORNER) * (d / 0.2).min(1.0);
         let mut k = 1.0;
@@ -269,8 +282,8 @@ fn push_shaded_wall(
         mesh,
         left,
         [along, Vec3::Y * WALL_HEIGHT],
-        &WALL_COLUMNS,
-        &heights,
+        columns,
+        heights,
         |u, v| Vec2::new(u, 1.0 - v * WALL_HEIGHT),
         normal,
         tint,
@@ -285,7 +298,8 @@ fn push_shaded_wall(
 /// Adds a floor (`up`) or ceiling over tile `(x, z)` at `height`, shaded
 /// towards its corners by `corners` (at (x0, z0), (x1, z0), (x0, z1), (x1,
 /// z1)) and, if a beam crosses it at `beam` (its middle, as a fraction
-/// down the tile), darker in a strip `beam_shadow` either side.
+/// down the tile), darker in a strip `beam_shadow` either side. A `rough`
+/// one is cut finer, to be bent ([`crate::rock`]).
 #[allow(clippy::too_many_arguments)]
 fn push_shaded_flat(
     mesh: &mut MeshData,
@@ -296,9 +310,11 @@ fn push_shaded_flat(
     corners: [f32; 4],
     beam: Option<f32>,
     beam_shadow: f32,
+    rough: bool,
 ) {
     // Lines down the tile, as fractions of z from its near edge.
-    let mut zs = vec![0.0, 1.0];
+    let xs: &[f32] = if rough { &rock::LINES } else { &[0.0, 1.0] };
+    let mut zs = xs.to_vec();
     if let Some(b) = beam {
         let half = CEILING_BEAM.0 * 0.5;
         zs = vec![
@@ -330,7 +346,7 @@ fn push_shaded_flat(
             mesh,
             Vec3::new(x, height, z + 1.0),
             [Vec3::X, Vec3::NEG_Z],
-            &[0.0, 1.0],
+            xs,
             &vs,
             |u, v| Vec2::new(u, 1.0 - v),
             Vec3::Y,
@@ -343,7 +359,7 @@ fn push_shaded_flat(
             mesh,
             Vec3::new(x, height, z),
             [Vec3::X, Vec3::Z],
-            &[0.0, 1.0],
+            xs,
             &zs,
             |u, v| Vec2::new(u, v),
             Vec3::NEG_Y,
@@ -593,6 +609,7 @@ pub fn build_finished(
     finish: impl Fn(i32, i32) -> Finish,
 ) -> MeshData {
     let mut mesh = MeshData::default();
+    let rock = Rock::new(grid, torches, &finish);
     let (w, h) = grid.size();
     for ty in 0..h as i32 {
         for tx in 0..w as i32 {
@@ -632,13 +649,17 @@ pub fn build_finished(
                     &mut mesh,
                     (fx, fz, 0.0),
                     true,
-                    shade,
+                    shade * made.floor_tint,
                     pick(&made.floors, tx, ty, 3),
                     corners(FLOOR_EDGE),
                     beam,
                     BEAM_SHADOW_FLOOR,
+                    false,
                 );
             }
+            // The floor stays flat; what is built from here on may bend.
+            let first = mesh.vertices.len();
+            let rough = made.rough && !is_door;
             // A doorway is a low stone passage through the wall.
             push_shaded_flat(
                 &mut mesh,
@@ -649,6 +670,7 @@ pub fn build_finished(
                 corners(CEILING_EDGE),
                 beam,
                 BEAM_SHADOW_CEILING,
+                rough,
             );
             // Heavy timber beams run across the ceiling every other row,
             // clear of the doorways' lower ceilings.
@@ -717,7 +739,15 @@ pub fn build_finished(
                         });
                         let corners = [(i + 3) % 4, (i + 1) % 4]
                             .map(|k| grid.blocks(tx + SIDES[k].dx, ty + SIDES[k].dy));
-                        push_shaded_wall(&mut mesh, [left, right], tint, wall, corners, sooted);
+                        push_shaded_wall(
+                            &mut mesh,
+                            [left, right],
+                            tint,
+                            wall,
+                            corners,
+                            sooted,
+                            rough,
+                        );
                     }
                 } else if is_door && grid.tile(nx, ny) != Tile::Door {
                     // The stone over the opening, facing out of the doorway
@@ -742,6 +772,10 @@ pub fn build_finished(
                     ];
                     push_door_frame(&mut mesh, left, right, posts);
                 }
+            }
+            if rough {
+                rock::hang_roots(&mut mesh, (fx, fz), tile_hash(tx, ty, 40));
+                rock.bend_mesh(&mut mesh, first);
             }
         }
     }

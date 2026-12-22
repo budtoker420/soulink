@@ -32,6 +32,7 @@ use crate::{
 
 mod armoury;
 mod arsenal;
+mod blaze;
 mod bloat;
 mod bone_abbot;
 mod broodmother;
@@ -62,6 +63,7 @@ mod weapons;
 mod windows;
 
 pub use self::figure::{GRIP, build_figure};
+pub use self::blaze::{Blaze, TONGUE_HEIGHT};
 pub use self::fixtures::BRAZIER_FIRE;
 pub use self::lights::HAND_TORCH_FLAME_BASE;
 pub use self::portal::PORTAL_CENTRE;
@@ -71,7 +73,7 @@ pub use self::props::{CHEST_HINGE, SCONCE_FLAME_BASE};
 pub use self::square::LANTERN_FLAME;
 pub use self::townsfolk::{TOWNSFOLK, build_townsfolk, townsfolk};
 use self::{
-    armoury::*, bloat::*, bone_abbot::*, broodmother::*, brute::*, cave_troll::*, clutter::*,
+    armoury::*, blaze::blaze, bloat::*, bone_abbot::*, broodmother::*, brute::*, cave_troll::*, clutter::*,
     fixtures::*, furniture::*, ghoul::*, kit::*, lights::*, loot::*, lord::*, portal::*, props::*,
     rat::*, skeleton::*, square::*, tomb_guardian::*, townsfolk::*, treasure::*, weapons::*,
     windows::*,
@@ -126,11 +128,12 @@ pub enum Model {
     /// A wall torch without its flame: an iron bracket holding a wooden
     /// stick, hung on the wall plane z = 0 and reaching out along -Z.
     Sconce,
-    /// A torch's flame, drawn glowing; its base is at the origin.
-    Flame,
+    /// One of the pictures of light a flame is put together from
+    /// ([`crate::fire`]), on a flat card, added to what is behind it.
+    Fire(Blaze),
     /// A torch to carry in the off hand, unlit, held like a weapon: its
-    /// grip on the origin and its head up +Y. Its fire is a
-    /// [`Model::Flame`] at [`HAND_TORCH_FLAME_BASE`]. Lies on the floor as
+    /// grip on the origin and its head up +Y. Its fire
+    /// ([`crate::fire::Flame`]) burns at [`HAND_TORCH_FLAME_BASE`]. Lies on the floor as
     /// itself, as weapons do.
     HandTorch,
     /// Loot on the floor: an iron nasal helm, for head pieces.
@@ -343,13 +346,14 @@ impl Look {
 }
 
 impl Model {
-    /// Every model there is: [`Model::ALL`], then every weapon's form and
-    /// every base of gear. In a fixed order, so a place in it names a
+    /// Every model there is: [`Model::ALL`], then the cards of fire,
+    /// every weapon's form and every base of gear. In a fixed order, so a place in it names a
     /// model for the life of the program.
     pub fn every() -> &'static [Model] {
         static EVERY: OnceLock<Vec<Model>> = OnceLock::new();
         EVERY.get_or_init(|| {
             let mut all = Model::ALL.to_vec();
+            all.extend(Blaze::ALL.iter().map(|&b| Model::Fire(b)));
             all.extend(Form::ALL.iter().map(|&f| Model::Arm(f)));
             all.extend(Base::ALL.iter().map(|&b| Model::Gear(b)));
             all
@@ -387,7 +391,7 @@ impl Model {
         }
     }
 
-    pub const ALL: [Model; 81] = [
+    pub const ALL: [Model; 80] = [
         Model::Skeleton,
         Model::Rat,
         Model::Ghoul,
@@ -410,7 +414,6 @@ impl Model {
         Model::Arrow,
         Model::Bolt,
         Model::Sconce,
-        Model::Flame,
         Model::HandTorch,
         Model::Helm,
         Model::Cuirass,
@@ -517,7 +520,7 @@ impl Model {
             Model::Arrow => "arrow",
             Model::Bolt => "bolt",
             Model::Sconce => "sconce",
-            Model::Flame => "flame",
+            Model::Fire(card) => card.name(),
             Model::HandTorch => "hand-torch",
             Model::Helm => "helm",
             Model::Cuirass => "cuirass",
@@ -803,7 +806,7 @@ pub fn build(model: Model) -> MeshData {
         Model::Arrow => arrow(&mut art),
         Model::Bolt => bolt(&mut art),
         Model::Sconce => sconce(&mut art),
-        Model::Flame => flame(&mut art),
+        Model::Fire(card) => blaze(&mut art, card),
         Model::HandTorch => hand_torch(&mut art),
         Model::Helm => helm(&mut art),
         Model::Cuirass => cuirass(&mut art),

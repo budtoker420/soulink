@@ -563,11 +563,16 @@ impl World {
             let soot: Vec<_> = self.torches.iter().map(|t| (t.tile, t.wall)).collect();
             let themes = decor::themes(&self.floor, self.run.seed);
             let depth = self.floor.depth;
-            let mut mesh = floor_mesh::build_finished(&self.floor, &soot, |x, y| {
+            let finish = |x: i32, y: i32| {
                 let room = self.floor.room_index_at(x as u32, y as u32);
                 crate::strata::finish(depth, room.map(|i| themes[i]))
-            });
+            };
+            let mut mesh = floor_mesh::build_finished(&self.floor, &soot, finish);
+            // What has gathered on rock is bent with it, or a web would
+            // hang off nothing.
+            let first = mesh.vertices.len();
             decor::bake(&mut mesh, &self.litter);
+            crate::rock::Rock::new(&self.floor, &soot, finish).bend_mesh(&mut mesh, first);
             mesh
         };
         renderer.add_static_mesh(gpu, &mesh);
@@ -1210,6 +1215,7 @@ impl World {
     pub fn draw_scene(&self, scene: &mut Scene, alpha: f32) {
         let Some(models) = &self.models else { return };
         let p = self.player.interpolated_pos(alpha);
+        let eye = Vec3::new(p.x, EYE_HEIGHT, p.y);
         torches::draw(
             scene,
             models,
@@ -1218,7 +1224,7 @@ impl World {
                 Some(_) => torches::TORCH_LIGHT,
                 None => self.stratum().torch_light,
             },
-            Vec3::new(p.x, EYE_HEIGHT, p.y),
+            eye,
             self.time,
             self.brightness(),
         );
@@ -1248,7 +1254,14 @@ impl World {
                 town_art::draw_npc(scene, models, npc, p, self.time);
             }
             for fixture in &town.fixtures {
-                town_art::draw_fixture(scene, models, fixture, self.time, self.brightness());
+                town_art::draw_fixture(
+                    scene,
+                    models,
+                    fixture,
+                    eye,
+                    self.time,
+                    self.brightness(),
+                );
             }
             crate::town_mesh::draw_windows(
                 scene,
@@ -1398,6 +1411,7 @@ impl World {
             // Under the open sky: night air, not the dungeon's murk.
             let brightness = self.brightness();
             f.lighting.ambient = TOWN_AMBIENT * brightness;
+            f.lighting.actors.held = TOWN_HELD_AMBIENT;
             f.lighting.fog_color = TOWN_SKY.horizon * brightness;
             f.lighting.fog_start = TOWN_FOG_START;
             f.lighting.fog_end = TOWN_FOG_END;
@@ -1846,12 +1860,12 @@ pub fn read_intent(input: &InputState) -> MoveIntent {
 /// The faint olive-brown light everything gets, lit or not: just enough
 /// that an unlit wall is a dim shape rather than a hole, and never blue.
 /// A test keeps it (and the fog) under a ceiling, so the dark stays dark.
-pub const AMBIENT: Vec3 = Vec3::new(0.0120, 0.0108, 0.0088);
+pub const AMBIENT: Vec3 = Vec3::new(0.0163, 0.0147, 0.0121);
 /// The ambient in [Town]: night under an open sky. About twice the
 /// dungeon's and cool where the dungeon's is warm, so the fires and the lit
 /// windows are the warm things in it; the moon adds the rest
 /// ([`TOWN_SKY`]).
-pub const TOWN_AMBIENT: Vec3 = Vec3::new(0.040, 0.048, 0.066);
+pub const TOWN_AMBIENT: Vec3 = Vec3::new(0.054, 0.063, 0.084);
 /// The sky over [Town]: a fine night. ART.md's "Night" overhead, paling
 /// to a grey-blue at the horizon (which distance fades into), a scatter
 /// of stars and a moon over the lane to the south, ahead of whoever
@@ -1870,8 +1884,12 @@ pub const TOWN_SKY: engine::Sky = engine::Sky {
     moon_ring: 0.38,
     cloud: 0.30,
     cloud_drift: 0.0,
-    light: Vec3::new(0.085, 0.105, 0.150),
+    light: Vec3::new(0.105, 0.128, 0.176),
 };
+/// The ambient on what the player holds in [Town], as a multiple of
+/// [`TOWN_AMBIENT`], which is already enough to see by: less than in the
+/// dungeon ([`ACTOR_FILL`]).
+pub const TOWN_HELD_AMBIENT: f32 = 2.6;
 /// How fast the cloud over [Town] drifts, in the sky's own units a second:
 /// about the moon's own width in half a minute, so a streak takes some
 /// minutes to pass it and is only seen to have moved.
@@ -1912,7 +1930,7 @@ pub struct CarriedLight {
 /// they are pressed against.
 pub const HAND_TORCH: CarriedLight = CarriedLight {
     color: Vec3::new(1.0, 0.6, 0.3),
-    intensity: 0.8,
+    intensity: 1.35,
     radius: 4.6,
     flicker: 1.0,
     hold: Vec3::new(-0.2, 0.14, crate::actors::HELD_TORCH_FLAME.z),
@@ -1922,7 +1940,7 @@ pub const HAND_TORCH: CarriedLight = CarriedLight {
 /// than a torch on a wall.
 pub const LANTERN: CarriedLight = CarriedLight {
     color: Vec3::new(1.0, 0.66, 0.36),
-    intensity: 1.0,
+    intensity: 1.65,
     radius: 5.8,
     flicker: 0.3,
     hold: Vec3::new(0.18, 0.12, 0.30),
@@ -1940,10 +1958,14 @@ pub fn carried_light(source: items::LightSource) -> CarriedLight {
 /// with no light carried it is still a dim shape against a darker wall.
 /// A carried light reaches it with a slow falloff (at three tiles about
 /// ten times what it gives the wall beside it, and still faintly at four).
+/// What the player holds gets thirteen times the ambient, so that away from a
+/// fire it is dim wood and dull steel in the hand and not a black shape
+/// across the view; the room round it is no brighter for it.
 pub const ACTOR_FILL: engine::ActorFill = engine::ActorFill {
     ambient: 2.5,
     light: 1.3,
     falloff: 0.02,
+    held: 13.0,
 };
 
 /// The camera and lighting for the player's view at `time`. `brightness`

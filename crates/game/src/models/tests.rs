@@ -72,6 +72,8 @@ fn envelope(m: Model) -> (Vec3, Vec3) {
         Model::Arrow => (Vec3::new(-0.02, -0.02, -0.24), Vec3::new(0.02, 0.02, 0.24)),
         Model::Bolt => (Vec3::new(-0.08, -0.08, -0.18), Vec3::new(0.08, 0.08, 0.18)),
         Model::Glint => (Vec3::splat(-0.1), Vec3::splat(0.1)),
+        // A flat card, standing on the origin or about it.
+        Model::Fire(_) => (Vec3::new(-0.11, -0.06, 0.0), Vec3::new(0.11, 0.3, 0.0)),
         // Stands on the ground and fits under the ceiling, in one tile.
         _ => (Vec3::new(-0.5, -1e-4, -0.75), Vec3::new(0.5, 1.5, 0.75)),
     }
@@ -409,25 +411,9 @@ fn the_hand_torch_stands_on_its_grip_with_its_flame_on_its_head() {
     let base = HAND_TORCH_FLAME_BASE;
     assert!(base.x == 0.0 && base.z == 0.0);
     assert!(base.y < hi.y && base.y > hi.y - 0.01, "{base} under {hi}");
-    // The head is as wide as the flame's foot, so the flame sits on it
-    // as on a wall torch's.
+    // The head is as wide as a wall torch's, whose flame it wears.
     let head = radius(base.y - 0.05, base.y - 0.03);
-    let foot = bounds_where(&build(Model::Flame), |p| p.y < 0.005);
-    let foot = foot.1.x.max(foot.1.z);
     assert!((0.016..0.025).contains(&head), "head {head}");
-    assert!(foot <= head + 0.003, "flame {foot} on a head {head}");
-}
-
-/// The smallest box holding the vertices of `mesh` that pass `keep`.
-fn bounds_where(mesh: &MeshData, keep: impl Fn(Vec3) -> bool) -> (Vec3, Vec3) {
-    mesh.vertices
-        .iter()
-        .map(|v| Vec3::from(v.position))
-        .filter(|&p| keep(p))
-        .fold(
-            (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)),
-            |(lo, hi), p| (lo.min(p), hi.max(p)),
-        )
 }
 
 #[test]
@@ -1098,17 +1084,16 @@ fn the_brazier_s_coals_lie_in_its_bowl() {
     assert!(reach(&build(Model::Embers), 2.0) < rim);
     assert!(lo.y > 0.5 && hi.y < BRAZIER_RIM + 0.03, "{lo} {hi}");
     assert!(BRAZIER_FIRE.y > lo.y && BRAZIER_FIRE.y < hi.y + 0.01);
-    // Most of it glows, hot; some is crusted dark.
-    let embers = build(Model::Embers);
-    let tints: Vec<Vec3> = embers.vertices.iter().map(|v| Vec3::from(v.tint)).collect();
-    let dark = tints.iter().filter(|t| t.x < 0.3).count();
-    let hot = tints.iter().filter(|t| t.x > 0.8 && t.y > 0.25).count();
-    assert!(
-        dark > 0 && hot > tints.len() / 2,
-        "{dark} dark, {hot} hot of {}",
-        tints.len()
-    );
-    assert!(tints.iter().all(|t| t.x >= t.y && t.y >= t.z));
+    // All of it wears the picture of coals, never paler than that is and
+    // redder towards the rim.
+    let coals = textures::fire::COALS;
+    let ([u0, v0], [u1, v1]) = (coals.uv(0.0, 0.0), coals.uv(1.0, 1.0));
+    for v in &build(Model::Embers).vertices {
+        assert_eq!(v.layer, layer::FIRE);
+        assert!((u0..=u1).contains(&v.uv[0]) && (v0..=v1).contains(&v.uv[1]));
+        let [r, g, b] = v.tint;
+        assert!(r <= 1.0 && r >= g && g >= b && b > 0.4);
+    }
 }
 
 #[test]

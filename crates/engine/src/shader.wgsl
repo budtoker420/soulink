@@ -63,6 +63,14 @@ const CLOUD_MOON_REACH: f32 = 0.16;
 // radius out and gone a little past one.
 const RING_FALL: f32 = 2.6;
 
+// The ambient light is not quite the same from every side, so that where
+// nothing else falls a room is still planes that meet and not one flat dark:
+// more of it on what faces up and less on what faces down, and a little more
+// on walls that run north and south than on those that run east and west. A
+// wall gets the ambient as given, on the average.
+const AMBIENT_UP: f32 = 0.30;
+const AMBIENT_ASIDE: f32 = 0.16;
+
 // Must match `Globals` in renderer.rs.
 struct Globals {
     view_proj: mat4x4<f32>,
@@ -200,6 +208,11 @@ fn point_light_falling(
     return color.rgb * diffuse * atten;
 }
 
+// The ambient light on a surface facing `n`.
+fn ambient(n: vec3<f32>) -> vec3<f32> {
+    return g.ambient.rgb * (1.0 + AMBIENT_UP * n.y + AMBIENT_ASIDE * (n.x * n.x - n.z * n.z));
+}
+
 // Blends `color` at `world` towards the fog colour with distance from the camera.
 fn fogged(color: vec3<f32>, world: vec3<f32>) -> vec4<f32> {
     let cam_d = length(g.camera_pos.xyz - world);
@@ -227,7 +240,7 @@ fn fs_main(i: VsOut) -> @location(0) vec4<f32> {
     // Moving instances get a higher ambient floor, and the carried light
     // (when the frame has one: its colour may be black) reaches them
     // further, so a figure stands out from the wall behind.
-    var light = g.ambient.rgb * mix(1.0, g.ambient.w, i.actor) + carried;
+    var light = ambient(n) * mix(1.0, g.ambient.w, i.actor) + carried;
     if i.actor > 0.5 {
         let fill = point_light_falling(
             g.light_pos,
@@ -258,6 +271,23 @@ fn fs_main(i: VsOut) -> @location(0) vec4<f32> {
 fn fs_glow(i: VsOut) -> @location(0) vec4<f32> {
     let albedo = texel(i) * i.tint;
     return fogged(albedo, i.world);
+}
+
+// How much of what is behind it the brightest part of a flame hides, so
+// that it keeps its colour in front of a lit wall instead of washing out.
+const FIRE_HIDES: f32 = 0.3;
+
+// Fire: a picture of light painted on black, added to what is behind it. It
+// has no light on it but its own, and distance dims it into the dark rather
+// than turning it the murk's colour, which it has behind it already.
+@fragment
+fn fs_fire(i: VsOut) -> @location(0) vec4<f32> {
+    let light = textureSample(tex, samp, i.uv, i.layer).rgb * i.tint;
+    let cam_d = length(g.camera_pos.xyz - i.world);
+    let fog = clamp((cam_d - g.fog.x) / max(g.fog.y - g.fog.x, 1e-3), 0.0, 1.0);
+    let seen = light * (1.0 - fog);
+    let hides = FIRE_HIDES * clamp(max(seen.r, max(seen.g, seen.b)), 0.0, 1.0);
+    return vec4<f32>(seen, hides);
 }
 
 // The sky: one triangle over the whole screen, behind everything.

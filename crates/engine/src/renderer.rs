@@ -4,8 +4,9 @@
 //! The 3D pipeline: a texture array (one layer per material), one point light
 //! (the torch) plus up to [`MAX_LIGHTS`] extra ones from the [`Scene`],
 //! linear distance fog, a depth buffer. A frame draws, in order: the static
-//! world, world instances from the [`Scene`] (lit ones, then glowing ones),
-//! held instances (after clearing depth, so they are never hidden by the
+//! world, world instances from the [`Scene`] (lit ones, then glowing ones,
+//! then fire, which is added to what is behind it and hides nothing), held
+//! instances (after clearing depth, so they are never hidden by the
 //! world), then the overlay ([`Ui`]) without depth testing.
 //!
 //! The world can be drawn in fewer lines of pixels than the target has
@@ -174,6 +175,10 @@ pub struct ActorFill {
     /// steeper curve. An instance takes whichever of the two is brighter.
     pub light: f32,
     pub falloff: f32,
+    /// The ambient light on what is held ([`Scene::draw_held`]), as a
+    /// multiple of the world's: it is an arm's length from the eye, which
+    /// has had time to make it out.
+    pub held: f32,
 }
 
 impl ActorFill {
@@ -182,6 +187,7 @@ impl ActorFill {
         ambient: 1.0,
         light: 0.0,
         falloff: 1.0,
+        held: 1.0,
     };
 }
 
@@ -228,7 +234,8 @@ impl Globals {
     }
 
     /// Globals for held instances: the same camera, lights and fog, but a
-    /// projection with a near plane close enough for a weapon in hand.
+    /// projection with a near plane close enough for a weapon in hand, and
+    /// the ambient that things in the hand get.
     fn held(frame: &FrameParams, aspect: f32, lights: &[LightRaw]) -> Self {
         let projection = glam::camera::rh::proj::directx::perspective(
             frame.camera.fov_y,
@@ -236,7 +243,9 @@ impl Globals {
             HELD_NEAR,
             HELD_FAR,
         );
-        Self::with_view_proj(frame, projection * frame.camera.view(), lights)
+        let mut globals = Self::with_view_proj(frame, projection * frame.camera.view(), lights);
+        globals.ambient[3] = frame.lighting.actors.held;
+        globals
     }
 
     /// `lights` beyond [`MAX_LIGHTS`] are ignored (callers pick them with
@@ -315,6 +324,9 @@ pub struct Renderer {
     /// glowing, for ordinary or mirrored (negative determinant) transforms;
     /// the mirrored ones treat clockwise triangles as front faces.
     instance_pipelines: [wgpu::RenderPipeline; 4],
+    /// Draws fire: instanced and unlit, added to what is already there,
+    /// testing depth and not writing it, both sides alike.
+    fire_pipeline: wgpu::RenderPipeline,
     globals_buffer: wgpu::Buffer,
     globals_group: wgpu::BindGroup,
     held_globals_buffer: wgpu::Buffer,
@@ -554,6 +566,55 @@ impl Renderer {
             )
         });
 
+        let fire_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("fire pipeline"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_instanced"),
+                compilation_options: Default::default(),
+                buffers: &instanced_buffers,
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::Less),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_fire"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: color_format,
+                    // Its light added whole, over as much of what is behind
+                    // as it does not hide. The target stays opaque.
+                    blend: Some(wgpu::BlendState {
+                        color: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::One,
+                            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                            operation: wgpu::BlendOperation::Add,
+                        },
+                        alpha: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::Zero,
+                            dst_factor: wgpu::BlendFactor::One,
+                            operation: wgpu::BlendOperation::Add,
+                        },
+                    }),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+
         let white = Image::new(1, 1, [255; 4]);
         let (material_group, material_texture) =
             Self::make_material_group(gpu, &material_layout, &sampler, &[white]);
@@ -565,6 +626,7 @@ impl Renderer {
             sky_pipeline,
             pipeline,
             instance_pipelines,
+            fire_pipeline,
             globals_buffer,
             globals_group,
             held_globals_buffer,
@@ -845,15 +907,21 @@ impl Renderer {
             let Some(Some(mesh)) = self.dynamic_meshes.get(batch.mesh_slot as usize) else {
                 continue;
             };
-            let pipeline = instance_pipeline_index(batch.glow, batch.mirrored);
-            if bound != Some(pipeline) {
-                pass.set_pipeline(&self.instance_pipelines[pipeline]);
+            // Fire is seen from both sides, so mirrored or not is all one.
+            let (index, pipeline) = if batch.fire {
+                (self.instance_pipelines.len(), &self.fire_pipeline)
+            } else {
+                let index = instance_pipeline_index(batch.glow, batch.mirrored);
+                (index, &self.instance_pipelines[index])
+            };
+            if bound != Some(index) {
+                pass.set_pipeline(pipeline);
                 if bound.is_none() {
                     pass.set_bind_group(0, globals, &[]);
                     pass.set_bind_group(1, &self.material_group, &[]);
                     pass.set_vertex_buffer(1, instances.buffer.slice(..));
                 }
-                bound = Some(pipeline);
+                bound = Some(index);
             }
             pass.set_vertex_buffer(0, mesh.vertices.slice(..));
             pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
@@ -913,7 +981,7 @@ impl Renderer {
 
     /// As render_with_ui, plus the scene.
     ///
-    /// Order: static world, world instances (lit, then glowing), held
+    /// Order: static world, world instances (lit, glowing, then fire), held
     /// instances (over the world, sorted only against each other), then `ui`.
     /// The scene's extra lights (see [`Scene::light`]) light the static world
     /// and every lit instance. An empty `scene` costs nothing and gives

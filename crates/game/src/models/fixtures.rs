@@ -6,7 +6,7 @@
 
 use super::brute::{hull, lid};
 use super::*;
-use crate::textures::town as sheet;
+use crate::textures::{fire::COALS, town as sheet};
 
 const PAINTED: Mat = Mat::new(layer::TOWN, 1.0, 1.0, 1.0);
 const L: u32 = layer::TOWN;
@@ -554,7 +554,8 @@ pub const BRAZIER_FIRE: Vec3 = Vec3::new(0.0, 0.6, 0.0);
 
 /// An iron fire bowl on three legs: hammered iron, its rim rolled over,
 /// the legs splayed and curled at the feet, an iron ring bracing them. Its
-/// coals are [`Model::Embers`] and its fire the torch's [`Model::Flame`].
+/// coals are [`Model::Embers`] and its fire is put together as a torch's
+/// ([`crate::fire`]).
 pub(super) fn brazier(art: &mut Art) {
     for k in 0..3 {
         let a = TAU * k as f32 / 3.0 + PI / 3.0;
@@ -618,14 +619,11 @@ pub(super) fn brazier(art: &mut Art) {
     });
 }
 
-/// A bed of coals in the brazier's bowl, drawn glowing: a low heap broken
-/// into lumps, crusted dark in places and glowing through the cracks, a
-/// few loose coals on top. Its colours are baked in: yellow-orange where
-/// it burns hottest, deep red, and the dark of the crust.
+/// A bed of coals in the brazier's bowl, drawn glowing: a low heap, a few
+/// loose lumps on top, wearing a picture of charcoal crusted dark with the
+/// fire showing in the gaps and the cracks. No two lumps burn alike, and
+/// the heap is hottest at its middle.
 pub(super) fn embers(art: &mut Art) {
-    let hot = Vec3::new(1.0, 0.62, 0.2);
-    let warm = Vec3::new(0.85, 0.3, 0.07);
-    let crust = Vec3::new(0.2, 0.09, 0.04);
     let first = art.mesh.vertices.len();
     art.lathe(
         Affine3A::IDENTITY,
@@ -638,7 +636,7 @@ pub(super) fn embers(art: &mut Art) {
         ],
         9,
         0.0,
-        Mat::new(layer::PLAIN, 1.0, 1.0, 1.0),
+        Mat::new(layer::FIRE, 1.0, 1.0, 1.0),
     );
     for (i, (x, z, turn, size)) in [
         (0.06f32, -0.04f32, 0.3f32, 0.034f32),
@@ -660,37 +658,16 @@ pub(super) fn embers(art: &mut Art) {
             Vec2::new(size, size * 0.8),
             size * 0.9,
             Vec2::new(size * 0.7, size * 0.6),
-            Mat::new(layer::PLAIN, 1.0, 1.0, 1.0),
+            Mat::new(layer::FIRE, 1.0, 1.0, 1.0),
         );
     }
-    // Colour each face by a hash of where it is: most of it glowing, the
-    // hottest where it faces up, crust in patches.
-    let n = art.mesh.vertices.len();
-    for t in (0..art.mesh.indices.len()).step_by(3) {
-        let i = art.mesh.indices[t] as usize;
-        if i < first {
-            continue;
-        }
-        let tri = [0, 1, 2]
-            .map(|k| Vec3::from(art.mesh.vertices[art.mesh.indices[t + k] as usize].position));
-        let mid = (tri[0] + tri[1] + tri[2]) / 3.0;
-        let key = (mid * 997.0).as_ivec3();
-        let r = ((key.x.wrapping_mul(73_856_093)
-            ^ key.y.wrapping_mul(19_349_663)
-            ^ key.z.wrapping_mul(83_492_791))
-        .rem_euclid(1000)) as f32
-            / 1000.0;
-        let up = Vec3::from(art.mesh.vertices[i].normal).y.max(0.0);
-        let colour = if r < 0.28 {
-            crust * (0.8 + 0.4 * r)
-        } else {
-            warm.lerp(hot, (0.4 * up + 0.8 * (r - 0.28)).min(1.0))
-        };
-        for k in 0..3 {
-            let v = art.mesh.indices[t + k] as usize;
-            if v < n {
-                art.mesh.vertices[v].tint = colour.to_array();
-            }
-        }
+    // The picture lies over the heap as seen from above, and a little of it
+    // is drawn down the sides of the lumps so that they do not smear.
+    for v in &mut art.mesh.vertices[first..] {
+        let p = Vec3::from(v.position);
+        let at = Vec2::new(p.x + 0.4 * (p.y - 0.6), p.z + 0.7 * (p.y - 0.6)) / 0.36 + 0.5;
+        v.uv = COALS.uv(at.x, at.y);
+        let out = (p.x.hypot(p.z) / 0.172).min(1.0);
+        v.tint = Vec3::new(1.0, 1.0 - 0.25 * out, 1.0 - 0.4 * out).to_array();
     }
 }

@@ -258,7 +258,7 @@ pub(super) fn chest_lid(art: &mut Art) {
     }
 }
 
-/// Where a [`Model::Flame`] sits on a [`Model::Sconce`], in the sconce's
+/// Where a flame's foot stands on a [`Model::Sconce`], in the sconce's
 /// model space: on top of the stick's charred head.
 pub const SCONCE_FLAME_BASE: Vec3 = Vec3::new(0.0, 1.075, -0.196);
 
@@ -381,71 +381,4 @@ pub(super) fn torch_stick(art: &mut Art, foot: Vec3, top: Vec3, profile: &[(f32,
             }
         });
     });
-}
-
-/// A torch's flame, drawn glowing (unlit): a tall bright yellow core at
-/// its base, as wide there as the torch's head, under a curling main
-/// tongue and two lesser ones, yellow low down and deepening to orange-red
-/// at the tips. About 0.08 across and 0.26 tall (a little less as it
-/// flickers), its base on the origin. Its faces carry their own shading.
-pub(super) fn flame(art: &mut Art) {
-    let first = art.mesh.vertices.len();
-    let heart = Mat::new(layer::PLAIN, 1.0, 0.92, 0.58);
-    let tongue = Mat::new(layer::PLAIN, 1.0, 0.5, 0.15);
-    let tip = Mat::new(layer::PLAIN, 0.95, 0.36, 0.08);
-    let p = Vec3::new;
-
-    art.smooth(85.0, |art| {
-        art.sweep(
-            &[
-                (p(0.0, 0.0, 0.0), 0.02, 0.02),
-                (p(0.0, 0.03, 0.0), 0.034, 0.032),
-                (p(0.004, 0.075, 0.002), 0.04, 0.037),
-                (p(-0.006, 0.125, 0.004), 0.034, 0.031),
-                (p(0.007, 0.175, -0.003), 0.021, 0.019),
-                (p(-0.003, 0.222, 0.002), 0.009, 0.008),
-                (p(0.003, 0.26, 0.0), 0.0, 0.0),
-            ],
-            7,
-            0.0,
-            Vec3::Z,
-            true,
-            tongue,
-        );
-        for (side, reach) in [(1.0f32, 0.19f32), (-1.0, 0.165)] {
-            let s = |x: f32| x * side;
-            art.sweep(
-                &[
-                    (p(s(0.012), 0.03, 0.006), 0.02, 0.018),
-                    (p(s(0.026), 0.07, 0.004), 0.022, 0.02),
-                    (p(s(0.036), 0.115, -0.002), 0.015, 0.013),
-                    (p(s(0.03), reach - 0.03, -0.004), 0.007, 0.006),
-                    (p(s(0.022), reach, -0.004), 0.0, 0.0),
-                ],
-                6,
-                0.0,
-                Vec3::Z,
-                true,
-                tip,
-            );
-        }
-        art.ball(
-            p(0.0, 0.072, 0.0),
-            Vec3::new(0.028, 0.066, 0.028),
-            7,
-            4,
-            heart,
-        );
-    });
-    // Baked shading: a touch lighter where it faces up, and the colour
-    // deepening from yellow at the base to orange-red at the tips.
-    for v in &mut art.mesh.vertices[first..] {
-        let h = (v.position[1] / 0.26).clamp(0.0, 1.0);
-        let k = 0.9 + 0.1 * v.normal[1];
-        v.tint = [
-            v.tint[0] * k * (1.0 - 0.12 * h),
-            v.tint[1] * k * (1.0 - 0.45 * h),
-            v.tint[2] * k * (1.0 - 0.7 * h),
-        ];
-    }
 }

@@ -16,6 +16,7 @@ use crate::{
         Attack, Combat, EnemyKind, Fighter, GUARD_BREAK_TIME, HURT_TIME, Outcome, Shot, ShotKind,
         Stance, Stroke, Swing,
     },
+    fire::{Flame, Seen},
     forms::Form,
     gear::Base,
     inventory_ui::rarity_color,
@@ -1232,16 +1233,14 @@ const TORCH_REST: Grip = Grip::new(-0.4, -0.495, -0.43, -0.372, -0.12, 0.0);
 /// [`crate::world::HAND_TORCH`]).
 pub const HELD_TORCH_FLAME: Vec3 = Vec3::new(-0.3604, 0.559, 0.1271);
 
-/// The held flame's size against a wall torch's ([`Model::Flame`] as
-/// built): it burns half an arm from the eye, where a flame as big as one
-/// on a wall would fill a corner of the view.
+/// The held flame's size against a wall torch's: it burns half an arm from
+/// the eye, where a flame as big as one on a wall would fill a corner of
+/// the view.
 const HELD_FLAME_SIZE: f32 = 0.55;
 
-/// How high a [`Model::Flame`]'s bright heart is over its base, as built.
+/// How high a flame's bright heart is over its foot, at a wall torch's size.
 #[cfg(test)]
 const FLAME_HEART: f32 = 0.072;
-/// The held flame's own colour, drawn glowing: as a wall torch's.
-const HELD_FLAME_GLOW: Vec3 = Vec3::new(1.5, 1.2, 1.0);
 /// How far the held flame is blown back towards the eye while the player
 /// moves, in radians.
 const FLAME_DRAG: f32 = 0.18;
@@ -1266,19 +1265,19 @@ fn held_flicker(time: f32) -> f32 {
         + 0.025 * (time * 23.9 + 2.3).sin()
 }
 
-/// The held flame's transform in view space, on the head of the torch
-/// posed by `torch`, at `time`: standing upright however the torch leans,
-/// as fire does, stretching and leaning as it burns as a wall torch's
-/// flame does, and blown back a little towards the eye while the player
-/// moves.
-pub fn held_flame_pose(torch: Mat4, time: f32, moving: bool) -> Mat4 {
-    let base = torch.transform_point3(models::HAND_TORCH_FLAME_BASE);
-    let f = held_flicker(time);
+/// The held flame in view space, on the head of the torch posed by `torch`,
+/// at `time`: standing upright however the torch leans, as fire does,
+/// leaning this way and that as it burns, and blown back a little towards
+/// the eye while the player moves.
+pub fn held_flame(torch: Mat4, time: f32, moving: bool) -> Flame {
     let drag = if moving { FLAME_DRAG } else { 0.0 };
-    Mat4::from_translation(base)
-        * Mat4::from_rotation_x(drag)
-        * Mat4::from_rotation_z(0.12 * (time * 5.1).sin())
-        * Mat4::from_scale(Vec3::new(1.0, 0.8 + 0.6 * (f - 0.86), 1.0) * HELD_FLAME_SIZE)
+    let lean = Mat4::from_rotation_x(drag) * Mat4::from_rotation_z(0.1 * (time * 2.3).sin());
+    Flame {
+        foot: torch.transform_point3(models::HAND_TORCH_FLAME_BASE),
+        up: lean.transform_vector3(Vec3::Y),
+        size: HELD_FLAME_SIZE,
+        phase: 0.0,
+    }
 }
 
 /// Adds the torch in the player's off hand, burning, unless they are dead:
@@ -1297,12 +1296,8 @@ pub fn draw_held_torch(
     }
     let pose = torch_pose(time, player_moving);
     scene.draw_held(models.id(Model::HandTorch), pose, held_tint(fighter));
-    let glow = HELD_FLAME_GLOW * (0.85 + 0.15 * held_flicker(time)) * brightness.clamp(0.0, 1.0);
-    scene.draw_held_glow(
-        models.id(Model::Flame),
-        held_flame_pose(pose, time, player_moving),
-        glow,
-    );
+    let glow = held_flicker(time) * brightness.clamp(0.0, 1.0);
+    held_flame(pose, time, player_moving).draw(scene, models, Seen::InHand, time, glow);
 }
 
 #[cfg(test)]
@@ -2247,7 +2242,7 @@ mod tests {
             assert_eq!(part.model, model);
             // Out on the floor: only the glint glows, and nothing lights.
             assert!(look.parts().all(|p| !p.glow || p.model == Model::Glint));
-            assert!(look.parts().all(|p| p.model != Model::Flame));
+            assert!(look.parts().all(|p| !matches!(p.model, Model::Fire(_))));
             assert!(look.light.is_none());
             let length = part.transform.transform_vector3(Vec3::Y);
             if model == Model::HandTorch {
@@ -2425,11 +2420,22 @@ mod tests {
             .collect()
     }
 
-    /// The held torch and its flame in view space, at `time`.
+    /// The held torch and the tongues of its flame in view space, at
+    /// `time`.
     fn held_torch(time: f32, moving: bool) -> Vec<Vec3> {
         let torch = torch_pose(time, moving);
         let mut points = posed(Model::HandTorch, torch);
-        points.extend(posed(Model::Flame, held_flame_pose(torch, time, moving)));
+        let tongue = |pose| {
+            // The picture is black to a quarter of the way in from either
+            // side of its card and a tenth down from its top.
+            let seen = Mat4::from_scale(Vec3::new(0.5, 0.9, 1.0));
+            posed(Model::Fire(models::Blaze::Tongue(0)), pose * seen)
+        };
+        for (card, pose, _) in held_flame(torch, time, moving).cards(time, Vec3::ZERO) {
+            if matches!(card, models::Blaze::Tongue(_)) {
+                points.extend(tongue(pose));
+            }
+        }
         points
     }
 
@@ -2490,18 +2496,16 @@ mod tests {
     fn the_held_flame_stands_upright_on_the_torch_s_head_and_flickers() {
         for moving in [false, true] {
             let torch = torch_pose(0.4, moving);
-            let flame = held_flame_pose(torch, 0.4, moving);
+            let flame = held_flame(torch, 0.4, moving);
             // Its foot on the head, however the torch leans.
-            let foot = at(flame, Vec3::ZERO);
-            assert!((foot - at(torch, models::HAND_TORCH_FLAME_BASE)).length() < 1e-5);
+            assert!((flame.foot - at(torch, models::HAND_TORCH_FLAME_BASE)).length() < 1e-5);
             // It rises, leaning back towards the eye on the move.
-            let up = flame.transform_vector3(Vec3::Y).normalize();
-            assert!(up.y > 0.95, "{up}");
-            assert_eq!(up.z > 0.05, moving, "{up}");
+            assert!(flame.up.y > 0.95, "{}", flame.up);
+            assert_eq!(flame.up.z > 0.05, moving, "{}", flame.up);
         }
-        // It stirs and swells with time.
-        let flame = |t| held_flame_pose(torch_pose(t, false), t, false);
-        assert!(!flame(0.0).abs_diff_eq(flame(0.3), 1e-4));
+        // It stirs with time.
+        let up = |t| held_flame(torch_pose(t, false), t, false).up;
+        assert!(up(0.0).distance(up(0.3)) > 1e-3);
     }
 
     #[test]
@@ -2550,8 +2554,9 @@ mod tests {
         let without = count(false, &combat);
         assert_eq!(without.len(), 1);
         let with = count(true, &combat);
-        assert_eq!(with.len(), 3);
-        assert_eq!(with.iter().filter(|i| i.glow).count(), 1);
+        assert_eq!(with.iter().filter(|i| !i.glow).count(), 2);
+        assert!(with.iter().filter(|i| i.fire).count() >= 6);
+        assert!(with.iter().all(|i| i.fire == i.glow));
         // Nothing lights: the carried light is the world's to throw.
         let mut scene = Scene::new();
         draw_held_torch(&mut scene, &models, &combat.fighter, 0.5, false, 1.0);
@@ -2559,7 +2564,7 @@ mod tests {
         // The flame fades with the light.
         let mut dark = Scene::new();
         draw_held_torch(&mut dark, &models, &combat.fighter, 0.5, false, 0.0);
-        assert_eq!(dark.instances()[1].tint, Vec3::ZERO);
+        assert!(dark.instances()[1..].iter().all(|i| i.tint == Vec3::ZERO));
         // The dead hold nothing.
         let mut dead = Scene::new();
         let mut fighter = combat.fighter.clone();

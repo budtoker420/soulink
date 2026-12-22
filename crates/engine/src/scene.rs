@@ -12,7 +12,9 @@
 //! Lights added with [`Scene::wall_light`] also stop at the wall they hang
 //! on, so a torch does not shine through into the next corridor.
 //! Instances added with [`Scene::draw_glow`] ignore all light and show their
-//! own colours, still fogged with distance.
+//! own colours, still fogged with distance. Those added with
+//! [`Scene::draw_fire`] are see-through light: a picture painted on black,
+//! laid over whatever is behind it.
 //!
 //! Supported transforms: any finite affine transform (rotation, translation,
 //! uniform or non-uniform scale, shear, mirroring). Normals use the
@@ -87,6 +89,17 @@ pub struct Instance {
     pub held: bool,
     /// Added with [`Scene::draw_glow`]: unlit, shows its own colours.
     pub glow: bool,
+    /// Added with [`Scene::draw_fire`]: unlit, and its colours are added to
+    /// what is behind it. Always `glow` as well.
+    pub fire: bool,
+}
+
+/// How an instance takes the light: not at all but for `Lit`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Shine {
+    Lit,
+    Glow,
+    Fire,
 }
 
 /// An extra point light in a [`Scene`], as accepted (see [`Scene::light`]).
@@ -209,7 +222,7 @@ impl Scene {
 
     /// Draw `mesh` in the world with `transform` (model to world), its colours multiplied by `tint`.
     pub fn draw(&mut self, mesh: MeshId, transform: Mat4, tint: Vec3) {
-        self.push(mesh, transform, tint, false, false);
+        self.push(mesh, transform, tint, false, Shine::Lit);
     }
 
     /// Draw `mesh` fixed to the camera: `transform` is model to VIEW space
@@ -221,7 +234,7 @@ impl Scene {
     /// the weapon). They use a near plane of [`HELD_NEAR`] and are clipped
     /// beyond [`HELD_FAR`].
     pub fn draw_held(&mut self, mesh: MeshId, transform: Mat4, tint: Vec3) {
-        self.push(mesh, transform, tint, true, false);
+        self.push(mesh, transform, tint, true, Shine::Lit);
     }
 
     /// Draw `mesh` glowing: its colour is the mesh's own colours (texture
@@ -231,19 +244,39 @@ impl Scene {
     /// not light anything else: pair it with [`Scene::light`] for that.
     /// `transform` is model to world, as for [`Scene::draw`].
     pub fn draw_glow(&mut self, mesh: MeshId, transform: Mat4, tint: Vec3) {
-        self.push(mesh, transform, tint, false, true);
+        self.push(mesh, transform, tint, false, Shine::Glow);
     }
 
     /// Draw `mesh` fixed to the camera and glowing: placed as by
     /// [`Scene::draw_held`] (`transform` is model to view space, drawn after
     /// the world and never hidden by it) and coloured as by
     /// [`Scene::draw_glow`] (its own colours times `tint`, whatever the
-    /// light). The flame of a torch in the player's hand.
+    /// light).
     pub fn draw_held_glow(&mut self, mesh: MeshId, transform: Mat4, tint: Vec3) {
-        self.push(mesh, transform, tint, true, true);
+        self.push(mesh, transform, tint, true, Shine::Glow);
     }
 
-    fn push(&mut self, mesh: MeshId, transform: Mat4, tint: Vec3, held: bool, glow: bool) {
+    /// Draw `mesh` as fire: a picture of light painted on black, whose
+    /// colours (times `tint`) are added to whatever is behind it, so black
+    /// shows nothing, edges are as soft as they are painted, and where
+    /// flames overlap they burn hotter. The brighter the picture the more it
+    /// hides, so a flame keeps its colour before a lit wall. Drawn after
+    /// everything solid, hidden by what stands before it and hiding nothing
+    /// itself; seen from both sides; takes no light, and dims with distance.
+    /// `transform` is model to world, as for [`Scene::draw`]: a flat card
+    /// should be turned to the eye by whoever draws it.
+    pub fn draw_fire(&mut self, mesh: MeshId, transform: Mat4, tint: Vec3) {
+        self.push(mesh, transform, tint, false, Shine::Fire);
+    }
+
+    /// Draw `mesh` as fire fixed to the camera: placed as by
+    /// [`Scene::draw_held`] and shown as by [`Scene::draw_fire`]. The flame
+    /// of a torch in the player's hand.
+    pub fn draw_held_fire(&mut self, mesh: MeshId, transform: Mat4, tint: Vec3) {
+        self.push(mesh, transform, tint, true, Shine::Fire);
+    }
+
+    fn push(&mut self, mesh: MeshId, transform: Mat4, tint: Vec3, held: bool, shine: Shine) {
         if !transform.is_finite() || tint.is_nan() {
             return;
         }
@@ -252,7 +285,8 @@ impl Scene {
             transform,
             tint: tint.clamp(Vec3::ZERO, Vec3::splat(MAX_TINT)),
             held,
-            glow,
+            glow: shine != Shine::Lit,
+            fire: shine == Shine::Fire,
         });
     }
 
@@ -334,12 +368,16 @@ pub(crate) struct Batch {
     pub held: bool,
     /// Drawn unlit (with the glow pipeline).
     pub glow: bool,
+    /// Drawn unlit and added to what is behind (with the fire pipeline),
+    /// after every batch that is not.
+    pub fire: bool,
     pub mirrored: bool,
     pub instances: std::ops::Range<u32>,
 }
 
-/// Sort key for an instance: held, glow, mirrored, mesh slot, order added.
-type BatchKey = (bool, bool, bool, u32, u32);
+/// Sort key for an instance: held, fire, glow, mirrored, mesh slot, order
+/// added.
+type BatchKey = (bool, bool, bool, bool, u32, u32);
 
 /// Reusable memory for [`build_batches`].
 #[derive(Debug, Default)]
@@ -350,7 +388,7 @@ pub(crate) struct BatchScratch {
 }
 
 /// Turns `scene` into instance data and draw batches, world batches first
-/// (lit, then glowing), then held ones. `resolve` maps an id to a drawable
+/// (lit, then glowing, then fire), then held ones. `resolve` maps an id to a drawable
 /// mesh slot, or `None` for stale or empty meshes (those instances are
 /// dropped). `view_to_world` places held instances in the world (the inverse
 /// of the camera's view). Within a batch, instances keep the order they were
@@ -385,18 +423,20 @@ pub(crate) fn build_batches(
             normal: normal.to_cols_array_2d(),
             tint: item.tint.to_array(),
         };
-        scratch
-            .sorted
-            .push(((item.held, item.glow, mirrored, slot, seq as u32), raw));
+        let key = (
+            item.held, item.fire, item.glow, mirrored, slot, seq as u32,
+        );
+        scratch.sorted.push((key, raw));
     }
     scratch.sorted.sort_unstable_by_key(|(key, _)| *key);
 
-    for (i, &((held, glow, mirrored, slot, _), raw)) in scratch.sorted.iter().enumerate() {
+    for (i, &((held, fire, glow, mirrored, slot, _), raw)) in scratch.sorted.iter().enumerate() {
         let i = i as u32;
         scratch.instances.push(raw);
         match scratch.batches.last_mut() {
             Some(b)
                 if b.held == held
+                    && b.fire == fire
                     && b.glow == glow
                     && b.mirrored == mirrored
                     && b.mesh_slot == slot =>
@@ -407,6 +447,7 @@ pub(crate) fn build_batches(
                 mesh_slot: slot,
                 held,
                 glow,
+                fire,
                 mirrored,
                 instances: i..i + 1,
             }),
@@ -579,6 +620,29 @@ mod tests {
         assert!(((n * Vec3::Y).normalize() - Vec3::Y).length() < 1e-5);
         let (z, mirrored) = normal_matrix(&Mat4::from_scale(Vec3::ZERO));
         assert!(z.is_finite() && !mirrored);
+    }
+
+    #[test]
+    fn fire_is_drawn_after_everything_solid_and_the_world_before_the_hand() {
+        let mut s = Scene::new();
+        s.draw_held_fire(ID_A, Mat4::IDENTITY, Vec3::ONE);
+        s.draw_held(ID_A, Mat4::IDENTITY, Vec3::ONE);
+        s.draw_fire(ID_A, Mat4::IDENTITY, Vec3::ONE);
+        s.draw_glow(ID_B, Mat4::IDENTITY, Vec3::ONE);
+        s.draw(ID_B, Mat4::IDENTITY, Vec3::ONE);
+        let mut out = BatchScratch::default();
+        build_batches(&s, resolve_gen7, Mat4::IDENTITY, &mut out);
+        let order: Vec<_> = out.batches.iter().map(|b| (b.held, b.glow, b.fire)).collect();
+        assert_eq!(
+            order,
+            [
+                (false, false, false),
+                (false, true, false),
+                (false, true, true),
+                (true, false, false),
+                (true, true, true),
+            ]
+        );
     }
 
     #[test]

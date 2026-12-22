@@ -1,6 +1,6 @@
 //! What the player carries for light: a torch for the off hand and a
-//! lantern for the belt. Both are built unlit; a torch burns with the wall
-//! torch's [`Model::Flame`] set on its head, and a lantern hung at the belt
+//! lantern for the belt. Both are built unlit; a torch burns with a flame
+//! as a wall torch's ([`crate::fire`]) set on its head, and a lantern hung at the belt
 //! is never seen in first person.
 
 use super::props::torch_stick;
@@ -15,7 +15,7 @@ pub(super) const HAND_TORCH_TOP: f32 = 0.36;
 /// is plain wood.
 const HAND_TORCH_WRAP: f32 = 0.03;
 
-/// Where a [`Model::Flame`] sits on a [`Model::HandTorch`], in the torch's
+/// Where a flame's foot stands on a [`Model::HandTorch`], in the torch's
 /// model space: on its charred crown, as on a wall torch.
 pub const HAND_TORCH_FLAME_BASE: Vec3 = Vec3::new(0.0, HAND_TORCH_TOP - 0.005, 0.0);
 
