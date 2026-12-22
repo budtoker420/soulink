@@ -320,7 +320,7 @@ keeps.
 - Controls: attack on the left mouse button or F, guard on the right mouse
   button or Q, dodge on Space, sprint on Shift, R to loose a trait that
   is loosed, and Z and X for the class's two skills once they are trained
-  (section 4.6; the Monk has none yet). Escape pauses (section 4.9); when
+  (section 4.6; only the Barbarian, the Ranger and the Mage have any yet). Escape pauses (section 4.9); when
   the inventory or the full map is open it closes that first.
 
 ### 4.3 Combat
@@ -1233,8 +1233,8 @@ keeps.
   regeneration", "Governs pace and stamina", "Governs spell power,
   cooldowns").
 - **Classes**: the player picks a class at the start of a run. A class sets
-  the character's base attributes and has its own perks and skills (the
-  Monk has no skills yet).
+  the character's base attributes and has its own perks and skills (only
+  the Barbarian, the Ranger and the Mage have skills yet).
 - **The class screen** comes up whenever a new character is to set out:
   from New character on the characters screen (section 4.7), when the game
   opens with nothing saved, and after a death, with the class of the fallen
@@ -1319,10 +1319,10 @@ keeps.
   are for the bow and the legs, the Mage's are all magic, and the Monk's,
   like the Barbarian's but a little less of each, keep a tank standing and
   moving whether it fights with the staff or its fists.
-- **(proposed)** **Skills at 1.0**: two for each class, each done on a key
-  and then waited for; the Monk has none yet, so Z and X do nothing for
-  it, the trainer and the class screen list only its perks and the HUD
-  shows no wells. They are this project's own: the class ideas
+- **(proposed)** **Skills at 1.0**: two each for the Barbarian, the
+  Ranger and the Mage, each done on a key and then waited for; the other
+  classes have none yet, so Z and X do nothing for them, the trainer and
+  the class screen list only their perks and the HUD shows no wells. They are this project's own: the class ideas
   document has none. A skill is learned from the trainer exactly as a perk
   is, by reaching the level and then paying: the first at level 3 for 300
   coin, the second at level 7 for 1,700, so each sits between two perks in
@@ -1389,8 +1389,10 @@ keeps.
     section 4.8.
 - Three classes at 1.0: **Barbarian, Ranger, Mage**. **(proposed)** One per
   attack kind: Barbarian for melee, Ranger for ranged, Mage for magic.
-  **(proposed)** A fourth, the **Monk**, from the class ideas document, is
-  in beside them, without skills yet.
+  **(proposed)** Five more from the class ideas document are in beside
+  them, without skills yet: the **Monk**, the **Apprentice**, the
+  **Necromancer**, the **Swashbuckler** and the **Rogue**. The document's
+  Bard, Cleric and Templar have a line each there and are left for later.
 
   | Class | Identity |
   |---|---|
@@ -1977,7 +1979,7 @@ sight elixir's one timer.
 Stated goal: every system works alongside the others successfully.
 
 **(proposed)** Testable form, given that layers are endless: with each of the
-four classes, a run plays through the whole first layer, beats its boss,
+eight classes, a run plays through the whole first layer, beats its boss,
 takes the portal to [Town], trains and trades there, and carries on into the
 second layer with no known crashes. Along the way floors
 generate, the player fights, loots, levels up, finds secret rooms, descends,
@@ -1996,8 +1998,10 @@ currency to the next one.
   long each waits and how hard each hits. The class ideas document has
   none to take them from; the nearest thing to one there is
   Bloodinfused's rage, loosed on a key.
-- Starting passives for the Barbarian and the Ranger. Only the Mage has one.
-- The Monk's skills: it has none yet. And whether its fists should grow
+- Starting passives for the Barbarian, the Ranger and the Monk, who have
+  none.
+- Skills for the Monk, the Apprentice, the Necromancer, the Swashbuckler and
+  the Rogue, who have none yet. And whether its fists should grow
   with depth as a weapon does, or Ironfist's Strength is growth enough.
 - Whether the Mage's Vitality should be raised and Cracked the Books made
   to take its 7 points openly, so the sheet shows the price.

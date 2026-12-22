@@ -11,6 +11,35 @@ spec (`docs/SPEC.md`) holds the current ones.
 
 ### 22 December 2026
 
+#### Four more classes
+
+- **The Apprentice** picks one kind of weapon on the class screen and makes
+  it its own: a little harder and quicker with every level, and any other
+  weaker and slower. Its kit, its loot and the merchant's goods go by it.
+  *Well Disciplined* gives three points in every attribute for no plate and
+  no mail, and *Spell Specialization* takes up a staff or a wand.
+- **The Necromancer** raises its dead: four in ten of those it slays by its
+  own blow get up and fight for it for ten seconds, more at once with more
+  Intelligence. With *Gravelord* some of them are elites, and so are more
+  of the living.
+- **The Swashbuckler** quickens with one-handed blades, and a blow that
+  lands lets the next follow at once while there is stamina for it.
+  *Captain* brings a deckhand who strikes twice when you do, and *Parrrley*
+  a flintlock on R.
+- **The Rogue** poisons with light weapons, more with every hit. *Barter*
+  pays the merchants in treasure and has better luck with loot, and *Thief*
+  trades on the black market.
+- **Allies** fight with a mind of their own and stay out of your view.
+  Enemies go for whichever is nearer, you or them.
+- **Daggers**, a twelfth kind of weapon in seven forms, quicker and shorter
+  than a sword. Skeletons carry them from the second floor down.
+- **Smoke bombs and venom vials**, for the Rogue alone.
+- **The class screen** shows four cards at a time under a strip of all
+  eight emblems, and slides to the rest.
+- The new classes have four perks each and no skills on Z and X yet. The
+  Bard, the Cleric and the Templar, a line each in the class ideas, are
+  not in.
+
 #### Blood, sparks and dust
 
 - **Blows throw something up.** Flesh bleeds, more for a harder blow and

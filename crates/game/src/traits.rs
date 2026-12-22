@@ -9,8 +9,8 @@
 //! asks it what that is worth ([`boons`], [`attributes`], [`life_steal`] and
 //! the rest); nothing here knows about the world.
 //!
-//! A **passive** comes with the class itself ([`passive`]). Only the Mage
-//! has one.
+//! A **passive** comes with the class itself ([`passive`]). The
+//! Barbarian, the Ranger and the Monk have none.
 //!
 //! The numbers are the class ideas document's drafts, fitted to this game's
 //! scale (a point of Vitality is 10 health here), and will be tuned.

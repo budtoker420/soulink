@@ -23,9 +23,10 @@ The full design is in [docs/SPEC.md](docs/SPEC.md) and the look is described in
 A run goes down through endless layers of five floors, with sub-bosses on the
 way and a boss on the fifth. Beating the boss opens a portal to a town where the
 player trains and trades before the next layer. Death ends the run, and a small
-share of its currency passes to the next one. Three classes are planned for 1.0,
-Barbarian, Ranger and Mage, and a fourth, the Monk, is in but has no skills
-yet.
+share of its currency passes to the next one. There are eight classes to
+play: the Barbarian, the Ranger and the Mage, planned for 1.0, and beside them
+the Monk, the Apprentice, the Necromancer, the Swashbuckler and the Rogue, who
+have no skills on a key yet.
 
 Everything seen and heard is generated in code: textures, models and sounds.
 There is no painted art and no recorded audio. The look aims at a PC
@@ -70,12 +71,12 @@ Working today:
   charge to be sidestepped, dodged or parried.
 - **Loot**: generated items with rarities, equipment slots (the back among
   them, for a cloak or a quiver), a backpack and a belt, chests, drops,
-  potions, and an inventory screen with a character sheet. Eleven kinds of
+  potions, and an inventory screen with a character sheet. Twelve kinds of
   weapon: the Barbarian's sword, axe, mace, greataxe, spear and
-  warhammer, the Ranger's bow and crossbow, the Mage's staff and wand, and
-  the Monk's quarterstaff. Each comes in at least six forms, seventy in
-  all, from a hatchet to an executioner's axe, and every one is modelled as
-  what its name says.
+  warhammer, the Ranger's bow and crossbow, the Mage's staff and wand,
+  the Monk's quarterstaff and the Rogue's dagger. Each comes in at least
+  six forms, seventy-seven in all, from a hatchet to an executioner's axe,
+  and every one is modelled as what its name says.
 - **Gear**: every piece but a weapon is made as one of a hundred and twenty bases,
   each modelled as what its name says.
   Armour comes in plate, mail, leather and cloth for every slot (a helm, a
@@ -105,8 +106,15 @@ Working today:
   Apprentice, the Necromancer, the Swashbuckler and the Rogue, each one
   row in a table: attributes, starting kit, what its loot and the merchant
   lean to, its passive and its emblem. The Monk is tanky and fights with a
-  quarterstaff or its fists, which hit harder than anyone else's.
-- **Weapons that move as themselves**: each of the eleven kinds has its own
+  quarterstaff or its fists, which hit harder than anyone else's. The
+  Apprentice picks one kind of weapon for the run and grows with it. The
+  Necromancer's slain may get up and fight for it. The Swashbuckler's
+  blades follow blow with blow for as long as the stamina lasts, and the
+  Rogue's light weapons poison, more with every hit.
+- **Allies**: the Necromancer's raised dead and a Swashbuckler Captain's
+  deckhand fight beside the player with a mind of their own, and enemies go
+  for whichever is nearer.
+- **Weapons that move as themselves**: each of the twelve kinds has its own
   swings, thrusts, shots or casts, more than one way of making each, its
   own guard and heavy, and an enemy carrying one fights to match.
 - **Growth**: experience for kills, chests and secret rooms, levels, and
@@ -127,7 +135,12 @@ Working today:
   Barbarian, Big Game Hunter for the Ranger, Powersurge or Believer for the
   Mage, who also starts with a passive, Cracked the Books, and Ironfist
   (no weapons, Strength for every floor done bare-handed) or Master's
-  Disciple (twice the experience, no coin found) for the Monk.
+  Disciple (twice the experience, no coin found) for the Monk. The
+  Apprentice has Well Disciplined and Spell Specialization, the Necromancer
+  Gravelord (some of the raised are elites, and so are more of the living),
+  the Swashbuckler Captain (the deckhand) and Parrrley (a flintlock on R),
+  and the Rogue Barter (treasure for payment, and more of it) and Thief (a
+  black market instead of honest merchants).
 - **Town**: a market square under a night sky, safe, between layers,
   reached by the portal a layer's boss leaves behind. A merchant buys and sells potions, weapons,
   armour and lights, a trainer teaches perks and skills, a jeweller pays
