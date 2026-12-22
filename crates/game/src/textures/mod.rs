@@ -7,8 +7,9 @@
 //! and blended mips. Every layer is deterministic.
 //!
 //! There are three kinds of layer, each with its own files:
-//! - [`world`]: the dungeon's surfaces. Walls and floors repeat once per
-//!   tile, so these tile seamlessly in both directions.
+//! - [`world`] and [`strata`]: the dungeon's surfaces. Walls and
+//!   floors repeat once per tile, so these tile seamlessly in both
+//!   directions.
 //! - [`materials`]: finishes shared by models, which project them at a
 //!   fixed texel density, so these tile too.
 //! - skins ([`skeleton`], [`ghoul`], [`brute`], [`lord`]) and [`gear`]:
@@ -32,6 +33,7 @@ pub mod lord;
 mod materials;
 pub mod props;
 pub mod skeleton;
+mod strata;
 pub mod town;
 pub mod townscape;
 mod world;
@@ -45,6 +47,12 @@ pub use self::{
     materials::{bone, cloth, flesh, iron, leather, plain, steel, wood},
     props::props,
     skeleton::skeleton_skin,
+    strata::{
+        cave_ceiling, cave_floor, cave_floor_2, cave_floor_3, cave_wall, cave_wall_2, cave_wall_3,
+        crypt_ceiling, crypt_floor, crypt_floor_2, crypt_floor_3, crypt_wall, crypt_wall_2,
+        crypt_wall_3, deep_ceiling, deep_floor, deep_floor_2, deep_floor_3, deep_wall, deep_wall_2,
+        deep_wall_3,
+    },
     town::town,
     townscape::{crown, earth, gate, plaster, shingles, thatch, window_pane},
     world::{
@@ -229,13 +237,84 @@ pub mod layer {
     pub const COBBLES_OVERGROWN: u32 = 41;
     pub const COBBLES_OVERGROWN_2: u32 = 42;
     pub const COBBLES_OVERGROWN_3: u32 = 43;
+    /// The Crypt's walls: big pale dressed blocks under a carved band. The
+    /// variants fit beside each other either way, as the wall's do.
+    #[allow(dead_code)]
+    pub const CRYPT_WALL: u32 = 44;
+    #[allow(dead_code)]
+    pub const CRYPT_WALL_2: u32 = 45;
+    #[allow(dead_code)]
+    pub const CRYPT_WALL_3: u32 = 46;
+    /// The Crypt's floor: dark crazy paving inlaid with pale bands. The
+    /// variants fit on every side, as the floor's do.
+    #[allow(dead_code)]
+    pub const CRYPT_FLOOR: u32 = 47;
+    #[allow(dead_code)]
+    pub const CRYPT_FLOOR_2: u32 = 48;
+    #[allow(dead_code)]
+    pub const CRYPT_FLOOR_3: u32 = 49;
+    /// Plain large slabs overhead.
+    #[allow(dead_code)]
+    pub const CRYPT_CEILING: u32 = 50;
+    /// The Caves' walls: living rock in broken layers, mossy low down.
+    #[allow(dead_code)]
+    pub const CAVE_WALL: u32 = 51;
+    #[allow(dead_code)]
+    pub const CAVE_WALL_2: u32 = 52;
+    #[allow(dead_code)]
+    pub const CAVE_WALL_3: u32 = 53;
+    /// The Caves' floor: gravel and trodden earth.
+    #[allow(dead_code)]
+    pub const CAVE_FLOOR: u32 = 54;
+    #[allow(dead_code)]
+    pub const CAVE_FLOOR_2: u32 = 55;
+    #[allow(dead_code)]
+    pub const CAVE_FLOOR_3: u32 = 56;
+    /// Rough rock overhead.
+    #[allow(dead_code)]
+    pub const CAVE_CEILING: u32 = 57;
+    /// The Burning Deep's walls: black blocks split by heat.
+    #[allow(dead_code)]
+    pub const DEEP_WALL: u32 = 58;
+    #[allow(dead_code)]
+    pub const DEEP_WALL_2: u32 = 59;
+    #[allow(dead_code)]
+    pub const DEEP_WALL_3: u32 = 60;
+    /// The Burning Deep's floor: basalt slabs, a few cracks dull red.
+    #[allow(dead_code)]
+    pub const DEEP_FLOOR: u32 = 61;
+    #[allow(dead_code)]
+    pub const DEEP_FLOOR_2: u32 = 62;
+    #[allow(dead_code)]
+    pub const DEEP_FLOOR_3: u32 = 63;
+    /// Sooted rock overhead.
+    #[allow(dead_code)]
+    pub const DEEP_CEILING: u32 = 64;
     /// How many layers there are.
-    pub const COUNT: u32 = 44;
+    pub const COUNT: u32 = 65;
 
     /// The wall variants, for picking one per face.
     pub const WALLS: [u32; 3] = [WALL, WALL_2, WALL_3];
     /// The floor variants, for picking one per tile.
     pub const FLOORS: [u32; 3] = [FLOOR, FLOOR_2, FLOOR_3];
+    /// The Crypt's wall variants, for picking one per face.
+    #[allow(dead_code)]
+    pub const CRYPT_WALLS: [u32; 3] = [CRYPT_WALL, CRYPT_WALL_2, CRYPT_WALL_3];
+    /// The Crypt's floor variants, for picking one per tile.
+    #[allow(dead_code)]
+    pub const CRYPT_FLOORS: [u32; 3] = [CRYPT_FLOOR, CRYPT_FLOOR_2, CRYPT_FLOOR_3];
+    /// The Caves' wall variants, for picking one per face.
+    #[allow(dead_code)]
+    pub const CAVE_WALLS: [u32; 3] = [CAVE_WALL, CAVE_WALL_2, CAVE_WALL_3];
+    /// The Caves' floor variants, for picking one per tile.
+    #[allow(dead_code)]
+    pub const CAVE_FLOORS: [u32; 3] = [CAVE_FLOOR, CAVE_FLOOR_2, CAVE_FLOOR_3];
+    /// The Burning Deep's wall variants, for picking one per face.
+    #[allow(dead_code)]
+    pub const DEEP_WALLS: [u32; 3] = [DEEP_WALL, DEEP_WALL_2, DEEP_WALL_3];
+    /// The Burning Deep's floor variants, for picking one per tile.
+    #[allow(dead_code)]
+    pub const DEEP_FLOORS: [u32; 3] = [DEEP_FLOOR, DEEP_FLOOR_2, DEEP_FLOOR_3];
     /// The cobble variants, for picking one per tile.
     pub const COBBLE_SET: [u32; 3] = [COBBLES, COBBLES_2, COBBLES_3];
     /// The cobble variants by how overgrown: bare, mossy, overgrown. A
@@ -352,6 +431,27 @@ pub const LAYERS: [Layer; layer::COUNT as usize] = [
         "cobbles-overgrown-3",
         cobbles_overgrown_3,
     ),
+    Layer::tiled(layer::CRYPT_WALL, "crypt-wall", crypt_wall),
+    Layer::tiled(layer::CRYPT_WALL_2, "crypt-wall-2", crypt_wall_2),
+    Layer::tiled(layer::CRYPT_WALL_3, "crypt-wall-3", crypt_wall_3),
+    Layer::tiled(layer::CRYPT_FLOOR, "crypt-floor", crypt_floor),
+    Layer::tiled(layer::CRYPT_FLOOR_2, "crypt-floor-2", crypt_floor_2),
+    Layer::tiled(layer::CRYPT_FLOOR_3, "crypt-floor-3", crypt_floor_3),
+    Layer::tiled(layer::CRYPT_CEILING, "crypt-ceiling", crypt_ceiling),
+    Layer::tiled(layer::CAVE_WALL, "cave-wall", cave_wall),
+    Layer::tiled(layer::CAVE_WALL_2, "cave-wall-2", cave_wall_2),
+    Layer::tiled(layer::CAVE_WALL_3, "cave-wall-3", cave_wall_3),
+    Layer::tiled(layer::CAVE_FLOOR, "cave-floor", cave_floor),
+    Layer::tiled(layer::CAVE_FLOOR_2, "cave-floor-2", cave_floor_2),
+    Layer::tiled(layer::CAVE_FLOOR_3, "cave-floor-3", cave_floor_3),
+    Layer::tiled(layer::CAVE_CEILING, "cave-ceiling", cave_ceiling),
+    Layer::tiled(layer::DEEP_WALL, "deep-wall", deep_wall),
+    Layer::tiled(layer::DEEP_WALL_2, "deep-wall-2", deep_wall_2),
+    Layer::tiled(layer::DEEP_WALL_3, "deep-wall-3", deep_wall_3),
+    Layer::tiled(layer::DEEP_FLOOR, "deep-floor", deep_floor),
+    Layer::tiled(layer::DEEP_FLOOR_2, "deep-floor-2", deep_floor_2),
+    Layer::tiled(layer::DEEP_FLOOR_3, "deep-floor-3", deep_floor_3),
+    Layer::tiled(layer::DEEP_CEILING, "deep-ceiling", deep_ceiling),
 ];
 
 /// Every texture layer, indexed by the constants in [`layer`].
@@ -846,6 +946,20 @@ mod tests {
             layer::HOUSE_STONE,
             layer::RAMPART,
             layer::SHINGLES,
+            layer::CRYPT_WALL,
+            layer::CRYPT_WALL_2,
+            layer::CRYPT_WALL_3,
+            layer::CRYPT_FLOOR,
+            layer::CRYPT_FLOOR_2,
+            layer::CRYPT_FLOOR_3,
+            layer::CRYPT_CEILING,
+            layer::DEEP_WALL,
+            layer::DEEP_WALL_2,
+            layer::DEEP_WALL_3,
+            layer::DEEP_FLOOR,
+            layer::DEEP_FLOOR_2,
+            layer::DEEP_FLOOR_3,
+            layer::DEEP_CEILING,
         ];
         let n = SIZE;
         // Mean difference between column (or row) `a` and `b`.

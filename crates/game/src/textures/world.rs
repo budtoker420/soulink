@@ -104,7 +104,7 @@ pub(super) fn arris(inner: f32, bevel: f32) -> f32 {
 /// variants. Every variant of one layout has the same courses, and in each
 /// course the same stone across the side edges; the stones between, and
 /// how some are split into smaller pieces, are each variant's own.
-struct Masonry {
+pub(super) struct Masonry {
     rows: Vec<Row>,
 }
 
@@ -150,7 +150,7 @@ impl Masonry {
     /// cut into stones from `widths.0` to `widths.1` units wide, of which
     /// about `split` are split into smaller pieces. Everything shared comes
     /// from `shared`; the variant's own stones from `own`.
-    fn new(
+    pub(super) fn new(
         rows: u32,
         row_jitter: f32,
         widths: (f32, f32),
@@ -255,7 +255,7 @@ impl Masonry {
 
     /// The stone under (`x`, `y`), wrapping both ways, and how far across
     /// and down it the point is (0..1).
-    fn locate(&self, x: f32, y: f32) -> (Cell, f32, f32) {
+    pub(super) fn locate(&self, x: f32, y: f32) -> (Cell, f32, f32) {
         let (x, y) = (x.rem_euclid(S), y.rem_euclid(S));
         let r = self.rows.iter().rposition(|c| c.top <= y).unwrap_or(0);
         let row = &self.rows[r];
@@ -307,7 +307,7 @@ impl Masonry {
 /// over the cells along the edges are laid first, the same in every
 /// variant, so any variant meets any other on every side; the slabs within
 /// are each variant's own.
-struct Flags {
+pub(super) struct Flags {
     n: u32,
     /// Which slab covers each cell, row by row.
     cells: Vec<usize>,
@@ -318,7 +318,7 @@ struct Flags {
 
 impl Flags {
     /// Slabs up to `most.0` cells across and `most.1` down.
-    fn new(n: u32, most: (u32, u32), shared: u32, own: u32) -> Self {
+    pub(super) fn new(n: u32, most: (u32, u32), shared: u32, own: u32) -> Self {
         let mut flags = Flags {
             n,
             cells: vec![usize::MAX; (n * n) as usize],
@@ -373,7 +373,7 @@ impl Flags {
 
     /// The slab under (`x`, `y`), wrapping both ways, and how far across
     /// and down it the point is (0..1).
-    fn locate(&self, x: f32, y: f32) -> (Cell, f32, f32) {
+    pub(super) fn locate(&self, x: f32, y: f32) -> (Cell, f32, f32) {
         let unit = S / self.n as f32;
         let (x, y) = (x.rem_euclid(S), y.rem_euclid(S));
         let at = self.index((x / unit) as u32, (y / unit) as u32);
