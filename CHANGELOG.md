@@ -11,6 +11,18 @@ spec (`docs/SPEC.md`) holds the current ones.
 
 ### 22 December 2026
 
+#### Things that are what they are called
+
+- **Seventy named weapons**, at least six to each kind, and every one has a
+  model of its own that is what its name says: rapiers, flamberges,
+  cleavers, sickles, flails, halberds, hornbows, repeaters. The lighter
+  ones trade 2 to 10% of their damage for a bonus on an attribute; the
+  heavy ones hit 2 to 8% harder.
+- **Weapons are held so that you can see them**: axes and bows were held
+  edge-on and looked like sticks. They show their flat at rest and turn the
+  edge forward for the blow.
+- `--hold <name>` starts a run with a weapon of that name in hand.
+
 #### Fire, and what it lights
 
 - **Fire looks like fire**: tongues of painted flame that tear and flicker,

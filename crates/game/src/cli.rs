@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 
 pub const USAGE: &str = "\
-usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--inventory] [--loot] [--waystone] [--enchanted] [--xp <n>] [--skills] [--coins <n>] [--class <name>] [--trait <name>] [--trait-count <n>] [--town] [--shop] [--trainer] [--jeweller] [--valuables] [--attack <seconds>] [--use-skill <z|x>] [--explored] [--map-screen] [--settings] [--lines <n>] [--class-select] [--saves] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--wares <file.png>] [--textures <file.png>] [--layer <name>]
+usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--inventory] [--loot] [--waystone] [--enchanted] [--hold <name>] [--xp <n>] [--skills] [--coins <n>] [--class <name>] [--trait <name>] [--trait-count <n>] [--town] [--shop] [--trainer] [--jeweller] [--valuables] [--attack <seconds>] [--use-skill <z|x>] [--explored] [--map-screen] [--settings] [--lines <n>] [--class-select] [--saves] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--wares <file.png>] [--textures <file.png>] [--layer <name>]
 
   --seed <u64>          run seed (default: a new one each game; 1 with
                         --screenshot or --map, so they come out the same)
@@ -23,8 +23,8 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
   --class <name>        begin a new run at once as barbarian, ranger, mage or
                         monk, without the screens that choose one (as do
                         --depth, --pos, --town, --xp, --skills, --coins,
-                        --loot, --waystone, --enchanted, --explored and
-                        --reveal, as a barbarian unless told)
+                        --loot, --waystone, --enchanted, --hold, --explored
+                        and --reveal, as a barbarian unless told)
   --trait <name>        begin that run with a trait of the class's: bloodinfused
                         or alexithymia (barbarian), big-game-hunter (ranger),
                         powersurge or believer (mage), ironfist or
@@ -51,6 +51,8 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
   --enchanted           dress the character in rare, epic and legendary gear
                         made for the floor, a piece for every slot, so
                         enchants can be seen worn and at work
+  --hold <name>         start with this weapon in hand, by the name of its
+                        form (sword, executioner, repeater), to see it held
   --xp <n>              start with this much experience already gained, so
                         levels, points to spend and the level-up can be seen
   --skills              start with the class's two skills trained and on their
@@ -145,6 +147,8 @@ pub struct Options {
     pub loot: bool,
     pub waystone: bool,
     pub enchanted: bool,
+    /// The form of weapon to start with in hand.
+    pub hold: Option<crate::forms::Form>,
     pub xp: Option<u64>,
     /// Start with the class's skills trained.
     pub skills: bool,
@@ -215,6 +219,16 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
             "--loot" => opts.loot = true,
             "--waystone" => opts.waystone = true,
             "--enchanted" => opts.enchanted = true,
+            "--hold" => {
+                let v = value("--hold")?;
+                opts.hold = Some(
+                    crate::forms::Form::ALL
+                        .iter()
+                        .copied()
+                        .find(|f| f.name().eq_ignore_ascii_case(&v))
+                        .with_context(|| format!("--hold: no weapon is called {v:?}"))?,
+                );
+            }
             "--xp" => {
                 let v = value("--xp")?;
                 opts.xp = Some(
@@ -373,6 +387,13 @@ mod tests {
         assert!(!o.enchanted);
         assert!(p(&["--enchanted"]).unwrap().enchanted);
         assert!(USAGE.contains("\n  --enchanted "));
+        assert_eq!(o.hold, None);
+        for &form in crate::forms::Form::ALL {
+            assert_eq!(p(&["--hold", form.name()]).unwrap().hold, Some(form));
+        }
+        assert!(p(&["--hold", "spoon"]).is_err());
+        assert!(p(&["--hold"]).is_err());
+        assert!(USAGE.contains("\n  --hold <name> "));
         let o = p(&["--explored", "--map-screen"]).unwrap();
         assert!(o.explored && o.map_screen);
         assert!(

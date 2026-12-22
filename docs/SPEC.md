@@ -858,6 +858,16 @@ keeps.
     as a piece of gear's is, with its source's luck and the depth's.
   - **How many.** A first floor pays about two and a half, most of them
     from its two troves. A cleared first layer brings ten to twenty-five.
+- **(proposed)** **Forms.** Every weapon is made as one of the forms of its
+  kind, seventy in all and at least six to a kind: a sword may be a
+  falchion, a rapier or a flamberge, an axe a hatchet, a cleaver or a
+  sickle, a crossbow an arbalest or a repeater. The form gives the weapon
+  its name and its looks: it has a model of its own, seen on the floor, in
+  the hand, on the hero and in its picture. It fights as its kind does. A
+  lighter form deals 2 to 10% less damage and carries one bonus more, on
+  the attribute it favours; a heavier one deals 2 to 8% more and no bonus.
+  A form is read back from the weapon's name, so nothing is saved for it.
+  What a run starts with, and what an enemy carries, is the plain form.
 - **(proposed)** **Weapon damage.** Each kind of weapon deals a set damage
   for each second of its own attack time, so a slow greataxe hits about
   twice as hard as a quick sword and the two are level over a fight. A
@@ -1803,6 +1813,7 @@ to hold every one, in the order they are declared. All of it is in
 | Enemy | `bestiary.rs`, `EnemyKind::def` | A kind and its row: stats, charge, sidestep, the burst it goes off in when slain, its feats if it has any (a slam, a spell, a summons), the trophies a boss leaves, whether it takes up weapons, rank (ordinary, sub-boss, boss), share of its rank's spawns in each stratum, the size of its pack if it comes in one (what a kill of it is worth follows from that, `EnemyKind::kill_share`), experience, pay, loot luck, rig and voice. Then the art the row asks for: a rig in `models` (model, joints, body, elite gear), a skin as a row of the texture layers, its sounds. And its arm in each pose in `anim.rs`, which the compiler lists. |
 | Class | `classes.rs`, `Class::def` | A kind and its row: name, save word, what it is known for, starting attributes and the two it leans on, the attribute its damage comes from, its weapon, off-hand piece and back pieces, what its bare hands add, the base its starting chest piece is made as, its potions, whether it spends mana, its passive, its emblem in strokes, and the perk numbers of saves from before keys (none for a new class). Then its weapons (a row's `class`), its traits, its perk list in `training.rs` and the enchants that do not suit it, each in its own table. The class screen has room for four cards, closing up on a narrow window. |
 | Weapon | `weapons.rs`, `WeaponKind::def` | A kind and its row: name, save word, attack, handedness, class, name words, damage per second, how it handles in the player's hand and in an enemy's, how often an enemy carries it, model, icon, grip, sound and first-person pose. Then a model and an icon. A new grip, sound family or pose only if none fits. |
+| Weapon form | `forms.rs`, `Form::def` | A kind and its row: name, the kind of weapon it is, how often it is made, its share of the kind's damage, the attribute it favours. Then its model, in `models/arsenal/`, about the size of the kind's others. Its picture and its place in the hand and on the hero follow from that. |
 | Enchant | `enchants.rs`, `Enchant::def` | A kind and its row: name, key, prefix, suffix, unit, range, cap, what it says it does, the classes it does not suit. Its sound, if it makes one, and where it fits. One that only scales a number the fight already reads needs no more; a new effect also needs its number in `Gear` and the line in `combat.rs` that reads it. |
 | Rarity | `items.rs`, `Rarity::def` | A kind and its row: name, save number, colour, shine, damage and armour, bonuses, enchants, name words, drop and stock weights, worth, and what a valuable of it is made of and is worth. |
 | Base piece of gear | `gear.rs`, `Base::def` | A kind and its row: name, where it goes, its make if it is armour, its share of the usual armour, the attribute it favours, how often it is made. Nothing else has to learn of it. The four makes of armour are a table beside it, `Make::def`: name, share of armour, the attributes it is for. |

@@ -209,6 +209,14 @@ off):
   crown) and accent colour second, not from a glow or an outline.
 - Metal is dull. Steel is grey with a soft sheen, iron dark and rusty; no
   mirror highlights.
+- **A thing is what its name says**, and is known by its outline: a rapier
+  by its cup and its thin blade, a sickle by its hook, a flail by its ball
+  on a chain. Two names never share a model.
+- A weapon at rest in the hand is turned so that its flat shows, the wide
+  side of an axe or the bend of a bow, and turns its edge forward as it is
+  drawn back to strike.
+- The inventory pictures a pole by its head, large, not as a thin line from
+  corner to corner.
 
 ### 2.6 Furnishings and litter
 - The dungeon is an abandoned place, not an empty one: old woodwork left to

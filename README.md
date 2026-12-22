@@ -73,7 +73,9 @@ Working today:
   potions, and an inventory screen with a character sheet. Eleven kinds of
   weapon: the Barbarian's sword, axe, mace, greataxe, spear and
   warhammer, the Ranger's bow and crossbow, the Mage's staff and wand, and
-  the Monk's quarterstaff.
+  the Monk's quarterstaff. Each comes in at least six forms, seventy in
+  all, from a hatchet to an executioner's axe, and every one is modelled as
+  what its name says.
 - **Gear**: every piece but a weapon is made as one of fifty-eight bases.
   Armour comes in plate, mail, leather and cloth for every slot (a helm, a
   coif, a hood or a cowl for the head): plate turns the most, and leather

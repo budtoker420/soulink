@@ -275,6 +275,16 @@ fn run(opts: &Options) -> Result<()> {
         }
         world.apply_gear();
     }
+    if let Some(form) = opts.hold {
+        let depth = world.run.depth.max(1);
+        let class = world.character.class;
+        let item = loot::held_weapon(form, class, depth, world.run.seed, &mut world.ids);
+        let inventory = &mut world.character.inventory;
+        if let Ok(at) = inventory.add(item) {
+            let _ = inventory.equip(at);
+        }
+        world.apply_gear();
+    }
     // Using a skill needs it trained.
     if opts.skills || opts.use_skill.is_some() {
         world.give_skills();
@@ -431,6 +441,7 @@ fn run(opts: &Options) -> Result<()> {
                 || opts.waystone
                 || opts.light.is_some()
                 || opts.enchanted
+                || opts.hold.is_some()
                 || opts.valuables
                 || opts.xp.is_some()
                 || opts.skills

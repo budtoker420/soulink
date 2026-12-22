@@ -719,10 +719,11 @@ pub fn bow_pose(fighter: &Fighter, time: f32, moving: bool) -> Mat4 {
     };
     let pos = rest.lerp(aimed, drawn) + kick + strain + sway(time, moving) * (1.0 - drawn);
     // Cant the top of the bow out to the right, less so when aiming.
-    // Turned a little as well, so the limbs' curve shows rather than a thin line.
+    // Turned in across the view as well, so the limbs' curve and the string
+    // show rather than a thin line, and nearly straight ahead when aiming.
     let pose = Mat4::from_translation(pos)
         * Mat4::from_rotation_z(-0.4 + cant * drawn)
-        * Mat4::from_rotation_y(-0.45 + 0.3 * drawn);
+        * Mat4::from_rotation_y(0.65 - 0.55 * drawn);
     skill_overlay(fighter, pose, time)
 }
 
@@ -1190,6 +1191,46 @@ pub fn draw_ground_item(scene: &mut Scene, models: &ModelSet, item: &Item, pos: 
     }
 }
 
+/// How far a weapon is turned about its own length in the hand at rest, in
+/// radians, so that the flat of it shows: the wide side of an axe, the bend
+/// of a crook. A bow is turned by its own pose, which a crossbow shares and
+/// is turned back from, to point ahead.
+fn shown_turn(kind: WeaponKind) -> f32 {
+    match kind {
+        WeaponKind::Bow => 0.0,
+        WeaponKind::Crossbow => -0.4,
+        WeaponKind::Sword => 0.55,
+        _ => 0.95,
+    }
+}
+
+/// How much of [`shown_turn`] is left to a weapon right now, 0 to 1: all of
+/// it at rest, none once it is drawn back, so that a cut always leads with
+/// the edge, and all of it again as it comes home.
+fn at_ease(fighter: &Fighter) -> f32 {
+    let (windup, recover) = weapon_phases(fighter);
+    let swing = if recover > 0.0 {
+        smooth((recover - 0.3) / 0.7)
+    } else {
+        1.0 - smooth(windup * LANDS_AT / BACK_AT)
+    };
+    let charge = match (fighter.swing, fighter.charge()) {
+        (Swing::Ready, Some(_)) => {
+            let into = fighter.held.unwrap_or(0.0) - crate::combat::CHARGE_START;
+            1.0 - smooth(into / 0.12)
+        }
+        // A heavy has drawn back already as it charged.
+        (Swing::WindingUp { .. }, _) if matches!(fighter.stroke, Stroke::Heavy { .. }) => 0.0,
+        _ => 1.0,
+    };
+    swing.min(charge)
+}
+
+/// A weapon of `kind` turned about its length as it is held right now.
+fn turned(kind: WeaponKind, fighter: &Fighter) -> Mat4 {
+    Mat4::from_rotation_y(shown_turn(kind) * at_ease(fighter))
+}
+
 /// Adds the player's held weapon, unless they are dead or bare-handed.
 pub fn draw_held(
     scene: &mut Scene,
@@ -1205,7 +1246,8 @@ pub fn draw_held(
     }
     let tint = held_tint(fighter);
     let pose = view_pose(form.kind().def().view, fighter, time, player_moving);
-    scene.draw_held(models.id(Model::Arm(form)), pose, tint);
+    let turn = turned(form.kind(), fighter);
+    scene.draw_held(models.id(Model::Arm(form)), pose * turn, tint);
 
     // The arrows on the string while the bow is being drawn.
     for nocked in nocked_arrows(fighter) {
@@ -1564,6 +1606,34 @@ mod tests {
             swing,
             ..Fighter::default()
         }
+    }
+
+    #[test]
+    fn a_weapon_shows_its_flat_at_rest_and_leads_with_its_edge() {
+        for kind in WeaponKind::ALL {
+            let w = crate::combat::Weapon::of(kind, 5.0);
+            let turn = |swing| turned(kind, &fighter_with(kind, swing));
+            // Where the edge points, in the hand: forward is -z.
+            let edge = |swing| turn(swing).transform_vector3(Vec3::NEG_Z);
+            let rest = edge(Swing::Ready);
+            match kind {
+                WeaponKind::Bow => assert_eq!(turn(Swing::Ready), Mat4::IDENTITY),
+                WeaponKind::Crossbow => assert!(rest.x > 0.2, "{rest}"),
+                _ => assert!(rest.x < -0.4, "{kind:?} {rest}"),
+            }
+            let lands = edge(Swing::WindingUp { t: w.windup });
+            assert!((lands - Vec3::NEG_Z).length() < 1e-3, "{kind:?} {lands}");
+            let home = edge(Swing::Recovering { t: w.recover });
+            assert!((home - rest).length() < 1e-3, "{kind:?} {home}");
+        }
+        // No jump as a charge begins, or as it is let go.
+        let held = |t| Fighter {
+            held: Some(t),
+            ..Fighter::default()
+        };
+        assert!((at_ease(&held(CHARGE_START + 1e-4)) - 1.0).abs() < 1e-3);
+        assert!(at_ease(&held(CHARGE_START + 0.2)) < 1e-3);
+        assert!(at_ease(&mid_stroke(Stroke::Heavy { charge: 1.0 }, 0.0)) < 1e-3);
     }
 
     #[test]
