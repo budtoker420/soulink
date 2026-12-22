@@ -24,7 +24,7 @@ use crate::{
     icon_sheet::{Frame, Plate, eye, lamplit},
     inventory_ui::{Rect, rarity_color},
     items::{BackKind, Character, Item, ItemKind, OffHandKind, Slot, WeaponKind},
-    models::{self, IconView, Model},
+    models::{self, Hung, IconView, Model},
     textures::SIZE,
 };
 
@@ -41,6 +41,9 @@ pub const LAYERS: u32 = 2;
 /// Rows each half shares with the other, so smoothing across the join has
 /// what it needs on both sides.
 const SHARED: u32 = 4;
+
+/// How big a shield is on the figure's arm, against its model.
+const SHIELD_SCALE: f32 = 0.8;
 
 /// One thing worn: where, what it is, and its rarity's colour.
 type Wearing = (Slot, Model, [u8; 3]);
@@ -454,8 +457,14 @@ impl Sitting<'_> {
             let (lo, hi) = bounds(&models::build(model), turn);
             let size = hi - lo;
             let small = model.accent().is_some() || size.max_element() < 0.16;
-            let room = if small { 0.13 } else { 0.27 };
-            let scale = room / size.x.max(size.y);
+            // Whatever is held in the palm is brought to one size, but the
+            // shields keep theirs against each other: a buckler is a hand
+            // across and a pavise hides a leg.
+            let scale = if small {
+                0.15 / size.x.max(size.y)
+            } else {
+                SHIELD_SCALE
+            };
             let from = (lo + hi) / 2.0;
             let up = if small { 0.05 } else { 0.03 };
             let to = grip + Vec2::new(-0.045 * side, up);
@@ -500,6 +509,16 @@ impl Sitting<'_> {
 
     /// A cloak hanging behind the body, or a quiver over the shoulder.
     fn back(&mut self, model: Model, kind: BackKind, colour: [u8; 3]) {
+        if let Model::Gear(base) = model
+            && let Some(Hung { behind, before }) = models::as_worn(base)
+        {
+            // Made to hang on this very body, half of it behind and half
+            // coming over the shoulders, under what is worn on them.
+            let front = eye(IconView::new(0.0, 0.0, 0.0));
+            self.lay(&behind, front, 1.0, Vec3::ZERO, Vec2::ZERO, -1.0);
+            self.lay(&before, front, 1.0, Vec3::ZERO, Vec2::ZERO, 5.9);
+            return;
+        }
         let turn = eye(if model.view().pitch > 60.0 {
             IconView::new(0.0, 90.0, 0.0)
         } else {

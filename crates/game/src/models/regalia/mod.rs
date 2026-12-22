@@ -13,6 +13,7 @@
 //! - [`shields`], [`foci`], [`backs`], [`necks`], [`rings`] and
 //!   [`trinkets`] hold the bases, by where they are worn;
 //! - [`prizes`] the valuables and [`trophies`] the trophies;
+//! - [`hung`] what goes on the back as it hangs on a body;
 //! - [`bench`] the tools they are all made with.
 //!
 //! To add one: its row in its table, and then a [`Work`] for it in the
@@ -24,12 +25,15 @@ use crate::items::{BackKind, OffHandKind};
 mod backs;
 mod bench;
 mod foci;
+mod hung;
 mod necks;
 mod prizes;
 mod rings;
 mod shields;
 mod trinkets;
 mod trophies;
+
+pub use self::hung::{Hung, as_worn};
 
 /// How a thing modelled upright is put down.
 #[derive(Debug, Clone, Copy)]
