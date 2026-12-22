@@ -853,7 +853,7 @@ fn stonework(p: &'static Stonework, variant: u32) -> Image {
                 scale(OLIVE, 1.1),
                 0.5 * leaf,
             );
-            col = mix(col, scale(moss, 0.88 + 0.24 * broad), overgrown);
+            col = mix(col, scale(moss, 1.06 + 0.24 * broad), overgrown);
             // Packed in a joint it fills it, so it is lit as a soft surface
             // of its own, not as a hollow, with the shape of a stone it
             // covers still showing a little under it.
@@ -1113,21 +1113,21 @@ pub fn stairs_down() -> Image {
 // The Town's stone: the square's cobbles, the houses' rubble walls and the
 // town's own wall.
 
-/// Small rounded setts of mixed field stone in rough rows, bedded in dark
-/// packed dirt: each its own grey, tan or brown, domed and worn smooth on
+/// Rounded setts of mixed field stone in rough rows, close together and
+/// bedded in dark packed dirt: each its own grey, tan or brown, domed and worn smooth on
 /// top, the joints between them sunk and dirty. Laid like the floors, in
 /// variants that meet on every side.
 const COBBLES: Stonework = Stonework {
     seed: 0xc0bb,
     bond: Bond::Courses {
-        rows: 14,
-        row_jitter: 0.25,
-        widths: (8.0, 14.0),
+        rows: 11,
+        row_jitter: 0.3,
+        widths: (9.0, 18.0),
         split: 0.0,
     },
     wander: 1.6,
-    gap: (0.4, 1.6),
-    bevel: (2.5, 4.0),
+    gap: (0.1, 1.2),
+    bevel: (2.2, 3.8),
     chip: 0.6,
     face: 1.5,
     rough: 0.35,
@@ -1135,11 +1135,11 @@ const COBBLES: Stonework = Stonework {
     cracks: 0.04,
     fill: 0.8,
     crumble: 0.35,
-    fill_value: 0.42,
+    fill_value: 0.62,
     fill_brown: 0.45,
-    deep: 0.45,
+    deep: 0.6,
     stone: cobble_stone,
-    spread: 0.05,
+    spread: 0.09,
     dirt: 0.14,
     floor: true,
     cap: 1.06,
@@ -1152,7 +1152,7 @@ const COBBLES: Stonework = Stonework {
     ochre: 0.08,
     stains: 0.6,
     flat_hollow: false,
-    brightness: 0.82,
+    brightness: 0.98,
 };
 
 fn cobble_stone(id: u32) -> [f32; 3] {
@@ -1166,9 +1166,9 @@ fn cobble_stone(id: u32) -> [f32; 3] {
     } else if pick < 0.85 {
         mix(BARK, SLATE, 0.5)
     } else {
-        scale(SLATE, 0.6)
+        scale(SLATE, 0.75)
     };
-    dull(base, 0.35)
+    dull(base, 0.3)
 }
 
 /// The houses' rubble walls: rough stones of all sizes in ragged courses,
