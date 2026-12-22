@@ -30,6 +30,10 @@ use crate::{
 /// its width, and the floor's height above its foot.
 const TALL: f32 = 1.16;
 const FLOOR: f32 = 0.05;
+/// The height of the chin, and half the width of the face above it, which
+/// nothing held is to cover.
+const CHIN: f32 = 0.85;
+const FACE: f32 = 0.045;
 /// How many layers it fills.
 pub const LAYERS: u32 = 2;
 /// Rows each half shares with the other, so smoothing across the join has
@@ -300,13 +304,26 @@ impl Sitting<'_> {
         // far that it hides the face: past that it is made smaller.
         let out = (side * if side > 0.0 { hi.x } else { lo.x }).max(1e-3);
         let most = (room - grip.x.abs() + 0.06) / out;
-        let scale = (0.98 / (hi.y - lo.y)).min(1.0).min(most);
+        // What reaches the height of the face has only the room beside it.
+        let beside = grip.y + hi.y > CHIN;
+        let fits = if beside {
+            (room - FACE) / (hi.x - lo.x)
+        } else {
+            f32::MAX
+        };
+        let scale = (0.98 / (hi.y - lo.y)).min(1.0).min(most).min(fits);
         let top = grip.y + hi.y * scale;
         let foot = grip.y + lo.y * scale;
         let slide = (TALL - FLOOR - 0.03 - top).min(0.0) + (0.005 - foot).max(0.0);
         let left = (-room - (grip.x + lo.x * scale)).max(0.0);
         let right = (room - (grip.x + hi.x * scale)).min(0.0);
-        let to = grip + Vec2::new(left + right, slide);
+        let mut across = left + right;
+        if beside {
+            // Out from before the face, on whichever side it is held.
+            let near = -side * (grip.x + across + if side > 0.0 { lo.x } else { hi.x } * scale);
+            across += side * (near + FACE).max(0.0);
+        }
+        let to = grip + Vec2::new(across, slide);
         self.thing(model, turn, scale, Vec3::ZERO, to, 8.6, colour);
     }
 
@@ -508,6 +525,41 @@ mod tests {
                 .collect()
         });
         assert!(faults.is_empty(), "{faults:#?}");
+    }
+
+    #[test]
+    fn nothing_held_hides_the_face() {
+        let textures = textures::kept();
+        let bare = paint(&Outfit::default(), textures);
+        let per = SIZE as f32 / (TALL / 2.0);
+        // A little within the room kept, for the soft edge round a thing.
+        let half = ((FACE - 0.01) * per) as u32;
+        let chin = ((TALL - FLOOR - CHIN) * per) as u32;
+        let hides = &|form: Form| {
+            let outfit = Outfit(vec![(Slot::MainHand, Model::Arm(form), [160, 90, 200])]);
+            let held = paint(&outfit, textures);
+            (0..chin).any(|y| {
+                (SIZE / 2 - half..SIZE / 2 + half).any(|x| held[0].get(x, y) != bare[0].get(x, y))
+            })
+        };
+        let hiding: Vec<Form> = std::thread::scope(|scope| {
+            let hands: Vec<_> = Form::ALL
+                .chunks(Form::ALL.len().div_ceil(8))
+                .map(|some| {
+                    scope.spawn(move || {
+                        some.iter()
+                            .copied()
+                            .filter(|&f| hides(f))
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            let found = hands
+                .into_iter()
+                .map(|h| h.join().expect("painting panicked"));
+            found.flatten().collect()
+        });
+        assert!(hiding.is_empty(), "{hiding:?}");
     }
 
     #[test]
