@@ -236,6 +236,17 @@ off):
   metal frame, a deep red fill for health and a cold blue for mana.
 - Panels are dark and warm (aged wood, leather, tarnished bronze trim) with
   bone-coloured text. Item rarity is the only strong colour.
+- A panel is a made thing, painted as the world is and never a flat
+  rectangle: old planks with staggered, nailed joints, in a hammered iron
+  frame with a bronze bead inside it and a bossed plate at each corner.
+  On it lie plates of dark leather, bound in worn bronze and
+  saddle-stitched. A cell is a well sunk in the leather, darkest under its
+  upper edge; a thing in it has a metal rim of its rarity's colour and a
+  breath of the same light behind it. What is pressed is raised bronze;
+  what is chosen has a fine brass frame with a haze of light round it. All
+  of it is lit from the upper left. The pieces are on one sheet
+  (`textures/panels.rs`) and laid by one module (`trim.rs`), so every
+  screen has them alike.
 - Labels in the world are small and widely spaced.
 - **(proposed)** A thing the player faces is named in small pale letters
   floating just over it, and nothing more: no box, no outline, no
@@ -244,29 +255,30 @@ off):
   as the thing itself: an open book filling the screen, pale pages
   ("Page") in a worn binding of leather and tarnished metal, the text in
   dark ink in two columns. It is the one screen that is light, not dark.
-- An item's icon is a picture of the thing, twenty-four pixels square:
-  outlined in soot, lit from the upper left with one lit and one shaded
-  tone to a material, weapons laid on the slant with the point up. Its gem,
-  glow or rune takes the item's rarity colour and nothing else does, but
-  for a waystone's rune, which is lit with a portal's light. The
-  HUD shows it as it is; a cell shows it at twice the size, never at a
-  size between, so every pixel stays square. An empty slot shows what
-  belongs there as the same picture in one dim tone, its outline left out.
-- A cloak is dark red wool wherever it is seen: hooded and clasped in its
-  icon, a folded heap with the hood at one end where it lies on the floor,
-  and on the inventory's figure a drape behind the body, flat and without
-  sheen, with a band of its rarity's colour along a ragged hem. A quiver
-  worn shows over one shoulder, its strap across the chest and its
-  fletching in its rarity's colour.
-- A perk, a trait or a passive is marked by a sigil: a flat picture
-  sixteen pixels square in the item icons' colours (steel, leather, brass,
-  bone, blood, the cold blue of magic), with no outline and no shading
-  beyond a lit and a shaded tone. It names the thing, plainly: a
+- An item's icon is a picture of the very thing: the model that lies on the
+  floor and is held in the hand, taken once at startup by a warm light from
+  the upper left, with a soft dark edge to part it from the leather. So a
+  thing looks like its name, and like itself, wherever it is seen. Weapons
+  are laid on the slant with the point up. Its gem, glow or rune takes the
+  item's rarity colour and nothing else does, but for a waystone's rune,
+  which is lit with a portal's light. An empty slot shows what belongs
+  there as the same picture in one dim tone.
+- The inventory's figure is the hero, standing in a niche in a little
+  firelight: long dark hair, a short beard, a linen shirt and breeches,
+  bare feet. What is worn is put on him from the same models, fitted to the
+  part of the body it is for; what is held is upright in the fist; a cloak
+  or a quiver hangs behind. A new model needs nothing more to be worn.
+- A perk, a trait or a passive is marked by a sigil, and a class by an
+  emblem: a small picture written out as a grid of colours (steel, leather,
+  brass, bone, blood, the cold blue of magic), and shown engraved, its
+  corners rounded and its edges lit. It names the thing, plainly: a
   battlement for Bulwark, a well for Deep Well. One not yet in reach is
   the same picture as a single dim silhouette.
-- One lettering everywhere, HUD and full screens alike: the built-in pixel
-  font, always in capitals, spaced by role. Small labels and notes two
-  font pixels apart; numbers and lines of text one apart; titles and
+- One lettering everywhere, HUD and full screens alike: the built-in font,
+  always in capitals, spaced by role. Its letters are planned on a grid of
+  five by nine; at the size of a small label they are shown as that, and
+  above it they are written with a pen, round at the corners and flared at
+  the ends. Small labels and notes two font pixels apart; numbers and lines of text one apart; titles and
   headings twice the size and wider still, as the arrival banner. The
   full screens set names and values at twice the labels' size, and an
   attribute's total at three times.

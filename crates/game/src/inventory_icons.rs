@@ -20,6 +20,7 @@ use engine::{Color, Ui};
 pub use crate::pixel_art::Style;
 use crate::{
     actors::ground_model,
+    etching::{self, Cells, Mark},
     forms::Form,
     gear::Base,
     icon_sheet,
@@ -42,9 +43,6 @@ const SMALL: usize = 12;
 pub(crate) type Art = [&'static str; ART];
 /// A small picture, for a line of text.
 type Small = [&'static str; SMALL];
-
-/// The emblems' one fixed colour: the glint in the Mage's eye.
-const BONE: Color = Color::rgb8(198, 186, 152);
 
 /// Something the screen can draw as an icon.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -145,6 +143,17 @@ impl Icon {
         }
     }
 
+    /// Its hand-drawn picture as a grid of colours, for [`crate::etching`].
+    pub(crate) fn cells(self) -> Option<Cells> {
+        let rows = self.art()?.iter();
+        Some(Cells {
+            across: ART,
+            cells: rows
+                .flat_map(|row| row.bytes().map(pixel_art::ink))
+                .collect(),
+        })
+    }
+
     /// Its small picture, if it has one.
     fn small(self) -> Option<&'static Small> {
         match self {
@@ -171,7 +180,8 @@ pub fn draw(ui: &mut Ui, icon: Icon, x: f32, y: f32, u: f32, accent: Color, styl
     } else if let Some(model) = icon.model() {
         icon_sheet::draw(ui, model, x, y, u * GRID, accent, style);
     } else if let Some(art) = icon.art() {
-        pixel_art::draw(ui, art, x, y, px, style, &inks);
+        debug_assert_eq!(art.len(), ART);
+        etching::draw(ui, Mark::Sign(icon), x, y, u * GRID, Color::WHITE, style);
     }
 }
 
@@ -193,20 +203,33 @@ pub enum Ink {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Stroke(pub f32, pub f32, pub f32, pub f32, pub Ink);
 
-/// Draws the emblem of `class` (its row's strokes) with its top-left at
-/// (`x`, `y`), `u` pixels per emblem grid unit, in `ink` with `accent`
-/// details.
-pub fn draw_emblem(ui: &mut Ui, class: Class, x: f32, y: f32, u: f32, ink: Color, accent: Color) {
-    let hole = Color::rgb8(30, 12, 10);
-    for &Stroke(gx, gy, gw, gh, which) in class.def().emblem {
+/// The emblem of `class` as a grid of colours, for [`crate::etching`]: two
+/// cells to a unit of the emblem's grid, bone with brass details.
+pub(crate) fn emblem_cells(class: Class) -> Cells {
+    let across = 2 * EMBLEM_GRID as usize;
+    let mut cells = vec![None; across * across];
+    for &Stroke(x, y, w, h, which) in class.def().emblem {
         let c = match which {
-            Ink::Ink => ink,
-            Ink::Accent => accent,
-            Ink::Hole => hole,
-            Ink::Bone => BONE,
+            Ink::Ink | Ink::Bone => [198, 186, 152],
+            Ink::Accent => [176, 146, 90],
+            Ink::Hole => [30, 12, 10],
         };
-        ui.rect(x + gx * u, y + gy * u, gw * u, gh * u, c);
+        let span =
+            |a: f32, len: f32| (2.0 * a).round() as usize..(2.0 * (a + len)).round() as usize;
+        for cy in span(y, h) {
+            for cx in span(x, w) {
+                cells[cy * across + cx] = Some(c);
+            }
+        }
     }
+    Cells { across, cells }
+}
+
+/// Draws the emblem of `class` with its top-left at (`x`, `y`), `u` pixels
+/// per emblem grid unit, multiplied by `tint`: white for one that is lit.
+pub fn draw_emblem(ui: &mut Ui, class: Class, x: f32, y: f32, u: f32, tint: Color) {
+    let size = u * EMBLEM_GRID;
+    etching::draw(ui, Mark::Emblem(class), x, y, size, tint, Style::Full);
 }
 
 #[cfg(test)]
@@ -250,16 +273,10 @@ mod tests {
     }
 
     #[test]
-    fn a_mark_is_drawn_whole_and_a_silhouette_without_its_lines() {
+    fn a_mark_is_one_picture_in_its_colours_or_in_one() {
         for icon in MARKS {
-            let all = blocks(icon.art().unwrap());
-            let lines = all
-                .iter()
-                .filter(|b| b.letter == OUTLINE || b.letter == HOLE)
-                .count();
-            assert_eq!(quads(icon, 2.0, Style::Full), all.len());
-            let mono = quads(icon, 2.0, Style::Mono(Color::WHITE));
-            assert_eq!(mono, all.len() - lines, "{icon:?}");
+            assert_eq!(quads(icon, 2.0, Style::Full), 1, "{icon:?}");
+            assert_eq!(quads(icon, 2.0, Style::Mono(Color::WHITE)), 1, "{icon:?}");
         }
     }
 

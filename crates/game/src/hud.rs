@@ -28,6 +28,8 @@ use crate::{
     items::{BELT_SIZE, Character, Consumable, Inventory, Item, Place, Slot},
     potions, sigils,
     skills::{KEY_NAMES, Refusal, SLOTS, Skill},
+    textures::panels,
+    trim,
 };
 
 // The palette (docs/ART.md 2.3): dark iron, tarnished bronze, bone text,
@@ -283,10 +285,10 @@ pub fn bar_fill(ui: &mut Ui, r: Rect, fill: f32, c: BarColors, k: f32) {
     if w <= 0.0 {
         return;
     }
-    ui.rect(r.x, r.y, w, r.h, c.fill);
     if r.h >= 4.0 * k {
-        ui.rect(r.x, r.y, w, k, c.lit);
-        ui.rect(r.x, r.bottom() - k, w, k, c.shade);
+        trim::whole(ui, panels::BAR, Rect::new(r.x, r.y, w, r.h), c.lit);
+    } else {
+        ui.rect(r.x, r.y, w, r.h, c.fill);
     }
 }
 
@@ -1939,7 +1941,7 @@ mod tests {
         }
         let mut ui = Ui::new(100, 100);
         bar_fill(&mut ui, Rect::new(0.0, 0.0, 50.0, 8.0), 0.5, HEALTH, 1.0);
-        assert_eq!(ui.quad_count(), 4, "track, fill, lit and shaded edges");
+        assert_eq!(ui.quad_count(), 2, "the track and the fill");
     }
 
     #[test]

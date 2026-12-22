@@ -95,12 +95,6 @@ pub struct Inks {
 }
 
 impl Inks {
-    /// For a picture that uses neither.
-    pub const NONE: Inks = Inks {
-        accent: Color::TRANSPARENT,
-        liquid: Color::TRANSPARENT,
-    };
-
     fn of(&self, letter: u8) -> Option<Color> {
         let scaled = |c: Color, by: f32| Color::rgba(c.r * by, c.g * by, c.b * by, c.a);
         let lit = |c: Color| {

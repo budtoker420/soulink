@@ -6,10 +6,11 @@
 //! and the class's passive do). Points earned by levelling are spent on
 //! the attribute tiles: each shows a "+" button while there are any, and the
 //! keyboard selection can then reach the tiles too. Right half: the paper
-//! doll with every equipment slot around a body silhouette, and the
+//! doll (the hero in what is worn, [`crate::figure`]) with every equipment
+//! slot around it, and the
 //! backpack. Along the bottom: the belt, a status bar and the key hints.
 //!
-//! Everything is flat rectangles and bitmap text from [`engine::Ui`]. The
+//! It is made of the painted pieces [`crate::trim`] lays. The
 //! layout is designed at 1280 x 720 ([`DESIGN_W`] x [`DESIGN_H`]) and scaled
 //! by a whole number on bigger screens so it stays crisp ([`Layout`]).
 //!
@@ -25,16 +26,19 @@ use engine::{Color, InputState, KeyCode, MouseButton, Ui, glam::Vec2};
 use crate::{
     combat::{self, EnemyKind},
     enchants::{self, Enchantment, Unit, Worn},
+    figure,
     hud::{self, Lettering},
     inventory_icons::{self as icons, Icon, Style},
     items::{
-        Attribute, BACKPACK_SIZE, BELT_SIZE, BackKind, Character, InvError, Item, ItemKind,
-        OffHandKind, Perk, PerkState, Place, Rarity, Slot, WeaponKind,
+        Attribute, BACKPACK_SIZE, BELT_SIZE, Character, InvError, Item, OffHandKind, Perk,
+        PerkState, Place, Rarity, Slot, WeaponKind,
     },
     sigils::{self, Sigil},
     skills::{KEY_NAMES, Skill},
+    textures::panels,
     trainer_ui::{KEY_GAP, SKILL_TAG, boxed_rect, draw_boxed, key_tag, skill_facts, skill_wait},
     traits::{self, Trait},
+    trim,
 };
 
 /// Opens and closes the screen. Escape closes it too.
@@ -954,7 +958,7 @@ impl InventoryScreen {
             Focus::Cell(Place::Equipped(s)) => Some(s),
             _ => None,
         };
-        draw_doll(ui, &l, ch, focus);
+        draw_doll(ui, &l, focus);
         draw_cell_labels(ui, &l, ch);
         for (place, rect) in l.cells() {
             let ghost = self.held == Some(place);
@@ -982,8 +986,7 @@ impl InventoryScreen {
         let k = l.k();
         if let Some(r) = l.focus_rect(self.focus()) {
             let o = r.inset(-3.0 * k);
-            ui.rect_outline(o.x, o.y, o.w, o.h, 2.0 * k, SELECT);
-            corner_ticks(ui, r.inset(-6.0 * k), 7.0 * k, k, SELECT);
+            trim::chosen(ui, o, k, SELECT);
         }
         if let Some(h) = self.hovered.filter(|&h| h != self.focus())
             && let Some(r) = l.focus_rect(h)
@@ -1020,10 +1023,8 @@ impl InventoryScreen {
                 }
             };
             let r = Rect::new(pos.x.round(), pos.y.round(), size, size);
-            ui.rect(r.x + 4.0 * k, r.y + 5.0 * k, r.w, r.h, SOOT.with_alpha(0.7));
-            ui.rect(r.x, r.y, r.w, r.h, CELL_BG);
-            draw_item_icon(ui, &l, r, item, Style::Full);
-            ui.rect_outline(r.x, r.y, r.w, r.h, 2.0 * k, rarity_color(item.rarity));
+            trim::shadow(ui, r, 8.0, k, 0.8);
+            draw_item_well(ui, &l, r, item);
         }
     }
 }
@@ -1075,27 +1076,7 @@ fn plate(ui: &mut Ui, l: &Layout, r: Rect) {
 
 /// [`plate`] at pixel scale `k`, for other screens.
 pub(crate) fn leather_plate(ui: &mut Ui, r: Rect, k: f32) {
-    ui.rect(r.x, r.y, r.w, r.h, LEATHER);
-    ui.rect_outline(r.x, r.y, r.w, r.h, k, BRONZE_DK);
-    ui.rect(r.x + k, r.y + k, r.w - 2.0 * k, k, LEATHER_EDGE);
-    ui.rect(r.x + k, r.bottom() - 2.0 * k, r.w - 2.0 * k, k, CELL_SHADE);
-    for (x, y) in [
-        (r.x + 2.0 * k, r.y + 2.0 * k),
-        (r.right() - 4.0 * k, r.y + 2.0 * k),
-        (r.x + 2.0 * k, r.bottom() - 4.0 * k),
-        (r.right() - 4.0 * k, r.bottom() - 4.0 * k),
-    ] {
-        ui.rect(x, y, 2.0 * k, 2.0 * k, BRONZE);
-        ui.rect(x, y, k, k, GOLD);
-    }
-}
-
-/// A cheap, stable hash for the wood pattern.
-fn hash(a: u32, b: u32) -> u32 {
-    let mut h = a.wrapping_mul(0x9E37_79B1) ^ b.wrapping_mul(0x85EB_CA77);
-    h ^= h >> 15;
-    h = h.wrapping_mul(0xC2B2_AE3D);
-    h ^ (h >> 13)
+    trim::plate(ui, r, k);
 }
 
 /// The backing panel: dark, aged boards in a worked-iron frame.
@@ -1112,97 +1093,36 @@ fn draw_panel(ui: &mut Ui, l: &Layout) {
 /// Dark, aged boards in a worked-iron frame filling `p`, at pixel scale
 /// `k`: the backing of this screen and of others like it.
 pub(crate) fn board_panel(ui: &mut Ui, p: Rect, k: f32) {
-    let shadow = p.inset(-6.0 * k);
-    ui.rect(shadow.x, shadow.y, shadow.w, shadow.h, SOOT.with_alpha(0.6));
-    ui.rect(p.x, p.y, p.w, p.h, SOOT);
-    // Long boards with staggered joints, each a slightly different brown,
-    // with a lit top edge and a few dark lines of grain.
-    let bh = 24.0 * k;
-    let rows = (p.h / bh).ceil() as u32;
-    for row in 0..rows {
-        let y0 = p.y + row as f32 * bh;
-        let y1 = (y0 + bh - k).min(p.bottom());
-        if y1 <= y0 {
-            continue;
-        }
-        let mut x = p.x - (hash(row, 99) % 160) as f32 * k;
-        let mut col = 0;
-        while x < p.right() {
-            let len = (180 + hash(row, col) % 140) as f32 * k;
-            let x0 = x.max(p.x);
-            let x1 = (x + len - k).min(p.right());
-            x += len;
-            col += 1;
-            if x1 <= x0 {
-                continue;
-            }
-            let h = hash(row, col);
-            let v = (h % 9) as u8;
-            let board = Color::rgb8(40 + v, 32 + v, 25 + v * 2 / 3);
-            ui.rect(x0, y0, x1 - x0, y1 - y0, board);
-            ui.rect(x0, y0, x1 - x0, k, Color::rgb8(52 + v, 42 + v, 32 + v));
-            let grain = Color::rgb8(32 + v / 2, 25 + v / 2, 19 + v / 3);
-            for i in 0..2 {
-                let gy = y0 + (5 + (h >> (4 + 3 * i)) % 14) as f32 * k;
-                let gx = x0 + ((h >> (9 + 5 * i)) % 40) as f32 * k;
-                let gw = ((x1 - gx) * 0.6).min(160.0 * k);
-                if gw > 0.0 && gy < y1 - k {
-                    ui.rect(gx, gy, gw, k, grain);
-                }
-            }
-        }
-    }
-    // A worked-iron frame with a bronze inner line, a blood-red band at the
-    // top, and bronze bosses on the corners.
-    hud::frame_outline(ui, p, 4.0 * k, k);
-    let inner = p.inset(4.0 * k);
-    ui.rect_outline(inner.x, inner.y, inner.w, inner.h, k, BRONZE_DK);
-    ui.rect(p.x + 5.0 * k, p.y + 5.0 * k, p.w - 10.0 * k, 2.0 * k, BLOOD);
-    for (x, y) in [
-        (p.x, p.y),
-        (p.right() - 10.0 * k, p.y),
-        (p.x, p.bottom() - 10.0 * k),
-        (p.right() - 10.0 * k, p.bottom() - 10.0 * k),
-    ] {
-        let boss = Rect::new(x, y, 10.0 * k, 10.0 * k);
-        hud::metal_frame(ui, boss, k);
-        ui.rect(x + 3.0 * k, y + 3.0 * k, 4.0 * k, 4.0 * k, BRONZE);
-        ui.rect(x + 3.0 * k, y + 3.0 * k, 2.0 * k, 2.0 * k, GOLD);
-    }
+    trim::shadow(ui, p, 16.0, k, 0.85);
+    trim::boards(ui, p, k);
+    trim::frame(ui, p, k);
 }
 
 /// The top of the character's name, at the design size.
 const NAME_Y: f32 = 38.0;
 
+/// A deep red field filling `r`, lit in the middle, with what `picture`
+/// draws on it, in an iron frame with bronze brackets.
+pub(crate) fn portrait(ui: &mut Ui, r: Rect, k: f32, picture: impl FnOnce(&mut Ui)) {
+    ui.rect(r.x, r.y, r.w, r.h, Color::rgb8(38, 12, 9));
+    trim::pool(ui, r.inset(-0.15 * r.w), Color::rgb8(132, 34, 24));
+    picture(ui);
+    hud::frame_outline(ui, r, 3.0 * k, k);
+    let inner = r.inset(3.0 * k);
+    ui.rect_outline(inner.x, inner.y, inner.w, inner.h, k, BRONZE_DK);
+    corner_ticks(ui, r.inset(-3.0 * k), 8.0 * k, 2.0 * k, BRONZE);
+}
+
 /// Portrait with the class emblem; the name, level and class; the trait.
 fn draw_header(ui: &mut Ui, l: &Layout, ch: &Character) {
     let k = l.k();
     let r = l.portrait;
-    // A deep red field, darker towards the bottom, in an iron frame.
-    let band = r.h / 6.0;
-    for i in 0..6 {
-        let c = mix(
-            Color::rgb8(92, 24, 18),
-            Color::rgb8(32, 12, 9),
-            i as f32 / 5.0,
-        );
-        ui.rect(r.x, r.y + i as f32 * band, r.w, band, c);
-    }
-    let emblem_u = 5.0 * k;
-    let size = icons::EMBLEM_GRID * emblem_u;
-    icons::draw_emblem(
-        ui,
-        ch.class,
-        r.x + (r.w - size) / 2.0,
-        r.y + (r.h - size) / 2.0,
-        emblem_u,
-        BONE,
-        GOLD,
-    );
-    hud::frame_outline(ui, r, 3.0 * k, k);
-    let inner = r.inset(3.0 * k);
-    ui.rect_outline(inner.x, inner.y, inner.w, inner.h, k, BRONZE_DK);
-    corner_ticks(ui, r.inset(-3.0 * k), 10.0 * k, 2.0 * k, BRONZE);
+    portrait(ui, r, k, |ui| {
+        let u = 5.0 * k;
+        let size = icons::EMBLEM_GRID * u;
+        let at = r.center() - Vec2::splat(size / 2.0);
+        icons::draw_emblem(ui, ch.class, at.x, at.y, u, Color::WHITE);
+    });
 
     let x = l.p(146.0, 0.0).x;
     let max_w = l.p(616.0, 0.0).x - x;
@@ -1228,7 +1148,7 @@ fn draw_header(ui: &mut Ui, l: &Layout, ch: &Character) {
         l.body().draw(ui, x, l.p(0.0, 94.0).y, DIM_TEXT, &line);
     }
     let bar = l.d(146.0, 118.0, 470.0, 2.0);
-    ui.rect(bar.x, bar.y, bar.w, bar.h, BLOOD);
+    trim::rule(ui, bar.x + bar.w / 2.0, bar.y, bar.w, k, BLOOD_BRIGHT);
 }
 
 /// "3 points to spend", "1 point to spend".
@@ -1276,20 +1196,10 @@ fn draw_attributes(ui: &mut Ui, l: &Layout, ch: &Character, lit: Option<Attribut
 /// A small raised bronze button with a "+" on it, filling `b`; `lit` when
 /// its tile has the focus.
 fn plus_button(ui: &mut Ui, b: Rect, k: f32, lit: bool) {
-    let (fill, edge, sign) = if lit {
-        (BRONZE, SELECT, SHEEN)
-    } else {
-        (BRONZE_DK, GOLD, BONE)
-    };
-    ui.rect(b.x, b.y, b.w, b.h, fill);
-    ui.rect_outline(b.x, b.y, b.w, b.h, k, edge);
-    // A lit top edge and a shadowed bottom one, so it stands proud.
-    ui.rect(b.x + k, b.y + k, b.w - 2.0 * k, k, mix(fill, SHEEN, 0.25));
-    ui.rect(b.x + k, b.bottom() - 2.0 * k, b.w - 2.0 * k, k, CELL_SHADE);
+    trim::button(ui, b, k, lit);
     let c = b.center();
-    let (long, thick) = (8.0 * k, 2.0 * k);
-    ui.rect(c.x - long / 2.0, c.y - thick / 2.0, long, thick, sign);
-    ui.rect(c.x - thick / 2.0, c.y - long / 2.0, thick, long, sign);
+    let sign = if lit { SHEEN } else { BONE };
+    trim::at(ui, panels::PLUS, c.x, c.y, 0.8 * k, sign);
 }
 
 /// The info tiles' icons, labels and values, in [`Layout::info`]'s order:
@@ -1539,7 +1449,7 @@ fn draw_info(ui: &mut Ui, l: &Layout, ch: &Character, depth: u32) {
         if i == 0 {
             let bar = Rect::new(tx, r.y + 40.0 * k, max_w, 3.0 * k);
             let frac = (ch.xp as f32 / next as f32).clamp(0.0, 1.0);
-            ui.rect(bar.x, bar.y, bar.w, bar.h, CELL_BG);
+            ui.rect(bar.x, bar.y, bar.w, bar.h, CELL_SHADE);
             ui.rect(bar.x, bar.y, (bar.w * frac).round(), bar.h, GOLD);
         }
     }
@@ -2390,393 +2300,28 @@ pub(crate) fn enchant_mark_rect(cell: Rect, k: f32) -> Rect {
     Rect::new(cell.x + 3.0 * k, cell.y + 3.0 * k, side, side)
 }
 
-/// Body parts of the paper doll at the design size: (x, y, w, h).
-const BODY_PARTS: [(f32, f32, f32, f32); 20] = [
-    // Head, neck, shoulders.
-    (930.0, 32.0, 36.0, 44.0),
-    (940.0, 76.0, 16.0, 12.0),
-    (892.0, 88.0, 112.0, 22.0),
-    // Chest, belly, waist, hips.
-    (902.0, 110.0, 92.0, 62.0),
-    (910.0, 172.0, 76.0, 34.0),
-    (906.0, 206.0, 84.0, 14.0),
-    (906.0, 220.0, 84.0, 26.0),
-    // Arms: upper, fore, hand; left then right.
-    (870.0, 92.0, 24.0, 80.0),
-    (866.0, 172.0, 22.0, 62.0),
-    (864.0, 234.0, 24.0, 22.0),
-    (1002.0, 92.0, 24.0, 80.0),
-    (1008.0, 172.0, 22.0, 62.0),
-    (1008.0, 234.0, 24.0, 22.0),
-    // Legs: thigh, shin; left then right.
-    (908.0, 246.0, 38.0, 54.0),
-    (912.0, 300.0, 32.0, 46.0),
-    (950.0, 246.0, 38.0, 54.0),
-    (952.0, 300.0, 32.0, 46.0),
-    // Feet.
-    (900.0, 346.0, 44.0, 16.0),
-    (952.0, 346.0, 44.0, 16.0),
-    // Between the thighs.
-    (944.0, 246.0, 8.0, 20.0),
-];
+/// Where the figure's picture goes, at the design size: between the two
+/// columns of cells beside it.
+const FIGURE: (f32, f32, f32, f32) = (852.0, 24.0, 188.0, 376.0);
 
-/// Where a slot's gear shows on the body, at the design size.
-fn gear_parts(slot: Slot) -> &'static [(f32, f32, f32, f32)] {
-    match slot {
-        // Dome, cheek guards and nasal, leaving the eyes in shadow.
-        Slot::Head => &[
-            (926.0, 26.0, 44.0, 22.0),
-            (926.0, 48.0, 9.0, 22.0),
-            (961.0, 48.0, 9.0, 22.0),
-            (945.0, 48.0, 6.0, 14.0),
-        ],
-        Slot::Neck => &[
-            (934.0, 86.0, 4.0, 12.0),
-            (958.0, 86.0, 4.0, 12.0),
-            (938.0, 96.0, 20.0, 4.0),
-            (942.0, 100.0, 12.0, 14.0),
-        ],
-        Slot::Shoulders => &[(880.0, 84.0, 44.0, 30.0), (972.0, 84.0, 44.0, 30.0)],
-        Slot::Chest => &[
-            (900.0, 110.0, 96.0, 64.0),
-            (908.0, 174.0, 80.0, 30.0),
-            (868.0, 108.0, 26.0, 40.0),
-            (1002.0, 108.0, 26.0, 40.0),
-        ],
-        Slot::Hands => &[(862.0, 222.0, 28.0, 34.0), (1006.0, 222.0, 28.0, 34.0)],
-        Slot::Waist => &[(902.0, 204.0, 92.0, 18.0)],
-        Slot::Legs => &[
-            (906.0, 246.0, 42.0, 56.0),
-            (910.0, 302.0, 36.0, 44.0),
-            (948.0, 246.0, 42.0, 56.0),
-            (950.0, 302.0, 36.0, 44.0),
-        ],
-        Slot::Feet => &[(896.0, 336.0, 50.0, 28.0), (950.0, 336.0, 50.0, 28.0)],
-        Slot::RingLeft => &[(866.0, 250.0, 6.0, 6.0)],
-        Slot::RingRight => &[(1024.0, 250.0, 6.0, 6.0)],
-        Slot::Trinket => &[(976.0, 222.0, 8.0, 14.0)],
-        // With nothing on it, the back is where a cloak would hang.
-        Slot::Back => back_outline(BackKind::Cloak),
-        // A lantern is drawn as an icon at the hip; this is its strap and
-        // the lamp under it, for the focus to outline, worn or not.
-        Slot::Lantern => &[LANTERN_HANG],
-        // Weapons are drawn as icons in the hands.
-        Slot::MainHand | Slot::OffHand => &[],
-    }
-}
-
-/// Where a lantern hangs on the doll, at the design size: from a short
-/// strap off the belt on the weapon hand's hip (the off hand's is behind
-/// what that hand holds, and the trinket hangs there), in front of the
-/// thigh and clear of both hands' icons. The strap, the top-left of the
-/// lantern's icon, drawn a screen pixel to each of the picture's, and the
-/// two together.
-const LANTERN_STRAP: (f32, f32, f32, f32) = (927.0, 221.0, 2.0, 17.0);
-const LANTERN_ICON: (f32, f32) = (916.0, 236.0);
-const LANTERN_HANG: (f32, f32, f32, f32) = (920.0, 221.0, 16.0, 38.0);
-const LANTERN_ICON_U: f32 = 2.0;
-
-/// What the focus outlines for a piece worn on the back, at the design
-/// size: a cloak's collar and drape, or a quiver and its arrows.
-fn back_outline(kind: BackKind) -> &'static [(f32, f32, f32, f32)] {
-    match kind {
-        BackKind::Cloak => &[(924.0, 66.0, 48.0, 20.0), (858.0, 92.0, 180.0, 216.0)],
-        BackKind::Quiver => &[(897.0, 28.0, 21.0, 62.0)],
-    }
-}
-
-/// A cloak at the design size, all of it behind the body: a mantle across
-/// the shoulders, a drape a little wider than the arms that falls past the
-/// knees to a ragged hem, and a hood edge either side of the neck.
-const CLOAK_DRAPE: [(f32, f32, f32, f32); 8] = [
-    (884.0, 84.0, 128.0, 26.0),
-    (862.0, 100.0, 172.0, 80.0),
-    (858.0, 180.0, 180.0, 100.0),
-    // The hem, ragged: longest at the outer corners.
-    (858.0, 280.0, 22.0, 30.0),
-    (880.0, 280.0, 28.0, 20.0),
-    (908.0, 280.0, 80.0, 22.0),
-    (988.0, 280.0, 28.0, 24.0),
-    (1016.0, 280.0, 22.0, 34.0),
-];
-/// Where the hem's pieces start in [`CLOAK_DRAPE`].
-const CLOAK_HEM: usize = 3;
-const CLOAK_HOOD: [(f32, f32, f32, f32); 2] =
-    [(924.0, 66.0, 16.0, 24.0), (956.0, 66.0, 16.0, 24.0)];
-/// Darker folds down the drape, each ending just above the hem it is in.
-/// The body hides most of them; they show beside the arms and legs.
-const CLOAK_FOLDS: [(f32, f32, f32, f32); 4] = [
-    (872.0, 110.0, 2.0, 196.0),
-    (897.0, 112.0, 2.0, 186.0),
-    (997.0, 112.0, 2.0, 188.0),
-    (1023.0, 110.0, 2.0, 200.0),
-];
-
-/// A quiver at the design size, slung over the doll's right shoulder (the
-/// weapon hand's, on the left as it faces out): a leather tube leaning out
-/// behind the shoulder, its brass rim and band, and three arrows standing
-/// out of it.
-const QUIVER_TUBE: [(f32, f32, f32, f32); 3] = [
-    (905.0, 74.0, 12.0, 16.0),
-    (902.0, 62.0, 12.0, 14.0),
-    (899.0, 52.0, 12.0, 12.0),
-];
-const QUIVER_BRASS: [(f32, f32, f32, f32); 2] =
-    [(898.0, 50.0, 14.0, 4.0), (905.0, 80.0, 12.0, 2.0)];
-const QUIVER_SHAFTS: [(f32, f32, f32, f32); 3] = [
-    (898.0, 41.0, 2.0, 10.0),
-    (904.0, 37.0, 2.0, 14.0),
-    (910.0, 42.0, 2.0, 9.0),
-];
-const QUIVER_FLETCHING: [(f32, f32, f32, f32); 3] = [
-    (897.0, 33.0, 4.0, 8.0),
-    (903.0, 28.0, 4.0, 9.0),
-    (909.0, 35.0, 4.0, 7.0),
-];
-/// The quiver's strap, over the chest from that shoulder down to the other
-/// hip: a stair of short steps, with a brass buckle on it.
-const QUIVER_STRAP: [(f32, f32, f32, f32); 13] = {
-    let mut s = [(0.0, 0.0, 6.0, 12.0); 13];
-    let mut i = 0;
-    while i < 13 {
-        s[i].0 = 904.0 + 6.0 * i as f32;
-        s[i].1 = 92.0 + 8.0 * i as f32;
-        i += 1;
-    }
-    s
-};
-const QUIVER_BUCKLE: (f32, f32, f32, f32) = (933.0, 134.0, 8.0, 8.0);
-
-/// A cloak's cloth on the doll.
-const CLOAK_CLOTH: Color = Color::rgb8(84, 26, 20);
-
-/// What is worn on the back, and which kind it is.
-fn worn_back(ch: &Character) -> Option<(BackKind, &Item)> {
-    let item = ch.inventory.equipped(Slot::Back)?;
-    match item.kind {
-        ItemKind::Back { kind, .. } => Some((kind, item)),
-        _ => None,
-    }
-}
-
-/// What is worn on the back that shows behind the body: drawn before it, so
-/// only what sticks out past the body shows. A cloak is cloth, darker and
-/// flatter than plate, with no sheen: the dark red of its icon, with a band
-/// of its rarity's colour along the hem. A quiver is leather and brass, its
-/// fletching in the rarity colour.
-fn draw_back_behind(ui: &mut Ui, l: &Layout, kind: BackKind, item: &Item) {
-    match kind {
-        BackKind::Cloak => {
-            let cloth = CLOAK_CLOTH;
-            silhouette(ui, l, &CLOAK_DRAPE, cloth, OUTLINE);
-            silhouette(ui, l, &CLOAK_HOOD, mix(cloth, SHEEN, 0.06), OUTLINE);
-            let fold = mix(cloth, OUTLINE, 0.45);
-            for &(x, y, w, h) in &CLOAK_FOLDS {
-                let r = l.d(x, y, w, h);
-                ui.rect(r.x, r.y, r.w, r.h, fold);
-            }
-            // The hem's band, following its ragged edge.
-            let band = mix(rarity_color(item.rarity), OUTLINE, 0.3);
-            for &(x, y, w, h) in &CLOAK_DRAPE[CLOAK_HEM..] {
-                let r = l.d(x, y + h - 5.0, w, 3.0);
-                ui.rect(r.x, r.y, r.w, r.h, band);
-            }
-        }
-        BackKind::Quiver => {
-            silhouette(ui, l, &QUIVER_SHAFTS, FAINT, OUTLINE);
-            silhouette(ui, l, &QUIVER_FLETCHING, rarity_color(item.rarity), OUTLINE);
-            silhouette(ui, l, &QUIVER_TUBE, BRONZE_DK, OUTLINE);
-            silhouette(ui, l, &QUIVER_BRASS, GOLD, OUTLINE);
-        }
-    }
-}
-
-/// What is worn on the back that lies over the body, drawn after the rest of
-/// the gear: a quiver's strap across the chest.
-fn draw_back_over(ui: &mut Ui, l: &Layout, kind: BackKind) {
-    if kind == BackKind::Quiver {
-        silhouette(ui, l, &QUIVER_STRAP, BRONZE_DK, OUTLINE);
-        silhouette(ui, l, &[QUIVER_BUCKLE], GOLD, OUTLINE);
-    }
-}
-
-/// The colour gear takes on the doll: dull metal tinted by its rarity.
-fn gear_tint(item: &Item) -> Color {
-    mix(Color::rgb8(82, 80, 74), rarity_color(item.rarity), 0.4)
-}
-
-/// Centre of the hand holding each weapon slot, at the design size.
-fn hand_center(slot: Slot) -> (f32, f32) {
-    if slot == Slot::MainHand {
-        (878.0, 246.0)
-    } else {
-        (1018.0, 246.0)
-    }
-}
-
-/// Fills design-size rectangles with a dark outline round their union: all
-/// the outlines first, then all the fills, so shared edges disappear.
-fn silhouette(ui: &mut Ui, l: &Layout, parts: &[(f32, f32, f32, f32)], fill: Color, edge: Color) {
-    let k = l.k();
-    for &(x, y, w, h) in parts {
-        let r = l.d(x, y, w, h).inset(-k);
-        ui.rect(r.x, r.y, r.w, r.h, edge);
-    }
-    for &(x, y, w, h) in parts {
-        let r = l.d(x, y, w, h);
-        ui.rect(r.x, r.y, r.w, r.h, fill);
-    }
-}
-
-/// The paper doll: a body silhouette, a cloak or quiver behind it, the worn
-/// gear on it, the weapon and off-hand piece in the hands. `focus` is
-/// outlined in gold.
-fn draw_doll(ui: &mut Ui, l: &Layout, ch: &Character, focus: Option<Slot>) {
+/// The hero in what they have on ([`crate::figure`]), standing in a little
+/// light before the leather. The part `focus` is worn on is framed.
+fn draw_doll(ui: &mut Ui, l: &Layout, focus: Option<Slot>) {
     let k = l.k();
     plate(ui, l, l.doll);
-    // A dim, warm glow behind the body and a plinth under the feet.
-    for (i, c) in [(40u8, 30u8, 24u8), (46, 33, 26), (52, 36, 28)]
-        .into_iter()
-        .enumerate()
-    {
-        let d = i as f32 * 10.0;
-        let g = l.d(876.0 + d, 36.0 + d, 144.0 - 2.0 * d, 320.0 - 2.0 * d);
-        ui.rect(g.x, g.y, g.w, g.h, Color::rgb8(c.0, c.1, c.2));
-    }
-    let plinth = l.d(878.0, 364.0, 140.0, 6.0);
-    ui.rect(plinth.x, plinth.y, plinth.w, plinth.h, BRONZE_DK);
-    let plinth_top = l.d(878.0, 364.0, 140.0, 1.0);
-    ui.rect(
-        plinth_top.x,
-        plinth_top.y,
-        plinth_top.w,
-        plinth_top.h,
-        BRONZE,
-    );
-
-    let back = worn_back(ch);
-    if let Some((kind, item)) = back {
-        draw_back_behind(ui, l, kind, item);
-    }
-    silhouette(ui, l, &BODY_PARTS, BODY, OUTLINE);
-
-    for slot in Slot::ALL {
-        let Some(item) = ch.inventory.equipped(slot) else {
-            continue;
-        };
-        if matches!(slot, Slot::Back | Slot::Lantern) {
-            // Behind the body, and its strap over everything else; a
-            // lantern hangs over the gear, after it.
-            continue;
-        }
-        let parts = gear_parts(slot);
-        let jewel = matches!(slot, Slot::RingLeft | Slot::RingRight | Slot::Trinket);
-        if jewel {
-            silhouette(ui, l, parts, rarity_color(item.rarity), OUTLINE);
-            continue;
-        }
-        if slot == Slot::Neck {
-            silhouette(ui, l, &parts[..3], GOLD, OUTLINE);
-            silhouette(ui, l, &parts[3..], rarity_color(item.rarity), GOLD);
-            continue;
-        }
-        let tint = gear_tint(item);
-        silhouette(ui, l, parts, tint, OUTLINE);
-        // Plate shading: a lit top edge and left side, a shadowed bottom.
-        for &(x, y, w, h) in parts {
-            let r = l.d(x, y, w, h);
-            ui.rect(r.x, r.y, r.w, k, mix(tint, SHEEN, 0.3));
-            ui.rect(r.x, r.y + k, k, r.h - k, mix(tint, SHEEN, 0.15));
-            ui.rect(
-                r.x,
-                r.bottom() - 2.0 * k,
-                r.w,
-                2.0 * k,
-                mix(tint, OUTLINE, 0.35),
-            );
-        }
-        let dark = mix(tint, OUTLINE, 0.4);
-        match slot {
-            Slot::Waist => {
-                let b = l.d(941.0, 201.0, 14.0, 24.0);
-                ui.rect(b.x, b.y, b.w, b.h, GOLD);
-                let h = l.d(945.0, 205.0, 6.0, 16.0);
-                ui.rect(h.x, h.y, h.w, h.h, dark);
-            }
-            Slot::Chest => {
-                // A centre ridge and a row of lames over the belly.
-                let s = l.d(946.0, 114.0, 4.0, 56.0);
-                ui.rect(s.x, s.y, s.w, s.h, dark);
-                for y in [180.0, 190.0] {
-                    let lame = l.d(908.0, y, 80.0, 1.0);
-                    ui.rect(lame.x, lame.y, lame.w, lame.h, dark);
-                }
-            }
-            Slot::Legs => {
-                for x in [910.0, 952.0] {
-                    let knee = l.d(x, 296.0, 34.0, 8.0);
-                    ui.rect(knee.x, knee.y, knee.w, knee.h, dark);
-                }
-            }
-            _ => {}
-        }
-    }
-    if let Some((kind, _)) = back {
-        draw_back_over(ui, l, kind);
-    }
-    // A lantern at the hip, on its strap, over the belt and the leg armour.
-    if let Some(item) = ch.inventory.equipped(Slot::Lantern) {
-        silhouette(ui, l, &[LANTERN_STRAP], BRONZE_DK, OUTLINE);
-        let at = l.p(LANTERN_ICON.0, LANTERN_ICON.1);
-        icons::draw(
-            ui,
-            icons::item_icon(item),
-            at.x,
-            at.y,
-            LANTERN_ICON_U * k,
-            rarity_color(item.rarity),
-            Style::Full,
-        );
-    }
-    // Eyes glowing in the shadow of the face, over any helm.
-    for x in [938.0, 952.0] {
-        let e = l.d(x, 50.0, 6.0, 3.0);
-        ui.rect(e.x, e.y, e.w, e.h, BLOOD_BRIGHT);
-    }
-
-    // Weapons in the hands, in their own colours.
-    let u = HAND_ICON_U * k;
-    let size = icons::GRID * u;
-    for slot in [Slot::MainHand, Slot::OffHand] {
-        if let Some(item) = ch.inventory.equipped(slot) {
-            let (cx, cy) = hand_center(slot);
-            let c = l.p(cx, cy);
-            icons::draw(
-                ui,
-                icons::item_icon(item),
-                (c.x - size / 2.0).round(),
-                (c.y - size / 2.0).round(),
-                u,
-                rarity_color(item.rarity),
-                Style::Full,
-            );
-        }
-    }
-
+    let (x, y, w, h) = FIGURE;
+    let r = l.d(x, y, w, h);
+    trim::well(ui, r.inset(-2.0 * k), k);
+    // Firelight on the wall behind, and the figure's shadow on the floor.
+    let glow = l.d(x + 4.0, y + 6.0, w - 8.0, h - 40.0);
+    trim::pool(ui, glow, Color::rgb8(150, 96, 52).with_alpha(0.3));
+    let foot = figure::place(r, 0.0, 0.0);
+    let under = Rect::new(foot.x - 72.0 * k, foot.y - 14.0 * k, 144.0 * k, 26.0 * k);
+    trim::pool(ui, under, SOOT.with_alpha(0.95));
+    figure::draw(ui, trim::figure_layer(), r);
     if let Some(slot) = focus {
-        let parts = match back {
-            Some((kind, _)) if slot == Slot::Back => back_outline(kind),
-            _ => gear_parts(slot),
-        };
-        for &(x, y, w, h) in parts {
-            let r = l.d(x - 3.0, y - 3.0, w + 6.0, h + 6.0);
-            ui.rect_outline(r.x, r.y, r.w, r.h, k, GOLD);
-        }
-        if matches!(slot, Slot::MainHand | Slot::OffHand) {
-            let (cx, cy) = hand_center(slot);
-            let r = l.d(cx - 28.0, cy - 28.0, 56.0, 56.0);
-            corner_ticks(ui, r, 8.0 * k, k, GOLD);
-        }
+        let part = figure::region(slot, r).inset(-2.0 * k);
+        corner_ticks(ui, part, 7.0 * k, k, GOLD);
     }
 }
 
@@ -2827,6 +2372,17 @@ pub(crate) fn draw_item_icon(ui: &mut Ui, l: &Layout, r: Rect, item: &Item, styl
     );
 }
 
+/// `item` in a sunken well filling `r`, rimmed in its rarity's colour with
+/// a faint pool of the same behind it.
+pub(crate) fn draw_item_well(ui: &mut Ui, l: &Layout, r: Rect, item: &Item) {
+    let k = l.k();
+    let rc = rarity_color(item.rarity);
+    trim::well(ui, r, k);
+    trim::pool(ui, r, rc.with_alpha(0.13));
+    draw_item_icon(ui, l, r, item, Style::Full);
+    trim::rim(ui, r, k, rc);
+}
+
 /// `icon` centred in `r` at the cell icon size.
 pub(crate) fn draw_icon_in(
     ui: &mut Ui,
@@ -2854,38 +2410,28 @@ pub(crate) fn draw_cell(
     ghost: bool,
 ) {
     let k = l.k();
-    ui.rect(r.x, r.y, r.w, r.h, CELL_BG);
-    ui.rect(r.x, r.y, r.w, 2.0 * k, CELL_SHADE);
-    ui.rect(r.x, r.y, 2.0 * k, r.h, CELL_SHADE);
+    trim::well(ui, r, k);
     let blocked = place == Place::Equipped(Slot::OffHand) && ch.inventory.off_hand_blocked();
     match ch.inventory.get(place) {
         Some(item) if !ghost => {
-            let rc = rarity_color(item.rarity);
-            // A faint wash of the rarity colour behind the icon.
-            let inner = r.inset(2.0 * k);
-            ui.rect(inner.x, inner.y, inner.w, inner.h, rc.with_alpha(0.045));
-            draw_item_icon(ui, l, r, item, Style::Full);
-            ui.rect_outline(r.x, r.y, r.w, r.h, 2.0 * k, rc.with_alpha(0.9));
+            draw_item_well(ui, l, r, item);
             if !item.enchants.is_empty() {
                 draw_enchant_mark(ui, r, k);
             }
         }
         Some(item) => {
             draw_item_icon(ui, l, r, item, Style::Mono(GHOST));
-            ui.rect_outline(r.x, r.y, r.w, r.h, k, CELL_EDGE);
         }
         None if blocked => {
             // The two-hander reaches into the off hand: show it ghosted.
             if let Some(weapon) = ch.inventory.equipped(Slot::MainHand) {
                 draw_item_icon(ui, l, r, weapon, Style::Mono(GHOST));
             }
-            ui.rect_outline(r.x, r.y, r.w, r.h, k, CELL_EDGE);
         }
         None => {
             if let Place::Equipped(slot) = place {
                 draw_icon_in(ui, l, r, icons::slot_icon(slot), GLYPH, Style::Mono(GLYPH));
             }
-            ui.rect_outline(r.x, r.y, r.w, r.h, k, CELL_EDGE);
         }
     }
 }
@@ -3213,25 +2759,11 @@ fn draw_close_and_hints(ui: &mut Ui, l: &Layout, points: u32) {
 }
 
 /// The close button filling `r` (28 x 28 at the design size): a check mark
-/// on leather, at pixel scale `k`.
+/// on bronze, at pixel scale `k`.
 pub(crate) fn close_button(ui: &mut Ui, r: Rect, k: f32) {
-    ui.rect(r.x, r.y, r.w, r.h, LEATHER);
-    ui.rect_outline(r.x, r.y, r.w, r.h, k, BRONZE);
-    let inner = r.inset(2.0 * k);
-    ui.rect_outline(inner.x, inner.y, inner.w, inner.h, k, BRONZE_DK);
-    // A check mark from little steps.
-    for (dx, dy) in [
-        (6.0, 13.0),
-        (8.0, 15.0),
-        (10.0, 17.0),
-        (12.0, 15.0),
-        (14.0, 13.0),
-        (16.0, 11.0),
-        (18.0, 9.0),
-        (20.0, 7.0),
-    ] {
-        ui.rect(r.x + dx * k, r.y + dy * k, 3.0 * k, 3.0 * k, BONE);
-    }
+    trim::button(ui, r, k, false);
+    let c = r.center();
+    trim::at(ui, panels::CHECK, c.x, c.y, k, BONE);
 }
 
 /// The key hints along the bottom; with points to spend, Enter spends them
@@ -3249,7 +2781,7 @@ fn key_hints(points: u32) -> &'static str {
 mod tests {
     use super::*;
     use crate::enchants::Enchant;
-    use crate::items::{Attributes, Class, Consumable, ItemId, ItemKind};
+    use crate::items::{Attributes, BackKind, Class, Consumable, ItemId, ItemKind};
 
     const SIZES: [(u32, u32); 4] = [(1280, 720), (1920, 1080), (2560, 1440), (3840, 2160)];
 
@@ -3516,81 +3048,27 @@ mod tests {
         ch
     }
 
-    /// Quads the paper doll alone draws.
-    fn doll_quads(ch: &Character, (w, h): (u32, u32), focus: Option<Slot>) -> usize {
-        let mut ui = Ui::new(w, h);
-        draw_doll(&mut ui, &Layout::new(w, h), ch, focus);
-        ui.quad_count()
-    }
-
     #[test]
-    fn a_cloak_or_quiver_worn_shows_on_the_doll() {
-        let bare = test_character();
-        assert!(bare.inventory.equipped(Slot::Back).is_none());
-        for kind in BackKind::ALL {
-            let ch = wearing_on_the_back(kind);
-            for size in SIZES {
-                assert!(
-                    doll_quads(&ch, size, None) > doll_quads(&bare, size, None),
-                    "{kind:?} {size:?}"
-                );
-                let mut ui = Ui::new(size.0, size.1);
-                InventoryScreen::new().draw(&mut ui, &ch, 1);
-                assert!(ui.quad_count() > 500, "{kind:?} {size:?}");
-            }
-        }
-    }
-
-    #[test]
-    fn the_focus_outlines_the_back_worn_or_not() {
-        let bare = test_character();
-        let cases = [
-            bare.clone(),
-            wearing_on_the_back(BackKind::Cloak),
-            wearing_on_the_back(BackKind::Quiver),
-        ];
-        for ch in &cases {
-            for size in SIZES {
-                assert!(
-                    doll_quads(ch, size, Some(Slot::Back)) > doll_quads(ch, size, None),
-                    "{size:?}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn what_is_worn_on_the_back_stays_on_the_doll_and_off_the_cells() {
+    fn the_figure_keeps_to_its_niche_and_the_focus_frames_a_part_of_it() {
         for (w, h) in SIZES {
             let l = Layout::new(w, h);
-            let k = l.k();
-            let shapes: [&[(f32, f32, f32, f32)]; 9] = [
-                &CLOAK_DRAPE,
-                &CLOAK_HOOD,
-                &CLOAK_FOLDS,
-                &QUIVER_TUBE,
-                &QUIVER_BRASS,
-                &QUIVER_SHAFTS,
-                &QUIVER_FLETCHING,
-                &QUIVER_STRAP,
-                &[QUIVER_BUCKLE],
-            ];
-            // Drawn with an outline round them.
-            let drawn = shapes
-                .into_iter()
-                .flatten()
-                .map(|&(x, y, w, h)| l.d(x, y, w, h).inset(-k));
-            // The focus outline, three wider all round.
-            let outlined = BackKind::ALL
-                .into_iter()
-                .flat_map(back_outline)
-                .chain(gear_parts(Slot::Back))
-                .map(|&(x, y, w, h)| l.d(x - 3.0, y - 3.0, w + 6.0, h + 6.0));
-            for r in drawn.chain(outlined) {
-                assert!(l.doll.encloses(&r), "{w}x{h}: {r:?} off the doll");
-                for (p, cell) in l.cells() {
-                    assert!(!r.overlaps(&cell), "{w}x{h}: {r:?} on {p:?}");
-                }
+            let (x, y, fw, fh) = FIGURE;
+            let r = l.d(x, y, fw, fh);
+            assert_eq!(fh, 2.0 * fw, "the picture is twice as tall as wide");
+            assert!(l.doll.encloses(&r), "{w}x{h}");
+            for (p, cell) in l.cells() {
+                assert!(!r.overlaps(&cell), "{w}x{h}: the figure is on {p:?}");
+            }
+            let quads = |focus| {
+                let mut ui = Ui::new(w, h);
+                draw_doll(&mut ui, &l, focus);
+                ui.quad_count()
+            };
+            for slot in Slot::ALL {
+                let part = figure::region(slot, r);
+                assert!(r.encloses(&part), "{w}x{h}: {slot:?} is off the figure");
+                assert!(part.w > 0.0 && part.h > 0.0, "{slot:?}");
+                assert!(quads(Some(slot)) > quads(None), "{slot:?}");
             }
         }
     }
@@ -3695,65 +3173,19 @@ mod tests {
     }
 
     #[test]
-    fn a_torch_in_the_off_hand_and_a_lantern_at_the_hip_show_on_the_doll() {
+    fn the_figure_wears_what_is_worn() {
         let (bare, torch, lantern) = with_lights();
+        let worn = |ch: &Character| figure::Outfit::of(ch);
         let mut lit = bare.clone();
         assert_eq!(lit.inventory.equip(torch), Ok(Slot::OffHand));
-        let mut both = lit.clone();
-        let at = all_places()
-            .find(|&p| name_at(&both, p) == Some("Lantern"))
-            .unwrap();
-        assert_eq!(both.inventory.equip(at), Ok(Slot::Lantern));
         let mut hung = bare.clone();
         assert_eq!(hung.inventory.equip(lantern), Ok(Slot::Lantern));
-        for size in SIZES {
-            assert!(doll_quads(&lit, size, None) > doll_quads(&bare, size, None));
-            assert!(doll_quads(&hung, size, None) > doll_quads(&bare, size, None));
-            assert!(doll_quads(&both, size, None) > doll_quads(&lit, size, None));
-            // The focus outlines where a lantern hangs, worn or not.
-            for ch in [&bare, &hung] {
-                let focused = doll_quads(ch, size, Some(Slot::Lantern));
-                assert!(focused > doll_quads(ch, size, None), "{size:?}");
-            }
-            let mut ui = Ui::new(size.0, size.1);
-            InventoryScreen::new().draw(&mut ui, &both, 1);
-            assert!(ui.quad_count() > 500, "{size:?}");
-        }
-    }
-
-    #[test]
-    fn the_lantern_at_the_hip_stays_on_the_doll_clear_of_the_cells_and_the_hands() {
-        let side = icons::GRID * LANTERN_ICON_U;
-        let icon = (LANTERN_ICON.0, LANTERN_ICON.1, side, side);
-        for (w, h) in SIZES {
-            let l = Layout::new(w, h);
-            let k = l.k();
-            let drawn = [LANTERN_STRAP]
-                .into_iter()
-                .map(|(x, y, w, h)| l.d(x, y, w, h).inset(-k))
-                .chain([l.d(icon.0, icon.1, icon.2, icon.3)]);
-            let outlined = gear_parts(Slot::Lantern)
-                .iter()
-                .map(|&(x, y, w, h)| l.d(x - 3.0, y - 3.0, w + 6.0, h + 6.0));
-            for r in drawn.chain(outlined) {
-                assert!(l.doll.encloses(&r), "{w}x{h}: {r:?} off the doll");
-                for (p, cell) in l.cells() {
-                    assert!(!r.overlaps(&cell), "{w}x{h}: {r:?} on {p:?}");
-                }
-                // Clear of what either hand holds.
-                let hand = HAND_ICON_U * icons::GRID;
-                for slot in [Slot::MainHand, Slot::OffHand] {
-                    let (cx, cy) = hand_center(slot);
-                    let held = l.d(cx - hand / 2.0, cy - hand / 2.0, hand, hand);
-                    assert!(!r.overlaps(&held), "{w}x{h}: {r:?} on the {slot:?}");
-                }
-            }
-            // The strap runs from the belt down to the lantern's ring.
-            let (x, y, sw, sh) = LANTERN_STRAP;
-            let strap = l.d(x, y, sw, sh);
-            let belt = gear_parts(Slot::Waist)[0];
-            assert!(strap.y <= l.p(0.0, belt.1 + belt.3).y, "{w}x{h}");
-            assert!(strap.bottom() > l.p(icon.0, icon.1).y, "{w}x{h}");
+        assert_eq!(worn(&bare), worn(&bare.clone()));
+        assert_ne!(worn(&bare), worn(&lit));
+        assert_ne!(worn(&bare), worn(&hung));
+        assert_ne!(worn(&lit), worn(&hung));
+        for kind in BackKind::ALL {
+            assert_ne!(worn(&wearing_on_the_back(kind)), worn(&test_character()));
         }
     }
 

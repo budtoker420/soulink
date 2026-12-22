@@ -14,7 +14,9 @@ mod combat;
 mod decor;
 mod derived;
 mod enchants;
+mod etching;
 mod explored;
+mod figure;
 mod floor_mesh;
 mod forms;
 mod gear;
@@ -57,6 +59,7 @@ mod town_mesh;
 mod trainer_ui;
 mod training;
 mod traits;
+mod trim;
 mod valuables;
 mod waystone;
 mod weapons;
@@ -352,6 +355,7 @@ fn run(opts: &Options) -> Result<()> {
                 frame = world.frame_params(1.0);
             }
             world.inventory_open = opts.inventory;
+            world.sync_figure(&gpu, &mut renderer);
             world.map_open = opts.map_screen;
             if opts.settings {
                 world.open_pause();

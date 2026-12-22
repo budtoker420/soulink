@@ -85,9 +85,9 @@ fn places() -> &'static [Place] {
 }
 
 /// How many texture layers the pictures fill.
-#[cfg(test)]
 pub fn layer_count() -> usize {
-    tiles().len().div_ceil(PER_LAYER)
+    static COUNT: OnceLock<usize> = OnceLock::new();
+    *COUNT.get_or_init(|| tiles().len().div_ceil(PER_LAYER))
 }
 
 /// Every picture to take, in packing order: the model, and whether it is
@@ -246,28 +246,35 @@ fn take(model: Model, glow: bool, textures: &[Image], size: u32) -> Image {
         return plate.develop(false);
     }
     plate.mesh(&body, Vec3::ZERO, turn, &frame, |v, uv, n| {
-        let c = sample(&textures[v.layer as usize], uv)?;
-        // Two-sided things (cloth) are lit on the side that is seen.
-        let n = if n.z < 0.0 { -n } else { n };
-        let key = n.dot(KEY_DIR.normalize()).max(0.0);
-        let fill = n.dot(FILL_DIR.normalize()).max(0.0);
-        // A soft sheen where the fire is met half way: enough to tell steel
-        // from cloth, never a mirror.
-        let half = (KEY_DIR.normalize() + Vec3::Z).normalize();
-        let gloss = match v.layer {
-            layer::STEEL | layer::IRON | layer::GEAR => 0.22,
-            _ => 0.05,
-        };
-        let sheen = n.dot(half).max(0.0).powi(18) * gloss;
-        let light = SHADE + KEY * key + FILL * fill;
-        Some(c * Vec3::from(v.tint) * light + KEY * sheen * 0.4)
+        lamplit(textures, v, uv, n)
     });
     plate.develop(true)
 }
 
+/// What a point on a thing looks like by the light a picture is taken by:
+/// its finish at `uv` and its normal `n` in the picture's space. `None`
+/// where the finish is cut out.
+pub(crate) fn lamplit(textures: &[Image], v: &Vertex, uv: Vec2, n: Vec3) -> Option<Vec3> {
+    let c = sample(&textures[v.layer as usize], uv)?;
+    // Two-sided things (cloth) are lit on the side that is seen.
+    let n = if n.z < 0.0 { -n } else { n };
+    let key = n.dot(KEY_DIR.normalize()).max(0.0);
+    let fill = n.dot(FILL_DIR.normalize()).max(0.0);
+    // A soft sheen where the fire is met half way: enough to tell steel
+    // from cloth, never a mirror.
+    let half = (KEY_DIR.normalize() + Vec3::Z).normalize();
+    let gloss = match v.layer {
+        layer::STEEL | layer::IRON | layer::GEAR => 0.22,
+        _ => 0.05,
+    };
+    let sheen = n.dot(half).max(0.0).powi(18) * gloss;
+    let light = SHADE + KEY * key + FILL * fill;
+    Some(c * Vec3::from(v.tint) * light + KEY * sheen * 0.4)
+}
+
 /// The turn from a model's space to the picture's: +X right, +Y up, +Z
 /// towards the eye.
-fn eye(view: IconView) -> Mat3 {
+pub(crate) fn eye(view: IconView) -> Mat3 {
     // From the front, at -Z looking to +Z: the model's +X is on the left.
     let front = Mat3::from_rotation_y(std::f32::consts::PI);
     Mat3::from_rotation_z(-view.roll.to_radians())
@@ -277,13 +284,23 @@ fn eye(view: IconView) -> Mat3 {
 }
 
 /// Where a thing falls on the picture: scaled to fill it, and centred.
-struct Frame {
+pub(crate) struct Frame {
     scale: f32,
     centre: Vec2,
     middle: f32,
 }
 
 impl Frame {
+    /// A picture whose middle is `centre` and which takes in `span` each
+    /// way.
+    pub(crate) fn over(centre: Vec2, span: f32, size: u32) -> Frame {
+        Frame {
+            scale: size as f32 * FINE as f32 / span,
+            centre,
+            middle: size as f32 / 2.0 * FINE as f32,
+        }
+    }
+
     fn round(mesh: &MeshData, turn: Mat3, size: u32) -> Frame {
         let (mut lo, mut hi) = (Vec2::splat(f32::MAX), Vec2::splat(f32::MIN));
         for v in &mesh.vertices {
@@ -309,14 +326,14 @@ impl Frame {
 }
 
 /// A picture being taken: colour and depth at every sample.
-struct Plate {
+pub(crate) struct Plate {
     size: usize,
     colour: Vec<Option<Vec3>>,
     depth: Vec<f32>,
 }
 
 impl Plate {
-    fn new(size: u32) -> Plate {
+    pub(crate) fn new(size: u32) -> Plate {
         let n = size as usize * FINE;
         Plate {
             size: n,
@@ -329,7 +346,7 @@ impl Plate {
     /// vertex's finish, a place on the texture and a normal in the
     /// picture's space. Where it gives none, the sample is hidden if the
     /// texture is there and seen through if it is not.
-    fn mesh(
+    pub(crate) fn mesh(
         &mut self,
         mesh: &MeshData,
         at: Vec3,
@@ -384,7 +401,7 @@ impl Plate {
 
     /// The finished picture, its samples averaged, with a soft dark edge
     /// round the thing if `edged`.
-    fn develop(&self, edged: bool) -> Image {
+    pub(crate) fn develop(&self, edged: bool) -> Image {
         let size = self.size / FINE;
         let cover: Vec<(Vec3, f32)> = (0..size * size)
             .map(|i| {

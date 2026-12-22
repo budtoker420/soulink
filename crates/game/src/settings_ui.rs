@@ -32,11 +32,13 @@ use engine::{Color, FrameCap, InputState, KeyCode, MouseButton, Ui, glam::Vec2};
 use crate::{
     hud::{self, Lettering},
     inventory_ui::{
-        BLOOD, BONE, BRONZE, BRONZE_DK, DIM_TEXT, GOLD, LEATHER, Rect, SELECT, board_panel,
-        corner_ticks, leather_plate,
+        BLOOD_BRIGHT, BONE, BRONZE, BRONZE_DK, DIM_TEXT, GOLD, Rect, SELECT, SHEEN, board_panel,
+        leather_plate,
     },
     settings::{SENSITIVITY_MAX, SENSITIVITY_MIN, Settings, VOLUME_MAX},
     sound::{Cue, Listener, SoundId},
+    textures::panels,
+    trim,
     world::World,
 };
 
@@ -633,7 +635,14 @@ impl PauseMenu {
         let head = l.p(DESIGN_W / 2.0, PANEL.1 + 26.0);
         ui.text_centered_spaced(head.x, head.y, t(3), t(4), GOLD, "PAUSED");
         let rule = l.p(ROW_X, RULE_Y);
-        ui.rect(rule.x, rule.y, ROW_W * k, 2.0 * k, BLOOD);
+        trim::rule(
+            ui,
+            rule.x + ROW_W * k / 2.0,
+            rule.y,
+            ROW_W * k,
+            k,
+            BLOOD_BRIGHT,
+        );
 
         let body = l.body();
         let text_h = body.height();
@@ -657,11 +666,10 @@ impl PauseMenu {
                     let right = r.right() - 16.0 * k;
                     if let Some([down, up]) = l.arrows(row) {
                         for (a, glyph) in [(down, "<"), (up, ">")] {
-                            ui.rect(a.x, a.y, a.w, a.h, LEATHER);
-                            ui.rect_outline(a.x, a.y, a.w, a.h, k, BRONZE);
+                            trim::button(ui, a, k, picked);
                             let gy = (a.y + (a.h - text_h) / 2.0).round();
                             let c = a.center();
-                            body.draw_centered(ui, c.x, gy, GOLD, glyph);
+                            body.draw_centered(ui, c.x, gy, SHEEN, glyph);
                         }
                         let mid = (down.right() + up.x) / 2.0;
                         body.draw_centered(ui, mid, ty, BONE, &value_text(row, s));
@@ -672,9 +680,7 @@ impl PauseMenu {
                 }
             }
             if picked {
-                let o = r.inset(-3.0 * k);
-                ui.rect_outline(o.x, o.y, o.w, o.h, 2.0 * k, SELECT);
-                corner_ticks(ui, r.inset(-6.0 * k), 7.0 * k, k, SELECT);
+                trim::chosen(ui, r.inset(-3.0 * k), k, SELECT);
             }
         }
 
@@ -718,8 +724,8 @@ const HINT: &str = "Esc resume   Up/Down choose   Left/Right change   Enter sele
 /// Under the hints, dimmer still: leaving keeps the run.
 const SAVED_NOTE: &str = "The run is saved on leaving";
 
-/// A slider: a sunken brass bar filled `fill` of the way, with a bone knob
-/// at the end of the fill. Sensitivity marks where the default sits.
+/// A slider: a sunken brass bar filled `fill` of the way, with a brass
+/// knob at the end of the fill. Sensitivity marks where the default sits.
 fn draw_slider(ui: &mut Ui, track: Rect, fill: f32, row: Row, k: f32) {
     hud::groove(ui, track, k, hud::GROOVE);
     hud::bar_fill(ui, track, fill, hud::STAMINA, k);
@@ -729,10 +735,8 @@ fn draw_slider(ui: &mut Ui, track: Rect, fill: f32, row: Row, k: f32) {
         ui.rect(x, track.bottom() + 2.0 * k, k, 3.0 * k, BRONZE_DK);
     }
     let x = (track.x + fill.clamp(0.0, 1.0) * track.w).round();
-    let knob = Rect::new(x - 3.0 * k, track.y - 5.0 * k, 6.0 * k, track.h + 10.0 * k);
-    ui.rect(knob.x, knob.y, knob.w, knob.h, Color::rgb8(30, 25, 20));
-    let inner = knob.inset(k);
-    ui.rect(inner.x, inner.y, inner.w, inner.h, BONE);
+    let y = track.y + track.h / 2.0;
+    trim::at(ui, panels::KNOB, x, y, k, Color::WHITE);
 }
 
 // ---------------------------------------------------------------------------

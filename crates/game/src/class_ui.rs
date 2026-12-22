@@ -39,8 +39,8 @@ use crate::{
     hud::{self, Lettering},
     inventory_icons::{self as icons, Icon, Style},
     inventory_ui::{
-        self as inv, BLOOD, BLOOD_BRIGHT, BONE, BRONZE, BRONZE_DK, CELL_BG, CELL_EDGE, DIM_TEXT,
-        FAINT, GOLD, Rect, SELECT, board_panel, corner_ticks, leather_plate, rarity_color,
+        self as inv, BLOOD, BLOOD_BRIGHT, BONE, BRONZE, BRONZE_DK, CELL_EDGE, DIM_TEXT, FAINT,
+        GOLD, Rect, SELECT, board_panel, leather_plate, rarity_color,
     },
     items::{Attribute, Character, Class, Consumable, OffHandKind, Rarity, Slot, WeaponKind},
     shop_ui::draw_selection,
@@ -48,6 +48,7 @@ use crate::{
     trainer_ui::{KEY_GAP, SKILL_TAG, TAG_GAP, boxed_rect, draw_boxed},
     training::{self, PerkDef},
     traits::{self, Trait},
+    trim,
 };
 
 /// What the player decided on the class screen.
@@ -1278,8 +1279,7 @@ fn draw_card(
     let accent = rarity_color(Rarity::Common);
     for (n, icon) in kit_icons(class).into_iter().enumerate() {
         let cell = l.kit_cell(&c, n);
-        ui.rect(cell.x, cell.y, cell.w, cell.h, CELL_BG);
-        ui.rect_outline(cell.x, cell.y, cell.w, cell.h, k, CELL_EDGE);
+        trim::slot(ui, cell, k, CELL_EDGE);
         let u = 2.0 * k;
         let s = icons::GRID * u;
         let (ix, iy) = (cell.x + (cell.w - s) / 2.0, cell.y + (cell.h - s) / 2.0);
@@ -1328,10 +1328,10 @@ fn draw_card(
 
     if picked {
         let b = c.begin;
-        leather_plate(ui, b, k);
-        ui.rect_outline(b.x, b.y, b.w, b.h, k, BRONZE);
+        trim::button(ui, b, k, false);
         let y = (b.y + (b.h - body.height()) / 2.0).round();
-        body.draw_centered(ui, b.center().x, y, GOLD, BEGIN);
+        body.draw_centered(ui, b.center().x + k, y + k, inv::SOOT, BEGIN);
+        body.draw_centered(ui, b.center().x, y, inv::SHEEN, BEGIN);
         draw_selection(ui, r, k);
     }
 }
@@ -1350,9 +1350,7 @@ fn draw_trait_row(
     let k = l.k();
     let small = l.small();
     if chosen {
-        ui.rect(r.x, r.y, r.w, r.h, CELL_BG);
-        let edge = if lit { BRONZE } else { BRONZE_DK };
-        ui.rect_outline(r.x, r.y, r.w, r.h, k, edge);
+        trim::slot(ui, r, k, if lit { BRONZE } else { BRONZE_DK });
     }
     let m = TRAIT_MARK * k;
     let (mx, my) = (r.x + 4.0 * k, (r.y + (r.h - m) / 2.0).round());
@@ -1442,8 +1440,7 @@ fn draw_tile(
 ) {
     let k = l.k();
     let (label, body) = (l.label(), l.value());
-    ui.rect(t.x, t.y, t.w, t.h, CELL_BG);
-    ui.rect_outline(t.x, t.y, t.w, t.h, k, edge);
+    trim::slot(ui, t, k, edge);
     let inner = 6.0 * k;
     let vy = (t.y + (t.h - body.height()) / 2.0).round();
     body.draw_right(ui, t.right() - inner, vy, value_color, &value);
@@ -1455,23 +1452,11 @@ fn draw_tile(
 /// The class emblem on a deep red field in an iron frame, as the trainer's
 /// portrait.
 fn draw_emblem(ui: &mut Ui, r: Rect, class: Class, k: f32) {
-    let band = r.h / 4.0;
-    for i in 0..4 {
-        let c = inv::mix(
-            Color::rgb8(92, 24, 18),
-            Color::rgb8(32, 12, 9),
-            i as f32 / 3.0,
-        );
-        ui.rect(r.x, r.y + i as f32 * band, r.w, band, c);
-    }
-    let u = 3.0 * k;
-    let s = icons::EMBLEM_GRID * u;
-    let (x, y) = (r.x + (r.w - s) / 2.0, r.y + (r.h - s) / 2.0);
-    icons::draw_emblem(ui, class, x, y, u, BONE, GOLD);
-    hud::frame_outline(ui, r, 3.0 * k, k);
-    let inner = r.inset(3.0 * k);
-    ui.rect_outline(inner.x, inner.y, inner.w, inner.h, k, BRONZE_DK);
-    corner_ticks(ui, r.inset(-3.0 * k), 8.0 * k, 2.0 * k, BRONZE);
+    inv::portrait(ui, r, k, |ui| {
+        let u = 3.0 * k;
+        let at = r.center() - Vec2::splat(icons::EMBLEM_GRID * u / 2.0);
+        icons::draw_emblem(ui, class, at.x, at.y, u, Color::WHITE);
+    });
 }
 
 #[cfg(test)]

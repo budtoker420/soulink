@@ -28,8 +28,8 @@ use crate::{
     hud::Lettering,
     inventory_icons::Style,
     inventory_ui::{
-        BAD, BLOOD_BRIGHT, BONE, BRONZE, CELL_BG, CELL_EDGE, CELL_SHADE, DIM_TEXT, FAINT, GOLD,
-        Rect, ScreenInput, StatusText,
+        BAD, BLOOD_BRIGHT, BONE, BRONZE, CELL_EDGE, CELL_SHADE, DIM_TEXT, FAINT, GOLD, Rect,
+        ScreenInput, StatusText,
     },
     items::{Character, PerkState},
     shop_ui::{
@@ -39,6 +39,7 @@ use crate::{
     sigils::{self, Sigil},
     skills::{Cost, KEY_NAMES, Needs, Skill},
     training::{self, PerkDef, TrainError},
+    trim,
 };
 
 /// A row's height and the step from one to the next, at the design size:
@@ -224,8 +225,7 @@ pub(crate) fn draw_boxed(
     k: f32,
     (edge, ink): (Color, Color),
 ) {
-    ui.rect(r.x, r.y, r.w, r.h, CELL_BG);
-    ui.rect_outline(r.x, r.y, r.w, r.h, k, edge);
+    trim::slot(ui, r, k, edge);
     let y = (r.y + (r.h - lt.height()) / 2.0).round();
     lt.draw(ui, r.x + BOX_PAD_X * k, y, ink, text);
 }
@@ -750,9 +750,7 @@ fn draw_row(
     let held = ch.currency;
     let (edge, name_color, line_color) = state_colors(state);
     let w = p.well;
-    ui.rect(w.x, w.y, w.w, w.h, CELL_BG);
-    ui.rect(w.x, w.y, w.w, 2.0 * k, CELL_SHADE);
-    ui.rect(w.x, w.y, 2.0 * k, w.h, CELL_SHADE);
+    trim::well(ui, w, k);
     let pad = (WELL - SIGIL_U * sigils::GRID) / 2.0 * k;
     draw_perk_mark(
         ui,
@@ -762,7 +760,7 @@ fn draw_row(
         w.y + pad,
         SIGIL_U * k,
     );
-    ui.rect_outline(w.x, w.y, w.w, w.h, k, edge);
+    trim::rim(ui, w, k, edge);
     let (body, small, label) = (f.body(), f.small(), f.label());
     if let Some(skill) = def.skill {
         let pieces = skill_row(l, &p, def, skill, skill_wait(skill, ch), state);

@@ -33,8 +33,8 @@ use crate::{
     hud::{self, Lettering},
     inventory_icons as icons,
     inventory_ui::{
-        self as inv, BAD, BONE, BRONZE, BRONZE_DK, CELL_SHADE, DIM_TEXT, FAINT, GOLD, LEATHER,
-        Rect, StatusText, leather_plate,
+        self as inv, BAD, BONE, BRONZE, BRONZE_DK, CELL_SHADE, DIM_TEXT, FAINT, GOLD, Rect,
+        StatusText, leather_plate,
     },
     items::Class,
     save::{SaveId, Summary, Where},
@@ -42,6 +42,7 @@ use crate::{
         ListLayout, Notice, TownFrame, draw_hover, draw_price, draw_selection, max_scroll,
         price_width, scroll_to_show,
     },
+    trim,
 };
 
 /// What the player decided on the characters screen.
@@ -819,20 +820,12 @@ fn draw_save_row(
     let f = &l.frame;
     let k = f.k();
     let p = l.row(r);
-    let (ink, accent) = if picked {
-        (BONE, GOLD)
+    let tint = if picked {
+        Color::WHITE
     } else {
-        (DIM_TEXT, BRONZE)
+        Color::rgb8(176, 170, 160)
     };
-    icons::draw_emblem(
-        ui,
-        s.class,
-        p.emblem.x,
-        p.emblem.y,
-        EMBLEM_U * k,
-        ink,
-        accent,
-    );
+    icons::draw_emblem(ui, s.class, p.emblem.x, p.emblem.y, EMBLEM_U * k, tint);
 
     let (body, small, label) = (f.body(), f.small(), f.label());
     let room = p.text_right - p.text_x;
@@ -867,8 +860,7 @@ fn draw_save_row(
 /// The delete mark: a small X on leather, red while the screen asks.
 fn draw_mark(ui: &mut Ui, m: Rect, k: f32, lit: bool) {
     let (edge, cross) = if lit { (BAD, BAD) } else { (BRONZE, DIM_TEXT) };
-    ui.rect(m.x, m.y, m.w, m.h, LEATHER);
-    ui.rect_outline(m.x, m.y, m.w, m.h, k, edge);
+    trim::slot(ui, m, k, edge);
     // Two diagonals of little squares.
     let steps = 6;
     let s = 2.0 * k;

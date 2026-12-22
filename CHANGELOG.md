@@ -11,6 +11,21 @@ spec (`docs/SPEC.md`) holds the current ones.
 
 ### 22 December 2026
 
+#### The menus, made of something
+
+- **Every menu is wood, leather, iron and bronze**, painted, where they were
+  flat rectangles: nailed planks in a hammered iron frame, stitched leather
+  plates, sunken wells, raised bronze buttons, brass knobs on the sliders,
+  and a metal rim of its rarity's colour round every item.
+- **The inventory shows the hero**, not a figure of blocks, wearing the very
+  things that are worn: the same models that lie on the floor, fitted to the
+  body, with the weapon in one hand and the shield, book or torch in the
+  other.
+- **An item's picture is the item**: every picture in the pack is taken from
+  the thing's own model at startup.
+- **The lettering is written with a pen** at every size above the smallest,
+  and the class emblems and perk sigils are engraved, not pixels.
+
 #### Masters of the Crypt and the Caves
 
 - **The second and third layers have a sub-boss and a boss of their own**,

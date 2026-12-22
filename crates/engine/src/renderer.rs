@@ -321,6 +321,8 @@ pub struct Renderer {
     held_globals_group: wgpu::BindGroup,
     material_layout: wgpu::BindGroupLayout,
     material_group: wgpu::BindGroup,
+    /// The texture array behind [`Self::material_group`].
+    material_texture: wgpu::Texture,
     sampler: wgpu::Sampler,
     meshes: Vec<GpuMesh>,
     /// Meshes added with [`Renderer::add_mesh`], indexed by [`MeshId`] slot.
@@ -553,7 +555,8 @@ impl Renderer {
         });
 
         let white = Image::new(1, 1, [255; 4]);
-        let material_group = Self::make_material_group(gpu, &material_layout, &sampler, &[white]);
+        let (material_group, material_texture) =
+            Self::make_material_group(gpu, &material_layout, &sampler, &[white]);
         let ui = UiPass::new(gpu, color_format, DEPTH_FORMAT, &material_layout);
         let upscale = Upscale::new(gpu, color_format);
 
@@ -568,6 +571,7 @@ impl Renderer {
             held_globals_group,
             material_layout,
             material_group,
+            material_texture,
             sampler,
             meshes: Vec::new(),
             dynamic_meshes: Vec::new(),
@@ -612,8 +616,53 @@ impl Renderer {
             layers.iter().all(|l| l.width == w && l.height == h),
             "texture layers must all be the same size"
         );
-        self.material_group =
+        (self.material_group, self.material_texture) =
             Self::make_material_group(gpu, &self.material_layout, &self.sampler, layers);
+    }
+
+    /// Replaces one layer of what [`Renderer::set_texture_layers`] set, for
+    /// a picture that changes while the game runs. `image` must be the size
+    /// of the others.
+    pub fn set_texture_layer(&mut self, gpu: &Gpu, layer: u32, image: &Image) {
+        let size = self.material_texture.size();
+        assert_eq!((image.width, image.height), (size.width, size.height));
+        assert!(layer < size.depth_or_array_layers, "no layer {layer}");
+        Self::write_layer(gpu, &self.material_texture, layer, &Self::mips(image));
+    }
+
+    /// `image` at every size down to a pixel, what is cut out of it kept.
+    fn mips(image: &Image) -> Vec<Image> {
+        let mut chain = image.mip_chain();
+        keep_coverage(&mut chain);
+        chain
+    }
+
+    fn write_layer(gpu: &Gpu, texture: &wgpu::Texture, layer: u32, chain: &[Image]) {
+        for (mip, img) in chain.iter().enumerate() {
+            gpu.queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture,
+                    mip_level: mip as u32,
+                    origin: wgpu::Origin3d {
+                        x: 0,
+                        y: 0,
+                        z: layer,
+                    },
+                    aspect: wgpu::TextureAspect::All,
+                },
+                img.as_bytes(),
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(img.width * 4),
+                    rows_per_image: Some(img.height),
+                },
+                wgpu::Extent3d {
+                    width: img.width,
+                    height: img.height,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
     }
 
     fn make_material_group(
@@ -621,16 +670,9 @@ impl Renderer {
         layout: &wgpu::BindGroupLayout,
         sampler: &wgpu::Sampler,
         layers: &[Image],
-    ) -> wgpu::BindGroup {
+    ) -> (wgpu::BindGroup, wgpu::Texture) {
         let (w, h) = (layers[0].width, layers[0].height);
-        let chains: Vec<Vec<Image>> = layers
-            .iter()
-            .map(|layer| {
-                let mut chain = layer.mip_chain();
-                keep_coverage(&mut chain);
-                chain
-            })
-            .collect();
+        let chains: Vec<Vec<Image>> = layers.iter().map(Self::mips).collect();
         let mip_count = chains[0].len() as u32;
         let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("material array"),
@@ -647,39 +689,15 @@ impl Renderer {
             view_formats: &[],
             texture_binding_view_dimension: Some(wgpu::TextureViewDimension::D2Array),
         });
-        for (layer, chain) in chains.iter().enumerate() {
-            for (mip, img) in chain.iter().enumerate() {
-                gpu.queue.write_texture(
-                    wgpu::TexelCopyTextureInfo {
-                        texture: &texture,
-                        mip_level: mip as u32,
-                        origin: wgpu::Origin3d {
-                            x: 0,
-                            y: 0,
-                            z: layer as u32,
-                        },
-                        aspect: wgpu::TextureAspect::All,
-                    },
-                    img.as_bytes(),
-                    wgpu::TexelCopyBufferLayout {
-                        offset: 0,
-                        bytes_per_row: Some(img.width * 4),
-                        rows_per_image: Some(img.height),
-                    },
-                    wgpu::Extent3d {
-                        width: img.width,
-                        height: img.height,
-                        depth_or_array_layers: 1,
-                    },
-                );
-            }
+        for (layer, chain) in (0..).zip(&chains) {
+            Self::write_layer(gpu, &texture, layer, chain);
         }
         let view = texture.create_view(&wgpu::TextureViewDescriptor {
             label: Some("material array view"),
             dimension: Some(wgpu::TextureViewDimension::D2Array),
             ..Default::default()
         });
-        gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("material group"),
             layout,
             entries: &[
@@ -692,7 +710,8 @@ impl Renderer {
                     resource: wgpu::BindingResource::Sampler(sampler),
                 },
             ],
-        })
+        });
+        (group, texture)
     }
 
     /// Uploads a static mesh; it is drawn every frame from now on.

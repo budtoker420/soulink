@@ -3,14 +3,15 @@
 //!
 //! Each is a 16 x 16 picture written out row by row, a letter a pixel
 //! ([`crate::pixel_art::ink`] says which colour a letter is), so the
-//! picture can be seen in the source. The caller picks the size of one
-//! pixel on screen; a whole number keeps the edges crisp. Drawn as the
-//! item icons are ([`crate::inventory_icons`]), flat and without an
-//! outline: a sigil is a mark, not a thing.
+//! picture can be seen in the source. On screen it is that picture
+//! engraved ([`crate::etching`]): its stairs rounded off, and lit.
 
-use engine::{Image, Ui};
+use engine::{Color, Image, Ui};
 
-use crate::pixel_art::{self, Inks, Style, ink};
+use crate::{
+    etching::{self, Cells, Mark},
+    pixel_art::{Style, ink},
+};
 
 /// Pixels across (and down) a sigil.
 pub const GRID: f32 = 16.0;
@@ -65,7 +66,6 @@ pub enum Sigil {
 }
 
 impl Sigil {
-    #[cfg(test)]
     pub const ALL: &[Sigil] = &[
         Sigil::ThickHide,
         Sigil::HeavyHands,
@@ -135,10 +135,21 @@ impl Sigil {
     }
 }
 
+impl Sigil {
+    /// Its picture as a grid of colours, for [`crate::etching`].
+    pub(crate) fn cells(self) -> Cells {
+        let rows = self.art().iter();
+        Cells {
+            across: SIZE,
+            cells: rows.flat_map(|row| row.bytes().map(ink)).collect(),
+        }
+    }
+}
+
 /// Draws `sigil` with its top-left at (`x`, `y`), `u` screen pixels to
 /// each of its own.
 pub fn draw(ui: &mut Ui, sigil: Sigil, x: f32, y: f32, u: f32, style: Style) {
-    pixel_art::draw(ui, sigil.art(), x, y, u, style, &Inks::NONE);
+    etching::draw(ui, Mark::Sigil(sigil), x, y, u * GRID, Color::WHITE, style);
 }
 
 /// The game's mark, for its window's title bar and the taskbar: a torch
@@ -803,7 +814,7 @@ mod tests {
     use super::*;
     use crate::{
         items::Class,
-        pixel_art::{HOLE, blocks, is_letter},
+        pixel_art::{blocks, is_letter},
         training,
         traits::{self, Trait},
     };
@@ -857,7 +868,7 @@ mod tests {
     }
 
     #[test]
-    fn a_sigil_is_drawn_inside_its_square_and_a_silhouette_keeps_its_holes() {
+    fn a_sigil_keeps_inside_its_square_and_is_drawn_as_one_picture() {
         for &s in Sigil::ALL {
             let all = blocks(s.art());
             let covered: usize = all.iter().map(|b| b.w * b.h).sum();
@@ -870,9 +881,8 @@ mod tests {
                 draw(&mut ui, s, 0.0, 0.0, 2.0, style);
                 ui.quad_count()
             };
-            let holes = all.iter().filter(|b| b.letter == HOLE).count();
-            assert_eq!(quads(Style::Full), all.len(), "{s:?}");
-            assert_eq!(quads(Style::Mono(Color::WHITE)), all.len() - holes, "{s:?}");
+            assert_eq!(quads(Style::Full), 1, "{s:?}");
+            assert_eq!(quads(Style::Mono(Color::WHITE)), 1, "{s:?}");
         }
     }
 

@@ -26,11 +26,12 @@ use crate::{
     hud::{self, Lettering},
     inventory_icons::{self as icons, Icon, Style},
     inventory_ui::{
-        self as inv, BAD, BONE, BRONZE, BRONZE_DK, CELL, CELL_BG, CELL_SHADE, DIM_TEXT, Dir, FAINT,
-        GAP, GOLD, MESSAGE_TIME, Rect, SELECT, SHEEN, ScreenInput, StatusText,
+        self as inv, BAD, BONE, BRONZE, BRONZE_DK, CELL, CELL_SHADE, DIM_TEXT, Dir, FAINT, GAP,
+        GOLD, MESSAGE_TIME, Rect, SELECT, SHEEN, ScreenInput, StatusText,
     },
     items::{BACKPACK_SIZE, BELT_SIZE, Character, Class, Item, Place, Slot},
     shop::{Keeper, Stock, TradeError},
+    trim,
 };
 
 // ---------------------------------------------------------------------------
@@ -214,35 +215,18 @@ impl TownFrame {
     ) {
         let k = self.k();
         let r = self.portrait;
-        // A deep red field, darker towards the bottom, in an iron frame, as
-        // the inventory's portrait.
-        let band = r.h / 4.0;
-        for i in 0..4 {
-            let c = inv::mix(
-                Color::rgb8(92, 24, 18),
-                Color::rgb8(32, 12, 9),
-                i as f32 / 3.0,
-            );
-            ui.rect(r.x, r.y + i as f32 * band, r.w, band, c);
-        }
-        match portrait {
+        inv::portrait(ui, r, k, |ui| match portrait {
             Portrait::Coins => {
                 let u = 4.0 * k;
-                let s = icons::GRID * u;
-                let (x, y) = (r.x + (r.w - s) / 2.0, r.y + (r.h - s) / 2.0);
-                icons::draw(ui, Icon::Coins, x, y, u, GOLD, Style::Full);
+                let at = r.center() - Vec2::splat(icons::GRID * u / 2.0);
+                icons::draw(ui, Icon::Coins, at.x, at.y, u, GOLD, Style::Full);
             }
             Portrait::Class(class) => {
                 let u = 3.0 * k;
-                let s = icons::EMBLEM_GRID * u;
-                let (x, y) = (r.x + (r.w - s) / 2.0, r.y + (r.h - s) / 2.0);
-                icons::draw_emblem(ui, class, x, y, u, BONE, GOLD);
+                let at = r.center() - Vec2::splat(icons::EMBLEM_GRID * u / 2.0);
+                icons::draw_emblem(ui, class, at.x, at.y, u, Color::WHITE);
             }
-        }
-        hud::frame_outline(ui, r, 3.0 * k, k);
-        let inner = r.inset(3.0 * k);
-        ui.rect_outline(inner.x, inner.y, inner.w, inner.h, k, BRONZE_DK);
-        inv::corner_ticks(ui, r.inset(-3.0 * k), 8.0 * k, 2.0 * k, BRONZE);
+        });
 
         let x = r.right() + 16.0 * k;
         let room = self.purse.x - 16.0 * k - x;
@@ -442,20 +426,8 @@ impl ListLayout {
 /// A small raised button with an arrow up or down on it, bright when it
 /// would do something.
 fn scroll_button(ui: &mut Ui, b: Rect, k: f32, up: bool, live: bool) {
-    let (fill, edge, sign) = if live {
-        (BRONZE_DK, GOLD, BONE)
-    } else {
-        (inv::LEATHER, BRONZE_DK, FAINT)
-    };
-    ui.rect(b.x, b.y, b.w, b.h, fill);
-    ui.rect_outline(b.x, b.y, b.w, b.h, k, edge);
-    ui.rect(
-        b.x + k,
-        b.y + k,
-        b.w - 2.0 * k,
-        k,
-        inv::mix(fill, SHEEN, 0.2),
-    );
+    let sign = if live { SHEEN } else { inv::SOOT };
+    trim::button(ui, b, k, live);
     // A small triangle from four steps.
     let c = b.center();
     for i in 0..4 {
@@ -513,9 +485,7 @@ impl Notice {
 /// The selection's frame: a brass frame just outside `r` with corner
 /// ticks, as on the inventory screen.
 pub(crate) fn draw_selection(ui: &mut Ui, r: Rect, k: f32) {
-    let o = r.inset(-3.0 * k);
-    ui.rect_outline(o.x, o.y, o.w, o.h, 2.0 * k, SELECT);
-    inv::corner_ticks(ui, r.inset(-6.0 * k), 7.0 * k, k, SELECT);
+    trim::chosen(ui, r.inset(-3.0 * k), k, SELECT);
 }
 
 /// The mouse's frame: a thin bone one.
@@ -1198,14 +1168,7 @@ pub const SHOP_HINTS_SHORT: &str = "Esc close   Arrows move   Space other side  
 fn draw_goods_row(f: &TownFrame, ui: &mut Ui, r: Rect, item: &Item, price: u64, held: u64) {
     let k = f.k();
     let well = Rect::new(r.x, r.y, r.h, r.h);
-    let rc = inv::rarity_color(item.rarity);
-    ui.rect(well.x, well.y, well.w, well.h, CELL_BG);
-    ui.rect(well.x, well.y, well.w, 2.0 * k, CELL_SHADE);
-    ui.rect(well.x, well.y, 2.0 * k, well.h, CELL_SHADE);
-    let inner = well.inset(2.0 * k);
-    ui.rect(inner.x, inner.y, inner.w, inner.h, rc.with_alpha(0.045));
-    inv::draw_item_icon(ui, &f.kit, well, item, Style::Full);
-    ui.rect_outline(well.x, well.y, well.w, well.h, 2.0 * k, rc.with_alpha(0.9));
+    inv::draw_item_well(ui, &f.kit, well, item);
     if !item.enchants.is_empty() {
         inv::draw_enchant_mark(ui, well, k);
     }
@@ -1225,7 +1188,13 @@ fn draw_goods_row(f: &TownFrame, ui: &mut Ui, r: Rect, item: &Item, price: u64, 
     }
     let x = well.right() + 12.0 * k;
     let room = right - block - 16.0 * k - x;
-    body.draw(ui, x, line1, rc, &body.fit(&item.name, room));
+    body.draw(
+        ui,
+        x,
+        line1,
+        inv::rarity_color(item.rarity),
+        &body.fit(&item.name, room),
+    );
     let summary = small.fit(&item.summary(), room);
     small.draw(ui, x, line2, DIM_TEXT, &summary);
 }

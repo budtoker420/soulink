@@ -38,6 +38,7 @@ mod broodmother;
 mod brute;
 mod cave_troll;
 mod clutter;
+mod figure;
 mod fixtures;
 mod furniture;
 mod ghoul;
@@ -60,6 +61,7 @@ mod wardrobe;
 mod weapons;
 mod windows;
 
+pub use self::figure::{GRIP, build_figure};
 pub use self::fixtures::BRAZIER_FIRE;
 pub use self::lights::HAND_TORCH_FLAME_BASE;
 pub use self::portal::PORTAL_CENTRE;
