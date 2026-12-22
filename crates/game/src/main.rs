@@ -73,7 +73,11 @@ mod world;
 use std::process::ExitCode;
 
 use anyhow::{Context, Result};
-use engine::{AppConfig, Gpu, Renderer, glam::Vec2, offscreen};
+use engine::{
+    AppConfig, Gpu, Renderer,
+    glam::{Vec2, Vec3},
+    offscreen,
+};
 
 use crate::{cli::Options, grid::TileGrid, player::Player, run::Run, world::World};
 
@@ -302,7 +306,7 @@ fn run(opts: &Options) -> Result<()> {
         world.explore_everything();
     }
     if let Some(path) = &opts.moves {
-        return moves_sheet(&mut world, path);
+        return moves_sheet(&world, path);
     }
     match &opts.screenshot {
         Some(path) => {
@@ -545,16 +549,21 @@ fn model_screenshot(name: &str, opts: &Options) -> Result<()> {
 }
 
 /// Pictures everything the weapon in hand does, a row to each move and a
-/// column to each moment of it, and prints what the rows are.
-fn moves_sheet(world: &mut World, path: &std::path::Path) -> Result<()> {
+/// column to each moment of it, on a plain lit ground, and prints what the
+/// rows are.
+fn moves_sheet(world: &World, path: &std::path::Path) -> Result<()> {
     const CELL: (u32, u32) = (320, 180);
-    let held = world.held().context("--moves: nothing in hand")?;
-    let rows = moves::showings(held.def().view, &world.combat.fighter);
+    let form = world.held_form().context("--moves: nothing in hand")?;
+    let rows = moves::showings(form.kind().def().view, &world.combat.fighter);
     let gpu = Gpu::new(Gpu::new_instance(), None)?;
     let mut renderer = Renderer::new(&gpu, offscreen::OFFSCREEN_FORMAT);
-    world.upload(&gpu, &mut renderer);
+    renderer.set_texture_layers(&gpu, &textures::all_with_pictures());
+    let models = actors::ModelSet::upload(&gpu, &mut renderer);
     let (w, h) = CELL;
-    let frame = world.frame_params(1.0);
+    // The preview's lights, with nothing standing in them but what is held.
+    let (_, mut frame) = preview::stage(models::Model::Arm(form), false, 0.0, None, None);
+    frame.lighting.fog_color = Vec3::splat(0.09);
+    frame.lighting.ambient = Vec3::splat(0.75);
     let ui = engine::Ui::new(w, h);
     let mut sheet = engine::Image::new(
         w * moves::MOMENTS as u32,
@@ -564,16 +573,16 @@ fn moves_sheet(world: &mut World, path: &std::path::Path) -> Result<()> {
     for (row, showing) in rows.into_iter().enumerate() {
         println!("row {}: {}", row + 1, showing.name);
         for (column, fighter) in showing.moments.into_iter().enumerate() {
-            world.combat.fighter = fighter;
             let mut scene = engine::Scene::new();
-            world.draw_scene(&mut scene, 1.0);
+            actors::draw_held(&mut scene, &models, &fighter, Some(form), 0.0, false);
             let cell =
                 offscreen::render_to_image_scene(&gpu, &mut renderer, w, h, &frame, &scene, &ui)?;
-            for y in 0..h {
+            // A dark line is left between one cell and the next.
+            for y in 0..h - 1 {
                 let to = ((row as u32 * h + y) * sheet.width + column as u32 * w) as usize;
                 let from = (y * w) as usize;
-                sheet.pixels[to..to + w as usize]
-                    .copy_from_slice(&cell.pixels[from..from + w as usize]);
+                sheet.pixels[to..to + w as usize - 1]
+                    .copy_from_slice(&cell.pixels[from..from + w as usize - 1]);
             }
         }
     }
