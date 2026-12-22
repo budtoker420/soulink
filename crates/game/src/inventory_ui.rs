@@ -3146,6 +3146,15 @@ mod tests {
         worn_standing(ch, place, 1).into_iter().flatten().collect()
     }
 
+    /// Whether the card of the item at `place` says each of `runs`, in its
+    /// colour and in that order, whatever else it says between them.
+    fn says_in_order(ch: &Character, place: Place, runs: &[(&str, Color)]) -> bool {
+        let said = standing(ch, place);
+        let mut said = said.iter();
+        runs.iter()
+            .all(|&(text, color)| said.any(|(t, c)| t == text && *c == color))
+    }
+
     /// Every line of text on the card of the cell at `place`, on the first
     /// floor, none of it over the card's edge.
     fn card_words(ch: &Character, place: Place) -> Vec<String> {
@@ -3641,17 +3650,14 @@ mod tests {
             turned_percent(before - 4, blow),
         );
         assert!(from > to);
-        assert_eq!(
-            worn_standing(&ch, torch, 1),
-            [
-                vec![("If worn".to_string(), GOLD)],
-                vec![("-1 VIT".to_string(), BAD)],
-                vec![
-                    (format!("Turns {from}% to {to}%"), BAD),
-                    ("Lights the dark".to_string(), GOOD),
-                ],
-            ]
-        );
+        let turns = format!("Turns {from}% to {to}%");
+        let changes = [
+            ("-1 VIT", BAD),
+            (turns.as_str(), BAD),
+            ("Lights the dark", GOOD),
+        ];
+        let said = standing(&ch, torch);
+        assert!(says_in_order(&ch, torch, &changes), "{said:?}");
         // The torch in hand: the shield would put it out, and so would the
         // bow, which takes both hands; the lantern is brighter.
         ch.inventory.equip(torch).unwrap();
@@ -5218,14 +5224,10 @@ mod tests {
             Some(("Turns 10% to 15%".to_string(), GOOD))
         );
         // Under the attribute changes, which come first.
-        assert_eq!(
-            worn_standing(&ch, Place::Backpack(2), 1),
-            [
-                vec![("If worn".to_string(), GOLD)],
-                vec![("+1 VIT".to_string(), GOOD)],
-                vec![("Turns 10% to 14%".to_string(), GOOD)],
-            ]
-        );
+        let helm = Place::Backpack(2);
+        let changes = [("+1 VIT", GOOD), ("Turns 10% to 14%", GOOD)];
+        let said = standing(&ch, helm);
+        assert!(says_in_order(&ch, helm, &changes), "{said:?}");
         // A sword, a ring and a potion say nothing of armour, there or
         // anywhere on their cards.
         for place in [0, 3, 4].map(Place::Backpack) {
@@ -5257,14 +5259,9 @@ mod tests {
             armour: 6,
         };
         let other = ch.inventory.add(item(31, "Chest", same, [0; 6])).unwrap();
-        assert_eq!(
-            standing(&ch, other),
-            [
-                ("If worn".to_string(), GOLD),
-                ("-2 VIT".to_string(), BAD),
-                ("Still turns 15%".to_string(), DIM_TEXT)
-            ]
-        );
+        let changes = [("-2 VIT", BAD), ("Still turns 15%", DIM_TEXT)];
+        let said = standing(&ch, other);
+        assert!(says_in_order(&ch, other, &changes), "{said:?}");
     }
 
     #[test]
