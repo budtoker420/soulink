@@ -283,7 +283,11 @@ mod tests {
                 .filter_map(|d| d.skill)
                 .collect();
             // The Monk has none yet; every other class one for each key.
-            assert_eq!(mine.is_empty(), class == Class::Monk, "{class:?}");
+            assert_eq!(
+                mine.is_empty(),
+                Class::ALL[3..].contains(&class),
+                "{class:?}"
+            );
             for (slot, key) in KEY_NAMES.iter().enumerate() {
                 let n = mine.iter().filter(|s| s.def().slot == slot).count();
                 let want = usize::from(!mine.is_empty());
@@ -417,7 +421,7 @@ mod in_the_world {
             .into_iter()
             .filter(|c| !skilled().any(|s| s == *c))
             .collect();
-        assert_eq!(skilless, [Class::Monk]);
+        assert_eq!(skilless, Class::ALL[3..]);
         for class in skilless {
             let mut world = calm(class);
             // Everything the trainer has, four perks and nothing else.

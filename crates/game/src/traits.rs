@@ -17,7 +17,7 @@
 
 use crate::{
     combat::{EnemyKind, Rank},
-    items::{Attribute, Attributes, Character, Class},
+    items::{Attribute, Attributes, Character, Class, WeaponKind},
     sigils::Sigil,
     training::{self, Boons, Effect},
 };
@@ -39,6 +39,20 @@ pub enum Trait {
     Ironfist,
     /// Monk: double experience, and no coin found.
     MastersDisciple,
+    /// Apprentice: more of every attribute; nothing heavier than leather.
+    WellDisciplined,
+    /// Apprentice: the weapon it masters is a staff or a wand.
+    SpellSpecialization,
+    /// Necromancer: some of the raised are elites; so are more of the living.
+    Gravelord,
+    /// Swashbuckler: a deckhand who fights alongside.
+    Captain,
+    /// Swashbuckler: a flintlock, and coin for a kill with it.
+    Parrrley,
+    /// Rogue: treasure for payment and better luck; no coin found.
+    Barter,
+    /// Rogue: the black market in place of the merchants.
+    Thief,
 }
 
 // Bloodinfused.
@@ -115,6 +129,11 @@ pub const DISCIPLE_XP: f32 = 1.0;
 /// Coin found, as a share less: all of it.
 pub const DISCIPLE_COIN: f32 = 1.0;
 
+// Barter.
+
+/// Coin found, as a share less: all of it.
+pub const BARTER_COIN: f32 = 1.0;
+
 /// Everything about a trait that is not what it counts: one row each,
 /// reached by [`Trait::def`]. What a trait does with its count as the run
 /// goes ([`on_kill`], [`tick`], [`boons`], [`gauge`]) is code, and stays
@@ -159,7 +178,7 @@ pub struct TraitDef {
 
 impl Trait {
     /// Every trait, in the order the class screen offers them.
-    pub const ALL: [Trait; 7] = [
+    pub const ALL: [Trait; 14] = [
         Trait::Bloodinfused,
         Trait::Alexithymia,
         Trait::BigGameHunter,
@@ -167,6 +186,13 @@ impl Trait {
         Trait::Believer,
         Trait::Ironfist,
         Trait::MastersDisciple,
+        Trait::WellDisciplined,
+        Trait::SpellSpecialization,
+        Trait::Gravelord,
+        Trait::Captain,
+        Trait::Parrrley,
+        Trait::Barter,
+        Trait::Thief,
     ];
 
     /// Its row: everything about it that is not what it counts.
@@ -284,6 +310,118 @@ impl Trait {
                 xp: DISCIPLE_XP,
                 coin_lost: DISCIPLE_COIN,
             },
+            Self::WellDisciplined => &TraitDef {
+                name: "Well Disciplined",
+                key: "well-disciplined",
+                class: Class::Apprentice,
+                gives: "3 more points in every attribute.",
+                costs: Some("No plate and no mail can be worn."),
+                sigil: Sigil::WellDisciplined,
+                effects: &[],
+                frenzy_steal: 0.0,
+                big_game: 0.0,
+                wisdom_vitality: 0.0,
+                trophy: false,
+                weaponless: false,
+                xp: 0.0,
+                coin_lost: 0.0,
+            },
+            Self::SpellSpecialization => &TraitDef {
+                name: "Spell Specialization",
+                key: "spell-specialization",
+                class: Class::Apprentice,
+                gives: "Specialises in a staff or a wand. 4 more Intelligence and Wisdom.",
+                costs: Some("Weapons of steel and string deal 30% less, 30% slower, again."),
+                sigil: Sigil::SpellSpecialization,
+                effects: &[],
+                frenzy_steal: 0.0,
+                big_game: 0.0,
+                wisdom_vitality: 0.0,
+                trophy: false,
+                weaponless: false,
+                xp: 0.0,
+                coin_lost: 0.0,
+            },
+            Self::Gravelord => &TraitDef {
+                name: "Gravelord",
+                key: "gravelord",
+                class: Class::Necromancer,
+                gives: "25% of the raised rise as elites.",
+                costs: Some("7 less Intelligence, and more elites to face."),
+                sigil: Sigil::Gravelord,
+                effects: &[],
+                frenzy_steal: 0.0,
+                big_game: 0.0,
+                wisdom_vitality: 0.0,
+                trophy: false,
+                weaponless: false,
+                xp: 0.0,
+                coin_lost: 0.0,
+            },
+            Self::Captain => &TraitDef {
+                name: "Captain",
+                key: "captain",
+                class: Class::Swashbuckler,
+                gives: "A deckhand fights beside you, and strikes twice when you do.",
+                costs: None,
+                sigil: Sigil::Captain,
+                effects: &[],
+                frenzy_steal: 0.0,
+                big_game: 0.0,
+                wisdom_vitality: 0.0,
+                trophy: false,
+                weaponless: false,
+                xp: 0.0,
+                coin_lost: 0.0,
+            },
+            Self::Parrrley => &TraitDef {
+                name: "Parrrley",
+                key: "parrrley",
+                class: Class::Swashbuckler,
+                gives: "A flintlock on R, 5.5 seconds to reload. A kill with it pays 40% more coin.",
+                costs: None,
+                sigil: Sigil::Parrrley,
+                effects: &[],
+                frenzy_steal: 0.0,
+                big_game: 0.0,
+                wisdom_vitality: 0.0,
+                trophy: false,
+                weaponless: false,
+                xp: 0.0,
+                coin_lost: 0.0,
+            },
+            Self::Barter => &TraitDef {
+                name: "Barter",
+                key: "barter",
+                class: Class::Rogue,
+                gives: "Merchants take treasure as payment, and luck with loot is 150% better.",
+                costs: Some("100% less coin found."),
+                sigil: Sigil::Barter,
+                effects: &[],
+                frenzy_steal: 0.0,
+                big_game: 0.0,
+                wisdom_vitality: 0.0,
+                trophy: false,
+                weaponless: false,
+                xp: 0.0,
+                coin_lost: BARTER_COIN,
+            },
+            Self::Thief => &TraitDef {
+                name: "Thief",
+                key: "thief",
+                class: Class::Rogue,
+                gives: "A black market trader sells for less, and sells what only a Rogue can use.",
+                costs: Some("Honest merchants will not trade, and not every piece is identified."),
+                sigil: Sigil::Thief,
+                effects: &[],
+                frenzy_steal: 0.0,
+                big_game: 0.0,
+                wisdom_vitality: 0.0,
+                trophy: false,
+                weaponless: false,
+                xp: 0.0,
+                coin_lost: 0.0,
+            },
         }
     }
 
@@ -355,6 +493,61 @@ pub(crate) const CRACKED_THE_BOOKS: Passive = Passive {
         Effect::CastSpeed(0.2),
     ],
 };
+
+/// The Apprentice's: one kind of weapon, picked before setting out, that
+/// grows harder and quicker with experience, and every other the worse for it.
+pub(crate) const WEAPON_SPECIALIZATION: Passive = Passive {
+    name: "Weapon Specialization",
+    description: "One kind of weapon grows with you. Any other is 40% weaker and slower.",
+    sigil: Sigil::WeaponSpecialization,
+    effects: &[],
+};
+
+/// The Necromancer's: the slain get up again, for a while, on its side.
+pub(crate) const PUTRID_MAGIC: Passive = Passive {
+    name: "Putrid Magic",
+    description: "What you slay may rise and fight for you a while: more at once with Intelligence.",
+    sigil: Sigil::PutridMagic,
+    effects: &[],
+};
+
+/// The Swashbuckler's: one-handed blades, quicker with experience, each blow
+/// that lands running on into the next.
+pub(crate) const SEADOG: Passive = Passive {
+    name: "Seadog",
+    description: "One-handed blades quicken with experience, and a blow that lands chains into the next.",
+    sigil: Sigil::Seadog,
+    effects: &[],
+};
+
+/// The Rogue's: light weapons carry a poison that builds with every hit.
+pub(crate) const POISONED_WEAPON: Passive = Passive {
+    name: "Poisoned Weapon",
+    description: "Light weapons poison for 3 seconds, longer and stronger with every hit.",
+    sigil: Sigil::PoisonedWeapon,
+    effects: &[],
+};
+
+/// The kinds of weapon `class` may specialise in with `run_trait`, the first
+/// of them its own unless another is picked: any it fights with for an
+/// Apprentice, or only the magic ones with Spell Specialization. None for
+/// every other class.
+pub fn specialties(class: Class, run_trait: Option<Trait>) -> &'static [WeaponKind] {
+    match (class, run_trait) {
+        (Class::Apprentice, Some(Trait::SpellSpecialization)) => {
+            &[WeaponKind::Staff, WeaponKind::Wand]
+        }
+        (Class::Apprentice, _) => &[
+            WeaponKind::Sword,
+            WeaponKind::Axe,
+            WeaponKind::Mace,
+            WeaponKind::Bow,
+            WeaponKind::Staff,
+            WeaponKind::Wand,
+        ],
+        _ => &[],
+    }
+}
 
 /// The passive `class` starts with, if it has one.
 pub fn passive(class: Class) -> Option<&'static Passive> {
@@ -457,9 +650,17 @@ pub fn on_kill(ch: &mut Character, kill: Kill) -> Gain {
                 surged: true,
             }
         }
-        Trait::BigGameHunter | Trait::Believer | Trait::Ironfist | Trait::MastersDisciple => {
-            Gain::default()
-        }
+        Trait::BigGameHunter
+        | Trait::Believer
+        | Trait::Ironfist
+        | Trait::MastersDisciple
+        | Trait::WellDisciplined
+        | Trait::SpellSpecialization
+        | Trait::Gravelord
+        | Trait::Captain
+        | Trait::Parrrley
+        | Trait::Barter
+        | Trait::Thief => Gain::default(),
     }
 }
 
@@ -516,7 +717,14 @@ pub fn tick(ch: &mut Character, dt: f32) -> bool {
         | Trait::Powersurge
         | Trait::Believer
         | Trait::Ironfist
-        | Trait::MastersDisciple => false,
+        | Trait::MastersDisciple
+        | Trait::WellDisciplined
+        | Trait::SpellSpecialization
+        | Trait::Gravelord
+        | Trait::Captain
+        | Trait::Parrrley
+        | Trait::Barter
+        | Trait::Thief => false,
     }
 }
 
@@ -587,7 +795,14 @@ pub fn boons(ch: &Character) -> Boons {
         | Trait::Powersurge
         | Trait::Believer
         | Trait::Ironfist
-        | Trait::MastersDisciple => {}
+        | Trait::MastersDisciple
+        | Trait::WellDisciplined
+        | Trait::SpellSpecialization
+        | Trait::Gravelord
+        | Trait::Captain
+        | Trait::Parrrley
+        | Trait::Barter
+        | Trait::Thief => {}
     }
     boons
 }
@@ -733,7 +948,16 @@ pub fn gauge(ch: &Character) -> Option<Gauge> {
             lit: state.floors > 0,
             ready: false,
         }),
-        Trait::BigGameHunter | Trait::Believer | Trait::MastersDisciple => None,
+        Trait::BigGameHunter
+        | Trait::Believer
+        | Trait::MastersDisciple
+        | Trait::WellDisciplined
+        | Trait::SpellSpecialization
+        | Trait::Gravelord
+        | Trait::Captain
+        | Trait::Parrrley
+        | Trait::Barter
+        | Trait::Thief => None,
     }
 }
 
@@ -784,7 +1008,14 @@ mod tests {
                 Some(Trait::Powersurge) => Some(Trait::Believer),
                 Some(Trait::Believer) => Some(Trait::Ironfist),
                 Some(Trait::Ironfist) => Some(Trait::MastersDisciple),
-                Some(Trait::MastersDisciple) => None,
+                Some(Trait::MastersDisciple) => Some(Trait::WellDisciplined),
+                Some(Trait::WellDisciplined) => Some(Trait::SpellSpecialization),
+                Some(Trait::SpellSpecialization) => Some(Trait::Gravelord),
+                Some(Trait::Gravelord) => Some(Trait::Captain),
+                Some(Trait::Captain) => Some(Trait::Parrrley),
+                Some(Trait::Parrrley) => Some(Trait::Barter),
+                Some(Trait::Barter) => Some(Trait::Thief),
+                Some(Trait::Thief) => None,
             }
         }
         let declared: Vec<Trait> =
@@ -924,7 +1155,7 @@ mod tests {
         assert_eq!(attributes(&disciple), Attributes::ZERO);
         for t in Trait::ALL
             .into_iter()
-            .filter(|&t| t != Trait::MastersDisciple)
+            .filter(|&t| t != Trait::MastersDisciple && t != Trait::Barter)
         {
             let ch = with(t.class(), t);
             assert_eq!((learning(&ch), finds_coin(&ch)), (1.0, 1.0), "{t:?}");

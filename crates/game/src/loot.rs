@@ -3220,7 +3220,7 @@ mod tests {
                     .filter(|it| matches!(it.kind, ItemKind::Consumable(Consumable::ManaPotion(_))))
                     .count();
                 assert_eq!(health, 2);
-                assert_eq!(mana, usize::from(class == Class::Mage));
+                assert_eq!(mana, usize::from(class.def().spends_mana));
                 assert_eq!(belt.len(), health + mana);
 
                 for (_, it) in inv.items() {

@@ -5,7 +5,7 @@
 //! To add a class: add its variant to [`Class`] and to [`Class::ALL`], write
 //! its row in [`Class::def`], and draw its emblem (a list of [`Stroke`]s).
 //! What other tables already keep by class stays there: its weapons
-//! ([`crate::weapons::WeaponDef::class`]), its traits
+//! ([`crate::weapons::WeaponDef::classes`]), its traits
 //! ([`crate::traits::TraitDef::class`]), the enchants that do not suit it
 //! ([`crate::enchants`]) and what the trainer teaches it
 //! ([`crate::training::catalogue`]). The compiler points at each match that
@@ -25,6 +25,10 @@ pub enum Class {
     Ranger,
     Mage,
     Monk,
+    Apprentice,
+    Necromancer,
+    Swashbuckler,
+    Rogue,
 }
 
 /// Everything about one class that is not the character's own.
@@ -79,7 +83,16 @@ pub struct ClassDef {
 
 impl Class {
     /// Every class, in the order the class screen shows them.
-    pub const ALL: [Class; 4] = [Class::Barbarian, Class::Ranger, Class::Mage, Class::Monk];
+    pub const ALL: [Class; 8] = [
+        Class::Barbarian,
+        Class::Ranger,
+        Class::Mage,
+        Class::Monk,
+        Class::Apprentice,
+        Class::Necromancer,
+        Class::Swashbuckler,
+        Class::Rogue,
+    ];
 
     /// Its row in the table.
     pub const fn def(self) -> &'static ClassDef {
@@ -163,6 +176,81 @@ impl Class {
                 spends_mana: false,
                 passive: None,
                 emblem: MONK_EMBLEM,
+                old_perks: &[],
+            },
+            // The class ideas document's: a master of one. Good at nothing
+            // in particular until it picks the one weapon it will know.
+            Self::Apprentice => &ClassDef {
+                name: "Apprentice",
+                key: "apprentice",
+                identity: "A master of one.",
+                base: Attributes([11, 10, 10, 11, 10, 10]),
+                primary: [Attribute::Strength, Attribute::Dexterity],
+                damage: Attribute::Strength,
+                weapon: WeaponKind::Sword,
+                off_hand: Some(OffHandKind::Shield),
+                backs: &[BackKind::Cloak],
+                bare_hands: 0,
+                chest: Base::Jerkin,
+                potions: (2, 0),
+                spends_mana: false,
+                passive: Some(&traits::WEAPON_SPECIALIZATION),
+                emblem: APPRENTICE_EMBLEM,
+                old_perks: &[],
+            },
+            Self::Necromancer => &ClassDef {
+                name: "Necromancer",
+                key: "necromancer",
+                identity: "Reanimates the dead.",
+                base: Attributes([5, 8, 8, 7, 15, 14]),
+                primary: [Attribute::Intelligence, Attribute::Wisdom],
+                damage: Attribute::Wisdom,
+                weapon: WeaponKind::Staff,
+                // A staff takes both hands, but its wands leave one.
+                off_hand: Some(OffHandKind::Focus),
+                backs: &[BackKind::Cloak],
+                bare_hands: 0,
+                chest: Base::Robe,
+                potions: (2, 1),
+                spends_mana: true,
+                passive: Some(&traits::PUTRID_MAGIC),
+                emblem: NECROMANCER_EMBLEM,
+                old_perks: &[],
+            },
+            Self::Swashbuckler => &ClassDef {
+                name: "Swashbuckler",
+                key: "swashbuckler",
+                identity: "Excels with blades.",
+                base: Attributes([13, 10, 11, 14, 6, 6]),
+                primary: [Attribute::Dexterity, Attribute::Strength],
+                damage: Attribute::Strength,
+                weapon: WeaponKind::Sword,
+                off_hand: Some(OffHandKind::Shield),
+                backs: &[BackKind::Cloak],
+                bare_hands: 0,
+                chest: Base::Jerkin,
+                potions: (2, 0),
+                spends_mana: false,
+                passive: Some(&traits::SEADOG),
+                emblem: SWASHBUCKLER_EMBLEM,
+                old_perks: &[],
+            },
+            Self::Rogue => &ClassDef {
+                name: "Rogue",
+                key: "rogue",
+                identity: "Conniving and tricky.",
+                base: Attributes([10, 9, 13, 14, 6, 9]),
+                primary: [Attribute::Dexterity, Attribute::Agility],
+                damage: Attribute::Strength,
+                weapon: WeaponKind::Sword,
+                off_hand: Some(OffHandKind::Shield),
+                backs: &[BackKind::Cloak],
+                bare_hands: 0,
+                chest: Base::Jerkin,
+                potions: (2, 0),
+                spends_mana: false,
+                passive: Some(&traits::POISONED_WEAPON),
+                emblem: ROGUE_EMBLEM,
                 old_perks: &[],
             },
         }
@@ -295,6 +383,67 @@ const MONK_EMBLEM: &[Stroke] = &[
     Stroke(4.0, 14.25, 8.0, 1.25, Ink::Accent),
 ];
 
+/// A sword stood point up over an open book.
+const APPRENTICE_EMBLEM: &[Stroke] = &[
+    Stroke(7.0, 0.5, 2.0, 8.0, Ink::Ink),
+    Stroke(7.75, 1.5, 0.5, 6.0, Ink::Hole),
+    Stroke(4.5, 8.0, 7.0, 1.25, Ink::Accent),
+    Stroke(7.25, 9.25, 1.5, 2.0, Ink::Ink),
+    Stroke(1.0, 11.0, 6.5, 3.5, Ink::Ink),
+    Stroke(8.5, 11.0, 6.5, 3.5, Ink::Ink),
+    Stroke(2.0, 12.0, 4.5, 0.5, Ink::Hole),
+    Stroke(2.0, 13.25, 4.5, 0.5, Ink::Hole),
+    Stroke(9.5, 12.0, 4.5, 0.5, Ink::Hole),
+    Stroke(9.5, 13.25, 4.5, 0.5, Ink::Hole),
+];
+
+/// An hourglass with a cold fire in it.
+const NECROMANCER_EMBLEM: &[Stroke] = &[
+    Stroke(2.5, 0.5, 11.0, 1.5, Ink::Ink),
+    Stroke(2.5, 14.0, 11.0, 1.5, Ink::Ink),
+    Stroke(3.5, 2.0, 1.0, 3.0, Ink::Ink),
+    Stroke(11.5, 2.0, 1.0, 3.0, Ink::Ink),
+    Stroke(4.5, 5.0, 1.5, 1.5, Ink::Ink),
+    Stroke(10.0, 5.0, 1.5, 1.5, Ink::Ink),
+    Stroke(6.0, 6.5, 4.0, 3.0, Ink::Ink),
+    Stroke(4.5, 9.5, 1.5, 1.5, Ink::Ink),
+    Stroke(10.0, 9.5, 1.5, 1.5, Ink::Ink),
+    Stroke(3.5, 11.0, 1.0, 3.0, Ink::Ink),
+    Stroke(11.5, 11.0, 1.0, 3.0, Ink::Ink),
+    Stroke(7.25, 3.0, 1.5, 7.5, Ink::Accent),
+    Stroke(5.5, 11.5, 5.0, 2.0, Ink::Accent),
+];
+
+/// A three-cornered hat over crossed blades.
+const SWASHBUCKLER_EMBLEM: &[Stroke] = &[
+    Stroke(5.0, 1.0, 6.0, 2.0, Ink::Ink),
+    Stroke(4.0, 3.0, 8.0, 3.0, Ink::Ink),
+    Stroke(0.5, 3.0, 2.0, 3.0, Ink::Ink),
+    Stroke(13.5, 3.0, 2.0, 3.0, Ink::Ink),
+    Stroke(1.5, 6.0, 13.0, 2.0, Ink::Ink),
+    Stroke(7.0, 3.0, 2.0, 2.0, Ink::Bone),
+    Stroke(3.0, 9.0, 2.0, 1.5, Ink::Ink),
+    Stroke(5.0, 10.5, 2.0, 1.5, Ink::Ink),
+    Stroke(7.0, 12.0, 2.0, 1.5, Ink::Ink),
+    Stroke(9.0, 10.5, 2.0, 1.5, Ink::Ink),
+    Stroke(11.0, 9.0, 2.0, 1.5, Ink::Ink),
+    Stroke(5.0, 13.5, 2.0, 1.5, Ink::Accent),
+    Stroke(9.0, 13.5, 2.0, 1.5, Ink::Accent),
+];
+
+/// A dagger point down, dripping.
+const ROGUE_EMBLEM: &[Stroke] = &[
+    Stroke(7.0, 0.5, 2.0, 1.0, Ink::Accent),
+    Stroke(7.25, 1.5, 1.5, 2.5, Ink::Ink),
+    Stroke(4.0, 4.0, 8.0, 1.25, Ink::Ink),
+    Stroke(6.25, 5.25, 3.5, 4.5, Ink::Ink),
+    Stroke(7.75, 5.25, 0.5, 5.5, Ink::Hole),
+    Stroke(6.75, 9.75, 2.5, 1.75, Ink::Ink),
+    Stroke(7.5, 11.5, 1.0, 1.0, Ink::Ink),
+    Stroke(7.5, 13.5, 1.0, 1.75, Ink::Accent),
+    Stroke(4.75, 7.0, 0.75, 1.5, Ink::Accent),
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -307,7 +456,11 @@ mod tests {
             Class::Barbarian => Some(Class::Ranger),
             Class::Ranger => Some(Class::Mage),
             Class::Mage => Some(Class::Monk),
-            Class::Monk => None,
+            Class::Monk => Some(Class::Apprentice),
+            Class::Apprentice => Some(Class::Necromancer),
+            Class::Necromancer => Some(Class::Swashbuckler),
+            Class::Swashbuckler => Some(Class::Rogue),
+            Class::Rogue => None,
         };
         let mut declared = vec![Class::Barbarian];
         while let Some(c) = declared.last().copied().and_then(next) {
@@ -333,7 +486,7 @@ mod tests {
             assert_ne!(d.primary[0], d.primary[1], "{c:?}");
             // It sets out with a weapon of its own, and an off-hand piece
             // only where the weapon leaves a hand free for one.
-            assert_eq!(d.weapon.def().class, c, "{c:?}");
+            assert!(d.weapon.def().classes.contains(&c), "{c:?}");
             assert!(!d.backs.is_empty(), "{c:?}");
             // It sets out in a chest piece, and one made for it.
             assert_eq!(
@@ -408,6 +561,10 @@ mod tests {
             (Class::Ranger, "ranger"),
             (Class::Mage, "mage"),
             (Class::Monk, "monk"),
+            (Class::Apprentice, "apprentice"),
+            (Class::Necromancer, "necromancer"),
+            (Class::Swashbuckler, "swashbuckler"),
+            (Class::Rogue, "rogue"),
         ] {
             assert_eq!(c.def().key, key);
         }
@@ -433,7 +590,9 @@ mod tests {
             assert_eq!(c.def().old_perks, old);
         }
         // A class that came after perk keys has no old numbers to read.
-        assert!(Class::Monk.def().old_perks.is_empty());
+        for c in &Class::ALL[3..] {
+            assert!(c.def().old_perks.is_empty(), "{c:?}");
+        }
         // Each is a perk the class can still learn.
         for c in Class::ALL {
             for key in c.def().old_perks {

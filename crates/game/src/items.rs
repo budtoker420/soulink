@@ -1244,6 +1244,9 @@ pub struct Character {
     pub class: Class,
     /// The run's trait, if one was picked (spec 4.6).
     pub run_trait: Option<Trait>,
+    /// The one kind of weapon an Apprentice has made their own, one of
+    /// [`crate::traits::specialties`]; `None` for every other class.
+    pub specialty: Option<WeaponKind>,
     /// What that trait has counted up so far this run.
     pub trait_state: TraitState,
     pub level: u32,
@@ -1270,6 +1273,7 @@ impl Character {
             name: name.to_string(),
             class,
             run_trait: None,
+            specialty: crate::traits::specialties(class, None).first().copied(),
             trait_state: TraitState::default(),
             level: 1,
             xp: 0,
@@ -1394,7 +1398,7 @@ pub fn sample_character(class: Class, seed: u64) -> Character {
     let mut ids = ItemIds::new();
     let back = match class {
         Class::Ranger => BackKind::Quiver,
-        Class::Barbarian | Class::Mage | Class::Monk => BackKind::Cloak,
+        _ => BackKind::Cloak,
     };
     let mut c = Character::new(rng.pick(&NAMES), class);
     c.level = rng.int(6, 8);
@@ -1412,6 +1416,10 @@ pub fn sample_character(class: Class, seed: u64) -> Character {
         Class::Ranger => [Trait::BigGameHunter, Trait::BigGameHunter],
         Class::Mage => [Trait::Powersurge, Trait::Believer],
         Class::Monk => [Trait::Ironfist, Trait::MastersDisciple],
+        Class::Apprentice => [Trait::WellDisciplined, Trait::SpellSpecialization],
+        Class::Necromancer => [Trait::Gravelord, Trait::Gravelord],
+        Class::Swashbuckler => [Trait::Captain, Trait::Parrrley],
+        Class::Rogue => [Trait::Barter, Trait::Thief],
     };
     c.run_trait = f.rng.chance(2.0 / 3.0).then(|| *f.rng.pick(&traits));
 
@@ -1424,6 +1432,10 @@ pub fn sample_character(class: Class, seed: u64) -> Character {
         Class::Mage if f.rng.chance(0.5) => (WeaponKind::Staff, None),
         Class::Mage => (WeaponKind::Wand, Some(OffHandKind::Focus)),
         Class::Monk => (WeaponKind::Quarterstaff, None),
+        Class::Necromancer => (WeaponKind::Staff, None),
+        Class::Apprentice | Class::Swashbuckler | Class::Rogue => {
+            (class.def().weapon, Some(OffHandKind::Shield))
+        }
     };
     let r = rarity(&mut f);
     inv.equipped[Slot::MainHand.index()] = Some(f.weapon(main, r));
@@ -1473,7 +1485,12 @@ pub fn sample_character(class: Class, seed: u64) -> Character {
             OffHandKind::Shield,
         ),
         Class::Ranger => (WeaponKind::Bow, WeaponKind::Sword, OffHandKind::Shield),
-        Class::Mage => (WeaponKind::Staff, WeaponKind::Wand, OffHandKind::Focus),
+        Class::Mage | Class::Necromancer => {
+            (WeaponKind::Staff, WeaponKind::Wand, OffHandKind::Focus)
+        }
+        Class::Apprentice | Class::Swashbuckler | Class::Rogue => {
+            (WeaponKind::Bow, WeaponKind::Sword, OffHandKind::Shield)
+        }
         Class::Monk => (
             WeaponKind::Quarterstaff,
             WeaponKind::Mace,
@@ -2870,6 +2887,7 @@ mod tests {
                         assert!(matches!(main, WeaponKind::Staff | WeaponKind::Wand))
                     }
                     Class::Monk => assert_eq!(main, WeaponKind::Quarterstaff),
+                    _ => assert_eq!(main, class.def().weapon),
                 }
                 assert_eq!(inv.equipped(Slot::OffHand).is_some(), !main.two_handed());
 
@@ -2937,7 +2955,11 @@ mod tests {
                     .iter()
                     .filter(|def| def.skill.is_some())
                     .count();
-                assert_eq!(skilled, usize::from(class != Class::Monk), "{class:?}");
+                assert_eq!(
+                    skilled,
+                    usize::from(!Class::ALL[3..].contains(&class)),
+                    "{class:?}"
+                );
                 assert_eq!(
                     crate::training::skills(&c).iter().flatten().count(),
                     skilled,

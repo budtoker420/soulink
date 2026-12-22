@@ -194,7 +194,7 @@ impl Enchant {
                 range: (1, 3),
                 cap: u32::MAX,
                 grows_with_depth: true,
-                unsuited: &[Class::Mage],
+                unsuited: &[Class::Mage, Class::Necromancer],
                 describe: |p| format!("+{p} magic damage a hit, by Wisdom"),
             },
             Self::Sundering => &EnchantDef {
@@ -278,7 +278,7 @@ impl Enchant {
                 range: (15, 30),
                 cap: 40,
                 grows_with_depth: false,
-                unsuited: &[Class::Ranger, Class::Mage],
+                unsuited: &[Class::Ranger, Class::Mage, Class::Necromancer],
                 describe: |p| format!("Up to {p}% more damage as health falls"),
             },
             Self::Plunder => &EnchantDef {
@@ -290,7 +290,7 @@ impl Enchant {
                 range: (25, 50),
                 cap: 75,
                 grows_with_depth: false,
-                unsuited: &[Class::Ranger, Class::Mage],
+                unsuited: &[Class::Ranger, Class::Mage, Class::Necromancer],
                 describe: |p| format!("Finisher and heavy kills pay {p}% more"),
             },
             Self::Siphoning => &EnchantDef {
@@ -302,7 +302,14 @@ impl Enchant {
                 range: (2, 5),
                 cap: 10,
                 grows_with_depth: false,
-                unsuited: &[Class::Barbarian, Class::Ranger, Class::Monk],
+                unsuited: &[
+                    Class::Barbarian,
+                    Class::Ranger,
+                    Class::Monk,
+                    Class::Apprentice,
+                    Class::Swashbuckler,
+                    Class::Rogue,
+                ],
                 describe: |p| format!("A kill gives back {p} mana"),
             },
             Self::Thorns => &EnchantDef {
@@ -326,7 +333,7 @@ impl Enchant {
                 range: (30, 60),
                 cap: 100,
                 grows_with_depth: false,
-                unsuited: &[Class::Ranger, Class::Mage],
+                unsuited: &[Class::Ranger, Class::Mage, Class::Necromancer],
                 describe: |p| format!("After a parry, next blow {p}% harder"),
             },
             Self::Slipstream => &EnchantDef {
@@ -363,7 +370,7 @@ impl Enchant {
                 range: (3, 6),
                 cap: u32::MAX,
                 grows_with_depth: true,
-                unsuited: &[Class::Ranger, Class::Mage],
+                unsuited: &[Class::Ranger, Class::Mage, Class::Necromancer],
                 describe: |p| format!("Bare hands: +{p} damage, firmer guard"),
             },
             Self::Muffled => &EnchantDef {

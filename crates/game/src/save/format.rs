@@ -1248,7 +1248,7 @@ pub(crate) mod tests {
                 i += 1;
             }
             // Four perks each before keys; the Monk came after them.
-            let before = if class == Class::Monk { 0 } else { 4 };
+            let before = class.def().old_perks.len();
             assert_eq!(i, before, "{class:?}: four perks each, before keys");
         }
     }

@@ -57,9 +57,9 @@ pub struct WeaponDef {
     pub attack: AttackKind,
     /// Whether it leaves no hand for the off-hand slot.
     pub two_handed: bool,
-    /// The class that fights with it: its loot leans to it and the
-    /// merchant keeps it for that class (spec 4.6).
-    pub class: Class,
+    /// The classes that fight with it: their loot leans to it and the
+    /// merchant keeps it for them (spec 4.6).
+    pub classes: &'static [Class],
     /// Damage per second of attack time of a common one on the first
     /// floor, at the middle of its range. Two-handers get a little extra
     /// for giving up the off-hand; the bow about a quarter less than a
@@ -128,7 +128,12 @@ impl WeaponKind {
                 save_key: "sword",
                 attack: AttackKind::Melee,
                 two_handed: false,
-                class: Class::Barbarian,
+                classes: &[
+                    Class::Barbarian,
+                    Class::Apprentice,
+                    Class::Swashbuckler,
+                    Class::Rogue,
+                ],
                 damage_per_second: 18.0,
                 handling: Weapon {
                     attack: Attack::Melee,
@@ -170,7 +175,7 @@ impl WeaponKind {
                 save_key: "axe",
                 attack: AttackKind::Melee,
                 two_handed: false,
-                class: Class::Barbarian,
+                classes: &[Class::Barbarian, Class::Apprentice],
                 damage_per_second: 18.0,
                 handling: Weapon {
                     attack: Attack::Melee,
@@ -212,7 +217,7 @@ impl WeaponKind {
                 save_key: "mace",
                 attack: AttackKind::Melee,
                 two_handed: false,
-                class: Class::Barbarian,
+                classes: &[Class::Barbarian, Class::Apprentice],
                 damage_per_second: 18.0,
                 handling: Weapon {
                     attack: Attack::Melee,
@@ -254,7 +259,7 @@ impl WeaponKind {
                 save_key: "greataxe",
                 attack: AttackKind::Melee,
                 two_handed: true,
-                class: Class::Barbarian,
+                classes: &[Class::Barbarian],
                 damage_per_second: 19.0,
                 handling: Weapon {
                     attack: Attack::Melee,
@@ -295,7 +300,7 @@ impl WeaponKind {
                 save_key: "bow",
                 attack: AttackKind::Ranged,
                 two_handed: true,
-                class: Class::Ranger,
+                classes: &[Class::Ranger, Class::Apprentice],
                 damage_per_second: 13.0,
                 handling: Weapon {
                     attack: Attack::Ranged,
@@ -342,7 +347,7 @@ impl WeaponKind {
                 save_key: "staff",
                 attack: AttackKind::Magic,
                 two_handed: true,
-                class: Class::Mage,
+                classes: &[Class::Mage, Class::Apprentice, Class::Necromancer],
                 damage_per_second: 17.0,
                 handling: Weapon {
                     attack: Attack::Magic,
@@ -390,7 +395,7 @@ impl WeaponKind {
                 save_key: "wand",
                 attack: AttackKind::Magic,
                 two_handed: false,
-                class: Class::Mage,
+                classes: &[Class::Mage, Class::Apprentice, Class::Necromancer],
                 damage_per_second: 19.0,
                 handling: Weapon {
                     attack: Attack::Magic,
@@ -439,7 +444,7 @@ impl WeaponKind {
                 save_key: "quarterstaff",
                 attack: AttackKind::Melee,
                 two_handed: true,
-                class: Class::Monk,
+                classes: &[Class::Monk],
                 damage_per_second: 19.0,
                 handling: Weapon {
                     attack: Attack::Melee,
@@ -483,7 +488,7 @@ impl WeaponKind {
                 save_key: "spear",
                 attack: AttackKind::Melee,
                 two_handed: true,
-                class: Class::Barbarian,
+                classes: &[Class::Barbarian],
                 damage_per_second: 19.0,
                 handling: Weapon {
                     attack: Attack::Melee,
@@ -526,7 +531,7 @@ impl WeaponKind {
                 save_key: "warhammer",
                 attack: AttackKind::Melee,
                 two_handed: true,
-                class: Class::Barbarian,
+                classes: &[Class::Barbarian],
                 // A little less over time than the greataxe, for the poise
                 // it breaks; and a blow no heavier than its finisher can bear
                 // without felling a ghoul outright.
@@ -574,7 +579,7 @@ impl WeaponKind {
                 save_key: "crossbow",
                 attack: AttackKind::Ranged,
                 two_handed: true,
-                class: Class::Ranger,
+                classes: &[Class::Ranger],
                 damage_per_second: 13.0,
                 handling: Weapon {
                     attack: Attack::Ranged,
@@ -636,7 +641,7 @@ impl WeaponKind {
     pub fn of_class(class: Class) -> Vec<WeaponKind> {
         Self::ALL
             .into_iter()
-            .filter(|k| k.def().class == class)
+            .filter(|k| k.def().classes.contains(&class))
             .collect()
     }
 

@@ -292,6 +292,198 @@ const MONK: &[PerkDef] = &[
     },
 ];
 
+/// The Apprentice: a master of one. Nothing given, everything practised: a little of
+/// each thing a fight asks for. It has no
+/// skills yet: four perks and nothing between them.
+const APPRENTICE: &[PerkDef] = &[
+    PerkDef {
+        key: "hard-knocks",
+        name: "Hard Knocks",
+        description: "12% more maximum health.",
+        sigil: Sigil::HardKnocks,
+        level: 2,
+        price: PRICE_LEVEL_2,
+        effects: &[Effect::MaxHealth(0.12)],
+        skill: None,
+    },
+    PerkDef {
+        key: "by-rote",
+        name: "By Rote",
+        description: "8% more damage with every kind of weapon.",
+        sigil: Sigil::ByRote,
+        level: 4,
+        price: PRICE_LEVEL_4,
+        effects: &[
+            Effect::MeleeDamage(0.08),
+            Effect::RangedDamage(0.08),
+            Effect::SpellPower(0.08),
+        ],
+        skill: None,
+    },
+    PerkDef {
+        key: "long-hours",
+        name: "Long Hours",
+        description: "Stamina and mana come back 30% faster.",
+        sigil: Sigil::LongHours,
+        level: 6,
+        price: PRICE_LEVEL_6,
+        effects: &[Effect::StaminaRegen(0.3), Effect::ManaRegen(0.3)],
+        skill: None,
+    },
+    PerkDef {
+        key: "masterpiece",
+        name: "Masterpiece",
+        description: "12% more damage with every kind of weapon.",
+        sigil: Sigil::Masterpiece,
+        level: 9,
+        price: PRICE_LEVEL_9,
+        effects: &[
+            Effect::MeleeDamage(0.12),
+            Effect::RangedDamage(0.12),
+            Effect::SpellPower(0.12),
+        ],
+        skill: None,
+    },
+];
+
+/// The Necromancer: reanimates the dead. A deeper well, a quicker rite, and a body
+/// half given over already. It has no
+/// skills yet: four perks and nothing between them.
+const NECROMANCER: &[PerkDef] = &[
+    PerkDef {
+        key: "grave-cold",
+        name: "Grave Cold",
+        description: "15% more maximum health.",
+        sigil: Sigil::GraveCold,
+        level: 2,
+        price: PRICE_LEVEL_2,
+        effects: &[Effect::MaxHealth(0.15)],
+        skill: None,
+    },
+    PerkDef {
+        key: "last-rites",
+        name: "Last Rites",
+        description: "Casts with a staff or wand 10% faster.",
+        sigil: Sigil::LastRites,
+        level: 4,
+        price: PRICE_LEVEL_4,
+        effects: &[Effect::CastSpeed(0.1)],
+        skill: None,
+    },
+    PerkDef {
+        key: "black-well",
+        name: "Black Well",
+        description: "30% more maximum mana.",
+        sigil: Sigil::BlackWell,
+        level: 6,
+        price: PRICE_LEVEL_6,
+        effects: &[Effect::MaxMana(0.3)],
+        skill: None,
+    },
+    PerkDef {
+        key: "black-tongue",
+        name: "Black Tongue",
+        description: "15% more damage with staves and wands.",
+        sigil: Sigil::BlackTongue,
+        level: 9,
+        price: PRICE_LEVEL_9,
+        effects: &[Effect::SpellPower(0.15)],
+        skill: None,
+    },
+];
+
+/// The Swashbuckler: excels with blades. Quick feet, a sharp edge, and the wind to keep
+/// both going. It has no
+/// skills yet: four perks and nothing between them.
+const SWASHBUCKLER: &[PerkDef] = &[
+    PerkDef {
+        key: "sea-legs",
+        name: "Sea Legs",
+        description: "Walks and runs 6% faster.",
+        sigil: Sigil::SeaLegs,
+        level: 2,
+        price: PRICE_LEVEL_2,
+        effects: &[Effect::Movement(0.06)],
+        skill: None,
+    },
+    PerkDef {
+        key: "cut-and-thrust",
+        name: "Cut and Thrust",
+        description: "10% more damage with melee weapons and bare hands.",
+        sigil: Sigil::CutAndThrust,
+        level: 4,
+        price: PRICE_LEVEL_4,
+        effects: &[Effect::MeleeDamage(0.1)],
+        skill: None,
+    },
+    PerkDef {
+        key: "full-sails",
+        name: "Full Sails",
+        description: "25 more maximum stamina.",
+        sigil: Sigil::FullSails,
+        level: 6,
+        price: PRICE_LEVEL_6,
+        effects: &[Effect::MaxStamina(25.0)],
+        skill: None,
+    },
+    PerkDef {
+        key: "turned-blade",
+        name: "Turned Blade",
+        description: "A blocked blow lets 35% less of its damage through.",
+        sigil: Sigil::TurnedBlade,
+        level: 9,
+        price: PRICE_LEVEL_9,
+        effects: &[Effect::Guard(0.35)],
+        skill: None,
+    },
+];
+
+/// The Rogue: conniving and tricky. Soft feet, a sure knife, and a stronger brew
+/// to dip it in. It has no
+/// skills yet: four perks and nothing between them.
+const ROGUE: &[PerkDef] = &[
+    PerkDef {
+        key: "soft-soles",
+        name: "Soft Soles",
+        description: "Walks and runs 7% faster.",
+        sigil: Sigil::SoftSoles,
+        level: 2,
+        price: PRICE_LEVEL_2,
+        effects: &[Effect::Movement(0.07)],
+        skill: None,
+    },
+    PerkDef {
+        key: "knife-work",
+        name: "Knife Work",
+        description: "10% more damage with melee weapons and bare hands.",
+        sigil: Sigil::KnifeWork,
+        level: 4,
+        price: PRICE_LEVEL_4,
+        effects: &[Effect::MeleeDamage(0.1)],
+        skill: None,
+    },
+    PerkDef {
+        key: "catch-breath",
+        name: "Catch Breath",
+        description: "Stamina comes back 30% faster.",
+        sigil: Sigil::CatchBreath,
+        level: 6,
+        price: PRICE_LEVEL_6,
+        effects: &[Effect::StaminaRegen(0.3)],
+        skill: None,
+    },
+    PerkDef {
+        key: "strong-brew",
+        name: "Strong Brew",
+        description: "25% more spell power: a stronger poison.",
+        sigil: Sigil::StrongBrew,
+        level: 9,
+        price: PRICE_LEVEL_9,
+        effects: &[Effect::SpellPower(0.25)],
+        skill: None,
+    },
+];
+
 /// Everything a character of `class` can learn, in the order it is shown.
 /// A class's list may be any length: a new perk is one more row.
 pub fn catalogue(class: Class) -> &'static [PerkDef] {
@@ -300,6 +492,10 @@ pub fn catalogue(class: Class) -> &'static [PerkDef] {
         Class::Ranger => RANGER,
         Class::Mage => MAGE,
         Class::Monk => MONK,
+        Class::Apprentice => APPRENTICE,
+        Class::Necromancer => NECROMANCER,
+        Class::Swashbuckler => SWASHBUCKLER,
+        Class::Rogue => ROGUE,
     }
 }
 
@@ -748,6 +944,7 @@ mod in_the_world {
     use super::*;
     use crate::{
         combat::{self, MANA_REGEN, STAMINA_DELAY, STAMINA_REGEN, Stance},
+        items::AttackKind,
         player::WALK_SPEED,
         run::Run,
         world::World,
@@ -822,16 +1019,19 @@ mod in_the_world {
         ])
     }
 
-    /// What `effect` should make of `before`.
-    fn expected(before: Numbers, effect: Effect) -> Numbers {
+    /// What `effect` should make of `before`, with a weapon of the `armed`
+    /// kind in hand.
+    fn expected(before: Numbers, effect: Effect, armed: AttackKind) -> Numbers {
         let mut n = before.0;
         match effect {
             Effect::MaxHealth(s) => n[0] = (n[0] * (1.0 + s)).round(),
             Effect::MaxMana(s) => n[1] = (n[1] * (1.0 + s)).round(),
             Effect::MaxStamina(add) => n[2] += add,
-            Effect::MeleeDamage(s) | Effect::RangedDamage(s) | Effect::SpellPower(s) => {
-                n[3] *= 1.0 + s
-            }
+            Effect::MeleeDamage(s) if armed == AttackKind::Melee => n[3] *= 1.0 + s,
+            Effect::RangedDamage(s) if armed == AttackKind::Ranged => n[3] *= 1.0 + s,
+            Effect::SpellPower(s) if armed == AttackKind::Magic => n[3] *= 1.0 + s,
+            // For another kind of weapon than the one in hand.
+            Effect::MeleeDamage(_) | Effect::RangedDamage(_) | Effect::SpellPower(_) => {}
             Effect::RangedSpeed(s) | Effect::CastSpeed(s) => {
                 n[4] /= 1.0 + s;
                 n[5] /= 1.0 + s;
@@ -852,7 +1052,10 @@ mod in_the_world {
                 let before = numbers(&world);
                 learn_at(&mut world, i);
                 let after = numbers(&world);
-                let want = def.effects.iter().fold(before, |n, &e| expected(n, e));
+                let want = def
+                    .effects
+                    .iter()
+                    .fold(before, |n, &e| expected(n, e, class.def().weapon.attack()));
                 let mut moved = 0;
                 for k in 0..NAMES.len() {
                     let (got, want, was) = (after.0[k], want.0[k], before.0[k]);
@@ -866,7 +1069,9 @@ mod in_the_world {
                 }
                 // A perk moves a number; a skill moves none, and is there
                 // on its key.
-                assert_eq!(moved >= 1, def.skill.is_none(), "{}", def.name);
+                // A Rogue's spell power is their poison's, not the blade's.
+                let brew = def.key == "strong-brew";
+                assert_eq!(moved >= 1, def.skill.is_none() && !brew, "{}", def.name);
                 if let Some(skill) = def.skill {
                     let slot = skill.def().slot;
                     assert_eq!(skills(&world.character)[slot], Some(skill));

@@ -1980,7 +1980,16 @@ pub(crate) fn trait_standing(ch: &Character) -> Option<String> {
             state.floors.min(traits::IRON_CAP),
             traits::IRON_CAP
         )),
-        Trait::BigGameHunter | Trait::Believer | Trait::MastersDisciple => None,
+        Trait::BigGameHunter
+        | Trait::Believer
+        | Trait::MastersDisciple
+        | Trait::WellDisciplined
+        | Trait::SpellSpecialization
+        | Trait::Gravelord
+        | Trait::Captain
+        | Trait::Parrrley
+        | Trait::Barter
+        | Trait::Thief => None,
     }
 }
 
