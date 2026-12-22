@@ -29,6 +29,7 @@ mod icon_sheet;
 mod interact;
 mod inventory_icons;
 mod inventory_ui;
+mod item_facts;
 mod items;
 mod loot;
 mod map_ui;
