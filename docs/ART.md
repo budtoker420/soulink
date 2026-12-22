@@ -212,6 +212,14 @@ off):
 - **A thing is what its name says**, and is known by its outline: a rapier
   by its cup and its thin blade, a sickle by its hook, a flail by its ball
   on a chain. Two names never share a model.
+- Named things take their detail from three painted sheets of patches, one
+  each for weapons (`arsenal`), armour (`wardrobe`) and everything else
+  (`regalia`). Neutral patches are tinted; the rest are painted in the
+  colour they are seen in. At most 500 triangles to a thing.
+- Small brass and steel things have a little light and shade painted on, or
+  they read as pale wood.
+- What glows (a gem, a flame, eyes) takes the rarity's colour and is a mesh
+  of its own, standing just proud of its setting.
 - A weapon at rest in the hand is turned so that its flat shows, the wide
   side of an axe or the bend of a bow, and turns its edge forward as it is
   drawn back to strike.

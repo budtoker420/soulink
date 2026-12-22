@@ -76,16 +76,16 @@ Working today:
   the Monk's quarterstaff. Each comes in at least six forms, seventy in
   all, from a hatchet to an executioner's axe, and every one is modelled as
   what its name says.
-- **Gear**: every piece but a weapon is made as one of eighty-six bases,
+- **Gear**: every piece but a weapon is made as one of a hundred and twenty bases,
   each modelled as what its name says.
   Armour comes in plate, mail, leather and cloth for every slot (a helm, a
   kettle hat, a hood or a cowl for the head): plate turns the most, and leather
-  and cloth give up armour for a bonus of their own. There are bucklers and
-  tower shields, tomes, orbs and censers, capes and mantles, torcs, signets
-  and totems, each favouring an attribute, and loot leans to what suits the
+  and cloth give up armour for a bonus of their own. There are kite
+  shields and pavises, grimoires, mirrors and censers, capes and pelts,
+  torcs, signets, dice and keys, each favouring an attribute, and loot leans to what suits the
   class.
-- **Valuables**: brooches, bangles, necklaces, figurines, goblets and
-  circlets, from copper to a king's, good for nothing but selling. Most are
+- **Valuables**: brooches, combs, snuffboxes, necklaces, candlesticks,
+  goblets and circlets, from copper to a king's, good for nothing but selling. Most are
   in the coffers and reliquaries that stand here and there on a floor; a
   chest or a boss gives one now and then.
 - **Light**: a torch held in the off hand lights the dark round the

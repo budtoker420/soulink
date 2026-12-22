@@ -775,7 +775,7 @@ keeps.
 - Items are generated: a base type, a rarity tier and rolled bonus properties,
   scaled by floor depth.
 - **(proposed)** **Bases.** Every piece of gear but a weapon is made as
-  one of the bases for where it goes, eighty-six in all. The base gives
+  one of the bases for where it goes, a hundred and twenty in all. The base gives
   the piece its name, says how much of the usual armour it carries, and
   may favour an attribute: a piece of it then always carries one bonus
   more, on that attribute, beside what its rarity rolls (which go on the
@@ -803,20 +803,19 @@ keeps.
     are what their make says: a brigandine is plate sewn into cloth, a
     vestment and a gambeson are padding, and clogs are wood, but each is
     as stout as mail or near it, and counts as mail.
-  - **The rest.** A shield is a buckler (seven tenths of a shield's
-    armour, favouring Dexterity), a shield or a tower shield (a third
-    more, nothing else). A focus is a skull (Vitality), a tome
-    (Intelligence), an orb (Wisdom) or a censer (Agility). What is worn
-    on the back is a cloak, a cape or a shroud (three fifths of a cloak's
-    armour, favouring Agility and Wisdom), a mantle (two fifths more,
-    nothing else), a quiver (Dexterity) or an arrow case (Agility). An
-    amulet is an amulet (Vitality), a talisman (Wisdom), a pendant
-    (Dexterity) or a torc (Strength); a ring a ring (Agility), a band
-    (Strength), a signet (Intelligence) or a seal (Vitality); a trinket
-    an idol (Strength), a charm (Agility), a relic (Wisdom), a fetish
-    (Vitality), a bauble (Intelligence) or a totem (Dexterity). What
-    carries no armour (a focus, a quiver, all jewellery) always favours
-    something: that is its one bonus more.
+  - **The rest.** What carries no armour (a focus, a quiver, all
+    jewellery) always favours something: that is its one bonus more. A
+    figure is a base's share of a shield's or a cloak's armour.
+
+    | Piece | Bases |
+    |---|---|
+    | Shield | Buckler (0.7, Dexterity), targe (0.75, Agility), hide shield (0.75, Vitality), round shield (0.85, Strength), shield, heater (1.05), kite shield (1.15), tower shield (1.3), pavise (1.4, seldom found) |
+    | Focus | Tome and grimoire (Intelligence), orb and candle (Wisdom), skull and chalice (Vitality), censer and hourglass (Agility), mirror (Dexterity), bell (Strength) |
+    | Cloak | Cloak, pelisse (1.2), mantle (1.4), cape (0.6, Agility), shroud (0.6, Wisdom), cope (0.6, Intelligence), pelt (0.7, Vitality) |
+    | Quiver | Quiver and sheaf (Dexterity), arrow case (Agility), bolt case (Strength) |
+    | Amulet | Amulet and collar (Vitality), talisman and rosary (Wisdom), torc and medallion (Strength), pendant (Dexterity), locket (Intelligence), choker (Agility) |
+    | Ring | Ring and claw ring (Agility), band and knuckle (Strength), signet (Intelligence), seal (Vitality), loop (Dexterity), coil (Wisdom) |
+    | Trinket | Idol and key (Strength), charm and harefoot (Agility), relic and knucklebones (Wisdom), fetish and vial (Vitality), bauble and compass (Intelligence), totem, whistle and dice (Dexterity) |
   - **Whose it is.** A base suits a class that leans on an attribute it
     is for (plate is for Strength and Vitality), and a base for no
     attribute in particular suits everyone. Loot and the merchant make a
@@ -830,10 +829,11 @@ keeps.
 - **(proposed)** **Valuables** are jewellery good for nothing but selling:
   never worn, with no bonus and no enchant, each taking a cell of the pack
   (never the belt) until it is sold.
-  - **Six kinds**, the small ones the common finds: a brooch (worth 10
-    coin as a common one on the first floor), a bangle (12), a necklace
-    (15), a figurine (17), a goblet (20) and a circlet (28), the last
-    found a third as often as the first.
+  - **Ten kinds**, the small ones the common finds: a brooch (worth 10
+    coin as a common one on the first floor), a comb (11), a bangle (12),
+    a snuffbox (14), a necklace (15), a figurine (17), a candlestick (18),
+    a goblet (20), a ewer (23) and a circlet (28), the last found a third
+    as often as the first.
   - **Rarity is all its worth.** An uncommon one is worth twice a common,
     a rare 3 times, an epic 6 and a legendary 15: steeper than gear, since
     it has nothing but what it is made of. Its name says which: a common
@@ -1816,7 +1816,7 @@ to hold every one, in the order they are declared. All of it is in
 | Weapon form | `forms.rs`, `Form::def` | A kind and its row: name, the kind of weapon it is, how often it is made, its share of the kind's damage, the attribute it favours. Then its model, in `models/arsenal/`, about the size of the kind's others. Its picture and its place in the hand and on the hero follow from that. |
 | Enchant | `enchants.rs`, `Enchant::def` | A kind and its row: name, key, prefix, suffix, unit, range, cap, what it says it does, the classes it does not suit. Its sound, if it makes one, and where it fits. One that only scales a number the fight already reads needs no more; a new effect also needs its number in `Gear` and the line in `combat.rs` that reads it. |
 | Rarity | `items.rs`, `Rarity::def` | A kind and its row: name, save number, colour, shine, damage and armour, bonuses, enchants, name words, drop and stock weights, worth, and what a valuable of it is made of and is worth. |
-| Base piece of gear | `gear.rs`, `Base::def` | A kind and its row: name, where it goes, its make if it is armour, its share of the usual armour, the attribute it favours, how often it is made. Then its model (armour in `models/wardrobe/`), and for armour how it sits on the hero (`figure.rs`, `worn`). The four makes of armour are a table beside it, `Make::def`: name, share of armour, the attributes it is for. |
+| Base piece of gear | `gear.rs`, `Base::def` | A kind and its row: name, where it goes, its make if it is armour, its share of the usual armour, the attribute it favours, how often it is made. Then its model (armour in `models/wardrobe/`, the rest in `models/regalia/`), and how it sits on the hero: armour in `figure.rs`, `worn`, a cloak in `models/regalia/hung.rs`. The four makes of armour are a table beside it, `Make::def`: name, share of armour, the attributes it is for. |
 | Valuable | `valuables.rs`, `Valuable::def` | A kind and its row: name, save word, worth, how often it turns up, picture, and the model it lies on the floor as. Then the picture. |
 | Trove | `loot.rs`, `Trove::def` | A kind and its row: name, how many things it holds, the share of them that are valuables, what the rest are rolled as, its luck. Then the prop that stands for it. |
 | Prop | `decor.rs`, `PropKind::def` | A kind and its row: name, model, what it is made of, radius, blows to smash, what its loot is rolled as, how it sounds struck, its letter on the printed map. Then a model, and where it stands (`Placer::furnish`, or `Theme::trove` for a trove). |
