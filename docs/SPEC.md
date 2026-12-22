@@ -215,6 +215,8 @@ long as the player goes down:
   of the stratum below.
 - An ordinary floor's banner names its stratum. A sub-boss or boss floor
   keeps its warning instead.
+- The Crypt and the Caves have a sub-boss and a boss of their own (section
+  4.4). The Cellars and the Burning Deep share the brute and the lord.
 
 ### 4.1c Furnishings
 The dungeon is not bare. Every floor is furnished from its seed, the same
@@ -269,7 +271,8 @@ keeps.
 - First-person camera, mouse look, keyboard movement, collision against the
   floor grid. The eyes are at a man's eye level, 0.82 of a tile up: a
   skeleton or a townsman is met nearly eye to eye, a ghoul is looked down
-  on, and the brute and the lord loom. Arrows and spells fly at chest
+  on, and the sub-bosses and bosses loom (all but the
+  broodmother, who is all length). Arrows and spells fly at chest
   height, 0.62 up, for the player and the enemies alike.
 - Health, and the stats that gear and levels modify.
 - **(proposed)** **Armour** is the sum of the armour on everything worn
@@ -451,6 +454,18 @@ keeps.
   tougher versions of normal enemies that can turn up on any floor, and
   what a secret room seals in (section 4.1) is always one.
 - Sub-bosses and bosses are placed by the run structure (section 4.1a).
+  Which one it is goes by the stratum, always the same one in the same
+  place:
+
+  | Stratum | Sub-boss | Boss |
+  |---|---|---|
+  | The Cellars | Brute | Lord of the Layer |
+  | The Crypt | Tomb Guardian | Bone Abbot |
+  | The Caves | Broodmother | Cave Troll |
+  | The Burning Deep | Brute | Lord of the Layer |
+
+  Where this section says only "the sub-boss" and "the boss" with a figure,
+  it is the brute's and the lord's; the other four are set out below.
 - **(proposed)** **Health and damage**, on the first floor: a skeleton has
   53 health and a blow of 21, a ghoul 37 and 16, the sub-boss 600 and 44,
   the boss 1,400 and 56. Elites have 2.2 times the health and hit 1.4 times
@@ -542,6 +557,51 @@ keeps.
   | Waits before the next | 4 s | 7 s | 5 s |
 
   An enemy just out of a stagger waits a second before it charges.
+- **(proposed)** **The masters of the Crypt and the Caves.** Each fights
+  in a way of its own. They pay, drop and give experience as the brute and
+  the lord do, are as little moved by a blow, and grow with depth alike. On
+  the first floor's scale:
+
+  | | Tomb Guardian | Bone Abbot | Broodmother | Cave Troll |
+  |---|---|---|---|---|
+  | Health | 660 | 1,300 | 540 | 1,500 |
+  | Blow | 46 | 50 | 38 | 58 |
+  | Windup, recovery | 0.95 s, 1.2 s | 0.75 s, 1 s | 0.6 s, 0.95 s | 0.85 s, 1 s |
+  | Reach, half-arc | 0.75, 70 | 0.85, 75 | 0.6, 60 | 0.8, 80 |
+  | Speed, running | 1.1, 1.8 | 1.4, 1.9 | 1.7, 2.35 | 1.4, 2.2 |
+  | Poise | 120 | 120 | 80 | 150 |
+  | Notices within | 9 | 12 | 10 | 11 |
+  | Beside its blow | Slam | Spell, summons | Pounce, summons | Charge, slam |
+
+  - *A slam* brings its weight down on the floor once the player is near,
+    and the shock runs out all round, so getting behind it is no help. It
+    is walked out of, dodged through, blocked or parried, and a wall stops
+    it. The guardian heaves itself up for 1.1 s, reaches 2.1 tiles from its
+    middle for 1.15 times its blow, is spent for 1.5 s and waits 6 s before
+    the next; the troll 1.15 s, 2.4 tiles, 1.1 times, 1.2 s and 7 s.
+    Setting off at a walk from arm's length as it begins gets clear.
+  - *The abbot's spell* is three bolts fanned 16 degrees apart, cast at a
+    player 2.2 to 8 tiles off in plain sight: 0.9 s to gather, following
+    them for the first 85% of it, each bolt 0.75 times its blow at 6 tiles
+    a second, with 2.6 s before the next. One at most reaches a player who
+    stands still, and there is room to stand between them. Nearer than that
+    it beats them off with its crozier.
+  - *Summons.* The abbot raises three skeletons, bare-handed, as it falls
+    to 66% of its health and again at 33%, over 1.4 s; the broodmother
+    calls four rats at 70% and at 35%, over 1 s. They climb out of the
+    floor round it for 0.7 s, in which they can be struck and do nothing.
+    They are of the floor's own strength and worth what any of their kind
+    is, and there are never more than the two calls. What is up when its
+    caller falls fights on.
+  - *Charges.* The broodmother pounces from 2 to 5.5 tiles: 0.7 s gathering,
+    7.5 tiles a second for at most 6, 1.25 times her blow, spent for 1.1 s,
+    5.5 s before the next. The troll charges from 3 to 8.5: 0.8 s, 7 tiles
+    a second for at most 9.5, 1.2 times, 1.1 s, 7 s. A wall leaves her
+    reeling for 1.3 s and it for 1.5 s.
+  - A stagger stops any of these on its way, a summons too, though it is
+    tried again.
+  - A game saved in the middle of such a fight keeps those called up, and
+    they are not called again.
 - **Springing aside.** A ghoul making for the player springs 0.8 tiles
   aside from an arrow or a bolt about to reach it, 0.3 seconds before it
   would, to the side it already stands on unless there is more room on the
@@ -582,7 +642,8 @@ keeps.
     than one creature.
 - **Enemies with weapons.** Skeletons take up the same kinds of weapon the
   player finds, and carry them in the hand. Ghouls fight with their claws;
-  the sub-boss keeps its club and the boss its greatsword. Which skeleton
+  the brute keeps its club, the lord its greatsword, the guardian its maul
+  and the abbot its crozier, and the broodmother and the troll need none. Which skeleton
   carries what is rolled from the floor's seed: about a third come
   bare-handed, most of the rest carry a sword, an axe or a mace, about one
   in seven a bow, a few a greataxe or a spear, and from the second floor
@@ -950,7 +1011,8 @@ keeps.
   bare-handed skeleton's blow on the floor faced (in [Town], the floor the
   portal leads to): "67 turns 31%". Pointed at or selected, the tile says
   below what it turns of a ghoul's blow, a skeleton's and the floor's
-  heaviest (the sub-boss's, or the lord's on his floor), and that no armour
+  heaviest (that of the layer's sub-boss, or of its boss on the boss's
+  floor), and that no armour
   turns more than 75%. A piece that carries armour, picked out in the pack
   or at the merchant's, says what wearing it would make of that share
   ("Turns 10% to 14%"), counting what it would take the place of.
@@ -1283,7 +1345,7 @@ keeps.
   |---|---|---|---|
   | Barbarian | Bloodinfused | Kills store rage, up to 150: 15 for an ordinary enemy, 30 for an elite, 75 for a sub-boss, 150 for a boss. R looses what is stored, once there is 30: it burns down at 15 a second, and while it burns gives up to 40% attack speed and gives back up to 25% of the damage dealt as health, both falling away as it burns. | Nothing |
   | Barbarian | Alexithymia | Each kill is a stack, up to 60. A stack is 2 maximum health, given as health on the spot; every ten stacks 4% walking and running speed; every twenty 6% attack speed. | Six seconds without a kill and the stacks begin to go, one every second and a half. |
-  | Ranger | Big Game Hunter | 25% more damage to elites, sub-bosses and bosses. A layer's boss leaves a trophy with whatever else it had: a legendary piece for the trinket slot, named for the lord it was taken from, leaning on Dexterity and Agility, and worth five trinkets (about 575 coin sold on the first layer). The merchant never stocks one. | Nothing |
+  | Ranger | Big Game Hunter | 25% more damage to elites, sub-bosses and bosses. A layer's boss leaves a trophy with whatever else it had: a legendary piece for the trinket slot, named for the boss it was taken from, leaning on Dexterity and Agility, and worth five trinkets (about 575 coin sold on the first layer). The merchant never stocks one. | Nothing |
   | Mage | Powersurge | Each kill by magic (a bolt or its blast) adds 2 Wisdom and 1 Intelligence, for the first 20 such kills of the run. | 60% less maximum health |
   | Mage | Believer | Each point of Wisdom counts as 0.7 of a point of Vitality towards maximum health. | 40% less spell power |
   | Monk | Ironfist **(proposed)** | Each floor completed bare-handed, down its stairs or through its boss's portal, adds 2 Strength, up to 25 floors. A run with it sets out bare-handed. | No weapon can be equipped: the inventory refuses one, the merchant stocks none and loot leans to no kind of weapon |
@@ -1738,7 +1800,7 @@ to hold every one, in the order they are declared. All of it is in
 
 | Thing | Where | A new one takes |
 |---|---|---|
-| Enemy | `bestiary.rs`, `EnemyKind::def` | A kind and its row: stats, charge, sidestep, the burst it goes off in when slain, whether it takes up weapons, rank (ordinary, sub-boss, boss), share of its rank's spawns in each stratum, the size of its pack if it comes in one (what a kill of it is worth follows from that, `EnemyKind::kill_share`), experience, pay, loot luck, rig and voice. Then the art the row asks for: a rig in `models` (model, joints, body, elite gear), a skin as a row of the texture layers, its sounds. And its arm in each pose in `anim.rs`, which the compiler lists. |
+| Enemy | `bestiary.rs`, `EnemyKind::def` | A kind and its row: stats, charge, sidestep, the burst it goes off in when slain, its feats if it has any (a slam, a spell, a summons), the trophies a boss leaves, whether it takes up weapons, rank (ordinary, sub-boss, boss), share of its rank's spawns in each stratum, the size of its pack if it comes in one (what a kill of it is worth follows from that, `EnemyKind::kill_share`), experience, pay, loot luck, rig and voice. Then the art the row asks for: a rig in `models` (model, joints, body, elite gear), a skin as a row of the texture layers, its sounds. And its arm in each pose in `anim.rs`, which the compiler lists. |
 | Class | `classes.rs`, `Class::def` | A kind and its row: name, save word, what it is known for, starting attributes and the two it leans on, the attribute its damage comes from, its weapon, off-hand piece and back pieces, what its bare hands add, the base its starting chest piece is made as, its potions, whether it spends mana, its passive, its emblem in strokes, and the perk numbers of saves from before keys (none for a new class). Then its weapons (a row's `class`), its traits, its perk list in `training.rs` and the enchants that do not suit it, each in its own table. The class screen has room for four cards, closing up on a narrow window. |
 | Weapon | `weapons.rs`, `WeaponKind::def` | A kind and its row: name, save word, attack, handedness, class, name words, damage per second, how it handles in the player's hand and in an enemy's, how often an enemy carries it, model, icon, grip, sound and first-person pose. Then a model and an icon. A new grip, sound family or pose only if none fits. |
 | Enchant | `enchants.rs`, `Enchant::def` | A kind and its row: name, key, prefix, suffix, unit, range, cap, what it says it does, the classes it does not suit. Its sound, if it makes one, and where it fits. One that only scales a number the fight already reads needs no more; a new effect also needs its number in `Gear` and the line in `combat.rs` that reads it. |

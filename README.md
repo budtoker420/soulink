@@ -62,10 +62,12 @@ Working today:
   armour worn turns aside a share of every blow that lands or is blocked,
   more of a light blow than of a heavy one.
 - **Enemies**: skeletons, ghouls, packs of rats and bloats that burst when
-  slain, all with elite versions, a sub-boss and a boss,
-  all jointed and animated. They run down a player who stands off, rouse
-  each other, and the ghoul, the sub-boss and the boss each have a charge
-  to be sidestepped, dodged or parried.
+  slain, all with elite versions, and three sub-bosses and three bosses.
+  The Crypt and the Caves have their own: a stone guardian that slams the
+  floor and an abbot that casts and raises the dead, a broodmother that
+  calls her rats and a charging troll. All are jointed and animated. They
+  run down a player who stands off and rouse each other, and several have a
+  charge to be sidestepped, dodged or parried.
 - **Loot**: generated items with rarities, equipment slots (the back among
   them, for a cloak or a quiver), a backpack and a belt, chests, drops,
   potions, and an inventory screen with a character sheet. Eleven kinds of

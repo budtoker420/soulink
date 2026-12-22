@@ -1730,6 +1730,7 @@ pub(crate) mod in_the_world {
     mod armour_kept_up {
         use super::*;
         use crate::{
+            bestiary::{Rank, reigning},
             combat::{ARMOUR_CAP, Arms, EnemyKind, enemy_stats, turned},
             items::OffHandKind,
         };
@@ -1785,8 +1786,10 @@ pub(crate) mod in_the_world {
                     Foe::Skeleton => enemy_stats(EnemyKind::Skeleton, false, depth).damage,
                     Foe::SwordSkeleton => sword(false),
                     Foe::EliteSwordSkeleton => sword(true),
-                    Foe::SubBoss => enemy_stats(EnemyKind::Brute, false, depth).damage,
-                    Foe::Boss => enemy_stats(EnemyKind::Lord, false, depth).damage,
+                    Foe::SubBoss => {
+                        enemy_stats(reigning(Rank::SubBoss, depth), false, depth).damage
+                    }
+                    Foe::Boss => enemy_stats(reigning(Rank::Boss, depth), false, depth).damage,
                 }
             }
         }
@@ -2047,6 +2050,7 @@ pub(crate) mod in_the_world {
     pub(crate) mod matched {
         use super::*;
         use crate::{
+            bestiary::{Rank, reigning},
             combat::{Arms, EnemyKind, MANA_REGEN, Stroke, Weapon, enemy_stats, turned},
             derived,
             items::{AttackKind, Attribute, Inventory, OffHandKind, PerkState},
@@ -2346,8 +2350,8 @@ pub(crate) mod in_the_world {
                     Foe::Skeleton => (EnemyKind::Skeleton, false),
                     Foe::Ghoul => (EnemyKind::Ghoul, false),
                     Foe::EliteSkeleton => (EnemyKind::Skeleton, true),
-                    Foe::SubBoss => (EnemyKind::Brute, false),
-                    Foe::Boss => (EnemyKind::Lord, false),
+                    Foe::SubBoss => (reigning(Rank::SubBoss, depth), false),
+                    Foe::Boss => (reigning(Rank::Boss, depth), false),
                 };
                 enemy_stats(kind, elite, depth).max_health
             }
@@ -2392,8 +2396,8 @@ pub(crate) mod in_the_world {
                             .apply(stats(EnemyKind::Skeleton))
                             .damage
                     }
-                    Blow::SubBoss => stats(EnemyKind::Brute).damage,
-                    Blow::Boss => stats(EnemyKind::Lord).damage,
+                    Blow::SubBoss => stats(reigning(Rank::SubBoss, depth)).damage,
+                    Blow::Boss => stats(reigning(Rank::Boss, depth)).damage,
                 }
             }
 

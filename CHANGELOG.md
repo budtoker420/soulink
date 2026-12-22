@@ -11,6 +11,29 @@ spec (`docs/SPEC.md`) holds the current ones.
 
 ### 22 December 2026
 
+#### Masters of the Crypt and the Caves
+
+- **The second and third layers have a sub-boss and a boss of their own**,
+  where every layer had the brute and the lord. They return with their
+  places, every fourth layer; the Cellars and the Burning Deep keep the old
+  two.
+- **The Tomb Guardian** (Crypt, floors 2 and 4 of the layer): slow, plated
+  in stone, sure of its footing. It slams the floor with its maul, and the
+  shock goes all round it, 2.1 tiles out. Walk clear, dodge, block or parry.
+- **The Bone Abbot** (Crypt, floor 5): casts fans of three bolts from
+  across the arena, beats off whoever closes, and raises three skeletons
+  out of the floor at two thirds of its health and again at one third.
+- **The Broodmother** (Caves, floors 2 and 4): a rat grown to the size of a
+  cow. Quick, she pounces, reels if a wall stops her, and calls four rats
+  at 70% and at 35% of her health.
+- **The Cave Troll** (Caves, floor 5): the most health and the heaviest
+  blow of any. It charges the length of the arena and slams the floor.
+- **A stagger stops a slam, a spell or a summons** on its way.
+- **A Big Game Hunter's trophy is named for the boss that left it**, and
+  the armour tile measures against the blow of the boss of that layer.
+- **Saves** are read as before. A game saved in the Crypt or the Caves with
+  the old sub-boss or boss still standing finds the new one in its place.
+
 #### Strata, rats and bloats
 
 - **Each layer is a place of its own.** The Cellars, the Crypt, the Caves

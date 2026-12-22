@@ -543,7 +543,7 @@ const BONE_ABBOT: EnemyDef = EnemyDef {
     share: [0.0, 1.0, 0.0, 0.0],
     pack: None,
     stats: EnemyStats {
-        max_health: 1200.0,
+        max_health: 1300.0,
         damage: 50.0,
         speed: 1.4,
         radius: 0.38,
