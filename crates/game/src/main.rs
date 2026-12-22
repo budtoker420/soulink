@@ -196,6 +196,7 @@ fn run(opts: &Options) -> Result<()> {
         state.rage = (count as f32).min(traits::RAGE_MAX);
         state.stacks = count.min(traits::STACK_MAX);
         state.surges = count.min(traits::SURGE_CAP);
+        state.floors = count.min(traits::IRON_CAP);
         world.apply_gear();
         world.combat.fighter.health = world.combat.fighter.max_health;
         world.combat.fighter.mana = world.combat.fighter.max_mana;

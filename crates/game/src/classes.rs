@@ -14,7 +14,7 @@
 use crate::{
     gear::Base,
     inventory_icons::{Ink, Stroke},
-    items::{Attribute, Attributes, BackKind, OffHandKind, WeaponKind},
+    items::{Attribute, Attributes, BackKind, Character, OffHandKind, WeaponKind},
     traits::{self, Passive},
 };
 
@@ -24,6 +24,7 @@ pub enum Class {
     Barbarian,
     Ranger,
     Mage,
+    Monk,
 }
 
 /// Everything about one class that is not the character's own.
@@ -41,6 +42,9 @@ pub struct ClassDef {
     /// The two attributes it leans on, strongest first: picked out on the
     /// class screen, and what its loot's bonuses lean to.
     pub primary: [Attribute; 2],
+    /// The attribute its damage comes from: Strength for steel, the bow and
+    /// the fists, Wisdom for magic.
+    pub damage: Attribute,
     /// The weapon it sets out with, one of its own.
     pub weapon: WeaponKind,
     /// The off-hand piece that goes with its weapons, if a hand is left
@@ -50,6 +54,10 @@ pub struct ClassDef {
     /// these, and the merchant keeps the first in place of an off-hand
     /// piece for a class with none.
     pub backs: &'static [BackKind],
+    /// Points of damage its bare hands deal on top of anyone's (before
+    /// Strength), as Ironhand's are added: a class that fights with its
+    /// fists has fists worth fighting with.
+    pub bare_hands: u32,
     /// The base its plain starting chest piece is made as (see
     /// [`crate::gear`]): it carries what that base does.
     pub chest: Base,
@@ -71,7 +79,7 @@ pub struct ClassDef {
 
 impl Class {
     /// Every class, in the order the class screen shows them.
-    pub const ALL: [Class; 3] = [Class::Barbarian, Class::Ranger, Class::Mage];
+    pub const ALL: [Class; 4] = [Class::Barbarian, Class::Ranger, Class::Mage, Class::Monk];
 
     /// Its row in the table.
     pub const fn def(self) -> &'static ClassDef {
@@ -83,9 +91,11 @@ impl Class {
                 // STR, VIT, AGI, DEX, INT, WIS
                 base: Attributes([15, 14, 8, 9, 5, 6]),
                 primary: [Attribute::Strength, Attribute::Vitality],
+                damage: Attribute::Strength,
                 weapon: WeaponKind::Axe,
                 off_hand: Some(OffHandKind::Shield),
                 backs: &[BackKind::Cloak],
+                bare_hands: 0,
                 chest: Base::Hauberk,
                 potions: (2, 0),
                 spends_mana: false,
@@ -99,10 +109,12 @@ impl Class {
                 identity: "Excels with bows.",
                 base: Attributes([9, 10, 14, 15, 7, 8]),
                 primary: [Attribute::Dexterity, Attribute::Agility],
+                damage: Attribute::Strength,
                 weapon: WeaponKind::Bow,
                 // A bow takes both hands.
                 off_hand: None,
                 backs: &[BackKind::Quiver, BackKind::Cloak],
+                bare_hands: 0,
                 chest: Base::Jerkin,
                 potions: (2, 0),
                 spends_mana: false,
@@ -118,15 +130,40 @@ impl Class {
                 // Cracked the Books' 7.
                 base: Attributes([5, 5, 8, 9, 15, 14]),
                 primary: [Attribute::Intelligence, Attribute::Wisdom],
+                damage: Attribute::Wisdom,
                 weapon: WeaponKind::Wand,
                 off_hand: Some(OffHandKind::Focus),
                 backs: &[BackKind::Cloak],
+                bare_hands: 0,
                 chest: Base::Robe,
                 potions: (2, 1),
                 spends_mana: true,
                 passive: Some(&traits::CRACKED_THE_BOOKS),
                 emblem: MAGE_EMBLEM,
                 old_perks: &["deep-well", "quick-tongue", "wellspring", "arcane-mastery"],
+            },
+            // The class ideas document's: tanky, with limited weaponry. It
+            // fights with a quarterstaff or with its fists, and has no
+            // passive and no skills yet.
+            Self::Monk => &ClassDef {
+                name: "Monk",
+                key: "monk",
+                identity: "Tanky, with limited weaponry.",
+                base: Attributes([12, 15, 11, 10, 5, 7]),
+                primary: [Attribute::Vitality, Attribute::Strength],
+                damage: Attribute::Strength,
+                weapon: WeaponKind::Quarterstaff,
+                // A quarterstaff takes both hands.
+                off_hand: None,
+                backs: &[BackKind::Cloak],
+                // Fists about as quick as a sword and as hard, a second.
+                bare_hands: 5,
+                chest: Base::Vestment,
+                potions: (2, 0),
+                spends_mana: false,
+                passive: None,
+                emblem: MONK_EMBLEM,
+                old_perks: &[],
             },
         }
     }
@@ -148,6 +185,33 @@ impl Class {
     /// The class a save writes as `key`.
     pub fn from_key(key: &str) -> Option<Class> {
         Self::ALL.into_iter().find(|c| c.def().key == key)
+    }
+}
+
+/// Who goods are made for: the loot found and the merchant's stall lean to
+/// what the class fights with and wears, and leave weapons alone for one
+/// who may not take one up (spec 4.6, Ironfist).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Wearer {
+    pub class: Class,
+    /// Whether they may take up a weapon.
+    pub armed: bool,
+}
+
+impl Wearer {
+    /// What `ch`'s class and their run's trait make of them.
+    pub fn of(ch: &Character) -> Wearer {
+        Wearer {
+            class: ch.class,
+            armed: !traits::weaponless(ch),
+        }
+    }
+}
+
+impl From<Class> for Wearer {
+    /// Anyone of `class`, as the class comes.
+    fn from(class: Class) -> Wearer {
+        Wearer { class, armed: true }
     }
 }
 
@@ -211,6 +275,26 @@ const MAGE_EMBLEM: &[Stroke] = &[
     Stroke(7.0, 14.0, 2.0, 1.5, Ink::Ink),
 ];
 
+/// A raised fist, its wrist bound.
+const MONK_EMBLEM: &[Stroke] = &[
+    Stroke(4.0, 1.5, 8.0, 3.0, Ink::Ink),
+    Stroke(3.0, 3.5, 10.0, 6.5, Ink::Ink),
+    // Between the fingers, and the thumb across them.
+    Stroke(5.75, 1.5, 0.5, 2.5, Ink::Hole),
+    Stroke(7.75, 1.5, 0.5, 2.5, Ink::Hole),
+    Stroke(9.75, 1.5, 0.5, 2.5, Ink::Hole),
+    Stroke(3.0, 5.5, 6.0, 0.75, Ink::Hole),
+    Stroke(4.5, 2.0, 0.75, 0.75, Ink::Bone),
+    Stroke(6.5, 2.0, 0.75, 0.75, Ink::Bone),
+    Stroke(8.5, 2.0, 0.75, 0.75, Ink::Bone),
+    Stroke(10.5, 2.0, 0.75, 0.75, Ink::Bone),
+    // The wrist, and the wraps round it.
+    Stroke(4.5, 10.0, 7.0, 5.5, Ink::Ink),
+    Stroke(4.0, 10.0, 8.0, 1.25, Ink::Accent),
+    Stroke(4.25, 12.25, 7.5, 1.0, Ink::Accent),
+    Stroke(4.0, 14.25, 8.0, 1.25, Ink::Accent),
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -222,7 +306,8 @@ mod tests {
         let next = |c: Class| match c {
             Class::Barbarian => Some(Class::Ranger),
             Class::Ranger => Some(Class::Mage),
-            Class::Mage => None,
+            Class::Mage => Some(Class::Monk),
+            Class::Monk => None,
         };
         let mut declared = vec![Class::Barbarian];
         while let Some(c) = declared.last().copied().and_then(next) {
@@ -278,12 +363,51 @@ mod tests {
     }
 
     #[test]
+    fn a_class_s_damage_comes_from_what_its_weapon_wants() {
+        use crate::items::AttackKind;
+        for c in Class::ALL {
+            let d = c.def();
+            let want = match d.weapon.attack() {
+                AttackKind::Magic => Attribute::Wisdom,
+                AttackKind::Melee | AttackKind::Ranged => Attribute::Strength,
+            };
+            assert_eq!(d.damage, want, "{c:?}");
+        }
+    }
+
+    #[test]
+    fn only_the_monk_has_fists_worth_fighting_with() {
+        use crate::{combat::FISTS, derived, items::Character};
+        for c in Class::ALL {
+            let bare = derived::base_weapon(&Character::new("Test", c));
+            let per_second = bare.damage / (bare.windup + bare.recover);
+            if c == Class::Monk {
+                // About what a common sword deals on the first floor.
+                let sword = WeaponKind::Sword.def().damage_per_second;
+                assert!((per_second - sword).abs() < 2.0, "{per_second}");
+                assert_eq!((bare.reach, bare.windup), (FISTS.reach, FISTS.windup));
+            } else {
+                assert_eq!(c.def().bare_hands, 0, "{c:?}");
+                assert_eq!(bare.damage, FISTS.damage, "{c:?}");
+            }
+        }
+        // A weapon in hand takes nothing from them.
+        let mut ids = crate::items::ItemIds::new();
+        let monk = crate::loot::starting_character(Class::Monk, 1, &mut ids);
+        let staff = derived::base_weapon(&monk);
+        assert_eq!(staff.reach, WeaponKind::Quarterstaff.def().handling.reach);
+        let (low, high) = monk.inventory.damage();
+        assert_eq!(staff.damage, (low + high) as f32 / 2.0);
+    }
+
+    #[test]
     fn save_keys_stay_as_saves_have_them() {
         // Saves already carry these words: a class keeps its key for good.
         for (c, key) in [
             (Class::Barbarian, "barbarian"),
             (Class::Ranger, "ranger"),
             (Class::Mage, "mage"),
+            (Class::Monk, "monk"),
         ] {
             assert_eq!(c.def().key, key);
         }
@@ -308,6 +432,8 @@ mod tests {
         ] {
             assert_eq!(c.def().old_perks, old);
         }
+        // A class that came after perk keys has no old numbers to read.
+        assert!(Class::Monk.def().old_perks.is_empty());
         // Each is a perk the class can still learn.
         for c in Class::ALL {
             for key in c.def().old_perks {

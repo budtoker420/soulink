@@ -35,6 +35,10 @@ pub enum Trait {
     Powersurge,
     /// Mage: Wisdom gives health; less spell power.
     Believer,
+    /// Monk: no weapon, and Strength for every floor completed.
+    Ironfist,
+    /// Monk: double experience, and no coin found.
+    MastersDisciple,
 }
 
 // Bloodinfused.
@@ -97,6 +101,20 @@ pub const BELIEVER_POWER: f32 = 0.4;
 /// Damage to elites, sub-bosses and bosses, as a share more.
 pub const BIG_GAME: f32 = 0.25;
 
+// Ironfist.
+
+/// Strength from each floor completed bare-handed.
+pub const IRON_STRENGTH: i32 = 2;
+/// The most floors that count: five layers' worth.
+pub const IRON_CAP: u32 = 25;
+
+// Master's Disciple.
+
+/// Experience earned, as a share more.
+pub const DISCIPLE_XP: f32 = 1.0;
+/// Coin found, as a share less: all of it.
+pub const DISCIPLE_COIN: f32 = 1.0;
+
 /// Everything about a trait that is not what it counts: one row each,
 /// reached by [`Trait::def`]. What a trait does with its count as the run
 /// goes ([`on_kill`], [`tick`], [`boons`], [`gauge`]) is code, and stays
@@ -130,16 +148,25 @@ pub struct TraitDef {
     pub wisdom_vitality: f32,
     /// Whether a layer's boss leaves a trophy ([`leaves_trophy`]).
     pub trophy: bool,
+    /// Whether it forbids taking up a weapon ([`weaponless`]).
+    pub weaponless: bool,
+    /// All experience earned, as a share more ([`learning`]).
+    pub xp: f32,
+    /// All coin found, as a share less ([`finds_coin`]); coin from selling
+    /// is not found.
+    pub coin_lost: f32,
 }
 
 impl Trait {
     /// Every trait, in the order the class screen offers them.
-    pub const ALL: [Trait; 5] = [
+    pub const ALL: [Trait; 7] = [
         Trait::Bloodinfused,
         Trait::Alexithymia,
         Trait::BigGameHunter,
         Trait::Powersurge,
         Trait::Believer,
+        Trait::Ironfist,
+        Trait::MastersDisciple,
     ];
 
     /// Its row: everything about it that is not what it counts.
@@ -157,6 +184,9 @@ impl Trait {
                 big_game: 0.0,
                 wisdom_vitality: 0.0,
                 trophy: false,
+                weaponless: false,
+                xp: 0.0,
+                coin_lost: 0.0,
             },
             Self::Alexithymia => &TraitDef {
                 name: "Alexithymia",
@@ -170,6 +200,9 @@ impl Trait {
                 big_game: 0.0,
                 wisdom_vitality: 0.0,
                 trophy: false,
+                weaponless: false,
+                xp: 0.0,
+                coin_lost: 0.0,
             },
             Self::BigGameHunter => &TraitDef {
                 name: "Big Game Hunter",
@@ -183,6 +216,9 @@ impl Trait {
                 big_game: BIG_GAME,
                 wisdom_vitality: 0.0,
                 trophy: true,
+                weaponless: false,
+                xp: 0.0,
+                coin_lost: 0.0,
             },
             Self::Powersurge => &TraitDef {
                 name: "Powersurge",
@@ -196,6 +232,9 @@ impl Trait {
                 big_game: 0.0,
                 wisdom_vitality: 0.0,
                 trophy: false,
+                weaponless: false,
+                xp: 0.0,
+                coin_lost: 0.0,
             },
             Self::Believer => &TraitDef {
                 name: "Believer",
@@ -209,6 +248,41 @@ impl Trait {
                 big_game: 0.0,
                 wisdom_vitality: BELIEVER_VITALITY,
                 trophy: false,
+                weaponless: false,
+                xp: 0.0,
+                coin_lost: 0.0,
+            },
+            Self::Ironfist => &TraitDef {
+                name: "Ironfist",
+                key: "ironfist",
+                class: Class::Monk,
+                gives: "Each floor completed bare-handed adds 2 Strength, up to 25 floors.",
+                costs: Some("No weapon can be equipped."),
+                sigil: Sigil::Ironfist,
+                effects: &[],
+                frenzy_steal: 0.0,
+                big_game: 0.0,
+                wisdom_vitality: 0.0,
+                trophy: false,
+                weaponless: true,
+                xp: 0.0,
+                coin_lost: 0.0,
+            },
+            Self::MastersDisciple => &TraitDef {
+                name: "Master's Disciple",
+                key: "masters-disciple",
+                class: Class::Monk,
+                gives: "100% more experience from everything.",
+                costs: Some("100% less coin found: only selling pays."),
+                sigil: Sigil::MastersDisciple,
+                effects: &[],
+                frenzy_steal: 0.0,
+                big_game: 0.0,
+                wisdom_vitality: 0.0,
+                trophy: false,
+                weaponless: false,
+                xp: DISCIPLE_XP,
+                coin_lost: DISCIPLE_COIN,
             },
         }
     }
@@ -301,6 +375,8 @@ pub struct TraitState {
     pub since_kill: f32,
     /// Powersurge: kills by magic counted, 0 to [`SURGE_CAP`].
     pub surges: u32,
+    /// Ironfist: floors completed bare-handed, 0 to [`IRON_CAP`].
+    pub floors: u32,
 }
 
 /// The character's trait, if it is one their class has.
@@ -375,7 +451,26 @@ pub fn on_kill(ch: &mut Character, kill: Kill) -> Gain {
                 surged: true,
             }
         }
-        Trait::BigGameHunter | Trait::Believer => Gain::default(),
+        Trait::BigGameHunter | Trait::Believer | Trait::Ironfist | Trait::MastersDisciple => {
+            Gain::default()
+        }
+    }
+}
+
+/// Tells the character's trait that they completed a floor: went down its
+/// stairs, or through the portal its boss left. True if the character's
+/// numbers moved, and the fight must be brought in line with them.
+pub fn on_floor(ch: &mut Character) -> bool {
+    let bare = ch
+        .inventory
+        .equipped(crate::items::Slot::MainHand)
+        .is_none();
+    match live(ch) {
+        Some(Trait::Ironfist) if bare && ch.trait_state.floors < IRON_CAP => {
+            ch.trait_state.floors += 1;
+            true
+        }
+        _ => false,
     }
 }
 
@@ -411,7 +506,11 @@ pub fn tick(ch: &mut Character, dt: f32) -> bool {
             }
             state.stacks != before
         }
-        Trait::BigGameHunter | Trait::Powersurge | Trait::Believer => false,
+        Trait::BigGameHunter
+        | Trait::Powersurge
+        | Trait::Believer
+        | Trait::Ironfist
+        | Trait::MastersDisciple => false,
     }
 }
 
@@ -478,13 +577,18 @@ pub fn boons(ch: &Character) -> Boons {
             boons.melee_speed *= speed;
             boons.ranged_speed *= speed;
         }
-        Trait::BigGameHunter | Trait::Powersurge | Trait::Believer => {}
+        Trait::BigGameHunter
+        | Trait::Powersurge
+        | Trait::Believer
+        | Trait::Ironfist
+        | Trait::MastersDisciple => {}
     }
     boons
 }
 
 /// What the character's trait adds to their attributes, on top of their own
-/// and their gear's: Powersurge's Wisdom and Intelligence.
+/// and their gear's: Powersurge's Wisdom and Intelligence, Ironfist's
+/// Strength.
 pub fn attributes(ch: &Character) -> Attributes {
     let mut added = Attributes::ZERO;
     if live(ch) == Some(Trait::Powersurge) {
@@ -492,7 +596,36 @@ pub fn attributes(ch: &Character) -> Attributes {
         added.set(Attribute::Wisdom, SURGE_WISDOM * surges);
         added.set(Attribute::Intelligence, SURGE_INTELLIGENCE * surges);
     }
+    if live(ch) == Some(Trait::Ironfist) {
+        let floors = ch.trait_state.floors.min(IRON_CAP) as i32;
+        added.set(Attribute::Strength, IRON_STRENGTH * floors);
+    }
     added
+}
+
+/// Whether the character's trait forbids them a weapon: Ironfist's.
+pub fn weaponless(ch: &Character) -> bool {
+    live(ch).is_some_and(|t| t.def().weaponless)
+}
+
+/// Why the character may not equip `item`, if their trait forbids it: a
+/// line for the player.
+pub fn refuses(ch: &Character, item: &crate::items::Item) -> Option<String> {
+    let t = live(ch).filter(|t| t.def().weaponless)?;
+    matches!(item.kind, crate::items::ItemKind::Weapon { .. })
+        .then(|| format!("{} takes up no weapon", t.name()))
+}
+
+/// What the character's experience is multiplied by: twice as much for a
+/// Master's Disciple, 1 for anyone else.
+pub fn learning(ch: &Character) -> f64 {
+    1.0 + f64::from(live(ch).map_or(0.0, |t| t.def().xp))
+}
+
+/// What of coin found the character keeps, as a multiple: none for a
+/// Master's Disciple, all of it for anyone else.
+pub fn finds_coin(ch: &Character) -> f64 {
+    (1.0 - f64::from(live(ch).map_or(0.0, |t| t.def().coin_lost))).max(0.0)
 }
 
 /// Vitality the character has for maximum health alone, on top of their
@@ -587,7 +720,14 @@ pub fn gauge(ch: &Character) -> Option<Gauge> {
             lit: state.surges > 0,
             ready: false,
         }),
-        Trait::BigGameHunter | Trait::Believer => None,
+        Trait::Ironfist => Some(Gauge {
+            label: "IRON",
+            fill: state.floors.min(IRON_CAP) as f32 / IRON_CAP as f32,
+            value: state.floors.min(IRON_CAP),
+            lit: state.floors > 0,
+            ready: false,
+        }),
+        Trait::BigGameHunter | Trait::Believer | Trait::MastersDisciple => None,
     }
 }
 
@@ -634,7 +774,9 @@ mod tests {
                 Some(Trait::Alexithymia) => Some(Trait::BigGameHunter),
                 Some(Trait::BigGameHunter) => Some(Trait::Powersurge),
                 Some(Trait::Powersurge) => Some(Trait::Believer),
-                Some(Trait::Believer) => None,
+                Some(Trait::Believer) => Some(Trait::Ironfist),
+                Some(Trait::Ironfist) => Some(Trait::MastersDisciple),
+                Some(Trait::MastersDisciple) => None,
             }
         }
         let declared: Vec<Trait> =
@@ -705,6 +847,84 @@ mod tests {
         ));
         let passive = passive(Class::Mage).unwrap();
         assert!(passive.description.contains("20%") && passive.description.is_ascii());
+        let i = Trait::Ironfist.gives();
+        assert!(says(i, IRON_STRENGTH as f32) && says(i, IRON_CAP as f32));
+        let d = Trait::MastersDisciple;
+        assert!(says(d.gives(), DISCIPLE_XP * 100.0));
+        assert!(says(d.costs().unwrap(), DISCIPLE_COIN * 100.0));
+    }
+
+    #[test]
+    fn ironfist_takes_up_no_weapon_and_grows_strong_on_floors_done_bare_handed() {
+        let mut ch = with(Class::Monk, Trait::Ironfist);
+        assert!(weaponless(&ch));
+        let mut ids = crate::items::ItemIds::new();
+        let mut rng = crate::rng::Rng::new(3);
+        let mut smith = crate::loot::Smith::new(&mut rng, &mut ids, Class::Monk, 1);
+        let staff = smith.weapon(
+            crate::items::WeaponKind::Quarterstaff,
+            crate::items::Rarity::Common,
+        );
+        let helm = smith.armour(crate::items::Slot::Head, crate::items::Rarity::Common);
+        assert_eq!(
+            refuses(&ch, &staff).as_deref(),
+            Some("Ironfist takes up no weapon")
+        );
+        assert_eq!(refuses(&ch, &helm), None);
+        assert_eq!(gauge(&ch).map(|g| g.value), Some(0));
+        // Each floor done adds its Strength, up to its most.
+        let strength = ch.attributes().get(Attribute::Strength);
+        assert!(on_floor(&mut ch));
+        assert!(on_floor(&mut ch));
+        assert_eq!(ch.trait_state.floors, 2);
+        let grown = ch.attributes().get(Attribute::Strength);
+        assert_eq!(grown, strength + 2 * IRON_STRENGTH);
+        assert_eq!(gauge(&ch).map(|g| g.value), Some(2));
+        ch.trait_state.floors = IRON_CAP;
+        assert!(!on_floor(&mut ch));
+        assert_eq!(ch.trait_state.floors, IRON_CAP);
+        assert_eq!(
+            attributes(&ch).get(Attribute::Strength),
+            IRON_STRENGTH * IRON_CAP as i32
+        );
+        // A floor done with a weapon in hand is not done bare-handed.
+        let mut armed = with(Class::Monk, Trait::Ironfist);
+        let at = armed.inventory.add(staff.clone()).unwrap();
+        armed.inventory.equip(at).unwrap();
+        assert!(!on_floor(&mut armed));
+        // Without the trait, nobody is kept from a weapon or grows so.
+        for t in [None, Some(Trait::MastersDisciple)] {
+            let mut monk = Character::new("Test", Class::Monk);
+            monk.run_trait = t;
+            assert!(!weaponless(&monk) && refuses(&monk, &staff).is_none());
+            assert!(!on_floor(&mut monk));
+            assert_eq!(monk.trait_state, TraitState::default());
+        }
+        // Nor another class's character given it.
+        let mut barbarian = with(Class::Barbarian, Trait::Ironfist);
+        assert!(!weaponless(&barbarian) && !on_floor(&mut barbarian));
+    }
+
+    #[test]
+    fn a_master_s_disciple_learns_twice_as_much_and_finds_no_coin() {
+        let disciple = with(Class::Monk, Trait::MastersDisciple);
+        assert_eq!((learning(&disciple), finds_coin(&disciple)), (2.0, 0.0));
+        assert_eq!(gauge(&disciple), None);
+        // It changes no number of the fight's.
+        let plain = Character::new("Test", Class::Monk);
+        assert_eq!(boons(&disciple), boons(&plain));
+        assert_eq!(attributes(&disciple), Attributes::ZERO);
+        for t in Trait::ALL
+            .into_iter()
+            .filter(|&t| t != Trait::MastersDisciple)
+        {
+            let ch = with(t.class(), t);
+            assert_eq!((learning(&ch), finds_coin(&ch)), (1.0, 1.0), "{t:?}");
+        }
+        assert_eq!((learning(&plain), finds_coin(&plain)), (1.0, 1.0));
+        // Only a Monk is a disciple.
+        let ranger = with(Class::Ranger, Trait::MastersDisciple);
+        assert_eq!((learning(&ranger), finds_coin(&ranger)), (1.0, 1.0));
     }
 
     #[test]
@@ -1223,6 +1443,68 @@ mod in_the_world {
         );
     }
 
+    /// Stands the player on the stairs, takes them and waits to arrive.
+    fn go_down(world: &mut World) {
+        let (x, y) = world.floor.stairs;
+        world.player = crate::player::Player::new(Vec2::new(x as f32 + 0.5, y as f32 + 0.5), 0.0);
+        world.combat.enemies.clear();
+        assert_eq!(world.use_key(), crate::world::Used::Stairs);
+        wait(world, crate::world::FADE_TIME + 0.1);
+    }
+
+    #[test]
+    fn ironfist_sets_out_bare_handed_and_each_floor_down_makes_it_stronger() {
+        let (mut monk, _) = world(Class::Monk, Trait::Ironfist);
+        let hand = crate::items::Slot::MainHand;
+        assert_eq!(monk.character.inventory.equipped(hand), None);
+        assert_eq!(monk.held(), None);
+        // The Monk without it sets out with its quarterstaff.
+        let plain = World::with_class(Run::new(2), Class::Monk);
+        assert!(plain.character.inventory.equipped(hand).is_some());
+        // Its fists are the Monk's, harder than anyone else's.
+        let fists = monk.combat.fighter.weapon;
+        assert_eq!(fists.reach, combat::FISTS.reach);
+        assert!(fists.damage > 3.0 * combat::FISTS.damage, "{fists:?}");
+        let strength = monk.character.attributes().get(Attribute::Strength);
+        go_down(&mut monk);
+        assert_eq!(monk.run.depth, 2);
+        assert_eq!(monk.character.trait_state.floors, 1);
+        let now = monk.character.attributes().get(Attribute::Strength);
+        assert_eq!(now, strength + IRON_STRENGTH);
+        // The fight hits harder for it at once.
+        assert!(monk.combat.fighter.weapon.damage > fists.damage);
+        assert_eq!(monk.combat.fighter.weapon, derived::weapon(&monk.character));
+        // Without the trait, a floor down is only a floor down.
+        let (mut disciple, _) = world(Class::Monk, Trait::MastersDisciple);
+        go_down(&mut disciple);
+        assert_eq!(disciple.character.trait_state.floors, 0);
+    }
+
+    #[test]
+    fn a_master_s_disciple_earns_twice_the_experience_and_no_coin_but_sells() {
+        use crate::{combat::EnemyKind, growth::Deed};
+        let deed = Deed::Slew {
+            kind: EnemyKind::Skeleton,
+            elite: true,
+        };
+        let (mut disciple, _) = world(Class::Monk, Trait::MastersDisciple);
+        let mut plain = World::with_class(Run::new(2), Class::Monk);
+        let (mut xp, mut plain_xp) = (0, 0);
+        for key in 0..40 {
+            xp += disciple.award(deed, key);
+            plain_xp += plain.award(deed, key);
+        }
+        assert_eq!(xp, 2 * plain_xp);
+        assert!(plain.character.currency > 0, "coin is found without it");
+        assert_eq!(disciple.character.currency, 0, "and none with it");
+        // Coin from selling is not found, and still pays.
+        let place = crate::items::Place::Equipped(crate::items::Slot::Chest);
+        let mut stock = crate::shop::Stock { items: Vec::new() };
+        let paid = crate::shop::sell(&mut disciple.character, &mut stock, place).unwrap();
+        assert!(paid > 0);
+        assert_eq!(disciple.character.currency, paid);
+    }
+
     #[test]
     fn the_trait_and_its_count_are_saved() {
         for (class, t) in [
@@ -1231,6 +1513,8 @@ mod in_the_world {
             (Class::Ranger, Trait::BigGameHunter),
             (Class::Mage, Trait::Powersurge),
             (Class::Mage, Trait::Believer),
+            (Class::Monk, Trait::Ironfist),
+            (Class::Monk, Trait::MastersDisciple),
         ] {
             let (mut world, _) = world(class, t);
             world.character.trait_state = TraitState {
@@ -1239,6 +1523,7 @@ mod in_the_world {
                 stacks: 7,
                 since_kill: 2.0,
                 surges: 3,
+                floors: 4,
             };
             world.apply_gear();
             let save = world.to_save(0).expect("the living can be saved");
@@ -1264,6 +1549,24 @@ mod in_the_world {
         let plain = World::with_class(Run::new(2), Class::Mage);
         let text = plain.to_save(0).unwrap().to_text();
         assert!(!text.contains("trait"));
+        // Floors are written only once there are some, so a file from
+        // before they were counted, three words long, reads as it did.
+        {
+            let (mut raging, _) = world(Class::Barbarian, Trait::Bloodinfused);
+            raging.character.trait_state.rage = 45.0;
+            let text = raging.to_save(0).unwrap().to_text();
+            assert!(text.contains("\ntrait_state = 45 0 0\n"), "{text}");
+            let back = Save::parse(&text).unwrap();
+            assert_eq!(back.character.trait_state, raging.character.trait_state);
+        }
+        {
+            let (mut iron, _) = world(Class::Monk, Trait::Ironfist);
+            iron.character.trait_state.floors = 6;
+            let text = iron.to_save(0).unwrap().to_text();
+            assert!(text.contains("\ntrait_state = 0 0 0 6\n"), "{text}");
+            let too_many = text.replace("trait_state = 0 0 0 6", "trait_state = 0 0 0 6 1");
+            assert!(Save::parse(&too_many).is_err());
+        }
         // A trait the class does not have is not read.
         let (world, _) = world(Class::Mage, Trait::Believer);
         let text = world.to_save(0).unwrap().to_text();

@@ -4,7 +4,7 @@
 //! hands it each tick ([`ClassScreen::update`]) until it answers with a
 //! [`ClassChoice`].
 //!
-//! Three cards side by side, one for each class: its emblem, name and what
+//! Four cards side by side, one for each class: its emblem, name and what
 //! it is known for, its six starting attributes with the two it leans on
 //! picked out, its starting health and mana, what it sets out with, what
 //! the trainer can teach it (its perks and, tagged so with their keys, its
@@ -15,7 +15,9 @@
 //! short for all of it leaves out the words naming its kit (the icons say
 //! it), then its emblem.
 //!
-//! Left and Right move between the cards, stopping at the ends; 1, 2 and 3
+//! On a narrow window the cards close up (see [`COMPACT`]).
+//!
+//! Left and Right move between the cards, stopping at the ends; 1 to 4
 //! pick one directly; Up and Down step through the trait rows of the card
 //! picked, stopping at the ends; Enter starts as the class picked, with the
 //! trait picked on its card. Each card keeps its own trait while the screen
@@ -164,10 +166,10 @@ pub const FRESH_LINE: &str = "A new character sets out from the town";
 /// The key hints, and a shorter line for a small window; without a way
 /// back, the same without Escape.
 pub const HINTS: &str =
-    "Esc back   Left/Right class   Up/Down trait   1/2/3 pick   Enter begin   Click twice begin";
+    "Esc back   Left/Right class   Up/Down trait   1-4 pick   Enter begin   Click twice begin";
 pub const HINTS_SHORT: &str = "Esc back   Left/Right class   Up/Down trait   Enter begin";
 pub const HINTS_NO_BACK: &str =
-    "Left/Right class   Up/Down trait   1/2/3 pick   Enter begin   Click twice begin";
+    "Left/Right class   Up/Down trait   1-4 pick   Enter begin   Click twice begin";
 pub const HINTS_NO_BACK_SHORT: &str = "Left/Right class   Up/Down trait   Enter begin";
 
 /// The screen's heading.
@@ -280,6 +282,67 @@ const MAX_AIR: f32 = 28.0;
 const IDENTITY_LINES: usize = 2;
 const KIT_LINES: usize = 2;
 
+/// The measures of a card that change with its width, at the design size:
+/// the room either side of the cards and between them, inside a card, the
+/// tiles' height, and the kit's cells and the room between them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Dims {
+    pub side: f32,
+    pub gap: f32,
+    pub pad: f32,
+    pub tile_h: f32,
+    pub kit_cell: f32,
+    pub kit_gap: f32,
+    /// Whether the tiles' values are in the small lettering, and a skill's
+    /// line carries its key without the "Skill" tag.
+    pub compact: bool,
+}
+
+/// The cards in full, where they have the room.
+const FULL: Dims = Dims {
+    side: SIDE,
+    gap: CARD_GAP,
+    pad: PAD,
+    tile_h: TILE_H,
+    kit_cell: KIT_CELL,
+    kit_gap: KIT_GAP,
+    compact: false,
+};
+
+/// Cards narrower than this in full, at the design size (four on a window
+/// narrower than about 1,100 pixels), close up to [`COMPACT`].
+const COMPACT_BELOW: f32 = 260.0;
+
+/// The cards closed up for a narrow window: less room round and inside
+/// them, lower tiles with their values in the small lettering, the kit's
+/// cells a little smaller and closer, and a skill marked by its key alone.
+const COMPACT: Dims = Dims {
+    side: 18.0,
+    gap: 4.0,
+    pad: 5.0,
+    tile_h: 14.0,
+    kit_cell: 26.0,
+    kit_gap: 2.0,
+    compact: true,
+};
+
+impl Dims {
+    /// The attribute and vitals tiles: three rows.
+    fn stats_h(self) -> f32 {
+        3.0 * self.tile_h + 2.0 * TILE_GAP
+    }
+
+    /// The kit's heading and its icons.
+    fn kit_icons_h(self) -> f32 {
+        HEAD_H + HEAD_AIR + self.kit_cell
+    }
+
+    /// What every card has whatever its room (see [`CORE_H`]).
+    fn core_h(self) -> f32 {
+        CORE_H - STATS_H - KIT_ICONS_H + self.stats_h() + self.kit_icons_h()
+    }
+}
+
 /// Where everything on the class screen goes, for one screen size.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ClassLayout {
@@ -295,6 +358,8 @@ pub struct ClassLayout {
     pub back: Rect,
     /// The cards, in the order of [`Class::ALL`].
     pub cards: [Rect; CLASSES],
+    /// The cards' measures: in full, or closed up on a narrow window.
+    pub dims: Dims,
 }
 
 /// Where the parts of one card go.
@@ -377,9 +442,9 @@ impl Form {
     ];
 
     /// The parts' heights together, at the design size, with `text_h` for
-    /// the words on the trait.
-    fn height(self, text_h: f32) -> f32 {
-        let mut h = CORE_H + text_h;
+    /// the words on the trait, on a card measured by `dims`.
+    fn height(self, text_h: f32, dims: Dims) -> f32 {
+        let mut h = dims.core_h() + text_h;
         if self.emblem {
             h += EMBLEM;
         }
@@ -397,10 +462,10 @@ impl Form {
 
     /// The fullest form that fits a card `card_h` high at the least air,
     /// or the barest if none does.
-    fn for_card(card_h: f32, text_h: f32) -> Form {
+    fn for_card(card_h: f32, text_h: f32, dims: Dims) -> Form {
         Form::ALL
             .into_iter()
-            .find(|f| f.height(text_h) + f.gaps() * MIN_AIR <= card_h)
+            .find(|f| f.height(text_h, dims) + f.gaps() * MIN_AIR <= card_h)
             .unwrap_or(Form::ALL[Form::ALL.len() - 1])
     }
 }
@@ -424,17 +489,23 @@ impl ClassLayout {
             panel: Rect::ZERO,
             back: Rect::ZERO,
             cards: [Rect::ZERO; CLASSES],
+            dims: FULL,
         };
         let (dw, dh) = (size.x, size.y);
         l.panel = l.d(MARGIN_X, MARGIN_Y, dw - 2.0 * MARGIN_X, dh - 2.0 * MARGIN_Y);
         l.back = l.d(dw - SIDE - BACK_W, BACK_Y, BACK_W, BACK_H);
         let n = CLASSES as f32;
-        let card_w = ((dw - 2.0 * SIDE - (n - 1.0) * CARD_GAP) / n).floor();
-        let total = n * card_w + (n - 1.0) * CARD_GAP;
+        let width = |d: Dims| ((dw - 2.0 * d.side - (n - 1.0) * d.gap) / n).floor();
+        if width(FULL) < COMPACT_BELOW {
+            l.dims = COMPACT;
+        }
+        let gap = l.dims.gap;
+        let card_w = width(l.dims);
+        let total = n * card_w + (n - 1.0) * gap;
         let x0 = ((dw - total) / 2.0).floor();
         let card_h = dh - CARDS_UP - CARDS_Y;
         for (i, r) in l.cards.iter_mut().enumerate() {
-            let x = x0 + i as f32 * (card_w + CARD_GAP);
+            let x = x0 + i as f32 * (card_w + gap);
             *r = Rect::new(
                 origin.x + x * k,
                 origin.y + CARDS_Y * k,
@@ -481,6 +552,16 @@ impl ClassLayout {
         Lettering::plain(self.scale)
     }
 
+    /// The values on the tiles: twice the font, or on a card closed up,
+    /// the small lettering.
+    pub(crate) fn value(&self) -> Lettering {
+        if self.dims.compact {
+            self.small()
+        } else {
+            self.body()
+        }
+    }
+
     /// The room across the panel for a line of text.
     pub fn line_room(&self) -> f32 {
         (self.size.x - 2.0 * SIDE) * self.k()
@@ -516,11 +597,12 @@ impl ClassLayout {
     pub fn card(&self, i: usize) -> CardLayout {
         let k = self.k();
         let card = self.cards[i.min(CLASSES - 1)];
-        let x = card.x + PAD * k;
-        let w = card.w - 2.0 * PAD * k;
+        let d = self.dims;
+        let x = card.x + d.pad * k;
+        let w = card.w - 2.0 * d.pad * k;
         let text_h = self.trait_text_height(w) / k;
-        let form = Form::for_card(card.h / k, text_h);
-        let spare = card.h / k - form.height(text_h);
+        let form = Form::for_card(card.h / k, text_h, d);
+        let spare = card.h / k - form.height(text_h, d);
         let air = (spare / form.gaps()).floor().clamp(MIN_AIR, MAX_AIR) * k;
         let mut y = card.y + air;
 
@@ -548,25 +630,25 @@ impl ClassLayout {
             let (col, row) = ((j % 3) as f32, (j / 3) as f32);
             *r = Rect::new(
                 x + col * (third + TILE_GAP * k),
-                y + row * (TILE_H + TILE_GAP) * k,
+                y + row * (d.tile_h + TILE_GAP) * k,
                 third,
-                TILE_H * k,
+                d.tile_h * k,
             );
         }
-        let vy = y + 2.0 * (TILE_H + TILE_GAP) * k;
+        let vy = y + 2.0 * (d.tile_h + TILE_GAP) * k;
         let vitals = [
-            Rect::new(x, vy, half, TILE_H * k),
-            Rect::new(x + half + TILE_GAP * k, vy, half, TILE_H * k),
+            Rect::new(x, vy, half, d.tile_h * k),
+            Rect::new(x + half + TILE_GAP * k, vy, half, d.tile_h * k),
         ];
-        y += STATS_H * k + air;
+        y += d.stats_h() * k + air;
         let rule1 = y - (air / 2.0).round();
 
         let kit_head_y = y;
         let kit_y = y + (HEAD_H + HEAD_AIR) * k;
-        y += KIT_ICONS_H * k;
+        y += d.kit_icons_h() * k;
         let kit_text_y = form.kit_words.then(|| {
             y += KIT_WORDS_H * k;
-            kit_y + (KIT_CELL + HEAD_AIR) * k
+            kit_y + (d.kit_cell + HEAD_AIR) * k
         });
         y += air;
         let rule2 = y - (air / 2.0).round();
@@ -657,10 +739,10 @@ impl ClassLayout {
     pub fn kit_cell(&self, c: &CardLayout, n: usize) -> Rect {
         let k = self.k();
         Rect::new(
-            c.x + n as f32 * (KIT_CELL + KIT_GAP) * k,
+            c.x + n as f32 * (self.dims.kit_cell + self.dims.kit_gap) * k,
             c.kit_y,
-            KIT_CELL * k,
-            KIT_CELL * k,
+            self.dims.kit_cell * k,
+            self.dims.kit_cell * k,
         )
     }
 
@@ -839,7 +921,7 @@ pub struct ClassInput {
     pub up: bool,
     /// Down or S: the trait row below, on the card picked.
     pub down: bool,
-    /// 1, 2 or 3 (on the row or the keypad): that card, counted from 0.
+    /// 1 to 4 (on the row or the keypad): that card, counted from 0.
     pub pick: Option<usize>,
     /// Enter, keypad Enter or E: start as the card picked.
     pub activate: bool,
@@ -861,6 +943,7 @@ const PICK_KEYS: [[KeyCode; 2]; CLASSES] = [
     [KeyCode::Digit1, KeyCode::Numpad1],
     [KeyCode::Digit2, KeyCode::Numpad2],
     [KeyCode::Digit3, KeyCode::Numpad3],
+    [KeyCode::Digit4, KeyCode::Numpad4],
 ];
 
 impl ClassInput {
@@ -1224,8 +1307,10 @@ fn draw_card(
         let line = learn_line(l, &c, n, def);
         small.draw(ui, c.x, line.y, DIM_TEXT, &level_text(def.level));
         small.draw(ui, line.name.x, line.y, BONE, &line.text);
-        if let (Some(skill), Some([tag, key])) = (def.skill, line.marks) {
+        if let Some(tag) = line.tag {
             draw_boxed(ui, label, tag, SKILL_TAG, k, (BRONZE, GOLD));
+        }
+        if let (Some(skill), Some(key)) = (def.skill, line.key) {
             let key_name = KEY_NAMES[skill.def().slot];
             draw_boxed(ui, label, key, key_name, k, (BRONZE, BONE));
         }
@@ -1296,14 +1381,16 @@ fn learn_column(l: &ClassLayout) -> f32 {
 }
 
 /// One line of what a card's class can learn, placed: where its name goes
-/// and what it says, and for a skill the boxes of its tag and key after it.
+/// and what it says, and for a skill the boxes of its tag (but on a card
+/// closed up) and key after it.
 #[derive(Debug, Clone, PartialEq)]
 struct LearnLine {
     /// The line's top.
     y: f32,
     name: Rect,
     text: String,
-    marks: Option<[Rect; 2]>,
+    tag: Option<Rect>,
+    key: Option<Rect>,
 }
 
 /// Line `n` of card `c`'s "Can learn", for `def`: its name past the level
@@ -1317,22 +1404,29 @@ fn learn_line(l: &ClassLayout, c: &CardLayout, n: usize, def: &PerkDef) -> Learn
     let right = c.x + c.w;
     let box_y = y + (small.height() - label.height()) / 2.0 - LEARN_BOX_PAD * k;
     let boxed = |text: &str, x: f32| boxed_rect(label, text, x, box_y, k, LEARN_BOX_PAD);
+    let tagged = def.skill.is_some() && !l.dims.compact;
+    let tag_w = if tagged {
+        boxed(SKILL_TAG, 0.0).w + KEY_GAP * k
+    } else {
+        0.0
+    };
     let marks_w = def.skill.map_or(0.0, |skill| {
         let key = KEY_NAMES[skill.def().slot];
-        (TAG_GAP + KEY_GAP) * k + boxed(SKILL_TAG, 0.0).w + boxed(key, 0.0).w
+        TAG_GAP * k + tag_w + boxed(key, 0.0).w
     });
     let text = small.fit(def.name, (right - x - marks_w).max(0.0));
     let name = Rect::new(x, y, small.width(&text), small.height());
-    let marks = def.skill.map(|skill| {
-        let tag = boxed(SKILL_TAG, name.right() + TAG_GAP * k);
-        let key = boxed(KEY_NAMES[skill.def().slot], tag.right() + KEY_GAP * k);
-        [tag, key]
+    let tag = tagged.then(|| boxed(SKILL_TAG, name.right() + TAG_GAP * k));
+    let key = def.skill.map(|skill| {
+        let after = tag.map_or(name.right() + TAG_GAP * k, |t| t.right() + KEY_GAP * k);
+        boxed(KEY_NAMES[skill.def().slot], after)
     });
     LearnLine {
         y,
         name,
         text,
-        marks,
+        tag,
+        key,
     }
 }
 
@@ -1347,7 +1441,7 @@ fn draw_tile(
     (value, value_color): (String, Color),
 ) {
     let k = l.k();
-    let (label, body) = (l.label(), l.body());
+    let (label, body) = (l.label(), l.value());
     ui.rect(t.x, t.y, t.w, t.h, CELL_BG);
     ui.rect_outline(t.x, t.y, t.w, t.h, k, edge);
     let inner = 6.0 * k;
@@ -1520,7 +1614,8 @@ mod tests {
                 // heading over them and the rule under them.
                 let catalogue = training::catalogue(Class::ALL[i]);
                 for (n, def) in catalogue.iter().enumerate() {
-                    for mark in learn_line(&l, &c, n, def).marks.into_iter().flatten() {
+                    let line = learn_line(&l, &c, n, def);
+                    for mark in line.tag.into_iter().chain(line.key) {
                         assert!(mark.y >= c.learn_head_y + l.label().height(), "{w}x{h}");
                         assert!(mark.bottom() < c.rules[3], "{w}x{h}");
                     }
@@ -1592,11 +1687,14 @@ mod tests {
                 let c = l.card(i);
                 assert!(l.title().width(class.name()) <= c.w, "{w}x{h}");
                 assert!(body.width(BEGIN) <= c.begin.w - 16.0 * k);
-                // What it is known for, and its kit, in whole words.
-                for (text, lt, max) in [
-                    (identity(class), label, IDENTITY_LINES),
-                    (&kit_line(class), small, KIT_LINES),
-                ] {
+                // What it is known for, and its kit where the card has room
+                // for its words, in whole words.
+                let kit = c.kit_text_y.map(|_| (kit_line(class), small, KIT_LINES));
+                for (text, lt, max) in [(identity(class).to_string(), label, IDENTITY_LINES)]
+                    .into_iter()
+                    .chain(kit)
+                {
+                    let text = text.as_str();
                     let lines = wrap(lt, text, c.w, max);
                     assert_eq!(lines.join(" "), text, "{class:?} at {w}x{h}");
                     assert!(lines.iter().all(|s| lt.width(s) <= c.w));
@@ -1604,7 +1702,7 @@ mod tests {
                 // The tiles hold their words and values whole.
                 let inner = 6.0 * k;
                 let fits = |t: Rect, word: &str, value: &str| {
-                    label.width(word) + body.width(value) + 3.0 * inner <= t.w
+                    label.width(word) + l.value().width(value) + 3.0 * inner <= t.w
                 };
                 for a in Attribute::ALL {
                     let t = c.stats[a.index()];
@@ -1624,8 +1722,18 @@ mod tests {
                     assert_eq!(line.text, def.name, "{what}");
                     assert_eq!(line.name.w, small.width(def.name));
                     assert!(line.name.x >= c.x + small.width(&level_text(99)));
-                    assert_eq!(line.marks.is_some(), def.skill.is_some(), "{what}");
-                    if let (Some(skill), Some([tag, key])) = (def.skill, line.marks) {
+                    assert_eq!(line.key.is_some(), def.skill.is_some(), "{what}");
+                    // A card closed up marks a skill by its key alone.
+                    let tagged = def.skill.is_some() && !l.dims.compact;
+                    assert_eq!(line.tag.is_some(), tagged, "{what}");
+                    if let (Some(skill), Some(key)) = (def.skill, line.key) {
+                        let pad = 2.0 * 3.0 * k;
+                        assert_eq!(key.w, label.width(KEY_NAMES[skill.def().slot]) + pad);
+                        assert!(key.x > line.name.right(), "{what}");
+                        assert!(key.right() <= c.x + c.w, "{what}");
+                        assert!(key.y < line.y && key.bottom() <= line.y + LEARN_PITCH * k);
+                    }
+                    if let (Some(skill), Some(tag), Some(key)) = (def.skill, line.tag, line.key) {
                         let pad = 2.0 * 3.0 * k;
                         assert_eq!(tag.w, label.width(SKILL_TAG) + pad);
                         assert_eq!(key.w, label.width(KEY_NAMES[skill.def().slot]) + pad);
@@ -1647,7 +1755,7 @@ mod tests {
                 }
                 assert!(label.width(TRAIT_HEAD) <= c.w);
                 // Every line fits in its part's height.
-                assert!(body.height() <= TILE_H * k);
+                assert!(l.value().height() <= l.dims.tile_h * k);
             }
         }
         // In full at the design size.
@@ -1740,17 +1848,24 @@ mod tests {
         assert_eq!(s.selected(), Class::Barbarian, "stops at the left end");
         s.handle(&keys(|i| i.right = true), &BACK_OK);
         assert_eq!(s.selected(), Class::Ranger);
-        s.handle(&keys(|i| i.right = true), &BACK_OK);
-        s.handle(&keys(|i| i.right = true), &BACK_OK);
-        assert_eq!(s.selected(), Class::Mage, "stops at the right end");
+        for _ in 0..3 {
+            s.handle(&keys(|i| i.right = true), &BACK_OK);
+        }
+        assert_eq!(s.selected(), Class::Monk, "stops at the right end");
+        s.handle(&keys(|i| i.left = true), &BACK_OK);
         s.handle(&keys(|i| i.left = true), &BACK_OK);
         assert_eq!(s.selected(), Class::Ranger);
         // The number keys pick directly; one past the cards does nothing.
-        for (n, class) in [(2, Class::Mage), (0, Class::Barbarian), (1, Class::Ranger)] {
+        for (n, class) in [
+            (2, Class::Mage),
+            (3, Class::Monk),
+            (0, Class::Barbarian),
+            (1, Class::Ranger),
+        ] {
             assert_eq!(s.handle(&keys(|i| i.pick = Some(n)), &BACK_OK), None);
             assert_eq!(s.selected(), class);
         }
-        s.handle(&keys(|i| i.pick = Some(3)), &BACK_OK);
+        s.handle(&keys(|i| i.pick = Some(4)), &BACK_OK);
         assert_eq!(s.selected(), Class::Ranger);
         // Enter starts as the card picked.
         let out = s.handle(&keys(|i| i.activate = true), &NO_BACK);

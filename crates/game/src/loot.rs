@@ -78,6 +78,7 @@
 //!   and a layer's boss always. A floor pays about one and a half.
 
 use crate::{
+    classes::Wearer,
     combat::{self, EnemyKind},
     enchants::{self, Enchant, Enchantment},
     gear::{Base, Piece},
@@ -174,15 +175,16 @@ impl Trove {
 pub fn roll(
     source: Source,
     depth: u32,
-    class: Class,
+    who: impl Into<Wearer>,
     rng: &mut Rng,
     ids: &mut ItemIds,
 ) -> Vec<Item> {
-    let odds = Odds::of(source, class, depth);
+    let who = who.into();
+    let odds = Odds::of(source, who.class, depth);
     let count = drop_count(source, odds.total() / 100.0, rng);
     let luck = luck(source);
     let valuables = valuable_share(source);
-    let mut smith = Smith::new(rng, ids, class, depth);
+    let mut smith = Smith::new(rng, ids, who, depth);
     let mut items: Vec<Item> = (0..count)
         .map(|i| {
             // The sources that are a fight or a find in themselves always
@@ -698,15 +700,25 @@ pub(crate) struct Smith<'a> {
     class: Class,
     /// The floor depth items are made for; also their item level.
     pub(crate) depth: u32,
+    /// Whether the weapons it makes lean to the class's own: not for one
+    /// who may take up none (Ironfist).
+    armed: bool,
 }
 
 impl<'a> Smith<'a> {
-    pub(crate) fn new(rng: &'a mut Rng, ids: &'a mut ItemIds, class: Class, depth: u32) -> Self {
+    pub(crate) fn new(
+        rng: &'a mut Rng,
+        ids: &'a mut ItemIds,
+        who: impl Into<Wearer>,
+        depth: u32,
+    ) -> Self {
+        let who = who.into();
         Self {
             rng,
             ids,
-            class,
+            class: who.class,
             depth,
+            armed: who.armed,
         }
     }
 
@@ -730,7 +742,11 @@ impl<'a> Smith<'a> {
     pub(crate) fn gear(&mut self, rarity: Rarity) -> Item {
         match self.rng.weighted(&GEAR_WEIGHTS) {
             0 => {
-                let kind = self.lean(&WeaponKind::of_class(self.class), &WeaponKind::ALL);
+                let kind = if self.armed {
+                    self.lean(&WeaponKind::of_class(self.class), &WeaponKind::ALL)
+                } else {
+                    *self.rng.pick(&WeaponKind::ALL)
+                };
                 self.weapon(kind, rarity)
             }
             1 => match class_off_hand(self.class) {
@@ -2335,14 +2351,19 @@ mod tests {
             let back_share = backs.len() as f32 / gear.len() as f32;
             let quivers = backs.iter().filter(|&&k| k == BackKind::Quiver).count() as f32
                 / backs.len() as f32;
-            if class == Class::Ranger {
+            // A class with no hand free for an off-hand piece (the Ranger,
+            // the Monk) gets more for the back in its place.
+            if class_off_hand(class).is_none() {
                 assert!((0.09..0.16).contains(&back_share), "{class:?} {back_share}");
-                assert!((0.4..0.6).contains(&quivers), "{class:?} quivers {quivers}");
             } else {
                 assert!(
                     (0.045..0.085).contains(&back_share),
                     "{class:?} {back_share}"
                 );
+            }
+            if class_backs(class).contains(&BackKind::Quiver) {
+                assert!((0.4..0.6).contains(&quivers), "{class:?} quivers {quivers}");
+            } else {
                 assert!((0.1..0.3).contains(&quivers), "{class:?} quivers {quivers}");
             }
             // Every piece has a bonus on an attribute the class leans on.
@@ -2401,6 +2422,33 @@ mod tests {
         }
         // The counts themselves: none below rare, then one more a tier.
         assert_eq!(Rarity::ALL.map(enchants::count), [0, 0, 1, 2, 3]);
+    }
+
+    #[test]
+    fn weapons_lean_to_no_kind_for_one_who_takes_up_none() {
+        let share = |who: Wearer| {
+            let mut rng = Rng::new(71);
+            let mut ids = ItemIds::new();
+            let mut smith = Smith::new(&mut rng, &mut ids, who, 3);
+            let kinds: Vec<WeaponKind> = (0..20_000)
+                .filter_map(|_| match smith.gear(Rarity::Common).kind {
+                    ItemKind::Weapon { kind, .. } => Some(kind),
+                    _ => None,
+                })
+                .collect();
+            let staves = kinds.iter().filter(|&&k| k == WeaponKind::Quarterstaff);
+            (staves.count() as f32 / kinds.len() as f32, kinds.len())
+        };
+        let (armed, armed_n) = share(Class::Monk.into());
+        let (bare, bare_n) = share(Wearer {
+            class: Class::Monk,
+            armed: false,
+        });
+        assert!((0.75..0.85).contains(&armed), "{armed}");
+        // Every kind alike, and weapons still found to sell.
+        let even = 1.0 / WeaponKind::ALL.len() as f32;
+        assert!((bare - even).abs() < 0.03, "{bare}");
+        assert!(bare_n * 10 > armed_n * 9, "{bare_n} against {armed_n}");
     }
 
     #[test]

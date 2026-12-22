@@ -242,7 +242,7 @@ impl Enchant {
                 range: (40, 70),
                 cap: 100,
                 grows_with_depth: false,
-                unsuited: &[Class::Barbarian],
+                unsuited: &[Class::Barbarian, Class::Monk],
                 describe: |p| format!("{p}% more damage to the unaware"),
             },
             Self::GiantSlayer => &EnchantDef {
@@ -266,7 +266,7 @@ impl Enchant {
                 range: (15, 25),
                 cap: 35,
                 grows_with_depth: false,
-                unsuited: &[Class::Barbarian],
+                unsuited: &[Class::Barbarian, Class::Monk],
                 describe: |p| format!("Up to {p}% more damage standing still"),
             },
             Self::Berserk => &EnchantDef {
@@ -302,7 +302,7 @@ impl Enchant {
                 range: (2, 5),
                 cap: 10,
                 grows_with_depth: false,
-                unsuited: &[Class::Barbarian, Class::Ranger],
+                unsuited: &[Class::Barbarian, Class::Ranger, Class::Monk],
                 describe: |p| format!("A kill gives back {p} mana"),
             },
             Self::Thorns => &EnchantDef {

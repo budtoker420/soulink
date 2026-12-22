@@ -143,6 +143,7 @@ pub enum Base {
     Brigandine,
     Jerkin,
     Robe,
+    Vestment,
     // Hands.
     Gauntlets,
     Bracers,
@@ -236,7 +237,7 @@ macro_rules! row {
 
 impl Base {
     /// Every base, in declaration order.
-    pub const ALL: [Base; 57] = [
+    pub const ALL: [Base; 58] = [
         Base::Helm,
         Base::Coif,
         Base::Hood,
@@ -251,6 +252,7 @@ impl Base {
         Base::Brigandine,
         Base::Jerkin,
         Base::Robe,
+        Base::Vestment,
         Base::Gauntlets,
         Base::Bracers,
         Base::Gloves,
@@ -302,7 +304,9 @@ impl Base {
     /// Dexterity or Agility of its own and the cloth one Intelligence or
     /// Wisdom, the two attributes shared out so a class finds both across
     /// a kit. A crown is hardly armour at all and is seldom found. A
-    /// brigandine is plate sewn into cloth: between mail and a cuirass.
+    /// brigandine is plate sewn into cloth: between mail and a cuirass. A
+    /// vestment is a monk's: padded and bound as stout as mail, and what a
+    /// Monk sets out in.
     ///
     /// A buckler gives up armour for the quickness it leaves the arm, a
     /// tower shield carries a third more than a shield and nothing else.
@@ -346,6 +350,7 @@ impl Base {
             Self::Brigandine => row!("Brigandine", CHEST, Some(Mail), 1.12, None, 5.0),
             Self::Jerkin => row!("Jerkin", CHEST, Some(Leather), 1.0, Some(Dexterity), 10.0),
             Self::Robe => row!("Robe", CHEST, Some(Cloth), 1.0, Some(Intelligence), 10.0),
+            Self::Vestment => row!("Vestment", CHEST, Some(Mail), 1.0, None, 5.0),
 
             Self::Gauntlets => row!("Gauntlets", HANDS, Some(Plate), 1.0, None, 10.0),
             Self::Bracers => row!("Bracers", HANDS, Some(Mail), 1.0, None, 10.0),
@@ -478,7 +483,12 @@ mod tests {
         let counted = |b: Base| match b {
             Base::Helm | Base::Coif | Base::Hood | Base::Cowl | Base::Crown => 5,
             Base::Pauldrons | Base::Spaulders | Base::Epaulettes | Base::Mantlet => 4,
-            Base::Cuirass | Base::Hauberk | Base::Brigandine | Base::Jerkin | Base::Robe => 5,
+            Base::Cuirass
+            | Base::Hauberk
+            | Base::Brigandine
+            | Base::Jerkin
+            | Base::Robe
+            | Base::Vestment => 6,
             Base::Gauntlets | Base::Bracers | Base::Gloves | Base::Wraps => 4,
             Base::Girdle | Base::Fauld | Base::Belt | Base::Sash => 4,
             Base::Greaves | Base::Chausses | Base::Leggings | Base::Breeches => 4,

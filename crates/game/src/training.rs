@@ -246,6 +246,52 @@ const MAGE: &[PerkDef] = &[
     },
 ];
 
+/// The Monk: tanky, with limited weaponry. Harder to bring down, harder
+/// blows from the staff or the fists, lighter feet, and a guard that does
+/// not give. It has no skills yet: four perks and nothing between them.
+const MONK: &[PerkDef] = &[
+    PerkDef {
+        key: "stone-body",
+        name: "Stone Body",
+        description: "12% more maximum health.",
+        sigil: Sigil::StoneBody,
+        level: 2,
+        price: PRICE_LEVEL_2,
+        effects: &[Effect::MaxHealth(0.12)],
+        skill: None,
+    },
+    PerkDef {
+        key: "open-palm",
+        name: "Open Palm",
+        description: "10% more damage with melee weapons and bare hands.",
+        sigil: Sigil::OpenPalm,
+        level: 4,
+        price: PRICE_LEVEL_4,
+        effects: &[Effect::MeleeDamage(0.1)],
+        skill: None,
+    },
+    PerkDef {
+        key: "light-step",
+        name: "Light Step",
+        description: "Walks and runs 6% faster.",
+        sigil: Sigil::LightStep,
+        level: 6,
+        price: PRICE_LEVEL_6,
+        effects: &[Effect::Movement(0.06)],
+        skill: None,
+    },
+    PerkDef {
+        key: "unmoved",
+        name: "Unmoved",
+        description: "A blocked blow lets 35% less of its damage through.",
+        sigil: Sigil::Unmoved,
+        level: 9,
+        price: PRICE_LEVEL_9,
+        effects: &[Effect::Guard(0.35)],
+        skill: None,
+    },
+];
+
 /// Everything a character of `class` can learn, in the order it is shown.
 /// A class's list may be any length: a new perk is one more row.
 pub fn catalogue(class: Class) -> &'static [PerkDef] {
@@ -253,6 +299,7 @@ pub fn catalogue(class: Class) -> &'static [PerkDef] {
         Class::Barbarian => BARBARIAN,
         Class::Ranger => RANGER,
         Class::Mage => MAGE,
+        Class::Monk => MONK,
     }
 }
 

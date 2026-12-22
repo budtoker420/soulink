@@ -1394,7 +1394,7 @@ pub fn sample_character(class: Class, seed: u64) -> Character {
     let mut ids = ItemIds::new();
     let back = match class {
         Class::Ranger => BackKind::Quiver,
-        Class::Barbarian | Class::Mage => BackKind::Cloak,
+        Class::Barbarian | Class::Mage | Class::Monk => BackKind::Cloak,
     };
     let mut c = Character::new(rng.pick(&NAMES), class);
     c.level = rng.int(6, 8);
@@ -1411,6 +1411,7 @@ pub fn sample_character(class: Class, seed: u64) -> Character {
         Class::Barbarian => [Trait::Bloodinfused, Trait::Alexithymia],
         Class::Ranger => [Trait::BigGameHunter, Trait::BigGameHunter],
         Class::Mage => [Trait::Powersurge, Trait::Believer],
+        Class::Monk => [Trait::Ironfist, Trait::MastersDisciple],
     };
     c.run_trait = f.rng.chance(2.0 / 3.0).then(|| *f.rng.pick(&traits));
 
@@ -1422,6 +1423,7 @@ pub fn sample_character(class: Class, seed: u64) -> Character {
         Class::Ranger => (WeaponKind::Bow, None),
         Class::Mage if f.rng.chance(0.5) => (WeaponKind::Staff, None),
         Class::Mage => (WeaponKind::Wand, Some(OffHandKind::Focus)),
+        Class::Monk => (WeaponKind::Quarterstaff, None),
     };
     let r = rarity(&mut f);
     inv.equipped[Slot::MainHand.index()] = Some(f.weapon(main, r));
@@ -1472,6 +1474,11 @@ pub fn sample_character(class: Class, seed: u64) -> Character {
         ),
         Class::Ranger => (WeaponKind::Bow, WeaponKind::Sword, OffHandKind::Shield),
         Class::Mage => (WeaponKind::Staff, WeaponKind::Wand, OffHandKind::Focus),
+        Class::Monk => (
+            WeaponKind::Quarterstaff,
+            WeaponKind::Mace,
+            OffHandKind::Shield,
+        ),
     };
     let mut armour_slots = Slot::ARMOUR;
     f.rng.shuffle(&mut armour_slots);
@@ -2862,6 +2869,7 @@ mod tests {
                     Class::Mage => {
                         assert!(matches!(main, WeaponKind::Staff | WeaponKind::Wand))
                     }
+                    Class::Monk => assert_eq!(main, WeaponKind::Quarterstaff),
                 }
                 assert_eq!(inv.equipped(Slot::OffHand).is_some(), !main.two_handed());
 
@@ -2904,8 +2912,9 @@ mod tests {
                 }
 
                 // Perks and skills: the class's own, 3 trained (one of them
-                // a skill), what the level has reached past those trainable,
-                // the rest locked above the current level, rising.
+                // a skill, for a class with skills), what the level has
+                // reached past those trainable, the rest locked above the
+                // current level, rising.
                 let names: Vec<&str> = crate::training::catalogue(class)
                     .iter()
                     .map(|def| def.name)
@@ -2922,11 +2931,16 @@ mod tests {
                     .iter()
                     .filter(|def| def.level <= c.level)
                     .count();
-                assert!(reached > 3, "{class:?} at level {}", c.level);
+                assert!(reached >= 3, "{class:?} at level {}", c.level);
                 assert_eq!(count(|s| *s == PerkState::Trainable), reached - 3);
+                let skilled = crate::training::catalogue(class)[..3]
+                    .iter()
+                    .filter(|def| def.skill.is_some())
+                    .count();
+                assert_eq!(skilled, usize::from(class != Class::Monk), "{class:?}");
                 assert_eq!(
                     crate::training::skills(&c).iter().flatten().count(),
-                    1,
+                    skilled,
                     "{class:?}"
                 );
                 let locked: Vec<u32> = c

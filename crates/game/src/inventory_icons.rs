@@ -325,7 +325,7 @@ mod tests {
             }
             seen.push((icon, icon.art()));
         }
-        assert_eq!(seen.len(), 37);
+        assert_eq!(seen.len(), 38);
         for slot in Slot::ALL {
             assert_eq!(Icon::Armour(slot).art(), slot_icon(slot).art(), "{slot:?}");
         }

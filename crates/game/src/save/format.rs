@@ -332,10 +332,13 @@ impl Save {
             // What it has counted up. Rage that is burning and the wait
             // since the last kill are over in a moment, and not kept.
             let state = &ch.trait_state;
-            line(
-                "trait_state",
-                format!("{} {} {}", state.rage, state.stacks, state.surges),
-            );
+            let mut counted = format!("{} {} {}", state.rage, state.stacks, state.surges);
+            // Floors completed, only where there are any: a file from
+            // before they were counted has three words.
+            if state.floors > 0 {
+                counted.push_str(&format!(" {}", state.floors));
+            }
+            line("trait_state", counted);
         }
         line("level", ch.level.to_string());
         line("xp", ch.xp.to_string());
@@ -738,6 +741,12 @@ impl Save {
                 state.rage = w.float()?.clamp(0.0, crate::traits::RAGE_MAX);
                 state.stacks = w.num::<u32>()?.min(crate::traits::STACK_MAX);
                 state.surges = w.num::<u32>()?.min(crate::traits::SURGE_CAP);
+                if let Some(floors) = w.next() {
+                    state.floors = floors
+                        .parse::<u32>()
+                        .map_err(|_| format!("trait_state: {floors:?} is not a number it can be"))?
+                        .min(crate::traits::IRON_CAP);
+                }
                 w.end()?;
             }
         }
@@ -1213,7 +1222,9 @@ pub(crate) mod tests {
                 );
                 i += 1;
             }
-            assert_eq!(i, 4, "{class:?}: four perks each, before keys");
+            // Four perks each before keys; the Monk came after them.
+            let before = if class == Class::Monk { 0 } else { 4 };
+            assert_eq!(i, before, "{class:?}: four perks each, before keys");
         }
     }
 
@@ -1221,8 +1232,9 @@ pub(crate) mod tests {
     fn a_trait_is_written_by_its_key_as_it_always_was() {
         for t in crate::traits::Trait::ALL {
             // The key is the word the name always made, so files written
-            // before and after keys are the same.
-            assert_eq!(t.def().key, word(t.name()));
+            // before and after keys are the same; less an apostrophe, which
+            // a key cannot hold (Master's Disciple came after keys).
+            assert_eq!(t.def().key, word(t.name()).replace('\'', ""));
             let mut save = sample(t.class());
             save.character.run_trait = Some(t);
             let text = save.to_text();

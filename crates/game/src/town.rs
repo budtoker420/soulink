@@ -438,7 +438,7 @@ impl World {
         self.portal = Some(layout.portal);
         // What the trainer has to teach, in line with the level reached.
         crate::training::refresh(&mut self.character);
-        let class = self.character.class;
+        let class = crate::classes::Wearer::of(&self.character);
         let seed = self.run.seed;
         let mut goods = |keeper: Keeper| {
             if visit {

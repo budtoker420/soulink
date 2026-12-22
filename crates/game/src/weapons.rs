@@ -35,6 +35,8 @@ pub enum WeaponKind {
     Staff,
     /// One-handed, magic.
     Wand,
+    /// Two-handed, melee: the Monk's.
+    Quarterstaff,
 }
 
 /// Everything about one kind of weapon that is not the item's own roll.
@@ -100,7 +102,7 @@ pub struct Spawn {
 
 impl WeaponKind {
     /// Every kind of weapon, in the order loot and spawns roll them.
-    pub const ALL: [WeaponKind; 7] = [
+    pub const ALL: [WeaponKind; 8] = [
         WeaponKind::Sword,
         WeaponKind::Axe,
         WeaponKind::Mace,
@@ -108,6 +110,7 @@ impl WeaponKind {
         WeaponKind::Bow,
         WeaponKind::Staff,
         WeaponKind::Wand,
+        WeaponKind::Quarterstaff,
     ];
 
     /// Its row in the table. Each row is a constant the compiler keeps for
@@ -440,6 +443,53 @@ impl WeaponKind {
                 view: ViewPose::Wand,
                 preview: 0.55,
             },
+            // Quick, long and wide, but light: it keeps a crowd off more
+            // than it knocks one down.
+            Self::Quarterstaff => &WeaponDef {
+                name: "Quarterstaff",
+                save_key: "quarterstaff",
+                attack: AttackKind::Melee,
+                two_handed: true,
+                class: Class::Monk,
+                names: &["Quarterstaff", "Bo", "Longstaff"],
+                damage_per_second: 19.0,
+                handling: Weapon {
+                    attack: Attack::Melee,
+                    damage: 0.0,
+                    reach: 1.35,
+                    half_arc: 65.0 * PI / 180.0,
+                    windup: 0.13,
+                    recover: 0.34,
+                    knockback: 0.16,
+                    impact: 9.0,
+                    shot_speed: 0.0,
+                    shot_range: 0.0,
+                    splash: 0.0,
+                    mana_cost: 0.0,
+                },
+                arms: Arms {
+                    damage: 1.2,
+                    reach: 0.95,
+                    windup: 1.0,
+                    recover: 1.0,
+                    half_arc: 65.0,
+                    volley: None,
+                },
+                // No enemy carries one: its whole length below the grip
+                // would pass through a skeleton's body as it is held.
+                spawn: Spawn {
+                    ordinary: 0.0,
+                    elite: 0.0,
+                    from_depth: 0,
+                },
+                enemy_title: None,
+                model: Model::Quarterstaff,
+                icon: &art::QUARTERSTAFF,
+                hold: Hold::TwoHand,
+                hand: Hand::Light,
+                view: ViewPose::Swung,
+                preview: 1.1,
+            },
         }
     }
 
@@ -497,7 +547,8 @@ mod tests {
             WeaponKind::Greataxe => Some(WeaponKind::Bow),
             WeaponKind::Bow => Some(WeaponKind::Staff),
             WeaponKind::Staff => Some(WeaponKind::Wand),
-            WeaponKind::Wand => None,
+            WeaponKind::Wand => Some(WeaponKind::Quarterstaff),
+            WeaponKind::Quarterstaff => None,
         };
         let mut declared = vec![WeaponKind::Sword];
         while let Some(k) = declared.last().copied().and_then(next) {
@@ -546,6 +597,7 @@ mod tests {
             (WeaponKind::Bow, "bow"),
             (WeaponKind::Staff, "staff"),
             (WeaponKind::Wand, "wand"),
+            (WeaponKind::Quarterstaff, "quarterstaff"),
         ] {
             assert_eq!(k.def().save_key, key);
         }

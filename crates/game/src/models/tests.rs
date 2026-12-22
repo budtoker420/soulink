@@ -40,6 +40,10 @@ fn envelope(m: Model) -> (Vec3, Vec3) {
         Model::Mace => (Vec3::new(-0.07, -0.11, -0.07), Vec3::new(0.07, 0.47, 0.07)),
         Model::Greataxe => (Vec3::new(-0.03, -0.23, -0.21), Vec3::new(0.03, 0.7, 0.21)),
         Model::Staff => (Vec3::new(-0.07, -0.26, -0.07), Vec3::new(0.07, 0.87, 0.07)),
+        Model::Quarterstaff => (
+            Vec3::new(-0.025, -0.26, -0.025),
+            Vec3::new(0.025, 0.93, 0.025),
+        ),
         Model::Wand => (
             Vec3::new(-0.015, -0.08, -0.015),
             Vec3::new(0.015, 0.33, 0.015),

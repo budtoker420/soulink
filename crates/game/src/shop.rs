@@ -32,6 +32,7 @@
 //!   jewellery finer than anything on the merchant's stall.
 
 use crate::{
+    classes::Wearer,
     items::{
         Attribute, BackKind, Character, Class, Item, ItemIds, ItemKind, Place, Rarity, Slot,
         WeaponKind,
@@ -70,7 +71,7 @@ pub struct KeeperDef {
     /// Salts their goods' stream, so no two keepers' goods line up.
     pub salt: u64,
     /// Lays out their goods for a class at a depth.
-    pub lays_out: fn(&mut Rng, u32, Class, &mut ItemIds) -> Stock,
+    pub lays_out: fn(&mut Rng, u32, Wearer, &mut ItemIds) -> Stock,
 }
 
 impl Keeper {
@@ -140,21 +141,33 @@ impl Keeper {
 
     /// This keeper's goods on the visit before `layer` (see
     /// [`Stock::for_visit`]).
-    pub fn for_visit(self, seed: u64, layer: u32, class: Class, ids: &mut ItemIds) -> Stock {
-        let depth = first_floor(layer);
-        let salt = STOCK_SALT ^ self.def().salt ^ class as u64;
+    pub fn for_visit(
+        self,
+        seed: u64,
+        layer: u32,
+        who: impl Into<Wearer>,
+        ids: &mut ItemIds,
+    ) -> Stock {
+        let (depth, who) = (first_floor(layer), who.into());
+        let salt = STOCK_SALT ^ self.def().salt ^ who.class as u64;
         let mut rng = Rng::for_floor(seed, depth, salt);
-        (self.def().lays_out)(&mut rng, depth, class, ids)
+        (self.def().lays_out)(&mut rng, depth, who, ids)
     }
 
     /// This keeper's goods on a visit by waystone from the floor at `from`
     /// (see [`Stock::for_call`]).
-    pub fn for_call(self, seed: u64, from: u32, class: Class, ids: &mut ItemIds) -> Stock {
-        let from = from.max(1);
+    pub fn for_call(
+        self,
+        seed: u64,
+        from: u32,
+        who: impl Into<Wearer>,
+        ids: &mut ItemIds,
+    ) -> Stock {
+        let (from, who) = (from.max(1), who.into());
         let layer = (from - 1) / crate::run::FLOORS_PER_LAYER + 1;
-        let salt = STOCK_SALT ^ CALL_SALT ^ self.def().salt ^ class as u64;
+        let salt = STOCK_SALT ^ CALL_SALT ^ self.def().salt ^ who.class as u64;
         let mut rng = Rng::for_floor(seed, from, salt);
-        (self.def().lays_out)(&mut rng, first_floor(layer), class, ids)
+        (self.def().lays_out)(&mut rng, first_floor(layer), who, ids)
     }
 
     /// Buys the `index`th of this keeper's goods (see [`buy`]).
@@ -342,8 +355,8 @@ impl Stock {
     /// three and rare the rest: never better, so a piece carries one enchant
     /// at most.
     #[cfg(test)]
-    pub fn for_visit(seed: u64, layer: u32, class: Class, ids: &mut ItemIds) -> Stock {
-        Keeper::Merchant.for_visit(seed, layer, class, ids)
+    pub fn for_visit(seed: u64, layer: u32, who: impl Into<Wearer>, ids: &mut ItemIds) -> Stock {
+        Keeper::Merchant.for_visit(seed, layer, who, ids)
     }
 
     /// What the merchant has on a visit by waystone from the floor at
@@ -352,8 +365,8 @@ impl Stock {
     /// visit's own, so what was bought before the layer is not there to
     /// buy again. The same seed, floor and class always give the same.
     #[cfg(test)]
-    pub fn for_call(seed: u64, from: u32, class: Class, ids: &mut ItemIds) -> Stock {
-        Keeper::Merchant.for_call(seed, from, class, ids)
+    pub fn for_call(seed: u64, from: u32, who: impl Into<Wearer>, ids: &mut ItemIds) -> Stock {
+        Keeper::Merchant.for_call(seed, from, who, ids)
     }
 
     /// The jeweller's goods, rolled from `rng` and made for `depth`:
@@ -361,8 +374,8 @@ impl Stock {
     /// uncommon or rare for the most part and now and then epic, which the
     /// merchant never has. The jeweller is where coin from a good haul of
     /// valuables goes.
-    fn jewels(rng: &mut Rng, depth: u32, class: Class, ids: &mut ItemIds) -> Stock {
-        let mut smith = Smith::new(rng, ids, class, depth);
+    fn jewels(rng: &mut Rng, depth: u32, who: Wearer, ids: &mut ItemIds) -> Stock {
+        let mut smith = Smith::new(rng, ids, who, depth);
         let kinds = [ItemKind::Ring, ItemKind::Amulet, ItemKind::Trinket];
         let items = (0..JEWELLER_PIECES)
             .map(|i| {
@@ -374,8 +387,9 @@ impl Stock {
     }
 
     /// The goods themselves, rolled from `rng` and made for `depth`.
-    fn laid_out(rng: &mut Rng, depth: u32, class: Class, ids: &mut ItemIds) -> Stock {
-        let mut smith = Smith::new(rng, ids, class, depth);
+    fn laid_out(rng: &mut Rng, depth: u32, who: Wearer, ids: &mut ItemIds) -> Stock {
+        let class: Class = who.class;
+        let mut smith = Smith::new(rng, ids, who, depth);
         let mut items = Vec::new();
 
         for _ in 0..smith.rng.int(3, 5) {
@@ -400,18 +414,30 @@ impl Stock {
         // Each rarity's stock weight: common, uncommon and rare, never better.
         let weights = Rarity::ALL.map(|r| r.def().stock_weight);
         let rarity = |smith: &mut Smith<'_>| Rarity::ALL[smith.rng.weighted(&weights)];
-        // The weapons it keeps for the class are the ones it fights with.
+        // The weapons it keeps for the class are the ones it fights with,
+        // and none for one who may take up none.
         let weapons = WeaponKind::of_class(class);
-        for _ in 0..2 {
+        for _ in 0..if who.armed { 2 } else { 0 } {
             let kind = *smith.rng.pick(&weapons);
             let r = rarity(&mut smith);
             items.push(smith.weapon(kind, r));
         }
-        let r = rarity(&mut smith);
-        items.push(match class_off_hand(class) {
-            Some(kind) => smith.off_hand(kind, r),
-            None => smith.back(BackKind::Quiver, r),
-        });
+        // The off-hand piece; for a class with no hand free for one, what
+        // else it wears on its back (the Ranger's quiver), or with nothing
+        // else, one more ring, amulet or trinket.
+        let spare = class.def().backs.iter().find(|&&b| b != BackKind::Cloak);
+        let mut jewels = 1;
+        match (class_off_hand(class), spare) {
+            (Some(kind), _) => {
+                let r = rarity(&mut smith);
+                items.push(smith.off_hand(kind, r));
+            }
+            (None, Some(&back)) => {
+                let r = rarity(&mut smith);
+                items.push(smith.back(back, r));
+            }
+            (None, None) => jewels += 1,
+        }
         let r = rarity(&mut smith);
         items.push(smith.back(BackKind::Cloak, r));
         let mut slots = Slot::ARMOUR;
@@ -420,11 +446,13 @@ impl Stock {
             let r = rarity(&mut smith);
             items.push(smith.armour(slot, r));
         }
-        let kind = *smith
-            .rng
-            .pick(&[ItemKind::Ring, ItemKind::Amulet, ItemKind::Trinket]);
-        let r = rarity(&mut smith);
-        items.push(smith.jewel(kind, r));
+        for _ in 0..jewels {
+            let kind = *smith
+                .rng
+                .pick(&[ItemKind::Ring, ItemKind::Amulet, ItemKind::Trinket]);
+            let r = rarity(&mut smith);
+            items.push(smith.jewel(kind, r));
+        }
         Stock { items }
     }
 }
@@ -913,11 +941,14 @@ mod tests {
                             _ => jewels += 1,
                         }
                     }
-                    assert_eq!((weapons, armour.len(), jewels, cloaks), (2, 3, 1, 1));
                     // A quiver stands in for the off-hand piece a bow
-                    // leaves no hand for.
+                    // leaves no hand for, and for the Monk, whose staff
+                    // leaves none either and who wears nothing on the back
+                    // but a cloak, a second ring, amulet or trinket.
                     let ranger = usize::from(class == Class::Ranger);
-                    assert_eq!((off_hands, quivers), (1 - ranger, ranger));
+                    let monk = usize::from(class == Class::Monk);
+                    assert_eq!((weapons, armour.len(), jewels, cloaks), (2, 3, 1 + monk, 1));
+                    assert_eq!((off_hands, quivers), (1 - ranger - monk, ranger));
                     assert!(
                         stock
                             .items
@@ -942,7 +973,41 @@ mod tests {
         );
         assert!((0.05..0.11).contains(&share(Rarity::Rare)), "{rarities:?}");
         assert_eq!(rarities[3] + rarities[4], 0);
-        assert!((500..700).contains(&elixirs), "{elixirs}");
+        // An elixir one visit in two, give or take a twelfth of the visits.
+        let visits = 4 * 100 * Class::ALL.len();
+        assert!(
+            (visits * 5 / 12..visits * 7 / 12).contains(&elixirs),
+            "{elixirs}"
+        );
+    }
+
+    #[test]
+    fn the_merchant_keeps_no_weapon_for_one_who_takes_up_none() {
+        let bare = Wearer {
+            class: Class::Monk,
+            armed: false,
+        };
+        for seed in 0..40 {
+            for layer in 1..=3 {
+                let armed = Stock::for_visit(seed, layer, Class::Monk, &mut ItemIds::new());
+                let stock = Stock::for_visit(seed, layer, bare, &mut ItemIds::new());
+                let weapons = |s: &Stock| {
+                    s.items
+                        .iter()
+                        .filter(|i| matches!(i.kind, ItemKind::Weapon { .. }))
+                        .count()
+                };
+                assert_eq!((weapons(&armed), weapons(&stock)), (2, 0));
+                // The rest of the stall as it was, two pieces fewer.
+                assert_eq!(stock.items.len() + 2, armed.items.len());
+            }
+        }
+        // As a character with Ironfist is.
+        let mut ch = Character::new("Test", Class::Monk);
+        ch.run_trait = Some(crate::traits::Trait::Ironfist);
+        assert_eq!(Wearer::of(&ch), bare);
+        ch.run_trait = None;
+        assert_eq!(Wearer::of(&ch), Class::Monk.into());
     }
 
     #[test]
@@ -1893,14 +1958,15 @@ pub(crate) mod in_the_world {
         fn a_kit_kept_up_through_the_first_layer_turns_a_good_share_but_far_from_all() {
             let start = mean_turned(Foe::Skeleton, 1);
             // What meets the layer's boss on its fifth floor, against a
-            // bare-handed skeleton of that floor. Measured: 27% to 39% for
-            // every class and seed, 33% on average, against the starting
-            // kit's 13%.
+            // bare-handed skeleton of that floor. Measured: 24% to 41% over
+            // every class and seed, a Mage in cloth the least (29% on
+            // average) and a Barbarian in plate the most (38%), 33% on
+            // average, against the starting kit's 13%.
             let blow = Foe::Skeleton.blow(FLOORS_PER_LAYER);
             for (class, worn) in worn_at(FLOORS_PER_LAYER) {
                 let share = turned(worn as f32, blow);
                 let at = format!("{class:?} in {worn} armour: {share}");
-                assert!((0.25..=0.5).contains(&share), "{at}");
+                assert!((0.2..=0.5).contains(&share), "{at}");
                 assert!(share < ARMOUR_CAP - 0.2, "{at}");
             }
             let kept = mean_turned(Foe::Skeleton, FLOORS_PER_LAYER);
@@ -2000,16 +2066,14 @@ pub(crate) mod in_the_world {
                 Class::Barbarian => &[WeaponKind::Sword, WeaponKind::Greataxe],
                 Class::Ranger => &[WeaponKind::Bow],
                 Class::Mage => &[WeaponKind::Staff, WeaponKind::Wand],
+                Class::Monk => &[WeaponKind::Quarterstaff],
             }
         }
 
         /// The attribute `class`'s damage comes from: Strength for steel
         /// and the bow, Wisdom for magic (spec 4.6).
         fn damage_attribute(class: Class) -> Attribute {
-            match class {
-                Class::Barbarian | Class::Ranger => Attribute::Strength,
-                Class::Mage => Attribute::Wisdom,
-            }
+            class.def().damage
         }
 
         /// How a weapon's damage stands against a plain common first-floor

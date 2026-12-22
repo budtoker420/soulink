@@ -2462,7 +2462,8 @@ mod tests {
         let mut c = Character::new("Hero", t.class());
         c.run_trait = Some(t);
         let state = &mut c.trait_state;
-        (state.rage, state.stacks, state.surges) = (count as f32, count, count);
+        (state.rage, state.stacks, state.surges, state.floors) =
+            (count as f32, count, count, count);
         c
     }
 
@@ -2480,7 +2481,7 @@ mod tests {
         let long = "Taken: Greater Health Potion of the Deep Halls, and more";
         let label = "Layer 12  Floor 5/5";
         let labels = gauge_labels();
-        assert_eq!(labels.len(), 3, "rage, kills and surges");
+        assert_eq!(labels.len(), 4, "rage, kills, surges and floors");
         for (w, h) in HUD_SIZES {
             let k = scale_for(w, h) as f32;
             let screen = Rect::new(0.0, 0.0, w as f32, h as f32);

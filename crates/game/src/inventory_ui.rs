@@ -826,6 +826,15 @@ impl InventoryScreen {
         }
     }
 
+    /// Why the item at `from` may not go to `to`, if the character's trait
+    /// keeps it out of their hand (Ironfist and a weapon).
+    fn refused(ch: &Character, from: Place, to: Place) -> Option<String> {
+        if to != Place::Equipped(Slot::MainHand) {
+            return None;
+        }
+        traits::refuses(ch, ch.inventory.get(from)?)
+    }
+
     /// Picks up the item at `place`, or puts the held one down there.
     fn pick(&mut self, ch: &mut Character, place: Place) {
         if self.is_blocked(ch, place) {
@@ -841,6 +850,7 @@ impl InventoryScreen {
                 }
             }
             Some(from) if from == place => self.held = None,
+            Some(from) if let Some(no) = Self::refused(ch, from, place) => self.say(no),
             Some(from) => match ch.inventory.move_item(from, place) {
                 Ok(()) => self.held = None,
                 Err(e) => self.say(e.message()),
@@ -886,10 +896,15 @@ impl InventoryScreen {
                     .move_item(place, Place::Belt(i))
                     .map(|()| format!("{name} on the belt, key {}", i + 1))
             }
-            Place::Backpack(_) => ch
-                .inventory
-                .equip(place)
-                .map(|_| format!("Equipped {name}")),
+            Place::Backpack(_) => {
+                if let Some(no) = Self::refused(ch, place, Place::Equipped(Slot::MainHand)) {
+                    self.say(no);
+                    return;
+                }
+                ch.inventory
+                    .equip(place)
+                    .map(|_| format!("Equipped {name}"))
+            }
         };
         match result {
             Ok(text) => {
@@ -1946,7 +1961,12 @@ pub(crate) fn trait_standing(ch: &Character) -> Option<String> {
             state.surges.min(traits::SURGE_CAP),
             traits::SURGE_CAP
         )),
-        Trait::BigGameHunter | Trait::Believer => None,
+        Trait::Ironfist => Some(format!(
+            "Floors {} of {}",
+            state.floors.min(traits::IRON_CAP),
+            traits::IRON_CAP
+        )),
+        Trait::BigGameHunter | Trait::Believer | Trait::MastersDisciple => None,
     }
 }
 
@@ -3886,6 +3906,42 @@ mod tests {
             ch.inventory.move_item(at, Place::Belt(0)),
             Err(InvError::NotConsumable)
         );
+    }
+
+    #[test]
+    fn ironfist_will_not_take_a_weapon_in_hand() {
+        let mut ch = test_character();
+        ch.class = Class::Monk;
+        ch.run_trait = Some(Trait::Ironfist);
+        let before = ch.clone();
+        let hand = Place::Equipped(Slot::MainHand);
+        let no = "Ironfist takes up no weapon";
+        // Not by Enter...
+        let mut s = InventoryScreen::new();
+        s.selected = Place::Backpack(0);
+        s.update(&mut ch, &press(|i| i.activate = true), 0.016);
+        assert_eq!(s.message(), Some(no));
+        assert_eq!(ch, before);
+        // ...nor carried to the hand.
+        s.update(&mut ch, &press(|i| i.pick = true), 0.016);
+        assert_eq!(s.held(), Some(Place::Backpack(0)));
+        s.selected = hand;
+        s.update(&mut ch, &press(|i| i.pick = true), 0.016);
+        assert_eq!(s.message(), Some(no));
+        assert_eq!(ch, before);
+        // Put down anywhere else, it goes.
+        s.selected = Place::Backpack(20);
+        s.update(&mut ch, &press(|i| i.pick = true), 0.016);
+        assert_eq!(name_at(&ch, Place::Backpack(20)), Some("Sword"));
+        // Anything else is worn as ever.
+        s.selected = Place::Equipped(Slot::Chest);
+        s.update(&mut ch, &press(|i| i.activate = true), 0.016);
+        assert!(ch.inventory.equipped(Slot::Chest).is_none());
+        // Without the trait the Monk takes it up.
+        ch.run_trait = None;
+        s.selected = Place::Backpack(20);
+        s.update(&mut ch, &press(|i| i.activate = true), 0.016);
+        assert_eq!(name_at(&ch, hand), Some("Sword"));
     }
 
     #[test]

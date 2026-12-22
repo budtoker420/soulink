@@ -275,16 +275,19 @@ mod tests {
     }
 
     #[test]
-    fn every_class_can_learn_one_skill_for_each_key() {
+    fn every_class_can_learn_one_skill_for_each_key_or_none_at_all() {
         let mut taught = Vec::new();
         for class in Class::ALL {
             let mine: Vec<Skill> = training::catalogue(class)
                 .iter()
                 .filter_map(|d| d.skill)
                 .collect();
+            // The Monk has none yet; every other class one for each key.
+            assert_eq!(mine.is_empty(), class == Class::Monk, "{class:?}");
             for (slot, key) in KEY_NAMES.iter().enumerate() {
                 let n = mine.iter().filter(|s| s.def().slot == slot).count();
-                assert_eq!(n, 1, "{class:?} has {n} skills for {key}");
+                let want = usize::from(!mine.is_empty());
+                assert_eq!(n, want, "{class:?} has {n} skills for {key}");
             }
             taught.extend(mine);
         }
@@ -347,6 +350,13 @@ mod in_the_world {
         world
     }
 
+    /// The classes that have skills to learn: all but the Monk, so far.
+    fn skilled() -> impl Iterator<Item = Class> {
+        Class::ALL
+            .into_iter()
+            .filter(|&c| training::catalogue(c).iter().any(|d| d.skill.is_some()))
+    }
+
     /// Pays the trainer for both of the class's skills.
     fn learn_both(world: &mut World) -> [Skill; SLOTS] {
         let class = world.character.class;
@@ -402,8 +412,40 @@ mod in_the_world {
     }
 
     #[test]
+    fn a_class_without_skills_has_nothing_on_its_keys_with_everything_learned() {
+        let skilless: Vec<Class> = Class::ALL
+            .into_iter()
+            .filter(|c| !skilled().any(|s| s == *c))
+            .collect();
+        assert_eq!(skilless, [Class::Monk]);
+        for class in skilless {
+            let mut world = calm(class);
+            // Everything the trainer has, four perks and nothing else.
+            let defs = training::catalogue(class);
+            assert_eq!(defs.len(), 4);
+            for i in 0..defs.len() {
+                training::train(&mut world.character, i).unwrap();
+            }
+            world.apply_gear();
+            world.give_skills();
+            assert_eq!(training::skills(&world.character), [None; SLOTS]);
+            assert_eq!(world.combat.fighter.skills, [None; SLOTS]);
+            // Z and X do nothing at all, and say nothing.
+            for (slot, key) in KEY_NAMES.iter().enumerate() {
+                let fighter = world.combat.fighter.clone();
+                let events = press(&mut world, slot, 0.2);
+                assert!(events.is_empty(), "{class:?} {key}: {events:?}");
+                assert_eq!(world.notice(), None);
+                assert_eq!(world.combat.fighter.swing, fighter.swing);
+                assert_eq!(world.combat.fighter.stamina, fighter.stamina);
+                assert_eq!(world.combat.fighter.cooldowns, [0.0; SLOTS]);
+            }
+        }
+    }
+
+    #[test]
     fn each_class_s_skills_go_on_their_keys_once_paid_for_and_work() {
-        for class in Class::ALL {
+        for class in skilled() {
             let mut world = calm(class);
             let coin = world.character.currency;
             let skills = learn_both(&mut world);
@@ -580,7 +622,7 @@ mod in_the_world {
 
     #[test]
     fn a_trained_skill_is_saved_by_its_key_and_comes_back_on_its_key() {
-        for class in Class::ALL {
+        for class in skilled() {
             let mut world = calm(class);
             let skills = learn_both(&mut world);
             press(&mut world, 0, 0.3);

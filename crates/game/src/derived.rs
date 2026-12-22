@@ -189,11 +189,19 @@ fn held(character: &Character) -> Option<WeaponKind> {
 }
 
 /// The damage range of what is in `character`'s main hand, before the
-/// attributes: the weapon's own, or bare hands' with Ironhand's points
-/// added to both ends (see [`crate::enchants::ironhand`]).
+/// attributes: the weapon's own, or bare hands' with the class's own
+/// points and Ironhand's added to both ends (see
+/// [`crate::classes::ClassDef::bare_hands`] and
+/// [`crate::enchants::ironhand`]).
 fn base_damage(character: &Character) -> (u32, u32) {
     let (low, high) = character.inventory.damage();
-    let iron = crate::enchants::ironhand(character);
+    let bare = character.inventory.equipped(Slot::MainHand).is_none();
+    let class = if bare {
+        character.class.def().bare_hands
+    } else {
+        0
+    };
+    let iron = crate::enchants::ironhand(character).saturating_add(class);
     (low.saturating_add(iron), high.saturating_add(iron))
 }
 

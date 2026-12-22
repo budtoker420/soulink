@@ -244,10 +244,12 @@ pub enum Model {
     /// The jeweller's counter: trays of rings and stones, a casket and a
     /// balance on a table under a dark cloth, its front to -Z.
     Showcase,
+    /// A monk's quarterstaff: a long plain haft shod in iron at both ends.
+    Quarterstaff,
 }
 
 impl Model {
-    pub const ALL: [Model; 71] = [
+    pub const ALL: [Model; 72] = [
         Model::Skeleton,
         Model::Ghoul,
         Model::Brute,
@@ -319,6 +321,7 @@ impl Model {
         Model::Reliquary,
         Model::Jeweller,
         Model::Showcase,
+        Model::Quarterstaff,
     ];
 
     /// Things that lie on the floor as loot, each built resting on y = 0
@@ -416,6 +419,7 @@ impl Model {
             Model::Reliquary => "reliquary",
             Model::Jeweller => "jeweller",
             Model::Showcase => "showcase",
+            Model::Quarterstaff => "quarterstaff",
         }
     }
 
@@ -665,6 +669,7 @@ pub fn build(model: Model) -> MeshData {
         Model::Reliquary => reliquary(&mut art),
         Model::Jeweller => jeweller(&mut art),
         Model::Showcase => showcase(&mut art),
+        Model::Quarterstaff => quarterstaff(&mut art),
     }
     art.mesh
 }

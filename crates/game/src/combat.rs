@@ -7386,10 +7386,16 @@ mod tests {
             }
         }
         // Most skeletons carry something, but far from all; and every kind
-        // of weapon turns up somewhere.
+        // of weapon an enemy may carry turns up somewhere, and no other.
         let share = armed as f32 / skeletons as f32;
         assert!((0.5..0.85).contains(&share), "{armed} of {skeletons}");
-        assert_eq!(seen.len(), WeaponKind::ALL.len(), "{seen:?}");
+        let carried = WeaponKind::ALL
+            .into_iter()
+            .filter(|k| k.def().spawn.ordinary + k.def().spawn.elite > 0.0)
+            .collect::<std::collections::HashSet<_>>();
+        assert_eq!(seen, carried);
+        // The Monk's quarterstaff is one no enemy carries.
+        assert!(!carried.contains(&WeaponKind::Quarterstaff));
     }
 
     // ----- props: solid while they stand, smashed by the player's blows ----

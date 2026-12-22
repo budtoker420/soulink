@@ -243,6 +243,11 @@ impl World {
         let mut ids = ItemIds::new();
         let mut character = loot::starting_character(class, run.seed, &mut ids);
         character.run_trait = run_trait.filter(|t| t.class() == class);
+        // A trait that forbids a weapon sets out bare-handed.
+        if crate::traits::weaponless(&character) {
+            let hand = items::Place::Equipped(items::Slot::MainHand);
+            let _ = character.inventory.take(hand);
+        }
         character.health = character.max_health();
         let torches = torches::place(&floor, run.seed);
         let furnishing = decor::place(&floor, &torches, run.seed);
@@ -978,7 +983,15 @@ impl World {
                 self.player.prev_pos = self.player.pos;
                 let t = t + dt;
                 if t >= FADE_TIME {
-                    match std::mem::take(&mut self.travel) {
+                    let travel = std::mem::take(&mut self.travel);
+                    // Down the stairs or through a boss's portal, the floor
+                    // is done with.
+                    if matches!(travel, Travel::Stairs | Travel::ToTown)
+                        && crate::traits::on_floor(&mut self.character)
+                    {
+                        self.apply_gear();
+                    }
+                    match travel {
                         Travel::Stairs => self.descend(),
                         // The portal back leads to the floor after this one.
                         Travel::ToTown => self.enter_town(self.run.depth.saturating_add(1)),
@@ -1355,8 +1368,11 @@ impl World {
         let coins = crate::purse::coins(deed, self.run.depth, &mut rng);
         let by = crate::purse::found(&worn, plundered);
         let coins = crate::growth::grow(coins, by, &mut rng);
+        // A Master's Disciple finds none of it, and learns twice as much.
+        let coins = (coins as f64 * crate::traits::finds_coin(&self.character)).round() as u64;
         let xp = deed.xp(self.run.depth);
-        let xp = crate::growth::grow(xp, crate::growth::learned(&worn), &mut rng);
+        let by = crate::growth::learned(&worn) * crate::traits::learning(&self.character);
+        let xp = crate::growth::grow(xp, by, &mut rng);
         self.gain_xp(xp);
         self.earn(coins);
         xp
@@ -1457,7 +1473,7 @@ impl World {
             let mut items = loot::roll(
                 source,
                 self.run.depth,
-                self.character.class,
+                crate::classes::Wearer::of(&self.character),
                 &mut rng,
                 &mut self.ids,
             );
@@ -1583,7 +1599,7 @@ impl World {
         let items = loot::roll(
             loot::Source::Chest { secret },
             self.run.depth,
-            self.character.class,
+            crate::classes::Wearer::of(&self.character),
             &mut rng,
             &mut self.ids,
         );
@@ -3745,6 +3761,14 @@ mod tests {
                 .iter()
                 .filter_map(|d| d.skill)
                 .collect();
+            // A class with no skills (the Monk) is given none, and is left
+            // at the level it had.
+            if taught.is_empty() {
+                assert_eq!(fighter.skills, [None; SLOTS], "{class:?}");
+                assert_eq!(world.character.level, 1, "{class:?}");
+                assert_eq!(world.character.currency, coin);
+                continue;
+            }
             for slot in 0..SLOTS {
                 let skill = fighter.skills[slot].expect("a skill on every key");
                 assert!(taught.contains(&skill), "{class:?}: {skill:?}");

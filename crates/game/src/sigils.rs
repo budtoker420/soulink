@@ -55,6 +55,13 @@ pub enum Sigil {
     PiercingShot,
     Nova,
     Blink,
+    // The Monk's perks, then its traits.
+    StoneBody,
+    OpenPalm,
+    LightStep,
+    Unmoved,
+    Ironfist,
+    MastersDisciple,
 }
 
 impl Sigil {
@@ -84,6 +91,12 @@ impl Sigil {
         Sigil::PiercingShot,
         Sigil::Nova,
         Sigil::Blink,
+        Sigil::StoneBody,
+        Sigil::OpenPalm,
+        Sigil::LightStep,
+        Sigil::Unmoved,
+        Sigil::Ironfist,
+        Sigil::MastersDisciple,
     ];
 
     fn art(self) -> &'static Art {
@@ -112,6 +125,12 @@ impl Sigil {
             Sigil::PiercingShot => &PIERCING_SHOT,
             Sigil::Nova => &NOVA,
             Sigil::Blink => &BLINK,
+            Sigil::StoneBody => &STONE_BODY,
+            Sigil::OpenPalm => &OPEN_PALM,
+            Sigil::LightStep => &LIGHT_STEP,
+            Sigil::Unmoved => &UNMOVED,
+            Sigil::Ironfist => &IRONFIST,
+            Sigil::MastersDisciple => &MASTERS_DISCIPLE,
         }
     }
 }
@@ -652,6 +671,131 @@ const TORCH: Art = [
     "GddddddwwddddddG",
     "GddddddddddddddG",
     "gGGGGGGGGGGGGGGg",
+];
+
+// The Monk's perks.
+
+/// A cairn of stones: harder to bring down.
+const STONE_BODY: Art = [
+    "................",
+    "......TTTT......",
+    ".....TTTTTT.....",
+    ".....TtTTTT.....",
+    "......tttt......",
+    "....TTTTTTTT....",
+    "...TTTTtTTTTT...",
+    "...TTTTTTTTTT...",
+    "....tttttttt....",
+    "..TTTTTTTTTTTT..",
+    ".TTTtTTTTTTTTTT.",
+    ".TTTTTTTTTtTTTT.",
+    ".TTTTTTTTTTTTTT.",
+    "..tttttttttttt..",
+    "................",
+    "................",
+];
+
+/// An open hand, raised: the blow that needs no weapon.
+const OPEN_PALM: Art = [
+    "................",
+    "....KK.KK.......",
+    "....KK.KK.KK....",
+    "..K.KK.KK.KK....",
+    ".KK.KK.KK.KK....",
+    ".KK.KK.KK.KK....",
+    ".KK.KK.KK.KK..K.",
+    ".KKKKKKKKKKK.KK.",
+    ".KKKKKKKKKKKKKK.",
+    ".KKKKKLKKKKKKK..",
+    "..KKKKKLKKKKK...",
+    "..KKKKKKKKKK....",
+    "...KKKKKKKK.....",
+    "....LLLLLLL.....",
+    "....lLLLLLl.....",
+    "................",
+];
+
+/// A bare footprint and the toes of the next, in a gust: lighter feet.
+const LIGHT_STEP: Art = [
+    "................",
+    "..........K.KK..",
+    ".........KKKKKK.",
+    "..........KKKK..",
+    ".........KKKKK..",
+    ".........KKKKK..",
+    "..........KKKK..",
+    "..K.KK....KKK...",
+    ".KKKKKK.........",
+    "..KKKK.....gGG..",
+    ".KKKKK..........",
+    ".KKKKK...gGGGG..",
+    "..KKKK..........",
+    "..KKK.....gGG...",
+    "................",
+    "................",
+];
+
+/// A mountain under snow: a guard that does not give.
+const UNMOVED: Art = [
+    "................",
+    "................",
+    ".......HH.......",
+    "......HHHH......",
+    ".....HTHHTH.....",
+    ".....TTTTTT.....",
+    "....TTTtTTTT....",
+    "...TTTtTTTTTT...",
+    "...TTtTTTTtTT...",
+    "..TTTTTTTTtTTT..",
+    "..TTTTTTTTTTTTT.",
+    ".TTTTTTTTTTTTTT.",
+    ".tttttttttttttt.",
+    "................",
+    "................",
+    "................",
+];
+
+// The Monk's traits.
+
+/// A bare fist, its knuckles banded in iron.
+const IRONFIST: Art = [
+    "................",
+    "....SSSSSSSS....",
+    "...SHsSHsSHsS...",
+    "...KKKKKKKKKK...",
+    "..KKLKKLKKLKK...",
+    "..KKKKKKKKKKKK..",
+    "..KKKKKKKKKKKK..",
+    ".KKKKKKKKKKKKK..",
+    ".KKKKKKKKKKKK...",
+    "..KKKKKKKKKK....",
+    "...KKKKKKKK.....",
+    "...iiiiiiii.....",
+    "...iSSSSSSi.....",
+    "...KKKKKKKK.....",
+    "...KKKKKKKK.....",
+    "................",
+];
+
+/// An empty begging bowl under a small flame: the soul within, and no
+/// coin.
+const MASTERS_DISCIPLE: Art = [
+    "................",
+    ".......N........",
+    "......NnN.......",
+    "......NNN.......",
+    ".......n........",
+    "................",
+    "..WWWWWWWWWWWW..",
+    "..wWWWWWWWWWWw..",
+    "...wWWWWWWWWw...",
+    "....wWWWWWWw....",
+    ".....wwwwww.....",
+    "......wWWw......",
+    ".....wWWWWw.....",
+    "................",
+    "................",
+    "................",
 ];
 
 #[cfg(test)]

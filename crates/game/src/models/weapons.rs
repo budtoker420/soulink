@@ -975,6 +975,47 @@ pub(super) fn bolt(art: &mut Art) {
     art.bake(first, |n, _| 0.85 + 0.3 * n.y + 0.12 * n.x);
 }
 
+/// A monk's quarterstaff: a long plain haft, shod in iron at both ends,
+/// bound where the two hands hold it. Standing on its lower grip, a fifth
+/// of the way up: grip on the origin, the long end up +Y. About 1.17 long.
+pub(super) fn quarterstaff(art: &mut Art) {
+    let id = Affine3A::IDENTITY;
+    let ash = Mat::new(layer::WOOD, 0.82, 0.7, 0.58);
+    turned(art, id, &[(-0.2, 0.0165), (0.87, 0.0165)], false, ash);
+    // The iron shoes, a little proud of the wood.
+    art.smooth(60.0, |a| {
+        a.lathe(
+            id,
+            &[
+                (-0.25, 0.0),
+                (-0.248, 0.011),
+                (-0.24, 0.0185),
+                (-0.19, 0.0185),
+                (-0.185, 0.0168),
+            ],
+            8,
+            PI / 8.0,
+            HEAD,
+        );
+        a.lathe(
+            id,
+            &[
+                (0.86, 0.0168),
+                (0.865, 0.0185),
+                (0.915, 0.0185),
+                (0.923, 0.011),
+                (0.925, 0.0),
+            ],
+            8,
+            PI / 8.0,
+            HEAD,
+        );
+    });
+    // Where the hands go: the lower at the origin, the upper a forearm on.
+    grip_wrap(art, id, -0.07, 0.07, 0.0185);
+    grip_wrap(art, id, 0.3, 0.4, 0.0185);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
