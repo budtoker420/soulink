@@ -49,6 +49,7 @@ mod strata;
 pub mod tomb_guardian;
 pub mod town;
 pub mod townscape;
+pub mod wardrobe;
 mod world;
 
 pub use self::{
@@ -77,6 +78,7 @@ pub use self::{
     tomb_guardian::tomb_guardian_skin,
     town::town,
     townscape::{crown, earth, gate, plaster, shingles, thatch, window_pane},
+    wardrobe::wardrobe,
     world::{
         ceiling, cobbles, cobbles_2, cobbles_3, cobbles_mossy, cobbles_mossy_2, cobbles_mossy_3,
         cobbles_overgrown, cobbles_overgrown_2, cobbles_overgrown_3, flagstone_floor,
@@ -316,8 +318,10 @@ pub mod layer {
     pub const ROOTS: u32 = 75;
     /// Painted detail for the weapons' named forms, cut into patches.
     pub const ARSENAL: u32 = 76;
+    /// Painted detail for armour and clothes, cut into patches.
+    pub const WARDROBE: u32 = 77;
     /// How many layers there are.
-    pub const COUNT: u32 = 77;
+    pub const COUNT: u32 = 78;
 
     /// The wall variants, for picking one per face.
     pub const WALLS: [u32; 3] = [WALL, WALL_2, WALL_3];
@@ -494,6 +498,7 @@ pub const LAYERS: [Layer; layer::COUNT as usize] = [
     Layer::tiled(layer::BOARDS_3, "boards-3", boards_3),
     Layer::patched(layer::ROOTS, "roots", roots),
     Layer::patched(layer::ARSENAL, "arsenal", arsenal),
+    Layer::patched(layer::WARDROBE, "wardrobe", wardrobe),
 ];
 
 /// Every texture layer, indexed by the constants in [`layer`].

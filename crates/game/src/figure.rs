@@ -4,13 +4,14 @@
 //!
 //! Armour is modelled as it is worn and laid on its back
 //! ([`models::wardrobe`]), so it is stood up again here and fitted to the
-//! part of the body its slot is for ([`fit`]); a pair is parted, one to
-//! each side. What is held goes in the hands.
+//! part of the body its slot is for ([`fit`]), or its own name is, where
+//! that is more exact ([`worn`]): a vambrace is not worn where a glove is.
+//! A pair is parted, one to each side. What is held goes in the hands.
 //!
 //! The picture is twice as tall as it is wide and fills two texture layers
 //! of its own, one above the other.
 
-use std::f32::consts::FRAC_PI_2;
+use std::f32::consts::{FRAC_PI_2, PI};
 
 use engine::{
     Color, Image, MeshData, Ui,
@@ -19,6 +20,7 @@ use engine::{
 
 use crate::{
     actors,
+    gear::{Base, Piece},
     icon_sheet::{Frame, Plate, eye, lamplit},
     inventory_ui::{Rect, rarity_color},
     items::{BackKind, Character, Item, ItemKind, OffHandKind, Slot, WeaponKind},
@@ -41,11 +43,11 @@ pub const LAYERS: u32 = 2;
 const SHARED: u32 = 4;
 
 /// One thing worn: where, what it is, and its rarity's colour.
-type Piece = (Slot, Model, [u8; 3]);
+type Wearing = (Slot, Model, [u8; 3]);
 
 /// What someone has on, as far as the figure shows it.
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct Outfit(Vec<Piece>);
+pub struct Outfit(Vec<Wearing>);
 
 impl Outfit {
     pub fn of(ch: &Character) -> Outfit {
@@ -111,6 +113,137 @@ fn fit(slot: Slot) -> Option<Fit> {
     }
 }
 
+/// How one base of armour is worn, where its slot alone does not say.
+struct Worn {
+    fit: Fit,
+    /// How far down it is looked at from, in degrees: 90 for what is
+    /// modelled lying on its back.
+    pitch: f32,
+    /// How much longer it hangs on a body than laid out, for its width.
+    drop: f32,
+    /// For a pair, how far each stands from the middle; its box is then
+    /// one's width, about 0.
+    apart: Option<f32>,
+    /// How far it is turned on the body, anticlockwise: gloves lie with
+    /// their fingers up, and hang with them down.
+    roll: f32,
+}
+
+/// How far to the one side of a baldric's middle the frog at its foot
+/// reaches.
+const FROG: f32 = -0.032;
+
+/// How `base` is worn. Everything is measured against the bare figure: its
+/// chin at 0.83, belt at 0.52, wrists at 0.48 and knees at 0.27, its arms
+/// out to 0.21.
+fn worn(base: Base) -> Option<Worn> {
+    use Hold::{Bottom, Top};
+    let one = |half: f32, foot: f32, top: f32, over: f32, pitch: f32| Worn {
+        fit: Fit {
+            room: [-half, foot, half, top],
+            hold: Top,
+            over,
+        },
+        pitch,
+        drop: 1.0,
+        apart: None,
+        roll: 0.0,
+    };
+    let laid = |half, foot, top, over| one(half, foot, top, over, 90.0);
+    let two = |x: f32, half, foot, top, over| Worn {
+        apart: Some(x),
+        ..laid(half, foot, top, over)
+    };
+    let long = |drop: f32, w: Worn| Worn { drop, ..w };
+    // In the hand's place, held to its fingers' ends.
+    let glove = |half, foot, top| {
+        let mut w = two(0.19, half, foot, top, 9.0);
+        w.fit.hold = Bottom;
+        w.roll = PI;
+        w
+    };
+    Some(match base {
+        // Hoods and brims are wider than the head inside them.
+        Base::Coif => one(0.128, 0.72, 1.04, 8.0, 6.0),
+        Base::Hood => one(0.135, 0.72, 1.05, 8.0, 6.0),
+        Base::Cowl => one(0.118, 0.72, 1.04, 8.0, 6.0),
+        Base::Bascinet => one(0.12, 0.72, 1.065, 8.0, 6.0),
+        Base::KettleHat => one(0.138, 0.8, 1.045, 8.0, 10.0),
+        Base::Helm => one(0.09, 0.78, 1.05, 8.0, 4.0),
+        Base::GreatHelm => one(0.09, 0.78, 1.045, 8.0, 6.0),
+        Base::Sallet => one(0.09, 0.78, 1.04, 8.0, 4.0),
+        Base::Skullcap => one(0.092, 0.78, 1.035, 8.0, 6.0),
+        Base::Crown => one(0.09, 0.8, 1.06, 8.0, 10.0),
+
+        Base::Pauldrons => two(0.15, 0.082, 0.6, 0.885, 6.0),
+        Base::Spaulders => two(0.165, 0.056, 0.6, 0.89, 6.0),
+        Base::Epaulettes => two(0.163, 0.06, 0.6, 0.87, 6.0),
+        Base::Ailettes => two(0.158, 0.055, 0.6, 0.89, 6.0),
+        Base::Mantlet => one(0.2, 0.55, 0.865, 6.0, 14.0),
+        Base::Gorget => one(0.145, 0.55, 0.85, 6.0, 14.0),
+        Base::Aventail => one(0.18, 0.55, 0.855, 6.0, 14.0),
+        Base::Shawl => laid(0.2, 0.5, 0.87, 6.0),
+
+        // Coats go by their sleeves, which must reach to the arms.
+        Base::Cuirass => laid(0.158, 0.08, 0.845, 4.0),
+        Base::Breastplate => laid(0.2, 0.08, 0.875, 4.0),
+        Base::Brigandine => laid(0.165, 0.08, 0.85, 4.0),
+        Base::Jerkin => laid(0.17, 0.08, 0.85, 4.0),
+        Base::Hauberk => long(1.15, laid(0.222, 0.08, 0.855, 4.0)),
+        Base::Haubergeon => laid(0.222, 0.08, 0.85, 4.0),
+        Base::Gambeson => laid(0.215, 0.08, 0.87, 4.0),
+        Base::Doublet => laid(0.215, 0.08, 0.87, 4.0),
+        Base::Robe => long(1.2, laid(0.25, 0.08, 0.86, 4.0)),
+        Base::Vestment => long(1.12, laid(0.225, 0.08, 0.86, 4.0)),
+        Base::Habit => long(1.08, laid(0.205, 0.08, 0.9, 4.0)),
+
+        Base::Gauntlets => glove(0.052, 0.395, 0.62),
+        Base::Gloves => glove(0.048, 0.4, 0.6),
+        Base::Mitts => glove(0.048, 0.4, 0.6),
+        Base::Wraps => glove(0.044, 0.41, 0.6),
+        Base::Cuffs => {
+            let mut w = glove(0.044, 0.475, 0.62);
+            w.apart = Some(0.183);
+            w
+        }
+        // On the forearm, above the hand.
+        Base::Bracers => two(0.18, 0.048, 0.47, 0.63, 9.0),
+        Base::Vambraces => two(0.178, 0.05, 0.47, 0.67, 9.0),
+
+        Base::Girdle | Base::Belt => one(0.136, 0.3, 0.55, 5.0, 12.0),
+        Base::WarBelt => one(0.138, 0.3, 0.56, 5.0, 22.0),
+        Base::Sash => one(0.14, 0.25, 0.56, 5.0, 22.0),
+        Base::Cincture => one(0.138, 0.25, 0.56, 5.0, 40.0),
+        Base::Fauld => one(0.165, 0.25, 0.55, 5.0, 8.0),
+        Base::Tassets => laid(0.142, 0.2, 0.55, 5.0),
+        Base::Baldric => Worn {
+            roll: -0.62,
+            ..laid(0.15, 0.4, 0.87, 5.0)
+        },
+
+        Base::Greaves => two(0.08, 0.055, 0.04, 0.325, 2.5),
+        Base::Splints => two(0.08, 0.052, 0.04, 0.3, 2.5),
+        Base::Cuisses => two(0.071, 0.066, 0.2, 0.55, 2.0),
+        Base::Kilt => laid(0.155, 0.05, 0.545, 2.0),
+        Base::Leggings => laid(0.14, 0.03, 0.54, 2.0),
+        Base::Hose => laid(0.138, 0.015, 0.55, 2.0),
+        Base::Breeches => laid(0.14, 0.05, 0.54, 2.0),
+        _ => return None,
+    })
+}
+
+/// `mesh` without what the body wearing it would hide: the far side of
+/// anything that goes round it, seen from in front through its opening.
+/// A cap's crown, which faces up, is kept.
+fn round_a_body(mesh: &MeshData, belt: bool) -> MeshData {
+    let (lo, hi) = bounds(mesh, Mat3::IDENTITY);
+    let middle = (lo.z + hi.z) / 2.0;
+    kept(mesh, |[a, b, c]| {
+        let up = (b - a).cross(c - a).normalize_or_zero().y;
+        (a.z + b.z + c.z) / 3.0 < middle || (up > 0.5 && !belt)
+    })
+}
+
 /// The kind of weapon a held model is, if it is one.
 fn kind_of(model: Model) -> Option<WeaponKind> {
     match model {
@@ -137,26 +270,24 @@ fn bounds(mesh: &MeshData, turn: Mat3) -> (Vec3, Vec3) {
 
 /// The part of `mesh` whose triangles lie to one side, once turned.
 fn one_side(mesh: &MeshData, turn: Mat3, right: bool) -> MeshData {
-    let mut out = MeshData {
-        vertices: mesh.vertices.clone(),
-        indices: Vec::new(),
-    };
+    kept(mesh, |t| {
+        (t.map(|p| (turn * p).x).iter().sum::<f32>() > 0.0) == right
+    })
+}
+
+/// The triangles of `mesh` whose corners `keep` says to, and only the
+/// points they use, so that the box round them is their own.
+fn kept(mesh: &MeshData, keep: impl Fn([Vec3; 3]) -> bool) -> MeshData {
+    let mut out = MeshData::default();
     for t in mesh.indices.as_chunks::<3>().0 {
-        let x: f32 = t
-            .iter()
-            .map(|&i| (turn * Vec3::from(mesh.vertices[i as usize].position)).x)
-            .sum();
-        if (x > 0.0) == right {
-            out.indices.extend_from_slice(t);
+        if keep(t.map(|i| Vec3::from(mesh.vertices[i as usize].position))) {
+            for &i in t {
+                out.indices.push(out.vertices.len() as u32);
+                out.vertices.push(mesh.vertices[i as usize]);
+            }
         }
     }
-    // Leave behind only the points it uses, so its box is its own.
-    let mut kept = MeshData::default();
-    for &i in &out.indices {
-        kept.indices.push(kept.vertices.len() as u32);
-        kept.vertices.push(out.vertices[i as usize]);
-    }
-    kept
+    out
 }
 
 /// A picture of the figure being taken.
@@ -220,8 +351,48 @@ impl Sitting<'_> {
         }
     }
 
+    /// A piece of armour, fitted as its own kind is worn.
+    fn dress(&mut self, base: Base, worn: Worn) {
+        let Worn { fit, pitch, .. } = worn;
+        let turn = Mat3::from_diagonal(Vec3::new(1.0, worn.drop, 1.0))
+            * Mat3::from_rotation_z(worn.roll)
+            * eye(IconView::new(0.0, pitch, 0.0));
+        let mut mesh = models::build(Model::Gear(base));
+        if pitch < 60.0 {
+            let belt = base.def().piece == Piece::Armour(Slot::Waist);
+            mesh = round_a_body(&mesh, belt);
+        } else if base == Base::Baldric {
+            // Half of the loop, and its frog, are in front.
+            mesh = kept(&mesh, |t| t.map(|p| p.x).iter().sum::<f32>() / 3.0 > FROG);
+        }
+        let halves = match worn.apart {
+            Some(x) => vec![
+                (one_side(&mesh, turn, false), -x),
+                (one_side(&mesh, turn, true), x),
+            ],
+            None => vec![(mesh, 0.0)],
+        };
+        let [left, foot, right, top] = fit.room;
+        for (mesh, x) in halves {
+            let (lo, hi) = bounds(&mesh, turn);
+            let size = hi - lo;
+            let scale = ((right - left) / size.x).min((top - foot) / size.y);
+            let (y, held) = match fit.hold {
+                Hold::Bottom => (foot, lo.y),
+                _ => (top, hi.y),
+            };
+            let from = Vec3::new((lo.x + hi.x) / 2.0, held, lo.z);
+            self.lay(&mesh, turn, scale, from, Vec2::new(x, y), fit.over);
+        }
+    }
+
     /// A worn piece, fitted to its place.
     fn wear(&mut self, slot: Slot, model: Model, colour: [u8; 3]) {
+        if let Model::Gear(base) = model
+            && let Some(worn) = worn(base)
+        {
+            return self.dress(base, worn);
+        }
         let Some(Fit { room, hold, over }) = fit(slot) else {
             return;
         };
@@ -380,7 +551,7 @@ pub fn paint(outfit: &Outfit, textures: &[Image]) -> Vec<Image> {
                 let kind = match model {
                     Model::Quiver => BackKind::Quiver,
                     Model::Gear(b) => match b.def().piece {
-                        crate::gear::Piece::Back(kind) => kind,
+                        Piece::Back(kind) => kind,
                         _ => BackKind::Cloak,
                     },
                     _ => BackKind::Cloak,
@@ -446,11 +617,7 @@ pub fn region(slot: Slot, r: Rect) -> Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        forms::Form,
-        gear::{Base, Piece as Of},
-        textures,
-    };
+    use crate::{forms::Form, gear::Piece as Of, textures};
 
     /// Everything that can be worn or held, and where.
     fn wardrobe() -> Vec<(Slot, Model)> {

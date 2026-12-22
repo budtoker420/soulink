@@ -132,11 +132,20 @@ pub enum Base {
     Hood,
     Cowl,
     Crown,
+    GreatHelm,
+    KettleHat,
+    Bascinet,
+    Sallet,
+    Skullcap,
     // Shoulders.
     Pauldrons,
     Spaulders,
     Epaulettes,
     Mantlet,
+    Gorget,
+    Aventail,
+    Ailettes,
+    Shawl,
     // Chest.
     Cuirass,
     Hauberk,
@@ -144,26 +153,46 @@ pub enum Base {
     Jerkin,
     Robe,
     Vestment,
+    Breastplate,
+    Haubergeon,
+    Gambeson,
+    Doublet,
+    Habit,
     // Hands.
     Gauntlets,
     Bracers,
     Gloves,
     Wraps,
+    Vambraces,
+    Mitts,
+    Cuffs,
     // Waist.
     Girdle,
     Fauld,
     Belt,
     Sash,
+    Tassets,
+    WarBelt,
+    Baldric,
+    Cincture,
     // Legs.
     Greaves,
     Chausses,
     Leggings,
     Breeches,
+    Cuisses,
+    Splints,
+    Hose,
+    Kilt,
     // Feet.
     Sabatons,
     Treads,
     Boots,
     Slippers,
+    Sollerets,
+    Buskins,
+    Clogs,
+    Sandals,
     // Shields.
     Buckler,
     Shield,
@@ -243,32 +272,61 @@ impl Base {
         Base::Hood,
         Base::Cowl,
         Base::Crown,
+        Base::GreatHelm,
+        Base::KettleHat,
+        Base::Bascinet,
+        Base::Sallet,
+        Base::Skullcap,
         Base::Pauldrons,
         Base::Spaulders,
         Base::Epaulettes,
         Base::Mantlet,
+        Base::Gorget,
+        Base::Aventail,
+        Base::Ailettes,
+        Base::Shawl,
         Base::Cuirass,
         Base::Hauberk,
         Base::Brigandine,
         Base::Jerkin,
         Base::Robe,
         Base::Vestment,
+        Base::Breastplate,
+        Base::Haubergeon,
+        Base::Gambeson,
+        Base::Doublet,
+        Base::Habit,
         Base::Gauntlets,
         Base::Bracers,
         Base::Gloves,
         Base::Wraps,
+        Base::Vambraces,
+        Base::Mitts,
+        Base::Cuffs,
         Base::Girdle,
         Base::Fauld,
         Base::Belt,
         Base::Sash,
+        Base::Tassets,
+        Base::WarBelt,
+        Base::Baldric,
+        Base::Cincture,
         Base::Greaves,
         Base::Chausses,
         Base::Leggings,
         Base::Breeches,
+        Base::Cuisses,
+        Base::Splints,
+        Base::Hose,
+        Base::Kilt,
         Base::Sabatons,
         Base::Treads,
         Base::Boots,
         Base::Slippers,
+        Base::Sollerets,
+        Base::Buskins,
+        Base::Clogs,
+        Base::Sandals,
         Base::Buckler,
         Base::Shield,
         Base::TowerShield,
@@ -332,6 +390,11 @@ impl Base {
             Self::Hood => row!("Hood", HEAD, Some(Leather), 1.0, Some(Agility), 10.0),
             Self::Cowl => row!("Cowl", HEAD, Some(Cloth), 1.0, Some(Intelligence), 10.0),
             Self::Crown => row!("Crown", HEAD, Some(Cloth), 0.6, Some(Wisdom), 3.0),
+            Self::GreatHelm => row!("Great Helm", HEAD, Some(Plate), 1.12, None, 5.0),
+            Self::KettleHat => row!("Kettle Hat", HEAD, Some(Mail), 0.95, None, 7.0),
+            Self::Bascinet => row!("Bascinet", HEAD, Some(Mail), 1.1, None, 5.0),
+            Self::Sallet => row!("Sallet", HEAD, Some(Plate), 0.92, None, 7.0),
+            Self::Skullcap => row!("Skullcap", HEAD, Some(Leather), 1.0, Some(Dexterity), 8.0),
 
             Self::Pauldrons => row!("Pauldrons", SHOULDERS, Some(Plate), 1.0, None, 10.0),
             Self::Spaulders => row!("Spaulders", SHOULDERS, Some(Mail), 1.0, None, 10.0),
@@ -344,6 +407,24 @@ impl Base {
                 10.0,
             ),
             Self::Mantlet => row!("Mantlet", SHOULDERS, Some(Cloth), 1.0, Some(Wisdom), 10.0),
+            Self::Gorget => row!("Gorget", SHOULDERS, Some(Plate), 0.95, None, 7.0),
+            Self::Aventail => row!("Aventail", SHOULDERS, Some(Mail), 1.05, None, 7.0),
+            Self::Ailettes => row!(
+                "Ailettes",
+                SHOULDERS,
+                Some(Leather),
+                1.0,
+                Some(Agility),
+                8.0
+            ),
+            Self::Shawl => row!(
+                "Shawl",
+                SHOULDERS,
+                Some(Cloth),
+                1.0,
+                Some(Intelligence),
+                8.0
+            ),
 
             Self::Cuirass => row!("Cuirass", CHEST, Some(Plate), 1.0, None, 10.0),
             Self::Hauberk => row!("Hauberk", CHEST, Some(Mail), 1.0, None, 10.0),
@@ -351,26 +432,46 @@ impl Base {
             Self::Jerkin => row!("Jerkin", CHEST, Some(Leather), 1.0, Some(Dexterity), 10.0),
             Self::Robe => row!("Robe", CHEST, Some(Cloth), 1.0, Some(Intelligence), 10.0),
             Self::Vestment => row!("Vestment", CHEST, Some(Mail), 1.0, None, 5.0),
+            Self::Breastplate => row!("Breastplate", CHEST, Some(Plate), 0.9, None, 7.0),
+            Self::Haubergeon => row!("Haubergeon", CHEST, Some(Mail), 0.92, None, 6.0),
+            Self::Gambeson => row!("Gambeson", CHEST, Some(Mail), 0.85, None, 5.0),
+            Self::Doublet => row!("Doublet", CHEST, Some(Leather), 1.0, Some(Agility), 8.0),
+            Self::Habit => row!("Habit", CHEST, Some(Cloth), 1.0, Some(Wisdom), 8.0),
 
             Self::Gauntlets => row!("Gauntlets", HANDS, Some(Plate), 1.0, None, 10.0),
             Self::Bracers => row!("Bracers", HANDS, Some(Mail), 1.0, None, 10.0),
             Self::Gloves => row!("Gloves", HANDS, Some(Leather), 1.0, Some(Dexterity), 10.0),
             Self::Wraps => row!("Wraps", HANDS, Some(Cloth), 1.0, Some(Wisdom), 10.0),
+            Self::Vambraces => row!("Vambraces", HANDS, Some(Plate), 0.95, None, 7.0),
+            Self::Mitts => row!("Mitts", HANDS, Some(Mail), 1.05, None, 7.0),
+            Self::Cuffs => row!("Cuffs", HANDS, Some(Cloth), 1.0, Some(Intelligence), 8.0),
 
             Self::Girdle => row!("Girdle", WAIST, Some(Plate), 1.0, None, 10.0),
             Self::Fauld => row!("Fauld", WAIST, Some(Mail), 1.0, None, 10.0),
             Self::Belt => row!("Belt", WAIST, Some(Leather), 1.0, Some(Agility), 10.0),
             Self::Sash => row!("Sash", WAIST, Some(Cloth), 1.0, Some(Intelligence), 10.0),
+            Self::Tassets => row!("Tassets", WAIST, Some(Plate), 0.95, None, 7.0),
+            Self::WarBelt => row!("War Belt", WAIST, Some(Mail), 0.95, None, 7.0),
+            Self::Baldric => row!("Baldric", WAIST, Some(Leather), 1.0, Some(Dexterity), 8.0),
+            Self::Cincture => row!("Cincture", WAIST, Some(Cloth), 1.0, Some(Wisdom), 8.0),
 
             Self::Greaves => row!("Greaves", LEGS, Some(Plate), 1.0, None, 10.0),
             Self::Chausses => row!("Chausses", LEGS, Some(Mail), 1.0, None, 10.0),
             Self::Leggings => row!("Leggings", LEGS, Some(Leather), 1.0, Some(Agility), 10.0),
             Self::Breeches => row!("Breeches", LEGS, Some(Cloth), 1.0, Some(Wisdom), 10.0),
+            Self::Cuisses => row!("Cuisses", LEGS, Some(Plate), 0.95, None, 7.0),
+            Self::Splints => row!("Splints", LEGS, Some(Mail), 1.08, None, 6.0),
+            Self::Hose => row!("Hose", LEGS, Some(Cloth), 1.0, Some(Intelligence), 8.0),
+            Self::Kilt => row!("Kilt", LEGS, Some(Leather), 1.0, Some(Dexterity), 8.0),
 
             Self::Sabatons => row!("Sabatons", FEET, Some(Plate), 1.0, None, 10.0),
             Self::Treads => row!("Treads", FEET, Some(Mail), 1.0, None, 10.0),
             Self::Boots => row!("Boots", FEET, Some(Leather), 1.0, Some(Agility), 10.0),
             Self::Slippers => row!("Slippers", FEET, Some(Cloth), 1.0, Some(Intelligence), 10.0),
+            Self::Sollerets => row!("Sollerets", FEET, Some(Plate), 0.95, None, 7.0),
+            Self::Buskins => row!("Buskins", FEET, Some(Leather), 1.0, Some(Dexterity), 8.0),
+            Self::Clogs => row!("Clogs", FEET, Some(Mail), 0.85, None, 5.0),
+            Self::Sandals => row!("Sandals", FEET, Some(Cloth), 1.0, Some(Wisdom), 8.0),
 
             Self::Buckler => row!("Buckler", SHIELD, None, 0.7, Some(Dexterity), 8.0),
             Self::Shield => row!("Shield", SHIELD, None, 1.0, None, 12.0),
@@ -510,18 +611,66 @@ mod tests {
         // compile until a new one is counted here, and then fails until it
         // is in ALL.
         let counted = |b: Base| match b {
-            Base::Helm | Base::Coif | Base::Hood | Base::Cowl | Base::Crown => 5,
-            Base::Pauldrons | Base::Spaulders | Base::Epaulettes | Base::Mantlet => 4,
+            Base::Helm
+            | Base::Coif
+            | Base::Hood
+            | Base::Cowl
+            | Base::Crown
+            | Base::GreatHelm
+            | Base::KettleHat
+            | Base::Bascinet
+            | Base::Sallet
+            | Base::Skullcap => 10,
+            Base::Pauldrons
+            | Base::Spaulders
+            | Base::Epaulettes
+            | Base::Mantlet
+            | Base::Gorget
+            | Base::Aventail
+            | Base::Ailettes
+            | Base::Shawl => 8,
             Base::Cuirass
             | Base::Hauberk
             | Base::Brigandine
             | Base::Jerkin
             | Base::Robe
-            | Base::Vestment => 6,
-            Base::Gauntlets | Base::Bracers | Base::Gloves | Base::Wraps => 4,
-            Base::Girdle | Base::Fauld | Base::Belt | Base::Sash => 4,
-            Base::Greaves | Base::Chausses | Base::Leggings | Base::Breeches => 4,
-            Base::Sabatons | Base::Treads | Base::Boots | Base::Slippers => 4,
+            | Base::Vestment
+            | Base::Breastplate
+            | Base::Haubergeon
+            | Base::Gambeson
+            | Base::Doublet
+            | Base::Habit => 11,
+            Base::Gauntlets
+            | Base::Bracers
+            | Base::Gloves
+            | Base::Wraps
+            | Base::Vambraces
+            | Base::Mitts
+            | Base::Cuffs => 7,
+            Base::Girdle
+            | Base::Fauld
+            | Base::Belt
+            | Base::Sash
+            | Base::Tassets
+            | Base::WarBelt
+            | Base::Baldric
+            | Base::Cincture => 8,
+            Base::Greaves
+            | Base::Chausses
+            | Base::Leggings
+            | Base::Breeches
+            | Base::Cuisses
+            | Base::Splints
+            | Base::Hose
+            | Base::Kilt => 8,
+            Base::Sabatons
+            | Base::Treads
+            | Base::Boots
+            | Base::Slippers
+            | Base::Sollerets
+            | Base::Buskins
+            | Base::Clogs
+            | Base::Sandals => 8,
             Base::Buckler | Base::Shield | Base::TowerShield => 3,
             Base::Skull | Base::Tome | Base::Orb | Base::Censer => 4,
             Base::Cloak | Base::Cape | Base::Shroud | Base::Mantle => 4,
