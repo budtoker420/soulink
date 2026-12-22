@@ -8,7 +8,11 @@
 //! keyboard selection can then reach the tiles too. Right half: the paper
 //! doll (a plain cloaked figure, [`crate::doll`]) with every equipment slot
 //! laid over the part of the body it is worn on, and the backpack. Along
-//! the bottom: the belt, a status bar and the key hints.
+//! the bottom: the belt, and a bar with the mouse and key hints, which gives
+//! way to what an attribute, the armour or a perk pointed at does.
+//!
+//! What an item is, and what wearing it would change, is said in one place
+//! only: the card beside its cell ([`item_card`]).
 //!
 //! It is made of the painted pieces [`crate::trim`] lays. The
 //! layout is designed at 1280 x 720 ([`DESIGN_W`] x [`DESIGN_H`]) and scaled
@@ -29,6 +33,7 @@ use crate::{
     enchants::{self, Enchantment, Unit, Worn},
     hud::{self, Lettering},
     inventory_icons::{self as icons, Icon, Style},
+    item_facts::{self, Tone},
     items::{
         Attribute, BACKPACK_SIZE, BELT_SIZE, Character, InvError, Item, OffHandKind, Perk,
         PerkState, Place, Rarity, Slot, WeaponKind,
@@ -1049,7 +1054,7 @@ impl InventoryScreen {
             }
             None => draw_status(ui, &l, ch, depth, target, message, self.held),
         }
-        draw_close_and_hints(ui, &l, ch.points);
+        close_button(ui, l.close, l.k());
 
         // Selection: a gold frame just outside the cell or tile. Hover: a
         // thin bone one.
@@ -1071,12 +1076,10 @@ impl InventoryScreen {
             ui.rect_outline(o.x, o.y, o.w, o.h, k, BONE);
         }
 
-        // An enchanted item under the mouse or the selection shows its card
-        // beside it, unless something is being moved.
-        if self.held.is_none()
-            && let Focus::Cell(place) = target
-            && let (Some(item), Some(cell)) = (ch.inventory.get(place), l.cell(place))
-            && let Some(card) = item_card(&l, item, cell, l.panel)
+        // The item under the mouse or the selection shows its card beside
+        // it, unless something is being moved.
+        if let Some(place) = self.tooltip_place()
+            && let Some(card) = cell_card(&l, ch, place, depth)
         {
             draw_item_card(ui, &card, k);
         }
@@ -2520,9 +2523,10 @@ pub(crate) fn draw_cell(
     }
 }
 
-/// Width of an enchanted item's card, at the design size: room inside its
-/// padding for the longest line an enchant's description runs to (40
-/// letters, [`enchants::Enchant::describe`]) in the small lettering.
+/// Width of an item's card, at the design size: room inside its padding for
+/// the longest line an enchant's description or a fact runs to (40 letters,
+/// [`enchants::Enchant::describe`], [`item_facts::facts`]) in the small
+/// lettering.
 const CARD_W: f32 = 304.0;
 /// Padding inside the card, at the design size.
 const CARD_PAD: f32 = 10.0;
@@ -2531,123 +2535,327 @@ const CARD_OFFSET: f32 = 10.0;
 /// Air the card keeps from the edge of what holds it, at the design size:
 /// more than its shadow reaches.
 const CARD_MARGIN: f32 = 10.0;
-/// Air under the item's name, and round the rule over the enchants, at the
-/// design size.
+/// Air under the item's name, and round the rules between the card's parts,
+/// at the design size.
 const CARD_GAP: f32 = 4.0;
 const CARD_RULE_GAP: f32 = 6.0;
 /// Air between one enchant and the next on the card, at the design size.
 const CARD_ENCHANT_GAP: f32 = 6.0;
-/// The most lines what an item is, or what an enchant does, is given on
-/// the card before it is cut short.
+/// Air between two changes side by side on the card, at the design size.
+const CARD_RUN_GAP: f32 = 12.0;
+/// The most lines a fact, or what an enchant does, is given on the card
+/// before it is cut short.
 const CARD_MAX_LINES: usize = 2;
 /// The most lines an item's name is given: enough that the longest name the
 /// smith gives ([`crate::loot::NAME_MAX`]) is never cut.
 const CARD_NAME_LINES: usize = 3;
 
-/// An enchanted item's card, placed: a leather plate beside the item's cell
-/// with its name in its rarity's colour and what it is (its bonuses), a
-/// rule, and under it each enchant: its name in verdigris and what it does.
+/// A card, placed: a leather plate beside the cell it is about, the rules
+/// between its parts, and its text.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ItemCard {
     pub rect: Rect,
-    pub rule: Rect,
+    pub rules: Vec<Rect>,
     pub texts: Vec<GiftText>,
 }
 
-/// The card for `item` in the cell `cell`, laid out in `l`'s lettering and
-/// kept inside `bounds`: to the right of the cell, or to its left when
-/// there is no room on the right, its top level with the cell's and moved
-/// up if it would run off the bottom. None for an item with no enchants:
-/// the status bar says all there is about it.
-pub(crate) fn item_card(l: &Layout, item: &Item, cell: Rect, bounds: Rect) -> Option<ItemCard> {
-    if item.enchants.is_empty() {
-        return None;
-    }
-    let k = l.k();
-    let (body, small) = (l.body(), l.small());
-    let (pad, w) = (CARD_PAD * k, CARD_W * k);
-    let room = w - 2.0 * pad;
-    let small_step = small.height() + GIFT_LEADING * k;
-    let body_step = body.height() + GIFT_NAME_GAP * k;
+/// A card being laid out from the top down, its top-left at (0, 0) until
+/// [`CardDraft::place`] puts it beside its cell.
+struct CardDraft {
+    k: f32,
+    w: f32,
+    /// The foot of the last line put down.
+    y: f32,
+    rules: Vec<Rect>,
+    texts: Vec<GiftText>,
+}
 
-    // Laid out from a top-left of (0, 0), then moved into place.
-    let mut texts = Vec::new();
-    let mut y = pad;
-    let mut put = |y: &mut f32, text: String, lettering: Lettering, color: Color, step: f32| {
-        let rect = Rect::new(pad, *y, lettering.width(&text), lettering.height());
-        texts.push(GiftText {
-            rect,
+impl CardDraft {
+    /// An empty card `w` pixels wide, at pixel scale `k`.
+    fn new(w: f32, k: f32) -> Self {
+        Self {
+            k,
+            w,
+            y: CARD_PAD * k,
+            rules: Vec::new(),
+            texts: Vec::new(),
+        }
+    }
+
+    /// The width between the paddings.
+    fn room(&self) -> f32 {
+        self.w - 2.0 * CARD_PAD * self.k
+    }
+
+    /// `text` under what is there, `gap` (at the design size) below it, on
+    /// at most `max` lines.
+    fn text(&mut self, lt: Lettering, color: Color, gap: f32, text: &str, max: usize) {
+        self.y += gap * self.k;
+        for (i, text) in wrap_text(lt, text, self.room(), max)
+            .into_iter()
+            .enumerate()
+        {
+            if i > 0 {
+                self.y += GIFT_LEADING * self.k;
+            }
+            self.put(lt, color, CARD_PAD * self.k, text);
+            self.y += lt.height();
+        }
+    }
+
+    /// `runs` one after another, `gap` (at the design size) below what is
+    /// there, each in its colour and none broken, going on to the next line
+    /// when one is full.
+    fn runs(&mut self, lt: Lettering, gap: f32, runs: &[(String, Color)]) {
+        self.y += gap * self.k;
+        let pad = CARD_PAD * self.k;
+        let mut x = pad;
+        for (text, color) in runs {
+            let w = lt.width(text);
+            if x > pad && x + w > self.w - pad {
+                x = pad;
+                self.y += lt.height() + GIFT_LEADING * self.k;
+            }
+            self.put(lt, *color, x, text.clone());
+            x += w + CARD_RUN_GAP * self.k;
+        }
+        self.y += lt.height();
+    }
+
+    fn put(&mut self, lettering: Lettering, color: Color, x: f32, text: String) {
+        self.texts.push(GiftText {
+            rect: Rect::new(x, self.y, lettering.width(&text), lettering.height()),
             text,
             lettering,
             color,
         });
-        *y += step;
-    };
-    let name_color = rarity_color(item.rarity);
-    for line in wrap_text(body, &item.name, room, CARD_NAME_LINES) {
-        put(&mut y, line, body, name_color, body_step);
     }
-    y += CARD_GAP * k - GIFT_NAME_GAP * k;
-    for line in wrap_text(small, &item.summary(), room, CARD_MAX_LINES) {
-        put(&mut y, line, small, DIM_TEXT, small_step);
-    }
-    y += CARD_RULE_GAP * k - GIFT_LEADING * k;
-    let rule = Rect::new(pad, y, room, k);
-    y += k + CARD_RULE_GAP * k;
-    for (i, e) in item.enchants.iter().enumerate() {
-        if i > 0 {
-            y += CARD_ENCHANT_GAP * k;
-        }
-        put(&mut y, e.kind.name().to_string(), body, ENCHANT, body_step);
-        let does = e.kind.describe(e.power);
-        for line in wrap_text(small, &does, room, CARD_MAX_LINES) {
-            put(&mut y, line, small, ENCHANT_TEXT, small_step);
-        }
-        y -= GIFT_LEADING * k;
-    }
-    let h = y + pad;
 
-    // Beside the cell, inside the bounds.
-    let (margin, offset) = (CARD_MARGIN * k, CARD_OFFSET * k);
-    let mut x = cell.right() + offset;
-    if x + w > bounds.right() - margin {
-        x = cell.x - offset - w;
+    /// A rule across the card, with air above and below it.
+    fn rule(&mut self) {
+        self.y += CARD_RULE_GAP * self.k;
+        self.rules
+            .push(Rect::new(CARD_PAD * self.k, self.y, self.room(), self.k));
+        self.y += self.k + CARD_RULE_GAP * self.k;
     }
-    let x = x
-        .min(bounds.right() - margin - w)
-        .max(bounds.x + margin)
-        .round();
-    let top = cell
-        .y
-        .min(bounds.bottom() - margin - h)
-        .max(bounds.y + margin)
-        .round();
-    let moved = |r: Rect| Rect::new(r.x + x, r.y + top, r.w, r.h);
-    for t in &mut texts {
-        t.rect = moved(t.rect);
+
+    /// The finished card beside `cell` and kept inside `bounds`: to the
+    /// right of the cell, or to its left when there is no room on the
+    /// right, its top level with the cell's and moved up if it would run
+    /// off the bottom.
+    fn place(mut self, cell: Rect, bounds: Rect) -> ItemCard {
+        let k = self.k;
+        let (w, h) = (self.w, self.y + CARD_PAD * k);
+        let (margin, offset) = (CARD_MARGIN * k, CARD_OFFSET * k);
+        let mut x = cell.right() + offset;
+        if x + w > bounds.right() - margin {
+            x = cell.x - offset - w;
+        }
+        let x = x
+            .min(bounds.right() - margin - w)
+            .max(bounds.x + margin)
+            .round();
+        let y = cell
+            .y
+            .min(bounds.bottom() - margin - h)
+            .max(bounds.y + margin)
+            .round();
+        for r in self
+            .rules
+            .iter_mut()
+            .chain(self.texts.iter_mut().map(|t| &mut t.rect))
+        {
+            r.x += x;
+            r.y += y;
+        }
+        ItemCard {
+            rect: Rect::new(x, y, w, h),
+            rules: self.rules,
+            texts: self.texts,
+        }
     }
-    Some(ItemCard {
-        rect: Rect::new(x, top, w, h),
-        rule: moved(rule),
-        texts,
-    })
+}
+
+/// The colour a fact of `tone` is written in on a card.
+fn tone_color(tone: Tone) -> Color {
+    match tone {
+        Tone::Plain => BONE,
+        Tone::Bonus => GOOD,
+        Tone::Penalty => BAD,
+        Tone::Worth => GOLD,
+    }
+}
+
+/// The card for `item` in the cell `cell`, laid out in `l`'s lettering and
+/// kept inside `bounds`. It holds all there is to know of the item: its name
+/// in its rarity's colour, what it is, and its facts; under a rule each
+/// enchant, its name in verdigris and what it does; and under another
+/// `standing`, how it stands to what is worn ([`worn_standing`]), if that is
+/// for the card to say.
+pub(crate) fn item_card(
+    l: &Layout,
+    item: &Item,
+    standing: &[Vec<(String, Color)>],
+    cell: Rect,
+    bounds: Rect,
+) -> ItemCard {
+    let k = l.k();
+    let (body, small) = (l.body(), l.small());
+    let mut card = CardDraft::new(CARD_W * k, k);
+    let rarity = rarity_color(item.rarity);
+    card.text(body, rarity, 0.0, &item.name, CARD_NAME_LINES);
+    let kind = item_facts::kind_line(item);
+    card.text(small, DIM_TEXT, CARD_GAP, &kind, CARD_MAX_LINES);
+    for (i, fact) in item_facts::facts(item).iter().enumerate() {
+        let gap = if i == 0 { CARD_RULE_GAP } else { CARD_GAP };
+        let color = tone_color(fact.tone);
+        card.text(small, color, gap, &fact.text, CARD_MAX_LINES);
+    }
+    if !item.enchants.is_empty() {
+        card.rule();
+        for (i, e) in item.enchants.iter().enumerate() {
+            let gap = if i == 0 { 0.0 } else { CARD_ENCHANT_GAP };
+            card.text(body, ENCHANT, gap, e.kind.name(), 1);
+            let does = e.kind.describe(e.power);
+            card.text(small, ENCHANT_TEXT, GIFT_NAME_GAP, &does, CARD_MAX_LINES);
+        }
+    }
+    if !standing.is_empty() {
+        card.rule();
+        for (i, line) in standing.iter().enumerate() {
+            card.runs(small, if i == 0 { 0.0 } else { CARD_GAP }, line);
+        }
+    }
+    card.place(cell, bounds)
+}
+
+/// The card for the cell at `place`, for a character facing the floor at
+/// `depth`: the item in it, or for a bare equipment cell what goes there and
+/// why nothing can if a two-hander is in the way. None for an empty cell of
+/// the pack or the belt.
+pub(crate) fn cell_card(l: &Layout, ch: &Character, place: Place, depth: u32) -> Option<ItemCard> {
+    let cell = l.cell(place)?;
+    if let Some(item) = ch.inventory.get(place) {
+        let standing = worn_standing(ch, place, depth);
+        return Some(item_card(l, item, &standing, cell, l.panel));
+    }
+    let Place::Equipped(slot) = place else {
+        return None;
+    };
+    let note = if slot == Slot::OffHand && ch.inventory.off_hand_blocked() {
+        InventoryScreen::blocked_message(ch)
+    } else {
+        "Empty".to_string()
+    };
+    let k = l.k();
+    let (body, small) = (l.body(), l.small());
+    // No wider than its words need.
+    let words = body.width(slot.name()).max(small.width(&note));
+    let mut card = CardDraft::new((words + 2.0 * CARD_PAD * k).min(CARD_W * k), k);
+    card.text(body, GOLD, 0.0, slot.name(), 1);
+    card.text(small, DIM_TEXT, CARD_GAP, &note, CARD_MAX_LINES);
+    Some(card.place(cell, l.panel))
+}
+
+/// How the item at `place` stands to what is worn, as its card ends, line by
+/// line: that it is worn, or what wearing it would change, first of the
+/// damage dealt, then of the attributes, then of the share of a blow turned
+/// on the floor at `depth` and the light carried. Nothing for what is never
+/// worn.
+pub(crate) fn worn_standing(ch: &Character, place: Place, depth: u32) -> Vec<Vec<(String, Color)>> {
+    let Some(item) = ch.inventory.get(place) else {
+        return Vec::new();
+    };
+    if matches!(place, Place::Equipped(_)) {
+        return vec![vec![("Equipped".to_string(), GOLD)]];
+    }
+    if item.slots().is_empty() {
+        return Vec::new();
+    }
+    let changes: Vec<Vec<_>> = [
+        damage_change(ch, place).into_iter().collect(),
+        attribute_changes(ch, place),
+        guard_changes(ch, place, depth),
+    ]
+    .into_iter()
+    .filter(|line: &Vec<_>| !line.is_empty())
+    .collect();
+    let mut lines = vec![vec![("If worn".to_string(), GOLD)]];
+    if changes.is_empty() {
+        lines.push(vec![("No change".to_string(), DIM_TEXT)]);
+    }
+    lines.extend(changes);
+    lines
+}
+
+/// What wearing the item at `place` would change of the attributes.
+fn attribute_changes(ch: &Character, place: Place) -> Vec<(String, Color)> {
+    let diff = ch.inventory.compare(place);
+    Attribute::ALL
+        .into_iter()
+        .filter(|&a| diff.get(a) != 0)
+        .map(|a| {
+            let v = diff.get(a);
+            let c = if v > 0 { GOOD } else { BAD };
+            (format!("{v:+} {}", a.short()), c)
+        })
+        .collect()
+}
+
+/// What wearing the item at `place` would change of the armour's worth on
+/// the floor at `depth`, and of the light.
+fn guard_changes(ch: &Character, place: Place, depth: u32) -> Vec<(String, Color)> {
+    armour_change(ch, place, depth)
+        .into_iter()
+        .chain(light_change(ch, place))
+        .collect()
+}
+
+/// What wearing the item at `place` would do to the damage dealt, as the
+/// sheet's Damage tile gives it: "Damage 3-8 to 5-11". None when it stays,
+/// and for what cannot be worn or is worn already.
+pub(crate) fn damage_change(ch: &Character, place: Place) -> Option<(String, Color)> {
+    if !matches!(place, Place::Backpack(_)) || ch.inventory.get(place)?.slots().is_empty() {
+        return None;
+    }
+    // Tried on, with the rest of the pack out of the way of what comes off.
+    let mut trial = ch.clone();
+    for i in 0..BACKPACK_SIZE {
+        if Place::Backpack(i) != place {
+            let _ = trial.inventory.take(Place::Backpack(i));
+        }
+    }
+    trial.inventory.equip(place).ok()?;
+    let (from, to) = (
+        crate::derived::damage_range(ch),
+        crate::derived::damage_range(&trial),
+    );
+    let color = match (to.0 + to.1).cmp(&(from.0 + from.1)) {
+        _ if from == to => return None,
+        std::cmp::Ordering::Greater => GOOD,
+        std::cmp::Ordering::Equal => DIM_TEXT,
+        std::cmp::Ordering::Less => BAD,
+    };
+    let text = format!("Damage {}-{} to {}-{}", from.0, from.1, to.0, to.1);
+    Some((text, color))
 }
 
 /// Draws `card` at pixel scale `k`: a shadow under a leather plate, the
-/// rule and the text.
+/// rules and the text.
 pub(crate) fn draw_item_card(ui: &mut Ui, card: &ItemCard, k: f32) {
     let r = card.rect;
     ui.rect(r.x + 4.0 * k, r.y + 5.0 * k, r.w, r.h, SOOT.with_alpha(0.7));
     leather_plate(ui, r, k);
-    let rule = card.rule;
-    ui.rect(rule.x, rule.y, rule.w, rule.h, BRONZE_DK);
+    for rule in &card.rules {
+        ui.rect(rule.x, rule.y, rule.w, rule.h, BRONZE_DK);
+    }
     for t in &card.texts {
         t.lettering.draw(ui, t.rect.x, t.rect.y, t.color, &t.text);
     }
 }
 
-/// What the status bar says about an item cell: the title and its colour,
-/// the detail line, and the runs on the right of the title.
+/// What a status bar says about something: the title and its colour, the
+/// detail line, and the runs on the right of the title.
 pub(crate) type StatusText = (String, Color, String, Vec<(String, Color)>);
 
 /// What the status bar says about an attribute tile: its name, what it
@@ -2662,8 +2870,9 @@ pub fn attribute_status(ch: &Character, a: Attribute) -> (String, String, Option
     (a.name().to_string(), detail, Some(points_left(ch.points)))
 }
 
-/// The status bar: what is under the selection or mouse, how it would change
-/// the attributes, and any message.
+/// The status bar: what an attribute or the armour under the selection or
+/// mouse does. On an item cell it has nothing to say of the item, whose card
+/// says it all, and gives the hints.
 fn draw_status(
     ui: &mut Ui,
     l: &Layout,
@@ -2675,7 +2884,7 @@ fn draw_status(
 ) {
     plate(ui, l, l.status);
     let text = match target {
-        Focus::Cell(place) => cell_status(ch, place, depth),
+        Focus::Cell(_) => return draw_hints(ui, l, ch, message, held),
         Focus::Attribute(a) => {
             let (title, detail, left) = attribute_status(ch, a);
             let tag = left.map(|t| vec![(t, SELECT)]).unwrap_or_default();
@@ -2686,8 +2895,33 @@ fn draw_status(
     draw_status_lines(ui, l, ch, text, message, held);
 }
 
-/// The status bar's text for an item cell, for a character facing the
-/// floor at `depth`: gear in the pack says how wearing it would change the
+/// What the mouse and the keys do, a line each in the status bar. What is
+/// on the belt is used, not only drunk: a waystone is set down.
+const MOUSE_HINTS: &str =
+    "Left click pick up/place   Right click equip/use   Shift + right click drop";
+const KEY_HINTS: &str =
+    "Arrows move   Enter equip/use   Space pick up/place   X drop   I/Esc close";
+
+/// The hints in the status bar; a message, or else what is held, takes the
+/// first line from the mouse's.
+fn draw_hints(ui: &mut Ui, l: &Layout, ch: &Character, message: Option<&str>, held: Option<Place>) {
+    let (r, k) = (l.status, l.k());
+    let (body, label) = (l.body(), l.label());
+    let (x, room) = (r.x + 12.0 * k, r.w - 24.0 * k);
+    let line1 = r.y + 7.0 * k;
+    let holding = held
+        .and_then(|h| ch.inventory.get(h))
+        .map(|i| format!("Holding {}", i.name));
+    match (message, holding) {
+        (Some(m), _) => body.draw(ui, x, line1, BLOOD_BRIGHT, &body.fit(m, room)),
+        (None, Some(h)) => body.draw(ui, x, line1, GOLD, &body.fit(&h, room)),
+        (None, None) => label.draw(ui, x, line1 + 5.0 * k, DIM_TEXT, MOUSE_HINTS),
+    }
+    label.draw(ui, x, r.y + 33.0 * k, DIM_TEXT, KEY_HINTS);
+}
+
+/// The text for an item cell in the status bar of the merchant's screen and
+/// the jeweller's, for a character facing the floor at `depth`: gear in the pack says how wearing it would change the
 /// attributes and the share of a blow the armour worn turns.
 pub(crate) fn cell_status(ch: &Character, target: Place, depth: u32) -> StatusText {
     match ch.inventory.get(target) {
@@ -2696,18 +2930,8 @@ pub(crate) fn cell_status(ch: &Character, target: Place, depth: u32) -> StatusTe
                 Place::Equipped(_) => vec![("Equipped".to_string(), GOLD)],
                 _ if item.slots().is_empty() => Vec::new(),
                 _ => {
-                    let diff = ch.inventory.compare(target);
-                    let runs: Vec<_> = Attribute::ALL
-                        .into_iter()
-                        .filter(|&a| diff.get(a) != 0)
-                        .map(|a| {
-                            let v = diff.get(a);
-                            let c = if v > 0 { GOOD } else { BAD };
-                            (format!("{v:+} {}", a.short()), c)
-                        })
-                        .chain(armour_change(ch, target, depth))
-                        .chain(light_change(ch, target))
-                        .collect();
+                    let mut runs = attribute_changes(ch, target);
+                    runs.extend(guard_changes(ch, target, depth));
                     if runs.is_empty() {
                         vec![("No change".to_string(), DIM_TEXT)]
                     } else {
@@ -2834,31 +3058,12 @@ pub(crate) fn status_detail_lettering(l: &Layout, detail: &str, room: f32) -> Le
     }
 }
 
-/// The close button (a check mark) and the key hints.
-fn draw_close_and_hints(ui: &mut Ui, l: &Layout, points: u32) {
-    close_button(ui, l.close, l.k());
-    let p = l.p(1248.0, 616.0);
-    l.label()
-        .draw_right(ui, p.x, p.y, DIM_TEXT, key_hints(points));
-}
-
 /// The close button filling `r` (28 x 28 at the design size): a check mark
 /// on bronze, at pixel scale `k`.
 pub(crate) fn close_button(ui: &mut Ui, r: Rect, k: f32) {
     trim::button(ui, r, k, false);
     let c = r.center();
     trim::at(ui, panels::CHECK, c.x, c.y, k, BONE);
-}
-
-/// The key hints along the bottom; with points to spend, Enter spends them
-/// too. What is on the belt is used, not only drunk: a waystone is set
-/// down.
-fn key_hints(points: u32) -> &'static str {
-    if points > 0 {
-        "I/Esc close   Arrows move   Enter equip/use/spend point   Space pick up/place   X drop"
-    } else {
-        "I/Esc close   Arrows move   Enter equip/use   Space pick up/place   X drop"
-    }
 }
 
 #[cfg(test)]
@@ -5090,22 +5295,26 @@ mod tests {
             let tag = runs_width(lt, gap, &tag);
             assert!(l.body().width(&title) + tag + 20.0 <= room);
         }
-        // The hints with spending still clear the belt's note.
-        let belt_note_right = l.belt[BELT_SIZE - 1].right();
-        for points in [0, 3] {
-            let left = 1248.0 - l.label().width(key_hints(points));
-            assert!(left > belt_note_right + 24.0, "{left}");
+        // The hints fit the bar at every size.
+        for (w, h) in SIZES {
+            let l = Layout::new(w, h);
+            for hints in [MOUSE_HINTS, KEY_HINTS] {
+                assert!(l.label().width(hints) <= l.status.w - 24.0 * l.k());
+            }
         }
-        assert!(key_hints(3).contains("spend"));
-        assert!(!key_hints(0).contains("spend"));
+        assert!(MOUSE_HINTS.contains("Shift + right click drop"));
+        assert!(KEY_HINTS.contains("X drop"));
     }
 
     #[test]
     fn drawing_with_points_works_at_every_size() {
         for (w, h) in SIZES {
             let without = {
+                // On an empty cell, which has no card to draw.
+                let mut s = InventoryScreen::new();
+                s.selected = Place::Belt(0);
                 let mut ui = Ui::new(w, h);
-                InventoryScreen::new().draw(&mut ui, &test_character(), 1);
+                s.draw(&mut ui, &test_character(), 1);
                 ui.quad_count()
             };
             let mut ch = with_points(3);
@@ -5199,54 +5408,130 @@ mod tests {
         assert!(ENCHANT.g > ENCHANT.r && ENCHANT.b > ENCHANT.r);
     }
 
-    #[test]
-    fn an_enchanted_item_shows_a_card_naming_each_enchant_under_its_bonuses() {
-        let l = Layout::new(DESIGN_W, DESIGN_H);
-        let cell = l.pack[0];
-        let plain = item(1, "Sword", ItemKind::Ring, [1, 0, 0, 0, 0, 0]);
-        assert!(
-            item_card(&l, &plain, cell, l.panel).is_none(),
-            "plain: no card"
-        );
-
-        let axe = legendary_with_three(2);
-        let card = item_card(&l, &axe, cell, l.panel).expect("a card");
-        let texts = &card.texts;
-        // The name in its rarity's colour, then what it is, over the rule.
-        assert_eq!(texts[0].color, rarity_color(Rarity::Legendary));
-        assert!(
-            axe.name
-                .to_uppercase()
-                .starts_with(&texts[0].text.to_uppercase())
-        );
-        let summary: Vec<&str> = texts
+    /// The texts of `card` of `color`, run together.
+    fn said(card: &ItemCard, color: Color) -> String {
+        let texts: Vec<&str> = card
+            .texts
             .iter()
-            .filter(|t| t.color == DIM_TEXT)
+            .filter(|t| t.color == color)
             .map(|t| t.text.as_str())
             .collect();
-        let words = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
-        assert_eq!(summary.join(" "), words(&axe.summary()));
-        for t in texts.iter().filter(|t| t.color == DIM_TEXT) {
-            assert!(
-                t.rect.bottom() <= card.rule.y,
-                "{:?} under the rule",
-                t.text
-            );
+        texts.join(" ")
+    }
+
+    #[test]
+    fn the_card_says_all_there_is_to_know_of_an_item() {
+        let l = Layout::new(DESIGN_W, DESIGN_H);
+        let cell = l.pack[0];
+        let axe = legendary_with_three(2);
+        let standing = [vec![("If worn".to_string(), GOLD)]];
+        let card = item_card(&l, &axe, &standing, cell, l.panel);
+        let texts: Vec<&str> = card.texts.iter().map(|t| t.text.as_str()).collect();
+        let all = texts.join(" ");
+        // The name in its rarity's colour, then what it is and its facts.
+        assert_eq!(card.texts[0].color, rarity_color(Rarity::Legendary));
+        assert!(axe.name.starts_with(texts[0]));
+        assert!(all.contains(&item_facts::kind_line(&axe)), "{all}");
+        for fact in item_facts::facts(&axe) {
+            assert!(all.contains(&fact.text), "{:?} in {all}", fact.text);
         }
-        // Under the rule each enchant in turn: its name, then what it does,
-        // whole, in a paler verdigris.
-        let below: Vec<&GiftText> = texts.iter().filter(|t| t.rect.y > card.rule.y).collect();
-        let mut rest = below.iter().peekable();
-        for e in &axe.enchants {
-            let name = rest.next().expect("the enchant's name");
-            assert_eq!((name.text.as_str(), name.color), (e.kind.name(), ENCHANT));
-            let mut does = Vec::new();
-            while let Some(t) = rest.next_if(|t| t.color == ENCHANT_TEXT) {
-                does.push(t.text.as_str());
-            }
-            assert_eq!(does.join(" "), e.kind.describe(e.power));
+        // Each enchant, its name and what it does, between the two rules;
+        // how it stands to what is worn under the second.
+        let [first, second] = card.rules[..] else {
+            panic!("two rules: {:?}", card.rules);
+        };
+        for t in &card.texts {
+            let enchant = t.color == ENCHANT || t.color == ENCHANT_TEXT;
+            let between = t.rect.y > first.y && t.rect.bottom() <= second.y;
+            assert_eq!(enchant, between, "{:?}", t.text);
+            assert_eq!(t.rect.y > second.y, t.text == "If worn");
         }
-        assert!(rest.next().is_none());
+        let names: Vec<&str> = axe.enchants.iter().map(|e| e.kind.name()).collect();
+        assert_eq!(said(&card, ENCHANT), names.join(" "));
+        let does: Vec<String> = axe
+            .enchants
+            .iter()
+            .map(|e| e.kind.describe(e.power))
+            .collect();
+        assert_eq!(said(&card, ENCHANT_TEXT), does.join(" "));
+        // With neither, no rule stands over nothing.
+        let ring = item(1, "Ring", ItemKind::Ring, [1, 0, 0, 0, 0, 0]);
+        assert!(item_card(&l, &ring, &[], cell, l.panel).rules.is_empty());
+    }
+
+    #[test]
+    fn every_item_has_a_card_and_a_bare_slot_says_what_goes_there() {
+        let l = Layout::new(DESIGN_W, DESIGN_H);
+        let mut ch = test_character();
+        for (place, item) in ch.inventory.items() {
+            let card = cell_card(&l, &ch, place, 1).expect("a card");
+            assert_eq!(card.texts[0].text, item.name);
+        }
+        assert!(cell_card(&l, &ch, Place::Backpack(20), 1).is_none());
+        assert!(cell_card(&l, &ch, Place::Belt(0), 1).is_none());
+        let words = |ch: &Character, slot| -> Vec<String> {
+            let card = cell_card(&l, ch, Place::Equipped(slot), 1).expect("a card");
+            assert!(card.texts.iter().all(|t| card.rect.encloses(&t.rect)));
+            card.texts.into_iter().map(|t| t.text).collect()
+        };
+        assert_eq!(words(&ch, Slot::RingLeft), [Slot::RingLeft.name(), "Empty"]);
+        ch.inventory.equip(Place::Backpack(5)).expect("the bow");
+        assert_eq!(
+            words(&ch, Slot::OffHand),
+            [Slot::OffHand.name(), "Both hands hold the Bow"]
+        );
+    }
+
+    #[test]
+    fn the_card_ends_with_what_wearing_the_item_would_change() {
+        let mut ch = test_character();
+        let texts = |ch: &Character, place| -> Vec<String> {
+            let lines = worn_standing(ch, place, 1);
+            lines.into_iter().flatten().map(|(t, _)| t).collect()
+        };
+        assert_eq!(
+            texts(&ch, Place::Backpack(2)),
+            ["If worn", "+1 VIT", "Turns 10% to 14%"]
+        );
+        assert_eq!(texts(&ch, Place::Equipped(Slot::Chest)), ["Equipped"]);
+        // A potion is never worn, and an empty cell holds nothing.
+        assert!(texts(&ch, Place::Backpack(4)).is_empty());
+        assert!(texts(&ch, Place::Backpack(20)).is_empty());
+        let twin = item(40, "Quiver", ItemKind::Trinket, [0; 6]);
+        let twin = ch.inventory.add(twin).expect("room");
+        assert_eq!(texts(&ch, twin), ["If worn", "No change"]);
+
+        // The damage it gives is what the sheet shows once it is worn, a
+        // full pack or not.
+        while ch.inventory.free_backpack_cells() > 0 {
+            let ring = item(50, "Ring", ItemKind::Ring, [0; 6]);
+            ch.inventory.add(ring).expect("room");
+        }
+        let (lo, hi) = crate::derived::damage_range(&ch);
+        let (said, color) = damage_change(&ch, Place::Backpack(0)).expect("a sword");
+        assert_eq!(color, GOOD);
+        assert_eq!(texts(&ch, Place::Backpack(0))[1], said);
+        assert!(damage_change(&ch, Place::Backpack(4)).is_none());
+        ch.inventory.equip(Place::Backpack(0)).expect("the sword");
+        let (a, b) = crate::derived::damage_range(&ch);
+        assert_eq!(said, format!("Damage {lo}-{hi} to {a}-{b}"));
+        assert!(damage_change(&ch, Place::Equipped(Slot::MainHand)).is_none());
+    }
+
+    #[test]
+    fn the_status_bar_leaves_the_item_to_its_card() {
+        // Whatever is selected, the bar draws the same: the hints.
+        let l = Layout::new(DESIGN_W, DESIGN_H);
+        let ch = test_character();
+        let bar = |place, message| {
+            let mut ui = Ui::new(DESIGN_W, DESIGN_H);
+            draw_status(&mut ui, &l, &ch, 1, Focus::Cell(place), message, None);
+            format!("{ui:?}")
+        };
+        let sword = bar(Place::Backpack(0), None);
+        assert_eq!(sword, bar(Place::Backpack(3), None));
+        assert_eq!(sword, bar(Place::Backpack(20), None));
+        assert_ne!(sword, bar(Place::Backpack(0), Some("Dropped Sword")));
     }
 
     #[test]
@@ -5294,13 +5579,25 @@ mod tests {
 
     #[test]
     fn the_card_stays_on_screen_beside_every_cell_at_every_size() {
+        // The fullest there is: every kind of change it could make, too.
         let axe = legendary_with_three(1);
+        let standing = [
+            vec![("If worn".to_string(), GOLD)],
+            vec![("Damage 120-240 to 120-240".to_string(), BAD)],
+            Attribute::ALL
+                .map(|a| (format!("-12 {}", a.short()), BAD))
+                .to_vec(),
+            vec![
+                ("Turns 75% to 75%".to_string(), GOOD),
+                ("Brighter light".to_string(), GOOD),
+            ],
+        ];
         for (w, h) in SIZES {
             let l = Layout::new(w, h);
             let k = l.k();
             let inside = l.panel.inset(4.0 * k);
             for (place, cell) in l.cells() {
-                let card = item_card(&l, &axe, cell, l.panel).expect("a card");
+                let card = item_card(&l, &axe, &standing, cell, l.panel);
                 let what = format!("{w}x{h} {place:?}");
                 let r = card.rect;
                 let shadow = Rect::new(r.x + 4.0 * k, r.y + 5.0 * k, r.w, r.h);
@@ -5311,11 +5608,13 @@ mod tests {
                 assert!(!r.overlaps(&cell), "{what}: the card hides its cell");
                 assert!(r.y <= cell.y + 1.0 || r.bottom() >= inside.bottom() - 8.0 * k);
                 let room = r.inset(CARD_PAD * k);
-                assert!(room.encloses(&card.rule), "{what}");
+                assert!(card.rules.iter().all(|r| room.encloses(r)), "{what}");
                 for (i, t) in card.texts.iter().enumerate() {
                     assert!(room.encloses(&t.rect), "{what}: {:?} overflows", t.text);
                     assert_eq!(t.rect.w, t.lettering.width(&t.text), "{what}");
-                    assert!(!t.rect.overlaps(&card.rule), "{what}: {:?}", t.text);
+                    for rule in &card.rules {
+                        assert!(!t.rect.overlaps(rule), "{what}: {:?}", t.text);
+                    }
                     // Only the item's name may run too long and be cut.
                     if t.color != rarity_color(axe.rarity) {
                         assert!(!t.text.ends_with(".."), "{what}: {:?} cut", t.text);
@@ -5363,18 +5662,10 @@ mod tests {
         let mut s = InventoryScreen::new();
         s.selected = axe;
         s.held = Some(Place::Backpack(0));
-        // The same axe with nothing on it draws only the glint fewer.
-        let mut bare = ch.clone();
-        let mut plain_axe = bare.inventory.take(axe).expect("the axe");
-        plain_axe.enchants.clear();
-        // Back where it was: the first free cell.
-        bare.inventory.add(plain_axe).expect("room");
-        assert!(
-            bare.inventory
-                .get(axe)
-                .is_some_and(|i| i.enchants.is_empty())
-        );
-        assert_eq!(count(&s, &ch), count(&s, &bare) + 5);
+        assert_eq!(s.tooltip_place(), None);
+        let held = count(&s, &ch);
+        s.selected = Place::Backpack(BACKPACK_SIZE - 1);
+        assert_eq!(count(&s, &ch), held, "nothing more over the axe");
     }
 
     #[test]

@@ -195,6 +195,8 @@ Run with `--help` for the full list.
 | Z, X | The class's first and second skill, once trained |
 | E | Use: take, open, search a wall, step through a portal, trade, train |
 | I, M | Inventory, map |
+| Left click, right click | In the inventory: pick up or put down, equip or use |
+| Shift + right click, or X | In the inventory: drop the item under the mouse |
 | 1 to 6 | Use what is on the belt: potions, a waystone |
 | Esc | Pause |
 

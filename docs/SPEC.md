@@ -1026,6 +1026,21 @@ keeps.
   turns more than 75%. A piece that carries armour, picked out in the pack
   or at the merchant's, says what wearing it would make of that share
   ("Turns 10% to 14%"), counting what it would take the place of.
+  **(proposed)** The item under the mouse or the selection shows a card
+  beside its cell, and that card is the only place the inventory describes
+  an item, so it says everything: its name, quality and kind, its damage or
+  armour and how a weapon handles, every bonus, the floor it was made for,
+  what it sells for, each enchant and what it does, and last what wearing
+  it would change: the damage dealt, the attributes, the share of a blow
+  turned and the light. A bare equipment cell's card names the slot. No
+  card shows while an item is being moved, or with the mouse off every
+  cell. The bar along the bottom gives the mouse and key hints and the
+  screen's messages.
+  **(proposed)** Pointing at a cell selects it, so the keys act on what is
+  under the mouse: X drops it, Enter or E equips or uses it, Space picks it
+  up. A left click picks up and puts down, a right click equips or uses,
+  and Shift with a right click drops. Pointing at an attribute only
+  describes it, since a point spent is spent for good.
   **(proposed)** The perks and skills, all six (the Monk's four), stand in
   two columns, the rows drawn closer and in smaller lettering when a trait
   and the enchants worn leave less room. A trained skill shows the "Skill" tag and its key

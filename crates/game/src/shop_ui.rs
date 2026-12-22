@@ -1142,14 +1142,16 @@ impl ShopScreen {
         }
 
         // An enchanted piece under the mouse or the selection, goods or the
-        // player's own, shows its card beside it, as in the inventory.
+        // player's own, shows its card beside it; what it would change if
+        // worn is in the status bar.
         let item = match target {
             ShopFocus::Goods(i) => stock.items.get(i),
             ShopFocus::Own(p) => ch.inventory.get(p),
         };
         if let (Some(item), Some(r)) = (item, rect_of(target))
-            && let Some(card) = inv::item_card(&f.kit, item, r, f.panel)
+            && !item.enchants.is_empty()
         {
+            let card = inv::item_card(&f.kit, item, &[], r, f.panel);
             inv::draw_item_card(ui, &card, k);
         }
     }
@@ -2065,10 +2067,10 @@ mod tests {
             }
             let mut cards = 0;
             for (r, item) in places {
-                let Some(card) = inv::item_card(&f.kit, item, r, f.panel) else {
-                    assert!(item.enchants.is_empty());
+                if item.enchants.is_empty() {
                     continue;
-                };
+                }
+                let card = inv::item_card(&f.kit, item, &[], r, f.panel);
                 cards += 1;
                 let c = card.rect;
                 let shadow = Rect::new(c.x + 4.0 * k, c.y + 5.0 * k, c.w, c.h);
