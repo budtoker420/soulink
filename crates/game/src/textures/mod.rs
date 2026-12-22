@@ -30,7 +30,9 @@ use engine::Image;
 
 pub mod bloat;
 pub mod bone_abbot;
+pub mod broodmother;
 pub mod brute;
+pub mod cave_troll;
 pub mod clutter;
 pub mod gear;
 pub mod ghoul;
@@ -48,7 +50,9 @@ mod world;
 pub use self::{
     bloat::bloat_skin,
     bone_abbot::bone_abbot_skin,
+    broodmother::broodmother_skin,
     brute::brute_skin,
+    cave_troll::cave_troll_skin,
     clutter::clutter,
     gear::gear,
     ghoul::ghoul_skin,
@@ -456,8 +460,12 @@ pub const LAYERS: [Layer; layer::COUNT as usize] = [
         tomb_guardian_skin,
     ),
     Layer::patched(layer::SKIN_BONE_ABBOT, "skin-bone-abbot", bone_abbot_skin),
-    Layer::patched(layer::SKIN_BROODMOTHER, "skin-broodmother", rat_skin),
-    Layer::patched(layer::SKIN_CAVE_TROLL, "skin-cave-troll", brute_skin),
+    Layer::patched(
+        layer::SKIN_BROODMOTHER,
+        "skin-broodmother",
+        broodmother_skin,
+    ),
+    Layer::patched(layer::SKIN_CAVE_TROLL, "skin-cave-troll", cave_troll_skin),
 ];
 
 /// Every texture layer, indexed by the constants in [`layer`].

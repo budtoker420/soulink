@@ -205,6 +205,8 @@ fn models_are_distinct_and_roughly_their_size() {
         (Model::Lord, 1.35, 1.45),
         (Model::TombGuardian, 1.25, 1.4),
         (Model::BoneAbbot, 1.4, 1.5),
+        (Model::Broodmother, 0.8, 0.95),
+        (Model::CaveTroll, 1.4, 1.5),
         (Model::Chest, 0.25, 0.27),
         (Model::ChestLid, 0.38, 0.42),
     ] {
