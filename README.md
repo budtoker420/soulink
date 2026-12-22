@@ -101,7 +101,8 @@ Working today:
   experience, stronger potions. The same enchant on several pieces adds up
   to a cap, the piece is named for them, and the ones that do something
   you can hear make a small sound of their own.
-- **Classes**: the Barbarian, the Ranger, the Mage and the Monk, each one
+- **Classes**: the Barbarian, the Ranger, the Mage, the Monk, the
+  Apprentice, the Necromancer, the Swashbuckler and the Rogue, each one
   row in a table: attributes, starting kit, what its loot and the merchant
   lean to, its passive and its emblem. The Monk is tanky and fights with a
   quarterstaff or its fists, which hit harder than anyone else's.
@@ -111,8 +112,8 @@ Working today:
 - **Growth**: experience for kills, chests and secret rooms, levels, and
   attribute points that count in a fight. Four passive perks for each
   class, trained in town once the level allows.
-- **Skills**: two active skills for each class but the Monk, which has
-  none yet, trained like the perks
+- **Skills**: two active skills each for the Barbarian, the Ranger and the
+  Mage (the other classes have none yet), trained like the perks
   (at levels 3 and 7) and used on Z and X for stamina or mana, then
   waited for; Wisdom shortens the wait. The Barbarian has Whirl, a swing
   all the way round, and War Cry, which throws everything near off its
@@ -167,7 +168,10 @@ Working today:
   anywhere, every minute and when the game closes, and comes back as it
   was left, floor and all. Death deletes it.
 - **Starting a run**: the game opens on the saved characters, or on the
-  class screen if there are none; choosing a class begins a new run.
+  class screen if there are none; choosing a class begins a new run. The
+  class screen compares four classes side by side and slides to the rest,
+  with every class on a strip over them, and there the Apprentice picks
+  the weapon it specialises in.
 - **Tooling**: around 1,400 unit tests, and command-line flags that render a
   screenshot, a model, the textures or the sounds without anyone at the keyboard.
 

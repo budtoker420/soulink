@@ -1238,27 +1238,44 @@ keeps.
 - **The class screen** comes up whenever a new character is to set out:
   from New character on the characters screen (section 4.7), when the game
   opens with nothing saved, and after a death, with the class of the fallen
-  picked. It shows the four classes side by side, each with its emblem, a
-  line on what it is, its starting attributes (the two it leans on picked
-  out), health and mana, what it sets out with (its weapon, a chest piece,
-  its potions and a torch), what it can learn (its four perks and two
-  skills, or for the Monk its four perks, in the trainer's order with
-  their levels, a skill marked with the same tag and key as on the
-  trainer's screen), and its
-  traits: "No trait" and each of the class's own, one of them picked, with
-  what the pick gives and, in red, what it costs, and under them the
-  class's passive if it has one. Over the cards, the coin passed on that
-  the new character will start with. **(proposed)** On a window too
-  narrow for four cards in full (under about 1,100 pixels at the design's
-  scale) the cards close up: less room round and inside them, lower tiles
-  with their values in the small lettering, the kit's cells a little
-  smaller and closer, and a skill marked by its key without the tag.
-  Left and Right or 1 to 4 choose the
-  class, Up and Down its trait, Enter begins, Escape goes back to the
-  characters; with the mouse a click picks a class or a trait and a second
-  click on the card, or Begin, sets out. After a death the fallen's trait
-  is picked as well as their class. The run begins in [Town] with a seed
-  of its own.
+  picked. It shows the classes side by side, a card each, each with its
+  emblem, a line on what it is, its starting attributes (the two it leans
+  on picked out), health and mana, what it sets out with (its weapon, a
+  chest piece, its potions and a torch), what it can learn (its four perks
+  and two skills, or its four perks alone for a class without skills yet,
+  in the trainer's order with their levels, a skill marked with the same
+  tag and key as on the trainer's screen), and its traits: "No trait" and
+  each of the class's own, one of them picked, with what the pick gives
+  and, in red, what it costs, and under them the class's passive if it has
+  one. Over the cards, the coin passed on that the new character will start
+  with.
+  - **(proposed)** There are more classes than cards that fit: four at the
+    design size and up, three on a narrow window (a card is never under 224
+    pixels wide at the design's scale). The cards slide along, a card at a
+    time and only as far as it takes, to keep the class picked in view.
+    Over them a strip has every class at once, its emblem and, where all of
+    them fit, its name: the one picked is framed in brass, a brass line
+    runs under those whose cards are in view, and the rest are dimmer.
+  - **(proposed)** The Apprentice's card has one row more, its
+    *specialty*: the weapons it may specialise in, the first picked to
+    begin with. What it sets out with, in the icons and the words, is the
+    weapon picked. The list goes by the trait (all six kinds, or only the
+    staff and the wand with Spell Specialization): a pick the trait does
+    not allow gives way to the first it does, and is back when the trait is
+    put down.
+  - **(proposed)** A window too short for all a card has leaves out the
+    words naming the kit (its icons say it), then the emblem (the strip has
+    it), and then sets the tiles lower with their values in the small
+    lettering.
+  - Left and Right go from class to class and 1 to 8 pick one outright,
+    Up and Down choose its trait, Space the next weapon to specialise in,
+    Enter begins, Escape goes back to the characters. With the mouse a
+    click picks a class, on its card or on the strip, a trait or a weapon,
+    and a second click on the card, or Begin, sets out. Each card keeps
+    what was picked on it while the screen is up. After a death the
+    fallen's trait is picked as well as their class.
+
+  The run begins in [Town] with a seed of its own.
 - **Perks and skills are unlocked in two steps.** Reaching a given level makes
   a given skill or perk *trainable*. The player then visits a trainer in
   [Town] and pays currency to actually unlock it and use it. Levelling alone
@@ -1497,9 +1514,8 @@ keeps.
   of play, on leaving for the characters screen, and when the game closes,
   however it closes.
 - **The characters screen** is what the game opens on when anything is
-  saved. It lists the saved characters by class, Barbarian, Ranger, Mage,
-  Monk,
-  and within a class the one played last first: name, level, where they
+  saved. It lists the saved characters by class, in the order the class
+  screen has them, and within a class the one played last first: name, level, where they
   wait, coin, enemies slain and how long ago they were played. The one
   played last of all is picked to begin with. Up and Down choose, Enter
   carries the character on, Delete or X deletes it after asking, and under
@@ -1926,7 +1942,7 @@ to hold every one, in the order they are declared. All of it is in
 | Thing | Where | A new one takes |
 |---|---|---|
 | Enemy | `bestiary.rs`, `EnemyKind::def` | A kind and its row: stats, charge, sidestep, the burst it goes off in when slain, its feats if it has any (a slam, a spell, a summons), the trophies a boss leaves, whether it takes up weapons, rank (ordinary, sub-boss, boss), share of its rank's spawns in each stratum, the size of its pack if it comes in one (what a kill of it is worth follows from that, `EnemyKind::kill_share`), experience, pay, loot luck, rig, what it sheds when struck and voice. Then the art the row asks for: a rig in `models` (model, joints, body, elite gear), a skin as a row of the texture layers, its sounds. And its arm in each pose in `anim.rs`, which the compiler lists. |
-| Class | `classes.rs`, `Class::def` | A kind and its row: name, save word, what it is known for, starting attributes and the two it leans on, the attribute its damage comes from, its weapon, off-hand piece and back pieces, what its bare hands add, the base its starting chest piece is made as, its potions, whether it spends mana, its passive, its emblem in strokes, and the perk numbers of saves from before keys (none for a new class). Then its weapons (a row's `class`), its traits, its perk list in `training.rs` and the enchants that do not suit it, each in its own table. The class screen has room for four cards, closing up on a narrow window. |
+| Class | `classes.rs`, `Class::def` | A kind and its row: name, save word, what it is known for, starting attributes and the two it leans on, the attribute its damage comes from, its weapon, off-hand piece and back pieces, what its bare hands add, the base its starting chest piece is made as, its potions, whether it spends mana, its passive, its emblem in strokes, and the perk numbers of saves from before keys (none for a new class). Then its weapons (a row's `class`), its traits, its perk list in `training.rs` and the enchants that do not suit it, each in its own table. The class screen shows four cards at a time and slides to the rest; its strip has room for eleven classes, and the number keys reach the first nine. |
 | Weapon | `weapons.rs`, `WeaponKind::def` | A kind and its row: name, save word, attack, handedness, class, name words, damage per second, how it handles in the player's hand and in an enemy's, how often an enemy carries it, model, icon, grip, sound and how it moves in the player's hands. Then a model, an icon and its moves (`moves/`): a set for one that is swung, in `one_handed.rs` or `two_handed.rs`, or its ways of shooting, in `shooting.rs`. `--hold <name> --moves <file.png>` pictures them all. A new grip or sound family only if none fits. |
 | Weapon form | `forms.rs`, `Form::def` | A kind and its row: name, the kind of weapon it is, how often it is made, its share of the kind's damage, the attribute it favours. Then its model, in `models/arsenal/`, about the size of the kind's others. Its picture and its place in the hand follow from that. |
 | Enchant | `enchants.rs`, `Enchant::def` | A kind and its row: name, key, prefix, suffix, unit, range, cap, what it says it does, the classes it does not suit. Its sound, if it makes one, and where it fits. One that only scales a number the fight already reads needs no more; a new effect also needs its number in `Gear` and the line in `combat.rs` that reads it. |
@@ -1937,7 +1953,7 @@ to hold every one, in the order they are declared. All of it is in
 | Prop | `decor.rs`, `PropKind::def` | A kind and its row: name, model, what it is made of, radius, blows to smash, what its loot is rolled as, how it sounds struck, its letter on the printed map. Then a model, and where it stands (`Placer::furnish`, or `Theme::trove` for a trove). |
 | Keeper | `shop.rs`, `Keeper::def` | One of the townsfolk who trade, and their row: name, a few words on their trade, the heading over their goods, what share of its worth they pay for a thing or that they will not take it, what they say then, their markup, and what they lay out. Then someone to stand in [Town] for them (`town.rs`), with a model. |
 | Potion or other consumable | `items.rs`, `Consumable::def` | A kind and its row: name, key, worth, what it says it does. Then what using it does (`potions.rs`), a model, an icon, and where it is found and sold. |
-| Trained perk | `training.rs`, a `PerkDef` in its class's list | One row: key, name, what it says, sigil, level, price, effects. And the sigil's picture. The class screen has room for six lines to a class, the perks and the skills together. |
+| Trained perk | `training.rs`, a `PerkDef` in its class's list | One row: key, name, what it says, sigil, level, price, effects. And the sigil's picture. The class screen has room for six lines to a class, the perks and the skills together, or four for a class that picks a weapon to specialise in. |
 | Skill | `skills.rs`, `Skill::def` | A kind and its row: name, what it says, key, cost in stamina or mana, cooldown, what it needs in hand, windup and recovery, sigil. Then what it does as it lands, its arm in `Combat::land_skill`, which the compiler lists; a row in its class's training list (`training.rs`) with its save key, level and price; the sigil's picture, which is its well on the HUD too; its sounds, its arms in `skill_started_cue` and `skill_landed_cue` in `sound/mod.rs`, which the compiler lists; and its motion in the hand in `moves/` (`skill_overlay`, or the melee, bow or staff pose it changes), which the compiler does not list, since a skill with no motion of its own is left at the weapon's. Each class has one skill to a key, or none at all (the Monk). |
 | Particle effect | `particles.rs`, `Effect::def` | A kind and its row: how many flecks, how fast, how far they spread and from how wide a place, gravity, drag, life, size, shape, whether they gather out of nothing, three colours, whether they are lit or glow, and whether they lie on the floor or are gone when they reach it. Then whatever sets it off, with one call to `Particles::burst`: an event of the fight in `particles/hooks.rs`, or anywhere else that has the world. Poison, Raise and Gunsmoke have rows and nothing yet that sets them off. |
 | Stratum | `strata.rs`, `Stratum::def` | A kind and its row: name, the stone of its passages (three walls and three floors that fit beside each other, a ceiling, a tint, whether beams cross it), its ambient, fog and torch colours, how often a room was each thing, and its litter. Then the texture layers it names, and its column in each enemy's `share` (`bestiary.rs`). |
