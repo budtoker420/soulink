@@ -28,6 +28,7 @@ use crate::{
 
 mod armoury;
 mod bloat;
+mod bone_abbot;
 mod brute;
 mod clutter;
 mod fixtures;
@@ -44,6 +45,7 @@ mod skeleton;
 mod square;
 #[cfg(test)]
 mod tests;
+mod tomb_guardian;
 mod townsfolk;
 mod treasure;
 mod weapons;
@@ -58,9 +60,9 @@ pub use self::props::{CHEST_HINGE, SCONCE_FLAME_BASE};
 pub use self::square::LANTERN_FLAME;
 pub use self::townsfolk::{TOWNSFOLK, build_townsfolk, townsfolk};
 use self::{
-    armoury::*, bloat::*, brute::*, clutter::*, fixtures::*, furniture::*, ghoul::*, kit::*,
-    lights::*, loot::*, lord::*, portal::*, props::*, rat::*, skeleton::*, square::*, townsfolk::*,
-    treasure::*, weapons::*, windows::*,
+    armoury::*, bloat::*, bone_abbot::*, brute::*, clutter::*, fixtures::*, furniture::*, ghoul::*,
+    kit::*, lights::*, loot::*, lord::*, portal::*, props::*, rat::*, skeleton::*, square::*,
+    tomb_guardian::*, townsfolk::*, treasure::*, weapons::*, windows::*,
 };
 
 /// Everything that has a model.
@@ -645,8 +647,8 @@ pub fn build(model: Model) -> MeshData {
         Model::Bloat => bloat(&mut art),
         Model::Brute => brute(&mut art),
         Model::Lord => lord(&mut art),
-        Model::TombGuardian => brute(&mut art),
-        Model::BoneAbbot => lord(&mut art),
+        Model::TombGuardian => tomb_guardian(&mut art),
+        Model::BoneAbbot => bone_abbot(&mut art),
         Model::Broodmother => rat(&mut art),
         Model::CaveTroll => brute(&mut art),
         Model::Chest => chest(&mut art),
@@ -839,15 +841,15 @@ pub const LORD_RIG: Rig = Rig {
 
 pub const TOMB_GUARDIAN_RIG: Rig = Rig {
     model: Model::TombGuardian,
-    joints: BRUTE,
-    body: brute,
+    joints: TOMB_GUARDIAN,
+    body: tomb_guardian,
     elite_gear: None,
 };
 
 pub const BONE_ABBOT_RIG: Rig = Rig {
     model: Model::BoneAbbot,
-    joints: LORD,
-    body: lord,
+    joints: BONE_ABBOT,
+    body: bone_abbot,
     elite_gear: None,
 };
 

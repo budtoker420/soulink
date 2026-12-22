@@ -29,6 +29,7 @@ use std::{
 use engine::Image;
 
 pub mod bloat;
+pub mod bone_abbot;
 pub mod brute;
 pub mod clutter;
 pub mod gear;
@@ -39,12 +40,14 @@ pub mod props;
 pub mod rat;
 pub mod skeleton;
 mod strata;
+pub mod tomb_guardian;
 pub mod town;
 pub mod townscape;
 mod world;
 
 pub use self::{
     bloat::bloat_skin,
+    bone_abbot::bone_abbot_skin,
     brute::brute_skin,
     clutter::clutter,
     gear::gear,
@@ -60,6 +63,7 @@ pub use self::{
         crypt_wall_3, deep_ceiling, deep_floor, deep_floor_2, deep_floor_3, deep_wall, deep_wall_2,
         deep_wall_3,
     },
+    tomb_guardian::tomb_guardian_skin,
     town::town,
     townscape::{crown, earth, gate, plaster, shingles, thatch, window_pane},
     world::{
@@ -446,8 +450,12 @@ pub const LAYERS: [Layer; layer::COUNT as usize] = [
     Layer::tiled(layer::DEEP_CEILING, "deep-ceiling", deep_ceiling),
     Layer::patched(layer::SKIN_BLOAT, "skin-bloat", bloat_skin),
     Layer::patched(layer::SKIN_RAT, "skin-rat", rat_skin),
-    Layer::patched(layer::SKIN_TOMB_GUARDIAN, "skin-tomb-guardian", brute_skin),
-    Layer::patched(layer::SKIN_BONE_ABBOT, "skin-bone-abbot", lord_skin),
+    Layer::patched(
+        layer::SKIN_TOMB_GUARDIAN,
+        "skin-tomb-guardian",
+        tomb_guardian_skin,
+    ),
+    Layer::patched(layer::SKIN_BONE_ABBOT, "skin-bone-abbot", bone_abbot_skin),
     Layer::patched(layer::SKIN_BROODMOTHER, "skin-broodmother", rat_skin),
     Layer::patched(layer::SKIN_CAVE_TROLL, "skin-cave-troll", brute_skin),
 ];

@@ -203,6 +203,8 @@ fn models_are_distinct_and_roughly_their_size() {
         (Model::Bloat, 0.9, 1.0),
         (Model::Brute, 1.2, 1.48),
         (Model::Lord, 1.35, 1.45),
+        (Model::TombGuardian, 1.25, 1.4),
+        (Model::BoneAbbot, 1.4, 1.5),
         (Model::Chest, 0.25, 0.27),
         (Model::ChestLid, 0.38, 0.42),
     ] {

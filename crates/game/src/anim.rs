@@ -394,14 +394,28 @@ fn stand(who: impl Into<Figure>) -> Pose {
             ..Pose::UPRIGHT
         },
         // Feet wide, the club resting back on its right shoulder.
-        EnemyKind::Brute | EnemyKind::TombGuardian | EnemyKind::CaveTroll => Pose {
+        EnemyKind::Brute | EnemyKind::CaveTroll => Pose {
             arms: [limb(0.1, 0.25, 2.5), limb(0.1, 0.25, 0.4)],
             legs: [limb(0.05, 0.16, 0.12); 2],
             ..Pose::UPRIGHT
         },
         // Sword low and forward in the right hand, the left half raised.
-        EnemyKind::Lord | EnemyKind::BoneAbbot => Pose {
+        EnemyKind::Lord => Pose {
             arms: [limb(0.45, 0.15, 0.6), limb(0.3, 0.2, 0.9)],
+            ..Pose::UPRIGHT
+        },
+        // Both gauntlets together before its belly, the maul's head hung
+        // just off the floor ahead of its feet.
+        EnemyKind::TombGuardian => Pose {
+            arms: [limb(0.3, -0.49, 0.34), limb(-0.22, -0.64, 1.18)],
+            legs: [limb(0.05, 0.12, 0.1); 2],
+            ..Pose::UPRIGHT
+        },
+
+        // Very upright, the crozier stood before its right shoulder, the
+        // left hand half raised.
+        EnemyKind::BoneAbbot => Pose {
+            arms: [limb(0.2, 0.15, 1.5), limb(0.35, 0.15, 0.9)],
             ..Pose::UPRIGHT
         },
     };
@@ -452,7 +466,7 @@ fn drawn_back(who: impl Into<Figure>) -> Pose {
             ..base
         },
         // The club heaved up and back over its head.
-        EnemyKind::Brute | EnemyKind::TombGuardian | EnemyKind::CaveTroll => Pose {
+        EnemyKind::Brute | EnemyKind::CaveTroll => Pose {
             pitch: 0.12,
             bow: -0.2,
             twist: -0.25,
@@ -461,11 +475,33 @@ fn drawn_back(who: impl Into<Figure>) -> Pose {
             ..base
         },
         // Risen, the sword straight up, the left hand marking its prey.
-        EnemyKind::Lord | EnemyKind::BoneAbbot => Pose {
+        EnemyKind::Lord => Pose {
             lift: 0.05,
             pitch: 0.08,
             twist: -0.4,
             arms: [limb(2.9, 0.3, 0.5), limb(1.0, 0.3, 0.6)],
+            ..base
+        },
+        // The maul swung up one-handed and back off its right shoulder, the
+        // left hand let go of it and held out for balance.
+        EnemyKind::TombGuardian => Pose {
+            pitch: 0.08,
+            bow: -0.1,
+            twist: -0.45,
+            arms: [limb(1.9, -0.5, 1.5), limb(0.7, 0.3, 0.9)],
+            legs: [limb(-0.2, 0.14, 0.25), limb(0.3, 0.14, 0.2)],
+            ..base
+        },
+
+        // Turned away, the crozier drawn back level out to its right, its
+        // foot at the player.
+        EnemyKind::BoneAbbot => Pose {
+            lift: 0.04,
+            pitch: 0.08,
+            bow: -0.05,
+            twist: -0.35,
+            look: 0.25,
+            arms: [limb(1.8, -1.0, 1.0), limb(0.7, 0.2, 0.7)],
             ..base
         },
     };
@@ -516,7 +552,7 @@ fn landed(who: impl Into<Figure>) -> Pose {
             ..base
         },
         // Bent double behind the club as it comes down.
-        EnemyKind::Brute | EnemyKind::TombGuardian | EnemyKind::CaveTroll => Pose {
+        EnemyKind::Brute | EnemyKind::CaveTroll => Pose {
             advance: 0.12,
             bow: 0.5,
             twist: 0.3,
@@ -525,12 +561,32 @@ fn landed(who: impl Into<Figure>) -> Pose {
             ..base
         },
         // Swept down and forward, leaning into the cut.
-        EnemyKind::Lord | EnemyKind::BoneAbbot => Pose {
+        EnemyKind::Lord => Pose {
             advance: 0.15,
             pitch: -0.12,
             bow: 0.1,
             twist: 0.4,
             arms: [limb(1.55, -0.2, 0.1), limb(-0.3, 0.4, 0.4)],
+            ..base
+        },
+        // The maul brought round and down at arm's length, all of it
+        // turned in behind the blow.
+        EnemyKind::TombGuardian => Pose {
+            advance: 0.1,
+            bow: 0.35,
+            twist: 0.5,
+            arms: [limb(1.0, 0.0, 0.4), limb(-0.3, 0.35, 0.5)],
+            legs: [limb(-0.3, 0.14, 0.15), limb(0.4, 0.14, 0.45)],
+            ..base
+        },
+
+        // The crozier swept round and down across it.
+        EnemyKind::BoneAbbot => Pose {
+            advance: 0.15,
+            pitch: -0.12,
+            bow: 0.1,
+            twist: 0.5,
+            arms: [limb(1.1, -0.1, 0.1), limb(-0.3, 0.4, 0.4)],
             ..base
         },
     };
@@ -570,15 +626,28 @@ fn carried_through(who: impl Into<Figure>) -> Pose {
             arms: [limb(1.05, 0.2, 0.1); 2],
             ..hit
         },
-        EnemyKind::Brute | EnemyKind::TombGuardian | EnemyKind::CaveTroll => Pose {
+        EnemyKind::Brute | EnemyKind::CaveTroll => Pose {
             bow: 0.6,
             arms: [limb(0.9, -0.1, 0.0), hit.arms[1]],
             ..hit
         },
-        EnemyKind::Lord | EnemyKind::BoneAbbot => Pose {
+        EnemyKind::Lord => Pose {
             twist: 0.6,
             bow: 0.15,
             arms: [limb(0.85, -0.5, 0.1), hit.arms[1]],
+            ..hit
+        },
+        EnemyKind::TombGuardian => Pose {
+            bow: 0.4,
+            twist: 0.7,
+            arms: [limb(0.8, -0.15, 0.35), hit.arms[1]],
+            ..hit
+        },
+
+        EnemyKind::BoneAbbot => Pose {
+            bow: 0.15,
+            twist: 0.7,
+            arms: [limb(0.75, -0.4, 0.1), hit.arms[1]],
             ..hit
         },
     };
@@ -646,7 +715,7 @@ fn reeling(who: impl Into<Figure>) -> Pose {
             ..base
         },
         // The club flung up and out, the great body sagging back.
-        EnemyKind::Brute | EnemyKind::TombGuardian | EnemyKind::CaveTroll => Pose {
+        EnemyKind::Brute | EnemyKind::CaveTroll => Pose {
             advance: -0.12,
             pitch: 0.28,
             roll: 0.1,
@@ -666,6 +735,20 @@ fn reeling(who: impl Into<Figure>) -> Pose {
             twist: -0.3,
             nod: 0.6,
             arms: [limb(0.5, 1.3, 0.2), limb(0.6, 1.2, 0.5)],
+            ..base
+        },
+        // Rocked back stiff as a post, one gauntlet torn off the maul and
+        // the other flung out with it.
+        EnemyKind::TombGuardian => Pose {
+            lift: 0.02,
+            advance: -0.12,
+            pitch: 0.22,
+            roll: 0.05,
+            bow: -0.05,
+            twist: 0.25,
+            nod: 0.5,
+            arms: [limb(0.8, 1.1, 0.5), limb(0.4, 1.2, 0.4)],
+            legs: [limb(-0.3, 0.18, 0.3), limb(0.25, 0.18, 0.25)],
             ..base
         },
     };
@@ -720,7 +803,7 @@ fn gait(kind: EnemyKind) -> Gait {
             rock: 0.08,
             lean: 0.03,
         },
-        EnemyKind::Brute | EnemyKind::TombGuardian | EnemyKind::CaveTroll => Gait {
+        EnemyKind::Brute | EnemyKind::CaveTroll => Gait {
             stride: 0.45,
             knee: 0.55,
             arm: 0.2,
@@ -736,6 +819,16 @@ fn gait(kind: EnemyKind) -> Gait {
             twist: 0.04,
             rock: 0.025,
             lean: 0.07,
+        },
+        // The tread of something never meant to walk: short, slow, stiff
+        // steps, all its weight thrown over each, its hands on the maul.
+        EnemyKind::TombGuardian => Gait {
+            stride: 0.38,
+            knee: 0.5,
+            arm: 0.0,
+            twist: 0.05,
+            rock: 0.055,
+            lean: 0.05,
         },
     }
 }
@@ -772,7 +865,7 @@ fn run_gait(kind: EnemyKind) -> Gait {
             rock: 0.09,
             lean: 0.18,
         },
-        EnemyKind::Brute | EnemyKind::TombGuardian | EnemyKind::CaveTroll => Gait {
+        EnemyKind::Brute | EnemyKind::CaveTroll => Gait {
             stride: 0.62,
             knee: 1.05,
             arm: 0.45,
@@ -789,6 +882,15 @@ fn run_gait(kind: EnemyKind) -> Gait {
             twist: 0.06,
             rock: 0.035,
             lean: 0.08,
+        },
+        // The same tread, leant into.
+        EnemyKind::TombGuardian => Gait {
+            stride: 0.55,
+            knee: 0.9,
+            arm: 0.0,
+            twist: 0.08,
+            rock: 0.07,
+            lean: 0.2,
         },
     }
 }
@@ -871,17 +973,21 @@ fn walk(who: impl Into<Figure>, phase: f32) -> Pose {
         // Its belly swings over the foot it is on, after the rest of it.
         EnemyKind::Bloat => pose.swell += 0.05 * (2.0 * phase).sin(),
         // The club stays on the shoulder: that arm hardly swings.
-        EnemyKind::Brute | EnemyKind::TombGuardian | EnemyKind::CaveTroll => {
-            pose.arms[0].swing += gait.arm * s * 0.7
-        }
+        EnemyKind::Brute | EnemyKind::CaveTroll => pose.arms[0].swing += gait.arm * s * 0.7,
         // Bobbing as it drifts, the left hand reaching.
         EnemyKind::Lord | EnemyKind::BoneAbbot => {
             pose.lift += 0.02 * (phase * 0.7).sin();
             pose.arms[1] = limb(0.9, 0.2, 0.5);
         }
+        // Its hands stay on the maul.
+        EnemyKind::TombGuardian => {}
     }
     pose
 }
+
+/// The tomb guardian's arms at a run: the maul held up clear of its feet as
+/// it leans.
+const CARRY: [Limb; 2] = [limb(0.41, -0.61, 0.67), limb(-0.05, -0.79, 1.31)];
 
 /// Running a player down, `phase` radians through the cycle: as a walk,
 /// but the stride longer, the knees folding higher, the free arms pumping
@@ -915,7 +1021,7 @@ fn run(who: impl Into<Figure>, phase: f32) -> Pose {
         EnemyKind::Rat | EnemyKind::Broodmother => pose = scurry(kind, pose, &gait, phase),
         // The club stays on its shoulder, bouncing a little; the free fist
         // pumps.
-        EnemyKind::Brute | EnemyKind::TombGuardian | EnemyKind::CaveTroll => {
+        EnemyKind::Brute | EnemyKind::CaveTroll => {
             pose.arms[0] = ready.arms[0];
             pose.arms[0].swing -= 0.25 * gait.arm * s;
         }
@@ -928,6 +1034,8 @@ fn run(who: impl Into<Figure>, phase: f32) -> Pose {
             pose.arms[0].swing += 0.35 - 0.3 * gait.arm * s;
             pose.arms[1] = limb(1.1 - gait.arm * s, 0.2, 0.4);
         }
+        // The maul hefted a little higher, in both hands still.
+        EnemyKind::TombGuardian => pose.arms = CARRY,
     }
     pose
 }
@@ -1171,6 +1279,38 @@ fn worked_up(who: impl Into<Figure>, feat: Feat) -> Pose {
     let who: Figure = who.into();
     let back = drawn_back(who);
     match (who.kind, feat) {
+        // Sunk on bent knees, both hands heaving the maul up over the helm.
+        (EnemyKind::TombGuardian, Feat::Slam) => Pose {
+            pitch: 0.04,
+            bow: -0.1,
+            twist: 0.0,
+            nod: 0.05,
+            arms: [limb(1.75, 0.7, 1.7), limb(1.76, 1.13, 1.53)],
+            legs: [limb(0.75, 0.3, 1.5), limb(0.9, 0.3, 1.6)],
+            ..back
+        },
+        // The crozier held straight up before it at arm's length, the left
+        // hand swept back.
+        (EnemyKind::BoneAbbot, Feat::Spell) => Pose {
+            pitch: 0.04,
+            bow: -0.1,
+            twist: -0.25,
+            look: 0.2,
+            nod: -0.1,
+            arms: [limb(1.2, 0.1, 0.42), limb(-0.5, 0.5, 0.5)],
+            ..back
+        },
+        // Both arms flung up and wide and the head thrown back, lifting the
+        // dead out of the floor.
+        (EnemyKind::BoneAbbot, Feat::Summons) => Pose {
+            pitch: 0.06,
+            bow: -0.2,
+            twist: 0.0,
+            look: 0.0,
+            nod: -0.4,
+            arms: [limb(2.0, -0.8, 0.0), limb(0.2, 2.2, 0.3)],
+            ..back
+        },
         // Whatever it brings down on the floor held as high as it goes.
         (_, Feat::Slam) => Pose {
             pitch: 0.14,
@@ -1196,6 +1336,36 @@ fn let_go(who: impl Into<Figure>, feat: Feat) -> Pose {
     let who: Figure = who.into();
     let hit = landed(who);
     match (who.kind, feat) {
+        // Down on its right knee behind the maul, its head on the floor.
+        (EnemyKind::TombGuardian, Feat::Slam) => Pose {
+            advance: 0.1,
+            bow: 0.42,
+            twist: 0.0,
+            nod: -0.15,
+            arms: [limb(0.7, -0.75, 0.46), limb(0.21, -0.98, 1.17)],
+            legs: [limb(-0.35, 0.14, 1.0), limb(0.95, 0.16, 1.05)],
+            ..hit
+        },
+        // The crozier thrust out at the player, the left hand with it.
+        (EnemyKind::BoneAbbot, Feat::Spell) => Pose {
+            advance: 0.12,
+            pitch: -0.1,
+            bow: 0.3,
+            twist: 0.2,
+            nod: -0.3,
+            arms: [limb(0.9, 0.0, 0.05), limb(1.3, 0.1, 0.1)],
+            ..hit
+        },
+        // Both arms dropped, the crozier's foot brought down on the floor.
+        (EnemyKind::BoneAbbot, Feat::Summons) => Pose {
+            advance: 0.0,
+            pitch: 0.0,
+            bow: 0.2,
+            twist: 0.0,
+            nod: 0.1,
+            arms: [limb(0.55, 0.2, 1.15), limb(0.3, 0.5, 0.3)],
+            ..hit
+        },
         // Down on the floor with both hands, bent double.
         (_, Feat::Slam) => Pose {
             bow: 0.75,
@@ -1274,7 +1444,7 @@ fn idle(who: impl Into<Figure>, clock: f32) -> Pose {
             pose.look = 0.22 * (clock * 0.4).sin();
         }
         // Heavy breathing, shifting from foot to foot.
-        EnemyKind::Brute | EnemyKind::TombGuardian | EnemyKind::CaveTroll => {
+        EnemyKind::Brute | EnemyKind::CaveTroll => {
             pose.bow += 0.02 * breath;
             pose.roll = 0.025 * (clock * 0.6).sin();
             pose.look = 0.2 * (clock * 0.3).sin();
@@ -1283,6 +1453,11 @@ fn idle(who: impl Into<Figure>, clock: f32) -> Pose {
         EnemyKind::Lord | EnemyKind::BoneAbbot => {
             pose.lift = 0.015 * (clock * 0.9).sin();
             pose.look = 0.15 * (clock * 0.25).sin();
+        }
+        // As still as it lay: it does not breathe, and only the helm turns.
+        EnemyKind::TombGuardian => {
+            pose = stand(who);
+            pose.look = 0.25 * (clock * 0.35).sin();
         }
     }
     pose
