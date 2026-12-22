@@ -146,6 +146,8 @@ Working today:
 - **Strata**: each layer is its own place, going round every four: brown
   cellars, a pale crypt, living caves and a burning deep, each with its own
   stone, air, torchlight, furnishings and mix of enemies.
+- **Particles**: blood, bone chips, sparks, splinters, dust and motes of
+  light, few and small, off whatever is struck, broken, cast or burning.
 - **Look**: a dark dungeon lit by wall torches, with fog, procedural textures
   and models built in code; over the town, a night sky with stars and a
   moon.

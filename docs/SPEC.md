@@ -1663,6 +1663,25 @@ keeps.
   With the ambient it is enough to see the far side of the square and to
   tell a roof from the sky, never enough to dull a fire. The dungeon has
   no sky and is drawn as before.
+- **Particles.** Blows, spells and breakage throw up small flecks that fly,
+  fall and are gone. Flesh struck bleeds, along the blow and by how much of
+  its health the blow took, and more when it kills; drops that land lie on
+  the floor about 8 seconds. What an enemy sheds is in its row (section
+  4.4): blood, bone chips (the skeleton), ichor (the bloat, and a ring of
+  it as it bursts), stone chips (the Tomb Guardian) or cold wisps (the Bone
+  Abbot). The player's own blood falls ahead of them, low in the view. A
+  block, a parry or a melee weapon that meets only a wall throws sparks; a
+  smashed barrel splinters, an urn sheds clay; an arrow chips the wall it
+  strikes; a magic bolt leaves a trail and bursts; a dodge, a charge, a
+  sidestep, a crash and a slam raise dust; a secret door lets grit fall.
+  Motes rise at a new level, at a potion drunk (in its colour) and off an
+  open portal. Unasked, a torch lets an ember fall now and then and a few
+  motes of dust hang in its light, and epic and legendary loot on the floor
+  glints. They are for the eye alone: they roll dice of their own, no save
+  keeps them, and the fight never reads them. There are never more than
+  512, none is thrown beyond 12 tiles or behind a wall, and they hold still
+  while the dungeon is paused. The art direction (`docs/ART.md` 2.4) says
+  how little is enough.
 - **The player's light is what they equip.** A torch held in the off hand
   lights the dark round the player, and a lantern at the belt a bit more,
   with both hands free (section 4.5). With neither, the dungeon is lit by
@@ -1906,7 +1925,7 @@ to hold every one, in the order they are declared. All of it is in
 
 | Thing | Where | A new one takes |
 |---|---|---|
-| Enemy | `bestiary.rs`, `EnemyKind::def` | A kind and its row: stats, charge, sidestep, the burst it goes off in when slain, its feats if it has any (a slam, a spell, a summons), the trophies a boss leaves, whether it takes up weapons, rank (ordinary, sub-boss, boss), share of its rank's spawns in each stratum, the size of its pack if it comes in one (what a kill of it is worth follows from that, `EnemyKind::kill_share`), experience, pay, loot luck, rig and voice. Then the art the row asks for: a rig in `models` (model, joints, body, elite gear), a skin as a row of the texture layers, its sounds. And its arm in each pose in `anim.rs`, which the compiler lists. |
+| Enemy | `bestiary.rs`, `EnemyKind::def` | A kind and its row: stats, charge, sidestep, the burst it goes off in when slain, its feats if it has any (a slam, a spell, a summons), the trophies a boss leaves, whether it takes up weapons, rank (ordinary, sub-boss, boss), share of its rank's spawns in each stratum, the size of its pack if it comes in one (what a kill of it is worth follows from that, `EnemyKind::kill_share`), experience, pay, loot luck, rig, what it sheds when struck and voice. Then the art the row asks for: a rig in `models` (model, joints, body, elite gear), a skin as a row of the texture layers, its sounds. And its arm in each pose in `anim.rs`, which the compiler lists. |
 | Class | `classes.rs`, `Class::def` | A kind and its row: name, save word, what it is known for, starting attributes and the two it leans on, the attribute its damage comes from, its weapon, off-hand piece and back pieces, what its bare hands add, the base its starting chest piece is made as, its potions, whether it spends mana, its passive, its emblem in strokes, and the perk numbers of saves from before keys (none for a new class). Then its weapons (a row's `class`), its traits, its perk list in `training.rs` and the enchants that do not suit it, each in its own table. The class screen has room for four cards, closing up on a narrow window. |
 | Weapon | `weapons.rs`, `WeaponKind::def` | A kind and its row: name, save word, attack, handedness, class, name words, damage per second, how it handles in the player's hand and in an enemy's, how often an enemy carries it, model, icon, grip, sound and how it moves in the player's hands. Then a model, an icon and its moves (`moves/`): a set for one that is swung, in `one_handed.rs` or `two_handed.rs`, or its ways of shooting, in `shooting.rs`. `--hold <name> --moves <file.png>` pictures them all. A new grip or sound family only if none fits. |
 | Weapon form | `forms.rs`, `Form::def` | A kind and its row: name, the kind of weapon it is, how often it is made, its share of the kind's damage, the attribute it favours. Then its model, in `models/arsenal/`, about the size of the kind's others. Its picture and its place in the hand follow from that. |
@@ -1920,6 +1939,7 @@ to hold every one, in the order they are declared. All of it is in
 | Potion or other consumable | `items.rs`, `Consumable::def` | A kind and its row: name, key, worth, what it says it does. Then what using it does (`potions.rs`), a model, an icon, and where it is found and sold. |
 | Trained perk | `training.rs`, a `PerkDef` in its class's list | One row: key, name, what it says, sigil, level, price, effects. And the sigil's picture. The class screen has room for six lines to a class, the perks and the skills together. |
 | Skill | `skills.rs`, `Skill::def` | A kind and its row: name, what it says, key, cost in stamina or mana, cooldown, what it needs in hand, windup and recovery, sigil. Then what it does as it lands, its arm in `Combat::land_skill`, which the compiler lists; a row in its class's training list (`training.rs`) with its save key, level and price; the sigil's picture, which is its well on the HUD too; its sounds, its arms in `skill_started_cue` and `skill_landed_cue` in `sound/mod.rs`, which the compiler lists; and its motion in the hand in `moves/` (`skill_overlay`, or the melee, bow or staff pose it changes), which the compiler does not list, since a skill with no motion of its own is left at the weapon's. Each class has one skill to a key, or none at all (the Monk). |
+| Particle effect | `particles.rs`, `Effect::def` | A kind and its row: how many flecks, how fast, how far they spread and from how wide a place, gravity, drag, life, size, shape, whether they gather out of nothing, three colours, whether they are lit or glow, and whether they lie on the floor or are gone when they reach it. Then whatever sets it off, with one call to `Particles::burst`: an event of the fight in `particles/hooks.rs`, or anywhere else that has the world. Poison, Raise and Gunsmoke have rows and nothing yet that sets them off. |
 | Stratum | `strata.rs`, `Stratum::def` | A kind and its row: name, the stone of its passages (three walls and three floors that fit beside each other, a ceiling, a tint, whether beams cross it), its ambient, fog and torch colours, how often a room was each thing, and its litter. Then the texture layers it names, and its column in each enemy's `share` (`bestiary.rs`). |
 | Trait | `traits.rs`, `Trait::def` | A kind and its row: name, key, class, what it gives and costs, sigil, effects. Then its arm in what a kill, a tick and the gauge do, which the compiler lists. The class screen has room for two to a class. |
 | Texture layer | `textures/mod.rs`, `LAYERS` | A number and a row: name, what paints it, whether it is a patched picture or a finish that must tile. |

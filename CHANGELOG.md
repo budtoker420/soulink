@@ -11,6 +11,21 @@ spec (`docs/SPEC.md`) holds the current ones.
 
 ### 22 December 2026
 
+#### Blood, sparks and dust
+
+- **Blows throw something up.** Flesh bleeds, more for a harder blow and
+  most for a kill, and the drops lie on the floor for some seconds. A
+  skeleton sheds chips of bone, a bloat its ichor, the Tomb Guardian stone
+  and the Bone Abbot cold light. Your own blood falls low in the view.
+- **Steel sparks** on a block, a parry and a wall; barrels splinter, urns
+  shed clay, arrows chip stone, and magic bolts leave a trail and burst.
+- **Dust** at a dodge, a charge, a crash and a slam, and grit when a secret
+  door opens. Embers fall from torches and a little dust hangs in their
+  light.
+- **Motes** at a new level, a potion drunk, an open portal, and off epic and
+  legendary loot on the floor.
+- Only the look has changed: the same seed plays, drops and saves the same.
+
 #### Every weapon moves as itself
 
 - **Each of the eleven kinds of weapon has animations of its own.** All the
