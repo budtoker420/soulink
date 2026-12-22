@@ -2127,20 +2127,25 @@ mod tests {
     fn kinds_are_level_in_damage_over_time() {
         let dps = |kind| weapon_mid(kind, Rarity::Common, 1) / attack_time(kind);
         for kind in WeaponKind::ALL {
-            if kind != WeaponKind::Bow {
+            if kind.attack() != crate::items::AttackKind::Ranged {
                 assert!((16.5..=19.5).contains(&dps(kind)), "{kind:?} {}", dps(kind));
             }
         }
-        // The bow, loosed from safety, deals about three quarters of what a
-        // sword does.
-        let bow = dps(WeaponKind::Bow) / dps(WeaponKind::Sword);
-        assert!((0.7..=0.75).contains(&bow), "{bow}");
+        // The bows, loosed from safety, deal about three quarters of what a
+        // sword does: the crossbow's slow, heavy bolt as much over time as
+        // the bow's arrows.
+        for kind in [WeaponKind::Bow, WeaponKind::Crossbow] {
+            let bow = dps(kind) / dps(WeaponKind::Sword);
+            assert!((0.7..=0.75).contains(&bow), "{kind:?} {bow}");
+        }
         // Slower kinds hit harder.
         let mut melee = [
             WeaponKind::Sword,
             WeaponKind::Axe,
             WeaponKind::Mace,
             WeaponKind::Greataxe,
+            WeaponKind::Spear,
+            WeaponKind::Warhammer,
         ];
         melee.sort_by(|a, b| attack_time(*a).total_cmp(&attack_time(*b)));
         let hits: Vec<f32> = melee
@@ -2154,7 +2159,8 @@ mod tests {
     fn a_common_weapon_alone_falls_behind_its_depth() {
         // A common one-hander, bow or magic weapon, rolled anywhere in its
         // range, before the attributes, fells an ordinary first-floor
-        // skeleton in four to eight blows, the greataxe in three or four.
+        // skeleton in four to eight blows; the slow, heavy kinds (the
+        // greataxe, the warhammer and the crossbow) in three or four.
         let mut rng = Rng::new(12);
         let mut ids = ItemIds::new();
         let mean_blows = |depth: u32, kind, rng: &mut Rng, ids: &mut ItemIds| {
@@ -2163,11 +2169,8 @@ mod tests {
             let all: Vec<u32> = (0..20)
                 .map(|_| blows(mid_damage(&smith.weapon(kind, Rarity::Common)), skeleton))
                 .collect();
-            let band = if kind == WeaponKind::Greataxe {
-                3..=4
-            } else {
-                4..=8
-            };
+            let heavy = attack_time(kind) >= attack_time(WeaponKind::Greataxe);
+            let band = if heavy { 3..=4 } else { 4..=8 };
             if depth == 1 {
                 for n in &all {
                     assert!(band.contains(n), "{kind:?}: {n} blows");

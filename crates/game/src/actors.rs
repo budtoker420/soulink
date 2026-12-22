@@ -1050,6 +1050,11 @@ pub fn ground_item_look(item: &Item, pos: Vec2, time: f32) -> GroundLook {
     // tipped over onto a flat. A torch is held the same way, and lies down
     // the same way.
     let laid = match item.kind {
+        // A crossbow rests on its belly, its prod level, as it stands.
+        ItemKind::Weapon {
+            kind: WeaponKind::Crossbow,
+            ..
+        } => Mat4::IDENTITY,
         ItemKind::Weapon { .. }
         | ItemKind::OffHand {
             kind: OffHandKind::Torch,
@@ -2121,8 +2126,14 @@ mod tests {
             assert_eq!(ground_model(&thing), held_model(weapon));
             let look = ground_item_look(&thing, Vec2::ZERO, 0.0);
             let part = look.parts().next().unwrap();
-            // The held model's length (+Y) lies along the floor.
-            let length = part.transform.transform_vector3(Vec3::Y);
+            // The held model's length (its longest side: +Y, or a
+            // crossbow's Z) lies along the floor.
+            let size = {
+                let (lo, hi) = models::bounds(part.model);
+                hi - lo
+            };
+            let along = if size.z > size.y { Vec3::Z } else { Vec3::Y };
+            let length = part.transform.transform_vector3(along);
             assert!(length.y.abs() < 1e-4 * length.length(), "{weapon:?}");
         }
     }

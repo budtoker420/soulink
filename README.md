@@ -67,7 +67,10 @@ Working today:
   to be sidestepped, dodged or parried.
 - **Loot**: generated items with rarities, equipment slots (the back among
   them, for a cloak or a quiver), a backpack and a belt, chests, drops,
-  potions, and an inventory screen with a character sheet.
+  potions, and an inventory screen with a character sheet. Eleven kinds of
+  weapon: the Barbarian's sword, axe, mace, greataxe, spear and
+  warhammer, the Ranger's bow and crossbow, the Mage's staff and wand, and
+  the Monk's quarterstaff.
 - **Gear**: every piece but a weapon is made as one of fifty-eight bases.
   Armour comes in plate, mail, leather and cloth for every slot (a helm, a
   coif, a hood or a cowl for the head): plate turns the most, and leather
@@ -151,7 +154,7 @@ Working today:
   was left, floor and all. Death deletes it.
 - **Starting a run**: the game opens on the saved characters, or on the
   class screen if there are none; choosing a class begins a new run.
-- **Tooling**: around 1,370 unit tests, and command-line flags that render a
+- **Tooling**: around 1,400 unit tests, and command-line flags that render a
   screenshot, a model, the textures or the sounds without anyone at the keyboard.
 
 Not built yet: the Ranger's Steampunk trait (after 1.0).

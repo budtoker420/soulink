@@ -7028,11 +7028,11 @@ mod tests {
             assert!(heavy.windup > light.windup, "{pair:?}");
             assert!(heavy.recover > light.recover, "{pair:?}");
         }
-        // Bows, staves and wands shoot; nothing else does.
+        // Bows, crossbows, staves and wands shoot; nothing else does.
         for weapon in WeaponKind::ALL {
             let shoots = matches!(
                 weapon,
-                WeaponKind::Bow | WeaponKind::Staff | WeaponKind::Wand
+                WeaponKind::Bow | WeaponKind::Staff | WeaponKind::Wand | WeaponKind::Crossbow
             );
             assert_eq!(Arms::of(weapon).volley.is_some(), shoots, "{weapon:?}");
         }

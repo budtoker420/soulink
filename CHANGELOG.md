@@ -135,6 +135,42 @@ spread over the class screen, the loot, the merchant and the saves.
   tables from the start, and a rarity's row now says what a valuable of it
   is made of and is worth.
 
+#### Three new kinds of weapon
+
+- **The spear**, the Barbarian's: two-handed, the longest reach in the
+  game (1.65 tiles) in the narrowest arc (22 degrees either side), quick
+  to come back (0.15 s windup, 0.34 s recovery), and it shoves little. It
+  deals 19 a second, as the greataxe does, so its thrust hits about as
+  hard as a sword's cut.
+- **The warhammer**, the Barbarian's: two-handed, the slowest blow there is
+  (0.3 s windup, 0.7 s recovery) and the heaviest, with the most impact
+  (30) and knockback (0.6) of any weapon, so it breaks a foe's footing
+  soonest; it reaches only 1.2 tiles and deals 17.5 a second, a little
+  less than the greataxe, for that.
+- **The crossbow**, the Ranger's: two-handed and ranged, quick to loose and
+  slow to span (0.32 s and 0.95 s), its bolt flying at 24 tiles a second
+  and 15 tiles far, against the bow's 16 and 11, and hitting about twice
+  as hard as an arrow, so over time it deals what the bow does, 13 a
+  second. It counts as a bow: the Ranger's Volley and Piercing Shot, Steady
+  Aim and Quick Draw all take it, and its enchants are the bow's.
+- **In the dungeon.** Skeletons carry them too: a few a spear from the
+  first floor, and from the second a few a warhammer (elites often) or a
+  crossbow. A Skeleton Crossbowman stands off and shoots as an archer does,
+  from 9 tiles, its bolt at 14 tiles a second; a spearman reaches furthest
+  of all; a skeleton with a warhammer hits hardest of all and is slowest to
+  swing.
+- **Seen and heard.** Each has its own model, held in first person and by a
+  skeleton and lying on the floor (the crossbow on its belly, its prod
+  level), and its own icon. The spear sounds as the sword does, the
+  warhammer as the mace and the greataxe, the crossbow as the bow. The
+  spear and the warhammer are swung in first person as the other melee
+  weapons are; the crossbow is raised and loosed as the bow is.
+- **Loot and the merchant.** They are found and sold as the class's other
+  weapons are, and the balance over two layers holds for them: about five
+  thrusts of a spear to fell a skeleton, about three blows of a warhammer
+  or three or four crossbow bolts, and the sub-boss and boss fall as fast
+  as to the sword and the bow.
+
 ### 21 December 2026
 
 #### Two skills for every class

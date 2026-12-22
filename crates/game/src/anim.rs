@@ -2061,8 +2061,8 @@ mod tests {
             } else {
                 part::RIGHT
             };
-            // The bow is in the left hand; everything else in the right.
-            assert_eq!(side == part::LEFT, weapon == WeaponKind::Bow);
+            // A bow is in the left hand; everything else in the right.
+            assert_eq!(side == part::LEFT, weapon.def().hold == Hold::Bow);
             for name in POSE_NAMES {
                 let pose = armed_pose(weapon, name);
                 let (grip, way) = weapon_in(weapon, &pose);

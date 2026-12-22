@@ -26,6 +26,7 @@ use crate::{
     textures::{Rect, layer},
 };
 
+mod armoury;
 mod brute;
 mod clutter;
 mod fixtures;
@@ -55,8 +56,9 @@ pub use self::props::{CHEST_HINGE, SCONCE_FLAME_BASE};
 pub use self::square::LANTERN_FLAME;
 pub use self::townsfolk::{TOWNSFOLK, build_townsfolk, townsfolk};
 use self::{
-    brute::*, clutter::*, fixtures::*, furniture::*, ghoul::*, kit::*, lights::*, loot::*, lord::*,
-    portal::*, props::*, skeleton::*, square::*, townsfolk::*, treasure::*, weapons::*, windows::*,
+    armoury::*, brute::*, clutter::*, fixtures::*, furniture::*, ghoul::*, kit::*, lights::*,
+    loot::*, lord::*, portal::*, props::*, skeleton::*, square::*, townsfolk::*, treasure::*,
+    weapons::*, windows::*,
 };
 
 /// Everything that has a model.
@@ -246,10 +248,17 @@ pub enum Model {
     Showcase,
     /// A monk's quarterstaff: a long plain haft shod in iron at both ends.
     Quarterstaff,
+    /// A two-handed war spear, held like the greataxe.
+    Spear,
+    /// A two-handed warhammer, held like the greataxe.
+    Warhammer,
+    /// A spanned crossbow, held like the bow: its fore-grip on the origin,
+    /// shooting along -Z, its prod across X.
+    Crossbow,
 }
 
 impl Model {
-    pub const ALL: [Model; 72] = [
+    pub const ALL: [Model; 75] = [
         Model::Skeleton,
         Model::Ghoul,
         Model::Brute,
@@ -322,6 +331,9 @@ impl Model {
         Model::Jeweller,
         Model::Showcase,
         Model::Quarterstaff,
+        Model::Spear,
+        Model::Warhammer,
+        Model::Crossbow,
     ];
 
     /// Things that lie on the floor as loot, each built resting on y = 0
@@ -420,6 +432,9 @@ impl Model {
             Model::Jeweller => "jeweller",
             Model::Showcase => "showcase",
             Model::Quarterstaff => "quarterstaff",
+            Model::Spear => "spear",
+            Model::Warhammer => "warhammer",
+            Model::Crossbow => "crossbow",
         }
     }
 
@@ -670,6 +685,9 @@ pub fn build(model: Model) -> MeshData {
         Model::Jeweller => jeweller(&mut art),
         Model::Showcase => showcase(&mut art),
         Model::Quarterstaff => quarterstaff(&mut art),
+        Model::Spear => spear(&mut art),
+        Model::Warhammer => warhammer(&mut art),
+        Model::Crossbow => crossbow(&mut art),
     }
     art.mesh
 }

@@ -2060,11 +2060,18 @@ pub(crate) mod in_the_world {
         const SEEDS: u64 = 12;
 
         /// The kinds of weapon measured for `class`: for the Barbarian a
-        /// one-handed sword and a greataxe, the quickest and the slowest.
+        /// one-handed sword and a greataxe, the quickest and the slowest of
+        /// the old kinds, and the spear and the warhammer; for the Ranger
+        /// both bows.
         fn kinds(class: Class) -> &'static [WeaponKind] {
             match class {
-                Class::Barbarian => &[WeaponKind::Sword, WeaponKind::Greataxe],
-                Class::Ranger => &[WeaponKind::Bow],
+                Class::Barbarian => &[
+                    WeaponKind::Sword,
+                    WeaponKind::Greataxe,
+                    WeaponKind::Spear,
+                    WeaponKind::Warhammer,
+                ],
+                Class::Ranger => &[WeaponKind::Bow, WeaponKind::Crossbow],
                 Class::Mage => &[WeaponKind::Staff, WeaponKind::Wand],
                 Class::Monk => &[WeaponKind::Quarterstaff],
             }

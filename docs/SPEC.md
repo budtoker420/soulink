@@ -369,12 +369,14 @@ keeps.
   the first floor, about a third (27% to 39%) by the first layer's boss,
   and about two fifths through the second layer; of a boss's blow it never
   turns as much as a quarter.
-- Bows, staves and wands keep shooting while the button is held. They have
-  no chain, no heavy and no guard; they dodge like anyone, and sprint
-  between shots. A shot flies 11 tiles from a bow, 9 from a staff and 8
-  from a wand, at 16, 9 and 12 tiles a second, from just ahead of the
-  player: the bow a little further than an enemy archer's 8, and the edge
-  of a room about the edge of the fight.
+- Bows, crossbows, staves and wands keep shooting while the button is
+  held. They have no chain, no heavy and no guard; they dodge like anyone,
+  and sprint between shots. A shot flies 11 tiles from a bow, 15 from a
+  crossbow, 9 from a staff and 8 from a wand, at 16, 24, 9 and 12 tiles a
+  second, from just ahead of the player: the bow a little further than an
+  enemy archer's 8, and the edge of a room about the edge of the fight. A
+  crossbow's bolt costs the stamina an arrow does; it is quick to loose
+  (0.32 s) and slow to span again (0.95 s).
 - **(proposed)** **Mana.** A cast costs 6.2 mana with a staff and 2.8
   with a wand; an empty pool fizzles. Mana comes back at 3 a second, before
   perks (Wellspring, section 4.6). A Mage's full pool on the first floor
@@ -528,8 +530,9 @@ keeps.
   the sub-boss keeps its club and the boss its greatsword. Which skeleton
   carries what is rolled from the floor's seed: about a third come
   bare-handed, most of the rest carry a sword, an axe or a mace, about one
-  in seven a bow, a few a greataxe, and from the second floor down a few a
-  staff or a wand. Elites are nearly always armed, often with a greataxe.
+  in seven a bow, a few a greataxe or a spear, and from the second floor
+  down a few a staff, a wand, a crossbow or a warhammer. Elites are nearly
+  always armed, often with a greataxe, a warhammer or a sword.
 - A weapon changes how its skeleton fights, against the same skeleton
   bare-handed (damage 21, reach 0.45, windup 0.45 s, recovery 0.8 s):
 
@@ -542,13 +545,22 @@ keeps.
   | Bow | 0.85 x | shoots | 2 x | 1.5 x | |
   | Staff | 1.2 x | shoots | 2.6 x | 2 x | |
   | Wand | 0.6 x | shoots | 1.5 x | 1.2 x | |
+  | Spear | 1.25 x | 1.15 | 1.2 x | 0.95 x | 25 |
+  | Warhammer | 2 x | 0.8 | 2.3 x | 1.8 x | 60 |
+  | Crossbow | 1.4 x | shoots | 2.4 x | 2.4 x | |
 
   The heavier the weapon, the harder the blow and the longer the warning.
-- **Archers and mages.** A skeleton with a bow, a staff or a wand does not
-  close in: with a clear line to the player within 8 tiles (7 for a wand) it
-  stops and draws or casts, turning to follow the player for the first 85%
-  of the windup, then looses along its facing. An arrow flies at 11 tiles a
-  second, a staff's bolt at 6.5 and a wand's at 9, all slower than the
+  A spearman reaches furthest of all, in a narrow thrust; a skeleton with a
+  warhammer hits hardest and is slowest to swing. Each carries it as a
+  greataxe is carried, and a crossbowman holds his as an archer holds a
+  bow, levelled at arm's length to loose.
+- **Archers and mages.** A skeleton with a bow, a crossbow, a staff or a
+  wand does not close in: with a clear line to the player within 8 tiles
+  (9 for a crossbow, 7 for a wand) it stops and draws or casts, turning to
+  follow the player for the first 85% of the windup, then looses along its
+  facing. The HUD names it a Skeleton Archer, a Skeleton Crossbowman or a
+  Skeleton Mage. An arrow flies at 11 tiles a second, a crossbow's bolt at
+  14, a staff's bolt at 6.5 and a wand's at 9, all slower than the
   player's own, so one seen coming can be stepped out of. A staff's bolt
   bursts where it lands and deals 60% of its damage to a player within 0.9
   tiles. A shot reaches the player as a blow does: it can be dodged through,
@@ -593,8 +605,8 @@ keeps.
   are plain tools: always common, with no armour, no bonuses and no
   enchants, made the same and worth the same on every floor. A **torch** is
   an off-hand piece: held, it lights the dark round the player, but it
-  takes the place of a shield or a focus, and a bow, a greataxe or a staff
-  leaves no hand for it. A **lantern** hangs at the belt in a slot of its
+  takes the place of a shield or a focus, and a bow, a crossbow, a
+  greataxe, a spear, a warhammer or a staff leaves no hand for it. A **lantern** hangs at the belt in a slot of its
   own, the fifteenth, which takes no hand and nothing else's place, and
   lights a little more than a torch, with both hands left free. With both,
   the lantern's light is the one that counts; one in the pack lights
@@ -698,9 +710,16 @@ keeps.
   for each second of its own attack time, so a slow greataxe hits about
   twice as hard as a quick sword and the two are level over a fight. A
   common weapon on the first floor deals, a second: 18 with a sword, an axe
-  or a mace, 19 with a greataxe or a quarterstaff, 13 with a bow (about a
+  or a mace, 19 with a greataxe, a spear or a quarterstaff, 17.5 with a warhammer (a little
+  less, for the footing it breaks), 13 with a bow or a crossbow (about a
   quarter less than a sword, for fighting from range), 17 with a staff and
-  19 with a wand.
+  19 with a wand. So the spear's quick thrust hits about as hard as a
+  sword's cut, and the crossbow's slow bolt about twice as hard as an
+  arrow and the warhammer's blow a little harder than a greataxe's. The
+  spear reaches furthest of anything (1.65 tiles) in the narrowest arc (22
+  degrees either side) and shoves least; the warhammer reaches 1.2 tiles,
+  the least of the two-handers, and has the most impact and knockback of
+  all, so its blows break a foe's footing soonest.
   An uncommon hits 1.15 times as hard, a rare 1.3, an epic 1.5 and a
   legendary 1.75, and each floor further down adds 10%: slower than enemy
   health grows, so a player keeps level only with rarer finds, attribute
@@ -726,8 +745,8 @@ keeps.
 
     | Piece | May carry |
     |---|---|
-    | Sword, axe, mace, greataxe, quarterstaff | Leeching, Runed, Sundering, Cruel, Flurry, Giant-slayer, Berserk, Plunder |
-    | Bow | Leeching, Runed, Sundering, Cruel, Flurry, Ambush, Giant-slayer, Steady |
+    | Sword, axe, mace, greataxe, quarterstaff, spear, warhammer | Leeching, Runed, Sundering, Cruel, Flurry, Giant-slayer, Berserk, Plunder |
+    | Bow, crossbow | Leeching, Runed, Sundering, Cruel, Flurry, Ambush, Giant-slayer, Steady |
     | Staff, wand | Leeching, Sundering, Cruel, Flurry, Ambush, Giant-slayer, Steady, Siphoning |
     | Shield | Thorns, Riposte, Reaver |
     | Focus | Siphoning, Vigil, Mending, Scholar |
@@ -1095,7 +1114,9 @@ keeps.
     by whatever quickens the weapon. Skills work in [Town] as in the
     dungeon.
   - **Refused.** Otherwise it does not start, nothing is spent, and a line
-    on the screen says why: "Whirl is not ready", "Volley needs a bow",
+    on the screen says why: "Whirl is not ready", "Volley needs a bow" (a
+    crossbow is a bow for this, and for every perk and skill that asks for
+    one),
     "Too winded for Whirl" (and the stamina bar flashes) or "Not enough
     mana for Nova" (and the cast fizzles as an empty cast does). The
     cooldown is asked about first, then what is in hand, then the cost.
@@ -1135,7 +1156,7 @@ keeps.
   | Class | Identity |
   |---|---|
   | Barbarian | Heavy hitter but slow. |
-  | Ranger | Excels with bows. Guns come only with the Steampunk trait. |
+  | Ranger | Excels with bows, the crossbow among them. Guns come only with the Steampunk trait. |
   | Mage | A master of magic but physically incapable. |
   | Monk | Tanky, with limited weaponry. |
 
@@ -1670,7 +1691,7 @@ currency to the next one.
 
 - The town's real name. "[Town]" stays for now.
 - Can the Barbarian and the Mage use any weapon, or only their own kind? (The
-  Ranger is settled: bows only.)
+  Ranger is settled: bows only, the crossbow among them.)
 - What do "stealth" (Dexterity) and "spell memory" (Intelligence) mean in
   play? Neither has a system yet.
 - Whether the six skills proposed in section 4.6, two for each class at

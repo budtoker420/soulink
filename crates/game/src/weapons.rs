@@ -37,6 +37,12 @@ pub enum WeaponKind {
     Wand,
     /// Two-handed, melee: the Monk's.
     Quarterstaff,
+    /// Two-handed: the longest reach, a narrow thrust.
+    Spear,
+    /// Two-handed: the slowest and heaviest blow there is.
+    Warhammer,
+    /// Two-handed, ranged: a bow for the Ranger, slow to span.
+    Crossbow,
 }
 
 /// Everything about one kind of weapon that is not the item's own roll.
@@ -102,7 +108,7 @@ pub struct Spawn {
 
 impl WeaponKind {
     /// Every kind of weapon, in the order loot and spawns roll them.
-    pub const ALL: [WeaponKind; 8] = [
+    pub const ALL: [WeaponKind; 11] = [
         WeaponKind::Sword,
         WeaponKind::Axe,
         WeaponKind::Mace,
@@ -111,6 +117,9 @@ impl WeaponKind {
         WeaponKind::Staff,
         WeaponKind::Wand,
         WeaponKind::Quarterstaff,
+        WeaponKind::Spear,
+        WeaponKind::Warhammer,
+        WeaponKind::Crossbow,
     ];
 
     /// Its row in the table. Each row is a constant the compiler keeps for
@@ -490,6 +499,152 @@ impl WeaponKind {
                 view: ViewPose::Swung,
                 preview: 1.1,
             },
+            // The longest reach there is, in a narrow thrust that comes
+            // quickly back; it holds a foe off rather than throwing it.
+            Self::Spear => &WeaponDef {
+                name: "Spear",
+                save_key: "spear",
+                attack: AttackKind::Melee,
+                two_handed: true,
+                class: Class::Barbarian,
+                names: &["Spear", "Pike", "Partisan"],
+                damage_per_second: 19.0,
+                handling: Weapon {
+                    attack: Attack::Melee,
+                    damage: 0.0,
+                    reach: 1.65,
+                    half_arc: 22.0 * PI / 180.0,
+                    windup: 0.15,
+                    recover: 0.34,
+                    knockback: 0.14,
+                    impact: 9.0,
+                    shot_speed: 0.0,
+                    shot_range: 0.0,
+                    splash: 0.0,
+                    mana_cost: 0.0,
+                },
+                arms: Arms {
+                    damage: 1.25,
+                    reach: 1.15,
+                    windup: 1.2,
+                    recover: 0.95,
+                    half_arc: 25.0,
+                    volley: None,
+                },
+                spawn: Spawn {
+                    ordinary: 6.0,
+                    elite: 8.0,
+                    from_depth: 0,
+                },
+                enemy_title: None,
+                model: Model::Spear,
+                icon: &art::SPEAR,
+                hold: Hold::TwoHand,
+                hand: Hand::Light,
+                view: ViewPose::Swung,
+                preview: 1.15,
+            },
+            // The slowest and heaviest: short for a two-hander, and every
+            // blow breaks a foe's footing.
+            Self::Warhammer => &WeaponDef {
+                name: "Warhammer",
+                save_key: "warhammer",
+                attack: AttackKind::Melee,
+                two_handed: true,
+                class: Class::Barbarian,
+                names: &["Warhammer", "Maul", "Sledge"],
+                // A little less over time than the greataxe, for the poise
+                // it breaks; and a blow no heavier than its finisher can bear
+                // without felling a ghoul outright.
+                damage_per_second: 17.5,
+                handling: Weapon {
+                    attack: Attack::Melee,
+                    damage: 0.0,
+                    reach: 1.2,
+                    half_arc: 55.0 * PI / 180.0,
+                    windup: 0.3,
+                    recover: 0.7,
+                    knockback: 0.6,
+                    impact: 30.0,
+                    shot_speed: 0.0,
+                    shot_range: 0.0,
+                    splash: 0.0,
+                    mana_cost: 0.0,
+                },
+                arms: Arms {
+                    damage: 2.0,
+                    reach: 0.8,
+                    windup: 2.3,
+                    recover: 1.8,
+                    half_arc: 60.0,
+                    volley: None,
+                },
+                // Only from the second floor down.
+                spawn: Spawn {
+                    ordinary: 2.0,
+                    elite: 14.0,
+                    from_depth: 2,
+                },
+                enemy_title: None,
+                model: Model::Warhammer,
+                icon: &art::WARHAMMER,
+                hold: Hold::TwoHand,
+                hand: Hand::Heavy,
+                view: ViewPose::Swung,
+                preview: 1.0,
+            },
+            // Slow to span, its bolt flying faster and further than an
+            // arrow and hitting far harder, so it is level with the bow
+            // over time.
+            Self::Crossbow => &WeaponDef {
+                name: "Crossbow",
+                save_key: "crossbow",
+                attack: AttackKind::Ranged,
+                two_handed: true,
+                class: Class::Ranger,
+                names: &["Crossbow", "Arbalest", "Latchbow"],
+                damage_per_second: 13.0,
+                handling: Weapon {
+                    attack: Attack::Ranged,
+                    damage: 0.0,
+                    reach: 1.15,
+                    half_arc: 50.0 * PI / 180.0,
+                    windup: 0.32,
+                    recover: 0.95,
+                    knockback: 0.22,
+                    impact: 16.0,
+                    shot_speed: 24.0,
+                    shot_range: 15.0,
+                    splash: 0.0,
+                    mana_cost: 0.0,
+                },
+                arms: Arms {
+                    damage: 1.4,
+                    reach: 0.0,
+                    windup: 2.4,
+                    recover: 2.4,
+                    half_arc: 20.0,
+                    volley: Some(Volley {
+                        shot: ShotKind::Arrow,
+                        range: 9.0,
+                        speed: 14.0,
+                        splash: 0.0,
+                    }),
+                },
+                // Only from the second floor down.
+                spawn: Spawn {
+                    ordinary: 4.0,
+                    elite: 6.0,
+                    from_depth: 2,
+                },
+                enemy_title: Some("Skeleton Crossbowman"),
+                model: Model::Crossbow,
+                icon: &art::CROSSBOW,
+                hold: Hold::Bow,
+                hand: Hand::Bow,
+                view: ViewPose::Bow,
+                preview: 1.0,
+            },
         }
     }
 
@@ -506,7 +661,7 @@ impl WeaponKind {
     }
 
     /// The weapons `class` fights with, in [`WeaponKind::ALL`]'s order. The
-    /// Ranger uses bows only (spec 4.6).
+    /// Ranger uses bows only, the crossbow among them (spec 4.6).
     pub fn of_class(class: Class) -> Vec<WeaponKind> {
         Self::ALL
             .into_iter()
@@ -548,7 +703,10 @@ mod tests {
             WeaponKind::Bow => Some(WeaponKind::Staff),
             WeaponKind::Staff => Some(WeaponKind::Wand),
             WeaponKind::Wand => Some(WeaponKind::Quarterstaff),
-            WeaponKind::Quarterstaff => None,
+            WeaponKind::Quarterstaff => Some(WeaponKind::Spear),
+            WeaponKind::Spear => Some(WeaponKind::Warhammer),
+            WeaponKind::Warhammer => Some(WeaponKind::Crossbow),
+            WeaponKind::Crossbow => None,
         };
         let mut declared = vec![WeaponKind::Sword];
         while let Some(k) = declared.last().copied().and_then(next) {
@@ -598,6 +756,9 @@ mod tests {
             (WeaponKind::Staff, "staff"),
             (WeaponKind::Wand, "wand"),
             (WeaponKind::Quarterstaff, "quarterstaff"),
+            (WeaponKind::Spear, "spear"),
+            (WeaponKind::Warhammer, "warhammer"),
+            (WeaponKind::Crossbow, "crossbow"),
         ] {
             assert_eq!(k.def().save_key, key);
         }
