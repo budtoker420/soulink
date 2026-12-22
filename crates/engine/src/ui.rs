@@ -284,8 +284,9 @@ impl Ui {
         self.rect(x + w - tx, y + ty, tx, h - 2.0 * ty, color);
     }
 
-    /// Text with its top-left corner at (`x`, `y`), each font pixel a
-    /// `scale` x `scale` block (0 counts as 1). `\n` starts a new line.
+    /// Text with its top-left corner at (`x`, `y`), each font pixel
+    /// `scale` pixels across (0 counts as 1): pixels at 1, and from 2 up
+    /// written smoothly with a pen (see [`crate::font`]). `\n` starts a new line.
     /// Characters outside printable ASCII draw as a hollow box. The position
     /// is rounded to whole pixels so glyphs stay crisp.
     pub fn text(&mut self, x: f32, y: f32, scale: u32, color: impl Into<Color>, text: &str) {
@@ -447,11 +448,11 @@ impl Ui {
             let mut pen = left;
             for c in line.chars().filter(|&c| c != '\r') {
                 if !font::is_blank(c) {
-                    let (u, v) = font::atlas_origin(font::glyph_index(c));
-                    let (u, v) = (u as f32, v as f32);
+                    let (u, v, w, h) = font::atlas_rect(font::glyph_index(c), scale);
+                    let [u, v, w, h] = [u, v, w, h].map(|t| t as f32);
                     self.quad(
                         [pen, line_top, pen + gw, line_top + gh],
-                        [u, v, u + GLYPH_WIDTH as f32, v + GLYPH_HEIGHT as f32],
+                        [u, v, u + w, v + h],
                         color,
                         0,
                         MODE_GLYPH,
@@ -691,7 +692,7 @@ mod tests {
         let mut ui = Ui::new(100, 100);
         ui.text(0.0, 0.0, 1, Color::WHITE, "é\t\u{1F480}\0");
         assert_eq!(ui.quad_count(), 4);
-        let (u, v) = font::atlas_origin(font::PLACEHOLDER);
+        let (u, v, ..) = font::atlas_rect(font::PLACEHOLDER, 1);
         for q in ui.vertices().chunks(4) {
             assert_eq!(q[0].uv, [u as f32, v as f32]);
             assert_eq!(q[0].mode, MODE_GLYPH);
@@ -703,9 +704,9 @@ mod tests {
         let mut ui = Ui::new(100, 100);
         ui.text(4.0, 6.0, 3, Color::WHITE, "~");
         let v = ui.vertices();
-        let (u, t) = font::atlas_origin(font::glyph_index('~'));
+        let (u, t, ..) = font::atlas_rect(font::glyph_index('~'), 3);
         assert_eq!(v[0].uv, [u as f32, t as f32]);
-        assert_eq!(v[2].uv, [(u + 5) as f32, (t + 9) as f32]);
+        assert_eq!(v[2].uv, [(u + 15) as f32, (t + 27) as f32]);
         assert_eq!(v[2].position, [4.0 + 15.0, 6.0 + 27.0]);
     }
 
