@@ -1406,6 +1406,16 @@ pub struct Fighter {
     /// Whether the bow being drawn was drawn without the stamina for it,
     /// and so takes [`WINDED_DRAW`] times as long.
     pub winded: bool,
+    /// The share of its recovery a light blow or a finisher saves by landing
+    /// on an enemy (a class's passive, see [`crate::mastery::flow`]; 0
+    /// without).
+    pub flow: f32,
+    /// Whether the stamina for the blow in progress was all there: only one
+    /// paid for in full can save anything by [`Fighter::flow`].
+    pub fresh: bool,
+    /// Whether the blow in progress has landed on an enemy and is saving
+    /// that share now.
+    pub flowing: bool,
     /// Riposte: seconds left in which the next blow lands harder; 0 when
     /// there is no parry to answer.
     pub riposte: f32,
@@ -1489,6 +1499,9 @@ impl Default for Fighter {
             flurry: 0,
             flurry_left: 0.0,
             winded: false,
+            flow: 0.0,
+            fresh: false,
+            flowing: false,
             riposte: 0.0,
             still: 0.0,
             slipped: false,
@@ -1533,7 +1546,8 @@ impl Fighter {
     }
 
     /// The windup and recovery of the swing in progress, in seconds: the
-    /// weapon's, as the stroke paces them, quickened by Flurry's count.
+    /// weapon's, as the stroke paces them, quickened by Flurry's count, and
+    /// the recovery cut short by a blow that landed ([`Fighter::flow`]).
     pub fn swing_times(&self) -> (f32, f32) {
         // A skill keeps its own time, measured against the weapon's where
         // its row says so.
@@ -1558,8 +1572,18 @@ impl Fighter {
         };
         (
             self.weapon.windup * w * draw / haste,
-            self.weapon.recover * r / haste,
+            self.weapon.recover * r / haste * self.saved(),
         )
+    }
+
+    /// What the recovery of the blow in progress is multiplied by: less
+    /// than 1 for one that flows into the next.
+    fn saved(&self) -> f32 {
+        if self.flowing {
+            1.0 - self.flow.clamp(0.0, 0.9)
+        } else {
+            1.0
+        }
     }
 
     /// What Flurry's count divides the swing's times by: 1 without it.
@@ -1963,6 +1987,7 @@ impl Fighter {
         self.combo_window = 0.0;
         self.queued = None;
         self.held = None;
+        self.flowing = false;
         events.push(Event::SwingStarted);
         match stroke {
             Stroke::Finisher => events.push(Event::Finisher),
@@ -1982,6 +2007,7 @@ impl Fighter {
         } else {
             1
         };
+        self.fresh = self.stamina >= LIGHT_COST;
         let stroke = if step == 3 && self.stamina >= FINISHER_COST {
             self.spend(FINISHER_COST);
             Stroke::Finisher
@@ -3350,7 +3376,9 @@ impl Combat {
         // One swing is one hit to Flurry, however many it reached, and it
         // spends the edge a parry gave, on all of them alike.
         if hit_enemy {
-            self.fighter.flurry_hit(events);
+            let f = &mut self.fighter;
+            f.flowing = f.flow > 0.0 && f.fresh && !matches!(stroke, Stroke::Heavy { .. });
+            f.flurry_hit(events);
             if self.fighter.riposte > 0.0 && self.fighter.gear.riposte > 0.0 {
                 events.push(Event::Proc {
                     enchant: Enchant::Riposte,
@@ -9166,6 +9194,62 @@ mod tests {
         nearly(landed(&mut f, LIGHT, |_| {}).0, 12.0);
         // A shot has had its share already.
         nearly(landed(&mut f, Hit::Shot, |_| {}).0, 10.0);
+    }
+
+    #[test]
+    fn a_blow_that_lands_flows_into_the_next_and_one_that_misses_does_not() {
+        let g = open_room();
+        let mut player = Vec2::new(5.5, 4.5);
+        // The recovery of the first blow, as it goes on from landing.
+        let mut recovery = |set: &dyn Fn(&mut Combat)| {
+            let mut c = armed(WeaponKind::Sword, 1.0);
+            c.fighter.flow = 0.3;
+            c.enemies.push(dummy(Vec2::new(5.5, 3.6)));
+            set(&mut c);
+            let (windup, full) = c.fighter.swing_times();
+            one_attack(&mut c, &g, &mut player, NORTH, windup + 0.05);
+            assert!(matches!(c.fighter.swing, Swing::Recovering { .. }));
+            (c.fighter.swing_times().1 / full, c)
+        };
+        let nearly = |a: f32, b: f32| (a - b).abs() < 1e-4;
+        let (share, mut c) = recovery(&|_| {});
+        assert!(nearly(share, 0.7), "{share}");
+        // The next blow has its whole windup, and earns its own.
+        let mut at = Vec2::new(5.5, 4.5);
+        run(&mut c, &g, &mut at, NORTH, false, 0.5);
+        assert_eq!(c.fighter.swing, Swing::Ready);
+        c.enemies.clear();
+        run(&mut c, &g, &mut at, NORTH, true, DT);
+        assert!(!c.fighter.flowing);
+        // At the air, nothing is saved; nor by breaking a barrel.
+        assert!(nearly(recovery(&|c| c.enemies.clear()).0, 1.0));
+        // Nor with less stamina than the blow costs: an arm that is spent.
+        let spent = |c: &mut Combat| c.fighter.stamina = LIGHT_COST - 1.0;
+        assert!(nearly(recovery(&spent).0, 1.0));
+        // Nor by anyone without the passive.
+        assert!(nearly(recovery(&|c| c.fighter.flow = 0.0).0, 1.0));
+    }
+
+    #[test]
+    fn a_heavy_that_lands_takes_as_long_to_recover_from_as_ever() {
+        let g = open_room();
+        let mut player = Vec2::new(5.5, 4.5);
+        let mut c = armed(WeaponKind::Sword, 1.0);
+        c.fighter.flow = 0.3;
+        c.enemies.push(dummy(Vec2::new(5.5, 3.6)));
+        let mut events = Vec::new();
+        let mut held = Controls {
+            attack_pressed: true,
+            attack_held: true,
+            ..Controls::default()
+        };
+        while count(&events, |e| matches!(e, Event::SwingHit { .. })) == 0 {
+            c.tick(&g, &mut player, NORTH, held, DT, &mut events);
+            held.attack_pressed = false;
+            assert!(events.len() < 50);
+        }
+        assert!(matches!(c.fighter.stroke, Stroke::Heavy { .. }));
+        assert!(!c.fighter.flowing);
     }
 
     #[test]

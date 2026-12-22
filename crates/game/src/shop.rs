@@ -2380,7 +2380,19 @@ pub(crate) mod in_the_world {
             seed: u64,
             depth: u32,
         ) -> Character {
-            let who = who.into();
+            let keeper = keeper_at(who.into(), seed, depth);
+            keeper.dressed(keeper.best[Slot::MainHand.index()].clone())
+        }
+
+        /// As [`kept_up_character`], with their weapon made into a `kind`
+        /// as good ([`Keeper::weapon_as`]).
+        fn kept_up_with(who: Wearer, kind: WeaponKind, seed: u64, depth: u32) -> Character {
+            let keeper = keeper_at(who, seed, depth);
+            keeper.dressed(Some(keeper.weapon_as(kind)))
+        }
+
+        /// `who` on `seed` having kept up through every floor above `depth`.
+        fn keeper_at(who: Wearer, seed: u64, depth: u32) -> Keeper {
             let mut ids = ItemIds::new();
             let mut keeper = Keeper::new(who, seed, &mut ids);
             for above in 1..depth {
@@ -2391,7 +2403,7 @@ pub(crate) mod in_the_world {
                 }
                 keeper.grow(haul.xp);
             }
-            keeper.dressed(keeper.best[Slot::MainHand.index()].clone())
+            keeper
         }
 
         /// For each of [`goers`], each seed's [`kept_up`], measured once for
@@ -2659,6 +2671,88 @@ pub(crate) mod in_the_world {
                     print!(" {:>6.1}", mean(who, depth, |s| a_second(s, kind)));
                 }
                 println!();
+            }
+        }
+
+        /// The seeds [`fought`] is averaged over.
+        const BOUTS: u64 = 6;
+
+        /// What a character of `who`'s class who has kept up to `depth`,
+        /// with the best weapon they have found made into a `kind`, deals a
+        /// second over `seconds` of clicking attack at something that
+        /// stands there and takes it, from rest: the chain, its finishers
+        /// and the stamina they cost, in the fight itself, but none of the
+        /// enchants a run happens to turn up.
+        fn fought(who: Wearer, kind: WeaponKind, depth: u32, seconds: f32) -> f32 {
+            use crate::{
+                combat::{Controls, Enemy, Mind, Swing},
+                grid::AsciiGrid,
+                world::World,
+            };
+            use engine::glam::Vec2;
+            const DT: f32 = 1.0 / 60.0;
+            let grid = AsciiGrid::new(&["#######", "#.....#", "#.....#", "#.....#", "#######"]);
+            let bout = |seed| {
+                let mut world = World::with_class(Run::new(seed), who.class);
+                world.character = kept_up_with(who, kind, seed, depth);
+                world.apply_gear();
+                let mut combat = Combat::new();
+                combat.fighter = world.combat.fighter.clone();
+                let fighter = &mut combat.fighter;
+                fighter.gear = crate::enchants::Gear::NONE;
+                (fighter.stamina, fighter.mana) = (fighter.max_stamina, fighter.max_mana);
+                let (foe, stand) = (Vec2::new(3.5, 1.6), Vec2::new(3.5, 2.6));
+                let full = 1.0e6;
+                combat
+                    .enemies
+                    .push(Enemy::new(EnemyKind::Skeleton, false, 1, foe));
+                let (mut dealt, mut events) = (0.0, Vec::new());
+                for _ in 0..(seconds / DT) as u32 {
+                    // Set up again every tick, wherever the last blow threw it.
+                    let e = &mut combat.enemies[0];
+                    (e.pos, e.health, e.mind) = (foe, full, Mind::Recovering { t: -1000.0 });
+                    let mut pos = stand;
+                    let click = Controls::tap(combat.fighter.swing == Swing::Ready);
+                    combat.tick(&grid, &mut pos, Vec2::NEG_Y, click, DT, &mut events);
+                    dealt += full - combat.enemies[0].health;
+                }
+                dealt / seconds
+            };
+            spread((1..=BOUTS).map(bout)).0
+        }
+
+        #[test]
+        #[ignore = "prints what a flurry earns in the fight itself; run it by name with --ignored --nocapture"]
+        fn damage_a_second_in_the_fight_table() {
+            for seconds in [4.0, 10.0, 30.0] {
+                println!("\ndamage a second over {seconds} seconds, on floors 1, 3, 5, 8, 10");
+                for (who, kind) in every_kind().filter(|(_, k)| k.attack() == AttackKind::Melee) {
+                    print!("{:<26}", format!("{:?}, {kind:?}", who.class));
+                    for depth in [1, 3, 5, 8, 10] {
+                        print!(" {:>6.1}", fought(who, kind, depth, seconds));
+                    }
+                    println!();
+                }
+            }
+        }
+
+        #[test]
+        fn a_swashbuckler_s_flurry_is_a_burst_and_not_free_damage() {
+            let sword = |class: Class, depth, seconds| {
+                fought(class.into(), WeaponKind::Sword, depth, seconds)
+            };
+            for depth in [1, 5, 10] {
+                let over = |seconds| {
+                    sword(Class::Swashbuckler, depth, seconds)
+                        / sword(Class::Barbarian, depth, seconds)
+                };
+                // Measured, against a Barbarian's sword: 1.23 to 1.32 times
+                // as much over the four seconds of a flurry from rest...
+                let burst = over(4.0);
+                assert!((1.15..=1.4).contains(&burst), "floor {depth}: {burst}");
+                // ...and 1.03 to 1.1 over half a minute, the arm long spent.
+                let long = over(30.0);
+                assert!((0.95..=1.15).contains(&long), "floor {depth}: {long}");
             }
         }
 

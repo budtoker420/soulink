@@ -1,11 +1,14 @@
 //! What a weapon is worth in hands that have made it their own (spec 4.6):
-//! the Apprentice's one kind. Pure game logic.
+//! the Apprentice's one kind, and the Swashbuckler's one-handed blades. Pure
+//! game logic.
 //!
-//! It is a class passive that goes by the weapon in hand and grows with the
+//! Both are class passives that go by the weapon in hand and grow with the
 //! character's level. An Apprentice's own kind ([`Character::specialty`])
 //! hits harder and quicker with every level; any other kind is weaker and
-//! slower by a fixed share, for good. Bare hands are no kind of weapon, and
-//! are left alone.
+//! slower by a fixed share, for good. A Swashbuckler's blades only quicken,
+//! and a blow of one that lands saves part of its recovery, so the next can
+//! follow on at once ([`flow`]). Bare hands are no kind of weapon, and are
+//! left alone.
 //!
 //! The numbers are the class ideas document's where it gives them (the 40%
 //! and the 30%), and otherwise chosen against what the other classes deal a
@@ -34,6 +37,17 @@ pub const UNPRACTISED: f32 = 0.4;
 /// Spell Specialization.
 pub const SPELLBOUND: f32 = 0.3;
 
+/// The level from which a Swashbuckler's blades quicken no more.
+pub const SEASONED_AT: u32 = 21;
+/// Attack speed with a one-handed blade, as a share more, for each level
+/// past the first.
+pub const SEASONED_SPEED: f32 = 0.005;
+/// The share of its recovery a light blow or a finisher with a one-handed
+/// blade saves by landing on an enemy, while there is the stamina to pay
+/// for it in full: about a dozen blows from rest, and then the flurry is
+/// over until the arm is rested.
+pub const FLOW: f32 = 0.3;
+
 /// How many levels of practice count at `level`, up to those at `most`.
 fn practice(level: u32, most: u32) -> f32 {
     level.clamp(1, most).saturating_sub(1) as f32
@@ -53,6 +67,9 @@ pub fn with(ch: &Character, kind: WeaponKind) -> (f32, f32) {
                 && kind.def().handling.attack != Attack::Magic;
             let left = (1.0 - UNPRACTISED) * if spellbound { 1.0 - SPELLBOUND } else { 1.0 };
             (left, left)
+        }
+        Class::Swashbuckler if kind.def().blade => {
+            (1.0, 1.0 + SEASONED_SPEED * practice(ch.level, SEASONED_AT))
         }
         Class::Barbarian
         | Class::Ranger
@@ -80,6 +97,17 @@ pub fn practised(ch: &Character, mut boons: Boons) -> Boons {
     *d *= damage;
     *s *= speed;
     boons
+}
+
+/// The share of its recovery a blow of the weapon in hand saves by landing:
+/// [`FLOW`] for a Swashbuckler with a one-handed blade, 0 for anyone else.
+pub fn flow(ch: &Character) -> f32 {
+    let blade = ch.inventory.held().is_some_and(|kind| kind.def().blade);
+    if ch.class == Class::Swashbuckler && blade {
+        FLOW
+    } else {
+        0.0
+    }
 }
 
 /// The kind of weapon a character of `class` with `run_trait` makes their
@@ -235,9 +263,38 @@ mod tests {
         for class in Class::ALL.into_iter().filter(|&c| c != Class::Apprentice) {
             for kind in WeaponKind::ALL {
                 let ch = holding(class, 9, Some(kind));
+                if class == Class::Swashbuckler && kind.def().blade {
+                    continue;
+                }
                 assert_eq!(with(&ch, kind), (1.0, 1.0), "{class:?} {kind:?}");
-                assert_eq!(standing(&ch), None);
+                assert_eq!((standing(&ch), flow(&ch)), (None, 0.0));
             }
+        }
+    }
+
+    #[test]
+    fn a_swashbuckler_s_blades_quicken_with_every_level_to_a_cap() {
+        let sword = WeaponKind::Sword;
+        let at = |level| with(&holding(Class::Swashbuckler, level, Some(sword)), sword);
+        assert_eq!(at(1), (1.0, 1.0));
+        for level in 1..SEASONED_AT {
+            let (damage, speed) = at(level + 1);
+            assert!(damage == 1.0 && speed > at(level).1, "level {level}");
+        }
+        assert!(close(at(SEASONED_AT).1, 1.1));
+        assert_eq!(at(SEASONED_AT + 50), at(SEASONED_AT));
+        // Blades alone: not an axe, a mace or anything in two hands, and
+        // not bare hands.
+        for kind in WeaponKind::ALL.map(Some).into_iter().chain([None]) {
+            let ch = holding(Class::Swashbuckler, 9, kind);
+            let blade = kind.is_some_and(|k| k.def().blade);
+            assert_eq!(
+                blade,
+                kind == Some(sword) || kind == Some(WeaponKind::Dagger),
+                "{kind:?}"
+            );
+            assert_eq!(flow(&ch) > 0.0, blade, "{kind:?}");
+            assert_eq!(standing(&ch).is_some(), blade, "{kind:?}");
         }
     }
 

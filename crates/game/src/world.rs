@@ -567,6 +567,7 @@ impl World {
         if fighter.venom <= 0.0 {
             fighter.coated = 0;
         }
+        fighter.flow = crate::mastery::flow(&self.character);
         // The skills on the keys are the ones trained, and Wisdom sets how
         // long each is waited for.
         fighter.learn(crate::training::skills(&self.character));
