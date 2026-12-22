@@ -3140,6 +3140,21 @@ mod tests {
         ch.inventory.get(p).map(|i| i.name.as_str())
     }
 
+    /// How the item at `place` stands to what is worn, on the first floor,
+    /// its lines run together.
+    fn standing(ch: &Character, place: Place) -> Vec<(String, Color)> {
+        worn_standing(ch, place, 1).into_iter().flatten().collect()
+    }
+
+    /// Every line of text on the card of the cell at `place`, on the first
+    /// floor, none of it over the card's edge.
+    fn card_words(ch: &Character, place: Place) -> Vec<String> {
+        let l = Layout::new(DESIGN_W, DESIGN_H);
+        let card = cell_card(&l, ch, place, 1).expect("a card");
+        assert!(card.texts.iter().all(|t| card.rect.encloses(&t.rect)));
+        card.texts.into_iter().map(|t| t.text).collect()
+    }
+
     #[test]
     fn layout_fits_the_screen() {
         for (w, h) in SIZES {
@@ -3548,9 +3563,9 @@ mod tests {
         // Empty, it shows a lantern and its name.
         assert_eq!(icons::slot_icon(Slot::Lantern), Icon::Lantern);
         let ch = test_character();
-        let (title, _, detail, tag) = cell_status(&ch, Place::Equipped(Slot::Lantern), 1);
-        assert_eq!((title.as_str(), detail.as_str()), ("Lantern", "Empty"));
-        assert!(tag.is_empty());
+        let bare = Place::Equipped(Slot::Lantern);
+        assert_eq!(card_words(&ch, bare), ["Lantern", "Empty"]);
+        assert!(standing(&ch, bare).is_empty());
     }
 
     #[test]
@@ -3582,26 +3597,34 @@ mod tests {
     }
 
     #[test]
-    fn the_status_bar_says_what_a_light_does_to_the_dark() {
+    fn the_card_says_what_a_light_does_to_the_dark() {
         let (mut ch, torch, lantern) = with_lights();
-        let tag = |ch: &Character, p: Place| cell_status(ch, p, 1).3;
         let says = |ch: &Character, p: Place, text: &str, color: Color| {
-            tag(ch, p).contains(&(text.to_string(), color))
+            standing(ch, p).contains(&(text.to_string(), color))
         };
         let lights = |ch: &Character, p: Place| {
-            tag(ch, p)
+            standing(ch, p)
                 .iter()
                 .any(|(t, _)| t.to_lowercase().contains("light"))
         };
         // What each is, in plain words, and no armour to speak of.
+        let about = |place| {
+            let item = ch.inventory.get(place).expect("a light");
+            let mut lines = vec![item_facts::kind_line(item)];
+            lines.extend(item_facts::facts(item).into_iter().map(|f| f.text));
+            assert!(lines[0].starts_with(&item.name), "{lines:?}");
+            // The card gives every one of them.
+            let card = card_words(&ch, place).join(" ");
+            assert!(lines.iter().all(|line| card.contains(line)), "{card}");
+            lines.join(" ")
+        };
         for place in [torch, lantern] {
-            let (title, _, detail, _) = cell_status(&ch, place, 1);
-            assert!(detail.contains("lights the way"), "{detail}");
-            assert!(!detail.contains("armour") && detail.is_ascii(), "{detail}");
-            assert!(detail.starts_with(title.as_str()));
+            let about = about(place);
+            assert!(about.contains("Lights the way"), "{about}");
+            assert!(!about.contains("armour") && about.is_ascii(), "{about}");
         }
-        assert!(cell_status(&ch, torch, 1).2.contains("off hand"));
-        assert!(cell_status(&ch, lantern, 1).2.contains("both hands free"));
+        assert!(about(torch).contains("off hand"));
+        assert!(about(lantern).contains("both hands free"));
         // In the dark, either lights it, and neither touches the armour.
         for place in [torch, lantern] {
             assert!(says(&ch, place, "Lights the dark", GOOD));
@@ -3612,18 +3635,22 @@ mod tests {
         let shield = Place::Backpack(1);
         assert_eq!(name_at(&ch, shield), Some("Shield"));
         ch.inventory.equip(shield).unwrap();
-        let torch_tag = tag(&ch, torch);
-        assert!(says(&ch, torch, "Lights the dark", GOOD), "{torch_tag:?}");
         let (before, blow) = (ch.inventory.armour(), ordinary_blow(1));
         let (from, to) = (
             turned_percent(before, blow),
             turned_percent(before - 4, blow),
         );
         assert!(from > to);
-        assert!(torch_tag.contains(&(format!("Turns {from}% to {to}%"), BAD)));
-        assert!(
-            torch_tag.contains(&("-1 VIT".to_string(), BAD)),
-            "{torch_tag:?}"
+        assert_eq!(
+            worn_standing(&ch, torch, 1),
+            [
+                vec![("If worn".to_string(), GOLD)],
+                vec![("-1 VIT".to_string(), BAD)],
+                vec![
+                    (format!("Turns {from}% to {to}%"), BAD),
+                    ("Lights the dark".to_string(), GOOD),
+                ],
+            ]
         );
         // The torch in hand: the shield would put it out, and so would the
         // bow, which takes both hands; the lantern is brighter.
@@ -3641,8 +3668,8 @@ mod tests {
         assert!(!lights(&ch, Place::Backpack(5)));
         // And what is worn says only that.
         for slot in [Slot::OffHand, Slot::Lantern] {
-            let (_, _, _, tag) = cell_status(&ch, Place::Equipped(slot), 1);
-            assert_eq!(tag, vec![("Equipped".to_string(), GOLD)]);
+            let worn = standing(&ch, Place::Equipped(slot));
+            assert_eq!(worn, [("Equipped".to_string(), GOLD)]);
         }
     }
 
@@ -4396,28 +4423,6 @@ mod tests {
         let mut caps = Ui::new(DESIGN_W, DESIGN_H);
         caps.text_spaced(0.0, 0.0, 2, 2, BONE, "AB");
         assert_eq!(format!("{ui:?}"), format!("{caps:?}"));
-    }
-
-    #[test]
-    fn longest_names_fit_the_status_bar() {
-        // A 37-character name with a full comparison still leaves the name
-        // most of its room.
-        let l = Layout::new(DESIGN_W, DESIGN_H);
-        let name = "Blighted Idol of Lost Souls and Bones";
-        assert_eq!(name.len(), 37);
-        let tag: Vec<_> = Attribute::ALL
-            .into_iter()
-            .map(|a| (format!("+9 {}", a.short()), GOOD))
-            .collect();
-        let width = l.status.w - 24.0;
-        let (lt, gap) = status_tag_lettering(&l, &tag, width);
-        assert_eq!(lt, l.small(), "a full comparison drops to small");
-        let tag_w = runs_width(lt, gap, &tag);
-        let room = width - tag_w - 20.0;
-        let name_w = l.body().width(name);
-        assert!(name_w <= room, "{name_w} > {room}");
-        // A 60-character summary fits small at worst.
-        assert!(l.small().width(&"x".repeat(60)) <= width);
     }
 
     #[test]
@@ -5198,9 +5203,8 @@ mod tests {
         // The Tester wears a chest of 6; a skeleton's blow on the first
         // floor is 21, so 6 points turn 10% of it.
         let mut ch = test_character();
-        let tag = |ch: &Character, place| cell_status(ch, place, 1).3;
         let armour_run = |ch: &Character, place| {
-            tag(ch, place)
+            standing(ch, place)
                 .into_iter()
                 .find(|(t, _)| t.to_lowercase().contains("turns"))
         };
@@ -5213,16 +5217,26 @@ mod tests {
             armour_run(&ch, Place::Backpack(1)),
             Some(("Turns 10% to 15%".to_string(), GOOD))
         );
-        // Beside the attribute changes, which still come first.
-        let helm = tag(&ch, Place::Backpack(2));
-        assert_eq!(helm[0], ("+1 VIT".to_string(), GOOD));
-        // A sword, a ring and a potion say nothing of armour.
+        // Under the attribute changes, which come first.
+        assert_eq!(
+            worn_standing(&ch, Place::Backpack(2), 1),
+            [
+                vec![("If worn".to_string(), GOLD)],
+                vec![("+1 VIT".to_string(), GOOD)],
+                vec![("Turns 10% to 14%".to_string(), GOOD)],
+            ]
+        );
+        // A sword, a ring and a potion say nothing of armour, there or
+        // anywhere on their cards.
         for place in [0, 3, 4].map(Place::Backpack) {
             assert_eq!(armour_run(&ch, place), None, "{place:?}");
+            let words = card_words(&ch, place).join(" ").to_lowercase();
+            assert!(!words.contains("armour"), "{words}");
+            assert!(!words.contains("turns"), "{words}");
         }
-        // What is worn says so, as before.
+        // What is worn says only that.
         let chest = Place::Equipped(Slot::Chest);
-        assert_eq!(tag(&ch, chest), vec![("Equipped".to_string(), GOLD)]);
+        assert_eq!(standing(&ch, chest), [("Equipped".to_string(), GOLD)]);
 
         // A two-hander would take the shield off: the share falls.
         ch.inventory.equip(Place::Backpack(1)).unwrap();
@@ -5244,24 +5258,13 @@ mod tests {
         };
         let other = ch.inventory.add(item(31, "Chest", same, [0; 6])).unwrap();
         assert_eq!(
-            tag(&ch, other),
-            vec![
+            standing(&ch, other),
+            [
+                ("If worn".to_string(), GOLD),
                 ("-2 VIT".to_string(), BAD),
                 ("Still turns 15%".to_string(), DIM_TEXT)
             ]
         );
-
-        // The longest tag there is still leaves the name room in the bar.
-        let mut tag = Attribute::ALL
-            .map(|a| (format!("-12 {}", a.short()), BAD))
-            .to_vec();
-        tag.push(("Turns 75% to 75%".to_string(), GOOD));
-        for (w, h) in SIZES {
-            let l = Layout::new(w, h);
-            let room = l.status.w - 24.0 * l.k();
-            let (lt, gap) = status_tag_lettering(&l, &tag, room);
-            assert!(runs_width(lt, gap, &tag) <= room * 0.6, "{w}x{h}");
-        }
     }
 
     #[test]
@@ -5469,11 +5472,7 @@ mod tests {
         }
         assert!(cell_card(&l, &ch, Place::Backpack(20), 1).is_none());
         assert!(cell_card(&l, &ch, Place::Belt(0), 1).is_none());
-        let words = |ch: &Character, slot| -> Vec<String> {
-            let card = cell_card(&l, ch, Place::Equipped(slot), 1).expect("a card");
-            assert!(card.texts.iter().all(|t| card.rect.encloses(&t.rect)));
-            card.texts.into_iter().map(|t| t.text).collect()
-        };
+        let words = |ch: &Character, slot| card_words(ch, Place::Equipped(slot));
         assert_eq!(words(&ch, Slot::RingLeft), [Slot::RingLeft.name(), "Empty"]);
         ch.inventory.equip(Place::Backpack(5)).expect("the bow");
         assert_eq!(
@@ -5486,8 +5485,7 @@ mod tests {
     fn the_card_ends_with_what_wearing_the_item_would_change() {
         let mut ch = test_character();
         let texts = |ch: &Character, place| -> Vec<String> {
-            let lines = worn_standing(ch, place, 1);
-            lines.into_iter().flatten().map(|(t, _)| t).collect()
+            standing(ch, place).into_iter().map(|(t, _)| t).collect()
         };
         assert_eq!(
             texts(&ch, Place::Backpack(2)),
