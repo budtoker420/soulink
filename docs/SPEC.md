@@ -365,7 +365,17 @@ keeps.
   | Spear | A thrust at the chest; one up from the hip | A thrust from the left; one down over a guard | A long lunge; driven in low and heaved up | The whole length run in, held, and dragged free |
 
   An axe sticks a moment where it bites, a mace and a warhammer spring back
-  off the blow, and a spear is never swung.
+  off the blow, and a spear is never swung. What shoots has ways of its own
+  too, also taken in turn, and all are on the mark as the shot leaves:
+  - **Bow** (two): raised onto the mark from below, or brought down onto it
+    from above. The arrow comes up onto the string as the draw begins, and
+    the hand goes down for the next one after.
+  - **Crossbow** (two): levelled at the shoulder, and it kicks. Then, in its
+    long recovery, it is spanned, stood on its nose or hauled across the
+    body, and a quarrel is laid in the groove, where it stays until it is
+    shot. A repeater and a stonebow show no quarrel.
+  - **Staff** (four): thrust, swept across, stamped, or flung up from low.
+  - **Wand** (four): flicked, jabbed, looped, or flicked backhand.
 - **Commitment.** The player moves at 70% during a melee swing's windup and
   the first half of its recovery, at 55% while drawing a bow or casting and
   all through its recovery, and at 50% while charging or guarding, and
@@ -1583,7 +1593,9 @@ keeps.
   Cry throws whatever is held out wide and up, shaking with the bellow,
   and the view shudders, strongest as the bellow comes. Volley is drawn
   with the bow canted far over and three arrows on the string; Piercing
-  Shot drawn upright, tighter to the eye and harder. Nova raises the staff
+  Shot drawn upright, tighter to the eye and harder. A crossbow holds its
+  Volley low and flat, the quarrel fanning out into three, and its Piercing
+  Shot tight under the eye, and is spanned again after either. Nova raises the staff
   or wand high as it gathers and brings it down hard as it bursts. Blink
   dips the hand. In the world, a Nova throws a cold burst of light bigger
   than a bolt's, with a ring going out along the ground to the blast's
