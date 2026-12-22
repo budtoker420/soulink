@@ -180,6 +180,20 @@ impl Particles {
                         self.burst(Effect::Spark, at, back, 0.8);
                     }
                 }
+                // One on the player's side: called up out of the floor, struck
+                // like any other body, and let go again.
+                Event::AllyRose { pos, .. } => {
+                    self.burst(Effect::Raise, over(pos, 0.05), Vec3::Y, 1.4);
+                    self.burst(Effect::Dust, over(pos, 0.05), Vec3::Y, 1.2);
+                }
+                Event::AllyStruck { kind, pos } => {
+                    let at = over(pos, chest_height(kind));
+                    self.burst(kind.def().sheds, at, Vec3::Y, 0.6);
+                }
+                Event::AllyFell { kind, pos } => {
+                    let at = over(pos, 0.7 * chest_height(kind));
+                    self.burst(Effect::Raise, at, Vec3::Y, 0.8);
+                }
                 Event::PropStruck { kind, pos } => {
                     let at = over(pos, 0.6 * models::bounds(kind.model()).1.y);
                     self.burst(off_prop(kind), at, over(pos - me.pos, 0.5), 0.6);

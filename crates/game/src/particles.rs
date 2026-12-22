@@ -164,7 +164,6 @@ pub enum Effect {
     Poison,
     /// A corpse raised to fight for whoever called it: light up out of the
     /// floor it lay on.
-    #[allow(dead_code)] // For the classes to come.
     Raise,
     /// The smoke of a pistol, along the shot. Its flash is a
     /// [`Effect::Spark`] with it.

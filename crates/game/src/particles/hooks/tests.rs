@@ -199,6 +199,21 @@ fn an_arrow_chips_the_wall_it_strikes_and_nothing_else() {
 }
 
 #[test]
+fn an_ally_rises_in_light_sheds_what_its_kind_does_and_is_let_go() {
+    let pos = Vec2::new(3.5, 2.5);
+    let kind = EnemyKind::Ghoul;
+    let rose = seen(&[Event::AllyRose { kind, pos }]);
+    assert!(flecks(&rose, Effect::Raise) > 0.0 && flecks(&rose, Effect::Dust) > 0.0);
+    for kind in EnemyKind::ALL {
+        let hurt = seen(&[Event::AllyStruck { kind, pos }]);
+        assert!(flecks(&hurt, kind.def().sheds) > 0.0, "{kind:?}");
+    }
+    let fell = seen(&[Event::AllyFell { kind, pos }]);
+    let (up, down) = (flecks(&rose, Effect::Raise), flecks(&fell, Effect::Raise));
+    assert!(down > 0.0 && down < up);
+}
+
+#[test]
 fn a_bloat_bursts_in_ichor_and_a_slam_in_dust() {
     let pos = Vec2::new(3.5, 2.5);
     let kind = EnemyKind::Bloat;
