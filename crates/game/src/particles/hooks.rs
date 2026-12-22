@@ -1,0 +1,368 @@
+//! What in the game throws up particles: the fight's events, what burns and
+//! glows on the floor, and a few things the player does. All of it is read
+//! off the world as the tick left it; nothing is written back.
+
+use engine::glam::{Vec2, Vec3};
+
+use super::{Effect, FAR, Particles};
+use crate::{
+    actors::{SHOT_HEIGHT, linear},
+    combat::{Combat, EnemyKind, Event, Feat, ShotKind},
+    decor::{PropKind, Stuff},
+    grid::TileGrid,
+    inventory_ui::rarity_color,
+    items::{AttackKind, Consumable, OffHandKind, Slot},
+    models::{self, PORTAL_CENTRE, SCONCE_FLAME_BASE},
+    player::EYE_HEIGHT,
+    skills::Skill,
+    town::{FixtureKind, PORTAL_OPEN_TIME},
+    world::{Used, World},
+};
+
+/// How far from the player, in tiles, what burns and glows by itself is
+/// given its embers and motes.
+const NEARBY: f32 = 8.0;
+/// Embers let fall by one torch a second, and by a brazier: a few a minute.
+const EMBERS: f32 = 0.2;
+const BRAZIER_EMBERS: f32 = 0.6;
+/// Motes of dust come into one torch's light a second. Each lasts about
+/// five, so this many times that hang there at once. How far out from the
+/// wall, to either side and how high they do.
+const HAZE: f32 = 1.0;
+const HAZE_OUT: (f32, f32) = (0.3, 1.7);
+const HAZE_ASIDE: f32 = 1.1;
+const HAZE_HIGH: (f32, f32) = (0.35, 1.3);
+/// Motes a second off loot whose shine throws a light of its own.
+const GLINTS: f32 = 0.9;
+/// Motes a second off an open portal, and off one tearing open.
+const RIFTS: f32 = 3.0;
+const RIFTS_OPENING: f32 = 45.0;
+/// The share of ticks a flying bolt leaves something behind it in.
+const TRAIL: f32 = 0.6;
+/// How near a wall a spent arrow is that has struck it.
+const AT_WALL: f32 = 0.13;
+/// How far ahead of the player what they do to themselves is seen, and how
+/// high: low in the view, clear of its middle.
+const BEFORE: f32 = 0.55;
+const LOW: f32 = 0.42;
+/// The radius of a body that bleeds as its row says: a skeleton's or a
+/// ghoul's. A rat does less, and a troll more.
+const BULK: f32 = 0.26;
+/// How far in front of the eye a blow is met on the guard.
+const GUARD: f32 = 0.5;
+
+/// `p` on the ground, `high` over it.
+fn over(p: Vec2, high: f32) -> Vec3 {
+    Vec3::new(p.x, high, p.y)
+}
+
+/// The middle of what a creature of `kind` is struck in: over half way up.
+fn chest_height(kind: EnemyKind) -> f32 {
+    0.62 * models::bounds(kind.def().rig.model).1.y
+}
+
+/// What comes off a prop of `kind` struck.
+fn off_prop(kind: PropKind) -> Effect {
+    match kind.stuff() {
+        Stuff::Wood => Effect::Splinter,
+        Stuff::Clay => Effect::Shard,
+    }
+}
+
+/// The way out of the wall beside `p`, if one is as near as [`AT_WALL`].
+fn off_wall(grid: &impl TileGrid, p: Vec2) -> Option<Vec2> {
+    [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y]
+        .into_iter()
+        .find(|&out| {
+            let at = p - out * AT_WALL;
+            grid.blocks(at.x.floor() as i32, at.y.floor() as i32)
+        })
+}
+
+/// How far along `dir` from `p` the first wall is, if within `reach`: just
+/// short of it.
+fn wall_ahead(grid: &impl TileGrid, p: Vec2, dir: Vec2, reach: f32) -> Option<f32> {
+    const STEP: f32 = 0.03;
+    (0..=(reach / STEP) as u32)
+        .map(|i| i as f32 * STEP)
+        .find(|&far| {
+            let at = p + dir * (far + STEP);
+            grid.blocks(at.x.floor() as i32, at.y.floor() as i32)
+        })
+}
+
+/// Who the player is to what their blows throw up.
+struct Me {
+    pos: Vec2,
+    forward: Vec2,
+    /// Their most health, which says how bad a blow is.
+    health: f32,
+    /// How far a swing of the steel in their hand goes, if there is any.
+    steel: Option<f32>,
+    /// Whether what they guard with rings: a blade or a shield.
+    rings: bool,
+}
+
+impl Particles {
+    /// Throws what the fight's `events` of this tick call for.
+    fn see(&mut self, events: &[Event], grid: &impl TileGrid, combat: &Combat, me: &Me) {
+        let guard = over(me.pos + me.forward * GUARD, EYE_HEIGHT - 0.1);
+        let back = Vec3::new(-me.forward.x, 0.6, -me.forward.y);
+        // Each enemy a blow reached, from the side it was struck on and along
+        // the blow: the more was taken the more of it, and the most for the
+        // blow that killed. A tick with no blow in it may be one the fight
+        // stood still in, its last wounds still showing.
+        if events.iter().any(|e| matches!(e, Event::Struck { .. })) {
+            for enemy in &combat.enemies {
+                let Some(wound) = enemy.wound.filter(|w| w.share > 0.0) else {
+                    continue;
+                };
+                let (dir, radius) = (wound.dir, enemy.stats.radius);
+                let bulk = (radius / BULK).clamp(0.6, 1.6);
+                let slain = if enemy.is_alive() { 0.0 } else { 1.0 };
+                let strength = (0.5 + wound.share.min(1.0) + slain) * bulk;
+                let high = chest_height(enemy.kind);
+                let at = over(enemy.pos - dir * radius * 0.6, high);
+                let way = over(dir, 0.45 + 0.35 * slain);
+                self.burst(enemy.kind.def().sheds, at, way, strength);
+            }
+        }
+        let mut whirled = false;
+        for event in events {
+            match *event {
+                Event::EnemyBurst { kind, pos } => {
+                    let at = over(pos, chest_height(kind));
+                    self.burst(kind.def().sheds, at, Vec3::Y, 3.0);
+                    self.round(kind.def().sheds, pos, 0.2, 0.5, 0.6);
+                }
+                Event::EnemyFeatDone {
+                    kind,
+                    feat: Feat::Slam,
+                    pos,
+                } => {
+                    let radius = kind.slam().map_or(1.0, |s| s.radius);
+                    self.round(Effect::Dust, pos, 0.5 * radius, 0.05, 0.8);
+                    self.round(Effect::Chip, pos, 0.4 * radius, 0.03, 0.3);
+                }
+                // Feet and shoulders.
+                Event::EnemyCharged { pos, .. } | Event::EnemySidestepped { pos, .. } => {
+                    self.burst(Effect::Dust, over(pos, 0.05), Vec3::Y, 1.0);
+                }
+                Event::EnemyCrashed { pos, .. } => {
+                    self.burst(Effect::Dust, over(pos, 0.6), Vec3::Y, 2.0);
+                    self.burst(Effect::Chip, over(pos, 0.7), Vec3::Y, 1.0);
+                }
+                Event::DodgeStarted => {
+                    let from = me.pos - combat.fighter.dashed.normalize_or_zero() * 0.15;
+                    self.burst(Effect::Dust, over(from, 0.04), Vec3::Y, 1.4);
+                }
+                // The player's own blood falls ahead of them and low: seen,
+                // and in the way of nothing.
+                Event::PlayerHit { damage } if damage > 0.0 => {
+                    let bad = (damage / me.health.max(1.0)).min(1.0);
+                    let at = over(me.pos + me.forward * BEFORE, LOW);
+                    self.burst(Effect::Blood, at, over(me.forward, 0.3), 0.4 + 1.2 * bad);
+                }
+                Event::Blocked { .. } if me.rings => {
+                    self.burst(Effect::Spark, guard, back, 0.8);
+                }
+                Event::Parried if me.rings => self.burst(Effect::Spark, guard, back, 1.8),
+                Event::GuardBroken if me.rings => self.burst(Effect::Spark, guard, back, 1.2),
+                Event::SkillLanded {
+                    skill: Skill::Whirl,
+                    ..
+                } => whirled = true,
+                // Steel that met nothing but the wall. (A whirl's goes by.)
+                Event::SwingMissed if !whirled => {
+                    let Some(reach) = me.steel else { continue };
+                    if let Some(far) = wall_ahead(grid, me.pos, me.forward, reach) {
+                        let at = over(me.pos + me.forward * far, SHOT_HEIGHT);
+                        self.burst(Effect::Spark, at, back, 0.8);
+                    }
+                }
+                Event::PropStruck { kind, pos } => {
+                    let at = over(pos, 0.6 * models::bounds(kind.model()).1.y);
+                    self.burst(off_prop(kind), at, over(pos - me.pos, 0.5), 0.6);
+                }
+                Event::PropBroken { kind, pos, .. } => {
+                    let at = over(pos, 0.5 * models::bounds(kind.model()).1.y);
+                    self.burst(off_prop(kind), at, over(pos - me.pos, 1.0), 1.6);
+                    self.burst(Effect::Dust, at, Vec3::Y, 1.2);
+                }
+                Event::ShotHit {
+                    kind: ShotKind::Bolt,
+                    pos,
+                }
+                | Event::ShotSpent {
+                    kind: ShotKind::Bolt,
+                    pos,
+                } => self.burst(Effect::BoltBurst, over(pos, SHOT_HEIGHT), Vec3::Y, 1.0),
+                // Only an arrow that has met a wall, not one that fell short
+                // or struck the player or a barrel.
+                Event::ShotSpent {
+                    kind: ShotKind::Arrow,
+                    pos,
+                } => {
+                    if let Some(out) = off_wall(grid, pos) {
+                        self.burst(Effect::Chip, over(pos, SHOT_HEIGHT), over(out, 0.2), 1.0);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Eight bursts of `effect` in a ring `radius` out from `middle`, each
+    /// thrown outward.
+    fn round(&mut self, effect: Effect, middle: Vec2, radius: f32, high: f32, strength: f32) {
+        for i in 0..8 {
+            let out = Vec2::from_angle(std::f32::consts::TAU * i as f32 / 8.0);
+            let at = over(middle + out * radius, high);
+            self.burst(effect, at, over(out, 0.35), strength);
+        }
+    }
+}
+
+impl World {
+    /// The tick's particles: what its events and `used` (what the use key
+    /// did) throw up, what the floor lets go by itself, and then a tick of
+    /// the pool. Comes last, so that it sees all the tick did.
+    pub(crate) fn tick_particles(&mut self, used: Used, dt: f32) {
+        let held = self.held();
+        let melee = held.is_some_and(|kind| kind.def().attack == AttackKind::Melee);
+        let shield = self
+            .character
+            .inventory
+            .equipped(Slot::OffHand)
+            .is_some_and(|item| {
+                matches!(
+                    item.kind,
+                    crate::items::ItemKind::OffHand {
+                        kind: OffHandKind::Shield,
+                        ..
+                    }
+                )
+            });
+        let me = Me {
+            pos: self.player.pos,
+            forward: self.player.forward(),
+            health: self.combat.fighter.max_health,
+            steel: melee.then_some(self.combat.fighter.weapon.reach),
+            rings: melee || shield,
+        };
+        self.particles
+            .see(&self.events, &self.floor, &self.combat, &me);
+        if let Used::SecretDoor(x, y) = used {
+            // Down the whole of the doorway, off its near side.
+            let door = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
+            let near = door + (me.pos - door).clamp_length_max(0.45);
+            for high in [0.25, 0.55, 0.85, 1.1] {
+                self.particles
+                    .burst(Effect::Grit, over(near, high), Vec3::NEG_Y, 1.0);
+            }
+            self.particles
+                .burst(Effect::Dust, over(near, 0.1), Vec3::Y, 2.0);
+        }
+        self.stir(dt);
+        let eye = over(me.pos, EYE_HEIGHT);
+        self.particles.step(&self.floor, eye, dt);
+    }
+
+    /// What goes on by itself: embers and hanging dust at the torches near
+    /// the player, motes off fine loot and an open portal, and what the
+    /// bolts in the air leave behind them.
+    fn stir(&mut self, dt: f32) {
+        let me = self.player.pos;
+        let near = |p: Vec2| p.distance_squared(me) < NEARBY * NEARBY;
+        let out = &mut self.particles;
+        for torch in &self.torches {
+            let foot = torch.mount();
+            if !near(foot) {
+                continue;
+            }
+            if out.due(EMBERS, dt) {
+                let flame = torch.transform().transform_point3(SCONCE_FLAME_BASE);
+                out.burst(Effect::Ember, flame, Vec3::Y, 1.0);
+            }
+            // Under the open sky the air is clean.
+            if self.town.is_none() && out.due(HAZE, dt) {
+                let facing = torch.facing();
+                let far = out.between(HAZE_OUT.0, HAZE_OUT.1);
+                let aside = out.between(-HAZE_ASIDE, HAZE_ASIDE);
+                let high = out.between(HAZE_HIGH.0, HAZE_HIGH.1);
+                let at = foot + facing * far + facing.perp() * aside;
+                // Dimmer the further from the flame it hangs.
+                let lit = 1.0 - 0.35 * Vec2::new(far, aside).length();
+                out.burst_in(
+                    Effect::Haze,
+                    over(at, high),
+                    Vec3::Y,
+                    1.0,
+                    Vec3::splat(lit.max(0.1)),
+                );
+            }
+        }
+        for fixture in self.town.iter().flat_map(|town| &town.fixtures) {
+            let fire = fixture.kind == FixtureKind::Brazier;
+            if fire && near(fixture.pos) && out.due(BRAZIER_EMBERS, dt) {
+                let at = over(fixture.pos, models::BRAZIER_FIRE.y);
+                out.burst(Effect::Ember, at, Vec3::Y, 1.0);
+            }
+        }
+        for lying in self.ground.items() {
+            let rarity = lying.item.rarity;
+            if rarity.def().shine.light > 0.0 && near(lying.pos) && out.due(GLINTS, dt) {
+                let tint = linear(rarity_color(rarity));
+                out.burst_in(Effect::Glint, over(lying.pos, 0.08), Vec3::Y, 1.0, tint);
+            }
+        }
+        if let Some(portal) = self.portal.as_ref().filter(|p| near(p.pos)) {
+            let rate = if portal.age < PORTAL_OPEN_TIME {
+                RIFTS_OPENING
+            } else {
+                RIFTS
+            };
+            if out.due(rate, dt) {
+                let at = over(portal.pos, PORTAL_CENTRE.y);
+                let to_me = (me - portal.pos).normalize_or_zero();
+                out.burst(Effect::Rift, at, over(to_me * 0.5, 1.0), 1.0);
+            }
+        }
+        for shot in &self.combat.shots {
+            let seen = shot.pos.distance_squared(me) < FAR * FAR;
+            if shot.kind == ShotKind::Bolt && seen && out.due(TRAIL / dt, dt) {
+                let at = over(shot.pos, SHOT_HEIGHT);
+                out.burst(Effect::Trail, at, over(-shot.dir, 0.0), 1.0);
+            }
+        }
+    }
+
+    /// Motes rising round the player as they gain a level.
+    pub(crate) fn lift(&mut self) {
+        let at = self.player.pos + self.player.forward() * 0.8;
+        self.particles
+            .burst(Effect::Lift, over(at, 0.2), Vec3::Y, 1.0);
+    }
+
+    /// Motes off a draught of `what` just drunk, in its own colour.
+    pub(crate) fn drunk(&mut self, what: Consumable) {
+        let hex = match what {
+            Consumable::HealthPotion(_) => 0xb03024,
+            Consumable::ManaPotion(_) => 0x6f9fd0,
+            Consumable::SightElixir => 0x7aa050,
+            // Set down, not drunk: its portal has motes of its own.
+            Consumable::Waystone => return,
+        };
+        let at = self.player.pos + self.player.forward() * BEFORE;
+        self.particles.burst_in(
+            Effect::Draught,
+            over(at, LOW),
+            Vec3::Y,
+            1.0,
+            super::colour(hex),
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests;

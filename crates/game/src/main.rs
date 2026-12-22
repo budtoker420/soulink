@@ -37,6 +37,7 @@ mod map_ui;
 mod menu;
 mod models;
 mod moves;
+mod particles;
 mod pixel_art;
 mod player;
 mod potions;

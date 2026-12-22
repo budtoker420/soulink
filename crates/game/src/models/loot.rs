@@ -1103,6 +1103,20 @@ pub(super) fn waystone_rune(art: &mut Art) {
     raidho(art, 0.0022, 0.001, light);
 }
 
+/// A fleck, whatever it is a fleck of: a bare square.
+pub(super) fn fleck(art: &mut Art) {
+    let h = 0.5;
+    art.quad(
+        [
+            Vec3::new(h, -h, 0.0),
+            Vec3::new(-h, -h, 0.0),
+            Vec3::new(-h, h, 0.0),
+            Vec3::new(h, h, 0.0),
+        ],
+        Mat::new(layer::PLAIN, 1.0, 1.0, 1.0),
+    );
+}
+
 /// The glint over an item on the floor: a tall thin spindle crossed by two
 /// short ones, bright at the heart and fading to its points, for drawing
 /// glowing.

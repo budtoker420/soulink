@@ -73,6 +73,8 @@ fn envelope(m: Model) -> (Vec3, Vec3) {
         Model::Arrow => (Vec3::new(-0.02, -0.02, -0.24), Vec3::new(0.02, 0.02, 0.24)),
         Model::Bolt => (Vec3::new(-0.08, -0.08, -0.18), Vec3::new(0.08, 0.08, 0.18)),
         Model::Glint => (Vec3::splat(-0.1), Vec3::splat(0.1)),
+        // Scaled down to its size by whoever draws it.
+        Model::Fleck => (Vec3::new(-0.5, -0.5, 0.0), Vec3::new(0.5, 0.5, 0.0)),
         // A flat card, standing on the origin or about it.
         Model::Fire(_) => (Vec3::new(-0.11, -0.06, 0.0), Vec3::new(0.11, 0.3, 0.0)),
         // Stands on the ground and fits under the ceiling, in one tile.

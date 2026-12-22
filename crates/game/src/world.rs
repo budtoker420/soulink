@@ -20,6 +20,7 @@ use crate::{
     inventory_ui::{self, InventoryScreen, ScreenInput},
     items::{self, Character, Item, ItemId, ItemIds},
     loot, map_ui,
+    particles::Particles,
     player::{EYE_HEIGHT, MoveIntent, Player},
     rng::Rng,
     run::{FLOORS_PER_LAYER, Run},
@@ -146,6 +147,8 @@ pub struct World {
     pub inventory_open: bool,
     /// Bursts of light where bolts have just landed and skills gone off.
     flashes: Vec<actors::Flash>,
+    /// Blood, sparks, dust and the like: for the eye alone, in no save.
+    pub particles: Particles,
     /// Seconds left of the mana bar's out-of-mana flash.
     fizzle: f32,
     /// Seconds left of the stamina bar's out-of-stamina flash.
@@ -271,6 +274,7 @@ impl World {
             screen: InventoryScreen::new(),
             inventory_open: false,
             flashes: Vec::new(),
+            particles: Particles::default(),
             fizzle: 0.0,
             winded: 0.0,
             torches,
@@ -327,9 +331,11 @@ impl World {
     /// ([`World::set_waystone`]).
     pub fn drink_belt(&mut self, cell: usize) -> crate::potions::Drink {
         let place = items::Place::Belt(cell);
-        let stone = self.character.inventory.get(place).is_some_and(|item| {
-            item.kind == items::ItemKind::Consumable(items::Consumable::Waystone)
-        });
+        let what = match self.character.inventory.get(place).map(|item| item.kind) {
+            Some(items::ItemKind::Consumable(what)) => Some(what),
+            _ => None,
+        };
+        let stone = what == Some(items::Consumable::Waystone);
         let drink = if stone {
             self.set_waystone(place)
         } else {
@@ -340,6 +346,9 @@ impl World {
                 &mut self.effects,
             )
         };
+        if let (crate::potions::Drink::Drank(_), Some(what)) = (&drink, what) {
+            self.drunk(what);
+        }
         // A stone set down is heard as its portal tearing open, not as a
         // swallow.
         let swallowed = !(stone && matches!(drink, crate::potions::Drink::Drank(_)));
@@ -697,6 +706,7 @@ impl World {
         self.combat.props = furnishing.props;
         self.litter = furnishing.litter;
         self.ground.clear();
+        self.particles.clear();
         self.explored = Explored::for_grid(&self.floor);
         self.look_around();
     }
@@ -950,6 +960,8 @@ impl World {
 
     /// One simulation tick.
     pub fn tick(&mut self, input: &InputState, dt: f32) {
+        // Until this tick is known to be one the dungeon moves in.
+        self.particles.hold();
         // A screen before a run has the tick to itself, and all the keys.
         if self.session.menu.is_some() {
             self.tick_menu(input, dt);
@@ -1013,11 +1025,12 @@ impl World {
             }
         }
         self.tick_potions(input, dt);
+        let mut used = Used::Nothing;
         match self.phase {
             Phase::Playing => {
                 self.fight(input, dt);
                 if self.phase == Phase::Playing && input.was_pressed(USE_KEY) {
-                    let used = self.use_key();
+                    used = self.use_key();
                     if let Some(cue) = crate::sound::use_cue(used, &self.combat.chests) {
                         let me = crate::sound::Listener::of(&self.player);
                         self.sfx.play(cue, me, false);
@@ -1086,6 +1099,7 @@ impl World {
         if matches!(self.phase, Phase::Playing | Phase::Arriving { .. }) {
             self.look_around();
         }
+        self.tick_particles(used, dt);
     }
 
     /// The floor the character faces, whose blows the screens measure the
@@ -1199,7 +1213,8 @@ impl World {
 
     /// Adds everything that is not the floor itself to `scene`: enemies,
     /// chests, props, the held weapon, the wall torches with their light,
-    /// a portal if one is open, and in [Town] its people and fixtures.
+    /// a portal if one is open, in [Town] its people and fixtures, and what
+    /// particles fly.
     pub fn draw_scene(&self, scene: &mut Scene, alpha: f32) {
         let Some(models) = &self.models else { return };
         let p = self.player.interpolated_pos(alpha);
@@ -1258,6 +1273,9 @@ impl World {
         for lying in self.ground.items() {
             actors::draw_ground_item(scene, models, &lying.item, lying.pos, self.time);
         }
+        let forward = self.player.forward();
+        self.particles
+            .draw(scene, models, eye, forward, alpha, self.brightness());
     }
 
     /// Draws the heads-up display, or the screen before a run if one is up.
@@ -1493,6 +1511,9 @@ impl World {
     pub fn gain_xp(&mut self, xp: u64) {
         let levels = self.character.gain_xp(xp);
         self.xp_feed.gain(xp, levels);
+        if levels > 0 {
+            self.lift();
+        }
         if levels > 0
             && let Some(cue) = crate::sound::level_up_cue()
         {

@@ -344,6 +344,7 @@ impl World {
         self.explored = live.explored;
         self.portal = live.portal;
         self.deeds = live.deeds;
+        self.particles.clear();
         // An arrival like any other: the floor's name goes up again.
         self.on_floor_for = 0.0;
         self.town = None;

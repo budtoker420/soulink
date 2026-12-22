@@ -14,6 +14,7 @@ use crate::{
     combat::{Burst, Charge, EnemyStats, Feat, Slam, Spell, Summons},
     growth,
     models::{self, Rig},
+    particles::Effect,
     purse::{self, Pay},
     rng::Rng,
     sound::{Call, SoundId, Voice},
@@ -125,6 +126,8 @@ pub struct EnemyDef {
     pub luck: f32,
     /// The body it is drawn with.
     pub rig: &'static Rig,
+    /// What comes off it when it is struck, by what it is made of.
+    pub sheds: Effect,
     /// The sounds it makes.
     pub voice: Voice,
 }
@@ -165,6 +168,7 @@ const SKELETON: EnemyDef = EnemyDef {
     pay: purse::SKELETON_PAY,
     luck: 1.0,
     rig: &models::SKELETON_RIG,
+    sheds: Effect::Bone,
     voice: Voice {
         hit: SoundId::HitBone,
         notice: SoundId::NoticeSkeleton,
@@ -216,6 +220,7 @@ const RAT: EnemyDef = EnemyDef {
     pay: purse::RAT_PAY,
     luck: 1.0,
     rig: &models::RAT_RIG,
+    sheds: Effect::Blood,
     voice: Voice {
         hit: SoundId::HitFlesh,
         notice: SoundId::NoticeRat,
@@ -275,6 +280,7 @@ const GHOUL: EnemyDef = EnemyDef {
     pay: purse::GHOUL_PAY,
     luck: 1.0,
     rig: &models::GHOUL_RIG,
+    sheds: Effect::Blood,
     voice: Voice {
         hit: SoundId::HitFlesh,
         notice: SoundId::NoticeGhoul,
@@ -333,6 +339,7 @@ const BLOAT: EnemyDef = EnemyDef {
     pay: purse::BLOAT_PAY,
     luck: 1.0,
     rig: &models::BLOAT_RIG,
+    sheds: Effect::Ichor,
     voice: Voice {
         hit: SoundId::HitFlesh,
         notice: SoundId::NoticeBloat,
@@ -393,6 +400,7 @@ const BRUTE: EnemyDef = EnemyDef {
     pay: purse::SUB_BOSS_PAY,
     luck: 4.0,
     rig: &models::BRUTE_RIG,
+    sheds: Effect::Blood,
     voice: Voice {
         hit: SoundId::HitArmour,
         notice: SoundId::NoticeBrute,
@@ -459,6 +467,7 @@ const LORD: EnemyDef = EnemyDef {
     pay: purse::BOSS_PAY,
     luck: 5.0,
     rig: &models::LORD_RIG,
+    sheds: Effect::Blood,
     voice: Voice {
         hit: SoundId::HitArmour,
         notice: SoundId::NoticeLord,
@@ -517,6 +526,7 @@ const TOMB_GUARDIAN: EnemyDef = EnemyDef {
     pay: purse::SUB_BOSS_PAY,
     luck: 4.0,
     rig: &models::TOMB_GUARDIAN_RIG,
+    sheds: Effect::Chip,
     voice: Voice {
         hit: SoundId::HitArmour,
         notice: SoundId::NoticeGuardian,
@@ -588,6 +598,7 @@ const BONE_ABBOT: EnemyDef = EnemyDef {
     pay: purse::BOSS_PAY,
     luck: 5.0,
     rig: &models::BONE_ABBOT_RIG,
+    sheds: Effect::Wisp,
     voice: Voice {
         hit: SoundId::HitBone,
         notice: SoundId::NoticeAbbot,
@@ -656,6 +667,7 @@ const BROODMOTHER: EnemyDef = EnemyDef {
     pay: purse::SUB_BOSS_PAY,
     luck: 4.0,
     rig: &models::BROODMOTHER_RIG,
+    sheds: Effect::Blood,
     voice: Voice {
         hit: SoundId::HitFlesh,
         notice: SoundId::NoticeBroodmother,
@@ -724,6 +736,7 @@ const CAVE_TROLL: EnemyDef = EnemyDef {
     pay: purse::BOSS_PAY,
     luck: 5.0,
     rig: &models::CAVE_TROLL_RIG,
+    sheds: Effect::Blood,
     voice: Voice {
         hit: SoundId::HitFlesh,
         notice: SoundId::NoticeTroll,

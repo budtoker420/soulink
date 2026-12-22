@@ -189,6 +189,9 @@ pub enum Model {
     /// colour: a thin four-pointed star centred on the origin, fading
     /// towards its points.
     Glint,
+    /// A fleck of anything ([`crate::particles`]): a flat square one unit
+    /// across about the origin, in the plane z = 0 and facing -Z, all tint.
+    Fleck,
     /// A banded wooden barrel standing on end. Breaks (see
     /// [`crate::decor`]); stands on y = 0 about the origin, like every
     /// piece of furniture here.
@@ -421,7 +424,7 @@ impl Model {
         }
     }
 
-    pub const ALL: [Model; 80] = [
+    pub const ALL: [Model; 81] = [
         Model::Skeleton,
         Model::Rat,
         Model::Ghoul,
@@ -466,6 +469,7 @@ impl Model {
         Model::Lantern,
         Model::WaystoneRune,
         Model::Glint,
+        Model::Fleck,
         Model::Barrel,
         Model::Crate,
         Model::Urn,
@@ -573,6 +577,7 @@ impl Model {
             Model::Lantern => "lantern",
             Model::WaystoneRune => "waystone-rune",
             Model::Glint => "glint",
+            Model::Fleck => "fleck",
             Model::Barrel => "barrel",
             Model::Crate => "crate",
             Model::Urn => "urn",
@@ -874,6 +879,7 @@ pub fn build(model: Model) -> MeshData {
         Model::Lantern => hand_lantern(&mut art),
         Model::WaystoneRune => waystone_rune(&mut art),
         Model::Glint => glint(&mut art),
+        Model::Fleck => fleck(&mut art),
         Model::Barrel => barrel(&mut art),
         Model::Crate => crate_box(&mut art),
         Model::Urn => urn(&mut art),

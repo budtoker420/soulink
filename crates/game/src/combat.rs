@@ -6,7 +6,7 @@ use engine::glam::Vec2;
 
 pub use crate::bestiary::{EnemyKind, Rank};
 use crate::{
-    allies::{self, Crew, Raising, Slain, Wound},
+    allies::{self, Crew, Harm, Raising, Slain},
     bestiary, collision,
     decor::{Prop, PropKind},
     enchants::{
@@ -560,6 +560,17 @@ pub struct Enemy {
     /// The ally of the player's it is after, by [`allies::Ally::id`], and
     /// not the player.
     pub quarrel: Option<u32>,
+    /// What the blows of this tick did to it, if any reached it. For the eye
+    /// alone (see [`crate::particles`]): the fight never reads it.
+    pub wound: Option<Wound>,
+}
+
+/// The way a blow drove an enemy, and how much of its full health it took,
+/// 0 to 1: that of all of them where one tick brought several.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Wound {
+    pub dir: Vec2,
+    pub share: f32,
 }
 
 impl Enemy {
@@ -594,6 +605,7 @@ impl Enemy {
             after: None,
             rising: 0.0,
             quarrel: None,
+            wound: None,
         }
     }
 
@@ -2605,6 +2617,10 @@ pub(crate) fn strike(
     enemy.health -= damage;
     enemy.hurt = HURT_TIME;
     enemy.since_hit = 0.0;
+    enemy.wound = Some(Wound {
+        dir: blow.dir,
+        share: enemy.wound.map_or(0.0, |w| w.share) + dealt / enemy.stats.max_health.max(1.0),
+    });
     let push = blow.dir * blow.knockback;
     let struck = Event::Struck {
         kind: enemy.kind,
@@ -2970,6 +2986,7 @@ impl Combat {
         for e in &mut self.enemies {
             e.prev_pos = e.pos;
             e.hurt = (e.hurt - dt).max(0.0);
+            e.wound = None;
         }
         self.fighter.hurt = (self.fighter.hurt - dt).max(0.0);
         for shot in &mut self.shots {
@@ -3592,7 +3609,7 @@ impl Combat {
                         .into_iter()
                         .find(|a| a.pos.distance(next) <= a.radius + SHOT_RADIUS);
                     if let Some(ally) = met {
-                        let wound = Wound {
+                        let wound = Harm {
                             id: ally.id,
                             damage: shot.damage,
                         };
@@ -3813,7 +3830,7 @@ impl Combat {
         let mut callers: Vec<usize> = Vec::new();
         // Who stands with the player, and what is done to them.
         let standing = self.crew.standing();
-        let mut wounds: Vec<Wound> = Vec::new();
+        let mut wounds: Vec<Harm> = Vec::new();
         for (index, e) in self.enemies.iter_mut().enumerate() {
             let volley = e.volley();
             // It goes for the nearer of the player and any ally it can see,
@@ -4070,7 +4087,7 @@ impl Combat {
                             reached: false,
                         });
                         if caught {
-                            wounds.push(Wound {
+                            wounds.push(Harm {
                                 id: ally.id,
                                 damage: e.stats.damage,
                             });
@@ -4238,7 +4255,7 @@ impl Combat {
                                 if ally.pos.distance(e.pos) - ally.radius <= slam.radius
                                     && line_of_sight(grid, e.pos, ally.pos)
                                 {
-                                    wounds.push(Wound {
+                                    wounds.push(Harm {
                                         id: ally.id,
                                         damage: e.stats.damage * slam.damage,
                                     });
@@ -4426,7 +4443,7 @@ impl Combat {
             for ally in self.crew.standing() {
                 let share = burst.share(ally.pos.distance(pos) - ally.radius, stats.radius);
                 if share > 0.0 && line_of_sight(grid, pos, ally.pos) {
-                    let wound = Wound {
+                    let wound = Harm {
                         id: ally.id,
                         damage: damage * share,
                     };

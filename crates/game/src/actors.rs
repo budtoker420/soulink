@@ -516,7 +516,7 @@ const RUNE_GLOW: f32 = 1.2;
 const RUNE_BREATH: f32 = 0.2;
 
 /// An sRGB colour in the linear light the scene works in.
-fn linear(c: Color) -> Vec3 {
+pub fn linear(c: Color) -> Vec3 {
     let f = |c: f32| {
         if c <= 0.04045 {
             c / 12.92

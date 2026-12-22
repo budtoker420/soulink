@@ -155,7 +155,7 @@ pub struct Standing {
 
 /// A blow an enemy has landed on an ally.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Wound {
+pub struct Harm {
     pub id: u32,
     pub damage: f32,
 }
@@ -225,7 +225,7 @@ impl Crew {
     }
 
     /// Lands `wound` on the ally it is for, if they still stand.
-    pub fn wound(&mut self, wound: Wound, events: &mut Vec<Event>) {
+    pub fn wound(&mut self, wound: Harm, events: &mut Vec<Event>) {
         let hurt = self.allies.iter_mut().find(|a| a.id == wound.id);
         let Some(ally) = hurt.filter(|a| a.body.is_alive()) else {
             return;
@@ -897,7 +897,7 @@ mod tests {
         assert_eq!(c.enemies[0].mind, Mind::Idle);
         let id = c.crew.allies[0].id;
         let mut events = Vec::new();
-        c.crew.wound(Wound { id, damage: 1.0e6 }, &mut events);
+        c.crew.wound(Harm { id, damage: 1.0e6 }, &mut events);
         assert!(matches!(events.last(), Some(Event::AllyFell { .. })));
         wait(&mut c, ME, DECKHAND_WAIT - 2.0);
         assert!(c.crew.allies.is_empty());
