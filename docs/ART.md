@@ -223,6 +223,13 @@ off):
 - A weapon at rest in the hand is turned so that its flat shows, the wide
   side of an axe or the bend of a bow, and turns its edge forward as it is
   drawn back to strike.
+- A weapon in the hand moves by its weight. A light one is drawn back a
+  little and carries clean through; a heavy one is slow to lift, falls all at
+  once, and stops, sticks or bounces where it lands.
+- No hands are drawn, so a weapon must never seem to fly on its own: it
+  stays within an arm's length, and the butt of a long one stays out of the
+  picture. A thrust straight away from the eye hardly shows; cock the point
+  up and close first, so that it is seen to go out.
 - The inventory pictures a pole by its head, large, not as a thin line from
   corner to corner.
 
