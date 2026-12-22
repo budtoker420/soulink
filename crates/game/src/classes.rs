@@ -280,7 +280,7 @@ impl Class {
 /// Who goods are made for: the loot found and the merchant's stall lean to
 /// what the class fights with and wears, and leave weapons alone for one
 /// who may not take one up (spec 4.6, Ironfist).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Wearer {
     pub class: Class,
     /// Whether they may take up a weapon.
@@ -291,6 +291,10 @@ pub struct Wearer {
     /// Whether they wear nothing heavier than leather (Well Disciplined):
     /// no plate and no mail is made for them.
     pub light: bool,
+    /// How many times as lucky as anyone else they are with what they find
+    /// in the dungeon (spec 4.6, Barter). The keepers' goods take no notice
+    /// of it.
+    pub luck: f32,
 }
 
 impl Wearer {
@@ -310,6 +314,7 @@ impl Wearer {
             armed: !own.is_some_and(|t| t.def().weaponless),
             specialty: mastery::settle(class, own, asked),
             light: own.is_some_and(Trait::wears_light),
+            luck: traits::loot_luck(own),
         }
     }
 

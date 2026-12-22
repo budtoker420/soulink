@@ -586,17 +586,20 @@ impl World {
         self.character.health = self.combat.fighter.health.ceil().max(0.0) as u32;
         self.character.mana = self.combat.fighter.mana.max(0.0) as u32;
         let input = ScreenInput::from_input(input);
+        let mut bartered = 0;
         let (close, spent, earned, trained) = match role {
             Role::Merchant => {
                 let out = self
                     .shop
                     .update(&mut self.character, &mut town.stock, &input, dt);
+                bartered = out.bartered;
                 (out.close, out.spent, out.earned, false)
             }
             Role::Jeweller => {
                 let out = self
                     .jeweller
                     .update(&mut self.character, &mut town.jewels, &input, dt);
+                bartered = out.bartered;
                 (out.close, out.spent, out.earned, false)
             }
             Role::Trainer => {
@@ -608,7 +611,8 @@ impl World {
         self.coin_feed
             .note(whole(earned).saturating_sub(whole(spent)));
         let me = Listener::of(&self.player);
-        let moved = spent.saturating_add(earned);
+        // Treasure chinks on the counter as coin does.
+        let moved = spent.saturating_add(earned).saturating_add(bartered);
         if moved > 0
             && let Some(cue) = sound::coins_cue(moved)
         {

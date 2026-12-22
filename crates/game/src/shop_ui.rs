@@ -24,6 +24,7 @@ use std::cell::Cell;
 use engine::{Color, Ui, glam::Vec2};
 
 use crate::{
+    barter::{self, Payment},
     hud::{self, Lettering},
     inventory_icons::{self as icons, Icon, Style},
     inventory_ui::{
@@ -31,8 +32,8 @@ use crate::{
         GOLD, MESSAGE_TIME, Rect, SELECT, SHEEN, ScreenInput, StatusText,
     },
     items::{BACKPACK_SIZE, BELT_SIZE, Character, Class, Item, Place, Slot},
-    shop::{Keeper, Stock, TradeError},
-    trim,
+    shop::{self, Keeper, Stock, TradeError},
+    traits, trim,
 };
 
 // ---------------------------------------------------------------------------
@@ -760,6 +761,9 @@ pub struct ShopOutcome {
     pub close: bool,
     /// Coin the player spent on goods this tick.
     pub spent: u64,
+    /// What the treasure they handed over for goods this tick is worth
+    /// ([`crate::barter`]).
+    pub bartered: u64,
     /// Coin the player was paid for goods this tick.
     pub earned: u64,
 }
@@ -1038,14 +1042,19 @@ impl ShopScreen {
     fn trade(&mut self, ch: &mut Character, stock: &mut Stock, out: &mut ShopOutcome) {
         match self.focus() {
             ShopFocus::Goods(i) => {
-                let before = ch.currency;
+                let price = stock.items.get(i).map_or(0, |it| self.keeper.buy_price(it));
+                let payment = Payment::of(ch, price).unwrap_or_default();
+                let words = payment.words(ch);
                 match self.keeper.buy(ch, stock, i) {
                     Ok(place) => {
-                        let paid = before.saturating_sub(ch.currency);
-                        out.spent += paid;
+                        out.spent += payment.coin;
+                        out.bartered += payment.treasure;
                         let name = ch.inventory.get(place).map_or("it", |it| it.name.as_str());
-                        let text = format!("Bought {name} for {paid}");
-                        self.notice.say(text);
+                        let paid = words.unwrap_or_else(|| payment.coin.to_string());
+                        self.notice.say(format!("Bought {name} for {paid}"));
+                    }
+                    Err(TradeError::CannotAfford) if traits::barters(ch) => {
+                        self.notice.say(barter::SHORT);
                     }
                     Err(e) => self.notice.say(e.message()),
                 }
@@ -1121,12 +1130,13 @@ impl ShopScreen {
             let b = f.body();
             b.draw_centered(ui, c.x, c.y - b.height() / 2.0, FAINT, "Nothing for sale");
         }
+        let means = barter::means(ch);
         for (i, row) in l.list.rows.iter().enumerate() {
             let index = scroll + i;
             let Some(item) = stock.items.get(index) else {
                 break;
             };
-            draw_goods_row(f, ui, *row, item, self.keeper.buy_price(item), ch.currency);
+            draw_goods_row(f, ui, *row, item, self.keeper.buy_price(item), means);
             let next = index + 1 < len && i + 1 < l.list.visible();
             if next {
                 let y = row.bottom() + (GOODS_PITCH - GOODS_ROW) / 2.0 * k;
@@ -1155,8 +1165,16 @@ impl ShopScreen {
             inv::draw_cell(ui, &f.kit, ch, place, rect, false);
         }
 
-        // The status bar, the hints, and the selection and mouse frames.
         let target = self.status_focus();
+        // The treasure that would be handed over for the goods looked at.
+        for place in handed_over(self.keeper, ch, stock, target) {
+            if let Some(r) = l.cell(place) {
+                let o = r.inset(-k);
+                ui.rect_outline(o.x, o.y, o.w, o.h, 2.0 * k, GOLD);
+            }
+        }
+
+        // The status bar, the hints, and the selection and mouse frames.
         let text = status_for(self.keeper, ch, stock, target);
         f.draw_status(ui, text, self.notice.text(), None);
         f.draw_hints(ui, SHOP_HINTS, SHOP_HINTS_SHORT);
@@ -1262,13 +1280,14 @@ fn status(ch: &Character, stock: &Stock, focus: ShopFocus) -> StatusText {
 
 /// What the status bar says about `focus`, dealing with `keeper`: the item's
 /// name and, on the right, the price to pay or to be paid, or their word for
-/// what they will not take. What the item is, its card says.
+/// what they will not take. What the item is, its card says. Under the name,
+/// for one who pays in treasure, what they would hand over for it.
 fn status_for(keeper: Keeper, ch: &Character, stock: &Stock, focus: ShopFocus) -> StatusText {
     let (item, price) = match focus {
         ShopFocus::Goods(i) => match stock.items.get(i) {
             Some(item) => {
                 let price = keeper.buy_price(item);
-                (item, cost_note("Price", price, ch.currency))
+                (item, cost_note("Price", price, barter::means(ch)))
             }
             None => {
                 let name = keeper.def().name.to_string();
@@ -1293,7 +1312,42 @@ fn status_for(keeper: Keeper, ch: &Character, stock: &Stock, focus: ShopFocus) -
         },
     };
     let color = inv::rarity_color(item.rarity);
-    (item.name.clone(), color, String::new(), vec![price])
+    let detail = barter_note(keeper, ch, item, focus);
+    (item.name.clone(), color, detail, vec![price])
+}
+
+/// What the status bar says under the name of `item` to one who pays in
+/// treasure: what they would hand over for it, or what a treasure of theirs
+/// counts for. Nothing to anyone else.
+fn barter_note(keeper: Keeper, ch: &Character, item: &Item, focus: ShopFocus) -> String {
+    if !traits::barters(ch) {
+        return String::new();
+    }
+    match focus {
+        ShopFocus::Goods(_) => match Payment::of(ch, keeper.buy_price(item)) {
+            Some(payment) => payment
+                .words(ch)
+                .map_or_else(String::new, |words| format!("You hand over {words}")),
+            None => format!("Your treasure and coin come to {}", barter::means(ch)),
+        },
+        ShopFocus::Own(_) if item.is_valuable() => {
+            format!("Pays for {} of anyone's goods", shop::value(item))
+        }
+        ShopFocus::Own(_) => String::new(),
+    }
+}
+
+/// Where the treasure lies that `ch` would hand over for the goods at
+/// `focus`: none for what they cannot pay for, or for coin alone.
+fn handed_over(keeper: Keeper, ch: &Character, stock: &Stock, focus: ShopFocus) -> Vec<Place> {
+    let ShopFocus::Goods(i) = focus else {
+        return Vec::new();
+    };
+    stock
+        .items
+        .get(i)
+        .and_then(|item| Payment::of(ch, keeper.buy_price(item)))
+        .map_or_else(Vec::new, |payment| payment.pieces)
 }
 
 /// What the status bar says `keeper` would pay for `item`, or that they will
@@ -1329,7 +1383,6 @@ fn goods_standing(ch: &Character, item: &Item, depth: u32) -> Vec<Vec<(String, C
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shop;
     use crate::{
         items::{Attributes, ItemId, ItemIds, ItemKind, Rarity, WeaponKind},
         loot::Smith,
@@ -1402,6 +1455,72 @@ mod tests {
             .expect("potion on the belt");
         ch.currency = coin;
         ch
+    }
+
+    #[test]
+    fn what_treasure_will_be_handed_over_is_said_before_it_is() {
+        use crate::items::Valuable;
+        let mut ch = Character::new("Tester", Class::Rogue);
+        ch.run_trait = Some(traits::Trait::Barter);
+        let mut rng = Rng::new(4);
+        let mut ids = ItemIds::new();
+        let mut smith = Smith::new(&mut rng, &mut ids, Class::Rogue, 1);
+        let potion = smith.health_potion();
+        let price = shop::buy_price(&potion);
+        for what in [Valuable::Circlet, Valuable::Comb, Valuable::Brooch] {
+            ch.inventory
+                .add(smith.valuable_of(what, Rarity::Common))
+                .unwrap();
+        }
+        let mut stock = Stock {
+            items: vec![potion, smith.weapon(WeaponKind::Dagger, Rarity::Rare)],
+        };
+        // Nothing is said of treasure to one who pays in coin.
+        ch.run_trait = None;
+        assert_eq!(status(&ch, &stock, ShopFocus::Goods(0)).2, "");
+        assert!(handed_over(Keeper::Merchant, &ch, &stock, ShopFocus::Goods(0)).is_empty());
+        ch.run_trait = Some(traits::Trait::Barter);
+
+        let payment = Payment::of(&ch, price).unwrap();
+        assert!(!payment.pieces.is_empty());
+        let (_, _, said, tag) = status(&ch, &stock, ShopFocus::Goods(0));
+        assert_eq!(
+            said,
+            format!("You hand over {}", payment.words(&ch).unwrap())
+        );
+        assert_eq!(tag, [(format!("Price {price}"), GOLD)]);
+        // The very pieces it marks in the pack are the ones that go.
+        let marked = handed_over(Keeper::Merchant, &ch, &stock, ShopFocus::Goods(0));
+        assert_eq!(marked, payment.pieces);
+        // A treasure of theirs says what it counts for, the dagger how far
+        // short they are.
+        let (_, _, said, _) = status(&ch, &stock, ShopFocus::Own(Place::Backpack(0)));
+        assert!(said.starts_with("Pays for "), "{said}");
+        let (_, _, said, tag) = status(&ch, &stock, ShopFocus::Goods(1));
+        assert!(said.ends_with(&barter::means(&ch).to_string()), "{said}");
+        assert!(tag[0].0.ends_with("short") && tag[0].1 == BAD);
+        for (w, h) in SIZES {
+            assert!(drawn(&ShopScreen::new(), &ch, &stock, w, h) > 300);
+            // What it says fits the bar at every size.
+            let f = TownFrame::new(w, h);
+            let line = "You hand over 12 treasures worth 1284 and 326 coin, 12 over";
+            let room = f.status.w - 24.0 * f.k();
+            let lt = inv::status_detail_lettering(&f.kit, line, room);
+            assert!(lt.width(line) <= room, "{w}x{h}");
+        }
+
+        let mut screen = ShopScreen::new();
+        let mut enter = ScreenInput::default();
+        enter.activate = true;
+        let out = screen.update(&mut ch, &mut stock, &enter, 0.1);
+        assert_eq!((out.spent, out.bartered), (0, payment.treasure));
+        let said = screen.message().unwrap().to_string();
+        assert!(said.contains("worth"), "{said}");
+        // And one that is out of reach says what is missing is not coin
+        // alone.
+        let out = screen.update(&mut ch, &mut stock, &enter, 0.1);
+        assert_eq!(out.bartered, 0);
+        assert_eq!(screen.message(), Some(barter::SHORT));
     }
 
     fn drawn(s: &ShopScreen, ch: &Character, stock: &Stock, w: u32, h: u32) -> usize {

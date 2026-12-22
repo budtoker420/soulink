@@ -714,6 +714,9 @@ pub(crate) struct Smith<'a> {
     /// Whether it makes no plate and no mail: for one who may not wear them
     /// (Well Disciplined).
     light: bool,
+    /// How many times as lucky as anyone else whoever finds it is
+    /// ([`Wearer::luck`]).
+    fortune: f32,
 }
 
 impl<'a> Smith<'a> {
@@ -732,10 +735,14 @@ impl<'a> Smith<'a> {
             armed: who.armed,
             weapons: who.weapons(),
             light: who.light,
+            fortune: who.luck,
         }
     }
 
-    /// A rarity, with `luck` (1 for an ordinary enemy) raised by depth.
+    /// A rarity, with `luck` (1 for an ordinary enemy) raised by depth and
+    /// by who finds it, the two together no further than depth alone can
+    /// take it: a Barter Rogue finds on the first floor what others do on
+    /// the thirty-first, and never better than anyone could.
     pub(crate) fn rarity(&mut self, luck: f32) -> Rarity {
         self.rarity_at_least(luck, Rarity::Common)
     }
@@ -744,9 +751,8 @@ impl<'a> Smith<'a> {
     /// tiers under it are struck out and the rest keep their odds against
     /// each other. One roll, so it stays deterministic for the stream.
     pub(crate) fn rarity_at_least(&mut self, luck: f32, floor: Rarity) -> Rarity {
-        let deeper =
-            (1.0 + LUCK_PER_DEPTH * self.depth.max(1).saturating_sub(1) as f32).min(LUCK_DEPTH_CAP);
-        let mut weights = rarity_weights(luck * deeper);
+        let deeper = 1.0 + LUCK_PER_DEPTH * self.depth.max(1).saturating_sub(1) as f32;
+        let mut weights = rarity_weights(luck * (deeper * self.fortune).min(LUCK_DEPTH_CAP));
         weights[..floor as usize].fill(0.0);
         Rarity::ALL[self.rng.weighted(&weights)]
     }
@@ -2525,6 +2531,31 @@ mod tests {
         let even = 1.0 / WeaponKind::ALL.len() as f32;
         assert!((bare - even).abs() < 0.03, "{bare}");
         assert!(bare_n * 10 > armed_n * 9, "{bare_n} against {armed_n}");
+    }
+
+    #[test]
+    fn one_who_barters_finds_better_but_never_better_than_the_deepest_floors_give() {
+        let mut ch = crate::items::Character::new("Test", Class::Rogue);
+        ch.run_trait = Some(crate::traits::Trait::Barter);
+        let lucky = Wearer::of(&ch);
+        assert_eq!(lucky.luck, 2.5);
+        // How often each rarity comes of a roll with the luck of a chest.
+        let shares = |who: Wearer, depth: u32| {
+            let (mut rng, mut ids) = (Rng::new(17), ItemIds::new());
+            let mut smith = Smith::new(&mut rng, &mut ids, who, depth);
+            let mut n = [0u32; Rarity::ALL.len()];
+            for _ in 0..40_000 {
+                n[smith.rarity(luck(Source::Chest { secret: false })) as usize] += 1;
+            }
+            n
+        };
+        let anyone = Wearer::from(Class::Rogue);
+        // On the first floor, what others find on the thirty-first.
+        assert_eq!(shares(lucky, 1), shares(anyone, 31));
+        let (theirs, others) = (shares(lucky, 1), shares(anyone, 1));
+        assert!(theirs[2..].iter().sum::<u32>() * 2 > others[2..].iter().sum::<u32>() * 3);
+        // And however deep they go, no better than the depths give anyone.
+        assert_eq!(shares(lucky, 60), shares(anyone, 60));
     }
 
     #[test]

@@ -32,6 +32,7 @@
 //!   jewellery finer than anything on the merchant's stall.
 
 use crate::{
+    barter::Payment,
     classes::Wearer,
     items::{Attribute, BackKind, Character, Class, Item, ItemIds, ItemKind, Place, Rarity, Slot},
     loot::{Smith, class_off_hand},
@@ -167,7 +168,10 @@ impl Keeper {
         (self.def().lays_out)(&mut rng, first_floor(layer), who, ids)
     }
 
-    /// Buys the `index`th of this keeper's goods (see [`buy`]).
+    /// Buys the `index`th of this keeper's goods (see [`buy`]), for coin or
+    /// for one who barters with treasure too ([`Payment`]). Treasure handed
+    /// over joins the keeper's goods, and the room it leaves in the pack is
+    /// there for what was bought.
     pub fn buy(
         self,
         ch: &mut Character,
@@ -176,20 +180,21 @@ impl Keeper {
     ) -> Result<Place, TradeError> {
         let item = stock.items.get(index).ok_or(TradeError::Nothing)?;
         let price = self.buy_price(item);
-        if ch.currency < price {
-            return Err(TradeError::CannotAfford);
-        }
-        let item = stock.items.remove(index);
-        match crate::ground::stow(&mut ch.inventory, item) {
-            Ok(place) => {
-                ch.currency = ch.currency.saturating_sub(price);
-                Ok(place)
-            }
-            Err(item) => {
-                stock.items.insert(index, item);
-                Err(TradeError::PackFull)
-            }
-        }
+        let payment = Payment::of(ch, price).ok_or(TradeError::CannotAfford)?;
+        // Tried on a copy, so nothing changes hands if there is no room.
+        let mut inventory = ch.inventory.clone();
+        let handed: Vec<Item> = payment
+            .pieces
+            .iter()
+            .filter_map(|&place| inventory.take(place).ok())
+            .collect();
+        let place =
+            crate::ground::stow(&mut inventory, item.clone()).map_err(|_| TradeError::PackFull)?;
+        stock.items.remove(index);
+        stock.items.extend(handed);
+        ch.inventory = inventory;
+        ch.currency = ch.currency.saturating_sub(payment.coin);
+        Ok(place)
     }
 
     /// Sells what is at `place` to this keeper (see [`sell`]). What they
@@ -464,7 +469,7 @@ fn first_floor(layer: u32) -> u32 {
 /// Why a trade did not happen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TradeError {
-    /// Not enough coin.
+    /// Not enough coin, or treasure for one who pays in it.
     CannotAfford,
     /// No room in the pack (or on the belt) for it.
     PackFull,
@@ -1234,7 +1239,7 @@ pub(crate) mod in_the_world {
         haul: &mut Haul,
         ids: &mut ItemIds,
     ) {
-        let who = who.into();
+        let who: Wearer = who.into();
         let floor = Run::at_depth(seed, depth).generate_floor();
         let mut combat = Combat::new();
         combat.populate(&floor, seed);
@@ -1275,11 +1280,12 @@ pub(crate) mod in_the_world {
     }
 
     /// Every floor of `layer` cleared.
-    fn clear_layer(seed: u64, layer: u32, class: Class, ids: &mut ItemIds) -> Haul {
+    fn clear_layer(seed: u64, layer: u32, who: impl Into<Wearer>, ids: &mut ItemIds) -> Haul {
+        let who: Wearer = who.into();
         let mut haul = Haul::default();
         let first = (layer - 1) * FLOORS_PER_LAYER + 1;
         for depth in first..first + FLOORS_PER_LAYER {
-            clear_floor(seed, depth, class, &mut haul, ids);
+            clear_floor(seed, depth, who, &mut haul, ids);
         }
         haul
     }
@@ -1366,7 +1372,8 @@ pub(crate) mod in_the_world {
     }
 
     fn visit(seed: u64, layer: u32, ch: &mut Character, ids: &mut ItemIds) -> Visit {
-        let haul = clear_layer(seed, layer, ch.class, ids);
+        let mut haul = clear_layer(seed, layer, Wearer::of(ch), ids);
+        haul.coins = (haul.coins as f64 * crate::traits::finds_coin(ch)) as u64;
         ch.gain_xp(haul.xp);
         let home = brought_home(&haul.gear);
         let stock = Stock::for_visit(seed, layer + 1, ch.class, ids);
@@ -1618,6 +1625,48 @@ pub(crate) mod in_the_world {
         assert!(bargains.len() * 30 <= visits, "{bargains:?}");
         let mean = pieces as f32 / visits as f32;
         assert!((1.0..=2.25).contains(&mean), "{mean} pieces a visit");
+    }
+
+    #[test]
+    fn a_rogue_who_barters_lives_as_well_on_treasure_as_others_do_on_coin() {
+        let (mut theirs, mut others) = (0usize, 0usize);
+        for seed in 1..=12 {
+            let mut ids = ItemIds::new();
+            let mut ch = Character::new("Test", Class::Rogue);
+            let plain = visit(seed, 1, &mut ch, &mut ids);
+            let mut ch = Character::new("Test", Class::Rogue);
+            ch.run_trait = Some(crate::traits::Trait::Barter);
+            let v = visit(seed, 1, &mut ch, &mut ids);
+            // No coin found, so the trainer, who takes nothing else, is paid
+            // out of what the gear brought home sells for.
+            assert_eq!(v.coins, 0, "seed {seed}");
+            assert_eq!(v.training, plain.training, "seed {seed}");
+            assert!(
+                v.sold >= v.training,
+                "seed {seed}: {} against {}",
+                v.sold,
+                v.training
+            );
+            // The treasure, at the whole of its worth where the jeweller
+            // gives half, pays for the rest.
+            let treasure = 2 * v.jewels;
+            let (n, _) = v
+                .pieces(treasure)
+                .unwrap_or_else(|| panic!("seed {seed}: cannot train"));
+            let (m, _) = plain.pieces(plain.jewels).unwrap();
+            println!(
+                "seed {seed}: sold {} (else {}), {} valuables worth {treasure} (else {} fetch {}), \
+                 {} coin else; {n} pieces, else {m}",
+                v.sold, plain.sold, v.valuables, plain.valuables, plain.jewels, plain.coins
+            );
+            theirs += n;
+            others += m;
+        }
+        let (theirs, others) = (theirs as f32 / 12.0, others as f32 / 12.0);
+        assert!(
+            (0.75..=1.5).contains(&(theirs / others)),
+            "{theirs} pieces a visit against {others}"
+        );
     }
 
     #[test]

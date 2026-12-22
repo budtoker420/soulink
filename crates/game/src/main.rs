@@ -6,6 +6,7 @@
 mod actors;
 mod allies;
 mod anim;
+mod barter;
 mod bestiary;
 mod class_ui;
 mod classes;

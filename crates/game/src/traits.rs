@@ -166,6 +166,8 @@ pub const SPELL_LEARNING: i32 = 4;
 
 /// Coin found, as a share less: all of it.
 pub const BARTER_COIN: f32 = 1.0;
+/// Luck with loot, as a share more (see [`loot_luck`]).
+pub const BARTER_LUCK: f32 = 1.5;
 
 /// Everything about a trait that is not what it counts: one row each,
 /// reached by [`Trait::def`]. What a trait does with its count as the run
@@ -942,6 +944,23 @@ pub fn learning(ch: &Character) -> f64 {
 /// Master's Disciple, all of it for anyone else.
 pub fn finds_coin(ch: &Character) -> f64 {
     (1.0 - f64::from(live(ch).map_or(0.0, |t| t.def().coin_lost))).max(0.0)
+}
+
+/// Whether the keepers take treasure from the character in place of coin
+/// ([`crate::barter`]).
+pub fn barters(ch: &Character) -> bool {
+    live(ch) == Some(Trait::Barter)
+}
+
+/// What luck with loot is multiplied by for one with `run_trait`: two and a
+/// half times for one who barters, 1 for anyone else (see
+/// [`crate::classes::Wearer::luck`]).
+pub fn loot_luck(run_trait: Option<Trait>) -> f32 {
+    if run_trait == Some(Trait::Barter) {
+        1.0 + BARTER_LUCK
+    } else {
+        1.0
+    }
 }
 
 /// Vitality the character has for maximum health alone, on top of their
