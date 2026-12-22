@@ -11,6 +11,58 @@ spec (`docs/SPEC.md`) holds the current ones.
 
 ### 22 December 2026
 
+#### The Monk
+
+- **A fourth class, the Monk**, from the class ideas document: tanky,
+  with limited weaponry. It starts with Strength 12, Vitality 15, Agility
+  11, Dexterity 10, Intelligence 5 and Wisdom 7, leaning on Vitality and
+  then Strength, so it sets out with 200 health, the most of the four. It
+  has no passive.
+- **It has no skills yet.** Z and X do nothing for it, the trainer lists
+  four rows for it, the class screen four lines under "Can learn", and the
+  HUD shows no skill wells.
+- **Its fists are worth fighting with.** A Monk's bare hands deal five
+  points more than anyone else's, about what a common sword deals in a
+  second on the first floor, and Ironhand adds to them as ever.
+- **The quarterstaff**, its own weapon and the only one it leans to: two
+  hands, quick, a long reach, a wide arc and a light shove. It carries
+  the melee enchants. No enemy carries one.
+- **Four perks**, at levels 2, 4, 6 and 9 for the usual prices: Stone Body
+  (12% more health), Open Palm (10% more damage with melee weapons and
+  bare hands), Light Step (6% faster on foot) and Unmoved (a blocked blow
+  lets 35% less through).
+- **Two traits.** Ironfist: no weapon can be equipped, and every floor
+  completed bare-handed, by the stairs or a boss's portal, adds 2
+  Strength, up to 25 floors. The inventory refuses a weapon with a line
+  saying so, the merchant stocks none, loot leans to no kind of weapon,
+  and the run sets out bare-handed. Master's Disciple: twice the
+  experience from everything, and no coin found; selling still pays.
+  Both numbers are the document's, and will be tuned.
+- **Its gear.** With both hands on the staff, its loot leans to cloaks
+  where an off-hand piece would be, the merchant keeps a second ring,
+  amulet or trinket for it in that piece's place, and Ambush, Steady and
+  Siphoning, which it gets nothing from, seldom come up on what it finds.
+- **The class screen shows four cards**, picked with 1 to 4. On a window
+  too narrow for four in full (under about 1,100 pixels) the cards close
+  up: less room round and inside them, lower tiles with smaller values,
+  the kit's cells a little closer, and a skill marked by its key without
+  the "Skill" tag.
+- Saves know the Monk as `monk` and write Ironfist's floors only once
+  there are some, so older files read as they did. `--class monk`,
+  `--trait ironfist` and `--trait masters-disciple` begin one at once.
+  About a dozen more tests, among them that a class with no skills copes
+  wherever skills are counted.
+
+#### The classes in a table
+
+Nothing about play changes here. Each class is one row in
+`crates/game/src/classes.rs`: its name and save word, the line the class
+screen gives it, its starting attributes and the two it leans on, the
+attribute its damage comes from, its starting weapon and kit, the off-hand
+piece and back pieces its loot leans to and the merchant keeps, whether it
+spends mana, its passive and its emblem. These were matches on the class
+spread over the class screen, the loot, the merchant and the saves.
+
 #### Valuables, troves and a jeweller
 
 - **Valuables.** Jewellery that is good for nothing but selling: a
@@ -48,7 +100,7 @@ spec (`docs/SPEC.md`) holds the current ones.
 - `--valuables` starts with one of every kind in the pack and `--jeweller`
   pictures the jeweller's screen.
 
-#### Fifty-seven bases of gear
+#### Fifty-eight bases of gear
 
 - **Every piece of gear but a weapon is now made as a base** that says
   what it is: its name, how much of the usual armour it carries, and the
@@ -57,7 +109,8 @@ spec (`docs/SPEC.md`) holds the current ones.
   quarter more than mail and nothing else, leather a fifth less with
   Dexterity or Agility of its own, cloth two fifths less with
   Intelligence or Wisdom. A helm, a coif, a hood and a cowl are four
-  different things to find. A crown and a brigandine are the odd ones out.
+  different things to find. A crown, a brigandine and the Monk's vestment
+  are the odd ones out.
 - **Shields, foci, cloaks and jewellery** have bases too: a buckler or a
   tower shield; a skull, a tome, an orb or a censer; a cape, a shroud or a
   mantle; a quiver or an arrow case; four kinds of amulet, four of ring
@@ -65,8 +118,9 @@ spec (`docs/SPEC.md`) holds the current ones.
 - **Loot leans to the class** in bases as in weapons: four pieces in five
   are made as something that suits it, so the Barbarian mostly finds plate
   and mail, the Ranger mail and leather, the Mage mail and cloth.
-- **A run starts as its class is dressed**: a Barbarian's hauberk carries
-  8 armour, a Ranger's jerkin 6 and a Mage's robe 5.
+- **A run starts as its class is dressed**: a Barbarian's hauberk and a
+  Monk's vestment carry 8 armour, a Ranger's jerkin 6 and a Mage's robe 5.
+  The base a class sets out in is in its row of the class table.
 - No attribute gets two bonuses from one piece any more than it did: what
   a base favours is kept apart from what the rarity rolls.
 

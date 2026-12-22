@@ -292,8 +292,8 @@ keeps.
 - Controls: attack on the left mouse button or F, guard on the right mouse
   button or Q, dodge on Space, sprint on Shift, R to loose a trait that
   is loosed, and Z and X for the class's two skills once they are trained
-  (section 4.6). Escape pauses (section 4.9); when the inventory or the
-  full map is open it closes that first.
+  (section 4.6; the Monk has none yet). Escape pauses (section 4.9); when
+  the inventory or the full map is open it closes that first.
 
 ### 4.3 Combat
 - Real-time. The player attacks with their equipped weapon; enemies attack back.
@@ -576,8 +576,8 @@ keeps.
   up to a tenth either way, and all of it grows by 55% of that for every
   floor further down, as enemy damage does. A run starts in a plain chest
   piece and, half the time, one plain piece more for the head, hands or
-  feet, each carrying what its base does: a Barbarian's hauberk 8, a
-  Ranger's jerkin 6, a Mage's robe 5. What armour does in a fight is in
+  feet, each carrying what its base does: a Barbarian's hauberk and a
+  Monk's vestment 8, a Ranger's jerkin 6, a Mage's robe 5. What armour does in a fight is in
   section 4.3.
 - **The back** is a slot of its own and holds one thing: a cloak or a
   quiver. A cloak carries a little armour, about as much as a belt. A
@@ -585,9 +585,10 @@ keeps.
   hand, so either is worn with any weapon, a bow included. A run does not
   start with one. **(proposed)** A piece for the back turns up about as
   often as a piece for any one armour slot. Anyone may wear either; the
-  Barbarian and the Mage mostly find cloaks, the Ranger cloaks and quivers
-  alike, and since a bow takes both hands, most of what would have been
-  the Ranger's off-hand pieces are made for the back instead.
+  Barbarian, the Mage and the Monk mostly find cloaks, the Ranger cloaks
+  and quivers alike, and since a bow and a quarterstaff take both hands,
+  most of what would have been the Ranger's and the Monk's off-hand pieces
+  are made for the back instead.
 - **A torch and a lantern** are what light the dark round the player. Both
   are plain tools: always common, with no armour, no bonuses and no
   enchants, made the same and worth the same on every floor. A **torch** is
@@ -610,7 +611,7 @@ keeps.
 - Items are generated: a base type, a rarity tier and rolled bonus properties,
   scaled by floor depth.
 - **(proposed)** **Bases.** Every piece of gear but a weapon is made as
-  one of the bases for where it goes, fifty-seven in all. The base gives
+  one of the bases for where it goes, fifty-eight in all. The base gives
   the piece its name, says how much of the usual armour it carries, and
   may favour an attribute: a piece of it then always carries one bonus
   more, on that attribute, beside what its rarity rolls (which go on the
@@ -632,10 +633,12 @@ keeps.
     | Legs | Greaves | Chausses | Leggings (Agility) | Breeches (Wisdom) |
     | Feet | Sabatons | Treads | Boots (Agility) | Slippers (Intelligence) |
 
-    Two more are odd ones out: a **brigandine**, plate sewn into cloth,
+    Three more are odd ones out: a **brigandine**, plate sewn into cloth,
     carries an eighth more than a hauberk and is found half as often; a
-    **crown** carries hardly more than a third of a coif's armour,
-    favours Wisdom, and is seldom found.
+    **vestment**, a monk's, padded and bound as stout as mail, carries
+    what a hauberk does and is found half as often; a **crown** carries
+    hardly more than a third of a coif's armour, favours Wisdom, and is
+    seldom found.
   - **The rest.** A shield is a buckler (seven tenths of a shield's
     armour, favouring Dexterity), a shield or a tower shield (a third
     more, nothing else). A focus is a skull (Vitality), a tome
@@ -654,8 +657,8 @@ keeps.
     is for (plate is for Strength and Vitality), and a base for no
     attribute in particular suits everyone. Loot and the merchant make a
     base that suits the class four times in five, as with weapons:
-    the Barbarian mostly finds plate and mail, the Ranger mail and
-    leather, the Mage mail and cloth. Nothing stops anyone wearing any
+    the Barbarian and the Monk mostly find plate and mail, the Ranger
+    mail and leather, the Mage mail and cloth. Nothing stops anyone wearing any
     of it.
   - The base is in the making only. A piece keeps its name, its armour
     and its bonuses, not which base it came from; its picture is its
@@ -695,8 +698,9 @@ keeps.
   for each second of its own attack time, so a slow greataxe hits about
   twice as hard as a quick sword and the two are level over a fight. A
   common weapon on the first floor deals, a second: 18 with a sword, an axe
-  or a mace, 19 with a greataxe, 13 with a bow (about a quarter less than
-  a sword, for fighting from range), 17 with a staff and 19 with a wand.
+  or a mace, 19 with a greataxe or a quarterstaff, 13 with a bow (about a
+  quarter less than a sword, for fighting from range), 17 with a staff and
+  19 with a wand.
   An uncommon hits 1.15 times as hard, a rare 1.3, an epic 1.5 and a
   legendary 1.75, and each floor further down adds 10%: slower than enemy
   health grows, so a player keeps level only with rarer finds, attribute
@@ -722,7 +726,7 @@ keeps.
 
     | Piece | May carry |
     |---|---|
-    | Sword, axe, mace, greataxe | Leeching, Runed, Sundering, Cruel, Flurry, Giant-slayer, Berserk, Plunder |
+    | Sword, axe, mace, greataxe, quarterstaff | Leeching, Runed, Sundering, Cruel, Flurry, Giant-slayer, Berserk, Plunder |
     | Bow | Leeching, Runed, Sundering, Cruel, Flurry, Ambush, Giant-slayer, Steady |
     | Staff, wand | Leeching, Sundering, Cruel, Flurry, Ambush, Giant-slayer, Steady, Siphoning |
     | Shield | Thorns, Riposte, Reaver |
@@ -744,8 +748,9 @@ keeps.
     favours what the class gets something from as it is played (a bow
     cannot parry, and only a Mage spends mana), so the Barbarian seldom
     sees Siphoning, Steady or Ambush, the Ranger seldom Riposte,
-    Plunder, Berserk, Ironhand or Siphoning, and the Mage seldom Riposte,
-    Plunder, Berserk, Ironhand or Runed. Nothing stops anyone wearing any
+    Plunder, Berserk, Ironhand or Siphoning, the Mage seldom Riposte,
+    Plunder, Berserk, Ironhand or Runed, and the Monk, as the Barbarian,
+    seldom Siphoning, Steady or Ambush. Nothing stops anyone wearing any
     of it.
   - **Worn enchants add up.** Only what is equipped counts; what lies in
     the pack does nothing. The same enchant on several worn pieces adds
@@ -839,9 +844,9 @@ keeps.
   turns more than 75%. A piece that carries armour, picked out in the pack
   or at the merchant's, says what wearing it would make of that share
   ("Turns 10% to 14%"), counting what it would take the place of.
-  **(proposed)** The perks and skills, all six, stand in two columns, the
-  rows drawn closer and in smaller lettering when a trait and the enchants
-  worn leave less room. A trained skill shows the "Skill" tag and its key
+  **(proposed)** The perks and skills, all six (the Monk's four), stand in
+  two columns, the rows drawn closer and in smaller lettering when a trait
+  and the enchants worn leave less room. A trained skill shows the "Skill" tag and its key
   where a perk's note would be, and pointing at any row with the mouse
   says in the status bar what it is: its name, where it stands and what it
   does, and for a skill its key, cost, cooldown and what it needs. Under
@@ -907,13 +912,17 @@ keeps.
   first visit back they ask 550 to 1,950 coin.
 - **(proposed)** **The merchant's goods.** Made afresh for each visit, for
   the player's class and the first floor of the layer below: three to five
-  health potions, two to four mana potions for a Mage (now and then one for
-  anyone else), a sight elixir one visit in two, a torch and a lantern on
+  health potions, two to four mana potions for a class that spends mana,
+  the Mage (now and then one for anyone else), a sight elixir one visit in
+  two, a torch and a lantern on
   every visit for every class (20 and 150 coin, the same on every layer;
   the merchant pays 1 and 9 for them), and eight pieces of gear:
   two of the class's weapons, its off-hand piece (for the Ranger, whose bow
-  leaves no hand for one, a quiver), a cloak, three pieces of armour and a
-  ring, an amulet or a trinket. The gear is common three times in five,
+  leaves no hand for one, a quiver; for the Monk, whose quarterstaff
+  leaves none either, a second ring, amulet or trinket), a cloak, three
+  pieces of armour and a ring, an amulet or a trinket. **(proposed)** For
+  a character with Ironfist, who may take up no weapon, no weapons at all,
+  so six pieces. The gear is common three times in five,
   uncommon about one in three, otherwise rare, never better. The merchant is
   a stopgap and a place to spend coin; loot is the main source of gear.
 - **(proposed)** **What a layer buys.** Clearing the first layer, then
@@ -987,20 +996,27 @@ keeps.
   regeneration", "Governs pace and stamina", "Governs spell power,
   cooldowns").
 - **Classes**: the player picks a class at the start of a run. A class sets
-  the character's base attributes and has its own perks and skills.
+  the character's base attributes and has its own perks and skills (the
+  Monk has no skills yet).
 - **The class screen** comes up whenever a new character is to set out:
   from New character on the characters screen (section 4.7), when the game
   opens with nothing saved, and after a death, with the class of the fallen
-  picked. It shows the three classes side by side, each with its emblem, a
+  picked. It shows the four classes side by side, each with its emblem, a
   line on what it is, its starting attributes (the two it leans on picked
   out), health and mana, what it sets out with (its weapon, a chest piece,
   its potions and a torch), what it can learn (its four perks and two
-  skills, in the trainer's order with their levels, a skill marked with
-  the same tag and key as on the trainer's screen), and its
+  skills, or for the Monk its four perks, in the trainer's order with
+  their levels, a skill marked with the same tag and key as on the
+  trainer's screen), and its
   traits: "No trait" and each of the class's own, one of them picked, with
   what the pick gives and, in red, what it costs, and under them the
   class's passive if it has one. Over the cards, the coin passed on that
-  the new character will start with. Left and Right or 1, 2, 3 choose the
+  the new character will start with. **(proposed)** On a window too
+  narrow for four cards in full (under about 1,100 pixels at the design's
+  scale) the cards close up: less room round and inside them, lower tiles
+  with their values in the small lettering, the kit's cells a little
+  smaller and closer, and a skill marked by its key without the tag.
+  Left and Right or 1 to 4 choose the
   class, Up and Down its trait, Enter begins, Escape goes back to the
   characters; with the mouse a click picks a class or a trait and a second
   click on the card, or Begin, sets out. After a death the fallen's trait
@@ -1019,7 +1035,8 @@ keeps.
   at 6 and 2,800 at 9. A
   cleared first layer reaches about level 6 and pays for the first three; a
   cleared second about level 10 and the fourth. The class's two skills
-  (below) are learned from the same list, between the perks.
+  (below) are learned from the same list, between the perks; the Monk's
+  list is its four perks alone.
 
   | Class | Perk | Level | Price | Effect |
   |---|---|---|---|---|
@@ -1035,11 +1052,19 @@ keeps.
   | Mage | Quick Tongue | 4 | 550 | Casts with a staff or wand 12% faster |
   | Mage | Wellspring | 6 | 1,100 | Mana comes back 50% faster |
   | Mage | Arcane Mastery | 9 | 2,800 | 15% more damage with staves and wands |
+  | Monk | Stone Body | 2 | 150 | 12% more maximum health |
+  | Monk | Open Palm | 4 | 550 | 10% more damage with melee weapons and bare hands |
+  | Monk | Light Step | 6 | 1,100 | Walks and runs 6% faster |
+  | Monk | Unmoved | 9 | 2,800 | A blocked blow lets 35% less of its damage through |
 
   The Barbarian's make a heavy hitter harder to bring down, the Ranger's
-  are for the bow and the legs, and the Mage's are all magic.
+  are for the bow and the legs, the Mage's are all magic, and the Monk's,
+  like the Barbarian's but a little less of each, keep a tank standing and
+  moving whether it fights with the staff or its fists.
 - **(proposed)** **Skills at 1.0**: two for each class, each done on a key
-  and then waited for. They are this project's own: the class ideas
+  and then waited for; the Monk has none yet, so Z and X do nothing for
+  it, the trainer and the class screen list only its perks and the HUD
+  shows no wells. They are this project's own: the class ideas
   document has none. A skill is learned from the trainer exactly as a perk
   is, by reaching the level and then paying: the first at level 3 for 300
   coin, the second at level 7 for 1,700, so each sits between two perks in
@@ -1104,12 +1129,35 @@ keeps.
     section 4.8.
 - Three classes at 1.0: **Barbarian, Ranger, Mage**. **(proposed)** One per
   attack kind: Barbarian for melee, Ranger for ranged, Mage for magic.
+  **(proposed)** A fourth, the **Monk**, from the class ideas document, is
+  in beside them, without skills yet.
 
   | Class | Identity |
   |---|---|
   | Barbarian | Heavy hitter but slow. |
   | Ranger | Excels with bows. Guns come only with the Steampunk trait. |
   | Mage | A master of magic but physically incapable. |
+  | Monk | Tanky, with limited weaponry. |
+
+  **(proposed)** The classes as they start:
+
+  | Class | STR | VIT | AGI | DEX | INT | WIS | Leans on | Weapon | Off hand | Back |
+  |---|---|---|---|---|---|---|---|---|---|---|
+  | Barbarian | 15 | 14 | 8 | 9 | 5 | 6 | Strength, Vitality | Axe | Shield | Cloak |
+  | Ranger | 9 | 10 | 14 | 15 | 7 | 8 | Dexterity, Agility | Bow | None | Quiver, cloak |
+  | Mage | 5 | 5 | 8 | 9 | 15 | 14 | Intelligence, Wisdom | Wand | Focus | Cloak |
+  | Monk | 12 | 15 | 11 | 10 | 5 | 7 | Vitality, Strength | Quarterstaff | None | Cloak |
+
+  Each sets out with its weapon in hand, a plain chest piece (a hauberk,
+  a jerkin, a robe, a vestment), two health potions (the Mage a mana
+  potion as well) and a torch in the pack. The off hand and the back are
+  what its loot leans to. **(proposed)** The Monk's weapon is the
+  **quarterstaff**: two hands, quick, a long reach, a wide arc and a light
+  shove (reach 1.35 tiles, 65 degrees either side, windup 0.13 s, recovery
+  0.34 s, knockback 0.16, impact 9), its loot leans to it, and no enemy
+  carries one. Its bare hands deal 5 points more than anyone else's
+  (before Strength), about a common sword's damage a second on the first
+  floor, with a fist's reach and speed, so it can fight without one.
 
 - **Traits**: at the start of a run the player may pick one trait for their
   class, or none. A trait is free, needs no training, and reshapes how the
@@ -1126,12 +1174,15 @@ keeps.
   | Ranger | Big Game Hunter | 25% more damage to elites, sub-bosses and bosses. A layer's boss leaves a trophy with whatever else it had: a legendary piece for the trinket slot, named for the lord it was taken from, leaning on Dexterity and Agility, and worth five trinkets (about 575 coin sold on the first layer). The merchant never stocks one. | Nothing |
   | Mage | Powersurge | Each kill by magic (a bolt or its blast) adds 2 Wisdom and 1 Intelligence, for the first 20 such kills of the run. | 60% less maximum health |
   | Mage | Believer | Each point of Wisdom counts as 0.7 of a point of Vitality towards maximum health. | 40% less spell power |
+  | Monk | Ironfist **(proposed)** | Each floor completed bare-handed, down its stairs or through its boss's portal, adds 2 Strength, up to 25 floors. A run with it sets out bare-handed. | No weapon can be equipped: the inventory refuses one, the merchant stocks none and loot leans to no kind of weapon |
+  | Monk | Master's Disciple **(proposed)** | 100% more experience from everything. | 100% less coin found: none at all from kills, chests or secret rooms. Coin from selling is not found and still pays |
 
   Attack speed here is the windup and recovery of melee and ranged
   weapons. A trait's shares work on top of the attributes' and the perks',
   outside the attributes' limits. Rage burning and the wait since the last
-  kill are over in a moment and are not saved; rage stored, stacks and
-  surges are.
+  kill are over in a moment and are not saved; rage stored, stacks,
+  surges and Ironfist's floors are. Ironfist's 25 floors are five layers'
+  worth, as Powersurge stops at 20 kills: layers are endless.
 - **(proposed)** **Enchants and growth** (section 4.5). Ironhand's points
   are added to bare hands before Strength counts, so Strength grows them as
   it grows the rest; Runed's are scaled by spell power, Wisdom and all that
@@ -1171,6 +1222,7 @@ keeps.
   however it closes.
 - **The characters screen** is what the game opens on when anything is
   saved. It lists the saved characters by class, Barbarian, Ranger, Mage,
+  Monk,
   and within a class the one played last first: name, level, where they
   wait, coin, enemies slain and how long ago they were played. The one
   played last of all is picked to begin with. Up and Down choose, Enter
@@ -1357,7 +1409,8 @@ keeps.
   level is written across the view ("LEVEL 3") for four seconds and rung
   in by a low bronze bell, and while there are attribute points to spend
   the HUD says so ("I  SPEND 3 POINTS"). A trait that keeps a count has a
-  small gauge over the level: what is counted ("RAGE", "KILLS", "SURGE"),
+  small gauge over the level: what is counted ("RAGE", "KILLS", "SURGE",
+  "IRON"),
   a slim bar in a colour of its own and the count, brighter while it is at
   work, with the key beside it ("R") when it can be loosed. Loosing the
   rage is heard as a rush of blood, too little rage as a dull beat, and
@@ -1574,6 +1627,7 @@ to hold every one, in the order they are declared. All of it is in
 | Thing | Where | A new one takes |
 |---|---|---|
 | Enemy | `bestiary.rs`, `EnemyKind::def` | A kind and its row: stats, charge, sidestep, whether it takes up weapons, rank (ordinary, sub-boss, boss), share of its rank's spawns, experience, pay, loot luck, rig and voice. Then the art the row asks for: a rig in `models` (model, joints, body, elite gear), a skin as a row of the texture layers, its sounds. And its arm in each pose in `anim.rs`, which the compiler lists. |
+| Class | `classes.rs`, `Class::def` | A kind and its row: name, save word, what it is known for, starting attributes and the two it leans on, the attribute its damage comes from, its weapon, off-hand piece and back pieces, what its bare hands add, the base its starting chest piece is made as, its potions, whether it spends mana, its passive, its emblem in strokes, and the perk numbers of saves from before keys (none for a new class). Then its weapons (a row's `class`), its traits, its perk list in `training.rs` and the enchants that do not suit it, each in its own table. The class screen has room for four cards, closing up on a narrow window. |
 | Weapon | `weapons.rs`, `WeaponKind::def` | A kind and its row: name, save word, attack, handedness, class, name words, damage per second, how it handles in the player's hand and in an enemy's, how often an enemy carries it, model, icon, grip, sound and first-person pose. Then a model and an icon. A new grip, sound family or pose only if none fits. |
 | Enchant | `enchants.rs`, `Enchant::def` | A kind and its row: name, key, prefix, suffix, unit, range, cap, what it says it does, the classes it does not suit. Its sound, if it makes one, and where it fits. One that only scales a number the fight already reads needs no more; a new effect also needs its number in `Gear` and the line in `combat.rs` that reads it. |
 | Rarity | `items.rs`, `Rarity::def` | A kind and its row: name, save number, colour, shine, damage and armour, bonuses, enchants, name words, drop and stock weights, worth, and what a valuable of it is made of and is worth. |
@@ -1584,14 +1638,13 @@ to hold every one, in the order they are declared. All of it is in
 | Keeper | `shop.rs`, `Keeper::def` | One of the townsfolk who trade, and their row: name, a few words on their trade, the heading over their goods, what share of its worth they pay for a thing or that they will not take it, what they say then, their markup, and what they lay out. Then someone to stand in [Town] for them (`town.rs`), with a model. |
 | Potion or other consumable | `items.rs`, `Consumable::def` | A kind and its row: name, key, worth, what it says it does. Then what using it does (`potions.rs`), a model, an icon, and where it is found and sold. |
 | Trained perk | `training.rs`, a `PerkDef` in its class's list | One row: key, name, what it says, sigil, level, price, effects. And the sigil's picture. The class screen has room for six lines to a class, the perks and the skills together. |
-| Skill | `skills.rs`, `Skill::def` | A kind and its row: name, what it says, key, cost in stamina or mana, cooldown, what it needs in hand, windup and recovery, sigil. Then what it does as it lands, its arm in `Combat::land_skill`, which the compiler lists; a row in its class's training list (`training.rs`) with its save key, level and price; the sigil's picture, which is its well on the HUD too; its sounds, its arms in `skill_started_cue` and `skill_landed_cue` in `sound/mod.rs`, which the compiler lists; and its motion in the hand in `actors.rs` (`skill_overlay`, or the melee, bow or staff pose it changes), which the compiler does not list, since a skill with no motion of its own is left at the weapon's. Each class has one skill to a key. |
+| Skill | `skills.rs`, `Skill::def` | A kind and its row: name, what it says, key, cost in stamina or mana, cooldown, what it needs in hand, windup and recovery, sigil. Then what it does as it lands, its arm in `Combat::land_skill`, which the compiler lists; a row in its class's training list (`training.rs`) with its save key, level and price; the sigil's picture, which is its well on the HUD too; its sounds, its arms in `skill_started_cue` and `skill_landed_cue` in `sound/mod.rs`, which the compiler lists; and its motion in the hand in `actors.rs` (`skill_overlay`, or the melee, bow or staff pose it changes), which the compiler does not list, since a skill with no motion of its own is left at the weapon's. Each class has one skill to a key, or none at all (the Monk). |
 | Trait | `traits.rs`, `Trait::def` | A kind and its row: name, key, class, what it gives and costs, sigil, effects. Then its arm in what a kill, a tick and the gauge do, which the compiler lists. The class screen has room for two to a class. |
 | Texture layer | `textures/mod.rs`, `LAYERS` | A number and a row: name, what paints it, whether it is a patched picture or a finish that must tile. |
 
-Not in a table yet: the classes, which are still spread over the class
-screen, the loot and the merchant; and anything that lasts on a fighter
-(a poison, a slow, a potion that wears off), for which there is no system
-at all beyond the sight elixir's one timer.
+Not in a table yet: anything that lasts on a fighter (a poison, a slow, a
+potion that wears off), for which there is no system at all beyond the
+sight elixir's one timer.
 
 ## 7. Never **(proposed)**
 
@@ -1606,7 +1659,7 @@ at all beyond the sight elixir's one timer.
 Stated goal: every system works alongside the others successfully.
 
 **(proposed)** Testable form, given that layers are endless: with each of the
-three classes, a run plays through the whole first layer, beats its boss,
+four classes, a run plays through the whole first layer, beats its boss,
 takes the portal to [Town], trains and trades there, and carries on into the
 second layer with no known crashes. Along the way floors
 generate, the player fights, loots, levels up, finds secret rooms, descends,
@@ -1626,6 +1679,8 @@ currency to the next one.
   none to take them from; the nearest thing to one there is
   Bloodinfused's rage, loosed on a key.
 - Starting passives for the Barbarian and the Ranger. Only the Mage has one.
+- The Monk's skills: it has none yet. And whether its fists should grow
+  with depth as a weapon does, or Ironfist's Strength is growth enough.
 - Whether the Mage's Vitality should be raised and Cracked the Books made
   to take its 7 points openly, so the sheet shows the price.
 - The game's real name. "Dungeon Engine" stays as the working name for now.

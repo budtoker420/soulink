@@ -23,8 +23,9 @@ The full design is in [docs/SPEC.md](docs/SPEC.md) and the look is described in
 A run goes down through endless layers of five floors, with sub-bosses on the
 way and a boss on the fifth. Beating the boss opens a portal to a town where the
 player trains and trades before the next layer. Death ends the run, and a small
-share of its currency passes to the next one. Three classes are planned for 1.0:
-Barbarian, Ranger and Mage.
+share of its currency passes to the next one. Three classes are planned for 1.0,
+Barbarian, Ranger and Mage, and a fourth, the Monk, is in but has no skills
+yet.
 
 Everything seen and heard is generated in code: textures, models and sounds.
 There is no painted art and no recorded audio. The look aims at a PC
@@ -67,7 +68,7 @@ Working today:
 - **Loot**: generated items with rarities, equipment slots (the back among
   them, for a cloak or a quiver), a backpack and a belt, chests, drops,
   potions, and an inventory screen with a character sheet.
-- **Gear**: every piece but a weapon is made as one of fifty-seven bases.
+- **Gear**: every piece but a weapon is made as one of fifty-eight bases.
   Armour comes in plate, mail, leather and cloth for every slot (a helm, a
   coif, a hood or a cowl for the head): plate turns the most, and leather
   and cloth give up armour for a bonus of their own. There are bucklers and
@@ -91,10 +92,15 @@ Working today:
   experience, stronger potions. The same enchant on several pieces adds up
   to a cap, the piece is named for them, and the ones that do something
   you can hear make a small sound of their own.
+- **Classes**: the Barbarian, the Ranger, the Mage and the Monk, each one
+  row in a table: attributes, starting kit, what its loot and the merchant
+  lean to, its passive and its emblem. The Monk is tanky and fights with a
+  quarterstaff or its fists, which hit harder than anyone else's.
 - **Growth**: experience for kills, chests and secret rooms, levels, and
   attribute points that count in a fight. Four passive perks for each
   class, trained in town once the level allows.
-- **Skills**: two active skills for each class, trained like the perks
+- **Skills**: two active skills for each class but the Monk, which has
+  none yet, trained like the perks
   (at levels 3 and 7) and used on Z and X for stamina or mana, then
   waited for; Wisdom shortens the wait. The Barbarian has Whirl, a swing
   all the way round, and War Cry, which throws everything near off its
@@ -106,7 +112,9 @@ Working today:
 - **Traits**: one may be picked for a run on the class screen, free, to
   reshape how the class plays: Bloodinfused or Alexithymia for the
   Barbarian, Big Game Hunter for the Ranger, Powersurge or Believer for the
-  Mage, who also starts with a passive, Cracked the Books.
+  Mage, who also starts with a passive, Cracked the Books, and Ironfist
+  (no weapons, Strength for every floor done bare-handed) or Master's
+  Disciple (twice the experience, no coin found) for the Monk.
 - **Town**: a market square under a night sky, safe, between layers,
   reached by the portal a layer's boss leaves behind. A merchant buys and sells potions, weapons,
   armour and lights, a trainer teaches perks and skills, a jeweller pays
@@ -189,6 +197,6 @@ the character is, their level and their class.
 
 The code is three crates: `crates/dungeon` generates floors, `crates/engine`
 holds the window, renderer, input, audio and the link to Discord, and
-`crates/game` is the game itself. Enemies, weapons, enchants, rarities, potions, perks, skills and traits are
+`crates/game` is the game itself. Classes, enemies, weapons, enchants, rarities, potions, perks, skills and traits are
 each one row to a kind in a table of their own; section 6 of the spec says
 where each is and what a new one takes.
