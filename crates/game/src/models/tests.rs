@@ -262,10 +262,13 @@ fn only_the_best_carry_what_glows_and_it_sits_on_the_thing() {
             assert!(t.max_element() <= 1.1 && t.min_element() >= 0.0);
             assert!((t.x - t.y).abs() < 1e-6 && (t.y - t.z).abs() < 1e-6);
         }
-        // On the thing, not off in the air beside it.
+        // On the thing, not off in the air beside it: it may stand out
+        // of it, as a crystal does from the head of a staff, but it starts
+        // in it and does not go far.
         let ((lo, hi), (glo, ghi)) = (bounds(&body), bounds(&mesh));
-        let slack = Vec3::splat(0.03);
-        assert!(glo.cmpge(lo - slack).all() && ghi.cmple(hi + slack).all());
+        let (near, far) = (Vec3::splat(0.005), Vec3::splat(0.12));
+        assert!(glo.cmple(hi + near).all() && ghi.cmpge(lo - near).all());
+        assert!(glo.cmpge(lo - far).all() && ghi.cmple(hi + far).all());
     }
     // The sword has both, whatever else does.
     assert!(lit[0] >= 1 && lit[1] >= lit[0], "{lit:?}");
