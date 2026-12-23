@@ -350,6 +350,32 @@ fn a_tint_colours_what_takes_its_colour_from_elsewhere() {
 }
 
 #[test]
+fn what_is_asked_for_after_a_wait_is_thrown_when_its_time_comes() {
+    let grid = rooms();
+    let mut p = Particles::default();
+    let after = |p: &mut Particles, wait| {
+        p.burst_after(wait, Effect::Charm, before(), Vec3::Y, 1.0, Vec3::ONE);
+    };
+    after(&mut p, 0.2);
+    run(&mut p, &grid, 0.15);
+    assert_eq!((p.len(), p.asked.len()), (0, 1));
+    run(&mut p, &grid, 0.1);
+    assert!(p.len() > 0 && p.asked.is_empty());
+    // No wait, or none that makes sense, is at once.
+    for wait in [0.0, -1.0, f32::NAN] {
+        let mut p = Particles::default();
+        after(&mut p, wait);
+        p.step(&grid, EYE, DT);
+        assert!(p.len() > 0 && p.asked.is_empty(), "{wait}");
+    }
+    // Leaving the floor lets go of what was still to come.
+    after(&mut p, 0.2);
+    p.clear();
+    run(&mut p, &grid, 0.5);
+    assert_eq!(p.len(), 0);
+}
+
+#[test]
 fn between_ticks_they_are_drawn_on_their_way_and_standing_still_they_are_not() {
     let mut p = thrown(Effect::Spark, 1.0);
     p.step(&rooms(), EYE, DT);

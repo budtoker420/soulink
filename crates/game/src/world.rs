@@ -430,12 +430,13 @@ impl World {
             return;
         }
         let done = self.effects.tick(&mut self.floor, self.player.pos, dt);
-        if done.revealed > 0 {
+        if !done.revealed.is_empty() {
             self.mesh_dirty = true;
             self.combat.ground_changed();
         }
         // The elixir finds a secret room as surely as a hand on the wall.
-        for _ in 0..done.revealed {
+        for &door in &done.revealed {
+            self.glimmer(door);
             self.award(Deed::FoundSecretRoom, ELIXIR_KEY ^ self.deeds);
             self.deeds += 1;
         }
@@ -989,6 +990,7 @@ impl World {
         let me = crate::sound::Listener::of(&self.player);
         if surged && let Some(cue) = crate::sound::surge_cue() {
             self.sfx.play(cue, me, false);
+            self.surge();
         }
         if self.phase == Phase::Playing && input.was_pressed(TRAIT_KEY) {
             let loosed = crate::traits::loose(&mut self.character);

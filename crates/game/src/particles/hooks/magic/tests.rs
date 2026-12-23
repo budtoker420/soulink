@@ -1,0 +1,497 @@
+use engine::InputState;
+
+use super::*;
+use crate::{
+    combat::{Enemy, Stroke},
+    grid::AsciiGrid,
+    ground::GroundItem,
+    items::{BELT_SIZE, Class, Item, ItemIds, Place},
+    particles::{MOST_ASKED, hooks::NEARBY},
+    player::EYE_HEIGHT,
+    run::Run,
+};
+
+const DT: f32 = 1.0 / 60.0;
+/// The enemy a tile ahead of [`me`].
+const FOE: Vec2 = Vec2::new(3.5, 2.5);
+
+/// A swordsman in the middle of [`room`], looking north.
+fn me() -> Me {
+    Me {
+        pos: Vec2::new(3.5, 3.5),
+        forward: Vec2::NEG_Y,
+        health: 100.0,
+        steel: Some(0.9),
+        rings: true,
+        iron: false,
+    }
+}
+
+fn room() -> AsciiGrid {
+    AsciiGrid::new(&[
+        "#######", "#.....#", "#.....#", "#.....#", "#.....#", "#.....#", "#######",
+    ])
+}
+
+fn seen_by(me: &Me, events: &[Event], combat: &Combat) -> Particles {
+    let mut p = Particles::default();
+    p.see(events, &room(), combat, me);
+    p
+}
+
+fn seen(events: &[Event]) -> Particles {
+    seen_by(&me(), events, &Combat::new())
+}
+
+fn proc(enchant: Enchant) -> Event {
+    Event::Proc { enchant }
+}
+
+fn struck(pos: Vec2) -> Event {
+    let kind = EnemyKind::Ghoul;
+    Event::Struck { kind, pos }
+}
+
+fn died(pos: Vec2) -> Event {
+    Event::EnemyDied {
+        kind: EnemyKind::Ghoul,
+        elite: false,
+        pos,
+        loot_seed: 1,
+    }
+}
+
+/// A tick in which `enchant` did its work, as the fight tells it.
+fn at_work(enchant: Enchant) -> Vec<Event> {
+    match enchant {
+        Enchant::Thorns => vec![proc(enchant), struck(FOE)],
+        Enchant::Slipstream => vec![Event::Evaded, proc(enchant)],
+        Enchant::Reaver | Enchant::Siphoning | Enchant::Plunder => {
+            vec![struck(FOE), died(FOE), proc(enchant)]
+        }
+        _ => vec![struck(FOE), proc(enchant)],
+    }
+}
+
+/// How many flecks everything `p` has been asked for comes to.
+fn flecks(p: &Particles) -> f32 {
+    let of = |a: &crate::particles::Asked| a.strength * a.effect.def().count;
+    p.asked.iter().map(of).sum()
+}
+
+#[test]
+fn every_enchant_at_its_work_shows_a_few_motes_of_its_own_light_under_the_eye() {
+    for enchant in Enchant::ALL {
+        let p = seen(&at_work(enchant));
+        if tell(enchant).is_none() {
+            assert!(p.asked.is_empty(), "{enchant:?}");
+            continue;
+        }
+        let [ask] = p.asked[..] else {
+            panic!("{enchant:?}: {:?}", p.asked);
+        };
+        assert_eq!(ask.tint, colour(enchant.light()), "{enchant:?}");
+        assert!((1.0..=5.0).contains(&flecks(&p)), "{enchant:?}");
+        // Ahead of the player, no further than whom it was done to, and
+        // under the middle of the view.
+        let ahead = me().pos.y - ask.pos.z;
+        assert!((0.4..=1.21).contains(&ahead), "{enchant:?}: {ahead}");
+        assert!(ask.pos.y < EYE_HEIGHT - 0.15, "{enchant:?}");
+        // All of it is added light, and soon gone.
+        let def = ask.effect.def();
+        assert!(matches!(def.look, crate::particles::Look::Glow(b) if b <= 1.0));
+        assert!(def.life.1 <= 0.7 && ask.wait < 0.5, "{enchant:?}");
+    }
+    // Nothing done, nothing seen.
+    assert!(seen(&[]).asked.is_empty());
+    assert!(seen(&[struck(FOE)]).asked.is_empty());
+}
+
+#[test]
+fn what_works_at_every_blow_shows_less_than_what_works_now_and_then() {
+    let shows = |enchant| flecks(&seen(&at_work(enchant)));
+    let often = [
+        Enchant::Leeching,
+        Enchant::Runed,
+        Enchant::Sundering,
+        Enchant::Cruel,
+        Enchant::GiantSlayer,
+        Enchant::Steady,
+        Enchant::Berserk,
+    ];
+    let seldom = [
+        Enchant::Riposte,
+        Enchant::Ambush,
+        Enchant::Flurry,
+        Enchant::Thorns,
+        Enchant::Slipstream,
+        Enchant::Reaver,
+        Enchant::Siphoning,
+        Enchant::Plunder,
+    ];
+    let most = often.map(shows).into_iter().fold(0.0, f32::max);
+    let least = seldom.map(shows).into_iter().fold(9.0, f32::min);
+    assert!(most < 2.0 && 1.5 * most < least, "{most} {least}");
+}
+
+#[test]
+fn a_blow_s_magic_comes_off_the_enemy_and_a_kill_s_comes_in_to_the_player() {
+    // Off the near side of the one struck, and away with the blow.
+    for enchant in [Enchant::Riposte, Enchant::Thorns, Enchant::Runed] {
+        let ask = seen(&at_work(enchant)).asked[0];
+        assert_eq!(ask.effect, Effect::Charm);
+        assert!(ask.pos.z > FOE.y && ask.pos.z < FOE.y + 0.4, "{enchant:?}");
+        assert!(ask.dir.z < -0.5 && ask.dir.y > 0.0, "{enchant:?}");
+    }
+    // From the one struck or slain, low and towards the player.
+    for enchant in [Enchant::Leeching, Enchant::Reaver, Enchant::Plunder] {
+        let ask = seen(&at_work(enchant)).asked[0];
+        assert_eq!(ask.effect, Effect::Drawn);
+        assert!(ask.dir.z > 0.9 && ask.dir.y.abs() < 0.3, "{enchant:?}");
+    }
+    // One slain far off is still seen to pay: from as far as can be told.
+    let far = Vec2::new(3.5, -6.5);
+    let events = [died(far), proc(Enchant::Siphoning)];
+    let ask = seen(&events).asked[0];
+    assert!((0.7..=1.21).contains(&(3.5 - ask.pos.z)), "{:?}", ask.pos);
+    // And one behind the player's back, from in front of them.
+    let events = [died(Vec2::new(3.5, 4.5)), proc(Enchant::Reaver)];
+    assert!(seen(&events).asked[0].pos.z < 3.0);
+    // Slipping a blow streams by against the dash.
+    let mut combat = Combat::new();
+    combat.fighter.dashed = Vec2::X * 0.1;
+    let p = seen_by(&me(), &at_work(Enchant::Slipstream), &combat);
+    assert!(p.asked[0].dir.x < -0.9);
+    // A shot at Steady's full share: off the bow, along the shot.
+    let kind = crate::combat::ShotKind::Arrow;
+    let loosed = [Event::ShotFired { kind }, proc(Enchant::Steady)];
+    let ask = seen(&loosed).asked[0];
+    assert!(ask.pos.y <= LOW && ask.dir.z < -0.9);
+}
+
+#[test]
+fn a_kill_that_gives_three_things_is_seen_as_three_one_after_another() {
+    let gifts = [Enchant::Reaver, Enchant::Siphoning, Enchant::Plunder];
+    // In the order the fight tells of them.
+    let mut events = vec![struck(FOE), died(FOE)];
+    events.extend([Enchant::Plunder, Enchant::Reaver, Enchant::Siphoning].map(proc));
+    let p = seen(&events);
+    assert_eq!(p.asked.len(), 3);
+    let of = gifts.map(|e| {
+        let tint = colour(e.light());
+        *p.asked.iter().find(|a| a.tint == tint).expect("it shows")
+    });
+    // Once the death has been seen, and apart in time and place.
+    assert!(of[0].wait > 0.1);
+    assert!(of[0].wait < of[1].wait && of[1].wait < of[2].wait);
+    for (i, a) in of.iter().enumerate() {
+        for b in &of[i + 1..] {
+            assert!((a.pos.x - b.pos.x).abs() > 0.09);
+        }
+    }
+    assert!(flecks(&p) <= 10.0, "{}", flecks(&p));
+}
+
+#[test]
+fn an_enchant_is_seen_once_a_tick_on_whoever_is_most_nearly_ahead() {
+    let behind = Vec2::new(3.5, 4.4);
+    let mut events = Vec::new();
+    for pos in [behind, FOE, Vec2::new(4.4, 3.5)] {
+        events.extend([struck(pos), proc(Enchant::Runed)]);
+    }
+    let p = seen(&events);
+    assert_eq!(p.asked.len(), 1);
+    assert!(p.asked[0].pos.z < 3.5 && p.asked[0].pos.x == 3.5);
+}
+
+#[test]
+fn bare_hands_of_iron_show_on_an_enemy_and_not_on_a_barrel() {
+    let iron = Me { iron: true, ..me() };
+    let hit = Event::SwingHit {
+        damage: 5.0,
+        stroke: Stroke::Finisher,
+    };
+    let none = Combat::new();
+    let p = seen_by(&iron, &[struck(FOE), hit], &none);
+    assert_eq!(p.asked[0].tint, colour(Enchant::Ironhand.light()));
+    assert!(seen_by(&iron, &[hit], &none).asked.is_empty());
+    assert!(seen(&[struck(FOE), hit]).asked.is_empty());
+}
+
+/// Everything at once: a whirl through five, killing them all, with every
+/// enchant there is at work, a blow slipped and a blow answered.
+#[test]
+fn the_worst_tick_there_could_be_is_well_within_the_pool() {
+    let mut combat = Combat::new();
+    let mut events = Vec::new();
+    for i in 0..5 {
+        let pos = me().pos + Vec2::from_angle(i as f32 * 1.2) * 0.9;
+        let mut enemy = Enemy::new(EnemyKind::Ghoul, true, 1, pos);
+        enemy.wound = Some(crate::combat::Wound {
+            dir: Vec2::X,
+            share: 1.0,
+        });
+        enemy.mind = Mind::Dying { t: 0.0 };
+        combat.enemies.push(enemy);
+        events.extend([struck(pos), died(pos)]);
+        events.extend(Enchant::ALL.map(proc));
+    }
+    let hit = Event::SwingHit {
+        damage: 5.0,
+        stroke: Stroke::Finisher,
+    };
+    events.extend([hit, struck(FOE), Event::PlayerHit { damage: 60.0 }]);
+    let iron = Me { iron: true, ..me() };
+    let p = seen_by(&iron, &events, &combat);
+    assert!(p.asked.len() < MOST_ASKED / 2, "{}", p.asked.len());
+    let magic: f32 = p
+        .asked
+        .iter()
+        .filter(|a| matches!(a.effect, Effect::Charm | Effect::Drawn))
+        .map(|a| a.strength * a.effect.def().count)
+        .sum();
+    // Less than the blood that is shed the while.
+    assert!((30.0..50.0).contains(&magic), "{magic}");
+    assert!(flecks(&p) - magic > 2.0 * magic, "{}", flecks(&p));
+}
+
+/// A quiet floor, for what goes on by itself.
+fn quiet(class: Class) -> World {
+    let mut world = World::with_class(Run::new(3), class);
+    world.combat.enemies.clear();
+    world.torches.clear();
+    world
+}
+
+/// The most flecks of `effect` there were at once in `seconds` of play, of
+/// those the colour of `tint` if one is given.
+fn motes(world: &mut World, effect: Effect, tint: Option<Vec3>, seconds: f32) -> usize {
+    let mut most = 0;
+    for _ in 0..(seconds / DT) as u32 {
+        world.tick(&InputState::default(), DT);
+        // By hue: each fleck's own share of white is a grey.
+        let hue = |c: Vec3| c / c.max_element().max(1e-6);
+        let of = |c: Vec3| tint.is_none_or(|t| hue(c).distance(hue(t)) < 0.02);
+        let live = &world.particles.live;
+        let n = live
+            .iter()
+            .filter(|p| p.effect == effect && of(p.colour))
+            .count();
+        most = most.max(n);
+    }
+    most
+}
+
+#[test]
+fn an_enchanted_thing_on_the_floor_lets_go_a_mote_now_and_then() {
+    let mut world = quiet(Class::Barbarian);
+    let kit = crate::loot::enchanted_kit(Class::Barbarian, 3, 5, &mut ItemIds::new());
+    let rare: &Item = kit
+        .iter()
+        .find(|i| !i.enchants.is_empty() && i.rarity.def().shine.light == 0.0)
+        .expect("the kit has a rare piece");
+    let mut lay = |enchanted: bool, off: f32| {
+        let mut item = rare.clone();
+        if !enchanted {
+            item.enchants.clear();
+        }
+        let pos = world.player.pos + world.player.forward() * off;
+        world.ground.clear();
+        world.particles.clear();
+        world.ground.put(GroundItem { item, pos });
+        let tint = colour(rare.enchants[0].kind.light());
+        motes(&mut world, Effect::Glint, Some(tint), 12.0)
+    };
+    let near = lay(true, 0.8);
+    assert!((1..=4).contains(&near), "{near}");
+    assert_eq!(lay(false, 0.8), 0);
+    // Nothing is so much as asked for far off.
+    assert_eq!(lay(true, NEARBY + 1.0), 0);
+}
+
+#[test]
+fn vigil_shows_only_while_it_mends_a_player_nobody_has_noticed() {
+    let shown = |power: f32, health: f32, noticed: bool| {
+        let mut world = quiet(Class::Barbarian);
+        world.combat.fighter.gear.vigil = power;
+        world.combat.fighter.health = health * world.combat.fighter.max_health;
+        if noticed {
+            // Awake, and walled off or not, on to the player.
+            let far = world.player.pos + world.player.forward() * 3.0;
+            let mut rat = Enemy::new(EnemyKind::Rat, false, 1, far);
+            rat.mind = Mind::Staggered {
+                t: 0.0,
+                length: 1e6,
+            };
+            world.combat.enemies.push(rat);
+        }
+        let tint = colour(Enchant::Vigil.light());
+        motes(&mut world, Effect::Glint, Some(tint), 10.0)
+    };
+    let mends = shown(2.0, 0.2, false);
+    assert!((1..=4).contains(&mends), "{mends}");
+    assert_eq!(shown(2.0, 1.0, false), 0);
+    assert_eq!(shown(2.0, 0.2, true), 0);
+    assert_eq!(shown(0.0, 0.2, false), 0);
+}
+
+#[test]
+fn a_door_the_sight_elixir_shows_glimmers_while_it_lasts() {
+    let mut world = quiet(Class::Barbarian);
+    let ahead = world.player.pos + world.player.forward();
+    let door = (ahead.x as u32, ahead.y as u32);
+    let tint = Some(colour(SIGHT));
+    world.effects.start_sight();
+    // Nothing shown, nothing to see.
+    assert_eq!(motes(&mut world, Effect::Glint, tint, 2.0), 0);
+    world.glimmer(door);
+    let lit = motes(&mut world, Effect::Glint, tint, 6.0);
+    assert!((1..=9).contains(&lit), "{lit}");
+    world.effects = crate::potions::Effects::with_sight(0.0);
+    motes(&mut world, Effect::Glint, tint, 1.5);
+    assert_eq!(motes(&mut world, Effect::Glint, tint, 4.0), 0);
+    // Another elixir shows nothing of it: it has been found.
+    world.effects.start_sight();
+    assert_eq!(motes(&mut world, Effect::Glint, tint, 4.0), 0);
+}
+
+#[test]
+fn the_elixir_s_own_work_lights_the_door_it_finds() {
+    let mut found = 0;
+    for seed in 1..=12 {
+        let mut world = World::with_class(Run::new(seed), Class::Barbarian);
+        world.combat.enemies.clear();
+        let doors = world.floor.secret_doors();
+        let Some(&(x, y)) = doors.first() else {
+            continue;
+        };
+        // Beside it, wherever there is floor to stand on.
+        let steps = [(1, 0), (-1, 0), (0, 1), (0, -1)];
+        let Some((dx, dy)) = steps
+            .into_iter()
+            .find(|&(dx, dy)| !world.floor.blocks(x as i32 + dx, y as i32 + dy))
+        else {
+            continue;
+        };
+        let door = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
+        let beside = door + Vec2::new(dx as f32, dy as f32);
+        world.player = crate::player::Player::new(beside, 0.0);
+        world.effects.start_sight();
+        world.tick(&InputState::default(), DT);
+        assert!(world.particles.shown.contains(&door), "seed {seed}");
+        assert!(motes(&mut world, Effect::Glint, Some(colour(SIGHT)), 5.0) > 0);
+        found += 1;
+    }
+    assert!(found > 2, "{found}");
+}
+
+#[test]
+fn a_caster_gathers_light_and_what_it_calls_up_rises_in_it() {
+    let at_a_feat = |kind: EnemyKind, feat: Feat, effect: Effect| {
+        let mut world = quiet(Class::Barbarian);
+        let foe = world.player.pos + world.player.forward() * 1.5;
+        let mut enemy = Enemy::new(kind, false, 1, foe);
+        // Only as long as it takes to gather.
+        enemy.mind = Mind::Performing { feat, t: 0.0 };
+        world.combat.enemies.push(enemy);
+        let windup = kind.feat_windup(feat).unwrap();
+        motes(&mut world, effect, None, 0.9 * windup)
+    };
+    let spell = at_a_feat(EnemyKind::BoneAbbot, Feat::Spell, Effect::Wisp);
+    let call = at_a_feat(EnemyKind::BoneAbbot, Feat::Summons, Effect::Raise);
+    for n in [spell, call] {
+        assert!((2..=20).contains(&n), "{n}");
+    }
+    // A mother of rats calls her own, and there is no magic in it.
+    let rats = at_a_feat(EnemyKind::Broodmother, Feat::Summons, Effect::Raise);
+    assert_eq!(rats, 0);
+
+    let come = |kind: EnemyKind| {
+        let mut combat = Combat::new();
+        for (i, rising) in [RISE_TIME, RISE_TIME, 0.0].into_iter().enumerate() {
+            let at = Vec2::new(2.5 + i as f32, 2.5);
+            let mut e = Enemy::new(EnemyKind::Skeleton, false, 1, at);
+            e.rising = rising;
+            combat.enemies.push(e);
+        }
+        let feat = Feat::Summons;
+        let done = Event::EnemyFeatDone {
+            kind,
+            feat,
+            pos: FOE,
+        };
+        let p = seen_by(&me(), &[done], &combat);
+        p.asked.iter().filter(|a| a.effect == Effect::Raise).count()
+    };
+    assert_eq!(come(EnemyKind::BoneAbbot), 2);
+    assert_eq!(come(EnemyKind::Broodmother), 0);
+}
+
+#[test]
+fn a_surge_is_drawn_in_from_the_slain_and_mending_shows_in_the_draught() {
+    let mut world = quiet(Class::Mage);
+    let foe = world.player.pos + world.player.forward();
+    world.events = vec![died(foe)];
+    world.surge();
+    let [ask] = world.particles.asked[..] else {
+        panic!("{:?}", world.particles.asked);
+    };
+    assert_eq!((ask.effect, ask.wait > 0.1), (Effect::Drawn, true));
+    // Violet: more blue than red, and more red than green.
+    assert!(ask.tint.z > ask.tint.x && ask.tint.x > ask.tint.y);
+
+    let drunk = |mending: bool| {
+        let mut world = quiet(Class::Barbarian);
+        if mending {
+            let kit = crate::loot::enchanted_kit(Class::Barbarian, 3, 5, &mut ItemIds::new());
+            let mut ring = kit
+                .into_iter()
+                .find(|i| i.kind == crate::items::ItemKind::Ring)
+                .expect("the kit has a ring");
+            ring.enchants = vec![crate::enchants::Enchantment {
+                kind: Enchant::Mending,
+                power: 20,
+            }];
+            let at = world.character.inventory.add(ring).expect("there is room");
+            assert!(world.character.inventory.equip(at).is_ok());
+        }
+        world.combat.fighter.health = 1.0;
+        let cell = (0..BELT_SIZE)
+            .find(|&c| world.character.inventory.get(Place::Belt(c)).is_some())
+            .expect("a run starts with a potion on the belt");
+        world.drink_belt(cell);
+        let tint = colour(Enchant::Mending.light());
+        let asked = &world.particles.asked;
+        (asked.len(), asked.iter().filter(|a| a.tint == tint).count())
+    };
+    assert_eq!(drunk(false), (1, 0));
+    assert_eq!(drunk(true), (2, 1));
+}
+
+/// Worn and fought with, through the world's own tick: what the fight tells
+/// of reaches the eye.
+#[test]
+fn a_leeching_runed_blade_shows_as_it_bites() {
+    let mut world = quiet(Class::Barbarian);
+    let foe = world.player.pos + world.player.forward() * 0.8;
+    let mut ghoul = Enemy::new(EnemyKind::Ghoul, false, 1, foe);
+    ghoul.mind = Mind::Staggered {
+        t: 0.0,
+        length: 1e6,
+    };
+    (ghoul.health, ghoul.stats.max_health) = (1e5, 1e5);
+    world.combat.enemies.push(ghoul);
+    (world.combat.fighter.gear.leech, world.combat.fighter.health) = (0.05, 20.0);
+    world.combat.fighter.gear.runed = 3.0;
+    let mut input = InputState::default();
+    let (mut charms, mut drawn) = (0, 0);
+    for i in 0..240 {
+        input.key(crate::world::ATTACK_KEYS[0], i % 2 == 0);
+        world.tick(&input, DT);
+        input.end_tick();
+        charms = charms.max(world.particles.count(Effect::Charm));
+        drawn = drawn.max(world.particles.count(Effect::Drawn));
+    }
+    assert!((1..=4).contains(&charms), "{charms}");
+    assert!((1..=4).contains(&drawn), "{drawn}");
+}

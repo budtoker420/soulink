@@ -26,6 +26,7 @@ fn me() -> Me {
         health: 100.0,
         steel: Some(0.9),
         rings: true,
+        iron: false,
     }
 }
 
@@ -376,10 +377,12 @@ fn only_fine_loot_glints() {
             .expect("the kit has pieces of both sorts");
         world.ground.clear();
         world.particles.clear();
-        world.ground.put(crate::ground::GroundItem {
-            item: item.clone(),
-            pos: ahead,
-        });
+        // Its rarity's shine alone: what an enchant adds is its own affair.
+        let mut item = item.clone();
+        item.enchants.clear();
+        world
+            .ground
+            .put(crate::ground::GroundItem { item, pos: ahead });
         most(&mut world, Effect::Glint, 600)
     };
     let fine = lay(true);

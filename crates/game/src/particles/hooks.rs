@@ -9,6 +9,7 @@ use crate::{
     actors::{SHOT_HEIGHT, linear},
     combat::{Combat, EnemyKind, Event, Feat, ShotKind},
     decor::{PropKind, Stuff},
+    enchants::{self, Enchant},
     grid::TileGrid,
     inventory_ui::rarity_color,
     items::{AttackKind, Consumable, OffHandKind, Slot},
@@ -18,6 +19,8 @@ use crate::{
     town::{FixtureKind, PORTAL_OPEN_TIME},
     world::{Used, World},
 };
+
+mod magic;
 
 /// How far from the player, in tiles, what burns and glows by itself is
 /// given its embers and motes.
@@ -101,6 +104,8 @@ struct Me {
     steel: Option<f32>,
     /// Whether what they guard with rings: a blade or a shield.
     rings: bool,
+    /// Whether their bare hands are Ironhand's.
+    iron: bool,
 }
 
 impl Particles {
@@ -127,6 +132,7 @@ impl Particles {
                 self.burst(enemy.kind.def().sheds, at, way, strength);
             }
         }
+        self.see_enchants(events, grid, combat, me);
         let mut whirled = false;
         for event in events {
             match *event {
@@ -144,6 +150,7 @@ impl Particles {
                     self.round(Effect::Dust, pos, 0.5 * radius, 0.05, 0.8);
                     self.round(Effect::Chip, pos, 0.4 * radius, 0.03, 0.3);
                 }
+                Event::EnemyFeatDone { kind, feat, .. } => self.called_up(kind, feat, combat),
                 // Feet and shoulders.
                 Event::EnemyCharged { pos, .. } | Event::EnemySidestepped { pos, .. } => {
                     self.burst(Effect::Dust, over(pos, 0.05), Vec3::Y, 1.0);
@@ -262,28 +269,7 @@ impl World {
     /// did) throw up, what the floor lets go by itself, and then a tick of
     /// the pool. Comes last, so that it sees all the tick did.
     pub(crate) fn tick_particles(&mut self, used: Used, dt: f32) {
-        let held = self.held();
-        let melee = held.is_some_and(|kind| kind.def().attack == AttackKind::Melee);
-        let shield = self
-            .character
-            .inventory
-            .equipped(Slot::OffHand)
-            .is_some_and(|item| {
-                matches!(
-                    item.kind,
-                    crate::items::ItemKind::OffHand {
-                        kind: OffHandKind::Shield,
-                        ..
-                    }
-                )
-            });
-        let me = Me {
-            pos: self.player.pos,
-            forward: self.player.forward(),
-            health: self.combat.fighter.max_health,
-            steel: melee.then_some(self.combat.fighter.weapon.reach),
-            rings: melee || shield,
-        };
+        let me = self.me();
         self.particles
             .see(&self.events, &self.floor, &self.combat, &me);
         if let Used::SecretDoor(x, y) = used {
@@ -302,9 +288,36 @@ impl World {
         self.particles.step(&self.floor, eye, dt);
     }
 
+    /// The player, as what is thrown up by their blows sees them.
+    fn me(&self) -> Me {
+        let held = self.held();
+        let melee = held.is_some_and(|kind| kind.def().attack == AttackKind::Melee);
+        let shield = self
+            .character
+            .inventory
+            .equipped(Slot::OffHand)
+            .is_some_and(|item| {
+                matches!(
+                    item.kind,
+                    crate::items::ItemKind::OffHand {
+                        kind: OffHandKind::Shield,
+                        ..
+                    }
+                )
+            });
+        Me {
+            pos: self.player.pos,
+            forward: self.player.forward(),
+            health: self.combat.fighter.max_health,
+            steel: melee.then_some(self.combat.fighter.weapon.reach),
+            rings: melee || shield,
+            iron: enchants::ironhand(&self.character) > 0,
+        }
+    }
+
     /// What goes on by itself: embers and hanging dust at the torches near
-    /// the player, motes off fine loot and an open portal, and what the
-    /// bolts in the air leave behind them.
+    /// the player, motes off fine loot and an open portal, what the bolts in
+    /// the air leave behind them, and magic at its work.
     fn stir(&mut self, dt: f32) {
         let me = self.player.pos;
         let near = |p: Vec2| p.distance_squared(me) < NEARBY * NEARBY;
@@ -369,6 +382,7 @@ impl World {
                 out.burst(Effect::Trail, at, over(-shot.dir, 0.0), 1.0);
             }
         }
+        self.stir_magic(near, dt);
     }
 
     /// Motes rising round the player as they gain a level.
@@ -378,25 +392,32 @@ impl World {
             .burst(Effect::Lift, over(at, 0.2), Vec3::Y, 1.0);
     }
 
-    /// Motes off a draught of `what` just drunk, in its own colour.
+    /// Motes off a draught of `what` just drunk, in its own colour, and a
+    /// few of Mending's among them if that is worn and made it more.
     pub(crate) fn drunk(&mut self, what: Consumable) {
         let hex = match what {
             Consumable::HealthPotion(_) => 0xb03024,
             Consumable::ManaPotion(_) => 0x6f9fd0,
-            Consumable::SightElixir => 0x7aa050,
+            Consumable::SightElixir => magic::SIGHT,
             Consumable::VenomVial => 0x7a9030,
             // Set down, not drunk: its portal has motes of its own. And a
             // bomb has its smoke.
             Consumable::Waystone | Consumable::SmokeBomb => return,
         };
-        let at = self.player.pos + self.player.forward() * BEFORE;
-        self.particles.burst_in(
-            Effect::Draught,
-            over(at, LOW),
-            Vec3::Y,
-            1.0,
-            super::colour(hex),
+        let at = over(self.player.pos + self.player.forward() * BEFORE, LOW);
+        let mut rise = |strength, hex| {
+            let tint = super::colour(hex);
+            self.particles
+                .burst_in(Effect::Draught, at, Vec3::Y, strength, tint);
+        };
+        rise(1.0, hex);
+        let restores = matches!(
+            what,
+            Consumable::HealthPotion(_) | Consumable::ManaPotion(_)
         );
+        if restores && enchants::worn(&self.character.inventory).power(Enchant::Mending) > 0 {
+            rise(0.4, Enchant::Mending.light());
+        }
     }
 }
 

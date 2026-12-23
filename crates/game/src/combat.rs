@@ -1599,6 +1599,11 @@ impl Fighter {
         self.gear.steady * (self.still / STEADY_TIME).clamp(0.0, 1.0)
     }
 
+    /// Whether Steady is worn and at its full share.
+    pub fn is_steady(&self) -> bool {
+        self.gear.steady > 0.0 && self.still >= STEADY_TIME
+    }
+
     /// The share of damage Berserk adds now: nothing at full health, all of
     /// it at [`BERSERK_FLOOR`] of health and below.
     pub fn fury(&self) -> f32 {
@@ -2502,8 +2507,11 @@ pub enum Event {
     /// on the blow after a parry, Thorns on an attacker, Slipstream on a
     /// blow dodged, Ambush on the unaware, Flurry on reaching its full
     /// count, and Reaver, Siphoning and Plunder on a kill, straight after
-    /// its [`Event::EnemyDied`]. The steady ones (Leeching, Cruel and the
-    /// like) say nothing.
+    /// its [`Event::EnemyDied`]. The steady ones that had a hand in a blow
+    /// (Leeching, Cruel and the like: see [`strike_as`]) are told after its
+    /// [`Event::Struck`] too, for the eye alone: they make no sound. Steady
+    /// is also told as a shot takes its full share, after its
+    /// [`Event::ShotFired`].
     Proc {
         enchant: Enchant,
     },
@@ -2757,6 +2765,10 @@ pub(crate) fn strike(
     dealt
 }
 
+/// The share of all it can add at which Berserk has a hand in a blow worth
+/// telling of: more than half way down to where it is at its full.
+const FURY_TOLD: f32 = 0.5;
+
 /// How a blow of the player's reached its enemy, which decides what the
 /// worn enchants make of it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -2785,6 +2797,12 @@ enum Hit {
 /// share come back to the player, up to their maximum; Leeching gives
 /// [`LEECH_SHOT_SHARE`] as much from a shot or a blast. The dead are given
 /// nothing back. A kill gives what [`Fighter::reap`] does.
+///
+/// Each enchant that had a hand in the blow is told of with an
+/// [`Event::Proc`]: Cruel, Ambush, Giant-slayer and Runed when they added
+/// to it, Sundering when it broke the enemy's footing, Steady at its full
+/// share, Berserk from [`FURY_TOLD`] of its own and Leeching when there was
+/// health to give back.
 fn strike_as(
     fighter: &mut Fighter,
     grid: &impl TileGrid,
@@ -2796,8 +2814,11 @@ fn strike_as(
     let gear = fighter.gear;
     let big = enemy.elite || enemy.kind.is_boss_tier();
     let unaware = enemy.mind == Mind::Idle;
+    let reeling = enemy.is_staggered();
+    let swung = matches!(how, Hit::Swing(_));
+    let raging = gear.berserk > 0.0 && fighter.fury() >= FURY_TOLD * gear.berserk;
     let mut share = fighter.fury();
-    if enemy.is_staggered() {
+    if reeling {
         share += gear.cruel;
     }
     if unaware {
@@ -2826,6 +2847,7 @@ fn strike_as(
         Hit::Shot | Hit::Blast => gear.leech * LEECH_SHOT_SHARE,
     };
     let back = fighter.life_steal.max(0.0) + leech.max(0.0);
+    let hurt = fighter.health < fighter.max_health && !fighter.is_dead();
     if back > 0.0 && !fighter.is_dead() {
         fighter.health = (fighter.health + dealt * back).min(fighter.max_health);
     }
@@ -2843,6 +2865,22 @@ fn strike_as(
         events.push(Event::Proc {
             enchant: Enchant::Ambush,
         });
+    }
+    for (worked, enchant) in [
+        (gear.leech > 0.0 && dealt > 0.0 && hurt, Enchant::Leeching),
+        (gear.runed > 0.0 && how != Hit::Blast, Enchant::Runed),
+        (
+            gear.sunder > 0.0 && !reeling && enemy.is_staggered(),
+            Enchant::Sundering,
+        ),
+        (gear.cruel > 0.0 && reeling, Enchant::Cruel),
+        (gear.giant > 0.0 && big, Enchant::GiantSlayer),
+        (swung && fighter.is_steady(), Enchant::Steady),
+        (raging, Enchant::Berserk),
+    ] {
+        if worked {
+            events.push(Event::Proc { enchant });
+        }
     }
 }
 
@@ -3512,9 +3550,7 @@ impl Combat {
                 shot.impact *= PIERCE_IMPACT;
                 shot.knockback *= PIERCE_KNOCKBACK;
                 self.shots.push(shot);
-                events.push(Event::ShotFired {
-                    kind: ShotKind::Arrow,
-                });
+                self.shot_fired(ShotKind::Arrow, events);
             }
             Skill::Nova => {
                 let cast = (weapon.windup + weapon.recover).max(0.05);
@@ -3600,7 +3636,18 @@ impl Combat {
     ) {
         let shot = self.shot_along(grid, kind, player_pos, forward);
         self.shots.push(shot);
+        self.shot_fired(kind, events);
+    }
+
+    /// Says that a shot of `kind` has just left the player's hand, and
+    /// whether it took all that Steady gives with it.
+    fn shot_fired(&self, kind: ShotKind, events: &mut Vec<Event>) {
         events.push(Event::ShotFired { kind });
+        if self.fighter.is_steady() {
+            events.push(Event::Proc {
+                enchant: Enchant::Steady,
+            });
+        }
     }
 
     /// The shot of `kind` the weapon in hand looses from the player along
@@ -9540,6 +9587,100 @@ mod tests {
         // And nothing is said by one who wears none of them.
         let (_, events) = landed(&mut Fighter::default(), Hit::Swing(Stroke::Finisher), dying);
         assert_eq!(events.len(), 2);
+    }
+
+    #[test]
+    fn the_steady_enchants_are_told_of_when_they_had_a_hand_in_a_blow() {
+        let reeling = |e: &mut Enemy| {
+            e.mind = Mind::Staggered {
+                t: 0.0,
+                length: 1.0,
+            }
+        };
+        let elite = |e: &mut Enemy| e.elite = true;
+        let plain = |_: &mut Enemy| {};
+        let told = |f: &mut Fighter, how, prepare: &dyn Fn(&mut Enemy)| {
+            let (_, events) = landed(f, how, prepare);
+            // After the blow they had a hand in.
+            let at = |f: &dyn Fn(&Event) -> bool| events.iter().position(f);
+            let blow = at(&|e| matches!(e, Event::Struck { .. }));
+            let first = at(&|e| matches!(e, Event::Proc { .. }));
+            assert!(blow.is_some() && first.is_none_or(|i| Some(i) > blow));
+            events
+                .into_iter()
+                .filter_map(|e| match e {
+                    Event::Proc { enchant } => Some(enchant),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let all = Gear {
+            leech: 0.1,
+            runed: 2.0,
+            sunder: 0.5,
+            cruel: 0.3,
+            giant: 0.2,
+            steady: 0.2,
+            berserk: 0.3,
+            ..Gear::NONE
+        };
+        // Whole, on the move and against a sound and ordinary enemy, only
+        // the runes have anything to do; and a blast carries none of them.
+        assert_eq!(told(&mut wearing(all), LIGHT, &plain), [Enchant::Runed]);
+        assert_eq!(told(&mut wearing(all), Hit::Blast, &plain), []);
+        // Against big game, and against the staggered.
+        assert_eq!(
+            told(&mut wearing(all), LIGHT, &elite),
+            [Enchant::Runed, Enchant::GiantSlayer]
+        );
+        assert_eq!(
+            told(&mut wearing(all), LIGHT, &reeling),
+            [Enchant::Runed, Enchant::Cruel]
+        );
+        // Badly hurt, health comes back and the blood is up; a scratch is
+        // only healed.
+        for (share, want) in [
+            (
+                0.3,
+                vec![Enchant::Leeching, Enchant::Runed, Enchant::Berserk],
+            ),
+            (0.9, vec![Enchant::Leeching, Enchant::Runed]),
+        ] {
+            let mut f = wearing(all);
+            f.health = share * f.max_health;
+            assert_eq!(told(&mut f, LIGHT, &plain), want);
+        }
+        // Stood still long enough: with a swing, but with a shot as it was
+        // loosed and not as it lands.
+        let mut f = wearing(all);
+        f.still = STEADY_TIME;
+        assert_eq!(
+            told(&mut f, LIGHT, &plain),
+            [Enchant::Runed, Enchant::Steady]
+        );
+        assert_eq!(told(&mut f, Hit::Shot, &plain), [Enchant::Runed]);
+        let mut c = armed(WeaponKind::Bow, 10.0);
+        c.fighter.gear = all;
+        for (still, count) in [(0.0, 1), (STEADY_TIME, 2)] {
+            c.fighter.still = still;
+            let mut events = Vec::new();
+            let from = Vec2::new(5.5, 4.5);
+            c.fire(&open_room(), ShotKind::Arrow, from, NORTH, &mut events);
+            assert_eq!(events.len(), count);
+            assert_eq!(events.contains(&proc(Enchant::Steady)), count == 2);
+        }
+        // Sundering when it breaks their footing.
+        assert_eq!(
+            told(&mut wearing(all), LIGHT, &|e| e.poise = 0.0),
+            [Enchant::Runed, Enchant::Sundering]
+        );
+        // And nothing of what is not worn.
+        let mut f = Fighter {
+            health: 1.0,
+            still: STEADY_TIME,
+            ..Fighter::default()
+        };
+        assert_eq!(told(&mut f, LIGHT, &elite), []);
     }
 
     #[test]

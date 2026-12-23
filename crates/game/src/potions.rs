@@ -52,11 +52,11 @@ pub struct Effects {
 }
 
 /// What one tick of [`Effects::tick`] did.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct EffectsTick {
-    /// Secret doors the sight elixir revealed; the floor mesh must be
-    /// rebuilt if any were.
-    pub revealed: usize,
+    /// The tiles of the secret doors the sight elixir revealed; the floor
+    /// mesh must be rebuilt if there are any.
+    pub revealed: Vec<(u32, u32)>,
     /// The sight elixir ran out this tick.
     pub sight_ended: bool,
 }
@@ -109,13 +109,13 @@ impl Effects {
 }
 
 /// Reveals every secret door whose tile's middle is within `radius` tiles
-/// of `pos`. Returns how many it revealed.
-pub fn reveal_near(floor: &mut Floor, pos: Vec2, radius: f32) -> usize {
-    let mut revealed = 0;
+/// of `pos`. Returns the tiles of those it revealed.
+pub fn reveal_near(floor: &mut Floor, pos: Vec2, radius: f32) -> Vec<(u32, u32)> {
+    let mut revealed = Vec::new();
     for (x, y) in floor.secret_doors() {
         let middle = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
         if middle.distance(pos) <= radius && floor.reveal_secret_door(x, y) {
-            revealed += 1;
+            revealed.push((x, y));
         }
     }
     revealed
@@ -527,7 +527,7 @@ mod tests {
             checked += 1;
             let mut fx = Effects::default();
             // Nothing happens without the elixir, however close.
-            assert_eq!(fx.tick(&mut floor, door, DT).revealed, 0);
+            assert!(fx.tick(&mut floor, door, DT).revealed.is_empty());
             assert_eq!(floor.tile(x as i32, y as i32), Tile::SecretDoor);
 
             fx.start_sight();
@@ -537,14 +537,14 @@ mod tests {
                 Vec2::new(ox as f32 + 0.5, oy as f32 + 0.5).distance(outside) <= SIGHT_RADIUS
             });
             if !near_others {
-                assert_eq!(fx.tick(&mut floor, outside, DT).revealed, 0);
+                assert!(fx.tick(&mut floor, outside, DT).revealed.is_empty());
                 assert_eq!(floor.tile(x as i32, y as i32), Tile::SecretDoor);
             }
             // In range: revealed, once.
             let inside = door + Vec2::new(SIGHT_RADIUS - 0.1, 0.0);
-            assert!(fx.tick(&mut floor, inside, DT).revealed >= 1);
+            assert!(fx.tick(&mut floor, inside, DT).revealed.contains(&(x, y)));
             assert_eq!(floor.tile(x as i32, y as i32), Tile::Door);
-            assert_eq!(fx.tick(&mut floor, inside, DT).revealed, 0);
+            assert!(fx.tick(&mut floor, inside, DT).revealed.is_empty());
             // Far doors stay hidden.
             for (fx_, fy) in far {
                 assert_eq!(floor.tile(fx_ as i32, fy as i32), Tile::SecretDoor);

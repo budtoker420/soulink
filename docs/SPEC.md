@@ -1845,7 +1845,8 @@ keeps.
   caught for Plunder. What answers a kill waits for its death cry to begin,
   and a kill that gives coin, stamina and mana at once is heard as three
   small sounds one after another. Each is heard once a tick however many
-  did it. The steady enchants (Leeching, Cruel and the like) make no sound.
+  did it. The steady enchants (Leeching, Cruel and the like) make no sound,
+  but are seen (Magic shows, below).
 - **(proposed)** **The skills are heard**, each in a synthesised voice of
   its own (section 4.6). Whirl is a long round whoosh that starts with
   the skill and is paced by the weapon in hand to be loudest as the blow
@@ -1942,6 +1943,37 @@ keeps.
   512, none is thrown beyond 12 tiles or behind a wall, and they hold still
   while the dungeon is paused. The art direction (`docs/ART.md` 2.4) says
   how little is enough.
+- **(proposed)** **Magic shows** as it is done: a few small glowing motes in
+  its own colour, for an enchant the colour of its light
+  (`Enchant::light`), each gone in about half a second.
+  - *What a blow did* comes off the enemy it was done to: five motes for a
+    Riposte or an Ambush, four as Flurry's count fills, three as Thorns
+    bite an attacker back. The steady enchants let go a mote or two off a
+    blow they had a hand in: Runed at every swing or shot, Cruel on the
+    staggered, Giant-slayer on elites and bosses, Sundering as it breaks an
+    enemy's footing, Berserk from half its full share, Steady at its full
+    share (for a shot, as it is loosed) and Ironhand with bare hands.
+  - *What it gave back* is drawn in to the player, low in the view, from
+    whoever it was won from: a mote or two of Leeching while there is health
+    to mend, and three each for a kill's stamina (Reaver), mana (Siphoning)
+    and coin (Plunder), a tenth of a second and a hand's breadth apart as
+    they are heard. A Powersurge's kill draws in four of its violet.
+    Slipstream's four stream by low, against the dash.
+  - *What stands*: Vigil lets a mote rise low before the player every other
+    second while it mends them; a potion that Mending made more of has a few
+    of its motes among its own; a secret door a sight elixir has shown
+    glimmers in the elixir's green for as long as the elixir lasts; and an
+    enchanted thing on the floor lets go a mote every two or three seconds
+    in the light of one of its enchants, beside the glints of an epic or a
+    legendary.
+  - *What enemies do*: the Bone Abbot gathers cold motes before a fan of
+    bolts, pale light comes up out of the floor round it as it calls, and
+    the dead it calls come up in that light. (A staff or wand in an enemy's
+    hand has its gathering light already.)
+  - Each enchant is seen once a tick, on whoever of those it touched is most
+    nearly ahead, however many it touched. Muffled, Gilded and Scholar show
+    nothing: one is something not happening, and the others are told where
+    coin and experience are counted.
 - **The player's light is what they equip.** A torch held in the off hand
   lights the dark round the player, and a lantern at the belt a bit more,
   with both hands free (section 4.5). With neither, the dungeon is lit by
@@ -2203,7 +2235,7 @@ to hold every one, in the order they are declared. All of it is in
 | Class | `classes.rs`, `Class::def` | A kind and its row: name, save word, what it is known for, starting attributes and the two it leans on, the attribute its damage comes from, its weapon, off-hand piece and back pieces, what its bare hands add, the base its starting chest piece is made as, its potions, whether it spends mana, its passive, its emblem in strokes, and the perk numbers of saves from before keys (none for a new class). Then its weapons (a row's `class`), its traits, its perk list in `training.rs` and the enchants that do not suit it, each in its own table. The class screen shows four cards at a time and slides to the rest; its strip has room for eleven classes, and the number keys reach the first nine. |
 | Weapon | `weapons.rs`, `WeaponKind::def` | A kind and its row: name, save word, attack, handedness, whether it is a one-handed blade, class, name words, damage per second, how it handles in the player's hand and in an enemy's, how often an enemy carries it, model, icon, grip, sound and how it moves in the player's hands. Then a model, an icon and its moves (`moves/`): a set for one that is swung, in `one_handed.rs` or `two_handed.rs`, or its ways of shooting, in `shooting.rs`. `--hold <name> --moves <file.png>` pictures them all. A new grip or sound family only if none fits. |
 | Weapon form | `forms.rs`, `Form::def` | A kind and its row: name, the kind of weapon it is, how often it is made, its share of the kind's damage, the attribute it favours. Then its model, in `models/arsenal/`, about the size of the kind's others, with what a better one has by the rule in `models/finery.rs` (its fittings of `Art::fitting`, a stone, inlay): it is built once for each rarity. Its picture and its place in the hand follow from that. |
-| Enchant | `enchants.rs`, `Enchant::def` | A kind and its row: name, key, prefix, suffix, unit, range, cap, what it says it does, the classes it does not suit. Its sound, if it makes one, and where it fits. One that only scales a number the fight already reads needs no more; a new effect also needs its number in `Gear` and the line in `combat.rs` that reads it. |
+| Enchant | `enchants.rs`, `Enchant::def` | A kind and its row: name, key, prefix, suffix, unit, range, cap, what it says it does, the classes it does not suit. The colour of its light (`light`), its sound, if it makes one (`enchant_cue`), how it shows at its work (`particles/hooks/magic.rs`, `tell`) and where it fits. One that only scales a number the fight already reads needs no more; a new effect also needs its number in `Gear` and the line in `combat.rs` that reads it. |
 | Rarity | `items.rs`, `Rarity::def` | A kind and its row: name, save number, colour, shine, damage and armour, bonuses, enchants, name words, drop and stock weights, worth, and what a valuable of it is made of and is worth. Then how a weapon or a piece of armour of it is made: its row in `textures/makes.rs` (`Make::of`: how worn, how polished, how much it shines), the metal of its fittings in `models/finery.rs` (`Art::fitting`), and whether it carries a stone or inlay. Every finish and sheet in `layer::MADE` is then painted for it, and every weapon, armour and shield built for it, by themselves. |
 | Base piece of gear | `gear.rs`, `Base::def` | A kind and its row: name, where it goes, its make if it is armour, its share of the usual armour, the attribute it favours, how often it is made. Then its model (armour in `models/wardrobe/`, the rest in `models/regalia/`); armour and shields are built once for each rarity, with what a better one has by the rule in `models/finery.rs`. Its picture follows from that. The four makes of armour are a table beside it, `Make::def`: name, share of armour, the attributes it is for. |
 | Valuable | `valuables.rs`, `Valuable::def` | A kind and its row: name, save word, worth, how often it turns up, picture, and the model it lies on the floor as. Then the picture. |

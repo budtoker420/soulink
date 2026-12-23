@@ -189,6 +189,16 @@ off):
   torch's light as a few faint motes, seen when looked for. If an effect
   hides an enemy drawing back to strike, or is noticed before the blow that
   threw it, it is too much.
+- **Magic shows as a few motes in its own colour, where it is done.** Whatever
+  magic does has a tell, and the tell is small: added light, never white or
+  near it, a hundredth of a tile or so across, and gone in about half a
+  second. What happens at every blow gets a mote or two; what happens once
+  in a while gets three to five; what stands gets one every second or so.
+  It comes off whoever it was done to, or is drawn in low towards the
+  player, always under the middle of the view. Several
+  at once are several small things a moment and a hand's breadth apart,
+  never one burst, and together they are less than the blood of the same
+  blow. The colour says which magic it is, so no two enchants share one.
 - **(proposed)** A place may have one light that is not fire, and then it
   owns the place: the red glow of molten rock coming up from the floor of
   a burning cavern, or a cold blue shaft standing over a thing of power.

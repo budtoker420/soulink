@@ -158,6 +158,12 @@ pub enum Effect {
     Rift,
     /// Motes off a potion drunk, in the colour it is asked for in.
     Draught,
+    /// A worn enchant at its work on an enemy: a few motes off what it was
+    /// done to, in the enchant's own light.
+    Charm,
+    /// What a worn enchant gives back: a few motes drawn in to the player,
+    /// low, in the enchant's own light.
+    Drawn,
     /// Poison at work on whoever has it: asked for now and then while it
     /// lasts.
     Poison,
@@ -172,7 +178,7 @@ pub enum Effect {
 impl Effect {
     /// Every effect, in declaration order.
     #[cfg(test)]
-    pub const ALL: [Effect; 21] = [
+    pub const ALL: [Effect; 23] = [
         Effect::Blood,
         Effect::Bone,
         Effect::Ichor,
@@ -191,6 +197,8 @@ impl Effect {
         Effect::Lift,
         Effect::Rift,
         Effect::Draught,
+        Effect::Charm,
+        Effect::Drawn,
         Effect::Poison,
         Effect::Raise,
         Effect::Gunsmoke,
@@ -509,6 +517,38 @@ impl Effect {
                 look: Look::Glow(0.8),
                 landing: Landing::Gone,
             },
+            Effect::Charm => &EffectDef {
+                count: 4.0,
+                speed: (0.25, 0.8),
+                spread: 1.0,
+                from: 0.06,
+                gravity: -0.1,
+                drag: 1.5,
+                life: (0.3, 0.6),
+                size: (0.006, 0.012),
+                long: 1.0,
+                streak: 0.0,
+                gathers: 0.0,
+                colours: [0xffffff, 0xd8d8d8, 0xb8b8b8],
+                look: Look::Glow(1.0),
+                landing: Landing::Gone,
+            },
+            Effect::Drawn => &EffectDef {
+                count: 4.0,
+                speed: (0.55, 0.9),
+                spread: 0.18,
+                from: 0.07,
+                gravity: 0.0,
+                drag: 0.4,
+                life: (0.4, 0.65),
+                size: (0.005, 0.010),
+                long: 1.0,
+                streak: 0.0,
+                gathers: 0.2,
+                colours: [0xffffff, 0xd8d8d8, 0xb8b8b8],
+                look: Look::Glow(0.9),
+                landing: Landing::Gone,
+            },
             Effect::Poison => &EffectDef {
                 count: 4.0,
                 speed: (0.1, 0.35),
@@ -608,6 +648,8 @@ struct Asked {
     dir: Vec3,
     strength: f32,
     tint: Vec3,
+    /// Seconds until it is thrown.
+    wait: f32,
 }
 
 /// Every fleck there is on the floor the player is on.
@@ -623,6 +665,9 @@ pub struct Particles {
     /// Nothing moved in the last tick: each is drawn where it is, not on
     /// its way there.
     still: bool,
+    /// Where the secret doors are that a sight elixir has shown the player
+    /// on this floor, to glimmer while it lasts (see [`hooks`]).
+    shown: Vec<Vec2>,
 }
 
 impl Default for Particles {
@@ -634,6 +679,7 @@ impl Default for Particles {
             next: 0,
             rng: Rng::for_floor(SEED, 0, SEED),
             still: true,
+            shown: Vec::new(),
         }
     }
 }
@@ -666,6 +712,21 @@ impl Particles {
     /// As [`Particles::burst`], in the colour `tint` (linear), for an effect
     /// that takes its colour from what set it off.
     pub fn burst_in(&mut self, effect: Effect, pos: Vec3, dir: Vec3, strength: f32, tint: Vec3) {
+        self.burst_after(0.0, effect, pos, dir, strength, tint);
+    }
+
+    /// As [`Particles::burst_in`], thrown `wait` seconds from now, so that
+    /// things that come of one blow are seen one after another. While it
+    /// waits it is one of the [`MOST_ASKED`].
+    pub fn burst_after(
+        &mut self,
+        wait: f32,
+        effect: Effect,
+        pos: Vec3,
+        dir: Vec3,
+        strength: f32,
+        tint: Vec3,
+    ) {
         let sound = pos.is_finite() && dir.is_finite() && tint.is_finite();
         // A strength that is no number is none.
         if !sound || strength.max(0.0) == 0.0 || self.asked.len() >= MOST_ASKED {
@@ -677,6 +738,8 @@ impl Particles {
             dir: dir.try_normalize().unwrap_or(Vec3::Y),
             strength: strength.min(STRONGEST),
             tint,
+            // A wait that is no number is none.
+            wait: wait.max(0.0),
         });
     }
 
@@ -695,6 +758,7 @@ impl Particles {
     pub fn clear(&mut self) {
         self.live.clear();
         self.asked.clear();
+        self.shown.clear();
     }
 
     /// The world is standing still: everything is drawn where it is until
@@ -704,17 +768,22 @@ impl Particles {
     }
 
     /// One tick: everything flies on, and what was asked for since the last
-    /// is thrown, if it is near `eye` and in plain sight of it.
+    /// and has waited its time is thrown, if it is near `eye` and in plain
+    /// sight of it.
     pub fn step(&mut self, grid: &impl TileGrid, eye: Vec3, dt: f32) {
         self.still = false;
         self.live.retain_mut(|p| fly(p, grid, eye, dt));
         for i in 0..self.asked.len() {
+            self.asked[i].wait -= dt;
             let ask = self.asked[i];
+            if ask.wait > 0.0 {
+                continue;
+            }
             if ask.pos.distance(eye) <= FAR && line_of_sight(grid, ground(eye), ground(ask.pos)) {
                 self.throw(grid, ask);
             }
         }
-        self.asked.clear();
+        self.asked.retain(|ask| ask.wait > 0.0);
     }
 
     /// Throws the flecks of one burst.
