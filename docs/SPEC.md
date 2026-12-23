@@ -56,7 +56,10 @@ character's power through levels and better equipment.
 ### 4.1a Run structure
 - Floors come in **layers of five**.
 - Floors 2 and 4 of a layer each hold a guaranteed **sub-boss** somewhere on
-  the floor.
+  the floor. It starts alone: no other enemy starts in its room, nor within
+  8 tiles of it in a straight line in any room about, which is as far off as
+  a skeleton notices the player. That goes for the rest of a pack and for an
+  elite sealed in a secret room too. A chest may stand in its room.
 - Floor 5 of a layer is a **boss** floor. Killing the boss opens the way down
   to the next layer and its five floors.
 - Killing a layer's boss opens a **portal to [Town]** (section 4.1b). It
@@ -680,9 +683,10 @@ keeps.
     it, and what counts is how many a swing reaches.
   - *The pack* starts in one room, the rest on free tiles picked from the
     8 nearest the first, under the rules for any enemy (section 4.1): never
-    in the entrance room, within 6 steps of the entrance, in or beside a
-    doorway, nor on the tile of a chest, a furnishing or another enemy. A
-    room with no space for three gets one skeleton instead.
+    in the entrance room, within 6 steps of the entrance, in a sub-boss's
+    room or within 8 tiles of it (section 4.1a), in or beside a doorway,
+    nor on the tile of a chest, a furnishing or another enemy. A room with
+    no space for three gets one skeleton instead.
   - *A whole pack is worth about one skeleton.* Each rat gives 3
     experience, 1 to 4 coins 12 times in 100, and two sevenths
     of an ordinary enemy's chance to drop loot, of what Reaver and

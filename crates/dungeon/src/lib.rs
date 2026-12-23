@@ -20,7 +20,8 @@
 //!    ordinary room farthest from it on foot. On a boss floor the first room
 //!    placed is a larger arena; the entrance goes in the room farthest from it
 //!    on foot and the stairs in the arena's far side.
-//! 8. Place spawns (enemies, chests, sub-boss, boss): see [`Spawn`].
+//! 8. Place spawns: the sub-boss or boss first, then chests, then enemies,
+//!    which keep clear of a sub-boss so that it stands alone: see [`Spawn`].
 //!
 //! All randomness comes from a SplitMix64 stream seeded from the seed and
 //! depth, so a floor depends only on `(seed, params)`.
@@ -57,6 +58,12 @@ pub const LAYER_LENGTH: u32 = 5;
 /// on foot) from the entrance, so the player never starts in a fight.
 pub const SAFE_DISTANCE: u32 = 6;
 
+/// A sub-boss stands alone: no enemy or elite is placed fewer than this many
+/// tiles from it in a straight line, whichever room it is in, nor any enemy
+/// in its room at all. It is how far off the commonest enemy, the skeleton,
+/// notices the player.
+pub const SUB_BOSS_CLEARANCE: u32 = 8;
+
 /// Where a depth falls in its layer, `1..=LAYER_LENGTH`. Depth is 1-based;
 /// 0 is treated as 1.
 pub fn layer_position(depth: u32) -> u32 {
@@ -82,7 +89,8 @@ pub fn floor_kind(depth: u32) -> FloorKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FloorKind {
     Normal,
-    /// One guaranteed sub-boss somewhere on the floor ([`Floor::sub_boss_room`]).
+    /// One guaranteed sub-boss somewhere on the floor, alone in its room
+    /// ([`Floor::sub_boss_room`]).
     SubBoss,
     /// A boss in a large arena that also holds the stairs ([`Floor::boss_room`]).
     Boss,
@@ -143,8 +151,12 @@ impl SpawnKind {
 ///   Chests go in a corner or against a wall when they can, and with all of
 ///   them treated as solid every walkable tile is still connected;
 /// - exactly one [`SpawnKind::SubBoss`] on a sub-boss floor, in
-///   [`Floor::sub_boss_room`]; exactly one [`SpawnKind::Boss`] on a boss
-///   floor, in [`Floor::boss_room`], which holds no ordinary enemies.
+///   [`Floor::sub_boss_room`], and it stands alone: no ordinary enemy is in
+///   that room, and no other hostile spawn, an elite in a secret room
+///   included, is fewer than [`SUB_BOSS_CLEARANCE`] tiles from it in a
+///   straight line, whichever room that is. A chest may share its room;
+/// - exactly one [`SpawnKind::Boss`] on a boss floor, in
+///   [`Floor::boss_room`], which holds no ordinary enemies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Spawn {
     pub x: u32,
@@ -246,7 +258,7 @@ pub struct Floor {
     /// On a boss floor, the index into [`Floor::rooms`] of the boss arena.
     pub boss_room: Option<usize>,
     /// On a sub-boss floor, the index into [`Floor::rooms`] of the room the
-    /// sub-boss waits in.
+    /// sub-boss waits in. It holds no ordinary enemies.
     pub sub_boss_room: Option<usize>,
     /// Enemies, chests and bosses, in placement order. See [`Spawn`].
     pub spawns: Vec<Spawn>,
@@ -292,7 +304,9 @@ impl Floor {
     /// The free tiles of the room `(x, y)` is in where a hostile spawn may
     /// stand by the rules every [`Spawn`] keeps, nearest to `(x, y)` first:
     /// where the rest of a pack goes whose first stands there. None in the
-    /// entrance room or a secret one, nor for a tile outside every room.
+    /// entrance room, a secret one or a sub-boss's, nor for a tile outside
+    /// every room, and none fewer than [`SUB_BOSS_CLEARANCE`] tiles from a
+    /// sub-boss.
     pub fn prowl(&self, x: u32, y: u32) -> Vec<(u32, u32)> {
         placement::prowl(self, (x, y))
     }

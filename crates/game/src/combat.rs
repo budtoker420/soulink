@@ -5260,6 +5260,47 @@ mod tests {
     }
 
     #[test]
+    fn a_sub_boss_starts_with_nothing_else_near_it() {
+        const CLEARANCE: i32 = dungeon::SUB_BOSS_CLEARANCE as i32;
+        let (mut others, mut packed) = (0, 0);
+        for depth in [2, 4, 7, 9, 12, 14, 17, 19] {
+            for seed in 0..60 {
+                let params = dungeon::GenParams {
+                    depth,
+                    ..Default::default()
+                };
+                let floor = dungeon::generate(seed, &params);
+                let mut c = Combat::new();
+                c.populate(&floor, seed);
+                let ctx = format!("seed {seed} depth {depth}");
+                let (bosses, rest): (Vec<&Enemy>, Vec<&Enemy>) =
+                    c.enemies.iter().partition(|e| e.kind.is_boss_tier());
+                assert_eq!(bosses.len(), 1, "{ctx}");
+                let (bx, by) = tile_of(bosses[0].pos);
+                let room = floor.sub_boss_room.expect("a sub-boss's room");
+                assert!(floor.rooms[room].contains(bx as u32, by as u32), "{ctx}");
+                for e in &rest {
+                    let (x, y) = tile_of(e.pos);
+                    assert!(
+                        !floor.rooms[room].contains(x as u32, y as u32),
+                        "{ctx}: a {:?} in its room",
+                        e.kind
+                    );
+                    assert!(
+                        (x - bx).pow(2) + (y - by).pow(2) >= CLEARANCE.pow(2),
+                        "{ctx}: a {:?} close by",
+                        e.kind
+                    );
+                    packed += usize::from(e.kind.def().pack.is_some());
+                }
+                others += rest.len();
+            }
+        }
+        // The floors are not empty, and packs were among what kept away.
+        assert!(others > 5000 && packed > 500, "{others} {packed}");
+    }
+
+    #[test]
     fn a_whole_floor_of_enemies_runs_without_trouble() {
         let floor = dungeon::generate(
             3,

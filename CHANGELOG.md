@@ -10,6 +10,17 @@ figures quoted are the ones in force when that day's work landed; the spec
 
 ### 23 December 2026
 
+#### A sub-boss alone
+
+- **A sub-boss starts alone.** Its room was filled like any other, so it
+  was often met with skeletons or a pack of rats about it. Now no other
+  enemy starts in its room, nor within 8 tiles of it in the rooms about,
+  packs and the elites of secret rooms among them. A chest may still stand
+  by it, and the Broodmother still calls her brood in the fight. A
+  sub-boss's floor holds a few enemies fewer for it.
+- **Saves** are read as before. A game saved on a sub-boss's floor starts
+  that floor afresh at its entrance, with the character kept whole.
+
 #### Magic that shows, and coin that rings
 
 - **An enchanted weapon shimmers in the hand.** Until now it looked like

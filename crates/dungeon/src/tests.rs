@@ -611,6 +611,14 @@ fn ctx_spawns(seed: u64, p: &GenParams, f: &Floor) -> String {
     format!("seed {seed} params {p:?}\n{}", f.to_ascii_with_spawns())
 }
 
+/// Whether `(x, y)` is fewer than [`SUB_BOSS_CLEARANCE`] tiles in a straight
+/// line from the floor's sub-boss, if it has one.
+fn crowds_sub_boss(f: &Floor, x: u32, y: u32) -> bool {
+    f.spawns_of(SpawnKind::SubBoss).any(|b| {
+        x.abs_diff(b.x).pow(2) + y.abs_diff(b.y).pow(2) < SUB_BOSS_CLEARANCE * SUB_BOSS_CLEARANCE
+    })
+}
+
 /// Every rule from [`Spawn`]'s docs, plus the boss and sub-boss room rules.
 fn check_spawn_rules(seed: u64, p: &GenParams, f: &Floor) {
     let c = || ctx_spawns(seed, p, f);
@@ -652,6 +660,10 @@ fn check_spawn_rules(seed: u64, p: &GenParams, f: &Floor) {
         }
         if s.kind == SpawnKind::Enemy {
             assert_ne!(Some(room), f.boss_room, "enemy in boss room\n{}", c());
+            assert_ne!(Some(room), f.sub_boss_room, "enemy by sub-boss\n{}", c());
+        }
+        if matches!(s.kind, SpawnKind::Enemy | SpawnKind::Elite) {
+            assert!(!crowds_sub_boss(f, x, y), "{s:?} by sub-boss\n{}", c());
         }
     }
     for (i, r) in f.rooms.iter().enumerate() {
@@ -926,6 +938,62 @@ fn sub_boss_prefers_big_far_rooms() {
     }
     assert!(far * 10 >= total * 9, "far on {far} of {total}");
     assert!(big * 10 >= total * 9, "big on {big} of {total}");
+}
+
+#[test]
+fn a_sub_boss_stands_alone() {
+    let (mut floors, mut enemies, mut chests, mut next_door) = (0, 0, 0, 0);
+    for depth in [2, 4, 7, 9, 12, 14] {
+        for seed in 0..150u64 {
+            let p = GenParams {
+                depth,
+                ..GenParams::default()
+            };
+            let f = generate(seed, &p);
+            let c = || ctx_spawns(seed, &p, &f);
+            assert_eq!(f.spawns_of(SpawnKind::SubBoss).count(), 1, "{}", c());
+            let boss = f.spawns_of(SpawnKind::SubBoss).next().unwrap();
+            let room = f.sub_boss_room.expect("sub-boss room recorded");
+            assert_eq!(f.room_index_at(boss.x, boss.y), Some(room), "{}", c());
+            // It has its room to itself, but for a chest at times.
+            for s in f.spawns_in(room).filter(|s| *s != boss) {
+                assert_eq!(s.kind, SpawnKind::Chest, "{s:?}\n{}", c());
+                chests += 1;
+            }
+            // Nor does anything stand near it in the rooms about.
+            for s in &f.spawns {
+                if matches!(s.kind, SpawnKind::Enemy | SpawnKind::Elite) {
+                    assert!(!crowds_sub_boss(&f, s.x, s.y), "{s:?}\n{}", c());
+                }
+            }
+            // And no pack may creep in, neither round an enemy the floor
+            // has nor from the middle of any room.
+            let spawns = f.spawns.iter().map(|s| (s.x, s.y));
+            for (x, y) in spawns.chain(f.rooms.iter().map(Room::center)) {
+                for (tx, ty) in f.prowl(x, y) {
+                    assert_ne!(f.room_index_at(tx, ty), Some(room), "{}", c());
+                    assert!(!crowds_sub_boss(&f, tx, ty), "({tx}, {ty})\n{}", c());
+                }
+            }
+            assert!(f.prowl(boss.x, boss.y).is_empty(), "{}", c());
+            let here = f.spawns_of(SpawnKind::Enemy).count();
+            assert!(here >= 5, "only {here} enemies\n{}", c());
+            enemies += here;
+            // A room within reach of it may still hold some, farther off.
+            next_door += usize::from(f.rooms.iter().enumerate().any(|(i, r)| {
+                i != room
+                    && room_tiles(r).any(|(x, y)| crowds_sub_boss(&f, x, y))
+                    && f.spawns_in(i).any(|s| s.kind == SpawnKind::Enemy)
+            }));
+            floors += 1;
+        }
+    }
+    // The rest of the floor is as full as ever.
+    assert!(
+        enemies > 15 * floors,
+        "{enemies} enemies on {floors} floors"
+    );
+    assert!(chests > 0 && next_door > 0, "{chests} {next_door}");
 }
 
 #[test]

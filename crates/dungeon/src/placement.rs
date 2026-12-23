@@ -1,11 +1,14 @@
 //! Where enemies, chests, the sub-boss and the boss go on a finished layout.
-//! See [`crate::Spawn`] for the rules every floor keeps.
+//! The sub-boss or boss is placed first, so that everything after can keep
+//! clear of it: nothing else hostile goes in a sub-boss's room or within
+//! [`SUB_BOSS_CLEARANCE`] of it. See [`crate::Spawn`] for the rules every
+//! floor keeps.
 
 use std::cmp::Reverse;
 use std::collections::VecDeque;
 
 use crate::generator::{RING, Rng, ring_is_one_run};
-use crate::{Floor, FloorKind, Room, SAFE_DISTANCE, Spawn, SpawnKind, Tile};
+use crate::{Floor, FloorKind, Room, SAFE_DISTANCE, SUB_BOSS_CLEARANCE, Spawn, SpawnKind, Tile};
 
 const NONE: u32 = u32::MAX;
 const DIRS: [(i32, i32); 4] = [(0, -1), (1, 0), (0, 1), (-1, 0)];
@@ -38,23 +41,25 @@ pub(crate) fn place(
     entrance_room: usize,
 ) -> (Vec<Spawn>, Option<usize>) {
     let mut p = Placer::new(floor, rng, entrance_room);
-    let mut sub_boss_room = None;
     match floor.kind {
         FloorKind::Boss => p.place_boss(),
-        FloorKind::SubBoss => sub_boss_room = p.place_sub_boss(),
+        FloorKind::SubBoss => p.place_sub_boss(),
         FloorKind::Normal | FloorKind::Town => {}
     }
     p.place_chests();
     p.place_enemies();
     // Last, so the rest of the floor is as it would be without them.
     p.place_secret_elites();
-    (p.spawns, sub_boss_room)
+    (p.spawns, p.sub_boss_room)
 }
 
 struct Placer<'a> {
     f: &'a Floor,
     rng: &'a mut Rng,
     entrance_room: usize,
+    /// Where the sub-boss stands and in which room, once it is placed.
+    sub_boss: Option<(u32, u32)>,
+    sub_boss_room: Option<usize>,
     /// Walking distance from the entrance; `NONE` if unreachable (secret rooms).
     dist: Vec<u32>,
     taken: Vec<bool>,
@@ -70,6 +75,8 @@ impl<'a> Placer<'a> {
             f,
             rng,
             entrance_room,
+            sub_boss: None,
+            sub_boss_room: None,
             taken: vec![false; n],
             chest: vec![false; n],
             spawns: Vec::new(),
@@ -100,6 +107,7 @@ impl<'a> Placer<'a> {
         room != self.entrance_room
             && !self.f.rooms[room].secret
             && self.free(x, y)
+            && clear_of(self.sub_boss, x, y)
             && d != NONE
             && d >= SAFE_DISTANCE
     }
@@ -152,7 +160,7 @@ impl<'a> Placer<'a> {
 
     /// Prefers the larger rooms among the farther half from the entrance,
     /// then the rest of that half, then the nearer half.
-    fn place_sub_boss(&mut self) -> Option<usize> {
+    fn place_sub_boss(&mut self) {
         let f = self.f;
         let mut rooms: Vec<(u32, u32, usize)> = (0..f.rooms.len())
             .filter(|&i| i != self.entrance_room && !f.rooms[i].secret)
@@ -174,10 +182,11 @@ impl<'a> Placer<'a> {
         for (_, _, room) in rooms {
             if let Some((x, y)) = self.nearest_centre(room, |p, x, y| p.hostile_ok(room, x, y)) {
                 self.add(x, y, SpawnKind::SubBoss);
-                return Some(room);
+                self.sub_boss = Some((x, y));
+                self.sub_boss_room = Some(room);
+                return;
             }
         }
-        None
     }
 
     fn place_chests(&mut self) {
@@ -225,7 +234,11 @@ impl<'a> Placer<'a> {
         let density = enemy_density(self.f.depth);
         for room in 0..self.f.rooms.len() {
             let r = self.f.rooms[room];
-            if r.secret || room == self.entrance_room || Some(room) == self.f.boss_room {
+            if r.secret
+                || room == self.entrance_room
+                || Some(room) == self.f.boss_room
+                || Some(room) == self.sub_boss_room
+            {
                 continue;
             }
             if self.rng.range(1, EMPTY_ROOM_ONE_IN) == 1 {
@@ -245,8 +258,8 @@ impl<'a> Placer<'a> {
     }
 
     /// An elite in some of the secret rooms, as near the middle as it can
-    /// stand. Sealed in until the door is found, so it may be any distance
-    /// from the entrance.
+    /// stand clear of a sub-boss, and none where it cannot. Sealed in until
+    /// the door is found, so it may be any distance from the entrance.
     fn place_secret_elites(&mut self) {
         for room in 0..self.f.rooms.len() {
             if !self.f.rooms[room].secret {
@@ -255,20 +268,35 @@ impl<'a> Placer<'a> {
             if self.rng.range(1, 100) > SECRET_ELITE_PERCENT {
                 continue;
             }
-            if let Some((x, y)) = self.nearest_centre(room, |p, x, y| p.free(x, y)) {
+            let spot =
+                self.nearest_centre(room, |p, x, y| p.free(x, y) && clear_of(p.sub_boss, x, y));
+            if let Some((x, y)) = spot {
                 self.add(x, y, SpawnKind::Elite);
             }
         }
     }
 }
 
+/// Whether `(x, y)` is at least [`SUB_BOSS_CLEARANCE`] from the sub-boss's
+/// tile. Anywhere is, on a floor without one.
+fn clear_of(sub_boss: Option<(u32, u32)>, x: u32, y: u32) -> bool {
+    sub_boss.is_none_or(|(bx, by)| {
+        x.abs_diff(bx).pow(2) + y.abs_diff(by).pow(2) >= SUB_BOSS_CLEARANCE.pow(2)
+    })
+}
+
 /// The tiles of the room round `(x, y)` where another hostile spawn could
-/// stand, nearest first. See [`Floor::prowl`].
+/// stand, nearest first; none in the sub-boss's room, nor any too near it
+/// next door. See [`Floor::prowl`].
 pub(crate) fn prowl(f: &Floor, (x, y): (u32, u32)) -> Vec<(u32, u32)> {
     let Some(r) = f.room_at(x, y).filter(|r| !r.secret) else {
         return Vec::new();
     };
     if r.contains(f.entrance.0, f.entrance.1) {
+        return Vec::new();
+    }
+    let sub_boss = f.spawns_of(SpawnKind::SubBoss).next().map(|s| (s.x, s.y));
+    if sub_boss.is_some_and(|(bx, by)| r.contains(bx, by)) {
         return Vec::new();
     }
     let dist = walk_distances(f, f.entrance);
@@ -277,6 +305,7 @@ pub(crate) fn prowl(f: &Floor, (x, y): (u32, u32)) -> Vec<(u32, u32)> {
             let steps = dist[(ty * f.width + tx) as usize];
             f.tile(tx as i32, ty as i32) == Tile::Floor
                 && f.spawn_at(tx, ty).is_none()
+                && clear_of(sub_boss, tx, ty)
                 && steps != NONE
                 && steps >= SAFE_DISTANCE
                 && !DIRS.iter().any(|&(dx, dy)| {
