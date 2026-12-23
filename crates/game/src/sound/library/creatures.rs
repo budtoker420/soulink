@@ -1572,7 +1572,7 @@ pub(super) fn notice_spider(d: &mut Dice) -> Vec<f32> {
 }
 
 /// How long a spider's hiss lasts: it rears for no longer.
-const HISS: f32 = 0.42;
+const HISS: f32 = 0.33;
 
 /// A hiss swelling to the bite, its shell rasping under it.
 pub(super) fn tell_spider(d: &mut Dice) -> Vec<f32> {
@@ -1821,7 +1821,9 @@ mod tests {
         assert!(dart.centroid > death.centroid, "{dart:?} {death:?}");
         assert!(dart.seconds < 0.4, "{dart:?}");
         assert!(death.mid > 0.4, "{death:?}");
-        // And the hiss swells to the bite.
+        // And the hiss swells to the bite, and is over with it.
+        let windup = crate::combat::EnemyKind::Spider.base().windup;
+        assert!(tell.seconds < windup + 0.1, "{tell:?}");
         for v in 0..SoundId::TellSpider.variants() {
             let xs = SoundId::TellSpider.render(v);
             let third = xs.len() / 3;

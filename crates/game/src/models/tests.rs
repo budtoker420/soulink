@@ -367,6 +367,7 @@ fn elites_wear_more_than_the_ordinary_model() {
     assert!(build_elite(Model::Ghoul).is_some());
     assert!(build_elite(Model::Bloat).is_some());
     assert!(build_elite(Model::Wight).is_some());
+    assert!(build_elite(Model::Spider).is_some());
     assert!(build_elite(Model::Sword).is_none());
 }
 
@@ -384,6 +385,7 @@ fn creatures_are_cut_into_parts_that_add_up_to_the_whole() {
         Model::Broodmother,
         Model::CaveTroll,
         Model::Wight,
+        Model::Spider,
     ] {
         let j = joints(m).unwrap();
         for elite in [false, true] {

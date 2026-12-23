@@ -108,7 +108,7 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
   --model <name>        with --screenshot: picture one model on a bare stage
                         (skeleton, rat, ghoul, bloat, brute, lord,
                         tomb-guardian, bone-abbot, broodmother, cave-troll,
-                        wight,
+                        wight, spider,
                         chest, sword, ...; skeleton-elite, rat-elite, ghoul-elite,
                         bloat-elite, wight-elite for elites); --yaw then turns
                         the model instead of the player
@@ -119,7 +119,8 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
                         with -up for the moment before, and mend for one
                         home again and mending; windup-2, strike-2
                         and through-2 are the other way a sword or a spear
-                        is used); without
+                        is used; and for a spider sidle, circling, and
+                        spring, springing back from its bite); without
                         --model, with --swing: picture an active skill instead of a
                         swing (whirl, war-cry, volley, piercing-shot, nova,
                         blink)

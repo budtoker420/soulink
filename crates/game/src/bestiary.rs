@@ -919,10 +919,24 @@ const SPIDER: EnemyDef = EnemyDef {
     pay: purse::SPIDER_PAY,
     luck: 1.0,
     // STAND-IN: the spider's body.
-    rig: &models::RAT_RIG,
+    rig: &models::SPIDER_RIG,
     sheds: Effect::Ichor,
     // STAND-IN: the spider's voice.
-    voice: RAT.voice,
+    voice: Voice {
+        hit: SoundId::HitFlesh,
+        notice: SoundId::NoticeSpider,
+        tell: Call::new(SoundId::TellSpider),
+        death: SoundId::DeathSpider,
+        swing: Call::new(SoundId::SwingLight).rate(0.96).gain(0.4),
+        brace: SoundId::NoticeSpider,
+        // Its feet, as it darts in and as it springs back out.
+        rush: Call::new(SoundId::DartSpider),
+        blade: None,
+        crash: Call::new(SoundId::Crash).rate(1.2).gain(0.3),
+        sidestep: Call::new(SoundId::DartSpider).rate(1.12).gain(0.85),
+        cry: Call::new(SoundId::NoticeSpider).rate(1.08),
+        idle: Call::new(SoundId::IdleSpider),
+    },
 };
 
 /// A small horned thing out of the fire. It keeps its distance, backs away

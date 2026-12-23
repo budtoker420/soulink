@@ -8,7 +8,7 @@
 //! Nothing here is stored between frames: a pose is a pure function of the
 //! enemy's state and the clock, so it can be tested without a window.
 
-use std::f32::consts::{FRAC_PI_2, TAU};
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use engine::glam::{Mat4, Quat, Vec3};
 
@@ -803,7 +803,7 @@ fn stand(who: impl Into<Figure>) -> Pose {
             ..Pose::UPRIGHT
         },
         // STAND-IN: the spider's.
-        EnemyKind::Spider => return stand(who.standing_in(EnemyKind::Rat)),
+        EnemyKind::Spider => footed(Pose::UPRIGHT, 0.0, stood([[0.0; 3]; 4])),
         // STAND-IN: the imp's.
         EnemyKind::Imp => return stand(who.standing_in(EnemyKind::Skeleton)),
         // STAND-IN: the gaoler's.
@@ -901,7 +901,7 @@ fn drawn_back(who: impl Into<Figure>) -> Pose {
             ..base
         },
         // STAND-IN: the spider's.
-        EnemyKind::Spider => return drawn_back(who.standing_in(EnemyKind::Rat)),
+        EnemyKind::Spider => reared(),
         // STAND-IN: the imp's.
         EnemyKind::Imp => return drawn_back(who.standing_in(EnemyKind::Skeleton)),
         // STAND-IN: the gaoler's.
@@ -1026,7 +1026,7 @@ fn landed(who: impl Into<Figure>) -> Pose {
             ..base
         },
         // STAND-IN: the spider's.
-        EnemyKind::Spider => return landed(who.standing_in(EnemyKind::Rat)),
+        EnemyKind::Spider => bitten(),
         // STAND-IN: the imp's.
         EnemyKind::Imp => return landed(who.standing_in(EnemyKind::Skeleton)),
         // STAND-IN: the gaoler's.
@@ -1145,7 +1145,7 @@ fn carried_through(who: impl Into<Figure>) -> Pose {
             ..hit
         },
         // STAND-IN: the spider's.
-        EnemyKind::Spider => return carried_through(who.standing_in(EnemyKind::Rat)),
+        EnemyKind::Spider => worrying(),
         // STAND-IN: the imp's.
         EnemyKind::Imp => return carried_through(who.standing_in(EnemyKind::Skeleton)),
         // STAND-IN: the gaoler's.
@@ -1246,7 +1246,7 @@ fn reeling(who: impl Into<Figure>) -> Pose {
             ..base
         },
         // STAND-IN: the spider's.
-        EnemyKind::Spider => return reeling(who.standing_in(EnemyKind::Rat)),
+        EnemyKind::Spider => sprawled(),
         // STAND-IN: the imp's.
         EnemyKind::Imp => return reeling(who.standing_in(EnemyKind::Skeleton)),
         // STAND-IN: the gaoler's.
@@ -1496,7 +1496,16 @@ fn gait(kind: EnemyKind) -> Gait {
             lean: 0.05,
         },
         // STAND-IN: the spider's.
-        EnemyKind::Spider => gait(EnemyKind::Rat),
+        // Quick little steps, too many to count. (What its legs do is
+        // [`crawl`]'s; only the stride is asked for.)
+        EnemyKind::Spider => Gait {
+            stride: 0.175,
+            knee: 0.0,
+            arm: 0.0,
+            twist: 0.0,
+            rock: 0.0,
+            lean: 0.0,
+        },
         // STAND-IN: the imp's.
         EnemyKind::Imp => gait(EnemyKind::Skeleton),
         // STAND-IN: the gaoler's.
@@ -1599,7 +1608,10 @@ fn run_gait(kind: EnemyKind) -> Gait {
             lean: 0.14,
         },
         // STAND-IN: the spider's.
-        EnemyKind::Spider => run_gait(EnemyKind::Rat),
+        EnemyKind::Spider => Gait {
+            stride: 0.24,
+            ..gait(kind)
+        },
         // STAND-IN: the imp's.
         EnemyKind::Imp => run_gait(EnemyKind::Skeleton),
         // STAND-IN: the gaoler's.
@@ -1762,7 +1774,7 @@ fn walk(who: impl Into<Figure>, phase: f32) -> Pose {
         // STAND-IN: the wight's.
         EnemyKind::Wight => pose = behind_shield(who, &gait, phase),
         // STAND-IN: the spider's.
-        EnemyKind::Spider => return walk(who.standing_in(EnemyKind::Rat), phase),
+        EnemyKind::Spider => pose = scuttle([0.0, 1.0], phase),
         // STAND-IN: the imp's.
         EnemyKind::Imp => return walk(who.standing_in(EnemyKind::Skeleton), phase),
         // STAND-IN: the gaoler's.
@@ -1829,7 +1841,7 @@ fn run(who: impl Into<Figure>, phase: f32) -> Pose {
         // STAND-IN: the wight's.
         EnemyKind::Wight => pose = behind_shield(who, &gait, phase),
         // STAND-IN: the spider's.
-        EnemyKind::Spider => return run(who.standing_in(EnemyKind::Rat), phase),
+        EnemyKind::Spider => pose = crawl([0.0, 1.0], phase, step_of(&gait), -0.012),
         // STAND-IN: the imp's.
         EnemyKind::Imp => return run(who.standing_in(EnemyKind::Skeleton), phase),
         // STAND-IN: the gaoler's.
@@ -1885,7 +1897,7 @@ fn gathered(who: impl Into<Figure>) -> Pose {
             ..guarded(who)
         },
         // STAND-IN: the spider's.
-        EnemyKind::Spider => gathered(who.standing_in(EnemyKind::Rat)),
+        EnemyKind::Spider => crouched(0.5),
         // STAND-IN: the imp's.
         EnemyKind::Imp => gathered(who.standing_in(EnemyKind::Skeleton)),
         // STAND-IN: the gaoler's.
@@ -1990,7 +2002,7 @@ fn braced(who: impl Into<Figure>) -> Pose {
             ..guarded(who)
         },
         // STAND-IN: the spider's.
-        EnemyKind::Spider => braced(who.standing_in(EnemyKind::Rat)),
+        EnemyKind::Spider => crouched(1.0),
         // STAND-IN: the imp's.
         EnemyKind::Imp => braced(who.standing_in(EnemyKind::Skeleton)),
         // STAND-IN: the gaoler's.
@@ -2086,7 +2098,7 @@ fn bracing(who: impl Into<Figure>, from: Pose, p: f32, clock: f32) -> Pose {
         // STAND-IN: the wight's.
         EnemyKind::Wight => {}
         // STAND-IN: the spider's.
-        EnemyKind::Spider => return bracing(who.standing_in(EnemyKind::Rat), from, p, clock),
+        EnemyKind::Spider => {}
         // STAND-IN: the imp's.
         EnemyKind::Imp => return bracing(who.standing_in(EnemyKind::Skeleton), from, p, clock),
         // STAND-IN: the gaoler's.
@@ -2143,7 +2155,10 @@ fn charging(who: impl Into<Figure>, gone: f32) -> Pose {
             ..run(who, phase)
         },
         // STAND-IN: the spider's.
-        EnemyKind::Spider => return charging(who.standing_in(EnemyKind::Rat), gone),
+        EnemyKind::Spider => Pose {
+            advance: 0.08,
+            ..run(who, phase)
+        },
         // STAND-IN: the imp's.
         EnemyKind::Imp => return charging(who.standing_in(EnemyKind::Skeleton), gone),
         // STAND-IN: the gaoler's.
@@ -2416,7 +2431,7 @@ fn idle(who: impl Into<Figure>, clock: f32) -> Pose {
             pose.arms[part::LEFT].swing += 0.03 * (clock * 0.5).cos();
         }
         // STAND-IN: the spider's.
-        EnemyKind::Spider => return idle(who.standing_in(EnemyKind::Rat), clock),
+        EnemyKind::Spider => pose = lurking(clock),
         // STAND-IN: the imp's.
         EnemyKind::Imp => return idle(who.standing_in(EnemyKind::Skeleton), clock),
         // STAND-IN: the gaoler's.
@@ -2640,7 +2655,7 @@ fn dying(kind: EnemyKind, from: Pose, p: f32) -> Pose {
                 .mix(fallen, smooth((p - 0.35) / 0.55))
         }
         // STAND-IN: the spider's.
-        EnemyKind::Spider => dying(EnemyKind::Rat, from, p),
+        EnemyKind::Spider => curling(from, p),
         // STAND-IN: the imp's.
         EnemyKind::Imp => dying(EnemyKind::Skeleton, from, p),
         // STAND-IN: the gaoler's.
@@ -2747,6 +2762,11 @@ pub fn pose_of(enemy: &Enemy, time: f32, seed: usize) -> Pose {
     let moving = enemy.pos.distance_squared(enemy.prev_pos) > 1e-10;
     let pose = match enemy.mind {
         Mind::Idle => idle(who, clock),
+        // Round the player, facing them: going the way it goes, and not the
+        // way it faces.
+        Mind::Chasing if moving && enemy.circling().is_some() && kind == EnemyKind::Spider => {
+            scuttle(heading(enemy), time * cadence(kind, enemy.pace()) + offset)
+        }
         Mind::Chasing if moving && enemy.running => {
             run(who, time * run_cadence(kind, enemy.pace()) + offset)
         }
@@ -2788,6 +2808,7 @@ pub fn pose_of(enemy: &Enemy, time: f32, seed: usize) -> Pose {
         }
         Mind::Recovering { t } => match enemy.after {
             Some(feat) => spent(who, stand(who), feat, t),
+            None if kind == EnemyKind::Spider => springing(t),
             None => recovering(who, rest(who), t),
         },
         Mind::Performing { feat, .. } => {
@@ -2811,7 +2832,7 @@ pub fn pose_of(enemy: &Enemy, time: f32, seed: usize) -> Pose {
 }
 
 /// The poses [`named`] knows.
-pub const POSE_NAMES: [&str; 26] = [
+pub const POSE_NAMES: [&str; 28] = [
     "stand",
     "walk",
     "stride",
@@ -2838,6 +2859,8 @@ pub const POSE_NAMES: [&str; 26] = [
     "summons",
     "mend",
     "guard",
+    "sidle",
+    "spring",
 ];
 
 /// One of a kind's poses by name (see [`POSE_NAMES`]), for looking at it
@@ -2848,7 +2871,9 @@ pub const POSE_NAMES: [&str; 26] = [
 /// `summons` a boss's feats as they come off, and with `-up` the moment
 /// before; `mend` a boss home again and at its lowest, before it has mended
 /// (see [`Mind::Returning`]); `guard` how it holds itself once it is after
-/// the player.
+/// the player; `sidle` a spider circling to its right and `spring` its
+/// spring back from a bite, for which any other kind walks and follows
+/// through.
 pub fn named(who: impl Into<Figure>, name: &str) -> Option<Pose> {
     let who: Figure = who.into();
     let kind = who.kind;
@@ -2885,6 +2910,10 @@ pub fn named(who: impl Into<Figure>, name: &str) -> Option<Pose> {
         // At the bottom of a breath, as low as it ever is.
         "mend" => mending(who, 1.0, FRAC_PI_2 / MEND_BREATH),
         "guard" => rest(who),
+        "sidle" if kind == EnemyKind::Spider => scuttle([1.0, 0.0], TAU / 4.0),
+        "sidle" => walk(who, TAU / 4.0),
+        "spring" if kind == EnemyKind::Spider => sprung(),
+        "spring" => carried_through(who),
         _ => return None,
     })
 }
@@ -2894,6 +2923,369 @@ pub fn kind_of(model: Model) -> Option<EnemyKind> {
     EnemyKind::ALL
         .into_iter()
         .find(|&kind| model_of(kind) == model)
+}
+
+// ---------------------------------------------------------------------------
+// The spider, which goes on eight legs: its poses say where its feet are,
+// and its legs are bent to reach them.
+
+/// A foot of each of its legs: the front pair, the two between and the hind
+/// pair, each right and then left, where the joint above the point is.
+type Feet = [[Vec3; 2]; 4];
+
+/// The hips, knees and feet of its legs as modelled, in the order of
+/// [`Feet`].
+fn spider_legs() -> [[[Vec3; 3]; 2]; 4] {
+    let joints = models::SPIDER_RIG.joints;
+    let [second, third] = *joints.middle().expect("a spider has eight legs");
+    let hind = joints.legs.expect("a spider has hind legs");
+    [joints.arms, second, third, hind]
+}
+
+/// Its feet where they stand at rest, each pair moved `by` so far out to
+/// its own side, up and ahead.
+fn stood(by: [[f32; 3]; 4]) -> Feet {
+    let mut feet = spider_legs().map(|pair| pair.map(|leg| leg[2]));
+    for (pair, [out, up, ahead]) in feet.iter_mut().zip(by) {
+        pair[part::RIGHT] += Vec3::new(out, up, -ahead);
+        pair[part::LEFT] += Vec3::new(-out, up, -ahead);
+    }
+    feet
+}
+
+/// `leg` on `side` bent so that its foot is at `to`, its knee up: as near
+/// as it can come to it, if it is out of reach.
+fn reach([hip, knee, ankle]: [Vec3; 3], side: usize, to: Vec3) -> Limb {
+    let sign = if side == part::RIGHT { 1.0 } else { -1.0 };
+    let (a, b) = (hip.distance(knee), knee.distance(ankle));
+    let off = to - hip;
+    let flat = off.x.hypot(off.z);
+    let far = off.length().clamp((a - b).abs() + 0.01, a + b - 1e-3);
+    // Angles from straight down: the line from the hip to the foot, with
+    // the thigh over it and the shin under it.
+    let line = flat.atan2(-off.y);
+    let corner = |near: f32, other: f32| {
+        let cos = (near * near + far * far - other * other) / (2.0 * near * far);
+        cos.clamp(-1.0, 1.0).acos()
+    };
+    let (swing, shin) = (line + corner(a, b), line - corner(b, a));
+    Limb {
+        turn: (sign * off.x).atan2(-off.z),
+        ..limb(swing, 0.0, shin - swing)
+    }
+}
+
+/// `pose` with its lift set so that a spider's trunk rides `height` over
+/// where it stands at rest, whatever its hind legs are doing.
+fn riding(mut pose: Pose, height: f32) -> Pose {
+    let hind = spider_legs()[3];
+    let foot = |side: usize| {
+        let (leg, limb) = (hind[side], pose.legs[side]);
+        chain(leg, side, limb, limb.swing - limb.bend, splayed(leg))
+            .2
+            .y
+    };
+    let sole = hind[part::RIGHT][2].y;
+    pose.lift = height - (sole - foot(part::RIGHT).min(foot(part::LEFT)));
+    pose
+}
+
+/// A spider with its trunk and head as they are in `body`, riding `height`
+/// over where it stands at rest, and every foot at its place in `feet`.
+fn footed(body: Pose, height: f32, feet: Feet) -> Pose {
+    let mut pose = Pose { lift: 0.0, ..body };
+    let root = tipped(&pose, height);
+    // The hind legs go with the hips and the rest with what bends over them.
+    let hips = root.inverse();
+    let trunk = (root * bent(&models::SPIDER_RIG.joints, &pose)).inverse();
+    let legs = spider_legs();
+    let sides = [part::RIGHT, part::LEFT];
+    let bend = |n: usize, from: Mat4| {
+        sides.map(|side| reach(legs[n][side], side, from.transform_point3(feet[n][side])))
+    };
+    pose.arms = bend(0, trunk);
+    pose.middle = [bend(1, trunk), bend(2, trunk)];
+    // Its hind knees bend as knees do, the other way to elbows.
+    pose.legs = bend(3, hips).map(|leg| Limb {
+        bend: -leg.bend,
+        ..leg
+    });
+    riding(pose, height)
+}
+
+/// The share of a spider's stillness that a leg's twitch takes.
+const TWITCH: f32 = 0.34;
+/// How high a spider's foot is picked up as it comes through, and how far
+/// behind the pair ahead of it each pair steps, in radians of the cycle.
+const PICKED_UP: f32 = 0.045;
+const RIPPLE: f32 = 0.35;
+
+/// A spider going over the floor towards `way` (so much of it to its right,
+/// so much ahead), wherever it is facing, `phase` radians through the
+/// cycle: four feet down and pushing while the other four come through,
+/// each next to one of the other lot. A foot covers `reach` either way of
+/// where it stands, and is still on the stone for as long as it is down.
+fn crawl([right, ahead]: [f32; 2], phase: f32, reach: f32, height: f32) -> Pose {
+    let mut feet = stood([[0.0; 3]; 4]);
+    for (n, pair) in feet.iter_mut().enumerate() {
+        for (side, foot) in pair.iter_mut().enumerate() {
+            let other = if (n + side) % 2 == 0 { 0.0 } else { PI };
+            let (s, c) = (phase + other - RIPPLE * n as f32).sin_cos();
+            // Even going back, as the ground is; the same coming forward.
+            let gone = reach * s.asin() / FRAC_PI_2;
+            *foot += Vec3::new(right * gone, PICKED_UP * c.max(0.0), -ahead * gone);
+        }
+    }
+    let (s, c) = phase.sin_cos();
+    let body = Pose {
+        // Leaning the way it goes, and rocking from one four to the other.
+        bow: 0.05 * ahead,
+        roll: 0.06 * right + 0.03 * s,
+        twist: 0.05 * s,
+        nod: -0.05 * ahead + 0.03 * (2.0 * phase).sin(),
+        ..Pose::UPRIGHT
+    };
+    footed(body, height + 0.005 * (c * c - s * s), feet)
+}
+
+/// A spider sunk down where it stands: its trunk low between its knees.
+/// Every so often one leg or another is lifted and tried on the floor.
+fn lurking(clock: f32) -> Pose {
+    let mut feet = stood([[0.01, 0.0, 0.0]; 4]);
+    let beat = clock * 0.55;
+    let t = beat - beat.floor();
+    // All eight in turn, and none next to the last.
+    let which = (3 * beat.floor() as i64).rem_euclid(8) as usize;
+    // Two taps, and then still again.
+    if t < TWITCH {
+        let tap = (2.0 * TAU * t / TWITCH).sin().max(0.0);
+        feet[which / 2][which % 2].y += 0.035 * tap;
+    }
+    let body = Pose {
+        look: 0.14 * (clock * 0.5).sin(),
+        nod: 0.06 + 0.03 * (clock * 1.1).sin(),
+        ..Pose::UPRIGHT
+    };
+    footed(body, -0.022 + 0.004 * (clock * 1.3).sin(), feet)
+}
+
+/// Which way an enemy is going over the floor, whichever way it faces: how
+/// much of it to its own right and how much ahead.
+fn heading(enemy: &Enemy) -> [f32; 2] {
+    let gone = (enemy.pos - enemy.prev_pos).normalize_or_zero();
+    let (s, c) = enemy.yaw.sin_cos();
+    [gone.x * c + gone.y * s, gone.x * s - gone.y * c]
+}
+
+/// How far either way of its place a spider's foot goes as it walks or
+/// runs, by its `gait`: as far as [`steps`] takes it that it does, so that
+/// a foot that is down stays where it is on the stone.
+fn step_of(gait: &Gait) -> f32 {
+    let [hip, knee, ankle] = spider_legs()[3][part::RIGHT];
+    (hip.distance(knee) + knee.distance(ankle)) * gait.stride.sin()
+}
+
+/// A spider scuttling towards `way` (see [`crawl`]) at its walk.
+fn scuttle(way: [f32; 2], phase: f32) -> Pose {
+    crawl(way, phase, step_of(&gait(EnemyKind::Spider)), 0.0)
+}
+
+/// A spider springing away backwards, off the floor: its trunk thrown up
+/// and back and all eight legs bunched up ahead of it.
+fn sprung() -> Pose {
+    let feet = stood([
+        [-0.045, 0.1, -0.07],
+        [-0.06, 0.09, 0.05],
+        [-0.06, 0.07, 0.07],
+        [-0.03, 0.03, 0.1],
+    ]);
+    let body = Pose {
+        bow: -0.32,
+        nod: 0.2,
+        ..Pose::UPRIGHT
+    };
+    footed(body, 0.07, feet)
+}
+
+/// Seconds a spider's spring back takes to leave the floor, to be over and
+/// to be taken up by its legs; and how long it is then spent, sunk between
+/// its knees, before it gathers itself again.
+const SPRUNG: f32 = 0.05;
+const SPRING: f32 = 0.16;
+const TAKEN_UP: f32 = 0.26;
+const SPENT: f32 = 0.42;
+
+/// A spider that has bitten, `t` seconds after: whether or not it landed it
+/// springs back out of it at once (see [`crate::combat::Skirmish`]), comes
+/// down low with its legs wide, heaving, and is on its feet again after.
+fn springing(t: f32) -> Pose {
+    let t = t.max(0.0);
+    let away = bitten().mix(sprung(), smooth(t / SPRUNG));
+    let mut feet = stood([
+        [0.04, 0.0, 0.03],
+        [0.05, 0.0, 0.0],
+        [0.05, 0.0, 0.0],
+        [0.03, 0.0, 0.03],
+    ]);
+    for pair in &mut feet {
+        // Dug in after a slide back.
+        for foot in pair {
+            foot.z -= 0.03;
+        }
+    }
+    let body = Pose {
+        nod: 0.05,
+        ..Pose::UPRIGHT
+    };
+    let heave = 0.008 * (t * 26.0).sin();
+    let down = away.mix(
+        footed(body, -0.04 + heave, feet),
+        smooth((t - SPRING) / (TAKEN_UP - SPRING)),
+    );
+    down.mix(stand(EnemyKind::Spider), smooth((t - SPENT) / 0.25))
+}
+
+/// How high the trunk of a dead spider lies: on its back, sunk in.
+const ON_ITS_BACK: f32 = 0.14;
+
+/// A spider dead: over on its back and flattened, its legs folded in
+/// together over its belly.
+fn curled() -> Pose {
+    // Out to the knee, and in from there to the middle.
+    let fold = |turn: f32, more: f32| Limb {
+        turn,
+        ..limb(1.25 + more, 0.0, -1.75 - more)
+    };
+    let hind = |turn: f32, more: f32| Limb {
+        turn,
+        ..limb(1.3 + more, 0.0, 1.75 + more)
+    };
+    Pose {
+        roll: 2.85,
+        nod: 0.4,
+        arms: [fold(0.7, 0.0), fold(0.6, 0.12)],
+        middle: [
+            [fold(1.25, 0.1), fold(1.15, 0.0)],
+            [fold(1.8, 0.0), fold(1.95, 0.15)],
+        ],
+        legs: [hind(2.45, 0.1), hind(2.35, 0.0)],
+        squash: 0.66,
+        ..Pose::UPRIGHT
+    }
+}
+
+/// A spider reared up to bite: its trunk tipped back on its hind legs, the
+/// front pair flung up and wide with their red undersides to the player and
+/// the pair behind them coming up after, its fangs spread over it all.
+fn reared() -> Pose {
+    let feet = stood([
+        [0.055, 0.47, 0.03],
+        [0.04, 0.2, 0.12],
+        [0.02, 0.0, 0.03],
+        [0.03, 0.0, 0.0],
+    ]);
+    let body = Pose {
+        advance: -0.03,
+        bow: -0.5,
+        nod: 0.3,
+        ..Pose::UPRIGHT
+    };
+    footed(body, 0.035, feet)
+}
+
+/// The bite: pitched forward off its hind legs onto the player, fangs first
+/// and the front legs come down either side to hold on.
+fn bitten() -> Pose {
+    let feet = stood([
+        [-0.04, 0.05, 0.22],
+        [-0.02, 0.0, 0.16],
+        [0.0, 0.0, 0.0],
+        [0.0, 0.0, -0.02],
+    ]);
+    let body = Pose {
+        advance: 0.15,
+        bow: 0.06,
+        nod: -0.25,
+        ..Pose::UPRIGHT
+    };
+    footed(body, 0.0, feet)
+}
+
+/// The fangs dragged down through what they are in, the front legs hugging
+/// it in under them.
+fn worrying() -> Pose {
+    let feet = stood([
+        [-0.07, 0.02, 0.15],
+        [-0.03, 0.0, 0.14],
+        [0.0, 0.0, 0.0],
+        [0.0, 0.0, -0.02],
+    ]);
+    let body = Pose {
+        advance: 0.16,
+        bow: 0.05,
+        nod: 0.12,
+        look: -0.18,
+        ..Pose::UPRIGHT
+    };
+    footed(body, -0.012, feet)
+}
+
+/// Knocked half over onto its abdomen, its legs thrown out every way.
+fn sprawled() -> Pose {
+    let mut feet = stood([
+        [0.17, 0.27, -0.09],
+        [0.07, 0.15, -0.09],
+        [0.05, 0.0, -0.08],
+        [0.07, 0.0, -0.03],
+    ]);
+    // No two of them alike.
+    feet[0][part::LEFT].y += 0.09;
+    feet[1][part::RIGHT].y += 0.07;
+    feet[2][part::LEFT] += Vec3::new(-0.02, 0.07, 0.03);
+    let body = Pose {
+        advance: -0.12,
+        bow: -0.5,
+        roll: 0.22,
+        nod: 0.55,
+        look: -0.3,
+        ..Pose::UPRIGHT
+    };
+    footed(body, 0.03, feet)
+}
+
+/// Sunk down with its legs drawn in, `low` (0 to 1) of the way to the
+/// floor, all of it pointed at the player.
+fn crouched(low: f32) -> Pose {
+    let feet = stood([
+        [-0.01 * low, 0.0, -0.04 * low],
+        [-0.03 * low, 0.0, 0.0],
+        [-0.03 * low, 0.0, 0.0],
+        [-0.02 * low, 0.0, 0.03 * low],
+    ]);
+    let body = Pose {
+        nod: -0.2 * low,
+        ..Pose::UPRIGHT
+    };
+    footed(body, -0.055 * low, feet)
+}
+
+/// Dying, `p` of the way (0 to 1), from `from`: its legs fold in together
+/// under it, and it goes over onto its back with them in the air.
+fn curling(from: Pose, p: f32) -> Pose {
+    let over = smooth((p - 0.12) * 1.5);
+    let fold = smooth(p * 2.2);
+    let dead = curled();
+    let body = from.mix(dead, over);
+    let legs = from.mix(dead, fold);
+    let pose = Pose {
+        arms: legs.arms,
+        middle: legs.middle,
+        legs: legs.legs,
+        ..body
+    };
+    // Thrown up off the floor as they fold, high enough to clear it.
+    let spasm = 0.14 * (PI * (p / 0.7).min(1.0)).sin();
+    riding(pose, ON_ITS_BACK * over + spasm)
 }
 
 // ---------------------------------------------------------------------------
@@ -3862,6 +4254,248 @@ mod tests {
         let dead = wight(Mind::Dying { t: DEATH_TIME });
         let (middle, faces, ..) = shield_in(&dead);
         assert!(middle.y < 0.3 && faces.y > 0.85, "{middle} {faces}");
+    }
+
+    // ----- the spider ---------------------------------------------------------
+
+    /// Where each of a spider's feet is in `pose`, as [`Feet`].
+    fn spider_feet(pose: &Pose) -> Feet {
+        let parts = part_transforms(&joints_of(EnemyKind::Spider), pose);
+        let legs = spider_legs();
+        let part = |n: usize, side: usize| match n {
+            0 => part::forearm(side),
+            3 => part::shin(side),
+            _ => part::middle(n - 1, side) + 1,
+        };
+        [0, 1, 2, 3]
+            .map(|n| [0, 1].map(|side| parts[part(n, side)].transform_point3(legs[n][side][2])))
+    }
+
+    /// The lowest point of a spider in `pose`.
+    fn spider_lowest(pose: &Pose) -> f32 {
+        static PARTS: std::sync::OnceLock<Vec<Vec<Vec3>>> = std::sync::OnceLock::new();
+        let parts = PARTS.get_or_init(|| {
+            let cut = models::build_parts(Model::Spider, false).unwrap();
+            cut.iter()
+                .map(|m| m.vertices.iter().map(|v| v.position.into()).collect())
+                .collect()
+        });
+        let at = part_transforms(&joints_of(EnemyKind::Spider), pose);
+        parts
+            .iter()
+            .zip(at)
+            .flat_map(|(points, m)| points.iter().map(move |&p| m.transform_point3(p).y))
+            .fold(f32::INFINITY, f32::min)
+    }
+
+    /// The height of a spider's foot when it is down.
+    const SOLE: f32 = 0.03;
+
+    #[test]
+    fn a_spider_stands_as_it_was_modelled_with_its_legs_joined_at_the_knees() {
+        let kind = EnemyKind::Spider;
+        let j = joints_of(kind);
+        for (i, at) in part_transforms(&j, &stand(kind)).into_iter().enumerate() {
+            for p in [Vec3::ZERO, Vec3::X, Vec3::Y, Vec3::Z] {
+                let off = at.transform_point3(p).distance(p);
+                assert!(off < 3e-3, "part {i}: {off}");
+            }
+        }
+        for name in POSE_NAMES.into_iter().filter(|n| *n != "swell") {
+            let parts = part_transforms(&j, &named(kind, name).unwrap());
+            for (pair, legs) in j.middle().unwrap().iter().enumerate() {
+                for (side, leg) in legs.iter().enumerate() {
+                    let at = part::middle(pair, side);
+                    let hip = parts[part::TORSO].transform_point3(leg[0]);
+                    assert!(parts[at].transform_point3(leg[0]).distance(hip) < 1e-4);
+                    let upper = parts[at].transform_point3(leg[1]);
+                    let lower = parts[at + 1].transform_point3(leg[1]);
+                    assert!(upper.distance(lower) < 1e-4, "{name}: knee {pair} {side}");
+                }
+            }
+        }
+        // Nothing else has them.
+        for other in KINDS.into_iter().filter(|&k| model_of(k) != Model::Spider) {
+            assert!(joints_of(other).middle().is_none(), "{other:?}");
+        }
+    }
+
+    #[test]
+    fn a_spider_scuttles_sideways_facing_its_prey_and_its_feet_do_not_slide() {
+        let kind = EnemyKind::Spider;
+        for (way, speed, run_at) in [
+            ([1.0, 0.0], 2.1, false),
+            ([-1.0, 0.0], 2.1, false),
+            ([0.0, 1.0], 2.1, false),
+            ([0.0, -1.0], 1.0, false),
+            ([0.0, 1.0], 3.2, true),
+        ] {
+            let (cycle, step) = if run_at {
+                (run_cadence(kind, speed), step_of(&run_gait(kind)))
+            } else {
+                (cadence(kind, speed), step_of(&gait(kind)))
+            };
+            let pose = |t: f32| crawl(way, t * cycle, step, 0.0);
+            let dt = 1e-3;
+            for i in 0..48 {
+                let t = i as f32 / 48.0 * TAU / cycle;
+                let (now, next) = (spider_feet(&pose(t)), spider_feet(&pose(t + dt)));
+                assert!(spider_lowest(&pose(t)) > -0.012, "{way:?} {i}");
+                let mut down = 0;
+                for (a, b) in now.iter().flatten().zip(next.iter().flatten()) {
+                    assert!(a.y > SOLE - 1e-3, "{way:?} {i}: {a}");
+                    if a.y > SOLE + 2e-5 || b.y > SOLE + 2e-5 {
+                        continue;
+                    }
+                    // A foot that is down goes back under it just as fast
+                    // as it goes over the floor.
+                    down += 1;
+                    let gone = (*b - *a) / dt;
+                    let ground = -speed * Vec3::new(way[0], 0.0, -way[1]);
+                    assert!((gone - ground).length() < 0.1, "{way:?} {i}: {gone}");
+                }
+                assert!((3..=5).contains(&down), "{way:?} {i}: {down} feet down");
+            }
+        }
+    }
+
+    #[test]
+    fn a_spider_circling_one_way_is_the_mirror_of_one_circling_the_other() {
+        for i in 0..12 {
+            let phase = i as f32 * TAU / 12.0;
+            let (right, left) = (scuttle([1.0, 0.0], phase), scuttle([-1.0, 0.0], phase + PI));
+            let (a, b) = (spider_feet(&right), spider_feet(&left));
+            for n in 0..4 {
+                for side in [part::RIGHT, part::LEFT] {
+                    let mirrored = b[n][1 - side] * Vec3::new(-1.0, 1.0, 1.0);
+                    assert!(a[n][side].distance(mirrored) < 1e-3, "{i}: leg {n} {side}");
+                }
+            }
+        }
+        // And so it is drawn: going east is going to its right only while
+        // it faces north, and it goes sideways only as it circles.
+        let off = |e: &Enemy, to: &Pose| {
+            let (a, b) = (spider_feet(&pose_of(e, 1.0, 0)), spider_feet(to));
+            let gaps = a.iter().flatten().zip(b.iter().flatten());
+            gaps.map(|(a, b)| a.distance(*b)).fold(0.0, f32::max)
+        };
+        let mut e = enemy(EnemyKind::Spider, Mind::Chasing);
+        for (yaw, east) in [(0.0, [1.0, 0.0]), (PI, [-1.0, 0.0])] {
+            e.yaw = yaw;
+            e.prev_pos = e.pos - Vec2::new(0.03, 0.0);
+            let phase = cadence(e.kind, e.pace());
+            let ahead = walk(EnemyKind::Spider, phase);
+            let round = scuttle(east, phase);
+            assert!(off(&e, &ahead) < 1e-3 && off(&e, &round) > 0.02);
+            e.sidle = 1.0;
+            assert!(off(&e, &ahead) > 0.02 && off(&e, &round) < 1e-3);
+            e.sidle = 0.0;
+        }
+    }
+
+    #[test]
+    fn a_spider_rears_on_its_hind_legs_and_bites_downwards() {
+        let kind = EnemyKind::Spider;
+        let j = joints_of(kind);
+        let up = drawn_back(kind);
+        let feet = spider_feet(&up);
+        // The front pair high over its head and wide, the next off the
+        // floor and lower, the rest planted.
+        let neck = |pose: &Pose| part_transforms(&j, pose)[part::HEAD].transform_point3(j.neck);
+        for side in [part::RIGHT, part::LEFT] {
+            assert!(feet[0][side].y > neck(&up).y + 0.2, "{}", feet[0][side]);
+            assert!(feet[1][side].y > 0.15 && feet[1][side].y < feet[0][side].y - 0.15);
+            for leg in [feet[2], feet[3]] {
+                assert!((leg[side].y - SOLE).abs() < 2e-3, "{}", leg[side]);
+            }
+        }
+        assert!(neck(&up).y > neck(&stand(kind)).y + 0.07);
+        // The bite throws all of it forward and down again.
+        assert!(neck(&landed(kind)).z < neck(&up).z - 0.15);
+        assert!(neck(&landed(kind)).y < neck(&up).y - 0.07);
+        // Nothing of it goes into the floor on the way there or after.
+        for i in 0..=20 {
+            let p = i as f32 / 20.0;
+            let low = spider_lowest(&winding_up(kind, stand(kind), p));
+            assert!(low > -0.03, "windup {p}: {low}");
+            let low = spider_lowest(&springing(p));
+            assert!(low > -0.015, "after {p}: {low}");
+        }
+        for name in [
+            "strike", "through", "stagger", "gather", "brace", "sidle", "spring",
+        ] {
+            let low = spider_lowest(&named(kind, name).unwrap());
+            assert!(low > -0.01, "{name}: {low}");
+        }
+    }
+
+    #[test]
+    fn a_spider_springs_back_from_its_bite_and_is_spent_low_before_it_stands() {
+        let kind = EnemyKind::Spider;
+        let shown = |t: f32| pose_of(&enemy(kind, Mind::Recovering { t }), 1.0, 0);
+        assert_eq!(shown(0.0), bitten());
+        // Off the floor with every foot, its legs bunched in from where
+        // they stand.
+        let air = spider_feet(&shown(SPRING * 0.6));
+        let rest = spider_legs();
+        for n in 0..4 {
+            for side in [part::RIGHT, part::LEFT] {
+                assert!(air[n][side].y > SOLE + 0.02, "leg {n}: {}", air[n][side]);
+                assert!(air[n][side].x.abs() < rest[n][side][2].x.abs(), "leg {n}");
+            }
+        }
+        // Then down, and lower than it stands.
+        let j = joints_of(kind);
+        let neck = |pose: &Pose| {
+            part_transforms(&j, pose)[part::HEAD]
+                .transform_point3(j.neck)
+                .y
+        };
+        let spent = shown(0.4);
+        assert!(neck(&spent) < neck(&stand(kind)) - 0.025);
+        for foot in spider_feet(&spent).iter().flatten() {
+            assert!((foot.y - SOLE).abs() < 5e-3, "{foot}");
+        }
+        // And on its feet by the end of what it is given to recover.
+        assert_eq!(shown(kind.base().recover), stand(kind));
+    }
+
+    #[test]
+    fn a_spider_waits_low_and_now_and_then_tries_a_leg_on_the_floor() {
+        let mut tried = [false; 8];
+        let mut still = 0;
+        for i in 0..1200 {
+            let pose = idle(EnemyKind::Spider, i as f32 * 0.05);
+            let feet = spider_feet(&pose);
+            let up: Vec<usize> = (0..8)
+                .filter(|&k| feet[k / 2][k % 2].y > SOLE + 2e-3)
+                .collect();
+            assert!(up.len() <= 1, "{i}: {up:?}");
+            still += usize::from(up.is_empty());
+            for k in up {
+                tried[k] = true;
+            }
+        }
+        assert!(tried.iter().filter(|t| **t).count() >= 6, "{tried:?}");
+        assert!(still > 700, "{still}");
+    }
+
+    #[test]
+    fn a_slain_spider_ends_on_its_back_with_its_legs_folded_over_it() {
+        let kind = EnemyKind::Spider;
+        let parts = part_transforms(&joints_of(kind), &dying(kind, stand(kind), 1.0));
+        assert!(parts[part::TORSO].transform_vector3(Vec3::Y).y < -0.5);
+        let feet = spider_feet(&dying(kind, stand(kind), 1.0));
+        let middle = parts[part::TORSO].transform_point3(Vec3::new(0.0, 0.1, -0.05));
+        for foot in feet.iter().flatten() {
+            assert!(foot.y > middle.y, "{foot} under {middle}");
+            assert!(foot.distance(middle) < 0.24, "{foot} from {middle}");
+        }
+        assert_eq!(dying(kind, stand(kind), 0.0), riding(stand(kind), 0.0));
+        for i in 0..=20 {
+            let low = spider_lowest(&dying(kind, stand(kind), i as f32 / 20.0));
+            assert!(low > -0.07, "{i}: {low}");
+        }
     }
 
     // ----- closing the distance -----------------------------------------------

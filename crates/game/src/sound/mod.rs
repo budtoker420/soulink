@@ -2969,12 +2969,19 @@ mod tests {
         for kind in EnemyKind::ALL {
             let one = |e: Event| cues_for(&[e], Hand::Light);
             let rush = one(Event::EnemyCharged { kind, pos: p });
-            assert_eq!(rush[0].id, SoundId::Rush, "{kind:?}");
+            // A spider's is all feet, both as it darts in and as it springs
+            // back out.
+            let (off, away) = if kind == EnemyKind::Spider {
+                (SoundId::DartSpider, SoundId::DartSpider)
+            } else {
+                (SoundId::Rush, SoundId::Scrabble)
+            };
+            assert_eq!(rush[0].id, off, "{kind:?}");
             assert_eq!(rush.len(), if kind == EnemyKind::Lord { 2 } else { 1 });
             let crash = one(Event::EnemyCrashed { kind, pos: p });
             assert_eq!(ids(&crash), [SoundId::Crash], "{kind:?}");
             let aside = one(Event::EnemySidestepped { kind, pos: p });
-            assert_eq!(ids(&aside), [SoundId::Scrabble], "{kind:?}");
+            assert_eq!(ids(&aside), [away], "{kind:?}");
             assert_eq!(one(Event::EnemyBraced { kind, pos: p }).len(), 1);
             for cue in rush.iter().chain(&crash).chain(&aside) {
                 assert_eq!(cue.at, Some(p), "{kind:?}");

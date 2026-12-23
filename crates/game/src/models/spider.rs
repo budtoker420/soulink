@@ -372,8 +372,8 @@ mod tests {
 
     #[test]
     fn the_spider_wears_its_painted_skin_and_counts_its_triangles() {
-        let plain = SPIDER_RIG.parts(false);
-        let elite = SPIDER_RIG.parts(true);
+        let plain = build_parts(Model::Spider, false).unwrap();
+        let elite = build_parts(Model::Spider, true).unwrap();
         for mesh in plain.iter().chain(&elite) {
             assert!(mesh.vertices.iter().all(|v| v.layer == layer::SKIN_SPIDER));
         }
@@ -397,7 +397,7 @@ mod tests {
         assert!((0.52..0.66).contains(&(hi.x - lo.x)), "{lo} {hi}");
         assert!((0.52..0.66).contains(&(hi.z - lo.z)), "{lo} {hi}");
         assert!((hi.x + lo.x).abs() < 1e-4);
-        let parts = SPIDER_RIG.parts(false);
+        let parts = build_parts(Model::Spider, false).unwrap();
         let back = bounds(&parts[part::TORSO]).1.y;
         let mut legs = 0;
         for (i, p) in parts.iter().enumerate() {
