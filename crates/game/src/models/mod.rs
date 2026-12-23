@@ -66,6 +66,7 @@ mod townsfolk;
 mod treasure;
 mod wardrobe;
 mod weapons;
+mod wight;
 mod windows;
 
 pub use self::blaze::{Blaze, TONGUE_HEIGHT};
@@ -83,7 +84,7 @@ use self::{
     armoury::*, blaze::blaze, bloat::*, bone_abbot::*, broodmother::*, brute::*, cave_troll::*,
     clutter::*, finery::*, fixtures::*, flintlock::flintlock, furniture::*, ghoul::*, kit::*,
     lights::*, loot::*, lord::*, portal::*, props::*, rat::*, satchel::*, skeleton::*, square::*,
-    tomb_guardian::*, townsfolk::*, treasure::*, weapons::*, windows::*,
+    tomb_guardian::*, townsfolk::*, treasure::*, weapons::*, wight::*, windows::*,
 };
 
 /// Everything that has a model.
@@ -306,6 +307,8 @@ pub enum Model {
     /// cloak and hood, holding it open on the wares inside. Whole here;
     /// drawn as body and turning head (see [`build_townsfolk`]).
     Smuggler,
+    /// A dead man-at-arms behind a tall shield.
+    Wight,
     /// A weapon in one of its named forms, as one of that rarity is made
     /// (`docs/ART.md`, 2.5): held as its kind's plain model is and lying on
     /// the floor as itself (see [`arsenal`]).
@@ -492,7 +495,7 @@ impl Model {
         }
     }
 
-    pub const ALL: [Model; 86] = [
+    pub const ALL: [Model; 87] = [
         Model::Skeleton,
         Model::Rat,
         Model::Ghoul,
@@ -579,6 +582,7 @@ impl Model {
         Model::SmokeBomb,
         Model::VenomVial,
         Model::Smuggler,
+        Model::Wight,
     ];
 
     /// Things that lie on the floor as loot, each built resting on y = 0
@@ -694,6 +698,7 @@ impl Model {
             Model::SmokeBomb => "smoke-bomb",
             Model::VenomVial => "venom-vial",
             Model::Smuggler => "smuggler",
+            Model::Wight => "wight",
             Model::Arm(..)
             | Model::Gear(..)
             | Model::ArmGlow(..)
@@ -1073,6 +1078,7 @@ pub fn build(model: Model) -> MeshData {
         Model::SmokeBomb => smoke_bomb(&mut art),
         Model::VenomVial => venom_vial(&mut art),
         Model::Smuggler => smuggler::smuggler(&mut art),
+        Model::Wight => wight(&mut art),
         Model::Arm(form, _) | Model::ArmGlow(form, _) => arsenal::build(form, &mut art),
         Model::Gear(base, _) | Model::GearGlow(base, _) => match base.def().piece {
             Piece::Armour(_) => wardrobe::build(base, &mut art),
@@ -1229,6 +1235,13 @@ pub const CAVE_TROLL_RIG: Rig = Rig {
     joints: CAVE_TROLL,
     body: cave_troll,
     elite_gear: None,
+};
+
+pub const WIGHT_RIG: Rig = Rig {
+    model: Model::Wight,
+    joints: WIGHT,
+    body: wight,
+    elite_gear: Some(wight_elite_gear),
 };
 
 impl Rig {

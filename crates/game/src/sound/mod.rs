@@ -460,6 +460,13 @@ pub fn tier(id: SoundId) -> f32 {
         // reload clicks home with the small sounds of the hands.
         Gunshot => 4.0,
         FlintlockReady => -7.0,
+        IdleWight => -6.0 + ambience::LEVEL,
+        TellWight => -3.0,
+        NoticeWight | DeathWight => 0.0,
+        // A blow that only knocked stands with the blows; the guard going is
+        // what the player has been working for, and carries over them.
+        ShieldKnock => 0.0,
+        ShieldBreak => 3.0,
     }
 }
 
@@ -578,6 +585,10 @@ fn is_voice(id: SoundId) -> bool {
             | BraceTroll
             | HeaveTroll
             | DeathTroll
+            | NoticeWight
+            | TellWight
+            | DeathWight
+            | IdleWight
     )
 }
 

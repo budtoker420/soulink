@@ -52,6 +52,7 @@ pub mod tomb_guardian;
 pub mod town;
 pub mod townscape;
 pub mod wardrobe;
+pub mod wight;
 mod world;
 
 pub use self::{
@@ -82,6 +83,7 @@ pub use self::{
     town::town,
     townscape::{crown, earth, gate, plaster, shingles, thatch, window_pane},
     wardrobe::wardrobe,
+    wight::wight_skin,
     world::{
         ceiling, cobbles, cobbles_2, cobbles_3, cobbles_mossy, cobbles_mossy_2, cobbles_mossy_3,
         cobbles_overgrown, cobbles_overgrown_2, cobbles_overgrown_3, flagstone_floor,
@@ -326,9 +328,11 @@ pub mod layer {
     /// Painted detail for shields, foci, cloaks, jewellery, prizes and
     /// trophies, cut into patches.
     pub const REGALIA: u32 = 78;
+    /// The wight's skin.
+    pub const SKIN_WIGHT: u32 = 79;
     /// How many layers are painted one way only: the first of the makes
     /// ([`MADE`]) follows them.
-    pub const ONCE: u32 = 79;
+    pub const ONCE: u32 = 80;
     /// The finishes and sheets that weapons and armour are made of, each of
     /// which is painted once more for every rarity, so that a better thing
     /// is of better stuff and better kept (see [`super::makes`]). Their
@@ -540,6 +544,7 @@ const PAINTED_ONCE: [Layer; layer::ONCE as usize] = [
     Layer::patched(layer::ARSENAL, "arsenal", arsenal),
     Layer::patched(layer::WARDROBE, "wardrobe", wardrobe),
     Layer::patched(layer::REGALIA, "regalia", regalia),
+    Layer::patched(layer::SKIN_WIGHT, "skin-wight", wight_skin),
 ];
 
 /// Every layer, in the order of their numbers: those painted once, and

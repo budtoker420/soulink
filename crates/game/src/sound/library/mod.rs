@@ -281,10 +281,23 @@ pub enum SoundId {
     /// Coin found: a hoard, the fullest cascade there is, swelling and settling
     /// on a last few bright rings.
     FindHoard,
+    /// A wight noticing the player: a dry rasp out of a shut throat.
+    NoticeWight,
+    /// A wight's sword going up: mail dragged over a shoulder, and a grating
+    /// breath.
+    TellWight,
+    /// A wight slain: a last breath, its mail coming down, its shield after.
+    DeathWight,
+    /// A wight that has not seen the player: mail settling, a dry breath.
+    IdleWight,
+    /// A blow turned by a shield: a dull knock on iron-bound wood.
+    ShieldKnock,
+    /// A shield beaten aside: a crack and a clang.
+    ShieldBreak,
 }
 
 impl SoundId {
-    pub const ALL: [SoundId; 121] = [
+    pub const ALL: [SoundId; 127] = [
         SoundId::SwingLight,
         SoundId::SwingHeavy,
         SoundId::Miss,
@@ -406,6 +419,12 @@ impl SoundId {
         SoundId::FindPurse,
         SoundId::FindTrove,
         SoundId::FindHoard,
+        SoundId::NoticeWight,
+        SoundId::TellWight,
+        SoundId::DeathWight,
+        SoundId::IdleWight,
+        SoundId::ShieldKnock,
+        SoundId::ShieldBreak,
     ];
 
     /// Its position in [`SoundId::ALL`].
@@ -537,6 +556,12 @@ impl SoundId {
             SoundId::FindPurse => "find_purse",
             SoundId::FindTrove => "find_trove",
             SoundId::FindHoard => "find_hoard",
+            SoundId::NoticeWight => "notice_wight",
+            SoundId::TellWight => "tell_wight",
+            SoundId::DeathWight => "death_wight",
+            SoundId::IdleWight => "idle_wight",
+            SoundId::ShieldKnock => "shield_knock",
+            SoundId::ShieldBreak => "shield_break",
         }
     }
 
@@ -697,6 +722,12 @@ impl SoundId {
             SoundId::FindPurse => finds::found(d, &finds::PURSE),
             SoundId::FindTrove => finds::found(d, &finds::TROVE),
             SoundId::FindHoard => finds::found(d, &finds::HOARD),
+            SoundId::NoticeWight => notice_wight(d),
+            SoundId::TellWight => tell_wight(d),
+            SoundId::DeathWight => death_wight(d),
+            SoundId::IdleWight => idle_wight(d),
+            SoundId::ShieldKnock => shield_knock(d),
+            SoundId::ShieldBreak => shield_break(d),
         };
         finish(raw, self.level())
     }

@@ -13,7 +13,7 @@ fn budget(m: Model) -> usize {
         | Model::BoneAbbot
         | Model::Broodmother
         | Model::CaveTroll => 2000,
-        Model::Skeleton | Model::Rat | Model::Ghoul | Model::Bloat => 1600,
+        Model::Skeleton | Model::Rat | Model::Ghoul | Model::Bloat | Model::Wight => 1600,
         // The townsfolk are people, as the creatures are.
         Model::Merchant | Model::Trainer | Model::Jeweller | Model::Smuggler => 1600,
         // The stall is a counter and a good few small things on it.
@@ -326,6 +326,7 @@ fn models_are_distinct_and_roughly_their_size() {
         (Model::BoneAbbot, 1.4, 1.5),
         (Model::Broodmother, 0.8, 0.95),
         (Model::CaveTroll, 1.4, 1.5),
+        (Model::Wight, 0.95, 1.02),
         (Model::Chest, 0.25, 0.27),
         (Model::ChestLid, 0.38, 0.42),
     ] {

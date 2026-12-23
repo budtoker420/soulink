@@ -1295,12 +1295,213 @@ pub(super) fn idle_brute(d: &mut Dice) -> Vec<f32> {
     darken(&l, 4000.0)
 }
 
+// ----- the wight ---------------------------------------------------------------------------
+
+/// A throat dried shut: hardly any voice, all rasp.
+fn wight_throat(d: &mut Dice) -> Throat {
+    Throat {
+        formants: [
+            (d.vary(540.0, 0.06), 130.0, 1.0),
+            (d.vary(1280.0, 0.06), 190.0, 0.9),
+            (d.vary(2350.0, 0.05), 280.0, 0.5),
+            (d.vary(3200.0, 0.05), 380.0, 0.22),
+        ],
+        open: d.range(0.4, 0.5),
+        breath: d.range(0.6, 0.75),
+        rough: d.range(0.7, 0.85),
+        jitter: 0.045,
+        band: (160.0, 4200.0),
+    }
+}
+
+/// Rusted mail shifting for `seconds`: a crowd of tiny dull rings sliding
+/// over each other, thickest where `env(t)` is highest.
+fn mail(d: &mut Dice, seconds: f32, env: impl Fn(f32) -> f32) -> Vec<f32> {
+    let mut l = Layers::new();
+    let mut at = 0.0;
+    while at < seconds {
+        let loud = env(at);
+        if loud > 0.05 {
+            let f = d.range(1500.0, 3100.0);
+            let t60 = d.range(0.02, 0.045);
+            let link = clank(d, f, t60, 5200.0);
+            l.add(&link, at, loud * d.range(0.25, 1.0));
+        }
+        at += d.range(0.006, 0.024);
+    }
+    let slide = rustle(d, seconds, 1100.0, 3600.0, &env);
+    l.add(&slide, 0.0, 0.3);
+    l.buf
+}
+
+/// A dry rasp dragged in through the teeth and thrown out, catching in a
+/// throat that has had no use, and the mail stirring as it turns.
+pub(super) fn notice_wight(d: &mut Dice) -> Vec<f32> {
+    let throat = wight_throat(d);
+    let p = d.vary(1.0, 0.08);
+    let s = d.vary(1.0, 0.06);
+    let k = |at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32| {
+        key(at * s, hz * p, loud, voiced, mouth)
+    };
+    let keys = [
+        k(0.0, 70.0, 0.0, 0.0, 0.8),
+        k(0.14, 74.0, 0.45, 0.1, 0.85),
+        k(0.24, 84.0, 0.35, 0.35, 0.95),
+        k(0.36, 96.0, 1.0, 0.6, 1.2),
+        k(0.62, 88.0, 0.8, 0.5, 1.1),
+        k(0.86, 72.0, 0.3, 0.25, 0.95),
+        k(1.02, 62.0, 0.0, 0.0, 0.85),
+    ];
+    let mut l = Layers::new();
+    l.add(&voice(d, &throat, &keys), 0.0, 1.0);
+    l.add(&mail(d, 0.45, |t| bump(t, 0.0, 0.12, 0.45)), 0.08, 0.3);
+    darken(&l, 5500.0)
+}
+
+/// The shield swung aside and the sword going up: mail dragged over the
+/// shoulder, and a short grating breath behind it.
+pub(super) fn tell_wight(d: &mut Dice) -> Vec<f32> {
+    let throat = wight_throat(d);
+    let p = d.vary(1.0, 0.08);
+    let k =
+        |at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32| key(at, hz * p, loud, voiced, mouth);
+    let keys = [
+        k(0.0, 78.0, 0.0, 0.2, 0.85),
+        k(0.1, 86.0, 0.6, 0.5, 0.95),
+        k(0.26, 108.0, 1.0, 0.7, 1.15),
+        k(0.38, 100.0, 0.5, 0.5, 1.05),
+        k(0.48, 86.0, 0.0, 0.2, 0.95),
+    ];
+    let mut l = Layers::new();
+    l.add(&voice(d, &throat, &keys), 0.04, 1.0);
+    l.add(&mail(d, 0.36, |t| bump(t, 0.0, 0.1, 0.36)), 0.0, 0.45);
+    darken(&l, 5500.0)
+}
+
+/// The last breath going out of it with no voice left in it, then the mail
+/// coming down in a heap, and the shield falling flat over that.
+pub(super) fn death_wight(d: &mut Dice) -> Vec<f32> {
+    let throat = wight_throat(d);
+    let p = d.vary(1.0, 0.08);
+    let k =
+        |at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32| key(at, hz * p, loud, voiced, mouth);
+    let keys = [
+        k(0.0, 104.0, 0.0, 0.6, 1.1),
+        k(0.05, 108.0, 1.0, 0.7, 1.2),
+        k(0.22, 92.0, 0.75, 0.5, 1.05),
+        k(0.5, 72.0, 0.45, 0.2, 0.9),
+        k(0.85, 56.0, 0.0, 0.0, 0.8),
+    ];
+    let mut l = Layers::new();
+    l.add(&voice(d, &throat, &keys), 0.0, 0.8);
+    let fall = d.range(0.4, 0.5);
+    l.add(&slump(d, 105.0, 48.0, 0.08, 1100.0, 0.9), fall, 0.6);
+    l.add(&mail(d, 0.5, |t| ad(t, 0.03, 0.14)), fall - 0.03, 0.5);
+    // The shield: down on its edge, then over on its face.
+    let edge = fall + d.range(0.12, 0.18);
+    let f = d.vary(250.0, 0.08);
+    l.add(&planks(d, f, 0.09), edge, 0.35);
+    let flat = edge + d.range(0.2, 0.28);
+    let f = d.vary(165.0, 0.08);
+    l.add(&planks(d, f, 0.14), flat, 0.6);
+    let rim = d.vary(430.0, 0.08);
+    l.add(&clank(d, rim, 0.22, 3200.0), flat, 0.22);
+    darken(&l, 5500.0)
+}
+
+/// A wight standing where it was left: its mail settling link by link, and
+/// a breath it has no need of drawn in and let go.
+pub(super) fn idle_wight(d: &mut Dice) -> Vec<f32> {
+    let throat = wight_throat(d);
+    let p = d.vary(1.0, 0.08);
+    let s = d.vary(1.0, 0.1);
+    let k = |at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32| {
+        key(at * s, hz * p, loud, voiced, mouth)
+    };
+    let keys = [
+        k(0.0, 60.0, 0.0, 0.0, 0.8),
+        k(0.35, 60.0, 0.5, 0.0, 0.85),
+        k(0.6, 60.0, 0.1, 0.0, 0.85),
+        k(0.8, 64.0, 0.6, 0.12, 0.9),
+        k(1.15, 66.0, 1.0, 0.2, 0.95),
+        k(1.7, 56.0, 0.0, 0.0, 0.85),
+    ];
+    let mut l = Layers::new();
+    l.add(&voice(d, &throat, &keys), 0.0, 1.0);
+    let at = d.range(0.35, 0.7);
+    l.add(&mail(d, 0.6, |t| bump(t, 0.0, 0.2, 0.6)), at, 0.4);
+    darken(&l, 4500.0)
+}
+
+/// Planks bound together and struck: the board's own knock, short and dull,
+/// with the hand behind it damping it.
+fn planks(d: &mut Dice, freq: f32, t60: f32) -> Vec<f32> {
+    let mut l = Layers::new();
+    l.add(&knock(d, freq, t60, 0.0025, 2600.0), 0.0, 1.0);
+    l.add(&thwack(d, 1900.0), 0.0, 0.45);
+    l.add(
+        &slump(d, 0.6 * freq, 0.35 * freq, 0.025, 600.0, 0.3),
+        0.0,
+        0.4,
+    );
+    l.buf
+}
+
+/// A blow turned by the shield: a dull knock on old oak, and the iron round
+/// it ringing a little after.
+pub(super) fn shield_knock(d: &mut Dice) -> Vec<f32> {
+    let mut l = Layers::new();
+    let f = d.vary(205.0, 0.09);
+    l.add(&planks(d, f, 0.11), 0.0, 1.0);
+    let rim = d.vary(620.0, 0.08);
+    let t60 = d.range(0.2, 0.28);
+    l.add(&clank(d, rim, t60, 4200.0), 0.001, 0.3);
+    // The straps and the rivets taking it up.
+    let at = d.range(0.03, 0.05);
+    let rattle = d.vary(1500.0, 0.1);
+    l.add(&clank(d, rattle, 0.05, 4500.0), at, 0.09);
+    darken(&l, 5000.0)
+}
+
+/// The shield beaten out of the way: the wood cracking under a blow too
+/// heavy for it, the iron clanging, and the whole weight of it knocked wide
+/// on its straps.
+pub(super) fn shield_break(d: &mut Dice) -> Vec<f32> {
+    let mut l = Layers::new();
+    let f = d.vary(150.0, 0.07);
+    l.add(&planks(d, f, 0.17), 0.0, 0.9);
+    // The crack: a run of staves giving, close on one another.
+    let mut at = d.range(0.002, 0.006);
+    let mut gain = 0.75;
+    for _ in 0..d.int(3, 4) {
+        let f = d.range(520.0, 1050.0);
+        l.add(&knock(d, f, 0.045, 0.0006, 4800.0), at, gain);
+        at += d.range(0.008, 0.02);
+        gain *= 0.75;
+    }
+    let rim = d.vary(340.0, 0.06);
+    let t60 = d.range(0.55, 0.7);
+    l.add(&clank(d, rim, t60, 4600.0), 0.003, 0.8);
+    l.add(&slump(d, 110.0, 42.0, 0.07, 700.0, 0.5), 0.0, 0.5);
+    // Swung wide, its iron rattling and the mail dragged after it.
+    let mut at = d.range(0.12, 0.17);
+    let mut gain = 0.25;
+    for _ in 0..d.int(2, 3) {
+        let f = d.range(700.0, 1200.0);
+        l.add(&clank(d, f, 0.1, 4200.0), at, gain);
+        at += d.range(0.06, 0.1);
+        gain *= 0.65;
+    }
+    l.add(&mail(d, 0.4, |t| bump(t, 0.0, 0.1, 0.4)), 0.1, 0.22);
+    darken(&l, 5500.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::{SoundId, mean};
     use crate::sound::dsp::{SR, highpass4};
 
-    const CREATURES: [SoundId; 29] = [
+    const CREATURES: [SoundId; 35] = [
         SoundId::NoticeRat,
         SoundId::TellRat,
         SoundId::DeathRat,
@@ -1330,6 +1531,12 @@ mod tests {
         SoundId::SwellBloat,
         SoundId::BurstBloat,
         SoundId::IdleBloat,
+        SoundId::NoticeWight,
+        SoundId::TellWight,
+        SoundId::DeathWight,
+        SoundId::IdleWight,
+        SoundId::ShieldKnock,
+        SoundId::ShieldBreak,
     ];
 
     /// The strongest repeat of `xs` at a period between 2.5 and 25 ms (a
@@ -1474,6 +1681,42 @@ mod tests {
         let (swell, burst) = (mean(SoundId::SwellBloat), mean(SoundId::BurstBloat));
         assert!(burst.low > 0.35 && burst.low > swell.low, "{burst:?}");
         assert!(burst.high < 0.2, "{burst:?}");
+    }
+
+    #[test]
+    fn a_wight_rasps_and_has_hardly_a_voice() {
+        for id in [
+            SoundId::NoticeWight,
+            SoundId::DeathWight,
+            SoundId::IdleWight,
+        ] {
+            for v in 0..id.variants() {
+                let r = periodicity(loudest(&id.render(v), 0.1));
+                assert!(r < 0.65, "{id:?} {v}: periodicity {r}");
+            }
+        }
+        // Dry, where a bloat is wet: far higher.
+        let (wight, bloat) = (mean(SoundId::NoticeWight), mean(SoundId::NoticeBloat));
+        assert!(wight.centroid > 1.3 * bloat.centroid, "{wight:?} {bloat:?}");
+        assert!(wight.low < 0.2 && wight.mid > 0.5, "{wight:?}");
+        // Its warning is over about when the slow blow lands.
+        let tell = mean(SoundId::TellWight);
+        assert!((0.35..0.75).contains(&tell.seconds), "{tell:?}");
+    }
+
+    #[test]
+    fn a_shield_knocks_dull_and_breaks_with_a_clang() {
+        let (knock, broken) = (mean(SoundId::ShieldKnock), mean(SoundId::ShieldBreak));
+        // Wood first: nothing like the ring of the player's own guard.
+        assert!(knock.low + knock.mid > 0.9, "{knock:?}");
+        assert!(knock.centroid < mean(SoundId::Block).centroid, "{knock:?}");
+        assert!(knock.seconds < 0.4, "{knock:?}");
+        // The break is the bigger thing: longer, and brighter with iron.
+        assert!(
+            broken.seconds > knock.seconds + 0.15,
+            "{knock:?} {broken:?}"
+        );
+        assert!(broken.centroid > knock.centroid, "{knock:?} {broken:?}");
     }
 
     #[test]
