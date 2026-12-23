@@ -467,6 +467,12 @@ pub fn tier(id: SoundId) -> f32 {
         // what the player has been working for, and carries over them.
         ShieldKnock => 0.0,
         ShieldBreak => 3.0,
+        // Small, and two or three at once, as the rats are. A dart is a
+        // warning of its own and is heard over a tell.
+        IdleSpider => -9.0 + ambience::LEVEL,
+        TellSpider => -6.0,
+        DartSpider => -5.0,
+        NoticeSpider | DeathSpider => -4.0,
     }
 }
 
@@ -589,6 +595,10 @@ fn is_voice(id: SoundId) -> bool {
             | TellWight
             | DeathWight
             | IdleWight
+            | NoticeSpider
+            | TellSpider
+            | DeathSpider
+            | IdleSpider
     )
 }
 

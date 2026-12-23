@@ -674,6 +674,10 @@ pub struct Limb {
     /// seen from above as it hangs: what brings the face of a shield
     /// strapped along a forearm round to the front. 0 as it was modelled.
     pub roll: f32,
+    /// How far round to its own side the whole of it is turned from dead
+    /// ahead, bending in that plane: how the legs of a thing with eight of
+    /// them are splayed. Nothing else turns its limbs so.
+    pub turn: f32,
 }
 
 const fn limb(swing: f32, out: f32, bend: f32) -> Limb {
@@ -682,6 +686,7 @@ const fn limb(swing: f32, out: f32, bend: f32) -> Limb {
         out,
         bend,
         roll: 0.0,
+        turn: 0.0,
     }
 }
 
@@ -692,12 +697,14 @@ impl Limb {
     }
 
     fn mix(self, to: Limb, t: f32) -> Limb {
-        limb(
-            self.swing + (to.swing - self.swing) * t,
-            self.out + (to.out - self.out) * t,
-            self.bend + (to.bend - self.bend) * t,
-        )
-        .rolled(self.roll + (to.roll - self.roll) * t)
+        let f = |a: f32, b: f32| a + (b - a) * t;
+        Limb {
+            swing: f(self.swing, to.swing),
+            out: f(self.out, to.out),
+            bend: f(self.bend, to.bend),
+            roll: f(self.roll, to.roll),
+            turn: f(self.turn, to.turn),
+        }
     }
 }
 
@@ -724,6 +731,10 @@ pub struct Pose {
     pub arms: [Limb; 2],
     /// Right leg, then left.
     pub legs: [Limb; 2],
+    /// The two pairs of legs a spider has between its front ones, which are
+    /// its arms, and its hind ones (see [`Joints::middle`]): each pair right
+    /// and then left. They hang from the torso and bend as arms do.
+    pub middle: [[Limb; 2]; 2],
     /// Height as a share of its full height: the dead sink.
     pub squash: f32,
     /// 0 whole, 1 fallen apart in a heap.
@@ -745,6 +756,7 @@ impl Pose {
         look: 0.0,
         arms: [limb(0.0, 0.0, 0.0); 2],
         legs: [limb(0.0, 0.0, 0.0); 2],
+        middle: [[limb(0.0, 0.0, 0.0); 2]; 2],
         squash: 1.0,
         crumble: 0.0,
         swell: 0.0,
@@ -764,6 +776,7 @@ impl Pose {
             look: f(self.look, to.look),
             arms: [0, 1].map(|i| self.arms[i].mix(to.arms[i], t)),
             legs: [0, 1].map(|i| self.legs[i].mix(to.legs[i], t)),
+            middle: [0, 1].map(|p| [0, 1].map(|i| self.middle[p][i].mix(to.middle[p][i], t))),
             squash: f(self.squash, to.squash),
             crumble: f(self.crumble, to.crumble),
             swell: f(self.swell, to.swell),
@@ -2894,19 +2907,24 @@ fn about(pivot: Vec3, q: Quat) -> Mat4 {
 /// The transforms of the two parts of an arm or a leg whose joints were
 /// modelled at `[root, middle, end]`, with the upper part swung to `upper`
 /// radians forward of straight down and the lower to `lower`, both held
-/// `out` to the side. Also returns where the end (wrist or ankle) is now.
+/// `out` to the side. `splay` is the turn about the upright that the limb
+/// was modelled with (none but a spider's has one, see [`splayed`]). Also
+/// returns where the end (wrist or ankle) is now.
 fn chain(
     [root, middle, end]: [Vec3; 3],
     side: usize,
     limb: Limb,
     lower: f32,
+    splay: Quat,
 ) -> (Mat4, Mat4, Vec3) {
     let sign = if side == 0 { 1.0 } else { -1.0 };
-    let spread = Quat::from_rotation_z(sign * limb.out);
+    let spread = Quat::from_rotation_y(-sign * limb.turn) * Quat::from_rotation_z(sign * limb.out);
     // Each part is first turned from the way it was modelled to hanging
     // straight down, so the angles mean the same for every creature.
+    let ahead = splay.inverse();
     let hang = |from: Vec3, to: Vec3| {
-        Quat::from_rotation_arc((to - from).normalize_or(Vec3::NEG_Y), Vec3::NEG_Y)
+        let way = ahead * (to - from).normalize_or(Vec3::NEG_Y);
+        Quat::from_rotation_arc(way, Vec3::NEG_Y) * ahead
     };
     let upper_turn = spread * Quat::from_rotation_x(limb.swing) * hang(root, middle);
     let lower_turn = spread
@@ -2920,6 +2938,31 @@ fn chain(
         * Mat4::from_quat(lower_turn)
         * Mat4::from_translation(-middle);
     (upper, lower, end_now)
+}
+
+/// The turn about the upright from dead ahead to the way a splayed leg was
+/// modelled.
+fn splayed([root, _, end]: [Vec3; 3]) -> Quat {
+    let out = end - root;
+    Quat::from_rotation_y(-out.x.atan2(-out.z))
+}
+
+/// The torso of a creature with `joints` in `pose`, bent and turned over
+/// its hips.
+fn bent(joints: &Joints, pose: &Pose) -> Mat4 {
+    about(
+        joints.waist,
+        Quat::from_rotation_y(pose.twist) * Quat::from_rotation_x(-pose.bow),
+    )
+}
+
+/// The whole of a creature in `pose` tipped and moved from where it was
+/// modelled, its hips riding `ride` higher than they were.
+fn tipped(pose: &Pose, ride: f32) -> Mat4 {
+    Mat4::from_translation(Vec3::new(0.0, pose.lift + ride, -pose.advance))
+        * Mat4::from_rotation_x(pose.pitch)
+        * Mat4::from_rotation_z(-pose.roll)
+        * Mat4::from_scale(Vec3::new(1.0, pose.squash, 1.0))
 }
 
 /// Where a part comes to rest when a creature falls apart: a direction to
@@ -2954,6 +2997,9 @@ pub fn part_transforms(joints: &Joints, pose: &Pose) -> [Mat4; part::COUNT] {
     // creature falls apart.
     let mut hinge = [joints.waist; part::COUNT];
     hinge[part::HEAD] = joints.neck;
+    // Only the legs of a thing with eight of them are splayed.
+    let middle = joints.middle();
+    let splay = |leg: [Vec3; 3]| middle.map_or(Quat::IDENTITY, |_| splayed(leg));
 
     // Legs first: they decide how high the hips ride. Whichever foot is
     // lower stays on the floor.
@@ -2966,7 +3012,7 @@ pub fn part_transforms(joints: &Joints, pose: &Pose) -> [Mat4; part::COUNT] {
         let mut lowest = f32::INFINITY;
         for (side, leg) in legs.into_iter().enumerate() {
             let limb = pose.legs[side];
-            let (thigh, shin, ankle) = chain(leg, side, limb, limb.swing - limb.bend);
+            let (thigh, shin, ankle) = chain(leg, side, limb, limb.swing - limb.bend, splay(leg));
             out[part::thigh(side)] = thigh;
             out[part::shin(side)] = shin;
             hinge[part::thigh(side)] = leg[0];
@@ -2976,10 +3022,7 @@ pub fn part_transforms(joints: &Joints, pose: &Pose) -> [Mat4; part::COUNT] {
         ride = sole - lowest;
     }
 
-    let torso = about(
-        joints.waist,
-        Quat::from_rotation_y(pose.twist) * Quat::from_rotation_x(-pose.bow),
-    );
+    let torso = bent(joints, pose);
     out[part::TORSO] = torso * swollen(joints, pose.swell);
     out[part::HEAD] = torso
         * about(
@@ -2988,17 +3031,25 @@ pub fn part_transforms(joints: &Joints, pose: &Pose) -> [Mat4; part::COUNT] {
         );
     for (side, arm) in joints.arms.into_iter().enumerate() {
         let limb = pose.arms[side];
-        let (upper, lower, _) = chain(arm, side, limb, limb.swing + limb.bend);
+        let (upper, lower, _) = chain(arm, side, limb, limb.swing + limb.bend, splay(arm));
         out[part::arm(side)] = torso * upper;
         out[part::forearm(side)] = torso * lower;
         hinge[part::arm(side)] = arm[0];
         hinge[part::forearm(side)] = arm[1];
     }
+    for (pair, legs) in middle.into_iter().flatten().enumerate() {
+        for (side, &leg) in legs.iter().enumerate() {
+            let limb = pose.middle[pair][side];
+            let (upper, lower, _) = chain(leg, side, limb, limb.swing + limb.bend, splay(leg));
+            let at = part::middle(pair, side);
+            out[at] = torso * upper;
+            out[at + 1] = torso * lower;
+            hinge[at] = leg[0];
+            hinge[at + 1] = leg[1];
+        }
+    }
 
-    let root = Mat4::from_translation(Vec3::new(0.0, pose.lift + ride, -pose.advance))
-        * Mat4::from_rotation_x(pose.pitch)
-        * Mat4::from_rotation_z(-pose.roll)
-        * Mat4::from_scale(Vec3::new(1.0, pose.squash, 1.0));
+    let root = tipped(pose, ride);
     for m in &mut out {
         *m = root * *m;
     }

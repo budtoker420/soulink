@@ -294,10 +294,20 @@ pub enum SoundId {
     ShieldKnock,
     /// A shield beaten aside: a crack and a clang.
     ShieldBreak,
+    /// A spider noticing the player: a dry, hurried chitter.
+    NoticeSpider,
+    /// A spider rearing to bite: a hiss with a rasp in it.
+    TellSpider,
+    /// A spider's feet at a dart in or a spring back: a quick skitter.
+    DartSpider,
+    /// A spider slain: its shell cracking wet, and its legs curling up.
+    DeathSpider,
+    /// A spider that has not seen the player: a slow, dry ticking.
+    IdleSpider,
 }
 
 impl SoundId {
-    pub const ALL: [SoundId; 127] = [
+    pub const ALL: [SoundId; 132] = [
         SoundId::SwingLight,
         SoundId::SwingHeavy,
         SoundId::Miss,
@@ -425,6 +435,11 @@ impl SoundId {
         SoundId::IdleWight,
         SoundId::ShieldKnock,
         SoundId::ShieldBreak,
+        SoundId::NoticeSpider,
+        SoundId::TellSpider,
+        SoundId::DartSpider,
+        SoundId::DeathSpider,
+        SoundId::IdleSpider,
     ];
 
     /// Its position in [`SoundId::ALL`].
@@ -562,6 +577,11 @@ impl SoundId {
             SoundId::IdleWight => "idle_wight",
             SoundId::ShieldKnock => "shield_knock",
             SoundId::ShieldBreak => "shield_break",
+            SoundId::NoticeSpider => "notice_spider",
+            SoundId::TellSpider => "tell_spider",
+            SoundId::DartSpider => "dart_spider",
+            SoundId::DeathSpider => "death_spider",
+            SoundId::IdleSpider => "idle_spider",
         }
     }
 
@@ -728,6 +748,11 @@ impl SoundId {
             SoundId::IdleWight => idle_wight(d),
             SoundId::ShieldKnock => shield_knock(d),
             SoundId::ShieldBreak => shield_break(d),
+            SoundId::NoticeSpider => notice_spider(d),
+            SoundId::TellSpider => tell_spider(d),
+            SoundId::DartSpider => dart_spider(d),
+            SoundId::DeathSpider => death_spider(d),
+            SoundId::IdleSpider => idle_spider(d),
         };
         finish(raw, self.level())
     }

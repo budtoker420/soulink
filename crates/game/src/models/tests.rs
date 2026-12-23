@@ -14,6 +14,7 @@ fn budget(m: Model) -> usize {
         | Model::Broodmother
         | Model::CaveTroll => 2000,
         Model::Skeleton | Model::Rat | Model::Ghoul | Model::Bloat | Model::Wight => 1600,
+        Model::Spider => 1600,
         // The townsfolk are people, as the creatures are.
         Model::Merchant | Model::Trainer | Model::Jeweller | Model::Smuggler => 1600,
         // The stall is a counter and a good few small things on it.
@@ -327,6 +328,7 @@ fn models_are_distinct_and_roughly_their_size() {
         (Model::Broodmother, 0.8, 0.95),
         (Model::CaveTroll, 1.4, 1.5),
         (Model::Wight, 0.95, 1.02),
+        (Model::Spider, 0.27, 0.31),
         (Model::Chest, 0.25, 0.27),
         (Model::ChestLid, 0.38, 0.42),
     ] {
@@ -397,7 +399,11 @@ fn creatures_are_cut_into_parts_that_add_up_to_the_whole() {
             assert_eq!(vertices, whole.vertices.len(), "{}", m.name());
             for (i, p) in parts.iter().enumerate() {
                 assert!(p.indices.iter().all(|&v| (v as usize) < p.vertices.len()));
-                let legless = j.legs.is_none() && i >= part::thigh(part::RIGHT);
+                let legless = if i >= part::middle(0, part::RIGHT) {
+                    j.middle().is_none()
+                } else {
+                    j.legs.is_none() && i >= part::thigh(part::RIGHT)
+                };
                 assert_eq!(p.indices.is_empty(), legless, "{} part {i}", m.name());
             }
             // Each part sits by its joint: a head above its neck, or ahead

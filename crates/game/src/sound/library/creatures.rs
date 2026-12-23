@@ -5,7 +5,8 @@
 //! The ghoul, the bloat, the brute, the lord and the player have voices: a glottal
 //! pulse train with an unsteady pitch, through the formants of a throat.
 //! The skeleton has none: it is dry bone knocking. Bodies hit the floor as
-//! weight and soft noise, armour as a few dull plate modes. Nothing here
+//! weight and soft noise, armour as a few dull plate modes. The spider has
+//! no voice either: it is its shell and its feet that are heard. Nothing here
 //! reaches past about 7 kHz.
 
 use std::f32::consts::{PI, TAU};
@@ -1496,12 +1497,160 @@ pub(super) fn shield_break(d: &mut Dice) -> Vec<f32> {
     darken(&l, 5500.0)
 }
 
+// ----- the spider ----------------------------------------------------------------------
+
+/// Small, hard points going over stone or over each other for `seconds`:
+/// `rate(u)` of them a second, `u` of the way through, each a dry click
+/// about `hz` and as loud as `loud(u)`, no two alike.
+fn patter(
+    d: &mut Dice,
+    seconds: f32,
+    rate: impl Fn(f32) -> f32,
+    hz: f32,
+    loud: impl Fn(f32) -> f32,
+) -> Vec<f32> {
+    let mut l = Layers::new();
+    let mut at = 0.0;
+    while at < seconds {
+        let u = at / seconds;
+        let f = hz * d.range(0.72, 1.35);
+        let t60 = d.range(0.006, 0.014);
+        l.add(&tick(d, f, t60), at, loud(u) * d.range(0.45, 1.0));
+        at += d.range(0.55, 1.45) / rate(u).max(1.0);
+    }
+    l.buf
+}
+
+/// A leg drawn over the ridges of its shell: a band of noise cut up into
+/// `rate` rasps a second, under `env(t)`.
+fn rasp(
+    d: &mut Dice,
+    seconds: f32,
+    (lo, hi): (f32, f32),
+    rate: f32,
+    env: impl Fn(f32) -> f32,
+) -> Vec<f32> {
+    let unsteady = wander(d, seconds, 0.03);
+    let mut phase = 0.0;
+    let teeth: Vec<f32> = unsteady
+        .iter()
+        .map(|w| {
+            phase += rate * (1.0 + 0.25 * w) / SR;
+            // Each ridge is caught and let go.
+            0.25 + 0.75 * (1.0 - phase.fract()).powi(2)
+        })
+        .collect();
+    let mut out = band4(&pink(d, samples(seconds)), lo, hi);
+    for (x, k) in out.iter_mut().zip(teeth) {
+        *x *= k;
+    }
+    shape(&mut out, env);
+    out
+}
+
+/// Two bursts of clicking, the second longer and faster than the first.
+pub(super) fn notice_spider(d: &mut Dice) -> Vec<f32> {
+    let mut l = Layers::new();
+    let hz = d.vary(1900.0, 0.08);
+    let first = d.range(0.09, 0.12);
+    l.add(&patter(d, first, |_| 46.0, hz, |_| 0.7), 0.0, 1.0);
+    let at = first + d.range(0.05, 0.08);
+    let long = d.range(0.26, 0.32);
+    let run = patter(
+        d,
+        long,
+        |u| 44.0 + 30.0 * u,
+        1.12 * hz,
+        |u| 1.0 - 0.55 * u * u,
+    );
+    l.add(&run, at, 1.0);
+    let scrape = rasp(d, long, (1300.0, 4200.0), 62.0, |t| {
+        bump(t, 0.0, 0.3 * long, long)
+    });
+    l.add(&scrape, at, 0.45);
+    darken(&l, 6000.0)
+}
+
+/// How long a spider's hiss lasts: it rears for no longer.
+const HISS: f32 = 0.42;
+
+/// A hiss swelling to the bite, its shell rasping under it.
+pub(super) fn tell_spider(d: &mut Dice) -> Vec<f32> {
+    let mut l = Layers::new();
+    let long = d.vary(HISS, 0.04);
+    let breath = rustle(d, long, 1800.0, 4600.0, |t| bump(t, 0.0, 0.72 * long, long));
+    l.add(&breath, 0.0, 1.0);
+    let rate = d.vary(74.0, 0.1);
+    let under = rasp(d, long, (900.0, 2600.0), rate, |t| {
+        bump(t, 0.0, 0.6 * long, long)
+    });
+    l.add(&under, 0.0, 0.8);
+    darken(&l, 5000.0)
+}
+
+/// Eight feet at once, over in a moment: a skitter that starts at its
+/// thickest and thins out as it stops, and a scuff of grit under it.
+pub(super) fn dart_spider(d: &mut Dice) -> Vec<f32> {
+    let mut l = Layers::new();
+    let long = d.range(0.24, 0.3);
+    let hz = d.vary(1650.0, 0.08);
+    let feet = patter(d, long, |u| 88.0 - 40.0 * u, hz, |u| 1.0 - 0.6 * u);
+    l.add(&feet, 0.0, 1.0);
+    let grit = rustle(d, long, 600.0, 2800.0, |t| bump(t, 0.0, 0.2 * long, long));
+    l.add(&grit, 0.0, 0.35);
+    darken(&l, 6000.0)
+}
+
+/// Its shell going like a nut with something wet in it, and its legs
+/// rattling in under it after.
+pub(super) fn death_spider(d: &mut Dice) -> Vec<f32> {
+    let mut l = Layers::new();
+    let hz = d.vary(820.0, 0.08);
+    l.add(&tick(d, hz, 0.05), 0.0, 1.0);
+    let split = d.range(0.014, 0.024);
+    l.add(&tick(d, 1.6 * hz, 0.03), split, 0.8);
+    let burst = rustle(d, 0.09, 350.0, 3600.0, |t| ad(t, 0.001, 0.016));
+    l.add(&burst, 0.0, 0.9);
+    // What was in it.
+    let wet = bubbles(d, 0.16, |_| 42.0, |u| 760.0 - 330.0 * u);
+    l.add(&wet, 0.02, 0.5);
+    l.add(&slump(d, 210.0, 120.0, 0.022, 1500.0, 1.0), 0.05, 0.4);
+    let curl = patter(d, 0.3, |u| 34.0 - 20.0 * u, 1700.0, |u| 1.0 - 0.7 * u);
+    l.add(&curl, 0.13, 0.3);
+    darken(&l, 5500.0)
+}
+
+/// A spider with nothing to chase: a few slow ticks, a pause, and a few
+/// more, over the faint dry rub of its legs.
+pub(super) fn idle_spider(d: &mut Dice) -> Vec<f32> {
+    let mut l = Layers::new();
+    let hz = d.vary(1500.0, 0.1);
+    let mut at = 0.0;
+    let n = d.int(5, 8);
+    let pause = d.int(2, 4);
+    for k in 0..n {
+        let f = hz * d.range(0.85, 1.2);
+        l.add(&tick(d, f, 0.02), at, d.range(0.45, 1.0));
+        at += d.range(0.06, 0.1);
+        if k == pause {
+            at += d.range(0.12, 0.22);
+        }
+    }
+    let long = at + 0.05;
+    let rub = rasp(d, long, (900.0, 3000.0), 34.0, |t| {
+        let slow = 0.5 - 0.5 * (TAU * t / (0.5 * long)).cos();
+        bump(t, 0.0, 0.5 * long, long) * (0.35 + 0.65 * slow)
+    });
+    l.add(&rub, 0.0, 0.6);
+    darken(&l, 5000.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::{SoundId, mean};
     use crate::sound::dsp::{SR, highpass4};
 
-    const CREATURES: [SoundId; 35] = [
+    const CREATURES: [SoundId; 40] = [
         SoundId::NoticeRat,
         SoundId::TellRat,
         SoundId::DeathRat,
@@ -1537,6 +1686,11 @@ mod tests {
         SoundId::IdleWight,
         SoundId::ShieldKnock,
         SoundId::ShieldBreak,
+        SoundId::NoticeSpider,
+        SoundId::TellSpider,
+        SoundId::DartSpider,
+        SoundId::DeathSpider,
+        SoundId::IdleSpider,
     ];
 
     /// The strongest repeat of `xs` at a period between 2.5 and 25 ms (a
@@ -1638,6 +1792,42 @@ mod tests {
         // The chitter is over about when the bite lands.
         let windup = crate::combat::EnemyKind::Rat.base().windup;
         assert!(mean(SoundId::TellRat).seconds < windup + 0.1);
+    }
+
+    #[test]
+    fn a_spider_is_dry_and_quick_and_never_squeaks() {
+        const SPIDER: [SoundId; 5] = [
+            SoundId::NoticeSpider,
+            SoundId::TellSpider,
+            SoundId::DartSpider,
+            SoundId::DeathSpider,
+            SoundId::IdleSpider,
+        ];
+        for id in SPIDER {
+            for v in 0..id.variants() {
+                // Clicks and hisses: nothing in it holds a note, as every
+                // squeak of a rat's does.
+                let xs = id.render(v);
+                let r = periodicity(loudest(&xs, 0.08));
+                assert!(r < 0.4, "{id:?} {v}: periodicity {r}");
+            }
+            let m = mean(id);
+            assert!(m.low < 0.3 && m.seconds < 1.4, "{id:?}: {m:?}");
+        }
+        // The hiss is the highest of them and the crack the lowest and
+        // wettest, and a skitter is over nearly as soon as the dart is.
+        let [_, tell, dart, death, _] = SPIDER.map(mean);
+        assert!(tell.centroid > death.centroid * 1.4, "{tell:?} {death:?}");
+        assert!(dart.centroid > death.centroid, "{dart:?} {death:?}");
+        assert!(dart.seconds < 0.4, "{dart:?}");
+        assert!(death.mid > 0.4, "{death:?}");
+        // And the hiss swells to the bite.
+        for v in 0..SoundId::TellSpider.variants() {
+            let xs = SoundId::TellSpider.render(v);
+            let third = xs.len() / 3;
+            let energy = |xs: &[f32]| xs.iter().map(|x| x * x).sum::<f32>();
+            assert!(energy(&xs[third..2 * third]) > 2.0 * energy(&xs[..third]));
+        }
     }
 
     #[test]

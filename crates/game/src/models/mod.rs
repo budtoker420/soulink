@@ -58,6 +58,7 @@ mod regalia;
 mod satchel;
 mod skeleton;
 mod smuggler;
+mod spider;
 mod square;
 #[cfg(test)]
 mod tests;
@@ -85,8 +86,8 @@ pub use self::wight::{SHIELD_AT, SHIELD_HALF};
 use self::{
     armoury::*, blaze::blaze, bloat::*, bone_abbot::*, broodmother::*, brute::*, cave_troll::*,
     clutter::*, finery::*, fixtures::*, flintlock::flintlock, furniture::*, ghoul::*, kit::*,
-    lights::*, loot::*, lord::*, portal::*, props::*, rat::*, satchel::*, skeleton::*, square::*,
-    tomb_guardian::*, townsfolk::*, treasure::*, weapons::*, wight::*, windows::*,
+    lights::*, loot::*, lord::*, portal::*, props::*, rat::*, satchel::*, skeleton::*, spider::*,
+    square::*, tomb_guardian::*, townsfolk::*, treasure::*, weapons::*, wight::*, windows::*,
 };
 
 /// Everything that has a model.
@@ -112,6 +113,8 @@ pub enum Model {
     Broodmother,
     /// The Caves' boss.
     CaveTroll,
+    /// A cave spider the size of a dog.
+    Spider,
     /// A treasure chest without its lid: a hollow banded box, dark inside.
     Chest,
     /// The chest's lid, in the chest's own model space: drawn where it is
@@ -497,7 +500,7 @@ impl Model {
         }
     }
 
-    pub const ALL: [Model; 87] = [
+    pub const ALL: [Model; 88] = [
         Model::Skeleton,
         Model::Rat,
         Model::Ghoul,
@@ -508,6 +511,7 @@ impl Model {
         Model::BoneAbbot,
         Model::Broodmother,
         Model::CaveTroll,
+        Model::Spider,
         Model::Chest,
         Model::ChestLid,
         Model::Sword,
@@ -623,6 +627,7 @@ impl Model {
             Model::BoneAbbot => "bone-abbot",
             Model::Broodmother => "broodmother",
             Model::CaveTroll => "cave-troll",
+            Model::Spider => "spider",
             Model::Chest => "chest",
             Model::ChestLid => "chest-lid",
             Model::Sword => "sword",
@@ -1003,6 +1008,7 @@ pub fn build(model: Model) -> MeshData {
         Model::BoneAbbot => bone_abbot(&mut art),
         Model::Broodmother => broodmother(&mut art),
         Model::CaveTroll => cave_troll(&mut art),
+        Model::Spider => spider(&mut art),
         Model::Chest => chest(&mut art),
         Model::ChestLid => chest_lid(&mut art),
         Model::Sword => sword(&mut art, SWORD_STEEL, SWORD_GUARD, SWORD_GRIP, true),
@@ -1138,7 +1144,15 @@ pub mod part {
         7 + 2 * side
     }
 
-    pub const COUNT: usize = 10;
+    /// The upper part of a middle leg on `side`, which only a creature with
+    /// eight of them has (see [`Joints::middle`](super::Joints::middle)):
+    /// `pair` 0 is the one behind its front legs, 1 the one after that. The
+    /// lower part, with its foot, is the next after it.
+    pub const fn middle(pair: usize, side: usize) -> usize {
+        10 + 4 * pair + 2 * side
+    }
+
+    pub const COUNT: usize = 18;
 }
 
 /// Where a creature's joints are in the pose it is modelled in.
@@ -1153,6 +1167,17 @@ pub struct Joints {
     /// Hip, knee and ankle of the right leg, then of the left. `None` for
     /// a creature whose legs never show.
     pub legs: Option<[[Vec3; 3]; 2]>,
+}
+
+impl Joints {
+    /// Hip, knee and ankle of the two pairs of legs a spider has between
+    /// its front ones (which are its arms) and its hind ones (its legs),
+    /// the right of each pair and then the left: `None` for everything
+    /// else. Kept beside the joints and not in them, as only the one kind
+    /// has any.
+    pub fn middle(&self) -> Option<&'static [[[Vec3; 3]; 2]; 2]> {
+        (*self == SPIDER).then_some(&MIDDLE)
+    }
 }
 
 /// A creature as it is modelled, so that it can be posed: which model it
@@ -1244,6 +1269,13 @@ pub const WIGHT_RIG: Rig = Rig {
     joints: WIGHT,
     body: wight,
     elite_gear: Some(wight_elite_gear),
+};
+
+pub const SPIDER_RIG: Rig = Rig {
+    model: Model::Spider,
+    joints: SPIDER,
+    body: spider,
+    elite_gear: Some(spider_elite_gear),
 };
 
 impl Rig {

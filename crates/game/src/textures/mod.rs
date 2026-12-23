@@ -47,6 +47,7 @@ pub mod rat;
 pub mod regalia;
 mod roots;
 pub mod skeleton;
+pub mod spider;
 mod strata;
 pub mod tomb_guardian;
 pub mod town;
@@ -73,6 +74,7 @@ pub use self::{
     regalia::regalia,
     roots::roots,
     skeleton::skeleton_skin,
+    spider::spider_skin,
     strata::{
         boards, boards_2, boards_3, cave_ceiling, cave_floor, cave_floor_2, cave_floor_3,
         cave_wall, cave_wall_2, cave_wall_3, crypt_ceiling, crypt_floor, crypt_floor_2,
@@ -330,9 +332,11 @@ pub mod layer {
     pub const REGALIA: u32 = 78;
     /// The wight's skin.
     pub const SKIN_WIGHT: u32 = 79;
+    /// The spider's skin.
+    pub const SKIN_SPIDER: u32 = 80;
     /// How many layers are painted one way only: the first of the makes
     /// ([`MADE`]) follows them.
-    pub const ONCE: u32 = 80;
+    pub const ONCE: u32 = 81;
     /// The finishes and sheets that weapons and armour are made of, each of
     /// which is painted once more for every rarity, so that a better thing
     /// is of better stuff and better kept (see [`super::makes`]). Their
@@ -545,6 +549,7 @@ const PAINTED_ONCE: [Layer; layer::ONCE as usize] = [
     Layer::patched(layer::WARDROBE, "wardrobe", wardrobe),
     Layer::patched(layer::REGALIA, "regalia", regalia),
     Layer::patched(layer::SKIN_WIGHT, "skin-wight", wight_skin),
+    Layer::patched(layer::SKIN_SPIDER, "skin-spider", spider_skin),
 ];
 
 /// Every layer, in the order of their numbers: those painted once, and
