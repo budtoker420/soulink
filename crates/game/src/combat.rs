@@ -183,6 +183,30 @@ const SIDESTEP_ROOM: f32 = 0.5;
 /// How near its body a shot's path must pass for it to spring aside, past
 /// touching, in tiles.
 const SIDESTEP_MARGIN: f32 = 0.1;
+/// Seconds after it notices the player before an enemy lobs or throws
+/// anything at them (and up to [`CHARGE_STAGGER`] more, as for a charge).
+const FIRST_THROW: f32 = 0.5;
+/// One that lobs backs away from a player nearer than its [`Lob::nearest`]
+/// and this much more, in tiles...
+const LOB_SHY: f32 = 0.9;
+/// ...and comes no nearer by itself than this share of its
+/// [`Lob::furthest`], once it has them in sight.
+const LOB_NEAR: f32 = 0.7;
+/// How hard a gob of fire lands on the footing of an enemy it lands on.
+const LOB_IMPACT: f32 = 8.0;
+/// How near its thrower's body the hooked are hauled, in tiles past
+/// touching, before it lets the chain go and strikes.
+const HAUL_TO: f32 = 0.15;
+/// Seconds a haul lasts at most, should the hooked never arrive.
+const HAUL_MAX: f32 = 1.6;
+/// How far past its [`Hook::furthest`] a hook flies before it falls.
+const HOOK_OVERSHOOT: f32 = 1.0;
+/// How much of its sideways pace one that circles spends closing to its
+/// ring from outside it.
+const RING_PULL: f32 = 0.8;
+/// One that circles goes round a way only while half of this many tiles
+/// lie open ahead of it that way.
+const ROUND_ROOM: f32 = 0.8;
 /// Seconds after it finds its feet again before an enemy charges.
 const AFTER_STAGGER: f32 = 1.0;
 /// A pack that notices together does not charge as one: each waits up to
@@ -865,6 +889,28 @@ impl Enemy {
             }
     }
 
+    /// Whether its shield, `guard`, turns a blow that drives it along
+    /// `dir`: the shield is up and the blow comes from within its arc.
+    fn turns(&self, guard: &Guard, dir: Vec2) -> bool {
+        self.guarding()
+            && dir
+                .try_normalize()
+                .is_some_and(|d| self.facing().dot(-d) >= guard.half_arc.cos() - 1e-5)
+    }
+
+    /// Its share, 0 to 1, of the way between the shortest and the longest
+    /// that one of its kind may wait: its own for life, from its seed, so
+    /// that a pack roused together does not act as one.
+    fn own_share(&self) -> f32 {
+        (self.loot_seed % 997) as f32 / 997.0
+    }
+
+    /// Seconds one that skirmishes waits before its next dart (see
+    /// [`Skirmish::wait`]): a quarter less or more, as its seed has it.
+    fn dart_after(&self, skirmish: Skirmish) -> f32 {
+        skirmish.wait * (0.75 + 0.5 * self.own_share())
+    }
+
     /// Which way round the player it is circling, 1 or -1, while it is
     /// (see [`Skirmish`]). It faces the player all the while.
     pub fn circling(&self) -> Option<f32> {
@@ -1121,7 +1167,34 @@ impl Enemy {
     /// one: each holds its charge back a little, as its own seed has it.
     fn rouse(&mut self) {
         self.mind = Mind::Chasing;
-        self.charge_wait = (self.loot_seed % 997) as f32 / 997.0 * CHARGE_STAGGER;
+        let own = self.own_share();
+        self.charge_wait = own * CHARGE_STAGGER;
+        // It has to have seen them a moment before it throws anything.
+        self.lob_wait = self.lob_wait.max(FIRST_THROW + own * CHARGE_STAGGER);
+        self.hook_wait = self.hook_wait.max(FIRST_THROW + own * CHARGE_STAGGER);
+        if let Some(skirmish) = self.kind.skirmish() {
+            self.dart_wait = self.dart_after(skirmish) * (0.3 + 0.7 * own);
+        }
+    }
+
+    /// One that skirmishes has struck at whoever stands `offset` from it,
+    /// and springs straight back from them whether the blow landed or not
+    /// (see [`Skirmish::back`]), unless that blow was its undoing. It is
+    /// told as a spring aside is.
+    fn spring_back(&mut self, offset: Vec2, events: &mut Vec<Event>) {
+        let Some(skirmish) = self.kind.skirmish() else {
+            return;
+        };
+        if !self.is_alive() || self.is_staggered() {
+            return;
+        }
+        let away = (-offset).try_normalize().unwrap_or(-self.facing());
+        self.shove(away * skirmish.back);
+        self.dart_wait = self.dart_after(skirmish);
+        events.push(Event::EnemySidestepped {
+            kind: self.kind,
+            pos: self.pos,
+        });
     }
 
     /// Its charge is over, however it ended: it is spent for
@@ -2695,15 +2768,17 @@ pub enum Event {
         feat: Feat,
         pos: Vec2,
     },
-    /// A blow or a shot of the player's side was turned by the shield of
-    /// an enemy at `pos` (see [`Guard`]). It comes in place of nothing: the
-    /// blow's [`Event::Struck`] follows as for any blow.
+    /// A blow, a shot or a blast was turned by the shield of an enemy at
+    /// `pos` (see [`Guard`]). It comes where the blow's [`Event::Struck`]
+    /// would, and in its place, unless what got through was the death of
+    /// it: then it is struck and slain as by any blow.
     EnemyGuarded {
         kind: EnemyKind,
         pos: Vec2,
     },
     /// A blow on its shield broke the footing of an enemy at `pos`, and
-    /// its guard with it. Its [`Event::EnemyStaggered`] comes just before.
+    /// its guard with it. Its [`Event::EnemyStaggered`] comes just before,
+    /// and the blow's [`Event::EnemyGuarded`] just after.
     EnemyGuardBroken {
         kind: EnemyKind,
         pos: Vec2,
@@ -3090,23 +3165,32 @@ pub(crate) fn strike(
     // Struck unawares, it cries out (or falls loudly), killed or not.
     let unawares = enemy.mind == Mind::Idle;
     enemy.alarm |= unawares;
-    let damage = if reeling {
-        blow.damage * STAGGERED_DAMAGE
-    } else {
-        blow.damage
+    // A shield that is up turns what comes at its front.
+    let turned = enemy.kind.guard().filter(|g| enemy.turns(g, blow.dir));
+    let damage = match turned {
+        Some(guard) => blow.damage * guard.through,
+        None if reeling => blow.damage * STAGGERED_DAMAGE,
+        None => blow.damage,
     };
+    if turned.is_some() {
+        enemy.blocked = BLOCKED_TIME;
+    }
     let dealt = damage.min(enemy.health).max(0.0);
     enemy.health -= damage;
     enemy.hurt = HURT_TIME;
     enemy.since_hit = 0.0;
-    enemy.wound = Some(Wound {
-        dir: blow.dir,
-        share: enemy.wound.map_or(0.0, |w| w.share) + dealt / enemy.stats.max_health.max(1.0),
-    });
+    // What the shield took draws no blood, unless it is the death of it.
+    if turned.is_none() || enemy.health <= 0.0 {
+        let share = enemy.wound.map_or(0.0, |w| w.share);
+        enemy.wound = Some(Wound {
+            dir: blow.dir,
+            share: share + dealt / enemy.stats.max_health.max(1.0),
+        });
+    }
     // Whoever struck it is right there, smoke or no smoke.
     enemy.lost = 0.0;
     let push = blow.dir * blow.knockback;
-    let struck = Event::Struck {
+    let mut struck = Event::Struck {
         kind: enemy.kind,
         pos: enemy.pos,
     };
@@ -3119,11 +3203,28 @@ pub(crate) fn strike(
     if unawares {
         enemy.rouse();
     }
+    // A blow the shield turned is told as that, and not as a blow on the
+    // body.
+    if turned.is_some() {
+        struck = Event::EnemyGuarded {
+            kind: enemy.kind,
+            pos: enemy.pos,
+        };
+    }
     let mut broken = false;
     if !reeling {
-        enemy.poise -= blow.impact.max(0.0);
+        enemy.poise -= blow.impact.max(0.0) * turned.map_or(1.0, |g| g.impact);
         if enemy.poise <= 0.0 {
-            enemy.stagger(enemy.stagger_time(), events);
+            // A guard that breaks leaves it open for longer than a blow
+            // that only unsteadies it.
+            let length = turned.map_or(enemy.stagger_time(), |g| g.broken);
+            enemy.stagger(length, events);
+            if turned.is_some() {
+                events.push(Event::EnemyGuardBroken {
+                    kind: enemy.kind,
+                    pos: enemy.pos,
+                });
+            }
             broken = true;
         }
     }
@@ -3627,7 +3728,7 @@ impl Combat {
         let told = events.len();
         self.tick_swing(grid, player_pos, player_forward, controls, dt, events);
         let swung = |e: &Event| matches!(e, Event::SwingHit { .. });
-        let struck = |e: &Event| matches!(e, Event::Struck { .. });
+        let struck = |e: &Event| matches!(e, Event::Struck { .. } | Event::EnemyGuarded { .. });
         let new = &events[told..];
         if new.iter().any(swung) && new.iter().any(struck) {
             self.crew.inspire();
@@ -3647,9 +3748,17 @@ impl Combat {
             self.way_home.rebuild(grid, &blocked, home);
         }
         self.tick_crew(grid, *player_pos, player_forward, dt, events);
-        self.tick_enemies(grid, *player_pos, player_forward, dt, events);
+        let haul = self.tick_enemies(grid, *player_pos, player_forward, dt, events);
+        if haul != Vec2::ZERO {
+            // Hooked, and hauled across the floor whatever their own feet
+            // are doing: along walls, and not into anything solid.
+            *player_pos = collision::move_circle(grid, *player_pos, haul, player::RADIUS);
+            self.push_player_out(grid, player_pos);
+        }
         self.separate(grid);
         self.tick_bursts(grid, *player_pos, player_forward, dt, events);
+        self.tick_lobs(grid, *player_pos, player_forward, dt, events);
+        self.tick_blazes(grid, *player_pos, dt, events);
 
         if self.fighter.is_dead() {
             self.fighter.health = 0.0;
@@ -4440,7 +4549,7 @@ impl Combat {
         player_forward: Vec2,
         dt: f32,
         events: &mut Vec<Event>,
-    ) {
+    ) -> Vec2 {
         self.tick_knockback(grid, dt);
         self.raise_alarms(grid, player_pos, events);
         self.spring_aside(grid, events);
@@ -4464,6 +4573,9 @@ impl Combat {
                 .and_then(|next| (tile_centre(next) - from).try_normalize());
             round.or_else(|| (home - from).try_normalize())
         };
+        let lobs = &mut self.lobs;
+        // How far the hooked player is hauled this tick.
+        let mut haul = Vec2::ZERO;
         // Which of them have just called others up.
         let mut callers: Vec<usize> = Vec::new();
         // Who stands with the player, and what is done to them.
@@ -4520,6 +4632,23 @@ impl Combat {
                 _ => e.quarrel = None,
             }
             let rival = standing.iter().find(|a| Some(a.id) == e.quarrel).copied();
+            // A hook is out only while its thrower holds the chain: one
+            // that reels, falls or loses the player lets it go.
+            if !matches!(e.mind, Mind::Hauling { .. })
+                && let Some(chain) = e.chain.take()
+            {
+                events.push(if chain.caught {
+                    Event::HookFreed {
+                        kind: e.kind,
+                        pos: player_pos,
+                    }
+                } else {
+                    Event::HookFell {
+                        kind: e.kind,
+                        pos: chain.tip,
+                    }
+                });
+            }
             let (player_pos, target_radius) = match rival {
                 Some(ally) => (ally.pos, ally.radius),
                 None => (player_pos, player::RADIUS),
@@ -4531,7 +4660,14 @@ impl Combat {
             e.sidestep_wait = (e.sidestep_wait - dt).max(0.0);
             e.slam_wait = (e.slam_wait - dt).max(0.0);
             e.spell_wait = (e.spell_wait - dt).max(0.0);
+            e.lob_wait = (e.lob_wait - dt).max(0.0);
+            e.hook_wait = (e.hook_wait - dt).max(0.0);
+            e.dart_wait = (e.dart_wait - dt).max(0.0);
+            e.blocked = (e.blocked - dt).max(0.0);
             e.rising = (e.rising - dt).max(0.0);
+            if e.mind != Mind::Chasing {
+                e.sidle = 0.0;
+            }
             if !matches!(e.mind, Mind::Recovering { .. }) {
                 e.after = None;
             }
@@ -4647,6 +4783,19 @@ impl Combat {
                             && clear_walk(grid, e.pos, player_pos, SHOT_RADIUS)
                     }) {
                         Some(Feat::Spell)
+                    } else if e.kind.lob().is_some_and(|l| {
+                        // Over whatever stands between: it needs only to
+                        // see them.
+                        in_sight && e.lob_wait <= 0.0 && (l.nearest..=l.furthest).contains(&dist)
+                    }) {
+                        Some(Feat::Lob)
+                    } else if e.kind.hook().is_some_and(|h| {
+                        in_sight
+                            && e.hook_wait <= 0.0
+                            && (h.nearest..=h.furthest).contains(&dist)
+                            && clear_walk(grid, e.pos, player_pos, SHOT_RADIUS)
+                    }) {
+                        Some(Feat::Hook)
                     } else {
                         None
                     };
@@ -4701,6 +4850,78 @@ impl Combat {
                             pos: e.pos,
                         });
                         continue;
+                    }
+                    // One that lobs keeps its distance: it backs away from
+                    // whoever closes with it, facing them, and with them in
+                    // sight comes no nearer than it need. Backed against a
+                    // wall it is in reach soon enough, and claws.
+                    if let Some(lob) = e.kind.lob()
+                        && in_sight
+                    {
+                        if dist < lob.nearest + LOB_SHY {
+                            e.running = false;
+                            if let Some(away) = (-offset).try_normalize() {
+                                let step = away * e.stats.speed * dt;
+                                e.pos = collision::move_circle(grid, e.pos, step, e.stats.radius);
+                            }
+                            e.face(offset);
+                            continue;
+                        }
+                        if dist <= lob.furthest * LOB_NEAR {
+                            e.running = false;
+                            e.face(offset);
+                            continue;
+                        }
+                    }
+                    // One that skirmishes circles until its next dart is
+                    // due: sideways round them, facing them, closing only
+                    // as far as its ring. Where a wall stops it going
+                    // round it turns back the other way, and where there
+                    // is no going round either way it stands its ground.
+                    // It does not back off: whoever walks up to it is
+                    // bitten there and then.
+                    if let Some(skirmish) = e.kind.skirmish() {
+                        let waiting = e.dart_wait > 0.0 && in_sight && dist <= skirmish.ring + 1.0;
+                        if waiting && let Some(toward) = offset.try_normalize() {
+                            e.running = false;
+                            if e.sidle == 0.0 {
+                                e.sidle = if e.loot_seed & 1 == 0 { 1.0 } else { -1.0 };
+                            }
+                            let pull = ((dist - skirmish.ring) / 0.5).clamp(0.0, 1.0) * RING_PULL;
+                            let pace = e.stats.speed * dt;
+                            // Where a step round them `way` would leave it,
+                            // if there is room to go on that way a while.
+                            let (from, radius) = (e.pos, e.stats.radius);
+                            let round = |way: f32| {
+                                let across = Vec2::new(-toward.y, toward.x) * way;
+                                let ahead = across * ROUND_ROOM;
+                                let far = collision::move_circle(grid, from, ahead, radius);
+                                let step = (across + toward * pull).normalize_or_zero() * pace;
+                                ((far - from).dot(across) >= 0.5 * ROUND_ROOM)
+                                    .then(|| collision::move_circle(grid, from, step, radius))
+                            };
+                            if let Some(to) = round(e.sidle) {
+                                e.pos = to;
+                            } else if let Some(to) = round(-e.sidle) {
+                                e.sidle = -e.sidle;
+                                e.pos = to;
+                            } else {
+                                let step = toward * pull * pace;
+                                e.pos = collision::move_circle(grid, from, step, radius);
+                            }
+                            e.face(offset);
+                            continue;
+                        }
+                        e.sidle = 0.0;
+                        // The dart itself is made at a run, and told as a
+                        // charge setting off is.
+                        if e.dart_wait <= 0.0 && !e.running && in_sight {
+                            e.running = true;
+                            events.push(Event::EnemyCharged {
+                                kind: e.kind,
+                                pos: e.pos,
+                            });
+                        }
                     }
                     // One that fights hand to hand breaks into a run at a
                     // player who stands off, and keeps it up until it has
@@ -4827,6 +5048,7 @@ impl Combat {
                                 damage: e.stats.damage,
                             });
                         }
+                        e.spring_back(offset, events);
                         continue;
                     }
                     let toward = offset.try_normalize();
@@ -4844,6 +5066,7 @@ impl Combat {
                         let damage = e.stats.damage;
                         land_on_player(grid, e, fighter, damage, offset, player_forward, events);
                     }
+                    e.spring_back(offset, events);
                 }
                 Mind::Recovering { t } => {
                     // One that shoots gives ground to a player who closes
@@ -5061,13 +5284,172 @@ impl Combat {
                             callers.push(index);
                             e.end_feat(feat, summons.recover);
                         }
-                        // Laid out, and yet to be given their rules.
-                        Feat::Lob | Feat::Hook => e.mind = Mind::Chasing,
+                        Feat::Lob => {
+                            let Some(lob) = e.kind.lob() else {
+                                e.mind = Mind::Chasing;
+                                continue;
+                            };
+                            e.lob_wait = lob.wait;
+                            // Along the way it faces, as far off as they
+                            // now are, and down on open floor: short of
+                            // any wall on the way.
+                            let dir = e.facing();
+                            let far = offset.dot(dir).clamp(0.5 * lob.nearest, lob.furthest);
+                            let steps = (far / 0.1).ceil().max(1.0) as usize;
+                            let to = (1..=steps)
+                                .map(|i| e.pos + dir * (far * i as f32 / steps as f32))
+                                .take_while(|&p| line_of_sight(grid, e.pos, p))
+                                .last()
+                                .unwrap_or(e.pos);
+                            lobs.push(Lobbed {
+                                kind: e.kind,
+                                from: e.pos,
+                                to,
+                                flight: lob.flight,
+                                t: 0.0,
+                                radius: lob.radius,
+                                damage: e.stats.damage * lob.damage,
+                                burn: e.stats.damage * lob.burn,
+                                lasts: lob.lasts,
+                            });
+                            e.end_feat(feat, lob.recover);
+                        }
+                        Feat::Hook => {
+                            let Some(hook) = e.kind.hook() else {
+                                e.mind = Mind::Chasing;
+                                continue;
+                            };
+                            e.hook_wait = hook.wait;
+                            let dir = e.facing();
+                            let tip = e.pos + dir * e.stats.radius;
+                            e.chain = Some(Chain {
+                                tip,
+                                prev_tip: tip,
+                                dir,
+                                out: 0.0,
+                                caught: false,
+                                spent: false,
+                            });
+                            e.mind = Mind::Hauling { t: 0.0 };
+                        }
                     }
                 }
-                Mind::Hauling { .. } => {
-                    e.chain = None;
-                    e.mind = Mind::Chasing;
+                Mind::Hauling { t } => {
+                    let (Some(hook), Some(mut chain)) = (e.kind.hook(), e.chain) else {
+                        e.chain = None;
+                        e.mind = Mind::Chasing;
+                        continue;
+                    };
+                    let mut t = t + dt;
+                    chain.prev_tip = chain.tip;
+                    if !chain.caught {
+                        // Flying: straight along the way it was thrown,
+                        // until it meets the player, a wall or the end of
+                        // its chain.
+                        let step = hook.speed * dt;
+                        let from = chain.tip;
+                        let to = from + chain.dir * step;
+                        let rel = player_pos - from;
+                        let ahead = rel.dot(chain.dir).clamp(0.0, step);
+                        let gap = (rel - chain.dir * ahead).length();
+                        let reaches = !chain.spent
+                            && !fighter.is_dead()
+                            && gap <= player::RADIUS + SHOT_RADIUS
+                            && line_of_sight(grid, e.pos, player_pos);
+                        let mut fell = None;
+                        if reaches {
+                            chain.tip = from + chain.dir * ahead;
+                            let damage = e.stats.damage * hook.damage;
+                            match land_on_player(
+                                grid,
+                                e,
+                                fighter,
+                                damage,
+                                offset,
+                                player_forward,
+                                events,
+                            ) {
+                                Outcome::Hit => {
+                                    chain.caught = true;
+                                    chain.tip = player_pos;
+                                    t = 0.0;
+                                    events.push(Event::Hooked {
+                                        kind: e.kind,
+                                        pos: player_pos,
+                                    });
+                                }
+                                // Through where they had been: it flies on,
+                                // with no second chance at them.
+                                Outcome::Dodged => chain.spent = true,
+                                Outcome::Blocked | Outcome::Parried => fell = Some(chain.tip),
+                            }
+                            // The blow may have been its own undoing (a
+                            // parry, or Thorns): the chain is let go at the
+                            // top of the next tick.
+                            if !e.is_alive() || e.is_staggered() {
+                                e.chain = Some(chain);
+                                continue;
+                            }
+                        }
+                        if !chain.caught && fell.is_none() {
+                            chain.out += step;
+                            if !line_of_sight(grid, from, to) {
+                                fell = Some(from);
+                            } else {
+                                chain.tip = to;
+                                if chain.out >= hook.furthest + HOOK_OVERSHOOT {
+                                    fell = Some(to);
+                                }
+                            }
+                        }
+                        if let Some(at) = fell {
+                            // Nothing caught: it is left dragging the chain
+                            // back in.
+                            e.chain = None;
+                            events.push(Event::HookFell {
+                                kind: e.kind,
+                                pos: at,
+                            });
+                            e.end_feat(Feat::Hook, hook.recover);
+                            continue;
+                        }
+                        e.chain = Some(chain);
+                        e.mind = Mind::Hauling { t };
+                        continue;
+                    }
+                    // Hauling them in. A dodge tears them free, and so does
+                    // a wall coming between; at its feet it lets the chain
+                    // go and strikes.
+                    let free = fighter.is_dead()
+                        || fighter.is_invulnerable()
+                        || !line_of_sight(grid, e.pos, player_pos);
+                    let arrived = dist <= touching + HAUL_TO || t >= HAUL_MAX;
+                    if free || arrived {
+                        e.chain = None;
+                        events.push(Event::HookFreed {
+                            kind: e.kind,
+                            pos: player_pos,
+                        });
+                        if free {
+                            e.end_feat(Feat::Hook, hook.recover);
+                        } else {
+                            e.face(offset);
+                            e.mind = Mind::WindingUp { t: 0.0 };
+                            events.push(Event::EnemyWindup {
+                                kind: e.kind,
+                                pos: e.pos,
+                            });
+                        }
+                        continue;
+                    }
+                    if let Some(toward) = (-offset).try_normalize() {
+                        let room = (dist - touching).max(0.0);
+                        haul += toward * (hook.drag * dt).min(room);
+                    }
+                    e.face(offset);
+                    chain.tip = player_pos;
+                    e.chain = Some(chain);
+                    e.mind = Mind::Hauling { t };
                 }
                 Mind::Staggered { t, length } => {
                     let t = t + dt;
@@ -5087,6 +5469,150 @@ impl Combat {
         }
         for index in callers {
             self.call_up(grid, index, player_pos);
+        }
+        haul
+    }
+
+    /// Carries every gob of fire in the air a little further, and brings
+    /// down each whose flight is over (see [`Lob`]): it bursts over
+    /// whatever its fire reaches in plain sight of where it lands, the
+    /// player, their allies and enemies alike bar the kind that threw it,
+    /// and leaves that floor burning (see [`Blaze`]). The player meets the
+    /// landing as they do a bolt's blast: it can be dodged through, blocked
+    /// or parried, and armour turns its share. Walls stop it.
+    fn tick_lobs(
+        &mut self,
+        grid: &impl TileGrid,
+        player_pos: Vec2,
+        player_forward: Vec2,
+        dt: f32,
+        events: &mut Vec<Event>,
+    ) {
+        let mut landed = Vec::new();
+        self.lobs.retain_mut(|lob| {
+            lob.t += dt;
+            let down = lob.t >= lob.flight;
+            if down {
+                landed.push(*lob);
+            }
+            !down
+        });
+        for lob in landed {
+            let pos = lob.to;
+            events.push(Event::LobLanded {
+                kind: lob.kind,
+                pos,
+                radius: lob.radius,
+            });
+            let offset = pos - player_pos;
+            if offset.length() - player::RADIUS <= lob.radius
+                && !self.fighter.is_dead()
+                && line_of_sight(grid, pos, player_pos)
+            {
+                let from = offset.try_normalize().unwrap_or(-player_forward);
+                self.fighter
+                    .receive(lob.damage, from, player_forward, events);
+            }
+            for ally in self.crew.standing() {
+                if ally.pos.distance(pos) - ally.radius <= lob.radius
+                    && line_of_sight(grid, pos, ally.pos)
+                {
+                    let wound = Harm {
+                        id: ally.id,
+                        damage: lob.damage,
+                    };
+                    self.crew.wound(wound, events);
+                }
+            }
+            for e in self.enemies.iter_mut().filter(|e| e.is_alive()) {
+                let offset = e.pos - pos;
+                if e.kind == lob.kind
+                    || offset.length() - e.stats.radius > lob.radius
+                    || !line_of_sight(grid, pos, e.pos)
+                {
+                    continue;
+                }
+                let blow = Blow {
+                    damage: lob.damage,
+                    dir: offset.try_normalize().unwrap_or(Vec2::X),
+                    knockback: 0.0,
+                    impact: LOB_IMPACT,
+                };
+                strike(grid, e, blow, events);
+            }
+            self.blazes.push(Blaze {
+                kind: lob.kind,
+                pos,
+                radius: lob.radius,
+                lasts: lob.lasts,
+                left: lob.lasts,
+                burn: lob.burn,
+                beat: BLAZE_BEAT,
+            });
+        }
+    }
+
+    /// Burns every patch of floor on fire a little lower, and at each beat
+    /// (see [`BLAZE_BEAT`]) takes its toll of whatever stands on it in
+    /// plain sight of its middle: the player, their allies and enemies
+    /// alike, bar the kind that lit it. It is no blow: no guard meets it
+    /// and nothing answers it, it shoves and unsteadies no one, and it
+    /// passes a player early in a dodge; armour turns its share. What it
+    /// kills is slain as by any blow, though by no weapon.
+    fn tick_blazes(
+        &mut self,
+        grid: &impl TileGrid,
+        player_pos: Vec2,
+        dt: f32,
+        events: &mut Vec<Event>,
+    ) {
+        let mut beats = Vec::new();
+        self.blazes.retain_mut(|blaze| {
+            blaze.left -= dt;
+            blaze.beat -= dt;
+            // Its last beat would fall as it goes out, and does not come.
+            let lit = blaze.left > 1e-3;
+            if lit && blaze.beat <= 1e-4 {
+                blaze.beat += BLAZE_BEAT;
+                beats.push(*blaze);
+            }
+            lit
+        });
+        for blaze in beats {
+            let on_it = |at: Vec2, radius: f32| {
+                at.distance(blaze.pos) - radius <= blaze.radius
+                    && line_of_sight(grid, blaze.pos, at)
+            };
+            if on_it(player_pos, player::RADIUS)
+                && !self.fighter.is_dead()
+                && !self.fighter.is_invulnerable()
+            {
+                let damage = self.fighter.armoured(blaze.burn);
+                self.fighter.health -= damage;
+                self.fighter.hurt = self.fighter.hurt.max(HURT_TIME * 0.6);
+                events.push(Event::Burned { damage });
+            }
+            for ally in self.crew.standing() {
+                if on_it(ally.pos, ally.radius) {
+                    let wound = Harm {
+                        id: ally.id,
+                        damage: blaze.burn,
+                    };
+                    self.crew.wound(wound, events);
+                }
+            }
+            for e in self.enemies.iter_mut().filter(|e| e.is_alive()) {
+                if e.kind == blaze.kind || !on_it(e.pos, e.stats.radius) {
+                    continue;
+                }
+                let blow = Blow {
+                    damage: blaze.burn,
+                    dir: (e.pos - blaze.pos).try_normalize().unwrap_or(Vec2::X),
+                    knockback: 0.0,
+                    impact: 0.0,
+                };
+                strike(grid, e, blow, events);
+            }
         }
     }
 
@@ -12855,12 +13381,14 @@ mod lair {
     fn only_a_boss_with_a_lair_is_held() {
         let (grid, lair) = arena();
         // A boss on a floor that gives it no lair, and one of any other
-        // kind on a floor that has one, follow the player out as ever.
+        // kind on a floor that has one, follow the player out as ever. (One
+        // that lobs comes no nearer than it need, lair or none: it is not
+        // held, it only has no call to follow.)
         let mut loose: Vec<(EnemyKind, bool)> = bosses().map(|kind| (kind, false)).collect();
         loose.extend(
             EnemyKind::ALL
                 .into_iter()
-                .filter(|kind| !kind.is_boss())
+                .filter(|kind| !kind.is_boss() && kind.lob().is_none())
                 .map(|kind| (kind, true)),
         );
         for (kind, with_lair) in loose {
@@ -13981,3 +14509,7 @@ mod lair_on_real_floors {
         assert_eq!(detours.first(), None, "{} the long way", detours.len());
     }
 }
+
+/// How the wight, the spider, the imp and the gaoler fight.
+#[cfg(test)]
+mod newcomers;

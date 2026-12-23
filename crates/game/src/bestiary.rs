@@ -1334,6 +1334,83 @@ mod tests {
                 assert!(burst.damage > 0.0 && burst.impact >= 0.0, "{kind:?}");
                 assert!(burst.edge > 0.0 && burst.edge <= 1.0, "{kind:?}");
             }
+            if let Some(guard) = def.guard {
+                // It covers its front and no more, and is never a wall: a
+                // little of every blow gets through, and it can be broken.
+                assert!(guard.half_arc > 0.5 && guard.half_arc < 1.4, "{kind:?}");
+                assert!(guard.through > 0.0 && guard.through < 0.5, "{kind:?}");
+                assert!(guard.impact > 0.0 && def.stats.poise < 60.0, "{kind:?}");
+                // Broken, it is open for longer than a stagger, and long
+                // enough for a heavy blow to be brought round.
+                assert!(guard.broken > 0.9, "{kind:?}");
+                // It turns to face whoever it is after only at a walk.
+                assert!(def.charge.is_none() && def.sidestep.is_none(), "{kind:?}");
+            }
+            if let Some(skirmish) = def.skirmish {
+                let touching = def.stats.radius + crate::player::RADIUS;
+                // It circles well out of a sword's reach, and its spring
+                // back carries it most of the way out there again.
+                assert!(skirmish.ring > touching + 1.2, "{kind:?}");
+                assert!(touching + skirmish.back > 0.8 * skirmish.ring, "{kind:?}");
+                assert!(skirmish.back <= skirmish.ring, "{kind:?}");
+                // It darts faster than it circles, and is spent after long
+                // enough to be reached: a sprint covers the spring back.
+                assert!(def.stats.run > 1.2 * def.stats.speed, "{kind:?}");
+                assert!(def.stats.recover * 2.6 > skirmish.back, "{kind:?}");
+                assert!(skirmish.wait > 2.0 * def.stats.recover, "{kind:?}");
+                assert!(def.charge.is_none() && !def.wields, "{kind:?}");
+            }
+            if let Some(lob) = def.lob {
+                assert!(lob.nearest < lob.furthest, "{kind:?}");
+                assert!(lob.furthest <= def.stats.notice, "{kind:?}");
+                assert!(lob.windup >= 0.5 && lob.flight >= 0.6, "{kind:?}");
+                // From the middle of where it will land, a walk gets clear
+                // between its aim locking and its landing.
+                let warned = lob.flight + (1.0 - crate::combat::AIMING) * lob.windup;
+                assert!(
+                    lob.radius + crate::player::RADIUS < 1.6 * warned,
+                    "{kind:?}"
+                );
+                assert!(lob.damage > 0.0 && lob.burn > 0.0, "{kind:?}");
+                // Standing in it for all it lasts costs more than its
+                // landing does, and one thrower keeps one patch alight.
+                let beats = lob.lasts / crate::combat::BLAZE_BEAT - 1.0;
+                assert!(beats * lob.burn > lob.damage, "{kind:?}");
+                assert!(lob.lasts < lob.wait + lob.windup + lob.flight, "{kind:?}");
+                assert!(lob.wait > lob.recover, "{kind:?}");
+                // It can be run down: a sprint is faster than it backs off.
+                assert!(def.stats.speed < 2.6, "{kind:?}");
+            }
+            if let Some(hook) = def.hook {
+                assert!(hook.nearest < hook.furthest, "{kind:?}");
+                assert!(hook.furthest <= def.stats.notice, "{kind:?}");
+                assert!(hook.windup >= 0.6, "{kind:?}");
+                // Thrown from as near as it ever is, a walk aside from the
+                // moment its aim locks takes the player out of its path.
+                let warned =
+                    (1.0 - crate::combat::AIMING) * hook.windup + hook.nearest / hook.speed;
+                let aside = crate::player::RADIUS + crate::combat::SHOT_RADIUS;
+                assert!(1.6 * warned > aside, "{kind:?}: {warned}");
+                // The bite is the least of it, and no feet outrun the haul.
+                assert!(hook.damage > 0.0 && hook.damage < 0.6, "{kind:?}");
+                assert!(hook.drag > 2.0 * 2.6, "{kind:?}");
+                // A miss is a real opening, and it is not thrown at once
+                // again.
+                assert!(hook.recover >= 1.2, "{kind:?}");
+                assert!(hook.wait > 2.0 * (hook.windup + hook.recover), "{kind:?}");
+            }
+            // One trick to a kind, among the ordinary ones.
+            if def.rank == Rank::Ordinary {
+                let tricks = [
+                    def.charge.is_some(),
+                    def.burst.is_some(),
+                    def.guard.is_some(),
+                    def.skirmish.is_some(),
+                    def.lob.is_some(),
+                    def.hook.is_some(),
+                ];
+                assert!(tricks.iter().filter(|&&t| t).count() <= 1, "{kind:?}");
+            }
             assert_eq!(kind.is_boss_tier(), def.rank != Rank::Ordinary, "{kind:?}");
             assert_eq!(kind.is_boss(), def.rank == Rank::Boss, "{kind:?}");
         }
@@ -1366,6 +1443,11 @@ mod tests {
                 def.spell.map(|s| s.tell),
                 def.summons.map(|s| s.tell),
                 def.summons.map(|s| s.sound),
+                def.guard.map(|g| g.sound),
+                def.lob.map(|l| l.tell),
+                def.lob.map(|l| l.sound),
+                def.hook.map(|h| h.tell),
+                def.hook.map(|h| h.sound),
             ]
             .into_iter()
             .flatten()
