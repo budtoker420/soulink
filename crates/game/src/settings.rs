@@ -1,24 +1,26 @@
 //! The player's settings: the frame rate cap, how many lines of pixels the
-//! world is drawn in, mouse sensitivity, the sound volume and whether
-//! Discord is told what the player is doing (Rich Presence). Changed on the
-//! pause screen ([`crate::settings_ui`]) and kept between runs in a small
-//! text file of `key = value` lines:
+//! world is drawn in, whether the game covers the whole screen or runs in a
+//! window, mouse sensitivity, the sound volume and whether Discord is told
+//! what the player is doing (Rich Presence). Changed on the pause screen
+//! ([`crate::settings_ui`]) and kept between runs in a small text file of
+//! `key = value` lines:
 //!
 //! ```text
 //! fps_cap = vsync
 //! screen_lines = native
+//! fullscreen = off
 //! mouse_sensitivity = 1.00
 //! volume = 100
 //! discord_presence = on
 //! ```
 //!
-//! `discord_presence` is `on` or `off` (read in any case, and `true`,
-//! `yes` and `1` or `false`, `no` and `0` too). One more line may be added
-//! by hand, `discord_app_id = ` and the number of a Discord application of
-//! the player's own, for the game to appear in Discord under that in place
-//! of the one built in. It must be a whole number above zero, or the line
-//! counts for nothing. It is set in the file only, never on a screen, and
-//! written back only when there is one.
+//! `fullscreen` and `discord_presence` are `on` or `off` (read in any case,
+//! and `true`, `yes` and `1` or `false`, `no` and `0` too). One more line
+//! may be added by hand, `discord_app_id = ` and the number of a Discord
+//! application of the player's own, for the game to appear in Discord under
+//! that in place of the one built in. It must be a whole number above zero,
+//! or the line counts for nothing. It is set in the file only, never on a
+//! screen, and written back only when there is one.
 //!
 //! The file lives in the user's config folder, found from the environment
 //! when the game starts ([`default_path`]). Reading it never fails: a
@@ -70,6 +72,7 @@ const FILE_NAME: &str = "settings.cfg";
 
 const KEY_FPS: &str = "fps_cap";
 const KEY_SCREEN_LINES: &str = "screen_lines";
+const KEY_FULLSCREEN: &str = "fullscreen";
 const KEY_SENSITIVITY: &str = "mouse_sensitivity";
 const KEY_VOLUME: &str = "volume";
 const KEY_DISCORD: &str = "discord_presence";
@@ -83,6 +86,9 @@ pub struct Settings {
     /// How many lines of pixels the world is drawn in, `None` for the
     /// window's own: always one of [`SCREEN_LINES_CHOICES`].
     pub screen_lines: Option<u32>,
+    /// Whether the game covers the whole screen, with no frame round it,
+    /// rather than running in a window.
+    pub fullscreen: bool,
     /// Mouse look speed as a multiple of the default, [`SENSITIVITY_MIN`]
     /// to [`SENSITIVITY_MAX`] in [`SENSITIVITY_STEP`]s.
     pub sensitivity: f32,
@@ -97,11 +103,13 @@ pub struct Settings {
 
 impl Default for Settings {
     /// What the game did before it had settings: vsync, the world drawn at
-    /// the window's own size, the turn rate it was tuned at, full volume.
+    /// the window's own size, a window and not the whole screen, the turn
+    /// rate it was tuned at, full volume.
     fn default() -> Self {
         Self {
             fps: FrameCap::Vsync,
             screen_lines: None,
+            fullscreen: false,
             sensitivity: 1.0,
             volume: VOLUME_MAX,
             discord: true,
@@ -152,6 +160,14 @@ impl Settings {
         let before = self.screen_lines;
         self.screen_lines = SCREEN_LINES_CHOICES[i as usize];
         self.screen_lines != before
+    }
+
+    /// Has the game cover the whole screen, or run in a window. True if it
+    /// changed.
+    pub fn set_fullscreen(&mut self, on: bool) -> bool {
+        let before = self.fullscreen;
+        self.fullscreen = on;
+        self.fullscreen != before
     }
 
     /// Sets the sensitivity to the step nearest `x`, kept in range. True if
@@ -208,6 +224,7 @@ impl Settings {
                 KEY_SCREEN_LINES => {
                     s.screen_lines = parse_screen_lines(value).unwrap_or(s.screen_lines)
                 }
+                KEY_FULLSCREEN => s.fullscreen = parse_on_off(value).unwrap_or(s.fullscreen),
                 KEY_SENSITIVITY => {
                     if let Ok(x) = value.parse::<f32>() {
                         s.set_sensitivity(x);
@@ -236,11 +253,14 @@ impl Settings {
             FrameCap::Fps(n) => n.to_string(),
         };
         let lines = screen_lines_text(self.screen_lines);
-        let discord = if self.discord { "on" } else { "off" };
+        let fullscreen = on_off_text(self.fullscreen);
+        let discord = on_off_text(self.discord);
         let mut text = format!(
             "# Dungeon Engine settings. fps_cap is vsync, unlimited or a number\n\
              # of frames a second; screen_lines is native or how many lines of\n\
              # pixels to draw the world in (720, 540, 480 or 360);\n\
+             # fullscreen is on or off, whether the game covers the whole\n\
+             # screen or runs in a window;\n\
              # mouse_sensitivity is a multiple of the default\n\
              # ({SENSITIVITY_MIN:.1} to {SENSITIVITY_MAX:.1}); volume is a percentage;\n\
              # discord_presence is on or off, whether Discord shows what you\n\
@@ -249,6 +269,7 @@ impl Settings {
              # under in place of the game's. Leave it out to use the game's.\n\
              {KEY_FPS} = {fps}\n\
              {KEY_SCREEN_LINES} = {lines}\n\
+             {KEY_FULLSCREEN} = {fullscreen}\n\
              {KEY_SENSITIVITY} = {:.2}\n\
              {KEY_VOLUME} = {}\n\
              {KEY_DISCORD} = {discord}\n",
@@ -296,6 +317,11 @@ fn parse_on_off(value: &str) -> Option<bool> {
         "off" | "false" | "no" | "0" => Some(false),
         _ => None,
     }
+}
+
+/// On or off as the file writes them.
+fn on_off_text(on: bool) -> &'static str {
+    if on { "on" } else { "off" }
 }
 
 /// A Discord application id from the file: digits only (no sign, no
@@ -462,6 +488,7 @@ mod tests {
         let s = Settings::default();
         assert_eq!(s.fps, FrameCap::Vsync);
         assert_eq!(s.screen_lines, None, "the window's own size: off");
+        assert!(!s.fullscreen, "a window");
         assert_eq!(s.sensitivity, 1.0);
         assert_eq!(s.volume, 100);
         assert_eq!(s.volume_gain(), 1.0);
@@ -477,6 +504,7 @@ mod tests {
             cases.push(Settings {
                 fps,
                 screen_lines: SCREEN_LINES_CHOICES[i % SCREEN_LINES_CHOICES.len()],
+                fullscreen: i % 4 < 2,
                 sensitivity: snap_sensitivity(0.2 + 0.35 * i as f32),
                 volume: (i as u32 * 13) % 101,
                 discord: i % 2 == 0,
@@ -486,6 +514,7 @@ mod tests {
         cases.push(Settings {
             fps: FrameCap::Fps(144),
             screen_lines: Some(360),
+            fullscreen: true,
             sensitivity: SENSITIVITY_MIN,
             volume: 0,
             discord: false,
@@ -502,6 +531,7 @@ mod tests {
         let text = Settings {
             fps: FrameCap::Fps(165),
             screen_lines: Some(480),
+            fullscreen: true,
             sensitivity: 1.25,
             volume: 40,
             ..Settings::default()
@@ -509,11 +539,13 @@ mod tests {
         .to_text();
         assert!(text.contains("\nfps_cap = 165\n"), "{text}");
         assert!(text.contains("\nscreen_lines = 480\n"), "{text}");
+        assert!(text.contains("\nfullscreen = on\n"), "{text}");
         assert!(text.contains("\nmouse_sensitivity = 1.25\n"), "{text}");
         assert!(text.contains("\nvolume = 40\n"), "{text}");
         assert!(text.ends_with("\ndiscord_presence = on\n"), "{text}");
         let text = Settings::default().to_text();
         assert!(text.contains("\nscreen_lines = native\n"), "{text}");
+        assert!(text.contains("\nfullscreen = off\n"), "{text}");
         let text = Settings {
             discord: false,
             discord_app_id: Some(u64::MAX),
@@ -538,14 +570,15 @@ mod tests {
             .join("\n");
         assert!(comment.contains("discord_presence"), "{comment}");
         assert!(comment.contains("discord_app_id"), "{comment}");
-        // ...but only presence gets a line of its own: one line more than
-        // the four there were, and no id.
+        // ...but only presence gets a line of its own: a line for each
+        // setting the pause screen has, and no id.
         let lines: Vec<_> = text.lines().filter(|l| !l.starts_with('#')).collect();
         assert_eq!(
             lines,
             [
                 "fps_cap = vsync",
                 "screen_lines = native",
+                "fullscreen = off",
                 "mouse_sensitivity = 1.00",
                 "volume = 100",
                 "discord_presence = on",
@@ -637,6 +670,86 @@ mod tests {
                 ..Settings::default()
             }
         );
+    }
+
+    #[test]
+    fn fullscreen_is_read_leniently_and_nonsense_is_the_default() {
+        let full = |v: &str| Settings::parse(&format!("fullscreen = {v}")).fullscreen;
+        for v in [
+            "on", "ON", "On", "true", "TRUE", "yes", "Yes", "1", "  on  ",
+        ] {
+            assert!(full(v), "{v:?}");
+        }
+        for v in [
+            "off", "OFF", "Off", "false", "False", "no", "NO", "0", "\toff",
+        ] {
+            assert!(!full(v), "{v:?}");
+        }
+        // Nonsense keeps the default, or what an earlier line said.
+        for v in ["", "maybe", "2", "-1", "o n", "onn", "borderless", "y", "t"] {
+            assert!(!full(v), "{v:?}");
+        }
+        assert!(Settings::parse("fullscreen = on\nfullscreen = sure").fullscreen);
+        assert!(!Settings::parse("fullscreen = on\nfullscreen = no").fullscreen);
+        // The key is exact, as every key is.
+        assert!(!Settings::parse("FULLSCREEN = on").fullscreen);
+        // Nonsense in it leaves the rest untouched.
+        let s = Settings::parse("volume = 40\nfullscreen = sometimes\ndiscord_presence = off");
+        assert_eq!(
+            s,
+            Settings {
+                volume: 40,
+                discord: false,
+                ..Settings::default()
+            }
+        );
+        // The comment at the top of the file tells of it.
+        let text = Settings::default().to_text();
+        assert!(
+            text.lines()
+                .any(|l| l.starts_with('#') && l.contains("fullscreen is on or off")),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_file_from_before_fullscreen_reads_as_a_window() {
+        // As an earlier build wrote it, word for word.
+        let old = "# Dungeon Engine settings. fps_cap is vsync, unlimited or a number\n\
+                   # of frames a second; screen_lines is native or how many lines of\n\
+                   # pixels to draw the world in (720, 540, 480 or 360);\n\
+                   # mouse_sensitivity is a multiple of the default\n\
+                   # (0.2 to 3.0); volume is a percentage;\n\
+                   # discord_presence is on or off, whether Discord shows what you\n\
+                   # are doing in the game. A line discord_app_id = a number may be\n\
+                   # added: the id of a Discord application of your own, to show\n\
+                   # under in place of the game's. Leave it out to use the game's.\n\
+                   fps_cap = 144\n\
+                   screen_lines = 480\n\
+                   mouse_sensitivity = 1.25\n\
+                   volume = 40\n\
+                   discord_presence = off\n\
+                   discord_app_id = 42\n";
+        let s = Settings::parse(old);
+        assert_eq!(
+            s,
+            Settings {
+                fps: FrameCap::Fps(144),
+                screen_lines: Some(480),
+                fullscreen: false,
+                sensitivity: 1.25,
+                volume: 40,
+                discord: false,
+                discord_app_id: Some(42),
+            }
+        );
+        // Written again, it gains the line and keeps the rest.
+        let again = s.to_text();
+        assert!(
+            again.contains("\nscreen_lines = 480\nfullscreen = off\nmouse_sensitivity = 1.25\n"),
+            "{again}"
+        );
+        assert_eq!(Settings::parse(&again), s);
     }
 
     #[test]
@@ -800,6 +913,14 @@ mod tests {
         assert!(!s.set_discord(false), "already off");
         assert!(s.set_discord(true));
         assert!(s.discord);
+
+        assert!(!s.fullscreen);
+        assert!(!s.set_fullscreen(false), "already off");
+        assert!(s.set_fullscreen(true));
+        assert!(s.fullscreen);
+        assert!(!s.set_fullscreen(true), "already on");
+        assert!(s.set_fullscreen(false));
+        assert!(!s.fullscreen);
     }
 
     #[test]
@@ -884,6 +1005,7 @@ mod tests {
         let s = Settings {
             fps: FrameCap::Fps(120),
             screen_lines: Some(540),
+            fullscreen: true,
             sensitivity: 0.75,
             volume: 64,
             discord: false,
@@ -895,6 +1017,7 @@ mod tests {
         let s2 = Settings {
             volume: 3,
             screen_lines: None,
+            fullscreen: false,
             discord: true,
             discord_app_id: None,
             ..s
@@ -936,6 +1059,10 @@ mod tests {
         prefs.touch();
         prefs.save_if_changed();
         assert_eq!(Prefs::at(path.clone()).values.screen_lines, Some(540));
+        prefs.values.set_fullscreen(true);
+        prefs.touch();
+        prefs.save_if_changed();
+        assert!(Prefs::at(path.clone()).values.fullscreen);
         prefs.values.set_discord(false);
         prefs.touch();
         prefs.save_if_changed();
