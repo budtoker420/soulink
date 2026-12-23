@@ -33,6 +33,7 @@ fn limb(art: &mut Art, above: &[(f32, f32, f32, f32)], m: Mat) {
 /// at every joint, forked at the head like a tuning fork round a hanging
 /// crystal. About 1.1 long.
 pub(super) fn stave(art: &mut Art) {
+    let (iron, wire) = (art.fitting(HEAD), art.fitting(GOLD));
     // The timber: square, its corners just off, the runes on both flats.
     let square = |art: &mut Art, y0: f32, y1: f32, h0: f32, h1: f32| {
         let first = art.mesh.vertices.len();
@@ -60,7 +61,7 @@ pub(super) fn stave(art: &mut Art) {
     grip(art, ID, -0.07, 0.07, 0.0205);
     square(art, 0.12, 0.62, 0.0225, 0.0255);
     for (y, h) in [(0.1, 0.0258), (0.605, 0.0292)] {
-        art.cuboid(Vec3::Y * (y + 0.0125), Vec3::new(0.86 * h, 0.0125, h), HEAD);
+        art.cuboid(Vec3::Y * (y + 0.0125), Vec3::new(0.86 * h, 0.0125, h), iron);
     }
     // The fork, its tines shod.
     for s in [-1.0f32, 1.0] {
@@ -78,7 +79,7 @@ pub(super) fn stave(art: &mut Art) {
             (p(0.862, 0.0445), 0.0155, 0.0155),
             (p(0.905, 0.034), 0.0, 0.0),
         ];
-        art.sweep(&shoe, 4, PI / 4.0, Vec3::X, true, HEAD);
+        art.sweep(&shoe, 4, PI / 4.0, Vec3::X, true, iron);
         // Wires that hold the crystal between them.
         for (y, to) in [(0.7, 0.722), (0.812, 0.79)] {
             art.beam(
@@ -86,16 +87,40 @@ pub(super) fn stave(art: &mut Art) {
                 p(to, 0.016),
                 Vec2::splat(0.0024),
                 Vec2::splat(0.0024),
-                GOLD,
+                wire,
             );
         }
     }
     crystal(art, Vec3::Y * 0.678, Vec3::Y * 0.845, 0.0315);
+    // A better one's crystal does not only hang: it stands in a cup on a
+    // stem of the wire's metal.
+    if art.jewelled() {
+        turned_metal(
+            art,
+            &[
+                (0.626, 0.0062),
+                (0.66, 0.0045),
+                (0.672, 0.0092),
+                (0.692, 0.0098),
+            ],
+            6,
+            wire,
+        );
+    }
+    // A legendary one's column of runes runs between two threads of inlay.
+    for z in [-0.86f32, 0.86] {
+        let at = |y: f32| {
+            let h = 0.0225 + 0.003 * (y - 0.12) / 0.5;
+            (Vec3::new(0.0, y, z * h), 0.8 * h)
+        };
+        thread(art, &[at(0.13), at(0.6)], 0.002);
+    }
 }
 
 /// A crook: a shepherd's staff bent round at its head into a hook, with a
 /// crystal in a cage of wire hung in the bend. About 1.12 long.
 pub(super) fn crook(art: &mut Art) {
+    let brass = art.fitting(GOLD);
     let pale = Mat::new(layer::WOOD, 0.92, 0.8, 0.7);
     turned(art, ID, &[(-0.235, 0.0178), (0.56, 0.0172)], false, pale);
     butt(art, ID, -0.25, 0.0178);
@@ -123,7 +148,7 @@ pub(super) fn crook(art: &mut Art) {
         a.with_grain(Vec3::Y, |a| a.sweep(&bend, 7, 0.0, Vec3::X, false, pale));
     });
     corded(art, 0.5, 0.56, 0.0192, Vec3::new(0.5, 0.56, 0.42));
-    hooped(art, ID, 0.585, 0.6, 0.02, GOLD);
+    hooped(art, ID, 0.585, 0.6, 0.02, brass);
     // The crystal hangs plumb in the hook.
     let z = -0.04;
     link(
@@ -133,14 +158,14 @@ pub(super) fn crook(art: &mut Art) {
         true,
         Vec2::new(0.0085, 0.013),
         (0.0028, 6),
-        GOLD,
+        brass,
     );
     art.lathe(
         Affine3A::from_translation(Vec3::new(0.0, 0.0, z)),
         &[(0.846, 0.013), (0.852, 0.0145), (0.866, 0.0055)],
         6,
         0.0,
-        GOLD,
+        brass,
     );
     crystal(
         art,
@@ -148,11 +173,38 @@ pub(super) fn crook(art: &mut Art) {
         Vec3::new(0.0, 0.736, z),
         0.0265,
     );
+    // A better one's crystal hangs in a cage of the same wire, drawn in
+    // under its point.
+    if art.jewelled() {
+        for k in 0..3 {
+            let a = PI / 2.0 + TAU * k as f32 / 3.0;
+            let out = Vec3::new(a.sin(), 0.0, -a.cos());
+            let at = |y: f32, r: f32| Vec3::new(0.0, y, z) + out * r;
+            let wire = [
+                (at(0.86, 0.0075), 0.0022, 0.0022),
+                (at(0.82, 0.0288), 0.0022, 0.0022),
+                (at(0.786, 0.0262), 0.0022, 0.0022),
+                (at(0.727, 0.0), 0.0024, 0.0024),
+            ];
+            art.sweep(&wire, 3, 0.0, Vec3::Y.cross(out), true, brass);
+        }
+    }
+    // A better one has a second ring lower down, and a legendary one is
+    // lettered from there up to its cord.
+    fine_band(art, 0.33, 0.349, 0.0208);
+    letters(
+        art,
+        (Vec3::Y * 0.359, 0.0162),
+        (Vec3::Y * 0.485, 0.0161),
+        0.0115,
+        6,
+    );
 }
 
 /// A crosier: a bishop's staff, its head a whole turn and a half of gilt
 /// curling in on a crystal, over a jewelled knop. About 1.15 long.
 pub(super) fn crosier(art: &mut Art) {
+    let gold = art.fitting(GOLD);
     turned(
         art,
         ID,
@@ -163,7 +215,7 @@ pub(super) fn crosier(art: &mut Art) {
     butt(art, ID, -0.25, 0.0172);
     grip(art, ID, -0.07, 0.07, 0.0202);
     for y in [0.2, 0.38] {
-        hooped(art, ID, y, y + 0.018, 0.02, GOLD);
+        hooped(art, ID, y, y + 0.018, 0.02, gold);
     }
     gilded(
         art,
@@ -202,10 +254,11 @@ pub(super) fn crosier(art: &mut Art) {
         let r = 0.09 - 0.054 * (a + 0.32) / (1.38 * TAU);
         let foot = Vec3::new(0.0, eye.y, eye.x) + out * (r + 0.008);
         let lean = Vec3::new(0.0, a.cos(), -a.sin());
-        spike(art, foot, foot + out * 0.02 + lean * 0.014, 0.0085, GOLD);
+        spike(art, foot, foot + out * 0.02 + lean * 0.014, 0.0085, gold);
     }
     let c = Vec3::new(0.0, eye.y, eye.x);
-    art.revolve(
+    cut_crystal(
+        art,
         Affine3A::from_translation(c),
         &[
             (-0.031, 0.0),
@@ -215,8 +268,14 @@ pub(super) fn crosier(art: &mut Art) {
         ],
         6,
         PI / 6.0,
-        false,
-        CRYSTAL,
+    );
+    // A legendary one is lettered between its two rings.
+    letters(
+        art,
+        (Vec3::Y * 0.2285, 0.0158),
+        (Vec3::Y * 0.3585, 0.0155),
+        0.0117,
+        6,
     );
 }
 
@@ -318,6 +377,44 @@ pub(super) fn gnarlroot(art: &mut Art) {
         Vec3::new(-0.018, 0.566, 0.058),
         0.011,
     );
+    // A better one's small crystals are set in the wood with a claw of metal
+    // round each.
+    if art.jewelled() {
+        let claw = art.fitting(HEAD);
+        for (foot, tip, r) in [
+            (
+                Vec3::new(0.012, 0.565, -0.015),
+                Vec3::new(0.026, 0.618, -0.066),
+                0.0138,
+            ),
+            (
+                Vec3::new(-0.01, 0.52, 0.01),
+                Vec3::new(-0.018, 0.566, 0.058),
+                0.0118,
+            ),
+        ] {
+            art.revolve(
+                along(foot, tip, r, r),
+                &[(0.18, 1.12), (0.36, 1.05), (0.42, 0.86)],
+                6,
+                PI / 6.0,
+                false,
+                claw,
+            );
+        }
+    }
+    // It is ringed over the grip too, and a legendary one is lettered up its
+    // straightest length.
+    if art.jewelled() {
+        fine_band(art, 0.084, 0.104, 0.0238);
+    }
+    letters(
+        art,
+        (Vec3::new(0.0028, 0.211, -0.0038), 0.0216),
+        (Vec3::new(-0.005, 0.292, 0.0106), 0.0195),
+        0.0108,
+        4,
+    );
 }
 
 /// "Deathshead": a horned skull on a staff strung with the bones of its
@@ -403,7 +500,8 @@ pub(super) fn deathshead(art: &mut Art) {
     }
     // Eyes lit from within, deep in the painted sockets.
     art.mirrored(|a| {
-        a.revolve(
+        cut_crystal(
+            a,
             along(
                 Vec3::new(0.0225, 0.722, -0.0685),
                 Vec3::new(0.0225, 0.722, -0.08),
@@ -413,8 +511,6 @@ pub(super) fn deathshead(art: &mut Art) {
             &[(0.0, 0.0105), (1.0, 0.0)],
             5,
             0.0,
-            false,
-            CRYSTAL,
         );
     });
     // The jaw, dropped open: a chin, and a branch up to each ear.
@@ -458,6 +554,19 @@ pub(super) fn deathshead(art: &mut Art) {
         Vec3::new(0.0, 0.915, 0.03),
         0.027,
     );
+    // A better one has a ring below the bones of its neck with a stone in it,
+    // and a legendary one is lettered from there up to them.
+    if art.jewelled() {
+        fine_band(art, 0.347, 0.369, 0.0208);
+        set_stones(art, Vec3::new(0.0196, 0.358, 0.0), 0.0068, false);
+    }
+    letters(
+        art,
+        (Vec3::Y * 0.38, 0.0155),
+        (Vec3::Y * 0.507, 0.0153),
+        0.0115,
+        6,
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -477,6 +586,7 @@ fn wand_grip(art: &mut Art, r: f32) {
 /// A rod: a straight bar of black iron ringed with brass, finned at the
 /// head like a small mace, a crystal standing in the fins. About 0.45 long.
 pub(super) fn rod(art: &mut Art) {
+    let brass = art.fitting(GOLD);
     turned_metal(
         art,
         &[
@@ -487,7 +597,7 @@ pub(super) fn rod(art: &mut Art) {
             (-0.053, 0.0095),
         ],
         8,
-        GOLD,
+        brass,
     );
     wand_grip(art, 0.0122);
     turned_metal(
@@ -499,11 +609,11 @@ pub(super) fn rod(art: &mut Art) {
             (0.074, 0.0125),
         ],
         8,
-        GOLD,
+        brass,
     );
     art.revolve(ID, &[(0.07, 0.0112), (0.27, 0.0112)], 6, 0.0, false, HEAD);
     for y in [0.122, 0.178, 0.234] {
-        hooped(art, ID, y, y + 0.013, 0.0145, GOLD);
+        hooped(art, ID, y, y + 0.013, 0.0145, brass);
     }
     turned_metal(
         art,
@@ -514,7 +624,7 @@ pub(super) fn rod(art: &mut Art) {
             (0.292, 0.0145),
         ],
         8,
-        GOLD,
+        brass,
     );
     for k in 0..4 {
         art.plate(
@@ -530,11 +640,23 @@ pub(super) fn rod(art: &mut Art) {
         );
     }
     crystal(art, Vec3::Y * 0.284, Vec3::Y * 0.412, 0.0205);
+    crystal_pin(art, Vec3::Y * 0.284, Vec3::Y * 0.412, 0.0205);
+    // A legendary one is lettered on the flats between its rings.
+    for y in [0.077, 0.1385, 0.1945] {
+        letters(
+            art,
+            (Vec3::Y * y, 0.0098),
+            (Vec3::Y * (y + 0.04), 0.0098),
+            0.0108,
+            2,
+        );
+    }
 }
 
 /// A sceptre: gilt from end to end, a jewelled knop, and a crown of leaves
 /// round an orb of crystal under a little spire. About 0.45 long.
 pub(super) fn sceptre(art: &mut Art) {
+    let gold = art.fitting(GOLD);
     turned_metal(
         art,
         &[
@@ -546,7 +668,7 @@ pub(super) fn sceptre(art: &mut Art) {
             (-0.053, 0.0108),
         ],
         8,
-        GOLD,
+        gold,
     );
     wand_grip(art, 0.0118);
     // The stem, engraved, swelling at two knops.
@@ -571,7 +693,7 @@ pub(super) fn sceptre(art: &mut Art) {
             (0.289, 0.0335),
         ],
     );
-    turned_metal(art, &[(0.2888, 0.0335), (0.289, 0.0)], 8, GOLD);
+    turned_metal(art, &[(0.2888, 0.0335), (0.289, 0.0)], 8, gold);
     // The crown's leaves, standing round the orb and leaning out.
     for k in 0..6 {
         let a = TAU * (k as f32 + 0.5) / 6.0;
@@ -582,11 +704,12 @@ pub(super) fn sceptre(art: &mut Art) {
                 (Vec3::new(0.0, 0.314, -0.0395), 0.0105, 0.0024),
                 (Vec3::new(0.0, 0.342, -0.0515), 0.0, 0.0),
             ];
-            art.sweep(&leaf, 4, 0.0, Vec3::Z, false, GOLD);
+            art.sweep(&leaf, 4, 0.0, Vec3::Z, false, gold);
         });
     }
     art.smooth(30.0, |a| {
-        a.revolve(
+        cut_crystal(
+            a,
             ID,
             &[
                 (0.286, 0.0),
@@ -597,8 +720,6 @@ pub(super) fn sceptre(art: &mut Art) {
             ],
             6,
             0.0,
-            false,
-            CRYSTAL,
         );
     });
     turned_metal(
@@ -612,7 +733,15 @@ pub(super) fn sceptre(art: &mut Art) {
             (0.424, 0.0),
         ],
         6,
-        GOLD,
+        gold,
+    );
+    // A legendary one is lettered up the stem.
+    letters(
+        art,
+        (Vec3::Y * 0.095, 0.0094),
+        (Vec3::Y * 0.205, 0.0091),
+        0.0082,
+        7,
     );
 }
 
@@ -675,11 +804,30 @@ pub(super) fn talon(art: &mut Art) {
         });
     }
     crystal(art, Vec3::Y * 0.262, Vec3::Y * 0.386, 0.0275);
+    // A better one's leg is shod in a ring where it leaves the cord, and a
+    // legendary one's has letters let in among the scales.
+    if art.fine(Rarity::Rare) {
+        let ring = art.fitting(HEAD);
+        turned_metal(
+            art,
+            &[(0.079, 0.0136), (0.085, 0.0152), (0.092, 0.0132)],
+            7,
+            ring,
+        );
+    }
+    letters(
+        art,
+        (Vec3::new(0.0, 0.103, 0.0014), 0.0099),
+        (Vec3::new(0.0, 0.186, 0.0008), 0.01),
+        0.0086,
+        5,
+    );
 }
 
 /// "Antler": a stag's tine, forked twice, wired with brass, a crystal bound
 /// into its crown. About 0.45 long.
 pub(super) fn antler(art: &mut Art) {
+    let brass = art.fitting(GOLD);
     let horn = Mat::new(layer::BONE, 0.52, 0.44, 0.38);
     let pale = Mat::new(layer::BONE, 0.78, 0.76, 0.74);
     // The burr it was shed at.
@@ -750,7 +898,7 @@ pub(super) fn antler(art: &mut Art) {
         horn,
     );
     sweep(art, &[(0.362, 0.058, 0.0074), (0.418, 0.046, 0.0)], pale);
-    hooped(art, ID, 0.05, 0.066, 0.0138, GOLD);
+    hooped(art, ID, 0.05, 0.066, 0.0138, brass);
     let bind = |art: &mut Art, y0: f32, z0: f32, y1: f32, z1: f32, r: f32| {
         let wire = Mat {
             tint: Vec3::new(1.05, 0.78, 0.42),
@@ -776,12 +924,21 @@ pub(super) fn antler(art: &mut Art) {
         Vec3::new(0.0, 0.398, 0.005),
         0.0215,
     );
+    // A legendary one is lettered along the beam, over the brow tine.
+    letters(
+        art,
+        (Vec3::new(0.0, 0.14, 0.012), 0.0117),
+        (Vec3::new(0.0, 0.224, 0.0244), 0.0121),
+        0.0088,
+        5,
+    );
 }
 
 /// "Spindle": a spinner's spindle of dark turned wood, its whorl a disc of
 /// bone, wound full of blue thread, a crystal on its point. About 0.43
 /// long.
 pub(super) fn spindle(art: &mut Art) {
+    let brass = art.fitting(GOLD);
     let wood = Mat::new(layer::WOOD, 0.62, 0.48, 0.44);
     art.with_grain(Vec3::Y, |a| {
         turned_metal(
@@ -861,7 +1018,48 @@ pub(super) fn spindle(art: &mut Art) {
             (0.314, 0.0085),
         ],
         8,
-        GOLD,
+        brass,
     );
     crystal(art, Vec3::Y * 0.304, Vec3::Y * 0.405, 0.0178);
+    crystal_pin(art, Vec3::Y * 0.304, Vec3::Y * 0.405, 0.0178);
+    // A legendary one has a thread of inlay round the rim of its whorl.
+    let rim = |k: f32| {
+        let a = TAU * k / 12.0;
+        Vec3::new(a.sin(), 0.0, -a.cos())
+    };
+    for k in 0..12 {
+        let (a, b) = (rim(k as f32 + 0.5), rim(k as f32 + 1.5));
+        let line = [a, b].map(|p| p * 0.043 + Vec3::Y * 0.1);
+        inlay(art, &line, rim(k as f32 + 1.0), 0.0026, 0.7);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::items::WeaponKind;
+
+    #[test]
+    fn a_caster_s_crystal_is_frost_until_it_is_epic_and_then_it_glows() {
+        for kind in [WeaponKind::Staff, WeaponKind::Wand] {
+            for form in Form::of(kind) {
+                for rarity in Rarity::ALL {
+                    let mut art = Art::new(SWORD_DENSITY);
+                    art.rarity = rarity;
+                    super::super::build(form, &mut art);
+                    let any = |what: &dyn Fn(&Vertex) -> bool| art.mesh.vertices.iter().any(what);
+                    let frost =
+                        any(&|v| v.layer == layer::PLAIN && Vec3::from(v.tint) == CRYSTAL.tint);
+                    let glows = any(&|v| v.layer == LIT);
+                    let better = rarity as u32 >= Rarity::Epic as u32;
+                    assert_eq!(
+                        (frost, glows),
+                        (!better, better),
+                        "{} {rarity:?}",
+                        form.name()
+                    );
+                }
+            }
+        }
+    }
 }

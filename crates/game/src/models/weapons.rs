@@ -706,12 +706,28 @@ pub(super) fn bow(art: &mut Art) {
         Vec2::splat(0.0016),
         string,
     );
+    // A better bow's grip is held in a collar at either end, the upper one
+    // with a stone in it, and a legendary one is lettered up both limbs.
+    grip_collars(
+        art,
+        [
+            (0.056, 0.001, 0.015, 0.018),
+            (0.064, 0.0015, 0.0168, 0.0185),
+            (0.082, 0.0038, 0.0142, 0.0135),
+        ],
+    );
+    stones(art, Vec3::new(0.0146, 0.0715, 0.0025), 0.0056);
+    for s in [-1.0, 1.0] {
+        let at = |y: f32| (Vec3::new(0.0, s * y, bend(y)), 0.924 * size(y).0);
+        letters(art, at(0.1), at(0.192), 0.0095, 5);
+    }
 }
 
 /// A mage's staff: a gnarled, knotted shaft with an iron butt and a bound
 /// grip for the lower hand, splitting at the top into four roots that
 /// clutch a glowing crystal. About 1.05 long.
 pub(super) fn staff(art: &mut Art) {
+    let shoe = art.fitting(HEAD);
     let wood = Mat::new(layer::WOOD, 0.5, 0.48, 0.52);
     let root = Mat::new(layer::WOOD, 0.44, 0.42, 0.45);
 
@@ -741,7 +757,7 @@ pub(super) fn staff(art: &mut Art) {
         &[(-0.25, 0.016), (-0.2, 0.0228)],
         8,
         PI / 8.0,
-        HEAD,
+        shoe,
     );
     grip_wrap(art, Affine3A::IDENTITY, -0.07, 0.07, 0.0225);
 
@@ -770,18 +786,30 @@ pub(super) fn staff(art: &mut Art) {
             });
         });
     }
-    art.lathe(
+    cut_crystal(
+        art,
         Affine3A::IDENTITY,
         &[(0.652, 0.0), (0.712, 0.037), (0.75, 0.034), (0.855, 0.0)],
         6,
         PI / 6.0,
-        CRYSTAL,
+    );
+    crystal_pin(art, Vec3::Y * 0.652, Vec3::Y * 0.855, 0.036);
+    // A better staff has a ring of its shoe's metal under the roots, and a
+    // legendary one its maker's letters up the shaft.
+    fine_band(art, 0.583, 0.603, 0.0258);
+    letters(
+        art,
+        (Vec3::new(0.0032, 0.228, -0.0014), 0.0189),
+        (Vec3::new(-0.0065, 0.326, 0.0057), 0.0184),
+        0.0105,
+        5,
     );
 }
 
 /// A bone wand: a brass pommel, a bound grip, a tapering carved bone rod
 /// and a brass cup holding a small glowing crystal. About 0.39 long.
 pub(super) fn wand(art: &mut Art) {
+    let brass = art.fitting(GOLD);
     let bone = Mat::new(layer::BONE, 0.8, 0.74, 0.62);
     let id = Affine3A::IDENTITY;
     art.smooth(55.0, |a| {
@@ -796,7 +824,7 @@ pub(super) fn wand(art: &mut Art) {
             ],
             8,
             PI / 8.0,
-            GOLD,
+            brass,
         );
     });
     bound_grip(
@@ -817,7 +845,7 @@ pub(super) fn wand(art: &mut Art) {
             ],
             8,
             PI / 8.0,
-            GOLD,
+            brass,
         );
     });
     art.smooth(70.0, |a| {
@@ -841,7 +869,7 @@ pub(super) fn wand(art: &mut Art) {
     });
     // The cup and three little claws round the crystal.
     art.smooth(55.0, |a| {
-        a.lathe(id, &[(0.244, 0.0046), (0.257, 0.0075)], 8, PI / 8.0, GOLD);
+        a.lathe(id, &[(0.244, 0.0046), (0.257, 0.0075)], 8, PI / 8.0, brass);
     });
     for k in 0..3 {
         let a = TAU * k as f32 / 3.0;
@@ -851,16 +879,173 @@ pub(super) fn wand(art: &mut Art) {
             out * 0.0055 + Vec3::Y * 0.281,
             0.0022,
             3,
-            GOLD,
+            brass,
         );
     }
-    art.lathe(
+    cut_crystal(
+        art,
         id,
         &[(0.252, 0.0), (0.276, 0.0105), (0.315, 0.0)],
         6,
         0.0,
-        CRYSTAL,
     );
+    crystal_pin(art, Vec3::Y * 0.252, Vec3::Y * 0.315, 0.0105);
+    // A legendary wand is lettered up the rod, between its two beads.
+    letters(
+        art,
+        (Vec3::Y * 0.113, 0.0055),
+        (Vec3::Y * 0.166, 0.005),
+        0.0054,
+        5,
+    );
+}
+
+// ---------------------------------------------------------------------------
+// What makes the poles, the bows and the casters' things finer
+// ([`super::finery`]), for the plain ones here and their forms.
+
+/// How bright each facet of a caster's crystal is as it goes round, so that
+/// a glowing one still shows it was cut.
+const FACETS: [f32; 6] = [1.0, 0.72, 0.9, 0.64, 0.96, 0.78];
+
+/// A caster's crystal, turned through `profile` from its foot to its tip:
+/// frost blue ([`CRYSTAL`]), and on an epic or a legendary thing, whose cut
+/// stone it is, glowing, brighter from facet to facet and towards the tip.
+pub(super) fn cut_crystal(
+    art: &mut Art,
+    xf: Affine3A,
+    profile: &[(f32, f32)],
+    sides: usize,
+    phase: f32,
+) {
+    if !art.jewelled() {
+        art.revolve(xf, profile, sides, phase, false, CRYSTAL);
+        return;
+    }
+    let corner = |(y, r): (f32, f32), k: usize| {
+        let a = phase + TAU * k as f32 / sides as f32;
+        xf.transform_point3(Vec3::new(r * a.sin(), y, -r * a.cos()))
+    };
+    let last = (profile.len() - 2).max(1) as f32;
+    for (i, w) in profile.windows(2).enumerate() {
+        let high = 0.62 + 0.38 * i as f32 / last;
+        for k in 0..sides {
+            let k1 = (k + 1) % sides;
+            art.quad(
+                [
+                    corner(w[0], k1),
+                    corner(w[0], k),
+                    corner(w[1], k),
+                    corner(w[1], k1),
+                ],
+                glows(high * FACETS[(k + i) % FACETS.len()]),
+            );
+        }
+    }
+}
+
+/// The pin of metal a glowing crystal is grown on, hidden in it from its
+/// foot to its tip: what glows is drawn apart from the thing itself, which
+/// without its pin would end where its crystal begins. For the ones whose
+/// crystal is their very tip.
+pub(super) fn crystal_pin(art: &mut Art, foot: Vec3, tip: Vec3, r: f32) {
+    if !art.jewelled() {
+        return;
+    }
+    let m = art.fitting(HEAD);
+    art.revolve(
+        along(foot, tip, 1.0, 1.0),
+        &[(0.03, 0.0), (0.36, 0.55 * r), (1.0, 0.0)],
+        3,
+        0.0,
+        false,
+        m,
+    );
+}
+
+/// A band more round the haft than a plain thing has, from `y0` to `y1` and
+/// `r` out, of the fitting metal: a rare thing's, or a better one's.
+pub(super) fn fine_band(art: &mut Art, y0: f32, y1: f32, r: f32) {
+    if !art.fine(Rarity::Rare) {
+        return;
+    }
+    let m = art.fitting(HEAD);
+    art.smooth(40.0, |a| {
+        a.revolve(
+            Affine3A::IDENTITY,
+            &[(y0, 0.92 * r), ((y0 + y1) / 2.0, 1.03 * r), (y1, 0.92 * r)],
+            8,
+            PI / 8.0,
+            false,
+            m,
+        );
+    });
+}
+
+/// The collars a rare bow's grip, or a better one's, is held in: one round
+/// each limb through `rings`, `(how far out, how far back, half width, half
+/// depth)` from the grip outward.
+pub(super) fn grip_collars(art: &mut Art, rings: [(f32, f32, f32, f32); 3]) {
+    if !art.fine(Rarity::Rare) {
+        return;
+    }
+    let m = art.fitting(HEAD);
+    for s in [-1.0f32, 1.0] {
+        let path = rings.map(|(y, z, rx, rz)| (Vec3::new(0.0, s * y, z), rx, rz));
+        art.smooth(50.0, |a| a.sweep(&path, 8, PI / 8.0, Vec3::Z, false, m));
+    }
+}
+
+/// A stone standing out along `out` as [`stone`] sets one, but straight in
+/// the fitting metal under it, with only a thin rim round it if `rimmed`:
+/// for what has few triangles to spare. The rim takes twelve and the stone
+/// none, for all of it glows.
+pub(super) fn set_stone(art: &mut Art, at: Vec3, out: Vec3, r: f32, rimmed: bool) {
+    if !art.jewelled() {
+        return;
+    }
+    let out = out.normalize();
+    let xf = along(at - out * 0.3 * r, at + out * 0.7 * r, r, r);
+    if rimmed {
+        let rim = art.fitting(GOLD);
+        art.revolve(xf, &[(0.0, 1.4), (0.46, 1.02)], 6, 0.0, false, rim);
+    }
+    for (lo, hi, k) in [
+        ((0.22, 1.0), (0.82, 0.58), 0.7),
+        ((0.82, 0.58), (0.82, 0.0), 1.0),
+    ] {
+        art.revolve(xf, &[lo, hi], 6, 0.0, false, glows(k));
+    }
+}
+
+/// [`set_stone`] on either side of a thing, `at` and across from it.
+pub(super) fn set_stones(art: &mut Art, at: Vec3, r: f32, rimmed: bool) {
+    for side in [-1.0f32, 1.0] {
+        let p = Vec3::new(side * at.x, at.y, at.z);
+        set_stone(art, p, Vec3::X * side, r, rimmed);
+    }
+}
+
+/// A legendary thing's letters up either side of a haft, a limb or a stock:
+/// `count` of them, `size` across, along its middle line from `a` towards
+/// `b`, each end given with how far out to +-X its side is there.
+pub(super) fn letters(art: &mut Art, a: (Vec3, f32), b: (Vec3, f32), size: f32, count: usize) {
+    for side in [-1.0f32, 1.0] {
+        let at = |(p, x): (Vec3, f32)| p + Vec3::X * (side * x);
+        runes(art, at(a), at(b) - at(a), Vec3::X * side, size, count, 0.8);
+    }
+}
+
+/// A legendary thing's thread of inlay along either side of it, `wide`
+/// across, through `path`, given as [`letters`]' ends are.
+pub(super) fn thread(art: &mut Art, path: &[(Vec3, f32)], wide: f32) {
+    for side in [-1.0f32, 1.0] {
+        let line: Vec<Vec3> = path
+            .iter()
+            .map(|&(p, x)| p + Vec3::X * (side * x))
+            .collect();
+        inlay(art, &line, Vec3::X * side, wide, 0.7);
+    }
 }
 
 /// An arrow in flight along -Z: an iron broadhead on a socket, a birch
@@ -1006,6 +1191,7 @@ pub(super) fn bolt(art: &mut Art) {
 /// bound where the two hands hold it. Standing on its lower grip, a fifth
 /// of the way up: grip on the origin, the long end up +Y. About 1.17 long.
 pub(super) fn quarterstaff(art: &mut Art) {
+    let shoe = art.fitting(HEAD);
     let id = Affine3A::IDENTITY;
     let ash = Mat::new(layer::WOOD, 0.82, 0.7, 0.58);
     turned(art, id, &[(-0.2, 0.0165), (0.87, 0.0165)], false, ash);
@@ -1022,7 +1208,7 @@ pub(super) fn quarterstaff(art: &mut Art) {
             ],
             8,
             PI / 8.0,
-            HEAD,
+            shoe,
         );
         a.lathe(
             id,
@@ -1035,12 +1221,24 @@ pub(super) fn quarterstaff(art: &mut Art) {
             ],
             8,
             PI / 8.0,
-            HEAD,
+            shoe,
         );
     });
     // Where the hands go: the lower at the origin, the upper a forearm on.
     grip_wrap(art, id, -0.07, 0.07, 0.0185);
     grip_wrap(art, id, 0.3, 0.4, 0.0185);
+    // A better staff is banded inside its shoes, with a stone in the upper
+    // one; a legendary one is lettered above the hands.
+    fine_band(art, 0.822, 0.841, 0.02);
+    fine_band(art, -0.166, -0.147, 0.02);
+    stones(art, Vec3::new(0.0172, 0.89, 0.0), 0.0078);
+    letters(
+        art,
+        (Vec3::Y * 0.409, 0.01535),
+        (Vec3::Y * 0.54, 0.01535),
+        0.0115,
+        6,
+    );
 }
 
 #[cfg(test)]

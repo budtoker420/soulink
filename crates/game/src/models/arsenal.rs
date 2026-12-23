@@ -517,15 +517,15 @@ fn barked(art: &mut Art, path: &[(Vec3, f32, f32)], sides: usize, m: Mat) {
 }
 
 /// A six-sided crystal, standing on `foot`, widest a third of the way up:
-/// the frost blue that every caster's is.
+/// the frost blue that every caster's is, or glowing on a better thing
+/// ([`cut_crystal`]).
 fn crystal(art: &mut Art, foot: Vec3, tip: Vec3, r: f32) {
-    art.revolve(
+    cut_crystal(
+        art,
         along(foot, tip, 1.0, 1.0),
         &[(0.0, 0.0), (0.32, r), (0.55, 0.88 * r), (1.0, 0.0)],
         6,
         PI / 6.0,
-        false,
-        CRYSTAL,
     );
 }
 

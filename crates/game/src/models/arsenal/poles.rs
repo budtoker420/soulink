@@ -20,6 +20,7 @@ fn two_grips(art: &mut Art, r: f32) {
 /// A bo: a length of cane, its joints showing all the way up it, bound in
 /// dark cord at both hands and whipped at both ends. About 1.15 long.
 pub(super) fn bo(art: &mut Art) {
+    let cap = art.fitting(IVORY);
     // Two lengths of the patch: six joints up the pole.
     const LENGTHS: usize = 2;
     let (foot, head) = (-0.24f32, 0.92f32);
@@ -51,19 +52,31 @@ pub(super) fn bo(art: &mut Art) {
             7,
             0.0,
             false,
-            IVORY,
+            cap,
         );
     }
+    // A better one has a band under its upper whipping, with a stone in it,
+    // and caps of the same; a legendary one is lettered between two joints.
+    fine_band(art, 0.86, 0.883, 0.0212);
+    set_stones(art, Vec3::new(0.0198, 0.8715, 0.0), 0.0072, false);
+    letters(
+        art,
+        (Vec3::Y * 0.454, 0.0175),
+        (Vec3::Y * 0.612, 0.0175),
+        0.0115,
+        7,
+    );
 }
 
 /// A longstaff: black oak bound at every hand's breadth with iron, its
 /// head a studded ball. About 1.2 long.
 pub(super) fn longstaff(art: &mut Art) {
+    let (iron, stud) = (art.fitting(HEAD), art.fitting(GREY));
     turned(art, ID, &[(-0.27, 0.0172), (0.9, 0.0165)], false, OAK);
     butt(art, ID, -0.29, 0.0172);
     two_grips(art, 0.0186);
     for y in [0.13, 0.215, 0.5, 0.6, 0.7] {
-        hooped(art, ID, y, y + 0.022, 0.0202, HEAD);
+        hooped(art, ID, y, y + 0.022, 0.0202, iron);
     }
     turned_iron(
         art,
@@ -75,7 +88,7 @@ pub(super) fn longstaff(art: &mut Art) {
             (0.884, 0.02),
         ],
         8,
-        HEAD,
+        iron,
     );
     art.smooth(50.0, |a| {
         a.ball(Vec3::Y * 0.921, Vec3::splat(0.044), 8, 6, HEAD)
@@ -91,11 +104,21 @@ pub(super) fn longstaff(art: &mut Art) {
                 4,
                 0.0,
                 false,
-                GREY,
+                stud,
             );
         }
     }
     spike(art, Vec3::Y * 0.96, Vec3::Y * 0.995, 0.0135, GREY);
+    // A better one's stone is in the collar its head stands on, and a
+    // legendary one is lettered between its upper hand and the next band.
+    set_stones(art, Vec3::new(0.0205, 0.829, 0.0), 0.009, false);
+    letters(
+        art,
+        (Vec3::Y * 0.41, 0.01565),
+        (Vec3::Y * 0.492, 0.0156),
+        0.011,
+        4,
+    );
 }
 
 /// A khakkhara: a pilgrim monk's staff, topped with a pointed hoop of
@@ -120,7 +143,8 @@ pub(super) fn khakkhara(art: &mut Art) {
         ],
     );
     // The hoop: two bows meeting over a small spire.
-    let brass = Mat::new(layer::STEEL, 0.8, 0.56, 0.24);
+    let brass = art.fitting(Mat::new(layer::STEEL, 0.8, 0.56, 0.24));
+    let ring = art.fitting(GOLD);
     for s in [-1.0f32, 1.0] {
         let bow: Vec<_> = [
             (0.798, 0.004),
@@ -144,28 +168,43 @@ pub(super) fn khakkhara(art: &mut Art) {
                 true,
                 Vec2::new(0.0235, 0.026),
                 (0.0048, 7),
-                GOLD,
+                ring,
             );
         }
     }
     // The post up the middle, a jewel of a knob on it, and the spire.
-    turned_iron(
-        art,
-        &[
-            (0.8, 0.0055),
-            (0.842, 0.0055),
-            (0.856, 0.0165),
-            (0.872, 0.0165),
-            (0.886, 0.0),
-        ],
-        6,
-        brass,
-    );
+    // On a better staff there is a stone in the knob: it is turned a flat
+    // to either side to take it.
+    let turn = if art.jewelled() { 0.0 } else { PI / 6.0 };
+    art.smooth(55.0, |a| {
+        a.revolve(
+            ID,
+            &[
+                (0.8, 0.0055),
+                (0.842, 0.0055),
+                (0.856, 0.0165),
+                (0.872, 0.0165),
+                (0.886, 0.0),
+            ],
+            6,
+            turn,
+            false,
+            brass,
+        );
+    });
+    set_stones(art, Vec3::new(0.0143, 0.864, 0.0), 0.0082, false);
     turned_iron(
         art,
         &[(0.962, 0.0), (0.968, 0.0115), (0.98, 0.0095), (1.02, 0.0)],
         6,
         brass,
+    );
+    letters(
+        art,
+        (Vec3::Y * 0.409, 0.0152),
+        (Vec3::Y * 0.54, 0.0151),
+        0.0115,
+        6,
     );
 }
 
@@ -234,15 +273,27 @@ pub(super) fn jo(art: &mut Art) {
         0.0205,
         MADDER,
     );
+    // A better one has a band under its upper cap, with a stone in it, and a
+    // legendary one is lettered between its cords.
+    fine_band(art, 0.642, 0.664, 0.0214);
+    stones(art, Vec3::new(0.02, 0.653, 0.0), 0.0066);
+    letters(
+        art,
+        (Vec3::Y * 0.411, 0.0173),
+        (Vec3::Y * 0.51, 0.0169),
+        0.0107,
+        5,
+    );
 }
 
 /// A bourdon: a pilgrim's staff, turned with two knobs near its head, a
 /// gourd for water hung from a hook between them and a scallop shell
 /// tied under it. About 1.2 long.
 pub(super) fn bourdon(art: &mut Art) {
+    let iron = art.fitting(HEAD);
     let pale = Mat::new(layer::WOOD, 0.92, 0.82, 0.74);
     turned(art, ID, &[(-0.24, 0.0178), (0.7, 0.0165)], false, pale);
-    spike(art, Vec3::Y * -0.235, Vec3::Y * -0.3, 0.0172, HEAD);
+    spike(art, Vec3::Y * -0.235, Vec3::Y * -0.3, 0.0172, iron);
     two_grips(art, 0.0186);
     art.with_grain(Vec3::Y, |a| {
         turned_iron(
@@ -274,7 +325,7 @@ pub(super) fn bourdon(art: &mut Art) {
     .into_iter()
     .map(|(y, z)| (Vec3::new(0.0, y, z), 0.0042, 0.0042))
     .collect();
-    art.sweep(&hook, 4, 0.0, Vec3::Y, true, HEAD);
+    art.sweep(&hook, 4, 0.0, Vec3::Y, true, iron);
     link(
         art,
         Vec3::new(0.0, 0.822, -0.057),
@@ -322,6 +373,16 @@ pub(super) fn bourdon(art: &mut Art) {
             }
         }
     }
+    // A better one's stone is let into its upper knob; a legendary one is
+    // lettered below the shell.
+    set_stones(art, Vec3::new(0.0351, 0.911, 0.0), 0.0098, true);
+    letters(
+        art,
+        (Vec3::Y * 0.409, 0.0159),
+        (Vec3::Y * 0.525, 0.0158),
+        0.0118,
+        5,
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -329,6 +390,7 @@ pub(super) fn bourdon(art: &mut Art) {
 
 /// A spear's haft from its iron foot up to `top`, bound for both hands.
 fn shaft(art: &mut Art, top: f32, r: f32, wood: Mat) {
+    let iron = art.fitting(HEAD);
     turned_iron(
         art,
         &[
@@ -338,7 +400,7 @@ fn shaft(art: &mut Art, top: f32, r: f32, wood: Mat) {
             (-0.215, 1.08 * r),
         ],
         8,
-        HEAD,
+        iron,
     );
     turned(art, ID, &[(-0.228, r), (top, 0.92 * r)], false, wood);
     grip(art, ID, -0.07, 0.07, 1.08 * r);
@@ -347,6 +409,7 @@ fn shaft(art: &mut Art, top: f32, r: f32, wood: Mat) {
 
 /// The socket a head stands on, from `y0` up to `y1`.
 fn socket(art: &mut Art, y0: f32, y1: f32, r: f32) {
+    let iron = art.fitting(HEAD);
     turned_iron(
         art,
         &[
@@ -356,7 +419,20 @@ fn socket(art: &mut Art, y0: f32, y1: f32, r: f32) {
             (y1, 0.8 * r),
         ],
         8,
-        HEAD,
+        iron,
+    );
+}
+
+/// A legendary spear's letters up a haft of `r` (see [`shaft`]), above the
+/// upper hand.
+fn haft_letters(art: &mut Art, r: f32, size: f32, count: usize) {
+    let side = 0.924 * r;
+    letters(
+        art,
+        (Vec3::Y * 0.39, 0.96 * side),
+        (Vec3::Y * 0.505, 0.95 * side),
+        size,
+        count,
     );
 }
 
@@ -364,9 +440,10 @@ fn socket(art: &mut Art, y0: f32, y1: f32, r: f32) {
 /// bodkin's on strips of iron that run far down the haft, so that no sword
 /// can lop it. About 1.28 long.
 pub(super) fn pike(art: &mut Art) {
+    let iron = art.fitting(HEAD);
     shaft(art, 0.86, 0.0152, HAFT);
     for (y, r) in [(0.56, 0.0172), (0.69, 0.017)] {
-        hooped(art, ID, y, y + 0.016, r, HEAD);
+        hooped(art, ID, y, y + 0.016, r, iron);
     }
     for turn in [0.0, PI / 2.0] {
         art.transformed(Affine3A::from_rotation_y(turn), |a| {
@@ -374,7 +451,7 @@ pub(super) fn pike(art: &mut Art) {
                 a.block(
                     Vec3::new(0.0118, 0.53, -0.0052),
                     Vec3::new(0.0166, 0.835, 0.0052),
-                    HEAD,
+                    iron,
                 );
             });
         });
@@ -394,11 +471,15 @@ pub(super) fn pike(art: &mut Art) {
         false,
         GREY,
     );
+    // A better one's stone is in its socket, over the strips.
+    stones(art, Vec3::new(0.0153, 0.8465, 0.0), 0.0062);
+    haft_letters(art, 0.0152, 0.0105, 5);
 }
 
 /// A partisan: a broad ox-tongue of a blade with two wings turned up at
 /// its foot, etched for parade, over a red tassel. About 1.25 long.
 pub(super) fn partisan(art: &mut Art) {
+    let gold = art.fitting(GOLD);
     shaft(art, 0.68, 0.0148, OAK);
     socket(art, 0.655, 0.735, 0.0152);
     // Half the head to each side, its edge outward, back to back.
@@ -463,9 +544,9 @@ pub(super) fn partisan(art: &mut Art) {
             (0.752, 0.0),
         ],
         8,
-        GOLD,
+        gold,
     );
-    hooped(art, ID, 0.638, 0.656, 0.0195, GOLD);
+    hooped(art, ID, 0.638, 0.656, 0.0195, gold);
     for (z, y) in [(-0.03f32, 0.552), (0.03, 0.546)] {
         tassel(
             art,
@@ -475,6 +556,9 @@ pub(super) fn partisan(art: &mut Art) {
             MADDER,
         );
     }
+    // A better one's stone is on the blade, where the wings spring from it.
+    stones(art, Vec3::new(0.0104, 0.776, 0.0), 0.0086);
+    haft_letters(art, 0.0148, 0.0102, 6);
 }
 
 /// A trident: three barbed tines on one crossbar. About 1.25 long.
@@ -516,11 +600,15 @@ pub(super) fn trident(art: &mut Art) {
             SWORD_STEEL.tint,
         );
     }
+    // A better one's stone is where the tines meet.
+    stones(art, Vec3::new(0.0119, 0.756, 0.0), 0.0076);
+    haft_letters(art, 0.0148, 0.0102, 6);
 }
 
 /// A harpoon: a barbed head on a long bare shank of iron, and its line made
 /// fast below and coiled down the haft. About 1.25 long.
 pub(super) fn harpoon(art: &mut Art) {
+    let iron = art.fitting(HEAD);
     shaft(art, 0.57, 0.0155, HAFT);
     socket(art, 0.52, 0.6, 0.0162);
     art.smooth(60.0, |a| {
@@ -569,7 +657,7 @@ pub(super) fn harpoon(art: &mut Art) {
         true,
         Vec2::new(0.013, 0.016),
         (0.004, 6),
-        HEAD,
+        iron,
     );
     let tail: Vec<_> = [
         (0.606, -0.026),
@@ -591,6 +679,16 @@ pub(super) fn harpoon(art: &mut Art) {
         (0.496, 0.0165),
     ]);
     skinned(art, &coil, 8, Vec3::Z, CORD, (0.0, 1.0), rope);
+    // A better one's stone is in the socket; a legendary one is lettered up
+    // the bare shank, for its haft is all line.
+    stones(art, Vec3::new(0.0163, 0.5485, 0.0), 0.0066);
+    letters(
+        art,
+        (Vec3::Y * 0.655, 0.0087),
+        (Vec3::Y * 0.756, 0.0081),
+        0.0078,
+        7,
+    );
 }
 
 /// A javelin: a light throwing spear with a small barbed head, a thong
@@ -650,4 +748,15 @@ pub(super) fn javelin(art: &mut Art) {
             0.03 * z,
         );
     }
+    // A better one has a band under its cord and a stone at the foot of its
+    // blade.
+    fine_band(art, 0.574, 0.592, 0.0144);
+    stones(art, Vec3::new(0.0064, 0.739, 0.0), 0.0062);
+    letters(
+        art,
+        (Vec3::Y * 0.39, 0.01285),
+        (Vec3::Y * 0.505, 0.0118),
+        0.0094,
+        6,
+    );
 }

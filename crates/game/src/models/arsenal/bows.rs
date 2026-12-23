@@ -99,6 +99,17 @@ pub(super) fn longbow(art: &mut Art) {
         for (y0, y1, rx, rz) in [(0.19, 0.225, 0.0122, 0.0118), (0.345, 0.37, 0.0098, 0.0094)] {
             let at = |y: f32| Vec3::new(0.0, s * y, 0.094 * (y / 0.5).powi(2));
             let ring = [(at(y0), rx, rz), (at(y1), rx, rz)];
+            // On a better bow the inner one is a sleeve of metal, the upper
+            // with a stone in it.
+            if art.fine(Rarity::Rare) && y0 < 0.3 {
+                let sleeve = art.fitting(HEAD);
+                art.smooth(40.0, |a| a.sweep(&ring, 6, 0.0, Vec3::Z, false, sleeve));
+                if s > 0.0 {
+                    let mid = at((y0 + y1) / 2.0) + Vec3::X * 0.0106;
+                    set_stones(art, mid, 0.0066, false);
+                }
+                continue;
+            }
             skinned(art, &ring, 6, Vec3::Z, CORD, (0.0, 1.0), green);
         }
     }
@@ -111,6 +122,15 @@ pub(super) fn longbow(art: &mut Art) {
         art.smooth(70.0, |a| a.sweep(&tip, 6, 0.0, Vec3::Z, true, NOCK));
     }
     bowstring(art, 0.498, 0.098);
+    // A legendary one has a thread of inlay down the dark of each limb.
+    for s in [-1.0f32, 1.0] {
+        let path = [0.07f32, 0.16, 0.27, 0.38, 0.45].map(|y| {
+            let t = (y - 0.05) / 0.455;
+            let z = 0.094 * (y / 0.5).powi(2) + 0.75 * (0.0065 - 0.0032 * t);
+            (Vec3::new(0.0, s * y, z), 0.866 * (0.0125 - 0.0065 * t))
+        });
+        thread(art, &path, 0.0021);
+    }
 }
 
 /// A recurve: limbs that bow back and then turn their tips right round
@@ -170,6 +190,25 @@ pub(super) fn recurve(art: &mut Art) {
         art.beam(p(0.332, 0.1015), p(0.397, 0.062), r, r, STRING);
     }
     bowstring(art, 0.334, 0.101);
+    // A better one's grip is held in a collar at either end, the upper one
+    // with a stone in it, and a legendary one has a thread of inlay along
+    // each limb and round with its tip.
+    grip_collars(
+        art,
+        [
+            (0.053, 0.0, 0.0158, 0.0185),
+            (0.062, 0.0015, 0.0178, 0.0188),
+            (0.083, 0.0068, 0.0174, 0.0138),
+        ],
+    );
+    set_stones(art, Vec3::new(0.0162, 0.0715, 0.0038), 0.0064, true);
+    for s in [-1.0f32, 1.0] {
+        let path: Vec<_> = limb[1..8]
+            .iter()
+            .map(|&(y, z, rx, _)| (Vec3::new(0.0, s * y, z), 0.866 * rx))
+            .collect();
+        thread(art, &path, 0.0022);
+    }
 }
 
 /// A shortbow: a horseman's stubby bow, deeply bent, its limbs left
@@ -229,11 +268,32 @@ pub(super) fn shortbow(art: &mut Art) {
         art.sweep(&tip, 6, 0.0, Vec3::Z, true, IVORY);
     }
     bowstring(art, 0.295, 0.1155);
+    // A better one's hide is held down by a collar at either end of the grip,
+    // the upper one with a stone in it; a legendary one is lettered out along
+    // each limb.
+    grip_collars(
+        art,
+        [
+            (0.05, 0.002, 0.0224, 0.023),
+            (0.06, 0.0043, 0.025, 0.025),
+            (0.073, 0.0068, 0.0232, 0.0228),
+        ],
+    );
+    stones(art, Vec3::new(0.0229, 0.0615, 0.0045), 0.0072);
+    for s in [-1.0f32, 1.0] {
+        let at = |y: f32| {
+            let t = (y - 0.045) / 0.253;
+            let z = 0.112 * (y / 0.3).powf(1.9);
+            (Vec3::new(0.0, s * y, z), 0.93 * (0.0165 - 0.0075 * t))
+        };
+        letters(art, at(0.112), at(0.165), 0.0092, 3);
+    }
 }
 
 /// A warbow: an angle of two straight limbs as thick as a wrist, banded in iron, with plates over
 /// the grip and spiked iron at the tips. About 1.05 high.
 pub(super) fn warbow(art: &mut Art) {
+    let iron = art.fitting(HEAD);
     // All but straight from the grip out, so that the two limbs make an
     // angle where the plain bow makes a curve.
     let bend = |y: f32| 0.1 * (y / 0.46).powf(1.12) - 0.012;
@@ -254,7 +314,7 @@ pub(super) fn warbow(art: &mut Art) {
         let at = |y: f32| Vec3::new(0.0, s * y, bend(y));
         for (y, r) in [(0.066, 0.0275), (0.178, 0.0248), (0.29, 0.0215)] {
             let ring = [(at(y), r, 0.95 * r), (at(y + 0.026), 0.98 * r, 0.93 * r)];
-            art.smooth(50.0, |a| a.sweep(&ring, 8, PI / 8.0, Vec3::Z, true, HEAD));
+            art.smooth(50.0, |a| a.sweep(&ring, 8, PI / 8.0, Vec3::Z, true, iron));
         }
         // The tip: an iron shoe drawn out to a spike.
         let tip = [
@@ -263,14 +323,26 @@ pub(super) fn warbow(art: &mut Art) {
             (at(0.452), 0.0155, 0.0145),
             (at(0.522), 0.0, 0.0),
         ];
-        art.smooth(35.0, |a| a.sweep(&tip, 6, 0.0, Vec3::Z, true, HEAD));
+        art.smooth(35.0, |a| a.sweep(&tip, 6, 0.0, Vec3::Z, true, iron));
     }
     bowstring(art, 0.452, bend(0.46) + 0.013);
+    // A better one's stone is in the first ring over the grip; a legendary one
+    // is lettered between the rings of each limb.
+    set_stones(art, Vec3::new(0.0251, 0.079, bend(0.079)), 0.0092, false);
+    for s in [-1.0f32, 1.0] {
+        let at = |y: f32| {
+            let rx = 0.0235 - 0.009 * (y - 0.05) / 0.395;
+            (Vec3::new(0.0, s * y, bend(y)), 0.87 * rx)
+        };
+        letters(art, at(0.104), at(0.17), 0.012, 3);
+        letters(art, at(0.218), at(0.284), 0.0115, 3);
+    }
 }
 
 /// A hornbow: two great ringed horns joined at the hand by a brass sleeve,
 /// their tips curling away forward. About 0.8 high.
 pub(super) fn hornbow(art: &mut Art) {
+    let brass = art.fitting(GOLD);
     for s in [-1.0f32, 1.0] {
         let horn: Vec<_> = [
             (0.045, -0.006, 0.0215, 0.0225),
@@ -296,15 +368,29 @@ pub(super) fn hornbow(art: &mut Art) {
         .into_iter()
         .map(|(y, z, r)| (Vec3::new(0.0, s * y, z), r, r))
         .collect();
-        art.smooth(50.0, |a| a.sweep(&sleeve, 8, PI / 8.0, Vec3::Z, true, GOLD));
+        art.smooth(50.0, |a| {
+            a.sweep(&sleeve, 8, PI / 8.0, Vec3::Z, true, brass)
+        });
         let ring = [
             (Vec3::new(0.0, 0.3175 * s, 0.0975), 0.0145, 0.0155),
             (Vec3::new(0.0, 0.334 * s, 0.094), 0.0138, 0.0148),
         ];
-        art.smooth(50.0, |a| a.sweep(&ring, 8, PI / 8.0, Vec3::Z, true, GOLD));
+        art.smooth(50.0, |a| a.sweep(&ring, 8, PI / 8.0, Vec3::Z, true, brass));
     }
     bow_grip(art, 0.052, 0.0185);
     bowstring(art, 0.326, 0.11);
+    // A better one's stone is in the upper sleeve; a legendary one is lettered
+    // up each horn.
+    set_stones(art, Vec3::new(0.0236, 0.067, -0.0015), 0.0088, false);
+    for s in [-1.0f32, 1.0] {
+        letters(
+            art,
+            (Vec3::new(0.0, 0.1 * s, 0.009), 0.0221),
+            (Vec3::new(0.0, 0.166 * s, 0.0435), 0.0199),
+            0.0106,
+            4,
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -401,6 +487,7 @@ fn spanned(art: &mut Art, (x, z): (f32, f32), nut: f32, r: f32) {
 
 /// An iron ring in front to stand on while spanning it.
 fn stirrup(art: &mut Art, z: f32, wide: f32, long: f32, r: f32) {
+    let iron = art.fitting(HEAD);
     art.smooth(80.0, |a| {
         a.hoop(
             Vec3::new(0.0, -0.026, z),
@@ -408,19 +495,20 @@ fn stirrup(art: &mut Art, z: f32, wide: f32, long: f32, r: f32) {
             r,
             8,
             4,
-            HEAD,
+            iron,
         );
     });
 }
 
 /// The long trigger under the stock.
 fn tickler(art: &mut Art, z0: f32, z1: f32) {
+    let iron = art.fitting(HEAD);
     art.beam(
         Vec3::new(0.0, -0.046, z0),
         Vec3::new(0.0, -0.1, z1),
         Vec2::new(0.004, 0.005),
         Vec2::new(0.0045, 0.006),
-        HEAD,
+        iron,
     );
 }
 
@@ -428,6 +516,7 @@ fn tickler(art: &mut Art, z0: f32, z1: f32) {
 /// thumbs, iron cheeks on its stock, and a windlass with two cranks at its
 /// butt to span it. About 0.85 long and 0.62 across.
 pub(super) fn arbalest(art: &mut Art) {
+    let iron = art.fitting(HEAD);
     tiller(art, -0.32, 0.3, 0.0235, 0.0245, OAK);
     fore_grip(art);
     prod(
@@ -444,7 +533,7 @@ pub(super) fn arbalest(art: &mut Art) {
     art.cuboid(
         Vec3::new(0.0, -0.02, -0.288),
         Vec3::new(0.034, 0.0245, 0.027),
-        HEAD,
+        iron,
     );
     // Cords lashing the prod in.
     for s in [-1.0f32, 1.0] {
@@ -463,7 +552,7 @@ pub(super) fn arbalest(art: &mut Art) {
         a.block(
             Vec3::new(0.0215, -0.046, 0.1),
             Vec3::new(0.0262, -0.008, 0.215),
-            HEAD,
+            iron,
         );
     });
     // The windlass: a drum across the butt, a plate over it, cords from it
@@ -472,7 +561,7 @@ pub(super) fn arbalest(art: &mut Art) {
     art.cuboid(
         Vec3::new(0.0, -0.028, 0.3175),
         Vec3::new(0.0275, 0.03, 0.032),
-        HEAD,
+        iron,
     );
     let across = |c: Vec3| Affine3A::from_translation(c) * Affine3A::from_rotation_z(-PI / 2.0);
     art.smooth(60.0, |a| {
@@ -499,19 +588,31 @@ pub(super) fn arbalest(art: &mut Art) {
             arm,
             Vec2::new(0.0062, 0.0085),
             Vec2::new(0.0052, 0.007),
-            HEAD,
+            iron,
         );
         art.smooth(60.0, |a| {
             a.limb(arm, arm + Vec3::X * 0.062 * s, 0.0102, 0.0112, 6, HAFT);
         });
     }
     tickler(art, 0.12, 0.27);
+    // A better one's stones are in its cheeks; a legendary one is lettered
+    // along the stock in front of the hand.
+    set_stones(art, Vec3::new(0.0262, -0.027, 0.1575), 0.0115, true);
+    letters(
+        art,
+        (Vec3::new(0.0, -0.0295, -0.07), 0.0225),
+        (Vec3::new(0.0, -0.0295, -0.2), 0.0221),
+        0.0138,
+        5,
+    );
+    groove_lines(art, (-0.255, -0.0071), (0.142, -0.0056), 0.012);
 }
 
 /// A latchbow: a hunter's light crossbow with a prod of wood that turns its
 /// tips forward, a stock like a fowling piece's, and the lever that latches
 /// its string back lying folded along the top. About 0.72 long.
 pub(super) fn latchbow(art: &mut Art) {
+    let brass = art.fitting(GOLD);
     let walnut = Mat::new(layer::WOOD, 0.74, 0.56, 0.48);
     tiller(art, -0.31, 0.13, 0.0145, 0.0205, walnut);
     shoulder(
@@ -524,7 +625,7 @@ pub(super) fn latchbow(art: &mut Art) {
     art.cuboid(
         Vec3::new(0.0, -0.078, 0.358),
         Vec3::new(0.0245, 0.0445, 0.0048),
-        GOLD,
+        brass,
     );
     fore_grip(art);
     prod(
@@ -571,7 +672,7 @@ pub(super) fn latchbow(art: &mut Art) {
             Vec3::new(0.0125, 0.0085, 0.0125),
             6,
             4,
-            GOLD,
+            brass,
         )
     });
     for s in [-1.0f32, 1.0] {
@@ -588,16 +689,28 @@ pub(super) fn latchbow(art: &mut Art) {
             &[(-0.0045, 0.0088), (0.0045, 0.0088)],
             6,
             0.0,
-            GOLD,
+            brass,
         );
     }
     tickler(art, 0.1, 0.23);
+    // A better one's stones are on the pins its latch turns on; a legendary
+    // one is lettered along the stock in front of the hand.
+    set_stones(art, Vec3::new(0.025, -0.0055, 0.16), 0.0066, false);
+    letters(
+        art,
+        (Vec3::new(0.0, -0.0255, -0.07), 0.0141),
+        (Vec3::new(0.0, -0.0255, -0.235), 0.0137),
+        0.0125,
+        6,
+    );
+    groove_lines(art, (-0.236, -0.0067), (0.09, -0.0052), 0.0085);
 }
 
 /// A repeater: a box of bolts stands over the stock, and a lever hinged at
 /// its side works the string, drops the bolt and looses it in one stroke.
 /// About 0.68 long.
 pub(super) fn repeater(art: &mut Art) {
+    let (iron, brass) = (art.fitting(HEAD), art.fitting(GOLD));
     tiller(art, -0.3, 0.27, 0.0175, 0.0215, OAK);
     fore_grip(art);
     // Two bows, one over the other, bound together.
@@ -621,7 +734,7 @@ pub(super) fn repeater(art: &mut Art) {
     art.cuboid(
         Vec3::new(0.0, -0.018, -0.255),
         Vec3::new(0.022, 0.0215, 0.027),
-        HEAD,
+        iron,
     );
     spanned(art, (0.2, -0.176), 0.1, 0.0019);
     // The magazine, its sides painted boards, its lid a plank.
@@ -661,7 +774,7 @@ pub(super) fn repeater(art: &mut Art) {
         art.block(
             Vec3::new(lo.x - 0.006, hi.y - 0.022, z - 0.0085),
             Vec3::new(hi.x + 0.006, hi.y + 0.0105, z + 0.0085),
-            GOLD,
+            brass,
         );
     }
     // The lever: iron arms from a pin in the stock, over behind the box,
@@ -672,7 +785,7 @@ pub(super) fn repeater(art: &mut Art) {
             Vec3::new(0.0305, 0.066, 0.262),
             Vec2::new(0.0042, 0.0092),
             Vec2::new(0.0042, 0.0078),
-            HEAD,
+            iron,
         );
     });
     let across = Affine3A::from_translation(Vec3::new(0.0, 0.068, 0.268))
@@ -698,12 +811,18 @@ pub(super) fn repeater(art: &mut Art) {
         (Vec2::new(0.0178, 0.022), Vec2::new(0.0225, 0.034)),
         OAK,
     );
+    // A better one has a stone in either side of its box; a legendary one is
+    // lettered along its lid, between the straps.
+    stones(art, Vec3::new(hi.x, 0.039, -0.04), 0.0115);
+    let lid = |z: f32| Vec3::new(0.0, hi.y + 0.008, z);
+    runes(art, lid(0.029), Vec3::NEG_Z, Vec3::Y, 0.015, 5, 0.8);
 }
 
 /// A handbow: a duellist's little crossbow, a steel prod no longer than a
 /// forearm on a short dark stock, brass all over, with a pistol's curled
 /// grip. About 0.5 long and 0.32 across.
 pub(super) fn handbow(art: &mut Art) {
+    let brass = art.fitting(GOLD);
     let ebony = Mat::new(layer::WOOD, 0.46, 0.36, 0.36);
     tiller(art, -0.225, 0.125, 0.0155, 0.021, ebony);
     fore_grip(art);
@@ -725,14 +844,14 @@ pub(super) fn handbow(art: &mut Art) {
                 Vec3::splat(0.0105),
                 6,
                 4,
-                GOLD,
+                brass,
             );
         });
     }
     art.cuboid(
         Vec3::new(0.0, -0.018, -0.196),
         Vec3::new(0.0212, 0.0195, 0.0175),
-        GOLD,
+        brass,
     );
     art.taper(
         along(
@@ -745,14 +864,14 @@ pub(super) fn handbow(art: &mut Art) {
         Vec2::new(0.0165, 0.0165),
         1.0,
         Vec2::new(0.0065, 0.0065),
-        GOLD,
+        brass,
     );
     spanned(art, (0.147, -0.11), 0.078, 0.0016);
     art.mirrored(|a| {
         a.block(
             Vec3::new(0.0138, -0.04, 0.058),
             Vec3::new(0.0182, -0.01, 0.122),
-            GOLD,
+            brass,
         );
     });
     // The grip, curling down and back to a brass cap.
@@ -775,7 +894,7 @@ pub(super) fn handbow(art: &mut Art) {
         (Vec3::new(0.0, -0.092, 0.219), 0.0185, 0.021),
         (Vec3::new(0.0, -0.101, 0.223), 0.0, 0.0),
     ];
-    art.smooth(60.0, |a| a.sweep(&cap, 8, PI / 8.0, Vec3::Z, true, GOLD));
+    art.smooth(60.0, |a| a.sweep(&cap, 8, PI / 8.0, Vec3::Z, true, brass));
     // A short trigger in a guard.
     link(
         art,
@@ -784,14 +903,26 @@ pub(super) fn handbow(art: &mut Art) {
         true,
         Vec2::new(0.017, 0.026),
         (0.003, 8),
-        GOLD,
+        brass,
     );
+    // A better one's stones are in its lock plates; a legendary one is lettered
+    // along the stock in front of the hand.
+    stones(art, Vec3::new(0.0182, -0.025, 0.09), 0.0082);
+    letters(
+        art,
+        (Vec3::new(0.0, -0.026, -0.065), 0.0151),
+        (Vec3::new(0.0, -0.026, -0.172), 0.0146),
+        0.0116,
+        5,
+    );
+    groove_lines(art, (-0.176, -0.0067), (0.066, -0.0053), 0.0085);
 }
 
 /// A stonebow: a fowler's crossbow that throws pebbles. Its stock is thin
 /// and dips in the middle, its string is double with a pouch between, and
 /// a sight stands in front like a little gate. About 0.7 long.
 pub(super) fn stonebow(art: &mut Art) {
+    let brass = art.fitting(GOLD);
     let pear = Mat::new(layer::WOOD, 0.94, 0.72, 0.56);
     // The stock, sagging between prod and nut to let the pouch fly clear.
     let stock: Vec<_> = [
@@ -826,7 +957,7 @@ pub(super) fn stonebow(art: &mut Art) {
     art.cuboid(
         Vec3::new(0.0, -0.016, -0.272),
         Vec3::new(0.0195, 0.0175, 0.0165),
-        GOLD,
+        brass,
     );
     // The sight: two posts and a wire with a bead on it.
     art.mirrored(|a| {
@@ -835,13 +966,13 @@ pub(super) fn stonebow(art: &mut Art) {
             Vec3::new(0.0245, 0.052, -0.276),
             Vec2::new(0.0035, 0.0035),
             Vec2::new(0.0028, 0.0028),
-            GOLD,
+            brass,
         );
     });
     art.block(
         Vec3::new(-0.0265, 0.049, -0.278),
         Vec3::new(0.0265, 0.0525, -0.2745),
-        GOLD,
+        brass,
     );
     art.ball(
         Vec3::new(0.0, 0.05, -0.276),
@@ -903,7 +1034,25 @@ pub(super) fn stonebow(art: &mut Art) {
         Vec3::new(0.0, 0.022, 0.255),
         Vec2::new(0.0062, 0.0042),
         Vec2::new(0.0098, 0.0042),
-        GOLD,
+        brass,
     );
     tickler(art, 0.12, 0.21);
+    // A better one's stone is on the end of that lever; a legendary one has a thread of
+    // inlay along either side of its stock.
+    set_stone(
+        art,
+        Vec3::new(0.0, 0.0235, 0.2425),
+        Vec3::new(0.0, 0.979, -0.204),
+        0.0074,
+        false,
+    );
+    thread(
+        art,
+        &[
+            (Vec3::new(0.0, -0.022, -0.24), 0.0125),
+            (Vec3::new(0.0, -0.028, -0.12), 0.0115),
+            (Vec3::new(0.0, -0.028, -0.06), 0.0119),
+        ],
+        0.0024,
+    );
 }

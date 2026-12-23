@@ -21,6 +21,7 @@ const SPEAR_FOOT: f32 = 0.745;
 /// a socket with two lugs under a leaf-shaped head ground to an edge either
 /// side of a raised midrib. About 1.17 long.
 pub(super) fn spear(art: &mut Art) {
+    let iron = art.fitting(HEAD);
     let id = Affine3A::IDENTITY;
     art.smooth(60.0, |a| {
         a.lathe(
@@ -33,7 +34,7 @@ pub(super) fn spear(art: &mut Art) {
             ],
             8,
             PI / 8.0,
-            HEAD,
+            iron,
         );
     });
     turned(art, id, &[(-0.228, 0.0146), (0.69, 0.0132)], false, HAFT);
@@ -51,7 +52,7 @@ pub(super) fn spear(art: &mut Art) {
             ],
             8,
             PI / 8.0,
-            HEAD,
+            iron,
         );
     });
     art.mirrored(|a| {
@@ -60,7 +61,7 @@ pub(super) fn spear(art: &mut Art) {
             Vec3::new(0.042, 0.668, 0.0),
             Vec2::new(0.0065, 0.0055),
             Vec2::new(0.004, 0.0035),
-            HEAD,
+            iron,
         );
     });
     // The head, from its tip to its foot: edge, midrib, edge.
@@ -92,6 +93,17 @@ pub(super) fn spear(art: &mut Art) {
         crate::textures::gear::BLADE,
         SWORD_STEEL.tint,
         true,
+    );
+    // A better spear has a band under its socket and a stone in it, over the
+    // lugs; a legendary one is lettered up the haft above the hands.
+    fine_band(art, 0.628, 0.645, 0.0158);
+    stones(art, Vec3::new(0.0146, 0.7065, 0.0), 0.0058);
+    letters(
+        art,
+        (Vec3::Y * 0.39, 0.0127),
+        (Vec3::Y * 0.51, 0.0125),
+        0.0098,
+        6,
     );
 }
 
@@ -187,6 +199,7 @@ const PROD_HALF: f32 = 0.25;
 /// drawn back to a horn nut, and a long trigger lever under the stock.
 /// Shoots along -Z. About 0.68 long and 0.5 across.
 pub(super) fn crossbow(art: &mut Art) {
+    let iron = art.fitting(HEAD);
     let wood = Mat::new(layer::WOOD, 0.6, 0.56, 0.6);
     let steel = Mat::new(layer::STEEL, 0.5, 0.5, 0.54);
     let string = Mat::new(layer::PLAIN, 0.5, 0.45, 0.36);
@@ -253,12 +266,12 @@ pub(super) fn crossbow(art: &mut Art) {
     art.cuboid(
         Vec3::new(0.0, -0.02, PROD_Z),
         Vec3::new(0.022, 0.019, 0.02),
-        HEAD,
+        iron,
     );
     art.transformed(
         Affine3A::from_translation(Vec3::new(0.0, -0.03, -0.33))
             * Affine3A::from_rotation_x(PI / 2.0),
-        |a| a.hoop(Vec3::ZERO, Vec2::new(0.03, 0.036), 0.0042, 8, 3, HEAD),
+        |a| a.hoop(Vec3::ZERO, Vec2::new(0.03, 0.036), 0.0042, 8, 3, iron),
     );
     // The string from the tips back to the nut that holds it spanned.
     let nut = Vec3::new(0.0, -0.002, 0.17);
@@ -273,8 +286,38 @@ pub(super) fn crossbow(art: &mut Art) {
         Vec3::new(0.0, -0.106, 0.27),
         Vec2::new(0.004, 0.005),
         Vec2::new(0.0045, 0.006),
-        HEAD,
+        iron,
     );
+    // A better crossbow has a plate on either cheek of its lock, with a stone
+    // in it; a legendary one is lettered along the stock in front of the
+    // hand, and threaded either side of the bolt's groove.
+    if art.fine(Rarity::Rare) {
+        art.mirrored(|a| {
+            a.block(
+                Vec3::new(0.0155, -0.0445, 0.068),
+                Vec3::new(0.0192, -0.0115, 0.138),
+                iron,
+            );
+        });
+    }
+    stones(art, Vec3::new(0.0192, -0.028, 0.103), 0.0088);
+    letters(
+        art,
+        (Vec3::new(0.0, -0.0282, -0.072), 0.0166),
+        (Vec3::new(0.0, -0.0275, -0.21), 0.0163),
+        0.0118,
+        6,
+    );
+    groove_lines(art, (-0.244, -0.0049), (0.158, -0.0049), 0.009);
+}
+
+/// A legendary crossbow's two threads of inlay along the top of its stock,
+/// `x` either side of where the bolt lies, between two `(z, y)`.
+pub(super) fn groove_lines(art: &mut Art, from: (f32, f32), to: (f32, f32), x: f32) {
+    for side in [-1.0f32, 1.0] {
+        let at = |(z, y): (f32, f32)| Vec3::new(side * x, y, z);
+        inlay(art, &[at(from), at(to)], Vec3::Y, 0.0018, 0.6);
+    }
 }
 
 #[cfg(test)]
