@@ -93,6 +93,10 @@ fn brawl(world: &mut World, seconds: f32, rng: &mut Rng, what: &str) -> u32 {
         input.key(key, rng.chance(0.6));
         world.tick(&input, DT);
         input.end_tick();
+        // Without a sound device the world makes no cues, and each has
+        // limits of its own that only show when it is made.
+        let hand = crate::sound::Hand::of(world.held());
+        let _ = crate::sound::cues_for(&world.events, hand);
 
         let p = world.player.pos;
         assert!(p.is_finite(), "{what} tick {tick}: the player at {p}");

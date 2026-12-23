@@ -576,7 +576,7 @@ fn swing_cue(hand: Hand, big: bool) -> Cue {
         (Hand::Fists, true) => Cue::new(SoundId::SwingHeavy).gain(0.6).rate(1.2),
         (Hand::Light, false) => Cue::new(SoundId::SwingLight),
         (Hand::Light, true) => Cue::new(SoundId::SwingHeavy).rate(1.12),
-        (Hand::Knife, false) => Cue::new(SoundId::SwingLight).gain(0.7).rate(1.3),
+        (Hand::Knife, false) => Cue::new(SoundId::SwingLight).gain(0.7).rate(MAX_REPITCH),
         (Hand::Knife, true) => Cue::new(SoundId::SwingLight).gain(1.05).rate(0.95),
         (Hand::Heavy, false) => Cue::new(SoundId::SwingHeavy),
         (Hand::Heavy, true) => Cue::new(SoundId::SwingHeavy).gain(1.15).rate(0.85),
@@ -790,7 +790,7 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
                 } else {
                     SoundId::ArrowImpact
                 };
-                out.push(Cue::new(id).at(pos).rate(1.3));
+                out.push(Cue::new(id).at(pos).rate(MAX_REPITCH));
                 struck.clear();
                 smashed(&mut props, &mut out, 0);
             }
@@ -877,7 +877,7 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
                 out.push(Cue::new(SoundId::Drip).at(pos).gain(gain).rate(0.75));
             }
             Event::PoisonBit { pos, .. } => {
-                out.push(Cue::new(SoundId::Drip).at(pos).gain(0.45).rate(1.25));
+                out.push(Cue::new(SoundId::Drip).at(pos).gain(0.45).rate(MAX_REPITCH));
             }
             // Whatever was in the ball broken, and its breath let out.
             Event::SmokeBurst { pos } => {
