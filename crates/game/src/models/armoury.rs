@@ -7,7 +7,7 @@
 //! does there: its fore-grip on the origin, shooting along -Z with its prod
 //! across X and the top of its stock up +Y.
 
-use super::arsenal::daggers::{collar, gems, written};
+use super::arsenal::daggers::collar;
 use super::*;
 
 // ---------------------------------------------------------------------------

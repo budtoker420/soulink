@@ -6,7 +6,6 @@
 //! over their plates column by column, so a painted bevel always lies on
 //! the modelled one.
 
-use super::arsenal::daggers::{gems, written};
 use super::*;
 use crate::textures::gear::{
     AXE, AXE_BEVEL, BLADE, BLADE_BEVEL, BLADE_FULLER, BLADE_FULLER_HALF, GRIP, GRIP_TURNS,
@@ -343,19 +342,9 @@ pub(super) fn sword(art: &mut Art, steel: Mat, guard: Mat, grip: Mat, fine: bool
         );
     });
     // An epic sword's stone is in the block of its guard, on either face;
-    // a legendary one's maker has also written down its fuller.
-    stones(art, Vec3::new(0.0128, 0.0635, 0.0), 0.0072);
-    for side in [-1.0, 1.0] {
-        let floor = |t: f32| side * (section(t).1 * 0.55 + 0.0004);
-        let path: Vec<Vec3> = [0.97, 0.8, 0.62, 0.44]
-            .into_iter()
-            .map(|t| Vec3::new(floor(t), y(t), 0.0))
-            .collect();
-        let out = Vec3::X * side;
-        inlay(art, &path[..2], out, 0.0016, 0.55);
-        runes(art, path[1], Vec3::Y, out, 0.0085, 5, 0.8);
-        inlay(art, &path[2..], out, 0.0016, 0.55);
-    }
+    // a legendary one's maker has also written up its fuller.
+    gems(art, 0.0, 0.0635, 0.0072);
+    written(art, &[(0.0, 0.088), (0.0, 0.33)], 0.0062, 5);
 }
 
 /// Hermite ease, for shaping.

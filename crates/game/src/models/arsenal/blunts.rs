@@ -2,7 +2,7 @@
 //! hammers.
 
 use super::{
-    daggers::{collar, gems, uncapped, written},
+    daggers::{collar, uncapped},
     *,
 };
 use crate::textures::arsenal::{ENDGRAIN, HOOPED, STONE};

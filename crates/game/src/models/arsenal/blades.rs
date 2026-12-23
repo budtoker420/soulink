@@ -1,7 +1,7 @@
 //! The swords: straight, curved, waved and basketed.
 
 use super::{
-    daggers::{boss, button, collar, gems, lane, uncapped, written},
+    daggers::{boss, button, collar, lane, uncapped},
     *,
 };
 use crate::textures::arsenal::HORN;

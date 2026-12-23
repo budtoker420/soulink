@@ -345,107 +345,6 @@ pub(super) fn poniard(art: &mut Art) {
 // ---------------------------------------------------------------------------
 // What the better ones of every family have more of.
 
-/// How far what is written on a face is lifted off it.
-const PROUD: f32 = 0.0009;
-
-/// The faces of all that is built so far, but for what glows.
-fn solid(art: &Art) -> Vec<[Vec3; 3]> {
-    let corner = |i: u32| &art.mesh.vertices[i as usize];
-    let faces = art.mesh.indices.as_chunks::<3>().0;
-    faces
-        .iter()
-        .filter(|t| corner(t[0]).layer != LIT)
-        .map(|t| t.map(|i| corner(i).position.into()))
-        .collect()
-}
-
-/// How far out to the `side`, -X or +X, the outermost of `faces` is over
-/// `at` `(z, y)`; none if there is nothing there.
-fn reach(faces: &[[Vec3; 3]], side: f32, at: Vec2) -> Option<f32> {
-    faces
-        .iter()
-        .filter_map(|face| {
-            let [a, b, c] = face.map(|p| Vec2::new(p.z, p.y) - at);
-            let whole = (b - a).perp_dot(c - a);
-            if whole.abs() < 1e-9 {
-                return None;
-            }
-            let shares = [b.perp_dot(c), c.perp_dot(a), a.perp_dot(b)].map(|s| s / whole);
-            let over = shares.iter().all(|&s| s > -1e-3);
-            over.then(|| side * (0..3).map(|i| shares[i] * face[i].x).sum::<f32>())
-        })
-        .reduce(f32::max)
-}
-
-/// The one cut stone of an epic or a legendary weapon, on both its sides
-/// ([`stones`]): over `(z, y)`, seated on whatever is outermost there, so
-/// it is called for when that is built.
-pub(in crate::models) fn gems(art: &mut Art, z: f32, y: f32, r: f32) {
-    if !art.jewelled() {
-        return;
-    }
-    let seat = reach(&solid(art), 1.0, Vec2::new(z, y));
-    debug_assert!(seat.is_some(), "a stone set in the air at {z}, {y}");
-    stones(art, Vec3::new(seat.unwrap_or(0.0), y, z), r);
-}
-
-/// The inlay of a legendary weapon, on both its sides: a thread along
-/// `path` of `(z, y)`, from the hand up, broken in its middle by `count`
-/// letters ([`runes`]), each `size` across. It bends as the path does and
-/// lies on whatever is outermost under it, flat or not, so it is called
-/// for when that is built.
-pub(in crate::models) fn written(art: &mut Art, path: &[(f32, f32)], size: f32, count: usize) {
-    if !art.inlaid() {
-        return;
-    }
-    let path: Vec<Vec2> = path.iter().map(|&(z, y)| Vec2::new(z, y)).collect();
-    let mut far = vec![0.0f32];
-    for w in path.windows(2) {
-        far.push(far[far.len() - 1] + (w[1] - w[0]).length());
-    }
-    let long = far[far.len() - 1];
-    let on = |d: f32| {
-        let i = far[1..far.len() - 1].iter().filter(|&&f| f < d).count();
-        path[i].lerp(path[i + 1], (d - far[i]) / (far[i + 1] - far[i]))
-    };
-    let letters = ((1.9 * count as f32 - 0.4) * size).max(0.0);
-    let foot = (long - letters) / 2.0;
-    debug_assert!(foot >= 0.0, "no room for {count} letters in {long}");
-    let threads = if count == 0 {
-        vec![(0.0, long)]
-    } else {
-        vec![(0.0, foot - size), (foot + letters + size, long)]
-    };
-    let faces = solid(art);
-    for side in [-1.0f32, 1.0] {
-        // Laid out straight up +Y first, then bent to the path.
-        let first = art.mesh.vertices.len();
-        let out = Vec3::X * side;
-        for &(a, b) in &threads {
-            // One too short to be seen as a thread is left out.
-            if b - a > 1.5 * size {
-                let steps = ((b - a) / 0.015).ceil() as usize;
-                let line: Vec<Vec3> = (0..=steps)
-                    .map(|i| Vec3::Y * (a + (b - a) * i as f32 / steps as f32))
-                    .collect();
-                inlay(art, &line, out, 0.19 * size, 0.55);
-            }
-        }
-        runes(art, Vec3::Y * foot, Vec3::Y, out, size, count, 0.8);
-        for v in &mut art.mesh.vertices[first..] {
-            let [_, d, w] = v.position;
-            let run = (on(d + size / 2.0) - on(d - size / 2.0)).normalize();
-            let at = on(d) + Vec2::new(run.y, -run.x) * w;
-            // Over a ridge it is as high as the ridge all across, or the
-            // middle of a stroke would sink into it.
-            let face =
-                reach(&faces, side, at).map(|x| x.max(reach(&faces, side, on(d)).unwrap_or(x)));
-            debug_assert!(face.is_some(), "inlay off its face at {at}");
-            v.position = [side * (face.unwrap_or(0.0) + PROUD), at.y, at.x];
-        }
-    }
-}
-
 /// A line for [`written`] to follow up a blade or a bit laid along `cuts`,
 /// `s` of the way across it from its edge to its back, between two parts of
 /// its length from the hand (0) to the point (1).
@@ -520,8 +419,7 @@ mod tests {
         use WeaponKind::{Axe, Dagger, Greataxe, Mace, Sword, Warhammer};
         let swung = [Sword, Dagger, Axe, Mace, Greataxe, Warhammer];
         let forms = swung.into_iter().flat_map(Form::of);
-        // The plain sword's builder lays its own.
-        for form in forms.filter(|&f| f != Form::Sword) {
+        for form in forms {
             let mut art = Art::new(SWORD_DENSITY);
             art.rarity = Rarity::Legendary;
             super::super::build(form, &mut art);

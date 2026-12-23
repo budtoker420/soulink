@@ -2,7 +2,7 @@
 //! bits on long hafts, and the blades that are half spear.
 
 use super::{
-    daggers::{collar, gems, lane, written},
+    daggers::{collar, lane},
     *,
 };
 
