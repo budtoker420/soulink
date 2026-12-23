@@ -25,15 +25,20 @@ spec (`docs/SPEC.md`) holds the current ones.
 - **The Swashbuckler** quickens with one-handed blades, and a blow that
   lands lets the next follow at once while there is stamina for it.
   *Captain* brings a deckhand who strikes twice when you do, and *Parrrley*
-  a flintlock on R.
+  a flintlock on R: 5.5 seconds to reload, and 40% more coin for a kill
+  with it.
 - **The Rogue** poisons with light weapons, more with every hit. *Barter*
   pays the merchants in treasure and has better luck with loot, and *Thief*
-  trades on the black market.
+  is turned away by honest merchants and trades with a hooded one at the
+  dead end of the south lane: gear for less, some of it not identified
+  until it is bought.
 - **Allies** fight with a mind of their own and stay out of your view.
   Enemies go for whichever is nearer, you or them.
 - **Daggers**, a twelfth kind of weapon in seven forms, quicker and shorter
   than a sword. Skeletons carry them from the second floor down.
-- **Smoke bombs and venom vials**, for the Rogue alone.
+- **Smoke bombs and venom vials**, for a Rogue alone and sold on the black
+  market: one hides you from what is near for four seconds, the other
+  doubles the poison of the next twelve hits.
 - **The class screen** shows four cards at a time under a strip of all
   eight emblems, and slides to the rest.
 - The new classes have four perks each and no skills on Z and X yet. The

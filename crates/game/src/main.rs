@@ -61,6 +61,8 @@ mod shop_ui;
 mod sigils;
 mod skills;
 mod smoke;
+#[cfg(test)]
+mod soak;
 mod sound;
 mod strata;
 mod textures;

@@ -188,7 +188,8 @@ Working today:
 - **Tooling**: around 1,400 unit tests, and command-line flags that render a
   screenshot, a model, the textures or the sounds without anyone at the keyboard.
 
-Not built yet: the Ranger's Steampunk trait (after 1.0).
+Not built yet: the Ranger's Steampunk trait (after 1.0), whose guns are found and
+carried. The Swashbuckler's flintlock is the only gun until then.
 
 ## Running it
 
