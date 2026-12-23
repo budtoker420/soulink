@@ -133,6 +133,7 @@ pub const WALL_LIGHT_BEHIND: f32 = 0.5;
 pub struct Scene {
     instances: Vec<Instance>,
     lights: Vec<PointLight>,
+    refused: usize,
 }
 
 impl Scene {
@@ -144,6 +145,7 @@ impl Scene {
     pub fn clear(&mut self) {
         self.instances.clear();
         self.lights.clear();
+        self.refused = 0;
     }
 
     /// True if there are no instances and no lights.
@@ -194,7 +196,11 @@ impl Scene {
     }
 
     fn push_light(&mut self, position: Vec3, color: Vec3, radius: f32, facing: Vec3) {
-        if !position.is_finite() || !color.is_finite() || !radius.is_finite() || radius <= 0.0 {
+        if !position.is_finite() || !color.is_finite() || !radius.is_finite() {
+            self.refused += 1;
+            return;
+        }
+        if radius <= 0.0 {
             return;
         }
         let color = color.clamp(Vec3::ZERO, Vec3::splat(MAX_LIGHT_INTENSITY));
@@ -207,6 +213,13 @@ impl Scene {
             radius,
             facing,
         });
+    }
+
+    /// How many instances and lights were dropped this frame because their
+    /// numbers were not finite. Always the sign of a fault in whoever added
+    /// them: something that should be seen is not.
+    pub fn refused(&self) -> usize {
+        self.refused
     }
 
     /// How many lights were submitted this frame (before the [`MAX_LIGHTS`]
@@ -278,6 +291,7 @@ impl Scene {
 
     fn push(&mut self, mesh: MeshId, transform: Mat4, tint: Vec3, held: bool, shine: Shine) {
         if !transform.is_finite() || tint.is_nan() {
+            self.refused += 1;
             return;
         }
         self.instances.push(Instance {
@@ -556,6 +570,13 @@ mod tests {
         s.draw_held(ID_A, bad, Vec3::ONE);
         s.draw(ID_A, Mat4::IDENTITY, Vec3::new(1.0, f32::NAN, 1.0));
         assert!(s.is_empty());
+        // And it is known that they were.
+        assert_eq!(s.refused(), 3);
+        s.light(Vec3::ZERO, Vec3::ONE, f32::NAN);
+        s.light(Vec3::ZERO, Vec3::ONE, 0.0);
+        assert_eq!(s.refused(), 4, "a light with no reach is no fault");
+        s.clear();
+        assert_eq!(s.refused(), 0);
     }
 
     #[test]

@@ -752,11 +752,12 @@ impl World {
 
     /// Stops drawing anything part way between two ticks, so the scene
     /// stands still while time does not move.
-    fn hold_still(&mut self) {
+    pub(crate) fn hold_still(&mut self) {
         self.player.prev_pos = self.player.pos;
         for e in &mut self.combat.enemies {
             e.prev_pos = e.pos;
         }
+        self.combat.crew.hold_still();
         for shot in &mut self.combat.shots {
             shot.prev_pos = shot.pos;
         }

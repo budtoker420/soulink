@@ -17,6 +17,8 @@ mod combat;
 mod decor;
 mod derived;
 mod doll;
+#[cfg(test)]
+mod drawn;
 mod enchants;
 mod etching;
 mod explored;

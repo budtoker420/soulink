@@ -630,7 +630,7 @@ impl World {
     /// Coin that changes hands is shown on the HUD and heard, and whatever
     /// was bought, sold or learned reaches the fight at once.
     pub(crate) fn tick_dealing(&mut self, input: &engine::InputState, dt: f32) {
-        self.player.prev_pos = self.player.pos;
+        self.hold_still();
         let (Some(role), Some(town)) = (self.dealing, self.town.as_mut()) else {
             self.dealing = None;
             return;

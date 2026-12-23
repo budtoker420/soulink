@@ -592,11 +592,7 @@ impl World {
 
     /// One tick of the inventory screen. The dungeon is paused meanwhile.
     fn tick_inventory(&mut self, input: &InputState, dt: f32) {
-        self.player.prev_pos = self.player.pos;
-        for e in &mut self.combat.enemies {
-            e.prev_pos = e.pos;
-        }
-        self.combat.crew.hold_still();
+        self.hold_still();
         self.character.health = self.combat.fighter.health.ceil().max(0.0) as u32;
         self.character.mana = self.combat.fighter.mana.max(0.0) as u32;
         let outcome = self
@@ -618,6 +614,13 @@ impl World {
         renderer.set_texture_layers(gpu, &textures::all_with_pictures());
         self.models = Some(ModelSet::upload(gpu, renderer));
         self.upload_floor(gpu, renderer);
+    }
+
+    /// Gives the world models that draw nothing, so that a test without a
+    /// GPU can have [`World::draw_scene`] pose and place everything.
+    #[cfg(test)]
+    pub fn draw_without_gpu(&mut self) {
+        self.models = Some(ModelSet::empty());
     }
 
     fn upload_floor(&mut self, gpu: &Gpu, renderer: &mut Renderer) {
@@ -1101,7 +1104,7 @@ impl World {
             }
             Phase::Leaving { t } => {
                 // Hold still, and stop interpolating towards the last step.
-                self.player.prev_pos = self.player.pos;
+                self.hold_still();
                 let t = t + dt;
                 if t >= FADE_TIME {
                     let travel = std::mem::take(&mut self.travel);
