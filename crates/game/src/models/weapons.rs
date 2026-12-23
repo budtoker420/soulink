@@ -6,6 +6,7 @@
 //! over their plates column by column, so a painted bevel always lies on
 //! the modelled one.
 
+use super::arsenal::daggers::{gems, written};
 use super::*;
 use crate::textures::gear::{
     AXE, AXE_BEVEL, BLADE, BLADE_BEVEL, BLADE_FULLER, BLADE_FULLER_HALF, GRIP, GRIP_TURNS,
@@ -390,6 +391,7 @@ pub(super) const CRYSTAL: Mat = Mat::new(layer::PLAIN, 0.3, 0.9, 5.0);
 /// bound grip, and an iron head with a hooked beard and a honed edge.
 /// About 0.56 long.
 pub(super) fn axe(art: &mut Art) {
+    let metal = art.fitting(HEAD);
     let oval = Affine3A::from_scale(Vec3::new(1.0, 1.0, 1.3));
     turned(
         art,
@@ -417,7 +419,7 @@ pub(super) fn axe(art: &mut Art) {
         Vec2::new(0.0185, 0.0245),
         0.442,
         Vec2::new(0.0172, 0.0235),
-        HEAD,
+        metal,
     );
     art.cuboid(
         Vec3::new(0.0, 0.3875, 0.029),
@@ -469,19 +471,23 @@ pub(super) fn axe(art: &mut Art) {
         BIT,
         true,
     );
+    // The stone is in the eye, and the maker's letters along the cheek.
+    gems(art, -0.001, 0.3875, 0.0086);
+    written(art, &[(-0.027, 0.3875), (-0.118, 0.386)], 0.0105, 4);
 }
 
 /// A flanged mace: a bound grip with an iron pommel, a short ash haft and
 /// an iron collar under a head of six pointed flanges, their edges ground
 /// bright, round a spiked core. About 0.58 long.
 pub(super) fn mace(art: &mut Art) {
+    let metal = art.fitting(HEAD);
     art.smooth(70.0, |a| {
         a.ball(
             Vec3::new(0.0, -0.08, 0.0),
             Vec3::new(0.022, 0.019, 0.022),
             8,
             4,
-            HEAD,
+            metal,
         );
     });
     bound_grip(
@@ -508,7 +514,7 @@ pub(super) fn mace(art: &mut Art) {
         ],
         8,
         PI / 8.0,
-        HEAD,
+        metal,
     );
     art.lathe(
         Affine3A::IDENTITY,
@@ -540,12 +546,16 @@ pub(super) fn mace(art: &mut Art) {
             false,
         );
     }
+    // The stone is in the collar, and the letters are up the haft to it.
+    gems(art, 0.0, 0.2575, 0.0072);
+    written(art, &[(0.0, 0.07), (0.0, 0.236)], 0.0095, 6);
 }
 
 /// A double-bitted greataxe: a long ash haft with an iron butt, a bound
 /// grip for the lower hand, and two great crescent bits on iron langets
 /// under a spike. About 0.9 long.
 pub(super) fn greataxe(art: &mut Art) {
+    let metal = art.fitting(HEAD);
     let oval = Affine3A::from_scale(Vec3::new(1.0, 1.0, 1.25));
     art.smooth(60.0, |a| {
         a.lathe(
@@ -558,7 +568,7 @@ pub(super) fn greataxe(art: &mut Art) {
             ],
             8,
             PI / 8.0,
-            HEAD,
+            metal,
         );
     });
     turned(art, oval, &[(-0.18, 0.018), (0.58, 0.0165)], false, HAFT);
@@ -568,13 +578,13 @@ pub(super) fn greataxe(art: &mut Art) {
     art.cuboid(
         Vec3::new(0.0, 0.5125, 0.0),
         Vec3::new(0.025, 0.0725, 0.032),
-        HEAD,
+        metal,
     );
     art.mirrored(|a| {
         a.block(
             Vec3::new(0.0145, 0.36, -0.007),
             Vec3::new(0.0195, 0.445, 0.007),
-            HEAD,
+            metal,
         );
     });
     art.cone(
@@ -630,6 +640,18 @@ pub(super) fn greataxe(art: &mut Art) {
             BIT,
             true,
         );
+    }
+    // The stone is in the eye, and a thread runs up inside each bevel.
+    gems(art, 0.0, 0.5125, 0.0128);
+    for side in [-1.0, 1.0] {
+        let line = [
+            (side * 0.15, 0.435),
+            (side * 0.154, 0.47),
+            (side * 0.155, 0.51),
+            (side * 0.154, 0.55),
+            (side * 0.15, 0.585),
+        ];
+        written(art, &line, 0.0118, 0);
     }
 }
 

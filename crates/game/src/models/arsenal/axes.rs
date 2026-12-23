@@ -1,7 +1,10 @@
 //! The axes, and what is swung like the great ones: bits on short hafts,
 //! bits on long hafts, and the blades that are half spear.
 
-use super::*;
+use super::{
+    daggers::{collar, gems, lane, written},
+    *,
+};
 
 /// An oval haft, deeper front to back than it is wide.
 fn oval() -> Affine3A {
@@ -51,6 +54,7 @@ fn bit(art: &mut Art, rows: &[[(f32, f32, f32); 3]], steel: Steel) {
 /// A hatchet: a camper's tool, a small wedge with a hammer's poll on a
 /// short sprung haft with a foot like a fawn's. About 0.5 long.
 pub(super) fn hatchet(art: &mut Art) {
+    let metal = art.fitting(HEAD);
     let ash = Mat::new(layer::WOOD, 0.95, 0.86, 0.78);
     let haft: Vec<_> = [
         (-0.105, 0.02, 0.0125, 0.021),
@@ -94,7 +98,7 @@ pub(super) fn hatchet(art: &mut Art) {
         Vec2::new(0.0185, 0.0265),
         0.376,
         Vec2::new(0.0185, 0.0265),
-        HEAD,
+        metal,
     );
     bit(
         art,
@@ -122,11 +126,15 @@ pub(super) fn hatchet(art: &mut Art) {
         ],
         Steel::Forged,
     );
+    gems(art, 0.0, 0.344, 0.0088);
+    // The maker's letters, back from the edge along the cheek.
+    written(art, &[(-0.027, 0.3445), (-0.102, 0.3475)], 0.0095, 4);
 }
 
 /// A cleaver: a butcher's slab of a blade, square at the end and pierced to
 /// hang by, on a short tang between two scales of wood. About 0.53 long.
 pub(super) fn cleaver(art: &mut Art) {
+    let brass = art.fitting(GOLD);
     bit(
         art,
         &[
@@ -216,14 +224,18 @@ pub(super) fn cleaver(art: &mut Art) {
             &[(-0.0168, 0.0042), (0.0168, 0.0042)],
             6,
             0.0,
-            GOLD,
+            brass,
         );
     }
+    collar(art, grip, 0.076, 0.089, 0.0172, brass);
+    gems(art, -0.006, 0.112, 0.0092);
+    written(art, &[(-0.03, 0.15), (-0.032, 0.365)], 0.0155, 6);
 }
 
 /// A tomahawk: a slim straight haft, a narrow bit with a spike behind it,
 /// and two feathers and a red cord tied on under the head. About 0.56 long.
 pub(super) fn tomahawk(art: &mut Art) {
+    let metal = art.fitting(HEAD);
     short_haft(art, 0.452, HAFT);
     art.taper(
         ID,
@@ -231,7 +243,7 @@ pub(super) fn tomahawk(art: &mut Art) {
         Vec2::new(0.0172, 0.0225),
         0.43,
         Vec2::new(0.0172, 0.0225),
-        HEAD,
+        metal,
     );
     bit(
         art,
@@ -279,12 +291,15 @@ pub(super) fn tomahawk(art: &mut Art) {
         Vec3::new(-0.004, -0.098, 0.098),
         0.028,
     );
+    gems(art, 0.0, 0.4025, 0.0082);
+    written(art, &[(-0.027, 0.4045), (-0.118, 0.403)], 0.0092, 5);
 }
 
 /// A broadaxe: one great crescent on a short haft, thin as a plate and
 /// etched, its horns reaching well above and below the eye. About 0.65
 /// long.
 pub(super) fn broadaxe(art: &mut Art) {
+    let metal = art.fitting(HEAD);
     short_haft(art, 0.462, OAK);
     art.taper(
         ID,
@@ -292,7 +307,7 @@ pub(super) fn broadaxe(art: &mut Art) {
         Vec2::new(0.0182, 0.0245),
         0.448,
         Vec2::new(0.0182, 0.0245),
-        HEAD,
+        metal,
     );
     langets(art, 0.275, 0.356, 0.0165);
     bit(
@@ -336,12 +351,24 @@ pub(super) fn broadaxe(art: &mut Art) {
         ],
         Steel::Etched,
     );
+    gems(art, 0.0, 0.401, 0.0098);
+    // Up the crescent, as its edge curves.
+    let line = [
+        (-0.112, 0.297),
+        (-0.127, 0.34),
+        (-0.133, 0.396),
+        (-0.127, 0.45),
+        (-0.112, 0.497),
+    ];
+    written(art, &line, 0.0125, 6);
 }
 
 /// A francisca: the Franks' throwing axe, its narrow head swept up and
 /// forward in one long curve to a slanting edge, on a short thick haft.
 /// About 0.57 long.
 pub(super) fn francisca(art: &mut Art) {
+    let brass = art.fitting(GOLD);
+    let metal = art.fitting(HEAD);
     short_haft(art, 0.402, HAFT);
     art.taper(
         ID,
@@ -349,7 +376,7 @@ pub(super) fn francisca(art: &mut Art) {
         Vec2::new(0.0185, 0.0255),
         0.392,
         Vec2::new(0.0175, 0.024),
-        HEAD,
+        metal,
     );
     art.taper(
         along(
@@ -397,12 +424,20 @@ pub(super) fn francisca(art: &mut Art) {
         ],
         Steel::Forged,
     );
-    hooped(art, oval(), 0.322, 0.336, 0.0162, GOLD);
+    hooped(art, oval(), 0.322, 0.336, 0.0162, brass);
+    gems(art, 0.0, 0.366, 0.0086);
+    written(
+        art,
+        &[(-0.03, 0.374), (-0.08, 0.411), (-0.136, 0.446)],
+        0.0115,
+        5,
+    );
 }
 
 /// A sickle: a thin hook of a blade, its edge inside the curve, on a short
 /// turned handle. About 0.6 long.
 pub(super) fn sickle(art: &mut Art) {
+    let metal = art.fitting(HEAD);
     turned(
         art,
         ID,
@@ -418,33 +453,31 @@ pub(super) fn sickle(art: &mut Art) {
         HAFT,
     );
     grip(art, ID, -0.066, 0.07, 0.0185);
-    hooped(art, ID, 0.09, 0.122, 0.0185, HEAD);
+    hooped(art, ID, 0.09, 0.122, 0.0185, metal);
     // Round from the point, over the top and down to the tang.
-    one_edged(
-        art,
-        ID,
-        &[
-            (-0.196, 0.3175, 0.0, 0.0, 0.0),
-            (-0.204, 0.372, 0.0115, 0.0055, 0.0024),
-            (-0.186, 0.436, 0.018, 0.0085, 0.0034),
-            (-0.136, 0.492, 0.0225, 0.01, 0.0042),
-            (-0.066, 0.512, 0.0245, 0.011, 0.0048),
-            (0.004, 0.486, 0.0245, 0.011, 0.0052),
-            (0.049, 0.424, 0.023, 0.011, 0.0056),
-            (0.057, 0.346, 0.0195, 0.0105, 0.006),
-            (0.038, 0.264, 0.0155, 0.01, 0.0066),
-            (0.01, 0.185, 0.0115, 0.0095, 0.0072),
-            (0.0, 0.114, 0.009, 0.009, 0.0078),
-        ],
-        Steel::Backed,
-        SWORD_STEEL.tint,
-    );
+    let cuts = [
+        (-0.196, 0.3175, 0.0, 0.0, 0.0),
+        (-0.204, 0.372, 0.0115, 0.0055, 0.0024),
+        (-0.186, 0.436, 0.018, 0.0085, 0.0034),
+        (-0.136, 0.492, 0.0225, 0.01, 0.0042),
+        (-0.066, 0.512, 0.0245, 0.011, 0.0048),
+        (0.004, 0.486, 0.0245, 0.011, 0.0052),
+        (0.049, 0.424, 0.023, 0.011, 0.0056),
+        (0.057, 0.346, 0.0195, 0.0105, 0.006),
+        (0.038, 0.264, 0.0155, 0.01, 0.0066),
+        (0.01, 0.185, 0.0115, 0.0095, 0.0072),
+        (0.0, 0.114, 0.009, 0.009, 0.0078),
+    ];
+    one_edged(art, ID, &cuts, Steel::Backed, SWORD_STEEL.tint);
+    gems(art, 0.0, 0.106, 0.0068);
+    written(art, &lane(&cuts, 0.52, (0.08, 0.74)), 0.0092, 8);
 }
 
 /// "Executioner": a headsman's axe, one huge slab of a bit with a long,
 /// all but straight edge, a cross cut through its cheek and a block of a
 /// poll to weigh it. About 0.95 long.
 pub(super) fn executioner(art: &mut Art) {
+    let metal = art.fitting(HEAD);
     long_haft(art, 0.65, OAK);
     art.taper(
         ID,
@@ -452,7 +485,7 @@ pub(super) fn executioner(art: &mut Art) {
         Vec2::new(0.0235, 0.03),
         0.625,
         Vec2::new(0.0235, 0.03),
-        HEAD,
+        metal,
     );
     art.taper(
         ID,
@@ -498,53 +531,60 @@ pub(super) fn executioner(art: &mut Art) {
         ],
         Steel::Forged,
     );
-    // The cross.
+    // The cross: a hole, or on a legendary one a glow let into it.
+    let cross = if art.inlaid() { glows(0.8) } else { SOCKET };
     let c = Vec3::new(0.0, 0.53, -0.13);
-    art.cuboid(c, Vec3::new(0.0178, 0.036, 0.0072), SOCKET);
-    art.cuboid(
-        c + Vec3::Y * 0.008,
-        Vec3::new(0.0176, 0.0072, 0.025),
-        SOCKET,
-    );
+    art.cuboid(c, Vec3::new(0.0178, 0.036, 0.0072), cross);
+    art.cuboid(c + Vec3::Y * 0.008, Vec3::new(0.0176, 0.0072, 0.025), cross);
     langets(art, 0.34, 0.442, 0.0185);
+    gems(art, 0.0, 0.5325, 0.0125);
+    // Inside the bevel, the whole length of the edge.
+    let line = [
+        (-0.176, 0.35),
+        (-0.186, 0.4),
+        (-0.19, 0.47),
+        (-0.19, 0.57),
+        (-0.186, 0.64),
+        (-0.176, 0.692),
+    ];
+    written(art, &line, 0.012, 0);
 }
 
 /// A bardiche: a blade as long as a sword's, bellied like a sail, held to
 /// the haft by a socket half way up it and a lug at its foot, its point
 /// standing clear over the top. About 1.05 long.
 pub(super) fn bardiche(art: &mut Art) {
+    let metal = art.fitting(HEAD);
     long_haft(art, 0.63, HAFT);
-    hooped(art, oval(), 0.535, 0.605, 0.0225, HEAD);
-    hooped(art, oval(), 0.3175, 0.352, 0.0215, HEAD);
+    hooped(art, oval(), 0.535, 0.605, 0.0225, metal);
+    hooped(art, oval(), 0.3175, 0.352, 0.0215, metal);
     art.cuboid(
         Vec3::new(0.0, 0.57, -0.036),
         Vec3::new(0.0105, 0.026, 0.022),
-        HEAD,
+        metal,
     );
-    one_edged(
-        art,
-        ID,
-        &[
-            (-0.022, 0.79, 0.0, 0.0, 0.0),
-            (-0.047, 0.742, 0.024, 0.0135, 0.0035),
-            (-0.072, 0.675, 0.049, 0.021, 0.0058),
-            (-0.088, 0.59, 0.07, 0.029, 0.0075),
-            (-0.094, 0.5, 0.079, 0.029, 0.008),
-            (-0.088, 0.42, 0.0705, 0.021, 0.0075),
-            (-0.066, 0.352, 0.046, 0.015, 0.0065),
-            (-0.024, 0.306, 0.0165, 0.0125, 0.0055),
-            (0.004, 0.296, 0.009, 0.009, 0.005),
-        ],
-        Steel::Etched,
-        BIT,
-    );
-    hooped(art, oval(), 0.09, 0.105, 0.0195, HEAD);
+    let cuts = [
+        (-0.022, 0.79, 0.0, 0.0, 0.0),
+        (-0.047, 0.742, 0.024, 0.0135, 0.0035),
+        (-0.072, 0.675, 0.049, 0.021, 0.0058),
+        (-0.088, 0.59, 0.07, 0.029, 0.0075),
+        (-0.094, 0.5, 0.079, 0.029, 0.008),
+        (-0.088, 0.42, 0.0705, 0.021, 0.0075),
+        (-0.066, 0.352, 0.046, 0.015, 0.0065),
+        (-0.024, 0.306, 0.0165, 0.0125, 0.0055),
+        (0.004, 0.296, 0.009, 0.009, 0.005),
+    ];
+    one_edged(art, ID, &cuts, Steel::Etched, BIT);
+    hooped(art, oval(), 0.09, 0.105, 0.0195, metal);
+    gems(art, 0.0, 0.57, 0.0105);
+    written(art, &lane(&cuts, 0.55, (0.2, 0.82)), 0.0145, 8);
 }
 
 /// A halberd: an axe with a hollow slanting edge, a hook to pull riders
 /// down with behind it, and a long square spike over both. About 1.02
 /// long.
 pub(super) fn halberd(art: &mut Art) {
+    let metal = art.fitting(HEAD);
     long_haft(art, 0.545, HAFT);
     art.taper(
         ID,
@@ -552,7 +592,7 @@ pub(super) fn halberd(art: &mut Art) {
         Vec2::new(0.0205, 0.026),
         0.572,
         Vec2::new(0.019, 0.022),
-        HEAD,
+        metal,
     );
     langets(art, 0.27, 0.432, 0.0168);
     // The spike.
@@ -606,12 +646,16 @@ pub(super) fn halberd(art: &mut Art) {
         (Vec3::new(0.0, 0.462, 0.153), 0.0, 0.0),
     ];
     art.sweep(&hook, 4, 0.0, Vec3::Y, false, GREY);
+    gems(art, 0.0, 0.5, 0.0102);
+    written(art, &[(-0.03, 0.502), (-0.132, 0.505)], 0.0115, 4);
 }
 
 /// A poleaxe: a knight's weapon for the lists. A small axe in front, a
 /// toothed hammer behind, a dagger of a spike above, all bolted through,
 /// and a round plate over the grip to guard the hand. About 1 long.
 pub(super) fn poleaxe(art: &mut Art) {
+    let metal = art.fitting(GREY);
+    let brass = art.fitting(GOLD);
     long_haft(art, 0.55, OAK);
     langets(art, 0.22, 0.475, 0.0165);
     art.taper(
@@ -620,7 +664,7 @@ pub(super) fn poleaxe(art: &mut Art) {
         Vec2::new(0.0215, 0.03),
         0.578,
         Vec2::new(0.0215, 0.03),
-        GREY,
+        metal,
     );
     // The round plate, a rondel, between the hands and the head.
     art.smooth(30.0, |a| {
@@ -629,7 +673,7 @@ pub(super) fn poleaxe(art: &mut Art) {
             &[(0.108, 0.02), (0.112, 0.048), (0.117, 0.048), (0.124, 0.02)],
             10,
             PI / 10.0,
-            GREY,
+            metal,
         );
     });
     art.revolve(
@@ -699,31 +743,31 @@ pub(super) fn poleaxe(art: &mut Art) {
         &[(-0.028, 0.0085), (0.028, 0.0085)],
         6,
         0.0,
-        GOLD,
+        brass,
     );
+    // The stone is the head of the bolt.
+    gems(art, 0.0, 0.52, 0.0082);
+    written(art, &[(-0.034, 0.52), (-0.118, 0.52)], 0.0095, 4);
 }
 
 /// A glaive: one long knife of a blade on a pole, a small hook standing
 /// off its back and a red tassel tied under its socket. About 1.02 long.
 pub(super) fn glaive(art: &mut Art) {
+    let metal = art.fitting(HEAD);
+    let brass = art.fitting(GOLD);
     long_haft(art, 0.44, HAFT);
-    hooped(art, ID, 0.38, 0.46, 0.0215, HEAD);
-    hooped(art, ID, 0.37, 0.386, 0.0245, GOLD);
-    one_edged(
-        art,
-        ID,
-        &[
-            (0.045, 0.79, 0.0, 0.0, 0.0),
-            (0.016, 0.752, 0.0225, 0.013, 0.0042),
-            (-0.012, 0.695, 0.0405, 0.021, 0.0062),
-            (-0.022, 0.62, 0.043, 0.0245, 0.0078),
-            (-0.017, 0.54, 0.034, 0.024, 0.0088),
-            (-0.004, 0.475, 0.022, 0.02, 0.0098),
-            (0.0, 0.445, 0.0165, 0.0165, 0.0105),
-        ],
-        Steel::Backed,
-        SWORD_STEEL.tint,
-    );
+    hooped(art, ID, 0.38, 0.46, 0.0215, metal);
+    hooped(art, ID, 0.37, 0.386, 0.0245, brass);
+    let cuts = [
+        (0.045, 0.79, 0.0, 0.0, 0.0),
+        (0.016, 0.752, 0.0225, 0.013, 0.0042),
+        (-0.012, 0.695, 0.0405, 0.021, 0.0062),
+        (-0.022, 0.62, 0.043, 0.0245, 0.0078),
+        (-0.017, 0.54, 0.034, 0.024, 0.0088),
+        (-0.004, 0.475, 0.022, 0.02, 0.0098),
+        (0.0, 0.445, 0.0165, 0.0165, 0.0105),
+    ];
+    one_edged(art, ID, &cuts, Steel::Backed, SWORD_STEEL.tint);
     // The hook off its back.
     let hook = [
         (Vec3::new(0.0, 0.556, 0.004), 0.007, 0.021),
@@ -745,4 +789,6 @@ pub(super) fn glaive(art: &mut Art) {
         0.021,
         MADDER,
     );
+    gems(art, 0.0, 0.42, 0.0098);
+    written(art, &lane(&cuts, 0.52, (0.12, 0.84)), 0.0125, 8);
 }

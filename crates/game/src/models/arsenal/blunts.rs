@@ -1,27 +1,33 @@
 //! What breaks rather than cuts: the maces and clubs, and the two-handed
 //! hammers.
 
-use super::*;
+use super::{
+    daggers::{collar, gems, uncapped, written},
+    *,
+};
 use crate::textures::arsenal::{ENDGRAIN, HOOPED, STONE};
 
 /// A one-handed haft with an iron pommel, bound for the hand, up to `top`.
 fn haft(art: &mut Art, top: f32, wood: Mat) {
+    let metal = art.fitting(HEAD);
     art.smooth(70.0, |a| {
         a.ball(
             Vec3::new(0.0, -0.082, 0.0),
             Vec3::new(0.0215, 0.019, 0.0215),
             8,
             4,
-            HEAD,
+            metal,
         );
     });
-    bound_grip(
-        art,
-        ID,
-        &[(-0.07, 0.015), (0.0, 0.0165), (0.062, 0.015)],
-        8,
-        SWORD_GRIP,
-    );
+    uncapped(art, |a| {
+        bound_grip(
+            a,
+            ID,
+            &[(-0.07, 0.015), (0.0, 0.0165), (0.062, 0.015)],
+            8,
+            SWORD_GRIP,
+        )
+    });
     turned(art, ID, &[(0.06, 0.0148), (top, 0.0138)], false, wood);
 }
 
@@ -64,6 +70,7 @@ fn spiked_ball(art: &mut Art, c: Vec3, r: f32, high: f32, rings: &[(f32, usize)]
 /// A morningstar: a ball of iron stuck all over with spikes, on a short
 /// haft. About 0.6 long.
 pub(super) fn morningstar(art: &mut Art) {
+    let metal = art.fitting(HEAD);
     haft(art, 0.36, HAFT);
     art.smooth(50.0, |a| {
         a.revolve(
@@ -77,7 +84,7 @@ pub(super) fn morningstar(art: &mut Art) {
             8,
             PI / 8.0,
             false,
-            HEAD,
+            metal,
         );
     });
     let c = Vec3::Y * 0.41;
@@ -88,11 +95,14 @@ pub(super) fn morningstar(art: &mut Art) {
         0.098,
         &[(90.0, 1), (45.0, 4), (0.0, 8), (-42.0, 4)],
     );
+    gems(art, 0.0, 0.339, 0.0072);
+    written(art, &[(0.0, 0.07), (0.0, 0.305)], 0.0098, 8);
 }
 
 /// A flail: a haft shod in iron, a chain over its end, and a spiked ball
 /// hanging in front. About 0.55 long.
 pub(super) fn flail(art: &mut Art) {
+    let metal = art.fitting(HEAD);
     haft(art, 0.375, OAK);
     art.smooth(45.0, |a| {
         a.revolve(
@@ -107,7 +117,7 @@ pub(super) fn flail(art: &mut Art) {
             8,
             PI / 8.0,
             false,
-            HEAD,
+            metal,
         );
     });
     // The eye in its cap, and four links down to the ball.
@@ -151,12 +161,15 @@ pub(super) fn flail(art: &mut Art) {
         0.064,
         &[(45.0, 4), (0.0, 6), (-45.0, 4), (-90.0, 1)],
     );
+    gems(art, 0.0, 0.339, 0.0076);
+    written(art, &[(0.0, 0.07), (0.0, 0.29)], 0.0098, 8);
 }
 
 /// A club: a limb of a tree with the bark still on its head, an iron hoop
 /// to keep it from splitting and long nails driven through it. About 0.62
 /// long.
 pub(super) fn club(art: &mut Art) {
+    let metal = art.fitting(HEAD);
     let path: Vec<_> = [
         (-0.108, 0.0, 0.002, 0.0, 0.0),
         (-0.106, 0.0, 0.002, 0.0155, 0.0165),
@@ -190,7 +203,7 @@ pub(super) fn club(art: &mut Art) {
         0.292,
         0.322,
         0.0435,
-        HEAD,
+        metal,
     );
     // Nails, each through and out at its own slant.
     for (deg, y, tilt) in [
@@ -210,12 +223,15 @@ pub(super) fn club(art: &mut Art) {
         let c = Vec3::new(0.0, y, -0.006) + out * 0.036;
         spike(art, c, c + out * 0.054, 0.0082, GREY);
     }
+    gems(art, 0.0, 0.307, 0.0102);
+    written(art, &[(0.002, 0.074), (0.002, 0.278)], 0.0125, 5);
 }
 
 /// A cudgel: a blackthorn stick, crooked and studded with the stumps of
 /// its thorns, its root left on for a knob, with a thong for the wrist.
 /// About 0.52 long.
 pub(super) fn cudgel(art: &mut Art) {
+    let metal = art.fitting(HEAD);
     let thorn = Mat {
         tint: Vec3::new(0.72, 0.56, 0.52),
         ..OWN
@@ -279,11 +295,22 @@ pub(super) fn cudgel(art: &mut Art) {
     art.smooth(80.0, |a| {
         a.sweep(&loops, 4, 0.0, Vec3::X, false, SWORD_GRIP)
     });
+    // A better one is shod under its knob, and there its stone is.
+    let neck = Affine3A::from_translation(Vec3::new(0.0, 0.0, 0.002));
+    collar(art, neck, 0.314, 0.338, 0.0222, metal);
+    gems(art, 0.002, 0.326, 0.0072);
+    written(
+        art,
+        &[(0.001, 0.07), (0.008, 0.145), (0.007, 0.166)],
+        0.0085,
+        3,
+    );
 }
 
 /// A smith's hammer: a square face in front, a wedge of a peen behind, on
 /// a plain waisted haft with its wedge showing. About 0.53 long.
 pub(super) fn hammer(art: &mut Art) {
+    let metal = art.fitting(HEAD);
     let ash = Mat::new(layer::WOOD, 0.95, 0.86, 0.78);
     let oval = Affine3A::from_scale(Vec3::new(0.85, 1.0, 1.2));
     turned(
@@ -317,7 +344,7 @@ pub(super) fn hammer(art: &mut Art) {
         Vec2::new(0.0275, 0.0315),
         0.414,
         Vec2::new(0.0275, 0.0315),
-        HEAD,
+        metal,
     );
     // The neck, and the face with its edges broken.
     let fore = |z0: f32, h0: Vec2, z1: f32, h1: Vec2, art: &mut Art, m: Mat| {
@@ -371,11 +398,14 @@ pub(super) fn hammer(art: &mut Art) {
         art,
         GREY,
     );
+    gems(art, 0.0, 0.378, 0.0105);
+    written(art, &[(0.0, 0.07), (0.0, 0.33)], 0.0105, 8);
 }
 
 /// A maul: a block of dressed stone strapped to the end of a beam with iron
 /// and wedged there. About 0.93 long.
 pub(super) fn maul(art: &mut Art) {
+    let metal = art.fitting(HEAD);
     let oval = long_haft(art, 0.63, OAK);
     let c = Vec3::new(0.0, 0.565, -0.01);
     let rough = Mat {
@@ -435,20 +465,23 @@ pub(super) fn maul(art: &mut Art) {
     // Two straps round it, a collar under it and a wedge over it.
     for z in [-0.052, 0.036] {
         let at = c + Vec3::Z * z;
-        art.cuboid(at, Vec3::new(hx + 0.0045, hy + 0.0045, 0.0125), HEAD);
+        art.cuboid(at, Vec3::new(hx + 0.0045, hy + 0.0045, 0.0125), metal);
     }
-    hooped(art, oval, 0.47, 0.5, 0.0235, HEAD);
+    hooped(art, oval, 0.47, 0.5, 0.0235, metal);
     langets(art, 0.36, 0.5, 0.0175);
     art.cuboid(
         Vec3::new(0.0, 0.638, 0.0),
         Vec3::new(0.013, 0.01, 0.022),
         OAK,
     );
+    gems(art, 0.0, 0.485, 0.0112);
+    written(art, &[(0.0, 0.083), (0.0, 0.345)], 0.0118, 8);
 }
 
 /// A sledge: a quarryman's hammer, a long eight-sided bar of iron with the
 /// same bright face at both ends, on a plain ash haft. About 0.83 long.
 pub(super) fn sledge(art: &mut Art) {
+    let metal = art.fitting(HEAD);
     let ash = Mat::new(layer::WOOD, 0.95, 0.86, 0.78);
     let oval = Affine3A::from_scale(Vec3::new(0.95, 1.0, 1.25));
     turned(
@@ -504,13 +537,17 @@ pub(super) fn sledge(art: &mut Art) {
     art.cuboid(
         Vec3::new(0.0, 0.558, 0.0),
         Vec3::new(0.0395, 0.043, 0.031),
-        HEAD,
+        metal,
     );
+    collar(art, oval, 0.484, 0.504, 0.0212, metal);
+    gems(art, 0.0, 0.558, 0.0128);
+    written(art, &[(0.0, 0.083), (0.0, 0.47)], 0.0118, 9);
 }
 
 /// A mallet: a tent-pitcher's great drum of wood, hooped with iron at both
 /// ends, on a haft through its middle. About 0.85 long.
 pub(super) fn mallet(art: &mut Art) {
+    let metal = art.fitting(HEAD);
     let oval = long_haft(art, 0.645, HAFT);
     let c = Vec3::new(0.0, 0.55, 0.0);
     let (r, half) = (0.076f32, 0.132f32);
@@ -553,17 +590,38 @@ pub(super) fn mallet(art: &mut Art) {
             },
         );
     }
-    hooped(art, oval, 0.44, 0.462, 0.0205, HEAD);
+    hooped(art, oval, 0.44, 0.462, 0.0205, metal);
     art.cuboid(
         Vec3::new(0.0, 0.642, 0.0),
         Vec3::new(0.013, 0.009, 0.021),
         OAK,
     );
+    // A better one is hooped a third time, round its middle, and has
+    // a collar under it for its stone.
+    if art.fine(Rarity::Rare) {
+        art.revolve(
+            along(c - Vec3::Z * 0.017, c + Vec3::Z * 0.017, 1.0, 1.0),
+            &[
+                (0.0, 1.04 * r),
+                (0.12, 1.09 * r),
+                (0.88, 1.09 * r),
+                (1.0, 1.04 * r),
+            ],
+            10,
+            PI / 10.0,
+            false,
+            metal,
+        );
+    }
+    collar(art, oval, 0.406, 0.438, 0.0228, metal);
+    gems(art, 0.0, 0.422, 0.0114);
+    written(art, &[(0.0, 0.083), (0.0, 0.39)], 0.0118, 9);
 }
 
 /// A Lucerne hammer: four claws in front, a beak behind and a long square
 /// spike over them, on a slim haft strapped with iron. About 1 long.
 pub(super) fn lucerne(art: &mut Art) {
+    let metal = art.fitting(GREY);
     long_haft(art, 0.53, HAFT);
     langets(art, 0.27, 0.49, 0.0165);
     art.taper(
@@ -572,7 +630,7 @@ pub(super) fn lucerne(art: &mut Art) {
         Vec2::new(0.0205, 0.0255),
         0.56,
         Vec2::new(0.0205, 0.0255),
-        GREY,
+        metal,
     );
     // The spike, a leaf of four flats.
     art.revolve(
@@ -617,12 +675,15 @@ pub(super) fn lucerne(art: &mut Art) {
         (Vec3::new(0.0, 0.502, 0.168), 0.0, 0.0),
     ];
     art.sweep(&beak, 4, 0.0, Vec3::Y, false, GREY);
+    gems(art, 0.0, 0.5175, 0.0102);
+    written(art, &[(0.0, 0.083), (0.0, 0.262)], 0.0112, 5);
 }
 
 /// A crowbill: one long black beak curving forward and down from the eye,
 /// ground bright at its point, with a small hammer to weigh it behind.
 /// About 0.85 long.
 pub(super) fn crowbill(art: &mut Art) {
+    let metal = art.fitting(HEAD);
     let oval = long_haft(art, 0.6, OAK);
     langets(art, 0.38, 0.52, 0.0168);
     art.taper(
@@ -631,9 +692,9 @@ pub(super) fn crowbill(art: &mut Art) {
         Vec2::new(0.0245, 0.031),
         0.602,
         Vec2::new(0.0225, 0.028),
-        HEAD,
+        metal,
     );
-    hooped(art, oval, 0.6, 0.614, 0.0175, HEAD);
+    hooped(art, oval, 0.6, 0.614, 0.0175, metal);
     let beak: Vec<_> = [
         (0.565, -0.02, 0.0205, 0.038),
         (0.577, -0.07, 0.0185, 0.0315),
@@ -668,4 +729,6 @@ pub(super) fn crowbill(art: &mut Art) {
     back(0.026, 0.021, 0.058, 0.019, art, HEAD);
     back(0.056, 0.029, 0.09, 0.0295, art, HEAD);
     back(0.09, 0.0295, 0.097, 0.024, art, GREY);
+    gems(art, 0.0, 0.5535, 0.0108);
+    written(art, &[(0.0, 0.083), (0.0, 0.365)], 0.0112, 8);
 }

@@ -7,6 +7,7 @@
 //! does there: its fore-grip on the origin, shooting along -Z with its prod
 //! across X and the top of its stock up +Y.
 
+use super::arsenal::daggers::{collar, gems, written};
 use super::*;
 
 // ---------------------------------------------------------------------------
@@ -102,6 +103,7 @@ pub(super) fn spear(art: &mut Art) {
 /// to the front, a curved beak behind and a short spike on top. About 0.9
 /// long.
 pub(super) fn warhammer(art: &mut Art) {
+    let metal = art.fitting(HEAD);
     let oval = Affine3A::from_scale(Vec3::new(1.0, 1.0, 1.2));
     art.smooth(60.0, |a| {
         a.lathe(
@@ -114,7 +116,7 @@ pub(super) fn warhammer(art: &mut Art) {
             ],
             8,
             PI / 8.0,
-            HEAD,
+            metal,
         );
     });
     turned(art, oval, &[(-0.175, 0.0178), (0.56, 0.0162)], false, HAFT);
@@ -123,7 +125,7 @@ pub(super) fn warhammer(art: &mut Art) {
         a.block(
             Vec3::new(0.0145, 0.4, -0.007),
             Vec3::new(0.0195, 0.53, 0.007),
-            HEAD,
+            metal,
         );
     });
     // The head's block, the striking face proud of it in front, ground
@@ -163,6 +165,11 @@ pub(super) fn warhammer(art: &mut Art) {
         4,
         HEAD,
     );
+    // A better one has a collar under its head, a stone in its cheek and
+    // letters up its haft.
+    collar(art, oval, 0.505, 0.527, 0.0228, metal);
+    gems(art, centre.z, centre.y, 0.0135);
+    written(art, &[(0.0, 0.083), (0.0, 0.385)], 0.0118, 8);
 }
 
 // ---------------------------------------------------------------------------
