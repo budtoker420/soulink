@@ -8,6 +8,7 @@ use engine::{
 use crate::{
     actors,
     anim::{self, Pose},
+    hook,
     items::WeaponKind,
     models::{self, Model},
     player::EYE_HEIGHT,
@@ -83,6 +84,14 @@ pub fn shown(
         });
         if let Some((weapon, at)) = held {
             add(&models::build(weapon), at);
+        }
+        if model == Model::Gaoler {
+            let irons = hook::on_stage(&transforms, 1.0);
+            add(&models::build(Model::GaolerHook), irons.hook);
+            let run = models::build(Model::GaolerChain);
+            for at in irons.runs {
+                add(&run, at);
+            }
         }
         return mesh;
     }
@@ -203,6 +212,7 @@ pub fn stage(
         // A torch is seen on a wall, a little above the eyes.
         Model::Sconce => (0.9, false),
         Model::Fire(_) => (0.5, true),
+        Model::GaolerHook | Model::GaolerChain => (0.6, true),
         Model::Embers => (0.8, false),
         Model::Portal | Model::PortalVeil | Model::Stall => (2.2, false),
         Model::Coffer | Model::Reliquary => (1.1, false),

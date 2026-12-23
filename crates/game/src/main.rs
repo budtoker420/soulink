@@ -37,6 +37,7 @@ mod gobs;
 mod grid;
 mod ground;
 mod growth;
+mod hook;
 mod hud;
 mod icon_sheet;
 mod interact;

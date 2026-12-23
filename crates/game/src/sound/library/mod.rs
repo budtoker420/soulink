@@ -320,10 +320,29 @@ pub enum SoundId {
     GobLands,
     /// The player burned by the floor under them: a short sizzle.
     Singe,
+    /// A gaoler noticing the player: a thick grunt behind iron, his keys
+    /// knocked together as he turns.
+    NoticeGaoler,
+    /// A gaoler heaving his cleaver up: a grunt hauled up from the gut.
+    TellGaoler,
+    /// A gaoler cut down: a groan running out, his weight, and all his iron
+    /// after it.
+    DeathGaoler,
+    /// A gaoler who has not seen the player: his keys, and a breath through
+    /// the mask.
+    IdleGaoler,
+    /// A gaoler's hook whirled on its chain: iron on air, faster and faster.
+    HookWhirl,
+    /// The hook let go: a rush of air and the chain running out after it.
+    HookThrow,
+    /// The hook biting, and the chain snapping taut behind it.
+    HookBite,
+    /// The hook dropping on stone, missed or beaten off, and its chain.
+    HookFall,
 }
 
 impl SoundId {
-    pub const ALL: [SoundId; 140] = [
+    pub const ALL: [SoundId; 148] = [
         SoundId::SwingLight,
         SoundId::SwingHeavy,
         SoundId::Miss,
@@ -464,6 +483,14 @@ impl SoundId {
         SoundId::ThrowImp,
         SoundId::GobLands,
         SoundId::Singe,
+        SoundId::NoticeGaoler,
+        SoundId::TellGaoler,
+        SoundId::DeathGaoler,
+        SoundId::IdleGaoler,
+        SoundId::HookWhirl,
+        SoundId::HookThrow,
+        SoundId::HookBite,
+        SoundId::HookFall,
     ];
 
     /// Its position in [`SoundId::ALL`].
@@ -614,6 +641,14 @@ impl SoundId {
             SoundId::ThrowImp => "throw_imp",
             SoundId::GobLands => "gob_lands",
             SoundId::Singe => "singe",
+            SoundId::NoticeGaoler => "notice_gaoler",
+            SoundId::TellGaoler => "tell_gaoler",
+            SoundId::DeathGaoler => "death_gaoler",
+            SoundId::IdleGaoler => "idle_gaoler",
+            SoundId::HookWhirl => "hook_whirl",
+            SoundId::HookThrow => "hook_throw",
+            SoundId::HookBite => "hook_bite",
+            SoundId::HookFall => "hook_fall",
         }
     }
 
@@ -793,6 +828,14 @@ impl SoundId {
             SoundId::ThrowImp => throw_imp(d),
             SoundId::GobLands => gob_lands(d),
             SoundId::Singe => singe(d),
+            SoundId::NoticeGaoler => notice_gaoler(d),
+            SoundId::TellGaoler => tell_gaoler(d),
+            SoundId::DeathGaoler => death_gaoler(d),
+            SoundId::IdleGaoler => idle_gaoler(d),
+            SoundId::HookWhirl => hook_whirl(d),
+            SoundId::HookThrow => hook_throw(d),
+            SoundId::HookBite => hook_bite(d),
+            SoundId::HookFall => hook_fall(d),
         };
         finish(raw, self.level())
     }

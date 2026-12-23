@@ -81,6 +81,7 @@ fn flesh_bleeds_and_what_is_not_flesh_does_not() {
     let sheds = |kind: EnemyKind| kind.def().sheds;
     assert_eq!(sheds(EnemyKind::Rat), Effect::Blood);
     assert_eq!(sheds(EnemyKind::Ghoul), Effect::Blood);
+    assert_eq!(sheds(EnemyKind::Gaoler), Effect::Blood);
     assert_eq!(sheds(EnemyKind::Skeleton), Effect::Bone);
     assert_eq!(sheds(EnemyKind::Bloat), Effect::Ichor);
     assert_eq!(sheds(EnemyKind::TombGuardian), Effect::Chip);

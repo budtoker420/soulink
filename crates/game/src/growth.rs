@@ -195,6 +195,7 @@ mod tests {
             EnemyKind::Ghoul,
             EnemyKind::Bloat,
             EnemyKind::Imp,
+            EnemyKind::Gaoler,
         ] {
             let elite = Deed::Slew { kind, elite: true };
             for depth in [1, 3, 9] {

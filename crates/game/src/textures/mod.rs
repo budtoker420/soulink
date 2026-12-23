@@ -36,6 +36,7 @@ pub mod brute;
 pub mod cave_troll;
 pub mod clutter;
 pub mod fire;
+pub mod gaoler;
 pub mod gear;
 pub mod ghoul;
 pub mod imp;
@@ -66,6 +67,7 @@ pub use self::{
     cave_troll::cave_troll_skin,
     clutter::clutter,
     fire::fire,
+    gaoler::gaoler_skin,
     gear::gear,
     ghoul::ghoul_skin,
     imp::imp_skin,
@@ -338,9 +340,11 @@ pub mod layer {
     pub const SKIN_SPIDER: u32 = 80;
     /// The imp's skin.
     pub const SKIN_IMP: u32 = 81;
+    /// The gaoler's skin, and his hook's and chain's.
+    pub const SKIN_GAOLER: u32 = 82;
     /// How many layers are painted one way only: the first of the makes
     /// ([`MADE`]) follows them.
-    pub const ONCE: u32 = 82;
+    pub const ONCE: u32 = 83;
     /// The finishes and sheets that weapons and armour are made of, each of
     /// which is painted once more for every rarity, so that a better thing
     /// is of better stuff and better kept (see [`super::makes`]). Their
@@ -555,6 +559,7 @@ const PAINTED_ONCE: [Layer; layer::ONCE as usize] = [
     Layer::patched(layer::SKIN_WIGHT, "skin-wight", wight_skin),
     Layer::patched(layer::SKIN_SPIDER, "skin-spider", spider_skin),
     Layer::patched(layer::SKIN_IMP, "skin-imp", imp_skin),
+    Layer::patched(layer::SKIN_GAOLER, "skin-gaoler", gaoler_skin),
 ];
 
 /// Every layer, in the order of their numbers: those painted once, and

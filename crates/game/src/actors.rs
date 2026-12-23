@@ -18,6 +18,7 @@ use crate::{
     fire::{Flame, Seen},
     forms::Form,
     gear::Base,
+    hook,
     inventory_ui::rarity_color,
     items::{Consumable, Item, ItemId, ItemKind, OffHandKind, Rarity, WeaponKind},
     models::{self, Model, part},
@@ -444,6 +445,13 @@ pub fn draw(
             let glow = anim::glow_of(enemy, time, index) * wash;
             for (&mesh, transform) in meshes.iter().zip(transforms) {
                 scene.draw_glow(mesh, transform, glow);
+            }
+        }
+        // The hook and chain of one who throws them, in his hand or out.
+        if let Some(irons) = hook::of(enemy, &transforms, alpha, time, index) {
+            scene.draw(models.id(Model::GaolerHook), irons.hook, tint);
+            for run in irons.runs {
+                scene.draw(models.id(Model::GaolerChain), run, tint);
             }
         }
         // What it carries rides on the forearm that holds it.
@@ -1238,7 +1246,13 @@ mod tests {
         use crate::player::EYE_HEIGHT;
         // Through a skeleton between its elbows and its shoulders, where
         // its ribs are, and through a crouching ghoul's body.
-        for m in [Model::Skeleton, Model::Ghoul, Model::Bloat, Model::Wight] {
+        for m in [
+            Model::Skeleton,
+            Model::Ghoul,
+            Model::Bloat,
+            Model::Wight,
+            Model::Gaoler,
+        ] {
             let j = models::joints(m).unwrap();
             let (shoulder, elbow) = (j.arms[0][0].y, j.arms[0][1].y);
             assert!(
@@ -1270,6 +1284,7 @@ mod tests {
             EnemyKind::CaveTroll,
             EnemyKind::Wight,
             EnemyKind::Imp,
+            EnemyKind::Gaoler,
         ];
         let mut seen: Vec<Model> = kinds.map(anim::model_of).to_vec();
         seen.dedup();

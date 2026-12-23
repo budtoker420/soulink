@@ -2,8 +2,9 @@
 //! themselves to charge, charging and dying, and the player's own body
 //! taking a blow and falling.
 //!
-//! The ghoul, the bloat, the imp, the brute, the lord and the player have voices: a glottal
-//! pulse train with an unsteady pitch, through the formants of a throat.
+//! The ghoul, the bloat, the imp, the brute, the lord, the gaoler and the
+//! player have voices: a glottal pulse train with an unsteady pitch,
+//! through the formants of a throat.
 //! The skeleton has none: it is dry bone knocking. Bodies hit the floor as
 //! weight and soft noise, armour as a few dull plate modes. The spider has
 //! no voice either: it is its shell and its feet that are heard. Nothing here
@@ -1875,12 +1876,329 @@ pub(super) fn singe(d: &mut Dice) -> Vec<f32> {
     darken(&l, 5000.0)
 }
 
+// ----- the gaoler ------------------------------------------------------------------------
+
+/// How long a gaoler's hook is whirled before it is let go: as long as he
+/// takes to throw it (see [`crate::combat::Hook`]).
+const WHIRLED: f32 = 0.85;
+
+/// A thick neck and a big slack chest, heard through an iron mask.
+fn gaoler_throat(d: &mut Dice) -> Throat {
+    Throat {
+        formants: [
+            (d.vary(460.0, 0.05), 95.0, 1.0),
+            (d.vary(830.0, 0.05), 120.0, 0.85),
+            (d.vary(2250.0, 0.05), 210.0, 0.3),
+            (d.vary(3000.0, 0.05), 300.0, 0.14),
+        ],
+        open: d.range(0.46, 0.55),
+        breath: d.range(0.3, 0.4),
+        rough: d.range(0.2, 0.3),
+        jitter: 0.012,
+        band: (75.0, 3600.0),
+    }
+}
+
+/// A gaoler's voice following `keys`, with his mask over it.
+fn masked(d: &mut Dice, throat: &Throat, keys: &[Key]) -> Vec<f32> {
+    helm(&voice(d, throat, keys), d.range(0.55, 0.75), 0.35)
+}
+
+/// A link, or some small iron thing, knocked: dull, and soon still.
+fn link(d: &mut Dice, freq: f32, t60: f32) -> Vec<f32> {
+    let partials: Vec<Partial> = PLATE
+        .iter()
+        .take(6)
+        .filter(|&&r| freq * r < 4500.0)
+        .map(|&r| {
+            (
+                freq * r * d.vary(1.0, 0.02),
+                t60 * r.powf(-0.9) * d.vary(1.0, 0.2),
+                r.powf(-1.1) * d.range(0.5, 1.0),
+            )
+        })
+        .collect();
+    let hit = strike(d, 0.0014, 3600.0);
+    modal(&hit, &partials, t60 * 1.3 + 0.02)
+}
+
+/// A length of chain on the move for `seconds`: `rate(u)` links a second
+/// knocking on one another `u` of the way through it, each as loud as
+/// `loud(u)`, somewhere between `lo` and `hi` Hz.
+fn links(
+    d: &mut Dice,
+    seconds: f32,
+    (lo, hi): (f32, f32),
+    rate: impl Fn(f32) -> f32,
+    loud: impl Fn(f32) -> f32,
+) -> Vec<f32> {
+    let mut l = Layers::new();
+    let mut at = 0.0;
+    while at < seconds {
+        let u = at / seconds;
+        let (f, t60) = (d.range(lo, hi), d.range(0.05, 0.12));
+        l.add(&link(d, f, t60), at, loud(u) * d.range(0.45, 1.0));
+        at += d.range(0.6, 1.4) / rate(u).max(1.0);
+    }
+    l.buf
+}
+
+/// His ring of keys shaken `n` times over `seconds`: small brass, each key
+/// a note of its own.
+fn jangle(d: &mut Dice, seconds: f32, n: u32) -> Vec<f32> {
+    let notes = [
+        d.vary(1750.0, 0.05),
+        d.vary(2140.0, 0.05),
+        d.vary(2610.0, 0.05),
+    ];
+    let mut l = Layers::new();
+    for i in 0..n {
+        let u = (i as f32 + d.range(0.0, 0.8)) / n as f32;
+        let f = notes[d.int(0, 2) as usize];
+        l.add(
+            &tick(d, f, 0.11),
+            u * seconds,
+            d.range(0.4, 1.0) * (1.0 - 0.5 * u),
+        );
+    }
+    l.buf
+}
+
+pub(super) fn notice_gaoler(d: &mut Dice) -> Vec<f32> {
+    let throat = gaoler_throat(d);
+    let (p, s) = (d.vary(1.0, 0.07), d.vary(1.0, 0.05));
+    let k = |at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32| {
+        key(at * s, hz * p, loud, voiced, mouth)
+    };
+    // "Hnh?", up from the gut and held shut behind the mask, then a longer
+    // one as he makes out what it is.
+    let keys = [
+        k(0.0, 82.0, 0.0, 0.5, 0.8),
+        k(0.06, 96.0, 0.7, 0.95, 0.85),
+        k(0.17, 108.0, 0.6, 1.0, 0.9),
+        k(0.24, 102.0, 0.06, 0.6, 0.8),
+        k(0.34, 96.0, 0.12, 0.7, 0.85),
+        k(0.42, 104.0, 1.0, 1.0, 1.05),
+        k(0.62, 99.0, 0.9, 1.0, 1.0),
+        k(0.86, 74.0, 0.0, 0.6, 0.8),
+    ];
+    let mut l = Layers::new();
+    l.add(&masked(d, &throat, &keys), 0.0, 1.0);
+    l.add(&jangle(d, 0.35, 4), 0.22, 0.13);
+    darken(&l, 5000.0)
+}
+
+pub(super) fn tell_gaoler(d: &mut Dice) -> Vec<f32> {
+    let throat = gaoler_throat(d);
+    let p = d.vary(1.0, 0.07);
+    let k =
+        |at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32| key(at, hz * p, loud, voiced, mouth);
+    // A breath snatched, and the weight of the cleaver grunted up.
+    let keys = [
+        k(0.0, 80.0, 0.0, 0.0, 0.85),
+        k(0.07, 80.0, 0.35, 0.0, 0.85),
+        k(0.15, 88.0, 0.3, 0.7, 0.9),
+        k(0.27, 118.0, 1.0, 1.0, 1.1),
+        k(0.42, 112.0, 0.75, 1.0, 1.1),
+        k(0.56, 90.0, 0.0, 0.7, 0.9),
+    ];
+    let mut l = Layers::new();
+    l.add(&masked(d, &throat, &keys), 0.0, 1.0);
+    let coat = rustle(d, 0.3, 180.0, 1100.0, |t| bump(t, 0.0, 0.14, 0.3));
+    l.add(&coat, 0.08, 0.14);
+    darken(&l, 5000.0)
+}
+
+pub(super) fn death_gaoler(d: &mut Dice) -> Vec<f32> {
+    let throat = gaoler_throat(d);
+    let p = d.vary(1.0, 0.06);
+    let k =
+        |at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32| key(at, hz * p, loud, voiced, mouth);
+    // A bark of pain, then the voice going out of him.
+    let keys = [
+        k(0.0, 110.0, 0.0, 0.8, 1.0),
+        k(0.04, 142.0, 1.0, 1.0, 1.25),
+        k(0.2, 124.0, 0.9, 1.0, 1.15),
+        k(0.45, 92.0, 0.6, 0.95, 1.0),
+        k(0.75, 70.0, 0.3, 0.7, 0.9),
+        k(0.98, 58.0, 0.0, 0.3, 0.85),
+    ];
+    let mut l = Layers::new();
+    l.add(&masked(d, &throat, &keys), 0.0, 0.85);
+    // His knees, then the rest of him, and his iron after it: the cleaver
+    // ringing once, the chain running off his hip, the keys last.
+    let knees = d.range(0.36, 0.44);
+    l.add(&slump(d, 105.0, 55.0, 0.05, 900.0, 0.8), knees, 0.35);
+    let fall = knees + d.range(0.24, 0.3);
+    l.add(&slump(d, 85.0, 42.0, 0.12, 900.0, 0.9), fall, 0.75);
+    let f = d.vary(520.0, 0.08);
+    l.add(&clank(d, f, 0.4, 3200.0), fall + d.range(0.03, 0.07), 0.3);
+    let chain = links(
+        d,
+        0.6,
+        (800.0, 1500.0),
+        |u| 26.0 - 18.0 * u,
+        |u| 1.0 - 0.75 * u,
+    );
+    l.add(&chain, fall + 0.04, 0.2);
+    l.add(&jangle(d, 0.25, 4), fall + 0.3, 0.12);
+    darken(&l, 5000.0)
+}
+
+/// The gaoler alone: the keys swinging at his belt as he shifts his feet,
+/// and a slow breath in and out through the slots of the mask.
+pub(super) fn idle_gaoler(d: &mut Dice) -> Vec<f32> {
+    let throat = gaoler_throat(d);
+    let (p, s) = (d.vary(1.0, 0.06), d.vary(1.0, 0.08));
+    let k = |at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32| {
+        key(at * s, hz * p, loud, voiced, mouth)
+    };
+    let keys = [
+        k(0.0, 74.0, 0.0, 0.0, 0.8),
+        k(0.4, 74.0, 0.5, 0.0, 0.85),
+        k(0.75, 74.0, 0.12, 0.0, 0.8),
+        k(1.0, 78.0, 0.8, 0.3, 0.9),
+        k(1.35, 82.0, 1.0, 0.5, 0.95),
+        k(1.75, 72.0, 0.0, 0.2, 0.8),
+    ];
+    let mut l = Layers::new();
+    l.add(&masked(d, &throat, &keys), 0.0, 1.0);
+    let shaken = d.int(4, 6);
+    l.add(&jangle(d, 0.5, shaken), d.range(0.1, 0.3), 0.3);
+    l.add(&jangle(d, 0.25, 2), d.range(1.1, 1.4) * s, 0.2);
+    darken(&l, 4500.0)
+}
+
+/// The hook going round on its chain, each turn quicker, higher and louder
+/// than the last, until it is let go: a warning that says how long is left.
+pub(super) fn hook_whirl(d: &mut Dice) -> Vec<f32> {
+    let seconds = WHIRLED - 0.03;
+    // Turns by time `t`: from three and a half a second to nine.
+    let (slow, fast) = (d.vary(3.4, 0.05), d.vary(9.0, 0.04));
+    let turns = move |t: f32| slow * t + (fast - slow) * t * t / (2.0 * seconds);
+    let swell = move |t: f32| 0.3 + 0.7 * (t / seconds).min(1.0).powf(1.3);
+    // It goes by the ear once a turn: a whup, and all but silence between.
+    let by = move |t: f32| (0.5 - 0.5 * (TAU * turns(t)).cos()).powi(3);
+    let stop = move |t: f32| 1.0 - bump(t, seconds - 0.06, seconds, seconds + 0.06);
+    let env = move |t: f32| {
+        if t >= seconds {
+            0.0
+        } else {
+            swell(t) * (0.1 + 0.9 * by(t)) * stop(t)
+        }
+    };
+    let base = d.vary(260.0, 0.07);
+    let raw = pink(d, samples(seconds + 0.01));
+    let swept = sweep(
+        &raw,
+        Shape::BandPass,
+        |t| base * (1.0 + 0.9 * t / seconds) * (0.8 + 0.7 * by(t)),
+        |_| 1.8,
+    );
+    let mut air = lowpass4(&swept, 1800.0);
+    shape(&mut air, env);
+    normalize(&mut air, 1.0);
+    let mut weight = band4(&pink(d, samples(seconds + 0.01)), 60.0, 220.0);
+    shape(&mut weight, env);
+    normalize(&mut weight, 1.0);
+    let mut l = Layers::new();
+    l.add(&air, 0.0, 1.0);
+    l.add(&weight, 0.0, 0.4);
+    // The links working at his fist.
+    let work = links(
+        d,
+        seconds - 0.12,
+        (900.0, 1700.0),
+        |u| 8.0 + 14.0 * u,
+        |u| 0.4 + 0.6 * u,
+    );
+    l.add(&work, 0.0, 0.16);
+    darken(&l, 4200.0)
+}
+
+/// The hook let go: his breath, the rush of it going, and the chain paid
+/// out through his hand after it, link over link, slowing as it runs.
+pub(super) fn hook_throw(d: &mut Dice) -> Vec<f32> {
+    let mut l = Layers::new();
+    let top = d.vary(820.0, 0.08);
+    let raw = pink(d, samples(0.34));
+    let swept = sweep(
+        &raw,
+        Shape::BandPass,
+        |t| 240.0 + top * (-t / 0.13).exp(),
+        |_| 1.5,
+    );
+    let mut rush = lowpass4(&swept, 1900.0);
+    shape(&mut rush, |t| ad(t, 0.025, 0.08));
+    normalize(&mut rush, 1.0);
+    l.add(&rush, 0.0, 1.0);
+    let run = links(
+        d,
+        0.6,
+        (850.0, 1900.0),
+        |u| 52.0 - 26.0 * u,
+        |u| (1.0 - u).powf(0.7) * (0.4 + 0.6 * (u / 0.12).min(1.0)),
+    );
+    l.add(&run, 0.02, 0.5);
+    // What it drags through his glove.
+    let drag = rustle(d, 0.6, 350.0, 1700.0, |t| bump(t, 0.0, 0.12, 0.6));
+    l.add(&drag, 0.0, 0.3);
+    darken(&l, 4600.0)
+}
+
+/// The hook going in, and all the chain behind it lifting off the floor
+/// and stopping dead.
+pub(super) fn hook_bite(d: &mut Dice) -> Vec<f32> {
+    let mut l = Layers::new();
+    l.add(&slump(d, 150.0, 60.0, 0.045, 1900.0, 1.1), 0.0, 0.9);
+    l.add(&thwack(d, 2400.0), 0.0, 0.5);
+    // Taut: the links all shut on one another within a few hundredths,
+    // over a low jerk of the whole length.
+    let taut = d.range(0.055, 0.075);
+    let shut = links(d, 0.05, (700.0, 1500.0), |_| 130.0, |u| 1.0 - 0.3 * u);
+    l.add(&shut, taut, 0.55);
+    let f = d.vary(380.0, 0.07);
+    l.add(&clank(d, f, 0.32, 3200.0), taut + 0.02, 0.6);
+    let jerk = glide(0.3, 170.0, 105.0, 0.06, |t| ad(t, 0.004, 0.06));
+    l.add(&jerk, taut + 0.01, 0.4);
+    // It creaks as the weight comes on it.
+    let creak = links(d, 0.22, (600.0, 1000.0), |_| 24.0, |u| 1.0 - u);
+    l.add(&creak, taut + 0.12, 0.16);
+    darken(&l, 4500.0)
+}
+
+/// The hook down on the flags: iron on stone, two or three bounces, and the
+/// chain coming down along the floor behind it.
+pub(super) fn hook_fall(d: &mut Dice) -> Vec<f32> {
+    let mut l = Layers::new();
+    let f = d.vary(610.0, 0.08);
+    let (mut at, mut gap, mut gain) = (0.0, d.range(0.13, 0.17), 1.0);
+    for _ in 0..d.int(3, 4) {
+        let (f, t60) = (f * d.vary(1.0, 0.03), d.range(0.2, 0.3));
+        l.add(&clank(d, f, t60, 3400.0), at, 0.75 * gain);
+        l.add(&slump(d, 210.0, 110.0, 0.02, 1500.0, 0.9), at, 0.35 * gain);
+        at += gap;
+        gap *= d.range(0.55, 0.7);
+        gain *= 0.5;
+    }
+    let seconds = d.range(0.5, 0.65);
+    let spill = links(
+        d,
+        seconds,
+        (800.0, 1600.0),
+        |u| 34.0 - 22.0 * u,
+        |u| (1.0 - u).powf(0.8),
+    );
+    l.add(&spill, 0.05, 0.38);
+    darken(&l, 4500.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::{SoundId, mean};
     use crate::sound::dsp::{SR, highpass4};
 
-    const CREATURES: [SoundId; 48] = [
+    const CREATURES: [SoundId; 56] = [
         SoundId::NoticeRat,
         SoundId::TellRat,
         SoundId::DeathRat,
@@ -1929,6 +2247,14 @@ mod tests {
         SoundId::ThrowImp,
         SoundId::GobLands,
         SoundId::Singe,
+        SoundId::NoticeGaoler,
+        SoundId::TellGaoler,
+        SoundId::DeathGaoler,
+        SoundId::IdleGaoler,
+        SoundId::HookWhirl,
+        SoundId::HookThrow,
+        SoundId::HookBite,
+        SoundId::HookFall,
     ];
 
     /// The strongest repeat of `xs` at a period between 2.5 and 25 ms (a
@@ -2201,6 +2527,54 @@ mod tests {
         assert!(lands.low > 0.35 && lands.low > gather.low, "{lands:?}");
         assert!(lands.high < 0.15, "{lands:?}");
         assert!(lands.seconds > gather.seconds, "{lands:?}");
+    }
+
+    #[test]
+    fn a_gaoler_is_a_man_s_voice_low_behind_iron() {
+        for id in [
+            SoundId::NoticeGaoler,
+            SoundId::TellGaoler,
+            SoundId::DeathGaoler,
+        ] {
+            let held: f32 = (0..id.variants())
+                .map(|v| periodicity(loudest(&id.render(v), 0.1)))
+                .sum();
+            let r = held / id.variants() as f32;
+            assert!(r > 0.4, "{id:?}: periodicity {r}");
+            let m = mean(id);
+            assert!(m.high < 0.2, "{id:?}: {m:?}");
+        }
+        // Darker than the ghoul, and nothing like as long as the brute.
+        let (his, ghoul) = (mean(SoundId::NoticeGaoler), mean(SoundId::NoticeGhoul));
+        assert!(his.centroid < ghoul.centroid, "{his:?} {ghoul:?}");
+        assert!(his.seconds < mean(SoundId::NoticeBrute).seconds);
+    }
+
+    #[test]
+    fn a_hook_is_whirled_up_to_its_throw_and_rings_when_it_falls() {
+        for v in 0..SoundId::HookWhirl.variants() {
+            let xs = SoundId::HookWhirl.render(v);
+            // Growing all the way: a warning that says how long is left.
+            let third = xs.len() / 3;
+            let energy = |xs: &[f32]| xs.iter().map(|x| x * x).sum::<f32>();
+            let (first, last) = (energy(&xs[..third]), energy(&xs[2 * third..]));
+            assert!(last > 2.0 * first, "{v}: {first} then {last}");
+        }
+        let [whirl, throw, bite, fall] = [
+            SoundId::HookWhirl,
+            SoundId::HookThrow,
+            SoundId::HookBite,
+            SoundId::HookFall,
+        ]
+        .map(mean);
+        // Air, then chain, then a blow with weight in it; and on stone,
+        // iron.
+        assert!(whirl.centroid < throw.centroid, "{whirl:?} {throw:?}");
+        assert!(bite.low > fall.low + 0.05, "{bite:?} {fall:?}");
+        assert!(fall.centroid > bite.centroid, "{bite:?} {fall:?}");
+        for m in [whirl, throw, bite, fall] {
+            assert!(m.high < 0.3 && m.seconds < 1.4, "{m:?}");
+        }
     }
 
     #[test]

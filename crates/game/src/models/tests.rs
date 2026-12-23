@@ -18,6 +18,7 @@ fn budget(m: Model) -> usize {
         Model::Imp => 1600,
         // The townsfolk are people, as the creatures are.
         Model::Merchant | Model::Trainer | Model::Jeweller | Model::Smuggler => 1600,
+        Model::Gaoler => 1600,
         // The stall is a counter and a good few small things on it.
         Model::Stall => 800,
         // The showcase is a counter with trays of small things on it.
@@ -78,6 +79,8 @@ fn envelope(m: Model) -> (Vec3, Vec3) {
         Model::Arrow => (Vec3::new(-0.02, -0.02, -0.24), Vec3::new(0.02, 0.02, 0.24)),
         Model::Bolt => (Vec3::new(-0.08, -0.08, -0.18), Vec3::new(0.08, 0.08, 0.18)),
         Model::Glint => (Vec3::splat(-0.1), Vec3::splat(0.1)),
+        // Laid end to end, its links going a little into the next run's.
+        Model::GaolerChain => (Vec3::new(-0.03, -0.01, -0.03), Vec3::new(0.03, 0.17, 0.03)),
         // Scaled down to its size by whoever draws it.
         Model::Fleck => (Vec3::new(-0.5, -0.5, 0.0), Vec3::new(0.5, 0.5, 0.0)),
         // A flat card, standing on the origin or about it.
@@ -331,6 +334,7 @@ fn models_are_distinct_and_roughly_their_size() {
         (Model::CaveTroll, 1.4, 1.5),
         (Model::Wight, 0.95, 1.02),
         (Model::Spider, 0.27, 0.31),
+        (Model::Gaoler, 1.0, 1.1),
         (Model::Chest, 0.25, 0.27),
         (Model::ChestLid, 0.38, 0.42),
     ] {
@@ -371,6 +375,7 @@ fn elites_wear_more_than_the_ordinary_model() {
     assert!(build_elite(Model::Wight).is_some());
     assert!(build_elite(Model::Spider).is_some());
     assert!(build_elite(Model::Imp).is_some());
+    assert!(build_elite(Model::Gaoler).is_some());
     assert!(build_elite(Model::Sword).is_none());
 }
 
@@ -390,6 +395,7 @@ fn creatures_are_cut_into_parts_that_add_up_to_the_whole() {
         Model::CaveTroll,
         Model::Wight,
         Model::Spider,
+        Model::Gaoler,
     ] {
         let j = joints(m).unwrap();
         for elite in [false, true] {
@@ -453,6 +459,7 @@ fn creatures_face_minus_z() {
         Model::Bloat,
         Model::Lord,
         Model::Wight,
+        Model::Gaoler,
     ] {
         let mesh = build(m);
         let min_z = mesh

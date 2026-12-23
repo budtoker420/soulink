@@ -1434,11 +1434,12 @@ mod tests {
     use dungeon::{GenParams, SpawnKind};
     use std::collections::HashSet;
 
-    const ORDINARY: [EnemyKind; 4] = [
+    const ORDINARY: [EnemyKind; 5] = [
         EnemyKind::Skeleton,
         EnemyKind::Ghoul,
         EnemyKind::Bloat,
         EnemyKind::Imp,
+        EnemyKind::Gaoler,
     ];
 
     const BREAKABLE: Source = Source::Breakable;

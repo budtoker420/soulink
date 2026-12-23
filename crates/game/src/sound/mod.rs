@@ -482,6 +482,15 @@ pub fn tier(id: SoundId) -> f32 {
         ThrowImp => -3.0,
         GobLands => 3.0,
         Singe => -3.0,
+        // The gaoler: a man-sized thing's voice; his hook told of as any
+        // feat is, over any tell, and biting as a crash does.
+        IdleGaoler => -6.0 + ambience::LEVEL,
+        TellGaoler => -3.0,
+        NoticeGaoler | DeathGaoler => 0.0,
+        HookWhirl => 2.0,
+        HookThrow => 0.0,
+        HookBite => 2.0,
+        HookFall => -2.0,
     }
 }
 
@@ -613,6 +622,10 @@ fn is_voice(id: SoundId) -> bool {
             | DeathImp
             | IdleImp
             | ThrowImp
+            | NoticeGaoler
+            | TellGaoler
+            | DeathGaoler
+            | IdleGaoler
     )
 }
 
@@ -999,10 +1012,17 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
                 out.push(Cue::new(SoundId::Singe).gain(0.8 + 0.2 * heft));
                 out.push(Cue::new(SoundId::PlayerHurt).gain(0.4 + 0.2 * heft));
             }
-            // STAND-IN: the gaoler's hook biting, falling and letting go.
-            Event::Hooked { .. } => {}
-            Event::HookFell { .. } => {}
-            Event::HookFreed { .. } => {}
+            // The gaoler's hook going in, over the blow it deals; down on
+            // the floor; and its chain dropped slack once it lets go.
+            Event::Hooked { pos, .. } => {
+                out.push(Cue::new(SoundId::HookBite).at(pos));
+            }
+            Event::HookFell { pos, .. } => {
+                out.push(Cue::new(SoundId::HookFall).at(pos));
+            }
+            Event::HookFreed { pos, .. } => {
+                out.push(Cue::new(SoundId::HookFall).at(pos).gain(0.4).rate(1.1));
+            }
             // Gathering itself to charge: the warning a player looking
             // elsewhere gets, in a voice of its own and not its tell, and
             // played louder than any tell so that it carries across a room.
@@ -2814,6 +2834,7 @@ mod tests {
         assert_eq!(hit(EnemyKind::Ghoul), [SoundId::HitFlesh]);
         assert_eq!(hit(EnemyKind::Bloat), [SoundId::HitFlesh]);
         assert_eq!(hit(EnemyKind::Imp), [SoundId::HitFlesh]);
+        assert_eq!(hit(EnemyKind::Gaoler), [SoundId::HitFlesh]);
         assert_eq!(hit(EnemyKind::Brute), [SoundId::HitArmour]);
         assert_eq!(hit(EnemyKind::Lord), [SoundId::HitArmour]);
         assert_eq!(hit(EnemyKind::TombGuardian), [SoundId::HitArmour]);
@@ -2968,8 +2989,13 @@ mod tests {
                 Hand::Light,
             );
             assert_eq!(blow.len(), 1, "{kind:?}");
-            // The bosses', the bloat's slam and the wight's slow cut.
-            let heavy = kind.is_boss_tier() || matches!(kind, EnemyKind::Bloat | EnemyKind::Wight);
+            // The bosses', the bloat's slam, the wight's slow cut and the
+            // gaoler's cleaver.
+            let heavy = kind.is_boss_tier()
+                || matches!(
+                    kind,
+                    EnemyKind::Bloat | EnemyKind::Wight | EnemyKind::Gaoler
+                );
             assert_eq!(blow[0].id == SoundId::SwingHeavy, heavy, "{kind:?}");
             assert!(blow[0].rate < 1.0 && blow[0].at == Some(p));
             let reel = cues_for(&[Event::EnemyStaggered { kind, pos: p }], Hand::Light);
@@ -3299,6 +3325,45 @@ mod tests {
             pos: p,
         };
         assert!(cues_for(&[quiet], Hand::Light).is_empty());
+    }
+
+    #[test]
+    fn a_hook_is_heard_whirled_thrown_and_then_biting_or_falling() {
+        let (p, q) = (Vec2::new(3.0, 1.0), Vec2::new(6.0, 1.0));
+        let kind = EnemyKind::Gaoler;
+        let feat = Feat::Hook;
+        for (event, id, at) in [
+            (
+                Event::EnemyFeat { kind, feat, pos: p },
+                SoundId::HookWhirl,
+                p,
+            ),
+            (
+                Event::EnemyFeatDone { kind, feat, pos: p },
+                SoundId::HookThrow,
+                p,
+            ),
+            (Event::Hooked { kind, pos: q }, SoundId::HookBite, q),
+            (Event::HookFell { kind, pos: q }, SoundId::HookFall, q),
+            (Event::HookFreed { kind, pos: q }, SoundId::HookFall, q),
+        ] {
+            let cues = cues_for(&[event], Hand::Light);
+            assert_eq!(ids(&cues), [id], "{event:?}");
+            assert_eq!(cues[0].at, Some(at), "{event:?}");
+        }
+        // Let go of, it is only the chain dropping: less than a miss.
+        let fell = cues_for(&[Event::HookFell { kind, pos: q }], Hand::Light);
+        let freed = cues_for(&[Event::HookFreed { kind, pos: q }], Hand::Light);
+        assert!(freed[0].gain < fell[0].gain);
+        // The whirl is over as he lets go, or a hair before.
+        let windup = kind.hook().unwrap().windup;
+        for v in 0..SoundId::HookWhirl.variants() {
+            let seconds = SoundId::HookWhirl.render(v).len() as f32 / dsp::RATE as f32;
+            assert!(
+                (windup - 0.12..=windup + 0.1).contains(&seconds),
+                "{seconds}"
+            );
+        }
     }
 
     #[test]

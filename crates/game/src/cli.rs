@@ -106,7 +106,7 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
                         this many seconds, nothing else moved on: what
                         flickers, breathes or shimmers is where it is then
   --model <name>        with --screenshot: picture one model on a bare stage
-                        (skeleton, rat, ghoul, bloat, brute, lord,
+                        (skeleton, rat, ghoul, bloat, gaoler, brute, lord,
                         tomb-guardian, bone-abbot, broodmother, cave-troll,
                         wight, spider, imp,
                         chest, sword, ...; skeleton-elite, rat-elite, ghoul-elite,
@@ -117,7 +117,8 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
                         charge, hurt, stagger, swell, dying, dead, guard, and for a
                         boss's feats slam, spell and summons, each also
                         with -up for the moment before, and mend for one
-                        home again and mending; windup-2, strike-2
+                        home again and mending; for the gaoler hook-up,
+                        hook, haul and drag; windup-2, strike-2
                         and through-2 are the other way a sword or a spear
                         is used; and for a spider sidle, circling, and
                         spring, springing back from its bite; back is going

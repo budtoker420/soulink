@@ -46,6 +46,7 @@ mod finery;
 mod fixtures;
 mod flintlock;
 mod furniture;
+mod gaoler;
 mod ghoul;
 mod imp;
 mod kit;
@@ -74,6 +75,7 @@ mod windows;
 pub use self::blaze::{Blaze, TONGUE_HEIGHT};
 pub use self::fixtures::BRAZIER_FIRE;
 pub use self::flintlock::FLINTLOCK_MUZZLE;
+pub use self::gaoler::{CHAIN_RUN, GAOLER_HIP, HOOK_EYE, gaoler_grip};
 pub use self::imp::IMP_PALM;
 pub use self::lights::HAND_TORCH_FLAME_BASE;
 pub use self::portal::PORTAL_CENTRE;
@@ -87,10 +89,10 @@ pub use self::townsfolk::{TOWNSFOLK, build_townsfolk, townsfolk};
 pub use self::wight::{SHIELD_AT, SHIELD_HALF};
 use self::{
     armoury::*, blaze::blaze, bloat::*, bone_abbot::*, broodmother::*, brute::*, cave_troll::*,
-    clutter::*, finery::*, fixtures::*, flintlock::flintlock, furniture::*, ghoul::*, imp::*,
-    kit::*, lights::*, loot::*, lord::*, portal::*, props::*, rat::*, satchel::*, skeleton::*,
-    spider::*, square::*, tomb_guardian::*, townsfolk::*, treasure::*, weapons::*, wight::*,
-    windows::*,
+    clutter::*, finery::*, fixtures::*, flintlock::flintlock, furniture::*, gaoler::*, ghoul::*,
+    imp::*, kit::*, lights::*, loot::*, lord::*, portal::*, props::*, rat::*, satchel::*,
+    skeleton::*, spider::*, square::*, tomb_guardian::*, townsfolk::*, treasure::*, weapons::*,
+    wight::*, windows::*,
 };
 
 /// Everything that has a model.
@@ -319,6 +321,12 @@ pub enum Model {
     Wight,
     /// A small horned thing of the Burning Deep, its hide cooled slag.
     Imp,
+    /// The turnkey of the Cellars: a hooded man with a cleaver.
+    Gaoler,
+    /// The hook he throws, hung by its eye.
+    GaolerHook,
+    /// One run of the chain it is thrown on, up +Y from the origin.
+    GaolerChain,
     /// A weapon in one of its named forms, as one of that rarity is made
     /// (`docs/ART.md`, 2.5): held as its kind's plain model is and lying on
     /// the floor as itself (see [`arsenal`]).
@@ -505,7 +513,7 @@ impl Model {
         }
     }
 
-    pub const ALL: [Model; 89] = [
+    pub const ALL: [Model; 92] = [
         Model::Skeleton,
         Model::Rat,
         Model::Ghoul,
@@ -595,6 +603,9 @@ impl Model {
         Model::Smuggler,
         Model::Wight,
         Model::Imp,
+        Model::Gaoler,
+        Model::GaolerHook,
+        Model::GaolerChain,
     ];
 
     /// Things that lie on the floor as loot, each built resting on y = 0
@@ -713,6 +724,9 @@ impl Model {
             Model::Smuggler => "smuggler",
             Model::Wight => "wight",
             Model::Imp => "imp",
+            Model::Gaoler => "gaoler",
+            Model::GaolerHook => "gaoler-hook",
+            Model::GaolerChain => "gaoler-chain",
             Model::Arm(..)
             | Model::Gear(..)
             | Model::ArmGlow(..)
@@ -1095,6 +1109,9 @@ pub fn build(model: Model) -> MeshData {
         Model::Smuggler => smuggler::smuggler(&mut art),
         Model::Wight => wight(&mut art),
         Model::Imp => imp(&mut art),
+        Model::Gaoler => gaoler(&mut art),
+        Model::GaolerHook => gaoler_hook(&mut art),
+        Model::GaolerChain => gaoler_chain(&mut art),
         Model::Arm(form, _) | Model::ArmGlow(form, _) => arsenal::build(form, &mut art),
         Model::Gear(base, _) | Model::GearGlow(base, _) => match base.def().piece {
             Piece::Armour(_) => wardrobe::build(base, &mut art),
@@ -1291,6 +1308,13 @@ pub const IMP_RIG: Rig = Rig {
     joints: IMP,
     body: imp,
     elite_gear: Some(imp_elite_gear),
+};
+
+pub const GAOLER_RIG: Rig = Rig {
+    model: Model::Gaoler,
+    joints: GAOLER,
+    body: gaoler,
+    elite_gear: Some(gaoler_elite_gear),
 };
 
 impl Rig {

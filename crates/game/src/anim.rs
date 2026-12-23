@@ -18,6 +18,7 @@ use crate::{
         BLOCKED_TIME, DEATH_TIME, Enemy, EnemyKind, Feat, HURT_TIME, LAIR_HASTE, Mind, RISE_TIME,
         TRACKING,
     },
+    hook,
     items::WeaponKind,
     models::{self, Joints, Model, part},
     poison::Lasting,
@@ -815,7 +816,14 @@ fn stand(who: impl Into<Figure>) -> Pose {
             ..Pose::UPRIGHT
         },
         // STAND-IN: the gaoler's.
-        EnemyKind::Gaoler => return stand(who.standing_in(EnemyKind::Skeleton)),
+        // Square and heavy on his feet, stooped a little, the cleaver held
+        // low before him and the hook hanging from the other fist.
+        EnemyKind::Gaoler => Pose {
+            bow: 0.08,
+            arms: [limb(0.12, 0.3, 0.6), limb(0.1, 0.34, 0.4)],
+            legs: [limb(0.06, 0.13, 0.14); 2],
+            ..Pose::UPRIGHT
+        },
         // Upright and stiff, arms hanging, claws a little forward.
         EnemyKind::Skeleton => Pose {
             bow: 0.05,
@@ -924,7 +932,18 @@ fn drawn_back(who: impl Into<Figure>) -> Pose {
             ..base
         },
         // STAND-IN: the gaoler's.
-        EnemyKind::Gaoler => return drawn_back(who.standing_in(EnemyKind::Skeleton)),
+        // The cleaver heaved up behind his head, its blade hanging back
+        // over the shoulder, his other side turned to the player.
+        EnemyKind::Gaoler => Pose {
+            pitch: 0.1,
+            bow: -0.14,
+            twist: -0.42,
+            nod: 0.12,
+            look: 0.3,
+            arms: [limb(2.35, 0.3, 0.8), limb(0.65, 0.35, 0.8)],
+            legs: [limb(-0.25, 0.13, 0.25), limb(0.35, 0.13, 0.25)],
+            ..base
+        },
         // Right claw up behind the head, left foot forward.
         EnemyKind::Skeleton => Pose {
             pitch: 0.1,
@@ -1059,7 +1078,17 @@ fn landed(who: impl Into<Figure>) -> Pose {
             ..base
         },
         // STAND-IN: the gaoler's.
-        EnemyKind::Gaoler => return landed(who.standing_in(EnemyKind::Skeleton)),
+        // His weight dropped in behind it onto the left foot, the blade
+        // coming down edge first.
+        EnemyKind::Gaoler => Pose {
+            advance: 0.13,
+            bow: 0.42,
+            twist: 0.35,
+            nod: -0.1,
+            arms: [limb(1.15, -0.12, 0.12), limb(-0.25, 0.4, 0.5)],
+            legs: [limb(-0.35, 0.13, 0.15), limb(0.45, 0.13, 0.5)],
+            ..base
+        },
         // Lunging onto the left foot, the claw raking forward.
         EnemyKind::Skeleton => Pose {
             advance: 0.12,
@@ -1183,7 +1212,14 @@ fn carried_through(who: impl Into<Figure>) -> Pose {
             ..hit
         },
         // STAND-IN: the gaoler's.
-        EnemyKind::Gaoler => return carried_through(who.standing_in(EnemyKind::Skeleton)),
+        // Down past his knee with it, hanging over the blow.
+        EnemyKind::Gaoler => Pose {
+            advance: 0.15,
+            bow: 0.58,
+            twist: 0.55,
+            arms: [limb(0.62, -0.3, 0.1), hit.arms[1]],
+            ..hit
+        },
         EnemyKind::Skeleton => Pose {
             advance: 0.14,
             bow: 0.45,
@@ -1298,7 +1334,20 @@ fn reeling(who: impl Into<Figure>) -> Pose {
             ..base
         },
         // STAND-IN: the gaoler's.
-        EnemyKind::Gaoler => return reeling(who.standing_in(EnemyKind::Skeleton)),
+        // Rocked back on his heels with both arms flung out, his chin on
+        // his chest.
+        EnemyKind::Gaoler => Pose {
+            advance: -0.13,
+            pitch: 0.27,
+            roll: -0.1,
+            bow: -0.02,
+            twist: 0.25,
+            nod: 0.5,
+            look: -0.2,
+            arms: [limb(0.3, 1.35, 0.25), limb(0.2, 1.4, 0.25)],
+            legs: [limb(-0.35, 0.18, 0.35), limb(0.3, 0.18, 0.3)],
+            ..base
+        },
         // Rocked back onto the right foot, skull lolling, arms splayed.
         EnemyKind::Skeleton => Pose {
             advance: -0.15,
@@ -1565,7 +1614,16 @@ fn gait(kind: EnemyKind) -> Gait {
             lean: 0.08,
         },
         // STAND-IN: the gaoler's.
-        EnemyKind::Gaoler => gait(EnemyKind::Skeleton),
+        // A tread that comes down hard: short, and rolling from foot to
+        // foot.
+        EnemyKind::Gaoler => Gait {
+            stride: 0.45,
+            knee: 0.55,
+            arm: 0.24,
+            twist: 0.14,
+            rock: 0.055,
+            lean: 0.05,
+        },
         EnemyKind::Skeleton => Gait {
             stride: 0.6,
             knee: 0.8,
@@ -1679,7 +1737,15 @@ fn run_gait(kind: EnemyKind) -> Gait {
             lean: 0.42,
         },
         // STAND-IN: the gaoler's.
-        EnemyKind::Gaoler => run_gait(EnemyKind::Skeleton),
+        // A lumbering run, thrown from side to side by the weight of him.
+        EnemyKind::Gaoler => Gait {
+            stride: 0.62,
+            knee: 1.05,
+            arm: 0.45,
+            twist: 0.24,
+            rock: 0.08,
+            lean: 0.24,
+        },
         EnemyKind::Skeleton => Gait {
             stride: 0.85,
             knee: 1.45,
@@ -1849,7 +1915,8 @@ fn walk(who: impl Into<Figure>, phase: f32) -> Pose {
             }
         }
         // STAND-IN: the gaoler's.
-        EnemyKind::Gaoler => return walk(who.standing_in(EnemyKind::Skeleton), phase),
+        // The cleaver is carried rather than swung.
+        EnemyKind::Gaoler => pose.arms[0].swing += 0.6 * gait.arm * s,
         EnemyKind::Skeleton => {}
         EnemyKind::Rat | EnemyKind::Broodmother => pose = scurry(kind, pose, &gait, phase),
         // Claws out in front as it lopes.
@@ -1926,7 +1993,10 @@ fn run(who: impl Into<Figure>, phase: f32) -> Pose {
             }
         }
         // STAND-IN: the gaoler's.
-        EnemyKind::Gaoler => return run(who.standing_in(EnemyKind::Skeleton), phase),
+        // The cleaver up by his ear as he comes, only bouncing there.
+        EnemyKind::Gaoler => {
+            pose.arms[0] = limb(0.5 + 0.12 * (2.0 * phase).sin(), 0.4, 1.7);
+        }
         EnemyKind::Skeleton | EnemyKind::Ghoul | EnemyKind::Bloat => {}
         EnemyKind::Rat | EnemyKind::Broodmother => pose = scurry(kind, pose, &gait, phase),
         // The club stays on its shoulder, bouncing a little; the free fist
@@ -1989,7 +2059,14 @@ fn gathered(who: impl Into<Figure>) -> Pose {
             ..base
         },
         // STAND-IN: the gaoler's.
-        EnemyKind::Gaoler => gathered(who.standing_in(EnemyKind::Skeleton)),
+        // Shoulders up and head down, both arms hanging wide.
+        EnemyKind::Gaoler => Pose {
+            bow: 0.2,
+            nod: -0.1,
+            arms: [limb(0.3, 0.55, 0.6), limb(0.25, 0.6, 0.5)],
+            legs: [limb(0.45, 0.17, 0.85); 2],
+            ..base
+        },
         // Sinking onto bent knees, hands loose.
         EnemyKind::Skeleton => Pose {
             bow: 0.25,
@@ -2102,7 +2179,14 @@ fn braced(who: impl Into<Figure>) -> Pose {
             ..base
         },
         // STAND-IN: the gaoler's.
-        EnemyKind::Gaoler => braced(who.standing_in(EnemyKind::Skeleton)),
+        // Sunk low behind his left shoulder, the cleaver held back.
+        EnemyKind::Gaoler => Pose {
+            bow: 0.46,
+            nod: -0.32,
+            arms: [limb(-0.35, 0.35, 0.8), limb(0.5, 0.25, 0.9)],
+            legs: [limb(-0.1, 0.17, 0.55), limb(0.65, 0.17, 1.1)],
+            ..base
+        },
         // A sprinter's set: the left foot forward, the body low over it.
         EnemyKind::Skeleton => Pose {
             bow: 0.4,
@@ -2199,7 +2283,7 @@ fn bracing(who: impl Into<Figure>, from: Pose, p: f32, clock: f32) -> Pose {
         // Its rump going from side to side, like a cat's.
         EnemyKind::Imp => pose.twist += 0.05 * set * (clock * 15.0).sin(),
         // STAND-IN: the gaoler's.
-        EnemyKind::Gaoler => return bracing(who.standing_in(EnemyKind::Skeleton), from, p, clock),
+        EnemyKind::Gaoler => {}
         EnemyKind::Skeleton | EnemyKind::Rat | EnemyKind::Bloat => {}
         // Her hindquarters shuffling as she finds her footing.
         EnemyKind::Broodmother => {
@@ -2259,7 +2343,7 @@ fn charging(who: impl Into<Figure>, gone: f32) -> Pose {
         // STAND-IN: the imp's.
         EnemyKind::Imp => run(who, phase),
         // STAND-IN: the gaoler's.
-        EnemyKind::Gaoler => return charging(who.standing_in(EnemyKind::Skeleton), gone),
+        EnemyKind::Gaoler => run(who, phase),
         EnemyKind::Skeleton => run(who, phase),
         EnemyKind::Rat => Pose {
             advance: 0.08,
@@ -2354,7 +2438,18 @@ fn worked_up(who: impl Into<Figure>, feat: Feat) -> Pose {
         },
         (_, Feat::Lob) => worked_up(who, Feat::Spell),
         // STAND-IN: the gaoler's hook.
-        (_, Feat::Hook) => worked_up(who, Feat::Spell),
+        // Going round over his head at the end of a raised left arm, that
+        // shoulder turned back and the cleaver held out against the pull.
+        (_, Feat::Hook) => Pose {
+            pitch: 0.06,
+            bow: -0.08,
+            twist: 0.35,
+            nod: 0.05,
+            look: -0.3,
+            arms: [limb(0.35, 0.6, 0.7), limb(2.6, 0.3, 0.2)],
+            legs: [limb(0.3, 0.16, 0.25), limb(-0.25, 0.16, 0.25)],
+            ..stand(who)
+        },
         // Sunk on bent knees, both hands heaving the maul up over the helm.
         (EnemyKind::TombGuardian, Feat::Slam) => Pose {
             pitch: 0.04,
@@ -2447,7 +2542,17 @@ fn let_go(who: impl Into<Figure>, feat: Feat) -> Pose {
         },
         (_, Feat::Lob) => let_go(who, Feat::Spell),
         // STAND-IN: the gaoler's hook.
-        (_, Feat::Hook) => let_go(who, Feat::Spell),
+        // Flung out along his arm, all of him turned in behind it.
+        (_, Feat::Hook) => Pose {
+            advance: 0.12,
+            bow: 0.3,
+            twist: -0.5,
+            nod: -0.15,
+            look: 0.35,
+            arms: [limb(-0.35, 0.5, 0.6), limb(1.65, 0.05, 0.05)],
+            legs: [limb(-0.4, 0.15, 0.2), limb(0.5, 0.15, 0.5)],
+            ..stand(who)
+        },
         // Down on its right knee behind the maul, its head on the floor.
         (EnemyKind::TombGuardian, Feat::Slam) => Pose {
             advance: 0.1,
@@ -2578,6 +2683,13 @@ fn performing(who: impl Into<Figure>, from: Pose, feat: Feat, p: f32, clock: f32
         from.mix(worked_up(who, feat), up)
     };
     pose.roll += 0.015 * up * (clock * 31.0).sin();
+    if let (Feat::Hook, Some(hook)) = (feat, who.kind.hook()) {
+        // The fist leads the hook round, a quarter turn ahead of it.
+        let (s, c) = hook::angle(p * hook.windup, hook.windup).sin_cos();
+        pose.arms[part::LEFT].swing += 0.1 * up * s;
+        pose.arms[part::LEFT].out += 0.12 * up * c;
+        pose.twist += 0.05 * up * c;
+    }
     let down = ((p - FEAT_DOWN) / (1.0 - FEAT_DOWN)).clamp(0.0, 1.0);
     pose.mix(let_go(who, feat), down * down)
 }
@@ -2586,6 +2698,74 @@ fn performing(who: impl Into<Figure>, from: Pose, feat: Feat, p: f32, clock: f32
 /// then back to `to`.
 fn spent(who: impl Into<Figure>, to: Pose, feat: Feat, t: f32) -> Pose {
     let_go(who, feat).mix(to, smooth((t.max(0.0) - FOLLOW_THROUGH) / SETTLE))
+}
+
+/// Seconds a thrown hook's thrower takes to settle behind his arm.
+const BRACE_FOR_IT: f32 = 0.2;
+/// How fast one hauls on a chain, hand over hand, in radians a second.
+const HAUL_PACE: f32 = 11.0;
+/// Seconds one who has missed takes to bend to his chain, and to straighten
+/// again with it in his hand.
+const BEND_TO_IT: f32 = 0.3;
+
+/// With its hook out for `t` seconds: stood braced behind the arm it threw
+/// with while the hook flies, and once it has `caught`, leant right back on
+/// planted feet, hauling hand over hand. `clock` is this enemy's own.
+fn hauling(who: impl Into<Figure>, caught: bool, t: f32, clock: f32) -> Pose {
+    let who: Figure = who.into();
+    let base = stand(who);
+    if !caught {
+        let braced = Pose {
+            advance: 0.06,
+            bow: 0.1,
+            twist: -0.42,
+            nod: -0.05,
+            look: 0.35,
+            arms: [limb(-0.1, 0.55, 0.7), limb(1.42, 0.05, 0.06)],
+            legs: [limb(-0.4, 0.16, 0.2), limb(0.45, 0.16, 0.4)],
+            ..base
+        };
+        return let_go(who, Feat::Hook).mix(braced, smooth(t / BRACE_FOR_IT));
+    }
+    // 1 with the left hand out for a new hold, -1 with it back at his hip.
+    let (reach, _) = (clock * HAUL_PACE).sin_cos();
+    Pose {
+        advance: -0.08,
+        pitch: 0.24,
+        bow: 0.02 + 0.09 * reach,
+        twist: -0.28 * reach,
+        nod: 0.1,
+        look: 0.24 * reach,
+        arms: [
+            limb(0.75 - 0.4 * reach, -0.18, 0.9 + 0.35 * reach),
+            limb(0.75 + 0.5 * reach, -0.05, 0.8 - 0.6 * reach),
+        ],
+        legs: [limb(0.25, 0.18, 0.45), limb(0.6, 0.18, 0.35)],
+        ..base
+    }
+}
+
+/// Dragging a hook that caught nothing back in, `t` seconds into the
+/// `length` it takes: bent over the chain and pulling it in along the floor
+/// arm over arm, head down and wide open, then back to `to`.
+fn dragging(who: impl Into<Figure>, to: Pose, t: f32, length: f32, clock: f32) -> Pose {
+    let who: Figure = who.into();
+    let reach = (clock * 0.6 * HAUL_PACE).sin();
+    let bent = Pose {
+        advance: 0.04,
+        bow: 0.5 + 0.08 * reach,
+        twist: -0.22 * reach,
+        nod: 0.22,
+        look: 0.12 * reach,
+        arms: [
+            limb(0.55 - 0.3 * reach, 0.0, 0.7 + 0.3 * reach),
+            limb(0.6 + 0.45 * reach, 0.05, 0.6 - 0.45 * reach),
+        ],
+        legs: [limb(-0.15, 0.18, 0.35), limb(0.5, 0.18, 0.7)],
+        ..stand(who)
+    };
+    let down = let_go(who, Feat::Hook).mix(bent, smooth(t / BEND_TO_IT));
+    down.mix(to, smooth((t - (length - BEND_TO_IT)) / BEND_TO_IT))
 }
 
 /// Standing about, breathing and looking round. `clock` is this enemy's own.
@@ -2637,7 +2817,16 @@ fn idle(who: impl Into<Figure>, clock: f32) -> Pose {
             pose = pose.mix(hug, glee);
         }
         // STAND-IN: the gaoler's.
-        EnemyKind::Gaoler => return idle(who.standing_in(EnemyKind::Skeleton), clock),
+        // Shifting from foot to foot, looking slowly about, and now and
+        // then down at the hook as he weighs it in his hand.
+        EnemyKind::Gaoler => {
+            pose.bow += 0.02 * breath;
+            pose.roll = 0.03 * (clock * 0.55).sin();
+            let weighs = smooth(((clock * 0.31).sin() - 0.55) / 0.3);
+            pose.look = 0.3 * (clock * 0.37).sin() * (1.0 - weighs) + 0.3 * weighs;
+            pose.nod += 0.28 * weighs;
+            pose.arms[1].bend += (0.45 + 0.1 * (clock * 3.1).sin()) * weighs;
+        }
         // A slow sweep of the skull from side to side.
         EnemyKind::Skeleton => pose.look = 0.4 * (clock * 0.45).sin(),
         // Nosing about, whiskers going; now and then it sits up on its
@@ -2877,7 +3066,30 @@ fn dying(kind: EnemyKind, from: Pose, p: f32) -> Pose {
             from.mix(fallen, smooth(p * 1.5))
         }
         // STAND-IN: the gaoler's.
-        EnemyKind::Gaoler => dying(EnemyKind::Skeleton, from, p),
+        // His knees go, and then he pitches over them onto his face.
+        EnemyKind::Gaoler => {
+            let knelt = Pose {
+                bow: 0.35,
+                nod: 0.45,
+                arms: [limb(0.1, 0.3, 0.2), limb(0.2, 0.3, 0.3)],
+                legs: [limb(0.3, 0.16, 1.85); 2],
+                ..from
+            };
+            let fallen = Pose {
+                lift: 0.17,
+                pitch: -1.45,
+                roll: 0.06,
+                bow: -0.04,
+                nod: -0.15,
+                look: 0.5,
+                arms: [limb(2.6, 0.35, 0.1), limb(2.5, 0.7, 0.15)],
+                legs: [limb(-0.06, 0.2, 0.05), limb(0.02, 0.12, 0.2)],
+                squash: 0.9,
+                ..from
+            };
+            from.mix(knelt, smooth(p / 0.45))
+                .mix(fallen, smooth((p - 0.35) / 0.6))
+        }
         // Whatever held the bones together lets go.
         EnemyKind::Skeleton => Pose {
             crumble: p,
@@ -3028,6 +3240,10 @@ pub fn pose_of(enemy: &Enemy, time: f32, seed: usize) -> Pose {
             }
         }
         Mind::Recovering { t } => match enemy.after {
+            Some(Feat::Hook) => {
+                let length = kind.hook().map_or(0.0, |h| h.recover);
+                dragging(who, stand(who), t, length, clock)
+            }
             Some(feat) => spent(who, stand(who), feat, t),
             None if kind == EnemyKind::Spider => springing(t),
             None => recovering(who, rest(who), t),
@@ -3038,7 +3254,7 @@ pub fn pose_of(enemy: &Enemy, time: f32, seed: usize) -> Pose {
         }
         Mind::Staggered { t, length } => staggered(who, rest(who), t, length),
         // STAND-IN: the gaoler's, its hook out (see `Enemy::chain`).
-        Mind::Hauling { .. } => stand(who),
+        Mind::Hauling { t } => hauling(who, enemy.chain.is_some_and(|c| c.caught), t, clock),
         Mind::Swelling { .. } => swelling(stand(who), enemy.swell_progress().unwrap_or(0.0), clock),
         Mind::Dying { t } => dying(kind, rest(who), t / DEATH_TIME),
     };
@@ -3053,7 +3269,7 @@ pub fn pose_of(enemy: &Enemy, time: f32, seed: usize) -> Pose {
 }
 
 /// The poses [`named`] knows.
-pub const POSE_NAMES: [&str; 32] = [
+pub const POSE_NAMES: [&str; 36] = [
     "stand",
     "walk",
     "stride",
@@ -3086,6 +3302,10 @@ pub const POSE_NAMES: [&str; 32] = [
     "scoop",
     "lob-up",
     "lob",
+    "hook-up",
+    "hook",
+    "haul",
+    "drag",
 ];
 
 /// One of a kind's poses by name (see [`POSE_NAMES`]), for looking at it
@@ -3099,7 +3319,9 @@ pub const POSE_NAMES: [&str; 32] = [
 /// the player; `sidle` a spider circling to its right and `spring` its
 /// spring back from a bite, for which any other kind walks and follows
 /// through; `back` is going backwards, and `scoop`, `lob-up` and `lob` an
-/// imp's throw from first to last.
+/// imp's throw from first to last; `hook-up` and `hook` the gaoler's hook
+/// whirled and let go; `haul` and `drag` it being hauled in with the
+/// player on it, and with nothing.
 pub fn named(who: impl Into<Figure>, name: &str) -> Option<Pose> {
     let who: Figure = who.into();
     let kind = who.kind;
@@ -3144,6 +3366,10 @@ pub fn named(who: impl Into<Figure>, name: &str) -> Option<Pose> {
         "scoop" => scooping(who),
         "lob-up" => worked_up(who, Feat::Lob),
         "lob" => let_go(who, Feat::Lob),
+        "hook-up" => worked_up(who, Feat::Hook),
+        "hook" => let_go(who, Feat::Hook),
+        "haul" => hauling(who, true, 0.0, 0.0),
+        "drag" => dragging(who, ready, 0.5, 1.5, 0.0),
         _ => return None,
     })
 }
@@ -3975,6 +4201,7 @@ mod tests {
             EnemyKind::Imp,
             EnemyKind::Brute,
             EnemyKind::Wight,
+            EnemyKind::Gaoler,
         ] {
             let quarter = walk(kind, TAU / 4.0);
             let [right, left] = ankles(kind, &quarter).unwrap();
@@ -4285,6 +4512,12 @@ mod tests {
                     feat: Feat::Summons,
                     t: 100.0,
                 },
+                Mind::Performing {
+                    feat: Feat::Hook,
+                    t: 0.4,
+                },
+                Mind::Hauling { t: 0.0 },
+                Mind::Hauling { t: 100.0 },
                 Mind::Swelling { t: 0.0 },
                 Mind::Swelling { t: 0.5 },
                 Mind::Swelling { t: 100.0 },
@@ -4839,6 +5072,64 @@ mod tests {
         assert!((b - a) * (d - c) < 0.0);
     }
 
+    #[test]
+    fn a_gaoler_s_hook_is_told_from_his_cleaver_and_his_haul_from_his_throw() {
+        let kind = EnemyKind::Gaoler;
+        let j = joints_of(kind);
+        let fists = |pose: &Pose| {
+            let parts = part_transforms(&j, pose);
+            [0, 1].map(|side| parts[part::forearm(side)].transform_point3(j.arms[side][2]))
+        };
+        let shoulder = j.arms[0][0].y;
+        // The cleaver goes up in his right hand, the hook in his left, and
+        // never both at once.
+        let [right, left] = fists(&drawn_back(kind));
+        assert!(right.y > shoulder + 0.1 && left.y < shoulder);
+        let [right, left] = fists(&worked_up(kind, Feat::Hook));
+        assert!(left.y > shoulder + 0.2 && right.y < shoulder);
+        // With the hook flying he stands with that arm out along the chain.
+        let mut e = enemy(kind, Mind::Hauling { t: 0.4 });
+        let chain = crate::combat::Chain {
+            tip: e.pos - Vec2::new(0.0, 3.0),
+            prev_tip: e.pos - Vec2::new(0.0, 3.0),
+            dir: Vec2::new(0.0, -1.0),
+            out: 3.0,
+            caught: false,
+            spent: false,
+        };
+        e.chain = Some(chain);
+        let head = |pose: &Pose| part_transforms(&j, pose)[part::HEAD].transform_point3(j.neck);
+        let out = pose_of(&e, 1.0, 0);
+        let [_, left] = fists(&out);
+        assert!(left.z < -0.4 && (left.y - shoulder).abs() < 0.15, "{left}");
+        // Once it has bitten he leans back from it, and his hands go to and
+        // fro past each other.
+        e.chain = Some(crate::combat::Chain {
+            caught: true,
+            ..chain
+        });
+        let mut ahead = [0, 0];
+        for i in 0..30 {
+            let haul = pose_of(&e, 1.0 + i as f32 * 0.05, 0);
+            assert!(head(&haul).z > head(&out).z + 0.1);
+            let [right, left] = fists(&haul);
+            ahead[usize::from(left.z < right.z)] += 1;
+        }
+        assert!(ahead[0] > 5 && ahead[1] > 5, "{ahead:?}");
+        // A miss leaves him bent over his chain, not stood ready, until he
+        // has it in again.
+        let recover = kind.hook().unwrap().recover;
+        e.chain = None;
+        e.after = Some(Feat::Hook);
+        e.mind = Mind::Recovering { t: 0.5 * recover };
+        let bent = pose_of(&e, 1.0, 0);
+        assert!(head(&bent).y < head(&stand(kind)).y - 0.05);
+        assert!(head(&bent).z < head(&stand(kind)).z - 0.1);
+        e.mind = Mind::Recovering { t: recover };
+        let [now, ready] = [pose_of(&e, 1.0, 0), stand(kind)].map(|p| fists(&p));
+        assert!((0..2).all(|i| now[i].distance(ready[i]) < 1e-3));
+    }
+
     // ----- closing the distance -----------------------------------------------
 
     /// Every kind, whether it has a charge or not, in every moment of a
@@ -5078,7 +5369,12 @@ mod tests {
 
     #[test]
     fn a_run_strides_longer_and_leans_further_than_a_walk_and_turns_quicker() {
-        for kind in [EnemyKind::Skeleton, EnemyKind::Brute, EnemyKind::Lord] {
+        for kind in [
+            EnemyKind::Skeleton,
+            EnemyKind::Brute,
+            EnemyKind::Lord,
+            EnemyKind::Gaoler,
+        ] {
             let (w, r) = (walk(kind, TAU / 4.0), run(kind, TAU / 4.0));
             assert!(r.bow + -r.pitch > w.bow - w.pitch + 0.1, "{kind:?}");
             let stats = kind.base();
@@ -5198,6 +5494,7 @@ mod tests {
                 EnemyKind::Brute,
                 EnemyKind::Lord,
                 EnemyKind::Wight,
+                EnemyKind::Gaoler,
             ] {
                 assert_eq!(held(kind, weapon), None);
                 // And it stands just as it would without.

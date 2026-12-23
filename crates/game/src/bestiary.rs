@@ -1049,20 +1049,30 @@ const GAOLER: EnemyDef = EnemyDef {
         drag: 7.0,
         recover: 1.5,
         wait: 7.0,
-        // STAND-IN: the gaoler's chain, whirled and thrown.
-        tell: Call::new(SoundId::HeaveGuardian),
-        sound: Call::new(SoundId::SwingHeavy),
+        tell: Call::new(SoundId::HookWhirl),
+        sound: Call::new(SoundId::HookThrow),
     }),
     trophies: &[],
     wields: false,
     xp: growth::GAOLER_XP,
     pay: purse::GAOLER_PAY,
     luck: 1.0,
-    // STAND-IN: the gaoler's body.
-    rig: &models::SKELETON_RIG,
+    rig: &models::GAOLER_RIG,
     sheds: Effect::Blood,
-    // STAND-IN: the gaoler's voice.
-    voice: SKELETON.voice,
+    voice: Voice {
+        hit: SoundId::HitFlesh,
+        notice: SoundId::NoticeGaoler,
+        tell: Call::new(SoundId::TellGaoler),
+        death: SoundId::DeathGaoler,
+        swing: Call::new(SoundId::SwingHeavy).rate(0.98).gain(0.8),
+        brace: SoundId::NoticeGaoler,
+        rush: Call::new(SoundId::Rush).rate(0.92).gain(0.8),
+        blade: None,
+        crash: Call::new(SoundId::Crash).rate(1.0).gain(0.8),
+        sidestep: Call::new(SoundId::Scrabble).rate(0.9),
+        cry: Call::new(SoundId::NoticeGaoler).rate(1.08),
+        idle: Call::new(SoundId::IdleGaoler),
+    },
 };
 
 /// The kinds laid out but not yet let into the dungeon: their rows are

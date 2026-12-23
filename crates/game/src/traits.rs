@@ -1613,6 +1613,7 @@ mod tests {
             EnemyKind::Bloat,
             EnemyKind::Imp,
             EnemyKind::Brute,
+            EnemyKind::Gaoler,
         ] {
             assert!(!leaves_trophy(&ch, kind));
         }
