@@ -107,7 +107,9 @@ Working today:
   or after a parry, stamina or mana from a kill, thorns, more coin and
   experience, stronger potions. The same enchant on several pieces adds up
   to a cap, the piece is named for them, and the ones that do something
-  you can hear make a small sound of their own.
+  you can hear make a small sound of their own. Each has a colour of
+  light: an enchanted weapon shimmers faintly with it in the hand, and
+  an enchant at work lets go a few small motes of it.
 - **Classes**: the Barbarian, the Ranger, the Mage, the Monk, the
   Apprentice, the Necromancer, the Swashbuckler and the Rogue, each one
   row in a table: attributes, starting kit, what its loot and the merchant

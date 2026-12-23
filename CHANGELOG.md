@@ -10,6 +10,47 @@ figures quoted are the ones in force when that day's work landed; the spec
 
 ### 23 December 2026
 
+#### Magic that shows, and coin that rings
+
+- **An enchanted weapon shimmers in the hand.** Until now it looked like
+  any other of its rarity. Each enchant has a colour of light of its own
+  (blood for Leeching, frost for Runed and Siphoning, old gold for
+  Plunder, and so on), and a weapon that carries one shows it two ways,
+  both faint: a tinge of the colour over the whole weapon that breathes,
+  seen in the dark and all but lost by torchlight, and every few seconds a
+  soft band of it running from the hand to the tip in under a second. A
+  weapon of two or three enchants glints oftener, in each one's colour in
+  turn. It lies on the weapon's own surface, strongest on its steel, and
+  throws no light; a plain weapon has none of it.
+- **A staff or a wand gathers its spell.** Through the windup of a cast a
+  bolt's cold light gathers at its head, and is gone as the bolt leaves.
+- **Enchants are seen at work**, each in its own colour and never more
+  than a few small motes: off the enemy for what a blow did (a mote or
+  two at every blow for Runed, Cruel and the other steady ones; three to
+  five for a Riposte, an Ambush, a full Flurry or Thorns), and drawn in
+  low towards the player for what a kill gave back, its stamina, mana and
+  coin one after another as they are heard.
+- **Other magic that had no sign has one**: Vigil as it mends, Mending in
+  the draught, a Powersurge as it takes a kill, a secret door for as long
+  as the sight elixir that showed it lasts, an enchanted thing lying on
+  the floor now and then, and the Bone Abbot as it gathers a spell or
+  calls up the dead.
+- **Coin found rings, and rings better the more of it there is.** What a
+  kill, a chest or a secret room pays is now bright discs of metal struck
+  together, in seven sizes: one short ring for a single coin, a pair, a
+  few, a handful, a purse, a trove and, from 250 coin, a hoard of thirty
+  strikes tumbling for nearly a second and a half and settling on a last
+  few clear rings. Each is longer, fuller, brighter and a little louder
+  than the one before, and never louder than the level-up. Several kills
+  at one stroke are heard as one find, as big as all their coin together.
+  Coin at a merchant's counter keeps its duller clink and pour, so a find
+  is told from a purchase.
+- **The engine draws shimmers**, a new kind of instance beside lit,
+  glowing and fire: coloured light laid over a thing already drawn, at
+  that thing's own depth, as a band across it or a wash over all of it.
+- **`--clock <seconds>`** pictures the world with its clock at that
+  second in a `--screenshot`, to catch a glint part way along a blade.
+
 #### The whole monitor
 
 - **Borderless fullscreen.** F11 or Alt+Enter goes to fullscreen and back
