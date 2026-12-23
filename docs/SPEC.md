@@ -1790,8 +1790,9 @@ keeps.
   14 tiles (about a tenth of its close level at 10), duller through a wall.
   One tears open where a layer's boss falls with a rip and a swell, and
   stepping through one is a rush that carries over the fade to black and
-  back. Coin changing hands clinks for a few (under 20) and pours for more,
-  and more is never quieter; a lesson learned rings a small bronze bell;
+  back. Coin changing hands with the townsfolk clinks on the counter for a
+  few (under 20) and pours for more, and more is never quieter (coin found
+  is another sound, below); a lesson learned rings a small bronze bell;
   the merchant and the trainer greet the player without words, a pedlar's
   hum and an old soldier's grunt, low in the mix; the jeweller hums as the
   merchant does, a little higher, until there is a voice for it, and the
@@ -1800,6 +1801,21 @@ keeps.
   does, higher. `--sounds` writes
   `town.wav`: [Town] left to itself, then a greeting, buying and selling, a
   lesson, and a walk to the portal and through it.
+- **(proposed)** **Coin found rings**, and the more of it the better it
+  sounds. What a kill, a chest or a secret room pays is heard by the player
+  alone a moment after the deed: bright gold discs struck together, each
+  with a clear note, a shimmer and a glint over it, tumbling loosely upwards
+  to a last few that ring clear. There are seven sizes, from 1, 2, 5, 12, 35,
+  100 and 250 coin: a single coin rings once and is gone in a third of a
+  second; a couple, a few and a handful jingle; a purse, a trove and a hoard
+  come down in a cascade, a hoard's some thirty coins over a second and a
+  half. Each has more coins in it than the one before and is longer,
+  brighter and a little louder, and within a size more is louder still, up
+  to 1,000 coin, so more never sounds like less. A hoard stays under the
+  level-up's bell, and its peaks well under a blow's. What several enemies slain at once pay is heard
+  as one find, as big as all of it together. `--sounds` writes each and
+  `coins.wav`, every size in turn and then coin as play pays it. These
+  sounds have been measured and tested but not yet listened to by anyone.
 - **Enemies show and sound what they are about to do.** Before a blow an
   enemy draws back, its weapon or claws raised high, with a tell in its own
   voice. Gathering itself to charge (section 4.4) it does the opposite: it

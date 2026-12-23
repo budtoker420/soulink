@@ -1542,7 +1542,10 @@ impl World {
     /// [`crate::purse::door_key`] of a secret door), so each pays the same
     /// whatever the order they are done in. Returns the experience gained.
     pub fn award(&mut self, deed: Deed, key: u64) -> u64 {
-        self.award_plundered(deed, key, false, 1.0)
+        let held = self.character.currency;
+        let xp = self.award_plundered(deed, key, false, 1.0);
+        self.hear_find(held);
+        xp
     }
 
     /// [`World::award`], for a kill Plunder may have marked (`plundered`,
@@ -1551,7 +1554,8 @@ impl World {
     /// whole coin or point is drawn from the deed's own coin stream, after
     /// its coin is rolled, so the roll itself is as it was. A kill's coin is
     /// worth `bounty` times as much on top (see
-    /// [`crate::flintlock::bounty`]).
+    /// [`crate::flintlock::bounty`]). The coin is not heard yet: see
+    /// [`World::hear_find`].
     fn award_plundered(&mut self, deed: Deed, key: u64, plundered: bool, bounty: f64) -> u64 {
         let worn = crate::enchants::worn(&self.character.inventory);
         let mut rng = crate::purse::rng_for(self.run.seed, self.run.depth, key);
@@ -1568,7 +1572,7 @@ impl World {
         xp
     }
 
-    /// Adds `coins` to the player's purse, shown on the HUD and heard.
+    /// Adds `coins` to the player's purse, shown on the HUD.
     pub fn earn(&mut self, coins: u64) {
         if coins == 0 {
             return;
@@ -1576,14 +1580,21 @@ impl World {
         self.character.currency = self.character.currency.saturating_add(coins);
         self.coin_feed
             .note(i64::try_from(coins).unwrap_or(i64::MAX));
-        if let Some(cue) = crate::sound::coins_cue(coins) {
+    }
+
+    /// Plays the sound of the coin found since the purse held `held`, all of
+    /// it as one find.
+    fn hear_find(&mut self, held: u64) {
+        let found = self.character.currency.saturating_sub(held);
+        if let Some(cue) = crate::sound::find_cue(found) {
             let me = crate::sound::Listener::of(&self.player);
             self.sfx.play(cue, me, false);
         }
     }
 
     /// Gives the player the experience and the coin of every enemy slain
-    /// this tick, with Plunder's on the kills it marked.
+    /// this tick, with Plunder's on the kills it marked. Several slain at
+    /// once are heard as one find, as big as all their coin together.
     pub(crate) fn award_kills(&mut self) {
         let slain: Vec<(Deed, u64, bool, f64)> = self
             .events
@@ -1604,9 +1615,11 @@ impl World {
                 _ => None,
             })
             .collect();
+        let held = self.character.currency;
         for (deed, key, plundered, bounty) in slain {
             self.award_plundered(deed, key, plundered, bounty);
         }
+        self.hear_find(held);
     }
 
     /// Gives the player `xp` experience. A new level is shown on the HUD

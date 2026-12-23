@@ -360,6 +360,12 @@ pub fn bed_trim_for(samples: &[f32]) -> f32 {
 /// for a layer, stands over the middle, just under the lord's death that
 /// opens it.
 ///
+/// Coin found climbs with how much it is, a decibel a step: a single coin,
+/// which many a kill pays, sits among the handling of things, and a hoard
+/// comes out over the tells but under the level-up's bell, its peaks well
+/// under a blow's. What makes it a bigger find is mostly that there is more
+/// in it.
+///
 /// The traits' sounds are the player's own: the rage loosed surges about
 /// where a blow lands, a surge taken glitters with the handling of things, under
 /// the death cry it follows, and too little rage to loose is the quietest
@@ -394,6 +400,13 @@ pub fn tier(id: SoundId) -> f32 {
         GreetMerchant | GreetTrainer => -7.0,
         CoinClink => -6.0,
         CoinSpill => -3.0,
+        FindCoin => -8.0,
+        FindPair => -7.0,
+        FindFew => -6.0,
+        FindHandful => -5.0,
+        FindPurse => -4.0,
+        FindTrove => -3.0,
+        FindHoard => -2.0,
         Train | PortalThrough => 0.0,
         PortalOpen => 2.0,
         Skitter => -9.0 + ambience::LEVEL,
@@ -1183,23 +1196,65 @@ pub const FEW_COINS: u64 = 20;
 /// Coin past this sounds no bigger.
 pub const HEAP_OF_COINS: u64 = 200;
 
-/// `amount` coin changing hands: found, paid or spent. A few coins clink;
-/// a fistful pours; within each, more is a little louder, so more coin
-/// never sounds like less. No coin, no sound.
+/// How far `amount` is from `lo` to `hi`, 0..1, as the ear hears it: twice
+/// as much is as big a step wherever it starts.
+fn coin_growth(amount: u64, lo: u64, hi: u64) -> f32 {
+    let (lo, hi) = (lo as f32, hi as f32);
+    ((amount as f32).clamp(lo, hi) / lo).ln() / (hi / lo).ln()
+}
+
+/// `amount` coin changing hands in [Town], paid or spent. A few coins
+/// clink on the counter; a fistful pours; within each, more is a little
+/// louder, so more coin never sounds like less. No coin, no sound. Coin
+/// found is another thing, and rings: see [`find_cue`].
 pub fn coins_cue(amount: u64) -> Option<Cue> {
     if amount == 0 {
         return None;
     }
-    // How far `amount` is from `lo` to `hi`, 0..1, as the ear hears it.
-    let grow = |lo: u64, hi: u64| {
-        let (lo, hi) = (lo as f32, hi as f32);
-        ((amount as f32).clamp(lo, hi) / lo).ln() / (hi / lo).ln()
-    };
+    let grow = |lo, hi| coin_growth(amount, lo, hi);
     Some(if amount < FEW_COINS {
         Cue::new(SoundId::CoinClink).gain(0.7 + 0.3 * grow(1, FEW_COINS))
     } else {
         Cue::new(SoundId::CoinSpill).gain(0.8 + 0.2 * grow(FEW_COINS, HEAP_OF_COINS))
     })
+}
+
+/// The sizes of a find, smallest first: the least coin of each, and its
+/// sound. They fall where the dungeon's deeds do (see [`crate::purse`]). On
+/// the first floors an ordinary kill pays a coin or a couple, a chest a few,
+/// an elite a few or a handful and a sub-boss a purse; a first layer's boss
+/// pays a hoard. Everything pays more further down, and moves up with it.
+pub const FINDS: [(u64, SoundId); 7] = [
+    (1, SoundId::FindCoin),
+    (2, SoundId::FindPair),
+    (5, SoundId::FindFew),
+    (12, SoundId::FindHandful),
+    (35, SoundId::FindPurse),
+    (100, SoundId::FindTrove),
+    (250, SoundId::FindHoard),
+];
+/// A find past this sounds no bigger.
+pub const GREATEST_FIND: u64 = 1000;
+/// Seconds a find waits after the deed that paid it: the blow lands and the
+/// death cry begins (or the lid starts up), and the coin answers.
+pub const FIND_DELAY: f32 = SURGE_DELAY;
+/// The gain of the least coin of a size beside the most: a decibel, the
+/// step from one size's tier to the next's, so a find grows louder smoothly.
+const FIND_LEAST: f32 = 0.891;
+
+/// `amount` coin found: a coin rings once, a few jingle, a hoard comes down
+/// in a long bright cascade. Each size has more coins in it than the one
+/// before, lasts longer and is brighter and louder, and within a size more
+/// is a little louder, so more coin never sounds like less. No coin, no
+/// sound. Everything found in one tick should be asked for at once: several
+/// kills together are one bigger find, not several small ones on top of
+/// each other.
+pub fn find_cue(amount: u64) -> Option<Cue> {
+    let size = FINDS.iter().rposition(|&(least, _)| least <= amount)?;
+    let (least, id) = FINDS[size];
+    let most = FINDS.get(size + 1).map_or(GREATEST_FIND, |next| next.0);
+    let gain = FIND_LEAST + (1.0 - FIND_LEAST) * coin_growth(amount, least, most);
+    Some(Cue::new(id).gain(gain).delay(FIND_DELAY))
 }
 
 /// Something learned from the trainer: a small bronze bell, struck three
@@ -1518,7 +1573,8 @@ pub fn bed_play<'a>(bank: &'a Bank, order: &ambience::BedOrder) -> (Option<&'a C
 /// too, once round each, and `ambience.wav` is most of a minute of the
 /// dungeon left to itself (see [`hush`]); `skills.wav` is the active skills
 /// among a pack (see [`skill_scene`]); `town.wav` is [Town], left to
-/// itself and then dealt in and left by its portal (see [`town_scene`]).
+/// itself and then dealt in and left by its portal (see [`town_scene`]);
+/// `coins.wav` is coin found, a little to a hoard (see [`coin_scene`]).
 ///
 /// Levels are in dB. `loud` is a clip's own [`analysis::loudness`]; `m.pk`
 /// and `m.ld` are its peak and loudness at the master, as it plays when the
@@ -1665,6 +1721,21 @@ pub fn audition(dir: &Path) -> std::io::Result<Vec<String>> {
     }
     lines.push(String::new());
     lines.extend(town.summary());
+    let coins = coin_scene(&bank);
+    wav::write(&dir.join("coins.wav"), &coins.samples, dsp::RATE, 2)?;
+    lines.push(String::new());
+    lines.push(format!(
+        "{:<6} {:<28} {:>6} {:>6}",
+        "at", "moment", "peak", "loud"
+    ));
+    for m in &coins.moments {
+        lines.push(format!(
+            "{:<6.2} {:<28} {:>6.1} {:>6.1}",
+            m.at, m.label, m.peak_db, m.loudness
+        ));
+    }
+    lines.push(String::new());
+    lines.extend(coins.summary());
     Ok(lines)
 }
 
@@ -2268,6 +2339,61 @@ pub fn skill_scene(bank: &Bank) -> Scene {
         ),
     ];
     mix_script(bank, "skills.wav", script, SKILL_SECONDS, 4)
+}
+
+/// Seconds [`coin_scene`] lasts.
+pub const COIN_SECONDS: f32 = 21.0;
+
+/// Coin found, mixed offline exactly as the game would mix it: every size
+/// of find on its own, smallest first; then coin as play pays it, a kill, a
+/// chest, three kills close behind one another, and a boss with a new
+/// level.
+pub fn coin_scene(bank: &Bank) -> Scene {
+    let ahead = Vec2::new(0.0, -1.6);
+    let find = |amount: u64| -> Vec<Cue> { find_cue(amount).into_iter().collect() };
+    let kill = |kind: EnemyKind, amount: u64| -> Vec<Cue> {
+        let events = [
+            Event::Struck { kind, pos: ahead },
+            Event::EnemyDied {
+                kind,
+                elite: false,
+                pos: ahead,
+                loot_seed: 0,
+            },
+            Event::SwingHit {
+                damage: 14.0,
+                stroke: Stroke::Light { step: 0 },
+            },
+        ];
+        let mut cues = cues_for(&events, Hand::Light);
+        cues.extend(find_cue(amount));
+        cues
+    };
+    let mut boss = kill(EnemyKind::Lord, 330);
+    boss.extend(portal_open_cue(ahead));
+    boss.extend(level_up_cue());
+    let mut lid = vec![Cue::new(SoundId::ChestOpen).at(ahead)];
+    lid.extend(find_cue(9));
+    let script: Script = vec![
+        (0.2, "1 coin found", find(1)),
+        (1.2, "3 coin found", find(3)),
+        (2.2, "8 coin found", find(8)),
+        (3.4, "20 coin found", find(20)),
+        (4.8, "60 coin found", find(60)),
+        (6.4, "160 coin found", find(160)),
+        (8.2, "1000 coin found", find(1000)),
+        (
+            10.4,
+            "a skeleton slain, 4 coin",
+            kill(EnemyKind::Skeleton, 4),
+        ),
+        (12.0, "a chest, 9 coin", lid),
+        (14.0, "a ghoul slain, 2 coin", kill(EnemyKind::Ghoul, 2)),
+        (14.15, "another, 3 coin", kill(EnemyKind::Ghoul, 3)),
+        (14.3, "and another, 4 coin", kill(EnemyKind::Ghoul, 4)),
+        (16.0, "a lord slain, 330 coin", boss),
+    ];
+    mix_script(bank, "coins.wav", script, COIN_SECONDS, 6)
 }
 
 /// Seconds [`town_scene`] lasts, and how long the Town is left to itself
@@ -3353,6 +3479,15 @@ mod tests {
                     .filter_map(coins_cue)
                     .collect(),
             ),
+            (
+                "find_cue",
+                FINDS
+                    .into_iter()
+                    .flat_map(|(least, _)| [least - 1, least])
+                    .chain([GREATEST_FIND, u64::MAX])
+                    .filter_map(find_cue)
+                    .collect(),
+            ),
             ("train_cue", maybe(train_cue())),
             (
                 "greet_cue",
@@ -4084,6 +4219,84 @@ mod tests {
         // the tells of a fight.
         assert!(heard[heard.len() - 1] > heard[0] + 4.0, "{heard:?}");
         assert!(heard[heard.len() - 1] <= MID_LOUDNESS + tier(SoundId::CoinSpill) + 0.05);
+    }
+
+    #[test]
+    fn a_find_sounds_as_big_as_it_is() {
+        use crate::{growth::Deed, purse};
+        assert_eq!(find_cue(0), None);
+        // Every amount up to well past the last size, one coin at a time:
+        // never a smaller size than for less, and never quieter.
+        let size = |id| FINDS.iter().position(|f| f.1 == id).expect("a find");
+        let sizes: Vec<f32> = FINDS.iter().map(|f| heard_db(Cue::new(f.1))).collect();
+        let mut last = (0, f32::MIN);
+        for amount in (1..=GREATEST_FIND + 5).chain([5000, u64::MAX]) {
+            let c = find_cue(amount).expect("coin found is heard");
+            assert_eq!((c.at, c.rate), (None, 1.0), "{amount}");
+            let k = size(c.id);
+            let heard = sizes[k] + analysis::db(c.gain / base_gain(c.id));
+            assert!(
+                k >= last.0 && heard >= last.1 - 0.05,
+                "{amount} coin: size {k} at {heard} dB, one less {last:?}"
+            );
+            last = (k, heard);
+        }
+        assert_eq!(last.0, FINDS.len() - 1);
+        // A hoard is plainly more than a coin, yet under the level-up's
+        // bell and the death of what paid it, and its peaks far under a
+        // blow's: it rings through the fight and never knocks.
+        assert!(last.1 > sizes[0] + 5.0, "{last:?} {sizes:?}");
+        for over in [SoundId::LevelUp, SoundId::DeathBrute, SoundId::DeathLord] {
+            assert!(last.1 < heard_db(Cue::new(over)) - 1.5, "{over:?}");
+        }
+        let greatest = find_cue(GREATEST_FIND).expect("heard");
+        assert!(peak_db(greatest) < peak_db(Cue::new(SoundId::HitBone)) - 4.0);
+        // After the blow and the start of the death cry, before the bell.
+        const { assert!(FIND_DELAY > DEATH_AFTER && FIND_DELAY < LEVEL_UP_DELAY) };
+
+        // What the dungeon pays falls where it should: the least and the
+        // most `deed` pays at `depth`, by the size it is heard as.
+        let heard_as = |deed: Deed, depth: u32| {
+            let paid = (0..2000)
+                .map(|key| purse::coins(deed, depth, &mut purse::rng_for(3, depth, key)))
+                .filter(|&coins| coins > 0)
+                .map(|coins| find_cue(coins).expect("heard").id);
+            let ks: Vec<usize> = paid.map(size).collect();
+            let (lo, hi) = (ks.iter().min().unwrap(), ks.iter().max().unwrap());
+            (FINDS[*lo].1, FINDS[*hi].1)
+        };
+        let slew = |kind, elite| Deed::Slew { kind, elite };
+        use SoundId::*;
+        for (deed, depth, want) in [
+            (slew(EnemyKind::Rat, false), 1, (FindCoin, FindPair)),
+            (slew(EnemyKind::Skeleton, false), 1, (FindCoin, FindFew)),
+            (Deed::OpenedChest, 1, (FindPair, FindFew)),
+            (Deed::FoundSecretRoom, 1, (FindPair, FindFew)),
+            (slew(EnemyKind::Skeleton, true), 1, (FindFew, FindHandful)),
+            (slew(EnemyKind::Brute, false), 1, (FindPurse, FindPurse)),
+            // The first layer's boss stands on its last floor.
+            (slew(EnemyKind::Lord, false), 5, (FindHoard, FindHoard)),
+        ] {
+            assert_eq!(heard_as(deed, depth), want, "{deed:?} at {depth}");
+        }
+    }
+
+    #[test]
+    fn coin_found_is_heard_clean_through_the_fight() {
+        let scene = coin_scene(bank());
+        let peak = scene.peak_db();
+        assert!((-12.0..=-4.0).contains(&peak), "peak {peak} dB");
+        assert!(
+            scene.meter.max_reduction_db() < 0.5,
+            "{:?}",
+            scene.summary()
+        );
+        // Each size on its own is louder than the one before it, through
+        // the mixer and the room.
+        let alone = &scene.moments[..FINDS.len()];
+        for w in alone.windows(2) {
+            assert!(w[1].loudness > w[0].loudness, "{:?} {:?}", w[0], w[1]);
+        }
     }
 
     #[test]

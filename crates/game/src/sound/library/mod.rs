@@ -14,6 +14,7 @@ mod bosses;
 mod combat;
 mod creatures;
 mod enchants;
+mod finds;
 mod magic;
 mod materials;
 mod props;
@@ -133,9 +134,9 @@ pub enum SoundId {
     PortalOpen,
     /// Stepping through a portal: a rush that carries over the fade.
     PortalThrough,
-    /// A few coins changing hands.
+    /// A few coins changing hands over a counter.
     CoinClink,
-    /// A fistful of coin poured out.
+    /// A fistful of coin poured out on a counter.
     CoinSpill,
     /// Something learned from the trainer: a small solemn bell.
     Train,
@@ -265,10 +266,25 @@ pub enum SoundId {
     Gunshot,
     /// The flintlock loaded again: its cock drawn back, two small clicks.
     FlintlockReady,
+    /// Coin found: a single coin, one clean ring.
+    FindCoin,
+    /// Coin found: a couple of coins.
+    FindPair,
+    /// Coin found: a few coins, a short jingle.
+    FindFew,
+    /// Coin found: a handful.
+    FindHandful,
+    /// Coin found: a purse, a cascade with a ringing finish.
+    FindPurse,
+    /// Coin found: a trove, a fuller cascade.
+    FindTrove,
+    /// Coin found: a hoard, the fullest cascade there is, swelling and settling
+    /// on a last few bright rings.
+    FindHoard,
 }
 
 impl SoundId {
-    pub const ALL: [SoundId; 114] = [
+    pub const ALL: [SoundId; 121] = [
         SoundId::SwingLight,
         SoundId::SwingHeavy,
         SoundId::Miss,
@@ -383,6 +399,13 @@ impl SoundId {
         SoundId::DeathTroll,
         SoundId::Gunshot,
         SoundId::FlintlockReady,
+        SoundId::FindCoin,
+        SoundId::FindPair,
+        SoundId::FindFew,
+        SoundId::FindHandful,
+        SoundId::FindPurse,
+        SoundId::FindTrove,
+        SoundId::FindHoard,
     ];
 
     /// Its position in [`SoundId::ALL`].
@@ -507,6 +530,13 @@ impl SoundId {
             SoundId::BraceTroll => "brace_troll",
             SoundId::HeaveTroll => "heave_troll",
             SoundId::DeathTroll => "death_troll",
+            SoundId::FindCoin => "find_coin",
+            SoundId::FindPair => "find_pair",
+            SoundId::FindFew => "find_few",
+            SoundId::FindHandful => "find_handful",
+            SoundId::FindPurse => "find_purse",
+            SoundId::FindTrove => "find_trove",
+            SoundId::FindHoard => "find_hoard",
         }
     }
 
@@ -516,6 +546,8 @@ impl SoundId {
             // Heard over and over (a smash for five kinds of prop): more to
             // go round.
             SoundId::Footstep | SoundId::WoodSmash | SoundId::Drip | SoundId::CoinClink => 6,
+            // The same: most kills that pay anything pay these.
+            SoundId::FindCoin | SoundId::FindPair | SoundId::FindFew => 6,
             SoundId::NoticeLord | SoundId::DeathLord | SoundId::PlayerDeath => 4,
             // The same: long, and heard once in a layer.
             SoundId::NoticeAbbot | SoundId::NoticeTroll => 4,
@@ -658,6 +690,13 @@ impl SoundId {
             SoundId::BraceTroll => brace_troll(d),
             SoundId::HeaveTroll => heave_troll(d),
             SoundId::DeathTroll => death_troll(d),
+            SoundId::FindCoin => finds::found(d, &finds::COIN),
+            SoundId::FindPair => finds::found(d, &finds::PAIR),
+            SoundId::FindFew => finds::found(d, &finds::FEW),
+            SoundId::FindHandful => finds::found(d, &finds::HANDFUL),
+            SoundId::FindPurse => finds::found(d, &finds::PURSE),
+            SoundId::FindTrove => finds::found(d, &finds::TROVE),
+            SoundId::FindHoard => finds::found(d, &finds::HOARD),
         };
         finish(raw, self.level())
     }
