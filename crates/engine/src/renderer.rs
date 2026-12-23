@@ -1407,6 +1407,130 @@ mod tests {
         assert_eq!(chain, opaque.mip_chain());
     }
 
+    #[test]
+    fn a_layer_that_says_how_it_shines_comes_down_the_mips_as_painted() {
+        // No hole in it, and every texel's alpha somewhere between the
+        // cutout and opaque: how much it shines, not whether it is there.
+        let made = Image::from_fn(64, 64, |x, y| {
+            [90, 96, 110, CUTOUT + ((x * 5 + y * 3) % 128) as u8]
+        });
+        let mut chain = made.mip_chain();
+        keep_coverage(&mut chain);
+        assert_eq!(chain, made.mip_chain());
+        // One hole, and it is coverage again.
+        let mut holed = made.clone();
+        holed.pixels[7][3] = 0;
+        let mut chain = holed.mip_chain();
+        keep_coverage(&mut chain);
+        assert_eq!(chain[0], holed);
+    }
+
+    #[test]
+    fn globals_say_which_layers_shine() {
+        let none = Globals::new(&frame(), 1.5, &[]);
+        assert_eq!(none.light_count, [0; 4]);
+        let light = LightRaw {
+            pos_radius: [1.0, 0.0, 0.0, 5.0],
+            color: [1.0, 2.0, 3.0, 0.0],
+        };
+        let some = Globals::held(&frame(), 1.5, &[light]).shining((79, 50));
+        assert_eq!(some.light_count, [1, 79, 50, 0]);
+    }
+
+    /// Draws a plate by a light through the GPU, in a layer that shines and
+    /// in one that does not, and checks what the sheen is and is not.
+    /// `cargo test -p engine takes_a_sheen -- --ignored`.
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn what_shines_takes_a_sheen_from_a_light_and_nothing_else_changes() {
+        use crate::offscreen;
+        use glam::Vec2;
+
+        let gpu = match Gpu::new(Gpu::new_instance(), None) {
+            Ok(g) => g,
+            Err(e) => {
+                eprintln!("no GPU adapter, skipping: {e:#}");
+                return;
+            }
+        };
+        let mut renderer = Renderer::new(&gpu, offscreen::OFFSCREEN_FORMAT);
+        // The same grey twice: opaque, and saying it shines all it can.
+        let grey = |alpha: u8| Image::new(8, 8, [110, 110, 110, alpha]);
+        renderer.set_texture_layers(&gpu, &[grey(255), grey(CUTOUT)]);
+        let plate = |layer: u32| {
+            let mut quad = MeshData::default();
+            quad.push_quad(
+                [
+                    Vec3::new(-0.5, -0.5, 0.0),
+                    Vec3::new(0.5, -0.5, 0.0),
+                    Vec3::new(0.5, 0.5, 0.0),
+                    Vec3::new(-0.5, 0.5, 0.0),
+                ],
+                [Vec2::ZERO, Vec2::X, Vec2::ONE, Vec2::Y],
+                Vec3::Z,
+                Vec3::ONE,
+                layer,
+            );
+            quad
+        };
+        let dull = renderer.add_mesh(&gpu, &plate(0));
+        let bright = renderer.add_mesh(&gpu, &plate(1));
+        // Lit by a small light a little to one side of the eye, with next
+        // to no ambient, so that what is seen is the light's doing.
+        let frame = FrameParams {
+            camera: Camera::default(),
+            lighting: Lighting {
+                light_pos: Vec3::new(0.3, 0.2, 0.0),
+                light_radius: 8.0,
+                light_color: Vec3::splat(1.2),
+                ambient: Vec3::splat(0.01),
+                fog_color: Vec3::ZERO,
+                fog_start: 30.0,
+                fog_end: 60.0,
+                actors: ActorFill::NONE,
+                sky: None,
+            },
+        };
+        let (w, h) = (96, 96);
+        let ui = Ui::new(w, h);
+        let mut shoot = |mesh: MeshId, turn: f32, shines: bool| {
+            renderer.set_sheen_layers(if shines { 1..2 } else { 0..0 });
+            let mut scene = Scene::new();
+            let at =
+                Mat4::from_translation(Vec3::new(0.0, 0.0, -1.6)) * Mat4::from_rotation_y(turn);
+            scene.draw(mesh, at, Vec3::ONE);
+            let image =
+                offscreen::render_to_image_scene(&gpu, &mut renderer, w, h, &frame, &scene, &ui)
+                    .expect("the frame renders");
+            let p = image.get(w / 2, h / 2);
+            (image, f32::from(p[0]) + f32::from(p[1]) + f32::from(p[2]))
+        };
+
+        // Until a layer is said to shine, its alpha is only whether it is
+        // there: the two plates are one picture.
+        let (plain, lit) = shoot(dull, 0.0, false);
+        assert!(lit > 60.0, "the plate is lit: {lit}");
+        assert_eq!(shoot(bright, 0.0, false).0, plain);
+        // Saying so changes nothing for the layer that does not.
+        assert_eq!(shoot(dull, 0.0, true).0, plain);
+        // The one that does is brighter where it faces the light and the
+        // eye, and no mirror: brighter by a part, not many times over.
+        let (_, shone) = shoot(bright, 0.0, true);
+        assert!(
+            shone > lit * 1.15 && shone < lit * 2.5,
+            "{lit} then {shone}"
+        );
+        // Turned well aside it has lost its sheen, and is lit as the dull
+        // plate is: the sheen goes sooner than the light does.
+        let (_, dull_aside) = shoot(dull, 1.0, true);
+        let (_, bright_aside) = shoot(bright, 1.0, true);
+        assert!(dull_aside > 12.0, "still lit: {dull_aside}");
+        assert!(
+            bright_aside < dull_aside * 1.08,
+            "{dull_aside} then {bright_aside}"
+        );
+    }
+
     /// Draws a night sky, a thing in the hand and an overlay through the
     /// GPU, and checks what fewer lines do to the picture.
     /// `cargo test -p engine fewer_lines -- --ignored`.

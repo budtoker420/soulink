@@ -85,6 +85,12 @@ Working today:
   shields and pavises, grimoires, mirrors and censers, capes and pelts,
   torcs, signets, dice and keys, each favouring an attribute, and loot leans to what suits the
   class.
+- **Rarity shows.** Every weapon, piece of armour and shield is made five
+  ways, one to a rarity, so a better one looks it wherever it is seen, in
+  the hand most of all: a common sword is rusted and notched, a rare one
+  ground bright, an epic one fitted in brass with a cut stone, a legendary
+  one in gold with its maker's letters inlaid down the blade, glowing in
+  the rarity's colour. Kept steel catches the torchlight; rust does not.
 - **Valuables**: brooches, combs, snuffboxes, necklaces, candlesticks,
   goblets and circlets, from copper to a king's, good for nothing but selling. Most are
   in the coffers and reliquaries that stand here and there on a floor; a

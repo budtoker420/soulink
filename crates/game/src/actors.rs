@@ -1553,6 +1553,100 @@ mod tests {
     }
 
     #[test]
+    fn a_held_weapon_is_made_as_its_rarity_is_and_the_best_glow() {
+        let models = no_models();
+        let fighter = Combat::default().fighter;
+        let held = |rarity: Rarity, time: f32| {
+            let mut scene = Scene::new();
+            draw_held(
+                &mut scene,
+                &models,
+                &fighter,
+                Some((Form::Sword, rarity)),
+                time,
+                false,
+            );
+            scene.instances().to_vec()
+        };
+        // Below epic there is the sword and nothing more; an epic and a
+        // legendary one have a stone, and a legendary one inlay as well,
+        // drawn glowing where the sword is.
+        for rarity in Rarity::ALL {
+            let drawn = held(rarity, 0.0);
+            let glows = Model::INLAID.contains(&rarity);
+            assert_eq!(drawn.len(), 1 + usize::from(glows), "{rarity:?}");
+            assert!(drawn.iter().all(|i| i.held));
+            assert!(!drawn[0].glow);
+            if let Some(glow) = drawn.get(1) {
+                assert!(glow.glow && !glow.fire);
+                assert_eq!(glow.transform, drawn[0].transform);
+                // In its rarity's colour, and never a lamp.
+                let colour = linear(rarity_color(rarity));
+                let (a, b) = (glow.tint.normalize(), colour.normalize());
+                assert!(a.dot(b) > 0.999, "{rarity:?}: {a} is not {b}");
+                assert!(glow.tint.max_element() < 1.4, "{rarity:?}: {}", glow.tint);
+            }
+        }
+        // Each rarity is a model of its own, and so is what glows on it.
+        let made: Vec<Model> = Rarity::ALL.map(|r| Model::Arm(Form::Sword, r)).to_vec();
+        for (i, a) in made.iter().enumerate() {
+            assert!(made[..i].iter().all(|b| a.index() != b.index()));
+            assert_ne!(models::build(*a), models::build(made[(i + 1) % made.len()]));
+        }
+        // A legendary one's breathes; an epic one's is steady or nearly.
+        let swing = |rarity: Rarity| {
+            let lit = |t: f32| held_inlay(rarity, t).length();
+            let seen = (0..40).map(|i| lit(i as f32 * 0.25));
+            let (lo, hi) = seen.fold((f32::MAX, 0.0f32), |(lo, hi), v| (lo.min(v), hi.max(v)));
+            (hi - lo) / hi
+        };
+        assert!(swing(Rarity::Legendary) > swing(Rarity::Epic));
+        assert!(swing(Rarity::Legendary) < 0.6);
+        // The hurt reddens what glows as it reddens the weapon.
+        let mut hurt = fighter.clone();
+        hurt.hurt = HURT_TIME;
+        let mut scene = Scene::new();
+        let arm = Some((Form::Sword, Rarity::Legendary));
+        draw_held(&mut scene, &models, &hurt, arm, 0.0, false);
+        let calm = held(Rarity::Legendary, 0.0);
+        assert!(scene.instances()[1].tint.y < calm[1].tint.y);
+    }
+
+    #[test]
+    fn an_item_s_model_is_its_rarity_s_where_it_is_made_by_rarity() {
+        let weapon = ItemKind::Weapon {
+            kind: WeaponKind::Sword,
+            min_damage: 1,
+            max_damage: 2,
+        };
+        for rarity in Rarity::ALL {
+            let sword = item(1, rarity, weapon);
+            assert_eq!(ground_model(&sword), Model::Arm(Form::Sword, rarity));
+            // A ring is one thing, whatever its rarity.
+            let ring = ground_model(&item(2, rarity, ItemKind::Ring));
+            assert_eq!(ring.rarity(), Rarity::Common);
+            assert_eq!(ring, ground_model(&item(3, Rarity::Common, ItemKind::Ring)));
+        }
+        // Armour and shields are made by their rarity, as weapons are.
+        for kind in every_kind() {
+            let (plain, fine) = (
+                ground_model(&item(4, Rarity::Common, kind)),
+                ground_model(&item(5, Rarity::Legendary, kind)),
+            );
+            let graded = matches!(
+                kind,
+                ItemKind::Weapon { .. }
+                    | ItemKind::Armour { .. }
+                    | ItemKind::OffHand {
+                        kind: OffHandKind::Shield,
+                        ..
+                    }
+            );
+            assert_eq!(plain != fine, graded, "{kind:?}");
+        }
+    }
+
+    #[test]
     fn the_torch_is_drawn_burning_only_when_held_and_not_by_the_dead() {
         let models = no_models();
         let combat = Combat::default();

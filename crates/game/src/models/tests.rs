@@ -197,6 +197,104 @@ fn every_layer_used_exists() {
     }
 }
 
+/// The weapons, armour and shields, which are made by their rarity.
+fn made_by_rarity() -> impl Iterator<Item = Model> {
+    Model::every().iter().copied().filter(|m| match m {
+        Model::Arm(..) => true,
+        Model::Gear(base, _) => base.graded(),
+        _ => false,
+    })
+}
+
+#[test]
+fn what_is_made_by_its_rarity_wears_its_rarity_s_makes() {
+    use textures::layer;
+    let mut made = 0;
+    for m in made_by_rarity() {
+        made += 1;
+        for v in &build(m).vertices {
+            // Nothing is left in a plain finish that has makes, and no
+            // make is another rarity's.
+            assert!(!layer::MADE.contains(&v.layer), "{}", m.name());
+            if layer::is_made(v.layer) {
+                let of = layer::MADE
+                    .iter()
+                    .find(|&&plain| layer::made(plain, m.rarity()) == v.layer);
+                assert!(of.is_some(), "{} wears layer {}", m.name(), v.layer);
+            }
+        }
+    }
+    // Every form of weapon and every base of armour and shield, five ways.
+    let graded = Base::ALL.iter().filter(|b| b.graded()).count();
+    assert_eq!(made, (Form::ALL.len() + graded) * Rarity::ALL.len());
+    // Nothing else is touched: a creature's sword and a ring are in the
+    // plain finishes, as ever.
+    for m in [
+        Model::Sword,
+        Model::Axe,
+        Model::gear(Base::Ring, Rarity::Epic),
+    ] {
+        assert!(build(m).vertices.iter().all(|v| !layer::is_made(v.layer)));
+        assert_eq!(m.rarity(), Rarity::Common);
+    }
+}
+
+#[test]
+fn only_the_best_carry_what_glows_and_it_sits_on_the_thing() {
+    let mut lit = [0; 2];
+    for m in made_by_rarity() {
+        let Some((glow, at)) = m.accent() else {
+            continue;
+        };
+        // A stone on the epic, a stone and inlay on the legendary: nothing
+        // glows on what is common, uncommon or rare.
+        let place = Model::INLAID.iter().position(|&r| r == m.rarity());
+        let place = place.unwrap_or_else(|| panic!("{} glows", m.name()));
+        lit[place] += 1;
+        assert_eq!((glow.rarity(), at), (m.rarity(), Vec3::ZERO));
+        let (body, mesh) = (build(m), build(glow));
+        assert!(!mesh.is_empty());
+        // All tint, to take the rarity's colour, and never brighter than
+        // that colour laid on flat.
+        for v in &mesh.vertices {
+            assert_eq!(v.layer, textures::layer::PLAIN, "{}", glow.name());
+            let t = Vec3::from(v.tint);
+            assert!(t.max_element() <= 1.1 && t.min_element() >= 0.0);
+            assert!((t.x - t.y).abs() < 1e-6 && (t.y - t.z).abs() < 1e-6);
+        }
+        // On the thing, not off in the air beside it.
+        let ((lo, hi), (glo, ghi)) = (bounds(&body), bounds(&mesh));
+        let slack = Vec3::splat(0.03);
+        assert!(glo.cmpge(lo - slack).all() && ghi.cmple(hi + slack).all());
+    }
+    // The sword has both, whatever else does.
+    assert!(lit[0] >= 1 && lit[1] >= lit[0], "{lit:?}");
+    let glow = |r| build(Model::ArmGlow(Form::Sword, r)).indices.len();
+    assert!(glow(Rarity::Legendary) > glow(Rarity::Epic));
+    assert!(Model::Arm(Form::Sword, Rarity::Rare).accent().is_none());
+}
+
+#[test]
+fn a_form_is_the_same_form_whatever_its_rarity() {
+    // Known by its outline (ART.md 2.5): a better one may have a finial or
+    // a collar more, never another shape or size.
+    for m in made_by_rarity().filter(|m| m.rarity() == Rarity::Common) {
+        let (lo, hi) = bounds(&build(m));
+        for rarity in Rarity::ALL {
+            let fine = match m {
+                Model::Arm(form, _) => Model::Arm(form, rarity),
+                Model::Gear(base, _) => Model::gear(base, rarity),
+                _ => unreachable!(),
+            };
+            let (flo, fhi) = bounds(&build(fine));
+            let grew = (lo - flo).max(fhi - hi).max_element();
+            let size = (hi - lo).max_element();
+            assert!(grew <= 0.12 * size + 0.01, "{} grew {grew}", fine.name());
+            assert!((flo - lo).max(hi - fhi).max_element() <= 0.12 * size + 0.01);
+        }
+    }
+}
+
 #[test]
 fn models_are_deterministic() {
     for &m in Model::every() {

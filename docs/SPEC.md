@@ -890,6 +890,45 @@ keeps.
   - A piece keeps its name, its armour and its bonuses, not which base
     it came from: that is read back from its name, and gives it its model,
     seen on the floor and in its picture.
+- **The higher its rarity, the better a weapon or a piece of armour
+  looks**: finer made, cleaner and more of a prize. It matters most for
+  weapons, which the player has before their eyes the whole time.
+  **(proposed)** Every form of weapon, every base of armour and every
+  shield is made five ways, one to a rarity, and an item is the one of its
+  rarity wherever it is seen: in the hand, on the floor and in its
+  picture in the pack, on the belt and in a shop. How each looks is in
+  [ART.md](ART.md), section 2.5; in short:
+
+  | Rarity | Kept | Fittings | Carries |
+  |---|---|---|---|
+  | Common | Rusted, pitted, notched; grey wood, stiff dark leather | Iron | |
+  | Uncommon | Plain and sound, a little worn | Iron | |
+  | Rare | Ground bright and oiled | Bright steel | |
+  | Epic | Fine, clean work | Brass | One cut stone |
+  | Legendary | As it left its maker's hand | Gold | The stone, and a line of inlay |
+
+  - The form does not change with rarity: a legendary falchion is still a
+    falchion by its outline, and handles as one. A better one may have a
+    collar or a finial more.
+  - The stone and the inlay glow in the rarity's colour, as the gem of a
+    ring does, and a legendary one's breathes slowly. A caster's crystal
+    is its stone: on an epic or a legendary staff or wand it burns in the
+    rarity's colour in place of frost blue. They throw no light.
+  - Polished metal takes a soft sheen from the torches near it and the
+    carried light, by how well it is kept: none on a common piece, a
+    good deal on a legendary one. So a fine blade catches the fire as it
+    swings and a rusted one does not.
+  - What is not armour or a weapon (a focus, a cloak, a quiver,
+    jewellery, a trinket, a torch) is one thing whatever its rarity, as
+    before: its gem or its glow takes the rarity's colour.
+  - An unidentified piece (the black market, section 4.6) is shown as a
+    common one of its make, so its look gives nothing away, and is seen
+    for what it is once it is bought.
+  - What an enemy carries is the plain thing, neither one rarity nor
+    another.
+  - `--hold <name> --rarity <rarity>` puts a weapon of that make in the
+    hand; `--wares <file.png> --model <part of a name>` pictures every
+    rarity of a thing side by side.
 - **(proposed)** **Valuables** are jewellery good for nothing but selling:
   never worn, with no bonus and no enchant, each taking a cell of the pack
   (never the belt) until it is sold.
@@ -2115,10 +2154,10 @@ to hold every one, in the order they are declared. All of it is in
 | Enemy | `bestiary.rs`, `EnemyKind::def` | A kind and its row: stats, charge, sidestep, the burst it goes off in when slain, its feats if it has any (a slam, a spell, a summons), the trophies a boss leaves, whether it takes up weapons, rank (ordinary, sub-boss, boss), share of its rank's spawns in each stratum, the size of its pack if it comes in one (what a kill of it is worth follows from that, `EnemyKind::kill_share`), experience, pay, loot luck, rig, what it sheds when struck and voice. Then the art the row asks for: a rig in `models` (model, joints, body, elite gear), a skin as a row of the texture layers, its sounds. And its arm in each pose in `anim.rs`, which the compiler lists. |
 | Class | `classes.rs`, `Class::def` | A kind and its row: name, save word, what it is known for, starting attributes and the two it leans on, the attribute its damage comes from, its weapon, off-hand piece and back pieces, what its bare hands add, the base its starting chest piece is made as, its potions, whether it spends mana, its passive, its emblem in strokes, and the perk numbers of saves from before keys (none for a new class). Then its weapons (a row's `class`), its traits, its perk list in `training.rs` and the enchants that do not suit it, each in its own table. The class screen shows four cards at a time and slides to the rest; its strip has room for eleven classes, and the number keys reach the first nine. |
 | Weapon | `weapons.rs`, `WeaponKind::def` | A kind and its row: name, save word, attack, handedness, whether it is a one-handed blade, class, name words, damage per second, how it handles in the player's hand and in an enemy's, how often an enemy carries it, model, icon, grip, sound and how it moves in the player's hands. Then a model, an icon and its moves (`moves/`): a set for one that is swung, in `one_handed.rs` or `two_handed.rs`, or its ways of shooting, in `shooting.rs`. `--hold <name> --moves <file.png>` pictures them all. A new grip or sound family only if none fits. |
-| Weapon form | `forms.rs`, `Form::def` | A kind and its row: name, the kind of weapon it is, how often it is made, its share of the kind's damage, the attribute it favours. Then its model, in `models/arsenal/`, about the size of the kind's others. Its picture and its place in the hand follow from that. |
+| Weapon form | `forms.rs`, `Form::def` | A kind and its row: name, the kind of weapon it is, how often it is made, its share of the kind's damage, the attribute it favours. Then its model, in `models/arsenal/`, about the size of the kind's others, with what a better one has by the rule in `models/finery.rs` (its fittings of `Art::fitting`, a stone, inlay): it is built once for each rarity. Its picture and its place in the hand follow from that. |
 | Enchant | `enchants.rs`, `Enchant::def` | A kind and its row: name, key, prefix, suffix, unit, range, cap, what it says it does, the classes it does not suit. Its sound, if it makes one, and where it fits. One that only scales a number the fight already reads needs no more; a new effect also needs its number in `Gear` and the line in `combat.rs` that reads it. |
-| Rarity | `items.rs`, `Rarity::def` | A kind and its row: name, save number, colour, shine, damage and armour, bonuses, enchants, name words, drop and stock weights, worth, and what a valuable of it is made of and is worth. |
-| Base piece of gear | `gear.rs`, `Base::def` | A kind and its row: name, where it goes, its make if it is armour, its share of the usual armour, the attribute it favours, how often it is made. Then its model (armour in `models/wardrobe/`, the rest in `models/regalia/`). Its picture follows from that. The four makes of armour are a table beside it, `Make::def`: name, share of armour, the attributes it is for. |
+| Rarity | `items.rs`, `Rarity::def` | A kind and its row: name, save number, colour, shine, damage and armour, bonuses, enchants, name words, drop and stock weights, worth, and what a valuable of it is made of and is worth. Then how a weapon or a piece of armour of it is made: its row in `textures/makes.rs` (`Make::of`: how worn, how polished, how much it shines), the metal of its fittings in `models/finery.rs` (`Art::fitting`), and whether it carries a stone or inlay. Every finish and sheet in `layer::MADE` is then painted for it, and every weapon, armour and shield built for it, by themselves. |
+| Base piece of gear | `gear.rs`, `Base::def` | A kind and its row: name, where it goes, its make if it is armour, its share of the usual armour, the attribute it favours, how often it is made. Then its model (armour in `models/wardrobe/`, the rest in `models/regalia/`); armour and shields are built once for each rarity, with what a better one has by the rule in `models/finery.rs`. Its picture follows from that. The four makes of armour are a table beside it, `Make::def`: name, share of armour, the attributes it is for. |
 | Valuable | `valuables.rs`, `Valuable::def` | A kind and its row: name, save word, worth, how often it turns up, picture, and the model it lies on the floor as. Then the picture. |
 | Trove | `loot.rs`, `Trove::def` | A kind and its row: name, how many things it holds, the share of them that are valuables, what the rest are rolled as, its luck. Then the prop that stands for it. |
 | Prop | `decor.rs`, `PropKind::def` | A kind and its row: name, model, what it is made of, radius, blows to smash, what its loot is rolled as, how it sounds struck, its letter on the printed map. Then a model, and where it stands (`Placer::furnish`, or `Theme::trove` for a trove). |

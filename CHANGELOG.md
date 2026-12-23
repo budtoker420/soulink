@@ -9,6 +9,36 @@ spec (`docs/SPEC.md`) holds the current ones.
 
 ## Unreleased
 
+### 23 December 2026
+
+#### Rarity shows in the thing
+
+- **Every weapon, piece of armour and shield is made five ways**, one to a
+  rarity, and an item is the one of its rarity wherever it is seen: in the
+  hand, on the floor and in its picture. A common piece is rusted, pitted
+  and notched, with grey wood and stiff dark leather; an uncommon one is
+  plain and sound; a rare one is ground bright, its fittings bright steel;
+  an epic one is fine work fitted in brass; a legendary one is as it left
+  its maker's hand, fitted in gold.
+- **Stones and inlay.** An epic or a legendary piece carries one cut stone
+  where the eye goes (a pommel, the middle of a guard, the eye of an axe,
+  a helm's brow, a shield's boss), and a legendary one a line of inlay as
+  well: its maker's letters down a fuller or up a haft, a thread round a
+  rim. Both glow in the rarity's colour, and a legendary one's breathes
+  slowly. On an epic or a legendary staff or wand the crystal itself
+  burns in the rarity's colour.
+- **Kept metal catches the light.** Polished steel and gold take a soft,
+  broad sheen from the torches near them and from the carried light, so a
+  fine blade lightens as it turns in the hand and a rusted one stays
+  dull. How much each part of a thing shines is painted into it.
+- A form is still the same form: a legendary falchion is a falchion by
+  its outline, and handles as one.
+- An unidentified piece at the black market is shown as a common one, so
+  its look gives nothing away until it is bought.
+- `--rarity <name>` with `--hold` pictures a weapon of that make in the
+  hand, and `--wares` with `--model` shows every rarity of a thing side
+  by side.
+
 ### 22 December 2026
 
 #### Four more classes
