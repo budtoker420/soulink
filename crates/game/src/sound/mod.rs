@@ -678,6 +678,9 @@ pub fn skill_refused_cue(why: Refusal) -> Option<Cue> {
 /// How much louder than its muttering a boss is as it lets the player go:
 /// over a tell, and well under its notice.
 const LET_GO: f32 = 1.6;
+/// How loud the knock of a blow is that did nothing to a boss beyond harm,
+/// beside that of one the player took on their own guard.
+const UNHARMED: f32 = 0.7;
 
 /// The sounds one tick's combat events make, holding `hand`.
 pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
@@ -918,6 +921,11 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
             // Whole again it says nothing of its own: it is seen, and from
             // then on it is heard as anything is that waits.
             Event::EnemyRestored { .. } => {}
+            // A blow that did nothing to it: the dull knock of one taken on
+            // a guard, from where it stands.
+            Event::Unharmed { pos, .. } => {
+                out.push(Cue::new(SoundId::Block).at(pos).gain(UNHARMED));
+            }
             // Those on the player's side: up out of the floor, a blow
             // through the air (what it struck is heard as any blow is),
             // hurt, and down.
@@ -3327,6 +3335,7 @@ mod tests {
             EnemyStaggered: kinds.map(|kind| Event::EnemyStaggered { kind, pos }),
             EnemyWithdrew: kinds.map(|kind| Event::EnemyWithdrew { kind, pos }),
             EnemyRestored: kinds.map(|kind| Event::EnemyRestored { kind, pos }),
+            Unharmed: kinds.map(|kind| Event::Unharmed { kind, pos }),
             EnemyFeat: featured().map(|(kind, feat)| Event::EnemyFeat { kind, feat, pos }),
             EnemyFeatDone: featured().map(|(kind, feat)| Event::EnemyFeatDone { kind, feat, pos }),
             EnemyBurst: kinds.map(|kind| Event::EnemyBurst { kind, pos }),

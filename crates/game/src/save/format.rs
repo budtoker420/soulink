@@ -63,6 +63,11 @@ pub struct FloorState {
     /// The enemies still standing. Any other the floor was made with is
     /// dead.
     pub enemies: Vec<EnemyState>,
+    /// For each enemy that has called others up more times than its health
+    /// alone would say (a boss made whole again, see
+    /// [`crate::combat::Mind::Returning`]), its loot seed and how many
+    /// times it has.
+    pub calls: Vec<(u64, u32)>,
     /// For each of the floor's chests, in order, whether it is open.
     pub chests_open: Vec<bool>,
     /// For each of the floor's props, in order, the blows it can still
@@ -292,6 +297,11 @@ fn floor_lines(f: &FloorState, line: &mut impl FnMut(&str, String)) {
             text.push_str(&format!(" {t}"));
         }
         line("enemy", text);
+    }
+    // Written only of one made whole after calling, so that every other
+    // floor reads as it always did and the version stands.
+    for (loot_seed, times) in &f.calls {
+        line("calls", format!("{loot_seed:016x} {times}"));
     }
     let chests: String = f
         .chests_open
@@ -957,6 +967,13 @@ fn parse_floor(lines: &Lines<'_>) -> Result<FloorState, String> {
         w.end()?;
     }
 
+    let mut calls = Vec::new();
+    for value in lines.all("calls") {
+        let mut w = Words::of("calls", value);
+        calls.push((w.hex()?, w.num::<u32>()?));
+        w.end()?;
+    }
+
     let chests_open = lines
         .one("chests")?
         .chars()
@@ -1034,6 +1051,7 @@ fn parse_floor(lines: &Lines<'_>) -> Result<FloorState, String> {
     Ok(FloorState {
         fingerprint,
         enemies,
+        calls,
         chests_open,
         props,
         ground,
@@ -1114,6 +1132,7 @@ pub(crate) mod tests {
                         swelling: Some(0.35),
                     },
                 ],
+                calls: vec![(u64::MAX, 2)],
                 chests_open: vec![true, false, true],
                 props: vec![2, 0, 1, 3],
                 ground,

@@ -121,6 +121,13 @@ impl World {
                     },
                 })
                 .collect(),
+            calls: self
+                .combat
+                .enemies
+                .iter()
+                .filter(|e| e.is_alive() && e.called > e.calls_by_health())
+                .map(|e| (e.loot_seed, e.called as u32))
+                .collect(),
             chests_open: self.combat.chests.iter().map(|c| c.is_open()).collect(),
             props: self.combat.props.iter().map(|p| p.blows_left).collect(),
             ground: self
@@ -310,6 +317,13 @@ impl World {
             }
             enemy.health = left.health.clamp(f32::MIN_POSITIVE, enemy.stats.max_health);
             enemy.count_calls();
+            // One made whole again had called more than its health says,
+            // though never more than it has calls to make.
+            let most = enemy.kind.summons().map_or(0, |s| s.at.len());
+            let made = state.calls.iter().find(|c| c.0 == enemy.loot_seed);
+            if let Some(&(_, times)) = made {
+                enemy.called = enemy.called.max((times as usize).min(most));
+            }
             enemy.mind = if left.awake {
                 Mind::Chasing
             } else {
@@ -630,6 +644,49 @@ mod tests {
                 assert_eq!(back.combat.enemies[at(&back)].called, 1);
             }
         }
+    }
+
+    #[test]
+    fn a_boss_made_whole_again_does_not_call_twice_for_being_saved() {
+        // It called at 0.6 of its health, let the player go and mended.
+        let mut world = World::new(Run::at_depth(7, 10));
+        let at = |world: &World| {
+            let all = &world.combat.enemies;
+            all.iter().position(|e| e.kind.is_boss()).unwrap()
+        };
+        let i = at(&world);
+        let boss = &mut world.combat.enemies[i];
+        boss.health = 0.6 * boss.stats.max_health;
+        boss.count_calls();
+        assert_eq!((boss.called, boss.calls_by_health()), (1, 1));
+        assert!(world.floor_state().calls.is_empty(), "its health says it");
+        let boss = &mut world.combat.enemies[i];
+        boss.health = boss.stats.max_health;
+        assert_eq!((boss.called, boss.calls_by_health()), (1, 0));
+        let seed = boss.loot_seed;
+        let state = world.floor_state();
+        assert_eq!(state.calls, [(seed, 1)]);
+
+        let mut back = World::new(Run::at_depth(7, 10));
+        assert!(back.restore_floor(&state));
+        let boss = &back.combat.enemies[at(&back)];
+        assert_eq!(boss.called, 1);
+        assert_eq!(boss.health, boss.stats.max_health);
+        assert_eq!(back.floor_state(), state, "saved again it is the same");
+
+        // A file that says more than it has calls to make is not believed,
+        // and one from before there was such a line reads as it did.
+        let most = boss.kind.summons().unwrap().at.len();
+        let mut wild = state.clone();
+        wild.calls = vec![(seed, 1000)];
+        let mut back = World::new(Run::at_depth(7, 10));
+        assert!(back.restore_floor(&wild));
+        assert_eq!(back.combat.enemies[at(&back)].called, most);
+        let mut old = state.clone();
+        old.calls.clear();
+        let mut back = World::new(Run::at_depth(7, 10));
+        assert!(back.restore_floor(&old));
+        assert_eq!(back.combat.enemies[at(&back)].called, 0);
     }
 
     #[test]

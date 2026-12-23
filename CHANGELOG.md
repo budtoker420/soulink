@@ -32,6 +32,12 @@ figures quoted are the ones in force when that day's work landed; the spec
   and it heeds nobody, even if you come back in. What it had called up fights
   on, and follows you out. Your allies leave the boss alone until you are
   back in the room with it.
+- **Nothing harms it from outside its room either.** A shot down the passage
+  or a War Cry from the doorway does nothing to it, waiting or on its way
+  home, and a blow that does nothing is heard as a dull knock.
+- **Saves** are read as before. A boss that had called up its dead and was
+  made whole again is saved as having called them, so it does not call them
+  a second time when the game is carried on.
 - **You can tell that it has let you go.** It grumbles and turns on its heel
   in a puff of dust, stands bowed over itself as it mends and draws itself up
   as its health comes back, and green motes rise off it until it is whole.

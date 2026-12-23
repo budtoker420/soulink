@@ -636,8 +636,15 @@ keeps.
     either, even if the player comes back in: it sees them again only once it
     is home and whole. For Vigil (section 4.5) it counts as not having
     noticed the player.
+  - *Nor does anything harm it from outside its room.* For as long as the
+    player stands anywhere but on the room's own floor, nothing they or
+    theirs do reaches the boss, waiting or on its way home: a shot down the
+    passage, a blast or a War Cry from the doorway leaves it unhurt,
+    unshaken and unroused. A blow that does nothing to it is heard as a dull
+    knock where it stands, and no enchant has a hand in it.
   - What it has called up stays and fights on, and is not held to the room.
-    It does not call again for health it had already fallen past.
+    It does not call again for health it had already fallen past, and a
+    saved game keeps count of that.
   - A game saved while it is on its way home or mending carries on with it
     after the player: it turns for home again at once if they are out of the
     room, and fights on if they are in it.

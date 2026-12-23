@@ -143,7 +143,7 @@ impl Ails {
 /// [`crate::combat::Mind::Returning`]): it is shed as it turns for home.
 pub fn tick(enemies: &mut [Enemy], fighter: &mut Fighter, dt: f32, events: &mut Vec<Event>) {
     for enemy in enemies {
-        if !enemy.is_alive() || enemy.is_returning() {
+        if !enemy.is_alive() || enemy.is_beyond_harm() {
             enemy.ails = Ails::default();
             continue;
         }
@@ -169,7 +169,7 @@ pub fn tick(enemies: &mut [Enemy], fighter: &mut Fighter, dt: f32, events: &mut 
 /// a boss on its way home, whom nothing harms. A coated
 /// blade ([`Fighter::coated`]) carries more, and has one hit fewer left.
 pub fn envenom(fighter: &mut Fighter, enemy: &mut Enemy, events: &mut Vec<Event>) {
-    if fighter.venom <= 0.0 || !enemy.is_alive() || enemy.is_returning() {
+    if fighter.venom <= 0.0 || !enemy.is_alive() || enemy.is_beyond_harm() {
         return;
     }
     let mut dose = fighter.venom;

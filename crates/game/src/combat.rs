@@ -790,6 +790,9 @@ pub struct Enemy {
     pub hook_wait: f32,
     /// Its hook, while that is out (see [`Mind::Hauling`]).
     pub chain: Option<Chain>,
+    /// It is a floor's boss and the player is out of its room (see
+    /// [`Lair`]): nothing harms it. Told afresh at every tick.
+    pub warded: bool,
 }
 
 /// Seconds the jolt of a blow on a shield shows for (see
@@ -845,6 +848,7 @@ impl Enemy {
             lob_wait: 0.0,
             hook_wait: 0.0,
             chain: None,
+            warded: false,
         }
     }
 
@@ -1011,6 +1015,23 @@ impl Enemy {
         matches!(self.mind, Mind::Returning { .. })
     }
 
+    /// Whether nothing harms it: a floor's boss that has let the player go
+    /// and is not yet whole, or whose room the player is out of. A blow
+    /// that reaches it does nothing to it (see [`Event::Unharmed`]), no
+    /// poison takes on it, and a War Cry does not shake it.
+    pub fn is_beyond_harm(&self) -> bool {
+        self.is_returning() || self.warded
+    }
+
+    /// How many times its health alone says it has called others up, were
+    /// it never to have been made whole again (see [`Enemy::count_calls`]).
+    pub fn calls_by_health(&self) -> usize {
+        let mut as_new = self.clone();
+        as_new.called = 0;
+        as_new.count_calls();
+        as_new.called
+    }
+
     /// It loses the player for `seconds` (see [`Enemy::lost`]), whatever it
     /// was about to do to them. One already reeling finishes that first.
     pub fn lose(&mut self, seconds: f32) {
@@ -1148,7 +1169,7 @@ impl Enemy {
     /// reeling is left as it is. One that had not noticed the player has
     /// now, and those near it will hear of it.
     fn cowed(&mut self, events: &mut Vec<Event>) {
-        if !self.is_alive() || self.is_staggered() || self.is_returning() {
+        if !self.is_alive() || self.is_staggered() || self.is_beyond_harm() {
             return;
         }
         let unawares = self.mind == Mind::Idle;
@@ -2654,6 +2675,12 @@ pub enum Event {
         kind: EnemyKind,
         pos: Vec2,
     },
+    /// A blow reached the boss at `pos` and did nothing to it (see
+    /// [`Enemy::is_beyond_harm`]).
+    Unharmed {
+        kind: EnemyKind,
+        pos: Vec2,
+    },
     /// An enemy at `pos` began to work up to a feat: the warning, its
     /// windup before it comes.
     EnemyFeat {
@@ -3040,8 +3067,9 @@ enum Direct {
 /// the struck event still comes straight before the hit that dealt it.
 /// `_grid` is unused: walls are met as the knockback carries the enemy.
 ///
-/// One that is going back to where it waits (see [`Mind::Returning`]) is
-/// not harmed, moved or roused by any blow, and nothing is told of it.
+/// One that is beyond harm (see [`Enemy::is_beyond_harm`]) is not harmed,
+/// moved or roused by any blow: all that is told of it is that the blow did
+/// nothing ([`Event::Unharmed`]).
 ///
 /// Returns the health the blow took: its damage, or what the enemy had
 /// left if that was less.
@@ -3051,7 +3079,11 @@ pub(crate) fn strike(
     blow: Blow,
     events: &mut Vec<Event>,
 ) -> f32 {
-    if enemy.is_returning() {
+    if enemy.is_beyond_harm() {
+        events.push(Event::Unharmed {
+            kind: enemy.kind,
+            pos: enemy.pos,
+        });
         return 0.0;
     }
     let reeling = enemy.is_staggered();
@@ -3122,7 +3154,7 @@ enum Hit {
 
 /// Lands a blow of the player's own on `enemy` (see [`strike`]), with what
 /// the player's trait and worn enchants ([`Fighter::gear`]) make of it. One
-/// going back to where it waits (see [`Mind::Returning`]) is beyond it.
+/// that is beyond harm (see [`Enemy::is_beyond_harm`]) is beyond that too.
 ///
 /// The enchants' shares of damage add together: Cruel's against the
 /// staggered, Ambush's against one that has not noticed the player,
@@ -3151,9 +3183,9 @@ fn strike_as(
     how: Hit,
     events: &mut Vec<Event>,
 ) {
-    // Nothing reaches one that has let the player go: no enchant has a
-    // hand in a blow that does nothing.
-    if enemy.is_returning() {
+    // No enchant has a hand in a blow that does nothing.
+    if enemy.is_beyond_harm() {
+        strike(grid, enemy, blow, events);
         return;
     }
     let gear = fighter.gear;
@@ -3534,10 +3566,13 @@ impl Combat {
         if !dt.is_finite() || dt <= 0.0 || !player_pos.is_finite() {
             return;
         }
+        // With the player out of its room, nothing harms the floor's boss.
+        let out = self.lair.is_some_and(|lair| !lair.holds(*player_pos));
         for e in &mut self.enemies {
             e.prev_pos = e.pos;
             e.hurt = (e.hurt - dt).max(0.0);
             e.wound = None;
+            e.warded = out && e.kind.is_boss();
         }
         self.fighter.hurt = (self.fighter.hurt - dt).max(0.0);
         for shot in &mut self.shots {
@@ -12582,12 +12617,17 @@ mod lair {
                 least = boss.health;
                 events.extend(play(&mut c, DT, |_| INSIDE));
             }
-            // Nothing was told of all that but its getting home whole; and
-            // then it sees who is standing in its room.
+            // Nothing was told of all that but that every blow did nothing,
+            // and then its getting home whole; and then it sees who is
+            // standing in its room.
             let boss = &c.enemies[0];
             assert_eq!((boss.health, boss.pos), (full, HOME), "{kind:?}");
-            assert_eq!(events.len(), 1, "{kind:?}: {events:?}");
-            assert!(restored(&events[0]));
+            let unharmed = |e: &Event| matches!(e, Event::Unharmed { .. });
+            let blows = count(&events, unharmed);
+            assert!(blows >= 2 && blows % 2 == 0, "{kind:?}: {blows}");
+            assert_eq!(events.len(), blows + 1, "{kind:?}: {events:?}");
+            assert!(restored(events.last().unwrap()));
+            assert_eq!(c.fighter.health, 1e9, "nothing was leeched of it");
             let events = play(&mut c, 0.1, |_| INSIDE);
             assert!(c.enemies[0].is_after_the_player(), "{kind:?}");
             assert_eq!(
@@ -12598,21 +12638,71 @@ mod lair {
     }
 
     #[test]
-    fn a_blow_from_outside_its_room_is_mended_at_once() {
+    fn nothing_harms_a_boss_from_outside_its_room() {
         for kind in bosses() {
-            let (grid, _) = arena();
-            let mut c = held(kind, HOME);
+            for from in [DOORWAY, OUTSIDE] {
+                // A bolt down the passage at one that waits, over and over,
+                // and a War Cry from the doorway: it is not hurt, roused or
+                // shaken, and all that is told is that each bolt did nothing.
+                let mut c = held(kind, HOME);
+                let full = c.enemies[0].stats.max_health;
+                c.fighter.weapon.attack = Attack::Magic;
+                c.fighter.weapon.shot_range = 20.0;
+                c.fighter.weapon.shot_speed = 20.0;
+                c.fighter.weapon.damage = full;
+                c.fighter.gear.ambush = 1.0;
+                c.fighter.venom = 5.0;
+                let (grid, _) = arena();
+                let mut events = Vec::new();
+                for k in 0..600 {
+                    let mut player = from;
+                    let controls = Controls::tap(c.fighter.swing == Swing::Ready);
+                    c.tick(&grid, &mut player, Vec2::NEG_X, controls, DT, &mut events);
+                    if k % 60 == 0 {
+                        c.enemies[0].cowed(&mut events);
+                    }
+                    let boss = &c.enemies[0];
+                    assert!(boss.warded && boss.is_beyond_harm(), "{kind:?}");
+                    assert_eq!((boss.mind, boss.health), (Mind::Idle, full), "{kind:?}");
+                    assert_eq!((boss.pos, boss.poise), (HOME, boss.stats.poise));
+                }
+                let did_nothing = count(&events, |e| matches!(e, Event::Unharmed { .. }));
+                assert!(did_nothing >= 3, "{kind:?}: {did_nothing} bolts reached it");
+                let told = |e: &Event| {
+                    matches!(
+                        e,
+                        Event::Struck { .. }
+                            | Event::EnemyNoticed { .. }
+                            | Event::EnemyWithdrew { .. }
+                            | Event::EnemyRestored { .. }
+                            | Event::EnemyStaggered { .. }
+                            | Event::Poisoned { .. }
+                            | Event::Proc { .. }
+                    )
+                };
+                assert_eq!(count(&events, told), 0, "{kind:?}: {events:?}");
+                // The same bolt from inside the room is the end of it.
+                let mut events = Vec::new();
+                for _ in 0..120 {
+                    let mut player = INSIDE;
+                    let controls = Controls::tap(c.fighter.swing == Swing::Ready);
+                    c.tick(&grid, &mut player, Vec2::NEG_X, controls, DT, &mut events);
+                }
+                assert!(!c.boss_alive(), "{kind:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn one_left_hurt_and_at_a_loss_mends_when_the_player_goes() {
+        for kind in bosses() {
+            // Lost in the smoke it stands idle where it is, hurt; the
+            // player slips out, and it goes home and is whole.
+            let mut c = held(kind, Vec2::new(7.5, 2.5));
             let full = c.enemies[0].stats.max_health;
-            let blow = Blow {
-                damage: full * 0.3,
-                dir: Vec2::NEG_X,
-                knockback: 0.0,
-                impact: 0.0,
-            };
-            let mut events = Vec::new();
-            strike(&grid, &mut c.enemies[0], blow, &mut events);
-            assert!(c.enemies[0].is_after_the_player());
-            let events = play(&mut c, 1.0, |_| OUTSIDE);
+            c.enemies[0].health = full * 0.7;
+            c.enemies[0].lose(4.0);
+            let events = play(&mut c, 2.0, |_| OUTSIDE);
             let boss = &c.enemies[0];
             assert_eq!((boss.mind, boss.health), (Mind::Idle, full), "{kind:?}");
             assert_eq!(boss.pos, HOME);
