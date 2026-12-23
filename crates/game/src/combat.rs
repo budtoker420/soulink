@@ -660,6 +660,9 @@ pub const LAIR_MEND: f32 = 0.5;
 /// One that has not got there this many seconds after it turned for it is
 /// put there.
 pub const LAIR_RETURN_LIMIT: f32 = 6.0;
+/// One no further than this from where it waits, in tiles, with nothing
+/// else amiss, is left where it stands: it has only been jostled.
+const LAIR_NEAR: f32 = 0.75;
 
 /// What an enemy is doing.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1011,6 +1014,9 @@ impl Enemy {
     /// It loses the player for `seconds` (see [`Enemy::lost`]), whatever it
     /// was about to do to them. One already reeling finishes that first.
     pub fn lose(&mut self, seconds: f32) {
+        if self.is_returning() {
+            return;
+        }
         self.lost = seconds;
         self.alarm = false;
         self.running = false;
@@ -1018,6 +1024,24 @@ impl Enemy {
         if !self.is_staggered() {
             self.mind = Mind::Idle;
         }
+    }
+
+    /// It lets the player go, whatever it was at, and turns for where it
+    /// waits (see [`Mind::Returning`]). What ailed it is gone.
+    fn withdraw(&mut self, events: &mut Vec<Event>) {
+        self.mind = Mind::Returning { t: 0.0 };
+        self.alarm = false;
+        self.spent = false;
+        self.after = None;
+        self.quarrel = None;
+        self.lost = 0.0;
+        self.knock = Vec2::ZERO;
+        self.knock_left = 0.0;
+        self.ails = crate::poison::Ails::default();
+        events.push(Event::EnemyWithdrew {
+            kind: self.kind,
+            pos: self.pos,
+        });
     }
 
     /// Its health is gone: it falls, or swells to burst if it is of a kind
@@ -1124,7 +1148,7 @@ impl Enemy {
     /// reeling is left as it is. One that had not noticed the player has
     /// now, and those near it will hear of it.
     fn cowed(&mut self, events: &mut Vec<Event>) {
-        if !self.is_alive() || self.is_staggered() {
+        if !self.is_alive() || self.is_staggered() || self.is_returning() {
             return;
         }
         let unawares = self.mind == Mind::Idle;
@@ -3016,6 +3040,9 @@ enum Direct {
 /// the struck event still comes straight before the hit that dealt it.
 /// `_grid` is unused: walls are met as the knockback carries the enemy.
 ///
+/// One that is going back to where it waits (see [`Mind::Returning`]) is
+/// not harmed, moved or roused by any blow, and nothing is told of it.
+///
 /// Returns the health the blow took: its damage, or what the enemy had
 /// left if that was less.
 pub(crate) fn strike(
@@ -3024,6 +3051,9 @@ pub(crate) fn strike(
     blow: Blow,
     events: &mut Vec<Event>,
 ) -> f32 {
+    if enemy.is_returning() {
+        return 0.0;
+    }
     let reeling = enemy.is_staggered();
     // Struck unawares, it cries out (or falls loudly), killed or not.
     let unawares = enemy.mind == Mind::Idle;
@@ -3091,7 +3121,8 @@ enum Hit {
 }
 
 /// Lands a blow of the player's own on `enemy` (see [`strike`]), with what
-/// the player's trait and worn enchants ([`Fighter::gear`]) make of it.
+/// the player's trait and worn enchants ([`Fighter::gear`]) make of it. One
+/// going back to where it waits (see [`Mind::Returning`]) is beyond it.
 ///
 /// The enchants' shares of damage add together: Cruel's against the
 /// staggered, Ambush's against one that has not noticed the player,
@@ -3120,6 +3151,11 @@ fn strike_as(
     how: Hit,
     events: &mut Vec<Event>,
 ) {
+    // Nothing reaches one that has let the player go: no enchant has a
+    // hand in a blow that does nothing.
+    if enemy.is_returning() {
+        return;
+    }
     let gear = fighter.gear;
     let big = enemy.elite || enemy.kind.is_boss_tier();
     let unaware = enemy.mind == Mind::Idle;
@@ -3248,11 +3284,36 @@ pub struct Lair {
 impl Lair {
     /// Whether `p` is on one of the room's own tiles: a doorway is not one.
     pub fn holds(&self, p: Vec2) -> bool {
-        let (x, y) = tile_of(p);
+        self.has(tile_of(p))
+    }
+
+    /// Whether the tile `(x, y)` is one of the room's own.
+    pub fn has(&self, (x, y): (i32, i32)) -> bool {
         x >= self.tile.0
             && y >= self.tile.1
             && x < self.tile.0 + self.size.0
             && y < self.tile.1 + self.size.1
+    }
+}
+
+/// The floor as one held to a room finds it: whatever is not the room's own
+/// is wall to it, its doorways too. With no room to hold to, the floor as
+/// it is.
+struct Pen<'a, G> {
+    grid: &'a G,
+    lair: Option<Lair>,
+}
+
+impl<G: TileGrid> TileGrid for Pen<'_, G> {
+    fn size(&self) -> (u32, u32) {
+        self.grid.size()
+    }
+
+    fn tile(&self, x: i32, y: i32) -> dungeon::Tile {
+        match self.lair {
+            Some(lair) if !lair.has((x, y)) => dungeon::Tile::Wall,
+            _ => self.grid.tile(x, y),
+        }
     }
 }
 
@@ -3288,6 +3349,10 @@ pub struct Combat {
     /// floor with no boss. Set by [`Combat::populate`].
     pub lair: Option<Lair>,
     pub(crate) flow: Flow,
+    /// The way back to where the boss waits, from every tile (see
+    /// [`Lair::home`]). Worked out when it is first wanted and again when
+    /// the ground changes.
+    way_home: Flow,
 }
 
 impl Combat {
@@ -3345,6 +3410,7 @@ impl Combat {
         self.crew.dismiss();
         self.fighter.slain.clear();
         self.flow = Flow::default();
+        self.way_home = Flow::default();
         self.lair = None;
         for spawn in &floor.spawns {
             let pos = Vec2::new(spawn.x as f32 + 0.5, spawn.y as f32 + 0.5);
@@ -3432,6 +3498,7 @@ impl Combat {
     /// next tick, without waiting for the player to move.
     pub fn ground_changed(&mut self) {
         self.flow.origin = None;
+        self.way_home.origin = None;
     }
 
     /// Whether the floor's boss still stands. The way down stays sealed until
@@ -3527,13 +3594,14 @@ impl Combat {
 
         let origin = tile_of(*player_pos);
         if self.flow.origin != Some(origin) {
-            let blocked: Vec<(i32, i32)> = self
-                .chests
-                .iter()
-                .map(|c| c.tile)
-                .chain(self.props.iter().filter(|p| p.stands()).map(|p| p.tile))
-                .collect();
+            let blocked = self.blocked();
             self.flow.rebuild(grid, &blocked, origin);
+        }
+        if let Some(home) = self.lair.map(|lair| tile_of(lair.home))
+            && self.way_home.origin != Some(home)
+        {
+            let blocked = self.blocked();
+            self.way_home.rebuild(grid, &blocked, home);
         }
         self.tick_crew(grid, *player_pos, player_forward, dt, events);
         self.tick_enemies(grid, *player_pos, player_forward, dt, events);
@@ -3552,13 +3620,23 @@ impl Combat {
         }
     }
 
+    /// The tiles that chests and standing props close to whoever walks.
+    fn blocked(&self) -> Vec<(i32, i32)> {
+        self.chests
+            .iter()
+            .map(|c| c.tile)
+            .chain(self.props.iter().filter(|p| p.stands()).map(|p| p.tile))
+            .collect()
+    }
+
     /// Whether no living enemy on the floor has noticed the player: all of
-    /// them idle, or none there at all.
+    /// them idle, or none there at all. A boss that has let them go (see
+    /// [`Mind::Returning`]) has them in mind no longer.
     pub fn unnoticed(&self) -> bool {
         self.enemies
             .iter()
             .filter(|e| e.is_alive())
-            .all(|e| e.mind == Mind::Idle)
+            .all(|e| e.mind == Mind::Idle || e.is_returning())
     }
 
     /// Everything that stands on the floor and is solid, as a centre and a
@@ -3594,6 +3672,7 @@ impl Combat {
             });
             // Its tile is open ground again.
             self.flow.origin = None;
+            self.way_home.origin = None;
         } else {
             events.push(Event::PropStruck { kind, pos });
         }
@@ -4316,9 +4395,11 @@ impl Combat {
         events: &mut Vec<Event>,
     ) {
         self.tick_knockback(grid, dt);
-        self.raise_alarms(grid, events);
+        self.raise_alarms(grid, player_pos, events);
         self.spring_aside(grid, events);
         let solids: Vec<(Vec2, f32)> = self.solids().collect();
+        let lair = self.lair;
+        let way_home = &self.way_home;
         let flow = &self.flow;
         let fighter = &mut self.fighter;
         let shots = &mut self.shots;
@@ -4329,12 +4410,35 @@ impl Combat {
         let mut wounds: Vec<Harm> = Vec::new();
         for (index, e) in self.enemies.iter_mut().enumerate() {
             let volley = e.volley();
+            // The floor's boss keeps to its room (see [`Lair`]), and with
+            // the player out of it heeds nobody. If they left it in the
+            // fight, or hurt, or away from where it waits, it lets them go
+            // and makes for there; and so does one that is somehow out of
+            // the room itself.
+            let bound = lair.filter(|_| e.kind.is_boss() && e.is_alive());
+            let deaf = bound.is_some_and(|lair| !lair.holds(player_pos));
+            if let Some(lair) = bound
+                && !e.is_returning()
+            {
+                let astray = !lair.holds(e.pos);
+                let unsettled = e.mind != Mind::Idle
+                    || e.health < e.stats.max_health
+                    || e.pos.distance(lair.home) > LAIR_NEAR;
+                if astray || (deaf && unsettled) {
+                    e.withdraw(events);
+                }
+            }
+            // Where it may walk: its room and no further, while it is in it.
+            let pen = Pen {
+                grid,
+                lair: bound.filter(|lair| lair.holds(e.pos)),
+            };
             // It goes for the nearer of the player and any ally it can see,
             // and once it has begun a blow it sees that blow through. A
             // charge or a feat is always for the player.
             let player_dist = player_pos.distance(e.pos);
             match e.mind {
-                Mind::Idle | Mind::Chasing => {
+                Mind::Idle | Mind::Chasing if !deaf => {
                     let notice = e.stats.notice.min(ALLY_NOTICE);
                     e.quarrel =
                         allies::nearest_ally(grid, &standing, e.pos, notice, player_dist - 0.4)
@@ -4359,8 +4463,11 @@ impl Combat {
             if !matches!(e.mind, Mind::Recovering { .. }) {
                 e.after = None;
             }
-            // A run lasts through the blow it ends in.
-            if !matches!(e.mind, Mind::Chasing | Mind::WindingUp { .. }) {
+            // A run lasts through the blow it ends in, and all the way home.
+            if !matches!(
+                e.mind,
+                Mind::Chasing | Mind::WindingUp { .. } | Mind::Returning { .. }
+            ) {
                 e.running = false;
             }
             if e.is_alive() {
@@ -4380,8 +4487,55 @@ impl Combat {
             match e.mind {
                 // Out of the fight: see [`Combat::tick_bursts`].
                 Mind::Swelling { .. } | Mind::Dying { .. } => {}
-                // The way home is yet to be laid.
-                Mind::Returning { .. } => {}
+                Mind::Returning { t } => {
+                    let Some(lair) = bound else {
+                        e.mind = Mind::Idle;
+                        continue;
+                    };
+                    e.ails = crate::poison::Ails::default();
+                    let t = t + dt;
+                    let home = lair.home - e.pos;
+                    let step = e.stats.run.max(e.stats.speed) * LAIR_HASTE * dt;
+                    if home.length() > step && t < LAIR_RETURN_LIMIT {
+                        // Straight there if nothing is in the way, else
+                        // round it; or, with no way round to be found,
+                        // straight on until it is put there.
+                        let clear = clear_walk(grid, e.pos, lair.home, e.stats.radius)
+                            && !solid_in_the_way(&solids, e.pos, lair.home, e.stats.radius);
+                        let round = (!clear)
+                            .then(|| way_home.next_step(tile_of(e.pos)))
+                            .flatten()
+                            .and_then(|next| (tile_centre(next) - e.pos).try_normalize());
+                        if let Some(dir) = round.or_else(|| home.try_normalize()) {
+                            e.face(dir);
+                            e.pos = collision::move_circle(grid, e.pos, dir * step, e.stats.radius);
+                        }
+                        e.running = true;
+                        e.mind = Mind::Returning { t };
+                        continue;
+                    }
+                    // There, or put there: it mends until it is whole, and
+                    // then waits as it did before anyone came.
+                    e.pos = lair.home;
+                    e.running = false;
+                    let whole = e.stats.max_health;
+                    e.health = (e.health + LAIR_MEND * whole * dt).min(whole);
+                    if e.health < whole {
+                        e.mind = Mind::Returning { t };
+                        continue;
+                    }
+                    e.mind = Mind::Idle;
+                    e.poise = e.stats.poise;
+                    e.charge_wait = 0.0;
+                    e.slam_wait = 0.0;
+                    e.spell_wait = 0.0;
+                    events.push(Event::EnemyRestored {
+                        kind: e.kind,
+                        pos: e.pos,
+                    });
+                }
+                // With the player out of its room it heeds nobody.
+                Mind::Idle if deaf => {}
                 Mind::Idle => {
                     // Muffled brings both how far it sees and how far it
                     // hears the player from nearer.
@@ -4505,7 +4659,7 @@ impl Combat {
                     match heading {
                         Some(delta) => {
                             e.face(delta);
-                            e.pos = collision::move_circle(grid, e.pos, delta, e.stats.radius);
+                            e.pos = collision::move_circle(&pen, e.pos, delta, e.stats.radius);
                         }
                         // No way to the player from here: give up for now.
                         None if !in_sight => e.mind = Mind::Idle,
@@ -4526,7 +4680,7 @@ impl Combat {
                         {
                             let room = (dist - touching).max(0.0);
                             let step = toward * (e.pace() * dt).min(room);
-                            e.pos = collision::move_circle(grid, e.pos, step, e.stats.radius);
+                            e.pos = collision::move_circle(&pen, e.pos, step, e.stats.radius);
                         }
                     }
                     let tracking = !e.committed();
@@ -4623,7 +4777,7 @@ impl Combat {
                         && let Some(away) = (-offset).try_normalize()
                     {
                         let step = away * e.stats.speed * BACKPEDAL * dt;
-                        e.pos = collision::move_circle(grid, e.pos, step, e.stats.radius);
+                        e.pos = collision::move_circle(&pen, e.pos, step, e.stats.radius);
                         e.face(offset);
                     }
                     let t = t + dt;
@@ -4663,7 +4817,7 @@ impl Combat {
                     let dir = e.facing();
                     let step = (charge.speed * dt).min((charge.distance - gone).max(0.0));
                     let from = e.pos;
-                    let to = collision::move_circle(grid, from, dir * step, e.stats.radius);
+                    let to = collision::move_circle(&pen, from, dir * step, e.stats.radius);
                     let advanced = (to - from).dot(dir).max(0.0);
                     // Where along this step it passes nearest the player.
                     let ahead = offset.dot(dir);
@@ -4981,8 +5135,9 @@ impl Combat {
     /// unawares (killed outright or not), rouses the idle ones within
     /// [`ALARM`] that it can see, Muffled bringing that nearer as it does
     /// their own notice. Those roused this way do not pass it on, so one
-    /// cry wakes a room and not the floor.
-    fn raise_alarms(&mut self, grid: &impl TileGrid, events: &mut Vec<Event>) {
+    /// cry wakes a room and not the floor. A boss whose room the player is
+    /// out of (see [`Lair`]) is not roused.
+    fn raise_alarms(&mut self, grid: &impl TileGrid, player_pos: Vec2, events: &mut Vec<Event>) {
         let mut cries: Vec<Vec2> = Vec::new();
         for e in &mut self.enemies {
             if std::mem::take(&mut e.alarm) {
@@ -4993,8 +5148,10 @@ impl Combat {
             return;
         }
         let near = ALARM * (1.0 - self.fighter.gear.muffle).clamp(0.0, 1.0);
+        // A boss whose room the player is out of hears no cry.
+        let deaf = self.lair.is_some_and(|lair| !lair.holds(player_pos));
         for e in &mut self.enemies {
-            if e.mind != Mind::Idle || e.lost > 0.0 {
+            if e.mind != Mind::Idle || e.lost > 0.0 || (deaf && e.kind.is_boss()) {
                 continue;
             }
             let hears =
@@ -5108,7 +5265,14 @@ impl Combat {
             }
             if push != Vec2::ZERO {
                 let e = &mut self.enemies[i];
-                e.pos = collision::move_circle(grid, e.pos, push, e.stats.radius);
+                // A boss is not jostled out of its room either.
+                let pen = Pen {
+                    grid,
+                    lair: self
+                        .lair
+                        .filter(|lair| e.kind.is_boss() && lair.holds(e.pos)),
+                };
+                e.pos = collision::move_circle(&pen, e.pos, push, e.stats.radius);
             }
         }
     }
@@ -12131,6 +12295,456 @@ mod skill_landings {
             }
             assert!((after as f32 * DT - recover).abs() <= 1.5 * DT, "{skill:?}");
             assert_eq!(c.fighter.acting, None);
+        }
+    }
+}
+
+/// A floor's boss keeps to its room, and lets go of a player who leaves it
+/// (see [`Lair`] and [`Mind::Returning`]).
+#[cfg(test)]
+mod lair {
+    use super::*;
+    use crate::grid::AsciiGrid;
+
+    const DT: f32 = 1.0 / 60.0;
+    /// Where the boss waits.
+    const HOME: Vec2 = Vec2::new(5.5, 4.5);
+    /// In the room, a tile in from its doorway.
+    const INSIDE: Vec2 = Vec2::new(9.5, 4.5);
+    /// In the doorway itself, which is not the room's.
+    const DOORWAY: Vec2 = Vec2::new(11.5, 4.5);
+    /// Down the passage, in plain sight of all the room's middle row.
+    const OUTSIDE: Vec2 = Vec2::new(13.5, 4.5);
+
+    /// A room ten tiles by seven with one doorway in its east wall, a
+    /// passage beyond it, and a cell nothing leads to.
+    fn arena() -> (AsciiGrid, Lair) {
+        let grid = AsciiGrid::new(&[
+            "##################",
+            "#..........#######",
+            "#..........#...###",
+            "#..........#######",
+            "#..........+.....#",
+            "#..........#######",
+            "#..........#######",
+            "#..........#######",
+            "##################",
+        ]);
+        let lair = Lair {
+            tile: (1, 1),
+            size: (10, 7),
+            home: HOME,
+        };
+        (grid, lair)
+    }
+
+    fn bosses() -> impl Iterator<Item = EnemyKind> {
+        EnemyKind::ALL.into_iter().filter(|kind| kind.is_boss())
+    }
+
+    /// `kind` at `pos` on the fifth floor, the arena its lair, and a player
+    /// no blow will kill.
+    fn held(kind: EnemyKind, pos: Vec2) -> Combat {
+        let mut c = Combat::new();
+        c.lair = Some(arena().1);
+        c.enemies.push(Enemy::new(kind, false, 5, pos));
+        c.fighter.max_health = 1e9;
+        c.fighter.health = 1e9;
+        c
+    }
+
+    /// `seconds` of the fight with the player where `at` puts them at each
+    /// moment. The boss, the first of the enemies, is never out of its room
+    /// or in a wall.
+    fn play(c: &mut Combat, seconds: f32, at: impl Fn(f32) -> Vec2) -> Vec<Event> {
+        let (grid, lair) = arena();
+        let mut events = Vec::new();
+        for k in 0..(seconds / DT).round() as u32 {
+            let mut player = at(k as f32 * DT);
+            let forward = (c.enemies[0].pos - player)
+                .try_normalize()
+                .unwrap_or(Vec2::NEG_Y);
+            c.tick(
+                &grid,
+                &mut player,
+                forward,
+                Controls::default(),
+                DT,
+                &mut events,
+            );
+            let boss = &c.enemies[0];
+            assert!(
+                lair.holds(boss.pos),
+                "{:?} left its room: {}",
+                boss.kind,
+                boss.pos
+            );
+            assert!(
+                !collision::overlaps_wall(&grid, boss.pos, boss.stats.radius),
+                "{:?} is in a wall at {}",
+                boss.kind,
+                boss.pos
+            );
+        }
+        events
+    }
+
+    fn withdrew(e: &Event) -> bool {
+        matches!(e, Event::EnemyWithdrew { .. })
+    }
+
+    fn restored(e: &Event) -> bool {
+        matches!(e, Event::EnemyRestored { .. })
+    }
+
+    fn count(events: &[Event], f: impl Fn(&Event) -> bool) -> usize {
+        events.iter().filter(|e| f(e)).count()
+    }
+
+    #[test]
+    fn a_floor_with_a_boss_has_its_room_for_a_lair() {
+        let at = |seed, depth| {
+            let params = dungeon::GenParams {
+                depth,
+                ..Default::default()
+            };
+            dungeon::generate(seed, &params)
+        };
+        for seed in 0..40 {
+            for depth in 1..=10 {
+                let floor = at(seed, depth);
+                let mut c = Combat::new();
+                c.populate(&floor, seed);
+                let Some(room) = floor.boss_room else {
+                    assert_eq!(c.lair, None, "seed {seed} depth {depth}");
+                    continue;
+                };
+                let room = floor.rooms[room];
+                let lair = c.lair.expect("a boss floor has a lair");
+                assert_eq!(lair.tile, (room.x as i32, room.y as i32));
+                assert_eq!(lair.size, (room.w as i32, room.h as i32));
+                let boss = c.enemies.iter().find(|e| e.kind.is_boss()).unwrap();
+                assert_eq!(lair.home, boss.pos);
+                assert!(lair.holds(boss.pos));
+                for (x, y) in [(room.x, room.y), (room.x + room.w - 1, room.y + room.h - 1)] {
+                    assert!(lair.has((x as i32, y as i32)));
+                }
+                assert!(!lair.has((room.x as i32 - 1, room.y as i32)));
+                assert!(!lair.has((room.x as i32, (room.y + room.h) as i32)));
+            }
+        }
+        // The next floor has none, and forgets the last one's.
+        let mut c = Combat::new();
+        c.populate(&at(1, 5), 1);
+        assert!(c.lair.is_some());
+        c.populate(&at(1, 6), 1);
+        assert_eq!(c.lair, None);
+    }
+
+    #[test]
+    fn a_boss_never_follows_the_player_out_of_its_room() {
+        for kind in bosses() {
+            // The player comes in, lets it close, and backs out through the
+            // doorway and down the passage, over and over.
+            let mut c = held(kind, HOME);
+            let events = play(&mut c, 40.0, |t| {
+                let phase = (t % 8.0) / 8.0;
+                let x = if phase < 0.5 {
+                    INSIDE.x - 2.0 + phase * 12.0
+                } else {
+                    INSIDE.x + 4.0 - (phase - 0.5) * 12.0
+                };
+                Vec2::new(x, 4.5)
+            });
+            assert!(count(&events, withdrew) >= 4, "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn a_charge_stops_at_the_doorway() {
+        for kind in bosses().filter(|kind| kind.charge().is_some()) {
+            // Already charging, straight at the doorway, the player aside.
+            let mut c = held(kind, Vec2::new(6.5, 4.5));
+            c.enemies[0].face(Vec2::X);
+            c.enemies[0].mind = Mind::Charging { gone: 0.0 };
+            let events = play(&mut c, 2.0, |_| Vec2::new(9.5, 1.5));
+            let boss = &c.enemies[0];
+            assert!(boss.pos.x + boss.stats.radius <= 11.0 + 1e-3, "{kind:?}");
+            assert!(
+                events
+                    .iter()
+                    .any(|e| matches!(e, Event::EnemyCrashed { .. })),
+                "{kind:?} met the doorway as a wall"
+            );
+        }
+    }
+
+    #[test]
+    fn a_boss_lets_go_of_a_player_who_leaves_and_is_soon_whole_again() {
+        for kind in bosses() {
+            for leave_to in [DOORWAY, OUTSIDE] {
+                let mut c = held(kind, Vec2::new(8.5, 5.5));
+                let full = c.enemies[0].stats.max_health;
+                c.enemies[0].mind = Mind::WindingUp { t: 0.1 };
+                c.enemies[0].health = full * 0.1;
+                c.enemies[0].poise = 1.0;
+                c.enemies[0]
+                    .ails
+                    .dose(crate::poison::Lasting::Poison, full * 0.5);
+                // The very tick they are out, it lets go.
+                let events = play(&mut c, DT, |_| leave_to);
+                assert_eq!(count(&events, withdrew), 1, "{kind:?}");
+                assert!(c.enemies[0].is_returning());
+                assert!(!c.enemies[0].is_after_the_player());
+                assert!(c.unnoticed(), "Vigil counts it as gone");
+                // Home in a moment, and whole in two seconds more.
+                let events = play(&mut c, 0.9 / LAIR_MEND + 1.5, |_| leave_to);
+                let boss = &c.enemies[0];
+                assert_eq!(boss.mind, Mind::Idle, "{kind:?}");
+                assert_eq!(boss.pos, HOME);
+                assert_eq!(boss.health, full);
+                assert_eq!(boss.poise, boss.stats.poise);
+                assert_eq!(boss.ails, crate::poison::Ails::default());
+                assert_eq!(count(&events, withdrew), 0);
+                assert_eq!(count(&events, restored), 1);
+                let hurt = |e: &Event| {
+                    matches!(
+                        e,
+                        Event::PlayerHit { .. } | Event::EnemyBlow { .. } | Event::PoisonBit { .. }
+                    )
+                };
+                assert_eq!(count(&events, hurt), 0, "{kind:?}");
+                // And there it stays, with nothing more to tell.
+                let events = play(&mut c, 3.0, |_| leave_to);
+                assert_eq!(c.enemies[0].mind, Mind::Idle);
+                assert_eq!(c.enemies[0].pos, HOME);
+                assert!(events.is_empty(), "{kind:?}: {events:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_boss_sees_nobody_who_is_not_in_its_room() {
+        for kind in bosses() {
+            // In the doorway, in plain sight and well within its notice.
+            let mut c = held(kind, HOME);
+            assert!(DOORWAY.distance(HOME) < c.enemies[0].stats.notice);
+            let events = play(&mut c, 3.0, |_| DOORWAY);
+            assert_eq!(c.enemies[0].mind, Mind::Idle, "{kind:?}");
+            assert!(events.is_empty(), "{kind:?}: {events:?}");
+            // One step in, and it has them.
+            let events = play(&mut c, 0.1, |_| INSIDE);
+            assert!(c.enemies[0].is_after_the_player(), "{kind:?}");
+            assert_eq!(
+                count(&events, |e| matches!(e, Event::EnemyNoticed { .. })),
+                1
+            );
+        }
+    }
+
+    #[test]
+    fn nothing_harms_a_boss_on_its_way_home_and_it_heeds_nobody() {
+        for kind in bosses() {
+            let (grid, _) = arena();
+            let mut c = held(kind, Vec2::new(9.5, 2.5));
+            let full = c.enemies[0].stats.max_health;
+            c.enemies[0].mind = Mind::Chasing;
+            c.enemies[0].health = full * 0.5;
+            play(&mut c, DT, |_| OUTSIDE);
+            assert!(c.enemies[0].is_returning());
+            // The player is back in at once, and everything is thrown at it.
+            let mut events = Vec::new();
+            let mut least = c.enemies[0].health;
+            for _ in 0..600 {
+                if !c.enemies[0].is_returning() {
+                    break;
+                }
+                let blow = Blow {
+                    damage: full,
+                    dir: Vec2::X,
+                    knockback: 3.0,
+                    impact: 1e6,
+                };
+                let boss = &mut c.enemies[0];
+                assert_eq!(strike(&grid, boss, blow, &mut events), 0.0);
+                strike_as(
+                    &mut c.fighter,
+                    &grid,
+                    boss,
+                    blow,
+                    Hit::Swing(Stroke::Finisher),
+                    &mut events,
+                );
+                boss.cowed(&mut events);
+                boss.lose(4.0);
+                assert!(boss.is_returning() && boss.is_alive(), "{kind:?}");
+                assert!(boss.health >= least, "{kind:?}");
+                least = boss.health;
+                events.extend(play(&mut c, DT, |_| INSIDE));
+            }
+            // Nothing was told of all that but its getting home whole; and
+            // then it sees who is standing in its room.
+            let boss = &c.enemies[0];
+            assert_eq!((boss.health, boss.pos), (full, HOME), "{kind:?}");
+            assert_eq!(events.len(), 1, "{kind:?}: {events:?}");
+            assert!(restored(&events[0]));
+            let events = play(&mut c, 0.1, |_| INSIDE);
+            assert!(c.enemies[0].is_after_the_player(), "{kind:?}");
+            assert_eq!(
+                count(&events, |e| matches!(e, Event::EnemyNoticed { .. })),
+                1
+            );
+        }
+    }
+
+    #[test]
+    fn a_blow_from_outside_its_room_is_mended_at_once() {
+        for kind in bosses() {
+            let (grid, _) = arena();
+            let mut c = held(kind, HOME);
+            let full = c.enemies[0].stats.max_health;
+            let blow = Blow {
+                damage: full * 0.3,
+                dir: Vec2::NEG_X,
+                knockback: 0.0,
+                impact: 0.0,
+            };
+            let mut events = Vec::new();
+            strike(&grid, &mut c.enemies[0], blow, &mut events);
+            assert!(c.enemies[0].is_after_the_player());
+            let events = play(&mut c, 1.0, |_| OUTSIDE);
+            let boss = &c.enemies[0];
+            assert_eq!((boss.mind, boss.health), (Mind::Idle, full), "{kind:?}");
+            assert_eq!(boss.pos, HOME);
+            assert_eq!(count(&events, withdrew), 1);
+            assert_eq!(count(&events, restored), 1);
+        }
+    }
+
+    #[test]
+    fn it_does_not_call_up_again_those_it_has_called() {
+        for kind in bosses() {
+            let Some(summons) = kind.summons() else {
+                continue;
+            };
+            let mut c = held(kind, HOME);
+            let full = c.enemies[0].stats.max_health;
+            c.enemies[0].mind = Mind::Chasing;
+            c.enemies[0].health = full * (summons.at[0] - 0.01);
+            play(&mut c, 4.0, |_| INSIDE);
+            let called = c.enemies[0].called;
+            let up = c.enemies.len();
+            assert!(called >= 1 && up > 1, "{kind:?}");
+            play(&mut c, 8.0, |_| OUTSIDE);
+            assert_eq!(c.enemies[0].health, full);
+            assert_eq!(c.enemies[0].called, called);
+            // Those it called are held to no room.
+            let (_, lair) = arena();
+            assert!(
+                c.enemies[1..].iter().any(|e| !lair.holds(e.pos)),
+                "{kind:?}"
+            );
+            // Whole again, it has nobody to call until it is hurt that far
+            // once more.
+            let events = play(&mut c, 3.0, |_| INSIDE);
+            assert!(
+                !events.iter().any(|e| matches!(
+                    e,
+                    Event::EnemyFeat {
+                        feat: Feat::Summons,
+                        ..
+                    }
+                )),
+                "{kind:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn one_with_no_way_home_is_put_there() {
+        for kind in bosses() {
+            // In the cell nothing leads to, the player in its room.
+            let (grid, lair) = arena();
+            let mut c = held(kind, Vec2::new(13.5, 2.5));
+            c.enemies[0].health *= 0.5;
+            let mut events = Vec::new();
+            let ticks = ((LAIR_RETURN_LIMIT + 2.0) / DT) as u32;
+            for k in 0..ticks {
+                let mut player = INSIDE;
+                c.tick(
+                    &grid,
+                    &mut player,
+                    Vec2::X,
+                    Controls::default(),
+                    DT,
+                    &mut events,
+                );
+                let boss = &c.enemies[0];
+                if (k as f32) * DT < LAIR_RETURN_LIMIT - 0.1 {
+                    assert!(boss.is_returning() && !lair.holds(boss.pos), "{kind:?}");
+                }
+                assert!(!collision::overlaps_wall(
+                    &grid,
+                    boss.pos,
+                    boss.stats.radius
+                ));
+            }
+            assert!(lair.holds(c.enemies[0].pos), "{kind:?}");
+            assert_eq!(c.enemies[0].health, c.enemies[0].stats.max_health);
+            assert_eq!(count(&events, withdrew), 1);
+            assert_eq!(count(&events, restored), 1);
+        }
+    }
+
+    #[test]
+    fn it_goes_round_what_stands_between_it_and_home() {
+        for kind in bosses() {
+            // A chest square in its way.
+            let mut c = held(kind, Vec2::new(8.5, 4.5));
+            c.chests.push(Chest::new((7, 4), 1));
+            c.enemies[0].mind = Mind::Chasing;
+            c.enemies[0].health *= 0.9;
+            let events = play(&mut c, 3.0, |_| OUTSIDE);
+            assert_eq!(c.enemies[0].pos, HOME, "{kind:?}");
+            assert_eq!(count(&events, restored), 1);
+            assert!(c.enemies[0].pos.distance(c.chests[0].pos) > CHEST_RADIUS);
+        }
+    }
+
+    #[test]
+    fn only_a_boss_with_a_lair_is_held() {
+        let (grid, lair) = arena();
+        // A boss on a floor that gives it no lair, and one of any other
+        // kind on a floor that has one, follow the player out as ever.
+        let mut loose: Vec<(EnemyKind, bool)> = bosses().map(|kind| (kind, false)).collect();
+        loose.extend(
+            EnemyKind::ALL
+                .into_iter()
+                .filter(|kind| !kind.is_boss())
+                .map(|kind| (kind, true)),
+        );
+        for (kind, with_lair) in loose {
+            let mut c = held(kind, Vec2::new(8.5, 4.5));
+            if !with_lair {
+                c.lair = None;
+            }
+            c.enemies[0].mind = Mind::Chasing;
+            let mut events = Vec::new();
+            let mut out = false;
+            for _ in 0..600 {
+                let mut player = OUTSIDE + Vec2::X * 2.0;
+                c.tick(
+                    &grid,
+                    &mut player,
+                    Vec2::NEG_X,
+                    Controls::default(),
+                    DT,
+                    &mut events,
+                );
+                out |= c.enemies.first().is_some_and(|e| !lair.holds(e.pos));
+            }
+            assert!(out, "{kind:?} was held");
+            assert_eq!(count(&events, withdrew), 0, "{kind:?}");
         }
     }
 }
