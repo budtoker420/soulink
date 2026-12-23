@@ -329,7 +329,8 @@ keeps.
   button or Q, dodge on Space, sprint on Shift, R to loose a trait that
   is loosed, and Z and X for the class's two skills once they are trained
   (section 4.6; only the Barbarian, the Ranger and the Mage have any yet). Escape pauses (section 4.9); when
-  the inventory or the full map is open it closes that first.
+  the inventory or the full map is open it closes that first. F11 or
+  Alt+Enter goes to fullscreen and back at any time (section 4.9).
 
 ### 4.3 Combat
 - Real-time. The player attacks with their equipped weapon; enemies attack back.
@@ -2009,8 +2010,8 @@ keeps.
   the same dungeon again.
   While it is up the dungeon stands still (nothing ticks) and the mouse is
   free. The click that closes it never reaches the fight.
-- From the top: Resume, the five settings, Main menu, Quit.
-- Five settings, each applied at once:
+- From the top: Resume, the six settings, Main menu, Quit.
+- Six settings, each applied at once:
   - **Frame rate**: VSync (the default), 30, 60, 90, 120, 144, 165 or 240
     frames a second, or Unlimited. A number or Unlimited presents without
     vsync. The world ticks 60 times a second whatever it is set to.
@@ -2026,6 +2027,12 @@ keeps.
     not change. A fade that dims the world's light goes coarse with the
     world; the darkening laid over the screen does not. At Native the world
     is drawn as it always was.
+  - **Fullscreen**: On or Off (the default). On is borderless: the window
+    loses its title bar and border and covers the whole of the monitor it
+    is on. The display's mode is not changed, so going to another program
+    and back (Alt+Tab) is as quick as from a window. Off puts the window
+    back as it was. With Screen lines at Native the world is drawn at the
+    monitor's own size.
   - **Mouse sensitivity**: 0.20x to 3.00x the default turn rate (0.0025
     radians per unit of mouse motion), in steps of 0.05.
   - **Volume**: master volume, 0 to 100% (default 100%). The slider follows
@@ -2034,20 +2041,25 @@ keeps.
   - **Discord**: On (the default) or Off: whether Discord is told what
     the player is doing (4.10). Off takes the game off their profile at
     once, and On puts it back.
-- Mouse: click a row, the arrows of the frame rate, the screen lines or
-  Discord, or a slider, and drag a slider. Keyboard: Up and Down (or W
-  and S) choose a row, Left and Right (A and D) change it (held, a slider
-  keeps going; Left is Off and Right is On for Discord), Enter takes
-  Resume, Main menu or Quit, steps the frame rate or the screen lines or
-  flips Discord, Escape resumes.
+- F11 or Alt+Enter flips Fullscreen from anywhere, with no need of the
+  pause screen: in play, in [Town], and on any screen or menu. Neither
+  press reaches the game as anything else, so Alt+Enter does not also take
+  the row that is chosen. It is the same setting, and is kept the same way.
+- Mouse: click a row, the arrows of the frame rate, the screen lines,
+  Fullscreen or Discord, or a slider, and drag a slider. Keyboard: Up and
+  Down (or W and S) choose a row, Left and Right (A and D) change it (held,
+  a slider keeps going; Left is Off and Right is On for Fullscreen and
+  Discord), Enter takes Resume, Main menu or Quit, steps the frame rate or
+  the screen lines or flips Fullscreen or Discord, Escape resumes.
 - Kept between runs in `settings.cfg`, plain `key = value` lines
-  (`fps_cap`, `screen_lines`, `mouse_sensitivity`, `volume`,
-  `discord_presence`; the screen lines as `native` or the number, Discord
-  as `on` or `off`, read too as true, yes or 1 and false, no or 0), in the
-  user's config folder:
+  (`fps_cap`, `screen_lines`, `fullscreen`, `mouse_sensitivity`, `volume`,
+  `discord_presence`; the screen lines as `native` or the number,
+  fullscreen and Discord as `on` or `off`, read too as true, yes or 1 and
+  false, no or 0, in any case), in the user's config folder:
   `%APPDATA%\Dungeon Engine` on Windows, `$XDG_CONFIG_HOME/dungeon-engine`
   or `~/.config/dungeon-engine` elsewhere, else beside the executable.
-  Written as each change is made. A missing or broken file is the defaults;
+  Written as each change is made, and a game left in fullscreen starts in
+  fullscreen. A missing or broken file is the defaults;
   unknown keys are ignored and values out of range are clamped, and a
   number of screen lines that is not one of the choices is taken to the
   nearest. The headless runs (`--screenshot`, `--map`, `--sounds`,

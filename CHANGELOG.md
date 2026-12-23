@@ -6,6 +6,22 @@ Each release is a heading, and under it the days its work landed on. The
 figures quoted are the ones in force when that day's work landed; the spec
 (`docs/SPEC.md`) holds the current ones.
 
+## Unreleased
+
+### 23 December 2026
+
+#### The whole monitor
+
+- **Borderless fullscreen.** F11 or Alt+Enter goes to fullscreen and back
+  at any time: in play, in town, on any screen or menu. The window loses
+  its title bar and border and covers the whole of the monitor it is on.
+  The display's mode is not changed, so Alt+Tab to another program is as
+  quick as from a window, and leaving fullscreen puts the window back as
+  it was.
+- **A Fullscreen row on the pause screen**, after the screen lines, Off by
+  default. It is the same setting the keys change, kept in `settings.cfg`
+  as `fullscreen`, so a game left in fullscreen starts in fullscreen.
+
 ## 0.1.0, pre-alpha (23 December 2026)
 
 The first release: a zip for Windows, 64-bit, with the game as it stands

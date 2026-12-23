@@ -47,6 +47,8 @@ CONTROLS
   I                   Inventory
   M                   Map
   Esc                 Pause and settings
+  F11 or Alt+Enter    Fullscreen, and back to a window (also a setting on
+                      the pause screen; the game remembers it)
 
 In the inventory:
 

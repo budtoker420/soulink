@@ -175,9 +175,9 @@ Working today:
   ambient beds for the dungeon's own noise.
 - **Screens**: a HUD, a pause screen that shows the run's seed, and settings
   for frame rate, screen lines (the world drawn in fewer lines of pixels,
-  as a screen of 2001 had it; off by default), mouse sensitivity, volume
-  and whether Discord is told. Every perk, skill and trait has a small
-  picture of its own.
+  as a screen of 2001 had it; off by default), borderless fullscreen (off
+  by default), mouse sensitivity, volume and whether Discord is told.
+  Every perk, skill and trait has a small picture of its own.
 - **Discord**: Rich Presence. With a Discord application id, the Discord
   running on the same machine shows where the player is and who they are
   playing ("Layer 2, floor 3 of 5", "Level 4 Barbarian") and how long the
@@ -228,6 +228,7 @@ Run with `--help` for the full list.
 | Shift + right click, or X | In the inventory: drop the item under the mouse |
 | 1 to 6 | Use what is on the belt: potions, a waystone |
 | Esc | Pause |
+| F11 or Alt+Enter | Fullscreen, and back to a window |
 
 To be shown on Discord, make an application in Discord's developer portal
 (its name is what the profile says is being played, and its icon is the
