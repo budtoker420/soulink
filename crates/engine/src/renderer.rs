@@ -5,6 +5,7 @@
 //! (the torch) plus up to [`MAX_LIGHTS`] extra ones from the [`Scene`],
 //! linear distance fog, a depth buffer. A frame draws, in order: the static
 //! world, world instances from the [`Scene`] (lit ones, then glowing ones,
+//! then shimmers, which are light laid over a thing already drawn,
 //! then fire, which is added to what is behind it and hides nothing), held
 //! instances (after clearing depth, so they are never hidden by the
 //! world), then the overlay ([`Ui`]) without depth testing.
@@ -338,6 +339,10 @@ pub struct Renderer {
     /// Draws fire: instanced and unlit, added to what is already there,
     /// testing depth and not writing it, both sides alike.
     fire_pipeline: wgpu::RenderPipeline,
+    /// Draw shimmers: instanced and unlit, laid over the same mesh drawn
+    /// solid, at its depth and writing none; for ordinary and for mirrored
+    /// transforms.
+    shimmer_pipelines: [wgpu::RenderPipeline; 2],
     globals_buffer: wgpu::Buffer,
     globals_group: wgpu::BindGroup,
     held_globals_buffer: wgpu::Buffer,
@@ -627,6 +632,65 @@ impl Renderer {
             cache: None,
         });
 
+        let shimmer_pipelines = [
+            ("shimmer pipeline", wgpu::FrontFace::Ccw),
+            ("mirrored shimmer pipeline", wgpu::FrontFace::Cw),
+        ]
+        .map(|(label, front_face)| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_instanced"),
+                    compilation_options: Default::default(),
+                    buffers: &instanced_buffers,
+                },
+                // The faces the solid thing showed, and no others.
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    front_face,
+                    cull_mode: Some(wgpu::Face::Back),
+                    ..Default::default()
+                },
+                // Only where the thing itself is what is seen: at the depth
+                // it was drawn at, which the shader keeps exact.
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: DEPTH_FORMAT,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: Default::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs_shimmer"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: color_format,
+                        // Its light added whole, over as much of the thing
+                        // as it does not hide. The target stays opaque.
+                        blend: Some(wgpu::BlendState {
+                            color: wgpu::BlendComponent {
+                                src_factor: wgpu::BlendFactor::One,
+                                dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                                operation: wgpu::BlendOperation::Add,
+                            },
+                            alpha: wgpu::BlendComponent {
+                                src_factor: wgpu::BlendFactor::Zero,
+                                dst_factor: wgpu::BlendFactor::One,
+                                operation: wgpu::BlendOperation::Add,
+                            },
+                        }),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        });
+
         let white = Image::new(1, 1, [255; 4]);
         let material_group = Self::make_material_group(gpu, &material_layout, &sampler, &[white]);
         let ui = UiPass::new(gpu, color_format, DEPTH_FORMAT, &material_layout);
@@ -638,6 +702,7 @@ impl Renderer {
             pipeline,
             instance_pipelines,
             fire_pipeline,
+            shimmer_pipelines,
             globals_buffer,
             globals_group,
             held_globals_buffer,
@@ -940,6 +1005,12 @@ impl Renderer {
             // Fire is seen from both sides, so mirrored or not is all one.
             let (index, pipeline) = if batch.fire {
                 (self.instance_pipelines.len(), &self.fire_pipeline)
+            } else if batch.shimmer {
+                let which = usize::from(batch.mirrored);
+                (
+                    self.instance_pipelines.len() + 1 + which,
+                    &self.shimmer_pipelines[which],
+                )
             } else {
                 let index = instance_pipeline_index(batch.glow, batch.mirrored);
                 (index, &self.instance_pipelines[index])
@@ -1011,7 +1082,7 @@ impl Renderer {
 
     /// As render_with_ui, plus the scene.
     ///
-    /// Order: static world, world instances (lit, glowing, then fire), held
+    /// Order: static world, world instances (lit, glowing, shimmers, then fire), held
     /// instances (over the world, sorted only against each other), then `ui`.
     /// The scene's extra lights (see [`Scene::light`]) light the static world
     /// and every lit instance. An empty `scene` costs nothing and gives
@@ -1349,7 +1420,7 @@ mod tests {
     #[test]
     fn fragment_stages_cut_out_see_through_texels() {
         let module = shader();
-        for name in ["fs_main", "fs_glow"] {
+        for name in ["fs_main", "fs_glow", "fs_shimmer"] {
             let entry = module
                 .entry_points
                 .iter()

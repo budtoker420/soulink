@@ -1858,6 +1858,26 @@ keeps.
   crack over a deep thud, with an echo off the halls, a step under a Nova.
   Two small iron clicks say it is loaded again, and a press while it is not
   gives the soft refusal of a skill that is not ready.
+- **(proposed)** **Magic is seen in the hand.** A weapon that carries an
+  enchant shimmers there, in that enchant's own colour of light
+  (`Enchant::light`: blood for Leeching, frost for Runed and Siphoning,
+  old gold for Plunder, and so on). Two things, both faint, since the
+  weapon is an arm's length from the eye for the whole of the game. A
+  wash of the colour lies over the whole weapon, breathing slowly: a
+  tinge on the steel, seen in the dark and all but lost in torchlight,
+  that leaves the weapon its own paint. And now and then a glint runs its
+  length from the hand to the tip, a soft band of the colour about a
+  fourteenth of the weapon wide, taking 0.9 seconds over it; then nothing
+  for some seconds. A weapon of one enchant glints every 4.6 seconds, of
+  two every 3.8 and of three every 3.1, each glint in the colour of the
+  next of its enchants in turn, and the wash turns from one to the next
+  every six seconds. Both lie on the weapon's own surface and nowhere
+  else: they are strongest on its steel and weak on wood and leather,
+  throw no light on anything, and a plain weapon has neither. A staff or
+  a wand gathers a bolt's cold light at its head through the windup of a
+  cast, faster as it goes, and it is gone as the bolt leaves. `--clock`
+  pictures the world with its clock at a given second in a
+  `--screenshot`, to catch a glint part way along.
 - **(proposed)** **The skills are seen in the hand.** While a skill is
   under way the held weapon shows it in place of a swing. Whirl draws the
   weapon far back to the right and sweeps it across the whole view and on

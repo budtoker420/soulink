@@ -246,6 +246,18 @@ off):
 - The stone and the inlay are the rarity's colour on the thing itself.
   They glow as a gem on a ring does, softly, and a legendary one's
   breathes slowly, as a waystone's rune does. They throw no light.
+- **Magic on a thing is a shimmer, not a lamp.** An enchanted weapon in
+  the hand is before the eye for the whole of the game, so what says it is
+  enchanted is nearly nothing most of the time: a tinge of the enchant's
+  colour on its steel that breathes, and every few seconds a soft band of
+  that colour running its length, gone in under a second. It lies on the
+  thing's own surface, strongest on its metal, and never round it as a
+  halo, never as sparks, and never white. It throws no light: a player
+  with no torch is still in the dark. The weapon's own paint, its rarity
+  and its rust, is what is seen; if the colour of the magic is what is
+  seen first, it is too much. Each enchant has one colour of light, and
+  whatever shows that enchant, in the hand or in the world, shows it in
+  that colour.
 - **Shine is painted, and it is soft.** What a thing of some rarity is
   made of says, texel by texel, how much it shines: polished steel and
   gold a good deal, oiled wood and bone a little, rust, leather and cloth

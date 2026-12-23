@@ -14,7 +14,10 @@
 //! Instances added with [`Scene::draw_glow`] ignore all light and show their
 //! own colours, still fogged with distance. Those added with
 //! [`Scene::draw_fire`] are see-through light: a picture painted on black,
-//! laid over whatever is behind it.
+//! laid over whatever is behind it. Those added with
+//! [`Scene::draw_shimmer`] are light on a thing already drawn: a band of
+//! colour lying across it, or a wash over the whole of it, for what is
+//! magic.
 //!
 //! Supported transforms: any finite affine transform (rotation, translation,
 //! uniform or non-uniform scale, shear, mirroring). Normals use the
@@ -26,7 +29,7 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use bytemuck::{Pod, Zeroable};
-use glam::{Mat3, Mat4, Vec3};
+use glam::{Mat3, Mat4, Vec3, Vec4};
 
 /// Largest tint channel accepted. Tints above 1 brighten (a hit flash, say);
 /// anything beyond this is clamped to it.
@@ -92,6 +95,12 @@ pub struct Instance {
     /// Added with [`Scene::draw_fire`]: unlit, and its colours are added to
     /// what is behind it. Always `glow` as well.
     pub fire: bool,
+    /// Added with [`Scene::draw_shimmer`]: unlit light laid over the same
+    /// mesh drawn solid at the same place. Always `glow` as well.
+    pub shimmer: bool,
+    /// A shimmer's band (see [`Scene::draw_shimmer`]); zero for anything
+    /// else.
+    pub band: Vec4,
 }
 
 /// How an instance takes the light: not at all but for `Lit`.
@@ -100,6 +109,7 @@ enum Shine {
     Lit,
     Glow,
     Fire,
+    Shimmer,
 }
 
 /// An extra point light in a [`Scene`], as accepted (see [`Scene::light`]).
@@ -235,7 +245,7 @@ impl Scene {
 
     /// Draw `mesh` in the world with `transform` (model to world), its colours multiplied by `tint`.
     pub fn draw(&mut self, mesh: MeshId, transform: Mat4, tint: Vec3) {
-        self.push(mesh, transform, tint, false, Shine::Lit);
+        self.push(mesh, transform, tint, false, Shine::Lit, Vec4::ZERO);
     }
 
     /// Draw `mesh` fixed to the camera: `transform` is model to VIEW space
@@ -247,7 +257,7 @@ impl Scene {
     /// the weapon). They use a near plane of [`HELD_NEAR`] and are clipped
     /// beyond [`HELD_FAR`].
     pub fn draw_held(&mut self, mesh: MeshId, transform: Mat4, tint: Vec3) {
-        self.push(mesh, transform, tint, true, Shine::Lit);
+        self.push(mesh, transform, tint, true, Shine::Lit, Vec4::ZERO);
     }
 
     /// Draw `mesh` glowing: its colour is the mesh's own colours (texture
@@ -257,7 +267,7 @@ impl Scene {
     /// not light anything else: pair it with [`Scene::light`] for that.
     /// `transform` is model to world, as for [`Scene::draw`].
     pub fn draw_glow(&mut self, mesh: MeshId, transform: Mat4, tint: Vec3) {
-        self.push(mesh, transform, tint, false, Shine::Glow);
+        self.push(mesh, transform, tint, false, Shine::Glow, Vec4::ZERO);
     }
 
     /// Draw `mesh` fixed to the camera and glowing: placed as by
@@ -266,7 +276,7 @@ impl Scene {
     /// [`Scene::draw_glow`] (its own colours times `tint`, whatever the
     /// light).
     pub fn draw_held_glow(&mut self, mesh: MeshId, transform: Mat4, tint: Vec3) {
-        self.push(mesh, transform, tint, true, Shine::Glow);
+        self.push(mesh, transform, tint, true, Shine::Glow, Vec4::ZERO);
     }
 
     /// Draw `mesh` as fire: a picture of light painted on black, whose
@@ -279,18 +289,59 @@ impl Scene {
     /// `transform` is model to world, as for [`Scene::draw`]: a flat card
     /// should be turned to the eye by whoever draws it.
     pub fn draw_fire(&mut self, mesh: MeshId, transform: Mat4, tint: Vec3) {
-        self.push(mesh, transform, tint, false, Shine::Fire);
+        self.push(mesh, transform, tint, false, Shine::Fire, Vec4::ZERO);
     }
 
     /// Draw `mesh` as fire fixed to the camera: placed as by
     /// [`Scene::draw_held`] and shown as by [`Scene::draw_fire`]. The flame
     /// of a torch in the player's hand.
     pub fn draw_held_fire(&mut self, mesh: MeshId, transform: Mat4, tint: Vec3) {
-        self.push(mesh, transform, tint, true, Shine::Fire);
+        self.push(mesh, transform, tint, true, Shine::Fire, Vec4::ZERO);
     }
 
-    fn push(&mut self, mesh: MeshId, transform: Mat4, tint: Vec3, held: bool, shine: Shine) {
-        if !transform.is_finite() || tint.is_nan() {
+    /// Draw a shimmer on `mesh`: coloured light laid over a thing already
+    /// drawn solid with the same mesh at the same `transform` (by
+    /// [`Scene::draw`]), and seen only on that thing's own surface, never
+    /// round it or through it. `tint` is its colour times how strong it
+    /// is, 0 to 1: at 1 the thing shows all but wholly in the light's
+    /// colour, at a tenth it is only tinted. It is laid over rather than
+    /// added, so it shows on pale steel in torchlight as on iron in the
+    /// dark and never burns out to white. It takes no light and throws
+    /// none; it is strongest on what shines of the thing (its steel, see
+    /// [`Renderer::set_sheen_layers`](crate::Renderer::set_sheen_layers))
+    /// and a little stronger on faces turned from the eye. The thing's own
+    /// colours do not tint it.
+    ///
+    /// `band` says where on the mesh the light lies, as a plane in the
+    /// mesh's own space: `band.xyz` dotted with a point of the mesh, plus
+    /// `band.w`, is how many widths that point is from the middle of the
+    /// band. The light is whole at 0, a third at 1 and gone by 2.5. So a
+    /// band `w` wide across +Y at height `h` is `(0, 1/w, 0, -h/w)`, and
+    /// moving `h` slides it along the thing. A `band` of zero puts every
+    /// point at its middle: an even wash over the whole mesh.
+    ///
+    /// Dropped like any instance if `band` is not finite.
+    pub fn draw_shimmer(&mut self, mesh: MeshId, transform: Mat4, tint: Vec3, band: Vec4) {
+        self.push(mesh, transform, tint, false, Shine::Shimmer, band);
+    }
+
+    /// Draw a shimmer on a mesh fixed to the camera: as
+    /// [`Scene::draw_shimmer`], over a thing drawn with
+    /// [`Scene::draw_held`]. The light on an enchanted weapon in the hand.
+    pub fn draw_held_shimmer(&mut self, mesh: MeshId, transform: Mat4, tint: Vec3, band: Vec4) {
+        self.push(mesh, transform, tint, true, Shine::Shimmer, band);
+    }
+
+    fn push(
+        &mut self,
+        mesh: MeshId,
+        transform: Mat4,
+        tint: Vec3,
+        held: bool,
+        shine: Shine,
+        band: Vec4,
+    ) {
+        if !transform.is_finite() || tint.is_nan() || !band.is_finite() {
             self.refused += 1;
             return;
         }
@@ -301,6 +352,8 @@ impl Scene {
             held,
             glow: shine != Shine::Lit,
             fire: shine == Shine::Fire,
+            shimmer: shine == Shine::Shimmer,
+            band,
         });
     }
 
@@ -326,10 +379,13 @@ pub(crate) struct InstanceRaw {
     /// positive scale; the shader normalises).
     pub normal: [[f32; 3]; 3],
     pub tint: [f32; 3],
+    /// A shimmer's band, as a plane in the mesh's own space (see
+    /// [`Scene::draw_shimmer`]). Read by the shimmer's stage alone.
+    pub band: [f32; 4],
 }
 
 impl InstanceRaw {
-    pub const ATTRIBUTES: [wgpu::VertexAttribute; 8] = wgpu::vertex_attr_array![
+    pub const ATTRIBUTES: [wgpu::VertexAttribute; 9] = wgpu::vertex_attr_array![
         5 => Float32x4,
         6 => Float32x4,
         7 => Float32x4,
@@ -338,6 +394,7 @@ impl InstanceRaw {
         10 => Float32x3,
         11 => Float32x3,
         12 => Float32x3,
+        13 => Float32x4,
     ];
 
     pub fn layout() -> wgpu::VertexBufferLayout<'static> {
@@ -385,13 +442,16 @@ pub(crate) struct Batch {
     /// Drawn unlit and added to what is behind (with the fire pipeline),
     /// after every batch that is not.
     pub fire: bool,
+    /// Drawn unlit and laid over the same mesh drawn solid (with a shimmer
+    /// pipeline), after everything lit and glowing and before fire.
+    pub shimmer: bool,
     pub mirrored: bool,
     pub instances: std::ops::Range<u32>,
 }
 
-/// Sort key for an instance: held, fire, glow, mirrored, mesh slot, order
-/// added.
-type BatchKey = (bool, bool, bool, bool, u32, u32);
+/// Sort key for an instance: held, fire, shimmer, glow, mirrored, mesh
+/// slot, order added.
+type BatchKey = (bool, bool, bool, bool, bool, u32, u32);
 
 /// Reusable memory for [`build_batches`].
 #[derive(Debug, Default)]
@@ -402,7 +462,7 @@ pub(crate) struct BatchScratch {
 }
 
 /// Turns `scene` into instance data and draw batches, world batches first
-/// (lit, then glowing, then fire), then held ones. `resolve` maps an id to a drawable
+/// (lit, then glowing, then shimmers, then fire), then held ones. `resolve` maps an id to a drawable
 /// mesh slot, or `None` for stale or empty meshes (those instances are
 /// dropped). `view_to_world` places held instances in the world (the inverse
 /// of the camera's view). Within a batch, instances keep the order they were
@@ -436,19 +496,31 @@ pub(crate) fn build_batches(
             model: model.to_cols_array_2d(),
             normal: normal.to_cols_array_2d(),
             tint: item.tint.to_array(),
+            band: item.band.to_array(),
         };
-        let key = (item.held, item.fire, item.glow, mirrored, slot, seq as u32);
+        let key = (
+            item.held,
+            item.fire,
+            item.shimmer,
+            item.glow,
+            mirrored,
+            slot,
+            seq as u32,
+        );
         scratch.sorted.push((key, raw));
     }
     scratch.sorted.sort_unstable_by_key(|(key, _)| *key);
 
-    for (i, &((held, fire, glow, mirrored, slot, _), raw)) in scratch.sorted.iter().enumerate() {
+    for (i, &((held, fire, shimmer, glow, mirrored, slot, _), raw)) in
+        scratch.sorted.iter().enumerate()
+    {
         let i = i as u32;
         scratch.instances.push(raw);
         match scratch.batches.last_mut() {
             Some(b)
                 if b.held == held
                     && b.fire == fire
+                    && b.shimmer == shimmer
                     && b.glow == glow
                     && b.mirrored == mirrored
                     && b.mesh_slot == slot =>
@@ -460,6 +532,7 @@ pub(crate) fn build_batches(
                 held,
                 glow,
                 fire,
+                shimmer,
                 mirrored,
                 instances: i..i + 1,
             }),
@@ -669,6 +742,45 @@ mod tests {
     }
 
     #[test]
+    fn a_shimmer_is_drawn_after_the_thing_it_lies_on_and_before_fire() {
+        let band = Vec4::new(0.0, 4.0, 0.0, -2.0);
+        let mut s = Scene::new();
+        s.draw_held_fire(ID_A, Mat4::IDENTITY, Vec3::ONE);
+        s.draw_held_shimmer(ID_A, Mat4::IDENTITY, Vec3::ONE, band);
+        s.draw_held_glow(ID_A, Mat4::IDENTITY, Vec3::ONE);
+        s.draw_held(ID_A, Mat4::IDENTITY, Vec3::ONE);
+        s.draw_shimmer(ID_B, Mat4::IDENTITY, Vec3::ONE, Vec4::ZERO);
+        s.draw(ID_B, Mat4::IDENTITY, Vec3::ONE);
+        let mut out = BatchScratch::default();
+        build_batches(&s, resolve_gen7, Mat4::IDENTITY, &mut out);
+        let order: Vec<_> = out
+            .batches
+            .iter()
+            .map(|b| (b.held, b.glow, b.shimmer, b.fire))
+            .collect();
+        assert_eq!(
+            order,
+            [
+                (false, false, false, false),
+                (false, true, true, false),
+                (true, false, false, false),
+                (true, true, false, false),
+                (true, true, true, false),
+                (true, true, false, true),
+            ]
+        );
+        // The band rides with its instance, and nothing else has one.
+        let bands: Vec<_> = out.instances.iter().map(|r| r.band).collect();
+        assert_eq!(bands[1], [0.0; 4]);
+        assert_eq!(bands[4], band.to_array());
+        assert!(bands.iter().filter(|b| **b != [0.0; 4]).count() == 1);
+        // One that is not a number is refused, as a transform is.
+        let mut bad = Scene::new();
+        bad.draw_shimmer(ID_A, Mat4::IDENTITY, Vec3::ONE, Vec4::splat(f32::NAN));
+        assert_eq!((bad.len(), bad.refused()), (0, 1));
+    }
+
+    #[test]
     fn batches_group_by_mesh_with_world_before_held() {
         let mut s = Scene::new();
         let at = |x: f32| Mat4::from_translation(Vec3::new(x, 0.0, 0.0));
@@ -757,7 +869,7 @@ mod tests {
 
     #[test]
     fn instance_layout_matches_struct() {
-        assert_eq!(std::mem::size_of::<InstanceRaw>(), 112);
+        assert_eq!(std::mem::size_of::<InstanceRaw>(), 128);
     }
 
     #[test]

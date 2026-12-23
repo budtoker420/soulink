@@ -128,6 +128,20 @@ fn attack_phases(fighter: &Fighter) -> (f32, f32) {
     }
 }
 
+/// How much of a spell has gathered in the weapon in hand, 0 to 1: nothing
+/// at rest, rising ever faster through the windup of a cast, and gone the
+/// moment it leaves, since what gathered is the bolt. A weapon that casts
+/// nothing gathers nothing, nor does a dry cast, which has no windup.
+pub fn gathered(fighter: &Fighter) -> f32 {
+    if fighter.weapon.attack != crate::combat::Attack::Magic {
+        return 0.0;
+    }
+    match weapon_phases(fighter) {
+        (windup, recover) if windup < 1.0 && recover == 0.0 => windup * windup,
+        _ => 0.0,
+    }
+}
+
 /// A sharp rise and a quick fall over `age` seconds: 0, up to 1 after
 /// `rise`, back towards 0 with time constant `fall`.
 fn snap(age: f32, rise: f32, fall: f32) -> f32 {

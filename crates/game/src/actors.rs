@@ -7,20 +7,21 @@ use std::f32::consts::{PI, TAU};
 
 use engine::{
     Color, Gpu, MeshId, Renderer, Scene,
-    glam::{Mat4, Vec2, Vec3},
+    glam::{Mat4, Vec2, Vec3, Vec4},
 };
 
 use crate::{
     allies::{Ally, Bond},
     anim::{self, HURT_TINT},
     combat::{Combat, EnemyKind, Fighter, HURT_TIME, Shot, ShotKind},
+    enchants::Enchant,
     fire::{Flame, Seen},
     forms::Form,
     gear::Base,
     inventory_ui::rarity_color,
     items::{Consumable, Item, ItemId, ItemKind, OffHandKind, Rarity, WeaponKind},
     models::{self, Model, part},
-    moves::{Grip, arrows_in_hand, sway, turned, view_pose},
+    moves::{Grip, arrows_in_hand, gathered, smooth, sway, turned, view_pose},
     trophies::Trophy,
 };
 
@@ -375,7 +376,8 @@ fn ally_wash(ally: &Ally, time: f32) -> Vec3 {
 }
 
 /// Adds everything that moves to `scene`. `held` is the weapon in the
-/// player's hand, if any, as its rarity is made, and `torch` whether a torch burns in their
+/// player's hand, if any, as its rarity is made, `charm` what is magic
+/// about it, and `torch` whether a torch burns in their
 /// off hand; `flashes` are the bursts of light where bolts have just
 /// landed and skills gone off. `brightness` (0 to 1) dims what glows in
 /// the player's hands, for fades.
@@ -385,6 +387,7 @@ pub fn draw(
     models: &ModelSet,
     combat: &Combat,
     held: Option<(Form, Rarity)>,
+    charm: &Charm,
     torch: bool,
     flashes: &[Flash],
     alpha: f32,
@@ -464,7 +467,15 @@ pub fn draw(
     for flash in flashes {
         draw_flash(scene, models, flash);
     }
-    draw_held(scene, models, &combat.fighter, held, time, player_moving);
+    draw_held(
+        scene,
+        models,
+        &combat.fighter,
+        held,
+        charm,
+        time,
+        player_moving,
+    );
     if torch {
         draw_held_torch(
             scene,
@@ -743,13 +754,165 @@ pub fn held_inlay(rarity: Rarity, time: f32) -> Vec3 {
     linear(rarity_color(rarity)) * (HELD_INLAY * shine.accent * breath)
 }
 
+/// The most enchants one thing carries: a legendary one's.
+const MOST_LIGHTS: usize = 3;
+
+/// What is magic about the weapon in the player's hand, as it is seen
+/// there: the light of each enchant it carries ([`Enchant::light`]), in the
+/// order it carries them. A weapon with none is plain steel and wood.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Charm {
+    lights: [Vec3; MOST_LIGHTS],
+    count: usize,
+}
+
+impl Charm {
+    /// Nothing magic about it.
+    pub const NONE: Charm = Charm {
+        lights: [Vec3::ZERO; MOST_LIGHTS],
+        count: 0,
+    };
+
+    /// What `item` is enchanted with.
+    pub fn of(item: &Item) -> Charm {
+        let mut charm = Charm::NONE;
+        for enchant in item.enchants.iter().take(MOST_LIGHTS) {
+            charm.lights[charm.count] = enchant_light(enchant.kind);
+            charm.count += 1;
+        }
+        charm
+    }
+
+    /// The lights there are.
+    pub fn lights(&self) -> &[Vec3] {
+        &self.lights[..self.count]
+    }
+}
+
+/// An enchant's light as a thing shimmers in it: its hue with the
+/// brightest channel at 1, so that a deep red shows as well as a pale blue,
+/// and how bright it is seen is the shimmer's to say.
+pub fn enchant_light(enchant: Enchant) -> Vec3 {
+    let hex = enchant.light();
+    let c = linear(Color::rgb8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8));
+    c / c.max_element().max(1e-3)
+}
+
+/// One shimmer on a held weapon: its colour, and where on the weapon it
+/// lies (as [`Scene::draw_shimmer`] takes them).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Shimmer {
+    pub tint: Vec3,
+    pub band: Vec4,
+}
+
+// How an enchanted weapon shimmers in the hand (docs/ART.md 2.4): it is an
+// arm's length from the eye for the whole of the game, so all of this is
+// faint. Two things: a wash of colour over the whole weapon that is always
+// there, and a glint that runs its length now and then.
+
+/// How strong the wash is at its middle: a tint on the steel, told from
+/// plain steel beside it and never a lamp.
+const CHARM_WASH: f32 = 0.03;
+/// How far the wash breathes to either side of that, as a share of it, as
+/// slowly as a held weapon's inlay does ([`HELD_INLAY_BREATH`]).
+const CHARM_WASH_BREATH: f32 = 0.3;
+/// Seconds the wash keeps the colour of one enchant before it turns to the
+/// next one's, on a weapon that carries more than one.
+const CHARM_WASH_TURN: f32 = 6.0;
+/// Each enchant past the first makes the wash this much stronger.
+const CHARM_MORE: f32 = 0.15;
+/// How strong the glint is at its heart, on steel.
+const CHARM_GLINT: f32 = 0.42;
+/// Seconds the glint takes to run the weapon's length.
+const CHARM_GLINT_TIME: f32 = 0.9;
+/// Seconds from one glint to the next, by how many enchants the weapon
+/// carries: each glint is in the colour of the next of them in turn, and
+/// the more there are the less the wait. Most of the time there is none.
+const CHARM_GLINT_EVERY: [f32; MOST_LIGHTS] = [4.6, 3.8, 3.1];
+/// How wide the glint is, as a share of the weapon's length.
+const CHARM_GLINT_WIDE: f32 = 0.07;
+/// How far past either end of the weapon the glint starts and ends, in its
+/// own widths: far enough to be gone (see [`Scene::draw_shimmer`]).
+const CHARM_GLINT_RUN: f32 = 2.5;
+
+/// The colour a spell gathers in at the head of a staff or a wand: a
+/// bolt's ([`BOLT_GLOW`]), and how strong it is as the spell leaves.
+const GATHER_LIGHT: Vec3 = Vec3::new(0.3, 0.55, 1.0);
+const GATHER: f32 = 0.7;
+/// Where along the caster it gathers (its head), and how wide, as shares
+/// of its length.
+const GATHER_AT: f32 = 0.93;
+const GATHER_WIDE: f32 = 0.11;
+
+/// A band of light across `model`'s length, as [`Scene::draw_shimmer`]
+/// takes it: its middle `at` of the way from the model's foot to its tip
+/// (which may be past either), `wide` of its length wide. A held weapon's
+/// length is its longest side: +Y, or a crossbow's Z.
+fn band_across(model: Model, at: f32, wide: f32) -> Vec4 {
+    let (lo, hi) = models::bounds(model);
+    let size = hi - lo;
+    let (along, foot, length) = if size.z > size.y {
+        (Vec3::Z, lo.z, size.z)
+    } else {
+        (Vec3::Y, lo.y, size.y)
+    };
+    let wide = (wide * length).max(1e-4);
+    (along / wide).extend(-(foot + at * length) / wide)
+}
+
+/// The shimmers on the held weapon `arm` at `time`: the wash and the glint
+/// of what it is enchanted with (`charm`), and the light of a spell
+/// `gathered` (0 to 1) at its head. A plain weapon casting nothing has
+/// none.
+pub fn held_shimmers(charm: &Charm, arm: Model, gathered: f32, time: f32) -> [Option<Shimmer>; 3] {
+    let lights = charm.lights();
+    let (mut wash, mut glint) = (None, None);
+    if let Some(n) = lights.len().checked_sub(1) {
+        let time = time.max(0.0);
+        // The wash: one enchant's colour, turning to the next one's over
+        // the last of its time, and breathing.
+        let turn = time / CHARM_WASH_TURN;
+        let i = turn as usize % (n + 1);
+        let colour = lights[i].lerp(
+            lights[(i + 1) % (n + 1)],
+            smooth((turn.fract() - 0.6) / 0.4),
+        );
+        let breath = 1.0 + CHARM_WASH_BREATH * (time * HELD_INLAY_BREATH).sin();
+        let more = 1.0 + CHARM_MORE * n as f32;
+        wash = Some(Shimmer {
+            tint: colour * (CHARM_WASH * breath * more),
+            band: Vec4::ZERO,
+        });
+        // The glint: from off the foot of the weapon to off its tip, at
+        // the start of each beat, and nothing for the rest of it.
+        let every = CHARM_GLINT_EVERY[n.min(MOST_LIGHTS - 1)];
+        let beat = time / every;
+        let run = beat.fract() * every / CHARM_GLINT_TIME;
+        if run < 1.0 {
+            let off = CHARM_GLINT_RUN * CHARM_GLINT_WIDE;
+            glint = Some(Shimmer {
+                tint: lights[beat as usize % (n + 1)] * CHARM_GLINT,
+                band: band_across(arm, -off + (1.0 + 2.0 * off) * run, CHARM_GLINT_WIDE),
+            });
+        }
+    }
+    let gather = (gathered > 0.0).then(|| Shimmer {
+        tint: GATHER_LIGHT * (GATHER * gathered.min(1.0)),
+        band: band_across(arm, GATHER_AT, GATHER_WIDE),
+    });
+    [wash, glint, gather]
+}
+
 /// Adds the player's held weapon, unless they are dead or bare-handed: the
-/// weapon as its rarity is made, and whatever glows on it.
+/// weapon as its rarity is made, whatever glows on it, and what shimmers
+/// on it: its enchants (`charm`), and a spell gathering at its head.
 pub fn draw_held(
     scene: &mut Scene,
     models: &ModelSet,
     fighter: &Fighter,
     held: Option<(Form, Rarity)>,
+    charm: &Charm,
     time: f32,
     player_moving: bool,
 ) {
@@ -765,6 +928,17 @@ pub fn draw_held(
     if let Some((glow, at)) = arm.accent() {
         let at = pose * turn * Mat4::from_translation(at);
         scene.draw_held_glow(models.id(glow), at, held_inlay(rarity, time) * tint);
+    }
+    for shimmer in held_shimmers(charm, arm, gathered(fighter), time)
+        .into_iter()
+        .flatten()
+    {
+        scene.draw_held_shimmer(
+            models.id(arm),
+            pose * turn,
+            shimmer.tint * tint,
+            shimmer.band,
+        );
     }
 
     // The arrows on a bow's string, or the quarrel in a crossbow's groove.
@@ -1563,6 +1737,7 @@ mod tests {
                 &models,
                 &fighter,
                 Some((Form::Sword, rarity)),
+                &Charm::NONE,
                 time,
                 false,
             );
@@ -1607,9 +1782,162 @@ mod tests {
         hurt.hurt = HURT_TIME;
         let mut scene = Scene::new();
         let arm = Some((Form::Sword, Rarity::Legendary));
-        draw_held(&mut scene, &models, &hurt, arm, 0.0, false);
+        draw_held(&mut scene, &models, &hurt, arm, &Charm::NONE, 0.0, false);
         let calm = held(Rarity::Legendary, 0.0);
         assert!(scene.instances()[1].tint.y < calm[1].tint.y);
+    }
+
+    /// A sword carrying `enchants`.
+    fn charmed(enchants: &[Enchant]) -> Item {
+        let weapon = ItemKind::Weapon {
+            kind: WeaponKind::Sword,
+            min_damage: 1,
+            max_damage: 2,
+        };
+        Item {
+            enchants: enchants
+                .iter()
+                .map(|&kind| crate::enchants::Enchantment { kind, power: 10 })
+                .collect(),
+            ..item(1, Rarity::Legendary, weapon)
+        }
+    }
+
+    #[test]
+    fn an_enchanted_weapon_shimmers_in_the_hand_and_a_plain_one_does_not() {
+        let arm = Model::Arm(Form::Sword, Rarity::Legendary);
+        let plain = Charm::of(&charmed(&[]));
+        assert_eq!(plain, Charm::NONE);
+        for i in 0..200 {
+            assert_eq!(held_shimmers(&plain, arm, 0.0, i as f32 * 0.1), [None; 3]);
+        }
+        let kinds = [Enchant::Leeching, Enchant::Runed, Enchant::Plunder];
+        let (lo, hi) = models::bounds(arm);
+        let mut waits = Vec::new();
+        for n in 1..=kinds.len() {
+            let charm = Charm::of(&charmed(&kinds[..n]));
+            let lights: Vec<Vec3> = kinds[..n].iter().map(|&e| enchant_light(e)).collect();
+            assert_eq!(charm.lights(), &lights[..]);
+            // A minute of it, a frame at a time.
+            let (mut glints, mut seen, mut was, mut starts) = (0, vec![false; n], false, 0);
+            let frames = 3600;
+            for i in 0..frames {
+                let [wash, glint, gather] = held_shimmers(&charm, arm, 0.0, i as f32 / 60.0);
+                assert_eq!(gather, None);
+                // The wash is always there, over the whole weapon, and
+                // faint: a tint, never a coat of paint.
+                let wash = wash.unwrap();
+                assert_eq!(wash.band, Vec4::ZERO);
+                let strong = wash.tint.max_element();
+                assert!(strong > 0.01 && strong < 0.06, "{n}: wash {strong}");
+                if let Some(glint) = glint {
+                    glints += 1;
+                    starts += usize::from(!was);
+                    // In the colour of one of its enchants, and no lamp.
+                    let which = lights
+                        .iter()
+                        .position(|l| (glint.tint - *l * CHARM_GLINT).length() < 1e-5)
+                        .expect("a glint in no enchant's colour");
+                    seen[which] = true;
+                    assert!(glint.tint.max_element() <= 0.5);
+                    // Across the blade's length and nothing else.
+                    assert_eq!((glint.band.x, glint.band.z), (0.0, 0.0));
+                    assert!(glint.band.y > 0.0);
+                }
+                was = glint.is_some();
+            }
+            // It runs now and then: most of the time there is none.
+            let share = glints as f32 / frames as f32;
+            assert!(share > 0.15 && share < 0.33, "{n}: {share}");
+            // Every enchant has its turn.
+            assert!(seen.iter().all(|&s| s), "{n}: {seen:?}");
+            waits.push(60.0 / starts as f32);
+        }
+        // The more it carries, the less the wait from one glint to the next.
+        assert!(waits.windows(2).all(|w| w[1] < w[0]), "{waits:?}");
+        // A glint comes on from off the foot and goes off past the tip, at
+        // nothing: no fragment of the weapon is lit as it comes or goes.
+        let charm = Charm::of(&charmed(&kinds[..1]));
+        let away = |time: f32, y: f32| {
+            let band = held_shimmers(&charm, arm, 0.0, time)[1].unwrap().band;
+            band.dot(Vec4::new(0.0, y, 0.0, 1.0))
+        };
+        assert!(away(0.0, lo.y) > 2.4);
+        assert!(away(CHARM_GLINT_TIME - 1e-3, hi.y) < -2.4);
+        // Half way through it lies on the middle of the blade.
+        assert!(away(CHARM_GLINT_TIME / 2.0, (lo.y + hi.y) / 2.0).abs() < 0.05);
+    }
+
+    #[test]
+    fn a_shimmer_is_drawn_on_the_weapon_itself_and_reddens_with_it() {
+        let models = no_models();
+        let fighter = Combat::default().fighter;
+        let held = Some((Form::Sword, Rarity::Rare));
+        let charm = Charm::of(&charmed(&[Enchant::Runed]));
+        let drawn = |fighter: &Fighter, charm: &Charm, time: f32| {
+            let mut scene = Scene::new();
+            draw_held(&mut scene, &models, fighter, held, charm, time, false);
+            scene.instances().to_vec()
+        };
+        // Plain, it is the sword and no more; charmed, the wash as well,
+        // and the glint while it runs.
+        assert_eq!(drawn(&fighter, &Charm::NONE, 0.3).len(), 1);
+        let at_rest = drawn(&fighter, &charm, CHARM_GLINT_TIME + 0.5);
+        let glinting = drawn(&fighter, &charm, CHARM_GLINT_TIME / 2.0);
+        assert_eq!((at_rest.len(), glinting.len()), (2, 3));
+        for laid in &glinting[1..] {
+            assert!(laid.shimmer && laid.glow && laid.held && !laid.fire);
+            assert_eq!(
+                (laid.mesh, laid.transform),
+                (glinting[0].mesh, glinting[0].transform)
+            );
+            // Frost, as runes are.
+            assert!(laid.tint.z > laid.tint.x && laid.tint.z > laid.tint.y);
+        }
+        // The hurt reddens it as it reddens the weapon.
+        let mut hurt = fighter.clone();
+        hurt.hurt = HURT_TIME;
+        let reddened = drawn(&hurt, &charm, CHARM_GLINT_TIME / 2.0);
+        assert!(reddened[2].tint.z < glinting[2].tint.z);
+        // The dead hold nothing that shimmers.
+        let mut dead = fighter.clone();
+        dead.health = 0.0;
+        assert!(drawn(&dead, &charm, 0.3).is_empty());
+    }
+
+    #[test]
+    fn a_spell_gathers_at_the_head_of_a_staff_as_it_is_cast() {
+        use crate::combat::{Swing, Weapon};
+        let caster = |kind: WeaponKind, swing: Swing| Fighter {
+            weapon: Weapon::of(kind, 5.0),
+            swing,
+            ..Fighter::default()
+        };
+        for kind in [WeaponKind::Staff, WeaponKind::Wand] {
+            let windup = Weapon::of(kind, 5.0).windup;
+            let at = |share: f32| gathered(&caster(kind, Swing::WindingUp { t: windup * share }));
+            // Nothing at rest, more and more through the windup, and gone
+            // with the bolt.
+            assert_eq!(gathered(&caster(kind, Swing::Ready)), 0.0);
+            assert!(at(0.3) > 0.0 && at(0.3) < at(0.6) && at(0.6) < at(0.95));
+            assert!(at(0.95) <= 1.0);
+            assert_eq!(gathered(&caster(kind, Swing::Recovering { t: 0.0 })), 0.0);
+            assert_eq!(gathered(&caster(kind, Swing::Recovering { t: 0.1 })), 0.0);
+        }
+        // Steel gathers nothing, however it is swung.
+        let sword = caster(WeaponKind::Sword, Swing::WindingUp { t: 0.1 });
+        assert_eq!(gathered(&sword), 0.0);
+        // What gathers lies at the head, in a bolt's colour, the grip dark.
+        let arm = Model::Arm(Form::plain(WeaponKind::Staff), Rarity::Common);
+        let [wash, glint, gather] = held_shimmers(&Charm::NONE, arm, 0.5, 0.0);
+        assert_eq!((wash, glint), (None, None));
+        let gather = gather.unwrap();
+        assert!(gather.tint.z > gather.tint.x);
+        let (lo, hi) = models::bounds(arm);
+        let away = |y: f32| gather.band.dot(Vec4::new(0.0, y, 0.0, 1.0)).abs();
+        assert!(away(hi.y) < 1.0, "{}", away(hi.y));
+        assert!(away(lo.y) > 2.5);
+        assert!(away((lo.y + hi.y) / 2.0) > 2.5);
     }
 
     #[test]
@@ -1657,6 +1985,7 @@ mod tests {
                 &models,
                 combat,
                 Some((Form::Sword, Rarity::Common)),
+                &Charm::NONE,
                 torch,
                 &[],
                 1.0,

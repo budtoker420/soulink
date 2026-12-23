@@ -443,6 +443,9 @@ fn run(opts: &Options) -> Result<()> {
             if opts.use_skill.is_some() || opts.attack.is_some() {
                 frame = world.frame_params(1.0);
             }
+            if let Some(seconds) = opts.clock {
+                world.time = seconds.max(0.0);
+            }
             world.inventory_open = opts.inventory;
             world.map_open = opts.map_screen;
             if opts.settings {
@@ -653,6 +656,8 @@ fn moves_sheet(world: &World, path: &std::path::Path) -> Result<()> {
                 &models,
                 &fighter,
                 Some((form, rarity)),
+                // The sheet is of how the weapon moves: no shimmer on it.
+                &actors::Charm::NONE,
                 0.0,
                 false,
             );

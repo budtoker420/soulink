@@ -1,7 +1,9 @@
 // Static textured meshes lit by one point light (the player's torch) plus up
 // to MAX_LIGHTS extra point lights (some of them wall lights, which stop at
 // their own wall), over an ambient floor, with distance fog. Glowing
-// instances skip the lighting and are only fogged. An instance wearing a
+// instances skip the lighting and are only fogged. A shimmer is light laid
+// over an instance already drawn: a band of colour across it. An instance
+// wearing a
 // layer that shines takes a soft sheen from the same lights, by as much as
 // each texel's alpha says. Where the frame has a
 // sky, it is drawn behind everything (a gradient, stars, a moon with its
@@ -133,7 +135,9 @@ struct VsIn {
 };
 
 struct VsOut {
-    @builtin(position) clip: vec4<f32>,
+    // Invariant, so that a shimmer drawn over an instance falls at exactly
+    // the depth the instance was drawn at.
+    @builtin(position) @invariant clip: vec4<f32>,
     @location(0) world: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) uv: vec2<f32>,
@@ -141,6 +145,10 @@ struct VsOut {
     @location(4) @interpolate(flat) layer: u32,
     // 1 for a moving instance, 0 for the static world.
     @location(5) @interpolate(flat) actor: f32,
+    // How many widths from the middle of a shimmer's band (see `fs_shimmer`).
+    @location(6) band: f32,
+    // The instance's own tint, without the mesh's: a shimmer's colour.
+    @location(7) @interpolate(flat) glint: vec3<f32>,
 };
 
 @vertex
@@ -153,6 +161,8 @@ fn vs_main(v: VsIn) -> VsOut {
     o.tint = v.tint;
     o.layer = v.layer;
     o.actor = 0.0;
+    o.band = 0.0;
+    o.glint = vec3<f32>(0.0);
     return o;
 }
 
@@ -168,6 +178,9 @@ struct InstIn {
     @location(10) n1: vec3<f32>,
     @location(11) n2: vec3<f32>,
     @location(12) tint: vec3<f32>,
+    // A shimmer's band: a plane in the mesh's own space, in widths of the
+    // band from its middle. Zero for everything else.
+    @location(13) band: vec4<f32>,
 };
 
 @vertex
@@ -182,6 +195,8 @@ fn vs_instanced(v: VsIn, inst: InstIn) -> VsOut {
     o.tint = v.tint * inst.tint;
     o.layer = v.layer;
     o.actor = 1.0;
+    o.band = dot(vec4<f32>(v.position, 1.0), inst.band);
+    o.glint = inst.tint;
     return o;
 }
 
@@ -365,6 +380,41 @@ fn fs_fire(i: VsOut) -> @location(0) vec4<f32> {
     let seen = light * (1.0 - fog);
     let hides = FIRE_HIDES * clamp(max(seen.r, max(seen.g, seen.b)), 0.0, 1.0);
     return vec4<f32>(seen, hides);
+}
+
+// A shimmer: how strong it is on what does not shine (wood, hide, cloth)
+// against what does; how much stronger on a face turned edge-on to the
+// eye than on one that faces it; and how much of the thing under it it
+// hides where it is whole.
+const SHIMMER_DULL: f32 = 0.3;
+const SHIMMER_EDGE: f32 = 0.6;
+const SHIMMER_HIDES: f32 = 0.6;
+
+// A shimmer: coloured light lying on an instance already drawn. A band of
+// it lies across the thing where `band` is near nothing, falling off to
+// either side as a bell does; it is strongest on the thing's steel, catches
+// the faces turned from the eye, and takes none of the thing's own colour.
+// It is light, so it is added; but as far as it is strong it also hides
+// the surface under it, taking the thing's colour towards its own, so that
+// it shows on pale steel in torchlight as it does on iron in the dark, and
+// does not burn out to white. Drawn at the thing's own depth, so it is on its surface and
+// nowhere else, with the same holes.
+@fragment
+fn fs_shimmer(i: VsOut) -> @location(0) vec4<f32> {
+    let t = texel(i);
+    let glide = exp(-i.band * i.band);
+    let n = normalize(i.normal);
+    let v = normalize(g.camera_pos.xyz - i.world);
+    let turned = 1.0 - abs(dot(n, v));
+    let lift = 1.0 + SHIMMER_EDGE * turned * turned;
+    let takes = mix(SHIMMER_DULL, 1.0, sheen_of(t.a, i.layer));
+    let cam_d = length(g.camera_pos.xyz - i.world);
+    let fog = clamp((cam_d - g.fog.x) / max(g.fog.y - g.fog.x, 1e-3), 0.0, 1.0);
+    let laid = i.glint * (glide * takes * lift * (1.0 - fog));
+    let strong = clamp(max(laid.r, max(laid.g, laid.b)), 0.0, 1.0);
+    // Its hue kept where it is past whole.
+    let colour = laid / max(max(laid.r, max(laid.g, laid.b)), 1e-4);
+    return vec4<f32>(colour * strong, strong * SHIMMER_HIDES);
 }
 
 // The sky: one triangle over the whole screen, behind everything.

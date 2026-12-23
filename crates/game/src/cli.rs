@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 
 pub const USAGE: &str = "\
-usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--inventory] [--loot] [--waystone] [--enchanted] [--hold <name>] [--rarity <name>] [--xp <n>] [--skills] [--coins <n>] [--class <name>] [--trait <name>] [--trait-count <n>] [--specialty <weapon>] [--town] [--shop] [--trainer] [--jeweller] [--valuables] [--attack <seconds>] [--use-skill <z|x>] [--explored] [--map-screen] [--settings] [--lines <n>] [--class-select] [--saves] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--wares <file.png>] [--moves <file.png>] [--textures <file.png>] [--layer <name>]
+usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--clock <seconds>] [--inventory] [--loot] [--waystone] [--enchanted] [--hold <name>] [--rarity <name>] [--xp <n>] [--skills] [--coins <n>] [--class <name>] [--trait <name>] [--trait-count <n>] [--specialty <weapon>] [--town] [--shop] [--trainer] [--jeweller] [--valuables] [--attack <seconds>] [--use-skill <z|x>] [--explored] [--map-screen] [--settings] [--lines <n>] [--class-select] [--saves] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--wares <file.png>] [--moves <file.png>] [--textures <file.png>] [--layer <name>]
 
   --seed <u64>          run seed (default: a new one each game; 1 with
                         --screenshot or --map, so they come out the same)
@@ -102,6 +102,9 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
                         put in the pack; without a light of their own only
                         the wall torches light the dungeon for the player
   --swing <0..1>        with --screenshot: picture the sword this far through a swing
+  --clock <seconds>     with --screenshot: picture the world with its clock at
+                        this many seconds, nothing else moved on: what
+                        flickers, breathes or shimmers is where it is then
   --model <name>        with --screenshot: picture one model on a bare stage
                         (skeleton, rat, ghoul, bloat, brute, lord,
                         tomb-guardian, bone-abbot, broodmother, cave-troll,
@@ -161,6 +164,7 @@ pub struct Options {
     /// A torch or a lantern to start with, equipped.
     pub light: Option<crate::items::LightSource>,
     pub swing: Option<f32>,
+    pub clock: Option<f32>,
     pub inventory: bool,
     pub loot: bool,
     pub waystone: bool,
@@ -325,6 +329,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
                 })
             }
             "--swing" => opts.swing = Some(parse_f32("--swing", &value("--swing")?)?),
+            "--clock" => opts.clock = Some(parse_f32("--clock", &value("--clock")?)?),
             "--sounds" => opts.sounds = Some(PathBuf::from(value("--sounds")?)),
             "--zoom" => {
                 let v = value("--zoom")?;
@@ -460,6 +465,8 @@ mod tests {
         // --pose names a skill too, pictured with --swing.
         let o = p(&["--pose", "war-cry", "--swing", "0.3"]).unwrap();
         assert_eq!((o.pose.as_deref(), o.swing), (Some("war-cry"), Some(0.3)));
+        assert_eq!(p(&["--clock", "2.5"]).unwrap().clock, Some(2.5));
+        assert!(p(&["--clock"]).is_err());
         for skill in crate::skills::Skill::ALL {
             let name = skill.def().name.to_ascii_lowercase().replace(' ', "-");
             assert!(USAGE.contains(&name), "{name} is not in the --pose help");

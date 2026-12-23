@@ -516,6 +516,15 @@ impl World {
         Some((crate::forms::Form::of_item(item)?, item.rarity))
     }
 
+    /// What is magic about the weapon in the player's main hand, as it is
+    /// seen there: nothing, for a plain one or a bare hand.
+    pub fn held_charm(&self) -> actors::Charm {
+        self.character
+            .inventory
+            .equipped(items::Slot::MainHand)
+            .map_or(actors::Charm::NONE, actors::Charm::of)
+    }
+
     /// The kind of weapon in the player's main hand, if any.
     pub fn held(&self) -> Option<items::WeaponKind> {
         match self
@@ -1319,6 +1328,7 @@ impl World {
             models,
             &self.combat,
             self.held_arm(),
+            &self.held_charm(),
             torch && shot.is_none(),
             &self.flashes,
             alpha,
