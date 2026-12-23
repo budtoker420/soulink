@@ -170,6 +170,38 @@ impl Enchant {
         Enchant::Scholar,
     ];
 
+    /// The colour of its light, as sRGB: what a thing that carries it
+    /// shimmers with, and what it lets go when it does its work. Magic is
+    /// one of the few things allowed a saturated colour (docs/ART.md 2.3),
+    /// so each has one that says what it is about: blood for what feeds on
+    /// a wound, Frost for mana and runes, old gold for coin, and so on.
+    /// They are told apart by hue, and none is pure or near white.
+    pub const fn light(self) -> u32 {
+        match self {
+            Self::Leeching => 0xb03024,
+            Self::Runed => 0x6f9fd0,
+            Self::Sundering => 0xc8a25a,
+            Self::Cruel => 0xb03a6a,
+            Self::Flurry => 0xa8c8b0,
+            Self::Ambush => 0x6a5aa8,
+            Self::GiantSlayer => 0xe8862a,
+            Self::Steady => 0x8fb07a,
+            Self::Berserk => 0xd8402a,
+            Self::Plunder => 0xe0b040,
+            Self::Siphoning => 0x58b8d8,
+            Self::Thorns => 0x8aa838,
+            Self::Riposte => 0xa8c0d8,
+            Self::Slipstream => 0x90c8d8,
+            Self::Reaver => 0xd06030,
+            Self::Ironhand => 0xb0a890,
+            Self::Muffled => 0x8a84a8,
+            Self::Mending => 0xd07070,
+            Self::Vigil => 0x90c890,
+            Self::Gilded => 0xe8c050,
+            Self::Scholar => 0xb8c8e8,
+        }
+    }
+
     /// Its row: everything that is this enchant's own (see [`EnchantDef`]).
     pub const fn def(self) -> &'static EnchantDef {
         match self {
@@ -774,6 +806,29 @@ pub fn ironhand(character: &Character) -> u32 {
 mod tests {
     use super::*;
     use crate::items::{Attributes, ItemId, WeaponKind};
+
+    #[test]
+    fn every_enchant_has_a_light_of_its_own_that_is_a_colour() {
+        let channels = |e: Enchant| {
+            let c = e.light();
+            [(c >> 16) & 0xff, (c >> 8) & 0xff, c & 0xff].map(|v| v as i32)
+        };
+        for (i, &a) in Enchant::ALL.iter().enumerate() {
+            let [r, g, b] = channels(a);
+            let (most, least) = (r.max(g).max(b), r.min(g).min(b));
+            // Bright enough to show as light, and never white or grey.
+            assert!((0xa0..=0xe8).contains(&most), "{a:?}");
+            assert!(most - least >= 0x18, "{a:?} is grey");
+            for &other in &Enchant::ALL[i + 1..] {
+                let apart: i32 = channels(other)
+                    .iter()
+                    .zip([r, g, b])
+                    .map(|(x, y)| (x - y).abs())
+                    .sum();
+                assert!(apart >= 0x20, "{a:?} and {other:?} are one colour");
+            }
+        }
+    }
 
     fn item(id: u32, kind: ItemKind, enchants: &[(Enchant, u32)]) -> Item {
         Item {
