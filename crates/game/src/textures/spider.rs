@@ -42,9 +42,9 @@ const DARK: [f32; 3] = [0.125, 0.1, 0.082];
 const SHELL: [f32; 3] = [0.265, 0.212, 0.162];
 const WORN: [f32; 3] = [0.375, 0.315, 0.24];
 /// Its markings.
-const PALE: [f32; 3] = [0.6, 0.53, 0.4];
+const PALE: [f32; 3] = [0.53, 0.46, 0.34];
 /// Its accent: old, dried red.
-const RED: [f32; 3] = [0.4, 0.125, 0.075];
+const RED: [f32; 3] = [0.31, 0.125, 0.08];
 
 /// Bristled chitin at (`x`, `y`), the bristles lying down the picture:
 /// `worn` runs from its darkest (0) to where it is rubbed pale (1).
@@ -139,7 +139,8 @@ fn ringed(col: [f32; 3], t: f32, x: f32, y: f32, at: &[(f32, f32)], seed: u32) -
         .iter()
         .map(|&(c, w)| bump(t + edge, c, w))
         .fold(0.0, f32::max);
-    mix(col, PALE, 0.8 * smoothstep(0.2, 0.6, ring))
+    let worn = 0.55 + 0.35 * noise(x, y, 20, seed + 1);
+    mix(col, PALE, worn * smoothstep(0.2, 0.6, ring))
 }
 
 /// A thigh, round it (s, its upper side in the middle) from the hip
@@ -176,7 +177,7 @@ fn shin(s: f32, t: f32, x: f32, y: f32) -> [f32; 3] {
 fn jaw(s: f32, t: f32, x: f32, y: f32) -> [f32; 3] {
     let behind = (2.0 * (s - 0.5)).abs();
     let hairs = 0.6 + 0.85 * fbm2(x, y, 60, 10, 2, 2500);
-    let mut col = scale(RED, 1.1 * hairs);
+    let mut col = scale(RED, hairs);
     let dirty = smoothstep(0.5, 0.75, fbm(x, y, 16, 3, 2510));
     col = mix(
         col,
