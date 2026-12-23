@@ -11,7 +11,7 @@
 //! has yet to hear from.
 
 use crate::{
-    combat::{Burst, Charge, EnemyStats, Feat, Slam, Spell, Summons},
+    combat::{Burst, Charge, EnemyStats, Feat, Guard, Hook, Lob, Skirmish, Slam, Spell, Summons},
     growth,
     models::{self, Rig},
     particles::Effect,
@@ -43,6 +43,17 @@ pub enum EnemyKind {
     Broodmother,
     /// The Caves' boss: charges, and slams the floor.
     CaveTroll,
+    /// A dead man-at-arms behind a shield that turns what comes at its
+    /// front.
+    Wight,
+    /// Comes in twos and threes, circles, darts in to bite and springs
+    /// back out.
+    Spider,
+    /// Keeps its distance and lobs fire that leaves the floor burning.
+    Imp,
+    /// Throws a hook on a chain at a player who stands off and hauls them
+    /// in to its cleaver.
+    Gaoler,
 }
 
 /// Where a kind stands among the enemies of a layer: what a floor puts it
@@ -112,6 +123,15 @@ pub struct EnemyDef {
     pub slam: Option<Slam>,
     pub spell: Option<Spell>,
     pub summons: Option<Summons>,
+    /// The shield it carries before it, if it has one.
+    pub guard: Option<Guard>,
+    /// How it circles, darts in and springs back, if it will not stand and
+    /// trade blows.
+    pub skirmish: Option<Skirmish>,
+    /// The fire it lobs, if it does.
+    pub lob: Option<Lob>,
+    /// The hook it throws, if it has one.
+    pub hook: Option<Hook>,
     /// What a Big Game Hunter's trophy may be taken from it as, for a boss
     /// (see [`crate::loot::trophy`]).
     pub trophies: &'static [&'static str],
@@ -162,6 +182,10 @@ const SKELETON: EnemyDef = EnemyDef {
     slam: None,
     spell: None,
     summons: None,
+    guard: None,
+    skirmish: None,
+    lob: None,
+    hook: None,
     trophies: &[],
     wields: true,
     xp: growth::SKELETON_XP,
@@ -214,6 +238,10 @@ const RAT: EnemyDef = EnemyDef {
     slam: None,
     spell: None,
     summons: None,
+    guard: None,
+    skirmish: None,
+    lob: None,
+    hook: None,
     trophies: &[],
     wields: false,
     xp: growth::RAT_XP,
@@ -274,6 +302,10 @@ const GHOUL: EnemyDef = EnemyDef {
     slam: None,
     spell: None,
     summons: None,
+    guard: None,
+    skirmish: None,
+    lob: None,
+    hook: None,
     trophies: &[],
     wields: false,
     xp: growth::GHOUL_XP,
@@ -333,6 +365,10 @@ const BLOAT: EnemyDef = EnemyDef {
     slam: None,
     spell: None,
     summons: None,
+    guard: None,
+    skirmish: None,
+    lob: None,
+    hook: None,
     trophies: &[],
     wields: false,
     xp: growth::BLOAT_XP,
@@ -394,6 +430,10 @@ const BRUTE: EnemyDef = EnemyDef {
     slam: None,
     spell: None,
     summons: None,
+    guard: None,
+    skirmish: None,
+    lob: None,
+    hook: None,
     trophies: &[],
     wields: false,
     xp: growth::SUB_BOSS_XP,
@@ -454,6 +494,10 @@ const LORD: EnemyDef = EnemyDef {
     slam: None,
     spell: None,
     summons: None,
+    guard: None,
+    skirmish: None,
+    lob: None,
+    hook: None,
     trophies: &[
         "Horn",
         "Crown",
@@ -520,6 +564,10 @@ const TOMB_GUARDIAN: EnemyDef = EnemyDef {
     }),
     spell: None,
     summons: None,
+    guard: None,
+    skirmish: None,
+    lob: None,
+    hook: None,
     trophies: &[],
     wields: false,
     xp: growth::SUB_BOSS_XP,
@@ -592,6 +640,10 @@ const BONE_ABBOT: EnemyDef = EnemyDef {
         tell: Call::new(SoundId::TollAbbot),
         sound: Call::new(SoundId::BonesRise),
     }),
+    guard: None,
+    skirmish: None,
+    lob: None,
+    hook: None,
     trophies: &["Skull", "Jaw", "Finger", "Rosary", "Mitre", "Crozier"],
     wields: false,
     xp: growth::BOSS_XP,
@@ -661,6 +713,10 @@ const BROODMOTHER: EnemyDef = EnemyDef {
         tell: Call::new(SoundId::CallBrood),
         sound: Call::new(SoundId::Scrabble).rate(0.9).gain(1.5),
     }),
+    guard: None,
+    skirmish: None,
+    lob: None,
+    hook: None,
     trophies: &[],
     wields: false,
     xp: growth::SUB_BOSS_XP,
@@ -730,6 +786,10 @@ const CAVE_TROLL: EnemyDef = EnemyDef {
     }),
     spell: None,
     summons: None,
+    guard: None,
+    skirmish: None,
+    lob: None,
+    hook: None,
     trophies: &["Tusk", "Tooth", "Knuckle", "Hide", "Ear", "Heart"],
     wields: false,
     xp: growth::BOSS_XP,
@@ -753,9 +813,237 @@ const CAVE_TROLL: EnemyDef = EnemyDef {
     },
 };
 
+/// A dead man-at-arms that has not put its shield down. It comes on slowly
+/// behind it, and what strikes the shield mostly glances off and wears its
+/// footing instead: it is felled by breaking its guard, by getting behind
+/// it, or by striking as it strikes, when the shield swings aside for its
+/// one slow heavy cut. It keeps the sword and shield it is modelled with.
+const WIGHT: EnemyDef = EnemyDef {
+    name: "Wight",
+    rank: Rank::Ordinary,
+    share: [0.0; 4],
+    pack: None,
+    stats: EnemyStats {
+        max_health: 58.0,
+        damage: 25.0,
+        speed: 1.2,
+        radius: 0.27,
+        reach: 0.6,
+        windup: 0.65,
+        recover: 1.0,
+        notice: 8.0,
+        half_arc: degrees(55.0),
+        poise: 34.0,
+        run: 1.6,
+    },
+    charge: None,
+    sidestep: None,
+    burst: None,
+    slam: None,
+    spell: None,
+    summons: None,
+    guard: Some(Guard {
+        half_arc: degrees(65.0),
+        through: 0.15,
+        impact: 1.0,
+        broken: 1.1,
+        // STAND-IN: the wight's shield.
+        sound: Call::new(SoundId::HitArmour),
+    }),
+    skirmish: None,
+    lob: None,
+    hook: None,
+    trophies: &[],
+    wields: false,
+    xp: growth::WIGHT_XP,
+    pay: purse::WIGHT_PAY,
+    luck: 1.0,
+    // STAND-IN: the wight's body.
+    rig: &models::SKELETON_RIG,
+    sheds: Effect::Bone,
+    // STAND-IN: the wight's voice.
+    voice: SKELETON.voice,
+};
+
+/// A cave spider the size of a dog, never alone. It will not stand and
+/// trade blows: it circles a couple of tiles off, darts in to bite and
+/// springs back out whether the bite lands or not, so it is struck as it
+/// comes in or in the moment it is spent afterwards. One blow nearly does
+/// for it. A nest is worth a little more than a skeleton.
+const SPIDER: EnemyDef = EnemyDef {
+    name: "Spider",
+    rank: Rank::Ordinary,
+    share: [0.0; 4],
+    pack: Some(Pack { least: 2, most: 3 }),
+    stats: EnemyStats {
+        max_health: 24.0,
+        damage: 11.0,
+        speed: 2.1,
+        radius: 0.2,
+        reach: 0.35,
+        windup: 0.28,
+        recover: 0.7,
+        notice: 8.0,
+        half_arc: degrees(50.0),
+        poise: 6.0,
+        run: 3.2,
+    },
+    charge: None,
+    sidestep: None,
+    burst: None,
+    slam: None,
+    spell: None,
+    summons: None,
+    guard: None,
+    skirmish: Some(Skirmish {
+        ring: 2.2,
+        wait: 2.6,
+        back: 1.5,
+    }),
+    lob: None,
+    hook: None,
+    trophies: &[],
+    wields: false,
+    xp: growth::SPIDER_XP,
+    pay: purse::SPIDER_PAY,
+    luck: 1.0,
+    // STAND-IN: the spider's body.
+    rig: &models::RAT_RIG,
+    sheds: Effect::Ichor,
+    // STAND-IN: the spider's voice.
+    voice: RAT.voice,
+};
+
+/// A small horned thing out of the fire. It keeps its distance, backs away
+/// from a player who closes, and lobs fire over whatever stands between:
+/// the gob comes down where the player stood and leaves that floor burning
+/// for a while, for the pack as much as for the player. Cornered it claws.
+/// Run down, it does not last.
+const IMP: EnemyDef = EnemyDef {
+    name: "Imp",
+    rank: Rank::Ordinary,
+    share: [0.0; 4],
+    pack: None,
+    stats: EnemyStats {
+        max_health: 30.0,
+        damage: 15.0,
+        speed: 1.9,
+        radius: 0.22,
+        reach: 0.35,
+        windup: 0.35,
+        recover: 0.7,
+        notice: 9.0,
+        half_arc: degrees(50.0),
+        poise: 10.0,
+        run: 2.2,
+    },
+    charge: None,
+    sidestep: None,
+    burst: None,
+    slam: None,
+    spell: None,
+    summons: None,
+    guard: None,
+    skirmish: None,
+    lob: Some(Lob {
+        nearest: 2.0,
+        furthest: 7.5,
+        windup: 0.8,
+        flight: 0.85,
+        radius: 0.75,
+        damage: 1.0,
+        burn: 0.5,
+        lasts: 4.0,
+        recover: 0.6,
+        wait: 3.2,
+        // STAND-IN: the imp's fire, gathered and landing.
+        tell: Call::new(SoundId::GatherAbbot),
+        sound: Call::new(SoundId::BurstBloat),
+    }),
+    hook: None,
+    trophies: &[],
+    wields: false,
+    xp: growth::IMP_XP,
+    pay: purse::IMP_PAY,
+    luck: 1.0,
+    // STAND-IN: the imp's body.
+    rig: &models::SKELETON_RIG,
+    sheds: Effect::Blood,
+    // STAND-IN: the imp's voice.
+    voice: SKELETON.voice,
+};
+
+/// The turnkey. Close to he cuts with a cleaver, slow and heavy. At a
+/// player who stands off he throws a hook on a chain: it is dodged, blocked
+/// or parried as a blow is, and if it bites he hauls them across the floor
+/// to his feet and into his cut. A hook that catches nothing leaves him
+/// dragging the chain back in, and open.
+const GAOLER: EnemyDef = EnemyDef {
+    name: "Gaoler",
+    rank: Rank::Ordinary,
+    share: [0.0; 4],
+    pack: None,
+    stats: EnemyStats {
+        max_health: 70.0,
+        damage: 26.0,
+        speed: 1.3,
+        radius: 0.3,
+        reach: 0.55,
+        windup: 0.7,
+        recover: 1.0,
+        notice: 9.0,
+        half_arc: degrees(55.0),
+        poise: 28.0,
+        run: 1.9,
+    },
+    charge: None,
+    sidestep: None,
+    burst: None,
+    slam: None,
+    spell: None,
+    summons: None,
+    guard: None,
+    skirmish: None,
+    lob: None,
+    hook: Some(Hook {
+        nearest: 2.5,
+        furthest: 6.5,
+        windup: 0.85,
+        speed: 11.0,
+        damage: 0.35,
+        drag: 7.0,
+        recover: 1.5,
+        wait: 7.0,
+        // STAND-IN: the gaoler's chain, whirled and thrown.
+        tell: Call::new(SoundId::HeaveGuardian),
+        sound: Call::new(SoundId::SwingHeavy),
+    }),
+    trophies: &[],
+    wields: false,
+    xp: growth::GAOLER_XP,
+    pay: purse::GAOLER_PAY,
+    luck: 1.0,
+    // STAND-IN: the gaoler's body.
+    rig: &models::SKELETON_RIG,
+    sheds: Effect::Blood,
+    // STAND-IN: the gaoler's voice.
+    voice: SKELETON.voice,
+};
+
+/// The kinds laid out but not yet let into the dungeon: their rows are
+/// here to be built on, with stand-ins for a body and a voice, and no floor
+/// puts one anywhere.
+#[cfg(test)]
+pub(crate) const UNBORN: [EnemyKind; 4] = [
+    EnemyKind::Wight,
+    EnemyKind::Spider,
+    EnemyKind::Imp,
+    EnemyKind::Gaoler,
+];
+
 impl EnemyKind {
     /// Every kind, in the order they are declared.
-    pub const ALL: [EnemyKind; 10] = [
+    pub const ALL: [EnemyKind; 14] = [
         EnemyKind::Skeleton,
         EnemyKind::Rat,
         EnemyKind::Ghoul,
@@ -766,6 +1054,10 @@ impl EnemyKind {
         EnemyKind::BoneAbbot,
         EnemyKind::Broodmother,
         EnemyKind::CaveTroll,
+        EnemyKind::Wight,
+        EnemyKind::Spider,
+        EnemyKind::Imp,
+        EnemyKind::Gaoler,
     ];
 
     /// The kind's row.
@@ -781,6 +1073,10 @@ impl EnemyKind {
             EnemyKind::BoneAbbot => &BONE_ABBOT,
             EnemyKind::Broodmother => &BROODMOTHER,
             EnemyKind::CaveTroll => &CAVE_TROLL,
+            EnemyKind::Wight => &WIGHT,
+            EnemyKind::Spider => &SPIDER,
+            EnemyKind::Imp => &IMP,
+            EnemyKind::Gaoler => &GAOLER,
         }
     }
 
@@ -839,12 +1135,32 @@ impl EnemyKind {
         self.def().summons
     }
 
+    /// The shield this kind carries before it, if it has one.
+    pub fn guard(self) -> Option<Guard> {
+        self.def().guard
+    }
+
+    /// How this kind circles, darts in and springs back, if it does.
+    pub fn skirmish(self) -> Option<Skirmish> {
+        self.def().skirmish
+    }
+
+    pub fn lob(self) -> Option<Lob> {
+        self.def().lob
+    }
+
+    pub fn hook(self) -> Option<Hook> {
+        self.def().hook
+    }
+
     /// Seconds this kind works up to `feat` for, if it has it.
     pub fn feat_windup(self, feat: Feat) -> Option<f32> {
         match feat {
             Feat::Slam => self.slam().map(|s| s.windup),
             Feat::Spell => self.spell().map(|s| s.windup),
             Feat::Summons => self.summons().map(|s| s.windup),
+            Feat::Lob => self.lob().map(|l| l.windup),
+            Feat::Hook => self.hook().map(|h| h.windup),
         }
     }
 
@@ -945,7 +1261,11 @@ mod tests {
             | EnemyKind::TombGuardian
             | EnemyKind::BoneAbbot
             | EnemyKind::Broodmother
-            | EnemyKind::CaveTroll => 10,
+            | EnemyKind::CaveTroll
+            | EnemyKind::Wight
+            | EnemyKind::Spider
+            | EnemyKind::Imp
+            | EnemyKind::Gaoler => 14,
         };
         assert_eq!(EnemyKind::ALL.len(), count(EnemyKind::ALL[0]));
         for (i, kind) in EnemyKind::ALL.into_iter().enumerate() {
@@ -973,12 +1293,16 @@ mod tests {
             );
             assert!(def.xp > 0 && def.luck >= 1.0, "{kind:?}");
             let everywhere = def.rank == Rank::Ordinary;
-            assert!(
-                def.share.iter().all(|&s| (0.0..=1.0).contains(&s))
-                    && def.share.iter().any(|&s| s > 0.0)
-                    && (!everywhere || def.share.iter().all(|&s| s > 0.0)),
-                "{kind:?}"
-            );
+            if UNBORN.contains(&kind) {
+                assert!(def.share.iter().all(|&s| s == 0.0), "{kind:?}");
+            } else {
+                assert!(
+                    def.share.iter().all(|&s| (0.0..=1.0).contains(&s))
+                        && def.share.iter().any(|&s| s > 0.0)
+                        && (!everywhere || def.share.iter().all(|&s| s > 0.0)),
+                    "{kind:?}"
+                );
+            }
             // Only a boss leaves a trophy.
             assert_eq!(!def.trophies.is_empty(), def.rank == Rank::Boss, "{kind:?}");
             if let Some(slam) = def.slam {
@@ -1027,7 +1351,12 @@ mod tests {
                 .into_iter()
                 .filter(|k| k.def().rig.model == def.rig.model)
                 .count();
-            assert_eq!(bodies, 1, "{kind:?} shares its body");
+            // One yet to be born borrows a body.
+            let own = if UNBORN.contains(&kind) { 2 } else { 1 };
+            assert!(
+                bodies == own || UNBORN.iter().any(|k| k.def().rig.model == def.rig.model),
+                "{kind:?} shares its body"
+            );
             let v = def.voice;
             let calls = [v.tell, v.swing, v.rush, v.crash, v.sidestep, v.cry, v.idle];
             let burst = def.burst.map(|burst| burst.sound);

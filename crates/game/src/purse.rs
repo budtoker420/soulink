@@ -54,6 +54,14 @@ pub const RAT_PAY: Pay = Pay::new(0.12, 1, 4);
 pub const GHOUL_PAY: Pay = Pay::new(0.35, 1, 4);
 /// A bloat: a little more than a skeleton, as it is worth more experience.
 pub const BLOAT_PAY: Pay = Pay::new(0.4, 2, 5);
+/// A wight, as a bloat.
+pub const WIGHT_PAY: Pay = Pay::new(0.4, 2, 5);
+/// One spider of a nest: a nest pays about as a skeleton does.
+pub const SPIDER_PAY: Pay = Pay::new(0.16, 1, 5);
+/// An imp.
+pub const IMP_PAY: Pay = Pay::new(0.4, 1, 5);
+/// A gaoler, who has the keys and something put by.
+pub const GAOLER_PAY: Pay = Pay::new(0.5, 2, 6);
 /// An elite of any ordinary kind: always a purse.
 pub const ELITE_PAY: Pay = Pay::new(1.0, 6, 15);
 /// A sub-boss: a hoard.

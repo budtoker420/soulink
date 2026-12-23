@@ -322,7 +322,7 @@ impl World {
                     let one = 1.0 / Effect::Raise.def().count;
                     out.burst(Effect::Raise, over(at, 0.05), Vec3::Y, one);
                 }
-                Feat::Slam => {}
+                Feat::Slam | Feat::Lob | Feat::Hook => {}
             }
         }
     }

@@ -909,6 +909,8 @@ mod tests {
                 Feat::Slam => kind.slam().unwrap().tell,
                 Feat::Spell => kind.spell().unwrap().tell,
                 Feat::Summons => kind.summons().unwrap().tell,
+                Feat::Lob => kind.lob().unwrap().tell,
+                Feat::Hook => kind.hook().unwrap().tell,
             };
             for v in 0..call.id.variants() {
                 let xs = call.id.render(v);

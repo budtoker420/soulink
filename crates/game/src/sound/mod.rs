@@ -920,6 +920,23 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
             Event::AllyFell { kind, pos } => {
                 out.push(Cue::new(kind.def().voice.death).at(pos).gain(0.5));
             }
+            // A blow turned by a shield: the shield's own sound, over the
+            // blow's.
+            Event::EnemyGuarded { kind, pos } => {
+                out.extend(kind.guard().map(|g| g.sound.cue().at(pos)));
+            }
+            // STAND-IN: the wight's guard breaking. Its reel says so too.
+            Event::EnemyGuardBroken { .. } => {}
+            // A gob of fire landing.
+            Event::LobLanded { kind, pos, .. } => {
+                out.extend(kind.lob().map(|l| l.sound.cue().at(pos)));
+            }
+            // STAND-IN: the player burned by a floor on fire.
+            Event::Burned { .. } => {}
+            // STAND-IN: the gaoler's hook biting, falling and letting go.
+            Event::Hooked { .. } => {}
+            Event::HookFell { .. } => {}
+            Event::HookFreed { .. } => {}
             // Gathering itself to charge: the warning a player looking
             // elsewhere gets, in a voice of its own and not its tell, and
             // played louder than any tell so that it carries across a room.
@@ -944,6 +961,8 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
                     Feat::Slam => kind.slam().map(|s| s.tell),
                     Feat::Spell => kind.spell().map(|s| s.tell),
                     Feat::Summons => kind.summons().map(|s| s.tell),
+                    Feat::Lob => kind.lob().map(|l| l.tell),
+                    Feat::Hook => kind.hook().map(|h| h.tell),
                 };
                 out.extend(tell.map(|call| call.cue().at(pos)));
             }
@@ -952,6 +971,10 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
                     Feat::Slam => kind.slam().map(|s| s.sound),
                     Feat::Spell => None,
                     Feat::Summons => kind.summons().map(|s| s.sound),
+                    // STAND-IN: the imp's throw. Its landing is told by
+                    // its own event.
+                    Feat::Lob => kind.lob().map(|_| kind.def().voice.swing),
+                    Feat::Hook => kind.hook().map(|h| h.sound),
                 };
                 out.extend(sound.map(|call| call.cue().at(pos)));
             }
@@ -3176,7 +3199,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(seen, 5);
+        assert_eq!(seen, 7);
         // The two that slam share the sound of it, the bigger one deeper.
         let slam = |kind| {
             one(Event::EnemyFeatDone {
@@ -3230,7 +3253,7 @@ mod tests {
         let kinds = EnemyKind::ALL;
         let props = every!(PropKind: Barrel, Crate, Urn, Table, Chair, Shelf, Coffer, Reliquary);
         let shots = every!(ShotKind: Arrow, Bolt, Bullet);
-        let feats = every!(Feat: Slam, Spell, Summons);
+        let feats = every!(Feat: Slam, Spell, Summons, Lob, Hook);
         let refusals = every!(Refusal: Cooldown, Stamina, Mana, Weapon);
         let strokes = every!(Stroke {
             Light: [1, 2, 3].map(|step| Stroke::Light { step }),
@@ -3324,6 +3347,17 @@ mod tests {
             }),
             AllyStruck: kinds.map(|kind| Event::AllyStruck { kind, pos }),
             AllyFell: kinds.map(|kind| Event::AllyFell { kind, pos }),
+            EnemyGuarded: kinds.map(|kind| Event::EnemyGuarded { kind, pos }),
+            EnemyGuardBroken: kinds.map(|kind| Event::EnemyGuardBroken { kind, pos }),
+            LobLanded: kinds.map(|kind| Event::LobLanded {
+                kind,
+                pos,
+                radius: 0.75
+            }),
+            Burned: damages.map(|damage| Event::Burned { damage }),
+            Hooked: kinds.map(|kind| Event::Hooked { kind, pos }),
+            HookFell: kinds.map(|kind| Event::HookFell { kind, pos }),
+            HookFreed: kinds.map(|kind| Event::HookFreed { kind, pos }),
         })
     }
 

@@ -35,6 +35,14 @@ pub const GHOUL_XP: u64 = 10;
 /// A bloat takes longer to fell than a skeleton, and has to be stepped back
 /// from after.
 pub const BLOAT_XP: u64 = 14;
+/// A wight: a guard to be broken before it can be hurt.
+pub const WIGHT_XP: u64 = 16;
+/// One spider of a nest of two or three.
+pub const SPIDER_XP: u64 = 6;
+/// An imp: little health, and trouble for as long as it is left alone.
+pub const IMP_XP: u64 = 12;
+/// A gaoler.
+pub const GAOLER_XP: u64 = 16;
 /// An elite is worth this many of the ordinary enemy it is a tougher kind of.
 pub const ELITE_XP: u64 = 3;
 /// A sub-boss: "a lot".

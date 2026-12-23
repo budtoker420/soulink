@@ -298,11 +298,22 @@ pub enum Feat {
     Spell,
     /// Calling lesser enemies up out of the floor.
     Summons,
+    /// Lobbing fire in a high arc at where the player stands (see [`Lob`]).
+    Lob,
+    /// Throwing a hook on a chain at a player who stands off (see
+    /// [`Hook`]).
+    Hook,
 }
 
 impl Feat {
     #[cfg(test)]
-    pub const ALL: [Feat; 3] = [Feat::Slam, Feat::Spell, Feat::Summons];
+    pub const ALL: [Feat; 5] = [
+        Feat::Slam,
+        Feat::Spell,
+        Feat::Summons,
+        Feat::Lob,
+        Feat::Hook,
+    ];
 }
 
 /// A blow on the floor whose shock runs out all round: getting behind it
@@ -371,6 +382,180 @@ pub struct Summons {
     /// What it sounds like calling, and what comes of it.
     pub tell: Call,
     pub sound: Call,
+}
+
+/// A shield carried before it. While it is up (see [`Enemy::guarding`]) a
+/// blow or a shot that comes at it from within [`Guard::half_arc`] of its
+/// facing is turned: only [`Guard::through`] of its damage is taken, and it
+/// lands on its footing instead, [`Guard::impact`] times as hard. A turned
+/// blow that empties its poise breaks the guard, and it reels wide open for
+/// [`Guard::broken`] seconds. The shield is up while it makes for the
+/// player and while it still follows them in its windup; it is down once
+/// its facing locks, through its blow and its recovery, while it reels, and
+/// before it has noticed anyone. So it is answered by breaking the guard,
+/// by getting behind it, or by striking as it strikes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Guard {
+    /// Radians either side of its facing that the shield covers.
+    pub half_arc: f32,
+    /// The share of a turned blow's damage that still gets through.
+    pub through: f32,
+    /// A turned blow lands on its footing this many times as hard.
+    pub impact: f32,
+    /// Seconds it reels once a turned blow has broken its footing.
+    pub broken: f32,
+    /// What a blow on the shield sounds like.
+    pub sound: Call,
+}
+
+/// The way of a kind that will not stand and trade blows. Awake, it keeps
+/// about [`Skirmish::ring`] tiles from the player and circles them, facing
+/// them all the while. Every [`Skirmish::wait`] seconds or so it darts in at
+/// its run, strikes, and whether or not the blow lands springs
+/// [`Skirmish::back`] tiles straight back out of reach. A player who closes
+/// with one that is circling is struck at there and then.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Skirmish {
+    /// Tiles from the player's middle it keeps to while it circles.
+    pub ring: f32,
+    /// Seconds it circles between one dart and the next; each waits up to a
+    /// quarter less or more, as its own seed has it, so a nest does not
+    /// come in as one.
+    pub wait: f32,
+    /// Tiles it springs back after its blow.
+    pub back: f32,
+}
+
+/// Fire lobbed in a high arc at where the player stands as its thrower's
+/// aim locks ([`AIMING`] of the windup). It is in the air for
+/// [`Lob::flight`] seconds, over the heads of whatever stands between, and
+/// where it comes down it bursts and leaves the floor burning (see
+/// [`Lobbed`] and [`Blaze`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Lob {
+    /// It lobs with the player at least this far off, in tiles...
+    pub nearest: f32,
+    /// ...and no further than this, in sight.
+    pub furthest: f32,
+    /// Seconds it gathers the fire first.
+    pub windup: f32,
+    /// Seconds the gob is in the air: the time to step out from under it.
+    pub flight: f32,
+    /// How far from where it lands the fire reaches, in tiles, to the
+    /// nearest side of a body.
+    pub radius: f32,
+    /// What the landing deals to whatever it lands on: its thrower's own
+    /// blow, multiplied by this.
+    pub damage: f32,
+    /// What the burning floor deals at each beat to whatever stands on it
+    /// (see [`BLAZE_BEAT`]): its thrower's blow, multiplied by this.
+    pub burn: f32,
+    /// Seconds the floor burns.
+    pub lasts: f32,
+    /// Seconds it is spent afterwards.
+    pub recover: f32,
+    /// Seconds after one before it can lob another.
+    pub wait: f32,
+    /// What it sounds like gathering, and landing.
+    pub tell: Call,
+    pub sound: Call,
+}
+
+/// A hook on a chain thrown at a player who stands off. It is whirled for
+/// [`Hook::windup`] seconds, following the player for [`AIMING`] of that,
+/// and then flies straight along its thrower's facing. It reaches the
+/// player as a blow does: dodged through, it passes them by; blocked or
+/// parried, it falls. If it lands it bites, and its thrower hauls them to
+/// its feet at [`Hook::drag`] tiles a second (see [`Mind::Hauling`] and
+/// [`Chain`]) and goes straight into its blow. One that falls, or flies its
+/// length and meets nothing, leaves its thrower dragging the chain back in
+/// for [`Hook::recover`] seconds.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Hook {
+    /// It throws with the player at least this far off, in tiles...
+    pub nearest: f32,
+    /// ...and no further than this, in sight, with a clear line to them.
+    pub furthest: f32,
+    /// Seconds it whirls the hook first: the warning.
+    pub windup: f32,
+    /// Tiles per second the hook flies.
+    pub speed: f32,
+    /// What it deals as it bites: its thrower's own blow, multiplied by
+    /// this.
+    pub damage: f32,
+    /// Tiles per second the hooked are hauled in.
+    pub drag: f32,
+    /// Seconds it is spent after a hook that caught nothing.
+    pub recover: f32,
+    /// Seconds after one before it can throw another.
+    pub wait: f32,
+    /// What it sounds like whirling, and thrown.
+    pub tell: Call,
+    pub sound: Call,
+}
+
+/// A hook that is out (see [`Hook`]), on the end of its thrower's chain.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Chain {
+    /// Where the hook is: flying, or in the player once it has caught.
+    pub tip: Vec2,
+    /// Where it was before the last tick, for smooth rendering between
+    /// ticks.
+    pub prev_tip: Vec2,
+    /// The way it was thrown: a unit vector on the ground.
+    pub dir: Vec2,
+    /// How far it has flown, in tiles.
+    pub out: f32,
+    /// It has bitten: the player is being hauled in.
+    pub caught: bool,
+    /// It has had its chance at the player (they dodged through it) and
+    /// flies on without another.
+    pub spent: bool,
+}
+
+/// Seconds between one toll of a burning floor and the next (see
+/// [`Blaze`]).
+pub const BLAZE_BEAT: f32 = 0.5;
+
+/// A gob of fire in the air (see [`Lob`]). The fight knows only when and
+/// where it comes down; the arc between is for the eye.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Lobbed {
+    /// The kind that threw it.
+    pub kind: EnemyKind,
+    /// Where it left the hand, and where it will land.
+    pub from: Vec2,
+    pub to: Vec2,
+    /// Seconds it takes over the whole way, and how many it has flown.
+    pub flight: f32,
+    pub t: f32,
+    /// How far the fire will reach from where it lands.
+    pub radius: f32,
+    /// What its landing deals, and each beat of the blaze it leaves.
+    pub damage: f32,
+    pub burn: f32,
+    /// Seconds the floor will burn.
+    pub lasts: f32,
+}
+
+/// A patch of floor on fire (see [`Lob`]). Every [`BLAZE_BEAT`] seconds
+/// from when it was lit it burns whatever stands on it, the player and
+/// enemies alike, bar the kind that lit it. It is no blow: nothing guards
+/// against it, though armour turns its share and a dodge passes through.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Blaze {
+    /// The kind that lit it, which it does not burn.
+    pub kind: EnemyKind,
+    pub pos: Vec2,
+    /// How far from its middle it burns, in tiles, to the nearest side of a
+    /// body.
+    pub radius: f32,
+    /// Seconds it was lit for, and how many it has left.
+    pub lasts: f32,
+    pub left: f32,
+    /// What it deals at each beat, and the seconds until the next.
+    pub burn: f32,
+    pub beat: f32,
 }
 
 /// What an enemy looses instead of striking: an arrow or a bolt.
@@ -490,6 +675,9 @@ pub enum Mind {
     /// until `t` reaches `length`. Then its poise is whole again and it
     /// goes back to the chase.
     Staggered { t: f32, length: f32 },
+    /// Its hook is out (see [`Hook`] and [`Enemy::chain`]), flying or
+    /// hauling the player in; `t` is how long it has been.
+    Hauling { t: f32 },
     /// Slain, and about to burst (see [`Burst`]) when `t` reaches its fuse.
     /// Only a kind that bursts is ever here; once it has, it is dying.
     Swelling { t: f32 },
@@ -569,7 +757,25 @@ pub struct Enemy {
     /// Seconds more it cannot find the player for the smoke in its eyes
     /// (see [`crate::smoke`]).
     pub lost: f32,
+    /// Seconds left of the jolt of a blow its shield turned (see
+    /// [`Guard`]). For the eye alone.
+    pub blocked: f32,
+    /// Seconds until it next darts in (see [`Skirmish::wait`]).
+    pub dart_wait: f32,
+    /// Which way round the player it is circling just now, 1 or -1, and 0
+    /// while it is not circling (see [`Enemy::circling`]).
+    pub sidle: f32,
+    /// Seconds until it can lob again (see [`Lob::wait`]).
+    pub lob_wait: f32,
+    /// Seconds until it can throw its hook again (see [`Hook::wait`]).
+    pub hook_wait: f32,
+    /// Its hook, while that is out (see [`Mind::Hauling`]).
+    pub chain: Option<Chain>,
 }
+
+/// Seconds the jolt of a blow on a shield shows for (see
+/// [`Enemy::blocked`]).
+pub const BLOCKED_TIME: f32 = 0.2;
 
 /// The way a blow drove an enemy, and how much of its full health it took,
 /// 0 to 1: that of all of them where one tick brought several.
@@ -614,7 +820,32 @@ impl Enemy {
             wound: None,
             ails: crate::poison::Ails::default(),
             lost: 0.0,
+            blocked: 0.0,
+            dart_wait: 0.0,
+            sidle: 0.0,
+            lob_wait: 0.0,
+            hook_wait: 0.0,
+            chain: None,
         }
+    }
+
+    /// Whether its shield is up (see [`Guard`]): it has one, is on its
+    /// feet and awake, and is making for the player or still following
+    /// them in its windup.
+    pub fn guarding(&self) -> bool {
+        self.kind.guard().is_some()
+            && self.rising <= 0.0
+            && match self.mind {
+                Mind::Chasing => true,
+                Mind::WindingUp { .. } => !self.committed(),
+                _ => false,
+            }
+    }
+
+    /// Which way round the player it is circling, 1 or -1, while it is
+    /// (see [`Skirmish`]). It faces the player all the while.
+    pub fn circling(&self) -> Option<f32> {
+        (self.mind == Mind::Chasing && self.sidle != 0.0).then_some(self.sidle)
     }
 
     /// How far through working up to a feat it is, 0 to 1, and which (see
@@ -2379,6 +2610,50 @@ pub enum Event {
         feat: Feat,
         pos: Vec2,
     },
+    /// A blow or a shot of the player's side was turned by the shield of
+    /// an enemy at `pos` (see [`Guard`]). It comes in place of nothing: the
+    /// blow's [`Event::Struck`] follows as for any blow.
+    EnemyGuarded {
+        kind: EnemyKind,
+        pos: Vec2,
+    },
+    /// A blow on its shield broke the footing of an enemy at `pos`, and
+    /// its guard with it. Its [`Event::EnemyStaggered`] comes just before.
+    EnemyGuardBroken {
+        kind: EnemyKind,
+        pos: Vec2,
+    },
+    /// A gob of fire came down at `pos` and lit the floor `radius` round it
+    /// (see [`Lob`]). What it landed on follows: the player's own events,
+    /// then an [`Event::Struck`] for each enemy caught.
+    LobLanded {
+        kind: EnemyKind,
+        pos: Vec2,
+        radius: f32,
+    },
+    /// A burning floor took its toll of the player (see [`Blaze`]):
+    /// `damage` of it got past their armour.
+    Burned {
+        damage: f32,
+    },
+    /// An enemy's hook bit into the player, who stood at `pos` (see
+    /// [`Hook`]). The player's own events for the blow come just before.
+    Hooked {
+        kind: EnemyKind,
+        pos: Vec2,
+    },
+    /// An enemy's hook fell at `pos`: blocked, parried, stopped by a wall,
+    /// or at the end of its chain with nothing caught.
+    HookFell {
+        kind: EnemyKind,
+        pos: Vec2,
+    },
+    /// The hooked player came free at `pos`: hauled all the way in, torn
+    /// loose by a dodge, or let go by a thrower that reeled or fell.
+    HookFreed {
+        kind: EnemyKind,
+        pos: Vec2,
+    },
     /// An enemy already slain burst at `pos` (see [`Burst`]). What it did
     /// follows: the player's own events, then an [`Event::Struck`] for each
     /// enemy caught.
@@ -2941,6 +3216,10 @@ pub struct Combat {
     pub fighter: Fighter,
     /// Arrows and bolts in flight.
     pub shots: Vec<Shot>,
+    /// Gobs of fire in the air (see [`Lob`]).
+    pub lobs: Vec<Lobbed>,
+    /// Patches of floor on fire.
+    pub blazes: Vec<Blaze>,
     /// Those who fight on the player's side (see [`crate::allies`]).
     pub crew: Crew,
     /// Elites are this share more common than the depth makes them (a
@@ -4382,7 +4661,7 @@ impl Combat {
                     let windup = e.kind.feat_windup(feat).unwrap_or(0.0);
                     let follows = match feat {
                         Feat::Slam => TRACKING,
-                        Feat::Spell => AIMING,
+                        Feat::Spell | Feat::Lob | Feat::Hook => AIMING,
                         Feat::Summons => 0.0,
                     };
                     if t < windup * follows {
@@ -4480,7 +4759,13 @@ impl Combat {
                             callers.push(index);
                             e.end_feat(feat, summons.recover);
                         }
+                        // Laid out, and yet to be given their rules.
+                        Feat::Lob | Feat::Hook => e.mind = Mind::Chasing,
                     }
+                }
+                Mind::Hauling { .. } => {
+                    e.chain = None;
+                    e.mind = Mind::Chasing;
                 }
                 Mind::Staggered { t, length } => {
                     let t = t + dt;
