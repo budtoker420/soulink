@@ -3067,113 +3067,378 @@ mod tests {
         assert!(tier(SoundId::Slam) > tier(SoundId::Crash));
     }
 
-    #[test]
-    fn cues_keep_pitches_natural() {
-        let p = Vec2::new(1.0, 2.0);
-        let mut events = vec![
-            Event::SwingStarted,
-            Event::SwingMissed,
-            Event::OutOfMana,
-            Event::PlayerDied,
-            Event::DodgeStarted,
-            Event::Parried,
-            Event::GuardBroken,
-            Event::OutOfStamina,
-            Event::PlayerHit { damage: 30.0 },
-            Event::Blocked { damage: 5.0 },
-        ];
-        for kind in [ShotKind::Arrow, ShotKind::Bolt] {
-            events.push(Event::ShotFired { kind });
-            events.push(Event::ShotHit { kind, pos: p });
-            events.push(Event::ShotSpent { kind, pos: p });
-        }
-        for enchant in Enchant::ALL {
-            events.push(Event::Proc { enchant });
-        }
-        for skill in Skill::ALL {
-            events.push(Event::SkillStarted { skill });
-            events.push(Event::SkillLanded { skill, pos: p });
-            for why in [
-                Refusal::Cooldown,
-                Refusal::Weapon,
-                Refusal::Stamina,
-                Refusal::Mana,
-            ] {
-                events.push(Event::SkillRefused { skill, why });
-            }
-        }
-        for kind in PropKind::ALL {
-            events.push(Event::PropStruck { kind, pos: p });
-            events.push(Event::PropBroken {
+    /// One or more of every variant of an enum, as they are listed: bare
+    /// names after a colon, or each with its samples in braces. Leaving a
+    /// variant out does not build, so a new one cannot go unheard here.
+    macro_rules! every {
+        ($kind:ident: $($variant:ident),+ $(,)?) => {
+            every!($kind { $($variant: [$kind::$variant],)+ })
+        };
+        ($kind:ident { $($variant:ident: $samples:expr),+ $(,)? }) => {{
+            let named = |x: &$kind| match x {
+                $($kind::$variant { .. } => stringify!($variant),)+
+            };
+            let mut all: Vec<$kind> = Vec::new();
+            $(
+                let samples: Vec<$kind> = $samples.into_iter().collect();
+                assert!(!samples.is_empty(), "no {}", stringify!($variant));
+                for x in &samples {
+                    assert_eq!(named(x), stringify!($variant), "{x:?} is misfiled");
+                }
+                all.extend(samples);
+            )+
+            all
+        }};
+    }
+
+    /// Whatever is held, as far as its sound goes.
+    fn every_hand() -> Vec<Hand> {
+        every!(Hand: Fists, Light, Heavy, Knife, Bow, Staff, Wand)
+    }
+
+    /// Every event there is, with every kind of thing it can tell of and
+    /// its numbers small and large.
+    fn every_event() -> Vec<Event> {
+        let pos = Vec2::new(1.0, 2.0);
+        let loot_seed = 0;
+        let kinds = EnemyKind::ALL;
+        let props = every!(PropKind: Barrel, Crate, Urn, Table, Chair, Shelf, Coffer, Reliquary);
+        let shots = every!(ShotKind: Arrow, Bolt, Bullet);
+        let feats = every!(Feat: Slam, Spell, Summons);
+        let refusals = every!(Refusal: Cooldown, Stamina, Mana, Weapon);
+        let strokes = every!(Stroke {
+            Light: [1, 2, 3].map(|step| Stroke::Light { step }),
+            Finisher: [Stroke::Finisher],
+            Heavy: [0.0, 0.5, 1.0].map(|charge| Stroke::Heavy { charge }),
+        });
+        let damages = [0.0, 3.0, 15.0, 1e6];
+        let shares = [0.0, 0.2, 0.5, 1.0];
+        let featured = || {
+            let of = |kind| feats.iter().map(move |&feat| (kind, feat));
+            kinds.into_iter().flat_map(of)
+        };
+        every!(Event {
+            SwingStarted: [Event::SwingStarted],
+            SwingHit: strokes.iter().map(|&stroke| Event::SwingHit {
+                damage: 9.0,
+                stroke
+            }),
+            SwingMissed: [Event::SwingMissed],
+            EnemyNoticed: kinds.map(|kind| Event::EnemyNoticed { kind, pos }),
+            Struck: kinds.map(|kind| Event::Struck { kind, pos }),
+            EnemyWindup: kinds.map(|kind| Event::EnemyWindup { kind, pos }),
+            EnemyCommitted: kinds.map(|kind| Event::EnemyCommitted { kind, pos }),
+            EnemyBlow: kinds.map(|kind| Event::EnemyBlow {
                 kind,
-                pos: p,
-                loot_seed: 0,
-            });
-        }
-        for kind in EnemyKind::ALL {
-            events.push(Event::Struck { kind, pos: p });
-            events.push(Event::EnemyNoticed { kind, pos: p });
-            events.push(Event::EnemyWindup { kind, pos: p });
-            events.push(Event::EnemyCommitted { kind, pos: p });
-            events.push(Event::EnemyStaggered { kind, pos: p });
-            events.push(Event::EnemyBraced { kind, pos: p });
-            events.push(Event::EnemyCharged { kind, pos: p });
-            events.push(Event::EnemyCrashed { kind, pos: p });
-            events.push(Event::EnemySidestepped { kind, pos: p });
-            events.push(Event::EnemyBurst { kind, pos: p });
-            for feat in Feat::ALL {
-                events.push(Event::EnemyFeat { kind, feat, pos: p });
-                events.push(Event::EnemyFeatDone { kind, feat, pos: p });
-            }
-            for elite in [false, true] {
-                events.push(Event::EnemyDied {
+                pos,
+                reached: true
+            }),
+            EnemyShot: shots.iter().map(|&shot| Event::EnemyShot {
+                kind: EnemyKind::Skeleton,
+                shot,
+                pos,
+            }),
+            EnemyBraced: kinds.map(|kind| Event::EnemyBraced { kind, pos }),
+            EnemyCharged: kinds.map(|kind| Event::EnemyCharged { kind, pos }),
+            EnemyCrashed: kinds.map(|kind| Event::EnemyCrashed { kind, pos }),
+            EnemySidestepped: kinds.map(|kind| Event::EnemySidestepped { kind, pos }),
+            EnemyStaggered: kinds.map(|kind| Event::EnemyStaggered { kind, pos }),
+            EnemyFeat: featured().map(|(kind, feat)| Event::EnemyFeat { kind, feat, pos }),
+            EnemyFeatDone: featured().map(|(kind, feat)| Event::EnemyFeatDone { kind, feat, pos }),
+            EnemyBurst: kinds.map(|kind| Event::EnemyBurst { kind, pos }),
+            Poisoned: shares.map(|share| Event::Poisoned {
+                kind: EnemyKind::Ghoul,
+                pos,
+                share,
+            }),
+            PoisonBit: kinds.map(|kind| Event::PoisonBit { kind, pos }),
+            SmokeBurst: [Event::SmokeBurst { pos }],
+            EnemyDied: kinds.into_iter().flat_map(|kind| {
+                [false, true].map(|elite| Event::EnemyDied {
                     kind,
                     elite,
-                    pos: p,
-                    loot_seed: 0,
-                });
+                    pos,
+                    loot_seed,
+                })
+            }),
+            PlayerHit: damages.map(|damage| Event::PlayerHit { damage }),
+            PlayerDied: [Event::PlayerDied],
+            Finisher: [Event::Finisher],
+            HeavySwing: [0.0, 1.0].map(|charge| Event::HeavySwing { charge }),
+            DodgeStarted: [Event::DodgeStarted],
+            Evaded: [Event::Evaded],
+            Blocked: damages.map(|damage| Event::Blocked { damage }),
+            Parried: [Event::Parried],
+            GuardBroken: [Event::GuardBroken],
+            OutOfStamina: [Event::OutOfStamina],
+            ShotFired: shots.iter().map(|&kind| Event::ShotFired { kind }),
+            Gunshot: [Event::Gunshot { pos, dir: Vec2::X }],
+            ShotHit: shots.iter().map(|&kind| Event::ShotHit { kind, pos }),
+            ShotSpent: shots.iter().map(|&kind| Event::ShotSpent { kind, pos }),
+            OutOfMana: [Event::OutOfMana],
+            SkillStarted: Skill::ALL.map(|skill| Event::SkillStarted { skill }),
+            SkillLanded: Skill::ALL.map(|skill| Event::SkillLanded { skill, pos }),
+            SkillRefused: Skill::ALL.into_iter().flat_map(|skill| {
+                refusals
+                    .iter()
+                    .map(move |&why| Event::SkillRefused { skill, why })
+            }),
+            PropStruck: props.iter().map(|&kind| Event::PropStruck { kind, pos }),
+            PropBroken: props.iter().map(|&kind| Event::PropBroken {
+                kind,
+                pos,
+                loot_seed
+            }),
+            Proc: Enchant::ALL.map(|enchant| Event::Proc { enchant }),
+            AllyRose: kinds.map(|kind| Event::AllyRose { kind, pos }),
+            AllyBlow: kinds.map(|kind| Event::AllyBlow {
+                kind,
+                pos,
+                landed: true
+            }),
+            AllyStruck: kinds.map(|kind| Event::AllyStruck { kind, pos }),
+            AllyFell: kinds.map(|kind| Event::AllyFell { kind, pos }),
+        })
+    }
+
+    /// That the live game can play `cue`: at a pitch it may have, a level
+    /// and a moment that are numbers, and a sound the bank holds. `whence`
+    /// says what made it.
+    fn assert_playable(cue: Cue, whence: &str) {
+        let Cue { id, rate, .. } = cue;
+        assert!(rate > 0.0 && rate <= MAX_REPITCH, "{whence}: {cue:?}");
+        assert!(
+            !is_voice(id) || VOICE_RATES.contains(&rate),
+            "{whence}: {cue:?}"
+        );
+        assert!(cue.gain.is_finite() && cue.gain > 0.0, "{whence}: {cue:?}");
+        assert!(
+            cue.delay.is_finite() && cue.delay >= 0.0,
+            "{whence}: {cue:?}"
+        );
+        assert_eq!(SoundId::ALL.get(id.index()), Some(&id), "{whence}: {id:?}");
+        assert!(id.variants() > 0, "{whence}: {id:?}");
+    }
+
+    /// The live game builds its cues only with a sound device open, so this
+    /// is where a cue that cannot be played has to be found.
+    #[test]
+    fn every_event_in_every_hand_makes_cues_that_can_be_played() {
+        let pos = Vec2::new(1.0, 2.0);
+        let events = every_event();
+        // What may stand before an event in its tick and change how it is
+        // heard: a swing, a skill taking effect, and bodies and props
+        // struck, more of them than are heard at once.
+        let struck = EnemyKind::ALL.map(|kind| Event::Struck { kind, pos });
+        let knocked = PropKind::ALL.map(|kind| Event::PropStruck { kind, pos });
+        let mut before: Vec<Vec<Event>> = vec![
+            vec![],
+            vec![Event::SwingStarted],
+            struck.to_vec(),
+            knocked.to_vec(),
+            [&struck[..], &knocked[..]].concat(),
+        ];
+        for skill in Skill::ALL {
+            let landed = Event::SkillLanded { skill, pos };
+            before.push(vec![landed]);
+            before.push([&[landed], &struck[..], &knocked[..]].concat());
+        }
+        for hand in every_hand() {
+            for event in &events {
+                for before in &before {
+                    // Several of it in one tick: the later ones are heard
+                    // softer and after the first, or not at all.
+                    for times in [1, 5] {
+                        let mut tick = before.clone();
+                        tick.extend(std::iter::repeat_n(*event, times));
+                        for cue in cues_for(&tick, hand) {
+                            assert_playable(cue, &format!("{hand:?} {event:?}"));
+                        }
+                    }
+                }
+            }
+            // And the whole lot in one tick.
+            for cue in cues_for(&events, hand) {
+                assert_playable(cue, &format!("{hand:?}, everything at once"));
             }
         }
-        let strokes = [
-            Stroke::Light { step: 1 },
-            Stroke::Finisher,
-            Stroke::Heavy { charge: 1.0 },
+    }
+
+    /// The sounds made outside the fight, and by every builder of a cue on
+    /// its own. The builders are looked up in this file, so a new one has
+    /// to be put here too.
+    #[test]
+    fn every_other_cue_can_be_played() {
+        use crate::{items::ItemId, potions::Drink, town::Role, traits::Loosed};
+        let pos = Vec2::new(1.0, 2.0);
+        let roles = every!(Role: Merchant, Trainer, Jeweller, Smuggler);
+        let loosed = every!(Loosed: Frenzy, TooLittle, Nothing);
+        let drinks = every!(Drink {
+            Drank: [Drink::Drank("Health Potion".into())],
+            Refused: [Drink::Refused("You are not hurt")],
+            Nothing: [Drink::Nothing],
+        });
+        let used = every!(Used {
+            Nothing: [Used::Nothing],
+            Took: [Used::Took(ItemId(1))],
+            PackFull: [Used::PackFull],
+            // One that is there, and one that is not.
+            OpenedChest: [0, 9].map(Used::OpenedChest),
+            Stairs: [Used::Stairs],
+            SecretDoor: [Used::SecretDoor(2, 2)],
+            Sealed: [Used::Sealed],
+            Portal: [Used::Portal],
+            Dealt: roles.iter().map(|&role| Used::Dealt(role)),
+            TurnedAway: roles.iter().map(|&role| Used::TurnedAway(role)),
+        });
+        let refusals = every!(Refusal: Cooldown, Stamina, Mana, Weapon);
+        let chests = [Chest::new((3, 4), 0)];
+        let hands = every_hand();
+        let skilled = |cue: fn(Skill, Hand) -> Option<Cue>| {
+            let of = |&hand: &Hand| Skill::ALL.map(|skill| cue(skill, hand));
+            hands.iter().flat_map(of).flatten().collect()
+        };
+        let one = |cue: Cue| vec![cue];
+        let maybe = |cue: Option<Cue>| cue.into_iter().collect::<Vec<_>>();
+        let made: Vec<(&str, Vec<Cue>)> = vec![
+            (
+                "prop_cue",
+                PropKind::ALL
+                    .into_iter()
+                    .flat_map(|kind| [false, true].map(|broken| prop_cue(kind, pos, broken)))
+                    .collect(),
+            ),
+            (
+                "swing_cue",
+                hands
+                    .iter()
+                    .flat_map(|&hand| [false, true].map(|big| swing_cue(hand, big)))
+                    .collect(),
+            ),
+            (
+                "whirl_cue",
+                hands.iter().map(|&hand| whirl_cue(hand)).collect(),
+            ),
+            ("skill_started_cue", skilled(skill_started_cue)),
+            ("skill_landed_cue", skilled(skill_landed_cue)),
+            (
+                "skill_refused_cue",
+                refusals.into_iter().filter_map(skill_refused_cue).collect(),
+            ),
+            (
+                "use_cue",
+                used.into_iter()
+                    .filter_map(|used| use_cue(used, &chests))
+                    .collect(),
+            ),
+            ("drink_cue", drinks.iter().filter_map(drink_cue).collect()),
+            ("level_up_cue", maybe(level_up_cue())),
+            (
+                "loose_cue",
+                loosed.into_iter().filter_map(loose_cue).collect(),
+            ),
+            ("surge_cue", maybe(surge_cue())),
+            ("flintlock_ready_cue", one(flintlock_ready_cue())),
+            ("flintlock_dry_cue", one(flintlock_dry_cue())),
+            (
+                "enchant_cue",
+                Enchant::ALL.into_iter().filter_map(enchant_cue).collect(),
+            ),
+            ("portal_open_cue", maybe(portal_open_cue(pos))),
+            ("portal_cue", maybe(portal_cue())),
+            (
+                "coins_cue",
+                [0, 1, 7, FEW_COINS - 1, FEW_COINS, HEAP_OF_COINS, u64::MAX]
+                    .into_iter()
+                    .filter_map(coins_cue)
+                    .collect(),
+            ),
+            ("train_cue", maybe(train_cue())),
+            (
+                "greet_cue",
+                roles
+                    .iter()
+                    .filter_map(|&role| greet_cue(role, pos))
+                    .collect(),
+            ),
+            ("turned_away_cue", maybe(turned_away_cue(pos))),
         ];
-        let hands = [
-            Hand::Fists,
-            Hand::Light,
-            Hand::Heavy,
-            Hand::Bow,
-            Hand::Staff,
-            Hand::Wand,
-        ];
-        for hand in hands {
-            let mut all: Vec<Cue> = Vec::new();
-            for e in &events {
-                all.extend(cues_for(std::slice::from_ref(e), hand));
-                all.extend(cues_for(&[Event::SwingStarted, *e], hand));
+        for (name, cues) in &made {
+            assert!(!cues.is_empty(), "{name} was not heard");
+            for &cue in cues {
+                assert_playable(cue, name);
             }
-            for stroke in strokes {
-                all.extend(cues_for(
-                    &[
-                        Event::Struck {
-                            kind: EnemyKind::Brute,
-                            pos: p,
-                        },
-                        Event::SwingHit {
-                            damage: 9.0,
-                            stroke,
-                        },
-                    ],
-                    hand,
-                ));
-            }
-            for c in all {
-                assert!(c.rate <= MAX_REPITCH, "{hand:?} {c:?}");
-                assert!(
-                    !is_voice(c.id) || VOICE_RATES.contains(&c.rate),
-                    "{hand:?} {c:?}"
-                );
+        }
+        let source = include_str!("mod.rs");
+        let (code, _) = source.split_once("mod tests {").expect("these tests");
+        let builders: Vec<&str> = code
+            .lines()
+            .filter_map(|line| line.trim_start_matches("pub ").strip_prefix("fn "))
+            .filter_map(|line| line.split('(').next())
+            .filter(|name| name.ends_with("_cue"))
+            .collect();
+        assert_eq!(builders.len(), made.len(), "{builders:?}");
+        for name in builders {
+            assert!(made.iter().any(|m| m.0 == name), "{name} is not heard here");
+        }
+        // Every sound there is, as it is played with nothing said about it.
+        for id in SoundId::ALL {
+            assert_playable(Cue::new(id), "a plain cue");
+        }
+    }
+
+    /// The dungeon's own noise and the Town's, at any depth, with every
+    /// kind of creature to be heard idling.
+    #[test]
+    fn everything_the_ambience_asks_for_can_be_played() {
+        let near = Vec2::new(1.0, 2.0);
+        let places = ambience::Places {
+            torches: (0..6).map(|i| Vec2::new(i as f32, 1.0)).collect(),
+            drips: vec![near, Vec2::new(-3.0, 1.0)],
+            key: 1,
+        };
+        let portals = [near, Vec2::ZERO, Vec2::new(4.0, 0.0)];
+        let mut dice = Rng::for_floor(1, 0, 2);
+        for (i, kind) in EnemyKind::ALL.into_iter().enumerate() {
+            for (elite, town) in [(false, false), (true, false), (false, true)] {
+                let depth = 1 + 6 * i as u32;
+                let enemies = [crate::combat::Enemy::new(kind, elite, depth, near)];
+                let around = ambience::Around {
+                    listener: Listener {
+                        pos: Vec2::ZERO,
+                        yaw: 0.0,
+                    },
+                    depth,
+                    places: &places,
+                    enemies: &enemies,
+                    town,
+                    portals: &portals,
+                };
+                let whence = format!("{kind:?} at {depth}, town {town}");
+                let mut state = ambience::Ambience::default();
+                let mut heard = Vec::new();
+                // Ticks long enough that something falls due on each.
+                for _ in 0..40 {
+                    let orders = state.tick(&around, 10.0, &mut dice, |_| false);
+                    for bed in orders.beds {
+                        assert!(bed.slot < engine::audio::BEDS, "{whence}: {bed:?}");
+                        assert!(bed.gain.is_finite() && bed.gain >= 0.0, "{whence}: {bed:?}");
+                        assert!(
+                            bed.rate > 0.0 && bed.rate <= MAX_REPITCH,
+                            "{whence}: {bed:?}"
+                        );
+                        if let Some((id, v)) = bed.what {
+                            assert_eq!(LoopId::ALL.get(id.index()), Some(&id));
+                            assert!(v < id.variants(), "{whence}: {bed:?}");
+                        }
+                    }
+                    for spot in orders.spots {
+                        assert_playable(spot.cue, &whence);
+                        assert!(spot.heard.gain.is_finite(), "{whence}: {spot:?}");
+                        heard.push(spot.cue.id);
+                    }
+                }
+                assert_eq!(heard.contains(&kind.def().voice.idle.id), !town, "{whence}");
             }
         }
     }
