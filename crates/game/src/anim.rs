@@ -2270,11 +2270,19 @@ fn idle(who: impl Into<Figure>, clock: f32) -> Pose {
 /// hard, and drawing itself up as it mends, to stand as it does at any other
 /// time once it is whole. `clock` is this enemy's own.
 fn mending(who: impl Into<Figure>, missing: f32, clock: f32) -> Pose {
-    // Half dead or worse it is bowed as far as it goes.
+    // Half dead or worse it is bowed as far as it goes, which is not as
+    // far as one that has set itself behind a blow: any lower, and what the
+    // bigger of them carry is through the floor. It is its head that hangs.
     let bowed = smooth(2.0 * missing);
-    let breath = (clock * 6.0).sin();
-    set_for(idle(who, clock), bowed * (1.5 + 0.35 * breath))
+    let breath = (clock * MEND_BREATH).sin();
+    let k = bowed * (0.85 + 0.15 * breath);
+    let mut pose = set_for(idle(who, clock), 0.6 * k);
+    pose.nod += 0.45 * k;
+    pose
 }
+
+/// How fast one that is mending breathes, in radians a second.
+const MEND_BREATH: f32 = 6.0;
 
 /// Winding up a blow, `p` of the way (0 to 1): draw back, then bring it
 /// down so that it arrives at 1. Once its facing locks (at [`TRACKING`])
@@ -2543,7 +2551,7 @@ pub fn pose_of(enemy: &Enemy, time: f32, seed: usize) -> Pose {
 }
 
 /// The poses [`named`] knows.
-pub const POSE_NAMES: [&str; 24] = [
+pub const POSE_NAMES: [&str; 25] = [
     "stand",
     "walk",
     "stride",
@@ -2568,6 +2576,7 @@ pub const POSE_NAMES: [&str; 24] = [
     "spell",
     "summons-up",
     "summons",
+    "mend",
 ];
 
 /// One of a kind's poses by name (see [`POSE_NAMES`]), for looking at it
@@ -2576,7 +2585,8 @@ pub const POSE_NAMES: [&str; 24] = [
 /// `gather` and `brace` the two parts of gathering itself to charge;
 /// `swell` the moment before a slain bloat bursts; `slam`, `spell` and
 /// `summons` a boss's feats as they come off, and with `-up` the moment
-/// before.
+/// before; `mend` a boss home again and at its lowest, before it has mended
+/// (see [`Mind::Returning`]).
 pub fn named(who: impl Into<Figure>, name: &str) -> Option<Pose> {
     let who: Figure = who.into();
     let kind = who.kind;
@@ -2610,6 +2620,8 @@ pub fn named(who: impl Into<Figure>, name: &str) -> Option<Pose> {
         "spell" => let_go(who, Feat::Spell),
         "summons-up" => worked_up(who, Feat::Summons),
         "summons" => let_go(who, Feat::Summons),
+        // At the bottom of a breath, as low as it ever is.
+        "mend" => mending(who, 1.0, FRAC_PI_2 / MEND_BREATH),
         _ => return None,
     })
 }
@@ -3679,7 +3691,10 @@ mod tests {
         let clock = time + seed as f32 * 2.4;
         for kind in KINDS.into_iter().filter(|k| k.is_boss()) {
             let j = joints_of(kind);
-            let head = |pose: &Pose| part_transforms(&j, pose)[part::HEAD].transform_point3(j.neck);
+            // The crown of its head, a hand above its neck: it is its head
+            // that hangs.
+            let crown = j.neck + Vec3::Y * 0.2;
+            let head = |pose: &Pose| part_transforms(&j, pose)[part::HEAD].transform_point3(crown);
             let mut e = enemy(kind, Mind::Returning { t: 1.0 });
             // On its way: its run, twice as quick as after a player, and the
             // same whether or not it was running as it turned.

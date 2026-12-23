@@ -115,7 +115,8 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
                         stride, run, windup, strike, through, gather, brace,
                         charge, hurt, stagger, swell, dying, dead, and for a
                         boss's feats slam, spell and summons, each also
-                        with -up for the moment before; windup-2, strike-2
+                        with -up for the moment before, and mend for one
+                        home again and mending; windup-2, strike-2
                         and through-2 are the other way a sword or a spear
                         is used); without
                         --model, with --swing: picture an active skill instead of a
