@@ -86,7 +86,7 @@ const FLESH: [f32; 3] = [0.44, 0.475, 0.375];
 /// The same gone to leather, where it is drawn tightest and has browned.
 const CURED: [f32; 3] = [0.33, 0.275, 0.19];
 /// Mail that has been wet for years: rust with a little iron left in it.
-const RUSTED: [f32; 3] = [0.36, 0.235, 0.15];
+const RUSTED: [f32; 3] = [0.29, 0.228, 0.17];
 const IRON_COLOUR: [f32; 3] = [0.26, 0.255, 0.245];
 const IRON_WORN: [f32; 3] = [1.5, 1.42, 1.3];
 /// Old oak, greyed.
@@ -148,7 +148,7 @@ fn rusted_mail(a: &At, seed: u32) -> [f32; 3] {
     col = mix(
         col,
         scale(RUST, 0.62),
-        0.7 * smoothstep(0.5, 0.75, fbm(a.nx, a.ny, 10, 3, seed + 3)),
+        0.42 * smoothstep(0.5, 0.75, fbm(a.nx, a.ny, 10, 3, seed + 3)),
     );
     scale(col, 0.35 + 0.72 * ring)
 }
@@ -234,7 +234,7 @@ fn scalp(a: &At) -> [f32; 3] {
 /// The hat's bowl from its crown (t = 0) down: hammered iron, two riveted
 /// straps over it, a long dent in one side, rust run down it.
 fn helm(a: &At) -> [f32; 3] {
-    let mut col = metal(a, IRON_COLOUR, 0.55, 1540);
+    let mut col = metal(a, IRON_COLOUR, 0.25, 1540);
     let mut k = 0.72 + 0.4 * (1.0 - a.t());
     let pitch = a.w / 4.0;
     let d = (a.u + pitch / 2.0).rem_euclid(pitch) - pitch / 2.0;
@@ -247,7 +247,11 @@ fn helm(a: &At) -> [f32; 3] {
     let hit = blob(a.round(DENT[0]), a.v - DENT[1] * a.h, 6.0, 6.5);
     k *= 1.0 - 0.45 * hit + 0.3 * band(hit, 0.12, 0.05, 0.1);
     let streak = noise2(a.nx, a.ny, 48, 3, 1545);
-    col = mix(col, RUST, 0.55 * smoothstep(0.55, 0.78, streak) * a.t());
+    col = mix(
+        col,
+        scale(RUST, 0.8),
+        0.4 * smoothstep(0.55, 0.78, streak) * a.t(),
+    );
     col = mix(
         col,
         SOOT,
@@ -263,7 +267,7 @@ pub const DENT: [f32; 2] = [0.64, 0.5];
 
 /// The brim, from the bowl (t = 0) to a rolled edge, chipped and rusted.
 fn brim(a: &At) -> [f32; 3] {
-    let col = metal(a, IRON_COLOUR, 0.65, 1550);
+    let col = metal(a, IRON_COLOUR, 0.3, 1550);
     let mut k = 0.62 + 0.36 * a.t();
     k *= 1.0 - 0.4 * band(a.v, 0.3, 0.3, 0.8);
     k += 0.3 * band(a.t(), 0.9, 0.05, 0.06);
@@ -513,7 +517,7 @@ fn shield(a: &At) -> [f32; 3] {
     col = scale(col, k);
     // The iron: the rim, and the bands across.
     let rim_in = corner(u, v, w, h);
-    let mut iron = metal(a, IRON_COLOUR, 0.7, 1650);
+    let mut iron = metal(a, IRON_COLOUR, 0.4, 1650);
     let mut bound = 1.0 - smoothstep(2.1, 2.35, rim_in);
     let mut edge = (rim_in - 2.2).abs();
     let mut shadow = band(rim_in, 2.7, 0.2, 0.6);
@@ -628,7 +632,7 @@ pub fn wight_skin() -> Image {
         Patch::new(FOOT, true, foot),
         Patch::new(BLADE, false, blade),
         Patch::new(HILT, true, hilt),
-        Patch::new(IRON, true, |a| metal(a, IRON_COLOUR, 0.6, 1695)),
+        Patch::new(IRON, true, |a| metal(a, IRON_COLOUR, 0.4, 1695)),
     ])
 }
 
