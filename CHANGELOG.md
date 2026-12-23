@@ -21,6 +21,21 @@ figures quoted are the ones in force when that day's work landed; the spec
 - **Saves** are read as before. A game saved on a sub-boss's floor starts
   that floor afresh at its entrance, with the character kept whole.
 
+#### The boss keeps to its room
+
+- **A layer's boss cannot leave the room it waits in.** Its walk, its blows
+  and its charge all stop at the room's edge, so a doorway is out of its
+  reach, and a charge out through one stops as against a wall.
+- **Leave the room and it lets you go.** It drops whatever it was doing,
+  hurries back to where it stood at twice its run, and once there mends half
+  of its full health a second until it is whole. Nothing harms it until then,
+  and it heeds nobody, even if you come back in. What it had called up fights
+  on, and follows you out. Your allies leave the boss alone until you are
+  back in the room with it.
+- **You can tell that it has let you go.** It grumbles and turns on its heel
+  in a puff of dust, stands bowed over itself as it mends and draws itself up
+  as its health comes back, and green motes rise off it until it is whole.
+
 #### Magic that shows, and coin that rings
 
 - **An enchanted weapon shimmers in the hand.** Until now it looked like

@@ -61,7 +61,8 @@ character's power through levels and better equipment.
   a skeleton notices the player. That goes for the rest of a pack and for an
   elite sealed in a secret room too. A chest may stand in its room.
 - Floor 5 of a layer is a **boss** floor. Killing the boss opens the way down
-  to the next layer and its five floors.
+  to the next layer and its five floors. The boss keeps to its arena, the
+  room it was made in, and lets go of a player who leaves it (section 4.4).
 - Killing a layer's boss opens a **portal to [Town]** (section 4.1b). It
   tears open in the boss's arena, as near the middle as leaves the stairs,
   the urns and the fallen boss clear, takes 1.2 seconds to open, and shows
@@ -615,6 +616,32 @@ keeps.
   | Waits before the next | 4 s | 7 s | 5 s |
 
   An enemy just out of a stagger waits a second before it charges.
+- **The boss keeps to its room.** A floor's boss never leaves the room it was
+  made in, its arena, and a doorway is outside the room. Its walk, the steps
+  of its blows and its charge all stop at the room's edge, and a charge that
+  would carry it out through a doorway stops there as against a wall.
+  - *Out of the room, out of the fight.* While the player stands anywhere but
+    on the room's own floor, the boss notices neither them nor an ally of
+    theirs, and heeds no other enemy's alarm. If it was after them, or is
+    hurt, or is not where it waits, it lets them go at once, whatever it was
+    in the middle of, and hurries back to the spot it stood on when the floor
+    was made.
+  - **(proposed)** It goes at twice its running speed, round whatever stands
+    in the way, and is put there if it has not arrived within 6 seconds. Once
+    there it mends half of its full health a second, so two seconds bring it
+    back from next to nothing. Then it waits with its footing whole, as one
+    that never noticed the player.
+  - *Until then nothing harms it.* Blows, shots, blasts, poison and thorns do
+    nothing to it, and any poison already on it is gone. It heeds nobody
+    either, even if the player comes back in: it sees them again only once it
+    is home and whole. For Vigil (section 4.5) it counts as not having
+    noticed the player.
+  - What it has called up stays and fights on, and is not held to the room.
+    It does not call again for health it had already fallen past.
+  - A game saved while it is on its way home or mending carries on with it
+    after the player: it turns for home again at once if they are out of the
+    room, and fights on if they are in it.
+  - Sub-bosses and every other enemy follow the player wherever they go.
 - **(proposed)** **The masters of the Crypt and the Caves.** Each fights
   in a way of its own. They pay, drop and give experience as the brute and
   the lord do, are as little moved by a blow, and grow with depth alike. On
@@ -1076,7 +1103,7 @@ keeps.
     | Ironhand | Bare hands deal that many more points of damage (before Strength), and a bare-handed guard lets 30% of a blocked blow through, not 60%. | 3 to 6 points | none |
     | Muffled | Enemies see and hear the player from that share nearer. | 15 to 30% | 50% |
     | Mending | Health and mana potions restore that share more, to the nearest whole point. | 15 to 30% | 50% |
-    | Vigil | Health comes back that share faster while no living enemy on the floor has noticed the player. A floor with no enemy left on it, and so [Town], counts as unnoticed. | 100 to 300% | 400% |
+    | Vigil | Health comes back that share faster while no living enemy on the floor has noticed the player. A floor with no enemy left on it, and so [Town], counts as unnoticed, and a boss that has let the player go (section 4.4) counts as one that has not noticed them. | 100 to 300% | 400% |
     | Gilded | All coin found (kills, chests, secret rooms) is worth that share more. | 10 to 25% | 50% |
     | Scholar | All experience earned is worth that share more. | 5 to 15% | 30% |
 
@@ -1680,7 +1707,9 @@ keeps.
     are no other players here, so the trait brings its own.
   - **How they fight.** An ally goes for the nearest enemy it can see within
     7 tiles, never further than 9 from the player, and with none it keeps
-    beside and behind the player, out of their view. The player's blows and
+    beside and behind the player, out of their view. It leaves a floor's
+    boss alone while the player is out of the boss's room, and while the boss
+    is on its way home or mending (section 4.4). The player's blows and
     shots pass it by and it always gives way to the player. An enemy goes
     for whichever is nearer, the player or an ally; a shot, a slam and a
     burst hurt an ally in their way, and a charge or a feat is always aimed
@@ -1837,7 +1866,11 @@ keeps.
   air and feet, a wall that stops a charge a body slammed into stone, and a
   ghoul springing aside from a shot a scrabble of claws. An enemy running
   down a player who stands off strides longer, pumps its arms and leans
-  into it; the ghoul's lope is already its run. `--pose` pictures each
+  into it; the ghoul's lope is already its run. A boss that lets the player
+  go (section 4.4) grumbles as it does when it has nobody in mind, but louder
+  than a tell, and runs for home. There it stands bowed over itself, its
+  breath coming hard, and draws itself up as its health comes back, which its
+  health bar shows to a player who looks at it. `--pose` pictures each
   (`gather`, `brace`, `charge`, `run`).
 - **(proposed)** **Enchants are heard**, by the player alone, when they do
   their work (section 4.5), each a small sound set down by the footsteps,
@@ -1938,7 +1971,8 @@ keeps.
   block, a parry or a melee weapon that meets only a wall throws sparks; a
   smashed barrel splinters, an urn sheds clay; an arrow chips the wall it
   strikes; a magic bolt leaves a trail and bursts; a dodge, a charge, a
-  sidestep, a crash and a slam raise dust; a secret door lets grit fall.
+  sidestep, a crash, a slam and a boss turning for home raise dust; a secret
+  door lets grit fall.
   Motes rise at a new level, at a potion drunk (in its colour) and off an
   open portal. Unasked, a torch lets an ember fall now and then and a few
   motes of dust hang in its light, and epic and legendary loot on the floor
@@ -1973,7 +2007,9 @@ keeps.
   - *What enemies do*: the Bone Abbot gathers cold motes before a fan of
     bolts, pale light comes up out of the floor round it as it calls, and
     the dead it calls come up in that light. (A staff or wand in an enemy's
-    hand has its gathering light already.)
+    hand has its gathering light already.) A boss mending at home (section
+    4.4) lets motes rise from about its body in Vigil's green, about 14 a
+    second, and 8 at once as it is whole again.
   - Each enchant is seen once a tick, on whoever of those it touched is most
     nearly ahead, however many it touched. Muffled, Gilded and Scholar show
     nothing: one is something not happening, and the others are told where

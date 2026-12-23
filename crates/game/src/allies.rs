@@ -24,8 +24,8 @@ use crate::{
     bestiary::EnemyKind,
     collision,
     combat::{
-        Blow, Combat, DEATH_TIME, Enemy, Event, Flow, Mind, RISE_TIME, clear_walk, enemy_stats,
-        line_of_sight, solid_in_the_way, strike, tile_centre, tile_of,
+        Blow, Combat, DEATH_TIME, Enemy, Event, Flow, Lair, Mind, RISE_TIME, clear_walk,
+        enemy_stats, line_of_sight, solid_in_the_way, strike, tile_centre, tile_of,
     },
     grid::TileGrid,
     items::{AttackKind, WeaponKind},
@@ -347,6 +347,7 @@ impl Combat {
                 flow: &self.flow,
                 solids: &solids,
                 player_pos,
+                lair: self.lair,
                 forward,
                 dt,
             };
@@ -479,9 +480,20 @@ struct Around<'a, G: TileGrid> {
     flow: &'a Flow,
     solids: &'a [(Vec2, f32)],
     player_pos: Vec2,
+    /// The room the floor's boss keeps to, if it has one.
+    lair: Option<Lair>,
     /// The way the player looks.
     forward: Vec2,
     dt: f32,
+}
+
+/// Whether an ally leaves `e` alone whatever its bond: a boss on its way
+/// home, whom nothing harms, and one the player is out of the room of. Left
+/// to itself, one of the raised would go in after it, and it would turn for
+/// home again at every blow.
+fn let_be<G: TileGrid>(e: &Enemy, at: &Around<G>) -> bool {
+    let out_of_its_room = || at.lair.is_some_and(|lair| !lair.holds(at.player_pos));
+    e.is_returning() || (e.kind.is_boss() && out_of_its_room())
 }
 
 /// The enemy an ally at `pos` goes for, if there is one.
@@ -489,7 +501,7 @@ fn quarry<G: TileGrid>(bond: Bond, pos: Vec2, enemies: &[Enemy], at: &Around<G>)
     enemies
         .iter()
         .enumerate()
-        .filter(|(_, e)| e.is_alive() && e.rising <= 0.0)
+        .filter(|(_, e)| e.is_alive() && e.rising <= 0.0 && !let_be(e, at))
         // A deckhand starts nothing: it leaves alone what has not noticed
         // anybody, so the player can still pass unseen.
         .filter(|(_, e)| e.mind != Mind::Idle || matches!(bond, Bond::Raised { .. }))
@@ -907,6 +919,54 @@ mod tests {
         c.fighter.captain = None;
         wait(&mut c, ME, 0.1);
         assert!(c.crew.allies.is_empty());
+    }
+
+    #[test]
+    fn allies_leave_a_boss_alone_that_has_let_the_player_go() {
+        let grid = room();
+        let flow = Flow::default();
+        // The room it keeps to is the east half of this one.
+        let lair = Lair {
+            tile: (6, 1),
+            size: (9, 6),
+            home: Vec2::new(10.5, 3.5),
+        };
+        let beside = Vec2::new(9.0, 3.5);
+        let goes = |bond: Bond, kind: EnemyKind, mind: Mind, player_pos: Vec2| {
+            let mut e = Enemy::new(kind, false, 1, lair.home);
+            e.mind = mind;
+            let at = Around {
+                grid: &grid,
+                flow: &flow,
+                solids: &[],
+                player_pos,
+                lair: Some(lair),
+                forward: Vec2::X,
+                dt: DT,
+            };
+            quarry(bond, beside, &[e], &at).is_some()
+        };
+        let (inside, outside) = (Vec2::new(8.0, 3.5), Vec2::new(4.0, 3.5));
+        assert!(lair.holds(inside) && !lair.holds(outside));
+        let raised = Bond::Raised { left: 9.0 };
+        let deckhand = Bond::Deckhand { inspired: false };
+        let home = Mind::Returning { t: 1.0 };
+        for bond in [raised, deckhand] {
+            for boss in EnemyKind::ALL.into_iter().filter(|k| k.is_boss()) {
+                // In its room with the player it is an enemy like any other,
+                // until it is on its way back.
+                assert!(goes(bond, boss, Mind::Chasing, inside), "{boss:?}");
+                assert!(!goes(bond, boss, home, inside), "{boss:?}");
+                for mind in [Mind::Idle, Mind::Chasing, home] {
+                    assert!(!goes(bond, boss, mind, outside), "{boss:?} {mind:?}");
+                }
+            }
+            // What it called up is not held to the room, nor are they.
+            assert!(goes(bond, EnemyKind::Skeleton, Mind::Chasing, outside));
+        }
+        // The raised will still wake one that waits, with the player there.
+        assert!(goes(raised, EnemyKind::Lord, Mind::Idle, inside));
+        assert!(!goes(deckhand, EnemyKind::Lord, Mind::Idle, inside));
     }
 
     #[test]

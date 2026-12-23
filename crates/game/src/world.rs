@@ -4572,16 +4572,16 @@ mod tests {
             };
             for tick in 0..(45.0 / DT) as u32 {
                 let me = world.player.pos;
-                let nearest = |awake: bool| {
+                let nearest = || {
                     world
                         .combat
                         .enemies
                         .iter()
-                        .filter(|e| e.is_alive() && (e.mind != Mind::Idle) == awake)
+                        .filter(|e| e.is_after_the_player())
                         .map(|e| e.pos)
                         .min_by(|a, b| a.distance(me).total_cmp(&b.distance(me)))
                 };
-                let awake = nearest(true);
+                let awake = nearest();
                 let still_there = world
                     .combat
                     .enemies

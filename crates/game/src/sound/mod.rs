@@ -675,6 +675,10 @@ pub fn skill_refused_cue(why: Refusal) -> Option<Cue> {
     }
 }
 
+/// How much louder than its muttering a boss is as it lets the player go:
+/// over a tell, and well under its notice.
+const LET_GO: f32 = 1.6;
+
 /// The sounds one tick's combat events make, holding `hand`.
 pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
     let mut out = Vec::new();
@@ -905,9 +909,15 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
             }
             // How it turned out is told by the player's own events.
             Event::EnemyBlow { .. } => {}
-            // A boss going back to where it waits has no voice of its own
-            // yet.
-            Event::EnemyWithdrew { .. } | Event::EnemyRestored { .. } => {}
+            // A boss letting the player go: what it mutters to itself when
+            // it has nobody in mind, but out loud, as it has to be heard
+            // from outside its room. Under its cry of having seen them.
+            Event::EnemyWithdrew { kind, pos } => {
+                out.push(kind.def().voice.idle.cue().at(pos).gain(LET_GO));
+            }
+            // Whole again it says nothing of its own: it is seen, and from
+            // then on it is heard as anything is that waits.
+            Event::EnemyRestored { .. } => {}
             // Those on the player's side: up out of the floor, a blow
             // through the air (what it struck is heard as any blow is),
             // hurt, and down.
@@ -3217,6 +3227,26 @@ mod tests {
         // It lands over anything it was warned of by, and over a crash.
         assert!(tier(SoundId::Slam) > tier(SoundId::HeaveTroll));
         assert!(tier(SoundId::Slam) > tier(SoundId::Crash));
+    }
+
+    #[test]
+    fn a_boss_that_lets_the_player_go_grumbles_under_its_notice() {
+        let pos = Vec2::new(1.0, 2.0);
+        for kind in EnemyKind::ALL.into_iter().filter(|k| k.is_boss()) {
+            let let_go = cues_for(&[Event::EnemyWithdrew { kind, pos }], Hand::Light);
+            let [cue] = let_go[..] else {
+                panic!("{kind:?}: {let_go:?}");
+            };
+            let voice = kind.def().voice;
+            assert_eq!((cue.id, cue.at), (voice.idle.id, Some(pos)));
+            // Over its muttering and a tell, and well under the cry that
+            // says it has seen them.
+            assert!(cue.gain > voice.idle.cue().gain, "{kind:?}");
+            assert!(cue.gain > base_gain(SoundId::TellHeavy), "{kind:?}");
+            assert!(cue.gain < 0.7 * base_gain(voice.notice), "{kind:?}");
+            let whole = [Event::EnemyRestored { kind, pos }];
+            assert!(cues_for(&whole, Hand::Light).is_empty());
+        }
     }
 
     /// One or more of every variant of an enum, as they are listed: bare

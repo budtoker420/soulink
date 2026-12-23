@@ -151,9 +151,17 @@ impl Particles {
                     self.round(Effect::Chip, pos, 0.4 * radius, 0.03, 0.3);
                 }
                 Event::EnemyFeatDone { kind, feat, .. } => self.called_up(kind, feat, combat),
-                // Feet and shoulders.
-                Event::EnemyCharged { pos, .. } | Event::EnemySidestepped { pos, .. } => {
+                // Feet and shoulders, and a boss turning on its heel.
+                Event::EnemyCharged { pos, .. }
+                | Event::EnemySidestepped { pos, .. }
+                | Event::EnemyWithdrew { pos, .. } => {
                     self.burst(Effect::Dust, over(pos, 0.05), Vec3::Y, 1.0);
+                }
+                // The last of its mending, all at once.
+                Event::EnemyRestored { kind, pos } => {
+                    for _ in 0..magic::RESTORED {
+                        self.mends(kind, pos);
+                    }
                 }
                 Event::EnemyCrashed { pos, .. } => {
                     self.burst(Effect::Dust, over(pos, 0.6), Vec3::Y, 2.0);

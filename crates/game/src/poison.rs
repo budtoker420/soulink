@@ -138,10 +138,12 @@ impl Ails {
 
 /// Runs every enemy's [`Ails`] `dt` seconds on. Each toll is an
 /// [`Event::PoisonBit`] where the enemy stands; one that dies of it dies as
-/// from any blow of the player's, and gives them what a kill does.
+/// from any blow of the player's, and gives them what a kill does. Nothing
+/// stays on a boss that has let the player go (see
+/// [`crate::combat::Mind::Returning`]): it is shed as it turns for home.
 pub fn tick(enemies: &mut [Enemy], fighter: &mut Fighter, dt: f32, events: &mut Vec<Event>) {
     for enemy in enemies {
-        if !enemy.is_alive() {
+        if !enemy.is_alive() || enemy.is_returning() {
             enemy.ails = Ails::default();
             continue;
         }
@@ -163,10 +165,11 @@ pub fn tick(enemies: &mut [Enemy], fighter: &mut Fighter, dt: f32, events: &mut 
 }
 
 /// Lands one dose of the player's venom on `enemy`, if there is any on their
-/// weapon and the enemy lived through the blow that carried it. A coated
+/// weapon and the enemy lived through the blow that carried it, and was not
+/// a boss on its way home, whom nothing harms. A coated
 /// blade ([`Fighter::coated`]) carries more, and has one hit fewer left.
 pub fn envenom(fighter: &mut Fighter, enemy: &mut Enemy, events: &mut Vec<Event>) {
-    if fighter.venom <= 0.0 || !enemy.is_alive() {
+    if fighter.venom <= 0.0 || !enemy.is_alive() || enemy.is_returning() {
         return;
     }
     let mut dose = fighter.venom;
@@ -331,6 +334,33 @@ mod tests {
             assert_eq!(e.ails.get(Lasting::Poison).unwrap().strength, want);
         }
         assert_eq!(fighter.coated, 0);
+    }
+
+    #[test]
+    fn a_boss_on_its_way_home_sheds_it_and_takes_no_more() {
+        let mut fighter = Fighter {
+            venom: 5.0,
+            coated: 2,
+            ..Fighter::default()
+        };
+        let mut boss = Enemy::new(EnemyKind::Lord, false, 1, Vec2::ZERO);
+        let mut events = Vec::new();
+        envenom(&mut fighter, &mut boss, &mut events);
+        assert!(boss.ails.get(Lasting::Poison).is_some());
+        assert_eq!((events.len(), fighter.coated), (1, 1));
+
+        boss.mind = crate::combat::Mind::Returning { t: 0.0 };
+        let health = boss.health;
+        let mut foes = [boss];
+        for _ in 0..120 {
+            tick(&mut foes, &mut fighter, DT, &mut events);
+        }
+        assert_eq!(foes[0].ails.get(Lasting::Poison), None);
+        assert_eq!(foes[0].health, health);
+        // Nor does a blow leave more on it, or cost the blade its coat.
+        envenom(&mut fighter, &mut foes[0], &mut events);
+        assert_eq!(foes[0].ails.get(Lasting::Poison), None);
+        assert_eq!((events.len(), fighter.coated), (1, 1));
     }
 
     #[test]

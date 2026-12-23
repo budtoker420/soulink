@@ -66,9 +66,10 @@ Working today:
   slain, all with elite versions, and three sub-bosses and three bosses.
   The Crypt and the Caves have their own: a stone guardian that slams the
   floor and an abbot that casts and raises the dead, a broodmother that
-  calls her rats and a charging troll. All are jointed and animated. They
-  run down a player who stands off and rouse each other, and several have a
-  charge to be sidestepped, dodged or parried.
+  calls her rats and a charging troll. A layer's boss keeps to its own room:
+  leave it, and the boss lets you go and mends. All are jointed and animated.
+  They run down a player who stands off and rouse each other, and several
+  have a charge to be sidestepped, dodged or parried.
 - **Loot**: generated items with rarities, equipment slots (the back among
   them, for a cloak or a quiver), a backpack and a belt, chests, drops,
   potions, and an inventory screen with a character sheet. Twelve kinds of

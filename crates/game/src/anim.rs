@@ -14,7 +14,9 @@ use engine::glam::{Mat4, Quat, Vec3};
 
 use crate::{
     actors::standing,
-    combat::{DEATH_TIME, Enemy, EnemyKind, Feat, HURT_TIME, Mind, RISE_TIME, TRACKING},
+    combat::{
+        DEATH_TIME, Enemy, EnemyKind, Feat, HURT_TIME, LAIR_HASTE, Mind, RISE_TIME, TRACKING,
+    },
     items::WeaponKind,
     models::{self, Joints, Model, part},
     poison::Lasting,
@@ -2263,6 +2265,17 @@ fn idle(who: impl Into<Figure>, clock: f32) -> Pose {
     pose
 }
 
+/// Home again and mending, with `missing` of its health (0 to 1) still to
+/// come back: sunk over itself with its head down and its breath coming
+/// hard, and drawing itself up as it mends, to stand as it does at any other
+/// time once it is whole. `clock` is this enemy's own.
+fn mending(who: impl Into<Figure>, missing: f32, clock: f32) -> Pose {
+    // Half dead or worse it is bowed as far as it goes.
+    let bowed = smooth(2.0 * missing);
+    let breath = (clock * 6.0).sin();
+    set_for(idle(who, clock), bowed * (1.5 + 0.35 * breath))
+}
+
 /// Winding up a blow, `p` of the way (0 to 1): draw back, then bring it
 /// down so that it arrives at 1. Once its facing locks (at [`TRACKING`])
 /// it sets itself: leans in over a planted front foot and dips its head at
@@ -2479,10 +2492,16 @@ pub fn pose_of(enemy: &Enemy, time: f32, seed: usize) -> Pose {
         }
         Mind::Chasing if moving => walk(who, time * cadence(kind, enemy.pace()) + offset),
         Mind::Chasing => idle(who, clock),
+        // Hurrying home: its run, as many times quicker as it goes.
         Mind::Returning { .. } if moving => {
-            run(who, time * run_cadence(kind, enemy.pace()) + offset)
+            let flat_out = enemy.stats.run.max(enemy.stats.speed);
+            let turns = run_cadence(kind, flat_out) * LAIR_HASTE;
+            run(who, time * turns + offset)
         }
-        Mind::Returning { .. } => idle(who, clock),
+        Mind::Returning { .. } => {
+            let missing = 1.0 - enemy.health / enemy.stats.max_health.max(1.0);
+            mending(who, missing, clock)
+        }
         Mind::WindingUp { .. } => {
             winding_up(who, stand(who), enemy.windup_progress().unwrap_or(0.0))
         }
@@ -3309,6 +3328,9 @@ mod tests {
                 Mind::Charging { gone: 0.0 },
                 Mind::Charging { gone: 1.3 },
                 Mind::Charging { gone: 100.0 },
+                Mind::Returning { t: 0.0 },
+                Mind::Returning { t: 2.5 },
+                Mind::Returning { t: 100.0 },
             ] {
                 for running in [false, true] {
                     e.mind = mind;
@@ -3648,6 +3670,48 @@ mod tests {
             );
             e.prev_pos = e.pos;
             assert_eq!(pose_of(&e, time, seed), idle(kind, time + offset));
+        }
+    }
+
+    #[test]
+    fn a_boss_hurries_home_and_draws_itself_up_as_it_mends() {
+        let (time, seed) = (3.0, 2);
+        let clock = time + seed as f32 * 2.4;
+        for kind in KINDS.into_iter().filter(|k| k.is_boss()) {
+            let j = joints_of(kind);
+            let head = |pose: &Pose| part_transforms(&j, pose)[part::HEAD].transform_point3(j.neck);
+            let mut e = enemy(kind, Mind::Returning { t: 1.0 });
+            // On its way: its run, twice as quick as after a player, and the
+            // same whether or not it was running as it turned.
+            e.prev_pos = e.pos - Vec2::new(0.0, 0.05);
+            let turns = 2.0 * run_cadence(kind, e.stats.run);
+            let hurrying = run(kind, time * turns + seed as f32 * 2.4);
+            for running in [false, true] {
+                e.running = running;
+                assert_eq!(pose_of(&e, time, seed), hurrying, "{kind:?}");
+            }
+            // Home: bowed low at first, higher the more has come back, and
+            // as it waits at any other time once it is whole.
+            e.prev_pos = e.pos;
+            let mut last = 0.0;
+            for share in [0.1, 0.6, 0.8, 1.0] {
+                e.health = share * e.stats.max_health;
+                let pose = pose_of(&e, time, seed);
+                let high = head(&pose).y;
+                assert!(high > last, "{kind:?} at {share}: {high} after {last}");
+                last = high;
+                // Never with a hand through the floor.
+                let parts = part_transforms(&j, &pose);
+                for side in [part::LEFT, part::RIGHT] {
+                    let hand = parts[part::forearm(side)].transform_point3(j.arms[side][2]);
+                    assert!(hand.y > 0.0, "{kind:?} at {share}: {hand}");
+                }
+            }
+            assert_eq!(pose_of(&e, time, seed), idle(kind, clock));
+            // And not to be taken for its warning of a blow or a charge.
+            e.health = 0.1 * e.stats.max_health;
+            let low = head(&pose_of(&e, time, seed));
+            assert!(low.y < head(&stand(kind)).y - 0.02, "{kind:?}");
         }
     }
 

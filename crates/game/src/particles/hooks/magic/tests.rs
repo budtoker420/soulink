@@ -495,3 +495,44 @@ fn a_leeching_runed_blade_shows_as_it_bites() {
     assert!((1..=4).contains(&charms), "{charms}");
     assert!((1..=4).contains(&drawn), "{drawn}");
 }
+
+/// What the world asks for by itself, tick by tick, with the boss set by
+/// hand: how it gets home and mends is the fight's.
+#[test]
+fn a_boss_lets_go_a_few_motes_as_it_mends_at_home_and_none_on_the_way() {
+    let tint = colour(Enchant::Vigil.light());
+    let asked = |mind: Mind, share: f32, moving: bool, off: f32| {
+        let mut world = quiet(Class::Barbarian);
+        let at = world.player.pos + world.player.forward() * off;
+        let mut boss = Enemy::new(EnemyKind::Lord, false, 5, at);
+        boss.mind = mind;
+        boss.health = share * boss.stats.max_health;
+        if moving {
+            boss.prev_pos = at - Vec2::X * 0.05;
+        }
+        world.combat.enemies.push(boss);
+        let mut motes = 0;
+        for _ in 0..120 {
+            world.particles.asked.clear();
+            world.stir(DT);
+            let asked = &world.particles.asked;
+            motes += asked.iter().filter(|a| a.tint == tint).count();
+        }
+        motes
+    };
+    let home = Mind::Returning { t: 1.0 };
+    let mends = asked(home, 0.3, false, 5.0);
+    assert!((14..=45).contains(&mends), "{mends}");
+    assert_eq!(asked(home, 0.3, true, 5.0), 0, "still on its way");
+    assert_eq!(asked(home, 1.0, false, 5.0), 0, "whole");
+    assert_eq!(asked(home, 0.3, false, FAR + 1.0), 0, "too far to see");
+    assert_eq!(asked(Mind::Chasing, 0.3, false, 5.0), 0, "in the fight");
+
+    // Turning for home kicks up dust, and a last few show it is whole.
+    let (kind, pos) = (EnemyKind::Lord, FOE);
+    let p = seen(&[Event::EnemyWithdrew { kind, pos }]);
+    assert!(p.asked.iter().all(|a| a.effect == Effect::Dust) && p.asked.len() == 1);
+    let p = seen(&[Event::EnemyRestored { kind, pos }]);
+    assert!(p.asked.iter().all(|a| a.tint == tint));
+    assert_eq!(p.asked.len(), RESTORED as usize);
+}

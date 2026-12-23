@@ -53,6 +53,12 @@ const GLIMMER: f32 = 2.5;
 /// round one calling up the dead.
 const GATHERING: f32 = 12.0;
 
+/// Motes a second round a boss that has let the player go and is mending at
+/// home: some two dozen for all of its health. And how many more as it is
+/// whole again.
+const MENDING: f32 = 14.0;
+pub(super) const RESTORED: u32 = 8;
+
 /// The sight elixir's own colour, in the glass and out of it.
 pub(super) const SIGHT: u32 = 0x7aa050;
 
@@ -242,6 +248,17 @@ impl Particles {
         self.burst_after(wait, Effect::Drawn, start, end - start, strength, tint);
     }
 
+    /// One mote of a boss of `kind` mending at `pos`, risen from somewhere
+    /// about its body, in the green light Vigil mends the player in.
+    pub(super) fn mends(&mut self, kind: EnemyKind, pos: Vec2) {
+        let turn = self.between(0.0, std::f32::consts::TAU);
+        let at = pos + Vec2::from_angle(turn) * (kind.base().radius + 0.1);
+        let high = self.between(0.15, 1.2 * chest_height(kind));
+        let one = 1.0 / Effect::Draught.def().count;
+        let tint = colour(Enchant::Vigil.light());
+        self.burst_in(Effect::Draught, over(at, high), Vec3::Y, one, tint);
+    }
+
     /// The dead a caster of spells has called up at `pos`, coming up out of
     /// the floor. What others call comes of its own accord, in no light.
     pub(super) fn called_up(&mut self, kind: EnemyKind, feat: Feat, combat: &Combat) {
@@ -257,8 +274,8 @@ impl Particles {
 
 impl World {
     /// What magic goes on by itself near the player: enchanted things on the
-    /// floor, Vigil mending them, the doors a sight elixir has shown, and an
-    /// enemy working up to a spell or a call.
+    /// floor, Vigil mending them, the doors a sight elixir has shown, an
+    /// enemy working up to a spell or a call, and a boss mending at home.
     pub(super) fn stir_magic(&mut self, near: impl Fn(Vec2) -> bool, dt: f32) {
         let (me, forward) = (self.player.pos, self.player.forward());
         let sighted = self.effects.sight_active();
@@ -300,6 +317,15 @@ impl World {
             let high = out.between(0.15, 1.1);
             let at = over(side + off, high);
             out.burst_in(Effect::Glint, at, Vec3::Y, 1.0, colour(SIGHT));
+        }
+
+        for e in self.combat.enemies.iter().filter(|e| e.is_returning()) {
+            // It mends once it stands where it waits, and not on the way.
+            let there = e.pos == e.prev_pos && e.health < e.stats.max_health;
+            let seen = e.pos.distance_squared(me) < FAR * FAR;
+            if there && seen && out.due(MENDING, dt) {
+                out.mends(e.kind, e.pos);
+            }
         }
 
         for e in &self.combat.enemies {
