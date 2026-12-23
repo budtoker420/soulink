@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 
 pub const USAGE: &str = "\
-usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--clock <seconds>] [--inventory] [--loot] [--waystone] [--enchanted] [--hold <name>] [--rarity <name>] [--xp <n>] [--skills] [--coins <n>] [--class <name>] [--trait <name>] [--trait-count <n>] [--specialty <weapon>] [--town] [--shop] [--trainer] [--jeweller] [--valuables] [--attack <seconds>] [--use-skill <z|x>] [--explored] [--map-screen] [--settings] [--lines <n>] [--class-select] [--saves] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--wares <file.png>] [--moves <file.png>] [--textures <file.png>] [--layer <name>]
+usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--clock <seconds>] [--inventory] [--loot] [--waystone] [--enchanted] [--hold <name>] [--rarity <name>] [--xp <n>] [--skills] [--coins <n>] [--class <name>] [--trait <name>] [--trait-count <n>] [--specialty <weapon>] [--town] [--shop] [--trainer] [--jeweller] [--valuables] [--attack <seconds>] [--use-skill <z|x>] [--meet <kinds>] [--wait <seconds>] [--explored] [--map-screen] [--settings] [--lines <n>] [--class-select] [--saves] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--wares <file.png>] [--moves <file.png>] [--textures <file.png>] [--layer <name>]
 
   --seed <u64>          run seed (default: a new one each game; 1 with
                         --screenshot or --map, so they come out the same)
@@ -44,6 +44,15 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
   --attack <seconds>    with --screenshot: attack again and again for this long
                         first (light swings, or shots), to picture a swing or
                         a shot in flight
+  --meet <kinds>        with --screenshot: put these enemies before the player,
+                        awake and after them, four tiles off and side by
+                        side: one or more kinds by name with commas between
+                        (wight, spider,spider,spider, imp, gaoler, ghoul...),
+                        an elite with -elite after it; --pos and --yaw say
+                        where the player stands to meet them
+  --wait <seconds>      with --screenshot: let the game run on for this long
+                        with nothing pressed before the picture is taken, to
+                        picture what was met part way through its fight
   --use-skill <key>     with --screenshot: start with the class's skills (as
                         --skills does), press the skill on this key, z or x,
                         and let the game run on for the --attack seconds if
@@ -199,6 +208,10 @@ pub struct Options {
     /// command line.
     pub specialty: Option<String>,
     pub attack: Option<f32>,
+    /// The enemies to put before the player, as named on the command line.
+    pub meet: Option<String>,
+    /// Seconds to let the game run on, nothing pressed, before the picture.
+    pub wait: Option<f32>,
     /// The skill slot to press before the picture is taken.
     pub use_skill: Option<usize>,
     pub explored: bool,
@@ -314,6 +327,8 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
                 })?);
             }
             "--attack" => opts.attack = Some(parse_f32("--attack", &value("--attack")?)?),
+            "--meet" => opts.meet = Some(value("--meet")?),
+            "--wait" => opts.wait = Some(parse_f32("--wait", &value("--wait")?)?),
             "--use-skill" => {
                 let v = value("--use-skill")?;
                 let keys = crate::skills::KEY_NAMES;
@@ -467,6 +482,15 @@ mod tests {
         let o = p(&["--use-skill", "x", "--attack", "2"]).unwrap();
         assert_eq!((o.use_skill, o.attack), (Some(1), Some(2.0)));
         assert!(USAGE.contains("\n  --use-skill <key> "));
+        let o = p(&["--meet", "imp,ghoul-elite", "--wait", "1.5"]).unwrap();
+        assert_eq!(
+            (o.meet.as_deref(), o.wait),
+            (Some("imp,ghoul-elite"), Some(1.5))
+        );
+        assert_eq!((p(&[]).unwrap().meet, p(&[]).unwrap().wait), (None, None));
+        assert!(p(&["--meet"]).is_err() && p(&["--wait", "soon"]).is_err());
+        assert!(USAGE.contains("\n  --meet <kinds> ") && USAGE.contains("[--meet <kinds>]"));
+        assert!(USAGE.contains("\n  --wait <seconds> ") && USAGE.contains("[--wait <seconds>]"));
         assert!(USAGE.contains("[--use-skill <z|x>]"));
         // --pose names a skill too, pictured with --swing.
         let o = p(&["--pose", "war-cry", "--swing", "0.3"]).unwrap();

@@ -535,6 +535,9 @@ pub struct Chain {
     /// It has had its chance at the player (they dodged through it) and
     /// flies on without another.
     pub spent: bool,
+    /// It has fallen, or let go of the player, and lies at `tip` for its
+    /// thrower to drag back in.
+    pub down: bool,
 }
 
 /// Seconds between one toll of a burning floor and the next (see
@@ -958,6 +961,19 @@ impl Enemy {
                 ..Enemy::new(s.kind, false, self.depth, self.pos)
             })
             .collect()
+    }
+
+    /// The feat it is spent after, and how many seconds ago that came off
+    /// (see [`Enemy::after`]): it is spent from then for the feat's own
+    /// `recover`.
+    pub fn since_feat(&self) -> Option<(Feat, f32)> {
+        match (self.mind, self.after) {
+            (Mind::Recovering { t }, Some(feat)) => {
+                let recover = self.kind.feat_recover(feat)?;
+                Some((feat, t - (self.stats.recover - recover)))
+            }
+            _ => None,
+        }
     }
 
     /// It has done `feat` and is spent for `recover` seconds.
@@ -4632,10 +4648,16 @@ impl Combat {
                 _ => e.quarrel = None,
             }
             let rival = standing.iter().find(|a| Some(a.id) == e.quarrel).copied();
-            // A hook is out only while its thrower holds the chain: one
-            // that reels, falls or loses the player lets it go.
-            if !matches!(e.mind, Mind::Hauling { .. })
+            // A hook is out only while its thrower holds the chain, flying
+            // or hauling, and lies where it fell only while it is dragged
+            // back in: one that reels, falls or loses the player lets it
+            // go, and one that has it home has it in hand again.
+            let holds = matches!(e.mind, Mind::Hauling { .. });
+            let drags = matches!(e.mind, Mind::Recovering { .. }) && e.after == Some(Feat::Hook);
+            if !holds
+                && !(drags && e.chain.is_some_and(|c| c.down))
                 && let Some(chain) = e.chain.take()
+                && !chain.down
             {
                 events.push(if chain.caught {
                     Event::HookFreed {
@@ -5329,6 +5351,7 @@ impl Combat {
                                 out: 0.0,
                                 caught: false,
                                 spent: false,
+                                down: false,
                             });
                             e.mind = Mind::Hauling { t: 0.0 };
                         }
@@ -5403,9 +5426,14 @@ impl Combat {
                             }
                         }
                         if let Some(at) = fell {
-                            // Nothing caught: it is left dragging the chain
-                            // back in.
-                            e.chain = None;
+                            // Nothing caught: it lies where it fell, and he
+                            // is left dragging the chain back in.
+                            e.chain = Some(Chain {
+                                tip: at,
+                                prev_tip: at,
+                                down: true,
+                                ..chain
+                            });
                             events.push(Event::HookFell {
                                 kind: e.kind,
                                 pos: at,
@@ -5431,6 +5459,14 @@ impl Combat {
                             pos: player_pos,
                         });
                         if free {
+                            // Torn out of them, it lies where they were.
+                            e.chain = Some(Chain {
+                                tip: player_pos,
+                                prev_tip: player_pos,
+                                caught: false,
+                                down: true,
+                                ..chain
+                            });
                             e.end_feat(Feat::Hook, hook.recover);
                         } else {
                             e.face(offset);
@@ -6465,6 +6501,8 @@ mod tests {
     #[test]
     fn a_pack_starts_together_on_free_tiles_with_at_most_one_elite() {
         let (mut packs, mut elites, mut fours) = (0, 0, 0);
+        // How many of them were spiders' nests, and how many rats' packs.
+        let mut kinds = [0u32; 2];
         for seed in 0..60 {
             for depth in [1, 2, 5, 9] {
                 let params = dungeon::GenParams {
@@ -6489,40 +6527,43 @@ mod tests {
                 seeds.dedup();
                 assert_eq!(seeds.len(), c.enemies.len(), "{ctx}: loot seeds shared");
 
-                let (rat, hostile) = (
-                    EnemyKind::Rat,
-                    floor.spawns.iter().filter(|s| s.kind.is_hostile()).count(),
-                );
+                let hostile = floor.spawns.iter().filter(|s| s.kind.is_hostile()).count();
                 let (first, rest) = c.enemies.split_at(hostile);
-                let pack = rat.def().pack.unwrap();
                 // The rest come in the order of the packs' firsts.
                 let mut rest = rest.iter().peekable();
-                let firsts: Vec<_> = first.iter().filter(|e| e.kind == rat).collect();
-                let per_room = |x, y| {
+                // How many packs of `kind` start in the room at a tile, and
+                // how many of the kind are in it.
+                let per_room = |kind: EnemyKind, x, y| {
                     let room = floor.room_index_at(x, y);
                     let here = |e: &&Enemy| {
                         let (x, y) = tile(e);
-                        e.kind == rat && floor.room_index_at(x, y) == room
+                        e.kind == kind && floor.room_index_at(x, y) == room
                     };
                     (
-                        firsts.iter().copied().filter(here).count(),
+                        first.iter().filter(here).count(),
                         c.enemies.iter().filter(here).count(),
                     )
                 };
-                for one in &firsts {
+                for one in first {
+                    let Some(pack) = one.kind.def().pack else {
+                        continue;
+                    };
                     let (x, y) = tile(one);
-                    let (packs_here, rats_here) = per_room(x, y);
+                    let (packs_here, all_here) = per_room(one.kind, x, y);
                     assert!(
-                        (pack.least * packs_here..=pack.most * packs_here).contains(&rats_here),
-                        "{ctx}: {rats_here} rats in {packs_here} packs"
+                        (pack.least * packs_here..=pack.most * packs_here).contains(&all_here),
+                        "{ctx}: {all_here} of {:?} in {packs_here} packs",
+                        one.kind
                     );
                     packs += 1;
                     elites += u32::from(one.elite);
-                    fours += u32::from(rats_here > pack.least * packs_here);
+                    fours += u32::from(all_here > pack.least * packs_here);
+                    kinds[usize::from(one.kind == EnemyKind::Rat)] += 1;
                 }
                 for e in rest.by_ref() {
                     let (x, y) = tile(e);
-                    assert!(e.kind == rat && !e.elite && e.weapon.is_none(), "{ctx}");
+                    let packed = e.kind.def().pack.is_some();
+                    assert!(packed && !e.elite && e.weapon.is_none(), "{ctx}");
                     assert_eq!(e.health, e.stats.max_health);
                     assert_eq!(e.mind, Mind::Idle);
                     // In a room some pack's first stands in, on bare floor
@@ -6530,7 +6571,7 @@ mod tests {
                     let room = floor.room_at(x, y).expect("in a room");
                     assert!(!room.secret, "{ctx}");
                     assert!(!room.contains(floor.entrance.0, floor.entrance.1), "{ctx}");
-                    assert!(per_room(x, y).0 > 0, "{ctx}: strays from its pack");
+                    assert!(per_room(e.kind, x, y).0 > 0, "{ctx}: strays from its pack");
                     assert_eq!(floor.tile(x as i32, y as i32), dungeon::Tile::Floor);
                     assert!(floor.spawn_at(x, y).is_none(), "{ctx}");
                     let far = x.abs_diff(floor.entrance.0) + y.abs_diff(floor.entrance.1);
@@ -6543,6 +6584,8 @@ mod tests {
             packs > 100 && elites > 0 && fours > 0,
             "{packs} {elites} {fours}"
         );
+        // Nests of spiders among them, as well as packs of rats.
+        assert!(kinds[0] > 10 && kinds[1] > 10, "{kinds:?}");
     }
 
     #[test]

@@ -666,6 +666,43 @@ impl World {
         self.mesh_dirty = false;
     }
 
+    /// Puts enemies before the player, for a picture (`--meet`): each of
+    /// the kinds `names` lists, with commas between and `-elite` after one
+    /// that is to be an elite, four tiles off the way the player faces and
+    /// side by side, awake and after them with nothing held back.
+    pub fn meet(&mut self, names: &str) -> anyhow::Result<()> {
+        use anyhow::Context;
+        /// How far off they are put, and how far apart, in tiles.
+        const OFF: f32 = 4.0;
+        const APART: f32 = 0.9;
+        let mut wanted = Vec::new();
+        for name in names.split(',').map(str::trim) {
+            let (name, elite) = match name.strip_suffix("-elite") {
+                Some(plain) => (plain, true),
+                None => (name, false),
+            };
+            let spoken = name.replace(['-', '_'], " ");
+            let kind = combat::EnemyKind::ALL
+                .into_iter()
+                .find(|kind| kind.def().name.eq_ignore_ascii_case(&spoken))
+                .with_context(|| format!("--meet: {name:?} is not a kind of enemy"))?;
+            wanted.push((kind, elite));
+        }
+        let ahead = self.player.forward();
+        let across = Vec2::new(-ahead.y, ahead.x);
+        let middle = (wanted.len() as f32 - 1.0) / 2.0;
+        for (i, (kind, elite)) in wanted.into_iter().enumerate() {
+            let pos = self.player.pos + ahead * OFF + across * (i as f32 - middle) * APART;
+            let mut enemy = combat::Enemy::new(kind, elite, self.floor.depth, pos);
+            // Each its own, so that a nest does not move as one.
+            enemy.loot_seed = 0x3E37 + 331 * i as u64;
+            enemy.face(-ahead);
+            enemy.mind = combat::Mind::Chasing;
+            self.combat.enemies.push(enemy);
+        }
+        Ok(())
+    }
+
     /// Re-uploads the floor mesh if the floor changed since the last upload.
     pub fn sync_floor(&mut self, gpu: &Gpu, renderer: &mut Renderer) {
         if self.mesh_dirty {

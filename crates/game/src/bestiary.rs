@@ -161,7 +161,7 @@ const fn degrees(d: f32) -> f32 {
 const SKELETON: EnemyDef = EnemyDef {
     name: "Skeleton",
     rank: Rank::Ordinary,
-    share: [0.40, 0.62, 0.18, 0.34],
+    share: [0.30, 0.44, 0.13, 0.24],
     pack: None,
     stats: EnemyStats {
         max_health: 53.0,
@@ -217,7 +217,7 @@ const SKELETON: EnemyDef = EnemyDef {
 const RAT: EnemyDef = EnemyDef {
     name: "Rat",
     rank: Rank::Ordinary,
-    share: [0.13, 0.08, 0.28, 0.08],
+    share: [0.12, 0.06, 0.22, 0.05],
     pack: Some(Pack { least: 3, most: 4 }),
     stats: EnemyStats {
         max_health: 14.0,
@@ -271,7 +271,7 @@ const RAT: EnemyDef = EnemyDef {
 const GHOUL: EnemyDef = EnemyDef {
     name: "Ghoul",
     rank: Rank::Ordinary,
-    share: [0.35, 0.18, 0.40, 0.28],
+    share: [0.26, 0.14, 0.30, 0.20],
     pack: None,
     stats: EnemyStats {
         max_health: 37.0,
@@ -336,7 +336,7 @@ const GHOUL: EnemyDef = EnemyDef {
 const BLOAT: EnemyDef = EnemyDef {
     name: "Bloat",
     rank: Rank::Ordinary,
-    share: [0.12, 0.12, 0.14, 0.30],
+    share: [0.10, 0.10, 0.10, 0.22],
     pack: None,
     stats: EnemyStats {
         max_health: 85.0,
@@ -821,7 +821,7 @@ const CAVE_TROLL: EnemyDef = EnemyDef {
 const WIGHT: EnemyDef = EnemyDef {
     name: "Wight",
     rank: Rank::Ordinary,
-    share: [0.0; 4],
+    share: [0.06, 0.18, 0.03, 0.06],
     pack: None,
     stats: EnemyStats {
         max_health: 58.0,
@@ -884,7 +884,7 @@ const WIGHT: EnemyDef = EnemyDef {
 const SPIDER: EnemyDef = EnemyDef {
     name: "Spider",
     rank: Rank::Ordinary,
-    share: [0.0; 4],
+    share: [0.04, 0.03, 0.18, 0.03],
     pack: Some(Pack { least: 2, most: 3 }),
     stats: EnemyStats {
         max_health: 24.0,
@@ -918,10 +918,8 @@ const SPIDER: EnemyDef = EnemyDef {
     xp: growth::SPIDER_XP,
     pay: purse::SPIDER_PAY,
     luck: 1.0,
-    // STAND-IN: the spider's body.
     rig: &models::SPIDER_RIG,
     sheds: Effect::Ichor,
-    // STAND-IN: the spider's voice.
     voice: Voice {
         hit: SoundId::HitFlesh,
         notice: SoundId::NoticeSpider,
@@ -947,7 +945,7 @@ const SPIDER: EnemyDef = EnemyDef {
 const IMP: EnemyDef = EnemyDef {
     name: "Imp",
     rank: Rank::Ordinary,
-    share: [0.0; 4],
+    share: [0.02, 0.02, 0.02, 0.16],
     pack: None,
     stats: EnemyStats {
         max_health: 30.0,
@@ -991,7 +989,7 @@ const IMP: EnemyDef = EnemyDef {
     pay: purse::IMP_PAY,
     luck: 1.0,
     rig: &models::IMP_RIG,
-    sheds: Effect::Blood,
+    sheds: Effect::Char,
     voice: Voice {
         hit: SoundId::HitFlesh,
         notice: SoundId::NoticeImp,
@@ -1016,7 +1014,7 @@ const IMP: EnemyDef = EnemyDef {
 const GAOLER: EnemyDef = EnemyDef {
     name: "Gaoler",
     rank: Rank::Ordinary,
-    share: [0.0; 4],
+    share: [0.10, 0.03, 0.02, 0.04],
     pack: None,
     stats: EnemyStats {
         max_health: 70.0,
@@ -1074,12 +1072,6 @@ const GAOLER: EnemyDef = EnemyDef {
         idle: Call::new(SoundId::IdleGaoler),
     },
 };
-
-/// The kinds laid out but not yet let into the dungeon: their rows are
-/// here to be built on, with stand-ins for a body and a voice, and no floor
-/// puts one anywhere.
-#[cfg(test)]
-pub(crate) const UNBORN: [EnemyKind; 3] = [EnemyKind::Spider, EnemyKind::Imp, EnemyKind::Gaoler];
 
 impl EnemyKind {
     /// Every kind, in the order they are declared.
@@ -1201,6 +1193,17 @@ impl EnemyKind {
             Feat::Summons => self.summons().map(|s| s.windup),
             Feat::Lob => self.lob().map(|l| l.windup),
             Feat::Hook => self.hook().map(|h| h.windup),
+        }
+    }
+
+    /// Seconds this kind is spent after `feat`, if it has it.
+    pub fn feat_recover(self, feat: Feat) -> Option<f32> {
+        match feat {
+            Feat::Slam => self.slam().map(|s| s.recover),
+            Feat::Spell => self.spell().map(|s| s.recover),
+            Feat::Summons => self.summons().map(|s| s.recover),
+            Feat::Lob => self.lob().map(|l| l.recover),
+            Feat::Hook => self.hook().map(|h| h.recover),
         }
     }
 
@@ -1333,17 +1336,12 @@ mod tests {
             );
             assert!(def.xp > 0 && def.luck >= 1.0, "{kind:?}");
             let everywhere = def.rank == Rank::Ordinary;
-            // (The wight is whole, and waits only to be given its shares.)
-            if UNBORN.contains(&kind) || kind == EnemyKind::Wight {
-                assert!(def.share.iter().all(|&s| s == 0.0), "{kind:?}");
-            } else {
-                assert!(
-                    def.share.iter().all(|&s| (0.0..=1.0).contains(&s))
-                        && def.share.iter().any(|&s| s > 0.0)
-                        && (!everywhere || def.share.iter().all(|&s| s > 0.0)),
-                    "{kind:?}"
-                );
-            }
+            assert!(
+                def.share.iter().all(|&s| (0.0..=1.0).contains(&s))
+                    && def.share.iter().any(|&s| s > 0.0)
+                    && (!everywhere || def.share.iter().all(|&s| s > 0.0)),
+                "{kind:?}"
+            );
             // Only a boss leaves a trophy.
             assert_eq!(!def.trophies.is_empty(), def.rank == Rank::Boss, "{kind:?}");
             if let Some(slam) = def.slam {
@@ -1469,12 +1467,7 @@ mod tests {
                 .into_iter()
                 .filter(|k| k.def().rig.model == def.rig.model)
                 .count();
-            // One yet to be born borrows a body.
-            let own = if UNBORN.contains(&kind) { 2 } else { 1 };
-            assert!(
-                bodies == own || UNBORN.iter().any(|k| k.def().rig.model == def.rig.model),
-                "{kind:?} shares its body"
-            );
+            assert_eq!(bodies, 1, "{kind:?} shares its body");
             let v = def.voice;
             let calls = [v.tell, v.swing, v.rush, v.crash, v.sidestep, v.cry, v.idle];
             let burst = def.burst.map(|burst| burst.sound);
@@ -1544,9 +1537,13 @@ mod tests {
             // 100, then a ghoul 35, a rat 13, and the rest skeletons.
             let mut was = untouched.clone();
             let expected = match was.unit() {
-                roll if roll < 0.12 => EnemyKind::Bloat,
-                roll if roll < 0.12 + 0.35 => EnemyKind::Ghoul,
-                roll if roll < 0.12 + 0.35 + 0.13 => EnemyKind::Rat,
+                roll if roll < 0.10 => EnemyKind::Gaoler,
+                roll if roll < 0.12 => EnemyKind::Imp,
+                roll if roll < 0.16 => EnemyKind::Spider,
+                roll if roll < 0.22 => EnemyKind::Wight,
+                roll if roll < 0.32 => EnemyKind::Bloat,
+                roll if roll < 0.58 => EnemyKind::Ghoul,
+                roll if roll < 0.70 => EnemyKind::Rat,
                 _ => EnemyKind::Skeleton,
             };
             assert_eq!(

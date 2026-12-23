@@ -632,12 +632,6 @@ impl Figure {
         }
     }
 
-    /// This figure as another `kind` would stand in for it: for a kind
-    /// whose own poses are yet to be made.
-    fn standing_in(self, kind: EnemyKind) -> Figure {
-        Figure { kind, ..self }
-    }
-
     /// A `kind` carrying `weapon`, if it is a kind that uses weapons,
     /// striking the first way.
     pub fn armed(kind: EnemyKind, weapon: Option<WeaponKind>) -> Figure {
@@ -793,7 +787,6 @@ fn stand(who: impl Into<Figure>) -> Pose {
     let who: Figure = who.into();
     let kind = who.kind;
     let pose = match kind {
-        // STAND-IN: the wight's.
         EnemyKind::Wight => Pose {
             // Slumped on its feet, the shield hanging down its left side,
             // the sword's point at the floor.
@@ -803,9 +796,7 @@ fn stand(who: impl Into<Figure>) -> Pose {
             legs: [limb(0.0, 0.04, 0.06); 2],
             ..Pose::UPRIGHT
         },
-        // STAND-IN: the spider's.
         EnemyKind::Spider => footed(Pose::UPRIGHT, 0.0, stood([[0.0; 3]; 4])),
-        // STAND-IN: the imp's.
         // Hunched on its toes with its knees by its elbows, its long hands
         // hanging half curled before them, its chin up.
         EnemyKind::Imp => Pose {
@@ -815,7 +806,6 @@ fn stand(who: impl Into<Figure>) -> Pose {
             legs: [limb(0.98, 0.17, 1.62); 2],
             ..Pose::UPRIGHT
         },
-        // STAND-IN: the gaoler's.
         // Square and heavy on his feet, stooped a little, the cleaver held
         // low before him and the hook hanging from the other fist.
         EnemyKind::Gaoler => Pose {
@@ -903,7 +893,6 @@ fn drawn_back(who: impl Into<Figure>) -> Pose {
     let kind = who.kind;
     let base = stand(who);
     let pose = match kind {
-        // STAND-IN: the wight's.
         EnemyKind::Wight => Pose {
             // The sword heaved up and back over its shoulder, and the
             // shield swung out to its left like a door, all of it open.
@@ -916,9 +905,7 @@ fn drawn_back(who: impl Into<Figure>) -> Pose {
             legs: [limb(-0.25, 0.05, 0.2), limb(0.38, 0.05, 0.3)],
             ..base
         },
-        // STAND-IN: the spider's.
         EnemyKind::Spider => reared(),
-        // STAND-IN: the imp's.
         // Hopped up straight, the right claw spread out high beside its ear
         // and the left up before its face.
         EnemyKind::Imp => Pose {
@@ -931,7 +918,6 @@ fn drawn_back(who: impl Into<Figure>) -> Pose {
             legs: [limb(0.55, 0.16, 1.1), limb(0.8, 0.16, 1.2)],
             ..base
         },
-        // STAND-IN: the gaoler's.
         // The cleaver heaved up behind his head, its blade hanging back
         // over the shoulder, his other side turned to the player.
         EnemyKind::Gaoler => Pose {
@@ -1050,7 +1036,6 @@ fn landed(who: impl Into<Figure>) -> Pose {
     let kind = who.kind;
     let base = stand(who);
     let pose = match kind {
-        // STAND-IN: the wight's.
         EnemyKind::Wight => Pose {
             // Its whole weight dropped in behind the edge, the shield flung
             // back past its side.
@@ -1063,9 +1048,7 @@ fn landed(who: impl Into<Figure>) -> Pose {
             legs: [limb(-0.45, 0.04, 0.1), limb(0.55, 0.04, 0.55)],
             ..base
         },
-        // STAND-IN: the spider's.
         EnemyKind::Spider => bitten(),
-        // STAND-IN: the imp's.
         // Thrown forward off its back foot, the claw raked down across.
         EnemyKind::Imp => Pose {
             advance: 0.13,
@@ -1077,7 +1060,6 @@ fn landed(who: impl Into<Figure>) -> Pose {
             legs: [limb(0.25, 0.14, 0.8), limb(1.15, 0.14, 1.35)],
             ..base
         },
-        // STAND-IN: the gaoler's.
         // His weight dropped in behind it onto the left foot, the blade
         // coming down edge first.
         EnemyKind::Gaoler => Pose {
@@ -1193,7 +1175,6 @@ fn carried_through(who: impl Into<Figure>) -> Pose {
     let kind = who.kind;
     let hit = landed(who);
     let pose = match kind {
-        // STAND-IN: the wight's.
         EnemyKind::Wight => Pose {
             advance: 0.16,
             bow: 0.54,
@@ -1202,16 +1183,13 @@ fn carried_through(who: impl Into<Figure>) -> Pose {
             arms: [limb(0.45, -0.45, 0.25), hit.arms[1]],
             ..hit
         },
-        // STAND-IN: the spider's.
         EnemyKind::Spider => worrying(),
-        // STAND-IN: the imp's.
         EnemyKind::Imp => Pose {
             bow: 0.52,
             twist: 0.7,
             arms: [limb(0.75, -0.6, 0.35), hit.arms[1]],
             ..hit
         },
-        // STAND-IN: the gaoler's.
         // Down past his knee with it, hanging over the blow.
         EnemyKind::Gaoler => Pose {
             advance: 0.15,
@@ -1299,7 +1277,6 @@ fn reeling(who: impl Into<Figure>) -> Pose {
     let kind = who.kind;
     let base = stand(who);
     let pose = match kind {
-        // STAND-IN: the wight's.
         EnemyKind::Wight => Pose {
             // Its guard beaten open: the shield thrown out wide with the
             // arm it is strapped to and dragging it round, nothing before
@@ -1315,9 +1292,7 @@ fn reeling(who: impl Into<Figure>) -> Pose {
             legs: [limb(-0.4, 0.08, 0.3), limb(0.3, 0.08, 0.3)],
             ..base
         },
-        // STAND-IN: the spider's.
         EnemyKind::Spider => sprawled(),
-        // STAND-IN: the imp's.
         // Knocked head over heels, or nearly: on one heel, everything it
         // has flung out.
         EnemyKind::Imp => Pose {
@@ -1333,7 +1308,6 @@ fn reeling(who: impl Into<Figure>) -> Pose {
             legs: [limb(0.4, 0.25, 0.85), limb(1.2, 0.3, 1.15)],
             ..base
         },
-        // STAND-IN: the gaoler's.
         // Rocked back on his heels with both arms flung out, his chin on
         // his chest.
         EnemyKind::Gaoler => Pose {
@@ -1582,7 +1556,6 @@ struct Gait {
 
 fn gait(kind: EnemyKind) -> Gait {
     match kind {
-        // STAND-IN: the wight's.
         EnemyKind::Wight => Gait {
             // A heavy, level tread, all of it kept behind the shield.
             stride: 0.5,
@@ -1592,7 +1565,6 @@ fn gait(kind: EnemyKind) -> Gait {
             rock: 0.025,
             lean: 0.05,
         },
-        // STAND-IN: the spider's.
         // Quick little steps, too many to count. (What its legs do is
         // [`crawl`]'s; only the stride is asked for.)
         EnemyKind::Spider => Gait {
@@ -1603,7 +1575,6 @@ fn gait(kind: EnemyKind) -> Gait {
             rock: 0.0,
             lean: 0.0,
         },
-        // STAND-IN: the imp's.
         // A scamper: quick little steps on its toes, all elbows.
         EnemyKind::Imp => Gait {
             stride: 0.5,
@@ -1613,7 +1584,6 @@ fn gait(kind: EnemyKind) -> Gait {
             rock: 0.05,
             lean: 0.08,
         },
-        // STAND-IN: the gaoler's.
         // A tread that comes down hard: short, and rolling from foot to
         // foot.
         EnemyKind::Gaoler => Gait {
@@ -1712,7 +1682,6 @@ fn gait(kind: EnemyKind) -> Gait {
 /// already its run.
 fn run_gait(kind: EnemyKind) -> Gait {
     match kind {
-        // STAND-IN: the wight's.
         EnemyKind::Wight => Gait {
             stride: 0.62,
             knee: 0.85,
@@ -1721,12 +1690,10 @@ fn run_gait(kind: EnemyKind) -> Gait {
             rock: 0.035,
             lean: 0.14,
         },
-        // STAND-IN: the spider's.
         EnemyKind::Spider => Gait {
             stride: 0.24,
             ..gait(kind)
         },
-        // STAND-IN: the imp's.
         // The same, flat out.
         EnemyKind::Imp => Gait {
             stride: 0.7,
@@ -1736,7 +1703,6 @@ fn run_gait(kind: EnemyKind) -> Gait {
             rock: 0.06,
             lean: 0.42,
         },
-        // STAND-IN: the gaoler's.
         // A lumbering run, thrown from side to side by the weight of him.
         EnemyKind::Gaoler => Gait {
             stride: 0.62,
@@ -1901,11 +1867,8 @@ fn walk(who: impl Into<Figure>, phase: f32) -> Pose {
     pose.roll += gait.rock * s;
     pose.bow += gait.lean;
     match kind {
-        // STAND-IN: the wight's.
         EnemyKind::Wight => pose = behind_shield(who, &gait, phase),
-        // STAND-IN: the spider's.
         EnemyKind::Spider => pose = scuttle([0.0, 1.0], phase),
-        // STAND-IN: the imp's.
         // Bobbing along, its hands paddling at its chest.
         EnemyKind::Imp => {
             pose.lift += 0.006 * (1.0 - (2.0 * phase).cos());
@@ -1914,7 +1877,6 @@ fn walk(who: impl Into<Figure>, phase: f32) -> Pose {
                 arm.bend += 0.35;
             }
         }
-        // STAND-IN: the gaoler's.
         // The cleaver is carried rather than swung.
         EnemyKind::Gaoler => pose.arms[0].swing += 0.6 * gait.arm * s,
         EnemyKind::Skeleton => {}
@@ -1976,11 +1938,8 @@ fn run(who: impl Into<Figure>, phase: f32) -> Pose {
     pose.bow += gait.lean;
     pose.nod -= 0.7 * gait.lean;
     match kind {
-        // STAND-IN: the wight's.
         EnemyKind::Wight => pose = behind_shield(who, &gait, phase),
-        // STAND-IN: the spider's.
         EnemyKind::Spider => pose = crawl([0.0, 1.0], phase, step_of(&gait), -0.012),
-        // STAND-IN: the imp's.
         // Bounding, its claws up over its shoulders and flapping.
         EnemyKind::Imp => {
             pose.lift += 0.008 * (1.0 - (2.0 * phase).cos());
@@ -1992,7 +1951,6 @@ fn run(who: impl Into<Figure>, phase: f32) -> Pose {
                 );
             }
         }
-        // STAND-IN: the gaoler's.
         // The cleaver up by his ear as he comes, only bouncing there.
         EnemyKind::Gaoler => {
             pose.arms[0] = limb(0.5 + 0.12 * (2.0 * phase).sin(), 0.4, 1.7);
@@ -2038,7 +1996,6 @@ fn gathered(who: impl Into<Figure>) -> Pose {
     let base = stand(who);
     let armed = who.hold != Hold::Empty;
     match who.kind {
-        // STAND-IN: the wight's.
         EnemyKind::Wight => Pose {
             // Sinking down behind the shield.
             bow: 0.16,
@@ -2047,9 +2004,7 @@ fn gathered(who: impl Into<Figure>) -> Pose {
             legs: [limb(0.3, 0.08, 0.85), limb(0.75, 0.08, 1.05)],
             ..guarded(who)
         },
-        // STAND-IN: the spider's.
         EnemyKind::Spider => crouched(0.5),
-        // STAND-IN: the imp's.
         // Dropped on its haunches, its hands flat before it.
         EnemyKind::Imp => Pose {
             bow: 0.34,
@@ -2058,7 +2013,6 @@ fn gathered(who: impl Into<Figure>) -> Pose {
             legs: [limb(1.2, 0.25, 1.98); 2],
             ..base
         },
-        // STAND-IN: the gaoler's.
         // Shoulders up and head down, both arms hanging wide.
         EnemyKind::Gaoler => Pose {
             bow: 0.2,
@@ -2157,7 +2111,6 @@ fn braced(who: impl Into<Figure>) -> Pose {
     let base = stand(who);
     let armed = who.hold != Hold::Empty;
     match who.kind {
-        // STAND-IN: the wight's.
         EnemyKind::Wight => Pose {
             // Its shoulder set to the back of it.
             bow: 0.3,
@@ -2166,9 +2119,7 @@ fn braced(who: impl Into<Figure>) -> Pose {
             legs: [limb(0.2, 0.08, 0.95), limb(0.95, 0.08, 1.3)],
             ..guarded(who)
         },
-        // STAND-IN: the spider's.
         EnemyKind::Spider => crouched(1.0),
-        // STAND-IN: the imp's.
         // Coiled lower still, its claws swept back.
         EnemyKind::Imp => Pose {
             advance: -0.04,
@@ -2178,7 +2129,6 @@ fn braced(who: impl Into<Figure>) -> Pose {
             legs: [limb(1.3, 0.25, 2.15); 2],
             ..base
         },
-        // STAND-IN: the gaoler's.
         // Sunk low behind his left shoulder, the cleaver held back.
         EnemyKind::Gaoler => Pose {
             bow: 0.46,
@@ -2275,14 +2225,10 @@ fn bracing(who: impl Into<Figure>, from: Pose, p: f32, clock: f32) -> Pose {
     let set = smooth((p - GATHER) / (TRACKING - GATHER));
     let mut pose = from.mix(gathered(who), gather).mix(braced(who), set);
     match who.kind {
-        // STAND-IN: the wight's.
         EnemyKind::Wight => {}
-        // STAND-IN: the spider's.
         EnemyKind::Spider => {}
-        // STAND-IN: the imp's.
         // Its rump going from side to side, like a cat's.
         EnemyKind::Imp => pose.twist += 0.05 * set * (clock * 15.0).sin(),
-        // STAND-IN: the gaoler's.
         EnemyKind::Gaoler => {}
         EnemyKind::Skeleton | EnemyKind::Rat | EnemyKind::Bloat => {}
         // Her hindquarters shuffling as she finds her footing.
@@ -2330,19 +2276,15 @@ fn charging(who: impl Into<Figure>, gone: f32) -> Pose {
     let phase = gone * run_cadence(kind, 1.0);
     let base = stand(who);
     let rush = match kind {
-        // STAND-IN: the wight's.
         EnemyKind::Wight => Pose {
             advance: 0.06,
             ..run(who, phase)
         },
-        // STAND-IN: the spider's.
         EnemyKind::Spider => Pose {
             advance: 0.08,
             ..run(who, phase)
         },
-        // STAND-IN: the imp's.
         EnemyKind::Imp => run(who, phase),
-        // STAND-IN: the gaoler's.
         EnemyKind::Gaoler => run(who, phase),
         EnemyKind::Skeleton => run(who, phase),
         EnemyKind::Rat => Pose {
@@ -2422,7 +2364,6 @@ fn worked_up(who: impl Into<Figure>, feat: Feat) -> Pose {
     let who: Figure = who.into();
     let back = drawn_back(who);
     match (who.kind, feat) {
-        // STAND-IN: the imp's lob.
         // Leant right back with the fire held up behind its head in one
         // hand, the other marking where it is to go.
         (EnemyKind::Imp, Feat::Lob) => Pose {
@@ -2437,7 +2378,6 @@ fn worked_up(who: impl Into<Figure>, feat: Feat) -> Pose {
             ..stand(who)
         },
         (_, Feat::Lob) => worked_up(who, Feat::Spell),
-        // STAND-IN: the gaoler's hook.
         // Going round over his head at the end of a raised left arm, that
         // shoulder turned back and the cleaver held out against the pull.
         (_, Feat::Hook) => Pose {
@@ -2526,7 +2466,6 @@ fn let_go(who: impl Into<Figure>, feat: Feat) -> Pose {
     let who: Figure = who.into();
     let hit = landed(who);
     match (who.kind, feat) {
-        // STAND-IN: the imp's lob.
         // The arm come right over and let go at the top of its reach, up on
         // its toes behind it.
         (EnemyKind::Imp, Feat::Lob) => Pose {
@@ -2541,7 +2480,6 @@ fn let_go(who: impl Into<Figure>, feat: Feat) -> Pose {
             ..stand(who)
         },
         (_, Feat::Lob) => let_go(who, Feat::Spell),
-        // STAND-IN: the gaoler's hook.
         // Flung out along his arm, all of him turned in behind it.
         (_, Feat::Hook) => Pose {
             advance: 0.12,
@@ -2779,7 +2717,6 @@ fn idle(who: impl Into<Figure>, clock: f32) -> Pose {
         arm.swing += 0.03 * breath;
     }
     match kind {
-        // STAND-IN: the wight's.
         EnemyKind::Wight => {
             // It does not breathe. Its head turns a little way, slowly, as
             // if it had forgotten what for, and the shield drags at it.
@@ -2789,9 +2726,7 @@ fn idle(who: impl Into<Figure>, clock: f32) -> Pose {
             pose.roll = -0.012 + 0.012 * (clock * 0.5).sin();
             pose.arms[part::LEFT].swing += 0.03 * (clock * 0.5).cos();
         }
-        // STAND-IN: the spider's.
         EnemyKind::Spider => pose = lurking(clock),
-        // STAND-IN: the imp's.
         // Never still: shifting from foot to foot, its head darting about,
         // and now and then hugging itself over some joke of its own.
         EnemyKind::Imp => {
@@ -2816,7 +2751,6 @@ fn idle(who: impl Into<Figure>, clock: f32) -> Pose {
             };
             pose = pose.mix(hug, glee);
         }
-        // STAND-IN: the gaoler's.
         // Shifting from foot to foot, looking slowly about, and now and
         // then down at the hook as he weighs it in his hand.
         EnemyKind::Gaoler => {
@@ -3016,7 +2950,6 @@ fn swelling(from: Pose, p: f32, clock: f32) -> Pose {
 fn dying(kind: EnemyKind, from: Pose, p: f32) -> Pose {
     let p = p.clamp(0.0, 1.0);
     match kind {
-        // STAND-IN: the wight's.
         EnemyKind::Wight => {
             // Down on its knees, and over on its back with its arms wide,
             // the shield flat on the floor beside it.
@@ -3045,9 +2978,7 @@ fn dying(kind: EnemyKind, from: Pose, p: f32) -> Pose {
             from.mix(knelt, smooth(p / 0.45))
                 .mix(fallen, smooth((p - 0.35) / 0.55))
         }
-        // STAND-IN: the spider's.
         EnemyKind::Spider => curling(from, p),
-        // STAND-IN: the imp's.
         // Knocked over on its side and curled up there like a cinder, its
         // knees to its chin.
         EnemyKind::Imp => {
@@ -3065,7 +2996,6 @@ fn dying(kind: EnemyKind, from: Pose, p: f32) -> Pose {
             };
             from.mix(fallen, smooth(p * 1.5))
         }
-        // STAND-IN: the gaoler's.
         // His knees go, and then he pitches over them onto his face.
         EnemyKind::Gaoler => {
             let knelt = Pose {
@@ -3242,7 +3172,8 @@ pub fn pose_of(enemy: &Enemy, time: f32, seed: usize) -> Pose {
         Mind::Recovering { t } => match enemy.after {
             Some(Feat::Hook) => {
                 let length = kind.hook().map_or(0.0, |h| h.recover);
-                dragging(who, stand(who), t, length, clock)
+                let since = enemy.since_feat().map_or(t, |(_, since)| since);
+                dragging(who, stand(who), since, length, clock)
             }
             Some(feat) => spent(who, stand(who), feat, t),
             None if kind == EnemyKind::Spider => springing(t),
@@ -3253,7 +3184,6 @@ pub fn pose_of(enemy: &Enemy, time: f32, seed: usize) -> Pose {
             performing(who, stand(who), feat, p, clock)
         }
         Mind::Staggered { t, length } => staggered(who, rest(who), t, length),
-        // STAND-IN: the gaoler's, its hook out (see `Enemy::chain`).
         Mind::Hauling { t } => hauling(who, enemy.chain.is_some_and(|c| c.caught), t, clock),
         Mind::Swelling { .. } => swelling(stand(who), enemy.swell_progress().unwrap_or(0.0), clock),
         Mind::Dying { t } => dying(kind, rest(who), t / DEATH_TIME),
@@ -4380,10 +4310,7 @@ mod tests {
     #[test]
     fn poses_have_names_for_the_preview() {
         for kind in KINDS {
-            // One yet to be born borrows a body, and is not known by it.
-            if !crate::bestiary::UNBORN.contains(&kind) {
-                assert_eq!(kind_of(model_of(kind)), Some(kind));
-            }
+            assert_eq!(kind_of(model_of(kind)), Some(kind));
             for name in POSE_NAMES {
                 assert!(named(kind, name).is_some(), "{name}");
             }
@@ -5096,6 +5023,7 @@ mod tests {
             out: 3.0,
             caught: false,
             spent: false,
+            down: false,
         };
         e.chain = Some(chain);
         let head = |pose: &Pose| part_transforms(&j, pose)[part::HEAD].transform_point3(j.neck);

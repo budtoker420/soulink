@@ -1065,18 +1065,27 @@ fn a_hook_that_misses_falls_and_leaves_him_dragging_the_chain_back_in() {
         "{out}"
     );
     assert_eq!(events.len(), 1);
-    assert_eq!(c.enemies[0].chain, None);
+    // It lies where it fell, for him to drag back in.
+    let lying = c.enemies[0].chain.unwrap();
+    assert!(lying.down && !lying.caught);
+    assert!(matches!(events[0], Event::HookFell { pos, .. } if pos == lying.tip));
     assert_eq!(c.enemies[0].after, Some(Feat::Hook));
+    assert_eq!(c.enemies[0].since_feat(), Some((Feat::Hook, 0.0)));
     assert_eq!(c.fighter.health, c.fighter.max_health);
-    // And he is spent for as long as the row says: the opening.
+    // And he is spent for as long as the row says: the opening. All that
+    // while it stays where it lies, and nothing more is told of it.
     let mut spent = 0;
     while matches!(c.enemies[0].mind, Mind::Recovering { .. }) {
         spent += 1;
-        // Out of his sight, so that he only stands there.
-        c.enemies[0].lost = 0.0;
-        wait(&mut c, &g, &mut player, WEST, DT);
+        assert_eq!(c.enemies[0].chain, Some(lying));
+        let events = wait(&mut c, &g, &mut player, WEST, DT);
+        assert!(events.is_empty(), "{events:?}");
         assert!(spent < 400);
     }
+    // Then it is in his hand again.
+    let events = wait(&mut c, &g, &mut player, WEST, DT);
+    assert_eq!((count(&events, fell), count(&events, freed)), (0, 0));
+    assert_eq!(c.enemies[0].chain, None);
     assert!(
         (spent as f32 * DT - hook.recover).abs() <= 2.0 * DT,
         "{spent}"
@@ -1203,9 +1212,22 @@ fn a_stagger_a_dodge_or_a_wall_between_frees_the_hooked() {
     let events = drive(&mut c, &g, &mut player, WEST, roll, 2.0 * DT);
     assert_eq!(count(&events, |e| matches!(e, Event::DodgeStarted)), 1);
     assert_eq!(count(&events, freed), 1, "{events:?}");
-    assert_eq!(c.enemies[0].chain, None);
+    assert!(c.enemies[0].chain.is_some_and(|c| c.down && !c.caught));
     assert_eq!(c.enemies[0].after, Some(Feat::Hook));
     assert!(matches!(c.enemies[0].mind, Mind::Recovering { t } if t < 0.0));
+    // Struck off his feet while he drags it in, he drops it without another
+    // word of it.
+    let poise = c.enemies[0].stats.poise;
+    let mut events = Vec::new();
+    strike(
+        &g,
+        &mut c.enemies[0],
+        a_blow(1.0, WEST, 2.0 * poise),
+        &mut events,
+    );
+    let events = wait(&mut c, &g, &mut player, WEST, 2.0 * DT);
+    assert_eq!((count(&events, fell), count(&events, freed)), (0, 0));
+    assert_eq!(c.enemies[0].chain, None);
     // A haul never lasts longer than it may, whatever holds them back.
     let (mut c, mut player) = caught();
     let mut events = Vec::new();

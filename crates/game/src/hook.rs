@@ -126,9 +126,12 @@ pub fn of(
             t,
             windup: hook.windup,
         },
-        (Mind::Recovering { t }, ..)
-            if enemy.after == Some(Feat::Hook) && t < 0.9 * hook.recover =>
+        (Mind::Recovering { .. }, ..)
+            if enemy
+                .since_feat()
+                .is_some_and(|(feat, t)| feat == Feat::Hook && t < 0.9 * hook.recover) =>
         {
+            let t = enemy.since_feat().map_or(0.0, |(_, t)| t);
             // From where it fell; or somewhere down its line, if nobody
             // has said.
             let fell = tip.unwrap_or(feet + ahead * (0.6 * hook.furthest));
@@ -325,6 +328,7 @@ mod tests {
             out: tip.distance(e.pos),
             caught,
             spent: false,
+            down: !caught && matches!(mind, Mind::Recovering { .. }),
         });
         e
     }
@@ -413,9 +417,14 @@ mod tests {
         let recover = EnemyKind::Gaoler.hook().unwrap().recover;
         let mut last = f32::MAX;
         for i in 0..=8 {
+            // So long since it fell: his recovery began early by as much as
+            // a fallen hook costs him over a blow.
             let t = recover * 0.1 * i as f32;
-            let mut e = gaoler(Mind::Recovering { t }, Some((Vec2::new(5.0, 1.0), false)));
+            let began = EnemyKind::Gaoler.base().recover - recover;
+            let mind = Mind::Recovering { t: began + t };
+            let mut e = gaoler(mind, Some((Vec2::new(5.0, 1.0), false)));
             e.after = Some(Feat::Hook);
+            assert_eq!(e.since_feat().map(|(feat, _)| feat), Some(Feat::Hook));
             let (_, irons) = drawn(&e, t);
             let far = reach(&irons);
             assert!(far <= last + 1e-3, "{t}: {far} after {last}");

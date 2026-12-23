@@ -802,14 +802,15 @@ keeps.
 - **(proposed)** An armed enemy drops loot as any other does; it does not
   drop the weapon it carried.
 - **(proposed)** **Who lives where.** Of every 100 places a floor has for
-  an ordinary enemy, by its stratum (section 4.1d); a rat's place is a pack:
+  an ordinary enemy, by its stratum (section 4.1d); a rat's place is a
+  pack and a spider's a nest:
 
-  | | Skeleton | Rats | Ghoul | Bloat |
-  |---|---|---|---|---|
-  | The Cellars | 40 | 13 | 35 | 12 |
-  | The Crypt | 62 | 8 | 18 | 12 |
-  | The Caves | 18 | 28 | 40 | 14 |
-  | The Burning Deep | 34 | 8 | 28 | 30 |
+  | | Skeleton | Rats | Ghoul | Bloat | Wight | Spiders | Imp | Gaoler |
+  |---|---|---|---|---|---|---|---|---|
+  | The Cellars | 30 | 12 | 26 | 10 | 6 | 4 | 2 | 10 |
+  | The Crypt | 44 | 6 | 14 | 10 | 18 | 3 | 2 | 3 |
+  | The Caves | 13 | 22 | 30 | 10 | 3 | 18 | 2 | 2 |
+  | The Burning Deep | 24 | 5 | 20 | 22 | 6 | 3 | 16 | 4 |
 
 - **The Bloat.** A corpse swollen with gas, the fourth ordinary kind: slow,
   fat and sturdy, bare-handed, with one heavy slow slam; it neither charges
@@ -837,6 +838,95 @@ keeps.
   any other, but by no weapon or spell, so nothing worn answers it. A bloat
   slain by a burst swells and bursts in its turn. It breaks no props. A
   game saved while one swells carries on with the rest of its fuse.
+- **(proposed)** **Four that fight their own way.** The fifth to the
+  eighth ordinary kinds, each with one trick none of the others has. Depth
+  and elites scale them as they do any other, and each keeps what it is
+  modelled with and takes up no weapon. On the first floor:
+
+  | | Wight | Spider | Imp | Gaoler |
+  |---|---|---|---|---|
+  | Health | 58 | 24 | 30 | 70 |
+  | Blow | 25 | 11 | 15 | 26 |
+  | Windup, recovery | 0.65 s, 1 s | 0.28 s, 0.7 s | 0.35 s, 0.7 s | 0.7 s, 1 s |
+  | Reach, half-arc | 0.6, 55 | 0.35, 50 | 0.35, 50 | 0.55, 55 |
+  | Speed, running | 1.2, 1.6 | 2.1, 3.2 | 1.9, 2.2 | 1.3, 1.9 |
+  | Poise | 34 | 6 | 10 | 28 |
+  | Radius | 0.27 | 0.2 | 0.22 | 0.3 |
+  | Notices within | 8 | 8 | 9 | 9 |
+  | Comes | alone | 2 or 3 together | alone | alone |
+  | Experience | 16 | 6 each | 12 | 16 |
+  | Coin | 2 to 5, 2 times in 5 | 1 to 5, 16 in 100 each | 1 to 5, 2 in 5 | 2 to 6, 1 in 2 |
+  | Its trick | A shield | Circles and darts | Lobs fire | A hook and chain |
+
+  - **The Wight's shield.** A dead man-at-arms who has not put his shield
+    down. While it is up, a blow, an arrow, a bolt or a blast that comes at
+    him from within 65 degrees of the way he faces is turned: 15% of its
+    damage gets through, and all of its impact lands on his footing as it
+    would have. A turned blow that empties his poise breaks the guard, and
+    he reels wide open for 1.1 s (a blow from behind that does it staggers
+    him for the usual 0.5 s). The shield is up while he makes for the
+    player and while he still follows them in his windup; it is down from
+    the moment his facing locks, through his cut and his recovery, while
+    he reels, while he climbs out of the floor, and before he has noticed
+    anyone. So he is felled by breaking his guard, by getting behind him
+    (a dodge through his cut does it), or by striking as he strikes. A
+    blow at one unawares lands in full. Poison in him bites as in anyone.
+    A turned blow is heard and seen on the shield, a knock and a few chips,
+    and draws no blood.
+  - **Spiders.** The size of a dog, two or three together, placed and
+    counted as a pack of rats is (a nest is worth about one enemy for
+    loot, traits and enchants; at most one is an elite). A spider will not
+    stand and trade blows. Awake and in sight of the player within 3.2
+    tiles, it circles them 2.2 tiles off at its walk, sideways, facing
+    them all the while, each going the way round its seed sends it. A wall
+    in its way turns it back the other way, and in a passage too narrow to
+    go round in it stands its ground. It does not back away: a player who
+    walks into its reach is bitten there and then. Every 2.6 s, a quarter
+    less or more by its seed so that a nest does not come in as one, it
+    darts in at its run, heard as it sets off, and bites; and whether or
+    not the bite lands it
+    springs 1.5 tiles straight back, over 0.15 s, and is spent there for
+    its recovery before it circles again. A bite parried or one that
+    Thorns answers with its death leaves it where it is. It is struck as
+    it comes in, or run down in the moment it is spent.
+  - **The Imp's fire.** It keeps its distance: it backs away, facing them,
+    from a player within 2.9 tiles, and with them in sight comes no nearer
+    by itself than 5.25. With the player in sight 2 to 7.5 tiles off it
+    lobs: 0.8 s gathering, following them for the first 85% of it, then a
+    gob of fire let go along its facing to fall as far off as the player
+    then is, short of any wall on the way. It flies over whatever stands
+    between and comes down 0.85 s later. Where it lands it deals the imp's
+    blow to every body within 0.75 tiles that it can see, the player (who
+    dodges, blocks or parries it as a bolt's blast), their allies and
+    other enemies alike, and leaves that floor burning for 4 s. Every half
+    second the fire takes half the imp's blow from whatever stands on it,
+    seven times in all: no guard meets it, armour turns its share, and it
+    passes a player early in a dodge. Neither landing nor fire touches an
+    imp. What the fire kills is a kill like any other, by no weapon. The
+    imp is spent for 0.6 s after a lob and waits 3.2 s for the next, so one
+    imp keeps one patch alight; one that has just noticed the player holds
+    its first for half a second and up to 1.2 s more. A walk from the
+    moment its aim locks gets clear of the landing. In reach, it claws.
+    Fire and gobs in the air are not kept in a save.
+  - **The Gaoler's hook.** Close to, a slow heavy cut. At a player in sight
+    2.5 to 6.5 tiles off, with a clear line to them, he whirls a hook on a
+    chain for 0.85 s, following them for the first 85% of it, and throws
+    it straight along his facing at 11 tiles a second. It reaches the
+    player as a blow does, for 0.35 times his own: dodged through, it
+    flies on with no second chance at them; blocked or parried it falls
+    (a parry staggers him as any does). If it lands it bites, and he hauls
+    them across the floor to his feet at 7 tiles a second, whatever their
+    own feet do, along walls and not through them; there he lets the chain
+    go and draws back for his cut, to be met as any blow is. A dodge tears
+    the hooked free, and so does a wall coming between, his stagger or his
+    death; a haul never lasts more than 1.6 s. A hook that meets a wall,
+    falls, or flies a tile past its range with nothing caught lies where
+    it fell and leaves him dragging the chain back in for 1.5 s: the
+    opening. So does one torn out of the player. He waits 7 s before
+    the next throw, and one who has just noticed the player holds the
+    first for half a second and up to 1.2 s more. The hook is only ever
+    for the player, never for an ally. A game saved with the hook out
+    resumes with it in.
 
 ### 4.5 Loot and gear
 - Items drop from enemies and sit in chests and secret rooms. Among them,
@@ -1803,8 +1893,8 @@ keeps.
 - On the command line, asking for a class, a place to start or something
   to start with (`--class`, `--trait`, `--specialty`, `--depth`, `--pos`,
   `--town`, `--xp`, `--skills`,
-  `--use-skill`, `--coins`, `--loot`, `--waystone`, `--light`, `--explored`,
-  `--reveal`) skips both screens and begins that
+  `--use-skill`, `--meet`, `--coins`, `--loot`, `--waystone`, `--light`,
+  `--explored`, `--reveal`) skips both screens and begins that
   run at once as a new character, saved like any other.
 
 ### 4.8 Presentation
@@ -2288,7 +2378,7 @@ to hold every one, in the order they are declared. All of it is in
 
 | Thing | Where | A new one takes |
 |---|---|---|
-| Enemy | `bestiary.rs`, `EnemyKind::def` | A kind and its row: stats, charge, sidestep, the burst it goes off in when slain, its feats if it has any (a slam, a spell, a summons), the trophies a boss leaves, whether it takes up weapons, rank (ordinary, sub-boss, boss), share of its rank's spawns in each stratum, the size of its pack if it comes in one (what a kill of it is worth follows from that, `EnemyKind::kill_share`), experience, pay, loot luck, rig, what it sheds when struck and voice. Then the art the row asks for: a rig in `models` (model, joints, body, elite gear), a skin as a row of the texture layers, its sounds. And its arm in each pose in `anim.rs`, which the compiler lists. |
+| Enemy | `bestiary.rs`, `EnemyKind::def` | A kind and its row: stats, charge, sidestep, the burst it goes off in when slain, its feats if it has any (a slam, a spell, a summons), the one trick of an ordinary kind that has one (a shield, a skirmish, a lob, a hook), the trophies a boss leaves, whether it takes up weapons, rank (ordinary, sub-boss, boss), share of its rank's spawns in each stratum, the size of its pack if it comes in one (what a kill of it is worth follows from that, `EnemyKind::kill_share`), experience, pay, loot luck, rig, what it sheds when struck and voice. Then the art the row asks for: a rig in `models` (model, joints, body, elite gear), a skin as a row of the texture layers, its sounds. And its arm in each pose in `anim.rs`, which the compiler lists. |
 | Class | `classes.rs`, `Class::def` | A kind and its row: name, save word, what it is known for, starting attributes and the two it leans on, the attribute its damage comes from, its weapon, off-hand piece and back pieces, what its bare hands add, the base its starting chest piece is made as, its potions, whether it spends mana, its passive, its emblem in strokes, and the perk numbers of saves from before keys (none for a new class). Then its weapons (a row's `class`), its traits, its perk list in `training.rs` and the enchants that do not suit it, each in its own table. The class screen shows four cards at a time and slides to the rest; its strip has room for eleven classes, and the number keys reach the first nine. |
 | Weapon | `weapons.rs`, `WeaponKind::def` | A kind and its row: name, save word, attack, handedness, whether it is a one-handed blade, class, name words, damage per second, how it handles in the player's hand and in an enemy's, how often an enemy carries it, model, icon, grip, sound and how it moves in the player's hands. Then a model, an icon and its moves (`moves/`): a set for one that is swung, in `one_handed.rs` or `two_handed.rs`, or its ways of shooting, in `shooting.rs`. `--hold <name> --moves <file.png>` pictures them all. A new grip or sound family only if none fits. |
 | Weapon form | `forms.rs`, `Form::def` | A kind and its row: name, the kind of weapon it is, how often it is made, its share of the kind's damage, the attribute it favours. Then its model, in `models/arsenal/`, about the size of the kind's others, with what a better one has by the rule in `models/finery.rs` (its fittings of `Art::fitting`, a stone, inlay): it is built once for each rarity. Its picture and its place in the hand follow from that. |

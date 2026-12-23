@@ -10,6 +10,44 @@ figures quoted are the ones in force when that day's work landed; the spec
 
 ### 23 December 2026
 
+#### Four new enemies, each with a way of fighting of its own
+
+- **Four more ordinary enemies**, eight in all where there were four. Each
+  is met on every layer and is most at home in one, and each asks
+  something of the player that none of the others does.
+- **The Wight** (the Crypt's): a dead man-at-arms behind a tall shield.
+  While the shield is up, a blow, an arrow or a bolt at his front mostly
+  glances off (15% gets through) and wears his footing instead. Break the
+  guard and he reels wide open for 1.1 s; or get behind him; or strike as
+  he strikes, when the shield swings aside for his one slow cut.
+- **Spiders** (the Caves'): the size of a dog, two or three together. They
+  will not stand and trade blows. They circle 2.2 tiles off, facing the
+  player, and every few seconds one darts in, bites and springs back out
+  of reach whether the bite landed or not. They are struck as they come
+  in, or run down in the moment they are spent.
+- **The Imp** (the Burning Deep's): small, quick to back away, and never
+  close by choice. It lobs fire over whatever stands between: the gob
+  comes down under a second later where the player stood, bursts, and
+  leaves that floor burning for 4 s. The fire burns the pack as it does
+  the player, and never an imp. Run down, it does not last.
+- **The Gaoler** (the Cellars'): a heavy turnkey with a cleaver, and a hook
+  on a chain for a player who stands off. The hook is dodged, blocked or
+  parried as a blow is; if it bites he hauls them across the floor to his
+  feet and into his cut. A dodge tears free. A hook that catches nothing
+  leaves him dragging the chain back in for a second and a half.
+- **Who lives where** has moved over to make room: the new kinds take
+  between 22 and 29 of every 100 places for an ordinary enemy on a layer,
+  from the old four in proportion (the spec has the table).
+- **Saves** are read as before. A game saved part way through a floor may
+  find some of that floor's enemies changed for one of the new kinds, or
+  a pack a different size, when it is loaded. Fire on the floor, a gob in
+  the air and a hook that is out are not kept: a game resumes without
+  them.
+- **`--meet` and `--wait`** picture a fight: `--meet imp` (or
+  `spider,spider,spider`, `wight-elite` and so on) puts those enemies,
+  awake, four tiles before the player, and `--wait <seconds>` lets the
+  game run on that long before the screenshot is taken.
+
 #### A sub-boss alone
 
 - **A sub-boss starts alone.** Its room was filled like any other, so it

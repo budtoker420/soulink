@@ -63,7 +63,11 @@ Working today:
   armour worn turns aside a share of every blow that lands or is blocked,
   more of a light blow than of a heavy one.
 - **Enemies**: skeletons, ghouls, packs of rats and bloats that burst when
-  slain, all with elite versions, and three sub-bosses and three bosses.
+  slain; wights behind a shield that has to be broken or got round, nests
+  of spiders that circle, dart in and spring back, imps that lob fire and
+  leave the floor burning, and gaolers who hook a player who stands off
+  and haul them in; all with elite versions, and three sub-bosses and
+  three bosses.
   The Crypt and the Caves have their own: a stone guardian that slams the
   floor and an abbot that casts and raises the dead, a broodmother that
   calls her rats and a charging troll. A layer's boss keeps to its own room:
