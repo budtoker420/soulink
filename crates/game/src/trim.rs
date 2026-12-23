@@ -264,7 +264,8 @@ mod tests {
         let all = crate::textures::all_with_pictures();
         assert_eq!(all.len() as u32, layer_count());
         // The most a texture array may hold everywhere the game runs.
-        assert!(all.len() <= 256, "{} layers", all.len());
+        let most = engine::MAX_TEXTURE_LAYERS as usize;
+        assert!(all.len() <= most, "{} layers", all.len());
         let sheet = &all[first_layer() as usize + 1];
         assert_eq!(sheet.pixels, panels::trim().pixels);
     }

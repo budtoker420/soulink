@@ -636,6 +636,17 @@ impl Base {
         }
     }
 
+    /// Whether a piece of it is made by its rarity, as weapons are: the
+    /// better the rarity, the finer and the better kept (`docs/ART.md`,
+    /// 2.5). Armour and shields are; the rest are one thing whatever their
+    /// rarity.
+    pub fn graded(self) -> bool {
+        matches!(
+            self.def().piece,
+            Piece::Armour(_) | Piece::OffHand(OffHandKind::Shield)
+        )
+    }
+
     pub fn name(self) -> &'static str {
         self.def().name
     }

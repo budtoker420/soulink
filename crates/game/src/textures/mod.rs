@@ -39,6 +39,7 @@ pub mod fire;
 pub mod gear;
 pub mod ghoul;
 pub mod lord;
+pub mod makes;
 mod materials;
 pub mod panels;
 pub mod props;
@@ -325,8 +326,41 @@ pub mod layer {
     /// Painted detail for shields, foci, cloaks, jewellery, prizes and
     /// trophies, cut into patches.
     pub const REGALIA: u32 = 78;
+    /// How many layers are painted one way only: the first of the makes
+    /// ([`MADE`]) follows them.
+    pub const ONCE: u32 = 79;
+    /// The finishes and sheets that weapons and armour are made of, each of
+    /// which is painted once more for every rarity, so that a better thing
+    /// is of better stuff and better kept (see [`super::makes`]). Their
+    /// makes follow the other layers in this order, a rarity after a
+    /// rarity.
+    pub const MADE: [u32; 10] = [
+        STEEL, IRON, WOOD, LEATHER, CLOTH, BONE, GEAR, ARSENAL, WARDROBE, REGALIA,
+    ];
+    /// How many rarities there are to make a thing in.
+    pub const MAKES: u32 = crate::items::Rarity::ALL.len() as u32;
     /// How many layers there are.
-    pub const COUNT: u32 = 79;
+    pub const COUNT: u32 = ONCE + MADE.len() as u32 * MAKES;
+
+    /// The layer a thing of `rarity` wears where a model names `layer`:
+    /// that rarity's make of it, or `layer` itself if it is not one of
+    /// [`MADE`] (or is a make already).
+    pub const fn made(layer: u32, rarity: crate::items::Rarity) -> u32 {
+        let mut i = 0;
+        while i < MADE.len() {
+            if MADE[i] == layer {
+                return ONCE + i as u32 * MAKES + rarity as u32;
+            }
+            i += 1;
+        }
+        layer
+    }
+
+    /// Whether `layer` is a rarity's make of one of [`MADE`]: the layers
+    /// whose alpha says how much each texel shines (see [`super::makes`]).
+    pub const fn is_made(layer: u32) -> bool {
+        layer >= ONCE && layer < COUNT
+    }
 
     /// The wall variants, for picking one per face.
     pub const WALLS: [u32; 3] = [WALL, WALL_2, WALL_3];
@@ -403,9 +437,10 @@ impl Layer {
     }
 }
 
-/// Every layer, in the order of their numbers. A new layer is a constant
-/// in [`layer`], one more in [`layer::COUNT`], and a row here.
-pub const LAYERS: [Layer; layer::COUNT as usize] = [
+/// Every layer that is painted one way only, in the order of their
+/// numbers. A new layer is a constant in [`layer`], one more in
+/// [`layer::ONCE`], and a row here.
+const PAINTED_ONCE: [Layer; layer::ONCE as usize] = [
     Layer::tiled(layer::WALL, "wall", stone_wall),
     Layer::tiled(layer::FLOOR, "floor", flagstone_floor),
     Layer::tiled(layer::CEILING, "ceiling", ceiling),
@@ -506,6 +541,35 @@ pub const LAYERS: [Layer; layer::COUNT as usize] = [
     Layer::patched(layer::WARDROBE, "wardrobe", wardrobe),
     Layer::patched(layer::REGALIA, "regalia", regalia),
 ];
+
+/// Every layer, in the order of their numbers: those painted once, and
+/// then every rarity's make of each of [`layer::MADE`].
+pub const LAYERS: [Layer; layer::COUNT as usize] = {
+    let mut layers = [PAINTED_ONCE[0]; layer::COUNT as usize];
+    let mut i = 0;
+    while i < PAINTED_ONCE.len() {
+        layers[i] = PAINTED_ONCE[i];
+        i += 1;
+    }
+    let mut k = 0;
+    while k < layer::MADE.len() {
+        let of = PAINTED_ONCE[layer::MADE[k] as usize];
+        let (names, paints) = makes::MAKES[k];
+        let mut r = 0;
+        while r < layer::MAKES as usize {
+            layers[i] = Layer {
+                index: i as u32,
+                name: names[r],
+                paint: paints[r],
+                patched: of.patched,
+            };
+            i += 1;
+            r += 1;
+        }
+        k += 1;
+    }
+    layers
+};
 
 /// Every texture layer, indexed by the constants in [`layer`].
 pub fn all() -> Vec<Image> {

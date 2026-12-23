@@ -400,8 +400,10 @@ fn hooped(art: &mut Art, xf: Affine3A, y0: f32, y1: f32, r: f32, m: Mat) {
     });
 }
 
-/// An iron cap over the butt of a haft of radius `r`, its foot at `y`.
+/// A cap over the butt of a haft of radius `r`, its foot at `y`: iron, or
+/// what a better thing's fittings are of ([`Art::fitting`]).
 fn butt(art: &mut Art, xf: Affine3A, y: f32, r: f32) {
+    let cap = art.fitting(HEAD);
     art.smooth(60.0, |a| {
         a.revolve(
             xf,
@@ -414,18 +416,20 @@ fn butt(art: &mut Art, xf: Affine3A, y: f32, r: f32) {
             8,
             PI / 8.0,
             false,
-            HEAD,
+            cap,
         );
     });
 }
 
-/// Two iron strips down the sides of a haft, from under its head.
+/// Two strips down the sides of a haft, from under its head: iron, or what
+/// a better thing's fittings are of ([`Art::fitting`]).
 fn langets(art: &mut Art, y0: f32, y1: f32, x: f32) {
+    let strip = art.fitting(HEAD);
     art.mirrored(|a| {
         a.block(
             Vec3::new(x - 0.004, y0, -0.0065),
             Vec3::new(x + 0.0016, y1, 0.0065),
-            HEAD,
+            strip,
         );
     });
 }

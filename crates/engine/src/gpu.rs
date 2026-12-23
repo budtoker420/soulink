@@ -2,6 +2,11 @@
 
 use anyhow::{Context, Result, anyhow};
 
+/// The most layers one texture array may hold on any card this runs on:
+/// what Direct3D 12, Vulkan and Metal each promise. A game may count on
+/// this many and no more ([`crate::Renderer::set_texture_layers`]).
+pub const MAX_TEXTURE_LAYERS: u32 = 2048;
+
 /// The wgpu instance, adapter, device and queue shared by everything that draws.
 pub struct Gpu {
     pub instance: wgpu::Instance,
@@ -43,8 +48,17 @@ impl Gpu {
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("device"),
                 required_features: wgpu::Features::empty(),
-                required_limits: wgpu::Limits::downlevel_defaults()
-                    .using_resolution(adapter.limits()),
+                required_limits: wgpu::Limits {
+                    // A game's textures and the pictures made of them at
+                    // startup share one array, and may be more than the
+                    // 256 layers the least of cards has: take what this
+                    // one gives, up to what the game may count on.
+                    max_texture_array_layers: adapter
+                        .limits()
+                        .max_texture_array_layers
+                        .min(MAX_TEXTURE_LAYERS),
+                    ..wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits())
+                },
                 ..Default::default()
             })
             .await

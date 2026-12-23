@@ -509,6 +509,13 @@ impl World {
             .and_then(crate::forms::Form::of_item)
     }
 
+    /// The weapon in the player's main hand as it is seen there, if any:
+    /// its form, and the rarity it is made as.
+    pub fn held_arm(&self) -> Option<(crate::forms::Form, items::Rarity)> {
+        let item = self.character.inventory.equipped(items::Slot::MainHand)?;
+        Some((crate::forms::Form::of_item(item)?, item.rarity))
+    }
+
     /// The kind of weapon in the player's main hand, if any.
     pub fn held(&self) -> Option<items::WeaponKind> {
         match self
@@ -612,6 +619,7 @@ impl World {
     /// Uploads textures and the floor mesh.
     pub fn upload(&mut self, gpu: &Gpu, renderer: &mut Renderer) {
         renderer.set_texture_layers(gpu, &textures::all_with_pictures());
+        renderer.set_sheen_layers(textures::layer::ONCE..textures::layer::COUNT);
         self.models = Some(ModelSet::upload(gpu, renderer));
         self.upload_floor(gpu, renderer);
     }
@@ -1310,7 +1318,7 @@ impl World {
             scene,
             models,
             &self.combat,
-            self.held_form(),
+            self.held_arm(),
             torch && shot.is_none(),
             &self.flashes,
             alpha,

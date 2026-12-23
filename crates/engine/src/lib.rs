@@ -26,7 +26,7 @@ mod upscale;
 pub use app::{AppConfig, Game, run};
 pub use audio::Audio;
 pub use camera::Camera;
-pub use gpu::Gpu;
+pub use gpu::{Gpu, MAX_TEXTURE_LAYERS};
 pub use image::Image;
 pub use input::{InputState, MouseButton};
 pub use mesh::{MeshData, Vertex};

@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 
 pub const USAGE: &str = "\
-usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--inventory] [--loot] [--waystone] [--enchanted] [--hold <name>] [--xp <n>] [--skills] [--coins <n>] [--class <name>] [--trait <name>] [--trait-count <n>] [--specialty <weapon>] [--town] [--shop] [--trainer] [--jeweller] [--valuables] [--attack <seconds>] [--use-skill <z|x>] [--explored] [--map-screen] [--settings] [--lines <n>] [--class-select] [--saves] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--wares <file.png>] [--moves <file.png>] [--textures <file.png>] [--layer <name>]
+usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--inventory] [--loot] [--waystone] [--enchanted] [--hold <name>] [--rarity <name>] [--xp <n>] [--skills] [--coins <n>] [--class <name>] [--trait <name>] [--trait-count <n>] [--specialty <weapon>] [--town] [--shop] [--trainer] [--jeweller] [--valuables] [--attack <seconds>] [--use-skill <z|x>] [--explored] [--map-screen] [--settings] [--lines <n>] [--class-select] [--saves] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--wares <file.png>] [--moves <file.png>] [--textures <file.png>] [--layer <name>]
 
   --seed <u64>          run seed (default: a new one each game; 1 with
                         --screenshot or --map, so they come out the same)
@@ -61,6 +61,9 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
                         enchants can be seen worn and at work
   --hold <name>         start with this weapon in hand, by the name of its
                         form (sword, executioner, repeater), to see it held
+  --rarity <name>       with --hold: the weapon as one of this rarity is
+                        made (common, uncommon, rare, epic or legendary;
+                        common unless told)
   --xp <n>              start with this much experience already gained, so
                         levels, points to spend and the level-up can be seen
   --skills              start with the class's two skills trained and on their
@@ -164,6 +167,8 @@ pub struct Options {
     pub enchanted: bool,
     /// The form of weapon to start with in hand.
     pub hold: Option<crate::forms::Form>,
+    /// The rarity that weapon is made as.
+    pub rarity: Option<crate::items::Rarity>,
     pub xp: Option<u64>,
     /// Start with the class's skills trained.
     pub skills: bool,
@@ -247,6 +252,15 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
                         .copied()
                         .find(|f| f.name().eq_ignore_ascii_case(&v))
                         .with_context(|| format!("--hold: no weapon is called {v:?}"))?,
+                );
+            }
+            "--rarity" => {
+                let v = value("--rarity")?;
+                opts.rarity = Some(
+                    crate::items::Rarity::ALL
+                        .into_iter()
+                        .find(|r| r.def().name.eq_ignore_ascii_case(&v))
+                        .with_context(|| format!("--rarity: no rarity is called {v:?}"))?,
                 );
             }
             "--xp" => {
@@ -416,6 +430,13 @@ mod tests {
         assert!(p(&["--hold", "spoon"]).is_err());
         assert!(p(&["--hold"]).is_err());
         assert!(USAGE.contains("\n  --hold <name> "));
+        assert_eq!(o.rarity, None);
+        for rarity in crate::items::Rarity::ALL {
+            let got = p(&["--rarity", rarity.def().name]).unwrap().rarity;
+            assert_eq!(got, Some(rarity));
+        }
+        assert!(p(&["--rarity", "shiny"]).is_err());
+        assert!(USAGE.contains("\n  --rarity <name> "));
         let o = p(&["--explored", "--map-screen"]).unwrap();
         assert!(o.explored && o.map_screen);
         assert!(

@@ -50,12 +50,15 @@ const CUTOUT: u8 = 128;
 /// scaling each level's alpha so that as many of its texels pass as did at
 /// full size keeps the web, thinning with distance as its strands merge.
 /// Each level was made from the unscaled one above it, so the scaling does
-/// not compound. Layers that are opaque throughout are left alone.
+/// not compound. Layers with no hole in them are left alone: those opaque
+/// throughout, and those whose alpha says something else than coverage
+/// (how much a texel shines, see [`Renderer::set_sheen_layers`]), which
+/// must come down the levels as it was painted.
 fn keep_coverage(chain: &mut [Image]) {
     let Some((base, levels)) = chain.split_first_mut() else {
         return;
     };
-    if base.pixels.iter().all(|p| p[3] == 255) {
+    if base.pixels.iter().all(|p| p[3] >= CUTOUT) {
         return;
     }
     let share = |img: &Image, scale: f32| {
@@ -295,6 +298,14 @@ impl Globals {
             lights: packed,
         }
     }
+
+    /// The same, with the layers from `first` on, `count` of them, taken
+    /// to shine by their alpha (see [`Renderer::set_sheen_layers`]).
+    fn shining(mut self, (first, count): (u32, u32)) -> Self {
+        self.light_count[1] = first;
+        self.light_count[2] = count;
+        self
+    }
 }
 
 struct GpuMesh {
@@ -349,6 +360,9 @@ pub struct Renderer {
     depth: Option<DepthTarget>,
     /// See [`Renderer::set_screen_lines`].
     screen_lines: Option<u32>,
+    /// The texture layers that shine by their alpha: the first, and how
+    /// many (see [`Renderer::set_sheen_layers`]).
+    sheen_layers: (u32, u32),
     upscale: Upscale,
     ui: UiPass,
 }
@@ -640,6 +654,7 @@ impl Renderer {
             light_order: Vec::new(),
             depth: None,
             screen_lines: None,
+            sheen_layers: (0, 0),
             upscale,
             ui,
         }
@@ -665,10 +680,28 @@ impl Renderer {
         self.screen_lines
     }
 
+    /// Says which texture layers shine: in these, a texel's alpha is not
+    /// only whether it is there but how much it shines. Opaque (1) is not
+    /// at all, as in every other layer, and the cutout level (one half),
+    /// below which a texel is a hole, is the most. An instance wearing one
+    /// takes a soft sheen from the lights near it by that much, as worn
+    /// steel does: broad and dull, never a mirror. Nothing else is touched,
+    /// and until this is called nothing shines. Takes effect from the next
+    /// frame.
+    pub fn set_sheen_layers(&mut self, layers: std::ops::Range<u32>) {
+        self.sheen_layers = (layers.start, layers.end.saturating_sub(layers.start));
+    }
+
     /// Replaces the texture array. Every layer must be the same size; layer
     /// `i` is what a vertex with `layer == i` samples. Mip levels are built here.
     pub fn set_texture_layers(&mut self, gpu: &Gpu, layers: &[Image]) {
         assert!(!layers.is_empty(), "need at least one texture layer");
+        let most = gpu.device.limits().max_texture_array_layers as usize;
+        assert!(
+            layers.len() <= most,
+            "{} texture layers, and this graphics card holds {most} in one array",
+            layers.len()
+        );
         let (w, h) = (layers[0].width, layers[0].height);
         assert!(
             layers.iter().all(|l| l.width == w && l.height == h),
@@ -1010,13 +1043,17 @@ impl Renderer {
         gpu.queue.write_buffer(
             &self.globals_buffer,
             0,
-            bytemuck::bytes_of(&Globals::new(frame, aspect, &self.lights)),
+            bytemuck::bytes_of(
+                &Globals::new(frame, aspect, &self.lights).shining(self.sheen_layers),
+            ),
         );
         if has_held {
             gpu.queue.write_buffer(
                 &self.held_globals_buffer,
                 0,
-                bytemuck::bytes_of(&Globals::held(frame, aspect, &self.lights)),
+                bytemuck::bytes_of(
+                    &Globals::held(frame, aspect, &self.lights).shining(self.sheen_layers),
+                ),
             );
         }
 

@@ -18,7 +18,7 @@ use crate::{
     forms::Form,
     gear::Base,
     inventory_ui::rarity_color,
-    items::{Consumable, Item, ItemId, ItemKind, OffHandKind, WeaponKind},
+    items::{Consumable, Item, ItemId, ItemKind, OffHandKind, Rarity, WeaponKind},
     models::{self, Model, part},
     moves::{Grip, arrows_in_hand, sway, turned, view_pose},
     trophies::Trophy,
@@ -374,8 +374,8 @@ fn ally_wash(ally: &Ally, time: f32) -> Vec3 {
     }
 }
 
-/// Adds everything that moves to `scene`. `held` is the kind of weapon in
-/// the player's hand, if any, and `torch` whether a torch burns in their
+/// Adds everything that moves to `scene`. `held` is the weapon in the
+/// player's hand, if any, as its rarity is made, and `torch` whether a torch burns in their
 /// off hand; `flashes` are the bursts of light where bolts have just
 /// landed and skills gone off. `brightness` (0 to 1) dims what glows in
 /// the player's hands, for fades.
@@ -384,7 +384,7 @@ pub fn draw(
     scene: &mut Scene,
     models: &ModelSet,
     combat: &Combat,
-    held: Option<Form>,
+    held: Option<(Form, Rarity)>,
     torch: bool,
     flashes: &[Flash],
     alpha: f32,
@@ -545,14 +545,15 @@ pub fn linear(c: Color) -> Vec3 {
 
 /// The model an item is: what lies on the floor, what is held and what the
 /// inventory pictures. A weapon is its form's, a piece of gear its base's,
-/// both read from its name. A torch or a lantern on the floor is out: it
+/// both read from its name, and a weapon, a piece of armour or a shield
+/// is made as its rarity is (`docs/ART.md`, 2.5). A torch or a lantern on the floor is out: it
 /// neither burns nor throws light.
 pub fn ground_model(item: &Item) -> Model {
     if let Some(form) = Form::of_item(item) {
-        return Model::Arm(form);
+        return Model::Arm(form, item.rarity);
     }
     if let Some(base) = Base::of_item(item) {
-        return Model::Gear(base);
+        return Model::gear(base, item.rarity);
     }
     match item.kind {
         ItemKind::Lantern => Model::Lantern,
@@ -725,23 +726,46 @@ pub fn draw_ground_item(scene: &mut Scene, models: &ModelSet, item: &Item, pos: 
     }
 }
 
-/// Adds the player's held weapon, unless they are dead or bare-handed.
+/// How bright the gems and inlay of a held weapon glow, times its rarity's
+/// colour and that rarity's own strength ([`crate::items::Shine::accent`]).
+/// It is an arm's length from the eye and the brightest thing about the
+/// weapon, so it is kept under what the same gem shows on the floor.
+const HELD_INLAY: f32 = 0.62;
+/// How fast a held weapon's inlay breathes, in radians a second: slowly,
+/// as a waystone's rune does, and only as much as its rarity pulses.
+const HELD_INLAY_BREATH: f32 = 1.3;
+
+/// What the gems and inlay of a held weapon of `rarity` are tinted with at
+/// `time`: its rarity's colour, breathing slowly.
+pub fn held_inlay(rarity: Rarity, time: f32) -> Vec3 {
+    let shine = rarity.def().shine;
+    let breath = 1.0 + shine.pulse * (time * HELD_INLAY_BREATH).sin();
+    linear(rarity_color(rarity)) * (HELD_INLAY * shine.accent * breath)
+}
+
+/// Adds the player's held weapon, unless they are dead or bare-handed: the
+/// weapon as its rarity is made, and whatever glows on it.
 pub fn draw_held(
     scene: &mut Scene,
     models: &ModelSet,
     fighter: &Fighter,
-    held: Option<Form>,
+    held: Option<(Form, Rarity)>,
     time: f32,
     player_moving: bool,
 ) {
-    let Some(form) = held else { return };
+    let Some((form, rarity)) = held else { return };
     if fighter.is_dead() {
         return;
     }
     let tint = held_tint(fighter);
     let pose = view_pose(form.kind().def().view, fighter, time, player_moving);
     let turn = turned(form.kind(), fighter);
-    scene.draw_held(models.id(Model::Arm(form)), pose * turn, tint);
+    let arm = Model::Arm(form, rarity);
+    scene.draw_held(models.id(arm), pose * turn, tint);
+    if let Some((glow, at)) = arm.accent() {
+        let at = pose * turn * Mat4::from_translation(at);
+        scene.draw_held_glow(models.id(glow), at, held_inlay(rarity, time) * tint);
+    }
 
     // The arrows on a bow's string, or the quarrel in a crossbow's groove.
     for arrow in arrows_in_hand(form, fighter, pose) {
@@ -1211,7 +1235,10 @@ mod tests {
                 continue;
             };
             let thing = item(i as u32 + 1, Rarity::Common, kind);
-            assert_eq!(ground_model(&thing), Model::Arm(Form::plain(weapon)));
+            assert_eq!(
+                ground_model(&thing),
+                Model::Arm(Form::plain(weapon), Rarity::Common)
+            );
             let look = ground_item_look(&thing, Vec2::ZERO, 0.0);
             let part = look.parts().next().unwrap();
             // The held model's length (its longest side: +Y, or a
@@ -1535,7 +1562,7 @@ mod tests {
                 &mut scene,
                 &models,
                 combat,
-                Some(Form::Sword),
+                Some((Form::Sword, Rarity::Common)),
                 torch,
                 &[],
                 1.0,

@@ -30,6 +30,26 @@ impl Mat {
     }
 }
 
+/// Not a layer but a mark: what a weapon, a piece of armour or a shield
+/// has built of it is taken out of the thing and drawn glowing in its
+/// rarity's colour ([`Model::ArmGlow`], [`Model::GearGlow`]). A gem in a
+/// pommel, the inlay of a blade. It goes through every copy, turn and
+/// mirror the kit makes, so it may be built wherever the part it sits on
+/// is. Only [`Model::INLAID`] rarities may carry any.
+pub(super) const LIT: u32 = u32::MAX;
+
+/// What glows at its full strength (see [`LIT`]).
+pub(super) const GLOWS: Mat = glows(1.0);
+
+/// What glows `k` as bright as [`GLOWS`]: the floor of a cut gem, the
+/// fainter end of an inlay.
+pub(super) const fn glows(k: f32) -> Mat {
+    Mat {
+        tint: Vec3::new(k, k, k),
+        layer: LIT,
+    }
+}
+
 /// Corner order of a hexahedron: index bit 0 is +X, bit 1 the top, bit 2 +Z.
 /// Each face lists its corners counter-clockwise as seen from outside.
 pub(super) const HEXA_FACES: [[usize; 4]; 6] = [
@@ -72,6 +92,12 @@ pub(super) struct Art {
     /// itself, as (first vertex, one past the last, part). Everything
     /// outside them is the torso.
     pub(super) parts: Vec<(usize, usize, usize)>,
+    /// The rarity the thing is being made as, for weapons, armour and
+    /// shields: common for everything else. A builder may ask it how fine
+    /// its fittings are to be ([`Art::fine`]) and build more for the
+    /// better ones; what every one of them gets without asking is its
+    /// rarity's make of each finish and sheet it wears ([`Art::wrought`]).
+    pub(super) rarity: Rarity,
 }
 
 impl Art {
@@ -81,7 +107,46 @@ impl Art {
             density,
             grain: None,
             parts: Vec::new(),
+            rarity: Rarity::Common,
         }
+    }
+
+    /// Whether the thing is being made as one of `rarity` or better.
+    pub(super) fn fine(&self, rarity: Rarity) -> bool {
+        self.rarity as u32 >= rarity as u32
+    }
+
+    /// The finished mesh of a thing made by its rarity: every finish and
+    /// sheet it wears turned over to its rarity's make of it
+    /// ([`layer::made`]), without what glows on it ([`LIT`]); or, with
+    /// `glow`, only what glows, shaded for being drawn with no light on it.
+    pub(super) fn wrought(self, glow: bool) -> MeshData {
+        let mut out = MeshData::default();
+        let mut moved = vec![u32::MAX; self.mesh.vertices.len()];
+        for triangle in self.mesh.indices.chunks_exact(3) {
+            // Faces never share vertices, so a triangle is all one finish.
+            if (self.mesh.vertices[triangle[0] as usize].layer == LIT) != glow {
+                continue;
+            }
+            for &i in triangle {
+                let slot = &mut moved[i as usize];
+                if *slot == u32::MAX {
+                    *slot = out.vertices.len() as u32;
+                    let mut v = self.mesh.vertices[i as usize];
+                    if glow {
+                        let n = Vec3::from(v.normal);
+                        let shade = 0.74 + 0.26 * n.y + 0.08 * n.x;
+                        v.tint = (Vec3::from(v.tint) * shade).to_array();
+                        v.layer = layer::PLAIN;
+                    } else {
+                        v.layer = layer::made(v.layer, self.rarity);
+                    }
+                    out.vertices.push(v);
+                }
+                out.indices.push(*slot);
+            }
+        }
+        out
     }
 
     /// Runs `f`, and marks everything it builds as belonging to `part` (one

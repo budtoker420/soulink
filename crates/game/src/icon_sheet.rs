@@ -25,7 +25,7 @@ use engine::{
 use crate::{
     models::{self, IconView, Model},
     pixel_art::Style,
-    textures::{SIZE, layer},
+    textures::{SIZE, layer, makes},
 };
 
 /// Pixels across one picture, and how many go across a layer.
@@ -60,7 +60,7 @@ pub fn pictured() -> &'static [Model] {
         Model::every()
             .iter()
             .copied()
-            .filter(|&m| m.is_ground_item() || matches!(m, Model::Arm(_) | Model::HandTorch))
+            .filter(|&m| m.is_ground_item() || matches!(m, Model::Arm(..) | Model::HandTorch))
             .collect()
     })
 }
@@ -264,7 +264,7 @@ fn take(model: Model, glow: bool, textures: &[Image], size: u32) -> Image {
 /// its finish at `uv` and its normal `n` in the picture's space. `None`
 /// where the finish is cut out.
 fn lamplit(textures: &[Image], v: &Vertex, uv: Vec2, n: Vec3) -> Option<Vec3> {
-    let c = sample(&textures[v.layer as usize], uv)?;
+    let (c, alpha) = sample_with_alpha(&textures[v.layer as usize], uv)?;
     // Two-sided things (cloth) are lit on the side that is seen.
     let n = if n.z < 0.0 { -n } else { n };
     let key = n.dot(KEY_DIR.normalize()).max(0.0);
@@ -274,6 +274,17 @@ fn lamplit(textures: &[Image], v: &Vertex, uv: Vec2, n: Vec3) -> Option<Vec3> {
     let half = (KEY_DIR.normalize() + Vec3::Z).normalize();
     let gloss = match v.layer {
         layer::STEEL | layer::IRON | layer::GEAR | layer::ARSENAL => 0.22,
+        // What a thing is made of by its rarity says how much each texel
+        // of it shines: nothing on a common piece, and on the best a good
+        // deal more than plain steel, broad and soft as it is in the hand.
+        made if layer::is_made(made) => {
+            let shines = makes::shone((alpha * 255.0).round() as u8);
+            let broad = n.dot(half).max(0.0).powi(6) * shines;
+            let albedo = c * Vec3::from(v.tint);
+            let hue = albedo / albedo.max_element().max(1e-3);
+            let light = SHADE + KEY * key + FILL * fill;
+            return Some(albedo * light + KEY * broad * 0.36 * Vec3::ONE.lerp(hue, 0.55));
+        }
         _ => 0.05,
     };
     let sheen = n.dot(half).max(0.0).powi(18) * gloss;
@@ -508,6 +519,12 @@ impl Plate {
 /// The colour of `image` at `uv`, linear, smoothed between its pixels;
 /// `None` where it is cut out.
 fn sample(image: &Image, uv: Vec2) -> Option<Vec3> {
+    sample_with_alpha(image, uv).map(|(c, _)| c)
+}
+
+/// [`sample`], with how opaque `image` is there, 0 to 1: on a layer made
+/// by a rarity that is how much it shines ([`makes::shone`]).
+fn sample_with_alpha(image: &Image, uv: Vec2) -> Option<(Vec3, f32)> {
     let (w, h) = (image.width as f32, image.height as f32);
     let (x, y) = (uv.x * w - 0.5, uv.y * h - 0.5);
     let (fx, fy) = (x - x.floor(), y - y.floor());
@@ -535,7 +552,7 @@ fn sample(image: &Image, uv: Vec2) -> Option<Vec3> {
         colour += c * w;
         alpha += a * w;
     }
-    (alpha >= 0.5).then_some(colour)
+    (alpha >= 0.5).then_some((colour, alpha))
 }
 
 fn linear(c: f32) -> f32 {
@@ -622,6 +639,7 @@ mod tests {
     #[test]
     fn there_is_room_for_the_layers() {
         // What every graphics card this runs on can hold in one array.
-        assert!(layer::COUNT as usize + layer_count() <= 256);
+        let most = engine::MAX_TEXTURE_LAYERS as usize;
+        assert!(layer::COUNT as usize + layer_count() <= most);
     }
 }

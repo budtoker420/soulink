@@ -315,7 +315,9 @@ fn run(opts: &Options) -> Result<()> {
     if let Some(form) = opts.hold {
         let depth = world.run.depth.max(1);
         let class = world.character.class;
-        let item = loot::held_weapon(form, class, depth, world.run.seed, &mut world.ids);
+        let rarity = opts.rarity.unwrap_or(crate::items::Rarity::Common);
+        let seed = world.run.seed;
+        let item = loot::held_weapon(form, rarity, class, depth, seed, &mut world.ids);
         let inventory = &mut world.character.inventory;
         if let Ok(at) = inventory.add(item) {
             let _ = inventory.equip(at);
@@ -574,6 +576,7 @@ fn model_screenshot(name: &str, opts: &Options) -> Result<()> {
     let gpu = Gpu::new(Gpu::new_instance(), None)?;
     let mut renderer = Renderer::new(&gpu, offscreen::OFFSCREEN_FORMAT);
     renderer.set_texture_layers(&gpu, &textures::all());
+    renderer.set_sheen_layers(textures::layer::ONCE..textures::layer::COUNT);
     renderer.add_static_mesh(&gpu, &mesh);
     let image = offscreen::render_to_image(&gpu, &mut renderer, w, h, &frame)?;
     image
@@ -588,15 +591,16 @@ fn model_screenshot(name: &str, opts: &Options) -> Result<()> {
 /// rows are.
 fn moves_sheet(world: &World, path: &std::path::Path) -> Result<()> {
     const CELL: (u32, u32) = (320, 180);
-    let form = world.held_form().context("--moves: nothing in hand")?;
+    let (form, rarity) = world.held_arm().context("--moves: nothing in hand")?;
     let rows = moves::showings(form.kind().def().view, &world.combat.fighter);
     let gpu = Gpu::new(Gpu::new_instance(), None)?;
     let mut renderer = Renderer::new(&gpu, offscreen::OFFSCREEN_FORMAT);
     renderer.set_texture_layers(&gpu, &textures::all_with_pictures());
+    renderer.set_sheen_layers(textures::layer::ONCE..textures::layer::COUNT);
     let models = actors::ModelSet::upload(&gpu, &mut renderer);
     let (w, h) = CELL;
     // The preview's lights, with nothing standing in them but what is held.
-    let (_, mut frame) = preview::stage(models::Model::Arm(form), false, 0.0, None, None);
+    let (_, mut frame) = preview::stage(models::Model::Arm(form, rarity), false, 0.0, None, None);
     frame.lighting.fog_color = Vec3::splat(0.09);
     frame.lighting.ambient = Vec3::splat(0.75);
     let ui = engine::Ui::new(w, h);
@@ -609,7 +613,14 @@ fn moves_sheet(world: &World, path: &std::path::Path) -> Result<()> {
         println!("row {}: {}", row + 1, showing.name);
         for (column, fighter) in showing.moments.into_iter().enumerate() {
             let mut scene = engine::Scene::new();
-            actors::draw_held(&mut scene, &models, &fighter, Some(form), 0.0, false);
+            actors::draw_held(
+                &mut scene,
+                &models,
+                &fighter,
+                Some((form, rarity)),
+                0.0,
+                false,
+            );
             let cell =
                 offscreen::render_to_image_scene(&gpu, &mut renderer, w, h, &frame, &scene, &ui)?;
             // A dark line is left between one cell and the next.

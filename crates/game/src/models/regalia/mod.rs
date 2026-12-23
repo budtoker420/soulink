@@ -90,9 +90,10 @@ impl Work {
 
     /// Where its upright model goes when it is put down: turned, and then
     /// moved so that it and what glows on it rest on the floor in the middle.
-    fn placed(&self) -> Affine3A {
+    fn placed(&self, rarity: Rarity) -> Affine3A {
         let turn = self.pose.turn();
         let mut art = Art::new(SWORD_DENSITY);
+        art.rarity = rarity;
         (self.body)(&mut art);
         if let Some(glow) = self.glow {
             glow(&mut art);
@@ -109,7 +110,7 @@ impl Work {
     }
 
     fn build(&self, art: &mut Art) {
-        art.transformed(self.placed(), |a| {
+        art.transformed(self.placed(art.rarity), |a| {
             let first = a.mesh.vertices.len();
             (self.body)(a);
             polish(a, first);
@@ -120,7 +121,7 @@ impl Work {
     /// glowing.
     fn build_glow(&self, art: &mut Art) {
         if let Some(glow) = self.glow {
-            art.transformed(self.placed(), glow);
+            art.transformed(self.placed(art.rarity), glow);
             art.bake(0, |n, _| 0.74 + 0.26 * n.y + 0.08 * n.x);
         }
     }
@@ -193,7 +194,7 @@ impl Lit {
     /// The thing itself.
     pub(super) fn model(self) -> Model {
         match self {
-            Lit::Gear(base) => Model::Gear(base),
+            Lit::Gear(base) => Model::gear(base, Rarity::Common),
             Lit::Prize(what) => Model::Prize(what),
             Lit::Trophy(what) => Model::Trophy(what),
         }

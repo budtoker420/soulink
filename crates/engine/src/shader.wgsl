@@ -1,7 +1,9 @@
 // Static textured meshes lit by one point light (the player's torch) plus up
 // to MAX_LIGHTS extra point lights (some of them wall lights, which stop at
 // their own wall), over an ambient floor, with distance fog. Glowing
-// instances skip the lighting and are only fogged. Where the frame has a
+// instances skip the lighting and are only fogged. An instance wearing a
+// layer that shines takes a soft sheen from the same lights, by as much as
+// each texel's alpha says. Where the frame has a
 // sky, it is drawn behind everything (a gradient, stars, a moon with its
 // ring and a little thin cloud) and its light falls on whatever faces the
 // moon.
@@ -63,6 +65,16 @@ const CLOUD_MOON_REACH: f32 = 0.16;
 // radius out and gone a little past one.
 const RING_FALL: f32 = 2.6;
 
+// The sheen of what shines (see `sheen_of`): how tight it is (the power its
+// highlight falls off by; a mirror's would be in the hundreds), how bright
+// against the light that makes it, how much of the dim room a surface
+// facing the eye shows when no light is near, and how far it takes the
+// colour of the metal itself, as gold's does and steel's hardly.
+const SHEEN_POWER: f32 = 12.0;
+const SHEEN_LIGHT: f32 = 0.7;
+const SHEEN_ROOM: f32 = 0.22;
+const SHEEN_HUE: f32 = 0.7;
+
 // The ambient light is not quite the same from every side, so that where
 // nothing else falls a room is still planes that meet and not one flat dark:
 // more of it on what faces up and less on what faces down, and a little more
@@ -102,7 +114,8 @@ struct Globals {
     // rgb the light the sky throws on a surface facing the moon; black
     // where there is no sky; w how far the cloud has drifted
     sky_light: vec4<f32>,
-    // x number of extra lights in use (0..=MAX_LIGHTS)
+    // x number of extra lights in use (0..=MAX_LIGHTS); y the first texture
+    // layer that shines by its alpha and z how many there are of them
     light_count: vec4<u32>,
     lights: array<PointLight, MAX_LIGHTS>,
 };
@@ -188,24 +201,61 @@ fn point_light_falling(
     n: vec3<f32>,
     falloff: f32,
 ) -> vec3<f32> {
-    let to_light = pos_radius.xyz - world;
-    let d = length(to_light);
-    let l = to_light / max(d, 1e-4);
+    let l = normalize(pos_radius.xyz - world);
     // Wrap the diffuse term a little so surfaces at grazing angles stay readable.
     let diffuse = clamp((dot(n, l) + 0.25) / 1.25, 0.0, 1.0);
+    return color.rgb * diffuse * reach(pos_radius, color.w, world, falloff);
+}
+
+// How much of a point light's strength reaches `world`, whichever way the
+// surface there faces: 1 at the light, nothing at `pos_radius.w` and
+// beyond, and nothing behind the wall of a wall light, whose packed facing
+// is `facing` (0 for an all-round light).
+fn reach(pos_radius: vec4<f32>, facing: f32, world: vec3<f32>, falloff: f32) -> f32 {
+    let d = length(pos_radius.xyz - world);
     // Softened inverse-square falloff, windowed to reach exactly zero at the radius.
     let x = clamp(d / pos_radius.w, 0.0, 1.0);
     let window = (1.0 - x * x) * (1.0 - x * x);
     var atten = window / (1.0 + falloff * d * d);
     // A wall light stops at its own wall, standing in for the shadow it
     // would cast on the far side.
-    if color.w >= 0.5 {
-        let a = color.w - 1.0 - PI;
-        let facing = vec3<f32>(cos(a), 0.0, sin(a));
-        let ahead = dot(world - pos_radius.xyz, facing);
+    if facing >= 0.5 {
+        let a = facing - 1.0 - PI;
+        let front = vec3<f32>(cos(a), 0.0, sin(a));
+        let ahead = dot(world - pos_radius.xyz, front);
         atten *= smoothstep(-WALL_LIGHT_BEHIND - 0.1, -WALL_LIGHT_BEHIND + 0.1, ahead);
     }
-    return color.rgb * diffuse * atten;
+    return atten;
+}
+
+// How much a texel with alpha `alpha` on `layer` shines, 0 to 1: nothing
+// unless the layer is one of those that shine, and there nothing where it
+// is opaque and the most at the cutout level.
+fn sheen_of(alpha: f32, layer: u32) -> f32 {
+    let first = g.light_count.y;
+    if layer < first || layer >= first + g.light_count.z {
+        return 0.0;
+    }
+    return clamp((1.0 - alpha) / (1.0 - CUTOUT), 0.0, 1.0);
+}
+
+// The sheen a point light lays on a surface at `world` facing `n`, seen
+// from the direction `v`: brightest where the surface is turned half way
+// between the light and the eye, and falling off broadly round that.
+fn glint(
+    pos_radius: vec4<f32>,
+    color: vec4<f32>,
+    world: vec3<f32>,
+    n: vec3<f32>,
+    v: vec3<f32>,
+    falloff: f32,
+) -> vec3<f32> {
+    let l = normalize(pos_radius.xyz - world);
+    let h = normalize(l + v);
+    let turned = pow(max(dot(n, h), 0.0), SHEEN_POWER);
+    // Nothing on a surface the light is behind.
+    let lit = smoothstep(-0.1, 0.2, dot(n, l));
+    return color.rgb * (turned * lit * reach(pos_radius, color.w, world, falloff));
 }
 
 // The ambient light on a surface facing `n`.
@@ -223,17 +273,18 @@ fn fogged(color: vec3<f32>, world: vec3<f32>) -> vec4<f32> {
 // The texel under a fragment, with the fragment thrown away where the
 // texel is see-through. Sampled before any discard, so the sampler's
 // derivatives stay in uniform control flow.
-fn texel(i: VsOut) -> vec3<f32> {
+fn texel(i: VsOut) -> vec4<f32> {
     let t = textureSample(tex, samp, i.uv, i.layer);
     if t.a < CUTOUT {
         discard;
     }
-    return t.rgb;
+    return t;
 }
 
 @fragment
 fn fs_main(i: VsOut) -> @location(0) vec4<f32> {
-    let albedo = texel(i) * i.tint;
+    let t = texel(i);
+    let albedo = t.rgb * i.tint;
     let n = normalize(i.normal);
 
     let carried = point_light(g.light_pos, vec4<f32>(g.light_color.rgb, 0.0), i.world, n);
@@ -263,13 +314,39 @@ fn fs_main(i: VsOut) -> @location(0) vec4<f32> {
         light += point_light(pl.pos_radius, pl.color, i.world, n);
     }
 
-    return fogged(albedo * light, i.world);
+    var color = albedo * light;
+
+    // What shines takes a sheen from the same lights: only instances wear
+    // such layers, and most texels of those do not shine at all.
+    let sheen = sheen_of(t.a, i.layer) * i.actor;
+    if sheen > 0.0 {
+        let v = normalize(g.camera_pos.xyz - i.world);
+        // The dim room, in what faces the eye.
+        var shine = ambient(n) * g.ambient.w * (SHEEN_ROOM * pow(max(dot(n, v), 0.0), 3.0));
+        shine += glint(
+            g.light_pos,
+            vec4<f32>(g.light_color.rgb * max(g.light_color.w, 1.0), 0.0),
+            i.world,
+            n,
+            v,
+            g.fog.z,
+        ) * SHEEN_LIGHT;
+        shine += g.sky_light.rgb
+            * (SHEEN_LIGHT * pow(max(dot(n, normalize(g.moon_dir.xyz + v)), 0.0), SHEEN_POWER));
+        for (var k = 0u; k < count; k++) {
+            let pl = g.lights[k];
+            shine += glint(pl.pos_radius, pl.color, i.world, n, v, FALLOFF) * SHEEN_LIGHT;
+        }
+        let peak = max(max(albedo.r, max(albedo.g, albedo.b)), 1e-3);
+        color += shine * (sheen * mix(vec3<f32>(1.0), albedo / peak, SHEEN_HUE));
+    }
+    return fogged(color, i.world);
 }
 
 // Glowing instances: their own colour, no light at all, still fogged.
 @fragment
 fn fs_glow(i: VsOut) -> @location(0) vec4<f32> {
-    let albedo = texel(i) * i.tint;
+    let albedo = texel(i).rgb * i.tint;
     return fogged(albedo, i.world);
 }
 

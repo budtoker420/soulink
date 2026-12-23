@@ -43,7 +43,7 @@ fn envelope(m: Model) -> (Vec3, Vec3) {
     match m {
         // A form may be a little bigger every way than its kind's plain
         // model, whose poses and grips it is held in.
-        Model::Arm(form) => {
+        Model::Arm(form, _) | Model::ArmGlow(form, _) => {
             let (lo, hi) = envelope(form.kind().def().model);
             let more = Vec3::new(0.06, 0.1, 0.09);
             (lo - more, hi + more)
@@ -122,7 +122,10 @@ fn names_round_trip() {
 fn every_model_builds_a_sane_mesh() {
     for &m in Model::every() {
         let mesh = build(m);
-        assert!(!mesh.is_empty(), "{} is empty", m.name());
+        // What glows on a weapon or a piece of armour is its builder's to
+        // say, and may be nothing.
+        let may_be_nothing = matches!(m, Model::ArmGlow(..) | Model::GearGlow(..));
+        assert!(may_be_nothing || !mesh.is_empty(), "{} is empty", m.name());
         assert_eq!(mesh.indices.len() % 3, 0);
         let n = mesh.vertices.len() as u32;
         assert!(mesh.indices.iter().all(|&i| i < n));

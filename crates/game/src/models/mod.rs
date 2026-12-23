@@ -26,6 +26,7 @@ use crate::{
     bestiary::EnemyKind,
     forms::Form,
     gear::{Base, Piece},
+    items::Rarity,
     textures::{Rect, layer},
     trophies::Trophy,
     valuables::Valuable,
@@ -41,6 +42,7 @@ mod broodmother;
 mod brute;
 mod cave_troll;
 mod clutter;
+mod finery;
 mod fixtures;
 mod flintlock;
 mod furniture;
@@ -79,8 +81,8 @@ pub use self::square::LANTERN_FLAME;
 pub use self::townsfolk::{TOWNSFOLK, build_townsfolk, townsfolk};
 use self::{
     armoury::*, blaze::blaze, bloat::*, bone_abbot::*, broodmother::*, brute::*, cave_troll::*,
-    clutter::*, fixtures::*, flintlock::flintlock, furniture::*, ghoul::*, kit::*, lights::*,
-    loot::*, lord::*, portal::*, props::*, rat::*, satchel::*, skeleton::*, square::*,
+    clutter::*, finery::*, fixtures::*, flintlock::flintlock, furniture::*, ghoul::*, kit::*,
+    lights::*, loot::*, lord::*, portal::*, props::*, rat::*, satchel::*, skeleton::*, square::*,
     tomb_guardian::*, townsfolk::*, treasure::*, weapons::*, windows::*,
 };
 
@@ -304,13 +306,23 @@ pub enum Model {
     /// cloak and hood, holding it open on the wares inside. Whole here;
     /// drawn as body and turning head (see [`build_townsfolk`]).
     Smuggler,
-    /// A weapon in one of its named forms, held as its kind's plain model
-    /// is and lying on the floor as itself (see [`arsenal`]).
-    Arm(Form),
+    /// A weapon in one of its named forms, as one of that rarity is made
+    /// (`docs/ART.md`, 2.5): held as its kind's plain model is and lying on
+    /// the floor as itself (see [`arsenal`]).
+    Arm(Form, Rarity),
     /// A piece of gear made as one of its bases, lying on the floor and
     /// pictured in the inventory: armour from [`wardrobe`], the rest from
-    /// [`regalia`].
-    Gear(Base),
+    /// [`regalia`]. Armour and shields are made by their rarity as weapons
+    /// are ([`Base::graded`]); the rest are one thing whatever their
+    /// rarity, and always [`Rarity::Common`] here. Name one with
+    /// [`Model::gear`], which sees to that.
+    Gear(Base, Rarity),
+    /// The gems and inlay of a weapon of the two best rarities, in the
+    /// weapon's own model space, drawn glowing in its rarity's colour.
+    /// Whatever its builder made of [`LIT`], which may be nothing.
+    ArmGlow(Form, Rarity),
+    /// The same for armour and shields.
+    GearGlow(Base, Rarity),
     /// A valuable, which is only for selling (see [`regalia`]).
     Prize(Valuable),
     /// A part taken from a boss (see [`regalia`]).
@@ -387,21 +399,61 @@ impl Look {
 
 impl Model {
     /// Every model there is: [`Model::ALL`], then the cards of fire, every
-    /// weapon's form, every base of gear, every valuable and trophy, and
-    /// what glows on any of those. In a fixed order, so a place in it names a
+    /// weapon's form and every base of gear as each rarity is made, every
+    /// valuable and trophy, and what glows on any of those. In a fixed order, so a place in it names a
     /// model for the life of the program.
     pub fn every() -> &'static [Model] {
         static EVERY: OnceLock<Vec<Model>> = OnceLock::new();
         EVERY.get_or_init(|| {
             let mut all = Model::ALL.to_vec();
             all.extend(Blaze::ALL.iter().map(|&b| Model::Fire(b)));
-            all.extend(Form::ALL.iter().map(|&f| Model::Arm(f)));
-            all.extend(Base::ALL.iter().map(|&b| Model::Gear(b)));
+            for &f in Form::ALL {
+                all.extend(Rarity::ALL.map(|r| Model::Arm(f, r)));
+            }
+            for &b in Base::ALL {
+                let made = Rarity::ALL
+                    .into_iter()
+                    .filter(|&r| Model::gear(b, r).rarity() == r);
+                all.extend(made.map(|r| Model::Gear(b, r)));
+            }
             all.extend(Valuable::ALL.map(Model::Prize));
             all.extend(Trophy::ALL.map(Model::Trophy));
             all.extend(Lit::all().map(Model::Glow));
+            for r in Model::INLAID {
+                all.extend(Form::ALL.iter().map(|&f| Model::ArmGlow(f, r)));
+                let graded = Base::ALL.iter().filter(|b| b.graded());
+                all.extend(graded.map(|&b| Model::GearGlow(b, r)));
+            }
             all
         })
+    }
+
+    /// The rarities whose weapons, armour and shields may carry something
+    /// that glows: a gem, and on the best an inlay.
+    pub const INLAID: [Rarity; 2] = [Rarity::Epic, Rarity::Legendary];
+
+    /// The piece of gear `base` as one of `rarity` is made: its own model
+    /// for armour and shields, and the one model there is of anything else.
+    pub fn gear(base: Base, rarity: Rarity) -> Model {
+        Model::Gear(
+            base,
+            if base.graded() {
+                rarity
+            } else {
+                Rarity::Common
+            },
+        )
+    }
+
+    /// The rarity it is made as, for what is made by its rarity; common
+    /// for everything else.
+    pub fn rarity(self) -> Rarity {
+        match self {
+            Model::Arm(_, r) | Model::Gear(_, r) | Model::ArmGlow(_, r) | Model::GearGlow(_, r) => {
+                r
+            }
+            _ => Rarity::Common,
+        }
     }
 
     /// Its place in [`Model::every`].
@@ -416,15 +468,15 @@ impl Model {
     /// Whether it lies on the floor resting on y = 0 about the origin, as
     /// loot that is not a weapon does.
     pub fn is_ground_item(self) -> bool {
-        matches!(self, Model::Gear(_) | Model::Prize(_) | Model::Trophy(_))
+        matches!(self, Model::Gear(..) | Model::Prize(_) | Model::Trophy(_))
             || Model::GROUND_ITEMS.contains(&self)
     }
 
     /// How the inventory pictures it.
     pub fn view(self) -> IconView {
         match self {
-            Model::Arm(form) => arsenal::look(form).view,
-            Model::Gear(base) => gear_look(base).view,
+            Model::Arm(form, _) | Model::ArmGlow(form, _) => arsenal::look(form).view,
+            Model::Gear(base, _) | Model::GearGlow(base, _) => gear_look(base).view,
             Model::Prize(what) => Lit::Prize(what).look().view,
             Model::Trophy(what) => Lit::Trophy(what).look().view,
             m if WeaponKind::of_model(m).is_some() || m == Model::HandTorch => IconView::SLANT,
@@ -642,8 +694,10 @@ impl Model {
             Model::SmokeBomb => "smoke-bomb",
             Model::VenomVial => "venom-vial",
             Model::Smuggler => "smuggler",
-            Model::Arm(_)
-            | Model::Gear(_)
+            Model::Arm(..)
+            | Model::Gear(..)
+            | Model::ArmGlow(..)
+            | Model::GearGlow(..)
             | Model::Prize(_)
             | Model::Trophy(_)
             | Model::Glow(_) => made_name(self),
@@ -716,13 +770,34 @@ impl Model {
             Model::Ring => Some((Model::Gem, RING_GEM)),
             Model::Trinket => Some((Model::Gem, TRINKET_GEM)),
             Model::Waystone => Some((Model::WaystoneRune, Vec3::ZERO)),
-            Model::Arm(form) => arsenal::look(form).accent,
-            Model::Gear(base) => gear_look(base).accent,
+            Model::Arm(form, r) => glow_of(Model::ArmGlow(form, r)),
+            Model::Gear(base, r) if base.graded() => glow_of(Model::GearGlow(base, r)),
+            Model::Gear(base, _) => gear_look(base).accent,
             Model::Prize(what) => Lit::Prize(what).look().accent,
             Model::Trophy(what) => Lit::Trophy(what).look().accent,
             _ => None,
         }
     }
+}
+
+/// `glow` as an accent, if it is one of the models there are and there is
+/// anything of it: a thing's builder decides what glows on it, if anything,
+/// so each is built once to see.
+fn glow_of(glow: Model) -> Option<(Model, Vec3)> {
+    static THERE: OnceLock<Vec<bool>> = OnceLock::new();
+    if !Model::INLAID.contains(&glow.rarity()) {
+        return None;
+    }
+    let there = THERE.get_or_init(|| {
+        Model::every()
+            .iter()
+            .map(|&m| {
+                matches!(m, Model::ArmGlow(..) | Model::GearGlow(..))
+                    && !build(m).indices.is_empty()
+            })
+            .collect()
+    });
+    there[glow.index()].then_some((glow, Vec3::ZERO))
 }
 
 /// How a piece of gear is shown.
@@ -735,18 +810,33 @@ fn gear_look(base: Base) -> Look {
 
 /// The name `--model` knows a form, a base, a valuable, a trophy or a glow
 /// by: "arm-falchion", "gear-tower-shield", "prize-goblet",
-/// "trophy-horn", "glow-gear-orb". Made once and kept, as the others' are constants.
+/// "trophy-horn", "glow-gear-orb". A thing made by its rarity is the common
+/// one by that name and the others with theirs after it,
+/// "arm-falchion-epic", and its gems and inlay are "glow-arm-falchion-epic".
+/// Made once and kept, as the others' are constants.
 fn made_name(model: Model) -> &'static str {
     static NAMES: OnceLock<HashMap<Model, String>> = OnceLock::new();
     let word = |name: &str| name.to_ascii_lowercase().replace(' ', "-");
     let names = NAMES.get_or_init(|| {
-        let arms = Form::ALL
+        let made = |m: Model| match m {
+            Model::Arm(f, _) | Model::ArmGlow(f, _) => Some(format!("arm-{}", word(f.name()))),
+            Model::Gear(b, _) | Model::GearGlow(b, _) => Some(format!("gear-{}", word(b.name()))),
+            _ => None,
+        };
+        let mut names: HashMap<Model, String> = Model::every()
             .iter()
-            .map(|&f| (Model::Arm(f), format!("arm-{}", word(f.name()))));
-        let gear = Base::ALL
-            .iter()
-            .map(|&b| (Model::Gear(b), format!("gear-{}", word(b.name()))));
-        let mut names: HashMap<Model, String> = arms.chain(gear).collect();
+            .filter_map(|&m| {
+                let glow = matches!(m, Model::ArmGlow(..) | Model::GearGlow(..));
+                let of = match m.rarity() {
+                    Rarity::Common => String::new(),
+                    r => format!("-{}", word(r.def().name)),
+                };
+                Some((
+                    m,
+                    format!("{}{}{of}", if glow { "glow-" } else { "" }, made(m)?),
+                ))
+            })
+            .collect();
         names.extend(Valuable::ALL.map(|v| (Model::Prize(v), format!("prize-{}", word(v.name())))));
         names.extend(Trophy::ALL.map(|t| (Model::Trophy(t), format!("trophy-{}", word(t.name())))));
         // A glow is named for the thing it is on, whose name is made by now.
@@ -862,6 +952,7 @@ pub fn build(model: Model) -> MeshData {
     } else {
         DENSITY
     });
+    art.rarity = model.rarity();
     match model {
         Model::Skeleton => skeleton(&mut art),
         Model::Rat => rat(&mut art),
@@ -950,8 +1041,8 @@ pub fn build(model: Model) -> MeshData {
         Model::SmokeBomb => smoke_bomb(&mut art),
         Model::VenomVial => venom_vial(&mut art),
         Model::Smuggler => smuggler::smuggler(&mut art),
-        Model::Arm(form) => arsenal::build(form, &mut art),
-        Model::Gear(base) => match base.def().piece {
+        Model::Arm(form, _) | Model::ArmGlow(form, _) => arsenal::build(form, &mut art),
+        Model::Gear(base, _) | Model::GearGlow(base, _) => match base.def().piece {
             Piece::Armour(_) => wardrobe::build(base, &mut art),
             _ => regalia::build(base, &mut art),
         },
@@ -959,7 +1050,12 @@ pub fn build(model: Model) -> MeshData {
         Model::Trophy(what) => Lit::Trophy(what).build(&mut art),
         Model::Glow(lit) => lit.build_glow(&mut art),
     }
-    art.mesh
+    match model {
+        Model::Arm(..) => art.wrought(false),
+        Model::Gear(base, _) if base.graded() => art.wrought(false),
+        Model::ArmGlow(..) | Model::GearGlow(..) => art.wrought(true),
+        _ => art.mesh,
+    }
 }
 
 /// The mesh for an elite of `model`'s kind, if its elites wear more than

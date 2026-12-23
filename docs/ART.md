@@ -222,6 +222,38 @@ off):
   crown) and accent colour second, not from a glow or an outline.
 - Metal is dull. Steel is grey with a soft sheen, iron dark and rusty; no
   mirror highlights.
+- **A better thing is better made and better kept**, and its rarity is
+  seen in it before its colour is read. Every weapon, piece of armour and
+  shield is made five ways, one to a rarity, each step cleaner, finer and
+  more of a prize than the last:
+  - *Common* is what the dungeon leaves lying: rust blooming on dull
+    steel, a notched edge, pitted iron, grey cracked wood, leather gone
+    dark and stiff. Nothing on it shines.
+  - *Uncommon* is plain and sound: worn but looked after, the rust kept
+    to the corners.
+  - *Rare* is ground bright and kept oiled, its fittings (guard, pommel,
+    ferrule, rim, buckle) of bright steel in place of iron.
+  - *Epic* is fine work: clean steel, fittings of brass, and one cut
+    stone set where the eye goes (a pommel, the middle of a guard, the
+    eye of an axe, a helm's brow, a shield's boss).
+  - *Legendary* is as it left its maker's hand: flawless steel with a
+    crisp bevel, fittings of old gold, the stone, and a line of inlay
+    (its maker's letters down a fuller or up a haft, a thread round a
+    rim).
+  The form does not change: a legendary falchion is a falchion by its
+  outline still. Rust is a dull brown, never orange paint; gold is old,
+  deep and warm, never yellow.
+- The stone and the inlay are the rarity's colour on the thing itself.
+  They glow as a gem on a ring does, softly, and a legendary one's
+  breathes slowly, as a waystone's rune does. They throw no light.
+- **Shine is painted, and it is soft.** What a thing of some rarity is
+  made of says, texel by texel, how much it shines: polished steel and
+  gold a good deal, oiled wood and bone a little, rust, leather and cloth
+  not at all. By that much it takes a broad, dull sheen from the torches
+  near it and from the carried light, so a fine blade catches the fire as
+  it turns in the hand and a rusted one does not. It is the sheen of worn
+  steel by firelight, a soft lightening over a whole flat; never a small
+  hard highlight, and never a reflection of anything.
 - **A thing is what its name says**, and is known by its outline: a rapier
   by its cup and its thin blade, a sickle by its hook, a flail by its ball
   on a chain. Two names never share a model.
@@ -500,6 +532,7 @@ has one outdoor place, the Town at night; these rules are for the next.
 - Bright saturated primaries, neon, or clean flat colour.
 - Pure black fog or shadow, or pure white highlights.
 - Bloom, lens flare, glossy reflections or any other modern post-effect.
+  (The soft sheen of kept metal, section 2.5, is none of these.)
   Drawing the frame in fewer lines is of the period, not one of these.
 - Recognisable characters, places, costumes, interface art or assets from an
   existing game.

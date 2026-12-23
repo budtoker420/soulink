@@ -789,7 +789,9 @@ fn every_weapon_there_is_is_drawn_in_the_hand_as_it_is_used() {
     each(Form::ALL, |n, &form| {
         let class = Class::ALL[n % Class::ALL.len()];
         let mut world = practised(500 + n as u64, 2, class, None, None);
-        let item = loot::held_weapon(form, class, 2, 9, &mut world.ids);
+        // Every rarity is made its own way, so each form takes its turn at one.
+        let rarity = Rarity::ALL[n % Rarity::ALL.len()];
+        let item = loot::held_weapon(form, rarity, class, 2, 9, &mut world.ids);
         let _ = world
             .character
             .inventory

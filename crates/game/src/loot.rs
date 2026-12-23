@@ -1310,12 +1310,19 @@ pub fn enchanted_kit(
     kit
 }
 
-/// A common weapon of `form` made for `depth`: for looking at it in the
-/// hand (`--hold`), not for play.
-pub fn held_weapon(form: Form, class: Class, depth: u32, seed: u64, ids: &mut ItemIds) -> Item {
+/// A weapon of `form` and `rarity` made for `depth`: for looking at it in
+/// the hand (`--hold`), not for play.
+pub fn held_weapon(
+    form: Form,
+    rarity: Rarity,
+    class: Class,
+    depth: u32,
+    seed: u64,
+    ids: &mut ItemIds,
+) -> Item {
     let mut rng = Rng::for_floor(seed, depth, KIT_SALT ^ 0xA2);
-    let mid = weapon_mid(form.kind(), Rarity::Common, depth) * form.def().damage;
-    Smith::new(&mut rng, ids, class, depth).arm(form, Rarity::Common, mid, false)
+    let mid = weapon_mid(form.kind(), rarity, depth) * form.def().damage;
+    Smith::new(&mut rng, ids, class, depth).arm(form, rarity, mid, false)
 }
 
 // ---- the starting character -------------------------------------------------------
