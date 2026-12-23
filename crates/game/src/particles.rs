@@ -173,12 +173,17 @@ pub enum Effect {
     /// The smoke of a pistol, along the shot. Its flash is a
     /// [`Effect::Spark`] with it.
     Gunsmoke,
+    /// Live scraps thrown out of a gob of fire as it bursts.
+    Cinder,
+    /// Char off a floor that has been set alight, which lies there black
+    /// about as long as the floor burns.
+    Char,
 }
 
 impl Effect {
     /// Every effect, in declaration order.
     #[cfg(test)]
-    pub const ALL: [Effect; 23] = [
+    pub const ALL: [Effect; 25] = [
         Effect::Blood,
         Effect::Bone,
         Effect::Ichor,
@@ -202,6 +207,8 @@ impl Effect {
         Effect::Poison,
         Effect::Raise,
         Effect::Gunsmoke,
+        Effect::Cinder,
+        Effect::Char,
     ];
 
     /// Its row. The colours are the art direction's (docs/ART.md 2.3) and
@@ -596,6 +603,41 @@ impl Effect {
                 colours: [0x8b8a7e, 0x6a6a62, 0x4c4f4a],
                 look: Look::Lit,
                 landing: Landing::Gone,
+            },
+            Effect::Cinder => &EffectDef {
+                count: 2.0,
+                speed: (0.5, 1.8),
+                spread: 0.8,
+                from: 0.05,
+                gravity: 3.6,
+                drag: 1.0,
+                life: (0.35, 0.8),
+                size: (0.006, 0.012),
+                long: 1.0,
+                streak: 0.02,
+                gathers: 0.0,
+                colours: [0xe8862a, 0xf0a850, 0xb95532],
+                look: Look::Glow(1.5),
+                landing: Landing::Gone,
+            },
+            Effect::Char => &EffectDef {
+                count: 3.0,
+                speed: (0.2, 0.9),
+                spread: 1.0,
+                from: 0.12,
+                gravity: 5.0,
+                drag: 1.0,
+                life: (0.7, 1.0),
+                size: (0.012, 0.028),
+                long: 1.5,
+                streak: 0.0,
+                gathers: 0.0,
+                colours: [0x1c1916, 0x2a2420, 0x14130f],
+                look: Look::Lit,
+                landing: Landing::Lies {
+                    seconds: 4.5,
+                    wide: 2.0,
+                },
             },
         }
     }

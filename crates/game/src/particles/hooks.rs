@@ -28,6 +28,10 @@ const NEARBY: f32 = 8.0;
 /// Embers let fall by one torch a second, and by a brazier: a few a minute.
 const EMBERS: f32 = 0.2;
 const BRAZIER_EMBERS: f32 = 0.6;
+/// And by a floor on fire, and by a gob of it in the air, which is gone in
+/// under a second.
+const FLOOR_EMBERS: f32 = 4.0;
+const GOB_EMBERS: f32 = 22.0;
 /// Motes of dust come into one torch's light a second. Each lasts about
 /// five, so this many times that hang there at once. How far out from the
 /// wall, to either side and how high they do.
@@ -229,6 +233,20 @@ impl Particles {
                     self.round(Effect::Gunsmoke, pos, 0.7, 0.25, 1.5);
                     self.round(Effect::Gunsmoke, pos, 1.3, 0.7, 1.0);
                 }
+                // A gob of fire bursting over the floor: live scraps thrown
+                // up out of it, and the char it leaves lying all over what
+                // it has set alight.
+                Event::LobLanded { pos, radius, .. } => {
+                    self.round(Effect::Cinder, pos, 0.2 * radius, 0.08, 1.0);
+                    self.round(Effect::Char, pos, 0.25 * radius, 0.04, 0.8);
+                    self.round(Effect::Char, pos, 0.65 * radius, 0.04, 1.2);
+                }
+                // The floor burning under the player: a few sparks up past
+                // them, low.
+                Event::Burned { .. } => {
+                    let at = over(me.pos + me.forward * BEFORE, 0.5 * LOW);
+                    self.burst(Effect::Cinder, at, Vec3::Y, 1.5);
+                }
                 Event::PropStruck { kind, pos } => {
                     let at = over(pos, 0.6 * models::bounds(kind.model()).1.y);
                     self.burst(off_prop(kind), at, over(pos - me.pos, 0.5), 0.6);
@@ -378,6 +396,20 @@ impl World {
             let fire = fixture.kind == FixtureKind::Brazier;
             if fire && near(fixture.pos) && out.due(BRAZIER_EMBERS, dt) {
                 let at = over(fixture.pos, models::BRAZIER_FIRE.y);
+                out.burst(Effect::Ember, at, Vec3::Y, 1.0);
+            }
+        }
+        for blaze in &self.combat.blazes {
+            if near(blaze.pos) && out.due(FLOOR_EMBERS, dt) {
+                let far = blaze.radius * out.between(0.0, 1.0).sqrt();
+                let way = Vec2::from_angle(out.between(0.0, std::f32::consts::TAU));
+                let at = over(blaze.pos + way * far, 0.12);
+                out.burst(Effect::Ember, at, 2.0 * Vec3::Y, 1.0);
+            }
+        }
+        for lob in &self.combat.lobs {
+            let at = crate::gobs::arc(lob.from, lob.to, lob.t / lob.flight);
+            if near(Vec2::new(at.x, at.z)) && out.due(GOB_EMBERS, dt) {
                 out.burst(Effect::Ember, at, Vec3::Y, 1.0);
             }
         }

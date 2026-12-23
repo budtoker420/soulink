@@ -478,9 +478,10 @@ pub fn tier(id: SoundId) -> f32 {
         NoticeImp | DeathImp => -2.0,
         TellImp => -4.0,
         IdleImp => -7.0 + ambience::LEVEL,
-        GatherImp => 0.0,
+        GatherImp => 2.0,
         ThrowImp => -3.0,
-        GobLands => 2.0,
+        GobLands => 3.0,
+        Singe => -3.0,
     }
 }
 
@@ -988,9 +989,16 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
             // A gob of fire landing.
             Event::LobLanded { kind, pos, .. } => {
                 out.extend(kind.lob().map(|l| l.sound.cue().at(pos)));
+                // What it catches is heard under it.
+                burst = true;
             }
-            // STAND-IN: the player burned by a floor on fire.
-            Event::Burned { .. } => {}
+            // The floor burning under the player: the sizzle of it, and a
+            // catch of the breath, for it comes twice a second.
+            Event::Burned { damage } => {
+                let heft = (damage / 20.0).clamp(0.0, 1.0);
+                out.push(Cue::new(SoundId::Singe).gain(0.8 + 0.2 * heft));
+                out.push(Cue::new(SoundId::PlayerHurt).gain(0.4 + 0.2 * heft));
+            }
             // STAND-IN: the gaoler's hook biting, falling and letting go.
             Event::Hooked { .. } => {}
             Event::HookFell { .. } => {}
@@ -1029,9 +1037,8 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
                     Feat::Slam => kind.slam().map(|s| s.sound),
                     Feat::Spell => None,
                     Feat::Summons => kind.summons().map(|s| s.sound),
-                    // STAND-IN: the imp's throw. Its landing is told by
-                    // its own event.
-                    Feat::Lob => kind.lob().map(|_| kind.def().voice.swing),
+                    // An imp's throw. Its landing is told by its own event.
+                    Feat::Lob => kind.lob().map(|_| Call::new(SoundId::ThrowImp)),
                     Feat::Hook => kind.hook().map(|h| h.sound),
                 };
                 out.extend(sound.map(|call| call.cue().at(pos)));
@@ -1860,6 +1867,7 @@ pub fn hush(bank: &Bank, seconds: f32, depth: u32) -> Vec<f32> {
             enemies: &enemies,
             town: false,
             portals: &[],
+            fires: &[],
         };
         // The ghoul is round a corner; everything else is in the open.
         let orders = state.tick(&around, dt, &mut dice, |p| p == ghoul);
@@ -2633,6 +2641,7 @@ pub fn town_scene(bank: &Bank) -> Scene {
                 enemies: &[],
                 town: false,
                 portals: &[],
+                fires: &[],
             }
         } else {
             ambience::Around {
@@ -2642,6 +2651,7 @@ pub fn town_scene(bank: &Bank) -> Scene {
                 enemies: &[],
                 town: true,
                 portals: &portal,
+                fires: &[],
             }
         };
         let orders = state.tick(&around, dt, &mut dice, |_| false);
@@ -2803,6 +2813,7 @@ mod tests {
         assert_eq!(hit(EnemyKind::Skeleton), [SoundId::HitBone]);
         assert_eq!(hit(EnemyKind::Ghoul), [SoundId::HitFlesh]);
         assert_eq!(hit(EnemyKind::Bloat), [SoundId::HitFlesh]);
+        assert_eq!(hit(EnemyKind::Imp), [SoundId::HitFlesh]);
         assert_eq!(hit(EnemyKind::Brute), [SoundId::HitArmour]);
         assert_eq!(hit(EnemyKind::Lord), [SoundId::HitArmour]);
         assert_eq!(hit(EnemyKind::TombGuardian), [SoundId::HitArmour]);
@@ -3220,6 +3231,42 @@ mod tests {
         ] {
             assert!(cues_for(&[event], Hand::Light).is_empty());
         }
+    }
+
+    #[test]
+    fn an_imp_s_fire_is_heard_gathering_thrown_landing_and_burning() {
+        let (p, q) = (Vec2::new(3.0, 1.0), Vec2::new(6.0, 1.0));
+        let (kind, feat) = (EnemyKind::Imp, Feat::Lob);
+        let one = |event| {
+            let cues = cues_for(&[event], Hand::Light);
+            assert_eq!(cues.len(), 1, "{event:?}");
+            cues[0]
+        };
+        let gather = one(Event::EnemyFeat { kind, feat, pos: p });
+        let throw = one(Event::EnemyFeatDone { kind, feat, pos: p });
+        assert_eq!((gather.id, gather.at), (SoundId::GatherImp, Some(p)));
+        assert_eq!((throw.id, throw.at), (SoundId::ThrowImp, Some(p)));
+        let landed = Event::LobLanded {
+            kind,
+            pos: q,
+            radius: 0.75,
+        };
+        // It comes down over what it catches.
+        let struck = Event::Struck {
+            kind: EnemyKind::Skeleton,
+            pos: q,
+        };
+        let caught = cues_for(&[landed, struck], Hand::Light);
+        assert_eq!(ids(&caught), [SoundId::GobLands, SoundId::HitBone]);
+        assert!(caught[0].at == Some(q) && caught[1].gain < caught[0].gain);
+        // Standing in it is the player's own, and less than a blow is.
+        let burned = cues_for(&[Event::Burned { damage: 5.0 }], Hand::Light);
+        assert_eq!(ids(&burned), [SoundId::Singe, SoundId::PlayerHurt]);
+        let hit = cues_for(&[Event::PlayerHit { damage: 5.0 }], Hand::Light);
+        assert!(burned.iter().all(|c| c.at.is_none()) && burned[1].gain < hit[0].gain);
+        // The warnings are louder than what they warn of is told by a swipe.
+        assert!(tier(SoundId::GatherImp) > tier(SoundId::TellImp));
+        assert!(tier(SoundId::GobLands) > tier(SoundId::GatherImp));
     }
 
     #[test]
@@ -3696,6 +3743,7 @@ mod tests {
                     enemies: &enemies,
                     town,
                     portals: &portals,
+                    fires: &[],
                 };
                 let whence = format!("{kind:?} at {depth}, town {town}");
                 let mut state = ambience::Ambience::default();

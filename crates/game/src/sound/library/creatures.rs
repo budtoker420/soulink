@@ -1808,7 +1808,7 @@ fn blaze(d: &mut Dice, seconds: f32, lo: f32, hi: f32, env: impl Fn(f32) -> f32)
 
 /// Seconds an imp's fire takes to gather in its hand, as it is heard: with
 /// the throw straight after it, as long as the imp takes to throw.
-const GATHERING: f32 = 0.62;
+const GATHERING: f32 = 0.76;
 
 /// Fire gathering in an imp's hand: the air drawn in to it with a short
 /// roar that climbs and tightens, cracking faster and faster, and breaks off
@@ -1863,12 +1863,24 @@ pub(super) fn gob_lands(d: &mut Dice) -> Vec<f32> {
     darken(&l, 4200.0)
 }
 
+/// The floor burning whoever stands on it: a lick of flame and a sizzle,
+/// short, for it comes again and again.
+pub(super) fn singe(d: &mut Dice) -> Vec<f32> {
+    let mut l = Layers::new();
+    let lick = blaze(d, 0.3, 160.0, 1100.0, |t| ad(t, 0.02, 0.07));
+    l.add(&lick, 0.0, 0.8);
+    let hiss = rustle(d, 0.32, 1500.0, 4200.0, |t| ad(t, 0.03, 0.08));
+    l.add(&hiss, 0.01, 0.35);
+    crackle(d, &mut l, 0.02, 0.24, |_| 26.0, 0.3);
+    darken(&l, 5000.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::{SoundId, mean};
     use crate::sound::dsp::{SR, highpass4};
 
-    const CREATURES: [SoundId; 47] = [
+    const CREATURES: [SoundId; 48] = [
         SoundId::NoticeRat,
         SoundId::TellRat,
         SoundId::DeathRat,
@@ -1916,6 +1928,7 @@ mod tests {
         SoundId::GatherImp,
         SoundId::ThrowImp,
         SoundId::GobLands,
+        SoundId::Singe,
     ];
 
     /// The strongest repeat of `xs` at a period between 2.5 and 25 ms (a

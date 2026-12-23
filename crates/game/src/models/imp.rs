@@ -682,8 +682,8 @@ fn foot(art: &mut Art, ankle: Vec3, sx: f32) {
 /// at its full: a soft ember's, never a lamp's.
 const HEART: Vec3 = Vec3::new(0.78, 0.2, 0.034);
 const EDGE: Vec3 = Vec3::new(0.2, 0.026, 0.006);
-const EYE_HEART: Vec3 = Vec3::new(1.15, 0.46, 0.085);
-const EYE_RIM: Vec3 = Vec3::new(0.6, 0.12, 0.018);
+const EYE_HEART: Vec3 = Vec3::new(0.95, 0.29, 0.038);
+const EYE_RIM: Vec3 = Vec3::new(0.5, 0.085, 0.012);
 /// How wide a split glows at its widest, and how far proud of the hide it
 /// stands: enough to clear the flats between the hide's corners.
 const SPLIT_WIDE: f32 = 0.0062;
@@ -986,6 +986,11 @@ mod tests {
         let glow = IMP_RIG.glow_parts().expect("an imp glows");
         let mut triangles = 0;
         for (part, (body, glow)) in body.iter().zip(&glow).enumerate() {
+            // The legs between that only a spider has: nothing there at all.
+            if body.is_empty() {
+                assert!(glow.is_empty(), "a glow on part {part}, which it has not");
+                continue;
+            }
             assert!(!glow.is_empty(), "nothing glows on part {part}");
             triangles += glow.indices.len() / 3;
             for v in &glow.vertices {
@@ -1004,7 +1009,7 @@ mod tests {
         let bright: Vec<Vec3> = glow[part::HEAD]
             .vertices
             .iter()
-            .filter(|v| v.tint[0] > 1.0)
+            .filter(|v| v.tint[0] > 0.9)
             .map(|v| Vec3::from(v.position))
             .collect();
         assert!(bright.iter().any(|p| p.x > 0.0) && bright.iter().any(|p| p.x < 0.0));

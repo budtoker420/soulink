@@ -94,6 +94,8 @@ const _: () = assert!(SLOTS <= engine::audio::BEDS);
 
 /// Tiles past which a torch is not heard.
 pub const TORCH_EARSHOT: f32 = 10.0;
+/// How much louder than a torch a burning floor is.
+const FLOOR_FIRE: f32 = 1.8;
 /// Tiles past which a portal is not heard. It is a great deal bigger than
 /// a torch, and fades with distance more slowly (see [`portal_heard`]).
 pub const PORTAL_EARSHOT: f32 = 14.0;
@@ -208,6 +210,10 @@ pub struct Around<'a> {
     /// Where the open portals on this floor stand: each may be heard from
     /// where it is.
     pub portals: &'a [Vec2],
+    /// Where the floor is on fire: heard as the torches are, from the same
+    /// slots, so that a fire at the player's feet is heard over a torch
+    /// across the room.
+    pub fires: &'a [Vec2],
 }
 
 /// The far-off sounds, and how often each comes against the others.
@@ -241,8 +247,10 @@ pub struct Ambience {
     /// The place it last heard (a floor's key, and whether it was [Town]),
     /// so a new one starts afresh.
     key: Option<(u64, bool)>,
-    /// Which torch each torch slot holds.
-    torch_slots: [Option<usize>; TORCH_SLOTS],
+    /// Where the torch, or the burning floor, that each torch slot holds is.
+    /// Neither moves, but floors go out and others take their places in the
+    /// list, so it is the place that is kept.
+    torch_slots: [Option<Vec2>; TORCH_SLOTS],
     /// Which portal each portal slot holds.
     portal_slots: [Option<usize>; PORTAL_SLOTS],
     /// Seconds until the torches are steered again, and the wide beds
@@ -305,17 +313,17 @@ pub fn nearest_torches(from: Vec2, torches: &[Vec2]) -> Vec<usize> {
 /// Keeps each of `near` in the slot it already holds, so none jumps from
 /// one place to another, gives the newcomers the free slots, and lets go
 /// of the ones no longer near.
-fn keep_slots(slots: &mut [Option<usize>], near: &[usize]) {
+fn keep_slots<T: Copy + PartialEq>(slots: &mut [Option<T>], near: &[T]) {
     for slot in slots.iter_mut() {
-        if slot.is_some_and(|i| !near.contains(&i)) {
+        if slot.is_some_and(|held| !near.contains(&held)) {
             *slot = None;
         }
     }
-    for &i in near {
-        if !slots.contains(&Some(i))
+    for &new in near {
+        if !slots.contains(&Some(new))
             && let Some(free) = slots.iter_mut().find(|s| s.is_none())
         {
-            *free = Some(i);
+            *free = Some(new);
         }
     }
 }
@@ -418,8 +426,9 @@ impl Ambience {
         }
     }
 
-    /// The torches: the nearest few, each kept in the slot it has while it
-    /// stays among them, so none jumps from one place to another.
+    /// The torches and whatever floor is burning: the nearest few, each kept
+    /// in the slot it has while it stays among them, so none jumps from one
+    /// place to another.
     fn torches(
         &mut self,
         around: &Around,
@@ -428,19 +437,29 @@ impl Ambience {
         beds: &mut Vec<BedOrder>,
     ) {
         let me = around.listener;
-        let near = nearest_torches(me.pos, &around.places.torches);
+        let mut burning = around.places.torches.clone();
+        burning.extend(around.fires);
+        let near: Vec<Vec2> = nearest_torches(me.pos, &burning)
+            .into_iter()
+            .map(|i| burning[i])
+            .collect();
         keep_slots(&mut self.torch_slots, &near);
         let full = 10f32.powf(bed_tier(LoopId::Torch) / 20.0);
         for (k, held) in self.torch_slots.iter().enumerate() {
             let silent = silent(FIRST_TORCH_SLOT + k);
-            let Some(at) = held.and_then(|i| around.places.torches.get(i).copied()) else {
+            let Some(at) = *held else {
                 beds.push(silent);
                 continue;
             };
             let heard = torch_heard(me, at, occluded(at));
+            let big = if around.fires.contains(&at) {
+                FLOOR_FIRE
+            } else {
+                1.0
+            };
             beds.push(BedOrder {
                 what: Some((LoopId::Torch, k)),
-                gain: full * heard.gain,
+                gain: full * big * heard.gain,
                 pan: heard.pan,
                 reverb: heard.reverb,
                 cutoff: heard.cutoff,
@@ -647,6 +666,7 @@ mod tests {
             enemies: &[],
             town: false,
             portals: &[],
+            fires: &[],
         };
         let mut dice = Rng::for_floor(1, 0, 2);
         let first = Ambience::default().tick(&around, 1.0 / 60.0, &mut dice, |_| false);
@@ -683,6 +703,7 @@ mod tests {
                 enemies: &[],
                 town: false,
                 portals: &[],
+                fires: &[],
             };
             let mut dice = Rng::for_floor(1, 0, 2);
             let o = Ambience::default().tick(&around, 0.0, &mut dice, |_| false);
@@ -710,6 +731,7 @@ mod tests {
             enemies: &[],
             town: false,
             portals: &[],
+            fires: &[],
         };
         let mut dice = Rng::for_floor(1, 0, 2);
         let mut a = Ambience::default();
@@ -772,6 +794,7 @@ mod tests {
             enemies: &[],
             town: false,
             portals: &[],
+            fires: &[],
         };
         let mut dice = Rng::for_floor(3, 0, 2);
         let heard = run(&mut Ambience::default(), &around, 30.0, &mut dice);
@@ -804,6 +827,7 @@ mod tests {
             enemies: &enemies,
             town: false,
             portals: &[],
+            fires: &[],
         };
         let heard = run(&mut Ambience::default(), &around, 60.0, &mut dice);
         let idle: Vec<&Spot> = heard
@@ -827,6 +851,7 @@ mod tests {
             enemies: &enemies,
             town: false,
             portals: &[],
+            fires: &[],
             ..around
         };
         let heard = run(&mut Ambience::default(), &around, 60.0, &mut dice);
@@ -843,6 +868,7 @@ mod tests {
             enemies: &[],
             town: false,
             portals: &[],
+            fires: &[],
         };
         let mut dice = Rng::for_floor(5, 0, 2);
         let heard = run(&mut Ambience::default(), &around, 600.0, &mut dice);
@@ -876,6 +902,7 @@ mod tests {
             enemies: &[],
             town: false,
             portals: &[],
+            fires: &[],
         };
         run(&mut a, &around, 5.0, &mut dice);
         let below = Around {
@@ -924,6 +951,7 @@ mod tests {
             enemies: &enemies,
             town: false,
             portals: &[],
+            fires: &[],
         };
         let town = Around {
             town: true,
@@ -973,6 +1001,7 @@ mod tests {
             enemies: &[],
             town: false,
             portals: &portal,
+            fires: &[],
         };
         let hum = |o: &Orders| -> Vec<BedOrder> {
             o.beds
@@ -1024,6 +1053,7 @@ mod tests {
         for town in [false, true] {
             let none = Around {
                 portals: &[],
+                fires: &[],
                 town,
                 ..around
             };
@@ -1051,11 +1081,13 @@ mod tests {
             enemies: &[],
             town: false,
             portals: &portal,
+            fires: &[],
         };
         let town = Around {
             places: &square,
             town: true,
             portals: &[],
+            fires: &[],
             ..dungeon
         };
         let mut dice = Rng::for_floor(9, 0, 2);
@@ -1114,5 +1146,55 @@ mod tests {
         let b = Places::of(&other, &crate::torches::place(&other, next.seed), next.seed);
         assert_ne!(a.drips, b.drips);
         assert_ne!(a.key, b.key);
+    }
+
+    #[test]
+    fn a_burning_floor_is_heard_from_where_it_burns_until_it_is_out() {
+        // Four torches across the room take every slot there is.
+        let torches: Vec<Vec2> = (0..TORCH_SLOTS).map(|i| Vec2::new(7.0, i as f32)).collect();
+        let p = places(&torches, &[]);
+        let fire = Vec2::new(-1.5, 0.0);
+        let mut state = Ambience::default();
+        let mut dice = Rng::new(5);
+        let mut heard = |fires: &[Vec2]| {
+            let around = Around {
+                listener: Listener {
+                    pos: Vec2::ZERO,
+                    yaw: 0.0,
+                },
+                depth: 1,
+                places: &p,
+                enemies: &[],
+                town: false,
+                portals: &[],
+                fires,
+            };
+            let orders = state.tick(&around, 1.0, &mut dice, |_| false);
+            let slots = FIRST_TORCH_SLOT..FIRST_TORCH_SLOT + TORCH_SLOTS;
+            let beds: Vec<BedOrder> = orders
+                .beds
+                .into_iter()
+                .filter(|b| slots.contains(&b.slot) && b.what.is_some())
+                .collect();
+            assert!(beds.len() <= TORCH_SLOTS);
+            beds
+        };
+        let left = |beds: &[BedOrder]| beds.iter().filter(|b| b.pan < 0.0).count();
+        let before = heard(&[]);
+        assert_eq!((before.len(), left(&before)), (TORCH_SLOTS, 0));
+        // The fire, on the other side, takes the furthest torch's place, and
+        // is the loudest of them; the others stay where they are.
+        let burning = heard(&[fire]);
+        assert_eq!((burning.len(), left(&burning)), (TORCH_SLOTS, 1));
+        let loudest = burning.iter().max_by(|a, b| a.gain.total_cmp(&b.gain));
+        assert!(loudest.unwrap().pan < 0.0);
+        let kept = before
+            .iter()
+            .filter(|b| burning.iter().any(|a| a.slot == b.slot && a.pan == b.pan));
+        assert_eq!(kept.count(), TORCH_SLOTS - 1);
+        // Another lit before it goes out does not move it.
+        let two = heard(&[Vec2::new(-1.0, 30.0), fire]);
+        assert_eq!(left(&two), 1);
+        assert_eq!(left(&heard(&[])), 0);
     }
 }

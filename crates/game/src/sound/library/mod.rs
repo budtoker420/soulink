@@ -318,10 +318,12 @@ pub enum SoundId {
     ThrowImp,
     /// A gob of fire landing: a soft heavy whump, and the floor alight.
     GobLands,
+    /// The player burned by the floor under them: a short sizzle.
+    Singe,
 }
 
 impl SoundId {
-    pub const ALL: [SoundId; 139] = [
+    pub const ALL: [SoundId; 140] = [
         SoundId::SwingLight,
         SoundId::SwingHeavy,
         SoundId::Miss,
@@ -461,6 +463,7 @@ impl SoundId {
         SoundId::GatherImp,
         SoundId::ThrowImp,
         SoundId::GobLands,
+        SoundId::Singe,
     ];
 
     /// Its position in [`SoundId::ALL`].
@@ -610,6 +613,7 @@ impl SoundId {
             SoundId::GatherImp => "gather_imp",
             SoundId::ThrowImp => "throw_imp",
             SoundId::GobLands => "gob_lands",
+            SoundId::Singe => "singe",
         }
     }
 
@@ -788,6 +792,7 @@ impl SoundId {
             SoundId::GatherImp => gather_imp(d),
             SoundId::ThrowImp => throw_imp(d),
             SoundId::GobLands => gob_lands(d),
+            SoundId::Singe => singe(d),
         };
         finish(raw, self.level())
     }

@@ -981,9 +981,8 @@ const IMP: EnemyDef = EnemyDef {
         lasts: 4.0,
         recover: 0.6,
         wait: 3.2,
-        // STAND-IN: the imp's fire, gathered and landing.
-        tell: Call::new(SoundId::GatherAbbot),
-        sound: Call::new(SoundId::BurstBloat),
+        tell: Call::new(SoundId::GatherImp),
+        sound: Call::new(SoundId::GobLands),
     }),
     hook: None,
     trophies: &[],
@@ -991,11 +990,22 @@ const IMP: EnemyDef = EnemyDef {
     xp: growth::IMP_XP,
     pay: purse::IMP_PAY,
     luck: 1.0,
-    // STAND-IN: the imp's body.
-    rig: &models::SKELETON_RIG,
+    rig: &models::IMP_RIG,
     sheds: Effect::Blood,
-    // STAND-IN: the imp's voice.
-    voice: SKELETON.voice,
+    voice: Voice {
+        hit: SoundId::HitFlesh,
+        notice: SoundId::NoticeImp,
+        tell: Call::new(SoundId::TellImp),
+        death: SoundId::DeathImp,
+        swing: Call::new(SoundId::SwingLight).rate(0.98).gain(0.5),
+        brace: SoundId::NoticeImp,
+        rush: Call::new(SoundId::Rush).rate(1.2).gain(0.5),
+        blade: None,
+        crash: Call::new(SoundId::Crash).rate(1.2).gain(0.4),
+        sidestep: Call::new(SoundId::Scrabble).rate(1.15).gain(0.7),
+        cry: Call::new(SoundId::NoticeImp).rate(1.08),
+        idle: Call::new(SoundId::IdleImp),
+    },
 };
 
 /// The turnkey. Close to he cuts with a cleaver, slow and heavy. At a

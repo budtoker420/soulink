@@ -93,6 +93,33 @@ fn flesh_bleeds_and_what_is_not_flesh_does_not() {
 }
 
 #[test]
+fn a_gob_of_fire_bursts_over_what_it_sets_alight_and_no_further() {
+    let radius = EnemyKind::Imp.lob().unwrap().radius;
+    let pos = Vec2::new(3.5, 2.5);
+    let p = seen(&[Event::LobLanded {
+        kind: EnemyKind::Imp,
+        pos,
+        radius,
+    }]);
+    let (hot, black) = (flecks(&p, Effect::Cinder), flecks(&p, Effect::Char));
+    assert!((8.0..30.0).contains(&hot), "{hot}");
+    assert!((20.0..60.0).contains(&black), "{black}");
+    for ask in &p.asked {
+        let off = Vec2::new(ask.pos.x, ask.pos.z).distance(pos);
+        assert!(off < 0.8 * radius && ask.pos.y < 0.15, "{:?}", ask.pos);
+    }
+    // The char lies about as long as the floor burns.
+    let crate::particles::Landing::Lies { seconds, .. } = Effect::Char.def().landing else {
+        panic!("char lies where it falls");
+    };
+    assert!((seconds - EnemyKind::Imp.lob().unwrap().lasts).abs() < 1.0);
+    // And whoever stands in it sees a few sparks go up, low.
+    let burned = seen(&[Event::Burned { damage: 4.0 }]);
+    assert!((1.0..6.0).contains(&flecks(&burned, Effect::Cinder)));
+    assert!(burned.asked[0].pos.y < LOW);
+}
+
+#[test]
 fn a_worse_blow_draws_more_along_it_and_a_kill_the_most() {
     let kind = EnemyKind::Ghoul;
     let of = |share, slain| flecks(&struck(kind, share, slain), Effect::Blood);

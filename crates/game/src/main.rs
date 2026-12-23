@@ -33,6 +33,7 @@ mod flintlock;
 mod floor_mesh;
 mod forms;
 mod gear;
+mod gobs;
 mod grid;
 mod ground;
 mod growth;

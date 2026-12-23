@@ -1611,6 +1611,7 @@ mod tests {
             EnemyKind::Skeleton,
             EnemyKind::Ghoul,
             EnemyKind::Bloat,
+            EnemyKind::Imp,
             EnemyKind::Brute,
         ] {
             assert!(!leaves_trophy(&ch, kind));

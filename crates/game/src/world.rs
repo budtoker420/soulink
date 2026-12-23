@@ -940,6 +940,7 @@ impl World {
         self.sfx.hear(&self.events, hand, me, walked, dt, |p| {
             !combat::line_of_sight(floor, me.pos, p)
         });
+        let fires: Vec<Vec2> = self.combat.blazes.iter().map(|b| b.pos).collect();
         let around = crate::sound::ambience::Around {
             listener: me,
             depth: self.run.depth,
@@ -950,6 +951,7 @@ impl World {
                 .portal
                 .as_ref()
                 .map_or(&[], |p| std::slice::from_ref(&p.pos)),
+            fires: &fires,
         };
         self.sfx
             .ambience(&around, dt, |p| !combat::line_of_sight(floor, me.pos, p));
@@ -1312,6 +1314,15 @@ impl World {
                 None => self.stratum().torch_light,
             },
             eye,
+            self.time,
+            self.brightness(),
+        );
+        crate::gobs::draw(
+            scene,
+            models,
+            &self.combat,
+            eye,
+            alpha,
             self.time,
             self.brightness(),
         );

@@ -253,6 +253,9 @@ pub struct ModelSet {
     /// in the order of [`EnemyKind::ALL`]. A part the kind lacks is invalid, and
     /// drawing it draws nothing.
     creatures: [[[MeshId; part::COUNT]; 2]; EnemyKind::ALL.len()],
+    /// What glows on each kind by its own light, cut the same way, for the
+    /// kinds with any in them.
+    glows: [Option<[MeshId; part::COUNT]>; EnemyKind::ALL.len()],
     /// Each of the townsfolk cut into body and head, in the order of
     /// [`models::TOWNSFOLK`].
     townsfolk: [[MeshId; 2]; models::TOWNSFOLK.len()],
@@ -287,6 +290,10 @@ impl ModelSet {
             };
             [plain, elite]
         });
+        let glows = EnemyKind::ALL.map(|kind| {
+            let parts = kind.def().rig.glow_parts()?;
+            Some(parts.map(|mesh| upload(&mesh)))
+        });
         let townsfolk = models::TOWNSFOLK.map(|model| {
             models::build_townsfolk(model)
                 .expect("every one of the townsfolk can be cut")
@@ -295,6 +302,7 @@ impl ModelSet {
         Self {
             ids,
             creatures,
+            glows,
             townsfolk,
         }
     }
@@ -305,6 +313,10 @@ impl ModelSet {
         Self {
             ids: vec![MeshId::INVALID; Model::every().len()],
             creatures: [[[MeshId::INVALID; part::COUNT]; 2]; EnemyKind::ALL.len()],
+            glows: EnemyKind::ALL.map(|kind| {
+                let lit = kind.def().rig.glow_parts().is_some();
+                lit.then_some([MeshId::INVALID; part::COUNT])
+            }),
             townsfolk: [[MeshId::INVALID; 2]; models::TOWNSFOLK.len()],
         }
     }
@@ -316,6 +328,12 @@ impl ModelSet {
     /// The meshes of an enemy of `kind`, one for each [`part`].
     pub fn creature(&self, kind: EnemyKind, elite: bool) -> &[MeshId; part::COUNT] {
         &self.creatures[kind.index()][usize::from(elite)]
+    }
+
+    /// What glows on an enemy of `kind`, one mesh for each [`part`], if
+    /// anything does.
+    pub fn creature_glow(&self, kind: EnemyKind) -> Option<&[MeshId; part::COUNT]> {
+        self.glows[kind.index()].as_ref()
     }
 
     /// The body and the head of one of the townsfolk (see
@@ -420,6 +438,13 @@ pub fn draw(
         let meshes = models.creature(enemy.kind, enemy.elite);
         for (&mesh, transform) in meshes.iter().zip(transforms) {
             scene.draw(mesh, transform, tint);
+        }
+        // What glows on it lies over that, whatever light it stands in.
+        if let Some(meshes) = models.creature_glow(enemy.kind) {
+            let glow = anim::glow_of(enemy, time, index) * wash;
+            for (&mesh, transform) in meshes.iter().zip(transforms) {
+                scene.draw_glow(mesh, transform, glow);
+            }
         }
         // What it carries rides on the forearm that holds it.
         let Some(weapon) = enemy.weapon else {
@@ -1244,6 +1269,7 @@ mod tests {
             EnemyKind::Broodmother,
             EnemyKind::CaveTroll,
             EnemyKind::Wight,
+            EnemyKind::Imp,
         ];
         let mut seen: Vec<Model> = kinds.map(anim::model_of).to_vec();
         seen.dedup();

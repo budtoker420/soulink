@@ -559,6 +559,7 @@ mod tests {
             .into_iter()
             .filter(|n| !["dying", "dead", "swell", "spell", "spell-up"].contains(n))
             .filter(|n| !n.starts_with("summons"))
+            .filter(|n| !n.starts_with("lob"))
             .map(|n| (n.into(), anim::named(EnemyKind::CaveTroll, n).unwrap()))
             .collect();
         for (from, to) in [
