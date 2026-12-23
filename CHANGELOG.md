@@ -2,14 +2,28 @@
 
 Everything that has gone into Dungeon Engine, newest first.
 
-Nothing has been released yet: the version is 0.0.0 and there are no tags.
-Until there is a release, entries are grouped by the day the work landed.
-The figures quoted are the ones in force when that day's work landed; the
-spec (`docs/SPEC.md`) holds the current ones.
+Each release is a heading, and under it the days its work landed on. The
+figures quoted are the ones in force when that day's work landed; the spec
+(`docs/SPEC.md`) holds the current ones.
 
-## Unreleased
+## 0.1.0, pre-alpha (23 December 2026)
+
+The first release: a zip for Windows, 64-bit, with the game as it stands
+and everything below in it. It is a pre-alpha: playable, and unfinished.
+A save made by it may not open in a later version.
 
 ### 23 December 2026
+
+#### The release
+
+- **The released game opens no console window.** Started from its icon it
+  is a window and nothing else; started from a terminal it still writes
+  there, so `--help`, `--map` and the picture modes report as before, and
+  a failure to start says why. A debug build keeps its console.
+- **`release/package.ps1` builds and packs the zip**: the game with the C
+  runtime linked in, so it runs on a Windows that never had it installed,
+  and with the paths of the machine it was built on taken out of it,
+  beside a `README.txt` of how to start and play it and this changelog.
 
 #### Rarity shows in the thing
 

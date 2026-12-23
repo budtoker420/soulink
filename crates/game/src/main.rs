@@ -3,6 +3,12 @@
 //! `game --screenshot out.png` renders one frame offscreen and exits, so the
 //! look can be checked without a window or a person at the keyboard.
 
+// Built for release, the game is a program with a window and no console of
+// its own: started from its icon, no black box opens beside it. Started
+// from a terminal it still writes there (see `rejoin_console`). A debug
+// build keeps its console, where a panic can be read.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod actors;
 mod allies;
 mod anim;
@@ -98,7 +104,29 @@ const SCREENSHOT_SIZE: (u32, u32) = (1280, 720);
 /// system halves cleanly for a title bar and a taskbar.
 const WINDOW_ICON_SCALE: u32 = 4;
 
+/// Gives a release build back the terminal it was started from, if it was
+/// started from one: a program without a console of its own (see the top of
+/// this file) has nowhere to write unless it joins its parent's. So
+/// `--help`, `--map` and what the picture modes report are still read where
+/// they were asked for. Started from its icon there is nothing to join, and
+/// nothing happens; output sent to a file or a pipe goes there as ever.
+#[cfg(all(windows, not(debug_assertions)))]
+fn rejoin_console() {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        safe fn AttachConsole(process: u32) -> i32;
+    }
+    /// Stands for the process that started this one.
+    const PARENT: u32 = u32::MAX;
+    AttachConsole(PARENT);
+}
+
+/// A debug build, or one for another system, has its console already.
+#[cfg(not(all(windows, not(debug_assertions))))]
+fn rejoin_console() {}
+
 fn main() -> ExitCode {
+    rejoin_console();
     let opts = match cli::parse(std::env::args().skip(1)) {
         Ok(o) => o,
         Err(e) => {
