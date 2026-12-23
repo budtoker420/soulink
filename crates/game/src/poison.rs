@@ -143,8 +143,13 @@ impl Ails {
 /// [`crate::combat::Mind::Returning`]): it is shed as it turns for home.
 pub fn tick(enemies: &mut [Enemy], fighter: &mut Fighter, dt: f32, events: &mut Vec<Event>) {
     for enemy in enemies {
-        if !enemy.is_alive() || enemy.is_beyond_harm() {
+        if !enemy.is_alive() || enemy.is_returning() {
             enemy.ails = Ails::default();
+            continue;
+        }
+        // On one the player has stepped out of the room of, it waits: it
+        // neither bites nor wears off until they are back, or let go.
+        if enemy.is_beyond_harm() {
             continue;
         }
         let mut toll = 0.0;

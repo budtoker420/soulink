@@ -621,11 +621,19 @@ keeps.
   of its blows and its charge all stop at the room's edge, and a charge that
   would carry it out through a doorway stops there as against a wall.
   - *Out of the room, out of the fight.* While the player stands anywhere but
-    on the room's own floor, the boss notices neither them nor an ally of
-    theirs, and heeds no other enemy's alarm. If it was after them, or is
-    hurt, or is not where it waits, it lets them go at once, whatever it was
-    in the middle of, and hurries back to the spot it stood on when the floor
-    was made.
+    on the room's own floor, a boss that waits notices neither them nor an
+    ally of theirs, and heeds no other enemy's alarm. One that was after
+    them keeps after them for 1.5 seconds more, as far as the room's edge,
+    and strikes at them there if they are in its reach, though it begins no
+    charge; so a dodge over the threshold and back costs the player nothing.
+    Once they have been out for 1.5 seconds together, if it is after them
+    or is hurt, it lets them go, whatever it was in the middle of, and
+    hurries back to the spot it stood on when the floor was made.
+  - One that waits whole but off its spot, shoved by a crowd or given up on
+    a player it could not reach, walks back to it at its own pace with the
+    player out of the room, and nothing is told of that.
+  - With the player in the room it has no eyes for an ally of theirs that
+    stands outside it.
   - **(proposed)** It goes at twice its running speed, round whatever stands
     in the way, and is put there if it has not arrived within 6 seconds. Once
     there it mends half of its full health a second, so two seconds bring it
@@ -640,14 +648,16 @@ keeps.
     player stands anywhere but on the room's own floor, nothing they or
     theirs do reaches the boss, waiting or on its way home: a shot down the
     passage, a blast or a War Cry from the doorway leaves it unhurt,
-    unshaken and unroused. A blow that does nothing to it is heard as a dull
-    knock where it stands, and no enchant has a hand in it.
+    unshaken and unroused, in the 1.5 seconds before it lets them go as
+    after. A blow that does nothing to it is heard as a dull knock where it
+    stands; no enchant has a hand in it, and it is neither a hit nor a miss
+    to Flurry or Riposte. Poison on it waits for those 1.5 seconds, neither
+    biting nor wearing off, and is gone if it lets them go.
   - What it has called up stays and fights on, and is not held to the room.
     It does not call again for health it had already fallen past, and a
     saved game keeps count of that.
   - A game saved while it is on its way home or mending carries on with it
-    after the player: it turns for home again at once if they are out of the
-    room, and fights on if they are in it.
+    on its way home or mending, wherever the player stands.
   - Sub-bosses and every other enemy follow the player wherever they go.
 - **(proposed)** **The masters of the Crypt and the Caves.** Each fights
   in a way of its own. They pay, drop and give experience as the brute and

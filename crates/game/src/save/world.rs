@@ -128,6 +128,13 @@ impl World {
                 .filter(|e| e.is_alive() && e.called > e.calls_by_health())
                 .map(|e| (e.loot_seed, e.called as u32))
                 .collect(),
+            returning: self
+                .combat
+                .enemies
+                .iter()
+                .filter(|e| e.is_returning())
+                .map(|e| e.loot_seed)
+                .collect(),
             chests_open: self.combat.chests.iter().map(|c| c.is_open()).collect(),
             props: self.combat.props.iter().map(|p| p.blows_left).collect(),
             ground: self
@@ -324,7 +331,12 @@ impl World {
             if let Some(&(_, times)) = made {
                 enemy.called = enemy.called.max((times as usize).min(most));
             }
-            enemy.mind = if left.awake {
+            // Only a floor's boss is ever on its way home; it sets off
+            // again from where it had got to.
+            let homing = enemy.kind.is_boss() && state.returning.contains(&enemy.loot_seed);
+            enemy.mind = if homing {
+                Mind::Returning { t: 0.0 }
+            } else if left.awake {
                 Mind::Chasing
             } else {
                 Mind::Idle
@@ -910,5 +922,139 @@ mod tests {
         assert!(carried.iter().all(|&id| id < back.ids.peek()));
         assert!(back.character.inventory.equipped(Slot::MainHand).is_some());
         idle(&mut back, 120);
+    }
+
+    /// The boss floor of `seed` at `depth` with nobody but its boss on it,
+    /// and the player, who takes some killing, at the way in.
+    fn with_its_boss(seed: u64, depth: u32) -> World {
+        let mut world = World::new(Run::at_depth(seed, depth));
+        world.combat.enemies.retain(|e| e.kind.is_boss());
+        assert_eq!(world.combat.enemies.len(), 1);
+        world.combat.fighter.max_health = 1.0e6;
+        world.combat.fighter.health = 1.0e6;
+        world
+    }
+
+    /// Runs `world` for `seconds`, its player unkillable at `at`: the boss,
+    /// the first of the enemies, never leaves its room.
+    fn hold(world: &mut World, at: Vec2, seconds: f32) {
+        let lair = world.combat.lair.expect("a boss floor");
+        for _ in 0..(seconds / DT) as u32 {
+            world.player.pos = at;
+            world.combat.fighter.health = world.combat.fighter.max_health;
+            idle(world, 1);
+            let boss = &world.combat.enemies[0];
+            assert!(boss.kind.is_boss() && lair.holds(boss.pos), "{}", boss.pos);
+            assert!(!collision::overlaps_wall(
+                &world.floor,
+                boss.pos,
+                boss.stats.radius
+            ));
+        }
+    }
+
+    /// Seconds a game carried on takes to fade in, over which nothing stirs.
+    const FADE: f32 = crate::world::FADE_TIME + 0.05;
+    /// Seconds in which a boss let go of is home and whole, whatever is in
+    /// its way.
+    const HOME_AND_WHOLE: f32 = combat::LAIR_RETURN_LIMIT + 1.0 / combat::LAIR_MEND + 0.1;
+
+    #[test]
+    fn a_boss_saved_in_the_fight_or_on_its_way_home_keeps_to_its_room_after() {
+        for depth in [5, 10, 15] {
+            for seed in 1..=4 {
+                let mut world = with_its_boss(seed, depth);
+                let lair = world.combat.lair.unwrap();
+                let outside = world.player.pos;
+                assert!(!lair.holds(outside));
+                // A few tiles off, in its room, for long enough to draw it
+                // away from where it waits.
+                let corner = [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y]
+                    .map(|d| lair.home + d * 4.0)
+                    .into_iter()
+                    .find(|&p| {
+                        let clear = world.combat.solids().all(|(c, r)| c.distance(p) > r + 0.4);
+                        lair.holds(p) && clear
+                    })
+                    .expect("somewhere to stand");
+                hold(&mut world, corner, 6.0);
+                let boss = &mut world.combat.enemies[0];
+                boss.health = 0.4 * boss.stats.max_health;
+                assert!(boss.is_after_the_player());
+                let settled = |w: &World, when: &str| {
+                    let boss = &w.combat.enemies[0];
+                    assert_eq!(boss.mind, Mind::Idle, "seed {seed} depth {depth} {when}");
+                    assert_eq!(boss.health, boss.stats.max_health);
+                    assert_eq!(boss.pos, lair.home);
+                };
+
+                // In the fight: it fights on, as hurt as it was.
+                let mut back = through_a_file(&world);
+                assert_eq!(back.combat.lair, Some(lair));
+                assert_eq!(back.combat.enemies[0].pos, world.combat.enemies[0].pos);
+                hold(&mut back, corner, 3.0);
+                assert!(
+                    back.combat.enemies[0].health
+                        <= 0.4 * back.combat.enemies[0].stats.max_health + 0.1
+                );
+                hold(&mut back, outside, HOME_AND_WHOLE);
+                settled(&back, "in the fight");
+
+                // On its way home, and there and mending.
+                for (seconds, when) in [(0.05, "on its way"), (2.5, "mending")] {
+                    let mut gone = through_a_file(&world);
+                    hold(&mut gone, outside, FADE + seconds);
+                    let mut back = through_a_file(&gone);
+                    assert_eq!(back.combat.enemies[0].pos, gone.combat.enemies[0].pos);
+                    hold(&mut back, outside, FADE + HOME_AND_WHOLE);
+                    settled(&back, when);
+                    // And it is there to be fought.
+                    hold(&mut back, corner, 6.0);
+                    assert!(back.combat.enemies[0].is_after_the_player());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_boss_saved_on_its_way_home_is_still_on_its_way_with_the_player_back_in() {
+        let mut world = with_its_boss(1, 5);
+        let home = world.combat.lair.unwrap().home;
+        let outside = world.player.pos;
+        hold(&mut world, home + Vec2::Y * 2.0, 1.0);
+        world.combat.enemies[0].health *= 0.1;
+        hold(&mut world, outside, crate::combat::LAIR_GRACE + 0.1);
+        hold(&mut world, home + Vec2::Y * 2.0, 0.1);
+        assert!(world.combat.enemies[0].is_returning());
+        let back = through_a_file(&world);
+        assert!(back.combat.enemies[0].is_returning());
+    }
+
+    #[test]
+
+    fn a_boss_that_has_mended_is_not_loaded_to_call_the_same_ones_again() {
+        let mut world = with_its_boss(7, 10);
+        let lair = world.combat.lair.unwrap();
+        let outside = world.player.pos;
+        let beside = lair.home + Vec2::Y * 2.0;
+        hold(&mut world, beside, 0.5);
+        world.combat.enemies[0].health *= 0.6;
+        hold(&mut world, beside, 6.0);
+        assert_eq!(world.combat.enemies.len(), 4, "it called three");
+        hold(&mut world, outside, HOME_AND_WHOLE + 6.0);
+        assert_eq!(world.combat.enemies[0].called, 1);
+
+        let mut back = through_a_file(&world);
+        assert_eq!(back.combat.enemies.len(), 4);
+        // Fought down again, with the three it called still about.
+        hold(&mut back, beside, 1.0);
+        back.combat.enemies[0].health *= 0.6;
+        hold(&mut back, beside, 6.0);
+        let mut seeds: Vec<u64> = back.combat.enemies.iter().map(|e| e.loot_seed).collect();
+        let up = seeds.len();
+        seeds.sort_unstable();
+        seeds.dedup();
+        assert_eq!(seeds.len(), up, "two of the same enemy stand on the floor");
+        assert_eq!(back.combat.enemies[0].called, 1);
     }
 }

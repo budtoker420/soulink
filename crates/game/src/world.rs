@@ -4676,6 +4676,79 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_boss_let_go_of_and_gone_back_to_falls_and_opens_the_way_like_any() {
+        for depth in [5, 10, 15] {
+            let mut world = World::new(Run::at_depth(6, depth));
+            world.combat.enemies.retain(|e| e.kind.is_boss());
+            world.combat.fighter.max_health = 1.0e6;
+            let lair = world.combat.lair.expect("a boss floor");
+            let outside = world.player.pos;
+            assert!(!lair.holds(outside));
+            // Close by where it waits, wherever there is room.
+            let beside = [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y]
+                .map(|d| lair.home + d * 1.6)
+                .into_iter()
+                .find(|&p| {
+                    lair.holds(p) && world.combat.solids().all(|(c, r)| c.distance(p) > r + 0.4)
+                })
+                .expect("somewhere to stand");
+            let mut seen = Vec::new();
+            let mut hold = |world: &mut World, at: Vec2, seconds: f32| {
+                for _ in 0..ticks_for(seconds) {
+                    world.player.pos = at;
+                    world.combat.fighter.health = world.combat.fighter.max_health;
+                    run_ticks(world, &[], 1);
+                    seen.extend(world.events.iter().cloned());
+                }
+            };
+            hold(&mut world, beside, 2.0);
+            let boss = &mut world.combat.enemies[0];
+            assert!(boss.is_after_the_player());
+            boss.health *= 0.3;
+            // Out, and it is as it was: up, and the way down shut.
+            hold(&mut world, outside, 9.0);
+            let boss = &world.combat.enemies[0];
+            assert_eq!(
+                (boss.mind, boss.health),
+                (combat::Mind::Idle, boss.stats.max_health)
+            );
+            let told = |e: fn(&Event) -> bool| seen.iter().filter(|x| e(x)).count();
+            assert_eq!(told(|e| matches!(e, Event::EnemyWithdrew { .. })), 1);
+            assert_eq!(told(|e| matches!(e, Event::EnemyRestored { .. })), 1);
+            assert!(world.combat.unnoticed() && world.combat.boss_alive());
+            assert!(world.portal.is_none() && world.kills == 0);
+            world.player = Player::new(centre(world.floor.stairs), 0.0);
+            assert_eq!(world.use_key(), Used::Sealed);
+
+            // Back to it, and it falls as any boss does.
+            world.player.pos = beside;
+            run_ticks(&mut world, &[], 2);
+            assert!(world.combat.enemies[0].is_after_the_player());
+            world.combat.enemies[0].health = 1.0;
+            let mut input = InputState::default();
+            for i in 0..600 {
+                if !world.combat.boss_alive() {
+                    break;
+                }
+                let to = world.combat.enemies[0].pos - world.player.pos;
+                world.player.yaw = yaw_of(to);
+                world.combat.fighter.health = world.combat.fighter.max_health;
+                input.key(KeyCode::KeyF, i % 2 == 0);
+                world.tick(&input, DT);
+                input.end_tick();
+            }
+            assert!(!world.combat.boss_alive(), "depth {depth}");
+            assert_eq!(world.kills, 1);
+            assert!(!world.ground.items().is_empty());
+            let portal = world.portal.expect("a slain boss leaves a portal");
+            assert!(lair.holds(portal.pos));
+            world.combat.enemies.clear();
+            world.player = Player::new(centre(world.floor.stairs), 0.0);
+            assert_eq!(world.use_key(), Used::Stairs, "depth {depth}");
+        }
+    }
+
     impl World {
         /// Pretends the mesh was uploaded, so tests can watch it go stale.
         fn upload_done_for_test(&mut self) {

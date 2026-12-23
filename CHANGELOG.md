@@ -26,7 +26,10 @@ figures quoted are the ones in force when that day's work landed; the spec
 - **A layer's boss cannot leave the room it waits in.** Its walk, its blows
   and its charge all stop at the room's edge, so a doorway is out of its
   reach, and a charge out through one stops as against a wall.
-- **Leave the room and it lets you go.** It drops whatever it was doing,
+- **Leave the room and it lets you go.** Out of it for a second and a half,
+  that is: a dodge over the threshold and back costs you nothing, and in
+  that time it follows as far as the room's edge and strikes at you there if
+  it can reach. Then it drops whatever it was doing,
   hurries back to where it stood at twice its run, and once there mends half
   of its full health a second until it is whole. Nothing harms it until then,
   and it heeds nobody, even if you come back in. What it had called up fights
@@ -37,7 +40,8 @@ figures quoted are the ones in force when that day's work landed; the spec
   home, and a blow that does nothing is heard as a dull knock.
 - **Saves** are read as before. A boss that had called up its dead and was
   made whole again is saved as having called them, so it does not call them
-  a second time when the game is carried on.
+  a second time when the game is carried on; and one saved on its way home
+  is still on its way home.
 - **You can tell that it has let you go.** It grumbles and turns on its heel
   in a puff of dust, stands bowed over itself as it mends and draws itself up
   as its health comes back, and green motes rise off it until it is whole.
