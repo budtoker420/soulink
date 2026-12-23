@@ -9,6 +9,8 @@ use std::f32::consts::{PI, TAU};
 use super::materials::{cells, contour, grit, iron_at, leather_at, patches, steel_at, timber_at};
 use super::*;
 
+pub mod made;
+
 // ---------------------------------------------------------------------------
 // The patches.
 
@@ -565,16 +567,19 @@ const PATCHES: [(Rect, Painter); 16] = [
 /// Painted detail for the weapons' named forms, cut into [`PATCHES`] on a
 /// dark ground.
 pub fn arsenal() -> Image {
-    paint(|x, y| {
-        for (r, painter) in PATCHES {
-            // A unit's band round each patch takes its edge colours.
-            if x >= r.x0 - 1.0 && x <= r.x1 + 1.0 && y >= r.y0 - 1.0 && y <= r.y1 + 1.0 {
-                let (cx, cy) = (x.clamp(r.x0, r.x1), y.clamp(r.y0, r.y1));
-                return painter((cx - r.x0) / r.width(), (cy - r.y0) / r.height(), cx, cy);
-            }
+    paint(plain)
+}
+
+/// The plain sheet at (`x`, `y`).
+fn plain(x: f32, y: f32) -> [f32; 3] {
+    for (r, painter) in PATCHES {
+        // A unit's band round each patch takes its edge colours.
+        if x >= r.x0 - 1.0 && x <= r.x1 + 1.0 && y >= r.y0 - 1.0 && y <= r.y1 + 1.0 {
+            let (cx, cy) = (x.clamp(r.x0, r.x1), y.clamp(r.y0, r.y1));
+            return painter((cx - r.x0) / r.width(), (cy - r.y0) / r.height(), cx, cy);
         }
-        scale(SLATE, 0.4)
-    })
+    }
+    scale(SLATE, 0.4)
 }
 
 #[cfg(test)]

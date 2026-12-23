@@ -14,6 +14,8 @@
 use super::materials::{grit, iron_at, leather_at, patches, steel_at, strokes};
 use super::*;
 
+pub mod made;
+
 // ---------------------------------------------------------------------------
 // The bolts.
 
@@ -641,16 +643,19 @@ const PATCHES: [(Rect, Painter); 22] = [
 
 /// The wardrobe's sheet.
 pub fn wardrobe() -> Image {
-    paint(|x, y| {
-        for (r, painter) in PATCHES {
-            // A unit's band round each patch takes its edge colours.
-            if x >= r.x0 - 1.0 && x <= r.x1 + 1.0 && y >= r.y0 - 1.0 && y <= r.y1 + 1.0 {
-                let (cx, cy) = (x.clamp(r.x0, r.x1), y.clamp(r.y0, r.y1));
-                return painter((cx - r.x0) / r.width(), (cy - r.y0) / r.height(), cx, cy);
-            }
+    paint(plain)
+}
+
+/// The plain sheet at (`x`, `y`).
+fn plain(x: f32, y: f32) -> [f32; 3] {
+    for (r, painter) in PATCHES {
+        // A unit's band round each patch takes its edge colours.
+        if x >= r.x0 - 1.0 && x <= r.x1 + 1.0 && y >= r.y0 - 1.0 && y <= r.y1 + 1.0 {
+            let (cx, cy) = (x.clamp(r.x0, r.x1), y.clamp(r.y0, r.y1));
+            return painter((cx - r.x0) / r.width(), (cy - r.y0) / r.height(), cx, cy);
         }
-        scale(UMBER, 0.6)
-    })
+    }
+    scale(UMBER, 0.6)
 }
 
 #[cfg(test)]

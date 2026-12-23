@@ -16,10 +16,27 @@
 //! from whatever lights are near, and the inventory's pictures do the same.
 //! So polished steel catches a torch and rust beside it does not.
 //!
-//! Until a make is painted by hand, patch by patch, it is the plain layer
-//! worked over as a whole ([`kept`]): told apart into metal, brass and the
-//! rest by its colour, and worn or polished by its rarity's [`Make`].
+//! What weapons, armour and shields wear is painted by hand for each make,
+//! patch by patch, so that the notches are on the edge itself and the gold
+//! is let into the flat beside the fuller: the finishes that tile and the
+//! stuffs they are of in [`stuffs`], and the patches of each sheet beside
+//! the plain ones (`gear::made`, `arsenal::made`, `wardrobe::made`,
+//! `regalia::made`). The patches nobody has painted so, which nothing made
+//! by rarity wears, are the plain ones worked over as a whole ([`kept`]):
+//! told apart into metal, brass and the rest by their colour, and worn or
+//! polished by their rarity's [`Make`].
 
+mod stuffs;
+
+pub(super) use self::stuffs::{
+    GRIME, Texel, brass_by, chased, covered, fitting_by, hide_by, iron_by, linen_by, lit, notch,
+    over, plait, rule, soiled, steel_by, timber_made, warmly_lit,
+};
+pub use self::stuffs::{bone_made, cloth_made, iron_made, leather_made, steel_made, wood_made};
+pub use super::{
+    arsenal::made::arsenal_made, gear::made::gear_made, regalia::made::regalia_made,
+    wardrobe::made::wardrobe_made,
+};
 use super::{
     materials::{cells, grit, patches},
     *,
@@ -30,9 +47,11 @@ use crate::items::Rarity;
 /// has it: a texel at this shines the most.
 pub const CUTOUT: u8 = 128;
 
-/// How a thing of one rarity is made and kept, each 0 to 1.
+/// How a thing of one rarity is made and kept, each measure 0 to 1.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Make {
+    /// Whose make it is.
+    pub rarity: Rarity,
     /// How much of it rust, rot, dirt and use have taken.
     pub wear: f32,
     /// How finely it is finished: how clean, even and bright.
@@ -48,36 +67,54 @@ impl Make {
     pub const fn of(rarity: Rarity) -> Make {
         match rarity {
             Rarity::Common => Make {
+                rarity,
                 wear: 1.0,
                 polish: 0.0,
                 sheen: 0.0,
                 gilt: 0.0,
             },
             Rarity::Uncommon => Make {
+                rarity,
                 wear: 0.5,
                 polish: 0.25,
                 sheen: 0.14,
                 gilt: 0.0,
             },
             Rarity::Rare => Make {
+                rarity,
                 wear: 0.2,
                 polish: 0.55,
                 sheen: 0.32,
                 gilt: 0.25,
             },
             Rarity::Epic => Make {
+                rarity,
                 wear: 0.06,
                 polish: 0.8,
                 sheen: 0.5,
                 gilt: 0.65,
             },
             Rarity::Legendary => Make {
+                rarity,
                 wear: 0.0,
                 polish: 1.0,
                 sheen: 0.68,
                 gilt: 1.0,
             },
         }
+    }
+}
+
+impl Make {
+    /// Whichever of five measures, one to a rarity, is this make's: how a
+    /// painter says outright what a thing of each is like.
+    pub(super) fn by<T: Copy>(self, each: [T; 5]) -> T {
+        each[self.rarity as usize]
+    }
+
+    /// Whether it is the make of `rarity` or of anything better.
+    pub(super) fn fine(self, rarity: Rarity) -> bool {
+        self.rarity >= rarity
     }
 }
 
@@ -95,16 +132,14 @@ pub fn shone(alpha: u8) -> f32 {
     f32::from(255 - alpha.max(CUTOUT)) / f32::from(255 - CUTOUT)
 }
 
-/// What a texel is made of, as far as its make goes.
+/// What a texel is made of, as far as [`kept`] can tell.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Stuff {
+enum Stuff {
     /// Bare steel or iron.
     Metal,
     /// Brass, bronze or gold.
     Brass,
-    /// Timber, bone and horn: hard, and taking a little polish.
-    Hard,
-    /// Leather, cloth, cord: soft, and taking none.
+    /// Wood, leather, cloth: taking next to no polish.
     Soft,
 }
 
@@ -133,27 +168,18 @@ impl Stuff {
 
 const RUST: [f32; 3] = [0.19, 0.115, 0.075];
 const RUST_PALE: [f32; 3] = [0.3, 0.2, 0.135];
-const GRIME: [f32; 3] = [0.12, 0.105, 0.085];
 const GOLD: [f32; 3] = [0.86, 0.64, 0.24];
 const TARNISH: [f32; 3] = [0.3, 0.27, 0.17];
 
 /// One texel of `stuff`, `c` at (`x`, `y`) in texture units and `soft` the
-/// same texel with its grit smoothed away, as a thing made `make` has it:
-/// its colour and how much it shines.
-pub fn kept(
-    stuff: Stuff,
-    c: [f32; 3],
-    soft: [f32; 3],
-    x: f32,
-    y: f32,
-    make: Make,
-    seed: u32,
-) -> ([f32; 3], f32) {
+/// same texel with its grit smoothed away, as a thing made `make` has it.
+fn kept(stuff: Stuff, c: [f32; 3], soft: [f32; 3], x: f32, y: f32, make: Make, seed: u32) -> Texel {
     let Make {
         wear,
         polish,
         sheen,
         gilt,
+        ..
     } = make;
     let g = grit(x, y, seed ^ 0x77);
     match stuff {
@@ -190,7 +216,7 @@ pub fn kept(
             col = mix(col, scale(GOLD, lum.min(1.25)), 0.8 * gilt);
             (col, (0.2 + 0.8 * sheen) * sheen.sqrt() * (1.0 - dull))
         }
-        Stuff::Hard | Stuff::Soft => {
+        Stuff::Soft => {
             // Dirt, damp and handling, or oil and care.
             let stain = patches(x, y, 4, 1.0 - 0.42 * wear, seed ^ 0x18) * wear;
             let mut col = mix(c, GRIME, 0.22 * wear + 0.3 * stain);
@@ -204,8 +230,7 @@ pub fn kept(
             ];
             col = mix(col, soft, 0.25 * polish);
             col = scale(col, 0.92 + 0.2 * polish);
-            let takes = if stuff == Stuff::Hard { 0.3 } else { 0.1 };
-            (col, takes * sheen * (1.0 - stain))
+            (col, 0.1 * sheen * (1.0 - stain))
         }
     }
 }
@@ -246,84 +271,53 @@ fn softened(image: &Image, reach: i32) -> Vec<[f32; 3]> {
     out
 }
 
-/// `plain` as a thing of `rarity` wears it, every texel worked over by
-/// [`kept`]: as `stuff` throughout, or, for a sheet of many stuffs, as
-/// what its colour says it is.
-fn worked(plain: &Image, stuff: Option<Stuff>, rarity: Rarity, seed: u32) -> Image {
+/// Paints one patch of a sheet as a thing of some make wears it, given what
+/// the patch's plain painter is: the fractions across and down it, and the
+/// position in units.
+pub(super) type ByHand = fn(f32, f32, f32, f32, Make) -> Texel;
+
+/// A sheet of patches as a thing of `rarity` wears it: those `by_hand` as
+/// they are painted for it, each with a band a unit wide round it in its
+/// edge colours, and the rest `plain` worked over texel by texel by
+/// [`kept`], as what its colour says it is.
+pub(super) fn sheet_made(
+    plain: impl Fn(f32, f32) -> [f32; 3],
+    by_hand: &[(Rect, ByHand)],
+    rarity: Rarity,
+    seed: u32,
+) -> Image {
     let make = Make::of(rarity);
-    let soft = softened(plain, 2);
-    Image::from_fn(plain.width, plain.height, |px, py| {
-        let p = plain.get(px, py);
-        let c = [p[0], p[1], p[2]].map(|v| f32::from(v) / 255.0);
-        let soft = soft[(py * plain.width + px) as usize];
+    let patch = |x: f32, y: f32| {
+        by_hand
+            .iter()
+            .find(|(r, _)| x >= r.x0 - 1.0 && x <= r.x1 + 1.0 && y >= r.y0 - 1.0 && y <= r.y1 + 1.0)
+    };
+    // The plain sheet, but for what would only be painted over.
+    let under = paint(|x, y| match patch(x, y) {
+        Some(_) => GRIME,
+        None => plain(x, y),
+    });
+    let soft = softened(&under, 2);
+    Image::from_fn(SIZE, SIZE, |px, py| {
         let (x, y) = (px as f32 * UNIT, py as f32 * UNIT);
-        let (col, sheen) = match stuff {
-            Some(stuff) => kept(stuff, c, soft, x, y, make, seed),
-            None => {
-                // What is half one thing and half another is worked as
-                // both, by how surely it is the first.
-                let (stuff, sure) = Stuff::of(c);
-                let (a, sa) = kept(stuff, c, soft, x, y, make, seed);
-                let (b, sb) = kept(Stuff::Soft, c, soft, x, y, make, seed);
-                (mix(b, a, sure), lerp(sb, sa, sure))
-            }
+        let (col, sheen) = if let Some((r, painter)) = patch(x, y) {
+            let (cx, cy) = (x.clamp(r.x0, r.x1), y.clamp(r.y0, r.y1));
+            let (s, t) = ((cx - r.x0) / r.width(), (cy - r.y0) / r.height());
+            painter(s, t, cx, cy, make)
+        } else {
+            let p = under.get(px, py);
+            let c = [p[0], p[1], p[2]].map(|v| f32::from(v) / 255.0);
+            let soft = soft[(py * SIZE + px) as usize];
+            // What is half one thing and half another is worked as both, by
+            // how surely it is the first.
+            let (stuff, sure) = Stuff::of(c);
+            let (a, sa) = kept(stuff, c, soft, x, y, make, seed);
+            let (b, sb) = kept(Stuff::Soft, c, soft, x, y, make, seed);
+            (mix(b, a, sure), lerp(sb, sa, sure))
         };
         let [r, g, b, _] = pixel(col);
-        // What was cut out stays cut out.
-        let a = if p[3] < CUTOUT { p[3] } else { shine(sheen) };
-        [r, g, b, a]
+        [r, g, b, shine(sheen)]
     })
-}
-
-/// Bright ground steel (see [`steel`]) as a thing of `rarity` has it.
-pub fn steel_made(rarity: Rarity) -> Image {
-    worked(&steel(), Some(Stuff::Metal), rarity, 0x5701)
-}
-
-/// Forged iron (see [`iron`]) as a thing of `rarity` has it.
-pub fn iron_made(rarity: Rarity) -> Image {
-    worked(&iron(), Some(Stuff::Metal), rarity, 0x5702)
-}
-
-/// Timber (see [`wood`]) as a thing of `rarity` has it.
-pub fn wood_made(rarity: Rarity) -> Image {
-    worked(&wood(), Some(Stuff::Hard), rarity, 0x5703)
-}
-
-/// Hide (see [`leather`]) as a thing of `rarity` has it.
-pub fn leather_made(rarity: Rarity) -> Image {
-    worked(&leather(), Some(Stuff::Soft), rarity, 0x5704)
-}
-
-/// Woven cloth (see [`cloth`]) as a thing of `rarity` has it.
-pub fn cloth_made(rarity: Rarity) -> Image {
-    worked(&cloth(), Some(Stuff::Soft), rarity, 0x5705)
-}
-
-/// Bone and horn (see [`bone`]) as a thing of `rarity` has it.
-pub fn bone_made(rarity: Rarity) -> Image {
-    worked(&bone(), Some(Stuff::Hard), rarity, 0x5706)
-}
-
-/// The gear sheet (see [`gear`]) as a thing of `rarity` has it.
-pub fn gear_made(rarity: Rarity) -> Image {
-    worked(&gear(), None, rarity, 0x5707)
-}
-
-/// The weapons' sheet (see [`arsenal`]) as a thing of `rarity` has it.
-pub fn arsenal_made(rarity: Rarity) -> Image {
-    worked(&arsenal(), None, rarity, 0x5708)
-}
-
-/// The armour's sheet (see [`wardrobe`]) as a thing of `rarity` has it.
-pub fn wardrobe_made(rarity: Rarity) -> Image {
-    worked(&wardrobe(), None, rarity, 0x5709)
-}
-
-/// The sheet of everything else (see [`regalia`]) as a shield of `rarity`
-/// has it.
-pub fn regalia_made(rarity: Rarity) -> Image {
-    worked(&regalia(), None, rarity, 0x570a)
 }
 
 /// One of [`layer::MADE`] in every rarity: what each make is called, and
@@ -435,6 +429,86 @@ mod tests {
             }
             // A common piece does not shine at all.
             assert!(all[0].1 < 0.001);
+        }
+    }
+
+    /// Every patch painted by hand, with its sheet's plain and made layers.
+    type Hand = (fn() -> Image, fn(Rarity) -> Image, Vec<Rect>);
+
+    fn by_hand() -> [Hand; 4] {
+        use super::super::{arsenal, gear, regalia, wardrobe};
+        let rects = |of: &[(Rect, ByHand)]| of.iter().map(|p| p.0).collect();
+        [
+            (gear::gear, gear_made, rects(&gear::made::BY_HAND)),
+            (
+                arsenal::arsenal,
+                arsenal_made,
+                rects(&arsenal::made::BY_HAND),
+            ),
+            (
+                wardrobe::wardrobe,
+                wardrobe_made,
+                rects(&wardrobe::made::BY_HAND),
+            ),
+            (
+                regalia::regalia,
+                regalia_made,
+                rects(&regalia::made::BY_HAND),
+            ),
+        ]
+    }
+
+    /// The mean brightness, spread of brightness and shine of the patch `r`
+    /// of `img`.
+    fn patch_stats(img: &Image, r: Rect) -> (f32, f32, f32) {
+        let mut of = Vec::new();
+        for y in (r.y0 / UNIT) as u32..(r.y1 / UNIT) as u32 {
+            for x in (r.x0 / UNIT) as u32..(r.x1 / UNIT) as u32 {
+                let p = img.get(x, y);
+                of.push((luma(p), shone(p[3])));
+            }
+        }
+        let n = of.len() as f32;
+        let mean = of.iter().map(|p| p.0).sum::<f32>() / n;
+        let spread = (of.iter().map(|p| (p.0 - mean).powi(2)).sum::<f32>() / n).sqrt();
+        (mean, spread, of.iter().map(|p| p.1).sum::<f32>() / n)
+    }
+
+    #[test]
+    fn every_patch_painted_by_hand_gets_better_with_its_rarity() {
+        for (plain, made, rects) in by_hand() {
+            let plain = plain();
+            let made = Rarity::ALL.map(made);
+            for r in rects {
+                let (mean, _, _) = patch_stats(&plain, r);
+                let each = made.each_ref().map(|img| patch_stats(img, r));
+                println!("{r:?} plain {mean:.0}: {each:.2?}");
+                for (k, (m, spread, shine)) in each.into_iter().enumerate() {
+                    // Never a flat tint, nor so far from the plain patch that
+                    // the tints and lights set by that one fail it.
+                    assert!(spread > 6.0, "{r:?} {k}: spread {spread}");
+                    assert!(
+                        (0.55..1.45).contains(&(m / mean)),
+                        "{r:?} {k}: {m} for {mean}"
+                    );
+                    if k > 0 {
+                        assert!(m > each[k - 1].0, "{r:?} {k}: duller than the last");
+                        assert!(shine >= each[k - 1].2, "{r:?} {k}: shines less");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_legendary_blade_is_bright_but_not_white() {
+        let (plain, made) = (super::super::gear(), gear_made(Rarity::Legendary));
+        let blade = super::super::gear::BLADE;
+        let (was, is) = (patch_stats(&plain, blade).0, patch_stats(&made, blade).0);
+        assert!(is < 1.25 * was, "{is} for {was}");
+        for paint in [steel_made, iron_made, bone_made, cloth_made] {
+            let img = paint(Rarity::Legendary);
+            assert!(img.pixels.iter().all(|&p| luma(p) < 235.0));
         }
     }
 

@@ -90,20 +90,23 @@ pub(super) type Painter<'a> = &'a dyn Fn(f32, f32, f32, f32) -> [f32; 3];
 /// patch, clamped to it, so gutters and spare corners take the colour of
 /// the nearest edge.
 pub(super) fn patchwork(patches: &[(Rect, Painter)]) -> Image {
-    paint(|x, y| {
-        let mut best = (f32::MAX, 0);
-        for (i, (r, _)) in patches.iter().enumerate() {
-            let dx = (r.x0 - x).max(x - r.x1).max(0.0);
-            let dy = (r.y0 - y).max(y - r.y1).max(0.0);
-            let d = dx.max(dy);
-            if d < best.0 {
-                best = (d, i);
-            }
+    paint(|x, y| patched(patches, x, y))
+}
+
+/// What [`patchwork`] paints at (`x`, `y`).
+pub(super) fn patched(patches: &[(Rect, Painter)], x: f32, y: f32) -> [f32; 3] {
+    let mut best = (f32::MAX, 0);
+    for (i, (r, _)) in patches.iter().enumerate() {
+        let dx = (r.x0 - x).max(x - r.x1).max(0.0);
+        let dy = (r.y0 - y).max(y - r.y1).max(0.0);
+        let d = dx.max(dy);
+        if d < best.0 {
+            best = (d, i);
         }
-        let (r, painter) = &patches[best.1];
-        let (cx, cy) = (x.clamp(r.x0, r.x1), y.clamp(r.y0, r.y1));
-        painter((cx - r.x0) / r.width(), (cy - r.y0) / r.height(), cx, cy)
-    })
+    }
+    let (r, painter) = &patches[best.1];
+    let (cx, cy) = (x.clamp(r.x0, r.x1), y.clamp(r.y0, r.y1));
+    painter((cx - r.x0) / r.width(), (cy - r.y0) / r.height(), cx, cy)
 }
 
 /// 1 at `c`, falling smoothly to 0 at `w` either side.

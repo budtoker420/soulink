@@ -155,6 +155,42 @@ fn finish(mean: [f32; 3], colour: impl Fn(f32, f32) -> [f32; 3]) -> Image {
 // ---------------------------------------------------------------------------
 // The surfaces, as painters shared with the gear sheet.
 
+/// How weather, or care, has left a piece of timber: how strongly each
+/// thing that shows in its surface does ([`timber_by`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Timber {
+    /// How dark the late wood of each year is over the early.
+    pub(super) late: f32,
+    /// Fine grit, and open pores.
+    pub(super) grit: f32,
+    pub(super) pore: f32,
+    /// How dark the splits are, how pale their lips, from where to where
+    /// along slow noise the wood has opened, and their half widths, as
+    /// [`contour`] takes them.
+    pub(super) split: f32,
+    pub(super) lip: f32,
+    pub(super) open: (f32, f32),
+    pub(super) width: (f32, f32),
+    /// How silver it has weathered, and how black with grime.
+    pub(super) grey: f32,
+    pub(super) grime: f32,
+}
+
+impl Timber {
+    /// Left out for years, as the dungeon's own woodwork has been.
+    const WEATHERED: Timber = Timber {
+        late: 0.92,
+        grit: 0.45,
+        pore: 0.45,
+        split: 0.7,
+        lip: 0.18,
+        open: (0.52, 0.7),
+        width: (0.008, 0.03),
+        grey: 0.5,
+        grime: 0.45,
+    };
+}
+
 /// Rough timber at (`a` along the grain, `b` across it), in texture units,
 /// on board `id`. `across` is the distance from the board's middle line,
 /// signed, and `half` the board's half width: knots and the sweep of the
@@ -162,6 +198,20 @@ fn finish(mean: [f32; 3], colour: impl Fn(f32, f32) -> [f32; 3]) -> Image {
 /// wood, fibre, open pores, splits running with the grain, knots with the
 /// rings swirling round them. Mean about the wood finish's.
 pub(super) fn timber_at(a: f32, b: f32, across: f32, half: f32, id: u32, seed: u32) -> [f32; 3] {
+    timber_by(a, b, across, half, id, seed, &Timber::WEATHERED).0
+}
+
+/// [`timber_at`] in the state `how` says, and how sound its surface is
+/// here, 0 to 1: nothing in a split, a pore or grime, for what takes oil.
+pub(super) fn timber_by(
+    a: f32,
+    b: f32,
+    across: f32,
+    half: f32,
+    id: u32,
+    seed: u32,
+    how: &Timber,
+) -> ([f32; 3], f32) {
     let s = hash(id, seed, 0x6a1e);
     let g = grit(a, b, s);
 
@@ -199,8 +249,8 @@ pub(super) fn timber_at(a: f32, b: f32, across: f32, half: f32, id: u32, seed: u
     // Splits running with the grain, broken into lengths, each with a
     // pale lip on one side where the fibres lift.
     let c = noise2(a, b + 4.0 * (noise2(a, b, 4, 2, s ^ 5) - 0.5), 2, 26, s ^ 6);
-    let open = smoothstep(0.52, 0.7, noise2(a, b, 5, 3, s ^ 7));
-    let split = contour(c, 0.008, 0.03) * open;
+    let open = smoothstep(how.open.0, how.open.1, noise2(a, b, 5, 3, s ^ 7));
+    let split = contour(c, how.width.0, how.width.1) * open;
     let lip = smoothstep(0.03, 0.045, c - 0.5) * (1.0 - smoothstep(0.045, 0.08, c - 0.5)) * open;
 
     // Weathering: wood exposed for years goes silver-grey; damp and old
@@ -211,12 +261,16 @@ pub(super) fn timber_at(a: f32, b: f32, across: f32, half: f32, id: u32, seed: u
     let tone = rand(id, 1, seed);
     let early = mix(BARK, OCHRE, 0.2 + 0.3 * tone);
     let dark = mix(UMBER, SOOT, 0.35);
-    let mut col = mix(early, dark, 0.92 * late);
-    col = mix(col, mix(scale(ASH, 0.78), dark, 0.6 * late), 0.5 * grey);
-    let mut k = 0.95 + 0.65 * (fibre - 0.5) + 0.45 * g;
-    k *= 1.0 - 0.45 * pore;
-    k *= 1.0 - 0.7 * split;
-    k += 0.18 * lip;
+    let mut col = mix(early, dark, how.late * late);
+    col = mix(
+        col,
+        mix(scale(ASH, 0.78), dark, 0.6 * late),
+        how.grey * grey,
+    );
+    let mut k = 0.95 + 0.65 * (fibre - 0.5) + how.grit * g;
+    k *= 1.0 - how.pore * pore;
+    k *= 1.0 - how.split * split;
+    k += how.lip * lip;
 
     // The knot: a dark, tight core ringed by its own growth and a check
     // where it shrank from the board.
@@ -226,8 +280,9 @@ pub(super) fn timber_at(a: f32, b: f32, across: f32, half: f32, id: u32, seed: u
         col = mix(col, mix(UMBER, SOOT, 0.3 + 0.3 * rings), 0.85 * inside);
         k *= 1.0 - 0.6 * contour(0.5 + (knot - 1.0) * 0.5, 0.02, 0.06);
     }
-    col = mix(col, SOOT, 0.45 * grime);
-    scale(col, k)
+    col = mix(col, SOOT, how.grime * grime);
+    let sound = (1.0 - 0.7 * pore) * (1.0 - split) * (1.0 - grime.min(2.0 * how.grime));
+    (scale(col, k), sound)
 }
 
 /// Dark, dull iron at (`x`, `y`): a dark neutral grey leaning brown,

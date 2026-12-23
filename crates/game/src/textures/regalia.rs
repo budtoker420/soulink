@@ -19,8 +19,10 @@ use std::f32::consts::{PI, TAU};
 use engine::Image;
 
 use super::materials::{cells, contour, grit, leather_at, patches, steel_at, strokes, timber_at};
-use super::skeleton::patchwork;
+use super::skeleton::{Painter, patchwork};
 use super::*;
+
+pub mod made;
 
 // ---------------------------------------------------------------------------
 // The patches.
@@ -877,31 +879,34 @@ const ALL: [Rect; 22] = [
 
 /// Painted detail for regalia, prizes and trophies, cut into patches.
 pub fn regalia() -> Image {
-    patchwork(&[
-        (PAINTWORK, &paintwork),
-        (TOME, &tome),
-        (PAGE, &page),
-        (LEAVES, &leaves),
-        (SPINE, &spine),
-        (FEATHER, &feather),
-        (TARGE, &targe),
-        (DAMASK, &damask),
-        (CASE, &case),
-        (EMBROIDERY, &embroidery),
-        (FUR, &fur),
-        (RUNES, &runes),
-        (MEDAL, &medal),
-        (DIAL, &dial),
-        (CARVING, &carving),
-        (WINDING, &winding),
-        (ENAMEL, &enamel),
-        (EYE, &eye),
-        (COWHIDE, &cowhide),
-        (LIKENESS, &likeness),
-        (MUSCLE, &muscle),
-        (FILIGREE, &filigree),
-    ])
+    patchwork(&PATCHES)
 }
+
+/// Every patch with its painter.
+const PATCHES: [(Rect, Painter<'static>); 22] = [
+    (PAINTWORK, &paintwork),
+    (TOME, &tome),
+    (PAGE, &page),
+    (LEAVES, &leaves),
+    (SPINE, &spine),
+    (FEATHER, &feather),
+    (TARGE, &targe),
+    (DAMASK, &damask),
+    (CASE, &case),
+    (EMBROIDERY, &embroidery),
+    (FUR, &fur),
+    (RUNES, &runes),
+    (MEDAL, &medal),
+    (DIAL, &dial),
+    (CARVING, &carving),
+    (WINDING, &winding),
+    (ENAMEL, &enamel),
+    (EYE, &eye),
+    (COWHIDE, &cowhide),
+    (LIKENESS, &likeness),
+    (MUSCLE, &muscle),
+    (FILIGREE, &filigree),
+];
 
 #[cfg(test)]
 mod tests {
