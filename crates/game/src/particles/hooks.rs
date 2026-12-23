@@ -54,6 +54,9 @@ const BULK: f32 = 0.26;
 /// How far in front of the eye a blow is met on the guard.
 const GUARD: f32 = 0.5;
 
+/// How high the middle of an enemy's shield is held.
+const SHIELD_HIGH: f32 = 0.6;
+
 /// `p` on the ground, `high` over it.
 fn over(p: Vec2, high: f32) -> Vec3 {
     Vec3::new(p.x, high, p.y)
@@ -151,6 +154,10 @@ impl Particles {
                     self.round(Effect::Chip, pos, 0.4 * radius, 0.03, 0.3);
                 }
                 Event::EnemyFeatDone { kind, feat, .. } => self.called_up(kind, feat, combat),
+                // A blow turned by a shield: a few chips off the wood and a
+                // spark or two off the iron, thrown back at who struck it.
+                Event::EnemyGuarded { kind, pos } => self.off_shield(kind, pos, me.pos, 0.5),
+                Event::EnemyGuardBroken { kind, pos } => self.off_shield(kind, pos, me.pos, 1.5),
                 // Feet and shoulders, and a boss turning on its heel.
                 Event::EnemyCharged { pos, .. }
                 | Event::EnemySidestepped { pos, .. }
@@ -259,6 +266,16 @@ impl Particles {
                 _ => {}
             }
         }
+    }
+
+    /// Chips and sparks off the shield that a `kind` at `pos` holds up
+    /// towards `from`.
+    fn off_shield(&mut self, kind: EnemyKind, pos: Vec2, from: Vec2, strength: f32) {
+        let out = (from - pos).normalize_or_zero();
+        let at = over(pos + out * kind.base().radius, SHIELD_HIGH);
+        let way = over(out, 0.4);
+        self.burst(Effect::Splinter, at, way, strength);
+        self.burst(Effect::Spark, at, way, 0.6 * strength);
     }
 
     /// Eight bursts of `effect` in a ring `radius` out from `middle`, each

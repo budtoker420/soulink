@@ -108,12 +108,13 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
   --model <name>        with --screenshot: picture one model on a bare stage
                         (skeleton, rat, ghoul, bloat, brute, lord,
                         tomb-guardian, bone-abbot, broodmother, cave-troll,
+                        wight,
                         chest, sword, ...; skeleton-elite, rat-elite, ghoul-elite,
-                        bloat-elite for elites); --yaw then turns the model
-                        instead of the player
+                        bloat-elite, wight-elite for elites); --yaw then turns
+                        the model instead of the player
   --pose <name>         with --model: picture a creature in a pose (stand, walk,
                         stride, run, windup, strike, through, gather, brace,
-                        charge, hurt, stagger, swell, dying, dead, and for a
+                        charge, hurt, stagger, swell, dying, dead, guard, and for a
                         boss's feats slam, spell and summons, each also
                         with -up for the moment before, and mend for one
                         home again and mending; windup-2, strike-2

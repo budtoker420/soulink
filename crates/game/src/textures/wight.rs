@@ -9,7 +9,7 @@
 //! the only colour is an elite's crest, the blood red of rank cloth.
 
 use super::{
-    brute::{At, Patch, RUST, band, blob, grit, mail, metal, patched, rivet, segment, worn},
+    brute::{At, Patch, band, blob, grit, mail, metal, patched, rivet, segment, worn},
     skeleton::{ENAMEL, HOLLOW, jagged},
     *,
 };
@@ -82,12 +82,14 @@ pub const BANDS: [f32; 2] = [0.2, 0.8];
 // Colours.
 
 /// Flesh dried on the bone.
-const FLESH: [f32; 3] = [0.44, 0.475, 0.375];
+const FLESH: [f32; 3] = [0.395, 0.43, 0.335];
 /// The same gone to leather, where it is drawn tightest and has browned.
 const CURED: [f32; 3] = [0.33, 0.275, 0.19];
 /// Mail that has been wet for years: rust with a little iron left in it.
 const RUSTED: [f32; 3] = [0.29, 0.228, 0.17];
 const IRON_COLOUR: [f32; 3] = [0.26, 0.255, 0.245];
+/// Rust, browner than the other creatures' for how much of it there is.
+const RUST: [f32; 3] = [0.265, 0.19, 0.14];
 const IRON_WORN: [f32; 3] = [1.5, 1.42, 1.3];
 /// Old oak, greyed.
 const OAK: [f32; 3] = [0.345, 0.275, 0.195];
@@ -124,6 +126,20 @@ fn dried(a: &At, seed: u32) -> [f32; 3] {
     let sinew = noise2(a.nx, a.ny, 56, 9, seed + 4);
     let k = 0.84 + 0.26 * sinew + 0.14 * (grit(a, seed + 5) - 0.5);
     scale(col, k)
+}
+
+/// Old iron: dark, hammered, bloomed over with rust where there is `rust`
+/// (0 to 1), a brown so dull that torchlight cannot make paint of it.
+fn iron(a: &At, rust: f32, seed: u32) -> [f32; 3] {
+    let col = metal(a, IRON_COLOUR, 0.0, seed);
+    let (wx, wy) = warp(a.nx, a.ny, 8.0, seed + 8);
+    let bloom = smoothstep(
+        0.66 - 0.3 * rust,
+        0.84 - 0.3 * rust,
+        fbm(wx, wy, 9, 3, seed + 9),
+    );
+    let dull = scale(RUST, 0.75 + 0.5 * grit(a, seed + 10));
+    mix(col, dull, 0.6 * bloom)
 }
 
 /// Round a limb whose outside is in the middle of its patch: the outside
@@ -234,7 +250,7 @@ fn scalp(a: &At) -> [f32; 3] {
 /// The hat's bowl from its crown (t = 0) down: hammered iron, two riveted
 /// straps over it, a long dent in one side, rust run down it.
 fn helm(a: &At) -> [f32; 3] {
-    let mut col = metal(a, IRON_COLOUR, 0.25, 1540);
+    let mut col = iron(a, 0.25, 1540);
     let mut k = 0.72 + 0.4 * (1.0 - a.t());
     let pitch = a.w / 4.0;
     let d = (a.u + pitch / 2.0).rem_euclid(pitch) - pitch / 2.0;
@@ -267,7 +283,7 @@ pub const DENT: [f32; 2] = [0.64, 0.5];
 
 /// The brim, from the bowl (t = 0) to a rolled edge, chipped and rusted.
 fn brim(a: &At) -> [f32; 3] {
-    let col = metal(a, IRON_COLOUR, 0.3, 1550);
+    let col = iron(a, 0.3, 1550);
     let mut k = 0.62 + 0.36 * a.t();
     k *= 1.0 - 0.4 * band(a.v, 0.3, 0.3, 0.8);
     k += 0.3 * band(a.t(), 0.9, 0.05, 0.06);
@@ -498,16 +514,16 @@ fn shield(a: &At) -> [f32; 3] {
         ((26.0, 9.0), (28.5, 15.0)),
     ] {
         let d = segment((u, v), from, to);
-        let lip = segment((u, v + 0.6), from, to);
+        let lip = segment((u, v + 0.9), from, to);
         col = mix(
             col,
-            scale(OAK, 1.55),
-            0.7 * (1.0 - smoothstep(0.25, 0.7, lip)),
+            scale(OAK, 1.3),
+            0.4 * (1.0 - smoothstep(0.2, 1.0, lip)),
         );
         col = mix(
             col,
-            scale(SOOT, 1.1),
-            0.9 * (1.0 - smoothstep(0.12, 0.45, d)),
+            scale(UMBER, 0.55),
+            0.85 * (1.0 - smoothstep(0.25, 0.85, d)),
         );
     }
     // Shade round the boss and at the edges, where the bow falls away.
@@ -517,7 +533,7 @@ fn shield(a: &At) -> [f32; 3] {
     col = scale(col, k);
     // The iron: the rim, and the bands across.
     let rim_in = corner(u, v, w, h);
-    let mut iron = metal(a, IRON_COLOUR, 0.4, 1650);
+    let mut bands = iron(a, 0.4, 1650);
     let mut bound = 1.0 - smoothstep(2.1, 2.35, rim_in);
     let mut edge = (rim_in - 2.2).abs();
     let mut shadow = band(rim_in, 2.7, 0.2, 0.6);
@@ -527,11 +543,11 @@ fn shield(a: &At) -> [f32; 3] {
         edge = edge.min((d - 1.6).abs());
         shadow = shadow.max(band(v - at * h, 2.1, 0.2, 0.6));
         let du = (u - w / 2.0 + 3.6).rem_euclid(7.2) - 3.6;
-        iron = rivet(iron, scale(IRON_COLOUR, 1.15), du, v - at * h, 0.75);
+        bands = rivet(bands, scale(IRON_COLOUR, 1.15), du, v - at * h, 0.75);
     }
     let along = (v + 3.4).rem_euclid(6.8) - 3.4;
     for side in [1.1, w - 1.1] {
-        iron = rivet(iron, scale(IRON_COLOUR, 1.15), u - side, along, 0.6);
+        bands = rivet(bands, scale(IRON_COLOUR, 1.15), u - side, along, 0.6);
     }
     col = scale(col, 1.0 - 0.45 * shadow);
     // Rust run down the wood from the bands.
@@ -541,7 +557,7 @@ fn shield(a: &At) -> [f32; 3] {
         let wet = lane * smoothstep(0.0, 0.5, run) * (1.0 - smoothstep(3.0, 9.0, run));
         col = mix(col, scale(RUST, 0.75), 0.55 * wet);
     }
-    let lit = worn(iron, a, edge, IRON_WORN, 1656);
+    let lit = worn(bands, a, edge, IRON_WORN, 1656);
     mix(col, lit, bound)
 }
 
@@ -578,7 +594,7 @@ fn shield_back(a: &At) -> [f32; 3] {
 /// notches.
 fn blade(a: &At) -> [f32; 3] {
     let across = (a.s() - 0.5).abs() * 2.0;
-    let mut col = metal(a, [0.34, 0.34, 0.335], 0.35, 1670);
+    let mut col = metal(a, [0.34, 0.34, 0.335], 0.0, 1670);
     let mut k = 0.9 + 0.12 * a.t();
     k *= 1.0 - 0.32 * band(across, 0.0, 0.1, 0.16) * smoothstep(0.22, 0.4, a.t());
     k *= 1.0 + 0.45 * smoothstep(0.62, 0.8, across);
@@ -632,7 +648,7 @@ pub fn wight_skin() -> Image {
         Patch::new(FOOT, true, foot),
         Patch::new(BLADE, false, blade),
         Patch::new(HILT, true, hilt),
-        Patch::new(IRON, true, |a| metal(a, IRON_COLOUR, 0.4, 1695)),
+        Patch::new(IRON, true, |a| iron(a, 0.4, 1695)),
     ])
 }
 

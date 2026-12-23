@@ -364,6 +364,7 @@ fn elites_wear_more_than_the_ordinary_model() {
     assert!(build_elite(Model::Rat).is_some());
     assert!(build_elite(Model::Ghoul).is_some());
     assert!(build_elite(Model::Bloat).is_some());
+    assert!(build_elite(Model::Wight).is_some());
     assert!(build_elite(Model::Sword).is_none());
 }
 
@@ -380,6 +381,7 @@ fn creatures_are_cut_into_parts_that_add_up_to_the_whole() {
         Model::BoneAbbot,
         Model::Broodmother,
         Model::CaveTroll,
+        Model::Wight,
     ] {
         let j = joints(m).unwrap();
         for elite in [false, true] {
@@ -433,7 +435,13 @@ fn creatures_are_cut_into_parts_that_add_up_to_the_whole() {
 fn creatures_face_minus_z() {
     // Each creature's head or reach is in front: more of it lies on -Z
     // above the waist than behind.
-    for m in [Model::Skeleton, Model::Ghoul, Model::Bloat, Model::Lord] {
+    for m in [
+        Model::Skeleton,
+        Model::Ghoul,
+        Model::Bloat,
+        Model::Lord,
+        Model::Wight,
+    ] {
         let mesh = build(m);
         let min_z = mesh
             .vertices

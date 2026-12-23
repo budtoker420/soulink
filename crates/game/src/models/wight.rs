@@ -402,9 +402,9 @@ fn leg(art: &mut Art, side: usize) {
 
 /// Which way the sword runs from the hand, as the arm hangs: ahead and
 /// down, so that it is more in line with the forearm than across it.
-pub(super) const SWORD_WAY: Vec3 = Vec3::new(0.0, -0.58, -0.8146);
+const SWORD_WAY: Vec3 = Vec3::new(0.0, -0.58, -0.8146);
 /// How far along it from the hand its point is.
-pub(super) const SWORD_REACH: f32 = 0.35;
+const SWORD_REACH: f32 = 0.35;
 
 /// The short broad sword, held at `grip`: a leaf of dull iron a hand wide
 /// at the hilt, a stub of a cross, a lump of a pommel.
@@ -470,9 +470,9 @@ fn sword(art: &mut Art, grip: Vec3) {
 /// The middle of the shield's face, with the arm hanging: outside the
 /// forearm, and as far behind it as puts it before the breastbone when the
 /// arm is brought up in front (see `anim`).
-pub(super) const SHIELD_AT: Vec3 = Vec3::new(-0.218, 0.546, 0.05);
+pub const SHIELD_AT: Vec3 = Vec3::new(-0.218, 0.566, 0.05);
 /// Half the shield's width and half its height.
-pub(super) const SHIELD_HALF: [f32; 2] = [0.16, 0.245];
+pub const SHIELD_HALF: [f32; 2] = [0.16, 0.24];
 /// How far its edges curve back from its middle, and how thick it is.
 const SHIELD_BOW: f32 = 0.03;
 const SHIELD_THICK: f32 = 0.013;
@@ -636,10 +636,10 @@ pub(super) fn wight_elite_gear(art: &mut Art) {
                 art.cone(base, tip, r, 5, SKIN);
             });
         };
-        spike(art, SHIELD_AT - Vec3::X * 0.028, 0.085, 0.021);
+        spike(art, SHIELD_AT - Vec3::X * 0.028, 0.065, 0.023);
         for (u, v) in [(-0.6, -0.6), (0.6, -0.6), (-0.6, 0.6), (0.6, 0.6)] {
             let off = Vec3::new(SHIELD_BOW * u * u, v * half_high, u * half_wide);
-            spike(art, SHIELD_AT + off, 0.04, 0.013);
+            spike(art, SHIELD_AT + off, 0.034, 0.015);
         }
     });
 }
@@ -733,7 +733,7 @@ mod tests {
         // The shield is half as tall as it is, wider than its trunk,
         // and hangs outside its left arm clear of its side and of the floor.
         let (lo, hi) = span(&parts[part::forearm(part::LEFT)]);
-        assert!(hi.y - lo.y > 0.48 && lo.y > 0.2, "{lo} {hi}");
+        assert!(hi.y - lo.y > 0.47 && lo.y > 0.2, "{lo} {hi}");
         let (trunk_lo, trunk_hi) = span(&parts[part::TORSO]);
         assert!(hi.z - lo.z > trunk_hi.x - trunk_lo.x);
         let board = SHIELD_AT.x + SHIELD_THICK + SHIELD_BOW;
@@ -757,7 +757,7 @@ mod tests {
         let head = |p: &[MeshData; part::COUNT]| span(&p[part::HEAD]).1.y;
         assert!(head(&elite) > head(&plain) + 0.05);
         let boss = |p: &[MeshData; part::COUNT]| span(&p[part::forearm(part::LEFT)]).0.x;
-        assert!(boss(&elite) < boss(&plain) - 0.05);
+        assert!(boss(&elite) < boss(&plain) - 0.04);
         assert!(elite[part::TORSO].indices.len() > plain[part::TORSO].indices.len());
     }
 }

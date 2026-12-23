@@ -15,7 +15,8 @@ use engine::glam::{Mat4, Quat, Vec3};
 use crate::{
     actors::standing,
     combat::{
-        DEATH_TIME, Enemy, EnemyKind, Feat, HURT_TIME, LAIR_HASTE, Mind, RISE_TIME, TRACKING,
+        BLOCKED_TIME, DEATH_TIME, Enemy, EnemyKind, Feat, HURT_TIME, LAIR_HASTE, Mind, RISE_TIME,
+        TRACKING,
     },
     items::WeaponKind,
     models::{self, Joints, Model, part},
@@ -75,6 +76,10 @@ const CAVE_IN: f32 = 0.2;
 /// its pounce's length the leap takes before it is down and skidding.
 const LEAP_HEIGHT: f32 = 0.16;
 const LEAP_SHARE: f32 = 0.7;
+/// How far through a windup a shield starts to swing out of the way of the
+/// blow behind it. It is aside as the facing locks, at [`TRACKING`], which
+/// is when it stops turning anything (see [`Enemy::guarding`]).
+const SHIELD_OPENS: f32 = 0.42;
 /// Tiles of charge the preview shows (`--pose charge`): well into its
 /// stride, or the top of a ghoul's leap.
 const CHARGE_SHOWN: f32 = 1.6;
@@ -665,19 +670,34 @@ pub struct Limb {
     /// How far the elbow or knee is bent: an elbow folds the forearm
     /// forward and up, a knee folds the shin back.
     pub bend: f32,
+    /// How far the lower part is rolled about its own length, anticlockwise
+    /// seen from above as it hangs: what brings the face of a shield
+    /// strapped along a forearm round to the front. 0 as it was modelled.
+    pub roll: f32,
 }
 
 const fn limb(swing: f32, out: f32, bend: f32) -> Limb {
-    Limb { swing, out, bend }
+    Limb {
+        swing,
+        out,
+        bend,
+        roll: 0.0,
+    }
 }
 
 impl Limb {
+    /// The same, its lower part rolled `roll` (see [`Limb::roll`]).
+    const fn rolled(self, roll: f32) -> Limb {
+        Limb { roll, ..self }
+    }
+
     fn mix(self, to: Limb, t: f32) -> Limb {
         limb(
             self.swing + (to.swing - self.swing) * t,
             self.out + (to.out - self.out) * t,
             self.bend + (to.bend - self.bend) * t,
         )
+        .rolled(self.roll + (to.roll - self.roll) * t)
     }
 }
 
@@ -760,7 +780,15 @@ fn stand(who: impl Into<Figure>) -> Pose {
     let kind = who.kind;
     let pose = match kind {
         // STAND-IN: the wight's.
-        EnemyKind::Wight => return stand(who.standing_in(EnemyKind::Skeleton)),
+        EnemyKind::Wight => Pose {
+            // Slumped on its feet, the shield hanging down its left side,
+            // the sword's point at the floor.
+            bow: 0.06,
+            nod: 0.14,
+            arms: [limb(-0.05, 0.1, 0.15), limb(0.05, 0.14, 0.12)],
+            legs: [limb(0.0, 0.04, 0.06); 2],
+            ..Pose::UPRIGHT
+        },
         // STAND-IN: the spider's.
         EnemyKind::Spider => return stand(who.standing_in(EnemyKind::Rat)),
         // STAND-IN: the imp's.
@@ -847,7 +875,18 @@ fn drawn_back(who: impl Into<Figure>) -> Pose {
     let base = stand(who);
     let pose = match kind {
         // STAND-IN: the wight's.
-        EnemyKind::Wight => return drawn_back(who.standing_in(EnemyKind::Skeleton)),
+        EnemyKind::Wight => Pose {
+            // The sword heaved up and back over its shoulder, and the
+            // shield swung out to its left like a door, all of it open.
+            pitch: 0.07,
+            bow: -0.08,
+            twist: -0.55,
+            look: 0.5,
+            nod: 0.05,
+            arms: [limb(2.25, 0.3, 0.75), limb(0.1, 0.4, 2.55).rolled(-0.05)],
+            legs: [limb(-0.25, 0.05, 0.2), limb(0.38, 0.05, 0.3)],
+            ..base
+        },
         // STAND-IN: the spider's.
         EnemyKind::Spider => return drawn_back(who.standing_in(EnemyKind::Rat)),
         // STAND-IN: the imp's.
@@ -961,7 +1000,18 @@ fn landed(who: impl Into<Figure>) -> Pose {
     let base = stand(who);
     let pose = match kind {
         // STAND-IN: the wight's.
-        EnemyKind::Wight => return landed(who.standing_in(EnemyKind::Skeleton)),
+        EnemyKind::Wight => Pose {
+            // Its whole weight dropped in behind the edge, the shield flung
+            // back past its side.
+            advance: 0.14,
+            bow: 0.4,
+            twist: 0.45,
+            nod: -0.2,
+            look: -0.3,
+            arms: [limb(0.95, -0.25, 0.2), limb(-0.5, 0.4, 0.9).rolled(-0.3)],
+            legs: [limb(-0.45, 0.04, 0.1), limb(0.55, 0.04, 0.55)],
+            ..base
+        },
         // STAND-IN: the spider's.
         EnemyKind::Spider => return landed(who.standing_in(EnemyKind::Rat)),
         // STAND-IN: the imp's.
@@ -1073,7 +1123,14 @@ fn carried_through(who: impl Into<Figure>) -> Pose {
     let hit = landed(who);
     let pose = match kind {
         // STAND-IN: the wight's.
-        EnemyKind::Wight => return carried_through(who.standing_in(EnemyKind::Skeleton)),
+        EnemyKind::Wight => Pose {
+            advance: 0.16,
+            bow: 0.54,
+            twist: 0.7,
+            look: -0.45,
+            arms: [limb(0.45, -0.45, 0.25), hit.arms[1]],
+            ..hit
+        },
         // STAND-IN: the spider's.
         EnemyKind::Spider => return carried_through(who.standing_in(EnemyKind::Rat)),
         // STAND-IN: the imp's.
@@ -1160,7 +1217,21 @@ fn reeling(who: impl Into<Figure>) -> Pose {
     let base = stand(who);
     let pose = match kind {
         // STAND-IN: the wight's.
-        EnemyKind::Wight => return reeling(who.standing_in(EnemyKind::Skeleton)),
+        EnemyKind::Wight => Pose {
+            // Its guard beaten open: the shield thrown out wide with the
+            // arm it is strapped to and dragging it round, nothing before
+            // its body.
+            advance: -0.15,
+            pitch: 0.28,
+            roll: -0.1,
+            bow: 0.0,
+            twist: 0.35,
+            nod: 0.6,
+            look: 0.3,
+            arms: [limb(0.3, 0.9, 0.5), limb(0.7, 1.3, 0.5).rolled(0.5)],
+            legs: [limb(-0.4, 0.08, 0.3), limb(0.3, 0.08, 0.3)],
+            ..base
+        },
         // STAND-IN: the spider's.
         EnemyKind::Spider => return reeling(who.standing_in(EnemyKind::Rat)),
         // STAND-IN: the imp's.
@@ -1286,6 +1357,107 @@ fn reeling(who: impl Into<Figure>) -> Pose {
     who.hold.shape(Key::Reeling, who.way, pose)
 }
 
+/// The roll that brings a shield square to the front as it is held up,
+/// allowing for how far the shoulders behind it are turned.
+const SQUARE: f32 = FRAC_PI_2 - 0.45;
+
+/// On guard: the shoulder turned in behind the shield and the forearm
+/// upright, so that it stands square before the body from the shins to the
+/// chin and the eyes look over the top of it; the sword held low and back.
+/// Only for a kind that carries a shield (see [`crate::combat::Guard`]).
+fn guarded(who: impl Into<Figure>) -> Pose {
+    let ready = stand(who);
+    Pose {
+        bow: 0.06,
+        twist: -0.45,
+        nod: 0.05,
+        look: 0.4,
+        arms: [
+            limb(-0.55, 0.2, 0.75),
+            limb(0.45, -0.12, 2.69).rolled(SQUARE),
+        ],
+        legs: [limb(-0.18, 0.06, 0.2), limb(0.3, 0.06, 0.35)],
+        ..ready
+    }
+}
+
+/// How an enemy that has seen the player holds itself between one thing and
+/// the next, and what it comes back to: on guard if it has a shield to be
+/// behind, and otherwise as it stands.
+fn rest(who: impl Into<Figure>) -> Pose {
+    let who: Figure = who.into();
+    if who.kind.guard().is_some() {
+        guarded(who)
+    } else {
+        stand(who)
+    }
+}
+
+/// Coming on behind a shield, `phase` radians through the cycle of `gait`:
+/// the legs go and the rest hardly does, the shield kept upright however
+/// far the body leans to it.
+fn behind_shield(who: Figure, gait: &Gait, phase: f32) -> Pose {
+    let mut pose = guarded(who);
+    let (s, c) = phase.sin_cos();
+    for (side, sign) in [1.0, -1.0].into_iter().enumerate() {
+        pose.legs[side] = limb(
+            0.05 + sign * gait.stride * s,
+            0.05,
+            0.16 + gait.knee * (sign * c).max(0.0),
+        );
+    }
+    pose.arms[part::RIGHT].swing -= gait.arm * s;
+    pose.arms[part::LEFT].swing += gait.lean;
+    pose.twist -= gait.twist * s;
+    pose.roll += gait.rock * s;
+    pose.bow += gait.lean;
+    pose.nod -= 0.7 * gait.lean;
+    pose
+}
+
+/// Awake but going nowhere: what `rest` is when it is held. On guard, the
+/// eyes stay on the player and the shield shifts a little.
+fn waiting(who: impl Into<Figure>, clock: f32) -> Pose {
+    let who: Figure = who.into();
+    if who.kind.guard().is_none() {
+        return idle(who, clock);
+    }
+    let mut pose = guarded(who);
+    let shift = (clock * 1.1).sin();
+    pose.roll += 0.012 * shift;
+    pose.bow += 0.012 * (clock * 0.7).sin();
+    pose.arms[part::LEFT].out += 0.02 * shift;
+    pose.arms[part::RIGHT].swing += 0.04 * (clock * 0.7).cos();
+    pose
+}
+
+/// A windup `p` of the way through, drawn as `pose`, by something that
+/// began it on guard: the shield stays up before it until just before the
+/// blow is let go, then swings aside.
+fn opening(who: impl Into<Figure>, mut pose: Pose, p: f32) -> Pose {
+    let open = smooth((p - SHIELD_OPENS) / (TRACKING - SHIELD_OPENS));
+    let up = guarded(who).arms[part::LEFT];
+    pose.arms[part::LEFT] = up.mix(pose.arms[part::LEFT], open);
+    pose
+}
+
+/// Jolted by a blow on its shield, `h` from 1 (just struck) down to 0: the
+/// shield driven back against the shoulder behind it, still upright, the
+/// head ducked down behind the rim, all of it rocked back a step.
+fn jolted(mut pose: Pose, h: f32) -> Pose {
+    let h = h.clamp(0.0, 1.0);
+    let h = h * h;
+    pose.advance -= 0.05 * h;
+    pose.pitch += 0.07 * h;
+    pose.bow -= 0.05 * h;
+    pose.nod += 0.16 * h;
+    pose.twist += 0.1 * h;
+    let shield = &mut pose.arms[part::LEFT];
+    shield.swing -= 0.25 * h;
+    shield.bend += 0.25 * h;
+    pose
+}
+
 /// How a kind walks: how far its thighs swing either way, how far a knee
 /// folds as its foot comes through, how far its arms swing, how far its
 /// shoulders turn and its body rocks, and how far it leans into the walk.
@@ -1301,7 +1473,15 @@ struct Gait {
 fn gait(kind: EnemyKind) -> Gait {
     match kind {
         // STAND-IN: the wight's.
-        EnemyKind::Wight => gait(EnemyKind::Skeleton),
+        EnemyKind::Wight => Gait {
+            // A heavy, level tread, all of it kept behind the shield.
+            stride: 0.5,
+            knee: 0.55,
+            arm: 0.1,
+            twist: 0.05,
+            rock: 0.025,
+            lean: 0.05,
+        },
         // STAND-IN: the spider's.
         EnemyKind::Spider => gait(EnemyKind::Rat),
         // STAND-IN: the imp's.
@@ -1397,7 +1577,14 @@ fn gait(kind: EnemyKind) -> Gait {
 fn run_gait(kind: EnemyKind) -> Gait {
     match kind {
         // STAND-IN: the wight's.
-        EnemyKind::Wight => run_gait(EnemyKind::Skeleton),
+        EnemyKind::Wight => Gait {
+            stride: 0.62,
+            knee: 0.85,
+            arm: 0.18,
+            twist: 0.07,
+            rock: 0.035,
+            lean: 0.14,
+        },
         // STAND-IN: the spider's.
         EnemyKind::Spider => run_gait(EnemyKind::Rat),
         // STAND-IN: the imp's.
@@ -1560,7 +1747,7 @@ fn walk(who: impl Into<Figure>, phase: f32) -> Pose {
     pose.bow += gait.lean;
     match kind {
         // STAND-IN: the wight's.
-        EnemyKind::Wight => return walk(who.standing_in(EnemyKind::Skeleton), phase),
+        EnemyKind::Wight => pose = behind_shield(who, &gait, phase),
         // STAND-IN: the spider's.
         EnemyKind::Spider => return walk(who.standing_in(EnemyKind::Rat), phase),
         // STAND-IN: the imp's.
@@ -1627,7 +1814,7 @@ fn run(who: impl Into<Figure>, phase: f32) -> Pose {
     pose.nod -= 0.7 * gait.lean;
     match kind {
         // STAND-IN: the wight's.
-        EnemyKind::Wight => return run(who.standing_in(EnemyKind::Skeleton), phase),
+        EnemyKind::Wight => pose = behind_shield(who, &gait, phase),
         // STAND-IN: the spider's.
         EnemyKind::Spider => return run(who.standing_in(EnemyKind::Rat), phase),
         // STAND-IN: the imp's.
@@ -1676,7 +1863,14 @@ fn gathered(who: impl Into<Figure>) -> Pose {
     let armed = who.hold != Hold::Empty;
     match who.kind {
         // STAND-IN: the wight's.
-        EnemyKind::Wight => gathered(who.standing_in(EnemyKind::Skeleton)),
+        EnemyKind::Wight => Pose {
+            // Sinking down behind the shield.
+            bow: 0.16,
+            nod: -0.05,
+            arms: [limb(-0.5, 0.2, 0.8), limb(0.6, -0.12, 2.64).rolled(SQUARE)],
+            legs: [limb(0.3, 0.08, 0.85), limb(0.75, 0.08, 1.05)],
+            ..guarded(who)
+        },
         // STAND-IN: the spider's.
         EnemyKind::Spider => gathered(who.standing_in(EnemyKind::Rat)),
         // STAND-IN: the imp's.
@@ -1774,7 +1968,14 @@ fn braced(who: impl Into<Figure>) -> Pose {
     let armed = who.hold != Hold::Empty;
     match who.kind {
         // STAND-IN: the wight's.
-        EnemyKind::Wight => braced(who.standing_in(EnemyKind::Skeleton)),
+        EnemyKind::Wight => Pose {
+            // Its shoulder set to the back of it.
+            bow: 0.3,
+            nod: -0.15,
+            arms: [limb(-0.6, 0.2, 0.8), limb(0.7, -0.12, 2.74).rolled(SQUARE)],
+            legs: [limb(0.2, 0.08, 0.95), limb(0.95, 0.08, 1.3)],
+            ..guarded(who)
+        },
         // STAND-IN: the spider's.
         EnemyKind::Spider => braced(who.standing_in(EnemyKind::Rat)),
         // STAND-IN: the imp's.
@@ -1870,7 +2071,7 @@ fn bracing(who: impl Into<Figure>, from: Pose, p: f32, clock: f32) -> Pose {
     let mut pose = from.mix(gathered(who), gather).mix(braced(who), set);
     match who.kind {
         // STAND-IN: the wight's.
-        EnemyKind::Wight => return bracing(who.standing_in(EnemyKind::Skeleton), from, p, clock),
+        EnemyKind::Wight => {}
         // STAND-IN: the spider's.
         EnemyKind::Spider => return bracing(who.standing_in(EnemyKind::Rat), from, p, clock),
         // STAND-IN: the imp's.
@@ -1924,7 +2125,10 @@ fn charging(who: impl Into<Figure>, gone: f32) -> Pose {
     let base = stand(who);
     let rush = match kind {
         // STAND-IN: the wight's.
-        EnemyKind::Wight => return charging(who.standing_in(EnemyKind::Skeleton), gone),
+        EnemyKind::Wight => Pose {
+            advance: 0.06,
+            ..run(who, phase)
+        },
         // STAND-IN: the spider's.
         EnemyKind::Spider => return charging(who.standing_in(EnemyKind::Rat), gone),
         // STAND-IN: the imp's.
@@ -2189,7 +2393,15 @@ fn idle(who: impl Into<Figure>, clock: f32) -> Pose {
     }
     match kind {
         // STAND-IN: the wight's.
-        EnemyKind::Wight => return idle(who.standing_in(EnemyKind::Skeleton), clock),
+        EnemyKind::Wight => {
+            // It does not breathe. Its head turns a little way, slowly, as
+            // if it had forgotten what for, and the shield drags at it.
+            pose = stand(who);
+            pose.look = 0.3 * (clock * 0.32).sin();
+            pose.nod += 0.05 * (clock * 0.23).sin();
+            pose.roll = -0.012 + 0.012 * (clock * 0.5).sin();
+            pose.arms[part::LEFT].swing += 0.03 * (clock * 0.5).cos();
+        }
         // STAND-IN: the spider's.
         EnemyKind::Spider => return idle(who.standing_in(EnemyKind::Rat), clock),
         // STAND-IN: the imp's.
@@ -2386,7 +2598,34 @@ fn dying(kind: EnemyKind, from: Pose, p: f32) -> Pose {
     let p = p.clamp(0.0, 1.0);
     match kind {
         // STAND-IN: the wight's.
-        EnemyKind::Wight => dying(EnemyKind::Skeleton, from, p),
+        EnemyKind::Wight => {
+            // Down on its knees, and over on its back with its arms wide,
+            // the shield flat on the floor beside it.
+            let knelt = Pose {
+                bow: 0.35,
+                nod: 0.6,
+                arms: [limb(0.1, 0.3, 0.3), limb(0.2, 0.35, 0.4).rolled(-0.6)],
+                legs: [limb(0.1, 0.1, 1.55), limb(0.35, 0.1, 1.75)],
+                ..from
+            };
+            let fallen = Pose {
+                lift: 0.07,
+                pitch: 1.47,
+                bow: -0.05,
+                twist: 0.0,
+                nod: -0.2,
+                look: 0.5,
+                arms: [
+                    limb(0.05, 0.75, 0.05).rolled(-FRAC_PI_2),
+                    limb(0.1, 0.55, 0.1).rolled(-1.4),
+                ],
+                legs: [limb(0.5, 0.2, 0.9), limb(0.15, 0.15, 0.25)],
+                squash: 0.85,
+                ..from
+            };
+            from.mix(knelt, smooth(p / 0.45))
+                .mix(fallen, smooth((p - 0.35) / 0.55))
+        }
         // STAND-IN: the spider's.
         EnemyKind::Spider => dying(EnemyKind::Rat, from, p),
         // STAND-IN: the imp's.
@@ -2499,7 +2738,7 @@ pub fn pose_of(enemy: &Enemy, time: f32, seed: usize) -> Pose {
             run(who, time * run_cadence(kind, enemy.pace()) + offset)
         }
         Mind::Chasing if moving => walk(who, time * cadence(kind, enemy.pace()) + offset),
-        Mind::Chasing => idle(who, clock),
+        Mind::Chasing => waiting(who, clock),
         // Hurrying home: its run, as many times quicker as it goes.
         Mind::Returning { .. } if moving => {
             let flat_out = enemy.stats.run.max(enemy.stats.speed);
@@ -2511,7 +2750,12 @@ pub fn pose_of(enemy: &Enemy, time: f32, seed: usize) -> Pose {
             mending(who, missing, clock)
         }
         Mind::WindingUp { .. } => {
-            winding_up(who, stand(who), enemy.windup_progress().unwrap_or(0.0))
+            let p = enemy.windup_progress().unwrap_or(0.0);
+            let pose = winding_up(who, rest(who), p);
+            match kind.guard() {
+                Some(_) => opening(who, pose, p),
+                None => pose,
+            }
         }
         Mind::Bracing { t } => {
             let p = enemy
@@ -2531,19 +2775,22 @@ pub fn pose_of(enemy: &Enemy, time: f32, seed: usize) -> Pose {
         }
         Mind::Recovering { t } => match enemy.after {
             Some(feat) => spent(who, stand(who), feat, t),
-            None => recovering(who, stand(who), t),
+            None => recovering(who, rest(who), t),
         },
         Mind::Performing { feat, .. } => {
             let p = enemy.feat_progress().map_or(0.0, |(_, p)| p);
             performing(who, stand(who), feat, p, clock)
         }
-        Mind::Staggered { t, length } => staggered(who, stand(who), t, length),
+        Mind::Staggered { t, length } => staggered(who, rest(who), t, length),
         // STAND-IN: the gaoler's, its hook out (see `Enemy::chain`).
         Mind::Hauling { .. } => stand(who),
         Mind::Swelling { .. } => swelling(stand(who), enemy.swell_progress().unwrap_or(0.0), clock),
-        Mind::Dying { t } => dying(kind, stand(who), t / DEATH_TIME),
+        Mind::Dying { t } => dying(kind, rest(who), t / DEATH_TIME),
     };
-    if enemy.hurt > 0.0 && enemy.is_alive() {
+    if enemy.blocked > 0.0 && enemy.is_alive() {
+        // What the shield took was not taken by what is behind it.
+        jolted(pose, enemy.blocked / BLOCKED_TIME)
+    } else if enemy.hurt > 0.0 && enemy.is_alive() {
         flinch(pose, enemy.hurt / HURT_TIME)
     } else {
         pose
@@ -2551,7 +2798,7 @@ pub fn pose_of(enemy: &Enemy, time: f32, seed: usize) -> Pose {
 }
 
 /// The poses [`named`] knows.
-pub const POSE_NAMES: [&str; 25] = [
+pub const POSE_NAMES: [&str; 26] = [
     "stand",
     "walk",
     "stride",
@@ -2577,6 +2824,7 @@ pub const POSE_NAMES: [&str; 25] = [
     "summons-up",
     "summons",
     "mend",
+    "guard",
 ];
 
 /// One of a kind's poses by name (see [`POSE_NAMES`]), for looking at it
@@ -2586,7 +2834,8 @@ pub const POSE_NAMES: [&str; 25] = [
 /// `swell` the moment before a slain bloat bursts; `slam`, `spell` and
 /// `summons` a boss's feats as they come off, and with `-up` the moment
 /// before; `mend` a boss home again and at its lowest, before it has mended
-/// (see [`Mind::Returning`]).
+/// (see [`Mind::Returning`]); `guard` how it holds itself once it is after
+/// the player.
 pub fn named(who: impl Into<Figure>, name: &str) -> Option<Pose> {
     let who: Figure = who.into();
     let kind = who.kind;
@@ -2622,6 +2871,7 @@ pub fn named(who: impl Into<Figure>, name: &str) -> Option<Pose> {
         "summons" => let_go(who, Feat::Summons),
         // At the bottom of a breath, as low as it ever is.
         "mend" => mending(who, 1.0, FRAC_PI_2 / MEND_BREATH),
+        "guard" => rest(who),
         _ => return None,
     })
 }
@@ -2659,7 +2909,10 @@ fn chain(
         Quat::from_rotation_arc((to - from).normalize_or(Vec3::NEG_Y), Vec3::NEG_Y)
     };
     let upper_turn = spread * Quat::from_rotation_x(limb.swing) * hang(root, middle);
-    let lower_turn = spread * Quat::from_rotation_x(lower) * hang(middle, end);
+    let lower_turn = spread
+        * Quat::from_rotation_x(lower)
+        * Quat::from_rotation_y(limb.roll)
+        * hang(middle, end);
     let middle_now = root + upper_turn * (middle - root);
     let end_now = middle_now + lower_turn * (end - middle);
     let upper = about(root, upper_turn);
@@ -3017,6 +3270,7 @@ mod tests {
             EnemyKind::Ghoul,
             EnemyKind::Bloat,
             EnemyKind::Brute,
+            EnemyKind::Wight,
         ] {
             let quarter = walk(kind, TAU / 4.0);
             let [right, left] = ankles(kind, &quarter).unwrap();
@@ -3148,7 +3402,7 @@ mod tests {
                     length: 0.5,
                 },
             );
-            assert_eq!(pose_of(&e, 1.0, 0), staggered(kind, ready, 0.2, 0.5));
+            assert_eq!(pose_of(&e, 1.0, 0), staggered(kind, rest(kind), 0.2, 0.5));
         }
     }
 
@@ -3397,6 +3651,166 @@ mod tests {
                 assert_eq!(named(other, name).unwrap().swell, 0.0, "{other:?}");
             }
         }
+    }
+
+    // ----- behind a shield ----------------------------------------------------
+
+    /// Where the middle of the wight's shield is in `pose`, the way it
+    /// faces and the way its top points, and where the breast behind it is.
+    fn shield_in(pose: &Pose) -> (Vec3, Vec3, Vec3, Vec3) {
+        let j = joints_of(EnemyKind::Wight);
+        let parts = part_transforms(&j, pose);
+        let arm = parts[part::forearm(part::LEFT)];
+        (
+            arm.transform_point3(models::SHIELD_AT),
+            arm.transform_vector3(Vec3::NEG_X).normalize(),
+            arm.transform_vector3(Vec3::NEG_Y).normalize(),
+            parts[part::TORSO].transform_point3(Vec3::new(0.0, 0.69, -0.088)),
+        )
+    }
+
+    fn wight(mind: Mind) -> Pose {
+        pose_of(&enemy(EnemyKind::Wight, mind), 0.0, 0)
+    }
+
+    /// The pose `p` of the way through a wight's windup.
+    fn wight_winding(p: f32) -> Pose {
+        let windup = EnemyKind::Wight.base().windup;
+        wight(Mind::WindingUp { t: p * windup })
+    }
+
+    #[test]
+    fn a_wight_on_guard_stands_its_shield_before_it_and_looks_over() {
+        let j = joints_of(EnemyKind::Wight);
+        let mut poses = vec![rest(EnemyKind::Wight), wight(Mind::Chasing)];
+        for i in 0..16 {
+            let phase = i as f32 * TAU / 16.0;
+            poses.push(walk(EnemyKind::Wight, phase));
+            poses.push(run(EnemyKind::Wight, phase));
+            poses.push(waiting(EnemyKind::Wight, i as f32));
+        }
+        let [half_wide, half_high] = models::SHIELD_HALF;
+        for pose in poses {
+            let (middle, faces, top, breast) = shield_in(&pose);
+            // Square on and upright, in front of the breast and across it.
+            assert!(faces.z < -0.97 && top.y > 0.97, "{faces} {top}");
+            assert!(middle.z < breast.z - 0.08, "{middle} {breast}");
+            assert!((middle.x - breast.x).abs() < 0.7 * half_wide, "{middle}");
+            // Up to under the eyes, no higher, and well off the floor.
+            let head = part_transforms(&j, &pose)[part::HEAD];
+            let eyes = head.transform_point3(Vec3::new(0.0, 0.875, -0.083));
+            let rim = middle.y + half_high;
+            assert!((eyes.y - 0.08..eyes.y).contains(&rim), "{rim} {eyes}");
+            assert!(middle.y - half_high > 0.15);
+            // The sword waits lower than the elbow, at its side.
+            let hand = wrist(EnemyKind::Wight, &pose);
+            assert!(hand.y < 0.55 && hand.z > middle.z + 0.15, "{hand}");
+        }
+    }
+
+    #[test]
+    fn a_wight_unaware_has_its_shield_down_at_its_side() {
+        for t in 0..12 {
+            let e = enemy(EnemyKind::Wight, Mind::Idle);
+            assert!(!e.guarding());
+            let pose = pose_of(&e, t as f32, 0);
+            let (middle, faces, top, breast) = shield_in(&pose);
+            assert!(middle.x < breast.x - 0.18, "{middle} {breast}");
+            // Hung the other way up from the arm, its face outwards.
+            assert!(faces.x < -0.9 && top.y < -0.9, "{faces} {top}");
+            let (up, ..) = shield_in(&wight(Mind::Chasing));
+            assert!(up.x > middle.x + 0.15 && up.z < middle.z - 0.15);
+        }
+    }
+
+    #[test]
+    fn a_wight_s_shield_is_up_until_the_blow_is_let_go_and_then_out_of_its_way() {
+        let open = |pose: &Pose| {
+            let (middle, faces, _, breast) = shield_in(pose);
+            (middle.x < breast.x - 0.15, faces.z)
+        };
+        for i in 0..=20 {
+            let p = i as f32 / 20.0;
+            let mut e = enemy(EnemyKind::Wight, Mind::Idle);
+            e.mind = Mind::WindingUp {
+                t: p * e.stats.windup,
+            };
+            let (aside, faces) = open(&pose_of(&e, 0.0, 0));
+            if p <= SHIELD_OPENS {
+                assert!(e.guarding() && !aside && faces < -0.9, "{p}: {faces}");
+            }
+            if !e.guarding() {
+                assert!(aside && faces > -0.75, "{p}: {faces}");
+            }
+        }
+        // The sword is up over it by then, and it is on guard again once it
+        // has come back from the blow.
+        assert!(wrist(EnemyKind::Wight, &wight_winding(TRACKING)).y > 0.85);
+        let back = wight(Mind::Recovering {
+            t: FOLLOW_THROUGH + SETTLE,
+        });
+        assert!((shield_in(&back).0 - shield_in(&rest(EnemyKind::Wight)).0).length() < 1e-3);
+        // Through the cut and just after it, the shield is behind the breast.
+        for spent in [
+            wight_winding(1.0),
+            wight(Mind::Recovering { t: 0.05 }),
+            wight(Mind::Recovering { t: FOLLOW_THROUGH }),
+        ] {
+            let (middle, _, _, breast) = shield_in(&spent);
+            assert!(middle.z > breast.z + 0.15, "{middle} {breast}");
+        }
+    }
+
+    #[test]
+    fn a_blow_on_the_shield_jolts_it_back_still_up_and_a_broken_guard_is_wide_open() {
+        let mut e = enemy(EnemyKind::Wight, Mind::Chasing);
+        let before = shield_in(&pose_of(&e, 0.0, 0)).0;
+        e.blocked = BLOCKED_TIME;
+        // Whatever got through does not throw the shield aside.
+        e.hurt = HURT_TIME;
+        let (middle, faces, top, breast) = shield_in(&pose_of(&e, 0.0, 0));
+        assert!(middle.z > before.z + 0.08, "{before} to {middle}");
+        assert!(faces.z < -0.95 && top.y > 0.95, "{faces} {top}");
+        assert!(middle.z < breast.z);
+        e.blocked = 0.0;
+        e.hurt = 0.0;
+        assert_eq!(shield_in(&pose_of(&e, 0.0, 0)).0, before);
+
+        let length = EnemyKind::Wight.guard().unwrap().broken;
+        let (middle, _, _, breast) = shield_in(&wight(Mind::Staggered { t: 0.3, length }));
+        assert!(middle.x < breast.x - 0.28, "{middle} {breast}");
+        assert!(middle.z > breast.z - 0.05, "{middle} {breast}");
+    }
+
+    #[test]
+    fn a_wight_s_shield_and_sword_keep_off_the_floor_and_its_dead_lie_on_it() {
+        let j = joints_of(EnemyKind::Wight);
+        let parts = models::build_parts(Model::Wight, false).unwrap();
+        let lowest = |pose: &Pose, side: usize| {
+            let at = part_transforms(&j, pose)[part::forearm(side)];
+            parts[part::forearm(side)]
+                .vertices
+                .iter()
+                .map(|v| at.transform_point3(Vec3::from(v.position)).y)
+                .fold(f32::MAX, f32::min)
+        };
+        for name in POSE_NAMES {
+            if matches!(name, "dying" | "dead") {
+                continue;
+            }
+            let pose = named(EnemyKind::Wight, name).unwrap();
+            for side in [part::RIGHT, part::LEFT] {
+                assert!(
+                    lowest(&pose, side) > 0.01,
+                    "{name}: {}",
+                    lowest(&pose, side)
+                );
+            }
+        }
+        // Flat on its back: the shield lies near the floor, face up.
+        let dead = wight(Mind::Dying { t: DEATH_TIME });
+        let (middle, faces, ..) = shield_in(&dead);
+        assert!(middle.y < 0.3 && faces.y > 0.85, "{middle} {faces}");
     }
 
     // ----- closing the distance -----------------------------------------------
@@ -3681,7 +4095,7 @@ mod tests {
                 run(kind, time * run_cadence(kind, e.pace()) + offset)
             );
             e.prev_pos = e.pos;
-            assert_eq!(pose_of(&e, time, seed), idle(kind, time + offset));
+            assert_eq!(pose_of(&e, time, seed), waiting(kind, time + offset));
         }
     }
 
@@ -3756,6 +4170,7 @@ mod tests {
                 EnemyKind::Bloat,
                 EnemyKind::Brute,
                 EnemyKind::Lord,
+                EnemyKind::Wight,
             ] {
                 assert_eq!(held(kind, weapon), None);
                 // And it stands just as it would without.

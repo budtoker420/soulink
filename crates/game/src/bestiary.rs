@@ -847,8 +847,7 @@ const WIGHT: EnemyDef = EnemyDef {
         through: 0.15,
         impact: 1.0,
         broken: 1.1,
-        // STAND-IN: the wight's shield.
-        sound: Call::new(SoundId::HitArmour),
+        sound: Call::new(SoundId::ShieldKnock),
     }),
     skirmish: None,
     lob: None,
@@ -858,11 +857,23 @@ const WIGHT: EnemyDef = EnemyDef {
     xp: growth::WIGHT_XP,
     pay: purse::WIGHT_PAY,
     luck: 1.0,
-    // STAND-IN: the wight's body.
-    rig: &models::SKELETON_RIG,
+    rig: &models::WIGHT_RIG,
     sheds: Effect::Bone,
-    // STAND-IN: the wight's voice.
-    voice: SKELETON.voice,
+    voice: Voice {
+        // What gets past the shield is felt to bite.
+        hit: SoundId::HitFlesh,
+        notice: SoundId::NoticeWight,
+        tell: Call::new(SoundId::TellWight),
+        death: SoundId::DeathWight,
+        swing: Call::new(SoundId::SwingHeavy).rate(0.97).gain(0.85),
+        brace: SoundId::NoticeWight,
+        rush: Call::new(SoundId::Rush).rate(0.95).gain(0.8),
+        blade: None,
+        crash: Call::new(SoundId::Crash).rate(1.05).gain(0.8),
+        sidestep: Call::new(SoundId::Scrabble).rate(0.9),
+        cry: Call::new(SoundId::NoticeWight).rate(1.08),
+        idle: Call::new(SoundId::IdleWight),
+    },
 };
 
 /// A cave spider the size of a dog, never alone. It will not stand and
@@ -1034,12 +1045,7 @@ const GAOLER: EnemyDef = EnemyDef {
 /// here to be built on, with stand-ins for a body and a voice, and no floor
 /// puts one anywhere.
 #[cfg(test)]
-pub(crate) const UNBORN: [EnemyKind; 4] = [
-    EnemyKind::Wight,
-    EnemyKind::Spider,
-    EnemyKind::Imp,
-    EnemyKind::Gaoler,
-];
+pub(crate) const UNBORN: [EnemyKind; 3] = [EnemyKind::Spider, EnemyKind::Imp, EnemyKind::Gaoler];
 
 impl EnemyKind {
     /// Every kind, in the order they are declared.
@@ -1293,7 +1299,8 @@ mod tests {
             );
             assert!(def.xp > 0 && def.luck >= 1.0, "{kind:?}");
             let everywhere = def.rank == Rank::Ordinary;
-            if UNBORN.contains(&kind) {
+            // (The wight is whole, and waits only to be given its shares.)
+            if UNBORN.contains(&kind) || kind == EnemyKind::Wight {
                 assert!(def.share.iter().all(|&s| s == 0.0), "{kind:?}");
             } else {
                 assert!(

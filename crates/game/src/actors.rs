@@ -1213,7 +1213,7 @@ mod tests {
         use crate::player::EYE_HEIGHT;
         // Through a skeleton between its elbows and its shoulders, where
         // its ribs are, and through a crouching ghoul's body.
-        for m in [Model::Skeleton, Model::Ghoul, Model::Bloat] {
+        for m in [Model::Skeleton, Model::Ghoul, Model::Bloat, Model::Wight] {
             let j = models::joints(m).unwrap();
             let (shoulder, elbow) = (j.arms[0][0].y, j.arms[0][1].y);
             assert!(
@@ -1243,6 +1243,7 @@ mod tests {
             EnemyKind::BoneAbbot,
             EnemyKind::Broodmother,
             EnemyKind::CaveTroll,
+            EnemyKind::Wight,
         ];
         let mut seen: Vec<Model> = kinds.map(anim::model_of).to_vec();
         seen.dedup();

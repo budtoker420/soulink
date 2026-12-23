@@ -110,6 +110,32 @@ fn a_worse_blow_draws_more_along_it_and_a_kill_the_most() {
 }
 
 #[test]
+fn a_shield_sheds_a_few_chips_towards_who_struck_it_and_more_as_it_gives() {
+    let kind = EnemyKind::Wight;
+    // A tile north of the player, who strikes it from the south.
+    let pos = Vec2::new(3.5, 2.5);
+    let (turned, broken) = (
+        seen(&[Event::EnemyGuarded { kind, pos }]),
+        seen(&[Event::EnemyGuardBroken { kind, pos }]),
+    );
+    for effect in [Effect::Splinter, Effect::Spark] {
+        let (few, more) = (flecks(&turned, effect), flecks(&broken, effect));
+        assert!(
+            (1.0..5.0).contains(&few) && more > 2.0 * few,
+            "{few} {more}"
+        );
+        assert!(more < 14.0, "{more}");
+    }
+    // Off the front of it, back the way the blow came: never a drop of what
+    // is behind it.
+    for ask in &turned.asked {
+        assert!(ask.pos.z > pos.y + 0.2 && ask.dir.z > 0.5, "{ask:?}");
+        assert!((0.4..0.8).contains(&ask.pos.y));
+    }
+    assert_eq!(flecks(&broken, kind.def().sheds), 0.0);
+}
+
+#[test]
 fn the_player_s_own_blood_is_a_little_and_low() {
     let hurt = |damage| seen(&[Event::PlayerHit { damage }]);
     let (scratch, blow) = (hurt(4.0), hurt(60.0));

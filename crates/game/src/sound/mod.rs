@@ -957,8 +957,11 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
             Event::EnemyGuarded { kind, pos } => {
                 out.extend(kind.guard().map(|g| g.sound.cue().at(pos)));
             }
-            // STAND-IN: the wight's guard breaking. Its reel says so too.
-            Event::EnemyGuardBroken { .. } => {}
+            // Its guard beaten open: the shield giving, over the blow that
+            // did it. Its reel is heard under this.
+            Event::EnemyGuardBroken { kind, pos } => {
+                out.extend(kind.guard().map(|_| Cue::new(SoundId::ShieldBreak).at(pos)));
+            }
             // A gob of fire landing.
             Event::LobLanded { kind, pos, .. } => {
                 out.extend(kind.lob().map(|l| l.sound.cue().at(pos)));
@@ -2783,6 +2786,7 @@ mod tests {
         assert_eq!(hit(EnemyKind::BoneAbbot), [SoundId::HitBone]);
         assert_eq!(hit(EnemyKind::Broodmother), [SoundId::HitFlesh]);
         assert_eq!(hit(EnemyKind::CaveTroll), [SoundId::HitFlesh]);
+        assert_eq!(hit(EnemyKind::Wight), [SoundId::HitFlesh]);
 
         // The swing differs between light and heavy weapons, and the hand.
         let swing = |hand| ids(&cues_for(&[Event::SwingStarted], hand));
@@ -2930,8 +2934,8 @@ mod tests {
                 Hand::Light,
             );
             assert_eq!(blow.len(), 1, "{kind:?}");
-            // The bosses' and the bloat's slam.
-            let heavy = kind.is_boss_tier() || kind == EnemyKind::Bloat;
+            // The bosses', the bloat's slam and the wight's slow cut.
+            let heavy = kind.is_boss_tier() || matches!(kind, EnemyKind::Bloat | EnemyKind::Wight);
             assert_eq!(blow[0].id == SoundId::SwingHeavy, heavy, "{kind:?}");
             assert!(blow[0].rate < 1.0 && blow[0].at == Some(p));
             let reel = cues_for(&[Event::EnemyStaggered { kind, pos: p }], Hand::Light);
@@ -3161,6 +3165,31 @@ mod tests {
             ids(&cues_for(&[broken(PropKind::Urn)], Hand::Light)),
             [SoundId::ClaySmash]
         );
+    }
+
+    #[test]
+    fn a_shield_is_heard_turning_a_blow_and_louder_giving_way() {
+        let pos = Vec2::new(3.0, 1.0);
+        let kind = EnemyKind::Wight;
+        let turned = cues_for(&[Event::EnemyGuarded { kind, pos }], Hand::Light);
+        assert_eq!(ids(&turned), [SoundId::ShieldKnock]);
+        assert_eq!(turned[0].at, Some(pos));
+        let broken = [
+            Event::EnemyGuardBroken { kind, pos },
+            Event::EnemyStaggered { kind, pos },
+        ];
+        let broken = cues_for(&broken, Hand::Heavy);
+        assert_eq!(broken[0].id, SoundId::ShieldBreak);
+        assert_eq!(broken[0].at, Some(pos));
+        assert!(tier(SoundId::ShieldBreak) > tier(SoundId::ShieldKnock));
+        // What has no shield makes neither.
+        let kind = EnemyKind::Ghoul;
+        for event in [
+            Event::EnemyGuarded { kind, pos },
+            Event::EnemyGuardBroken { kind, pos },
+        ] {
+            assert!(cues_for(&[event], Hand::Light).is_empty());
+        }
     }
 
     #[test]
