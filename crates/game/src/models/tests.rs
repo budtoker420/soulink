@@ -893,6 +893,26 @@ fn ground_items_lie_on_the_floor() {
     }
 }
 
+/// How far `p` is from the nearest point of a triangle.
+fn from_triangle(p: Vec3, [a, b, c]: [Vec3; 3]) -> f32 {
+    let n = (b - a).cross(c - a).normalize();
+    let over = p - n * n.dot(p - a);
+    let edges = [(a, b), (b, c), (c, a)];
+    if edges
+        .iter()
+        .all(|&(a, b)| (b - a).cross(over - a).dot(n) >= 0.0)
+    {
+        return p.distance(over);
+    }
+    edges
+        .iter()
+        .map(|&(a, b)| {
+            let t = (p - a).dot(b - a) / (b - a).length_squared();
+            p.distance(a.lerp(b, t.clamp(0.0, 1.0)))
+        })
+        .fold(f32::MAX, f32::min)
+}
+
 #[test]
 fn accents_sit_in_their_settings() {
     for &m in Model::every() {
@@ -914,6 +934,21 @@ fn accents_sit_in_their_settings() {
         assert!(alo.y < hi.y, "{}'s {} floats", m.name(), accent.name());
         if accent == Model::Gem {
             assert!(ahi.y > hi.y - 0.01, "{}'s gem is buried", m.name());
+        }
+        // What glows on armour and shields is in several places at once (a
+        // stone on each of a pair, a thread right round a helm), and the
+        // middle of it all may be empty air. So all of it is looked at: no
+        // corner of it stands off the piece's own surface.
+        if let Model::GearGlow(..) = accent {
+            let body = build(m);
+            for v in &build(accent).vertices {
+                let p = Vec3::from(v.position);
+                let off = triangles(&body)
+                    .map(|t| from_triangle(p, t.map(|v| v.position.into())))
+                    .fold(f32::MAX, f32::min);
+                assert!(off < 0.012, "{}'s glow floats {off} off it", m.name());
+            }
+            continue;
         }
         // Something of the model sits close round the accent's foot.
         let middle = (alo + ahi) / 2.0;

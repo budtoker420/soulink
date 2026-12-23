@@ -43,16 +43,21 @@ fn greaves(art: &mut Art) {
                         (turned * (1.05 + side) + 0.7 * keel.powi(3)).max(0.3),
                     )
                 });
-                shin.front(
-                    a,
-                    [8, 1],
-                    (0.93, 1.0),
-                    0.006,
-                    Skin::dyed(cut::RIM, 0.75, 0.75, 0.78),
-                    flat,
-                );
+                let edge = rim(a, Vec3::new(0.75, 0.75, 0.78));
+                shin.front(a, [8, 1], (0.93, 1.0), 0.006, edge, flat);
+                thread(a, [10, 1], |u, v| {
+                    let keel = 1.0 - ((u - 0.5).abs() * 5.0).min(1.0);
+                    shin.place(u, lerp(0.856, 0.884, v), 0.0035 + 0.014 * keel)
+                });
                 knee(a, Vec3::new(0.0, 0.13, 0.0), 0.054);
             });
+            gem(
+                a,
+                6,
+                Vec3::new(0.0, 0.132, -0.0625),
+                Vec3::new(0.0, 0.05, -1.0),
+                0.0145,
+            );
             for t in [0.27, 0.7] {
                 shin.strapped(a, t, 0.008, 0.0145, false, Skin::Of(HIDE));
             }
@@ -73,7 +78,11 @@ fn greaves(art: &mut Art) {
 /// A knee cop about `c`, `r` across: a dome with a ridge over it, and a
 /// wing like a shell standing out on the outer side.
 fn knee(art: &mut Art, c: Vec3, r: f32) {
-    surf(art, [8, 4], Skin::Of(PLATE), |u, v| {
+    // The foot of the dome is down inside the shin, and is left out where
+    // there is a stone to be paid for.
+    let (rows, down) = if art.jewelled() { (3, 0.75) } else { (4, 1.0) };
+    surf(art, [8, rows], Skin::Of(PLATE), |u, v| {
+        let v = down * v;
         let phi = PI * (0.05 + 0.9 * v);
         let theta = PI * u;
         let ridge = 0.007 * (1.0 - ((u - 0.5).abs() * 5.0).min(1.0));
@@ -129,12 +138,13 @@ fn cuisses(art: &mut Art) {
             };
             // The outer side stands higher than the inner.
             let slant = |u: f32, v: f32| (0.03 * (1.0 - 2.0 * u) - 0.012) * (1.0 - v).powi(2);
+            // A raised rib across, to stop a point sliding up.
+            let rib = |v: f32| 1.0 - ((v - 0.2).abs() * 9.0).min(1.0);
             a.smooth(45.0, |a| {
                 surf(a, [8, 5], Skin::Of(PLATE), |u, v| {
                     let mut p = thigh.place(u, 0.66 * v, 0.0);
                     p.y += slant(u, v);
-                    // A raised rib across, to stop a point sliding up.
-                    let rib = 1.0 - ((v - 0.2).abs() * 9.0).min(1.0);
+                    let rib = rib(v);
                     p.z -= 0.01 * rib;
                     (
                         p,
@@ -148,7 +158,20 @@ fn cuisses(art: &mut Art) {
                     })
                     .collect();
                 cord(a, 6, &edge, 0.0065, 3, Skin::Of(BRASS));
+                // The thread lies along the crown of the rib.
+                thread(a, [8, 1], |u, v| {
+                    let v = lerp(0.2, 0.235, v);
+                    let p = thigh.place(u, 0.66 * v, 0.0015);
+                    p + Vec3::new(0.0, slant(u, v), -0.01 * (1.0 - (v - 0.2) * 1.25))
+                });
             });
+            gem(
+                a,
+                5,
+                thigh.place(0.5, 0.295, 0.0) - Vec3::Y * 0.002,
+                Vec3::new(0.0, 0.05, -1.0),
+                0.0145,
+            );
             a.smooth(32.0, |a| thigh.lames(a, 6, (0.64, 0.94), 3, 0.003, PLATE));
             thigh.strapped(a, 0.45, 0.009, 0.004, true, Skin::Of(TAN));
             for (u, t) in [(0.14, 0.7), (0.86, 0.7), (0.14, 0.88), (0.86, 0.88)] {
@@ -200,17 +223,15 @@ fn splints(art: &mut Art) {
                     Skin::dyed(cut::SPLINTS, 0.62, 0.62, 0.65),
                     flat,
                 );
+                let edge = bound(a, Skin::dyed(cut::STITCH, 1.4, 0.7, 0.55));
                 for (t0, t1) in [(0.0, 0.055), (0.945, 1.0)] {
-                    shin.front(
-                        a,
-                        [8, 1],
-                        (t0, t1),
-                        0.004,
-                        Skin::dyed(cut::STITCH, 1.4, 0.7, 0.55),
-                        flat,
-                    );
+                    shin.front(a, [8, 1], (t0, t1), 0.004, edge, flat);
                 }
+                thread(a, [10, 1], |u, v| {
+                    shin.place(u, lerp(0.072, 0.089, v), 0.003)
+                });
             });
+            gem(a, 6, shin.place(0.5, 0.36, 0.001), Vec3::NEG_Z, 0.0145);
             for t in [0.22, 0.5, 0.78] {
                 shin.strapped(a, t, 0.0095, 0.004, true, Skin::Of(RED_HIDE));
                 let from = shin.place(0.0, t, 0.004) - Vec3::Z * 0.006;
@@ -269,7 +290,11 @@ fn chausses(art: &mut Art) {
                     },
                 );
                 leg.front(a, [8, 1], (0.0, 0.05), 0.004, Skin::cut(cut::STITCH), flat);
+                thread(a, [8, 1], |u, v| {
+                    leg.place(u, lerp(0.06, 0.0745, v), 0.0055)
+                });
             });
+            clasp(a, 5, leg.place(0.5, 0.125, 0.0), Vec3::NEG_Z, 0.021);
             leg.strapped(a, 0.285, 0.007, 0.005, true, Skin::Of(TAN));
             for (dx, dy) in [(0.014, -0.05), (-0.014, -0.044)] {
                 let knot = leg.place(0.62, 0.29, 0.007);
@@ -334,7 +359,9 @@ fn seat(
 
 /// The dark of the inside of a waist, seen over its front edge.
 fn waist_mouth(art: &mut Art, half: f32, top: f32, thick: f32, rise: f32) {
-    surf(art, [8, 1], Skin::Of(INSIDE), |u, v| {
+    // Dark as it is, it can spare two sides of eight for a stone.
+    let sides = if art.jewelled() { 6 } else { 8 };
+    surf(art, [sides, 1], Skin::Of(INSIDE), |u, v| {
         let s = 1.0 - 2.0 * u;
         let round = (1.0 - s.abs().powf(2.6)).powf(0.55);
         (
@@ -378,6 +405,9 @@ fn leggings(art: &mut Art) {
                 -0.004 * ((2.0 * u - 1.0).powi(8) + ((t - 0.51) * 8.0).powi(6)).min(1.0)
             });
             leg.front(a, [6, 1], (0.95, 1.0), 0.003, Skin::cut(cut::STITCH), flat);
+            thread(a, [8, 1], |u, v| {
+                leg.place(u, lerp(0.912, 0.932, v), 0.0045)
+            });
             leg.mouth(a, 4);
             // Cut thongs hanging from the outer seam.
             for k in 0..2 {
@@ -424,6 +454,7 @@ fn leggings(art: &mut Art) {
         Vec3::NEG_X,
         0.04,
     );
+    gem(art, 6, Vec3::new(0.0, 0.213, -0.0635), Vec3::NEG_Z, 0.0165);
 }
 
 /// Breeches: full, baggy wool to the knee, gathered into a drawstring at
@@ -458,6 +489,7 @@ fn breeches(art: &mut Art) {
                 thick: &[0.042, 0.038],
             };
             band.front(a, [7, 1], (0.0, 1.0), 0.0, Skin::Of(BROWN), flat);
+            thread(a, [7, 1], |u, v| band.place(u, lerp(0.44, 0.58, v), 0.0015));
             band.mouth(a, 5);
             for t in [0.3, 0.72] {
                 stud(
@@ -511,6 +543,7 @@ fn breeches(art: &mut Art) {
         });
     }
     art.ball(knot, Vec3::new(0.0095, 0.008, 0.007), 5, 3, LINEN);
+    clasp(art, 6, knot - Vec3::Z * 0.0055, Vec3::NEG_Z, 0.0205);
 }
 
 /// Hose: long tight legs of wool, foot and all, one madder and one weld as
@@ -552,6 +585,7 @@ fn hose(art: &mut Art) {
                 0.0032 * (t * 80.0 + u * 3.0).sin() * (knee + ankle)
             });
             leg.strapped(a, 0.345, 0.006, 0.0035, false, Skin::Of(LINEN));
+            thread(a, [5, 1], |u, v| leg.place(u, lerp(0.338, 0.352, v), 0.005));
         }
         waist_mouth(a, 0.066, 0.236, 0.044, 0.014);
         surf(a, [8, 1], Skin::Of(LINEN), |u, v| {
@@ -592,6 +626,7 @@ fn hose(art: &mut Art) {
             BRASS,
         );
     }
+    clasp(art, 6, Vec3::new(0.0, 0.228, -0.0495), Vec3::NEG_Z, 0.0225);
 }
 
 /// A kilt: a length of checked wool wrapped round and belted, its back in
@@ -632,6 +667,9 @@ fn kilt(art: &mut Art) {
                 (place(s, v * 0.985, 0.0125), 1.05 - 0.15 * v)
             },
         );
+        thread(a, [5, 1], |u, v| {
+            place(lerp(0.52, -0.42, u), lerp(0.9, 0.922, v), 0.0145)
+        });
         surf(
             a,
             [4, 1],

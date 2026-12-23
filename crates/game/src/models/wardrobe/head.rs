@@ -28,8 +28,10 @@ pub(super) fn view(base: Base) -> IconView {
     }
 }
 
-/// A turned or rolled edge right round a shell at one height, `r` thick.
+/// A turned or rolled edge right round a shell at one height, `r` thick: a
+/// fitting.
 fn hoop_round(art: &mut Art, sides: usize, ring: Ring, r: f32, m: Mat) {
+    let m = fitted(art, m);
     let points = |k: usize| {
         let a = PI - TAU * k as f32 / sides as f32;
         on_shell(&[ring, ring], a, 0.0)
@@ -52,6 +54,13 @@ fn banded(art: &mut Art, times: usize, sides: usize, rings: [Ring; 2], patch: Sk
     }
 }
 
+/// A thread of inlay all the way round a shell, between two rings.
+fn thread_round(art: &mut Art, sides: usize, rings: [Ring; 2]) {
+    thread(art, [sides, 1], |u, v| {
+        on_shell(&rings, lerp(ROUND.0, ROUND.1, u), v)
+    });
+}
+
 /// A helm: a pointed skull of four plates held by brassed ribs, a riveted
 /// brow band with a nasal down from it, plates over the cheeks and a
 /// curtain of mail behind.
@@ -70,10 +79,11 @@ fn helm(art: &mut Art) {
             1.25 - 0.4 * v - 0.4 * (2.0 * a).cos().abs().powi(4)
         });
         // The ribs: up the brow, over each ear and up the nape.
+        let ribs = Skin::Of(BRASS).fitted(a);
         for k in 0..4 {
             let turn = k as f32 * PI / 2.0;
             let side = Vec3::new(-turn.cos(), 0.0, -turn.sin());
-            surf(a, [1, 5], Skin::Of(BRASS), |u, v| {
+            surf(a, [1, 5], ribs, |u, v| {
                 let p = on_shell(&skull, turn, v);
                 let out = Vec3::new(turn.sin(), 0.6, -turn.cos());
                 let wide = 0.006 + 0.008 * v;
@@ -123,17 +133,32 @@ fn helm(art: &mut Art) {
                 .collect();
             cord(a, 8, &edge, 0.0035, 3, Skin::Of(BRASS));
         });
+        let brow = rim(a, Vec3::new(0.95, 0.7, 0.34));
         banded(
             a,
             3,
             6,
             [[0.112, 0.0865, 0.1, 0.0], [0.088, 0.0875, 0.101, 0.0]],
-            Skin::dyed(cut::RIM, 0.95, 0.7, 0.34),
+            brow,
+        );
+        // The thread runs under the ribs, over the brow band.
+        thread_round(
+            a,
+            16,
+            [[0.1225, 0.081, 0.094, 0.0], [0.116, 0.0828, 0.096, 0.0]],
         );
     });
+    gem(
+        art,
+        6,
+        Vec3::new(0.0, 0.106, -0.109),
+        Vec3::new(0.0, 0.12, -1.0),
+        0.0135,
+    );
     // The nasal, spread a little at its foot.
+    let nasal = Skin::Of(PLATE).fitted(art);
     art.smooth(30.0, |a| {
-        surf(a, [2, 4], Skin::Of(PLATE), |u, v| {
+        surf(a, [2, 4], nasal, |u, v| {
             let s = 1.0 - 2.0 * u;
             let half = 0.011 + 0.006 * v * v;
             (
@@ -173,7 +198,23 @@ fn great_helm(art: &mut Art) {
     });
     art.smooth(80.0, |a| {
         hoop_round(a, 18, [0.004, 0.084, 0.101, -0.006], 0.0045, PLATE);
+        // A better one's top is turned over its walls as its foot is.
+        if a.fine(Rarity::Rare) {
+            hoop_round(a, 18, [0.199, 0.0745, 0.0885, 0.0], 0.0042, PLATE);
+        }
     });
+    let wall = |y: f32| -> Ring {
+        let t = (0.2 - y) / 0.05;
+        [y, lerp(0.0762, 0.0862, t), lerp(0.0902, 0.1022, t), 0.0]
+    };
+    thread_round(art, 18, [wall(0.188), wall(0.182)]);
+    gem(
+        art,
+        6,
+        Vec3::new(0.0, 0.163, -0.0985),
+        Vec3::new(0.0, 0.2, -1.0),
+        0.0135,
+    );
 }
 
 /// A kettle hat: an iron skull with a broad sloping brim all round, like a
@@ -221,29 +262,43 @@ fn kettle_hat(art: &mut Art) {
         );
     });
     art.smooth(30.0, |a| {
+        let band = rim(a, Vec3::ONE);
         banded(
             a,
             3,
             6,
             [[0.082, 0.083, 0.094, 0.0], [0.058, 0.0855, 0.0965, 0.0]],
-            Skin::cut(cut::RIM),
+            band,
         );
     });
+    // The thread lies on the brim, inside its turned edge.
+    thread_round(
+        art,
+        16,
+        [[0.0215, 0.1428, 0.1548, 0.0], [0.0158, 0.147, 0.159, 0.0]],
+    );
+    gem(
+        art,
+        6,
+        Vec3::new(0.0, 0.074, -0.0985),
+        Vec3::new(0.0, 0.25, -1.0),
+        0.0145,
+    );
 }
 
 /// A bascinet: a tall skull drawn up to a point behind, a snouted visor
 /// like a hound's muzzle hinged at the temples, and a curtain of mail from
 /// its rim to the shoulders.
 fn bascinet(art: &mut Art) {
+    let skull: [Ring; 6] = [
+        [0.256, 0.0, 0.0, 0.042],
+        [0.236, 0.026, 0.028, 0.034],
+        [0.206, 0.05, 0.056, 0.02],
+        [0.168, 0.068, 0.078, 0.008],
+        [0.128, 0.076, 0.088, 0.002],
+        [0.092, 0.076, 0.088, 0.0],
+    ];
     art.smooth(45.0, |a| {
-        let skull: [Ring; 6] = [
-            [0.256, 0.0, 0.0, 0.042],
-            [0.236, 0.026, 0.028, 0.034],
-            [0.206, 0.05, 0.056, 0.02],
-            [0.168, 0.068, 0.078, 0.008],
-            [0.128, 0.076, 0.088, 0.002],
-            [0.092, 0.076, 0.088, 0.0],
-        ];
         shell(a, 14, &skull, ROUND, Skin::Of(POLISHED), |_, v| {
             1.2 - 0.45 * v
         });
@@ -254,9 +309,26 @@ fn bascinet(art: &mut Art) {
             [0.026, 0.116, 0.118, 0.0],
             [0.0, 0.142, 0.138, 0.0],
         ];
-        shell(a, 14, &curtain, ROUND, mail(0.4, 0.13, 1.0), |a, v| {
-            (0.75 + 0.35 * v) * (1.0 + 0.16 * (a * 7.0).cos() * v)
-        });
+        let rings = mail(0.4, 0.13, 1.0);
+        let hem = gilded(a, rings);
+        surf_by(
+            a,
+            [14, 3],
+            |i| if i == 2 { hem } else { rings },
+            |u, v| {
+                let a = lerp(ROUND.0, ROUND.1, u);
+                (
+                    on_shell(&curtain, a, v),
+                    (0.75 + 0.35 * v) * (1.0 + 0.16 * (a * 7.0).cos() * v),
+                )
+            },
+        );
+        // A better one's mail hangs from a band of the fitting metal.
+        if a.fine(Rarity::Rare) {
+            let band = [[0.107, 0.0785, 0.0905, 0.0], [0.09, 0.0815, 0.0935, 0.0]];
+            let metal = rim(a, Vec3::ONE);
+            shell(a, 14, &band, ROUND, metal, plain);
+        }
     });
     // The visor, drawn out to a muzzle.
     let visor = |u: f32, v: f32, proud: f32| {
@@ -272,6 +344,29 @@ fn bascinet(art: &mut Art) {
             (visor(u, v, 0.004), 1.25 - 0.5 * v)
         });
     });
+    // Its upper edge, turned on a better one, and the thread under that.
+    if art.fine(Rarity::Rare) {
+        let edge: Vec<Vec3> = (0..=10)
+            .map(|k| visor(k as f32 / 10.0, 0.0, 0.004))
+            .collect();
+        art.smooth(80.0, |a| cord(a, 10, &edge, 0.0036, 3, Skin::Of(PLATE)));
+        // With an edge to it, it has to close on the skull.
+        surf(art, [10, 1], Skin::Of(POLISHED), |u, v| {
+            let a = lerp(1.35, -1.35, u);
+            (
+                on_shell(&skull, a, 0.52).lerp(visor(u, 0.0, 0.004), v),
+                0.6 + 0.4 * v,
+            )
+        });
+    }
+    thread(art, [10, 1], |u, v| visor(u, lerp(0.075, 0.135, v), 0.0062));
+    gem(
+        art,
+        6,
+        Vec3::new(0.0, 0.196, -0.0465),
+        Vec3::new(0.0, 0.5, -1.0),
+        0.0145,
+    );
     // The sight, and breaths down the right cheek only, as they were made.
     art.mirrored(|a| {
         surf(a, [2, 1], Skin::Of(SOCKET), |u, v| {
@@ -350,7 +445,20 @@ fn sallet(art: &mut Art) {
             .collect();
         cord(a, 16, &edge, 0.0042, 3, Skin::Of(BRASS));
     });
-    art.mirrored(|a| stud(a, body(PI / 2.0 + 0.15, 0.82, 0.0), Vec3::X, 0.0105, BRASS));
+    // The rivets it is hung by are at the temples, where a face-on brow is
+    // not seen from the side; so a better one's stones are there.
+    art.mirrored(|a| {
+        let temple = body(PI / 2.0 + 0.15, 0.82, 0.0);
+        if a.jewelled() {
+            gem(a, 6, temple, Vec3::X, 0.0135);
+        } else {
+            stud(a, temple, Vec3::X, 0.0105, BRASS);
+        }
+    });
+    // The thread sweeps from brow to tail over the sight.
+    thread(art, [16, 1], |u, v| {
+        body(lerp(PI, -PI, u), lerp(0.585, 0.622, v), 0.003)
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -411,6 +519,36 @@ impl Hood<'_> {
         out.push(at(top, 0.0));
         out
     }
+
+    /// The place on it at the angle `a` and the height `y`, `proud` of it.
+    fn at_height(&self, a: f32, y: f32, proud: f32) -> Vec3 {
+        // Up from the hem, since a hood's peak may droop below its crown.
+        let last = self.rings.len() - 1;
+        let i = (1..last)
+            .rev()
+            .find(|&i| self.rings[i][0] >= y)
+            .unwrap_or(1);
+        let (hi, lo) = (self.rings[i], self.rings[i + 1]);
+        let t = ((hi[0] - y) / (hi[0] - lo[0])).clamp(0.0, 1.0);
+        let p = on_shell(self.rings, a, (i as f32 + t) / last as f32);
+        p + Vec3::new(a.sin(), 0.0, -a.cos()) * proud
+    }
+
+    /// A thread of inlay round the opening, `away` from its edge and
+    /// `proud` of the stuff there.
+    fn threaded(&self, art: &mut Art, away: f32, proud: f32) {
+        let edge = self.edge();
+        let middle = edge.iter().sum::<Vec3>() / edge.len() as f32;
+        // About how far it is from the middle of the head to the stuff.
+        const HEAD: f32 = 0.08;
+        thread(art, [20, 1], |u, v| {
+            let p = curve(&edge, 1.0 - u);
+            let from = Vec3::new(p.x, p.y - middle.y, 0.0).normalize_or(Vec3::Y);
+            let off = from * (away + 0.0055 * (v - 0.5));
+            let a = (p.x / HEAD).clamp(-1.0, 1.0).asin() + off.x / HEAD;
+            self.at_height(a, p.y + off.y, proud)
+        });
+    }
 }
 
 /// A coif: a close hood of mail, only the face showing, spread over the
@@ -434,14 +572,22 @@ fn coif(art: &mut Art) {
         dag: 0.012,
     };
     art.smooth(60.0, |a| {
-        hood.cover(a, 16, mail(0.42, 0.26, 1.0), |u, v| {
-            // Drawn into soft folds where it spreads.
-            let folds = 1.0 + 0.3 * (u * 5.0 * TAU).cos() * smooth_from(0.72, v);
-            folds * (1.12 - 0.3 * v)
-        });
+        let rings = mail(0.42, 0.26, 1.0);
+        let hem = gilded(a, rings);
+        surf_by(
+            a,
+            [16, 9],
+            |i| if i == 8 { hem } else { rings },
+            |u, v| {
+                // Drawn into soft folds where it spreads.
+                let folds = 1.0 + 0.3 * (u * 5.0 * TAU).cos() * smooth_from(0.72, v);
+                (hood.place(u, v, 16), folds * (1.12 - 0.3 * v))
+            },
+        );
         hood.lining(a, 8, (2, 7), Skin::Of(INSIDE));
         cord(a, 14, &hood.edge(), 0.0055, 4, Skin::Of(TAN));
     });
+    hood.threaded(art, 0.0115, 0.0035);
     // The thong it is tied by.
     let knot = Vec3::new(0.0, 0.066, -0.084);
     for (x, y) in [(0.02, 0.028), (-0.012, 0.022)] {
@@ -459,7 +605,13 @@ fn coif(art: &mut Art) {
             1.0,
         );
     }
-    stud(art, knot, Vec3::NEG_Z, 0.007, TAN);
+    if art.jewelled() {
+        gem(art, 6, knot, Vec3::new(0.0, 0.1, -1.0), 0.0115);
+    } else if art.fine(Rarity::Rare) {
+        stud(art, knot, Vec3::NEG_Z, 0.0135, PLATE);
+    } else {
+        stud(art, knot, Vec3::NEG_Z, 0.007, TAN);
+    }
 }
 
 /// 0 up to `from`, rising to 1 at 1.
@@ -505,6 +657,7 @@ fn hood(art: &mut Art) {
             (p + out * 0.004 + away * (0.013 - 0.016 * v), 1.0)
         });
     });
+    hood.threaded(art, 0.0185, 0.0035);
     // Laced down the throat.
     strip(
         art,
@@ -518,6 +671,13 @@ fn hood(art: &mut Art) {
         Vec3::NEG_Z,
         Skin::cut(piece_of(cut::LACING, 0.0, 0.0, 1.0, 0.5)),
         1.0,
+    );
+    clasp(
+        art,
+        6,
+        Vec3::new(0.0, 0.074, -0.0835),
+        Vec3::new(0.0, 0.2, -1.0),
+        0.0195,
     );
 }
 
@@ -566,8 +726,26 @@ fn cowl(art: &mut Art) {
                     (p + out * 0.0035, 1.0)
                 },
             );
+            // The thread follows the band on the side away from the face.
+            thread(a, [1, 6], |u, v| {
+                let u = if right {
+                    lerp(0.066, 0.079, u)
+                } else {
+                    1.0 - lerp(0.079, 0.066, u)
+                };
+                let p = hood.place(u, lerp(1.0, 6.0, v) / 9.0, 16);
+                p + Vec3::new(p.x, 0.4 * (p.y - 0.12), p.z).normalize() * 0.0035
+            });
         }
     });
+    // It is held shut at the throat.
+    clasp(
+        art,
+        6,
+        Vec3::new(0.0, 0.066, -0.1125),
+        Vec3::new(0.0, 0.12, -1.0),
+        0.021,
+    );
 }
 
 /// An arming cap of boiled leather: a close skull sewn from gores, a
@@ -594,12 +772,18 @@ fn skullcap(art: &mut Art) {
             (4.6, 1.7),
             Skin::Of(INSIDE),
         );
+        let band = bound(a, Skin::cut(cut::STITCH));
         banded(
             a,
             2,
             8,
             [[0.08, 0.0885, 0.1015, 0.0], [0.06, 0.0885, 0.1015, 0.0]],
-            Skin::cut(cut::STITCH),
+            band,
+        );
+        thread_round(
+            a,
+            16,
+            [[0.0915, 0.0872, 0.1003, 0.0], [0.0858, 0.0883, 0.1014, 0.0]],
         );
         // The seams, taped over: from brow to nape and from ear to ear.
         for across in [false, true] {
@@ -624,6 +808,13 @@ fn skullcap(art: &mut Art) {
         }
     });
     stud(art, Vec3::new(0.0, 0.166, 0.0), Vec3::Y, 0.011, PLATE);
+    clasp(
+        art,
+        6,
+        Vec3::new(0.0, 0.0735, -0.1025),
+        Vec3::new(0.0, 0.1, -1.0),
+        0.019,
+    );
     // The flaps, and the thongs hanging from them.
     art.mirrored(|a| {
         a.smooth(60.0, |a| {
@@ -668,11 +859,13 @@ fn crown(art: &mut Art) {
         let r = 0.09 + 0.16 * y * y / 0.14;
         Vec3::new(r * a.sin(), y, -r * a.cos())
     };
+    // It is all fitting: the best of them are of better gold.
+    let band = Skin::Of(Mat::new(layer::STEEL, 0.8, 0.55, 0.22)).fitted(art);
     art.smooth(30.0, |a| {
         surf_both(
             a,
             [16, 3],
-            Skin::Of(Mat::new(layer::STEEL, 0.8, 0.55, 0.22)),
+            band,
             Skin::Of(Mat::new(layer::STEEL, 0.3, 0.2, 0.1)),
             |u, v| (place(u, v), 1.15 - 0.45 * (1.0 - (2.0 * v - 1.0).abs())),
         );
@@ -701,4 +894,18 @@ fn crown(art: &mut Art) {
         };
         stud(art, out * 0.0915 + Vec3::Y * 0.034, out, 0.013, stone);
     }
+    // The one stone that is not dull, over the brow, and the thread above
+    // them all.
+    gem(
+        art,
+        6,
+        Vec3::new(0.0, 0.037, -0.0935),
+        Vec3::new(0.0, 0.05, -1.0),
+        0.0155,
+    );
+    thread(art, [16, 1], |u, v| {
+        let (y, a) = (lerp(0.067, 0.061, v), lerp(PI, -PI, u));
+        let r = 0.0925 + 0.16 * y * y / 0.14;
+        Vec3::new(r * a.sin(), y, -r * a.cos())
+    });
 }

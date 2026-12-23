@@ -10,6 +10,14 @@
 //! This file is the tailor's bench: the finishes, and the few cuts every
 //! piece is made from ([`surf`], a surface drawn by a function, does most
 //! of it). Each slot's pieces are in a file of their own.
+//!
+//! Every piece is made once for each rarity ([`super::finery`]), and most
+//! of what a better one has comes from here: [`stud`], [`cord`], [`strip`]
+//! and [`buckle`] turn whatever bare metal they are given into the metal
+//! of its fittings ([`fitted`]), and so do [`rim`] and [`gilded`] for what
+//! is painted. A piece adds where its stone is set ([`gem`], [`clasp`])
+//! and where its thread of inlay runs ([`thread`]); those build nothing on
+//! a piece that has none, so they are asked for without a thought.
 
 use super::*;
 use crate::items::Slot;
@@ -135,6 +143,14 @@ impl Skin {
         }
     }
 
+    /// The same, but if it is bare metal the metal of the piece's fittings.
+    fn fitted(self, art: &Art) -> Skin {
+        match self {
+            Skin::Of(m) => Skin::Of(fitted(art, m)),
+            painted => painted,
+        }
+    }
+
     fn uv(self, u: f32, v: f32) -> Option<[f32; 2]> {
         match self {
             Skin::Of(_) => None,
@@ -178,12 +194,145 @@ fn ease(a: f32, b: f32, x: f32) -> f32 {
 }
 
 // ---------------------------------------------------------------------------
+// What a better piece is finished with.
+
+/// What brass and gold are deepened by on armour. A broad band lying face
+/// up to the light would else come out pale, and be taken for cream paint;
+/// a weapon's fittings are small and round and need none of it.
+const OLD: Vec3 = Vec3::new(0.93, 0.84, 0.67);
+
+/// `m` in the metal of the piece's fittings, if it is a metal at all: hide,
+/// cloth and wood are the same on every rarity, but for their paint. No
+/// fitting comes out duller than it was.
+pub(super) fn fitted(art: &Art, m: Mat) -> Mat {
+    if !matches!(m.layer, layer::STEEL | layer::IRON) {
+        return m;
+    }
+    let mut fine = art.fitting(m);
+    if art.fine(Rarity::Epic) {
+        fine.tint *= OLD;
+    }
+    if m.layer == layer::STEEL {
+        let up = m.tint.max_element() / fine.tint.max_element();
+        fine.tint *= up.max(1.0);
+    }
+    fine
+}
+
+/// The metal of the fittings for a flat plate of it, darker again: the
+/// whole of it meets the light at once, with no round to carry a shade.
+fn laid_metal(art: &Art) -> Mat {
+    let m = fitted(art, BRASS);
+    Mat {
+        tint: m.tint * 0.68,
+        ..m
+    }
+}
+
+/// The picture of a riveted rim ([`cut::RIM`]) in the metal of the piece's
+/// fittings, dyed `plain` where they are plain. From the rare up, a
+/// leather piece may have this where a plain one has a sewn edge
+/// ([`bound`]).
+fn rim(art: &Art, plain: Vec3) -> Skin {
+    let was = Mat {
+        tint: plain,
+        layer: layer::WARDROBE,
+    };
+    let now = art.fitting(was);
+    let dye = if now.layer == was.layer {
+        plain
+    } else {
+        // The rim is painted as grey plate, a good deal darker than steel.
+        fitted(art, PLATE).tint * 1.95
+    };
+    Skin::Cut(cut::RIM, dye)
+}
+
+/// The edge of a leather piece: `sewn`, or bound in metal from the rare up.
+fn bound(art: &Art, sewn: Skin) -> Skin {
+    if art.fine(Rarity::Rare) {
+        rim(art, Vec3::ONE)
+    } else {
+        sewn
+    }
+}
+
+/// The last rows of a piece of mail, `plain` like the rest of it: from the
+/// rare up their rings are of the metal of the fittings, as a rich man's
+/// were.
+fn gilded(art: &Art, plain: Skin) -> Skin {
+    match plain {
+        Skin::Cut(rect, dye) if art.fine(Rarity::Rare) => {
+            Skin::Cut(rect, fitted(art, PLATE).tint * (2.2 * dye.x))
+        }
+        _ => plain,
+    }
+}
+
+/// The piece's cut stone, as [`stone`] sets one, at `at`, standing out
+/// along `out`, `r` across at its girdle, of `sides` sides: but its collar
+/// is one slope of metal, two triangles to a side, since a pair needs two
+/// and most pieces have few to spare. Nothing on a piece that has none.
+pub(super) fn gem(art: &mut Art, sides: usize, at: Vec3, out: Vec3, r: f32) {
+    if !art.jewelled() {
+        return;
+    }
+    let out = out.normalize();
+    let xf = along(at - out * 0.3 * r, at + out * 0.7 * r, r, r);
+    let collar = fitted(art, GOLD);
+    art.revolve(xf, &[(0.0, 1.45), (0.46, 1.02)], sides, 0.0, false, collar);
+    // The crown, lit from its table down to a darker girdle.
+    for (lo, hi, m) in [
+        ((0.36, 1.0), (0.82, 0.58), glows(0.7)),
+        ((0.82, 0.58), (0.82, 0.0), GLOWS),
+    ] {
+        art.revolve(xf, &[lo, hi], sides, 0.0, false, m);
+    }
+}
+
+/// A clasp for what has none on a plain piece, `r` across: a low round
+/// button of the fitting metal on a rare one, and the piece's stone in its
+/// place on what is better.
+fn clasp(art: &mut Art, sides: usize, at: Vec3, out: Vec3, r: f32) {
+    if art.jewelled() {
+        gem(art, sides, at, out, 0.72 * r);
+    } else if art.fine(Rarity::Rare) {
+        let xf = along(at, at + out.normalize() * r, r, r);
+        let m = fitted(art, PLATE);
+        art.revolve(xf, &[(0.0, 0.95), (0.42, 0.0)], 6, 0.0, false, m);
+    }
+}
+
+/// How brightly a thread of inlay glows, against the stone.
+const THREAD: f32 = 0.8;
+
+/// A thread of inlay on a legendary piece, drawn as [`surf`] draws a
+/// surface: a narrow band lying just proud of the cloth or the plate. Cut
+/// it into the cells the stuff under it is cut into, or it will sink.
+fn thread(art: &mut Art, cells: [usize; 2], f: impl Fn(f32, f32) -> Vec3) {
+    if art.inlaid() {
+        surf(art, cells, Skin::Of(glows(THREAD)), |u, v| (f(u, v), 1.0));
+    }
+}
+
+// ---------------------------------------------------------------------------
 // The cuts.
 
 /// A surface of `nu` by `nv` cells drawn by `f`, which gives the place and
 /// the shade (1 for none) at the fractions `u` across it, to the right of
 /// whoever looks at its face, and `v` down it.
-fn surf(art: &mut Art, [nu, nv]: [usize; 2], skin: Skin, f: impl Fn(f32, f32) -> (Vec3, f32)) {
+fn surf(art: &mut Art, cells: [usize; 2], skin: Skin, f: impl Fn(f32, f32) -> (Vec3, f32)) {
+    surf_by(art, cells, |_| skin, f);
+}
+
+/// [`surf`], each row of cells down it covered with what `skin` gives for
+/// it. A patch still goes once over the whole.
+fn surf_by(
+    art: &mut Art,
+    [nu, nv]: [usize; 2],
+    skin: impl Fn(usize) -> Skin,
+    f: impl Fn(f32, f32) -> (Vec3, f32),
+) {
     let grid: Vec<Vec<(Vec3, f32, f32, f32)>> = (0..=nv)
         .map(|i| {
             (0..=nu)
@@ -195,8 +344,9 @@ fn surf(art: &mut Art, [nu, nv]: [usize; 2], skin: Skin, f: impl Fn(f32, f32) ->
                 .collect()
         })
         .collect();
-    let m = skin.mat();
     for i in 0..nv {
+        let skin = skin(i);
+        let m = skin.mat();
         for j in 0..nu {
             let c = [
                 grid[i + 1][j],
@@ -274,7 +424,8 @@ fn at(points: &[(f32, f32)], x: f32) -> f32 {
 }
 
 /// A flat strip lying along the curve through `path`, `half` wide either
-/// side of it, its face to `face`. A patch runs its length along it.
+/// side of it, its face to `face`. A patch runs its length along it; bare
+/// metal is a fitting.
 fn strip(
     art: &mut Art,
     pieces: usize,
@@ -284,6 +435,7 @@ fn strip(
     skin: Skin,
     shade: f32,
 ) {
+    let skin = skin.fitted(art);
     surf(art, [1, pieces], skin, |u, v| {
         let p = curve(path, v);
         let d = (curve(path, v + 0.02) - curve(path, v - 0.02)).normalize();
@@ -294,8 +446,10 @@ fn strip(
     });
 }
 
-/// A round cord along the curve through `path`, `r` thick.
+/// A round cord along the curve through `path`, `r` thick. One of bare
+/// metal is a turned edge, and so a fitting.
 fn cord(art: &mut Art, pieces: usize, path: &[Vec3], r: f32, sides: usize, skin: Skin) {
+    let skin = skin.fitted(art);
     let hint = Vec3::new(0.31, 0.43, 0.85);
     surf(art, [sides, pieces], skin, |u, v| {
         let p = curve(path, v);
@@ -307,8 +461,10 @@ fn cord(art: &mut Art, pieces: usize, path: &[Vec3], r: f32, sides: usize, skin:
     });
 }
 
-/// The head of a rivet or a stud standing on `p`, out along `n`.
+/// The head of a rivet or a stud standing on `p`, out along `n`: a
+/// fitting, if it is of metal.
 fn stud(art: &mut Art, p: Vec3, n: Vec3, r: f32, m: Mat) {
+    let m = fitted(art, m);
     let x = n.any_orthonormal_vector();
     let z = n.cross(x);
     let ring = |k: usize| {
@@ -321,7 +477,10 @@ fn stud(art: &mut Art, p: Vec3, n: Vec3, r: f32, m: Mat) {
 }
 
 /// A buckle on its strap at `p`, facing `n`, the strap running along
-/// `run`, `size` the length of its picture.
+/// `run`, `size` the length of its picture. The small ones are no more than
+/// painted, and the paint is as fine as the rarity. On an epic piece and
+/// better, one big enough to be seen is a plate of the fitting metal with
+/// the stone set in the middle of it.
 fn buckle(art: &mut Art, p: Vec3, n: Vec3, run: Vec3, size: f32) {
     let down = run.cross(n).normalize();
     let (a, b) = (run.normalize() * size * 0.5, down * size * 0.43);
@@ -336,6 +495,24 @@ fn buckle(art: &mut Art, p: Vec3, n: Vec3, run: Vec3, size: f32) {
     surf(art, [1, 1], Skin::cut(cut::BUCKLE), |u, v| {
         (p + lift + a * (2.0 * u - 1.0) + b * (2.0 * v - 1.0), 1.0)
     });
+    if size < 0.045 || !art.jewelled() {
+        return;
+    }
+    // It lies over the painted one, its four sides sloped up to the stone so
+    // that each takes the light its own way.
+    let m = laid_metal(art);
+    let n = n.normalize();
+    let ring = |s: f32, t: f32, high: f32| {
+        [(-1.0, 1.0), (1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)]
+            .map(|(x, y)| p + lift + a * (s * x - 0.1) + b * (t * y) + n * (high * size))
+    };
+    let (outer, inner) = (ring(0.68, 0.94, 0.012), ring(0.3, 0.42, 0.05));
+    for k in 0..4 {
+        let l = (k + 1) % 4;
+        art.quad([outer[k], outer[l], inner[l], inner[k]], m);
+    }
+    let middle = p + lift - a * 0.1 + n * (0.02 * size);
+    gem(art, 5, middle, n, 0.25 * size);
 }
 
 /// Runs `f`, which models a thing standing and facing -Z, and lays it down
@@ -446,11 +623,16 @@ impl Tube<'_> {
         surf(art, cells, skin, |u, v| {
             let t = lerp(t0, t1, v);
             let lift = fold(u, t);
-            // The sides turn away into their own shadow on the floor.
-            let turned = 1.0 - 0.5 * (2.0 * u - 1.0).abs().powi(4);
-            let shade = turned * (1.0 + 55.0 * lift).clamp(0.45, 1.5);
-            (self.place(u, t, proud + lift), shade)
+            (self.place(u, t, proud + lift), self.shade(u, lift))
         });
+    }
+
+    /// How light its front is at `u` across it, where it is lifted by
+    /// `lift`.
+    fn shade(&self, u: f32, lift: f32) -> f32 {
+        // The sides turn away into their own shadow on the floor.
+        let turned = 1.0 - 0.5 * (2.0 * u - 1.0).abs().powi(4);
+        turned * (1.0 + 55.0 * lift).clamp(0.45, 1.5)
     }
 
     /// `count` steel lames down it from `t0` to `t1`, each standing out
@@ -485,6 +667,7 @@ impl Tube<'_> {
             .map(|w| w[0].distance(w[1]))
             .sum::<f32>();
         let dt = half / length;
+        let skin = skin.fitted(art);
         surf(art, [5, 1], skin, |u, v| {
             let turned = 1.0 - 0.4 * (2.0 * u - 1.0).abs().powi(4);
             (self.place(u, lerp(t - dt, t + dt, v), proud), turned)

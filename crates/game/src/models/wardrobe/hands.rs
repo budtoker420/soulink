@@ -101,25 +101,33 @@ fn gauntlets(art: &mut Art) {
                     flat,
                 );
                 // The bell, drawn to a point up the arm.
-                surf(a, [8, 3], Skin::Of(PLATE), |u, v| {
-                    let t = lerp(0.46, 1.0, v);
-                    let mut p = hand.place(u, t, 0.004);
+                let bell = |u: f32, v: f32, proud: f32| {
+                    let mut p = hand.place(u, lerp(0.46, 1.0, v), proud);
                     p.y -= 0.018 * (PI * u).sin().powi(3) * v;
+                    p
+                };
+                thread(a, [8, 1], |u, v| bell(u, lerp(0.755, 0.805, v), 0.007));
+                surf(a, [8, 3], Skin::Of(PLATE), |u, v| {
+                    let p = bell(u, v, 0.004);
                     let turned = 1.0 - 0.45 * (2.0 * u - 1.0).powi(4);
                     let keel = 0.35 * (1.0 - ((u - 0.5).abs() * 9.0).min(1.0));
                     (p, turned * (0.75 + 0.45 * v + keel))
                 });
-                surf(
-                    a,
-                    [8, 1],
-                    Skin::Cut(cut::RIM, Vec3::new(1.5, 1.1, 0.55)),
-                    |u, v| {
-                        let mut p = hand.place(u, lerp(0.99, 0.92, v), 0.007);
-                        p.y -= 0.018 * (PI * u).sin().powi(3);
-                        (p, 1.0)
-                    },
-                );
+                let edge = rim(a, Vec3::new(1.5, 1.1, 0.55));
+                surf(a, [8, 1], edge, |u, v| {
+                    let mut p = hand.place(u, lerp(0.99, 0.92, v), 0.007);
+                    p.y -= 0.018 * (PI * u).sin().powi(3);
+                    (p, 1.0)
+                });
             });
+            // The stone, on the bell's keel over the wrist.
+            gem(
+                a,
+                5,
+                hand.place(0.5, 0.66, 0.005) - Vec3::Y * 0.006,
+                Vec3::new(0.0, 0.2, -1.0),
+                0.0125,
+            );
             for (x, _, _) in FINGERS {
                 stud(a, Vec3::new(x, 0.046, -0.019), Vec3::NEG_Z, 0.0088, BRASS);
             }
@@ -154,8 +162,10 @@ fn vambraces(art: &mut Art) {
                         turned * (if k == 0 { 1.3 } else { 0.8 }),
                     )
                 });
-                arm.front(a, [8, 1], (0.9, 1.0), 0.004, Skin::cut(cut::RIM), flat);
+                let edge = rim(a, Vec3::ONE);
+                arm.front(a, [8, 1], (0.9, 1.0), 0.004, edge, flat);
             });
+            thread(a, [10, 1], |u, v| arm.place(u, lerp(0.83, 0.862, v), 0.005));
             arm.strapped(a, 0.42, 0.0085, 0.005, true, Skin::Of(TAN));
             arm.strapped(a, 0.72, 0.0085, 0.005, true, Skin::Of(TAN));
             // The cop at the elbow, and its wing standing out to the side.
@@ -188,7 +198,12 @@ fn vambraces(art: &mut Art) {
                     )
                 });
             });
-            stud(a, Vec3::new(0.0, 0.112, -0.065), Vec3::NEG_Z, 0.013, BRASS);
+            let cop = Vec3::new(0.0, 0.112, -0.065);
+            if a.jewelled() {
+                gem(a, 6, cop, Vec3::NEG_Z, 0.0135);
+            } else {
+                stud(a, cop, Vec3::NEG_Z, 0.013, BRASS);
+            }
         });
     });
 }
@@ -220,19 +235,21 @@ fn bracers(art: &mut Art) {
                         (p, 1.35 - 0.5 * (2.0 * u - 1.0).powi(4))
                     },
                 );
+                let edge = bound(a, Skin::dyed(cut::STITCH, 1.3, 1.15, 1.0));
                 for (t0, t1, lift) in [(0.0, 0.1, 1.0), (0.9, 1.0, 0.0)] {
-                    surf(
-                        a,
-                        [8, 1],
-                        Skin::dyed(cut::STITCH, 1.3, 1.15, 1.0),
-                        |u, v| {
-                            let mut p = arm.place(u, lerp(t0, t1, v), 0.004);
-                            p.y += 0.02 * (PI * u).sin().powi(2) * lift;
-                            (p, 1.2 - 0.4 * (2.0 * u - 1.0).powi(4))
-                        },
-                    );
+                    surf(a, [8, 1], edge, |u, v| {
+                        let mut p = arm.place(u, lerp(t0, t1, v), 0.004);
+                        p.y += 0.02 * (PI * u).sin().powi(2) * lift;
+                        (p, 1.2 - 0.4 * (2.0 * u - 1.0).powi(4))
+                    });
                 }
+                thread(a, [10, 1], |u, v| {
+                    let t = lerp(0.125, 0.15, v);
+                    let up = 0.02 * (PI * u).sin().powi(2) * (1.0 - t);
+                    arm.place(u, t, 0.003) + Vec3::Y * up
+                });
             });
+            clasp(a, 6, arm.place(0.5, 0.505, 0.001), Vec3::NEG_Z, 0.0195);
             for t in [0.27, 0.74] {
                 arm.strapped(a, t, 0.011, 0.005, true, Skin::Of(TAN));
                 // The strap's end, standing off to the side.
@@ -297,7 +314,12 @@ fn mitts(art: &mut Art) {
                 hand.front(a, [8, 3], (0.62, 1.0), 0.003, Skin::Of(HIDE), |u, t| {
                     0.005 * (u * 7.0 * PI).cos() * (t - 0.6)
                 });
-                hand.front(a, [8, 1], (0.92, 1.0), 0.005, Skin::cut(cut::STITCH), flat);
+                let edge = bound(a, Skin::cut(cut::STITCH));
+                hand.front(a, [8, 1], (0.92, 1.0), 0.005, edge, flat);
+            });
+            thread(a, [8, 1], |u, v| {
+                let t = lerp(0.868, 0.892, v);
+                hand.place(u, t, 0.0045 + 0.005 * (u * 7.0 * PI).cos() * (t - 0.6))
             });
             hand.strapped(a, 0.68, 0.006, 0.006, false, Skin::Of(TAN));
             for (dx, dy) in [(0.012, -0.05), (-0.01, -0.056)] {
@@ -316,6 +338,7 @@ fn mitts(art: &mut Art) {
                     1.3,
                 );
             }
+            clasp(a, 6, hand.place(0.5, 0.68, 0.008), Vec3::NEG_Z, 0.0185);
             hand.mouth(a, 6);
         });
     });
@@ -341,18 +364,33 @@ fn gloves(art: &mut Art) {
                 fingers(a, 0.05, [4, 3], TAN, |v| {
                     1.2 - 0.25 * (v * 3.0 * PI).cos().abs()
                 });
-                hand.front(a, [8, 5], (0.0, 0.92), 0.0, Skin::Of(TAN), |u, t| {
+                // The last of it is out of sight under the cuff, and is left
+                // out to make room for what shuts the cuff of a better pair.
+                let (rows, foot) = if a.fine(Rarity::Rare) {
+                    (4, 0.736)
+                } else {
+                    (5, 0.92)
+                };
+                hand.front(a, [8, rows], (0.0, foot), 0.0, Skin::Of(TAN), |u, t| {
                     // Creased across the wrist.
                     let wrist = 1.0 - ((t - 0.5).abs() * 5.0).min(1.0);
                     0.0035 * (t * 60.0).sin() * wrist + 0.001 * (u * 6.0).sin()
                 });
                 // The turned cuff, wider than the wrist it folds back over.
-                surf(a, [8, 2], Skin::Of(RED_HIDE), |u, v| {
+                let cuff = |u: f32, v: f32| {
                     let mut p = hand.place(u, lerp(0.7, 1.0, v), 0.011 - 0.005 * v);
                     p.y += 0.008 * (PI * u * 2.0).cos().abs() * (1.0 - v);
-                    (p, 1.35 - 0.45 * (2.0 * u - 1.0).powi(4))
+                    p
+                };
+                surf(a, [8, 2], Skin::Of(RED_HIDE), |u, v| {
+                    (cuff(u, v), 1.35 - 0.45 * (2.0 * u - 1.0).powi(4))
+                });
+                thread(a, [8, 1], |u, v| {
+                    let p = cuff(u, lerp(0.82, 0.93, v));
+                    p + Vec3::new(0.04 * p.x, 0.0, -0.0015)
                 });
             });
+            clasp(a, 6, hand.place(0.5, 0.815, 0.0095), Vec3::NEG_Z, 0.0175);
             // Three points sewn down the back, from between the knuckles.
             for (x, y) in [(0.017, 0.048), (0.0, 0.052), (-0.017, 0.048)] {
                 strip(
@@ -396,6 +434,15 @@ fn wraps(art: &mut Art) {
                 for k in 0..6 {
                     let t = k as f32 / 6.0;
                     let slant = if k % 2 == 0 { 0.045 } else { -0.05 };
+                    if k == 4 {
+                        // One turn of a better pair is edged with inlay.
+                        thread(a, [7, 1], |u, v| {
+                            let across = slant * (2.0 * u - 1.0);
+                            let v = lerp(0.72, 0.9, v);
+                            let t = t + 0.2 * v + across * (0.3 + v);
+                            hand.place(u, t, 0.0025 + 0.004 * v)
+                        });
+                    }
                     let part = piece_of(cut::WINDING, 0.0, 0.25 * (k % 4) as f32, 1.0, 0.25);
                     surf(a, [7, 2], Skin::Cut(part, linen), |u, v| {
                         let across = slant * (2.0 * u - 1.0);
@@ -426,11 +473,13 @@ fn wraps(art: &mut Art) {
                 );
             });
             // The dark hollows the fingers and thumb came out of.
-            for (c, r, up) in [
-                (Vec3::new(0.0, 0.083, 0.0), 0.04, 0.022),
-                (Vec3::new(0.0545, 0.0535, -0.002), 0.0155, 0.017),
+            // The thumb's is small enough to spare a little for a clasp.
+            let round = if a.fine(Rarity::Rare) { 4 } else { 6 };
+            for (c, r, up, sides) in [
+                (Vec3::new(0.0, 0.083, 0.0), 0.04, 0.022, 6),
+                (Vec3::new(0.0545, 0.0535, -0.002), 0.0155, 0.017, round),
             ] {
-                surf(a, [6, 1], Skin::Of(INSIDE), |u, v| {
+                surf(a, [sides, 1], Skin::Of(INSIDE), |u, v| {
                     let (sin, cos) = (PI * u).sin_cos();
                     (
                         c + Vec3::new(r * cos, 0.004 * v, -up * sin * (1.0 - v)),
@@ -438,6 +487,8 @@ fn wraps(art: &mut Art) {
                     )
                 });
             }
+            // Pinned at the wrist.
+            clasp(a, 6, hand.place(0.5, 0.6, 0.0055), Vec3::NEG_Z, 0.019);
             // The loose end, off across the floor.
             let tail = [
                 hand.place(0.3, 0.86, 0.007),
@@ -480,6 +531,10 @@ fn cuffs(art: &mut Art) {
                 arm.front(a, [12, 5], (0.0, 1.0), 0.0, Skin::Of(PLUM), |u, t| {
                     0.005 * (u * 9.0 * PI).cos() * t
                 });
+                thread(a, [12, 1], |u, v| {
+                    let t = lerp(0.735, 0.765, v);
+                    arm.place(u, t, 0.003 + 0.005 * (u * 9.0 * PI).cos() * t)
+                });
                 arm.front(
                     a,
                     [10, 1],
@@ -518,6 +573,7 @@ fn cuffs(art: &mut Art) {
                     )
                 });
             });
+            clasp(a, 6, arm.place(0.5, 0.885, 0.006), Vec3::NEG_Z, 0.021);
             arm.mouth(a, 8);
         });
     });

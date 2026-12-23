@@ -64,7 +64,18 @@ impl Coat<'_> {
     /// The whole front. `fold` gives how far the stuff is lifted at (`s`,
     /// `y`), and it is shaded for that and for turning under at the sides.
     fn front(&self, art: &mut Art, cells: [usize; 2], skin: Skin, fold: impl Fn(f32, f32) -> f32) {
-        surf(art, cells, skin, |u, v| {
+        self.front_by(art, cells, |_| skin, fold);
+    }
+
+    /// [`Coat::front`], each row of it in what `skin` gives.
+    fn front_by(
+        &self,
+        art: &mut Art,
+        cells: [usize; 2],
+        skin: impl Fn(usize) -> Skin,
+        fold: impl Fn(f32, f32) -> f32,
+    ) {
+        surf_by(art, cells, skin, |u, v| {
             let p = self.place(u, v, 0.0);
             let s = 1.0 - 2.0 * u;
             let lift = fold(s, p.y);
@@ -112,6 +123,23 @@ impl Coat<'_> {
                 Vec3::new(s * half, lerp(top, foot, v), -0.012 + 0.008 * v),
                 1.5 - 0.9 * v,
             )
+        });
+    }
+
+    /// A thread of inlay right across it from `v0` to `v1` of the way
+    /// down, `proud` of the cloth and of its folds, in as many `cells` as
+    /// the cloth is.
+    fn threaded(
+        &self,
+        art: &mut Art,
+        cells: usize,
+        (v0, v1): (f32, f32),
+        proud: f32,
+        fold: impl Fn(f32, f32) -> f32,
+    ) {
+        thread(art, [cells, 1], |u, v| {
+            let p = self.place(u, lerp(v0, v1, v), proud);
+            p - Vec3::Z * fold(1.0 - 2.0 * u, p.y)
         });
     }
 
@@ -193,6 +221,18 @@ fn cuirass(art: &mut Art) {
             });
         }
     });
+    // Under the neck, clear of its turned edge, and the stone below that on
+    // the keel.
+    thread(art, [8, 1], |u, v| {
+        coat.place(lerp(3.0, 11.0, u) / 14.0, lerp(0.071, 0.1, v), 0.004)
+    });
+    gem(
+        art,
+        6,
+        coat.at_height(0.0, 0.086, 0.0015),
+        Vec3::new(0.0, 0.15, -1.0),
+        0.0165,
+    );
     // Straps over the shoulders, buckled in front.
     art.mirrored(|a| {
         strip(
@@ -243,7 +283,7 @@ fn breastplate(art: &mut Art) {
             (p, 1.9 + 1.5 * ridge.powi(4) - 0.7 * s.powi(4) - 0.5 * v)
         });
     });
-    let rim = |a: &mut Art, points: &[Vec3], n: usize| {
+    let turned = |a: &mut Art, points: &[Vec3], n: usize| {
         cord(a, n, points, 0.007, 4, Skin::Of(PLATE));
     };
     art.smooth(80.0, |a| {
@@ -256,18 +296,19 @@ fn breastplate(art: &mut Art) {
                 })
                 .collect()
         };
-        rim(a, &across(0.0, 8), 8);
+        turned(a, &across(0.0, 8), 8);
         a.mirrored(|a| {
             let edge: Vec<Vec3> = [0.146, 0.122, 0.1, 0.072, 0.046]
                 .iter()
                 .map(|&y| coat.at_height(0.985, y, 0.004))
                 .collect();
-            rim(a, &edge, 6);
+            turned(a, &edge, 6);
         });
     });
     // The flange at the waist.
     art.smooth(40.0, |a| {
-        surf(a, [12, 1], Skin::cut(cut::RIM), |u, v| {
+        let flange = rim(a, Vec3::ONE);
+        surf(a, [12, 1], flange, |u, v| {
             let s = 1.0 - 2.0 * u;
             let p = coat.place(u, 0.97, 0.0);
             let ridge = (1.0 - s.abs() * 1.6).max(0.0);
@@ -276,6 +317,18 @@ fn breastplate(art: &mut Art) {
                 1.3,
             )
         });
+    });
+    // The stone sits on the ridge, and the thread runs down the edge of it.
+    gem(
+        art,
+        6,
+        coat.at_height(0.0, 0.062, 0.028),
+        Vec3::new(0.0, 0.1, -1.0),
+        0.0165,
+    );
+    thread(art, [1, 6], |u, v| {
+        let y = lerp(0.034, -0.082, v);
+        coat.at_height(0.0, y, 0.0315) + Vec3::X * (0.0036 * (1.0 - 2.0 * u))
     });
     // Its straps: two up from the shoulders, two out from the waist.
     art.mirrored(|a| {
@@ -332,13 +385,16 @@ fn breastplate(art: &mut Art) {
 /// A mail shirt's sleeve, its mouth dark, hanging out from the shoulder.
 fn mail_sleeve(art: &mut Art, sleeve: &Tube<'_>, rows: usize, length: f32) {
     art.smooth(60.0, |a| {
-        sleeve.front(
+        let rings = mail(0.13, length, 1.0);
+        let hem = gilded(a, rings);
+        surf_by(
             a,
             [6, rows],
-            (0.0, 1.0),
-            0.0,
-            mail(0.13, length, 1.0),
-            |u, t| 0.004 * (t * 9.0 + u * 2.0).sin() * t,
+            |i| if i + 1 == rows { hem } else { rings },
+            |u, t| {
+                let lift = 0.004 * (t * 9.0 + u * 2.0).sin() * t;
+                (sleeve.place(u, t, lift), sleeve.shade(u, lift))
+            },
         );
     });
     sleeve.mouth(art, 5);
@@ -360,17 +416,23 @@ fn hauberk(art: &mut Art) {
         hem: (-0.2, -0.214),
     };
     art.smooth(62.0, |a| {
-        coat.front(
-            a,
-            [16, 8],
-            mail(0.3, 0.42, 1.0),
-            skirts(0.04, -0.2, 5.0, 0.008),
-        );
+        let rings = mail(0.3, 0.42, 1.0);
+        let hem = gilded(a, rings);
+        let folds = skirts(0.04, -0.2, 5.0, 0.008);
+        coat.front_by(a, [16, 8], |i| if i == 7 { hem } else { rings }, &folds);
+        coat.threaded(a, 16, (0.845, 0.863), 0.0035, &folds);
         coat.nape(a, Skin::Of(INSIDE));
         coat.collar(a, 0.0065, Skin::Of(TAN));
     });
     slit(art, &coat, (-0.03, -0.206), 0.02);
     slit(art, &coat, (0.19, 0.13), 0.008);
+    clasp(
+        art,
+        6,
+        coat.at_height(0.0, 0.128, 0.0075),
+        Vec3::new(0.0, 0.1, -1.0),
+        0.0265,
+    );
     art.mirrored(|a| {
         let sleeve = Tube {
             path: &[
@@ -413,23 +475,34 @@ fn haubergeon(art: &mut Art) {
     };
     const ACROSS: usize = 18;
     art.smooth(62.0, |a| {
-        surf(a, [ACROSS, 7], mail(0.29, 0.29, 1.05), |u, v| {
-            let k = (u * ACROSS as f32).round() as usize;
-            let mut p = coat.place(u, v, 0.0);
-            if v > 0.999 && k % 2 == 1 {
-                p.y -= 0.026;
-            }
-            let s = 1.0 - 2.0 * u;
-            let fold = 0.005 * (s * 5.0 * PI).cos() * ease(-0.04, -0.13, p.y);
-            p.z -= fold;
-            (p, (1.0 - 0.45 * s.powi(6)) * (1.0 + 50.0 * fold))
-        });
+        let rings = mail(0.29, 0.29, 1.05);
+        let hem = gilded(a, rings);
+        let folds = |s: f32, y: f32| 0.005 * (s * 5.0 * PI).cos() * ease(-0.04, -0.13, y);
+        surf_by(
+            a,
+            [ACROSS, 7],
+            |i| if i == 6 { hem } else { rings },
+            |u, v| {
+                let k = (u * ACROSS as f32).round() as usize;
+                let mut p = coat.place(u, v, 0.0);
+                if v > 0.999 && k % 2 == 1 {
+                    p.y -= 0.026;
+                }
+                let s = 1.0 - 2.0 * u;
+                let fold = folds(s, p.y);
+                p.z -= fold;
+                (p, (1.0 - 0.45 * s.powi(6)) * (1.0 + 50.0 * fold))
+            },
+        );
+        coat.threaded(a, ACROSS, (0.824, 0.848), 0.0035, folds);
         coat.nape(a, Skin::Of(INSIDE));
         coat.collar(a, 0.007, Skin::Of(RED_HIDE));
         coat.girdled(a, 10, (-0.022, -0.054), 0.006, Skin::Of(HIDE));
     });
     let at_belt = coat.at_height(0.0, -0.038, 0.007);
-    buckle(art, at_belt, Vec3::NEG_Z, Vec3::NEG_X, 0.05);
+    // A jewelled one's is the bigger for its stone.
+    let size = if art.jewelled() { 0.062 } else { 0.05 };
+    buckle(art, at_belt, Vec3::NEG_Z, Vec3::NEG_X, size);
     for s in [0.72, 0.5, -0.5, -0.72] {
         stud(
             art,
@@ -501,7 +574,19 @@ fn brigandine(art: &mut Art) {
         }
         // The front edge that laps over the other.
         coat.upright(a, 5, (0.128, -0.066), (0.03, 0.007), 0.004, Skin::Of(HIDE));
+        thread(a, [14, 1], |u, v| {
+            let p = coat.at_height(1.0 - 2.0 * u, lerp(-0.0545, -0.0605, v), 0.0035);
+            p * Vec3::new(1.01, 1.0, 1.0)
+        });
     });
+    // The stone holds the topmost shut in its buckle's stead.
+    gem(
+        art,
+        6,
+        coat.at_height(-0.02, 0.092, 0.0115),
+        Vec3::new(0.0, 0.1, -1.0),
+        0.0155,
+    );
     for y in [0.092, 0.036, -0.02] {
         let p = coat.at_height(-0.02, y, 0.008);
         let line = [
@@ -511,7 +596,9 @@ fn brigandine(art: &mut Art) {
             p - Vec3::X * 0.052,
         ];
         strip(art, 3, &line, 0.0105, Vec3::NEG_Z, Skin::Of(HIDE), 1.2);
-        buckle(art, p, Vec3::NEG_Z, Vec3::NEG_X, 0.032);
+        if y < 0.09 || !art.jewelled() {
+            buckle(art, p, Vec3::NEG_Z, Vec3::NEG_X, 0.032);
+        }
     }
 }
 
@@ -592,7 +679,15 @@ fn gambeson(art: &mut Art) {
             let p = coat.place(u, lerp(0.955, 1.0, v), 0.0125);
             (p, 1.0 - 0.4 * (1.0 - 2.0 * u).powi(6))
         });
+        coat.threaded(a, 14, (0.932, 0.947), 0.0125, flat);
     });
+    clasp(
+        art,
+        6,
+        Vec3::new(0.0, 0.176, -0.0565),
+        Vec3::new(0.0, 0.2, -1.0),
+        0.022,
+    );
 }
 
 /// A monk's vestment: a padded ochre coat crossed over the breast and
@@ -631,14 +726,22 @@ fn vestment(art: &mut Art) {
                 0.0095,
             ),
         ] {
-            surf(a, [2, 5], Skin::Of(MADDER), |u, v| {
+            let border = |across: f32, v: f32, proud: f32| {
                 let c = from.lerp(to, v) - Vec3::Y * (0.022 * (PI * v).sin());
                 let right = Vec3::new(-0.9, -0.42 * from.x.signum(), 0.0);
-                let q = c + right * (0.013 * (2.0 * u - 1.0));
+                let q = c + right * (0.013 * across);
                 let s = q.x / coat.at_height(1.0, q.y, 0.0).x;
                 let mut p = coat.at_height(s, q.y, proud);
                 p.x = q.x;
-                (p, 1.35 - 0.5 * (2.0 * u - 1.0).abs())
+                p
+            };
+            surf(a, [2, 5], Skin::Of(MADDER), |u, v| {
+                let across = 2.0 * u - 1.0;
+                (border(across, v, proud), 1.35 - 0.5 * across.abs())
+            });
+            // Down the middle of either, as far as they are seen.
+            thread(a, [2, 5], |u, v| {
+                border(0.3 * (2.0 * u - 1.0), v, proud + 0.0015)
             });
         }
         // Shoulders quilted for the staff to lie on.
@@ -684,6 +787,14 @@ fn vestment(art: &mut Art) {
             );
         }
     });
+    // What pins the sash, beside its knot.
+    clasp(
+        art,
+        6,
+        coat.at_height(-0.14, 0.013, 0.013),
+        Vec3::NEG_Z,
+        0.0265,
+    );
     let knot = coat.at_height(0.3, 0.006, 0.016);
     art.ball(
         knot,
@@ -770,6 +881,10 @@ fn jerkin(art: &mut Art) {
             });
         }
         coat.girdled(a, 10, (-0.052, -0.076), 0.004, Skin::cut(cut::STITCH));
+        thread(a, [14, 1], |u, v| {
+            let p = coat.at_height(1.0 - 2.0 * u, lerp(-0.043, -0.0485, v), 0.0055);
+            p * Vec3::new(1.01, 1.0, 1.0)
+        });
         // The wings.
         a.mirrored(|a| {
             surf(a, [1, 4], Skin::along(cut::STITCH), |u, v| {
@@ -793,6 +908,27 @@ fn jerkin(art: &mut Art) {
             Skin::dyed(cut::LACING, 1.4, 1.2, 1.0),
         );
     });
+    // A plain one has not a scrap of metal on it. A better one is clasped
+    // at the throat, over the lacing, and studded along its girdle.
+    clasp(
+        art,
+        6,
+        coat.at_height(0.0, 0.119, 0.006),
+        Vec3::new(0.0, 0.1, -1.0),
+        0.022,
+    );
+    if art.fine(Rarity::Rare) {
+        for s in [0.78, 0.47, -0.47, -0.78] {
+            let p = coat.at_height(s, -0.064, 0.004);
+            stud(
+                art,
+                p,
+                Vec3::new(0.5 * s, 0.0, -1.0).normalize(),
+                0.0085,
+                PLATE,
+            );
+        }
+    }
 }
 
 /// A doublet: a close coat of fine green-dyed hide, buttoned from throat
@@ -827,6 +963,12 @@ fn doublet(art: &mut Art) {
                 (1.1 + 40.0 * flute) * (0.65 + 0.4 * v),
             )
         });
+        thread(a, [12, 1], |u, v| {
+            let (s, v) = (1.0 - 2.0 * u, lerp(0.8, 0.9, v));
+            let p = coat.at_height(s, -0.058 - 0.012 * (1.0 - s * s), 0.005);
+            let flute = 0.007 * (s * 6.0 * PI).cos() * v;
+            p + Vec3::new(s * 0.052, -0.058, 0.014) * v - Vec3::Z * flute
+        });
         coat.girdled(a, 6, (-0.05, -0.068), 0.005, Skin::cut(cut::STITCH));
         coat.upright(
             a,
@@ -855,9 +997,12 @@ fn doublet(art: &mut Art) {
             )
         };
         surf(a, [14, 1], Skin::Of(LINEN), frill);
+        // In the dark in there two pieces do as well as six, and a clasp
+        // has to be found room for.
+        let sides = if a.fine(Rarity::Rare) { 2 } else { 6 };
         lining(
             a,
-            6,
+            sides,
             &[[0.212, 0.044, 0.004, -0.012], [0.176, 0.04, 0.012, -0.012]],
             (PI / 2.0, -PI / 2.0),
             Skin::Of(INSIDE),
@@ -894,6 +1039,13 @@ fn doublet(art: &mut Art) {
             sleeve.mouth(a, 4);
         });
     });
+    clasp(
+        art,
+        6,
+        Vec3::new(0.0, 0.171, -0.0535),
+        Vec3::new(0.0, 0.2, -1.0),
+        0.023,
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -937,6 +1089,7 @@ fn robe(art: &mut Art) {
                 )
             });
         }
+        coat.threaded(a, 12, (0.916, 0.931), 0.006, &folds);
         coat.collar(a, 0.006, Skin::Of(BRASS));
         coat.girdled(a, 6, (0.062, 0.036), 0.007, Skin::Of(MADDER));
         a.mirrored(|a| {
@@ -990,13 +1143,13 @@ fn robe(art: &mut Art) {
             1.2,
         );
     }
-    stud(
-        art,
-        coat.at_height(0.02, 0.048, 0.009),
-        Vec3::NEG_Z,
-        0.016,
-        MADDER,
-    );
+    // The knot of it, which is a clasp on a better one.
+    let knot = coat.at_height(0.02, 0.048, 0.009);
+    if art.fine(Rarity::Rare) {
+        clasp(art, 6, knot, Vec3::NEG_Z, 0.0265);
+    } else {
+        stud(art, knot, Vec3::NEG_Z, 0.016, MADDER);
+    }
 }
 
 /// A habit: a friar's plain brown gown, its hood thrown back round the
@@ -1016,7 +1169,9 @@ fn habit(art: &mut Art) {
         hem: (-0.236, -0.23),
     };
     art.smooth(64.0, |a| {
-        coat.front(a, [12, 7], Skin::Of(BROWN), skirts(0.06, -0.2, 5.0, 0.01));
+        let folds = skirts(0.06, -0.2, 5.0, 0.01);
+        coat.front(a, [12, 7], Skin::Of(BROWN), &folds);
+        coat.threaded(a, 12, (0.922, 0.938), 0.0035, &folds);
         coat.nape(a, Skin::Of(INSIDE));
         // The hood, a heavy roll round the neck, its point behind.
         let roll: Vec<Vec3> = [
@@ -1061,6 +1216,14 @@ fn habit(art: &mut Art) {
             sleeve.mouth(a, 4);
         });
     });
+    // A better one's hood is pinned at the throat.
+    clasp(
+        art,
+        6,
+        Vec3::new(0.0, 0.158, -0.0815),
+        Vec3::new(0.0, 0.15, -1.0),
+        0.027,
+    );
     // The rope's ends, a knot for each vow.
     let top = coat.at_height(0.26, 0.012, 0.014);
     for (x, y) in [(0.03, -0.14), (0.052, -0.116)] {

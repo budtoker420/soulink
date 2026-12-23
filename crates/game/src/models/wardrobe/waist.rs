@@ -68,6 +68,7 @@ fn tablet(
     skin: Skin,
     edge: Mat,
 ) {
+    let edge = fitted(art, edge);
     let (p, out) = round_at(round, a, y, 0.001);
     let right = Vec3::Y.cross(out);
     let corner =
@@ -122,6 +123,7 @@ fn girdle(art: &mut Art) {
         );
     }
     // The clasp: a boss in a ring, steel in brass.
+    let brass = fitted(art, BRASS);
     art.smooth(50.0, |a| {
         a.lathe(
             Affine3A::from_rotation_translation(
@@ -131,7 +133,7 @@ fn girdle(art: &mut Art) {
             &[(0.0, 0.042), (0.01, 0.042), (0.013, 0.034)],
             14,
             0.0,
-            BRASS,
+            brass,
         );
         a.lathe(
             Affine3A::from_rotation_translation(
@@ -144,6 +146,14 @@ fn girdle(art: &mut Art) {
             PLATE,
         );
     });
+    let middle = Vec3::new(0.0, 0.036, -0.107);
+    // The thread lies in the ring, round the boss.
+    thread(art, [14, 1], |u, v| {
+        let (sin, cos) = (TAU * u).sin_cos();
+        let r = lerp(0.0335, 0.028, v);
+        middle + Vec3::new(-r * sin, r * cos, -0.0142)
+    });
+    gem(art, 6, middle - Vec3::Z * 0.0245, Vec3::NEG_Z, 0.0165);
 }
 
 /// A pair of tassets: lamed plates for the tops of the thighs, hung by
@@ -169,6 +179,9 @@ fn tassets(art: &mut Art) {
                     [0.5, 1.1, 1.5][(v * 2.0).round() as usize],
                 )
             });
+        });
+        thread(a, [9, 1], |u, v| {
+            plate.place(u, lerp(0.872, 0.9, v), 0.0025)
         });
         for (u, t) in [(0.14, 0.13), (0.86, 0.13), (0.13, 0.53), (0.87, 0.53)] {
             stud(a, plate.place(u, t, 0.004), Vec3::NEG_Z, 0.0062, BRASS);
@@ -225,7 +238,8 @@ fn tassets(art: &mut Art) {
 fn fauld(art: &mut Art) {
     let ring = |y: f32, r: f32| -> Ring { [y, r, r * 0.8, 0.0] };
     art.smooth(35.0, |a| {
-        surf(a, [20, 1], mail(0.42, 0.06, 1.1), |u, v| {
+        let fringe = gilded(a, mail(0.42, 0.06, 1.1));
+        surf(a, [20, 1], fringe, |u, v| {
             let k = (u * 20.0).round() as usize;
             let mut p = on_shell(&[ring(0.05, 0.162), ring(0.0, 0.172)], lerp(PI, -PI, u), v);
             if v > 0.5 && k % 2 == 1 {
@@ -245,6 +259,11 @@ fn fauld(art: &mut Art) {
                 [0.4, 0.95, 1.55][(v * 2.0).round() as usize]
             });
         }
+        // The thread runs round the last hoop, over its foot.
+        thread(a, [16, 1], |u, v| {
+            let foot = [ring(0.0245, 0.1715), ring(0.0185, 0.1735)];
+            on_shell(&foot, lerp(PI, -PI, u), v)
+        });
         for k in 0..4 {
             let at = |k: usize| PI - TAU * k as f32 / 4.0;
             shell(
@@ -306,6 +325,12 @@ fn war_belt(art: &mut Art) {
                 );
             }
         }
+    });
+    // The thread runs between the upper stitching and the plaques.
+    const SIXTEENTH: f32 = TAU / 16.0;
+    thread(art, [10, 1], |u, v| {
+        let band = [[0.0515, 0.1345, 0.0965, 0.0], [0.0465, 0.1355, 0.0975, 0.0]];
+        on_shell(&band, lerp(5.0, -5.0, u) * SIXTEENTH, v)
     });
     for a in [-1.35f32, -0.85, 0.85, 1.35] {
         tablet(
@@ -379,12 +404,27 @@ fn belt(art: &mut Art) {
             let tip = if u > 0.99 { 0.45 } else { 1.0 };
             (p + Vec3::Y * (0.0165 * tip * (1.0 - 2.0 * v)), 1.2)
         });
+        // The thread, along the top of the loop.
+        thread(a, [20, 1], |u, v| {
+            let band = [[0.0335, 0.1305, 0.1005, 0.0], [0.0285, 0.1315, 0.1015, 0.0]];
+            on_shell(&band, lerp(PI, -PI, u), v)
+        });
+        // A better one's tail is tipped with metal.
+        if a.fine(Rarity::Rare) {
+            let tip = Skin::Of(BRASS).fitted(a);
+            surf(a, [1, 1], tip, |u, v| {
+                let p = curve(&tail, lerp(0.79, 1.0, u)) - Vec3::Z * 0.0025;
+                let high = lerp(0.0172, 0.009, u);
+                (p + Vec3::Y * (high * (1.0 - 2.0 * v)), 1.0)
+            });
+        }
     });
     let (p, out) = round_at(ROUND_OF, 0.0, 0.019, 0.003);
     buckle(art, p, out, Vec3::NEG_X, 0.062);
     let (p, out) = round_at(ROUND_OF, -0.36, 0.018, 0.001);
     let right = Vec3::Y.cross(out);
     // The keeper the tail goes through.
+    let keeper = fitted(art, BRASS);
     art.quad(
         [
             p - right * 0.006 - Vec3::Y * 0.018 + out * 0.012,
@@ -392,7 +432,7 @@ fn belt(art: &mut Art) {
             p + right * 0.006 + Vec3::Y * 0.022 + out * 0.012,
             p - right * 0.006 + Vec3::Y * 0.022 + out * 0.012,
         ],
-        BRASS,
+        keeper,
     );
 }
 
@@ -415,6 +455,13 @@ fn baldric(art: &mut Art) {
     .iter()
     .map(|&(x, y, z)| Vec3::new(x, y, z))
     .collect();
+    // The strap leans, so one edge stands off the floor.
+    let strap = |edge: f32, t: f32| {
+        let p = curve(&path, t);
+        let d = (curve(&path, t + 0.01) - curve(&path, t - 0.01)).normalize();
+        let right = d.cross(Vec3::Z).normalize();
+        p + right * (0.0185 * edge) + Vec3::Z * (0.007 * edge)
+    };
     art.smooth(60.0, |a| {
         for k in 0..5 {
             let k = k as f32;
@@ -423,19 +470,15 @@ fn baldric(art: &mut Art) {
                 [1, 6],
                 Skin::dyed(cut::STRAP, 1.55, 1.2, 0.95),
                 |u, v| {
-                    let t = (k + v) / 5.0;
-                    let p = curve(&path, t);
-                    let d = (curve(&path, t + 0.01) - curve(&path, t - 0.01)).normalize();
-                    let right = d.cross(Vec3::Z).normalize();
-                    // The strap leans, so one edge stands off the floor.
                     let edge = 2.0 * u - 1.0;
-                    (
-                        p + right * (0.0185 * edge) + Vec3::Z * (0.007 * edge),
-                        1.1 - 0.2 * edge,
-                    )
+                    (strap(edge, (k + v) / 5.0), 1.1 - 0.2 * edge)
                 },
             );
         }
+        // The thread, between its studs and its outer edge.
+        thread(a, [1, 30], |u, v| {
+            strap(lerp(-0.84, -0.54, u), v) - Vec3::Z * 0.0015
+        });
     });
     let p = curve(&path, 0.72);
     let d = (curve(&path, 0.74) - curve(&path, 0.7)).normalize();
@@ -467,6 +510,11 @@ fn baldric(art: &mut Art) {
             },
         );
         frog.strapped(a, 0.05, 0.006, 0.004, false, Skin::Of(BRASS));
+        // A better one's sheath is shod at its foot.
+        if a.fine(Rarity::Rare) {
+            let shoe = Skin::Of(laid_metal(a));
+            frog.front(a, [6, 1], (0.86, 1.0), 0.0035, shoe, flat);
+        }
     });
     frog.mouth(art, 5);
 }
@@ -492,6 +540,12 @@ fn sash(art: &mut Art) {
             p.x *= 0.96;
             p.z *= 0.96;
             (p, 0.5)
+        });
+        // The thread is worked into it along the middle.
+        thread(a, [18, 1], |u, v| {
+            let a = lerp(PI, -PI, u);
+            let p = turn(a, lerp(0.5, 0.585, v)).0;
+            p + Vec3::new(a.sin(), 0.0, -a.cos()) * 0.003
         });
         let knot = Vec3::new(-0.04, 0.034, -0.1);
         a.ball(knot, Vec3::new(0.026, 0.023, 0.02), 7, 5, MADDER);
@@ -543,6 +597,14 @@ fn sash(art: &mut Art) {
             );
         }
     });
+    // A better one is pinned through the knot.
+    clasp(
+        art,
+        6,
+        Vec3::new(-0.04, 0.042, -0.1175),
+        Vec3::new(0.0, 0.5, -1.0),
+        0.0215,
+    );
 }
 
 /// A cincture: a friar's rope girdle in two loose coils, knotted, with a
@@ -602,7 +664,26 @@ fn cincture(art: &mut Art) {
             4,
         );
         let hemp = Mat::new(layer::CLOTH, 0.4, 0.3, 0.17);
-        a.ball(knot, Vec3::new(0.017, 0.013, 0.015), 6, 4, hemp);
+        // A better one's knot is under a clasp, and a side less round for it.
+        let fine = a.fine(Rarity::Rare);
+        let sides = if fine { 5 } else { 6 };
+        a.ball(knot, Vec3::new(0.017, 0.013, 0.015), sides, 4, hemp);
+        // Whipped with bright thread, at four places round the coils.
+        for t in [0.115, 0.3, 0.5, 0.82] {
+            let (p, d) = (
+                curve(&coil, t),
+                curve(&coil, t + 0.01) - curve(&coil, t - 0.01),
+            );
+            let d = d.normalize() * 0.0042;
+            thread(a, [6, 1], |u, v| {
+                let x = d.cross(Vec3::Y).normalize();
+                let y = d.cross(x).normalize();
+                let (sin, cos) = (-TAU * u).sin_cos();
+                p + d * (2.0 * v - 1.0) + (x * cos + y * sin) * 0.0104
+            });
+        }
+        // Its ends are bound in metal, where a friar's are only knotted.
+        let ends = if fine { fitted(a, BRASS) } else { hemp };
         for (end, to) in [
             (
                 Vec3::new(0.046, 0.009, -0.196),
@@ -613,7 +694,7 @@ fn cincture(art: &mut Art) {
                 Vec3::new(-0.06, 0.008, -0.208),
             ),
         ] {
-            a.ball(end, Vec3::splat(0.0115), 5, 4, hemp);
+            a.ball(end, Vec3::splat(0.0115), 5, 4, ends);
             // The tassel: a bell of loose strands.
             let d = (to - end).normalize();
             let x = d.cross(Vec3::Y).normalize();
@@ -634,4 +715,6 @@ fn cincture(art: &mut Art) {
             );
         }
     });
+    let out = Vec3::new(0.0, 1.0, -0.6);
+    clasp(art, 6, knot + Vec3::new(0.0, 0.0105, -0.005), out, 0.0195);
 }

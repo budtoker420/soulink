@@ -42,16 +42,13 @@ fn pauldrons(art: &mut Art) {
                 wide: &[0.02, 0.068, 0.086, 0.086, 0.074, 0.06],
                 thick: &[0.02, 0.058, 0.082, 0.082, 0.066, 0.052],
             };
+            let edge = rim(a, Vec3::new(0.75, 0.75, 0.78));
             a.smooth(50.0, |a| {
                 cap.front(a, [9, 4], (0.0, 0.55), 0.004, Skin::Of(PLATE), flat);
-                cap.front(
-                    a,
-                    [8, 1],
-                    (0.5, 0.585),
-                    0.007,
-                    Skin::dyed(cut::RIM, 0.75, 0.75, 0.78),
-                    flat,
-                );
+                cap.front(a, [8, 1], (0.5, 0.585), 0.007, edge, flat);
+            });
+            thread(a, [9, 1], |u, v| {
+                cap.place(u, lerp(0.455, 0.482, v), 0.0065)
             });
             a.smooth(35.0, |a| cap.lames(a, 7, (0.58, 0.96), 3, 0.0, PLATE));
             // The haute-piece, up on its edge along the neck.
@@ -67,9 +64,29 @@ fn pauldrons(art: &mut Art) {
                     let p = curve(&foot, 1.0 - u);
                     (p + Vec3::new(-0.35, 0.35, -1.0) * up, 1.5 - 0.75 * v)
                 });
+                // Its top edge, bound on a better pair.
+                if a.fine(Rarity::Rare) {
+                    let metal = Skin::Of(PLATE).fitted(a);
+                    surf(a, [6, 1], metal, |u, v| {
+                        let up = (PI * u).sin().max(0.0).powf(0.7) * (0.053 - 0.008 * v);
+                        let p = curve(&foot, 1.0 - u);
+                        (
+                            p + Vec3::new(-0.35, 0.35, -1.0) * up
+                                + Vec3::new(0.3, -0.9, 0.0) * 0.0025,
+                            1.3 - 0.3 * v,
+                        )
+                    });
+                }
             });
-            for (u, t) in [(0.3, 0.2), (0.62, 0.17), (0.5, 0.42)] {
+            for (u, t) in [(0.3, 0.2), (0.62, 0.17)] {
                 stud(a, cap.place(u, t, 0.004), Vec3::NEG_Z, 0.007, BRASS);
+            }
+            // The rivet in the middle of the plate is where the stone goes.
+            if a.jewelled() {
+                let out = Vec3::new(0.0, 0.1, -1.0);
+                gem(a, 6, cap.place(0.5, 0.35, 0.004), out, 0.0145);
+            } else {
+                stud(a, cap.place(0.5, 0.42, 0.004), Vec3::NEG_Z, 0.007, BRASS);
             }
         });
     });
@@ -97,13 +114,21 @@ fn spaulders(art: &mut Art) {
             a.smooth(50.0, |a| {
                 arm.front(a, [8, 3], (0.0, 0.38), 0.004, Skin::Of(PLATE), flat);
                 // Fluted out from the point of the shoulder.
-                arm.front(a, [8, 2], (0.8, 1.0), 0.0, mail(0.14, 0.06, 1.0), |u, t| {
+                let backing = gilded(a, mail(0.14, 0.06, 1.0));
+                arm.front(a, [8, 2], (0.8, 1.0), 0.0, backing, |u, t| {
                     0.006 * (u * 5.0 * PI).sin() * ((t - 0.8) * 5.0)
                 });
             });
+            thread(a, [8, 1], |u, v| {
+                arm.place(u, lerp(0.315, 0.337, v), 0.0065)
+            });
             a.smooth(35.0, |a| arm.lames(a, 6, (0.36, 0.84), 6, 0.0, PLATE));
             arm.strapped(a, 0.62, 0.008, 0.0125, false, Skin::Of(HIDE));
-            stud(a, arm.place(0.5, 0.2, 0.004), Vec3::NEG_Z, 0.014, BRASS);
+            if a.jewelled() {
+                gem(a, 6, arm.place(0.5, 0.2, 0.004), Vec3::NEG_Z, 0.0135);
+            } else {
+                stud(a, arm.place(0.5, 0.2, 0.004), Vec3::NEG_Z, 0.014, BRASS);
+            }
             // The point it is laced to the coat by.
             strip(
                 a,
@@ -175,6 +200,12 @@ fn epaulettes(art: &mut Art) {
                     for (u, v) in [(0.5, 0.24), (0.28, 0.72), (0.5, 0.78), (0.72, 0.72)] {
                         stud(a, leaf(u, v), Vec3::NEG_Z, 0.0085, BRASS);
                     }
+                    let out = Vec3::new(0.0, 0.1, -1.0);
+                    clasp(a, 6, leaf(0.5, 0.5), out, 0.02);
+                    // Inside the sewing of the topmost.
+                    thread(a, [6, 1], |u, v| {
+                        leaf(u, lerp(0.825, 0.862, v)) - Vec3::Z * 0.0025
+                    });
                 }
             }
         });
@@ -206,7 +237,22 @@ fn ailettes(art: &mut Art) {
                 .chain((0..6).rev().map(|k| board(1.0, k as f32 / 6.0, 0.02)))
                 .chain([board(0.5, 0.0, 0.02), board(0.0, 0.0, 0.02)])
                 .collect();
-            a.smooth(80.0, |a| cord(a, 20, &rim, 0.0075, 3, Skin::Of(TAN)));
+            // Or in metal, on a better pair.
+            let binding = if a.fine(Rarity::Rare) { PLATE } else { TAN };
+            a.smooth(80.0, |a| cord(a, 20, &rim, 0.0075, 3, Skin::Of(binding)));
+            // The thread goes down one side, round the foot and up the other.
+            let line = |k: f32| match k {
+                k if k < 6.0 => board(0.13, 0.09 + 0.8 * k / 6.0, 0.024),
+                k if k < 8.0 => board(0.13 + 0.37 * (k - 6.0), 0.89, 0.024),
+                k => board(0.87, 0.89 - 0.8 * (k - 8.0) / 6.0, 0.024),
+            };
+            thread(a, [1, 14], |u, v| {
+                let k = (v * 14.0).round();
+                let way = line((k + 1.0).min(14.0)) - line((k - 1.0).max(0.0));
+                let across = way.cross(Vec3::NEG_Z).normalize();
+                line(k) + across * (0.0027 * (1.0 - 2.0 * u))
+            });
+            clasp(a, 6, board(0.5, 0.41, 0.0215), Vec3::NEG_Z, 0.0195);
             for v in [0.2, 0.62] {
                 let p = board(0.5, v, 0.0215);
                 for s in [-1.0, 1.0] {
@@ -277,8 +323,9 @@ fn gorget(art: &mut Art) {
             let keel = 1.0 + 0.25 * (1.0 - (a.abs() * 4.0).min(1.0));
             (skirt(a, v), (0.65 + 0.6 * v) * keel)
         });
+        let foot = rim(a, Vec3::new(0.75, 0.75, 0.78));
         for (from, to) in [(PI, PI / 3.0), (PI / 3.0, -PI / 3.0), (-PI / 3.0, -PI)] {
-            surf(a, [6, 1], Skin::dyed(cut::RIM, 0.75, 0.75, 0.78), |u, v| {
+            surf(a, [6, 1], foot, |u, v| {
                 let p = skirt(lerp(from, to, u), 1.0 - 0.17 * (1.0 - v));
                 (
                     p * Vec3::new(1.02, 1.0, 1.02) + Vec3::Y * (0.006 - 0.001 * v),
@@ -288,8 +335,24 @@ fn gorget(art: &mut Art) {
         }
         let edge: Vec<Vec3> = (0..=16).map(neck_edge).collect();
         cord(a, 16, &edge, 0.0045, 4, Skin::Of(BRASS));
+        thread(a, [18, 1], |u, v| {
+            skirt(lerp(PI, -PI, u), lerp(0.755, 0.795, v)) + Vec3::Y * 0.0035
+        });
     });
-    for a in [-0.75f32, 0.0, 0.75] {
+    // The stone is over the breastbone, in place of the rivet there.
+    gem(
+        art,
+        6,
+        skirt(0.0, 0.47) + Vec3::Y * 0.002,
+        Vec3::new(0.0, 0.8, -0.75),
+        0.015,
+    );
+    let rivets: &[f32] = if art.jewelled() {
+        &[-0.75, 0.75]
+    } else {
+        &[-0.75, 0.0, 0.75]
+    };
+    for &a in rivets {
         let p = skirt(a, 0.62);
         stud(
             art,
@@ -319,17 +382,27 @@ fn aventail(art: &mut Art) {
         [0.0, 0.158, 0.138, 0.0],
     ];
     art.smooth(60.0, |a| {
-        surf(a, [20, 5], mail(0.42, 0.22, 1.0), |u, v| {
-            let k = (u * 20.0).round() as usize;
-            let mut p = on_shell(&rings, lerp(PI, -PI, u), v);
-            if v > 0.999 && k % 2 == 1 {
-                p.y += 0.022;
-            }
-            let fold = if k % 2 == 1 { 1.0 } else { -1.0 };
-            (
-                p,
-                (0.8 + 0.25 * v) * (1.0 + 0.22 * fold * ease(0.3, 1.0, v)),
-            )
+        let links = mail(0.42, 0.22, 1.0);
+        let hem = gilded(a, links);
+        surf_by(
+            a,
+            [20, 5],
+            |i| if i == 4 { hem } else { links },
+            |u, v| {
+                let k = (u * 20.0).round() as usize;
+                let mut p = on_shell(&rings, lerp(PI, -PI, u), v);
+                if v > 0.999 && k % 2 == 1 {
+                    p.y += 0.022;
+                }
+                let fold = if k % 2 == 1 { 1.0 } else { -1.0 };
+                (
+                    p,
+                    (0.8 + 0.25 * v) * (1.0 + 0.22 * fold * ease(0.3, 1.0, v)),
+                )
+            },
+        );
+        thread(a, [20, 1], |u, v| {
+            on_shell(&rings, lerp(PI, -PI, u), lerp(0.755, 0.788, v)) + Vec3::Y * 0.003
         });
         banded(
             a,
@@ -345,6 +418,13 @@ fn aventail(art: &mut Art) {
             Skin::Of(INSIDE),
         );
     });
+    gem(
+        art,
+        6,
+        Vec3::new(0.0, 0.151, -0.0805),
+        Vec3::new(0.0, 0.25, -1.0),
+        0.014,
+    );
     // The staples along the band that the cord runs through.
     for k in 0..9 {
         let a = TAU * (k as f32 - 4.0) / 14.0;
@@ -410,6 +490,7 @@ fn mantlet(art: &mut Art) {
                 )
             });
         }
+        thread(a, [SIDES, 1], |u, v| place(u, lerp(0.825, 0.85, v), 0.0025));
         // The collar, open at the throat, and its lining.
         let collar: [Ring; 2] = [[0.172, 0.062, 0.066, 0.006], [0.142, 0.056, 0.058, 0.004]];
         shell(a, 12, &collar, (-0.3, 0.3 - TAU), Skin::Of(WOAD), |_, v| {
@@ -432,10 +513,18 @@ fn mantlet(art: &mut Art) {
             GOLD,
         );
     });
+    let bar = fitted(art, GOLD);
     art.block(
         Vec3::new(-0.014, 0.123, -0.075),
         Vec3::new(0.014, 0.13, -0.069),
-        GOLD,
+        bar,
+    );
+    gem(
+        art,
+        6,
+        Vec3::new(0.0, 0.128, -0.0765),
+        Vec3::new(0.0, 0.5, -0.85),
+        0.0135,
     );
 }
 
@@ -476,6 +565,11 @@ fn shawl(art: &mut Art) {
                     let p = at(flip(u) * 0.96);
                     (p - out * (0.018 * (1.0 - v)) - Vec3::Z * 0.004, 1.1)
                 });
+                // The thread is worked down the middle of it.
+                thread(a, [6, 1], |u, v| {
+                    let p = at(flip(u) * 0.96);
+                    p - out * (0.0062 + 0.0056 * (1.0 - v)) - Vec3::Z * 0.0062
+                });
             }
         });
         // The ends, brought round and crossed below the neck.
@@ -514,5 +608,7 @@ fn shawl(art: &mut Art) {
                 );
             });
         }
+        // Pinned where they cross.
+        clasp(a, 6, Vec3::new(0.0, 0.021, -0.0725), Vec3::NEG_Z, 0.027);
     });
 }

@@ -153,6 +153,13 @@ fn shaft(art: &mut Art, sides: usize, rings: &[Ring], skin: Skin, shade: impl Fn
     lining(art, sides, &inner, ROUND, Skin::Of(INSIDE));
 }
 
+/// A thread of inlay round the shaft of a boot, which has ten sides.
+fn thread_round(art: &mut Art, rings: [Ring; 2]) {
+    thread(art, [10, 1], |u, v| {
+        on_shell(&rings, lerp(ROUND.0, ROUND.1, u), v)
+    });
+}
+
 /// A pair of sabatons: broad-toed shoes of plate, lame over lame from the
 /// toe cap to the ankle, under a flared cuff that guards the shin.
 fn sabatons(art: &mut Art) {
@@ -189,6 +196,7 @@ fn sabatons(art: &mut Art) {
                 let keel = 1.0 - (a.abs() * 2.6).min(1.0);
                 0.85 + 0.3 * v + 0.5 * keel
             });
+            let edge = rim(a, Vec3::new(1.5, 1.1, 0.55));
             for (from, to) in [(PI, 0.0), (0.0, -PI)] {
                 shell(
                     a,
@@ -198,12 +206,25 @@ fn sabatons(art: &mut Art) {
                         [0.18, 0.0535, 0.0565, 0.026],
                     ],
                     (from, to),
-                    Skin::Cut(cut::RIM, Vec3::new(1.5, 1.1, 0.55)),
+                    edge,
                     plain,
                 );
             }
+            thread_round(
+                a,
+                [[0.1735, 0.0515, 0.0545, 0.026], [0.168, 0.05, 0.053, 0.026]],
+            );
         });
-        for s in [1.0, -1.0] {
+        gem(
+            a,
+            6,
+            Vec3::new(0.0, 0.142, -0.022),
+            Vec3::new(0.0, 0.12, -1.0),
+            0.0135,
+        );
+        // The hinge on the inner side is not seen, and pays for the stone.
+        let sides: &[f32] = if a.jewelled() { &[1.0] } else { &[1.0, -1.0] };
+        for &s in sides {
             stud(
                 a,
                 Vec3::new(0.0435 * s, 0.09, 0.024),
@@ -245,7 +266,9 @@ fn sollerets(art: &mut Art) {
                 (p, 1.45 - 0.4 * v - 0.5 * (2.0 * u - 1.0).powi(4))
             });
             foot.upper(a, [6, 2], (0.0, 0.3), 0.0, Skin::Of(POLISHED), |_, _| 0.85);
-            foot.tread(a, 12, 0.002, 0.0, DARK_HIDE);
+            // The thin sole of a jewelled pair is cut a little plainer.
+            let round = if a.jewelled() { 10 } else { 12 };
+            foot.tread(a, round, 0.002, 0.0, DARK_HIDE);
             let collar: [Ring; 3] = [
                 [0.118, 0.041, 0.044, 0.046],
                 [0.088, 0.034, 0.04, 0.042],
@@ -258,7 +281,15 @@ fn sollerets(art: &mut Art) {
                 [0.121, 0.0445, 0.0475, 0.046],
                 [0.109, 0.0425, 0.0455, 0.045],
             ];
-            shell(a, 10, &rim, ROUND, Skin::Of(BRASS), |_, v| 1.3 - 0.5 * v);
+            let edge = Skin::Of(BRASS).fitted(a);
+            shell(a, 10, &rim, ROUND, edge, |_, v| 1.3 - 0.5 * v);
+            thread_round(
+                a,
+                [
+                    [0.1045, 0.0405, 0.0455, 0.0442],
+                    [0.0995, 0.0392, 0.0445, 0.0438],
+                ],
+            );
         });
         // The strap over the instep.
         strip(
@@ -275,6 +306,13 @@ fn sollerets(art: &mut Art) {
             Vec3::new(0.0, 0.75, -0.65),
             Skin::Of(TAN),
             1.0,
+        );
+        gem(
+            a,
+            5,
+            foot.place(0.5, 0.4, 0.0105),
+            Vec3::new(0.0, 0.8, -0.6),
+            0.0125,
         );
     });
 }
@@ -311,18 +349,42 @@ fn treads(art: &mut Art) {
                 [0.092, 0.043, 0.049, 0.024],
                 [0.066, 0.045, 0.056, 0.02],
             ];
-            shaft(a, 10, &leg, mail(0.3, 0.09, 1.0), |_, v| 1.15 - 0.3 * v);
+            let rings = mail(0.3, 0.09, 1.0);
+            let shade = |_: f32, v: f32| 1.15 - 0.3 * v;
+            if a.jewelled() {
+                // Three rings do very nearly as well as four, and leave
+                // enough over for a stone.
+                let leg = [leg[0], [0.108, 0.0438, 0.0488, 0.0252], leg[3]];
+                shaft(a, 10, &leg, rings, shade);
+            } else {
+                shaft(a, 10, &leg, rings, shade);
+            }
+            thread_round(
+                a,
+                [
+                    [0.1305, 0.0492, 0.0525, 0.026],
+                    [0.125, 0.0482, 0.0517, 0.026],
+                ],
+            );
+            let edge = bound(a, Skin::cut(cut::STITCH));
             for (from, to) in [(PI, 0.0), (0.0, -PI)] {
                 shell(
                     a,
                     5,
                     &[[0.158, 0.054, 0.057, 0.026], [0.136, 0.0515, 0.0545, 0.026]],
                     (from, to),
-                    Skin::cut(cut::STITCH),
+                    edge,
                     plain,
                 );
             }
         });
+        gem(
+            a,
+            6,
+            Vec3::new(0.0, 0.1455, -0.0295),
+            Vec3::new(0.0, 0.1, -1.0),
+            0.0135,
+        );
         let strap = |t: f32| -> [Vec3; 5] {
             [0.03, 0.28, 0.5, 0.72, 0.97].map(|u| foot.place(u, t, 0.0045))
         };
@@ -380,25 +442,45 @@ fn boots(art: &mut Art) {
                 [0.106, 0.041, 0.046, 0.026],
                 [0.066, 0.038, 0.05, 0.02],
             ];
-            shaft(a, 10, &leg, Skin::Of(TAN), |a, v| {
+            let shade = |a: f32, v: f32| {
                 let slack = 1.0 + 0.25 * (v * 6.0 * PI).cos() * ease(0.35, 0.6, v);
                 slack * (1.05 - 0.12 * (a * 2.0).cos())
-            });
+            };
+            if a.fine(Rarity::Rare) {
+                // What is hidden by the tops is left out, and leaves enough
+                // over for a clasp on them.
+                let leg = [[0.19, 0.0484, 0.0523, 0.026], leg[2], leg[3], leg[4]];
+                shell(a, 10, &leg, ROUND, Skin::Of(TAN), |a, v| {
+                    shade(a, [0.0, 0.5, 0.75, 1.0][(v * 3.0).round() as usize])
+                });
+                let inner = [[0.224, 0.05, 0.054, 0.026], [0.188, 0.0, 0.0, 0.026]];
+                lining(a, 10, &inner, ROUND, Skin::Of(INSIDE));
+            } else {
+                shaft(a, 10, &leg, Skin::Of(TAN), shade);
+            }
             // The tops, turned down, longer behind.
-            surf(a, [10, 1], Skin::Of(HIDE), |u, v| {
+            let top = |u: f32, v: f32, proud: f32| {
                 let ang = lerp(PI, -PI, u);
                 let long = 0.044 + 0.012 * (0.5 - 0.5 * ang.cos());
-                let r = 0.0535 + 0.006 * v;
-                (
-                    Vec3::new(
-                        r * ang.sin(),
-                        0.225 - long * v,
-                        0.026 - (r + 0.004) * ang.cos(),
-                    ),
-                    1.6 - 0.45 * v,
+                let r = 0.0535 + 0.006 * v + proud;
+                Vec3::new(
+                    r * ang.sin(),
+                    0.225 - long * v,
+                    0.026 - (r + 0.004) * ang.cos(),
                 )
+            };
+            surf(a, [10, 1], Skin::Of(HIDE), |u, v| {
+                (top(u, v, 0.0), 1.6 - 0.45 * v)
             });
+            thread(a, [10, 1], |u, v| top(u, lerp(0.8, 0.92, v), 0.0016));
         });
+        clasp(
+            a,
+            6,
+            Vec3::new(0.0, 0.205, -0.0345),
+            Vec3::new(0.0, 0.1, -1.0),
+            0.019,
+        );
         a.smooth(60.0, |a| {
             let line = [0.03, 0.28, 0.5, 0.72, 0.97].map(|u| foot.place(u, 0.42, 0.0045));
             strip(
@@ -452,9 +534,23 @@ fn buskins(art: &mut Art) {
                 [0.088, 0.036, 0.042, 0.024],
                 [0.064, 0.038, 0.05, 0.02],
             ];
-            shaft(a, 10, &leg, Skin::Of(RED_HIDE), |a, _| {
-                1.1 - 0.15 * (a * 2.0).cos()
-            });
+            let shade = |a: f32, _: f32| 1.1 - 0.15 * (a * 2.0).cos();
+            if a.fine(Rarity::Rare) {
+                // What is under the fur is left out, for a clasp.
+                let leg = [[0.18, 0.0474, 0.0504, 0.024], leg[2], leg[3], leg[4]];
+                shell(a, 10, &leg, ROUND, Skin::Of(RED_HIDE), shade);
+                let inner = [[0.21, 0.049, 0.052, 0.024], [0.174, 0.0, 0.0, 0.024]];
+                lining(a, 10, &inner, ROUND, Skin::Of(INSIDE));
+            } else {
+                shaft(a, 10, &leg, Skin::Of(RED_HIDE), shade);
+            }
+            thread_round(
+                a,
+                [
+                    [0.149, 0.0462, 0.0502, 0.0247],
+                    [0.1435, 0.0454, 0.0494, 0.0249],
+                ],
+            );
             // The fur, in three lengths round the top.
             for k in 0..3 {
                 let at = |k: usize| PI - TAU * k as f32 / 3.0;
@@ -491,6 +587,14 @@ fn buskins(art: &mut Art) {
                 },
             );
         });
+        // Over the head of the lacing, under the fur.
+        clasp(
+            a,
+            6,
+            Vec3::new(0.0, 0.17, -0.0345),
+            Vec3::new(0.0, 0.1, -1.0),
+            0.019,
+        );
     });
 }
 
@@ -586,6 +690,12 @@ fn clogs(art: &mut Art) {
             let s = if u < 0.5 { 1.0 } else { -1.0 };
             stud(a, foot.place(u, 0.52, 0.006), Vec3::X * s, 0.0075, PLATE);
         }
+        let out = Vec3::new(0.0, 1.0, -0.15);
+        clasp(a, 5, foot.place(0.5, 0.52, 0.0045), out, 0.0195);
+        // Let into the wood across the toe.
+        thread(a, [10, 1], |u, v| {
+            foot.place(u, lerp(0.7, 0.727, v), 0.0025)
+        });
     });
 }
 
@@ -617,7 +727,10 @@ fn slippers(art: &mut Art) {
                 )
             };
             let top = 0.042;
-            surf(a, [8, 2], Skin::Of(PLUM), |u, v| {
+            // A better pair's back is cut in one, which leaves enough over
+            // for a clasp on the vamp.
+            let rows = if a.fine(Rarity::Rare) { 1 } else { 2 };
+            surf(a, [8, rows], Skin::Of(PLUM), |u, v| {
                 (
                     wall(1.0 - u, 1.0 + 0.06 * (PI * v).sin(), lerp(top, 0.004, v)),
                     1.3 - 0.4 * v,
@@ -635,6 +748,9 @@ fn slippers(art: &mut Art) {
             // Gold work across the vamp.
             surf(a, [8, 1], Skin::dyed(cut::HEM, 1.4, 1.3, 1.2), |u, v| {
                 (foot.place(1.0 - u, lerp(0.41, 0.52, v), 0.0025), 1.0)
+            });
+            thread(a, [8, 1], |u, v| {
+                foot.place(1.0 - u, lerp(0.56, 0.535, v), 0.0025)
             });
             surf(a, [8, 1], Skin::Of(INSIDE), |u, v| {
                 let p = foot.place(1.0 - u, 0.415, 0.0);
@@ -654,7 +770,15 @@ fn slippers(art: &mut Art) {
         );
         // The curl's end, a tuft of gold thread.
         let tip = foot.middle(1.0) + Vec3::new(0.0, 0.006, 0.004);
-        a.ball(tip, Vec3::splat(0.0095), 5, 3, GOLD);
+        let gold = fitted(a, GOLD);
+        a.ball(tip, Vec3::splat(0.0095), 5, 3, gold);
+        clasp(
+            a,
+            6,
+            foot.place(0.5, 0.625, 0.0015),
+            Vec3::new(0.0, 1.0, -0.35),
+            0.016,
+        );
     });
 }
 
@@ -733,6 +857,11 @@ fn sandals(art: &mut Art) {
                 )
             };
             surf_both(a, [12, 1], Skin::Of(HIDE), Skin::Of(DARK_HIDE), ankle);
+            thread(a, [12, 1], |u, v| {
+                let ang = lerp(PI, -PI, u);
+                let out = Vec3::new(ang.sin(), 0.0, -ang.cos());
+                ankle(u, lerp(0.32, 0.62, v)).0 + out * 0.0014
+            });
             for s in [1.0, -1.0] {
                 strap(
                     a,
@@ -748,5 +877,13 @@ fn sandals(art: &mut Art) {
             }
         });
         buckle(a, Vec3::new(0.0335, 0.079, 0.05), Vec3::X, Vec3::Z, 0.024);
+        // Where the straps cross over the foot.
+        clasp(
+            a,
+            5,
+            foot.place(0.5, 0.54, 0.0065),
+            Vec3::new(0.0, 0.95, -0.35),
+            0.0185,
+        );
     });
 }

@@ -1,6 +1,13 @@
 //! Shields, each lying on its back with its foot to -Z. No two have the
 //! same outline, and each has its own making: boards, plate, hide.
+//!
+//! Each is made once for each rarity ([`super::super::finery`]): its rim,
+//! bands, nails and boss are of the metal of its fittings ([`fitted`]), the
+//! stone is set in its boss, or where a boss would be, and the thread runs
+//! round its face inside the rim. What it is boarded, plated or covered
+//! with is the same on all of them, but for the paint.
 
+use super::super::wardrobe::{fitted, gem};
 use super::bench::*;
 use super::*;
 use crate::textures::regalia::{COWHIDE, PAINTWORK, TARGE};
@@ -120,8 +127,27 @@ impl Shape<'_> {
         out
     }
 
+    /// A line round its face, `share` of the way out from its middle to
+    /// its edge, `proud` of it.
+    fn round(&self, share: f32, proud: f32) -> Vec<Vec3> {
+        let widest = self.rows.iter().map(|r| r.1).fold(0.0, f32::max);
+        let middle = (self.rows[0].0 + self.rows[self.rows.len() - 1].0) / 2.0;
+        let mut out: Vec<Vec3> = self
+            .edge()
+            .into_iter()
+            .map(|p| {
+                let (x, y) = (share * p.x, middle + share * (p.y - middle));
+                let bowed = self.bow * (1.0 - (x / widest).powi(2));
+                Vec3::new(x, y, -bowed - proud)
+            })
+            .collect();
+        out.push(out[0]);
+        out
+    }
+
     /// A rim round it, `r` thick.
     fn rim(&self, art: &mut Art, r: f32, m: Mat) {
+        let m = fitted(art, m);
         let path: Vec<(Vec3, f32, f32)> =
             self.edge().into_iter().map(|p| (p, r, 1.25 * r)).collect();
         art.smooth(50.0, |a| hoop_of(a, &path, 4, 0.0, Vec3::Z, m));
@@ -130,28 +156,60 @@ impl Shape<'_> {
     /// Nails round it, `inset` in from the edge towards (0, `y`), one to
     /// every `every` points of it.
     fn nails(&self, art: &mut Art, every: usize, r: f32, m: Mat) {
+        let m = fitted(art, m);
         for p in self.edge().into_iter().step_by(every) {
             stud(art, p + Vec3::NEG_Z * 0.009, Vec3::NEG_Z, r, m);
         }
     }
 }
 
+/// How wide a thread of inlay is on a shield, and how brightly it glows
+/// against the stone.
+const THREAD: (f32, f32) = (0.0055, 0.8);
+
+/// A thread of inlay along `path` on a shield's face.
+fn thread(art: &mut Art, path: &[Vec3]) {
+    inlay(art, path, Vec3::NEG_Z, THREAD.0, THREAD.1);
+}
+
+/// A ring of points about the middle of a round shield, `r` out and
+/// `proud` of its middle's back.
+fn ring(r: f32, proud: f32, sides: usize) -> Vec<Vec3> {
+    (0..=sides)
+        .map(|k| {
+            let a = TAU * k as f32 / sides as f32;
+            Vec3::new(r * a.sin(), r * a.cos(), -proud)
+        })
+        .collect()
+}
+
 const SEVEN: [f32; 7] = [1.0, 0.66, 0.33, 0.0, -0.33, -0.66, -1.0];
 const FIVE: [f32; 5] = [1.0, 0.5, 0.0, -0.5, -1.0];
 
-/// A round iron boss standing off a shield's face.
+/// A round iron boss standing off a shield's face, or one of its better
+/// fittings' metal with the stone on it.
 fn umbo(art: &mut Art, at: Vec3, r: f32, high: f32, m: Mat) {
+    let m = fitted(art, m);
+    // It is flat under the stone.
+    let whole = [
+        (-0.004, 1.35 * r),
+        (0.004, 1.32 * r),
+        (0.006, 1.02 * r),
+        (0.55 * high, 0.88 * r),
+        (0.88 * high, 0.5 * r),
+        (high, 0.0),
+    ];
+    gem(
+        art,
+        5,
+        at + Vec3::NEG_Z * (0.9 * high),
+        Vec3::NEG_Z,
+        0.54 * r,
+    );
     boss(
         art,
         at,
-        &[
-            (-0.004, 1.35 * r),
-            (0.004, 1.32 * r),
-            (0.006, 1.02 * r),
-            (0.55 * high, 0.88 * r),
-            (0.88 * high, 0.5 * r),
-            (high, 0.0),
-        ],
+        if art.jewelled() { &whole[..5] } else { &whole },
         10,
         m,
     );
@@ -162,6 +220,7 @@ fn umbo(art: &mut Art, at: Vec3, r: f32, high: f32, m: Mat) {
 /// hand behind it.
 fn buckler(art: &mut Art) {
     const R: f32 = 0.125;
+    let (steel, brass) = (fitted(art, STEEL), fitted(art, BRASS));
     boss(
         art,
         Vec3::ZERO,
@@ -174,7 +233,7 @@ fn buckler(art: &mut Art) {
             (0.012, R - 0.014),
         ],
         13,
-        STEEL,
+        steel,
     );
     // The plate rises from the rim to the boss.
     let plate = Mat::new(layer::STEEL, 0.4, 0.4, 0.42);
@@ -205,22 +264,23 @@ fn buckler(art: &mut Art) {
         );
         let b = TAU * k as f32 / 8.0;
         let at = Vec3::new(b.sin(), b.cos(), 0.0) * 0.086 + Vec3::NEG_Z * 0.018;
-        stud(art, at, Vec3::NEG_Z, 0.0065, BRASS);
+        stud(art, at, Vec3::NEG_Z, 0.0065, brass);
     }
-    boss(
-        art,
-        Vec3::NEG_Z * 0.02,
-        &[
-            (0.0, 0.056),
-            (0.008, 0.042),
-            (0.026, 0.037),
-            (0.04, 0.022),
-            (0.046, 0.009),
-            (0.066, 0.0),
-        ],
-        10,
-        SILVER,
-    );
+    // Round the foot of the boss, passing under the ribs.
+    thread(art, &ring(0.0665, 0.0228, 14));
+    // The stone takes the place of the point.
+    let whole = [
+        (0.0, 0.056),
+        (0.008, 0.042),
+        (0.026, 0.037),
+        (0.04, 0.022),
+        (0.046, 0.009),
+        (0.066, 0.0),
+    ];
+    let boss_of = if art.jewelled() { &whole[..4] } else { &whole };
+    let silver = fitted(art, SILVER);
+    boss(art, Vec3::NEG_Z * 0.02, boss_of, 10, silver);
+    gem(art, 6, Vec3::NEG_Z * 0.0625, Vec3::NEG_Z, 0.0165);
 }
 
 /// The plain shield: bare oak boards round at the foot, an iron rim, a band
@@ -241,16 +301,18 @@ fn shield(art: &mut Art) {
     };
     shape.face(art, Some(PAINTWORK), |_, _| dyed(0.5, 0.33, 0.2));
     shape.rim(art, 0.0095, IRON);
+    thread(art, &shape.round(0.845, 0.0025));
+    let (iron, steel) = (fitted(art, IRON), fitted(art, STEEL));
     let up: Vec<Vec3> = [0.165, 0.0, -0.1, -0.165]
         .map(|y| shape.at(0.0, y) + Vec3::NEG_Z * 0.002)
         .to_vec();
-    bar(art, &up, 0.013, 0.008, IRON);
+    bar(art, &up, 0.013, 0.008, iron);
     let across: Vec<Vec3> = SEVEN
         .iter()
         .step_by(2)
         .map(|&u| shape.at(u, 0.045) + Vec3::NEG_Z * 0.002)
         .collect();
-    bar(art, &across, 0.013, 0.008, IRON);
+    bar(art, &across, 0.013, 0.008, iron);
     for (u, y) in [
         (0.0, 0.135),
         (0.0, -0.05),
@@ -263,7 +325,7 @@ fn shield(art: &mut Art) {
             shape.at(u, y) + Vec3::NEG_Z * 0.006,
             Vec3::NEG_Z,
             0.0075,
-            STEEL,
+            steel,
         );
     }
     umbo(art, shape.at(0.0, 0.045), 0.034, 0.036, STEEL);
@@ -290,19 +352,21 @@ fn tower(art: &mut Art) {
         Mat::new(layer::IRON, 1.35 * k, 1.32 * k, 1.3 * k)
     });
     shape.rim(art, 0.012, STEEL);
+    thread(art, &shape.round(0.845, 0.0025));
+    let (iron, steel) = (fitted(art, BLACK_IRON), fitted(art, STEEL));
     for y in [0.095, -0.075] {
         let across: Vec<Vec3> = SEVEN
             .iter()
             .map(|&u| shape.at(u, y) + Vec3::NEG_Z * 0.002)
             .collect();
-        bar(art, &across, 0.016, 0.009, BLACK_IRON);
+        bar(art, &across, 0.016, 0.009, iron);
         for u in [0.78, 0.4, -0.4, -0.78] {
             stud(
                 art,
                 shape.at(u, y) + Vec3::NEG_Z * 0.006,
                 Vec3::NEG_Z,
                 0.008,
-                STEEL,
+                steel,
             );
         }
     }
@@ -310,18 +374,20 @@ fn tower(art: &mut Art) {
     bar(art, &up, 0.02, 0.014, STEEL);
     for y in [0.19, -0.19] {
         for u in [0.6, -0.6] {
-            stud(art, shape.at(u, y), Vec3::NEG_Z, 0.008, STEEL);
+            stud(art, shape.at(u, y), Vec3::NEG_Z, 0.008, steel);
         }
     }
     // A square plate over the grip.
     let at = shape.at(0.0, 0.01) + Vec3::NEG_Z * 0.01;
+    let brass = fitted(art, BRASS);
     art.lathe(
         stem(at, Vec3::NEG_Z),
         &[(0.0, 0.058), (0.012, 0.052), (0.032, 0.0)],
         4,
         PI / 4.0,
-        BRASS,
+        brass,
     );
+    gem(art, 6, at + Vec3::NEG_Z * 0.025, Vec3::NEG_Z, 0.0215);
 }
 
 /// A knight's shield, square at the head and pointed at the foot, painted
@@ -345,6 +411,20 @@ fn heater(art: &mut Art) {
     });
     shape.rim(art, 0.0085, BLACK_IRON);
     shape.nails(art, 2, 0.0062, IRON);
+    thread(art, &shape.round(0.84, 0.0025));
+    // A better one has a small plate where the quarters meet, for its stone.
+    let heart = shape.at(0.0, 0.02);
+    if art.fine(Rarity::Rare) {
+        let m = fitted(art, STEEL);
+        boss(
+            art,
+            heart,
+            &[(-0.004, 0.033), (0.005, 0.031), (0.013, 0.0)],
+            8,
+            m,
+        );
+    }
+    gem(art, 6, heart + Vec3::NEG_Z * 0.0115, Vec3::NEG_Z, 0.0165);
 }
 
 /// A rider's shield, round at the head and drawn out to a long point: slate
@@ -372,12 +452,14 @@ fn kite(art: &mut Art) {
         |_, j| if j == 2 { LIME } else { SLATE },
     );
     shape.rim(art, 0.0085, IRON);
+    thread(art, &shape.round(0.83, 0.0025));
+    let iron = fitted(art, IRON);
     let heart = shape.at(0.0, 0.09);
     for (u, y) in [(0.86, 0.165), (-0.86, 0.165), (0.82, -0.02), (-0.82, -0.02)] {
         let end = shape.at(u, y) + Vec3::NEG_Z * 0.002;
         let mid = shape.at(u * 0.5, (y + 0.09) / 2.0) + Vec3::NEG_Z * 0.003;
-        bar(art, &[heart, mid, end], 0.0075, 0.007, IRON);
-        stud(art, end + Vec3::NEG_Z * 0.002, Vec3::NEG_Z, 0.0085, IRON);
+        bar(art, &[heart, mid, end], 0.0075, 0.007, iron);
+        stud(art, end + Vec3::NEG_Z * 0.002, Vec3::NEG_Z, 0.0085, iron);
     }
     umbo(art, heart, 0.03, 0.034, STEEL);
 }
@@ -444,28 +526,28 @@ fn targe(art: &mut Art) {
         |_, _| PATCH,
     );
     wheel_rim(art, R, 0.0085, 16, DARK_HIDE);
-    boss(
-        art,
-        Vec3::NEG_Z * 0.014,
-        &[
-            (0.0, 0.043),
-            (0.006, 0.041),
-            (0.009, 0.03),
-            (0.02, 0.024),
-            (0.027, 0.012),
-            (0.03, 0.0075),
-            (0.075, 0.0),
-        ],
-        10,
-        BRASS,
-    );
+    thread(art, &ring(0.8 * R, 0.0118, 16));
+    let brass = fitted(art, BRASS);
+    // The spike is unscrewed from a jewelled one, and the stone set there.
+    let whole = [
+        (0.0, 0.043),
+        (0.006, 0.041),
+        (0.009, 0.03),
+        (0.02, 0.024),
+        (0.027, 0.012),
+        (0.03, 0.0075),
+        (0.075, 0.0),
+    ];
+    let boss_of = if art.jewelled() { &whole[..5] } else { &whole };
+    boss(art, Vec3::NEG_Z * 0.014, boss_of, 10, brass);
+    gem(art, 6, Vec3::NEG_Z * 0.0415, Vec3::NEG_Z, 0.0165);
     // The nails that will stand out at any size.
     for (ring, n, r) in [(0.65f32, 8, 0.0062f32), (0.94, 12, 0.007)] {
         for k in 0..n {
             let a = TAU * (k as f32 + 0.5) / n as f32;
             let at = Vec3::new(a.sin(), a.cos(), 0.0) * ring * R;
             let proud = if ring > 0.9 { 0.0055 } else { 0.0125 };
-            stud(art, at + Vec3::NEG_Z * proud, Vec3::NEG_Z, r, BRASS);
+            stud(art, at + Vec3::NEG_Z * proud, Vec3::NEG_Z, r, brass);
         }
     }
 }
@@ -510,9 +592,11 @@ fn round(art: &mut Art) {
             OLD_BONE,
         );
     }
+    thread(art, &ring(0.79 * R, 0.0098, 16));
     umbo(art, Vec3::NEG_Z * 0.014, 0.036, 0.042, IRON);
+    let iron = fitted(art, IRON);
     for x in [0.075, -0.075] {
-        stud(art, Vec3::new(x, 0.0, -0.013), Vec3::NEG_Z, 0.009, IRON);
+        stud(art, Vec3::new(x, 0.0, -0.013), Vec3::NEG_Z, 0.009, iron);
     }
 }
 
@@ -548,11 +632,28 @@ fn pavise(art: &mut Art) {
         }
     }
     shape.rim(art, 0.0095, HIDE);
+    let iron = fitted(art, IRON);
     for y in [0.15, 0.02, -0.11] {
         for x in [0.082, -0.082] {
-            stud(art, Vec3::new(x, y, -0.011), Vec3::NEG_Z, 0.0085, IRON);
+            stud(art, Vec3::new(x, y, -0.011), Vec3::NEG_Z, 0.0085, iron);
         }
     }
+    // The stone is at the head of the rib, and its maker's letters are cut
+    // down the rest of it.
+    let rib = |y: f32| Vec3::new(0.0, y, -shape.bow - 0.0265);
+    if art.fine(Rarity::Rare) {
+        let m = fitted(art, STEEL);
+        let profile = [(-0.004, 0.031), (0.004, 0.029), (0.012, 0.0)];
+        boss(art, rib(0.135), &profile, 8, m);
+    }
+    gem(
+        art,
+        6,
+        rib(0.135) + Vec3::NEG_Z * 0.0105,
+        Vec3::NEG_Z,
+        0.0185,
+    );
+    runes(art, rib(-0.125), Vec3::Y, Vec3::NEG_Z, 0.027, 4, 0.9);
     let foot = Vec3::new(0.0, -0.09, -0.012);
     for s in [1.0, -1.0] {
         bar(
@@ -563,7 +664,7 @@ fn pavise(art: &mut Art) {
             ],
             0.01,
             0.007,
-            IRON,
+            iron,
         );
     }
 }
@@ -607,6 +708,26 @@ fn hide(art: &mut Art) {
         Vec3::new(0.0, -0.25, -0.004),
     ];
     art.with_grain(Vec3::Y, |a| cord(a, &stave, 0.0085, 6, OAK));
+    thread(art, &shape.round(0.7, 0.0035));
+    // A better one's stave is shod at both ends, and has a plate over the
+    // middle of it where the stone is set.
+    if art.fine(Rarity::Rare) {
+        let m = fitted(art, STEEL);
+        for s in [1.0, -1.0] {
+            let toe = Vec3::new(0.0, 0.2515 * s, -0.004);
+            let heel = Vec3::new(0.0, 0.222 * s, -0.0065);
+            art.limb(heel, toe, 0.0108, 0.0092, 6, m);
+        }
+        let heart = shape.at(0.0, 0.0) + Vec3::NEG_Z * 0.0125;
+        boss(
+            art,
+            heart,
+            &[(-0.006, 0.034), (0.004, 0.032), (0.012, 0.0)],
+            7,
+            m,
+        );
+        gem(art, 6, heart + Vec3::NEG_Z * 0.0095, Vec3::NEG_Z, 0.019);
+    }
     // The thongs over the frame, and those that hold the stave.
     for p in shape.edge() {
         if p.x.abs() < 0.03 {
