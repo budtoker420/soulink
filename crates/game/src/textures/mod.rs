@@ -613,6 +613,33 @@ pub fn all() -> Vec<Image> {
 /// paper doll ([`crate::doll`]) and the marks ([`crate::etching`]): what the
 /// renderer is given.
 pub fn all_with_pictures() -> Vec<Image> {
+    let ahead = AHEAD.lock().ok().and_then(|mut ahead| ahead.take());
+    if let Some(painting) = ahead {
+        return painting.join().expect("every layer paints");
+    }
+    paint_with_pictures()
+}
+
+/// What [`begin`] has set going, until [`all_with_pictures`] takes it.
+static AHEAD: std::sync::Mutex<Option<std::thread::JoinHandle<Vec<Image>>>> =
+    std::sync::Mutex::new(None);
+
+/// Sets everything [`all_with_pictures`] gives painting now, on the side,
+/// so that it is done or nearly by the time it is asked for: a window and
+/// a graphics card take a second to open, and this is the longest thing a
+/// start has to do. The next call of [`all_with_pictures`] takes what this
+/// began, and waits for it if it must. Harmless to call twice, and
+/// nothing is lost if nobody ever asks.
+pub fn begin() {
+    if let Ok(mut ahead) = AHEAD.lock()
+        && ahead.is_none()
+    {
+        *ahead = Some(std::thread::spawn(paint_with_pictures));
+    }
+}
+
+/// [`all_with_pictures`], painted now.
+fn paint_with_pictures() -> Vec<Image> {
     let mut layers = all();
     let pictures = crate::icon_sheet::layers(&layers);
     layers.extend(pictures);

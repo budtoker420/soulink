@@ -124,8 +124,11 @@ pub(in crate::textures) fn chased(
     let cut = smoothstep(0.0, 0.35, mark);
     let gold = smoothstep(0.4, 0.75, mark);
     let bed = (scale(texel.0, 1.0 - 0.6 * cut), texel.1 * (1.0 - cut));
-    let k = 0.84 + 0.22 * mark + 0.2 * grit(x * 2.0, y * 2.0, seed);
-    over(bed, warmly_lit(brass_by(x, y, seed, 0.0, m), k), gold)
+    // Held to the fire a broad piece of gold goes orange as paint, so it is
+    // laid on a shade under what a fitting of it is, and a little greyer.
+    let k = 0.77 + 0.2 * mark + 0.2 * grit(x * 2.0, y * 2.0, seed);
+    let (laid, shine) = warmly_lit(brass_by(x, y, seed, 0.0, m), k);
+    over(bed, (richer(laid, 0.88), shine), gold)
 }
 
 /// Notches knocked in an edge, `v` units along it: how deep the notch here

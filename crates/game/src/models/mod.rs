@@ -792,8 +792,9 @@ fn glow_of(glow: Model) -> Option<(Model, Vec3)> {
         Model::every()
             .iter()
             .map(|&m| {
-                matches!(m, Model::ArmGlow(..) | Model::GearGlow(..))
-                    && !build(m).indices.is_empty()
+                // Nothing has no size: its box is inside out.
+                let (lo, hi) = bounds(m);
+                matches!(m, Model::ArmGlow(..) | Model::GearGlow(..)) && lo.x <= hi.x
             })
             .collect()
     });
@@ -850,21 +851,52 @@ fn made_name(model: Model) -> &'static str {
 }
 
 /// The smallest box holding every vertex of `model`, as (min, max). Built
-/// once for every model and kept.
+/// once for every model and kept. A model with nothing in it (what glows
+/// on a weapon that carries no stone) has a box inside out.
 pub fn bounds(model: Model) -> (Vec3, Vec3) {
     static BOUNDS: OnceLock<Vec<(Vec3, Vec3)>> = OnceLock::new();
     let all = BOUNDS.get_or_init(|| {
-        Model::every()
-            .iter()
-            .map(|&m| {
-                build(m).vertices.iter().fold(
-                    (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)),
-                    |(lo, hi), v| (lo.min(v.position.into()), hi.max(v.position.into())),
-                )
-            })
-            .collect()
+        build_every(|_, mesh| {
+            mesh.vertices.iter().fold(
+                (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)),
+                |(lo, hi), v| (lo.min(v.position.into()), hi.max(v.position.into())),
+            )
+        })
     });
     all[model.index()]
+}
+
+/// Builds every model there is ([`Model::every`]) and gives back what
+/// `keep` makes of each, in their order. There are well over a thousand,
+/// each built on its own, so they are shared out among the cores: every
+/// worker takes the next one not yet begun.
+pub fn build_every<T: Send>(keep: impl Fn(Model, MeshData) -> T + Sync) -> Vec<T> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let every = Model::every();
+    let next = AtomicUsize::new(0);
+    let workers = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let mut built: Vec<(usize, T)> = std::thread::scope(|scope| {
+        let hands: Vec<_> = (0..workers.min(every.len()))
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut done = Vec::new();
+                    while let Some((i, &model)) = {
+                        let i = next.fetch_add(1, Ordering::Relaxed);
+                        every.get(i).map(|m| (i, m))
+                    } {
+                        done.push((i, keep(model, build(model))));
+                    }
+                    done
+                })
+            })
+            .collect();
+        hands
+            .into_iter()
+            .flat_map(|hand| hand.join().expect("every model builds"))
+            .collect()
+    });
+    built.sort_by_key(|&(i, _)| i);
+    built.into_iter().map(|(_, kept)| kept).collect()
 }
 
 /// Adds an axis-aligned box spanning `min`..`max`, every face textured with

@@ -270,9 +270,9 @@ impl ModelSet {
                 renderer.add_mesh(gpu, mesh)
             }
         };
-        let ids = Model::every()
+        let ids = models::build_every(|_, mesh| mesh)
             .iter()
-            .map(|&m| upload(&models::build(m)))
+            .map(&mut upload)
             .collect();
         let creatures = EnemyKind::ALL.map(|kind| {
             let rig = kind.def().rig;

@@ -718,14 +718,30 @@ impl Renderer {
         layers: &[Image],
     ) -> wgpu::BindGroup {
         let (w, h) = (layers[0].width, layers[0].height);
-        let chains: Vec<Vec<Image>> = layers
-            .iter()
-            .map(|layer| {
-                let mut chain = layer.mip_chain();
-                keep_coverage(&mut chain);
-                chain
-            })
-            .collect();
+        // A game may have hundreds of layers, and each is brought down its
+        // levels on its own: they are shared out among the cores, a run of
+        // layers to each.
+        let workers = std::thread::available_parallelism().map_or(1, |n| n.get());
+        let run = layers.len().div_ceil(workers).max(1);
+        let chains: Vec<Vec<Image>> = std::thread::scope(|scope| {
+            let hands: Vec<_> = layers
+                .chunks(run)
+                .map(|some| {
+                    scope.spawn(move || {
+                        let chain = |layer: &Image| {
+                            let mut chain = layer.mip_chain();
+                            keep_coverage(&mut chain);
+                            chain
+                        };
+                        some.iter().map(chain).collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            hands
+                .into_iter()
+                .flat_map(|hand| hand.join().expect("every layer has its mips made"))
+                .collect()
+        });
         let mip_count = chains[0].len() as u32;
         let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("material array"),

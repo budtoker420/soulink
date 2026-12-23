@@ -231,6 +231,13 @@ fn run(opts: &Options) -> Result<()> {
         || opts.class_select
         || opts.saves
         || (!headless && opts.depth.is_none() && opts.pos.is_none());
+    // Everything from here on but a printed map is drawn, and painting
+    // what it is drawn with is the longest part of starting: it is set
+    // going now, beside the making of the world and the opening of the
+    // window.
+    if !opts.map {
+        textures::begin();
+    }
     let mut world = if in_town {
         // Its portal leads to the floor asked for, or to the first.
         let leads_to = opts.depth.unwrap_or(1);

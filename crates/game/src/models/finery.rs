@@ -29,12 +29,12 @@
 use super::*;
 
 /// Bright steel fittings: a rare thing's, ground and kept.
-const BRIGHT: Mat = Mat::new(layer::STEEL, 0.84, 0.86, 0.94);
+const BRIGHT: Mat = Mat::new(layer::STEEL, 0.64, 0.66, 0.73);
 /// Brass fittings: an epic thing's.
-const BRASS: Mat = Mat::new(layer::STEEL, 0.7, 0.5, 0.25);
+const BRASS: Mat = Mat::new(layer::STEEL, 0.62, 0.42, 0.16);
 /// Gold fittings: a legendary thing's. Old gold, deep and warm, never
 /// yellow paint.
-const GILT: Mat = Mat::new(layer::STEEL, 0.92, 0.62, 0.2);
+const GILT: Mat = Mat::new(layer::STEEL, 0.86, 0.5, 0.11);
 
 /// How far what lies on a flat is lifted off it, so that the two never
 /// flicker against each other.

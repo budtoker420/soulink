@@ -123,7 +123,7 @@ impl Art {
     pub(super) fn wrought(self, glow: bool) -> MeshData {
         let mut out = MeshData::default();
         let mut moved = vec![u32::MAX; self.mesh.vertices.len()];
-        for triangle in self.mesh.indices.chunks_exact(3) {
+        for triangle in self.mesh.indices.as_chunks::<3>().0 {
             // Faces never share vertices, so a triangle is all one finish.
             if (self.mesh.vertices[triangle[0] as usize].layer == LIT) != glow {
                 continue;

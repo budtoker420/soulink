@@ -283,7 +283,7 @@ fn lamplit(textures: &[Image], v: &Vertex, uv: Vec2, n: Vec3) -> Option<Vec3> {
             let albedo = c * Vec3::from(v.tint);
             let hue = albedo / albedo.max_element().max(1e-3);
             let light = SHADE + KEY * key + FILL * fill;
-            return Some(albedo * light + KEY * broad * 0.36 * Vec3::ONE.lerp(hue, 0.55));
+            return Some(albedo * light + KEY * broad * 0.13 * Vec3::ONE.lerp(hue, 0.7));
         }
         _ => 0.05,
     };
