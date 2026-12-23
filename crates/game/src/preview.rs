@@ -31,6 +31,11 @@ fn glowing(model: Model) -> bool {
     )
 }
 
+/// How many times its own colour what glows on a creature is painted here,
+/// where one torch lights the whole stage and nothing can be drawn unlit
+/// beside what is not.
+const GLOW_SHOWN: f32 = 2.5;
+
 /// What the stage shows for `model` (its elite version if `elite` and it
 /// has one). The chest is shown whole: `chest` with its lid shut,
 /// `chest-lid` with the lid thrown open. A creature can be shown in a
@@ -63,6 +68,14 @@ pub fn shown(
         let transforms = anim::part_transforms(&joints, pose);
         for (part, at) in parts.iter().zip(transforms) {
             add(part, at);
+        }
+        // What glows on it, bright enough on this lit stage to pass for it.
+        for (part, at) in models::build_glow(model).iter().flatten().zip(transforms) {
+            let mut lit = part.clone();
+            for v in &mut lit.vertices {
+                v.tint = v.tint.map(|c| c * GLOW_SHOWN);
+            }
+            add(&lit, at);
         }
         let held = wield.and_then(|weapon| {
             let (part, grip) = anim::held(anim::kind_of(model)?, weapon)?;

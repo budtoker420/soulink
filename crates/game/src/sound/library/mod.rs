@@ -304,10 +304,24 @@ pub enum SoundId {
     DeathSpider,
     /// A spider that has not seen the player: a slow, dry ticking.
     IdleSpider,
+    /// An imp noticing the player: a cracked cackle.
+    NoticeImp,
+    /// An imp's claws going back: a hiss, and a squawk.
+    TellImp,
+    /// An imp dying: a shriek that cracks and gutters out.
+    DeathImp,
+    /// An imp that has not seen the player, snickering to itself.
+    IdleImp,
+    /// Fire gathering in an imp's hand: a short indrawn roar.
+    GatherImp,
+    /// An imp letting go of its fire: a yip, and the flame going over.
+    ThrowImp,
+    /// A gob of fire landing: a soft heavy whump, and the floor alight.
+    GobLands,
 }
 
 impl SoundId {
-    pub const ALL: [SoundId; 132] = [
+    pub const ALL: [SoundId; 139] = [
         SoundId::SwingLight,
         SoundId::SwingHeavy,
         SoundId::Miss,
@@ -440,6 +454,13 @@ impl SoundId {
         SoundId::DartSpider,
         SoundId::DeathSpider,
         SoundId::IdleSpider,
+        SoundId::NoticeImp,
+        SoundId::TellImp,
+        SoundId::DeathImp,
+        SoundId::IdleImp,
+        SoundId::GatherImp,
+        SoundId::ThrowImp,
+        SoundId::GobLands,
     ];
 
     /// Its position in [`SoundId::ALL`].
@@ -582,6 +603,13 @@ impl SoundId {
             SoundId::DartSpider => "dart_spider",
             SoundId::DeathSpider => "death_spider",
             SoundId::IdleSpider => "idle_spider",
+            SoundId::NoticeImp => "notice_imp",
+            SoundId::TellImp => "tell_imp",
+            SoundId::DeathImp => "death_imp",
+            SoundId::IdleImp => "idle_imp",
+            SoundId::GatherImp => "gather_imp",
+            SoundId::ThrowImp => "throw_imp",
+            SoundId::GobLands => "gob_lands",
         }
     }
 
@@ -753,6 +781,13 @@ impl SoundId {
             SoundId::DartSpider => dart_spider(d),
             SoundId::DeathSpider => death_spider(d),
             SoundId::IdleSpider => idle_spider(d),
+            SoundId::NoticeImp => notice_imp(d),
+            SoundId::TellImp => tell_imp(d),
+            SoundId::DeathImp => death_imp(d),
+            SoundId::IdleImp => idle_imp(d),
+            SoundId::GatherImp => gather_imp(d),
+            SoundId::ThrowImp => throw_imp(d),
+            SoundId::GobLands => gob_lands(d),
         };
         finish(raw, self.level())
     }

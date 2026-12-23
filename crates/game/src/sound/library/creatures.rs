@@ -2,7 +2,7 @@
 //! themselves to charge, charging and dying, and the player's own body
 //! taking a blow and falling.
 //!
-//! The ghoul, the bloat, the brute, the lord and the player have voices: a glottal
+//! The ghoul, the bloat, the imp, the brute, the lord and the player have voices: a glottal
 //! pulse train with an unsteady pitch, through the formants of a throat.
 //! The skeleton has none: it is dry bone knocking. Bodies hit the floor as
 //! weight and soft noise, armour as a few dull plate modes. The spider has
@@ -82,6 +82,23 @@ fn bloat_throat(d: &mut Dice) -> Throat {
         rough: d.range(0.5, 0.65),
         jitter: 0.03,
         band: (70.0, 3200.0),
+    }
+}
+
+/// A small, dry, scorched throat: high, and cracked right across.
+fn imp_throat(d: &mut Dice) -> Throat {
+    Throat {
+        formants: [
+            (d.vary(950.0, 0.05), 140.0, 1.0),
+            (d.vary(2000.0, 0.05), 210.0, 0.9),
+            (d.vary(3150.0, 0.05), 300.0, 0.6),
+            (d.vary(4200.0, 0.05), 420.0, 0.28),
+        ],
+        open: d.range(0.4, 0.48),
+        breath: d.range(0.14, 0.22),
+        rough: d.range(0.32, 0.45),
+        jitter: 0.018,
+        band: (260.0, 5200.0),
     }
 }
 
@@ -1645,12 +1662,213 @@ pub(super) fn idle_spider(d: &mut Dice) -> Vec<f32> {
     darken(&l, 5000.0)
 }
 
+// ----- the imp and its fire ------------------------------------------------------------
+
+/// An imp laughing: one catch of its breath for each of `notes`, as
+/// (pitch, how long in seconds, how loud), each breathed out before the
+/// voice catches on it, one straight after another.
+fn laugh(d: &mut Dice, throat: &Throat, notes: &[(f32, f32, f32)]) -> Vec<f32> {
+    let mut keys = vec![key(0.0, notes[0].0 * 0.8, 0.0, 0.0, 0.95)];
+    let mut at = 0.0;
+    for &(hz, long, loud) in notes {
+        let long = d.vary(long, 0.12);
+        let hz = d.vary(hz, 0.04);
+        keys.extend([
+            key(at + 0.2 * long, hz * 0.95, 0.1 * loud, 0.3, 1.0),
+            key(at + 0.38 * long, hz * 1.04, loud, 1.0, 1.18),
+            key(at + 0.62 * long, hz * 0.96, 0.8 * loud, 1.0, 1.08),
+            key(at + 0.86 * long, hz * 0.82, 0.0, 0.5, 0.95),
+            key(at + long, hz * 0.82, 0.0, 0.2, 0.95),
+        ]);
+        at += long;
+    }
+    keys.push(key(
+        at + 0.03,
+        notes[notes.len() - 1].0 * 0.7,
+        0.0,
+        0.0,
+        0.9,
+    ));
+    voice(d, throat, &keys)
+}
+
+/// An imp noticing the player: a cackle that jumps up, glad of the company,
+/// and tumbles down again.
+pub(super) fn notice_imp(d: &mut Dice) -> Vec<f32> {
+    let throat = imp_throat(d);
+    let p = d.vary(1.0, 0.06);
+    let mut notes = vec![(318.0 * p, 0.13, 0.95), (372.0 * p, 0.15, 0.75)];
+    for k in 0..d.int(3, 4) {
+        let u = k as f32;
+        notes.push(((350.0 - 24.0 * u) * p, 0.105 + 0.006 * u, 1.0 - 0.09 * u));
+    }
+    let mut l = Layers::new();
+    l.add(&laugh(d, &throat, &notes), 0.0, 1.0);
+    darken(&l, 5500.0)
+}
+
+/// An imp's claws going back: a hiss through its teeth that turns into a
+/// short rising squawk.
+pub(super) fn tell_imp(d: &mut Dice) -> Vec<f32> {
+    let throat = imp_throat(d);
+    let p = d.vary(1.0, 0.07);
+    let k =
+        |at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32| key(at, hz * p, loud, voiced, mouth);
+    let keys = [
+        k(0.0, 260.0, 0.0, 0.0, 1.0),
+        k(0.05, 265.0, 0.3, 0.05, 1.0),
+        k(0.11, 285.0, 0.6, 0.85, 1.05),
+        k(0.21, 385.0, 1.0, 1.0, 1.25),
+        k(0.27, 350.0, 0.0, 0.8, 1.1),
+    ];
+    let mut l = Layers::new();
+    l.add(&voice(d, &throat, &keys), 0.0, 1.0);
+    darken(&l, 5500.0)
+}
+
+/// An imp dying: a shriek that cracks in the middle, and gutters out with a
+/// hiss, as embers do in water.
+pub(super) fn death_imp(d: &mut Dice) -> Vec<f32> {
+    let throat = imp_throat(d);
+    let p = d.vary(1.0, 0.06);
+    let k =
+        |at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32| key(at, hz * p, loud, voiced, mouth);
+    let keys = [
+        k(0.0, 330.0, 0.0, 0.5, 1.0),
+        k(0.04, 392.0, 1.0, 1.0, 1.25),
+        k(0.2, 398.0, 1.0, 1.0, 1.3),
+        // It cracks: down, and up again.
+        k(0.25, 300.0, 0.6, 0.6, 1.1),
+        k(0.31, 372.0, 0.85, 1.0, 1.2),
+        k(0.5, 290.0, 0.5, 0.8, 1.05),
+        k(0.72, 190.0, 0.18, 0.35, 0.9),
+        k(0.88, 150.0, 0.0, 0.0, 0.85),
+    ];
+    let mut l = Layers::new();
+    l.add(&voice(d, &throat, &keys), 0.0, 1.0);
+    // Little weight in it when it drops.
+    l.add(&slump(d, 150.0, 75.0, 0.05, 1500.0, 0.9), 0.5, 0.35);
+    let out = rustle(d, 0.7, 1200.0, 4200.0, |t| bump(t, 0.0, 0.12, 0.7).powi(2));
+    l.add(&out, 0.5, 0.16);
+    darken(&l, 5500.0)
+}
+
+/// An imp with nothing to burn: a snicker through its nose at something of
+/// its own, and a little dry crackle off its hide.
+pub(super) fn idle_imp(d: &mut Dice) -> Vec<f32> {
+    let throat = Throat {
+        breath: 0.5,
+        ..imp_throat(d)
+    };
+    let p = d.vary(1.0, 0.08);
+    let n = d.int(3, 5);
+    let notes: Vec<(f32, f32, f32)> = (0..n)
+        .map(|k| {
+            let u = k as f32 / n as f32;
+            ((285.0 + 40.0 * u) * p, 0.085, 0.5 + 0.5 * u)
+        })
+        .collect();
+    let mut l = Layers::new();
+    l.add(&laugh(d, &throat, &notes), 0.0, 1.0);
+    let end = l.buf.len() as f32 / SR;
+    let through = rustle(d, end, 700.0, 2600.0, |t| bump(t, 0.0, 0.6 * end, end));
+    l.add(&through, 0.0, 0.14);
+    crackle(d, &mut l, end * 0.4, end + 0.08, |_| 9.0, 0.16);
+    darken(&l, 4800.0)
+}
+
+/// Things cracking in a fire, onto `l` from `from` to `to` seconds in:
+/// `rate(u)` of them a second, `u` of the way through, most of them small
+/// and now and then one that stands out, none louder than `gain`.
+fn crackle(d: &mut Dice, l: &mut Layers, from: f32, to: f32, rate: impl Fn(f32) -> f32, gain: f32) {
+    let mut at = from;
+    while at < to {
+        let u = (at - from) / (to - from);
+        let f = d.range(750.0, 2300.0);
+        let crack = knock(d, f, 0.012, 0.0012, 3600.0);
+        let size = d.range(0.0, 1.0).powi(2);
+        l.add(&crack, at, gain * (0.25 + 0.75 * size) * (1.0 - 0.5 * u));
+        at += d.range(0.4, 1.6) / rate(u).max(0.5);
+    }
+}
+
+/// Fire roaring for `seconds`, as loud as `env` has it, between `lo` and
+/// `hi` Hz: brown noise blown about, quicker the harder it burns.
+fn blaze(d: &mut Dice, seconds: f32, lo: f32, hi: f32, env: impl Fn(f32) -> f32) -> Vec<f32> {
+    let n = samples(seconds);
+    let mut out = band4(&brown(d, n), lo, hi);
+    let (gust, lick) = (wander(d, seconds, 0.05), wander(d, seconds, 0.018));
+    for (i, x) in out.iter_mut().enumerate() {
+        let t = time(i);
+        *x *= env(t) * (1.0 + 0.35 * gust[i] + 0.3 * lick[i]).max(0.1);
+    }
+    normalize(&mut out, 1.0);
+    out
+}
+
+/// Seconds an imp's fire takes to gather in its hand, as it is heard: with
+/// the throw straight after it, as long as the imp takes to throw.
+const GATHERING: f32 = 0.62;
+
+/// Fire gathering in an imp's hand: the air drawn in to it with a short
+/// roar that climbs and tightens, cracking faster and faster, and breaks off
+/// as it is let go.
+pub(super) fn gather_imp(d: &mut Dice) -> Vec<f32> {
+    let grown = |t: f32| (t / GATHERING).clamp(0.0, 1.0);
+    let shut = |t: f32| 1.0 - ((t - 0.93 * GATHERING) / (0.07 * GATHERING)).clamp(0.0, 1.0);
+    let mut l = Layers::new();
+    let low = blaze(d, GATHERING, 90.0, 520.0, |t| {
+        (0.12 + 0.88 * grown(t).powf(1.3)) * shut(t)
+    });
+    l.add(&low, 0.0, 1.0);
+    // Its top opening up as it grows.
+    let high = blaze(d, GATHERING, 700.0, 2600.0, |t| grown(t).powi(3) * shut(t));
+    l.add(&high, 0.0, 0.5);
+    crackle(d, &mut l, 0.05, GATHERING * 0.95, |u| 9.0 + 24.0 * u, 0.4);
+    darken(&l, 4500.0)
+}
+
+/// An imp letting go of a gob of fire: a glad yip, and the flame blown flat
+/// as it goes over.
+pub(super) fn throw_imp(d: &mut Dice) -> Vec<f32> {
+    let throat = imp_throat(d);
+    let p = d.vary(1.0, 0.07);
+    let k =
+        |at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32| key(at, hz * p, loud, voiced, mouth);
+    let keys = [
+        k(0.0, 300.0, 0.0, 0.5, 1.0),
+        k(0.03, 350.0, 0.9, 1.0, 1.1),
+        k(0.1, 396.0, 1.0, 1.0, 1.3),
+        k(0.19, 330.0, 0.0, 0.6, 1.1),
+    ];
+    let mut l = Layers::new();
+    l.add(&voice(d, &throat, &keys), 0.0, 0.8);
+    let flung = blaze(d, 0.42, 220.0, 1500.0, |t| {
+        bump(t, 0.0, 0.1, 0.42).powf(1.4)
+    });
+    l.add(&flung, 0.02, 0.8);
+    darken(&l, 5000.0)
+}
+
+/// A gob of fire landing: a soft heavy whump, the flame spreading out over
+/// the floor from it, and settling to burn there.
+pub(super) fn gob_lands(d: &mut Dice) -> Vec<f32> {
+    let mut l = Layers::new();
+    l.add(&slump(d, 120.0, 44.0, 0.12, 700.0, 0.7), 0.0, 1.0);
+    let spread = blaze(d, 0.9, 110.0, 900.0, |t| ad(t, 0.035, 0.2));
+    l.add(&spread, 0.0, 0.8);
+    let top = blaze(d, 0.5, 900.0, 2600.0, |t| ad(t, 0.02, 0.09));
+    l.add(&top, 0.01, 0.2);
+    crackle(d, &mut l, 0.12, 1.3, |u| 17.0 - 11.0 * u, 0.2);
+    darken(&l, 4200.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::{SoundId, mean};
     use crate::sound::dsp::{SR, highpass4};
 
-    const CREATURES: [SoundId; 40] = [
+    const CREATURES: [SoundId; 47] = [
         SoundId::NoticeRat,
         SoundId::TellRat,
         SoundId::DeathRat,
@@ -1691,6 +1909,13 @@ mod tests {
         SoundId::DartSpider,
         SoundId::DeathSpider,
         SoundId::IdleSpider,
+        SoundId::NoticeImp,
+        SoundId::TellImp,
+        SoundId::DeathImp,
+        SoundId::IdleImp,
+        SoundId::GatherImp,
+        SoundId::ThrowImp,
+        SoundId::GobLands,
     ];
 
     /// The strongest repeat of `xs` at a period between 2.5 and 25 ms (a
@@ -1759,6 +1984,9 @@ mod tests {
             SoundId::NoticeBloat,
             SoundId::TellBloat,
             SoundId::SwellBloat,
+            SoundId::NoticeImp,
+            SoundId::TellImp,
+            SoundId::DeathImp,
         ] {
             for v in 0..id.variants() {
                 let xs = id.render(v);
@@ -1909,6 +2137,57 @@ mod tests {
             "{knock:?} {broken:?}"
         );
         assert!(broken.centroid > knock.centroid, "{knock:?} {broken:?}");
+    }
+
+    #[test]
+    fn an_imp_is_shriller_than_a_ghoul_and_no_rat() {
+        for (imp, ghoul) in [
+            (SoundId::NoticeImp, SoundId::NoticeGhoul),
+            (SoundId::TellImp, SoundId::TellGhoul),
+            (SoundId::DeathImp, SoundId::DeathGhoul),
+            (SoundId::IdleImp, SoundId::IdleGhoul),
+        ] {
+            let (imp, ghoul) = (mean(imp), mean(ghoul));
+            assert!(imp.centroid > 1.15 * ghoul.centroid, "{imp:?} {ghoul:?}");
+            assert!(imp.low < 0.3, "{imp:?}");
+        }
+        assert!(mean(SoundId::NoticeImp).centroid < mean(SoundId::NoticeRat).centroid);
+        // A cackle comes in bursts: loud and all but silent by turns, four
+        // times over at the least.
+        for v in 0..SoundId::NoticeImp.variants() {
+            let xs = SoundId::NoticeImp.render(v);
+            let loud: Vec<f32> = xs
+                .chunks((0.015 * SR) as usize)
+                .map(|c| (c.iter().map(|x| x * x).sum::<f32>() / c.len() as f32).sqrt())
+                .collect();
+            let top = loud.iter().copied().fold(0.0, f32::max);
+            let (mut bursts, mut up) = (0, false);
+            for x in loud {
+                if !up && x > 0.25 * top {
+                    (bursts, up) = (bursts + 1, true);
+                } else if x < 0.12 * top {
+                    up = false;
+                }
+            }
+            assert!(bursts >= 4, "{v}: {bursts} bursts");
+        }
+    }
+
+    #[test]
+    fn an_imp_s_fire_gathers_up_to_the_throw_and_lands_with_a_whump() {
+        for v in 0..SoundId::GatherImp.variants() {
+            let xs = SoundId::GatherImp.render(v);
+            let third = xs.len() / 3;
+            let energy = |xs: &[f32]| xs.iter().map(|x| x * x).sum::<f32>();
+            let (first, last) = (energy(&xs[..third]), energy(&xs[2 * third..]));
+            assert!(last > 2.0 * first, "{v}: {first} then {last}");
+        }
+        let (gather, lands) = (mean(SoundId::GatherImp), mean(SoundId::GobLands));
+        // Soft and heavy: the weight of it below, nothing sharp on top, and
+        // a tail of it burning after.
+        assert!(lands.low > 0.35 && lands.low > gather.low, "{lands:?}");
+        assert!(lands.high < 0.15, "{lands:?}");
+        assert!(lands.seconds > gather.seconds, "{lands:?}");
     }
 
     #[test]

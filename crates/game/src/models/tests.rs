@@ -15,6 +15,7 @@ fn budget(m: Model) -> usize {
         | Model::CaveTroll => 2000,
         Model::Skeleton | Model::Rat | Model::Ghoul | Model::Bloat | Model::Wight => 1600,
         Model::Spider => 1600,
+        Model::Imp => 1600,
         // The townsfolk are people, as the creatures are.
         Model::Merchant | Model::Trainer | Model::Jeweller | Model::Smuggler => 1600,
         // The stall is a counter and a good few small things on it.
@@ -321,6 +322,7 @@ fn models_are_distinct_and_roughly_their_size() {
         (Model::Rat, 0.22, 0.28),
         (Model::Ghoul, 0.7, 0.8),
         (Model::Bloat, 0.9, 1.0),
+        (Model::Imp, 0.54, 0.6),
         (Model::Brute, 1.2, 1.48),
         (Model::Lord, 1.35, 1.45),
         (Model::TombGuardian, 1.25, 1.4),

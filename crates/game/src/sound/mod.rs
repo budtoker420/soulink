@@ -473,6 +473,14 @@ pub fn tier(id: SoundId) -> f32 {
         TellSpider => -6.0,
         DartSpider => -5.0,
         NoticeSpider | DeathSpider => -4.0,
+        // An imp is small, but it is glad to be heard. Its fire is a warning
+        // to move, and the whump of it says where not to stand.
+        NoticeImp | DeathImp => -2.0,
+        TellImp => -4.0,
+        IdleImp => -7.0 + ambience::LEVEL,
+        GatherImp => 0.0,
+        ThrowImp => -3.0,
+        GobLands => 2.0,
     }
 }
 
@@ -599,6 +607,11 @@ fn is_voice(id: SoundId) -> bool {
             | TellSpider
             | DeathSpider
             | IdleSpider
+            | NoticeImp
+            | TellImp
+            | DeathImp
+            | IdleImp
+            | ThrowImp
     )
 }
 

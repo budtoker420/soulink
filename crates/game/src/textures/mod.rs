@@ -12,7 +12,7 @@
 //!   directions.
 //! - [`materials`]: finishes shared by models, which project them at a
 //!   fixed texel density, so these tile too.
-//! - skins ([`skeleton`], [`mod@rat`], [`ghoul`], [`bloat`], [`brute`], [`lord`]) and [`gear`]:
+//! - skins ([`skeleton`], [`mod@rat`], [`ghoul`], [`bloat`], [`imp`], [`brute`], [`lord`]) and [`gear`]:
 //!   one picture per creature (and one for props, weapons and loot), cut
 //!   into patches that the model lays over its parts. These need not tile.
 //!
@@ -38,6 +38,7 @@ pub mod clutter;
 pub mod fire;
 pub mod gear;
 pub mod ghoul;
+pub mod imp;
 pub mod lord;
 pub mod makes;
 mod materials;
@@ -67,6 +68,7 @@ pub use self::{
     fire::fire,
     gear::gear,
     ghoul::ghoul_skin,
+    imp::imp_skin,
     lord::lord_skin,
     materials::{bone, cloth, flesh, iron, leather, plain, steel, wood},
     props::props,
@@ -334,9 +336,11 @@ pub mod layer {
     pub const SKIN_WIGHT: u32 = 79;
     /// The spider's skin.
     pub const SKIN_SPIDER: u32 = 80;
+    /// The imp's skin.
+    pub const SKIN_IMP: u32 = 81;
     /// How many layers are painted one way only: the first of the makes
     /// ([`MADE`]) follows them.
-    pub const ONCE: u32 = 81;
+    pub const ONCE: u32 = 82;
     /// The finishes and sheets that weapons and armour are made of, each of
     /// which is painted once more for every rarity, so that a better thing
     /// is of better stuff and better kept (see [`super::makes`]). Their
@@ -550,6 +554,7 @@ const PAINTED_ONCE: [Layer; layer::ONCE as usize] = [
     Layer::patched(layer::REGALIA, "regalia", regalia),
     Layer::patched(layer::SKIN_WIGHT, "skin-wight", wight_skin),
     Layer::patched(layer::SKIN_SPIDER, "skin-spider", spider_skin),
+    Layer::patched(layer::SKIN_IMP, "skin-imp", imp_skin),
 ];
 
 /// Every layer, in the order of their numbers: those painted once, and

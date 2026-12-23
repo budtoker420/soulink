@@ -47,6 +47,7 @@ mod fixtures;
 mod flintlock;
 mod furniture;
 mod ghoul;
+mod imp;
 mod kit;
 mod lights;
 mod loot;
@@ -73,6 +74,7 @@ mod windows;
 pub use self::blaze::{Blaze, TONGUE_HEIGHT};
 pub use self::fixtures::BRAZIER_FIRE;
 pub use self::flintlock::FLINTLOCK_MUZZLE;
+pub use self::imp::IMP_PALM;
 pub use self::lights::HAND_TORCH_FLAME_BASE;
 pub use self::portal::PORTAL_CENTRE;
 #[cfg(test)]
@@ -85,9 +87,10 @@ pub use self::townsfolk::{TOWNSFOLK, build_townsfolk, townsfolk};
 pub use self::wight::{SHIELD_AT, SHIELD_HALF};
 use self::{
     armoury::*, blaze::blaze, bloat::*, bone_abbot::*, broodmother::*, brute::*, cave_troll::*,
-    clutter::*, finery::*, fixtures::*, flintlock::flintlock, furniture::*, ghoul::*, kit::*,
-    lights::*, loot::*, lord::*, portal::*, props::*, rat::*, satchel::*, skeleton::*, spider::*,
-    square::*, tomb_guardian::*, townsfolk::*, treasure::*, weapons::*, wight::*, windows::*,
+    clutter::*, finery::*, fixtures::*, flintlock::flintlock, furniture::*, ghoul::*, imp::*,
+    kit::*, lights::*, loot::*, lord::*, portal::*, props::*, rat::*, satchel::*, skeleton::*,
+    spider::*, square::*, tomb_guardian::*, townsfolk::*, treasure::*, weapons::*, wight::*,
+    windows::*,
 };
 
 /// Everything that has a model.
@@ -314,6 +317,8 @@ pub enum Model {
     Smuggler,
     /// A dead man-at-arms behind a tall shield.
     Wight,
+    /// A small horned thing of the Burning Deep, its hide cooled slag.
+    Imp,
     /// A weapon in one of its named forms, as one of that rarity is made
     /// (`docs/ART.md`, 2.5): held as its kind's plain model is and lying on
     /// the floor as itself (see [`arsenal`]).
@@ -500,7 +505,7 @@ impl Model {
         }
     }
 
-    pub const ALL: [Model; 88] = [
+    pub const ALL: [Model; 89] = [
         Model::Skeleton,
         Model::Rat,
         Model::Ghoul,
@@ -589,6 +594,7 @@ impl Model {
         Model::VenomVial,
         Model::Smuggler,
         Model::Wight,
+        Model::Imp,
     ];
 
     /// Things that lie on the floor as loot, each built resting on y = 0
@@ -706,6 +712,7 @@ impl Model {
             Model::VenomVial => "venom-vial",
             Model::Smuggler => "smuggler",
             Model::Wight => "wight",
+            Model::Imp => "imp",
             Model::Arm(..)
             | Model::Gear(..)
             | Model::ArmGlow(..)
@@ -1087,6 +1094,7 @@ pub fn build(model: Model) -> MeshData {
         Model::VenomVial => venom_vial(&mut art),
         Model::Smuggler => smuggler::smuggler(&mut art),
         Model::Wight => wight(&mut art),
+        Model::Imp => imp(&mut art),
         Model::Arm(form, _) | Model::ArmGlow(form, _) => arsenal::build(form, &mut art),
         Model::Gear(base, _) | Model::GearGlow(base, _) => match base.def().piece {
             Piece::Armour(_) => wardrobe::build(base, &mut art),
@@ -1278,6 +1286,13 @@ pub const SPIDER_RIG: Rig = Rig {
     elite_gear: Some(spider_elite_gear),
 };
 
+pub const IMP_RIG: Rig = Rig {
+    model: Model::Imp,
+    joints: IMP,
+    body: imp,
+    elite_gear: Some(imp_elite_gear),
+};
+
 impl Rig {
     /// Whether its elites wear more than the ordinary model.
     pub fn has_elite_gear(&self) -> bool {
@@ -1295,6 +1310,20 @@ impl Rig {
             gear(&mut art);
         }
         art.split()
+    }
+
+    /// What glows on its body by its own light, whether it is an elite or
+    /// not: cut into its [`part`]s as the body is, to be drawn unlit over it
+    /// ([`engine::Scene::draw_glow`]) by the same transforms. `None` for a
+    /// kind with no light in it.
+    pub fn glow_parts(&self) -> Option<[MeshData; part::COUNT]> {
+        let glow = match self.model {
+            Model::Imp => imp_glow,
+            _ => return None,
+        };
+        let mut art = Art::new(DENSITY);
+        glow(&mut art);
+        Some(art.split())
     }
 }
 
@@ -1317,4 +1346,11 @@ pub fn joints(model: Model) -> Option<Joints> {
 /// anything that is not a creature. A part the creature lacks is empty.
 pub fn build_parts(model: Model, elite: bool) -> Option<[MeshData; part::COUNT]> {
     rig(model).map(|rig| rig.parts(elite))
+}
+
+/// What glows on `model` by its own light, cut as [`build_parts`] cuts its
+/// body, if it is a creature with any light in it (see
+/// [`Rig::glow_parts`]).
+pub fn build_glow(model: Model) -> Option<[MeshData; part::COUNT]> {
+    rig(model)?.glow_parts()
 }
