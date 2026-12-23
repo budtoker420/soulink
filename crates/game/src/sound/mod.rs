@@ -905,6 +905,9 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
             }
             // How it turned out is told by the player's own events.
             Event::EnemyBlow { .. } => {}
+            // A boss going back to where it waits has no voice of its own
+            // yet.
+            Event::EnemyWithdrew { .. } | Event::EnemyRestored { .. } => {}
             // Those on the player's side: up out of the floor, a blow
             // through the air (what it struck is heard as any blow is),
             // hurt, and down.
@@ -3292,6 +3295,8 @@ mod tests {
             EnemyCrashed: kinds.map(|kind| Event::EnemyCrashed { kind, pos }),
             EnemySidestepped: kinds.map(|kind| Event::EnemySidestepped { kind, pos }),
             EnemyStaggered: kinds.map(|kind| Event::EnemyStaggered { kind, pos }),
+            EnemyWithdrew: kinds.map(|kind| Event::EnemyWithdrew { kind, pos }),
+            EnemyRestored: kinds.map(|kind| Event::EnemyRestored { kind, pos }),
             EnemyFeat: featured().map(|(kind, feat)| Event::EnemyFeat { kind, feat, pos }),
             EnemyFeatDone: featured().map(|(kind, feat)| Event::EnemyFeatDone { kind, feat, pos }),
             EnemyBurst: kinds.map(|kind| Event::EnemyBurst { kind, pos }),

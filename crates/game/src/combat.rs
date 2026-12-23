@@ -652,6 +652,15 @@ pub fn elite_chance(depth: u32) -> f32 {
     (0.04 + 0.02 * depth as f32).min(0.35)
 }
 
+/// A boss going back to where it waits (see [`Mind::Returning`]) makes for
+/// it this many times as fast as it runs.
+pub const LAIR_HASTE: f32 = 2.0;
+/// Once there it mends this share of its full health a second.
+pub const LAIR_MEND: f32 = 0.5;
+/// One that has not got there this many seconds after it turned for it is
+/// put there.
+pub const LAIR_RETURN_LIMIT: f32 = 6.0;
+
 /// What an enemy is doing.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Mind {
@@ -678,6 +687,13 @@ pub enum Mind {
     /// Its hook is out (see [`Hook`] and [`Enemy::chain`]), flying or
     /// hauling the player in; `t` is how long it has been.
     Hauling { t: f32 },
+    /// The player has left its lair (see [`Lair`]): it has let them go and
+    /// is making for where it waits, in haste (see [`LAIR_HASTE`]), and once
+    /// there it mends (see [`LAIR_MEND`]) until it is whole, and then waits
+    /// as one that never noticed them. Nothing harms it meanwhile, and it
+    /// heeds nobody, the player come back or not. Only a floor's boss is
+    /// ever here. `t` is the seconds since it turned for home.
+    Returning { t: f32 },
     /// Slain, and about to burst (see [`Burst`]) when `t` reaches its fuse.
     /// Only a kind that bursts is ever here; once it has, it is dying.
     Swelling { t: f32 },
@@ -983,7 +999,13 @@ impl Enemy {
 
     /// Whether it lives and has the player in mind.
     pub fn is_after_the_player(&self) -> bool {
-        self.is_alive() && self.mind != Mind::Idle
+        self.is_alive() && self.mind != Mind::Idle && !self.is_returning()
+    }
+
+    /// Whether it has let the player go and is on its way back to where it
+    /// waits, or there and mending (see [`Mind::Returning`]).
+    pub fn is_returning(&self) -> bool {
+        matches!(self.mind, Mind::Returning { .. })
     }
 
     /// It loses the player for `seconds` (see [`Enemy::lost`]), whatever it
@@ -2596,6 +2618,18 @@ pub enum Event {
         kind: EnemyKind,
         pos: Vec2,
     },
+    /// The boss at `pos` let the player go, who had left its lair, and
+    /// turned for where it waits (see [`Mind::Returning`]).
+    EnemyWithdrew {
+        kind: EnemyKind,
+        pos: Vec2,
+    },
+    /// The boss at `pos` is back where it waits and whole again, the fight
+    /// with it as if it had never been.
+    EnemyRestored {
+        kind: EnemyKind,
+        pos: Vec2,
+    },
     /// An enemy at `pos` began to work up to a feat: the warning, its
     /// windup before it comes.
     EnemyFeat {
@@ -3198,6 +3232,30 @@ fn land_on_player(
     outcome
 }
 
+/// The room a floor's boss keeps to, and where in it the boss waits. The
+/// boss never leaves it, and a player who does is let go (see
+/// [`Mind::Returning`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Lair {
+    /// The room's north-west tile.
+    pub tile: (i32, i32),
+    /// How many tiles wide and deep the room is.
+    pub size: (i32, i32),
+    /// Where the boss stood when the floor was made.
+    pub home: Vec2,
+}
+
+impl Lair {
+    /// Whether `p` is on one of the room's own tiles: a doorway is not one.
+    pub fn holds(&self, p: Vec2) -> bool {
+        let (x, y) = tile_of(p);
+        x >= self.tile.0
+            && y >= self.tile.1
+            && x < self.tile.0 + self.size.0
+            && y < self.tile.1 + self.size.1
+    }
+}
+
 /// Everything that fights on one floor, and the player's own fighting state.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Combat {
@@ -3226,6 +3284,9 @@ pub struct Combat {
     /// trait, see [`crate::traits::more_elites`]; 0 without). Set before
     /// [`Combat::populate`].
     pub more_elites: f32,
+    /// The room this floor's boss keeps to (see [`Lair`]); `None` on a
+    /// floor with no boss. Set by [`Combat::populate`].
+    pub lair: Option<Lair>,
     pub(crate) flow: Flow,
 }
 
@@ -3284,6 +3345,7 @@ impl Combat {
         self.crew.dismiss();
         self.fighter.slain.clear();
         self.flow = Flow::default();
+        self.lair = None;
         for spawn in &floor.spawns {
             let pos = Vec2::new(spawn.x as f32 + 0.5, spawn.y as f32 + 0.5);
             let loot_seed = loot.next_u64();
@@ -3326,12 +3388,19 @@ impl Combat {
                     depth,
                     pos,
                 ),
-                SpawnKind::Boss => Enemy::new(
-                    bestiary::spawn(Rank::Boss, stratum, &mut rng),
-                    false,
-                    depth,
-                    pos,
-                ),
+                SpawnKind::Boss => {
+                    self.lair = floor.room_at(spawn.x, spawn.y).map(|room| Lair {
+                        tile: (room.x as i32, room.y as i32),
+                        size: (room.w as i32, room.h as i32),
+                        home: pos,
+                    });
+                    Enemy::new(
+                        bestiary::spawn(Rank::Boss, stratum, &mut rng),
+                        false,
+                        depth,
+                        pos,
+                    )
+                }
                 SpawnKind::Chest => {
                     let tile = (spawn.x as i32, spawn.y as i32);
                     self.chests.push(Chest {
@@ -4311,6 +4380,8 @@ impl Combat {
             match e.mind {
                 // Out of the fight: see [`Combat::tick_bursts`].
                 Mind::Swelling { .. } | Mind::Dying { .. } => {}
+                // The way home is yet to be laid.
+                Mind::Returning { .. } => {}
                 Mind::Idle => {
                     // Muffled brings both how far it sees and how far it
                     // hears the player from nearer.

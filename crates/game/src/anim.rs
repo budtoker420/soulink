@@ -2479,6 +2479,10 @@ pub fn pose_of(enemy: &Enemy, time: f32, seed: usize) -> Pose {
         }
         Mind::Chasing if moving => walk(who, time * cadence(kind, enemy.pace()) + offset),
         Mind::Chasing => idle(who, clock),
+        Mind::Returning { .. } if moving => {
+            run(who, time * run_cadence(kind, enemy.pace()) + offset)
+        }
+        Mind::Returning { .. } => idle(who, clock),
         Mind::WindingUp { .. } => {
             winding_up(who, stand(who), enemy.windup_progress().unwrap_or(0.0))
         }
