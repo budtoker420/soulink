@@ -21,6 +21,19 @@
 //! are worked out from real time as ever, so a cap changes only how many
 //! frames are drawn. [`Game::wants_quit`] ends the loop.
 //!
+//! Fullscreen: [`Game::fullscreen`] is read when the window opens and once
+//! per frame after. While it is true the window has no border or title bar
+//! and covers the whole of the monitor it is on (borderless fullscreen: the
+//! display's own mode is left alone, so switching to another program is as
+//! quick as from a window); when it turns false the window goes back to
+//! where and how big it was. F11 and Alt+Enter are the player's keys for
+//! it: a fresh press of either calls [`Game::toggle_fullscreen`] and
+//! reaches the game as nothing else, so Alt+Enter is not also Enter in a
+//! menu. The loop changes nothing on the key itself; the game says what it
+//! wants. A grabbed cursor is grabbed afresh, at the middle of the window,
+//! whenever the window changes size, so that it is never held at a spot the
+//! window has moved out from under.
+//!
 //! Closing: however the loop ends (the window closed, Escape with the cursor
 //! free, [`Game::wants_quit`], an error), [`Game::closing`] is called once
 //! after it, so the game can write out what it must keep.
@@ -34,11 +47,11 @@ use anyhow::{Context, Result, anyhow};
 use glam::Vec2;
 use winit::{
     application::ApplicationHandler,
-    dpi::{LogicalSize, PhysicalSize},
+    dpi::{LogicalSize, PhysicalPosition, PhysicalSize},
     event::{DeviceEvent, DeviceId, ElementState, MouseButton, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
     keyboard::{KeyCode, PhysicalKey},
-    window::{CursorGrabMode, Icon, Window, WindowId},
+    window::{CursorGrabMode, Fullscreen, Icon, Window, WindowId},
 };
 
 use crate::{
@@ -139,6 +152,21 @@ pub trait Game {
         None
     }
 
+    /// True while the game wants the whole screen: the window borderless
+    /// and covering the monitor it is on. Checked as the window opens, so a
+    /// game that wants it starts in it, and once per frame after, so a
+    /// change takes effect at once. The default is a window.
+    fn fullscreen(&self) -> bool {
+        false
+    }
+
+    /// The player pressed F11 or Alt+Enter, the keys that switch between a
+    /// window and the whole screen. The loop does not switch by itself: it
+    /// only ever does as [`Game::fullscreen`] says, so change what that
+    /// returns here (and keep it, if it is a setting). The press reaches
+    /// the game no other way. The default does nothing.
+    fn toggle_fullscreen(&mut self) {}
+
     /// True once the game wants to end (the player chose to quit). Checked
     /// after each frame.
     fn wants_quit(&self) -> bool {
@@ -215,8 +243,17 @@ struct App<G: Game> {
     cap: FrameCap,
     /// When the next frame is due under it.
     pacer: FramePacer,
+    /// Whether the window is borderless fullscreen ([`Game::fullscreen`]),
+    /// as of the last frame.
+    fullscreen: bool,
     /// [`Game::closing`] has been called.
     closed: bool,
+}
+
+/// What to ask the window for: borderless on the monitor it is on, or an
+/// ordinary window.
+fn fullscreen_mode(fullscreen: bool) -> Option<Fullscreen> {
+    fullscreen.then_some(Fullscreen::Borderless(None))
 }
 
 /// The present mode for a frame cap: a numeric cap or none at all must not
@@ -248,6 +285,7 @@ impl<G: Game> App<G> {
             ui: Ui::default(),
             cap: FrameCap::Vsync,
             pacer: FramePacer::new(FrameCap::Vsync),
+            fullscreen: false,
             closed: false,
         }
     }
@@ -262,9 +300,14 @@ impl<G: Game> App<G> {
 
     fn init(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
         let icon = self.config.icon.as_ref().and_then(window_icon);
+        // Opened in fullscreen if the game wants it, so that no window
+        // shows first. The size is still given: it is what the window
+        // comes back to when fullscreen is left.
+        self.fullscreen = self.game.fullscreen();
         let attrs = Window::default_attributes()
             .with_title(self.config.title.clone())
             .with_inner_size(LogicalSize::new(self.config.size.0, self.config.size.1))
+            .with_fullscreen(fullscreen_mode(self.fullscreen))
             .with_window_icon(icon.clone());
         // Windows keeps a second, larger icon for the taskbar and Alt+Tab.
         #[cfg(windows)]
@@ -349,6 +392,40 @@ impl<G: Game> App<G> {
         self.input.take_mouse_delta();
     }
 
+    /// Grabs a grabbed cursor afresh at the middle of the window, after
+    /// the window changed size. The grab holds the cursor at one spot of
+    /// the screen (or within the window's old bounds), and going into or
+    /// out of fullscreen can leave that spot outside the window, where the
+    /// next click would land on whatever is there and take the focus away.
+    fn regrab(&mut self) {
+        if !self.grabbed {
+            return;
+        }
+        let Some(state) = &self.state else { return };
+        if state.minimised {
+            return;
+        }
+        let window = &state.window;
+        // Let go first: a held cursor cannot be moved.
+        let _ = window.set_cursor_grab(CursorGrabMode::None);
+        let size = window.inner_size();
+        let _ = window.set_cursor_position(PhysicalPosition::new(size.width / 2, size.height / 2));
+        self.set_grab(true);
+    }
+
+    /// Applies a change in [`Game::fullscreen`]. Called once per frame. The
+    /// surface follows by the resize the window then reports.
+    fn sync_fullscreen(&mut self) {
+        let fullscreen = self.game.fullscreen();
+        if fullscreen == self.fullscreen {
+            return;
+        }
+        self.fullscreen = fullscreen;
+        if let Some(state) = &self.state {
+            state.window.set_fullscreen(fullscreen_mode(fullscreen));
+        }
+    }
+
     /// Applies a change in [`Game::wants_cursor`]. Called once per frame.
     fn sync_cursor_mode(&mut self) {
         let wants = self.game.wants_cursor();
@@ -413,6 +490,7 @@ impl<G: Game> App<G> {
             return Ok(());
         }
         self.sync_cursor_mode();
+        self.sync_fullscreen();
         self.sync_frame_cap();
         self.pacer.frame_started(now);
         let Some(state) = &mut self.state else {
@@ -498,7 +576,10 @@ impl<G: Game> ApplicationHandler for App<G> {
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
-            WindowEvent::Resized(size) => self.resize(size),
+            WindowEvent::Resized(size) => {
+                self.resize(size);
+                self.regrab();
+            }
             WindowEvent::Focused(focused) => {
                 self.focused = focused;
                 if !focused {
@@ -525,6 +606,15 @@ impl<G: Game> ApplicationHandler for App<G> {
                     return;
                 };
                 let down = event.state == ElementState::Pressed;
+                let alt =
+                    self.input.is_held(KeyCode::AltLeft) || self.input.is_held(KeyCode::AltRight);
+                if down && is_fullscreen_key(code, alt) {
+                    // Held down it repeats; only the first press counts.
+                    if !event.repeat {
+                        self.game.toggle_fullscreen();
+                    }
+                    return;
+                }
                 if code == KeyCode::Escape && down && !event.repeat {
                     let to_game = self.menu_cursor || self.game.takes_escape();
                     match route_escape(self.grabbed, to_game) {
@@ -614,6 +704,16 @@ fn route_button(grabbed: bool, menu: bool, button: MouseButton, pressed: bool) -
     }
 }
 
+/// Whether a key going down asks to switch between a window and the whole
+/// screen: F11, or Enter (either one) while Alt is held.
+fn is_fullscreen_key(code: KeyCode, alt: bool) -> bool {
+    match code {
+        KeyCode::F11 => true,
+        KeyCode::Enter | KeyCode::NumpadEnter => alt,
+        _ => false,
+    }
+}
+
 /// What a fresh Escape press does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum EscapeAction {
@@ -639,10 +739,12 @@ fn route_escape(grabbed: bool, to_game: bool) -> EscapeAction {
 mod tests {
     use super::*;
 
-    /// A game that only counts how often it is told it is closing.
+    /// A game that only counts how often it is told it is closing, and
+    /// keeps whether it wants the whole screen.
     #[derive(Default)]
     struct Closer {
         closings: u32,
+        fullscreen: bool,
     }
 
     impl Game for Closer {
@@ -654,9 +756,66 @@ mod tests {
         fn frame(&self, _: f32) -> FrameParams {
             unreachable!("no frame is drawn without a window")
         }
+        fn fullscreen(&self) -> bool {
+            self.fullscreen
+        }
+        fn toggle_fullscreen(&mut self) {
+            self.fullscreen = !self.fullscreen;
+        }
         fn closing(&mut self) {
             self.closings += 1;
         }
+    }
+
+    #[test]
+    fn f11_and_alt_enter_are_the_fullscreen_keys() {
+        for alt in [false, true] {
+            assert!(is_fullscreen_key(KeyCode::F11, alt));
+        }
+        for enter in [KeyCode::Enter, KeyCode::NumpadEnter] {
+            assert!(is_fullscreen_key(enter, true));
+            assert!(!is_fullscreen_key(enter, false), "Enter alone is Enter");
+        }
+        for other in [
+            KeyCode::F10,
+            KeyCode::F12,
+            KeyCode::Space,
+            KeyCode::Escape,
+            KeyCode::AltLeft,
+            KeyCode::Tab,
+        ] {
+            for alt in [false, true] {
+                assert!(!is_fullscreen_key(other, alt), "{other:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn fullscreen_is_borderless_on_the_window_s_own_monitor() {
+        assert_eq!(fullscreen_mode(false), None);
+        assert_eq!(fullscreen_mode(true), Some(Fullscreen::Borderless(None)));
+    }
+
+    #[test]
+    fn the_loop_follows_the_game_into_and_out_of_fullscreen() {
+        // No window is open here, so only what the loop keeps is seen.
+        let mut app = App::new(AppConfig::default(), Closer::default());
+        assert!(!app.fullscreen, "a window unless the game says otherwise");
+        app.sync_fullscreen();
+        assert!(!app.fullscreen);
+        app.game.toggle_fullscreen();
+        assert!(!app.fullscreen, "not until the frame that asks the game");
+        app.sync_fullscreen();
+        assert!(app.fullscreen);
+        app.sync_fullscreen();
+        assert!(app.fullscreen, "asking again changes nothing");
+        app.game.toggle_fullscreen();
+        app.sync_fullscreen();
+        assert!(!app.fullscreen);
+        // With no cursor grabbed, or no window, a regrab does nothing.
+        app.regrab();
+        app.grabbed = true;
+        app.regrab();
     }
 
     #[test]

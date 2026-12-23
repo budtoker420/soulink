@@ -2162,6 +2162,20 @@ impl engine::Game for World {
         self.prefs.values.screen_lines
     }
 
+    fn fullscreen(&self) -> bool {
+        self.prefs.values.fullscreen
+    }
+
+    fn toggle_fullscreen(&mut self) {
+        // The same setting as the row on the pause screen, which shows the
+        // change if it is up, and written at once as a change there is.
+        let on = !self.prefs.values.fullscreen;
+        if self.prefs.values.set_fullscreen(on) {
+            self.prefs.touch();
+            self.prefs.save_if_changed();
+        }
+    }
+
     fn wants_quit(&self) -> bool {
         self.pause.quit
     }
@@ -2189,6 +2203,34 @@ mod tests {
 
     fn centre(tile: (u32, u32)) -> Vec2 {
         Vec2::new(tile.0 as f32 + 0.5, tile.1 as f32 + 0.5)
+    }
+
+    #[test]
+    fn the_fullscreen_keys_flip_the_setting_and_keep_it() {
+        use engine::Game;
+        let dir = std::env::temp_dir().join(format!(
+            "dungeon-engine-fullscreen-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("settings.cfg");
+        let mut world = World::new(Run::new(1));
+        world.prefs = crate::settings::Prefs::at(path.clone());
+        assert!(!world.fullscreen(), "a window until the player says");
+        world.toggle_fullscreen();
+        assert!(world.fullscreen());
+        assert!(world.prefs.values.fullscreen, "it is the setting itself");
+        assert!(!world.prefs.is_dirty(), "written at once");
+        assert!(crate::settings::load(&path).fullscreen);
+        world.toggle_fullscreen();
+        assert!(!world.fullscreen());
+        assert!(!crate::settings::load(&path).fullscreen);
+        // The pause screen's row and the keys are one setting.
+        world.prefs.values.set_fullscreen(true);
+        assert!(world.fullscreen());
+        world.toggle_fullscreen();
+        assert!(!world.prefs.values.fullscreen);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Runs `ticks` ticks with `keys` held, the way the engine does: a key
