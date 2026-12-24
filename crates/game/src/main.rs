@@ -369,6 +369,12 @@ fn run(opts: &Options) -> Result<()> {
     if let Some(xp) = opts.xp {
         world.gain_xp(xp);
     }
+    // With everything the attributes come from in place.
+    if let Some(kind) = opts.rested {
+        world.take_rest(kind);
+        world.character.health = world.combat.fighter.health.ceil() as u32;
+        world.character.mana = world.combat.fighter.mana as u32;
+    }
     if let Some(coins) = opts.coins {
         world.character.currency = coins;
     }
@@ -417,7 +423,22 @@ fn run(opts: &Options) -> Result<()> {
             if let Some(names) = opts.meet.as_deref() {
                 world.meet(names)?;
             }
-            if let Some(seconds) = opts.wait {
+            if let Some(kind) = opts.resting {
+                // The key goes down once and is held, as a player holds it.
+                if let Some(why) = world.rest_refused(kind) {
+                    anyhow::bail!("--resting: {why}");
+                }
+                let half_way = rest::HOLD_TIME + kind.def().takes / 2.0;
+                let mut input = engine::InputState::default();
+                input.key(kind.def().key, true);
+                let dt = 1.0 / 60.0;
+                let seconds = opts.wait.unwrap_or(half_way);
+                for _ in 0..(seconds.clamp(0.0, 60.0) / dt).round() as u32 {
+                    world.tick(&input, dt);
+                    input.end_tick();
+                }
+                world.sync_floor(&gpu, &mut renderer);
+            } else if let Some(seconds) = opts.wait {
                 // Nothing pressed: what was met does as it will.
                 let input = engine::InputState::default();
                 let dt = 1.0 / 60.0;
@@ -455,7 +476,11 @@ fn run(opts: &Options) -> Result<()> {
             }
             // What was done may have moved the player (a Blink does): the
             // picture is taken from where they stand now.
-            if opts.use_skill.is_some() || opts.attack.is_some() || opts.wait.is_some() {
+            if opts.use_skill.is_some()
+                || opts.attack.is_some()
+                || opts.wait.is_some()
+                || opts.resting.is_some()
+            {
                 frame = world.frame_params(1.0);
             }
             if let Some(seconds) = opts.clock {
@@ -545,6 +570,7 @@ fn run(opts: &Options) -> Result<()> {
                 || opts.skills
                 || opts.use_skill.is_some()
                 || opts.meet.is_some()
+                || opts.rested.is_some()
                 || opts.coins.is_some()
                 || opts.explored
                 || opts.reveal;

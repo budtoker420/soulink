@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 
 pub const USAGE: &str = "\
-usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--clock <seconds>] [--inventory] [--loot] [--waystone] [--enchanted] [--hold <name>] [--rarity <name>] [--xp <n>] [--skills] [--coins <n>] [--class <name>] [--trait <name>] [--trait-count <n>] [--specialty <weapon>] [--town] [--shop] [--trainer] [--jeweller] [--valuables] [--attack <seconds>] [--use-skill <z|x>] [--meet <kinds>] [--wait <seconds>] [--explored] [--map-screen] [--settings] [--lines <n>] [--class-select] [--saves] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--wares <file.png>] [--moves <file.png>] [--textures <file.png>] [--layer <name>]
+usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--clock <seconds>] [--inventory] [--loot] [--waystone] [--enchanted] [--hold <name>] [--rarity <name>] [--xp <n>] [--skills] [--coins <n>] [--class <name>] [--trait <name>] [--trait-count <n>] [--specialty <weapon>] [--town] [--shop] [--trainer] [--jeweller] [--valuables] [--attack <seconds>] [--use-skill <z|x>] [--meet <kinds>] [--wait <seconds>] [--rested <short|long>] [--resting <short|long>] [--explored] [--map-screen] [--settings] [--lines <n>] [--class-select] [--saves] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--wares <file.png>] [--moves <file.png>] [--textures <file.png>] [--layer <name>]
 
   --seed <u64>          run seed (default: a new one each game; 1 with
                         --screenshot or --map, so they come out the same)
@@ -53,6 +53,15 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
   --wait <seconds>      with --screenshot: let the game run on for this long
                         with nothing pressed before the picture is taken, to
                         picture what was met part way through its fight
+  --rested <which>      start as if just up from a short or a long rest: the
+                        rest spent, its buff on with its whole time to run,
+                        so its mark on the HUD and the attributes it raises
+                        can be seen
+  --resting <which>     with --screenshot: hold down the key of the short or
+                        the long rest, for the --wait seconds if given, else
+                        until the rest is half done, to picture the key part
+                        held (under 0.8), the rest under way or the player
+                        just up from it; nothing may forbid the rest
   --use-skill <key>     with --screenshot: start with the class's skills (as
                         --skills does), press the skill on this key, z or x,
                         and let the game run on for the --attack seconds if
@@ -212,6 +221,10 @@ pub struct Options {
     pub meet: Option<String>,
     /// Seconds to let the game run on, nothing pressed, before the picture.
     pub wait: Option<f32>,
+    /// The rest the character starts just up from.
+    pub rested: Option<crate::rest::Kind>,
+    /// The rest whose key is held down before the picture is taken.
+    pub resting: Option<crate::rest::Kind>,
     /// The skill slot to press before the picture is taken.
     pub use_skill: Option<usize>,
     pub explored: bool,
@@ -329,6 +342,8 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
             "--attack" => opts.attack = Some(parse_f32("--attack", &value("--attack")?)?),
             "--meet" => opts.meet = Some(value("--meet")?),
             "--wait" => opts.wait = Some(parse_f32("--wait", &value("--wait")?)?),
+            "--rested" => opts.rested = Some(parse_rest("--rested", &value("--rested")?)?),
+            "--resting" => opts.resting = Some(parse_rest("--resting", &value("--resting")?)?),
             "--use-skill" => {
                 let v = value("--use-skill")?;
                 let keys = crate::skills::KEY_NAMES;
@@ -381,6 +396,15 @@ fn parse_f32(name: &str, v: &str) -> Result<f32> {
         bail!("{name}: {v:?} is not a finite number");
     }
     Ok(f)
+}
+
+/// One of the two rests, by its word.
+fn parse_rest(name: &str, v: &str) -> Result<crate::rest::Kind> {
+    match v {
+        "short" => Ok(crate::rest::Kind::Short),
+        "long" => Ok(crate::rest::Kind::Long),
+        other => bail!("{name}: {other:?} is not short or long"),
+    }
 }
 
 /// `words` as a choice in a sentence: "a, b or c".
@@ -492,6 +516,18 @@ mod tests {
         assert!(USAGE.contains("\n  --meet <kinds> ") && USAGE.contains("[--meet <kinds>]"));
         assert!(USAGE.contains("\n  --wait <seconds> ") && USAGE.contains("[--wait <seconds>]"));
         assert!(USAGE.contains("[--use-skill <z|x>]"));
+        use crate::rest::Kind;
+        let o = p(&["--rested", "long", "--resting", "short"]).unwrap();
+        assert_eq!((o.rested, o.resting), (Some(Kind::Long), Some(Kind::Short)));
+        let o = p(&["--rested", "short", "--resting", "long"]).unwrap();
+        assert_eq!((o.rested, o.resting), (Some(Kind::Short), Some(Kind::Long)));
+        let o = p(&[]).unwrap();
+        assert_eq!((o.rested, o.resting), (None, None));
+        for flag in ["--rested", "--resting"] {
+            assert!(p(&[flag]).is_err() && p(&[flag, "nap"]).is_err(), "{flag}");
+            assert!(USAGE.contains(&format!("\n  {flag} <which> ")), "{flag}");
+            assert!(USAGE.contains(&format!("[{flag} <short|long>]")), "{flag}");
+        }
         // --pose names a skill too, pictured with --swing.
         let o = p(&["--pose", "war-cry", "--swing", "0.3"]).unwrap();
         assert_eq!((o.pose.as_deref(), o.swing), (Some("war-cry"), Some(0.3)));
