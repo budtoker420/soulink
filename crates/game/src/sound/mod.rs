@@ -706,6 +706,26 @@ pub fn skill_started_cue(skill: Skill, hand: Hand) -> Option<Cue> {
         Skill::PiercingShot => Some(Cue::new(SoundId::PiercingDraw)),
         Skill::Nova => Some(by_wand(Cue::new(SoundId::NovaGather), hand)),
         Skill::Blink => None,
+        // STAND-IN: the palm strike's
+        Skill::PalmStrike => None,
+        // STAND-IN: iron body's
+        Skill::IronBody => None,
+        // STAND-IN: the master stroke's
+        Skill::MasterStroke => None,
+        // STAND-IN: second nature's
+        Skill::SecondNature => None,
+        // STAND-IN: the death mark's
+        Skill::DeathMark => None,
+        // STAND-IN: unbind's
+        Skill::Unbind => None,
+        // STAND-IN: the lunge's
+        Skill::Lunge => None,
+        // STAND-IN: en garde's
+        Skill::EnGarde => None,
+        // STAND-IN: shadowstep's
+        Skill::Shadowstep => None,
+        // STAND-IN: the coup de grace's
+        Skill::CoupDeGrace => None,
     }
 }
 
@@ -723,6 +743,26 @@ pub fn skill_landed_cue(skill: Skill, hand: Hand) -> Option<Cue> {
         Skill::PiercingShot => Some(Cue::new(SoundId::PiercingRelease)),
         Skill::Nova => Some(by_wand(Cue::new(SoundId::NovaBurst), hand)),
         Skill::Blink => Some(Cue::new(SoundId::Blink)),
+        // STAND-IN: the palm strike's
+        Skill::PalmStrike => None,
+        // STAND-IN: iron body's
+        Skill::IronBody => None,
+        // STAND-IN: the master stroke's
+        Skill::MasterStroke => None,
+        // STAND-IN: second nature's
+        Skill::SecondNature => None,
+        // STAND-IN: the death mark's
+        Skill::DeathMark => None,
+        // STAND-IN: unbind's
+        Skill::Unbind => None,
+        // STAND-IN: the lunge's
+        Skill::Lunge => None,
+        // STAND-IN: en garde's
+        Skill::EnGarde => None,
+        // STAND-IN: shadowstep's
+        Skill::Shadowstep => None,
+        // STAND-IN: the coup de grace's
+        Skill::CoupDeGrace => None,
     }
 }
 
@@ -731,7 +771,9 @@ pub fn skill_landed_cue(skill: Skill, hand: Hand) -> Option<Cue> {
 /// already been heard in the bar's own sound, so that says nothing more.
 pub fn skill_refused_cue(why: Refusal) -> Option<Cue> {
     match why {
-        Refusal::Cooldown | Refusal::Weapon => Some(Cue::new(SoundId::Deny).gain(0.5)),
+        Refusal::Cooldown | Refusal::Weapon | Refusal::Target => {
+            Some(Cue::new(SoundId::Deny).gain(0.5))
+        }
         Refusal::Stamina | Refusal::Mana => None,
     }
 }
@@ -1154,6 +1196,22 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
                     out.push(cue);
                 }
             }
+            // What the later classes' skills tell of beyond their starting
+            // and landing.
+            // STAND-IN: a skill's lasting effect running out.
+            Event::SkillEnded { .. } => {}
+            // STAND-IN: the palm strike's.
+            Event::Slammed { .. } => {}
+            // STAND-IN: iron body's.
+            Event::ForceLoosed { .. } => {}
+            // STAND-IN: the death mark's.
+            Event::Marked { .. } => {}
+            // STAND-IN: unbind's.
+            Event::AllyBurst { .. } => {}
+            // STAND-IN: en garde's.
+            Event::Countered { .. } => {}
+            // STAND-IN: the coup de grace's.
+            Event::PoisonSpent { .. } => {}
         }
     }
     // Anything struck with nothing after it to say how: a plain blow; or,
@@ -3520,7 +3578,7 @@ mod tests {
         let props = every!(PropKind: Barrel, Crate, Urn, Table, Chair, Shelf, Coffer, Reliquary);
         let shots = every!(ShotKind: Arrow, Bolt, Bullet);
         let feats = every!(Feat: Slam, Spell, Summons, Lob, Hook);
-        let refusals = every!(Refusal: Cooldown, Stamina, Mana, Weapon);
+        let refusals = every!(Refusal: Cooldown, Stamina, Mana, Weapon, Target);
         let strokes = every!(Stroke {
             Light: [1, 2, 3].map(|step| Stroke::Light { step }),
             Finisher: [Stroke::Finisher],
@@ -3616,6 +3674,15 @@ mod tests {
             }),
             AllyStruck: kinds.map(|kind| Event::AllyStruck { kind, pos }),
             AllyFell: kinds.map(|kind| Event::AllyFell { kind, pos }),
+            SkillEnded: Skill::ALL.map(|skill| Event::SkillEnded { skill }),
+            Slammed: kinds.map(|kind| Event::Slammed { kind, pos }),
+            ForceLoosed: damages.map(|damage| Event::ForceLoosed { damage }),
+            Marked: kinds.map(|kind| Event::Marked { kind, pos }),
+            AllyBurst: kinds.map(|kind| Event::AllyBurst { kind, pos }),
+            Countered: kinds.map(|kind| Event::Countered { kind, pos }),
+            PoisonSpent: kinds.iter().flat_map(|&kind| {
+                shares.map(move |share| Event::PoisonSpent { kind, pos, share })
+            }),
             EnemyGuarded: kinds.map(|kind| Event::EnemyGuarded { kind, pos }),
             EnemyGuardBroken: kinds.map(|kind| Event::EnemyGuardBroken { kind, pos }),
             LobLanded: kinds.map(|kind| Event::LobLanded {
@@ -3720,7 +3787,7 @@ mod tests {
             Dealt: roles.iter().map(|&role| Used::Dealt(role)),
             TurnedAway: roles.iter().map(|&role| Used::TurnedAway(role)),
         });
-        let refusals = every!(Refusal: Cooldown, Stamina, Mana, Weapon);
+        let refusals = every!(Refusal: Cooldown, Stamina, Mana, Weapon, Target);
         let chests = [Chest::new((3, 4), 0)];
         let hands = every_hand();
         let skilled = |cue: fn(Skill, Hand) -> Option<Cue>| {

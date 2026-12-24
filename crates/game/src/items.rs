@@ -3017,11 +3017,7 @@ mod tests {
                     .iter()
                     .filter(|def| def.skill.is_some())
                     .count();
-                assert_eq!(
-                    skilled,
-                    usize::from(!Class::ALL[3..].contains(&class)),
-                    "{class:?}"
-                );
+                assert_eq!(skilled, 1, "{class:?}");
                 assert_eq!(
                     crate::training::skills(&c).iter().flatten().count(),
                     skilled,

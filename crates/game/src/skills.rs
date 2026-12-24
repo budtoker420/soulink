@@ -39,6 +39,26 @@ pub enum Skill {
     Nova,
     /// Mage: a step through the air.
     Blink,
+    /// Monk: one blow that drives what it lands on back.
+    PalmStrike,
+    /// Monk: a few breaths of taking blows and keeping their force.
+    IronBody,
+    /// Apprentice: the one stroke it has drilled, with no charge or draw.
+    MasterStroke,
+    /// Apprentice: a while in which its own weapon costs nothing to use.
+    SecondNature,
+    /// Necromancer: a mark on one enemy, which gets up when it falls.
+    DeathMark,
+    /// Necromancer: everything raised bursts where it stands.
+    Unbind,
+    /// Swashbuckler: a dash behind the point.
+    Lunge,
+    /// Swashbuckler: the blade held up for the next blow, which is answered.
+    EnGarde,
+    /// Rogue: a step to behind an enemy.
+    Shadowstep,
+    /// Rogue: a stab that takes at once what the poison had still to take.
+    CoupDeGrace,
 }
 
 /// What a skill takes as it starts.
@@ -57,17 +77,55 @@ pub enum Needs {
     Bow,
     /// A staff or a wand.
     Focus,
+    /// A one-handed blade: a sword or a dagger.
+    Blade,
+    /// The one kind of weapon its bearer has made their own.
+    Own,
     /// Whatever is in hand will do.
     Nothing,
 }
 
+/// What is in hand, as a skill asks about it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct InHand {
+    pub weapon: Weapon,
+    /// It is a one-handed blade ([`crate::weapons::WeaponDef::blade`]).
+    pub blade: bool,
+    /// It is the kind its bearer has made their own
+    /// ([`crate::items::Character::specialty`]).
+    pub own: bool,
+}
+
+impl InHand {
+    /// A weapon of `kind` dealing `damage`, in the hand of one who has made
+    /// that kind their own.
+    pub fn own(kind: crate::weapons::WeaponKind, damage: f32) -> InHand {
+        InHand {
+            weapon: Weapon::of(kind, damage),
+            blade: kind.def().blade,
+            own: true,
+        }
+    }
+
+    /// `weapon` and nothing more known of it: no blade, and nobody's own.
+    pub fn plain(weapon: Weapon) -> InHand {
+        InHand {
+            weapon,
+            blade: false,
+            own: false,
+        }
+    }
+}
+
 impl Needs {
-    /// Whether `weapon` will do.
-    pub fn met_by(self, weapon: &Weapon) -> bool {
+    /// Whether what is in `hand` will do.
+    pub fn met_by(self, hand: &InHand) -> bool {
         match self {
-            Needs::Melee => weapon.attack == Attack::Melee,
-            Needs::Bow => weapon.attack == Attack::Ranged,
-            Needs::Focus => weapon.attack == Attack::Magic,
+            Needs::Melee => hand.weapon.attack == Attack::Melee,
+            Needs::Bow => hand.weapon.attack == Attack::Ranged,
+            Needs::Focus => hand.weapon.attack == Attack::Magic,
+            Needs::Blade => hand.blade,
+            Needs::Own => hand.own,
             Needs::Nothing => true,
         }
     }
@@ -78,6 +136,8 @@ impl Needs {
             Needs::Melee => "a melee weapon",
             Needs::Bow => "a bow",
             Needs::Focus => "a staff or a wand",
+            Needs::Blade => "a sword or a dagger",
+            Needs::Own => "your own weapon",
             Needs::Nothing => "nothing",
         }
     }
@@ -138,6 +198,9 @@ pub enum Refusal {
     Mana,
     /// The wrong thing in hand.
     Weapon,
+    /// No one to do it to: nobody in the way of a skill done to one enemy,
+    /// or none of the raised standing for one done to them.
+    Target,
 }
 
 impl Refusal {
@@ -149,18 +212,29 @@ impl Refusal {
             Refusal::Stamina => format!("Too winded for {}", def.name),
             Refusal::Mana => format!("Not enough mana for {}", def.name),
             Refusal::Weapon => format!("{} needs {}", def.name, def.needs.words()),
+            Refusal::Target => format!("No one for {}", def.name),
         }
     }
 }
 
 impl Skill {
-    pub const ALL: [Skill; 6] = [
+    pub const ALL: [Skill; 16] = [
         Skill::Whirl,
         Skill::WarCry,
         Skill::Volley,
         Skill::PiercingShot,
         Skill::Nova,
         Skill::Blink,
+        Skill::PalmStrike,
+        Skill::IronBody,
+        Skill::MasterStroke,
+        Skill::SecondNature,
+        Skill::DeathMark,
+        Skill::Unbind,
+        Skill::Lunge,
+        Skill::EnGarde,
+        Skill::Shadowstep,
+        Skill::CoupDeGrace,
     ];
 
     /// The skill's row.
@@ -232,6 +306,116 @@ impl Skill {
                 recover: Time::Fixed(0.2),
                 sigil: Sigil::Blink,
             },
+            Skill::PalmStrike => &SkillDef {
+                name: "Palm Strike",
+                description: "One blow that drives its mark back, and harder into a wall.",
+                slot: 0,
+                cost: Cost::Stamina(22.0),
+                cooldown: 7.0,
+                needs: Needs::Melee,
+                windup: Time::Weapon(1.1),
+                recover: Time::Weapon(1.3),
+                sigil: Sigil::PalmStrike,
+            },
+            Skill::IronBody => &SkillDef {
+                name: "Iron Body",
+                description: "For a few breaths blows land half as hard, and their force goes into the next blow.",
+                slot: 1,
+                cost: Cost::Stamina(25.0),
+                cooldown: 20.0,
+                needs: Needs::Nothing,
+                windup: Time::Fixed(0.2),
+                recover: Time::Fixed(0.3),
+                sigil: Sigil::IronBody,
+            },
+            Skill::MasterStroke => &SkillDef {
+                name: "Master Stroke",
+                description: "The one stroke drilled past counting: a heavy blow, a hard arrow or a hard bolt, at once.",
+                slot: 0,
+                cost: Cost::Stamina(20.0),
+                cooldown: 8.0,
+                needs: Needs::Own,
+                windup: Time::Weapon(0.8),
+                recover: Time::Weapon(1.2),
+                sigil: Sigil::MasterStroke,
+            },
+            Skill::SecondNature => &SkillDef {
+                name: "Second Nature",
+                description: "For a while your own weapon costs nothing to use, and every hit hurries the Master Stroke.",
+                slot: 1,
+                cost: Cost::Stamina(25.0),
+                cooldown: 22.0,
+                needs: Needs::Own,
+                windup: Time::Fixed(0.15),
+                recover: Time::Fixed(0.25),
+                sigil: Sigil::SecondNature,
+            },
+            Skill::DeathMark => &SkillDef {
+                name: "Death Mark",
+                description: "Marks one enemy: it is hurt more, the raised go for it, and it rises when it falls.",
+                slot: 0,
+                cost: Cost::Mana(16.0),
+                cooldown: 12.0,
+                needs: Needs::Focus,
+                windup: Time::Fixed(0.25),
+                recover: Time::Fixed(0.3),
+                sigil: Sigil::DeathMark,
+            },
+            Skill::Unbind => &SkillDef {
+                name: "Unbind",
+                description: "Every one of the raised bursts where it stands, and what that slays may rise.",
+                slot: 1,
+                cost: Cost::Mana(22.0),
+                cooldown: 16.0,
+                needs: Needs::Nothing,
+                windup: Time::Fixed(0.3),
+                recover: Time::Fixed(0.4),
+                sigil: Sigil::Unbind,
+            },
+            Skill::Lunge => &SkillDef {
+                name: "Lunge",
+                description: "A dash behind the point at the first enemy in the way; with a blade the chain follows.",
+                slot: 0,
+                cost: Cost::Stamina(18.0),
+                cooldown: 6.0,
+                needs: Needs::Melee,
+                windup: Time::Fixed(0.22),
+                recover: Time::Weapon(1.0),
+                sigil: Sigil::Lunge,
+            },
+            Skill::EnGarde => &SkillDef {
+                name: "En Garde",
+                description: "The blade held up: the next blow from the front is turned and answered with a thrust.",
+                slot: 1,
+                cost: Cost::Stamina(15.0),
+                cooldown: 12.0,
+                needs: Needs::Melee,
+                windup: Time::Fixed(1.0),
+                recover: Time::Fixed(0.5),
+                sigil: Sigil::EnGarde,
+            },
+            Skill::Shadowstep => &SkillDef {
+                name: "Shadowstep",
+                description: "A step to behind an enemy near at hand, who never sees the next blow coming.",
+                slot: 0,
+                cost: Cost::Stamina(18.0),
+                cooldown: 9.0,
+                needs: Needs::Nothing,
+                windup: Time::Fixed(0.0),
+                recover: Time::Fixed(0.2),
+                sigil: Sigil::Shadowstep,
+            },
+            Skill::CoupDeGrace => &SkillDef {
+                name: "Coup de Grace",
+                description: "A stab that takes at once all the poison had still to take, and more.",
+                slot: 1,
+                cost: Cost::Stamina(20.0),
+                cooldown: 14.0,
+                needs: Needs::Blade,
+                windup: Time::Weapon(1.0),
+                recover: Time::Weapon(1.3),
+                sigil: Sigil::CoupDeGrace,
+            },
         }
     }
 }
@@ -267,6 +451,7 @@ mod tests {
                 Refusal::Stamina,
                 Refusal::Mana,
                 Refusal::Weapon,
+                Refusal::Target,
             ] {
                 assert!(why.message(skill).contains(def.name));
             }
@@ -275,23 +460,16 @@ mod tests {
     }
 
     #[test]
-    fn every_class_can_learn_one_skill_for_each_key_or_none_at_all() {
+    fn every_class_can_learn_one_skill_for_each_key() {
         let mut taught = Vec::new();
         for class in Class::ALL {
             let mine: Vec<Skill> = training::catalogue(class)
                 .iter()
                 .filter_map(|d| d.skill)
                 .collect();
-            // The Monk has none yet; every other class one for each key.
-            assert_eq!(
-                mine.is_empty(),
-                Class::ALL[3..].contains(&class),
-                "{class:?}"
-            );
             for (slot, key) in KEY_NAMES.iter().enumerate() {
                 let n = mine.iter().filter(|s| s.def().slot == slot).count();
-                let want = usize::from(!mine.is_empty());
-                assert_eq!(n, want, "{class:?} has {n} skills for {key}");
+                assert_eq!(n, 1, "{class:?} has {n} skills for {key}");
             }
             taught.extend(mine);
         }
@@ -313,10 +491,25 @@ mod tests {
             (Needs::Nothing, vec![SWORD, FISTS, bow, staff, wand]),
         ] {
             for w in [SWORD, FISTS, bow, staff, wand] {
-                assert_eq!(needs.met_by(&w), takes.contains(&w), "{needs:?} {w:?}");
+                let hand = InHand::plain(w);
+                assert_eq!(needs.met_by(&hand), takes.contains(&w), "{needs:?} {w:?}");
             }
             assert!(!needs.words().is_empty());
         }
+        // A blade is a sword or a dagger and nothing else, whoever holds
+        // it; a weapon is someone's own only if they have made it so.
+        for kind in WeaponKind::ALL {
+            let (plain, own) = (InHand::plain(Weapon::of(kind, 5.0)), InHand::own(kind, 5.0));
+            let blade = matches!(kind, WeaponKind::Sword | WeaponKind::Dagger);
+            assert_eq!(Needs::Blade.met_by(&own), blade, "{kind:?}");
+            assert!(!Needs::Blade.met_by(&plain), "{kind:?}");
+            assert!(Needs::Own.met_by(&own) && !Needs::Own.met_by(&plain));
+        }
+        assert!(!Needs::Own.met_by(&InHand::plain(FISTS)));
+        for needs in [Needs::Blade, Needs::Own] {
+            assert!(!needs.words().is_empty());
+        }
+
         assert_eq!(Time::Weapon(1.5).seconds(0.4), 0.4 * 1.5);
         assert_eq!(Time::Fixed(0.25).seconds(0.4), 0.25);
     }
@@ -354,7 +547,7 @@ mod in_the_world {
         world
     }
 
-    /// The classes that have skills to learn: all but the Monk, so far.
+    /// The classes that have skills to learn: every one of them.
     fn skilled() -> impl Iterator<Item = Class> {
         Class::ALL
             .into_iter()
@@ -416,38 +609,6 @@ mod in_the_world {
     }
 
     #[test]
-    fn a_class_without_skills_has_nothing_on_its_keys_with_everything_learned() {
-        let skilless: Vec<Class> = Class::ALL
-            .into_iter()
-            .filter(|c| !skilled().any(|s| s == *c))
-            .collect();
-        assert_eq!(skilless, Class::ALL[3..]);
-        for class in skilless {
-            let mut world = calm(class);
-            // Everything the trainer has, four perks and nothing else.
-            let defs = training::catalogue(class);
-            assert_eq!(defs.len(), 4);
-            for i in 0..defs.len() {
-                training::train(&mut world.character, i).unwrap();
-            }
-            world.apply_gear();
-            world.give_skills();
-            assert_eq!(training::skills(&world.character), [None; SLOTS]);
-            assert_eq!(world.combat.fighter.skills, [None; SLOTS]);
-            // Z and X do nothing at all, and say nothing.
-            for (slot, key) in KEY_NAMES.iter().enumerate() {
-                let fighter = world.combat.fighter.clone();
-                let events = press(&mut world, slot, 0.2);
-                assert!(events.is_empty(), "{class:?} {key}: {events:?}");
-                assert_eq!(world.notice(), None);
-                assert_eq!(world.combat.fighter.swing, fighter.swing);
-                assert_eq!(world.combat.fighter.stamina, fighter.stamina);
-                assert_eq!(world.combat.fighter.cooldowns, [0.0; SLOTS]);
-            }
-        }
-    }
-
-    #[test]
     fn each_class_s_skills_go_on_their_keys_once_paid_for_and_work() {
         for class in skilled() {
             let mut world = calm(class);
@@ -469,6 +630,18 @@ mod in_the_world {
                     "{}",
                     def.name
                 );
+                // One with no one to be done to on an empty floor is
+                // refused for that, with nothing spent, and is tried where
+                // its own tests give it someone.
+                let (at, forward) = (world.player.pos, world.player.forward());
+                if world.combat.lacking(&world.floor, skill, at, forward) {
+                    let why = Refusal::Target;
+                    let events = press(&mut world, slot, 0.1);
+                    assert_eq!(events, [Event::SkillRefused { skill, why }]);
+                    assert_eq!(world.notice(), Some(why.message(skill).as_str()));
+                    assert_eq!(world.combat.fighter.cooldowns[slot], 0.0);
+                    continue;
+                }
                 let events = press(&mut world, slot, 1.5);
                 assert_eq!(events[0], Event::SkillStarted { skill });
                 assert_eq!(landed(&events, skill), 1, "{}", def.name);

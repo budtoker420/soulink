@@ -202,8 +202,50 @@ fn skill_overlay(fighter: &Fighter, pose: Mat4, time: f32) -> Mat4 {
                 Mat4::from_rotation_x(-0.25 * k),
             )
         }
+        // STAND-IN: the palm strike's
+        Some(Skill::PalmStrike) => stand_in(fighter, pose),
+        // STAND-IN: iron body's
+        Some(Skill::IronBody) => stand_in(fighter, pose),
+        // STAND-IN: the master stroke's
+        Some(Skill::MasterStroke) => stand_in(fighter, pose),
+        // STAND-IN: second nature's
+        Some(Skill::SecondNature) => stand_in(fighter, pose),
+        // STAND-IN: the death mark's
+        Some(Skill::DeathMark) => stand_in(fighter, pose),
+        // STAND-IN: unbind's
+        Some(Skill::Unbind) => stand_in(fighter, pose),
+        // STAND-IN: the lunge's
+        Some(Skill::Lunge) => stand_in(fighter, pose),
+        // STAND-IN: en garde's
+        Some(Skill::EnGarde) => stand_in(fighter, pose),
+        // STAND-IN: shadowstep's
+        Some(Skill::Shadowstep) => stand_in(fighter, pose),
+        // STAND-IN: the coup de grace's
+        Some(Skill::CoupDeGrace) => stand_in(fighter, pose),
         _ => pose,
     }
+}
+
+/// What a skill with no move of its own yet does to whatever is held: it is
+/// lifted a little and tipped back through the windup, held, and let down
+/// over the recovery. One with no windup goes up at once as its recovery
+/// begins.
+// STAND-IN: until each of the later classes' skills has its own.
+fn stand_in(fighter: &Fighter, pose: Mat4) -> Mat4 {
+    let (windup, recover) = attack_phases(fighter);
+    let (drawn, _) = fighter.swing_times();
+    let k = if drawn > 0.0 {
+        skill_ease(windup, recover, 0.3)
+    } else if recover < 0.3 {
+        smooth(recover / 0.3)
+    } else {
+        1.0 - smooth((recover - 0.3) / 0.7)
+    };
+    about_grip(
+        pose,
+        Vec3::new(0.0, 0.07, 0.02) * k,
+        Mat4::from_rotation_x(0.3 * k),
+    )
 }
 
 /// How far through its own attack the weapon is, as [`attack_phases`];
@@ -211,6 +253,26 @@ fn skill_overlay(fighter: &Fighter, pose: Mat4, time: f32) -> Mat4 {
 fn weapon_phases(fighter: &Fighter) -> (f32, f32) {
     match fighter.acting {
         Some(Skill::WarCry | Skill::Blink) => (0.0, 0.0),
+        // STAND-IN: the palm strike's
+        Some(Skill::PalmStrike) => (0.0, 0.0),
+        // STAND-IN: iron body's
+        Some(Skill::IronBody) => (0.0, 0.0),
+        // STAND-IN: the master stroke's
+        Some(Skill::MasterStroke) => (0.0, 0.0),
+        // STAND-IN: second nature's
+        Some(Skill::SecondNature) => (0.0, 0.0),
+        // STAND-IN: the death mark's
+        Some(Skill::DeathMark) => (0.0, 0.0),
+        // STAND-IN: unbind's
+        Some(Skill::Unbind) => (0.0, 0.0),
+        // STAND-IN: the lunge's
+        Some(Skill::Lunge) => (0.0, 0.0),
+        // STAND-IN: en garde's
+        Some(Skill::EnGarde) => (0.0, 0.0),
+        // STAND-IN: shadowstep's
+        Some(Skill::Shadowstep) => (0.0, 0.0),
+        // STAND-IN: the coup de grace's
+        Some(Skill::CoupDeGrace) => (0.0, 0.0),
         _ => attack_phases(fighter),
     }
 }
@@ -503,7 +565,7 @@ mod tests {
                 if skill
                     .def()
                     .needs
-                    .met_by(&crate::combat::Weapon::of(kind, 5.0))
+                    .met_by(&crate::skills::InHand::own(kind, 5.0))
                 {
                     all.push((skill, kind));
                 }

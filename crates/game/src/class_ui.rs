@@ -284,7 +284,7 @@ const WEAPON_HEAD_AIR: f32 = 8.0;
 /// Over the row of weapons, under the last thing it can learn.
 const WEAPON_AIR: f32 = 5.0;
 /// The most a class with a weapon to pick can learn.
-const WEAPON_LEARN_LINES: usize = 4;
+const WEAPON_LEARN_LINES: usize = 6;
 /// What the lines need, or fewer of them and the row of weapons.
 const LEARN_H: f32 = HEAD_H + HEAD_AIR + {
     let lines = learn_lines_h(LEARN_LINES);

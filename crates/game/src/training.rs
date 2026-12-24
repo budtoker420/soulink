@@ -262,6 +262,12 @@ const MONK: &[PerkDef] = &[
         effects: &[Effect::MaxHealth(0.12)],
         skill: None,
     },
+    teaches(
+        "palm-strike",
+        Skill::PalmStrike,
+        SKILL_LEVELS[0],
+        SKILL_PRICES[0],
+    ),
     PerkDef {
         key: "open-palm",
         name: "Open Palm",
@@ -282,6 +288,12 @@ const MONK: &[PerkDef] = &[
         effects: &[Effect::Movement(0.06)],
         skill: None,
     },
+    teaches(
+        "iron-body",
+        Skill::IronBody,
+        SKILL_LEVELS[1],
+        SKILL_PRICES[1],
+    ),
     PerkDef {
         key: "unmoved",
         name: "Unmoved",
@@ -308,6 +320,12 @@ const APPRENTICE: &[PerkDef] = &[
         effects: &[Effect::MaxHealth(0.12)],
         skill: None,
     },
+    teaches(
+        "master-stroke",
+        Skill::MasterStroke,
+        SKILL_LEVELS[0],
+        SKILL_PRICES[0],
+    ),
     PerkDef {
         key: "by-rote",
         name: "By Rote",
@@ -332,6 +350,12 @@ const APPRENTICE: &[PerkDef] = &[
         effects: &[Effect::StaminaRegen(0.3), Effect::ManaRegen(0.3)],
         skill: None,
     },
+    teaches(
+        "second-nature",
+        Skill::SecondNature,
+        SKILL_LEVELS[1],
+        SKILL_PRICES[1],
+    ),
     PerkDef {
         key: "masterpiece",
         name: "Masterpiece",
@@ -362,6 +386,12 @@ const NECROMANCER: &[PerkDef] = &[
         effects: &[Effect::MaxHealth(0.15)],
         skill: None,
     },
+    teaches(
+        "death-mark",
+        Skill::DeathMark,
+        SKILL_LEVELS[0],
+        SKILL_PRICES[0],
+    ),
     PerkDef {
         key: "last-rites",
         name: "Last Rites",
@@ -382,6 +412,7 @@ const NECROMANCER: &[PerkDef] = &[
         effects: &[Effect::MaxMana(0.3)],
         skill: None,
     },
+    teaches("unbind", Skill::Unbind, SKILL_LEVELS[1], SKILL_PRICES[1]),
     PerkDef {
         key: "black-tongue",
         name: "Black Tongue",
@@ -408,6 +439,7 @@ const SWASHBUCKLER: &[PerkDef] = &[
         effects: &[Effect::Movement(0.06)],
         skill: None,
     },
+    teaches("lunge", Skill::Lunge, SKILL_LEVELS[0], SKILL_PRICES[0]),
     PerkDef {
         key: "cut-and-thrust",
         name: "Cut and Thrust",
@@ -428,6 +460,7 @@ const SWASHBUCKLER: &[PerkDef] = &[
         effects: &[Effect::MaxStamina(25.0)],
         skill: None,
     },
+    teaches("en-garde", Skill::EnGarde, SKILL_LEVELS[1], SKILL_PRICES[1]),
     PerkDef {
         key: "turned-blade",
         name: "Turned Blade",
@@ -454,6 +487,12 @@ const ROGUE: &[PerkDef] = &[
         effects: &[Effect::Movement(0.07)],
         skill: None,
     },
+    teaches(
+        "shadowstep",
+        Skill::Shadowstep,
+        SKILL_LEVELS[0],
+        SKILL_PRICES[0],
+    ),
     PerkDef {
         key: "knife-work",
         name: "Knife Work",
@@ -474,6 +513,12 @@ const ROGUE: &[PerkDef] = &[
         effects: &[Effect::StaminaRegen(0.3)],
         skill: None,
     },
+    teaches(
+        "coup-de-grace",
+        Skill::CoupDeGrace,
+        SKILL_LEVELS[1],
+        SKILL_PRICES[1],
+    ),
     PerkDef {
         key: "strong-brew",
         name: "Strong Brew",

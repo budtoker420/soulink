@@ -599,6 +599,10 @@ impl World {
             fighter.coated = 0;
         }
         fighter.flow = crate::mastery::flow(&self.character);
+        // What some skills ask of the weapon in hand: that it is a
+        // one-handed blade, or the kind the character has made their own.
+        fighter.blade = held.is_some_and(|kind| kind.def().blade);
+        fighter.own = held.is_some() && held == self.character.specialty;
         // The skills on the keys are the ones trained, and Wisdom sets how
         // long each is waited for.
         fighter.learn(crate::training::skills(&self.character));

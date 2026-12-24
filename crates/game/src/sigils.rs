@@ -94,6 +94,18 @@ pub enum Sigil {
     PoisonedWeapon,
     Barter,
     Thief,
+    // The skills of the classes that came later: the Monk's two, the
+    // Apprentice's, the Necromancer's, the Swashbuckler's, the Rogue's.
+    PalmStrike,
+    IronBody,
+    MasterStroke,
+    SecondNature,
+    DeathMark,
+    Unbind,
+    Lunge,
+    EnGarde,
+    Shadowstep,
+    CoupDeGrace,
 }
 
 impl Sigil {
@@ -155,6 +167,16 @@ impl Sigil {
         Sigil::PoisonedWeapon,
         Sigil::Barter,
         Sigil::Thief,
+        Sigil::PalmStrike,
+        Sigil::IronBody,
+        Sigil::MasterStroke,
+        Sigil::SecondNature,
+        Sigil::DeathMark,
+        Sigil::Unbind,
+        Sigil::Lunge,
+        Sigil::EnGarde,
+        Sigil::Shadowstep,
+        Sigil::CoupDeGrace,
     ];
 
     fn art(self) -> &'static Art {
@@ -216,6 +238,16 @@ impl Sigil {
             Sigil::PoisonedWeapon => &POISONED_WEAPON,
             Sigil::Barter => &BARTER,
             Sigil::Thief => &THIEF,
+            Sigil::PalmStrike => &PALM_STRIKE,
+            Sigil::IronBody => &IRON_BODY,
+            Sigil::MasterStroke => &MASTER_STROKE,
+            Sigil::SecondNature => &SECOND_NATURE,
+            Sigil::DeathMark => &DEATH_MARK,
+            Sigil::Unbind => &UNBIND,
+            Sigil::Lunge => &LUNGE,
+            Sigil::EnGarde => &EN_GARDE,
+            Sigil::Shadowstep => &SHADOWSTEP,
+            Sigil::CoupDeGrace => &COUP_DE_GRACE,
         }
     }
 }
@@ -1448,6 +1480,209 @@ const THIEF: Art = [
     ".KKKLrRRRRrLKKK.",
     ".KKKKLrrrrLKKKK.",
     "KKKKKKLLLLKKKKKK",
+    "................",
+];
+
+// The skills of the classes that came later. Each is a stand-in until its
+// own is drawn: a slab, with a notch to tell it from the next.
+
+// STAND-IN: the palm strike's.
+const PALM_STRIKE: Art = [
+    "................",
+    "................",
+    ".G..............",
+    "................",
+    "................",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "................",
+    "................",
+    "................",
+    "................",
+];
+
+// STAND-IN: iron body's.
+const IRON_BODY: Art = [
+    "................",
+    "................",
+    ".GG.............",
+    "................",
+    "................",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "................",
+    "................",
+    "................",
+    "................",
+];
+
+// STAND-IN: the master stroke's.
+const MASTER_STROKE: Art = [
+    "................",
+    "................",
+    ".GGG............",
+    "................",
+    "................",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "................",
+    "................",
+    "................",
+    "................",
+];
+
+// STAND-IN: second nature's.
+const SECOND_NATURE: Art = [
+    "................",
+    "................",
+    ".GGGG...........",
+    "................",
+    "................",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "................",
+    "................",
+    "................",
+    "................",
+];
+
+// STAND-IN: the death mark's.
+const DEATH_MARK: Art = [
+    "................",
+    "................",
+    ".GGGGG..........",
+    "................",
+    "................",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "................",
+    "................",
+    "................",
+    "................",
+];
+
+// STAND-IN: unbind's.
+const UNBIND: Art = [
+    "................",
+    "................",
+    ".GGGGGG.........",
+    "................",
+    "................",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "................",
+    "................",
+    "................",
+    "................",
+];
+
+// STAND-IN: the lunge's.
+const LUNGE: Art = [
+    "................",
+    "................",
+    ".GGGGGGG........",
+    "................",
+    "................",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "................",
+    "................",
+    "................",
+    "................",
+];
+
+// STAND-IN: en garde's.
+const EN_GARDE: Art = [
+    "................",
+    "................",
+    ".GGGGGGGG.......",
+    "................",
+    "................",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "................",
+    "................",
+    "................",
+    "................",
+];
+
+// STAND-IN: shadowstep's.
+const SHADOWSTEP: Art = [
+    "................",
+    "................",
+    ".GGGGGGGGG......",
+    "................",
+    "................",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "................",
+    "................",
+    "................",
+    "................",
+];
+
+// STAND-IN: the coup de grace's.
+const COUP_DE_GRACE: Art = [
+    "................",
+    "................",
+    ".GGGGGGGGGG.....",
+    "................",
+    "................",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "....TTTTTTTT....",
+    "................",
+    "................",
+    "................",
     "................",
 ];
 

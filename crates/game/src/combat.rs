@@ -18,7 +18,7 @@ use crate::{
     items::WeaponKind,
     player,
     rng::Rng,
-    skills::{Cost, Refusal, SLOTS, Skill},
+    skills::{Cost, InHand, Refusal, SLOTS, Skill},
     sound::Call,
 };
 
@@ -57,6 +57,13 @@ pub const NOVA_KNOCKBACK: f32 = 1.2;
 pub const NOVA_IMPACT: f32 = 45.0;
 /// Blink: how far the step carries, in tiles, if no wall stops it.
 pub const BLINK_DISTANCE: f32 = 4.0;
+/// How far to either side of where the player looks an enemy may stand and
+/// still be the one a skill done to one enemy falls on, in radians (see
+/// [`Combat::aimed_at`]).
+pub const AIM_ARC: f32 = 25.0 * std::f32::consts::PI / 180.0;
+/// How much nearer the line looked along a tile of distance is worth, as
+/// [`Combat::aimed_at`] chooses between two enemies.
+const AIM_NEARER: f32 = 0.02;
 
 /// The player's health at the start of a run.
 pub const PLAYER_MAX_HEALTH: f32 = 100.0;
@@ -820,6 +827,14 @@ pub struct Enemy {
     /// It is a floor's boss and the player is out of its room (see
     /// [`Lair`]): nothing harms it. Told afresh at every tick.
     pub warded: bool,
+    // The Necromancer's.
+    /// Seconds a Death Mark has left on it (see [`Skill::DeathMark`]); 0
+    /// for none.
+    pub marked: f32,
+    // The Monk's.
+    /// What it takes if what a Palm Strike drove it into stops it short
+    /// (see [`Skill::PalmStrike`]); 0 when it is not being driven.
+    pub hurled: f32,
 }
 
 /// Seconds the jolt of a blow on a shield shows for (see
@@ -876,6 +891,10 @@ impl Enemy {
             hook_wait: 0.0,
             chain: None,
             warded: false,
+            // The Necromancer's.
+            marked: 0.0,
+            // The Monk's.
+            hurled: 0.0,
         }
     }
 
@@ -1850,6 +1869,30 @@ pub struct Fighter {
     /// Hits left in which a Venom Vial's coat makes the poison stronger
     /// (see [`crate::poison::COATING`]).
     pub coated: u8,
+    /// Whether the weapon in hand is a one-handed blade, a sword or a
+    /// dagger ([`crate::weapons::WeaponDef::blade`]).
+    pub blade: bool,
+    /// Whether the weapon in hand is the kind the character has made their
+    /// own (an Apprentice's, [`crate::items::Character::specialty`]).
+    pub own: bool,
+    // The Monk's.
+    /// Iron Body: seconds of it left; 0 when it is not up.
+    pub iron: f32,
+    /// Iron Body: the damage it kept off, held for the next blow to land.
+    pub pent: f32,
+    /// Iron Body: seconds what is held is still held for.
+    pub pent_left: f32,
+    // The Apprentice's.
+    /// Second Nature: seconds of it left; 0 when it is not up.
+    pub nature: f32,
+    // The Swashbuckler's.
+    /// Lunge: the way the dash under way carries the player, as a unit
+    /// vector.
+    pub lunge: Option<Vec2>,
+    // The Rogue's.
+    /// Shadowstep: seconds left in which the next blow falls as on one who
+    /// never saw it coming.
+    pub unseen: f32,
 }
 
 impl Default for Fighter {
@@ -1906,6 +1949,18 @@ impl Default for Fighter {
             captain: None,
             venom: 0.0,
             coated: 0,
+            blade: false,
+            own: false,
+            // The Monk's.
+            iron: 0.0,
+            pent: 0.0,
+            pent_left: 0.0,
+            // The Apprentice's.
+            nature: 0.0,
+            // The Swashbuckler's.
+            lunge: None,
+            // The Rogue's.
+            unseen: 0.0,
         }
     }
 }
@@ -1919,6 +1974,15 @@ impl Fighter {
     fn spend(&mut self, cost: f32) {
         self.stamina = (self.stamina - cost).max(0.0);
         self.rested = 0.0;
+    }
+
+    /// What is in hand, as a skill asks about it ([`Needs::met_by`]).
+    pub fn in_hand(&self) -> InHand {
+        InHand {
+            weapon: self.weapon,
+            blade: self.blade,
+            own: self.own,
+        }
     }
 
     /// Whether the weapon in hand swings (and so chains, charges and guards).
@@ -2541,19 +2605,32 @@ impl Fighter {
 
     /// Why `slot`'s skill would be refused if its key were pressed with the
     /// weapon free, or `None` if it would start (or the slot is empty).
-    /// The cooldown is said first, then the weapon, then the cost.
+    /// The cooldown is said first, then the weapon, then the cost. Whether
+    /// there is anyone to do it to is the floor's to say and not asked
+    /// here (see [`Combat::lacking`]).
     pub fn skill_refusal(&self, slot: usize) -> Option<Refusal> {
         let def = self.skills.get(slot).copied().flatten()?.def();
         if self.cooldowns[slot] > 0.0 {
             return Some(Refusal::Cooldown);
         }
-        if !def.needs.met_by(&self.weapon) {
+        if !def.needs.met_by(&self.in_hand()) {
             return Some(Refusal::Weapon);
         }
         match def.cost {
             Cost::Stamina(cost) if self.stamina < cost => Some(Refusal::Stamina),
             Cost::Mana(cost) if self.mana < cost => Some(Refusal::Mana),
             _ => None,
+        }
+    }
+
+    /// As [`Fighter::skill_refusal`], with what the floor says of it:
+    /// `lacking` is whether the skill has no one to be done to. That is
+    /// said after the weapon and before the cost.
+    fn skill_refused(&self, slot: usize, lacking: bool) -> Option<Refusal> {
+        match self.skill_refusal(slot) {
+            Some(why @ (Refusal::Cooldown | Refusal::Weapon)) => Some(why),
+            _ if lacking => Some(Refusal::Target),
+            other => other,
         }
     }
 
@@ -2575,8 +2652,15 @@ impl Fighter {
     /// press while the weapon is busy or a dodge carries the player is
     /// kept, and tried as the weapon comes free if made no more than
     /// [`PRESS_BUFFER`] before. A press on a slot with nothing in it is
-    /// nothing at all.
-    fn skill_input(&mut self, controls: Controls, dt: f32, events: &mut Vec<Event>) {
+    /// nothing at all. `lacking` says of each slot whether its skill has no
+    /// one to be done to just now (see [`Combat::lacking`]).
+    fn skill_input(
+        &mut self,
+        controls: Controls,
+        lacking: [bool; SLOTS],
+        dt: f32,
+        events: &mut Vec<Event>,
+    ) {
         if let Some((_, age)) = &mut self.skill_queued {
             *age += dt;
         }
@@ -2601,11 +2685,11 @@ impl Fighter {
         let Some(skill) = self.skills[slot] else {
             return;
         };
-        if let Some(why) = self.skill_refusal(slot) {
+        if let Some(why) = self.skill_refused(slot, lacking[slot]) {
             match why {
                 Refusal::Stamina => events.push(Event::OutOfStamina),
                 Refusal::Mana => events.push(Event::OutOfMana),
-                Refusal::Cooldown | Refusal::Weapon => {}
+                Refusal::Cooldown | Refusal::Weapon | Refusal::Target => {}
             }
             events.push(Event::SkillRefused { skill, why });
             return;
@@ -2988,6 +3072,49 @@ pub enum Event {
     AllyFell {
         kind: EnemyKind,
         pos: Vec2,
+    },
+    /// What a skill left behind it has run out or been used up: Iron Body's
+    /// few breaths, Second Nature's while, a Shadowstep's moment unseen.
+    SkillEnded {
+        skill: Skill,
+    },
+    /// The Monk's. An enemy a Palm Strike drove back was stopped short at
+    /// `pos`, by a wall or by another in its way. Its [`Event::Struck`]
+    /// follows.
+    Slammed {
+        kind: EnemyKind,
+        pos: Vec2,
+    },
+    /// The Monk's. What Iron Body held went out in a blow: `damage` more
+    /// than the blow's own. Just before that blow's [`Event::Struck`].
+    ForceLoosed {
+        damage: f32,
+    },
+    /// The Necromancer's. A Death Mark settled on the enemy at `pos`.
+    Marked {
+        kind: EnemyKind,
+        pos: Vec2,
+    },
+    /// The Necromancer's. One of the raised burst at `pos`, unbound. An
+    /// [`Event::Struck`] for each enemy it caught follows.
+    AllyBurst {
+        kind: EnemyKind,
+        pos: Vec2,
+    },
+    /// The Swashbuckler's. En Garde turned a blow and answered it with a
+    /// thrust at the enemy at `pos`. The blow's [`Event::Parried`] comes
+    /// just before, and the thrust's [`Event::Struck`] follows.
+    Countered {
+        kind: EnemyKind,
+        pos: Vec2,
+    },
+    /// The Rogue's. Coup de Grace took at once what the poison in the
+    /// enemy at `pos` had still to take; `share` is how strong that poison
+    /// was, 0 to 1. Just before the stab's [`Event::Struck`].
+    PoisonSpent {
+        kind: EnemyKind,
+        pos: Vec2,
+        share: f32,
     },
 }
 
@@ -3924,7 +4051,11 @@ impl Combat {
                 }
             }
         }
-        self.fighter.skill_input(controls, dt, events);
+        let lacking = self
+            .fighter
+            .skills
+            .map(|skill| skill.is_some_and(|s| self.lacking(grid, s, *player_pos, forward)));
+        self.fighter.skill_input(controls, lacking, dt, events);
         if self.fighter.acting.is_some() && self.fighter.swing == (Swing::WindingUp { t: 0.0 }) {
             // A skill began this tick: the attack button waits its turn.
             self.fighter.held = None;
@@ -4105,7 +4236,7 @@ impl Combat {
         events: &mut Vec<Event>,
     ) {
         let weapon = self.fighter.weapon;
-        if !skill.def().needs.met_by(&weapon) {
+        if !skill.def().needs.met_by(&self.fighter.in_hand()) {
             return;
         }
         let from = *player_pos;
@@ -4202,7 +4333,98 @@ impl Combat {
                 }
                 *player_pos = to;
             }
+            // STAND-IN: the palm strike's.
+            Skill::PalmStrike => {}
+            // STAND-IN: iron body's.
+            Skill::IronBody => {}
+            // STAND-IN: the master stroke's.
+            Skill::MasterStroke => {}
+            // STAND-IN: second nature's.
+            Skill::SecondNature => {}
+            // STAND-IN: the death mark's.
+            Skill::DeathMark => {}
+            // STAND-IN: unbind's.
+            Skill::Unbind => {}
+            // STAND-IN: the lunge's.
+            Skill::Lunge => {}
+            // STAND-IN: en garde's.
+            Skill::EnGarde => {}
+            // STAND-IN: shadowstep's.
+            Skill::Shadowstep => {}
+            // STAND-IN: the coup de grace's.
+            Skill::CoupDeGrace => {}
         }
+    }
+
+    /// Whether `skill` has no one to be done to just now, with the player
+    /// at `from` looking along `forward`: a skill done to one enemy with
+    /// none in its way, or one done to the raised with none standing. A
+    /// skill that needs no one is never lacking.
+    pub fn lacking(&self, grid: &impl TileGrid, skill: Skill, from: Vec2, forward: Vec2) -> bool {
+        let _ = (grid, from, forward);
+        match skill {
+            Skill::Whirl
+            | Skill::WarCry
+            | Skill::Volley
+            | Skill::PiercingShot
+            | Skill::Nova
+            | Skill::Blink => false,
+            // STAND-IN: the palm strike's.
+            Skill::PalmStrike => false,
+            // STAND-IN: iron body's.
+            Skill::IronBody => false,
+            // STAND-IN: the master stroke's.
+            Skill::MasterStroke => false,
+            // STAND-IN: second nature's.
+            Skill::SecondNature => false,
+            // STAND-IN: the death mark's.
+            Skill::DeathMark => false,
+            // STAND-IN: unbind's.
+            Skill::Unbind => false,
+            // STAND-IN: the lunge's.
+            Skill::Lunge => false,
+            // STAND-IN: en garde's.
+            Skill::EnGarde => false,
+            // STAND-IN: shadowstep's.
+            Skill::Shadowstep => false,
+            // STAND-IN: the coup de grace's.
+            Skill::CoupDeGrace => false,
+        }
+    }
+
+    /// The enemy a skill done to one enemy falls on, with the player at
+    /// `from` looking along `forward`: of those alive, within harm's reach,
+    /// in plain sight, no further than `range` (to their edge) and within
+    /// [`AIM_ARC`] of the way the player looks, the one most nearly looked
+    /// at, a nearer one before a further where there is little in it. One
+    /// pressed right against the player counts anywhere in front of them.
+    pub fn aimed_at(
+        &self,
+        grid: &impl TileGrid,
+        from: Vec2,
+        forward: Vec2,
+        range: f32,
+    ) -> Option<usize> {
+        let forward = forward.try_normalize().unwrap_or(Vec2::NEG_Y);
+        self.enemies
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.is_alive() && !e.is_beyond_harm())
+            .filter_map(|(i, e)| {
+                let offset = e.pos - from;
+                let dist = offset.length();
+                if dist - e.stats.radius > range {
+                    return None;
+                }
+                let facing = forward.dot(offset.try_normalize().unwrap_or(forward));
+                let point_blank = dist <= e.stats.radius + player::RADIUS + 0.1;
+                if facing < AIM_ARC.cos() && !(point_blank && facing >= 0.0) {
+                    return None;
+                }
+                line_of_sight(grid, from, e.pos).then_some((i, facing - AIM_NEARER * dist))
+            })
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(i, _)| i)
     }
 
     /// Whether the player, standing at `p`, would be inside an enemy, a
@@ -14556,3 +14778,18 @@ mod lair_on_real_floors {
 /// How the wight, the spider, the imp and the gaoler fight.
 #[cfg(test)]
 mod newcomers;
+
+/// The Monk's skills: Palm Strike and Iron Body.
+mod monk;
+
+/// The Apprentice's skills: Master Stroke and Second Nature.
+mod apprentice;
+
+/// The Necromancer's skills: Death Mark and Unbind.
+mod necromancer;
+
+/// The Swashbuckler's skills: Lunge and En Garde.
+mod swashbuckler;
+
+/// The Rogue's skills: Shadowstep and Coup de Grace.
+mod rogue;

@@ -1842,7 +1842,9 @@ pub(crate) fn skill_look(fighter: &Fighter, slot: usize) -> SkillLook {
                 left: fighter.cooldowns.get(slot).copied().unwrap_or(0.0),
             }
         }
-        Some(Refusal::Stamina | Refusal::Mana | Refusal::Weapon) => SkillLook::Unavailable,
+        Some(Refusal::Stamina | Refusal::Mana | Refusal::Weapon | Refusal::Target) => {
+            SkillLook::Unavailable
+        }
     }
 }
 

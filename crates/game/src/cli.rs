@@ -144,7 +144,9 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
                         throw); without
                         --model, with --swing: picture an active skill instead of a
                         swing (whirl, war-cry, volley, piercing-shot, nova,
-                        blink)
+                        blink, palm-strike, iron-body, master-stroke,
+                        second-nature, death-mark, unbind, lunge, en-garde,
+                        shadowstep, coup-de-grace)
   --wield <weapon>      with --model skeleton: picture it carrying a sword, axe,
                         mace, greataxe, warhammer, quarterstaff, spear, bow,
                         crossbow, staff or wand (standing, unless --pose
