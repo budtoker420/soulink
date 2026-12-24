@@ -717,9 +717,11 @@ pub fn skill_started_cue(skill: Skill, hand: Hand) -> Option<Cue> {
         // STAND-IN: second nature's
         Skill::SecondNature => None,
         // STAND-IN: the death mark's
-        Skill::DeathMark => None,
+        // STAND-IN: a borrowed sound.
+        Skill::DeathMark => Some(by_wand(Cue::new(SoundId::Cast).rate(0.8), hand)),
         // STAND-IN: unbind's
-        Skill::Unbind => None,
+        // STAND-IN: a borrowed sound.
+        Skill::Unbind => Some(Cue::new(SoundId::Breath).gain(1.4).rate(0.9)),
         // STAND-IN: the lunge's
         // STAND-IN: a borrowed sound. The body thrown forward, as a dodge's.
         Skill::Lunge => Some(Cue::new(SoundId::Miss).gain(0.9).rate(0.9)),
@@ -1220,9 +1222,16 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
                 out.push(Cue::new(SoundId::Ambush).gain(0.9).rate(0.85));
             }
             // STAND-IN: the death mark's.
-            Event::Marked { .. } => {}
+            // STAND-IN: a borrowed sound.
+            Event::Marked { pos, .. } => {
+                out.push(Cue::new(SoundId::BonesRise).at(pos).gain(0.5).rate(1.2));
+            }
             // STAND-IN: unbind's.
-            Event::AllyBurst { .. } => {}
+            // STAND-IN: a borrowed sound.
+            Event::AllyBurst { kind, pos } => {
+                out.push(Cue::new(kind.def().voice.death).at(pos).gain(0.7));
+                out.push(Cue::new(SoundId::BoltBurst).at(pos).gain(0.8).rate(0.75));
+            }
             // STAND-IN: en garde's.
             // STAND-IN: a borrowed sound. The thrust, on the heels of the
             // parry's ring.

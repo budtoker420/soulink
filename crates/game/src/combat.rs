@@ -3334,7 +3334,7 @@ pub(crate) fn strike(
         Some(guard) => blow.damage * guard.through,
         None if reeling => blow.damage * STAGGERED_DAMAGE,
         None => blow.damage,
-    };
+    } * enemy.marked_harm();
     if turned.is_some() {
         enemy.blocked = BLOCKED_TIME;
     }
@@ -3907,6 +3907,7 @@ impl Combat {
         self.tick_shots(grid, *player_pos, player_forward, dt, events);
         self.fighter.tick_unseen(dt, events);
         crate::poison::tick(&mut self.enemies, &mut self.fighter, dt, events);
+        self.tick_marks(dt);
 
         let origin = tile_of(*player_pos);
         if self.flow.origin != Some(origin) {
@@ -4374,9 +4375,9 @@ impl Combat {
             // STAND-IN: second nature's.
             Skill::SecondNature => {}
             // STAND-IN: the death mark's.
-            Skill::DeathMark => {}
+            Skill::DeathMark => self.death_mark(grid, from, forward, events),
             // STAND-IN: unbind's.
-            Skill::Unbind => {}
+            Skill::Unbind => self.unbind(grid, events),
             // STAND-IN: the lunge's.
             Skill::Lunge => self.land_lunge(grid, from, forward, events),
             // STAND-IN: en garde's.
@@ -4412,9 +4413,9 @@ impl Combat {
             // STAND-IN: second nature's.
             Skill::SecondNature => false,
             // STAND-IN: the death mark's.
-            Skill::DeathMark => false,
+            Skill::DeathMark => self.death_mark_lacking(grid, from, forward),
             // STAND-IN: unbind's.
-            Skill::Unbind => false,
+            Skill::Unbind => self.unbind_lacking(),
             // STAND-IN: the lunge's.
             Skill::Lunge => false,
             // STAND-IN: en garde's.
@@ -14352,6 +14353,7 @@ mod lair_on_real_floors {
                         pos: s.lair.home + turn,
                         yaw: 0.0,
                         seed: k,
+                        certain: false,
                     });
                 }
                 s.stand(door.inside(2.0), 4.0);

@@ -94,6 +94,10 @@ pub struct Slain {
     pub pos: Vec2,
     pub yaw: f32,
     pub seed: u64,
+    /// It fell with a Death Mark on it (see
+    /// [`crate::skills::Skill::DeathMark`]): it gets up whatever the chance,
+    /// and whatever the number already standing.
+    pub certain: bool,
 }
 
 impl Slain {
@@ -108,6 +112,7 @@ impl Slain {
             pos: enemy.pos,
             yaw: enemy.yaw,
             seed: enemy.loot_seed,
+            certain: enemy.is_marked(),
         })
     }
 }
@@ -248,6 +253,23 @@ impl Crew {
         self.allies.iter().filter(up).count() + self.due.len()
     }
 
+    /// The one of the raised with the least time left falls where it
+    /// stands, to make room for another. With none standing nobody does.
+    fn make_way(&mut self, events: &mut Vec<Event>) {
+        let left = |a: &Ally| match a.bond {
+            Bond::Raised { left } if a.body.is_alive() => Some(left),
+            _ => None,
+        };
+        let oldest = self
+            .allies
+            .iter_mut()
+            .filter_map(|a| left(a).map(|left| (left, a)))
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some((_, ally)) = oldest {
+            fall(&mut ally.body, events);
+        }
+    }
+
     /// Keeps every ally where it is as the game is held, so it is not drawn
     /// moving.
     pub fn hold_still(&mut self) {
@@ -324,7 +346,8 @@ impl Combat {
     ) {
         let forward = player_forward.try_normalize().unwrap_or(Vec2::NEG_Y);
         let mut crew = std::mem::take(&mut self.crew);
-        self.call_the_slain(&mut crew);
+        self.claim_the_marked();
+        self.call_the_slain(&mut crew, events);
         self.send_up_the_due(&mut crew, dt, events);
         self.keep_the_deckhand(grid, &mut crew, player_pos, dt, events);
 
@@ -358,8 +381,11 @@ impl Combat {
         self.crew = crew;
     }
 
-    /// Rolls for each the player has just slain, whether it gets up.
-    fn call_the_slain(&mut self, crew: &mut Crew) {
+    /// Rolls for each the player has just slain, whether it gets up. One
+    /// that fell with a Death Mark on it ([`Slain::certain`]) gets up
+    /// whatever the roll, and with as many standing as may, the one of them
+    /// with the least time left falls to make room for it.
+    fn call_the_slain(&mut self, crew: &mut Crew, events: &mut Vec<Event>) {
         let slain = std::mem::take(&mut self.fighter.slain);
         let Some(raising) = self.fighter.raises else {
             return;
@@ -367,7 +393,10 @@ impl Combat {
         for body in slain {
             let mut rng = Rng::for_floor(body.seed, body.depth, RAISE_SALT);
             let (rises, elite) = (rng.chance(raising.chance), rng.chance(raising.elite));
-            if rises && crew.raised() < raising.most {
+            if body.certain && crew.raised() >= raising.most {
+                crew.make_way(events);
+            }
+            if body.certain || (rises && crew.raised() < raising.most) {
                 // The body falls and settles first.
                 crew.due.push((DEATH_TIME, body, elite));
             }
@@ -496,7 +525,8 @@ fn let_be<G: TileGrid>(e: &Enemy, at: &Around<G>) -> bool {
     e.is_returning() || (e.kind.is_boss() && out_of_its_room())
 }
 
-/// The enemy an ally at `pos` goes for, if there is one.
+/// The enemy an ally at `pos` goes for, if there is one: the nearest it may
+/// fight, but one with a Death Mark on it before any other.
 fn quarry<G: TileGrid>(bond: Bond, pos: Vec2, enemies: &[Enemy], at: &Around<G>) -> Option<usize> {
     enemies
         .iter()
@@ -511,7 +541,10 @@ fn quarry<G: TileGrid>(bond: Bond, pos: Vec2, enemies: &[Enemy], at: &Around<G>)
             (i, e.pos.distance(pos), off)
         })
         .filter(|&(i, d, _)| d <= SEEK && line_of_sight(at.grid, pos, enemies[i].pos))
-        .min_by(|a, b| (a.1 + a.2).total_cmp(&(b.1 + b.2)))
+        .min_by(|a, b| {
+            let marked = |i: usize| !enemies[i].is_marked();
+            (marked(a.0).cmp(&marked(b.0))).then((a.1 + a.2).total_cmp(&(b.1 + b.2)))
+        })
         .map(|(i, ..)| i)
 }
 
@@ -702,6 +735,21 @@ impl Crew {
                 body.pos = collision::move_circle(grid, pos, push, radius);
             }
         }
+    }
+}
+
+/// For the tests of whatever is done to the raised.
+#[cfg(test)]
+pub(crate) mod test_support {
+    use super::*;
+
+    /// Stands one of the raised, of `kind`, at `pos` in `c`, on its feet
+    /// and with `left` seconds to go.
+    pub fn raise(c: &mut Combat, kind: EnemyKind, pos: Vec2, left: f32) {
+        let mut body = Enemy::new(kind, false, 1, pos);
+        body.stats.max_health *= RAISED_HEALTH;
+        body.health = body.stats.max_health;
+        c.crew.join(body, Bond::Raised { left });
     }
 }
 

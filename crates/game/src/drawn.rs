@@ -431,6 +431,9 @@ impl Sitting {
         self.tap(KeyCode::Space);
         self.fight(30);
         self.input.key(KeyCode::KeyA, false);
+        // Whatever has been raised is run down first, to be seen failing:
+        // an Unbind would burst it with its time still in hand.
+        self.lose_the_raised();
         for key in SKILL_KEYS {
             self.square_up();
             self.tap(key);

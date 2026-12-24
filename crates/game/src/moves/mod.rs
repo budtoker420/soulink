@@ -167,6 +167,41 @@ fn skill_ease(windup: f32, recover: f32, hold: f32) -> f32 {
     }
 }
 
+/// A Death Mark in the hand: whatever is held is run straight out at the
+/// one marked and its head tipped down onto them, held there a moment as
+/// the mark settles, and brought back.
+fn death_mark_hand(fighter: &Fighter, pose: Mat4) -> Mat4 {
+    let (windup, recover) = attack_phases(fighter);
+    let k = skill_ease(windup, recover, 0.4);
+    about_grip(
+        pose,
+        Vec3::new(-0.03, 0.05, -0.1) * k,
+        Mat4::from_rotation_x(-0.55 * k),
+    )
+}
+
+/// An Unbind in the hand: hauled up high through the windup, as if every
+/// string were gathered into it at once, then snatched down as they are cut
+/// and let come back up to rest.
+fn unbind_hand(fighter: &Fighter, pose: Mat4) -> Mat4 {
+    /// The share of the recovery the snatch takes to come down.
+    const SNATCH: f32 = 0.15;
+    let (windup, recover) = attack_phases(fighter);
+    let up = skill_ease(windup, recover, 0.0);
+    let snatch = if windup < 1.0 {
+        0.0
+    } else if recover < SNATCH {
+        smooth(recover / SNATCH)
+    } else {
+        1.0 - smooth((recover - SNATCH) / (1.0 - SNATCH))
+    };
+    about_grip(
+        pose,
+        Vec3::new(0.0, 0.13 * up - 0.16 * snatch, 0.02 * up),
+        Mat4::from_rotation_x(0.3 * up - 0.5 * snatch),
+    )
+}
+
 /// `pose` turned by `turn` about its own grip and moved by `shift`, both in
 /// view space.
 fn about_grip(pose: Mat4, shift: Vec3, turn: Mat4) -> Mat4 {
@@ -241,9 +276,9 @@ fn skill_overlay(fighter: &Fighter, pose: Mat4, time: f32) -> Mat4 {
         // STAND-IN: second nature's
         Some(Skill::SecondNature) => stand_in(fighter, pose),
         // STAND-IN: the death mark's
-        Some(Skill::DeathMark) => stand_in(fighter, pose),
+        Some(Skill::DeathMark) => death_mark_hand(fighter, pose),
         // STAND-IN: unbind's
-        Some(Skill::Unbind) => stand_in(fighter, pose),
+        Some(Skill::Unbind) => unbind_hand(fighter, pose),
         // STAND-IN: the lunge's
         Some(Skill::Lunge) => fencing::lunge_pose(fighter, pose),
         // STAND-IN: en garde's

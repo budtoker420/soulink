@@ -1571,43 +1571,46 @@ const SECOND_NATURE: Art = [
 ];
 
 // STAND-IN: the death mark's.
+/// A skull with a brand burning on its brow: the one chosen to get up.
 const DEATH_MARK: Art = [
     "................",
-    "................",
-    ".GGGGG..........",
-    "................",
-    "................",
-    "....TTTTTTTT....",
-    "....TTTTTTTT....",
-    "....TTTTTTTT....",
-    "....TTTTTTTT....",
-    "....TTTTTTTT....",
-    "....TTTTTTTT....",
-    "....TTTTTTTT....",
-    "................",
-    "................",
-    "................",
+    "....bBBBBBBb....",
+    "...BBBBVVBBBB...",
+    "..BBBBVNNVBBBB..",
+    "..BBBVNVVNVBBB..",
+    "..BBBBVNNVBBBB..",
+    "..BBBBBVVBBBBB..",
+    "..BdddBBBBdddB..",
+    "..BdVdBBBBdVdB..",
+    "..BdddBddBdddB..",
+    "..bBBBBddBBBBb..",
+    "...bBBBBBBBBb...",
+    "....BdBdBdBd....",
+    "....BdBdBdBd....",
+    "....bBbBbBbb....",
     "................",
 ];
 
 // STAND-IN: unbind's.
+/// A hand of bone flying apart, and the green that held it together
+/// going out of it every way.
 const UNBIND: Art = [
-    "................",
-    "................",
-    ".GGGGGG.........",
-    "................",
-    "................",
-    "....TTTTTTTT....",
-    "....TTTTTTTT....",
-    "....TTTTTTTT....",
-    "....TTTTTTTT....",
-    "....TTTTTTTT....",
-    "....TTTTTTTT....",
-    "....TTTTTTTT....",
-    "................",
-    "................",
-    "................",
-    "................",
+    "V......V......V.",
+    ".v.....v.....v..",
+    "..V..B.V.B..V...",
+    "...v.B...B.v....",
+    ".....b...b......",
+    "..B..B.N.B..B...",
+    "..B....N....B...",
+    "..b.NNVNVNN.b...",
+    "VV....NVN....VVV",
+    "..b.NNVNVNN.b...",
+    "...B...N...B....",
+    "...b.B.N.B.b....",
+    ".....B...B......",
+    "..v..b...b..v...",
+    ".V.....v.....V..",
+    "V......V......V.",
 ];
 
 // STAND-IN: the lunge's.
