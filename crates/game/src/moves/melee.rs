@@ -171,9 +171,12 @@ pub fn melee_grip(set: &Moveset, fighter: &Fighter, time: f32, moving: bool) -> 
         }
         (Swing::Ready, None) => at_rest,
         // A skill moves the weapon its own way: Whirl round the whole view;
-        // the rest move the body, the weapon carried with it (see
+        // Master Stroke as the weapon's own heavy; the rest move the body, the weapon carried with it (see
         // [`skill_overlay`]).
         (_, _) if fighter.acting == Some(Skill::Whirl) => whirl_grip(at_rest, windup, recover),
+        (_, _) if fighter.acting == Some(Skill::MasterStroke) => {
+            master_grip(set, fighter, at_rest, time, windup, recover)
+        }
         (_, _) if fighter.acting.is_some() => at_rest,
         _ => {
             let start = match fighter.stroke {
@@ -247,6 +250,29 @@ fn whirl_grip(rest: Grip, windup: f32, recover: f32) -> Grip {
         let x = (recover - WHIRL_DROPPED) / (1.0 - WHIRL_DROPPED);
         WHIRL_DOWN.lerp(rest, smooth(x))
     }
+}
+
+/// The share of a Master Stroke's windup in which the weapon is snatched
+/// back to where a full charge would have held it; the rest is the blow.
+const MASTER_DRAWN: f32 = 0.4;
+
+/// A Master Stroke with a swung weapon, `windup` (0 to 1) of the way to the
+/// blow or `recover` of the way through its recovery: the weapon's own
+/// heavy, from a charge that is snatched and not held.
+fn master_grip(
+    set: &Moveset,
+    fighter: &Fighter,
+    rest: Grip,
+    time: f32,
+    windup: f32,
+    recover: f32,
+) -> Grip {
+    let charged = held_back(set, 1.0, time);
+    if windup < MASTER_DRAWN {
+        return rest.lerp(charged, smooth(windup / MASTER_DRAWN));
+    }
+    let blow = (windup - MASTER_DRAWN) / (1.0 - MASTER_DRAWN);
+    set.heavy[turn_of(fighter, set.heavy.len())].grip(charged, rest, blow, recover)
 }
 
 /// A swung weapon's transform in view space (see [`melee_grip`]).

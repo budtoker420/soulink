@@ -1499,6 +1499,10 @@ pub struct Shot {
     /// this is its own number, which each enemy it strikes keeps
     /// ([`Enemy::pierced`]). Walls, chests and props still stop it.
     pub pierce: u32,
+    /// An ordinary shot of the weapon its bearer has made their own, which
+    /// by striking an enemy may hurry the Master Stroke
+    /// ([`Fighter::hurry_master_stroke`]).
+    pub practised: bool,
 }
 
 // ----- the player's kit: stamina, the chain, the heavy, the dodge, the guard ---
@@ -2314,19 +2318,22 @@ impl Fighter {
     /// guarding, and not at all while a melee swing is under way: the rest
     /// is counted through the swing, but nothing comes back until the
     /// weapon is free again, however slow the weapon. Holding a bow drawn
-    /// is no rest: the wait starts again as the arrow is loosed.
+    /// is no rest: the wait starts again as the arrow is loosed. An attack
+    /// that costs nothing ([`Fighter::attacks_are_free`]) is no exertion
+    /// either, and stamina comes back through it.
     fn tick_stamina(&mut self, sprint: bool, dt: f32) {
         self.sprinting = sprint && self.stamina > 0.0;
         if self.sprinting {
             self.spend(SPRINT_COST * dt);
         } else if self.weapon.attack == Attack::Ranged
             && matches!(self.swing, Swing::WindingUp { .. })
+            && !self.attacks_are_free()
         {
             self.rested = 0.0;
         } else {
             self.rested += dt;
         }
-        let swinging = self.is_melee() && self.swing != Swing::Ready;
+        let swinging = self.is_melee() && self.swing != Swing::Ready && !self.attacks_are_free();
         if self.rested >= STAMINA_DELAY && !swinging {
             let rate = match self.stance {
                 Stance::Guarding { .. } => STAMINA_REGEN * 0.5,
@@ -2485,12 +2492,12 @@ impl Fighter {
         } else {
             1
         };
-        self.fresh = self.stamina >= LIGHT_COST;
-        let stroke = if step == 3 && self.stamina >= FINISHER_COST {
-            self.spend(FINISHER_COST);
+        self.fresh = self.has_stamina_for(LIGHT_COST);
+        let stroke = if step == 3 && self.has_stamina_for(FINISHER_COST) {
+            self.spend_on_attack(FINISHER_COST);
             Stroke::Finisher
         } else {
-            self.spend(LIGHT_COST);
+            self.spend_on_attack(LIGHT_COST);
             Stroke::Light { step }
         };
         self.begin(stroke, events);
@@ -2500,12 +2507,12 @@ impl Fighter {
     /// next light swing (at a light's cost) if there is not the stamina for
     /// it.
     fn loose_heavy(&mut self, held: f32, events: &mut Vec<Event>) {
-        if self.stamina < HEAVY_COST {
+        if !self.has_stamina_for(HEAVY_COST) {
             events.push(Event::OutOfStamina);
             self.swing_light(events);
             return;
         }
-        self.spend(HEAVY_COST);
+        self.spend_on_attack(HEAVY_COST);
         let charge = ((held - CHARGE_START) / (CHARGE_FULL - CHARGE_START)).clamp(0.0, 1.0);
         self.begin(Stroke::Heavy { charge }, events);
     }
@@ -2748,19 +2755,21 @@ impl Fighter {
             return;
         }
         let weapon = self.weapon;
-        if weapon.attack == Attack::Magic && self.mana < weapon.mana_cost {
+        let free = self.attacks_are_free();
+        if weapon.attack == Attack::Magic && self.mana < weapon.mana_cost && !free {
             // A dry cast: nothing happens, and it costs the recovery.
             self.swing = Swing::Recovering { t: 0.0 };
             events.push(Event::OutOfMana);
             return;
         }
         match weapon.attack {
+            Attack::Magic if free => {}
             Attack::Magic => self.mana -= weapon.mana_cost,
             Attack::Ranged => {
                 // Winded, the arrow is still drawn, slowly, and the bar
                 // says why.
-                self.winded = self.stamina < ARROW_COST;
-                self.spend(ARROW_COST);
+                self.winded = !self.has_stamina_for(ARROW_COST);
+                self.spend_on_attack(ARROW_COST);
                 if self.winded {
                     events.push(Event::OutOfStamina);
                 }
@@ -3884,6 +3893,7 @@ impl Combat {
         self.fighter.tick_stamina(controls.sprint, dt);
         self.fighter.tick_cooldowns(dt);
         self.fighter.tick_iron(dt, events);
+        self.fighter.tick_second_nature(dt, events);
         self.fighter
             .tick_stance(grid, player_pos, player_forward, controls, dt, events);
         self.fighter.tick_gear(controls.move_dir != Vec2::ZERO, dt);
@@ -4187,6 +4197,9 @@ impl Combat {
             let f = &mut self.fighter;
             f.flowing = f.flow > 0.0 && f.fresh && !matches!(stroke, Stroke::Heavy { .. });
             f.flurry_hit(events);
+            if f.acting.is_none() {
+                f.hurry_master_stroke();
+            }
             if self.fighter.riposte > 0.0 && self.fighter.gear.riposte > 0.0 {
                 events.push(Event::Proc {
                     enchant: Enchant::Riposte,
@@ -4259,6 +4272,8 @@ impl Combat {
     ///   the way the movement keys point (the way they look if none is
     ///   held), past enemies, chests and props but never past a wall, and
     ///   never inside anything solid.
+    /// - **Master Stroke**: see [`Combat::land_master_stroke`].
+    /// - **Second Nature**: see [`Fighter::begin_second_nature`].
     fn land_skill(
         &mut self,
         grid: &impl TileGrid,
@@ -4371,9 +4386,9 @@ impl Combat {
             // STAND-IN: iron body's.
             Skill::IronBody => self.fighter.iron_body(),
             // STAND-IN: the master stroke's.
-            Skill::MasterStroke => {}
+            Skill::MasterStroke => self.land_master_stroke(grid, from, forward, events),
             // STAND-IN: second nature's.
-            Skill::SecondNature => {}
+            Skill::SecondNature => self.fighter.begin_second_nature(),
             // STAND-IN: the death mark's.
             Skill::DeathMark => self.death_mark(grid, from, forward, events),
             // STAND-IN: unbind's.
@@ -4488,7 +4503,10 @@ impl Combat {
         forward: Vec2,
         events: &mut Vec<Event>,
     ) {
-        let shot = self.shot_along(grid, kind, player_pos, forward);
+        let shot = Shot {
+            practised: self.fighter.own,
+            ..self.shot_along(grid, kind, player_pos, forward)
+        };
         self.shots.push(shot);
         self.shot_fired(kind, events);
     }
@@ -4538,6 +4556,7 @@ impl Combat {
             splash: weapon.splash.max(0.0),
             left: weapon.shot_range.max(0.0),
             pierce: 0,
+            practised: false,
         }
     }
 
@@ -4672,6 +4691,9 @@ impl Combat {
                     );
                     if !self.enemies[i].is_beyond_harm() {
                         self.fighter.flurry_hit(events);
+                        if shot.practised {
+                            self.fighter.hurry_master_stroke();
+                        }
                     }
                     if shot.pierce != 0 {
                         // Through it and on: this one will not be struck
@@ -5303,6 +5325,7 @@ impl Combat {
                             splash: v.splash,
                             left: v.range + OVERSHOOT,
                             pierce: 0,
+                            practised: false,
                         });
                         events.push(Event::EnemyShot {
                             kind: e.kind,
@@ -5548,6 +5571,7 @@ impl Combat {
                                     splash: 0.0,
                                     left: spell.furthest + OVERSHOOT,
                                     pierce: 0,
+                                    practised: false,
                                 });
                             }
                             // One release, however many bolts leave by it.
@@ -9680,6 +9704,7 @@ mod tests {
                 splash: 0.0,
                 left: 6.0,
                 pierce: 0,
+                practised: false,
             });
         };
         let quiet = |weapon| {
@@ -11345,6 +11370,7 @@ mod tests {
                 splash,
                 left: 20.0,
                 pierce: 0,
+                practised: false,
             });
             drive(&mut c, &g, &mut player, NORTH, Controls::default(), 2.0);
             let hurt = PLAYER_MAX_HEALTH - c.fighter.health;

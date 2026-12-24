@@ -940,6 +940,7 @@ mod tests {
             splash: 0.0,
             left: 10.0,
             pierce: 0,
+            practised: false,
         });
         let events = wait(&mut c, ME, 0.5);
         assert!(events.iter().any(|e| matches!(e, Event::AllyStruck { .. })));

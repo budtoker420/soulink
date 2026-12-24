@@ -123,6 +123,7 @@ pub fn fire(
         splash: 0.0,
         left: RANGE,
         pierce: 0,
+        practised: false,
     });
     events.push(Event::Gunshot { pos: start, dir });
     start

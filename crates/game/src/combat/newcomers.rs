@@ -317,6 +317,7 @@ fn an_arrow_from_the_front_is_turned_and_one_from_behind_is_not() {
             splash: 0.0,
             left: 6.0,
             pierce: 0,
+            practised: false,
         });
         // The player stands off to the south-east, in its sight, so it
         // faces about south.

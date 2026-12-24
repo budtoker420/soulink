@@ -162,8 +162,8 @@ pub fn bow_pose(fighter: &Fighter, time: f32, moving: bool) -> Mat4 {
 }
 
 /// Where each arrow on the string sits on the bow (in the bow's own space)
-/// while it is drawn: one for a plain shot or a Piercing Shot, drawn
-/// further back for the latter; three for a Volley, fanned in the plane of
+/// while it is drawn: one for a plain shot, a Piercing Shot or a Master
+/// Stroke, drawn further back for the last two; three for a Volley, fanned in the plane of
 /// the bow about their nocks. None while the bow is not being drawn.
 fn nocked_arrows(fighter: &Fighter) -> Vec<Mat4> {
     if fighter.weapon.attack != Attack::Ranged {
@@ -174,7 +174,7 @@ fn nocked_arrows(fighter: &Fighter) -> Vec<Mat4> {
     };
     let reach = match fighter.acting {
         None | Some(Skill::Volley) => 0.15,
-        Some(Skill::PiercingShot) => 0.2,
+        Some(Skill::PiercingShot | Skill::MasterStroke) => 0.2,
         Some(_) => return Vec::new(),
     };
     let (windup, _) = attack_phases(fighter);

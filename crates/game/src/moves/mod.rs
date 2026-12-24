@@ -272,9 +272,9 @@ fn skill_overlay(fighter: &Fighter, pose: Mat4, time: f32) -> Mat4 {
             )
         }
         // STAND-IN: the master stroke's
-        Some(Skill::MasterStroke) => stand_in(fighter, pose),
+        Some(Skill::MasterStroke) => master_shot(fighter, pose, windup, recover),
         // STAND-IN: second nature's
-        Some(Skill::SecondNature) => stand_in(fighter, pose),
+        Some(Skill::SecondNature) => salute(pose, skill_ease(windup, recover, 0.2)),
         // STAND-IN: the death mark's
         Some(Skill::DeathMark) => death_mark_hand(fighter, pose),
         // STAND-IN: unbind's
@@ -337,6 +337,40 @@ fn coup_beat(windup: f32, recover: f32) -> (Vec3, f32, f32) {
     (from.0.lerp(to.0, k), mix(from.1, to.1), mix(from.2, to.2))
 }
 
+/// What a Master Stroke adds to the bow's, the staff's or the wand's own
+/// shot, played through as ever: it is drawn in close to the eye as it
+/// gathers, and kicks up hard as it goes. A swung weapon's is its own heavy
+/// (see [`melee`]) and is left as it is.
+fn master_shot(fighter: &Fighter, pose: Mat4, windup: f32, recover: f32) -> Mat4 {
+    if fighter.is_melee() {
+        return pose;
+    }
+    let (close, kick) = if windup < 1.0 {
+        (smooth(windup), 0.0)
+    } else {
+        let gone = (recover / 0.6).min(1.0);
+        (
+            1.0 - smooth(recover / 0.25),
+            (gone * std::f32::consts::PI).sin(),
+        )
+    };
+    about_grip(
+        pose,
+        Vec3::new(-0.04, 0.015, 0.05) * close + Vec3::new(0.0, 0.04, 0.04) * kick,
+        Mat4::from_rotation_x(0.22 * kick),
+    )
+}
+
+/// Second Nature: whatever is held is brought up and in before the face, as
+/// if in salute, by `k` (0 to 1), and let down again.
+fn salute(pose: Mat4, k: f32) -> Mat4 {
+    about_grip(
+        pose,
+        Vec3::new(-0.08, 0.09, 0.03) * k,
+        Mat4::from_rotation_z(0.3 * k) * Mat4::from_rotation_x(0.2 * k),
+    )
+}
+
 /// What a skill with no move of its own yet does to whatever is held: it is
 /// lifted a little and tipped back through the windup, held, and let down
 /// over the recovery. One with no windup goes up at once as its recovery
@@ -369,7 +403,7 @@ fn weapon_phases(fighter: &Fighter) -> (f32, f32) {
         // STAND-IN: iron body's
         Some(Skill::IronBody) => (0.0, 0.0),
         // STAND-IN: the master stroke's
-        Some(Skill::MasterStroke) => (0.0, 0.0),
+        Some(Skill::MasterStroke) => attack_phases(fighter),
         // STAND-IN: second nature's
         Some(Skill::SecondNature) => (0.0, 0.0),
         // STAND-IN: the death mark's
