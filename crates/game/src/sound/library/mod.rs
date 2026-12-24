@@ -18,6 +18,7 @@ mod finds;
 mod magic;
 mod materials;
 mod props;
+mod rest;
 mod reward;
 mod town;
 mod traits;
@@ -34,6 +35,7 @@ use creatures::*;
 use enchants::*;
 use magic::*;
 use props::*;
+use rest::*;
 use reward::*;
 use town::*;
 use traits::*;
@@ -339,10 +341,24 @@ pub enum SoundId {
     HookBite,
     /// The hook dropping on stone, missed or beaten off, and its chain.
     HookFall,
+    /// Sitting down to a short rest: cloth, a seat on the stone, and one
+    /// long breath let out.
+    RestShort,
+    /// Lying down to a long rest: a pack set down, and breath slowing into
+    /// sleep.
+    RestLong,
+    /// Up from a short rest: a breath drawn in, a small warm tone rising.
+    RiseShort,
+    /// Up from a long rest: a deep breath, and a warm chord opening upwards.
+    RiseLong,
+    /// Rested wearing off: a small soft tone sinking.
+    FadeShort,
+    /// Well Rested wearing off: the same, lower and longer.
+    FadeLong,
 }
 
 impl SoundId {
-    pub const ALL: [SoundId; 148] = [
+    pub const ALL: [SoundId; 154] = [
         SoundId::SwingLight,
         SoundId::SwingHeavy,
         SoundId::Miss,
@@ -491,6 +507,12 @@ impl SoundId {
         SoundId::HookThrow,
         SoundId::HookBite,
         SoundId::HookFall,
+        SoundId::RestShort,
+        SoundId::RestLong,
+        SoundId::RiseShort,
+        SoundId::RiseLong,
+        SoundId::FadeShort,
+        SoundId::FadeLong,
     ];
 
     /// Its position in [`SoundId::ALL`].
@@ -649,6 +671,12 @@ impl SoundId {
             SoundId::HookThrow => "hook_throw",
             SoundId::HookBite => "hook_bite",
             SoundId::HookFall => "hook_fall",
+            SoundId::RestShort => "rest_short",
+            SoundId::RestLong => "rest_long",
+            SoundId::RiseShort => "rise_short",
+            SoundId::RiseLong => "rise_long",
+            SoundId::FadeShort => "fade_short",
+            SoundId::FadeLong => "fade_long",
         }
     }
 
@@ -836,6 +864,12 @@ impl SoundId {
             SoundId::HookThrow => hook_throw(d),
             SoundId::HookBite => hook_bite(d),
             SoundId::HookFall => hook_fall(d),
+            SoundId::RestShort => rest_short(d),
+            SoundId::RestLong => rest_long(d),
+            SoundId::RiseShort => rise_short(d),
+            SoundId::RiseLong => rise_long(d),
+            SoundId::FadeShort => fade_short(d),
+            SoundId::FadeLong => fade_long(d),
         };
         finish(raw, self.level())
     }

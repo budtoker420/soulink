@@ -384,6 +384,11 @@ pub fn bed_trim_for(samples: &[f32]) -> f32 {
 /// War Cry is bellowed to stagger, and stands with the braces over the
 /// middle; a Nova's burst is a bolt's made bigger, and stands a step over
 /// it, the loudest thing the player does.
+///
+/// Resting is the player's own and quiet: settling down and getting up sit
+/// with the handling of things, well under the level-up's bell. What a rest
+/// gave wearing off comes at any moment, in a fight as well as out of one,
+/// and sits down with the enchants, under any blow.
 pub fn tier(id: SoundId) -> f32 {
     use SoundId::*;
     match id {
@@ -491,6 +496,10 @@ pub fn tier(id: SoundId) -> f32 {
         HookThrow => 0.0,
         HookBite => 2.0,
         HookFall => -2.0,
+        RestShort | RestLong => -6.0,
+        RiseShort => -6.0,
+        RiseLong => -5.0,
+        FadeShort | FadeLong => -10.0,
     }
 }
 
@@ -558,6 +567,10 @@ const DEATH_SPREAD: f32 = 0.09;
 /// back down into hearing (see the mixer's tests). Voices keep closer
 /// still, within [`VOICE_RATES`].
 pub const MAX_REPITCH: f32 = 1.2;
+/// How far from its own pitch and pace a sound is played, either way, so
+/// that no two plays are quite alike: a share of its rate. (Footsteps, heard
+/// most of all, stray further.)
+pub const SPREAD: f32 = 0.04;
 /// The rates a voice (a cry, a groan, a tell) may be played at: outside
 /// them it turns into a chipmunk or a slow-motion monster.
 pub const VOICE_RATES: std::ops::RangeInclusive<f32> = 0.9..=1.12;
@@ -1188,22 +1201,32 @@ pub fn drink_cue(drink: &crate::potions::Drink) -> Option<Cue> {
 
 // Resting (spec 4.2a), each heard by the player alone.
 
-/// Sitting down to a rest of `kind`, as it begins.
-// STAND-IN: a borrowed sound.
-pub fn rest_cue(_kind: crate::rest::Kind) -> Option<Cue> {
-    Some(Cue::new(SoundId::PickUp).rate(0.7).gain(0.6))
+/// Settling down to a rest of `kind`, as it begins: it is over by the time
+/// the player gets up.
+pub fn rest_cue(kind: crate::rest::Kind) -> Option<Cue> {
+    use crate::rest::Kind;
+    Some(Cue::new(match kind {
+        Kind::Short => SoundId::RestShort,
+        Kind::Long => SoundId::RestLong,
+    }))
 }
 
 /// Getting up from a rest of `kind`, its buff on.
-// STAND-IN: a borrowed sound.
-pub fn rested_cue(_kind: crate::rest::Kind) -> Option<Cue> {
-    Some(Cue::new(SoundId::PickUp).gain(0.6))
+pub fn rested_cue(kind: crate::rest::Kind) -> Option<Cue> {
+    use crate::rest::Kind;
+    Some(Cue::new(match kind {
+        Kind::Short => SoundId::RiseShort,
+        Kind::Long => SoundId::RiseLong,
+    }))
 }
 
 /// The buff of a rest of `kind` wearing off.
-// STAND-IN: a borrowed sound.
-pub fn rest_worn_off_cue(_kind: crate::rest::Kind) -> Option<Cue> {
-    Some(Cue::new(SoundId::Deny).gain(0.5))
+pub fn rest_worn_off_cue(kind: crate::rest::Kind) -> Option<Cue> {
+    use crate::rest::Kind;
+    Some(Cue::new(match kind {
+        Kind::Short => SoundId::FadeShort,
+        Kind::Long => SoundId::FadeLong,
+    }))
 }
 
 /// Seconds a new level's bell waits: the deed that brought it (a death
@@ -1592,7 +1615,7 @@ impl Sfx {
         let spread = if cue.id == SoundId::Footstep {
             0.07
         } else {
-            0.04
+            SPREAD
         };
         let Some(clip) = clips.get(v) else { return };
         self.audio.play(
@@ -4183,6 +4206,42 @@ mod tests {
         let refused = drink_cue(&Drink::Refused("You are not hurt")).map(|c| c.id);
         assert_eq!(refused, Some(SoundId::Deny));
         assert_eq!(drink_cue(&Drink::Nothing), None);
+    }
+
+    #[test]
+    fn resting_is_heard_by_the_player_alone_and_quietly() {
+        use crate::rest::Kind;
+        use SoundId::*;
+        let heard = |id| heard_db(Cue::new(id));
+        let made = |cue: fn(Kind) -> Option<Cue>| Kind::ALL.map(|kind| cue(kind).unwrap());
+        let (down, up, off) = (made(rest_cue), made(rested_cue), made(rest_worn_off_cue));
+        assert_eq!(ids(&down), [RestShort, RestLong]);
+        assert_eq!(ids(&up), [RiseShort, RiseLong]);
+        assert_eq!(ids(&off), [FadeShort, FadeLong]);
+        for cue in down.into_iter().chain(up).chain(off) {
+            // The player's own, at once, at their own pitch (settling down
+            // is timed to the rest) and level; a breath, never a cry.
+            assert_eq!((cue.at, cue.rate, cue.delay), (None, 1.0, 0.0), "{cue:?}");
+            assert_eq!(cue.gain, base_gain(cue.id));
+            assert!(!is_voice(cue.id));
+            // Well under the bell of a new level.
+            assert!(heard_db(cue) < heard(LevelUp) - 4.0, "{cue:?}");
+        }
+        // Wearing off is quieter than any of the rest itself, and in a fight
+        // lies under the blows, but over the quietest thing in it.
+        for cue in off {
+            for over in down.into_iter().chain(up) {
+                assert!(heard_db(cue) < heard_db(over) - 2.0, "{cue:?} {over:?}");
+            }
+            for over in [HitBone, HitFlesh, HitArmour, Block, PlayerHurt] {
+                assert!(
+                    heard_db(cue) < heard(over) - 2.0
+                        && peak_db(cue) < peak_db(Cue::new(over)) - 8.0,
+                    "{cue:?} {over:?}"
+                );
+            }
+            assert!(heard_db(cue) > heard(RageShort) + 3.0, "{cue:?}");
+        }
     }
 
     #[test]
