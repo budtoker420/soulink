@@ -99,6 +99,7 @@ pub struct InHand {
 impl InHand {
     /// A weapon of `kind` dealing `damage`, in the hand of one who has made
     /// that kind their own.
+    #[cfg(test)]
     pub fn own(kind: crate::weapons::WeaponKind, damage: f32) -> InHand {
         InHand {
             weapon: Weapon::of(kind, damage),
@@ -108,6 +109,7 @@ impl InHand {
     }
 
     /// `weapon` and nothing more known of it: no blade, and nobody's own.
+    #[cfg(test)]
     pub fn plain(weapon: Weapon) -> InHand {
         InHand {
             weapon,
