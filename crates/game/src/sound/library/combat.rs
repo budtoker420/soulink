@@ -31,7 +31,15 @@ fn done(l: Layers) -> Vec<f32> {
 /// Air pushed aside by something moving: pink noise through a soft band
 /// that rises from `lo` to `hi` Hz and back with the speed of what moves
 /// it (fastest at `peak`, still by `end`), cut steeply above `top`.
-fn air(d: &mut Dice, peak: f32, end: f32, lo: f32, hi: f32, q: f32, top: f32) -> Vec<f32> {
+pub(super) fn air(
+    d: &mut Dice,
+    peak: f32,
+    end: f32,
+    lo: f32,
+    hi: f32,
+    q: f32,
+    top: f32,
+) -> Vec<f32> {
     let raw = pink(d, samples(end + 0.02));
     let speed = |t: f32| bump(t, 0.0, peak, end);
     let swept = sweep(&raw, Shape::BandPass, |t| lo + (hi - lo) * speed(t), |_| q);
@@ -50,7 +58,7 @@ fn bulk(d: &mut Dice, peak: f32, end: f32, top: f32) -> Vec<f32> {
 
 /// The scuff of contact: pink noise falling away over `tau` seconds,
 /// kept between `lo` and `hi` Hz by steep filters.
-fn burst(d: &mut Dice, seconds: f32, tau: f32, lo: f32, hi: f32) -> Vec<f32> {
+pub(super) fn burst(d: &mut Dice, seconds: f32, tau: f32, lo: f32, hi: f32) -> Vec<f32> {
     let mut raw = pink(d, samples(seconds));
     shape(&mut raw, |t| (-t / tau).exp());
     // Room for the filters to finish.
@@ -60,7 +68,7 @@ fn burst(d: &mut Dice, seconds: f32, tau: f32, lo: f32, hi: f32) -> Vec<f32> {
 
 /// What sets a struck thing ringing: a smooth pulse `width` seconds wide,
 /// a little rough, with nothing above the ceiling in it.
-fn tap(d: &mut Dice, width: f32) -> Vec<f32> {
+pub(super) fn tap(d: &mut Dice, width: f32) -> Vec<f32> {
     let n = samples(width).max(3);
     let mut raw: Vec<f32> = (0..n)
         .map(|i| {
@@ -88,7 +96,7 @@ const CHATTER: f32 = 0.004;
 /// `centre` Hz and fading an octave or so either side, each doubled a
 /// hair apart so it shimmers. The lowest rings for `t60` seconds, the
 /// higher ones die sooner.
-fn steel(d: &mut Dice, hit: &[f32], base: f32, centre: f32, t60: f32) -> Vec<f32> {
+pub(super) fn steel(d: &mut Dice, hit: &[f32], base: f32, centre: f32, t60: f32) -> Vec<f32> {
     let mut l = Layers::new();
     for &r in &PLATE {
         let f = base * r * d.vary(1.0, 0.02);
@@ -125,7 +133,7 @@ fn stick(d: &mut Dice, freq: f32, t60: f32) -> Vec<f32> {
 }
 
 /// A hollow knock: a skull, a ribcage, a haft, a bow's limb.
-fn hollow(d: &mut Dice, freq: f32, t60: f32) -> Vec<f32> {
+pub(super) fn hollow(d: &mut Dice, freq: f32, t60: f32) -> Vec<f32> {
     let partials: Vec<Partial> = WOOD
         .iter()
         .enumerate()
@@ -143,7 +151,7 @@ fn hollow(d: &mut Dice, freq: f32, t60: f32) -> Vec<f32> {
 }
 
 /// A low thud: a clean sine falling in pitch from `f0` to `f1` Hz.
-fn thud(d: &mut Dice, f0: f32, f1: f32, tau: f32) -> Vec<f32> {
+pub(super) fn thud(d: &mut Dice, f0: f32, f1: f32, tau: f32) -> Vec<f32> {
     let f0 = d.vary(f0, 0.06);
     let f1 = d.vary(f1, 0.05);
     glide(tau * 7.0 + 0.05, f0, f1, tau * 0.6, |t| ad(t, 0.003, tau))

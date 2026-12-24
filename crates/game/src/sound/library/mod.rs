@@ -20,6 +20,7 @@ mod materials;
 mod props;
 mod rest;
 mod reward;
+mod skills;
 mod town;
 mod traits;
 mod world;
@@ -37,6 +38,9 @@ use magic::*;
 use props::*;
 use rest::*;
 use reward::*;
+use skills::*;
+#[cfg(test)]
+pub(crate) use skills::{MASTER_PEAK, PALM_PEAK};
 use town::*;
 use traits::*;
 use world::*;
@@ -355,10 +359,62 @@ pub enum SoundId {
     FadeShort,
     /// Well Rested wearing off: the same, lower and longer.
     FadeLong,
+    /// The arm driven forward in a Palm Strike, and a short hard breath with it.
+    PalmStrike,
+    /// A Palm Strike going home: a flat, dry crack.
+    PalmCrack,
+    /// One that a Palm Strike drove back stopped short: a body into stone.
+    PalmSlam,
+    /// Iron Body beginning: a low breath drawn, and held.
+    IronBreath,
+    /// Iron Body taking hold: iron settling into its bed.
+    IronBody,
+    /// Iron Body over: the breath let go.
+    IronSpent,
+    /// What Iron Body held going out in a blow: a deep knock under it.
+    ForceLoosed,
+    /// A Master Stroke with steel: a clean whistle of the weapon.
+    MasterStroke,
+    /// A Master Stroke's arrow: the bow's release, harder.
+    MasterArrow,
+    /// A Master Stroke's bolt: a spell's release, tighter.
+    MasterBolt,
+    /// Second Nature beginning: a small bright tone settling on its note.
+    SecondNature,
+    /// Second Nature over: the same tone let down.
+    NatureFades,
+    /// A Death Mark gathering: a cold whisper.
+    DeathMark,
+    /// A Death Mark settling on the one marked: a dull toll.
+    MarkSettles,
+    /// Unbind gathering: bones shaken in their sockets.
+    UnbindGather,
+    /// One of the raised bursting: bones flying apart, and a sour breath.
+    RaisedBurst,
+    /// The dash of a Lunge: cloth and quick feet.
+    LungeRush,
+    /// The thrust a Lunge ends in.
+    LungeThrust,
+    /// The blade brought up and held: a scrape and a small ring.
+    EnGarde,
+    /// The blade let down again with nothing turned: a sleeve.
+    GuardLowered,
+    /// En Garde's answer: a quick bright thrust.
+    Counter,
+    /// A Shadowstep: a soft rush inwards and a muffled foot.
+    Shadowstep,
+    /// A Shadowstep's moment gone by unused: a fold of cloth.
+    ShadowLapses,
+    /// A Coup de Grace going in: a wet stab, and the blade turned.
+    CoupStab,
+    /// All the poison in a body going at once: a sour hiss and a gout.
+    PoisonSpent,
+    /// An Unbind landing: the hold on the raised let go.
+    Unbound,
 }
 
 impl SoundId {
-    pub const ALL: [SoundId; 154] = [
+    pub const ALL: [SoundId; 180] = [
         SoundId::SwingLight,
         SoundId::SwingHeavy,
         SoundId::Miss,
@@ -513,6 +569,32 @@ impl SoundId {
         SoundId::RiseLong,
         SoundId::FadeShort,
         SoundId::FadeLong,
+        SoundId::PalmStrike,
+        SoundId::PalmCrack,
+        SoundId::PalmSlam,
+        SoundId::IronBreath,
+        SoundId::IronBody,
+        SoundId::IronSpent,
+        SoundId::ForceLoosed,
+        SoundId::MasterStroke,
+        SoundId::MasterArrow,
+        SoundId::MasterBolt,
+        SoundId::SecondNature,
+        SoundId::NatureFades,
+        SoundId::DeathMark,
+        SoundId::MarkSettles,
+        SoundId::UnbindGather,
+        SoundId::RaisedBurst,
+        SoundId::LungeRush,
+        SoundId::LungeThrust,
+        SoundId::EnGarde,
+        SoundId::GuardLowered,
+        SoundId::Counter,
+        SoundId::Shadowstep,
+        SoundId::ShadowLapses,
+        SoundId::CoupStab,
+        SoundId::PoisonSpent,
+        SoundId::Unbound,
     ];
 
     /// Its position in [`SoundId::ALL`].
@@ -677,6 +759,32 @@ impl SoundId {
             SoundId::RiseLong => "rise_long",
             SoundId::FadeShort => "fade_short",
             SoundId::FadeLong => "fade_long",
+            SoundId::PalmStrike => "palm_strike",
+            SoundId::PalmCrack => "palm_crack",
+            SoundId::PalmSlam => "palm_slam",
+            SoundId::IronBreath => "iron_breath",
+            SoundId::IronBody => "iron_body",
+            SoundId::IronSpent => "iron_spent",
+            SoundId::ForceLoosed => "force_loosed",
+            SoundId::MasterStroke => "master_stroke",
+            SoundId::MasterArrow => "master_arrow",
+            SoundId::MasterBolt => "master_bolt",
+            SoundId::SecondNature => "second_nature",
+            SoundId::NatureFades => "nature_fades",
+            SoundId::DeathMark => "death_mark",
+            SoundId::MarkSettles => "mark_settles",
+            SoundId::UnbindGather => "unbind_gather",
+            SoundId::RaisedBurst => "raised_burst",
+            SoundId::LungeRush => "lunge_rush",
+            SoundId::LungeThrust => "lunge_thrust",
+            SoundId::EnGarde => "en_garde",
+            SoundId::GuardLowered => "guard_lowered",
+            SoundId::Counter => "counter",
+            SoundId::Shadowstep => "shadowstep",
+            SoundId::ShadowLapses => "shadow_lapses",
+            SoundId::CoupStab => "coup_stab",
+            SoundId::PoisonSpent => "poison_spent",
+            SoundId::Unbound => "unbound",
         }
     }
 
@@ -870,6 +978,32 @@ impl SoundId {
             SoundId::RiseLong => rise_long(d),
             SoundId::FadeShort => fade_short(d),
             SoundId::FadeLong => fade_long(d),
+            SoundId::PalmStrike => palm_strike(d),
+            SoundId::PalmCrack => palm_crack(d),
+            SoundId::PalmSlam => palm_slam(d),
+            SoundId::IronBreath => iron_breath(d),
+            SoundId::IronBody => iron_body(d),
+            SoundId::IronSpent => iron_spent(d),
+            SoundId::ForceLoosed => force_loosed(d),
+            SoundId::MasterStroke => master_stroke(d),
+            SoundId::MasterArrow => master_arrow(d),
+            SoundId::MasterBolt => master_bolt(d),
+            SoundId::SecondNature => second_nature(d),
+            SoundId::NatureFades => nature_fades(d),
+            SoundId::DeathMark => death_mark(d),
+            SoundId::MarkSettles => mark_settles(d),
+            SoundId::UnbindGather => unbind_gather(d),
+            SoundId::RaisedBurst => raised_burst(d),
+            SoundId::LungeRush => lunge_rush(d),
+            SoundId::LungeThrust => lunge_thrust(d),
+            SoundId::EnGarde => en_garde(d),
+            SoundId::GuardLowered => guard_lowered(d),
+            SoundId::Counter => counter(d),
+            SoundId::Shadowstep => shadowstep(d),
+            SoundId::ShadowLapses => shadow_lapses(d),
+            SoundId::CoupStab => coup_stab(d),
+            SoundId::PoisonSpent => poison_spent(d),
+            SoundId::Unbound => unbound(d),
         };
         finish(raw, self.level())
     }

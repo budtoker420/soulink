@@ -38,7 +38,7 @@ fn room(rest: &RestDef) -> f32 {
 /// A long breath, in or out: soft air whose band moves from `from` to `to`
 /// Hz over `seconds`, fullest at `full`, with the chest low under it. Up is
 /// drawn in, down is let out.
-fn breathe(d: &mut Dice, seconds: f32, from: f32, to: f32, full: f32) -> Vec<f32> {
+pub(super) fn breathe(d: &mut Dice, seconds: f32, from: f32, to: f32, full: f32) -> Vec<f32> {
     let (from, to) = (d.vary(from, 0.06), d.vary(to, 0.06));
     let raw = pink(d, samples(seconds));
     let mut air = sweep(
@@ -147,7 +147,7 @@ pub(super) fn rest_long(d: &mut Dice) -> Vec<f32> {
 /// so it breathes and is no whistle. It sets off at the first of the two
 /// seconds in `slide` and is there at the second, easing at both ends, so
 /// that it moves while it can be heard.
-fn warm(
+pub(super) fn warm(
     d: &mut Dice,
     seconds: f32,
     (from, to): (f32, f32),
@@ -247,7 +247,7 @@ pub(super) fn rise_long(d: &mut Dice) -> Vec<f32> {
 /// What a rest gave wearing off: a soft tone sinking from `from` to `to` Hz
 /// over `seconds`, swelling in so that nothing strikes, with a little
 /// breath going out of it.
-fn sinking(d: &mut Dice, seconds: f32, from: f32, to: f32) -> Vec<f32> {
+pub(super) fn sinking(d: &mut Dice, seconds: f32, from: f32, to: f32) -> Vec<f32> {
     let mut l = Layers::new();
     let k = d.vary(1.0, 0.03);
     let full = seconds * 0.28;

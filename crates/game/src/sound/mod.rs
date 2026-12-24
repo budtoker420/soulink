@@ -389,6 +389,17 @@ pub fn bed_trim_for(samples: &[f32]) -> f32 {
 /// with the handling of things, well under the level-up's bell. What a rest
 /// gave wearing off comes at any moment, in a fight as well as out of one,
 /// and sits down with the enchants, under any blow.
+///
+/// The later classes' skills keep to the player's own level: none of them
+/// is as loud as the level-up's bell. What strikes or is let go (a Palm
+/// Strike's crack, a Master Stroke, a Coup de Grace) sits between the swings
+/// and the blows it is heard with, and so do the thrusts; what gathers or
+/// settles (a breath, a tone, a whisper, steel brought up) sits with the
+/// handling of things. A body driven into stone, a mark's toll, poison
+/// spent and the raised bursting happen out in the room, and are the
+/// loudest of them; the bursts stand over what they catch and well under a
+/// bloat's. What only says that something is over is with the enchants, and
+/// a Shadowstep's moment gone by is hardly there at all.
 pub fn tier(id: SoundId) -> f32 {
     use SoundId::*;
     match id {
@@ -500,6 +511,28 @@ pub fn tier(id: SoundId) -> f32 {
         RiseShort => -6.0,
         RiseLong => -5.0,
         FadeShort | FadeLong => -10.0,
+        PalmStrike => -3.0,
+        PalmCrack => -1.0,
+        PalmSlam => -0.5,
+        IronBreath => -7.0,
+        IronBody => -4.0,
+        ForceLoosed => -2.5,
+        IronSpent | NatureFades | GuardLowered => -10.0,
+        MasterStroke | MasterArrow | MasterBolt => -2.0,
+        SecondNature => -6.0,
+        DeathMark => -5.0,
+        MarkSettles => -2.5,
+        UnbindGather => -4.0,
+        Unbound => -3.0,
+        RaisedBurst => -0.5,
+        LungeRush => -4.0,
+        LungeThrust => -3.0,
+        EnGarde => -6.0,
+        Counter => -2.0,
+        Shadowstep => -8.0,
+        ShadowLapses => -15.0,
+        CoupStab => -1.5,
+        PoisonSpent => -1.0,
     }
 }
 
@@ -670,12 +703,25 @@ const STAGGER_SPREAD: f32 = 0.06;
 /// bellow is heard first, and they answer it.
 const AFTER_CRY: f32 = 0.12;
 
-/// The whoosh of a whirl starting, holding `hand`, paced to be loudest as
-/// the blow lands: its windup is the weapon's own, a quarter longer (see
-/// [`crate::skills`]), so it comes quicker with fists, and slower and later
-/// with a heavy weapon.
-fn whirl_cue(hand: Hand) -> Cue {
-    let cue = Cue::new(SoundId::Whirl);
+/// Seconds between the raised bursting at once, the later ones softer: they
+/// go off one after another, each from where it stood.
+const RAISED_SPREAD: f32 = 0.07;
+/// The damage Iron Body lets go at which its knock is as loud as it gets.
+const FULL_FORCE: f32 = 30.0;
+/// Seconds En Garde's answer waits: the parry rings first.
+const COUNTER_AFTER: f32 = 0.04;
+/// Seconds what the answer strikes waits, for the point to get there.
+const COUNTER_LANDS: f32 = COUNTER_AFTER + 0.02;
+/// Seconds the poison a Coup de Grace spends waits: the stab goes in first.
+const SPENT_AFTER: f32 = 0.05;
+
+/// The sound `id` of a skill whose windup is the weapon's own, as it starts
+/// with `hand`, paced to be loudest as the blow lands: a Whirl's whoosh, a
+/// Palm Strike's breath, a Master Stroke's whistle. Each is made for a
+/// sword's windup, so it comes quicker with fists or a knife, and slower
+/// and later with a heavy weapon.
+fn wound_up_cue(id: SoundId, hand: Hand) -> Cue {
+    let cue = Cue::new(id);
     match hand {
         Hand::Fists => cue.gain(0.6).rate(1.15),
         Hand::Knife => cue.gain(0.8).rate(1.2),
@@ -698,33 +744,43 @@ fn by_wand(cue: Cue, hand: Hand) -> Cue {
 /// deep breath to bellow with; Volley draws as any bow does, Piercing Shot
 /// longer and tighter; Nova gathers to the moment it bursts. Blink has no
 /// windup to hear.
+///
+/// Palm Strike and a Master Stroke with steel are at their loudest as they
+/// land. Iron Body draws a breath and holds it, a Death Mark whispers and an
+/// Unbind shakes the bones together, each up to the moment it takes effect,
+/// and Lunge is the dash itself. Second Nature's windup is too short to say
+/// anything in, and a Shadowstep has none.
 pub fn skill_started_cue(skill: Skill, hand: Hand) -> Option<Cue> {
     match skill {
-        Skill::Whirl => Some(whirl_cue(hand)),
+        Skill::Whirl => Some(wound_up_cue(SoundId::Whirl, hand)),
         Skill::WarCry => Some(Cue::new(SoundId::Breath).gain(2.0).rate(0.9)),
         Skill::Volley => Some(swing_cue(Hand::Bow, false)),
         Skill::PiercingShot => Some(Cue::new(SoundId::PiercingDraw)),
         Skill::Nova => Some(by_wand(Cue::new(SoundId::NovaGather), hand)),
         Skill::Blink => None,
-        // STAND-IN: a borrowed sound.
-        Skill::PalmStrike => Some(swing_cue(hand, true)),
-        // STAND-IN: a borrowed sound.
-        Skill::IronBody => Some(Cue::new(SoundId::Breath).gain(1.6).rate(0.85)),
-        // STAND-IN: a borrowed sound.
-        Skill::MasterStroke => Some(swing_cue(hand, true)),
-        // STAND-IN: a borrowed sound.
-        Skill::SecondNature => Some(Cue::new(SoundId::Breath).gain(1.3).rate(1.1)),
-        // STAND-IN: a borrowed sound.
-        Skill::DeathMark => Some(by_wand(Cue::new(SoundId::Cast).rate(0.8), hand)),
-        // STAND-IN: a borrowed sound.
-        Skill::Unbind => Some(Cue::new(SoundId::Breath).gain(1.4).rate(0.9)),
-        // STAND-IN: a borrowed sound. The body thrown forward, as a dodge's.
-        Skill::Lunge => Some(Cue::new(SoundId::Miss).gain(0.9).rate(0.9)),
-        // STAND-IN: a borrowed sound. Steel brought up, softly.
-        Skill::EnGarde => Some(Cue::new(SoundId::Block).gain(0.3).rate(1.15)),
+        // The breath is as hard with bare hands as with a staff in them.
+        Skill::PalmStrike => Some(Cue {
+            gain: base_gain(SoundId::PalmStrike),
+            ..wound_up_cue(SoundId::PalmStrike, hand)
+        }),
+        Skill::IronBody => Some(Cue::new(SoundId::IronBreath)),
+        Skill::MasterStroke => Some(match hand {
+            // The bow is drawn and the bolt gathered as they always are,
+            // only quicker: what is the Master Stroke's own is the release.
+            Hand::Bow | Hand::Staff | Hand::Wand => swing_cue(hand, false).rate(MAX_REPITCH),
+            _ => wound_up_cue(SoundId::MasterStroke, hand),
+        }),
+        Skill::SecondNature => None,
+        Skill::DeathMark => Some(by_wand(Cue::new(SoundId::DeathMark), hand)),
+        Skill::Unbind => Some(Cue::new(SoundId::UnbindGather)),
+        Skill::Lunge => Some(Cue::new(SoundId::LungeRush)),
+        // Bare hands come up with only the sleeves to be heard.
+        Skill::EnGarde if hand == Hand::Fists => Some(Cue::new(SoundId::GuardLowered).rate(1.15)),
+        Skill::EnGarde => Some(Cue::new(SoundId::EnGarde)),
         Skill::Shadowstep => None,
-        // STAND-IN: a borrowed sound.
-        Skill::CoupDeGrace => Some(swing_cue(hand, true)),
+        // A quick arm and a blade through the air, as in any light swing of
+        // it: what makes it a Coup de Grace is heard as it goes in.
+        Skill::CoupDeGrace => Some(swing_cue(hand, false)),
     }
 }
 
@@ -734,6 +790,14 @@ pub fn skill_started_cue(skill: Skill, hand: Hand) -> Option<Cue> {
 /// release, Piercing Shot's hard and sharp; Nova bursts all round; Blink
 /// claps the air shut. All the player's own, heard as they would hear
 /// themselves.
+///
+/// Iron settles as Iron Body takes hold, Second Nature's tone finds its
+/// note, Lunge's dash ends in its thrust and Shadowstep is a rush and a
+/// foot put down. An En Garde that comes to this has turned nothing, and
+/// the blade is let down. An Unbind lets go of the raised, who are heard to
+/// burst each where it stands. The rest are told by what they do: a Palm
+/// Strike and a Coup de Grace by the blow, a Master Stroke by its blow or
+/// its shot and a Death Mark where it settles (see [`cues_for`]).
 pub fn skill_landed_cue(skill: Skill, hand: Hand) -> Option<Cue> {
     match skill {
         Skill::Whirl => None,
@@ -742,23 +806,58 @@ pub fn skill_landed_cue(skill: Skill, hand: Hand) -> Option<Cue> {
         Skill::PiercingShot => Some(Cue::new(SoundId::PiercingRelease)),
         Skill::Nova => Some(by_wand(Cue::new(SoundId::NovaBurst), hand)),
         Skill::Blink => Some(Cue::new(SoundId::Blink)),
-        Skill::PalmStrike => None,
-        // STAND-IN: a borrowed sound.
-        Skill::IronBody => Some(Cue::new(SoundId::Block).gain(0.6).rate(0.8)),
-        // Its blow, or its shot, is heard as itself.
-        Skill::MasterStroke => None,
-        // STAND-IN: a borrowed sound.
-        Skill::SecondNature => Some(Cue::new(SoundId::Flurry).gain(0.8).rate(0.9)),
-        Skill::DeathMark => None,
-        Skill::Unbind => None,
-        // STAND-IN: a borrowed sound. The thrust itself.
-        Skill::Lunge => Some(Cue::new(SoundId::SwingLight).rate(1.1)),
-        // STAND-IN: a borrowed sound. Nothing came: the blade let down.
-        Skill::EnGarde => Some(Cue::new(SoundId::Miss).gain(0.5).rate(0.85)),
-        // STAND-IN: a borrowed sound.
-        Skill::Shadowstep => Some(Cue::new(SoundId::Blink).gain(0.55).rate(0.85)),
-        Skill::CoupDeGrace => None,
+        Skill::IronBody => Some(Cue::new(SoundId::IronBody)),
+        Skill::SecondNature => Some(Cue::new(SoundId::SecondNature)),
+        Skill::Lunge => Some(Cue::new(SoundId::LungeThrust)),
+        Skill::EnGarde => Some(Cue::new(SoundId::GuardLowered)),
+        Skill::Shadowstep => Some(Cue::new(SoundId::Shadowstep)),
+        Skill::Unbind => Some(Cue::new(SoundId::Unbound)),
+        Skill::PalmStrike | Skill::MasterStroke | Skill::DeathMark | Skill::CoupDeGrace => None,
     }
+}
+
+/// The sound of `skill` running out with the player still under it, for
+/// those that last: Iron Body's breath let go, Second Nature's note let
+/// down, and next to nothing for a Shadowstep that was not made use of.
+pub fn skill_ended_cue(skill: Skill) -> Option<Cue> {
+    match skill {
+        Skill::IronBody => Some(Cue::new(SoundId::IronSpent)),
+        Skill::SecondNature => Some(Cue::new(SoundId::NatureFades)),
+        Skill::Shadowstep => Some(Cue::new(SoundId::ShadowLapses)),
+        // None of these goes on for a while and then ends.
+        Skill::Whirl
+        | Skill::WarCry
+        | Skill::Volley
+        | Skill::PiercingShot
+        | Skill::Nova
+        | Skill::Blink
+        | Skill::PalmStrike
+        | Skill::MasterStroke
+        | Skill::DeathMark
+        | Skill::Unbind
+        | Skill::Lunge
+        | Skill::EnGarde
+        | Skill::CoupDeGrace => None,
+    }
+}
+
+/// What a skill's own blow sounds of as it goes home at `pos`, over the hit
+/// itself: the flat crack of a Palm Strike on whatever stopped it, and a
+/// Coup de Grace going into the `body` it was for, if there was one. There
+/// is less to turn a blade in where a blow does not land in flesh.
+fn skill_blow_cue(skill: Option<Skill>, body: Option<EnemyKind>, pos: Option<Vec2>) -> Option<Cue> {
+    let cue = match skill? {
+        Skill::PalmStrike => Cue::new(SoundId::PalmCrack),
+        Skill::CoupDeGrace => {
+            let fleshy = hit_of(body?) == SoundId::HitFlesh;
+            Cue::new(SoundId::CoupStab).gain(if fleshy { 1.0 } else { 0.6 })
+        }
+        _ => return None,
+    };
+    Some(match pos {
+        Some(pos) => cue.at(pos),
+        None => cue,
+    })
 }
 
 /// The sound of a skill key refused: the quiet deny, softly, when it is
@@ -795,6 +894,8 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
     let mut props: Vec<Cue> = Vec::new();
     let mut noticed: Vec<EnemyKind> = Vec::new();
     let mut burst = false;
+    let mut raised_burst = 0;
+    let mut countered = false;
     let mut enchanted: Vec<SoundId> = Vec::new();
     let blows = |struck: &mut Vec<(EnemyKind, Vec2)>,
                  out: &mut Vec<Cue>,
@@ -839,6 +940,7 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
                     .first()
                     .map(|s| s.1)
                     .or_else(|| props.first().and_then(|c| c.at));
+                let body = struck.first().map(|s| s.0);
                 let big = !matches!(stroke, Stroke::Light { .. });
                 // The thump under a blow is for weight: a heavy weapon, or
                 // a finisher or a heavy with any; a quick cut has none.
@@ -867,6 +969,7 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
                         None => thump,
                     });
                 }
+                out.extend(skill_blow_cue(landed, body, first));
             }
             // A whirl that met nothing is still going round: its own
             // whoosh is the follow-through.
@@ -876,6 +979,17 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
             Event::ShotFired {
                 kind: ShotKind::Arrow,
             } if matches!(landed, Some(Skill::Volley | Skill::PiercingShot)) => {}
+            // A Master Stroke's shot is let go in a release of its own.
+            Event::ShotFired {
+                kind: ShotKind::Arrow,
+            } if landed == Some(Skill::MasterStroke) => {
+                out.push(Cue::new(SoundId::MasterArrow));
+            }
+            Event::ShotFired {
+                kind: ShotKind::Bolt,
+            } if landed == Some(Skill::MasterStroke) => {
+                out.push(by_wand(Cue::new(SoundId::MasterBolt), hand));
+            }
             Event::ShotFired {
                 kind: ShotKind::Arrow,
             } => out.push(Cue::new(SoundId::BowRelease)),
@@ -1193,37 +1307,46 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
             }
             // What the later classes' skills tell of beyond their starting
             // and landing.
-            // STAND-IN: a borrowed sound.
-            Event::SkillEnded {
-                skill: Skill::SecondNature,
-            } => out.push(Cue::new(SoundId::FadeShort)),
-            Event::SkillEnded { .. } => {}
-            // STAND-IN: a borrowed sound.
-            Event::Slammed { pos, .. } => {
-                out.push(Cue::new(SoundId::Crash).at(pos).gain(0.9));
+            Event::SkillEnded { skill } => out.extend(skill_ended_cue(skill)),
+            // Driven into a wall or into another: its own hurt is heard
+            // with it, as any blow's is.
+            Event::Slammed { pos, .. } => out.push(Cue::new(SoundId::PalmSlam).at(pos)),
+            // Under the blow it goes out in, and deeper for more of it.
+            Event::ForceLoosed { damage } => {
+                let heft = (damage / FULL_FORCE).clamp(0.0, 1.0);
+                out.push(
+                    Cue::new(SoundId::ForceLoosed)
+                        .gain(0.5 + 0.5 * heft)
+                        .rate(1.1 - 0.15 * heft),
+                );
             }
-            // STAND-IN: a borrowed sound.
-            Event::ForceLoosed { .. } => {
-                out.push(Cue::new(SoundId::Ambush).gain(0.9).rate(0.85));
+            Event::Marked { pos, .. } => out.push(Cue::new(SoundId::MarkSettles).at(pos)),
+            // The raised going off, one after another and each from where it
+            // stood; what they catch is heard under it.
+            Event::AllyBurst { pos, .. } => {
+                burst = true;
+                let soft = if raised_burst == 0 { 1.0 } else { 0.85 };
+                out.push(
+                    Cue::new(SoundId::RaisedBurst)
+                        .at(pos)
+                        .gain(soft)
+                        .delay(RAISED_SPREAD * raised_burst as f32),
+                );
+                raised_burst += 1;
             }
-            // STAND-IN: a borrowed sound.
-            Event::Marked { pos, .. } => {
-                out.push(Cue::new(SoundId::BonesRise).at(pos).gain(0.5).rate(1.2));
-            }
-            // STAND-IN: a borrowed sound.
-            Event::AllyBurst { kind, pos } => {
-                out.push(Cue::new(kind.def().voice.death).at(pos).gain(0.7));
-                out.push(Cue::new(SoundId::BoltBurst).at(pos).gain(0.8).rate(0.75));
-            }
-            // STAND-IN: a borrowed sound. The thrust, on the heels of the
-            // parry's ring.
+            // The thrust, on the heels of the parry's ring.
             Event::Countered { .. } => {
-                out.push(Cue::new(SoundId::SwingLight).rate(1.15).delay(0.04));
+                countered = true;
+                out.push(Cue::new(SoundId::Counter).delay(COUNTER_AFTER));
             }
-            // STAND-IN: a borrowed sound.
             Event::PoisonSpent { pos, share, .. } => {
-                let gain = 0.35 + 0.35 * share.clamp(0.0, 1.0);
-                out.push(Cue::new(SoundId::BurstBloat).at(pos).gain(gain).rate(1.15));
+                let gain = 0.45 + 0.55 * share.clamp(0.0, 1.0);
+                out.push(
+                    Cue::new(SoundId::PoisonSpent)
+                        .at(pos)
+                        .gain(gain)
+                        .delay(SPENT_AFTER),
+                );
             }
         }
     }
@@ -1235,7 +1358,14 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
     } else {
         0.8
     };
+    let from = out.len();
     let after = blows(&mut struck, &mut out, gain, 1.0, BLOW_SPREAD);
+    // What En Garde's answer strikes is struck once the point is there.
+    if countered {
+        for cue in &mut out[from..] {
+            cue.delay += COUNTER_LANDS;
+        }
+    }
     smashed(&mut props, &mut out, after);
     out
 }
@@ -1794,7 +1924,8 @@ pub fn bed_play<'a>(bank: &'a Bank, order: &ambience::BedOrder) -> (Option<&'a C
 /// moment of the scene, and the scene as a whole. The beds are written
 /// too, once round each, and `ambience.wav` is most of a minute of the
 /// dungeon left to itself (see [`hush`]); `skills.wav` is the active skills
-/// among a pack (see [`skill_scene`]); `town.wav` is [Town], left to
+/// among a pack (see [`skill_scene`]) and `later_skills.wav` the later
+/// classes' (see [`later_skill_scene`]); `town.wav` is [Town], left to
 /// itself and then dealt in and left by its portal (see [`town_scene`]);
 /// `coins.wav` is coin found, a little to a hoard (see [`coin_scene`]).
 ///
@@ -1906,21 +2037,22 @@ pub fn audition(dir: &Path) -> std::io::Result<Vec<String>> {
     }
     lines.push(String::new());
     lines.extend(scene.summary());
-    let skills = skill_scene(&bank);
-    wav::write(&dir.join("skills.wav"), &skills.samples, dsp::RATE, 2)?;
-    lines.push(String::new());
-    lines.push(format!(
-        "{:<6} {:<28} {:>6} {:>6}",
-        "at", "moment", "peak", "loud"
-    ));
-    for m in &skills.moments {
+    for skills in [skill_scene(&bank), later_skill_scene(&bank)] {
+        wav::write(&dir.join(skills.name), &skills.samples, dsp::RATE, 2)?;
+        lines.push(String::new());
         lines.push(format!(
-            "{:<6.2} {:<28} {:>6.1} {:>6.1}",
-            m.at, m.label, m.peak_db, m.loudness
+            "{:<6} {:<28} {:>6} {:>6}",
+            "at", "moment", "peak", "loud"
         ));
+        for m in &skills.moments {
+            lines.push(format!(
+                "{:<6.2} {:<28} {:>6.1} {:>6.1}",
+                m.at, m.label, m.peak_db, m.loudness
+            ));
+        }
+        lines.push(String::new());
+        lines.extend(skills.summary());
     }
-    lines.push(String::new());
-    lines.extend(skills.summary());
     let town = town_scene(&bank);
     wav::write(&dir.join("town.wav"), &town.samples, dsp::RATE, 2)?;
     let calm = &town.samples[2 * dsp::samples(1.0)..2 * dsp::samples(TOWN_ALONE)];
@@ -2562,6 +2694,236 @@ pub fn skill_scene(bank: &Bank) -> Scene {
         ),
     ];
     mix_script(bank, "skills.wav", script, SKILL_SECONDS, 4)
+}
+
+/// Seconds [`later_skill_scene`] lasts.
+pub const LATER_SKILL_SECONDS: f32 = 19.0;
+
+/// The later classes' ten skills, mixed offline exactly as the game would
+/// mix them, a class after another, each skill from its start to whatever
+/// it ends in: a Palm Strike and the wall behind the one it lands on, and an
+/// Iron Body with a blow taken on it, let out again and over; a Master
+/// Stroke with a sword, a bow and a staff, and a Second Nature; a Death Mark
+/// and an Unbind of three among five; a Lunge, an En Garde that is tried and
+/// one that is not; a Shadowstep, a Coup de Grace, and a Shadowstep that
+/// comes to nothing.
+pub fn later_skill_scene(bank: &Bank) -> Scene {
+    let v = Vec2::new;
+    let ghoul = (EnemyKind::Ghoul, v(0.2, -1.1));
+    let struck = |(kind, pos): (EnemyKind, Vec2)| Event::Struck { kind, pos };
+    let started = |skill| vec![Event::SkillStarted { skill }];
+    let landed = |skill| Event::SkillLanded {
+        skill,
+        pos: Vec2::ZERO,
+    };
+    let ended = |skill| vec![Event::SkillEnded { skill }];
+    let hit = |stroke| Event::SwingHit {
+        damage: 12.0,
+        stroke,
+    };
+    let heavy = Stroke::Heavy { charge: 1.0 };
+    let raised = [v(-1.8, -2.0), v(0.3, -2.6), v(2.0, -1.6)];
+    let mut unbind = vec![landed(Skill::Unbind)];
+    for pos in raised {
+        unbind.push(Event::AllyBurst {
+            kind: EnemyKind::Skeleton,
+            pos,
+        });
+        unbind.push(struck((EnemyKind::Ghoul, pos + v(0.8, -0.3))));
+        unbind.push(struck((EnemyKind::Skeleton, pos + v(-0.7, -0.6))));
+    }
+    let (kind, pos) = ghoul;
+    let moments: Vec<(f32, &'static str, Hand, Vec<Event>)> = vec![
+        (
+            0.0,
+            "palm strike starts",
+            Hand::Light,
+            started(Skill::PalmStrike),
+        ),
+        (
+            0.14,
+            "palm strike lands",
+            Hand::Light,
+            vec![
+                landed(Skill::PalmStrike),
+                struck(ghoul),
+                hit(Stroke::Heavy { charge: 0.0 }),
+            ],
+        ),
+        (
+            0.32,
+            "and into the wall",
+            Hand::Light,
+            vec![Event::Slammed { kind, pos }, struck(ghoul)],
+        ),
+        (
+            1.4,
+            "iron body starts",
+            Hand::Light,
+            started(Skill::IronBody),
+        ),
+        (
+            1.6,
+            "iron body takes hold",
+            Hand::Light,
+            vec![landed(Skill::IronBody)],
+        ),
+        (
+            2.7,
+            "a blow taken on it",
+            Hand::Light,
+            vec![Event::PlayerHit { damage: 9.0 }],
+        ),
+        (
+            3.4,
+            "its force let go",
+            Hand::Light,
+            vec![
+                Event::ForceLoosed { damage: 20.0 },
+                struck(ghoul),
+                hit(Stroke::Light { step: 1 }),
+            ],
+        ),
+        (4.2, "iron body over", Hand::Light, ended(Skill::IronBody)),
+        (
+            5.0,
+            "master stroke, sword",
+            Hand::Light,
+            started(Skill::MasterStroke),
+        ),
+        (
+            5.1,
+            "it lands",
+            Hand::Light,
+            vec![landed(Skill::MasterStroke), struck(ghoul), hit(heavy)],
+        ),
+        (
+            5.9,
+            "master stroke, bow",
+            Hand::Bow,
+            started(Skill::MasterStroke),
+        ),
+        (
+            6.18,
+            "its arrow",
+            Hand::Bow,
+            vec![
+                landed(Skill::MasterStroke),
+                Event::ShotFired {
+                    kind: ShotKind::Arrow,
+                },
+            ],
+        ),
+        (
+            6.8,
+            "master stroke, staff",
+            Hand::Staff,
+            started(Skill::MasterStroke),
+        ),
+        (
+            7.04,
+            "its bolt",
+            Hand::Staff,
+            vec![
+                landed(Skill::MasterStroke),
+                Event::ShotFired {
+                    kind: ShotKind::Bolt,
+                },
+            ],
+        ),
+        (
+            7.8,
+            "second nature",
+            Hand::Light,
+            vec![landed(Skill::SecondNature)],
+        ),
+        (
+            8.9,
+            "second nature over",
+            Hand::Light,
+            ended(Skill::SecondNature),
+        ),
+        (
+            9.8,
+            "death mark gathers",
+            Hand::Staff,
+            started(Skill::DeathMark),
+        ),
+        (
+            10.05,
+            "it settles",
+            Hand::Staff,
+            vec![landed(Skill::DeathMark), Event::Marked { kind, pos }],
+        ),
+        (11.2, "unbind gathers", Hand::Staff, started(Skill::Unbind)),
+        (11.5, "three burst among six", Hand::Staff, unbind),
+        (13.0, "lunge", Hand::Light, started(Skill::Lunge)),
+        (
+            13.25,
+            "its thrust",
+            Hand::Light,
+            vec![
+                landed(Skill::Lunge),
+                struck(ghoul),
+                hit(Stroke::Light { step: 1 }),
+            ],
+        ),
+        (14.0, "en garde", Hand::Light, started(Skill::EnGarde)),
+        (
+            14.5,
+            "a blow turned, answered",
+            Hand::Light,
+            vec![
+                Event::Parried,
+                Event::Countered { kind, pos },
+                struck(ghoul),
+            ],
+        ),
+        (
+            15.7,
+            "nothing turned",
+            Hand::Light,
+            vec![landed(Skill::EnGarde)],
+        ),
+        (
+            16.3,
+            "shadowstep",
+            Hand::Knife,
+            vec![landed(Skill::Shadowstep)],
+        ),
+        (
+            16.9,
+            "coup de grace starts",
+            Hand::Knife,
+            started(Skill::CoupDeGrace),
+        ),
+        (
+            16.98,
+            "it goes in",
+            Hand::Knife,
+            vec![
+                landed(Skill::CoupDeGrace),
+                Event::PoisonSpent {
+                    kind,
+                    pos,
+                    share: 0.8,
+                },
+                struck(ghoul),
+                hit(Stroke::Finisher),
+            ],
+        ),
+        (
+            18.2,
+            "a shadowstep unused",
+            Hand::Knife,
+            ended(Skill::Shadowstep),
+        ),
+    ];
+    let script: Script = moments
+        .into_iter()
+        .map(|(at, label, hand, events)| (at, label, cues_for(&events, hand)))
+        .collect();
+    mix_script(bank, "later_skills.wav", script, LATER_SKILL_SECONDS, 5)
 }
 
 /// Seconds [`coin_scene`] lasts.
@@ -3825,11 +4187,26 @@ mod tests {
                     .collect(),
             ),
             (
-                "whirl_cue",
-                hands.iter().map(|&hand| whirl_cue(hand)).collect(),
+                "wound_up_cue",
+                [SoundId::Whirl, SoundId::PalmStrike, SoundId::MasterStroke]
+                    .into_iter()
+                    .flat_map(|id| hands.iter().map(move |&hand| wound_up_cue(id, hand)))
+                    .collect(),
             ),
             ("skill_started_cue", skilled(skill_started_cue)),
             ("skill_landed_cue", skilled(skill_landed_cue)),
+            (
+                "skill_ended_cue",
+                Skill::ALL.into_iter().filter_map(skill_ended_cue).collect(),
+            ),
+            (
+                "skill_blow_cue",
+                [None, Some(EnemyKind::Ghoul), Some(EnemyKind::Skeleton)]
+                    .into_iter()
+                    .flat_map(|body| Skill::ALL.map(|s| skill_blow_cue(Some(s), body, Some(pos))))
+                    .flatten()
+                    .collect(),
+            ),
             (
                 "skill_refused_cue",
                 refusals.into_iter().filter_map(skill_refused_cue).collect(),
@@ -4013,6 +4390,55 @@ mod tests {
         assert_eq!(landed(Skill::PiercingShot, Hand::Bow), [PiercingRelease]);
         assert_eq!(landed(Skill::Nova, Hand::Staff), [NovaBurst]);
         assert_eq!(landed(Skill::Blink, Hand::Light), [Blink]);
+        // The later classes': each its own, and nothing where the skill is
+        // told of by what it does.
+        for (skill, hand, starts, lands) in [
+            (Skill::PalmStrike, Hand::Light, Some(PalmStrike), None),
+            (
+                Skill::IronBody,
+                Hand::Fists,
+                Some(IronBreath),
+                Some(IronBody),
+            ),
+            (Skill::MasterStroke, Hand::Heavy, Some(MasterStroke), None),
+            // Drawn and gathered as any shot is.
+            (Skill::MasterStroke, Hand::Bow, Some(BowDraw), None),
+            (Skill::MasterStroke, Hand::Staff, Some(Cast), None),
+            (Skill::MasterStroke, Hand::Wand, Some(Cast), None),
+            (Skill::SecondNature, Hand::Bow, None, Some(SecondNature)),
+            (Skill::DeathMark, Hand::Staff, Some(DeathMark), None),
+            (
+                Skill::Unbind,
+                Hand::Staff,
+                Some(UnbindGather),
+                Some(Unbound),
+            ),
+            (
+                Skill::Lunge,
+                Hand::Light,
+                Some(LungeRush),
+                Some(LungeThrust),
+            ),
+            (
+                Skill::EnGarde,
+                Hand::Light,
+                Some(EnGarde),
+                Some(GuardLowered),
+            ),
+            // No steel in bare hands.
+            (
+                Skill::EnGarde,
+                Hand::Fists,
+                Some(GuardLowered),
+                Some(GuardLowered),
+            ),
+            (Skill::Shadowstep, Hand::Knife, None, Some(Shadowstep)),
+            (Skill::CoupDeGrace, Hand::Knife, Some(SwingLight), None),
+        ] {
+            let one = |id: Option<SoundId>| id.into_iter().collect::<Vec<_>>();
+            assert_eq!(started(skill, hand), one(starts), "{skill:?} {hand:?}");
+            assert_eq!(landed(skill, hand), one(lands), "{skill:?} {hand:?}");
+        }
         // A wand's nova is smaller than a staff's.
         let nova = |hand| {
             cues_for(
@@ -4195,7 +4621,280 @@ mod tests {
     }
 
     #[test]
-    fn a_whirl_is_loudest_as_it_lands_whatever_the_weapon() {
+    fn what_the_later_skills_do_is_heard_where_it_happens() {
+        use SoundId::*;
+        let p = Vec2::new(1.0, 2.0);
+        let kind = EnemyKind::Ghoul;
+        let heard = |events: &[Event], hand| cues_for(events, hand);
+        let only = |event| {
+            let cues = cues_for(&[event], Hand::Light);
+            assert_eq!(cues.len(), 1, "{event:?}: {cues:?}");
+            cues[0]
+        };
+        let landed = |skill| Event::SkillLanded {
+            skill,
+            pos: Vec2::ZERO,
+        };
+        let struck = Event::Struck { kind, pos: p };
+        let hit = |stroke| Event::SwingHit {
+            damage: 9.0,
+            stroke,
+        };
+
+        // Out in the room, from where it happens.
+        for (event, id) in [
+            (Event::Slammed { kind, pos: p }, PalmSlam),
+            (Event::Marked { kind, pos: p }, MarkSettles),
+            (Event::AllyBurst { kind, pos: p }, RaisedBurst),
+            (
+                Event::PoisonSpent {
+                    kind,
+                    pos: p,
+                    share: 0.5,
+                },
+                PoisonSpent,
+            ),
+        ] {
+            let cue = only(event);
+            assert_eq!((cue.id, cue.at), (id, Some(p)));
+        }
+        // The player's own, and nobody else's: an answer, force let go, and
+        // each of the skills that last running out. No other says anything
+        // as it ends.
+        for (event, id) in [
+            (Event::Countered { kind, pos: p }, Counter),
+            (Event::ForceLoosed { damage: 9.0 }, ForceLoosed),
+            (
+                Event::SkillEnded {
+                    skill: Skill::IronBody,
+                },
+                IronSpent,
+            ),
+            (
+                Event::SkillEnded {
+                    skill: Skill::SecondNature,
+                },
+                NatureFades,
+            ),
+            (
+                Event::SkillEnded {
+                    skill: Skill::Shadowstep,
+                },
+                ShadowLapses,
+            ),
+        ] {
+            let cue = only(event);
+            assert_eq!((cue.id, cue.at), (id, None));
+        }
+        let ending = Skill::ALL
+            .into_iter()
+            .filter(|&skill| skill_ended_cue(skill).is_some());
+        assert_eq!(ending.count(), 3);
+
+        // The Monk's breath is as loud with bare hands as with a staff.
+        for hand in [Hand::Fists, Hand::Light, Hand::Heavy] {
+            let breath = skill_started_cue(Skill::PalmStrike, hand).unwrap();
+            assert_eq!(breath.gain, base_gain(PalmStrike), "{hand:?}");
+        }
+
+        // More force and more poison are heard as more, and nothing is
+        // louder than all there can be.
+        let force = |damage| only(Event::ForceLoosed { damage });
+        assert!(force(3.0).gain < force(20.0).gain && force(3.0).rate > force(20.0).rate);
+        assert_eq!(force(1e6), force(FULL_FORCE));
+        assert_eq!(force(1e6).gain, base_gain(ForceLoosed));
+        let poison = |share| {
+            only(Event::PoisonSpent {
+                kind,
+                pos: p,
+                share,
+            })
+        };
+        assert!(poison(0.1).gain < poison(0.6).gain && poison(0.6).gain < poison(1.0).gain);
+        assert_eq!(poison(1.0).gain, base_gain(PoisonSpent));
+
+        // A Palm Strike cracks over the blow it is, from what it struck; a
+        // prop too, and thin air not at all.
+        let heavy = Stroke::Heavy { charge: 0.0 };
+        let palm = heard(
+            &[landed(Skill::PalmStrike), struck, hit(heavy)],
+            Hand::Light,
+        );
+        assert_eq!(ids(&palm), [HitFlesh, Thump, PalmCrack]);
+        assert!(palm.iter().all(|c| c.at == Some(p)), "{palm:?}");
+        let urn = Event::PropStruck {
+            kind: PropKind::Urn,
+            pos: p,
+        };
+        let prop = heard(&[landed(Skill::PalmStrike), urn, hit(heavy)], Hand::Light);
+        assert!(ids(&prop).contains(&PalmCrack), "{prop:?}");
+        let missed = heard(
+            &[landed(Skill::PalmStrike), Event::SwingMissed],
+            Hand::Light,
+        );
+        assert_eq!(ids(&missed), [Miss]);
+        // Any other blow has no crack in it.
+        assert_eq!(
+            ids(&heard(&[struck, hit(heavy)], Hand::Light)),
+            [HitFlesh, Thump]
+        );
+
+        // A Coup de Grace goes in, and the poison after it; bone gives it
+        // less to turn in than flesh, and a prop nothing at all.
+        let spent = Event::PoisonSpent {
+            kind,
+            pos: p,
+            share: 1.0,
+        };
+        let coup = landed(Skill::CoupDeGrace);
+        let finisher = hit(Stroke::Finisher);
+        let stabbed = heard(&[coup, spent, struck, finisher], Hand::Knife);
+        assert_eq!(ids(&stabbed), [PoisonSpent, HitFlesh, Thump, CoupStab]);
+        assert_eq!(stabbed[3].at, Some(p));
+        assert!(stabbed[0].delay > stabbed[3].delay, "{stabbed:?}");
+        let bone = Event::Struck {
+            kind: EnemyKind::Skeleton,
+            pos: p,
+        };
+        let dry = heard(&[coup, bone, finisher], Hand::Knife);
+        assert_eq!(dry[2].id, CoupStab);
+        assert!(dry[2].gain < stabbed[3].gain, "{dry:?}");
+        assert!(!ids(&heard(&[coup, urn, finisher], Hand::Knife)).contains(&CoupStab));
+
+        // A Master Stroke's shot is let go in a release of its own, in its
+        // own tick and no other.
+        for (hand, shot, own, plain) in [
+            (Hand::Bow, ShotKind::Arrow, MasterArrow, BowRelease),
+            (Hand::Staff, ShotKind::Bolt, MasterBolt, BoltRelease),
+            (Hand::Wand, ShotKind::Bolt, MasterBolt, BoltRelease),
+        ] {
+            let fired = Event::ShotFired { kind: shot };
+            let stroke = heard(&[landed(Skill::MasterStroke), fired], hand);
+            assert_eq!(ids(&stroke), [own], "{hand:?}");
+            assert_eq!(ids(&heard(&[fired], hand)), [plain], "{hand:?}");
+        }
+
+        // En Garde's answer: the parry's ring, the thrust on its heels, and
+        // then the blow it lands.
+        let answered = heard(
+            &[Event::Parried, Event::Countered { kind, pos: p }, struck],
+            Hand::Light,
+        );
+        assert_eq!(ids(&answered), [Parry, Counter, HitFlesh]);
+        assert!(answered[0].delay < answered[1].delay);
+        assert!(answered[1].delay < answered[2].delay);
+
+        // Three of the raised bursting go off one after another, every one
+        // from its own place, and what they catch is heard under them.
+        let mut unbind = vec![landed(Skill::Unbind)];
+        for k in 0..3 {
+            let pos = Vec2::new(k as f32, 2.0);
+            unbind.push(Event::AllyBurst {
+                kind: EnemyKind::Skeleton,
+                pos,
+            });
+            unbind.push(struck);
+        }
+        let burst = heard(&unbind, Hand::Staff);
+        assert_eq!(burst[0].id, Unbound);
+        let raised: Vec<&Cue> = burst.iter().filter(|c| c.id == RaisedBurst).collect();
+        assert_eq!(raised.len(), 3);
+        for (k, cue) in raised.iter().enumerate() {
+            assert_eq!(cue.at, Some(Vec2::new(k as f32, 2.0)));
+        }
+        assert!(raised[0].delay < raised[1].delay && raised[1].delay < raised[2].delay);
+        assert!(raised[1].gain < raised[0].gain);
+        let caught = burst.iter().find(|c| c.id == HitFlesh).unwrap();
+        let plain = heard(&[struck], Hand::Staff)[0];
+        assert!(caught.gain < plain.gain, "{caught:?} {plain:?}");
+    }
+
+    #[test]
+    fn the_later_skills_sit_where_they_should_in_the_fight() {
+        use SoundId::*;
+        let heard = |id| heard_db(Cue::new(id));
+        let all = [
+            PalmStrike,
+            PalmCrack,
+            PalmSlam,
+            IronBreath,
+            IronBody,
+            IronSpent,
+            ForceLoosed,
+            MasterStroke,
+            MasterArrow,
+            MasterBolt,
+            SecondNature,
+            NatureFades,
+            DeathMark,
+            MarkSettles,
+            UnbindGather,
+            Unbound,
+            RaisedBurst,
+            LungeRush,
+            LungeThrust,
+            EnGarde,
+            GuardLowered,
+            Counter,
+            Shadowstep,
+            ShadowLapses,
+            CoupStab,
+            PoisonSpent,
+        ];
+        let bell = heard(LevelUp);
+        for id in all {
+            // Under the bell of a new level, and so far under a boss; and
+            // breath, steel and bone every one, never a cry.
+            assert!(heard(id) < bell, "{id:?}: {} against {bell}", heard(id));
+            assert!(!is_voice(id), "{id:?}");
+        }
+        // The raised bursting is the loudest of them out in the room, and
+        // well under a bloat.
+        let burst = heard(RaisedBurst);
+        assert!(burst < heard(BurstBloat) - 3.0, "{burst}");
+        assert!(burst > heard(BoltRelease) + 2.0, "{burst}");
+        // The shots of a Master Stroke are harder than plain ones.
+        assert!(heard(MasterArrow) > heard(BowRelease) + 1.0);
+        assert!(heard(MasterBolt) > heard(BoltRelease) + 0.5);
+        // A Shadowstep is quieter and darker than a Blink, and what it
+        // leaves going by is all but nothing: with a foot's fall, and over
+        // the quietest thing there is.
+        assert!(heard(Shadowstep) < heard(Blink) - 1.5);
+        assert!(heard(ShadowLapses) < heard(Breath) - 2.0);
+        assert!(heard(ShadowLapses) > heard(RageShort));
+        // What only says that something is over is under every blow.
+        for id in [IronSpent, NatureFades, GuardLowered, ShadowLapses] {
+            for over in [HitBone, HitFlesh, HitArmour, Block, PlayerHurt] {
+                assert!(heard(id) < heard(over) - 2.0, "{id:?} {over:?}");
+            }
+        }
+        // En Garde comes up well under the parry it hopes for.
+        assert!(heard(EnGarde) < heard(Parry) - 4.0);
+    }
+
+    #[test]
+    fn the_later_skills_mix_clean() {
+        let scene = later_skill_scene(bank());
+        assert!(scene.samples.iter().all(|x| x.is_finite()));
+        let m = scene.meter;
+        assert!(m.max_reduction_db() < 1.0, "{:?}", scene.summary());
+        for moment in &scene.moments {
+            assert!(moment.peak_db < -4.0, "{moment:?}");
+        }
+        let at = |label: &str| {
+            let found = scene.moments.iter().find(|m| m.label == label);
+            found
+                .unwrap_or_else(|| panic!("no moment {label}"))
+                .loudness
+        };
+        // Three bursting among six stand over the gathering of it.
+        assert!(at("three burst among six") > at("unbind gathers") + 2.0);
+        // Force let go in a light blow makes a big one of it.
+        assert!(at("its force let go") > at("its thrust") - 1.5);
+    }
+
+    #[test]
+    fn a_skill_s_swing_is_loudest_as_it_lands_whatever_the_weapon() {
         let mut kinds: Vec<Option<WeaponKind>> = WeaponKind::ALL
             .into_iter()
             .filter(|k| crate::combat::Weapon::of(*k, 1.0).attack == crate::combat::Attack::Melee)
@@ -4205,13 +4904,24 @@ mod tests {
         assert!(kinds.len() >= 3);
         for held in kinds {
             let weapon = held.map_or(crate::combat::FISTS, |k| crate::combat::Weapon::of(k, 1.0));
-            let windup = Skill::Whirl.def().windup.seconds(weapon.windup);
-            let cue = whirl_cue(Hand::of(held));
-            let peak = library::WHIRL_PEAK / cue.rate + cue.delay;
-            assert!(
-                (peak - windup).abs() < 0.1,
-                "{held:?}: loudest at {peak} s, lands at {windup} s"
-            );
+            for (skill, id, full) in [
+                (Skill::Whirl, SoundId::Whirl, library::WHIRL_PEAK),
+                (Skill::PalmStrike, SoundId::PalmStrike, library::PALM_PEAK),
+                (
+                    Skill::MasterStroke,
+                    SoundId::MasterStroke,
+                    library::MASTER_PEAK,
+                ),
+            ] {
+                let windup = skill.def().windup.seconds(weapon.windup);
+                let cue = skill_started_cue(skill, Hand::of(held)).expect("it is heard coming");
+                assert_eq!(cue.id, id);
+                let peak = full / cue.rate + cue.delay;
+                assert!(
+                    (peak - windup).abs() < 0.1,
+                    "{skill:?}, {held:?}: loudest at {peak} s, lands at {windup} s"
+                );
+            }
         }
     }
 
