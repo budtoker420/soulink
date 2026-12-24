@@ -8,6 +8,33 @@ figures quoted are the ones in force when that day's work landed; the spec
 
 ## Unreleased
 
+### 24 December 2026
+
+#### Resting
+
+- **A short rest, once on each floor.** Hold T for 0.8 s where it is quiet.
+  It gives back half of maximum health and of maximum mana and all of
+  stamina, and leaves the character **Rested**: every attribute 10% higher
+  for 5 minutes.
+- **A long rest, once in each layer.** Hold B. It gives back all of health,
+  mana and stamina, and leaves the character **Well Rested**: every
+  attribute 20% higher for 10 minutes.
+- **The dungeon stands still for a rest**, 2.4 s for a short one and 4 s for
+  a long, while the eyes close and the view sinks.
+- **Not with enemies about.** There is no resting while anything on the
+  floor has noticed the player, nor with an enemy in plain view within 7
+  tiles, nor in town, where there is no need. A rest refused is not spent.
+- **The two buffs do not add up.** The stronger counts while it lasts, and
+  the weaker after it if it still has time to run. Their time runs only in
+  play in the dungeon: not in town, nor on the pause and inventory screens.
+  They carry down the stairs, and through town.
+- **Saves** keep the rests taken and the time each buff has left, and the
+  game is saved on getting up from a rest. Saves from before are read as
+  they were, with no rest taken.
+- **`--rested <short|long>`** starts a character just up from that rest, and
+  **`--resting <short|long>`** holds its key down before a `--screenshot`,
+  to picture the key part held or the rest under way.
+
 ### 23 December 2026
 
 #### Four new enemies, each with a way of fighting of its own

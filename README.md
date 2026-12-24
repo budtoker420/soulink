@@ -133,6 +133,11 @@ Working today:
 - **Growth**: experience for kills, chests and secret rooms, levels, and
   attribute points that count in a fight. Four passive perks for each
   class, trained in town once the level allows.
+- **Resting**: a short rest once on each floor gives back half of health
+  and mana and leaves the character Rested, every attribute 10% higher for
+  five minutes; a long rest once in each layer gives back all of both and
+  leaves them Well Rested, 20% higher for ten. Neither can be had with
+  enemies about.
 - **Skills**: two active skills each for the Barbarian, the Ranger and the
   Mage (the other classes have none yet), trained like the perks
   (at levels 3 and 7) and used on Z and X for stamina or mana, then
@@ -229,6 +234,7 @@ Run with `--help` for the full list.
 | Space | Dodge |
 | R | Loose the trait, if it is one that is loosed (Bloodinfused's rage) |
 | Z, X | The class's first and second skill, once trained |
+| T, B | Held: a short rest (once a floor), a long rest (once a layer) |
 | E | Use: take, open, search a wall, step through a portal, trade, train |
 | I, M | Inventory, map |
 | Left click, right click | In the inventory: pick up or put down, equip or use |

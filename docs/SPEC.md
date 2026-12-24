@@ -30,10 +30,12 @@ character's power through levels and better equipment.
 2. Explore rooms and corridors in first person, in real time.
 3. Fight the enemies found there.
 4. Loot drops, chests and secret rooms; compare and equip gear.
-5. Gain experience, level up, grow stats.
-6. Find the stairs and descend to a harder floor.
-7. Beat the layer's boss on the fifth floor and take the portal to [Town].
-8. Train, trade, then take the portal back down into the next layer.
+5. Rest when it is quiet: a short rest once a floor, a long one once a
+   layer.
+6. Gain experience, level up, grow stats.
+7. Find the stairs and descend to a harder floor.
+8. Beat the layer's boss on the fifth floor and take the portal to [Town].
+9. Train, trade, then take the portal back down into the next layer.
 
 ## 4. Game systems
 
@@ -331,10 +333,63 @@ keeps.
   be loosed in a rush before the archer has to stop and breathe.
 - Controls: attack on the left mouse button or F, guard on the right mouse
   button or Q, dodge on Space, sprint on Shift, R to loose a trait that
-  is loosed, and Z and X for the class's two skills once they are trained
-  (section 4.6; only the Barbarian, the Ranger and the Mage have any yet). Escape pauses (section 4.9); when
+  is loosed, Z and X for the class's two skills once they are trained
+  (section 4.6; only the Barbarian, the Ranger and the Mage have any yet),
+  and T and B, held, for a short and a long rest (section 4.2a). Escape pauses (section 4.9); when
   the inventory or the full map is open it closes that first. F11 or
   Alt+Enter goes to fullscreen and back at any time (section 4.9).
+
+### 4.2a Resting
+The player may sit down and rest in the dungeon: a **short rest** once on
+each floor, and a **long rest** once in each layer of five. A rest mends at
+once, and leaves the character stronger for some minutes after.
+
+| | Short rest | Long rest |
+|---|---|---|
+| To be had | Once on each floor | Once in each layer |
+| Key, held for 0.8 s | T | B |
+| Takes | 2.4 s | 4.0 s |
+| Health and mana given back | Half of the maximum of each | All |
+| Stamina given back | All | All |
+| Leaves the character | **Rested** | **Well Rested** |
+| Every attribute | 10% higher | 20% higher |
+| For | 5 minutes | 10 minutes |
+
+- **Taking one**: the key is held, so a brush against it spends nothing. The
+  dungeon stands still for as long as the rest takes, while the eyes close
+  and the view sinks. What it gives comes half way through, with the eyes
+  shut, and the health and mana are shares of the maximum as the buff has
+  it. The game is saved as the player gets up (section 4.7).
+- **When there is no resting**, and the rest is kept: in [Town] ("There is
+  no need to rest in town"); a second short rest on a floor or a second
+  long one in a layer; and with enemies about ("You cannot rest with
+  enemies about"), which is any on the floor that has noticed the player,
+  however far off, or one that has not within 7 tiles in plain view. The
+  player is told which as the key goes down, and again if it comes to be
+  so while it is held.
+- **What is spent**: each rest is the floor's or the layer's, so one not
+  taken is not carried down to the next. A floor come back to from a visit
+  to [Town] by waystone (section 4.1c) is the same floor, and its short
+  rest is not given again.
+- **The buffs** raise the total of each attribute, points, gear and trait
+  together (section 4.6), to the nearest whole point with a half counting
+  up: 15 is 17 when Rested and 18 when Well Rested. An attribute at zero or
+  below is left as it is. Everything an attribute governs goes with it,
+  maximum health and mana among them, and comes back down as the buff wears
+  off.
+- **The two do not add up.** They run side by side and the stronger counts
+  while it lasts; the weaker, if it still has time to run, counts after.
+  The same rest taken again starts its buff again with its whole time.
+- **Their time is play in the dungeon.** It stands still in [Town], during a
+  rest, on the pause and inventory screens, and for the dead. A buff
+  carries down the stairs and through [Town]. The rest that arriving in
+  [Town] gives (section 4.1b) leaves no buff.
+- On the command line, `--rested short` or `--rested long` starts the
+  character as if just up from that rest, the rest spent and its buff on.
+  With `--screenshot`, `--resting short` or `--resting long` holds that
+  rest's key down before the picture is taken, until the rest is half done
+  or for the `--wait` seconds if they are given: `--wait 0.4` pictures the
+  key half held.
 
 ### 4.3 Combat
 - Real-time. The player attacks with their equipped weapon; enemies attack back.
@@ -1465,7 +1520,8 @@ keeps.
   keep until wanted.
 - **Six attributes**, raised by spending points and by gear. Each counts as
   its total, points and gear alike, and everything but maximum health and
-  mana is neutral at 10:
+  mana is neutral at 10. A rest raises all six for a while, by 10% or 20%
+  of that total (section 4.2a):
 
   | Attribute | Governs | A point is worth |
   |---|---|---|
@@ -1833,7 +1889,9 @@ keeps.
   each other. A new character gets one the moment it sets out.
 - **What is kept**: the run's seed and depth; the character, with level,
   experience, attributes, the trait and what it has counted up, what is
-  trained, coin and everything worn and carried; health, mana and stamina;
+  trained, coin and everything worn and carried; which floor and which
+  layer they last rested in, and the time each rest's buff has left
+  (section 4.2a); health, mana and stamina;
   where the player stands and looks;
   and what has become of the floor: who is left and where, with their
   health and whether they had noticed the player, which chests are open,
@@ -1845,8 +1903,8 @@ keeps.
   swing half made, an arrow in the air, an enemy's raised arm, and
   **(proposed)** a skill's cooldown, so a character carried on finds
   their skills ready.
-- **When it is written**: on arriving on a floor or in [Town], every minute
-  of play, on leaving for the characters screen, and when the game closes,
+- **When it is written**: on arriving on a floor or in [Town], on getting up
+  from a rest, every minute of play, on leaving for the characters screen, and when the game closes,
   however it closes.
 - **The characters screen** is what the game opens on when anything is
   saved. It lists the saved characters by class, in the order the class
@@ -1889,11 +1947,16 @@ keeps.
   save word of their own, kept apart from the name the screens show, so a
   name can change without a save noticing. **(proposed)** The Apprentice's
   pick has a line of its own (`specialty = sword`); a save without one
-  reads as the first kind its trait allows.
+  reads as the first kind its trait allows. The rests have a line of their
+  own once one has been taken (`rests = 8 2 123.5 456.25`): the floor of the
+  last short rest and the layer of the last long one, 0 for none, then the
+  seconds Rested and Well Rested have left. A save without one, as every
+  save from before resting is, reads as no rest taken and no buff, and the
+  version is unchanged.
 - On the command line, asking for a class, a place to start or something
   to start with (`--class`, `--trait`, `--specialty`, `--depth`, `--pos`,
   `--town`, `--xp`, `--skills`,
-  `--use-skill`, `--meet`, `--coins`, `--loot`, `--waystone`, `--light`,
+  `--use-skill`, `--meet`, `--rested`, `--coins`, `--loot`, `--waystone`, `--light`,
   `--explored`, `--reveal`) skips both screens and begins that
   run at once as a new character, saved like any other.
 
@@ -2010,6 +2073,11 @@ keeps.
   as it always did. `--sounds` writes each new sound and `skills.wav`, the
   six used among a pack of five. These sounds have been measured and
   tested but not yet listened to by anyone.
+- **A rest is seen and heard** (section 4.2a). The eyes close over 0.6 s,
+  the dungeon going nearly black, and the view sinks as the player sits
+  down; both come back over the last 0.6 s. The player is heard settling
+  down and getting up, and hears a buff wear off, and is told in words what
+  the rest gave and when it is over.
 - **(proposed)** **The flintlock is seen and heard.** It comes up into the
   free hand as it fires, kicks, and goes back under the coat within half a
   second; a torch in that hand is out of view meanwhile, though its light
@@ -2162,7 +2230,9 @@ keeps.
   in hand, it is dimmed. Under way, the well is lit in brass. The letter
   is plain while the skill can be had and barely there while it cools
   down or cannot start. A skill not trained has no well, so a character
-  with none sees nothing there. The coin held shows small under
+  with none sees nothing there. A rest's buff shows as a mark with its time
+  left while it lasts, and the HUD says which rests are still to be had and
+  how far a rest key has been held (section 4.2a). The coin held shows small under
   the minimap; coin just gained shows under it in old brass ("+12") and
   coin just spent dimmer ("-40"), fading as the experience gain does. In
   [Town] the floor depth reads "Town".
@@ -2400,7 +2470,8 @@ to hold every one, in the order they are declared. All of it is in
 
 Not in a table yet: anything that lasts on the player (a slow, a potion
 that wears off), for which there is no system beyond the sight elixir's
-one timer and a venom vial's count of hits.
+one timer, a venom vial's count of hits and the buffs of the two rests,
+whose numbers are a row each in `rest.rs` (`Kind::def`).
 
 ## 7. Never **(proposed)**
 
