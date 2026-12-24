@@ -250,7 +250,8 @@ const MAGE: &[PerkDef] = &[
 
 /// The Monk: tanky, with limited weaponry. Harder to bring down, harder
 /// blows from the staff or the fists, lighter feet, and a guard that does
-/// not give. It has no skills yet: four perks and nothing between them.
+/// not give. Between them, a blow that drives its mark back and a few
+/// breaths of taking blows to send their force back with it.
 const MONK: &[PerkDef] = &[
     PerkDef {
         key: "stone-body",
@@ -307,8 +308,8 @@ const MONK: &[PerkDef] = &[
 ];
 
 /// The Apprentice: a master of one. Nothing given, everything practised: a little of
-/// each thing a fight asks for. It has no
-/// skills yet: four perks and nothing between them.
+/// each thing a fight asks for. Between them, the one stroke it has drilled
+/// and a while in which its own weapon costs nothing.
 const APPRENTICE: &[PerkDef] = &[
     PerkDef {
         key: "hard-knocks",
@@ -373,8 +374,8 @@ const APPRENTICE: &[PerkDef] = &[
 ];
 
 /// The Necromancer: reanimates the dead. A deeper well, a quicker rite, and a body
-/// half given over already. It has no
-/// skills yet: four perks and nothing between them.
+/// half given over already. Between them, a mark on the one who is to get
+/// up and the unbinding of all who have.
 const NECROMANCER: &[PerkDef] = &[
     PerkDef {
         key: "grave-cold",
@@ -426,8 +427,8 @@ const NECROMANCER: &[PerkDef] = &[
 ];
 
 /// The Swashbuckler: excels with blades. Quick feet, a sharp edge, and the wind to keep
-/// both going. It has no
-/// skills yet: four perks and nothing between them.
+/// both going. Between them, a dash behind the point and the blade held
+/// up to answer whoever strikes at it.
 const SWASHBUCKLER: &[PerkDef] = &[
     PerkDef {
         key: "sea-legs",
@@ -474,8 +475,8 @@ const SWASHBUCKLER: &[PerkDef] = &[
 ];
 
 /// The Rogue: conniving and tricky. Soft feet, a sure knife, and a stronger brew
-/// to dip it in. It has no
-/// skills yet: four perks and nothing between them.
+/// to dip it in. Between them, a step to an enemy's back and a stab that
+/// takes all its poison at once.
 const ROGUE: &[PerkDef] = &[
     PerkDef {
         key: "soft-soles",

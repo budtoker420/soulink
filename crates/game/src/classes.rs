@@ -158,7 +158,7 @@ impl Class {
             },
             // The class ideas document's: tanky, with limited weaponry. It
             // fights with a quarterstaff or with its fists, and has no
-            // passive and no skills yet.
+            // passive.
             Self::Monk => &ClassDef {
                 name: "Monk",
                 key: "monk",

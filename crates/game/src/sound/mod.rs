@@ -706,33 +706,23 @@ pub fn skill_started_cue(skill: Skill, hand: Hand) -> Option<Cue> {
         Skill::PiercingShot => Some(Cue::new(SoundId::PiercingDraw)),
         Skill::Nova => Some(by_wand(Cue::new(SoundId::NovaGather), hand)),
         Skill::Blink => None,
-        // STAND-IN: the palm strike's
         // STAND-IN: a borrowed sound.
         Skill::PalmStrike => Some(swing_cue(hand, true)),
-        // STAND-IN: iron body's
         // STAND-IN: a borrowed sound.
         Skill::IronBody => Some(Cue::new(SoundId::Breath).gain(1.6).rate(0.85)),
-        // STAND-IN: the master stroke's
         // STAND-IN: a borrowed sound.
         Skill::MasterStroke => Some(swing_cue(hand, true)),
-        // STAND-IN: second nature's
         // STAND-IN: a borrowed sound.
         Skill::SecondNature => Some(Cue::new(SoundId::Breath).gain(1.3).rate(1.1)),
-        // STAND-IN: the death mark's
         // STAND-IN: a borrowed sound.
         Skill::DeathMark => Some(by_wand(Cue::new(SoundId::Cast).rate(0.8), hand)),
-        // STAND-IN: unbind's
         // STAND-IN: a borrowed sound.
         Skill::Unbind => Some(Cue::new(SoundId::Breath).gain(1.4).rate(0.9)),
-        // STAND-IN: the lunge's
         // STAND-IN: a borrowed sound. The body thrown forward, as a dodge's.
         Skill::Lunge => Some(Cue::new(SoundId::Miss).gain(0.9).rate(0.9)),
-        // STAND-IN: en garde's
         // STAND-IN: a borrowed sound. Steel brought up, softly.
         Skill::EnGarde => Some(Cue::new(SoundId::Block).gain(0.3).rate(1.15)),
-        // STAND-IN: shadowstep's
         Skill::Shadowstep => None,
-        // STAND-IN: the coup de grace's
         // STAND-IN: a borrowed sound.
         Skill::CoupDeGrace => Some(swing_cue(hand, true)),
     }
@@ -752,31 +742,21 @@ pub fn skill_landed_cue(skill: Skill, hand: Hand) -> Option<Cue> {
         Skill::PiercingShot => Some(Cue::new(SoundId::PiercingRelease)),
         Skill::Nova => Some(by_wand(Cue::new(SoundId::NovaBurst), hand)),
         Skill::Blink => Some(Cue::new(SoundId::Blink)),
-        // STAND-IN: the palm strike's
         Skill::PalmStrike => None,
-        // STAND-IN: iron body's
         // STAND-IN: a borrowed sound.
         Skill::IronBody => Some(Cue::new(SoundId::Block).gain(0.6).rate(0.8)),
-        // STAND-IN: the master stroke's
         // Its blow, or its shot, is heard as itself.
         Skill::MasterStroke => None,
-        // STAND-IN: second nature's
         // STAND-IN: a borrowed sound.
         Skill::SecondNature => Some(Cue::new(SoundId::Flurry).gain(0.8).rate(0.9)),
-        // STAND-IN: the death mark's
         Skill::DeathMark => None,
-        // STAND-IN: unbind's
         Skill::Unbind => None,
-        // STAND-IN: the lunge's
         // STAND-IN: a borrowed sound. The thrust itself.
         Skill::Lunge => Some(Cue::new(SoundId::SwingLight).rate(1.1)),
-        // STAND-IN: en garde's
         // STAND-IN: a borrowed sound. Nothing came: the blade let down.
         Skill::EnGarde => Some(Cue::new(SoundId::Miss).gain(0.5).rate(0.85)),
-        // STAND-IN: shadowstep's
         // STAND-IN: a borrowed sound.
         Skill::Shadowstep => Some(Cue::new(SoundId::Blink).gain(0.55).rate(0.85)),
-        // STAND-IN: the coup de grace's
         Skill::CoupDeGrace => None,
     }
 }
@@ -1213,40 +1193,33 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
             }
             // What the later classes' skills tell of beyond their starting
             // and landing.
-            // STAND-IN: a skill's lasting effect running out.
             // STAND-IN: a borrowed sound.
             Event::SkillEnded {
                 skill: Skill::SecondNature,
             } => out.push(Cue::new(SoundId::FadeShort)),
             Event::SkillEnded { .. } => {}
-            // STAND-IN: the palm strike's.
             // STAND-IN: a borrowed sound.
             Event::Slammed { pos, .. } => {
                 out.push(Cue::new(SoundId::Crash).at(pos).gain(0.9));
             }
-            // STAND-IN: iron body's.
             // STAND-IN: a borrowed sound.
             Event::ForceLoosed { .. } => {
                 out.push(Cue::new(SoundId::Ambush).gain(0.9).rate(0.85));
             }
-            // STAND-IN: the death mark's.
             // STAND-IN: a borrowed sound.
             Event::Marked { pos, .. } => {
                 out.push(Cue::new(SoundId::BonesRise).at(pos).gain(0.5).rate(1.2));
             }
-            // STAND-IN: unbind's.
             // STAND-IN: a borrowed sound.
             Event::AllyBurst { kind, pos } => {
                 out.push(Cue::new(kind.def().voice.death).at(pos).gain(0.7));
                 out.push(Cue::new(SoundId::BoltBurst).at(pos).gain(0.8).rate(0.75));
             }
-            // STAND-IN: en garde's.
             // STAND-IN: a borrowed sound. The thrust, on the heels of the
             // parry's ring.
             Event::Countered { .. } => {
                 out.push(Cue::new(SoundId::SwingLight).rate(1.15).delay(0.04));
             }
-            // STAND-IN: the coup de grace's.
             // STAND-IN: a borrowed sound.
             Event::PoisonSpent { pos, share, .. } => {
                 let gain = 0.35 + 0.35 * share.clamp(0.0, 1.0);

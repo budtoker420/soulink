@@ -4128,14 +4128,7 @@ mod tests {
                 .iter()
                 .filter_map(|d| d.skill)
                 .collect();
-            // A class with no skills (the Monk) is given none, and is left
-            // at the level it had.
-            if taught.is_empty() {
-                assert_eq!(fighter.skills, [None; SLOTS], "{class:?}");
-                assert_eq!(world.character.level, 1, "{class:?}");
-                assert_eq!(world.character.currency, coin);
-                continue;
-            }
+            assert_eq!(taught.len(), SLOTS, "{class:?}");
             for slot in 0..SLOTS {
                 let skill = fighter.skills[slot].expect("a skill on every key");
                 assert!(taught.contains(&skill), "{class:?}: {skill:?}");

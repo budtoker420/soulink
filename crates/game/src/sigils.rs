@@ -1483,10 +1483,8 @@ const THIEF: Art = [
     "................",
 ];
 
-// The skills of the classes that came later. Each is a stand-in until its
-// own is drawn: a slab, with a notch to tell it from the next.
+// The skills of the classes that came later.
 
-// STAND-IN: the palm strike's.
 /// An arm in its sleeve and the heel of the open hand driven straight out,
 /// what it struck flying apart before it.
 const PALM_STRIKE: Art = [
@@ -1508,7 +1506,6 @@ const PALM_STRIKE: Art = [
     "................",
 ];
 
-// STAND-IN: iron body's.
 /// One sitting cross-legged, made of iron, with what it has taken glowing in
 /// its chest.
 const IRON_BODY: Art = [
@@ -1530,7 +1527,6 @@ const IRON_BODY: Art = [
     "................",
 ];
 
-// STAND-IN: the master stroke's.
 /// One stroke, brought down out of a sweep of light on a mark drawn for
 /// it.
 const MASTER_STROKE: Art = [
@@ -1552,7 +1548,6 @@ const MASTER_STROKE: Art = [
     "................",
 ];
 
-// STAND-IN: second nature's.
 /// The one blade, and the round that never stops, coming back on itself.
 const SECOND_NATURE: Art = [
     "................",
@@ -1573,7 +1568,6 @@ const SECOND_NATURE: Art = [
     "................",
 ];
 
-// STAND-IN: the death mark's.
 /// A skull with a brand burning on its brow: the one chosen to get up.
 const DEATH_MARK: Art = [
     "................",
@@ -1594,7 +1588,6 @@ const DEATH_MARK: Art = [
     "................",
 ];
 
-// STAND-IN: unbind's.
 /// A hand of bone flying apart, and the green that held it together
 /// going out of it every way.
 const UNBIND: Art = [
@@ -1616,7 +1609,6 @@ const UNBIND: Art = [
     "V......V......V.",
 ];
 
-// STAND-IN: the lunge's.
 const LUNGE: Art = [
     "................",
     "................",
@@ -1636,7 +1628,6 @@ const LUNGE: Art = [
     "................",
 ];
 
-// STAND-IN: en garde's.
 const EN_GARDE: Art = [
     ".......SH.......",
     "......SSHs......",
@@ -1656,7 +1647,6 @@ const EN_GARDE: Art = [
     ".......GG.......",
 ];
 
-// STAND-IN: shadowstep's.
 /// Someone standing, and someone hooded at their back with a blade out.
 const SHADOWSTEP: Art = [
     "................",
@@ -1677,7 +1667,6 @@ const SHADOWSTEP: Art = [
     "................",
 ];
 
-// STAND-IN: the coup de grace's.
 /// A blade driven in to the hilt, and the venom bursting out round it.
 const COUP_DE_GRACE: Art = [
     ".............GG.",

@@ -241,7 +241,6 @@ fn skill_overlay(fighter: &Fighter, pose: Mat4, time: f32) -> Mat4 {
                 Mat4::from_rotation_x(-0.25 * k),
             )
         }
-        // STAND-IN: the palm strike's
         Some(Skill::PalmStrike) => {
             // Drawn in to the hip, then driven straight out ahead and in to
             // the middle of the view, the foot of a long weapon first, to
@@ -261,7 +260,6 @@ fn skill_overlay(fighter: &Fighter, pose: Mat4, time: f32) -> Mat4 {
                 Mat4::from_rotation_x(0.2 * back + 0.85 * out),
             )
         }
-        // STAND-IN: iron body's
         Some(Skill::IronBody) => {
             // Drawn in close across the chest and held there, braced.
             let k = skill_ease(windup, recover, 0.4);
@@ -271,19 +269,12 @@ fn skill_overlay(fighter: &Fighter, pose: Mat4, time: f32) -> Mat4 {
                 Mat4::from_rotation_z(0.4 * k),
             )
         }
-        // STAND-IN: the master stroke's
         Some(Skill::MasterStroke) => master_shot(fighter, pose, windup, recover),
-        // STAND-IN: second nature's
         Some(Skill::SecondNature) => salute(pose, skill_ease(windup, recover, 0.2)),
-        // STAND-IN: the death mark's
         Some(Skill::DeathMark) => death_mark_hand(fighter, pose),
-        // STAND-IN: unbind's
         Some(Skill::Unbind) => unbind_hand(fighter, pose),
-        // STAND-IN: the lunge's
         Some(Skill::Lunge) => fencing::lunge_pose(fighter, pose),
-        // STAND-IN: en garde's
         Some(Skill::EnGarde) => fencing::en_garde_pose(fighter, pose, time),
-        // STAND-IN: shadowstep's
         Some(Skill::Shadowstep) => {
             // As a Blink, but sooner down and turned with the body.
             let k = if recover < 0.2 {
@@ -297,7 +288,6 @@ fn skill_overlay(fighter: &Fighter, pose: Mat4, time: f32) -> Mat4 {
                 Mat4::from_rotation_y(0.45 * k) * Mat4::from_rotation_x(-0.3 * k),
             )
         }
-        // STAND-IN: the coup de grace's
         Some(Skill::CoupDeGrace) => {
             let (shift, tip, twist) = coup_beat(windup, recover);
             about_grip(
@@ -371,52 +361,20 @@ fn salute(pose: Mat4, k: f32) -> Mat4 {
     )
 }
 
-/// What a skill with no move of its own yet does to whatever is held: it is
-/// lifted a little and tipped back through the windup, held, and let down
-/// over the recovery. One with no windup goes up at once as its recovery
-/// begins.
-// STAND-IN: until each of the later classes' skills has its own.
-fn stand_in(fighter: &Fighter, pose: Mat4) -> Mat4 {
-    let (windup, recover) = attack_phases(fighter);
-    let (drawn, _) = fighter.swing_times();
-    let k = if drawn > 0.0 {
-        skill_ease(windup, recover, 0.3)
-    } else if recover < 0.3 {
-        smooth(recover / 0.3)
-    } else {
-        1.0 - smooth((recover - 0.3) / 0.7)
-    };
-    about_grip(
-        pose,
-        Vec3::new(0.0, 0.07, 0.02) * k,
-        Mat4::from_rotation_x(0.3 * k),
-    )
-}
-
 /// How far through its own attack the weapon is, as [`attack_phases`];
 /// but a skill that moves the body leaves the weapon at rest in the hand.
 fn weapon_phases(fighter: &Fighter) -> (f32, f32) {
     match fighter.acting {
         Some(Skill::WarCry | Skill::Blink) => (0.0, 0.0),
-        // STAND-IN: the palm strike's
         Some(Skill::PalmStrike) => (0.0, 0.0),
-        // STAND-IN: iron body's
         Some(Skill::IronBody) => (0.0, 0.0),
-        // STAND-IN: the master stroke's
         Some(Skill::MasterStroke) => attack_phases(fighter),
-        // STAND-IN: second nature's
         Some(Skill::SecondNature) => (0.0, 0.0),
-        // STAND-IN: the death mark's
         Some(Skill::DeathMark) => (0.0, 0.0),
-        // STAND-IN: unbind's
         Some(Skill::Unbind) => (0.0, 0.0),
-        // STAND-IN: the lunge's
         Some(Skill::Lunge) => (0.0, 0.0),
-        // STAND-IN: en garde's
         Some(Skill::EnGarde) => (0.0, 0.0),
-        // STAND-IN: shadowstep's
         Some(Skill::Shadowstep) => (0.0, 0.0),
-        // STAND-IN: the coup de grace's
         Some(Skill::CoupDeGrace) => (0.0, 0.0),
         _ => attack_phases(fighter),
     }

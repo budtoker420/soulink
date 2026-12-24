@@ -4272,8 +4272,14 @@ impl Combat {
     ///   the way the movement keys point (the way they look if none is
     ///   held), past enemies, chests and props but never past a wall, and
     ///   never inside anything solid.
-    /// - **Master Stroke**: see [`Combat::land_master_stroke`].
-    /// - **Second Nature**: see [`Fighter::begin_second_nature`].
+    ///
+    /// What the skills of the five classes that came later do is told where
+    /// each is written, a file to a class: the Monk's Palm Strike and Iron
+    /// Body in [`monk`], the Apprentice's Master Stroke and Second Nature in
+    /// [`apprentice`], the Necromancer's Death Mark and Unbind in
+    /// [`necromancer`], the Swashbuckler's Lunge and En Garde in
+    /// [`swashbuckler`], and the Rogue's Shadowstep and Coup de Grace in
+    /// [`rogue`].
     fn land_skill(
         &mut self,
         grid: &impl TileGrid,
@@ -4381,27 +4387,17 @@ impl Combat {
                 }
                 *player_pos = to;
             }
-            // STAND-IN: the palm strike's.
             Skill::PalmStrike => self.palm_strike(grid, from, forward, events),
-            // STAND-IN: iron body's.
             Skill::IronBody => self.fighter.iron_body(),
-            // STAND-IN: the master stroke's.
             Skill::MasterStroke => self.land_master_stroke(grid, from, forward, events),
-            // STAND-IN: second nature's.
             Skill::SecondNature => self.fighter.begin_second_nature(),
-            // STAND-IN: the death mark's.
             Skill::DeathMark => self.death_mark(grid, from, forward, events),
-            // STAND-IN: unbind's.
             Skill::Unbind => self.unbind(grid, events),
-            // STAND-IN: the lunge's.
             Skill::Lunge => self.land_lunge(grid, from, forward, events),
-            // STAND-IN: en garde's.
             // Its second has passed with nothing turned: all that is left of
             // it is the long recovery.
             Skill::EnGarde => {}
-            // STAND-IN: shadowstep's.
             Skill::Shadowstep => self.shadowstep(grid, player_pos, forward, events),
-            // STAND-IN: the coup de grace's.
             Skill::CoupDeGrace => self.coup_de_grace(grid, from, forward, events),
         }
     }
@@ -4411,7 +4407,6 @@ impl Combat {
     /// none in its way, or one done to the raised with none standing. A
     /// skill that needs no one is never lacking.
     pub fn lacking(&self, grid: &impl TileGrid, skill: Skill, from: Vec2, forward: Vec2) -> bool {
-        let _ = (grid, from, forward);
         match skill {
             Skill::Whirl
             | Skill::WarCry
@@ -4419,25 +4414,15 @@ impl Combat {
             | Skill::PiercingShot
             | Skill::Nova
             | Skill::Blink => false,
-            // STAND-IN: the palm strike's.
             Skill::PalmStrike => false,
-            // STAND-IN: iron body's.
             Skill::IronBody => false,
-            // STAND-IN: the master stroke's.
             Skill::MasterStroke => false,
-            // STAND-IN: second nature's.
             Skill::SecondNature => false,
-            // STAND-IN: the death mark's.
             Skill::DeathMark => self.death_mark_lacking(grid, from, forward),
-            // STAND-IN: unbind's.
             Skill::Unbind => self.unbind_lacking(),
-            // STAND-IN: the lunge's.
             Skill::Lunge => false,
-            // STAND-IN: en garde's.
             Skill::EnGarde => false,
-            // STAND-IN: shadowstep's.
             Skill::Shadowstep => self.behind(grid, from, forward).is_none(),
-            // STAND-IN: the coup de grace's.
             Skill::CoupDeGrace => false,
         }
     }
