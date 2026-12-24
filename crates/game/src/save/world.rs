@@ -385,6 +385,7 @@ mod tests {
     use crate::{
         combat::{EnemyKind, Event},
         items::{Class, Slot},
+        rest::{self, Rests},
         town::Role,
     };
     use engine::{InputState, glam::Vec2};
@@ -526,6 +527,64 @@ mod tests {
         // It fades in, and saving it again says the same thing.
         assert_eq!(back.phase, Phase::Arriving { t: 0.0 });
         assert_eq!(back.to_save(5), world.to_save(5));
+    }
+
+    #[test]
+    fn rests_taken_and_the_buffs_they_left_come_back() {
+        // The second floor of the second layer, both rests taken on it and
+        // some of each buff run.
+        let mut world = World::with_class(Run::at_depth(6, 7), Class::Mage);
+        world.combat.enemies.clear();
+        let plain = world.character.attributes();
+        world.take_rest(rest::Kind::Short);
+        world.take_rest(rest::Kind::Long);
+        idle(&mut world, 200);
+        let rests = world.character.rests;
+        assert!((590.0..600.0).contains(&rests.left(rest::Kind::Long)));
+        assert!((290.0..300.0).contains(&rests.left(rest::Kind::Short)));
+        // More health than there would be room for without the buff.
+        let full = world.combat.fighter.max_health;
+        world.combat.fighter.health = full;
+
+        let check = |back: &World, when: &str| {
+            assert_eq!(back.character.rests, rests, "{when}");
+            assert_eq!(back.character.attributes(), rests.boosted(plain), "{when}");
+            assert_ne!(back.character.attributes(), plain, "{when}");
+            let fighter = &back.combat.fighter;
+            assert_eq!((fighter.health, fighter.max_health), (full, full), "{when}");
+            for kind in rest::Kind::ALL {
+                assert!(!back.character.rests.available(kind, 7), "{when}");
+            }
+        };
+        let mut back = through_a_file(&world);
+        check(&back, "on the floor");
+        assert_eq!(back.to_save(5), world.to_save(5));
+        assert_eq!(
+            back.rest_refused(rest::Kind::Short),
+            Some(rest::SHORT_TAKEN)
+        );
+        assert_eq!(back.rest_refused(rest::Kind::Long), Some(rest::LONG_TAKEN));
+        // What was left runs on from there once the floor has faded in.
+        idle(&mut back, 240);
+        let left = back.character.rests.left(rest::Kind::Long);
+        assert!(left < rests.left(rest::Kind::Long) && left > 580.0);
+
+        // On a visit to Town by waystone the clocks stand still, and a save
+        // made there has them and the floor's rests as they were.
+        world.visit_town();
+        assert!(world.town.is_some());
+        idle(&mut world, 60);
+        let back = through_a_file(&world);
+        assert!(back.town.is_some() && back.parked.is_some());
+        check(&back, "on a visit to Town");
+
+        // Between layers, the next has rests of its own to give.
+        world.enter_town(11);
+        let back = through_a_file(&world);
+        check(&back, "between layers");
+        for kind in rest::Kind::ALL {
+            assert!(back.character.rests.available(kind, 11));
+        }
     }
 
     #[test]
@@ -892,6 +951,7 @@ mod tests {
         save.stamina = 1.0e9;
         save.sight = 1.0e9;
         save.next_item_id = 1;
+        save.character.rests = Rests::restored(2, 1, [1.0e9, f32::NAN]);
         if let Spot::Floor(state) = &mut save.spot {
             state.enemies[0].pos = Vec2::new(-40.0, 1.0e6);
             state.enemies[0].health = 1.0e9;
@@ -907,6 +967,8 @@ mod tests {
         assert_eq!(fighter.mana, 0.0);
         assert_eq!(fighter.stamina, fighter.max_stamina);
         assert!(back.effects.sight_left() <= crate::potions::SIGHT_TIME);
+        assert!(back.character.rests.left(rest::Kind::Short) <= rest::SHORT.lasts);
+        assert_eq!(back.character.rests.left(rest::Kind::Long), 0.0);
         let enemy = &back.combat.enemies[0];
         assert_eq!(enemy.pos, fresh.combat.enemies[0].pos);
         assert_eq!(enemy.health, enemy.stats.max_health);

@@ -34,6 +34,7 @@ use crate::items::{
     Attributes, BACKPACK_SIZE, BELT_SIZE, BackKind, Character, Class, Consumable, Inventory, Item,
     ItemId, ItemKind, OffHandKind, Place, Rarity, Slot, WeaponKind,
 };
+use crate::rest::{self, Rests};
 use crate::shop::Stock;
 
 /// The format this game writes. A file saying a later one is not read.
@@ -396,6 +397,23 @@ impl Save {
         line("yaw", self.yaw.to_string());
         line("pitch", self.pitch.to_string());
         line("sight", self.sight.to_string());
+        // Written since resting came in, and only once a rest has been
+        // taken: the floor of the last short one, the layer of the last
+        // long one, and the seconds each buff has left. Any other file reads
+        // as it always did and the version stands.
+        let rests = &ch.rests;
+        if *rests != Rests::default() {
+            line(
+                "rests",
+                format!(
+                    "{} {} {} {}",
+                    rests.short_on(),
+                    rests.long_in(),
+                    rests.left(rest::Kind::Short),
+                    rests.left(rest::Kind::Long)
+                ),
+            );
+        }
         for (place, item) in ch.inventory.items() {
             let (key, cell) = match place {
                 Place::Equipped(slot) => ("worn", slot.index()),
@@ -864,6 +882,20 @@ impl Save {
         ch.health = health.ceil().max(0.0) as u32;
         ch.mana = mana.max(0.0) as u32;
 
+        // Read since resting came in; a file from before has no such line, or
+        // one of a character who has never rested: no rest taken, then, and
+        // no buff.
+        let depth = lines.num::<u32>("depth")?.max(1);
+        if let Some(value) = lines.opt("rests") {
+            let mut w = Words::of("rests", value);
+            // One taken deeper than the run has reached was never taken.
+            let short_on = Some(w.num::<u32>()?).filter(|&on| on <= depth);
+            let long_in = Some(w.num::<u32>()?).filter(|&layer| layer <= rest::layer_of(depth));
+            let left = [w.float()?, w.float()?];
+            w.end()?;
+            ch.rests = Rests::restored(short_on.unwrap_or(0), long_in.unwrap_or(0), left);
+        }
+
         let mut pos = Words::of("pos", lines.one("pos")?);
         let at = pos.point()?;
         pos.end()?;
@@ -931,7 +963,7 @@ impl Save {
         Ok(Save {
             saved_at: lines.num("saved_at")?,
             seed: lines.num("seed")?,
-            depth: lines.num::<u32>("depth")?.max(1),
+            depth,
             kills: lines.num("kills")?,
             next_item_id: lines.num::<u32>("next_item_id")?.max(1),
             character: ch,
@@ -1097,6 +1129,7 @@ pub(crate) mod tests {
         ch.currency = 1234;
         ch.xp = 77;
         ch.points = 2;
+        ch.rests = Rests::restored(8, 2, [123.5, 456.25]);
         let mut ids = ItemIds::starting_at(500);
         let lying = loot::starting_character(class, 3, &mut ids);
         let ground: Vec<(Item, Vec2)> = lying
@@ -1175,6 +1208,109 @@ pub(crate) mod tests {
             expected.character.mana = save.mana as u32;
             assert_eq!(back, expected, "{text}");
             assert_eq!(back.to_text(), text, "writing it again changes nothing");
+        }
+    }
+
+    /// `text` with its `rests` line saying `value` instead.
+    fn with_rests(text: &str, value: &str) -> String {
+        let line = text
+            .lines()
+            .find(|line| line.starts_with("rests ="))
+            .expect("a rests line");
+        text.replace(line, &format!("rests = {value}"))
+    }
+
+    #[test]
+    fn rests_taken_and_what_is_left_of_them_are_kept() {
+        let mut save = sample(Class::Ranger);
+        let text = save.to_text();
+        assert!(text.contains("\nrests = 8 2 123.5 456.25\n"), "{text}");
+        assert!(text.contains("\nversion = 1\n"), "the version stands");
+        // One buff or both, or neither with the rests still spent, on this
+        // floor or one long left, and times no decimal hits exactly.
+        let mut worn = Rests::default();
+        worn.take(rest::Kind::Long, 8);
+        worn.take(rest::Kind::Short, 8);
+        for _ in 0..1000 {
+            worn.tick(1.0 / 60.0);
+        }
+        for rests in [
+            worn,
+            Rests::restored(8, 0, [300.0, 0.0]),
+            Rests::restored(0, 2, [0.0, 600.0]),
+            Rests::restored(8, 2, [0.0, 0.0]),
+            Rests::restored(3, 1, [0.0, 0.125]),
+        ] {
+            save.character.rests = rests;
+            let text = save.to_text();
+            let back = Save::parse(&text).unwrap_or_else(|e| panic!("{e}\n{text}"));
+            assert_eq!(back.character.rests, rests);
+            for kind in rest::Kind::ALL {
+                assert_eq!(
+                    back.character.rests.available(kind, save.depth),
+                    rests.available(kind, save.depth)
+                );
+            }
+            assert_eq!(back.to_text(), text);
+        }
+    }
+
+    #[test]
+    fn a_save_from_before_resting_reads_with_no_rest_taken() {
+        let mut save = sample(Class::Mage);
+        let text = save.to_text();
+        let old: String = text
+            .lines()
+            .filter(|line| !line.starts_with("rests ="))
+            .map(|line| format!("{line}\n"))
+            .collect();
+        assert_ne!(old, text);
+        let back = Save::parse(&old).unwrap_or_else(|e| panic!("{e}\n{old}"));
+        assert_eq!(back.character.rests, Rests::default());
+        // Whoever has never rested is written as they were before there was
+        // any resting.
+        save.character.rests = Rests::default();
+        assert_eq!(save.to_text(), old);
+        assert_eq!(back.to_text(), old);
+    }
+
+    #[test]
+    fn a_rests_line_of_nonsense_is_refused_or_held_to_what_can_be() {
+        // The sample is on floor 8, in the second layer.
+        let text = sample(Class::Barbarian).to_text();
+        for value in [
+            "",
+            "8",
+            "8 2 10",
+            "8 2 10 10 10",
+            "8 2 10 10 rested",
+            "eight 2 10 10",
+            "-1 2 10 10",
+            "8 -2 10 10",
+            "8.5 2 10 10",
+            "99999999999 2 10 10",
+            "8 2 soon 10",
+            "8 2 NaN 10",
+            "8 2 10 inf",
+            "8 2 10 -inf",
+        ] {
+            let err = Save::parse(&with_rests(&text, value)).unwrap_err();
+            assert!(err.starts_with("rests:"), "{value:?}: {err}");
+        }
+        for (value, held) in [
+            // No buff has longer than its rest gives, nor less than none.
+            ("8 2 1000000000 1000000000", (8, 2, [300.0, 600.0])),
+            ("8 2 -4 -0.5", (8, 2, [0.0, 0.0])),
+            // Nobody has rested deeper than they have been.
+            ("9 3 10 20", (0, 0, [10.0, 20.0])),
+            ("4294967295 4294967295 0 0", (0, 0, [0.0, 0.0])),
+        ] {
+            let rests = Save::parse(&with_rests(&text, value))
+                .unwrap_or_else(|e| panic!("{value:?}: {e}"))
+                .character
+                .rests;
+            let (short_on, long_in, left) = held;
+            assert_eq!(rests, Rests::restored(short_on, long_in, left), "{value:?}");
         }
     }
 
