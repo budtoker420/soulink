@@ -276,26 +276,16 @@ const KIT_WORDS_H: f32 = HEAD_AIR + KIT_TEXT_H;
 const LEARN_PITCH: f32 = 11.0;
 const LEARN_LINES: usize = 6;
 /// The weapons a class may specialise in: a row of cells with its heading
-/// before them, across the foot of what it can learn, where a class with a
-/// weapon to pick has lines to spare.
+/// before them, across the foot of what it can learn. Only the card of a
+/// class with a weapon to pick has it, and its trait part starts that much
+/// lower than its neighbours'.
 const WEAPON_CELL: f32 = 20.0;
 const WEAPON_GAP: f32 = 2.0;
 const WEAPON_HEAD_AIR: f32 = 8.0;
 /// Over the row of weapons, under the last thing it can learn.
-const WEAPON_AIR: f32 = 5.0;
-/// The most a class with a weapon to pick can learn.
-const WEAPON_LEARN_LINES: usize = 6;
-/// What the lines need, or fewer of them and the row of weapons.
-const LEARN_H: f32 = HEAD_H + HEAD_AIR + {
-    let lines = learn_lines_h(LEARN_LINES);
-    let weapons = learn_lines_h(WEAPON_LEARN_LINES) + WEAPON_AIR + WEAPON_CELL;
-    if lines > weapons { lines } else { weapons }
-};
-
-/// How high `n` lines of what a class can learn stand.
-const fn learn_lines_h(n: usize) -> f32 {
-    (n as f32 - 1.0) * LEARN_PITCH + 9.0
-}
+const WEAPON_AIR: f32 = 3.0;
+/// What the heading and all the lines need.
+const LEARN_H: f32 = HEAD_H + HEAD_AIR + (LEARN_LINES as f32 - 1.0) * LEARN_PITCH + 9.0;
 
 /// The tag and key on a skill's line stand this far over and under its
 /// letters, at the design size: a pixel, so the boxes keep to the line.
@@ -310,9 +300,10 @@ const TRAIT_MARK: f32 = 5.0;
 const MARK_AIR: f32 = 6.0;
 /// Between the rows and the words on the pick.
 const TRAIT_TEXT_AIR: f32 = 6.0;
-/// From one line of the words on the pick to the next; and between them
-/// and the passive, which keeps to the bottom of their room.
-const TEXT_PITCH: f32 = 12.0;
+/// From one line of the words on the pick to the next, as close as those of
+/// what it can learn; and between them and the passive, which keeps to the
+/// bottom of their room.
+const TEXT_PITCH: f32 = 11.0;
 const PASSIVE_GAP: f32 = 4.0;
 /// Between the passive's heading and its name.
 const PASSIVE_NAME_AIR: f32 = 8.0;
@@ -332,10 +323,11 @@ const MAX_AIR: f32 = 28.0;
 const IDENTITY_LINES: usize = 2;
 const KIT_LINES: usize = 2;
 
-/// A tile's and a kit cell's height on a short window, the tile's value in
-/// the small lettering.
+/// A tile's, a kit cell's and a weapon cell's height on a short window, the
+/// tile's value in the small lettering.
 const LOW_TILE_H: f32 = 14.0;
 const LOW_KIT_CELL: f32 = 26.0;
+const LOW_WEAPON_CELL: f32 = 14.0;
 
 /// Where everything on the class screen goes, for one screen size and the
 /// first class in view.
@@ -426,7 +418,8 @@ pub enum ClassHit {
 
 /// What the cards give up when they are short of room: the words naming
 /// the kit go first, then the emblem, and then the tiles are set lower,
-/// their values in the small lettering, and the kit's cells a little too.
+/// their values in the small lettering, and the cells of the kit and of the
+/// weapons to specialise in are smaller too.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Form {
     emblem: bool,
@@ -467,6 +460,25 @@ impl Form {
         if self.low { LOW_KIT_CELL } else { KIT_CELL }
     }
 
+    /// One of the weapons to specialise in.
+    fn weapon_cell(self) -> f32 {
+        if self.low {
+            LOW_WEAPON_CELL
+        } else {
+            WEAPON_CELL
+        }
+    }
+
+    /// What `class` can learn, with the row of weapons under it on the card
+    /// of a class that has them.
+    fn learn_h(self, class: Class) -> f32 {
+        if traits::specialties(class, None).is_empty() {
+            LEARN_H
+        } else {
+            LEARN_H + WEAPON_AIR + self.weapon_cell()
+        }
+    }
+
     /// The attribute and vitals tiles: three rows.
     fn stats_h(self) -> f32 {
         3.0 * self.tile_h() + 2.0 * TILE_GAP
@@ -477,11 +489,16 @@ impl Form {
         HEAD_H + HEAD_AIR + self.kit_cell()
     }
 
-    /// The parts' heights together, at the design size, with `text_h` for
-    /// the words on the trait.
-    fn height(self, text_h: f32) -> f32 {
-        let core = NAME_H + IDENTITY_H + LEARN_H + TRAIT_FIXED_H + BEGIN_H;
-        let mut h = core + self.stats_h() + self.kit_icons_h() + text_h;
+    /// The parts' heights together, at the design size, on the card that
+    /// needs the most: `text_h` says how high the words on each class's
+    /// trait stand.
+    fn height(self, text_h: &[(Class, f32)]) -> f32 {
+        let words = text_h
+            .iter()
+            .map(|&(class, text)| self.learn_h(class) + text)
+            .fold(0.0, f32::max);
+        let core = NAME_H + IDENTITY_H + TRAIT_FIXED_H + BEGIN_H;
+        let mut h = core + self.stats_h() + self.kit_icons_h() + words;
         if self.emblem {
             h += EMBLEM;
         }
@@ -499,7 +516,7 @@ impl Form {
 
     /// The fullest form that fits a card `card_h` high at the least air,
     /// or the barest if none does.
-    fn for_card(card_h: f32, text_h: f32) -> Form {
+    fn for_card(card_h: f32, text_h: &[(Class, f32)]) -> Form {
         Form::ALL
             .into_iter()
             .find(|f| f.height(text_h) + f.gaps() * MIN_AIR <= card_h)
@@ -559,10 +576,8 @@ impl ClassLayout {
                 l.d(x, CARDS_Y, card_w, card_h)
             })
             .collect();
-        l.form = Form::for_card(
-            card_h,
-            l.trait_text_height(l.cards[0].w - 2.0 * PAD * k) / k,
-        );
+        let text_h = l.trait_text_heights(l.cards[0].w - 2.0 * PAD * k);
+        l.form = Form::for_card(card_h, &text_h);
         l
     }
 
@@ -680,8 +695,7 @@ impl ClassLayout {
         let form = self.form;
         let x = card.x + PAD * k;
         let w = card.w - 2.0 * PAD * k;
-        let text_h = self.trait_text_height(w) / k;
-        let spare = card.h / k - form.height(text_h);
+        let spare = card.h / k - form.height(&self.trait_text_heights(w));
         let air = (spare / form.gaps()).floor().clamp(MIN_AIR, MAX_AIR) * k;
         let mut y = card.y + air;
 
@@ -734,8 +748,8 @@ impl ClassLayout {
 
         let learn_head_y = y;
         let learn_y = y + (HEAD_H + HEAD_AIR) * k;
-        let weapons_y = y + (LEARN_H - WEAPON_CELL) * k;
-        y += LEARN_H * k + air;
+        let weapons_y = y + (LEARN_H + WEAPON_AIR) * k;
+        y += form.learn_h(Class::ALL[i]) * k + air;
         let rule3 = y - (air / 2.0).round();
 
         let trait_head_y = y;
@@ -775,9 +789,10 @@ impl ClassLayout {
         TEXT_PITCH * self.k()
     }
 
-    /// The room on screen the words on the trait need, on cards `w` wide:
-    /// enough for the class whose pick and passive say the most.
-    fn trait_text_height(&self, w: f32) -> f32 {
+    /// The room at the design size that the words on each class's trait
+    /// need, on cards `w` wide on screen: enough for the pick that says the
+    /// most, and the passive.
+    fn trait_text_heights(&self, w: f32) -> Vec<(Class, f32)> {
         let small = self.small();
         let lines = |text: &str| wrap(small, text, w, usize::MAX).len();
         Class::ALL
@@ -789,9 +804,10 @@ impl ClassLayout {
                     .max()
                     .unwrap_or(0);
                 let passive = traits::passive(class).map_or(0, |p| 1 + lines(p.description));
-                self.text_height(pick + passive, passive > 0)
+                let h = self.text_height(pick + passive, passive > 0);
+                (class, h / self.k())
             })
-            .fold(0.0, f32::max)
+            .collect()
     }
 
     /// How high `lines` lines of the words on a trait stand on screen, with
@@ -832,12 +848,13 @@ impl ClassLayout {
     /// after their heading.
     pub fn weapon_cell(&self, c: &CardLayout, n: usize) -> Rect {
         let k = self.k();
+        let cell = self.form.weapon_cell();
         let x = c.x + self.label().width(WEAPON_HEAD) + WEAPON_HEAD_AIR * k;
         Rect::new(
-            x + n as f32 * (WEAPON_CELL + WEAPON_GAP) * k,
+            x + n as f32 * (cell + WEAPON_GAP) * k,
             c.weapons_y,
-            WEAPON_CELL * k,
-            WEAPON_CELL * k,
+            cell * k,
+            cell * k,
         )
     }
 
@@ -1569,7 +1586,8 @@ fn draw_card(ui: &mut Ui, l: &ClassLayout, i: usize, screen: &ClassScreen) {
     // The weapons it may specialise in, the one picked lit.
     let offered = traits::specialties(class, pick);
     if !offered.is_empty() {
-        let hy = (c.weapons_y + (WEAPON_CELL * k - label.height()) / 2.0).round();
+        let cell = l.form.weapon_cell();
+        let hy = (c.weapons_y + (cell * k - label.height()) / 2.0).round();
         label.draw(ui, c.x, hy, GOLD, WEAPON_HEAD);
         for (n, &kind) in offered.iter().enumerate() {
             draw_weapon(ui, l, l.weapon_cell(&c, n), kind, kind == weapon, picked);
@@ -1577,7 +1595,7 @@ fn draw_card(ui: &mut Ui, l: &ClassLayout, i: usize, screen: &ClassScreen) {
         // And its name after them, where there is room.
         let end = l.weapon_cell(&c, offered.len() - 1).right() + WEAPON_HEAD_AIR * k;
         if end + small.width(weapon.name()) <= c.x + c.w {
-            let y = (c.weapons_y + (WEAPON_CELL * k - small.height()) / 2.0).round();
+            let y = (c.weapons_y + (cell * k - small.height()) / 2.0).round();
             small.draw(ui, end, y, BONE, weapon.name());
         }
     }
@@ -1617,8 +1635,9 @@ fn draw_weapon(ui: &mut Ui, l: &ClassLayout, r: Rect, kind: WeaponKind, chosen: 
     if chosen {
         ui.rect(wash.x, wash.y, wash.w, wash.h, SELECT.with_alpha(0.16));
     }
-    // A picture of 18 pixels in a cell of 20.
-    let u = 1.5 * k;
+    // The picture fills the cell inside its frame: 18 pixels in a cell of
+    // 20, or one to one in a low card's of 14.
+    let u = wash.w / icons::GRID;
     let accent = rarity_color(Rarity::Common);
     icons::draw(
         ui,
@@ -1955,7 +1974,7 @@ mod tests {
                     if offered.is_empty() {
                         continue;
                     }
-                    assert!(catalogue.len() <= WEAPON_LEARN_LINES, "{class:?}");
+                    assert!(catalogue.len() <= LEARN_LINES, "{class:?}");
                     let learned = catalogue
                         .iter()
                         .enumerate()
