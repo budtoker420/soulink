@@ -14831,15 +14831,19 @@ mod newcomers;
 
 /// The Monk's skills: Palm Strike and Iron Body.
 mod monk;
+pub use monk::{IRON_TIME, PENT_TIME};
 
 /// The Apprentice's skills: Master Stroke and Second Nature.
 mod apprentice;
+pub use apprentice::SECOND_NATURE_TIME;
 
 /// The Necromancer's skills: Death Mark and Unbind.
 mod necromancer;
+pub use necromancer::{DEATH_MARK_TIME, UNBIND_RADIUS};
 
 /// The Swashbuckler's skills: Lunge and En Garde.
 mod swashbuckler;
 
 /// The Rogue's skills: Shadowstep and Coup de Grace.
 mod rogue;
+pub use rogue::UNSEEN_TIME;

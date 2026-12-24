@@ -22,14 +22,18 @@ use engine::{
 
 use crate::{
     actors::FlashKind,
-    allies::Bond,
+    allies::{Bond, Slain},
     classes::Wearer,
-    combat::{Enemy, Event, Feat, Mind, Outcome, ShotKind, Stance, Stroke, Swing},
+    combat::{
+        DEATH_TIME, Enemy, EnemyKind, Event, Feat, Mind, Outcome, RISE_TIME, ShotKind, Stance,
+        Stroke, Swing,
+    },
     forms::Form,
     grid::TileGrid,
     items::{Attributes, Class, Consumable, Item, ItemId, ItemKind, Place, Rarity, Slot},
     loot,
     menu::Menu,
+    particles::Effect,
     poison::Lasting,
     rng::Rng,
     run::Run,
@@ -119,7 +123,7 @@ struct Sitting {
 }
 
 /// Everything a run of the whole lot is to have drawn at least once.
-const TO_SEE: [&str; 37] = [
+const TO_SEE: [&str; 58] = [
     "a light blow",
     "a finisher",
     "a heavy",
@@ -137,6 +141,16 @@ const TO_SEE: [&str; 37] = [
     "Piercing Shot",
     "Nova",
     "Blink",
+    "Palm Strike",
+    "Iron Body",
+    "Master Stroke",
+    "Second Nature",
+    "Death Mark",
+    "Unbind",
+    "Lunge",
+    "En Garde",
+    "Shadowstep",
+    "Coup de Grace",
     "an arrow",
     "a bolt",
     "a bullet",
@@ -145,6 +159,17 @@ const TO_SEE: [&str; 37] = [
     "a nova's flash",
     "a slam's flash",
     "a burst's flash",
+    "one of the raised bursting",
+    "a mark settling",
+    "a marked enemy",
+    "an enemy slammed",
+    "held force",
+    "held force let go",
+    "an answer",
+    "a moment unseen",
+    "a shadow stepped through",
+    "a gout of poison",
+    "poison drawn by a stab",
     "one of the raised",
     "one of the raised failing",
     "a deckhand",
@@ -208,6 +233,23 @@ fn on_show(world: &World, seen: &mut BTreeSet<&'static str>) {
         see("a nova's flash", flash.kind == FlashKind::Nova);
         see("a slam's flash", matches!(flash.kind, FlashKind::Slam(_)));
         see("a burst's flash", matches!(flash.kind, FlashKind::Burst(_)));
+        see(
+            "one of the raised bursting",
+            flash.kind == FlashKind::Unbound,
+        );
+        see("a mark settling", flash.kind == FlashKind::Mark);
+        see("an enemy slammed", flash.kind == FlashKind::Slammed);
+        see("poison drawn by a stab", flash.kind == FlashKind::Venom);
+    }
+    see("held force", f.pent > 0.0);
+    see("an answer", f.has_answered());
+    see("a moment unseen", f.unseen > 0.0);
+    for (what, effect) in [
+        ("held force let go", Effect::Force),
+        ("a shadow stepped through", Effect::Shade),
+        ("a gout of poison", Effect::Gout),
+    ] {
+        see(what, world.particles.count(effect) > 0);
     }
     for ally in &world.combat.crew.allies {
         match ally.bond {
@@ -221,6 +263,7 @@ fn on_show(world: &World, seen: &mut BTreeSet<&'static str>) {
     }
     for e in &world.combat.enemies {
         see("a poisoned enemy", e.ails.get(Lasting::Poison).is_some());
+        see("a marked enemy", e.is_alive() && e.is_marked());
         see("an elite", e.elite);
         match e.mind {
             Mind::Charging { .. } => see("an enemy charging", true),
@@ -409,6 +452,22 @@ impl Sitting {
         self.fight(100);
     }
 
+    /// What the skill in `slot` needs to be seen at all, brought about: one
+    /// of the raised up for an Unbind to burst.
+    fn set_the_stage(&mut self, slot: usize) {
+        let world = &mut self.world;
+        let raised = |bond: &Bond| matches!(bond, Bond::Raised { .. });
+        let none = !world.combat.crew.allies.iter().any(|a| raised(&a.bond));
+        if world.combat.fighter.skills[slot] == Some(Skill::Unbind) && none {
+            let body = Enemy::new(EnemyKind::Skeleton, false, 1, world.player.pos);
+            world.combat.fighter.slain.push(Slain {
+                certain: true,
+                ..Slain::of(&body).expect("a skeleton may get up")
+            });
+            self.fight(((DEATH_TIME + RISE_TIME) / DT) as u32 + 5);
+        }
+    }
+
     /// Each thing hands can do in a fight, one after another, and then all of
     /// them at once.
     fn fight_every_way(&mut self) {
@@ -434,7 +493,8 @@ impl Sitting {
         // Whatever has been raised is run down first, to be seen failing:
         // an Unbind would burst it with its time still in hand.
         self.lose_the_raised();
-        for key in SKILL_KEYS {
+        for (slot, key) in SKILL_KEYS.into_iter().enumerate() {
+            self.set_the_stage(slot);
             self.square_up();
             self.tap(key);
             self.fight(50);

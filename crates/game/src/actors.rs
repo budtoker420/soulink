@@ -7,13 +7,16 @@ use std::f32::consts::{PI, TAU};
 
 use engine::{
     Color, Gpu, MeshId, Renderer, Scene,
-    glam::{Mat4, Vec2, Vec3, Vec4},
+    glam::{Mat4, Quat, Vec2, Vec3, Vec4},
 };
 
 use crate::{
     allies::{Ally, Bond},
     anim::{self, HURT_TINT},
-    combat::{Combat, EnemyKind, Fighter, HURT_TIME, Shot, ShotKind},
+    combat::{
+        Combat, DEATH_MARK_TIME, Enemy, EnemyKind, Fighter, HURT_TIME, Shot, ShotKind,
+        UNBIND_RADIUS,
+    },
     enchants::Enchant,
     fire::{Flame, Seen},
     forms::Form,
@@ -75,6 +78,35 @@ const BURST_GLOW: Vec3 = Vec3::new(2.2, 2.4, 0.7);
 const SLAM_FLASH_TIME: f32 = 0.45;
 const SLAM_LIGHT: Vec3 = Vec3::new(0.9, 0.72, 0.5);
 const SLAM_GLOW: Vec3 = Vec3::new(0.62, 0.5, 0.36);
+/// Seconds one of the raised bursting on an Unbind is seen for, the light of
+/// it, how far that reaches against the burst itself, and its motes' own
+/// colour: the grave-light green the raised are washed in ([`RAISED_WASH`]),
+/// where a bloat's burst is yellow.
+const UNBOUND_FLASH_TIME: f32 = 0.45;
+const UNBOUND_LIGHT: Vec3 = Vec3::new(1.2, 4.0, 2.1);
+const UNBOUND_LIGHT_REACH: f32 = 2.0;
+const UNBOUND_GLOW: Vec3 = Vec3::new(1.3, 2.4, 0.7);
+/// Seconds the light of a Death Mark settling lingers, that light and how
+/// far it reaches: the same green, and only enough to be seen by whoever is
+/// looking there.
+const MARK_FLASH_TIME: f32 = 0.35;
+const MARK_LIGHT: Vec3 = Vec3::new(0.6, 1.9, 1.0);
+const MARK_LIGHT_RADIUS: f32 = 1.8;
+/// Seconds an enemy a Palm Strike has driven into something is lit by, and
+/// how far round it: by the faint warm light a slam's dust is shown in
+/// ([`SLAM_LIGHT`]), so that the dust and the chips are seen in the dark.
+/// The dust itself goes out along the floor in one small ring as far as
+/// [`SLAMMED_REACH`], in tiles, for the eye alone, in the glow that brings a
+/// bolt's blue to the brown of dust.
+const SLAMMED_FLASH_TIME: f32 = 0.35;
+const SLAMMED_REACH: f32 = 0.8;
+const SLAMMED_GLOW: Vec3 = Vec3::new(1.4, 0.7, 0.26);
+const SLAMMED_LIGHT_RADIUS: f32 = 1.7;
+/// Seconds the light of poison taken all at once lingers, that light, dull
+/// and more yellow than the raised's, and how far it reaches.
+const VENOM_FLASH_TIME: f32 = 0.3;
+const VENOM_LIGHT: Vec3 = Vec3::new(1.2, 1.6, 0.35);
+const VENOM_LIGHT_RADIUS: f32 = 1.8;
 /// How far from its middle a burst's rings set off, and how high: one at
 /// the belly that stays up, and one that falls to the floor.
 const BURST_RING_START: f32 = 0.25;
@@ -102,6 +134,17 @@ pub enum FlashKind {
     /// [`crate::combat::Slam`]): dust and grit thrown out along it, to the
     /// edge of what it hurts, with hardly a light.
     Slam(EnemyKind),
+    /// One of a Necromancer's raised bursting on an Unbind: green, thrown
+    /// out as an enemy's burst is, to the edge of what it hurts.
+    Unbound,
+    /// A Death Mark settling on an enemy: a small green light.
+    Mark,
+    /// An enemy driven into a wall or another by a Palm Strike: a small,
+    /// faint, warm light, and one ring of dust along the floor.
+    Slammed,
+    /// The poison in an enemy taken all at once by a Coup de Grace: a small,
+    /// dull, yellow-green light.
+    Venom,
 }
 
 impl FlashKind {
@@ -114,6 +157,10 @@ impl FlashKind {
             FlashKind::Muzzle => MUZZLE_FLASH_TIME,
             FlashKind::Burst(_) => BURST_FLASH_TIME,
             FlashKind::Slam(_) => SLAM_FLASH_TIME,
+            FlashKind::Unbound => UNBOUND_FLASH_TIME,
+            FlashKind::Mark => MARK_FLASH_TIME,
+            FlashKind::Slammed => SLAMMED_FLASH_TIME,
+            FlashKind::Venom => VENOM_FLASH_TIME,
         }
     }
 
@@ -126,17 +173,27 @@ impl FlashKind {
             FlashKind::Muzzle => (MUZZLE_LIGHT, MUZZLE_LIGHT_RADIUS),
             FlashKind::Burst(_) => (BURST_LIGHT, 3.0 * self.blast().unwrap_or(1.0)),
             FlashKind::Slam(_) => (SLAM_LIGHT, 2.0 * self.blast().unwrap_or(1.0)),
+            FlashKind::Unbound => (UNBOUND_LIGHT, UNBOUND_LIGHT_REACH * UNBIND_RADIUS),
+            FlashKind::Mark => (MARK_LIGHT, MARK_LIGHT_RADIUS),
+            FlashKind::Slammed => (SLAM_LIGHT, SLAMMED_LIGHT_RADIUS),
+            FlashKind::Venom => (VENOM_LIGHT, VENOM_LIGHT_RADIUS),
         }
     }
 
     /// How far from its middle what went off reaches, for one that throws
-    /// a ring of light out to there.
+    /// a ring of light, or of dust, out to there.
     fn blast(self) -> Option<f32> {
         match self {
             FlashKind::Nova => Some(crate::combat::NOVA_RADIUS),
             FlashKind::Burst(kind) => kind.burst().map(|b| b.radius),
             FlashKind::Slam(kind) => kind.slam().map(|s| s.radius),
-            FlashKind::Bolt | FlashKind::Blink | FlashKind::Muzzle => None,
+            FlashKind::Unbound => Some(UNBIND_RADIUS),
+            FlashKind::Slammed => Some(SLAMMED_REACH),
+            FlashKind::Bolt
+            | FlashKind::Blink
+            | FlashKind::Muzzle
+            | FlashKind::Mark
+            | FlashKind::Venom => None,
         }
     }
 }
@@ -171,8 +228,8 @@ impl Flash {
 /// setting off half a tile out at knee height, sinking to the floor as
 /// they reach the edge of the blast with the end of the flash, shrinking
 /// and dimming to nothing as they go, fastest at the start. An enemy's
-/// burst throws out two such rings, one along the floor and one at the
-/// height of its belly.
+/// burst, and one of the raised's, throws out two such rings, one along the
+/// floor and one at the height of its belly.
 fn draw_flash(scene: &mut Scene, models: &ModelSet, flash: &Flash) {
     let x = (flash.age / flash.kind.life()).clamp(0.0, 1.0);
     let fade = 1.0 - x;
@@ -193,6 +250,19 @@ fn draw_flash(scene: &mut Scene, models: &ModelSet, flash: &Flash) {
                 (BURST_RING_HIGH, NOVA_RING_LOW),
                 (BURST_RING_HIGH, BURST_RING_HIGH),
             ],
+        ),
+        FlashKind::Unbound => (
+            BURST_RING_START,
+            UNBOUND_GLOW,
+            &[
+                (BURST_RING_HIGH, NOVA_RING_LOW),
+                (BURST_RING_HIGH, BURST_RING_HIGH),
+            ],
+        ),
+        FlashKind::Slammed => (
+            BURST_RING_START,
+            SLAMMED_GLOW,
+            &[(NOVA_RING_LOW, NOVA_RING_HIGH)],
         ),
         FlashKind::Slam(_) => (
             BURST_RING_START,
@@ -394,6 +464,77 @@ fn ally_wash(ally: &Ally, time: f32) -> Vec3 {
     }
 }
 
+/// A Death Mark's brand: how many slivers of light it is made of, how long
+/// and how thick each is, how far out from the middle they lean at the top
+/// and at the bottom, where they all but meet, and how far over the head
+/// that point hangs, all in tiles.
+const BRAND_SLIVERS: usize = 3;
+const BRAND_LENGTH: f32 = 0.14;
+const BRAND_THICK: f32 = 0.02;
+const BRAND_WIDE: f32 = 0.06;
+const BRAND_POINT: f32 = 0.012;
+const BRAND_OVER: f32 = 0.03;
+/// The brand never reaches higher than this, for the ceiling's sake: over
+/// the tallest it hangs about the crown instead.
+const BRAND_HIGHEST: f32 = 1.42;
+/// How fast it turns, in radians a second: just enough to be alive.
+const BRAND_TURN: f32 = 0.9;
+/// Seconds it takes to come down onto the head, and from how far up.
+const BRAND_SETTLES: f32 = 0.2;
+const BRAND_DROP: f32 = 0.18;
+/// Its slivers' own colour (over a bolt's blue), a deep green a long way from
+/// white, and the light it throws on the head and
+/// shoulders under it, which is all the light a marked enemy has: the raised
+/// have theirs about the whole body.
+const BRAND_GLOW: Vec3 = Vec3::new(0.45, 1.15, 0.28);
+const BRAND_LIGHT: Vec3 = Vec3::new(0.25, 0.8, 0.42);
+const BRAND_LIGHT_RADIUS: f32 = 1.1;
+
+/// Draws the Death Mark over `enemy`'s head, if one is on it: three thin
+/// slivers of the Necromancer's green standing on one point, a spike's
+/// hollow shape from whichever side it is seen, turning slowly, with a
+/// faint light under it. It comes down onto the head as it settles, goes
+/// where the head goes, and in its last seconds fades and draws in to
+/// nothing (see [`anim::mark_strength`]). `parts` are the enemy's own, as
+/// [`anim::enemy_parts`] gives them.
+fn draw_brand(
+    scene: &mut Scene,
+    models: &ModelSet,
+    enemy: &Enemy,
+    parts: &[Mat4; part::COUNT],
+    time: f32,
+) {
+    let strength = anim::mark_strength(enemy);
+    if strength <= 0.0 {
+        return;
+    }
+    let settled = smooth((DEATH_MARK_TIME - enemy.marked) / BRAND_SETTLES);
+    let crown = anim::crown(enemy, parts);
+    let lowest = (crown.y + BRAND_OVER).min(BRAND_HIGHEST - BRAND_LENGTH);
+    let tip = Vec3::new(crown.x, lowest + BRAND_DROP * (1.0 - settled), crown.z);
+    let lit = strength * settled;
+    // Slivers are a bolt's spindle, thinner, laid from the point up and out.
+    let (lo, hi) = models::bounds(Model::Bolt);
+    let size = Vec3::new(
+        BRAND_THICK / (hi.x - lo.x),
+        BRAND_THICK / (hi.y - lo.y),
+        BRAND_LENGTH / BOLT_LENGTH,
+    ) * (0.5 + 0.5 * strength);
+    for i in 0..BRAND_SLIVERS {
+        let turn = time * BRAND_TURN + TAU * i as f32 / BRAND_SLIVERS as f32;
+        let out = Vec3::new(turn.cos(), 0.0, turn.sin());
+        let foot = tip + out * BRAND_POINT;
+        let head = tip + out * BRAND_WIDE + Vec3::Y * BRAND_LENGTH;
+        // The thick end of a bolt is its nose, along -Z: put uppermost.
+        let along = Quat::from_rotation_arc(Vec3::NEG_Z, (head - foot).normalize());
+        let transform = Mat4::from_translation(foot.lerp(head, 0.5))
+            * Mat4::from_quat(along)
+            * Mat4::from_scale(size);
+        scene.draw_glow(models.id(Model::Bolt), transform, BRAND_GLOW * lit);
+    }
+    scene.light(tip, BRAND_LIGHT * lit, BRAND_LIGHT_RADIUS);
+}
+
 /// Adds everything that moves to `scene`. `held` is the weapon in the
 /// player's hand, if any, as its rarity is made, `charm` what is magic
 /// about it, and `torch` whether a torch burns in their
@@ -447,6 +588,7 @@ pub fn draw(
                 scene.draw_glow(mesh, transform, glow);
             }
         }
+        draw_brand(scene, models, enemy, &transforms, time);
         // The hook and chain of one who throws them, in his hand or out.
         if let Some(irons) = hook::of(enemy, &transforms, alpha, time, index) {
             scene.draw(models.id(Model::GaolerHook), irons.hook, tint);
@@ -1240,6 +1382,112 @@ mod tests {
         assert!(light.color.y > 2.0 * light.color.z && light.radius > edge);
         let gone = drawn(kind.life());
         assert_eq!((gone.light_count(), gone.len()), (0, 0));
+    }
+
+    #[test]
+    fn one_unbound_bursts_green_as_far_as_it_hurts() {
+        let kind = FlashKind::Unbound;
+        let pos = Vec2::new(4.5, 6.5);
+        let drawn = |age| {
+            let mut scene = Scene::new();
+            draw_flash(&mut scene, &no_models(), &Flash { kind, pos, age });
+            scene
+        };
+        let far = |scene: &Scene| {
+            scene
+                .instances()
+                .iter()
+                .map(|i| {
+                    let p = i.transform.transform_point3(Vec3::ZERO);
+                    Vec2::new(p.x, p.z).distance(pos)
+                })
+                .fold(0.0f32, f32::max)
+        };
+        let (first, late) = (drawn(0.0), drawn(kind.life() * 0.99));
+        assert_eq!(first.len(), 2 * NOVA_MOTES);
+        assert!(first.instances().iter().all(|i| i.glow));
+        assert!(far(&first) < 0.5 * UNBIND_RADIUS);
+        assert!((far(&late) - UNBIND_RADIUS).abs() < 0.02, "{}", far(&late));
+        // The raised's own green, more than any other colour, with more
+        // blue than red in it where a bloat's has more red than blue.
+        let light = first.lights()[0];
+        assert!(light.color.y > 1.5 * light.color.x && light.color.y > 1.5 * light.color.z);
+        assert!(light.color.z > light.color.x && light.radius > UNBIND_RADIUS);
+        let gone = drawn(kind.life());
+        assert_eq!((gone.light_count(), gone.len()), (0, 0));
+    }
+
+    #[test]
+    fn a_mark_a_slam_and_poison_drawn_are_each_a_small_light() {
+        let bolt = FlashKind::Bolt.light();
+        for kind in [FlashKind::Mark, FlashKind::Slammed, FlashKind::Venom] {
+            let mut scene = Scene::new();
+            let flash = Flash::new(kind, Vec2::new(4.5, 6.5));
+            draw_flash(&mut scene, &no_models(), &flash);
+            // The slam's has its ring of dust, close about it.
+            let ring = usize::from(kind == FlashKind::Slammed) * NOVA_MOTES;
+            assert_eq!((scene.light_count(), scene.len()), (1, ring), "{kind:?}");
+            let light = scene.lights()[0];
+            assert!(light.radius < 0.5 * bolt.1, "{kind:?}");
+            assert!(light.color.max_element() < 0.4 * bolt.0.max_element());
+            assert!(kind.life() < BURST_FLASH_TIME, "{kind:?}");
+        }
+        // On the blue of a bolt the ring of dust comes out brown.
+        let dust = SLAMMED_GLOW * Vec3::new(0.2, 0.34, 0.62);
+        assert!(dust.x > dust.y && dust.y > dust.z, "{dust}");
+        // The dust's is warm; the mark's is a colder green than the poison's.
+        let color = |kind: FlashKind| kind.light().0;
+        assert!(color(FlashKind::Slammed).x > color(FlashKind::Slammed).z);
+        assert!(color(FlashKind::Mark).z > color(FlashKind::Mark).x);
+        assert!(color(FlashKind::Venom).z < 0.5 * color(FlashKind::Venom).x);
+    }
+
+    #[test]
+    fn a_death_mark_stands_over_the_head_of_whoever_has_it_and_fades_with_its_time() {
+        let drawn = |enemy: &Enemy| {
+            let (parts, _) = anim::enemy_parts(enemy, 1.0, 0.0, 0);
+            let mut scene = Scene::new();
+            draw_brand(&mut scene, &no_models(), enemy, &parts, 0.0);
+            (scene, anim::crown(enemy, &parts))
+        };
+        for kind in EnemyKind::ALL {
+            for elite in [false, true] {
+                let mut enemy = Enemy::new(kind, elite, 3, Vec2::new(4.5, 6.5));
+                let (none, _) = drawn(&enemy);
+                assert_eq!((none.len(), none.light_count()), (0, 0));
+                enemy.marked = DEATH_MARK_TIME - BRAND_SETTLES;
+                let (scene, crown) = drawn(&enemy);
+                assert_eq!((scene.len(), scene.light_count()), (BRAND_SLIVERS, 1));
+                for i in scene.instances() {
+                    assert!(i.glow && i.transform.is_finite());
+                    let at = i.transform.transform_point3(Vec3::ZERO);
+                    // Over the head, or about it on one that all but
+                    // reaches the ceiling, and never through that.
+                    let low = (crown.y + BRAND_OVER).min(BRAND_HIGHEST - BRAND_LENGTH);
+                    assert!(at.y > low && at.y < low + BRAND_LENGTH, "{kind:?}");
+                    for end in [-0.5, 0.5] {
+                        let tip = Vec3::Z * end * BOLT_LENGTH;
+                        let y = i.transform.transform_point3(tip).y;
+                        assert!(y < crate::floor_mesh::WALL_HEIGHT - 0.05, "{kind:?} {y}");
+                    }
+                    let aside = Vec2::new(at.x - crown.x, at.z - crown.z).length();
+                    assert!(aside < BRAND_WIDE, "{kind:?} {aside}");
+                }
+                // It fades and shrinks as it runs out.
+                let glow = |marked| {
+                    let mut enemy = enemy.clone();
+                    enemy.marked = marked;
+                    drawn(&enemy).0.instances()[0].tint.y
+                };
+                assert_eq!(glow(3.0), BRAND_GLOW.y);
+                assert!(glow(1.0) < 0.6 * glow(3.0) && glow(0.1) < 0.1 * glow(3.0));
+                // And comes down out of nothing as it is set.
+                assert!(glow(DEATH_MARK_TIME - 0.02) < 0.2 * glow(3.0));
+                // A fallen one bears none.
+                enemy.mind = crate::combat::Mind::Dying { t: 0.0 };
+                assert_eq!(drawn(&enemy).0.len(), 0);
+            }
+        }
     }
 
     #[test]

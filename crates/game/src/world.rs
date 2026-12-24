@@ -961,6 +961,21 @@ impl World {
                 Event::EnemyBurst { kind, pos } => self
                     .flashes
                     .push(actors::Flash::new(actors::FlashKind::Burst(*kind), *pos)),
+                // One of the raised bursting where it stood, a Death Mark
+                // settling, an enemy slammed into something, and poison
+                // taken all at once.
+                Event::AllyBurst { pos, .. } => self
+                    .flashes
+                    .push(actors::Flash::new(actors::FlashKind::Unbound, *pos)),
+                Event::Marked { pos, .. } => self
+                    .flashes
+                    .push(actors::Flash::new(actors::FlashKind::Mark, *pos)),
+                Event::Slammed { pos, .. } => self
+                    .flashes
+                    .push(actors::Flash::new(actors::FlashKind::Slammed, *pos)),
+                Event::PoisonSpent { pos, .. } => self
+                    .flashes
+                    .push(actors::Flash::new(actors::FlashKind::Venom, *pos)),
                 Event::EnemyFeatDone {
                     kind,
                     feat: combat::Feat::Slam,
@@ -4025,6 +4040,26 @@ mod tests {
             &[],
             ticks_for(actors::FlashKind::Nova.life()) + 30,
         );
+        assert!(world.flashes.is_empty());
+        // Each of the raised that bursts, a mark, a slam and poison drawn
+        // flash where they happen: told by the fight's events, which are
+        // taken from the tick they are thrown in.
+        let (kind, there) = (combat::EnemyKind::Ghoul, at + Vec2::splat(0.5));
+        world.thrown = vec![
+            Event::AllyBurst { kind, pos: there },
+            Event::Marked { kind, pos: there },
+            Event::Slammed { kind, pos: there },
+            Event::PoisonSpent {
+                kind,
+                pos: there,
+                share: 1.0,
+            },
+        ];
+        run_ticks(&mut world, &[], 1);
+        use actors::FlashKind::{Mark, Slammed, Unbound, Venom};
+        assert_eq!(kinds(&world), [Unbound, Mark, Slammed, Venom]);
+        assert!(world.flashes.iter().all(|f| f.pos == there));
+        run_ticks(&mut world, &[], ticks_for(Unbound.life()) + 30);
         assert!(world.flashes.is_empty());
         // A blink flashes at either end of its step.
         run_ticks(&mut world, &[SKILL_KEYS[1]], 1);

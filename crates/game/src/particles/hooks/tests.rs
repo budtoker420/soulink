@@ -323,6 +323,143 @@ fn a_bloat_bursts_in_ichor_and_a_slam_in_dust() {
     }
 }
 
+#[test]
+fn one_unbound_goes_up_in_light_and_in_what_it_is_made_of() {
+    let pos = Vec2::new(3.5, 2.5);
+    for kind in EnemyKind::ALL {
+        let burst = seen(&[Event::AllyBurst { kind, pos }]);
+        let fell = seen(&[Event::AllyFell { kind, pos }]);
+        assert!(flecks(&burst, kind.def().sheds) > 0.0, "{kind:?}");
+        let light = flecks(&burst, Effect::Raise);
+        assert!(light > flecks(&fell, Effect::Raise), "{kind:?}");
+        // A dozen of them at once are still all taken.
+        assert!(burst.asked.len() * 12 <= super::super::MOST_ASKED);
+    }
+}
+
+#[test]
+fn a_mark_sheds_a_few_motes_off_the_head_as_it_settles_and_while_it_lasts() {
+    let kind = EnemyKind::Skeleton;
+    let pos = Vec2::new(3.5, 2.5);
+    let settled = seen(&[Event::Marked { kind, pos }]);
+    assert!((3.0..10.0).contains(&flecks(&settled, Effect::Raise)));
+    assert!(settled.asked[0].pos.y > 1.2 * chest_height(kind));
+
+    let mut world = quiet();
+    let ahead = world.player.pos + world.player.forward() * 1.5;
+    let mut foe = Enemy::new(kind, false, 1, ahead);
+    foe.warded = true;
+    world.combat.enemies.push(foe);
+    assert_eq!(most(&mut world, Effect::Raise, 120), 0);
+    world.combat.enemies[0].marked = crate::combat::DEATH_MARK_TIME;
+    let motes = most(&mut world, Effect::Raise, 240);
+    assert!((1..=6).contains(&motes), "{motes}");
+}
+
+#[test]
+fn one_driven_into_a_wall_raises_dust_and_chips_and_into_another_only_dust() {
+    let kind = EnemyKind::Skeleton;
+    let slammed = |y| {
+        let pos = Vec2::new(3.5, y);
+        seen(&[Event::Slammed { kind, pos }])
+    };
+    let (wall, open) = (slammed(1.0 + kind.base().radius), slammed(2.5));
+    for p in [&wall, &open] {
+        assert!((8.0..60.0).contains(&flecks(p, Effect::Dust)));
+    }
+    assert!(flecks(&wall, Effect::Chip) >= 5.0);
+    assert_eq!(flecks(&open, Effect::Chip), 0.0);
+    // Off the near side of the stone and back into the room.
+    let chips = wall.asked.iter().find(|a| a.effect == Effect::Chip);
+    let chips = chips.expect("some were asked for");
+    assert!((1.0..1.15).contains(&chips.pos.z) && chips.dir.z > 0.5);
+}
+
+#[test]
+fn held_force_goes_out_off_whoever_the_blow_lands_on_and_more_of_it_the_more_there_was() {
+    let kind = EnemyKind::Ghoul;
+    let pos = Vec2::new(3.5, 2.5);
+    let most = Combat::new().fighter.pent_most();
+    let loosed = |damage| seen(&[Event::ForceLoosed { damage }, Event::Struck { kind, pos }]);
+    let (some, all) = (loosed(0.1 * most), loosed(most));
+    assert!(flecks(&some, Effect::Force) > 3.0);
+    assert!(flecks(&all, Effect::Force) > 1.5 * flecks(&some, Effect::Force));
+    assert!(flecks(&all, Effect::Force) < 20.0);
+    // On the side of it the player sees.
+    let at = all.asked[0].pos;
+    assert!(at.z > pos.y && at.z < 3.0, "{at}");
+}
+
+#[test]
+fn an_answered_blow_sparks_on_the_enemy_off_steel_and_not_off_bare_hands() {
+    let answer = Event::Countered {
+        kind: EnemyKind::Ghoul,
+        pos: Vec2::new(3.5, 2.5),
+    };
+    let steel = seen(&[answer]);
+    assert!(flecks(&steel, Effect::Spark) > 5.0);
+    assert!(steel.asked[0].pos.z > 2.5 && steel.asked[0].dir.z > 0.5);
+    let fists = Me {
+        steel: None,
+        rings: false,
+        ..me()
+    };
+    let bare = seen_by(&fists, &[answer]);
+    assert_eq!(flecks(&bare, Effect::Spark), 0.0);
+    assert!(flecks(&bare, Effect::Dust) > 0.0);
+}
+
+#[test]
+fn poison_taken_at_once_comes_out_in_a_gout_the_bigger_the_stronger_it_was() {
+    let kind = EnemyKind::Ghoul;
+    let pos = Vec2::new(3.5, 2.5);
+    let gout = |share| {
+        flecks(
+            &seen(&[Event::PoisonSpent { kind, pos, share }]),
+            Effect::Gout,
+        )
+    };
+    assert!(gout(0.2) > 8.0 && gout(1.0) > 1.8 * gout(0.2));
+    assert!(gout(1.0) < 36.0, "{}", gout(1.0));
+    // More than any dose of it going in.
+    let dose = seen(&[Event::Poisoned {
+        kind,
+        pos,
+        share: 1.0,
+    }]);
+    assert!(gout(0.2) > flecks(&dose, Effect::Poison));
+}
+
+#[test]
+fn a_shadowstep_leaves_dark_at_both_ends_and_one_that_failed_leaves_none() {
+    let from = Vec2::new(5.5, 5.5);
+    let landed = Event::SkillLanded {
+        skill: Skill::Shadowstep,
+        pos: from,
+    };
+    let near = |p: &Particles, at: Vec2| {
+        let shade = |a: &&super::super::Asked| a.effect == Effect::Shade;
+        let at_it = |a: &&super::super::Asked| Vec2::new(a.pos.x, a.pos.z).distance(at) < 0.6;
+        p.asked.iter().filter(shade).filter(at_it).count()
+    };
+    let stepped = seen(&[landed]);
+    assert!(near(&stepped, from) > 0 && near(&stepped, me().pos) > 0);
+    assert_eq!(stepped.asked.len(), 4, "nothing but the dark");
+    let refused = Event::SkillRefused {
+        skill: Skill::Shadowstep,
+        why: Refusal::Target,
+    };
+    assert!(seen(&[landed, refused]).asked.is_empty());
+    // As dark as anything there is, and no light at all.
+    let def = Effect::Shade.def();
+    assert_eq!(def.look, crate::particles::Look::Lit);
+    assert!(
+        def.colours
+            .iter()
+            .all(|&c| c & 0xff < 0x30 && c >> 16 < 0x30)
+    );
+}
+
 /// A quiet floor, for what the world does by itself.
 fn quiet() -> World {
     let mut world = World::with_class(Run::new(3), Class::Barbarian);

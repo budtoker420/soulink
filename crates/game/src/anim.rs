@@ -34,6 +34,12 @@ pub const HURT_TINT: Vec3 = Vec3::new(1.0, 0.3, 0.3);
 /// What something with all the poison in it that it can hold comes to: a
 /// sick green, over whatever else it is.
 pub const POISON_TINT: Vec3 = Vec3::new(0.5, 1.15, 0.4);
+/// What one with a Death Mark on it comes to: the pallor of a corpse, dim,
+/// grey and cold, where poison is a warmer green and brighter, and the raised are
+/// brighter again and have a light of their own.
+pub const MARK_TINT: Vec3 = Vec3::new(0.5, 0.74, 0.62);
+/// Seconds before a Death Mark runs out that it begins to fade.
+const MARK_FADES: f32 = 2.0;
 /// What a slain bloat's skin comes to as it is about to burst: lit sickly
 /// yellow-green from within.
 pub const SWELL_TINT: Vec3 = Vec3::new(1.75, 1.8, 0.75);
@@ -3919,6 +3925,27 @@ pub fn held(kind: EnemyKind, weapon: WeaponKind) -> Option<(usize, Mat4)> {
     Some((part::forearm(side), grip))
 }
 
+/// How strongly the Death Mark on `enemy` shows: 1 for most of its time,
+/// fading to 0 over the last [`MARK_FADES`] seconds of it, and 0 for one
+/// with none on it or one already falling.
+pub fn mark_strength(enemy: &Enemy) -> f32 {
+    if !enemy.is_marked() || !enemy.is_alive() {
+        return 0.0;
+    }
+    (enemy.marked / MARK_FADES).clamp(0.0, 1.0)
+}
+
+/// The top of `enemy`'s head in the world, wherever its pose has put that:
+/// `parts` are its own, from [`enemy_parts`]. As high over its neck as the
+/// top of the model it is drawn with stands over it.
+pub fn crown(enemy: &Enemy, parts: &[Mat4; part::COUNT]) -> Vec3 {
+    let model = model_of(enemy.kind);
+    let joints = models::joints(model).expect("every enemy kind is a posable model");
+    let scale = if enemy.elite { ELITE_SCALE } else { 1.0 };
+    let over = (models::bounds(model).1.y - joints.neck.y).max(0.0) * scale;
+    parts[part::HEAD].transform_point3(joints.neck) + Vec3::Y * over
+}
+
 /// Where and how each part of `enemy` is drawn at `time`, `alpha` of the
 /// way from its previous tick to its latest: a world transform for every
 /// [`part`], and the tint they all share. `seed` is anything that differs
@@ -3936,6 +3963,8 @@ pub fn enemy_parts(
         // The dead go dark.
         tint *= 1.0 - 0.85 * (t / DEATH_TIME).clamp(0.0, 1.0);
     } else {
+        // Under what else may be wrong with it, which must still be seen.
+        tint = tint.lerp(tint * MARK_TINT, mark_strength(enemy));
         if let Some(p) = enemy.swell_progress() {
             // The skin stretched thin, what is under it glowing through in
             // quickening throbs.
@@ -4373,6 +4402,35 @@ mod tests {
         let before = enemy_parts(&plain, 1.0, 0.0, 0).0[part::HEAD].transform_point3(j.neck);
         let after = parts[part::HEAD].transform_point3(j.neck);
         assert!(after.z > before.z + 0.03, "{before} to {after}");
+    }
+
+    #[test]
+    fn a_marked_enemy_is_pale_till_the_mark_fades_and_like_neither_the_poisoned_nor_the_raised() {
+        use crate::combat::DEATH_MARK_TIME;
+        let plain = enemy(EnemyKind::Ghoul, Mind::Idle);
+        let tint = |marked: f32| {
+            let mut e = plain.clone();
+            e.marked = marked;
+            enemy_parts(&e, 1.0, 0.0, 0).1
+        };
+        assert_eq!(tint(DEATH_MARK_TIME), MARK_TINT);
+        assert_eq!(tint(MARK_FADES), MARK_TINT);
+        let half = tint(MARK_FADES / 2.0);
+        assert!(half.x > MARK_TINT.x && half.x < 1.0, "{half}");
+        assert_eq!(tint(0.0), Vec3::ONE);
+        // Cold and dim, with more blue in it than red, where poison is the
+        // other way about and brighter than life, as the raised are.
+        assert!(MARK_TINT.max_element() < 1.0 && MARK_TINT.z > MARK_TINT.x);
+        assert!(POISON_TINT.y > 1.0 && POISON_TINT.z < POISON_TINT.x);
+        // A fallen one is marked no longer, to the eye.
+        let mut dead = plain.clone();
+        dead.marked = DEATH_MARK_TIME;
+        dead.mind = Mind::Dying { t: 0.0 };
+        assert_eq!(mark_strength(&dead), 0.0);
+        // A blow still flashes on it.
+        let mut hurt = plain;
+        (hurt.marked, hurt.hurt) = (DEATH_MARK_TIME, HURT_TIME);
+        assert_eq!(enemy_parts(&hurt, 1.0, 0.0, 0).1, HURT_TINT);
     }
 
     #[test]

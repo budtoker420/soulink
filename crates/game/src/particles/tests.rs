@@ -43,7 +43,7 @@ fn every_effect_is_listed_once_in_the_order_it_is_declared() {
         assert_eq!(effect as usize, i, "{effect:?}");
     }
     // The last declared; a new one after it is one more to list.
-    assert_eq!(Effect::ALL.len(), Effect::Char as usize + 1);
+    assert_eq!(Effect::ALL.len(), Effect::Gout as usize + 1);
 }
 
 #[test]

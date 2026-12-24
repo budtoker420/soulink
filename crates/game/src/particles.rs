@@ -178,12 +178,20 @@ pub enum Effect {
     /// Char off a floor that has been set alight, which lies there black
     /// about as long as the floor burns.
     Char,
+    /// The dark a Rogue steps through: scraps of shadow left hanging where
+    /// they were and where they are.
+    Shade,
+    /// The force a Monk held, going out in a blow: dull copper scraps flung
+    /// off whoever took it.
+    Force,
+    /// Poison taken all at once: a gout of it out of whoever had it in them.
+    Gout,
 }
 
 impl Effect {
     /// Every effect, in declaration order.
     #[cfg(test)]
-    pub const ALL: [Effect; 25] = [
+    pub const ALL: [Effect; 28] = [
         Effect::Blood,
         Effect::Bone,
         Effect::Ichor,
@@ -209,6 +217,9 @@ impl Effect {
         Effect::Gunsmoke,
         Effect::Cinder,
         Effect::Char,
+        Effect::Shade,
+        Effect::Force,
+        Effect::Gout,
     ];
 
     /// Its row. The colours are the art direction's (docs/ART.md 2.3) and
@@ -638,6 +649,54 @@ impl Effect {
                     seconds: 4.5,
                     wide: 2.0,
                 },
+            },
+            Effect::Shade => &EffectDef {
+                count: 12.0,
+                speed: (0.1, 0.55),
+                spread: 1.7,
+                from: 0.2,
+                gravity: -0.1,
+                drag: 2.0,
+                life: (0.35, 0.75),
+                size: (0.016, 0.030),
+                long: 1.2,
+                streak: 0.0,
+                gathers: 0.0,
+                colours: [0x1c1a1c, 0x2c282c, 0x121112],
+                look: Look::Lit,
+                landing: Landing::Gone,
+            },
+            Effect::Force => &EffectDef {
+                count: 7.0,
+                speed: (0.8, 2.2),
+                spread: 1.2,
+                from: 0.06,
+                gravity: 0.5,
+                drag: 3.0,
+                life: (0.2, 0.45),
+                size: (0.006, 0.012),
+                long: 1.0,
+                streak: 0.03,
+                gathers: 0.0,
+                colours: [0xc08058, 0x9c6444, 0xd89a70],
+                look: Look::Glow(1.1),
+                landing: Landing::Gone,
+            },
+            Effect::Gout => &EffectDef {
+                count: 13.0,
+                speed: (0.5, 1.9),
+                spread: 0.95,
+                from: 0.08,
+                gravity: 2.5,
+                drag: 0.8,
+                life: (0.45, 0.9),
+                size: (0.010, 0.022),
+                long: 1.3,
+                streak: 0.0,
+                gathers: 0.0,
+                colours: [0x7a9030, 0x5c6c24, 0x94a040],
+                look: Look::Glow(0.9),
+                landing: Landing::Gone,
             },
         }
     }

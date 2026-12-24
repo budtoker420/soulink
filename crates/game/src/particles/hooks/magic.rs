@@ -53,6 +53,9 @@ const GLIMMER: f32 = 2.5;
 /// round one calling up the dead.
 const GATHERING: f32 = 12.0;
 
+/// Motes a second off the head of an enemy a Death Mark is on.
+const MARKED: f32 = 1.5;
+
 /// Motes a second round a boss that has let the player go and is mending at
 /// home: some two dozen for all of its health. And how many more as it is
 /// whole again.
@@ -275,7 +278,8 @@ impl Particles {
 impl World {
     /// What magic goes on by itself near the player: enchanted things on the
     /// floor, Vigil mending them, the doors a sight elixir has shown, an
-    /// enemy working up to a spell or a call, and a boss mending at home.
+    /// enemy working up to a spell or a call, a Death Mark, and a boss mending
+    /// at home.
     pub(super) fn stir_magic(&mut self, near: impl Fn(Vec2) -> bool, dt: f32) {
         let (me, forward) = (self.player.pos, self.player.forward());
         let sighted = self.effects.sight_active();
@@ -325,6 +329,15 @@ impl World {
             let seen = e.pos.distance_squared(me) < FAR * FAR;
             if there && seen && out.due(MENDING, dt) {
                 out.mends(e.kind, e.pos);
+            }
+        }
+
+        for e in self.combat.enemies.iter().filter(|e| e.is_marked()) {
+            let seen = e.is_alive() && e.pos.distance_squared(me) < FAR * FAR;
+            if seen && out.due(MARKED, dt) {
+                let one = 1.0 / Effect::Raise.def().count;
+                let at = over(e.pos, 1.5 * chest_height(e.kind));
+                out.burst(Effect::Raise, at, Vec3::Y, one);
             }
         }
 

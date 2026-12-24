@@ -20,7 +20,10 @@ use engine::{
 };
 
 use crate::{
-    combat::{self, Enemy, EnemyKind, Fighter},
+    combat::{
+        self, Enemy, EnemyKind, Fighter, IRON_TIME, PENT_TIME, SECOND_NATURE_TIME, Swing,
+        UNSEEN_TIME,
+    },
     enchants::{self, Enchant, Worn},
     grid::TileGrid,
     growth::{LEVEL_UP_TIME, XpFeed},
@@ -1727,6 +1730,34 @@ const SKILL_DRAIN: f32 = 0.55;
 /// the light, as a trait's gauge brightens while it burns.
 const SKILL_LIT: Color = Color::rgb8(222, 178, 98);
 
+/// The bar of the time that what a skill left running has still to go, along
+/// the foot of its well: how high it is and the dark edge round it, at the
+/// design size, under a cooldown's seconds.
+const EFFECT_BAR: f32 = 3.0;
+const EFFECT_EDGE: f32 = 1.0;
+/// How high the bar of what is held is, over that one, at the design size.
+const EFFECT_HELD: f32 = 2.0;
+/// Air between the letter of a skill's key and the time left over it, at the
+/// design size. The word for it stands over the time as a rest's buff has
+/// its two lines ([`BUFF_LINE`]).
+const EFFECT_OVER_KEY: f32 = 3.0;
+
+/// The time a skill's effect has left: the brass its well is lit in.
+pub const LASTING: BarColors = BarColors {
+    fill: Color::rgb8(186, 146, 78),
+    lit: Color::rgb8(222, 178, 98),
+    shade: Color::rgb8(116, 88, 44),
+    track: Color::rgb8(26, 22, 14),
+};
+/// Force a Monk's Iron Body holds: dull copper, as it is seen to go out in
+/// (see [`crate::particles::Effect::Force`]).
+pub const HELD_FORCE: BarColors = BarColors {
+    fill: Color::rgb8(178, 104, 66),
+    lit: Color::rgb8(216, 142, 100),
+    shade: Color::rgb8(106, 58, 36),
+    track: Color::rgb8(27, 18, 13),
+};
+
 /// Where the skill wells go on a `w` x `h` screen with `shown` skills
 /// trained: bottom centre, right of the belt past the room it keeps for the
 /// sight elixir's mark, a small iron-framed well each in slot order, their
@@ -1783,6 +1814,38 @@ impl SkillsLayout {
             tw,
             th,
         )
+    }
+
+    /// Where what a skill left running is shown for the well framed by
+    /// `frame`: its word and under that the time left, centred over the
+    /// key's letter, which an open full map may cover for as long as it is
+    /// up; and at the foot of the well, where nothing does, the bar of what
+    /// is held and under it the bar of the time.
+    pub(crate) fn effect_rects(&self, frame: Rect, word: &str, time: &str) -> [Rect; 4] {
+        let s = self.scale;
+        let k = s as f32;
+        let lt = Lettering::plain(s);
+        let cx = (frame.x + frame.w / 2.0).round();
+        let line = |text: &str, y: f32| {
+            let tw = lt.width(text);
+            Rect::new(cx - (tw / 2.0).round(), y, tw, lt.height())
+        };
+        let key_y = frame.y - (SKILL_KEY_ABOVE + GLYPH_HEIGHT as f32) * k;
+        let time_y = key_y - EFFECT_OVER_KEY * k - lt.height();
+        let well = self.well(frame);
+        let edge = EFFECT_EDGE * k;
+        let bar = |foot: f32, high: f32| {
+            let high = high * k;
+            Rect::new(well.x + edge, foot - high, well.w - 2.0 * edge, high)
+        };
+        let left = bar(well.bottom() - edge, EFFECT_BAR);
+        let held = bar(left.y - edge, EFFECT_HELD);
+        [
+            line(word, time_y - BUFF_LINE * k),
+            line(time, time_y),
+            held,
+            left,
+        ]
     }
 
     /// Everything the wells may draw on: their frames, the frames' soft
@@ -1848,6 +1911,91 @@ pub(crate) fn skill_look(fighter: &Fighter, slot: usize) -> SkillLook {
     }
 }
 
+/// What a skill has left running, as its well shows it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct SkillEffect {
+    /// What the player has of it, in a word.
+    pub word: &'static str,
+    /// Seconds of it left.
+    pub left: f32,
+    /// How much of its whole time that is, 0 to 1.
+    pub share: f32,
+    /// Iron Body's: how much force is held against the most there can be, 0
+    /// to 1; `None` for none.
+    pub held: Option<f32>,
+    /// The bar is force's: Iron Body is over, and the time is how long what
+    /// it held is still held for.
+    pub spent: bool,
+}
+
+/// What `skill` has left running for `fighter`, if anything: Iron Body's few
+/// breaths ("IRON") and then, while it lasts, the force they left ("FORCE");
+/// Second Nature's while ("FREE"); a Shadowstep's moment ("UNSEEN"); and En
+/// Garde's blade up ("GUARD").
+pub(crate) fn skill_effect(fighter: &Fighter, skill: Skill) -> Option<SkillEffect> {
+    let running = |word, left: f32, whole: f32| {
+        // Less than nothing left, or a time that is no number, is none.
+        (left > 0.0).then(|| SkillEffect {
+            word,
+            left,
+            share: share(left, whole),
+            held: None,
+            spent: false,
+        })
+    };
+    match skill {
+        Skill::IronBody => {
+            let held = (fighter.pent > 0.0).then(|| share(fighter.pent, fighter.pent_most()));
+            running("IRON", fighter.iron, IRON_TIME)
+                .or_else(|| {
+                    held?;
+                    running("FORCE", fighter.pent_left, PENT_TIME)
+                        .map(|e| SkillEffect { spent: true, ..e })
+                })
+                .map(|e| SkillEffect { held, ..e })
+        }
+        Skill::SecondNature => running("FREE", fighter.nature, SECOND_NATURE_TIME),
+        Skill::Shadowstep => running("UNSEEN", fighter.unseen, UNSEEN_TIME),
+        Skill::EnGarde if fighter.is_on_guard() => {
+            let whole = fighter.swing_times().0;
+            let Swing::WindingUp { t } = fighter.swing else {
+                return None;
+            };
+            running("GUARD", whole - t, whole)
+        }
+        _ => None,
+    }
+}
+
+/// Draws `effect` on the well of `l` framed by `frame`: its word and the
+/// time left over the key, as a rest's buff has them, and a bar along the
+/// foot of the well that runs out with it; and while force is held, a second
+/// bar over that one, as full as the force is of the most that can be. Once
+/// only the force is left, all of it is in the force's copper.
+fn draw_skill_effect(ui: &mut Ui, l: &SkillsLayout, frame: Rect, effect: &SkillEffect) {
+    let s = l.scale;
+    let k = s as f32;
+    let time = rest_time(effect.left);
+    let [word, clock, held, left] = l.effect_rects(frame, effect.word, &time);
+    let colors = if effect.spent { HELD_FORCE } else { LASTING };
+    let lt = Lettering::plain(s);
+    let shadow = Color::rgb8(12, 11, 9).with_alpha(0.8);
+    for (r, color, text) in [(word, colors.lit, effect.word), (clock, TEXT, &time)] {
+        lt.draw(ui, r.x + k, r.y + k, shadow, text);
+        lt.draw(ui, r.x, r.y, color, text);
+    }
+    let edge = -EFFECT_EDGE * k;
+    let mut bar = |r: Rect, fill: f32, colors: BarColors| {
+        let out = r.inset(edge);
+        ui.rect(out.x, out.y, out.w, out.h, GROOVE);
+        bar_fill(ui, r, fill, colors, k);
+    };
+    bar(left, effect.share, colors);
+    if let Some(force) = effect.held {
+        bar(held, force, HELD_FORCE);
+    }
+}
+
 /// The trained skills of `fighter`, in slot order: each slot that has one.
 fn shown_skills(fighter: &Fighter) -> Vec<(usize, Skill)> {
     fighter
@@ -1864,7 +2012,9 @@ fn shown_skills(fighter: &Fighter) -> Vec<(usize, Skill)> {
 /// down, the picture is dimmed and shaded over from the top, the shade
 /// draining away as it comes back, with the seconds left over it; refused
 /// for want of stamina, mana or the right thing in hand, it is dimmed; under
-/// way, its well is lit. A slot with nothing trained is not drawn, so a
+/// way, its well is lit. While what a skill left behind it is running (see
+/// [`skill_effect`]) the edge of its well stays lit, a bar at its foot runs
+/// out, and the word for it and the time left are over the key. A slot with nothing trained is not drawn, so a
 /// character with no skills draws nothing here.
 pub fn draw_skills(ui: &mut Ui, fighter: &Fighter) {
     let shown = shown_skills(fighter);
@@ -1876,9 +2026,10 @@ pub fn draw_skills(ui: &mut Ui, fighter: &Fighter) {
     let l = SkillsLayout::new(ui.width(), ui.height(), shown.len());
     for (&(slot, skill), &frame) in shown.iter().zip(&l.frames) {
         let look = skill_look(fighter, slot);
+        let effect = skill_effect(fighter, skill);
         metal_frame(ui, frame, k);
         let well = l.well(frame);
-        let edge = if look == SkillLook::Acting {
+        let edge = if look == SkillLook::Acting || effect.is_some() {
             SKILL_LIT
         } else {
             GROOVE
@@ -1931,6 +2082,9 @@ pub fn draw_skills(ui: &mut Ui, fighter: &Fighter) {
         let r = l.key_rect(frame, key);
         let cx = (frame.x + frame.w / 2.0).round();
         ui.text_centered(cx, r.y, s, key_color, key);
+        if let Some(effect) = &effect {
+            draw_skill_effect(ui, &l, frame, effect);
+        }
     }
 }
 
@@ -3232,6 +3386,33 @@ mod tests {
             for shown in 1..=SLOTS {
                 let l = SkillsLayout::new(w, h, shown);
                 let what = format!("{w}x{h} with {shown}");
+                // What a skill left running, at its widest, on any of them.
+                // An open full map may cover its words, and nothing else
+                // does; its bars are inside the well, which nothing covers.
+                let rests = RestLayout::new(w, h).parts();
+                let others = others.iter().filter(|(other, _)| *other != "full map");
+                let others: Vec<_> = others.chain(&rests[..2]).collect();
+                for &frame in &l.frames {
+                    for word in EFFECT_WORDS {
+                        let [name, time, held, left] = l.effect_rects(frame, word, "0:08");
+                        let words = union(name, time).inset(-k);
+                        assert!(screen.encloses(&words), "{what}: {word}");
+                        for (other, o) in &others {
+                            assert!(!words.overlaps(o), "{what}: {word} on the {other}");
+                        }
+                        let key = l.key_rect(frame, KEY_NAMES[0]);
+                        assert!(name.bottom() < time.y && time.bottom() < key.y);
+                        assert!(name.w < frame.w + SKILL_GAP * k, "{what}: {word}");
+                        assert!((words.center().x - frame.center().x).abs() <= 1.5);
+                        // At the foot of the well, one over the other, under
+                        // a cooldown's seconds.
+                        let bars = union(held, left).inset(-k);
+                        assert!(l.well(frame).encloses(&bars), "{what}: {bars:?}");
+                        assert!(held.bottom() < left.y, "{what}");
+                        let seconds = l.seconds_rect(frame, &cooldown_text(99.0));
+                        assert!(seconds.bottom() <= bars.y, "{what}: {seconds:?} {bars:?}");
+                    }
+                }
                 assert_eq!(l.frames.len(), shown);
                 let bounds = l.bounds(k).expect("something shown");
                 assert!(screen.encloses(&bounds), "{what}: off screen {bounds:?}");
@@ -3334,6 +3515,86 @@ mod tests {
         }
         assert_eq!(cooldown_text(1e9), "99");
         assert_eq!(cooldown_text(f32::INFINITY), "99");
+    }
+
+    /// Every word [`skill_effect`] may put over a well.
+    const EFFECT_WORDS: [&str; 5] = ["IRON", "FORCE", "FREE", "UNSEEN", "GUARD"];
+
+    #[test]
+    fn what_a_skill_left_running_is_told_over_its_well_until_it_is_done() {
+        // Nobody has anything running who has done nothing.
+        for skill in Skill::ALL {
+            assert_eq!(skill_effect(&Fighter::default(), skill), None, "{skill:?}");
+        }
+        let told = |f: &Fighter, skill| {
+            let e = skill_effect(f, skill).expect("something running");
+            assert!(EFFECT_WORDS.contains(&e.word), "{}", e.word);
+            (e.word, e.left, e.share)
+        };
+        let mut f = skilled([Some(Skill::PalmStrike), Some(Skill::IronBody)]);
+        // Iron Body: its breaths, the force under them, and then the force.
+        f.iron = IRON_TIME / 2.0;
+        assert_eq!(told(&f, Skill::IronBody), ("IRON", IRON_TIME / 2.0, 0.5));
+        assert_eq!(skill_effect(&f, Skill::IronBody).unwrap().held, None);
+        (f.pent, f.pent_left) = (f.pent_most() / 4.0, PENT_TIME);
+        let up = skill_effect(&f, Skill::IronBody).unwrap();
+        assert!(up.word == "IRON" && !up.spent);
+        assert!((up.held.unwrap() - 0.25).abs() < 1e-3);
+        f.iron = 0.0;
+        assert_eq!(told(&f, Skill::IronBody), ("FORCE", PENT_TIME, 1.0));
+        let over = skill_effect(&f, Skill::IronBody).unwrap();
+        assert!(over.spent && over.held == up.held);
+        assert_eq!(skill_effect(&f, Skill::PalmStrike), None, "each its own");
+        // Gone out in a blow.
+        (f.pent, f.pent_left) = (0.0, 0.0);
+        assert_eq!(skill_effect(&f, Skill::IronBody), None);
+
+        f.nature = SECOND_NATURE_TIME;
+        let free = told(&f, Skill::SecondNature);
+        assert_eq!(free, ("FREE", SECOND_NATURE_TIME, 1.0));
+        f.unseen = UNSEEN_TIME / 2.0;
+        let unseen = told(&f, Skill::Shadowstep);
+        assert_eq!(unseen, ("UNSEEN", UNSEEN_TIME / 2.0, 0.5));
+        // En Garde while the blade is up, and not in its recovery.
+        f.acting = Some(Skill::EnGarde);
+        let whole = f.swing_times().0;
+        f.swing = Swing::WindingUp { t: whole / 4.0 };
+        let (word, left, share) = told(&f, Skill::EnGarde);
+        assert!(word == "GUARD" && (left - 0.75 * whole).abs() < 1e-4);
+        assert!((share - 0.75).abs() < 1e-4);
+        f.swing = Swing::Recovering { t: 0.0 };
+        assert_eq!(skill_effect(&f, Skill::EnGarde), None);
+        // A clock that is no number says nothing.
+        f.nature = f32::NAN;
+        assert_eq!(skill_effect(&f, Skill::SecondNature), None);
+    }
+
+    #[test]
+    fn an_effect_is_drawn_over_its_well_whatever_state_that_is_in() {
+        let count = |f: &Fighter, (w, h): (u32, u32)| {
+            let mut ui = Ui::new(w, h);
+            draw_skills(&mut ui, f);
+            ui.quad_count()
+        };
+        for size in HUD_SIZES {
+            for cooling in [0.0, 12.0] {
+                let mut f = skilled([None, Some(Skill::IronBody)]);
+                (f.cooldowns[1], f.cooldown_lengths[1]) = (cooling, 20.0);
+                let look = skill_look(&f, 1);
+                let plain = count(&f, size);
+                f.iron = IRON_TIME;
+                let up = count(&f, size);
+                (f.pent, f.pent_left) = (f.pent_most(), PENT_TIME);
+                let holding = count(&f, size);
+                assert!(plain < up && up < holding, "{plain} {up} {holding}");
+                // The well tells of the key as it did.
+                assert_eq!(skill_look(&f, 1), look);
+                (f.iron, f.pent, f.pent_left) = (0.0, 0.0, 0.0);
+                assert_eq!(count(&f, size), plain);
+            }
+        }
+        // The force is not to be taken for time.
+        assert_ne!(LASTING.fill, HELD_FORCE.fill);
     }
 
     #[test]

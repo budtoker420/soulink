@@ -15,7 +15,7 @@ use crate::{
     items::{AttackKind, Consumable, OffHandKind, Slot},
     models::{self, PORTAL_CENTRE, SCONCE_FLAME_BASE},
     player::EYE_HEIGHT,
-    skills::Skill,
+    skills::{Refusal, Skill},
     town::{FixtureKind, PORTAL_OPEN_TIME},
     world::{Used, World},
 };
@@ -57,6 +57,14 @@ const LOW: f32 = 0.42;
 const BULK: f32 = 0.26;
 /// How far in front of the eye a blow is met on the guard.
 const GUARD: f32 = 0.5;
+
+/// The heights a Shadowstep leaves its dark hanging at where the Rogue was:
+/// as a body stood there. And where they come out of it, how far ahead of
+/// them and how far to either side, so that it frames the back they are put
+/// behind and does not hide it.
+const SHADE_HIGH: [f32; 2] = [0.25, 0.6];
+const SHADE_AHEAD: f32 = 0.45;
+const SHADE_ASIDE: f32 = 0.28;
 
 /// How high the middle of an enemy's shield is held.
 const SHIELD_HIGH: f32 = 0.6;
@@ -115,6 +123,21 @@ struct Me {
     iron: bool,
 }
 
+impl Me {
+    /// The way to `pos` from where they stand, as a unit vector: the way they
+    /// look, to where they stand themselves.
+    fn toward(&self, pos: Vec2) -> Vec2 {
+        (pos - self.pos).try_normalize().unwrap_or(self.forward)
+    }
+
+    /// The side the player sees of a `kind` at `pos`, at the height a blow
+    /// takes it.
+    fn near_side(&self, kind: EnemyKind, pos: Vec2) -> Vec3 {
+        let out = kind.base().radius * 0.7;
+        over(pos - self.toward(pos) * out, chest_height(kind))
+    }
+}
+
 impl Particles {
     /// Throws what the fight's `events` of this tick call for.
     fn see(&mut self, events: &[Event], grid: &impl TileGrid, combat: &Combat, me: &Me) {
@@ -141,7 +164,7 @@ impl Particles {
         }
         self.see_enchants(events, grid, combat, me);
         let mut whirled = false;
-        for event in events {
+        for (i, event) in events.iter().enumerate() {
             match *event {
                 Event::EnemyBurst { kind, pos } => {
                     let at = over(pos, chest_height(kind));
@@ -220,6 +243,72 @@ impl Particles {
                     let at = over(pos, 0.7 * chest_height(kind));
                     self.burst(Effect::Raise, at, Vec3::Y, 0.8);
                 }
+                // One of the raised unbound: the light that held it up let go
+                // from the floor to the head, and the body with it. (The
+                // reach of it is the flash's to show.)
+                Event::AllyBurst { kind, pos } => {
+                    let high = chest_height(kind);
+                    self.burst(Effect::Raise, over(pos, high), Vec3::Y, 1.2);
+                    self.burst(kind.def().sheds, over(pos, high), Vec3::Y, 1.5);
+                    self.burst(Effect::Raise, over(pos, 0.1), Vec3::Y, 0.8);
+                }
+                // A few motes off the head a Death Mark comes down on.
+                Event::Marked { kind, pos } => {
+                    let at = over(pos, 1.4 * chest_height(kind));
+                    self.burst(Effect::Raise, at, Vec3::Y, 0.3);
+                }
+                Event::Slammed { kind, pos } => self.slammed(kind, pos, grid, me),
+                // The force goes out in the blow that lands next.
+                Event::ForceLoosed { damage } => {
+                    let whom = events[i..].iter().find_map(|e| match *e {
+                        Event::Struck { kind, pos } => Some((kind, pos)),
+                        _ => None,
+                    });
+                    let most = combat.fighter.pent_most().max(1.0);
+                    let strength = 0.8 + 1.4 * (damage / most).clamp(0.0, 1.0);
+                    let (at, dir) = match whom {
+                        Some((kind, pos)) => (me.near_side(kind, pos), me.toward(pos)),
+                        None => (over(me.pos + me.forward * BEFORE, LOW), me.forward),
+                    };
+                    self.burst(Effect::Force, at, over(dir, 0.4), strength);
+                }
+                // The answer's point going in: sparks off steel, back along
+                // the blade. A bare hand only knocks the dust off.
+                Event::Countered { kind, pos } => {
+                    let at = me.near_side(kind, pos);
+                    let back = over(-me.toward(pos), 0.5);
+                    if me.steel.is_some() {
+                        self.burst(Effect::Spark, at, back, 1.5);
+                    } else {
+                        self.burst(Effect::Dust, at, back, 0.8);
+                    }
+                }
+                // All the poison out at once, towards whoever drew it, and
+                // what is left of it hanging.
+                Event::PoisonSpent { kind, pos, share } => {
+                    let at = me.near_side(kind, pos);
+                    let share = share.clamp(0.0, 1.0);
+                    let out = over(-me.toward(pos), 0.9);
+                    self.burst(Effect::Gout, at, out, 0.8 + 1.6 * share);
+                    self.burst(Effect::Poison, at, Vec3::Y, 1.0 + share);
+                }
+                // One that came to nothing has gone nowhere.
+                Event::SkillLanded {
+                    skill: Skill::Shadowstep,
+                    pos,
+                } if !events.contains(&Event::SkillRefused {
+                    skill: Skill::Shadowstep,
+                    why: Refusal::Target,
+                }) =>
+                {
+                    for high in SHADE_HIGH {
+                        self.burst(Effect::Shade, over(pos, high), Vec3::Y, 1.0);
+                    }
+                    for side in [-SHADE_ASIDE, SHADE_ASIDE] {
+                        let at = me.pos + me.forward * SHADE_AHEAD + me.forward.perp() * side;
+                        self.burst(Effect::Shade, over(at, LOW), Vec3::Y, 0.4);
+                    }
+                }
                 // Poison taking hold, more with every dose, and at its work.
                 Event::Poisoned { kind, pos, share } => {
                     let at = over(pos, chest_height(kind));
@@ -283,6 +372,22 @@ impl Particles {
                 }
                 _ => {}
             }
+        }
+    }
+
+    /// A `kind` at `pos` that a Palm Strike of `me` drove back, stopped short:
+    /// dust off it and round its feet, and chips off the wall at its back, if
+    /// it was a wall that stopped it.
+    fn slammed(&mut self, kind: EnemyKind, pos: Vec2, grid: &impl TileGrid, me: &Me) {
+        let (dir, radius) = (me.toward(pos), kind.base().radius);
+        let back = pos + dir * radius * 0.6;
+        let high = chest_height(kind);
+        self.burst(Effect::Dust, over(back, high), over(-dir, 0.6), 2.4);
+        self.round(Effect::Dust, pos, radius, 0.05, 0.3);
+        // As far as an elite's bulk, and a little more.
+        if let Some(far) = wall_ahead(grid, pos, dir, radius * 1.3 + 0.15) {
+            let at = pos + dir * far;
+            self.burst(Effect::Chip, over(at, 1.2 * high), over(-dir, 0.5), 2.0);
         }
     }
 
