@@ -5,7 +5,8 @@
 //! right, the arrival banner and prompts, the character's experience and
 //! level, the gauge of a trait that keeps a count over the level and over
 //! that the enchants worn that keep one too, their
-//! purse under the minimap, and a matching bar for the enemy
+//! purse under the minimap, the two rests and the buff they leave in the
+//! bottom right corner, and a matching bar for the enemy
 //! in the player's sights at the top centre (art direction 2.6).
 //!
 //! Everything is built from the UI layer's flat rectangles and bitmap text.
@@ -26,7 +27,8 @@ use crate::{
     inventory_icons::{self as icons, Style},
     inventory_ui::{Rect, rarity_color},
     items::{BELT_SIZE, Character, Consumable, Inventory, Item, Place, Slot},
-    potions, sigils,
+    pixel_art::{self, Inks},
+    potions, rest, sigils,
     skills::{KEY_NAMES, Refusal, SLOTS, Skill},
     textures::panels,
     trim,
@@ -1401,11 +1403,298 @@ pub fn draw_belt(ui: &mut Ui, inventory: &Inventory, sight_left: f32) {
     }
 }
 
-/// Resting, on the HUD (spec 4.2a): the buff that counts with its time
-/// left, which rests are still to be had here, a rest key's hold filling,
-/// and a rest under way.
-// STAND-IN: nothing is drawn yet.
-pub fn draw_rest(_ui: &mut Ui, _view: &crate::rest::RestView) {}
+/// The inside of a rest's well, at the design size: its mark
+/// ([`icons::art`]) a pixel to each of its own, with one to spare round it.
+/// Half a skill well's, for something that is not the fight's.
+const REST_WELL: f32 = REST_ART + 2.0;
+/// Pixels across (and down) a rest's mark.
+const REST_ART: f32 = 16.0;
+/// Air between the buff's mark and the key letters under it, at the design
+/// size.
+const BUFF_OVER_KEYS: f32 = 6.0;
+/// The box round the buff's picture, at the design size: the picture, one
+/// to spare and a line.
+const BUFF_BOX: f32 = REST_ART + 4.0;
+/// Air between that box and the words beside it, at the design size.
+const BUFF_GAP: f32 = 4.0;
+/// From the top of the buff's name to the top of its time, at the design
+/// size.
+const BUFF_LINE: f32 = 11.0;
+/// The top of the name over the bar a held rest key fills, up from the
+/// bottom of the screen at the design size: just under the prompt.
+const HOLD_UP: f32 = 112.0;
+/// Air from the foot of that name to the bar's frame, at the design size.
+const HOLD_GAP: f32 = 3.0;
+/// The width and height of that bar, at the design size.
+const HOLD_BAR_W: f32 = 120.0;
+const HOLD_BAR_H: f32 = 4.0;
+/// The dark shape a rest's mark is once the rest is spent.
+const REST_SPENT: Color = Color::rgb8(46, 42, 36);
+
+/// A rest key held down: firelight, redder than the stamina's ochre and
+/// quieter than rage let loose.
+pub const HOLDING: BarColors = BarColors {
+    fill: Color::rgb8(172, 116, 60),
+    lit: Color::rgb8(212, 156, 92),
+    shade: Color::rgb8(112, 72, 34),
+    track: Color::rgb8(26, 19, 13),
+};
+
+/// The colour of a rest's buff, here and on the character sheet: Rested in
+/// the dull amber of a low fire, Well Rested in brass that catches the
+/// light.
+pub(crate) const fn rest_color(kind: rest::Kind) -> Color {
+    match kind {
+        rest::Kind::Short => Color::rgb8(186, 142, 92),
+        rest::Kind::Long => SKILL_LIT,
+    }
+}
+
+/// The picture that stands for a rest and for its buff.
+fn rest_art(kind: rest::Kind) -> &'static icons::art::Mark {
+    match kind {
+        rest::Kind::Short => &icons::art::LOW_FIRE,
+        rest::Kind::Long => &icons::art::NIGHT,
+    }
+}
+
+/// Draws a rest's picture with its top-left at (`x`, `y`), `k` pixels to
+/// each of its own.
+fn draw_rest_art(ui: &mut Ui, kind: rest::Kind, x: f32, y: f32, k: f32, style: Style) {
+    let inks = Inks {
+        accent: Color::TRANSPARENT,
+        liquid: Color::TRANSPARENT,
+    };
+    pixel_art::draw(ui, rest_art(kind), x, y, k, style, &inks);
+}
+
+/// Time left of a rest's buff as the player is shown it, in minutes and
+/// seconds: "4:32". The last sliver of a second is a whole one.
+pub(crate) fn rest_time(left: f32) -> String {
+    let left = left.max(0.0).ceil() as u32;
+    format!("{}:{:02}", left / 60, left % 60)
+}
+
+/// What the player reads with their eyes shut.
+fn resting_text(kind: rest::Kind) -> &'static str {
+    match kind {
+        rest::Kind::Short => "RESTING",
+        rest::Kind::Long => "SLEEPING",
+    }
+}
+
+/// How a rest's well looks now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RestLook {
+    /// Still to be had here.
+    Ready,
+    /// Its key is held down: lit.
+    Held,
+    /// Taken already on this floor or in this layer, or not to be had where
+    /// the player stands ([Town]): a dark shape of itself.
+    Spent,
+}
+
+/// How the well of `kind` of rest looks in `view`.
+pub(crate) fn rest_look(view: &rest::RestView, kind: rest::Kind) -> RestLook {
+    if view.hold.is_some_and(|(held, _)| held == kind) {
+        RestLook::Held
+    } else if view.ready[kind.index()] {
+        RestLook::Ready
+    } else {
+        RestLook::Spent
+    }
+}
+
+/// Where resting goes on a `w` x `h` screen: the two rests in small wells
+/// in the bottom right corner, their feet level with the vitals' and the
+/// skills', the buff that counts over them; a held key's bar in the middle
+/// between the prompt and the belt; and the word for a rest under way in
+/// the middle of the dark.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct RestLayout {
+    /// Each rest's iron frame, [`rest::Kind::index`] first.
+    pub frames: [Rect; 2],
+    /// The top of the buff's box, and the right end of its words.
+    buff_y: f32,
+    right: f32,
+    /// The held key's bar, without its frame.
+    pub hold: Rect,
+    screen: (f32, f32),
+    scale: u32,
+}
+
+impl RestLayout {
+    pub(crate) fn new(w: u32, h: u32) -> Self {
+        let scale = scale_for(w, h);
+        let k = scale as f32;
+        let (sw, sh) = (w as f32, h as f32);
+        let side = (REST_WELL + 2.0 * SKILL_RIM) * k;
+        let right = sw - MARGIN * k;
+        let y = sh - MARGIN * k - side;
+        let step = side + SKILL_GAP * k;
+        let frames = [step, 0.0].map(|back| Rect::new(right - side - back, y, side, side));
+        let keys_y = y - (SKILL_KEY_ABOVE + GLYPH_HEIGHT as f32) * k;
+        let bar_y = sh - (HOLD_UP - GLYPH_HEIGHT as f32 - HOLD_GAP - BORDER) * k;
+        Self {
+            frames,
+            buff_y: keys_y - (BUFF_OVER_KEYS + BUFF_BOX) * k,
+            right,
+            hold: Rect::new(
+                ((sw - HOLD_BAR_W * k) / 2.0).round(),
+                bar_y,
+                HOLD_BAR_W * k,
+                HOLD_BAR_H * k,
+            ),
+            screen: (sw, sh),
+            scale,
+        }
+    }
+
+    /// Where the letter of `kind`'s key goes: centred over its well, as a
+    /// skill's is.
+    pub(crate) fn key_rect(&self, kind: rest::Kind) -> Rect {
+        let k = self.scale as f32;
+        let frame = self.frames[kind.index()];
+        let (tw, th) = text_size(self.scale, kind.def().key_name);
+        let cx = (frame.x + frame.w / 2.0).round();
+        let y = frame.y - (SKILL_KEY_ABOVE + GLYPH_HEIGHT as f32) * k;
+        Rect::new(cx - (tw as f32 / 2.0).round(), y, tw as f32, th as f32)
+    }
+
+    /// Where `kind`'s buff goes with `time` left, as [`rest_time`] gives
+    /// it: the box round its picture, its name, and the time under that.
+    pub(crate) fn buff_rects(&self, kind: rest::Kind, time: &str) -> [Rect; 3] {
+        let k = self.scale as f32;
+        let (label, plain) = (Lettering::label(self.scale), Lettering::plain(self.scale));
+        let (nw, tw) = (label.width(kind.def().buff), plain.width(time));
+        let y = self.buff_y;
+        let side = BUFF_BOX * k;
+        let x = self.right - nw.max(tw) - BUFF_GAP * k - side;
+        [
+            Rect::new(x, y, side, side),
+            Rect::new(self.right - nw, y, nw, label.height()),
+            Rect::new(self.right - tw, y + BUFF_LINE * k, tw, plain.height()),
+        ]
+    }
+
+    /// Where the name of a rest whose key is held goes, over the bar.
+    pub(crate) fn hold_name_rect(&self, kind: rest::Kind) -> Rect {
+        let lt = Lettering::label(self.scale);
+        let tw = lt.width(kind.def().name);
+        let y = self.screen.1 - HOLD_UP * self.scale as f32;
+        let x = (self.screen.0 / 2.0).round() - (tw / 2.0).round();
+        Rect::new(x, y, tw, lt.height())
+    }
+
+    /// Where the word for a rest of `kind` under way goes.
+    pub(crate) fn resting_rect(&self, kind: rest::Kind) -> Rect {
+        let lt = Lettering::title(self.scale);
+        let (tw, th) = (lt.width(resting_text(kind)), lt.height());
+        let (sw, sh) = self.screen;
+        let x = (sw / 2.0).round() - (tw / 2.0).round();
+        Rect::new(x, ((sh - th) / 2.0).round(), tw, th)
+    }
+
+    /// Everything resting may draw on, piece by piece: the wells with their
+    /// soft shadows and keys, the buff at its widest, the held key's name
+    /// and framed bar with its end caps, and the word for a rest under way.
+    #[cfg(test)]
+    pub(crate) fn parts(&self) -> [(&'static str, Rect); 4] {
+        use rest::Kind;
+        let k = self.scale as f32;
+        let widest = |rects: Vec<Rect>| rects.into_iter().reduce(union).unwrap_or(Rect::ZERO);
+        let wells =
+            Kind::ALL.map(|kind| union(self.frames[kind.index()].inset(-k), self.key_rect(kind)));
+        let buffs = Kind::ALL.map(|kind| self.buff_rects(kind, "10:00"));
+        let mut hold = Kind::ALL.map(|kind| self.hold_name_rect(kind)).to_vec();
+        hold.push(self.hold.inset(-(BORDER + 3.0) * k));
+        let words = Kind::ALL.map(|kind| self.resting_rect(kind));
+        [
+            ("rests' wells", widest(wells.to_vec())),
+            ("buff", widest(buffs.concat())),
+            ("held key", widest(hold)),
+            ("resting", widest(words.to_vec())),
+        ]
+    }
+}
+
+/// Resting, on the HUD (spec 4.2a). Always, in the bottom right corner, a
+/// small well for each rest with its key over it: its picture while it is
+/// still to be had here, a dark shape of it once it is spent, and in
+/// [Town], where there is none. Over them, while a buff counts, its
+/// picture, name and time left, Well Rested the brighter of the two. While
+/// a rest key is held, the rest's name over a bar filling to where it
+/// begins, and its well lit. During a rest, a word in the middle of the
+/// dark that comes and goes with the eyes.
+pub fn draw_rest(ui: &mut Ui, view: &rest::RestView) {
+    let s = scale(ui);
+    let k = s as f32;
+    let l = RestLayout::new(ui.width(), ui.height());
+    for kind in rest::Kind::ALL {
+        let frame = l.frames[kind.index()];
+        let look = rest_look(view, kind);
+        metal_frame(ui, frame, k);
+        let well = frame.inset(SKILL_RIM * k);
+        let edge = if look == RestLook::Held {
+            SKILL_LIT
+        } else {
+            GROOVE
+        };
+        groove(ui, well, k, edge);
+        ui.rect(well.x, well.y, well.w, well.h, WELL);
+        let (style, key) = match look {
+            RestLook::Held => (Style::Full, TEXT),
+            RestLook::Ready => (Style::Full, TEXT_DIM),
+            RestLook::Spent => (Style::Mono(REST_SPENT), KEY_EMPTY),
+        };
+        draw_rest_art(ui, kind, well.x + k, well.y + k, k, style);
+        let r = l.key_rect(kind);
+        ui.text(r.x, r.y, s, key, kind.def().key_name);
+    }
+
+    if let Some((kind, left)) = view.buff
+        && left > 0.0
+    {
+        let time = rest_time(left);
+        let [icon, name, clock] = l.buff_rects(kind, &time);
+        let color = rest_color(kind);
+        let (edge, time_color) = match kind {
+            rest::Kind::Short => (RULE, TEXT_DIM),
+            rest::Kind::Long => (color, TEXT),
+        };
+        ui.rect(icon.x, icon.y, icon.w, icon.h, WELL.with_alpha(0.7));
+        ui.rect_outline(icon.x, icon.y, icon.w, icon.h, k, edge);
+        draw_rest_art(ui, kind, icon.x + 2.0 * k, icon.y + 2.0 * k, k, Style::Full);
+        Lettering::label(s).draw(ui, name.x, name.y, color, kind.def().buff);
+        Lettering::plain(s).draw(ui, clock.x, clock.y, time_color, &time);
+    }
+
+    if let Some((kind, fill)) = view.hold {
+        let r = l.hold_name_rect(kind);
+        let lt = Lettering::label(s);
+        let shadow = Color::rgb8(12, 11, 9).with_alpha(0.7);
+        lt.draw(ui, r.x + k, r.y + k, shadow, kind.def().name);
+        lt.draw(ui, r.x, r.y, TEXT, kind.def().name);
+        let bar = Bar {
+            height: HOLD_BAR_H,
+            fill,
+            colors: HOLDING,
+            alarm: false,
+        };
+        let (x, y) = (l.hold.x - BORDER * k, l.hold.y - BORDER * k);
+        framed_bars(ui, x, y, HOLD_BAR_W, &[bar], k);
+    }
+
+    if let Some((kind, through)) = view.resting {
+        let shut = rest::settled(kind, through * kind.def().takes);
+        if shut > 0.0 {
+            let r = l.resting_rect(kind);
+            let color = TEXT_DIM.with_alpha(shut);
+            Lettering::title(s).draw(ui, r.x, r.y, color, resting_text(kind));
+        }
+    }
+}
 
 /// A skill well's inside, at the design size: a sigil at two pixels to
 /// each of its own, filling it.
@@ -1911,7 +2200,11 @@ pub(crate) fn level_up_bounds(w: u32, h: u32, level: u32) -> Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{grid::AsciiGrid, items::WeaponKind};
+    use crate::{
+        grid::AsciiGrid,
+        items::WeaponKind,
+        rest::{Kind, RestView},
+    };
 
     fn enemy_at(kind: EnemyKind, x: f32, y: f32) -> Enemy {
         Enemy::new(kind, false, 1, Vec2::new(x, y))
@@ -3100,6 +3393,223 @@ mod tests {
         (f.cooldowns[0], f.cooldown_lengths[0]) = (1e-4, 8.0);
         let nearly = count(&f, size);
         assert!(winded < nearly && nearly < cooling, "{nearly}");
+    }
+
+    /// Nothing of resting to show but two rests still to be had.
+    fn both_ready() -> RestView {
+        RestView {
+            ready: [true; 2],
+            ..RestView::default()
+        }
+    }
+
+    /// How many quads resting draws for `view`.
+    fn rest_quads(view: &RestView, (w, h): (u32, u32)) -> usize {
+        let mut ui = Ui::new(w, h);
+        draw_rest(&mut ui, view);
+        ui.quad_count()
+    }
+
+    #[test]
+    fn resting_clears_the_rest_of_the_hud_at_every_size() {
+        let long = "Taken: Greater Health Potion of the Deep Halls, and more";
+        let label = "Layer 12  Floor 5/5";
+        for (w, h) in HUD_SIZES {
+            let k = scale_for(w, h) as f32;
+            let screen = Rect::new(0.0, 0.0, w as f32, h as f32);
+            let vitals = VitalsLayout::new(w, h);
+            let [well, caps, numbers] = vitals.parts(k);
+            let mut others = vec![
+                ("weapon well", well),
+                ("vitals' bars", caps),
+                ("vitals' numbers", numbers),
+                ("belt", BeltLayout::new(w, h).bounds(k)),
+                ("floor label", floor_label_rect(w, h, label)),
+                ("minimap", crate::map_ui::MinimapLayout::new(w, h).bounds()),
+                ("enemy bar", enemy_bar_bounds(w, h)),
+                ("banner", banner_bounds(w, h, label)),
+                ("level-up", level_up_bounds(w, h, 999)),
+                ("prompt", prompt_rect(w, h, long)),
+                ("notice", notice_rect(w, h, long)),
+            ];
+            let skills = SkillsLayout::new(w, h, SLOTS).bounds(k);
+            others.push(("skill wells", skills.expect("every slot shown")));
+            for over in 0..=1 + Tally::ALL.len() {
+                let l = ExperienceLayout::with_over(w, h, over);
+                others.extend([
+                    ("level", l.level_rect(&level_text(999))),
+                    ("points", l.points_rect(&points_text(99))),
+                    ("gain", l.gain_rect(&gain_text(99_999))),
+                ]);
+            }
+            others.extend(purse_pieces(w, h));
+            for name in gauge_labels() {
+                others.push(("trait gauge", TraitLayout::new(w, h, name, "150").bounds(k)));
+            }
+            for gauge in [false, true] {
+                for (i, t) in Tally::ALL.into_iter().enumerate() {
+                    others.push(("tally", TallyLayout::new(w, h, gauge, i, t).bounds(k)));
+                }
+            }
+            let l = RestLayout::new(w, h);
+            let parts = l.parts();
+            for (name, r) in parts {
+                assert!(screen.encloses(&r), "{w}x{h}: the {name} is off screen");
+                for (other, o) in &others {
+                    assert!(
+                        !r.inset(-2.0 * k).overlaps(o),
+                        "{w}x{h}: the {name} crowds the {other}: {r:?} {o:?}"
+                    );
+                }
+            }
+            for (i, (a, ra)) in parts.iter().enumerate() {
+                for (b, rb) in &parts[i + 1..] {
+                    assert!(!ra.overlaps(rb), "{w}x{h}: the {a} on the {b}");
+                }
+            }
+            // An open full map hides neither the wells nor the buff.
+            if w >= 1280 {
+                for floor in [(64, 64), (512, 512), (12, 12)] {
+                    let map = crate::map_ui::FullMapLayout::new(w, h, floor.0, floor.1);
+                    for (name, r) in &parts[..2] {
+                        assert!(!r.overlaps(&map.panel), "{w}x{h}: the map hides the {name}");
+                    }
+                }
+            }
+            // The wells stand level with the vitals' and the skills', small
+            // and in the corner; the held key's bar is in the middle, low.
+            let [short, long] = l.frames;
+            assert!(short.right() + k < long.x && short.y == long.y);
+            assert_eq!(long.bottom(), well.bottom(), "{w}x{h}");
+            assert_eq!(long.right(), w as f32 - MARGIN * k);
+            assert!(short.w < well.w, "{w}x{h}: quieter than the vitals");
+            assert!((l.hold.center().x - w as f32 / 2.0).abs() <= 1.0);
+            assert!(l.hold.y > h as f32 * 0.8, "{w}x{h}");
+        }
+    }
+
+    #[test]
+    fn the_buff_shows_only_while_it_counts_and_says_the_time_left() {
+        let with = |buff| RestView {
+            buff,
+            ..both_ready()
+        };
+        for size in HUD_SIZES {
+            let plain = rest_quads(&both_ready(), size);
+            assert!(plain > 0, "the wells always show");
+            assert_eq!(rest_quads(&with(Some((Kind::Long, 0.0))), size), plain);
+            for kind in Kind::ALL {
+                assert!(rest_quads(&with(Some((kind, 12.0))), size) > plain);
+            }
+        }
+        assert_eq!(rest_time(rest::SHORT.lasts), "5:00");
+        assert_eq!(rest_time(rest::LONG.lasts), "10:00");
+        assert_eq!(rest_time(271.2), "4:32");
+        assert_eq!(rest_time(60.0), "1:00");
+        assert_eq!(rest_time(8.0), "0:08");
+        assert_eq!(rest_time(0.01), "0:01");
+        for gone in [0.0, -3.0, f32::NAN] {
+            assert_eq!(rest_time(gone), "0:00", "{gone}");
+        }
+        // Told apart at a glance: another picture, name and colour, Well
+        // Rested the brighter.
+        assert_ne!(rest_art(Kind::Short), rest_art(Kind::Long));
+        let light = |c: Color| c.r + c.g + c.b;
+        assert!(light(rest_color(Kind::Long)) > light(rest_color(Kind::Short)));
+        // Its words end where the wells do, whatever they say.
+        let l = RestLayout::new(1280, 720);
+        for kind in Kind::ALL {
+            let [icon, name, time] = l.buff_rects(kind, "0:08");
+            assert_eq!(name.right(), l.frames[1].right());
+            assert_eq!(time.right(), l.frames[1].right());
+            assert!(icon.right() < name.x && icon.right() < time.x);
+            assert!(!name.overlaps(&time));
+        }
+    }
+
+    #[test]
+    fn a_rest_spent_looks_unlike_one_still_to_be_had() {
+        let mut view = both_ready();
+        assert_eq!(Kind::ALL.map(|k| rest_look(&view, k)), [RestLook::Ready; 2]);
+        view.ready = [false, true];
+        assert_eq!(rest_look(&view, Kind::Short), RestLook::Spent);
+        assert_eq!(rest_look(&view, Kind::Long), RestLook::Ready);
+        view.hold = Some((Kind::Long, 0.5));
+        assert_eq!(rest_look(&view, Kind::Long), RestLook::Held);
+        assert_eq!(rest_look(&view, Kind::Short), RestLook::Spent);
+        // The dark shape is of the picture in the well, not one that shows.
+        assert!(REST_SPENT.r < KEY_EMPTY.r && REST_SPENT.r > WELL.r);
+        // In Town there is neither, and the wells stay where they are.
+        for size in HUD_SIZES {
+            assert!(rest_quads(&RestView::default(), size) > 0);
+        }
+    }
+
+    #[test]
+    fn the_rests_pictures_are_square_in_known_letters() {
+        for kind in Kind::ALL {
+            let art = rest_art(kind);
+            assert_eq!(art.len() as f32, REST_ART);
+            for row in art {
+                assert_eq!(row.len(), art.len(), "{kind:?} {row:?}");
+                let known = |l: u8| l == b'.' || pixel_art::is_letter(l);
+                assert!(row.bytes().all(known), "{kind:?} {row:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_held_key_fills_its_bar() {
+        let held = |fill| RestView {
+            hold: Some((Kind::Short, fill)),
+            ..both_ready()
+        };
+        let size = (1280, 720);
+        let idle = rest_quads(&both_ready(), size);
+        let begun = rest_quads(&held(0.0), size);
+        let half = rest_quads(&held(0.5), size);
+        assert!(idle < begun, "the name and the empty bar");
+        assert_eq!(half, begun + 1, "and what has filled of it");
+        assert_eq!(rest_quads(&held(1.0), size), half);
+        assert_eq!(rest_quads(&held(f32::NAN), size), begun);
+        // The bar is drawn where the layout says.
+        for (w, h) in HUD_SIZES {
+            let k = scale_for(w, h) as f32;
+            let l = RestLayout::new(w, h);
+            let bar = Bar {
+                height: HOLD_BAR_H,
+                fill: 0.5,
+                colors: HOLDING,
+                alarm: false,
+            };
+            let (x, y) = (l.hold.x - BORDER * k, l.hold.y - BORDER * k);
+            let (_, tracks) = framed_bars(&mut Ui::new(w, h), x, y, HOLD_BAR_W, &[bar], k);
+            assert_eq!(tracks, [l.hold]);
+            for kind in Kind::ALL {
+                let name = l.hold_name_rect(kind);
+                assert!(name.bottom() < l.hold.y - BORDER * k, "{w}x{h}: {kind:?}");
+            }
+        }
+        for other in [HEALTH, STAMINA, MANA, EXPERIENCE, FRENZY, ENCHANTED] {
+            assert_ne!(HOLDING, other);
+        }
+    }
+
+    #[test]
+    fn the_word_for_a_rest_comes_and_goes_with_the_eyes() {
+        let resting = |kind, through| RestView {
+            resting: Some((kind, through)),
+            ..both_ready()
+        };
+        for size in HUD_SIZES {
+            let awake = rest_quads(&both_ready(), size);
+            for kind in Kind::ALL {
+                let word = resting_text(kind).len();
+                assert_eq!(rest_quads(&resting(kind, 0.0), size), awake);
+                assert_eq!(rest_quads(&resting(kind, 0.5), size), awake + word);
+                assert_eq!(rest_quads(&resting(kind, 1.0), size), awake);
+            }
+        }
     }
 
     #[test]

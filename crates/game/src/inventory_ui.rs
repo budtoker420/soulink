@@ -1045,8 +1045,17 @@ impl InventoryScreen {
             Focus::Cell(_) => None,
             Focus::Attribute(a) => {
                 let (title, detail, left) = attribute_status(ch, a, target == self.focus());
-                let tag = left.map(|t| vec![(t, SELECT)]).unwrap_or_default();
-                Some((title, GOLD, detail, tag))
+                let mut tags = Vec::new();
+                // What a rest adds to it, while its buff counts.
+                let more = makeup(ch, a).rest;
+                if more != 0
+                    && let Some((kind, _)) = ch.rests.buff()
+                {
+                    let text = format!("{} {more:+}", kind.def().buff);
+                    tags.push((text, hud::rest_color(kind)));
+                }
+                tags.extend(left.map(|t| (t, SELECT)));
+                Some((title, GOLD, detail, tags))
             }
             Focus::Armour => Some(armour_status(ch.inventory.armour(), depth)),
         }
@@ -1224,7 +1233,8 @@ pub(crate) fn portrait(ui: &mut Ui, r: Rect, k: f32, picture: impl FnOnce(&mut U
     corner_ticks(ui, r.inset(-3.0 * k), 8.0 * k, 2.0 * k, BRONZE);
 }
 
-/// Portrait with the class emblem; the name, level and class; the trait.
+/// Portrait with the class emblem; the name, level and class; the trait;
+/// and under the rule the rest's buff that counts ([`rested_line`]).
 fn draw_header(ui: &mut Ui, l: &Layout, ch: &Character) {
     let k = l.k();
     let r = l.portrait;
@@ -1260,6 +1270,9 @@ fn draw_header(ui: &mut Ui, l: &Layout, ch: &Character) {
     }
     let bar = l.d(146.0, 118.0, 470.0, 2.0);
     trim::rule(ui, bar.x + bar.w / 2.0, bar.y, bar.w, k, BLOOD_BRIGHT);
+    for (p, color) in rested_line(l, ch).into_iter().flatten() {
+        l.label().draw(ui, p.rect.x, p.rect.y, color, &p.text);
+    }
 }
 
 /// "3 points to spend", "1 point to spend".
@@ -1274,7 +1287,98 @@ fn points_left(n: u32) -> String {
     format!("{n} point{s} left")
 }
 
-/// The six attribute tiles: the total, then base and gear bonus. While
+/// The top of the line on what a rest has left, at the design size: under
+/// the header's rule, over the attributes it raises.
+const RESTED_Y: f32 = 122.0;
+/// Air between the buff's name and its share on that line, at the design
+/// size.
+const RESTED_GAP: f32 = 12.0;
+
+/// What the sheet says of the rest's buff that counts, if one does, over
+/// the attributes it raises: its name and its share at the left end of the
+/// line under the header ("Well Rested", "+20% attributes"), and the time
+/// it has left at the right end ("8:12 left"), either side of the lozenge on the
+/// rule.
+pub(crate) fn rested_line(l: &Layout, ch: &Character) -> Option<[(Placed, Color); 3]> {
+    let (kind, left) = ch.rests.buff()?;
+    let def = kind.def();
+    let label = l.label();
+    let at = |x: f32, text: String| Placed {
+        rect: Rect::new(x, l.p(0.0, RESTED_Y).y, label.width(&text), label.height()),
+        text,
+    };
+    let name = at(l.p(146.0, 0.0).x, def.buff.to_string());
+    let share = at(
+        name.rect.right() + RESTED_GAP * l.k(),
+        format!("+{}% attributes", def.percent),
+    );
+    let time = format!("{} left", hud::rest_time(left));
+    let time = at(l.p(616.0, 0.0).x - label.width(&time), time);
+    Some([
+        (name, hud::rest_color(kind)),
+        (share, DIM_TEXT),
+        (time, BONE),
+    ])
+}
+
+/// How an attribute's total is made up: the base, what gear and the run's
+/// trait add to it (or take), and what a rest's buff adds to all of that.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Makeup {
+    pub base: i32,
+    pub bonus: i32,
+    pub rest: i32,
+}
+
+/// What `ch`'s `a` is made up of: the three come to its total.
+pub(crate) fn makeup(ch: &Character, a: Attribute) -> Makeup {
+    let base = ch.base.get(a);
+    let unrested = ch.attributes_unrested().get(a);
+    Makeup {
+        base,
+        bonus: unrested - base,
+        rest: ch.attributes().get(a) - unrested,
+    }
+}
+
+/// The colour a rest's buff is told in on the sheet, if one counts.
+fn rested_color(ch: &Character) -> Option<Color> {
+    ch.rests.buff().map(|(kind, _)| hud::rest_color(kind))
+}
+
+/// The small figures under an attribute's total: the base, the bonus and
+/// what a rest adds, each but the base left out when it is nothing; the
+/// rest's in its own colour.
+pub(crate) fn makeup_runs(ch: &Character, a: Attribute) -> Vec<(String, Color)> {
+    let m = makeup(ch, a);
+    let mut runs = vec![(m.base.to_string(), DIM_TEXT)];
+    if m.bonus != 0 {
+        let c = if m.bonus > 0 { GOOD } else { BAD };
+        runs.push((format!("{:+}", m.bonus), c));
+    }
+    if m.rest != 0 {
+        runs.push((format!("{:+}", m.rest), rested_color(ch).unwrap_or(GOOD)));
+    }
+    runs
+}
+
+/// Air between the small figures under an attribute's total, at the design
+/// size, and what it closes up to when there is no room for that.
+const MAKEUP_GAP: f32 = 6.0;
+const MAKEUP_TIGHT: f32 = 3.0;
+
+/// The air between `runs` under an attribute's total in a tile `w` wide.
+fn makeup_gap(l: &Layout, runs: &[(String, Color)], w: f32) -> f32 {
+    let k = l.k();
+    if runs_width(l.small(), MAKEUP_GAP * k, runs) <= w - 8.0 * k {
+        MAKEUP_GAP * k
+    } else {
+        MAKEUP_TIGHT * k
+    }
+}
+
+/// The six attribute tiles: the total, in a rest's own colour while one
+/// raises it, then base, gear bonus and what the rest adds. While
 /// there are points to spend each has a "+" button; `lit` is the tile the
 /// selection, mouse or status bar is on, whose button is brighter.
 fn draw_attributes(ui: &mut Ui, l: &Layout, ch: &Character, lit: Option<Attribute>) {
@@ -1288,17 +1392,16 @@ fn draw_attributes(ui: &mut Ui, l: &Layout, ch: &Character, lit: Option<Attribut
         let cx = r.x + r.w / 2.0;
         l.body()
             .draw_centered(ui, cx, r.y + 7.0 * k, GOLD, a.short());
-        let value = total.get(a);
-        l.big()
-            .draw_centered(ui, cx, r.y + 29.0 * k, BONE, &value.to_string());
-        let base = ch.base.get(a);
-        let bonus = value - base;
-        let mut runs = vec![(base.to_string(), DIM_TEXT)];
-        if bonus != 0 {
-            let c = if bonus > 0 { GOOD } else { BAD };
-            runs.push((format!("{bonus:+}"), c));
-        }
-        let gap = 6.0 * k;
+        // A total a rest has raised is in that rest's colour, as what it
+        // added is.
+        let color = match rested_color(ch) {
+            Some(c) if makeup(ch, a).rest != 0 => c,
+            _ => BONE,
+        };
+        let value = total.get(a).to_string();
+        l.big().draw_centered(ui, cx, r.y + 29.0 * k, color, &value);
+        let runs = makeup_runs(ch, a);
+        let gap = makeup_gap(l, &runs, r.w);
         let w = runs_width(l.small(), gap, &runs);
         draw_runs(ui, cx - w / 2.0, r.y + 63.0 * k, l.small(), gap, &runs);
     }
@@ -3154,6 +3257,7 @@ mod tests {
     use super::*;
     use crate::enchants::Enchant;
     use crate::items::{Attributes, BackKind, Class, Consumable, ItemId, ItemKind};
+    use crate::rest::Kind;
 
     const SIZES: [(u32, u32); 4] = [(1280, 720), (1920, 1080), (2560, 1440), (3840, 2160)];
 
@@ -5354,6 +5458,147 @@ mod tests {
         assert_eq!(world.facing_depth(), 3);
         world.enter_town(6);
         assert_eq!(world.facing_depth(), 6);
+    }
+
+    /// The Tester a while after a rest of `kind`, `ran` seconds of its
+    /// buff gone.
+    fn rested(mut ch: Character, kind: Kind, ran: f32) -> Character {
+        ch.rests.take(kind, 1);
+        ch.rests.tick(ran);
+        ch
+    }
+
+    #[test]
+    fn an_attribute_s_figures_add_up_with_and_without_a_rest() {
+        let plain = test_character();
+        let gear = |ch: &Character, a| makeup(ch, a).base + makeup(ch, a).bonus;
+        for a in Attribute::ALL {
+            let m = makeup(&plain, a);
+            assert_eq!(m.rest, 0, "{a:?}");
+            assert_eq!(m.base + m.bonus, plain.attributes().get(a), "{a:?}");
+            assert!(makeup_runs(&plain, a).len() <= 2);
+        }
+        for kind in Kind::ALL {
+            let ch = rested(test_character(), kind, 10.0);
+            for a in Attribute::ALL {
+                let m = makeup(&ch, a);
+                let total = ch.attributes().get(a);
+                assert_eq!(m.base + m.bonus + m.rest, total, "{kind:?} {a:?}");
+                assert!(m.rest > 0, "{kind:?} {a:?}");
+                // The base and the gear's share are as they were.
+                assert_eq!(gear(&ch, a), gear(&plain, a));
+                assert_eq!(m.base, ch.base.get(a));
+                // And what is written comes to the total.
+                let runs = makeup_runs(&ch, a);
+                let sum: i32 = runs.iter().map(|(t, _)| t.parse::<i32>().unwrap()).sum();
+                assert_eq!(sum, total, "{runs:?}");
+                let last = runs.last().unwrap();
+                assert_eq!(last.1, hud::rest_color(kind));
+            }
+        }
+        // Worn off, the sheet is as it was.
+        let after = rested(test_character(), Kind::Short, 400.0);
+        for a in Attribute::ALL {
+            assert_eq!(makeup_runs(&after, a), makeup_runs(&plain, a));
+        }
+        // The rest's colour is its own: not the gear's green nor a loss's
+        // red, nor the bone of a total nothing raises.
+        for kind in Kind::ALL {
+            for other in [GOOD, BAD, BONE, DIM_TEXT] {
+                assert_ne!(hud::rest_color(kind), other);
+            }
+        }
+        // Three figures fit their tile, big ones closed up.
+        let l = Layout::new(DESIGN_W, DESIGN_H);
+        for texts in [
+            ["14", "+3", "+2"],
+            ["250", "+120", "+74"],
+            ["999", "+999", "+400"],
+        ] {
+            let runs = texts.map(|t| (t.to_string(), GOOD));
+            let w = l.attributes[0].w;
+            let gap = makeup_gap(&l, &runs, w);
+            assert!(runs_width(l.small(), gap, &runs) <= w - 4.0, "{texts:?}");
+        }
+        assert_eq!(
+            makeup_gap(&l, &makeup_runs(&plain, Attribute::Vitality), 90.0),
+            6.0
+        );
+    }
+
+    #[test]
+    fn the_sheet_names_the_buff_its_share_and_its_time() {
+        let l = Layout::new(DESIGN_W, DESIGN_H);
+        assert_eq!(rested_line(&l, &test_character()), None);
+        let words = |ch: &Character| rested_line(&l, ch).map(|line| line.map(|(p, _)| p.text));
+        let ch = rested(test_character(), Kind::Long, 108.0);
+        let said = words(&ch).expect("a line");
+        assert_eq!(said, ["Well Rested", "+20% attributes", "8:12 left"]);
+        let ch = rested(test_character(), Kind::Short, 28.0);
+        let said = words(&ch).expect("a line");
+        assert_eq!(said, ["Rested", "+10% attributes", "4:32 left"]);
+        assert_eq!(words(&rested(ch, Kind::Short, 300.0)), None, "worn off");
+
+        // It has its own place at every size, between the header's rule and
+        // the tiles, clear of the lozenge in the middle of the rule.
+        for (w, h) in SIZES {
+            let l = Layout::new(w, h);
+            let k = l.k();
+            let ch = rested(test_character(), Kind::Long, 0.0);
+            let line = rested_line(&l, &ch).expect("a line");
+            let lozenge = l.d(381.0 - 6.0, 114.0, 12.0, 8.0);
+            for (i, (p, _)) in line.iter().enumerate() {
+                let r = p.rect;
+                assert!(r.x >= l.p(146.0, 0.0).x && r.right() <= l.p(616.0, 0.0).x);
+                assert!(r.y >= lozenge.bottom(), "{w}x{h}: {}", p.text);
+                assert!(r.right() < lozenge.x || r.x > lozenge.right(), "{}", p.text);
+                assert!(!r.overlaps(&l.portrait.inset(-3.0 * k)));
+                for tile in l.attributes {
+                    assert!(!r.overlaps(&tile), "{w}x{h}: {} on a tile", p.text);
+                }
+                if let Some((next, _)) = line.get(i + 1) {
+                    assert!(r.right() + 6.0 * k < next.rect.x, "{w}x{h}");
+                }
+            }
+            // And the screen draws more with it.
+            let count = |ch: &Character| {
+                let mut ui = Ui::new(w, h);
+                InventoryScreen::new().draw(&mut ui, ch, 1);
+                ui.quad_count()
+            };
+            assert!(count(&ch) > count(&test_character()), "{w}x{h}");
+        }
+    }
+
+    #[test]
+    fn the_status_bar_says_what_a_rest_adds_to_an_attribute() {
+        let a = Attribute::Vitality;
+        let mut s = InventoryScreen::new();
+        s.set_focus(Focus::Attribute(a));
+        let tags = |ch: &Character| s.status_text(ch, 1).expect("a tile").3;
+        assert!(tags(&test_character()).is_empty());
+        let mut ch = rested(test_character(), Kind::Long, 5.0);
+        let more = makeup(&ch, a).rest;
+        let tag = (format!("Well Rested +{more}"), hud::rest_color(Kind::Long));
+        assert_eq!(tags(&ch), [tag.clone()]);
+        // With points to spend, before how many are left; and it all fits.
+        ch.points = 99;
+        let both = tags(&ch);
+        assert_eq!(both, [tag, ("99 points left".to_string(), SELECT)]);
+        for (w, h) in SIZES {
+            let l = Layout::new(w, h);
+            let room = l.status.w - 24.0 * l.k();
+            let (lt, gap) = status_tag_lettering(&l, &both, room);
+            let used = l.body().width("Intelligence") + runs_width(lt, gap, &both);
+            assert!(used + 20.0 * l.k() <= room, "{w}x{h}");
+        }
+        // A point spent says the total the tile shows.
+        let was = ch.attributes().get(a);
+        s.spend(&mut ch, a);
+        let now = ch.attributes().get(a);
+        assert!(now > was);
+        let said = format!("Vitality raised to {now}");
+        assert_eq!(s.message(), Some(said.as_str()));
     }
 
     #[test]
