@@ -25,8 +25,7 @@ way and a boss on the fifth. Beating the boss opens a portal to a town where the
 player trains and trades before the next layer. Death ends the run, and a small
 share of its currency passes to the next one. There are eight classes to
 play: the Barbarian, the Ranger and the Mage, planned for 1.0, and beside them
-the Monk, the Apprentice, the Necromancer, the Swashbuckler and the Rogue, who
-have no skills on a key yet.
+the Monk, the Apprentice, the Necromancer, the Swashbuckler and the Rogue.
 
 Everything seen and heard is generated in code: textures, models and sounds.
 There is no painted art and no recorded audio. The look aims at a PC
@@ -138,14 +137,21 @@ Working today:
   five minutes; a long rest once in each layer gives back all of both and
   leaves them Well Rested, 20% higher for ten. Neither can be had with
   enemies about.
-- **Skills**: two active skills each for the Barbarian, the Ranger and the
-  Mage (the other classes have none yet), trained like the perks
+- **Skills**: two active skills for every class, trained like the perks
   (at levels 3 and 7) and used on Z and X for stamina or mana, then
   waited for; Wisdom shortens the wait. The Barbarian has Whirl, a swing
   all the way round, and War Cry, which throws everything near off its
   footing; the Ranger Volley, three arrows at once, and Piercing Shot, an
   arrow that flies on through all it strikes; the Mage Nova, a blast that
-  hurls back what crowds them, and Blink, a step through the air. Each
+  hurls back what crowds them, and Blink, a step through the air; the Monk
+  Palm Strike, a blow that drives its mark back and into the wall, and Iron
+  Body, which halves the blows it takes and sends their force back; the
+  Apprentice Master Stroke, its own weapon's hardest stroke at once, and
+  Second Nature, a while of attacks that cost nothing; the Necromancer
+  Death Mark, on the one who is to rise, and Unbind, which bursts all who
+  have; the Swashbuckler Lunge, a dash behind the point, and En Garde, which
+  turns a blow and answers it; the Rogue Shadowstep, to an enemy's back,
+  and Coup de Grace, which takes all its poison at once. Each
   has a well on the HUD that shows it ready, cooling down with the
   seconds left, or out of reach, and its own sound and motion in the hand.
 - **Traits**: one may be picked for a run on the class screen, free, to

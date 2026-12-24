@@ -550,8 +550,16 @@ once, and leaves the character stronger for some minutes after.
   through, and spent on a wall after striking someone it is no miss. A
   Nova is a blast, as the edge of a bolt's is: Runed's points are not
   added, Leeching gives its smaller share, and it is one hit to Flurry if
-  it catches anyone and no miss if it catches no one. Big Game Hunter's
-  25% multiplies all of them as it does any blow.
+  it catches anyone and no miss if it catches no one. A Palm Strike is a
+  heavy swing, and its slam none of the enchants'; the force Iron Body held
+  is added to a blow after their shares. A Master Stroke is the heavy, the
+  arrow or the bolt it is. A Death Mark is no blow at all, and its 20%
+  multiplies whatever lands on the marked; an Unbind's bursts are blasts as
+  a Nova's is, all of them together one hit to Flurry. A Lunge is a light
+  swing. En Garde's turning of a blow is a parry, which Riposte counts,
+  and its answer a finisher, which spends it. A Coup de Grace's stab is a
+  finisher, and the poison it takes is no blow. Big Game Hunter's 25%
+  multiplies all of them as it does any blow.
 
 ### 4.4 Enemies
 - Placed by the generator according to depth.
@@ -1280,8 +1288,10 @@ once, and leaves the character stronger for some minutes after.
     hit apart from all of these.
   - **Skills** (section 4.6) count as the blows they are made of: a
     Whirl as a heavy swing, the arrows of a Volley and a Piercing Shot as
-    arrows, and a Nova as a blast. Section 4.3 says what that makes of
-    each enchant.
+    arrows, a Nova as a blast, and so on through the later classes' (a
+    Palm Strike a heavy, a Lunge a light, En Garde's answer and a Coup de
+    Grace finishers, an Unbind's bursts blasts). Section 4.3 says what
+    that makes of each enchant.
   - **A kill.** What a kill gives back comes in a fixed order: Plunder's
     coin if a finisher or a heavy made it, then Reaver's stamina, then
     Siphoning's mana. A kill by Thorns gives Reaver's and Siphoning's but
@@ -1347,7 +1357,7 @@ once, and leaves the character stronger for some minutes after.
   and Shift with a right click drops. Pointing at an attribute only
   describes it, since a point spent is spent for good, and there the keys
   leave items alone.
-  **(proposed)** The perks and skills, all six (the Monk's four), stand in
+  **(proposed)** The perks and skills, all six, stand in
   two columns, the rows drawn closer and in smaller lettering when a trait
   and the enchants worn leave less room. A trained skill shows the "Skill" tag and its key
   where a perk's note would be, and pointing at any row with the mouse
@@ -1547,8 +1557,7 @@ once, and leaves the character stronger for some minutes after.
   regeneration", "Governs pace and stamina", "Governs spell power,
   cooldowns").
 - **Classes**: the player picks a class at the start of a run. A class sets
-  the character's base attributes and has its own perks and skills (only
-  the Barbarian, the Ranger and the Mage have skills yet).
+  the character's base attributes and has its own perks and skills, four perks and two skills each.
 - **The class screen** comes up whenever a new character is to set out:
   from New character on the characters screen (section 4.7), when the game
   opens with nothing saved, and after a death, with the class of the fallen
@@ -1556,8 +1565,7 @@ once, and leaves the character stronger for some minutes after.
   emblem, a line on what it is, its starting attributes (the two it leans
   on picked out), health and mana, what it sets out with (its weapon, a
   chest piece, its potions and a torch), what it can learn (its four perks
-  and two skills, or its four perks alone for a class without skills yet,
-  in the trainer's order with their levels, a skill marked with the same
+  and two skills, in the trainer's order with their levels, a skill marked with the same
   tag and key as on the trainer's screen), and its traits: "No trait" and
   each of the class's own, one of them picked, with what the pick gives
   and, in red, what it costs, and under them the class's passive if it has
@@ -1576,11 +1584,12 @@ once, and leaves the character stronger for some minutes after.
     weapon picked. The list goes by the trait (all six kinds, or only the
     staff and the wand with Spell Specialization): a pick the trait does
     not allow gives way to the first it does, and is back when the trait is
-    put down.
+    put down. The row stands under the sixth thing it can learn, on its
+    card alone, so its traits begin lower than its neighbours'.
   - **(proposed)** A window too short for all a card has leaves out the
     words naming the kit (its icons say it), then the emblem (the strip has
     it), and then sets the tiles lower with their values in the small
-    lettering.
+    lettering, and the Apprentice's weapons in cells of 14 pixels for 20.
   - Left and Right go from class to class and 1 to 8 pick one outright,
     Up and Down choose its trait, Space the next weapon to specialise in,
     Enter begins, Escape goes back to the characters. With the mouse a
@@ -1603,8 +1612,7 @@ once, and leaves the character stronger for some minutes after.
   at 6 and 2,800 at 9. A
   cleared first layer reaches about level 6 and pays for the first three; a
   cleared second about level 10 and the fourth. The class's two skills
-  (below) are learned from the same list, between the perks; the Monk's
-  list is its four perks alone.
+  (below) are learned from the same list, between the perks.
 
   | Class | Perk | Level | Price | Effect |
   |---|---|---|---|---|
@@ -1645,10 +1653,8 @@ once, and leaves the character stronger for some minutes after.
   are for the bow and the legs, the Mage's are all magic, and the Monk's,
   like the Barbarian's but a little less of each, keep a tank standing and
   moving whether it fights with the staff or its fists.
-- **(proposed)** **Skills at 1.0**: two each for the Barbarian, the
-  Ranger and the Mage, each done on a key and then waited for; the other
-  classes have none yet, so Z and X do nothing for them, the trainer and
-  the class screen list only their perks and the HUD shows no wells. They are this project's own: the class ideas
+- **(proposed)** **Skills at 1.0**: two for every class, each done on
+  a key and then waited for. They are this project's own: the class ideas
   document has none. A skill is learned from the trainer exactly as a perk
   is, by reaching the level and then paying: the first at level 3 for 300
   coin, the second at level 7 for 1,700, so each sits between two perks in
@@ -1663,10 +1669,24 @@ once, and leaves the character stronger for some minutes after.
   | Ranger | Piercing Shot | X | 7 | 1,700 | 25 stamina | 12 s | A bow | One arrow at 2 x damage, 3 x impact and 1.5 x knockback that flies on through every enemy in its line, striking each once. Walls, chests and props stop it as they stop any arrow. Drawn 1.5 x as long as an arrow, recovered from as one. |
   | Mage | Nova | Z | 3 | 300 | 20 mana | 10 s | A staff or a wand | A blast all round: every enemy within 2.5 tiles and in plain sight takes what 2 seconds of casting with the staff or wand in hand would deal (its damage a cast, divided by its windup and recovery together, times 2), and is driven straight back from the player: 1.2 tiles for an ordinary enemy whose footing it breaks, with an impact of 45 against that footing. Every prop in it is struck, as a bolt's blast strikes them. Windup 0.35 s, recovery 0.45 s. |
   | Mage | Blink | X | 7 | 1,700 | 14 mana | 10 s | Anything | A step through the air: the player is put down up to 4 tiles away, the way the movement keys point, or the way they look if none is held. It passes enemies, chests and props, but never a wall however thin, and never ends inside anything solid: it ends at the last place on the way with room to stand. It is instant (no windup, a recovery of 0.2 s), and the view goes with it at once. |
+  | Monk | Palm Strike | Z | 3 | 300 | 22 stamina | 7 s | A melee weapon or bare hands | One blow at the one enemy looked at within the weapon's reach (within 25 degrees of where the player looks, or anywhere in front of them if it is pressed against them): 1.2 x the weapon's damage and an impact of 65 whatever is in hand, which breaks the footing of any ordinary enemy or elite, a Wight's raised guard with it, and it is driven 2 tiles straight back. A sub-boss or a boss loses the poise and is not moved. Stopped short by a wall, a chest, a prop or another enemy, it is slammed, and takes the blow's damage again (a wall met aslant is slid along, and slams only if it takes more than half the way from it); an enemy it was driven into takes half of that, the same impact and a shove of 0.4 tiles. To the enchants the strike is a heavy swing; the slam is no blow of its own and none of them adds to it, but what it kills the player has killed, as with a heavy. With no one there it is a miss, cost and cooldown spent. Windup 1.1 x the weapon's, recovery 1.3 x. |
+  | Monk | Iron Body | X | 7 | 1,700 | 25 stamina | 20 s | Anything | For 4 s every blow, shot, burst and gob that reaches the player costs half of what armour and the guard leave of it, and the guard cannot break: a block there is not the stamina for takes what there is and holds. A burning floor is not halved. The half kept off is held, up to 3 x the damage of the weapon in hand, until 6 s after the 4 are up, and all of it goes out in the next swing or Palm Strike that lands on an enemy's body: into the first enemy it strikes, on top of the enchants' shares. A blow a shield turns, a miss and a shot do not spend it; a parry and a dodge store nothing. It deals nothing of itself. Windup 0.2 s, recovery 0.3 s. |
+  | Apprentice | Master Stroke | Z | 3 | 300 | 15 stamina | 8 s | The weapon made its own | The one stroke drilled past counting, with no charge and no long draw. With steel, a heavy charged in full without the charging: 2.2 x damage, 2.5 x knockback, 3 x impact, the weapon's own arc, a heavy swing to the enchants. With a bow, one arrow at 2 x damage, 3 x impact and 1.5 x knockback, which stops in the first enemy it strikes. With a staff or a wand, one bolt at the same three multiples, its blast with it, for no mana. Windup 0.8 x the weapon's, recovery 1.2 x. |
+  | Apprentice | Second Nature | X | 7 | 1,700 | 20 stamina | 22 s | The weapon made its own | For 8 s that weapon's own attacks cost nothing: no stamina for a light blow, a finisher, a heavy or an arrow and no mana for a cast, and none is wanted, so the finisher and the heavy are there on an empty bar and no draw is winded. Stamina comes back through them as it does at rest. Each of them that lands on an enemy, once for a swing or a shot, takes 2.5 x that weapon's own windup and recovery off the Master Stroke's cooldown (about 1 s with a wand, 1.1 a sword, 1.4 an axe, 1.5 a bow, 1.6 a mace, 1.9 a staff), so it comes round three times in the 8 s with any of them, and never more than four. The Master Stroke itself is paid for and hurries nothing, nor does a miss or a blast alone; a dodge, a block and a sprint cost what they cost. With another weapon in hand nothing is free and nothing hurried, and the time runs on. Windup 0.15 s, recovery 0.25 s. |
+  | Necromancer | Death Mark | Z | 3 | 300 | 16 mana | 12 s | A staff or a wand | A mark on the enemy looked at within 9 tiles, for 8 s, one mark at a time. Every blow on the marked, the player's and the raised's alike, deals 20% more (poison is no blow); the raised go for it before any nearer enemy; and if it falls with the mark on it, by whoever's hand, it rises for certain and not on Putrid Magic's chance: with as many standing as may, the one of them with least time left falls to make room. A sub-boss, a boss and what bursts are hurt more but stay down. The mark is no blow: it harms nothing and rouses no one. Windup 0.25 s, recovery 0.3 s. |
+  | Necromancer | Unbind | X | 7 | 1,700 | 22 mana | 16 s | Anything | Every one of the raised bursts where it stands and is gone. Each burst reaches 1.8 tiles round it: every enemy there and in its plain sight takes what 1.5 s of attacking with the weapon in hand would deal (1.5 x that from one raised as an elite) and is driven straight away from it, 0.8 tiles for an ordinary enemy whose footing its impact of 30 breaks. One caught by two bursts takes both. They are blasts of the player's own, as a Nova is, so what they slay may rise in its turn. Props in a burst are struck as a bolt's blast strikes them. A deckhand is not one of the raised. Windup 0.3 s, recovery 0.4 s. |
+  | Swashbuckler | Lunge | Z | 3 | 300 | 18 stamina | 6 s | A melee weapon or bare hands | A dash behind the point. Through its 0.25 s windup the player is carried up to 3 tiles the way they looked as it began, stopped by walls as a dodge is and by anything solid, and held up while an enemy within 20 degrees of that line is in the weapon's reach; blows reach them all the while. Then a thrust the way they look, at everything in the weapon's reach within 20 degrees: 1.5 x damage and 2 x impact, a light swing to the enchants. With a sword or a dagger, a Lunge that lands on an enemy is a landed blow to Seadog, its recovery 30% shorter, and the chain goes on from it: the next click is the second step. It inspires a Captain's deckhand as any landed swing does. A miss, a prop alone or any other weapon leaves the chain at its first step. Recovery the weapon's own. |
+  | Swashbuckler | En Garde | X | 7 | 1,700 | 15 stamina | 12 s | A melee weapon or bare hands | The blade held up for 1 s, the player at half pace, and nothing cuts it short. Whatever comes from within 60 degrees of the front in that time is parried, whenever it comes: no damage, no stamina, and the attacker left open as by any parry. A blow from an attacker within 2.4 tiles is answered at once with a thrust at it for 2 x the weapon's damage (2.6 x on an ordinary enemy, which the parry has left reeling), with a finisher's knockback and impact and a finisher to the enchants; that ends the stance with a recovery of 0.2 s, and the chain stands at its finisher: the next click is the third step. It inspires a deckhand too. An arrow, a bolt, a blast, a gob, a burst and a hook thrown from further off are turned and not answered, and the blade stays up. A blow from behind lands as ever. If the second passes with nothing answered the recovery is 0.5 s. |
+  | Rogue | Shadowstep | Z | 3 | 300 | 18 stamina | 9 s | Anything | A step to the back of the enemy looked at within 3.5 tiles: the player is put down just clear of it on the side away from where it faces, or as near that as there is room, never further round than its flanks, never in or beyond a wall nor in anything solid, and looking at it. That enemy loses them for 1 s and stands as one that never noticed them, as in a smoke bomb's smoke, so a blow at it is a blow at one unawares; a sub-boss or a boss is stepped behind but does not lose them, and no one else does. For 1.5 s the next blow of theirs to land leaves two doses of poison for one in everything it strikes, if there is poison on the blade, and any blow that lands spends it. It is instant (no windup, a recovery of 0.2 s). |
+  | Rogue | Coup de Grace | X | 7 | 1,700 | 20 stamina | 14 s | A sword or a dagger | A stab at the one enemy looked at within the weapon's reach. First the poison in it is taken at once: all it had still to take (its strength a second times the seconds it had left) and half as much again, and the poison is gone. That part is no blow: no enchant, stagger or shield changes it. Then the stab itself, the weapon's own damage, a finisher to the enchants, which leaves a fresh dose as any hit does. With all five doses on, the poison's part is about 2.1 s of the weapon's damage before attributes. With no poison in the target it is only the stab; with no one there, a miss. Windup the weapon's, recovery 1.3 x. |
 
   The Barbarian's are for the press of bodies round a heavy hitter, the
   Ranger's are more arrows and a harder one, and the Mage's are room to
-  breathe: a blast to clear it and a step to leave it.
+  breathe: a blast to clear it and a step to leave it. The Monk's turn the
+  blows it takes into the one it gives; the Apprentice's are its one weapon,
+  at once and then for nothing; the Necromancer's choose who rises and
+  spend them; the Swashbuckler's open the flurry and punish the answer;
+  and the Rogue's build its poison and cash it in.
   - **Using one.** A press starts the skill if it is ready (not cooling
     down), the right thing is in hand and there is the stamina or mana.
     Its cost is taken and its cooldown begins at once, and it takes the
@@ -1683,8 +1703,17 @@ once, and leaves the character stronger for some minutes after.
     crossbow is a bow for this, and for every perk and skill that asks for
     one),
     "Too winded for Whirl" (and the stamina bar flashes) or "Not enough
-    mana for Nova" (and the cast fizzles as an empty cast does). The
-    cooldown is asked about first, then what is in hand, then the cost.
+    mana for Nova" (and the cast fizzles as an empty cast does). A skill
+    that asks for a blade or for the Apprentice's own weapon says so the
+    same way ("Coup de Grace needs a sword or a dagger", "Master Stroke
+    needs your own weapon"). A skill with no one to be done to says "No
+    one for Death Mark": a Death Mark or a Shadowstep with no enemy
+    looked at in its range, a Shadowstep with no room at that enemy's
+    back, an Unbind with none of the raised standing. The cooldown is
+    asked about first, then what is in hand, then whether there is anyone,
+    then the cost. A Shadowstep whose enemy has fallen, or whose place has
+    been taken, in the moment between the key and the step gives its
+    stamina and its cooldown back and says the same.
   - **When.** A skill cannot start during a swing's windup or recovery,
     during a dodge, or with the guard broken. A press made while the
     weapon is busy or a dodge carries the player is kept for 0.3 s and
@@ -1716,7 +1745,7 @@ once, and leaves the character stronger for some minutes after.
 - Three classes at 1.0: **Barbarian, Ranger, Mage**. **(proposed)** One per
   attack kind: Barbarian for melee, Ranger for ranged, Mage for magic.
   **(proposed)** Five more from the class ideas document are in beside
-  them, without skills yet: the **Monk**, the **Apprentice**, the
+  them: the **Monk**, the **Apprentice**, the
   **Necromancer**, the **Swashbuckler** and the **Rogue**. The document's
   Bard, Cleric and Templar have a line each there and are left for later.
 
@@ -1903,7 +1932,8 @@ once, and leaves the character stronger for some minutes after.
   a visit by waystone the floor it goes back to (section 4.1c). What is over in a moment is not kept: a
   swing half made, an arrow in the air, an enemy's raised arm, and
   **(proposed)** a skill's cooldown, so a character carried on finds
-  their skills ready.
+  their skills ready, with whatever a skill left running: Iron Body and
+  the force it holds, Second Nature, a Death Mark, a Shadowstep's moment.
 - **When it is written**: on arriving on a floor or in [Town], on getting up
   from a rest, every minute of play, on leaving for the characters screen,
   and when the game closes, however it closes.
@@ -2485,8 +2515,8 @@ to hold every one, in the order they are declared. All of it is in
 | Keeper | `shop.rs`, `Keeper::def` | One of the townsfolk who trade, and their row: name, a few words on their trade, the heading over their goods, what share of its worth they pay for a thing or that they will not take it, what they say then, their markup, and what they lay out. Then who they will trade with (`trades_with` in `black_market.rs`), and someone to stand in [Town] for them (`town.rs`), with a model. |
 | Potion or other consumable | `items.rs`, `Consumable::def` | A kind and its row: name, key, worth, what it says it does. Then the one class that can use it if it is not for all, what using it does (`potions.rs`, or `world.rs` for what is thrown), a model, an icon, and where it is found and sold. |
 | Lasting effect | `poison.rs`, `Lasting::def` | A kind and its row: how long the first dose lasts, what each more adds, the longest it runs, how many doses it grows by, how often it takes its toll. Then whatever gives a dose of it (`Ails::dose`), its tint in `anim.rs` and its sounds. |
-| Trained perk | `training.rs`, a `PerkDef` in its class's list | One row: key, name, what it says, sigil, level, price, effects. And the sigil's picture. The class screen has room for six lines to a class, the perks and the skills together, or four for a class that picks a weapon to specialise in. |
-| Skill | `skills.rs`, `Skill::def` | A kind and its row: name, what it says, key, cost in stamina or mana, cooldown, what it needs in hand, windup and recovery, sigil. Then what it does as it lands, its arm in `Combat::land_skill`, which the compiler lists; a row in its class's training list (`training.rs`) with its save key, level and price; the sigil's picture, which is its well on the HUD too; its sounds, its arms in `skill_started_cue` and `skill_landed_cue` in `sound/mod.rs`, which the compiler lists; and its motion in the hand in `moves/` (`skill_overlay`, or the melee, bow or staff pose it changes), which the compiler does not list, since a skill with no motion of its own is left at the weapon's. Each class has one skill to a key, or none at all (the Monk). |
+| Trained perk | `training.rs`, a `PerkDef` in its class's list | One row: key, name, what it says, sigil, level, price, effects. And the sigil's picture. The class screen has room for six lines to a class, the perks and the skills together, with the row of weapons under them for a class that picks one to specialise in. |
+| Skill | `skills.rs`, `Skill::def` | A kind and its row: name, what it says, key, cost in stamina or mana, cooldown, what it needs in hand, windup and recovery, sigil. Then what it does as it lands, its arm in `Combat::land_skill`, which the compiler lists (the later classes' skills are each written in their class's own file under `combat/`), and its arm in `Combat::lacking` if it is done to someone; a row in its class's training list (`training.rs`) with its save key, level and price; the sigil's picture, which is its well on the HUD too; its sounds, its arms in `skill_started_cue` and `skill_landed_cue` in `sound/mod.rs`, which the compiler lists; and its motion in the hand in `moves/` (`skill_overlay`, or the melee, bow or staff pose it changes), which the compiler does not list, since a skill with no motion of its own is left at the weapon's. Each class has one skill to a key. |
 | Particle effect | `particles.rs`, `Effect::def` | A kind and its row: how many flecks, how fast, how far they spread and from how wide a place, gravity, drag, life, size, shape, whether they gather out of nothing, three colours, whether they are lit or glow, and whether they lie on the floor or are gone when they reach it. Then whatever sets it off, with one call to `Particles::burst`: an event of the fight in `particles/hooks.rs`, or anywhere else that has the world. |
 | Stratum | `strata.rs`, `Stratum::def` | A kind and its row: name, the stone of its passages (three walls and three floors that fit beside each other, a ceiling, a tint, whether beams cross it), its ambient, fog and torch colours, how often a room was each thing, and its litter. Then the texture layers it names, and its column in each enemy's `share` (`bestiary.rs`). |
 | Trait | `traits.rs`, `Trait::def` | A kind and its row: name, key, class, what it gives and costs, sigil, effects. Then its arm in what a kill, a tick and the gauge do, which the compiler lists. The class screen has room for two to a class. |
@@ -2524,7 +2554,7 @@ currency to the next one.
   Ranger is settled: bows only, the crossbow among them.)
 - What do "stealth" (Dexterity) and "spell memory" (Intelligence) mean in
   play? Neither has a system yet.
-- Whether the six skills proposed in section 4.6, two for each class at
+- Whether the sixteen skills proposed in section 4.6, two for each class at
   levels 3 and 7, are the ones, and their numbers: what each costs, how
   long each waits and how hard each hits. The class ideas document has
   none to take them from; the nearest thing to one there is
@@ -2534,9 +2564,11 @@ currency to the next one.
 - Whether the Apprentice's 27% over a Barbarian's sword on the tenth floor
   is the reward for mastering one weapon or too much of one, and whether a
   flintlock should cost the Swashbuckler something.
-- Skills for the Monk, the Apprentice, the Necromancer, the Swashbuckler and
-  the Rogue, who have none yet. And whether its fists should grow
-  with depth as a weapon does, or Ironfist's Strength is growth enough.
+- Whether Second Nature should give stamina back through its free
+  attacks, as it does, or only spare it; and whether a Shadowstep and a
+  Thief's smoke bomb are too much alike.
+- Whether the Monk's fists should grow with depth as a weapon does, or
+  Ironfist's Strength is growth enough.
 - Whether the Mage's Vitality should be raised and Cracked the Books made
   to take its 7 points openly, so the sheet shows the price.
 - The game's real name. "Dungeon Engine" stays as the working name for now.

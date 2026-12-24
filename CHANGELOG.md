@@ -10,6 +10,51 @@ figures quoted are the ones in force when that day's work landed; the spec
 
 ### 24 December 2026
 
+#### Skills for the five later classes
+
+Every class now has two skills on Z and X, learned from the trainer at
+levels 3 and 7 for 300 and 1,700 coin, as the Barbarian's, the Ranger's and
+the Mage's are.
+
+- **Monk: Palm Strike and Iron Body.** Palm Strike (22 stamina, 7 s) is one
+  blow at the enemy in front, with a weapon or bare hands, that breaks an
+  ordinary enemy's footing and drives it 2 tiles back; a wall or another
+  enemy in the way and it is slammed for the blow's damage again. Iron Body
+  (25 stamina, 20 s) halves every blow taken for 4 s behind a guard that
+  cannot break, and what was kept off, up to three times the weapon's
+  damage, goes out in the Monk's next blow to land.
+- **Apprentice: Master Stroke and Second Nature**, both only with the one
+  kind of weapon it has made its own. Master Stroke (15 stamina, 8 s) is
+  that weapon's hardest stroke at once: a heavy charged in full with steel,
+  or one arrow or bolt landing twice as hard. Second Nature (20 stamina,
+  22 s) makes that weapon's attacks free for 8 s, and each that lands
+  hurries the Master Stroke, which comes round three times in it.
+- **Necromancer: Death Mark and Unbind.** Death Mark (16 mana, 12 s) marks
+  the enemy looked at within 9 tiles for 8 s: every blow on it deals 20%
+  more, the raised go for it first, and if it falls marked it rises for
+  certain. Unbind (22 mana, 16 s) bursts every one of the raised where it
+  stands, each for a second and a half of the weapon's work on all within
+  1.8 tiles, and what the bursts slay may rise in its turn.
+- **Swashbuckler: Lunge and En Garde.** Lunge (18 stamina, 6 s) is a dash of
+  up to 3 tiles behind the point and a thrust at one and a half times the
+  weapon's damage; with a sword or a dagger the chain carries on from it.
+  En Garde (15 stamina, 12 s) holds the blade up for a second: whatever
+  comes from the front is parried whenever it comes, and a blow from near
+  at hand is answered with a thrust at twice the weapon's damage, the chain
+  left at its finisher.
+- **Rogue: Shadowstep and Coup de Grace.** Shadowstep (18 stamina, 9 s) puts
+  the Rogue down at the back of the enemy looked at within 3.5 tiles, who
+  loses them for a second, and their next blow leaves two doses of poison
+  for one. Coup de Grace (20 stamina, 14 s) is a stab that takes at once
+  all the poison in an enemy had still to take and half as much again.
+- **No one to do it to.** A Death Mark or a Shadowstep with nobody looked
+  at, and an Unbind with none of the raised standing, is refused with
+  nothing spent: "No one for Death Mark".
+- **The Apprentice's card** on the class screen has room for its six
+  things to learn with the row of weapons under them.
+- Each skill has its own sigil and its own move of the hand. Their sounds
+  are borrowed from others for now.
+
 #### Resting
 
 - **A short rest, once on each floor.** Hold T for 0.8 s where it is quiet.
