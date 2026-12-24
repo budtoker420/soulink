@@ -52,8 +52,16 @@ the Mage's are.
   nothing spent: "No one for Death Mark".
 - **The Apprentice's card** on the class screen has room for its six
   things to learn with the row of weapons under them.
-- Each skill has its own sigil and its own move of the hand. Their sounds
-  are borrowed from others for now.
+- **Seen**: each skill has its own sigil and its own move of the hand,
+  and in the world a brand of deep green hangs over the one marked for
+  death, the raised burst in green out to the edge of their reach, a slam
+  throws a ring of dust, a Shadowstep leaves dark scraps at either end and
+  a Coup de Grace brings the poison out in a gout.
+- **On the HUD**, while what a skill left is still running, its well stays
+  lit with a word and the time left over it and a bar running out under
+  it: IRON and then FORCE, FREE, UNSEEN, GUARD.
+- **Heard**: twenty-six new sounds, the ten skills' own from their first
+  breath to what they leave behind. Nobody has listened to them yet.
 
 #### Resting
 

@@ -2104,6 +2104,32 @@ once, and leaves the character stronger for some minutes after.
   as it always did. `--sounds` writes each new sound and `skills.wav`, the
   six used among a pack of five. These sounds have been measured and
   tested but not yet listened to by anyone.
+- **(proposed)** **The later classes' skills are heard** the same way,
+  twenty-six sounds of their own, the player's unless said otherwise.
+  Palm Strike is a hard breath and the arm going out, fullest as the blow
+  lands, then a flat crack where it struck, and a slam a body met with
+  stone, heard where it happens. Iron Body is a low breath drawn, iron
+  settling as it comes up, and the breath let go as it ends; the force it
+  held goes out as a deep knock under the blow, louder and lower the more
+  there was. Master Stroke with steel is one sure whistle paced to the
+  weapon; with a bow, a staff or a wand it draws or gathers as ever, only
+  quicker, and looses harder. Second Nature is a small tone coming up to
+  its note, and the same note let down when its time is up. Death Mark is
+  a cold whisper and then a dull toll at the one marked. Unbind is bones
+  shaken, the hold let go, and at each of the raised bones flying apart
+  on a sour breath, a hair after one another, with what they caught heard
+  softer under them; three of them together stay under the bell of a new
+  level. Lunge is cloth and feet and then the thrust and a stamp. En
+  Garde is steel brought up with a scrape and a small ring; its answer a
+  bright thrust just after the parry's own ring, and what it struck after
+  that; a second passed with nothing turned is a sleeve let down. A
+  Shadowstep is a soft rush and a muffled foot, darker and quieter than a
+  Blink, and its moment lapsing a fold of cloth. Coup de Grace is the
+  blade's own swing, a wet stab and twist where it goes in, and the
+  poison coming out as a sour hiss, louder the stronger it was. A skill
+  with no one to be done to gives the soft refusal. `--sounds` writes
+  `later_skills.wav`, all ten in order. None of these has been listened
+  to by anyone yet either.
 - **A rest is seen and heard** (section 4.2a). The eyes close over 0.6 s,
   the dungeon going nearly black, and the view sinks as the player sits
   down (0.38 of a tile); both come back over the last 0.6 s, and "Resting"
@@ -2168,6 +2194,43 @@ once, and leaves the character stronger for some minutes after.
   now stand. `--pose` with a skill's name (`--pose whirl`, `--pose
   war-cry`) and `--swing` pictures the held weapon that far through the
   skill in a `--screenshot`.
+- **(proposed)** **The later classes' skills are seen.** In the hand: a
+  Palm Strike draws whatever is held in to the hip and drives it straight
+  out, a staff's foot first; Iron Body draws it in close across the chest
+  and holds it there. A Master Stroke with steel is the weapon's own
+  heavy, and with a bow, a staff or a wand its own shot, drawn in close to
+  the eye and kicking as it goes; Second Nature brings the weapon up
+  before the face as in salute. A Death Mark runs it straight out at the
+  one marked, head tipped down onto them; an Unbind hauls it up high and
+  snatches it down. A Lunge runs the arm out long behind the point; En
+  Garde brings the blade up across the view and holds it, and thrusts if
+  it answers. A Shadowstep dips and turns the hand; a Coup de Grace is
+  drawn back to the hip, driven in to the hilt and turned there. Bare
+  hands show none of it, as they show no blow. In the world:
+  - **A Death Mark** hangs over the head of the one marked: three thin
+    slivers of deep green meeting in a point just above it, turning
+    slowly, with a faint green light under them, and the body gone grey,
+    dim and cold, which is neither poison's brighter, warmer green nor the
+    glow of the raised. It drops into place with a small green light and
+    a few motes, sheds a mote or two a second, fades over its last 2 s
+    and is gone the moment its bearer falls.
+  - **An Unbind** bursts each of the raised in a green flash, with two
+    rings of green motes that run out to the burst's edge, one at the
+    belly and one sinking to the floor, and a scatter of what the body
+    was made of.
+  - **A slam** after a Palm Strike throws a ring of brown dust along the
+    floor and dust off the body, and chips off the wall if it was a wall;
+    **the force Iron Body held** flies off the enemy struck as dull
+    copper streaks, more the more there was.
+  - **A Shadowstep** leaves near-black scraps with no light in them where
+    the Rogue was, and a few low to either side where they arrive, the
+    enemy's back left clear; one that fails shows nothing.
+  - **A Coup de Grace** brings the poison out towards the player as a
+    gout of green drops, more the stronger it was, in a dull yellow-green
+    light. **En Garde's answer** strikes sparks off the enemy's near
+    side, or a little dust from a bare hand.
+  A Lunge, a Master Stroke and Second Nature show nothing in the world
+  beyond the hand.
 - **[Town] has a sky.** A fine night: near black overhead paling to a
   grey-blue horizon, a scatter of fixed stars that thin out low down, and
   a moon over the lane to the south with a soft ring of light round it.
@@ -2274,7 +2337,16 @@ once, and leaves the character stronger for some minutes after.
   in hand, it is dimmed. Under way, the well is lit in brass. The letter
   is plain while the skill can be had and barely there while it cools
   down or cannot start. A skill not trained has no well, so a character
-  with none sees nothing there. The two rests (section 4.2a) have a small
+  with none sees nothing there. While what a skill left behind it is
+  still running, its well's edge stays lit in brass, a word stands over
+  its key's letter with the time left under it as a rest's buff shows it
+  ("0:04"), and a thin brass bar along the foot of the well runs out with
+  that time: IRON for Iron Body's 4 s and then FORCE, in copper, while
+  what it kept off is still held, with a second, thinner copper bar over
+  the first as full as the force is of the most it can be; FREE for
+  Second Nature's 8 s; UNSEEN for a Shadowstep's moment; GUARD while En
+  Garde's blade is up. The full map, open, may cover the word and the
+  time, never the bars or the lit edge. The two rests (section 4.2a) have a small
   iron well each in the bottom right corner, level with the skill wells,
   T and B over them: a low fire for the short rest and a moon and stars
   for the long, in full while the rest is still to be had here and a dark
