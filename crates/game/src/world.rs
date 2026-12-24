@@ -80,6 +80,9 @@ pub enum Phase {
     Arriving { t: f32 },
     /// The run is over. `t` counts seconds since the killing blow.
     Dead { t: f32 },
+    /// Sat down to a rest (spec 4.2a), `t` seconds into it: the dungeon
+    /// stands still until the player is up again.
+    Resting { t: f32, kind: crate::rest::Kind },
 }
 
 /// What pressing the use key did.
@@ -225,6 +228,9 @@ pub struct World {
     /// What the player's Discord profile is told of the game. Off until the
     /// game opens it; tests and the headless modes never do.
     pub discord: crate::presence::Link,
+    /// The rest key held down in play, and for how many seconds: its rest
+    /// begins at [`crate::rest::HOLD_TIME`].
+    pub(crate) rest_hold: Option<(crate::rest::Kind, f32)>,
 }
 
 impl World {
@@ -328,6 +334,7 @@ impl World {
             made,
             session: crate::menu::Session::default(),
             discord: crate::presence::Link::default(),
+            rest_hold: None,
         };
         world.apply_gear();
         world.combat.fighter.health = world.combat.fighter.max_health;
@@ -426,7 +433,8 @@ impl World {
         {
             self.drink_belt(cell);
         }
-        if matches!(self.phase, Phase::Dead { .. }) {
+        // Nor during a rest: an elixir's time is counted in play.
+        if matches!(self.phase, Phase::Dead { .. } | Phase::Resting { .. }) {
             return;
         }
         let done = self.effects.tick(&mut self.floor, self.player.pos, dt);
@@ -854,6 +862,8 @@ impl World {
             Phase::Arriving { t } => (t / FADE_TIME).clamp(0.0, 1.0),
             // The light fails as the player falls.
             Phase::Dead { t } => 1.0 - 0.8 * (t / DEATH_PAUSE).clamp(0.0, 1.0),
+            // The eyes close on a rest and open again.
+            Phase::Resting { t, kind } => crate::rest::brightness(kind, t),
         }
     }
 
@@ -1148,6 +1158,7 @@ impl World {
             }
         }
         self.tick_potions(input, dt);
+        self.tick_rest_clock(dt);
         let mut used = Used::Nothing;
         match self.phase {
             Phase::Playing => {
@@ -1159,7 +1170,11 @@ impl World {
                         self.sfx.play(cue, me, false);
                     }
                 }
+                if self.phase == Phase::Playing {
+                    self.tick_rest_keys(input, dt);
+                }
             }
+            Phase::Resting { t, kind } => self.tick_resting(kind, t, dt),
             Phase::Leaving { t } => {
                 // Hold still, and stop interpolating towards the last step.
                 self.hold_still();
@@ -1473,6 +1488,7 @@ impl World {
         };
         hud::draw_vitals(ui, fighter, alarms, weapon);
         hud::draw_belt(ui, &self.character.inventory, self.effects.sight_left());
+        hud::draw_rest(ui, &self.rest_view());
         hud::draw_skills(ui, fighter);
         hud::draw_experience(ui, &self.character, &self.xp_feed);
         hud::draw_purse(ui, self.character.currency, &self.coin_feed);
@@ -1578,7 +1594,12 @@ impl World {
             f.lighting.fog_end = stratum.fog_end;
         }
         let (dip, nod) = camera_cue(&self.combat.fighter);
-        f.camera.position.y -= dip;
+        // Sat down to a rest, the view is nearer the floor.
+        let sat = match self.phase {
+            Phase::Resting { t, kind } => crate::rest::SIT * crate::rest::settled(kind, t),
+            _ => 0.0,
+        };
+        f.camera.position.y -= dip + sat;
         f.camera.pitch -= nod;
         f
     }

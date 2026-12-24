@@ -1401,6 +1401,12 @@ pub fn draw_belt(ui: &mut Ui, inventory: &Inventory, sight_left: f32) {
     }
 }
 
+/// Resting, on the HUD (spec 4.2a): the buff that counts with its time
+/// left, which rests are still to be had here, a rest key's hold filling,
+/// and a rest under way.
+// STAND-IN: nothing is drawn yet.
+pub fn draw_rest(_ui: &mut Ui, _view: &crate::rest::RestView) {}
+
 /// A skill well's inside, at the design size: a sigil at two pixels to
 /// each of its own, filling it.
 const SKILL_WELL: f32 = sigils::GRID * 2.0;

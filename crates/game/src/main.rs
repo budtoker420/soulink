@@ -59,6 +59,7 @@ mod potions;
 mod presence;
 mod preview;
 mod purse;
+mod rest;
 mod rng;
 mod rock;
 mod run;

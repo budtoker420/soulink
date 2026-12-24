@@ -1186,6 +1186,26 @@ pub fn drink_cue(drink: &crate::potions::Drink) -> Option<Cue> {
     }
 }
 
+// Resting (spec 4.2a), each heard by the player alone.
+
+/// Sitting down to a rest of `kind`, as it begins.
+// STAND-IN: a borrowed sound.
+pub fn rest_cue(_kind: crate::rest::Kind) -> Option<Cue> {
+    Some(Cue::new(SoundId::PickUp).rate(0.7).gain(0.6))
+}
+
+/// Getting up from a rest of `kind`, its buff on.
+// STAND-IN: a borrowed sound.
+pub fn rested_cue(_kind: crate::rest::Kind) -> Option<Cue> {
+    Some(Cue::new(SoundId::PickUp).gain(0.6))
+}
+
+/// The buff of a rest of `kind` wearing off.
+// STAND-IN: a borrowed sound.
+pub fn rest_worn_off_cue(_kind: crate::rest::Kind) -> Option<Cue> {
+    Some(Cue::new(SoundId::Deny).gain(0.5))
+}
+
 /// Seconds a new level's bell waits: the deed that brought it (a death
 /// cry, a lid, a door) is heard first, and the bell answers it.
 pub const LEVEL_UP_DELAY: f32 = 0.3;
@@ -3718,6 +3738,27 @@ mod tests {
                     .collect(),
             ),
             ("drink_cue", drinks.iter().filter_map(drink_cue).collect()),
+            (
+                "rest_cue",
+                crate::rest::Kind::ALL
+                    .into_iter()
+                    .filter_map(rest_cue)
+                    .collect(),
+            ),
+            (
+                "rested_cue",
+                crate::rest::Kind::ALL
+                    .into_iter()
+                    .filter_map(rested_cue)
+                    .collect(),
+            ),
+            (
+                "rest_worn_off_cue",
+                crate::rest::Kind::ALL
+                    .into_iter()
+                    .filter_map(rest_worn_off_cue)
+                    .collect(),
+            ),
             ("level_up_cue", maybe(level_up_cue())),
             (
                 "loose_cue",

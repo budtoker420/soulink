@@ -1301,6 +1301,9 @@ pub struct Character {
     pub perks: Vec<Perk>,
     pub currency: u64,
     pub inventory: Inventory,
+    /// The rests taken in the dungeon and what is left of them (spec
+    /// 4.2a): while one's buff lasts, every attribute is a share higher.
+    pub rests: crate::rest::Rests,
 }
 
 impl Character {
@@ -1322,6 +1325,7 @@ impl Character {
             perks: Vec::new(),
             currency: 0,
             inventory: Inventory::new(),
+            rests: crate::rest::Rests::default(),
         };
         c.health = c.max_health();
         c.mana = c.max_mana();
@@ -1329,8 +1333,15 @@ impl Character {
     }
 
     /// Base plus gear, plus whatever the run's trait has added
-    /// ([`crate::traits::attributes`]).
+    /// ([`crate::traits::attributes`]), and all of that a share higher
+    /// while the character is rested ([`crate::rest::Rests::boosted`]).
     pub fn attributes(&self) -> Attributes {
+        self.rests.boosted(self.attributes_unrested())
+    }
+
+    /// [`Character::attributes`] as they are without a rest's buff: base
+    /// plus gear, plus whatever the run's trait has added.
+    pub fn attributes_unrested(&self) -> Attributes {
         self.base
             .plus(self.inventory.bonuses())
             .plus(crate::traits::attributes(self))
