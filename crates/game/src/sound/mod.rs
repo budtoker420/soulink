@@ -707,9 +707,11 @@ pub fn skill_started_cue(skill: Skill, hand: Hand) -> Option<Cue> {
         Skill::Nova => Some(by_wand(Cue::new(SoundId::NovaGather), hand)),
         Skill::Blink => None,
         // STAND-IN: the palm strike's
-        Skill::PalmStrike => None,
+        // STAND-IN: a borrowed sound.
+        Skill::PalmStrike => Some(swing_cue(hand, true)),
         // STAND-IN: iron body's
-        Skill::IronBody => None,
+        // STAND-IN: a borrowed sound.
+        Skill::IronBody => Some(Cue::new(SoundId::Breath).gain(1.6).rate(0.85)),
         // STAND-IN: the master stroke's
         Skill::MasterStroke => None,
         // STAND-IN: second nature's
@@ -747,7 +749,8 @@ pub fn skill_landed_cue(skill: Skill, hand: Hand) -> Option<Cue> {
         // STAND-IN: the palm strike's
         Skill::PalmStrike => None,
         // STAND-IN: iron body's
-        Skill::IronBody => None,
+        // STAND-IN: a borrowed sound.
+        Skill::IronBody => Some(Cue::new(SoundId::Block).gain(0.6).rate(0.8)),
         // STAND-IN: the master stroke's
         Skill::MasterStroke => None,
         // STAND-IN: second nature's
@@ -1203,9 +1206,15 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
             // STAND-IN: a skill's lasting effect running out.
             Event::SkillEnded { .. } => {}
             // STAND-IN: the palm strike's.
-            Event::Slammed { .. } => {}
+            // STAND-IN: a borrowed sound.
+            Event::Slammed { pos, .. } => {
+                out.push(Cue::new(SoundId::Crash).at(pos).gain(0.9));
+            }
             // STAND-IN: iron body's.
-            Event::ForceLoosed { .. } => {}
+            // STAND-IN: a borrowed sound.
+            Event::ForceLoosed { .. } => {
+                out.push(Cue::new(SoundId::Ambush).gain(0.9).rate(0.85));
+            }
             // STAND-IN: the death mark's.
             Event::Marked { .. } => {}
             // STAND-IN: unbind's.

@@ -1487,42 +1487,46 @@ const THIEF: Art = [
 // own is drawn: a slab, with a notch to tell it from the next.
 
 // STAND-IN: the palm strike's.
+/// An arm in its sleeve and the heel of the open hand driven straight out,
+/// what it struck flying apart before it.
 const PALM_STRIKE: Art = [
     "................",
-    "................",
-    ".G..............",
-    "................",
-    "................",
-    "....TTTTTTTT....",
-    "....TTTTTTTT....",
-    "....TTTTTTTT....",
-    "....TTTTTTTT....",
-    "....TTTTTTTT....",
-    "....TTTTTTTT....",
-    "....TTTTTTTT....",
-    "................",
-    "................",
+    "......KK....H...",
+    "......KKK..H....",
+    "......KKK.......",
+    "......KLK..HH...",
+    "......KLKK......",
+    "..RRLKKKKK.GHHH.",
+    ".RRrLKKKKK.GHHH.",
+    ".RRrLKKKKK.GHHH.",
+    ".RrrLKKKKK......",
+    "..rrLKKKK..HH...",
+    ".....KKKK.......",
+    ".....KKK...H....",
+    "......K.....H...",
     "................",
     "................",
 ];
 
 // STAND-IN: iron body's.
+/// One sitting cross-legged, made of iron, with what it has taken glowing in
+/// its chest.
 const IRON_BODY: Art = [
     "................",
-    "................",
-    ".GG.............",
-    "................",
-    "................",
-    "....TTTTTTTT....",
-    "....TTTTTTTT....",
-    "....TTTTTTTT....",
-    "....TTTTTTTT....",
-    "....TTTTTTTT....",
-    "....TTTTTTTT....",
-    "....TTTTTTTT....",
-    "................",
-    "................",
-    "................",
+    "......SSSS......",
+    "......SHSS......",
+    "......SSSS......",
+    ".......ss.......",
+    "....SSSSSSSS....",
+    "...SSHSSSSSSs...",
+    "...SSSSEESSSs...",
+    "...SSsEYYEsSs...",
+    "...SS.sEEs.Ss...",
+    "...Ss.ssss.Ss...",
+    "...sSSssssSSs...",
+    "..iiSSSSSSSSii..",
+    ".iiisssssssssii.",
+    "..iiiiiiiiiiii..",
     "................",
 ];
 

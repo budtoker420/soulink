@@ -205,9 +205,35 @@ fn skill_overlay(fighter: &Fighter, pose: Mat4, time: f32) -> Mat4 {
             )
         }
         // STAND-IN: the palm strike's
-        Some(Skill::PalmStrike) => stand_in(fighter, pose),
+        Some(Skill::PalmStrike) => {
+            // Drawn in to the hip, then driven straight out ahead and in to
+            // the middle of the view, the foot of a long weapon first, to
+            // be furthest out as it lands; held there a moment, and home.
+            const DRAWN: f32 = 0.6;
+            const HELD: f32 = 0.2;
+            let (back, out) = if windup < DRAWN {
+                (smooth(windup / DRAWN), 0.0)
+            } else {
+                let gone = ((windup - DRAWN) / (1.0 - DRAWN)).powi(2);
+                let home = smooth((recover - HELD) / (1.0 - HELD));
+                (1.0 - gone, gone * (1.0 - home))
+            };
+            about_grip(
+                pose,
+                Vec3::new(0.04, -0.03, 0.09) * back + Vec3::new(-0.16, 0.1, -0.3) * out,
+                Mat4::from_rotation_x(0.2 * back + 0.85 * out),
+            )
+        }
         // STAND-IN: iron body's
-        Some(Skill::IronBody) => stand_in(fighter, pose),
+        Some(Skill::IronBody) => {
+            // Drawn in close across the chest and held there, braced.
+            let k = skill_ease(windup, recover, 0.4);
+            about_grip(
+                pose,
+                Vec3::new(-0.13, -0.03, 0.05) * k,
+                Mat4::from_rotation_z(0.4 * k),
+            )
+        }
         // STAND-IN: the master stroke's
         Some(Skill::MasterStroke) => stand_in(fighter, pose),
         // STAND-IN: second nature's

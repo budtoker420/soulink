@@ -2203,7 +2203,8 @@ impl Fighter {
     /// Whatever lands, on the guard or past it, first loses the share the
     /// armour worn turns ([`turned`], measured against the whole blow). What
     /// a block costs in stamina is the whole blow's: the arm takes the
-    /// weight whatever the mail does.
+    /// weight whatever the mail does. Iron Body then keeps its share of what
+    /// is left ([`Fighter::withstand`]), and no guard breaks under it.
     pub fn receive(
         &mut self,
         damage: f32,
@@ -2236,9 +2237,10 @@ impl Fighter {
                     return Outcome::Parried;
                 }
                 let cost = (BLOCK_COST * damage).max(BLOCK_COST_MIN);
-                if self.stamina >= cost {
+                if self.stamina >= cost || self.iron > 0.0 {
                     self.spend(cost);
                     let taken = self.armoured(damage) * self.block_share;
+                    let taken = self.withstand(taken);
                     self.health -= taken;
                     if taken > 0.0 {
                         self.hurt = self.hurt.max(HURT_TIME * 0.4);
@@ -2252,6 +2254,7 @@ impl Fighter {
             }
         }
         let damage = self.armoured(damage);
+        let damage = self.withstand(damage);
         self.health -= damage;
         self.hurt = HURT_TIME;
         events.push(Event::PlayerHit { damage });
@@ -3414,7 +3417,9 @@ enum Hit {
 /// wake, Riposte's (a shot took Steady's as it was loosed, and cannot
 /// answer a parry). Runed's points are added to a swing or a shot, not to
 /// a blast, whatever the stroke. Sundering adds to the impact. Then, against
-/// big game, the damage is multiplied by [`Fighter::big_game`].
+/// big game, the damage is multiplied by [`Fighter::big_game`]. Last of all
+/// a swing takes with it whatever Iron Body has held back
+/// ([`Fighter::loose_force`]).
 ///
 /// Of the health the blow takes, [`Fighter::life_steal`] and Leeching's
 /// share come back to the player, up to their maximum; Leeching gives
@@ -3468,6 +3473,9 @@ fn strike_as(
     blow.impact *= 1.0 + gear.sunder.max(0.0);
     if big {
         blow.damage *= fighter.big_game.max(0.0);
+    }
+    if swung {
+        blow.damage += fighter.loose_force(enemy, blow.dir, events);
     }
     let dealt = strike(grid, enemy, blow, events);
     let leech = match how {
@@ -3864,6 +3872,7 @@ impl Combat {
         self.fighter.health = mended.min(self.fighter.max_health.max(self.fighter.health));
         self.fighter.tick_stamina(controls.sprint, dt);
         self.fighter.tick_cooldowns(dt);
+        self.fighter.tick_iron(dt, events);
         self.fighter
             .tick_stance(grid, player_pos, player_forward, controls, dt, events);
         self.fighter.tick_gear(controls.move_dir != Vec2::ZERO, dt);
@@ -4342,9 +4351,9 @@ impl Combat {
                 *player_pos = to;
             }
             // STAND-IN: the palm strike's.
-            Skill::PalmStrike => {}
+            Skill::PalmStrike => self.palm_strike(grid, from, forward, events),
             // STAND-IN: iron body's.
-            Skill::IronBody => {}
+            Skill::IronBody => self.fighter.iron_body(),
             // STAND-IN: the master stroke's.
             Skill::MasterStroke => {}
             // STAND-IN: second nature's.
@@ -4754,7 +4763,9 @@ impl Combat {
     fn tick_knockback(&mut self, grid: &impl TileGrid, dt: f32) {
         for i in 0..self.enemies.len() {
             let e = &self.enemies[i];
-            if e.knock_left <= 0.0 {
+            // One a Palm Strike drives goes its own way (see
+            // [`Combat::tick_hurled`]).
+            if e.knock_left <= 0.0 || e.hurled > 0.0 {
                 continue;
             }
             // Slowing evenly to a stop: the share of the way still to go
@@ -4797,6 +4808,7 @@ impl Combat {
         events: &mut Vec<Event>,
     ) -> Vec2 {
         self.tick_knockback(grid, dt);
+        self.tick_hurled(grid, dt, events);
         self.raise_alarms(grid, player_pos, events);
         self.spring_aside(grid, events);
         let solids: Vec<(Vec2, f32)> = self.solids().collect();
