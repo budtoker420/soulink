@@ -176,7 +176,9 @@ fn about_grip(pose: Mat4, shift: Vec3, turn: Mat4) -> Mat4 {
 /// the weapon's own pose. War Cry throws it out wide and up as the chest
 /// opens, top tipped outward, shaking with the bellow while it is held,
 /// then brings it back; Blink dips it quickly as the body drops through
-/// the air, and lets it come back up. Anything else leaves it as it is.
+/// the air, and lets it come back up. Shadowstep dips it quicker and turns
+/// it as the body turns, and Coup de Grace drives it in and twists it (see
+/// [`coup_beat`]). Anything else leaves it as it is.
 fn skill_overlay(fighter: &Fighter, pose: Mat4, time: f32) -> Mat4 {
     let (windup, recover) = attack_phases(fighter);
     match fighter.acting {
@@ -219,11 +221,57 @@ fn skill_overlay(fighter: &Fighter, pose: Mat4, time: f32) -> Mat4 {
         // STAND-IN: en garde's
         Some(Skill::EnGarde) => stand_in(fighter, pose),
         // STAND-IN: shadowstep's
-        Some(Skill::Shadowstep) => stand_in(fighter, pose),
+        Some(Skill::Shadowstep) => {
+            // As a Blink, but sooner down and turned with the body.
+            let k = if recover < 0.2 {
+                smooth(recover / 0.2)
+            } else {
+                1.0 - smooth((recover - 0.2) / 0.8)
+            };
+            about_grip(
+                pose,
+                Vec3::new(-0.06, -0.12, 0.04) * k,
+                Mat4::from_rotation_y(0.45 * k) * Mat4::from_rotation_x(-0.3 * k),
+            )
+        }
         // STAND-IN: the coup de grace's
-        Some(Skill::CoupDeGrace) => stand_in(fighter, pose),
+        Some(Skill::CoupDeGrace) => {
+            let (shift, tip, twist) = coup_beat(windup, recover);
+            about_grip(
+                pose,
+                shift,
+                Mat4::from_rotation_z(twist) * Mat4::from_rotation_x(tip),
+            )
+        }
         _ => pose,
     }
+}
+
+/// Coup de Grace, from where the blade is held at rest: how far the hand has
+/// moved, how far the point has tipped forward and how far the blade has
+/// turned about its own length, in radians. Drawn back to the hip with the
+/// point on the mark, driven in to the hilt, turned there, and brought home.
+fn coup_beat(windup: f32, recover: f32) -> (Vec3, f32, f32) {
+    const REST: (Vec3, f32, f32) = (Vec3::ZERO, 0.0, 0.0);
+    const DRAWN: (Vec3, f32, f32) = (Vec3::new(0.02, -0.04, 0.15), -0.6, -0.5);
+    const LANDS: (Vec3, f32, f32) = (Vec3::new(-0.11, 0.03, -0.1), -0.75, -0.5);
+    const HILT: (Vec3, f32, f32) = (Vec3::new(-0.15, 0.05, -0.22), -0.8, -0.4);
+    const TWISTED: (Vec3, f32, f32) = (Vec3::new(-0.13, 0.04, -0.19), -0.75, 1.5);
+    let (from, to, k) = if windup < 0.45 {
+        (REST, DRAWN, smooth(windup / 0.45))
+    } else if windup < 1.0 {
+        let x = (windup - 0.45) / 0.55;
+        (DRAWN, LANDS, x * x)
+    } else if recover < 0.15 {
+        let x = 1.0 - recover / 0.15;
+        (LANDS, HILT, 1.0 - x * x)
+    } else if recover < 0.45 {
+        (HILT, TWISTED, smooth((recover - 0.15) / 0.3))
+    } else {
+        (TWISTED, REST, smooth((recover - 0.45) / 0.55))
+    };
+    let mix = |a: f32, b: f32| a + (b - a) * k;
+    (from.0.lerp(to.0, k), mix(from.1, to.1), mix(from.2, to.2))
 }
 
 /// What a skill with no move of its own yet does to whatever is held: it is
@@ -642,6 +690,40 @@ mod tests {
             let rest = grip(0.0);
             let dipped = grip(0.3);
             assert!(dipped.y < rest.y - 0.05, "{kind:?}: {dipped} vs {rest}");
+        }
+    }
+
+    #[test]
+    fn a_shadowstep_is_down_sooner_than_a_blink() {
+        for kind in [WeaponKind::Sword, WeaponKind::Dagger, WeaponKind::Bow] {
+            let height = |skill, p| {
+                let f = mid_skill(skill, Some(kind), p);
+                at(held_pose(kind, &f, 0.0), Vec3::ZERO).y
+            };
+            let (step, blink) = (height(Skill::Shadowstep, 0.15), height(Skill::Blink, 0.15));
+            assert!(step < blink - 0.02, "{kind:?}: {step} vs {blink}");
+        }
+    }
+
+    #[test]
+    fn a_coup_de_grace_is_drawn_back_driven_in_and_twisted() {
+        for kind in [WeaponKind::Sword, WeaponKind::Dagger] {
+            let f = |p| mid_skill(Skill::CoupDeGrace, Some(kind), p);
+            let (windup, recover) = f(0.0).swing_times();
+            let total = windup + recover;
+            let pose = |p: f32| held_pose(kind, &f(p), 0.0);
+            let grip = |p: f32| at(pose(p), Vec3::ZERO);
+            let rest = grip(0.0);
+            assert!(grip(0.45 * windup / total).z > rest.z + 0.1, "{kind:?}");
+            let hilt = (windup + 0.15 * recover) / total;
+            assert!(grip(hilt).z < rest.z - 0.15, "{kind:?}");
+            // The point leads all the way in.
+            assert!(at(pose(hilt), Vec3::Y * 0.5).z < grip(hilt).z - 0.4);
+            // Then it turns about its own length, going nowhere much.
+            let twisted = (windup + 0.45 * recover) / total;
+            assert!(grip(twisted).distance(grip(hilt)) < 0.06, "{kind:?}");
+            let side = |p| pose(p).transform_vector3(Vec3::X);
+            assert!(side(hilt).dot(side(twisted)) < 0.4, "{kind:?}");
         }
     }
 

@@ -1890,9 +1890,13 @@ pub struct Fighter {
     /// vector.
     pub lunge: Option<Vec2>,
     // The Rogue's.
-    /// Shadowstep: seconds left in which the next blow falls as on one who
-    /// never saw it coming.
+    /// Shadowstep: seconds left in which the next blow to land leaves more
+    /// poison than any other (see [`Fighter::doses`]); 0 once it has.
     pub unseen: f32,
+    /// Shadowstep: the way the player is left looking, as a unit vector,
+    /// until whoever holds the view has turned it (it is no part of the
+    /// fight).
+    pub turned: Option<Vec2>,
 }
 
 impl Default for Fighter {
@@ -1961,6 +1965,7 @@ impl Default for Fighter {
             lunge: None,
             // The Rogue's.
             unseen: 0.0,
+            turned: None,
         }
     }
 }
@@ -2066,8 +2071,10 @@ impl Fighter {
     }
 
     /// Flurry: a blow of the player's reached an enemy. One more on the
-    /// count, and the count holds a while longer.
+    /// count, and the count holds a while longer. A Shadowstep's moment is
+    /// spent by it too, Flurry or no Flurry.
     fn flurry_hit(&mut self, events: &mut Vec<Event>) {
+        self.unseen = 0.0;
         if self.gear.flurry <= 0.0 {
             return;
         }
@@ -3877,6 +3884,7 @@ impl Combat {
             self.crew.inspire();
         }
         self.tick_shots(grid, *player_pos, player_forward, dt, events);
+        self.fighter.tick_unseen(dt, events);
         crate::poison::tick(&mut self.enemies, &mut self.fighter, dt, events);
 
         let origin = tile_of(*player_pos);
@@ -4350,9 +4358,9 @@ impl Combat {
             // STAND-IN: en garde's.
             Skill::EnGarde => {}
             // STAND-IN: shadowstep's.
-            Skill::Shadowstep => {}
+            Skill::Shadowstep => self.shadowstep(grid, player_pos, forward, events),
             // STAND-IN: the coup de grace's.
-            Skill::CoupDeGrace => {}
+            Skill::CoupDeGrace => self.coup_de_grace(grid, from, forward, events),
         }
     }
 
@@ -4386,7 +4394,7 @@ impl Combat {
             // STAND-IN: en garde's.
             Skill::EnGarde => false,
             // STAND-IN: shadowstep's.
-            Skill::Shadowstep => false,
+            Skill::Shadowstep => self.behind(grid, from, forward).is_none(),
             // STAND-IN: the coup de grace's.
             Skill::CoupDeGrace => false,
         }

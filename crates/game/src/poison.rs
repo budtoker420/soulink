@@ -74,6 +74,13 @@ pub struct Ail {
     next: f32,
 }
 
+impl Ail {
+    /// The health it has still to take, left to run out.
+    pub fn owed(&self) -> f32 {
+        self.strength * self.left.max(0.0)
+    }
+}
+
 /// Everything at work on one enemy: room for one of each [`Lasting`].
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Ails([Option<Ail>; Lasting::ALL.len()]);
@@ -82,6 +89,11 @@ impl Ails {
     /// What of `what` is on it, if any.
     pub fn get(&self, what: Lasting) -> Option<Ail> {
         self.0[what as usize]
+    }
+
+    /// Takes `what` off it, all at once, and says what there was of it.
+    pub fn take(&mut self, what: Lasting) -> Option<Ail> {
+        self.0[what as usize].take()
     }
 
     /// Gives one more dose of `what`, worth `strength` health a second. It
@@ -169,10 +181,12 @@ pub fn tick(enemies: &mut [Enemy], fighter: &mut Fighter, dt: f32, events: &mut 
     }
 }
 
-/// Lands one dose of the player's venom on `enemy`, if there is any on their
-/// weapon and the enemy lived through the blow that carried it, and was not
-/// a boss on its way home, whom nothing harms. A coated
-/// blade ([`Fighter::coated`]) carries more, and has one hit fewer left.
+/// Lands a dose of the player's venom on `enemy` (more than one for the
+/// first blow after a Shadowstep, see [`Fighter::doses`]), if there is any
+/// on their weapon and the enemy lived through the blow that carried it, and
+/// was not a boss on its way home, whom nothing harms. A coated blade
+/// ([`Fighter::coated`]) carries more, and has one hit fewer left however
+/// many doses the hit gave.
 pub fn envenom(fighter: &mut Fighter, enemy: &mut Enemy, events: &mut Vec<Event>) {
     if fighter.venom <= 0.0 || !enemy.is_alive() || enemy.is_beyond_harm() {
         return;
@@ -182,7 +196,9 @@ pub fn envenom(fighter: &mut Fighter, enemy: &mut Enemy, events: &mut Vec<Event>
         fighter.coated -= 1;
         dose *= COATING;
     }
-    enemy.ails.dose(Lasting::Poison, dose);
+    for _ in 0..fighter.doses() {
+        enemy.ails.dose(Lasting::Poison, dose);
+    }
     let share = enemy.ails.get(Lasting::Poison).map_or(0.0, |on| on.share);
     events.push(Event::Poisoned {
         kind: enemy.kind,

@@ -566,6 +566,9 @@ impl Sitting {
         self.ticks((PORTAL_OPEN_TIME / DT) as u32 + 2);
         let portal = self.world.portal.expect("a portal stands open");
         let ahead = Vec2::new(portal.yaw.sin(), -portal.yaw.cos());
+        // Whoever crowds round it would shove the player back out of reach.
+        let foes = &mut self.world.combat.enemies;
+        foes.retain(|e| e.pos.distance(portal.pos) > 3.0);
         self.world.player.pos = portal.pos + ahead * 0.8;
         let was = self.world.town.is_some();
         // The use key takes up whatever lies in reach first.

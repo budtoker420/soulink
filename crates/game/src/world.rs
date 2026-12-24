@@ -914,6 +914,10 @@ impl World {
         if shoved != Vec2::ZERO {
             self.player.prev_pos += shoved;
         }
+        // A Shadowstep leaves them facing the back it put them behind.
+        if let Some(to) = self.combat.fighter.turned.take() {
+            self.player.yaw = to.x.atan2(-to.y).rem_euclid(std::f32::consts::TAU);
+        }
         let mut boss_fell = None;
         let mut died = false;
         let mut refused = None;

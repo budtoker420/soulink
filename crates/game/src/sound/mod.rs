@@ -725,7 +725,8 @@ pub fn skill_started_cue(skill: Skill, hand: Hand) -> Option<Cue> {
         // STAND-IN: shadowstep's
         Skill::Shadowstep => None,
         // STAND-IN: the coup de grace's
-        Skill::CoupDeGrace => None,
+        // STAND-IN: a borrowed sound.
+        Skill::CoupDeGrace => Some(swing_cue(hand, true)),
     }
 }
 
@@ -760,7 +761,8 @@ pub fn skill_landed_cue(skill: Skill, hand: Hand) -> Option<Cue> {
         // STAND-IN: en garde's
         Skill::EnGarde => None,
         // STAND-IN: shadowstep's
-        Skill::Shadowstep => None,
+        // STAND-IN: a borrowed sound.
+        Skill::Shadowstep => Some(Cue::new(SoundId::Blink).gain(0.55).rate(0.85)),
         // STAND-IN: the coup de grace's
         Skill::CoupDeGrace => None,
     }
@@ -1211,7 +1213,11 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
             // STAND-IN: en garde's.
             Event::Countered { .. } => {}
             // STAND-IN: the coup de grace's.
-            Event::PoisonSpent { .. } => {}
+            // STAND-IN: a borrowed sound.
+            Event::PoisonSpent { pos, share, .. } => {
+                let gain = 0.35 + 0.35 * share.clamp(0.0, 1.0);
+                out.push(Cue::new(SoundId::BurstBloat).at(pos).gain(gain).rate(1.15));
+            }
         }
     }
     // Anything struck with nothing after it to say how: a plain blow; or,
