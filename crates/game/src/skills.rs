@@ -379,7 +379,7 @@ impl Skill {
                 cost: Cost::Stamina(18.0),
                 cooldown: 6.0,
                 needs: Needs::Melee,
-                windup: Time::Fixed(0.22),
+                windup: Time::Fixed(0.25),
                 recover: Time::Weapon(1.0),
                 sigil: Sigil::Lunge,
             },

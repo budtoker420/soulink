@@ -721,9 +721,11 @@ pub fn skill_started_cue(skill: Skill, hand: Hand) -> Option<Cue> {
         // STAND-IN: unbind's
         Skill::Unbind => None,
         // STAND-IN: the lunge's
-        Skill::Lunge => None,
+        // STAND-IN: a borrowed sound. The body thrown forward, as a dodge's.
+        Skill::Lunge => Some(Cue::new(SoundId::Miss).gain(0.9).rate(0.9)),
         // STAND-IN: en garde's
-        Skill::EnGarde => None,
+        // STAND-IN: a borrowed sound. Steel brought up, softly.
+        Skill::EnGarde => Some(Cue::new(SoundId::Block).gain(0.3).rate(1.15)),
         // STAND-IN: shadowstep's
         Skill::Shadowstep => None,
         // STAND-IN: the coup de grace's
@@ -760,9 +762,11 @@ pub fn skill_landed_cue(skill: Skill, hand: Hand) -> Option<Cue> {
         // STAND-IN: unbind's
         Skill::Unbind => None,
         // STAND-IN: the lunge's
-        Skill::Lunge => None,
+        // STAND-IN: a borrowed sound. The thrust itself.
+        Skill::Lunge => Some(Cue::new(SoundId::SwingLight).rate(1.1)),
         // STAND-IN: en garde's
-        Skill::EnGarde => None,
+        // STAND-IN: a borrowed sound. Nothing came: the blade let down.
+        Skill::EnGarde => Some(Cue::new(SoundId::Miss).gain(0.5).rate(0.85)),
         // STAND-IN: shadowstep's
         // STAND-IN: a borrowed sound.
         Skill::Shadowstep => Some(Cue::new(SoundId::Blink).gain(0.55).rate(0.85)),
@@ -1220,7 +1224,11 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
             // STAND-IN: unbind's.
             Event::AllyBurst { .. } => {}
             // STAND-IN: en garde's.
-            Event::Countered { .. } => {}
+            // STAND-IN: a borrowed sound. The thrust, on the heels of the
+            // parry's ring.
+            Event::Countered { .. } => {
+                out.push(Cue::new(SoundId::SwingLight).rate(1.15).delay(0.04));
+            }
             // STAND-IN: the coup de grace's.
             // STAND-IN: a borrowed sound.
             Event::PoisonSpent { pos, share, .. } => {

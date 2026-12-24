@@ -2014,7 +2014,7 @@ impl Fighter {
             let haste = self.haste();
             return (
                 def.windup.seconds(self.weapon.windup / haste),
-                def.recover.seconds(self.weapon.recover / haste),
+                self.skill_recovery(skill, def.recover.seconds(self.weapon.recover / haste)),
             );
         }
         let (w, r) = if self.is_melee() {
@@ -2105,7 +2105,7 @@ impl Fighter {
                 self.flurry_miss();
             }
         }
-        let carried = matches!(self.stance, Stance::Dodging { .. });
+        let carried = matches!(self.stance, Stance::Dodging { .. }) || self.is_lunging();
         self.still = if moving || carried {
             0.0
         } else {
@@ -2150,9 +2150,9 @@ impl Fighter {
     /// The share of their full speed the player may move at: slowed while a
     /// melee swing is committed, while a bow is drawn or a spell cast and
     /// through its recovery, while charging and while guarding, and none at
-    /// all of their own while a dodge carries them.
+    /// all of their own while a dodge or a Lunge carries them.
     pub fn move_scale(&self) -> f32 {
-        let mut scale: f32 = 1.0;
+        let mut scale: f32 = self.poised_pace();
         match self.stance {
             Stance::Dodging { .. } => return 0.0,
             Stance::Guarding { .. } => scale = scale.min(BRACED_PACE),
@@ -2198,7 +2198,9 @@ impl Fighter {
     /// [`GUARD_ARC`] of the facing, it is parried if the guard went up no
     /// more than [`PARRY_WINDOW`] ago, and otherwise blocked: a share of its
     /// damage gets through and it costs stamina. With too little stamina to
-    /// block it the guard breaks and the blow lands in full.
+    /// block it the guard breaks and the blow lands in full. En Garde parries
+    /// whatever comes from in front, whenever it comes (see
+    /// [`Fighter::turns_aside`]).
     ///
     /// Whatever lands, on the guard or past it, first loses the share the
     /// armour worn turns ([`turned`], measured against the whole blow). What
@@ -2224,17 +2226,15 @@ impl Fighter {
             }
             return Outcome::Dodged;
         }
+        if self.turns_aside(from, facing) {
+            return self.parry(events);
+        }
         if let Stance::Guarding { t } = self.stance {
             let facing = facing.try_normalize().unwrap_or(Vec2::NEG_Y);
             let from = from.try_normalize().unwrap_or(facing);
             if from.dot(facing) >= GUARD_ARC.cos() - 1e-5 {
                 if t <= PARRY_WINDOW + 1e-4 {
-                    self.recoil = Some((Outcome::Parried, 0.0));
-                    events.push(Event::Parried);
-                    if self.gear.riposte > 0.0 {
-                        self.riposte = RIPOSTE_WINDOW;
-                    }
-                    return Outcome::Parried;
+                    return self.parry(events);
                 }
                 let cost = (BLOCK_COST * damage).max(BLOCK_COST_MIN);
                 if self.stamina >= cost || self.iron > 0.0 {
@@ -2259,6 +2259,16 @@ impl Fighter {
         self.hurt = HURT_TIME;
         events.push(Event::PlayerHit { damage });
         Outcome::Hit
+    }
+
+    /// A blow is turned aside, and Riposte's window opens.
+    fn parry(&mut self, events: &mut Vec<Event>) -> Outcome {
+        self.recoil = Some((Outcome::Parried, 0.0));
+        events.push(Event::Parried);
+        if self.gear.riposte > 0.0 {
+            self.riposte = RIPOSTE_WINDOW;
+        }
+        Outcome::Parried
     }
 
     /// What is left of a blow of `damage` once the armour worn has turned
@@ -3523,9 +3533,9 @@ fn strike_as(
 /// `enemy`'s blow or charge of `damage` has reached the player, who stands
 /// `offset` from it and looks along `player_forward`: the player takes it
 /// as [`Fighter::receive`] decides, a parry throws the enemy off (see
-/// [`Enemy::parried`]), and Thorns costs it a share of a blow that landed
-/// or was taken on the guard. That does not shove or unsteady it, and can
-/// be the death of it.
+/// [`Enemy::parried`]) and may be answered (see [`Fighter::answer`]), and
+/// Thorns costs it a share of a blow that landed or was taken on the guard.
+/// That does not shove or unsteady it, and can be the death of it.
 fn land_on_player(
     grid: &impl TileGrid,
     enemy: &mut Enemy,
@@ -3539,6 +3549,7 @@ fn land_on_player(
     let outcome = fighter.receive(damage, from, player_forward, events);
     if outcome == Outcome::Parried {
         enemy.parried(events);
+        fighter.answer(grid, enemy, offset, events);
     }
     let thorns = fighter.gear.thorns;
     if thorns > 0.0 && matches!(outcome, Outcome::Hit | Outcome::Blocked) {
@@ -3876,6 +3887,7 @@ impl Combat {
         self.fighter
             .tick_stance(grid, player_pos, player_forward, controls, dt, events);
         self.fighter.tick_gear(controls.move_dir != Vec2::ZERO, dt);
+        self.tick_lunge(grid, player_pos, player_forward, dt);
         self.push_player_out(grid, player_pos);
         // Where the player now stands is where they are for this tick. Out
         // of the room of the floor's boss, nothing of theirs harms it.
@@ -3909,6 +3921,11 @@ impl Combat {
         }
         self.tick_crew(grid, *player_pos, player_forward, dt, events);
         let haul = self.tick_enemies(grid, *player_pos, player_forward, dt, events);
+        // En Garde's answer is a landed swing too.
+        let answered = |e: &Event| matches!(e, Event::Countered { .. });
+        if events[told..].iter().any(answered) {
+            self.crew.inspire();
+        }
         if haul != Vec2::ZERO {
             // Hooked, and hauled across the floor whatever their own feet
             // are doing: along walls, and not into anything solid.
@@ -4057,9 +4074,7 @@ impl Combat {
                 if t >= recover {
                     self.fighter.swing = Swing::Ready;
                     if self.fighter.acting.take().is_some() {
-                        // A skill is no step of the chain.
-                        self.fighter.combo = 1;
-                        self.fighter.combo_window = 0.0;
+                        self.fighter.carry_chain();
                     } else {
                         self.fighter.swing_done();
                     }
@@ -4363,8 +4378,10 @@ impl Combat {
             // STAND-IN: unbind's.
             Skill::Unbind => {}
             // STAND-IN: the lunge's.
-            Skill::Lunge => {}
+            Skill::Lunge => self.land_lunge(grid, from, forward, events),
             // STAND-IN: en garde's.
+            // Its second has passed with nothing turned: all that is left of
+            // it is the long recovery.
             Skill::EnGarde => {}
             // STAND-IN: shadowstep's.
             Skill::Shadowstep => self.shadowstep(grid, player_pos, forward, events),

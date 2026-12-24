@@ -10,11 +10,13 @@
 //! - [`melee`]: how a set of moves is played, and what every swung weapon
 //!   shares (a broken guard, a parry's kick, Whirl).
 //! - [`one_handed`] and [`two_handed`]: each swung weapon's own set.
+//! - [`fencing`]: the Swashbuckler's skills.
 //! - [`shooting`]: bows, crossbows, staffs and wands.
 //!
 //! `--moves <file.png>` pictures every move of the weapon in hand, moment by
 //! moment.
 
+mod fencing;
 pub mod melee;
 pub mod one_handed;
 pub mod shooting;
@@ -243,9 +245,9 @@ fn skill_overlay(fighter: &Fighter, pose: Mat4, time: f32) -> Mat4 {
         // STAND-IN: unbind's
         Some(Skill::Unbind) => stand_in(fighter, pose),
         // STAND-IN: the lunge's
-        Some(Skill::Lunge) => stand_in(fighter, pose),
+        Some(Skill::Lunge) => fencing::lunge_pose(fighter, pose),
         // STAND-IN: en garde's
-        Some(Skill::EnGarde) => stand_in(fighter, pose),
+        Some(Skill::EnGarde) => fencing::en_garde_pose(fighter, pose, time),
         // STAND-IN: shadowstep's
         Some(Skill::Shadowstep) => {
             // As a Blink, but sooner down and turned with the body.
