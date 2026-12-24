@@ -645,4 +645,448 @@ mod tests {
             assert_eq!(Kind::ALL[kind.index()], kind);
         }
     }
+
+    // Resting in play, through the world.
+
+    use engine::glam::Vec2;
+
+    use crate::{player::Player, run::Run, world::USE_KEY};
+
+    const DT: f32 = 1.0 / 60.0;
+
+    /// A world with nothing hostile in it.
+    fn calm(seed: u64) -> World {
+        let mut world = World::new(Run::new(seed));
+        world.combat.enemies.clear();
+        world
+    }
+
+    /// Runs `ticks` ticks with `keys` held, the way the engine does: a key
+    /// counts as newly pressed only on the first tick.
+    fn run_ticks(world: &mut World, keys: &[KeyCode], ticks: u32) {
+        let mut input = InputState::default();
+        for &k in keys {
+            input.key(k, true);
+        }
+        for _ in 0..ticks {
+            world.tick(&input, DT);
+            input.end_tick();
+        }
+    }
+
+    fn ticks_for(seconds: f32) -> u32 {
+        (seconds / DT).ceil() as u32 + 1
+    }
+
+    /// Sits the player down to `kind` of rest and runs it to its end.
+    /// Returns how many ticks it took.
+    fn rest_through(world: &mut World, kind: Kind) -> u32 {
+        assert!(world.begin_rest(kind), "{:?}", world.notice());
+        let mut ticks = 0;
+        while matches!(world.phase, Phase::Resting { .. }) {
+            run_ticks(world, &[], 1);
+            ticks += 1;
+            assert!(ticks < 10_000);
+        }
+        ticks
+    }
+
+    /// Takes the stairs down from wherever the player stands, the floor
+    /// cleared first.
+    fn go_down(world: &mut World) {
+        world.combat.enemies.clear();
+        let (x, y) = world.floor.stairs;
+        world.player = Player::new(Vec2::new(x as f32 + 0.5, y as f32 + 0.5), 0.0);
+        run_ticks(world, &[USE_KEY], 1);
+        run_ticks(world, &[], ticks_for(crate::world::FADE_TIME) * 2);
+        assert_eq!(world.phase, Phase::Playing);
+    }
+
+    #[test]
+    fn a_rest_key_must_be_held_and_a_brush_against_it_spends_nothing() {
+        for kind in Kind::ALL {
+            let key = kind.def().key;
+            let mut world = calm(3);
+            let short_of = (HOLD_TIME / DT) as u32 - 10;
+            run_ticks(&mut world, &[key], short_of);
+            assert_eq!(world.phase, Phase::Playing, "{kind:?}");
+            let (held, far) = world.rest_view().hold.expect("a hold under way");
+            assert_eq!(held, kind);
+            assert!(far > 0.5 && far < 1.0, "{far}");
+            // Let go: the hold is forgotten, and nothing was spent.
+            run_ticks(&mut world, &[], 1);
+            assert_eq!(world.rest_view().hold, None);
+            assert_eq!(world.rest_view().ready, [true, true]);
+            assert_eq!(world.character.rests, Rests::default());
+            // Held all the way, the rest begins, once.
+            run_ticks(&mut world, &[key], ticks_for(HOLD_TIME) + 1);
+            assert!(
+                matches!(world.phase, Phase::Resting { kind: k, .. } if k == kind),
+                "{:?}",
+                world.phase
+            );
+            assert_eq!(world.rest_view().hold, None);
+            // Still held when the player is up again, it does not start
+            // another: the key was not pressed afresh.
+            let mut input = InputState::default();
+            input.key(key, true);
+            input.end_tick();
+            for _ in 0..ticks_for(kind.def().takes + 2.0 * HOLD_TIME) {
+                world.tick(&input, DT);
+            }
+            assert_eq!(world.phase, Phase::Playing);
+            assert_eq!(world.rest_view().hold, None);
+            assert_eq!(world.notice(), Some(rested_notice(kind).as_str()));
+        }
+    }
+
+    #[test]
+    fn a_short_rest_gives_back_half_and_leaves_the_player_rested() {
+        let mut world = calm(3);
+        let unrested = world.character.attributes();
+        let (was_health, was_stamina) = (
+            world.combat.fighter.max_health,
+            world.combat.fighter.max_stamina,
+        );
+        world.combat.fighter.health = 10.0;
+        world.combat.fighter.mana = 0.0;
+        world.combat.fighter.stamina = 0.0;
+        let ticks = rest_through(&mut world, Kind::Short);
+        assert!(
+            (ticks as f32 * DT - SHORT.takes).abs() <= 2.0 * DT,
+            "{ticks}"
+        );
+        assert_eq!(world.phase, Phase::Playing);
+
+        // Every attribute a tenth higher, and what comes of them with it.
+        assert_eq!(
+            world.character.rests.buff(),
+            Some((Kind::Short, SHORT.lasts))
+        );
+        assert_eq!(world.character.attributes_unrested(), unrested);
+        let rested = world.character.attributes();
+        for a in Attribute::ALL {
+            let (was, now) = (unrested.get(a), rested.get(a));
+            assert_eq!(now, was + (was * 10 + 50) / 100, "{a:?}");
+            assert!(now > was, "{a:?} at {was} gained nothing");
+        }
+        let fighter = &world.combat.fighter;
+        assert!(fighter.max_health > was_health);
+        assert!(fighter.max_stamina > was_stamina);
+        assert_eq!(fighter.max_health, world.character.max_health() as f32);
+        // Half of the health and mana they now have room for, and all of
+        // their stamina.
+        assert_eq!(fighter.health, 10.0 + 0.5 * fighter.max_health);
+        assert_eq!(fighter.mana, 0.5 * fighter.max_mana);
+        assert_eq!(fighter.stamina, fighter.max_stamina);
+        assert_eq!(world.notice(), Some(rested_notice(Kind::Short).as_str()));
+        assert_eq!(
+            rested_notice(Kind::Short),
+            "Rested  all attributes 10% higher for 5 minutes"
+        );
+
+        // Once a floor: the next try is refused and changes nothing.
+        assert_eq!(world.rest_refused(Kind::Short), Some(SHORT_TAKEN));
+        assert_eq!(world.rest_view().ready, [false, true]);
+        let before = world.character.rests;
+        assert!(!world.begin_rest(Kind::Short));
+        assert_eq!(world.phase, Phase::Playing);
+        assert_eq!(world.notice(), Some(SHORT_TAKEN));
+        assert_eq!(world.character.rests, before);
+    }
+
+    #[test]
+    fn a_long_rest_gives_back_everything_and_leaves_the_player_well_rested() {
+        let mut world = World::with_class(Run::new(3), crate::items::Class::Mage);
+        world.combat.enemies.clear();
+        let unrested = world.character.attributes();
+        world.combat.fighter.health = 1.0;
+        world.combat.fighter.mana = 0.0;
+        world.combat.fighter.stamina = 0.0;
+        let ticks = rest_through(&mut world, Kind::Long);
+        assert!(
+            (ticks as f32 * DT - LONG.takes).abs() <= 2.0 * DT,
+            "{ticks}"
+        );
+        let rested = world.character.attributes();
+        for a in Attribute::ALL {
+            let was = unrested.get(a);
+            assert_eq!(rested.get(a), was + (was * 20 + 50) / 100, "{a:?}");
+        }
+        let fighter = &world.combat.fighter;
+        assert_eq!(fighter.max_mana, world.character.max_mana() as f32);
+        assert_eq!(fighter.health, fighter.max_health);
+        assert_eq!(fighter.mana, fighter.max_mana);
+        assert_eq!(fighter.stamina, fighter.max_stamina);
+        assert_eq!(world.character.rests.buff(), Some((Kind::Long, LONG.lasts)));
+        assert_eq!(
+            world.notice(),
+            Some("Well Rested  all attributes 20% higher for 10 minutes")
+        );
+        assert_eq!(world.rest_refused(Kind::Long), Some(LONG_TAKEN));
+        // The floor's short rest is still to be had.
+        assert_eq!(world.rest_view().ready, [true, false]);
+        assert_eq!(world.rest_refused(Kind::Short), None);
+    }
+
+    #[test]
+    fn a_rest_never_gives_back_more_than_there_is_room_for() {
+        let mut world = calm(4);
+        let fighter = &mut world.combat.fighter;
+        fighter.health = fighter.max_health - 1.0;
+        world.take_rest(Kind::Short);
+        let fighter = &world.combat.fighter;
+        assert_eq!(fighter.health, fighter.max_health);
+        assert!(fighter.mana <= fighter.max_mana);
+    }
+
+    #[test]
+    fn the_eyes_close_the_view_sinks_and_the_rest_does_its_work_half_way() {
+        for kind in Kind::ALL {
+            let takes = kind.def().takes;
+            let mut world = calm(5);
+            world.combat.fighter.health = 5.0;
+            let standing = world.frame_params(1.0).camera.position.y;
+            assert_eq!(world.brightness(), 1.0);
+            assert!(world.begin_rest(kind));
+            let pos = world.player.pos;
+            // Up to half way nothing has come back and nothing is spent.
+            let half = (takes / 2.0 / DT) as u32 - 2;
+            run_ticks(&mut world, &[KeyCode::KeyW], half);
+            assert_eq!(world.combat.fighter.health, 5.0, "{kind:?}");
+            assert_eq!(world.character.rests, Rests::default());
+            // The eyes are shut and the player sat, and they have not moved.
+            assert!((world.brightness() - EYES_SHUT).abs() < 1e-4);
+            let sat = world.frame_params(1.0).camera.position.y;
+            assert!((standing - sat - SIT).abs() < 1e-4, "{standing} {sat}");
+            assert_eq!(world.player.pos, pos);
+            let Phase::Resting { t, .. } = world.phase else {
+                panic!("{:?}", world.phase);
+            };
+            assert!((world.rest_view().resting.unwrap().1 - t / takes).abs() < 1e-5);
+            // Past half way it has.
+            run_ticks(&mut world, &[KeyCode::KeyW], 4);
+            assert!(world.combat.fighter.health > 5.0);
+            assert!(!world.character.rests.available(kind, 1));
+            // No time of the buff is spent sitting.
+            assert_eq!(world.character.rests.left(kind), kind.def().lasts);
+            assert!(matches!(world.phase, Phase::Resting { .. }));
+            // Up again, the view is as it was.
+            run_ticks(&mut world, &[], ticks_for(takes / 2.0));
+            assert_eq!(world.phase, Phase::Playing);
+            assert_eq!(world.brightness(), 1.0);
+            assert_eq!(world.frame_params(1.0).camera.position.y, standing);
+            assert_eq!(world.rest_view().resting, None);
+        }
+        // The eyes close and open smoothly, and never wholly.
+        for kind in Kind::ALL {
+            let takes = kind.def().takes;
+            assert_eq!(settled(kind, 0.0), 0.0);
+            assert_eq!(settled(kind, takes), 0.0);
+            assert_eq!(settled(kind, takes / 2.0), 1.0);
+            let mut last = 0.0;
+            for i in 0..=100 {
+                let t = takes / 2.0 * i as f32 / 100.0;
+                let now = settled(kind, t);
+                assert!(now >= last && (now - last) < 0.05, "{kind:?} at {t}");
+                assert!((settled(kind, takes - t) - now).abs() < 1e-4);
+                assert!(brightness(kind, t) >= EYES_SHUT - 1e-6);
+                last = now;
+            }
+        }
+    }
+
+    #[test]
+    fn there_is_no_resting_with_enemies_about() {
+        let mut world = World::new(Run::new(7));
+        let me = world.player.pos;
+        // One enemy, the farthest there is from the way in: asleep and out
+        // of the way, it is no bar to resting.
+        let far = world
+            .combat
+            .enemies
+            .iter()
+            .max_by(|a, b| a.pos.distance(me).total_cmp(&b.pos.distance(me)))
+            .cloned()
+            .expect("a floor with enemies");
+        assert!(far.pos.distance(me) > WARY && far.mind == Mind::Idle);
+        world.combat.enemies = vec![far.clone()];
+        for kind in Kind::ALL {
+            assert_eq!(world.rest_refused(kind), None, "{kind:?}");
+        }
+        // Once it is after the player, wherever it is, it is.
+        world.combat.enemies[0].mind = Mind::Chasing;
+        for kind in Kind::ALL {
+            assert_eq!(world.rest_refused(kind), Some(NOT_SAFE), "{kind:?}");
+        }
+        // Asleep but in plain view near by: no.
+        world.combat.enemies[0].mind = Mind::Idle;
+        world.combat.enemies[0].pos = me + Vec2::new(0.3, 0.0);
+        assert_eq!(world.rest_refused(Kind::Short), Some(NOT_SAFE));
+        // The key says so at once, starts no hold and spends nothing.
+        run_ticks(&mut world, &[SHORT.key], ticks_for(HOLD_TIME) + 5);
+        assert_eq!(world.phase, Phase::Playing);
+        assert_eq!(world.notice(), Some(NOT_SAFE));
+        assert_eq!(world.rest_view().hold, None);
+        assert_eq!(world.character.rests, Rests::default());
+        // Dead where it lies, it bothers nobody.
+        world.combat.enemies[0].health = 0.0;
+        world.combat.enemies[0].mind = Mind::Dying { t: 0.0 };
+        assert_eq!(world.rest_refused(Kind::Short), None);
+    }
+
+    #[test]
+    fn an_enemy_that_turns_up_during_the_hold_stops_the_rest() {
+        let mut world = World::new(Run::new(7));
+        let me = world.player.pos;
+        world.combat.enemies.truncate(1);
+        world.combat.enemies[0].pos = me + Vec2::new(0.3, 0.0);
+        world.combat.enemies[0].health = 0.0;
+        world.combat.enemies[0].mind = Mind::Dying { t: 0.0 };
+        let mut input = InputState::default();
+        input.key(LONG.key, true);
+        world.tick(&input, DT);
+        input.end_tick();
+        assert!(world.rest_view().hold.is_some());
+        // Something is after them before the hold is done.
+        world.combat.enemies[0].health = 1.0e6;
+        world.combat.enemies[0].mind = Mind::Chasing;
+        world.combat.enemies[0].pos = me + Vec2::new(0.0, 40.0);
+        for _ in 0..ticks_for(HOLD_TIME) {
+            world.tick(&input, DT);
+        }
+        assert!(!matches!(world.phase, Phase::Resting { .. }));
+        assert_eq!(world.character.rests, Rests::default());
+    }
+
+    #[test]
+    fn each_floor_has_its_short_rest_and_each_layer_its_long_one() {
+        let mut world = calm(11);
+        world.take_rest(Kind::Short);
+        world.take_rest(Kind::Long);
+        assert_eq!(world.rest_view().ready, [false, false]);
+        for depth in 2..=5 {
+            go_down(&mut world);
+            assert_eq!(world.run.depth, depth);
+            // A fresh floor, the same layer.
+            assert_eq!(world.rest_view().ready, [true, false], "floor {depth}");
+            assert_eq!(world.rest_refused(Kind::Long), Some(LONG_TAKEN));
+            world.take_rest(Kind::Short);
+            assert_eq!(world.rest_view().ready, [false, false]);
+        }
+        // The first floor of the next layer: both again.
+        go_down(&mut world);
+        assert_eq!((world.run.layer(), world.run.floor_in_layer()), (2, 1));
+        assert_eq!(world.rest_view().ready, [true, true]);
+        assert_eq!(world.rest_refused(Kind::Long), None);
+        // The buffs came down the stairs with the player.
+        assert!(world.character.rests.left(Kind::Long) > 0.0);
+        assert!(world.character.rests.left(Kind::Short) > 0.0);
+    }
+
+    #[test]
+    fn town_gives_no_rest_and_a_floor_come_back_to_gives_no_second_one() {
+        let mut world = calm(11);
+        go_down(&mut world);
+        world.take_rest(Kind::Short);
+        let left = world.character.rests.left(Kind::Short);
+        // A visit to town by waystone.
+        world.visit_town();
+        assert!(world.town.is_some());
+        for kind in Kind::ALL {
+            assert_eq!(world.rest_refused(kind), Some(IN_TOWN));
+            assert!(!world.begin_rest(kind));
+        }
+        assert_eq!(world.rest_view().ready, [false, false]);
+        assert_eq!(world.rest_view().buff, Some((Kind::Short, left)));
+        // The buff's clock stands still there.
+        run_ticks(&mut world, &[], 120);
+        assert_eq!(world.character.rests.left(Kind::Short), left);
+        // Back on the floor they left: its short rest is still spent, the
+        // layer's long one still to be had, and the clock runs again.
+        world.leave_town();
+        assert_eq!(world.run.depth, 2);
+        assert_eq!(world.rest_view().ready, [false, true]);
+        world.combat.enemies.clear();
+        world.phase = Phase::Playing;
+        run_ticks(&mut world, &[], 60);
+        let now = world.character.rests.left(Kind::Short);
+        assert!((left - now - 1.0).abs() < 1e-3, "{left} {now}");
+    }
+
+    #[test]
+    fn a_buff_s_time_is_counted_in_play() {
+        let mut world = calm(2);
+        world.take_rest(Kind::Long);
+        // The inventory screen stops the dungeon, and the clock with it.
+        world.inventory_open = true;
+        run_ticks(&mut world, &[], 90);
+        assert_eq!(world.character.rests.left(Kind::Long), LONG.lasts);
+        world.inventory_open = false;
+        // So does the pause screen.
+        world.open_pause();
+        run_ticks(&mut world, &[], 90);
+        assert_eq!(world.character.rests.left(Kind::Long), LONG.lasts);
+        world.pause.hide();
+        // And the dead have no use for it.
+        run_ticks(&mut world, &[], 30);
+        let left = world.character.rests.left(Kind::Long);
+        assert!((LONG.lasts - left - 0.5).abs() < 1e-3, "{left}");
+        world.phase = Phase::Dead { t: 0.0 };
+        run_ticks(&mut world, &[], 30);
+        assert_eq!(world.character.rests.left(Kind::Long), left);
+    }
+
+    #[test]
+    fn a_buff_wears_off_and_the_fight_s_numbers_follow() {
+        let mut world = calm(2);
+        let unrested = (
+            world.character.attributes(),
+            world.combat.fighter.max_health,
+            world.combat.fighter.weapon,
+        );
+        world.take_rest(Kind::Long);
+        world.take_rest(Kind::Short);
+        let fighter = &world.combat.fighter;
+        let well = fighter.max_health;
+        assert!(well > unrested.1);
+        // Strength is in the blow, and Dexterity in how fast it comes.
+        assert!(fighter.weapon.damage > unrested.2.damage);
+        assert!(fighter.weapon.windup < unrested.2.windup);
+        assert_eq!(fighter.health, well);
+
+        // Well Rested runs out with Rested still on: a step down.
+        world.character.rests = Rests::restored(1, 1, [100.0, 2.0 * DT]);
+        run_ticks(&mut world, &[], 3);
+        assert_eq!(
+            world.notice(),
+            Some("Well Rested wears off: you are Rested still")
+        );
+        let fighter = &world.combat.fighter;
+        assert!(fighter.max_health < well && fighter.max_health > unrested.1);
+        // Health they no longer have room for is gone with it.
+        assert_eq!(fighter.health, fighter.max_health);
+
+        // Then Rested, and they are as they were.
+        world.character.rests = Rests::restored(1, 1, [2.0 * DT, 0.0]);
+        run_ticks(&mut world, &[], 3);
+        assert_eq!(world.notice(), Some("Rested wears off"));
+        let fighter = &world.combat.fighter;
+        assert_eq!(world.character.attributes(), unrested.0);
+        assert_eq!(fighter.max_health, unrested.1);
+        assert_eq!(fighter.weapon, unrested.2);
+        assert_eq!(fighter.health, fighter.max_health);
+        // The rests themselves stay spent.
+        assert_eq!(world.rest_view().ready, [false, false]);
+        assert_eq!(world.rest_view().buff, None);
+    }
+
+    #[test]
+    fn a_new_character_has_taken_no_rest() {
+        let mut world = calm(9);
+        world.take_rest(Kind::Short);
+        world.take_rest(Kind::Long);
+        world.restart();
+        assert_eq!(world.character.rests, Rests::default());
+    }
 }

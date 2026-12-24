@@ -1253,9 +1253,10 @@ impl World {
     }
 
     /// The map key opens and closes the full map, and Escape closes it. Not
-    /// for the dead or over the inventory. Play goes on under it.
+    /// for the dead, over the inventory or with the eyes shut on a rest.
+    /// Play goes on under it.
     fn toggle_map(&mut self, input: &InputState) {
-        if self.inventory_open || matches!(self.phase, Phase::Dead { .. }) {
+        if self.inventory_open || matches!(self.phase, Phase::Dead { .. } | Phase::Resting { .. }) {
             return;
         }
         if input.was_pressed(map_ui::MAP_KEY) {
