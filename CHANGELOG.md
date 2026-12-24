@@ -21,6 +21,13 @@ figures quoted are the ones in force when that day's work landed; the spec
   attribute 20% higher for 10 minutes.
 - **The dungeon stands still for a rest**, 2.4 s for a short one and 4 s for
   a long, while the eyes close and the view sinks.
+- **On the HUD**, two small wells in the bottom right corner, a low fire
+  under T and a moon under B, show which rests are still to be had and go
+  dark once spent; a bar fills while a key is held; and the buff that
+  counts stands over them with its time left. The character screen names
+  the buff and shows what it adds to each attribute.
+- **Heard**: settling down to each rest, getting up from it, and a buff
+  wearing off, six new sounds, all the player's own.
 - **Not with enemies about.** There is no resting while anything on the
   floor has noticed the player, nor with an enemy in plain view within 7
   tiles, nor in town, where there is no need. A rest refused is not spent.

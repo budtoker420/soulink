@@ -335,8 +335,9 @@ keeps.
   button or Q, dodge on Space, sprint on Shift, R to loose a trait that
   is loosed, Z and X for the class's two skills once they are trained
   (section 4.6; only the Barbarian, the Ranger and the Mage have any yet),
-  and T and B, held, for a short and a long rest (section 4.2a). Escape pauses (section 4.9); when
-  the inventory or the full map is open it closes that first. F11 or
+  and T and B, held, for a short and a long rest (section 4.2a). Escape
+  pauses (section 4.9); when the inventory or the full map is open it
+  closes that first. F11 or
   Alt+Enter goes to fullscreen and back at any time (section 4.9).
 
 ### 4.2a Resting
@@ -1904,8 +1905,8 @@ once, and leaves the character stronger for some minutes after.
   **(proposed)** a skill's cooldown, so a character carried on finds
   their skills ready.
 - **When it is written**: on arriving on a floor or in [Town], on getting up
-  from a rest, every minute of play, on leaving for the characters screen, and when the game closes,
-  however it closes.
+  from a rest, every minute of play, on leaving for the characters screen,
+  and when the game closes, however it closes.
 - **The characters screen** is what the game opens on when anything is
   saved. It lists the saved characters by class, in the order the class
   screen has them, and within a class the one played last first: name, level, where they
@@ -1955,10 +1956,10 @@ once, and leaves the character stronger for some minutes after.
   version is unchanged.
 - On the command line, asking for a class, a place to start or something
   to start with (`--class`, `--trait`, `--specialty`, `--depth`, `--pos`,
-  `--town`, `--xp`, `--skills`,
-  `--use-skill`, `--meet`, `--rested`, `--coins`, `--loot`, `--waystone`, `--light`,
-  `--explored`, `--reveal`) skips both screens and begins that
-  run at once as a new character, saved like any other.
+  `--town`, `--xp`, `--skills`, `--use-skill`, `--meet`, `--rested`,
+  `--coins`, `--loot`, `--waystone`, `--light`, `--explored`, `--reveal`)
+  skips both screens and begins that run at once as a new character, saved
+  like any other.
 
 ### 4.8 Presentation
 - **Assets are generated in code**: procedural textures, low-poly meshes built
@@ -2075,9 +2076,22 @@ once, and leaves the character stronger for some minutes after.
   tested but not yet listened to by anyone.
 - **A rest is seen and heard** (section 4.2a). The eyes close over 0.6 s,
   the dungeon going nearly black, and the view sinks as the player sits
-  down; both come back over the last 0.6 s. The player is heard settling
-  down and getting up, and hears a buff wear off, and is told in words what
-  the rest gave and when it is over.
+  down (0.38 of a tile); both come back over the last 0.6 s, and "Resting"
+  or "Sleeping" stands in the middle of the dark, coming and going with
+  the eyes. The full map cannot be opened meanwhile. Six sounds, all the
+  player's own and none from anywhere in the world: sitting down to a
+  short rest is cloth, a creaking belt, a seat taken on stone, a buckle
+  knocking twice and one long breath let out (1.9 s); lying down to a long
+  one is straps off, a pack set down and settling, and breath slowing into
+  sleep (3.7 s), each done before the player is up. Getting up is a breath
+  drawn in over a warm tone rising a fifth, and from a long rest a deeper
+  breath with a note, its fifth and its octave coming in one after
+  another: no bell, and well under the new level's. A buff wearing off is
+  a small soft tone sinking, lower and longer for Well Rested, quieter
+  than a blow. A rest refused is the quiet deny. The player is told in
+  words what the rest gave ("Rested  all attributes 10% higher for 5
+  minutes") and when a buff is over ("Well Rested wears off: you are
+  Rested still").
 - **(proposed)** **The flintlock is seen and heard.** It comes up into the
   free hand as it fires, kicks, and goes back under the coat within half a
   second; a torch in that hand is out of view meanwhile, though its light
@@ -2230,12 +2244,22 @@ once, and leaves the character stronger for some minutes after.
   in hand, it is dimmed. Under way, the well is lit in brass. The letter
   is plain while the skill can be had and barely there while it cools
   down or cannot start. A skill not trained has no well, so a character
-  with none sees nothing there. A rest's buff shows as a mark with its time
-  left while it lasts, and the HUD says which rests are still to be had and
-  how far a rest key has been held (section 4.2a). The coin held shows small under
-  the minimap; coin just gained shows under it in old brass ("+12") and
-  coin just spent dimmer ("-40"), fading as the experience gain does. In
-  [Town] the floor depth reads "Town".
+  with none sees nothing there. The two rests (section 4.2a) have a small
+  iron well each in the bottom right corner, level with the skill wells,
+  T and B over them: a low fire for the short rest and a moon and stars
+  for the long, in full while the rest is still to be had here and a dark
+  shape of it once it is spent, and in [Town], where there is none. A
+  well's edge is lit in brass while its key is held, and the rest's name
+  stands over a bar filling to where it begins, bottom centre between the
+  prompt and the belt. Over the wells, while a buff counts, are its
+  picture, its name and its time left ("Well Rested", "8:12"), Well Rested
+  in bright brass and Rested in duller amber. On the character screen a
+  line under the header says the same ("Well Rested  +20% attributes",
+  "8:12 left"), each raised total is in the buff's colour, and the small
+  figures under it end with what the rest adds ("15 +3"). The coin held
+  shows small under the minimap; coin just gained shows under it in old
+  brass ("+12") and coin just spent dimmer ("-40"), fading as the
+  experience gain does. In [Town] the floor depth reads "Town".
   Screens: inventory, pause, death, and in [Town] the merchant's and the
   trainer's; before a run, the characters screen and the class screen
   (sections 4.7 and 4.6), which have the picture to themselves. The death
