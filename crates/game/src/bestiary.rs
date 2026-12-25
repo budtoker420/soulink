@@ -1005,6 +1005,7 @@ const IMP: EnemyDef = EnemyDef {
     blink: Some(Blink {
         within: 1.8,
         windup: 0.25,
+        least: 0.12,
         nearest: 3.5,
         furthest: 6.0,
         recover: 0.35,

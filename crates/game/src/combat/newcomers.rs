@@ -967,8 +967,11 @@ fn only_the_imp_blinks_and_its_row_holds_together() {
     assert_eq!(kind.feat_recover(Feat::Blink), Some(blink.recover));
     // It backs away before it blinks, so it has to be run at.
     assert!(blink.within < lob.nearest + LOB_SHY);
-    // Gone before a shot it was warned of arrives, with a tick or two over.
+    // Gone before a shot it was warned of arrives, with a tick or two over,
+    // and sooner than that if it must be, though never at once.
     assert!(blink.windup + 2.0 * DT <= BLINK_WARNING);
+    assert!(2.0 * DT <= BLINK_CLOSE && BLINK_CLOSE < blink.least);
+    assert!(blink.least < blink.windup);
     // Out where it can lob from, sooner than it otherwise would, and then
     // it has to be caught before it can go again.
     assert!(lob.nearest <= blink.nearest && blink.nearest < blink.furthest);
@@ -1233,13 +1236,57 @@ fn a_shot_on_its_way_sends_it_off_unless_it_was_loosed_from_close_by() {
         assert!(to.distance(from) >= BLINK_HOP, "{speed}");
         assert!(to.distance(player) >= blink.nearest - 1e-3, "{speed}");
     }
-    // Loosed from nearer than it takes to go, it lands first.
-    let mut player = MIDDLE + WEST * 3.5;
-    let mut c = pest(5.0);
-    c.shots.push(arrow(player, WEST, 12.0));
-    let events = wait(&mut c, &g, &mut player, WEST, 0.2);
-    assert_eq!(struck(&events), 1);
-    assert!(c.enemies[0].health < c.enemies[0].stats.max_health);
+    // An arrow from four tiles gives it no time to gather itself in full:
+    // it makes do with less, and is gone all the same.
+    let mut player = MIDDLE;
+    let mut c = pest(4.0);
+    c.shots.push(arrow(player, WEST, 16.0));
+    let mut ticks = 0;
+    let events = loop {
+        ticks += 1;
+        let events = wait(&mut c, &g, &mut player, WEST, DT);
+        if events.iter().any(blinked) {
+            break events;
+        }
+        assert!(ticks < 30);
+    };
+    assert_eq!(struck(&events), 0);
+    let gathered = ticks as f32 * DT;
+    assert!(
+        blink.least <= gathered && gathered < blink.windup - DT,
+        "{gathered}"
+    );
+    assert_eq!(c.enemies[0].health, c.enemies[0].stats.max_health);
+    // With no room behind the archer it comes out before them or beside
+    // them, and never further down the line of the arrow it went from,
+    // open as the floor is there.
+    let mut player = Vec2::new(15.0 - player::RADIUS, 6.0);
+    for seed in 0..32 {
+        let mut c = awake(kind, player + WEST * 3.9);
+        c.enemies[0].lob_wait = 100.0;
+        c.enemies[0].loot_seed = seed;
+        c.shots.push(arrow(player, WEST, 12.0));
+        let events = wait(&mut c, &g, &mut player, WEST, 1.0);
+        assert_eq!((count(&events, blinked), struck(&events)), (1, 0), "{seed}");
+        let to = events.iter().find_map(|e| match *e {
+            Event::EnemyBlinked { to, .. } => Some(to),
+            _ => None,
+        });
+        let aside = (to.unwrap().y - player.y).abs();
+        assert!(
+            aside > c.enemies[0].stats.radius + SHOT_RADIUS,
+            "{seed}: {aside}"
+        );
+    }
+    // Loosed from nearer than the least it takes to go, it lands first.
+    for off in [1.5, 2.4] {
+        let mut c = pest(off);
+        let mut player = MIDDLE;
+        c.shots.push(arrow(player, WEST, 16.0));
+        let events = wait(&mut c, &g, &mut player, WEST, 0.2);
+        assert_eq!(struck(&events), 1, "{off}");
+        assert!(c.enemies[0].health < c.enemies[0].stats.max_health);
+    }
     // One that has just blinked takes it, as does one in the middle of
     // something else; and a shot that will pass it by does not move it.
     let mut player = MIDDLE;

@@ -4089,16 +4089,30 @@ pub fn enemy_parts(
     (parts.map(|m| world * m), tint)
 }
 
+/// How much brighter than at rest what glows on one gathered to blink
+/// does, against how it was made, and the share of its windup it takes to
+/// come up to that.
+const BLINK_GLOW: f32 = 1.3;
+const BLINK_LIT: f32 = 0.4;
+
 /// How brightly what glows on `enemy` by its own light (see
 /// [`models::Rig::glow_parts`]) does so at `time`, against how it was made:
 /// breathing slowly, as embers do, blown up bright by the fire it gathers to
-/// throw, blazing up for a moment where it is struck, and gone out with it
-/// when it dies. `seed` as for [`enemy_parts`].
+/// throw, flaring at once as it gathers itself to blink (the warning, for a
+/// body balled up small in the dark) and still hot where it comes out,
+/// blazing up for a moment where it is struck, and gone out with it when it
+/// dies. `seed` as for [`enemy_parts`].
 pub fn glow_of(enemy: &Enemy, time: f32, seed: usize) -> Vec3 {
     let clock = time + seed as f32 * 2.4;
     let mut glow = 0.88 + 0.12 * (clock * 1.6).sin();
-    if let Some((Feat::Lob, p)) = enemy.feat_progress() {
-        glow += 0.7 * smooth(p);
+    match enemy.feat_progress() {
+        Some((Feat::Lob, p)) => glow += 0.7 * smooth(p),
+        // Lit by the time it may go early, from a shot.
+        Some((Feat::Blink, p)) => glow += BLINK_GLOW * smooth(p / BLINK_LIT),
+        _ => {}
+    }
+    if let (Some((Feat::Blink, t)), Some(blink)) = (enemy.since_feat(), enemy.kind.blink()) {
+        glow += BLINK_GLOW * (1.0 - t / blink.recover).clamp(0.0, 1.0);
     }
     glow += 0.6 * (enemy.hurt / HURT_TIME).clamp(0.0, 1.0);
     if let Mind::Dying { t } = enemy.mind {
@@ -5146,6 +5160,24 @@ mod tests {
         let alive = glow(&enemy(EnemyKind::Imp, Mind::Idle));
         assert!((0.7..1.1).contains(&alive));
         assert!(glow(&lobbing(1.0)) > 1.5 * alive);
+        // Balled up to blink it flares at once, for the warning, and it
+        // comes out hot and cools as it settles.
+        let blink = EnemyKind::Imp.blink().unwrap();
+        let going = |t: f32| {
+            let feat = Feat::Blink;
+            glow(&enemy(EnemyKind::Imp, Mind::Performing { feat, t }))
+        };
+        assert!(going(0.0) < 1.1 * alive);
+        assert!(going(blink.least) > 2.0 * alive && going(blink.windup) > 2.0 * alive);
+        let out = |since: f32| {
+            let recover = EnemyKind::Imp.base().recover;
+            let t = recover - blink.recover + since;
+            let mut e = enemy(EnemyKind::Imp, Mind::Recovering { t });
+            e.after = Some(Feat::Blink);
+            glow(&e)
+        };
+        assert!(out(0.0) > 2.0 * alive && out(0.5 * blink.recover) < out(0.0));
+        assert!(out(blink.recover) < 1.1 * alive);
         assert!(glow(&enemy(EnemyKind::Imp, Mind::Dying { t: DEATH_TIME })) == 0.0);
     }
 

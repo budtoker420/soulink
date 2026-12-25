@@ -205,11 +205,19 @@ const LOB_IMPACT: f32 = 8.0;
 /// reaching it (see [`Blink`]): a little longer than it takes to go, so one
 /// loosed from close by still finds it there.
 pub const BLINK_WARNING: f32 = 0.3;
+/// One gathering itself to blink goes early, if it has gathered for its
+/// [`Blink::least`], once a shot of the player's is this many seconds from
+/// reaching it: a couple of ticks, so that it is gone before the shot is in
+/// it.
+const BLINK_CLOSE: f32 = 0.04;
 /// It comes out at least this far from where it went in, in tiles.
 const BLINK_HOP: f32 = 2.0;
 /// How much clear floor it wants round its body where it comes out, in
 /// tiles.
 const BLINK_ROOM: f32 = 0.08;
+/// It comes out with this much between its body and the path of any shot
+/// of the player's in the air, in tiles.
+const BLINK_ASIDE: f32 = 0.4;
 /// Seconds before one with nowhere to blink to looks for somewhere again.
 const BLINK_RETRY: f32 = 0.5;
 /// How far round behind the one it flees a place has to be to count as
@@ -551,9 +559,10 @@ pub struct Hook {
 /// [`Blink::windup`] seconds and is gone, and comes out that instant
 /// somewhere else: on open floor [`Blink::nearest`] to [`Blink::furthest`]
 /// tiles from the one it fled, in their sight, behind their back if there is
-/// room there (see [`blink_spot`]). It cannot again for [`Blink::wait`]
-/// seconds, which is when it is run down. A stagger in the windup stops it,
-/// and one with nowhere to come out stays where it is.
+/// room there (see [`blink_spot`]). With a shot all but on it, it goes as
+/// soon as it has gathered for [`Blink::least`]. It cannot again for
+/// [`Blink::wait`] seconds, which is when it is run down. A stagger in the
+/// windup stops it, and one with nowhere to come out stays where it is.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Blink {
     /// It goes once whoever it is fighting is this near its middle, in
@@ -562,6 +571,10 @@ pub struct Blink {
     /// Seconds it gathers itself first: the warning, and the moment to
     /// strike it.
     pub windup: f32,
+    /// The least of that it makes do with when a shot of the player's is
+    /// about to reach it (see [`BLINK_CLOSE`]): one loosed from so near
+    /// that it has not had this long lands first.
+    pub least: f32,
     /// It comes out at least this far from the one it fled, in tiles...
     pub nearest: f32,
     /// ...and no further than this.
@@ -1563,6 +1576,16 @@ pub struct Shot {
     /// by striking an enemy may hurry the Master Stroke
     /// ([`Fighter::hurry_master_stroke`]).
     pub practised: bool,
+}
+
+impl Shot {
+    /// Whether, flying on as it is, it passes within `near` tiles of `p`
+    /// before it is spent.
+    fn passes(&self, p: Vec2, near: f32) -> bool {
+        let to = p - self.pos;
+        let along = to.dot(self.dir);
+        along > 0.0 && along <= self.left + near && (to - self.dir * along).length() <= near
+    }
 }
 
 // ----- the player's kit: stamina, the chain, the heavy, the dodge, the guard ---
@@ -3329,6 +3352,17 @@ pub(crate) fn solid_in_the_way(solids: &[(Vec2, f32)], a: Vec2, b: Vec2, radius:
     })
 }
 
+/// Whether a shot of the player's, flying as it is, will reach the body of
+/// `e` within `seconds`.
+fn shot_coming(shots: &[Shot], e: &Enemy, seconds: f32) -> bool {
+    let near = e.stats.radius + SHOT_RADIUS + SIDESTEP_MARGIN;
+    shots.iter().any(|s| {
+        s.side == Side::Player
+            && s.passes(e.pos, near)
+            && (e.pos - s.pos).dot(s.dir) - near <= s.speed * seconds
+    })
+}
+
 /// Whoever one that blinks is getting away from (see [`blink_spot`]).
 #[derive(Debug, Clone, Copy)]
 struct Fled {
@@ -3359,8 +3393,10 @@ fn bodies(enemies: &[Enemy], standing: &[allies::Standing]) -> Vec<(Vec2, f32)> 
 /// is open floor with room for its body, clear of every one of `solids` and
 /// `bodies`, in sight of the one it flees, somewhere the player could walk
 /// to (so never behind a locked door, or in a room nobody has found), no
-/// nearer the player than [`Blink::nearest`] and [`BLINK_HOP`] or more from
-/// where it stands. Of those that will do it takes one behind the back of
+/// nearer the player than [`Blink::nearest`], [`BLINK_HOP`] or more from
+/// where it stands, and out of the way of every shot of the player's still
+/// flying (it does not come out in front of the arrow it went from). Of
+/// those that will do it takes one behind the back of
 /// the one it flees, if any is and the way they face is known, and which
 /// of them is for its own seed and how often it has blinked to say: the
 /// same fight goes the same way twice.
@@ -3369,6 +3405,7 @@ fn blink_spot(
     flow: &Flow,
     solids: &[(Vec2, f32)],
     bodies: &[(Vec2, f32)],
+    shots: &[Shot],
     blink: Blink,
     e: &Enemy,
     fled: Fled,
@@ -3376,6 +3413,7 @@ fn blink_spot(
     const RINGS: usize = 3;
     const SPOKES: usize = 16;
     let radius = e.stats.radius + BLINK_ROOM;
+    let clear = e.stats.radius + SHOT_RADIUS + BLINK_ASIDE;
     let clear_of = |p: Vec2, others: &[(Vec2, f32)]| {
         others.iter().all(|&(at, r)| p.distance(at) >= r + radius)
     };
@@ -3396,7 +3434,10 @@ fn blink_spot(
                 && flow.at(x, y) != UNREACHABLE
                 && line_of_sight(grid, fled.pos, p)
                 && clear_of(p, solids)
-                && clear_of(p, bodies);
+                && clear_of(p, bodies)
+                && !shots
+                    .iter()
+                    .any(|s| s.side == Side::Player && s.passes(p, clear));
             if fits {
                 let behind = fled.forward.is_some_and(|f| out.dot(f) <= BLINK_BEHIND);
                 open.push((p, behind));
@@ -5225,7 +5266,8 @@ impl Combat {
                             player: the_player,
                         };
                         let room = closed
-                            && blink_spot(grid, flow, &solids, &bodies, blink, e, fled).is_some();
+                            && blink_spot(grid, flow, &solids, &bodies, shots, blink, e, fled)
+                                .is_some();
                         if closed && !room {
                             e.blink_wait = BLINK_RETRY;
                         }
@@ -5665,7 +5707,12 @@ impl Combat {
                         e.face(offset);
                     }
                     let t = t + dt;
-                    if t < windup {
+                    // One that blinks does not wait for a shot that is all
+                    // but on it, once it has gathered itself enough to go.
+                    let hurried = feat == Feat::Blink
+                        && e.kind.blink().is_some_and(|blink| t >= blink.least)
+                        && shot_coming(shots, e, BLINK_CLOSE);
+                    if t < windup && !hurried {
                         e.mind = Mind::Performing { feat, t };
                         continue;
                     }
@@ -5799,7 +5846,8 @@ impl Combat {
                                 forward: rival.is_none().then_some(player_forward),
                                 player: the_player,
                             };
-                            let Some(to) = blink_spot(grid, flow, &solids, &bodies, blink, e, fled)
+                            let Some(to) =
+                                blink_spot(grid, flow, &solids, &bodies, shots, blink, e, fled)
                             else {
                                 e.blink_wait = BLINK_RETRY;
                                 e.mind = Mind::Chasing;
@@ -6387,20 +6435,22 @@ impl Combat {
             let Some(blink) = e.kind.blink().filter(|_| ready(e)) else {
                 continue;
             };
-            let near = e.stats.radius + SHOT_RADIUS + SIDESTEP_MARGIN;
-            let coming = self.shots.iter().any(|s| {
-                let to = e.pos - s.pos;
-                let along = to.dot(s.dir);
-                s.side == Side::Player
-                    && along > 0.0
-                    && along <= s.left + near
-                    && along - near <= s.speed * BLINK_WARNING
-                    && (to - s.dir * along).length() <= near
-            });
+            let coming = shot_coming(&self.shots, e, BLINK_WARNING);
             if !coming {
                 continue;
             }
-            if blink_spot(grid, &self.flow, &solids, &bodies, blink, e, fled).is_none() {
+            if blink_spot(
+                grid,
+                &self.flow,
+                &solids,
+                &bodies,
+                &self.shots,
+                blink,
+                e,
+                fled,
+            )
+            .is_none()
+            {
                 e.blink_wait = BLINK_RETRY;
                 continue;
             }
