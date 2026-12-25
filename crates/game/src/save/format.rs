@@ -377,6 +377,16 @@ impl Save {
         if let Some(kind) = ch.specialty {
             line("specialty", kind.def().save_key.to_string());
         }
+        // Written since there was a choice of it, and only of one whom death
+        // is not the end of; and, of those, only where they have fallen and
+        // are yet to wake. Any other file reads as it always did and the
+        // version stands.
+        if !ch.permadeath {
+            line("permadeath", "0".to_string());
+        }
+        if self.fallen {
+            line("fallen", "1".to_string());
+        }
         line("level", ch.level.to_string());
         line("xp", ch.xp.to_string());
         line("points", ch.points.to_string());
@@ -764,6 +774,16 @@ impl<'a> Lines<'a> {
         self.opt(key).ok_or_else(|| format!("{key} is missing"))
     }
 
+    /// Whether `key` is there, for a line written only when there is
+    /// something to say, which then always says `value`.
+    fn said(&self, key: &'a str, value: &str) -> Result<bool, String> {
+        match self.opt(key) {
+            None => Ok(false),
+            Some(v) if v == value => Ok(true),
+            Some(v) => Err(format!("{key}: {v:?} is not {value}, all it can be")),
+        }
+    }
+
     /// The single number given for `key`.
     fn num<T: std::str::FromStr>(&self, key: &'a str) -> Result<T, String> {
         let mut w = Words::of(key, self.one(key)?);
@@ -827,6 +847,9 @@ impl Save {
             })
             .transpose()?;
         ch.specialty = crate::mastery::settle(class, ch.run_trait, asked);
+        // A file from before there was a choice has no such line, nor has
+        // one of a character whose death is the end of them.
+        ch.permadeath = !lines.said("permadeath", "0")?;
         ch.level = lines.num::<u32>("level")?.clamp(1, crate::items::MAX_LEVEL);
         ch.xp = lines.num("xp")?;
         ch.points = lines.num("points")?;
@@ -980,8 +1003,7 @@ impl Save {
             pitch: lines.float("pitch")?,
             sight: lines.float("sight")?.max(0.0),
             spot,
-            // SEAM: read from the file.
-            fallen: false,
+            fallen: lines.said("fallen", "1")?,
         })
     }
 }
@@ -1530,6 +1552,64 @@ pub(crate) mod tests {
                 "{class:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_death_that_is_not_the_end_is_kept_and_so_is_a_fall_yet_to_wake_from() {
+        for class in Class::ALL {
+            for (permadeath, fallen) in [(true, false), (false, false), (false, true)] {
+                let mut save = sample(class);
+                save.character.permadeath = permadeath;
+                save.fallen = fallen;
+                let text = save.to_text();
+                assert_eq!(text.contains("\npermadeath = 0\n"), !permadeath, "{text}");
+                assert_eq!(text.contains("\nfallen = 1\n"), fallen, "{text}");
+                assert!(text.contains("\nversion = 1\n"), "the version stands");
+                let back = Save::parse(&text).unwrap_or_else(|e| panic!("{e}\n{text}"));
+                assert_eq!(back.character.permadeath, permadeath);
+                assert_eq!(back.fallen, fallen);
+                assert_eq!(back.to_text(), text, "writing it again changes nothing");
+                let listed = back.summary(SaveId("x".to_string()));
+                assert_eq!(listed.permadeath, permadeath);
+            }
+        }
+    }
+
+    #[test]
+    fn a_save_from_before_permadeath_was_a_choice_reads_as_one_death_ends() {
+        let mut save = sample(Class::Monk);
+        let old = save.to_text();
+        // Whoever death is the end of is written as they were before there
+        // was a choice of it: with neither line.
+        assert!(
+            !old.contains("permadeath") && !old.contains("fallen"),
+            "{old}"
+        );
+        let back = Save::parse(&old).unwrap_or_else(|e| panic!("{e}\n{old}"));
+        assert!(back.character.permadeath && !back.fallen);
+        // The two lines are all that the choice adds to the file.
+        save.character.permadeath = false;
+        save.fallen = true;
+        let rest = save
+            .to_text()
+            .replace("\npermadeath = 0\nfallen = 1\n", "\n");
+        assert_eq!(rest, old);
+    }
+
+    #[test]
+    fn a_permadeath_or_a_fallen_line_the_game_does_not_write_is_refused() {
+        let text = sample(Class::Rogue).to_text();
+        for (key, written) in [("permadeath", "0"), ("fallen", "1")] {
+            assert!(Save::parse(&format!("{text}{key} = {written}\n")).is_ok());
+            for value in ["", "2", "off", "on", "true", "-1", "0 1", "1 0", "NaN"] {
+                let bad = format!("{text}{key} = {value}\n");
+                let err = Save::parse(&bad).expect_err(value);
+                assert!(err.starts_with(&format!("{key}:")), "{value:?}: {err}");
+            }
+        }
+        // Nor what goes without saying, which is never written.
+        assert!(Save::parse(&format!("{text}permadeath = 1\n")).is_err());
+        assert!(Save::parse(&format!("{text}fallen = 0\n")).is_err());
     }
 
     #[test]
