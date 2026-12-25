@@ -6,6 +6,28 @@ Each release is a heading, and under it the days its work landed on. The
 figures quoted are the ones in force when that day's work landed; the spec
 (`docs/SPEC.md`) holds the current ones.
 
+## Unreleased
+
+### 25 December 2026
+
+#### Waystones for sale
+
+- **The merchant sells waystones**, one to three on every visit to town,
+  whether before a layer or by waystone. They are made for the first floor
+  of the layer, as the rest of the stall is, and asked at their worth: 60
+  coin on the first floor, 20% more for every floor of their level.
+- **Never more than three on the stall.** The merchant still buys yours for
+  an eighth of its worth, 7 on the first floor. It joins the stall if fewer
+  than three are there; otherwise it is paid for just the same but not put
+  out, and cannot be bought back.
+- **Nobody else sells them.** The jeweller has none and neither has the
+  black market, so a Thief still only finds them. They turn up in the
+  dungeon as often as they did, and the rest of the merchant's goods are
+  what they were.
+- **Saves** keep their format and version. One made in town by 0.3.0 has
+  the stall as it was, less any waystones past three, and the merchant's
+  first new ones come with the next visit.
+
 ## 0.3.0, pre-alpha (25 December 2026)
 
 The third release, and still a pre-alpha. C opens a screen of the

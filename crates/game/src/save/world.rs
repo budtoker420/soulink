@@ -226,7 +226,7 @@ impl World {
                 };
                 world.arrive_in_town(leads_to, back.is_some());
                 if let Some(town) = &mut world.town {
-                    town.stock.items = stock.clone();
+                    town.stock = crate::shop::Stock::restored(stock);
                     // A file from before the jeweller keeps the goods just
                     // laid out.
                     if let Some(jewels) = jewels {

@@ -22,6 +22,9 @@
 //!   tools at a fixed worth that does not grow with depth: a torch for 20
 //!   coin, a lantern for 150, a little less than the cheapest piece of gear
 //!   on the stall after the first layer.
+//! - **Waystones.** One to three are on the stall every visit, at their
+//!   worth. It never holds more than [`WAYSTONES`]: one sold to a merchant
+//!   who has that many is paid for and not put out.
 //! - **Who is across the counter.** [`Keeper`] is a table with a row for
 //!   each of the townsfolk who trade: what they will buy and for what share
 //!   of its worth, what they ask, and what they lay out. The merchant buys
@@ -40,7 +43,8 @@ use crate::{
     black_market,
     classes::Wearer,
     items::{
-        Attribute, BackKind, Character, Class, Item, ItemId, ItemIds, ItemKind, Place, Rarity, Slot,
+        Attribute, BackKind, Character, Class, Consumable, Item, ItemId, ItemIds, ItemKind, Place,
+        Rarity, Slot,
     },
     loot::{Smith, class_off_hand},
     rng::Rng,
@@ -249,7 +253,8 @@ impl Keeper {
     }
 
     /// Sells what is at `place` to this keeper (see [`sell`]). What they
-    /// will not take stays where it was.
+    /// will not take stays where it was. What they have no room to show
+    /// ([`Keeper::puts_out`]) is paid for all the same.
     pub fn sell(
         self,
         ch: &mut Character,
@@ -260,8 +265,16 @@ impl Keeper {
         let paid = self.sell_price(item).ok_or(TradeError::NotWanted(self))?;
         let item = ch.inventory.take(place).map_err(|_| TradeError::Nothing)?;
         ch.currency = ch.currency.saturating_add(paid);
-        stock.items.push(item);
+        if self.puts_out(stock, &item) {
+            stock.items.push(item);
+        }
         Ok(paid)
+    }
+
+    /// Whether there is room for `item` among this keeper's goods: always,
+    /// but for a waystone when the merchant has [`WAYSTONES`] out already.
+    fn puts_out(self, stock: &Stock, item: &Item) -> bool {
+        self != Self::Merchant || !is_waystone(item) || stock.waystones() < WAYSTONES
     }
 }
 
@@ -387,6 +400,14 @@ pub fn sell_price(item: &Item) -> u64 {
     Keeper::Merchant.sell_price(item).unwrap_or(0)
 }
 
+/// The most waystones the merchant ever has out at once. At least one is
+/// laid out for each visit.
+pub const WAYSTONES: usize = 3;
+
+fn is_waystone(item: &Item) -> bool {
+    item.kind == ItemKind::Consumable(Consumable::Waystone)
+}
+
 /// What the merchant has for sale on one visit to [Town].
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Stock {
@@ -402,6 +423,8 @@ const STOCK_SALT: u64 = 0x5709_C0DE;
 /// Tells the goods of a visit by waystone from the ones laid out before
 /// the layer.
 const CALL_SALT: u64 = 0xCA11_ED00_0000;
+/// Tells the roll for how many waystones from the rest of the goods'.
+const WAYSTONE_SALT: u64 = 0x5703_4E00_0000;
 
 impl Stock {
     /// `items`, every one of them known for what it is.
@@ -415,6 +438,24 @@ impl Stock {
     /// Whether `item`, one of the goods, is unidentified.
     pub fn is_unknown(&self, item: &Item) -> bool {
         self.unknown.contains(&item.id)
+    }
+
+    /// How many waystones are among the goods.
+    fn waystones(&self) -> usize {
+        self.items.iter().filter(|i| is_waystone(i)).count()
+    }
+
+    /// The merchant's goods as a save has them. A save from before the
+    /// stall had a limit may hold more waystones than [`WAYSTONES`]: those
+    /// past it are left out.
+    pub fn restored(items: &[Item]) -> Stock {
+        let mut stock = Stock::default();
+        for item in items {
+            if Keeper::Merchant.puts_out(&stock, item) {
+                stock.items.push(item.clone());
+            }
+        }
+        stock
     }
 
     /// `item`, one of the goods, as the buyer sees it.
@@ -432,7 +473,7 @@ impl Stock {
     ///
     /// Consumables first: three to five health potions, two to four mana
     /// potions for a Mage (now and then one for anyone else), a sight elixir
-    /// one visit in two. Then a torch and a lantern, on every visit for
+    /// one visit in two, one to three waystones. Then a torch and a lantern, on every visit for
     /// every class and at the same price however deep (20 and 150 coin).
     /// Then eight pieces of gear made for the first floor
     /// of `layer`, for the class: two of its weapons, its off-hand piece
@@ -476,6 +517,11 @@ impl Stock {
     /// The goods themselves, rolled from `rng` and made for `depth`.
     fn laid_out(rng: &mut Rng, depth: u32, who: Wearer, ids: &mut ItemIds) -> Stock {
         let class: Class = who.kin();
+        // How many waystones is a roll apart, so the rest of the goods come
+        // out as they did before they were sold, and what gear there is has
+        // no say in it.
+        let stones =
+            Rng::for_floor(rng.clone().next_u64(), depth, WAYSTONE_SALT).int(1, WAYSTONES as u32);
         let mut smith = Smith::new(rng, ids, who, depth);
         let mut items = Vec::new();
 
@@ -492,6 +538,9 @@ impl Stock {
         }
         if smith.rng.chance(0.5) {
             items.push(smith.sight_elixir());
+        }
+        for _ in 0..stones {
+            items.push(smith.waystone());
         }
         // The lights, on every visit: nothing is rolled for them, so the
         // rest of the goods come out as they did before they were sold.
@@ -590,7 +639,8 @@ pub fn buy(ch: &mut Character, stock: &mut Stock, index: usize) -> Result<Place,
 ///
 /// Worn gear can be sold too; the world brings the fight in line after.
 /// What is sold goes to the end of the merchant's goods and can be bought
-/// back at the merchant's asking price ([`buy_price`]).
+/// back at the merchant's asking price ([`buy_price`]), but for a waystone
+/// past the [`WAYSTONES`] the stall holds.
 #[cfg(test)]
 pub fn sell(ch: &mut Character, stock: &mut Stock, place: Place) -> Result<u64, TradeError> {
     Keeper::Merchant.sell(ch, stock, place)
@@ -600,7 +650,7 @@ pub fn sell(ch: &mut Character, stock: &mut Stock, place: Place) -> Result<u64, 
 mod tests {
     use super::*;
     use crate::{
-        items::{Attributes, BACKPACK_SIZE, BELT_SIZE, Consumable, ItemId, WeaponKind},
+        items::{Attributes, BACKPACK_SIZE, BELT_SIZE, WeaponKind},
         loot::{self, Source},
     };
     use std::collections::HashSet;
@@ -756,22 +806,101 @@ mod tests {
     }
 
     #[test]
-    fn the_merchant_never_stocks_a_waystone_but_buys_one() {
+    fn the_merchant_lays_out_one_to_three_waystones_on_every_visit() {
         let mut ids = ItemIds::new();
+        let mut seen = [0; WAYSTONES + 1];
         for class in Class::ALL {
             for layer in 1..=8 {
                 for seed in 0..40 {
-                    let stock = Stock::for_visit(seed, layer, class, &mut ids);
-                    assert!(
-                        stock
-                            .items
-                            .iter()
-                            .all(|i| i.kind != ItemKind::Consumable(Consumable::Waystone)),
-                        "{class:?} layer {layer} seed {seed}"
-                    );
+                    let first = first_floor(layer);
+                    for stock in [
+                        Stock::for_visit(seed, layer, class, &mut ids),
+                        Stock::for_call(seed, first + 2, class, &mut ids),
+                    ] {
+                        let n = stock.waystones();
+                        assert!(
+                            (1..=WAYSTONES).contains(&n),
+                            "{class:?} layer {layer} seed {seed}: {n}"
+                        );
+                        seen[n] += 1;
+                        // Made for the layer like the rest, at their worth.
+                        for stone in stock.items.iter().filter(|i| is_waystone(i)) {
+                            assert_eq!(stone.item_level, first);
+                            assert_eq!(buy_price(stone), value(stone));
+                        }
+                    }
                 }
             }
         }
+        // Each number about as often as the others.
+        let visits: usize = seen.iter().sum();
+        assert!(seen[1..].iter().all(|n| n * 4 > visits), "{seen:?}");
+        // Nobody else in town sells them.
+        for keeper in [Keeper::Jeweller, Keeper::Smuggler] {
+            for seed in 0..40 {
+                let stock = keeper.for_visit(seed, 1, Class::Rogue, &mut ids);
+                assert_eq!(stock.waystones(), 0, "{keeper:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_stall_never_holds_more_than_three_waystones() {
+        let mut ch = shopper(0);
+        let mut stock = Stock::default();
+        // Five sold, every one paid for; three of them put out.
+        for sold in 1..=5 {
+            let stone = consumable(Consumable::Waystone, 1);
+            let at = ch.inventory.add(stone).unwrap();
+            assert_eq!(sell(&mut ch, &mut stock, at), Ok(7));
+            assert_eq!(ch.currency, 7 * sold as u64);
+            assert!(ch.inventory.get(at).is_none(), "it changed hands");
+            assert_eq!(stock.items.len(), sold.min(WAYSTONES));
+        }
+        // Anything else still joins them.
+        let at = ch.inventory.add(sword(Rarity::Common, 1)).unwrap();
+        sell(&mut ch, &mut stock, at).unwrap();
+        assert_eq!(stock.items.len(), WAYSTONES + 1);
+        // One bought leaves room for one sold.
+        ch.currency = 60;
+        let at = buy(&mut ch, &mut stock, 0).unwrap();
+        assert_eq!((ch.currency, stock.waystones()), (0, WAYSTONES - 1));
+        sell(&mut ch, &mut stock, at).unwrap();
+        assert_eq!(stock.waystones(), WAYSTONES);
+        // On a stall as the merchant lays it out, too.
+        for seed in 0..20 {
+            let mut stock = Stock::for_visit(seed, 1, Class::Mage, &mut ItemIds::new());
+            for _ in 0..WAYSTONES {
+                let stone = consumable(Consumable::Waystone, 1);
+                let at = ch.inventory.add(stone).unwrap();
+                sell(&mut ch, &mut stock, at).unwrap();
+            }
+            assert_eq!(stock.waystones(), WAYSTONES, "seed {seed}");
+        }
+    }
+
+    #[test]
+    fn a_stall_from_a_save_keeps_to_three_waystones_and_all_else() {
+        let stone = || consumable(Consumable::Waystone, 1);
+        let blade = || sword(Rarity::Common, 1);
+        let saved = [
+            stone(),
+            blade(),
+            stone(),
+            stone(),
+            stone(),
+            blade(),
+            stone(),
+        ];
+        let stock = Stock::restored(&saved);
+        assert_eq!(stock.items, [stone(), blade(), stone(), stone(), blade()]);
+        // One within the limit comes back just as it was.
+        let laid = Stock::for_visit(3, 2, Class::Mage, &mut ItemIds::new());
+        assert_eq!(Stock::restored(&laid.items), laid);
+    }
+
+    #[test]
+    fn a_waystone_sells_for_an_eighth_and_can_be_bought_back() {
         // One found on the first floor sells for an eighth of its worth;
         // sold, it joins the stall and can be bought back at its worth.
         let stone = consumable(Consumable::Waystone, 1);
@@ -980,9 +1109,10 @@ mod tests {
                     }
                     assert!(sight <= 1);
                     elixirs += sight;
+                    let stones = stock.waystones();
                     // Consumables come first, then a torch and a lantern,
                     // plain and at their fixed prices whatever the layer.
-                    let consumables = health + mana + sight;
+                    let consumables = health + mana + sight + stones;
                     let first_gear = stock.items.iter().position(|i| !i.is_consumable()).unwrap();
                     assert_eq!(first_gear, consumables);
                     let [torch, lantern] =

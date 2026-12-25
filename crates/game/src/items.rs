@@ -598,9 +598,8 @@ impl Consumable {
                 name: "Waystone",
                 key: "waystone",
                 // Worth two elixirs: a full rest and a trip to the merchant
-                // in the middle of a layer. It is found, never stocked, so
-                // this is only what it sells for (an eighth: 7 coin on the
-                // first floor).
+                // in the middle of a layer. The merchant asks this for one
+                // and pays an eighth (7 coin on the first floor).
                 worth: 60,
                 summary: |_| "Waystone  opens a portal to town and back".to_string(),
                 class: None,

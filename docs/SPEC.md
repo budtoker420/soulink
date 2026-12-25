@@ -264,7 +264,7 @@ hub between layers: no enemies, no combat, nothing to smash or to find.
 
 ### 4.1c The waystone
 A **waystone** is a way to [Town] and back in the middle of a layer. It is a
-consumable (section 4.5), found and not bought.
+consumable (section 4.5), found in the dungeon or bought of the merchant.
 
 - **Finding one**: waystones drop from enemies and sit in chests, in the
   place of a piece of gear, so the potions' odds are as they were. Of a
@@ -272,9 +272,12 @@ consumable (section 4.5), found and not bought.
   depth as its gear is), an elite's 3, a sub-boss's or a boss's 4, a
   chest's 2 and a secret chest's 6; a barrel, crate or urn never holds
   one. That comes to about one waystone every two or three floors over the
-  first layer and about one every other floor deep down. The merchant
-  never stocks them. One is worth 60 coin on the first floor (section
-  4.5), twice a sight elixir, so the merchant pays 7 for it there.
+  first layer and about one every other floor deep down.
+- **Buying one**: the merchant lays out one to three on every visit, and
+  never holds more than three (section 4.5). One is worth 60 coin on the
+  first floor, twice a sight elixir, so the merchant asks 60 for it there
+  and pays 7. The jeweller sells none and neither does the black market,
+  so a Thief, whom the merchant will not serve, only finds them.
 - **The stone**: a small rough standing stone on a slab, of the grey of
   the portal's ring, with the rune for a journey cut in its face and lit
   in the portal's cold sea-green. It goes on the belt like a potion.
@@ -1676,7 +1679,9 @@ once, and leaves the character stronger for some minutes after.
   for a consumable and twice its worth for gear, and pays an eighth of its
   worth for anything, rounded down, so nothing can be bought and sold back
   at a profit. Worn gear can be sold too. What the player sells joins the
-  merchant's goods and can be bought back at the merchant's asking price.
+  merchant's goods and can be bought back at the merchant's asking price,
+  but for a waystone when three are on the stall already: it is paid for
+  just the same, but not put out, and cannot be bought back.
 - **(proposed)** **The jeweller** buys jewellery and nothing else. For a
   valuable the jeweller pays half its worth, four times what the merchant
   gives; for a ring, an amulet or a trinket a quarter, twice the
@@ -1730,7 +1735,8 @@ once, and leaves the character stronger for some minutes after.
   the player's class and the first floor of the layer below: three to five
   health potions, two to four mana potions for a class that spends mana,
   the Mage (now and then one for anyone else), a sight elixir one visit in
-  two, a torch and a lantern on
+  two, one to three waystones (never more than three on the stall, with
+  what the player sells), a torch and a lantern on
   every visit for every class (20 and 150 coin, the same on every layer;
   the merchant pays 1 and 9 for them), and eight pieces of gear:
   two of the class's weapons, its off-hand piece (for the Ranger, whose bow
