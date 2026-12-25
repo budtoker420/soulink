@@ -531,6 +531,7 @@ fn run(opts: &Options) -> Result<()> {
                     can_go_back: true,
                 };
                 let mut screen = class_ui::ClassScreen::new();
+                screen.set_permadeath(!opts.no_permadeath);
                 screen.select(class);
                 screen.select_trait(class, run_trait);
                 if let Some(weapon) = specialty {

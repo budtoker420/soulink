@@ -77,7 +77,33 @@ character's power through levels and better equipment.
 - Layers are **endless**: there is no final layer. Each one is harder than the
   last.
 - **Permadeath**: death ends the run for good. The character, gear and levels
-  are lost.
+  are lost. It is on unless it is turned off when the character is made
+  (section 4.6), and is theirs from then on.
+- **Without permadeath** a character who dies has only fallen. They wake
+  in [Town] with health, mana and stamina full and everything they
+  carried, worn or in the pack, and all of their coin is gone: none of it
+  passes on to anyone. The town's portal leads back to the floor they fell
+  on, to somewhere safe near where they fell.
+  - **(proposed)** The floor is kept as a visit by waystone keeps one
+    (section 4.1c), with the fight on it over: every enemy still up has
+    forgotten them and waits where it stood, as hurt as it was; the
+    floor's boss is back where it waits and whole, as when a player
+    leaves its room; and nothing is left in the air or burning. What was
+    slain stays slain, and what lay about still lies there.
+  - **(proposed)** Somewhere safe is a tile of open ground they had seen,
+    the nearest on foot over ground they had seen to where they fell, that
+    no enemy still up is within 5 tiles of, and that none within 2 tiles
+    more than it notices from has in sight; never in the room of a boss
+    that still stands, nor on top of a chest or a prop. With no such
+    place among what they had seen, it is the one furthest from them all.
+    They come back facing the way that leads to where they fell, out of a
+    portal at their back that shuts behind them as a waystone's does
+    (there is none where a boss's portal stands, or where there is no
+    room for one).
+  - **(proposed)** The town they wake in is as on a visit by waystone:
+    the merchant's goods are that visit's own, and the portal prompts
+    "Portal back to floor N". They are told "You wake in town, your coin
+    gone", and the coin lost shows under the minimap as coin spent does.
 - **Carry-over**: 5% of the currency held at death passes to the next run
   (rounded down). Nothing else does. The death screen says how much. It is
   put by at the moment of death and waits, with whatever other deaths add
@@ -1648,6 +1674,17 @@ once, and leaves the character stronger for some minutes after.
     and a second click on the card, or Begin, sets out. Each card keeps
     what was picked on it while the screen is up. After a death the
     fallen's trait is picked as well as their class.
+  - **Permadeath** is a switch at the left of the heading, one for every
+    class: on to begin with, and P or a click turns it off and on again.
+    The character made is made as it stands (section 4.1a), and it is left
+    as it was set for the next one made while the game is open.
+    **(proposed)** On, it has a filled square and its word in blood red;
+    off, an empty square and its word and edge in green; and beside it,
+    either way, what that means: "Death is the end. The character is gone
+    for good." or "Death is not the end. You wake in town with what you
+    carried, your coin lost.", in fewer words on a narrower window. It is
+    among the keys along the bottom ("P permadeath"), and turning it
+    neither starts a run nor counts as one of the two clicks that do.
 
   The run begins in [Town] with a seed of its own.
 - **Perks and skills are unlocked in two steps.** Reaching a given level makes
@@ -1991,8 +2028,9 @@ once, and leaves the character stronger for some minutes after.
 - **The characters screen** is what the game opens on when anything is
   saved. It lists the saved characters by class, in the order the class
   screen has them, and within a class the one played last first: name, level, where they
-  wait, coin, enemies slain and how long ago they were played. The one
-  played last of all is picked to begin with. Up and Down choose, Enter
+  wait, coin, enemies slain and how long ago they were played, and after
+  the name of one made without permadeath "No permadeath", small and dim.
+  The one played last of all is picked to begin with. Up and Down choose, Enter
   carries the character on, Delete or X deletes it after asking, and under
   the list are New character (to the class screen, section 4.6) and Quit;
   with the mouse a click picks and a second click takes. With nothing
@@ -2003,6 +2041,14 @@ once, and leaves the character stronger for some minutes after.
 - Because of permadeath, the save is a suspended run, not a checkpoint: it
   is deleted the moment the character dies, so a death cannot be undone by
   reloading or by closing the game on the death screen.
+- The save of a character made without permadeath (section 4.1a) is kept
+  when they die, and a death of theirs cannot be undone either: at the
+  moment of death it is written as that of one who has fallen, where they
+  lie, whole and with their coin gone, and a game carried on from it has
+  them wake in [Town] at once, as Enter on the death screen would have.
+  Its file says `permadeath = 0`, and `fallen = 1` while they lie there;
+  a file with neither line, as every file from before has, is of a
+  character with permadeath who has not fallen.
 - Saves are plain text files, one for each character, in a `saves` folder
   beside `settings.cfg` (section 4.9), with the coin passed on in
   `carried.cfg` beside them. A floor is not written out: it is made again
@@ -2417,7 +2463,10 @@ once, and leaves the character stronger for some minutes after.
   trainer's; before a run, the characters screen and the class screen
   (sections 4.7 and 4.6), which have the picture to themselves. The death
   screen says the level reached and the coin that passes on, and Enter on
-  it leads to the class screen. The screens letter their text as the HUD
+  it leads to the class screen. Over a character made without permadeath
+  (section 4.1a) it says "You fell" in place of "You died" and the coin lost
+  in place of the coin that passes on, and Enter on it wakes them in
+  [Town]. The screens letter their text as the HUD
   does (art direction 2.7).
 - **The merchant's screen** lists the merchant's goods on the left, a row
   each: the item in its rarity's colour, a line about it, and the asking

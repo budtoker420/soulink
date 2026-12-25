@@ -10,6 +10,31 @@ figures quoted are the ones in force when that day's work landed; the spec
 
 ### 25 December 2026
 
+#### Permadeath can be turned off
+
+- **A switch on the class screen.** At the left of the heading, on to
+  begin with: P or a click turns it off, and the words beside it say what
+  that means. The character is made as it stands and keeps it for good;
+  the switch stays as it was set for the next one made.
+- **Death is then not the end.** The death screen says "You fell" and the
+  coin lost, and Enter wakes the character in the town with health, mana
+  and stamina full and everything they carried. All their coin is gone,
+  and none of it passes on.
+- **The town's portal leads back.** To the floor they fell on, kept as a
+  waystone's visit keeps it, at the nearest ground they had seen that
+  nothing still up is within 5 tiles of or could see them on. They step
+  out of a portal that shuts behind them, facing back the way they fell.
+- **The fight is over when they get there.** Whoever was after them waits
+  where it stood, as hurt as it was, and has forgotten them; a boss is
+  back where it waits and whole; nothing is left in the air or burning.
+- **It cannot be taken back.** Their save is kept, and written at the
+  moment of death as that of one who has fallen with an empty purse, so a
+  game shut on the death screen opens with them in the town all the same.
+  The characters screen says "No permadeath" after their name.
+- A character with permadeath dies as before, and every save from before
+  is of one. On the command line `--no-permadeath` begins a run without
+  it, and `--dead` pictures the death screen.
+
 #### Imps blink
 
 Rumpos's idea: imps can teleport, and be a pest about it.
