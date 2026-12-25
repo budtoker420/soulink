@@ -285,6 +285,9 @@ fn run(opts: &Options) -> Result<()> {
             specialty,
         )
     };
+    // Set here, before anything is made of the world, so it holds for
+    // whatever that is: a run that is kept, a picture or a print.
+    world.character.permadeath = !opts.no_permadeath;
     if let Some(count) = opts.trait_count {
         // Counted already: each trait takes what is its own, within its most.
         let state = &mut world.character.trait_state;
@@ -475,12 +478,29 @@ fn run(opts: &Options) -> Result<()> {
                 }
                 world.sync_floor(&gpu, &mut renderer);
             }
+            if opts.dead {
+                // Slain where they stand, unless what went before has done
+                // it, and then the pause before a key is taken runs out. The
+                // fight tells only of a blow of its own that kills, so the
+                // death is told here.
+                if !matches!(world.phase, world::Phase::Dead { .. }) {
+                    world.combat.fighter.health = 0.0;
+                    world.die();
+                }
+                let input = engine::InputState::default();
+                let dt = 1.0 / 60.0;
+                for _ in 0..((world::DEATH_PAUSE + 0.1) / dt).round() as u32 {
+                    world.tick(&input, dt);
+                }
+                world.sync_floor(&gpu, &mut renderer);
+            }
             // What was done may have moved the player (a Blink does): the
             // picture is taken from where they stand now.
             if opts.use_skill.is_some()
                 || opts.attack.is_some()
                 || opts.wait.is_some()
                 || opts.resting.is_some()
+                || opts.dead
             {
                 frame = world.frame_params(1.0);
             }
@@ -558,6 +578,7 @@ fn run(opts: &Options) -> Result<()> {
             let outright = opts.class.is_some()
                 || opts.run_trait.is_some()
                 || opts.specialty.is_some()
+                || opts.no_permadeath
                 || opts.depth.is_some()
                 || opts.pos.is_some()
                 || opts.town

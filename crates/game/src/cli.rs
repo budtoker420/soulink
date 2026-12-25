@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 
 pub const USAGE: &str = "\
-usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--clock <seconds>] [--inventory] [--loot] [--waystone] [--enchanted] [--hold <name>] [--rarity <name>] [--xp <n>] [--skills] [--coins <n>] [--class <name>] [--trait <name>] [--trait-count <n>] [--specialty <weapon>] [--town] [--shop] [--trainer] [--jeweller] [--valuables] [--attack <seconds>] [--use-skill <z|x>] [--meet <kinds>] [--wait <seconds>] [--rested <short|long>] [--resting <short|long>] [--explored] [--map-screen] [--settings] [--lines <n>] [--class-select] [--saves] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--wares <file.png>] [--moves <file.png>] [--textures <file.png>] [--layer <name>]
+usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--clock <seconds>] [--inventory] [--loot] [--waystone] [--enchanted] [--hold <name>] [--rarity <name>] [--xp <n>] [--skills] [--coins <n>] [--class <name>] [--trait <name>] [--trait-count <n>] [--specialty <weapon>] [--no-permadeath] [--town] [--shop] [--trainer] [--jeweller] [--valuables] [--attack <seconds>] [--use-skill <z|x>] [--meet <kinds>] [--wait <seconds>] [--dead] [--rested <short|long>] [--resting <short|long>] [--explored] [--map-screen] [--settings] [--lines <n>] [--class-select] [--saves] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--wares <file.png>] [--moves <file.png>] [--textures <file.png>] [--layer <name>]
 
   --seed <u64>          run seed (default: a new one each game; 1 with
                         --screenshot or --map, so they come out the same)
@@ -24,8 +24,9 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
                         monk, apprentice, necromancer, swashbuckler or
                         rogue, without the screens that choose one (as do
                         --depth, --pos, --town, --xp, --skills, --coins,
-                        --loot, --waystone, --enchanted, --hold, --explored
-                        and --reveal, as a barbarian unless told)
+                        --loot, --waystone, --enchanted, --hold, --explored,
+                        --reveal and --no-permadeath, as a barbarian unless
+                        told)
   --trait <name>        begin that run with a trait of the class's: bloodinfused
                         or alexithymia (barbarian), big-game-hunter (ranger),
                         powersurge or believer (mage), ironfist or
@@ -41,6 +42,8 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
                         kind of weapon their own: sword, axe, mace, bow,
                         staff or wand (with the trait spell-specialization,
                         staff or wand alone)
+  --no-permadeath       begin that run as a character death is not the end
+                        of: who falls wakes in the town
   --attack <seconds>    with --screenshot: attack again and again for this long
                         first (light swings, or shots), to picture a swing or
                         a shot in flight
@@ -53,6 +56,9 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
   --wait <seconds>      with --screenshot: let the game run on for this long
                         with nothing pressed before the picture is taken, to
                         picture what was met part way through its fight
+  --dead                with --screenshot: picture the death screen: once all
+                        else asked for is done the player is slain where they
+                        stand, and the pause before a key is taken has run out
   --rested <which>      start as if just up from a short or a long rest: the
                         rest spent, its buff on with its whole time to run,
                         so its mark on the HUD and the attributes it raises
@@ -219,11 +225,15 @@ pub struct Options {
     /// The kind of weapon the Apprentice makes their own, as named on the
     /// command line.
     pub specialty: Option<String>,
+    /// Begin the run as a character death is not the end of.
+    pub no_permadeath: bool,
     pub attack: Option<f32>,
     /// The enemies to put before the player, as named on the command line.
     pub meet: Option<String>,
     /// Seconds to let the game run on, nothing pressed, before the picture.
     pub wait: Option<f32>,
+    /// Picture the death screen.
+    pub dead: bool,
     /// The rest the character starts just up from.
     pub rested: Option<crate::rest::Kind>,
     /// The rest whose key is held down before the picture is taken.
@@ -336,6 +346,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
             "--class" => opts.class = Some(value("--class")?),
             "--trait" => opts.run_trait = Some(value("--trait")?),
             "--specialty" => opts.specialty = Some(value("--specialty")?),
+            "--no-permadeath" => opts.no_permadeath = true,
             "--trait-count" => {
                 let v = value("--trait-count")?;
                 opts.trait_count = Some(v.parse().with_context(|| {
@@ -345,6 +356,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
             "--attack" => opts.attack = Some(parse_f32("--attack", &value("--attack")?)?),
             "--meet" => opts.meet = Some(value("--meet")?),
             "--wait" => opts.wait = Some(parse_f32("--wait", &value("--wait")?)?),
+            "--dead" => opts.dead = true,
             "--rested" => opts.rested = Some(parse_rest("--rested", &value("--rested")?)?),
             "--resting" => opts.resting = Some(parse_rest("--resting", &value("--resting")?)?),
             "--use-skill" => {
@@ -580,6 +592,18 @@ mod tests {
         assert!(p(&["--specialty"]).is_err() && p(&[]).unwrap().specialty.is_none());
         assert!(USAGE.contains("\n  --specialty <weapon> "));
         assert!(USAGE.contains("[--specialty <weapon>]"));
+        let o = p(&["--no-permadeath", "--dead"]).unwrap();
+        assert!(o.no_permadeath && o.dead);
+        let o = p(&["--dead"]).unwrap();
+        assert!(!o.no_permadeath && o.dead, "each is asked for alone");
+        let o = p(&[]).unwrap();
+        assert!(!o.no_permadeath && !o.dead);
+        for flag in ["--no-permadeath", "--dead"] {
+            assert!(p(&[flag, "2"]).is_err(), "{flag} takes no value");
+            assert!(USAGE.contains(&format!("\n  {flag} ")), "{flag}");
+            assert!(USAGE.contains(&format!("[{flag}]")), "{flag}");
+        }
+        assert!(p(&["--permadeath"]).is_err(), "it is so unless told");
         use crate::items::LightSource;
         assert_eq!(p(&[]).unwrap().light, None);
         assert_eq!(
