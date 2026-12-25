@@ -262,9 +262,9 @@ pub(crate) fn crosses(plates: &[(i32, i32)], a: Vec2, b: Vec2) -> bool {
 }
 
 /// The way one of `radius` at `from` sets off for `to` so as to go round
-/// whichever of the tiles `plates` lie between: past the corner of one that
-/// makes the shortest way of it. `None` if none do, or there is no room to
-/// get round.
+/// the first of the tiles `plates` that lies between: to the corner of it
+/// that is on the shortest way. `None` if none lies between, or there is no
+/// room to get round.
 pub(crate) fn way_round(
     grid: &impl TileGrid,
     plates: &[(i32, i32)],
@@ -272,24 +272,52 @@ pub(crate) fn way_round(
     to: Vec2,
     radius: f32,
 ) -> Option<Vec2> {
-    if !crosses(plates, from, to) {
-        return None;
+    let far = |&tile: &(i32, i32)| tile_centre(tile).distance_squared(from);
+    let tile = plates
+        .iter()
+        .copied()
+        .filter(|&tile| crosses(&[tile], from, to))
+        .min_by(|a, b| far(a).total_cmp(&far(b)))?;
+    // Its corners, each beside the next.
+    let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+        .map(|(x, y)| tile_centre(tile) + Vec2::new(x, y) * (0.5 + BERTH));
+    // How far it still is from each: straight on if the tile is not in the
+    // way from there, and by the next corner if it is. Measured the whole
+    // way, so that one at a corner is never sent back to the one it has
+    // come by.
+    let mut left = corners.map(|corner| {
+        let past = !crosses(&[tile], corner, to);
+        if past {
+            corner.distance(to)
+        } else {
+            f32::INFINITY
+        }
+    });
+    let side = 1.0 + 2.0 * BERTH;
+    for _ in 0..2 {
+        for i in 0..4 {
+            for next in [(i + 1) % 4, (i + 3) % 4] {
+                if side + left[next] < left[i]
+                    && clear_walk(grid, corners[i], corners[next], radius)
+                {
+                    left[i] = side + left[next];
+                }
+            }
+        }
     }
     let mut best: Option<(f32, Vec2)> = None;
-    for &tile in plates {
-        for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
-            let corner = tile_centre(tile) + Vec2::new(x, y) * (0.5 + BERTH);
-            let off = corner - from;
-            if off.length() < 0.5 * BERTH
-                || crosses(plates, from, corner)
-                || !clear_walk(grid, from, corner, radius)
-            {
-                continue;
-            }
-            let far = off.length() + corner.distance(to);
-            if best.is_none_or(|(least, _)| far < least) {
-                best = Some((far, off));
-            }
+    for (corner, left) in corners.into_iter().zip(left) {
+        let off = corner - from;
+        if !left.is_finite()
+            || off.length() < 0.5 * BERTH
+            || crosses(plates, from, corner)
+            || !clear_walk(grid, from, corner, radius)
+        {
+            continue;
+        }
+        let far = off.length() + left;
+        if best.is_none_or(|(least, _)| far < least) {
+            best = Some((far, off));
         }
     }
     best.map(|(_, off)| off)
@@ -1373,6 +1401,54 @@ mod tests {
         assert_eq!(springs(&events), 0);
         let fought = |e: &Event| matches!(e, Event::AllyBlow { .. } | Event::AllyStruck { .. });
         assert!(count(&events, fought) > 0);
+    }
+
+    #[test]
+    fn whoever_goes_for_one_that_stands_past_a_plate_gets_there_round_it() {
+        // From all about the plate in the room to all about it, whoever is
+        // gone for never stirring: no dithering at a corner of its tile.
+        let floor = room();
+        let plates = [(6, 4)];
+        let middle = Vec2::new(6.5, 4.5);
+        let about = |far: f32, i: usize| {
+            middle + Vec2::from_angle(i as f32 * std::f32::consts::TAU / 16.0) * far
+        };
+        for (step, radius) in [(0.02, 0.2), (0.045, 0.26), (0.09, 0.26)] {
+            for from in (0..16).flat_map(|i| [about(1.2, i), about(2.4, i)]) {
+                for to in (0..16).flat_map(|i| [about(0.9, i), about(1.7, i), about(2.4, i)]) {
+                    let (mut at, mut went) = (from, 0.0);
+                    while at.distance(to) > step {
+                        let way = way_round(&floor, &plates, at, to, radius).unwrap_or(to - at);
+                        at += way.normalize() * step;
+                        went += step;
+                        let off = (at - middle).abs().max_element();
+                        assert!(off > 0.45, "{from} to {to}: over it at {at}");
+                        assert!(went < 9.0, "{from} to {to}: stuck at {at}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_ally_gets_at_one_that_stands_its_ground_past_a_plate() {
+        let floor = room();
+        for foe in [
+            Vec2::new(7.6, 4.5),
+            Vec2::new(8.0, 4.7),
+            Vec2::new(7.7, 5.7),
+        ] {
+            for from in [Vec2::new(3.5, 4.5), Vec2::new(5.0, 3.0)] {
+                let mut c = fight(&floor);
+                raise(&mut c, EnemyKind::Skeleton, from, 60.0);
+                c.enemies.push(stood(EnemyKind::Skeleton, foe));
+                let events = wait(&mut c, &floor, Vec2::new(1.5, 1.2), 6.0);
+                assert_eq!(springs(&events), 0);
+                let landed = |e: &Event| matches!(e, Event::AllyBlow { landed: true, .. });
+                let at = c.crew.allies[0].body.pos;
+                assert!(count(&events, landed) > 0, "{from} to {foe}: at {at}");
+            }
+        }
     }
 
     #[test]
