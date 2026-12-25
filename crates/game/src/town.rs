@@ -255,7 +255,8 @@ pub fn npc_in_reach(grid: &impl TileGrid, npcs: &[Npc], pos: Vec2, forward: Vec2
 /// Where the portal opens on `floor` when its boss falls at `fell`: open
 /// ground in the boss's own room, as near the middle of it as leaves the
 /// way down, the `solids` (each a centre and a radius) and the fallen boss
-/// well clear. With no such place it opens where the boss fell.
+/// well clear, and off every trap's plate. With no such place it opens
+/// where the boss fell.
 pub fn portal_spot(floor: &Floor, solids: &[(Vec2, f32)], fell: Vec2) -> Vec2 {
     let centre = |(x, y): (u32, u32)| Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
     let room = floor
@@ -280,7 +281,8 @@ pub fn portal_spot(floor: &Floor, solids: &[(Vec2, f32)], fell: Vec2) -> Vec2 {
         for x in room.x..room.x + room.w {
             let at = centre((x, y));
             let clear = floor.tile(x as i32, y as i32) == Tile::Floor
-                && !collision::overlaps_wall(floor, at, 0.45)
+                && !collision::overlaps_wall(floor, at, PORTAL_RADIUS)
+                && !crate::traps::on_a_plate(floor, at, PORTAL_RADIUS)
                 && at.distance(stairs) >= PORTAL_CLEAR + 0.5
                 && at.distance(fell) >= PORTAL_CLEAR
                 && solids

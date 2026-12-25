@@ -1,6 +1,8 @@
 //! Combat: enemies and how they behave, the player's attacks, health and
 //! death. Pure simulation: no rendering, no input devices, every roll seeded.
 
+use std::cmp::Reverse;
+
 use dungeon::{Floor, SpawnKind};
 use engine::glam::Vec2;
 
@@ -20,6 +22,7 @@ use crate::{
     rng::Rng,
     skills::{Cost, InHand, Refusal, SLOTS, Skill},
     sound::Call,
+    traps::{self, Trap},
 };
 
 // What each active skill does as it lands (spec 4.6; see
@@ -1533,6 +1536,8 @@ pub enum ShotKind {
     Bolt,
     /// The Swashbuckler's flintlock's (see [`crate::flintlock`]).
     Bullet,
+    /// A dart trap's (see [`crate::traps`]).
+    Dart,
 }
 
 /// Whose shot it is, and so what it can hit.
@@ -1543,6 +1548,8 @@ pub enum Side {
     Player,
     /// An enemy's: it strikes the player and flies past other enemies.
     Enemy,
+    /// A trap's, and so nobody's: it strikes whoever is first in its way.
+    Trap,
 }
 
 /// An arrow or a bolt in flight. Shots fly level, along the ground plane.
@@ -1550,8 +1557,8 @@ pub enum Side {
 pub struct Shot {
     pub kind: ShotKind,
     pub side: Side,
-    /// An enemy's shot that has flown through the player's dodge: it can no
-    /// longer hit them.
+    /// An enemy's shot, or a trap's, that has flown through the player's
+    /// dodge: it can no longer hit them.
     pub passed: bool,
     pub pos: Vec2,
     /// Position before the last tick, for smooth rendering between ticks.
@@ -3277,10 +3284,26 @@ pub enum Event {
         from: Vec2,
         to: Vec2,
     },
+    /// Somebody stepped on the plate of a dart trap (see [`crate::traps`]),
+    /// the middle of whose slab is at `pos`: it has clicked and sunk.
+    PlateSprung {
+        pos: Vec2,
+    },
+    /// A dart left a trap's slit, whose mouth is at `pos`, along the unit
+    /// vector `dir`. One comes for every dart.
+    DartLoosed {
+        pos: Vec2,
+        dir: Vec2,
+    },
+    /// The plate at `pos` has come up again, armed.
+    PlateReset {
+        pos: Vec2,
+    },
 }
 
 /// Walking distance to the player from every tile, for enemies that cannot
-/// see them. Rebuilt only when the player changes tile.
+/// see them. Rebuilt only when the player changes tile, or the ground does.
+/// A tile some are wary of is further than it looks.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Flow {
     origin: Option<(i32, i32)>,
@@ -3292,7 +3315,18 @@ pub(crate) struct Flow {
 const UNREACHABLE: u16 = u16::MAX;
 
 impl Flow {
-    fn rebuild(&mut self, grid: &impl TileGrid, blocked: &[(i32, i32)], origin: (i32, i32)) {
+    /// Measures the way to `origin` from everywhere, no way through what the
+    /// grid or `blocked` closes, and each tile of `wary`
+    /// [`crate::traps::WARY`] steps further off than it lies: gone round
+    /// where the way round is not so much longer, and crossed where it is or
+    /// there is none.
+    fn rebuild(
+        &mut self,
+        grid: &impl TileGrid,
+        blocked: &[(i32, i32)],
+        wary: &[(i32, i32)],
+        origin: (i32, i32),
+    ) {
         let (w, h) = grid.size();
         self.width = w as i32;
         self.height = h as i32;
@@ -3304,10 +3338,11 @@ impl Flow {
         }
         let index = |x: i32, y: i32| (y * w as i32 + x) as usize;
         self.dist[index(origin.0, origin.1)] = 0;
-        let mut queue = std::collections::VecDeque::from([origin]);
-        while let Some((x, y)) = queue.pop_front() {
-            let d = self.dist[index(x, y)];
-            if d >= UNREACHABLE - 1 {
+        // The nearest first, so that each tile is measured once and for
+        // all when it is first reached.
+        let mut queue = std::collections::BinaryHeap::from([Reverse((0, origin))]);
+        while let Some(Reverse((d, (x, y)))) = queue.pop() {
+            if d >= UNREACHABLE - 1 - crate::traps::WARY || d > self.dist[index(x, y)] {
                 continue;
             }
             for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
@@ -3318,10 +3353,15 @@ impl Flow {
                 if grid.blocks(nx, ny) || blocked.contains(&(nx, ny)) {
                     continue;
                 }
+                // A plate's tile is itself the further off, and not the way
+                // on from it: every step is then to a nearer tile, whoever
+                // stands where.
+                let on_plate = wary.contains(&(nx, ny));
+                let far = d + 1 + if on_plate { crate::traps::WARY } else { 0 };
                 let slot = &mut self.dist[index(nx, ny)];
-                if *slot == UNREACHABLE {
-                    *slot = d + 1;
-                    queue.push_back((nx, ny));
+                if far < *slot {
+                    *slot = far;
+                    queue.push(Reverse((far, (nx, ny))));
                 }
             }
         }
@@ -3884,6 +3924,10 @@ pub struct Combat {
     pub lobs: Vec<Lobbed>,
     /// Patches of floor on fire.
     pub blazes: Vec<Blaze>,
+    /// This floor's dart traps (see [`crate::traps`]), each with what its
+    /// plate is doing and whether the player knows of it. Set by
+    /// [`Combat::populate`].
+    pub traps: Vec<Trap>,
     /// Those who fight on the player's side (see [`crate::allies`]).
     pub crew: Crew,
     /// Elites are this share more common than the depth makes them (a
@@ -3909,7 +3953,8 @@ impl Combat {
     }
 
     /// Takes away everything that is the floor's (its enemies, living and
-    /// dead, its chests and props, what stands on it, what is in the air)
+    /// dead, its chests and props, its traps, what stands on it, what is in
+    /// the air)
     /// and leaves the fight with none of it. The player's own state stays
     /// where it is. What is returned goes back with [`Combat::put_floor`].
     pub fn take_floor(&mut self) -> Combat {
@@ -3955,6 +4000,7 @@ impl Combat {
         self.props.clear();
         self.fixed.clear();
         self.shots.clear();
+        self.traps = floor.traps.iter().map(|&t| Trap::new(t, depth)).collect();
         self.crew.dismiss();
         self.fighter.slain.clear();
         self.flow = Flow::default();
@@ -3973,7 +4019,9 @@ impl Combat {
                     let elite = spawn.kind == SpawnKind::Elite || rng.chance(odds);
                     if let Some(pack) = kind.def().pack {
                         let mut near = floor.prowl(spawn.x, spawn.y);
-                        near.retain(|tile| !packed.contains(tile));
+                        near.retain(|tile| {
+                            !packed.contains(tile) && floor.traps.iter().all(|t| t.plate != *tile)
+                        });
                         if spawn.kind == SpawnKind::Elite || near.len() + 1 < pack.least {
                             kind = bestiary::loner(Rank::Ordinary);
                         } else {
@@ -4055,7 +4103,7 @@ impl Combat {
     /// forgets them and waits where it stands as one that never noticed
     /// them, as hurt as it was, and the floor's boss is back where it
     /// waits and whole (as [`Mind::Returning`] leaves it). Nothing is left
-    /// in the air or burning.
+    /// in the air or burning, and every trap is armed again.
     pub fn stand_down(&mut self) {
         let home = self.lair.map(|lair| lair.home);
         for e in self.enemies.iter_mut().filter(|e| e.is_alive()) {
@@ -4087,6 +4135,9 @@ impl Combat {
         self.shots.clear();
         self.lobs.clear();
         self.blazes.clear();
+        for trap in &mut self.traps {
+            trap.reset();
+        }
         self.away = 0.0;
         self.ground_changed();
     }
@@ -4196,14 +4247,14 @@ impl Combat {
 
         let origin = tile_of(*player_pos);
         if self.flow.origin != Some(origin) {
-            let blocked = self.blocked();
-            self.flow.rebuild(grid, &blocked, origin);
+            let (blocked, wary) = (self.blocked(), self.wary_of());
+            self.flow.rebuild(grid, &blocked, &wary, origin);
         }
         if let Some(home) = self.lair.map(|lair| tile_of(lair.home))
             && self.way_home.origin != Some(home)
         {
-            let blocked = self.blocked();
-            self.way_home.rebuild(grid, &blocked, home);
+            let (blocked, wary) = (self.blocked(), self.wary_of());
+            self.way_home.rebuild(grid, &blocked, &wary, home);
         }
         self.tick_crew(grid, *player_pos, player_forward, dt, events);
         let haul = self.tick_enemies(grid, *player_pos, player_forward, dt, events);
@@ -4222,6 +4273,7 @@ impl Combat {
         self.tick_bursts(grid, *player_pos, player_forward, dt, events);
         self.tick_lobs(grid, *player_pos, player_forward, dt, events);
         self.tick_blazes(grid, *player_pos, dt, events);
+        self.tick_traps(grid, *player_pos, dt, events);
 
         if self.fighter.is_dead() {
             self.fighter.health = 0.0;
@@ -4241,6 +4293,14 @@ impl Combat {
             .iter()
             .map(|c| c.tile)
             .chain(self.props.iter().filter(|p| p.stands()).map(|p| p.tile))
+            .collect()
+    }
+
+    /// What one that blinks does not come out on, as [`Combat::solids`] and
+    /// as many circles: everything solid, and the plates of the traps.
+    fn no_landing(&self) -> Vec<(Vec2, f32)> {
+        self.solids()
+            .chain(self.traps.iter().map(|t| (t.slab(), traps::PLATE_HALF)))
             .collect()
     }
 
@@ -4822,9 +4882,10 @@ impl Combat {
 
     /// Flies every shot forward, landing those that meet what they can hit
     /// (an enemy or a standing prop for the player's shots, the player for
-    /// an enemy's), a wall or a chest, or run out of range. An enemy's shot reaches the player
-    /// as a blow does (see [`Fighter::receive`]): it can be dodged through,
-    /// blocked or parried.
+    /// an enemy's, whoever is first in its way for a trap's), a wall or a
+    /// chest, or run out of range. An enemy's shot, or a trap's, reaches the
+    /// player as a blow does (see [`Fighter::receive`]): it can be dodged
+    /// through, blocked or parried.
     fn tick_shots(
         &mut self,
         grid: &impl TileGrid,
@@ -4850,8 +4911,9 @@ impl Combat {
                         .chests
                         .iter()
                         .any(|c| c.pos.distance(next) <= CHEST_RADIUS + SHOT_RADIUS);
-                // The player's shot smashes the prop it meets. An enemy's
-                // flies over them: none stands as high as a shot flies.
+                // The player's shot smashes the prop it meets. An enemy's or
+                // a trap's flies over them: none stands as high as a shot
+                // flies.
                 let prop = (!blocked && shot.side == Side::Player)
                     .then(|| {
                         self.props.iter().position(|p| {
@@ -4882,6 +4944,12 @@ impl Combat {
                     return false;
                 }
                 shot.pos = next;
+                if shot.side == Side::Trap {
+                    if self.dart_meets(grid, shot, player, events) {
+                        return false;
+                    }
+                    continue;
+                }
                 if shot.side == Side::Enemy {
                     // An ally in its way takes it.
                     let met = self
@@ -5113,6 +5181,9 @@ impl Combat {
         self.spring_aside(grid, events);
         self.blink_from_shots(grid, player_pos, player_forward, events);
         let solids: Vec<(Vec2, f32)> = self.solids().collect();
+        let landings = self.no_landing();
+        // The plates they know to keep off.
+        let wary = self.wary_of();
         let lair = self.lair;
         let gone = self.away >= LAIR_GRACE;
         let way_home = &self.way_home;
@@ -5125,7 +5196,8 @@ impl Combat {
         let homeward = |from: Vec2, radius: f32| {
             let home = lair?.home;
             let clear = clear_walk(grid, from, home, radius)
-                && !solid_in_the_way(&solids, from, home, radius);
+                && !solid_in_the_way(&solids, from, home, radius)
+                && !traps::crosses(&wary, from, home);
             let round = (!clear)
                 .then(|| way_home.next_step(tile_of(from)))
                 .flatten()
@@ -5348,7 +5420,7 @@ impl Combat {
                             player: the_player,
                         };
                         let room = closed
-                            && blink_spot(grid, flow, &solids, &bodies, shots, blink, e, fled)
+                            && blink_spot(grid, flow, &landings, &bodies, shots, blink, e, fled)
                                 .is_some();
                         if closed && !room {
                             e.blink_wait = BLINK_RETRY;
@@ -5470,7 +5542,8 @@ impl Combat {
                     // due: sideways round them, facing them, closing only
                     // as far as its ring. Where a wall stops it going
                     // round it turns back the other way, and where there
-                    // is no going round either way it stands its ground.
+                    // is no going round either way it stands its ground. A
+                    // plate it has not yet stepped on is a wall to it.
                     // It does not back off: whoever walks up to it is
                     // bitten there and then.
                     if let Some(skirmish) = e.kind.skirmish() {
@@ -5492,6 +5565,10 @@ impl Combat {
                                 let step = (across + toward * pull).normalize_or_zero() * pace;
                                 ((far - from).dot(across) >= 0.5 * ROUND_ROOM)
                                     .then(|| collision::move_circle(grid, from, step, radius))
+                                    .filter(|&to| {
+                                        let on = |p| wary.contains(&tile_of(p));
+                                        on(from) || !on(to)
+                                    })
                             };
                             if let Some(to) = round(e.sidle) {
                                 e.pos = to;
@@ -5531,14 +5608,25 @@ impl Combat {
                         offset.try_normalize().map(|d| d * step.min(room))
                     };
                     let clear = in_sight && clear_walk(grid, e.pos, player_pos, e.stats.radius);
-                    let heading = if rival.is_some()
-                        || clear && !solid_in_the_way(&solids, e.pos, player_pos, e.stats.radius)
+                    // Where that would bring it, and whether over a plate.
+                    let stop = e.pos + offset.normalize_or_zero() * (dist - touching).max(0.0);
+                    let sprung = || traps::crosses(&wary, e.pos, stop);
+                    let heading = if rival.is_some() {
+                        // The field leads to the player and not to an ally.
+                        traps::way_round(grid, &wary, e.pos, stop, e.stats.radius)
+                            .and_then(|way| way.try_normalize().map(|d| d * step))
+                            .or_else(straight)
+                    } else if clear
+                        && !solid_in_the_way(&solids, e.pos, player_pos, e.stats.radius)
+                        && !sprung()
                     {
                         straight()
                     } else {
-                        // Round the walls, the chests and whatever stands
-                        // in the way; or, when there is no way round to be
-                        // found, straight on and shouldering past it.
+                        // Round the walls, the chests, whatever stands in
+                        // the way and any armed plate, or over the plate if
+                        // that is much the shorter; or, when there is no way
+                        // round to be found, straight on and shouldering
+                        // past it.
                         flow.next_step(tile_of(e.pos))
                             .and_then(|next| {
                                 (tile_centre(next) - e.pos)
@@ -5929,7 +6017,7 @@ impl Combat {
                                 player: the_player,
                             };
                             let Some(to) =
-                                blink_spot(grid, flow, &solids, &bodies, shots, blink, e, fled)
+                                blink_spot(grid, flow, &landings, &bodies, shots, blink, e, fled)
                             else {
                                 e.blink_wait = BLINK_RETRY;
                                 e.mind = Mind::Chasing;
@@ -6304,6 +6392,7 @@ impl Combat {
                             && !self.enemies.iter().any(|o| {
                                 o.is_alive() && o.pos.distance(p) < o.stats.radius + radius
                             })
+                            && !self.on_a_slab(p)
                     });
             let Some(pos) = spot else {
                 continue;
@@ -6506,7 +6595,7 @@ impl Combat {
         if !self.enemies.iter().any(ready) {
             return;
         }
-        let solids: Vec<(Vec2, f32)> = self.solids().collect();
+        let solids = self.no_landing();
         let bodies = bodies(&self.enemies, &self.crew.standing());
         let fled = Fled {
             pos: player_pos,
@@ -15071,7 +15160,8 @@ mod lair_on_real_floors {
                 s.tick(Controls::default());
                 let fresh = |s: &Stage| {
                     let mut flow = Flow::default();
-                    flow.rebuild(&s.floor, &s.c.blocked(), tile_of(s.lair.home));
+                    let wary = crate::traps::armed_tiles(&s.c.traps);
+                    flow.rebuild(&s.floor, &s.c.blocked(), &wary, tile_of(s.lair.home));
                     flow
                 };
                 assert_eq!(s.c.way_home, fresh(&s), "{}", s.what);
@@ -15241,8 +15331,8 @@ mod lair_on_real_floors {
                 };
                 let (mut within, mut anyhow) = (Flow::default(), Flow::default());
                 for from in froms {
-                    within.rebuild(&pen, &blocked, from);
-                    anyhow.rebuild(&floor, &blocked, from);
+                    within.rebuild(&pen, &blocked, &[], from);
+                    anyhow.rebuild(&floor, &blocked, &[], from);
                     for &(x, y) in &open {
                         if within.at(x, y) == UNREACHABLE {
                             sealed.push((seed, depth, from, (x, y)));

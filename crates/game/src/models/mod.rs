@@ -67,6 +67,7 @@ mod square;
 mod tests;
 mod tomb_guardian;
 mod townsfolk;
+mod traps;
 mod treasure;
 mod wardrobe;
 mod weapons;
@@ -350,7 +351,7 @@ pub enum Model {
     /// The slit a dart trap looses from: a dark mouth in an iron plate
     /// against the plane z = 0, facing -Z, its middle at the origin.
     DartSlit,
-    /// A dart in flight, along +Z as an arrow is.
+    /// A dart in flight, along -Z as an arrow is.
     Dart,
     /// A weapon in one of its named forms, as one of that rarity is made
     /// (`docs/ART.md`, 2.5): held as its kind's plain model is and lying on
@@ -1161,12 +1162,9 @@ pub fn build(model: Model) -> MeshData {
         Model::LeverArm => doors::lever_arm(&mut art),
         Model::GateLeaf => doors::gate_leaf(&mut art),
         Model::BarredLeaf => doors::barred_leaf(&mut art),
-        // STAND-IN: the pressure plate.
-        Model::PressurePlate => chest_lid(&mut art),
-        // STAND-IN: the dart slit.
-        Model::DartSlit => chest_lid(&mut art),
-        // STAND-IN: the dart.
-        Model::Dart => chest_lid(&mut art),
+        Model::PressurePlate => traps::pressure_plate(&mut art),
+        Model::DartSlit => traps::dart_slit(&mut art),
+        Model::Dart => traps::dart(&mut art),
         Model::Arm(form, _) | Model::ArmGlow(form, _) => arsenal::build(form, &mut art),
         Model::Gear(base, _) | Model::GearGlow(base, _) => match base.def().piece {
             Piece::Armour(_) => wardrobe::build(base, &mut art),

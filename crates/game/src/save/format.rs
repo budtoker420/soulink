@@ -86,6 +86,8 @@ pub struct FloorState {
     pub doors_found: Vec<(u32, u32)>,
     /// The gates and barred doors opened.
     pub doors_opened: Vec<(u32, u32)>,
+    /// The plates of the traps the player knows of.
+    pub traps_known: Vec<(u32, u32)>,
     /// The open portal: where it stands and the way it faces.
     pub portal: Option<(Vec2, f32)>,
     /// Whether that portal is one a waystone called up, and not one a
@@ -359,6 +361,11 @@ fn floor_lines(f: &FloorState, line: &mut impl FnMut(&str, String)) {
     // nothing of them, as no floor did before.
     for (x, y) in &f.doors_opened {
         line("opened", format!("{x} {y}"));
+    }
+    // Since traps came in, and only of those the player knows of, likewise.
+    // What a plate is doing is not told: every trap comes back armed.
+    for (x, y) in &f.traps_known {
+        line("trap", format!("{x} {y}"));
     }
     if let Some((pos, yaw)) = f.portal {
         // A last word since waystones came in, on the portals they call
@@ -1139,6 +1146,12 @@ fn parse_floor(lines: &Lines<'_>) -> Result<FloorState, String> {
         doors_opened.push((w.num()?, w.num()?));
         w.end()?;
     }
+    let mut traps_known = Vec::new();
+    for value in lines.all("trap") {
+        let mut w = Words::of("trap", value);
+        traps_known.push((w.num()?, w.num()?));
+        w.end()?;
+    }
 
     // A portal a waystone called up says so in a last word; a boss's has
     // none, as it never did.
@@ -1168,6 +1181,7 @@ fn parse_floor(lines: &Lines<'_>) -> Result<FloorState, String> {
         explored: (w, h, bits),
         doors_found,
         doors_opened,
+        traps_known,
         portal,
         called,
         deeds: lines.num("deeds")?,
@@ -1253,6 +1267,7 @@ pub(crate) mod tests {
                 explored: (7, 5, bits),
                 doors_found: vec![(3, 4), (11, 2)],
                 doors_opened: vec![(7, 1), (2, 12)],
+                traps_known: vec![(5, 9), (14, 3)],
                 portal: Some((Vec2::new(9.5, 9.5), 3.0)),
                 called: false,
                 deeds: 2,
@@ -1607,6 +1622,26 @@ pub(crate) mod tests {
                 let listed = back.summary(SaveId("x".to_string()));
                 assert_eq!(listed.permadeath, permadeath);
             }
+        }
+    }
+
+    #[test]
+    fn a_save_of_a_floor_with_no_trap_known_says_nothing_of_traps() {
+        let mut save = sample(Class::Monk);
+        let told = save.to_text();
+        assert!(told.contains("\ntrap = 5 9\ntrap = 14 3\n"), "{told}");
+        assert_eq!(Save::parse(&told).unwrap().spot, save.spot);
+        let Spot::Floor(floor) = &mut save.spot else {
+            unreachable!()
+        };
+        floor.traps_known.clear();
+        // As it was written before there were any, and as it still reads.
+        let quiet = save.to_text();
+        assert_eq!(told.replace("\ntrap = 5 9\ntrap = 14 3\n", "\n"), quiet);
+        assert_eq!(Save::parse(&quiet).unwrap().spot, save.spot);
+        for bad in ["", "5", "5 9 1", "-5 9", "a b"] {
+            let text = told.replace("trap = 5 9", &format!("trap = {bad}"));
+            assert!(Save::parse(&text).is_err(), "{bad:?}");
         }
     }
 

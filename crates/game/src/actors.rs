@@ -453,7 +453,7 @@ pub fn shot_pose(shot: &Shot, alpha: f32, time: f32) -> Mat4 {
     let base =
         Mat4::from_translation(Vec3::new(p.x, SHOT_HEIGHT, p.y)) * Mat4::from_rotation_y(-yaw);
     match shot.kind {
-        ShotKind::Arrow => base,
+        ShotKind::Arrow | ShotKind::Dart => base,
         ShotKind::Bullet => base * Mat4::from_scale(BULLET_SIZE),
         // Bolts tumble about their line of flight.
         ShotKind::Bolt => base * Mat4::from_rotation_z(time * 9.0),
@@ -658,6 +658,7 @@ pub fn draw(
                 );
             }
             ShotKind::Bullet => scene.draw_glow(models.id(Model::Bolt), transform, BULLET_GLOW),
+            ShotKind::Dart => scene.draw(models.id(Model::Dart), transform, Vec3::ONE),
         }
     }
     for flash in flashes {

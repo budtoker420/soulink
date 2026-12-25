@@ -57,6 +57,8 @@ const PORTAL: Color = Color::rgb8(134, 168, 204);
 const PERSON: Color = Color::rgb8(132, 150, 98);
 const PLAYER: Color = Color::rgb8(218, 205, 168);
 const PLAYER_RIM: Color = Color::rgb8(22, 20, 17);
+/// The plate of a trap the player knows of: dried blood.
+const TRAP: Color = Color::rgb8(168, 58, 44);
 /// The full map's backing: the dark of the HUD's wells, letting a little of
 /// the dungeon through.
 const BACKING: Color = Color::rgba8(16, 15, 13, 214);
@@ -121,6 +123,9 @@ pub struct MapView<'a, G: TileGrid> {
     pub levers: Vec<LeverMark>,
     /// The townsfolk, in [Town]; nobody on a floor of the dungeon.
     pub people: &'a [crate::town::Npc],
+    /// The floor's traps, known and unknown: only those the player knows
+    /// of are marked.
+    pub traps: &'a [crate::traps::Trap],
 }
 
 /// Outer size of the minimap's frame, at the design size.
@@ -353,9 +358,11 @@ fn draw_chests<G: TileGrid>(ui: &mut Ui, view: &MapView<G>, area: Rect, origin: 
     }
 }
 
-/// Draws the levers, the portal and the townsfolk on seen tiles inside
-/// `area`: a lever a dot against its wall, the portal a ring the size of a
-/// tile, each of the townsfolk a dot.
+/// Draws the levers, the traps the player knows of, the portal and the
+/// townsfolk on seen tiles inside `area`: a lever a dot against its wall,
+/// each trap's plate a small cross where its slab lies, so that the side it
+/// leaves clear shows, the portal a ring the size of a tile, each of the
+/// townsfolk a dot.
 fn draw_marks<G: TileGrid>(ui: &mut Ui, view: &MapView<G>, area: Rect, origin: Vec2, tile: f32) {
     let seen = |p: Vec2| {
         p.is_finite()
@@ -377,6 +384,32 @@ fn draw_marks<G: TileGrid>(ui: &mut Ui, view: &MapView<G>, area: Rect, origin: V
         let color = if lever.pulled { LEVER_PULLED } else { LEVER };
         if let Some(r) = clip(r, area) {
             ui.rect(r.x, r.y, r.w, r.h, color);
+        }
+    }
+    let known = view.traps.iter().filter(|t| t.known);
+    for slab in known.map(|t| t.slab()).filter(|&p| seen(p)) {
+        let (long, thick) = ((tile * 0.7).round().max(3.0), (tile / 4.0).round().max(1.0));
+        let middle = square(slab, long);
+        let (dx, dy) = (
+            ((long - thick) / 2.0).round(),
+            ((long - thick) / 2.0).round(),
+        );
+        // One bar across and two halves of the other, so that no part of it
+        // is laid on twice.
+        let bars = [
+            Rect::new(middle.x, middle.y + dy, long, thick),
+            Rect::new(middle.x + dx, middle.y, thick, dy),
+            Rect::new(
+                middle.x + dx,
+                middle.y + dy + thick,
+                thick,
+                long - dy - thick,
+            ),
+        ];
+        for bar in bars {
+            if let Some(r) = clip(bar, area).filter(|r| r.w > 0.0 && r.h > 0.0) {
+                ui.rect(r.x, r.y, r.w, r.h, TRAP);
+            }
         }
     }
     for person in view.people.iter().filter(|n| seen(n.pos)) {
@@ -561,6 +594,7 @@ mod tests {
             portal: None,
             levers: Vec::new(),
             people: &[],
+            traps: &[],
         }
     }
 
@@ -1280,6 +1314,7 @@ mod tests {
             portal: None,
             levers: Vec::new(),
             people: &[],
+            traps: &[],
         };
         draw_minimap(&mut ui, &v);
         assert!(ui.quad_count() < shut);

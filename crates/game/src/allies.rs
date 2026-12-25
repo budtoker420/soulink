@@ -31,6 +31,7 @@ use crate::{
     items::{AttackKind, WeaponKind},
     player,
     rng::Rng,
+    traps::{self, Trap},
 };
 
 /// The share of the player's weapon's damage a blow of the raised deals (of
@@ -369,6 +370,7 @@ impl Combat {
                 grid,
                 flow: &self.flow,
                 solids: &solids,
+                traps: &self.traps,
                 player_pos,
                 lair: self.lair,
                 forward,
@@ -498,6 +500,7 @@ impl Combat {
                         .enemies
                         .iter()
                         .any(|e| e.is_alive() && e.pos.distance(p) < e.stats.radius + radius)
+                    && !self.on_a_slab(p)
             })
     }
 }
@@ -508,6 +511,8 @@ struct Around<'a, G: TileGrid> {
     /// The way to the player from everywhere.
     flow: &'a Flow,
     solids: &'a [(Vec2, f32)],
+    /// The floor's traps, whose armed plates it keeps off where it can.
+    traps: &'a [Trap],
     player_pos: Vec2,
     /// The room the floor's boss keeps to, if it has one.
     lair: Option<Lair>,
@@ -621,7 +626,10 @@ fn think<G: TileGrid>(
                 body.mind = Mind::Chasing;
                 body.running = offset.length() > CATCH_UP;
                 let room = offset.length() - body.stats.radius - e.stats.radius;
-                walk(body, offset, room, at);
+                let plates = traps::armed_tiles(at.traps);
+                let stop = body.pos + offset.normalize_or_zero() * room.max(0.0);
+                let round = traps::way_round(at.grid, &plates, body.pos, stop, body.stats.radius);
+                walk(body, round.unwrap_or(offset), room, at);
             }
             None => follow(body, if ally.id % 2 == 0 { 1.0 } else { -1.0 }, at),
         },
@@ -668,15 +676,27 @@ fn follow<G: TileGrid>(body: &mut Enemy, side: f32, at: &Around<G>) {
     } else {
         heel
     };
-    let straight = clear && !solid_in_the_way(at.solids, body.pos, at.player_pos, radius);
+    let plates = traps::armed_tiles(at.traps);
+    let straight = clear
+        && !solid_in_the_way(at.solids, body.pos, at.player_pos, radius)
+        && !traps::crosses(&plates, body.pos, heel);
     let way = if in_view {
-        // Round the player's side and not through them.
-        at.player_pos + across - body.pos
+        // Round the player's side and not through them: the other side, if
+        // there is a plate on this one.
+        let aside = [across, -across].map(|a| at.player_pos + a);
+        let safe = aside
+            .into_iter()
+            .find(|&p| !traps::crosses(&plates, body.pos, p));
+        safe.unwrap_or(aside[0]) - body.pos
     } else if straight {
         heel - body.pos
     } else {
         match at.flow.next_step(tile_of(body.pos)) {
-            Some(next) => tile_centre(next) - body.pos,
+            // Past a plate there is no way round by the lane beside it, as
+            // the player went.
+            Some(next) => {
+                traps::down_the_lane(at.traps, body.pos, tile_centre(next), radius) - body.pos
+            }
             None => offset,
         }
     };
@@ -988,6 +1008,7 @@ mod tests {
                 grid: &grid,
                 flow: &flow,
                 solids: &[],
+                traps: &[],
                 player_pos,
                 lair: Some(lair),
                 forward: Vec2::X,

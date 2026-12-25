@@ -17,6 +17,7 @@ use crate::{
     player::EYE_HEIGHT,
     skills::{Refusal, Skill},
     town::{FixtureKind, PORTAL_OPEN_TIME},
+    traps::PLATE_HALF,
     world::{Used, World},
 };
 
@@ -373,6 +374,28 @@ impl Particles {
                 } => {
                     if let Some(out) = off_wall(grid, pos) {
                         self.burst(Effect::Chip, over(pos, SHOT_HEIGHT), over(out, 0.2), 1.0);
+                    }
+                }
+                // A trap's plate dropping: grit squeezed up out of the
+                // joint round it.
+                Event::PlateSprung { pos } => {
+                    self.round(Effect::Grit, pos, PLATE_HALF, 0.05, 0.3);
+                }
+                // Old dust blown out of the slit ahead of each dart.
+                Event::DartLoosed { pos, dir } => {
+                    let at = over(pos + dir * 0.04, SHOT_HEIGHT);
+                    self.burst(Effect::Dust, at, over(dir, 0.1), 0.6);
+                }
+                // A dart is all steel: where it meets a wall there is a
+                // spark with the chip.
+                Event::ShotSpent {
+                    kind: ShotKind::Dart,
+                    pos,
+                } => {
+                    if let Some(out) = off_wall(grid, pos) {
+                        let (at, way) = (over(pos, SHOT_HEIGHT), over(out, 0.2));
+                        self.burst(Effect::Chip, at, way, 0.6);
+                        self.burst(Effect::Spark, at, way, 0.5);
                     }
                 }
                 _ => {}

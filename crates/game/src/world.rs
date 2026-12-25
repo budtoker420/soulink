@@ -677,12 +677,15 @@ impl World {
                 let room = self.floor.room_index_at(x as u32, y as u32);
                 crate::strata::finish(depth, room.map(|i| themes[i]))
             };
-            let mut mesh = floor_mesh::build_finished(&self.floor, &soot, finish);
+            let slits: Vec<Vec2> = self.combat.traps.iter().map(|t| t.mouth()).collect();
+            let mut mesh = floor_mesh::build_finished(&self.floor, &soot, &slits, finish);
             // What has gathered on rock is bent with it, or a web would
             // hang off nothing.
             let first = mesh.vertices.len();
             decor::bake(&mut mesh, &self.litter);
-            crate::rock::Rock::new(&self.floor, &soot, finish).bend_mesh(&mut mesh, first);
+            crate::rock::Rock::new(&self.floor, &soot, finish)
+                .flat_at(&slits)
+                .bend_mesh(&mut mesh, first);
             mesh
         };
         renderer.add_static_mesh(gpu, &mesh);
@@ -1329,7 +1332,8 @@ impl World {
     }
 
     /// What the map shows of this floor: what has been seen, the player,
-    /// the chests, the levers, an open portal, and in [Town] its people.
+    /// the chests, the levers, the traps they know of, an open portal, and in
+    /// [Town] its people.
     fn map_view(&self) -> map_ui::MapView<'_, Floor> {
         map_ui::MapView {
             grid: &self.floor,
@@ -1340,6 +1344,7 @@ impl World {
             portal: self.portal.as_ref().map(|p| p.pos),
             levers: self.doors.marks(&self.floor),
             people: self.town.as_ref().map_or(&[], |t| t.npcs.as_slice()),
+            traps: &self.combat.traps,
         }
     }
 
@@ -1414,7 +1419,7 @@ impl World {
     }
 
     /// Adds everything that is not the floor itself to `scene`: enemies,
-    /// chests, props, the held weapon, the wall torches with their light,
+    /// chests, props, traps, the held weapon, the wall torches with their light,
     /// a portal if one is open, in [Town] its people and fixtures, and what
     /// particles fly.
     pub fn draw_scene(&self, scene: &mut Scene, alpha: f32) {
@@ -1478,6 +1483,8 @@ impl World {
         }
         decor::draw(scene, models, &self.combat.props, p);
         crate::doors::draw(scene, models, &self.floor, &self.doors, p);
+        let stratum = crate::strata::Stratum::at(self.floor.depth);
+        crate::traps::draw(scene, models, &self.combat.traps, stratum, p);
         if let Some(town) = &self.town {
             for npc in &town.npcs {
                 town_art::draw_npc(scene, models, npc, p, self.time);

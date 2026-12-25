@@ -65,7 +65,8 @@ fn yaw_along(way: Vec2) -> f32 {
 /// had seen to where they fell, from which nothing still up could notice
 /// them. That is no nearer than [`CLEAR`] to any of them, and out of sight
 /// of any within [`OUT_OF_SIGHT`] of how far it notices from; nor is it in
-/// the room of a boss that still stands, nor on top of a chest or a prop.
+/// the room of a boss that still stands, nor on top of a chest, a prop or a
+/// trap's plate.
 /// They face back the way that leads to where they fell.
 ///
 /// `combat` is the fight as it stands with the floor's enemies stood down
@@ -90,6 +91,7 @@ pub fn safe_spot(
         let at = centre(tile);
         floor.tile(tile.0, tile.1) == Tile::Floor
             && !lair.is_some_and(|lair| lair.has(tile))
+            && !crate::traps::on_a_plate(floor, at, player::RADIUS)
             && solids
                 .iter()
                 .all(|&(c, r)| c.distance(at) >= r + player::RADIUS + GAP)

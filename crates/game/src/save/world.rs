@@ -181,6 +181,13 @@ impl World {
                     })
                     .collect()
             },
+            traps_known: self
+                .combat
+                .traps
+                .iter()
+                .filter(|t| t.known)
+                .map(|t| t.at.plate)
+                .collect(),
             portal: portal.map(|p| (p.pos, p.yaw)),
             called: portal.is_some_and(|p| p.called),
             deeds: self.deeds,
@@ -325,7 +332,11 @@ impl World {
                 .all(|door| self.made.secret_doors.contains(door))
             && state.doors_opened.iter().all(|&(x, y)| {
                 self.floor.gate_at(x, y).is_some() || self.floor.barred_at(x, y).is_some()
-            });
+            })
+            && state
+                .traps_known
+                .iter()
+                .all(|plate| self.combat.traps.iter().any(|t| t.at.plate == *plate));
         if !same {
             return false;
         }
@@ -335,6 +346,9 @@ impl World {
         }
         for &(x, y) in &state.doors_opened {
             self.floor.open_door(x, y);
+        }
+        for trap in &mut self.combat.traps {
+            trap.known = state.traps_known.contains(&trap.at.plate);
         }
         let floor = &self.floor;
         self.combat.enemies.extend(callable);

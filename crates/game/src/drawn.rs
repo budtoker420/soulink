@@ -222,6 +222,7 @@ fn on_show(world: &World, seen: &mut BTreeSet<&'static str>) {
                 ShotKind::Arrow => "an arrow",
                 ShotKind::Bolt => "a bolt",
                 ShotKind::Bullet => "a bullet",
+                ShotKind::Dart => "a dart",
             },
             true,
         );

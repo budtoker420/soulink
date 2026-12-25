@@ -432,6 +432,9 @@ fn run(opts: &Options) -> Result<()> {
             if let Some(names) = opts.meet.as_deref() {
                 world.meet(names)?;
             }
+            if opts.spring && !world.picture_trap() {
+                anyhow::bail!("--spring: there is no trap here, nor room to lay one");
+            }
             if let Some(kind) = opts.resting {
                 // The key goes down once and is held, as a player holds it.
                 if let Some(why) = world.rest_refused(kind) {

@@ -122,6 +122,14 @@ impl Rock {
         }
     }
 
+    /// The same rock, keeping its walls flat over each of `feet` too (the
+    /// foot of a wall) as it does behind a torch: round a trap's slit.
+    pub fn flat_at(mut self, feet: &[Vec2]) -> Self {
+        self.fixed
+            .extend(feet.iter().map(|&foot| (foot, FITTING_FROM)));
+        self
+    }
+
     /// The rock about a point on the ground, eased between its corners.
     fn about(&self, x: f32, z: f32) -> Corner {
         let down = self.corners.len() / self.across;

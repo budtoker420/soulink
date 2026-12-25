@@ -87,8 +87,8 @@ pub fn stone(id: ItemId, level: u32) -> Item {
 /// Where a waystone set down by the player at `pos`, looking along
 /// `forward`, opens its portal on `floor`: open ground in plain sight,
 /// about a pace away, as near straight ahead as there is room. `solids`
-/// (each a centre and a radius) are what else stands there. A spot with
-/// room to walk round it is taken before one without. `None` if there is
+/// (each a centre and a radius) are what else stands there, and it keeps off
+/// every trap's plate. A spot with room to walk round it is taken before one without. `None` if there is
 /// nowhere.
 pub fn call_spot(floor: &Floor, solids: &[(Vec2, f32)], pos: Vec2, forward: Vec2) -> Option<Vec2> {
     let forward = forward.try_normalize()?;
@@ -97,6 +97,7 @@ pub fn call_spot(floor: &Floor, solids: &[(Vec2, f32)], pos: Vec2, forward: Vec2
     let clear = |at: Vec2, room: f32| {
         floor.tile(at.x.floor() as i32, at.y.floor() as i32) == Tile::Floor
             && !collision::overlaps_wall(floor, at, PORTAL_RADIUS + room)
+            && !crate::traps::on_a_plate(floor, at, PORTAL_RADIUS)
             && at.distance(stairs) >= OFF_THE_STAIRS
             && combat::line_of_sight(floor, pos, at)
             && solids
@@ -123,7 +124,8 @@ pub fn call_spot(floor: &Floor, solids: &[(Vec2, f32)], pos: Vec2, forward: Vec2
 pub struct Live {
     floor: Floor,
     made: AsMade,
-    /// The floor's side of the fight: see [`Combat::take_floor`].
+    /// The floor's side of the fight, its traps and what is known of them
+    /// among it: see [`Combat::take_floor`].
     combat: Combat,
     torches: Vec<Torch>,
     places: Places,

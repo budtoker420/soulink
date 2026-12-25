@@ -535,12 +535,12 @@ struct Placer<'a> {
     troves: Option<Rng>,
     trove_loot: Rng,
     /// Tiles nothing more may stand on: where an enemy or a chest starts,
-    /// the tiles beside a chest, the entrance, and every tile a prop has
-    /// taken.
+    /// the tiles beside a chest, the entrance, a trap's plate, and every
+    /// tile a prop has taken.
     taken: Vec<bool>,
     /// Tiles something solid stands on: chests and props.
     solid: Vec<bool>,
-    /// Wall faces with a torch on them, or a lever or the like: the open
+    /// Wall faces with a torch on them, a lever, a trap's slit or the like: the open
     /// tile and the step to its wall.
     torches: HashSet<((i32, i32), (i32, i32))>,
     props: Vec<Prop>,
@@ -588,6 +588,15 @@ impl<'a> Placer<'a> {
                     }
                 }
             }
+        }
+        // A plate is kept clear, to be seen and to be stepped on, and
+        // nothing is hung or stood over the slit.
+        for trap in &f.traps {
+            let i = p.idx(trap.plate.0 as i32, trap.plate.1 as i32);
+            p.taken[i] = true;
+            let (dx, dy) = trap.dir;
+            let before = (trap.slit.0 as i32 + dx, trap.slit.1 as i32 + dy);
+            p.torches.insert((before, (-dx, -dy)));
         }
         // And where the rest of a pack starts, which no spawn says.
         for (x, y) in crate::combat::Combat::starts(f, seed) {
@@ -969,7 +978,8 @@ impl<'a> Placer<'a> {
         let stratum = Stratum::at(f.depth).def();
         for y in 0..f.height as i32 {
             for x in 0..f.width as i32 {
-                if f.tile(x, y) != Tile::Floor {
+                let plate = f.traps.iter().any(|t| t.plate == (x as u32, y as u32));
+                if f.tile(x, y) != Tile::Floor || plate {
                     continue;
                 }
                 let odds = f

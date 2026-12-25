@@ -5,7 +5,7 @@ use crate::{anim::Hold, items::WeaponKind, textures};
 /// prop had in the games the art direction looks to.
 fn budget(m: Model) -> usize {
     match m {
-        Model::Arrow | Model::Bolt => 120,
+        Model::Arrow | Model::Bolt | Model::Dart => 120,
         // The sub-boss and the boss get a little more.
         Model::Brute
         | Model::Lord
@@ -78,6 +78,11 @@ fn envelope(m: Model) -> (Vec3, Vec3) {
         // Centred on the origin, flying along -Z.
         Model::Arrow => (Vec3::new(-0.02, -0.02, -0.24), Vec3::new(0.02, 0.02, 0.24)),
         Model::Bolt => (Vec3::new(-0.08, -0.08, -0.18), Vec3::new(0.08, 0.08, 0.18)),
+        Model::Dart => (Vec3::new(-0.02, -0.02, -0.13), Vec3::new(0.02, 0.02, 0.13)),
+        // Its slab is what the fight says it is, a finger proud.
+        Model::PressurePlate => (Vec3::new(-0.28, -1e-4, -0.28), Vec3::new(0.28, 0.04, 0.28)),
+        // Against the wall, about the origin, facing -Z.
+        Model::DartSlit => (Vec3::new(-0.13, -0.08, -0.03), Vec3::new(0.13, 0.08, 1e-4)),
         Model::Glint => (Vec3::splat(-0.1), Vec3::splat(0.1)),
         // Laid end to end, its links going a little into the next run's.
         Model::GaolerChain => (Vec3::new(-0.03, -0.01, -0.03), Vec3::new(0.03, 0.17, 0.03)),
@@ -634,7 +639,7 @@ fn bow_is_strung_behind_its_grip() {
 
 #[test]
 fn missiles_fly_along_minus_z() {
-    for m in [Model::Arrow, Model::Bolt] {
+    for m in [Model::Arrow, Model::Bolt, Model::Dart] {
         let (lo, hi) = bounds(&build(m));
         let centre = (lo + hi) / 2.0;
         assert!(
@@ -653,6 +658,10 @@ fn missiles_fly_along_minus_z() {
     let arrow = build(Model::Arrow);
     assert!(centroid(&arrow, layer::IRON).z < -0.15);
     assert!(centroid(&arrow, layer::CLOTH).z > 0.1);
+    // And the dart's steel leads its wood.
+    let dart = build(Model::Dart);
+    assert!(centroid(&dart, layer::STEEL).z < -0.04);
+    assert!(centroid(&dart, layer::WOOD).z > 0.04);
     // The bolt is fattest in front and tapers behind.
     let bolt = build(Model::Bolt);
     let reach = |front: bool| {

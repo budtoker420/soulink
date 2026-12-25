@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 
 pub const USAGE: &str = "\
-usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--open-doors] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--clock <seconds>] [--inventory] [--loot] [--waystone] [--enchanted] [--hold <name>] [--rarity <name>] [--xp <n>] [--skills] [--coins <n>] [--class <name>] [--trait <name>] [--trait-count <n>] [--specialty <weapon>] [--no-permadeath] [--town] [--shop] [--trainer] [--jeweller] [--valuables] [--attack <seconds>] [--use-skill <z|x>] [--meet <kinds>] [--wait <seconds>] [--dead] [--rested <short|long>] [--resting <short|long>] [--explored] [--map-screen] [--settings] [--lines <n>] [--class-select] [--saves] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--wares <file.png>] [--moves <file.png>] [--textures <file.png>] [--layer <name>]
+usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--open-doors] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--clock <seconds>] [--inventory] [--loot] [--waystone] [--enchanted] [--hold <name>] [--rarity <name>] [--xp <n>] [--skills] [--coins <n>] [--class <name>] [--trait <name>] [--trait-count <n>] [--specialty <weapon>] [--no-permadeath] [--town] [--shop] [--trainer] [--jeweller] [--valuables] [--attack <seconds>] [--use-skill <z|x>] [--meet <kinds>] [--spring] [--wait <seconds>] [--dead] [--rested <short|long>] [--resting <short|long>] [--explored] [--map-screen] [--settings] [--lines <n>] [--class-select] [--saves] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--wares <file.png>] [--moves <file.png>] [--textures <file.png>] [--layer <name>]
 
   --seed <u64>          run seed (default: a new one each game; 1 with
                         --screenshot or --map, so they come out the same)
@@ -54,6 +54,10 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
                         (wight, spider,spider,spider, imp, gaoler, ghoul...),
                         an elite with -elite after it; --pos and --yaw say
                         where the player stands to meet them
+  --spring              with --screenshot: spring the dart trap nearest the
+                        player, one being laid before them on a floor that
+                        has none; with --wait 0.45 its first dart is in the
+                        air, and without --wait its plate is still up
   --wait <seconds>      with --screenshot: let the game run on for this long
                         with nothing pressed before the picture is taken, to
                         picture what was met part way through its fight
@@ -233,6 +237,8 @@ pub struct Options {
     pub attack: Option<f32>,
     /// The enemies to put before the player, as named on the command line.
     pub meet: Option<String>,
+    /// Spring the dart trap nearest the player.
+    pub spring: bool,
     /// Seconds to let the game run on, nothing pressed, before the picture.
     pub wait: Option<f32>,
     /// Picture the death screen.
@@ -359,6 +365,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
             "--attack" => opts.attack = Some(parse_f32("--attack", &value("--attack")?)?),
             "--meet" => opts.meet = Some(value("--meet")?),
             "--wait" => opts.wait = Some(parse_f32("--wait", &value("--wait")?)?),
+            "--spring" => opts.spring = true,
             "--dead" => opts.dead = true,
             "--rested" => opts.rested = Some(parse_rest("--rested", &value("--rested")?)?),
             "--resting" => opts.resting = Some(parse_rest("--resting", &value("--resting")?)?),
@@ -608,6 +615,8 @@ mod tests {
             assert!(USAGE.contains(&format!("[{flag}]")), "{flag}");
         }
         assert!(p(&["--permadeath"]).is_err(), "it is so unless told");
+        assert!(p(&["--spring"]).unwrap().spring && !p(&[]).unwrap().spring);
+        assert!(USAGE.contains("\n  --spring ") && USAGE.contains("[--spring]"));
         use crate::items::LightSource;
         assert_eq!(p(&[]).unwrap().light, None);
         assert_eq!(

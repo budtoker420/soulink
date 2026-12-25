@@ -600,20 +600,23 @@ pub fn build(grid: &impl TileGrid) -> MeshData {
 /// [`build_finished`] all in the stone of the first floor's passages.
 #[cfg(test)]
 pub fn build_with_soot(grid: &impl TileGrid, torches: &[((u32, u32), (i32, i32))]) -> MeshData {
-    build_finished(grid, torches, |_, _| crate::strata::finish(1, None))
+    build_finished(grid, torches, &[], |_, _| crate::strata::finish(1, None))
 }
 
 /// Builds the static mesh for every tile of `grid`, with soot over a torch
 /// on each wall face in `torches`: the open tile in front of it and the
-/// step from that tile to the wall. `finish` says what each open tile is
-/// made of: its floor and ceiling and the walls that face it.
+/// step from that tile to the wall. `flat` is where else something is set in
+/// a wall that needs it flat: the foot of the wall under each. `finish` says
+/// what each open tile is made of: its floor and ceiling and the walls that
+/// face it.
 pub fn build_finished(
     grid: &impl TileGrid,
     torches: &[((u32, u32), (i32, i32))],
+    flat: &[Vec2],
     finish: impl Fn(i32, i32) -> Finish,
 ) -> MeshData {
     let mut mesh = MeshData::default();
-    let rock = Rock::new(grid, torches, &finish);
+    let rock = Rock::new(grid, torches, &finish).flat_at(flat);
     let doorway = |x: i32, y: i32| {
         let tile = grid.tile(x, y);
         tile == Tile::Door || tile.is_shut_door()

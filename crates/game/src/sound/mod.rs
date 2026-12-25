@@ -1016,6 +1016,10 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
             Event::ShotFired {
                 kind: ShotKind::Bullet,
             } => {}
+            // Nobody looses a dart by hand: see `Event::DartLoosed`.
+            Event::ShotFired {
+                kind: ShotKind::Dart,
+            } => {}
             Event::Gunshot { .. } => out.push(Cue::new(SoundId::Gunshot)),
             // Too quick to be heard coming: the blow itself, and the bang.
             Event::ShotHit {
@@ -1076,6 +1080,39 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
                 });
                 let after = blows(&mut struck, &mut out, 0.45, 1.0, BLOW_SPREAD);
                 smashed(&mut props, &mut out, after);
+            }
+            // A trap's plate going down under somebody: a small hard click,
+            // and the warning there is of what comes next.
+            // STAND-IN: the click of a flintlock's cock.
+            Event::PlateSprung { pos } => {
+                out.push(Cue::new(SoundId::FlintlockReady).at(pos).rate(0.9));
+            }
+            // STAND-IN: a bowstring, short and tight.
+            Event::DartLoosed { pos, .. } => {
+                let cue = Cue::new(SoundId::BowRelease).at(pos);
+                out.push(cue.gain(0.7).rate(MAX_REPITCH));
+            }
+            // The plate grinding up and catching.
+            // STAND-IN: the same click, softer and lower.
+            Event::PlateReset { pos } => {
+                let cue = Cue::new(SoundId::FlintlockReady).at(pos);
+                out.push(cue.gain(0.35).rate(0.75));
+            }
+            // STAND-IN: an arrow going in, a lighter one.
+            Event::ShotHit {
+                kind: ShotKind::Dart,
+                pos,
+            } => {
+                out.push(Cue::new(SoundId::ArrowImpact).at(pos).gain(0.8).rate(1.15));
+                blows(&mut struck, &mut out, 0.55, 1.1, BLOW_SPREAD);
+            }
+            // STAND-IN: an arrow spent on stone, a lighter one. (One that
+            // struck the player or one of theirs is heard as that too.)
+            Event::ShotSpent {
+                kind: ShotKind::Dart,
+                pos,
+            } => {
+                out.push(Cue::new(SoundId::ArrowWall).at(pos).gain(0.7).rate(1.15));
             }
             Event::EnemyNoticed { kind, pos } => {
                 // One of each kind per tick: a room waking is one sound.
@@ -1263,6 +1300,12 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
                 ShotKind::Arrow => Cue::new(SoundId::BowRelease).at(pos),
                 ShotKind::Bolt => Cue::new(SoundId::BoltRelease).at(pos).rate(0.94),
                 ShotKind::Bullet => Cue::new(SoundId::Gunshot).at(pos),
+                // No enemy throws one: it is heard as a trap's would be.
+                // STAND-IN: a bowstring, short and tight.
+                ShotKind::Dart => {
+                    let cue = Cue::new(SoundId::BowRelease).at(pos);
+                    cue.gain(0.7).rate(MAX_REPITCH)
+                }
             }),
             // Thrown off balance: a heavy jolt, and the thing itself
             // crying out in its own voice, a touch higher than at rest (any
@@ -4178,7 +4221,7 @@ mod tests {
         let loot_seed = 0;
         let kinds = EnemyKind::ALL;
         let props = every!(PropKind: Barrel, Crate, Urn, Table, Chair, Shelf, Coffer, Reliquary);
-        let shots = every!(ShotKind: Arrow, Bolt, Bullet);
+        let shots = every!(ShotKind: Arrow, Bolt, Bullet, Dart);
         let feats = every!(Feat: Slam, Spell, Summons, Lob, Hook, Blink);
         let refusals = every!(Refusal: Cooldown, Stamina, Mana, Weapon, Target);
         let strokes = every!(Stroke {
@@ -4301,6 +4344,9 @@ mod tests {
                 from: pos,
                 to: pos + Vec2::new(3.0, 4.0),
             }),
+            PlateSprung: [Event::PlateSprung { pos }],
+            DartLoosed: [Event::DartLoosed { pos, dir: Vec2::X }],
+            PlateReset: [Event::PlateReset { pos }],
         })
     }
 
