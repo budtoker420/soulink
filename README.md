@@ -219,7 +219,7 @@ Working today:
   class screen compares four classes side by side and slides to the rest,
   with every class on a strip over them, and there the Apprentice picks
   the weapon it specialises in.
-- **Tooling**: around 1,400 unit tests, and command-line flags that render a
+- **Tooling**: around 2,000 unit tests, and command-line flags that render a
   screenshot, a model, the textures or the sounds without anyone at the keyboard.
 
 Not built yet: the Ranger's Steampunk trait (after 1.0), whose guns are found and
