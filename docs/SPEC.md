@@ -994,7 +994,7 @@ once, and leaves the character stronger for some minutes after.
     to wait. It cannot blink again for 6 s: that is when it is run down or
     shot. It blinks only while it is making for someone: not in the middle
     of a lob or a claw, nor reeling, nor lost in smoke. What ails it,
-    poison or a Death Mark, goes with it.
+    poison or a Death Mark, goes with it. Its wait is not kept in a save.
   - **The Gaoler's hook.** Close to, a slow heavy cut. At a player in sight
     2.5 to 6.5 tiles off, with a clear line to them, he whirls a hook on a
     chain for 0.85 s, following them for the first 85% of it, and throws
