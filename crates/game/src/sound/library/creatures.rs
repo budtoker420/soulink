@@ -1851,6 +1851,98 @@ pub(super) fn throw_imp(d: &mut Dice) -> Vec<f32> {
     darken(&l, 5000.0)
 }
 
+/// Seconds an imp takes to draw itself in before it blinks, as it is heard:
+/// over just as it goes.
+const DRAWN_IN: f32 = 0.235;
+
+/// An imp about to blink: a snicker sucked in through its teeth, three
+/// quick catches climbing, and the air drawn in after it, cut off short as
+/// it goes.
+pub(super) fn draw_in_imp(d: &mut Dice) -> Vec<f32> {
+    let throat = Throat {
+        breath: 0.55,
+        ..imp_throat(d)
+    };
+    let p = d.vary(1.0, 0.06);
+    let notes = [
+        (300.0 * p, 0.066, 0.4),
+        (338.0 * p, 0.066, 0.7),
+        (384.0 * p, 0.066, 1.0),
+    ];
+    let mut l = Layers::new();
+    l.add(&laugh(d, &throat, &notes), 0.01, 0.9);
+    let drawn = |t: f32| (t / DRAWN_IN).clamp(0.0, 1.0);
+    let hi = d.vary(2700.0, 0.08);
+    let raw = pink(d, samples(DRAWN_IN));
+    let mut air = sweep(
+        &raw,
+        Shape::BandPass,
+        |t| 600.0 + (hi - 600.0) * drawn(t).powf(1.5),
+        |_| 1.6,
+    );
+    shape(&mut air, |t| {
+        let shut = 1.0 - ((t - 0.93 * DRAWN_IN) / (0.07 * DRAWN_IN)).clamp(0.0, 1.0);
+        drawn(t).powf(1.6) * shut
+    });
+    l.add(&air, 0.0, 0.7);
+    darken(&l, 5200.0)
+}
+
+/// An imp gone: the air closing on where it was, a small soft pop with
+/// nothing sharp in it.
+pub(super) fn gone_imp(d: &mut Dice) -> Vec<f32> {
+    let mut l = Layers::new();
+    let shut = d.range(0.014, 0.02);
+    let inward = rustle(d, shut + 0.012, 400.0, 1700.0, |t| {
+        bump(t, 0.0, shut, shut + 0.012)
+    });
+    l.add(&inward, 0.0, 0.3);
+    l.add(&slump(d, 400.0, 170.0, 0.015, 1300.0, 0.5), shut, 1.0);
+    darken(&l, 2200.0)
+}
+
+/// An imp out again somewhere else: a sharp little crack of air, and then
+/// its jeer at whoever it left standing there, three quick catches of a
+/// laugh and the two notes children mock each other with, the second a
+/// minor third under the first and drawn out.
+pub(super) fn taunt_imp(d: &mut Dice) -> Vec<f32> {
+    let throat = imp_throat(d);
+    let p = d.vary(1.0, 0.05);
+    let mut l = Layers::new();
+    let crack = rustle(d, 0.05, 900.0, 5000.0, |t| ad(t, 0.0006, 0.006));
+    l.add(&crack, 0.0, 0.9);
+    let f = d.vary(1500.0, 0.1);
+    l.add(&knock(d, f, 0.018, 0.001, 4500.0), 0.0, 0.5);
+    let start = 0.045;
+    let notes = [
+        (370.0 * p, 0.08, 0.7),
+        (384.0 * p, 0.08, 0.8),
+        (398.0 * p, 0.08, 0.9),
+    ];
+    let quick = laugh(d, &throat, &notes);
+    l.add(&quick, start, 0.85);
+    // The laugh runs on a little past its last catch.
+    let after = start + quick.len() as f32 / SR - 0.03;
+    let (high, low) = (428.0 * p, 360.0 * p);
+    let long = d.vary(1.0, 0.08);
+    let k = |at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32| {
+        key(at * long, hz, loud, voiced, mouth)
+    };
+    // Each opens out of a shut mouth: nyah, nyah.
+    let keys = [
+        k(0.0, high * 0.92, 0.0, 0.6, 0.8),
+        k(0.03, high, 0.6, 1.0, 0.82),
+        k(0.08, high * 1.02, 1.0, 1.0, 1.3),
+        k(0.14, high * 0.98, 0.8, 1.0, 1.15),
+        k(0.18, low * 1.02, 0.25, 1.0, 0.8),
+        k(0.23, low * 1.03, 1.0, 1.0, 1.3),
+        k(0.31, low, 0.85, 1.0, 1.2),
+        k(0.4, low * 0.86, 0.0, 0.5, 1.0),
+    ];
+    l.add(&voice(d, &throat, &keys), after, 1.0);
+    darken(&l, 5500.0)
+}
+
 /// A gob of fire landing: a soft heavy whump, the flame spreading out over
 /// the floor from it, and settling to burn there.
 pub(super) fn gob_lands(d: &mut Dice) -> Vec<f32> {
@@ -2198,7 +2290,7 @@ mod tests {
     use super::super::{SoundId, mean};
     use crate::sound::dsp::{SR, highpass4};
 
-    const CREATURES: [SoundId; 56] = [
+    const CREATURES: [SoundId; 59] = [
         SoundId::NoticeRat,
         SoundId::TellRat,
         SoundId::DeathRat,
@@ -2255,6 +2347,9 @@ mod tests {
         SoundId::HookThrow,
         SoundId::HookBite,
         SoundId::HookFall,
+        SoundId::DrawInImp,
+        SoundId::GoneImp,
+        SoundId::TauntImp,
     ];
 
     /// The strongest repeat of `xs` at a period between 2.5 and 25 ms (a
@@ -2326,6 +2421,7 @@ mod tests {
             SoundId::NoticeImp,
             SoundId::TellImp,
             SoundId::DeathImp,
+            SoundId::TauntImp,
         ] {
             for v in 0..id.variants() {
                 let xs = id.render(v);
@@ -2527,6 +2623,54 @@ mod tests {
         assert!(lands.low > 0.35 && lands.low > gather.low, "{lands:?}");
         assert!(lands.high < 0.15, "{lands:?}");
         assert!(lands.seconds > gather.seconds, "{lands:?}");
+    }
+
+    #[test]
+    fn an_imp_blinks_with_a_breath_in_a_pop_and_a_jeer() {
+        let energy = |xs: &[f32]| xs.iter().map(|x| x * x).sum::<f32>();
+        let windup = crate::combat::EnemyKind::Imp.blink().unwrap().windup;
+        for v in 0..SoundId::DrawInImp.variants() {
+            // Drawn in: growing to where it goes, and cut off there.
+            let xs = SoundId::DrawInImp.render(v);
+            let seconds = xs.len() as f32 / SR;
+            assert!(
+                (windup - 0.03..windup + 0.03).contains(&seconds),
+                "{v}: {seconds}"
+            );
+            let third = xs.len() / 3;
+            let (first, last) = (energy(&xs[..third]), energy(&xs[2 * third..]));
+            assert!(last > 2.0 * first, "{v}: {first} then {last}");
+        }
+        let [drawn, gone, taunt] =
+            [SoundId::DrawInImp, SoundId::GoneImp, SoundId::TauntImp].map(mean);
+        // The pop is small and dull, and lower than anything it says.
+        assert!(gone.seconds < 0.25 && gone.high < 0.02, "{gone:?}");
+        assert!(gone.centroid < 0.4 * drawn.centroid, "{gone:?} {drawn:?}");
+        assert!(gone.centroid < 0.4 * taunt.centroid, "{gone:?} {taunt:?}");
+        // The jeer is soon over, shrill, and high enough to be found by ear.
+        assert!((0.5..0.85).contains(&taunt.seconds), "{taunt:?}");
+        assert!(taunt.low < 0.1 && taunt.centroid > 1000.0, "{taunt:?}");
+        for v in 0..SoundId::TauntImp.variants() {
+            let xs = SoundId::TauntImp.render(v);
+            let at = |t: f32| (t * SR) as usize;
+            // The crack comes first and at once, and has all but gone before
+            // the voice starts.
+            let crack = energy(&xs[..at(0.015)]) / 0.015;
+            let gap = energy(&xs[at(0.03)..at(0.045)]) / 0.015;
+            assert!(crack > 8.0 * gap, "{v}: {crack} then {gap}");
+            // It ends on two notes sung out without a break between them,
+            // where a cackle is caught breaths all the way.
+            let held = |xs: &[f32]| {
+                let loud: Vec<f32> = xs[xs.len() * 11 / 20..xs.len() * 17 / 20]
+                    .chunks_exact(at(0.015))
+                    .map(|c| energy(c).sqrt())
+                    .collect();
+                let top = loud.iter().copied().fold(0.0, f32::max);
+                loud.iter().copied().fold(top, f32::min) / top
+            };
+            let (jeer, cackle) = (held(&xs), held(&SoundId::NoticeImp.render(v)));
+            assert!(jeer > 0.12 && cackle < 0.06, "{v}: {jeer} and {cackle}");
+        }
     }
 
     #[test]

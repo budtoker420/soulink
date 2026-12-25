@@ -411,10 +411,16 @@ pub enum SoundId {
     PoisonSpent,
     /// An Unbind landing: the hold on the raised let go.
     Unbound,
+    /// An imp about to blink: a snicker sucked in through its teeth.
+    DrawInImp,
+    /// An imp gone: the air closing on where it was, a small dull pop.
+    GoneImp,
+    /// An imp out again somewhere else: a crack of air, and a jeer.
+    TauntImp,
 }
 
 impl SoundId {
-    pub const ALL: [SoundId; 180] = [
+    pub const ALL: [SoundId; 183] = [
         SoundId::SwingLight,
         SoundId::SwingHeavy,
         SoundId::Miss,
@@ -595,6 +601,9 @@ impl SoundId {
         SoundId::CoupStab,
         SoundId::PoisonSpent,
         SoundId::Unbound,
+        SoundId::DrawInImp,
+        SoundId::GoneImp,
+        SoundId::TauntImp,
     ];
 
     /// Its position in [`SoundId::ALL`].
@@ -785,6 +794,9 @@ impl SoundId {
             SoundId::CoupStab => "coup_stab",
             SoundId::PoisonSpent => "poison_spent",
             SoundId::Unbound => "unbound",
+            SoundId::DrawInImp => "draw_in_imp",
+            SoundId::GoneImp => "gone_imp",
+            SoundId::TauntImp => "taunt_imp",
         }
     }
 
@@ -1004,6 +1016,9 @@ impl SoundId {
             SoundId::CoupStab => coup_stab(d),
             SoundId::PoisonSpent => poison_spent(d),
             SoundId::Unbound => unbound(d),
+            SoundId::DrawInImp => draw_in_imp(d),
+            SoundId::GoneImp => gone_imp(d),
+            SoundId::TauntImp => taunt_imp(d),
         };
         finish(raw, self.level())
     }

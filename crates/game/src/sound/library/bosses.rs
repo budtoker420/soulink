@@ -904,6 +904,7 @@ mod tests {
             (Broodmother, Feat::Summons),
             (CaveTroll, Feat::Slam),
             (Imp, Feat::Lob),
+            (Imp, Feat::Blink),
         ] {
             let windup = kind.feat_windup(feat).unwrap();
             let call = match feat {

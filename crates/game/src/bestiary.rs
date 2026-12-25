@@ -1008,10 +1008,8 @@ const IMP: EnemyDef = EnemyDef {
         recover: 0.35,
         wait: 6.0,
         lob_after: 0.5,
-        // STAND-IN: the sound of an imp gathering itself to blink.
-        tell: Call::new(SoundId::GatherImp).gain(0.7),
-        // STAND-IN: the sound of an imp coming out of a blink.
-        sound: Call::new(SoundId::NoticeImp).rate(1.08),
+        tell: Call::new(SoundId::DrawInImp),
+        sound: Call::new(SoundId::TauntImp),
     }),
     trophies: &[],
     wields: false,

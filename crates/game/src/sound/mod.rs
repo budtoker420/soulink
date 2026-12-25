@@ -498,6 +498,12 @@ pub fn tier(id: SoundId) -> f32 {
         ThrowImp => -3.0,
         GobLands => 3.0,
         Singe => -3.0,
+        // Drawing itself in to blink is a warning as any feat's is; the pop
+        // it leaves is small. Its jeer comes from some tiles off, and has to
+        // be found by ear from right across a room.
+        DrawInImp => 2.0,
+        GoneImp => -5.0,
+        TauntImp => 4.0,
         // The gaoler: a man-sized thing's voice; his hook told of as any
         // feat is, over any tell, and biting as a crash does.
         IdleGaoler => -6.0 + ambience::LEVEL,
@@ -668,12 +674,19 @@ fn is_voice(id: SoundId) -> bool {
             | DeathImp
             | IdleImp
             | ThrowImp
+            | DrawInImp
+            | TauntImp
             | NoticeGaoler
             | TellGaoler
             | DeathGaoler
             | IdleGaoler
     )
 }
+
+/// Seconds after an enemy that blinks is heard to go that it is heard to
+/// come out: enough for the two to be told apart, and the ear to turn from
+/// the one to the other.
+const OUT_AFTER: f32 = 0.05;
 
 /// The whoosh of a swing starting: light or heavy by the weapon, and a
 /// finisher or a heavy (`big`) as heavy as the weapon allows.
@@ -1230,9 +1243,13 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
                 };
                 out.extend(sound.map(|call| call.cue().at(pos)));
             }
-            // STAND-IN: an enemy gone from one place and out at another.
-            Event::EnemyBlinked { kind, to, .. } => {
-                out.extend(kind.blink().map(|b| b.sound.cue().at(to)));
+            // An enemy gone from one place and out at another: the air
+            // closing where it was, and then its jeer from where it is.
+            Event::EnemyBlinked { kind, from, to } => {
+                if let Some(blink) = kind.blink() {
+                    out.push(Cue::new(SoundId::GoneImp).at(from));
+                    out.push(blink.sound.cue().at(to).delay(OUT_AFTER));
+                }
             }
             // A wall stopping it: a body slammed into stone, heaviest for
             // the brute. Any reel that follows says so itself.
@@ -1934,7 +1951,8 @@ pub fn bed_play<'a>(bank: &'a Bank, order: &ambience::BedOrder) -> (Option<&'a C
 /// among a pack (see [`skill_scene`]) and `later_skills.wav` the later
 /// classes' (see [`later_skill_scene`]); `town.wav` is [Town], left to
 /// itself and then dealt in and left by its portal (see [`town_scene`]);
-/// `coins.wav` is coin found, a little to a hoard (see [`coin_scene`]).
+/// `coins.wav` is coin found, a little to a hoard (see [`coin_scene`]);
+/// `blinks.wav` is imps blinking about the player (see [`blink_scene`]).
 ///
 /// Levels are in dB. `loud` is a clip's own [`analysis::loudness`]; `m.pk`
 /// and `m.ld` are its peak and loudness at the master, as it plays when the
@@ -2097,6 +2115,21 @@ pub fn audition(dir: &Path) -> std::io::Result<Vec<String>> {
     }
     lines.push(String::new());
     lines.extend(coins.summary());
+    let blinks = blink_scene(&bank);
+    wav::write(&dir.join(blinks.name), &blinks.samples, dsp::RATE, 2)?;
+    lines.push(String::new());
+    lines.push(format!(
+        "{:<6} {:<28} {:>6} {:>6}",
+        "at", "moment", "peak", "loud"
+    ));
+    for m in &blinks.moments {
+        lines.push(format!(
+            "{:<6.2} {:<28} {:>6.1} {:>6.1}",
+            m.at, m.label, m.peak_db, m.loudness
+        ));
+    }
+    lines.push(String::new());
+    lines.extend(blinks.summary());
     Ok(lines)
 }
 
@@ -2988,6 +3021,83 @@ pub fn coin_scene(bank: &Bank) -> Scene {
     mix_script(bank, "coins.wav", script, COIN_SECONDS, 6)
 }
 
+/// Seconds [`blink_scene`] lasts.
+pub const BLINK_SECONDS: f32 = 11.0;
+
+/// Imps blinking about the player, mixed offline exactly as the game would
+/// mix it: one that notices them, is run down, and is out again behind them
+/// on the left with its fire following; the same one shot at from across
+/// the room and out behind them on the right; and then three run down
+/// together, all of them gone and out at once, near and far.
+pub fn blink_scene(bank: &Bank) -> Scene {
+    let v = Vec2::new;
+    let kind = EnemyKind::Imp;
+    let tell = |pos| Event::EnemyFeat {
+        kind,
+        feat: Feat::Blink,
+        pos,
+    };
+    let gone = |from, to| {
+        let done = Event::EnemyFeatDone {
+            kind,
+            feat: Feat::Blink,
+            pos: from,
+        };
+        [done, Event::EnemyBlinked { kind, from, to }]
+    };
+    let (near, left, right) = (v(0.4, -1.6), v(-3.0, 3.0), v(4.0, 4.0));
+    let lob = |pos| Event::EnemyFeat {
+        kind,
+        feat: Feat::Lob,
+        pos,
+    };
+    let three = [
+        (v(0.2, -1.5), v(-2.5, 2.5)),
+        (v(-1.2, -1.0), v(0.5, 4.5)),
+        (v(1.3, -0.8), v(5.0, 2.5)),
+    ];
+    let moments: Vec<(f32, &'static str, Vec<Event>)> = vec![
+        (0.75, "run down, it draws in", vec![tell(near)]),
+        (1.0, "out behind, left", gone(near, left).to_vec()),
+        (2.0, "its fire gathers", vec![lob(left)]),
+        (
+            2.8,
+            "its fire thrown",
+            vec![Event::EnemyFeatDone {
+                kind,
+                feat: Feat::Lob,
+                pos: left,
+            }],
+        ),
+        (4.75, "shot at, it draws in", vec![tell(left)]),
+        (5.0, "out behind, right", gone(left, right).to_vec()),
+        (
+            7.75,
+            "three draw in",
+            three.iter().map(|&(from, _)| tell(from)).collect(),
+        ),
+        (
+            8.0,
+            "three out at once",
+            three
+                .iter()
+                .flat_map(|&(from, to)| gone(from, to))
+                .collect(),
+        ),
+    ];
+    let mut script: Script = vec![(
+        0.0,
+        "an imp notices, near",
+        vec![Cue::new(SoundId::NoticeImp).at(near)],
+    )];
+    script.extend(
+        moments
+            .into_iter()
+            .map(|(at, label, events)| (at, label, cues_for(&events, Hand::Bow))),
+    );
+    mix_script(bank, "blinks.wav", script, BLINK_SECONDS, 7)
+}
+
 /// Seconds [`town_scene`] lasts, and how long the Town is left to itself
 /// at its start.
 pub const TOWN_SECONDS: f32 = 32.0;
@@ -3776,6 +3886,75 @@ mod tests {
         // The warnings are louder than what they warn of is told by a swipe.
         assert!(tier(SoundId::GatherImp) > tier(SoundId::TellImp));
         assert!(tier(SoundId::GobLands) > tier(SoundId::GatherImp));
+    }
+
+    #[test]
+    fn an_imp_that_blinks_is_heard_going_and_then_jeering_where_it_is() {
+        let (p, q) = (Vec2::new(1.0, 1.0), Vec2::new(-3.0, 3.0));
+        let (kind, feat) = (EnemyKind::Imp, Feat::Blink);
+        let tell = cues_for(&[Event::EnemyFeat { kind, feat, pos: p }], Hand::Light);
+        assert_eq!(ids(&tell), [SoundId::DrawInImp]);
+        assert_eq!(tell[0].at, Some(p));
+        // Gone from where it was, and a moment after that out where it is.
+        let blinked = [
+            Event::EnemyFeatDone { kind, feat, pos: p },
+            Event::EnemyBlinked {
+                kind,
+                from: p,
+                to: q,
+            },
+        ];
+        let cues = cues_for(&blinked, Hand::Light);
+        assert_eq!(ids(&cues), [SoundId::GoneImp, SoundId::TauntImp]);
+        assert_eq!((cues[0].at, cues[1].at), (Some(p), Some(q)));
+        assert!(cues[0].delay == 0.0 && cues[1].delay > 0.0 && cues[1].delay < 0.1);
+        // With nowhere to go it says nothing more.
+        assert!(cues_for(&blinked[..1], Hand::Light).is_empty());
+        // Nor does a kind that cannot.
+        let ghoul = Event::EnemyBlinked {
+            kind: EnemyKind::Ghoul,
+            from: p,
+            to: q,
+        };
+        assert!(cues_for(&[ghoul], Hand::Light).is_empty());
+        // A voice going in and coming out, and only air between.
+        assert!(is_voice(SoundId::DrawInImp) && is_voice(SoundId::TauntImp));
+        assert!(!is_voice(SoundId::GoneImp));
+        // From as far behind the player as it goes, the jeer is still heard
+        // over their own footstep; and it is made a good deal louder than
+        // the pop, which is heard from nearer.
+        let blink = kind.blink().unwrap();
+        let ears = Listener {
+            pos: Vec2::ZERO,
+            yaw: 0.0,
+        };
+        let far = place(ears, Some(Vec2::new(0.0, blink.furthest)), false);
+        let jeer = heard_db(cues[1]);
+        let step = heard_db(Cue::new(SoundId::Footstep));
+        assert!(jeer + analysis::db(far.gain) > step + 2.0, "{jeer} {step}");
+        assert!(jeer > heard_db(cues[0]) + 5.0);
+        // And it stands over the cackle it notices the player with.
+        assert!(jeer > heard_db(Cue::new(SoundId::NoticeImp)) + 3.0);
+    }
+
+    #[test]
+    fn imps_blinking_mix_clean() {
+        let scene = blink_scene(bank());
+        assert!(scene.samples.iter().all(|x| x.is_finite()));
+        let m = scene.meter;
+        assert!(m.max_reduction_db() < 1.0, "{:?}", scene.summary());
+        for moment in &scene.moments {
+            assert!(moment.peak_db < -4.0, "{moment:?}");
+        }
+        let at = |label: &str| {
+            let found = scene.moments.iter().find(|m| m.label == label);
+            found
+                .unwrap_or_else(|| panic!("no moment {label}"))
+                .loudness
+        };
+        // Three of them are more than one, and still under a blow landing.
+        let (one, three) = (at("out behind, left"), at("three out at once"));
+        assert!(three > one && three < MID_LOUDNESS, "{one} {three}");
     }
 
     #[test]
