@@ -201,6 +201,22 @@ const LOB_SHY: f32 = 0.9;
 const LOB_NEAR: f32 = 0.7;
 /// How hard a gob of fire lands on the footing of an enemy it lands on.
 const LOB_IMPACT: f32 = 8.0;
+/// One that blinks goes from a shot of the player's this many seconds from
+/// reaching it (see [`Blink`]): a little longer than it takes to go, so one
+/// loosed from close by still finds it there.
+pub const BLINK_WARNING: f32 = 0.3;
+/// It comes out at least this far from where it went in, in tiles.
+const BLINK_HOP: f32 = 2.0;
+/// How much clear floor it wants round its body where it comes out, in
+/// tiles.
+const BLINK_ROOM: f32 = 0.08;
+/// Seconds before one with nowhere to blink to looks for somewhere again.
+const BLINK_RETRY: f32 = 0.5;
+/// How far round behind the one it flees a place has to be to count as
+/// behind their back: the cosine of the angle from the way they face.
+const BLINK_BEHIND: f32 = -0.3;
+/// Names the stream one that blinks picks where it comes out from.
+const BLINK_SALT: u64 = 0xB11C;
 /// How near its thrower's body the hooked are hauled, in tiles past
 /// touching, before it lets the chain go and strikes.
 const HAUL_TO: f32 = 0.15;
@@ -334,16 +350,20 @@ pub enum Feat {
     /// Throwing a hook on a chain at a player who stands off (see
     /// [`Hook`]).
     Hook,
+    /// Going from where it stands and coming out somewhere else (see
+    /// [`Blink`]).
+    Blink,
 }
 
 impl Feat {
     #[cfg(test)]
-    pub const ALL: [Feat; 5] = [
+    pub const ALL: [Feat; 6] = [
         Feat::Slam,
         Feat::Spell,
         Feat::Summons,
         Feat::Lob,
         Feat::Hook,
+        Feat::Blink,
     ];
 }
 
@@ -521,6 +541,39 @@ pub struct Hook {
     /// Seconds after one before it can throw another.
     pub wait: f32,
     /// What it sounds like whirling, and thrown.
+    pub tell: Call,
+    pub sound: Call,
+}
+
+/// The trick of a kind that will not be run down or shot. When whoever it is
+/// fighting comes within [`Blink::within`] tiles of it, or a shot of the
+/// player's is [`BLINK_WARNING`] from reaching it, it gathers itself for
+/// [`Blink::windup`] seconds and is gone, and comes out that instant
+/// somewhere else: on open floor [`Blink::nearest`] to [`Blink::furthest`]
+/// tiles from the one it fled, in their sight, behind their back if there is
+/// room there (see [`blink_spot`]). It cannot again for [`Blink::wait`]
+/// seconds, which is when it is run down. A stagger in the windup stops it,
+/// and one with nowhere to come out stays where it is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Blink {
+    /// It goes once whoever it is fighting is this near its middle, in
+    /// tiles.
+    pub within: f32,
+    /// Seconds it gathers itself first: the warning, and the moment to
+    /// strike it.
+    pub windup: f32,
+    /// It comes out at least this far from the one it fled, in tiles...
+    pub nearest: f32,
+    /// ...and no further than this.
+    pub furthest: f32,
+    /// Seconds it is spent where it comes out.
+    pub recover: f32,
+    /// Seconds after one before it can blink again.
+    pub wait: f32,
+    /// Its next lob, if it lobs, waits no longer than this many seconds
+    /// once it is out (see [`Lob::wait`]).
+    pub lob_after: f32,
+    /// What it sounds like gathering itself, and coming out.
     pub tell: Call,
     pub sound: Call,
 }
@@ -824,6 +877,11 @@ pub struct Enemy {
     pub hook_wait: f32,
     /// Its hook, while that is out (see [`Mind::Hauling`]).
     pub chain: Option<Chain>,
+    /// Seconds until it can blink again (see [`Blink::wait`]).
+    pub blink_wait: f32,
+    /// How many times it has blinked: where it comes out next is picked by
+    /// this and its seed.
+    pub blinked: u32,
     /// It is a floor's boss and the player is out of its room (see
     /// [`Lair`]): nothing harms it. Told afresh at every tick.
     pub warded: bool,
@@ -890,6 +948,8 @@ impl Enemy {
             lob_wait: 0.0,
             hook_wait: 0.0,
             chain: None,
+            blink_wait: 0.0,
+            blinked: 0,
             warded: false,
             // The Necromancer's.
             marked: 0.0,
@@ -3145,6 +3205,14 @@ pub enum Event {
         pos: Vec2,
         share: f32,
     },
+    /// An enemy went from `from` and came out at `to` that instant (see
+    /// [`Blink`]). Its [`Event::EnemyFeatDone`] comes just before; one of
+    /// those with none of these after it found nowhere to go, and stayed.
+    EnemyBlinked {
+        kind: EnemyKind,
+        from: Vec2,
+        to: Vec2,
+    },
 }
 
 /// Walking distance to the player from every tile, for enemies that cannot
@@ -3259,6 +3327,92 @@ pub(crate) fn solid_in_the_way(solids: &[(Vec2, f32)], a: Vec2, b: Vec2, radius:
         let t = (centre - a).dot(along) / len2;
         t > 0.0 && (a + along * t.min(1.0)).distance(centre) < r + radius - BRUSH
     })
+}
+
+/// Whoever one that blinks is getting away from (see [`blink_spot`]).
+#[derive(Debug, Clone, Copy)]
+struct Fled {
+    /// Where they stand.
+    pos: Vec2,
+    /// The way they face, if that is known: the player's, and not an
+    /// ally's.
+    forward: Option<Vec2>,
+    /// Where the player stands, who may not be the one it flees.
+    player: Vec2,
+}
+
+/// Every living enemy and everyone who stands with the player, as a middle
+/// and a radius.
+fn bodies(enemies: &[Enemy], standing: &[allies::Standing]) -> Vec<(Vec2, f32)> {
+    let enemies = enemies
+        .iter()
+        .filter(|e| e.is_alive())
+        .map(|e| (e.pos, e.stats.radius));
+    enemies
+        .chain(standing.iter().map(|a| (a.pos, a.radius)))
+        .collect()
+}
+
+/// Where `e`, blinking, comes out (see [`Blink`]), if there is anywhere. The
+/// places tried are three rings of sixteen round the one it flees, from
+/// [`Blink::nearest`] to [`Blink::furthest`] tiles off. One will do if it
+/// is open floor with room for its body, clear of every one of `solids` and
+/// `bodies`, in sight of the one it flees, somewhere the player could walk
+/// to (so never behind a locked door, or in a room nobody has found), no
+/// nearer the player than [`Blink::nearest`] and [`BLINK_HOP`] or more from
+/// where it stands. Of those that will do it takes one behind the back of
+/// the one it flees, if any is and the way they face is known, and which
+/// of them is for its own seed and how often it has blinked to say: the
+/// same fight goes the same way twice.
+fn blink_spot(
+    grid: &impl TileGrid,
+    flow: &Flow,
+    solids: &[(Vec2, f32)],
+    bodies: &[(Vec2, f32)],
+    blink: Blink,
+    e: &Enemy,
+    fled: Fled,
+) -> Option<Vec2> {
+    const RINGS: usize = 3;
+    const SPOKES: usize = 16;
+    let radius = e.stats.radius + BLINK_ROOM;
+    let clear_of = |p: Vec2, others: &[(Vec2, f32)]| {
+        others
+            .iter()
+            .all(|&(at, r)| p.distance(at) >= r + radius)
+    };
+    let mut open: Vec<(Vec2, bool)> = Vec::new();
+    for ring in 0..RINGS {
+        let share = ring as f32 / (RINGS - 1) as f32;
+        let off = blink.nearest + (blink.furthest - blink.nearest) * share;
+        for spoke in 0..SPOKES {
+            // Each ring half a spoke round from the last.
+            let turn = (spoke as f32 + 0.5 * ring as f32) / SPOKES as f32 * std::f32::consts::TAU;
+            let out = Vec2::from_angle(turn);
+            let p = fled.pos + out * off;
+            let (x, y) = tile_of(p);
+            let fits = p.distance(e.pos) >= BLINK_HOP
+                && p.distance(fled.player) >= blink.nearest - 1e-3
+                && !grid.blocks(x, y)
+                && !collision::overlaps_wall(grid, p, radius)
+                && flow.at(x, y) != UNREACHABLE
+                && line_of_sight(grid, fled.pos, p)
+                && clear_of(p, solids)
+                && clear_of(p, bodies);
+            if fits {
+                let behind = fled.forward.is_some_and(|f| out.dot(f) <= BLINK_BEHIND);
+                open.push((p, behind));
+            }
+        }
+    }
+    if open.iter().any(|&(_, behind)| behind) {
+        open.retain(|&(_, behind)| behind);
+    }
+    if open.is_empty() {
+        return None;
+    }
+    let mut rng = Rng::for_floor(e.loot_seed, e.blinked, BLINK_SALT);
+    Some(open[rng.below(open.len())].0)
 }
 
 /// One blow against an enemy: a swing, a shot or the edge of a blast. The
@@ -4836,6 +4990,7 @@ impl Combat {
         self.tick_hurled(grid, dt, events);
         self.raise_alarms(grid, player_pos, events);
         self.spring_aside(grid, events);
+        self.blink_from_shots(grid, player_pos, player_forward, events);
         let solids: Vec<(Vec2, f32)> = self.solids().collect();
         let lair = self.lair;
         let gone = self.away >= LAIR_GRACE;
@@ -4864,6 +5019,10 @@ impl Combat {
         // Who stands with the player, and what is done to them.
         let standing = self.crew.standing();
         let mut wounds: Vec<Harm> = Vec::new();
+        // Every body on the floor as this tick finds it, for one that
+        // blinks to come out clear of.
+        let bodies = bodies(&self.enemies, &standing);
+        let the_player = player_pos;
         for (index, e) in self.enemies.iter_mut().enumerate() {
             let volley = e.volley();
             // The floor's boss keeps to its room (see [`Lair`]). A player
@@ -4951,6 +5110,7 @@ impl Combat {
             e.spell_wait = (e.spell_wait - dt).max(0.0);
             e.lob_wait = (e.lob_wait - dt).max(0.0);
             e.hook_wait = (e.hook_wait - dt).max(0.0);
+            e.blink_wait = (e.blink_wait - dt).max(0.0);
             e.dart_wait = (e.dart_wait - dt).max(0.0);
             e.blocked = (e.blocked - dt).max(0.0);
             e.rising = (e.rising - dt).max(0.0);
@@ -5053,9 +5213,31 @@ impl Combat {
                 }
                 Mind::Chasing => {
                     let in_sight = line_of_sight(grid, e.pos, player_pos);
+                    // One that blinks is gone from under whoever closes
+                    // with it, the player or one of theirs, if there is
+                    // anywhere to go.
+                    let blinks = e.kind.blink().is_some_and(|blink| {
+                        let closed = in_sight
+                            && dist <= blink.within
+                            && e.blink_wait <= 0.0
+                            && e.knock_left <= 0.0;
+                        let fled = Fled {
+                            pos: player_pos,
+                            forward: rival.is_none().then_some(player_forward),
+                            player: the_player,
+                        };
+                        let room = closed
+                            && blink_spot(grid, flow, &solids, &bodies, blink, e, fled).is_some();
+                        if closed && !room {
+                            e.blink_wait = BLINK_RETRY;
+                        }
+                        room
+                    });
                     // What it can do beside striking comes first, when it
                     // is ready to.
-                    let feat = if rival.is_some() {
+                    let feat = if blinks {
+                        Some(Feat::Blink)
+                    } else if rival.is_some() {
                         None
                     } else if e.calls_now() {
                         Some(Feat::Summons)
@@ -5478,6 +5660,8 @@ impl Combat {
                         Feat::Slam => TRACKING,
                         Feat::Spell | Feat::Lob | Feat::Hook => AIMING,
                         Feat::Summons => 0.0,
+                        // Its eyes on them until it is gone.
+                        Feat::Blink => 1.0,
                     };
                     if t < windup * follows {
                         e.face(offset);
@@ -5604,6 +5788,43 @@ impl Combat {
                                 lasts: lob.lasts,
                             });
                             e.end_feat(feat, lob.recover);
+                        }
+                        Feat::Blink => {
+                            let Some(blink) = e.kind.blink() else {
+                                e.mind = Mind::Chasing;
+                                continue;
+                            };
+                            // Out wherever there is room now, for they
+                            // have moved since it began.
+                            let fled = Fled {
+                                pos: player_pos,
+                                forward: rival.is_none().then_some(player_forward),
+                                player: the_player,
+                            };
+                            let Some(to) =
+                                blink_spot(grid, flow, &solids, &bodies, blink, e, fled)
+                            else {
+                                e.blink_wait = BLINK_RETRY;
+                                e.mind = Mind::Chasing;
+                                continue;
+                            };
+                            let from = e.pos;
+                            // There at once, and not carried there: nothing
+                            // of it is seen on the way.
+                            e.pos = to;
+                            e.prev_pos = to;
+                            e.knock = Vec2::ZERO;
+                            e.knock_left = 0.0;
+                            e.face(player_pos - to);
+                            e.blinked += 1;
+                            e.blink_wait = blink.wait;
+                            e.lob_wait = e.lob_wait.min(blink.lob_after);
+                            events.push(Event::EnemyBlinked {
+                                kind: e.kind,
+                                from,
+                                to,
+                            });
+                            e.end_feat(feat, blink.recover);
                         }
                         Feat::Hook => {
                             let Some(hook) = e.kind.hook() else {
@@ -6131,6 +6352,71 @@ impl Combat {
             e.shove(way * SIDESTEP);
             events.push(Event::EnemySidestepped {
                 kind: e.kind,
+                pos: e.pos,
+            });
+        }
+    }
+
+    /// One that blinks (see [`Blink`]) and is free to begins to, with a
+    /// shot of the player's [`BLINK_WARNING`] from reaching it: it is gone
+    /// before the shot arrives, unless that was loosed from nearer than it
+    /// takes to go. Like a spring aside, only while it is making for the
+    /// player, and only with somewhere to come out.
+    fn blink_from_shots(
+        &mut self,
+        grid: &impl TileGrid,
+        player_pos: Vec2,
+        player_forward: Vec2,
+        events: &mut Vec<Event>,
+    ) {
+        let ready = |e: &Enemy| {
+            e.kind.blink().is_some()
+                && e.mind == Mind::Chasing
+                && e.blink_wait <= 0.0
+                && e.knock_left <= 0.0
+                && e.lost <= 0.0
+        };
+        if !self.enemies.iter().any(ready) {
+            return;
+        }
+        let solids: Vec<(Vec2, f32)> = self.solids().collect();
+        let bodies = bodies(&self.enemies, &self.crew.standing());
+        let fled = Fled {
+            pos: player_pos,
+            forward: Some(player_forward),
+            player: player_pos,
+        };
+        for e in &mut self.enemies {
+            let Some(blink) = e.kind.blink().filter(|_| ready(e)) else {
+                continue;
+            };
+            let near = e.stats.radius + SHOT_RADIUS + SIDESTEP_MARGIN;
+            let coming = self.shots.iter().any(|s| {
+                let to = e.pos - s.pos;
+                let along = to.dot(s.dir);
+                s.side == Side::Player
+                    && along > 0.0
+                    && along <= s.left + near
+                    && along <= s.speed * BLINK_WARNING
+                    && (to - s.dir * along).length() <= near
+            });
+            if !coming {
+                continue;
+            }
+            if blink_spot(grid, &self.flow, &solids, &bodies, blink, e, fled).is_none() {
+                e.blink_wait = BLINK_RETRY;
+                continue;
+            }
+            e.face(player_pos - e.pos);
+            e.running = false;
+            e.quarrel = None;
+            e.mind = Mind::Performing {
+                feat: Feat::Blink,
+                t: 0.0,
+            };
+            events.push(Event::EnemyFeat {
+                kind: e.kind,
+                feat: Feat::Blink,
                 pos: e.pos,
             });
         }

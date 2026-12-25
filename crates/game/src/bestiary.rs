@@ -11,7 +11,7 @@
 //! has yet to hear from.
 
 use crate::{
-    combat::{Burst, Charge, EnemyStats, Feat, Guard, Hook, Lob, Skirmish, Slam, Spell, Summons},
+    combat::{Blink, Burst, Charge, EnemyStats, Feat, Guard, Hook, Lob, Skirmish, Slam, Spell, Summons},
     growth,
     models::{self, Rig},
     particles::Effect,
@@ -132,6 +132,8 @@ pub struct EnemyDef {
     pub lob: Option<Lob>,
     /// The hook it throws, if it has one.
     pub hook: Option<Hook>,
+    /// How it blinks out from under whoever closes with it, if it does.
+    pub blink: Option<Blink>,
     /// What a Big Game Hunter's trophy may be taken from it as, for a boss
     /// (see [`crate::loot::trophy`]).
     pub trophies: &'static [&'static str],
@@ -186,6 +188,7 @@ const SKELETON: EnemyDef = EnemyDef {
     skirmish: None,
     lob: None,
     hook: None,
+    blink: None,
     trophies: &[],
     wields: true,
     xp: growth::SKELETON_XP,
@@ -242,6 +245,7 @@ const RAT: EnemyDef = EnemyDef {
     skirmish: None,
     lob: None,
     hook: None,
+    blink: None,
     trophies: &[],
     wields: false,
     xp: growth::RAT_XP,
@@ -306,6 +310,7 @@ const GHOUL: EnemyDef = EnemyDef {
     skirmish: None,
     lob: None,
     hook: None,
+    blink: None,
     trophies: &[],
     wields: false,
     xp: growth::GHOUL_XP,
@@ -369,6 +374,7 @@ const BLOAT: EnemyDef = EnemyDef {
     skirmish: None,
     lob: None,
     hook: None,
+    blink: None,
     trophies: &[],
     wields: false,
     xp: growth::BLOAT_XP,
@@ -434,6 +440,7 @@ const BRUTE: EnemyDef = EnemyDef {
     skirmish: None,
     lob: None,
     hook: None,
+    blink: None,
     trophies: &[],
     wields: false,
     xp: growth::SUB_BOSS_XP,
@@ -498,6 +505,7 @@ const LORD: EnemyDef = EnemyDef {
     skirmish: None,
     lob: None,
     hook: None,
+    blink: None,
     trophies: &[
         "Horn",
         "Crown",
@@ -568,6 +576,7 @@ const TOMB_GUARDIAN: EnemyDef = EnemyDef {
     skirmish: None,
     lob: None,
     hook: None,
+    blink: None,
     trophies: &[],
     wields: false,
     xp: growth::SUB_BOSS_XP,
@@ -644,6 +653,7 @@ const BONE_ABBOT: EnemyDef = EnemyDef {
     skirmish: None,
     lob: None,
     hook: None,
+    blink: None,
     trophies: &["Skull", "Jaw", "Finger", "Rosary", "Mitre", "Crozier"],
     wields: false,
     xp: growth::BOSS_XP,
@@ -717,6 +727,7 @@ const BROODMOTHER: EnemyDef = EnemyDef {
     skirmish: None,
     lob: None,
     hook: None,
+    blink: None,
     trophies: &[],
     wields: false,
     xp: growth::SUB_BOSS_XP,
@@ -790,6 +801,7 @@ const CAVE_TROLL: EnemyDef = EnemyDef {
     skirmish: None,
     lob: None,
     hook: None,
+    blink: None,
     trophies: &["Tusk", "Tooth", "Knuckle", "Hide", "Ear", "Heart"],
     wields: false,
     xp: growth::BOSS_XP,
@@ -852,6 +864,7 @@ const WIGHT: EnemyDef = EnemyDef {
     skirmish: None,
     lob: None,
     hook: None,
+    blink: None,
     trophies: &[],
     wields: false,
     xp: growth::WIGHT_XP,
@@ -913,6 +926,7 @@ const SPIDER: EnemyDef = EnemyDef {
     }),
     lob: None,
     hook: None,
+    blink: None,
     trophies: &[],
     wields: false,
     xp: growth::SPIDER_XP,
@@ -940,8 +954,11 @@ const SPIDER: EnemyDef = EnemyDef {
 /// A small horned thing out of the fire. It keeps its distance, backs away
 /// from a player who closes, and lobs fire over whatever stands between:
 /// the gob comes down where the player stood and leaves that floor burning
-/// for a while, for the pack as much as for the player. Cornered it claws.
-/// Run down, it does not last.
+/// for a while, for the pack as much as for the player. Run down, or shot
+/// at, it blinks: gone from where it stood and out again behind their back,
+/// laughing, with fire nearly ready. It cannot do that twice in a row, and
+/// caught in between it does not last. Cornered it claws. (The blink was
+/// Rumpos's idea.)
 const IMP: EnemyDef = EnemyDef {
     name: "Imp",
     rank: Rank::Ordinary,
@@ -983,6 +1000,19 @@ const IMP: EnemyDef = EnemyDef {
         sound: Call::new(SoundId::GobLands),
     }),
     hook: None,
+    blink: Some(Blink {
+        within: 1.8,
+        windup: 0.25,
+        nearest: 3.5,
+        furthest: 6.0,
+        recover: 0.35,
+        wait: 6.0,
+        lob_after: 0.5,
+        // STAND-IN: the sound of an imp gathering itself to blink.
+        tell: Call::new(SoundId::GatherImp).gain(0.7),
+        // STAND-IN: the sound of an imp coming out of a blink.
+        sound: Call::new(SoundId::NoticeImp).rate(1.08),
+    }),
     trophies: &[],
     wields: false,
     xp: growth::IMP_XP,
@@ -1050,6 +1080,7 @@ const GAOLER: EnemyDef = EnemyDef {
         tell: Call::new(SoundId::HookWhirl),
         sound: Call::new(SoundId::HookThrow),
     }),
+    blink: None,
     trophies: &[],
     wields: false,
     xp: growth::GAOLER_XP,
@@ -1185,6 +1216,12 @@ impl EnemyKind {
         self.def().hook
     }
 
+    /// How this kind blinks out from under whoever closes with it, if it
+    /// does.
+    pub fn blink(self) -> Option<Blink> {
+        self.def().blink
+    }
+
     /// Seconds this kind works up to `feat` for, if it has it.
     pub fn feat_windup(self, feat: Feat) -> Option<f32> {
         match feat {
@@ -1193,6 +1230,7 @@ impl EnemyKind {
             Feat::Summons => self.summons().map(|s| s.windup),
             Feat::Lob => self.lob().map(|l| l.windup),
             Feat::Hook => self.hook().map(|h| h.windup),
+            Feat::Blink => self.blink().map(|b| b.windup),
         }
     }
 
@@ -1204,6 +1242,7 @@ impl EnemyKind {
             Feat::Summons => self.summons().map(|s| s.recover),
             Feat::Lob => self.lob().map(|l| l.recover),
             Feat::Hook => self.hook().map(|h| h.recover),
+            Feat::Blink => self.blink().map(|b| b.recover),
         }
     }
 

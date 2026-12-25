@@ -1213,6 +1213,7 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
                     Feat::Summons => kind.summons().map(|s| s.tell),
                     Feat::Lob => kind.lob().map(|l| l.tell),
                     Feat::Hook => kind.hook().map(|h| h.tell),
+                    Feat::Blink => kind.blink().map(|b| b.tell),
                 };
                 out.extend(tell.map(|call| call.cue().at(pos)));
             }
@@ -1224,8 +1225,14 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
                     // An imp's throw. Its landing is told by its own event.
                     Feat::Lob => kind.lob().map(|_| Call::new(SoundId::ThrowImp)),
                     Feat::Hook => kind.hook().map(|h| h.sound),
+                    // Told by its own event, once it is out.
+                    Feat::Blink => None,
                 };
                 out.extend(sound.map(|call| call.cue().at(pos)));
+            }
+            // STAND-IN: an enemy gone from one place and out at another.
+            Event::EnemyBlinked { kind, to, .. } => {
+                out.extend(kind.blink().map(|b| b.sound.cue().at(to)));
             }
             // A wall stopping it: a body slammed into stone, heaviest for
             // the brute. Any reel that follows says so itself.
@@ -3869,8 +3876,9 @@ mod tests {
                 if kind.charge().is_some() {
                     assert_ne!(tell[0].id, voice.brace, "{kind:?} {feat:?}");
                 }
-                // A spell let go is heard as its shot.
-                let heard = if feat == Feat::Spell { 0 } else { 1 };
+                // A spell let go is heard as its shot, and a blink where
+                // it comes out.
+                let heard = usize::from(!matches!(feat, Feat::Spell | Feat::Blink));
                 assert_eq!(done.len(), heard, "{kind:?} {feat:?}");
                 for cue in &done {
                     assert_eq!(cue.at, Some(p), "{kind:?} {feat:?}");
@@ -3878,7 +3886,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(seen, 7);
+        assert_eq!(seen, 8);
         // The two that slam share the sound of it, the bigger one deeper.
         let slam = |kind| {
             one(Event::EnemyFeatDone {
@@ -3952,7 +3960,7 @@ mod tests {
         let kinds = EnemyKind::ALL;
         let props = every!(PropKind: Barrel, Crate, Urn, Table, Chair, Shelf, Coffer, Reliquary);
         let shots = every!(ShotKind: Arrow, Bolt, Bullet);
-        let feats = every!(Feat: Slam, Spell, Summons, Lob, Hook);
+        let feats = every!(Feat: Slam, Spell, Summons, Lob, Hook, Blink);
         let refusals = every!(Refusal: Cooldown, Stamina, Mana, Weapon, Target);
         let strokes = every!(Stroke {
             Light: [1, 2, 3].map(|step| Stroke::Light { step }),
@@ -4069,6 +4077,11 @@ mod tests {
             Hooked: kinds.map(|kind| Event::Hooked { kind, pos }),
             HookFell: kinds.map(|kind| Event::HookFell { kind, pos }),
             HookFreed: kinds.map(|kind| Event::HookFreed { kind, pos }),
+            EnemyBlinked: kinds.map(|kind| Event::EnemyBlinked {
+                kind,
+                from: pos,
+                to: pos + Vec2::new(3.0, 4.0),
+            }),
         })
     }
 

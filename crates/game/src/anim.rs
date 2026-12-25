@@ -2384,6 +2384,8 @@ fn worked_up(who: impl Into<Figure>, feat: Feat) -> Pose {
             ..stand(who)
         },
         (_, Feat::Lob) => worked_up(who, Feat::Spell),
+        // STAND-IN: gathered to blink, the moment before it is gone.
+        (_, Feat::Blink) => worked_up(who, Feat::Spell),
         // Going round over his head at the end of a raised left arm, that
         // shoulder turned back and the cleaver held out against the pull.
         (_, Feat::Hook) => Pose {
@@ -2486,6 +2488,8 @@ fn let_go(who: impl Into<Figure>, feat: Feat) -> Pose {
             ..stand(who)
         },
         (_, Feat::Lob) => let_go(who, Feat::Spell),
+        // STAND-IN: just out of a blink, where it has come out.
+        (_, Feat::Blink) => let_go(who, Feat::Spell),
         // Flung out along his arm, all of him turned in behind it.
         (_, Feat::Hook) => Pose {
             advance: 0.12,

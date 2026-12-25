@@ -822,9 +822,10 @@ fn an_imp_keeps_its_distance_and_claws_only_when_it_is_cornered() {
     let dist = c.enemies[0].pos.distance(player);
     assert!((dist - lob.furthest * LOB_NEAR).abs() < 0.1, "{dist}");
     // It backs away from a player who closes, facing them, until there is
-    // room enough.
+    // room enough: one that has only just blinked, and cannot again yet.
     let mut c = imp(lob.nearest - 0.3);
     c.enemies[0].lob_wait = 100.0;
+    c.enemies[0].blink_wait = 100.0;
     wait(&mut c, &g, &mut player, WEST, 0.5);
     let dist = c.enemies[0].pos.distance(player);
     assert!(
@@ -838,6 +839,7 @@ fn an_imp_keeps_its_distance_and_claws_only_when_it_is_cornered() {
     // Too near to lob at, it does not; with its back to a wall and the
     // player in reach, it claws.
     let mut c = awake(EnemyKind::Imp, Vec2::new(1.0 + stats.radius, 6.0));
+    c.enemies[0].blink_wait = 100.0;
     let mut player = Vec2::new(1.0 + stats.radius + 1.2, 6.0);
     let events = wait(&mut c, &g, &mut player, WEST, 1.0);
     assert_eq!(count(&events, |e| matches!(e, Event::EnemyFeat { .. })), 0);
