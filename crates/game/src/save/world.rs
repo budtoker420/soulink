@@ -168,12 +168,17 @@ impl World {
                 .copied()
                 .filter(|door| !hidden.contains(door))
                 .collect(),
+            // One on its way open is open by the time the floor is made
+            // again.
             doors_opened: {
                 let floor = &self.floor;
                 let gates = floor.gates.iter().map(|g| g.door);
                 gates
                     .chain(floor.barred.iter().map(|b| b.door))
-                    .filter(|&(x, y)| !floor.tile(x as i32, y as i32).is_shut_door())
+                    .filter(|&(x, y)| {
+                        !floor.tile(x as i32, y as i32).is_shut_door()
+                            || self.doors.is_opening((x, y))
+                    })
                     .collect()
             },
             portal: portal.map(|p| (p.pos, p.yaw)),

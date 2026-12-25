@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 
 pub const USAGE: &str = "\
-usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--clock <seconds>] [--inventory] [--loot] [--waystone] [--enchanted] [--hold <name>] [--rarity <name>] [--xp <n>] [--skills] [--coins <n>] [--class <name>] [--trait <name>] [--trait-count <n>] [--specialty <weapon>] [--no-permadeath] [--town] [--shop] [--trainer] [--jeweller] [--valuables] [--attack <seconds>] [--use-skill <z|x>] [--meet <kinds>] [--wait <seconds>] [--dead] [--rested <short|long>] [--resting <short|long>] [--explored] [--map-screen] [--settings] [--lines <n>] [--class-select] [--saves] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--wares <file.png>] [--moves <file.png>] [--textures <file.png>] [--layer <name>]
+usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--open-doors] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--clock <seconds>] [--inventory] [--loot] [--waystone] [--enchanted] [--hold <name>] [--rarity <name>] [--xp <n>] [--skills] [--coins <n>] [--class <name>] [--trait <name>] [--trait-count <n>] [--specialty <weapon>] [--no-permadeath] [--town] [--shop] [--trainer] [--jeweller] [--valuables] [--attack <seconds>] [--use-skill <z|x>] [--meet <kinds>] [--wait <seconds>] [--dead] [--rested <short|long>] [--resting <short|long>] [--explored] [--map-screen] [--settings] [--lines <n>] [--class-select] [--saves] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--wares <file.png>] [--moves <file.png>] [--textures <file.png>] [--layer <name>]
 
   --seed <u64>          run seed (default: a new one each game; 1 with
                         --screenshot or --map, so they come out the same)
@@ -20,13 +20,14 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
   --map                 print the floor as text and exit (o barrel, x crate,
                         u urn, T table, h chair, H bookshelf)
   --reveal              start with every secret door already found
+  --open-doors          start with every gate and barred door already open
   --class <name>        begin a new run at once as barbarian, ranger, mage,
                         monk, apprentice, necromancer, swashbuckler or
                         rogue, without the screens that choose one (as do
                         --depth, --pos, --town, --xp, --skills, --coins,
                         --loot, --waystone, --enchanted, --hold, --explored,
-                        --reveal and --no-permadeath, as a barbarian unless
-                        told)
+                        --reveal, --open-doors and --no-permadeath, as a
+                        barbarian unless told)
   --trait <name>        begin that run with a trait of the class's: bloodinfused
                         or alexithymia (barbarian), big-game-hunter (ranger),
                         powersurge or believer (mage), ironfist or
@@ -191,6 +192,8 @@ pub struct Options {
     pub yaw_degrees: Option<f32>,
     pub map: bool,
     pub reveal: bool,
+    /// Begin with every gate and barred door open.
+    pub open_doors: bool,
     pub model: Option<String>,
     pub pose: Option<String>,
     pub wield: Option<String>,
@@ -369,6 +372,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
                 );
             }
             "--reveal" => opts.reveal = true,
+            "--open-doors" => opts.open_doors = true,
             "--model" => opts.model = Some(value("--model")?),
             "--pose" => opts.pose = Some(value("--pose")?),
             "--wield" => opts.wield = Some(value("--wield")?),

@@ -42,6 +42,7 @@ mod broodmother;
 mod brute;
 mod cave_troll;
 mod clutter;
+mod doors;
 mod finery;
 mod fixtures;
 mod flintlock;
@@ -73,6 +74,7 @@ mod wight;
 mod windows;
 
 pub use self::blaze::{Blaze, TONGUE_HEIGHT};
+pub use self::doors::{LEAF_WIDTH, LEVER_PIVOT};
 pub use self::fixtures::BRAZIER_FIRE;
 pub use self::flintlock::FLINTLOCK_MUZZLE;
 pub use self::gaoler::{CHAIN_RUN, GAOLER_HIP, HOOK_EYE, gaoler_grip};
@@ -328,13 +330,16 @@ pub enum Model {
     /// One run of the chain it is thrown on, up +Y from the origin.
     GaolerChain,
     /// A lever's iron plate, bolted to a wall: built against the plane
-    /// z = 0 and standing out along -Z, the pivot of its arm at the origin.
+    /// z = 0 and standing out along -Z, its middle at the origin and the
+    /// pivot of its arm at [`LEVER_PIVOT`].
     Lever,
     /// The arm of a lever, up +Y from its pivot at the origin, to be
     /// swung about X as it is pulled.
     LeverArm,
-    /// The leaf of a lever's gate, shut: iron-bound timber one tile wide,
-    /// standing on y = 0 in the plane z = 0, its hinge edge at x = 0.
+    /// The leaf of a lever's gate, shut: iron-bound timber
+    /// [`LEAF_WIDTH`] wide, standing on y = 0 with its front on the plane
+    /// z = 0 (but for its iron) and its back behind it, its hinge edge at
+    /// x = 0.
     GateLeaf,
     /// The leaf of a door barred on one side, shut, built as
     /// [`Model::GateLeaf`] is: the bar and its brackets are on its -Z face.
@@ -1152,14 +1157,10 @@ pub fn build(model: Model) -> MeshData {
         Model::Gaoler => gaoler(&mut art),
         Model::GaolerHook => gaoler_hook(&mut art),
         Model::GaolerChain => gaoler_chain(&mut art),
-        // STAND-IN: the lever's plate.
-        Model::Lever => chest_lid(&mut art),
-        // STAND-IN: the lever's arm.
-        Model::LeverArm => chest_lid(&mut art),
-        // STAND-IN: the gate's leaf.
-        Model::GateLeaf => chest_lid(&mut art),
-        // STAND-IN: the barred door's leaf.
-        Model::BarredLeaf => chest_lid(&mut art),
+        Model::Lever => doors::lever(&mut art),
+        Model::LeverArm => doors::lever_arm(&mut art),
+        Model::GateLeaf => doors::gate_leaf(&mut art),
+        Model::BarredLeaf => doors::barred_leaf(&mut art),
         // STAND-IN: the pressure plate.
         Model::PressurePlate => chest_lid(&mut art),
         // STAND-IN: the dart slit.

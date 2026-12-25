@@ -14,6 +14,21 @@ pub trait TileGrid {
     fn blocks(&self, x: i32, y: i32) -> bool {
         !self.tile(x, y).is_walkable()
     }
+
+    /// Whether the door on a tile has a leaf drawn apart from the floor's
+    /// mesh ([`crate::doors`]), which then builds none in it: every gate
+    /// and barred door, shut or since opened.
+    fn hung(&self, x: i32, y: i32) -> bool {
+        self.tile(x, y).is_shut_door()
+    }
+
+    /// The wall faces something other than a torch is fixed to, each as the
+    /// open tile before it and the step from that to its wall: a lever, the
+    /// slit of a dart trap. No torch hangs there, nothing gathers over
+    /// them, and rock is flat for them.
+    fn fittings(&self) -> Vec<((u32, u32), (i32, i32))> {
+        Vec::new()
+    }
 }
 
 impl TileGrid for Floor {
@@ -23,6 +38,25 @@ impl TileGrid for Floor {
 
     fn tile(&self, x: i32, y: i32) -> Tile {
         Floor::tile(self, x, y)
+    }
+
+    fn hung(&self, x: i32, y: i32) -> bool {
+        match (u32::try_from(x), u32::try_from(y)) {
+            (Ok(x), Ok(y)) => self.gate_at(x, y).is_some() || self.barred_at(x, y).is_some(),
+            _ => false,
+        }
+    }
+
+    fn fittings(&self) -> Vec<((u32, u32), (i32, i32))> {
+        let levers = self.gates.iter().map(|g| (g.lever.at, g.lever.face));
+        let slits = self.traps.iter().map(|t| {
+            let before = (
+                t.slit.0.wrapping_add_signed(t.dir.0),
+                t.slit.1.wrapping_add_signed(t.dir.1),
+            );
+            (before, (-t.dir.0, -t.dir.1))
+        });
+        levers.chain(slits).collect()
     }
 }
 

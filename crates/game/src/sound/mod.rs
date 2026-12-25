@@ -1411,7 +1411,47 @@ pub fn use_cue(used: Used, chests: &[Chest]) -> Option<Cue> {
         Used::SecretDoor(x, y) => {
             Some(Cue::new(SoundId::SecretDoor).at(Vec2::new(x as f32 + 0.5, y as f32 + 0.5)))
         }
+        // STAND-IN: the lever's own clank.
+        Used::PulledLever(x, y) => Some(
+            Cue::new(SoundId::Chain)
+                .gain(LEVER_CLANK)
+                .rate(1.1)
+                .at(Vec2::new(x as f32 + 0.5, y as f32 + 0.5)),
+        ),
+        // STAND-IN: a bar drawn off and an old door swinging.
+        Used::Unbarred(x, y) => Some(
+            Cue::new(SoundId::ChestOpen)
+                .gain(1.2)
+                .rate(0.8)
+                .at(Vec2::new(x as f32 + 0.5, y as f32 + 0.5)),
+        ),
+        // STAND-IN: a shut door rattled in its frame.
+        Used::Held(..) => Some(Cue::new(SoundId::Deny)),
     }
+}
+
+/// How much louder a chain is as a lever's clank than as one stirring
+/// somewhere in the dark.
+const LEVER_CLANK: f32 = 2.5;
+/// A gate is heard from as far off as it is up to the first of these, in
+/// tiles, and past it at this share of the rest of the way: a lever may
+/// open one at the other end of the floor, and its din is how the player
+/// knows which way to look.
+const GATE_NEAR: f32 = 4.0;
+const GATE_FAR: f32 = 0.15;
+
+/// A gate at `gate` grinding open, heard by a player at `me` from the way
+/// it lies, and louder for its distance than anything else would be.
+pub fn gate_cue(gate: Vec2, me: Vec2) -> Cue {
+    let off = gate - me;
+    let far = off.length();
+    let heard = far.min(GATE_NEAR + (far - GATE_NEAR).max(0.0) * GATE_FAR);
+    let at = me + off.normalize_or_zero() * heard;
+    // STAND-IN: the grind of a gate.
+    Cue::new(SoundId::SecretDoor)
+        .rate(0.9)
+        .gain(1.0 + (far / 8.0).min(1.0))
+        .at(at)
 }
 
 /// The sound of drinking from the belt, if anything was there.
@@ -4353,6 +4393,9 @@ mod tests {
             Portal: [Used::Portal],
             Dealt: roles.iter().map(|&role| Used::Dealt(role)),
             TurnedAway: roles.iter().map(|&role| Used::TurnedAway(role)),
+            PulledLever: [Used::PulledLever(2, 2)],
+            Unbarred: [Used::Unbarred(2, 2)],
+            Held: [Used::Held(2, 2)],
         });
         let refusals = every!(Refusal: Cooldown, Stamina, Mana, Weapon, Target);
         let chests = [Chest::new((3, 4), 0)];
@@ -4408,6 +4451,12 @@ mod tests {
                 used.into_iter()
                     .filter_map(|used| use_cue(used, &chests))
                     .collect(),
+            ),
+            (
+                "gate_cue",
+                [0.0, 3.0, 60.0]
+                    .map(|far| gate_cue(pos + Vec2::X * far, pos))
+                    .to_vec(),
             ),
             ("drink_cue", drinks.iter().filter_map(drink_cue).collect()),
             (
@@ -5182,6 +5231,14 @@ mod tests {
         assert_eq!(id(Used::Sealed), Some(SoundId::Deny));
         assert_eq!(id(Used::Stairs), Some(SoundId::Stairs));
         assert_eq!(id(Used::SecretDoor(2, 2)), Some(SoundId::SecretDoor));
+        // A lever and a door unbarred are heard from where they are, a door
+        // that will not open by whoever tries it.
+        let here = Some(Vec2::new(2.5, 2.5));
+        for used in [Used::PulledLever(2, 2), Used::Unbarred(2, 2)] {
+            assert_eq!(use_cue(used, &chests).unwrap().at, here, "{used:?}");
+        }
+        assert_eq!(use_cue(Used::Held(2, 2), &chests).unwrap().at, None);
+        assert_eq!(id(Used::Held(2, 2)), Some(SoundId::Deny));
         use crate::potions::Drink;
         let drank = drink_cue(&Drink::Drank("Health Potion".into())).map(|c| c.id);
         assert_eq!(drank, Some(SoundId::Drink));

@@ -311,6 +311,9 @@ fn run(opts: &Options) -> Result<()> {
             world.floor.reveal_secret_door(x, y);
         }
     }
+    if opts.open_doors {
+        world.open_every_door();
+    }
     if opts.map {
         print!("{}", decor::map_text(&world.floor, &world.combat.props));
         if world.town.is_some() {
@@ -598,7 +601,8 @@ fn run(opts: &Options) -> Result<()> {
                 || opts.rested.is_some()
                 || opts.coins.is_some()
                 || opts.explored
-                || opts.reveal;
+                || opts.reveal
+                || opts.open_doors;
             if outright {
                 // This run has taken the seed; the next takes another.
                 world.session.next_seed = menu::seed_after(seed);

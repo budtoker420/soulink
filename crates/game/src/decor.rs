@@ -540,8 +540,8 @@ struct Placer<'a> {
     taken: Vec<bool>,
     /// Tiles something solid stands on: chests and props.
     solid: Vec<bool>,
-    /// Wall faces with a torch on them: the open tile and the step to its
-    /// wall.
+    /// Wall faces with a torch on them, or a lever or the like: the open
+    /// tile and the step to its wall.
     torches: HashSet<((i32, i32), (i32, i32))>,
     props: Vec<Prop>,
     litter: Vec<Litter>,
@@ -560,13 +560,20 @@ impl<'a> Placer<'a> {
             solid: vec![false; n],
             torches: torches
                 .iter()
-                .map(|t| ((t.tile.0 as i32, t.tile.1 as i32), t.wall))
+                .map(|t| (t.tile, t.wall))
+                .chain(crate::grid::TileGrid::fittings(f))
+                .map(|((x, y), wall)| ((x as i32, y as i32), wall))
                 .collect(),
             props: Vec::new(),
             litter: Vec::new(),
         };
         let entrance = p.idx(f.entrance.0 as i32, f.entrance.1 as i32);
         p.taken[entrance] = true;
+        // Nor where a lever is pulled from.
+        for gate in &f.gates {
+            let i = p.idx(gate.lever.at.0 as i32, gate.lever.at.1 as i32);
+            p.taken[i] = true;
+        }
         for s in &f.spawns {
             let (x, y) = (s.x as i32, s.y as i32);
             let i = p.idx(x, y);
@@ -620,7 +627,7 @@ impl<'a> Placer<'a> {
     fn beside_door(&self, x: i32, y: i32) -> bool {
         STEPS
             .iter()
-            .any(|&(dx, dy)| matches!(self.f.tile(x + dx, y + dy), Tile::Door | Tile::SecretDoor))
+            .any(|&(dx, dy)| self.f.tile(x + dx, y + dy).is_doorway())
     }
 
     /// Whether a prop may stand on `(x, y)`: plain floor that nothing has
@@ -640,8 +647,9 @@ impl<'a> Placer<'a> {
     fn keeps_ways_open(&self, x: i32, y: i32) -> bool {
         let open = RING.map(|(dx, dy)| {
             let (nx, ny) = (x + dx, y + dy);
+            let tile = self.f.tile(nx, ny);
             self.in_grid(nx, ny)
-                && self.f.tile(nx, ny).is_walkable()
+                && (tile.is_walkable() || tile.is_shut_door())
                 && !self.solid[self.idx(nx, ny)]
         });
         (0..8).filter(|&i| open[i] && !open[(i + 7) % 8]).count() <= 1

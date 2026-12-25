@@ -85,6 +85,14 @@ fn envelope(m: Model) -> (Vec3, Vec3) {
         Model::Fleck => (Vec3::new(-0.5, -0.5, 0.0), Vec3::new(0.5, 0.5, 0.0)),
         // A flat card, standing on the origin or about it.
         Model::Fire(_) => (Vec3::new(-0.11, -0.06, 0.0), Vec3::new(0.11, 0.3, 0.0)),
+        // On the origin against the wall behind it, and its arm up from its
+        // own pivot, swung round it.
+        Model::Lever => (Vec3::new(-0.08, -0.14, -0.07), Vec3::new(0.08, 0.14, 0.0)),
+        Model::LeverArm => (Vec3::new(-0.03, -0.03, -0.03), Vec3::new(0.03, 0.27, 0.03)),
+        // Hinged on the origin, reaching out along +X, its iron or its bar
+        // standing no further off than clears the posts it hangs behind.
+        Model::GateLeaf => (Vec3::new(0.0, 0.0, -0.025), Vec3::new(0.83, 1.02, 0.075)),
+        Model::BarredLeaf => (Vec3::new(0.0, 0.0, -0.08), Vec3::new(0.83, 1.02, 0.06)),
         // Stands on the ground and fits under the ceiling, in one tile.
         _ => (Vec3::new(-0.5, -1e-4, -0.75), Vec3::new(0.5, 1.5, 0.75)),
     }

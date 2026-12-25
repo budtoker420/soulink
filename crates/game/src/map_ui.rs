@@ -5,7 +5,8 @@
 //! fog of war.
 //!
 //! A seen tile reads as open floor, wall, door or the stairs down; chests on
-//! seen tiles show too, a shut one bright and an opened one dim. An unfound
+//! seen tiles show too, a shut one bright and an opened one dim, and so do
+//! levers, bright until they are pulled. An unfound
 //! secret door draws exactly as a wall, so the map never gives one away. The
 //! player is always marked, with the way they face. Enemies, loot on the
 //! floor and the entrance never show.
@@ -37,12 +38,18 @@ const FLOOR: Color = Color::rgb8(98, 88, 66);
 const WALL: Color = Color::rgb8(50, 52, 50);
 /// A door: tarnished bronze.
 const DOOR: Color = Color::rgb8(140, 106, 58);
+/// A gate or a barred door still shut: rust, redder and darker than a door
+/// that is open.
+const SHUT: Color = Color::rgb8(132, 64, 42);
 /// The stairs down: a muted ember, the one warm colour on the map.
 const STAIRS: Color = Color::rgb8(190, 108, 46);
 /// A chest still shut: old gold, the brightest thing in a room.
 const CHEST: Color = Color::rgb8(204, 168, 92);
 /// A chest already opened: dull, dark bronze, spent.
 const CHEST_OPENED: Color = Color::rgb8(84, 62, 34);
+/// A lever: worn iron. One already pulled: iron gone dull.
+const LEVER: Color = Color::rgb8(150, 150, 142);
+const LEVER_PULLED: Color = Color::rgb8(70, 74, 72);
 /// The player's mark: bright bone on a dark rim.
 /// A portal: the one cold colour on the map, as it is in the world.
 const PORTAL: Color = Color::rgb8(134, 168, 204);
@@ -85,10 +92,18 @@ impl Mark {
             Mark::Wall => WALL,
             Mark::Door => DOOR,
             Mark::Stairs => STAIRS,
-            // STAND-IN: a shut door's own colour.
-            Mark::Shut => DOOR,
+            Mark::Shut => SHUT,
         }
     }
+}
+
+/// A lever as the map marks it: the tile it is pulled from, the step from
+/// that to its wall, and whether it has been.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LeverMark {
+    pub at: (u32, u32),
+    pub face: (i32, i32),
+    pub pulled: bool,
 }
 
 /// Everything a map shows: the floor, what has been seen of it, where the
@@ -102,6 +117,8 @@ pub struct MapView<'a, G: TileGrid> {
     pub chests: &'a [Chest],
     /// Where an open portal stands on this floor, if one does.
     pub portal: Option<Vec2>,
+    /// The floor's levers.
+    pub levers: Vec<LeverMark>,
     /// The townsfolk, in [Town]; nobody on a floor of the dungeon.
     pub people: &'a [crate::town::Npc],
 }
@@ -336,8 +353,9 @@ fn draw_chests<G: TileGrid>(ui: &mut Ui, view: &MapView<G>, area: Rect, origin: 
     }
 }
 
-/// Draws the portal and the townsfolk standing on seen tiles inside `area`:
-/// the portal a ring the size of a tile, each of the townsfolk a dot.
+/// Draws the levers, the portal and the townsfolk on seen tiles inside
+/// `area`: a lever a dot against its wall, the portal a ring the size of a
+/// tile, each of the townsfolk a dot.
 fn draw_marks<G: TileGrid>(ui: &mut Ui, view: &MapView<G>, area: Rect, origin: Vec2, tile: f32) {
     let seen = |p: Vec2| {
         p.is_finite()
@@ -349,6 +367,18 @@ fn draw_marks<G: TileGrid>(ui: &mut Ui, view: &MapView<G>, area: Rect, origin: V
         let at = (origin + p * tile - Vec2::splat(size / 2.0)).round();
         Rect::new(at.x, at.y, size, size)
     };
+    for lever in &view.levers {
+        let middle = Vec2::new(lever.at.0 as f32 + 0.5, lever.at.1 as f32 + 0.5);
+        if !seen(middle) {
+            continue;
+        }
+        let to_wall = Vec2::new(lever.face.0 as f32, lever.face.1 as f32);
+        let r = square(middle + 0.25 * to_wall, (tile * 0.5).round().max(2.0));
+        let color = if lever.pulled { LEVER_PULLED } else { LEVER };
+        if let Some(r) = clip(r, area) {
+            ui.rect(r.x, r.y, r.w, r.h, color);
+        }
+    }
     for person in view.people.iter().filter(|n| seen(n.pos)) {
         let r = square(person.pos, (tile * 0.6).round().max(2.0));
         if let Some(r) = clip(r, area) {
@@ -529,6 +559,7 @@ mod tests {
             forward: Vec2::new(0.0, -1.0),
             chests,
             portal: None,
+            levers: Vec::new(),
             people: &[],
         }
     }
@@ -570,6 +601,38 @@ mod tests {
         // A portal nowhere sensible is no portal.
         let lost = Some(Vec2::new(f32::NAN, 1.0));
         assert_eq!(count(&seen, lost, &[]), bare);
+    }
+
+    #[test]
+    fn levers_show_on_seen_tiles_only_and_pulled_ones_dim() {
+        let grid = AsciiGrid::new(&ROOMS);
+        let me = Vec2::new(3.5, 2.5);
+        let drawn = |explored: &Explored, pulled: Option<bool>| {
+            let mut ui = Ui::new(1280, 720);
+            let lever = |pulled| LeverMark {
+                at: (2, 1),
+                face: (0, -1),
+                pulled,
+            };
+            let v = MapView {
+                levers: pulled.map(lever).into_iter().collect(),
+                ..view(&grid, explored, me, &[])
+            };
+            draw_full_map(&mut ui, &v);
+            (ui.quad_count(), format!("{ui:?}"))
+        };
+        let dark = Explored::for_grid(&grid);
+        assert_eq!(drawn(&dark, Some(false)), drawn(&dark, None));
+        let mut seen = dark;
+        seen.mark(2, 1);
+        assert_eq!(drawn(&seen, Some(false)).0, drawn(&seen, None).0 + 1);
+        assert_eq!(drawn(&seen, Some(true)).0, drawn(&seen, None).0 + 1);
+        let inked = |pulled, c: Color| {
+            let ink = format!("{:?}", [c.r, c.g, c.b, c.a]);
+            drawn(&seen, Some(pulled)).1.contains(&ink)
+        };
+        assert!(inked(false, LEVER) && !inked(false, LEVER_PULLED));
+        assert!(inked(true, LEVER_PULLED) && !inked(true, LEVER));
     }
 
     fn minimap_quads<G: TileGrid>(v: &MapView<G>, (w, h): (u32, u32)) -> usize {
@@ -717,9 +780,16 @@ mod tests {
 
     #[test]
     fn floor_walls_doors_and_stairs_are_told_apart() {
-        let marks = [Mark::Floor, Mark::Wall, Mark::Door, Mark::Stairs];
+        let marks = [
+            Mark::Floor,
+            Mark::Wall,
+            Mark::Door,
+            Mark::Stairs,
+            Mark::Shut,
+        ];
         let colors: Vec<Color> = marks.iter().map(|m| m.color()).collect();
-        let all = [colors.clone(), vec![CHEST, CHEST_OPENED, PLAYER]].concat();
+        let things = vec![CHEST, CHEST_OPENED, LEVER, LEVER_PULLED, PLAYER];
+        let all = [colors.clone(), things].concat();
         for (i, a) in all.iter().enumerate() {
             for b in &all[i + 1..] {
                 let d = (a.r - b.r).abs() + (a.g - b.g).abs() + (a.b - b.b).abs();
@@ -1208,6 +1278,7 @@ mod tests {
             forward: world.player.forward(),
             chests: &world.combat.chests,
             portal: None,
+            levers: Vec::new(),
             people: &[],
         };
         draw_minimap(&mut ui, &v);

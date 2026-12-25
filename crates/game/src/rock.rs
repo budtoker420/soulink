@@ -14,7 +14,8 @@
 //! It is all looks. What the player walks into is still the square wall,
 //! and the rock never comes so far out that the eye could get inside it.
 //! It dies away to nothing beside doorways, against rooms of dressed stone
-//! and round wall torches, which are built for a flat wall.
+//! and round wall torches, levers and the like, which are built for a flat
+//! wall.
 
 use dungeon::Tile;
 use engine::{
@@ -41,6 +42,11 @@ const HOLLOW: f32 = 0.55;
 /// so that it can bend.
 pub const LINES: [f32; 7] = [0.0, 0.17, 0.34, 0.5, 0.66, 0.83, 1.0];
 
+/// How high up its wall a torch begins, and whatever else is fixed to one:
+/// a lever's arm hangs low, and nobody says how high a slit is cut.
+const TORCH_FROM: f32 = 0.7;
+const FITTING_FROM: f32 = 0.3;
+
 /// The rock about one corner of the tiles.
 #[derive(Debug, Clone, Copy, Default)]
 struct Corner {
@@ -59,14 +65,16 @@ pub struct Rock {
     /// By corner, a row of `across` for each line of tiles.
     corners: Vec<Corner>,
     across: usize,
-    /// The foot of the wall under the middle of each torch.
-    torches: Vec<Vec2>,
+    /// The foot of the wall under the middle of each torch and of all else
+    /// that is fixed to one, and how high up the wall it begins.
+    fixed: Vec<(Vec2, f32)>,
 }
 
 impl Rock {
     /// The rock of `grid`, whose open tiles are made of what `finish` says,
     /// with torches hung on it: for each, the open tile before it and the
-    /// step from that to its wall.
+    /// step from that to its wall. (What else is fixed to its walls the
+    /// grid says: [`TileGrid::fittings`].)
     pub fn new(
         grid: &impl TileGrid,
         torches: &[((u32, u32), (i32, i32))],
@@ -84,10 +92,12 @@ impl Rock {
                 for (dx, dz) in [(-1, -1), (0, -1), (-1, 0), (0, 0)] {
                     let (x, z) = (cx + dx, cz + dz);
                     let to = Vec2::new(dx as f32 + 0.5, dz as f32 + 0.5);
-                    if grid.blocks(x, z) {
+                    let tile = grid.tile(x, z);
+                    // A door still shut is a doorway for all that.
+                    if grid.blocks(x, z) && !tile.is_shut_door() {
                         corner.push -= to;
                         corner.walls += 0.25;
-                    } else if grid.tile(x, z) == Tile::Door || !finish(x, z).rough {
+                    } else if tile == Tile::Door || tile.is_shut_door() || !finish(x, z).rough {
                         corner.rough = 0.0;
                     }
                 }
@@ -98,16 +108,17 @@ impl Rock {
                 corners.push(corner);
             }
         }
+        let foot = |&((x, z), (dx, dz)): &((u32, u32), (i32, i32))| {
+            let middle = Vec2::new(x as f32 + 0.5, z as f32 + 0.5);
+            middle + Vec2::new(dx as f32, dz as f32) * 0.5
+        };
+        let hung = torches.iter().map(|t| (foot(t), TORCH_FROM));
+        let fitted = grid.fittings();
+        let fitted = fitted.iter().map(|f| (foot(f), FITTING_FROM));
         Rock {
             corners,
             across,
-            torches: torches
-                .iter()
-                .map(|&((x, z), (dx, dz))| {
-                    let middle = Vec2::new(x as f32 + 0.5, z as f32 + 0.5);
-                    middle + Vec2::new(dx as f32, dz as f32) * 0.5
-                })
-                .collect(),
+            fixed: hung.chain(fitted).collect(),
         }
     }
 
@@ -135,15 +146,15 @@ impl Rock {
         out
     }
 
-    /// How far a point is let go from the wall as built: 0 by a torch, 1
-    /// half a tile off.
+    /// How far a point is let go from the wall as built: 0 by a torch or a
+    /// lever, 1 half a tile off.
     fn clear(&self, p: Vec3) -> f32 {
-        self.torches.iter().fold(1.0, |k: f32, t| {
+        self.fixed.iter().fold(1.0, |k: f32, (t, from)| {
             let aside = Vec2::new(p.x, p.z).distance(*t);
             if aside > 0.6 {
                 return k;
             }
-            let over = (0.7 - p.y).max(p.y - 1.35).max(0.0);
+            let over = (from - p.y).max(p.y - 1.35).max(0.0);
             k.min(smoothstep(0.2, 0.52, aside.hypot(over)))
         })
     }

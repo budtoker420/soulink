@@ -7,9 +7,10 @@
 //! it has pools of light with darker stretches between them; corridors get
 //! none, and some rooms are left dark altogether (never the one the player
 //! arrives in, nor a boss's or a sub-boss's), so that whole stretches of a
-//! floor are only seen by a light the player brings. A torch never hangs on a door, beside one, or on a secret door, and
-//! never in a secret room (its light would show through the walls and give
-//! the room away). Secret doors count as plain wall when torches are spread
+//! floor are only seen by a light the player brings. A torch never hangs on
+//! a door, beside one, or on a secret door, nor where a lever or the slit of
+//! a trap is, and never in a secret room (its light would show through the
+//! walls and give the room away). Secret doors count as plain wall when torches are spread
 //! out, so where the torches hang says nothing about where one is.
 
 use std::f32::consts::TAU;
@@ -23,6 +24,7 @@ use engine::{
 use crate::{
     actors::{self, ModelSet},
     fire::{Flame, Seen},
+    grid::TileGrid,
     models::{Model, SCONCE_FLAME_BASE},
     rng::Rng,
     world::FOG_END,
@@ -118,6 +120,7 @@ impl Torch {
 pub fn place(floor: &Floor, seed: u64) -> Vec<Torch> {
     let mut rng = Rng::for_floor(seed, floor.depth, SALT);
     let mut torches = Vec::new();
+    let fitted = floor.fittings();
     let always_lit = [
         floor.room_index_at(floor.entrance.0, floor.entrance.1),
         floor.boss_room,
@@ -128,7 +131,9 @@ pub fn place(floor: &Floor, seed: u64) -> Vec<Torch> {
         for y in room.y..room.y + room.h {
             for x in room.x..room.x + room.w {
                 for wall in STEPS {
-                    if hangs(floor, (x, y), wall, room.w.min(room.h)) {
+                    if hangs(floor, (x, y), wall, room.w.min(room.h))
+                        && !fitted.contains(&((x, y), wall))
+                    {
                         spots.push(Torch {
                             tile: (x, y),
                             wall,
@@ -187,8 +192,8 @@ pub fn place(floor: &Floor, seed: u64) -> Vec<Torch> {
 
 /// Whether a torch may hang on the wall one `wall` step from room tile
 /// `tile`: the tile is plain floor, the wall is solid (a secret door counts
-/// as solid), there is no door beside it along the wall, and in a room at
-/// least `narrow` tiles across it is not tucked into a corner.
+/// as solid), there is no door beside it along the wall, open or shut, and
+/// in a room at least `narrow` tiles across it is not tucked into a corner.
 fn hangs(floor: &Floor, tile: (u32, u32), wall: (i32, i32), narrow: u32) -> bool {
     let (x, y) = (tile.0 as i32, tile.1 as i32);
     if floor.tile(x, y) != Tile::Floor {
@@ -200,7 +205,8 @@ fn hangs(floor: &Floor, tile: (u32, u32), wall: (i32, i32), narrow: u32) -> bool
     }
     // Along the wall, both ways.
     for (ax, ay) in [(-wall.1, wall.0), (wall.1, -wall.0)] {
-        if floor.tile(wx + ax, wy + ay) == Tile::Door {
+        let beside = floor.tile(wx + ax, wy + ay);
+        if beside == Tile::Door || beside.is_shut_door() {
             return false;
         }
         if narrow >= 3 && !floor.tile(x + ax, y + ay).is_walkable() {

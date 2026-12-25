@@ -132,6 +132,7 @@ pub struct Live {
     explored: Explored,
     portal: Option<Portal>,
     deeds: u64,
+    doors: crate::doors::Doors,
 }
 
 /// The floor a visit to [Town] by waystone was made from: the one at the
@@ -324,6 +325,7 @@ impl World {
             explored: self.explored.clone(),
             portal: self.portal.take(),
             deeds: self.deeds,
+            doors: std::mem::take(&mut self.doors),
         }
     }
 
@@ -344,6 +346,7 @@ impl World {
         self.explored = live.explored;
         self.portal = live.portal;
         self.deeds = live.deeds;
+        self.doors = live.doors;
         self.particles.clear();
         // An arrival like any other: the floor's name goes up again.
         self.on_floor_for = 0.0;

@@ -110,6 +110,12 @@ pub enum Used {
     /// Turned to one of the honest keepers, who will not trade with a
     /// Thief.
     TurnedAway(Role),
+    /// Pulled the lever that is worked from this tile.
+    PulledLever(u32, u32),
+    /// Took the bar off the door on this tile.
+    Unbarred(u32, u32),
+    /// Tried the shut door on this tile, which does not open from here.
+    Held(u32, u32),
 }
 
 /// Where the player is bound while [`Phase::Leaving`] fades the floor out.
@@ -221,6 +227,8 @@ pub struct World {
     /// How many secret rooms an elixir has found on this floor: each takes
     /// its coin from a stream of its own.
     pub(crate) deeds: u64,
+    /// The gates and barred doors on this floor that are on their way open.
+    pub(crate) doors: crate::doors::Doors,
     /// What this floor was like as it was made: what a save measures its
     /// changes from.
     pub(crate) made: crate::save::world::AsMade,
@@ -333,6 +341,7 @@ impl World {
             smuggler: ShopScreen::of(crate::shop::Keeper::Smuggler),
             trainer: TrainerScreen::new(),
             deeds: 0,
+            doors: crate::doors::Doors::default(),
             made,
             session: crate::menu::Session::default(),
             discord: crate::presence::Link::default(),
@@ -756,7 +765,8 @@ impl World {
     /// The use key, first that applies: take the item on the floor in reach,
     /// open the chest in reach, step into the portal in reach, deal with
     /// whoever of the townsfolk is in reach, take the stairs if standing on
-    /// them, search the wall the player is facing for a secret door.
+    /// them, pull the lever or take the bar off the door in reach, search
+    /// the wall the player is facing for a secret door.
     pub fn use_key(&mut self) -> Used {
         if self.phase != Phase::Playing {
             return Used::Nothing;
@@ -774,6 +784,9 @@ impl World {
             self.travel = Travel::Stairs;
             self.phase = Phase::Leaving { t: 0.0 };
             return Used::Stairs;
+        }
+        if let Some(used) = self.use_door() {
+            return used;
         }
         let facing = interact::facing_tile(
             &self.floor,
@@ -816,6 +829,7 @@ impl World {
         self.portal = None;
         self.dealing = None;
         self.deeds = 0;
+        self.doors = crate::doors::Doors::default();
         // The town is the same on every run, torches and all.
         let seed = if in_town { 0 } else { self.run.seed };
         self.torches = torches::place(&self.floor, seed);
@@ -1282,6 +1296,7 @@ impl World {
             }
         }
         if matches!(self.phase, Phase::Playing | Phase::Arriving { .. }) {
+            self.tick_doors(dt);
             self.look_around();
         }
         self.tick_particles(used, dt);
@@ -1314,7 +1329,7 @@ impl World {
     }
 
     /// What the map shows of this floor: what has been seen, the player,
-    /// the chests, an open portal, and in [Town] its people.
+    /// the chests, the levers, an open portal, and in [Town] its people.
     fn map_view(&self) -> map_ui::MapView<'_, Floor> {
         map_ui::MapView {
             grid: &self.floor,
@@ -1323,6 +1338,7 @@ impl World {
             forward: self.player.forward(),
             chests: &self.combat.chests,
             portal: self.portal.as_ref().map(|p| p.pos),
+            levers: self.doors.marks(&self.floor),
             people: self.town.as_ref().map_or(&[], |t| t.npcs.as_slice()),
         }
     }
@@ -1340,7 +1356,7 @@ impl World {
             return Some(prompt);
         }
         if !self.on_stairs() {
-            return None;
+            return self.door_prompt();
         }
         Some(if self.combat.boss_alive() {
             "The way down is sealed".to_string()
@@ -1461,6 +1477,7 @@ impl World {
             );
         }
         decor::draw(scene, models, &self.combat.props, p);
+        crate::doors::draw(scene, models, &self.floor, &self.doors, p);
         if let Some(town) = &self.town {
             for npc in &town.npcs {
                 town_art::draw_npc(scene, models, npc, p, self.time);

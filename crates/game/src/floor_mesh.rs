@@ -4,6 +4,10 @@
 //! along world Z, with +Y up. Every walkable tile gets a floor and a ceiling
 //! quad; wall quads go only on faces between a walkable tile and a blocking one,
 //! so solid rock and hidden secret doors cost nothing and look identical.
+//!
+//! A gate or a barred door still shut blocks, but is built as the open
+//! doorway it will be, with no leaf in it: its leaf is a model that swings
+//! ([`crate::doors`]).
 
 use dungeon::Tile;
 use engine::{
@@ -610,25 +614,31 @@ pub fn build_finished(
 ) -> MeshData {
     let mut mesh = MeshData::default();
     let rock = Rock::new(grid, torches, &finish);
+    let doorway = |x: i32, y: i32| {
+        let tile = grid.tile(x, y);
+        tile == Tile::Door || tile.is_shut_door()
+    };
+    // Whether a tile is stone: a door that is shut is a way through.
+    let solid = |x: i32, y: i32| grid.blocks(x, y) && !doorway(x, y);
     let (w, h) = grid.size();
     for ty in 0..h as i32 {
         for tx in 0..w as i32 {
             let tile = grid.tile(tx, ty);
-            if !tile.is_walkable() {
+            if solid(tx, ty) {
                 continue;
             }
             let corner = Vec3::new(tx as f32, 0.0, ty as f32);
             let (fx, fz) = (tx as f32, ty as f32);
             let made = finish(tx, ty);
             let shade = made.tint * jitter(tx, ty, 1);
-            let is_door = tile == Tile::Door;
+            let is_door = doorway(tx, ty);
 
             // Floor and ceiling, each darker towards its corners by the walls
             // that meet there, and either side of a beam overhead.
             let walls_at = |cx: i32, cz: i32| {
                 [(cx - 1, cz - 1), (cx, cz - 1), (cx - 1, cz), (cx, cz)]
                     .iter()
-                    .filter(|&&(x, z)| grid.blocks(x, z))
+                    .filter(|&&(x, z)| solid(x, z))
                     .count() as f32
             };
             let corners = |k: f32| {
@@ -688,15 +698,16 @@ pub fn build_finished(
                 );
             }
             // An open door's leaf lies back against one side of the passage,
-            // hinged behind the frame of one of its mouths.
-            let leaf = is_door.then(|| tile_hash(tx, ty, 20));
+            // hinged behind the frame of one of its mouths. (Not one that
+            // is hung as a model.)
+            let leaf = (is_door && !grid.hung(tx, ty)).then(|| tile_hash(tx, ty, 20));
             let mut leaf_done = false;
 
             for (i, side) in SIDES.iter().enumerate() {
                 let (nx, ny) = (tx + side.dx, ty + side.dy);
                 let left = corner + side.left;
                 let right = corner + side.right;
-                if grid.blocks(nx, ny) {
+                if solid(nx, ny) {
                     if is_door {
                         // The passage's stone sides.
                         let tint = made.tint * jitter(tx, ty, 10 + i as u32);
@@ -715,7 +726,7 @@ pub fn build_finished(
                             let mouth = |k: usize| {
                                 let s = &SIDES[k];
                                 let (mx, my) = (tx + s.dx, ty + s.dy);
-                                !grid.blocks(mx, my) && grid.tile(mx, my) != Tile::Door
+                                !solid(mx, my) && !doorway(mx, my)
                             };
                             let (at_left, at_right) = (mouth((i + 3) % 4), mouth((i + 1) % 4));
                             if at_left || at_right {
@@ -738,7 +749,7 @@ pub fn build_finished(
                             (x as i32, y as i32) == (tx, ty) && step == (side.dx, side.dy)
                         });
                         let corners = [(i + 3) % 4, (i + 1) % 4]
-                            .map(|k| grid.blocks(tx + SIDES[k].dx, ty + SIDES[k].dy));
+                            .map(|k| solid(tx + SIDES[k].dx, ty + SIDES[k].dy));
                         push_shaded_wall(
                             &mut mesh,
                             [left, right],
@@ -749,7 +760,7 @@ pub fn build_finished(
                             rough,
                         );
                     }
-                } else if is_door && grid.tile(nx, ny) != Tile::Door {
+                } else if is_door && !doorway(nx, ny) {
                     // The stone over the opening, facing out of the doorway
                     // towards the neighbouring tile, in line with the wall
                     // either side; and the timber frame round the mouth.
@@ -767,8 +778,8 @@ pub fn build_finished(
                         ],
                     );
                     let posts = [
-                        grid.blocks(tx + SIDES[(i + 3) % 4].dx, ty + SIDES[(i + 3) % 4].dy),
-                        grid.blocks(tx + SIDES[(i + 1) % 4].dx, ty + SIDES[(i + 1) % 4].dy),
+                        solid(tx + SIDES[(i + 3) % 4].dx, ty + SIDES[(i + 3) % 4].dy),
+                        solid(tx + SIDES[(i + 1) % 4].dx, ty + SIDES[(i + 1) % 4].dy),
                     ];
                     push_door_frame(&mut mesh, left, right, posts);
                 }
