@@ -2384,8 +2384,19 @@ fn worked_up(who: impl Into<Figure>, feat: Feat) -> Pose {
             ..stand(who)
         },
         (_, Feat::Lob) => worked_up(who, Feat::Spell),
-        // STAND-IN: gathered to blink, the moment before it is gone.
-        (_, Feat::Blink) => worked_up(who, Feat::Spell),
+        // Balled up on its haunches as small as it goes, its arms folded in
+        // and its chin tucked down, the crown of its head to the player.
+        (EnemyKind::Imp, Feat::Blink) => Pose {
+            bow: 0.62,
+            nod: 0.45,
+            arms: [limb(0.7, 0.6, 1.7), limb(0.6, 0.65, 1.8)],
+            legs: [limb(1.4, 0.2, 2.1); 2],
+            lift: 0.15 * BALLED_SINK,
+            squash: 0.85,
+            ..stand(who)
+        },
+        // Nothing else blinks: crouched, as if it were about to charge.
+        (_, Feat::Blink) => gathered(who),
         // Going round over his head at the end of a raised left arm, that
         // shoulder turned back and the cleaver held out against the pull.
         (_, Feat::Hook) => Pose {
@@ -2488,8 +2499,20 @@ fn let_go(who: impl Into<Figure>, feat: Feat) -> Pose {
             ..stand(who)
         },
         (_, Feat::Lob) => let_go(who, Feat::Spell),
-        // STAND-IN: just out of a blink, where it has come out.
-        (_, Feat::Blink) => let_go(who, Feat::Spell),
+        // Here it is: up on the toes of one foot with the other kicked out
+        // at the player, both arms flung up wide and its head thrown back,
+        // laughing.
+        (EnemyKind::Imp, Feat::Blink) => Pose {
+            pitch: 0.06,
+            roll: 0.1,
+            bow: -0.16,
+            nod: -0.4,
+            arms: [limb(0.0, 2.3, 0.3), limb(0.0, 2.0, 0.45)],
+            legs: [limb(0.15, 0.1, 0.3), limb(1.3, 0.35, 0.75)],
+            ..stand(who)
+        },
+        // Nothing else blinks, and would only be standing there.
+        (_, Feat::Blink) => stand(who),
         // Flung out along his arm, all of him turned in behind it.
         (_, Feat::Hook) => Pose {
             advance: 0.12,
@@ -2615,11 +2638,78 @@ fn going_back(enemy: &Enemy) -> bool {
     (enemy.pos - enemy.prev_pos).dot(enemy.facing()) < 0.0
 }
 
+/// The share of a blink's windup by which one is balled up for it, and from
+/// which it is squeezed smaller still.
+const BALLED: f32 = 0.45;
+const SQUEEZED: f32 = 0.7;
+/// Its height as it goes, and as it comes out again, as a share of what it
+/// has balled up.
+const GONE_SMALL: f32 = 0.55;
+/// How far an imp's hips sink when it balls up, in tiles. A squash leaves
+/// that as it was, and would put the feet through the floor, so it is
+/// lifted by the share of this that it is squashed by.
+const BALLED_SINK: f32 = 0.057;
+/// Seconds after coming out of a blink by which it has sprung open, by which
+/// it is down again from the hop it comes out with, and by which it has had
+/// its laugh and begins to settle.
+const SPRUNG_OPEN: f32 = 0.07;
+const HOPPED: f32 = 0.18;
+const LAUGHED: f32 = 0.2;
+/// How high that hop is, in tiles.
+const BLINK_HOP: f32 = 0.06;
+/// Seconds it takes over all of that, for a kind that has no blink of its
+/// own, should one ever be spent after one.
+const STAND_IN_BLINK: f32 = 0.35;
+
+/// Balled up to blink and squeezed `k` of the way (0 to 1) down to nothing,
+/// or as near as it comes.
+fn balled(who: impl Into<Figure>, k: f32) -> Pose {
+    let mut pose = worked_up(who, Feat::Blink);
+    let lost = pose.squash * (1.0 - GONE_SMALL) * k;
+    pose.squash -= lost;
+    pose.lift += BALLED_SINK * lost;
+    pose
+}
+
+/// Gathering itself to blink, `p` of the way (0 to 1): snatched in on
+/// itself, held there quaking, and squeezed smaller until it is gone at 1.
+/// It never opens out of that where it was: it does so where it comes out.
+fn vanishing(who: impl Into<Figure>, from: Pose, p: f32, clock: f32) -> Pose {
+    let who: Figure = who.into();
+    let k = ((p - SQUEEZED) / (1.0 - SQUEEZED)).clamp(0.0, 1.0);
+    let tight = smooth(p / BALLED);
+    let mut pose = from.mix(balled(who, k * k), tight);
+    pose.roll += 0.05 * tight * (clock * 62.0).sin();
+    pose
+}
+
+/// Out of a blink for `t` seconds: sprung open out of the ball it went as
+/// with a hop, stretched past its height for a moment, shaking with
+/// laughter, and back to `to` as it is done being spent.
+fn popped_out(who: impl Into<Figure>, to: Pose, t: f32) -> Pose {
+    let who: Figure = who.into();
+    let t = t.max(0.0);
+    let spent = who.kind.blink().map_or(STAND_IN_BLINK, |b| b.recover);
+    let mut jeer = let_go(who, Feat::Blink);
+    let shaking = (t * 58.0).sin();
+    jeer.bow += 0.05 * shaking;
+    jeer.nod -= 0.08 * shaking;
+    let mut pose = balled(who, 1.0).mix(jeer, smooth(t / SPRUNG_OPEN));
+    let hop = (PI * (t / HOPPED).min(1.0)).sin();
+    pose.lift += BLINK_HOP * hop;
+    pose.squash += 0.14 * hop;
+    pose.mix(to, smooth((t - LAUGHED) / (spent - LAUGHED).max(0.01)))
+}
+
 /// Working up to `feat`, `p` of the way (0 to 1): raised, held there
-/// shaking with it, and let go so that it arrives at 1.
+/// shaking with it, and let go so that it arrives at 1. (One that blinks is
+/// gone at 1 instead: see [`vanishing`].)
 fn performing(who: impl Into<Figure>, from: Pose, feat: Feat, p: f32, clock: f32) -> Pose {
     let who: Figure = who.into();
     let p = p.clamp(0.0, 1.0);
+    if feat == Feat::Blink {
+        return vanishing(who, from, p, clock);
+    }
     let up = smooth(p / FEAT_UP);
     let mut pose = if feat == Feat::Lob {
         // Down for the fire first, and then back with it.
@@ -3185,6 +3275,10 @@ pub fn pose_of(enemy: &Enemy, time: f32, seed: usize) -> Pose {
                 let since = enemy.since_feat().map_or(t, |(_, since)| since);
                 dragging(who, stand(who), since, length, clock)
             }
+            Some(Feat::Blink) => {
+                let since = enemy.since_feat().map_or(t, |(_, since)| since);
+                popped_out(who, stand(who), since)
+            }
             Some(feat) => spent(who, stand(who), feat, t),
             None if kind == EnemyKind::Spider => springing(t),
             None => recovering(who, rest(who), t),
@@ -3209,7 +3303,7 @@ pub fn pose_of(enemy: &Enemy, time: f32, seed: usize) -> Pose {
 }
 
 /// The poses [`named`] knows.
-pub const POSE_NAMES: [&str; 36] = [
+pub const POSE_NAMES: [&str; 38] = [
     "stand",
     "walk",
     "stride",
@@ -3242,6 +3336,8 @@ pub const POSE_NAMES: [&str; 36] = [
     "scoop",
     "lob-up",
     "lob",
+    "blink-up",
+    "blink",
     "hook-up",
     "hook",
     "haul",
@@ -3259,8 +3355,9 @@ pub const POSE_NAMES: [&str; 36] = [
 /// the player; `sidle` a spider circling to its right and `spring` its
 /// spring back from a bite, for which any other kind walks and follows
 /// through; `back` is going backwards, and `scoop`, `lob-up` and `lob` an
-/// imp's throw from first to last; `hook-up` and `hook` the gaoler's hook
-/// whirled and let go; `haul` and `drag` it being hauled in with the
+/// imp's throw from first to last; `blink-up` and `blink` an imp gathered
+/// in to blink and flung open where it comes out; `hook-up` and `hook` the
+/// gaoler's hook whirled and let go; `haul` and `drag` it being hauled in with the
 /// player on it, and with nothing.
 pub fn named(who: impl Into<Figure>, name: &str) -> Option<Pose> {
     let who: Figure = who.into();
@@ -3306,6 +3403,8 @@ pub fn named(who: impl Into<Figure>, name: &str) -> Option<Pose> {
         "scoop" => scooping(who),
         "lob-up" => worked_up(who, Feat::Lob),
         "lob" => let_go(who, Feat::Lob),
+        "blink-up" => worked_up(who, Feat::Blink),
+        "blink" => let_go(who, Feat::Blink),
         "hook-up" => worked_up(who, Feat::Hook),
         "hook" => let_go(who, Feat::Hook),
         "haul" => hauling(who, true, 0.0, 0.0),
@@ -4312,6 +4411,11 @@ mod tests {
                 assert_ne!(up, ready, "{kind:?} {feat:?}");
                 assert_ne!(up, drawn_back(kind), "{kind:?} {feat:?}: as a blow");
                 assert_ne!(up, off, "{kind:?} {feat:?}");
+                if feat == Feat::Blink {
+                    // Gone and out again, and not through one into the
+                    // other: it has a test of its own.
+                    continue;
+                }
                 // From rest, to where it comes off, to rest again.
                 assert_eq!(performing(kind, ready, feat, 0.0, 0.0), ready);
                 let end = performing(kind, ready, feat, 1.0, 0.0);
@@ -4504,6 +4608,10 @@ mod tests {
                 Mind::Performing {
                     feat: Feat::Hook,
                     t: 0.4,
+                },
+                Mind::Performing {
+                    feat: Feat::Blink,
+                    t: 0.2,
                 },
                 Mind::Hauling { t: 0.0 },
                 Mind::Hauling { t: 100.0 },
@@ -5039,6 +5147,121 @@ mod tests {
         assert!((0.7..1.1).contains(&alive));
         assert!(glow(&lobbing(1.0)) > 1.5 * alive);
         assert!(glow(&enemy(EnemyKind::Imp, Mind::Dying { t: DEATH_TIME })) == 0.0);
+    }
+
+    /// How high the highest and the lowest points of an imp are in `pose`,
+    /// and how far apart its wrists are.
+    fn imp_size(pose: &Pose) -> (f32, f32, f32) {
+        static PARTS: std::sync::OnceLock<Vec<Vec<Vec3>>> = std::sync::OnceLock::new();
+        let parts = PARTS.get_or_init(|| {
+            let cut = models::build_parts(Model::Imp, false).unwrap();
+            cut.iter()
+                .map(|m| m.vertices.iter().map(|v| v.position.into()).collect())
+                .collect()
+        });
+        let j = joints_of(EnemyKind::Imp);
+        let at = part_transforms(&j, pose);
+        let (mut top, mut low) = (f32::MIN, f32::MAX);
+        for (points, m) in parts.iter().zip(&at) {
+            for &p in points {
+                let y = m.transform_point3(p).y;
+                (top, low) = (top.max(y), low.min(y));
+            }
+        }
+        let hands = [0, 1].map(|side| at[part::forearm(side)].transform_point3(j.arms[side][2]));
+        (top, low, hands[0].distance(hands[1]))
+    }
+
+    #[test]
+    fn an_imp_balls_up_to_blink_and_that_is_neither_its_swipe_nor_its_lob() {
+        let kind = EnemyKind::Imp;
+        let ready = stand(kind);
+        let windup = kind.blink().unwrap().windup;
+        let going = |p: f32| {
+            let mind = Mind::Performing {
+                feat: Feat::Blink,
+                t: p * windup,
+            };
+            pose_of(&enemy(kind, mind), 0.0, 0)
+        };
+        assert_eq!(going(0.0), ready);
+        // Lower than it stands, and than either of the others, with both
+        // hands held in where they raise one high.
+        let up = worked_up(kind, Feat::Blink);
+        let (top, _, _) = imp_size(&up);
+        assert!(top < 0.75 * imp_size(&ready).0, "{top}");
+        for other in [drawn_back(kind), worked_up(kind, Feat::Lob)] {
+            assert!(top < 0.65 * imp_size(&other).0, "{top}");
+            assert!(wrist(kind, &up).y < wrist(kind, &other).y - 0.15);
+        }
+        // In on itself by half way, and only ever smaller from there until
+        // it is gone: it does not open out where it was.
+        let mut last = imp_size(&going(0.5)).0;
+        assert!((last - top).abs() < 0.03, "{last} and {top}");
+        for i in 6..=10 {
+            let (now, _, _) = imp_size(&going(i as f32 / 10.0));
+            assert!(now < last + 0.01, "{i}: {now} after {last}");
+            last = now;
+        }
+        assert!(last < 0.65 * top, "{last} from {top}");
+    }
+
+    #[test]
+    fn an_imp_springs_out_of_a_blink_jeering_and_is_done_as_it_is_spent() {
+        let kind = EnemyKind::Imp;
+        let ready = stand(kind);
+        let recover = kind.blink().unwrap().recover;
+        // `since` seconds after it came out, as the fight counts them.
+        let out = |since: f32| {
+            let mut e = enemy(kind, Mind::Chasing);
+            e.after = Some(Feat::Blink);
+            e.mind = Mind::Recovering {
+                t: e.stats.recover - recover + since,
+            };
+            pose_of(&e, 0.0, 0)
+        };
+        let (tall, _, narrow) = imp_size(&ready);
+        // It comes out as small as it went.
+        let gone = performing(kind, ready, Feat::Blink, 1.0, 0.0);
+        let (went, came) = (imp_size(&gone).0, imp_size(&out(0.0)).0);
+        assert!((went - came).abs() < 0.01, "{went} and {came}");
+        // Then all at once it is bigger than it stands, hands up and wide,
+        // and its head back.
+        for since in [SPRUNG_OPEN, 0.5 * (SPRUNG_OPEN + LAUGHED), LAUGHED] {
+            let pose = out(since);
+            let (top, _, wide) = imp_size(&pose);
+            assert!(top > tall + 0.08, "{since}: {top} from {tall}");
+            assert!(wide > narrow + 0.15, "{since}: {wide} from {narrow}");
+            assert!(pose.nod + pose.bow < ready.nod + ready.bow - 0.3);
+        }
+        // Not a lob let go, and not a reel.
+        let jeer = let_go(kind, Feat::Blink);
+        assert!(imp_size(&jeer).0 > imp_size(&let_go(kind, Feat::Lob)).0 + 0.03);
+        assert!(jeer.nod < reeling(kind).nod - 0.6);
+        // Back to its stand as it is free to go, without a jump on the way.
+        let mut last = out(LAUGHED);
+        for i in 1..=15 {
+            let now = out(LAUGHED + (recover - LAUGHED) * i as f32 / 15.0);
+            assert!(wrist(kind, &now).distance(wrist(kind, &last)) < 0.08, "{i}");
+            last = now;
+        }
+        assert!(wrist(kind, &last).distance(wrist(kind, &ready)) < 1e-3);
+        assert!((imp_size(&last).0 - tall).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_blinking_imp_stays_out_of_the_floor() {
+        let kind = EnemyKind::Imp;
+        let ready = stand(kind);
+        for i in 0..=20 {
+            let k = i as f32 / 20.0;
+            let going = performing(kind, ready, Feat::Blink, k, 0.0);
+            let coming = popped_out(kind, ready, k * STAND_IN_BLINK);
+            for (what, pose) in [("going", going), ("coming", coming)] {
+                let (_, low, _) = imp_size(&pose);
+                assert!(low > -0.02, "{what} {k}: {low}");
+            }
+        }
     }
 
     #[test]

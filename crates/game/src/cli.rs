@@ -141,7 +141,8 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
                         is used; and for a spider sidle, circling, and
                         spring, springing back from its bite; back is going
                         backwards, and scoop, lob-up and lob an imp's
-                        throw); without
+                        throw, and blink-up and blink one gathered in to
+                        blink and flung open where it comes out); without
                         --model, with --swing: picture an active skill instead of a
                         swing (whirl, war-cry, volley, piercing-shot, nova,
                         blink, palm-strike, iron-body, master-stroke,
