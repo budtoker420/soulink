@@ -19,9 +19,6 @@
 //! way: the character is reckoned again without it ([`without`]), and
 //! whatever comes out different is its doing.
 
-// Until the game puts the screen up: the seam is laid first.
-#![allow(dead_code)]
-
 use crate::{
     bestiary::{self, Rank},
     combat::{
@@ -1165,9 +1162,9 @@ fn turns(armour: u32, depth: u32) -> u32 {
 fn value_of(ch: &Character, stat: Stat) -> (String, f32) {
     let rate = |per_second: f32| {
         let text = if per_second < 2.0 {
-            format!("{per_second:.2} a second")
+            format!("{per_second:.2}/s")
         } else {
-            format!("{per_second:.1} a second")
+            format!("{per_second:.1}/s")
         };
         (text, per_second)
     };
@@ -1235,9 +1232,12 @@ struct Reckoned {
     line: Line,
     /// Which of the line's parts count only some of the time.
     sometimes: Vec<usize>,
-    /// What the parts that always count come to.
+    /// What the parts that always count come to. The tests set it against
+    /// the fight's.
+    #[cfg_attr(not(test), allow(dead_code))]
     tally: f32,
     /// The fight's own figure for the same thing.
+    #[cfg_attr(not(test), allow(dead_code))]
     engine: f32,
 }
 
@@ -1625,7 +1625,7 @@ fn reckon(ch: &Character, depth: u32, keys: &[Key]) -> Vec<Reckoned> {
             Origin::Rule,
             "Everyone",
             HEALTH_REGEN,
-            format!("{HEALTH_REGEN:.2} a second"),
+            format!("{HEALTH_REGEN:.2}/s"),
             None,
         );
         t.times(
@@ -1655,7 +1655,7 @@ fn reckon(ch: &Character, depth: u32, keys: &[Key]) -> Vec<Reckoned> {
             Origin::Rule,
             "Everyone",
             MANA_REGEN,
-            format!("{MANA_REGEN:.1} a second"),
+            format!("{MANA_REGEN:.1}/s"),
             None,
         );
         t.shares(&givers, true, |e| match e {
@@ -1673,7 +1673,7 @@ fn reckon(ch: &Character, depth: u32, keys: &[Key]) -> Vec<Reckoned> {
             Origin::Rule,
             "Everyone",
             STAMINA_REGEN,
-            format!("{STAMINA_REGEN:.1} a second"),
+            format!("{STAMINA_REGEN:.1}/s"),
             None,
         );
         t.times(

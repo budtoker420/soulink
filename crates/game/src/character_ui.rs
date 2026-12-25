@@ -16,9 +16,6 @@
 //! without a window; so is the input ([`CharacterScreen::update`] over a
 //! [`SheetInput`]).
 
-// Until the game puts the screen up: the seam is laid first.
-#![allow(dead_code)]
-
 use std::cell::Cell;
 
 use engine::{Color, InputState, KeyCode, MouseButton, Ui, glam::Vec2};
