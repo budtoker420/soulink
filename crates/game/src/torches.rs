@@ -120,7 +120,7 @@ impl Torch {
 pub fn place(floor: &Floor, seed: u64) -> Vec<Torch> {
     let mut rng = Rng::for_floor(seed, floor.depth, SALT);
     let mut torches = Vec::new();
-    let fitted = floor.fittings();
+    let fitted: Vec<_> = floor.fittings().into_iter().map(|f| f.face).collect();
     let always_lit = [
         floor.room_index_at(floor.entrance.0, floor.entrance.1),
         floor.boss_room,

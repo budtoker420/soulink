@@ -43,7 +43,7 @@ const HOLLOW: f32 = 0.55;
 pub const LINES: [f32; 7] = [0.0, 0.17, 0.34, 0.5, 0.66, 0.83, 1.0];
 
 /// How high up its wall a torch begins, and whatever else is fixed to one:
-/// a lever's arm hangs low, and nobody says how high a slit is cut.
+/// a lever's arm hangs low.
 const TORCH_FROM: f32 = 0.7;
 const FITTING_FROM: f32 = 0.3;
 
@@ -113,21 +113,13 @@ impl Rock {
             middle + Vec2::new(dx as f32, dz as f32) * 0.5
         };
         let hung = torches.iter().map(|t| (foot(t), TORCH_FROM));
-        let fitted = grid.fittings();
-        let fitted = fitted.iter().map(|f| (foot(f), FITTING_FROM));
+        let fitted = grid.fittings().into_iter();
+        let fitted = fitted.map(|f| (f.foot, FITTING_FROM));
         Rock {
             corners,
             across,
             fixed: hung.chain(fitted).collect(),
         }
-    }
-
-    /// The same rock, keeping its walls flat over each of `feet` too (the
-    /// foot of a wall) as it does behind a torch: round a trap's slit.
-    pub fn flat_at(mut self, feet: &[Vec2]) -> Self {
-        self.fixed
-            .extend(feet.iter().map(|&foot| (foot, FITTING_FROM)));
-        self
     }
 
     /// The rock about a point on the ground, eased between its corners.

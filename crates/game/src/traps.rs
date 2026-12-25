@@ -122,6 +122,14 @@ fn slab(trap: &DartTrap) -> Vec2 {
     tile_centre(signed(trap.plate)) + way(trap.against) * (0.5 - PLATE_HALF)
 }
 
+/// The middle of the slit of `trap`, on the face of the wall, in line with
+/// the middle of the slab.
+pub fn mouth(trap: &DartTrap) -> Vec2 {
+    let (dir, wall) = (way(trap.dir), tile_centre(signed(trap.slit)));
+    let to = slab(trap) - wall;
+    wall + dir * 0.5 + (to - dir * to.dot(dir))
+}
+
 impl Trap {
     /// `at` as it is on the floor at `depth`, freshly laid.
     pub fn new(at: DartTrap, depth: u32) -> Self {
@@ -153,12 +161,9 @@ impl Trap {
         way(self.at.dir)
     }
 
-    /// The middle of its slit, on the face of the wall, in line with the
-    /// middle of the slab.
+    /// The middle of its slit: see [`mouth`].
     pub fn mouth(&self) -> Vec2 {
-        let (dir, wall) = (self.dir(), tile_centre(signed(self.at.slit)));
-        let to = self.slab() - wall;
-        wall + dir * 0.5 + (to - dir * to.dot(dir))
+        mouth(&self.at)
     }
 
     /// Whether a step on its plate would spring it.
@@ -1653,19 +1658,22 @@ mod tests {
             assert!(Vec2::new(at.x, at.z).distance(trap.mouth()) < 1e-5);
         }
         // The rock of a cave keeps flat round one, so that it is not grown
-        // over: the floor's own traps as it is made, and any other spot
-        // it is told of.
-        let floor = room();
-        let trap = Trap::new(ROOM, 11);
+        // over: from end to end of it, in the middle of its tile or to one
+        // side.
         let finish = |_: i32, _: i32| crate::strata::finish(11, None);
-        let at = trap.mouth();
-        let p = Vec3::new(at.x, actors::SHOT_HEIGHT, at.y);
-        assert_eq!(crate::rock::Rock::new(&floor, &[], finish).bend(p), p);
-        let mut bare = room();
-        bare.traps.clear();
-        let rock = crate::rock::Rock::new(&bare, &[], finish);
-        assert!(rock.bend(p).distance(p) > 0.01);
-        assert_eq!(rock.flat_at(&[at]).bend(p), p);
+        for floor in [room(), passage()] {
+            let at = Trap::new(floor.traps[0], 11).mouth();
+            let mut bare = floor.clone();
+            bare.traps.clear();
+            let rock = |floor: &Floor| crate::rock::Rock::new(floor, &[], finish);
+            let mut bent = 0.0f32;
+            for (up, along) in [(0.0, 0.0), (0.07, 0.12), (-0.07, -0.12), (0.0, 0.12)] {
+                let p = Vec3::new(at.x, actors::SHOT_HEIGHT + up, at.y + along);
+                assert_eq!(rock(&floor).bend(p), p);
+                bent = bent.max(rock(&bare).bend(p).distance(p));
+            }
+            assert!(bent > 0.01, "{bent}");
+        }
     }
 
     #[test]

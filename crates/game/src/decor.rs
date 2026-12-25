@@ -561,7 +561,7 @@ impl<'a> Placer<'a> {
             torches: torches
                 .iter()
                 .map(|t| (t.tile, t.wall))
-                .chain(crate::grid::TileGrid::fittings(f))
+                .chain(crate::grid::TileGrid::fittings(f).iter().map(|f| f.face))
                 .map(|((x, y), wall)| ((x as i32, y as i32), wall))
                 .collect(),
             props: Vec::new(),
@@ -589,14 +589,10 @@ impl<'a> Placer<'a> {
                 }
             }
         }
-        // A plate is kept clear, to be seen and to be stepped on, and
-        // nothing is hung or stood over the slit.
+        // A plate is kept clear, to be seen and to be stepped on.
         for trap in &f.traps {
             let i = p.idx(trap.plate.0 as i32, trap.plate.1 as i32);
             p.taken[i] = true;
-            let (dx, dy) = trap.dir;
-            let before = (trap.slit.0 as i32 + dx, trap.slit.1 as i32 + dy);
-            p.torches.insert((before, (-dx, -dy)));
         }
         // And where the rest of a pack starts, which no spawn says.
         for (x, y) in crate::combat::Combat::starts(f, seed) {

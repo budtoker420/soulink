@@ -2,6 +2,7 @@
 //! generated [`dungeon::Floor`] and on small hand-drawn grids in tests alike.
 
 use dungeon::{Floor, Tile};
+use engine::glam::Vec2;
 
 pub trait TileGrid {
     /// Width and height in tiles.
@@ -22,13 +23,24 @@ pub trait TileGrid {
         self.tile(x, y).is_shut_door()
     }
 
-    /// The wall faces something other than a torch is fixed to, each as the
-    /// open tile before it and the step from that to its wall: a lever, the
-    /// slit of a dart trap. No torch hangs there, nothing gathers over
-    /// them, and rock is flat for them.
-    fn fittings(&self) -> Vec<((u32, u32), (i32, i32))> {
+    /// What is fixed to the walls other than torches: the levers, and the
+    /// slits of the dart traps. No torch hangs on a face that has one,
+    /// nothing gathers over it, and rock is flat for it.
+    fn fittings(&self) -> Vec<Fitting> {
         Vec::new()
     }
+}
+
+/// Something fixed to a wall: see [`TileGrid::fittings`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Fitting {
+    /// The wall face it is on: the open tile before it, and the step from
+    /// that to its wall.
+    pub face: ((u32, u32), (i32, i32)),
+    /// The foot of the wall under the middle of it, which need not be the
+    /// middle of the face: a slit is in line with its plate, and in a
+    /// passage that lies to one side.
+    pub foot: Vec2,
 }
 
 impl TileGrid for Floor {
@@ -47,14 +59,20 @@ impl TileGrid for Floor {
         }
     }
 
-    fn fittings(&self) -> Vec<((u32, u32), (i32, i32))> {
-        let levers = self.gates.iter().map(|g| (g.lever.at, g.lever.face));
+    fn fittings(&self) -> Vec<Fitting> {
+        let levers = self.gates.iter().map(|g| Fitting {
+            face: (g.lever.at, g.lever.face),
+            foot: crate::doors::mount(&g.lever),
+        });
         let slits = self.traps.iter().map(|t| {
             let before = (
                 t.slit.0.wrapping_add_signed(t.dir.0),
                 t.slit.1.wrapping_add_signed(t.dir.1),
             );
-            (before, (-t.dir.0, -t.dir.1))
+            Fitting {
+                face: (before, (-t.dir.0, -t.dir.1)),
+                foot: crate::traps::mouth(t),
+            }
         });
         levers.chain(slits).collect()
     }

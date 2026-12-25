@@ -173,7 +173,7 @@ fn step((dx, dy): (i32, i32)) -> Vec2 {
 }
 
 /// The foot of the wall face `lever` is on, under its middle.
-fn mount(lever: &Lever) -> Vec2 {
+pub fn mount(lever: &Lever) -> Vec2 {
     centre(lever.at) + 0.5 * step(lever.face)
 }
 
@@ -968,7 +968,8 @@ mod tests {
         });
         let kept: Vec<((u32, u32), (i32, i32))> =
             vec![((1, 2), (-1, 0)), ((4, 1), (0, -1)), ((7, 6), (0, 1))];
-        assert_eq!(crate::grid::TileGrid::fittings(&floor), kept);
+        let fitted = crate::grid::TileGrid::fittings(&floor);
+        assert_eq!(fitted.iter().map(|f| f.face).collect::<Vec<_>>(), kept);
         // Either side of each shut door, on the wall it is in.
         let beside: Vec<((u32, u32), (i32, i32))> = vec![
             ((5, 1), (1, 0)),

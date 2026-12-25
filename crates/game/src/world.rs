@@ -677,15 +677,12 @@ impl World {
                 let room = self.floor.room_index_at(x as u32, y as u32);
                 crate::strata::finish(depth, room.map(|i| themes[i]))
             };
-            let slits: Vec<Vec2> = self.combat.traps.iter().map(|t| t.mouth()).collect();
-            let mut mesh = floor_mesh::build_finished(&self.floor, &soot, &slits, finish);
+            let mut mesh = floor_mesh::build_finished(&self.floor, &soot, finish);
             // What has gathered on rock is bent with it, or a web would
             // hang off nothing.
             let first = mesh.vertices.len();
             decor::bake(&mut mesh, &self.litter);
-            crate::rock::Rock::new(&self.floor, &soot, finish)
-                .flat_at(&slits)
-                .bend_mesh(&mut mesh, first);
+            crate::rock::Rock::new(&self.floor, &soot, finish).bend_mesh(&mut mesh, first);
             mesh
         };
         renderer.add_static_mesh(gpu, &mesh);
