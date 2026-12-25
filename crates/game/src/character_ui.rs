@@ -31,7 +31,7 @@ use crate::{
     items::{Character, Item},
     pixel_art::{self, Inks},
     rest,
-    sheet::{Bonus, Group, Line, Origin, Part, Reach, Sheet, Tone},
+    sheet::{Bonus, Gift, Group, Line, Origin, Part, Reach, Sheet, Tone},
     shop_ui::{max_scroll, scroll_to_show},
     sigils, trim,
 };
@@ -140,6 +140,10 @@ const BIG_MARK: f32 = 40.0;
 /// at the design size.
 const SCROLL_ROOM: f32 = 10.0;
 const SCROLL_W: f32 = 3.0;
+/// The tick a lit bonus has on the scroll track, at the design size: it
+/// stands out to the left of it, or it would be lost on the scroll mark.
+const TICK_OUT: f32 = 4.0;
+const TICK_H: f32 = 3.0;
 
 /// Where the screen's parts go, for one screen size.
 #[derive(Debug, Clone, PartialEq)]
@@ -902,8 +906,9 @@ fn scroll_mark(
     let h = down((scroll + visible).min(len)) - top;
     let ticks = lit.iter().map(|&i| {
         let mid = (down(i) + down(i + 1)) / 2.0;
-        let y = (mid - k).round().clamp(t.y, t.bottom() - 2.0 * k);
-        Rect::new(t.x, y, t.w, 2.0 * k)
+        let h = TICK_H * k;
+        let y = (mid - h / 2.0).round().clamp(t.y, t.bottom() - h);
+        Rect::new(t.x - TICK_OUT * k, y, t.w + TICK_OUT * k, h)
     });
     Some((Rect::new(t.x, top, t.w, h), ticks.collect()))
 }
@@ -935,6 +940,12 @@ impl Set {
         }
     }
 
+    /// This, or the small lettering unless `fits` says that every row of the
+    /// list does as it is: a list is lettered in one way all down.
+    fn unless(self, fits: bool) -> Self {
+        if fits { self } else { Set::Tight }
+    }
+
     /// From the top of one line to the next, at the design size.
     fn step(self) -> f32 {
         match self {
@@ -964,6 +975,8 @@ const SECTION_AIR: f32 = 10.0;
 const SECTION_H: f32 = 36.0;
 /// The line that says how many more there are, at the design size.
 const MORE_H: f32 = 13.0;
+/// How many lines one of a bonus's gifts may run to.
+const GIFT_LINES: usize = 3;
 
 impl Section {
     fn height(&self, k: f32) -> f32 {
@@ -1108,19 +1121,32 @@ impl<'a> Pen<'a> {
     }
 }
 
+/// What a number is made up of, as a section `w` wide: small all down if
+/// any of it has to be.
+fn made_up_of(l: &SheetLayout, w: f32, set: Set, parts: &[Part]) -> Section {
+    let lt = set.lettering(l);
+    let fits = |p: &Part| lt.width(&p.name) + GAP * l.k() + lt.width(&p.amount) <= w;
+    let set = set.unless(parts.iter().all(fits));
+    Section {
+        heading: "Made up of",
+        items: parts.iter().map(|p| part_block(l, w, set, p)).collect(),
+    }
+}
+
 /// A part of a number: what it comes from, and what it adds at the right.
 fn part_block(l: &SheetLayout, w: f32, set: Set, part: &Part) -> Block {
     let k = l.k();
-    let lts = [set.lettering(l), l.kit.small()];
-    let row = Rect::new(0.0, 0.0, w, capital(lts[0]));
-    let (alt, amount) = best(&lts, &part.amount, w * 0.6);
-    let room = w - alt.width(&amount) - GAP * k;
-    let (nlt, name) = best(&lts, &part.name, room);
+    let lt = set.lettering(l);
+    let gap = GAP * k;
+    // An amount too long for the row leaves the name a part of it.
+    let name_w = lt.width(&part.name).min(w * 0.4);
+    let amount = lt.fit(&part.amount, w - gap - name_w);
+    let name = lt.fit(&part.name, w - gap - lt.width(&amount));
     let color = tone_color(part.tone, BONE);
     Block {
         texts: vec![
-            word(nlt, origin_color(part.origin), 0.0, middle(nlt, row), name),
-            word_right(alt, color, w, middle(alt, row), amount),
+            word(lt, origin_color(part.origin), 0.0, 0.0, name),
+            word_right(lt, color, w, 0.0, amount),
         ],
         h: set.step() * k,
     }
@@ -1132,10 +1158,10 @@ fn reach_block(l: &SheetLayout, w: f32, set: Set, reach: &Reach) -> Block {
     let k = l.k();
     let (lt, small) = (set.lettering(l), l.kit.small());
     let row = Rect::new(0.0, 0.0, w, capital(lt));
-    let (wlt, what) = best(&[lt, small], &reach.what, w);
-    let beside = w - wlt.width(&what) - 2.0 * GAP * k;
+    let what = lt.fit(&reach.what, w);
+    let beside = w - lt.width(&what) - 2.0 * GAP * k;
     let color = tone_color(reach.tone, DIM_TEXT);
-    let mut texts = vec![word(wlt, BONE, 0.0, middle(wlt, row), what)];
+    let mut texts = vec![word(lt, BONE, 0.0, 0.0, what)];
     let mut h = set.step() * k;
     if small.width(&reach.effect) <= beside {
         let y = middle(small, row);
@@ -1167,8 +1193,11 @@ fn words_block(l: &SheetLayout, w: f32, set: Set, color: Color, text: &str, most
     }
 }
 
-/// What a number or a bonus works on, as a section.
+/// What a number or a bonus works on, as a section `w` wide: small all down
+/// if the name of any of it has to be.
 fn reaches(l: &SheetLayout, w: f32, set: Set, reaches: &[Reach]) -> Section {
+    let lt = set.lettering(l);
+    let set = set.unless(reaches.iter().all(|r| lt.width(&r.what) <= w));
     Section {
         heading: "Works on",
         items: reaches.iter().map(|r| reach_block(l, w, set, r)).collect(),
@@ -1206,14 +1235,7 @@ fn line_detail(l: &SheetLayout, line: &Line) -> Detail {
     pen.paragraph(area.x, &[(body, 21.0), (small, 13.0)], 3, BONE, &line.what);
     pen.sections(|first, second| {
         vec![
-            Section {
-                heading: "Made up of",
-                items: line
-                    .parts
-                    .iter()
-                    .map(|p| part_block(l, area.w, first, p))
-                    .collect(),
-            },
+            made_up_of(l, area.w, first, &line.parts),
             reaches(l, area.w, second, &line.reaches),
         ]
     });
@@ -1221,8 +1243,8 @@ fn line_detail(l: &SheetLayout, line: &Line) -> Detail {
 }
 
 /// All there is to say of a bonus: its mark, its name and where it comes
-/// from, why it is idle if it is, what it gives, the numbers it feeds and
-/// what it works on.
+/// from, why it is idle if it is, what it gives, the numbers it feeds that
+/// are not among what it works on, and what it works on.
 fn bonus_detail(l: &SheetLayout, sheet: &Sheet, bonus: &Bonus) -> Detail {
     let k = l.k();
     let (big, body, small, label) = (l.kit.big(), l.kit.body(), l.kit.small(), l.kit.label());
@@ -1257,13 +1279,18 @@ fn bonus_detail(l: &SheetLayout, sheet: &Sheet, bonus: &Bonus) -> Detail {
         .iter()
         .filter_map(|&s| sheet.line(s))
         .map(|line| line.label.as_str())
+        // Those it works on are named there, with what it does to them.
+        .filter(|&label| bonus.reaches.iter().all(|r| r.what != label))
         .collect();
     let feeds = labels.join(", ");
     pen.sections(|first, second| {
+        let lt = first.lettering(l);
+        let whole = |g: &Gift| wrap_text(lt, &g.text, area.w, GIFT_LINES + 1).len() <= GIFT_LINES;
+        let set = first.unless(bonus.gives.iter().all(whole));
         let gives = bonus.gives.iter().map(|g| {
             let color = tone_color(g.tone, BONE);
             let color = if g.live { color } else { dimmed(color) };
-            words_block(l, area.w, first, color, &g.text, 3)
+            words_block(l, area.w, set, color, &g.text, GIFT_LINES)
         });
         let feeds = (!feeds.is_empty()).then(|| words_block(l, area.w, first, BONE, &feeds, 4));
         vec![
@@ -1431,7 +1458,7 @@ mod tests {
     use crate::{
         items::{Attribute, Class, Rarity, sample_character},
         rest::Kind,
-        sheet::{Gift, Stat},
+        sheet::Stat,
         sigils::Sigil,
         traits::Trait,
     };
@@ -1756,7 +1783,10 @@ mod tests {
         }
         if let Some((shown, ticks)) = &p.scroll {
             assert!(l.track().encloses(shown), "{what}: {shown:?}");
-            assert!(ticks.iter().all(|t| l.track().encloses(t)), "{what}");
+            for t in ticks {
+                assert!(l.bonuses.encloses(t), "{what}: {t:?}");
+                assert!(p.bonuses.iter().all(|r| !r.rect.overlaps(t)), "{what}");
+            }
         }
     }
 
@@ -1922,6 +1952,70 @@ mod tests {
         assert!(says(&bonus_detail(&l, &sheet, &sheet.bonuses[0]), "Damage"));
         sheet.lines.clear();
         assert!(!says(&bonus_detail(&l, &sheet, &sheet.bonuses[0]), "Feeds"));
+    }
+
+    #[test]
+    fn a_list_in_the_detail_is_lettered_in_one_way() {
+        let long = "Reinforced Pauldrons of the Mountain Bear";
+        for (w, h) in SIZES {
+            let l = SheetLayout::new(w, h);
+            let (body, small) = (l.kit.body(), l.kit.small());
+            let of = |d: &Detail, text: &str| {
+                let t = d.texts.iter().find(|t| t.text == text);
+                t.unwrap_or_else(|| panic!("{text} is not said")).lettering
+            };
+            let mut damage = line(Stat::Damage, Group::Offence, "Damage");
+            damage.parts = vec![part("Axe", None), part("Strength 18", None)];
+            damage.reaches = vec![reach("Cleave (Z)", "14-22 a blow"), reach("Axe (LMB)", "")];
+            let d = line_detail(&l, &damage);
+            assert_eq!((of(&d, "Axe"), of(&d, "Strength 18")), (body, body));
+            // A long name, and a long amount, take the whole list with them,
+            // but not the other list.
+            let mut named = damage.clone();
+            named.parts.push(part(long, None));
+            let mut amounts = damage.clone();
+            amounts.parts[0].amount = "+20% to the staggered, at night".to_string();
+            for d in [line_detail(&l, &named), line_detail(&l, &amounts)] {
+                for text in ["Axe", "Strength 18", "+2"] {
+                    assert_eq!(of(&d, text), small, "{text}");
+                }
+                assert_eq!(of(&d, "Cleave (Z)"), body);
+            }
+            damage.reaches.push(reach(long, "14-22 a blow"));
+            let d = line_detail(&l, &damage);
+            assert_eq!((of(&d, "Cleave (Z)"), of(&d, long)), (small, small));
+            assert_eq!(of(&d, "Axe"), body);
+            // What a bonus gives, likewise.
+            let mut sheet = plain(1);
+            let mut gift = sheet.bonuses[0].gives[0].clone();
+            assert_eq!(
+                of(&bonus_detail(&l, &sheet, &sheet.bonuses[0]), &gift.text),
+                body
+            );
+            gift.text = "20% more spell power for every enemy that stands within reach, and as \
+                         much again for each of them that burns while they do"
+                .to_string();
+            sheet.bonuses[0].gives.push(gift);
+            let d = bonus_detail(&l, &sheet, &sheet.bonuses[0]);
+            assert_eq!(of(&d, "+3 Strength"), small);
+        }
+    }
+
+    #[test]
+    fn what_a_bonus_works_on_is_not_said_again_under_what_it_feeds() {
+        let l = design();
+        let mut sheet = plain(1);
+        sheet.bonuses[0].stats = vec![Stat::Health, Stat::Damage, Stat::StaminaRegen];
+        sheet.bonuses[0].reaches = vec![reach("Health", "230, 190 without")];
+        let d = bonus_detail(&l, &sheet, &sheet.bonuses[0]);
+        assert!(says(&d, "Feeds") && says(&d, "Damage, Stamina back"));
+        for what in ["Damage", "Stamina back"] {
+            sheet.bonuses[0].reaches.push(reach(what, "more"));
+        }
+        let d = bonus_detail(&l, &sheet, &sheet.bonuses[0]);
+        assert!(!says(&d, "Feeds") && says(&d, "Works on"));
+        // They are lit all the same.
+        assert_eq!(lit_lines(&sheet, Some(Pick::Bonus(0))), [6, 11, 12]);
     }
 
     #[test]
