@@ -2803,9 +2803,10 @@ once, and leaves the character stronger for some minutes after.
   - **In detail**, on the right: all there is to say of the one that is
     chosen. For a number, its figure, what it is, "Made up of" and "Works
     on"; for a bonus, where it comes from, why it is idle if it is, "Gives",
-    "Feeds" (the numbers it moves) and "Works on". What helps is green and
-    what costs is red. A long list is set smaller, and if it still does
-    not fit, says how many more there are.
+    "Works on", and "Feeds" for any number it moves that "Works on" has not
+    already named. What helps is green and what costs is red. A long list
+    is set smaller, all of it alike, and if it still does not fit, says how
+    many more there are.
   - **What goes together is lit.** One thing is chosen at a time, in either
     list. Choosing a number lights the bonuses that are a part of it, and
     brings the first on show if none is; choosing a bonus lights the numbers
