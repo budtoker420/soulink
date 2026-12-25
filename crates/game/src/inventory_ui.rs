@@ -1,5 +1,5 @@
-//! The inventory and character screen: a full-screen modal over the dimmed
-//! 3D view, opened with [`TOGGLE_KEY`].
+//! The inventory screen: a full-screen modal over the dimmed 3D view, opened
+//! with [`TOGGLE_KEY`].
 //!
 //! Left half: the character sheet (class emblem, name and level, the six
 //! attributes, info tiles, perks, and under the perks what the run's trait
@@ -3125,7 +3125,7 @@ pub fn attribute_status(
 const MOUSE_HINTS: &str =
     "Left click pick up/place   Right click equip/use   Shift + right click drop";
 const KEY_HINTS: &str =
-    "Arrows move   Enter equip/use   Space pick up/place   X drop   I/Esc close";
+    "Arrows move   Enter equip/use   Space pick up/place   X drop   C character   I/Esc close";
 
 /// The hints in the status bar; a message, or else what is held, takes the
 /// first line from the mouse's.
@@ -5632,6 +5632,8 @@ mod tests {
         }
         assert!(MOUSE_HINTS.contains("Shift + right click drop"));
         assert!(KEY_HINTS.contains("X drop"));
+        assert_eq!(crate::character_ui::TOGGLE_KEY, KeyCode::KeyC);
+        assert!(KEY_HINTS.contains("C character"));
     }
 
     #[test]

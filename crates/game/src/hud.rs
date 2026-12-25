@@ -739,7 +739,7 @@ pub(crate) fn gain_text(gained: u64) -> String {
 }
 
 /// The standing reminder of points waiting to be spent, with the key that
-/// opens the character sheet, e.g. "I  SPEND 3 POINTS".
+/// opens the inventory, where they are spent, e.g. "I  SPEND 3 POINTS".
 pub(crate) fn points_text(points: u32) -> String {
     let key = format!("{:?}", crate::inventory_ui::TOGGLE_KEY);
     let key = key.strip_prefix("Key").unwrap_or(&key);

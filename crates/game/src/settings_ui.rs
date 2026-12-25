@@ -1509,12 +1509,20 @@ mod tests {
     }
 
     #[test]
-    fn escape_closes_the_inventory_and_the_map_first() {
+    fn escape_closes_a_screen_or_the_map_first() {
         let mut world = calm(2);
         run_ticks(&mut world, &[crate::inventory_ui::TOGGLE_KEY], 1);
         assert!(world.inventory_open);
         run_ticks(&mut world, &[KeyCode::Escape], 1);
         assert!(!world.inventory_open && !world.pause.open);
+        run_ticks(&mut world, &[crate::character_ui::TOGGLE_KEY], 1);
+        assert!(world.character_open);
+        run_ticks(&mut world, &[KeyCode::Escape], 1);
+        assert!(!world.character_open && !world.pause.open);
+        run_ticks(&mut world, &[KeyCode::Escape], 1);
+        assert!(world.pause.open);
+        run_ticks(&mut world, &[KeyCode::Escape], 1);
+        assert!(!world.pause.open);
         run_ticks(&mut world, &[crate::map_ui::MAP_KEY], 1);
         assert!(world.map_open);
         run_ticks(&mut world, &[KeyCode::Escape], 1);

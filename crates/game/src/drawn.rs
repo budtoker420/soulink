@@ -76,7 +76,7 @@ const BELT_KEYS: [KeyCode; 6] = [
     KeyCode::Digit6,
 ];
 /// Every key that does something in play or on a screen, but for the one
-/// that uses things and the one that opens the pause screen.
+/// that uses things and those that put up a screen the fight stops for.
 const KEYS: [KeyCode; 16] = [
     KeyCode::KeyW,
     KeyCode::KeyA,
@@ -613,11 +613,20 @@ impl Sitting {
         self.hands_off();
     }
 
-    /// At the pack and the map.
+    /// At the pack, the character screen, and the map.
     fn pack_and_map(&mut self) {
         self.tap(crate::inventory_ui::TOGGLE_KEY);
         assert!(self.world.inventory_open, "{}", self.what);
         self.paw(16, |w| w.inventory_open = true);
+        // Straight from the one screen to the other.
+        self.tap(crate::character_ui::TOGGLE_KEY);
+        let up = self.world.character_open && !self.world.inventory_open;
+        assert!(up, "{}", self.what);
+        self.paw(16, |w| {
+            w.character_open = true;
+            w.inventory_open = false;
+        });
+        self.world.character_open = false;
         self.world.inventory_open = false;
         self.tap(crate::map_ui::MAP_KEY);
         assert!(self.world.map_showing(), "{}", self.what);
@@ -878,6 +887,11 @@ fn nothing_moves_in_the_picture_while_time_stands_still() {
     world.inventory_open = true;
     hold(&mut world, &input, "the pack");
     world.inventory_open = false;
+
+    walking(&mut world, &mut input);
+    world.character_open = true;
+    hold(&mut world, &input, "the character screen");
+    world.character_open = false;
 
     walking(&mut world, &mut input);
     world.phase = Phase::Leaving { t: 0.0 };

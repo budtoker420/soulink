@@ -10,6 +10,7 @@ use engine::{
 
 use crate::{
     actors::{self, ModelSet},
+    character_ui::{self, CharacterScreen, SheetInput},
     combat::{self, Combat, Event, ShotKind},
     decor,
     explored::Explored,
@@ -24,6 +25,7 @@ use crate::{
     player::{EYE_HEIGHT, MoveIntent, Player},
     rng::Rng,
     run::{FLOORS_PER_LAYER, Run},
+    sheet::Sheet,
     shop_ui::ShopScreen,
     textures,
     torches::{self, Torch},
@@ -158,10 +160,15 @@ pub struct World {
     models: Option<ModelSet>,
     /// Who the player is: class, attributes, gear.
     pub character: Character,
-    /// The inventory and character screen.
+    /// The inventory screen.
     screen: InventoryScreen,
     /// Whether that screen is up. The dungeon stands still while it is.
     pub inventory_open: bool,
+    /// The character screen: their numbers, and where each comes from.
+    character_screen: CharacterScreen,
+    /// Whether that screen is up, never with the inventory. The dungeon
+    /// stands still while it is.
+    pub character_open: bool,
     /// Bursts of light where bolts have just landed and skills gone off.
     pub(crate) flashes: Vec<actors::Flash>,
     /// Blood, sparks, dust and the like: for the eye alone, in no save.
@@ -313,6 +320,8 @@ impl World {
             character,
             screen: InventoryScreen::new(),
             inventory_open: false,
+            character_screen: CharacterScreen::new(),
+            character_open: false,
             flashes: Vec::new(),
             particles: Particles::default(),
             fizzle: 0.0,
@@ -612,11 +621,59 @@ impl World {
         }
     }
 
+    /// Puts the inventory up, in place of the character screen or the map
+    /// if either is.
+    fn open_inventory(&mut self) {
+        self.inventory_open = true;
+        self.screen.opened();
+        self.character_open = false;
+        self.map_open = false;
+        self.player.prev_pos = self.player.pos;
+    }
+
+    /// Puts the character screen up, in place of the inventory or the map
+    /// if either is. An item picked up in the inventory never left its
+    /// cell, and is let go there.
+    fn open_character(&mut self) {
+        self.character_open = true;
+        self.character_screen.opened();
+        self.inventory_open = false;
+        self.map_open = false;
+        self.hold_still();
+        self.bring_vitals_in_line();
+    }
+
+    /// Has the character's health and mana say what the fighter's do, for a
+    /// screen that shows them.
+    fn bring_vitals_in_line(&mut self) {
+        self.character.health = self.combat.fighter.health.ceil().max(0.0) as u32;
+        self.character.mana = self.combat.fighter.mana.max(0.0) as u32;
+    }
+
+    /// The numbers of the character as they stand, for the character screen.
+    fn sheet(&self) -> Sheet {
+        Sheet::of(&self.character, self.facing_depth())
+    }
+
+    /// One tick of the character screen. The dungeon is paused meanwhile.
+    fn tick_character(&mut self, input: &InputState, dt: f32) {
+        self.hold_still();
+        self.bring_vitals_in_line();
+        let sheet = self.sheet();
+        let outcome = self
+            .character_screen
+            .update(&sheet, &SheetInput::from_input(input), dt);
+        if outcome.inventory {
+            self.open_inventory();
+        } else if outcome.close {
+            self.character_open = false;
+        }
+    }
+
     /// One tick of the inventory screen. The dungeon is paused meanwhile.
     fn tick_inventory(&mut self, input: &InputState, dt: f32) {
         self.hold_still();
-        self.character.health = self.combat.fighter.health.ceil().max(0.0) as u32;
-        self.character.mana = self.combat.fighter.mana.max(0.0) as u32;
+        self.bring_vitals_in_line();
         let outcome = self
             .screen
             .update(&mut self.character, &ScreenInput::from_input(input), dt);
@@ -1137,7 +1194,8 @@ impl World {
             return;
         }
         // The pause screen, while up, has the tick to itself. Escape puts it
-        // up, unless it is closing the inventory or the map.
+        // up, unless it is closing the inventory, the character screen or
+        // the map.
         if self.pause.open {
             self.tick_pause(input, dt);
             if std::mem::take(&mut self.pause.leave) {
@@ -1149,6 +1207,7 @@ impl World {
         }
         if input.was_pressed(KeyCode::Escape)
             && !self.inventory_open
+            && !self.character_open
             && !self.map_showing()
             && self.dealing.is_none()
         {
@@ -1164,16 +1223,27 @@ impl World {
                 self.tick_dealing(input, dt);
                 return;
             }
+            // A screen opened this tick does not see the tick: the same key
+            // press must not close it again.
+            let character_key = input.was_pressed(character_ui::TOGGLE_KEY);
             if self.inventory_open {
-                self.tick_inventory(input, dt);
+                if character_key {
+                    self.open_character();
+                } else {
+                    self.tick_inventory(input, dt);
+                }
+                return;
+            }
+            if self.character_open {
+                self.tick_character(input, dt);
                 return;
             }
             if input.was_pressed(inventory_ui::TOGGLE_KEY) {
-                // Opened this tick: the same key press must not close it again.
-                self.inventory_open = true;
-                self.screen.opened();
-                self.map_open = false;
-                self.player.prev_pos = self.player.pos;
+                self.open_inventory();
+                return;
+            }
+            if character_key {
+                self.open_character();
                 return;
             }
         }
@@ -1297,10 +1367,13 @@ impl World {
     }
 
     /// The map key opens and closes the full map, and Escape closes it. Not
-    /// for the dead, over the inventory or with the eyes shut on a rest.
-    /// Play goes on under it.
+    /// for the dead, over the inventory or the character screen, or with the
+    /// eyes shut on a rest. Play goes on under it.
     fn toggle_map(&mut self, input: &InputState) {
-        if self.inventory_open || matches!(self.phase, Phase::Dead { .. } | Phase::Resting { .. }) {
+        if self.inventory_open
+            || self.character_open
+            || matches!(self.phase, Phase::Dead { .. } | Phase::Resting { .. })
+        {
             return;
         }
         if input.was_pressed(map_ui::MAP_KEY) {
@@ -1563,6 +1636,10 @@ impl World {
 
         if self.inventory_open {
             self.screen.draw(ui, &self.character, self.facing_depth());
+        }
+        if self.character_open {
+            self.character_screen
+                .draw(ui, &self.character, &self.sheet());
         }
         if let (Some(role), Some(town)) = (self.dealing, &self.town) {
             match role {
@@ -2302,13 +2379,15 @@ impl engine::Game for World {
     }
 
     fn takes_escape(&self) -> bool {
-        // Escape closes the inventory or the full map, else opens or closes
-        // the pause screen, which frees the mouse and has Quit.
+        // Escape closes the inventory, the character screen or the full map,
+        // else opens or closes the pause screen, which frees the mouse and
+        // has Quit.
         true
     }
 
     fn wants_cursor(&self) -> bool {
         self.inventory_open
+            || self.character_open
             || self.pause.open
             || self.dealing.is_some()
             || self.session.menu.is_some()
@@ -3630,6 +3709,138 @@ mod tests {
         assert!(ui.quad_count() < with_screen);
         run_ticks(&mut world, &[KeyCode::KeyW], 30);
         assert_ne!(world.on_floor_for, waited);
+    }
+
+    #[test]
+    fn the_character_screen_pauses_the_dungeon() {
+        let mut world = World::new(Run::new(2));
+        world.take_rest(crate::rest::Kind::Long);
+        for e in &mut world.combat.enemies {
+            e.mind = crate::combat::Mind::Chasing;
+        }
+        let mut ui = Ui::new(1280, 720);
+        world.draw_ui(&mut ui);
+        let without = ui.quad_count();
+        world.combat.fighter.health = 7.4;
+        run_ticks(&mut world, &[character_ui::TOGGLE_KEY], 1);
+        assert!(world.character_open && !world.inventory_open);
+        assert!(engine::Game::wants_cursor(&world));
+        assert_eq!(world.character.health, 8, "as the fighter's stands");
+        ui.reset(1280, 720);
+        world.draw_ui(&mut ui);
+        assert!(ui.quad_count() > without);
+
+        // Nothing moves and no time passes while it is up.
+        let frozen = world.combat.enemies.clone();
+        assert!(!frozen.is_empty());
+        assert!(frozen.iter().all(|e| e.prev_pos == e.pos));
+        let stood = world.player.pos;
+        let waited = world.on_floor_for;
+        let rested = world.character.rests.clone();
+        run_ticks(&mut world, &[KeyCode::KeyW, KeyCode::Space], 60);
+        assert!(world.character_open);
+        assert_eq!(world.player.pos, stood);
+        assert_eq!(world.on_floor_for, waited);
+        assert_eq!(world.character.rests, rested);
+        for (a, b) in world.combat.enemies.iter().zip(&frozen) {
+            assert_eq!(a.pos, b.pos);
+        }
+
+        // The same key closes it and play resumes.
+        run_ticks(&mut world, &[character_ui::TOGGLE_KEY], 1);
+        assert!(!world.character_open);
+        assert!(!engine::Game::wants_cursor(&world));
+        run_ticks(&mut world, &[KeyCode::KeyW], 30);
+        assert_ne!(world.on_floor_for, waited);
+    }
+
+    #[test]
+    fn the_press_that_opens_the_character_screen_does_not_close_it() {
+        let mut world = calm(2);
+        run_ticks(&mut world, &[character_ui::TOGGLE_KEY], 30);
+        assert!(world.character_open);
+        // Nor does the press that closes it open it again.
+        run_ticks(&mut world, &[character_ui::TOGGLE_KEY], 30);
+        assert!(!world.character_open);
+    }
+
+    #[test]
+    fn the_inventory_and_the_character_screen_take_each_other_s_place() {
+        let mut world = calm(2);
+        for _ in 0..2 {
+            // Held down, each stays up: only a fresh press swaps them.
+            run_ticks(&mut world, &[character_ui::TOGGLE_KEY], 10);
+            assert!(world.character_open && !world.inventory_open);
+            run_ticks(&mut world, &[inventory_ui::TOGGLE_KEY], 10);
+            assert!(world.inventory_open && !world.character_open);
+            assert!(engine::Game::wants_cursor(&world));
+        }
+        // Closing the one that is up does not bring the other back.
+        run_ticks(&mut world, &[inventory_ui::TOGGLE_KEY], 1);
+        assert!(!world.inventory_open && !world.character_open);
+    }
+
+    #[test]
+    fn an_item_picked_up_stays_in_its_cell_when_the_character_screen_comes_up() {
+        let mut world = calm(2);
+        let _ = world.character.inventory.take(items::Place::Backpack(0));
+        let charm = trinket(&mut world.ids);
+        assert_eq!(
+            world.character.inventory.add(charm),
+            Ok(items::Place::Backpack(0))
+        );
+        let carried = world.character.inventory.clone();
+        run_ticks(&mut world, &[inventory_ui::TOGGLE_KEY], 1);
+        run_ticks(&mut world, &[KeyCode::Space], 1);
+        assert_eq!(world.screen.held(), Some(items::Place::Backpack(0)));
+        run_ticks(&mut world, &[character_ui::TOGGLE_KEY], 1);
+        assert!(world.character_open && !world.inventory_open);
+        assert_eq!(world.character.inventory, carried);
+        run_ticks(&mut world, &[inventory_ui::TOGGLE_KEY], 1);
+        assert!(world.inventory_open);
+        assert_eq!(world.screen.held(), None, "let go of");
+        assert_eq!(world.character.inventory, carried);
+        assert!(world.ground.items().is_empty());
+    }
+
+    #[test]
+    fn the_character_screen_opens_only_in_play() {
+        let key = [character_ui::TOGGLE_KEY];
+        for phase in [
+            Phase::Dead { t: 0.0 },
+            Phase::Resting {
+                t: 0.0,
+                kind: crate::rest::Kind::Short,
+            },
+            Phase::Leaving { t: 0.0 },
+            Phase::Arriving { t: 0.0 },
+        ] {
+            let mut world = calm(2);
+            world.phase = phase;
+            run_ticks(&mut world, &key, 1);
+            assert!(!world.character_open, "{phase:?}");
+        }
+
+        let mut world = calm(2);
+        world.open_pause();
+        run_ticks(&mut world, &key, 1);
+        assert!(!world.character_open && world.pause.open);
+
+        let mut world = calm(2);
+        world.session.menu = Some(crate::menu::Menu::Characters);
+        run_ticks(&mut world, &key, 1);
+        assert!(!world.character_open);
+
+        // In town as anywhere, but not over a keeper's screen.
+        let mut world = calm(2);
+        world.enter_town(3);
+        world.phase = Phase::Playing;
+        world.dealing = Some(Role::Trainer);
+        run_ticks(&mut world, &key, 1);
+        assert!(!world.character_open && world.dealing.is_some());
+        world.dealing = None;
+        run_ticks(&mut world, &key, 1);
+        assert!(world.character_open);
     }
 
     #[test]

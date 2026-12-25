@@ -517,7 +517,9 @@ fn run(opts: &Options) -> Result<()> {
             if let Some(seconds) = opts.clock {
                 world.time = seconds.max(0.0);
             }
-            world.inventory_open = opts.inventory;
+            // One screen at a time, as in play.
+            world.character_open = opts.character;
+            world.inventory_open = opts.inventory && !opts.character;
             world.map_open = opts.map_screen;
             if opts.settings {
                 world.open_pause();

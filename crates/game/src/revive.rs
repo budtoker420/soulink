@@ -185,6 +185,7 @@ impl World {
     pub(crate) fn wake_in_town(&mut self) {
         let lost = std::mem::take(&mut self.character.currency);
         self.inventory_open = false;
+        self.character_open = false;
         self.map_open = false;
         self.dealing = None;
         self.rest_hold = None;

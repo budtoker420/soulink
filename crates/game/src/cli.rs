@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 
 pub const USAGE: &str = "\
-usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--open-doors] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--clock <seconds>] [--inventory] [--loot] [--waystone] [--enchanted] [--hold <name>] [--rarity <name>] [--xp <n>] [--skills] [--coins <n>] [--class <name>] [--trait <name>] [--trait-count <n>] [--specialty <weapon>] [--no-permadeath] [--town] [--shop] [--trainer] [--jeweller] [--valuables] [--attack <seconds>] [--use-skill <z|x>] [--meet <kinds>] [--spring] [--wait <seconds>] [--dead] [--rested <short|long>] [--resting <short|long>] [--explored] [--map-screen] [--settings] [--lines <n>] [--class-select] [--saves] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--wares <file.png>] [--moves <file.png>] [--textures <file.png>] [--layer <name>]
+usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--open-doors] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--clock <seconds>] [--inventory] [--character] [--loot] [--waystone] [--enchanted] [--hold <name>] [--rarity <name>] [--xp <n>] [--skills] [--coins <n>] [--class <name>] [--trait <name>] [--trait-count <n>] [--specialty <weapon>] [--no-permadeath] [--town] [--shop] [--trainer] [--jeweller] [--valuables] [--attack <seconds>] [--use-skill <z|x>] [--meet <kinds>] [--spring] [--wait <seconds>] [--dead] [--rested <short|long>] [--resting <short|long>] [--explored] [--map-screen] [--settings] [--lines <n>] [--class-select] [--saves] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--wares <file.png>] [--moves <file.png>] [--textures <file.png>] [--layer <name>]
 
   --seed <u64>          run seed (default: a new one each game; 1 with
                         --screenshot or --map, so they come out the same)
@@ -80,6 +80,9 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
                         the skill can be pictured at work and its well lit
                         or cooling down
   --inventory           with --screenshot: picture the inventory screen open
+  --character           with --screenshot: picture the character screen open
+                        (it is this one that shows if --inventory is given
+                        too)
   --loot                slay every enemy and open every chest on the floor
                         first, so all their loot lies about to be seen
   --waystone            start with a waystone on the belt, to try one out;
@@ -206,6 +209,8 @@ pub struct Options {
     pub swing: Option<f32>,
     pub clock: Option<f32>,
     pub inventory: bool,
+    /// Picture the character screen.
+    pub character: bool,
     pub loot: bool,
     pub waystone: bool,
     pub enchanted: bool,
@@ -299,6 +304,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
             "--yaw" => opts.yaw_degrees = Some(parse_f32("--yaw", &value("--yaw")?)?),
             "--map" => opts.map = true,
             "--inventory" => opts.inventory = true,
+            "--character" => opts.character = true,
             "--loot" => opts.loot = true,
             "--waystone" => opts.waystone = true,
             "--enchanted" => opts.enchanted = true,
@@ -493,6 +499,11 @@ mod tests {
         assert!(!o.loot);
         assert!(p(&["--loot", "--inventory"]).unwrap().loot);
         assert!(USAGE.contains("\n  --loot "));
+        assert!(!o.character);
+        let shown = p(&["--character"]).unwrap();
+        assert!(shown.character && !shown.inventory);
+        assert!(p(&["--character", "mage"]).is_err(), "it takes no value");
+        assert!(USAGE.contains("\n  --character ") && USAGE.contains("[--character]"));
         assert!(!o.waystone);
         assert!(p(&["--waystone"]).unwrap().waystone);
         assert!(USAGE.contains("\n  --waystone "));

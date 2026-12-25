@@ -597,6 +597,7 @@ impl World {
         self.jeweller.opened();
         self.smuggler.opened();
         self.inventory_open = false;
+        self.character_open = false;
         self.map_open = false;
         self.player.prev_pos = self.player.pos;
         if fresh && let Some(cue) = at.and_then(|at| sound::greet_cue(role, at)) {

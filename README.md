@@ -57,7 +57,7 @@ away.
 | Z, X | Skills, once you have them |
 | R | Your trait's power, if it has one |
 | T, B | Hold for a short rest, or a long one |
-| I, M | Inventory, map |
+| I, C, M | Inventory, character, map |
 | 1 to 6 | Use what is on the belt |
 | Esc | Pause |
 | F11 or Alt+Enter | Fullscreen, and back |

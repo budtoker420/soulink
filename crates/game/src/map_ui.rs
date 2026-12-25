@@ -1258,6 +1258,21 @@ mod tests {
     }
 
     #[test]
+    fn the_map_and_the_character_screen_are_never_up_together() {
+        use crate::character_ui::TOGGLE_KEY;
+        let mut world = calm(2);
+        run_ticks(&mut world, &[MAP_KEY], 1);
+        assert!(world.map_open);
+        run_ticks(&mut world, &[TOGGLE_KEY], 1);
+        assert!(world.character_open && !world.map_open);
+        run_ticks(&mut world, &[MAP_KEY], 1);
+        assert!(world.character_open && !world.map_open, "opened over it");
+        // Closing it again leaves the map shut.
+        run_ticks(&mut world, &[TOGGLE_KEY], 1);
+        assert!(!world.character_open && !world.map_open);
+    }
+
+    #[test]
     fn escape_closes_the_map_before_it_pauses() {
         let mut world = calm(2);
         run_ticks(&mut world, &[MAP_KEY], 1);
