@@ -41,7 +41,8 @@ pub const USE_KEY: KeyCode = KeyCode::KeyE;
 /// Seconds the floor's name stays up after arriving on it.
 pub const BANNER_TIME: f32 = 3.0;
 
-/// Seconds after dying before a new run can be started.
+/// Seconds after dying before a new run can be started, or the fallen can
+/// wake.
 pub const DEATH_PAUSE: f32 = 1.0;
 /// Keys that attack, besides the left mouse button.
 pub const ATTACK_KEYS: [KeyCode; 1] = [KeyCode::KeyF];
@@ -55,7 +56,8 @@ pub const TRAIT_KEY: KeyCode = KeyCode::KeyR;
 /// The keys of the active skills, one to a slot (see
 /// [`crate::skills::KEY_NAMES`], which is what the screens call them).
 pub const SKILL_KEYS: [KeyCode; crate::skills::SLOTS] = [KeyCode::KeyZ, KeyCode::KeyX];
-/// Keys that lead on from the death screen to the next character.
+/// Keys that lead on from the death screen: to the next character, or to
+/// the town for one death is not the end of.
 const RESTART_KEYS: [KeyCode; 3] = [KeyCode::Enter, KeyCode::NumpadEnter, USE_KEY];
 
 /// Seconds the mana bar flashes after a cast fizzles.
@@ -1108,12 +1110,17 @@ impl World {
         self.mesh_dirty = true;
     }
 
-    /// The character has died: the run is over. Permadeath: their save
+    /// The character has died. With permadeath the run is over: their save
     /// goes with them, and a share of their coin is passed on
-    /// ([`World::mourn`]).
+    /// ([`World::mourn`]). Without it they have only fallen, and will wake
+    /// in [Town] ([`World::fall`]).
     pub(crate) fn die(&mut self) {
         self.phase = Phase::Dead { t: 0.0 };
-        self.mourn();
+        if self.character.permadeath {
+            self.mourn();
+        } else {
+            self.fall();
+        }
     }
 
     /// The character dies and the next run starts at once as the same
@@ -1261,8 +1268,15 @@ impl World {
                 let t = t + dt;
                 self.phase = Phase::Dead { t };
                 if t >= DEATH_PAUSE && RESTART_KEYS.iter().any(|&k| input.was_pressed(k)) {
-                    // On to who is next: the class screen, over the town.
-                    self.open_classes_after_death();
+                    if self.character.permadeath {
+                        // On to who is next: the class screen, over the town.
+                        self.open_classes_after_death();
+                    } else {
+                        // Not the end of them: they wake in town, and are
+                        // kept as they wake.
+                        self.wake_in_town();
+                        self.save_now();
+                    }
                     return;
                 }
             }
@@ -1572,7 +1586,14 @@ impl World {
             let y = (h * 0.3).round();
             let cx = (w / 2.0).round();
             let s = hud::scale(ui);
-            ui.text_centered_spaced(cx, y, 5 * s, 6 * s, hud::TEXT_BLOOD, "YOU DIED");
+            // Death is the end of them, or they have only fallen.
+            let for_good = self.character.permadeath;
+            let title = if for_good {
+                "YOU DIED"
+            } else {
+                crate::revive::FELL
+            };
+            ui.text_centered_spaced(cx, y, 5 * s, 6 * s, hud::TEXT_BLOOD, title);
             let label = self.floor_label().to_uppercase();
             let k = s as f32;
             ui.text_centered_spaced(cx, y + 80.0 * k, s, 3 * s, hud::TEXT, &label);
@@ -1581,12 +1602,20 @@ impl World {
             let slain = format!("ENEMIES SLAIN  {}", self.kills);
             ui.text_centered_spaced(cx, y + 120.0 * k, s, 3 * s, hud::TEXT_DIM, &slain);
             let carried = crate::purse::carry_over(self.character.currency);
-            if carried > 0 {
-                let passes = format!("COIN PASSED ON  {carried}");
-                ui.text_centered_spaced(cx, y + 140.0 * k, s, 3 * s, hud::TEXT_DIM, &passes);
+            let coin = if for_good {
+                (carried > 0).then(|| format!("COIN PASSED ON  {carried}"))
+            } else {
+                crate::revive::loss_line(self.character.currency)
+            };
+            if let Some(coin) = coin {
+                ui.text_centered_spaced(cx, y + 140.0 * k, s, 3 * s, hud::TEXT_DIM, &coin);
             }
             if t >= DEATH_PAUSE {
-                let again = "ENTER  BEGIN AGAIN";
+                let again = if for_good {
+                    "ENTER  BEGIN AGAIN"
+                } else {
+                    crate::revive::WAKE_PROMPT
+                };
                 ui.text_centered_spaced(cx, y + 165.0 * k, 2 * s, 4 * s, hud::TEXT, again);
             }
         }

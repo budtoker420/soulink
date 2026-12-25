@@ -2062,6 +2062,47 @@ impl Fighter {
         self.health <= 0.0
     }
 
+    /// Up again after a fall that was not the end of them (see
+    /// [`crate::revive`]): whole, with nothing in hand part done and
+    /// nothing of the fight they fell in still at work on them. What they
+    /// have trained, and what waits to be used again, is as it was.
+    pub fn rise(&mut self) {
+        self.health = self.max_health;
+        self.mana = self.max_mana;
+        self.stamina = self.max_stamina;
+        self.rested = STAMINA_DELAY;
+        self.swing = Swing::Ready;
+        self.stance = Stance::Open;
+        self.acting = None;
+        self.skill_queued = None;
+        self.queued = None;
+        self.held = None;
+        self.hurt = 0.0;
+        self.sprinting = false;
+        self.winded = false;
+        self.combo = 1;
+        self.combo_window = 0.0;
+        self.dodge_cooldown = 0.0;
+        self.recoil = None;
+        self.guard_ease = 0.0;
+        self.dashed = Vec2::ZERO;
+        self.flurry = 0;
+        self.flurry_left = 0.0;
+        self.fresh = false;
+        self.flowing = false;
+        self.riposte = 0.0;
+        self.still = 0.0;
+        self.slipped = false;
+        self.slain.clear();
+        self.iron = 0.0;
+        self.pent = 0.0;
+        self.pent_left = 0.0;
+        self.nature = 0.0;
+        self.lunge = None;
+        self.unseen = 0.0;
+        self.turned = None;
+    }
+
     /// Spends `cost` stamina, which then waits [`STAMINA_DELAY`] to return.
     fn spend(&mut self, cost: f32) {
         self.stamina = (self.stamina - cost).max(0.0);
@@ -4007,6 +4048,47 @@ impl Combat {
     pub fn ground_changed(&mut self) {
         self.flow.origin = None;
         self.way_home.origin = None;
+    }
+
+    /// The fight on this floor is over, the player gone from it (fallen,
+    /// and not for good: see [`crate::revive`]): every enemy still up
+    /// forgets them and waits where it stands as one that never noticed
+    /// them, as hurt as it was, and the floor's boss is back where it
+    /// waits and whole (as [`Mind::Returning`] leaves it). Nothing is left
+    /// in the air or burning.
+    pub fn stand_down(&mut self) {
+        let home = self.lair.map(|lair| lair.home);
+        for e in self.enemies.iter_mut().filter(|e| e.is_alive()) {
+            e.mind = Mind::Idle;
+            e.alarm = false;
+            e.running = false;
+            e.spent = false;
+            e.after = None;
+            e.quarrel = None;
+            e.chain = None;
+            e.lost = 0.0;
+            e.sidle = 0.0;
+            e.knock = Vec2::ZERO;
+            e.knock_left = 0.0;
+            e.warded = false;
+            if let Some(home) = home
+                && e.kind.is_boss()
+            {
+                e.pos = home;
+                e.health = e.stats.max_health;
+                e.poise = e.stats.poise;
+                e.ails = crate::poison::Ails::default();
+                e.charge_wait = 0.0;
+                e.slam_wait = 0.0;
+                e.spell_wait = 0.0;
+            }
+            e.prev_pos = e.pos;
+        }
+        self.shots.clear();
+        self.lobs.clear();
+        self.blazes.clear();
+        self.away = 0.0;
+        self.ground_changed();
     }
 
     /// Whether the floor's boss still stands. The way down stays sealed until

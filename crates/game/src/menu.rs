@@ -13,6 +13,12 @@
 //! deletes it at once, so it cannot be taken back by closing the game on
 //! the death screen; the coin that passes on is banked in the store at the
 //! same moment, for whoever sets out next.
+//!
+//! That is permadeath, which is chosen on the class screen and is on unless
+//! it is turned off there. The save of a character made with it off is
+//! kept when they die, and written at once as that of one who has fallen:
+//! they wake in [Town] (see [`crate::revive`]), and that cannot be taken
+//! back either.
 
 use engine::{InputState, Ui};
 
@@ -309,8 +315,9 @@ impl World {
     }
 
     /// Writes the run to its save, if it is one that is kept and its
-    /// character lives. A failure is reported on stderr and, once, to the
-    /// player; play goes on.
+    /// character lives, or has fallen and death is not the end of them. A
+    /// failure is reported on stderr and, once, to the player; play goes
+    /// on.
     pub fn save_now(&mut self) {
         self.session.since_save = 0.0;
         if self.session.menu.is_some() {
@@ -344,9 +351,9 @@ impl World {
         }
     }
 
-    /// The character has died: their save is deleted, for good, and the
-    /// share of their coin that passes on is banked for whoever sets out
-    /// next (spec 3, 4.7).
+    /// The character has died, and with permadeath that is the end of
+    /// them: their save is deleted, for good, and the share of their coin
+    /// that passes on is banked for whoever sets out next (spec 3, 4.7).
     pub(crate) fn mourn(&mut self) {
         if let Some(id) = self.session.slot.take()
             && let Err(e) = self.session.saves.delete(&id)

@@ -53,16 +53,29 @@ pub const FLOOR_SHIFTED: &str = "The floor has shifted since you were here";
 
 impl World {
     /// The game as it stands, as a save written at `saved_at`. `None` for
-    /// the dead: permadeath leaves nothing to carry on (spec 4.7).
+    /// the dead whom permadeath leaves nothing to carry on (spec 4.7).
+    ///
+    /// One death is not the end of is saved dead as one who has fallen
+    /// ([`Save::fallen`]): where they lie, but whole and with their coin
+    /// gone, as they will wake (see [`crate::revive`]).
     pub fn to_save(&self, saved_at: u64) -> Option<Save> {
         let fighter = &self.combat.fighter;
-        if matches!(self.phase, Phase::Dead { .. }) || fighter.is_dead() {
+        let fallen = matches!(self.phase, Phase::Dead { .. }) || fighter.is_dead();
+        if fallen && self.character.permadeath {
             return None;
         }
+        let (health, mana, stamina) = if fallen {
+            (fighter.max_health, fighter.max_mana, fighter.max_stamina)
+        } else {
+            (fighter.health, fighter.mana, fighter.stamina)
+        };
         let mut character = self.character.clone();
         crate::training::refresh(&mut character);
-        character.health = fighter.health.ceil().max(0.0) as u32;
-        character.mana = fighter.mana.max(0.0) as u32;
+        character.health = health.ceil().max(0.0) as u32;
+        character.mana = mana.max(0.0) as u32;
+        if fallen {
+            character.currency = 0;
+        }
         let spot = match &self.town {
             Some(town) => Spot::Town {
                 leads_to: town.leads_to,
@@ -86,15 +99,15 @@ impl World {
             kills: self.kills,
             next_item_id: self.ids.peek(),
             character,
-            health: fighter.health,
-            mana: fighter.mana,
-            stamina: fighter.stamina,
+            health,
+            mana,
+            stamina,
             pos: self.player.pos,
             yaw: self.player.yaw,
             pitch: self.player.pitch,
             sight: self.effects.sight_left(),
             spot,
-            fallen: false,
+            fallen,
         })
     }
 
@@ -261,6 +274,10 @@ impl World {
         world.look_around();
         if !as_left {
             world.notify(FLOOR_SHIFTED);
+        }
+        // Saved where they fell: it is in town that they wake.
+        if save.fallen {
+            world.wake_in_town();
         }
         world
     }

@@ -312,7 +312,7 @@ impl World {
     }
 
     /// Takes the floor the player stands on out of the game, whole.
-    fn take_live(&mut self) -> Live {
+    pub(crate) fn take_live(&mut self) -> Live {
         Live {
             floor: self.floor.clone(),
             made: self.made.clone(),

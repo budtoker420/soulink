@@ -546,6 +546,31 @@ impl Sitting {
     /// The player struck down by what is round them, and then what comes
     /// after a death: the class screen.
     fn die(&mut self) {
+        self.struck_down();
+        self.tap(KeyCode::Enter);
+        assert_eq!(self.world.session.menu, Some(Menu::Classes));
+        self.mortal = false;
+    }
+
+    /// The player struck down, death not the end of them, and then what
+    /// comes after: the town, and its portal back to the floor they fell
+    /// on.
+    fn fall(&mut self) {
+        self.world.character.permadeath = false;
+        self.struck_down();
+        self.tap(KeyCode::Enter);
+        assert_eq!(self.world.session.menu, None, "{}", self.what);
+        assert!(self.world.town.is_some(), "{}", self.what);
+        assert!(!self.world.combat.fighter.is_dead(), "{}", self.what);
+        self.mortal = false;
+        self.ticks(40);
+        self.take_portal();
+        self.ticks(60);
+    }
+
+    /// The player struck down by what is round them, and the death screen
+    /// up with its pause run out.
+    fn struck_down(&mut self) {
         self.mortal = true;
         let mut struck = false;
         for i in 0..240 {
@@ -566,9 +591,6 @@ impl Sitting {
         }
         self.ticks(70);
         assert!(self.world.combat.fighter.is_dead(), "{}", self.what);
-        self.tap(KeyCode::Enter);
-        assert_eq!(self.world.session.menu, Some(Menu::Classes));
-        self.mortal = false;
     }
 
     /// `n` goes at whatever screen `keep` holds up: the mouse anywhere,
@@ -773,6 +795,13 @@ fn every_class_with_every_trait_is_drawn_through_a_fight_a_death_and_the_town() 
         // Whatever all of it left behind, lying about, and the boss's portal.
         at.world.loot_everything();
         at.ticks(20);
+        done(at);
+
+        // Fallen, and not for good: awake in town, and back through its
+        // portal to the floor.
+        let world = practised(seed + 2, 2, class, run_trait, weapon);
+        let mut at = Sitting::new(world, format!("{what} fallen"), seed);
+        at.fall();
         done(at);
 
         // Dead, and on the screens before a run; then in town as the same
