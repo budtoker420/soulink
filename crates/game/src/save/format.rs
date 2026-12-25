@@ -84,6 +84,8 @@ pub struct FloorState {
     pub explored: (u32, u32, Vec<bool>),
     /// The secret doors found.
     pub doors_found: Vec<(u32, u32)>,
+    /// The gates and barred doors opened.
+    pub doors_opened: Vec<(u32, u32)>,
     /// The open portal: where it stands and the way it faces.
     pub portal: Option<(Vec2, f32)>,
     /// Whether that portal is one a waystone called up, and not one a
@@ -211,6 +213,26 @@ pub fn fingerprint(floor: &Floor) -> u64 {
         eat(u64::from(spawn.y));
         eat(u64::from(u32::from(spawn.kind.to_char())));
     }
+    // What came in with gates, barred doors and traps. A floor with none
+    // of them is named as it always was.
+    let mut pair = |(x, y): (u32, u32)| {
+        eat(u64::from(x));
+        eat(u64::from(y));
+    };
+    for gate in &floor.gates {
+        pair(gate.door);
+        pair(gate.lever.at);
+        pair((gate.lever.face.0 as u32, gate.lever.face.1 as u32));
+    }
+    for barred in &floor.barred {
+        pair(barred.door);
+        pair(barred.from);
+    }
+    for trap in &floor.traps {
+        pair(trap.plate);
+        pair(trap.slit);
+        pair((trap.against.0 as u32, trap.against.1 as u32));
+    }
     hash
 }
 
@@ -332,6 +354,11 @@ fn floor_lines(f: &FloorState, line: &mut impl FnMut(&str, String)) {
     line("explored", format!("{w} {h} {}", bits_text(bits)));
     for (x, y) in &f.doors_found {
         line("door", format!("{x} {y}"));
+    }
+    // Since gates and barred doors came in: a floor with none opened says
+    // nothing of them, as no floor did before.
+    for (x, y) in &f.doors_opened {
+        line("opened", format!("{x} {y}"));
     }
     if let Some((pos, yaw)) = f.portal {
         // A last word since waystones came in, on the portals they call
@@ -1106,6 +1133,12 @@ fn parse_floor(lines: &Lines<'_>) -> Result<FloorState, String> {
         doors_found.push((w.num()?, w.num()?));
         w.end()?;
     }
+    let mut doors_opened = Vec::new();
+    for value in lines.all("opened") {
+        let mut w = Words::of("opened", value);
+        doors_opened.push((w.num()?, w.num()?));
+        w.end()?;
+    }
 
     // A portal a waystone called up says so in a last word; a boss's has
     // none, as it never did.
@@ -1134,6 +1167,7 @@ fn parse_floor(lines: &Lines<'_>) -> Result<FloorState, String> {
         ground,
         explored: (w, h, bits),
         doors_found,
+        doors_opened,
         portal,
         called,
         deeds: lines.num("deeds")?,
@@ -1218,6 +1252,7 @@ pub(crate) mod tests {
                 ground,
                 explored: (7, 5, bits),
                 doors_found: vec![(3, 4), (11, 2)],
+                doors_opened: vec![(7, 1), (2, 12)],
                 portal: Some((Vec2::new(9.5, 9.5), 3.0)),
                 called: false,
                 deeds: 2,

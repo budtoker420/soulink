@@ -838,6 +838,9 @@ fn build(mut b: Builder, depth: u32, pack: bool, attempt: u32) -> (Floor, bool) 
         boss_room,
         sub_boss_room: None,
         spawns: Vec::new(),
+        gates: Vec::new(),
+        barred: Vec::new(),
+        traps: Vec::new(),
     };
     let (spawns, sub_boss_room) = placement::place(&floor, &mut b.rng, entrance_room);
     floor.spawns = spawns;

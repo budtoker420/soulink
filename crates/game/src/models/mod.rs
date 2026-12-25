@@ -327,6 +327,26 @@ pub enum Model {
     GaolerHook,
     /// One run of the chain it is thrown on, up +Y from the origin.
     GaolerChain,
+    /// A lever's iron plate, bolted to a wall: built against the plane
+    /// z = 0 and standing out along -Z, the pivot of its arm at the origin.
+    Lever,
+    /// The arm of a lever, up +Y from its pivot at the origin, to be
+    /// swung about X as it is pulled.
+    LeverArm,
+    /// The leaf of a lever's gate, shut: iron-bound timber one tile wide,
+    /// standing on y = 0 in the plane z = 0, its hinge edge at x = 0.
+    GateLeaf,
+    /// The leaf of a door barred on one side, shut, built as
+    /// [`Model::GateLeaf`] is: the bar and its brackets are on its -Z face.
+    BarredLeaf,
+    /// A dart trap's pressure plate: a stone slab lying on y = 0 about
+    /// the origin, standing a finger proud of the floor.
+    PressurePlate,
+    /// The slit a dart trap looses from: a dark mouth in an iron plate
+    /// against the plane z = 0, facing -Z, its middle at the origin.
+    DartSlit,
+    /// A dart in flight, along +Z as an arrow is.
+    Dart,
     /// A weapon in one of its named forms, as one of that rarity is made
     /// (`docs/ART.md`, 2.5): held as its kind's plain model is and lying on
     /// the floor as itself (see [`arsenal`]).
@@ -513,7 +533,7 @@ impl Model {
         }
     }
 
-    pub const ALL: [Model; 92] = [
+    pub const ALL: [Model; 99] = [
         Model::Skeleton,
         Model::Rat,
         Model::Ghoul,
@@ -606,6 +626,13 @@ impl Model {
         Model::Gaoler,
         Model::GaolerHook,
         Model::GaolerChain,
+        Model::Lever,
+        Model::LeverArm,
+        Model::GateLeaf,
+        Model::BarredLeaf,
+        Model::PressurePlate,
+        Model::DartSlit,
+        Model::Dart,
     ];
 
     /// Things that lie on the floor as loot, each built resting on y = 0
@@ -727,6 +754,13 @@ impl Model {
             Model::Gaoler => "gaoler",
             Model::GaolerHook => "gaoler-hook",
             Model::GaolerChain => "gaoler-chain",
+            Model::Lever => "lever",
+            Model::LeverArm => "lever-arm",
+            Model::GateLeaf => "gate-leaf",
+            Model::BarredLeaf => "barred-leaf",
+            Model::PressurePlate => "pressure-plate",
+            Model::DartSlit => "dart-slit",
+            Model::Dart => "dart",
             Model::Arm(..)
             | Model::Gear(..)
             | Model::ArmGlow(..)
@@ -779,6 +813,12 @@ impl Model {
                     | Model::Jeweller
                     | Model::Showcase
                     | Model::Smuggler
+                    | Model::Lever
+                    | Model::LeverArm
+                    | Model::GateLeaf
+                    | Model::BarredLeaf
+                    | Model::PressurePlate
+                    | Model::DartSlit
             )
     }
 
@@ -1112,6 +1152,20 @@ pub fn build(model: Model) -> MeshData {
         Model::Gaoler => gaoler(&mut art),
         Model::GaolerHook => gaoler_hook(&mut art),
         Model::GaolerChain => gaoler_chain(&mut art),
+        // STAND-IN: the lever's plate.
+        Model::Lever => chest_lid(&mut art),
+        // STAND-IN: the lever's arm.
+        Model::LeverArm => chest_lid(&mut art),
+        // STAND-IN: the gate's leaf.
+        Model::GateLeaf => chest_lid(&mut art),
+        // STAND-IN: the barred door's leaf.
+        Model::BarredLeaf => chest_lid(&mut art),
+        // STAND-IN: the pressure plate.
+        Model::PressurePlate => chest_lid(&mut art),
+        // STAND-IN: the dart slit.
+        Model::DartSlit => chest_lid(&mut art),
+        // STAND-IN: the dart.
+        Model::Dart => chest_lid(&mut art),
         Model::Arm(form, _) | Model::ArmGlow(form, _) => arsenal::build(form, &mut art),
         Model::Gear(base, _) | Model::GearGlow(base, _) => match base.def().piece {
             Piece::Armour(_) => wardrobe::build(base, &mut art),

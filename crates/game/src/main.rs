@@ -23,6 +23,7 @@ mod combat;
 mod decor;
 mod derived;
 mod doll;
+mod doors;
 #[cfg(test)]
 mod drawn;
 mod enchants;
@@ -85,6 +86,7 @@ mod town_mesh;
 mod trainer_ui;
 mod training;
 mod traits;
+mod traps;
 mod trim;
 mod trophies;
 mod valuables;

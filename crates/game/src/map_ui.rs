@@ -61,6 +61,8 @@ pub enum Mark {
     Wall,
     Door,
     Stairs,
+    /// A gate or a barred door still shut.
+    Shut,
 }
 
 impl Mark {
@@ -72,6 +74,7 @@ impl Mark {
             Tile::Wall | Tile::SecretDoor => Mark::Wall,
             Tile::Door => Mark::Door,
             Tile::StairsDown => Mark::Stairs,
+            Tile::Gate | Tile::Barred => Mark::Shut,
         }
     }
 
@@ -82,6 +85,8 @@ impl Mark {
             Mark::Wall => WALL,
             Mark::Door => DOOR,
             Mark::Stairs => STAIRS,
+            // STAND-IN: a shut door's own colour.
+            Mark::Shut => DOOR,
         }
     }
 }

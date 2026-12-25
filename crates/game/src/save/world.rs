@@ -168,6 +168,14 @@ impl World {
                 .copied()
                 .filter(|door| !hidden.contains(door))
                 .collect(),
+            doors_opened: {
+                let floor = &self.floor;
+                let gates = floor.gates.iter().map(|g| g.door);
+                gates
+                    .chain(floor.barred.iter().map(|b| b.door))
+                    .filter(|&(x, y)| !floor.tile(x as i32, y as i32).is_shut_door())
+                    .collect()
+            },
             portal: portal.map(|p| (p.pos, p.yaw)),
             called: portal.is_some_and(|p| p.called),
             deeds: self.deeds,
@@ -309,13 +317,19 @@ impl World {
             && state
                 .doors_found
                 .iter()
-                .all(|door| self.made.secret_doors.contains(door));
+                .all(|door| self.made.secret_doors.contains(door))
+            && state.doors_opened.iter().all(|&(x, y)| {
+                self.floor.gate_at(x, y).is_some() || self.floor.barred_at(x, y).is_some()
+            });
         if !same {
             return false;
         }
 
         for &(x, y) in &state.doors_found {
             self.floor.reveal_secret_door(x, y);
+        }
+        for &(x, y) in &state.doors_opened {
+            self.floor.open_door(x, y);
         }
         let floor = &self.floor;
         self.combat.enemies.extend(callable);

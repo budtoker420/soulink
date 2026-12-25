@@ -177,13 +177,37 @@ pub enum Tile {
     SecretDoor,
     /// The stairs down to the next floor. Walkable.
     StairsDown,
+    /// A door shut by a lever somewhere else on the floor ([`Gate`]). Blocks
+    /// movement and sight until its lever is pulled, then it is a
+    /// [`Tile::Door`] for good.
+    Gate,
+    /// A door barred on one side ([`Barred`]). Blocks movement and sight
+    /// until it is opened from that side, then it is a [`Tile::Door`] for
+    /// good.
+    Barred,
 }
 
 impl Tile {
     /// Whether the player can stand on this tile. An unfound secret door
-    /// blocks movement like the wall it imitates.
+    /// blocks movement like the wall it imitates, and a gate or a barred
+    /// door like the shut door it is.
     pub fn is_walkable(self) -> bool {
         matches!(self, Tile::Floor | Tile::Door | Tile::StairsDown)
+    }
+
+    /// A gate or a barred door still shut: a door anyone can see, that
+    /// will be walkable once it is opened.
+    pub fn is_shut_door(self) -> bool {
+        matches!(self, Tile::Gate | Tile::Barred)
+    }
+
+    /// Any doorway, open, shut or hidden: a tile in a wall line with wall
+    /// on both sides of it.
+    pub fn is_doorway(self) -> bool {
+        matches!(
+            self,
+            Tile::Door | Tile::SecretDoor | Tile::Gate | Tile::Barred
+        )
     }
 
     /// The character [`Floor::to_ascii`] draws for this tile.
@@ -194,8 +218,71 @@ impl Tile {
             Tile::Door => '+',
             Tile::SecretDoor => 'S',
             Tile::StairsDown => '>',
+            Tile::Gate => 'G',
+            Tile::Barred => '=',
         }
     }
+}
+
+/// A lever on a wall. Whoever stands on `at`, which is open ground, and
+/// faces the wall tile one `face` step from it can pull it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Lever {
+    pub at: (u32, u32),
+    /// The step from `at` to the wall tile the lever is on: one of
+    /// `(0, -1)`, `(1, 0)`, `(0, 1)`, `(-1, 0)`.
+    pub face: (i32, i32),
+}
+
+/// A door a lever opens: a [`Tile::Gate`] at `door` until then.
+///
+/// Rules every floor keeps:
+/// - the lever can be reached from the entrance with every gate and every
+///   barred door on the floor shut, so no floor needs a door opened to
+///   open another;
+/// - the stairs and every ordinary room that is not a vault can be reached
+///   with all of them shut too: a gate closes a vault or a shorter way
+///   round, never the only way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Gate {
+    pub door: (u32, u32),
+    pub lever: Lever,
+    /// The index into [`Floor::rooms`] of the vault this is the one door
+    /// of, or `None` for a gate on a shorter way round.
+    pub vault: Option<usize>,
+}
+
+/// A door that opens from one side only: a [`Tile::Barred`] at `door`
+/// until someone standing on `from`, the tile next to it that the bar is
+/// on, opens it. The other side is the nearer to the entrance on foot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Barred {
+    pub door: (u32, u32),
+    pub from: (u32, u32),
+}
+
+/// A dart trap: a pressure plate on the floor tile `plate`, and a slit in
+/// the wall tile `slit` that looses darts along `dir` over the plate when
+/// something steps on it.
+///
+/// Rules every floor keeps:
+/// - `plate` is plain [`Tile::Floor`] with no spawn on it, neither the
+///   entrance nor next to the stairs, and `slit` is [`Tile::Wall`];
+/// - from the tile in front of the slit to the plate is a straight line of
+///   walkable tiles along `dir`, the plate two to six tiles from the slit;
+/// - none in the entrance room or fewer than [`SAFE_DISTANCE`] steps from
+///   the entrance, in a boss's or sub-boss's room, a vault, or anywhere
+///   hidden behind a secret door.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct DartTrap {
+    pub plate: (u32, u32),
+    pub slit: (u32, u32),
+    /// The step a dart flies by, from the slit towards the plate.
+    pub dir: (i32, i32),
+    /// In a corridor, the step from the plate's tile to the wall the
+    /// plate lies against, which leaves a lane along the other wall;
+    /// `(0, 0)` for a plate in the middle of its tile, in a room.
+    pub against: (i32, i32),
 }
 
 /// A rectangular room, in tile coordinates. `x`/`y` is its top-left floor tile.
@@ -262,6 +349,14 @@ pub struct Floor {
     pub sub_boss_room: Option<usize>,
     /// Enemies, chests and bosses, in placement order. See [`Spawn`].
     pub spawns: Vec<Spawn>,
+    /// The doors levers open, as the floor was made: one stays listed
+    /// after it is opened. See [`Gate`].
+    pub gates: Vec<Gate>,
+    /// The doors that open from one side, as the floor was made. See
+    /// [`Barred`].
+    pub barred: Vec<Barred>,
+    /// The dart traps. See [`DartTrap`].
+    pub traps: Vec<DartTrap>,
 }
 
 impl Floor {
@@ -336,8 +431,141 @@ impl Floor {
         }
     }
 
+    /// Positions of every gate and barred door still shut, in row-major
+    /// order.
+    pub fn shut_doors(&self) -> Vec<(u32, u32)> {
+        let w = self.width as usize;
+        self.tiles
+            .iter()
+            .enumerate()
+            .filter(|&(_, &t)| t.is_shut_door())
+            .map(|(i, _)| ((i % w) as u32, (i / w) as u32))
+            .collect()
+    }
+
+    /// Turns the gate or barred door at `(x, y)` into an ordinary
+    /// [`Tile::Door`]. Returns whether one was shut there.
+    pub fn open_door(&mut self, x: u32, y: u32) -> bool {
+        if x >= self.width || y >= self.height {
+            return false;
+        }
+        let i = (y * self.width + x) as usize;
+        if self.tiles[i].is_shut_door() {
+            self.tiles[i] = Tile::Door;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// The gate whose door is at `(x, y)`, open or shut.
+    pub fn gate_at(&self, x: u32, y: u32) -> Option<&Gate> {
+        self.gates.iter().find(|g| g.door == (x, y))
+    }
+
+    /// The barred door at `(x, y)`, open or shut.
+    pub fn barred_at(&self, x: u32, y: u32) -> Option<&Barred> {
+        self.barred.iter().find(|b| b.door == (x, y))
+    }
+
+    /// Per tile, row-major: whether it is open ground hidden behind a
+    /// secret door still unfound, so that nothing on the entrance's side
+    /// of that door can be walked to it, with every gate and barred door
+    /// counted as open. A secret room and the passage to it are, until
+    /// the door is found.
+    pub fn hidden(&self) -> Vec<bool> {
+        let w = self.width;
+        let mut reached = vec![false; self.tiles.len()];
+        let through = |t: Tile| t.is_walkable() || t.is_shut_door();
+        let (ex, ey) = self.entrance;
+        if through(self.tile(ex as i32, ey as i32)) {
+            reached[(ey * w + ex) as usize] = true;
+            let mut stack = vec![(ex, ey)];
+            while let Some((x, y)) = stack.pop() {
+                for (dx, dy) in [(0, -1), (1, 0), (0, 1), (-1, 0)] {
+                    let (nx, ny) = (x as i32 + dx, y as i32 + dy);
+                    if through(self.tile(nx, ny)) {
+                        let i = (ny as u32 * w + nx as u32) as usize;
+                        if !reached[i] {
+                            reached[i] = true;
+                            stack.push((nx as u32, ny as u32));
+                        }
+                    }
+                }
+            }
+        }
+        self.tiles
+            .iter()
+            .zip(&reached)
+            .map(|(t, &r)| t.is_walkable() && !r)
+            .collect()
+    }
+
+    /// A floor drawn by hand, one string per row, for tests and pictures:
+    /// `#` wall, `.` floor, `+` door, `S` secret door, `>` stairs, `G` a
+    /// gate, `=` a barred door, and `@` the entrance, on open floor. A
+    /// short row is filled out with wall. It is a [`FloorKind::Normal`]
+    /// floor of depth 1 with no rooms and nothing on it: whoever draws it
+    /// gives it its [`Floor::rooms`], [`Floor::spawns`], [`Floor::gates`],
+    /// [`Floor::barred`] and [`Floor::traps`]. Without an `@` the entrance
+    /// is the first open tile, and without a `>` the stairs are the
+    /// entrance's tile.
+    ///
+    /// # Panics
+    /// On any other character.
+    pub fn from_ascii(rows: &[&str]) -> Floor {
+        let height = rows.len() as u32;
+        let width = rows.iter().map(|r| r.chars().count()).max().unwrap_or(0) as u32;
+        let mut tiles = vec![Tile::Wall; (width * height) as usize];
+        let (mut entrance, mut stairs, mut first) = (None, None, None);
+        for (y, row) in rows.iter().enumerate() {
+            for (x, c) in row.chars().enumerate() {
+                let at = (x as u32, y as u32);
+                let tile = match c {
+                    '#' => Tile::Wall,
+                    '.' => Tile::Floor,
+                    '+' => Tile::Door,
+                    'S' => Tile::SecretDoor,
+                    '>' => Tile::StairsDown,
+                    'G' => Tile::Gate,
+                    '=' => Tile::Barred,
+                    '@' => {
+                        entrance = Some(at);
+                        Tile::Floor
+                    }
+                    other => panic!("unknown tile character {other:?}"),
+                };
+                if tile == Tile::StairsDown {
+                    stairs = Some(at);
+                }
+                if tile.is_walkable() && first.is_none() {
+                    first = Some(at);
+                }
+                tiles[y * width as usize + x] = tile;
+            }
+        }
+        let entrance = entrance.or(first).unwrap_or((0, 0));
+        Floor {
+            width,
+            height,
+            tiles,
+            rooms: Vec::new(),
+            entrance,
+            stairs: stairs.unwrap_or(entrance),
+            depth: 1,
+            kind: FloorKind::Normal,
+            boss_room: None,
+            sub_boss_room: None,
+            spawns: Vec::new(),
+            gates: Vec::new(),
+            barred: Vec::new(),
+            traps: Vec::new(),
+        }
+    }
+
     /// A text picture of the floor, one line per row: `#` wall, `.` floor,
-    /// `+` door, `S` secret door, `>` stairs, `@` entrance.
+    /// `+` door, `S` secret door, `>` stairs, `G` a gate still shut, `=` a
+    /// barred door still shut, `@` entrance.
     pub fn to_ascii(&self) -> String {
         let mut s = String::with_capacity(((self.width + 1) * self.height) as usize);
         for y in 0..self.height {

@@ -1309,3 +1309,95 @@ fn reveal_secret_door_only_changes_secret_doors() {
     assert_eq!(at(&f, x, y), Tile::Door);
     assert!(!f.reveal_secret_door(x, y));
 }
+
+#[test]
+fn a_floor_drawn_by_hand_is_what_was_drawn() {
+    let f = Floor::from_ascii(&[
+        "#########",
+        "#@.G..S.#",
+        "#.#####.#",
+        "#.=...>",
+        "#########",
+    ]);
+    assert_eq!((f.width, f.height), (9, 5));
+    assert_eq!(f.entrance, (1, 1));
+    assert_eq!(f.stairs, (6, 3));
+    assert_eq!(at(&f, 1, 1), Tile::Floor);
+    assert_eq!(at(&f, 3, 1), Tile::Gate);
+    assert_eq!(at(&f, 6, 1), Tile::SecretDoor);
+    assert_eq!(at(&f, 2, 3), Tile::Barred);
+    assert_eq!(at(&f, 6, 3), Tile::StairsDown);
+    // A short row is filled out with wall.
+    assert_eq!(at(&f, 7, 3), Tile::Wall);
+    assert_eq!(at(&f, 8, 3), Tile::Wall);
+    assert_eq!((f.kind, f.depth), (FloorKind::Normal, 1));
+    assert!(f.rooms.is_empty() && f.spawns.is_empty());
+    assert!(f.gates.is_empty() && f.barred.is_empty() && f.traps.is_empty());
+    // It draws back as it was drawn.
+    let drawn = f.to_ascii();
+    let mut rows = drawn.lines();
+    assert_eq!(rows.next(), Some("#########"));
+    assert_eq!(rows.next(), Some("#@.G..S.#"));
+    assert_eq!(rows.nth(1), Some("#.=...>##"));
+    // With no entrance marked it is the first open tile, and with no
+    // stairs they are where the entrance is.
+    let bare = Floor::from_ascii(&["###", "#..", "###"]);
+    assert_eq!((bare.entrance, bare.stairs), ((1, 1), (1, 1)));
+}
+
+#[test]
+fn a_shut_door_blocks_until_it_is_opened_and_then_is_a_door() {
+    let mut f = Floor::from_ascii(&["#######", "#@G.=.#", "#######"]);
+    for tile in [Tile::Gate, Tile::Barred] {
+        assert!(!tile.is_walkable() && tile.is_shut_door() && tile.is_doorway());
+    }
+    assert!(Tile::Door.is_doorway() && !Tile::Door.is_shut_door());
+    assert!(Tile::SecretDoor.is_doorway() && !Tile::SecretDoor.is_shut_door());
+    assert!(!Tile::Wall.is_doorway() && !Tile::Floor.is_doorway());
+    assert_eq!(f.shut_doors(), [(2, 1), (4, 1)]);
+    // Nothing else opens, and a door opens once.
+    assert!(!f.open_door(1, 1));
+    assert!(!f.open_door(0, 0));
+    assert!(!f.open_door(u32::MAX, 0));
+    assert!(f.open_door(4, 1));
+    assert_eq!(at(&f, 4, 1), Tile::Door);
+    assert!(!f.open_door(4, 1));
+    assert_eq!(f.shut_doors(), [(2, 1)]);
+    // Neither is a secret door, to be found by searching.
+    assert!(f.secret_doors().is_empty());
+    assert!(!f.reveal_secret_door(2, 1));
+}
+
+#[test]
+fn hidden_is_what_lies_behind_a_secret_door_and_not_behind_a_shut_one() {
+    let mut f = Floor::from_ascii(&["###########", "#@.G..=..S.#", "###########"]);
+    let hidden = |f: &Floor| -> Vec<u32> {
+        let h = f.hidden();
+        (0..f.width)
+            .filter(|&x| h[(f.width + x) as usize])
+            .collect()
+    };
+    // Past the gate and the barred door is shut off, but not hidden.
+    assert_eq!(hidden(&f), [10]);
+    assert!(f.reveal_secret_door(9, 1));
+    assert!(hidden(&f).is_empty());
+    // The gates and barred doors a floor was made with stay on its lists
+    // when they are opened.
+    let lever = Lever {
+        at: (1, 1),
+        face: (0, -1),
+    };
+    f.gates.push(Gate {
+        door: (3, 1),
+        lever,
+        vault: None,
+    });
+    f.barred.push(Barred {
+        door: (6, 1),
+        from: (7, 1),
+    });
+    assert!(f.open_door(3, 1) && f.open_door(6, 1));
+    assert_eq!(f.gate_at(3, 1).map(|g| g.lever), Some(lever));
+    assert_eq!(f.barred_at(6, 1).map(|b| b.from), Some((7, 1)));
+    assert!(f.gate_at(6, 1).is_none() && f.barred_at(3, 1).is_none());
+}

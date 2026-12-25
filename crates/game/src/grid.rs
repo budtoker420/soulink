@@ -9,7 +9,8 @@ pub trait TileGrid {
     /// The tile at `(x, y)`; anything outside the grid is [`Tile::Wall`].
     fn tile(&self, x: i32, y: i32) -> Tile;
 
-    /// Whether a tile stops movement (walls and unfound secret doors do).
+    /// Whether a tile stops movement (walls, unfound secret doors, and
+    /// gates and barred doors still shut do).
     fn blocks(&self, x: i32, y: i32) -> bool {
         !self.tile(x, y).is_walkable()
     }
@@ -26,7 +27,8 @@ impl TileGrid for Floor {
 }
 
 /// A grid drawn as text, for tests: `#` wall, `.` floor, `+` door,
-/// `S` secret door, `>` stairs down.
+/// `S` secret door, `>` stairs down, `G` a gate still shut, `=` a barred
+/// door still shut.
 #[cfg(test)]
 pub struct AsciiGrid {
     width: u32,
@@ -48,6 +50,8 @@ impl AsciiGrid {
                     '+' => Tile::Door,
                     'S' => Tile::SecretDoor,
                     '>' => Tile::StairsDown,
+                    'G' => Tile::Gate,
+                    '=' => Tile::Barred,
                     other => panic!("unknown tile character {other:?}"),
                 };
             }
