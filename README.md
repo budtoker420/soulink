@@ -56,7 +56,17 @@ Working today:
 
 - **Dungeon**: seeded floors with rooms, corridors, doors, secret rooms and
   stairs, in layers of five with sub-boss and boss floors. The stairs stay
-  sealed while a boss lives.
+  sealed while a boss lives. Every passage leads somewhere, so no dead end
+  gives a secret room away.
+- **Shortcuts and vaults**: ways through the rock that save walking back
+  across a floor, each shut by a door barred on its far side or by a gate
+  whose lever is there; and side rooms with a chest in them, shut behind a
+  gate whose lever is a short walk off. None of them is ever between the
+  player and the stairs.
+- **Traps**: a pressure plate in the floor and a slit in the wall that looses
+  three darts over it. Both can be seen by whoever looks. The darts strike
+  enemies as well as the player, though an enemy walks round a plate where it
+  can.
 - **Combat**: melee, ranged and magic attacks, stamina, light and heavy chains,
   dodging, guarding and parrying, and enemies that can be staggered. The
   armour worn turns aside a share of every blow that lands or is blocked,
@@ -179,8 +189,8 @@ Working today:
 - **Furnishings**: barrels, crates, urns and furniture to smash for loot,
   a coffer or a reliquary now and then that is never empty, and litter such
   as webs, rubble and bones.
-- **Map**: fog of war, a minimap and a full map screen, with portals and
-  the townsfolk marked.
+- **Map**: fog of war, a minimap and a full map screen, with portals, the
+  townsfolk, shut doors, levers and the traps the player knows of marked.
 - **Strata**: each layer is its own place, going round every four: brown
   cellars, a pale crypt, living caves and a burning deep, each with its own
   stone, air, torchlight, furnishings and mix of enemies.
@@ -241,7 +251,7 @@ Run with `--help` for the full list.
 | R | Loose the trait, if it is one that is loosed (Bloodinfused's rage) |
 | Z, X | The class's first and second skill, once trained |
 | T, B | Held: a short rest (once a floor), a long rest (once a layer) |
-| E | Use: take, open, search a wall, step through a portal, trade, train |
+| E | Use: take, open, pull a lever, unbar a door, search a wall, step through a portal, trade, train |
 | I, M | Inventory, map |
 | Left click, right click | In the inventory: pick up or put down, equip or use |
 | Shift + right click, or X | In the inventory: drop the item under the mouse |

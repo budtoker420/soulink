@@ -10,6 +10,77 @@ figures quoted are the ones in force when that day's work landed; the spec
 
 ### 25 December 2026
 
+#### Shortcuts, levers and vaults
+
+- **Less walking back.** Floors now have shorter ways round, dug straight
+  through the rock between places a long walk apart. Seeing the whole of a
+  first floor and leaving it takes 508 steps where it takes 620 with them
+  walled up, 18% less; on the other depths measured, down to the twelfth,
+  they save 12 to 17%. A floor has one or two of them on average.
+- **Each is shut until it is opened from beyond.** Some are doors barred on
+  the far side: the use key takes the bar off from there, and from the near
+  side says "Barred from the other side". The rest are iron-bound gates,
+  with the lever that opens one a few steps from its far side.
+- **Levers are pulled with the use key.** The arm comes down and the gate
+  grinds open wherever it is: it is heard from the way it lies, the game
+  says "A gate grinds open", and the gate is put on the map. A door once
+  opened stays open.
+- **Vaults.** A side room with one way in may be shut behind a gate, with one
+  of the floor's chests in it and nothing that fights. Its lever is on a wall
+  4 to 16 steps from the gate. There is at most one on a floor down to the
+  fourth, and at most two from the fifth.
+- **Nothing shut is ever between the player and the stairs**, and no lever is
+  behind its own gate. Shut doors stop bodies, eyes and shots, and enemies
+  never open one.
+- **On the map**, a shut door is rust red and a lever a small mark against
+  its wall, dimmer once it is pulled.
+
+#### Dart traps
+
+- **A plate in the floor and a slit in the wall.** Step on the plate and it
+  clicks and sinks, and about a third of a second later three darts come out
+  of the slit, one after another, over where you stand. Each does two thirds
+  of a skeleton archer's arrow on the same floor (11.9 on the first), and can
+  be dodged, blocked or parried as an arrow is.
+- **They can be seen by a careful eye, and walked round.** The plate is one
+  whole slab, a little proud of the broken paving. In a passage it always
+  leaves a lane along one wall. It is armed again once nobody has been on it
+  for 4 seconds.
+- **They hurt everyone.** The darts strike whoever is first in their way, and
+  what they kill counts as yours. Enemies know the plates and go round one
+  where the way round is not much longer; where there is no other way they
+  walk over it and take the darts. Charging or shoved, they do not look where
+  they step.
+- **A trap you have sprung, or seen go off, is marked on the map** with a
+  small red cross.
+- **Few on the first floor, more further down**: two at most on the first,
+  four on average on the third and about seven on the twelfth. There are none
+  in the room you arrive in, in a boss's or a sub-boss's room or in a vault.
+
+#### Secret rooms that hide
+
+- **No more dead ends that give them away.** Nearly every secret door was at
+  the end of a passage that led nowhere, and no other passage did, so the map
+  pointed to each one. Now the hidden door is in the wall of an ordinary room
+  or the side of a passage that runs on past it, whatever leads from it to
+  the room is hidden behind it, and no passage on any floor is a dead end.
+- **The tell is the same as it was**: the stones of a hidden door are a touch
+  darker than the wall round them. Nothing is ever stood in front of one.
+
+#### Saves from before this, and the command line
+
+- **Every floor is laid out differently from before.** A character saved in
+  the middle of a floor, or in town on a visit from one by waystone, comes
+  back to that floor at its entrance, with the floor begun afresh and the
+  words "The floor has shifted since you were here". It happens once; the
+  character, gear and coin are as they were.
+- **Saves keep** which gates and barred doors are open and which traps are
+  known. Every trap comes back armed.
+- **`--open-doors`** starts with every gate and barred door open, and
+  **`--spring`** springs the nearest trap for a `--screenshot`. `--map` prints
+  gates, barred doors, levers, plates and slits (`G`, `=`, `L`, `^`, `*`), and
+  a bookshelf as `H`, since `=` is now a barred door.
+
 #### Permadeath can be turned off
 
 - **A switch on the class screen.** At the left of the heading, on to

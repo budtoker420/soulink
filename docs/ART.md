@@ -312,9 +312,9 @@ off):
 - Cobwebs are cut out, not blended: grey with dust, never white, and seen
   through between the strands.
 - A cave is rock, not building: no courses, a floor of gravel and trodden
-  earth, walls and roof that lean, swell and hang, flat only where a door
-  or a torch is fixed to them. Dead roots hang through the roof here and
-  there, dark and cut out like the cobwebs. **(proposed)** Its rooms are
+  earth, walls and roof that lean, swell and hang, flat only where a door,
+  a torch, a lever or a trap's slit is fixed to them. Dead roots hang
+  through the roof here and there, dark and cut out like the cobwebs. **(proposed)** Its rooms are
   not square either, and whatever people brought into it (a shelf, a rug, a cask) stands on the
   bare rock, at odds with it.
 - **(proposed)** A crypt is the opposite, dressed stone built to last and
@@ -337,6 +337,40 @@ off):
   ground, a pattern of borders and lozenges in bone and soot, laid askew
   and overlapping the next. It is the reddest thing that is not blood,
   and is still dulled by dirt and wear.
+- **(proposed)** **A shut door says by its face how it opens.** Every leaf
+  hangs behind the posts of the timber frame any doorway has (0.83 of a tile
+  wide, 1.02 high), of five upright boards, no two alike in width or colour,
+  with dark between them. It swings back into its doorway (82 degrees)
+  and stands open there for good.
+  - A *gate's* boards are the darkest, shut in an edging of iron and crossed
+    on both faces by three iron bands and two uprights, with a stud wherever
+    they meet. There is nothing on it to take hold of: it is opened from
+    somewhere else, and looks it.
+  - A *barred door's* two faces are not the same. The far one is plain
+    boards and the heads of nails, with nothing to work at. The near one is
+    nailed to two ledges and has a stout, paler bar right across it in two
+    iron brackets, the first thing seen on it.
+- **(proposed)** **A lever** is a dark iron plate, taller than wide, bolted to
+  the wall by its corners, with an arm turning on a pin between two cheeks:
+  a square bar of worn iron, a grip of pale wood and an iron knob, all a size
+  too stout so that it is picked out across a room. It leans out a little
+  from upright until it is pulled, and hangs down after. Iron that hands have
+  touched is worn bright; the rest is dull.
+- **(proposed)** **A trap is there to be seen by whoever looks, and does not
+  shout.** It is picked out by its shape and its edge, never by its colour.
+  - The *plate* is the one whole thing in broken paving: a single dressed
+    slab, 0.56 of a tile across, cut from the middle of one flag so that no
+    joint runs over it, its edge broken all round and one corner chipped off.
+    It stands 0.036 of a tile proud in a thin dark joint, and drops to about
+    a third of that. It is the floor's own stone toned to each stratum, and
+    dimmed, since its flat top takes a torch where worn stones do not:
+    lighter than the paving round it, it is wrong.
+  - The *slit* is a small plate of old iron pinned to the wall by its corners
+    (0.24 of a tile wide, 0.14 high), at the height a shot flies (0.62), with
+    a narrow mouth between two lips and only black inside.
+  - The *dart* is a spike of dark steel ground bright at its four-sided point,
+    on a short wooden stock with three stub vanes of tin. It is a third of a
+    tile long and stouter than an arrow, to be seen coming.
 
 ### 2.7 Interface
 - The HUD is small and stays out of the way: slim bars in a dark, worked

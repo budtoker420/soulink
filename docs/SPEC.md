@@ -52,6 +52,91 @@ character's power through levels and better equipment.
   elite sealed in with them. It cannot see, hear or reach anyone until the
   door is found; then it comes for whoever it sees through the doorway, or
   waits inside for them if it sees nobody.
+  - The stones of a hidden door are a touch darker than the wall round
+    them (about a sixth), for a careful eye to find.
+  - **(proposed)** That is all that gives one away. The hidden door is set
+    where the way in leaves open ground, in the wall of an ordinary room or
+    the side of a corridor that runs on past it, and never in the wall of a
+    boss's arena. Whatever passage is dug from there to the room lies
+    behind the door, and is no more seen or mapped than the room is until
+    the door is found. No passage on any floor is a dead end: each leads on
+    at both ends, if only to a shut door, so one that seems to stop short
+    is never the sign of a secret room.
+- **Lever doors and barred doors** (section 4.1e) shut side areas and
+  shorter ways round, never the way to the stairs, and a lever is never
+  behind its own door. With every door on a floor still shut, the stairs,
+  every lever, the side a barred door opens from and every ordinary room
+  but a vault can be walked to from the entrance.
+- **(proposed)** **Shorter ways round.** Once a floor is laid out, passages
+  are dug through the rock between places that lie near each other and are a
+  long walk apart, so that a floor can be seen whole without walking all of
+  it twice.
+  - Each is one tile wide and dead straight, through at most 12 tiles of
+    rock, its door among them, between two places at least 10 steps further
+    apart on foot than through it.
+  - It is dug only if it takes 20 steps or more off the walk it takes to see
+    the whole floor and leave it: from the entrance to the nearest room not
+    yet seen, again and again, and at the end to the stairs. The one that
+    saves the most is dug first, and the next is judged with it there.
+  - One is looked for to every five ordinary rooms. Most floors have fewer,
+    for want of a place where one would save so much. None opens into a
+    boss's arena or a vault.
+  - Each is shut at its far end, the one further from the entrance on foot,
+    where it meets that room or passage. Three in five are shut by a door
+    barred on that far side. The other two in five are shut by a gate whose
+    lever is at most 6 steps from its far side, or by a barred door if there
+    is no wall there to put a lever on. So the player who comes on one from
+    the near side finds a shut door, and opens it from beyond as the way
+    back.
+- **(proposed)** **Vaults.** A room with one door that nothing leads through
+  may be shut behind a gate as a vault.
+  - A floor has at most one down to the fourth and at most two from the
+    fifth down. Each is there 60 times in 100, on a floor with a room that
+    will do for it.
+  - It is never the room the player arrives in, nor that of the stairs, a
+    sub-boss or a boss, nor a secret room.
+  - It holds one chest and nothing that fights. The chest is an ordinary
+    one, and one of the floor's own, not one more: for each vault another
+    room that would have had a chest goes without, while there is one.
+  - Its lever is on a wall outside it, 4 to 16 steps from its gate, and
+    where it can be is no further from the entrance than the gate is, so
+    that the player comes by the lever first.
+- A lever is never in a boss's arena, beside a doorway, or worked from the
+  entrance's own tile, and nothing is placed where one is pulled from or
+  where a bar is taken off.
+- **Dart traps** (section 4.1e) are the one kind of trap for now.
+  **(proposed)** Where they go:
+  - A floor is given one to every six ordinary rooms and one more for every
+    three floors down, at most 8, and at most 2 on the first floor.
+  - The plate is 2 to 6 tiles from the slit in a straight line over plain
+    floor, all of it in one room or all of it in one passage. They are laid
+    in passages and in rooms by turns, and any two plates are 4 tiles or
+    more apart, north to south or east to west.
+  - None is in the room the player arrives in or fewer than 6 steps from
+    the entrance, in a boss's or a sub-boss's room, in a vault, or behind a
+    door that is hidden or shut; nor is a plate next to the stairs or a
+    doorway, where a lever is pulled or a bar taken off, or where a chest
+    or an enemy starts.
+- **What that comes to**, over 200 floors at each depth: the steps of a full
+  clear, with the ways round walled up and the vaults standing open and then
+  as the floor is, and how many of each a floor has. The walk is the one
+  above, with every lever pulled and every bar taken off as each is the
+  nearest thing left to do; secret rooms are not counted. The fifth floor is
+  a boss's; the seventh, ninth and twelfth are sub-bosses'.
+
+  | Floor | Without | With | Shorter by | Barred doors | Gates on ways round | Vaults | Dart traps |
+  |---|---|---|---|---|---|---|---|
+  | 1 | 620 | 508 | 18.0% | 1.12 | 0.63 | 0.57 | 2.00 |
+  | 3 | 628 | 524 | 16.6% | 1.06 | 0.81 | 0.68 | 3.92 |
+  | 5 | 556 | 488 | 12.2% | 0.74 | 0.53 | 1.04 | 4.48 |
+  | 7 | 628 | 527 | 16.1% | 0.97 | 0.71 | 1.16 | 5.84 |
+  | 9 | 604 | 514 | 15.0% | 0.87 | 0.62 | 1.19 | 5.71 |
+  | 12 | 608 | 522 | 14.1% | 0.96 | 0.64 | 1.11 | 6.77 |
+
+  It is not shorter every time: on 9 of the 200 first floors, and on 30 of
+  the 200 twelfth, that walk came out longer, by 138 steps at the very worst
+  of all of these. `cargo test -p dungeon what_the_ways_round_save --
+  --ignored --nocapture` prints the table.
 - Each floor has an entrance and stairs down. Depth raises difficulty and loot
   quality.
 
@@ -88,14 +173,16 @@ character's power through levels and better equipment.
     (section 4.1c), with the fight on it over: every enemy still up has
     forgotten them and waits where it stood, as hurt as it was; the
     floor's boss is back where it waits and whole, as when a player
-    leaves its room; and nothing is left in the air or burning. What was
-    slain stays slain, and what lay about still lies there.
+    leaves its room; nothing is left in the air or burning; and every
+    trap is armed again. What was slain stays slain, and what lay about
+    still lies there.
   - **(proposed)** Somewhere safe is a tile of open ground they had seen,
     the nearest on foot over ground they had seen to where they fell, that
     no enemy still up is within 5 tiles of, and that none within 2 tiles
     more than it notices from has in sight; never in the room of a boss
-    that still stands, nor on top of a chest or a prop. With no such
-    place among what they had seen, it is the one furthest from them all.
+    that still stands, nor on top of a chest, a prop or a trap's plate.
+    With no such place among what they had seen, it is the one furthest
+    from them all.
     They come back facing the way that leads to where they fell, out of a
     portal at their back that shuts behind them as a waystone's does
     (there is none where a boss's portal stands, or where there is no
@@ -194,8 +281,9 @@ consumable (section 4.5), found and not bought.
 - **Setting it down**: from the belt, with its key or from the inventory
   screen, on a floor of the dungeon. The stone is used up and a portal
   tears open 1.2 tiles ahead of the player, facing them, on open ground in
-  plain sight; if there is no room ahead it opens to one side, and behind
-  only when there is nowhere else. Where it can it takes a spot with room
+  plain sight and off any trap's plate; if there is no room ahead it opens
+  to one side, and behind only when there is nowhere else. Where it can it
+  takes a spot with room
   to walk round it, so it does not stop up a passage it need not. It opens
   as a boss's does, over 1.2 seconds, is solid, hums, shows on the map,
   and prompts "Portal to town". Set down from the inventory screen, the
@@ -216,9 +304,9 @@ consumable (section 4.5), found and not bought.
   the player where they stepped from and facing as they faced. Nothing
   moved while they were away and nobody followed: every enemy is where it
   stood, living, dying or in the middle of a blow, with the health it had
-  and after the player if it was; every chest, prop and secret door is as
-  it was; what lay on the ground lies there; the map is as it was drawn.
-  The floor waits as long as the visit lasts.
+  and after the player if it was; every chest, prop, door, lever and trap
+  is as it was; what lay on the ground lies there; the map is as it was
+  drawn. The floor waits as long as the visit lasts.
 - **The portal shuts** behind whoever comes back by it, over 1.2 seconds,
   and is gone, stones and all. One stone is one visit. Taking the stairs
   with the portal still open leaves it behind, and the stone is spent.
@@ -301,11 +389,82 @@ keeps.
   walls, heaps of rubble and of old bones on the floor.
 - **Where things may go.** Props stand only in rooms: never in a corridor,
   on the entrance or the stairs, where an enemy or a chest starts, beside
-  a chest, or right in front of a doorway, and never where one would cut
+  a chest, right in front of a doorway open or shut, where a lever is
+  pulled from, or on a trap's plate, and never where one would cut
   any walkable tile off from the rest. Nothing hangs or leans where a
-  torch does. A secret door counts as plain wall, so the furnishing says
-  nothing about where one is; whatever ends up in front of one can be
-  smashed.
+  torch, a lever or a trap's slit is, and no litter lies on a plate.
+  Nothing stands in front of a secret door either, on either side of it, so
+  that the way is clear once it is found; a stretch of wall with nothing
+  before it is too common to say where one is. Torches hang as if a secret
+  door were plain wall.
+
+### 4.1e Gates, levers, barred doors and dart traps
+Where a floor has them is in section 4.1. This is how the player meets them.
+
+- **A shut door** fills its doorway and blocks as a wall does, body, eye and
+  shot, until its leaf has swung right open. From then on it is an open door
+  like any other, for good: none shuts again. Only the player opens one; no
+  enemy or ally does.
+- **A gate** is opened by its lever and by nothing else. The use key on one,
+  from either side, says "A lever somewhere opens this gate".
+- **A lever** is pulled with the use key by a player who faces it on its
+  wall, which prompts "Pull the lever". It opens its own gate, wherever on
+  the floor that is, and no other. Once pulled it stays down and does
+  nothing more.
+- **A barred door** opens from the side its bar is on and from no other. On
+  that side the use key prompts "Unbar the door". On the far side there is
+  no prompt, and the use key says "Barred from the other side".
+- **(proposed)** **The numbers.** The use key reaches a lever, a gate or a
+  bar 1.3 tiles from the middle of the player, as it does any wall. A lever
+  has to be within 50 degrees of straight ahead, and the player turned
+  within 60 of square to its wall. Its arm takes 0.4 s to come down, and
+  only then does the gate stir; a leaf, a gate's or a barred door's, takes
+  0.8 s to swing. So a gate is open 1.2 s after its lever is pulled, and a
+  barred door 0.8 s after its bar is off.
+- **(proposed)** **A gate is told of wherever it is.** As it stirs the
+  player is told "A gate grinds open", hears it from the way it lies
+  (section 4.8), and has it and the tile either side of it on the map.
+- **What the use key does first**: a thing on the floor, a chest, a portal,
+  one of the townsfolk and the stairs, each if it is in reach; then a lever
+  or a bar; and only then a search of the wall ahead for a secret door.
+- **A dart trap** is a pressure plate in the floor and a slit in a wall that
+  looks along the floor over it. Neither is ever hidden: a careful eye finds
+  both. The plate springs under the middle of a body, whoever's it is, the
+  player's, an ally's or a living enemy's, and the darts are nobody's: each
+  strikes whoever is first in its way.
+- **(proposed)** **The plate** is a slab 0.56 of a tile across. In a room it
+  lies in the middle of its tile. In a passage it lies hard against one wall
+  and leaves a lane along the other, 0.16 of a tile wide for the middle of
+  the player, so it can be walked past without a dodge. Stepped on, it
+  clicks and sinks; the first dart leaves the slit 0.35 s after the click
+  and two more follow 0.12 s apart. It comes up armed once it has been clear
+  for 4 s: stood on, it stays down and looses nothing more. One with a body
+  on it already as the floor begins lies pressed, and looses nothing.
+- **(proposed)** **A dart** flies level at chest height, 11 tiles a second
+  as an enemy's arrow does, along the line over the slab, and is gone after
+  20 tiles. It flies over props and stops at a wall, a shut door or a chest.
+  - It deals two thirds of what a plain skeleton archer's arrow does on the
+    same floor: 11.9 on the first floor, and 55% of that more for every
+    floor down, so 38 on the fifth. All three are about a third of a new
+    character's health, before armour.
+  - It reaches the player as an arrow does (section 4.3): armour turns its
+    share, it can be dodged through, and a guard turned towards the slit
+    blocks it or, just raised, parries it.
+  - Against an enemy's footing it has an impact of 8, and it shoves by a
+    tenth of a tile: the third to strike a skeleton leaves it reeling.
+- **(proposed)** **A trap the player knows of** is marked on the map: one
+  they have sprung, or that went off under somebody else within 9 tiles of
+  them and in plain sight. One seen lying armed is not marked; that is for
+  the player to remember.
+- What enemies and allies make of a plate is in section 4.4, what a save
+  keeps in 4.7, and how it all looks and sounds in 4.8.
+- On the command line, `--open-doors` starts with every gate and barred door
+  open, as `--reveal` does with every secret door found. `--spring`, with
+  `--screenshot`, springs the trap nearest the player, laying one before them
+  on a floor that has none; with `--wait 0.45` its first dart is in the air.
+  `--map` prints a gate still shut as `G`, a barred door as `=`, the tile a
+  lever is pulled from as `L`, a plate as `^` and a slit as `*`; a bookshelf,
+  which was `=`, is `H`.
 
 ### 4.2 Player
 - First-person camera, mouse look, keyboard movement, collision against the
@@ -599,6 +758,28 @@ once, and leaves the character stronger for some minutes after.
   not pass it on, so one cry wakes a room and not the floor. Muffled worn
   (section 4.5) brings the 5 tiles nearer as it does an enemy's own
   notice.
+- **Traps hurt enemies too, and enemies are wary of them** (section 4.1e).
+  - **(proposed)** To an enemy choosing its way, the tile of an armed plate
+    is 6 steps further off than it lies. So it goes round one in a room, and
+    round by another passage if that is not much longer; and where the way
+    round is long, or there is none, it goes over the plate and takes the
+    darts. A plate that is down is floor like any other until it is armed
+    again. A boss on its way home goes by the same rule. An enemy making for
+    an ally of the player's goes round the corner of a plate where there is
+    room, and a spider does not circle onto one.
+  - **(proposed)** Only their walking is wary. A charge, a step back and a
+    shove heed no plate, so an enemy can be drawn or driven over one.
+    Nothing blinks onto a plate, starts on one or is called up on one.
+  - **(proposed)** The player's allies keep off armed plates in the same
+    way, and one at the player's heels in a passage takes the lane beside
+    the plate, if it is not too broad for it.
+  - **(proposed)** A dart strikes an enemy as a blow does: it rouses one
+    struck unawares, a Wight's raised shield turns it, and it does nothing
+    to a boss that nothing can harm.
+  - **(proposed)** What a dart kills is the player's kill, and pays the
+    experience, coin and loot of any other. No blow of theirs did it, so
+    no enchant that adds to a blow has a hand in it, and Reaver and
+    Siphoning (section 4.5) give nothing back for it.
 - Four tiers, weakest first: **normal, elite, sub-boss, boss**. Elites are
   tougher versions of normal enemies that can turn up on any floor, and
   what a secret room seals in (section 4.1) is always one.
@@ -819,8 +1000,8 @@ once, and leaves the character stronger for some minutes after.
     8 nearest the first, under the rules for any enemy (section 4.1): never
     in the entrance room, within 6 steps of the entrance, in a sub-boss's
     room or within 8 tiles of it (section 4.1a), in or beside a doorway,
-    nor on the tile of a chest, a furnishing or another enemy. A room with
-    no space for three gets one skeleton instead.
+    nor on the tile of a chest, a furnishing, a trap's plate or another
+    enemy. A room with no space for three gets one skeleton instead.
   - *A whole pack is worth about one skeleton.* Each rat gives 3
     experience, 1 to 4 coins 12 times in 100, and two sevenths
     of an ordinary enemy's chance to drop loot, of what Reaver and
@@ -1011,8 +1192,8 @@ once, and leaves the character stronger for some minutes after.
     staff or a wand, and 4 with a flintlock. It comes out on open floor 3.5 to 6 tiles
     from the one it fled and no nearer the player than 3.5, in the sight
     of the one it fled, with room for its body clear of walls, chests,
-    props and other bodies, 2 tiles or more from where it stood, 0.4 of a
-    tile or more clear of the path of any shot of the player's still in
+    props, traps' plates and other bodies, 2 tiles or more from where it
+    stood, 0.4 of a tile or more clear of the path of any shot of the player's still in
     the air (it does not come out in front of the arrow it went from), and
     somewhere the player could walk to: never behind a locked door or in
     a room not yet found. That may be through an open doorway, in the next
@@ -1394,8 +1575,8 @@ once, and leaves the character stronger for some minutes after.
     further towards the better tiers than an ordinary chest.
   - A first floor pays out about two and a half health potions and a dozen
     pieces of gear in all, most of it from its chests: about five in
-    ordinary rooms and four in its two secret rooms. Deeper floors hold
-    more secret rooms (four from the ninth floor down), so they pay more.
+    ordinary rooms, a vault's among them, and four in its two secret rooms.
+    Deeper floors hold more secret rooms (four from the ninth floor down), so they pay more.
   - Barrels, crates and urns mostly hold nothing and never more than one
     item; a floor's worth adds about one health potion and one piece of
     mostly common gear.
@@ -2014,12 +2195,14 @@ once, and leaves the character stronger for some minutes after.
   and what has become of the floor: who is left and where, with their
   health and whether they had noticed the player, which chests are open,
   what is smashed, what lies on the ground, what is on the map, which
-  secret doors are found, and an open portal, a fallen boss's or one a
+  secret doors are found, which gates and barred doors are open, which
+  traps the player knows of, and an open portal, a fallen boss's or one a
   waystone called up. In [Town], the merchant's goods and the jeweller's as they stand (and for
   a Thief the black market's, with which of them are unidentified), and on
   a visit by waystone the floor it goes back to (section 4.1c). What is over in a moment is not kept: a
-  swing half made, an arrow in the air, an enemy's raised arm, and
-  **(proposed)** a skill's cooldown, so a character carried on finds
+  swing half made, an arrow in the air, an enemy's raised arm, a door on
+  its way open (it comes back open) and a plate that is down (every trap
+  comes back armed), and **(proposed)** a skill's cooldown, so a character carried on finds
   their skills ready, with whatever a skill left running: Iron Body and
   the force it holds, Second Nature, a Death Mark, a Shadowstep's moment.
 - **When it is written**: on arriving on a floor or in [Town], on getting up
@@ -2054,8 +2237,12 @@ once, and leaves the character stronger for some minutes after.
   `carried.cfg` beside them. A floor is not written out: it is made again
   from the seed, and the file says what has changed on it. If a later
   version of the game makes that floor differently, the character is kept
-  whole and starts the floor afresh at its entrance, and is told so. A file
-  that cannot be read is left alone and left off the list. The headless
+  whole and starts the floor afresh at its entrance, and is told so: "The
+  floor has shifted since you were here". The secret doors, ways round,
+  vaults and traps of section 4.1 changed every floor there is, so whoever
+  was saved in the middle of one before they came in, or in [Town] on a
+  visit from one by waystone, is met by that once. A file that cannot be
+  read is left alone and left off the list. The headless
   runs neither read nor write any of it. An item's enchants are written on
   its line, each as its key and its power (`leeching:5`); a save from
   before enchants reads as it always did, its gear with none, and the
@@ -2080,13 +2267,17 @@ once, and leaves the character stronger for some minutes after.
   last short rest and the layer of the last long one, 0 for none, then the
   seconds Rested and Well Rested have left. A save without one, as every
   save from before resting is, reads as no rest taken and no buff, and the
-  version is unchanged.
+  version is unchanged. Each gate or barred door opened has a line with its
+  tile (`opened = 7 1`), and so has each trap the player knows of, with its
+  plate's (`trap = 5 9`); a floor with none says nothing of them, and the
+  version is unchanged. Whether a floor is still made as it was is judged by
+  its gates, levers, barred doors and traps too.
 - On the command line, asking for a class, a place to start or something
   to start with (`--class`, `--trait`, `--specialty`, `--depth`, `--pos`,
   `--town`, `--xp`, `--skills`, `--use-skill`, `--meet`, `--rested`,
-  `--coins`, `--loot`, `--waystone`, `--light`, `--explored`, `--reveal`)
-  skips both screens and begins that run at once as a new character, saved
-  like any other.
+  `--coins`, `--loot`, `--waystone`, `--light`, `--explored`, `--reveal`,
+  `--open-doors`) skips both screens and begins that run at once as a new
+  character, saved like any other.
 
 ### 4.8 Presentation
 - **Assets are generated in code**: procedural textures, low-poly meshes built
@@ -2170,6 +2361,32 @@ once, and leaves the character stronger for some minutes after.
   breath coming hard, and draws itself up as its health comes back, which its
   health bar shows to a player who looks at it. `--pose` pictures each
   (`gather`, `brace`, `charge`, `run`).
+- **(proposed)** **Shut doors, levers and traps are seen and heard**
+  (section 4.1e).
+  - *Seen*: a gate is dark boards bound, crossed and studded in iron, with
+    nothing on it to take hold of. A barred door is plain old boards on the
+    side that will not open, and on the other a stout bar across them in two
+    iron brackets. Each leaf swings back into its doorway and stays there. A
+    lever is an iron plate on the wall with an arm standing up from it, its
+    pivot at 0.62 of a tile, that comes down as it is pulled and stays down.
+    A plate is one whole slab standing a little proud of the paving in a
+    dark joint, toned to the floor of its stratum; pressed, it lies at
+    about a third of that height. A slit is an iron plate in the wall at
+    the height the darts fly. Past the fog none of it is drawn.
+  - *Grit and dust*: grit falls from over a door as it moves, and dust is
+    kicked up at its foot as it stirs and as it comes to rest. Grit jumps
+    from the joint of a plate that drops, old dust blows out of the slit
+    ahead of each dart, and a dart that meets a wall chips it and strikes a
+    spark.
+  - *Heard*: a lever clanks where it is, and a bar comes off where its door
+    is. A gate grinds open from the way it lies, and is heard for as far off
+    as it is only up to 4 tiles: past that at 15% of the rest of the way,
+    and up to twice as loud from 8 tiles on, so that it carries across a
+    floor and says which way to go and look. It is duller with a wall
+    between. A door that will not open gives the quiet deny. A plate clicks
+    as it goes down, which is the warning there is, and more softly as it
+    comes up armed; each dart is heard leaving the slit, and again as it
+    strikes a body or a wall.
 - **(proposed)** **Enchants are heard**, by the player alone, when they do
   their work (section 4.5), each a small sound set down by the footsteps,
   well under the blow, the parry or the death cry it rides on: a thin steel
@@ -2351,7 +2568,7 @@ once, and leaves the character stronger for some minutes after.
   smashed barrel splinters, an urn sheds clay; an arrow chips the wall it
   strikes; a magic bolt leaves a trail and bursts; a dodge, a charge, a
   sidestep, a crash, a slam and a boss turning for home raise dust; a secret
-  door lets grit fall.
+  door lets grit fall, and so does a gate or a barred door as it swings.
   Motes rise at a new level, at a potion drunk (in its colour) and off an
   open portal. Unasked, a torch lets an ember fall now and then and a few
   motes of dust hang in its light, and epic and legendary loot on the floor
@@ -2509,7 +2726,12 @@ once, and leaves the character stronger for some minutes after.
   taskbar: a torch burning in the dark, framed in brass.
 - Map: a minimap on the HUD and a full map on M, both showing only what the
   player has explored. An open portal shows as a ring and each of the
-  townsfolk as a dot.
+  townsfolk as a dot. **(proposed)** A gate or a barred door still shut is
+  marked in rust, redder and darker than the bronze of a door that is open;
+  a lever is a dot of worn iron against its wall, dull once it is pulled;
+  and a trap the player knows of is a small cross in dried-blood red where
+  its slab lies, so that the side it leaves clear shows. A secret door not
+  yet found is drawn as wall.
 
 ### 4.9 Pause and settings
 - Escape puts up the pause screen, unless it is closing the inventory or
@@ -2697,7 +2919,11 @@ to hold every one, in the order they are declared. All of it is in
 Not in a table yet: anything that lasts on the player (a slow, a potion
 that wears off), for which there is no system beyond the sight elixir's
 one timer, a venom vial's count of hits and the buffs of the two rests,
-whose numbers are a row each in `rest.rs` (`Kind::def`).
+whose numbers are a row each in `rest.rs` (`Kind::def`). Nor are traps, of
+which there is one kind: where one goes is worked out in
+`crates/dungeon/src/works.rs`, with the numbers for the ways round and the
+vaults, and what it does is in `traps.rs`. Gates, levers and barred doors
+are in `doors.rs`.
 
 ## 7. Never **(proposed)**
 
@@ -2743,6 +2969,11 @@ currency to the next one.
   Ironfist's Strength is growth enough.
 - Whether the Mage's Vitality should be raised and Cracked the Books made
   to take its 7 points openly, so the sheet shows the price.
+- What traps come after the dart trap. Spike plates, flame jets and gas
+  vents were put off, not ruled out.
+- Whether a door should ever shut again, and whether an enemy should ever
+  open one. Neither happens now. (A gate on the way to the stairs is
+  settled: there is none.)
 - The game's real name. "Dungeon Engine" stays as the working name for now.
 
 ## 10. Build order
