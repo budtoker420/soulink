@@ -1119,6 +1119,10 @@ pub struct ClassScreen {
     cursor: Option<Vec2>,
     /// The screen size at the last draw, for mouse hit tests in `update`.
     screen_size: Cell<(u32, u32)>,
+    /// Whether death is to be the end of the character about to be made
+    /// ([`Character::permadeath`]): on until the player turns it off, and
+    /// as they left it for whoever they make next.
+    permadeath: bool,
 }
 
 impl Default for ClassScreen {
@@ -1138,7 +1142,13 @@ impl ClassScreen {
             clicked: None,
             cursor: None,
             screen_size: Cell::new((inv::DESIGN_W, inv::DESIGN_H)),
+            permadeath: true,
         }
+    }
+
+    /// Whether death is to be the end of the character about to be made.
+    pub fn permadeath(&self) -> bool {
+        self.permadeath
     }
 
     /// The class picked: the one Enter would start as.

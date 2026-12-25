@@ -154,6 +154,10 @@ pub struct Save {
     /// Seconds of sight elixir left.
     pub sight: f32,
     pub spot: Spot,
+    /// They have fallen where they stand, and death is not the end of them
+    /// ([`Character::permadeath`] is off): the game carried on from this
+    /// save has them wake in [Town] at once (see [`crate::revive`]).
+    pub fallen: bool,
 }
 
 impl Save {
@@ -174,6 +178,7 @@ impl Save {
             currency: self.character.currency,
             kills: self.kills,
             saved_at: self.saved_at,
+            permadeath: self.character.permadeath,
         }
     }
 }
@@ -975,6 +980,8 @@ impl Save {
             pitch: lines.float("pitch")?,
             sight: lines.float("sight")?.max(0.0),
             spot,
+            // SEAM: read from the file.
+            fallen: false,
         })
     }
 }
@@ -1153,6 +1160,7 @@ pub(crate) mod tests {
             yaw: 1.5707964,
             pitch: -0.25,
             sight: 12.5,
+            fallen: false,
             spot: Spot::Floor(FloorState {
                 fingerprint: 0x0123_4567_89ab_cdef,
                 enemies: vec![

@@ -949,6 +949,7 @@ mod tests {
                     currency: 10 * i as u64,
                     kills: 3 * i as u32,
                     saved_at: SAMPLE_NOW - 3600 * (i as u64 + 1),
+                    permadeath: true,
                 })
                 .collect(),
         )

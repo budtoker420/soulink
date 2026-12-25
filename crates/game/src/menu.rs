@@ -204,7 +204,8 @@ impl World {
                     Some(ClassChoice::Picked(class)) => {
                         let run_trait = self.session.classes.run_trait(class);
                         let specialty = self.session.classes.specialty(class);
-                        self.begin_with(class, run_trait, specialty);
+                        let permadeath = self.session.classes.permadeath();
+                        self.begin_as(class, run_trait, specialty, permadeath);
                     }
                     Some(ClassChoice::Back) => {
                         self.session.listing = self.session.saves.list();
@@ -253,9 +254,22 @@ impl World {
         run_trait: Option<crate::traits::Trait>,
         specialty: Option<crate::items::WeaponKind>,
     ) {
+        self.begin_as(class, run_trait, specialty, true);
+    }
+
+    /// As [`World::begin_with`], with death the end of the character or
+    /// not, as `permadeath` says ([`crate::items::Character::permadeath`]).
+    pub fn begin_as(
+        &mut self,
+        class: Class,
+        run_trait: Option<crate::traits::Trait>,
+        specialty: Option<crate::items::WeaponKind>,
+        permadeath: bool,
+    ) {
         let seed = self.take_seed();
         let run = Run::at_depth(seed, 1);
         self.become_world(World::with_specialty(run, class, run_trait, specialty));
+        self.character.permadeath = permadeath;
         self.enter_town(1);
         self.adopt();
     }

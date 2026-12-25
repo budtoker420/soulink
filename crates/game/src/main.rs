@@ -60,6 +60,7 @@ mod presence;
 mod preview;
 mod purse;
 mod rest;
+mod revive;
 mod rng;
 mod rock;
 mod run;

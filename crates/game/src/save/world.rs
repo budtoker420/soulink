@@ -94,6 +94,7 @@ impl World {
             pitch: self.player.pitch,
             sight: self.effects.sight_left(),
             spot,
+            fallen: false,
         })
     }
 

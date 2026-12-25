@@ -77,6 +77,9 @@ pub struct Summary {
     pub kills: u32,
     /// When it was last saved, in seconds since the Unix epoch.
     pub saved_at: u64,
+    /// Whether death is the end of them
+    /// ([`crate::items::Character::permadeath`]).
+    pub permadeath: bool,
 }
 
 /// `saves` in the order they are listed: by character, which is to say the
@@ -110,6 +113,7 @@ pub fn samples() -> Vec<Summary> {
         currency,
         kills,
         saved_at,
+        permadeath: true,
     };
     in_order(vec![
         save(
