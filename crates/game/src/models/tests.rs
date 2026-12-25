@@ -78,7 +78,7 @@ fn envelope(m: Model) -> (Vec3, Vec3) {
         // Centred on the origin, flying along -Z.
         Model::Arrow => (Vec3::new(-0.02, -0.02, -0.24), Vec3::new(0.02, 0.02, 0.24)),
         Model::Bolt => (Vec3::new(-0.08, -0.08, -0.18), Vec3::new(0.08, 0.08, 0.18)),
-        Model::Dart => (Vec3::new(-0.02, -0.02, -0.13), Vec3::new(0.02, 0.02, 0.13)),
+        Model::Dart => (Vec3::new(-0.03, -0.03, -0.18), Vec3::new(0.03, 0.03, 0.18)),
         // Its slab is what the fight says it is, a finger proud.
         Model::PressurePlate => (Vec3::new(-0.28, -1e-4, -0.28), Vec3::new(0.28, 0.04, 0.28)),
         // Against the wall, about the origin, facing -Z.

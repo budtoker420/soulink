@@ -388,7 +388,7 @@ fn draw_marks<G: TileGrid>(ui: &mut Ui, view: &MapView<G>, area: Rect, origin: V
     }
     let known = view.traps.iter().filter(|t| t.known);
     for slab in known.map(|t| t.slab()).filter(|&p| seen(p)) {
-        let (long, thick) = ((tile * 0.7).round().max(3.0), (tile / 4.0).round().max(1.0));
+        let (long, thick) = ((tile * 0.7).round().max(5.0), (tile / 4.0).round().max(1.0));
         let middle = square(slab, long);
         let (dx, dy) = (
             ((long - thick) / 2.0).round(),

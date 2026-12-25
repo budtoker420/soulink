@@ -9,8 +9,9 @@ const JOINT: Mat = Mat::new(layer::PLAIN, 0.02, 0.018, 0.016);
 /// How wide that is, and how high the slab stands.
 const JOINT_WIDE: f32 = 0.016;
 const PROUD: f32 = 0.036;
-/// The slab: floor stone, worn a little darker by the feet it has met.
-const STONE: Mat = Mat::new(layer::FLOOR, 0.74, 0.73, 0.72);
+/// The slab: floor stone, darker than the floor for being whole. The paving
+/// is broken up by its joints, and a clean slab as light as its flags shouts.
+const STONE: Mat = Mat::new(layer::FLOOR, 0.47, 0.49, 0.52);
 const IRON: Mat = Mat::new(layer::IRON, 0.62, 0.58, 0.54);
 const LIP: Mat = Mat::new(layer::IRON, 0.8, 0.75, 0.7);
 
@@ -115,8 +116,13 @@ pub(super) fn dart_slit(art: &mut Art) {
 }
 
 /// A dart in flight along -Z: a spike of dark steel ground bright at the
-/// point, on a short stock with three stub vanes of tin. About 0.24 long.
+/// point, on a short stock with three stub vanes of tin. About 0.34 long, and
+/// stouter than an arrow, to be seen coming.
 pub(super) fn dart(art: &mut Art) {
+    art.scaled(Vec3::ZERO, 1.4, dart_as_drawn);
+}
+
+fn dart_as_drawn(art: &mut Art) {
     let steel = Mat::new(layer::STEEL, 0.78, 0.8, 0.86);
     let iron = Mat::new(layer::IRON, 0.72, 0.68, 0.64);
     let stock = Mat::new(layer::WOOD, 0.62, 0.56, 0.5);
