@@ -20,8 +20,8 @@
 //! [`stamina_regen`] and [`damage_range`] count both.
 
 use crate::{
-    combat::{Attack, FISTS, HEALTH_REGEN, MAX_STAMINA, Weapon},
-    items::{Attribute, Attributes, Character, Slot, WeaponKind},
+    combat::{self, Attack, FISTS, HEALTH_REGEN, MAX_STAMINA, Weapon},
+    items::{Attribute, Attributes, Character, ItemKind, OffHandKind, Slot, WeaponKind},
 };
 
 /// The attribute value at which every multiplier is 1.
@@ -248,6 +248,32 @@ pub fn stamina_regen(character: &Character) -> f32 {
 /// as their Vitality has it.
 pub fn health_regen(character: &Character) -> f32 {
     HEALTH_REGEN * Derived::of(&character.attributes()).health_regen
+}
+
+/// Whether `character` carries a shield in the off hand.
+pub fn shielded(character: &Character) -> bool {
+    matches!(
+        character.inventory.equipped(Slot::OffHand).map(|i| i.kind),
+        Some(ItemKind::OffHand {
+            kind: OffHandKind::Shield,
+            ..
+        })
+    )
+}
+
+/// The share of a blocked blow that gets through `character`'s guard: what
+/// is in their hands sets it ([`combat::block_share`]), Ironhand makes a
+/// bare-handed guard as good as a weapon's, and their trained perks close
+/// it further.
+pub fn block_share(character: &Character) -> f32 {
+    let bare = held(character).is_none();
+    let block = combat::block_share(bare, shielded(character));
+    let block = if bare && crate::enchants::ironhand(character) > 0 {
+        block.min(crate::enchants::IRONHAND_BLOCK)
+    } else {
+        block
+    };
+    block * crate::traits::boons(character).guard
 }
 
 /// The damage range `character` deals, as the character sheet should show

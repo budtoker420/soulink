@@ -567,16 +567,6 @@ impl World {
     /// what a raised guard holds back from the main hand and a shield.
     pub fn apply_gear(&mut self) {
         let held = self.held();
-        let shield = matches!(
-            self.character
-                .inventory
-                .equipped(items::Slot::OffHand)
-                .map(|item| item.kind),
-            Some(items::ItemKind::OffHand {
-                kind: items::OffHandKind::Shield,
-                ..
-            })
-        );
         // Trained perks, the class's passive and the run's trait (spec 4.6)
         // add to some of the same numbers.
         let boons = crate::traits::boons(&self.character);
@@ -591,15 +581,7 @@ impl World {
         fighter.health_regen = crate::derived::health_regen(&self.character);
         fighter.mana_regen = boons.mana_regen;
         fighter.weapon = crate::derived::weapon(&self.character);
-        // Ironhand makes a bare-handed guard as good as a weapon's.
-        let iron = held.is_none() && crate::enchants::ironhand(&self.character) > 0;
-        let block = combat::block_share(held.is_none(), shield);
-        let block = if iron {
-            block.min(crate::enchants::IRONHAND_BLOCK)
-        } else {
-            block
-        };
-        fighter.block_share = block * boons.guard;
+        fighter.block_share = crate::derived::block_share(&self.character);
         fighter.armour = self.character.inventory.armour() as f32;
         fighter.life_steal = crate::traits::life_steal(&self.character);
         fighter.big_game = crate::traits::big_game(&self.character);
