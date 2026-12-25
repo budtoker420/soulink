@@ -1,4 +1,4 @@
-DUNGEON ENGINE 0.1.0 (pre-alpha)
+DUNGEON ENGINE 0.2.0 (pre-alpha)
 ================================
 
 Dungeon Engine is a real-time, first-person 3D roguelike dungeon crawler
@@ -41,7 +41,8 @@ CONTROLS
   E                   Use: take, open, go down stairs, enter a portal,
                       search a wall, trade, train
   Z, X                First and second skill, once trained
-                      (Barbarian, Ranger and Mage only)
+  T, B                Hold to rest where it is quiet: a short rest
+                      (once a floor), a long rest (once a layer)
   R                   Your trait's power, if it has one
   1 to 6              Use an item on the belt
   I                   Inventory
@@ -60,8 +61,9 @@ In the inventory:
 SAVING
 ------
 
-The game saves by itself: when you arrive somewhere, every minute, and when
-you close it. Each character has its own save. Death deletes it.
+The game saves by itself: when you arrive somewhere, when you get up from a
+rest, every minute, and when you close it. Each character has its own save.
+Death deletes it.
 
 
 WHAT IS IN THIS VERSION

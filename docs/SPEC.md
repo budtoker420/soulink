@@ -334,8 +334,8 @@ keeps.
 - Controls: attack on the left mouse button or F, guard on the right mouse
   button or Q, dodge on Space, sprint on Shift, R to loose a trait that
   is loosed, Z and X for the class's two skills once they are trained
-  (section 4.6; only the Barbarian, the Ranger and the Mage have any yet),
-  and T and B, held, for a short and a long rest (section 4.2a). Escape
+  (section 4.6), and T and B, held, for a short and a long rest (section
+  4.2a). Escape
   pauses (section 4.9); when the inventory or the full map is open it
   closes that first. F11 or
   Alt+Enter goes to fullscreen and back at any time (section 4.9).

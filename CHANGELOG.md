@@ -6,7 +6,15 @@ Each release is a heading, and under it the days its work landed on. The
 figures quoted are the ones in force when that day's work landed; the spec
 (`docs/SPEC.md`) holds the current ones.
 
-## Unreleased
+## 0.2.0, pre-alpha (25 December 2026)
+
+The second release, and still a pre-alpha. Every class now has its two
+skills, there is resting, short once a floor and long once a layer, four
+new enemies are met, a sub-boss starts alone and a boss keeps to its
+room, magic shows on the weapon that carries it, and the game goes
+fullscreen. A save made by 0.1.0 is carried on in it with the character,
+gear and coin as they were; a floor saved part way through may be met with
+other enemies on it, or begun again from its entrance.
 
 ### 24 December 2026
 
