@@ -6,7 +6,17 @@ Each release is a heading, and under it the days its work landed on. The
 figures quoted are the ones in force when that day's work landed; the spec
 (`docs/SPEC.md`) holds the current ones.
 
-## Unreleased
+## 0.3.0, pre-alpha (25 December 2026)
+
+The third release, and still a pre-alpha. C opens a screen of the
+character's numbers and what each is made of, floors have shorter ways
+round, levers, vaults and dart traps, secret rooms are hidden better,
+permadeath can be turned off, imps blink, and the window opens with the
+game on it. A save made by 0.2.0 is carried on in it with the character,
+gear and coin as they were; a floor saved part way through begins again
+from its entrance. A character made with permadeath off should not be
+opened in 0.2.0, which does not know of the switch and would have death be
+the end of them.
 
 ### 25 December 2026
 
@@ -114,7 +124,8 @@ figures quoted are the ones in force when that day's work landed; the spec
   the middle of a floor, or in town on a visit from one by waystone, comes
   back to that floor at its entrance, with the floor begun afresh and the
   words "The floor has shifted since you were here". It happens once; the
-  character, gear and coin are as they were.
+  character, gear and coin are as they were. What lay on that floor is
+  gone, and a boss beaten there stands again.
 - **Saves keep** which gates and barred doors are open and which traps are
   known. Every trap comes back armed.
 - **`--open-doors`** starts with every gate and barred door open, and
@@ -127,7 +138,8 @@ figures quoted are the ones in force when that day's work landed; the spec
 - **A switch on the class screen.** At the left of the heading, on to
   begin with: P or a click turns it off, and the words beside it say what
   that means. The character is made as it stands and keeps it for good;
-  the switch stays as it was set for the next one made.
+  the switch stays as it was set for the next one made, until the game is
+  closed.
 - **Death is then not the end.** The death screen says "You fell" and the
   coin lost, and Enter wakes the character in the town with health, mana
   and stamina full and everything they carried. All their coin is gone,
