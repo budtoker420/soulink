@@ -20,12 +20,23 @@ Rumpos's idea: imps can teleport, and be a pest about it.
   sight, behind the player's back wherever there is room there, with its
   next gob of fire no more than half a second away.
 - **And so is one shot at.** An arrow, a bolt or a bullet 0.3 s from
-  reaching it sends it off the same way, and the shot flies on through
-  where it stood. One loosed from close by gets there first.
+  reaching it sends it off the same way, sooner than the quarter second
+  if it must (0.12 s at the least), and the shot flies on through where
+  it stood. It never comes out in that shot's way. Only one loosed from
+  close by gets there first: inside about 3 tiles with a bow, 2 to 2.5
+  with a staff or a wand, 4 with a flintlock.
 - **It cannot do it twice running.** It waits 6 s before it can blink
   again, so the first rush or the first arrow is the bait and the second
   is the kill. A blow that staggers it while it gathers itself stops it,
   and one with nowhere to come out (a closet, a dead end) stays and claws.
+- **Seen and heard.** It balls up small with its cracks flaring and embers
+  drawn in to it; leaves soot, smoke and a few falling embers where it
+  stood; and springs out of nothing in a flash of orange and a burst of
+  cinders, on one foot with its arms flung up, laughing. Three sounds of
+  its own: a sucked-in snicker as it gathers, a dull pop where it went,
+  and a crack and a sung jeer where it comes out, which is how it is
+  found. `--sounds` writes them and a `blinks.wav`; nobody has listened
+  to them yet. `--pose blink-up` and `--pose blink` show the two poses.
 
 ## 0.2.0, pre-alpha (25 December 2026)
 

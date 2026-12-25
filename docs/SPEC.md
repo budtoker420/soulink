@@ -978,13 +978,19 @@ once, and leaves the character stronger for some minutes after.
     player's is 0.3 s from reaching it, it gathers itself for 0.25 s,
     facing them, and is gone: out again that instant somewhere else,
     facing them, with nothing of it seen on the way. A blow that staggers
-    it in that quarter second stops it, and a shot loosed from nearer than
-    it takes to go lands first. It comes out on open floor 3.5 to 6 tiles
+    it in that quarter second stops it. With a shot 0.04 s from reaching
+    it, it does not wait out the quarter second: it goes as soon as it has
+    gathered for 0.12 s, so only a shot loosed from too near for that
+    lands first, from inside about 3 tiles with a bow, 2 to 2.5 with a
+    staff or a wand, and 4 with a flintlock. It comes out on open floor 3.5 to 6 tiles
     from the one it fled and no nearer the player than 3.5, in the sight
     of the one it fled, with room for its body clear of walls, chests,
-    props and other bodies, 2 tiles or more from where it stood, and
+    props and other bodies, 2 tiles or more from where it stood, 0.4 of a
+    tile or more clear of the path of any shot of the player's still in
+    the air (it does not come out in front of the arrow it went from), and
     somewhere the player could walk to: never behind a locked door or in
-    a room not yet found. Of the places that will do it takes one behind
+    a room not yet found. That may be through an open doorway, in the next
+    room. Of the places that will do it takes one behind
     the player's back (more than about 107 degrees round from the way
     they face) if there is any; which of them is for its own seed to
     say, so the same fight goes the same way twice. With nowhere to come
@@ -995,6 +1001,28 @@ once, and leaves the character stronger for some minutes after.
     shot. It blinks only while it is making for someone: not in the middle
     of a lob or a claw, nor reeling, nor lost in smoke. What ails it,
     poison or a Death Mark, goes with it. Its wait is not kept in a save.
+    **Seen:** it balls up on its haunches at under half its height, the
+    cracks in it flaring to more than twice their glow within a tenth of a
+    second, with embers drawn in to it from all round. Where it went from,
+    soot and a breath of smoke hang as tall as it stood and a few embers
+    drop out of them, in a dull orange light (1.8 tiles, 0.14 s). Where it
+    comes out it springs open from that small with a hop, live scraps
+    thrown outward and up off it and a ring of char round its feet that
+    lies there a few seconds, in a flash of the same orange about three
+    times as bright (4.5 tiles, 0.26 s); and it stands on the toes of one
+    foot, the other kicked at the player, arms flung up and wide and head
+    back, shaking with laughter, until 0.2 s, and is back at its stand as
+    its recovery ends, its cracks cooling as it does. One that found
+    nowhere to go shows nothing. **Heard:** gathering itself, three quick
+    catches of a snicker climbing, with air sucked in after them, cut off
+    as it goes; where it went from, a small dull pop; and where it comes
+    out, 0.05 s later so that the ear tells the two places apart, a crack
+    of air, three short laughs and a sung jeer falling a minor third,
+    loud enough to find it by across a room. `--sounds` writes each and
+    `blinks.wav`: one run down and out behind on the left, one shot at
+    and out behind on the right, then three going at once. These sounds
+    have been measured and tested but not yet listened to by anyone. In
+    the model preview its poses are `blink-up` and `blink`.
   - **The Gaoler's hook.** Close to, a slow heavy cut. At a player in sight
     2.5 to 6.5 tiles off, with a clear line to them, he whirls a hook on a
     chain for 0.85 s, following them for the first 85% of it, and throws
