@@ -908,6 +908,341 @@ fn a_gob_comes_down_short_of_a_wall_and_one_just_roused_holds_its_fire() {
     assert!(e.lob_wait >= FIRST_THROW);
 }
 
+// ----- the imp's blink -------------------------------------------------------
+
+/// An imp `off` to the west of the middle of the hall, where the player
+/// stands, with no fire to throw: only its blink to watch.
+fn pest(off: f32) -> Combat {
+    let mut c = imp(off);
+    c.enemies[0].lob_wait = 100.0;
+    c
+}
+
+fn blinked(e: &Event) -> bool {
+    matches!(e, Event::EnemyBlinked { .. })
+}
+
+fn began(e: &Event, what: Feat) -> bool {
+    matches!(e, Event::EnemyFeat { feat, .. } if *feat == what)
+}
+
+/// Where the one enemy of `c` went from and came out, running until it
+/// blinks.
+fn blink_of(c: &mut Combat, g: &AsciiGrid, player: &mut Vec2, forward: Vec2) -> (Vec2, Vec2) {
+    let events = until(c, g, player, forward, 1.0, blinked);
+    match events[events.len() - 1] {
+        Event::EnemyBlinked { from, to, .. } => (from, to),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// An arrow of the player's loosed from `from` along `dir`.
+fn arrow(from: Vec2, dir: Vec2, speed: f32) -> Shot {
+    Shot {
+        kind: ShotKind::Arrow,
+        side: Side::Player,
+        passed: false,
+        pos: from,
+        prev_pos: from,
+        dir,
+        speed,
+        damage: 1.0,
+        knockback: 0.0,
+        impact: 0.0,
+        splash: 0.0,
+        left: 20.0,
+        pierce: 0,
+        practised: false,
+    }
+}
+
+#[test]
+fn only_the_imp_blinks_and_its_row_holds_together() {
+    for kind in EnemyKind::ALL {
+        assert_eq!(kind.blink().is_some(), kind == EnemyKind::Imp, "{kind:?}");
+    }
+    let kind = EnemyKind::Imp;
+    let (blink, lob) = (kind.blink().unwrap(), kind.lob().unwrap());
+    assert_eq!(kind.feat_windup(Feat::Blink), Some(blink.windup));
+    assert_eq!(kind.feat_recover(Feat::Blink), Some(blink.recover));
+    // It backs away before it blinks, so it has to be run at.
+    assert!(blink.within < lob.nearest + LOB_SHY);
+    // Gone before a shot it was warned of arrives, with a tick or two over.
+    assert!(blink.windup + 2.0 * DT <= BLINK_WARNING);
+    // Out where it can lob from, sooner than it otherwise would, and then
+    // it has to be caught before it can go again.
+    assert!(lob.nearest <= blink.nearest && blink.nearest < blink.furthest);
+    assert!(blink.furthest <= lob.furthest);
+    assert!(blink.lob_after < lob.wait);
+    assert!(blink.recover + blink.lob_after + lob.windup < blink.wait);
+}
+
+#[test]
+fn an_imp_run_down_is_gone_and_out_again_behind_the_player_with_fire_nearly_ready() {
+    let g = hall();
+    let kind = EnemyKind::Imp;
+    let (blink, stats) = (kind.blink().unwrap(), kind.base());
+    let mut player = MIDDLE;
+    // One the player has not closed with only backs away.
+    let mut c = pest(blink.within + 0.3);
+    let events = wait(&mut c, &g, &mut player, WEST, 1.0);
+    assert_eq!(count(&events, |e| began(e, Feat::Blink)), 0);
+    assert_eq!(c.enemies[0].blinked, 0);
+    // Closed with, it gathers itself where it stands, warned of at once...
+    let mut c = pest(blink.within - 0.1);
+    let from = c.enemies[0].pos;
+    let events = wait(&mut c, &g, &mut player, WEST, DT);
+    assert!(
+        matches!(events[..], [Event::EnemyFeat { kind: EnemyKind::Imp, feat: Feat::Blink, pos }] if pos == from),
+        "{events:?}"
+    );
+    let mut ticks = 1;
+    let events = loop {
+        ticks += 1;
+        let events = wait(&mut c, &g, &mut player, WEST, DT);
+        if events.iter().any(blinked) {
+            break events;
+        }
+        assert!(events.is_empty(), "{events:?}");
+        assert_eq!(c.enemies[0].pos, from);
+        assert!(c.enemies[0].facing().dot(EAST) > 0.99);
+        assert!(ticks < 60);
+    };
+    // ...and a windup later is gone, and out again that instant.
+    assert!((ticks as f32 * DT - blink.windup).abs() <= 1.5 * DT, "{ticks}");
+    assert!(
+        matches!(events[0], Event::EnemyFeatDone { feat: Feat::Blink, pos, .. } if pos == from),
+        "{events:?}"
+    );
+    let Event::EnemyBlinked { kind: EnemyKind::Imp, from: was, to } = events[1] else {
+        panic!("{events:?}");
+    };
+    assert_eq!((events.len(), was), (2, from));
+    let e = &c.enemies[0];
+    // Not carried there: nothing of it is drawn on the way.
+    assert_eq!((e.pos, e.prev_pos), (to, to));
+    // Off at its lobbing distance, behind the back of a player who faces
+    // west, in their sight, on open floor, and looking at them.
+    let off = to - player;
+    assert!(
+        (blink.nearest - 1e-3..=blink.furthest + 1e-3).contains(&off.length()),
+        "{off}"
+    );
+    assert!(off.normalize().dot(WEST) <= BLINK_BEHIND + 1e-4, "{off}");
+    assert!(line_of_sight(&g, player, to));
+    assert!(!collision::overlaps_wall(&g, to, stats.radius));
+    assert!(e.facing().dot(-off.normalize()) > 0.99);
+    assert_eq!(e.after, Some(Feat::Blink));
+    assert_eq!((e.blink_wait, e.blinked), (blink.wait, 1));
+    assert!(e.lob_wait <= blink.lob_after);
+    // Spent a moment where it came out, it lobs from there before its fire
+    // would otherwise have been ready.
+    let events = wait(&mut c, &g, &mut player, WEST, blink.recover - 2.0 * DT);
+    assert!(events.is_empty(), "{events:?}");
+    assert!(matches!(c.enemies[0].mind, Mind::Recovering { .. }));
+    let events = until(&mut c, &g, &mut player, WEST, blink.lob_after + 0.2, |e| {
+        began(e, Feat::Lob)
+    });
+    assert_eq!(count(&events, |e| began(e, Feat::Blink)), 0);
+    assert_eq!(c.enemies[0].pos, to);
+}
+
+#[test]
+fn it_cannot_blink_twice_running_and_a_stagger_stops_one() {
+    let g = hall();
+    let blink = EnemyKind::Imp.blink().unwrap();
+    let mut player = MIDDLE;
+    // Run down again before its wait is out, it can only back away...
+    let mut c = pest(blink.within - 0.1);
+    c.enemies[0].blink_wait = 1.0;
+    let from = c.enemies[0].pos;
+    let events = wait(&mut c, &g, &mut player, WEST, 1.0 - 2.0 * DT);
+    assert_eq!(count(&events, |e| began(e, Feat::Blink)), 0);
+    assert!(c.enemies[0].pos.x < from.x - 0.5);
+    // ...and once it is out, with them on top of it still, it goes.
+    player = c.enemies[0].pos + EAST * (blink.within - 0.1);
+    let events = wait(&mut c, &g, &mut player, WEST, 4.0 * DT);
+    assert_eq!(count(&events, |e| began(e, Feat::Blink)), 1);
+    // A blow that breaks its footing while it gathers itself keeps it
+    // where it is, for as long as it reels.
+    let mut player = MIDDLE;
+    let mut c = pest(blink.within - 0.1);
+    let from = c.enemies[0].pos;
+    wait(&mut c, &g, &mut player, WEST, 0.5 * blink.windup);
+    assert_eq!(c.enemies[0].feat_progress().map(|(feat, _)| feat), Some(Feat::Blink));
+    let mut told = Vec::new();
+    c.enemies[0].stagger(STAGGER, &mut told);
+    let events = wait(&mut c, &g, &mut player, WEST, STAGGER - 2.0 * DT);
+    assert_eq!(count(&events, blinked), 0);
+    assert!(c.enemies[0].is_staggered());
+    assert_eq!((c.enemies[0].pos, c.enemies[0].blinked), (from, 0));
+    // On its feet again it has not used its blink up.
+    assert_eq!(blink_of(&mut c, &g, &mut player, WEST).0, from);
+}
+
+#[test]
+fn where_it_comes_out_is_open_floor_in_sight_and_clear_of_whatever_stands_there() {
+    // A hall with two pillars in it, a chest's worth of something solid on
+    // one of the places it might pick, and a body on another.
+    let g = AsciiGrid::new(&[
+        "################",
+        "#..............#",
+        "#..............#",
+        "#....##........#",
+        "#....##........#",
+        "#..............#",
+        "#..............#",
+        "#..............#",
+        "#.........##...#",
+        "#.........##...#",
+        "#..............#",
+        "################",
+    ]);
+    let kind = EnemyKind::Imp;
+    let (blink, stats) = (kind.blink().unwrap(), kind.base());
+    let solid = (MIDDLE + EAST * blink.nearest, 0.4);
+    let body = MIDDLE + WEST * blink.nearest;
+    let fight = |seed: u64, forward: Vec2| {
+        let mut c = awake(kind, MIDDLE + forward * (blink.within - 0.1));
+        c.enemies[0].lob_wait = 100.0;
+        c.enemies[0].loot_seed = seed;
+        c.fixed.push(solid);
+        // Lost in smoke: it stands where it is, and is in the way.
+        let mut other = Enemy::new(EnemyKind::Skeleton, false, 1, body);
+        other.lost = 100.0;
+        c.enemies.push(other);
+        c
+    };
+    let mut places: Vec<Vec2> = Vec::new();
+    for forward in [NORTH, EAST, SOUTH, WEST] {
+        for seed in 0..24 {
+            let mut player = MIDDLE;
+            let mut c = fight(seed, forward);
+            let (from, to) = blink_of(&mut c, &g, &mut player, forward);
+            let at = format!("{forward} {seed}: {to}");
+            let off = to - player;
+            assert!(
+                (blink.nearest - 1e-3..=blink.furthest + 1e-3).contains(&off.length()),
+                "{at}"
+            );
+            assert!(to.distance(from) >= BLINK_HOP, "{at}");
+            assert!(line_of_sight(&g, player, to), "{at}");
+            assert!(!collision::overlaps_wall(&g, to, stats.radius), "{at}");
+            assert!(to.distance(solid.0) >= solid.1 + stats.radius, "{at}");
+            let room = stats.radius + EnemyKind::Skeleton.base().radius;
+            assert!(to.distance(body) >= room, "{at}");
+            // There is room behind them whichever way they face here.
+            assert!(off.normalize().dot(forward) <= BLINK_BEHIND + 1e-4, "{at}");
+            // The same fight goes the same way twice.
+            let mut again = fight(seed, forward);
+            let mut player = MIDDLE;
+            assert_eq!(blink_of(&mut again, &g, &mut player, forward).1, to, "{at}");
+            if !places.contains(&to) {
+                places.push(to);
+            }
+        }
+    }
+    // One imp is not another, and it does not always come out in one place.
+    assert!(places.len() >= 12, "{}", places.len());
+    // With a wall at the player's back it comes out before them or beside
+    // them instead.
+    let hall = hall();
+    let mut player = Vec2::new(1.0 + player::RADIUS, 6.0);
+    let mut c = awake(kind, player + EAST * (blink.within - 0.1));
+    c.enemies[0].lob_wait = 100.0;
+    let (from, to) = blink_of(&mut c, &hall, &mut player, EAST);
+    assert!((to - player).normalize().dot(EAST) > BLINK_BEHIND, "{to}");
+    assert!(to.distance(from) >= BLINK_HOP && line_of_sight(&hall, player, to));
+}
+
+#[test]
+fn one_with_nowhere_to_come_out_stays_where_it_is() {
+    // A closet with no floor in it as far from the player as it comes out.
+    let g = AsciiGrid::new(&["#######", "#.....#", "#.....#", "#.....#", "#######"]);
+    let kind = EnemyKind::Imp;
+    let (blink, stats) = (kind.blink().unwrap(), kind.base());
+    let mut player = Vec2::new(3.5, 2.5);
+    let mut c = awake(kind, player + WEST * 1.5);
+    c.enemies[0].lob_wait = 100.0;
+    let events = wait(&mut c, &g, &mut player, WEST, 0.4);
+    assert_eq!(count(&events, |e| began(e, Feat::Blink)), 0);
+    assert!(c.enemies[0].blink_wait > 0.0);
+    // Backed into the wall with them in reach, it claws as it always did.
+    player = c.enemies[0].pos + EAST * (stats.radius + player::RADIUS + 0.2);
+    let events = wait(&mut c, &g, &mut player, WEST, stats.windup + 0.1);
+    assert_eq!(count(&events, |e| matches!(e, Event::EnemyBlow { .. })), 1);
+    assert_eq!(c.enemies[0].blinked, 0);
+    // And one that was gathering itself when the room ran out comes to
+    // nothing, and looks again in a moment.
+    let mut c = awake(kind, Vec2::new(2.0, 2.5));
+    let mut player = Vec2::new(3.5, 2.5);
+    c.enemies[0].mind = Mind::Performing {
+        feat: Feat::Blink,
+        t: blink.windup - 0.5 * DT,
+    };
+    let events = wait(&mut c, &g, &mut player, WEST, DT);
+    assert_eq!(count(&events, blinked), 0);
+    let e = &c.enemies[0];
+    assert_eq!((e.pos, e.mind, e.blinked), (Vec2::new(2.0, 2.5), Mind::Chasing, 0));
+    assert_eq!(e.blink_wait, BLINK_RETRY);
+}
+
+#[test]
+fn a_shot_on_its_way_sends_it_off_unless_it_was_loosed_from_close_by() {
+    let g = hall();
+    let kind = EnemyKind::Imp;
+    let blink = kind.blink().unwrap();
+    let struck = |events: &[Event]| count(events, |e| matches!(e, Event::Struck { .. }));
+    // Slow shots and quick ones, from across the hall: gone before either
+    // arrives, and the shot flies on through where it stood.
+    for speed in [6.5, 12.0, 24.0] {
+        // From far enough off that it has its warning.
+        let off = speed * BLINK_WARNING + 1.5;
+        let mut player = Vec2::new(14.0, 6.0);
+        let mut c = awake(kind, player + WEST * off);
+        c.enemies[0].lob_wait = 100.0;
+        c.shots.push(arrow(player, WEST, speed));
+        let events = wait(&mut c, &g, &mut player, WEST, off / speed + 0.1);
+        assert_eq!(count(&events, |e| began(e, Feat::Blink)), 1, "{speed}");
+        assert_eq!((count(&events, blinked), struck(&events)), (1, 0), "{speed}");
+        let gone = events.iter().find_map(|e| match *e {
+            Event::EnemyBlinked { from, to, .. } => Some((from, to)),
+            _ => None,
+        });
+        let (from, to) = gone.unwrap();
+        let e = &c.enemies[0];
+        assert_eq!(e.health, e.stats.max_health, "{speed}");
+        assert!(to.distance(from) >= BLINK_HOP, "{speed}");
+        assert!(to.distance(player) >= blink.nearest - 1e-3, "{speed}");
+    }
+    // Loosed from nearer than it takes to go, it lands first.
+    let mut player = MIDDLE + WEST * 3.5;
+    let mut c = pest(5.0);
+    c.shots.push(arrow(player, WEST, 12.0));
+    let events = wait(&mut c, &g, &mut player, WEST, 0.2);
+    assert_eq!(struck(&events), 1);
+    assert!(c.enemies[0].health < c.enemies[0].stats.max_health);
+    // One that has just blinked takes it, as does one in the middle of
+    // something else; and a shot that will pass it by does not move it.
+    let mut player = MIDDLE;
+    let mut c = pest(5.0);
+    c.enemies[0].blink_wait = 100.0;
+    c.shots.push(arrow(player, WEST, 12.0));
+    let events = wait(&mut c, &g, &mut player, WEST, 0.6);
+    assert_eq!((count(&events, |e| began(e, Feat::Blink)), struck(&events)), (0, 1));
+    let mut c = pest(5.0);
+    c.shots.push(arrow(player + SOUTH * 1.0, WEST, 12.0));
+    let events = wait(&mut c, &g, &mut player, WEST, 0.6);
+    assert_eq!((count(&events, |e| began(e, Feat::Blink)), struck(&events)), (0, 0));
+    // An enemy's shot is nothing to it.
+    let mut c = pest(5.0);
+    let mut theirs = arrow(MIDDLE + WEST * 9.0, EAST, 12.0);
+    theirs.side = Side::Enemy;
+    c.shots.push(theirs);
+    let events = wait(&mut c, &g, &mut player, WEST, 0.3);
+    assert_eq!(count(&events, |e| began(e, Feat::Blink)), 0);
+}
+
 // ----- the gaoler's hook -----------------------------------------------------
 
 /// A gaoler in the west of the hall and a player five tiles east of him,

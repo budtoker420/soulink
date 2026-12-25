@@ -6397,7 +6397,7 @@ impl Combat {
                 s.side == Side::Player
                     && along > 0.0
                     && along <= s.left + near
-                    && along <= s.speed * BLINK_WARNING
+                    && along - near <= s.speed * BLINK_WARNING
                     && (to - s.dir * along).length() <= near
             });
             if !coming {
