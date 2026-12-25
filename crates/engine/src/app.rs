@@ -34,6 +34,14 @@
 //! whenever the window changes size, so that it is never held at a spot the
 //! window has moved out from under.
 //!
+//! Opening: the window is made hidden and is shown only once a frame has
+//! been drawn to it, so the player never sees it empty while
+//! [`Game::setup`] runs (on Windows an empty window is white, and one that
+//! is to fill the screen is first seen at its windowed size). If no frame
+//! can be drawn it is shown anyway after a moment. As it is shown it is
+//! brought to the front, and the cursor is grabbed at its middle unless a
+//! menu wants it free or the window did not get the focus.
+//!
 //! Closing: however the loop ends (the window closed, Escape with the cursor
 //! free, [`Game::wants_quit`], an error), [`Game::closing`] is called once
 //! after it, so the game can write out what it must keep.
@@ -68,6 +76,10 @@ use crate::{
 
 /// How long to wait before asking an occluded surface for a frame again.
 const RETRY_DELAY: Duration = Duration::from_millis(50);
+
+/// How long a new window stays hidden for want of a first frame before it
+/// is shown without one.
+const OPEN_WAIT: Duration = Duration::from_secs(1);
 
 /// Window and loop settings.
 #[derive(Debug, Clone)]
@@ -219,6 +231,13 @@ struct WindowState {
     /// After the surface refuses a frame (occluded, timed out), wait until
     /// this time before trying again instead of spinning.
     retry_at: Option<Instant>,
+    /// A frame has been drawn to the window.
+    presented: bool,
+    /// The window has been shown: it is made hidden, and stays so until it
+    /// has a frame on it or `show_by` has passed.
+    shown: bool,
+    /// When to show the window even with no frame on it.
+    show_by: Instant,
 }
 
 struct App<G: Game> {
@@ -300,12 +319,16 @@ impl<G: Game> App<G> {
 
     fn init(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
         let icon = self.config.icon.as_ref().and_then(window_icon);
-        // Opened in fullscreen if the game wants it, so that no window
-        // shows first. The size is still given: it is what the window
-        // comes back to when fullscreen is left.
+        // Hidden until its first frame is on it (see `open`): shown now it
+        // would stand empty, which on Windows is white, for as long as the
+        // game's setup takes, and one that is to be fullscreen would be
+        // seen as a window first, since that is applied after it is made.
+        // The size is still given: it is what the window comes back to
+        // when fullscreen is left.
         self.fullscreen = self.game.fullscreen();
         let attrs = Window::default_attributes()
             .with_title(self.config.title.clone())
+            .with_visible(false)
             .with_inner_size(LogicalSize::new(self.config.size.0, self.config.size.1))
             .with_fullscreen(fullscreen_mode(self.fullscreen))
             .with_window_icon(icon.clone());
@@ -360,9 +383,51 @@ impl<G: Game> App<G> {
             renderer,
             minimised,
             retry_at: None,
+            presented: false,
+            shown: false,
+            show_by: Instant::now() + OPEN_WAIT,
         });
-        self.set_grab(true);
+        // The cursor is grabbed when the window is shown: grabbed now it
+        // would be held by a window nobody can see.
         Ok(())
+    }
+
+    /// One turn of the loop while the window is still hidden: draws a
+    /// frame to it and, once one is on it, shows it and grabs the cursor.
+    /// The frame is drawn from here because a hidden window is never asked
+    /// to redraw (on Windows at least), and it is drawn in the loop, not
+    /// as the window is made, because by now the sizes the window went
+    /// through on its way to fullscreen have all been reported.
+    fn open(&mut self, event_loop: &ActiveEventLoop) {
+        event_loop.set_control_flow(ControlFlow::Poll);
+        if let Err(e) = self.redraw() {
+            self.fail(event_loop, e);
+            return;
+        }
+        if self.game.wants_quit() {
+            event_loop.exit();
+            return;
+        }
+        let Some(state) = &mut self.state else { return };
+        if !state.presented && Instant::now() < state.show_by {
+            return;
+        }
+        state.shown = true;
+        state.window.set_visible(true);
+        // A window made in plain sight comes to the front with the focus.
+        // This one was hidden while the game set up, a hidden window can
+        // lose the foreground, and showing it does not bring it back (seen
+        // on Windows: the game opened with the keyboard elsewhere), so it
+        // is asked for. No event tells of a window that fails to get it.
+        state.window.focus_window();
+        self.focused = state.window.has_focus();
+        if grabs_on_opening(self.focused, self.menu_cursor) {
+            // Grabbed and then grabbed afresh at the middle: the first
+            // grab holds the cursor wherever it happens to be, which may
+            // be outside the window.
+            self.set_grab(true);
+            self.regrab();
+        }
     }
 
     fn fail(&mut self, event_loop: &ActiveEventLoop, e: anyhow::Error) {
@@ -450,6 +515,11 @@ impl<G: Game> App<G> {
         let Some(state) = &mut self.state else { return };
         state.minimised = size.width == 0 || size.height == 0;
         if state.minimised {
+            return;
+        }
+        // The size it already has (as when the window is shown): leave the
+        // surface be, so the frame that is on it stays on it.
+        if (state.config.width, state.config.height) == (size.width, size.height) {
             return;
         }
         state.config.width = size.width;
@@ -556,6 +626,7 @@ impl<G: Game> App<G> {
             .render_scene(&state.gpu, &view, size, &frame, &self.scene, &self.ui);
         state.window.pre_present_notify();
         state.gpu.queue.present(texture);
+        state.presented = true;
         if reconfigure {
             state.surface.configure(&state.gpu.device, &state.config);
         }
@@ -652,6 +723,10 @@ impl<G: Game> ApplicationHandler for App<G> {
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         let Some(state) = &self.state else { return };
+        if !state.shown {
+            self.open(event_loop);
+            return;
+        }
         if state.minimised {
             // Sleep until something (e.g. a restore) wakes us.
             event_loop.set_control_flow(ControlFlow::Wait);
@@ -702,6 +777,13 @@ fn route_button(grabbed: bool, menu: bool, button: MouseButton, pressed: bool) -
     } else {
         ButtonRoute::Ignore
     }
+}
+
+/// Whether the cursor is grabbed as the window is first shown: only if the
+/// window has the focus, and not while a menu wants the cursor free (the
+/// frame drawn before the window was shown has already asked the game).
+fn grabs_on_opening(focused: bool, menu: bool) -> bool {
+    focused && !menu
 }
 
 /// Whether a key going down asks to switch between a window and the whole
@@ -878,6 +960,14 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn the_cursor_is_grabbed_on_opening_only_into_play_with_the_focus() {
+        assert!(grabs_on_opening(true, false));
+        assert!(!grabs_on_opening(true, true), "a menu keeps its cursor");
+        assert!(!grabs_on_opening(false, false), "not for a window behind");
+        assert!(!grabs_on_opening(false, true));
     }
 
     #[test]

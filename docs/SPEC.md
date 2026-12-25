@@ -2783,6 +2783,12 @@ once, and leaves the character stronger for some minutes after.
   pause screen: in play, in [Town], and on any screen or menu. Neither
   press reaches the game as anything else, so Alt+Enter does not also take
   the row that is chosen. It is the same setting, and is kept the same way.
+- However it starts, in a window or in fullscreen, the window is not shown
+  until its first frame is drawn: nothing is seen while the game loads, and
+  then the game, at its full size, in front and with the keyboard. It is
+  never seen empty (white on Windows), and a game that starts in fullscreen
+  is never seen as a window first. Should no frame be drawn within a second
+  of loading, it is shown regardless.
 - Mouse: click a row, the arrows of the frame rate, the screen lines,
   Fullscreen or Discord, or a slider, and drag a slider. Keyboard: Up and
   Down (or W and S) choose a row, Left and Right (A and D) change it (held,

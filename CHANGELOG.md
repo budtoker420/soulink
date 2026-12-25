@@ -138,6 +138,18 @@ Rumpos's idea: imps can teleport, and be a pest about it.
   found. `--sounds` writes them and a `blinks.wav`; nobody has listened
   to them yet. `--pose blink-up` and `--pose blink` show the two poses.
 
+#### The window opens with the game on it
+
+- **No white window first.** The game's window used to open empty, which
+  on Windows is white, and stand so for the three or four seconds the
+  textures and models took; a game left in fullscreen showed that white
+  as a window and only then filled the screen. The window is now kept
+  hidden until its first frame is drawn, so the first thing seen is the
+  game, already at its full size. Nothing shows while it loads.
+- **It still comes to the front.** As it is shown it takes the keyboard,
+  and the cursor is taken at the middle of the window when the game opens
+  straight into play; on a menu the cursor is left free, as before.
+
 ## 0.2.0, pre-alpha (25 December 2026)
 
 The second release, and still a pre-alpha. Every class now has its two
