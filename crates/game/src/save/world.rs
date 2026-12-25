@@ -275,8 +275,9 @@ impl World {
         if !as_left {
             world.notify(FLOOR_SHIFTED);
         }
-        // Saved where they fell: it is in town that they wake.
-        if save.fallen {
+        // Saved where they fell: it is in town that they wake. (Nobody
+        // death is the end of is ever saved so.)
+        if save.fallen && !save.character.permadeath {
             world.wake_in_town();
         }
         world

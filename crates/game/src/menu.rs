@@ -254,6 +254,7 @@ impl World {
 
     /// As [`World::begin`], with `run_trait` picked for the run and
     /// `specialty` as the weapon to specialise in, for a class that does.
+    #[cfg(test)]
     pub fn begin_with(
         &mut self,
         class: Class,
@@ -573,6 +574,65 @@ mod tests {
         assert!(!world.pause.open && !world.pause.leave);
         assert_eq!(world.session.menu, Some(Menu::Characters));
         assert_eq!(only_save(&world).currency, 9);
+    }
+
+    #[test]
+    fn a_death_that_is_not_the_end_keeps_the_save_and_cannot_be_taken_back() {
+        let mut world = opened(8);
+        world.begin_as(Class::Mage, None, None, false);
+        assert!(!only_save(&world).permadeath);
+        // Down onto the first floor, with coin and something found.
+        world.leave_town();
+        ticks(&mut world, &[], 60);
+        world.character.currency = 1000;
+        world.save_now();
+        assert_eq!(only_save(&world).currency, 1000);
+        let id = world.session.slot.clone().expect("a kept run");
+        let carried: Vec<u32> = world
+            .character
+            .inventory
+            .items()
+            .map(|(_, item)| item.id.0)
+            .collect();
+
+        // Killed where they stand: the save is there still, and already
+        // that of one who has fallen with nothing in their purse.
+        world.combat.fighter.health = 0.0;
+        world.die();
+        assert!(matches!(world.phase, Phase::Dead { .. }));
+        assert_eq!(world.session.slot, Some(id.clone()));
+        assert_eq!(only_save(&world).currency, 0);
+        assert_eq!(world.session.saves.carried(), 0, "nothing is passed on");
+        let kept = world.session.saves.load(&id).expect("it reads");
+        assert!(kept.fallen && !kept.character.permadeath);
+
+        // The game shut on the death screen and opened again: carried on,
+        // they are in town, whole and poorer, the way back open.
+        world.save_now();
+        world.open_front();
+        assert_eq!(world.session.menu, Some(Menu::Characters));
+        world.resume(&id).expect("it reads");
+        assert!(world.town.is_some() && world.parked.is_some());
+        assert!(!world.combat.fighter.is_dead());
+        assert_eq!(world.character.currency, 0);
+        assert!(
+            !world.character.permadeath,
+            "and death is still not the end"
+        );
+        let now: Vec<u32> = world
+            .character
+            .inventory
+            .items()
+            .map(|(_, item)| item.id.0)
+            .collect();
+        assert_eq!(now, carried);
+        assert_eq!(world.run.depth, 1);
+
+        // Saved in town, they wait there as anyone away on a visit does.
+        world.save_now();
+        assert_eq!(only_save(&world).at, Where::Visit { depth: 1 });
+        let kept = world.session.saves.load(&id).expect("it reads");
+        assert!(!kept.fallen);
     }
 
     #[test]
