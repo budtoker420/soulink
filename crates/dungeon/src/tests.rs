@@ -1869,6 +1869,13 @@ fn dart_traps_keep_their_rules() {
                     "{t:?}\n{}",
                     c()
                 );
+                // A chest would stop every dart short of the plate.
+                assert!(
+                    f.spawn_at(x as u32, y as u32)
+                        .is_none_or(|s| !s.kind.blocks_movement()),
+                    "{t:?} behind a chest\n{}",
+                    c()
+                );
             }
             assert_eq!(
                 (

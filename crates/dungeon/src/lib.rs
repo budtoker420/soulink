@@ -298,7 +298,8 @@ pub struct Barred {
 /// - `plate` is plain [`Tile::Floor`] with no spawn on it, neither the
 ///   entrance nor next to the stairs, and `slit` is [`Tile::Wall`];
 /// - from the tile in front of the slit to the plate is a straight line of
-///   walkable tiles along `dir`, the plate two to six tiles from the slit;
+///   walkable tiles along `dir`, the plate two to six tiles from the slit,
+///   with no chest in the way of the darts;
 /// - none in the entrance room or fewer than [`SAFE_DISTANCE`] steps from
 ///   the entrance, in a boss's or sub-boss's room, a vault, or anywhere
 ///   hidden behind a secret door.

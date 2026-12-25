@@ -801,10 +801,27 @@ impl<'a> Works<'a> {
                     || (o.plate.0.abs_diff(trap.plate.0) < TRAP_SPACING
                         && o.plate.1.abs_diff(trap.plate.1) < TRAP_SPACING)
             });
-            if !crowded {
+            if !crowded && !self.behind_a_chest(&trap) {
                 self.f.traps.push(trap);
             }
         }
+    }
+
+    /// Whether a chest stands between the slit of `trap` and its plate: a
+    /// dart stops at one, and none would ever come to the plate.
+    fn behind_a_chest(&self, trap: &DartTrap) -> bool {
+        let mut at = trap.slit;
+        while at != trap.plate {
+            at = (
+                at.0.wrapping_add_signed(trap.dir.0),
+                at.1.wrapping_add_signed(trap.dir.1),
+            );
+            let spawn = self.f.spawn_at(at.0, at.1);
+            if spawn.is_some_and(|s| s.kind.blocks_movement()) {
+                return true;
+            }
+        }
+        false
     }
 
     /// Every trap whose slit is in wall tile `slit` looking along `dir`,
