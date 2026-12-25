@@ -1,6 +1,7 @@
-//! Things in the world: potions, chests, the floor underfoot, doors. All
-//! of it quiet, dry foley: dark knocks of wood and stone, soft friction,
-//! nothing that hisses or crackles.
+//! Things in the world: potions, chests, the floor underfoot, doors, the
+//! levers that open them and the plates of traps. All of it quiet, dry
+//! foley: dark knocks of wood, stone and old iron, soft friction, nothing
+//! that hisses or crackles.
 
 use std::f32::consts::TAU;
 
@@ -322,9 +323,222 @@ pub(super) fn deny(d: &mut Dice) -> Vec<f32> {
     lowpass4(&l.buf, 1200.0)
 }
 
+// ----- gates, levers and barred doors ----------------------------------------------
+
+/// Old iron struck: a few of a plate's modes from `freq` Hz up, the higher
+/// ones faint and soon gone, set off by a soft tap. It clanks and does not
+/// sing.
+fn iron(d: &mut Dice, freq: f32, t60: f32, width: f32, bright: f32) -> Vec<f32> {
+    let partials: Vec<Partial> = PLATE
+        .iter()
+        .take(7)
+        .map(|&r| {
+            (
+                freq * r * d.vary(1.0, 0.03),
+                t60 * r.powf(-0.8) * d.vary(1.0, 0.2),
+                r.powf(-0.7) * d.range(0.5, 1.0),
+            )
+        })
+        .collect();
+    modal(&tap(d, width, bright), &partials, t60 * 1.3 + 0.02)
+}
+
+/// Seconds from a lever's sound beginning to its arm meeting its stop.
+pub(crate) const LEVER_DOWN: f32 = 0.38;
+
+pub(super) fn lever_pull(d: &mut Dice) -> Vec<f32> {
+    let mut l = Layers::new();
+    // The catch giving under the hand.
+    let f = d.vary(560.0, 0.08);
+    l.add(&iron(d, f, 0.08, 0.0015, 2400.0), 0.0, 0.5);
+    let f = d.vary(240.0, 0.08);
+    l.add(&dull_knock(d, f, &SLAB, 0.05, 0.003, 1200.0), 0.0, 0.35);
+    // The pawl knocked over its teeth, quicker as the arm gathers speed.
+    let teeth = d.int(6, 8);
+    let f = d.vary(880.0, 0.08);
+    for k in 1..=teeth {
+        let along = (k as f32 / (teeth + 1) as f32).powf(0.7);
+        let at = 0.04 + (LEVER_DOWN - 0.04) * along + d.range(-0.003, 0.003);
+        let (f, gain) = (d.vary(f, 0.06), d.range(0.35, 0.5));
+        l.add(&iron(d, f, 0.035, 0.0012, 3000.0), at, gain);
+    }
+    let drag = rub(d, LEVER_DOWN, 250.0, 1200.0, |t| {
+        bump(t, 0.0, 0.8 * LEVER_DOWN, LEVER_DOWN)
+    });
+    l.add(&drag, 0.0, 0.16);
+    // The arm coming down on its stop, and the wall it is set in.
+    let f = d.vary(350.0, 0.08);
+    l.add(&iron(d, f, 0.42, 0.0018, 3000.0), LEVER_DOWN, 1.0);
+    let f = d.vary(165.0, 0.08);
+    let wall = dull_knock(d, f, &SLAB, 0.1, 0.004, 1200.0);
+    l.add(&wall, LEVER_DOWN, 0.4);
+    l.add(&low_thump(d, 105.0, 58.0, 0.05), LEVER_DOWN, 0.25);
+    lowpass4(&l.buf, 3000.0)
+}
+
+/// Seconds from a gate's sound beginning to its leaf coming to rest.
+pub(crate) const GATE_HOME: f32 = 0.8;
+
+pub(super) fn gate_open(d: &mut Dice) -> Vec<f32> {
+    let mut l = Layers::new();
+    // The bolts thrown clear, and the whole leaf jolting with them: where
+    // the sound begins is what says which way it lies.
+    let f = d.vary(215.0, 0.06);
+    l.add(&iron(d, f, 0.35, 0.003, 1800.0), 0.0, 0.6);
+    let f = d.vary(135.0, 0.08);
+    l.add(&dull_knock(d, f, &WOOD, 0.3, 0.004, 1200.0), 0.0, 1.0);
+    l.add(&low_thump(d, 95.0, 50.0, 0.08), 0.0, 0.45);
+    // The leaf going round: its hinges groaning under the weight, its foot
+    // ground over the stone.
+    let ease = |x: f32| {
+        let x = x.clamp(0.0, 1.0);
+        x * x * (3.0 - 2.0 * x)
+    };
+    let going = |t: f32| ease((t - 0.05) / 0.12) * ease((GATE_HOME - t) / 0.05);
+    let (from, to) = (d.range(24.0, 30.0), d.range(38.0, 46.0));
+    let res = [(235.0, 5.0), (390.0, 6.0), (640.0, 6.0), (960.0, 5.0)];
+    let mut hinges = groan(d, GATE_HOME, from, to, &res);
+    shape(&mut hinges, going);
+    l.add(&hinges, 0.0, 1.0);
+    let n = samples(GATE_HOME);
+    let lurch = wander(d, GATE_HOME, 0.07);
+    for (raw, lo, hi, gain) in [
+        (brown(d, n), 65.0, 380.0, 0.35),
+        (pink(d, n), 260.0, 1100.0, 0.75),
+    ] {
+        let mut grind = band4(&raw, lo, hi);
+        for (i, x) in grind.iter_mut().enumerate() {
+            *x *= going(time(i)) * (0.7 + 0.3 * lurch[i]);
+        }
+        l.add(&grind, 0.0, gain);
+    }
+    // It comes to rest against the wall, the timber booming and the iron on
+    // it clanking, and that runs off down the passages.
+    let f = d.vary(88.0, 0.06);
+    let boom = dull_knock(d, f, &WOOD, 0.8, 0.005, 1000.0);
+    l.add(&boom, GATE_HOME, 0.85);
+    l.add(&low_thump(d, 85.0, 44.0, 0.13), GATE_HOME, 0.4);
+    let f = d.vary(190.0, 0.06);
+    l.add(&iron(d, f, 0.5, 0.003, 1600.0), GATE_HOME, 0.45);
+    let mut echo = band4(&pink(d, samples(1.2)), 120.0, 600.0);
+    shape(&mut echo, |t| ad(t, 0.05, 0.22));
+    l.add(&echo, GATE_HOME, 0.22);
+    // Its bands settling after.
+    let mut at = GATE_HOME + d.range(0.12, 0.18);
+    let mut gain = 0.2;
+    for _ in 0..d.int(2, 3) {
+        let f = d.range(330.0, 470.0);
+        l.add(&iron(d, f, 0.14, 0.002, 1800.0), at, gain);
+        at += d.range(0.09, 0.17);
+        gain *= 0.65;
+    }
+    lowpass4(&l.buf, 1800.0)
+}
+
+/// Seconds from an unbarred door's sound beginning to its leaf coming to
+/// rest.
+pub(crate) const UNBARRED_HOME: f32 = 0.8;
+
+pub(super) fn door_unbar(d: &mut Dice) -> Vec<f32> {
+    let mut l = Layers::new();
+    // The bar taken hold of and drawn up out of its brackets.
+    let f = d.vary(700.0, 0.08);
+    l.add(&iron(d, f, 0.09, 0.0015, 2600.0), 0.0, 0.4);
+    let f = d.vary(260.0, 0.08);
+    l.add(&dull_knock(d, f, &WOOD, 0.08, 0.003, 1500.0), 0.0, 0.6);
+    let clear = d.range(0.12, 0.15);
+    let draw = rub(d, clear, 220.0, 1400.0, |t| bump(t, 0.0, 0.06, clear));
+    l.add(&draw, 0.0, 0.35);
+    let f = d.vary(610.0, 0.08);
+    l.add(&iron(d, f, 0.12, 0.0015, 2400.0), clear, 0.45);
+    // It is let fall: one end on the stone, and the other.
+    let mut at = d.range(0.32, 0.38);
+    for gain in [0.8, 0.45] {
+        let f = d.vary(215.0, 0.12);
+        l.add(&dull_knock(d, f, &WOOD, 0.11, 0.003, 1500.0), at, gain);
+        l.add(&low_thump(d, 110.0, 65.0, 0.025), at, 0.3 * gain);
+        at += d.range(0.07, 0.11);
+    }
+    // The hinges, thin and dry beside a gate's.
+    let swing = UNBARRED_HOME - clear;
+    let (from, to) = (d.range(62.0, 74.0), d.range(40.0, 48.0));
+    let res = [(410.0, 6.0), (830.0, 7.0), (1330.0, 6.0)];
+    let mut hinges = groan(d, swing, from, to, &res);
+    shape(&mut hinges, |t| bump(t, 0.0, 0.45 * swing, swing));
+    l.add(&hinges, clear, 0.8);
+    // The leaf back against its wall.
+    let f = d.vary(145.0, 0.08);
+    let rest = dull_knock(d, f, &WOOD, 0.14, 0.004, 1100.0);
+    l.add(&rest, UNBARRED_HOME, 0.6);
+    l.add(&low_thump(d, 100.0, 58.0, 0.04), UNBARRED_HOME, 0.3);
+    lowpass4(&l.buf, 3000.0)
+}
+
+pub(super) fn door_held(d: &mut Dice) -> Vec<f32> {
+    let mut l = Layers::new();
+    // The shoulder put to it.
+    let f = d.vary(150.0, 0.08);
+    l.add(&dull_knock(d, f, &WOOD, 0.1, 0.004, 1100.0), 0.0, 1.0);
+    l.add(&low_thump(d, 105.0, 60.0, 0.035), 0.0, 0.35);
+    // The leaf knocking to and fro against what holds it, less each time.
+    let mut at = d.range(0.07, 0.09);
+    let mut gain = 0.7;
+    for _ in 0..d.int(3, 4) {
+        let f = d.range(240.0, 330.0);
+        l.add(&dull_knock(d, f, &WOOD, 0.06, 0.003, 1300.0), at, gain);
+        let f = d.range(480.0, 640.0);
+        l.add(&iron(d, f, 0.07, 0.0015, 2200.0), at, 0.7 * gain);
+        at += d.range(0.05, 0.075);
+        gain *= d.range(0.62, 0.75);
+    }
+    lowpass4(&l.buf, 2200.0)
+}
+
+// ----- a trap's plate --------------------------------------------------------------
+
+pub(super) fn plate_sink(d: &mut Dice) -> Vec<f32> {
+    let mut l = Layers::new();
+    // The slab slipping its catch: a hard, dry click, over a footstep's
+    // knock.
+    let f = d.vary(1050.0, 0.06);
+    l.add(&dull_knock(d, f, &SLAB, 0.05, 0.0009, 4000.0), 0.0, 1.0);
+    let scrape = rub(d, 0.06, 500.0, 2200.0, |t| ad(t, 0.002, 0.018));
+    l.add(&scrape, 0.0, 0.35);
+    // It drops onto what is under it, and there is nothing under that.
+    let at = d.range(0.05, 0.06);
+    let f = d.vary(225.0, 0.06);
+    let hollow = modal(
+        &tap(d, 0.004, 1100.0),
+        &[(f, 0.17, 1.0), (f * 1.72, 0.11, 0.6), (f * 2.9, 0.06, 0.3)],
+        0.2,
+    );
+    l.add(&hollow, at, 0.55);
+    l.add(&low_thump(d, 115.0, 70.0, 0.025), at, 0.12);
+    let f = d.vary(780.0, 0.06);
+    l.add(&iron(d, f, 0.06, 0.0012, 2800.0), at, 0.5);
+    lowpass4(&l.buf, 3600.0)
+}
+
+pub(super) fn plate_rise(d: &mut Dice) -> Vec<f32> {
+    let mut l = Layers::new();
+    // The last of its way up, stone on stone...
+    let up = d.range(0.06, 0.08);
+    let drag = rub(d, up + 0.02, 220.0, 1100.0, |t| {
+        bump(t, 0.0, 0.7 * up, up + 0.02)
+    });
+    l.add(&drag, 0.0, 0.5);
+    // ...and the catch taking it, with the hollow stopped up again.
+    let f = d.vary(470.0, 0.06);
+    l.add(&dull_knock(d, f, &SLAB, 0.05, 0.002, 1700.0), up, 1.0);
+    l.add(&low_thump(d, 110.0, 70.0, 0.02), up, 0.2);
+    lowpass4(&l.buf, 1800.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::{SoundId, mean};
+    use super::{GATE_HOME, LEVER_DOWN, UNBARRED_HOME};
+    use crate::sound::{analysis::measure, dsp::samples};
 
     #[test]
     fn a_footstep_is_short_low_and_dark() {
@@ -354,5 +568,121 @@ mod tests {
         // The gulps ring the throat, above the rumble.
         let drink = mean(SoundId::Drink);
         assert!(drink.mid > 0.6 && drink.centroid < 600.0, "{drink:?}");
+    }
+
+    /// The level of `s` from `a` to `b` seconds.
+    fn rms(s: &[f32], a: f32, b: f32) -> f32 {
+        measure(&s[samples(a).min(s.len())..samples(b).min(s.len())]).rms
+    }
+
+    /// Seconds until `s` is at its loudest.
+    fn peak_at(s: &[f32]) -> f32 {
+        let top = measure(s).peak;
+        let at = s.iter().position(|x| x.abs() >= 0.999 * top);
+        at.unwrap() as f32 / samples(1.0) as f32
+    }
+
+    #[test]
+    fn a_lever_runs_over_its_teeth_and_clanks_on_its_stop() {
+        let m = mean(SoundId::LeverPull);
+        assert!((0.6..1.0).contains(&m.seconds), "{m:?}");
+        // Iron over the knock of the wall, and no ring of clean steel.
+        assert!((400.0..800.0).contains(&m.centroid), "{m:?}");
+        assert!(m.mid > 0.6 && m.high < 0.03, "{m:?}");
+        for v in 0..SoundId::LeverPull.variants() {
+            let s = SoundId::LeverPull.render(v);
+            // It answers the hand at once, and is loudest as it stops.
+            assert!(rms(&s, 0.0, 0.05) > 0.03, "variant {v}");
+            let clank = peak_at(&s);
+            assert!((clank - LEVER_DOWN).abs() < 0.03, "variant {v}: {clank}");
+        }
+    }
+
+    #[test]
+    fn a_gate_starts_plainly_grinds_and_booms_home() {
+        let (gate, secret) = (mean(SoundId::GateOpen), mean(SoundId::SecretDoor));
+        // Long and low, but with enough over the rumble to come through a
+        // wall and tell it for timber and iron, not a slab of stone.
+        assert!((1.6..2.4).contains(&gate.seconds), "{gate:?}");
+        assert!((230.0..450.0).contains(&gate.centroid), "{gate:?}");
+        assert!(gate.high < 0.01, "{gate:?}");
+        assert!(
+            gate.centroid > secret.centroid + 25.0,
+            "{gate:?} {secret:?}"
+        );
+        assert!(gate.mid > secret.mid, "{gate:?} {secret:?}");
+        for v in 0..SoundId::GateOpen.variants() {
+            let s = SoundId::GateOpen.render(v);
+            let start = rms(&s, 0.0, 0.1);
+            let grind = rms(&s, 0.2, GATE_HOME - 0.05);
+            let home = rms(&s, GATE_HOME, GATE_HOME + 0.1);
+            // The bolts are as good as the loudest of it: it is heard from
+            // the first, and again as it comes home, over the grind.
+            assert!(start > 0.7 * home, "variant {v}: {start} {home}");
+            assert!(start > 1.2 * grind, "variant {v}: {start} {grind}");
+            assert!(home > 1.2 * grind, "variant {v}: {home} {grind}");
+            // The grind never lets up, and the boom runs on after it.
+            assert!(grind > 0.3 * home, "variant {v}: {grind} {home}");
+            assert!(rms(&s, 1.1, 1.3) > 0.01, "variant {v}");
+        }
+        // A secret door is all slide: its boom comes far later.
+        for v in 0..SoundId::SecretDoor.variants() {
+            let s = SoundId::SecretDoor.render(v);
+            let (slide, start) = (rms(&s, 0.8, 1.3), rms(&s, 0.12, 0.3));
+            assert!(slide > start, "variant {v}: {slide} {start}");
+        }
+    }
+
+    #[test]
+    fn a_barred_door_is_lighter_than_a_gate_and_one_held_only_rattles() {
+        let (unbarred, held) = (mean(SoundId::DoorUnbar), mean(SoundId::DoorHeld));
+        let (gate, deny) = (mean(SoundId::GateOpen), mean(SoundId::Deny));
+        let chest = mean(SoundId::ChestOpen);
+        // Thin old hinges and a bar of wood: shorter, brighter than a gate,
+        // and more of a business than a chest's lid.
+        assert!(unbarred.seconds < 0.7 * gate.seconds, "{unbarred:?}");
+        assert!(unbarred.centroid > 1.3 * gate.centroid, "{unbarred:?}");
+        assert!(unbarred.seconds > chest.seconds + 0.1, "{unbarred:?}");
+        assert!(unbarred.high < 0.02, "{unbarred:?}");
+        for v in 0..SoundId::DoorUnbar.variants() {
+            let s = SoundId::DoorUnbar.render(v);
+            // The bar is heard at once, and the leaf coming to rest last.
+            assert!(rms(&s, 0.0, 0.06) > 0.05, "variant {v}");
+            let rest = rms(&s, UNBARRED_HOME, UNBARRED_HOME + 0.1);
+            let before = rms(&s, UNBARRED_HOME - 0.08, UNBARRED_HOME);
+            assert!(rest > 2.0 * before, "variant {v}: {rest} {before}");
+        }
+        // A shove and a rattle: more than the plain no, and soon over.
+        assert!((0.2..0.45).contains(&held.seconds), "{held:?}");
+        assert!(held.seconds > 2.0 * deny.seconds, "{held:?} {deny:?}");
+        assert!(held.centroid < 350.0 && held.high < 0.01, "{held:?}");
+        assert!(held.mid > deny.mid, "{held:?} {deny:?}");
+    }
+
+    #[test]
+    fn a_trap_s_plate_clicks_and_drops_onto_a_hollow() {
+        let (sink, rise) = (mean(SoundId::PlateSink), mean(SoundId::PlateRise));
+        let step = mean(SoundId::Footstep);
+        let cock = mean(SoundId::FlintlockReady);
+        // Stone: well over the footstep it comes with, well under the steel
+        // of a flintlock's cock, and with a hollow that has no low end in it.
+        assert!(sink.centroid > 1.7 * step.centroid, "{sink:?} {step:?}");
+        assert!(sink.centroid < 0.75 * cock.centroid, "{sink:?} {cock:?}");
+        assert!(sink.low > 0.2 && cock.low < 0.1, "{sink:?} {cock:?}");
+        assert!((0.15..0.3).contains(&sink.seconds), "{sink:?}");
+        for v in 0..SoundId::PlateSink.variants() {
+            let s = SoundId::PlateSink.render(v);
+            // The click is the first and the sharpest of it, and the hollow
+            // is still sounding after.
+            assert!(peak_at(&s) < 0.01, "variant {v}: {}", peak_at(&s));
+            assert!(rms(&s, 0.07, 0.12) > 0.02, "variant {v}");
+        }
+        // Coming up it is duller and ends on its catch: the other way about.
+        assert!(rise.centroid < 0.8 * sink.centroid, "{rise:?} {sink:?}");
+        assert!(rise.seconds < 0.25, "{rise:?}");
+        for v in 0..SoundId::PlateRise.variants() {
+            let at = peak_at(&SoundId::PlateRise.render(v));
+            assert!((0.05..0.1).contains(&at), "variant {v}: {at}");
+        }
     }
 }

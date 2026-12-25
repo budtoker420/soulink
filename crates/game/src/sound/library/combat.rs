@@ -416,6 +416,66 @@ pub(super) fn arrow_wall(d: &mut Dice) -> Vec<f32> {
     done(l)
 }
 
+/// A dart from its slit: a spring slipping its catch, tight and dry, the
+/// little thump of what drove it, and the dart whistling thinly away. Three
+/// come one hard on another, so it is over in a moment.
+pub(super) fn dart_release(d: &mut Dice) -> Vec<f32> {
+    let mut l = Layers::new();
+    l.add(&burst(d, 0.005, 0.0009, 1200.0, 5000.0), 0.0, 0.5);
+    let f = d.vary(1500.0, 0.08);
+    l.add(&stick(d, f, 0.025), 0.0, 0.5);
+    let f = d.vary(460.0, 0.08);
+    l.add(&hollow(d, f, 0.04), 0.0, 0.7);
+    let f = d.vary(300.0, 0.05);
+    let spring = lowpass4(&pluck(d, f, 0.08, 0.7, 0.06), 3500.0);
+    l.add(&spring, 0.0, 0.4);
+    let raw = pink(d, samples(0.14));
+    let (high, low) = (d.vary(2600.0, 0.06), d.vary(1500.0, 0.06));
+    let swept = sweep(
+        &raw,
+        Shape::BandPass,
+        |t| high + (low - high) * (t / 0.14),
+        |_| 8.0,
+    );
+    let mut whistle = lowpass4(&swept, 4500.0);
+    shape(&mut whistle, |t| bump(t, 0.0, 0.02, 0.14));
+    l.add(&whistle, 0.004, 0.65);
+    done(l)
+}
+
+/// A dart striking home: a small hard point going in and a short dry tock
+/// of its shaft, with hardly any weight behind it.
+pub(super) fn dart_impact(d: &mut Dice) -> Vec<f32> {
+    let mut l = Layers::new();
+    l.add(&burst(d, 0.006, 0.001, 1000.0, 4500.0), 0.0, 0.5);
+    let f = d.vary(530.0, 0.08);
+    l.add(&hollow(d, f, 0.04), 0.0, 0.8);
+    let f = d.vary(1650.0, 0.08);
+    l.add(&stick(d, f, 0.03), 0.0, 0.45);
+    l.add(&thud(d, 240.0, 130.0, 0.014), 0.0, 0.3);
+    done(l)
+}
+
+/// A dart spent on stone: the chip of its point, and so light a thing
+/// tinkling down the wall and off the floor.
+pub(super) fn dart_wall(d: &mut Dice) -> Vec<f32> {
+    let mut l = Layers::new();
+    l.add(&burst(d, 0.004, 0.0008, 1800.0, 6000.0), 0.0, 0.4);
+    let f = d.vary(2600.0, 0.08);
+    let hit = tap(d, 0.0002);
+    let stone = ring(&hit, &[(f, 0.02, 1.0), (f * 1.6, 0.013, 0.5)], 0.04);
+    l.add(&stone, 0.0, 0.5);
+    let mut at = d.range(0.045, 0.07);
+    let mut gain = 0.45;
+    for _ in 0..d.int(3, 4) {
+        let f = d.range(1500.0, 2300.0);
+        l.add(&stick(d, f, 0.03), at, gain);
+        at += d.range(0.022, 0.045);
+        gain *= d.range(0.6, 0.75);
+    }
+    done(l)
+}
+
 // ----- the player's guard -------------------------------------------------------------
 
 /// A blow taken on the guard: a hard, short clack of steel on steel (or on a
@@ -682,5 +742,38 @@ mod tests {
         let volley = mean(SoundId::VolleyRelease);
         assert!(volley.seconds > plain.seconds, "{volley:?} {plain:?}");
         assert!(volley.centroid < 1200.0 && volley.high < 0.1, "{volley:?}");
+    }
+
+    #[test]
+    fn a_dart_is_an_arrow_made_small() {
+        use crate::sound::{analysis::measure, dsp::samples};
+        use SoundId::*;
+        for (dart, arrow) in [
+            (DartRelease, BowRelease),
+            (DartImpact, ArrowImpact),
+            (DartWall, ArrowWall),
+        ] {
+            // Shorter and brighter all the way.
+            let (small, big) = (mean(dart), mean(arrow));
+            assert!(small.seconds < 0.75 * big.seconds, "{small:?} {big:?}");
+            assert!(small.centroid > 1.2 * big.centroid, "{small:?} {big:?}");
+            assert!(small.low <= big.low, "{small:?} {big:?}");
+        }
+        // Loosed, it is a snap and a thin whistle: little low, no hiss.
+        let loosed = mean(DartRelease);
+        assert!(loosed.low < 0.1, "{loosed:?}");
+        assert!((1300.0..2300.0).contains(&loosed.centroid), "{loosed:?}");
+        for v in 0..DartRelease.variants() {
+            let s = DartRelease.render(v);
+            let snap = measure(&s[..samples(0.02)]).rms;
+            let late = measure(&s[samples(0.05)..samples(0.1)]).rms;
+            assert!(
+                snap > 1.5 * late && late > 0.02,
+                "variant {v}: {snap} {late}"
+            );
+        }
+        // Struck home, it is a tock with something behind it, not a tick.
+        let home = mean(DartImpact);
+        assert!(home.mid > 0.5 && home.high < 0.15, "{home:?}");
     }
 }

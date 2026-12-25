@@ -400,6 +400,14 @@ pub fn bed_trim_for(samples: &[f32]) -> f32 {
 /// loudest of them; the bursts stand over what they catch and well under a
 /// bloat's. What only says that something is over is with the enchants, and
 /// a Shadowstep's moment gone by is hardly there at all.
+///
+/// What the player works by hand (a lever, a bar, a door that will not
+/// give) sits about where a chest does. A gate is heard from across the
+/// floor or not at all, so close by it is as big as a slam. A trap's plate
+/// is a warning, small as it is, and stands with the blows where a click of
+/// its size would sit with the handling of things; the darts are let go
+/// about as loud as a bow, and strike a step lighter than an arrow; and the
+/// plate's coming up again is there for whoever stands and listens.
 pub fn tier(id: SoundId) -> f32 {
     use SoundId::*;
     match id {
@@ -539,6 +547,15 @@ pub fn tier(id: SoundId) -> f32 {
         ShadowLapses => -15.0,
         CoupStab => -1.5,
         PoisonSpent => -1.0,
+        LeverPull => -2.0,
+        GateOpen => 4.0,
+        DoorUnbar => -2.0,
+        DoorHeld => -4.0,
+        PlateSink => 0.0,
+        PlateRise => -9.0,
+        DartRelease => -3.0,
+        DartImpact => -2.0,
+        DartWall => -6.0,
     }
 }
 
@@ -1081,38 +1098,26 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
                 let after = blows(&mut struck, &mut out, 0.45, 1.0, BLOW_SPREAD);
                 smashed(&mut props, &mut out, after);
             }
-            // A trap's plate going down under somebody: a small hard click,
-            // and the warning there is of what comes next.
-            // STAND-IN: the click of a flintlock's cock.
-            Event::PlateSprung { pos } => {
-                out.push(Cue::new(SoundId::FlintlockReady).at(pos).rate(0.9));
-            }
-            // STAND-IN: a bowstring, short and tight.
-            Event::DartLoosed { pos, .. } => {
-                let cue = Cue::new(SoundId::BowRelease).at(pos);
-                out.push(cue.gain(0.7).rate(MAX_REPITCH));
-            }
-            // The plate grinding up and catching.
-            // STAND-IN: the same click, softer and lower.
-            Event::PlateReset { pos } => {
-                let cue = Cue::new(SoundId::FlintlockReady).at(pos);
-                out.push(cue.gain(0.35).rate(0.75));
-            }
-            // STAND-IN: an arrow going in, a lighter one.
+            // A trap's plate going down under somebody: the click of it, and
+            // the warning there is of what comes next.
+            Event::PlateSprung { pos } => out.push(Cue::new(SoundId::PlateSink).at(pos)),
+            Event::DartLoosed { pos, .. } => out.push(Cue::new(SoundId::DartRelease).at(pos)),
+            // The plate up again and catching.
+            Event::PlateReset { pos } => out.push(Cue::new(SoundId::PlateRise).at(pos)),
             Event::ShotHit {
                 kind: ShotKind::Dart,
                 pos,
             } => {
-                out.push(Cue::new(SoundId::ArrowImpact).at(pos).gain(0.8).rate(1.15));
+                out.push(Cue::new(SoundId::DartImpact).at(pos));
                 blows(&mut struck, &mut out, 0.55, 1.1, BLOW_SPREAD);
             }
-            // STAND-IN: an arrow spent on stone, a lighter one. (One that
-            // struck the player or one of theirs is heard as that too.)
+            // Spent on stone. (One that struck the player or one of theirs
+            // is heard as that too.)
             Event::ShotSpent {
                 kind: ShotKind::Dart,
                 pos,
             } => {
-                out.push(Cue::new(SoundId::ArrowWall).at(pos).gain(0.7).rate(1.15));
+                out.push(Cue::new(SoundId::DartWall).at(pos));
             }
             Event::EnemyNoticed { kind, pos } => {
                 // One of each kind per tick: a room waking is one sound.
@@ -1301,11 +1306,7 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
                 ShotKind::Bolt => Cue::new(SoundId::BoltRelease).at(pos).rate(0.94),
                 ShotKind::Bullet => Cue::new(SoundId::Gunshot).at(pos),
                 // No enemy throws one: it is heard as a trap's would be.
-                // STAND-IN: a bowstring, short and tight.
-                ShotKind::Dart => {
-                    let cue = Cue::new(SoundId::BowRelease).at(pos);
-                    cue.gain(0.7).rate(MAX_REPITCH)
-                }
+                ShotKind::Dart => Cue::new(SoundId::DartRelease).at(pos),
             }),
             // Thrown off balance: a heavy jolt, and the thing itself
             // crying out in its own voice, a touch higher than at rest (any
@@ -1454,28 +1455,17 @@ pub fn use_cue(used: Used, chests: &[Chest]) -> Option<Cue> {
         Used::SecretDoor(x, y) => {
             Some(Cue::new(SoundId::SecretDoor).at(Vec2::new(x as f32 + 0.5, y as f32 + 0.5)))
         }
-        // STAND-IN: the lever's own clank.
-        Used::PulledLever(x, y) => Some(
-            Cue::new(SoundId::Chain)
-                .gain(LEVER_CLANK)
-                .rate(1.1)
-                .at(Vec2::new(x as f32 + 0.5, y as f32 + 0.5)),
-        ),
-        // STAND-IN: a bar drawn off and an old door swinging.
-        Used::Unbarred(x, y) => Some(
-            Cue::new(SoundId::ChestOpen)
-                .gain(1.2)
-                .rate(0.8)
-                .at(Vec2::new(x as f32 + 0.5, y as f32 + 0.5)),
-        ),
-        // STAND-IN: a shut door rattled in its frame.
-        Used::Held(..) => Some(Cue::new(SoundId::Deny)),
+        Used::PulledLever(x, y) => {
+            Some(Cue::new(SoundId::LeverPull).at(Vec2::new(x as f32 + 0.5, y as f32 + 0.5)))
+        }
+        Used::Unbarred(x, y) => {
+            Some(Cue::new(SoundId::DoorUnbar).at(Vec2::new(x as f32 + 0.5, y as f32 + 0.5)))
+        }
+        // The player's own shoulder to it: heard where they are.
+        Used::Held(..) => Some(Cue::new(SoundId::DoorHeld)),
     }
 }
 
-/// How much louder a chain is as a lever's clank than as one stirring
-/// somewhere in the dark.
-const LEVER_CLANK: f32 = 2.5;
 /// A gate is heard from as far off as it is up to the first of these, in
 /// tiles, and past it at this share of the rest of the way: a lever may
 /// open one at the other end of the floor, and its din is how the player
@@ -1490,9 +1480,7 @@ pub fn gate_cue(gate: Vec2, me: Vec2) -> Cue {
     let far = off.length();
     let heard = far.min(GATE_NEAR + (far - GATE_NEAR).max(0.0) * GATE_FAR);
     let at = me + off.normalize_or_zero() * heard;
-    // STAND-IN: the grind of a gate.
-    Cue::new(SoundId::SecretDoor)
-        .rate(0.9)
+    Cue::new(SoundId::GateOpen)
         .gain(1.0 + (far / 8.0).min(1.0))
         .at(at)
 }
@@ -2035,7 +2023,9 @@ pub fn bed_play<'a>(bank: &'a Bank, order: &ambience::BedOrder) -> (Option<&'a C
 /// classes' (see [`later_skill_scene`]); `town.wav` is [Town], left to
 /// itself and then dealt in and left by its portal (see [`town_scene`]);
 /// `coins.wav` is coin found, a little to a hoard (see [`coin_scene`]);
-/// `blinks.wav` is imps blinking about the player (see [`blink_scene`]).
+/// `blinks.wav` is imps blinking about the player (see [`blink_scene`]);
+/// `hazards.wav` is levers, gates, barred doors and dart traps (see
+/// [`hazard_scene`]).
 ///
 /// Levels are in dB. `loud` is a clip's own [`analysis::loudness`]; `m.pk`
 /// and `m.ld` are its peak and loudness at the master, as it plays when the
@@ -2213,6 +2203,21 @@ pub fn audition(dir: &Path) -> std::io::Result<Vec<String>> {
     }
     lines.push(String::new());
     lines.extend(blinks.summary());
+    let hazards = hazard_scene(&bank);
+    wav::write(&dir.join(hazards.name), &hazards.samples, dsp::RATE, 2)?;
+    lines.push(String::new());
+    lines.push(format!(
+        "{:<6} {:<28} {:>6} {:>6}",
+        "at", "moment", "peak", "loud"
+    ));
+    for m in &hazards.moments {
+        lines.push(format!(
+            "{:<6.2} {:<28} {:>6.1} {:>6.1}",
+            m.at, m.label, m.peak_db, m.loudness
+        ));
+    }
+    lines.push(String::new());
+    lines.extend(hazards.summary());
     Ok(lines)
 }
 
@@ -3181,6 +3186,93 @@ pub fn blink_scene(bank: &Bank) -> Scene {
     mix_script(bank, "blinks.wav", script, BLINK_SECONDS, 7)
 }
 
+/// Seconds [`hazard_scene`] lasts.
+pub const HAZARD_SECONDS: f32 = 20.0;
+
+/// Levers, doors and traps, mixed offline exactly as the game would mix
+/// them: a lever pulled and its gate opening a few tiles off, and another
+/// whose gate is right across the floor; a door tried from the wrong side,
+/// and unbarred from the right one; and a dart trap, sprung by the player
+/// as they walk and all three darts going into them, by an enemy across the
+/// room for the first and into the wall for the rest, and up again.
+pub fn hazard_scene(bank: &Bank) -> Scene {
+    use crate::{doors::LEVER_TIME, traps};
+    let v = Vec2::new;
+    let one = |event: Event| cues_for(&[event], Hand::Light);
+    let used = |used: Used| use_cue(used, &[]).into_iter().collect::<Vec<_>>();
+    let step = || vec![Cue::new(SoundId::Footstep)];
+    let mut script: Script = vec![
+        (0.5, "footstep, near a lever", step()),
+        (1.0, "a lever pulled", used(Used::PulledLever(0, 0))),
+        (
+            1.0 + LEVER_TIME,
+            "its gate opens, 6 tiles off",
+            vec![gate_cue(v(1.0, -6.0), Vec2::ZERO)],
+        ),
+        (4.5, "another lever", used(Used::PulledLever(0, 0))),
+        (
+            4.5 + LEVER_TIME,
+            "its gate opens, 30 tiles off",
+            vec![gate_cue(v(-24.0, -18.0), Vec2::ZERO)],
+        ),
+        (8.0, "a barred door tried", used(Used::Held(0, 0))),
+        (9.0, "a door unbarred", used(Used::Unbarred(0, 0))),
+        (11.5, "footstep, by a trap", step()),
+    ];
+    let mut sprung =
+        |at: f32, label, plate: Vec2, slit: Vec2, darts: [(&'static str, Vec<Event>); 3]| {
+            script.push((at, label, one(Event::PlateSprung { pos: plate })));
+            let mut flying = Vec::new();
+            for (i, (label, lands)) in darts.into_iter().enumerate() {
+                let loosed = at + traps::LOOSE_AFTER + i as f32 * traps::DART_SPACING;
+                let dir = (plate - slit).normalize();
+                let event = Event::DartLoosed { pos: slit, dir };
+                flying.push((loosed, "a dart loosed", one(event)));
+                let there = loosed + slit.distance(plate) / traps::DART_SPEED;
+                flying.push((there, label, cues_for(&lands, Hand::Light)));
+            }
+            flying.sort_by(|a, b| a.0.total_cmp(&b.0));
+            script.extend(flying);
+        };
+    let dart = ShotKind::Dart;
+    let spent = |pos| vec![Event::ShotSpent { kind: dart, pos }];
+    let hurt = |damage| [spent(v(0.0, -0.3)), vec![Event::PlayerHit { damage }]].concat();
+    sprung(
+        12.0,
+        "a plate gives underfoot",
+        Vec2::ZERO,
+        v(1.0, -4.0),
+        [
+            ("a dart hits the player", hurt(6.0)),
+            ("a dart hits the player", hurt(6.0)),
+            ("a dart hits the player", hurt(6.0)),
+        ],
+    );
+    let (kind, plate) = (EnemyKind::Skeleton, v(-2.0, -4.0));
+    let struck = vec![
+        Event::ShotHit {
+            kind: dart,
+            pos: plate,
+        },
+        Event::Struck { kind, pos: plate },
+    ];
+    sprung(
+        15.0,
+        "a plate gives across the room",
+        plate,
+        v(1.0, -4.0),
+        [
+            ("a dart hits a skeleton", struck),
+            ("a dart spent on the wall", spent(v(-3.5, -4.0))),
+            ("a dart spent on the wall", spent(v(-3.5, -4.0))),
+        ],
+    );
+    script.push((18.0, "footstep, before it is up", step()));
+    let pos = v(0.5, -1.0);
+    script.push((18.6, "a plate up again", one(Event::PlateReset { pos })));
+    mix_script(bank, "hazards.wav", script, HAZARD_SECONDS, 8)
+}
+
 /// Seconds [`town_scene`] lasts, and how long the Town is left to itself
 /// at its start.
 pub const TOWN_SECONDS: f32 = 32.0;
@@ -4038,6 +4130,172 @@ mod tests {
         // Three of them are more than one, and still under a blow landing.
         let (one, three) = (at("out behind, left"), at("three out at once"));
         assert!(three > one && three < MID_LOUDNESS, "{one} {three}");
+    }
+
+    #[test]
+    fn a_trap_is_heard_giving_loosing_landing_and_rising() {
+        let pos = Vec2::new(3.0, 1.0);
+        let kind = ShotKind::Dart;
+        let shot = Event::EnemyShot {
+            kind: EnemyKind::Skeleton,
+            shot: kind,
+            pos,
+        };
+        for (event, id) in [
+            (Event::PlateSprung { pos }, SoundId::PlateSink),
+            (
+                Event::DartLoosed { pos, dir: Vec2::X },
+                SoundId::DartRelease,
+            ),
+            (shot, SoundId::DartRelease),
+            (Event::ShotHit { kind, pos }, SoundId::DartImpact),
+            (Event::ShotSpent { kind, pos }, SoundId::DartWall),
+            (Event::PlateReset { pos }, SoundId::PlateRise),
+        ] {
+            // Each at once, at its own pitch, from where it happens.
+            let cues = cues_for(&[event], Hand::Light);
+            assert_eq!(cues, [Cue::new(id).at(pos)], "{event:?}");
+            assert!(!is_voice(id));
+        }
+        // The click is over before the first dart leaves, and one dart is
+        // all but over before the next.
+        let seconds = |id: SoundId, v: usize| bank().variants(id)[v].seconds();
+        for v in 0..SoundId::PlateSink.variants() {
+            let click = seconds(SoundId::PlateSink, v);
+            assert!(click < crate::traps::LOOSE_AFTER - 0.05, "{click}");
+        }
+        for v in 0..SoundId::DartRelease.variants() {
+            let dart = seconds(SoundId::DartRelease, v);
+            assert!(dart < crate::traps::DART_SPACING + 0.05, "{dart}");
+        }
+    }
+
+    #[test]
+    fn a_plate_giving_is_plainly_heard_over_steps_and_the_dungeon() {
+        let plate = heard_db(Cue::new(SoundId::PlateSink));
+        // Well over the player's own feet, which it goes with every time.
+        let step = heard_db(Cue::new(SoundId::Footstep));
+        assert!(plate > step + 8.0, "{plate} dB over a footstep's {step}");
+        assert!(peak_db(Cue::new(SoundId::PlateSink)) > peak_db(Cue::new(SoundId::Footstep)) + 8.0);
+        // And over the dungeon's own noise, even at its loudest.
+        let quiet = hush(bank(), 30.0, 1);
+        let settled = &quiet[2 * dsp::samples(1.0)..];
+        let (all, most) = (
+            analysis::loudness_mean_stereo(settled),
+            analysis::loudness_stereo(settled),
+        );
+        assert!(
+            plate > all + 6.0 && plate > most + 3.0,
+            "{plate} {all} {most}"
+        );
+        // But a click, not a blow; and coming up again it cannot be taken
+        // for the warning.
+        assert!(plate < heard_db(Cue::new(SoundId::HitFlesh)), "{plate}");
+        assert!(heard_db(Cue::new(SoundId::PlateRise)) < plate - 7.0);
+        // A dart is under an arrow, going in or spent.
+        for (dart, arrow) in [
+            (SoundId::DartImpact, SoundId::ArrowImpact),
+            (SoundId::DartWall, SoundId::ArrowWall),
+        ] {
+            let (dart, arrow) = (heard_db(Cue::new(dart)), heard_db(Cue::new(arrow)));
+            assert!(dart < arrow - 1.0, "{dart} {arrow}");
+        }
+    }
+
+    #[test]
+    fn a_door_s_sound_keeps_time_with_its_leaf() {
+        use crate::doors::{LEVER_TIME, SWING_TIME};
+        // The arm is heard to stop as it stops, before its gate stirs, and
+        // each leaf to come to rest as it does.
+        let stop = library::LEVER_DOWN;
+        assert!((LEVER_TIME - 0.05..=LEVER_TIME).contains(&stop), "{stop}");
+        for home in [library::GATE_HOME, library::UNBARRED_HOME] {
+            assert!((home - SWING_TIME).abs() < 0.05, "{home}");
+        }
+        assert_eq!(gate_cue(Vec2::new(9.0, 2.0), Vec2::ZERO).rate, 1.0);
+        assert_eq!(gate_cue(Vec2::new(9.0, 2.0), Vec2::ZERO).delay, 0.0);
+    }
+
+    #[test]
+    fn a_gate_across_the_floor_is_heard_from_the_way_it_lies() {
+        let me = Listener {
+            pos: Vec2::ZERO,
+            yaw: 0.0,
+        };
+        // Through the real mixer, as heard past the walls between.
+        let heard = |gate: Vec2| {
+            let cue = gate_cue(gate, me.pos);
+            assert_eq!(cue.id, SoundId::GateOpen);
+            let heard = place(me, cue.at, true);
+            let n = cue.id.variants();
+            let all = (0..n).map(|v| {
+                let mut mixer = Mixer::new(dsp::RATE);
+                mixer.play(
+                    bank().variants(cue.id)[v].clone(),
+                    Play {
+                        gain: cue.gain * bank().trim(cue.id, v) * heard.gain,
+                        pan: heard.pan,
+                        rate: cue.rate,
+                        reverb: heard.reverb,
+                        cutoff: heard.cutoff,
+                        delay: cue.delay,
+                    },
+                );
+                let mut out = vec![0.0; 2 * dsp::samples(2.0)];
+                mixer.render(&mut out);
+                let side = |k: usize| out.iter().skip(k).step_by(2).map(|x| x * x).sum::<f32>();
+                (analysis::loudness_stereo(&out), side(1) / side(0))
+            });
+            let (loud, lean) = all.fold((0.0, 0.0), |a, b| (a.0 + b.0, a.1 + b.1));
+            (loud / n as f32, lean / n as f32)
+        };
+        // At the far end of a floor it is as loud as the player's own feet,
+        // and lies to the side it is on.
+        let step = heard_db(Cue::new(SoundId::Footstep));
+        let (east, lean_east) = heard(Vec2::new(20.0, 0.0));
+        let (west, lean_west) = heard(Vec2::new(-20.0, 0.0));
+        assert!(east > step && west > step, "{east} {west} {step}");
+        assert!(
+            lean_east > 2.0 && lean_west < 0.5,
+            "{lean_east} {lean_west}"
+        );
+        // Near by it is louder, and never louder than a slam.
+        let (near, _) = heard(Vec2::new(5.0, 0.0));
+        assert!(near > east + 1.0, "{near} {east}");
+        assert!(tier(SoundId::GateOpen) <= tier(SoundId::Slam));
+    }
+
+    #[test]
+    fn levers_doors_and_traps_mix_clean() {
+        let scene = hazard_scene(bank());
+        assert!(scene.samples.iter().all(|x| x.is_finite()));
+        let m = scene.meter;
+        assert!(m.max_reduction_db() < 1.0, "{:?}", scene.summary());
+        for moment in &scene.moments {
+            assert!(moment.peak_db < -4.0, "{moment:?}");
+        }
+        let at = |label: &str| {
+            let found = scene.moments.iter().find(|m| m.label == label);
+            found
+                .unwrap_or_else(|| panic!("no moment {label}"))
+                .loudness
+        };
+        // The plate is the plainest thing there is until the darts land,
+        // and even across the room it is no less than a footstep.
+        let step = at("footstep, by a trap");
+        let plate = at("a plate gives underfoot");
+        assert!(plate > step + 8.0, "{plate} {step}");
+        assert!(plate < at("a dart hits the player"), "{plate}");
+        assert!(at("a plate gives across the room") > step - 1.0);
+        // The nearer gate over the lever that opened it, the far one near
+        // enough as loud, and either over a door that only rattles.
+        let (near, far) = (
+            at("its gate opens, 6 tiles off"),
+            at("its gate opens, 30 tiles off"),
+        );
+        assert!(near > at("a lever pulled"), "{near}");
+        assert!(far > near - 5.0 && far < near, "{far} {near}");
+        assert!(far > at("a barred door tried"), "{far}");
     }
 
     #[test]
@@ -5284,7 +5542,9 @@ mod tests {
             assert_eq!(use_cue(used, &chests).unwrap().at, here, "{used:?}");
         }
         assert_eq!(use_cue(Used::Held(2, 2), &chests).unwrap().at, None);
-        assert_eq!(id(Used::Held(2, 2)), Some(SoundId::Deny));
+        assert_eq!(id(Used::Held(2, 2)), Some(SoundId::DoorHeld));
+        assert_eq!(id(Used::PulledLever(2, 2)), Some(SoundId::LeverPull));
+        assert_eq!(id(Used::Unbarred(2, 2)), Some(SoundId::DoorUnbar));
         use crate::potions::Drink;
         let drank = drink_cue(&Drink::Drank("Health Potion".into())).map(|c| c.id);
         assert_eq!(drank, Some(SoundId::Drink));

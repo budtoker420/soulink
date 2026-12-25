@@ -44,6 +44,8 @@ pub(crate) use skills::{MASTER_PEAK, PALM_PEAK};
 use town::*;
 use traits::*;
 use world::*;
+#[cfg(test)]
+pub(crate) use world::{GATE_HOME, LEVER_DOWN, UNBARRED_HOME};
 
 /// A sound the game can play.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -417,10 +419,32 @@ pub enum SoundId {
     GoneImp,
     /// An imp out again somewhere else: a crack of air, and a jeer.
     TauntImp,
+    /// A lever's arm thrown down: iron over its ratchet, and the clank as it
+    /// comes to its stop.
+    LeverPull,
+    /// A gate opening somewhere on the floor: its bolts thrown, a great leaf of
+    /// iron-bound timber grinding round, and the boom of it coming to rest.
+    GateOpen,
+    /// A door's bar lifted off its brackets and dropped, and the door swung on
+    /// old hinges.
+    DoorUnbar,
+    /// A door or a gate that will not open, shoved and rattled in its frame.
+    DoorHeld,
+    /// A trap's plate giving underfoot: a click of stone, and the hollow under
+    /// it. All the warning there is.
+    PlateSink,
+    /// A trap's plate up again and catching: a short rub of stone, a dull tick.
+    PlateRise,
+    /// A dart loosed from a slit in the wall: a tight snap and a thin whistle.
+    DartRelease,
+    /// A dart striking home: an arrow's blow, smaller and tighter.
+    DartImpact,
+    /// A dart spent on stone: a small chip, and it tinkling down.
+    DartWall,
 }
 
 impl SoundId {
-    pub const ALL: [SoundId; 183] = [
+    pub const ALL: [SoundId; 192] = [
         SoundId::SwingLight,
         SoundId::SwingHeavy,
         SoundId::Miss,
@@ -604,6 +628,15 @@ impl SoundId {
         SoundId::DrawInImp,
         SoundId::GoneImp,
         SoundId::TauntImp,
+        SoundId::LeverPull,
+        SoundId::GateOpen,
+        SoundId::DoorUnbar,
+        SoundId::DoorHeld,
+        SoundId::PlateSink,
+        SoundId::PlateRise,
+        SoundId::DartRelease,
+        SoundId::DartImpact,
+        SoundId::DartWall,
     ];
 
     /// Its position in [`SoundId::ALL`].
@@ -797,6 +830,15 @@ impl SoundId {
             SoundId::DrawInImp => "draw_in_imp",
             SoundId::GoneImp => "gone_imp",
             SoundId::TauntImp => "taunt_imp",
+            SoundId::LeverPull => "lever_pull",
+            SoundId::GateOpen => "gate_open",
+            SoundId::DoorUnbar => "door_unbar",
+            SoundId::DoorHeld => "door_held",
+            SoundId::PlateSink => "plate_sink",
+            SoundId::PlateRise => "plate_rise",
+            SoundId::DartRelease => "dart_release",
+            SoundId::DartImpact => "dart_impact",
+            SoundId::DartWall => "dart_wall",
         }
     }
 
@@ -1019,6 +1061,15 @@ impl SoundId {
             SoundId::DrawInImp => draw_in_imp(d),
             SoundId::GoneImp => gone_imp(d),
             SoundId::TauntImp => taunt_imp(d),
+            SoundId::LeverPull => lever_pull(d),
+            SoundId::GateOpen => gate_open(d),
+            SoundId::DoorUnbar => door_unbar(d),
+            SoundId::DoorHeld => door_held(d),
+            SoundId::PlateSink => plate_sink(d),
+            SoundId::PlateRise => plate_rise(d),
+            SoundId::DartRelease => dart_release(d),
+            SoundId::DartImpact => dart_impact(d),
+            SoundId::DartWall => dart_wall(d),
         };
         finish(raw, self.level())
     }
