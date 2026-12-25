@@ -17,21 +17,24 @@
 //! class's emblem and name: the one picked is framed in brass, and a brass
 //! line runs under those whose cards are in view. Over it all a heading,
 //! and, when the last character to die passed coin on, a line saying so;
-//! along the bottom the key hints.
+//! at its left the permadeath switch, on until the player turns it off,
+//! with what it means beside it; along the bottom the key hints.
 //!
 //! A narrow window shows fewer cards, none narrower than [`CARD_MIN`], and
-//! no names on the strip. A window too short for all a card has leaves out
+//! no names on the strip, and says less by the switch. A window too short for all a card has leaves out
 //! the words naming its kit (the icons say it), then its emblem (the strip
 //! has it), and then sets its tiles lower (see [`Form`]).
 //!
 //! Left and Right move from class to class, stopping at the ends; a number
 //! key picks one directly; Up and Down step through the trait rows of the
 //! card picked, stopping at the ends; Space takes the next of the weapons it
-//! may specialise in, round and round; Enter starts as the class picked,
-//! with the trait and the weapon picked on its card. Each card keeps its own
-//! while the screen is up. Escape goes back, when there is somewhere to go
-//! back to. Moving the mouse over a card picks it; a click on a trait row or
-//! a weapon picks that; a click on the strip picks that class and slides to
+//! may specialise in, round and round; P turns permadeath off and on, for
+//! whichever class sets out; Enter starts as the class picked, with the
+//! trait and the weapon picked on its card. Each card keeps its own while
+//! the screen is up. Escape goes back, when there is somewhere to go back
+//! to. Moving the mouse over a card picks it; a click on a trait row or
+//! a weapon picks that; a click on the permadeath switch flips it and
+//! nothing else; a click on the strip picks that class and slides to
 //! it; a click elsewhere on a card picks it, and a second click on it, or a
 //! click on the Begin plate at the bottom of the card picked, starts.
 //!
@@ -49,7 +52,7 @@ use crate::{
     inventory_icons::{self as icons, Icon, Style},
     inventory_ui::{
         self as inv, BLOOD, BLOOD_BRIGHT, BONE, BRONZE, BRONZE_DK, CELL_EDGE, DIM_TEXT, FAINT,
-        GOLD, Rect, SELECT, board_panel, leather_plate, rarity_color,
+        GOLD, GOOD, Rect, SELECT, board_panel, leather_plate, rarity_color,
     },
     items::{Attribute, Character, Class, Consumable, OffHandKind, Rarity, Slot, WeaponKind},
     shop_ui::{draw_hover, draw_selection, max_scroll, scroll_to_show},
@@ -177,12 +180,40 @@ pub fn hint_line(can_go_back: bool, weapon: bool, short: bool) -> String {
         (true, "Left/Right class"),
         (true, "Up/Down trait"),
         (weapon, "Space weapon"),
+        (true, "P permadeath"),
         (!short, numbers.as_str()),
         (true, "Enter begin"),
         (!short, "Click twice begin"),
     ];
     let shown: Vec<&str> = hints.iter().filter(|h| h.0).map(|h| h.1).collect();
     shown.join("   ")
+}
+
+/// The words on the permadeath switch, by whether it is on.
+const PERMADEATH: &str = "Permadeath";
+const fn switch_word(on: bool) -> &'static str {
+    if on { "On" } else { "Off" }
+}
+
+/// What the permadeath switch means as it stands, in two lines: in full,
+/// and then in fewer words for a window without the room.
+pub const fn permadeath_lines(on: bool) -> [[&'static str; 2]; 3] {
+    if on {
+        [
+            ["Death is the end.", "The character is gone for good."],
+            ["Death is the end.", "The character is gone."],
+            ["Death is", "the end."],
+        ]
+    } else {
+        [
+            [
+                "Death is not the end. You wake in town",
+                "with what you carried, your coin lost.",
+            ],
+            ["You wake in town, your", "things kept, coin lost."],
+            ["Wake in town", "but no coin."],
+        ]
+    }
 }
 
 /// The screen's heading.
@@ -247,12 +278,23 @@ pub const CARD_MIN: f32 = 224.0;
 const HINTS_UP: f32 = 33.0;
 /// Between two cards.
 const CARD_GAP: f32 = 12.0;
+/// Between the coin on the line under the heading and its words.
+const COIN_AIR: f32 = 6.0;
 /// Inside a card, either side.
 const PAD: f32 = 10.0;
 /// The Back plate in the header's top-right corner.
 const BACK_W: f32 = 88.0;
 const BACK_H: f32 = 26.0;
 const BACK_Y: f32 = 19.0;
+/// The permadeath switch in the header's top-left corner, level with the
+/// heading and clear of the coin on the line under it: its top and height,
+/// the room inside it at either end, and the room between its two words,
+/// between it and the words on what it means, and between them and the
+/// heading.
+const SWITCH_Y: f32 = 19.0;
+const SWITCH_H: f32 = 20.0;
+const SWITCH_PAD: f32 = 10.0;
+const SWITCH_AIR: f32 = 6.0;
 
 /// A card's parts from the top, at the design size: the emblem, the name,
 /// two lines of what it is known for, the attribute and vitals tiles, what
@@ -343,6 +385,8 @@ pub struct ClassLayout {
     pub panel: Rect,
     /// The Back plate, drawn and live only when there is a way back.
     pub back: Rect,
+    /// The permadeath switch: the same plate whichever way it is set.
+    pub permadeath: Rect,
     /// Every class on the strip, in the order of [`Class::ALL`], and
     /// whether there is room for their names.
     pub chips: Vec<Rect>,
@@ -413,6 +457,8 @@ pub enum ClassHit {
     TraitRow(usize, usize),
     /// Where a card's Begin plate is (drawn on the card picked).
     Begin(usize),
+    /// The permadeath switch.
+    Permadeath,
     Back,
 }
 
@@ -551,6 +597,7 @@ impl ClassLayout {
             size,
             panel: Rect::ZERO,
             back: Rect::ZERO,
+            permadeath: Rect::ZERO,
             chips: Vec::new(),
             named: false,
             first: 0,
@@ -560,6 +607,9 @@ impl ClassLayout {
         let (dw, dh) = (size.x, size.y);
         l.panel = l.d(MARGIN_X, MARGIN_Y, dw - 2.0 * MARGIN_X, dh - 2.0 * MARGIN_Y);
         l.back = l.d(dw - SIDE - BACK_W, BACK_Y, BACK_W, BACK_H);
+        let words = l.label().width(PERMADEATH) + l.body().width(switch_word(false));
+        let marks = 2.0 * SWITCH_PAD + TRAIT_MARK + MARK_AIR + SWITCH_AIR;
+        l.permadeath = l.d(SIDE, SWITCH_Y, words / k + marks, SWITCH_H);
         (l.chips, l.named) = l.strip(CLASSES);
 
         let room = dw - 2.0 * SIDE;
@@ -664,6 +714,22 @@ impl ClassLayout {
     /// The room across the panel for a line of text.
     pub fn line_room(&self) -> f32 {
         (self.size.x - 2.0 * SIDE) * self.k()
+    }
+
+    /// Where the line under the heading goes, from the coin at its left to
+    /// the end of its words, with `carried` coin passed on.
+    fn line_rect(&self, carried: u64) -> Rect {
+        let lt = self.label();
+        let at = self.p(self.size.x / 2.0, LINE_Y);
+        if carried == 0 {
+            let w = lt.width(&lt.fit(FRESH_LINE, self.line_room()));
+            return Rect::new(at.x - w / 2.0, at.y, w, lt.height());
+        }
+        let icon = icons::GRID * self.k();
+        let room = self.line_room() - icon - COIN_AIR * self.k();
+        let w = icon + COIN_AIR * self.k() + lt.width(&lt.fit(&carried_line(carried), room));
+        let y = (at.y + (lt.height() - icon) / 2.0).round();
+        Rect::new((at.x - w / 2.0).round(), y, w, icon)
     }
 
     /// The key hints for a screen with or without a way back and a weapon
@@ -870,6 +936,9 @@ impl ClassLayout {
         if can_go_back && self.back.contains(pos) {
             return Some(ClassHit::Back);
         }
+        if self.permadeath.contains(pos) {
+            return Some(ClassHit::Permadeath);
+        }
         if let Some(i) = self.chips.iter().position(|r| r.contains(pos)) {
             return Some(ClassHit::Chip(i));
         }
@@ -891,7 +960,7 @@ impl ClassLayout {
     }
 }
 
-/// A run of text placed on a card: where, in what hand and colour.
+/// A run of text placed on the screen: where, in what hand and colour.
 #[derive(Debug, Clone)]
 struct Piece {
     x: f32,
@@ -1003,6 +1072,33 @@ fn trait_pieces(l: &ClassLayout, c: &CardLayout, class: Class, pick: Option<Trai
     out
 }
 
+/// The words by the permadeath switch on what it means set as it is (`on`),
+/// between it and the heading: as many of them as fit there. They stand out when it is off, which is not how a run usually goes.
+fn permadeath_pieces(l: &ClassLayout, on: bool) -> Vec<Piece> {
+    let small = l.small();
+    let x = l.permadeath.right() + SWITCH_AIR * l.k();
+    let heading = l.p(l.size.x / 2.0, 0.0).x - l.title().width(HEADING) / 2.0;
+    let room = (heading - SWITCH_AIR * l.k() - x).max(0.0);
+    let ways = permadeath_lines(on);
+    let lines = ways
+        .into_iter()
+        .find(|lines| lines.iter().all(|line| small.width(line) <= room))
+        .unwrap_or(ways[ways.len() - 1]);
+    let high = (lines.len() - 1) as f32 * l.text_pitch() + small.height();
+    let top = (l.permadeath.center().y - high / 2.0).round();
+    lines
+        .into_iter()
+        .enumerate()
+        .map(|(n, line)| Piece {
+            x,
+            y: top + n as f32 * l.text_pitch(),
+            lt: small,
+            color: if on { DIM_TEXT } else { BONE },
+            text: small.fit(line, room),
+        })
+        .collect()
+}
+
 /// `text` broken at spaces into at most `max` lines no wider than `room`
 /// in `lt`, the last cut down with ".." if what is left does not fit.
 fn wrap(lt: Lettering, text: &str, room: f32, max: usize) -> Vec<String> {
@@ -1047,6 +1143,8 @@ pub struct ClassInput {
     pub pick: Option<usize>,
     /// Space: the next weapon to specialise in, on the card picked.
     pub weapon: bool,
+    /// P: permadeath off, or on again.
+    pub permadeath: bool,
     /// Enter, keypad Enter or E: start as the card picked.
     pub activate: bool,
     /// Escape: go back.
@@ -1063,6 +1161,7 @@ const UP_KEYS: [KeyCode; 2] = [KeyCode::ArrowUp, KeyCode::KeyW];
 const DOWN_KEYS: [KeyCode; 2] = [KeyCode::ArrowDown, KeyCode::KeyS];
 const ACTIVATE_KEYS: [KeyCode; 3] = [KeyCode::Enter, KeyCode::NumpadEnter, KeyCode::KeyE];
 const WEAPON_KEYS: [KeyCode; 1] = [KeyCode::Space];
+const PERMADEATH_KEYS: [KeyCode; 1] = [KeyCode::KeyP];
 /// The keys that pick each of the first nine classes, on the row and on the
 /// keypad.
 const PICK_KEYS: [[KeyCode; 2]; 9] = [
@@ -1087,6 +1186,7 @@ impl ClassInput {
             down: pressed(&DOWN_KEYS),
             pick: PICK_KEYS.iter().position(|keys| pressed(keys)),
             weapon: pressed(&WEAPON_KEYS),
+            permadeath: pressed(&PERMADEATH_KEYS),
             activate: pressed(&ACTIVATE_KEYS),
             back: input.was_pressed(KeyCode::Escape),
             cursor: input.cursor_pos(),
@@ -1149,6 +1249,13 @@ impl ClassScreen {
     /// Whether death is to be the end of the character about to be made.
     pub fn permadeath(&self) -> bool {
         self.permadeath
+    }
+
+    /// Sets whether death is to be the end of the character about to be
+    /// made, whatever its class.
+    pub fn set_permadeath(&mut self, on: bool) {
+        self.permadeath = on;
+        self.clicked = None;
     }
 
     /// The class picked: the one Enter would start as.
@@ -1313,6 +1420,8 @@ impl ClassScreen {
                     }
                     self.clicked = None;
                 }
+                // Nor the permadeath switch, which picks no card.
+                Some(ClassHit::Permadeath) => self.set_permadeath(!self.permadeath),
                 // Nor a class on the strip: its card slides into view.
                 Some(ClassHit::Chip(i)) => {
                     self.selected = Class::ALL[i];
@@ -1354,6 +1463,9 @@ impl ClassScreen {
         if input.weapon {
             self.next_specialty();
         }
+        if input.permadeath {
+            self.set_permadeath(!self.permadeath);
+        }
         if input.activate {
             return Some(ClassChoice::Picked(self.selected));
         }
@@ -1374,6 +1486,7 @@ impl ClassScreen {
         let room = l.line_room() - 2.0 * (BACK_W + 16.0) * k;
         title.draw_centered(ui, head.x, head.y, GOLD, &title.fit(HEADING, room));
         draw_line(ui, &l, info.carried);
+        draw_permadeath(ui, &l, self.permadeath);
         let rule = l.d(SIDE, RULE_Y, l.size.x - 2.0 * SIDE, 2.0);
         ui.rect(rule.x, rule.y, rule.w, rule.h, BLOOD);
 
@@ -1392,6 +1505,7 @@ impl ClassScreen {
             Some(ClassHit::Weapon(i, n)) => {
                 draw_hover(ui, l.weapon_cell(&l.card(i), n), k);
             }
+            Some(ClassHit::Permadeath) => draw_hover(ui, l.permadeath, k),
             _ => {}
         }
 
@@ -1413,21 +1527,42 @@ impl ClassScreen {
 fn draw_line(ui: &mut Ui, l: &ClassLayout, carried: u64) {
     let k = l.k();
     let lt = l.label();
-    let at = l.p(l.size.x / 2.0, LINE_Y);
+    let r = l.line_rect(carried);
     if carried == 0 {
         let text = lt.fit(FRESH_LINE, l.line_room());
-        lt.draw_centered(ui, at.x, at.y, DIM_TEXT, &text);
+        lt.draw_centered(ui, r.center().x, r.y, DIM_TEXT, &text);
         return;
     }
-    let u = k;
-    let icon = icons::GRID * u;
-    let gap = 6.0 * k;
-    let text = lt.fit(&carried_line(carried), l.line_room() - icon - gap);
-    let w = icon + gap + lt.width(&text);
-    let x = (at.x - w / 2.0).round();
-    let iy = (at.y + (lt.height() - icon) / 2.0).round();
-    icons::draw(ui, Icon::Coins, x, iy, u, GOLD, Style::Full);
-    lt.draw(ui, x + icon + gap, at.y, GOLD, &text);
+    let past = (icons::GRID + COIN_AIR) * k;
+    let text = lt.fit(&carried_line(carried), l.line_room() - past);
+    icons::draw(ui, Icon::Coins, r.x, r.y, k, GOLD, Style::Full);
+    lt.draw(ui, r.x + past, l.p(0.0, LINE_Y).y, GOLD, &text);
+}
+
+/// The permadeath switch and what it means as it is set: on, its square is
+/// filled and its word blood red; off, the square is empty, and the word and
+/// the plate's edge are green.
+fn draw_permadeath(ui: &mut Ui, l: &ClassLayout, on: bool) {
+    let k = l.k();
+    let (label, body) = (l.label(), l.body());
+    let r = l.permadeath;
+    leather_plate(ui, r, k);
+    let m = TRAIT_MARK * k;
+    let (mx, my) = (r.x + SWITCH_PAD * k, (r.y + (r.h - m) / 2.0).round());
+    let color = if on { BLOOD_BRIGHT } else { GOOD };
+    if on {
+        ui.rect(mx, my, m, m, color);
+    } else {
+        ui.rect_outline(r.x, r.y, r.w, r.h, k, color);
+        ui.rect_outline(mx, my, m, m, k, color);
+    }
+    let ly = (r.y + (r.h - label.height()) / 2.0).round();
+    label.draw(ui, mx + m + MARK_AIR * k, ly, BONE, PERMADEATH);
+    let by = (r.y + (r.h - body.height()) / 2.0).round();
+    body.draw_right(ui, r.right() - SWITCH_PAD * k, by, color, switch_word(on));
+    for p in permadeath_pieces(l, on) {
+        p.lt.draw(ui, p.x, p.y, p.color, &p.text);
+    }
 }
 
 /// The strip: every class's emblem and, where there is room, its name, the
@@ -2085,6 +2220,7 @@ mod tests {
                 assert!(label.width(&hints) <= l.line_room(), "{w}x{h}");
                 assert_eq!(hints.contains("Space weapon"), weapon);
                 assert_eq!(hints.contains("Esc"), can_go_back);
+                assert!(hints.contains("P permadeath"), "{w}x{h}");
                 // The trait keys are told at every size.
                 assert!(hints.contains("Up/Down trait"), "{w}x{h}");
                 assert!(hints.contains("Left/Right") && hints.contains("Enter"));
@@ -2183,9 +2319,168 @@ mod tests {
         }
         assert_eq!(
             hint_line(true, true, false),
-            "Esc back   Left/Right class   Up/Down trait   Space weapon   1-8 pick   \
-             Enter begin   Click twice begin"
+            "Esc back   Left/Right class   Up/Down trait   Space weapon   \
+             P permadeath   1-8 pick   Enter begin   Click twice begin"
         );
+        assert_eq!(
+            hint_line(true, true, true),
+            "Esc back   Left/Right class   Up/Down trait   Space weapon   \
+             P permadeath   Enter begin"
+        );
+    }
+
+    #[test]
+    fn the_permadeath_switch_and_its_words_keep_clear_of_everything_else() {
+        for (l, (w, h)) in SIZES
+            .into_iter()
+            .flat_map(|(w, h)| slides(w, h).into_iter().map(move |l| (l, (w, h))))
+        {
+            let k = l.k();
+            let r = l.permadeath;
+            let title_w = l.title().width(HEADING);
+            let heading = Rect::new(
+                l.p(l.size.x / 2.0, 0.0).x - title_w / 2.0,
+                l.p(0.0, HEADING_Y).y,
+                title_w,
+                l.title().height(),
+            );
+            let mut others = vec![heading, l.back, l.hints_rect(&l.hints_for(true, true))];
+            others.extend([0, 120, 9_999_999].map(|carried| l.line_rect(carried)));
+            others.extend(l.cards.iter().chain(&l.chips));
+            // With the frame round it that the mouse gives it.
+            let framed = r.inset(-2.0 * k);
+            let screen = Rect::new(0.0, 0.0, w as f32, h as f32);
+            assert!(screen.encloses(&framed) && l.panel.encloses(&framed));
+            assert!(framed.bottom() < l.p(0.0, RULE_Y).y, "{w}x{h}");
+            for o in &others {
+                assert!(!framed.overlaps(o), "{o:?} at {w}x{h}");
+            }
+            assert_eq!(under(&l, r.center(), true), Some(ClassHit::Permadeath));
+            assert_eq!(under(&l, r.center(), false), Some(ClassHit::Permadeath));
+            for on in [true, false] {
+                // Its own words fit on it.
+                let words = l.label().width(PERMADEATH) + l.body().width(switch_word(on));
+                let marks = 2.0 * SWITCH_PAD + TRAIT_MARK + MARK_AIR + SWITCH_AIR;
+                assert!(words + marks * k <= r.w, "{w}x{h}");
+                // Those on what it means are whole, in as many words as fit.
+                let pieces = permadeath_pieces(&l, on);
+                let said = said(&pieces);
+                let ways = permadeath_lines(on).map(|lines| lines.join(" "));
+                assert!(ways.contains(&said), "{said:?} at {w}x{h}");
+                if l.size.x >= DESIGN_W {
+                    assert_eq!(said, ways[0], "in full at {w}x{h}");
+                }
+                // Only the smallest window has the fewest.
+                assert_eq!(said == ways[2], (w, h) == (800, 600), "{w}x{h}");
+                for (n, p) in pieces.iter().enumerate() {
+                    let c = covers(p);
+                    assert!(l.panel.encloses(&c) && !c.overlaps(&framed), "{w}x{h}");
+                    assert!(others.iter().all(|o| !c.overlaps(o)), "{w}x{h}");
+                    assert!(pieces[n + 1..].iter().all(|q| !c.overlaps(&covers(q))));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn p_turns_permadeath_off_and_on_again_and_changes_nothing_else() {
+        let mut s = ClassScreen::new();
+        assert!(s.permadeath(), "on until it is turned off");
+        s.select(Class::Apprentice);
+        s.select_trait(Class::Apprentice, Some(Trait::SpellSpecialization));
+        s.select_specialty(Class::Apprentice, WeaponKind::Wand);
+        let flip = keys(|i| i.permadeath = true);
+        for want in [false, true, false] {
+            assert_eq!(s.handle(&flip, &BACK_OK), None);
+            assert_eq!(s.permadeath(), want);
+            assert_eq!(s.selected(), Class::Apprentice);
+            assert_eq!(
+                s.run_trait(Class::Apprentice),
+                Some(Trait::SpellSpecialization)
+            );
+            assert_eq!(s.specialty(Class::Apprentice), Some(WeaponKind::Wand));
+        }
+        // It is one switch for them all, and stays as it was left from class
+        // to class and when one sets out.
+        for n in 0..CLASSES {
+            s.handle(&keys(|i| i.pick = Some(n)), &BACK_OK);
+            s.handle(&keys(|i| i.down = true), &BACK_OK);
+            assert!(!s.permadeath());
+        }
+        let out = s.handle(&keys(|i| i.activate = true), &BACK_OK);
+        assert_eq!(out, Some(ClassChoice::Picked(Class::Rogue)));
+        assert!(!s.permadeath());
+        // Set from outside.
+        s.set_permadeath(true);
+        assert!(s.permadeath());
+        s.set_permadeath(false);
+        assert!(!s.permadeath());
+
+        // The key itself, once for each time it goes down.
+        let mut s = ClassScreen::new();
+        let mut input = InputState::default();
+        for want in [false, true] {
+            input.key(KeyCode::KeyP, true);
+            assert_eq!(s.update(&input, &BACK_OK, 0.016), None);
+            assert_eq!(s.permadeath(), want);
+            input.end_tick();
+            assert_eq!(s.update(&input, &BACK_OK, 0.016), None);
+            assert_eq!(s.permadeath(), want, "held, it stays");
+            input.key(KeyCode::KeyP, false);
+            input.end_tick();
+        }
+    }
+
+    #[test]
+    fn a_click_on_the_permadeath_switch_flips_it_and_never_starts() {
+        for (w, h) in SIZES {
+            let mut s = drawn_at(w, h);
+            s.select(Class::Ranger);
+            s.select_trait(Class::Ranger, Some(Trait::BigGameHunter));
+            let l = s.layout(w, h);
+            let switch = l.permadeath.center();
+            // Passing over it does nothing.
+            assert_eq!(s.handle(&at(switch), &BACK_OK), None);
+            assert!(s.permadeath());
+            for want in [false, true, false] {
+                assert_eq!(s.handle(&click(switch), &BACK_OK), None);
+                assert_eq!(s.permadeath(), want, "{w}x{h}");
+                assert_eq!(s.selected(), Class::Ranger);
+                assert_eq!(s.run_trait(Class::Ranger), Some(Trait::BigGameHunter));
+            }
+            // Between the two clicks that start, it starts the pair over, by
+            // the mouse and by the key.
+            let card = click(face(&l, 1));
+            assert_eq!(s.handle(&card, &BACK_OK), None);
+            assert_eq!(s.handle(&click(switch), &BACK_OK), None);
+            assert_eq!(s.handle(&card, &BACK_OK), None);
+            assert_eq!(s.handle(&keys(|i| i.permadeath = true), &BACK_OK), None);
+            assert_eq!(s.handle(&card, &BACK_OK), None);
+            let out = s.handle(&card, &BACK_OK);
+            assert_eq!(out, Some(ClassChoice::Picked(Class::Ranger)), "{w}x{h}");
+            assert!(!s.permadeath(), "off, on, and off");
+        }
+    }
+
+    #[test]
+    fn the_permadeath_switch_looks_different_on_and_off() {
+        for on in [true, false] {
+            assert!(permadeath_lines(on).concat().concat().is_ascii());
+        }
+        for (w, h) in SIZES {
+            let l = ClassLayout::new(w, h, 0);
+            let colors = [true, false].map(|on| permadeath_pieces(&l, on)[0].color);
+            assert_ne!(colors[0], colors[1]);
+            // Drawn either way, with the mouse on it.
+            for on in [true, false] {
+                let mut s = drawn_at(w, h);
+                s.set_permadeath(on);
+                s.handle(&at(l.permadeath.center()), &BACK_OK);
+                let mut ui = Ui::new(w, h);
+                s.draw(&mut ui, &BACK_OK);
+                assert!(ui.quad_count() > 500, "{w}x{h}");
+            }
+        }
     }
 
     #[test]
