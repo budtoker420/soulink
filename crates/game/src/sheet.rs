@@ -321,7 +321,7 @@ pub struct Bonus {
     /// its picture.
     pub slot: Option<Slot>,
     /// Where it comes from, in a few words: "Perk", "Skill on Z",
-    /// "Barbarian's passive", "Trait", "Worn on the head", "On Notched
+    /// "Mage's passive", "Trait", "Worn on the head", "On Notched
     /// Greataxe", "Long rest, 8:12 left".
     pub from: String,
     /// What it gives, line by line.
@@ -1959,10 +1959,7 @@ fn reckon(ch: &Character, depth: u32, keys: &[Key]) -> Vec<Reckoned> {
             t.sometimes(
                 Origin::Passive,
                 passive_name,
-                format!(
-                    "a blow that lands saves {:.0}% of its recovery",
-                    flow * 100.0
-                ),
+                format!("{:.0}% of recovery saved on a hit", flow * 100.0),
                 Some(Key::Passive),
             );
         }
