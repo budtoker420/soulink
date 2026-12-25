@@ -2,7 +2,7 @@ use engine::{InputState, KeyCode, Scene};
 
 use super::*;
 use crate::{
-    actors::ModelSet,
+    actors::{FlashKind, ModelSet},
     combat::{Enemy, Mind, Wound},
     grid::AsciiGrid,
     items::Class,
@@ -458,6 +458,103 @@ fn a_shadowstep_leaves_dark_at_both_ends_and_one_that_failed_leaves_none() {
             .iter()
             .all(|&c| c & 0xff < 0x30 && c >> 16 < 0x30)
     );
+}
+
+/// What a blink of an imp's from `from` to `to` is told of as.
+fn blink(from: Vec2, to: Vec2) -> [Event; 2] {
+    let kind = EnemyKind::Imp;
+    [
+        Event::EnemyFeatDone {
+            kind,
+            feat: Feat::Blink,
+            pos: from,
+        },
+        Event::EnemyBlinked { kind, from, to },
+    ]
+}
+
+#[test]
+fn a_blink_leaves_soot_where_it_went_from_and_throws_fire_where_it_came_out() {
+    let (from, to) = (Vec2::new(3.5, 2.5), Vec2::new(5.4, 5.4));
+    let p = seen(&blink(from, to));
+    let near = |at: Vec2| {
+        let off = |a: &super::super::Asked| Vec2::new(a.pos.x, a.pos.z).distance(at);
+        let mut end = Particles::default();
+        end.asked = p.asked.iter().filter(|a| off(a) < 0.5).copied().collect();
+        end
+    };
+    let (gone, out) = (near(from), near(to));
+    // Neither end is anything but where it was and where it is.
+    assert_eq!(gone.asked.len() + out.asked.len(), p.asked.len());
+    // Soot and smoke as tall as it stood, and a few live scraps.
+    let (soot, smoke) = (
+        flecks(&gone, Effect::Shade),
+        flecks(&gone, Effect::Gunsmoke),
+    );
+    assert!(soot > 15.0 && smoke > 3.0 && soot + smoke < 40.0);
+    assert!((2.0..8.0).contains(&flecks(&gone, Effect::Ember)));
+    let top = models::bounds(EnemyKind::Imp.def().rig.model).1.y;
+    let shades = gone.asked.iter().filter(|a| a.effect == Effect::Shade);
+    let (low, high) = shades.fold((f32::MAX, 0.0f32), |(lo, hi), a| {
+        (lo.min(a.pos.y), hi.max(a.pos.y))
+    });
+    assert!(low < 0.4 * top && high > 0.7 * top && high <= top);
+    // Fire off its body, outward and up, and char on the floor about it.
+    assert!((12.0..30.0).contains(&flecks(&out, Effect::Cinder)));
+    assert!((6.0..20.0).contains(&flecks(&out, Effect::Char)));
+    for ask in &out.asked {
+        let lies = ask.effect == Effect::Char;
+        assert!(ask.dir.y > 0.0 && (ask.pos.y < 0.1) == lies, "{ask:?}");
+        let way = Vec2::new(ask.pos.x, ask.pos.z) - to;
+        assert!(way.dot(Vec2::new(ask.dir.x, ask.dir.z)) >= 0.0, "{ask:?}");
+    }
+    // Neither end has any of what the other is known by.
+    for effect in [Effect::Shade, Effect::Gunsmoke, Effect::Ember] {
+        assert_eq!(flecks(&out, effect), 0.0, "{effect:?}");
+    }
+    for effect in [Effect::Cinder, Effect::Char] {
+        assert_eq!(flecks(&gone, effect), 0.0, "{effect:?}");
+    }
+    // Two in a tick are both taken whole.
+    assert!(2 * p.asked.len() <= super::super::MOST_ASKED);
+}
+
+#[test]
+fn a_blink_that_found_nowhere_to_go_leaves_nothing() {
+    let told = blink(Vec2::new(3.5, 2.5), Vec2::new(5.4, 5.4));
+    assert!(seen(&told[..1]).asked.is_empty());
+}
+
+#[test]
+fn an_imp_run_down_is_seen_to_go_and_to_come_out() {
+    let mut world = quiet();
+    // The floor starts in a closet: into a room with somewhere to go.
+    let roomy =
+        |x: i32, y: i32| (-3..=3).all(|dx| (-3..=3).all(|dy| !world.floor.blocks(x + dx, y + dy)));
+    let (x, y) = (3..61)
+        .flat_map(|y| (3..61).map(move |x| (x, y)))
+        .find(|&(x, y)| roomy(x, y))
+        .expect("a floor has a room of seven tiles by seven");
+    world.player = Player::new(Vec2::new(x as f32 + 0.5, y as f32 + 0.5), 0.0);
+    let foe = world.player.pos + world.player.forward();
+    let mut imp = Enemy::new(EnemyKind::Imp, false, 1, foe);
+    imp.mind = Mind::Chasing;
+    world.combat.enemies.push(imp);
+    let ends = (0..60).find_map(|_| {
+        ticks(&mut world, &[], 1);
+        world.events.iter().find_map(|e| match *e {
+            Event::EnemyBlinked { from, to, .. } => Some((from, to)),
+            _ => None,
+        })
+    });
+    let (from, to) = ends.expect("it blinks from a player a tile off");
+    let lit: Vec<_> = world.flashes.iter().map(|f| (f.kind, f.pos)).collect();
+    let (gone, out) = (FlashKind::Vanished, FlashKind::Appeared);
+    assert_eq!(lit, [(gone, from), (out, to)]);
+    // Both ends were in the player's sight, so both are thrown.
+    assert!(world.particles.count(Effect::Shade) > 15);
+    assert!(world.particles.count(Effect::Cinder) > 10);
+    assert!(world.particles.count(Effect::Char) > 5);
 }
 
 /// A quiet floor, for what the world does by itself.

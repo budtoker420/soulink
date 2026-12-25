@@ -66,6 +66,10 @@ const SHADE_HIGH: [f32; 2] = [0.25, 0.6];
 const SHADE_AHEAD: f32 = 0.45;
 const SHADE_ASIDE: f32 = 0.28;
 
+/// The heights an enemy that blinks leaves its soot hanging at where it was,
+/// against the middle of its body: its legs and its head.
+const SOOT_HIGH: [f32; 2] = [0.5, 1.3];
+
 /// How high the middle of an enemy's shield is held.
 const SHIELD_HIGH: f32 = 0.6;
 
@@ -330,6 +334,7 @@ impl Particles {
                     self.round(Effect::Char, pos, 0.25 * radius, 0.04, 0.8);
                     self.round(Effect::Char, pos, 0.65 * radius, 0.04, 1.2);
                 }
+                Event::EnemyBlinked { kind, from, to } => self.blinked(kind, from, to),
                 // The floor burning under the player: a few sparks up past
                 // them, low.
                 Event::Burned { .. } => {
@@ -389,6 +394,25 @@ impl Particles {
             let at = pos + dir * far;
             self.burst(Effect::Chip, over(at, 1.2 * high), over(-dir, 0.5), 2.0);
         }
+    }
+
+    /// A `kind` gone from `from` and out again at `to`: soot and a breath of
+    /// smoke left hanging in the shape of it, with a few embers dropping out;
+    /// and live scraps thrown out and up off its body where it comes out,
+    /// with a ring of char round its feet that lies there a while. The scraps
+    /// fly from the height of its body, where a gob of fire's fly from the
+    /// floor.
+    fn blinked(&mut self, kind: EnemyKind, from: Vec2, to: Vec2) {
+        let (high, radius) = (chest_height(kind), kind.base().radius);
+        for share in SOOT_HIGH {
+            self.burst(Effect::Shade, over(from, share * high), Vec3::Y, 1.0);
+        }
+        self.burst(Effect::Gunsmoke, over(from, high), Vec3::Y, 0.5);
+        self.round(Effect::Ember, from, 0.6 * radius, high, 0.6);
+
+        self.round(Effect::Cinder, to, 0.8 * radius, high, 1.0);
+        self.burst(Effect::Cinder, over(to, 1.5 * high), Vec3::Y, 2.0);
+        self.round(Effect::Char, to, radius + 0.1, 0.04, 0.5);
     }
 
     /// Chips and sparks off the shield that a `kind` at `pos` holds up

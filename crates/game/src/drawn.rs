@@ -123,7 +123,7 @@ struct Sitting {
 }
 
 /// Everything a run of the whole lot is to have drawn at least once.
-const TO_SEE: [&str; 58] = [
+const TO_SEE: [&str; 60] = [
     "a light blow",
     "a finisher",
     "a heavy",
@@ -178,6 +178,8 @@ const TO_SEE: [&str; 58] = [
     "an elite",
     "an enemy charging",
     "an enemy at a feat",
+    "an enemy gone in a blink",
+    "an enemy out of a blink",
     "an enemy staggered",
     "an enemy swelling",
     "an enemy dying",
@@ -240,17 +242,24 @@ fn on_show(world: &World, seen: &mut BTreeSet<&'static str>) {
         see("a mark settling", flash.kind == FlashKind::Mark);
         see("an enemy slammed", flash.kind == FlashKind::Slammed);
         see("poison drawn by a stab", flash.kind == FlashKind::Venom);
+        see(
+            "an enemy gone in a blink",
+            flash.kind == FlashKind::Vanished,
+        );
+        see("an enemy out of a blink", flash.kind == FlashKind::Appeared);
     }
     see("held force", f.pent > 0.0);
     see("an answer", f.has_answered());
     see("a moment unseen", f.unseen > 0.0);
     for (what, effect) in [
         ("held force let go", Effect::Force),
-        ("a shadow stepped through", Effect::Shade),
         ("a gout of poison", Effect::Gout),
     ] {
         see(what, world.particles.count(effect) > 0);
     }
+    // An enemy that blinks leaves the same dark behind it.
+    let shade = world.particles.count(Effect::Shade) > 0;
+    see("a shadow stepped through", shade && f.unseen > 0.0);
     for ally in &world.combat.crew.allies {
         match ally.bond {
             Bond::Raised { left } => {

@@ -976,6 +976,16 @@ impl World {
                 Event::PoisonSpent { pos, .. } => self
                     .flashes
                     .push(actors::Flash::new(actors::FlashKind::Venom, *pos)),
+                // An enemy that blinks goes in a dull light and comes out in
+                // a bright one.
+                Event::EnemyBlinked { from, to, .. } => {
+                    for (kind, at) in [
+                        (actors::FlashKind::Vanished, *from),
+                        (actors::FlashKind::Appeared, *to),
+                    ] {
+                        self.flashes.push(actors::Flash::new(kind, at));
+                    }
+                }
                 Event::EnemyFeatDone {
                     kind,
                     feat: combat::Feat::Slam,

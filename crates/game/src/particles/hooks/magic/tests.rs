@@ -402,6 +402,11 @@ fn a_caster_gathers_light_and_what_it_calls_up_rises_in_it() {
     for n in [spell, call] {
         assert!((2..=20).contains(&n), "{n}");
     }
+    // An imp about to blink draws embers in, in the moment it has; about to
+    // lob, it has the gob in its hand to show, and nothing more.
+    let blink = at_a_feat(EnemyKind::Imp, Feat::Blink, Effect::Drawn);
+    assert!((2..=16).contains(&blink), "{blink}");
+    assert_eq!(at_a_feat(EnemyKind::Imp, Feat::Lob, Effect::Drawn), 0);
     // A mother of rats calls her own, and there is no magic in it.
     let rats = at_a_feat(EnemyKind::Broodmother, Feat::Summons, Effect::Raise);
     assert_eq!(rats, 0);

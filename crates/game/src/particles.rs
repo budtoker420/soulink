@@ -179,7 +179,8 @@ pub enum Effect {
     /// about as long as the floor burns.
     Char,
     /// The dark a Rogue steps through: scraps of shadow left hanging where
-    /// they were and where they are.
+    /// they were and where they are. And the soot an enemy that blinks leaves
+    /// where it was.
     Shade,
     /// The force a Monk held, going out in a blow: dull copper scraps flung
     /// off whoever took it.

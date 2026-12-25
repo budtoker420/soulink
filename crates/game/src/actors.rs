@@ -107,6 +107,16 @@ const SLAMMED_LIGHT_RADIUS: f32 = 1.7;
 const VENOM_FLASH_TIME: f32 = 0.3;
 const VENOM_LIGHT: Vec3 = Vec3::new(1.2, 1.6, 0.35);
 const VENOM_LIGHT_RADIUS: f32 = 1.8;
+/// Seconds the light of an enemy that blinks lingers where it went from and
+/// where it comes out, those lights and how far they reach: the orange of
+/// embers, dull and close about the first, and at the second bright enough
+/// to be caught at the edge of the view from across a room.
+const VANISHED_FLASH_TIME: f32 = 0.14;
+const VANISHED_LIGHT: Vec3 = Vec3::new(1.4, 0.6, 0.16);
+const VANISHED_LIGHT_RADIUS: f32 = 1.8;
+const APPEARED_FLASH_TIME: f32 = 0.26;
+const APPEARED_LIGHT: Vec3 = Vec3::new(4.4, 2.0, 0.5);
+const APPEARED_LIGHT_RADIUS: f32 = 4.5;
 /// How far from its middle a burst's rings set off, and how high: one at
 /// the belly that stays up, and one that falls to the floor.
 const BURST_RING_START: f32 = 0.25;
@@ -145,6 +155,11 @@ pub enum FlashKind {
     /// The poison in an enemy taken all at once by a Coup de Grace: a small,
     /// dull, yellow-green light.
     Venom,
+    /// Where an enemy that blinks (see [`crate::combat::Blink`]) went from:
+    /// a small, dull, orange light.
+    Vanished,
+    /// Where it comes out: the same orange, far brighter.
+    Appeared,
 }
 
 impl FlashKind {
@@ -161,6 +176,8 @@ impl FlashKind {
             FlashKind::Mark => MARK_FLASH_TIME,
             FlashKind::Slammed => SLAMMED_FLASH_TIME,
             FlashKind::Venom => VENOM_FLASH_TIME,
+            FlashKind::Vanished => VANISHED_FLASH_TIME,
+            FlashKind::Appeared => APPEARED_FLASH_TIME,
         }
     }
 
@@ -177,6 +194,8 @@ impl FlashKind {
             FlashKind::Mark => (MARK_LIGHT, MARK_LIGHT_RADIUS),
             FlashKind::Slammed => (SLAM_LIGHT, SLAMMED_LIGHT_RADIUS),
             FlashKind::Venom => (VENOM_LIGHT, VENOM_LIGHT_RADIUS),
+            FlashKind::Vanished => (VANISHED_LIGHT, VANISHED_LIGHT_RADIUS),
+            FlashKind::Appeared => (APPEARED_LIGHT, APPEARED_LIGHT_RADIUS),
         }
     }
 
@@ -193,7 +212,9 @@ impl FlashKind {
             | FlashKind::Blink
             | FlashKind::Muzzle
             | FlashKind::Mark
-            | FlashKind::Venom => None,
+            | FlashKind::Venom
+            | FlashKind::Vanished
+            | FlashKind::Appeared => None,
         }
     }
 }
@@ -1440,6 +1461,30 @@ mod tests {
         assert!(color(FlashKind::Slammed).x > color(FlashKind::Slammed).z);
         assert!(color(FlashKind::Mark).z > color(FlashKind::Mark).x);
         assert!(color(FlashKind::Venom).z < 0.5 * color(FlashKind::Venom).x);
+    }
+
+    #[test]
+    fn an_enemy_that_blinks_goes_in_a_dull_orange_light_and_comes_out_in_a_bright_one() {
+        let drawn = |kind: FlashKind, age| {
+            let mut scene = Scene::new();
+            let pos = Vec2::new(4.5, 6.5);
+            draw_flash(&mut scene, &no_models(), &Flash { kind, pos, age });
+            scene
+        };
+        let light = |kind| {
+            let scene = drawn(kind, 0.0);
+            // A light and nothing else: its cinders are flecks.
+            assert_eq!((scene.light_count(), scene.len()), (1, 0), "{kind:?}");
+            assert_eq!(drawn(kind, kind.life()).light_count(), 0, "{kind:?}");
+            let light = scene.lights()[0];
+            assert!(light.color.x > 1.8 * light.color.y, "{kind:?}");
+            assert!(light.color.y > 2.0 * light.color.z, "{kind:?}");
+            light
+        };
+        let (gone, out) = (light(FlashKind::Vanished), light(FlashKind::Appeared));
+        assert!(gone.color.x < 0.5 * out.color.x && gone.radius < 0.5 * out.radius);
+        assert!(FlashKind::Vanished.life() < FlashKind::Appeared.life());
+        assert!(FlashKind::Appeared.life() < BURST_FLASH_TIME);
     }
 
     #[test]

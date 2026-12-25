@@ -52,6 +52,12 @@ const GLIMMER: f32 = 2.5;
 /// Motes a second round an enemy gathering a spell, and up out of the floor
 /// round one calling up the dead.
 const GATHERING: f32 = 12.0;
+/// Embers a second drawn in to an enemy about to blink, which is gone in a
+/// quarter of one: eight or so. How far out from its body they set off, and
+/// their colour, which is a cinder's.
+const BLINKING: f32 = 34.0;
+const BLINKING_FROM: f32 = 0.2;
+const BLINKING_LIGHT: u32 = 0xe8862a;
 
 /// Motes a second off the head of an enemy a Death Mark is on.
 const MARKED: f32 = 1.5;
@@ -278,8 +284,8 @@ impl Particles {
 impl World {
     /// What magic goes on by itself near the player: enchanted things on the
     /// floor, Vigil mending them, the doors a sight elixir has shown, an
-    /// enemy working up to a spell or a call, a Death Mark, and a boss mending
-    /// at home.
+    /// enemy working up to a spell, a call or a blink, a Death Mark, and a boss
+    /// mending at home.
     pub(super) fn stir_magic(&mut self, near: impl Fn(Vec2) -> bool, dt: f32) {
         let (me, forward) = (self.player.pos, self.player.forward());
         let sighted = self.effects.sight_active();
@@ -345,8 +351,13 @@ impl World {
             let Mind::Performing { feat, .. } = e.mind else {
                 continue;
             };
-            let casts = e.kind.spell().is_some();
-            if !casts || e.pos.distance_squared(me) > FAR * FAR || !out.due(GATHERING, dt) {
+            // A blink is magic whoever does it; the rest only a caster's.
+            let rate = match feat {
+                Feat::Blink => BLINKING,
+                _ if e.kind.spell().is_some() => GATHERING,
+                _ => continue,
+            };
+            if e.pos.distance_squared(me) > FAR * FAR || !out.due(rate, dt) {
                 continue;
             }
             match feat {
@@ -361,7 +372,17 @@ impl World {
                     let one = 1.0 / Effect::Raise.def().count;
                     out.burst(Effect::Raise, over(at, 0.05), Vec3::Y, one);
                 }
-                Feat::Slam | Feat::Lob | Feat::Hook | Feat::Blink => {}
+                // From all round it, in to the middle of its body.
+                Feat::Blink => {
+                    let turn = Vec2::from_angle(out.between(0.0, std::f32::consts::TAU));
+                    let middle = over(e.pos, chest_height(e.kind));
+                    let off = over(turn * (e.stats.radius + BLINKING_FROM), 0.0);
+                    let at = middle + off + Vec3::Y * out.between(-0.15, 0.15);
+                    let one = 1.0 / Effect::Drawn.def().count;
+                    let tint = colour(BLINKING_LIGHT);
+                    out.burst_in(Effect::Drawn, at, middle - at, one, tint);
+                }
+                Feat::Slam | Feat::Lob | Feat::Hook => {}
             }
         }
     }
