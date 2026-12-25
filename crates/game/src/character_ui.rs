@@ -1368,11 +1368,7 @@ fn draw_ground(ui: &mut Ui, row: &Row, k: f32) {
 
 /// The piece `ch` wears that `bonus` is, if it is one.
 fn worn_piece<'a>(ch: &'a Character, bonus: &Bonus) -> Option<&'a Item> {
-    let Origin::Gear(rarity) = bonus.origin else {
-        return None;
-    };
-    let mut worn = ch.inventory.worn();
-    worn.find(|i| i.rarity == rarity && i.name == bonus.name)
+    ch.inventory.equipped(bonus.slot?)
 }
 
 /// The mark of where `bonus` comes from, in `r`: its sigil; the picture of
@@ -1510,6 +1506,7 @@ mod tests {
             origin,
             name: name.to_string(),
             sigil: None,
+            slot: None,
             from: "Worn on the head".to_string(),
             gives: vec![Gift {
                 text: "+3 Strength".to_string(),

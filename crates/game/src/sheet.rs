@@ -317,6 +317,9 @@ pub struct Bonus {
     /// The picture that stands for it, for those that have one: perks,
     /// skills, the passive and the trait.
     pub sigil: Option<Sigil>,
+    /// The slot it is worn in, for a piece of gear: where the screen finds
+    /// its picture.
+    pub slot: Option<Slot>,
     /// Where it comes from, in a few words: "Perk", "Skill on Z",
     /// "Barbarian's passive", "Trait", "Worn on the head", "On Notched
     /// Greataxe", "Long rest, 8:12 left".
@@ -647,6 +650,7 @@ fn bonuses(ch: &Character) -> (Vec<Bonus>, Vec<Key>) {
             origin: Origin::Rest(kind),
             name: def.buff.to_string(),
             sigil: None,
+            slot: None,
             from: format!("{}, {} left", def.name, clock(left)),
             gives: vec![gift(
                 format!("Every attribute {}% higher", def.percent),
@@ -684,6 +688,7 @@ fn bonuses(ch: &Character) -> (Vec<Bonus>, Vec<Key>) {
             origin: Origin::Trait,
             name: def.name.to_string(),
             sigil: Some(def.sigil),
+            slot: None,
             from: "Trait".to_string(),
             gives,
             stats: Vec::new(),
@@ -765,6 +770,7 @@ fn bonuses(ch: &Character) -> (Vec<Bonus>, Vec<Key>) {
             origin: Origin::Passive,
             name: passive.name.to_string(),
             sigil: Some(passive.sigil),
+            slot: None,
             from: format!("{}'s passive", ch.class.name()),
             gives,
             stats: Vec::new(),
@@ -834,6 +840,7 @@ fn bonuses(ch: &Character) -> (Vec<Bonus>, Vec<Key>) {
             origin: Origin::Perk,
             name: def.name.to_string(),
             sigil: Some(def.sigil),
+            slot: None,
             from,
             gives,
             stats,
@@ -900,6 +907,7 @@ fn bonuses(ch: &Character) -> (Vec<Bonus>, Vec<Key>) {
             origin: Origin::Gear(item.rarity),
             name: item.name.clone(),
             sigil: None,
+            slot: Some(slot),
             from: worn_where(slot).to_string(),
             gives,
             stats: Vec::new(),
@@ -940,6 +948,7 @@ fn bonuses(ch: &Character) -> (Vec<Bonus>, Vec<Key>) {
             origin: Origin::Enchant,
             name: e.kind.name().to_string(),
             sigil: None,
+            slot: None,
             from: format!("On {}", names.join(", ")),
             gives,
             stats: Vec::new(),
