@@ -1746,6 +1746,30 @@ fn a_vault_is_a_room_with_one_gate_a_chest_and_its_lever_outside() {
 }
 
 #[test]
+fn no_vault_shuts_in_the_lever_of_another() {
+    // Floors where the room the first vault's lever is in has one door and
+    // leads nowhere, and so could be a vault itself.
+    for (seed, width, height, depth) in [
+        (244_255, 64, 64, 10),
+        (130_922, 48, 48, 23),
+        (481_668, 90, 40, 23),
+    ] {
+        let p = GenParams {
+            width,
+            height,
+            depth,
+        };
+        let f = generate(seed, &p);
+        assert!(!f.gates.is_empty(), "{}", ctx(seed, &p, &f));
+        let steps = shut_steps(&f, f.entrance);
+        for g in &f.gates {
+            let c = || ctx_spawns(seed, &p, &f);
+            assert_ne!(steps(g.lever.at), u32::MAX, "lever {g:?}\n{}", c());
+        }
+    }
+}
+
+#[test]
 fn a_way_round_is_a_dig_through_rock_that_saves_a_long_walk() {
     for_every_floor(|seed, p, f| {
         let c = || ctx_spawns(seed, p, f);

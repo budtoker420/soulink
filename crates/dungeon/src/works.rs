@@ -700,20 +700,16 @@ impl<'a> Works<'a> {
                 continue;
             }
             let mut ways = Vec::new();
-            let mut worked_from = false;
             for y in r.y - 1..=r.y + r.h {
                 for x in r.x - 1..=r.x + r.w {
                     let t = self.idx((x, y));
-                    if r.contains(x, y) {
-                        worked_from |= self.stood_on(t);
-                    } else if self.tile(t) != Tile::Wall {
+                    if !r.contains(x, y) && self.tile(t) != Tile::Wall {
                         ways.push(t);
                     }
                 }
             }
             if let [door] = ways[..]
                 && self.tile(door) == Tile::Door
-                && !worked_from
             {
                 rooms.push((i, door));
             }
@@ -723,6 +719,13 @@ impl<'a> Works<'a> {
         for (room, door) in rooms {
             if made == most {
                 break;
+            }
+            // Asked of each in its turn: the lever of the vault just made
+            // may be in here.
+            let holds_a_lever =
+                |g: &Gate| self.room_of[self.idx(g.lever.at) as usize] == room as u32;
+            if self.f.gates.iter().any(holds_a_lever) {
+                continue;
             }
             if self.rng.range(1, 100) > VAULT_PERCENT {
                 made += 1;
