@@ -56,7 +56,7 @@ use glam::Vec2;
 use winit::{
     application::ApplicationHandler,
     dpi::{LogicalSize, PhysicalPosition, PhysicalSize},
-    event::{DeviceEvent, DeviceId, ElementState, MouseButton, WindowEvent},
+    event::{DeviceEvent, DeviceId, ElementState, MouseButton, MouseScrollDelta, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
     keyboard::{KeyCode, PhysicalKey},
     window::{CursorGrabMode, Fullscreen, Icon, Window, WindowId},
@@ -672,6 +672,10 @@ impl<G: Game> ApplicationHandler for App<G> {
                     ButtonRoute::Ignore => {}
                 }
             }
+            // As the buttons: only while the game has the cursor or a menu.
+            WindowEvent::MouseWheel { delta, .. } if self.grabbed || self.menu_cursor => {
+                self.input.mouse_wheel(wheel_notches(delta));
+            }
             WindowEvent::KeyboardInput { event, .. } => {
                 let PhysicalKey::Code(code) = event.physical_key else {
                     return;
@@ -747,6 +751,17 @@ impl<G: Game> ApplicationHandler for App<G> {
             event_loop.set_control_flow(ControlFlow::Poll);
             state.window.request_redraw();
         }
+    }
+}
+
+/// Pixels a touchpad scrolls for what a wheel does in one notch.
+const PIXELS_A_NOTCH: f64 = 40.0;
+
+/// How many notches of the wheel `delta` is, above 0 away from the player.
+fn wheel_notches(delta: MouseScrollDelta) -> f32 {
+    match delta {
+        MouseScrollDelta::LineDelta(_, y) => y,
+        MouseScrollDelta::PixelDelta(p) => (p.y / PIXELS_A_NOTCH) as f32,
     }
 }
 
@@ -960,6 +975,15 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_wheel_and_a_touchpad_turn_the_same_way() {
+        assert_eq!(wheel_notches(MouseScrollDelta::LineDelta(3.0, 1.0)), 1.0);
+        assert_eq!(wheel_notches(MouseScrollDelta::LineDelta(0.0, -2.0)), -2.0);
+        let pixels = |y| MouseScrollDelta::PixelDelta(PhysicalPosition::new(7.0, y));
+        assert_eq!(wheel_notches(pixels(PIXELS_A_NOTCH)), 1.0);
+        assert_eq!(wheel_notches(pixels(-PIXELS_A_NOTCH / 2.0)), -0.5);
     }
 
     #[test]

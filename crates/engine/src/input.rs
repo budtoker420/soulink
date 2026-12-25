@@ -36,6 +36,8 @@ pub struct InputState {
     buttons_pressed: u8,
     /// Cursor position in window pixels, if inside the window.
     cursor: Option<Vec2>,
+    /// Notches the mouse wheel was turned since the last tick.
+    wheel: f32,
 }
 
 impl InputState {
@@ -105,6 +107,21 @@ impl InputState {
         self.cursor = pos.filter(|p| p.is_finite());
     }
 
+    /// How far the mouse wheel was turned since the last simulation tick, in
+    /// notches: above 0 away from the player (towards the top of a list),
+    /// below 0 towards them. A touchpad gives parts of a notch.
+    pub fn wheel(&self) -> f32 {
+        self.wheel
+    }
+
+    /// Records the mouse wheel turning by `notches`. A turn that is not a
+    /// finite number is none.
+    pub fn mouse_wheel(&mut self, notches: f32) {
+        if notches.is_finite() {
+            self.wheel += notches;
+        }
+    }
+
     /// Adds raw mouse motion, in device units (roughly pixels).
     pub fn mouse_motion(&mut self, dx: f64, dy: f64) {
         self.mouse_delta += Vec2::new(dx as f32, dy as f32);
@@ -115,10 +132,11 @@ impl InputState {
         std::mem::take(&mut self.mouse_delta)
     }
 
-    /// Clears the per-tick "pressed" set. Called after each simulation tick.
+    /// Clears the per-tick "pressed" set and the wheel's turn. Called after each simulation tick.
     pub fn end_tick(&mut self) {
         self.pressed.clear();
         self.buttons_pressed = 0;
+        self.wheel = 0.0;
     }
 
     /// Forgets everything, e.g. when the window loses focus and would miss
@@ -128,6 +146,7 @@ impl InputState {
         self.held.clear();
         self.pressed.clear();
         self.mouse_delta = Vec2::ZERO;
+        self.wheel = 0.0;
         self.release_mouse_buttons();
     }
 }
@@ -215,6 +234,23 @@ mod tests {
         i.set_cursor_pos(Some(Vec2::ONE));
         i.set_cursor_pos(None);
         assert_eq!(i.cursor_pos(), None);
+    }
+
+    #[test]
+    fn the_wheel_adds_up_until_the_tick_has_seen_it() {
+        let mut i = InputState::default();
+        assert_eq!(i.wheel(), 0.0);
+        i.mouse_wheel(1.0);
+        i.mouse_wheel(-2.5);
+        i.mouse_wheel(f32::NAN);
+        i.mouse_wheel(f32::INFINITY);
+        assert_eq!(i.wheel(), -1.5);
+        assert_eq!(i.wheel(), -1.5, "asking does not take it");
+        i.end_tick();
+        assert_eq!(i.wheel(), 0.0);
+        i.mouse_wheel(3.0);
+        i.clear();
+        assert_eq!(i.wheel(), 0.0);
     }
 
     #[test]
