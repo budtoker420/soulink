@@ -521,8 +521,8 @@ Where a floor has them is in section 4.1. This is how the player meets them.
   button or Q, dodge on Space, sprint on Shift, R to loose a trait that
   is loosed, Z and X for the class's two skills once they are trained
   (section 4.6), and T and B, held, for a short and a long rest (section
-  4.2a). Escape
-  pauses (section 4.9); when the inventory or the full map is open it
+  4.2a). I opens the inventory, C the character screen and M the full
+  map. Escape pauses (section 4.9); when one of those three is open it
   closes that first. F11 or
   Alt+Enter goes to fullscreen and back at any time (section 4.9).
 
@@ -568,7 +568,7 @@ once, and leaves the character stronger for some minutes after.
   while it lasts; the weaker, if it still has time to run, counts after.
   The same rest taken again starts its buff again with its whole time.
 - **Their time is play in the dungeon.** It stands still in [Town], during a
-  rest, on the pause and inventory screens, and for the dead. A buff
+  rest, on the pause, inventory and character screens, and for the dead. A buff
   carries down the stairs and through [Town]. The rest that arriving in
   [Town] gives (section 4.1b) leaves no buff.
 - On the command line, `--rested short` or `--rested long` starts the
@@ -1624,6 +1624,9 @@ once, and leaves the character stronger for some minutes after.
   does, and for a skill its key, cost, cooldown and what it needs. Under
   the perks it names the run's trait and the class's passive, what each gives and, in
   red, what it costs, and where a trait's count stands ("Rage 90 of 150").
+  What each figure is made up of, and what each bonus does to it, is told
+  on the character screen (sections 4.6 and 4.8), which C puts up in the
+  inventory's place and I leaves for the inventory again.
 - **Consumables** (potions and the like) are a third kind of item beside
   weapons and armour. They are used up. **(proposed)** A health potion
   restores 45 health on the first floor, about a quarter of a starting
@@ -1785,8 +1788,9 @@ once, and leaves the character stronger for some minutes after.
   the first layer about level 6 and the second about level 10.
 - **Each level gives 3 attribute points**, and nothing else. The player
   spends them as they like, on any attribute, any number on one, on the
-  character sheet: click the "+" on an attribute, or move onto it with the
-  arrow keys and press Enter. A point spent stays spent. Unspent points
+  inventory's character sheet: click the "+" on an attribute, or move onto it
+  with the arrow keys and press Enter. A point spent stays spent. Unspent
+  points
   keep until wanted.
 - **Six attributes**, raised by spending points and by gear. Each counts as
   its total, points and gear alike, and everything but maximum health and
@@ -1811,10 +1815,63 @@ once, and leaves the character stronger for some minutes after.
   over 10 shortens it, so a Mage (Wisdom 14) sets out waiting 4% less
   than a skill's row says, a Ranger (8) 2% more and a Barbarian (6) 4%
   more.
-  Stealth has no system yet. On the character sheet an
+  Stealth has no system yet. On the inventory's character sheet an
   attribute says in a few words what it governs ("Governs health and
   regeneration", "Governs pace and stamina", "Governs spell power,
   cooldowns").
+- **The character screen** (C) says what the character's numbers are, what
+  bonuses they have and where each comes from, and what each works on in
+  the kit as it stands. How it looks and is worked is in section 4.8. It
+  only tells: points are spent in the inventory. **(proposed)** The numbers
+  are twenty, under five headings:
+
+  | Heading | Numbers |
+  |---|---|
+  | Attributes | The six, each at its total |
+  | Vitals | Health, mana and stamina when full, and what of each comes back a second |
+  | Offence | Damage, the range of one blow of what is in hand; attack time, how long that blow takes from start to finish, with how many that makes a second; skill wait, as a share of a skill's own cooldown |
+  | Defence | Armour, with the share it turns of a skeleton's blow on the floor faced (in [Town], the floor the portal leads to); guard, the share of a blocked blow that is stopped; pace, as a share of anyone's |
+  | Fortune | Experience and coin, as a share of their plain worth |
+
+- **(proposed)** **A number is taken apart by where it comes from.** Its
+  parts are listed in the order they are applied, each by the name of its
+  source: what everyone has, the class, points spent, each piece of gear,
+  an attribute at its total, a perk, the class's passive, the trait, an
+  enchant, a rest. A Barbarian's 219 health with Thick Hide is "Everyone
+  50", "Vitality 14 +140", "Thick Hide +15%". What quickens a blow is told
+  as the speed it adds. A part that counts only some of the time says when
+  ("+12% to the staggered", "+12% while unnoticed") and is left out of the
+  number itself.
+- **(proposed)** **And by what it works on.** An attribute lists the numbers
+  it is a part of and what else goes by it (how many a Necromancer keeps
+  raised, a dose of poison), and if what is in hand leaves it with nothing to
+  do, it says which attribute the weapon goes by instead. Mana and stamina
+  list what spends them; damage a light blow, the chain's third and a heavy
+  one by its charge, or the arrow or the bolt, and the skills that go by it;
+  attack time the swing and the recovery; skill wait each trained skill with
+  the seconds it is waited for; armour the share turned of a ghoul's blow, a
+  skeleton's and the heaviest of the floor's kind, and the most it can turn of
+  any (75%); pace the walking and the running speed.
+- **(proposed)** **The bonuses** are everything the character has that moves
+  a number or does something in a fight, in this order: a rest's buff with
+  its time left, the run's trait with its costs and its count, the class's
+  passive, the perks and skills trained, each piece of gear worn, and each
+  enchant worn, once, at its total over all that carries it (and if more is
+  worn than counts, both figures). Each says where it comes from ("Perk",
+  "Skill on Z", "Mage's passive", "Worn on the head", "Long rest, 8:12
+  left") and what it gives. What it works on is found by reckoning the
+  character again without it: every figure that comes out different is
+  told as it is and as it would be ("Health  219, 190 without"). The
+  class's passive cannot be taken away, so it is told by its parts in the
+  numbers.
+- **(proposed)** **A bonus that counts for nothing as the character stands
+  is idle, and says why**: "Needs a staff or a wand in hand" for a perk on
+  spells with a sword in hand, "Needs bare hands: there is a weapon in
+  them" for Ironhand, what a skill needs in hand, or that a skill costs
+  more than the character has when full.
+- The screen has no arithmetic of its own for a number to drift by: each is
+  asked of the code the fight goes by, and tests hold the parts of every
+  number to the fight's figure, for every class and every trait.
 - **Classes**: the player picks a class at the start of a run. A class sets
   the character's base attributes and has its own perks and skills, four perks and two skills each.
 - **The class screen** comes up whenever a new character is to set out:
@@ -2674,16 +2731,19 @@ once, and leaves the character stronger for some minutes after.
   stands over a bar filling to where it begins, bottom centre between the
   prompt and the belt. Over the wells, while a buff counts, are its
   picture, its name and its time left ("Well Rested", "8:12"), Well Rested
-  in bright brass and Rested in duller amber. On the character screen a
+  in bright brass and Rested in duller amber. In the inventory a
   line under the header says the same ("Well Rested  +20% attributes",
   "8:12 left"), each raised total is in the buff's colour, and the small
-  figures under it end with what the rest adds ("15 +3"). The coin held
+  figures under it end with what the rest adds ("15 +3"); the character
+  screen has the same line in its header, and every number the rest has
+  moved in the buff's colour. The coin held
   shows small under the minimap; coin just gained shows under it in old
   brass ("+12") and coin just spent dimmer ("-40"), fading as the
   experience gain does. In [Town] the floor depth reads "Town".
-  Screens: inventory, pause, death, and in [Town] the merchant's and the
-  trainer's; before a run, the characters screen and the class screen
-  (sections 4.7 and 4.6), which have the picture to themselves. The death
+  Screens: inventory, character, pause, death, and in [Town] the
+  merchant's and the trainer's; before a run, the characters screen and the
+  class screen (sections 4.7 and 4.6), which have the picture to themselves.
+  The death
   screen says the level reached and the coin that passes on, and Enter on
   it leads to the class screen. Over a character made without permadeath
   (section 4.1a) it says "You fell" in place of "You died" and the coin lost
@@ -2720,12 +2780,51 @@ once, and leaves the character stronger for some minutes after.
   names it a skill with its key ("Skill, key Z") and gives what it does
   with the same facts. Up and Down choose, Enter or E trains; the mouse
   works as at the merchant's.
+- **The character screen** is put up by C, in play and in [Town] alike, and
+  taken down by C or Escape or its close button. While it is up the dungeon
+  stands still and the mouse is free, as with the inventory. The two are
+  never up together, nor either with the full map: C with the inventory up
+  puts this screen in its place, I brings the inventory back, and an item
+  being moved is let go in the cell it never left. **(proposed)** It is
+  made of the inventory's pieces: three plates of leather side by side on
+  its boards, under a header with the class's emblem, the name, the level
+  and class, and at the right the trait and a rest's buff.
+  - **Numbers**, on the left: all twenty at once under their headings
+    (section 4.6), the name in brass and the figure at the right. What
+    comes back a second, attack time, skill wait, pace, experience and coin
+    are green when they are better than plain and red when they are worse.
+  - **Bonuses**, in the middle: a row each, with a mark, its name, and
+    where it comes from under it. The mark is the sigil of a trait, a
+    passive, a perk or a skill, the picture of a piece of gear, a glint for
+    an enchant, and the fire or the moon for a rest. A piece's name is in
+    its rarity's colour. One that is idle is dimmed, its mark a dark shape,
+    with "Idle" at the right. The heading counts them ("14 in all, 2 idle").
+    The list scrolls, with a mark down its side for what part is on show.
+  - **In detail**, on the right: all there is to say of the one that is
+    chosen. For a number, its figure, what it is, "Made up of" and "Works
+    on"; for a bonus, where it comes from, why it is idle if it is, "Gives",
+    "Feeds" (the numbers it moves) and "Works on". What helps is green and
+    what costs is red. A long list is set smaller, and if it still does
+    not fit, says how many more there are.
+  - **What goes together is lit.** One thing is chosen at a time, in either
+    list. Choosing a number lights the bonuses that are a part of it, and
+    brings the first on show if none is; choosing a bonus lights the numbers
+    it moves. A lit bonus further along the list shows as a tick on the
+    scroll mark.
+  - Up and Down (or W and S) go through a list, Left and Right (A and D)
+    across to what lies level in the other. Pointing at a row chooses it,
+    and a mouse at rest leaves the choice to the keys. The mouse wheel
+    scrolls the bonuses, three rows a notch; a touchpad's scrolling counts
+    as parts of a notch. It opens on the first number each time.
+  - `--character` with `--screenshot` pictures it.
 - **Sigils.** Every perk, every skill, every trait and the Mage's passive
   has a small picture of its own, sixteen pixels square (a stretched hide
   for Thick Hide, a winged boot for Fleet Foot, a ring bursting outward
-  for Nova, a stroke of lightning for Powersurge). The trainer's rows and
-  the character sheet show it beside the name: in its own colours once
-  the perk can be had, a dim silhouette while it is locked. A skill's is
+  for Nova, a stroke of lightning for Powersurge). The trainer's rows and the
+  inventory's character sheet show it beside the name: in its own colours once
+  the perk can be had, a dim silhouette while it is locked. The character
+  screen lists only what is trained, and there the silhouette is for what is
+  idle. A skill's is
   the picture in its well on the HUD as well.
 - The window carries the game's own mark in its title bar and on the
   taskbar: a torch burning in the dark, framed in brass.
@@ -2739,10 +2838,10 @@ once, and leaves the character stronger for some minutes after.
   yet found is drawn as wall.
 
 ### 4.9 Pause and settings
-- Escape puts up the pause screen, unless it is closing the inventory or
-  the full map. Escape again, or Resume, takes it down; Main menu leaves
-  the run for the list of characters; Quit ends the game. Both save the
-  run on the way out, and a small line under the rows says so.
+- Escape puts up the pause screen, unless it is closing the inventory, the
+  character screen or the full map. Escape again, or Resume, takes it down;
+  Main menu leaves the run for the list of characters; Quit ends the game.
+  Both save the run on the way out, and a small line under the rows says so.
   The run's seed is written small in the top left corner while the screen
   is up ("SEED 7"), a little see-through: what to give `--seed` to walk
   the same dungeon again.
@@ -2863,7 +2962,8 @@ once, and leaves the character stronger for some minutes after.
 The engine exists for this one game. It is not a general-purpose engine and has
 no editor. It provides:
 
-- A window, input handling and a fixed-timestep game loop.
+- A window, input handling (keys, the mouse and its wheel) and a
+  fixed-timestep game loop.
 - A 3D renderer for grid-based dungeons, enemies, items and UI.
 - Audio playback for synthesised sounds.
 - Telling Discord what the player is doing, over its pipe on the machine.
@@ -2935,6 +3035,14 @@ which there is one kind: where one goes is worked out in
 `crates/dungeon/src/works.rs`, with the numbers for the ways round and the
 vaults, and what it does is in `traps.rs`. Gates, levers and barred doors
 are in `doors.rs`.
+
+What the character screen says is worked out in `sheet.rs`, pure logic that
+asks every figure of the code the fight goes by, and is laid out, worked and
+drawn in `character_ui.rs`. A new number there is a kind of `Stat` with its
+heading, its name, what it is, its value (`value_of`) and its parts
+(`reckon`). A new perk, trait, passive or enchant is listed by itself, but one
+that moves a number in a new way needs its part in that number's line too: the
+tests fail when the parts no longer come to what the fight has.
 
 ## 7. Never **(proposed)**
 

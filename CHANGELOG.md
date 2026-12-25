@@ -10,6 +10,43 @@ figures quoted are the ones in force when that day's work landed; the spec
 
 ### 25 December 2026
 
+#### The character screen
+
+- **C opens a screen of your numbers.** Twenty of them, under five headings:
+  the six attributes; health, mana and stamina and what of each comes back a
+  second; damage, attack time and skill wait; armour, guard and pace;
+  experience and coin. It opens in the dungeon and in town, and the dungeon
+  stands still under it. C or Escape closes it, and I and C go straight from
+  the inventory to it and back. Attribute points are still spent in the
+  inventory.
+- **Every number is taken apart.** Choose one and it says what it is made up
+  of, in the order it is counted, and where each part is from: the class,
+  points spent, each piece of gear, an attribute, a perk, the passive, the
+  trait, an enchant or a rest. A Barbarian with 14 Vitality and Thick Hide has
+  219 health: 50 that everyone has, 140 for the Vitality, and 15% more for the
+  perk. What counts only some of the time, such as an enchant against the
+  staggered, says so and is left out of the total.
+- **And says what it works on**: damage as a light blow, the chain's third
+  and a heavy one deal it, skill wait in seconds for each skill you have,
+  armour against a ghoul, a skeleton and the heaviest blow of the floor's
+  kind, pace as walking and running speed.
+- **Every bonus is listed**, with a picture and where it comes from: a rest's
+  buff and the time it has left, the trait, the passive, perks and skills,
+  each piece worn, and each enchant at its total. Choose one and it says what
+  it gives and what you would be without it: "219, 190 without".
+- **One that does nothing for you says so.** It is dimmed and marked "Idle",
+  with the reason: "Needs a staff or a wand in hand", or bare hands, or a
+  skill that costs more than you have when full.
+- **What goes together lights up.** A number lights the bonuses that are part
+  of it, and a bonus the numbers it moves.
+- **It cannot disagree with the fight.** The figures are asked of the code the
+  fight itself uses, and tests hold the parts of each to it for every class
+  and trait.
+- **The mouse wheel works**, for the first time and on this screen only so
+  far: it scrolls the bonuses, three rows a notch, and a touchpad does the
+  same. The arrows or WASD and pointing with the mouse choose.
+- **`--character`** pictures the screen with `--screenshot`.
+
 #### Shortcuts, levers and vaults
 
 - **Less walking back.** Floors now have shorter ways round, dug straight
