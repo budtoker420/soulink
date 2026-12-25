@@ -101,9 +101,9 @@ character's power through levels and better equipment.
   - Its lever is on a wall outside it, 4 to 16 steps from its gate, and
     where it can be is no further from the entrance than the gate is, so
     that the player comes by the lever first.
-- A lever is never in a boss's arena, beside a doorway, or worked from the
-  entrance's own tile, and nothing is placed where one is pulled from or
-  where a bar is taken off.
+- A lever is never in a boss's arena, in a vault, beside a doorway, or
+  worked from the entrance's own tile, and nothing is placed where one is
+  pulled from or where a bar is taken off.
 - **Dart traps** (section 4.1e) are the one kind of trap for now.
   **(proposed)** Where they go:
   - A floor is given one to every six ordinary rooms and one more for every
@@ -116,7 +116,8 @@ character's power through levels and better equipment.
     the entrance, in a boss's or a sub-boss's room, in a vault, or behind a
     door that is hidden or shut; nor is a plate next to the stairs or a
     doorway, where a lever is pulled or a bar taken off, or where a chest
-    or an enemy starts.
+    or an enemy starts. No chest stands between a slit and its plate: a
+    dart stops at one.
 - **What that comes to**, over 200 floors at each depth: the steps of a full
   clear, with the ways round walled up and the vaults standing open and then
   as the floor is, and how many of each a floor has. The walk is the one
@@ -2383,10 +2384,14 @@ once, and leaves the character stronger for some minutes after.
     as it is only up to 4 tiles: past that at 15% of the rest of the way,
     and up to twice as loud from 8 tiles on, so that it carries across a
     floor and says which way to go and look. It is duller with a wall
-    between. A door that will not open gives the quiet deny. A plate clicks
-    as it goes down, which is the warning there is, and more softly as it
-    comes up armed; each dart is heard leaving the slit, and again as it
-    strikes a body or a wall.
+    between. A door that will not open is shoved and rattles in its frame.
+    A plate clicks as it goes down, stone on stone with a hollow under it,
+    which is the warning there is, and comes up armed with a short rub and
+    a dull catch that cannot be taken for it; each dart is heard leaving
+    the slit, a tight snap and a thin whistle, and again as it strikes a
+    body or a wall. All of these are sounds of their own (nine of them),
+    and `--sounds` writes each and a `hazards.wav` of them together. They
+    have been measured and tested but not yet listened to by anyone.
 - **(proposed)** **Enchants are heard**, by the player alone, when they do
   their work (section 4.5), each a small sound set down by the footsteps,
   well under the blow, the parry or the death cry it rides on: a thin steel

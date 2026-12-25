@@ -56,6 +56,10 @@ figures quoted are the ones in force when that day's work landed; the spec
 - **Few on the first floor, more further down**: two at most on the first,
   four on average on the third and about seven on the twelfth. There are none
   in the room you arrive in, in a boss's or a sub-boss's room or in a vault.
+- **Heard**: nine new sounds, for a lever, a gate, a bar coming off, a door
+  that will not open, a plate going down and coming up, and a dart loosed,
+  striking a body and spent on stone. `--sounds` writes them and a
+  `hazards.wav`; nobody has listened to them yet.
 
 #### Secret rooms that hide
 
