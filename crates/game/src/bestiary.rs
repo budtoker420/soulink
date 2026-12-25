@@ -11,7 +11,9 @@
 //! has yet to hear from.
 
 use crate::{
-    combat::{Blink, Burst, Charge, EnemyStats, Feat, Guard, Hook, Lob, Skirmish, Slam, Spell, Summons},
+    combat::{
+        Blink, Burst, Charge, EnemyStats, Feat, Guard, Hook, Lob, Skirmish, Slam, Spell, Summons,
+    },
     growth,
     models::{self, Rig},
     particles::Effect,

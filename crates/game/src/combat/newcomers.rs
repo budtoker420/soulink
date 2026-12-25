@@ -1009,12 +1009,20 @@ fn an_imp_run_down_is_gone_and_out_again_behind_the_player_with_fire_nearly_read
         assert!(ticks < 60);
     };
     // ...and a windup later is gone, and out again that instant.
-    assert!((ticks as f32 * DT - blink.windup).abs() <= 1.5 * DT, "{ticks}");
+    assert!(
+        (ticks as f32 * DT - blink.windup).abs() <= 1.5 * DT,
+        "{ticks}"
+    );
     assert!(
         matches!(events[0], Event::EnemyFeatDone { feat: Feat::Blink, pos, .. } if pos == from),
         "{events:?}"
     );
-    let Event::EnemyBlinked { kind: EnemyKind::Imp, from: was, to } = events[1] else {
+    let Event::EnemyBlinked {
+        kind: EnemyKind::Imp,
+        from: was,
+        to,
+    } = events[1]
+    else {
         panic!("{events:?}");
     };
     assert_eq!((events.len(), was), (2, from));
@@ -1069,7 +1077,10 @@ fn it_cannot_blink_twice_running_and_a_stagger_stops_one() {
     let mut c = pest(blink.within - 0.1);
     let from = c.enemies[0].pos;
     wait(&mut c, &g, &mut player, WEST, 0.5 * blink.windup);
-    assert_eq!(c.enemies[0].feat_progress().map(|(feat, _)| feat), Some(Feat::Blink));
+    assert_eq!(
+        c.enemies[0].feat_progress().map(|(feat, _)| feat),
+        Some(Feat::Blink)
+    );
     let mut told = Vec::new();
     c.enemies[0].stagger(STAGGER, &mut told);
     let events = wait(&mut c, &g, &mut player, WEST, STAGGER - 2.0 * DT);
@@ -1183,7 +1194,10 @@ fn one_with_nowhere_to_come_out_stays_where_it_is() {
     let events = wait(&mut c, &g, &mut player, WEST, DT);
     assert_eq!(count(&events, blinked), 0);
     let e = &c.enemies[0];
-    assert_eq!((e.pos, e.mind, e.blinked), (Vec2::new(2.0, 2.5), Mind::Chasing, 0));
+    assert_eq!(
+        (e.pos, e.mind, e.blinked),
+        (Vec2::new(2.0, 2.5), Mind::Chasing, 0)
+    );
     assert_eq!(e.blink_wait, BLINK_RETRY);
 }
 
@@ -1204,7 +1218,11 @@ fn a_shot_on_its_way_sends_it_off_unless_it_was_loosed_from_close_by() {
         c.shots.push(arrow(player, WEST, speed));
         let events = wait(&mut c, &g, &mut player, WEST, off / speed + 0.1);
         assert_eq!(count(&events, |e| began(e, Feat::Blink)), 1, "{speed}");
-        assert_eq!((count(&events, blinked), struck(&events)), (1, 0), "{speed}");
+        assert_eq!(
+            (count(&events, blinked), struck(&events)),
+            (1, 0),
+            "{speed}"
+        );
         let gone = events.iter().find_map(|e| match *e {
             Event::EnemyBlinked { from, to, .. } => Some((from, to)),
             _ => None,
@@ -1229,11 +1247,17 @@ fn a_shot_on_its_way_sends_it_off_unless_it_was_loosed_from_close_by() {
     c.enemies[0].blink_wait = 100.0;
     c.shots.push(arrow(player, WEST, 12.0));
     let events = wait(&mut c, &g, &mut player, WEST, 0.6);
-    assert_eq!((count(&events, |e| began(e, Feat::Blink)), struck(&events)), (0, 1));
+    assert_eq!(
+        (count(&events, |e| began(e, Feat::Blink)), struck(&events)),
+        (0, 1)
+    );
     let mut c = pest(5.0);
     c.shots.push(arrow(player + SOUTH * 1.0, WEST, 12.0));
     let events = wait(&mut c, &g, &mut player, WEST, 0.6);
-    assert_eq!((count(&events, |e| began(e, Feat::Blink)), struck(&events)), (0, 0));
+    assert_eq!(
+        (count(&events, |e| began(e, Feat::Blink)), struck(&events)),
+        (0, 0)
+    );
     // An enemy's shot is nothing to it.
     let mut c = pest(5.0);
     let mut theirs = arrow(MIDDLE + WEST * 9.0, EAST, 12.0);

@@ -3377,9 +3377,7 @@ fn blink_spot(
     const SPOKES: usize = 16;
     let radius = e.stats.radius + BLINK_ROOM;
     let clear_of = |p: Vec2, others: &[(Vec2, f32)]| {
-        others
-            .iter()
-            .all(|&(at, r)| p.distance(at) >= r + radius)
+        others.iter().all(|&(at, r)| p.distance(at) >= r + radius)
     };
     let mut open: Vec<(Vec2, bool)> = Vec::new();
     for ring in 0..RINGS {
@@ -5801,8 +5799,7 @@ impl Combat {
                                 forward: rival.is_none().then_some(player_forward),
                                 player: the_player,
                             };
-                            let Some(to) =
-                                blink_spot(grid, flow, &solids, &bodies, blink, e, fled)
+                            let Some(to) = blink_spot(grid, flow, &solids, &bodies, blink, e, fled)
                             else {
                                 e.blink_wait = BLINK_RETRY;
                                 e.mind = Mind::Chasing;
