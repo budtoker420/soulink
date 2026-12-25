@@ -485,6 +485,9 @@ impl Combat {
     }
 }
 
+/// What the slab's stone is dimmed by, so that its flat top is no lighter
+/// than the paving round it under a torch or a lantern.
+const SLAB_DIM: f32 = 0.55;
 /// How low a pressed plate lies, against one that is up.
 const PRESSED: f32 = 0.35;
 /// Past this many tiles from the eye none of it is drawn: the fog has it.
@@ -493,12 +496,14 @@ const DRAW_DISTANCE: f32 = FOG_END + 1.0;
 /// What a trap's stone is multiplied by in `stratum`, so that the slab is
 /// about as light as the floor it lies in: it is one stone everywhere.
 fn stone(stratum: Stratum) -> Vec3 {
-    match stratum {
+    let tone = match stratum {
         Stratum::Cellars => Vec3::ONE,
         Stratum::Crypt => Vec3::new(0.7, 0.77, 0.84),
         Stratum::Caves => Vec3::new(1.17, 1.15, 0.9),
         Stratum::BurningDeep => Vec3::new(0.58, 0.63, 0.66),
-    }
+    };
+    // Its flat top catches a light that the paving's worn stones do not.
+    tone * SLAB_DIM
 }
 
 /// How the plate of `trap` lies.
