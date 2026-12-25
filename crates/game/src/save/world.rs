@@ -795,11 +795,17 @@ mod tests {
 
     #[test]
     fn a_bloat_slain_and_swelling_still_bursts_once_after_carrying_on() {
+        // One with nobody near enough to be caught when it goes: what
+        // its burst slew would be the player's kill, and this is about
+        // its own.
         let bloat = |w: &World| {
-            w.combat
-                .enemies
-                .iter()
-                .position(|e| e.kind == EnemyKind::Bloat)
+            w.combat.enemies.iter().position(|e| {
+                e.kind == EnemyKind::Bloat
+                    && w.combat
+                        .enemies
+                        .iter()
+                        .all(|o| o.loot_seed == e.loot_seed || o.pos.distance(e.pos) > 5.0)
+            })
         };
         let mut world = (1..200)
             .map(|seed| World::new(Run::at_depth(seed, 2)))

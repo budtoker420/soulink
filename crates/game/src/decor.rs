@@ -173,7 +173,7 @@ impl PropKind {
                 blows: 2,
                 holds: None,
                 voice: (0.78, 1.15),
-                glyph: '=',
+                glyph: 'H',
             },
             PropKind::Coffer => &PropDef {
                 name: "Coffer",
@@ -613,21 +613,14 @@ impl<'a> Placer<'a> {
             .collect()
     }
 
-    /// Whether a doorway opens onto `(x, y)`. Inside a secret room its
-    /// hidden door is one: nobody sees in there until it is found, so
-    /// keeping the way in clear gives nothing away.
+    /// Whether a doorway opens onto `(x, y)`. A hidden door is one, on
+    /// both its sides: it may be in the wall of a room anyone walks into,
+    /// and what stood before it there would stand in the way once it was
+    /// found. A tile of floor left bare by a wall gives nothing away.
     fn beside_door(&self, x: i32, y: i32) -> bool {
-        let hidden = self
-            .f
-            .room_at(x as u32, y as u32)
-            .is_some_and(|room| room.secret);
         STEPS
             .iter()
-            .any(|&(dx, dy)| match self.f.tile(x + dx, y + dy) {
-                Tile::Door => true,
-                Tile::SecretDoor => hidden,
-                _ => false,
-            })
+            .any(|&(dx, dy)| matches!(self.f.tile(x + dx, y + dy), Tile::Door | Tile::SecretDoor))
     }
 
     /// Whether a prop may stand on `(x, y)`: plain floor that nothing has
@@ -1114,7 +1107,7 @@ pub fn draw(scene: &mut Scene, models: &ModelSet, props: &[Prop], camera: Vec2) 
 
 /// `floor` as text with what stands on it drawn over its tiles, for
 /// `--map`: spawns as [`Floor::to_ascii_with_spawns`] draws them, then `o`
-/// barrel, `x` crate, `u` urn, `T` table, `h` chair, `=` bookshelf, `$`
+/// barrel, `x` crate, `u` urn, `T` table, `h` chair, `H` bookshelf, `$`
 /// coffer, `%` reliquary.
 pub fn map_text(floor: &Floor, props: &[Prop]) -> String {
     let mut grid: Vec<Vec<char>> = floor
@@ -1171,7 +1164,7 @@ mod tests {
     }
 
     /// How many tiles can be walked to from the entrance (through secret
-    /// doors too), with `blocked` tiles shut.
+    /// doors, gates and barred doors too), with `blocked` tiles shut.
     fn reachable(floor: &Floor, blocked: &HashSet<(i32, i32)>) -> usize {
         let start = (floor.entrance.0 as i32, floor.entrance.1 as i32);
         let mut seen = HashSet::from([start]);
@@ -1180,7 +1173,7 @@ mod tests {
             for (dx, dy) in STEPS {
                 let n = (x + dx, y + dy);
                 let tile = floor.tile(n.0, n.1);
-                let passable = tile.is_walkable() || tile == Tile::SecretDoor;
+                let passable = tile.is_walkable() || tile.is_doorway();
                 if passable && !blocked.contains(&n) && seen.insert(n) {
                     queue.push_back(n);
                 }
@@ -1510,25 +1503,23 @@ mod tests {
     }
 
     #[test]
-    fn a_secret_room_keeps_the_way_in_clear() {
-        let mut secret_rooms = 0;
+    fn a_secret_door_keeps_the_way_through_it_clear() {
+        // On both sides: in the room or passage it is found from, and
+        // behind it.
+        let (mut doors, mut in_rooms) = (0, 0);
         for (floor, _, decor) in floors() {
             for (x, y) in floor.secret_doors() {
+                doors += 1;
                 for (dx, dy) in STEPS {
                     let n = (x as i32 + dx, y as i32 + dy);
-                    let in_secret = n.0 >= 0
-                        && n.1 >= 0
-                        && floor
-                            .room_at(n.0 as u32, n.1 as u32)
-                            .is_some_and(|r| r.secret);
-                    if in_secret {
-                        secret_rooms += 1;
+                    if floor.tile(n.0, n.1).is_walkable() {
+                        in_rooms += u32::from(floor.room_at(n.0 as u32, n.1 as u32).is_some());
                         assert!(decor.props.iter().all(|p| p.tile != n));
                     }
                 }
             }
         }
-        assert!(secret_rooms > 10);
+        assert!(doors > 40 && in_rooms > 10, "{doors} {in_rooms}");
     }
 
     #[test]

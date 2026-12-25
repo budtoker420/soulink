@@ -2886,7 +2886,7 @@ mod tests {
     fn a_first_floor_pays_two_to_three_potions_and_about_a_dozen_pieces_of_gear() {
         // Nine or so chests (about five ordinary, two in each of the two
         // secret rooms) give most of it. Measured: about 12.5 pieces of gear
-        // and 16 items in all, and about 11 pieces for the Mage, whose mana
+        // and 17 items in all, and about 11 pieces for the Mage, whose mana
         // potions take the place of some; the bands leave about a piece
         // either side.
         for class in Class::ALL {
@@ -2896,7 +2896,7 @@ mod tests {
             );
             assert!((2.0..=3.0).contains(&health), "{class:?}: {health} potions");
             assert!((10.0..=13.5).contains(&gear), "{class:?}: {gear} gear");
-            assert!((15.0..=17.0).contains(&all), "{class:?}: {all} items");
+            assert!((15.5..=18.0).contains(&all), "{class:?}: {all} items");
         }
     }
 

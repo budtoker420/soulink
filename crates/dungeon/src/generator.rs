@@ -6,6 +6,7 @@ use std::collections::BinaryHeap;
 
 use crate::{
     Floor, FloorKind, GenParams, MAX_FLOOR_SIZE, MIN_FLOOR_SIZE, Room, Tile, floor_kind, placement,
+    works::Works,
 };
 
 /// Minimum distance between two rooms' floors along at least one axis:
@@ -80,6 +81,12 @@ impl Rng {
         self.range(0, len.saturating_sub(1) as u32) as usize
     }
 
+    /// A stream of its own, split off this one without drawing from it:
+    /// what draws from the new one leaves the rest of the floor as it was.
+    pub(crate) fn fork(&self, salt: u64) -> Rng {
+        Rng(mix(self.0 ^ mix(salt)))
+    }
+
     pub(crate) fn shuffle<T>(&mut self, v: &mut [T]) {
         for i in (1..v.len()).rev() {
             let j = self.range(0, i as u32) as usize;
@@ -95,6 +102,15 @@ struct DoorSpot {
     door: u32,
     outside: u32,
     out_dir: usize,
+}
+
+/// The way into a secret room: the tiles of the passage dug from outside
+/// the room's own doorway (`spot`) to the secret door, in that order, and
+/// the secret door. With no passage the secret door is the room's own.
+struct Hidden {
+    passage: Vec<u32>,
+    secret: u32,
+    spot: DoorSpot,
 }
 
 fn apart(a: &Room, b: &Room) -> bool {
@@ -117,6 +133,9 @@ struct Builder {
     /// Border, room floors and room wall rings: everything corridors may not
     /// pass through.
     blocked: Vec<bool>,
+    /// Open ground behind a secret door: secret rooms and the passages to
+    /// them.
+    hidden: Vec<bool>,
     rng: Rng,
     /// Search generation; bumping it invalidates the scratch arrays below.
     search: u32,
@@ -146,6 +165,7 @@ impl Builder {
             h,
             tiles: vec![Tile::Wall; n],
             blocked,
+            hidden: vec![false; n],
             rng,
             search: 0,
             goal_mark: vec![0; n],
@@ -181,6 +201,28 @@ impl Builder {
     /// A carved corridor tile (room floors are blocked, so never count).
     fn is_corridor(&self, t: u32) -> bool {
         !self.blocked[t as usize] && self.tile(t) == Tile::Floor
+    }
+
+    /// A corridor tile anyone can walk to: not one of a hidden passage.
+    fn is_open_corridor(&self, t: u32) -> bool {
+        self.is_corridor(t) && !self.hidden[t as usize]
+    }
+
+    /// Whether the tiles either side of `t`, across heading `d`, are both
+    /// solid rock: what a doorway needs to sit in a wall line.
+    fn walled_across(&self, t: u32, d: usize) -> bool {
+        [(d + 1) % 4, (d + 3) % 4].iter().all(|&side| {
+            self.step(t, side)
+                .is_some_and(|n| self.tile(n) == Tile::Wall)
+        })
+    }
+
+    /// Free rock with nothing but rock on all four sides: what a hidden
+    /// passage is dug through, so that it touches open ground nowhere.
+    fn is_deep_rock(&self, t: u32) -> bool {
+        !self.blocked[t as usize]
+            && self.tile(t) == Tile::Wall
+            && (0..4).all(|d| self.step(t, d).is_some_and(|n| self.tile(n) == Tile::Wall))
     }
 
     // ---- rooms ------------------------------------------------------------
@@ -331,7 +373,7 @@ impl Builder {
                     let along = [(out_dir + 1) % 4, (out_dir + 3) % 4];
                     along.iter().all(|&d| {
                         self.step(door, d)
-                            .is_some_and(|n| !matches!(self.tile(n), Tile::Door | Tile::SecretDoor))
+                            .is_some_and(|n| !self.tile(n).is_doorway())
                     })
                 }
                 _ => false,
@@ -498,32 +540,138 @@ impl Builder {
         }
     }
 
-    /// Joins secret room `s` to any carved corridor, or to a door spot of an
-    /// ordinary room in `open`, through one secret door.
+    /// Joins secret room `s` to the rest of the floor through one secret
+    /// door, set where the way in leaves open ground: in the side of a
+    /// corridor, or in the wall of an ordinary room in `open`. From outside
+    /// it is a stretch of wall like any other, with no passage leading up
+    /// to it. Whatever is dug between it and the room is hidden behind it
+    /// and touches open ground nowhere else. A room with a corridor right
+    /// outside its own wall has the secret door in that wall.
     fn attach_secret(&mut self, s: &Room, open: &[Room]) -> bool {
         let from = self.door_spots(s, false);
-        if from.is_empty() {
-            return false;
-        }
-        self.begin_search();
-        for t in 0..self.w * self.h {
-            if self.is_corridor(t) {
-                self.add_goal(t, NONE);
-            }
-        }
+        // The rock tile outside each place an ordinary room could take a
+        // new door, and that door.
+        let mut walls: Vec<(u32, u32)> = Vec::new();
         for r in open {
-            for spot in self.door_spots(r, true) {
-                self.add_goal(spot.outside, spot.door);
+            for spot in self.door_spots(r, false) {
+                if self.tile(spot.door) == Tile::Wall {
+                    walls.push((spot.outside, spot.door));
+                }
             }
         }
-        match self.dig_from(&from, true) {
-            Some(spot) => {
-                self.set(spot.door, Tile::SecretDoor);
-                self.fill_room(s, Tile::Floor);
-                true
-            }
-            None => false,
+        walls.sort_unstable();
+        let Some(way) = self.route_hidden(&from, &walls) else {
+            return false;
+        };
+        for &t in &way.passage {
+            self.set(t, Tile::Floor);
+            self.hidden[t as usize] = true;
         }
+        self.set(way.secret, Tile::SecretDoor);
+        if way.secret != way.spot.door {
+            // The room's own doorway, at the far end of the passage.
+            self.set(way.spot.door, Tile::Door);
+            self.hidden[way.spot.door as usize] = true;
+        }
+        self.fill_room(s, Tile::Floor);
+        for y in s.y..s.y + s.h {
+            for x in s.x..s.x + s.w {
+                let i = self.idx(x, y) as usize;
+                self.hidden[i] = true;
+            }
+        }
+        true
+    }
+
+    /// The cheapest way from one of `from`, the door spots of a secret
+    /// room, to open ground: through deep rock ([`Builder::is_deep_rock`])
+    /// to a tile that can be the secret door. That is the rock tile
+    /// straight ahead with an open corridor beyond it and rock either
+    /// side, or the wall of an ordinary room (`walls`: the tile outside
+    /// it, and it), or the secret room's own wall where a corridor already
+    /// runs past it.
+    fn route_hidden(&mut self, from: &[DoorSpot], walls: &[(u32, u32)]) -> Option<Hidden> {
+        self.begin_search();
+        let generation = self.search;
+        let mut heap = BinaryHeap::new();
+        // A corridor right outside: the room's own wall is the door.
+        let mut beside: Vec<DoorSpot> = Vec::new();
+        for spot in from {
+            if self.is_open_corridor(spot.outside) {
+                beside.push(*spot);
+            } else if self.is_deep_rock(spot.outside) {
+                let c = self.rng.range(0, 3);
+                let st = spot.outside as usize * 4 + spot.out_dir;
+                if self.seen[st] != generation || c < self.cost[st] {
+                    self.seen[st] = generation;
+                    self.cost[st] = c;
+                    self.prev[st] = NONE;
+                    heap.push(Reverse((c, st as u32)));
+                }
+            }
+        }
+        if !beside.is_empty() {
+            let spot = beside[self.rng.index(beside.len())];
+            return Some(Hidden {
+                passage: Vec::new(),
+                secret: spot.door,
+                spot,
+            });
+        }
+        while let Some(Reverse((c, st))) = heap.pop() {
+            let su = st as usize;
+            if self.cost[su] != c {
+                continue; // stale entry
+            }
+            let (t, d) = (st / 4, su % 4);
+            // Where the passage can end: an ordinary room's wall beside
+            // it, or the side of a corridor straight ahead.
+            let wall = walls
+                .binary_search_by_key(&t, |&(outside, _)| outside)
+                .ok()
+                .map(|i| walls[i].1);
+            let ahead = self.step(t, d).filter(|&n| {
+                !self.blocked[n as usize]
+                    && self.tile(n) == Tile::Wall
+                    && self.walled_across(n, d)
+                    && self
+                        .step(n, d)
+                        .is_some_and(|beyond| self.is_open_corridor(beyond))
+            });
+            if let Some(secret) = wall.or(ahead) {
+                let mut passage = Vec::new();
+                let mut cur = st;
+                while cur != NONE {
+                    passage.push(cur / 4);
+                    cur = self.prev[cur as usize];
+                }
+                passage.reverse();
+                let spot = *from.iter().find(|s| s.outside == passage[0])?;
+                return Some(Hidden {
+                    passage,
+                    secret,
+                    spot,
+                });
+            }
+            for nd in 0..4 {
+                if nd == (d + 2) % 4 {
+                    continue;
+                }
+                let Some(nt) = self.step(t, nd) else { continue };
+                if !self.is_deep_rock(nt) {
+                    continue;
+                }
+                let nc = c + COST_NEW + if nd != d { COST_TURN } else { 0 };
+                let ns = nt as usize * 4 + nd;
+                if self.seen[ns] != generation || nc < self.cost[ns] {
+                    self.seen[ns] = generation;
+                    self.cost[ns] = nc;
+                    self.prev[ns] = st;
+                    heap.push(Reverse((nc, ns as u32)));
+                }
+            }
+        }
+        None
     }
 
     // ---- tidying -----------------------------------------------------------
@@ -564,10 +712,8 @@ impl Builder {
     /// opening a door onto rock, or merging two separate walls (which would
     /// remove a loop).
     fn can_wall_up(&self, t: u32) -> bool {
-        let beside_door = (0..4).any(|d| {
-            self.step(t, d)
-                .is_some_and(|n| matches!(self.tile(n), Tile::Door | Tile::SecretDoor))
-        });
+        let beside_door =
+            (0..4).any(|d| self.step(t, d).is_some_and(|n| self.tile(n).is_doorway()));
         if beside_door {
             return false;
         }
@@ -753,9 +899,12 @@ fn build(mut b: Builder, depth: u32, pack: bool, attempt: u32) -> (Floor, bool) 
         .map(|(r, _)| *r)
         .collect();
 
+    // No secret door goes in a boss arena's wall: its doorways are the
+    // boss's to hold, and a bolt-hole off it would be one more.
+    let takes_secrets = &open[usize::from(arena.is_some() && !open.is_empty())..];
     let mut secret = Vec::new();
     for r in rooms.iter().filter(|r| r.secret) {
-        if b.attach_secret(r, &open) {
+        if b.attach_secret(r, takes_secrets) {
             secret.push(*r);
         }
     }
@@ -842,8 +991,15 @@ fn build(mut b: Builder, depth: u32, pack: bool, attempt: u32) -> (Floor, bool) 
         barred: Vec::new(),
         traps: Vec::new(),
     };
+    // The doors that are shut go in before anything is placed, so that
+    // nothing hostile is put in a vault; the traps after, so that none is
+    // put under anything. Each draws from a stream of its own.
+    let mut works = Works::new(&mut floor, b.rng.fork(0x11D5), entrance_room);
+    works.vaults();
+    works.links();
     let (spawns, sub_boss_room) = placement::place(&floor, &mut b.rng, entrance_room);
     floor.spawns = spawns;
     floor.sub_boss_room = sub_boss_room;
+    Works::new(&mut floor, b.rng.fork(0x7A95), entrance_room).traps();
     (floor, ok)
 }

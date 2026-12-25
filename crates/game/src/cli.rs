@@ -18,7 +18,7 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
   --yaw <degrees>       facing: 0 north (towards row 0), 90 east, 180 south;
                         default: the most open direction from the start
   --map                 print the floor as text and exit (o barrel, x crate,
-                        u urn, T table, h chair, = bookshelf)
+                        u urn, T table, h chair, H bookshelf)
   --reveal              start with every secret door already found
   --class <name>        begin a new run at once as barbarian, ranger, mage,
                         monk, apprentice, necromancer, swashbuckler or

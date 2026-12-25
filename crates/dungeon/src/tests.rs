@@ -38,11 +38,11 @@ fn at(f: &Floor, x: u32, y: u32) -> Tile {
     f.tile(x as i32, y as i32)
 }
 
-/// Tiles reachable from `start`, by 4-way steps over walkable tiles, and over
-/// secret doors too if `through_secret`.
-fn flood(f: &Floor, start: (u32, u32), through_secret: bool) -> Vec<bool> {
+/// Tiles reachable from `start`, by 4-way steps over walkable tiles, and
+/// with `through_doors` over secret doors, gates and barred doors too.
+fn flood(f: &Floor, start: (u32, u32), through_doors: bool) -> Vec<bool> {
     let w = f.width as usize;
-    let pass = |t: Tile| t.is_walkable() || (through_secret && t == Tile::SecretDoor);
+    let pass = |t: Tile| t.is_walkable() || (through_doors && t.is_doorway());
     let mut seen = vec![false; f.tiles().len()];
     if !pass(at(f, start.0, start.1)) {
         return seen;
@@ -80,6 +80,11 @@ fn ring(r: &Room) -> Vec<(u32, u32)> {
         v.push((r.x + r.w, y));
     }
     v
+}
+
+/// Whether room `i` of `f` is a vault: shut behind a lever's gate.
+fn is_vault(f: &Floor, i: usize) -> bool {
+    f.gates.iter().any(|g| g.vault == Some(i))
 }
 
 fn ctx(seed: u64, p: &GenParams, f: &Floor) -> String {
@@ -193,7 +198,7 @@ fn rooms_in_bounds_separate_and_open() {
             for (x, y) in ring(r) {
                 let t = at(f, x, y);
                 assert!(
-                    matches!(t, Tile::Wall | Tile::Door | Tile::SecretDoor),
+                    t == Tile::Wall || t.is_doorway(),
                     "ring tile {x},{y} of room {r:?} is {t:?}\n{}",
                     c()
                 );
@@ -212,7 +217,7 @@ fn rooms_in_bounds_separate_and_open() {
 }
 
 #[test]
-fn every_open_room_and_stairs_reachable_but_no_secret_room() {
+fn every_open_room_and_stairs_reachable_but_no_secret_room_or_vault() {
     for_each_floor(|seed, p, f| {
         let c = || ctx(seed, p, f);
         let w = f.width as usize;
@@ -222,17 +227,19 @@ fn every_open_room_and_stairs_reachable_but_no_secret_room() {
             "stairs cut off\n{}",
             c()
         );
-        for r in &f.rooms {
+        // With every door on the floor shut, at that.
+        for (i, r) in f.rooms.iter().enumerate() {
+            let shut_away = r.secret || is_vault(f, i);
             for (x, y) in room_tiles(r) {
                 let reached = seen[y as usize * w + x as usize];
-                assert_eq!(reached, !r.secret, "room {r:?} tile {x},{y}\n{}", c());
+                assert_eq!(reached, !shut_away, "room {r:?} tile {x},{y}\n{}", c());
             }
         }
     });
 }
 
 #[test]
-fn everything_reachable_through_secret_doors() {
+fn everything_reachable_through_its_doors() {
     for_each_floor(|seed, p, f| {
         let seen = flood(f, f.entrance, true);
         for (i, &t) in f.tiles().iter().enumerate() {
@@ -240,12 +247,16 @@ fn everything_reachable_through_secret_doors() {
                 assert!(seen[i], "orphan {t:?} at index {i}\n{}", ctx(seed, p, f));
             }
         }
-        // And with every secret door revealed, it's all walkable.
+        // And with every secret door revealed and every shut one opened,
+        // it's all walkable.
         let mut g = f.clone();
         for (x, y) in f.secret_doors() {
             assert!(g.reveal_secret_door(x, y));
         }
-        assert!(g.secret_doors().is_empty());
+        for (x, y) in f.shut_doors() {
+            assert!(g.open_door(x, y));
+        }
+        assert!(g.secret_doors().is_empty() && g.shut_doors().is_empty());
         let seen = flood(&g, g.entrance, false);
         for r in &g.rooms {
             let (x, y) = r.center();
@@ -254,25 +265,135 @@ fn everything_reachable_through_secret_doors() {
     });
 }
 
+/// The four tiles next to `(x, y)`.
+fn beside(x: u32, y: u32) -> [(i32, i32); 4] {
+    [(0, -1), (1, 0), (0, 1), (-1, 0)].map(|(dx, dy)| (x as i32 + dx, y as i32 + dy))
+}
+
 #[test]
-fn secret_rooms_have_exactly_one_secret_door_and_no_other_opening() {
+fn hidden_space_is_one_secret_door_from_the_rest() {
     for_each_floor(|seed, p, f| {
         let c = || ctx(seed, p, f);
+        let w = f.width as usize;
         let secret_rooms: Vec<&Room> = f.rooms.iter().filter(|r| r.secret).collect();
         assert_eq!(f.secret_doors().len(), secret_rooms.len(), "{}", c());
+        let hidden = f.hidden();
+        let open = flood(f, f.entrance, false);
+        let mut doors_used = Vec::new();
         for r in secret_rooms {
-            let ring = ring(r);
-            let secret = ring
-                .iter()
-                .filter(|&&(x, y)| at(f, x, y) == Tile::SecretDoor)
+            // The room's own wall has one way through it and no more.
+            let ways: Vec<(u32, u32)> = ring(r)
+                .into_iter()
+                .filter(|&(x, y)| at(f, x, y) != Tile::Wall)
+                .collect();
+            assert_eq!(ways.len(), 1, "secret room {r:?}\n{}", c());
+            // All that can be walked to from inside it is hidden, holds no
+            // other room, and has one secret door on it.
+            let inside = flood(f, r.center(), false);
+            let mut doors = Vec::new();
+            for (i, _) in inside.iter().enumerate().filter(|&(_, &in_it)| in_it) {
+                let (x, y) = ((i % w) as u32, (i / w) as u32);
+                assert!(hidden[i] && !open[i], "{x},{y} of {r:?}\n{}", c());
+                assert!(
+                    f.room_at(x, y).is_none_or(|o| o == r),
+                    "{r:?} opens on another room\n{}",
+                    c()
+                );
+                for (nx, ny) in beside(x, y) {
+                    if f.tile(nx, ny) == Tile::SecretDoor && !doors.contains(&(nx, ny)) {
+                        doors.push((nx, ny));
+                    }
+                }
+            }
+            assert_eq!(doors.len(), 1, "secret room {r:?}\n{}", c());
+            let (cx, cy) = r.center();
+            let door = (doors[0].0 as u32, doors[0].1 as u32);
+            assert_eq!(f.secret_door_into(cx, cy), Some(door), "{}", c());
+            assert!(!doors_used.contains(&doors[0]), "a door for two\n{}", c());
+            doors_used.push(doors[0]);
+        }
+        // Nothing is hidden but what a secret room accounts for.
+        for (i, &h) in hidden.iter().enumerate() {
+            let (x, y) = ((i % w) as u32, (i / w) as u32);
+            if h {
+                assert!(
+                    beside(x, y).iter().all(|&(nx, ny)| {
+                        f.tile(nx, ny) == Tile::SecretDoor
+                            || !f.tile(nx, ny).is_walkable()
+                            || hidden[ny as usize * w + nx as usize]
+                    }),
+                    "hidden {x},{y} is open to the rest\n{}",
+                    c()
+                );
+            }
+        }
+    });
+}
+
+#[test]
+fn a_secret_door_is_a_stretch_of_wall_with_nothing_leading_up_to_it() {
+    let (mut in_rooms, mut in_corridors) = (0, 0);
+    for_every_floor(|seed, p, f| {
+        let c = || ctx(seed, p, f);
+        let w = f.width as usize;
+        let hidden = f.hidden();
+        for (x, y) in f.secret_doors() {
+            // One side of it is open to the rest of the floor.
+            let outside: Vec<(i32, i32)> = beside(x, y)
+                .into_iter()
+                .filter(|&(nx, ny)| {
+                    f.tile(nx, ny).is_walkable() && !hidden[ny as usize * w + nx as usize]
+                })
+                .collect();
+            assert_eq!(outside.len(), 1, "secret door {x},{y}\n{}", c());
+            let (ox, oy) = (outside[0].0 as u32, outside[0].1 as u32);
+            if let Some(room) = f.room_index_at(ox, oy) {
+                // In a room's wall, like the wall either side of it; never
+                // a boss arena's.
+                in_rooms += 1;
+                assert_ne!(Some(room), f.boss_room, "secret door {x},{y}\n{}", c());
+                continue;
+            }
+            // In the side of a corridor that goes on both ways past it, if
+            // only to a door that is shut: not the end of a passage that
+            // leads nowhere else.
+            in_corridors += 1;
+            assert_eq!(at(f, ox, oy), Tile::Floor, "secret door {x},{y}\n{}", c());
+            let on = beside(ox, oy)
+                .into_iter()
+                .filter(|&(nx, ny)| f.tile(nx, ny).is_walkable() || f.tile(nx, ny).is_shut_door())
                 .count();
-            let other = ring
-                .iter()
-                .filter(|&&(x, y)| at(f, x, y) != Tile::Wall)
-                .count()
-                - secret;
-            assert_eq!(secret, 1, "secret room {r:?}\n{}", c());
-            assert_eq!(other, 0, "secret room {r:?} has an open side\n{}", c());
+            assert!(on >= 2, "secret door {x},{y} ends a passage\n{}", c());
+        }
+    });
+    // Both kinds are common.
+    assert!(
+        in_rooms > 200 && in_corridors > 200,
+        "{in_rooms} {in_corridors}"
+    );
+}
+
+#[test]
+fn no_passage_is_a_dead_end() {
+    // Every corridor tile and every door has a way on at two sides at
+    // least, a shut or a secret door counting as one: nothing on a floor
+    // runs up to a blank wall.
+    for_each_floor(|seed, p, f| {
+        for y in 0..f.height {
+            for x in 0..f.width {
+                let t = at(f, x, y);
+                if !t.is_walkable() || f.room_at(x, y).is_some() {
+                    continue;
+                }
+                let ways = beside(x, y)
+                    .into_iter()
+                    .filter(|&(nx, ny)| {
+                        let n = f.tile(nx, ny);
+                        n.is_walkable() || n.is_doorway()
+                    })
+                    .count();
+                assert!(ways >= 2, "dead end at {x},{y}\n{}", ctx(seed, p, f));
+            }
         }
     });
 }
@@ -328,7 +449,7 @@ fn doors_sit_in_a_wall_line() {
         for y in 0..f.height as i32 {
             for x in 0..f.width as i32 {
                 let t = f.tile(x, y);
-                if t != Tile::Door && t != Tile::SecretDoor {
+                if !t.is_doorway() {
                     continue;
                 }
                 let horizontal = f.tile(x - 1, y) == Tile::Wall && f.tile(x + 1, y) == Tile::Wall;
@@ -378,7 +499,8 @@ fn entrance_and_stairs_in_different_open_rooms() {
 #[test]
 fn stairs_are_the_farthest_room() {
     // Walking distance from the entrance to the stairs is at least that to
-    // every other ordinary room's centre.
+    // every other ordinary room's centre, with every door on the floor shut
+    // (a vault cannot be walked to at all).
     for seed in 0..100 {
         let f = generate(seed, &GenParams::default());
         let w = f.width as usize;
@@ -396,7 +518,10 @@ fn stairs_are_the_farthest_room() {
             }
         }
         let to_stairs = dist[f.stairs.1 as usize * w + f.stairs.0 as usize];
-        for r in f.rooms.iter().filter(|r| !r.secret) {
+        for (i, r) in f.rooms.iter().enumerate() {
+            if r.secret || is_vault(&f, i) {
+                continue;
+            }
             let (x, y) = r.center();
             assert!(
                 dist[y as usize * w + x as usize] <= to_stairs,
@@ -541,7 +666,7 @@ fn ascii_dump_shape_and_glyphs() {
     assert!(lines.iter().all(|l| l.chars().count() == 40));
     assert_eq!(s.matches('@').count(), 1);
     assert_eq!(s.matches('>').count(), 1);
-    assert!(s.chars().all(|c| "#.+S>@\n".contains(c)));
+    assert!(s.chars().all(|c| "#.+S>@G=\n".contains(c)));
     assert_eq!(
         lines[f.entrance.1 as usize].as_bytes()[f.entrance.0 as usize],
         b'@'
@@ -814,7 +939,10 @@ fn chests_never_cut_the_floor_off() {
             "{}",
             c()
         );
-        for r in f.rooms.iter().filter(|r| !r.secret) {
+        for (i, r) in f.rooms.iter().enumerate() {
+            if r.secret || is_vault(f, i) {
+                continue;
+            }
             for (x, y) in room_tiles(r) {
                 if g.tile(x as i32, y as i32) != Tile::Wall {
                     assert!(
@@ -825,7 +953,7 @@ fn chests_never_cut_the_floor_off() {
                 }
             }
         }
-        // Through secret doors: every tile that isn't rock or a chest.
+        // Through every door: every tile that isn't rock or a chest.
         let seen = flood(&g, g.entrance, true);
         for (i, &t) in g.tiles().iter().enumerate() {
             if t != Tile::Wall {
@@ -882,7 +1010,10 @@ fn boss_room_is_the_big_far_arena() {
             from_boss[y as usize * w + x as usize]
         };
         let to_entrance = from_boss[f.entrance.1 as usize * w + f.entrance.0 as usize];
-        for r in f.rooms.iter().filter(|r| !r.secret) {
+        for (i, r) in f.rooms.iter().enumerate() {
+            if r.secret || is_vault(f, i) {
+                continue;
+            }
             assert!(at_centre(r) <= to_entrance, "room {r:?} farther\n{}", c());
         }
         // And the stairs are on the arena's far side from the entrance.
@@ -1231,7 +1362,7 @@ fn ascii_overlay_draws_spawns() {
     // Everything else matches the plain dump.
     let plain = f.to_ascii();
     for (a, b) in plain.chars().zip(s.chars()) {
-        assert!(a == b || "eEcbB".contains(b));
+        assert!(a == b || "eEcbBL^*".contains(b));
     }
 }
 
@@ -1365,6 +1496,8 @@ fn a_shut_door_blocks_until_it_is_opened_and_then_is_a_door() {
     assert_eq!(f.shut_doors(), [(2, 1)]);
     // Neither is a secret door, to be found by searching.
     assert!(f.secret_doors().is_empty());
+    assert_eq!(f.secret_door_into(1, 1), None);
+    assert_eq!(f.secret_door_into(0, 0), None);
     assert!(!f.reveal_secret_door(2, 1));
 }
 
@@ -1400,4 +1533,456 @@ fn hidden_is_what_lies_behind_a_secret_door_and_not_behind_a_shut_one() {
     assert_eq!(f.gate_at(3, 1).map(|g| g.lever), Some(lever));
     assert_eq!(f.barred_at(6, 1).map(|b| b.from), Some((7, 1)));
     assert!(f.gate_at(6, 1).is_none() && f.barred_at(3, 1).is_none());
+}
+
+// ---- doors that are shut, levers, dart traps --------------------------------
+
+/// Steps from `start` to every tile of `f` as it stands; `u32::MAX` where
+/// there is no way.
+fn steps_from(f: &Floor, start: (u32, u32)) -> Vec<u32> {
+    walk(f, start)
+}
+
+/// How many steps it takes to walk the whole of `f` and leave by its
+/// stairs: from the entrance to the nearest room not yet seen, again and
+/// again, a vault among them once its gate is open, and then to the
+/// stairs. On the way every lever is pulled and every barred door opened
+/// from the side it opens from, each when it is the nearest thing left to
+/// do. With `plain`, the floor is walked as it would be without them: each
+/// shorter way round walled up and each vault standing open.
+fn full_clear(f: &Floor, plain: bool) -> u32 {
+    let mut g = f.clone();
+    let w = f.width as usize;
+    // What there is to walk to, and the door that doing so opens.
+    type Errand = ((u32, u32), Option<(u32, u32)>);
+    let mut errands: Vec<Errand> = f
+        .rooms
+        .iter()
+        .filter(|r| !r.secret)
+        .map(|r| (r.center(), None))
+        .collect();
+    if plain {
+        for gate in &f.gates {
+            let i = (gate.door.1 * f.width + gate.door.0) as usize;
+            g.tiles[i] = if gate.vault.is_some() {
+                Tile::Door
+            } else {
+                Tile::Wall
+            };
+        }
+        for barred in &f.barred {
+            g.tiles[(barred.door.1 * f.width + barred.door.0) as usize] = Tile::Wall;
+        }
+    } else {
+        errands.extend(f.gates.iter().map(|x| (x.lever.at, Some(x.door))));
+        errands.extend(f.barred.iter().map(|x| (x.from, Some(x.door))));
+    }
+    let mut at = f.entrance;
+    let mut total = 0;
+    while !errands.is_empty() {
+        let steps = steps_from(&g, at);
+        let to = |&((x, y), _): &Errand| steps[y as usize * w + x as usize];
+        let next = (0..errands.len())
+            .min_by_key(|&i| (to(&errands[i]), i))
+            .unwrap();
+        let far = to(&errands[next]);
+        assert_ne!(
+            far,
+            u32::MAX,
+            "nothing left can be walked to\n{}",
+            f.to_ascii()
+        );
+        let (place, door) = errands.remove(next);
+        total += far;
+        at = place;
+        if let Some((x, y)) = door {
+            assert!(g.open_door(x, y));
+        }
+    }
+    let steps = steps_from(&g, at);
+    total + steps[f.stairs.1 as usize * w + f.stairs.0 as usize]
+}
+
+/// Steps over `f` with every door on it shut, from `start`.
+fn shut_steps(f: &Floor, start: (u32, u32)) -> impl Fn((u32, u32)) -> u32 {
+    let steps = walk(f, start);
+    let w = f.width;
+    move |(x, y)| steps[(y * w + x) as usize]
+}
+
+/// Both sets of floors: the shapes, and the depths.
+fn for_every_floor(mut check: impl FnMut(u64, &GenParams, &Floor)) {
+    for_each_floor(&mut check);
+    for_each_placed_floor(&mut check);
+}
+
+#[test]
+fn levers_gates_and_barred_doors_keep_their_rules() {
+    for_every_floor(|seed, p, f| {
+        let c = || ctx_spawns(seed, p, f);
+        let from_entrance = shut_steps(f, f.entrance);
+        // The lists and the tiles agree.
+        let mut doors: Vec<(u32, u32)> = Vec::new();
+        for g in &f.gates {
+            assert_eq!(at(f, g.door.0, g.door.1), Tile::Gate, "{}", c());
+            doors.push(g.door);
+        }
+        for b in &f.barred {
+            assert_eq!(at(f, b.door.0, b.door.1), Tile::Barred, "{}", c());
+            doors.push(b.door);
+        }
+        doors.sort_by_key(|&(x, y)| (y, x));
+        assert_eq!(doors, f.shut_doors(), "{}", c());
+
+        // Every lever can be walked to and pulled with every door shut.
+        let mut stood: Vec<(u32, u32)> = Vec::new();
+        for g in &f.gates {
+            let (x, y) = g.lever.at;
+            let (wx, wy) = (x as i32 + g.lever.face.0, y as i32 + g.lever.face.1);
+            assert_eq!(at(f, x, y), Tile::Floor, "lever {g:?}\n{}", c());
+            assert_ne!(from_entrance(g.lever.at), u32::MAX, "lever {g:?}\n{}", c());
+            assert_eq!(f.tile(wx, wy), Tile::Wall, "lever {g:?}\n{}", c());
+            assert!(
+                g.lever.face.0.abs() + g.lever.face.1.abs() == 1,
+                "lever {g:?}\n{}",
+                c()
+            );
+            // No doorway beside it along the wall.
+            for (ax, ay) in [
+                (-g.lever.face.1, g.lever.face.0),
+                (g.lever.face.1, -g.lever.face.0),
+            ] {
+                assert!(
+                    !f.tile(wx + ax, wy + ay).is_doorway(),
+                    "lever {g:?}\n{}",
+                    c()
+                );
+            }
+            assert_ne!(g.lever.at, f.entrance, "{}", c());
+            assert!(
+                f.spawn_at(x, y).is_none(),
+                "lever {g:?} under a spawn\n{}",
+                c()
+            );
+            // Never in a boss's arena.
+            if let Some(room) = f.room_index_at(x, y) {
+                assert_ne!(Some(room), f.boss_room, "lever {g:?}\n{}", c());
+            }
+            assert!(!stood.contains(&g.lever.at), "{}", c());
+            stood.push(g.lever.at);
+        }
+        // Every barred door opens from open ground next to it.
+        for b in &f.barred {
+            let (x, y) = b.from;
+            assert_eq!(
+                b.door.0.abs_diff(x) + b.door.1.abs_diff(y),
+                1,
+                "{b:?}\n{}",
+                c()
+            );
+            assert_eq!(at(f, x, y), Tile::Floor, "{b:?}\n{}", c());
+            assert_ne!(from_entrance(b.from), u32::MAX, "{b:?}\n{}", c());
+            assert!(f.spawn_at(x, y).is_none(), "{b:?} under a spawn\n{}", c());
+            assert!(!stood.contains(&b.from), "{}", c());
+            stood.push(b.from);
+        }
+    });
+}
+
+#[test]
+fn a_vault_is_a_room_with_one_gate_a_chest_and_its_lever_outside() {
+    let (mut floors, mut with_vault, mut vaults) = (0, 0, 0);
+    for_every_floor(|seed, p, f| {
+        let c = || ctx_spawns(seed, p, f);
+        floors += 1;
+        with_vault += usize::from(f.gates.iter().any(|g| g.vault.is_some()));
+        let (sx, sy) = f.stairs;
+        let (ex, ey) = f.entrance;
+        for g in f.gates.iter().filter(|g| g.vault.is_some()) {
+            vaults += 1;
+            let i = g.vault.unwrap();
+            let r = f.rooms[i];
+            assert!(!r.secret, "{}", c());
+            assert!(!r.contains(sx, sy) && !r.contains(ex, ey), "{}", c());
+            assert_ne!(Some(i), f.boss_room, "{}", c());
+            assert_ne!(Some(i), f.sub_boss_room, "{}", c());
+            // Its gate is the one way through its wall.
+            let ways: Vec<(u32, u32)> = ring(&r)
+                .into_iter()
+                .filter(|&(x, y)| at(f, x, y) != Tile::Wall)
+                .collect();
+            assert_eq!(ways, [g.door], "vault {r:?}\n{}", c());
+            // A chest inside and nothing that fights.
+            assert!(
+                f.spawns_in(i).any(|s| s.kind == SpawnKind::Chest),
+                "vault {r:?} holds no chest\n{}",
+                c()
+            );
+            assert!(
+                f.spawns_in(i).all(|s| !s.kind.is_hostile()),
+                "vault {r:?}\n{}",
+                c()
+            );
+            // The lever is outside, a short walk from the gate.
+            assert!(!r.contains(g.lever.at.0, g.lever.at.1), "{}", c());
+            let outside = beside(g.door.0, g.door.1)
+                .into_iter()
+                .map(|(x, y)| (x as u32, y as u32))
+                .find(|&(x, y)| at(f, x, y).is_walkable() && !r.contains(x, y))
+                .expect("a way up to the gate");
+            let away = shut_steps(f, outside)(g.lever.at);
+            assert!(
+                (VAULT_LEVER_NEAR..=VAULT_LEVER_FAR).contains(&away),
+                "lever {away} steps from its vault {r:?}\n{}",
+                c()
+            );
+        }
+    });
+    // Common, and not on every floor.
+    assert!(
+        with_vault * 10 > floors * 2 && with_vault * 10 < floors * 8,
+        "{with_vault} of {floors}, {vaults} vaults"
+    );
+}
+
+#[test]
+fn a_way_round_is_a_dig_through_rock_that_saves_a_long_walk() {
+    for_every_floor(|seed, p, f| {
+        let c = || ctx_spawns(seed, p, f);
+        let links = f.barred.iter().map(|b| (b.door, None)).chain(
+            f.gates
+                .iter()
+                .filter(|g| g.vault.is_none())
+                .map(|g| (g.door, Some(g.lever))),
+        );
+        for (door, lever) in links {
+            // The two ways off the door: both can be walked to with every
+            // door shut, and the walk between them is a long one.
+            let sides: Vec<(u32, u32)> = beside(door.0, door.1)
+                .into_iter()
+                .filter(|&(x, y)| f.tile(x, y).is_walkable())
+                .map(|(x, y)| (x as u32, y as u32))
+                .collect();
+            assert_eq!(sides.len(), 2, "door {door:?}\n{}", c());
+            let from_first = shut_steps(f, sides[0]);
+            let round = from_first(sides[1]);
+            assert_ne!(round, u32::MAX, "door {door:?} is the only way\n{}", c());
+            assert!(
+                round >= LINK_APART + 2,
+                "door {door:?} saves only {round} steps\n{}",
+                c()
+            );
+            // A gate's lever is close by one side of it.
+            if let Some(lever) = lever {
+                let near = sides
+                    .iter()
+                    .map(|&side| shut_steps(f, side)(lever.at))
+                    .min()
+                    .unwrap();
+                assert!(near <= LINK_LEVER_REACH, "lever {near} steps off\n{}", c());
+            }
+        }
+    });
+}
+
+#[test]
+fn the_ways_round_shorten_a_full_clear() {
+    // On the floors the game plays on, at a few depths: a tenth off the
+    // walk at the least, and seldom a floor the longer for its vaults.
+    for depth in [1, 3, 7] {
+        let p = GenParams {
+            depth,
+            ..GenParams::default()
+        };
+        let n = 60;
+        let (mut plain, mut worked, mut longer, mut with_way) = (0u64, 0u64, 0, 0);
+        for seed in 0..n {
+            let f = generate(seed, &p);
+            let (a, b) = (full_clear(&f, true), full_clear(&f, false));
+            plain += u64::from(a);
+            worked += u64::from(b);
+            longer += u32::from(b > a);
+            with_way +=
+                u32::from(!f.barred.is_empty() || f.gates.iter().any(|g| g.vault.is_none()));
+        }
+        assert!(
+            worked * 10 <= plain * 9,
+            "depth {depth}: {plain} steps without, {worked} with"
+        );
+        assert!(
+            longer * 5 <= n as u32,
+            "depth {depth}: {longer} of {n} longer"
+        );
+        assert!(
+            with_way * 4 >= n as u32 * 3,
+            "depth {depth}: {with_way} of {n} have a way round"
+        );
+    }
+}
+
+#[test]
+fn dart_traps_keep_their_rules() {
+    let (mut in_rooms, mut in_passages) = (0, 0);
+    for_every_floor(|seed, p, f| {
+        let c = || ctx_spawns(seed, p, f);
+        let from_entrance = shut_steps(f, f.entrance);
+        let hidden = f.hidden();
+        for (i, t) in f.traps.iter().enumerate() {
+            let (px, py) = t.plate;
+            let (dx, dy) = t.dir;
+            assert_eq!(dx.abs() + dy.abs(), 1, "{t:?}\n{}", c());
+            assert_eq!(at(f, t.slit.0, t.slit.1), Tile::Wall, "{t:?}\n{}", c());
+            assert_eq!(at(f, px, py), Tile::Floor, "{t:?}\n{}", c());
+            // A straight line of plain floor from the slit to the plate.
+            let away = t.slit.0.abs_diff(px) + t.slit.1.abs_diff(py);
+            assert!((TRAP_NEAR..=TRAP_FAR).contains(&away), "{t:?}\n{}", c());
+            for k in 1..=away as i32 {
+                let (x, y) = (t.slit.0 as i32 + dx * k, t.slit.1 as i32 + dy * k);
+                assert_eq!(f.tile(x, y), Tile::Floor, "{t:?} at {k}\n{}", c());
+                assert_eq!(
+                    f.room_index_at(x as u32, y as u32),
+                    f.room_index_at(px, py),
+                    "{t:?}\n{}",
+                    c()
+                );
+            }
+            assert_eq!(
+                (
+                    t.slit.0 as i32 + dx * away as i32,
+                    t.slit.1 as i32 + dy * away as i32
+                ),
+                (px as i32, py as i32),
+                "{t:?}\n{}",
+                c()
+            );
+            // Where the player gets to it, and not at once.
+            let steps = from_entrance(t.plate);
+            assert!(
+                steps != u32::MAX && steps >= SAFE_DISTANCE,
+                "{t:?}\n{}",
+                c()
+            );
+            assert!(!hidden[(py * f.width + px) as usize], "{t:?}\n{}", c());
+            let room = f.room_index_at(px, py);
+            if let Some(room) = room {
+                assert!(
+                    !f.rooms[room].contains(f.entrance.0, f.entrance.1),
+                    "{t:?}\n{}",
+                    c()
+                );
+                assert_ne!(Some(room), f.boss_room, "{t:?}\n{}", c());
+                assert_ne!(Some(room), f.sub_boss_room, "{t:?}\n{}", c());
+                assert!(!is_vault(f, room), "{t:?}\n{}", c());
+                assert_eq!(t.against, (0, 0), "{t:?}\n{}", c());
+                in_rooms += 1;
+            } else {
+                // In a passage one tile wide, against one of its walls.
+                let (ax, ay) = t.against;
+                assert_eq!(ax.abs() + ay.abs(), 1, "{t:?}\n{}", c());
+                assert_eq!(ax * dx + ay * dy, 0, "{t:?}\n{}", c());
+                for side in [1, -1] {
+                    let wall = f.tile(px as i32 + ax * side, py as i32 + ay * side);
+                    assert_eq!(wall, Tile::Wall, "{t:?}\n{}", c());
+                }
+                in_passages += 1;
+            }
+            // Nothing else has the tile, and nothing is worked from it.
+            assert!(f.spawn_at(px, py).is_none(), "{t:?}\n{}", c());
+            assert!(
+                f.gates.iter().all(|g| g.lever.at != t.plate),
+                "{t:?}\n{}",
+                c()
+            );
+            assert!(f.barred.iter().all(|b| b.from != t.plate), "{t:?}\n{}", c());
+            for (nx, ny) in beside(px, py) {
+                let n = f.tile(nx, ny);
+                assert!(n != Tile::StairsDown && !n.is_doorway(), "{t:?}\n{}", c());
+            }
+            // No lever on the face the slit is in, no doorway beside it.
+            let front = ((t.slit.0 as i32 + dx) as u32, (t.slit.1 as i32 + dy) as u32);
+            assert!(
+                f.gates
+                    .iter()
+                    .all(|g| g.lever.at != front || g.lever.face != (-dx, -dy)),
+                "{t:?}\n{}",
+                c()
+            );
+            for (ax, ay) in [(dy, dx), (-dy, -dx)] {
+                let n = f.tile(t.slit.0 as i32 + ax, t.slit.1 as i32 + ay);
+                assert!(!n.is_doorway(), "{t:?}\n{}", c());
+            }
+            // Apart from every other.
+            for o in &f.traps[i + 1..] {
+                assert_ne!(o.slit, t.slit, "{}", c());
+                assert!(
+                    o.plate.0.abs_diff(px) >= TRAP_SPACING
+                        || o.plate.1.abs_diff(py) >= TRAP_SPACING,
+                    "{t:?} and {o:?}\n{}",
+                    c()
+                );
+            }
+        }
+    });
+    assert!(
+        in_rooms > 300 && in_passages > 300,
+        "{in_rooms} {in_passages}"
+    );
+}
+
+#[test]
+fn traps_come_with_depth_and_the_first_floor_has_few() {
+    let count = |depth: u32| -> (usize, usize) {
+        let p = GenParams {
+            depth,
+            ..GenParams::default()
+        };
+        let traps: Vec<usize> = (0..60).map(|seed| generate(seed, &p).traps.len()).collect();
+        (traps.iter().sum(), *traps.iter().max().unwrap())
+    };
+    let (first, most_first) = count(1);
+    let (deep, most_deep) = count(9);
+    assert!(most_first <= 2, "{most_first} on a first floor");
+    assert!(first >= 60, "{first} on 60 first floors");
+    assert!(deep > first * 2, "{deep} deep, {first} on the first");
+    assert!(most_deep <= 8, "{most_deep}");
+}
+
+/// Prints what the shorter ways round save on a full clear of the floors
+/// the game plays on. Run with `--ignored --nocapture`.
+#[test]
+#[ignore = "prints a table"]
+fn what_the_ways_round_save() {
+    for depth in [1, 3, 5, 7, 9, 12] {
+        let p = GenParams {
+            depth,
+            ..GenParams::default()
+        };
+        let (mut plain, mut worked, mut worse, mut worst) = (0u64, 0u64, 0, 0i64);
+        let (mut barred, mut gates, mut vaults, mut traps) = (0, 0, 0, 0);
+        let n = 200;
+        for seed in 0..n {
+            let f = generate(seed, &p);
+            let (a, b) = (full_clear(&f, true), full_clear(&f, false));
+            plain += u64::from(a);
+            worked += u64::from(b);
+            if b > a {
+                worse += 1;
+            }
+            worst = worst.max(i64::from(b) - i64::from(a));
+            barred += f.barred.len();
+            vaults += f.gates.iter().filter(|g| g.vault.is_some()).count();
+            gates += f.gates.iter().filter(|g| g.vault.is_none()).count();
+            traps += f.traps.len();
+        }
+        println!(
+            "depth {depth:2}: full clear {} -> {} steps ({:+.1}%), longer on {worse} of {n} (by {worst} at worst); per floor {:.2} barred, {:.2} gates, {:.2} vaults, {:.2} traps",
+            plain / n,
+            worked / n,
+            (worked as f64 / plain as f64 - 1.0) * 100.0,
+            barred as f64 / n as f64,
+            gates as f64 / n as f64,
+            vaults as f64 / n as f64,
+            traps as f64 / n as f64,
+        );
+    }
 }

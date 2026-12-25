@@ -14205,6 +14205,9 @@ mod lair_on_real_floors {
         /// The boss has a shoulder in a wall since its charge met the
         /// player beside it.
         sunk: bool,
+        /// The boss has a shoulder in a doorway of its room since its
+        /// charge met the player standing in it.
+        pressed: bool,
         /// The ticks the boss let go in, and those it was whole again in.
         withdrew: Vec<u32>,
         restored: Vec<u32>,
@@ -14311,6 +14314,7 @@ mod lair_on_real_floors {
                 out: 0,
                 quiet: 0,
                 sunk: false,
+                pressed: false,
                 withdrew: Vec::new(),
                 restored: Vec::new(),
             }
@@ -14381,8 +14385,13 @@ mod lair_on_real_floors {
                 grid: &self.floor,
                 lair: Some(lair),
             };
+            // The same charge met by a player standing in a doorway sets it
+            // down with a shoulder in the mouth of it, its middle in the
+            // room still, until it next takes a step.
+            let in_mouth = collision::overlaps_wall(&pen, boss.pos, radius);
+            let pressed = in_mouth && (self.pressed || met);
             assert!(
-                sunk || boss.is_returning() || !collision::overlaps_wall(&pen, boss.pos, radius),
+                sunk || pressed || boss.is_returning() || !in_mouth,
                 "{what}: a shoulder in the doorway at {}",
                 boss.pos
             );
@@ -14421,6 +14430,7 @@ mod lair_on_real_floors {
                 );
             }
             self.sunk = sunk;
+            self.pressed = pressed;
             // It lets go once for every time it is whole again, in turn.
             let (w, r) = (self.withdrew.len(), self.restored.len());
             assert_eq!(w, r + usize::from(boss.is_returning()), "{what}");
@@ -14755,7 +14765,7 @@ mod lair_on_real_floors {
 
     #[test]
     fn allies_left_in_the_room_with_it_change_nothing() {
-        let (mut blows, mut most) = (0, 0);
+        let (mut blows, mut most, mut floors) = (0, 0, 0);
         for depth in DEPTHS {
             for seed in 0..6 {
                 let mut s = Stage::new(seed, depth, true);
@@ -14783,7 +14793,12 @@ mod lair_on_real_floors {
                     });
                 }
                 s.stand(door.inside(2.0), 4.0);
-                assert!(s.c.crew.allies.len() >= 3, "{}", s.what);
+                // Where the boss has already cut them down to fewer than
+                // three, there is no crowd left in its room to try it with.
+                if s.c.crew.allies.len() < 3 {
+                    continue;
+                }
+                floors += 1;
                 let kind = s.boss().kind;
                 for at in [door.sill, door.away()] {
                     // It sees through what it had begun, in its grace.
@@ -14806,6 +14821,10 @@ mod lair_on_real_floors {
                 s.wait_until_settled();
             }
         }
+        assert!(
+            floors >= 18,
+            "only {floors} floors left three allies standing"
+        );
         assert_eq!(
             blows, 0,
             "an ally struck it with the player out of its room"

@@ -12,18 +12,34 @@
 //!    rock between rooms, with a [`Tile::Door`] where it pierces a room's wall.
 //! 4. Repair anything left unconnected, and drop whatever still can't be
 //!    reached (refilled with rock).
-//! 5. Attach each secret room to the existing corridors or rooms through a
-//!    single [`Tile::SecretDoor`].
+//! 5. Attach each secret room through a single [`Tile::SecretDoor`], set
+//!    where the way in leaves open ground: in the wall of an ordinary room
+//!    or the side of a corridor that runs on past it. From outside it is a
+//!    stretch of wall like any other, with no passage leading up to it, and
+//!    whatever is dug between it and its room is hidden behind it. No
+//!    passage anywhere on a floor is a dead end.
 //! 6. Trim corridors back to one tile wide where they bulged at bends and
 //!    junctions, without cutting anything off.
 //! 7. Put the entrance in a random ordinary room and the stairs in the
 //!    ordinary room farthest from it on foot. On a boss floor the first room
 //!    placed is a larger arena; the entrance goes in the room farthest from it
 //!    on foot and the stairs in the arena's far side.
-//! 8. Place spawns: the sub-boss or boss first, then chests, then enemies,
-//!    which keep clear of a sub-boss so that it stands alone: see [`Spawn`].
+//! 8. Shut a room or two that lead nowhere behind a [`Gate`], as vaults,
+//!    each with its lever somewhere outside.
+//! 9. Dig the shorter ways round: straight through up to [`LINK_MAX_DIG`]
+//!    tiles of rock between two places a long walk apart, each one only if
+//!    it takes [`LINK_MIN_SAVING`] steps off the walk it takes to see the
+//!    whole floor and leave it. Each is shut by a [`Barred`] door that opens
+//!    from its far side, or by a [`Gate`] whose lever is there.
+//! 10. Place spawns: the sub-boss or boss first, then chests, then enemies,
+//!     which keep clear of a sub-boss so that it stands alone: see [`Spawn`].
+//! 11. Lay the dart traps: see [`DartTrap`].
 //!
-//! All randomness comes from a SplitMix64 stream seeded from the seed and
+//! Nothing in 8 or 9 closes a way that was open, so the stairs, every
+//! lever and every ordinary room but a vault can be walked to with every
+//! door on the floor still shut.
+//!
+//! All randomness comes from SplitMix64 streams seeded from the seed and
 //! depth, so a floor depends only on `(seed, params)`.
 //!
 //! # Run structure
@@ -40,8 +56,13 @@
 mod generator;
 mod placement;
 mod town;
+mod works;
 
 pub use town::{Front, Mark, TownPlan, town};
+pub use works::{
+    LINK_APART, LINK_LEVER_REACH, LINK_MAX_DIG, LINK_MIN_SAVING, TRAP_FAR, TRAP_NEAR, TRAP_SPACING,
+    VAULT_LEVER_FAR, VAULT_LEVER_NEAR,
+};
 
 #[cfg(test)]
 mod tests;
@@ -147,7 +168,9 @@ impl SpawnKind {
 ///   [`SAFE_DISTANCE`] steps from the entrance, nor in a secret room, save
 ///   for the one [`SpawnKind::Elite`] some secret rooms hold (and there is
 ///   no way to that one until its door is found);
-/// - every secret room has two chests; other rooms get one now and then.
+/// - every secret room has two chests; other rooms get one now and then,
+///   and a vault always has one, which is one of those and not one more:
+///   for each vault some other room goes without;
 ///   Chests go in a corner or against a wall when they can, and with all of
 ///   them treated as solid every walkable tile is still connected;
 /// - exactly one [`SpawnKind::SubBoss`] on a sub-boss floor, in
@@ -242,7 +265,11 @@ pub struct Lever {
 ///   open another;
 /// - the stairs and every ordinary room that is not a vault can be reached
 ///   with all of them shut too: a gate closes a vault or a shorter way
-///   round, never the only way.
+///   round, never the only way;
+/// - a vault holds a chest and nothing that fights, and its lever is
+///   [`VAULT_LEVER_NEAR`] to [`VAULT_LEVER_FAR`] steps from its gate; the
+///   lever of a gate on a shorter way round is within
+///   [`LINK_LEVER_REACH`] steps of the gate's far side.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Gate {
     pub door: (u32, u32),
@@ -254,7 +281,9 @@ pub struct Gate {
 
 /// A door that opens from one side only: a [`Tile::Barred`] at `door`
 /// until someone standing on `from`, the tile next to it that the bar is
-/// on, opens it. The other side is the nearer to the entrance on foot.
+/// on, opens it. It shuts a shorter way round, dug through the rock, at
+/// the end of it that is the farther from the entrance on foot, which is
+/// the end the bar is on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Barred {
     pub door: (u32, u32),
@@ -414,6 +443,38 @@ impl Floor {
     /// Positions of every still-hidden secret door, in row-major order.
     pub fn secret_doors(&self) -> Vec<(u32, u32)> {
         self.positions_of(Tile::SecretDoor)
+    }
+
+    /// The secret door still unfound that shuts `(x, y)` in: the one on
+    /// the edge of all that can be walked to from there. For a tile of a
+    /// secret room or of the passage to it, that is the room's door. `None`
+    /// for a tile nothing can stand on, or one no secret door is in reach
+    /// of; where several are, the first in row-major order.
+    pub fn secret_door_into(&self, x: u32, y: u32) -> Option<(u32, u32)> {
+        if !self.tile(x as i32, y as i32).is_walkable() {
+            return None;
+        }
+        let w = self.width;
+        let mut seen = vec![false; self.tiles.len()];
+        seen[(y * w + x) as usize] = true;
+        let mut stack = vec![(x, y)];
+        let mut found: Option<(u32, u32)> = None;
+        while let Some((x, y)) = stack.pop() {
+            for (dx, dy) in [(0, -1), (1, 0), (0, 1), (-1, 0)] {
+                let (nx, ny) = (x as i32 + dx, y as i32 + dy);
+                let tile = self.tile(nx, ny);
+                let n = (nx as u32, ny as u32);
+                if tile == Tile::SecretDoor {
+                    if found.is_none_or(|(fx, fy)| (n.1, n.0) < (fy, fx)) {
+                        found = Some(n);
+                    }
+                } else if tile.is_walkable() && !seen[(n.1 * w + n.0) as usize] {
+                    seen[(n.1 * w + n.0) as usize] = true;
+                    stack.push(n);
+                }
+            }
+        }
+        found
     }
 
     /// Turns the secret door at `(x, y)` into an ordinary [`Tile::Door`].
@@ -581,21 +642,33 @@ impl Floor {
         s
     }
 
-    /// Like [`Floor::to_ascii`], with spawns drawn over their tiles: `e`
-    /// enemy, `E` elite, `c` chest, `b` sub-boss, `B` boss.
+    /// Like [`Floor::to_ascii`], with what is on the floor drawn over its
+    /// tiles: `e` enemy, `E` elite, `c` chest, `b` sub-boss, `B` boss, and
+    /// under those `L` where a lever is pulled from, `^` a dart trap's
+    /// plate and `*` the wall its slit is in.
     pub fn to_ascii_with_spawns(&self) -> String {
         let mut grid: Vec<Vec<char>> = self
             .to_ascii()
             .lines()
             .map(|l| l.chars().collect())
             .collect();
-        for s in &self.spawns {
+        let mut draw = |(x, y): (u32, u32), glyph: char| {
             if let Some(c) = grid
-                .get_mut(s.y as usize)
-                .and_then(|row| row.get_mut(s.x as usize))
+                .get_mut(y as usize)
+                .and_then(|row| row.get_mut(x as usize))
             {
-                *c = s.kind.to_char();
+                *c = glyph;
             }
+        };
+        for g in &self.gates {
+            draw(g.lever.at, 'L');
+        }
+        for t in &self.traps {
+            draw(t.plate, '^');
+            draw(t.slit, '*');
+        }
+        for s in &self.spawns {
+            draw((s.x, s.y), s.kind.to_char());
         }
         let mut out = String::with_capacity(((self.width + 1) * self.height) as usize);
         for row in grid {

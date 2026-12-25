@@ -2772,16 +2772,11 @@ mod tests {
         assert!(checked >= 10, "only {checked} floors had a secret door");
     }
 
-    /// The secret door of the room `(x, y)` is in: the one on its wall.
+    /// The secret door of the room `(x, y)` is in: the one that shuts it
+    /// in, which may be down a passage from it.
     fn door_of_secret_room(floor: &Floor, x: u32, y: u32) -> (u32, u32) {
-        let r = floor.room_at(x, y).expect("in a room");
         floor
-            .secret_doors()
-            .into_iter()
-            .find(|&(dx, dy)| {
-                let beside = |v: u32, from: u32, len: u32| v + 1 >= from && v <= from + len;
-                beside(dx, r.x, r.w) && beside(dy, r.y, r.h)
-            })
+            .secret_door_into(x, y)
             .expect("a secret room has its door")
     }
 
@@ -2824,10 +2819,13 @@ mod tests {
             if in_view {
                 // It saw them through the doorway, and it came: round its
                 // chests if it had to, with the player not having stirred.
+                // (One with a bow or a staff has them in range from where
+                // it stands, and looses from there.)
                 came += 1;
                 assert_ne!(elite.mind, combat::Mind::Idle, "seed {seed}");
+                let near = elite.volley().map_or(2.5, |v| v.range);
                 assert!(
-                    elite.pos.distance(world.player.pos) < 2.5,
+                    elite.pos.distance(world.player.pos) < near,
                     "seed {seed}: the elite stopped at {:?}, the player at {:?}",
                     elite.pos,
                     world.player.pos

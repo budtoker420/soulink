@@ -25,6 +25,8 @@ const ENEMY_DENSITY_PER_DEPTH: u32 = 2;
 const ENEMY_DENSITY_DEPTH_CAP: u32 = 60;
 /// Chests in every secret room.
 const SECRET_CHESTS: u32 = 2;
+/// Chests in every vault: one of the floor's own, kept behind the gate.
+const VAULT_CHESTS: u32 = 1;
 /// This many secret rooms in a hundred have an elite waiting inside.
 const SECRET_ELITE_PERCENT: u32 = 40;
 
@@ -87,18 +89,18 @@ impl<'a> Placer<'a> {
         (y * self.f.width + x) as usize
     }
 
-    /// A free plain floor tile, not the entrance and not beside a doorway.
+    /// A free plain floor tile, not the entrance, not beside a doorway and
+    /// not where someone must stand to pull a lever or open a barred door.
     /// The caller makes sure it is inside a room.
     fn free(&self, x: u32, y: u32) -> bool {
         self.f.tile(x as i32, y as i32) == Tile::Floor
             && (x, y) != self.f.entrance
             && !self.taken[self.idx(x, y)]
-            && !DIRS.iter().any(|&(dx, dy)| {
-                matches!(
-                    self.f.tile(x as i32 + dx, y as i32 + dy),
-                    Tile::Door | Tile::SecretDoor
-                )
-            })
+            && !DIRS
+                .iter()
+                .any(|&(dx, dy)| self.f.tile(x as i32 + dx, y as i32 + dy).is_doorway())
+            && !self.f.gates.iter().any(|g| g.lever.at == (x, y))
+            && !self.f.barred.iter().any(|b| b.from == (x, y))
     }
 
     /// Whether a hostile spawn may stand on `(x, y)` in room `room`.
@@ -112,11 +114,11 @@ impl<'a> Placer<'a> {
             && d >= SAFE_DISTANCE
     }
 
-    /// Whether `(x, y)` can be walked (or would be, once secret doors are
-    /// found) and isn't a chest.
+    /// Whether `(x, y)` can be walked (or would be, once every door on the
+    /// floor is found and opened) and isn't a chest.
     fn passable(&self, x: i32, y: i32) -> bool {
         let t = self.f.tile(x, y);
-        (t.is_walkable() || t == Tile::SecretDoor) && !self.chest[self.idx(x as u32, y as u32)]
+        (t.is_walkable() || t.is_doorway()) && !self.chest[self.idx(x as u32, y as u32)]
     }
 
     /// Whether a chest on `(x, y)` keeps all passable tiles connected.
@@ -189,14 +191,35 @@ impl<'a> Placer<'a> {
         }
     }
 
+    /// How many chests each room gets, and then the chests. A vault's is
+    /// one of the floor's ordinary chests kept behind a gate, not one more:
+    /// for each vault, one room that would have had a chest goes without,
+    /// while there is one.
     fn place_chests(&mut self) {
-        for room in 0..self.f.rooms.len() {
-            let r = self.f.rooms[room];
-            let count = if r.secret {
-                SECRET_CHESTS
-            } else {
-                u32::from(self.rng.range(1, CHEST_ONE_IN) == 1)
-            };
+        let f = self.f;
+        let vault = |room: usize| f.gates.iter().any(|g| g.vault == Some(room));
+        let mut counts: Vec<u32> = (0..f.rooms.len())
+            .map(|room| {
+                if f.rooms[room].secret {
+                    SECRET_CHESTS
+                } else if vault(room) {
+                    VAULT_CHESTS
+                } else {
+                    u32::from(self.rng.range(1, CHEST_ONE_IN) == 1)
+                }
+            })
+            .collect();
+        for _ in 0..(0..f.rooms.len()).filter(|&room| vault(room)).count() {
+            let with: Vec<usize> = (0..f.rooms.len())
+                .filter(|&room| !f.rooms[room].secret && !vault(room) && counts[room] > 0)
+                .collect();
+            if with.is_empty() {
+                break;
+            }
+            counts[with[self.rng.index(with.len())]] -= 1;
+        }
+        for (room, count) in counts.into_iter().enumerate() {
+            let r = f.rooms[room];
             for _ in 0..count {
                 self.place_chest(&r);
             }
@@ -308,12 +331,9 @@ pub(crate) fn prowl(f: &Floor, (x, y): (u32, u32)) -> Vec<(u32, u32)> {
                 && clear_of(sub_boss, tx, ty)
                 && steps != NONE
                 && steps >= SAFE_DISTANCE
-                && !DIRS.iter().any(|&(dx, dy)| {
-                    matches!(
-                        f.tile(tx as i32 + dx, ty as i32 + dy),
-                        Tile::Door | Tile::SecretDoor
-                    )
-                })
+                && !DIRS
+                    .iter()
+                    .any(|&(dx, dy)| f.tile(tx as i32 + dx, ty as i32 + dy).is_doorway())
         })
         .collect();
     tiles.sort_by_key(|&(tx, ty)| (tx.abs_diff(x).pow(2) + ty.abs_diff(y).pow(2), ty, tx));
