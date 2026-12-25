@@ -115,6 +115,11 @@ pub fn samples() -> Vec<Summary> {
         saved_at,
         permadeath: true,
     };
+    // One whom death is not the end of.
+    let undying = |s: Summary| Summary {
+        permadeath: false,
+        ..s
+    };
     in_order(vec![
         save(
             "sample-1",
@@ -126,7 +131,7 @@ pub fn samples() -> Vec<Summary> {
             97,
             ago(40 * 60),
         ),
-        save(
+        undying(save(
             "sample-2",
             "Ulf",
             Class::Barbarian,
@@ -135,7 +140,7 @@ pub fn samples() -> Vec<Summary> {
             61,
             14,
             ago(3 * 24 * 3600),
-        ),
+        )),
         save(
             "sample-3",
             "Senna",
@@ -146,7 +151,7 @@ pub fn samples() -> Vec<Summary> {
             48,
             ago(26 * 3600),
         ),
-        save(
+        undying(save(
             "sample-4",
             "Ilvane",
             Class::Mage,
@@ -155,7 +160,7 @@ pub fn samples() -> Vec<Summary> {
             12_650,
             203,
             ago(5 * 60),
-        ),
+        )),
         save(
             "sample-5",
             "Orrin",

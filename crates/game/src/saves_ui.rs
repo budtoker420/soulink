@@ -9,10 +9,12 @@
 //! Under the game's name, the list: a heading for each class that has any
 //! characters, and a row for each character with its class emblem, its
 //! name, level and class, where it waits, the coin in its purse, the
-//! enemies it has slain and how long ago it was played. The list scrolls
-//! when it does not fit. Under it two plates: New character and Quit. The
-//! status bar says more of what is selected or under the mouse, and asks
-//! before a character is deleted.
+//! enemies it has slain and how long ago it was played. A character whom
+//! death is not the end of has [`NO_PERMADEATH`] in small letters after its
+//! name; the others, who are the rule, have nothing. The list scrolls when
+//! it does not fit. Under it two plates: New character and Quit. The status
+//! bar says more of what is selected or under the mouse, and asks before a
+//! character is deleted.
 //!
 //! Up and Down run through the characters and then the two plates; Enter
 //! takes what is selected. Delete or X asks to delete the character
@@ -216,6 +218,10 @@ pub const CONFIRM_LINE: &str = "Enter deletes, Esc keeps, or click the X again";
 pub const NO_CHARACTERS: &str = "No characters yet";
 pub const NO_CHARACTERS_HINT: &str = "Begin one with New character";
 
+/// What a row says after the name of a character whom death is not the end
+/// of ([`Summary::permadeath`] is off).
+pub const NO_PERMADEATH: &str = "No permadeath";
+
 /// The key hints, and a shorter line for a small window.
 pub const SAVES_HINTS: &str =
     "Up/Down choose   Enter select   Del/X delete   Click to choose, twice to select";
@@ -237,6 +243,9 @@ const EMBLEM_U: f32 = 2.0;
 const EMBLEM_AT: f32 = 4.0;
 /// Where a row's name and the line under it start.
 const TEXT_X: f32 = 52.0;
+/// The air between what comes first on either of those lines and what
+/// follows it.
+const TEXT_GAP: f32 = 14.0;
 /// The delete mark at the end of the selected row, and the room after it.
 const MARK: f32 = 20.0;
 const MARK_PAD: f32 = 10.0;
@@ -348,6 +357,25 @@ impl SavesLayout {
             line1: r.y + 4.0 * k,
             line2: r.y + 26.0 * k,
         }
+    }
+
+    /// The top line of `s`'s row, whose pieces are `p`: its name, cut down
+    /// if it must be, and where [`NO_PERMADEATH`] goes after it if death is
+    /// not the end of them. The name gives way, never the words after it.
+    fn name_line(&self, p: &RowLayout, s: &Summary) -> (String, Option<Rect>) {
+        let (body, small) = (self.frame.body(), self.frame.small());
+        let room = p.text_right - p.text_x;
+        if s.permadeath {
+            return (body.fit(&s.name, room), None);
+        }
+        let gap = TEXT_GAP * self.frame.k();
+        let w = small.width(NO_PERMADEATH);
+        let name = body.fit(&s.name, room - gap - w);
+        // Both stand on one line: capitals stand on the seventh row of the
+        // font's nine.
+        let y = p.line1 + 7.0 * (body.scale - small.scale) as f32;
+        let x = p.text_x + body.width(&name) + gap;
+        (name, Some(Rect::new(x, y, w, small.height())))
     }
 
     /// The row on show for save `i`, with the list scrolled by `scroll`.
@@ -804,9 +832,9 @@ fn draw_heading_row(l: &SavesLayout, ui: &mut Ui, r: Rect, class: Class) {
     );
 }
 
-/// One saved character: the class emblem, the name, the level and class
-/// and where it waits, then the purse, the enemies slain and when it was
-/// played. `mark` is the delete mark on the selected row: lit while the
+/// One saved character: the class emblem, the name and whether death is not
+/// the end of it, the level and class and where it waits, then the purse,
+/// the enemies slain and when it was played. `mark` is the delete mark on the selected row: lit while the
 /// screen asks.
 fn draw_save_row(
     l: &SavesLayout,
@@ -830,10 +858,14 @@ fn draw_save_row(
     let (body, small, label) = (f.body(), f.small(), f.label());
     let room = p.text_right - p.text_x;
     let name_color = if picked { GOLD } else { BONE };
-    body.draw(ui, p.text_x, p.line1, name_color, &body.fit(&s.name, room));
+    let (name, spared) = l.name_line(&p, s);
+    body.draw(ui, p.text_x, p.line1, name_color, &name);
+    if let Some(at) = spared {
+        small.draw(ui, at.x, at.y, DIM_TEXT, NO_PERMADEATH);
+    }
     let first = small.fit(&level_and_class(s), room);
     small.draw(ui, p.text_x, p.line2, GOLD, &first);
-    let x = p.text_x + small.width(&first) + 14.0 * k;
+    let x = p.text_x + small.width(&first) + TEXT_GAP * k;
     let rest = small.fit(&s.at.label(), p.text_right - x);
     if !rest.is_empty() {
         small.draw(ui, x, p.line2, DIM_TEXT, &rest);
@@ -904,6 +936,8 @@ mod tests {
     use crate::save::{SAMPLE_NOW, in_order, samples};
 
     const DT: f32 = 1.0 / 60.0;
+    /// A name no row has room for.
+    const LONG_NAME: &str = "Somebody with a name that goes on and on and on and on";
     const SIZES: [(u32, u32); 6] = [
         (1280, 720),
         (1920, 1080),
@@ -1106,6 +1140,55 @@ mod tests {
         // In full at the design size.
         let f = SavesLayout::new(1280, 720).frame;
         assert_eq!(f.hints(SAVES_HINTS, SAVES_HINTS_SHORT), SAVES_HINTS);
+    }
+
+    #[test]
+    fn a_row_says_when_death_is_not_the_end_of_a_character_and_keeps_it_in_its_place() {
+        for (w, h) in SIZES {
+            let l = SavesLayout::new(w, h);
+            let k = l.frame.k();
+            let (body, small) = (l.frame.body(), l.frame.small());
+            for name in ["Ulf", "Morwen", "Eight ch", "Twelve chars", LONG_NAME] {
+                let mut s = samples()[0].clone();
+                s.name = name.to_string();
+                for &r in &l.list.rows {
+                    let p = l.row(r);
+                    let room = p.text_right - p.text_x;
+                    // One whom death is the end of has the line to its name.
+                    s.permadeath = true;
+                    assert_eq!(l.name_line(&p, &s), (body.fit(name, room), None));
+                    s.permadeath = false;
+                    let (said, at) = l.name_line(&p, &s);
+                    let at = at.expect("the words are there");
+                    assert_eq!((at.w, at.h), (small.width(NO_PERMADEATH), small.height()));
+                    // In the row, after the name, short of the purse's
+                    // column and over the line below.
+                    assert!(r.encloses(&at), "{w}x{h}: {name}");
+                    assert!(p.text_x + body.width(&said) + TEXT_GAP * k <= at.x);
+                    assert!(at.right() <= p.text_right, "{w}x{h}: {name}");
+                    assert!(at.y >= p.line1 && at.bottom() <= p.line2, "{w}x{h}");
+                    // A name of eight letters is whole beside it (the game's
+                    // own have six at most), and one of twelve at the design
+                    // size and up.
+                    if name.len() <= 8 || (w >= 1280 && name != LONG_NAME) {
+                        assert_eq!(said, name, "{w}x{h}");
+                    }
+                }
+            }
+            // The words are all that sets one row apart from the other.
+            let quads = |permadeath: bool| {
+                let mut s = samples()[0].clone();
+                s.permadeath = permadeath;
+                let mut ui = Ui::new(w, h);
+                draw_save_row(&l, &mut ui, l.list.rows[1], &s, SAMPLE_NOW, false, None);
+                ui.quad_count()
+            };
+            let letters = NO_PERMADEATH.chars().filter(|c| *c != ' ').count();
+            assert_eq!(quads(false), quads(true) + letters, "{w}x{h}");
+        }
+        // The samples have some of each, so a picture of them shows both.
+        assert!(samples().iter().any(|s| s.permadeath));
+        assert!(samples().iter().any(|s| !s.permadeath));
     }
 
     #[test]
@@ -1492,7 +1575,7 @@ mod tests {
         let mut odd = samples();
         odd[0].currency = u64::MAX;
         odd[0].kills = u32::MAX;
-        odd[0].name = "Somebody with a name that goes on and on and on and on".into();
+        odd[0].name = LONG_NAME.into();
         odd[0].saved_at = 0;
         for (w, h) in SIZES {
             let mut ui = Ui::new(w, h);
