@@ -920,7 +920,7 @@ once, and leaves the character stronger for some minutes after.
   | Comes | alone | 2 or 3 together | alone | alone |
   | Experience | 16 | 6 each | 12 | 16 |
   | Coin | 2 to 5, 2 times in 5 | 1 to 5, 16 in 100 each | 1 to 5, 2 in 5 | 2 to 6, 1 in 2 |
-  | Its trick | A shield | Circles and darts | Lobs fire | A hook and chain |
+  | Its trick | A shield | Circles and darts | Lobs fire, and blinks | A hook and chain |
 
   - **The Wight's shield.** A dead man-at-arms who has not put his shield
     down. While it is up, a blow, an arrow, a bolt or a blast that comes at
@@ -972,6 +972,29 @@ once, and leaves the character stronger for some minutes after.
     its first for half a second and up to 1.2 s more. A walk from the
     moment its aim locks gets clear of the landing. In reach, it claws.
     Fire and gobs in the air are not kept in a save.
+  - **The Imp's blink** (Rumpos's idea). It will not be run down or shot
+    if it can help it. When whoever it is fighting, the player or one of
+    theirs, comes within 1.8 tiles of it in its sight, or a shot of the
+    player's is 0.3 s from reaching it, it gathers itself for 0.25 s,
+    facing them, and is gone: out again that instant somewhere else,
+    facing them, with nothing of it seen on the way. A blow that staggers
+    it in that quarter second stops it, and a shot loosed from nearer than
+    it takes to go lands first. It comes out on open floor 3.5 to 6 tiles
+    from the one it fled and no nearer the player than 3.5, in the sight
+    of the one it fled, with room for its body clear of walls, chests,
+    props and other bodies, 2 tiles or more from where it stood, and
+    somewhere the player could walk to: never behind a locked door or in
+    a room not yet found. Of the places that will do it takes one behind
+    the player's back (more than about 107 degrees round from the way
+    they face) if there is any; which of them is for its own seed to
+    say, so the same fight goes the same way twice. With nowhere to come
+    out it stays, backs off and claws as before, and looks again half a
+    second later. Where it comes out it is spent for 0.35 s, and its next
+    lob is then no more than half a second off, however long it had left
+    to wait. It cannot blink again for 6 s: that is when it is run down or
+    shot. It blinks only while it is making for someone: not in the middle
+    of a lob or a claw, nor reeling, nor lost in smoke. What ails it,
+    poison or a Death Mark, goes with it.
   - **The Gaoler's hook.** Close to, a slow heavy cut. At a player in sight
     2.5 to 6.5 tiles off, with a clear line to them, he whirls a hook on a
     chain for 0.85 s, following them for the first 85% of it, and throws

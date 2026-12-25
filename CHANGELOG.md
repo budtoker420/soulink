@@ -6,6 +6,27 @@ Each release is a heading, and under it the days its work landed on. The
 figures quoted are the ones in force when that day's work landed; the spec
 (`docs/SPEC.md`) holds the current ones.
 
+## Unreleased
+
+### 25 December 2026
+
+#### Imps blink
+
+Rumpos's idea: imps can teleport, and be a pest about it.
+
+- **An imp run down is gone.** When the player, or one of theirs, comes
+  within 1.8 tiles of an imp, it gathers itself for a quarter of a second
+  and vanishes, and is out again that instant 3.5 to 6 tiles off, in
+  sight, behind the player's back wherever there is room there, with its
+  next gob of fire no more than half a second away.
+- **And so is one shot at.** An arrow, a bolt or a bullet 0.3 s from
+  reaching it sends it off the same way, and the shot flies on through
+  where it stood. One loosed from close by gets there first.
+- **It cannot do it twice running.** It waits 6 s before it can blink
+  again, so the first rush or the first arrow is the bait and the second
+  is the kill. A blow that staggers it while it gathers itself stops it,
+  and one with nowhere to come out (a closet, a dead end) stays and claws.
+
 ## 0.2.0, pre-alpha (25 December 2026)
 
 The second release, and still a pre-alpha. Every class now has its two
