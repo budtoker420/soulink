@@ -334,14 +334,8 @@ impl Enchant {
                 range: (2, 5),
                 cap: 10,
                 grows_with_depth: false,
-                unsuited: &[
-                    Class::Barbarian,
-                    Class::Ranger,
-                    Class::Monk,
-                    Class::Apprentice,
-                    Class::Swashbuckler,
-                    Class::Rogue,
-                ],
+                // Whoever spends no mana: see [`Enchant::suits`].
+                unsuited: &[],
                 describe: |p| format!("A kill gives back {p} mana"),
             },
             Self::Thorns => &EnchantDef {
@@ -609,10 +603,11 @@ impl Enchant {
     }
 
     /// Whether `class` gets anything from it as the class is played: a bow
-    /// cannot parry, and only a Mage spends mana. The loot roll leans on
-    /// this; nothing forbids wearing the rest.
+    /// cannot parry, and mana is no use to one who spends none. The loot
+    /// roll leans on this; nothing forbids wearing the rest.
     pub fn suits(self, class: Class) -> bool {
-        !self.def().unsuited.contains(&class)
+        let of_use = self != Self::Siphoning || class.def().spends_mana;
+        of_use && !self.def().unsuited.contains(&class)
     }
 
     /// One line on what `power` of it does, ASCII, for a tooltip or the
@@ -916,6 +911,10 @@ mod tests {
                 Class::ALL.into_iter().any(|c| e.suits(c)),
                 "{e:?} suits no one"
             );
+        }
+        for c in Class::ALL {
+            let mana = c.def().spends_mana;
+            assert_eq!(Enchant::Siphoning.suits(c), mana, "{c:?}");
         }
     }
 
