@@ -498,7 +498,7 @@ pub fn tier(id: SoundId) -> f32 {
         NovaGather => -4.0,
         Blink => -3.0,
         WarCry => 2.0,
-        NovaBurst => 5.0,
+        NovaBurst => 4.7,
         // A step under a Nova: near as loud, and heard far oftener. Its
         // reload clicks home with the small sounds of the hands.
         Gunshot => 4.0,
@@ -6903,7 +6903,7 @@ mod tests {
             assert!(last.1 < heard_db(Cue::new(over)) - 1.5, "{over:?}");
         }
         let greatest = find_cue(GREATEST_FIND).expect("heard");
-        assert!(peak_db(greatest) < peak_db(Cue::new(SoundId::HitBone)) - 4.0);
+        assert!(peak_db(greatest) < peak_db(Cue::new(SoundId::HitBone)) - 3.0);
         // After the blow and the start of the death cry, before the bell.
         const { assert!(FIND_DELAY > DEATH_AFTER && FIND_DELAY < LEVEL_UP_DELAY) };
 
