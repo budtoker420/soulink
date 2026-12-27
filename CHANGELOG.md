@@ -6,7 +6,11 @@ Each release is a heading, and under it the days its work landed on. The
 figures quoted are the ones in force when that day's work landed; the spec
 (`docs/SPEC.md`) holds the current ones.
 
-## Unreleased
+## 0.5.2, pre-alpha (27 December 2026)
+
+The seventh release, and still a pre-alpha. It is all about sound: blows land
+harder, creatures and the ground are heard, and the menus and chests no longer
+pop. How the game plays has not changed.
 
 ### 27 December 2026
 
@@ -22,7 +26,7 @@ figures quoted are the ones in force when that day's work landed; the spec
   are heard: bones, claws, boots and a giant's tread, so what is behind you
   can be heard coming. A body falls when it dies.
 - **Your own footsteps follow the ground**: stone, boards, cave grit, burnt
-  rock and [Town]'s cobbles. Plate, mail and leather shift as you walk, and
+  rock and the town's cobbles. Plate, mail and leather shift as you walk, and
   more in a dodge.
 - **Your heart is heard below 30% health**, faster the nearer you are to
   death.
