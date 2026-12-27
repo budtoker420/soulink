@@ -1,18 +1,22 @@
 //! Things smashed: old wood cracking, splitting and clattering down, an urn
 //! bursting into shards, and the dull knock of a blow on wood that holds.
 //!
-//! Dark and dry like the rest. Wood is a bank of short board modes, fired
-//! clay a few stiff, ringing ones; contact and grit are pink noise in steep
-//! bands, the tearing of fibres a crackle of tiny breaks ringing the split
-//! wood. Nothing reaches past [`CEILING`].
+//! Smashing a thing has to feel good every time: a crack at the front that
+//! is over in milliseconds, one thick crunch of a body under it, and then
+//! its pieces coming down when they please. Wood is a bank of short board
+//! modes, fired clay a few stiff, ringing ones; contact and grit are pink
+//! noise in steep bands, the tearing of fibres a crackle of tiny breaks
+//! ringing the split wood. Nothing but the crack reaches past [`CEILING`].
 
 use std::f32::consts::TAU;
 
 use super::materials::WOOD;
 use crate::sound::dsp::*;
 
-/// Nothing smashed reaches past this, in Hz.
+/// Nothing smashed but the crack of it reaches past this, in Hz.
 const CEILING: f32 = 7000.0;
+/// Nor the crack past this.
+const CRACK_CEILING: f32 = 11_000.0;
 
 /// Ratios of a fired-clay shell's first modes: thin and stiff, spread wide,
 /// so a whole urn tocks and a shard of it pings.
@@ -22,7 +26,7 @@ const SHELL: [f32; 5] = [1.0, 1.47, 2.09, 2.83, 3.66];
 /// the fade cannot blunt the blow, and a steep cut above `top` Hz.
 fn done(l: Layers, top: f32) -> Vec<f32> {
     let mut out = vec![0.0; samples(FADE_IN)];
-    out.extend(lowpass4(&l.buf, top.min(CEILING)));
+    out.extend(lowpass4(&l.buf, top));
     out
 }
 
@@ -144,121 +148,174 @@ fn shard(d: &mut Dice, freq: f32) -> Vec<f32> {
 
 // ----- the sounds -----------------------------------------------------------------
 
-/// Old wood smashed: the blow meeting the boards, a quick run of cracks as
-/// staves give, the fibres splintering, and the pieces clattering down on
-/// the stone, a heavy one first. Played lower for a barrel and a table,
-/// higher for a chair.
+/// Old wood smashed: a crack, and with it the whole of the thing giving at
+/// once, staves, joints and all, in one dense crunch; the fibres tearing on;
+/// and the boards coming down on the stone, heavy ones first, bouncing and
+/// rocking until the last of them lies still. Played lower for a barrel and
+/// a table, higher for a chair.
 pub(super) fn wood_smash(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
-    // The blow: a dark scuff of contact, the weight behind it, and the
-    // whole thing's hollow knock.
-    l.add(&burst(d, 0.02, 0.003, 300.0, 3500.0), 0.0, 0.6);
-    l.add(&thud(d, 130.0, 55.0, 0.05), 0.0, 0.3);
-    let f = d.vary(230.0, 0.12);
-    l.add(&board(d, f, 0.1, 0.0012, 3000.0), 0.0, 0.6);
-    // The boards cracking: a quick, uneven run of snaps, each a stave
-    // giving, higher and shorter than the body.
-    let mut at = d.range(0.004, 0.012);
+    // The crunch: the blow's weight, the hollow of the thing, and a quick
+    // run of staves giving, pressed into one.
+    let mut crunch = Layers::new();
+    crunch.add(&thud(d, 135.0, 60.0, 0.04), 0.0, 0.6);
+    let f = d.vary(215.0, 0.12);
+    crunch.add(&board(d, f, 0.12, 0.0012, 3000.0), 0.0, 1.0);
+    crunch.add(&burst(d, 0.12, 0.03, 350.0, 3000.0), 0.0, 1.3);
+    let mut at = d.range(0.003, 0.01);
     let mut gain = 1.0;
-    for _ in 0..d.int(3, 5) {
-        let f = d.range(500.0, 1100.0);
-        l.add(&board(d, f, 0.045, 0.0004, 5000.0), at, gain);
-        l.add(&burst(d, 0.008, 0.0012, 900.0, 4500.0), at, gain * 0.6);
-        at += d.range(0.006, 0.022);
-        gain *= d.range(0.7, 0.9);
+    for _ in 0..d.int(4, 6) {
+        let f = d.range(430.0, 1050.0);
+        crunch.add(&board(d, f, 0.05, 0.0004, 5000.0), at, gain);
+        crunch.add(&burst(d, 0.012, 0.002, 700.0, 5000.0), at, 0.7 * gain);
+        at += d.range(0.006, 0.026);
+        gain *= d.range(0.75, 0.95);
+    }
+    drive(&mut crunch.buf, 2.6);
+    l.add(&crunch.buf, 0.0, 1.0);
+    l.add(&snap(d, 0.0018, 900.0, 11_000.0), 0.0, 0.55);
+    // Now and then a stave holds out, and goes with a crack of its own.
+    if d.chance(0.5) {
+        let (at, f) = (d.range(0.06, 0.12), d.range(600.0, 1100.0));
+        l.add(&board(d, f, 0.045, 0.0004, 5500.0), at, 0.5);
+        l.add(&snap(d, 0.0014, 1200.0, 9000.0), at, 0.4);
     }
     // The splintering: fibres tearing apart, thick at first, thinning.
-    let tear = d.range(0.25, 0.35);
+    let tear = d.range(0.22, 0.34);
     let res = [
         d.range(650.0, 900.0),
         d.range(1250.0, 1700.0),
-        d.range(2100.0, 2800.0),
+        d.range(2100.0, 2900.0),
     ];
-    l.add(&splinter(d, tear, 500.0, 40.0, &res), 0.01, 0.55);
-    // A heavy stave landing, then the lighter pieces clattering after it,
-    // some bouncing close together, some apart.
-    let mut at = d.range(0.12, 0.18);
-    let f = d.vary(200.0, 0.1);
-    l.add(&board(d, f, 0.08, 0.002, 2000.0), at, 0.4);
-    l.add(&thud(d, 110.0, 60.0, 0.03), at, 0.12);
-    let mut gain = 0.45;
-    for _ in 0..d.int(6, 9) {
-        at += if d.chance(0.35) {
-            d.range(0.012, 0.03)
-        } else {
-            d.range(0.04, 0.09)
-        };
-        let f = d.range(260.0, 750.0);
-        let g = gain * d.range(0.6, 1.0);
-        l.add(&piece(d, f), at, g);
-        gain *= d.range(0.75, 0.9);
+    let mut fibres = splinter(d, tear, 620.0, 50.0, &res);
+    drive(&mut fibres, 1.6);
+    l.add(&fibres, 0.008, 0.7);
+    // The heavy boards landing, each with its own weight.
+    let mut at = d.range(0.13, 0.2);
+    let mut gain = d.range(0.5, 0.65);
+    for _ in 0..d.int(2, 3) {
+        let mut slap = Layers::new();
+        let f = d.range(150.0, 260.0);
+        slap.add(&board(d, f, 0.09, 0.0016, 2600.0), 0.0, 1.0);
+        slap.add(&thud(d, 112.0, 65.0, 0.025), 0.0, 0.3);
+        slap.add(&burst(d, 0.03, 0.006, 250.0, 2500.0), 0.0, 0.5);
+        drive(&mut slap.buf, 1.8);
+        l.add(&slap.buf, at, gain);
+        at += d.range(0.09, 0.2);
+        gain *= d.range(0.5, 0.8);
     }
-    done(l, 5000.0)
+    // The lighter pieces clattering after, some bouncing close together,
+    // some apart, one or two rocking to a stop.
+    let last = d.range(0.5, 0.78);
+    let mut at = d.range(0.1, 0.16);
+    let mut gain = 0.5;
+    while at < last {
+        let f = d.range(260.0, 900.0);
+        let g = gain * d.range(0.45, 1.0);
+        if d.chance(0.3) {
+            let mut gap = d.range(0.03, 0.05);
+            let mut t = at;
+            for k in 0..d.int(2, 4) {
+                l.add(&piece(d, f), t, g * 0.75f32.powi(k as i32));
+                t += gap;
+                gap *= 0.75;
+            }
+        } else {
+            l.add(&piece(d, f), at, g);
+        }
+        at += d.range(0.02, 0.11);
+        gain *= d.range(0.8, 0.95);
+    }
+    done(l, CRACK_CEILING)
 }
 
 /// An urn shattering: a sharp crack of the shell and the hollow of it
-/// knocked out, a spray of cracks as it comes apart, the big pieces
-/// clunking down and the small shards skittering after on the stone.
+/// knocked out in one, a spray of cracks as it comes apart, the big pieces
+/// clunking down and the small shards skittering off across the stone.
 pub(super) fn clay_smash(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
-    // The crack: hard contact, the whole shell's tock, the air inside it.
-    l.add(&burst(d, 0.01, 0.0012, 1200.0, 6000.0), 0.0, 0.35);
-    let f = d.vary(850.0, 0.1);
-    l.add(&shell(d, f, 0.05, 0.0003), 0.0, 1.0);
-    let f = d.vary(300.0, 0.1);
-    let hollow = modal(&tap(d, 0.002, 1200.0), &[(f, 0.05, 1.0)], 0.1);
-    l.add(&hollow, 0.0, 0.3);
-    l.add(&thud(d, 160.0, 90.0, 0.018), 0.0, 0.15);
-    // It bursts: a few more cracks as it comes apart.
-    for _ in 0..d.int(3, 5) {
-        let (at, f) = (d.range(0.002, 0.025), d.range(900.0, 1600.0));
-        let g = d.range(0.4, 0.7);
-        l.add(&shell(d, f, 0.03, 0.00015), at, g);
+    // It bursts: the whole shell's tock, the air inside it, and a few more
+    // cracks right behind the first.
+    let mut shatter = Layers::new();
+    let f = d.vary(800.0, 0.1);
+    shatter.add(&shell(d, f, 0.06, 0.0003), 0.0, 1.0);
+    let f = d.vary(270.0, 0.1);
+    let hollow = modal(&tap(d, 0.002, 1200.0), &[(f, 0.07, 1.0)], 0.1);
+    shatter.add(&hollow, 0.0, 0.5);
+    shatter.add(&thud(d, 165.0, 85.0, 0.025), 0.0, 0.2);
+    shatter.add(&burst(d, 0.08, 0.016, 500.0, 5000.0), 0.0, 0.8);
+    for _ in 0..d.int(4, 7) {
+        let (at, f) = (d.range(0.002, 0.035), d.range(900.0, 1900.0));
+        let g = d.range(0.4, 0.8);
+        shatter.add(&shell(d, f, 0.035, 0.00015), at, g);
     }
+    drive(&mut shatter.buf, 2.4);
+    l.add(&shatter.buf, 0.0, 1.0);
+    l.add(&snap(d, 0.0018, 1500.0, 11_000.0), 0.0, 0.7);
     // The big pieces clunking down.
-    let mut at = d.range(0.05, 0.09);
-    for _ in 0..d.int(2, 3) {
-        let f = d.range(700.0, 1200.0);
-        let g = d.range(0.45, 0.65);
-        l.add(&shell(d, f, 0.06, 0.0003), at, g);
-        at += d.range(0.03, 0.07);
+    let mut at = d.range(0.07, 0.12);
+    for _ in 0..d.int(2, 4) {
+        let f = d.range(600.0, 1100.0);
+        let g = d.range(0.35, 0.6);
+        l.add(&shell(d, f, 0.07, 0.0003), at, g);
+        l.add(&burst(d, 0.012, 0.002, 400.0, 3000.0), at, 0.4 * g);
+        at += d.range(0.04, 0.11);
     }
-    // The shards skittering: thick at first, thinning out.
-    let mut at = d.range(0.06, 0.1);
-    let mut gain = 0.55;
-    for _ in 0..d.int(12, 16) {
-        let f = d.range(1600.0, 3600.0);
-        let g = gain * d.range(0.5, 1.0);
+    // The shards skittering: thick at first, thinning out, the odd one
+    // spinning on its edge until it drops.
+    let last = d.range(0.42, 0.68);
+    let mut at = d.range(0.05, 0.09);
+    let mut gain = 0.5;
+    while at < last {
+        let f = d.range(1500.0, 3800.0);
+        let g = gain * d.range(0.4, 1.0);
         l.add(&shard(d, f), at, g);
         at += if d.chance(0.45) {
-            d.range(0.006, 0.02)
+            d.range(0.005, 0.02)
         } else {
-            d.range(0.025, 0.06)
+            d.range(0.022, 0.07)
         };
-        gain *= d.range(0.85, 0.95);
+        gain *= d.range(0.87, 0.97);
+    }
+    if d.chance(0.6) {
+        let (mut at, f) = (d.range(0.25, 0.35), d.range(1700.0, 2600.0));
+        let mut gap = d.range(0.035, 0.045);
+        while gap > 0.009 {
+            l.add(&shard(d, f), at, 0.16);
+            at += gap;
+            gap *= 0.84;
+        }
     }
     // The grit under it all, soft and short.
-    let mut grit = band4(&pink(d, samples(0.35)), 900.0, 3500.0);
-    shape(&mut grit, |t| bump(t, 0.0, 0.05, 0.35));
-    l.add(&grit, 0.05, 0.08);
-    done(l, CEILING)
+    let grit = grains(d, 0.4, 260.0, (900.0, 4200.0), 0.0015, |t| {
+        bump(t, 0.0, 0.05, 0.4)
+    });
+    l.add(&grit, 0.02, 0.2);
+    done(l, CRACK_CEILING)
 }
 
-/// A blow on old wood that holds: a dull, short knock with the weight of
-/// it under, and a loose joint rattling once.
+/// A blow on old wood that holds: a short thick knock with the weight of it
+/// under, the face of the board cracking a little, and a loose joint
+/// rattling once.
 pub(super) fn wood_knock(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
-    let f = d.vary(240.0, 0.1);
-    l.add(&board(d, f, 0.08, 0.002, 2200.0), 0.0, 1.0);
-    // The face of the board under the blow, higher and gone at once.
-    let f = d.range(520.0, 640.0);
-    l.add(&board(d, f, 0.025, 0.0012, 2200.0), 0.0, 0.35);
-    l.add(&thud(d, 120.0, 65.0, 0.025), 0.0, 0.15);
-    l.add(&burst(d, 0.015, 0.003, 300.0, 2000.0), 0.0, 0.4);
-    let (f, at) = (d.range(330.0, 480.0), d.range(0.03, 0.06));
-    let g = d.range(0.2, 0.35);
-    l.add(&board(d, f, 0.04, 0.0015, 1800.0), at, g);
-    done(l, 2500.0)
+    let mut body = Layers::new();
+    let f = d.vary(225.0, 0.1);
+    body.add(&board(d, f, 0.1, 0.0016, 2600.0), 0.0, 1.0);
+    let f = d.range(520.0, 680.0);
+    body.add(&board(d, f, 0.03, 0.001, 3500.0), 0.0, 0.5);
+    body.add(&thud(d, 125.0, 70.0, 0.025), 0.0, 0.32);
+    body.add(&burst(d, 0.025, 0.005, 300.0, 2200.0), 0.0, 0.5);
+    drive(&mut body.buf, 2.2);
+    l.add(&body.buf, 0.0, 1.0);
+    l.add(&snap(d, 0.001, 900.0, 7000.0), 0.0, 0.25);
+    let mut at = d.range(0.035, 0.06);
+    for _ in 0..d.int(1, 3) {
+        let (f, g) = (d.range(330.0, 520.0), d.range(0.12, 0.28));
+        l.add(&board(d, f, 0.04, 0.001, 2600.0), at, g);
+        at += d.range(0.025, 0.05);
+    }
+    done(l, CEILING)
 }
 
 #[cfg(test)]
