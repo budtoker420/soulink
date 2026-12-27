@@ -78,6 +78,7 @@
 //!   and a layer's boss always. A floor pays about one and a half.
 
 use crate::{
+    bestiary::Rank,
     classes::Wearer,
     combat::{self, EnemyKind},
     enchants::{self, Enchant, Enchantment},
@@ -253,10 +254,10 @@ fn valuable_find(source: Source) -> f32 {
         Source::Chest { secret: false } => VALUABLE_CHEST,
         Source::Chest { secret: true } => VALUABLE_SECRET,
         Source::Enemy { kind, elite } => match kind.def().rank {
-            crate::bestiary::Rank::Boss => VALUABLE_BOSS,
-            crate::bestiary::Rank::SubBoss => VALUABLE_SUB_BOSS,
-            crate::bestiary::Rank::Ordinary if elite => VALUABLE_ELITE,
-            crate::bestiary::Rank::Ordinary => 0.0,
+            Rank::Boss => VALUABLE_BOSS,
+            Rank::SubBoss => VALUABLE_SUB_BOSS,
+            Rank::Ordinary if elite => VALUABLE_ELITE,
+            Rank::Ordinary => 0.0,
         },
     }
 }
@@ -324,23 +325,19 @@ const BREAKABLE_DROP_CHANCE: f32 = 0.045;
 /// scales an ordinary enemy's first chance (see [`Odds::of`]).
 fn drop_count(source: Source, thinning: f32, rng: &mut Rng) -> usize {
     let (sure, first, more): (usize, f32, &[f32]) = match source {
-        // A boss ends a layer of five floors, so it pays the most.
-        Source::Enemy {
-            kind: EnemyKind::Lord,
-            ..
-        } => (4, 0.5, &[0.2]),
-        Source::Enemy {
-            kind: EnemyKind::Brute,
-            ..
-        } => (2, 0.5, &[]),
-        Source::Enemy { elite: true, .. } => (0, ELITE_DROP_CHANCE * thinning, &[0.2]),
-        // One of a pack has its share of the chance, so a pack drops about
-        // what one enemy does.
-        Source::Enemy { kind, .. } => (
-            0,
-            ENEMY_DROP_CHANCE * kind.kill_share(false) * thinning,
-            &[],
-        ),
+        Source::Enemy { kind, elite } => match kind.def().rank {
+            // A boss ends a layer of five floors, so it pays the most.
+            Rank::Boss => (4, 0.5, &[0.2]),
+            Rank::SubBoss => (2, 0.5, &[]),
+            Rank::Ordinary if elite => (0, ELITE_DROP_CHANCE * thinning, &[0.2]),
+            // One of a pack has its share of the chance, so a pack drops
+            // about what one enemy does.
+            Rank::Ordinary => (
+                0,
+                ENEMY_DROP_CHANCE * kind.kill_share(false) * thinning,
+                &[],
+            ),
+        },
         // Floors hold several chests each (about five ordinary ones at any
         // depth, and two in every secret room: four on the first four
         // floors, rising to eight from the ninth), so a chest gives one item
@@ -388,14 +385,11 @@ fn promises_gear(source: Source) -> bool {
 /// sub-boss, rare from a boss, else any.
 fn lead_floor(source: Source) -> Rarity {
     match source {
-        Source::Enemy {
-            kind: EnemyKind::Brute,
-            ..
-        } => Rarity::Uncommon,
-        Source::Enemy {
-            kind: EnemyKind::Lord,
-            ..
-        } => Rarity::Rare,
+        Source::Enemy { kind, .. } => match kind.def().rank {
+            Rank::Boss => Rarity::Rare,
+            Rank::SubBoss => Rarity::Uncommon,
+            Rank::Ordinary => Rarity::Common,
+        },
         _ => Rarity::Common,
     }
 }
@@ -1200,7 +1194,7 @@ impl<'a> Smith<'a> {
     /// The trophy a layer's boss leaves a Big Game Hunter (see [`trophy`]).
     fn trophy(&mut self) -> Item {
         let id = self.ids.next();
-        let boss = crate::bestiary::reigning(crate::bestiary::Rank::Boss, self.depth).def();
+        let boss = crate::bestiary::reigning(Rank::Boss, self.depth).def();
         let name = format!("{} of the {}", self.rng.pick(boss.trophies), boss.name);
         let leans = self.class.primary_attributes();
         let mut rest: Vec<Attribute> = Attribute::ALL
@@ -1716,7 +1710,14 @@ mod tests {
 
     #[test]
     fn a_sub_boss_or_boss_leads_with_gear_above_its_floor() {
-        for (source, floor) in [(SUB_BOSS, Rarity::Uncommon), (BOSS, Rarity::Rare)] {
+        // Every one there is, so a new one is held to it as well.
+        for kind in EnemyKind::ALL {
+            let (floor, least) = match kind.def().rank {
+                Rank::Boss => (Rarity::Rare, 4),
+                Rank::SubBoss => (Rarity::Uncommon, 2),
+                Rank::Ordinary => continue,
+            };
+            let source = Source::Enemy { kind, elite: false };
             assert_eq!(lead_floor(source), floor);
             for depth in [0, 1, 2, 5, 10, 25, 200] {
                 let mut rng = Rng::new(depth as u64);
@@ -1724,6 +1725,7 @@ mod tests {
                 let mut at_floor = 0;
                 for _ in 0..2000 {
                     let items = roll(source, depth, Class::Barbarian, &mut rng, &mut ids);
+                    assert!(items.len() >= least, "{source:?} gave {}", items.len());
                     let lead = &items[0];
                     assert!(is_gear(lead), "{source:?} led with {}", lead.name);
                     assert!(
@@ -3102,7 +3104,7 @@ mod tests {
         // Measured over 400 floors: about 0.65 torches a floor over the
         // first layer and 0.8 deeper down, where there are more secret
         // rooms; about 0.8 lanterns over the first layer, the boss's floor
-        // giving the most, and 0.2 a floor deeper down, or nearly 0.4 on a
+        // giving the most, and 0.2 a floor deeper down, or about 0.3 on a
         // boss's.
         let mut first_layer = 0.0;
         for depth in [1, 2, 3, 4, 5, 10, 23] {

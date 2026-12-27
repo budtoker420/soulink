@@ -8,6 +8,22 @@ figures quoted are the ones in force when that day's work landed; the spec
 
 ## Unreleased
 
+### 27 December 2026
+
+#### What the deeper bosses leave
+
+- **Every boss and sub-boss pays as one.** The Bone Abbot and the Cave Troll
+  leave four to six items, the first a piece of gear of rare or better, as
+  the Lord does; the Tomb Guardian and the Broodmother leave at least two,
+  the first of uncommon or better, as the Brute does. The four of them had
+  been paying what an ordinary enemy does, and about half of the Tomb
+  Guardians and Broodmothers left nothing at all.
+- **The second and third layers are worth more for it**, by about seven
+  pieces of gear each. The Lord, the Brute and everything else leave what
+  they did.
+- **Saves** keep their format and version. One of the four still standing
+  on a saved floor pays the new way when it falls.
+
 ### 25 December 2026
 
 #### Waystones for sale
