@@ -8,7 +8,7 @@
 //! from place to place is the ground.
 
 use super::{
-    materials::PLATE,
+    materials::{CLOTH, HIDE, PLATE, chafe, heft},
     world::{SLAB, bent, dull_knock, low_thump, rub, tap},
 };
 use crate::sound::dsp::*;
@@ -62,29 +62,30 @@ pub(super) fn step_stone(d: &mut Dice) -> Vec<f32> {
 }
 
 /// The player's foot in the caves: loose wet grit pressed down into the
-/// rock, crunching under the heel and again as the foot rolls off it.
+/// rock, crunching under the heel and again as the foot rolls off it. It is
+/// stones that crunch, each with a size and a knock of its own: grit fine
+/// enough to run together is only a hiss.
 pub(super) fn step_grit(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
     let f = d.range(190.0, 250.0);
     l.add(&sole(d, f, 0.8, 0.7, 0.7), 0.0, 1.0);
     let ball = d.range(0.09, 0.125);
-    let end = ball + d.range(0.12, 0.16);
+    let end = ball + d.range(0.15, 0.19);
     // The heel presses into it, then the ball turns it over.
     let (press, turn) = (d.range(0.6, 0.9), d.range(0.7, 1.0));
     let crunch = move |t: f32| press * ad(t, 0.012, 0.03) + turn * bump(t, 0.05, ball, end);
     l.add(
-        &grains(d, end, 520.0, (1000.0, 6500.0), 0.0014, crunch),
+        &grains(d, end, 130.0, (1700.0, 4600.0), 0.004, crunch),
         0.0,
-        0.7,
+        0.6,
     );
     // The bigger bits, knocking on each other, and the wet they sit in.
     l.add(
-        &grains(d, end, 90.0, (450.0, 1300.0), 0.004, crunch),
+        &grains(d, end, 85.0, (600.0, 1700.0), 0.007, crunch),
         0.0,
-        0.4,
+        0.6,
     );
-    let wet = rub(d, end, 350.0, 1700.0, crunch);
-    l.add(&wet, 0.0, 0.2);
+    l.add(&chafe(d, end, 280.0, &HIDE, crunch), 0.0, 0.25);
     let f = f * d.range(1.05, 1.25);
     l.add(&sole(d, f, 0.4, 0.7, 0.7), ball - 0.02, d.range(0.3, 0.45));
     done(l, 8000.0)
@@ -100,13 +101,13 @@ pub(super) fn step_cinder(d: &mut Dice) -> Vec<f32> {
     let ball = d.range(0.08, 0.115);
     let end = ball + d.range(0.09, 0.13);
     let ash = rub(d, end, 250.0, 1200.0, |t| bump(t, 0.0, 0.4 * end, end));
-    l.add(&ash, 0.0, 0.3);
+    l.add(&ash, 0.0, 0.2);
     // The clinker: brittle, hollow little pieces, each with a pitch of its
     // own, most of them where the weight comes down.
     let mut at = d.range(0.002, 0.008);
     for _ in 0..d.int(9, 13) {
         let f = d.range(850.0, 3000.0);
-        let t60 = d.range(0.006, 0.016);
+        let t60 = d.range(0.012, 0.026);
         let hit = tap(d, 0.0004, 7000.0);
         let piece = modal(&hit, &[(f, t60, 1.0), (f * 1.73, 0.6 * t60, 0.6)], 0.03);
         let near = ad(at, 0.004, 0.035) + 0.8 * bump(at, 0.05, ball, end + 0.02);
@@ -114,7 +115,7 @@ pub(super) fn step_cinder(d: &mut Dice) -> Vec<f32> {
         l.add(&piece, at, gain);
         at += d.range(0.004, 0.034);
     }
-    let crumbs = grains(d, end, 160.0, (1800.0, 5500.0), 0.001, |t| {
+    let crumbs = grains(d, end, 100.0, (1500.0, 4200.0), 0.003, |t| {
         bump(t, 0.0, ball, end)
     });
     l.add(&crumbs, 0.0, 0.17);
@@ -167,8 +168,9 @@ pub(super) fn worn_plate(d: &mut Dice) -> Vec<f32> {
         at += d.range(0.02, 0.06);
         gain *= d.range(0.45, 0.8);
     }
-    let strap = rub(d, 0.14, 250.0, 1300.0, |t| bump(t, 0.0, 0.05, 0.14));
-    l.add(&strap, 0.0, 0.3);
+    let strap = chafe(d, 0.14, 260.0, &HIDE, |t| bump(t, 0.0, 0.05, 0.14));
+    l.add(&strap, 0.0, 0.2);
+    drive(&mut l.buf, 1.3);
     done(l, 5000.0)
 }
 
@@ -179,17 +181,16 @@ pub(super) fn worn_mail(d: &mut Dice) -> Vec<f32> {
     let (peak, end) = (d.range(0.03, 0.06), d.range(0.14, 0.2));
     let sway = move |t: f32| bump(t, 0.0, peak, end);
     l.add(
-        &grains(d, end, 480.0, (1900.0, 5600.0), 0.0022, sway),
+        &grains(d, end, 150.0, (1800.0, 4200.0), 0.008, sway),
         0.0,
         1.0,
     );
     l.add(
-        &grains(d, end, 120.0, (900.0, 1900.0), 0.004, sway),
+        &grains(d, end, 60.0, (950.0, 1900.0), 0.014, sway),
         0.0,
-        0.5,
+        0.7,
     );
-    let cloth = rub(d, end, 250.0, 1100.0, sway);
-    l.add(&cloth, 0.0, 0.4);
+    l.add(&chafe(d, end, 260.0, &CLOTH, sway), 0.0, 0.35);
     done(l, 6000.0)
 }
 
@@ -203,8 +204,9 @@ pub(super) fn worn_leather(d: &mut Dice) -> Vec<f32> {
     let mut creak = bent(d, end, from, to, base);
     shape(&mut creak, |t| bump(t, 0.0, 0.45 * end, end));
     l.add(&creak, 0.0, 1.0);
-    let give = rub(d, end, 250.0, 1400.0, |t| bump(t, 0.0, 0.5 * end, end));
+    let give = chafe(d, end, 240.0, &HIDE, |t| bump(t, 0.0, 0.5 * end, end));
     l.add(&give, 0.0, 0.5);
+    drive(&mut l.buf, 1.5);
     done(l, 3500.0)
 }
 
@@ -212,13 +214,14 @@ pub(super) fn worn_leather(d: &mut Dice) -> Vec<f32> {
 const LUB_DUB: f32 = 0.17;
 
 /// The player's own heart, when there is little life left: the two closing
-/// knocks of it, felt in the chest and heard in the ears. Driven, so there
-/// is something of it over 100 Hz for a small speaker to play.
+/// knocks of it, felt in the chest and heard in the ears. Muscle, not a
+/// drum: neither of them holds a note. Driven, so there is something of it
+/// over 100 Hz for a small speaker to play.
 pub(super) fn heartbeat(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
     for (at, f, tau, gain) in [(0.0, 84.0, 0.042, 1.0), (LUB_DUB, 104.0, 0.03, 0.62)] {
         let f = d.vary(f, 0.05);
-        let mut beat = glide(0.3, 1.35 * f, f, 0.03, |t| ad(t, 0.007, tau));
+        let mut beat = heft(d, 0.85 * f, 1.35 * f, 0.7 * tau);
         drive(&mut beat, 2.6);
         // The body round it, that lets nothing sharp through.
         let mut l2 = Layers::new();
