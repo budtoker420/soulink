@@ -111,7 +111,7 @@ const TIP: f32 = 0.45;
 
 /// A number from 0 to 1 for the `n`th time something happens to the thing
 /// numbered `k` of a flame with `phase`.
-fn chance(phase: f32, k: usize, n: f32, salt: f32) -> f32 {
+pub(crate) fn chance(phase: f32, k: usize, n: f32, salt: f32) -> f32 {
     let v = (phase * 12.9898 + k as f32 * 78.233 + n * 37.719 + salt * 4.581).sin() * 43_758.547;
     v - v.floor()
 }
@@ -119,7 +119,7 @@ fn chance(phase: f32, k: usize, n: f32, salt: f32) -> f32 {
 impl Flame {
     /// A card's transform: its middle foot at `at`, upright along the
     /// flame, turned to `eye`, rolled by `roll`, and scaled.
-    fn card(&self, at: Vec3, eye: Vec3, roll: f32, across: f32, tall: f32) -> Mat4 {
+    pub(crate) fn card(&self, at: Vec3, eye: Vec3, roll: f32, across: f32, tall: f32) -> Mat4 {
         let to_eye = (eye - at).normalize_or(Vec3::Z);
         // Square to the eye, or as near as may be if it looks straight
         // down the flame.
