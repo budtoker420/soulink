@@ -27,12 +27,15 @@ const BELL: [(f32, f32, f32); 9] = [
 
 /// The partials that swell in after the strike, against the strike note,
 /// in the order they come: up through the bell's own chord.
-const BLOOM: [f32; 6] = [2.0, 2.52, 3.0, 4.0, 5.04, 6.0];
+const BLOOM: [f32; 8] = [1.0, 1.5, 2.0, 2.52, 3.0, 4.0, 5.04, 6.0];
+
+/// The bell's strike note, in Hz: a G. What rings with it is tuned to it.
+pub(super) const STRIKE: f32 = 196.0;
 
 /// Seconds the whole sound lasts: it is let go after [`HOLD`] and gone by
 /// this.
-const LENGTH: f32 = 1.6;
-const HOLD: f32 = 0.85;
+const LENGTH: f32 = 2.9;
+const HOLD: f32 = 1.5;
 
 /// A soft mallet: a rounded pulse `width` seconds wide with a little grain
 /// in it, cut above `bright` Hz.
@@ -50,9 +53,16 @@ pub(super) fn mallet(d: &mut Dice, width: f32, bright: f32) -> Vec<f32> {
 
 /// One partial swelling in: a pair of sines a few hertz apart, so it
 /// shimmers, rising smoothly from `start` over `rise` seconds and then
-/// dying away with time constant `tau`.
-fn swell(freq: f32, beat: f32, start: f32, rise: f32, tau: f32) -> Vec<f32> {
-    (0..samples(LENGTH))
+/// dying away with time constant `tau`, `length` seconds of it.
+pub(super) fn swell(
+    length: f32,
+    freq: f32,
+    beat: f32,
+    start: f32,
+    rise: f32,
+    tau: f32,
+) -> Vec<f32> {
+    (0..samples(length))
         .map(|i| {
             let t = time(i);
             let u = t - start;
@@ -72,7 +82,8 @@ fn swell(freq: f32, beat: f32, start: f32, rise: f32, tau: f32) -> Vec<f32> {
 
 /// Going up a level.
 pub(super) fn level_up(d: &mut Dice) -> Vec<f32> {
-    let f = d.vary(196.0, 0.02);
+    // Hardly off its note: a rare find may ring with it (see `handling`).
+    let f = d.vary(STRIKE, 0.003);
     let mut l = Layers::new();
 
     // The bell, struck once. Every partial is doubled a hair sharp, the
@@ -86,34 +97,33 @@ pub(super) fn level_up(d: &mut Dice) -> Vec<f32> {
         partials.push((pf, t, a));
         partials.push((pf * d.range(1.002, 1.005), t * 0.9, a * 0.45));
     }
-    l.add(&modal(&hit, &partials, LENGTH), 0.0, 1.0);
+    l.add(&modal(&hit, &partials, LENGTH), 0.0, 0.9);
 
-    // The weight of it: a soft low push under the strike.
-    let push = glide(0.25, d.vary(120.0, 0.05), 70.0, 0.05, |t| {
-        ad(t, 0.004, 0.05)
-    });
-    l.add(&push, 0.0, 0.18);
+    // The weight of it: a great drum under the strike.
+    let push = glide(0.7, d.vary(125.0, 0.05), 49.0, 0.05, |t| ad(t, 0.004, 0.13));
+    l.add(&push, 0.0, 0.4);
 
-    // The bloom: the upper partials swelling in one after another, rising.
+    // The bloom: the upper partials swelling in one after another, rising,
+    // slow enough to be felt and driven until they are as thick as horns.
     let mut bloom = vec![0.0; samples(LENGTH)];
-    let mut at = d.range(0.06, 0.09);
+    let mut at = d.range(0.08, 0.12);
     for (k, &r) in BLOOM.iter().enumerate() {
-        let loud = 0.85f32.powi(k as i32) * d.vary(1.0, 0.1);
-        let beat = d.range(2.5, 5.0);
-        let rise = d.range(0.14, 0.2);
+        let loud = 0.84f32.powi(k as i32) * d.vary(1.0, 0.08);
         let part = swell(
-            f * r * d.vary(1.0, 0.003),
-            beat,
+            LENGTH,
+            f * r * d.vary(1.0, 0.002),
+            d.range(1.5, 3.5),
             at,
-            rise,
-            d.range(0.35, 0.5),
+            d.range(0.3, 0.38),
+            d.range(0.8, 1.0),
         );
         for (b, p) in bloom.iter_mut().zip(part) {
             *b += loud * p;
         }
-        at += d.range(0.055, 0.075);
+        at += d.range(0.1, 0.13);
     }
-    l.add(&bloom, 0.0, 0.6);
+    drive(&mut bloom, 1.6);
+    l.add(&bloom, 0.0, 0.9);
 
     // Let go after a moment, so it is a reward and not a toll.
     let mut out = lowpass4(&l.buf, 3500.0);
@@ -134,9 +144,9 @@ mod tests {
     use crate::sound::{analysis::measure, dsp::samples};
 
     #[test]
-    fn a_new_level_is_a_low_bell_about_a_second_long() {
+    fn a_new_level_is_a_low_bell_that_takes_its_time() {
         let m = mean(SoundId::LevelUp);
-        assert!((1.0..=2.0).contains(&m.seconds), "{m:?}");
+        assert!((2.2..=3.0).contains(&m.seconds), "{m:?}");
         // Bronze, not a chime: low and warm, and nothing hisses.
         assert!((200.0..900.0).contains(&m.centroid), "{m:?}");
         assert!(m.low > 0.1 && m.high < 0.05, "{m:?}");
@@ -147,8 +157,12 @@ mod tests {
         for v in 0..SoundId::LevelUp.variants() {
             let s = SoundId::LevelUp.render(v);
             let strike = measure(&s[..samples(0.1)]).centroid;
-            let bloom = measure(&s[samples(0.3)..samples(0.7)]).centroid;
+            let bloom = measure(&s[samples(0.7)..samples(1.2)]).centroid;
             assert!(bloom > strike * 1.15, "variant {v}: {strike} then {bloom}");
+            // It swells, and is as big at its height as when it was struck.
+            let part = |a: f32, b: f32| measure(&s[samples(a)..samples(b)]).rms;
+            let (dip, height) = (part(0.1, 0.25), part(0.4, 0.8));
+            assert!(height > dip, "variant {v}: {dip} then {height}");
         }
     }
 }

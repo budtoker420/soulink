@@ -412,7 +412,7 @@ mod tests {
         }
         // Settling down has a body's weight in it, but it opens on cloth,
         // hardly there, where a refusal and a bell open with the blow; and
-        // it is much longer than a drink.
+        // it is longer than a drink.
         let drink = mean(SoundId::Drink).seconds;
         for kind in Kind::ALL {
             let id = settling(kind);
@@ -420,7 +420,7 @@ mod tests {
                 let s = id.render(v);
                 let (opens, down) = (rms(&s, 0.0, 0.05), rms(&s, 0.4, 0.6));
                 assert!(opens < 0.1 * down, "{id:?} {v}: {opens} then {down}");
-                assert!(measure(&s).seconds > 1.35 * drink, "{id:?} {v}");
+                assert!(measure(&s).seconds > 1.05 * drink, "{id:?} {v}");
             }
         }
         // Everything is many times a refusal's length, and getting up is

@@ -101,7 +101,8 @@ pub enum SoundId {
     /// Drinking a potion.
     Drink,
     ChestOpen,
-    /// Taking an item from the floor.
+    /// Something snatched up: what the volume is judged by. (A thing taken is
+    /// heard as what it is made of, the `Handle` sounds.)
     PickUp,
     Footstep,
     /// Going down the stairs.

@@ -142,88 +142,145 @@ fn gulp(d: &mut Dice) -> Vec<f32> {
     l.buf
 }
 
+/// Drinking a potion: the cork drawn, three swallows going down one after
+/// another as the bottle empties, and a breath let out after.
 pub(super) fn drink(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
-    // The cork: a hollow pop from the neck, and the bottle's faint knock.
-    let f = d.vary(560.0, 0.1);
-    let pop = modal(
-        &tap(d, 0.0015, 3000.0),
-        &[(f, 0.035, 1.0), (f * 2.1, 0.02, 0.3)],
-        0.06,
+    // The cork: a squeak in the neck and a hollow pop.
+    let mut twist = groan(d, 0.07, 160.0, 240.0, &[(900.0, 5.0), (1900.0, 4.0)]);
+    shape(&mut twist, |t| bump(t, 0.0, 0.05, 0.07));
+    l.add(&twist, 0.0, 0.12);
+    let out = 0.07;
+    let f = d.vary(520.0, 0.1);
+    let mut pop = modal(
+        &tap(d, 0.0015, 4000.0),
+        &[(f, 0.05, 1.0), (f * 2.1, 0.03, 0.4)],
+        0.08,
     );
-    l.add(&pop, 0.0, 0.6);
+    drive(&mut pop, 2.0);
+    l.add(&pop, out, 0.75);
+    l.add(&snap(d, 0.0012, 1200.0, 9000.0), out, 0.3);
     let f = d.vary(1250.0, 0.08);
     let glass = modal(
         &tap(d, 0.001, 3500.0),
         &[(f, 0.12, 1.0), (f * 2.43, 0.07, 0.3)],
         0.2,
     );
-    l.add(&glass, 0.01, 0.1);
-    let first = d.range(0.18, 0.24);
+    l.add(&glass, out + 0.01, 0.12);
+    let first = d.range(0.3, 0.36);
     let mut at = first;
     for k in 0..3 {
-        let gain = d.range(0.75, 1.0) * (1.0 - 0.12 * k as f32);
-        l.add(&gulp(d), at, gain);
-        at += d.range(0.2, 0.3);
+        let mut swallow = gulp(d);
+        drive(&mut swallow, 2.2);
+        l.add(&swallow, at, d.range(0.85, 1.0) * (1.0 - 0.1 * k as f32));
+        // The bottle gulps too: air going up into it, higher as it empties.
+        let f = d.range(300.0, 360.0) * 1.18f32.powi(k);
+        let glug = glide(0.12, f, f * 1.7, 0.05, |t| ad(t, 0.012, 0.028));
+        l.add(&glug, at + d.range(0.09, 0.13), 0.4);
+        at += d.range(0.27, 0.34);
     }
     // The potion moving in the bottle while it is drunk, barely there.
     let span = at - first;
-    let slosh = rub(d, span, 150.0, 600.0, |t| bump(t, 0.0, 0.3 * span, span));
-    l.add(&slosh, first, 0.05);
-    // A breath let out after.
-    let after = rub(d, 0.4, 200.0, 1200.0, |t| bump(t, 0.0, 0.1, 0.4));
-    l.add(&after, at - 0.05, 0.1);
-    lowpass4(&l.buf, 3000.0)
+    let slosh = rub(d, span, 200.0, 1100.0, |t| bump(t, 0.0, 0.3 * span, span));
+    l.add(&slosh, first, 0.12);
+    // A breath let out after: it did some good.
+    let after = breath(d, 0.5, 250.0, 1300.0, |t| bump(t, 0.0, 0.12, 0.5));
+    l.add(&after, at - 0.03, 0.28);
+    let mut buf = vec![0.0; samples(FADE_IN)];
+    buf.extend(l.buf);
+    buf
 }
 
+/// Seconds into [`chest_open`] that the lid falls right back: as it is seen
+/// to (`CHEST_OPEN_TIME`).
+const LID_HOME: f32 = 0.42;
+
+/// A chest opened: the latch sprung, old hinges giving as the lid comes up,
+/// and the thud of it falling back, where it rocks and its iron rattles.
 pub(super) fn chest_open(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
-    // The latch: a small iron click, darkened.
-    let f = d.vary(1500.0, 0.08);
-    let latch = modal(
-        &tap(d, 0.0008, 4000.0),
-        &[
-            (f, 0.035, 1.0),
-            (f * 1.9, 0.025, 0.4),
-            (f * 2.7, 0.015, 0.2),
-        ],
-        0.05,
+    // The latch: two iron clacks, the tongue and the hasp.
+    let mut clack = |d: &mut Dice, f: f32, at: f32, gain: f32| {
+        let f = d.vary(f, 0.07);
+        let modes = [
+            (f, 0.06, 1.0),
+            (f * 1.59, 0.05, 0.7),
+            (f * 2.3, 0.035, 0.5),
+            (f * 3.5, 0.02, 0.3),
+        ];
+        let mut hit = modal(&tap(d, 0.0008, 7000.0), &modes, 0.08);
+        drive(&mut hit, 2.0);
+        l.add(&hit, at, gain);
+        l.add(&snap(d, 0.0012, 1500.0, 10_000.0), at, 0.5 * gain);
+    };
+    clack(d, 920.0, 0.0, 0.6);
+    let hasp = d.range(0.055, 0.075);
+    clack(d, 640.0, hasp, 0.75);
+    // The hinges: a groan of wood climbing, and the iron pins crying in it.
+    let up = hasp + 0.02;
+    let at = d.vary(LID_HOME, 0.05);
+    let long = at - up;
+    let (from, to) = (d.range(26.0, 34.0), d.range(75.0, 100.0));
+    let res = [(300.0, 4.0), (640.0, 5.0), (1180.0, 5.0)];
+    let mut hinge = groan(d, long, from, to, &res);
+    drive(&mut hinge, 2.0);
+    shape(&mut hinge, |t| bump(t, 0.0, 0.55 * long, long));
+    l.add(&hinge, up, 0.6);
+    let cry = d.range(1500.0, 1900.0);
+    let mut pins = groan(d, long, 70.0, 150.0, &[(cry, 12.0), (cry * 1.52, 10.0)]);
+    shape(&mut pins, |t| bump(t, 0.1 * long, 0.6 * long, 0.95 * long));
+    l.add(&pins, up, 0.14);
+    // The lid home against the back of the chest: the boom of the box, and
+    // the bands and the hasp shaken after it.
+    let f = d.vary(165.0, 0.08);
+    let mut lid = Layers::new();
+    lid.add(&dull_knock(d, f, &WOOD, 0.26, 0.0014, 4500.0), 0.0, 1.0);
+    lid.add(&low_thump(d, 105.0, 52.0, 0.06), 0.0, 0.35);
+    lid.add(&snap(d, 0.002, 600.0, 6000.0), 0.0, 0.3);
+    drive(&mut lid.buf, 2.2);
+    l.add(&lid.buf, at, 1.0);
+    let again = at + d.range(0.12, 0.16);
+    l.add(
+        &dull_knock(d, f * 1.3, &WOOD, 0.14, 0.002, 2500.0),
+        again,
+        0.28,
     );
-    l.add(&latch, 0.0, 0.45);
-    // The hinge: a short wooden groan as the lid swings up.
-    let (from, to) = (d.range(28.0, 36.0), d.range(70.0, 95.0));
-    let res = [(320.0, 4.0), (620.0, 5.0), (1050.0, 4.0)];
-    let mut hinge = groan(d, 0.42, from, to, &res);
-    shape(&mut hinge, |t| bump(t, 0.0, 0.18, 0.42));
-    l.add(&hinge, 0.07, 0.55);
-    // The lid falling back against the chest.
-    let at = d.vary(0.5, 0.06);
-    let f = d.vary(140.0, 0.1);
-    l.add(&dull_knock(d, f, &WOOD, 0.14, 0.004, 1300.0), at, 0.7);
-    l.add(&low_thump(d, 110.0, 60.0, 0.05), at, 0.25);
-    lowpass4(&l.buf, 3500.0)
+    let rattle = grains(d, 0.4, 60.0, (900.0, 3200.0), 0.014, |t| ad(t, 0.004, 0.13));
+    l.add(&rattle, at + 0.01, 0.35);
+    let mut sway = groan(d, 0.42, 40.0, 16.0, &res);
+    shape(&mut sway, |t| bump(t, 0.0, 0.12, 0.42));
+    l.add(&sway, at + 0.08, 0.16);
+    let mut buf = vec![0.0; samples(FADE_IN)];
+    buf.extend(l.buf);
+    buf
 }
 
+/// Something snatched up: a gloved hand closing on it, and the small solid
+/// chink of it. What the volume is judged by, so a bit of everything.
 pub(super) fn pick_up(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
-    let raw = band(&noise(d, samples(0.2)), 600.0, 5000.0);
-    let crinkle = wander(d, 0.2, 0.012);
-    let rustle: Vec<f32> = raw
-        .iter()
-        .enumerate()
-        .map(|(i, x)| x * ad(time(i), 0.004, 0.06) * crinkle[i].abs())
-        .collect();
-    l.add(&rustle, 0.0, 0.5);
-    let f = d.vary(3300.0, 0.12);
-    let clink = modal(
-        &strike(d, 0.0004, 12_000.0),
-        &[(f, 0.09, 1.0), (f * 1.53, 0.07, 0.6), (f * 2.8, 0.05, 0.3)],
-        0.12,
+    let grab = rub(d, 0.12, 250.0, 2600.0, |t| bump(t, 0.0, 0.03, 0.12));
+    l.add(&grab, 0.0, 0.5);
+    let at = d.range(0.035, 0.05);
+    l.add(&dull_knock(d, 330.0, &SLAB, 0.07, 0.002, 2600.0), at, 0.8);
+    l.add(&low_thump(d, 120.0, 70.0, 0.025), at, 0.25);
+    let f = d.vary(1450.0, 0.1);
+    let chink = modal(
+        &tap(d, 0.0006, 7000.0),
+        &[
+            (f, 0.11, 1.0),
+            (f * 1.53, 0.09, 0.7),
+            (f * 2.4, 0.06, 0.45),
+            (f * 3.4, 0.03, 0.25),
+        ],
+        0.14,
     );
-    l.add(&clink, d.range(0.03, 0.05), 0.35);
-    let pat = breath(d, 0.05, 60.0, 700.0, |t| ad(t, 0.002, 0.02));
-    l.add(&pat, 0.06, 0.35);
-    l.buf
+    l.add(&chink, at, 0.7);
+    l.add(&snap(d, 0.0012, 1500.0, 10_000.0), at, 0.4);
+    drive(&mut l.buf, 2.0);
+    let mut buf = vec![0.0; samples(FADE_IN)];
+    buf.extend(l.buf);
+    buf
 }
 
 /// One step on stone: the heel's soft knock with the weight under it, a
@@ -551,7 +608,7 @@ mod tests {
     #[test]
     fn the_world_is_dark_and_dry() {
         // Nothing hisses: almost nothing above 2 kHz anywhere but the
-        // pick-up's clink.
+        // pick-up's clink, and the instant a latch or a lid strikes.
         for id in [
             SoundId::Stairs,
             SoundId::SecretDoor,
@@ -560,7 +617,7 @@ mod tests {
             SoundId::Deny,
         ] {
             let m = mean(id);
-            assert!(m.high < 0.02, "{id:?}: above 2 kHz {}", m.high);
+            assert!(m.high < 0.03, "{id:?}: above 2 kHz {}", m.high);
         }
         // The door is stone on stone, mostly rumble.
         let door = mean(SoundId::SecretDoor);
@@ -580,6 +637,20 @@ mod tests {
         let top = measure(s).peak;
         let at = s.iter().position(|x| x.abs() >= 0.999 * top);
         at.unwrap() as f32 / samples(1.0) as f32
+    }
+
+    #[test]
+    fn a_chest_s_lid_is_heard_falling_back_as_it_is_seen_to() {
+        let m = mean(SoundId::ChestOpen);
+        assert!((0.7..1.4).contains(&m.seconds), "{m:?}");
+        for v in 0..SoundId::ChestOpen.variants() {
+            let s = SoundId::ChestOpen.render(v);
+            // The latch answers the hand at once.
+            assert!(rms(&s, 0.0, 0.05) > 0.05, "variant {v}");
+            let home = peak_at(&s);
+            let seen = crate::combat::CHEST_OPEN_TIME;
+            assert!((home - seen).abs() < 0.06, "variant {v}: {home}");
+        }
     }
 
     #[test]
