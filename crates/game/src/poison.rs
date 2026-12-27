@@ -18,7 +18,7 @@ use engine::glam::Vec2;
 
 use crate::{
     classes::Class,
-    combat::{Enemy, Event, Fighter, Told, When, line_of_sight},
+    combat::{Enemy, Event, Fighter, Told, When, line_of_sight, rules::Twist},
     derived,
     enchants::{CONTAGION_RADIUS, Enchant},
     grid::TileGrid,
@@ -110,21 +110,27 @@ impl Ails {
         self.0[what as usize].take()
     }
 
-    /// Gives one more dose of `what`, worth `strength` health a second. It
-    /// adds to what is there, in time and in strength, up to the row's
-    /// limits; a weak dose never thins a strong one. Nothing comes of a dose
-    /// of no strength.
+    /// Gives one more dose, growing by as many as the row says.
+    #[cfg(test)]
     pub fn dose(&mut self, what: Lasting, strength: f32) {
+        self.dose_to(what, strength, what.def().doses);
+    }
+
+    /// Gives one more dose of `what`, worth `strength` health a second. It
+    /// adds to what is there, in time up to the row's limit and in strength
+    /// up to `doses` of them; a weak dose never thins a strong one. Nothing
+    /// comes of a dose of no strength.
+    fn dose_to(&mut self, what: Lasting, strength: f32, doses: f32) {
         if !strength.is_finite() || strength <= 0.0 {
             return;
         }
         let def = what.def();
-        let most = def.doses * strength;
+        let most = doses * strength;
         let slot = &mut self.0[what as usize];
         *slot = Some(match *slot {
             None => Ail {
                 strength,
-                share: 1.0 / def.doses,
+                share: 1.0 / doses,
                 left: def.first,
                 next: def.every,
             },
@@ -266,6 +272,10 @@ pub fn tick(enemies: &mut [Enemy], fighter: &mut Fighter, dt: f32, events: &mut 
                 Lasting::Bleed => blood += health,
             }
         });
+        if poison > 0.0 && enemy.is_staggered() && fighter.has(Twist::Festering) {
+            fighter.tell(Twist::Festering, Some(enemy.pos), events);
+            toll += poison * (FESTER - 1.0);
+        }
         if toll <= 0.0 {
             continue;
         }
@@ -291,6 +301,23 @@ pub fn tick(enemies: &mut [Enemy], fighter: &mut Fighter, dt: f32, events: &mut 
     }
 }
 
+impl Fighter {
+    /// Gives `enemy` a dose of `what` worth `strength`, as many of them as
+    /// its row says counting, or [`LONG_DOSES`] of poison with Long Goodbye.
+    pub fn dose(&self, enemy: &mut Enemy, what: Lasting, strength: f32, events: &mut Vec<Event>) {
+        let few = what.def().doses;
+        let long = what == Lasting::Poison && self.has(Twist::LongGoodbye);
+        let was = enemy.ails.get(what).map_or(0.0, |on| on.strength);
+        let doses = if long { LONG_DOSES } else { few };
+        enemy.ails.dose_to(what, strength, doses);
+        let on = enemy.ails.get(what);
+        // Told of from the first dose past what anyone's would hold.
+        if long && on.is_some_and(|on| on.strength > was && on.share * doses > few + 1e-3) {
+            self.tell(Twist::LongGoodbye, Some(enemy.pos), events);
+        }
+    }
+}
+
 /// Lands a dose of the player's venom on `enemy` (more than one for the
 /// first blow after a Shadowstep, see [`Fighter::doses`]), if there is any
 /// on their weapon and the enemy lived through the blow that carried it, and
@@ -307,7 +334,7 @@ pub fn envenom(fighter: &mut Fighter, enemy: &mut Enemy, events: &mut Vec<Event>
         dose *= COATING;
     }
     for _ in 0..fighter.doses() {
-        enemy.ails.dose(Lasting::Poison, dose);
+        fighter.dose(enemy, Lasting::Poison, dose, events);
     }
     let share = enemy.ails.get(Lasting::Poison).map_or(0.0, |on| on.share);
     events.push(Event::Poisoned {
@@ -320,6 +347,10 @@ pub fn envenom(fighter: &mut Fighter, enemy: &mut Enemy, events: &mut Vec<Event>
 /// Health a second one dose takes, as a share of the damage per second the
 /// weapon deals before any attribute: a fifth of it with all the doses on.
 pub const DOSE: f32 = 0.04;
+/// How many doses poison grows by for one with Long Goodbye.
+pub const LONG_DOSES: f32 = 8.0;
+/// How many times as hard poison bites the staggered for one with Festering.
+pub const FESTER: f32 = 3.0;
 /// How many times as strong a dose is off a blade coated from a Venom Vial.
 pub const COATING: f32 = 2.0;
 /// How many hits a Venom Vial coats a blade for.
@@ -442,6 +473,55 @@ mod tests {
         assert_eq!(e.ails, Ails::default());
         let bites = |ev: &&Event| matches!(ev, Event::PoisonBit { .. });
         assert_eq!(events.iter().filter(bites).count(), 1);
+    }
+
+    #[test]
+    fn festering_poison_bites_the_staggered_three_times_as_hard() {
+        // What two seconds of poison worth 2 a second take.
+        let took = |key: Option<&str>, reeling: bool, what: Lasting| {
+            let mut fighter = Fighter::default();
+            fighter.take_rules(key.into_iter().flat_map(crate::training::rules_of));
+            let mut e = brute();
+            if reeling {
+                e.mind = Mind::Staggered {
+                    t: 0.0,
+                    length: 10.0,
+                };
+            }
+            e.ails.dose(what, 2.0);
+            let (from, mut events) = (e.health, Vec::new());
+            for _ in 0..121 {
+                tick(std::slice::from_mut(&mut e), &mut fighter, DT, &mut events);
+            }
+            let told = |e: &&Event| matches!(e, Event::Perk { .. });
+            (from - e.health, events.iter().filter(told).count())
+        };
+        let perk = Some("festering");
+        assert_eq!(took(perk, true, Lasting::Poison), (12.0, 4));
+        assert_eq!(took(perk, false, Lasting::Poison), (4.0, 0));
+        assert_eq!(took(perk, true, Lasting::Bleed), (4.0, 0));
+        assert_eq!(took(None, true, Lasting::Poison), (4.0, 0));
+    }
+
+    #[test]
+    fn contagion_hands_on_its_share_of_eight_doses_too() {
+        let mut fighter = Fighter::default();
+        fighter.take_rules(crate::training::rules_of("long-goodbye"));
+        let (mut e, mut next) = (brute(), Ails::default());
+        for _ in 0..8 {
+            fighter.dose(&mut e, Lasting::Poison, 2.0, &mut Vec::new());
+        }
+        let whole = e.ails.get(Lasting::Poison).unwrap();
+        assert_eq!((whole.strength, whole.share), (16.0, 1.0));
+        next.catch(Lasting::Poison, whole, 0.5);
+        let caught = next.get(Lasting::Poison).unwrap();
+        assert_eq!((caught.strength, caught.share), (8.0, 0.5));
+        // And builds on from there, to eight and no further.
+        e.ails = next;
+        for _ in 0..8 {
+            fighter.dose(&mut e, Lasting::Poison, 2.0, &mut Vec::new());
+        }
+        assert_eq!(e.ails.get(Lasting::Poison).unwrap().strength, 16.0);
     }
 
     #[test]

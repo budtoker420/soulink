@@ -19,6 +19,7 @@ use crate::{
         rules::{By, Does, If, Rule, Twist, When, on},
     },
     items::{Character, Class, Perk, PerkState},
+    poison::Lasting,
     sigils::Sigil,
     skills::{SLOTS, Skill},
 };
@@ -1115,23 +1116,23 @@ const ROGUE: &[PerkDef] = &[
     PerkDef {
         key: "knife-work",
         name: "Knife Work",
-        description: "10% more damage with melee weapons and bare hands. 20% more from behind.",
+        description: "10% more damage with melee weapons and bare hands. 60% more from behind.",
         sigil: Sigil::KnifeWork,
         level: 4,
         price: PRICE_LEVEL_4,
         effects: &[Effect::MeleeDamage(0.1)],
-        rules: &[Rule::More(By::Swing, [If::Behind, If::Always], 0.2)],
+        rules: &[Rule::More(By::Swing, [If::Behind, If::Always], 0.6)],
         skill: None,
     },
     PerkDef {
         key: "catch-breath",
         name: "Catch Breath",
-        description: "Stamina comes back 30% faster. An enemy dead of poison gives you 12 stamina.",
+        description: "Stamina comes back 30% faster. An enemy dead of poison gives you 20 stamina.",
         sigil: Sigil::CatchBreath,
         level: 6,
         price: PRICE_LEVEL_6,
         effects: &[Effect::StaminaRegen(0.3)],
-        rules: &[Rule::On(on(When::Withered, Does::Stamina(12.0)))],
+        rules: &[Rule::On(on(When::Withered, Does::Stamina(20.0)))],
         skill: None,
     },
     teaches(
@@ -1148,15 +1149,16 @@ const ROGUE: &[PerkDef] = &[
         level: 9,
         price: PRICE_LEVEL_9,
         effects: &[Effect::SpellPower(0.25)],
+        // For as long as that much poison lasts.
         rules: &[Rule::On(
-            on(When::Landed, Does::Chill(2.0)).given(If::Steeped),
+            on(When::Landed, Does::Chill(Lasting::Poison.def().longest)).given(If::Steeped),
         )],
         skill: None,
     },
     PerkDef {
         key: "festering",
         name: "Festering",
-        description: "Poison bites the staggered twice as hard.",
+        description: "Poison bites the staggered three times as hard.",
         sigil: Sigil::Festering,
         rules: &[Rule::Twist(Twist::Festering)],
         ..pick(0)
@@ -1172,7 +1174,7 @@ const ROGUE: &[PerkDef] = &[
     PerkDef {
         key: "vanish",
         name: "Vanish",
-        description: "Falling below three tenths of your health, enemies lose you for 2 seconds. Once every 45 seconds.",
+        description: "Falling below three tenths of your health, all but bosses lose you for 2 seconds. Once every 45 seconds.",
         sigil: Sigil::Vanish,
         rules: &[Rule::On(on(When::Low, Does::Vanish(2.0)).every(45.0))],
         ..pick(1)

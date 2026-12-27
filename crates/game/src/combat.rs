@@ -3908,7 +3908,7 @@ fn strike_as(
     }
     let gear = fighter.gear;
     let big = enemy.elite || enemy.kind.is_boss_tier();
-    let foe = Foe::of(enemy, blow.dir);
+    let mut foe = Foe::of(enemy, blow.dir);
     let unaware = foe.unaware || fighter.knack.opening > 0.0;
     let reeling = foe.staggered;
     let swung = matches!(how, Hit::Swing(_));
@@ -3963,8 +3963,13 @@ fn strike_as(
     }
     if let Hit::Swing(_) = how {
         crate::poison::envenom(fighter, enemy, events);
+        foe.steeped = Foe::of(enemy, blow.dir).steeped;
     }
     if !enemy.is_alive() {
+        if foe.unaware && fighter.has(Twist::SoftSoles) {
+            enemy.alarm = false;
+            fighter.tell(Twist::SoftSoles, Some(enemy.pos), events);
+        }
         let plunder = matches!(how, Hit::Swing(Stroke::Finisher | Stroke::Heavy { .. }));
         fighter.reap(enemy.kind.kill_share(enemy.elite), plunder, events);
         if fighter.raises.is_some() {

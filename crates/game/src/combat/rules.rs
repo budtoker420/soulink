@@ -122,7 +122,7 @@ pub enum If {
     Bleeding,
     Chilled,
     Poisoned,
-    /// Carrying all the poison it can.
+    /// Carrying all the poison it can, what this blow left counted.
     Steeped,
     Marked,
     /// At full health.
@@ -828,7 +828,7 @@ impl Fighter {
             return false;
         }
         for _ in 0..doses {
-            enemy.ails.dose(what, dose);
+            self.dose(enemy, what, dose, events);
         }
         if what == Lasting::Poison {
             events.push(Event::Poisoned {

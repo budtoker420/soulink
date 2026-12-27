@@ -887,3 +887,274 @@ mod tests {
         assert!(burst(5) > 1.7 * blows, "{} {blows}", burst(5));
     }
 }
+
+/// The passives.
+#[cfg(test)]
+mod passives {
+    use super::{
+        rules::tests::{DT, HERE, NORTH, fight, foe, go, nearly, told},
+        *,
+    };
+    use crate::poison::LONG_DOSES;
+
+    /// Seconds in which a dagger strikes and is ready again.
+    const STAB: f32 = 0.5;
+
+    fn press(skill: Skill) -> Controls {
+        Controls {
+            skill: Some(skill.def().slot),
+            ..Controls::default()
+        }
+    }
+
+    /// A Rogue with the perks `keys`, both skills and a dagger with no
+    /// poison on it, a skeleton within its reach that looks at them, and
+    /// another at each of `at` from them.
+    fn prowl(keys: &[&str], at: &[Vec2]) -> Combat {
+        let mut c = fight(keys, WeaponKind::Dagger);
+        c.fighter.blade = true;
+        c.fighter
+            .learn([Some(Skill::Shadowstep), Some(Skill::CoupDeGrace)]);
+        let stands = |off: Vec2| foe(EnemyKind::Skeleton, HERE + off);
+        c.enemies.push(stands(NORTH * 0.8));
+        c.enemies.extend(at.iter().map(|&off| stands(off)));
+        c
+    }
+
+    /// Lets the enemy at `i` have lost the player, as in smoke.
+    fn unaware(c: &mut Combat, i: usize) {
+        c.enemies[i].lose(60.0);
+    }
+
+    fn stab(c: &mut Combat) -> Vec<Event> {
+        go(c, Controls::tap(true), STAB)
+    }
+
+    fn lost(c: &Combat, i: usize) -> f32 {
+        1000.0 - c.enemies[i].health
+    }
+
+    /// Dodges, and has a blow of 5 pass through it.
+    fn slip(c: &mut Combat) {
+        let dodge = Controls {
+            dodge: true,
+            ..Controls::default()
+        };
+        go(c, dodge, DT);
+        let outcome = c.fighter.receive(5.0, NORTH, NORTH, &mut Vec::new());
+        assert_eq!(outcome, Outcome::Dodged);
+        go(c, Controls::default(), 0.5);
+    }
+
+    #[test]
+    fn soft_soles_rouse_no_one_by_a_kill_of_the_unaware() {
+        // Whether one who has not seen the player hears of it.
+        let heard = |keys: &[&str], aware: bool, health: f32| {
+            let mut c = prowl(keys, &[NORTH * 4.0]);
+            c.enemies[0].health = health;
+            if !aware {
+                unaware(&mut c, 0);
+            }
+            c.enemies[1].mind = Mind::Idle;
+            c.enemies[1].stats.notice = 0.0;
+            let events = stab(&mut c);
+            (c.enemies[1].mind != Mind::Idle, told(&events, "soft-soles"))
+        };
+        assert_eq!(heard(&["soft-soles"], false, 5.0), (false, 1));
+        assert_eq!(heard(&[], false, 5.0), (true, 0));
+        // One that lives cries out.
+        assert_eq!(heard(&["soft-soles"], false, 50.0), (true, 0));
+        assert_eq!(heard(&["soft-soles"], true, 5.0), (false, 0));
+    }
+
+    #[test]
+    fn knife_work_is_harder_from_behind() {
+        for (facing, want) in [(NORTH, 16.0), (-NORTH, 10.0), (Vec2::X, 10.0)] {
+            let mut c = prowl(&["knife-work"], &[]);
+            c.enemies[0].face(facing);
+            stab(&mut c);
+            nearly(lost(&c, 0), want);
+        }
+    }
+
+    #[test]
+    fn catch_breath_is_for_those_dead_of_poison() {
+        for (what, breath) in [(Lasting::Poison, 1), (Lasting::Bleed, 0)] {
+            let mut c = prowl(&["catch-breath"], &[]);
+            c.fighter.stamina = 10.0;
+            c.fighter.stamina_regen = 0.0;
+            c.enemies[0].health = 1.0;
+            c.enemies[0].ails.dose(what, 10.0);
+            let events = go(&mut c, Controls::default(), 1.0);
+            assert!(!c.enemies[0].is_alive());
+            assert_eq!(told(&events, "catch-breath"), breath, "{what:?}");
+            nearly(c.fighter.stamina, 10.0 + 20.0 * breath as f32);
+        }
+        // Nor for one a blade felled.
+        let mut c = prowl(&["catch-breath"], &[]);
+        c.enemies[0].health = 5.0;
+        c.enemies[0].ails.dose(Lasting::Poison, 1.0);
+        assert_eq!(told(&stab(&mut c), "catch-breath"), 0);
+    }
+
+    #[test]
+    fn a_strong_brew_chills_once_an_enemy_holds_all_the_poison_it_can() {
+        let mut c = prowl(&["strong-brew"], &[]);
+        c.fighter.venom = 1.0;
+        for n in 1..=6 {
+            let events = stab(&mut c);
+            let e = &c.enemies[0];
+            assert_eq!(e.chilled > 0.0, n >= 5, "dose {n}");
+            assert_eq!(told(&events, "strong-brew"), usize::from(n == 5));
+        }
+        // For as long as the poison lasts.
+        while c.enemies[0].ails.get(Lasting::Poison).is_some() {
+            assert!(c.enemies[0].chilled > 0.0);
+            go(&mut c, Controls::default(), DT);
+        }
+    }
+
+    #[test]
+    fn twist_the_knife_is_for_the_poisoned() {
+        let mut c = prowl(&["twist-the-knife"], &[]);
+        stab(&mut c);
+        nearly(lost(&c, 0), 10.0);
+        c.enemies[0].health = 1000.0;
+        // Too little to matter, but poisoned all the same.
+        c.enemies[0].ails.dose(Lasting::Poison, 1.0e-4);
+        stab(&mut c);
+        nearly(lost(&c, 0), 11.5);
+    }
+
+    #[test]
+    fn vanish_loses_all_but_bosses_once_in_a_while_below_three_tenths() {
+        let mut c = prowl(&["vanish"], &[]);
+        let mut boss = foe(EnemyKind::TombGuardian, HERE + Vec2::X * 3.0);
+        boss.mind = Mind::Chasing;
+        c.enemies.push(boss);
+        let mut hurt = |health: f32| {
+            c.enemies[0].mind = Mind::Chasing;
+            c.enemies[0].lost = 0.0;
+            c.fighter.health = health;
+            c.fighter.receive(10.0, NORTH, NORTH, &mut Vec::new());
+            go(&mut c, Controls::default(), DT);
+            assert!(!matches!(c.enemies[1].mind, Mind::Idle));
+            c.enemies[0].lost
+        };
+        assert_eq!(hurt(100.0), 0.0, "not yet low");
+        assert_eq!(hurt(65.0), 2.0);
+        assert_eq!(hurt(65.0), 0.0, "not twice running");
+    }
+
+    #[test]
+    fn opportunist_makes_the_next_blow_one_on_the_unaware() {
+        let mut c = prowl(&["opportunist"], &[]);
+        c.fighter.gear.ambush = 0.5;
+        stab(&mut c);
+        nearly(lost(&c, 0), 10.0);
+        slip(&mut c);
+        stab(&mut c);
+        nearly(lost(&c, 0), 25.0);
+        stab(&mut c);
+        nearly(lost(&c, 0), 35.0);
+        // It does not keep.
+        slip(&mut c);
+        go(&mut c, Controls::default(), rules::OPENING_TIME);
+        stab(&mut c);
+        nearly(lost(&c, 0), 45.0);
+        // And is told of to the picks that ask for the unaware.
+        let mut c = prowl(&["opportunist", "assassin"], &[]);
+        c.enemies[0].health = 400.0;
+        slip(&mut c);
+        stab(&mut c);
+        assert!(!c.enemies[0].is_alive());
+    }
+
+    #[test]
+    fn a_chain_of_shadows_goes_on_from_a_kill_of_the_unaware() {
+        for (aware, health, ready) in [(false, 5.0, true), (true, 5.0, false), (false, 50.0, false)]
+        {
+            let mut c = prowl(&["chain-of-shadows"], &[]);
+            c.fighter.cooldowns[0] = 8.0;
+            c.enemies[0].health = health;
+            if !aware {
+                unaware(&mut c, 0);
+            }
+            let events = stab(&mut c);
+            assert_eq!(c.fighter.cooldowns[0] <= 0.0, ready, "{aware} {health}");
+            assert_eq!(told(&events, "chain-of-shadows"), usize::from(ready));
+        }
+    }
+
+    #[test]
+    fn a_plague_bearer_s_coup_poisons_all_about_it() {
+        // One within two tiles of the one stabbed, and one not.
+        let at = [NORTH * 2.5, NORTH * 4.5];
+        let coup = |keys: &[&str], controls: Controls, health: f32| {
+            let mut c = prowl(keys, &at);
+            c.enemies[0].health = health;
+            go(&mut c, controls, 0.4);
+            let doses = |i: usize| {
+                let on = c.enemies[i].ails.get(Lasting::Poison);
+                on.map_or(0.0, |on| on.strength / (crate::poison::DOSE * 20.0))
+            };
+            [doses(1).round(), doses(2)]
+        };
+        let bearer: &[&str] = &["plague-bearer"];
+        let press = press(Skill::CoupDeGrace);
+        assert_eq!(coup(bearer, press, 1000.0), [2.0, 0.0]);
+        assert_eq!(coup(bearer, press, 5.0), [2.0, 0.0], "over its body too");
+        assert_eq!(coup(bearer, Controls::tap(true), 1000.0), [0.0, 0.0]);
+        assert_eq!(coup(&[], press, 1000.0), [0.0, 0.0]);
+    }
+
+    #[test]
+    fn an_assassin_kills_the_unaware_below_half_health_but_for_bosses() {
+        for (kind, aware, health, kills) in [
+            (EnemyKind::Skeleton, false, 490.0, true),
+            (EnemyKind::Skeleton, false, 510.0, false),
+            (EnemyKind::Skeleton, true, 490.0, false),
+            (EnemyKind::TombGuardian, false, 490.0, false),
+        ] {
+            let mut c = prowl(&["assassin"], &[]);
+            c.enemies[0] = foe(kind, HERE + NORTH * 0.8);
+            c.enemies[0].health = health;
+            if !aware {
+                unaware(&mut c, 0);
+            }
+            let events = stab(&mut c);
+            assert_eq!(!c.enemies[0].is_alive(), kills, "{kind:?} {health}");
+            assert_eq!(told(&events, "assassin"), usize::from(kills));
+        }
+    }
+
+    #[test]
+    fn a_long_goodbye_builds_to_eight_doses_and_a_coup_takes_them_all() {
+        let mut c = prowl(&["long-goodbye", "strong-brew"], &[]);
+        c.fighter.venom = 1.0;
+        for n in 1..=9 {
+            let events = stab(&mut c);
+            let on = c.enemies[0].ails.get(Lasting::Poison).unwrap();
+            nearly(on.strength, (n as f32).min(LONG_DOSES));
+            nearly(on.share, on.strength / LONG_DOSES);
+            assert_eq!(
+                told(&events, "long-goodbye"),
+                usize::from((6..=8).contains(&n))
+            );
+            // It is not all it can hold before the eighth.
+            assert_eq!(c.enemies[0].chilled > 0.0, n >= 8, "dose {n}");
+        }
+        // Back from where nine blows have shoved it.
+        c.enemies[0].pos = HERE + NORTH * 0.8;
+        let before = lost(&c, 0);
+        let on = c.enemies[0].ails.get(Lasting::Poison).unwrap();
+        let mut events = Vec::new();
+        c.coup_de_grace(&rules::tests::hall(), HERE, NORTH, &mut events);
+        nearly(lost(&c, 0) - before, on.owed() * COUP_SHARE + 10.0);
+        // The stab leaves the first of the next.
+        nearly(
+            c.enemies[0].ails.get(Lasting::Poison).unwrap().strength,
+            1.0,
+        );
+    }
+}
