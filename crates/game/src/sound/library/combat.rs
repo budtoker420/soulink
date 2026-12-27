@@ -476,13 +476,13 @@ pub(super) fn dart_release(d: &mut Dice) -> Vec<f32> {
 /// of its shaft, with hardly any weight behind it.
 pub(super) fn dart_impact(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
-    let f = d.vary(620.0, 0.08);
-    l.add(&hollow(d, f, 0.05), 0.0, 0.8);
-    let f = d.vary(1800.0, 0.08);
-    l.add(&stick(d, f, 0.035), 0.0, 1.0);
-    l.add(&thud(d, 240.0, 130.0, 0.014), 0.0, 0.12);
+    let f = d.vary(850.0, 0.08);
+    l.add(&hollow(d, f, 0.09), 0.0, 0.8);
+    let f = d.vary(2000.0, 0.08);
+    l.add(&stick(d, f, 0.035), 0.0, 0.8);
+    l.add(&thud(d, 260.0, 150.0, 0.022), 0.0, 0.13);
     let point = snap(d, 0.0009, 2000.0, 9000.0);
-    struck(l, 2.2, &point, 0.4)
+    struck(l, 4.0, &point, 0.3)
 }
 
 /// A dart spent on stone: the chip of its point, and so light a thing
@@ -782,15 +782,19 @@ mod tests {
     fn a_dart_is_an_arrow_made_small() {
         use crate::sound::{analysis::measure, dsp::samples};
         use SoundId::*;
-        for (dart, arrow) in [
-            (DartRelease, BowRelease),
-            (DartImpact, ArrowImpact),
-            (DartWall, ArrowWall),
+        // Going in, both are mostly the flesh they go into.
+        for (dart, arrow, brighter) in [
+            (DartRelease, BowRelease, 1.2),
+            (DartImpact, ArrowImpact, 1.0),
+            (DartWall, ArrowWall, 1.2),
         ] {
             // Shorter and brighter all the way.
             let (small, big) = (mean(dart), mean(arrow));
             assert!(small.seconds < 0.75 * big.seconds, "{small:?} {big:?}");
-            assert!(small.centroid > 1.2 * big.centroid, "{small:?} {big:?}");
+            assert!(
+                small.centroid > brighter * big.centroid,
+                "{small:?} {big:?}"
+            );
             assert!(small.low <= big.low, "{small:?} {big:?}");
         }
         // Loosed, it is a snap and a thin whistle: little low, no hiss.

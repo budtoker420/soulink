@@ -469,6 +469,7 @@ pub(super) fn raised_burst(d: &mut Dice) -> Vec<f32> {
         let long_bone = knock(d, f, 0.05, 0.003, 1500.0);
         l.add(&long_bone, d.range(0.1, 0.4), d.range(0.12, 0.25));
     }
+    drive(&mut l.buf, 1.9);
     struck(&l, 4800.0)
 }
 

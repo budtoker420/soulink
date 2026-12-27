@@ -435,7 +435,7 @@ pub fn tier(id: SoundId) -> f32 {
         RageLoosed => -2.0,
         // Denser than most small things, so further down for the same place
         // in the ear.
-        Footstep => -13.0,
+        Footstep => -13.5,
         Settle | Moan | Chain => -12.0 + ambience::LEVEL,
         TownBell | Owl | Shutter => -12.0 + ambience::LEVEL,
         GreetMerchant | GreetTrainer => -7.0,
@@ -462,7 +462,8 @@ pub fn tier(id: SoundId) -> f32 {
         WoodKnock => -4.0,
         TellSkeleton | TellGhoul | TellHeavy | ArrowWall | Drink | Stairs | ChestOpen => -3.0,
         TellBloat => -3.0,
-        HitBone | HitFlesh | HitArmour | ArrowImpact | Block | Parry => 0.0,
+        HitBone | HitFlesh | HitArmour | Block | Parry => 0.0,
+        ArrowImpact => 0.3,
         WoodSmash | ClaySmash => 0.0,
         NoticeSkeleton | NoticeGhoul | NoticeBrute | DeathSkeleton | DeathGhoul => 0.0,
         NoticeBloat => 0.0,
@@ -573,7 +574,7 @@ pub fn tier(id: SoundId) -> f32 {
         PlateSink => -1.5,
         PlateRise => -9.0,
         DartRelease => -3.0,
-        DartImpact => -2.0,
+        DartImpact => -1.0,
         DartWall => -6.0,
         HurtGhoul | HurtBrute | HurtBloat | HurtGuardian | HurtBroodmother | HurtWight
         | HurtGaoler => -3.0,
@@ -594,7 +595,7 @@ pub fn tier(id: SoundId) -> f32 {
         // Something coming: over the player's own feet where it is close by,
         // for it is what has to be heard, and well under any blow. A pack's
         // are many, and each of them slight.
-        StepBone | StepBoot => -7.0,
+        StepBone | StepBoot => -8.5,
         PackClose | StepClaw => -8.0,
         UiPress => -10.0,
         StepPatter => -12.0,
@@ -602,8 +603,8 @@ pub fn tier(id: SoundId) -> f32 {
         DropRare => -3.0,
         DropEpic => 0.0,
         DropLegendary => 3.0,
-        StepGrit | StepCinder | StepCobble => -13.0,
-        WornPlate | WornMail | WornLeather => -18.0,
+        StepGrit | StepCinder | StepCobble => -13.5,
+        WornPlate | WornMail | WornLeather => -20.5,
     }
 }
 
