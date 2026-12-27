@@ -211,6 +211,8 @@ const SKELETON: EnemyDef = EnemyDef {
         sidestep: Call::new(SoundId::Scrabble).rate(1.1),
         hurt: Call::new(SoundId::HurtSkeleton),
         idle: Call::new(SoundId::IdleSkeleton),
+        step: Call::new(SoundId::StepBone),
+        stride: 0.62,
     },
 };
 
@@ -268,6 +270,8 @@ const RAT: EnemyDef = EnemyDef {
         sidestep: Call::new(SoundId::Scrabble).rate(1.2).gain(0.6),
         hurt: Call::new(SoundId::HurtRat),
         idle: Call::new(SoundId::IdleRat),
+        step: Call::new(SoundId::StepPatter),
+        stride: 1.0,
     },
 };
 
@@ -333,6 +337,8 @@ const GHOUL: EnemyDef = EnemyDef {
         sidestep: Call::new(SoundId::Scrabble),
         hurt: Call::new(SoundId::HurtGhoul),
         idle: Call::new(SoundId::IdleGhoul),
+        step: Call::new(SoundId::StepClaw),
+        stride: 0.8,
     },
 };
 
@@ -398,6 +404,8 @@ const BLOAT: EnemyDef = EnemyDef {
         sidestep: Call::new(SoundId::Scrabble).rate(0.9),
         hurt: Call::new(SoundId::HurtBloat),
         idle: Call::new(SoundId::IdleBloat),
+        step: Call::new(SoundId::StepClaw).rate(0.72).gain(1.3),
+        stride: 0.5,
     },
 };
 
@@ -463,6 +471,8 @@ const BRUTE: EnemyDef = EnemyDef {
         sidestep: Call::new(SoundId::Scrabble).rate(0.85).gain(1.2),
         hurt: Call::new(SoundId::HurtBrute),
         idle: Call::new(SoundId::IdleBrute),
+        step: Call::new(SoundId::StepGiant).rate(1.15).gain(0.7),
+        stride: 0.75,
     },
 };
 
@@ -535,6 +545,8 @@ const LORD: EnemyDef = EnemyDef {
         sidestep: Call::new(SoundId::Scrabble).rate(0.85).gain(1.2),
         hurt: Call::new(SoundId::HurtLord),
         idle: Call::new(SoundId::IdleBrute).rate(0.9),
+        step: Call::new(SoundId::StepBoot).rate(0.85).gain(1.5),
+        stride: 0.75,
     },
 };
 
@@ -601,6 +613,8 @@ const TOMB_GUARDIAN: EnemyDef = EnemyDef {
         // Its weight easing, as the rest of the place does (which is far
         // off, and so set quieter).
         idle: Call::new(SoundId::Settle).rate(1.1).gain(2.0),
+        step: Call::new(SoundId::StepGiant),
+        stride: 0.7,
     },
 };
 
@@ -676,6 +690,8 @@ const BONE_ABBOT: EnemyDef = EnemyDef {
         sidestep: Call::new(SoundId::Scrabble).gain(1.1),
         hurt: Call::new(SoundId::HurtAbbot),
         idle: Call::new(SoundId::IdleAbbot),
+        step: Call::new(SoundId::StepBone).rate(0.88).gain(1.3),
+        stride: 0.65,
     },
 };
 
@@ -749,6 +765,8 @@ const BROODMOTHER: EnemyDef = EnemyDef {
         sidestep: Call::new(SoundId::Scrabble).rate(0.85).gain(1.2),
         hurt: Call::new(SoundId::HurtBroodmother),
         idle: Call::new(SoundId::IdleGhoul).rate(0.9),
+        step: Call::new(SoundId::StepClaw).rate(0.75).gain(1.5),
+        stride: 0.6,
     },
 };
 
@@ -823,6 +841,8 @@ const CAVE_TROLL: EnemyDef = EnemyDef {
         sidestep: Call::new(SoundId::Scrabble).rate(0.85).gain(1.2),
         hurt: Call::new(SoundId::HurtTroll),
         idle: Call::new(SoundId::IdleBloat).rate(0.9),
+        step: Call::new(SoundId::StepGiant).rate(0.92).gain(1.2),
+        stride: 0.85,
     },
 };
 
@@ -887,6 +907,8 @@ const WIGHT: EnemyDef = EnemyDef {
         sidestep: Call::new(SoundId::Scrabble).rate(0.9),
         hurt: Call::new(SoundId::HurtWight),
         idle: Call::new(SoundId::IdleWight),
+        step: Call::new(SoundId::StepBoot),
+        stride: 0.55,
     },
 };
 
@@ -949,6 +971,8 @@ const SPIDER: EnemyDef = EnemyDef {
         sidestep: Call::new(SoundId::DartSpider).rate(1.12).gain(0.85),
         hurt: Call::new(SoundId::HurtSpider),
         idle: Call::new(SoundId::IdleSpider),
+        step: Call::new(SoundId::StepPatter).rate(1.12).gain(1.1),
+        stride: 0.9,
     },
 };
 
@@ -1033,6 +1057,8 @@ const IMP: EnemyDef = EnemyDef {
         sidestep: Call::new(SoundId::Scrabble).rate(1.15).gain(0.7),
         hurt: Call::new(SoundId::HurtImp),
         idle: Call::new(SoundId::IdleImp),
+        step: Call::new(SoundId::StepClaw).rate(1.15).gain(0.7),
+        stride: 0.5,
     },
 };
 
@@ -1101,6 +1127,8 @@ const GAOLER: EnemyDef = EnemyDef {
         sidestep: Call::new(SoundId::Scrabble).rate(0.9),
         hurt: Call::new(SoundId::HurtGaoler),
         idle: Call::new(SoundId::IdleGaoler),
+        step: Call::new(SoundId::StepBoot).rate(0.94).gain(1.1),
+        stride: 0.65,
     },
 };
 
@@ -1508,7 +1536,10 @@ mod tests {
                 .count();
             assert_eq!(bodies, 1, "{kind:?} shares its body");
             let v = def.voice;
-            let calls = [v.tell, v.swing, v.rush, v.crash, v.sidestep, v.hurt, v.idle];
+            assert!(v.stride > 0.2, "{kind:?}");
+            let calls = [
+                v.tell, v.swing, v.rush, v.crash, v.sidestep, v.hurt, v.step, v.idle,
+            ];
             let burst = def.burst.map(|burst| burst.sound);
             let feats: Vec<Call> = [
                 def.slam.map(|s| s.tell),

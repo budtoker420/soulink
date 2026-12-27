@@ -282,6 +282,10 @@ pub struct Voice {
     pub hurt: Call,
     /// What it mutters to itself while it has not noticed the player.
     pub idle: Call,
+    /// Its foot coming down, and the tiles between one footfall and the
+    /// next at its fighting pace (see [`ambience`]).
+    pub step: Call,
+    pub stride: f32,
 }
 
 /// The loudness, in dB at the master, a plain cue for a sound of the
@@ -564,10 +568,13 @@ pub fn tier(id: SoundId) -> f32 {
         HeavyReady | HandleCloth | HandleJewel | HandleGlass | PackOpen => -7.0,
         HurtSkeleton | HurtImp | StepGiant | DropRare => -4.0,
         HurtRat | HandlePlate | HandleMail | HandleLeather | HandleWood | Heartbeat => -6.0,
-        StepBone => -9.0,
-        StepClaw | UiPress => -10.0,
-        StepBoot | PackClose => -8.0,
-        StepPatter => -13.0,
+        // Something coming: over the player's own feet where it is close by,
+        // for it is what has to be heard, and well under any blow. A pack's
+        // are many, and each of them slight.
+        StepBone | StepBoot => -7.0,
+        PackClose | StepClaw => -8.0,
+        UiPress => -10.0,
+        StepPatter => -12.0,
         UiMove | WornLeather => -16.0,
         DropLegendary => 0.0,
         StepGrit | StepCinder | StepCobble => -11.0,
@@ -4171,6 +4178,48 @@ mod tests {
             assert!(reel.rate < cry.rate && reel.gain > cry.gain, "{kind:?}");
             assert!(!all.contains(&cry.id), "{kind:?}");
             all.push(cry.id);
+        }
+    }
+
+    #[test]
+    fn a_pack_cut_down_and_closing_in_mixes_clean() {
+        // Rats and ghouls all round, struck twice a second by blows that
+        // reach three of them, and every foot of them heard.
+        let near = |i: usize| Vec2::from_angle(i as f32) * 1.1;
+        let mut cries = Cries::default();
+        let mut script: Script = Vec::new();
+        for i in 0..24 {
+            let kind = [EnemyKind::Ghoul, EnemyKind::Rat, EnemyKind::Skeleton][i % 3];
+            let mut events: Vec<Event> = (0..3)
+                .map(|k| Event::Struck {
+                    kind,
+                    pos: near(i + k),
+                })
+                .collect();
+            events.push(Event::SwingHit {
+                damage: 9.0,
+                stroke: Stroke::Light { step: 1 },
+            });
+            let blow = i % 4 == 0;
+            let events = if blow { &events[..] } else { &[] };
+            let mut cues = cues_for(events, Hand::Light);
+            cues.extend(cries.tick(events, 0.125));
+            cues.extend((0..2).map(|k| kind.def().voice.step.cue().at(near(i + k))));
+            script.push((0.125 * i as f32, if blow { "blow" } else { "feet" }, cues));
+        }
+        let scene = mix_script(bank(), "pack.wav", script, 4.0, 3);
+        assert!(scene.peak_db() < -3.0, "{:?}", scene.summary());
+        assert!(scene.meter.reducing_share() < 0.005);
+        // Feet are plainly under the blows.
+        let loudest = |label: &str| {
+            let of = scene.moments.iter().filter(|m| m.label == label);
+            let (n, sum) = of.fold((0.0, 0.0), |(n, s), m| (n + 1.0, s + m.loudness));
+            sum / n
+        };
+        assert!(loudest("feet") < loudest("blow") - 3.0);
+        for kind in EnemyKind::ALL {
+            let step = kind.def().voice.step.cue().gain;
+            assert!(step < 0.8 * base_gain(SoundId::HitFlesh), "{kind:?}");
         }
     }
 

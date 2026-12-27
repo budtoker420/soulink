@@ -5,7 +5,8 @@
 //! a pair, one to each side, and the torches, each heard from where it
 //! hangs. The places are fixed on a floor: water drips where it drips, and
 //! the creatures that have not seen the player shift and breathe where
-//! they stand, so both can be walked up to, or heard through a wall. And
+//! they stand, so both can be walked up to, or heard through a wall; and
+//! whatever is on the move near the player is heard by its feet. And
 //! far off, now and then, the dungeon makes a sound of its own from no
 //! place the player will ever find.
 //!
@@ -103,6 +104,15 @@ pub const PORTAL_EARSHOT: f32 = 14.0;
 pub const DRIP_EARSHOT: f32 = 13.0;
 /// Tiles past which a creature standing idle is not heard.
 pub const IDLE_EARSHOT: f32 = 11.0;
+/// Tiles past which a creature's feet are not heard.
+pub const STEP_EARSHOT: f32 = 10.0;
+/// Creatures whose feet are heard at once, the nearest, and how many of
+/// them may come down in one tick: a pack patters, and does not rattle.
+const WALKERS: usize = 4;
+const STEPS_AT_ONCE: usize = 2;
+/// Tiles a second under which a creature is only shifting, or being
+/// shouldered along by the rest of its pack, and not walking.
+const SHUFFLING: f32 = 0.3;
 
 /// Seconds between steering the torches, which move against the listener
 /// with every step and turn of the head.
@@ -262,6 +272,9 @@ pub struct Ambience {
     far_in: f32,
     last_far: Option<usize>,
     idle_in: f32,
+    /// The creatures heard walking, each by its [`Enemy::loot_seed`], and
+    /// the tiles it has to go before its next foot comes down.
+    walkers: Vec<(u64, f32)>,
 }
 
 /// Seconds between the drops of drip `i`: each keeps a pace of its own,
@@ -280,12 +293,18 @@ fn torch_heard(listener: Listener, at: Vec2, occluded: bool) -> Heard {
     heard
 }
 
-/// How a portal at `at` is heard: as any sound there, but falling off
-/// more slowly with distance, as a big thing does, and to nothing by
-/// [`PORTAL_EARSHOT`]. About a tenth of its close level at 10 tiles.
+/// How a portal at `at` is heard: about a tenth of its close level at 10
+/// tiles (see [`carrying`]).
 pub fn portal_heard(listener: Listener, at: Vec2, occluded: bool) -> Heard {
+    carrying(listener, at, occluded, PORTAL_EARSHOT)
+}
+
+/// How something at `at` that has to carry is heard: as any sound there,
+/// but falling off more slowly with distance, as a big thing does, and to
+/// nothing by `earshot`.
+fn carrying(listener: Listener, at: Vec2, occluded: bool, earshot: f32) -> Heard {
     let mut heard = place(listener, Some(at), occluded);
-    let d = listener.pos.distance(at) / PORTAL_EARSHOT;
+    let d = listener.pos.distance(at) / earshot;
     heard.gain = heard.gain.powf(0.8) * (1.0 - d.powi(4)).max(0.0);
     heard
 }
@@ -391,6 +410,7 @@ impl Ambience {
         if !around.town {
             self.drips(around, dt, dice, &occluded, &mut orders.spots);
             self.idle(around, dt, dice, &occluded, &mut orders.spots);
+            self.steps(around, dt, &occluded, &mut orders.spots);
         }
         self.far(around, dt, dice, &mut orders.spots);
         orders
@@ -578,6 +598,53 @@ impl Ambience {
             cue,
             heard: place(me, Some(enemy.pos), occluded(enemy.pos)),
         });
+    }
+
+    /// The feet of the creatures walking nearest the listener, by how far
+    /// each has come: what is behind the player or round a corner is heard
+    /// coming. The faster it goes, the longer its strides.
+    fn steps(
+        &mut self,
+        around: &Around,
+        dt: f32,
+        occluded: &impl Fn(Vec2) -> bool,
+        spots: &mut Vec<Spot>,
+    ) {
+        let me = around.listener;
+        let mut walking: Vec<(f32, &Enemy, f32)> = around
+            .enemies
+            .iter()
+            // One thrown back by a blow is not on its feet.
+            .filter(|e| e.is_alive() && e.knock_left <= 0.0)
+            .map(|e| (e.pos.distance(me.pos), e, e.pos.distance(e.prev_pos)))
+            .filter(|&(d, _, moved)| d < STEP_EARSHOT && moved > SHUFFLING * dt)
+            .collect();
+        walking.sort_by(|a, b| a.0.total_cmp(&b.0));
+        walking.truncate(WALKERS);
+        let before = std::mem::take(&mut self.walkers);
+        let mut fallen = 0;
+        for (_, e, moved) in walking {
+            let voice = e.kind.def().voice;
+            let mut left = before.iter().find(|w| w.0 == e.loot_seed).map_or_else(
+                // Setting off: each its own part of a stride in, so that a
+                // pack is never in step.
+                || voice.stride * (0.3 + 0.6 * (e.loot_seed % 101) as f32 / 101.0),
+                |w| w.1,
+            );
+            left -= moved;
+            if left <= 0.0 {
+                let pace = moved / dt.max(1e-3) / e.stats.speed.max(0.1);
+                left = voice.stride * (0.6 + 0.4 * pace);
+                if fallen < STEPS_AT_ONCE {
+                    fallen += 1;
+                    spots.push(Spot {
+                        cue: voice.step.cue().at(e.pos),
+                        heard: carrying(me, e.pos, occluded(e.pos), STEP_EARSHOT),
+                    });
+                }
+            }
+            self.walkers.push((e.loot_seed, left));
+        }
     }
 
     /// The far-off sounds, the dungeon's or [Town]'s: from some way round
@@ -856,6 +923,107 @@ mod tests {
         };
         let heard = run(&mut Ambience::default(), &around, 60.0, &mut dice);
         assert!(heard.spots.iter().all(|s| s.cue.id != SoundId::IdleGhoul));
+    }
+
+    /// The steps heard over `seconds` with `enemies` all walking at `speed`
+    /// tiles a second without getting anywhere, and the most in one tick.
+    fn walk(enemies: &[(EnemyKind, Vec2)], speed: f32, seconds: f32) -> (Vec<Spot>, usize) {
+        let dt = 1.0 / 60.0;
+        let mut enemies: Vec<Enemy> = enemies
+            .iter()
+            .map(|&(kind, pos)| Enemy::new(kind, false, 1, pos))
+            .collect();
+        for (i, e) in enemies.iter_mut().enumerate() {
+            e.loot_seed = 31 * i as u64 + 1;
+            e.mind = Mind::Chasing;
+            e.prev_pos = e.pos + Vec2::new(speed * dt, 0.0);
+        }
+        let p = places(&[], &[]);
+        let around = Around {
+            listener: me(),
+            depth: 1,
+            places: &p,
+            enemies: &enemies,
+            town: false,
+            portals: &[],
+            fires: &[],
+        };
+        let mut dice = Rng::for_floor(4, 0, 2);
+        let (mut state, mut all, mut most) = (Ambience::default(), Vec::new(), 0);
+        for _ in 0..(seconds * 60.0) as usize {
+            let untouched = dice.clone();
+            let mut steps = Vec::new();
+            state.steps(&around, dt, &|_| false, &mut steps);
+            assert_eq!(dice, untouched);
+            // And they are among what a tick of the whole asks for, but
+            // never in the Town.
+            let town = Around {
+                town: true,
+                ..around
+            };
+            let there = Ambience::default().tick(&town, dt, &mut dice, |_| false);
+            assert!(there.spots.is_empty());
+            most = most.max(steps.len());
+            all.extend(steps);
+        }
+        (all, most)
+    }
+
+    #[test]
+    fn creatures_are_heard_coming_by_their_feet() {
+        let near = me().pos + Vec2::new(0.0, 3.0);
+        let bone = |speed| walk(&[(EnemyKind::Skeleton, near)], speed, 10.0).0;
+        // At its fighting pace, a little over two steps a second; running,
+        // more of them, but not by as much as it is faster.
+        let (steps, run) = (bone(1.5), bone(3.0));
+        assert!((20..=28).contains(&steps.len()), "{}", steps.len());
+        assert!(run.len() > steps.len() && run.len() < 2 * steps.len());
+        assert!(steps.iter().all(|s| s.cue.id == SoundId::StepBone
+            && s.cue.at == Some(near)
+            && s.heard.gain > 0.2));
+        // Not one that only shifts where it stands, or is far off.
+        assert!(bone(0.1).is_empty());
+        let far = me().pos + Vec2::new(0.0, STEP_EARSHOT + 0.1);
+        assert!(walk(&[(EnemyKind::Skeleton, far)], 1.5, 10.0).0.is_empty());
+        // A great pack patters and does not rattle: the nearest few of it.
+        let pack: Vec<(EnemyKind, Vec2)> = (0..12)
+            .map(|i| (EnemyKind::Rat, near + Vec2::new(0.2 * i as f32, 0.0)))
+            .collect();
+        let (steps, most) = walk(&pack, 2.4, 10.0);
+        assert!(most <= STEPS_AT_ONCE, "{most}");
+        assert!((60..=110).contains(&steps.len()), "{}", steps.len());
+        // Dead or thrown back, nothing walks.
+        let mut e = Enemy::new(EnemyKind::Ghoul, false, 1, near);
+        e.prev_pos = near + Vec2::new(0.05, 0.0);
+        e.mind = Mind::Chasing;
+        for (knock_left, mind, walks) in [
+            (0.0, Mind::Chasing, true),
+            (0.1, Mind::Chasing, false),
+            (0.0, Mind::Dying { t: 0.0 }, false),
+        ] {
+            (e.knock_left, e.mind) = (knock_left, mind);
+            let p = places(&[], &[]);
+            let around = Around {
+                listener: me(),
+                depth: 1,
+                places: &p,
+                enemies: std::slice::from_ref(&e),
+                town: false,
+                portals: &[],
+                fires: &[],
+            };
+            let mut dice = Rng::for_floor(4, 0, 2);
+            let heard = run_steps(&around, &mut dice);
+            assert_eq!(heard, walks, "{knock_left} {:?}", e.mind);
+        }
+    }
+
+    /// Whether three seconds of ticks let any foot fall.
+    fn run_steps(around: &Around, dice: &mut Rng) -> bool {
+        run(&mut Ambience::default(), around, 3.0, dice)
+            .spots
+            .iter()
+            .any(|s| s.cue.id == SoundId::StepClaw)
     }
 
     #[test]
