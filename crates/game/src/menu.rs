@@ -23,6 +23,8 @@
 //! The character being played is held for as long as they are ([`Lock`]),
 //! so another copy of the game cannot carry them on and save over them.
 
+use std::mem::{Discriminant, discriminant};
+
 use engine::{InputState, KeyCode, Ui};
 
 use crate::{
@@ -113,10 +115,10 @@ pub struct Session {
     pub next_seed: u64,
     /// Word of a newer release. Idle unless the game opens it.
     pub updates: crate::update::Updater,
-    /// The card that tells of it, and the word it told when the player put
-    /// it away: any other brings it back up.
+    /// The card that tells of it, and the kind of word it told when the
+    /// player put it away: any other kind brings it back up.
     card: UpdateCard,
-    card_away: Option<Word>,
+    card_away: Option<Discriminant<Word>>,
     /// Seconds of play since the run was last saved.
     since_save: f32,
     /// A save has failed and the player has been told: not again until one
@@ -239,11 +241,11 @@ impl World {
         }
         if let Some(word) = self.session.updates.word() {
             let session = &mut self.session;
-            if session.card_away.as_ref() != Some(&word) {
+            if session.card_away != Some(discriminant(&word)) {
                 // The card has all the keys and clicks while it is up.
                 match session.card.update(&word, input, dt) {
                     Some(CardChoice::Install) => session.updates.press(),
-                    Some(CardChoice::Later) => session.card_away = Some(word),
+                    Some(CardChoice::Later) => session.card_away = Some(discriminant(&word)),
                     None => {}
                 }
                 return;
@@ -329,7 +331,7 @@ impl World {
         let Some(word) = self.session.updates.word() else {
             return;
         };
-        if self.session.card_away.as_ref() == Some(&word) {
+        if self.session.card_away == Some(discriminant(&word)) {
             let line = word.line();
             ui.at_least(menu.least(), |ui| {
                 let f = TownFrame::new(ui.width(), ui.height());
@@ -1210,7 +1212,7 @@ mod tests {
                 world.session.card.draw(&mut card, &longest_word());
                 let with = alone.quad_count() + card.quad_count();
                 assert_eq!(quads(&world), with, "{menu:?} {w}x{h}: the card");
-                world.session.card_away = Some(longest_word());
+                world.session.card_away = Some(discriminant(&longest_word()));
                 let letters = longest_word().line().chars().filter(|&c| c != ' ').count();
                 let with = alone.quad_count() + letters;
                 assert_eq!(quads(&world), with, "{menu:?} {w}x{h}");
@@ -1290,6 +1292,13 @@ mod tests {
             world.session.updates.said = Some(longest_word());
             ticks(&mut world, &[KeyCode::ArrowUp], 5);
             assert_eq!(screens(&world), moved, "{menu:?}: other word, card up");
+            // Hidden while it is fetched, it stays so as more comes.
+            world.session.updates.said = Some(Word::Getting("9.8.7".into(), 1));
+            ticks(&mut world, &[], 60);
+            ticks(&mut world, &[KeyCode::Escape], 5);
+            world.session.updates.said = Some(Word::Getting("9.8.7".into(), 2));
+            ticks(&mut world, &[KeyCode::ArrowUp], 5);
+            assert_ne!(screens(&world), moved, "{menu:?}: card still away");
             world.begin(Class::Mage);
             ticks(&mut world, &[UPDATE_KEY], 5);
             assert_eq!(world.session.updates.presses, 2, "{menu:?}: in a run");

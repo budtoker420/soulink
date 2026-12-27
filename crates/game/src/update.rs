@@ -22,11 +22,12 @@
 use std::{
     ffi::OsString,
     fs::{self, File},
-    io::{self, Write},
+    io::{self, Read, Write},
     path::{Path, PathBuf},
     process::Command,
     sync::{
-        OnceLock,
+        Arc, OnceLock,
+        atomic::{AtomicU8, Ordering::Relaxed},
         mpsc::{Receiver, TryRecvError, channel},
     },
     time::Duration,
@@ -102,7 +103,8 @@ enum State {
     Looking(Receiver<Option<Release>>),
     /// There is a newer release, and what went wrong if it was tried.
     Offered(Release, Option<String>),
-    Getting(Release, Receiver<Result<(), String>>),
+    /// It is being fetched, and how many percent of it have come.
+    Getting(Release, Receiver<Result<(), String>>, Arc<AtomicU8>),
 }
 
 /// What there is to tell the player of a newer release, by its number.
@@ -110,8 +112,8 @@ enum State {
 pub enum Word {
     /// It is out.
     Out(String),
-    /// It is being fetched.
-    Getting(String),
+    /// It is being fetched, and how many percent of it have come.
+    Getting(String, u8),
     /// It was tried, and why it did not work.
     Failed(String, String),
 }
@@ -121,7 +123,7 @@ impl Word {
     pub fn line(&self) -> String {
         match self {
             Word::Out(version) => format!("Update {version} is out - press U to install it"),
-            Word::Getting(version) => format!("Getting update {version}..."),
+            Word::Getting(version, come) => format!("Getting update {version}... {come}%"),
             Word::Failed(version, why) => {
                 format!("Update {version} did not work: {why} - press U to try again")
             }
@@ -196,7 +198,7 @@ impl Updater {
                 Ok(Some(release)) => self.state = State::Offered(release, None),
                 Ok(None) | Err(TryRecvError::Disconnected) => self.state = State::Idle,
             },
-            State::Getting(release, answer) => match answer.try_recv() {
+            State::Getting(release, answer, _) => match answer.try_recv() {
                 Err(TryRecvError::Empty) => {}
                 Ok(Ok(())) => {
                     self.state = State::Idle;
@@ -225,7 +227,10 @@ impl Updater {
             State::Offered(release, Some(why)) => {
                 Some(Word::Failed(release.version.to_string(), why.clone()))
             }
-            State::Getting(release, _) => Some(Word::Getting(release.version.to_string())),
+            State::Getting(release, _, come) => Some(Word::Getting(
+                release.version.to_string(),
+                come.load(Relaxed),
+            )),
         }
     }
 
@@ -240,16 +245,18 @@ impl Updater {
         };
         let release = release.clone();
         let wanted = release.clone();
+        let come = Arc::new(AtomicU8::new(0));
+        let told = come.clone();
         let got = on_a_thread(move || {
             let program = program().ok_or("the game's file was not found")?;
-            install(OFFICIAL, &wanted, program).map_err(|e| {
+            install(OFFICIAL, &wanted, program, &told).map_err(|e| {
                 eprintln!("could not update: {e:#}");
                 // The outermost words are for the player.
                 e.to_string()
             })
         });
         self.state = match got {
-            Some(answer) => State::Getting(release, answer),
+            Some(answer) => State::Getting(release, answer, come),
             None => State::Offered(release, Some("it could not start".into())),
         };
     }
@@ -292,8 +299,9 @@ fn beside(path: &Path, ending: &str) -> PathBuf {
 }
 
 /// Fetches the file at `url`, if it is no bigger than `most` and takes no
-/// more than `longest`.
-fn fetch(url: &str, most: u64, longest: Duration) -> Result<Vec<u8>> {
+/// more than `longest`. Keeps `come` at how many percent of it have come, if
+/// the server says how big it is.
+fn fetch(url: &str, most: u64, longest: Duration, come: &AtomicU8) -> Result<Vec<u8>> {
     use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
     let tls = TlsConfig::builder()
         .provider(TlsProvider::NativeTls)
@@ -312,13 +320,26 @@ fn fetch(url: &str, most: u64, longest: Duration) -> Result<Vec<u8>> {
             .build(),
     );
     let mut answer = agent.get(url).call()?;
-    Ok(answer.body_mut().with_config().limit(most).read_to_vec()?)
+    let body = answer.body_mut();
+    let whole = body.content_length().unwrap_or(0);
+    let mut body = body.with_config().limit(most).reader();
+    let mut bytes = Vec::new();
+    while body.by_ref().take(64 << 10).read_to_end(&mut bytes)? > 0 {
+        let percent = (bytes.len() as u64 * 100).checked_div(whole);
+        come.store(percent.unwrap_or(0).min(100) as u8, Relaxed);
+    }
+    Ok(bytes)
 }
 
 /// The latest release, if it says it is newer than `running`.
 fn newer(from: Source, running: Version) -> Result<Option<Release>> {
     let url = format!("{}/latest/download/{SIGNATURE}", from.releases);
-    let text = String::from_utf8(fetch(&url, SIGNATURE_MOST, SIGNATURE_LONGEST)?)?;
+    let text = String::from_utf8(fetch(
+        &url,
+        SIGNATURE_MOST,
+        SIGNATURE_LONGEST,
+        &AtomicU8::new(0),
+    )?)?;
     let signature = Signature::decode(&text).context("the signature makes no sense")?;
     let version = signature
         .trusted_comment()
@@ -329,9 +350,10 @@ fn newer(from: Source, running: Version) -> Result<Option<Release>> {
 }
 
 /// Puts `release` in the place of `program`: fetched whole and checked first.
-fn install(from: Source, release: &Release, program: &Path) -> Result<()> {
+/// `come` is as [`fetch`] has it.
+fn install(from: Source, release: &Release, program: &Path, come: &AtomicU8) -> Result<()> {
     let url = format!("{}/download/v{}/{PROGRAM}", from.releases, release.version);
-    let bytes = fetch(&url, PROGRAM_MOST, PROGRAM_LONGEST).context("the download failed")?;
+    let bytes = fetch(&url, PROGRAM_MOST, PROGRAM_LONGEST, come).context("the download failed")?;
     // This covers the version the signature names as well as the program.
     PublicKey::decode(from.key)
         .and_then(|key| key.verify(&bytes, &release.signature, false))
@@ -421,7 +443,7 @@ VhcCN0skPb7mvJ1J/NaRusLEAB0ryw4AqZza+YGAjr6pmWXzvkKoJrUReOMP4ewa2s7ttwSxo4sEF/Mo
                 signature: Signature::decode(SIGNED_9_8_7).unwrap(),
             };
             Self {
-                state: State::Getting(release, answer),
+                state: State::Getting(release, answer, Arc::default()),
                 ..Self::default()
             }
         }
@@ -469,7 +491,7 @@ VhcCN0skPb7mvJ1J/NaRusLEAB0ryw4AqZza+YGAjr6pmWXzvkKoJrUReOMP4ewa2s7ttwSxo4sEF/Mo
     /// the old game and nothing else.
     fn refuses(name: &str, from: Source, release: &Release, why: &str) {
         let (dir, program) = installed(name);
-        let e = install(from, release, &program).unwrap_err();
+        let e = install(from, release, &program, &AtomicU8::new(0)).unwrap_err();
         assert!(e.to_string().contains(why), "{e:#}");
         assert_eq!(fs::read(&program).unwrap(), b"the old game");
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
@@ -506,7 +528,9 @@ VhcCN0skPb7mvJ1J/NaRusLEAB0ryw4AqZza+YGAjr6pmWXzvkKoJrUReOMP4ewa2s7ttwSxo4sEF/Mo
         let release = newer(from, NOW).unwrap().expect("9.8.7 is newer");
         assert_eq!(release.version, Version([9, 8, 7]));
         let (dir, program) = installed("update");
-        install(from, &release, &program).unwrap();
+        let come = AtomicU8::new(0);
+        install(from, &release, &program, &come).unwrap();
+        assert_eq!(come.load(Relaxed), 100);
         assert_eq!(fs::read(&program).unwrap(), GAME);
         assert_eq!(fs::read(beside(&program, ".old")).unwrap(), b"the old game");
         assert!(!beside(&program, ".new").exists());
@@ -561,7 +585,7 @@ VhcCN0skPb7mvJ1J/NaRusLEAB0ryw4AqZza+YGAjr6pmWXzvkKoJrUReOMP4ewa2s7ttwSxo4sEF/Mo
         };
         assert!(newer(nowhere, NOW).is_err());
         let nothing = format!("{}/nothing", serve("", GAME).releases);
-        assert!(fetch(&nothing, 9, SIGNATURE_LONGEST).is_err());
+        assert!(fetch(&nothing, 9, SIGNATURE_LONGEST, &AtomicU8::new(0)).is_err());
     }
 
     #[test]
@@ -576,7 +600,8 @@ VhcCN0skPb7mvJ1J/NaRusLEAB0ryw4AqZza+YGAjr6pmWXzvkKoJrUReOMP4ewa2s7ttwSxo4sEF/Mo
             }
         });
         let start = std::time::Instant::now();
-        assert!(fetch(&url, 999, Duration::from_secs(1)).is_err());
+        let come = AtomicU8::new(0);
+        assert!(fetch(&url, 999, Duration::from_secs(1), &come).is_err());
         assert!(start.elapsed() < Duration::from_secs(10));
     }
 
@@ -667,9 +692,12 @@ VhcCN0skPb7mvJ1J/NaRusLEAB0ryw4AqZza+YGAjr6pmWXzvkKoJrUReOMP4ewa2s7ttwSxo4sEF/Mo
         );
 
         let (tell, answer) = channel();
-        updates.state = State::Getting(release(), answer);
+        updates.state = State::Getting(release(), answer, Arc::new(AtomicU8::new(42)));
         assert!(!updates.poll());
-        assert_eq!(updates.word().unwrap().line(), "Getting update 9.8.7...");
+        assert_eq!(
+            updates.word().unwrap().line(),
+            "Getting update 9.8.7... 42%"
+        );
         updates.press();
         assert!(matches!(updates.state, State::Getting(..)), "one at a time");
         tell.send(Err("the download failed".into())).unwrap();
@@ -678,7 +706,7 @@ VhcCN0skPb7mvJ1J/NaRusLEAB0ryw4AqZza+YGAjr6pmWXzvkKoJrUReOMP4ewa2s7ttwSxo4sEF/Mo
         assert!(line.contains("the download failed"), "{line}");
 
         let (tell, answer) = channel();
-        updates.state = State::Getting(release(), answer);
+        updates.state = State::Getting(release(), answer, Arc::new(AtomicU8::new(42)));
         tell.send(Ok(())).unwrap();
         assert!(updates.poll(), "the game is to close");
         assert!(!updates.poll() && updates.word().is_none());
@@ -698,7 +726,9 @@ VhcCN0skPb7mvJ1J/NaRusLEAB0ryw4AqZza+YGAjr6pmWXzvkKoJrUReOMP4ewa2s7ttwSxo4sEF/Mo
     fn the_published_release_installs() {
         let release = newer(OFFICIAL, Version([0, 0, 0])).unwrap().unwrap();
         let (dir, program) = installed("published");
-        install(OFFICIAL, &release, &program).unwrap();
+        let come = AtomicU8::new(0);
+        install(OFFICIAL, &release, &program, &come).unwrap();
+        assert_eq!(come.load(Relaxed), 100, "GitHub says how big it is");
         assert!(fs::read(&program).unwrap().starts_with(b"MZ"));
         println!("installed {} in {}", release.version, dir.display());
     }

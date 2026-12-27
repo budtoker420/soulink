@@ -15,8 +15,10 @@ use std::{
 use engine::{Color, InputState, KeyCode, MouseButton, Ui, glam::Vec2, ui::fitted};
 
 use crate::{
-    hud::Lettering,
-    inventory_ui::{self as inv, BAD, BONE, BRONZE_DK, DIM_TEXT, GOLD, Rect, SELECT, wrap_text},
+    hud::{self, Lettering},
+    inventory_ui::{
+        self as inv, BAD, BONE, BRONZE, BRONZE_DK, DIM_TEXT, GOLD, Rect, SELECT, wrap_text,
+    },
     shop_ui::{TownFrame, draw_hover, draw_selection},
     trim,
     update::Word,
@@ -46,6 +48,10 @@ const RULE_Y: f32 = 114.0;
 /// The lines of text are in the middle of the room between the rule and the
 /// buttons, this far apart.
 const LINE: f32 = 28.0;
+/// How far a release being fetched has come: the bar in the middle of that
+/// room, and what it moves the lines over and under it apart.
+const BAR: Vec2 = Vec2::new(520.0, 24.0);
+const BAR_ROOM: f32 = 44.0;
 const BUTTONS_Y: f32 = 258.0;
 const BUTTON_H: f32 = 48.0;
 const MAIN_W: f32 = 300.0;
@@ -98,6 +104,8 @@ struct CardLayout {
     panel: Rect,
     rule: Rect,
     lines: Vec<Line>,
+    /// The bar, and how full it is from 0 to 1.
+    bar: Option<(Rect, f32)>,
     buttons: Vec<Button>,
 }
 
@@ -122,10 +130,13 @@ impl CardLayout {
                 ],
                 vec![(Install, "Install"), (Later, "Later")],
             ),
-            Word::Getting(version) => (
+            Word::Getting(version, come) => (
                 "Getting the update",
                 version,
-                vec![(BONE, "The game restarts by itself when done.".into())],
+                vec![
+                    (inv::SHEEN, format!("{come}%")),
+                    (BONE, "The game restarts by itself when done.".into()),
+                ],
                 vec![(Later, "Hide")],
             ),
             Word::Failed(version, why) => (
@@ -138,6 +149,15 @@ impl CardLayout {
                 vec![(Install, "Try again"), (Later, "Later")],
             ),
         };
+
+        let bar = match word {
+            Word::Getting(_, come) => {
+                let at = (Vec2::new(CARD.x, RULE_Y + BUTTONS_Y) - BAR) / 2.0;
+                Some((d(at.x, at.y, BAR.x, BAR.y), f32::from(*come) / 100.0))
+            }
+            _ => None,
+        };
+        let apart = if bar.is_some() { BAR_ROOM } else { 0.0 };
 
         let version = format!(
             "Soulink {version} is out. You have {}.",
@@ -161,10 +181,11 @@ impl CardLayout {
                 wrapped.into_iter().map(|line| (*color, line))
             })
             .collect();
-        let top = (RULE_Y + BUTTONS_Y - said.len() as f32 * LINE) / 2.0;
+        let top = (RULE_Y + BUTTONS_Y - said.len() as f32 * LINE - apart) / 2.0;
         let top = y(top) + (LINE * k - body.height()) / 2.0;
         for (i, (color, text)) in said.into_iter().enumerate() {
-            let y = (top + i as f32 * LINE * k).round();
+            let down = i as f32 * LINE + i.min(1) as f32 * apart;
+            let y = (top + down * k).round();
             lines.push(Line::new(body, cx, y, color, text));
         }
 
@@ -208,6 +229,7 @@ impl CardLayout {
             panel,
             rule: d(PAD, RULE_Y, CARD.x - 2.0 * PAD, 1.0),
             lines,
+            bar,
             buttons,
         }
     }
@@ -275,6 +297,10 @@ impl UpdateCard {
             for line in &l.lines {
                 line.draw(ui);
             }
+            if let Some((r, fill)) = l.bar {
+                trim::slot(ui, r, k, BRONZE);
+                hud::bar_fill(ui, r.inset(3.0 * k), fill, hud::STAMINA, k);
+            }
             for b in &l.buttons {
                 let main = b.choice == CardChoice::Install;
                 trim::button(ui, b.rect, k, main);
@@ -315,12 +341,14 @@ mod tests {
         (900, 300),
     ];
 
-    fn words() -> [Word; 3] {
+    fn words() -> [Word; 5] {
         let version = || "0.10.12".to_string();
         [
             Word::Out(version()),
-            Word::Getting(version()),
+            Word::Getting(version(), 42),
             Word::Failed(version(), "the game's file could not be replaced".into()),
+            Word::Getting(version(), 0),
+            Word::Getting(version(), 100),
         ]
     }
 
@@ -358,6 +386,7 @@ mod tests {
                 assert!(screen.encloses(&l.panel), "{what}");
 
                 let mut parts = vec![l.rule];
+                parts.extend(l.bar.map(|(r, _)| r));
                 parts.extend(l.lines.iter().map(|line| line.rect));
                 parts.extend(l.buttons.iter().map(|b| b.rect));
                 for (i, a) in parts.iter().enumerate() {
@@ -382,6 +411,13 @@ mod tests {
                 if let Word::Failed(_, why) = &word {
                     assert!(text.contains(why.as_str()), "{what}: {text}");
                 }
+                let fill = l.bar.map(|(_, fill)| fill);
+                if let Word::Getting(_, come) = &word {
+                    assert!(text.contains(&format!(" {come}% ")), "{what}: {text}");
+                    assert_eq!(fill, Some(f32::from(*come) / 100.0), "{what}");
+                } else {
+                    assert_eq!(fill, None, "{what}");
+                }
             }
         }
     }
@@ -389,7 +425,7 @@ mod tests {
     #[test]
     fn the_keys_answer_and_enter_does_not() {
         for word in words() {
-            let main = (!matches!(word, Word::Getting(_))).then_some(Install);
+            let main = (!matches!(word, Word::Getting(..))).then_some(Install);
             for (key, want) in [
                 (KeyCode::KeyU, main),
                 (KeyCode::Escape, Some(Later)),
@@ -411,7 +447,7 @@ mod tests {
                 let l = CardLayout::new(w, h, &word);
                 let choices: Vec<_> = l.buttons.iter().map(|b| b.choice).collect();
                 match word {
-                    Word::Getting(_) => assert_eq!(choices, [Later]),
+                    Word::Getting(..) => assert_eq!(choices, [Later]),
                     _ => assert_eq!(choices, [Install, Later]),
                 }
                 for b in &l.buttons {
@@ -427,7 +463,7 @@ mod tests {
 
     #[test]
     fn nothing_is_taken_until_a_word_has_been_up_a_moment() {
-        let [out, getting, failed] = words();
+        let [out, getting, failed, ..] = words();
         let mut card = UpdateCard::default();
         for word in [&out, &getting, &failed, &out] {
             let button = CardLayout::new(1280, 720, word).buttons.pop().unwrap();

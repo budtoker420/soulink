@@ -3023,13 +3023,14 @@ once, and leaves the character stronger for some minutes after.
 - Nothing is fetched or replaced unless the player asks. The card takes no key
   or click in its first half second, Enter does nothing on it, and while it is
   up the screen under it hears neither keys nor mouse.
-- While the release is fetched the card says so, with Hide (Escape, or a
-  click), which does not stop it. If it fails the card says why, with Try
-  again (U, or a click) and Later.
+- While the release is fetched the card shows how much has come, in a bar and
+  a percentage, with Hide (Escape, or a click), which does not stop it. If it
+  fails the card says why, with Try again (U, or a click) and Later.
 - Put away, the card leaves a line at the foot of the screen's panel that
-  says the same, and stays away until the next start, unless there is
-  something new to say: U gets the release and brings the card back up, and
-  so does a fetch that fails.
+  says the same, the percentage too, and stays away until the next start,
+  unless there is something new to say: U gets the release and brings the
+  card back up, and so does a fetch that fails. More of it having come does
+  not.
 - The new program is put in the place of the old one, which is kept beside it
   as `Soulink.exe.old` until the next start; then the game closes and the new
   one starts. There is a program in place at every moment of this, but on a

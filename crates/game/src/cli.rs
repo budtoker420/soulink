@@ -369,7 +369,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
                 let version = "0.6.0".to_string();
                 opts.update = Some(match value("--update")?.as_str() {
                     "out" => Word::Out(version),
-                    "getting" => Word::Getting(version),
+                    "getting" => Word::Getting(version, 42),
                     "failed" => Word::Failed(version, "the download failed".into()),
                     other => bail!("--update: {other:?} is not out, getting or failed"),
                 })
@@ -621,7 +621,7 @@ mod tests {
         assert_eq!(p(&[]).unwrap().update, None);
         for (which, word) in [
             ("out", Word::Out("0.6.0".into())),
-            ("getting", Word::Getting("0.6.0".into())),
+            ("getting", Word::Getting("0.6.0".into(), 42)),
             (
                 "failed",
                 Word::Failed("0.6.0".into(), "the download failed".into()),
