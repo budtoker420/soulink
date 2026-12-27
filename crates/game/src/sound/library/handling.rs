@@ -428,6 +428,16 @@ pub(super) fn drop_legendary(d: &mut Dice) -> Vec<f32> {
         length: 2.5,
     };
     l.add(&bloom(d, &chord), 0.08, 1.0);
+    // The gold on top of it: fifths and octaves far over the open chord,
+    // each beating slowly against its twin, so that the air shimmers.
+    for (ratio, beat, at, loud) in [
+        (12.0, 3.1, 0.3, 0.18),
+        (16.0, 4.3, 0.42, 0.15),
+        (24.0, 5.3, 0.54, 0.1),
+    ] {
+        let ring = swell(2.0, STRIKE * ratio, beat * d.vary(1.0, 0.1), 0.0, 0.3, 0.5);
+        l.add(&ring, at, loud);
+    }
     // The dust: tiny far bright ticks, thinning as the chord goes.
     let dust = grains(d, 1.5, 26.0, (2300.0, 4700.0), 0.02, |t| {
         bump(t, 0.0, 0.5, 1.5)
@@ -528,6 +538,10 @@ mod tests {
         for (h, o) in hush.iter().zip(&open) {
             assert!(o.rms > 1.3 * h.rms, "{h:?} {o:?}");
             assert!(o.centroid > 1.5 * h.centroid, "{h:?} {o:?}");
+        }
+        // And it shimmers: some of it is up where gold is, never most.
+        for o in &open {
+            assert!((0.03..0.25).contains(&o.high), "{o:?}");
         }
     }
 }
