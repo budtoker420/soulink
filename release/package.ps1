@@ -5,7 +5,7 @@
 #                                  from) there instead
 #
 # The zip holds Soulink.exe, README.txt and CHANGELOG.md, in a folder
-# named for the version in Cargo.toml.
+# named for the version in Cargo.toml. release/sign.ps1 comes next.
 #
 # What makes this build different from `cargo build --release`:
 # - The paths of the machine it is built on are taken out of it. A Rust
@@ -15,6 +15,7 @@
 #   carry too.
 # - The C runtime is linked in, so the program runs on a Windows that has
 #   never had the Visual C++ runtime installed.
+# - It looks for updates (crates/game/src/update.rs). No other build does.
 #
 # It builds in a folder of its own under target/, so that these settings
 # do not make the everyday build start over.
@@ -53,12 +54,13 @@ $flags += '-Cstrip=symbols'
 $build = Join-Path $root 'target\release-build'
 $env:CARGO_ENCODED_RUSTFLAGS = $flags -join [char]0x1f
 $env:CARGO_TARGET_DIR = $build
+$env:SOULINK_RELEASE = '1'
 try {
     cargo build -p game --release --locked --manifest-path (Join-Path $root 'Cargo.toml')
     if ($LASTEXITCODE -ne 0) { throw "the build failed ($LASTEXITCODE)" }
 }
 finally {
-    Remove-Item Env:CARGO_ENCODED_RUSTFLAGS, Env:CARGO_TARGET_DIR -ErrorAction SilentlyContinue
+    Remove-Item Env:CARGO_ENCODED_RUSTFLAGS, Env:CARGO_TARGET_DIR, Env:SOULINK_RELEASE -ErrorAction SilentlyContinue
 }
 
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }

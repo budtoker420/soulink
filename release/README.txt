@@ -90,21 +90,22 @@ A character is played in one copy of the game at a time. A second copy says
 who is being played, and will not carry them on or delete them. 0.3.0 does
 not check, so do not have the same character open in both versions.
 
-Characters from 0.3.0 carry over with their gear and coin, on the floor
+Characters from 0.3.0 and 0.4.0 carry over with their gear and coin, on the floor
 they were on as they left it. Once in a great while that floor has shifted:
 you begin it again at its entrance, and the game says so. What lay on it is
 gone, the slain stand again and the chests are shut. A floor saved part way
 through in 0.2.0 always begins again so, once.
 
-A character played in 0.4.0 can still be opened in 0.3.0. One made with
+A character played in this version can still be opened in 0.3.0. One made with
 permadeath off should not be opened in 0.2.0: that version does not know of
 the switch, and death there is the end.
 
 Your saves are in the "saves" folder beside Soulink.exe, and your settings
 in settings.cfg. Delete the game's folder and they go with it. Keep the game
-somewhere you may write, not in Program Files, or it cannot save. To go on
-in a newer version, copy the "saves" folder and settings.cfg into its folder
-before you first start it.
+somewhere you may write, not in Program Files, or it can neither save nor
+update itself. An update from inside the game leaves both as they are. If you
+unpack a newer version in a folder of its own instead, copy the "saves" folder
+and settings.cfg into it before you first start it.
 
 Saves from when the game was called Dungeon Engine are copied here at the
 first start, with your settings. The old ones stay as they were for 0.4.0
@@ -119,8 +120,24 @@ DISCORD
 
 If Discord is running on this PC, your profile there shows that you are
 playing, with your class and level, where you are and for how long. This is
-on to begin with: "Discord" on the pause screen turns it off. The game
-itself contacts no server.
+on to begin with: "Discord" on the pause screen turns it off.
+
+
+UPDATES
+-------
+
+When it starts, the game asks GitHub whether there is a newer version. If
+there is, the first screen says so, and U fetches it, puts it in place of
+this one and starts it. Nothing is installed unless you press U, and the game
+takes only an update signed by its maker.
+
+Only Soulink.exe is replaced: this file and CHANGELOG.md stay as they came.
+What is new is told at https://github.com/budtoker420/soulink/releases
+
+Nothing about you or your characters is sent, though GitHub sees your IP
+address, as any website does. This is on to begin with: "Check for updates"
+on the pause screen turns it off from the next start. It is the only thing
+the game does over the network.
 
 
 WHAT IS IN THIS VERSION
