@@ -549,6 +549,26 @@ impl World {
         fighter.stamina = fighter.max_stamina;
     }
 
+    /// Trains everything the character's class can learn, as
+    /// [`World::give_skills`] does the skills, at the level the last of it
+    /// asks for: of each pick the first, or with `side` 1 the second
+    /// (`--perks`).
+    pub fn give_perks(&mut self, side: usize) {
+        let ch = &mut self.character;
+        let class = ch.class;
+        let levels = crate::training::PICK_LEVELS;
+        ch.level = levels.into_iter().fold(ch.level, u32::max);
+        crate::training::refresh(ch);
+        for (i, perk) in ch.perks.iter_mut().enumerate() {
+            let rival = crate::training::rival(class, i);
+            if rival.is_none_or(|r| (r < i) == (side == 1)) {
+                perk.state = items::PerkState::Trained;
+            }
+        }
+        crate::training::refresh(ch);
+        self.give_skills();
+    }
+
     /// The form of the weapon in the player's main hand, if any: what is
     /// seen there.
     pub fn held_form(&self) -> Option<crate::forms::Form> {
@@ -4558,6 +4578,25 @@ mod tests {
         assert!((half.lighting.light_color * 2.0 - full.lighting.light_color).length() < 1e-5);
         assert!((half.lighting.fog_color * 2.0 - full.lighting.fog_color).length() < 1e-6);
         assert!((half.lighting.ambient * 2.0 - full.lighting.ambient).length() < 1e-6);
+    }
+
+    #[test]
+    fn given_perks_are_all_there_are_with_one_side_of_each_pick() {
+        use items::PerkState::{Closed, Trained};
+        for class in items::Class::ALL {
+            for side in [0, 1] {
+                let mut world = World::with_class(Run::new(5), class);
+                world.give_perks(side);
+                for (i, perk) in world.character.perks.iter().enumerate() {
+                    let rival = crate::training::rival(class, i);
+                    let own = rival.is_none_or(|r| (r < i) == (side == 1));
+                    let state = if own { Trained } else { Closed };
+                    assert_eq!(perk.state, state, "{class:?} {}", perk.name);
+                }
+                let skills = crate::training::skills(&world.character);
+                assert_eq!(world.combat.fighter.skills, skills);
+            }
+        }
     }
 
     #[test]

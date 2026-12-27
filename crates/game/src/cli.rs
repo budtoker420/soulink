@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 
 pub const USAGE: &str = "\
-usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--open-doors] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--clock <seconds>] [--inventory] [--character] [--loot] [--waystone] [--enchanted] [--hold <name>] [--rarity <name>] [--xp <n>] [--skills] [--coins <n>] [--class <name>] [--trait <name>] [--trait-count <n>] [--specialty <weapon>] [--no-permadeath] [--town] [--shop] [--trainer] [--jeweller] [--valuables] [--attack <seconds>] [--use-skill <z|x>] [--meet <kinds>] [--spring] [--wait <seconds>] [--dead] [--rested <short|long>] [--resting <short|long>] [--explored] [--map-screen] [--settings] [--lines <n>] [--class-select] [--saves] [--update <out|getting|failed>] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--wares <file.png>] [--moves <file.png>] [--textures <file.png>] [--layer <name>]
+usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--open-doors] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--clock <seconds>] [--inventory] [--character] [--loot] [--waystone] [--enchanted] [--hold <name>] [--rarity <name>] [--xp <n>] [--skills] [--perks <first|second>] [--coins <n>] [--class <name>] [--trait <name>] [--trait-count <n>] [--specialty <weapon>] [--no-permadeath] [--town] [--shop] [--trainer] [--jeweller] [--valuables] [--attack <seconds>] [--use-skill <z|x>] [--meet <kinds>] [--spring] [--wait <seconds>] [--dead] [--rested <short|long>] [--resting <short|long>] [--explored] [--map-screen] [--settings] [--lines <n>] [--class-select] [--saves] [--update <out|getting|failed>] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--wares <file.png>] [--moves <file.png>] [--textures <file.png>] [--layer <name>]
 
   --seed <u64>          run seed (default: a new one each game; 1 with
                         --screenshot or --map, so they come out the same)
@@ -24,10 +24,10 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
   --class <name>        begin a new run at once as barbarian, ranger, mage,
                         monk, apprentice, necromancer, swashbuckler or
                         rogue, without the screens that choose one (as do
-                        --depth, --pos, --town, --xp, --skills, --coins,
-                        --loot, --waystone, --enchanted, --hold, --explored,
-                        --reveal, --open-doors and --no-permadeath, as a
-                        barbarian unless told)
+                        --depth, --pos, --town, --xp, --skills, --perks,
+                        --coins, --loot, --waystone, --enchanted, --hold,
+                        --explored, --reveal, --open-doors and
+                        --no-permadeath, as a barbarian unless told)
   --trait <name>        begin that run with a trait of the class's: bloodinfused
                         or alexithymia (barbarian), big-game-hunter (ranger),
                         powersurge or believer (mage), ironfist or
@@ -102,6 +102,9 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
                         keys (Z and X), ready, the character raised to the
                         level they ask for if short of it, so they can be
                         tried and their wells on the HUD seen
+  --perks <which>       start with everything the class can learn trained, at
+                        level 20: of each two that close one another the
+                        first or the second, so what they do can be seen
   --coins <n>           start with this much coin in the purse
   --town                start in the town, not on a floor of the dungeon;
                         with --depth, its portal leads to that floor
@@ -225,6 +228,9 @@ pub struct Options {
     pub xp: Option<u64>,
     /// Start with the class's skills trained.
     pub skills: bool,
+    /// Start with every perk of the class trained, and of each pick the
+    /// first (0) or the second (1).
+    pub perks: Option<usize>,
     pub coins: Option<u64>,
     pub town: bool,
     pub shop: bool,
@@ -341,6 +347,12 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
                 );
             }
             "--skills" => opts.skills = true,
+            "--perks" => {
+                let v = value("--perks")?;
+                let which = ["first", "second"].iter().position(|w| *w == v);
+                opts.perks =
+                    Some(which.with_context(|| format!("--perks: {v:?} is not first or second"))?);
+            }
             "--coins" => {
                 let v = value("--coins")?;
                 opts.coins =
@@ -553,6 +565,12 @@ mod tests {
         assert!(p(&["--skills"]).unwrap().skills && !p(&[]).unwrap().skills);
         assert!(USAGE.contains("\n  --skills ") && USAGE.contains("[--skills]"));
         assert!(p(&["--skills", "2"]).is_err(), "it takes no value");
+        assert_eq!(p(&["--perks", "first"]).unwrap().perks, Some(0));
+        assert_eq!(p(&["--perks", "second"]).unwrap().perks, Some(1));
+        assert!(p(&["--perks", "both"]).is_err() && p(&["--perks"]).is_err());
+        assert!(
+            USAGE.contains("\n  --perks <which> ") && USAGE.contains("[--perks <first|second>]")
+        );
         assert_eq!(p(&["--use-skill", "z"]).unwrap().use_skill, Some(0));
         assert_eq!(p(&["--use-skill", "X"]).unwrap().use_skill, Some(1));
         assert_eq!(p(&[]).unwrap().use_skill, None);

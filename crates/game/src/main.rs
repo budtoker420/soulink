@@ -436,6 +436,9 @@ fn run(opts: &Options, terminal: bool) -> Result<()> {
     if opts.skills || opts.use_skill.is_some() {
         world.give_skills();
     }
+    if let Some(side) = opts.perks {
+        world.give_perks(side);
+    }
     if let Some(xp) = opts.xp {
         world.gain_xp(xp);
     }
@@ -668,6 +671,7 @@ fn run(opts: &Options, terminal: bool) -> Result<()> {
                 || opts.valuables
                 || opts.xp.is_some()
                 || opts.skills
+                || opts.perks.is_some()
                 || opts.use_skill.is_some()
                 || opts.meet.is_some()
                 || opts.rested.is_some()
