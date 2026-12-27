@@ -88,6 +88,10 @@ fn push_out_of_tile(grid: &impl TileGrid, p: Vec2, tx: i32, ty: i32, radius: f32
 
 /// Whether a circle at `p` overlaps any blocking tile (with a small tolerance).
 pub fn overlaps_wall(grid: &impl TileGrid, p: Vec2, radius: f32) -> bool {
+    // So far out that no tile is named rightly, the ones round it say nothing.
+    if grid.blocks(p.x.floor() as i32, p.y.floor() as i32) {
+        return true;
+    }
     let r = radius - 1e-3;
     let (x0, x1) = ((p.x - r).floor() as i32, (p.x + r).floor() as i32);
     let (y0, y1) = ((p.y - r).floor() as i32, (p.y + r).floor() as i32);
@@ -130,6 +134,15 @@ mod tests {
         let p = walk(&g, Vec2::new(1.5, 1.5), Vec2::X, 100);
         assert!((p.x - (4.0 - R)).abs() < 0.01, "stopped at {p}");
         assert!((p.y - 1.5).abs() < 1e-4, "drifted sideways to {p}");
+    }
+
+    #[test]
+    fn nowhere_off_the_grid_is_clear_of_walls() {
+        let g = AsciiGrid::new(&["#####", "#...#", "#####"]);
+        for far in [-1.0e30, -3.0e9, -5.0, 9.0, 3.0e9, 1.0e30] {
+            assert!(overlaps_wall(&g, Vec2::new(far, 1.5), R), "{far}");
+            assert!(overlaps_wall(&g, Vec2::new(1.5, far), R), "{far}");
+        }
     }
 
     #[test]
