@@ -31,8 +31,8 @@
 //! reaches the game as nothing else, so Alt+Enter is not also Enter in a
 //! menu. The loop changes nothing on the key itself; the game says what it
 //! wants. A grabbed cursor is grabbed afresh, at the middle of the window,
-//! whenever the window changes size, so that it is never held at a spot the
-//! window has moved out from under.
+//! whenever the window moves or changes size, so that it is never held at a
+//! spot the window has moved out from under.
 //!
 //! Opening: the window is made hidden and is shown only once a frame has
 //! been drawn to it, so the player never sees it empty while
@@ -606,22 +606,24 @@ impl<G: Game> App<G> {
     }
 
     /// Grabs a grabbed cursor afresh at the middle of the window, after
-    /// the window changed size. The grab holds the cursor at one spot of
-    /// the screen (or within the window's old bounds), and going into or
-    /// out of fullscreen can leave that spot outside the window, where the
-    /// next click would land on whatever is there and take the focus away.
+    /// the window moved or changed size. The grab holds the cursor at one
+    /// spot of the screen (or within the window's old bounds), and going
+    /// into or out of fullscreen, or to another monitor by Win+Shift+Right,
+    /// can leave that spot outside the window, where the next click would
+    /// land on whatever is there and take the focus away.
     fn regrab(&mut self) {
         if !self.grabbed {
             return;
         }
         let Some(state) = &self.state else { return };
-        if state.minimised {
+        let window = &state.window;
+        let size = window.inner_size();
+        // Minimised, which it may be a moment before it is told of.
+        if size.width == 0 || size.height == 0 {
             return;
         }
-        let window = &state.window;
         // Let go first: a held cursor cannot be moved.
         let _ = window.set_cursor_grab(CursorGrabMode::None);
-        let size = window.inner_size();
         let _ = window.set_cursor_position(PhysicalPosition::new(size.width / 2, size.height / 2));
         self.set_grab(true);
     }
@@ -803,6 +805,7 @@ impl<G: Game> ApplicationHandler for App<G> {
                 self.resize(size);
                 self.regrab();
             }
+            WindowEvent::Moved(_) => self.regrab(),
             WindowEvent::Focused(focused) => {
                 self.focused = focused;
                 if !focused {
