@@ -118,23 +118,74 @@ const WINDOW_ICON_SCALE: u32 = 4;
 /// `--help`, `--map` and what the picture modes report are still read where
 /// they were asked for. Started from its icon there is nothing to join, and
 /// nothing happens; output sent to a file or a pipe goes there as ever.
+/// Whether there is a terminal to be read in.
 #[cfg(all(windows, not(debug_assertions)))]
-fn rejoin_console() {
+fn rejoin_console() -> bool {
     #[link(name = "kernel32")]
     unsafe extern "system" {
         safe fn AttachConsole(process: u32) -> i32;
     }
     /// Stands for the process that started this one.
     const PARENT: u32 = u32::MAX;
-    AttachConsole(PARENT);
+    AttachConsole(PARENT) != 0
 }
 
 /// A debug build, or one for another system, has its console already.
 #[cfg(not(all(windows, not(debug_assertions))))]
-fn rejoin_console() {}
+fn rejoin_console() -> bool {
+    true
+}
+
+/// Puts `text` up in a box of the system's own and waits for it to be read:
+/// for a player with no terminal, to whom the game would only be gone.
+#[cfg(windows)]
+fn show_box(text: &str) {
+    use std::ffi::c_void;
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn MessageBoxW(window: *mut c_void, text: *const u16, title: *const u16, kind: u32) -> i32;
+    }
+    /// The icon of an error, and in front of the other windows.
+    const ERROR_IN_FRONT: u32 = 0x10 | 0x1_0000;
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let (text, title) = (wide(text), wide("Dungeon Engine"));
+    // SAFETY: both are strings that end in a zero and outlive the call, and
+    // the box needs no window to belong to.
+    unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            text.as_ptr(),
+            title.as_ptr(),
+            ERROR_IN_FRONT,
+        )
+    };
+}
+
+/// Another system always has somewhere to write (see [`rejoin_console`]).
+#[cfg(not(windows))]
+fn show_box(_: &str) {}
+
+/// Runs the windowed game, and if it ends in an error or a panic gives
+/// `tell` what it was, in words for the player.
+fn or_tell(game: impl FnOnce() -> Result<()>, tell: impl FnOnce(&str)) -> Result<()> {
+    use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+    // Nothing the game holds is looked at again after a panic.
+    let ran = catch_unwind(AssertUnwindSafe(game));
+    let why = match &ran {
+        Ok(Ok(())) => return Ok(()),
+        Ok(Err(e)) => format!("{e:#}"),
+        Err(panic) => panic
+            .downcast_ref::<String>()
+            .cloned()
+            .or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string()))
+            .unwrap_or_default(),
+    };
+    tell(&format!("The game had to stop.\n\n{why}"));
+    ran.unwrap_or_else(|panic| resume_unwind(panic))
+}
 
 fn main() -> ExitCode {
-    rejoin_console();
+    let terminal = rejoin_console();
     let opts = match cli::parse(std::env::args().skip(1)) {
         Ok(o) => o,
         Err(e) => {
@@ -146,7 +197,7 @@ fn main() -> ExitCode {
         println!("{}", cli::USAGE);
         return ExitCode::SUCCESS;
     }
-    match run(&opts) {
+    match run(&opts, terminal) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("error: {e:#}");
@@ -155,7 +206,9 @@ fn main() -> ExitCode {
     }
 }
 
-fn run(opts: &Options) -> Result<()> {
+/// Does what `opts` ask. `terminal` is whether what is written to one is
+/// seen.
+fn run(opts: &Options, terminal: bool) -> Result<()> {
     if let Some(dir) = &opts.sounds {
         let lines =
             sound::audition(dir).with_context(|| format!("writing sounds to {}", dir.display()))?;
@@ -621,7 +674,14 @@ fn run(opts: &Options) -> Result<()> {
                 icon: Some(sigils::window_icon(WINDOW_ICON_SCALE)),
                 ..AppConfig::default()
             };
-            engine::run(config, world)
+            or_tell(
+                || engine::run(config, world),
+                |why| {
+                    if !terminal {
+                        show_box(why);
+                    }
+                },
+            )
         }
     }
 }
@@ -777,4 +837,29 @@ fn start_player(floor: &dungeon::Floor, mut player: Player, opts: &Options) -> P
         player.yaw = deg.to_radians().rem_euclid(std::f32::consts::TAU);
     }
     player
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_game_that_has_to_stop_says_why() {
+        let told = std::cell::RefCell::new(None);
+        let tell = |why: &str| *told.borrow_mut() = Some(why.to_string());
+        assert!(or_tell(|| Ok(()), tell).is_ok());
+        assert_eq!(told.take(), None, "nothing went wrong");
+
+        let error = || Err(anyhow::anyhow!("no card")).context("opening the window");
+        assert!(or_tell(error, tell).is_err());
+        let why = told.take().expect("told");
+        assert!(why.ends_with("opening the window: no card"), "{why}");
+
+        let panics = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            or_tell(|| panic!("a bug, {}", 7), tell)
+        }));
+        assert!(panics.is_err(), "it is a panic still");
+        let why = told.take().expect("told");
+        assert!(why.ends_with("a bug, 7"), "{why}");
+    }
 }
