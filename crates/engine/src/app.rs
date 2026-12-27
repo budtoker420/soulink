@@ -7,6 +7,8 @@
 //! ordinary key for the game.
 //! Mouse buttons reach the game only while the cursor is grabbed: the click
 //! that grabs it is swallowed, and releasing the grab releases every button.
+//! The click that brings the window back from behind another is swallowed too,
+//! menu or not.
 //!
 //! Menus: while [`Game::wants_cursor`] is true the cursor is free and
 //! visible, there is no mouse look, clicks and the cursor position go to the
@@ -269,6 +271,9 @@ struct App<G: Game> {
     menu_cursor: bool,
     /// Whether the window has keyboard focus.
     focused: bool,
+    /// The focus came in this turn of the loop: a button going down in the
+    /// same turn is the click that brought it.
+    arriving: bool,
     error: Option<anyhow::Error>,
     /// The moving instances, refilled every frame; kept to reuse its memory.
     scene: Scene,
@@ -395,6 +400,7 @@ impl<G: Game> App<G> {
             grabbed: false,
             menu_cursor: false,
             focused: true,
+            arriving: false,
             error: None,
             scene: Scene::new(),
             ui: Ui::default(),
@@ -588,6 +594,7 @@ impl<G: Game> App<G> {
     /// The window got the focus or lost it.
     fn focus(&mut self, focused: bool) {
         self.focused = focused;
+        self.arriving = focused;
         if focused {
             return;
         }
@@ -630,6 +637,19 @@ impl<G: Game> App<G> {
         }
         self.input.key(code, down);
         false
+    }
+
+    /// A mouse button went down or up.
+    fn button(&mut self, button: MouseButton, pressed: bool) {
+        match route_button(self.grabbed, self.menu_cursor, button, pressed) {
+            // The click was to get back to the game, not at whatever was
+            // under it.
+            ButtonRoute::Game(_) if pressed && self.arriving => {}
+            ButtonRoute::Game(button) => self.input.mouse_button(button, pressed),
+            // This click only grabs the cursor; the game never sees it.
+            ButtonRoute::Grab => self.set_grab(true),
+            ButtonRoute::Ignore => {}
+        }
     }
 
     /// Grabs a grabbed cursor afresh at the middle of the window, after
@@ -840,13 +860,7 @@ impl<G: Game> ApplicationHandler for App<G> {
             }
             WindowEvent::CursorLeft { .. } => self.input.set_cursor_pos(None),
             WindowEvent::MouseInput { state, button, .. } => {
-                let pressed = state == ElementState::Pressed;
-                match route_button(self.grabbed, self.menu_cursor, button, pressed) {
-                    ButtonRoute::Game(button) => self.input.mouse_button(button, pressed),
-                    // This click only grabs the cursor; the game never sees it.
-                    ButtonRoute::Grab => self.set_grab(true),
-                    ButtonRoute::Ignore => {}
-                }
+                self.button(button, state == ElementState::Pressed);
             }
             // As the buttons: only while the game has the cursor or a menu.
             WindowEvent::MouseWheel { delta, .. } if self.grabbed || self.menu_cursor => {
@@ -885,6 +899,7 @@ impl<G: Game> ApplicationHandler for App<G> {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        self.arriving = false;
         let Some(state) = &self.state else { return };
         if !state.shown {
             self.open(event_loop);
@@ -1183,6 +1198,22 @@ mod tests {
         app.focus(true);
         assert_eq!(app.game.focus_losses, 1);
         assert!(app.focused);
+    }
+
+    #[test]
+    fn the_click_that_brings_the_window_back_is_swallowed() {
+        let mut app = App::new(AppConfig::default(), Closer::default());
+        app.menu_cursor = true;
+        app.focus(false);
+        app.focus(true);
+        app.button(MouseButton::Left, true);
+        let left = input::MouseButton::Left;
+        assert!(!app.input.mouse_pressed(left) && !app.input.mouse_held(left));
+        app.button(MouseButton::Left, false);
+        // The next turn of the loop, as `about_to_wait` has it.
+        app.arriving = false;
+        app.button(MouseButton::Left, true);
+        assert!(app.input.mouse_pressed(left), "the next is a click");
     }
 
     #[test]

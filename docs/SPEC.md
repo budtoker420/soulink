@@ -2868,7 +2868,8 @@ once, and leaves the character stronger for some minutes after.
   floors. A screen that has stopped the dungeon already (the inventory, the
   character screen, one of the townsfolk's, or the pause screen itself), the
   menus before a run and the death screen stay as they are. Coming back does
-  not resume: the player does, as after Escape.
+  not resume: the player does, as after Escape. The click that brings the
+  window back does nothing else, on any screen or menu.
 - From the top: Resume, the six settings, Main menu, Quit.
 - Six settings, each applied at once:
   - **Frame rate**: VSync (the default), 30, 60, 90, 120, 144, 165 or 240
