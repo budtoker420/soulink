@@ -6928,7 +6928,7 @@ mod tests {
         fake_scene(&mut ui);
         hud::draw_vitals(&mut ui, &fighter, hud::Alarms::default(), None);
         hud::draw_belt(&mut ui, &ch.inventory, 0.0);
-        hud::draw_experience(&mut ui, &ch, &crate::growth::XpFeed::default());
+        hud::draw_experience(&mut ui, &ch, &fighter, &crate::growth::XpFeed::default());
         if let Some(gauge) = traits::gauge(&ch) {
             hud::draw_trait(&mut ui, &gauge);
         }

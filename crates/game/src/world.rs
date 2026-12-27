@@ -210,6 +210,8 @@ pub struct World {
     pub xp_feed: XpFeed,
     /// Coin just gained or spent, for the HUD.
     pub coin_feed: crate::purse::CoinFeed,
+    /// The passives that have just done their work, for the HUD.
+    pub perk_lights: hud::PerkLights,
     /// [Town], while the player is in it: `floor` is then the town itself
     /// and `run.depth` the last floor they left (or 1 before the first).
     pub town: Option<Town>,
@@ -355,6 +357,7 @@ impl World {
             pause: crate::settings_ui::PauseMenu::default(),
             xp_feed: XpFeed::default(),
             coin_feed: crate::purse::CoinFeed::default(),
+            perk_lights: hud::PerkLights::default(),
             town: None,
             portal: None,
             parked: None,
@@ -953,6 +956,7 @@ impl World {
     fn fight(&mut self, input: &InputState, dt: f32) {
         self.fizzle = (self.fizzle - dt).max(0.0);
         self.winded = (self.winded - dt).max(0.0);
+        self.perk_lights.tick(dt);
         for flash in &mut self.flashes {
             flash.age += dt;
         }
@@ -1073,6 +1077,7 @@ impl World {
                     .push(actors::Flash::new(actors::FlashKind::Slam(*kind), *pos)),
                 Event::OutOfMana => self.fizzle = FIZZLE_TIME,
                 Event::OutOfStamina => self.winded = WINDED_TIME,
+                Event::Perk { sigil, .. } => self.perk_lights.light(*sigil),
                 Event::SkillRefused { skill, why } => refused = Some((*skill, *why)),
                 _ => {}
             }
@@ -1699,7 +1704,8 @@ impl World {
         hud::draw_belt(ui, &self.character.inventory, self.effects.sight_left());
         hud::draw_rest(ui, &self.rest_view());
         hud::draw_skills(ui, fighter);
-        hud::draw_experience(ui, &self.character, &self.xp_feed);
+        hud::draw_perk_lights(ui, &self.perk_lights);
+        hud::draw_experience(ui, &self.character, fighter, &self.xp_feed);
         hud::draw_purse(ui, self.character.currency, &self.coin_feed);
         if let Some(gauge) = crate::traits::gauge(&self.character) {
             hud::draw_trait(ui, &gauge);

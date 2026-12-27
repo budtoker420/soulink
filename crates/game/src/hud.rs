@@ -24,6 +24,7 @@ use crate::{
     combat::{
         self, Enemy, EnemyKind, Fighter, IRON_TIME, PENT_TIME, SECOND_NATURE_TIME, Swing,
         UNSEEN_TIME,
+        rules::{EDGE_CAP, WARD_CAP},
     },
     enchants::{self, Enchant, Worn},
     grid::TileGrid,
@@ -32,7 +33,8 @@ use crate::{
     inventory_ui::{Rect, rarity_color},
     items::{BELT_SIZE, Character, Consumable, Inventory, Item, Place, Slot},
     pixel_art::{self, Inks},
-    potions, rest, sigils,
+    potions, rest,
+    sigils::{self, Sigil},
     skills::{KEY_NAMES, Refusal, SLOTS, Skill},
     textures::panels,
     trim,
@@ -600,7 +602,15 @@ pub fn draw_vitals(ui: &mut Ui, fighter: &Fighter, alarms: Alarms, weapon: Optio
     // The bars, bottom-aligned with the well.
     let bars = vitals_frame_bars(fighter, alarms);
     let (bx, by) = (layout.bars.x, layout.bars.y);
-    let (outer, _) = framed_bars(ui, bx, by, VITALS_BAR_W, &bars, k);
+    let (outer, tracks) = framed_bars(ui, bx, by, VITALS_BAR_W, &bars, k);
+    // A Ward lies over the end of the health it guards.
+    if let Some([from, to]) = ward_span(fighter)
+        && let Some(r) = tracks.first()
+    {
+        let (x, end) = (r.x + (from * r.w).round(), r.x + (to * r.w).round());
+        ui.rect(x, r.y, end - x, r.h, WARDED.fill.with_alpha(0.75));
+        ui.rect(x, r.y, end - x, k, WARDED.lit);
+    }
 
     // The numbers, small and quiet, just above the frame.
     let ty = layout.numbers_y;
@@ -610,6 +620,14 @@ pub fn draw_vitals(ui: &mut Ui, fighter: &Fighter, alarms: Alarms, weapon: Optio
         let mp = format!("{}/{}", whole(fighter.mana), whole(fighter.max_mana));
         ui.text_right_spaced(outer.right() - 2.0 * k, ty, s, s, TEXT_MANA, &mp);
     }
+}
+
+/// Where on the health bar `fighter`'s Ward lies, as shares of it: on from
+/// where the health ends, and back over it where the bar is too short.
+fn ward_span(fighter: &Fighter) -> Option<[f32; 2]> {
+    let ward = share(fighter.knack.ward, fighter.max_health);
+    let to = (share(fighter.health, fighter.max_health) + ward).min(1.0);
+    (ward > 0.0).then_some([to - ward, to])
 }
 
 /// Seconds the experience just gained takes to fade out, at the end of its
@@ -784,12 +802,12 @@ pub(crate) fn level_up_alpha(left: f32) -> f32 {
 /// the vitals' frame (after [`draw_vitals`], which lays its track), the
 /// level over the weapon well, the points waiting to be spent, and from
 /// `feed` the experience just gained and the moment of a new level.
-pub fn draw_experience(ui: &mut Ui, character: &Character, feed: &XpFeed) {
+pub fn draw_experience(ui: &mut Ui, character: &Character, fighter: &Fighter, feed: &XpFeed) {
     let s = scale(ui);
     let (w, h) = (ui.width(), ui.height());
     let gauge = crate::traits::gauge(character).is_some();
-    let worn = tallies(&enchants::worn(&character.inventory)).len();
-    let l = ExperienceLayout::with_over(w, h, gauge as usize + worn);
+    let shown = tallies(&enchants::worn(&character.inventory), fighter).len();
+    let l = ExperienceLayout::with_over(w, h, gauge as usize + shown);
 
     let bar = l.bar;
     let need = character.xp_for_next_level();
@@ -1054,7 +1072,9 @@ pub fn draw_trait(ui: &mut Ui, gauge: &crate::traits::Gauge) {
 }
 
 /// An enchant whose state the HUD shows while it is worn: one that counts
-/// hits, waits on a parry, or charges while the player stands still.
+/// hits, waits on a parry, or charges while the player stands still. And what
+/// the passives' rules leave on the player ([`combat::rules::Knack`]), each
+/// shown while it is in force.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Tally {
     /// Hits in a row, as pips.
@@ -1063,17 +1083,41 @@ pub(crate) enum Tally {
     Riposte,
     /// Standing still, as a bar filling.
     Steady,
+    /// Edge, as a bar as full as the next blow is hard.
+    Edge,
+    /// Being Quickened, as a bar draining.
+    Quick,
+    /// A Ward, as a bar as full as what it still soaks.
+    Ward,
 }
 
 impl Tally {
     /// Every one, in the order they stack upwards from the level.
-    pub(crate) const ALL: [Tally; 3] = [Tally::Flurry, Tally::Riposte, Tally::Steady];
+    pub(crate) const ALL: [Tally; 6] = [
+        Tally::Flurry,
+        Tally::Riposte,
+        Tally::Steady,
+        Tally::Edge,
+        Tally::Quick,
+        Tally::Ward,
+    ];
 
-    pub(crate) fn enchant(self) -> Enchant {
+    /// The enchant it is of; none for what a passive leaves.
+    pub(crate) fn enchant(self) -> Option<Enchant> {
         match self {
-            Self::Flurry => Enchant::Flurry,
-            Self::Riposte => Enchant::Riposte,
-            Self::Steady => Enchant::Steady,
+            Self::Flurry => Some(Enchant::Flurry),
+            Self::Riposte => Some(Enchant::Riposte),
+            Self::Steady => Some(Enchant::Steady),
+            Self::Edge | Self::Quick | Self::Ward => None,
+        }
+    }
+
+    /// The colours of its fill.
+    fn colors(self) -> BarColors {
+        match self {
+            Self::Flurry | Self::Riposte | Self::Steady => ENCHANTED,
+            Self::Edge | Self::Quick => LASTING,
+            Self::Ward => WARDED,
         }
     }
 
@@ -1083,21 +1127,28 @@ impl Tally {
             Self::Flurry => "FLURRY",
             Self::Riposte => "RIPOSTE",
             Self::Steady => "STEADY",
+            Self::Edge => "EDGE",
+            Self::Quick => "QUICK",
+            Self::Ward => "WARD",
         }
     }
 }
 
-/// The tallies `worn` shows, in the order they stack.
-pub(crate) fn tallies(worn: &Worn) -> Vec<Tally> {
+/// The tallies shown for `fighter` in `worn`, in the order they stack.
+pub(crate) fn tallies(worn: &Worn, fighter: &Fighter) -> Vec<Tally> {
     Tally::ALL
         .into_iter()
-        .filter(|t| worn.power(t.enchant()) > 0)
+        .filter(|t| match t.enchant() {
+            Some(enchant) => worn.power(enchant) > 0,
+            None => tally_state(*t, fighter).lit,
+        })
         .collect()
 }
 
 /// What a tally shows now: how full its pips or bar are (0 to 1), how many
 /// pips are lit (Flurry's hits), and whether it is at work (drawn brighter):
-/// a hit counted, a riposte waiting, the full charge of standing still.
+/// a hit counted, a riposte waiting, the full charge of standing still, what
+/// a passive left in force.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct TallyState {
     pub fill: f32,
@@ -1126,6 +1177,21 @@ pub(crate) fn tally_state(tally: Tally, fighter: &Fighter) -> TallyState {
             pips: 0,
             lit: fighter.still >= enchants::STEADY_TIME,
         },
+        Tally::Edge => passing(share(fighter.knack.edge, EDGE_CAP)),
+        Tally::Quick => passing(share(fighter.knack.quick_left, QUICK_FULL)),
+        Tally::Ward => passing(share(fighter.knack.ward, WARD_CAP * fighter.max_health)),
+    }
+}
+
+/// Seconds of being Quickened that fill its bar: the longest a passive gives.
+const QUICK_FULL: f32 = 3.0;
+
+/// The state of something that is in force for as long as there is any of it.
+fn passing(fill: f32) -> TallyState {
+    TallyState {
+        fill,
+        pips: 0,
+        lit: fill > 0.0,
     }
 }
 
@@ -1152,6 +1218,15 @@ pub const ENCHANTED: BarColors = BarColors {
     lit: crate::inventory_ui::ENCHANT,
     shade: Color::rgb8(42, 92, 80),
     track: Color::rgb8(14, 22, 20),
+};
+
+/// A Ward, over the health bar and in its tally: cold steel, paler and
+/// greyer than mana.
+pub const WARDED: BarColors = BarColors {
+    fill: Color::rgb8(138, 156, 168),
+    lit: Color::rgb8(186, 200, 206),
+    shade: Color::rgb8(84, 98, 108),
+    track: Color::rgb8(18, 21, 24),
 };
 
 /// Where the `i`th tally up from the level goes on a `w` x `h` screen, with
@@ -1201,9 +1276,10 @@ impl TallyLayout {
 /// over the trait's gauge: from `fighter`, Flurry's hits in a row as pips,
 /// the riposte a parry has earned draining away, and the charge of standing
 /// still. Each shows only while `character` wears it, and is brighter at
-/// work.
+/// work. Over them, while they last, the Edge, the speed and the Ward the
+/// passives have given.
 pub fn draw_enchants(ui: &mut Ui, character: &Character, fighter: &Fighter) {
-    let shown = tallies(&enchants::worn(&character.inventory));
+    let shown = tallies(&enchants::worn(&character.inventory), fighter);
     if shown.is_empty() {
         return;
     }
@@ -1214,9 +1290,9 @@ pub fn draw_enchants(ui: &mut Ui, character: &Character, fighter: &Fighter) {
         let l = TallyLayout::new(ui.width(), ui.height(), gauge, i, tally);
         let state = tally_state(tally, fighter);
         let (label_color, colors) = if state.lit {
-            (TEXT, ENCHANTED)
+            (TEXT, tally.colors())
         } else {
-            (TEXT_DIM, ENCHANTED.faded(TALLY_REST))
+            (TEXT_DIM, tally.colors().faded(TALLY_REST))
         };
         let label = l.label;
         let spacing = LABEL_SPACING * s;
@@ -1237,8 +1313,85 @@ pub fn draw_enchants(ui: &mut Ui, character: &Character, fighter: &Fighter) {
                     ui.rect(pip.x, pip.y, pip.w, pip.h, c);
                 }
             }
-            Tally::Riposte | Tally::Steady => bar_fill(ui, l.bar, state.fill, colors, k),
+            _ => bar_fill(ui, l.bar, state.fill, colors, k),
         }
+    }
+}
+
+/// How many passives' sigils are lit at once.
+const PERK_LIGHTS: usize = 4;
+/// Seconds one stays lit, and how many of them it takes to go out.
+const PERK_LIGHT_TIME: f32 = 1.4;
+const PERK_LIGHT_FADE: f32 = 0.6;
+
+/// The trained passives that have just done their work, for the HUD: each
+/// one's sigil, and the seconds it stays lit.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PerkLights(Vec<(Sigil, f32)>);
+
+impl PerkLights {
+    /// Lights `sigil`: where it is if it is lit already, else after the
+    /// others, or with no room left in place of the one nearest going out.
+    pub fn light(&mut self, sigil: Sigil) {
+        let lights = &mut self.0;
+        let at = lights.iter().position(|l| l.0 == sigil).or_else(|| {
+            let oldest = (0..lights.len()).min_by(|&a, &b| lights[a].1.total_cmp(&lights[b].1));
+            oldest.filter(|_| lights.len() >= PERK_LIGHTS)
+        });
+        match at {
+            Some(i) => lights[i] = (sigil, PERK_LIGHT_TIME),
+            None => lights.push((sigil, PERK_LIGHT_TIME)),
+        }
+    }
+
+    /// Runs the lights down by `dt` seconds.
+    pub fn tick(&mut self, dt: f32) {
+        for light in &mut self.0 {
+            light.1 -= dt;
+        }
+        self.0.retain(|l| l.1 > 0.0);
+    }
+}
+
+/// Where the lit sigils of the passives go on a `w` x `h` screen: in a row
+/// past the skill wells, level with them and as large; or half that and two
+/// by two, where so many would not clear the rests' wells.
+fn perk_light_rects(w: u32, h: u32) -> [Rect; PERK_LIGHTS] {
+    let k = scale_for(w, h) as f32;
+    let wells = SkillsLayout::new(w, h, SLOTS);
+    let last = wells.frames[SLOTS - 1];
+    let x = last.right() + 2.0 * SKILL_GAP * k;
+    let laid = |side: f32, across: usize| {
+        let step = (side + SKILL_GAP) * k;
+        let down = PERK_LIGHTS.div_ceil(across) as f32;
+        let y = last.y + ((last.h - down * step + SKILL_GAP * k) / 2.0).round();
+        std::array::from_fn(|i| {
+            let (col, row) = ((i % across) as f32, (i / across) as f32);
+            Rect::new(x + col * step, y + row * step, side * k, side * k)
+        })
+    };
+    let whole: [Rect; PERK_LIGHTS] = laid(SKILL_WELL, PERK_LIGHTS);
+    let end = RestLayout::new(w, h).frames[0].x - SKILL_GAP * k;
+    if whole[PERK_LIGHTS - 1].right() <= end {
+        whole
+    } else {
+        laid(SKILL_WELL / 2.0, 2)
+    }
+}
+
+/// The passives that have just done their work: the sigil of each, lit for a
+/// moment beside the skills, in brass light on a dark ground.
+pub fn draw_perk_lights(ui: &mut Ui, lights: &PerkLights) {
+    let k = scale(ui) as f32;
+    let rects = perk_light_rects(ui.width(), ui.height());
+    for (&(sigil, left), r) in lights.0.iter().zip(rects) {
+        let a = (left / PERK_LIGHT_FADE).clamp(0.0, 1.0);
+        ui.rect(r.x, r.y, r.w, r.h, WELL.with_alpha(0.8 * a));
+        let mark = crate::etching::Mark::Sigil(sigil);
+        let tint = Color::WHITE.with_alpha(a);
+        crate::etching::draw(ui, mark, r.x, r.y, r.w, tint, Style::Full);
+        let rim = r.inset(-k);
+        ui.rect_outline(rim.x, rim.y, rim.w, rim.h, k, SKILL_LIT.with_alpha(a));
     }
 }
 
@@ -2685,7 +2838,7 @@ mod tests {
         // the whole track and no more.
         let fill_of = |c: &Character| {
             let mut ui = Ui::new(1280, 720);
-            draw_experience(&mut ui, c, &XpFeed::default());
+            draw_experience(&mut ui, c, &Fighter::default(), &XpFeed::default());
             ui.quad_count()
         };
         let need = hero(3, 0, 0).xp_for_next_level();
@@ -2776,7 +2929,7 @@ mod tests {
             for c in &heroes {
                 for feed in &feeds {
                     let mut ui = Ui::new(w, h);
-                    draw_experience(&mut ui, c, feed);
+                    draw_experience(&mut ui, c, &Fighter::default(), feed);
                     assert!(!ui.is_empty(), "the level always shows");
                 }
             }
@@ -2784,7 +2937,7 @@ mod tests {
         // Each piece shows only when it has something to say.
         let count = |c: &Character, feed: &XpFeed| {
             let mut ui = Ui::new(1280, 720);
-            draw_experience(&mut ui, c, feed);
+            draw_experience(&mut ui, c, &Fighter::default(), feed);
             ui.quad_count()
         };
         let quiet = count(&hero(2, 140, 0), &XpFeed::default());
@@ -3233,8 +3386,9 @@ mod tests {
     #[test]
     fn with_tallies_on_a_small_screen_the_lines_go_above_them() {
         let (w, h) = (800, 600);
-        let top = TallyLayout::new(w, h, true, 2, Tally::Steady).bounds(1.0);
-        let l = ExperienceLayout::with_over(w, h, 1 + 3);
+        let last = Tally::ALL.len() - 1;
+        let top = TallyLayout::new(w, h, true, last, Tally::Ward).bounds(1.0);
+        let l = ExperienceLayout::with_over(w, h, 1 + Tally::ALL.len());
         let points = l.points_rect(&points_text(99));
         let gain = l.gain_rect(&gain_text(99_999));
         assert!(points.bottom() < top.y && gain.bottom() < points.y);
@@ -3283,17 +3437,19 @@ mod tests {
     #[test]
     fn the_tallies_show_only_while_worn_and_draw_in_every_state() {
         use crate::items::Class;
-        assert!(tallies(&Worn::NONE).is_empty());
+        let rest = Fighter::default();
+        assert!(tallies(&Worn::NONE, &rest).is_empty());
         let bare = Character::new("Hero", Class::Ranger);
         let ranger = wearing_enchants(Class::Ranger, &[Enchant::Steady, Enchant::Flurry]);
         assert_eq!(
-            tallies(&enchants::worn(&ranger.inventory)),
+            tallies(&enchants::worn(&ranger.inventory), &rest),
             [Tally::Flurry, Tally::Steady]
         );
         // Not every enchant keeps a count.
         let gilded = wearing_enchants(Class::Mage, &[Enchant::Gilded, Enchant::Leeching]);
-        assert!(tallies(&enchants::worn(&gilded.inventory)).is_empty());
-        let all = wearing_enchants(Class::Barbarian, &Tally::ALL.map(Tally::enchant));
+        assert!(tallies(&enchants::worn(&gilded.inventory), &rest).is_empty());
+        let every: Vec<Enchant> = Tally::ALL.into_iter().filter_map(Tally::enchant).collect();
+        let all = wearing_enchants(Class::Barbarian, &every);
         let count = |c: &Character, f: &Fighter, (w, h): (u32, u32)| {
             let mut ui = Ui::new(w, h);
             draw_enchants(&mut ui, c, f);
@@ -3327,6 +3483,129 @@ mod tests {
         // either way, Riposte's and Steady's bars gain a fill.
         let rest = count(&all, &states[0], (1280, 720));
         assert!(count(&all, &states[1], (1280, 720)) > rest);
+    }
+
+    /// A fighter with half its health and `edge`, `quick_left` and `ward` of
+    /// what the passives' rules give.
+    fn keen(edge: f32, quick_left: f32, ward: f32) -> Fighter {
+        let mut f = Fighter {
+            health: 50.0,
+            max_health: 100.0,
+            ..Fighter::default()
+        };
+        (f.knack.edge, f.knack.quick_left, f.knack.ward) = (edge, quick_left, ward);
+        f
+    }
+
+    #[test]
+    fn what_the_passives_give_is_tallied_while_it_is_in_force() {
+        let shown = |f: &Fighter| tallies(&Worn::NONE, f);
+        assert!(shown(&keen(0.0, 0.0, 0.0)).is_empty());
+        assert_eq!(shown(&keen(0.25, 0.0, 0.0)), [Tally::Edge]);
+        let f = keen(EDGE_CAP, QUICK_FULL / 2.0, 5.0);
+        assert_eq!(shown(&f), [Tally::Edge, Tally::Quick, Tally::Ward]);
+        let fill = |t| tally_state(t, &f).fill;
+        assert_eq!((fill(Tally::Edge), fill(Tally::Quick)), (1.0, 0.5));
+        assert!((fill(Tally::Ward) - 0.25).abs() < 1e-6);
+        // The longest any passive quickens for fills the bar, and no more.
+        for class in crate::items::Class::ALL {
+            for rule in crate::training::catalogue(class)
+                .iter()
+                .flat_map(|d| d.rules)
+            {
+                if let combat::rules::Rule::On(on) = rule
+                    && let combat::rules::Does::Quicken(_, seconds) = on.does
+                {
+                    assert!(seconds <= QUICK_FULL);
+                }
+            }
+        }
+        for (w, h) in HUD_SIZES {
+            let count = |f: &Fighter| {
+                let mut ui = Ui::new(w, h);
+                let ch = Character::new("Hero", crate::items::Class::Monk);
+                draw_enchants(&mut ui, &ch, f);
+                ui.quad_count()
+            };
+            assert_eq!(count(&keen(0.0, 0.0, 0.0)), 0);
+            assert!(count(&keen(0.1, 0.0, 0.0)) < count(&f));
+        }
+    }
+
+    #[test]
+    fn a_ward_lies_past_the_health_it_guards_and_never_off_the_bar() {
+        assert_eq!(ward_span(&keen(0.0, 0.0, 0.0)), None);
+        let [from, to] = ward_span(&keen(0.0, 0.0, 20.0)).unwrap();
+        assert!((from - 0.5).abs() < 1e-6 && (to - 0.7).abs() < 1e-6);
+        let mut whole = keen(0.0, 0.0, 20.0);
+        whole.health = 100.0;
+        let [from, to] = ward_span(&whole).unwrap();
+        assert!((from - 0.8).abs() < 1e-6 && to == 1.0);
+        let drawn = |f: &Fighter| {
+            let mut ui = Ui::new(1280, 720);
+            draw_vitals(&mut ui, f, Alarms::default(), None);
+            ui.quad_count()
+        };
+        assert_eq!(drawn(&keen(0.0, 0.0, 9.0)), drawn(&keen(0.0, 0.0, 0.0)) + 2);
+    }
+
+    #[test]
+    fn a_passive_s_sigil_lights_and_goes_out() {
+        let mut lights = PerkLights::default();
+        let lit = |l: &PerkLights| l.0.iter().map(|l| l.0).collect::<Vec<_>>();
+        for sigil in [Sigil::Bulwark, Sigil::Butcher, Sigil::ThickHide] {
+            lights.light(sigil);
+            lights.tick(0.1);
+        }
+        // One that fires again relights where it is.
+        lights.light(Sigil::Bulwark);
+        assert_eq!(
+            lit(&lights),
+            [Sigil::Bulwark, Sigil::Butcher, Sigil::ThickHide]
+        );
+        assert_eq!(lights.0[0].1, PERK_LIGHT_TIME);
+        // Four at most: a fifth takes the place of the oldest.
+        lights.light(Sigil::Drumbeat);
+        lights.light(Sigil::RedMist);
+        assert_eq!(
+            lit(&lights),
+            [
+                Sigil::Bulwark,
+                Sigil::RedMist,
+                Sigil::ThickHide,
+                Sigil::Drumbeat
+            ]
+        );
+        for size in HUD_SIZES {
+            let mut ui = Ui::new(size.0, size.1);
+            draw_perk_lights(&mut ui, &lights);
+            assert!(!ui.is_empty());
+        }
+        lights.tick(PERK_LIGHT_TIME);
+        assert_eq!(lights, PerkLights::default());
+    }
+
+    #[test]
+    fn the_lit_sigils_stand_clear_beside_the_skills() {
+        for (w, h) in HUD_SIZES {
+            let k = scale_for(w, h) as f32;
+            let screen = Rect::new(0.0, 0.0, w as f32, h as f32);
+            let rects = perk_light_rects(w, h);
+            let skills = SkillsLayout::new(w, h, SLOTS).bounds(k).expect("shown");
+            for (i, r) in rects.iter().enumerate() {
+                let r = r.inset(-k);
+                assert!(screen.encloses(&r), "{w}x{h}: {i} off screen");
+                assert!(!r.overlaps(&skills), "{w}x{h}: {i} on the skills");
+                for (what, other) in RestLayout::new(w, h).parts() {
+                    assert!(!r.overlaps(&other), "{w}x{h}: {i} on the {what}");
+                }
+                for next in &rects[i + 1..] {
+                    assert!(!r.overlaps(&next.inset(-k)), "{w}x{h}");
+                }
+            }
+        }
+        // As large as the skills' own at the design size.
+        assert_eq!(perk_light_rects(1280, 720)[0].w, SKILL_WELL);
     }
 
     /// A fighter with `skills` on its keys, as if trained, and a sword in
