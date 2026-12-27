@@ -38,6 +38,12 @@ pub const POISON_TINT: Vec3 = Vec3::new(0.5, 1.15, 0.4);
 /// grey and cold, where poison is a warmer green and brighter, and the raised are
 /// brighter again and have a light of their own.
 pub const MARK_TINT: Vec3 = Vec3::new(0.5, 0.74, 0.62);
+/// What one bleeding as hard as it can comes to: its own blood all down it,
+/// duller than the flash of a hit and there as long as it bleeds.
+pub const BLEED_TINT: Vec3 = Vec3::new(0.86, 0.4, 0.34);
+/// What a chilled one comes to: rimed over, a blue brighter than life that
+/// nothing else down there is.
+pub const CHILL_TINT: Vec3 = Vec3::new(0.62, 0.92, 1.4);
 /// Seconds before a Death Mark runs out that it begins to fade.
 const MARK_FADES: f32 = 2.0;
 /// What a slain bloat's skin comes to as it is about to burst: lit sickly
@@ -4074,6 +4080,11 @@ pub fn enemy_parts(
             let throb = 0.75 + 0.25 * (40.0 * p * p).cos();
             tint = tint.lerp(SWELL_TINT, p * throb);
         }
+        // Each is there from the first of it, and fades as it runs out.
+        tint = tint.lerp(CHILL_TINT, 0.7 * enemy.chilled.clamp(0.0, 1.0));
+        if let Some(on) = enemy.ails.get(Lasting::Bleed) {
+            tint = tint.lerp(BLEED_TINT, (0.55 + 0.3 * on.share) * on.left.min(1.0));
+        }
         if let Some(on) = enemy.ails.get(Lasting::Poison) {
             // Seen from the first dose, and fading as it runs out.
             let fading = on.left.min(1.0);
@@ -4553,6 +4564,41 @@ mod tests {
         let mut hurt = plain;
         (hurt.marked, hurt.hurt) = (DEATH_MARK_TIME, HURT_TIME);
         assert_eq!(enemy_parts(&hurt, 1.0, 0.0, 0).1, HURT_TINT);
+    }
+
+    #[test]
+    fn the_bleeding_are_red_and_the_chilled_blue_till_it_runs_out() {
+        let plain = enemy(EnemyKind::Ghoul, Mind::Idle);
+        let tint = |e: &Enemy| enemy_parts(e, 1.0, 0.0, 0).1;
+        let chilled = |seconds: f32| {
+            let mut e = plain.clone();
+            e.chilled = seconds;
+            tint(&e)
+        };
+        let cold = chilled(4.0);
+        assert!(cold.z > 1.0 && cold.x < 0.8 && cold == chilled(1.0));
+        assert!(chilled(0.5).x > cold.x && chilled(0.0) == Vec3::ONE);
+
+        let mut bled = plain.clone();
+        bled.ails.dose(Lasting::Bleed, 2.0);
+        let red = tint(&bled);
+        assert!(red.x > 1.4 * red.y && red.x < 1.0, "{red}");
+        // A blow still flashes brighter on either, and each is told from
+        // poison and from a mark at a glance.
+        assert!(HURT_TINT.x > BLEED_TINT.x && HURT_TINT.y < BLEED_TINT.y);
+        for (a, b) in [
+            (BLEED_TINT, POISON_TINT),
+            (BLEED_TINT, MARK_TINT),
+            (CHILL_TINT, POISON_TINT),
+            (CHILL_TINT, MARK_TINT),
+            (CHILL_TINT, BLEED_TINT),
+        ] {
+            assert!(a.distance(b) > 0.4, "{a} and {b}");
+        }
+        // The dead are done with both.
+        bled.chilled = 4.0;
+        bled.mind = Mind::Dying { t: 0.0 };
+        assert_eq!(tint(&bled), Vec3::ONE);
     }
 
     #[test]
