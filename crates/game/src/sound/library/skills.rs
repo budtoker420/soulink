@@ -825,7 +825,7 @@ mod tests {
         let (arrow, plain) = (mean(SoundId::MasterArrow), mean(SoundId::BowRelease));
         assert!(arrow.low > plain.low + 0.05, "{arrow:?} {plain:?}");
         let (bolt, plain) = (mean(SoundId::MasterBolt), mean(SoundId::BoltRelease));
-        assert!(bolt.centroid > 1.2 * plain.centroid, "{bolt:?} {plain:?}");
+        assert!(bolt.centroid > 1.1 * plain.centroid, "{bolt:?} {plain:?}");
         assert!(bolt.mid > plain.mid, "{bolt:?} {plain:?}");
     }
 

@@ -1,18 +1,17 @@
 //! Spells: gathering, letting go, bursting, and failing. A bolt is force
-//! and fire, so these are low rushes of air, whoomps and dark roars: no
-//! zaps, no sparks, no crackle.
+//! and fire. What gathers is under strain, air hauled in and a tone drawn
+//! out of it that will not hold still; what is let go cracks and tears; and
+//! what bursts is an explosion, with rubble and embers after it. No zaps
+//! and no sparkle: only the first instant of a blast is bright, and what
+//! lasts is dark.
 
+use std::f32::consts::TAU;
+
+use super::world::{SLAB, dull_knock, low_thump};
 use crate::sound::dsp::*;
 
 /// Seconds a cast takes to gather before it is let go.
 const GATHER: f32 = 0.3;
-
-/// A low thump: a clean sine falling in pitch, with no drive to roughen it.
-fn low_thump(d: &mut Dice, f0: f32, f1: f32, tau: f32) -> Vec<f32> {
-    let f0 = d.vary(f0, 0.06);
-    let f1 = d.vary(f1, 0.05);
-    glide(tau * 4.0 + 0.05, f0, f1, tau * 0.6, |t| ad(t, 0.004, tau))
-}
 
 /// Air moving: pink noise through a low-pass whose corner is `corner(t)`
 /// Hz, shaped by `env(t)`.
@@ -36,97 +35,186 @@ fn rumble(d: &mut Dice, seconds: f32, hi: f32, env: impl Fn(f32) -> f32) -> Vec<
     out
 }
 
-pub(super) fn cast(d: &mut Dice) -> Vec<f32> {
-    let seconds = GATHER + 0.14;
-    let swell = |t: f32| {
-        if t < GATHER {
-            (t / GATHER).powi(2)
+/// A spell under strain for `g` seconds, then gone: hauled-in air howling
+/// up to `top` Hz, a rough low tone climbing from `lo` to `hi` Hz that
+/// wavers more the further it is drawn, and a flutter over all of it that
+/// quickens to the moment it is let go. `pull` is how late it swells.
+fn gather(d: &mut Dice, g: f32, top: f32, (lo, hi): (f32, f32), pull: i32) -> Vec<f32> {
+    let seconds = g + 0.05;
+    // Stopped dead: what comes next is heard against the quiet.
+    let swell = move |t: f32| {
+        if t < g {
+            (t / g).powi(pull)
         } else {
-            (-(t - GATHER) / 0.04).exp()
+            (-(t - g) / 0.007).exp()
         }
     };
+    let far = move |t: f32| (t / g).min(1.0);
     let mut l = Layers::new();
-    // Air drawn in: a broad band of pink noise rising as the spell gathers.
-    let top = d.vary(900.0, 0.1);
     let raw = pink(d, samples(seconds));
-    let air = sweep(
+    let q = d.range(2.2, 3.2);
+    let howl = sweep(
         &raw,
         Shape::BandPass,
-        |t| 180.0 + (top - 180.0) * (t / GATHER).min(1.0).powi(2),
-        |_| 0.9,
+        |t| 220.0 + (top - 220.0) * far(t).powi(2),
+        |t| 0.9 + q * far(t),
     );
-    let mut air = lowpass4(&air, 2000.0);
-    shape(&mut air, swell);
-    l.add(&air, 0.0, 1.0);
-    l.add(&rumble(d, seconds, 300.0, swell), 0.0, 0.45);
-    // A quiet low tone under it, two voices drifting against each other.
-    let (lo, hi) = (d.vary(100.0, 0.08), d.vary(140.0, 0.08));
-    let beat = d.range(1.004, 1.009);
-    for (k, f) in [1.0, beat].into_iter().enumerate() {
-        let tone = glide(seconds, lo * f, hi * f, GATHER * 0.5, swell);
-        l.add(&tone, 0.0, if k == 0 { 0.2 } else { 0.14 });
+    l.add(&howl, 0.0, 1.0);
+    // The tone: voices out of true with each other, and unsteady.
+    let waver = wander(d, seconds, 0.022);
+    for (r, gain) in [(1.0, 0.36), (d.range(1.012, 1.022), 0.27), (2.76, 0.2)] {
+        let mut phase = 0.0f32;
+        let tone: Vec<f32> = (0..samples(seconds))
+            .map(|i| {
+                let k = far(time(i));
+                let f = r * (lo + (hi - lo) * k * k) * (1.0 + 0.09 * k * waver[i]);
+                phase = (phase + TAU * f / SR) % TAU;
+                phase.sin()
+            })
+            .collect();
+        l.add(&tone, 0.0, gain);
     }
-    lowpass4(&l.buf, 2500.0)
+    l.add(&rumble(d, seconds, 260.0, |_| 1.0), 0.0, 0.3);
+    drive(&mut l.buf, 2.2);
+    // The flutter: from slow to fast, and from nothing to deep.
+    let (slow, fast) = (d.range(9.0, 12.0), d.range(30.0, 38.0));
+    shape(&mut l.buf, |t| {
+        let turns = slow * t + (fast - slow) * t * t / (2.0 * g);
+        let dip = 0.5 - 0.5 * (TAU * turns).cos();
+        swell(t) * (1.0 - 0.45 * far(t) * dip)
+    });
+    // Motes catching as they are pulled in.
+    let motes = grains(d, g, 130.0, (1300.0, 4200.0), 0.0018, |t| far(t).powi(3));
+    l.add(&motes, 0.0, 0.2);
+    l.buf
 }
 
+/// The first instant of a blast: a crack up to 12 kHz over in a few
+/// milliseconds, on a boom falling from `f0` to `f1` Hz with noise pressed
+/// into it until it is one solid thing, `tau` seconds long.
+fn blast(d: &mut Dice, f0: f32, f1: f32, tau: f32) -> Vec<f32> {
+    let mut l = Layers::new();
+    let mut boom = Layers::new();
+    boom.add(&low_thump(d, f0, f1, tau), 0.0, 1.0);
+    let mut push = band4(&pink(d, samples(tau * 6.0)), 60.0, 1300.0);
+    shape(&mut push, |t| ad(t, 0.002, 0.8 * tau));
+    boom.add(&push, 0.0, 0.9);
+    drive(&mut boom.buf, 2.8);
+    l.add(&boom.buf, 0.0, 1.0);
+    let crack = snap(d, 0.0028, 500.0, 12_000.0);
+    l.add(&crack, 0.0, 1.0);
+    l.buf
+}
+
+/// What a blast throws about, coming down over `seconds`: bits of stone, a
+/// few of them heavy enough to knock, and embers spitting as they die.
+fn fallout(d: &mut Dice, seconds: f32) -> Vec<f32> {
+    let mut l = Layers::new();
+    let fall = move |t: f32| bump(t, 0.02, 0.2 * seconds, seconds);
+    let grit = grains(d, seconds, 110.0, (500.0, 2600.0), 0.004, fall);
+    l.add(&grit, 0.0, 0.7);
+    let embers = grains(d, seconds, 45.0, (1800.0, 6000.0), 0.0014, fall);
+    l.add(&embers, 0.0, 0.4);
+    for _ in 0..d.int(3, 6) {
+        let (at, f) = (d.range(0.12, 0.75) * seconds, d.range(170.0, 420.0));
+        let gain = d.range(0.3, 0.9) * fall(at).max(0.2);
+        l.add(&dull_knock(d, f, &SLAB, 0.05, 0.002, 2200.0), at, gain);
+    }
+    l.buf
+}
+
+/// Fire tearing: a roar through a low-pass closing from `top` to `low` Hz
+/// with time constant `close`, ragged as cloth ripping, shaped by `env`.
+fn roar(
+    d: &mut Dice,
+    seconds: f32,
+    (top, low, close): (f32, f32, f32),
+    env: impl Fn(f32) -> f32,
+) -> Vec<f32> {
+    let mut out = rush(
+        d,
+        seconds,
+        |t| low + (top - low) * (-t / close).exp(),
+        |_| 1.0,
+    );
+    let (rip, lick) = (wander(d, seconds, 0.004), wander(d, seconds, 0.045));
+    for ((x, r), k) in out.iter_mut().zip(&rip).zip(&lick) {
+        *x *= (0.65 + 0.45 * r) * (0.8 + 0.2 * k);
+    }
+    drive(&mut out, 2.0);
+    shape(&mut out, env);
+    out
+}
+
+/// The last step of a sound that strikes: silence as long as the fade-in,
+/// so the fade cannot blunt the crack, and nothing above `top` Hz.
+fn struck(l: Layers, top: f32) -> Vec<f32> {
+    let mut out = vec![0.0; samples(FADE_IN)];
+    out.extend(lowpass4(&l.buf, top));
+    out
+}
+
+pub(super) fn cast(d: &mut Dice) -> Vec<f32> {
+    let (lo, hi) = (d.vary(88.0, 0.08), d.vary(205.0, 0.08));
+    let top = d.vary(1500.0, 0.1);
+    let l = gather(d, GATHER, top, (lo, hi), 2);
+    lowpass4(&l, 4500.0)
+}
+
+/// A bolt let go: a crack as it leaves the hand, the shove of it, and the
+/// air tearing behind it as it goes.
 pub(super) fn bolt_release(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
-    // The whoomp of it leaving the hand.
-    l.add(&low_thump(d, 170.0, 75.0, 0.05), 0.0, 0.6);
-    l.add(&rumble(d, 0.3, 500.0, |t| ad(t, 0.004, 0.07)), 0.0, 0.5);
-    // A short rush of air after it, darkening as it goes.
-    let top = d.vary(1600.0, 0.1);
-    let air = rush(
-        d,
-        0.3,
-        |t| 450.0 + (top - 450.0) * (-t / 0.07).exp(),
-        |t| bump(t, 0.0, 0.025, 0.3),
-    );
-    l.add(&air, 0.0, 1.0);
-    lowpass4(&l.buf, 2500.0)
+    let mut shove = Layers::new();
+    shove.add(&low_thump(d, 210.0, 72.0, 0.045), 0.0, 1.0);
+    shove.add(&rumble(d, 0.2, 700.0, |t| ad(t, 0.002, 0.035)), 0.0, 0.8);
+    drive(&mut shove.buf, 2.4);
+    l.add(&shove.buf, 0.0, 0.65);
+    l.add(&snap(d, 0.002, 900.0, 11_000.0), 0.0, 1.1);
+    let top = d.vary(3600.0, 0.12);
+    let end = d.range(0.3, 0.36);
+    let tear = roar(d, end, (top, 420.0, 0.06), |t| bump(t, 0.0, 0.018, end));
+    l.add(&tear, 0.002, 0.85);
+    struck(l, 9000.0)
 }
 
 pub(super) fn bolt_burst(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
-    // The blow: a deep thump and a short, heavy push of air.
-    l.add(&low_thump(d, 130.0, 55.0, 0.12), 0.0, 0.7);
-    let mut push = band4(&brown(d, samples(0.2)), 70.0, 600.0);
-    shape(&mut push, |t| ad(t, 0.003, 0.05));
-    l.add(&push, 0.0, 0.6);
-    // The roar of it burning out: dark noise closing down over a second,
-    // flickering a little.
-    let seconds = 1.1;
-    let top = d.vary(2400.0, 0.1);
-    let flicker = wander(d, seconds, 0.05);
-    let mut roar = rush(
-        d,
-        seconds,
-        |t| 420.0 + (top - 420.0) * (-t / 0.2).exp(),
-        |t| ad(t, 0.006, 0.3),
-    );
-    roar.iter_mut()
-        .zip(&flicker)
-        .for_each(|(x, f)| *x *= 0.85 + 0.15 * f);
-    l.add(&roar, 0.0, 1.0);
-    l.add(&rumble(d, seconds, 400.0, |t| ad(t, 0.01, 0.35)), 0.0, 0.5);
-    lowpass4(&l.buf, 3000.0)
+    l.add(&blast(d, 135.0, 46.0, 0.1), 0.0, 1.0);
+    // The fire going up, and burning itself out.
+    let top = d.vary(3000.0, 0.1);
+    let fire = roar(d, 1.0, (top, 380.0, 0.17), |t| ad(t, 0.006, 0.2));
+    l.add(&fire, 0.0, 0.95);
+    l.add(&rumble(d, 1.0, 260.0, |t| ad(t, 0.03, 0.25)), 0.0, 0.4);
+    let seconds = d.range(0.7, 1.0);
+    l.add(&fallout(d, seconds), 0.06, 0.38);
+    struck(l, 12_000.0)
 }
 
+/// A spell that will not take: the tone catches, sags and drops out of the
+/// air, with a wet sputter or two after it. Everything a cast does, going
+/// the wrong way.
 pub(super) fn fizzle(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
-    // A small dull puff that comes to nothing.
-    let mut puff = band4(&pink(d, samples(0.3)), 150.0, 900.0);
-    shape(&mut puff, |t| ad(t, 0.006, 0.07));
+    let mut puff = band4(&pink(d, samples(0.2)), 150.0, 1300.0);
+    shape(&mut puff, |t| ad(t, 0.004, 0.035));
     l.add(&puff, 0.0, 0.8);
-    l.add(&low_thump(d, 170.0, 90.0, 0.03), 0.0, 0.35);
-    // A sputter or two as it dies.
-    for k in 0..d.int(2, 3) {
-        let len = d.range(0.03, 0.05);
-        let mut spit = band4(&pink(d, samples(len)), 200.0, 700.0);
-        shape(&mut spit, |t| bump(t, 0.0, len * 0.3, len));
-        l.add(&spit, d.range(0.06, 0.2), 0.35 * (1.0 - 0.25 * k as f32));
+    let (from, to) = (d.vary(310.0, 0.08), d.vary(125.0, 0.08));
+    let shake = d.range(23.0, 30.0);
+    let mut sag = glide(0.34, from, to, 0.1, |t| {
+        ad(t, 0.006, 0.09) * (0.65 + 0.35 * (TAU * shake * t).cos())
+    });
+    drive(&mut sag, 2.5);
+    l.add(&sag, 0.0, 0.75);
+    let mut at = d.range(0.07, 0.12);
+    for k in 0..d.int(2, 4) {
+        let len = d.range(0.025, 0.05);
+        let mut spit = band4(&pink(d, samples(len)), 350.0, 2200.0);
+        shape(&mut spit, |t| bump(t, 0.0, len * 0.2, len));
+        l.add(&spit, at, 0.45 * (1.0 - 0.22 * k as f32));
+        at += d.range(0.035, 0.085);
     }
-    lowpass4(&l.buf, 1800.0)
+    struck(l, 3500.0)
 }
 
 // ----- the Mage's skills ------------------------------------------------------------
@@ -138,40 +226,14 @@ pub(crate) const NOVA_GATHER: f32 = match crate::skills::Skill::Nova.def().windu
     crate::skills::Time::Weapon(_) => 0.35,
 };
 
-/// Nova gathering: air drawn in hard round the mage, its band climbing,
-/// a low weight under it and a cold tone rising a long way, all at their
-/// fullest the moment it bursts, then cut off.
+/// Nova gathering: a cast's strain with far more behind it, climbing
+/// further and swelling later, at its fullest the moment it bursts and then
+/// cut off.
 pub(super) fn nova_gather(d: &mut Dice) -> Vec<f32> {
-    let g = NOVA_GATHER;
-    let seconds = g + 0.08;
-    let swell = move |t: f32| {
-        if t < g {
-            (t / g).powi(3)
-        } else {
-            (-(t - g) / 0.015).exp()
-        }
-    };
-    let mut l = Layers::new();
-    let top = d.vary(1500.0, 0.1);
-    let raw = pink(d, samples(seconds));
-    let air = sweep(
-        &raw,
-        Shape::BandPass,
-        |t| 200.0 + (top - 200.0) * (t / g).min(1.0).powi(2),
-        |_| 1.0,
-    );
-    let mut air = lowpass4(&air, 2400.0);
-    shape(&mut air, swell);
-    l.add(&air, 0.0, 1.0);
-    l.add(&rumble(d, seconds, 300.0, swell), 0.0, 0.5);
-    // The cold tone: two voices a hair apart, climbing more than an octave.
-    let (lo, hi) = (d.vary(150.0, 0.06), d.vary(340.0, 0.06));
-    let beat = d.range(1.006, 1.012);
-    for (k, f) in [1.0, beat].into_iter().enumerate() {
-        let tone = glide(seconds, lo * f, hi * f, g * 0.6, swell);
-        l.add(&tone, 0.0, if k == 0 { 0.3 } else { 0.2 });
-    }
-    lowpass4(&l.buf, 2800.0)
+    let (lo, hi) = (d.vary(105.0, 0.06), d.vary(330.0, 0.06));
+    let top = d.vary(2100.0, 0.1);
+    let l = gather(d, NOVA_GATHER, top, (lo, hi), 3);
+    lowpass4(&l, 5000.0)
 }
 
 /// The partials of Nova's cold ring against its lowest: struck glass, out
@@ -179,29 +241,16 @@ pub(super) fn nova_gather(d: &mut Dice) -> Vec<f32> {
 const COLD: [f32; 5] = [1.0, 1.48, 2.11, 2.93, 3.6];
 
 /// Nova bursting all round the mage: a bolt's burst made bigger. A deeper
-/// blow and a heavier push, a roar that takes longer to burn out, the air
-/// rushing back in after it, and under it all a cold ring like struck
-/// glass, low and quiet, dying away.
+/// boom that lasts, fire that takes longer to burn out, the air rushing
+/// back in after it with more of the ceiling, and under it all a cold ring
+/// like struck glass, low and quiet, dying away.
 pub(super) fn nova_burst(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
-    l.add(&low_thump(d, 115.0, 40.0, 0.18), 0.0, 0.8);
-    let mut push = band4(&brown(d, samples(0.3)), 60.0, 700.0);
-    shape(&mut push, |t| ad(t, 0.003, 0.08));
-    l.add(&push, 0.0, 0.7);
-    let seconds = 1.6;
-    let top = d.vary(2800.0, 0.1);
-    let flicker = wander(d, seconds, 0.05);
-    let mut roar = rush(
-        d,
-        seconds,
-        |t| 380.0 + (top - 380.0) * (-t / 0.3).exp(),
-        |t| ad(t, 0.008, 0.42),
-    );
-    roar.iter_mut()
-        .zip(&flicker)
-        .for_each(|(x, f)| *x *= 0.85 + 0.15 * f);
-    l.add(&roar, 0.0, 1.0);
-    l.add(&rumble(d, seconds, 400.0, |t| ad(t, 0.01, 0.5)), 0.0, 0.6);
+    l.add(&blast(d, 118.0, 37.0, 0.17), 0.0, 1.0);
+    let top = d.vary(3400.0, 0.1);
+    let fire = roar(d, 1.6, (top, 340.0, 0.26), |t| ad(t, 0.008, 0.34));
+    l.add(&fire, 0.0, 0.95);
+    l.add(&rumble(d, 1.6, 260.0, |t| ad(t, 0.04, 0.42)), 0.0, 0.5);
     // The air rushing back in where it was thrown out: a falling band.
     let back = rush(
         d,
@@ -210,6 +259,8 @@ pub(super) fn nova_burst(d: &mut Dice) -> Vec<f32> {
         |t| bump(t, 0.0, 0.25, 1.1),
     );
     l.add(&back, 0.12, 0.3);
+    let seconds = d.range(1.1, 1.4);
+    l.add(&fallout(d, seconds), 0.1, 0.36);
     // The cold ring, each partial doubled a hair apart so it shimmers.
     let base = d.vary(240.0, 0.05);
     let mut partials = Vec::new();
@@ -220,38 +271,39 @@ pub(super) fn nova_burst(d: &mut Dice) -> Vec<f32> {
         partials.push((f * d.range(1.003, 1.006), t60 * 0.9, a * 0.6));
     }
     let hit = strike(d, 0.004, 1800.0);
-    l.add(&modal(&hit, &partials, 1.7), 0.0, 0.16);
-    lowpass4(&l.buf, 3200.0)
+    l.add(&modal(&hit, &partials, 1.7), 0.0, 0.14);
+    struck(l, 12_000.0)
 }
 
-/// Blink: the air snapping shut where the mage was. A quick rush into the
-/// space left behind, a hollow clap as it closes, and a breath of air
-/// settling after.
+/// Blink: the air snapping shut where the mage was. A hard suck of air into
+/// the space left behind, a crack as its sides meet, the thump of it in the
+/// chest, and a breath of air settling after.
 pub(super) fn blink(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
-    let inrush = d.range(0.05, 0.065);
-    let top = d.vary(1800.0, 0.1);
-    let raw = pink(d, samples(inrush + 0.01));
-    let rising = sweep(
+    let shut = d.range(0.055, 0.07);
+    let top = d.vary(2600.0, 0.1);
+    let raw = pink(d, samples(shut));
+    let mut suck = sweep(
         &raw,
         Shape::BandPass,
-        |t| 300.0 + (top - 300.0) * (t / inrush).min(1.0),
-        |_| 1.2,
+        |t| 280.0 + (top - 280.0) * (t / shut).powi(2),
+        |_| 1.8,
     );
-    let mut rising = lowpass4(&rising, 2600.0);
-    shape(&mut rising, |t| {
-        (t / inrush).min(1.0).powi(2) * (1.0 - bump(t, inrush, inrush + 0.01, inrush + 0.02))
-    });
-    l.add(&rising, 0.0, 0.55);
-    // The clap: the two sides of the gap meeting.
-    l.add(&low_thump(d, 170.0, 65.0, 0.03), inrush, 1.0);
-    let mut clap = band4(&brown(d, samples(0.08)), 80.0, 900.0);
-    shape(&mut clap, |t| ad(t, 0.002, 0.018));
-    l.add(&clap, inrush, 0.6);
-    let mut settle = band4(&pink(d, samples(0.25)), 250.0, 1000.0);
+    drive(&mut suck, 1.8);
+    shape(&mut suck, |t| (t / shut).powi(3));
+    l.add(&suck, 0.0, 0.8);
+    let mut clap = Layers::new();
+    clap.add(&low_thump(d, 190.0, 58.0, 0.035), 0.0, 1.0);
+    let mut air = band4(&pink(d, samples(0.12)), 80.0, 1700.0);
+    shape(&mut air, |t| ad(t, 0.001, 0.02));
+    clap.add(&air, 0.0, 0.9);
+    drive(&mut clap.buf, 2.6);
+    l.add(&clap.buf, shut, 1.0);
+    l.add(&snap(d, 0.0018, 700.0, 10_000.0), shut, 0.55);
+    let mut settle = band4(&pink(d, samples(0.28)), 250.0, 1300.0);
     shape(&mut settle, |t| ad(t, 0.004, 0.06));
-    l.add(&settle, inrush + 0.005, 0.3);
-    lowpass4(&l.buf, 3000.0)
+    l.add(&settle, shut + 0.005, 0.22);
+    struck(l, 10_000.0)
 }
 
 #[cfg(test)]
@@ -270,7 +322,8 @@ mod tests {
             let m = mean(id);
             assert!(m.centroid < 600.0, "{id:?}: centroid {}", m.centroid);
             assert!(m.low > 0.6, "{id:?}: below 250 Hz {}", m.low);
-            assert!(m.high < 0.02, "{id:?}: above 2 kHz {}", m.high);
+            // The crack of it is bright, and gone at once.
+            assert!(m.high < 0.12, "{id:?}: above 2 kHz {}", m.high);
         }
         for id in [
             SoundId::Cast,
@@ -280,7 +333,7 @@ mod tests {
         ] {
             let m = mean(id);
             assert!(m.centroid < 1200.0, "{id:?}: centroid {}", m.centroid);
-            assert!(m.high < 0.05, "{id:?}: above 2 kHz {}", m.high);
+            assert!(m.high < 0.1, "{id:?}: above 2 kHz {}", m.high);
         }
     }
 
@@ -293,7 +346,7 @@ mod tests {
             nova.low > 0.5 && nova.low > bolt.low - 0.1,
             "{nova:?} {bolt:?}"
         );
-        assert!(nova.centroid < 700.0 && nova.high < 0.03, "{nova:?}");
+        assert!(nova.centroid < 700.0 && nova.high < 0.12, "{nova:?}");
     }
 
     #[test]
