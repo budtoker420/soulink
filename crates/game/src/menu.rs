@@ -333,7 +333,11 @@ impl World {
         let lock = saves.hold(id).map_err(|Held| played_elsewhere(&who))?;
         let save = saves.load(id).map_err(|why| {
             eprintln!("could not carry on with the save {}: {why}", id.0);
-            format!("{who}'s save cannot be read")
+            if saves.has(id) {
+                format!("{who}'s save cannot be read")
+            } else {
+                format!("{who} is gone")
+            }
         })?;
         self.become_world(World::from_save(&save));
         self.session.slot = Some(id.clone());
@@ -787,6 +791,31 @@ mod tests {
             .unwrap()
             .filter(|e| e.as_ref().unwrap().path().extension() == Some("lock".as_ref()));
         assert_eq!(locks.count(), 0, "no lock is left behind");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_character_who_died_in_another_copy_since_they_were_listed_is_gone() {
+        let dir = scratch_dir("died-elsewhere");
+        let mut world = opened_at(&dir, 8);
+        world.begin(Class::Mage);
+        world.open_characters();
+        let mage = only_save(&world);
+        let mut other = opened_at(&dir, 9);
+        other.resume(&mage.id).unwrap();
+        other.combat.fighter.health = 0.0;
+        other.die();
+        // Still on this copy's list, until they are asked for.
+        assert_eq!(world.session.listing.len(), 1);
+        ticks(&mut world, &[KeyCode::Enter], 1);
+        assert_eq!(world.session.menu, Some(Menu::Characters));
+        assert_eq!(
+            world.session.characters.message(),
+            Some(format!("{} is gone", mage.name).as_str())
+        );
+        assert!(world.session.listing.is_empty());
+        world.save_now();
+        assert_eq!(world.session.saves.list(), [], "and is not brought back");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
