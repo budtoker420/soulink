@@ -17,9 +17,15 @@ figures quoted are the ones in force when that day's work landed; the spec
   back no longer presses whatever is under it.
 - **The inventory and character screens fit a small window.** Under
   1280 x 720 they are shrunk to fit, where their edges used to be cut off.
+  So is the pause screen, where its panel does not fit.
 - **A character is played in one copy of the game at a time.** Another copy
   says who is being played, and will not carry them on or delete them. The
   last copy to save used to win, which could undo a death.
+- **Coin a dead character passed on** is collected once, and all of it,
+  however many copies are open.
+- **Discord needs no setting up.** The game has an application id built in.
+  A `discord_app_id` in `settings.cfg` is still used in its place, and the
+  pause screen still turns it off.
 
 #### Hardening
 
