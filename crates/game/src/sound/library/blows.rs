@@ -6,49 +6,45 @@
 //! Each is short and says one thing: the body's own sound (see
 //! [`super::combat`]) tells the rest.
 
-use super::combat::{hollow, steel, stick, struck, tap, thud};
+use super::combat::{drag, hollow, steel, stick, struck, tap, thud};
+use super::materials::{HIDE, chafe, solid};
+use super::world::groan;
 use crate::sound::dsp::*;
 
-/// Something giving way under a weight: thick dark noise that crackles.
-fn crunch(d: &mut Dice, seconds: f32, tau: f32, lo: f32, hi: f32) -> Vec<f32> {
+/// Something giving way under a weight, from `lo` to `hi` Hz: one break
+/// after another, thick at first, each a small solid thing of its own, with
+/// the mass of it grinding together under them.
+pub(super) fn crunch(d: &mut Dice, seconds: f32, tau: f32, lo: f32, hi: f32) -> Vec<f32> {
+    let dies = |t: f32| ad(t, 0.0015, tau);
+    let mid = (lo * hi).sqrt();
     let mut l = Layers::new();
-    let mut mass = band4(&pink(d, samples(seconds)), lo, hi);
-    shape(&mut mass, |t| ad(t, 0.0015, tau));
-    l.add(&mass, 0.0, 0.7);
-    let bits = grains(d, seconds, 220.0, (lo * 1.5, hi * 1.6), 0.003, |t| {
-        (-t / tau).exp()
-    });
-    l.add(&bits, 0.0, 1.0);
+    let mass = [(lo * 1.2, 1.5), (mid * 0.8, 2.0), (mid * 1.5, 2.5)];
+    l.add(&chafe(d, seconds, 420.0, &mass, dies), 0.0, 0.8);
+    l.add(&grains(d, seconds, 150.0, (lo, mid), 0.009, dies), 0.0, 1.0);
+    l.add(
+        &grains(d, seconds, 260.0, (mid, hi * 1.5), 0.003, dies),
+        0.0,
+        1.0,
+    );
     l.buf
 }
 
-/// An edge drawn through something: a band of air falling fast from `from`
-/// to `to` Hz.
-fn slice(d: &mut Dice, seconds: f32, from: f32, to: f32) -> Vec<f32> {
-    let raw = noise(d, samples(seconds));
-    let swept = sweep(
-        &raw,
-        Shape::BandPass,
-        |t| to + (from - to) * (-t / (seconds * 0.3)).exp(),
-        |_| 1.6,
-    );
-    let mut out = lowpass4(&swept, 7000.0);
-    shape(&mut out, |t| ad(t, 0.003, seconds * 0.22));
-    out
-}
-
-/// A sword's edge going in: a quick falling slice, and the blade itself
-/// singing for a moment as it comes free.
+/// A sword's edge going in and coming free: the chop of it, the blade drawn
+/// through what it cut, which is heard in the steel itself, and the steel
+/// left singing for a moment as it comes out.
 pub(super) fn bite_blade(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
-    let len = d.vary(0.13, 0.12);
-    let from = d.vary(5200.0, 0.1);
-    l.add(&slice(d, len, from, 1300.0), 0.0, 1.0);
-    let hit = tap(d, 0.0002);
+    let free = d.vary(0.045, 0.15);
     let base = d.vary(820.0, 0.08);
-    l.add(&steel(d, &hit, base, 3600.0, 0.22), 0.002, 0.45);
+    let mut edge = Layers::new();
+    edge.add(&tap(d, 0.0002), 0.0, 1.0);
+    edge.add(&drag(d, free, |t| 0.4 + 0.6 * t / free), 0.0, 0.5);
+    edge.add(&tap(d, 0.0002), free, 0.6);
+    l.add(&steel(d, &edge.buf, base, 3400.0, 0.26), 0.0, 1.0);
+    let f = d.vary(330.0, 0.1);
+    l.add(&hollow(d, f, 0.05), 0.0, 0.45);
     l.add(&thud(d, 240.0, 120.0, 0.022), 0.0, 0.3);
-    let edge = snap(d, 0.0018, 3000.0, 12_000.0);
+    let edge = snap(d, 0.0014, 3000.0, 12_000.0);
     struck(l, 1.8, &edge, 0.55)
 }
 
@@ -81,13 +77,17 @@ pub(super) fn bite_blunt(d: &mut Dice) -> Vec<f32> {
     struck(l, 3.0, &crack, 0.4)
 }
 
-/// A dagger's point: in, and gone.
+/// A dagger's point: in, and gone. A small hard blade punched through hide
+/// and stopped at the hilt.
 pub(super) fn bite_knife(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
-    let from = d.vary(4300.0, 0.1);
-    l.add(&slice(d, 0.07, from, 1500.0), 0.0, 1.0);
+    let base = d.vary(1350.0, 0.08);
+    let drawn = drag(d, 0.04, |t| ad(t, 0.001, 0.014));
+    l.add(&steel(d, &drawn, base, 3000.0, 0.08), 0.0, 0.8);
+    let hide = chafe(d, 0.05, 700.0, &HIDE, |t| ad(t, 0.001, 0.012));
+    l.add(&hide, 0.0, 0.7);
     let f = d.vary(620.0, 0.1);
-    l.add(&stick(d, f, 0.03), 0.0, 0.5);
+    l.add(&stick(d, f, 0.04), 0.0, 0.7);
     l.add(&thud(d, 260.0, 140.0, 0.014), 0.0, 0.3);
     let point = snap(d, 0.0012, 3000.0, 12_000.0);
     struck(l, 2.8, &point, 0.4)
@@ -106,20 +106,26 @@ pub(super) fn bite_fist(d: &mut Dice) -> Vec<f32> {
     struck(l, 3.2, &skin, 0.25)
 }
 
-/// The blow that kills. A crack, a long drop the ear follows down, the
-/// break of whatever it was, and a breath of steel left hanging over it.
+/// The blow that kills. A crack, the whole weight of it going down into the
+/// ground, the break of whatever it was, and a breath of steel left hanging
+/// over it.
 pub(super) fn kill_blow(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
-    let (from, tau) = (d.vary(165.0, 0.06), d.vary(0.12, 0.08));
-    let drop = glide(0.55, from, 41.0, 0.075, |t| ad(t, 0.002, tau));
-    l.add(&drop, 0.0, 0.5);
-    l.add(&thud(d, 330.0, 125.0, 0.04), 0.0, 0.6);
-    l.add(&crunch(d, 0.3, 0.06, 300.0, 2600.0), 0.003, 1.5);
+    let tau = d.vary(0.12, 0.08);
+    // A hair behind the crack: weight is slower to arrive than an edge.
+    l.add(&thud(d, 115.0, 42.0, tau), 0.007, 0.5);
+    // The body of the blow: a thick thing struck once, and dead.
+    let hit = tap(d, 0.0025);
+    let f = d.vary(96.0, 0.06);
+    let body = solid(d, &hit, f, &[1.0, 1.62, 2.7], 0.3, 900.0);
+    l.add(&body, 0.0, 0.45);
+    l.add(&thud(d, 330.0, 125.0, 0.04), 0.0, 0.5);
+    l.add(&crunch(d, 0.3, 0.06, 350.0, 2800.0), 0.003, 1.9);
     let late = d.range(0.06, 0.1);
     l.add(&crunch(d, 0.12, 0.025, 500.0, 3000.0), late, 0.35);
     let mut out = Layers::new();
     let crack = snap(d, 0.003, 1200.0, 11_000.0);
-    out.add(&struck(l, 3.0, &crack, 0.55), 0.0, 1.0);
+    out.add(&struck(l, 4.2, &crack, 0.5), 0.0, 1.0);
     // Swelling out from under the crack rather than struck with it.
     let hit = tap(d, 0.0003);
     let base = d.vary(610.0, 0.05);
@@ -130,7 +136,7 @@ pub(super) fn kill_blow(d: &mut Dice) -> Vec<f32> {
 }
 
 /// A heavy swing drawn back and held: a grip tightening on leather, and the
-/// weapon's own low note tightening with it until it is let go.
+/// weapon's haft straining in it until it is let go.
 pub(super) fn heavy_draw(d: &mut Dice) -> Vec<f32> {
     let len = d.range(0.5, 0.54);
     // Taken up at once and then held: let go early, nothing swells after it.
@@ -149,15 +155,18 @@ pub(super) fn heavy_draw(d: &mut Dice) -> Vec<f32> {
         2000.0,
     );
     shape(&mut air, rising);
-    l.add(&air, 0.0, 1.0);
-    // The strain, a little rough so that it is never a tone.
-    let (lo, hi) = (d.vary(95.0, 0.05), d.vary(150.0, 0.05));
-    let shake = wander(d, len, 0.02);
-    let mut strain = glide(len, lo, hi, len * 0.6, rising);
-    for (x, w) in strain.iter_mut().zip(&shake) {
-        *x *= 0.7 + 0.3 * w;
-    }
+    l.add(&air, 0.0, 0.6);
+    // The strain: the haft and the leather round it creaking lower than any
+    // note, tighter and tighter.
+    let (lo, hi) = (d.vary(48.0, 0.08), d.vary(95.0, 0.08));
+    let bends = [(105.0, 3.0), (215.0, 3.0), (560.0, 4.0)];
+    let mut strain = groan(d, len, lo, hi, &bends);
+    shape(&mut strain, rising);
     drive(&mut strain, 2.0);
-    l.add(&strain, 0.0, 0.55);
+    l.add(&strain, 0.0, 0.7);
+    // And the weight of it, gathering.
+    let mut weight = band4(&brown(d, samples(len)), 70.0, 190.0);
+    shape(&mut weight, rising);
+    l.add(&weight, 0.0, 1.0);
     lowpass4(&l.buf, 2500.0)
 }
