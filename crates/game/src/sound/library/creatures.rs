@@ -319,23 +319,34 @@ pub(super) fn helm(xs: &[f32], ms: f32, feedback: f32) -> Vec<f32> {
 
 // ----- bodies and bones ----------------------------------------------------------------
 
-/// Dry bone knocking on bone or stone: a bar's modes kept under 6 kHz,
-/// struck softly enough not to fizz, gone in tens of milliseconds.
+/// A dry bone's modes, as ratios and how loud: a free bar's, and between
+/// them those of its knuckles and its flaws. The bar's note alone is a cork,
+/// however short it is cut.
+const BONE: [(f32, f32); 7] = [
+    (1.0, 1.0),
+    (1.38, 0.7),
+    (1.87, 0.55),
+    (2.756, 0.5),
+    (3.7, 0.25),
+    (5.404, 0.2),
+    (8.933, 0.12),
+];
+
+/// Dry bone knocking on bone or stone: its modes kept under 6 kHz, struck
+/// softly enough not to fizz, gone in tens of milliseconds.
 pub(super) fn tick(d: &mut Dice, freq: f32, t60: f32) -> Vec<f32> {
-    let partials: Vec<Partial> = BAR
+    let partials: Vec<Partial> = BONE
         .iter()
-        .enumerate()
-        .filter(|&(_, &r)| freq * r < 6000.0)
-        .map(|(i, &r)| {
-            let k = i as f32;
+        .filter(|&&(r, _)| freq * r < 6000.0)
+        .map(|&(r, a)| {
             (
-                freq * r * d.vary(1.0, 0.03),
-                t60 * 0.6f32.powf(k) * d.vary(1.0, 0.2),
-                0.5f32.powf(k) * d.vary(1.0, 0.25),
+                freq * r * d.vary(1.0, 0.04),
+                t60 * r.powf(-0.4) * d.vary(1.0, 0.2),
+                a * d.vary(1.0, 0.25),
             )
         })
         .collect();
-    let hit = strike(d, 0.0012, 5000.0);
+    let hit = strike(d, 0.0008, 5000.0);
     let mut out = modal(&hit, &partials, t60 * 1.4 + 0.01);
     // The dry rasp of the contact itself, a couple of milliseconds long.
     let raw: Vec<f32> = pink(d, samples(0.012))
@@ -344,7 +355,7 @@ pub(super) fn tick(d: &mut Dice, freq: f32, t60: f32) -> Vec<f32> {
         .map(|(i, x)| x * ad(time(i), 0.0003, 0.0025))
         .collect();
     let mut rasp = band4(&raw, 0.7 * freq, 6000.0);
-    normalize(&mut rasp, 0.5 * peak(&out));
+    normalize(&mut rasp, 0.25 * peak(&out));
     for (o, r) in out.iter_mut().zip(rasp) {
         *o += r;
     }
@@ -370,15 +381,14 @@ pub(super) fn clank(d: &mut Dice, freq: f32, t60: f32, top: f32) -> Vec<f32> {
     lowpass4(&modal(&hit, &partials, t60 * 1.2 + 0.03), top)
 }
 
-/// A body's weight meeting stone: a low thump falling in pitch under a
-/// dull burst of soft noise, the give of flesh, fur or cloth. `soft` is
-/// how high that burst reaches, in Hz, and `give` how loud it is against
-/// the thump.
+/// A body's weight meeting stone: a dark shove between `f1` and `f0` Hz
+/// under a dull burst of soft noise, the give of flesh, fur or cloth.
+/// `soft` is how high that burst reaches, in Hz, and `give` how loud it is
+/// against the weight.
 pub(super) fn slump(d: &mut Dice, f0: f32, f1: f32, tau: f32, soft: f32, give: f32) -> Vec<f32> {
-    let f0 = d.vary(f0, 0.06);
-    let f1 = d.vary(f1, 0.05);
-    // Long enough for the decay to reach -60 dB, so it never stops short.
-    let mut low = glide(tau * 7.0 + 0.05, f0, f1, tau * 0.6, |t| ad(t, 0.004, tau));
+    let (f0, f1) = (d.vary(f0, 0.06), d.vary(f1, 0.05));
+    let mut low = heft(d, f1, f0, tau);
+    normalize(&mut low, 1.0);
     let raw = pink(d, low.len());
     let burst: Vec<f32> = raw
         .iter()
@@ -417,8 +427,9 @@ pub(super) fn rustle(
 }
 
 /// Gas coming up through thick fluid: `rate(u)` bubbles a second, `u` of
-/// the way through `seconds`, each a short blip whose pitch climbs as it
-/// breaks, about `hz(u)`.
+/// the way through `seconds`, each a short wet churn that climbs about
+/// `hz(u)` as it breaks. A clean note climbing so is a drop of water, and
+/// what this comes up through is not.
 pub(super) fn bubbles(
     d: &mut Dice,
     seconds: f32,
@@ -431,10 +442,15 @@ pub(super) fn bubbles(
         let u = at / seconds;
         let f = hz(u) * d.range(0.75, 1.35);
         let tau = d.range(0.010, 0.022);
-        let blip = glide(tau * 6.0, f, f * d.range(1.3, 1.7), tau * 1.5, |t| {
-            ad(t, 0.003, tau)
-        });
-        l.add(&blip, at, d.range(0.4, 1.0));
+        let (up, raw) = (d.range(0.3, 0.7), brown(d, samples(tau * 6.0)));
+        let mut churn = sweep(
+            &raw,
+            Shape::BandPass,
+            |t| f * (1.0 + up * (1.0 - (-t / (1.5 * tau)).exp())),
+            |_| 3.5,
+        );
+        shape(&mut churn, |t| ad(t, 0.003, tau));
+        l.add(&churn, at, d.range(0.4, 1.0));
         at += d.range(0.5, 1.5) / rate(u).max(1.0);
     }
     l.buf
@@ -488,7 +504,7 @@ pub(super) fn notice_skeleton(d: &mut Dice) -> Vec<f32> {
         let loud = 0.4 + 0.6 * (PI * u).sin();
         l.add(&click, at, loud);
         // Teeth, where the jaw shuts.
-        l.add(&snap(d, 0.0014, 2200.0, 7500.0), at, 0.8 * loud);
+        l.add(&snap(d, 0.0014, 2200.0, 7500.0), at, 0.35 * loud);
     }
     // Bones shifting about it.
     for _ in 0..d.int(4, 7) {
@@ -624,7 +640,7 @@ pub(super) fn tell_skeleton(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
     // The arm drawn back through the air.
     let arm = rustle(d, 0.45, 350.0, 1600.0, |t| bump(t, 0.03, 0.36, 0.45));
-    l.add(&arm, 0.0, 0.35);
+    l.add(&arm, 0.0, 0.2);
     // The joints clicking as they turn, quicker and harder toward the end.
     let base = d.vary(1000.0, 0.12);
     let n = d.int(4, 6);
@@ -633,7 +649,7 @@ pub(super) fn tell_skeleton(d: &mut Dice) -> Vec<f32> {
         let at = 0.04 + 0.32 * u.sqrt();
         let f = base * d.vary(1.0, 0.1);
         let click = tick(d, f, 0.03);
-        l.add(&click, at, 0.3 + 0.5 * u);
+        l.add(&click, at, 0.25 + 0.28 * u);
     }
     // The shoulder locking.
     let snap = d.range(0.36, 0.39);
@@ -642,7 +658,7 @@ pub(super) fn tell_skeleton(d: &mut Dice) -> Vec<f32> {
         let click = tick(d, f, 0.03);
         l.add(&click, snap + k as f32 * d.range(0.012, 0.02), 0.85);
     }
-    darken(&l, 6000.0)
+    thick(l, 1.3, 6000.0)
 }
 
 /// A thin chitter climbing to the bite, over inside a rat's short windup.
@@ -907,7 +923,7 @@ pub(super) fn death_skeleton(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
     // The spine going, and the skull knocked loose with it.
     for at in [0.004, d.range(0.016, 0.028)] {
-        l.add(&snap(d, 0.002, 1800.0, 7500.0), at, 0.7);
+        l.add(&snap(d, 0.002, 1800.0, 7500.0), at, 0.45);
         let f = d.range(620.0, 900.0);
         l.add(&tick(d, f, 0.05), at, 0.7);
     }
@@ -922,7 +938,7 @@ pub(super) fn death_skeleton(d: &mut Dice) -> Vec<f32> {
         let click = tick(d, f, t60);
         let gain = d.range(0.25, 0.75) * (1.0 - 0.55 * at);
         l.add(&click, at, 1.3 * gain);
-        l.add(&snap(d, 0.0012, 2000.0, 7000.0), at, 0.8 * gain);
+        l.add(&snap(d, 0.0012, 2000.0, 7000.0), at, 0.3 * gain);
     }
     // Long bones landing on the stone among them.
     for _ in 0..d.int(4, 6) {
@@ -1000,7 +1016,7 @@ pub(super) fn death_ghoul(d: &mut Dice) -> Vec<f32> {
     l.add(&voice(d, &throat, &keys), 0.0, 0.85);
     // The body going down, then a limb after it.
     let fall = d.range(0.42, 0.52);
-    l.add(&body_fall(d, 108.0, 0.06, 1500.0), fall, 0.75);
+    l.add(&body_fall(d, 108.0, 0.06, 1500.0), fall, 0.6);
     let limb = fall + d.range(0.13, 0.22);
     l.add(&body_fall(d, 150.0, 0.03, 1700.0), limb, 0.35);
     thick(l, 1.4, 6000.0)
@@ -1083,8 +1099,8 @@ pub(super) fn death_brute(d: &mut Dice) -> Vec<f32> {
     let keys = [
         k(0.0, 70.0, 0.0, 0.8, 1.0),
         k(0.04, 80.0, 1.0, 1.0, 1.2),
-        k(0.2, 77.0, 1.0, 1.0, 1.15),
-        k(0.3, 62.0, 0.8, 0.9, 1.0),
+        k(0.22, 78.0, 1.0, 1.0, 1.15),
+        k(0.4, 62.0, 0.65, 0.9, 1.0),
         k(0.55, 50.0, 0.4, 0.7, 0.9),
         k(0.8, 42.0, 0.0, 0.4, 0.85),
     ];
@@ -2494,7 +2510,7 @@ mod tests {
             for v in 0..id.variants() {
                 let mut xs = id.render(v);
                 // Its body coming down is as loud as its cry, and no voice.
-                if id == SoundId::DeathGhoul {
+                if [SoundId::DeathGhoul, SoundId::DeathBrute].contains(&id) {
                     xs.truncate((0.42 * SR) as usize);
                 }
                 let r = periodicity(loudest(&xs, 0.1));
@@ -2753,7 +2769,12 @@ mod tests {
             SoundId::DeathGaoler,
         ] {
             let held: f32 = (0..id.variants())
-                .map(|v| periodicity(loudest(&id.render(v), 0.1)))
+                .map(|v| {
+                    // Up to where his body comes down, louder than his cry.
+                    let xs = id.render(v);
+                    let cry = xs.len().min((0.58 * SR) as usize);
+                    periodicity(loudest(&xs[..cry], 0.1))
+                })
                 .sum();
             let r = held / id.variants() as f32;
             assert!(r > 0.4, "{id:?}: periodicity {r}");
