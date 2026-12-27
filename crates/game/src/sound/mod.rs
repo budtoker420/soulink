@@ -1839,18 +1839,14 @@ pub struct Sfx {
 impl Sfx {
     /// Opens the sound output and starts rendering every sound on another
     /// thread; sounds asked for before that is done are skipped. With no
-    /// device this is silent and renders nothing.
+    /// device this is silent until there is one.
     pub fn open() -> Self {
-        let audio = Audio::open();
-        if !audio.is_live() {
-            return Self::default();
-        }
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let _ = tx.send(Bank::render());
         });
         Self {
-            audio,
+            audio: Audio::open(),
             pending: Some(rx),
             dice: Some(Rng::for_floor(0x50_0D, 0, 0x5F_C0)),
             ..Self::default()

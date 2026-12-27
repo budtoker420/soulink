@@ -13,8 +13,8 @@
 //! its place ([`Audio::mend`]).
 //!
 //! Audio fails soft: with no output device, or one that will not open, an
-//! [`Audio`] is silent and every call on it does nothing. Headless runs and
-//! tests simply never open one.
+//! [`Audio`] is silent and every call on it does nothing, until there is
+//! one. Headless runs and tests simply never open one.
 
 mod mixer;
 mod reverb;
@@ -38,8 +38,8 @@ pub use mixer::{BEDS, BLOCK, Clip, MASTER, MAX_VOICES, Meter, Mixer, Play, soft_
 /// Play commands that can wait for the audio thread at once.
 const QUEUE: usize = 256;
 
-/// How long to wait before each try at opening a device in place of a lost
-/// one: the system takes a moment to settle on the next.
+/// How long to wait before each try at opening a device when there is none:
+/// the system takes a moment to settle on the next after one is lost.
 const REOPEN: Duration = Duration::from_millis(500);
 
 /// What the game asks of the audio thread.
@@ -96,47 +96,59 @@ impl Audio {
         Self::default()
     }
 
-    /// Opens the default output device. Gives a silent output, and says why
-    /// on stderr, if there is none or it will not open.
+    /// Opens the default output device. If there is none or it will not
+    /// open it says why on stderr, and is silent until there is one that
+    /// will (see [`Audio::mend`]).
     pub fn open() -> Self {
-        match open_default() {
-            Ok(live) => Self {
-                live: Some(live),
-                ..Self::default()
-            },
+        Self::open_by(open_default)
+    }
+
+    fn open_by(opener: fn() -> Result<Live, String>) -> Self {
+        let mut audio = Self {
+            opener,
+            ..Self::default()
+        };
+        match opener() {
+            Ok(live) => audio.live = Some(live),
             Err(why) => {
                 eprintln!("sound is off: {why}");
-                Self::silent()
+                audio.look(None);
             }
         }
+        audio
     }
 
     /// Looks for another device if the one in use has been lost, and takes
-    /// it up once there is one. Never blocks; call it every so often. What
+    /// one up once there is one. Never blocks; call it every so often. What
     /// was sounding is cut off and the beds are to be steered afresh.
     pub fn mend(&mut self) {
         let lost = |live: &mut Live| live.lost.load(Ordering::Relaxed);
         if let Some(old) = self.live.take_if(lost) {
-            let opener = self.opener;
-            let (tx, rx) = channel();
-            std::thread::spawn(move || {
-                // Here, since closing a stream waits for its thread.
-                drop(old);
-                loop {
-                    std::thread::sleep(REOPEN);
-                    if let Ok(live) = opener() {
-                        let _ = tx.send(live);
-                        return;
-                    }
-                }
-            });
-            self.next = Some(rx);
+            self.look(Some(old));
         }
         if let Some(live) = self.next.as_ref().and_then(|next| next.try_recv().ok()) {
             self.live = Some(live);
             self.next = None;
             self.send(Command::Master(self.master));
         }
+    }
+
+    /// Lets `old` go and has a thread try for another until it gets one.
+    fn look(&mut self, old: Option<Live>) {
+        let opener = self.opener;
+        let (tx, rx) = channel();
+        std::thread::spawn(move || {
+            // Here, since closing a stream waits for its thread.
+            drop(old);
+            loop {
+                std::thread::sleep(REOPEN);
+                if let Ok(live) = opener() {
+                    let _ = tx.send(live);
+                    return;
+                }
+            }
+        });
+        self.next = Some(rx);
     }
 
     /// Whether sound is really going out.
@@ -307,11 +319,16 @@ mod tests {
     }
 
     #[test]
-    fn a_lost_device_is_replaced_and_plays_at_the_volume_that_was_set() {
+    fn a_device_that_comes_late_or_after_one_is_lost_is_taken_up() {
         use std::{sync::Mutex, time::Instant};
         /// What the audio thread of each output opened would take from.
         static HEARD: Mutex<Vec<Receiver<Command>>> = Mutex::new(Vec::new());
+        static TRIES: AtomicBool = AtomicBool::new(false);
+        /// Finds nothing the first time.
         fn opener() -> Result<Live, String> {
+            if !TRIES.swap(true, Ordering::Relaxed) {
+                return Err("no output device".to_string());
+            }
             let (tx, rx) = sync_channel(QUEUE);
             HEARD.lock().unwrap().push(rx);
             Ok(Live {
@@ -321,28 +338,33 @@ mod tests {
                 _stream: None,
             })
         }
-        let mut audio = Audio {
-            live: opener().ok(),
-            opener,
-            ..Audio::silent()
+        let wait = |audio: &mut Audio| {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while !audio.is_live() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(10));
+                audio.mend();
+            }
         };
+        let mut audio = Audio::open_by(opener);
         audio.set_master(0.25);
         audio.mend();
-        assert!(audio.is_live(), "nothing to mend yet");
+        assert!(!audio.is_live(), "there is none yet");
+        wait(&mut audio);
+        assert!(audio.is_live(), "one has come");
 
         let live = audio.live.as_ref().unwrap();
         live.lost.store(true, Ordering::Relaxed);
         audio.mend();
         assert!(!audio.is_live(), "the dead stream is let go");
-        let deadline = Instant::now() + Duration::from_secs(20);
-        while !audio.is_live() && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(10));
-            audio.mend();
-        }
+        wait(&mut audio);
         assert!(audio.is_live(), "another is opened in its place");
+        audio.mend();
         let heard = HEARD.lock().unwrap();
         assert_eq!(heard.len(), 2, "and only one");
-        assert!(matches!(heard[1].try_recv(), Ok(Command::Master(g)) if g == 0.25));
+        for at_the_volume in heard.iter() {
+            let first = at_the_volume.try_recv();
+            assert!(matches!(first, Ok(Command::Master(g)) if g == 0.25));
+        }
     }
 
     #[test]
