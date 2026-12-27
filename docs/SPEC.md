@@ -1540,7 +1540,8 @@ once, and leaves the character stronger for some minutes after.
 
     | Piece | May carry |
     |---|---|
-    | Sword, dagger, axe, mace, greataxe, quarterstaff, spear, warhammer | Leeching, Runed, Sundering, Cruel, Flurry, Giant-slayer, Berserk, Plunder, Contagion |
+    | Sword, axe, mace, greataxe, quarterstaff, spear, warhammer | Leeching, Runed, Sundering, Cruel, Flurry, Giant-slayer, Berserk, Plunder, Contagion |
+    | Dagger | Leeching, Runed, Sundering, Cruel, Flurry, Ambush, Giant-slayer, Berserk, Plunder, Contagion |
     | Bow, crossbow | Leeching, Runed, Sundering, Cruel, Flurry, Ambush, Giant-slayer, Steady |
     | Staff, wand | Leeching, Sundering, Cruel, Flurry, Ambush, Giant-slayer, Steady, Siphoning, Contagion |
     | Shield | Thorns, Riposte, Resolve, Reaver |
@@ -1555,13 +1556,14 @@ once, and leaves the character stronger for some minutes after.
     | Legs, feet | Slipstream, Feint, Muffled, Reaver |
     | Amulet, ring, trinket | Mending, Vigil, Gilded, Scholar, Reaver, Siphoning |
 
-    A trophy, a torch, a lantern and the consumables carry none. No melee weapon carries
-    Ambush: an enemy sees all round it from further off than any swing
-    reaches, so only a shot finds one unaware, and Ambush is the Ranger's
-    and the Mage's. Which enchants come up leans on the class: the roll
+    A trophy, a torch, a lantern and the consumables carry none. Of the melee
+    weapons only the dagger carries Ambush: an enemy sees all round it from
+    further off than any swing reaches, so a blade finds one unaware only
+    out of a Shadowstep or a Smoke Bomb. Which enchants come up leans on the class: the roll
     favours what the class gets something from as it is played (a bow
     cannot parry, and only a Mage spends mana), so the Barbarian seldom
-    sees Siphoning, Steady or Ambush, the Ranger seldom Riposte,
+    sees Siphoning, Steady or Ambush, the Swashbuckler seldom Siphoning
+    or Ambush, the Ranger seldom Riposte,
     Plunder, Berserk, Ironhand or Siphoning, the Mage seldom Riposte,
     Plunder, Berserk, Ironhand or Runed, and the Monk, as the Barbarian,
     seldom Siphoning, Steady or Ambush. Resolve seldom comes to those who

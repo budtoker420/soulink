@@ -22,7 +22,7 @@ use crate::{
     derived::Derived,
     items::{
         AttackKind, BackKind, Character, Class, Inventory, Item, ItemKind, OffHandKind, Rarity,
-        Slot,
+        Slot, WeaponKind,
     },
     modifiers,
 };
@@ -294,7 +294,7 @@ impl Enchant {
                 range: (40, 70),
                 cap: 100,
                 grows_with_depth: false,
-                unsuited: &[Class::Barbarian, Class::Monk],
+                unsuited: &[Class::Barbarian, Class::Monk, Class::Swashbuckler],
                 describe: |p| format!("{p}% more damage to the unaware"),
             },
             Self::GiantSlayer => &EnchantDef {
@@ -594,9 +594,14 @@ impl Enchant {
         use Enchant::*;
         let among = |set: &[Enchant]| set.contains(&self);
         match *kind {
+            // An enemy sees all round it from further off than any swing
+            // reaches, so of the melee weapons only the dagger has Ambush:
+            // it is for whoever steps out of a shadow or out of smoke.
+            ItemKind::Weapon {
+                kind: WeaponKind::Dagger,
+                ..
+            } if self == Ambush => true,
             ItemKind::Weapon { kind, .. } => match kind.attack() {
-                // No Ambush: an enemy sees all round it from further off
-                // than any swing reaches, so only a shot finds one unaware.
                 AttackKind::Melee => among(&[
                     Leeching,
                     Runed,
@@ -885,7 +890,7 @@ pub fn ironhand(character: &Character) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::items::{Attributes, ItemId, WeaponKind};
+    use crate::items::{Attributes, ItemId};
 
     #[test]
     fn every_enchant_has_a_light_of_its_own_that_is_a_colour() {
@@ -1004,6 +1009,25 @@ mod tests {
         for c in Class::ALL {
             let mana = c.def().spends_mana;
             assert_eq!(Enchant::Siphoning.suits(c), mana, "{c:?}");
+        }
+    }
+
+    #[test]
+    fn of_the_melee_weapons_only_a_dagger_carries_ambush_and_for_who_can_set_it_up() {
+        for kind in WeaponKind::ALL {
+            let item = ItemKind::Weapon {
+                kind,
+                min_damage: 1,
+                max_damage: 2,
+            };
+            let shoots = kind.attack() != AttackKind::Melee;
+            let carries = shoots || kind == WeaponKind::Dagger;
+            assert_eq!(Enchant::Ambush.fits(&item), carries, "{kind:?}");
+        }
+        // A Rogue has Shadowstep; those who shoot, or may, their distance.
+        for class in Class::ALL {
+            let sets_it_up = !matches!(class, Class::Barbarian | Class::Monk | Class::Swashbuckler);
+            assert_eq!(Enchant::Ambush.suits(class), sets_it_up, "{class:?}");
         }
     }
 
