@@ -25,7 +25,7 @@ use crate::{
     collision,
     combat::{
         Blow, Combat, DEATH_TIME, Enemy, Event, Flow, Lair, Mind, RISE_TIME, clear_walk,
-        enemy_stats, line_of_sight, solid_in_the_way, strike, tile_centre, tile_of,
+        enemy_stats, line_of_sight, solid_in_the_way, strike, tile_centre,
     },
     grid::TileGrid,
     items::{AttackKind, WeaponKind},
@@ -691,7 +691,7 @@ fn follow<G: TileGrid>(body: &mut Enemy, side: f32, at: &Around<G>) {
     } else if straight {
         heel - body.pos
     } else {
-        match at.flow.next_step(tile_of(body.pos)) {
+        match at.flow.next_step(at.solids, body.pos, radius) {
             // Past a plate there is no way round by the lane beside it, as
             // the player went.
             Some(next) => {

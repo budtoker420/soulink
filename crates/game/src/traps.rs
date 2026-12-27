@@ -1353,7 +1353,7 @@ mod tests {
         let floor = room();
         let mut c = fight(&floor);
         let player = Vec2::new(2.5, 4.5);
-        let step = |c: &Combat| c.flow.next_step((7, 4));
+        let step = |c: &Combat| c.flow.next_step(&[], Vec2::new(7.5, 4.5), 0.2);
         tick(&mut c, &floor, player, Vec2::X);
         assert_ne!(step(&c), Some((6, 4)));
         c.enemies.push(stood(EnemyKind::Rat, Vec2::new(6.5, 4.5)));

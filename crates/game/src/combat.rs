@@ -3374,14 +3374,26 @@ impl Flow {
         self.dist[(y * self.width + x) as usize]
     }
 
-    /// The neighbouring tile one step closer to the player, if there is one.
-    pub(crate) fn next_step(&self, tile: (i32, i32)) -> Option<(i32, i32)> {
+    /// The neighbouring tile one step closer to the player for a body of
+    /// `radius` at `from`, if there is one: one it can walk straight to
+    /// past `solids`, if any is. (Beside a prop, on the prop's own tile, the
+    /// nearest may lie behind it.)
+    pub(crate) fn next_step(
+        &self,
+        solids: &[(Vec2, f32)],
+        from: Vec2,
+        radius: f32,
+    ) -> Option<(i32, i32)> {
+        let tile = tile_of(from);
         let here = self.at(tile.0, tile.1);
         [(1, 0), (-1, 0), (0, 1), (0, -1)]
             .into_iter()
             .map(|(dx, dy)| (tile.0 + dx, tile.1 + dy))
             .filter(|&(x, y)| self.at(x, y) < here)
-            .min_by_key(|&(x, y)| self.at(x, y))
+            .min_by_key(|&next| {
+                let shut = solid_in_the_way(solids, from, tile_centre(next), radius);
+                (shut, self.at(next.0, next.1))
+            })
     }
 }
 
@@ -5201,7 +5213,7 @@ impl Combat {
                 && !solid_in_the_way(&solids, from, home, radius)
                 && !traps::crosses(&wary, from, home);
             let round = (!clear)
-                .then(|| way_home.next_step(tile_of(from)))
+                .then(|| way_home.next_step(&solids, from, radius))
                 .flatten()
                 .and_then(|next| (tile_centre(next) - from).try_normalize());
             round.or_else(|| (home - from).try_normalize())
@@ -5629,7 +5641,7 @@ impl Combat {
                         // that is much the shorter; or, when there is no way
                         // round to be found, straight on and shouldering
                         // past it.
-                        flow.next_step(tile_of(e.pos))
+                        flow.next_step(&solids, e.pos, e.stats.radius)
                             .and_then(|next| {
                                 (tile_centre(next) - e.pos)
                                     .try_normalize()
@@ -10825,6 +10837,26 @@ mod tests {
         );
         // Nothing of the enemy's breaks them.
         assert!(c.props.iter().all(|p| p.stands()));
+    }
+
+    #[test]
+    fn an_enemy_on_a_prop_s_own_tile_leaves_it_on_its_own_side() {
+        let g = open_room();
+        // In the corner between a table and the chair at its north side,
+        // west of both, the way round as short by the east.
+        let mut c = with_enemy(EnemyKind::Spider, Vec2::new(5.219, 2.094));
+        c.enemies[0].mind = Mind::Chasing;
+        for (kind, y) in [
+            (PropKind::Table, 2.5),
+            (PropKind::Chair, 1.897),
+            (PropKind::Chair, 3.111),
+        ] {
+            c.props.push(Prop::new(kind, Vec2::new(5.5, y)));
+        }
+        let mut player = Vec2::new(5.6, 5.4);
+        let events = run(&mut c, &g, &mut player, NORTH, false, 6.0);
+        let struck = |e: &Event| matches!(e, Event::EnemyBlow { .. });
+        assert!(count(&events, struck) > 0, "stuck at {}", c.enemies[0].pos);
     }
 
     #[test]
