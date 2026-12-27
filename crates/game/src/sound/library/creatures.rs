@@ -8,7 +8,8 @@
 //! The skeleton has none: it is dry bone knocking. Bodies hit the floor as
 //! weight and soft noise, armour as a few dull plate modes. The spider has
 //! no voice either: it is its shell and its feet that are heard. Nothing here
-//! reaches past about 7 kHz.
+//! lasts past about 7 kHz: only the instant a bone, a shell or a body is
+//! struck goes higher.
 
 use std::f32::consts::{PI, TAU};
 
@@ -36,7 +37,7 @@ pub(super) struct Throat {
 }
 
 /// A rat's: a small, tight, narrow throat, all squeak.
-fn rat_throat(d: &mut Dice) -> Throat {
+pub(super) fn rat_throat(d: &mut Dice) -> Throat {
     Throat {
         formants: [
             (d.vary(1250.0, 0.06), 220.0, 1.0),
@@ -53,7 +54,7 @@ fn rat_throat(d: &mut Dice) -> Throat {
 }
 
 /// A rotting throat: a dry, cracked moan.
-fn ghoul_throat(d: &mut Dice) -> Throat {
+pub(super) fn ghoul_throat(d: &mut Dice) -> Throat {
     Throat {
         formants: [
             (d.vary(620.0, 0.06), 90.0, 1.0),
@@ -70,7 +71,7 @@ fn ghoul_throat(d: &mut Dice) -> Throat {
 }
 
 /// A throat full of fluid under a bellyful of gas: low, slack and dull.
-fn bloat_throat(d: &mut Dice) -> Throat {
+pub(super) fn bloat_throat(d: &mut Dice) -> Throat {
     Throat {
         formants: [
             (d.vary(400.0, 0.06), 90.0, 1.0),
@@ -87,7 +88,7 @@ fn bloat_throat(d: &mut Dice) -> Throat {
 }
 
 /// A small, dry, scorched throat: high, and cracked right across.
-fn imp_throat(d: &mut Dice) -> Throat {
+pub(super) fn imp_throat(d: &mut Dice) -> Throat {
     Throat {
         formants: [
             (d.vary(950.0, 0.05), 140.0, 1.0),
@@ -104,7 +105,7 @@ fn imp_throat(d: &mut Dice) -> Throat {
 }
 
 /// A huge chest: a deep growl.
-fn brute_throat(d: &mut Dice) -> Throat {
+pub(super) fn brute_throat(d: &mut Dice) -> Throat {
     Throat {
         formants: [
             (d.vary(500.0, 0.06), 110.0, 1.0),
@@ -121,7 +122,7 @@ fn brute_throat(d: &mut Dice) -> Throat {
 }
 
 /// The lord's throat, lower and slacker, more breath than voice.
-fn lord_throat(d: &mut Dice) -> Throat {
+pub(super) fn lord_throat(d: &mut Dice) -> Throat {
     Throat {
         formants: [
             (d.vary(430.0, 0.05), 100.0, 1.0),
@@ -151,6 +152,24 @@ fn man_throat(d: &mut Dice) -> Throat {
         rough: d.range(0.15, 0.25),
         jitter: 0.012,
         band: (110.0, 5000.0),
+    }
+}
+
+/// `throat` drawn tight, as pain does it: the folds pressed together, so
+/// that less breath gets by them, and the top of the voice let out. A cry
+/// cuts through where a moan does not.
+pub(super) fn tight(throat: Throat) -> Throat {
+    let [a, b, c, d] = throat.formants;
+    Throat {
+        formants: [
+            a,
+            (b.0, b.1, 1.2 * b.2),
+            (c.0, c.1, 1.9 * c.2),
+            (d.0, d.1, 2.2 * d.2),
+        ],
+        open: 0.85 * throat.open,
+        breath: 0.6 * throat.breath,
+        ..throat
     }
 }
 
@@ -375,7 +394,7 @@ pub(super) fn slump(d: &mut Dice, f0: f32, f1: f32, tau: f32, soft: f32, give: f
 }
 
 /// A blow landing on a body through leather: a short, muffled slap.
-fn thwack(d: &mut Dice, top: f32) -> Vec<f32> {
+pub(super) fn thwack(d: &mut Dice, top: f32) -> Vec<f32> {
     let raw: Vec<f32> = pink(d, samples(0.06))
         .iter()
         .enumerate()
@@ -426,13 +445,37 @@ pub(super) fn darken(l: &Layers, top: f32) -> Vec<f32> {
     lowpass4(&l.buf, top)
 }
 
+/// The finished mix driven thick, with its top cut away steeply.
+pub(super) fn thick(mut l: Layers, amount: f32, top: f32) -> Vec<f32> {
+    drive(&mut l.buf, amount);
+    darken(&l, top)
+}
+
+/// A body going down for good on bare stone: its weight, the hollow of the
+/// trunk knocking on the flags, the slap of what covers it, and the grit it
+/// lands on. Driven thick, for this is what a kill pays with. `soft` is how
+/// high the slap reaches, in Hz: flesh is dull, and shell and iron are not.
+pub(super) fn body_fall(d: &mut Dice, f0: f32, tau: f32, soft: f32) -> Vec<f32> {
+    let mut l = Layers::new();
+    l.add(&slump(d, f0, 0.46 * f0, tau, soft, 1.1), 0.0, 1.0);
+    let trunk = d.vary(2.3 * f0, 0.1);
+    l.add(&knock(d, trunk, 1.6 * tau, 0.004, 1500.0), 0.0, 0.8);
+    l.add(&snap(d, 0.005, 250.0, 2.0 * soft), 0.0, 0.6);
+    let grit = grains(d, 0.26, 100.0, (900.0, 3600.0), 0.003, |t| {
+        (1.0 - t / 0.26).powi(2)
+    });
+    l.add(&grit, 0.015, 0.2);
+    drive(&mut l.buf, 1.5);
+    l.buf
+}
+
 // ----- enemies noticing the player -----------------------------------------------------
 
 pub(super) fn notice_skeleton(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
     // The skull turning: a hollow knock.
     let f = d.vary(320.0, 0.1);
-    l.add(&knock(d, f, 0.07, 0.003, 2200.0), 0.0, 0.45);
+    l.add(&knock(d, f, 0.08, 0.002, 2600.0), 0.0, 0.6);
     // The jaw chattering.
     let rate = d.vary(16.0, 0.15);
     let clacks = d.int(6, 9);
@@ -442,7 +485,10 @@ pub(super) fn notice_skeleton(d: &mut Dice) -> Vec<f32> {
         let at = 0.02 + k as f32 / rate * d.vary(1.0, 0.08);
         let f = base * d.vary(1.0, 0.08);
         let click = tick(d, f, 0.035);
-        l.add(&click, at, 0.4 + 0.6 * (PI * u).sin());
+        let loud = 0.4 + 0.6 * (PI * u).sin();
+        l.add(&click, at, loud);
+        // Teeth, where the jaw shuts.
+        l.add(&snap(d, 0.0014, 2200.0, 7500.0), at, 0.8 * loud);
     }
     // Bones shifting about it.
     for _ in 0..d.int(4, 7) {
@@ -451,7 +497,7 @@ pub(super) fn notice_skeleton(d: &mut Dice) -> Vec<f32> {
         let click = tick(d, f, 0.025);
         l.add(&click, at, d.range(0.15, 0.35));
     }
-    darken(&l, 6000.0)
+    thick(l, 2.2, 7000.0)
 }
 
 /// Two or three short squeaks, each flicking up, the last the longest.
@@ -478,7 +524,7 @@ pub(super) fn notice_rat(d: &mut Dice) -> Vec<f32> {
         l.add(&voice(d, &throat, &keys), at, if last { 1.0 } else { 0.7 });
         at += long + d.range(0.02, 0.045);
     }
-    darken(&l, 5500.0)
+    thick(l, 1.4, 6000.0)
 }
 
 pub(super) fn notice_ghoul(d: &mut Dice) -> Vec<f32> {
@@ -500,7 +546,7 @@ pub(super) fn notice_ghoul(d: &mut Dice) -> Vec<f32> {
     ];
     let mut l = Layers::new();
     l.add(&voice(d, &throat, &keys), 0.0, 1.0);
-    darken(&l, 6000.0)
+    thick(l, 2.0, 6000.0)
 }
 
 pub(super) fn notice_bloat(d: &mut Dice) -> Vec<f32> {
@@ -521,7 +567,7 @@ pub(super) fn notice_bloat(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
     l.add(&voice(d, &throat, &keys), 0.0, 1.0);
     l.add(&bubbles(d, 0.8, |_| 13.0, |u| 330.0 - 90.0 * u), 0.1, 0.28);
-    darken(&l, 5000.0)
+    thick(l, 1.8, 5000.0)
 }
 
 pub(super) fn notice_brute(d: &mut Dice) -> Vec<f32> {
@@ -544,7 +590,7 @@ pub(super) fn notice_brute(d: &mut Dice) -> Vec<f32> {
     // Its plate shifting as it turns.
     let f = d.vary(210.0, 0.08);
     l.add(&clank(d, f, 0.35, 2200.0), 0.0, 0.3);
-    darken(&l, 5000.0)
+    thick(l, 2.4, 5000.0)
 }
 
 pub(super) fn notice_lord(d: &mut Dice) -> Vec<f32> {
@@ -566,10 +612,10 @@ pub(super) fn notice_lord(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
     l.add(&inside, 0.1, 1.0);
     // The iron of it moving: a heavy step and the plate on it.
-    l.add(&slump(d, 75.0, 40.0, 0.1, 600.0, 0.8), 0.0, 0.4);
+    l.add(&slump(d, 75.0, 40.0, 0.1, 600.0, 0.8), 0.0, 0.22);
     let f = d.vary(150.0, 0.05);
-    l.add(&clank(d, f, 0.7, 2200.0), 0.0, 0.55);
-    darken(&l, 4500.0)
+    l.add(&clank(d, f, 0.7, 2200.0), 0.0, 0.45);
+    thick(l, 2.2, 4500.0)
 }
 
 // ----- enemies drawing back to strike --------------------------------------------------
@@ -859,9 +905,14 @@ pub(super) fn scrabble(d: &mut Dice) -> Vec<f32> {
 
 pub(super) fn death_skeleton(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
-    // The skull knocked loose.
+    // The spine going, and the skull knocked loose with it.
+    for at in [0.004, d.range(0.016, 0.028)] {
+        l.add(&snap(d, 0.002, 1800.0, 7500.0), at, 0.7);
+        let f = d.range(620.0, 900.0);
+        l.add(&tick(d, f, 0.05), at, 0.7);
+    }
     let f = d.vary(280.0, 0.1);
-    l.add(&knock(d, f, 0.09, 0.003, 2400.0), 0.03, 0.45);
+    l.add(&knock(d, f, 0.1, 0.002, 2600.0), 0.03, 0.7);
     // The frame coming apart: dense at first, thinning as it settles.
     for _ in 0..d.int(32, 42) {
         let u: f32 = d.range(0.0, 1.0);
@@ -869,7 +920,9 @@ pub(super) fn death_skeleton(d: &mut Dice) -> Vec<f32> {
         let f = d.range(700.0, 3200.0);
         let t60 = d.range(0.02, 0.05);
         let click = tick(d, f, t60);
-        l.add(&click, at, d.range(0.25, 0.75) * (1.0 - 0.55 * at));
+        let gain = d.range(0.25, 0.75) * (1.0 - 0.55 * at);
+        l.add(&click, at, 1.3 * gain);
+        l.add(&snap(d, 0.0012, 2000.0, 7000.0), at, 0.8 * gain);
     }
     // Long bones landing on the stone among them.
     for _ in 0..d.int(4, 6) {
@@ -882,13 +935,22 @@ pub(super) fn death_skeleton(d: &mut Dice) -> Vec<f32> {
     let at = d.range(0.28, 0.38);
     let f = d.vary(190.0, 0.1);
     l.add(&knock(d, f, 0.1, 0.004, 1800.0), at, 0.5);
-    l.add(&slump(d, 120.0, 60.0, 0.04, 900.0, 0.8), at, 0.3);
+    l.add(&body_fall(d, 118.0, 0.03, 1800.0), at, 0.5);
     let f = d.vary(240.0, 0.1);
     l.add(
         &knock(d, f, 0.08, 0.004, 1800.0),
         at + d.range(0.1, 0.2),
         0.3,
     );
+    // The skull, last down: it bounces, quicker and quicker, and lies still.
+    let (f, mut bounce, mut gap) = (d.vary(520.0, 0.1), at + d.range(0.16, 0.24), 0.17);
+    let mut gain = 0.6;
+    while gap > 0.03 {
+        l.add(&knock(d, f, 0.06, 0.0015, 3200.0), bounce, gain);
+        bounce += gap;
+        gap *= d.range(0.62, 0.72);
+        gain *= 0.72;
+    }
     // The last small bones settling.
     for _ in 0..d.int(3, 5) {
         let f = d.range(1400.0, 2800.0);
@@ -896,12 +958,12 @@ pub(super) fn death_skeleton(d: &mut Dice) -> Vec<f32> {
         let click = tick(d, f, 0.02);
         l.add(&click, at, d.range(0.08, 0.16));
     }
-    darken(&l, 6500.0)
+    thick(l, 1.8, 7000.0)
 }
 
 /// A squeal thrown up and falling away, and a small body hitting the stone.
 pub(super) fn death_rat(d: &mut Dice) -> Vec<f32> {
-    let throat = rat_throat(d);
+    let throat = tight(rat_throat(d));
     let hz = d.vary(900.0, 0.08);
     let keys = [
         key(0.0, hz * 0.8, 0.0, 0.9, 1.0),
@@ -913,20 +975,23 @@ pub(super) fn death_rat(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
     l.add(&voice(d, &throat, &keys), 0.0, 0.9);
     let fall = d.range(0.2, 0.26);
-    l.add(&slump(d, 190.0, 110.0, 0.025, 1600.0, 1.0), fall, 0.35);
-    darken(&l, 5500.0)
+    l.add(&body_fall(d, 185.0, 0.022, 1500.0), fall, 0.7);
+    // Its feet, a moment after the rest of it has stopped.
+    let kick = patter(d, 0.12, |_| 30.0, 1900.0, |u| 1.0 - 0.6 * u);
+    l.add(&kick, fall + 0.07, 0.16);
+    thick(l, 1.5, 6000.0)
 }
 
 pub(super) fn death_ghoul(d: &mut Dice) -> Vec<f32> {
-    let throat = ghoul_throat(d);
+    let throat = tight(ghoul_throat(d));
     let p = d.vary(1.0, 0.08);
     let k =
         |at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32| key(at, hz * p, loud, voiced, mouth);
-    // The last moan, sinking and running out of breath.
+    // A cry thrown up, sinking and running out of breath.
     let keys = [
-        k(0.0, 124.0, 0.0, 0.8, 1.05),
-        k(0.05, 130.0, 1.0, 1.0, 1.1),
-        k(0.25, 114.0, 0.85, 0.95, 1.0),
+        k(0.0, 130.0, 0.0, 0.8, 1.1),
+        k(0.03, 154.0, 1.0, 1.0, 1.3),
+        k(0.2, 148.0, 0.95, 1.0, 1.25),
         k(0.5, 92.0, 0.5, 0.8, 0.9),
         k(0.75, 70.0, 0.2, 0.5, 0.8),
         k(0.95, 58.0, 0.0, 0.3, 0.8),
@@ -934,11 +999,11 @@ pub(super) fn death_ghoul(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
     l.add(&voice(d, &throat, &keys), 0.0, 0.85);
     // The body going down, then a limb after it.
-    let fall = d.range(0.5, 0.62);
-    l.add(&slump(d, 110.0, 50.0, 0.08, 1200.0, 1.0), fall, 0.55);
-    let limb = fall + d.range(0.14, 0.24);
-    l.add(&slump(d, 140.0, 70.0, 0.04, 1400.0, 1.0), limb, 0.25);
-    darken(&l, 6000.0)
+    let fall = d.range(0.42, 0.52);
+    l.add(&body_fall(d, 108.0, 0.06, 1500.0), fall, 0.75);
+    let limb = fall + d.range(0.13, 0.22);
+    l.add(&body_fall(d, 150.0, 0.03, 1700.0), limb, 0.35);
+    thick(l, 1.4, 6000.0)
 }
 
 /// How long a slain bloat's gurgle climbs before it breaks off: with the
@@ -1017,7 +1082,8 @@ pub(super) fn death_brute(d: &mut Dice) -> Vec<f32> {
     // The last growl, dropping away.
     let keys = [
         k(0.0, 70.0, 0.0, 0.8, 1.0),
-        k(0.05, 74.0, 1.0, 1.0, 1.05),
+        k(0.04, 80.0, 1.0, 1.0, 1.2),
+        k(0.2, 77.0, 1.0, 1.0, 1.15),
         k(0.3, 62.0, 0.8, 0.9, 1.0),
         k(0.55, 50.0, 0.4, 0.7, 0.9),
         k(0.8, 42.0, 0.0, 0.4, 0.85),
@@ -1026,9 +1092,9 @@ pub(super) fn death_brute(d: &mut Dice) -> Vec<f32> {
     l.add(&voice(d, &throat, &keys), 0.0, 0.8);
     // All that weight hitting the floor, the plate under it.
     let fall = d.range(0.45, 0.55);
-    l.add(&slump(d, 80.0, 38.0, 0.15, 900.0, 0.9), fall, 0.75);
+    l.add(&body_fall(d, 82.0, 0.1, 1300.0), fall, 0.95);
     let f = d.vary(200.0, 0.08);
-    l.add(&clank(d, f, 0.35, 2000.0), fall + 0.005, 0.4);
+    l.add(&clank(d, f, 0.35, 3200.0), fall + 0.005, 0.6);
     // It settles: the plate knocks once more, an arm drops.
     let f = d.vary(260.0, 0.1);
     l.add(&clank(d, f, 0.2, 2000.0), fall + d.range(0.12, 0.2), 0.15);
@@ -1044,7 +1110,7 @@ pub(super) fn death_brute(d: &mut Dice) -> Vec<f32> {
         key(0.7, 40.0, 0.0, 0.0, 0.8),
     ];
     l.add(&voice(d, &throat, &out), fall + 0.3, 0.2);
-    darken(&l, 5000.0)
+    thick(l, 1.2, 5000.0)
 }
 
 pub(super) fn death_lord(d: &mut Dice) -> Vec<f32> {
@@ -1070,11 +1136,11 @@ pub(super) fn death_lord(d: &mut Dice) -> Vec<f32> {
     l.add(&clank(d, f, 0.45, 1900.0), knees + 0.005, 0.4);
     // The whole weight of iron coming down.
     let body = knees + d.range(0.35, 0.45);
-    l.add(&slump(d, 75.0, 34.0, 0.15, 800.0, 0.9), body, 0.85);
+    l.add(&body_fall(d, 76.0, 0.11, 1200.0), body, 1.0);
     let f = d.vary(130.0, 0.06);
-    l.add(&clank(d, f, 0.6, 1800.0), body + 0.005, 0.5);
+    l.add(&clank(d, f, 0.6, 3000.0), body + 0.005, 0.7);
     let f = d.vary(310.0, 0.08);
-    l.add(&clank(d, f, 0.3, 2400.0), body + 0.02, 0.2);
+    l.add(&clank(d, f, 0.3, 4000.0), body + 0.02, 0.35);
     // The helm knocking twice on the stone and lying still.
     let f = d.vary(380.0, 0.08);
     let at = body + d.range(0.28, 0.4);
@@ -1088,7 +1154,7 @@ pub(super) fn death_lord(d: &mut Dice) -> Vec<f32> {
         key(1.1, 32.0, 0.0, 0.0, 0.8),
     ];
     l.add(&helm(&voice(d, &throat, &out), ring, 0.45), body + 0.2, 0.2);
-    darken(&l, 4500.0)
+    thick(l, 1.2, 4800.0)
 }
 
 // ----- the player ----------------------------------------------------------------------
@@ -1317,7 +1383,7 @@ pub(super) fn idle_brute(d: &mut Dice) -> Vec<f32> {
 // ----- the wight ---------------------------------------------------------------------------
 
 /// A throat dried shut: hardly any voice, all rasp.
-fn wight_throat(d: &mut Dice) -> Throat {
+pub(super) fn wight_throat(d: &mut Dice) -> Throat {
     Throat {
         formants: [
             (d.vary(540.0, 0.06), 130.0, 1.0),
@@ -1335,7 +1401,7 @@ fn wight_throat(d: &mut Dice) -> Throat {
 
 /// Rusted mail shifting for `seconds`: a crowd of tiny dull rings sliding
 /// over each other, thickest where `env(t)` is highest.
-fn mail(d: &mut Dice, seconds: f32, env: impl Fn(f32) -> f32) -> Vec<f32> {
+pub(super) fn mail(d: &mut Dice, seconds: f32, env: impl Fn(f32) -> f32) -> Vec<f32> {
     let mut l = Layers::new();
     let mut at = 0.0;
     while at < seconds {
@@ -1374,7 +1440,7 @@ pub(super) fn notice_wight(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
     l.add(&voice(d, &throat, &keys), 0.0, 1.0);
     l.add(&mail(d, 0.45, |t| bump(t, 0.0, 0.12, 0.45)), 0.08, 0.3);
-    darken(&l, 5500.0)
+    thick(l, 1.8, 6000.0)
 }
 
 /// The shield swung aside and the sword going up: mail dragged over the
@@ -1400,7 +1466,7 @@ pub(super) fn tell_wight(d: &mut Dice) -> Vec<f32> {
 /// The last breath going out of it with no voice left in it, then the mail
 /// coming down in a heap, and the shield falling flat over that.
 pub(super) fn death_wight(d: &mut Dice) -> Vec<f32> {
-    let throat = wight_throat(d);
+    let throat = tight(wight_throat(d));
     let p = d.vary(1.0, 0.08);
     let k =
         |at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32| key(at, hz * p, loud, voiced, mouth);
@@ -1414,7 +1480,7 @@ pub(super) fn death_wight(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
     l.add(&voice(d, &throat, &keys), 0.0, 0.8);
     let fall = d.range(0.4, 0.5);
-    l.add(&slump(d, 105.0, 48.0, 0.08, 1100.0, 0.9), fall, 0.6);
+    l.add(&body_fall(d, 104.0, 0.06, 1500.0), fall, 0.7);
     l.add(&mail(d, 0.5, |t| ad(t, 0.03, 0.14)), fall - 0.03, 0.5);
     // The shield: down on its edge, then over on its face.
     let edge = fall + d.range(0.12, 0.18);
@@ -1422,10 +1488,10 @@ pub(super) fn death_wight(d: &mut Dice) -> Vec<f32> {
     l.add(&planks(d, f, 0.09), edge, 0.35);
     let flat = edge + d.range(0.2, 0.28);
     let f = d.vary(165.0, 0.08);
-    l.add(&planks(d, f, 0.14), flat, 0.6);
+    l.add(&planks(d, f, 0.14), flat, 0.75);
     let rim = d.vary(430.0, 0.08);
-    l.add(&clank(d, rim, 0.22, 3200.0), flat, 0.22);
-    darken(&l, 5500.0)
+    l.add(&clank(d, rim, 0.3, 4200.0), flat, 0.4);
+    thick(l, 1.4, 6500.0)
 }
 
 /// A wight standing where it was left: its mail settling link by link, and
@@ -1520,7 +1586,7 @@ pub(super) fn shield_break(d: &mut Dice) -> Vec<f32> {
 /// Small, hard points going over stone or over each other for `seconds`:
 /// `rate(u)` of them a second, `u` of the way through, each a dry click
 /// about `hz` and as loud as `loud(u)`, no two alike.
-fn patter(
+pub(super) fn patter(
     d: &mut Dice,
     seconds: f32,
     rate: impl Fn(f32) -> f32,
@@ -1541,7 +1607,7 @@ fn patter(
 
 /// A leg drawn over the ridges of its shell: a band of noise cut up into
 /// `rate` rasps a second, under `env(t)`.
-fn rasp(
+pub(super) fn rasp(
     d: &mut Dice,
     seconds: f32,
     (lo, hi): (f32, f32),
@@ -1586,7 +1652,7 @@ pub(super) fn notice_spider(d: &mut Dice) -> Vec<f32> {
         bump(t, 0.0, 0.3 * long, long)
     });
     l.add(&scrape, at, 0.45);
-    darken(&l, 6000.0)
+    thick(l, 2.2, 6500.0)
 }
 
 /// How long a spider's hiss lasts: it rears for no longer.
@@ -1625,6 +1691,7 @@ pub(super) fn death_spider(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
     let hz = d.vary(820.0, 0.08);
     l.add(&tick(d, hz, 0.05), 0.0, 1.0);
+    l.add(&snap(d, 0.002, 1500.0, 7000.0), 0.0, 0.8);
     let split = d.range(0.014, 0.024);
     l.add(&tick(d, 1.6 * hz, 0.03), split, 0.8);
     let burst = rustle(d, 0.09, 350.0, 3600.0, |t| ad(t, 0.001, 0.016));
@@ -1632,10 +1699,10 @@ pub(super) fn death_spider(d: &mut Dice) -> Vec<f32> {
     // What was in it.
     let wet = bubbles(d, 0.16, |_| 42.0, |u| 760.0 - 330.0 * u);
     l.add(&wet, 0.02, 0.5);
-    l.add(&slump(d, 210.0, 120.0, 0.022, 1500.0, 1.0), 0.05, 0.4);
-    let curl = patter(d, 0.3, |u| 34.0 - 20.0 * u, 1700.0, |u| 1.0 - 0.7 * u);
-    l.add(&curl, 0.13, 0.3);
-    darken(&l, 5500.0)
+    l.add(&body_fall(d, 200.0, 0.024, 1800.0), 0.09, 0.65);
+    let curl = patter(d, 0.42, |u| 40.0 - 26.0 * u, 1700.0, |u| 1.0 - 0.7 * u);
+    l.add(&curl, 0.13, 0.5);
+    thick(l, 2.0, 6000.0)
 }
 
 /// A spider with nothing to chase: a few slow ticks, a pause, and a few
@@ -1748,10 +1815,10 @@ pub(super) fn death_imp(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
     l.add(&voice(d, &throat, &keys), 0.0, 1.0);
     // Little weight in it when it drops.
-    l.add(&slump(d, 150.0, 75.0, 0.05, 1500.0, 0.9), 0.5, 0.35);
+    l.add(&body_fall(d, 150.0, 0.035, 1700.0), 0.5, 0.6);
     let out = rustle(d, 0.7, 1200.0, 4200.0, |t| bump(t, 0.0, 0.12, 0.7).powi(2));
     l.add(&out, 0.5, 0.16);
-    darken(&l, 5500.0)
+    thick(l, 1.4, 6000.0)
 }
 
 /// An imp with nothing to burn: a snicker through its nose at something of
@@ -1975,7 +2042,7 @@ pub(super) fn singe(d: &mut Dice) -> Vec<f32> {
 const WHIRLED: f32 = 0.85;
 
 /// A thick neck and a big slack chest, heard through an iron mask.
-fn gaoler_throat(d: &mut Dice) -> Throat {
+pub(super) fn gaoler_throat(d: &mut Dice) -> Throat {
     Throat {
         formants: [
             (d.vary(460.0, 0.05), 95.0, 1.0),
@@ -1992,7 +2059,7 @@ fn gaoler_throat(d: &mut Dice) -> Throat {
 }
 
 /// A gaoler's voice following `keys`, with his mask over it.
-fn masked(d: &mut Dice, throat: &Throat, keys: &[Key]) -> Vec<f32> {
+pub(super) fn masked(d: &mut Dice, throat: &Throat, keys: &[Key]) -> Vec<f32> {
     helm(&voice(d, throat, keys), d.range(0.55, 0.75), 0.35)
 }
 
@@ -2017,7 +2084,7 @@ fn link(d: &mut Dice, freq: f32, t60: f32) -> Vec<f32> {
 /// A length of chain on the move for `seconds`: `rate(u)` links a second
 /// knocking on one another `u` of the way through it, each as loud as
 /// `loud(u)`, somewhere between `lo` and `hi` Hz.
-fn links(
+pub(super) fn links(
     d: &mut Dice,
     seconds: f32,
     (lo, hi): (f32, f32),
@@ -2037,7 +2104,7 @@ fn links(
 
 /// His ring of keys shaken `n` times over `seconds`: small brass, each key
 /// a note of its own.
-fn jangle(d: &mut Dice, seconds: f32, n: u32) -> Vec<f32> {
+pub(super) fn jangle(d: &mut Dice, seconds: f32, n: u32) -> Vec<f32> {
     let notes = [
         d.vary(1750.0, 0.05),
         d.vary(2140.0, 0.05),
@@ -2077,7 +2144,7 @@ pub(super) fn notice_gaoler(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
     l.add(&masked(d, &throat, &keys), 0.0, 1.0);
     l.add(&jangle(d, 0.35, 4), 0.22, 0.13);
-    darken(&l, 5000.0)
+    thick(l, 1.6, 5000.0)
 }
 
 pub(super) fn tell_gaoler(d: &mut Dice) -> Vec<f32> {
@@ -2122,9 +2189,9 @@ pub(super) fn death_gaoler(d: &mut Dice) -> Vec<f32> {
     let knees = d.range(0.36, 0.44);
     l.add(&slump(d, 105.0, 55.0, 0.05, 900.0, 0.8), knees, 0.35);
     let fall = knees + d.range(0.24, 0.3);
-    l.add(&slump(d, 85.0, 42.0, 0.12, 900.0, 0.9), fall, 0.75);
+    l.add(&body_fall(d, 88.0, 0.08, 1300.0), fall, 0.8);
     let f = d.vary(520.0, 0.08);
-    l.add(&clank(d, f, 0.4, 3200.0), fall + d.range(0.03, 0.07), 0.3);
+    l.add(&clank(d, f, 0.4, 4200.0), fall + d.range(0.03, 0.07), 0.4);
     let chain = links(
         d,
         0.6,
@@ -2134,7 +2201,7 @@ pub(super) fn death_gaoler(d: &mut Dice) -> Vec<f32> {
     );
     l.add(&chain, fall + 0.04, 0.2);
     l.add(&jangle(d, 0.25, 4), fall + 0.3, 0.12);
-    darken(&l, 5000.0)
+    thick(l, 1.2, 5500.0)
 }
 
 /// The gaoler alone: the keys swinging at his belt as he shifts his feet,
@@ -2400,7 +2467,8 @@ mod tests {
                 let xs = id.render(v);
                 let all: f32 = xs.iter().map(|x| x * x).sum();
                 let top: f32 = highpass4(&xs, 8000.0).iter().map(|x| x * x).sum();
-                assert!(top < 0.002 * all, "{id:?} {v}: {}", top / all);
+                // The instant a bone or a shell is struck may reach up there.
+                assert!(top < 0.008 * all, "{id:?} {v}: {}", top / all);
             }
         }
     }
@@ -2424,7 +2492,11 @@ mod tests {
             SoundId::TauntImp,
         ] {
             for v in 0..id.variants() {
-                let xs = id.render(v);
+                let mut xs = id.render(v);
+                // Its body coming down is as loud as its cry, and no voice.
+                if id == SoundId::DeathGhoul {
+                    xs.truncate((0.42 * SR) as usize);
+                }
                 let r = periodicity(loudest(&xs, 0.1));
                 assert!(r > 0.4, "{id:?} {v}: periodicity {r}");
             }

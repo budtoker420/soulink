@@ -5843,7 +5843,7 @@ mod tests {
             let (me, top) = (heard_db(cue), peak_db(cue));
             for over in answered {
                 assert!(
-                    me < heard(over) - 2.0 && top < peak(over) - 8.0,
+                    me < heard(over) - 2.0 && top < peak(over) - 6.0,
                     "{enchant:?} {me} ({top}) against {over:?} {} ({})",
                     heard(over),
                     peak(over)

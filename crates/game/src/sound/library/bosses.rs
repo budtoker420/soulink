@@ -25,7 +25,7 @@ const GRATE: [(f32, f32); 4] = [(170.0, 3.0), (330.0, 3.0), (610.0, 3.0), (1040.
 /// weight, the grind of the faces about `centre(t)` Hz, and the slab
 /// sticking and giving at a rate that goes from `rate.0` to `rate.1` a
 /// second. It never runs smooth.
-fn grind(
+pub(super) fn grind(
     d: &mut Dice,
     seconds: f32,
     centre: impl Fn(f32) -> f32,
@@ -54,7 +54,7 @@ fn grind(
 
 /// A block of stone knocked or dropped: a few slab modes from `freq` up,
 /// and the weight of it under them.
-fn block_down(d: &mut Dice, freq: f32, weight: f32) -> Vec<f32> {
+pub(super) fn block_down(d: &mut Dice, freq: f32, weight: f32) -> Vec<f32> {
     let mut l = Layers::new();
     let f = d.vary(freq, 0.08);
     l.add(&dull_knock(d, f, &SLAB, 0.09, 0.003, 2400.0), 0.0, 1.0);
@@ -65,7 +65,7 @@ fn block_down(d: &mut Dice, freq: f32, weight: f32) -> Vec<f32> {
 
 /// Small stones let fall between `from` and `to` seconds, `n` of them, the
 /// later ones fainter.
-fn pebbles(d: &mut Dice, l: &mut Layers, n: u32, from: f32, to: f32, gain: f32) {
+pub(super) fn pebbles(d: &mut Dice, l: &mut Layers, n: u32, from: f32, to: f32, gain: f32) {
     for _ in 0..n {
         let u: f32 = d.range(0.0, 1.0);
         let f = d.range(480.0, 1500.0);
@@ -187,7 +187,7 @@ pub(super) fn death_guardian(d: &mut Dice) -> Vec<f32> {
     let pour = rustle(d, 1.7, 260.0, 1700.0, |t| bump(t, 0.0, 0.3, 1.7));
     l.add(&pour, trunk - 0.05, 0.2);
     pebbles(d, &mut l, 8, trunk + 0.5, trunk + 1.6, 0.2);
-    darken(&l, 4200.0)
+    thick(l, 1.3, 5000.0)
 }
 
 /// A slam landing: a maul or two fists brought down on the floor, the
@@ -237,7 +237,7 @@ fn abbot_throat(d: &mut Dice) -> Throat {
 
 /// The Abbot's chant: `keys` sung twice at once, the second voice a fifth
 /// over the first and further back, both round the inside of the skull.
-fn chant(d: &mut Dice, keys: &[Key]) -> Vec<f32> {
+pub(super) fn chant(d: &mut Dice, keys: &[Key]) -> Vec<f32> {
     let mut l = Layers::new();
     let throat = abbot_throat(d);
     l.add(&voice(d, &throat, keys), 0.0, 1.0);
@@ -414,7 +414,7 @@ pub(super) fn death_abbot(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
     l.add(&chant(d, &keys), 0.0, 1.0);
     let fall = d.range(0.75, 0.85);
-    l.add(&slump(d, 105.0, 50.0, 0.07, 900.0, 0.9), fall, 0.5);
+    l.add(&body_fall(d, 108.0, 0.05, 1500.0), fall, 0.8);
     for _ in 0..d.int(24, 32) {
         let u: f32 = d.range(0.0, 1.0);
         let f = d.range(650.0, 2600.0);
@@ -434,7 +434,7 @@ pub(super) fn death_abbot(d: &mut Dice) -> Vec<f32> {
         l.add(&clank(d, f, 0.5, 3200.0), at, gain);
         at += d.range(0.16, 0.24);
     }
-    darken(&l, 5500.0)
+    thick(l, 1.6, 6000.0)
 }
 
 /// The Abbot alone: a line of its office gone over under what breath it
@@ -469,7 +469,7 @@ pub(super) fn idle_abbot(d: &mut Dice) -> Vec<f32> {
 
 /// A rat's throat grown to the size of a cow's: a squeal still, but a wide,
 /// ragged one with spittle in it.
-fn brood_throat(d: &mut Dice) -> Throat {
+pub(super) fn brood_throat(d: &mut Dice) -> Throat {
     Throat {
         formants: [
             (d.vary(690.0, 0.06), 160.0, 1.0),
@@ -487,7 +487,7 @@ fn brood_throat(d: &mut Dice) -> Throat {
 
 /// The bulk behind the squeal: `keys` again far down in the chest, as slack
 /// and wet as the squeal is tight.
-fn belly(d: &mut Dice, keys: &[Key], down: f32) -> Vec<f32> {
+pub(super) fn belly(d: &mut Dice, keys: &[Key], down: f32) -> Vec<f32> {
     let throat = Throat {
         formants: [
             (d.vary(330.0, 0.05), 90.0, 1.0),
@@ -609,20 +609,20 @@ pub(super) fn death_broodmother(d: &mut Dice) -> Vec<f32> {
     l.add(&voice(d, &throat, &keys), 0.0, 1.0);
     l.add(&belly(d, &keys, 0.28), 0.0, 0.6);
     let fall = d.range(0.72, 0.82);
-    l.add(&slump(d, 88.0, 40.0, 0.14, 1300.0, 1.1), fall, 0.85);
+    l.add(&body_fall(d, 88.0, 0.09, 1700.0), fall, 1.0);
     let after = fall + d.range(0.2, 0.28);
     l.add(&slump(d, 130.0, 65.0, 0.06, 1500.0, 1.1), after, 0.35);
     // What is left in her throat.
     let last = bubbles(d, 0.9, |u| 20.0 - 15.0 * u, |u| 330.0 - 120.0 * u);
     l.add(&last, fall + 0.1, 0.25);
-    darken(&l, 5000.0)
+    thick(l, 1.5, 5500.0)
 }
 
 // ----- the Cave Troll ------------------------------------------------------------------
 
 /// A throat like the mouth of a cave: every resonance of it low, the voice
 /// hardly more than a slow beating.
-fn troll_throat(d: &mut Dice) -> Throat {
+pub(super) fn troll_throat(d: &mut Dice) -> Throat {
     Throat {
         formants: [
             (d.vary(290.0, 0.05), 80.0, 1.0),
@@ -640,7 +640,7 @@ fn troll_throat(d: &mut Dice) -> Throat {
 
 /// The Troll's chest under its voice: `seconds` of a rumble swelling to
 /// `crest` and falling away.
-fn chest(d: &mut Dice, seconds: f32, crest: f32) -> Vec<f32> {
+pub(super) fn chest(d: &mut Dice, seconds: f32, crest: f32) -> Vec<f32> {
     let mut out = band4(&brown(d, samples(seconds)), 32.0, 140.0);
     shape(&mut out, |t| bump(t, 0.0, crest, seconds));
     out
@@ -667,7 +667,7 @@ pub(super) fn notice_troll(d: &mut Dice) -> Vec<f32> {
     l.add(&voice(d, &throat, &keys), 0.0, 1.0);
     l.add(&chest(d, 2.2 * s, 0.9 * s), 0.0, 0.35);
     pebbles(d, &mut l, 4, 0.7, 1.9, 0.08);
-    darken(&l, 3500.0)
+    thick(l, 1.8, 3500.0)
 }
 
 /// The Troll about to run at the player: a roar with the jaws as wide as
@@ -748,7 +748,8 @@ pub(super) fn death_troll(d: &mut Dice) -> Vec<f32> {
     let knees = d.range(0.6, 0.7);
     l.add(&slump(d, 85.0, 38.0, 0.1, 700.0, 0.8), knees, 0.5);
     let body = d.range(1.25, 1.4);
-    l.add(&slump(d, 70.0, 28.0, 0.22, 700.0, 0.9), body, 1.0);
+    l.add(&slump(d, 70.0, 28.0, 0.16, 700.0, 0.9), body, 0.8);
+    l.add(&body_fall(d, 84.0, 0.1, 1200.0), body, 0.9);
     l.add(&block_down(d, 120.0, 0.6), body + 0.006, 0.5);
     l.add(&chest(d, 0.9, 0.1), body, 0.4);
     for _ in 0..d.int(4, 6) {
@@ -764,7 +765,7 @@ pub(super) fn death_troll(d: &mut Dice) -> Vec<f32> {
         key(1.0, 28.0, 0.0, 0.0, 0.8),
     ];
     l.add(&voice(d, &throat, &out), body + 0.3, 0.15);
-    darken(&l, 3600.0)
+    thick(l, 1.1, 4200.0)
 }
 
 #[cfg(test)]
