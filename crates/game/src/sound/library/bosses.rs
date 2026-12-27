@@ -151,7 +151,8 @@ pub(super) fn heave_guardian(d: &mut Dice) -> Vec<f32> {
     l.add(&block_down(d, 150.0, 0.5), 0.0, 0.25);
     l.add(&drag, 0.0, 1.0);
     // The edge of it, screeching a little as it bites.
-    let edge = rustle(d, off, 1100.0, 2900.0, |t| rising(t).powi(2));
+    let bite = [(1150.0, 9.0), (1780.0, 11.0), (2600.0, 13.0)];
+    let edge = chafe(d, off, 260.0, &bite, |t| rising(t).powi(2));
     l.add(&edge, 0.0, 0.3);
     l.add(&block_down(d, 240.0, 0.6), off, 0.7);
     pebbles(d, &mut l, 3, off, off + 0.1, 0.2);
@@ -184,8 +185,10 @@ pub(super) fn death_guardian(d: &mut Dice) -> Vec<f32> {
     let last = trunk + d.range(0.65, 0.8);
     l.add(&block_down(d, 170.0, 0.9), last, 0.45);
     // Dust and grit pouring after it.
-    let pour = rustle(d, 1.7, 260.0, 1700.0, |t| bump(t, 0.0, 0.3, 1.7));
-    l.add(&pour, trunk - 0.05, 0.2);
+    let pour = grains(d, 1.7, 160.0, (350.0, 2000.0), 0.006, |t| {
+        bump(t, 0.0, 0.3, 1.7)
+    });
+    l.add(&pour, trunk - 0.05, 0.3);
     pebbles(d, &mut l, 8, trunk + 0.5, trunk + 1.6, 0.2);
     thick(l, 1.3, 5000.0)
 }
@@ -199,8 +202,8 @@ pub(super) fn slam(d: &mut Dice) -> Vec<f32> {
     let f = d.vary(105.0, 0.05);
     l.add(&dull_knock(d, f, &SLAB, 0.22, 0.005, 1300.0), 0.0, 0.6);
     // The flags cracked under the blow.
-    let crack = rustle(d, 0.12, 180.0, 1700.0, |t| ad(t, 0.001, 0.02));
-    l.add(&crack, 0.0, 0.4);
+    let f = d.vary(330.0, 0.1);
+    l.add(&dull_knock(d, f, &SLAB, 0.1, 0.0015, 2600.0), 0.0, 0.4);
     // The shock going out through the floor.
     let mut shock = band4(&brown(d, samples(1.0)), 28.0, 150.0);
     let shiver = wander(d, 1.0, 0.05);
@@ -209,8 +212,10 @@ pub(super) fn slam(d: &mut Dice) -> Vec<f32> {
     }
     l.add(&shock, 0.02, 0.5);
     // What it shook loose.
-    let grit = rustle(d, 1.2, 320.0, 1900.0, |t| bump(t, 0.0, 0.3, 1.2));
-    l.add(&grit, 0.12, 0.1);
+    let grit = grains(d, 1.2, 120.0, (450.0, 2200.0), 0.005, |t| {
+        bump(t, 0.0, 0.3, 1.2)
+    });
+    l.add(&grit, 0.12, 0.14);
     pebbles(d, &mut l, 9, 0.2, 1.25, 0.17);
     darken(&l, 3600.0)
 }
@@ -371,8 +376,10 @@ pub(super) fn toll_abbot(d: &mut Dice) -> Vec<f32> {
 pub(super) fn bones_rise(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
     l.add(&block_down(d, 160.0, 1.0), 0.0, 0.8);
-    let grit = rustle(d, 0.6, 300.0, 1800.0, |t| bump(t, 0.0, 0.08, 0.6));
-    l.add(&grit, 0.0, 0.25);
+    let grit = grains(d, 0.6, 150.0, (400.0, 2200.0), 0.005, |t| {
+        bump(t, 0.0, 0.08, 0.6)
+    });
+    l.add(&grit, 0.0, 0.3);
     pebbles(d, &mut l, 5, 0.04, 0.4, 0.25);
     // Climbing in pitch as they stand, thicker toward the end.
     for _ in 0..d.int(26, 34) {

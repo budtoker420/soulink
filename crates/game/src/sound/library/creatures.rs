@@ -752,8 +752,8 @@ pub(super) fn tell_heavy(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
     l.add(&voice(d, &throat, &keys), 0.0, 1.0);
     // Fur and straps drawn tight.
-    let draw = rustle(d, 0.74, 250.0, 1400.0, |t| bump(t, 0.1, 0.62, 0.74));
-    l.add(&draw, 0.0, 0.2);
+    let draw = chafe(d, 0.74, 170.0, &HIDE, |t| bump(t, 0.1, 0.62, 0.74));
+    l.add(&draw, 0.0, 0.3);
     // The plate settling on the shoulder as the arm comes up.
     let f = d.vary(260.0, 0.08);
     let at = d.range(0.5, 0.58);
@@ -789,7 +789,7 @@ pub(super) fn brace_ghoul(d: &mut Dice) -> Vec<f32> {
     // Spittle and air through the teeth under the hiss, gone as the voice
     // takes over.
     let teeth = rustle(d, 0.34, 1800.0, 4600.0, |t| bump(t, 0.0, 0.12, 0.34));
-    l.add(&teeth, 0.0, 0.3);
+    l.add(&teeth, 0.0, 0.12);
     darken(&l, 6000.0)
 }
 
@@ -815,8 +815,8 @@ pub(super) fn brace_brute(d: &mut Dice) -> Vec<f32> {
     let f = d.vary(220.0, 0.08);
     l.add(&clank(d, f, 0.3, 2200.0), 0.02, 0.15);
     for at in [d.range(0.5, 0.56), d.range(0.78, 0.84)] {
-        let scrape = rustle(d, 0.16, 200.0, 1500.0, |t| ad(t, 0.01, 0.05));
-        l.add(&scrape, at, 0.2);
+        let scrape = chafe(d, 0.16, 260.0, &HIDE, |t| ad(t, 0.01, 0.05));
+        l.add(&scrape, at, 0.3);
         l.add(&slump(d, 120.0, 60.0, 0.03, 900.0, 0.7), at, 0.08);
     }
     darken(&l, 5000.0)
@@ -901,8 +901,10 @@ pub(super) fn crash(d: &mut Dice) -> Vec<f32> {
     l.add(&thwack(d, 1500.0), 0.0, 0.45);
     let f = d.vary(200.0, 0.08);
     l.add(&clank(d, f, 0.3, 2000.0), 0.004, 0.3);
-    let grit = rustle(d, 0.8, 300.0, 1400.0, |t| bump(t, 0.02, 0.12, 0.8));
-    l.add(&grit, 0.0, 0.12);
+    let grit = grains(d, 0.8, 130.0, (400.0, 1800.0), 0.005, |t| {
+        bump(t, 0.02, 0.12, 0.8)
+    });
+    l.add(&grit, 0.0, 0.2);
     let mut at = d.range(0.1, 0.2);
     for k in 0..d.int(3, 5) {
         let f = d.range(420.0, 1000.0);
@@ -928,11 +930,11 @@ pub(super) fn scrabble(d: &mut Dice) -> Vec<f32> {
         l.add(&claw, at, d.range(0.4, 0.9));
         at += d.range(0.7, 1.3) / rate;
     }
-    let scuff = rustle(d, 0.2, 250.0, 1800.0, |t| bump(t, 0.0, 0.05, 0.2));
-    l.add(&scuff, 0.0, 0.5);
+    let scuff = chafe(d, 0.2, 300.0, &HIDE, |t| bump(t, 0.0, 0.05, 0.2));
+    l.add(&scuff, 0.0, 0.35);
     let land = d.range(0.11, 0.15);
-    l.add(&slump(d, 140.0, 70.0, 0.03, 1200.0, 0.8), land, 0.45);
-    darken(&l, 5000.0)
+    l.add(&slump(d, 140.0, 70.0, 0.03, 1200.0, 0.8), land, 0.3);
+    thick(l, 1.5, 5000.0)
 }
 
 // ----- enemies dying -------------------------------------------------------------------
@@ -1074,11 +1076,10 @@ pub(super) fn swell_bloat(d: &mut Dice) -> Vec<f32> {
     );
     l.add(&up, 0.0, 0.25);
     // Skin creaking as it is drawn tight.
-    let tight = rustle(d, SWELLING, 500.0, 2600.0, |t| {
-        let u = t / SWELLING;
-        u * u * (0.6 + 0.4 * (TAU * (14.0 + 20.0 * u) * t).sin()) * bump(t, 0.0, 0.55, SWELLING)
+    let tight = chafe(d, SWELLING, 95.0, &HIDE, |t| {
+        (t / SWELLING).powi(2) * bump(t, 0.0, 0.55, SWELLING)
     });
-    l.add(&tight, 0.0, 0.16);
+    l.add(&tight, 0.0, 0.3);
     darken(&l, 5000.0)
 }
 
@@ -1235,8 +1236,8 @@ pub(super) fn player_death(d: &mut Dice) -> Vec<f32> {
     // Falling to the floor, gear and all.
     let fall = d.range(0.55, 0.7);
     l.add(&slump(d, 95.0, 40.0, 0.1, 900.0, 0.9), fall, 0.7);
-    let gear = rustle(d, 0.2, 300.0, 2000.0, |t| ad(t, 0.004, 0.05));
-    l.add(&gear, fall - 0.01, 0.2);
+    let gear = chafe(d, 0.2, 340.0, &HIDE, |t| ad(t, 0.004, 0.05));
+    l.add(&gear, fall - 0.01, 0.3);
     let f = d.vary(520.0, 0.1);
     l.add(&clank(d, f, 0.12, 3000.0), fall + d.range(0.0, 0.03), 0.12);
     // The last breath going out.
@@ -1311,8 +1312,9 @@ pub(super) fn idle_skeleton(d: &mut Dice) -> Vec<f32> {
         d.range(0.0, at * 0.6),
         0.3,
     );
-    let scrape = rustle(d, at, 700.0, 2600.0, |t| bump(t, 0.0, 0.4 * at, at));
-    l.add(&scrape, 0.0, 0.1);
+    let dry = [(850.0, 6.0), (1450.0, 7.0), (2300.0, 8.0)];
+    let scrape = chafe(d, at, 90.0, &dry, |t| bump(t, 0.0, 0.4 * at, at));
+    l.add(&scrape, 0.0, 0.2);
     darken(&l, 5000.0)
 }
 
@@ -1457,7 +1459,13 @@ pub(super) fn mail(d: &mut Dice, seconds: f32, env: impl Fn(f32) -> f32) -> Vec<
         }
         at += d.range(0.006, 0.024);
     }
-    let slide = rustle(d, seconds, 1100.0, 3600.0, &env);
+    let slide = chafe(
+        d,
+        seconds,
+        380.0,
+        &[(1250.0, 4.0), (2100.0, 4.0), (3300.0, 4.0)],
+        &env,
+    );
     l.add(&slide, 0.0, 0.3);
     l.buf
 }
@@ -2215,8 +2223,8 @@ pub(super) fn tell_gaoler(d: &mut Dice) -> Vec<f32> {
     ];
     let mut l = Layers::new();
     l.add(&masked(d, &throat, &keys), 0.0, 1.0);
-    let coat = rustle(d, 0.3, 180.0, 1100.0, |t| bump(t, 0.0, 0.14, 0.3));
-    l.add(&coat, 0.08, 0.14);
+    let coat = chafe(d, 0.3, 220.0, &HIDE, |t| bump(t, 0.0, 0.14, 0.3));
+    l.add(&coat, 0.08, 0.2);
     darken(&l, 5000.0)
 }
 
@@ -2352,8 +2360,8 @@ pub(super) fn hook_throw(d: &mut Dice) -> Vec<f32> {
     );
     l.add(&run, 0.02, 0.5);
     // What it drags through his glove.
-    let drag = rustle(d, 0.6, 350.0, 1700.0, |t| bump(t, 0.0, 0.12, 0.6));
-    l.add(&drag, 0.0, 0.3);
+    let drag = chafe(d, 0.6, 380.0, &HIDE, |t| bump(t, 0.0, 0.12, 0.6));
+    l.add(&drag, 0.0, 0.4);
     darken(&l, 4600.0)
 }
 
@@ -2370,8 +2378,7 @@ pub(super) fn hook_bite(d: &mut Dice) -> Vec<f32> {
     l.add(&shut, taut, 0.55);
     let f = d.vary(380.0, 0.07);
     l.add(&clank(d, f, 0.32, 3200.0), taut + 0.02, 0.6);
-    let jerk = glide(0.3, 170.0, 105.0, 0.06, |t| ad(t, 0.004, 0.06));
-    l.add(&jerk, taut + 0.01, 0.4);
+    l.add(&heft(d, 105.0, 170.0, 0.05), taut + 0.01, 0.4);
     // It creaks as the weight comes on it.
     let creak = links(d, 0.22, (600.0, 1000.0), |_| 24.0, |u| 1.0 - u);
     l.add(&creak, taut + 0.12, 0.16);
