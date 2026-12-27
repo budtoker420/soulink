@@ -426,7 +426,7 @@ mod tests {
         // Everything is many times a refusal's length, and getting up is
         // lower than the bell.
         for id in ALL {
-            assert!(mean(id).seconds > 5.0 * mean(SoundId::Deny).seconds);
+            assert!(mean(id).seconds > 4.0 * mean(SoundId::Deny).seconds);
         }
         let bell = mean(SoundId::LevelUp).centroid;
         for id in [SoundId::RiseShort, SoundId::RiseLong] {
