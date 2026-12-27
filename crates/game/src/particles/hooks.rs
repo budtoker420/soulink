@@ -60,10 +60,6 @@ const BULK: f32 = 0.26;
 /// How far in front of the eye a blow is met on the guard.
 const GUARD: f32 = 0.5;
 
-/// How far into a pistol's kick, in seconds, its powder is seen to come out:
-/// the muzzle is already on its way up.
-const KICKING: f32 = 0.03;
-
 /// The heights a Shadowstep leaves its dark hanging at where the Rogue was:
 /// as a body stood there. And where they come out of it, how far ahead of
 /// them and how far to either side, so that it frames the back they are put
@@ -147,8 +143,7 @@ impl Me {
     /// `dir`, or as near it as the wall before them lets it be; and the way
     /// out to its own side of the view.
     fn muzzle(&self, grid: &impl TileGrid, dir: Vec2) -> (Vec3, Vec2) {
-        let held =
-            flintlock::pose(KICKING, 0.0, false, self.bow).transform_point3(FLINTLOCK_MUZZLE);
+        let held = flintlock::pose(0.0, 0.0, false, self.bow).transform_point3(FLINTLOCK_MUZZLE);
         // In view space: x to the right, and ahead is less than nothing.
         let side = dir.perp() * held.x;
         let out = side - dir * held.z;
