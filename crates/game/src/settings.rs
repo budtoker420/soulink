@@ -31,7 +31,8 @@
 
 use std::{
     ffi::OsString,
-    io,
+    fs::File,
+    io::{self, Write},
     path::{Path, PathBuf},
 };
 
@@ -402,20 +403,31 @@ pub fn load(path: &Path) -> Settings {
     }
 }
 
-/// Writes `settings` to `path`, making its folder if need be. Written to a
-/// scratch file beside it and then moved over it, so a crash part way
-/// through never leaves half a file.
+/// Writes `settings` to `path`, making its folder if need be.
 pub fn save(path: &Path, settings: &Settings) -> io::Result<()> {
+    write_whole(path, &settings.to_text())
+}
+
+/// Writes `text` to the file at `path`, making its folder if need be.
+/// Written to a scratch file beside it and then moved over it, so a crash
+/// part way through never leaves half a file; and on the disk before it is
+/// moved, so losing power just after never leaves an empty one.
+pub fn write_whole(path: &Path, text: &str) -> io::Result<()> {
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir)?;
     }
     let mut scratch = path.as_os_str().to_owned();
     scratch.push(".tmp");
     let scratch = PathBuf::from(scratch);
-    std::fs::write(&scratch, settings.to_text())?;
-    std::fs::rename(&scratch, path).inspect_err(|_| {
-        let _ = std::fs::remove_file(&scratch);
-    })
+    let written = File::create(&scratch).and_then(|mut file| {
+        file.write_all(text.as_bytes())?;
+        file.sync_all()
+    });
+    written
+        .and_then(|()| std::fs::rename(&scratch, path))
+        .inspect_err(|_| {
+            let _ = std::fs::remove_file(&scratch);
+        })
 }
 
 /// The settings the running game holds, and where (if anywhere) to keep

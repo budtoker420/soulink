@@ -106,24 +106,15 @@ impl Store {
         }
     }
 
-    /// Writes the file called `name`, making the folder if need be. Written
-    /// to a scratch file beside it and then moved over it, so a crash part
-    /// way through never leaves half a save.
+    /// Writes the file called `name`, making the folder if need be, whole or
+    /// not at all ([`crate::settings::write_whole`]).
     fn write(&mut self, name: &str, text: &str) -> io::Result<()> {
         match &mut self.backing {
             Backing::Memory(files) => {
                 files.insert(name.to_string(), text.to_string());
                 Ok(())
             }
-            Backing::Folder(dir) => {
-                std::fs::create_dir_all(&*dir)?;
-                let path = dir.join(name);
-                let scratch = dir.join(format!("{name}.tmp"));
-                std::fs::write(&scratch, text)?;
-                std::fs::rename(&scratch, &path).inspect_err(|_| {
-                    let _ = std::fs::remove_file(&scratch);
-                })
-            }
+            Backing::Folder(dir) => crate::settings::write_whole(&dir.join(name), text),
         }
     }
 
