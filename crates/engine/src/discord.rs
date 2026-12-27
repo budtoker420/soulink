@@ -47,6 +47,10 @@ const MAX_FRAME: usize = 1 << 20;
 const LINE_MIN: usize = 2;
 const LINE_MAX: usize = 128;
 
+/// The code Discord gives with a no to an application id it does not know.
+/// Its others (4002, too many connections, say) may pass.
+const UNKNOWN_ID: &str = "4000";
+
 const OP_HANDSHAKE: u32 = 0;
 const OP_FRAME: u32 = 1;
 const OP_CLOSE: u32 = 2;
@@ -211,7 +215,7 @@ fn answer<P: Read + Write>(pipe: &mut P) -> Result<String, Trouble> {
         match op {
             OP_FRAME => return Ok(payload),
             OP_PING => send(pipe, OP_PONG, &payload)?,
-            OP_CLOSE => return Err(Trouble::HungUp(why(&payload))),
+            OP_CLOSE => return Err(no(&payload)),
             // A pong nobody asked for, or something newer than this: skip it.
             _ => {}
         }
@@ -232,6 +236,15 @@ fn why(payload: &str) -> String {
     format!("{code} {message}").trim().to_string()
 }
 
+/// What a close, or an error in answer to a handshake, comes to.
+fn no(payload: &str) -> Trouble {
+    if field(payload, "code") == Some(UNKNOWN_ID) {
+        Trouble::Refused(why(payload))
+    } else {
+        Trouble::Gone
+    }
+}
+
 /// Whether an answer is Discord saying no.
 fn is_error(payload: &str) -> bool {
     field(payload, "evt") == Some("ERROR")
@@ -240,10 +253,10 @@ fn is_error(payload: &str) -> bool {
 /// What can go wrong talking to Discord.
 #[derive(Debug)]
 enum Trouble {
-    /// The pipe failed: Discord has gone, or was never there.
+    /// The pipe failed or Discord hung up: it has gone, or was never there.
     Gone,
-    /// Discord hung up, and why it said it did.
-    HungUp(String),
+    /// Discord would not take the application id, in its own words.
+    Refused(String),
 }
 
 impl From<io::Error> for Trouble {
@@ -383,7 +396,7 @@ impl<D: Dial> Worker<D> {
                     self.pipe = Some(pipe);
                     self.told = None;
                 }
-                Err(Trouble::HungUp(why)) => {
+                Err(Trouble::Refused(why)) => {
                     eprintln!(
                         "Discord would not take application id {} ({why}): \
                          nothing will be shown there",
@@ -430,7 +443,7 @@ impl<D: Dial> Worker<D> {
         send(&mut pipe, OP_HANDSHAKE, &hello)?;
         let ready = answer(&mut pipe)?;
         if is_error(&ready) {
-            return Err(Trouble::HungUp(why(&ready)));
+            return Err(no(&ready));
         }
         Ok(pipe)
     }
@@ -982,6 +995,19 @@ mod tests {
         assert_eq!(worker.step(t0 + RETRY * 10), None);
         assert_eq!(wire.dials(), 1);
         assert!(wire.take().is_empty());
+    }
+
+    #[test]
+    fn a_no_that_may_pass_is_asked_again() {
+        let (mut worker, wire) = worker(act("Floor 1", ""));
+        wire.reply(OP_CLOSE, r#"{"code":4002,"message":"Rate limited"}"#);
+        let t0 = Instant::now();
+        assert_eq!(worker.step(t0), Some(RETRY));
+        assert_eq!(wire.open(), 0);
+        wire.ready();
+        wire.ok();
+        assert_eq!(worker.step(t0 + RETRY), Some(HEARTBEAT));
+        assert_eq!(wire.open(), 1);
     }
 
     #[test]
