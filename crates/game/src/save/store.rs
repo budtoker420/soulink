@@ -7,13 +7,15 @@
 //! own saves. Either way the game uses it the same.
 //!
 //! Two copies of the game may have the same folder open. The one playing a
-//! character holds a [`Lock`] on it, and the other is refused it.
+//! character holds a [`Lock`] on it, and the other is refused it. The coin
+//! passed on is locked only while it is changed, and the other waits.
 
 use std::{
     collections::BTreeMap,
     fs::{File, OpenOptions, TryLockError},
     io,
     path::PathBuf,
+    time::{Duration, Instant},
 };
 
 use super::{
@@ -32,6 +34,10 @@ const LOCK_EXTENSION: &str = ".lock";
 const FOLDER: &str = "saves";
 /// The file that holds the coin passed on, as a plain number.
 const CARRY_FILE: &str = "carried.cfg";
+/// The longest the game stands still for another copy to be done with the
+/// coin passed on: ample for a slow disk, and only ever run out by a copy
+/// that hangs.
+const COIN_WAIT: Duration = Duration::from_millis(500);
 
 /// What the store's files are really kept in.
 #[derive(Debug, Clone)]
@@ -284,30 +290,69 @@ impl Store {
             .unwrap_or(0)
     }
 
+    /// Keeps other copies of the game off the coin passed on until what
+    /// this gives is dropped, waiting for one that is at it. An error if it
+    /// is not done within [`COIN_WAIT`]; where nothing can be locked there
+    /// is no lock, as with [`Store::hold`].
+    fn hold_coin(&self) -> io::Result<Option<File>> {
+        let Backing::Folder(dir) = &self.backing else {
+            return Ok(None);
+        };
+        let _ = std::fs::create_dir_all(dir);
+        // Never removed, so that all lock the same file. No id has a dot in
+        // it, so it is no character's lock either.
+        let path = dir.join(format!("{CARRY_FILE}{LOCK_EXTENSION}"));
+        let mut options = OpenOptions::new();
+        let Ok(file) = options.write(true).create(true).open(path) else {
+            return Ok(None);
+        };
+        let began = Instant::now();
+        loop {
+            match file.try_lock() {
+                Ok(()) => return Ok(Some(file)),
+                Err(TryLockError::Error(_)) => return Ok(None),
+                Err(TryLockError::WouldBlock) if began.elapsed() < COIN_WAIT => {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                Err(TryLockError::WouldBlock) => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        "another copy of the game is at it",
+                    ));
+                }
+            }
+        }
+    }
+
     /// Adds `coins` to what is passed on.
     pub fn pass_on(&mut self, coins: u64) -> io::Result<()> {
         if coins == 0 {
             return Ok(());
         }
+        let _lock = self.hold_coin()?;
         let total = self.carried().saturating_add(coins);
         self.write(CARRY_FILE, &format!("{total}\n"))
     }
 
     /// Takes all the coin passed on, leaving none: a new character sets
-    /// out with it. If the store cannot be written to, nothing is taken
-    /// (or the same coin would be had again and again).
+    /// out with it. If the store cannot be written to, or another copy of
+    /// the game will not let go of it, nothing is taken (or the same coin
+    /// would be had again and again).
     pub fn take_carried(&mut self) -> u64 {
-        let coins = self.carried();
-        if coins == 0 {
+        if self.carried() == 0 {
             return 0;
         }
-        match self.remove(CARRY_FILE) {
-            Ok(()) => coins,
-            Err(e) => {
-                eprintln!("could not take the coin passed on: {e}");
-                0
+        let taken = self.hold_coin().and_then(|_lock| {
+            let coins = self.carried();
+            if coins > 0 {
+                self.remove(CARRY_FILE)?;
             }
-        }
+            Ok(coins)
+        });
+        taken.unwrap_or_else(|e| {
+            eprintln!("could not take the coin passed on: {e}");
+            0
+        })
     }
 }
 
@@ -411,9 +456,9 @@ mod tests {
         let second = Store::at(dir.join("shared"));
         assert_eq!(second.list().len(), 1);
         assert_eq!(second.carried(), 12);
-        // No scratch files are left behind.
+        // No scratch files are left behind, only what the coin is locked by.
         let names = second.names();
-        assert_eq!(names, ["a.sav", "carried.cfg"]);
+        assert_eq!(names, ["a.sav", "carried.cfg", "carried.cfg.lock"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -513,6 +558,56 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Many deaths and new characters at once, each in a store of its own,
+    /// as in that many copies of the game.
+    #[test]
+    fn coin_passed_on_is_had_once_however_many_are_at_it() {
+        let dir = scratch_dir("coin-race");
+        let (mut passed, mut taken) = (0, 0);
+        std::thread::scope(|scope| {
+            let copies: Vec<_> = (1..=8u64)
+                .map(|coins| {
+                    let mut store = Store::at(dir.clone());
+                    scope.spawn(move || {
+                        let (mut passed, mut taken) = (0, 0);
+                        for _ in 0..50 {
+                            // Kept off it too long, it has added nothing.
+                            passed += store.pass_on(coins).map_or(0, |()| coins);
+                            taken += store.take_carried();
+                        }
+                        (passed, taken)
+                    })
+                })
+                .collect();
+            for copy in copies {
+                let (p, t) = copy.join().unwrap();
+                passed += p;
+                taken += t;
+            }
+        });
+        assert!(passed > 0);
+        assert_eq!(taken + Store::at(dir.clone()).carried(), passed);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_copy_that_hangs_at_the_coin_is_not_waited_for_long() {
+        let dir = scratch_dir("coin-hung");
+        let mut mine = Store::at(dir.clone());
+        mine.pass_on(5).unwrap();
+        let hung = Store::at(dir.clone()).hold_coin().unwrap();
+        assert!(hung.is_some());
+        let began = Instant::now();
+        assert!(mine.pass_on(3).is_err());
+        assert_eq!(mine.take_carried(), 0);
+        assert!(began.elapsed() < COIN_WAIT * 4);
+        assert_eq!(mine.carried(), 5, "left as it was");
+        // Killed, it is let go of, and the file it leaves is in nobody's way.
+        drop(hung);
+        assert_eq!(mine.take_carried(), 5);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn two_new_characters_are_never_given_the_same_id() {
         let dir = scratch_dir("twins");
@@ -532,7 +627,10 @@ mod tests {
         let dir = scratch_dir("unlockable");
         // Folders where the lock's file and the saves' folder should be.
         std::fs::create_dir_all(dir.join("a.lock")).unwrap();
+        std::fs::create_dir_all(dir.join("carried.cfg.lock")).unwrap();
         assert!(Store::at(dir.clone()).hold(&id("a")).unwrap().is_none());
+        assert!(Store::at(dir.clone()).hold_coin().unwrap().is_none());
+        keeps_coin(Store::at(dir.clone()));
         std::fs::write(dir.join("file"), "in the way").unwrap();
         let blocked = Store::at(dir.join("file"));
         assert!(blocked.hold(&id("a")).unwrap().is_none());

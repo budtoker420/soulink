@@ -2292,6 +2292,10 @@ once, and leaves the character stronger for some minutes after.
   other copy since they were listed is said to be gone. A lock left behind
   by a crash holds nobody up, and where nothing can be locked the game plays
   on without.
+- **(proposed)** The coin passed on is had once, however many copies of the
+  game are open. A copy locks a file beside it (`carried.cfg.lock`, which
+  stays there) while it adds to it or takes it, and another waits its turn,
+  half a second at most: past that it leaves the coin as it is.
 - **Carrying on** puts the character where they stood, their weapon at
   rest, the floor as they left it; it fades in as an arrival does.
 - Because of permadeath, the save is a suspended run, not a checkpoint: it
