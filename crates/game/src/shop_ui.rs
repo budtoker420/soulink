@@ -21,7 +21,7 @@
 
 use std::{borrow::Cow, cell::Cell};
 
-use engine::{Color, Ui, glam::Vec2};
+use engine::{Color, Ui, glam::Vec2, ui::fitted};
 
 use crate::{
     barter::{self, Payment},
@@ -577,6 +577,18 @@ pub const WORN: [Slot; 15] = [
 /// Worn cells in a row: two rows hold all fifteen.
 const WORN_COLS: usize = 8;
 
+/// The least sizes the screen is laid out at, with the pack in three rows, in
+/// four and in five: the lower the window, the wider it has to be.
+const LEAST: [(u32, u32); 3] = [(906, 542), (790, 600), (674, 658)];
+
+/// The one of [`LEAST`] that has a window of `size` shrunk the least, which
+/// is not at all wherever one of them fits.
+fn least(size: (u32, u32)) -> (u32, u32) {
+    let shrunk = |least| fitted(size, least).1;
+    let better = |a, b| if shrunk(b) > shrunk(a) { b } else { a };
+    LEAST.into_iter().fold(LEAST[0], better)
+}
+
 /// Where everything on the merchant's screen goes, for one screen size.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ShopLayout {
@@ -898,11 +910,6 @@ impl ShopScreen {
         self.notice.text()
     }
 
-    fn layout(&self) -> ShopLayout {
-        let (w, h) = self.screen_size.get();
-        ShopLayout::new(w, h)
-    }
-
     fn select(&mut self, focus: ShopFocus) {
         match focus {
             ShopFocus::Goods(i) => {
@@ -968,7 +975,9 @@ impl ShopScreen {
             out.close = true;
             return out;
         }
-        let layout = self.layout();
+        let size = self.screen_size.get();
+        let ((w, h), shrunk) = fitted(size, least(size));
+        let layout = ShopLayout::new(w, h);
         self.settle(&layout, stock.items.len(), false);
 
         let mut moved = false;
@@ -998,7 +1007,8 @@ impl ShopScreen {
         // The mouse: hovering picks the status bar's subject; a click picks,
         // a second click or a right click trades.
         let len = stock.items.len();
-        let under = input.cursor.and_then(|c| layout.hit(c, self.scroll, len));
+        let mouse = input.cursor.map(|c| c / shrunk);
+        let under = mouse.and_then(|c| layout.hit(c, self.scroll, len));
         let focus_of = |hit: Option<ShopHit>| match hit {
             Some(ShopHit::Goods(i)) => Some(ShopFocus::Goods(i)),
             Some(ShopHit::Own(p)) => Some(ShopFocus::Own(p)),
@@ -1096,6 +1106,11 @@ impl ShopScreen {
     /// turn is measured against the blows struck there.
     pub fn draw(&self, ui: &mut Ui, ch: &Character, stock: &Stock, depth: u32) {
         self.screen_size.set(ui.size());
+        ui.at_least(least(ui.size()), |ui| self.draw_whole(ui, ch, stock, depth));
+    }
+
+    /// [`ShopScreen::draw`], where there is the room for it.
+    fn draw_whole(&self, ui: &mut Ui, ch: &Character, stock: &Stock, depth: u32) {
         let l = ShopLayout::new(ui.width(), ui.height());
         let f = &l.frame;
         let k = f.k();
@@ -1444,6 +1459,25 @@ mod tests {
         (800, 600),
     ];
 
+    /// The least sizes the merchant's screen is laid out at, a wide window
+    /// that needs no shrinking, and some that are smaller.
+    const SMALL: [(u32, u32); 8] = [
+        LEAST[0],
+        LEAST[1],
+        LEAST[2],
+        (1024, 576),
+        (800, 500),
+        (640, 400),
+        (300, 900),
+        (300, 200),
+    ];
+
+    /// The size the merchant's screen is laid out at in a window of `size`,
+    /// and what it is shrunk by.
+    fn laid_out(size: (u32, u32)) -> ((u32, u32), f32) {
+        fitted(size, least(size))
+    }
+
     fn press(f: impl FnOnce(&mut ScreenInput)) -> ScreenInput {
         let mut i = ScreenInput::default();
         f(&mut i);
@@ -1628,7 +1662,8 @@ mod tests {
 
     #[test]
     fn the_layout_fits_every_size() {
-        for (w, h) in SIZES {
+        for size in SIZES.into_iter().chain(SMALL) {
+            let ((w, h), _) = laid_out(size);
             let l = ShopLayout::new(w, h);
             let f = &l.frame;
             let screen = Rect::new(0.0, 0.0, w as f32, h as f32);
@@ -1684,7 +1719,8 @@ mod tests {
                     assert!(!a.overlaps(b), "{w}x{h}: {pa:?} on {pb:?}");
                 }
             }
-            assert!(l.list.visible() >= 6, "{w}x{h}: {} rows", l.list.visible());
+            let rows = if h < 600 { 5 } else { 6 };
+            assert!(l.list.visible() >= rows, "{w}x{h}: under {rows} rows");
             assert!(l.list.plate.w >= MIN_LIST_W * f.k() - 0.5, "{w}x{h}");
         }
         // At the design size: the pack as on the inventory screen, eight
@@ -1699,6 +1735,39 @@ mod tests {
             l.list.visible(),
             "the same design, twice the size"
         );
+    }
+
+    #[test]
+    fn it_is_shrunk_only_where_it_does_not_fit() {
+        for size in SIZES.into_iter().chain(LEAST).chain([(1024, 576)]) {
+            assert_eq!(laid_out(size), (size, 1.0));
+        }
+        let fits = |w, h| {
+            let l = ShopLayout::new(w, h);
+            l.list.plate.w >= MIN_LIST_W && l.frame.content.encloses(&l.belt_plate)
+        };
+        for (w, h) in LEAST {
+            assert!(fits(w, h), "{w}x{h}");
+            assert!(!fits(w - 1, h), "{w}x{h} could be narrower");
+            assert!(!fits(w, h - 1), "{w}x{h} could be lower");
+        }
+    }
+
+    #[test]
+    fn a_card_fits_over_the_status_bar_in_a_small_window() {
+        let ch = shopper(0);
+        let kit = crate::loot::enchanted_kit(Class::Ranger, 30, 5, &mut ItemIds::new());
+        let stock = Stock::of(kit);
+        for size in SMALL {
+            let ((w, h), _) = laid_out(size);
+            let l = ShopLayout::new(w, h);
+            for i in 0..stock.items.len() {
+                let row = l.list.rows[i % l.list.visible()];
+                let card = card_for(&l.frame, &ch, &stock, ShopFocus::Goods(i), 30, row).unwrap();
+                assert!(l.frame.panel.encloses(&card.rect), "{size:?}: {i}");
+                assert!(!card.rect.overlaps(&l.frame.status), "{size:?}: {i}");
+            }
+        }
     }
 
     #[test]
@@ -1937,7 +2006,8 @@ mod tests {
 
     #[test]
     fn the_mouse_picks_then_trades() {
-        for (w, h) in [(1280, 720), (2560, 1440), (800, 600)] {
+        let sizes = [(1280, 720), (2560, 1440), (800, 600)];
+        for (w, h) in sizes.into_iter().chain(SMALL) {
             let total: u64 = stock_of(12, Class::Ranger)
                 .items
                 .iter()
@@ -1946,10 +2016,14 @@ mod tests {
             let mut ch = shopper(total);
             let mut stock = stock_of(12, Class::Ranger);
             let mut s = ShopScreen::new();
-            s.draw(&mut Ui::new(w, h), &ch, &stock, 1);
-            let l = ShopLayout::new(w, h);
+            // All that is drawn where there is the room for it is drawn.
+            let (laid, k) = laid_out((w, h));
+            let whole = drawn(&s, &ch, &stock, laid.0, laid.1);
+            assert_eq!(drawn(&s, &ch, &stock, w, h), whole, "{w}x{h}");
+            let l = ShopLayout::new(laid.0, laid.1);
+            let on = |r: Rect| r.center() * k;
             // Hovering describes without choosing.
-            let row2 = l.list.rows[2].center();
+            let row2 = on(l.list.rows[2]);
             s.update(
                 &mut ch,
                 &mut stock,
@@ -1969,26 +2043,26 @@ mod tests {
             let out = s.update(&mut ch, &mut stock, &click(row2, true), 0.016);
             assert_eq!(out.spent, 0, "{w}x{h}");
             // A right click buys at once.
-            let row0 = l.list.rows[0].center();
+            let row0 = on(l.list.rows[0]);
             let price = shop::buy_price(&stock.items[0]);
             let out = s.update(&mut ch, &mut stock, &click(row0, false), 0.016);
             assert_eq!(out.spent, price);
             // And sells from the pack at once.
-            let cell = l.cell(Place::Backpack(2)).unwrap().center();
+            let cell = on(l.cell(Place::Backpack(2)).unwrap());
             let ring = ch.inventory.get(Place::Backpack(2)).cloned().unwrap();
             let out = s.update(&mut ch, &mut stock, &click(cell, false), 0.016);
             assert_eq!(out.earned, shop::sell_price(&ring));
             assert_eq!(s.focus(), ShopFocus::Own(Place::Backpack(2)));
             // The buttons page the list without moving the selection.
-            let down = l.list.down.center();
+            let down = on(l.list.down);
             s.update(&mut ch, &mut stock, &click(down, true), 0.016);
             assert!(s.scroll() > 0, "{w}x{h}");
             assert_eq!(s.focus(), ShopFocus::Own(Place::Backpack(2)));
-            let up = l.list.up.center();
+            let up = on(l.list.up);
             s.update(&mut ch, &mut stock, &click(up, true), 0.016);
             assert_eq!(s.scroll(), 0);
             // The close button closes.
-            let close = l.frame.close.center();
+            let close = on(l.frame.close);
             assert!(
                 s.update(&mut ch, &mut stock, &click(close, true), 0.016)
                     .close
