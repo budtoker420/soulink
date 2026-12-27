@@ -1,4 +1,4 @@
-DUNGEON ENGINE 0.3.0 (pre-alpha)
+DUNGEON ENGINE 0.4.0 (pre-alpha)
 ================================
 
 Dungeon Engine is a real-time, first-person 3D roguelike dungeon crawler

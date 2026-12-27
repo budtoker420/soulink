@@ -6,7 +6,14 @@ Each release is a heading, and under it the days its work landed on. The
 figures quoted are the ones in force when that day's work landed; the spec
 (`docs/SPEC.md`) holds the current ones.
 
-## Unreleased
+## 0.4.0, pre-alpha (27 December 2026)
+
+The fourth release, and still a pre-alpha. The game pauses when you leave
+its window and fits a small one, the merchant sells waystones, the deeper
+bosses pay as bosses do, Discord shows what you are playing, and much has
+been made sturdier, saves above all. A save made by 0.3.0 is carried on in
+it with the character, gear and coin as they were, on the floor it was left
+on; a very few of those floors begin again from their entrance.
 
 ### 27 December 2026
 
