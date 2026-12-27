@@ -155,6 +155,7 @@ impl World {
     /// the weapon specialised in of the character that fell picked: they were
     /// that, and may well be again.
     pub(crate) fn open_classes_after_death(&mut self) {
+        self.save_now();
         let fallen = &self.character;
         let (class, run_trait, specialty) = (fallen.class, fallen.run_trait, fallen.specialty);
         self.become_world(World::backdrop());
@@ -318,7 +319,8 @@ impl World {
     /// Writes the run to its save, if it is one that is kept and its
     /// character lives, or has fallen and death is not the end of them. A
     /// failure is reported on stderr and, once, to the player; play goes
-    /// on.
+    /// on. The save of one death is the end of is deleted; if it will not
+    /// go (another program has it open), the slot is kept to try again.
     pub fn save_now(&mut self) {
         self.session.since_save = 0.0;
         if self.session.menu.is_some() {
@@ -328,6 +330,10 @@ impl World {
             return;
         };
         let Some(save) = self.to_save(save::now()) else {
+            match self.session.saves.delete(&id) {
+                Ok(()) => self.session.slot = None,
+                Err(e) => eprintln!("could not delete the save {}: {e}", id.0),
+            }
             return;
         };
         match self.session.saves.save(&id, &save) {
@@ -356,11 +362,7 @@ impl World {
     /// them: their save is deleted, for good, and the share of their coin
     /// that passes on is banked for whoever sets out next (spec 3, 4.7).
     pub(crate) fn mourn(&mut self) {
-        if let Some(id) = self.session.slot.take()
-            && let Err(e) = self.session.saves.delete(&id)
-        {
-            eprintln!("could not delete the save {}: {e}", id.0);
-        }
+        self.save_now();
         let carried = crate::purse::carry_over(self.character.currency);
         if let Err(e) = self.session.saves.pass_on(carried) {
             eprintln!("could not keep the coin passed on: {e}");
@@ -672,6 +674,43 @@ mod tests {
         assert_eq!(only_save(&world).currency, 50);
         assert!(matches!(world.phase, Phase::Playing));
         assert_eq!(world.kills, 0);
+    }
+
+    #[test]
+    fn the_dead_whose_save_would_not_go_are_deleted_once_it_will() {
+        let dir = std::env::temp_dir().join(format!(
+            "dungeon-engine-menu-test-dead-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        for closing in [false, true] {
+            let mut world = opened(8);
+            world.session.saves = Store::at(dir.clone());
+            world.begin(Class::Mage);
+            world.character.currency = 1000;
+            let id = world.session.slot.clone().unwrap();
+            let file = dir.join(format!("{}.sav", id.0));
+            // As if another program had the file open: a folder in its
+            // place will not go either.
+            let text = std::fs::read(&file).unwrap();
+            std::fs::remove_file(&file).unwrap();
+            std::fs::create_dir(&file).unwrap();
+            world.combat.fighter.health = 0.0;
+            world.die();
+            std::fs::remove_dir(&file).unwrap();
+            std::fs::write(&file, &text).unwrap();
+            // Death cannot be undone by closing the game, nor by going on.
+            if closing {
+                engine::Game::closing(&mut world);
+            } else {
+                ticks(&mut world, &[], 70);
+                ticks(&mut world, &[KeyCode::Enter], 1);
+                assert_eq!(world.session.menu, Some(Menu::Classes));
+            }
+            assert!(world.session.saves.list().is_empty(), "closing: {closing}");
+            assert_eq!(world.session.saves.take_carried(), 50, "passed on once");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
