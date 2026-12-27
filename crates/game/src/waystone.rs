@@ -350,6 +350,7 @@ impl World {
         self.deeds = live.deeds;
         self.doors = live.doors;
         self.particles.clear();
+        self.flashes.clear();
         // An arrival like any other: the floor's name goes up again.
         self.on_floor_for = 0.0;
         self.town = None;

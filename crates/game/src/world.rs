@@ -890,6 +890,7 @@ impl World {
         self.litter = furnishing.litter;
         self.ground.clear();
         self.particles.clear();
+        self.flashes.clear();
         self.explored = Explored::for_grid(&self.floor);
         self.look_around();
     }
@@ -2713,6 +2714,19 @@ mod tests {
             assert_eq!(world.phase, Phase::Playing);
             assert_eq!(world.brightness(), 1.0);
         }
+    }
+
+    #[test]
+    fn a_flash_does_not_come_along_to_another_floor() {
+        let mut world = calm(1);
+        let flash = || actors::Flash::new(actors::FlashKind::Bolt, Vec2::ONE);
+        world.flashes.push(flash());
+        world.visit_town();
+        assert!(world.flashes.is_empty(), "into town");
+        world.flashes.push(flash());
+        let parked = world.parked.take().expect("the floor is kept");
+        world.come_back(parked);
+        assert!(world.flashes.is_empty(), "back to the floor");
     }
 
     #[test]
