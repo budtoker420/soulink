@@ -36,6 +36,7 @@ use crate::{
     save::{self, Held, Lock, SaveId, Store, Summary},
     saves_ui::{self, SavesChoice, SavesScreen},
     shop_ui::TownFrame,
+    sound::{Cue, SoundId, refused_cue},
     update::Word,
     update_ui::{CardChoice, UpdateCard},
     world::{Phase, World},
@@ -243,7 +244,9 @@ impl World {
             let session = &mut self.session;
             if session.card_away != Some(discriminant(&word)) {
                 // The card has all the keys and clicks while it is up.
-                match session.card.update(&word, input, dt) {
+                let choice = session.card.update(&word, input, dt);
+                self.touched = choice.map(|_| Cue::new(SoundId::UiPress));
+                match choice {
                     Some(CardChoice::Install) => session.updates.press(),
                     Some(CardChoice::Later) => session.card_away = Some(discriminant(&word)),
                     None => {}
@@ -253,6 +256,7 @@ impl World {
             if input.was_pressed(UPDATE_KEY) {
                 session.updates.press();
                 session.card_away = None;
+                self.touched = Some(Cue::new(SoundId::UiPress));
                 return;
             }
         }
@@ -264,6 +268,7 @@ impl World {
                 match choice {
                     Some(SavesChoice::Continue(id)) => {
                         if let Err(said) = self.resume(&id) {
+                            self.touched = Some(refused_cue());
                             self.session.listing = self.session.saves.list();
                             self.session.characters.tell(said);
                         }

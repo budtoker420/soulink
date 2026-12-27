@@ -38,6 +38,7 @@ use crate::{
     },
     sigils::{self, Sigil},
     skills::{Cost, KEY_NAMES, Needs, Skill},
+    sound::{Cue, refused_cue},
     training::{self, PerkDef, TrainError},
     trim,
 };
@@ -404,6 +405,9 @@ pub struct TrainerOutcome {
     pub spent: u64,
     /// Whether something was learned this tick.
     pub trained: bool,
+    /// What was done sounds like this, if the screen can say: see
+    /// [`crate::touch`].
+    pub heard: Option<Cue>,
 }
 
 /// The screen's state between ticks.
@@ -470,9 +474,13 @@ impl TrainerScreen {
     }
 
     /// The entry selected, by index into the catalogue.
-    #[cfg(test)]
     pub fn selected(&self) -> usize {
         self.selected
+    }
+
+    /// The entry under the mouse, while the mouse is the latest thing used.
+    pub fn hovered(&self) -> Option<usize> {
+        self.hovered
     }
 
     /// The entry the status bar describes: the one under the mouse, else
@@ -582,6 +590,7 @@ impl TrainerScreen {
         let i = self.selected;
         if i >= len {
             self.notice.say(TrainError::Nothing.message());
+            out.heard = Some(refused_cue());
             return;
         }
         let before = ch.currency;
@@ -595,7 +604,10 @@ impl TrainerScreen {
                     .map_or("it", |d| d.name);
                 self.notice.say(format!("Learned {name} for {paid}"));
             }
-            Err(e) => self.notice.say(e.message()),
+            Err(e) => {
+                self.notice.say(e.message());
+                out.heard = Some(refused_cue());
+            }
         }
     }
 
@@ -931,13 +943,18 @@ mod tests {
                         close: false,
                         spent: def.price,
                         trained: true,
+                        heard: None,
                     }
                 );
                 let said = format!("Learned {} for {}", def.name, def.price);
                 assert_eq!(s.message(), Some(said.as_str()));
             }
             Err(e) => {
-                assert_eq!(out, TrainerOutcome::default());
+                let refused = TrainerOutcome {
+                    heard: Some(refused_cue()),
+                    ..TrainerOutcome::default()
+                };
+                assert_eq!(out, refused);
                 assert_eq!(s.message(), Some(e.message().as_str()));
             }
         }
@@ -1400,7 +1417,7 @@ mod tests {
         let mut s = TrainerScreen::new();
         let before = ch.clone();
         let out = s.update_len(&mut ch, 0, &press(|i| i.activate = true), 0.016);
-        assert_eq!(out, TrainerOutcome::default());
+        assert!(!out.trained && out.spent == 0 && out.heard == Some(refused_cue()));
         assert_eq!(ch, before);
         assert_eq!(s.message(), Some(TrainError::Nothing.message().as_str()));
     }

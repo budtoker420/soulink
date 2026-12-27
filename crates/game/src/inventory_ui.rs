@@ -41,6 +41,7 @@ use crate::{
     },
     sigils::{self, Sigil},
     skills::{KEY_NAMES, Skill},
+    sound::{Cue, Handling, SoundId, handle_cue, refused_cue},
     textures::panels,
     trainer_ui::{KEY_GAP, SKILL_TAG, boxed_rect, draw_boxed, key_tag, skill_facts, skill_wait},
     traits::{self, Trait},
@@ -610,6 +611,9 @@ pub struct ScreenOutcome {
     pub drink: Option<usize>,
     /// The player closed the screen.
     pub close: bool,
+    /// What was done sounds like this, if the screen can say: see
+    /// [`crate::touch`].
+    pub heard: Option<Cue>,
 }
 
 /// The screen's state between ticks.
@@ -712,6 +716,12 @@ impl InventoryScreen {
         self.tile.unwrap_or(Focus::Cell(self.selected))
     }
 
+    /// The cell or tile under the mouse, while the mouse is the latest thing
+    /// used.
+    pub fn hovered(&self) -> Option<Focus> {
+        self.hovered
+    }
+
     pub fn held(&self) -> Option<Place> {
         self.held
     }
@@ -773,8 +783,9 @@ impl InventoryScreen {
 
     /// Spends a point on `a`, if there is one, and says what it came to.
     /// Spending is final.
-    fn spend(&mut self, ch: &mut Character, a: Attribute) {
+    fn spend(&mut self, ch: &mut Character, a: Attribute, out: &mut ScreenOutcome) {
         if ch.spend_point(a) {
+            out.heard = Some(Cue::new(SoundId::UiPress));
             let value = ch.attributes().get(a);
             self.say(format!("{} raised to {value}", a.name()));
         }
@@ -783,6 +794,12 @@ impl InventoryScreen {
     fn say(&mut self, text: impl Into<String>) {
         self.message = Some(text.into());
         self.message_timer = MESSAGE_TIME;
+    }
+
+    /// Says why something will not be done.
+    fn refuse(&mut self, out: &mut ScreenOutcome, why: impl Into<String>) {
+        self.say(why);
+        out.heard = Some(refused_cue());
     }
 
     /// Shows `text` in the status bar, as the screen's own messages are:
@@ -863,7 +880,7 @@ impl InventoryScreen {
             _ if drop_click => {}
             Some(Focus::Cell(place)) if clicked => {
                 if input.left_click {
-                    self.pick(ch, place);
+                    self.pick(ch, place, &mut out);
                 } else {
                     self.activate(ch, place, &mut out);
                 }
@@ -874,7 +891,7 @@ impl InventoryScreen {
                     .is_some_and(|c| layout.plus[a.index()].contains(c));
                 if on_plus && ch.points > 0 {
                     self.set_focus(Focus::Attribute(a));
-                    self.spend(ch, a);
+                    self.spend(ch, a, &mut out);
                 }
             }
             _ => {}
@@ -898,7 +915,7 @@ impl InventoryScreen {
         match self.focus() {
             focus @ (Focus::Attribute(_) | Focus::Armour) => {
                 if activate && let Focus::Attribute(a) = focus {
-                    self.spend(ch, a);
+                    self.spend(ch, a, &mut out);
                 }
                 if drop && self.held.is_some() {
                     self.drop(ch, &mut out);
@@ -909,7 +926,7 @@ impl InventoryScreen {
                     self.activate(ch, place, &mut out);
                 }
                 if pick {
-                    self.pick(ch, self.selected);
+                    self.pick(ch, self.selected, &mut out);
                 }
                 if drop {
                     self.drop(ch, &mut out);
@@ -944,24 +961,40 @@ impl InventoryScreen {
     }
 
     /// Picks up the item at `place`, or puts the held one down there.
-    fn pick(&mut self, ch: &mut Character, place: Place) {
+    fn pick(&mut self, ch: &mut Character, place: Place, out: &mut ScreenOutcome) {
         if self.is_blocked(ch, place) {
-            self.say(Self::blocked_message(ch));
+            self.refuse(out, Self::blocked_message(ch));
             return;
         }
+        let from = self.held.unwrap_or(place);
+        let how = match (from, place) {
+            (from, to) if from == to => Handling::Moved,
+            (_, Place::Equipped(_)) => Handling::PutOn,
+            (Place::Equipped(_), _) => Handling::TakenOff,
+            (Place::Backpack(_), Place::Belt(_)) => Handling::Belted,
+            _ => Handling::Moved,
+        };
+        let handled = ch.inventory.get(from).map(|item| handle_cue(item, how));
         match self.held {
             None => {
                 if ch.inventory.get(place).is_some() {
                     self.held = Some(place);
+                    out.heard = handled;
                 } else {
-                    self.say(InvError::Empty.message());
+                    self.refuse(out, InvError::Empty.message());
                 }
             }
-            Some(from) if from == place => self.held = None,
-            Some(from) if let Some(no) = Self::refused(ch, from, place) => self.say(no),
+            Some(from) if from == place => {
+                self.held = None;
+                out.heard = handled;
+            }
+            Some(from) if let Some(no) = Self::refused(ch, from, place) => self.refuse(out, no),
             Some(from) => match ch.inventory.move_item(from, place) {
-                Ok(()) => self.held = None,
-                Err(e) => self.say(e.message()),
+                Ok(()) => {
+                    self.held = None;
+                    out.heard = handled;
+                }
+                Err(e) => self.refuse(out, e.message()),
             },
         }
     }
@@ -970,18 +1003,24 @@ impl InventoryScreen {
     /// a waystone) on the belt, or asks the game to use one from the belt.
     fn activate(&mut self, ch: &mut Character, place: Place, out: &mut ScreenOutcome) {
         if self.is_blocked(ch, place) {
-            self.say(Self::blocked_message(ch));
+            self.refuse(out, Self::blocked_message(ch));
             return;
         }
         let Some(item) = ch.inventory.get(place) else {
-            self.say(InvError::Empty.message());
+            self.refuse(out, InvError::Empty.message());
             return;
         };
         let name = item.name.clone();
         let consumable = item.is_consumable();
+        let how = match place {
+            Place::Equipped(_) => Handling::TakenOff,
+            _ if consumable => Handling::Belted,
+            _ => Handling::PutOn,
+        };
+        let handled = handle_cue(item, how);
         // A valuable goes nowhere but to market.
         if item.is_valuable() && matches!(place, Place::Backpack(_)) {
-            self.say(valuable_note(ch));
+            self.refuse(out, valuable_note(ch));
             return;
         }
         let result = match place {
@@ -997,7 +1036,7 @@ impl InventoryScreen {
             Place::Backpack(_) if consumable => {
                 let free = (0..BELT_SIZE).find(|&i| ch.inventory.get(Place::Belt(i)).is_none());
                 let Some(i) = free else {
-                    self.say("Your belt is full");
+                    self.refuse(out, "Your belt is full");
                     return;
                 };
                 ch.inventory
@@ -1006,7 +1045,7 @@ impl InventoryScreen {
             }
             Place::Backpack(_) => {
                 if let Some(no) = traits::refuses(ch, item) {
-                    self.say(no);
+                    self.refuse(out, no);
                     return;
                 }
                 ch.inventory
@@ -1017,9 +1056,10 @@ impl InventoryScreen {
         match result {
             Ok(text) => {
                 self.held = None;
+                out.heard = Some(handled);
                 self.say(text);
             }
-            Err(e) => self.say(e.message()),
+            Err(e) => self.refuse(out, e.message()),
         }
     }
 
@@ -1027,16 +1067,17 @@ impl InventoryScreen {
     fn drop(&mut self, ch: &mut Character, out: &mut ScreenOutcome) {
         let place = self.held.unwrap_or(self.selected);
         if self.is_blocked(ch, place) {
-            self.say(Self::blocked_message(ch));
+            self.refuse(out, Self::blocked_message(ch));
             return;
         }
         match ch.inventory.take(place) {
             Ok(item) => {
                 self.held = None;
                 self.say(format!("Dropped {}", item.name));
+                out.heard = Some(handle_cue(&item, Handling::Dropped));
                 out.dropped.push(item);
             }
-            Err(e) => self.say(e.message()),
+            Err(e) => self.refuse(out, e.message()),
         }
     }
 
@@ -4381,7 +4422,11 @@ mod tests {
             let mut input = over(off);
             act(&mut input);
             let out = s.update(&mut ch, &input, 0.016);
-            assert_eq!(out, ScreenOutcome::default());
+            let refused = ScreenOutcome {
+                heard: Some(refused_cue()),
+                ..ScreenOutcome::default()
+            };
+            assert_eq!(out, refused);
             assert_eq!(ch, before);
             assert_eq!(s.focus(), Focus::Cell(off));
             assert!(s.message().is_some_and(|m| m.contains("Bow")));
@@ -4433,7 +4478,11 @@ mod tests {
         // An empty cell says so, as the key does.
         let before = ch.clone();
         let out = s.update(&mut ch, &drop_click(over(Place::Belt(2))), 0.016);
-        assert_eq!(out, ScreenOutcome::default());
+        let refused = ScreenOutcome {
+            heard: Some(refused_cue()),
+            ..ScreenOutcome::default()
+        };
+        assert_eq!(out, refused);
         assert_eq!(s.message(), Some(InvError::Empty.message()));
         // Off every cell, or on a tile, nothing at all happens.
         let tile = Layout::new(DESIGN_W, DESIGN_H).info[ARMOUR_TILE].center();
@@ -5623,7 +5672,7 @@ mod tests {
         }
         // A point spent says the total the tile shows.
         let was = ch.attributes().get(a);
-        s.spend(&mut ch, a);
+        s.spend(&mut ch, a, &mut ScreenOutcome::default());
         let now = ch.attributes().get(a);
         assert!(now > was);
         let said = format!("Vitality raised to {now}");
@@ -5991,7 +6040,11 @@ mod tests {
             let at = ch.inventory.add(piece(70, name)).expect("room");
             let mut s = InventoryScreen::new();
             s.held = Some(at);
-            s.pick(&mut ch, Place::Equipped(Slot::Chest));
+            s.pick(
+                &mut ch,
+                Place::Equipped(Slot::Chest),
+                &mut ScreenOutcome::default(),
+            );
             assert_eq!(on(&ch), why.is_none(), "{name}");
             // What is worn put down on it, which would change the two over.
             let mut ch = plain.clone();
@@ -6000,7 +6053,7 @@ mod tests {
             let at = ch.inventory.add(piece(70, name)).expect("room");
             let mut s = InventoryScreen::new();
             s.held = Some(Place::Equipped(Slot::Chest));
-            s.pick(&mut ch, at);
+            s.pick(&mut ch, at, &mut ScreenOutcome::default());
             assert_eq!(on(&ch), why.is_none(), "{name}");
             if let Some(why) = why {
                 assert_eq!(s.message(), Some(why));

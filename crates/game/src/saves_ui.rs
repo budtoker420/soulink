@@ -531,7 +531,6 @@ impl SavesScreen {
     }
 
     /// What is selected.
-    #[cfg(test)]
     pub fn selected(&self) -> Pick {
         self.selected
     }
@@ -543,13 +542,11 @@ impl SavesScreen {
     }
 
     /// What is under the mouse, while the mouse is the latest thing used.
-    #[cfg(test)]
     pub fn hovered(&self) -> Option<Pick> {
         self.hovered
     }
 
     /// The character the screen is asking to delete, if it is asking.
-    #[cfg(test)]
     pub fn confirming(&self) -> Option<&SaveId> {
         self.confirm.as_ref()
     }

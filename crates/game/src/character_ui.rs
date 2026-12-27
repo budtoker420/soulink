@@ -94,7 +94,7 @@ pub struct SheetOutcome {
 
 /// What is chosen: an entry of one of the sheet's two lists, by index.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Pick {
+pub enum Pick {
     Line(usize),
     Bonus(usize),
 }
@@ -435,6 +435,11 @@ impl Default for CharacterScreen {
 impl CharacterScreen {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// What is chosen, by the keys or the mouse.
+    pub fn chosen(&self) -> Option<Pick> {
+        self.pick
     }
 
     /// The screen has just been put up: it starts as it would the first

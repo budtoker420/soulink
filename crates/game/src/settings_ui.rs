@@ -483,7 +483,7 @@ impl Default for PauseMenu {
 }
 
 impl PauseMenu {
-    #[cfg(test)]
+    /// The row picked.
     pub fn selected(&self) -> Row {
         self.selected
     }
@@ -807,6 +807,10 @@ impl World {
         if out.changed {
             self.prefs.touch();
             self.sfx.set_volume(self.prefs.values.volume_gain());
+            // A slider on the move would rattle; the volume has its own say.
+            if self.pause.selected.slider().is_none() {
+                self.touched = Some(Cue::new(SoundId::UiPress));
+            }
         }
         if out.preview {
             let me = Listener::of(&self.player);

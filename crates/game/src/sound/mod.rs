@@ -34,7 +34,8 @@ use crate::{
     combat::{Chest, EnemyKind, Event, Feat, ShotKind, Stroke},
     decor::{PropKind, Stuff},
     enchants::Enchant,
-    items::WeaponKind,
+    gear::{Base, Make},
+    items::{BackKind, Consumable, Item, ItemKind, OffHandKind, Rarity, WeaponKind},
     rng::Rng,
     skills::{Refusal, Skill},
     world::Used,
@@ -371,6 +372,11 @@ pub fn bed_trim_for(samples: &[f32]) -> f32 {
 /// under a blow's. What makes it a bigger find is mostly that there is more
 /// in it.
 ///
+/// Handling a thing sits a little over the coin, for it is felt in the hand;
+/// what the screens do of themselves is far under all of it, the choice
+/// moving hardly there. A rare find landing is the news the player came for:
+/// an epic is as loud as a blow, and a legendary stands over the fight.
+///
 /// The traits' sounds are the player's own: the rage loosed surges about
 /// where a blow lands, a surge taken glitters with the handling of things, under
 /// the death cry it follows, and too little rage to loose is the quietest
@@ -565,7 +571,7 @@ pub fn tier(id: SoundId) -> f32 {
         DartWall => -6.0,
         HurtGhoul | HurtBrute | HurtBloat | HurtGuardian | HurtBroodmother | HurtWight
         | HurtGaoler => -3.0,
-        HurtLord | HurtAbbot | HurtTroll | DropEpic => -2.0,
+        HurtLord | HurtAbbot | HurtTroll => -2.0,
         HurtSpider | HandleBlade => -5.0,
         // What a blow is struck with lies over what it struck, which gives
         // way a little for it. The killing blow comes under both.
@@ -575,7 +581,7 @@ pub fn tier(id: SoundId) -> f32 {
         KillBlow => -1.0,
         HeavyDraw => -7.0,
         HandleCloth | HandleJewel | HandleGlass | PackOpen => -7.0,
-        HurtSkeleton | HurtImp | StepGiant | DropRare => -4.0,
+        HurtSkeleton | HurtImp | StepGiant => -4.0,
         HurtRat | HandlePlate | HandleMail | HandleLeather | HandleWood | Heartbeat => -6.0,
         // Something coming: over the player's own feet where it is close by,
         // for it is what has to be heard, and well under any blow. A pack's
@@ -585,7 +591,9 @@ pub fn tier(id: SoundId) -> f32 {
         UiPress => -10.0,
         StepPatter => -12.0,
         UiMove | WornLeather => -16.0,
-        DropLegendary => 0.0,
+        DropRare => -3.0,
+        DropEpic => 0.0,
+        DropLegendary => 3.0,
         StepGrit | StepCinder | StepCobble => -11.0,
         WornPlate | WornMail => -15.0,
     }
@@ -1643,8 +1651,8 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
 /// The sound of what the use key did, if any.
 pub fn use_cue(used: Used, chests: &[Chest]) -> Option<Cue> {
     match used {
-        Used::Nothing => None,
-        Used::Took(_) => Some(Cue::new(SoundId::PickUp)),
+        // What was taken is heard as what it is made of: see `handle_cue`.
+        Used::Nothing | Used::Took(_) => None,
         Used::PackFull | Used::Sealed => Some(Cue::new(SoundId::Deny)),
         Used::OpenedChest(i) => {
             let cue = Cue::new(SoundId::ChestOpen);
@@ -1668,6 +1676,139 @@ pub fn use_cue(used: Used, chests: &[Chest]) -> Option<Cue> {
     }
 }
 
+/// What is done with a thing in the hand, and so how fully the sound of
+/// what it is made of is played.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Handling {
+    /// Taken from the floor.
+    Taken,
+    /// Put on or taken in hand to fight with: the fullest there is.
+    PutOn,
+    TakenOff,
+    /// Put on the belt.
+    Belted,
+    /// Let fall: lower and duller.
+    Dropped,
+    /// Bought or sold: a hair after the coin.
+    Traded,
+    /// Picked up or put down within the pack: hardly there.
+    Moved,
+}
+
+impl Handling {
+    #[cfg(test)]
+    const ALL: [Handling; 7] = [
+        Self::Taken,
+        Self::PutOn,
+        Self::TakenOff,
+        Self::Belted,
+        Self::Dropped,
+        Self::Traded,
+        Self::Moved,
+    ];
+
+    /// How fast it is played, how loud beside the sound's own level, and
+    /// after how many seconds.
+    const fn played(self) -> (f32, f32, f32) {
+        match self {
+            Self::Taken => (1.03, 1.0, 0.0),
+            Self::PutOn => (1.0, 1.4, 0.0),
+            Self::TakenOff => (0.94, 0.8, 0.0),
+            Self::Belted => (1.06, 0.85, 0.0),
+            Self::Dropped => (0.8, 0.8, 0.0),
+            Self::Traded => (1.0, 0.8, 0.09),
+            Self::Moved => (1.1, 0.35, 0.0),
+        }
+    }
+}
+
+/// The sound of what `item` is made of, and how fast it plays: heavy iron
+/// is a blade's sound, slower.
+fn made_of(item: &Item) -> (SoundId, f32) {
+    use SoundId::*;
+    use WeaponKind as W;
+    let id = match item.kind {
+        ItemKind::Armour { .. } => match Base::of_item(item).and_then(|b| b.def().make) {
+            Some(Make::Plate) => HandlePlate,
+            Some(Make::Mail) => HandleMail,
+            Some(Make::Cloth) => HandleCloth,
+            Some(Make::Leather) | None => HandleLeather,
+        },
+        ItemKind::Weapon { kind, .. } => match kind {
+            W::Sword | W::Axe | W::Dagger | W::Spear => HandleBlade,
+            W::Mace | W::Greataxe | W::Warhammer => return (HandleBlade, 0.86),
+            W::Bow | W::Crossbow | W::Staff | W::Wand | W::Quarterstaff => HandleWood,
+        },
+        ItemKind::OffHand { kind, .. } => match kind {
+            OffHandKind::Shield | OffHandKind::Focus | OffHandKind::Torch => HandleWood,
+        },
+        ItemKind::Back { kind, .. } => match kind {
+            BackKind::Cloak => HandleCloth,
+            BackKind::Quiver => HandleLeather,
+        },
+        ItemKind::Amulet | ItemKind::Ring | ItemKind::Trinket | ItemKind::Valuable(_) => {
+            HandleJewel
+        }
+        // A horn or a tooth.
+        ItemKind::Trophy => HandleWood,
+        // Panes in an iron cage: a bottle's sound, bigger.
+        ItemKind::Lantern => return (HandleGlass, 0.86),
+        ItemKind::Consumable(what) => match what {
+            Consumable::HealthPotion(_)
+            | Consumable::ManaPotion(_)
+            | Consumable::SightElixir
+            | Consumable::VenomVial => HandleGlass,
+            Consumable::Waystone => HandleWood,
+            Consumable::SmokeBomb => HandleLeather,
+        },
+    };
+    (id, 1.0)
+}
+
+/// `item` handled, heard as what it is made of by the player alone.
+pub fn handle_cue(item: &Item, how: Handling) -> Cue {
+    let (id, pace) = made_of(item);
+    let (rate, gain, delay) = how.played();
+    Cue::new(id).rate(rate * pace).gain(gain).delay(delay)
+}
+
+/// Something a screen will not do: the deny, softer than in the dungeon.
+pub fn refused_cue() -> Cue {
+    Cue::new(SoundId::Deny).gain(0.7)
+}
+
+/// Seconds a rare find's landing waits after the deed that laid it: clear
+/// of the blow and the first of the death cry, or of the chest's lid.
+pub const DROP_DELAY: f32 = 0.35;
+
+/// Something of `rarity` landing at `pos`, heard by a player at `me`, if it
+/// is rare enough to say anything. It is the best news in the dungeon and
+/// is not to be missed: like a gate, it is heard from the way it lies and
+/// nearer than it is.
+pub fn drop_cue(rarity: Rarity, pos: Vec2, me: Vec2) -> Option<Cue> {
+    let id = match rarity {
+        Rarity::Common | Rarity::Uncommon => return None,
+        Rarity::Rare => SoundId::DropRare,
+        Rarity::Epic => SoundId::DropEpic,
+        Rarity::Legendary => SoundId::DropLegendary,
+    };
+    let at = drawn_near(pos, me, DROP_NEAR, DROP_FAR);
+    Some(Cue::new(id).at(at).delay(DROP_DELAY))
+}
+
+/// Where something at `pos` is heard from by a player at `me` when it is to
+/// carry: the way it lies, as far off as it is up to `near` tiles, and past
+/// that at `share` of the rest of the way.
+fn drawn_near(pos: Vec2, me: Vec2, near: f32, share: f32) -> Vec2 {
+    let off = pos - me;
+    let far = off.length();
+    me + off.normalize_or_zero() * far.min(near + (far - near).max(0.0) * share)
+}
+
+/// How a rare find carries (see [`drawn_near`]).
+const DROP_NEAR: f32 = 1.8;
+const DROP_FAR: f32 = 0.12;
+
 /// A gate is heard from as far off as it is up to the first of these, in
 /// tiles, and past it at this share of the rest of the way: a lever may
 /// open one at the other end of the floor, and its din is how the player
@@ -1678,13 +1819,10 @@ const GATE_FAR: f32 = 0.15;
 /// A gate at `gate` grinding open, heard by a player at `me` from the way
 /// it lies, and louder for its distance than anything else would be.
 pub fn gate_cue(gate: Vec2, me: Vec2) -> Cue {
-    let off = gate - me;
-    let far = off.length();
-    let heard = far.min(GATE_NEAR + (far - GATE_NEAR).max(0.0) * GATE_FAR);
-    let at = me + off.normalize_or_zero() * heard;
+    let far = gate.distance(me);
     Cue::new(SoundId::GateOpen)
         .gain(1.0 + (far / 8.0).min(1.0))
-        .at(at)
+        .at(drawn_near(gate, me, GATE_NEAR, GATE_FAR))
 }
 
 /// The sound of drinking from the belt, if anything was there.
@@ -2111,10 +2249,13 @@ impl Sfx {
         let v = pick_variant(dice, clips.len(), self.last[cue.id.index()]);
         self.last[cue.id.index()] = Some(v);
         let gain = gain * bank.trim(cue.id, v);
-        let spread = if cue.id == SoundId::Footstep {
-            0.07
-        } else {
-            SPREAD
+        let spread = match cue.id {
+            SoundId::Footstep => 0.07,
+            // Tuned to one another, and may ring together.
+            SoundId::LevelUp | SoundId::DropRare | SoundId::DropEpic | SoundId::DropLegendary => {
+                0.004
+            }
+            _ => SPREAD,
         };
         let Some(clip) = clips.get(v) else { return };
         self.audio.play(
@@ -5177,6 +5318,21 @@ mod tests {
                     .collect(),
             ),
             (
+                "handle_cue",
+                things()
+                    .iter()
+                    .flat_map(|(item, _)| Handling::ALL.map(|how| handle_cue(item, how)))
+                    .collect(),
+            ),
+            ("refused_cue", one(refused_cue())),
+            (
+                "drop_cue",
+                Rarity::ALL
+                    .into_iter()
+                    .filter_map(|rarity| drop_cue(rarity, pos, pos))
+                    .collect(),
+            ),
+            (
                 "gate_cue",
                 [0.0, 3.0, 60.0]
                     .map(|far| gate_cue(pos + Vec2::X * far, pos))
@@ -5974,10 +6130,8 @@ mod tests {
         assert_eq!(open.id, SoundId::ChestOpen);
         assert_eq!(open.at, Some(Vec2::new(3.5, 4.5)));
         let id = |u| use_cue(u, &chests).map(|c| c.id);
-        assert_eq!(
-            id(Used::Took(crate::items::ItemId(1))),
-            Some(SoundId::PickUp)
-        );
+        // What is taken is heard as what it is made of, not as a use.
+        assert_eq!(id(Used::Took(crate::items::ItemId(1))), None);
         assert_eq!(id(Used::PackFull), Some(SoundId::Deny));
         assert_eq!(id(Used::Sealed), Some(SoundId::Deny));
         assert_eq!(id(Used::Stairs), Some(SoundId::Stairs));
@@ -5998,6 +6152,171 @@ mod tests {
         let refused = drink_cue(&Drink::Refused("You are not hurt")).map(|c| c.id);
         assert_eq!(refused, Some(SoundId::Deny));
         assert_eq!(drink_cue(&Drink::Nothing), None);
+    }
+
+    /// One of each kind of thing there is to handle, and its sound.
+    fn things() -> Vec<(Item, SoundId)> {
+        use crate::valuables::Valuable;
+        use SoundId::*;
+        let weapon = |kind| ItemKind::Weapon {
+            kind,
+            min_damage: 1,
+            max_damage: 2,
+        };
+        let armour = |slot| ItemKind::Armour { slot, armour: 1 };
+        let off_hand = |kind| ItemKind::OffHand { kind, armour: 1 };
+        let back = |kind| ItemKind::Back { kind, armour: 1 };
+        // A piece of armour is told by the base its name says.
+        let base = |make| {
+            Base::ALL
+                .iter()
+                .find(|b| b.def().make == Some(make))
+                .expect("a base of every make")
+        };
+        let worn = |make| {
+            let b = base(make);
+            let crate::gear::Piece::Armour(slot) = b.def().piece else {
+                panic!("{b:?} is not armour")
+            };
+            (b.def().name, armour(slot))
+        };
+        let (plate, mail) = (worn(Make::Plate), worn(Make::Mail));
+        let (leather, cloth) = (worn(Make::Leather), worn(Make::Cloth));
+        [
+            (plate.0, plate.1, HandlePlate),
+            (mail.0, mail.1, HandleMail),
+            (leather.0, leather.1, HandleLeather),
+            (cloth.0, cloth.1, HandleCloth),
+            ("Sword", weapon(WeaponKind::Sword), HandleBlade),
+            ("Mace", weapon(WeaponKind::Mace), HandleBlade),
+            ("Bow", weapon(WeaponKind::Bow), HandleWood),
+            ("Shield", off_hand(OffHandKind::Shield), HandleWood),
+            ("Torch", off_hand(OffHandKind::Torch), HandleWood),
+            ("Cloak", back(BackKind::Cloak), HandleCloth),
+            ("Quiver", back(BackKind::Quiver), HandleLeather),
+            ("Ring", ItemKind::Ring, HandleJewel),
+            ("Comb", ItemKind::Valuable(Valuable::Comb), HandleJewel),
+            ("Lantern", ItemKind::Lantern, HandleGlass),
+            (
+                "Health Potion",
+                ItemKind::Consumable(Consumable::HealthPotion(5)),
+                HandleGlass,
+            ),
+        ]
+        .into_iter()
+        .map(|(name, kind, id)| {
+            let item = Item {
+                id: crate::items::ItemId(1),
+                name: name.to_string(),
+                rarity: Rarity::Common,
+                kind,
+                bonuses: Default::default(),
+                item_level: 1,
+                enchants: Vec::new(),
+            };
+            (item, id)
+        })
+        .collect()
+    }
+
+    #[test]
+    fn a_thing_is_heard_as_what_it_is_made_of_and_fullest_put_on() {
+        for (item, id) in things() {
+            let heard = |how| handle_cue(&item, how);
+            for how in Handling::ALL {
+                let cue = heard(how);
+                assert_eq!((cue.id, cue.at), (id, None), "{}", item.name);
+                if how != Handling::PutOn {
+                    assert!(cue.gain < heard(Handling::PutOn).gain, "{how:?}");
+                }
+                if how != Handling::Dropped {
+                    assert!(cue.rate > heard(Handling::Dropped).rate, "{how:?}");
+                }
+            }
+            // About the pack it is hardly there; sold, it follows the coin.
+            assert!(heard(Handling::Moved).gain < 0.5 * heard(Handling::Taken).gain);
+            assert!((0.05..0.15).contains(&heard(Handling::Traded).delay));
+        }
+    }
+
+    #[test]
+    fn a_rare_find_carries_from_where_it_lies() {
+        let me = Vec2::new(4.0, 4.0);
+        let far = me + Vec2::new(10.0, 0.0);
+        assert_eq!(drop_cue(Rarity::Common, far, me), None);
+        assert_eq!(drop_cue(Rarity::Uncommon, far, me), None);
+        let heard = [Rarity::Rare, Rarity::Epic, Rarity::Legendary]
+            .map(|rarity| drop_cue(rarity, far, me).expect("heard"));
+        use SoundId::*;
+        assert_eq!(ids(&heard), [DropRare, DropEpic, DropLegendary]);
+        for cue in heard {
+            // From the way it lies, much nearer than it is, and clear of
+            // the death that laid it.
+            let at = cue.at.expect("placed");
+            assert!(at.x > me.x && at.x < me.x + 3.0 && at.y == me.y, "{at:?}");
+            assert!((0.25..=0.4).contains(&cue.delay) && cue.delay > DEATH_AFTER);
+        }
+        // Close by, exactly where it is.
+        let near = me + Vec2::new(0.0, 1.0);
+        assert_eq!(drop_cue(Rarity::Epic, near, me).unwrap().at, Some(near));
+        // Each better one is plainly more: louder, and over any coin.
+        for w in heard.windows(2) {
+            assert!(heard_db(w[1]) > heard_db(w[0]) + 1.5, "{w:?}");
+        }
+        assert!(heard_db(heard[2]) > heard_db(Cue::new(FindHoard)) + 1.5);
+        // From across a room a legendary is still well over footsteps.
+        let listener = Listener { pos: me, yaw: 0.0 };
+        let there = analysis::db(place(listener, heard[2].at, false).gain);
+        assert!(heard_db(heard[2]) + there > heard_db(Cue::new(Footstep)) + 1.0);
+    }
+
+    /// The most there is to hear at once: a layer's lord falls, and leaves
+    /// a legendary, a hoard, a level and the way home.
+    #[test]
+    fn a_legendary_mixes_clean_with_all_that_comes_with_it() {
+        let me = Vec2::ZERO;
+        let fell = Vec2::new(1.0, -3.0);
+        let find = drop_cue(Rarity::Legendary, fell, me).expect("heard");
+        let fall = Event::EnemyDied {
+            kind: EnemyKind::Lord,
+            elite: false,
+            pos: fell,
+            loot_seed: 1,
+        };
+        let mut all = cues_for(&[fall], Hand::Heavy);
+        all.extend(find_cue(300).into_iter().chain(level_up_cue()));
+        all.extend(portal_open_cue(fell));
+        all.push(find);
+        let mixed = |cues: Vec<Cue>| mix_script(bank(), "", vec![(0.0, "", cues)], 4.0, 5);
+        let scene = mixed(all);
+        assert!(
+            scene.meter.max_reduction_db() < 1.5,
+            "{:?}",
+            scene.summary()
+        );
+        assert!(scene.peak_db() < -2.0, "{:?}", scene.summary());
+        // Shot down across the room with a blow landing on the player, it
+        // is what is heard: as it blooms it stands well over the fight.
+        let away = Vec2::new(-2.0, -7.0);
+        let fight = [
+            Event::EnemyDied {
+                kind: EnemyKind::Skeleton,
+                elite: false,
+                pos: away,
+                loot_seed: 1,
+            },
+            Event::PlayerHit { damage: 5.0 },
+        ];
+        let mut fight = cues_for(&fight, Hand::Bow);
+        fight.extend(find_cue(3));
+        let without = mixed(fight.clone());
+        fight.extend(drop_cue(Rarity::Legendary, away, me));
+        let bloom = |s: &Scene| {
+            let at = |t: f32| 2 * dsp::samples(DROP_DELAY + t);
+            analysis::loudness_stereo(&s.samples[at(0.5)..at(1.2)])
+        };
+        let (under, over) = (bloom(&without), bloom(&mixed(fight)));
+        assert!(over > under + 6.0 && over > -30.0, "{under} then {over}");
     }
 
     #[test]

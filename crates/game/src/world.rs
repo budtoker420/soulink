@@ -161,11 +161,11 @@ pub struct World {
     /// Who the player is: class, attributes, gear.
     pub character: Character,
     /// The inventory screen.
-    screen: InventoryScreen,
+    pub(crate) screen: InventoryScreen,
     /// Whether that screen is up. The dungeon stands still while it is.
     pub inventory_open: bool,
     /// The character screen: their numbers, and where each comes from.
-    character_screen: CharacterScreen,
+    pub(crate) character_screen: CharacterScreen,
     /// Whether that screen is up, never with the inventory. The dungeon
     /// stands still while it is.
     pub character_open: bool,
@@ -248,6 +248,11 @@ pub struct World {
     /// The rest key held down in play, and for how many seconds: its rest
     /// begins at [`crate::rest::HOLD_TIME`].
     pub(crate) rest_hold: Option<(crate::rest::Kind, f32)>,
+    /// What a screen said this tick sounds like, for
+    /// [`World::touch_cue`].
+    pub(crate) touched: Option<crate::sound::Cue>,
+    /// Seconds until the choice moving on a screen may tick again.
+    pub(crate) move_wait: f32,
 }
 
 impl World {
@@ -355,6 +360,8 @@ impl World {
             session: crate::menu::Session::default(),
             discord: crate::presence::Link::default(),
             rest_hold: None,
+            touched: None,
+            move_wait: 0.0,
         };
         world.apply_gear();
         world.combat.fighter.health = world.combat.fighter.max_health;
@@ -680,6 +687,7 @@ impl World {
         if let Some(cell) = outcome.drink {
             self.drink_belt(cell);
         }
+        self.touched = outcome.heard;
         self.drop_at_feet(outcome.dropped);
         if outcome.close {
             self.inventory_open = false;
@@ -1189,6 +1197,16 @@ impl World {
 
     /// One simulation tick.
     pub fn tick(&mut self, input: &InputState, dt: f32) {
+        let before = self.touch();
+        self.tick_all(input, dt);
+        if let Some(cue) = self.touch_cue(&before, input, dt) {
+            let me = crate::sound::Listener::of(&self.player);
+            self.sfx.play(cue, me, false);
+        }
+    }
+
+    /// The whole of [`World::tick`] but the sound of hands on the screens.
+    pub(crate) fn tick_all(&mut self, input: &InputState, dt: f32) {
         // Until this tick is known to be one the dungeon moves in.
         self.particles.hold();
         // A screen before a run has the tick to itself, and all the keys.
@@ -1869,6 +1887,17 @@ impl World {
     }
 }
 
+/// How rare something that landed on the floor is, and where it lies.
+type Landed = (items::Rarity, Vec2);
+
+/// The rarer of two finds, the first if they are as rare.
+fn finer(a: Option<Landed>, b: Option<Landed>) -> Option<Landed> {
+    match (a, b) {
+        (Some(x), Some(y)) if y.0 > x.0 => Some(y),
+        (a, b) => a.or(b),
+    }
+}
+
 // Loot in the world: what drops, what chests hold, and picking it all up.
 impl World {
     /// The rng a loot roll on this floor takes, from the `loot_seed` fixed
@@ -1904,6 +1933,7 @@ impl World {
                 _ => None,
             })
             .collect();
+        let mut best = None;
         for (source, pos, loot_seed) in slain {
             let mut rng = self.loot_rng(loot_seed);
             let mut items = loot::roll(
@@ -1925,7 +1955,27 @@ impl World {
                 ));
             }
             let toward = self.player.pos - pos;
-            self.lay(pos, toward, items);
+            best = finer(best, self.lay_find(pos, toward, items));
+        }
+        self.hear_drop(best);
+    }
+
+    /// [`World::lay`], for what the dungeon gives and not what the player
+    /// throws away: hands back the best of it, and where that landed.
+    fn lay_find(&mut self, origin: Vec2, toward: Vec2, items: Vec<Item>) -> Option<Landed> {
+        let rarities: Vec<items::Rarity> = items.iter().map(|i| i.rarity).collect();
+        let spots = self.lay(origin, toward, items);
+        rarities.into_iter().zip(spots).map(Some).fold(None, finer)
+    }
+
+    /// Plays the landing of the best find of a tick, if it is a rare one.
+    fn hear_drop(&mut self, best: Option<Landed>) {
+        let me = crate::sound::Listener::of(&self.player);
+        if let Some((rarity, pos)) = best
+            && let Some(cue) = crate::sound::drop_cue(rarity, pos, me.pos)
+        {
+            let hidden = !combat::line_of_sight(&self.floor, me.pos, pos);
+            self.sfx.play(cue, me, hidden);
         }
     }
 
@@ -2007,9 +2057,12 @@ impl World {
         };
         let (id, pos) = (lying.item.id, lying.pos);
         let name = lying.item.name.clone();
+        let cue = crate::sound::handle_cue(&lying.item, crate::sound::Handling::Taken);
         match ground::stow(&mut self.character.inventory, lying.item) {
             Ok(_) => {
                 self.notify(format!("Took {name}"));
+                let me = crate::sound::Listener::of(&self.player);
+                self.sfx.play(cue, me, false);
                 Used::Took(id)
             }
             Err(item) => {
@@ -2041,7 +2094,8 @@ impl World {
         );
         let toward = (self.player.pos - pos).try_normalize().unwrap_or(Vec2::Y);
         let beside = pos + toward * (combat::CHEST_RADIUS + ground::CLEARANCE + 0.05);
-        self.lay(beside, toward, items);
+        let best = self.lay_find(beside, toward, items);
+        self.hear_drop(best);
         self.award(Deed::OpenedChest, loot_seed);
         Used::OpenedChest(index)
     }

@@ -34,6 +34,7 @@ use crate::{
     },
     items::{BACKPACK_SIZE, BELT_SIZE, Character, Class, Item, Place, Slot},
     shop::{self, Keeper, Stock, TradeError},
+    sound::{Cue, Handling, handle_cue, refused_cue},
     traits, trim,
 };
 
@@ -779,6 +780,9 @@ pub struct ShopOutcome {
     pub bartered: u64,
     /// Coin the player was paid for goods this tick.
     pub earned: u64,
+    /// What was done sounds like this, if the screen can say: see
+    /// [`crate::touch`].
+    pub heard: Option<Cue>,
 }
 
 /// The two sides of the counter.
@@ -1069,32 +1073,43 @@ impl ShopScreen {
                     Ok(place) => {
                         out.spent += payment.coin;
                         out.bartered += payment.treasure;
-                        let name = ch.inventory.get(place).map_or("it", |it| it.name.as_str());
+                        let bought = ch.inventory.get(place);
+                        out.heard = bought.map(|it| handle_cue(it, Handling::Traded));
+                        let name = bought.map_or("it", |it| it.name.as_str());
                         let paid = words.unwrap_or_else(|| payment.coin.to_string());
                         self.notice.say(format!("Bought {name} for {paid}"));
                     }
                     Err(TradeError::CannotAfford) if traits::barters(ch) => {
-                        self.notice.say(barter::SHORT);
+                        self.refuse(out, barter::SHORT);
                     }
-                    Err(e) => self.notice.say(e.message()),
+                    Err(e) => self.refuse(out, e.message()),
                 }
             }
             ShopFocus::Own(Place::Equipped(slot)) => match ch.inventory.equipped(slot) {
-                Some(_) => self.notice.say(WORN_NOT_SOLD),
-                None => self.notice.say(TradeError::Nothing.message()),
+                Some(_) => self.refuse(out, WORN_NOT_SOLD),
+                None => self.refuse(out, TradeError::Nothing.message()),
             },
             ShopFocus::Own(place) => {
-                let name = ch.inventory.get(place).map(|it| it.name.clone());
+                let sold = ch.inventory.get(place);
+                let name = sold.map(|it| it.name.clone());
+                let handled = sold.map(|it| handle_cue(it, Handling::Traded));
                 match self.keeper.sell(ch, stock, place) {
                     Ok(paid) => {
                         out.earned += paid;
+                        out.heard = handled;
                         let name = name.unwrap_or_default();
                         self.notice.say(format!("Sold {name} for {paid}"));
                     }
-                    Err(e) => self.notice.say(e.message()),
+                    Err(e) => self.refuse(out, e.message()),
                 }
             }
         }
+    }
+
+    /// Says why something will not be done.
+    fn refuse(&mut self, out: &mut ShopOutcome, why: &str) {
+        self.notice.say(why);
+        out.heard = Some(refused_cue());
     }
 
     // -----------------------------------------------------------------------
@@ -1973,7 +1988,11 @@ mod tests {
             s.select(ShopFocus::Own(place));
             let out = s.update(&mut ch, &mut stock, &press(|i| i.activate = true), 0.016);
             assert_eq!((ch.clone(), stock.clone()), (before_ch, before_stock));
-            assert_eq!(out, ShopOutcome::default());
+            let refused = ShopOutcome {
+                heard: Some(refused_cue()),
+                ..ShopOutcome::default()
+            };
+            assert_eq!(out, refused);
         }
         assert_eq!(s.message(), Some(WORN_NOT_SOLD));
         s.select(ShopFocus::Own(Place::Equipped(Slot::Feet)));

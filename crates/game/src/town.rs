@@ -643,12 +643,14 @@ impl World {
         self.character.mana = self.combat.fighter.mana.max(0.0) as u32;
         let input = ScreenInput::from_input(input);
         let mut bartered = 0;
+        let heard;
         let (close, spent, earned, trained) = match role {
             Role::Merchant => {
                 let out = self
                     .shop
                     .update(&mut self.character, &mut town.stock, &input, dt);
                 bartered = out.bartered;
+                heard = out.heard;
                 (out.close, out.spent, out.earned, false)
             }
             Role::Jeweller => {
@@ -656,18 +658,22 @@ impl World {
                     .jeweller
                     .update(&mut self.character, &mut town.jewels, &input, dt);
                 bartered = out.bartered;
+                heard = out.heard;
                 (out.close, out.spent, out.earned, false)
             }
             Role::Smuggler => {
                 let goods = &mut town.contraband;
                 let out = self.smuggler.update(&mut self.character, goods, &input, dt);
+                heard = out.heard;
                 (out.close, out.spent, out.earned, false)
             }
             Role::Trainer => {
                 let out = self.trainer.update(&mut self.character, &input, dt);
+                heard = out.heard;
                 (out.close, out.spent, 0, out.trained)
             }
         };
+        self.touched = heard;
         let whole = |coin: u64| i64::try_from(coin).unwrap_or(i64::MAX);
         self.coin_feed
             .note(whole(earned).saturating_sub(whole(spent)));

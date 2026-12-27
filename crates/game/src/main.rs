@@ -84,6 +84,7 @@ mod sound;
 mod strata;
 mod textures;
 mod torches;
+mod touch;
 mod town;
 mod town_art;
 mod town_mesh;
