@@ -651,10 +651,7 @@ impl Fighter {
             Does::Sooner(skill, seconds) => self
                 .slot_of(skill)
                 .is_some_and(|slot| self.hasten(slot, seconds)),
-            Does::Ready(skill, left) => self.slot_of(skill).is_some_and(|slot| {
-                let over = self.cooldowns[slot] - left;
-                over > 0.0 && self.hasten(slot, over)
-            }),
+            Does::Ready(skill, left) => self.ready_in(skill, left),
             Does::Free(bolts) => {
                 self.knack.free = bolts;
                 true
@@ -773,6 +770,15 @@ impl Fighter {
         true
     }
 
+    /// `skill` has at most `left` seconds still to wait. Whether it had
+    /// more.
+    pub(super) fn ready_in(&mut self, skill: Skill, left: f32) -> bool {
+        self.slot_of(skill).is_some_and(|slot| {
+            let over = self.cooldowns[slot] - left;
+            over > 0.0 && self.hasten(slot, over)
+        })
+    }
+
     /// Leaves `doses` of `what` on `enemy`, each `strength` times what a
     /// rule's dose is. Whether it took.
     pub(super) fn lace(
@@ -836,7 +842,23 @@ impl Fighter {
         k.edge = 0.0;
         k.edge_left = 0.0;
         k.opening = 0.0;
+        if k.about.bleeding > 0 {
+            self.tell(Twist::RedMist, None, events);
+        }
         self.moment(When::Connected, Told::ALONE, events);
+    }
+
+    /// The player has done something other than strike `enemy`, which stood
+    /// as `foe` until then. If that threw it off its footing, it is broken
+    /// as by a blow.
+    pub(super) fn unfooted(&mut self, enemy: &mut Enemy, foe: Foe, events: &mut Vec<Event>) {
+        if !foe.staggered && enemy.is_staggered() {
+            let told = Told {
+                foe: Some((enemy, foe)),
+                ..Told::ALONE
+            };
+            self.moment(When::Broke, told, events);
+        }
     }
 }
 

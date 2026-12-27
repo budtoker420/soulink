@@ -54,6 +54,46 @@ pub(crate) fn go(c: &mut Combat, controls: Controls, seconds: f32) -> Vec<Event>
     events
 }
 
+/// The weapon comes down this instant as `stroke`, the player at [`HERE`]
+/// looking north.
+pub(crate) fn swing(c: &mut Combat, stroke: Stroke) -> Vec<Event> {
+    let mut events = Vec::new();
+    c.fighter.stroke = stroke;
+    c.land_swing(&hall(), HERE, NORTH, &mut events);
+    events
+}
+
+/// The skill in `slot`, used and seen through to the end of its windup.
+pub(crate) fn skill(c: &mut Combat, slot: usize) -> Vec<Event> {
+    let press = Controls {
+        skill: Some(slot),
+        ..Controls::default()
+    };
+    let mut events = go(c, press, DT);
+    let winding = |c: &Combat| matches!(c.fighter.swing, Swing::WindingUp { .. });
+    while winding(c) {
+        events.extend(go(c, Controls::default(), DT));
+    }
+    events
+}
+
+/// A blow of `damage` from the enemy at `index` reaches the player, at
+/// [`HERE`] looking north, their guard up for `guard` seconds if at all.
+pub(crate) fn struck(
+    c: &mut Combat,
+    index: usize,
+    damage: f32,
+    guard: Option<f32>,
+) -> (Outcome, Vec<Event>) {
+    let mut events = Vec::new();
+    c.fighter.stance = guard.map_or(Stance::Open, |t| Stance::Guarding { t });
+    let e = &mut c.enemies[index];
+    let offset = HERE - e.pos;
+    let f = &mut c.fighter;
+    let outcome = land_on_player(&hall(), e, f, damage, offset, NORTH, &mut events);
+    (outcome, events)
+}
+
 /// How often the perk a save calls `key` was told of.
 pub(crate) fn told(events: &[Event], key: &str) -> usize {
     let (whose, _) = training::rules_of(key).next().unwrap();
@@ -61,12 +101,12 @@ pub(crate) fn told(events: &[Event], key: &str) -> usize {
     events.iter().filter(of).count()
 }
 
-fn nearly(a: f32, b: f32) {
+pub(crate) fn nearly(a: f32, b: f32) {
     assert!((a - b).abs() < 1e-3 * b.abs().max(1.0), "{a}, not {b}");
 }
 
 /// Tiles north of the player, in reach of any blade.
-fn before(tiles: f32) -> Vec2 {
+pub(crate) fn before(tiles: f32) -> Vec2 {
     HERE + NORTH * tiles
 }
 
@@ -135,7 +175,7 @@ fn a_bleeding_enemy_loses_a_share_of_the_weapon_s_damage_and_no_more_than_three_
     let mut c = c;
     c.enemies.push(e);
     let events = go(&mut c, Controls::default(), 6.0);
-    nearly(1000.0 - c.enemies[0].health, 5.0 * 3.0);
+    nearly(1000.0 - c.enemies[0].health, 5.0 * on.strength);
     assert!(events.iter().any(|e| matches!(e, Event::Bled { .. })));
     assert!(!events.iter().any(|e| matches!(e, Event::PoisonBit { .. })));
 }

@@ -2230,10 +2230,10 @@ impl Fighter {
         }
     }
 
-    /// What Flurry's count and being Quickened divide the swing's times by:
-    /// 1 without either.
+    /// What Flurry's count and being Quickened ([`Fighter::quickness`])
+    /// divide the swing's times by: 1 without either.
     pub fn haste(&self) -> f32 {
-        1.0 + self.gear.flurry.max(0.0) * f32::from(self.flurry.min(FLURRY_MAX)) + self.knack.quick
+        1.0 + self.gear.flurry.max(0.0) * f32::from(self.flurry.min(FLURRY_MAX)) + self.quickness()
     }
 
     /// The share of damage Steady adds now: all of it once the player has
@@ -2874,9 +2874,10 @@ impl Fighter {
 
     /// Why `slot`'s skill would be refused if its key were pressed with the
     /// weapon free, or `None` if it would start (or the slot is empty).
-    /// The cooldown is said first, then the weapon, then the cost. Whether
-    /// there is anyone to do it to is the floor's to say and not asked
-    /// here (see [`Combat::lacking`]).
+    /// The cooldown is said first, then the weapon, then the cost, if there
+    /// is one ([`Fighter::skills_are_free`]). Whether there is anyone to do
+    /// it to is the floor's to say and not asked here (see
+    /// [`Combat::lacking`]).
     pub fn skill_refusal(&self, slot: usize) -> Option<Refusal> {
         let def = self.skills.get(slot).copied().flatten()?.def();
         if self.cooldowns[slot] > 0.0 {
@@ -2884,6 +2885,9 @@ impl Fighter {
         }
         if !def.needs.met_by(&self.in_hand()) {
             return Some(Refusal::Weapon);
+        }
+        if self.skills_are_free() {
+            return None;
         }
         match def.cost {
             Cost::Stamina(cost) if self.stamina < cost => Some(Refusal::Stamina),
@@ -2965,6 +2969,7 @@ impl Fighter {
         }
         let def = skill.def();
         match def.cost {
+            _ if self.skills_are_free() => self.tell(Twist::BloodPrice, None, events),
             Cost::Stamina(cost) => self.spend(cost),
             Cost::Mana(cost) => self.mana = (self.mana - cost).max(0.0),
         }
@@ -3998,9 +4003,9 @@ fn land_on_player(
     events: &mut Vec<Event>,
 ) -> Outcome {
     let from = (-offset).try_normalize().unwrap_or(Vec2::NEG_Y);
+    let foe = Foe::of(enemy, -from);
     let outcome = fighter.receive(damage, from, player_forward, events);
     if matches!(outcome, Outcome::Hit | Outcome::Blocked) {
-        let foe = Foe::of(enemy, -from);
         let told = Told {
             foe: Some((&mut *enemy, foe)),
             damage,
@@ -4011,10 +4016,12 @@ fn land_on_player(
     }
     if outcome == Outcome::Parried {
         enemy.parried(events);
+        fighter.unfooted(enemy, foe, events);
         fighter.answer(grid, enemy, offset, events);
     }
     if outcome == Outcome::Dodged && fighter.gear.feint > 0.0 {
         enemy.feinted(fighter.gear.feint, events);
+        fighter.unfooted(enemy, foe, events);
     }
     let thorns = fighter.gear.thorns;
     if thorns > 0.0 && matches!(outcome, Outcome::Hit | Outcome::Blocked) {
@@ -4879,7 +4886,9 @@ impl Combat {
                 };
                 let stroke = Stroke::Heavy { charge: 0.0 };
                 let all_round = std::f32::consts::PI;
+                let told = events.len();
                 self.sweep(grid, from, forward, all_round, blow, stroke, events);
+                self.fighter.whirled(told, events);
             }
             Skill::WarCry => {
                 for e in self.enemies.iter_mut().filter(|e| e.is_alive()) {
@@ -4888,13 +4897,7 @@ impl Combat {
                     {
                         let foe = Foe::of(e, e.pos - from);
                         e.cowed(events);
-                        if !foe.staggered && e.is_staggered() {
-                            let told = Told {
-                                foe: Some((e, foe)),
-                                ..Told::ALONE
-                            };
-                            self.fighter.moment(When::Broke, told, events);
-                        }
+                        self.fighter.unfooted(e, foe, events);
                     }
                 }
             }
@@ -16036,8 +16039,11 @@ mod newcomers;
 
 /// What the trained passives do.
 pub mod rules;
-use rules::{Foe, Knack};
+use rules::{Foe, Knack, Twist};
 pub use rules::{Told, When};
+
+/// The Barbarian's own of those.
+mod barbarian;
 
 /// The Monk's skills: Palm Strike and Iron Body.
 mod monk;
