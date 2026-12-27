@@ -9,8 +9,11 @@
 //! may leave it further on than it was: [`Fighter::combo`] is set as the
 //! skill does its work, and opens again as the skill's recovery ends (see
 //! [`Fighter::carry_chain`]).
+//!
+//! What the Swashbuckler's own passives change ([`Twist`]) is here too: a
+//! dodge that keeps the chain, and a stance that answers more than one.
 
-use super::*;
+use super::{rules::Twist, *};
 
 /// Lunge: how far it carries the player on open floor, in tiles, over the
 /// whole of its windup.
@@ -101,6 +104,20 @@ impl Fighter {
         }
     }
 
+    /// A dodge has cut a recovery short, a skill's or a swing's, and the
+    /// chain goes on from it as if it had run its course (Sea Legs). The
+    /// window for its next step waits for the dodge to end.
+    pub(super) fn keep_chain(&mut self, skill: bool, events: &mut Vec<Event>) {
+        if skill {
+            self.carry_chain();
+        } else {
+            self.swing_done();
+        }
+        if self.combo > 1 {
+            self.tell(Twist::SeaLegs, None, events);
+        }
+    }
+
     /// Whether En Garde turns a blow that comes from the way the unit
     /// vector `from` points, with the player looking along `facing`: any
     /// from within the guard's arc, at any moment the blade is up.
@@ -115,7 +132,8 @@ impl Fighter {
     /// for [`COUNTER_DAMAGE`] times the weapon's damage, a finisher to the
     /// worn enchants, and the stance is over: a short recovery, and then
     /// the chain stands at its finisher. One too far off to be reached
-    /// ([`COUNTER_REACH`]) is not answered, and the blade stays up.
+    /// ([`COUNTER_REACH`]) is not answered, and the blade stays up. With
+    /// Blade Dance it stays up after an answer too, for its whole second.
     pub(super) fn answer(
         &mut self,
         grid: &impl TileGrid,
@@ -136,6 +154,7 @@ impl Fighter {
             ..self.weapon.blow(Stroke::Finisher, toward)
         };
         let harmed = !enemy.is_beyond_harm();
+        self.knack.dealing = Some(Skill::EnGarde);
         strike_as(
             self,
             grid,
@@ -155,8 +174,14 @@ impl Fighter {
             }
             self.riposte = 0.0;
         }
+        self.knack.dealing = None;
         self.stroke = Stroke::Finisher;
-        self.swing = Swing::Recovering { t: 0.0 };
+        if !self.has(Twist::BladeDance) {
+            self.swing = Swing::Recovering { t: 0.0 };
+        } else if self.combo == AFTER_ANSWER {
+            // Not the first of this stance.
+            self.tell(Twist::BladeDance, Some(enemy.pos), events);
+        }
         self.combo = AFTER_ANSWER;
     }
 }
@@ -915,5 +940,253 @@ mod tests {
             assert!(world.player.prev_pos.distance(before) < 1e-5);
         }
         assert!(world.player.pos.distance(from) > 1.0);
+    }
+}
+
+/// What each of the Swashbuckler's passives does in the fight, and when it
+/// does nothing.
+#[cfg(test)]
+mod passives {
+    use super::{super::rules::tests::*, *};
+    use crate::poison::Lasting;
+
+    const LIGHT: Stroke = Stroke::Light { step: 1 };
+
+    /// A Swashbuckler's fight with the perks `keys` and both skills, among
+    /// skeletons at `at`.
+    fn among(keys: &[&str], at: &[Vec2]) -> Combat {
+        let mut c = fight(keys, WeaponKind::Sword);
+        c.fighter.blade = true;
+        c.fighter.learn([Some(Skill::Lunge), Some(Skill::EnGarde)]);
+        c.enemies
+            .extend(at.iter().map(|&pos| foe(EnemyKind::Skeleton, pos)));
+        c
+    }
+
+    fn lost(e: &Enemy) -> f32 {
+        1000.0 - e.health
+    }
+
+    /// The share of the most there can be that `e` bleeds with.
+    fn wound(e: &Enemy) -> f32 {
+        e.ails.get(Lasting::Bleed).map_or(0.0, |on| on.share)
+    }
+
+    fn bleed(c: &mut Combat, index: usize) {
+        let e = &mut c.enemies[index];
+        assert!(c.fighter.lace(e, Lasting::Bleed, 1, 1.0, &mut Vec::new()));
+    }
+
+    #[test]
+    fn sea_legs_keep_the_chain_through_a_dodge() {
+        let dodge = Controls {
+            dodge: true,
+            ..Controls::default()
+        };
+        // Each click, but for the last, is cut short in its recovery.
+        let strokes = |keys: &[&str]| {
+            let mut c = among(keys, &[before(0.9)]);
+            (c.fighter.max_stamina, c.fighter.stamina) = (1000.0, 1000.0);
+            let mut made = Vec::new();
+            for _ in 0..4 {
+                go(&mut c, Controls::tap(true), 0.25);
+                assert!(matches!(c.fighter.swing, Swing::Recovering { .. }));
+                made.push(c.fighter.stroke);
+                go(&mut c, dodge, DODGE_TIME + DODGE_COOLDOWN + 2.0 * DT);
+            }
+            made
+        };
+        let second = Stroke::Light { step: 2 };
+        assert_eq!(
+            strokes(&["sea-legs"]),
+            [LIGHT, second, Stroke::Finisher, LIGHT]
+        );
+        assert_eq!(strokes(&[]), [LIGHT; 4]);
+        // Nor is it kept for ever.
+        let mut c = among(&["sea-legs"], &[before(0.9)]);
+        go(&mut c, Controls::tap(true), 0.25);
+        go(&mut c, dodge, DODGE_TIME + CHAIN_WINDOW + 3.0 * DT);
+        go(&mut c, Controls::tap(true), DT);
+        assert_eq!(c.fighter.stroke, LIGHT);
+        // Out of a Lunge that landed it goes on from the second step.
+        let mut c = among(&["sea-legs"], &[before(0.9)]);
+        skill(&mut c, 0);
+        assert_eq!(told(&go(&mut c, dodge, DODGE_TIME + DT), "sea-legs"), 1);
+        go(&mut c, Controls::tap(true), DT);
+        assert_eq!(c.fighter.stroke, second);
+    }
+
+    #[test]
+    fn cut_and_thrust_bleeds_with_the_third_blow_of_a_chain() {
+        let mut c = among(&["cut-and-thrust"], &[before(0.9)]);
+        for stroke in [LIGHT, Stroke::Light { step: 2 }] {
+            swing(&mut c, stroke);
+            assert_eq!(wound(&c.enemies[0]), 0.0);
+        }
+        swing(&mut c, Stroke::Finisher);
+        assert!(wound(&c.enemies[0]) > 0.0);
+    }
+
+    #[test]
+    fn full_sails_fill_with_a_parry() {
+        let mut c = among(&["full-sails"], &[before(0.9)]);
+        c.fighter.stamina = 50.0;
+        struck(&mut c, 0, 5.0, Some(1.0));
+        nearly(c.fighter.stamina, 50.0 - BLOCK_COST_MIN);
+        struck(&mut c, 0, 5.0, Some(0.0));
+        nearly(c.fighter.stamina, 50.0 - BLOCK_COST_MIN + 15.0);
+    }
+
+    #[test]
+    fn a_turned_blade_quickens() {
+        let mut c = among(&["turned-blade"], &[before(0.9)]);
+        struck(&mut c, 0, 5.0, Some(1.0));
+        assert_eq!(c.fighter.quickness(), 0.0);
+        struck(&mut c, 0, 5.0, Some(0.0));
+        nearly(c.fighter.quickness(), 0.25);
+        c.fighter.tick_knack(2.0 + DT);
+        assert_eq!(c.fighter.quickness(), 0.0);
+    }
+
+    /// What a light blow takes off the first of `at`, with the perk `key`.
+    fn dealt(key: &str, at: &[Vec2]) -> f32 {
+        let mut c = among(&[key], at);
+        go(&mut c, Controls::default(), DT);
+        swing(&mut c, LIGHT);
+        lost(&c.enemies[0])
+    }
+
+    #[test]
+    fn a_duellist_is_at_their_best_against_one() {
+        nearly(dealt("duellist", &[before(0.9)]), 12.0);
+        nearly(dealt("duellist", &[before(0.9), before(4.0)]), 10.0);
+        // One across the room is not near.
+        let off = Vec2::new(1.5, 11.5);
+        nearly(dealt("duellist", &[before(0.9), off]), 12.0);
+    }
+
+    #[test]
+    fn a_brawler_is_at_their_best_in_a_press() {
+        let at = [0.9, 1.6, 2.3, 3.0, 3.3, 4.8].map(before);
+        for (near, damage) in [(1, 10.6), (2, 11.2), (4, 12.4), (5, 12.4)] {
+            nearly(dealt("brawler", &at[..near]), damage);
+        }
+        nearly(dealt("brawler", &[at[0], at[5]]), 10.6);
+    }
+
+    #[test]
+    fn dirty_fighting_trips_the_bleeding_with_the_third_blow() {
+        for (stroke, bled, falls) in [
+            (Stroke::Finisher, true, true),
+            (Stroke::Finisher, false, false),
+            (LIGHT, true, false),
+        ] {
+            // The wound the blow itself opens is not one it finds there.
+            let mut c = among(&["dirty-fighting", "cut-and-thrust"], &[before(0.9)]);
+            if bled {
+                bleed(&mut c, 0);
+            }
+            swing(&mut c, stroke);
+            assert_eq!(c.enemies[0].is_staggered(), falls, "{stroke:?} {bled}");
+        }
+    }
+
+    #[test]
+    fn flourish_readies_a_lunge_for_a_kill_with_the_third_blow() {
+        for (stroke, health, ready) in [
+            (Stroke::Finisher, 1.0, true),
+            (Stroke::Finisher, 1000.0, false),
+            (LIGHT, 1.0, false),
+        ] {
+            let mut c = among(&["flourish"], &[before(0.9)]);
+            c.fighter.cooldowns = [6.0, 12.0];
+            c.enemies[0].health = health;
+            swing(&mut c, stroke);
+            let left = if ready { 0.0 } else { 6.0 };
+            assert_eq!(c.fighter.cooldowns, [left, 12.0], "{stroke:?}");
+        }
+    }
+
+    #[test]
+    fn a_quick_reply_is_ready_for_a_blow_dodged() {
+        let mut c = among(&["quick-reply"], &[]);
+        let mut events = Vec::new();
+        let mut dodged = |c: &mut Combat, dodging: bool| {
+            let f = &mut c.fighter;
+            f.cooldowns = [6.0, 12.0];
+            f.slipped = false;
+            f.stance = if dodging {
+                Stance::Dodging { t: 0.0, dir: NORTH }
+            } else {
+                Stance::Open
+            };
+            f.receive(5.0, NORTH, NORTH, &mut events);
+            f.cooldowns
+        };
+        assert_eq!(dodged(&mut c, false), [6.0, 12.0]);
+        assert_eq!(dodged(&mut c, true), [0.0, 12.0]);
+        assert_eq!(dodged(&mut c, true), [6.0, 12.0]);
+        c.fighter.tick_knack(5.0 + DT);
+        assert_eq!(dodged(&mut c, true), [0.0, 12.0]);
+    }
+
+    #[test]
+    fn a_blade_dance_answers_everyone_in_its_second() {
+        for (keys, answers) in [(&["blade-dance"][..], 2), (&[], 1)] {
+            let at = [before(0.9), before(0.9) + Vec2::X * 0.6];
+            let mut c = among(keys, &at);
+            let press = Controls {
+                skill: Some(1),
+                ..Controls::default()
+            };
+            go(&mut c, press, 0.2);
+            let mut events = Vec::new();
+            for i in 0..2 {
+                events.extend(struck(&mut c, i, 5.0, None).1);
+                events.extend(go(&mut c, Controls::default(), 0.1));
+            }
+            let answered = |e: &&Event| matches!(e, Event::Countered { .. });
+            assert_eq!(events.iter().filter(answered).count(), answers);
+            assert_eq!(told(&events, "blade-dance"), answers - 1);
+            assert_eq!(c.fighter.is_on_guard(), answers == 2);
+            // Its second over, it is over as quickly, and the chain stands
+            // at its finisher.
+            while c.fighter.is_on_guard() {
+                go(&mut c, Controls::default(), DT);
+            }
+            while c.fighter.swing != Swing::Ready {
+                assert_eq!(c.fighter.swing_times().1, COUNTER_RECOVER);
+                go(&mut c, Controls::default(), DT);
+            }
+            go(&mut c, Controls::tap(true), DT);
+            assert_eq!(c.fighter.stroke, Stroke::Finisher);
+        }
+    }
+
+    #[test]
+    fn a_showstopper_staggers_everyone_near_the_one_it_kills() {
+        for (stroke, health, falls) in [
+            (Stroke::Finisher, 1.0, true),
+            (Stroke::Finisher, 1000.0, false),
+            (LIGHT, 1.0, false),
+        ] {
+            let mut c = among(&["showstopper"], &[before(0.9), before(3.0), before(5.2)]);
+            c.enemies[0].health = health;
+            swing(&mut c, stroke);
+            go(&mut c, Controls::default(), DT);
+            assert_eq!(c.enemies[1].is_staggered(), falls, "{stroke:?}");
+            assert!(!c.enemies[2].is_staggered());
+        }
+    }
+
+    #[test]
+    fn a_thousand_cuts_open_a_wound_that_is_there() {
+        let mut c = among(&["thousand-cuts"], &[before(0.9)]);
+        swing(&mut c, LIGHT);
+        assert_eq!(wound(&c.enemies[0]), 0.0);
+        bleed(&mut c, 0);
+        let was = wound(&c.enemies[0]);
+        swing(&mut c, LIGHT);
+        assert!(wound(&c.enemies[0]) > was);
     }
 }

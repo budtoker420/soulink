@@ -2684,9 +2684,13 @@ impl Fighter {
         }
         if matches!(self.swing, Swing::Recovering { .. }) {
             self.swing = Swing::Ready;
-            self.acting = None;
-            self.combo = 1;
-            self.combo_window = 0.0;
+            let skill = self.acting.take().is_some();
+            if self.has(Twist::SeaLegs) {
+                self.keep_chain(skill, events);
+            } else {
+                self.combo = 1;
+                self.combo_window = 0.0;
+            }
         }
         events.push(Event::DodgeStarted);
         self.moment(When::Dodged, Told::ALONE, events);

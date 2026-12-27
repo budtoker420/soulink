@@ -44,6 +44,10 @@ pub const OPENING_TIME: f32 = 3.0;
 /// [`If::Alone`] and to a crowd's Bleeding, and to a brawl.
 pub const NEAR: f32 = 5.0;
 pub const PRESSED: f32 = 3.0;
+/// The share of damage each enemy pressing the player is worth to a Brawler
+/// ([`Twist::Brawler`]), and the most of it.
+pub const BRAWL: f32 = 0.06;
+pub const BRAWL_CAP: f32 = 0.24;
 
 /// A moment in the fight that a rule may answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -545,8 +549,8 @@ impl Fighter {
     }
 
     /// The share of damage the rules add to a blow about to reach `foe` as
-    /// `how`: Edge, and every [`Rule::More`] that is so. It adds with what
-    /// the enchants give.
+    /// `how`: Edge, every [`Rule::More`] that is so, and a Brawler's for the
+    /// press about them. It adds with what the enchants give.
     pub(super) fn more(&self, foe: &Foe, how: Hit) -> f32 {
         let mut share = self.knack.edge;
         for trained in &self.knack.rules {
@@ -556,6 +560,9 @@ impl Fighter {
             {
                 share += more;
             }
+        }
+        if self.has(Twist::Brawler) {
+            share += (BRAWL * self.knack.about.pressed as f32).min(BRAWL_CAP);
         }
         share
     }
@@ -842,8 +849,13 @@ impl Fighter {
         k.edge = 0.0;
         k.edge_left = 0.0;
         k.opening = 0.0;
-        if k.about.bleeding > 0 {
-            self.tell(Twist::RedMist, None, events);
+        let About {
+            pressed, bleeding, ..
+        } = k.about;
+        for (twist, about) in [(Twist::Brawler, pressed), (Twist::RedMist, bleeding)] {
+            if about > 0 {
+                self.tell(twist, None, events);
+            }
         }
         self.moment(When::Connected, Told::ALONE, events);
     }
