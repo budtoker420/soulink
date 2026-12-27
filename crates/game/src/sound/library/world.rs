@@ -334,10 +334,6 @@ fn step(d: &mut Dice, weight: f32) -> Vec<f32> {
     lowpass4(&l.buf, 4500.0)
 }
 
-pub(super) fn footstep(d: &mut Dice) -> Vec<f32> {
-    step(d, 1.0)
-}
-
 /// Feet on worn stone treads going down out of hearing, a hand on the wall
 /// and everything worn moving with the climb.
 pub(super) fn stairs(d: &mut Dice) -> Vec<f32> {

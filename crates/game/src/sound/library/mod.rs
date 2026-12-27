@@ -1045,7 +1045,7 @@ impl SoundId {
         match self {
             // Heard over and over (a smash for five kinds of prop): more to
             // go round.
-            SoundId::Footstep | SoundId::WoodSmash | SoundId::Drip | SoundId::CoinClink => 6,
+            SoundId::WoodSmash | SoundId::Drip | SoundId::CoinClink => 6,
             // The same: most kills that pay anything pay these.
             SoundId::FindCoin | SoundId::FindPair | SoundId::FindFew => 6,
             SoundId::NoticeLord | SoundId::DeathLord | SoundId::PlayerDeath => 4,
@@ -1075,7 +1075,7 @@ impl SoundId {
             | SoundId::WornPlate
             | SoundId::WornMail
             | SoundId::WornLeather => 6,
-            SoundId::StepGrit | SoundId::StepCinder | SoundId::StepCobble => 8,
+            SoundId::Footstep | SoundId::StepGrit | SoundId::StepCinder | SoundId::StepCobble => 8,
             _ => 5,
         }
     }
@@ -1128,7 +1128,7 @@ impl SoundId {
             SoundId::Drink => drink(d),
             SoundId::ChestOpen => chest_open(d),
             SoundId::PickUp => pick_up(d),
-            SoundId::Footstep => footstep(d),
+            SoundId::Footstep => ground::step_stone(d),
             SoundId::Stairs => stairs(d),
             SoundId::SecretDoor => secret_door(d),
             SoundId::Deny => deny(d),

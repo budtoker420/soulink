@@ -412,6 +412,10 @@ pub fn bed_trim_for(samples: &[f32]) -> f32 {
 /// bloat's. What only says that something is over is with the enchants, and
 /// a Shadowstep's moment gone by is hardly there at all.
 ///
+/// The player's feet are the most heard thing there is, and with what is
+/// worn over them (barely there, five decibels further down) they keep to
+/// the bottom. Their heart, near death, beats under every blow it warns of.
+///
 /// What the player works by hand (a lever, a bar, a door that will not
 /// give) sits about where a chest does. A gate is heard from across the
 /// floor or not at all, so close by it is as big as a slam. A trap's plate
@@ -584,7 +588,9 @@ pub fn tier(id: SoundId) -> f32 {
         HeavyDraw => -7.0,
         HandleCloth | HandleJewel | HandleGlass | PackOpen => -7.0,
         HurtSkeleton | HurtImp | StepGiant => -4.0,
-        HurtRat | HandlePlate | HandleMail | HandleLeather | HandleWood | Heartbeat => -6.0,
+        HurtRat | HandlePlate | HandleMail | HandleLeather | HandleWood => -6.0,
+        // A warning, but one that goes on and on: under every blow.
+        Heartbeat => -9.0,
         // Something coming: over the player's own feet where it is close by,
         // for it is what has to be heard, and well under any blow. A pack's
         // are many, and each of them slight.
@@ -592,12 +598,12 @@ pub fn tier(id: SoundId) -> f32 {
         PackClose | StepClaw => -8.0,
         UiPress => -10.0,
         StepPatter => -12.0,
-        UiMove | WornLeather => -16.0,
+        UiMove => -16.0,
         DropRare => -3.0,
         DropEpic => 0.0,
         DropLegendary => 3.0,
-        StepGrit | StepCinder | StepCobble => -11.0,
-        WornPlate | WornMail => -15.0,
+        StepGrit | StepCinder | StepCobble => -13.0,
+        WornPlate | WornMail | WornLeather => -18.0,
     }
 }
 
@@ -2159,6 +2165,102 @@ fn stride(speed: f32) -> f32 {
     0.65 + 0.12 * speed
 }
 
+/// What the player's feet come down on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ground {
+    /// Dressed stone: the cellars and the crypt.
+    Stone,
+    /// The floorboards of rooms people lived in.
+    Boards,
+    /// Bare earth and living rock, wet and loose: the caves, and rooms whose
+    /// paving has gone.
+    Grit,
+    /// The burning deep's black, burnt stone.
+    Cinder,
+    /// [Town]'s square, in the open air.
+    Cobbles,
+}
+
+impl Ground {
+    /// A floor of `finish`, by what it is laid with.
+    pub fn of(finish: &crate::strata::Finish) -> Self {
+        use crate::textures::layer;
+        match finish.floors {
+            layer::BOARD_SET => Ground::Boards,
+            layer::CAVE_FLOORS => Ground::Grit,
+            layer::DEEP_FLOORS => Ground::Cinder,
+            _ => Ground::Stone,
+        }
+    }
+}
+
+/// What the player is as they go, as far as it is heard.
+pub struct Body<'a> {
+    /// Tiles walked this tick.
+    pub walked: f32,
+    /// What is under them, and the make of the armour on their chest if there
+    /// is any: looked up only when a foot lands, or in a dodge.
+    pub ground: &'a dyn Fn() -> Ground,
+    pub worn: &'a dyn Fn() -> Option<Make>,
+    /// Their share of health left, from 0 to 1.
+    pub health: f32,
+}
+
+/// The player's foot landing on `ground` at `speed` tiles per second. A
+/// sprint lands harder than a walk and a little higher.
+pub fn step_cue(ground: Ground, speed: f32) -> Cue {
+    use crate::player::{RUN_SPEED, WALK_SPEED};
+    let hurry = ((speed - WALK_SPEED) / (RUN_SPEED - WALK_SPEED)).clamp(0.0, 1.0);
+    let cue = match ground {
+        Ground::Stone => Cue::new(SoundId::Footstep),
+        // The same boot, on something that gives under it: lower, and duller.
+        Ground::Boards => Cue::new(SoundId::Footstep).rate(0.78).gain(1.1),
+        Ground::Grit => Cue::new(SoundId::StepGrit),
+        Ground::Cinder => Cue::new(SoundId::StepCinder),
+        Ground::Cobbles => Cue::new(SoundId::StepCobble),
+    };
+    let rate = cue.rate * (1.0 + 0.06 * hurry);
+    cue.gain(1.0 + 0.5 * hurry).rate(rate)
+}
+
+/// Seconds what is worn shifts after the foot that shook it.
+const WORN_AFTER: f32 = 0.045;
+
+/// What is worn shifting with a step, `right` foot or left: plate and mail
+/// with both, one side a little more than the other, and leather only every
+/// other. Cloth and bare skin say nothing.
+pub fn worn_cue(worn: Option<Make>, right: bool) -> Option<Cue> {
+    let id = match worn? {
+        Make::Plate => SoundId::WornPlate,
+        Make::Mail => SoundId::WornMail,
+        Make::Leather if right => SoundId::WornLeather,
+        Make::Leather | Make::Cloth => return None,
+    };
+    let gain = if right { 1.0 } else { 0.75 };
+    Some(Cue::new(id).gain(gain).delay(WORN_AFTER))
+}
+
+/// All of it thrown sideways at once in a dodge.
+pub fn worn_dodge_cue(worn: Option<Make>) -> Option<Cue> {
+    let cue = worn_cue(worn, true)?;
+    Some(cue.gain(2.6).rate(0.94).delay(0.02))
+}
+
+/// The share of health under which the player hears their own heart.
+pub const FAINT: f32 = 0.3;
+
+/// The player's heart with `health` of 1 left, and the seconds until it
+/// beats again: louder and quicker the less there is. Nothing while there is
+/// enough, and nothing for the dead.
+pub fn heart_cue(health: f32) -> Option<(Cue, f32)> {
+    if health <= 0.0 || health >= FAINT {
+        return None;
+    }
+    let near = 1.0 - health / FAINT;
+    let cue = Cue::new(SoundId::Heartbeat).gain(0.55 + 0.45 * near);
+    Some((cue.rate(1.0 + 0.1 * near), 1.15 - 0.5 * near))
+}
+
 /// Plays the game's sounds. Silent (and nearly free) until [`Sfx::open`];
 /// a silent one is what tests and headless runs get.
 #[derive(Debug, Default)]
@@ -2172,6 +2274,10 @@ pub struct Sfx {
     last: Vec<Option<usize>>,
     /// Tiles left to walk before the next footstep.
     to_next_step: f32,
+    /// Whether the last foot down was the right one.
+    right_foot: bool,
+    /// Seconds before the player's heart is heard again.
+    to_next_beat: f32,
     /// The volume is all the way down: nothing is played at all.
     muted: bool,
     /// Who has cried out in pain lately.
@@ -2252,7 +2358,9 @@ impl Sfx {
         self.last[cue.id.index()] = Some(v);
         let gain = gain * bank.trim(cue.id, v);
         let spread = match cue.id {
-            SoundId::Footstep => 0.07,
+            SoundId::Footstep | SoundId::StepGrit | SoundId::StepCinder | SoundId::StepCobble => {
+                0.07
+            }
             // Tuned to one another, and may ring together.
             SoundId::LevelUp | SoundId::DropRare | SoundId::DropEpic | SoundId::DropLegendary => {
                 0.004
@@ -2274,14 +2382,15 @@ impl Sfx {
     }
 
     /// One tick of the world, heard: the combat `events`, holding `hand`,
-    /// and `walked` tiles of the player's own walking. `occluded(p)` says
-    /// whether a wall stands between the listener and `p`.
+    /// and what `body` makes heard of itself: its feet, what is worn on it
+    /// and, near death, its heart. `occluded(p)` says whether a wall stands
+    /// between the listener and `p`.
     pub fn hear(
         &mut self,
         events: &[Event],
         hand: Hand,
         listener: Listener,
-        walked: f32,
+        body: &Body,
         dt: f32,
         occluded: impl Fn(Vec2) -> bool,
     ) {
@@ -2293,8 +2402,21 @@ impl Sfx {
             let blocked = cue.at.is_some_and(&occluded);
             self.play(cue, listener, blocked);
         }
-        if self.footstep(walked, dt) {
-            self.play(Cue::new(SoundId::Footstep), listener, false);
+        if self.footstep(body.walked, dt) {
+            self.step(body, dt, listener);
+        }
+        if events.contains(&Event::DodgeStarted)
+            && let Some(cue) = worn_dodge_cue((body.worn)())
+        {
+            self.play(cue, listener, false);
+        }
+        if let Some(cue) = self.heartbeat(body.health, dt) {
+            // In the ears and not in the room.
+            let heard = Heard {
+                reverb: 0.0,
+                ..place(listener, None, false)
+            };
+            self.play_heard(cue, heard);
         }
     }
 
@@ -2331,6 +2453,47 @@ impl Sfx {
         for spot in orders.spots {
             self.play_heard(spot.cue, spot.heard);
         }
+    }
+
+    /// A foot landing: the step, and what is worn shifting after it. The
+    /// feet take turns, each a touch to its own side and no two alike.
+    fn step(&mut self, body: &Body, dt: f32, listener: Listener) {
+        self.right_foot = !self.right_foot;
+        let side = if self.right_foot { 1.0 } else { -1.0 };
+        let ground = (body.ground)();
+        let cue = step_cue(ground, body.walked / dt);
+        let own = place(listener, None, false);
+        let heard = Heard {
+            pan: 0.08 * side,
+            // No walls in the open to give it back.
+            reverb: if ground == Ground::Cobbles {
+                0.3 * own.reverb
+            } else {
+                own.reverb
+            },
+            ..own
+        };
+        let rate = cue.rate * (1.0 + 0.015 * side);
+        self.play_heard(cue.rate(rate), heard);
+        if let Some(cue) = worn_cue((body.worn)(), self.right_foot) {
+            self.play_heard(cue, heard);
+        }
+    }
+
+    /// `dt` seconds of the player's heart with `health` left; the beat, when
+    /// there is one to hear.
+    fn heartbeat(&mut self, health: f32, dt: f32) -> Option<Cue> {
+        let Some((cue, again)) = heart_cue(health) else {
+            // The next time it is heard, it is heard at once.
+            self.to_next_beat = 0.0;
+            return None;
+        };
+        self.to_next_beat -= dt;
+        if self.to_next_beat > 0.0 {
+            return None;
+        }
+        self.to_next_beat = again;
+        Some(cue)
     }
 
     /// Walks `walked` tiles in `dt` seconds; true when a foot lands.
@@ -3771,7 +3934,7 @@ pub fn town_scene(bank: &Bank) -> Scene {
             to_step -= walked;
             if to_step <= 0.0 {
                 to_step += stride(walked / dt);
-                let step = Cue::new(SoundId::Footstep);
+                let step = step_cue(Ground::Cobbles, walked / dt);
                 play(&mut mixer, &mut dice, step, place(me, None, false));
             }
         } else {
@@ -5401,6 +5564,13 @@ mod tests {
                     .collect(),
             ),
             ("turned_away_cue", maybe(turned_away_cue(pos))),
+            (
+                "step_cue",
+                every_ground().iter().map(|&g| step_cue(g, 9.0)).collect(),
+            ),
+            ("worn_cue", maybe(worn_cue(Some(Make::Leather), true))),
+            ("worn_dodge_cue", maybe(worn_dodge_cue(Some(Make::Mail)))),
+            ("heart_cue", maybe(heart_cue(0.01).map(|(cue, _)| cue))),
         ];
         let strokes = [
             Stroke::Light { step: 1 },
@@ -6852,6 +7022,79 @@ mod tests {
     }
 
     #[test]
+    fn every_floor_has_a_step_of_its_own_and_a_sprint_lands_harder() {
+        use crate::{decor::Theme, strata::finish};
+        let on = |depth, room| Ground::of(&finish(depth, room));
+        let walk = crate::player::WALK_SPEED;
+        let id = |ground| step_cue(ground, walk).id;
+        assert_eq!(id(on(1, None)), SoundId::Footstep);
+        assert_eq!(id(on(6, None)), SoundId::Footstep);
+        assert_eq!(id(on(11, None)), SoundId::StepGrit);
+        assert_eq!(id(on(16, None)), SoundId::StepCinder);
+        // The dead lie under dressed stone in the caves too; a ruin's paving
+        // has gone, and boards are boards anywhere.
+        assert_eq!(on(11, Some(Theme::Crypt)), Ground::Stone);
+        assert_eq!(on(1, Some(Theme::Ruin)), Ground::Grit);
+        assert_eq!(on(16, Some(Theme::Quarters)), Ground::Boards);
+        for ground in every_ground() {
+            let slow = step_cue(ground, walk);
+            let fast = step_cue(ground, crate::player::RUN_SPEED);
+            assert!(fast.gain > 1.3 * slow.gain && fast.rate > slow.rate);
+            assert_playable(fast, "a sprint");
+            assert_playable(fast.rate(fast.rate * 1.015), "a sprint's right foot");
+            // Under every swing, even at a sprint.
+            assert!(heard_db(fast) < heard_db(Cue::new(SoundId::SwingLight)) - 2.0);
+        }
+    }
+
+    fn every_ground() -> Vec<Ground> {
+        every!(Ground: Stone, Boards, Grit, Cinder, Cobbles)
+    }
+
+    #[test]
+    fn armour_is_heard_under_the_step_it_moves_with() {
+        let step = heard_db(Cue::new(SoundId::Footstep));
+        for make in [Make::Plate, Make::Mail, Make::Leather] {
+            let worn = worn_cue(Some(make), true).expect("heard");
+            assert!(heard_db(worn) < step - 2.5, "{make:?}");
+            let dodge = worn_dodge_cue(Some(make)).expect("heard");
+            assert!(heard_db(dodge) > heard_db(worn) + 6.0, "{make:?}");
+            // And under the rush of the dodge itself.
+            assert!(heard_db(dodge) < heard_db(Cue::new(SoundId::Miss)));
+            assert_playable(worn, "worn");
+            assert_playable(dodge, "worn in a dodge");
+        }
+        assert_eq!(worn_cue(Some(Make::Cloth), true), None);
+        assert_eq!(worn_cue(None, true), None);
+        assert_eq!(worn_cue(Some(Make::Leather), false), None);
+    }
+
+    #[test]
+    fn the_heart_is_heard_only_near_death_and_quickens_to_it() {
+        let dt = 1.0 / 60.0;
+        let beats = |health: f32| {
+            let mut sfx = Sfx::default();
+            (0..1200)
+                .filter(|_| sfx.heartbeat(health, dt).is_some())
+                .count()
+        };
+        assert_eq!((beats(1.0), beats(FAINT), beats(0.0)), (0, 0, 0));
+        let (some, little) = (beats(0.28), beats(0.03));
+        assert!(some >= 16 && little > some + 6, "{some} {little}");
+        // Healed, it stops at once; hurt again, it is there at once.
+        let mut sfx = Sfx::default();
+        assert!(sfx.heartbeat(0.1, dt).is_some());
+        assert!(sfx.heartbeat(0.5, dt).is_none());
+        assert!(sfx.heartbeat(0.1, dt).is_some());
+        // Even the last of them is under the fight it warns of.
+        let (last, _) = heart_cue(0.001).expect("a beat");
+        assert_playable(last, "the heart");
+        for over in [SoundId::HitFlesh, SoundId::PlayerHurt, SoundId::Block] {
+            assert!(heard_db(last) < heard_db(Cue::new(over)) - 4.0, "{over:?}");
+        }
+    }
+
+    #[test]
     fn a_silent_player_takes_everything_and_does_nothing() {
         let mut sfx = Sfx::default();
         let me = Listener {
@@ -6862,7 +7105,12 @@ mod tests {
             &[Event::SwingStarted, Event::PlayerDied],
             Hand::Light,
             me,
-            0.1,
+            &Body {
+                walked: 0.1,
+                ground: &|| Ground::Stone,
+                worn: &|| Some(Make::Plate),
+                health: 0.1,
+            },
             1.0 / 60.0,
             |_| false,
         );

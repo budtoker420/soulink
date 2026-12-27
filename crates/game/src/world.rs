@@ -1083,7 +1083,26 @@ impl World {
         let floor = &self.floor;
         self.sfx
             .charging(self.combat.fighter.charge().is_some(), me);
-        self.sfx.hear(&self.events, hand, me, walked, dt, |p| {
+        let (town, seed) = (self.town.is_some(), self.run.seed);
+        let inventory = &self.character.inventory;
+        let ground = || {
+            if town {
+                return crate::sound::Ground::Cobbles;
+            }
+            let room = floor.room_index_at(me.pos.x as u32, me.pos.y as u32);
+            let theme = room.map(|i| decor::themes(floor, seed)[i]);
+            crate::sound::Ground::of(&crate::strata::finish(floor.depth, theme))
+        };
+        let body = crate::sound::Body {
+            walked,
+            ground: &ground,
+            worn: &|| {
+                let chest = inventory.equipped(items::Slot::Chest)?;
+                crate::gear::Base::of_item(chest)?.def().make
+            },
+            health: self.combat.fighter.health / self.combat.fighter.max_health,
+        };
+        self.sfx.hear(&self.events, hand, me, &body, dt, |p| {
             !combat::line_of_sight(floor, me.pos, p)
         });
         let fires: Vec<Vec2> = self.combat.blazes.iter().map(|b| b.pos).collect();
