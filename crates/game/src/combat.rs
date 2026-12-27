@@ -4382,26 +4382,45 @@ impl Combat {
     }
 
     /// Keeps the player out of enemies, chests and standing props.
+    ///
+    /// A wall may undo part of a push, so solids push again until the player
+    /// is clear of them. One who is in the corner behind a chest, whom no
+    /// push gets out, is let walk out through it.
     fn push_player_out(&self, grid: &impl TileGrid, player_pos: &mut Vec2) {
-        let mut p = *player_pos;
-        let solids = self
-            .enemies
-            .iter()
-            .filter(|e| e.is_alive())
-            .map(|e| (e.pos, e.stats.radius))
-            .chain(self.solids());
-        for (centre, radius) in solids {
-            let min = radius + player::RADIUS;
-            let offset = p - centre;
-            let d = offset.length();
-            if d < min {
+        /// How far inside a solid still counts as clear of it.
+        const BRUSH: f32 = 1e-3;
+        /// How far inside one the player is with it and a corner either
+        /// side of them, at the least.
+        const SHUT_IN: f32 = 0.1;
+        // How far inside the solid the player was.
+        let push = |p: &mut Vec2, (centre, radius): (Vec2, f32)| {
+            let offset = *p - centre;
+            let inside = radius + player::RADIUS - offset.length();
+            if inside > 0.0 {
                 // Standing dead centre has no direction to leave by; pick one.
                 let away = offset.try_normalize().unwrap_or(Vec2::X);
                 // Walked, not set down there: that may be past a wall.
-                p = collision::move_circle(grid, p, away * (min - d), player::RADIUS);
+                *p = collision::move_circle(grid, *p, away * inside, player::RADIUS);
+            }
+            inside
+        };
+        let mut p = *player_pos;
+        for e in self.enemies.iter().filter(|e| e.is_alive()) {
+            push(&mut p, (e.pos, e.stats.radius));
+        }
+        let mut inside = 0.0f32;
+        for _ in 0..16 {
+            inside = 0.0;
+            for solid in self.solids() {
+                inside = inside.max(push(&mut p, solid));
+            }
+            if inside <= BRUSH {
+                break;
             }
         }
-        *player_pos = p;
+        if inside < SHUT_IN {
+            *player_pos = p;
+        }
     }
 
     /// The weapon's own clock, then what the attack button asks of it.
@@ -7097,6 +7116,33 @@ mod tests {
         let mut player = Vec2::new(1.72, 3.28);
         run(&mut c, &g, &mut player, NORTH, false, DT);
         assert_eq!(tile_of(player), (1, 3), "{player}");
+    }
+
+    #[test]
+    fn nobody_is_shut_in_the_corner_behind_a_chest() {
+        let g = open_room();
+        let mut c = Combat::new();
+        c.chests.push(Chest::new((1, 1), 0));
+        let chest = c.chests[0].pos;
+        let clear = |p: Vec2| p.distance(chest) > CHEST_RADIUS + player::RADIUS - 0.01;
+        let mut walk = |player: &mut Vec2, step: Vec2| {
+            *player = collision::move_circle(&g, *player, step, player::RADIUS);
+            run(&mut c, &g, player, NORTH, false, DT);
+        };
+        // At a dodge's pace, along the wall, they stop at the chest.
+        let mut player = Vec2::new(3.5, 1.28);
+        for _ in 0..60 {
+            walk(&mut player, Vec2::NEG_X * DODGE_DISTANCE / DODGE_TIME * DT);
+            assert!(clear(player), "{player}");
+        }
+        // And whoever a crowd did press in there walks out again.
+        for way in [Vec2::X, Vec2::Y] {
+            let mut player = Vec2::new(1.28, 1.28);
+            for _ in 0..60 {
+                walk(&mut player, way * player::WALK_SPEED * DT);
+            }
+            assert!(clear(player), "{player}");
+        }
     }
 
     #[test]
