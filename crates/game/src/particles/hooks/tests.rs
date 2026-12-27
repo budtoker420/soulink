@@ -288,6 +288,28 @@ fn a_gunshot_smokes_and_burns_out_of_the_muzzle_where_it_is_seen() {
 }
 
 #[test]
+fn a_bullet_bites_deeper_than_an_arrow_and_spits_off_whoever_it_strikes() {
+    let spent = |kind, pos| seen(&[Event::ShotSpent { kind, pos }]);
+    let wall = Vec2::new(3.5, 1.05);
+    let (bullet, arrow) = (spent(ShotKind::Bullet, wall), spent(ShotKind::Arrow, wall));
+    assert!(flecks(&bullet, Effect::Chip) > 2.0 * flecks(&arrow, Effect::Chip));
+    for effect in [Effect::Spark, Effect::Pound] {
+        assert!(flecks(&bullet, effect) > 0.0, "{effect:?}");
+        assert_eq!(flecks(&arrow, effect), 0.0, "{effect:?}");
+    }
+    let fell_short = Vec2::new(3.5, 3.5);
+    assert!(spent(ShotKind::Bullet, fell_short).asked.is_empty());
+    let hit = |kind| {
+        let pos = Vec2::new(3.5, 2.5);
+        seen(&[Event::ShotHit { kind, pos }])
+    };
+    assert!(flecks(&hit(ShotKind::Bullet), Effect::Spark) > 0.0);
+    // Back towards whoever fired it.
+    assert!(hit(ShotKind::Bullet).asked[0].dir.z > 0.5);
+    assert!(hit(ShotKind::Arrow).asked.is_empty());
+}
+
+#[test]
 fn an_ally_rises_in_light_sheds_what_its_kind_does_and_is_let_go() {
     let pos = Vec2::new(3.5, 2.5);
     let kind = EnemyKind::Ghoul;

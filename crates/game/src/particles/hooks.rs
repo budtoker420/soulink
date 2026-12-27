@@ -393,14 +393,31 @@ impl Particles {
                     self.burst(Effect::Ember, at, over(dir, 0.3), 3.0);
                 }
                 // Only an arrow or a bullet that has met a wall, not one that
-                // fell short or struck the player or a barrel.
+                // fell short or struck the player or a barrel. The bullet
+                // bites deeper, and brings dust and a spit of sparks out.
                 Event::ShotSpent {
-                    kind: ShotKind::Arrow | ShotKind::Bullet,
+                    kind: kind @ (ShotKind::Arrow | ShotKind::Bullet),
                     pos,
                 } => {
                     if let Some(out) = off_wall(grid, pos) {
-                        self.burst(Effect::Chip, over(pos, SHOT_HEIGHT), over(out, 0.2), 1.0);
+                        let (at, way) = (over(pos, SHOT_HEIGHT), over(out, 0.2));
+                        if kind == ShotKind::Bullet {
+                            self.burst(Effect::Chip, at, way, 2.4);
+                            self.burst(Effect::Spark, at, way, 1.6);
+                            self.burst(Effect::Pound, at, way, 1.0);
+                        } else {
+                            self.burst(Effect::Chip, at, way, 1.0);
+                        }
                     }
+                }
+                // And in whoever it strikes, a spit of hot lead back the way
+                // it came, on top of what the blow itself throws.
+                Event::ShotHit {
+                    kind: ShotKind::Bullet,
+                    pos,
+                } => {
+                    let back = over(-me.toward(pos), 0.4);
+                    self.burst(Effect::Spark, over(pos, SHOT_HEIGHT), back, 1.2);
                 }
                 // A trap's plate dropping: grit squeezed up out of the
                 // joint round it.

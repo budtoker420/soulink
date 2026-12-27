@@ -43,7 +43,7 @@ fn every_effect_is_listed_once_in_the_order_it_is_declared() {
         assert_eq!(effect as usize, i, "{effect:?}");
     }
     // The last declared; a new one after it is one more to list.
-    assert_eq!(Effect::ALL.len(), Effect::Grain as usize + 1);
+    assert_eq!(Effect::ALL.len(), Effect::Pound as usize + 1);
 }
 
 #[test]
@@ -364,7 +364,7 @@ fn a_puff_swells_and_thins_out_and_the_middle_of_the_view_clears_first() {
         assert!(i.transform.is_finite() && i.tint.is_finite());
         (i.transform.x_axis.length() * PUFF, i.tint)
     };
-    for effect in [Effect::Powder] {
+    for effect in [Effect::Powder, Effect::Pound] {
         let mut p = thrown(effect, 1.0);
         run(&mut p, &grid, 0.1);
         let life = p.live[0].life;

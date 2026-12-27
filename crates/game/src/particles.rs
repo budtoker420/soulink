@@ -211,12 +211,14 @@ pub enum Effect {
     Powder,
     /// Grains of that powder still burning, thrown far down the hall.
     Grain,
+    /// The dust a bullet knocks out of a wall.
+    Pound,
 }
 
 impl Effect {
     /// Every effect, in declaration order.
     #[cfg(test)]
-    pub const ALL: [Effect; 30] = [
+    pub const ALL: [Effect; 31] = [
         Effect::Blood,
         Effect::Bone,
         Effect::Ichor,
@@ -247,6 +249,7 @@ impl Effect {
         Effect::Gout,
         Effect::Powder,
         Effect::Grain,
+        Effect::Pound,
     ];
 
     /// Its row. The colours are the art direction's (docs/ART.md 2.3) and
@@ -755,6 +758,22 @@ impl Effect {
                 gathers: 0.0,
                 colours: [0xffd98a, 0xe8862a, 0xf0a850],
                 look: Look::Glow(1.8),
+                landing: Landing::Gone,
+            },
+            Effect::Pound => &EffectDef {
+                count: 8.0,
+                speed: (0.3, 1.4),
+                spread: 0.9,
+                from: 0.03,
+                gravity: 0.1,
+                drag: 3.5,
+                life: (0.6, 1.2),
+                size: (0.06, 0.11),
+                long: 1.0,
+                streak: 0.0,
+                gathers: 0.03,
+                colours: [0x9a9078, 0x8b8a7e, 0x7a6c55],
+                look: Look::Puff(0.2),
                 landing: Landing::Gone,
             },
         }
