@@ -25,7 +25,7 @@ use crate::{
     combat::{
         self, ARROW_COST, Attack, DODGE_COST, EnemyKind, HEALTH_REGEN, HEAVY_COST, MANA_REGEN,
         MAX_STAMINA, STAMINA_REGEN, Stroke, Weapon,
-        rules::{By, Does, If, Rule},
+        rules::{By, Does, If, Rule, Twist, When},
     },
     derived::{self, Derived},
     enchants::{self, Enchant, Unit},
@@ -419,7 +419,11 @@ impl Sheet {
                     .collect();
             }
             let plain = match key {
-                Key::Perk(at) => training::def_of(ch, *at).is_some_and(|def| def.skill.is_none()),
+                // One with a rule that can answer the fight has work to do,
+                // whatever the figures say.
+                Key::Perk(at) => training::def_of(ch, *at).is_some_and(|def| {
+                    def.skill.is_none() && def.rules.iter().all(|r| rule_wants(ch, r).is_some())
+                }),
                 Key::Modifier(_) => true,
                 _ => false,
             };
@@ -624,8 +628,134 @@ fn worn_where(slot: Slot) -> &'static str {
     }
 }
 
+/// What `skill` wants before `ch` can use it, if it wants anything: to be
+/// trained, or something in hand.
+fn skill_wants(ch: &Character, skill: Skill) -> Option<String> {
+    let def = skill.def();
+    if !training::skills(ch).contains(&Some(skill)) {
+        Some(format!("Needs {} trained", def.name))
+    } else if !def.needs.met_by(&hand(ch)) {
+        Some(format!("Needs {} in hand", def.needs.words()))
+    } else {
+        None
+    }
+}
+
+/// What a perk's `rule` wants before it can ever answer as `ch` stands, if
+/// it wants anything: a skill trained, or something in hand.
+fn rule_wants(ch: &Character, rule: &Rule) -> Option<String> {
+    let attack = derived::weapon(ch).attack;
+    let needs = |met: bool, what: &str| (!met).then(|| format!("Needs {what}"));
+    let melee = || needs(attack == Attack::Melee, "a melee weapon or bare hands");
+    let bow = || needs(attack == Attack::Ranged, "a bow in hand");
+    let magic = || needs(attack == Attack::Magic, "a staff or a wand in hand");
+    let venom = || needs(poison::venom(ch) > 0.0, "a dagger or a sword in hand");
+    let any_skill = || needs(!skills(ch).is_empty(), "a skill trained");
+    let by = |by: By| match by {
+        By::Any => None,
+        By::Swing | By::Finisher | By::Heavy => melee(),
+        // Whichever it is that the class looses.
+        By::Shot if ch.class == Class::Ranger => bow(),
+        By::Shot | By::Magic => magic(),
+        By::Skill(skill) => skill_wants(ch, skill),
+    };
+    let given = |given: &[If; 2]| {
+        given.iter().find_map(|g| match g {
+            If::Poisoned | If::Steeped if ch.class == Class::Rogue => venom(),
+            If::Marked if ch.class == Class::Necromancer => skill_wants(ch, Skill::DeathMark),
+            If::Iron => skill_wants(ch, Skill::IronBody),
+            If::Own => needs(hand(ch).own, "your own weapon in hand"),
+            _ => None,
+        })
+    };
+    match rule {
+        Rule::On(on) => by(on.by)
+            .or_else(|| given(&on.given))
+            .or_else(|| match on.when {
+                When::Blocked | When::Parried => melee(),
+                When::Withered => venom(),
+                When::Used => any_skill(),
+                _ => None,
+            })
+            .or_else(|| match on.does {
+                Does::Hurry(_) => any_skill(),
+                Does::Sooner(skill, _) | Does::Ready(skill, _) => skill_wants(ch, skill),
+                _ => None,
+            }),
+        Rule::More(kind, when, _) | Rule::Slay(kind, when) => by(*kind).or_else(|| given(when)),
+        Rule::Twist(twist) => match twist {
+            Twist::BloodPrice => any_skill(),
+            Twist::Avalanche => skill_wants(ch, Skill::Whirl),
+            Twist::CarryThrough | Twist::Stillness => bow(),
+            Twist::FullQuiver => skill_wants(ch, Skill::Volley),
+            Twist::ThroughAndThrough => skill_wants(ch, Skill::PiercingShot),
+            Twist::Echo | Twist::Overchannel | Twist::StillWaters => magic(),
+            Twist::Afterimage => skill_wants(ch, Skill::Blink),
+            Twist::ReturningTide | Twist::Rooted | Twist::SeaLegs => melee(),
+            Twist::EmptyVessel => skill_wants(ch, Skill::IronBody),
+            Twist::EchoingStroke => skill_wants(ch, Skill::MasterStroke),
+            Twist::FlowState => skill_wants(ch, Skill::SecondNature),
+            Twist::NoRest | Twist::SecondBurial => skill_wants(ch, Skill::Unbind),
+            Twist::BladeDance => skill_wants(ch, Skill::EnGarde),
+            Twist::Festering | Twist::LongGoodbye => venom(),
+            Twist::RedMist
+            | Twist::GlassSkin
+            | Twist::FallingStones
+            | Twist::LastRites
+            | Twist::Legion
+            | Twist::Champion
+            | Twist::BloodTithe
+            | Twist::Procession
+            | Twist::Brawler
+            | Twist::SoftSoles => None,
+        },
+    }
+}
+
+/// `more`, the share a [`Rule::More`] adds, with when it does: "+30% to
+/// those at full health". Empty for a condition no such rule goes by.
+fn more_words(given: &[If; 2], more: f32) -> String {
+    let when = given.iter().find_map(|g| {
+        Some(match *g {
+            If::Staggered => "to the staggered".to_string(),
+            If::Unaware => "to the unaware".to_string(),
+            If::Bleeding => "to the bleeding".to_string(),
+            If::Chilled => "to the chilled".to_string(),
+            If::Poisoned => "to the poisoned".to_string(),
+            If::Marked => "to the marked".to_string(),
+            If::Whole => "to those at full health".to_string(),
+            If::Weak(share) => format!("to those under {:.0}% health", share * 100.0),
+            If::Big => "to elites and bosses".to_string(),
+            If::Behind => "from behind".to_string(),
+            If::Mana(share) => format!("with over {:.0}% of your mana", share * 100.0),
+            If::Unhurt(seconds) => format!("once unhurt for {seconds:.0} s"),
+            If::Alone => "with one enemy near".to_string(),
+            If::Nth(n) => format!("every {n}th hit in a row"),
+            If::Always | If::Steeped | If::Own | If::Iron | If::Attended => return None,
+        })
+    });
+    format!("{} {}", share(1.0 + more), when.unwrap_or_default())
+}
+
+/// Every share of damage that `ch`'s trained perk at `i` adds some of the
+/// time with what is in hand, as the sheet says it.
+fn perk_more(ch: &Character, i: usize) -> Vec<String> {
+    if ch.perks[i].state != PerkState::Trained {
+        return Vec::new();
+    }
+    let rules = training::def_of(ch, i).map_or(&[][..], |def| def.rules);
+    rules
+        .iter()
+        .filter(|rule| rule_wants(ch, rule).is_none())
+        .filter_map(|rule| match rule {
+            Rule::More(_, given, more) => Some(more_words(given, *more)),
+            _ => None,
+        })
+        .collect()
+}
+
 /// Why a perk or a modifier that changes nothing as `ch` stands does not:
-/// what its first effect wants in hand.
+/// what its first effect wants in hand, or else its first rule.
 fn why_idle(ch: &Character, key: Key) -> String {
     let effect = match key {
         Key::Perk(i) => training::def_of(ch, i).and_then(|def| def.effects.first().copied()),
@@ -641,7 +771,13 @@ fn why_idle(ch: &Character, key: Key) -> String {
         Some(Effect::AttackSpeed(_)) => "Does nothing for a staff or a wand".to_string(),
         Some(Effect::Companions(_)) => "Nobody fights beside you".to_string(),
         Some(Effect::Poison(_)) => "Needs a Rogue's dagger or sword in hand".to_string(),
-        _ => "Changes nothing as you stand".to_string(),
+        _ => match key {
+            Key::Perk(i) => training::def_of(ch, i)
+                .and_then(|def| def.rules.first())
+                .and_then(|rule| rule_wants(ch, rule)),
+            _ => None,
+        }
+        .unwrap_or("Changes nothing as you stand".to_string()),
     }
 }
 
@@ -838,6 +974,11 @@ fn bonuses(ch: &Character) -> (Vec<Bonus>, Vec<Key>) {
         )];
         let (mut from, mut idle, mut reaches) = ("Perk".to_string(), None, Vec::new());
         let mut stats = Vec::new();
+        reaches.extend(perk_more(ch, i).into_iter().map(|effect| Reach {
+            what: in_hand(ch),
+            effect,
+            tone: Tone::Good,
+        }));
         if let Some(skill) = def.skill {
             let s = skill.def();
             from = format!("Skill on {}", KEY_NAMES.get(s.slot).copied().unwrap_or("?"));
@@ -1908,6 +2049,11 @@ fn reckon(ch: &Character, depth: u32, keys: &[Key]) -> Vec<Reckoned> {
                 on_hit(magic),
                 Some(Key::Modifier(Modifier::MagicOnHit)),
             );
+        }
+        for (i, perk) in ch.perks.iter().enumerate() {
+            for amount in perk_more(ch, i) {
+                t.sometimes(Origin::Perk, &perk.name, amount, Some(Key::Perk(i)));
+            }
         }
         let mut some = |kind: Enchant, amount: String| {
             let (origin, name, key) = enchant(kind);

@@ -511,6 +511,82 @@ fn what_needs_another_weapon_says_so_and_goes_quiet() {
     assert!(strength.reaches[0].effect.ends_with("goes by Wisdom"));
 }
 
+/// `ch` with the perk called `name` alone trained of all of them.
+fn trained(mut ch: Character, name: &str) -> Character {
+    training::refresh(&mut ch);
+    let one = ch.perks.iter_mut().find(|p| p.name == name);
+    one.expect("it is one of theirs").state = PerkState::Trained;
+    ch
+}
+
+#[test]
+fn a_perk_that_answers_the_fight_is_not_idle_for_changing_no_number() {
+    let of = |class| starting_character(class, 3, &mut ItemIds::starting_at(1));
+    let idle = |ch: &Character, name: &str| {
+        let sheet = Sheet::of(ch, 1);
+        let bonus = sheet.bonuses.into_iter().find(|b| b.name == name);
+        bonus.expect("it is trained").idle
+    };
+    for (class, name) in [
+        (Class::Barbarian, "Last Stand"),
+        (Class::Barbarian, "Butcher"),
+        (Class::Ranger, "Barbed Arrows"),
+        (Class::Mage, "Shatter"),
+    ] {
+        assert_eq!(idle(&trained(of(class), name), name), None, "{name}");
+    }
+    // One that is about a skill wants it learned, and one about shots
+    // wants something in hand to loose them.
+    let (one, other) = ("Avalanche", "Barbed Arrows");
+    let ch = trained(of(Class::Barbarian), one);
+    assert_eq!(idle(&ch, one).as_deref(), Some("Needs Whirl trained"));
+    assert_eq!(idle(&trained(ch, "Whirl"), one), None);
+    let ch = holding(trained(of(Class::Ranger), other), WeaponKind::Sword);
+    assert_eq!(idle(&ch, other).as_deref(), Some("Needs a bow in hand"));
+}
+
+#[test]
+fn damage_a_perk_adds_now_and_then_is_told_apart_from_the_rest() {
+    // Every one that a class has, trained along with all it could need,
+    // each of a pick in its turn.
+    let mut seen = 0;
+    for class in Class::ALL {
+        for side in [0, 1] {
+            let mut ch = starting_character(class, 3, &mut ItemIds::starting_at(1));
+            ch.level = 20;
+            training::learn_all(&mut ch, side);
+            let sheet = Sheet::of(&ch, 1);
+            let line = sheet.lines.iter().find(|l| l.stat == Stat::Damage);
+            let parts = &line.unwrap().parts;
+            for (i, perk) in ch.perks.iter().enumerate() {
+                let rules = training::def_of(&ch, i).unwrap().rules;
+                let more = rules.iter().filter(|r| matches!(r, Rule::More(..)));
+                let said = perk_more(&ch, i);
+                if perk.state != PerkState::Trained {
+                    assert!(said.is_empty());
+                    continue;
+                }
+                assert!(said.len() <= more.count(), "{}", perk.name);
+                seen += said.len();
+                for words in &said {
+                    let (amount, when) = words.split_once(' ').unwrap();
+                    assert!(amount.starts_with('+') && amount.ends_with('%'), "{words}");
+                    assert!(when.len() > 5, "{}: {words:?}", perk.name);
+                }
+                for words in &said {
+                    let one = |p: &Part| p.name == perk.name && p.amount == *words;
+                    assert!(parts.iter().any(one), "{}: {words}", perk.name);
+                }
+            }
+        }
+    }
+    assert!(seen > 6, "{seen}");
+    let ch = starting_character(Class::Ranger, 3, &mut ItemIds::starting_at(1));
+    let ch = trained(ch, "Steady Aim");
+    let i = ch.perks.iter().position(|p| p.name == "Steady Aim");
+    assert_eq!(perk_more(&ch, i.unwrap()), ["+30% to those at full health"]);
+}
+
 #[test]
 fn a_skill_is_listed_with_its_key_its_cost_and_whether_it_can_be_used() {
     let ch = holding(
