@@ -42,16 +42,20 @@
 //! brought to the front, and the cursor is grabbed at its middle unless a
 //! menu wants it free or the window did not get the focus.
 //!
+//! Losing the graphics card: a driver that crashes or is updated takes
+//! everything on the card with it. The loop opens the card afresh and calls
+//! [`Game::setup`] again; if that brings no frame up it ends in an error.
+//!
 //! Closing: however the loop ends (the window closed, Escape with the cursor
 //! free, [`Game::wants_quit`], an error), [`Game::closing`] is called once
 //! after it, so the game can write out what it must keep.
 
 use std::{
-    sync::Arc,
+    sync::{Arc, OnceLock},
     time::{Duration, Instant},
 };
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result, anyhow, ensure};
 use glam::Vec2;
 use winit::{
     application::ApplicationHandler,
@@ -113,7 +117,8 @@ fn window_icon(image: &Image) -> Option<Icon> {
 
 /// What the engine calls into. All game rules live behind this trait.
 pub trait Game {
-    /// Called once the GPU is ready: upload textures and meshes here.
+    /// Called once the GPU is ready: upload textures and meshes here. Called
+    /// again, with a new renderer, if the GPU was lost and opened afresh.
     fn setup(&mut self, gpu: &Gpu, renderer: &mut Renderer) -> Result<()>;
 
     /// Mouse motion since the last rendered frame, only while the cursor is
@@ -225,6 +230,8 @@ struct WindowState {
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
     gpu: Gpu,
+    /// Why the GPU was lost, once it has been.
+    lost: Arc<OnceLock<String>>,
     renderer: Renderer,
     /// Zero-size (minimised) windows cannot have a configured surface.
     minimised: bool,
@@ -273,6 +280,16 @@ struct App<G: Game> {
 /// ordinary window.
 fn fullscreen_mode(fullscreen: bool) -> Option<Fullscreen> {
     fullscreen.then_some(Fullscreen::Borderless(None))
+}
+
+/// Where it is written why `gpu` was lost, if it ever is.
+fn watch_for_loss(gpu: &Gpu) -> Arc<OnceLock<String>> {
+    let lost = Arc::new(OnceLock::new());
+    let told = lost.clone();
+    gpu.device.set_device_lost_callback(move |_, why| {
+        let _ = told.set(why);
+    });
+    lost
 }
 
 /// The present mode for a frame cap: a numeric cap or none at all must not
@@ -343,11 +360,20 @@ impl<G: Game> App<G> {
                 .create_window(attrs)
                 .context("creating the window")?,
         );
+        self.state = Some(self.open_gpu(window)?);
+        // The cursor is grabbed when the window is shown: grabbed now it
+        // would be held by a window nobody can see.
+        Ok(())
+    }
+
+    /// Opens the GPU for `window` and has the game set up on it.
+    fn open_gpu(&mut self, window: Arc<Window>) -> Result<WindowState> {
         let instance = Gpu::new_instance();
         let surface = instance
             .create_surface(window.clone())
             .context("creating the surface")?;
         let gpu = Gpu::new(instance, Some(&surface))?;
+        let lost = watch_for_loss(&gpu);
 
         let size = window.inner_size();
         let caps = surface.get_capabilities(&gpu.adapter);
@@ -375,20 +401,39 @@ impl<G: Game> App<G> {
         self.game.setup(&gpu, &mut renderer)?;
         eprintln!("rendering with {}", gpu.backend_name());
 
-        self.state = Some(WindowState {
+        Ok(WindowState {
             window,
             surface,
             config,
             gpu,
+            lost,
             renderer,
             minimised,
             retry_at: None,
             presented: false,
             shown: false,
             show_by: Instant::now() + OPEN_WAIT,
-        });
-        // The cursor is grabbed when the window is shown: grabbed now it
-        // would be held by a window nobody can see.
+        })
+    }
+
+    /// Opens the GPU afresh if it was lost, which nothing drawn since would
+    /// show for. One lost again before it has drawn a frame is given up on.
+    fn regain_gpu(&mut self) -> Result<()> {
+        let Some(old) = self.state.take_if(|state| state.lost.get().is_some()) else {
+            return Ok(());
+        };
+        let why = old.lost.get().cloned().unwrap_or_default();
+        ensure!(old.presented, "the graphics card stopped working ({why})");
+        eprintln!("the graphics card was lost ({why}); opening it again");
+        let (window, shown) = (old.window.clone(), old.shown);
+        // Before the new one is made: a window has one swap chain at a time.
+        drop(old);
+        let state = self
+            .open_gpu(window)
+            .context("opening the graphics card again after it was lost")?;
+        self.state = Some(WindowState { shown, ..state });
+        // The time it took is not to be caught up on.
+        self.last_frame = None;
         Ok(())
     }
 
@@ -591,6 +636,7 @@ impl<G: Game> App<G> {
         if self.state.is_none() {
             return Ok(());
         }
+        self.regain_gpu()?;
         self.sync_cursor_mode();
         self.sync_fullscreen();
         self.sync_frame_cap();
@@ -900,6 +946,25 @@ mod tests {
                 assert!(!is_fullscreen_key(other, alt), "{other:?}");
             }
         }
+    }
+
+    /// `cargo test -p engine a_lost_gpu -- --ignored`.
+    #[test]
+    #[ignore = "needs a GPU"]
+    fn a_lost_gpu_is_noticed() {
+        let gpu = match Gpu::new(Gpu::new_instance(), None) {
+            Ok(g) => g,
+            Err(e) => {
+                eprintln!("no GPU adapter, skipping: {e:#}");
+                return;
+            }
+        };
+        let lost = watch_for_loss(&gpu);
+        let _ = gpu.device.poll(wgpu::PollType::Poll);
+        assert_eq!(lost.get(), None);
+        gpu.device.destroy();
+        let _ = gpu.device.poll(wgpu::PollType::Poll);
+        assert!(lost.get().is_some());
     }
 
     #[test]
