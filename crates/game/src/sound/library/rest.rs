@@ -13,6 +13,7 @@
 
 use std::f32::consts::TAU;
 
+use super::materials::{CLOTH, HIDE, chafe};
 use super::world::{SLAB, dull_knock, groan, low_thump, rub, tap};
 use crate::{
     rest::{LONG, RestDef, SHORT},
@@ -73,7 +74,7 @@ fn set_down(d: &mut Dice, f: f32, tau: f32) -> Vec<f32> {
     l.add(&low_thump(d, f * 1.8, f, tau), 0.0, 1.0);
     let knock = d.vary(f * 3.2, 0.08);
     l.add(&dull_knock(d, knock, &SLAB, 0.07, 0.007, 800.0), 0.0, 0.5);
-    let cloth = rub(d, tau * 5.0, 160.0, 900.0, |t| ad(t, 0.012, tau));
+    let cloth = chafe(d, tau * 5.0, 260.0, &CLOTH, |t| ad(t, 0.012, tau));
     l.add(&cloth, 0.0, 0.45);
     l.buf
 }
@@ -83,7 +84,7 @@ fn set_down(d: &mut Dice, f: f32, tau: f32) -> Vec<f32> {
 /// let out, and stillness.
 pub(super) fn rest_short(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
-    let cloth = rub(d, 0.55, 220.0, 1300.0, |t| bump(t, 0.0, 0.25, 0.55));
+    let cloth = chafe(d, 0.55, 240.0, &CLOTH, |t| bump(t, 0.0, 0.25, 0.55));
     l.add(&cloth, 0.0, 0.4);
     let mut belt = groan(d, 0.3, 45.0, 30.0, &LEATHER);
     shape(&mut belt, |t| bump(t, 0.0, 0.12, 0.3));
@@ -105,7 +106,7 @@ pub(super) fn rest_short(d: &mut Dice) -> Vec<f32> {
 /// first.
 pub(super) fn rest_long(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
-    let straps = rub(d, 0.45, 200.0, 1100.0, |t| bump(t, 0.0, 0.2, 0.45));
+    let straps = chafe(d, 0.45, 220.0, &HIDE, |t| bump(t, 0.0, 0.2, 0.45));
     l.add(&straps, 0.0, 0.35);
     let mut creak = groan(d, 0.42, 38.0, 22.0, &LEATHER);
     shape(&mut creak, |t| bump(t, 0.0, 0.2, 0.42));
@@ -121,7 +122,7 @@ pub(super) fn rest_long(d: &mut Dice) -> Vec<f32> {
     // Down on the blanket: one long slide of cloth, and the back meeting
     // the floor in the middle of it.
     let lie = pack + d.range(0.36, 0.42);
-    let slide = rub(d, 0.8, 150.0, 800.0, |t| bump(t, 0.0, 0.3, 0.8));
+    let slide = chafe(d, 0.8, 260.0, &CLOTH, |t| bump(t, 0.0, 0.3, 0.8));
     l.add(&slide, lie, 0.4);
     l.add(&set_down(d, 55.0, 0.06), lie + d.range(0.3, 0.36), 0.45);
     // What is left of the rest is breath: shares of it to breathe, how the
@@ -182,7 +183,7 @@ pub(super) fn rise_short(d: &mut Dice) -> Vec<f32> {
     });
     l.add(&tone, 0.08, 1.0);
     // On their feet again: cloth, hardly there.
-    let cloth = rub(d, 0.4, 220.0, 1100.0, |t| bump(t, 0.0, 0.15, 0.4));
+    let cloth = chafe(d, 0.4, 240.0, &CLOTH, |t| bump(t, 0.0, 0.15, 0.4));
     l.add(&cloth, 0.1, 0.12);
     lowpass4(&l.buf, 2200.0)
 }
@@ -239,7 +240,7 @@ pub(super) fn rise_long(d: &mut Dice) -> Vec<f32> {
         chord.add(&voice, v.at, v.loud);
     }
     l.add(&chord.buf, 0.05, 1.0);
-    let cloth = rub(d, 0.6, 180.0, 900.0, |t| bump(t, 0.0, 0.2, 0.6));
+    let cloth = chafe(d, 0.6, 240.0, &CLOTH, |t| bump(t, 0.0, 0.2, 0.6));
     l.add(&cloth, 0.15, 0.12);
     lowpass4(&l.buf, 1800.0)
 }

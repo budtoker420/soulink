@@ -244,17 +244,19 @@ pub(super) fn portal_through(d: &mut Dice) -> Vec<f32> {
 /// A small disc of metal knocked edge-on: a few inharmonic modes, thin and
 /// short, at `f` Hz.
 fn coin(d: &mut Dice, f: f32, t60: f32) -> Vec<f32> {
-    let partials: Vec<Partial> = [(1.0, 1.0), (1.52, 0.6), (2.27, 0.35), (2.93, 0.2)]
+    let partials: Vec<Partial> = [(1.0, 0.85), (1.52, 1.0), (2.27, 0.8), (2.93, 0.35)]
         .iter()
         .map(|&(r, a)| {
             (
                 f * r * d.vary(1.0, 0.02),
-                t60 * r.powf(-0.7) * d.vary(1.0, 0.15),
+                t60 * r.powf(-0.4) * d.vary(1.0, 0.15),
                 a * d.range(0.6, 1.0),
             )
         })
+        // The highest are only fizz.
+        .filter(|p| p.0 < 6500.0)
         .collect();
-    modal(&tap(d, 0.0005, 7000.0), &partials, t60 * 1.3 + 0.02)
+    modal(&tap(d, 0.0005, 5000.0), &partials, t60 * 1.3 + 0.02)
 }
 
 /// A few coins dropped into a palm: two to four knocks close together, and
@@ -272,7 +274,7 @@ pub(super) fn coin_clink(d: &mut Dice) -> Vec<f32> {
         );
         at += d.range(0.03, 0.1);
     }
-    let pat = rub(d, 0.06, 150.0, 900.0, |t| ad(t, 0.002, 0.015));
+    let pat = chafe(d, 0.06, 420.0, &HIDE, |t| ad(t, 0.002, 0.015));
     l.add(&pat, 0.0, 0.25);
     lowpass4(&l.buf, 6000.0)
 }
@@ -304,7 +306,7 @@ pub(super) fn coin_spill(d: &mut Dice) -> Vec<f32> {
             0.3,
         );
     }
-    let pile = rub(d, span + 0.1, 1200.0, 4500.0, |t| {
+    let pile = chafe(d, span + 0.1, 220.0, &PILE, |t| {
         bump(t, 0.0, 0.15, span + 0.1)
     });
     l.add(&pile, 0.0, 0.12);
@@ -385,9 +387,7 @@ pub(super) fn train(d: &mut Dice) -> Vec<f32> {
     l.add(&ring(d, &HANDBELL, f, width, 1.6), main, 1.0);
     let answer = main + d.range(0.36, 0.42);
     l.add(&ring(d, &HANDBELL, f * 0.75, width, 1.4), answer, 0.75);
-    let push = glide(0.25, d.vary(150.0, 0.05), 90.0, 0.05, |t| {
-        ad(t, 0.004, 0.05)
-    });
+    let push = heft(d, 85.0, 150.0, 0.05);
     l.add(&push, main, 0.12);
     let mut out = lowpass4(&l.buf, 3200.0);
     let_go(&mut out, 1.05, 1.75);

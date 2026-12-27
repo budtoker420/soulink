@@ -22,11 +22,13 @@ const BED_GLIDE: f32 = 0.09;
 const BED_SILENT: f32 = 1e-4;
 /// The beds make way for what happens: once the voices together peak over
 /// the first of these they are turned down, and at the second as far as
-/// [`DUCKED`], so that a big blow lands in a hush.
+/// [`DUCKED`]: enough to give a big blow room, and never so far that the
+/// place is heard to vanish and swell back round every one.
 const DUCK_FROM: f32 = 0.1;
 const DUCK_FULL: f32 = 0.45;
-const DUCKED: f32 = 0.4;
-/// Seconds they take to come all the way back up.
+const DUCKED: f32 = 0.65;
+/// Seconds they take to go all the way down, and to come all the way back.
+const DUCK_ATTACK: f32 = 0.06;
 const DUCK_RELEASE: f32 = 0.7;
 /// Extra slots for stolen voices to fade out in, so stealing never clicks.
 const FADING_SLOTS: usize = 8;
@@ -812,9 +814,13 @@ impl Mixer {
         self.voices.retain(|v| !v.done());
         let loud = l.iter().chain(r.iter()).fold(0.0f32, |a, x| a.max(x.abs()));
         let over = ((loud - DUCK_FROM) / (DUCK_FULL - DUCK_FROM)).clamp(0.0, 1.0);
-        // Down within the block, back up slowly.
-        let back = self.duck + frames as f32 / (DUCK_RELEASE * self.rate);
-        let duck = (1.0 - (1.0 - DUCKED) * over).min(back);
+        // Down over a few blocks, back up slowly.
+        let span = (1.0 - DUCKED) * frames as f32 / self.rate;
+        let (down, back) = (
+            self.duck - span / DUCK_ATTACK,
+            self.duck + span / DUCK_RELEASE,
+        );
+        let duck = (1.0 - (1.0 - DUCKED) * over).clamp(down, back);
         let (k, rate) = (self.bed_glide, self.rate);
         for b in &mut self.beds {
             b.mix(l, r, s, frames, k, (self.duck, duck), rate);
@@ -1405,7 +1411,10 @@ mod tests {
         m.play(tone(RATE as usize / 4, 0.7, 440.0), side(1.0));
         render(&mut m, 2400);
         let under = left(&render(&mut m, 4800));
-        assert!(under < 0.3 * alone, "{under} under, {alone} alone");
+        assert!(
+            (0.35..0.5).contains(&(under / alone)),
+            "{under} under, {alone} alone"
+        );
         render(&mut m, RATE as usize);
         let after = left(&render(&mut m, 4800));
         assert!((after / alone - 1.0).abs() < 0.05, "{after} {alone}");

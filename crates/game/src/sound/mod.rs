@@ -430,7 +430,7 @@ pub fn tier(id: SoundId) -> f32 {
         Thorns | Plunder => -10.5,
         Flurry | Siphon => -11.0,
         Breath => -12.0,
-        RageShort => -16.5,
+        RageShort => -18.5,
         Surge => -7.0,
         RageLoosed => -2.0,
         // Denser than most small things, so further down for the same place
@@ -570,7 +570,7 @@ pub fn tier(id: SoundId) -> f32 {
         GateOpen => 4.0,
         DoorUnbar => -2.0,
         DoorHeld => -4.0,
-        PlateSink => 0.0,
+        PlateSink => -1.5,
         PlateRise => -9.0,
         DartRelease => -3.0,
         DartImpact => -2.0,

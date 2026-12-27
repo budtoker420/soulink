@@ -159,27 +159,30 @@ fn gulp(d: &mut Dice) -> Vec<f32> {
 /// another as the bottle empties, and a breath let out after.
 pub(super) fn drink(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
-    // The cork: a squeak in the neck and a hollow pop.
+    // The cork: a squeak in the neck, and it scraping free. No pop: that is
+    // a toy's.
     let mut twist = groan(d, 0.07, 160.0, 240.0, &[(900.0, 5.0), (1900.0, 4.0)]);
     shape(&mut twist, |t| bump(t, 0.0, 0.05, 0.07));
     l.add(&twist, 0.0, 0.12);
     let out = 0.07;
     let f = d.vary(520.0, 0.1);
-    let mut pop = modal(
-        &tap(d, 0.0015, 4000.0),
-        &[(f, 0.05, 1.0), (f * 2.1, 0.03, 0.4)],
-        0.08,
+    let hit = tap(d, 0.002, 4000.0);
+    let mut free = solid(d, &hit, f, &SLAB, 0.05, 4000.0);
+    drive(&mut free, 2.0);
+    l.add(&free, out, 0.5);
+    let neck = [(1150.0, 5.0), (2050.0, 5.0), (3100.0, 4.0)];
+    l.add(
+        &chafe(d, 0.09, 700.0, &neck, |t| ad(t, 0.004, 0.025)),
+        out,
+        0.35,
     );
-    drive(&mut pop, 2.0);
-    l.add(&pop, out, 0.75);
-    l.add(&snap(d, 0.0012, 1200.0, 9000.0), out, 0.3);
     let f = d.vary(1250.0, 0.08);
     let glass = modal(
         &tap(d, 0.001, 3500.0),
-        &[(f, 0.12, 1.0), (f * 2.43, 0.07, 0.3)],
+        &[(f, 0.12, 1.0), (f * 1.57, 0.1, 0.7), (f * 2.43, 0.07, 0.6)],
         0.2,
     );
-    l.add(&glass, out + 0.01, 0.12);
+    l.add(&glass, out + 0.01, 0.3);
     let first = d.range(0.3, 0.36);
     let mut at = first;
     for k in 0..3 {
@@ -251,7 +254,7 @@ pub(super) fn chest_open(d: &mut Dice) -> Vec<f32> {
     lid.add(&low_thump(d, 105.0, 52.0, 0.06), 0.0, 0.35);
     lid.add(&snap(d, 0.002, 600.0, 6000.0), 0.0, 0.3);
     drive(&mut lid.buf, 2.2);
-    l.add(&lid.buf, at, 1.0);
+    l.add(&lid.buf, at, 1.35);
     let again = at + d.range(0.12, 0.16);
     l.add(
         &dull_knock(d, f * 1.3, &WOOD, 0.14, 0.002, 2500.0),
@@ -272,7 +275,7 @@ pub(super) fn chest_open(d: &mut Dice) -> Vec<f32> {
 /// chink of it. What the volume is judged by, so a bit of everything.
 pub(super) fn pick_up(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
-    let grab = rub(d, 0.12, 250.0, 2600.0, |t| bump(t, 0.0, 0.03, 0.12));
+    let grab = chafe(d, 0.12, 420.0, &HIDE, |t| bump(t, 0.0, 0.03, 0.12));
     l.add(&grab, 0.0, 0.5);
     let at = d.range(0.035, 0.05);
     l.add(&dull_knock(d, 330.0, &SLAB, 0.07, 0.002, 2600.0), at, 0.8);
@@ -290,7 +293,7 @@ pub(super) fn pick_up(d: &mut Dice) -> Vec<f32> {
     );
     l.add(&chink, at, 0.7);
     l.add(&snap(d, 0.0012, 1500.0, 10_000.0), at, 0.4);
-    drive(&mut l.buf, 2.0);
+    drive(&mut l.buf, 2.8);
     let mut buf = vec![0.0; samples(FADE_IN)];
     buf.extend(l.buf);
     buf
@@ -307,7 +310,7 @@ fn step(d: &mut Dice, weight: f32) -> Vec<f32> {
     l.add(&dull_knock(d, f, &SLAB, 0.06, width, 1500.0), 0.0, 1.0);
     l.add(&low_thump(d, 105.0 * lower, 58.0, 0.024), 0.0, 0.4 * weight);
     drive(&mut l.buf, 2.0);
-    let scuff = rub(d, 0.09, 180.0, 1500.0, |t| ad(t, 0.004, 0.022));
+    let scuff = chafe(d, 0.09, 500.0, &GROUND, |t| ad(t, 0.004, 0.022));
     let (at, gain) = (d.range(0.0, 0.01), d.range(0.12, 0.22));
     l.add(&scuff, at, gain);
     let turned = grains(d, 0.1, 150.0, (1200.0, 3500.0), 0.0012, |t| {
@@ -331,7 +334,7 @@ pub(super) fn stairs(d: &mut Dice) -> Vec<f32> {
         l.add(&s, at, 0.76f32.powi(k));
         at += d.range(0.2, 0.25);
     }
-    let rustle = rub(d, 0.85, 250.0, 1500.0, |t| bump(t, 0.0, 0.3, 0.85));
+    let rustle = chafe(d, 0.85, 240.0, &CLOTH, |t| bump(t, 0.0, 0.3, 0.85));
     l.add(&rustle, 0.0, 0.12);
     l.buf
 }
@@ -370,15 +373,9 @@ pub(super) fn secret_door(d: &mut Dice) -> Vec<f32> {
     };
     let mut slide = Layers::new();
     slide.add(&band4(&brown(d, n), 50.0, 320.0), 0.0, 0.8);
-    let centre = wander(d, len, 0.15);
-    let raw = pink(d, n);
-    let grind = sweep(
-        &raw,
-        Shape::BandPass,
-        |t| 560.0 * (1.0 + 0.35 * centre[samples(t).min(n - 1)]),
-        |_| 0.9,
-    );
-    slide.add(&lowpass4(&grind, 1800.0), 0.0, 0.8);
+    // Stone on stone catches and lets go; it does not hush along.
+    let slab = [(170.0, 2.0), (390.0, 2.2), (820.0, 2.2)];
+    slide.add(&chafe(d, len, 150.0, &slab, |_| 1.0), 0.0, 0.8);
     drive(&mut slide.buf, 2.0);
     shape(&mut slide.buf, moving);
     l.add(&slide.buf, 0.0, 0.8);
@@ -409,6 +406,7 @@ pub(super) fn deny(d: &mut Dice) -> Vec<f32> {
     drive(&mut l.buf, 1.8);
     let again = dull_knock(d, f * 0.92, &WOOD, 0.05, 0.003, 1200.0);
     l.add(&again, d.range(0.042, 0.052), 0.45);
+    drive(&mut l.buf, 1.6);
     lowpass4(&l.buf, 2500.0)
 }
 
@@ -451,13 +449,13 @@ fn clank(d: &mut Dice, freq: f32, t60: f32, mass: f32) -> Vec<f32> {
 /// boom at `freq` Hz, ringing `t60` seconds, and the weight behind it.
 fn land(d: &mut Dice, freq: f32, t60: f32, weight: f32) -> Vec<f32> {
     let mut l = Layers::new();
-    l.add(&dull_knock(d, freq, &WOOD, t60, 0.003, 1800.0), 0.0, 1.0);
+    l.add(&dull_knock(d, freq, &WOOD, t60, 0.003, 2600.0), 0.0, 1.0);
     l.add(
         &low_thump(d, 98.0, 48.0, 0.025 + 0.06 * weight),
         0.0,
         0.55 * weight,
     );
-    let scuff = rub(d, 0.08, 250.0, 2200.0, |t| ad(t, 0.002, 0.015));
+    let scuff = chafe(d, 0.08, 600.0, &GROUND, |t| ad(t, 0.002, 0.015));
     l.add(&scuff, 0.0, 0.8);
     drive(&mut l.buf, 2.3);
     l.add(&snap(d, 0.0014, 600.0, 7000.0), 0.0, 0.2);
@@ -488,7 +486,7 @@ pub(super) fn lever_pull(d: &mut Dice) -> Vec<f32> {
     let mut strain = bent(d, LEVER_DOWN, from, to, base);
     shape(&mut strain, |t| bump(t, 0.0, 0.7 * LEVER_DOWN, LEVER_DOWN));
     l.add(&strain, 0.0, 0.3);
-    let drag = rub(d, LEVER_DOWN, 250.0, 1600.0, |t| {
+    let drag = chafe(d, LEVER_DOWN, 380.0, &GROUND, |t| {
         bump(t, 0.0, 0.8 * LEVER_DOWN, LEVER_DOWN)
     });
     l.add(&drag, 0.0, 0.2);
@@ -548,19 +546,18 @@ pub(super) fn gate_open(d: &mut Dice) -> Vec<f32> {
     drag.add(&strain, 0.0, 0.5);
     let n = samples(GATE_HOME);
     let lurch = wander(d, GATE_HOME, 0.07);
-    for (raw, lo, hi, gain) in [
-        (brown(d, n), 55.0, 380.0, 0.5),
-        (pink(d, n), 260.0, 1300.0, 0.7),
-    ] {
-        let mut grind = band4(&raw, lo, hi);
-        for (i, x) in grind.iter_mut().enumerate() {
-            *x *= 0.7 + 0.3 * lurch[i];
-        }
-        drag.add(&grind, 0.0, gain);
+    let mut rumble = band4(&brown(d, n), 55.0, 380.0);
+    for (x, w) in rumble.iter_mut().zip(&lurch) {
+        *x *= 0.7 + 0.3 * w;
     }
+    drag.add(&rumble, 0.0, 0.5);
+    let ground = chafe(d, GATE_HOME, 320.0, &GROUND, |t| {
+        0.7 + 0.3 * lurch[samples(t).min(n - 1)]
+    });
+    drag.add(&ground, 0.0, 0.8);
     drive(&mut drag.buf, 1.8);
     shape(&mut drag.buf, going);
-    l.add(&drag.buf, 0.0, 0.46);
+    l.add(&drag.buf, 0.0, 0.62);
     // It comes to rest against the wall, the timber booming and the iron on
     // it clanking, and that runs off down the passages.
     let f = d.vary(88.0, 0.06);
@@ -600,7 +597,7 @@ pub(super) fn door_unbar(d: &mut Dice) -> Vec<f32> {
     let f = d.vary(250.0, 0.08);
     l.add(&dull_knock(d, f, &WOOD, 0.09, 0.002, 2200.0), 0.0, 0.6);
     let clear = d.range(0.12, 0.15);
-    let draw = rub(d, clear, 220.0, 1800.0, |t| bump(t, 0.0, 0.06, clear));
+    let draw = chafe(d, clear, 380.0, &GROUND, |t| bump(t, 0.0, 0.06, clear));
     l.add(&draw, 0.0, 0.4);
     let f = d.vary(520.0, 0.08);
     l.add(&clank(d, f, 0.14, 0.3), clear, 0.5);
@@ -618,7 +615,7 @@ pub(super) fn door_unbar(d: &mut Dice) -> Vec<f32> {
     let mut hinges = groan(d, swing, from, to, &res);
     drive(&mut hinges, 1.5);
     shape(&mut hinges, |t| bump(t, 0.0, 0.45 * swing, swing));
-    l.add(&hinges, clear, 0.6);
+    l.add(&hinges, clear, 0.8);
     // The leaf back against its wall, and once more, softer.
     let f = d.vary(140.0, 0.08);
     l.add(&land(d, f, 0.16, 0.7), UNBARRED_HOME, 0.95);
@@ -655,7 +652,7 @@ pub(super) fn plate_sink(d: &mut Dice) -> Vec<f32> {
     // knock.
     let f = d.vary(1050.0, 0.06);
     l.add(&dull_knock(d, f, &SLAB, 0.05, 0.0009, 4000.0), 0.0, 1.0);
-    let scrape = rub(d, 0.06, 500.0, 2200.0, |t| ad(t, 0.002, 0.018));
+    let scrape = chafe(d, 0.06, 600.0, &GROUND, |t| ad(t, 0.002, 0.018));
     l.add(&scrape, 0.0, 0.35);
     // It drops onto what is under it, and there is nothing under that.
     let at = d.range(0.05, 0.06);
@@ -669,6 +666,7 @@ pub(super) fn plate_sink(d: &mut Dice) -> Vec<f32> {
     l.add(&low_thump(d, 115.0, 70.0, 0.025), at, 0.12);
     let f = d.vary(780.0, 0.06);
     l.add(&iron(d, f, 0.06, 0.0012, 2800.0), at, 0.5);
+    drive(&mut l.buf, 2.0);
     lowpass4(&l.buf, 3600.0)
 }
 
@@ -676,7 +674,7 @@ pub(super) fn plate_rise(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
     // The last of its way up, stone on stone...
     let up = d.range(0.06, 0.08);
-    let drag = rub(d, up + 0.02, 220.0, 1100.0, |t| {
+    let drag = chafe(d, up + 0.02, 420.0, &GROUND, |t| {
         bump(t, 0.0, 0.7 * up, up + 0.02)
     });
     l.add(&drag, 0.0, 0.5);
@@ -684,6 +682,7 @@ pub(super) fn plate_rise(d: &mut Dice) -> Vec<f32> {
     let f = d.vary(470.0, 0.06);
     l.add(&dull_knock(d, f, &SLAB, 0.05, 0.002, 1700.0), up, 1.0);
     l.add(&low_thump(d, 110.0, 70.0, 0.02), up, 0.2);
+    drive(&mut l.buf, 2.4);
     lowpass4(&l.buf, 1800.0)
 }
 

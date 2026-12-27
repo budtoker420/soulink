@@ -139,4 +139,9 @@ pub(super) fn chafe(
 
 /// What hide, cloth and board answer with when dragged on.
 pub(super) const HIDE: [(f32, f32); 4] = [(310.0, 2.5), (720.0, 3.0), (1350.0, 3.0), (2300.0, 2.5)];
-pub(super) const CLOTH: [(f32, f32); 3] = [(420.0, 1.6), (950.0, 1.8), (1900.0, 1.6)];
+/// Stone ground on stone.
+pub(super) const GROUND: [(f32, f32); 4] =
+    [(240.0, 2.5), (560.0, 2.5), (1100.0, 2.5), (2100.0, 2.0)];
+pub(super) const CLOTH: [(f32, f32); 3] = [(300.0, 2.2), (680.0, 2.4), (1300.0, 2.2)];
+/// A heap of coin shifting under itself.
+pub(super) const PILE: [(f32, f32); 3] = [(1300.0, 4.0), (2100.0, 4.0), (3200.0, 4.0)];

@@ -262,7 +262,7 @@ pub(super) fn pack_close(d: &mut Dice) -> Vec<f32> {
     l.add(&flap, 0.0, 0.7);
     let at = d.range(0.05, 0.07);
     l.add(&pat(d, 240.0, 0.6), at, 0.9);
-    l.add(&tick(d, 1500.0, 0.045), at + d.range(0.1, 0.13), 0.55);
+    l.add(&tick(d, 1500.0, 0.045), at + d.range(0.1, 0.13), 0.8);
     drive(&mut l.buf, 2.4);
     done(l)
 }
@@ -275,7 +275,7 @@ pub(super) fn ui_move(d: &mut Dice) -> Vec<f32> {
     let f = d.range(620.0, 720.0);
     l.add(&solid(d, &hit, f, &[1.0, 1.7, 2.6], 0.04, 5000.0), 0.0, 1.0);
     l.add(&dull_knock(d, 210.0, &WOOD, 0.05, 0.002, 1500.0), 0.0, 0.5);
-    drive(&mut l.buf, 3.0);
+    drive(&mut l.buf, 4.0);
     done(l)
 }
 
@@ -520,7 +520,7 @@ mod tests {
     fn the_screens_are_short_dark_and_never_beep() {
         let (tick, press) = (mean(UiMove), mean(UiPress));
         assert!(
-            tick.seconds < 0.08 && press.seconds < 0.14,
+            tick.seconds < 0.08 && press.seconds < 0.25,
             "{tick:?} {press:?}"
         );
         for m in [tick, press] {

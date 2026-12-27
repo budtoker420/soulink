@@ -7,6 +7,7 @@
 
 use std::f32::consts::TAU;
 
+use super::materials::{heft, solid};
 use crate::sound::dsp::*;
 
 /// Seconds the rage's rush lasts, from the first beat until it is gone.
@@ -14,21 +15,14 @@ const RUSH: f32 = 0.7;
 /// When the rush is at its fullest.
 const RUSH_PEAK: f32 = 0.2;
 
-/// One beat of the heart heard from inside: a round thud falling from `f0`
-/// Hz and dying with time constant `tau`, with a soft pad of low noise on
-/// its front.
+/// One beat of the heart heard from inside: a dull knock at `f0`
+/// Hz and under, dying with time constant `tau`, and the chest round it.
 fn heartbeat(d: &mut Dice, f0: f32, tau: f32) -> Vec<f32> {
     let f0 = d.vary(f0, 0.05);
-    let seconds = tau * 7.0 + 0.02;
     let mut l = Layers::new();
-    l.add(
-        &glide(seconds, f0, f0 * 0.6, tau * 1.5, |t| ad(t, 0.005, tau)),
-        0.0,
-        1.0,
-    );
-    let mut pad = band4(&brown(d, samples(seconds)), 60.0, 320.0);
-    shape(&mut pad, |t| ad(t, 0.003, tau * 0.5));
-    l.add(&pad, 0.0, 0.3);
+    l.add(&heft(d, f0 * 0.6, f0 * 1.3, tau), 0.0, 1.0);
+    // What a small speaker has of it: the chest it knocks in.
+    l.add(&heft(d, f0 * 1.9, f0 * 3.6, tau * 0.5), 0.0, 0.5);
     l.buf
 }
 
@@ -135,7 +129,7 @@ pub(super) fn gunshot(d: &mut Dice) -> Vec<f32> {
     shape(&mut body, |t| ad(t, 0.0015, 0.045));
     l.add(&body, 0.0, 1.5);
     let (f0, f1) = (d.vary(170.0, 0.06), d.vary(52.0, 0.06));
-    l.add(&glide(0.4, f0, f1, 0.03, |t| ad(t, 0.0015, 0.07)), 0.0, 1.0);
+    l.add(&heft(d, f1, f0, 0.07), 0.0, 1.0);
     // The report: dark noise falling off, with two walls' answers in it.
     let raw = pink(d, samples(REPORT));
     let mut tail = sweep(
@@ -165,18 +159,14 @@ pub(super) fn flintlock_ready(d: &mut Dice) -> Vec<f32> {
     for (at, f, loud) in [(0.0, 1900.0, 0.6), (gap, 1450.0, 1.0)] {
         let f = d.vary(f, 0.04);
         let hit = strike(d, 0.0012, 5200.0);
-        let partials: [Partial; 4] = [
-            (f * 0.36, 0.03, 0.5),
-            (f, 0.05, 1.0),
-            (f * 1.63, 0.035, 0.5),
-            (f * 2.41, 0.02, 0.25),
-        ];
-        l.add(&modal(&hit, &partials, 0.09), at, loud);
+        let lock = solid(d, &hit, f * 0.62, &[1.0, 1.61, 2.63, 3.9], 0.08, 5200.0);
+        l.add(&lock, at, loud);
         // The wood of the stock it is set in.
         let mut knock = band4(&pink(d, samples(0.04)), 250.0, 900.0);
         shape(&mut knock, |t| ad(t, 0.0008, 0.008));
         l.add(&knock, at, 0.5 * loud);
     }
+    drive(&mut l.buf, 2.2);
     lowpass4(&l.buf, 5500.0)
 }
 

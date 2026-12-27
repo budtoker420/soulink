@@ -14,10 +14,11 @@
 //! heap of any old notes is only noise, and a tune would be a music box.
 //!
 //! The brightest things in the dungeon, but never sharp: the weight of each
-//! coin is in its lowest note, about 2 kHz, the high modes die in a moment,
+//! coin is in its lower notes, about 2 kHz, the high modes die in a moment,
 //! and nothing hisses.
 
-use super::world::{low_thump, rub, tap};
+use super::materials::{PILE, chafe};
+use super::world::{low_thump, tap};
 use crate::sound::dsp::*;
 
 /// Nothing here reaches above this: a glint, not a hiss.
@@ -25,7 +26,7 @@ const CEILING: f32 = 6500.0;
 
 /// The lowest note a coin in a find has, in Hz: a heavy gold piece, lower
 /// than a small coin on a counter, so it is warm for all it rings.
-const LOWEST: f32 = 1650.0;
+const LOWEST: f32 = 1400.0;
 
 /// The notes the coins of a find are drawn from, against the lowest: an
 /// open chord with no half steps in it, over a little more than an octave.
@@ -35,10 +36,10 @@ const NOTES: [f32; 7] = [1.0, 1.125, 1.26, 1.5, 1.68, 2.0, 2.24];
 /// long each rings beside it. Those past the first are the glint of it.
 const DISC: [(f32, f32, f32); 5] = [
     (1.0, 1.0, 1.0),
-    (1.73, 0.6, 0.7),
-    (2.33, 0.45, 0.55),
-    (3.05, 0.26, 0.4),
-    (3.91, 0.15, 0.3),
+    (1.73, 1.0, 0.85),
+    (2.33, 0.85, 0.7),
+    (3.05, 0.3, 0.4),
+    (3.91, 0.1, 0.3),
 ];
 
 /// How a find of one size is made.
@@ -130,10 +131,10 @@ fn disc(d: &mut Dice, f: f32, t60: f32, shine: f32) -> Vec<f32> {
     let mut partials: Vec<Partial> = Vec::with_capacity(2 * DISC.len());
     for (k, &(r, a, t)) in DISC.iter().enumerate() {
         let f = f * r * d.vary(1.0, 0.006 * k as f32);
-        if f >= CEILING {
+        if f >= 0.9 * CEILING {
             continue;
         }
-        let glint = if k == 0 { 1.0 } else { 0.6 + 0.4 * shine };
+        let glint = if k == 0 { 1.0 } else { 0.4 + 0.6 * shine };
         let a = a * glint * d.range(0.8, 1.0);
         let t = t60 * t * d.vary(1.0, 0.1);
         partials.push((f, t, a));
@@ -196,7 +197,7 @@ pub(super) fn found(d: &mut Dice, find: &Find) -> Vec<f32> {
         // What it all lands in: a soft low push, and the heap shifting.
         l.add(&low_thump(d, 170.0, 95.0, 0.05), 0.0, find.weight * 1.5);
         let long = find.span + 0.1;
-        let heap = rub(d, long, 900.0, 3500.0, |t| bump(t, 0.0, 0.4 * long, long));
+        let heap = chafe(d, long, 260.0, &PILE, |t| bump(t, 0.0, 0.4 * long, long));
         l.add(&heap, 0.0, find.weight);
     }
     lowpass4(&l.buf, CEILING)
@@ -262,10 +263,10 @@ mod tests {
                 // filter's own slope lets the top modes through.
                 let hiss = share(1.4 * CEILING);
                 assert!(hiss < 0.001, "{id:?} {v}: {hiss}");
-                // Some glint over the note itself, but the note is most of
-                // it.
+                // A good deal of glint over the note itself, or it is a
+                // chime and no coin, but no more of it than of the note.
                 let glint = share(3500.0);
-                assert!((0.05..0.45).contains(&glint), "{id:?} {v}: {glint}");
+                assert!((0.05..0.55).contains(&glint), "{id:?} {v}: {glint}");
             }
         }
     }

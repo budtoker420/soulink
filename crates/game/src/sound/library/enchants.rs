@@ -13,17 +13,31 @@
 
 use std::f32::consts::TAU;
 
+use super::materials::{HIDE, chafe, heft, solid};
 use crate::sound::dsp::*;
 
 /// Nothing here goes above this: they sit under the fight, never over it.
 const CEILING: f32 = 6500.0;
 
-/// A thin steel bar's modes against its lowest, and their strengths.
-const STEEL: [(f32, f32); 4] = [(1.0, 1.0), (2.76, 0.5), (5.4, 0.25), (8.93, 0.1)];
+/// A thin steel bar's modes against its lowest, and their strengths. In
+/// none of these does one stand far over the rest: a lone note is a toy's.
+const STEEL: [(f32, f32); 5] = [
+    (1.0, 0.8),
+    (1.59, 0.7),
+    (2.76, 0.9),
+    (3.5, 0.6),
+    (5.4, 0.45),
+];
 /// A small coin's modes, as the merchant's coins have them.
-const COIN: [(f32, f32); 4] = [(1.0, 1.0), (1.52, 0.6), (2.27, 0.35), (2.93, 0.2)];
+const COIN: [(f32, f32); 4] = [(1.0, 0.8), (1.52, 1.0), (2.27, 0.9), (2.93, 0.6)];
 /// A small dry tick of metal: a pawl dropping into a tooth.
-const TICK: [(f32, f32); 3] = [(1.0, 1.0), (1.83, 0.5), (2.9, 0.2)];
+const TICK: [(f32, f32); 5] = [
+    (0.62, 0.8),
+    (1.0, 0.9),
+    (1.38, 0.7),
+    (1.83, 0.8),
+    (2.9, 0.5),
+];
 
 /// What sets a small struck thing ringing: a smooth pulse `width` seconds
 /// wide, a little rough, cut steeply above `bright` Hz.
@@ -49,7 +63,7 @@ fn chime(d: &mut Dice, f: f32, modes: &[(f32, f32)], t60: f32) -> Vec<f32> {
         .map(|&(r, a)| {
             (
                 f * r * d.vary(1.0, 0.01),
-                t60 * r.powf(-0.5) * d.vary(1.0, 0.12),
+                t60 * r.powf(-0.2) * d.vary(1.0, 0.12),
                 a * d.range(0.7, 1.0),
             )
         })
@@ -68,8 +82,8 @@ pub(super) fn riposte(d: &mut Dice) -> Vec<f32> {
     let second = d.range(0.045, 0.06);
     let fourth = f * d.vary(1.335, 0.01);
     l.add(&chime(d, fourth, &STEEL, 0.32), second, 1.0);
-    let mut slide = band4(&pink(d, samples(0.07)), 1800.0, 4500.0);
-    shape(&mut slide, |t| bump(t, 0.0, 0.03, 0.07));
+    let edge = [(2100.0, 6.0), (3300.0, 6.0), (4700.0, 5.0)];
+    let slide = chafe(d, 0.07, 900.0, &edge, |t| bump(t, 0.0, 0.03, 0.07));
     l.add(&slide, 0.01, 0.12);
     lowpass4(&l.buf, CEILING)
 }
@@ -79,11 +93,7 @@ pub(super) fn riposte(d: &mut Dice) -> Vec<f32> {
 pub(super) fn thorns(d: &mut Dice) -> Vec<f32> {
     let len = d.range(0.13, 0.17);
     let mut l = Layers::new();
-    let mut scrape = band4(&pink(d, samples(len)), 650.0, 2600.0);
-    let drift = wander(d, len, 0.012);
-    for (i, x) in scrape.iter_mut().enumerate() {
-        *x *= bump(time(i), 0.0, 0.012, len) * (0.7 + 0.3 * drift[i]);
-    }
+    let scrape = chafe(d, len, 420.0, &HIDE, |t| bump(t, 0.0, 0.012, len));
     l.add(&scrape, 0.0, 0.55);
     let mut at = d.range(0.0, 0.008);
     for k in 0..d.int(4, 6) {
@@ -96,6 +106,7 @@ pub(super) fn thorns(d: &mut Dice) -> Vec<f32> {
         l.add(&crack, at, d.range(0.5, 1.0) * 0.85f32.powi(k as i32));
         at += d.range(0.012, 0.03);
     }
+    drive(&mut l.buf, 2.4);
     lowpass4(&l.buf, 4500.0)
 }
 
@@ -123,23 +134,34 @@ pub(super) fn breath_in(d: &mut Dice) -> Vec<f32> {
     lowpass4(&l.buf, 2500.0)
 }
 
-/// Mana given back (Siphoning): a soft tone drawn upwards an octave, two
-/// voices a hair apart so it breathes, swelling as it rises and gone at
-/// the top, with a little air drawn in with it.
+/// Mana given back (Siphoning): something drawn in through the skin. A low
+/// chord of rough voices, close and sour, that tightens a little as it
+/// swells and is gone at the top. Several voices and hardly any climb: one
+/// tone sliding up is a toy.
 pub(super) fn siphon(d: &mut Dice) -> Vec<f32> {
     let len = d.range(0.26, 0.3);
     let top = len * 0.72;
     let swell = |t: f32| bump(t, 0.0, top, len);
-    let (f0, f1) = (d.vary(240.0, 0.05), d.vary(500.0, 0.05));
-    let beat = d.range(1.005, 1.01);
+    let f = d.vary(190.0, 0.05);
     let mut l = Layers::new();
-    for (k, f) in [1.0, beat].into_iter().enumerate() {
-        let tone = glide(len, f0 * f, f1 * f, len * 0.4, swell);
-        l.add(&tone, 0.0, if k == 0 { 1.0 } else { 0.6 });
+    for (r, loud) in [
+        (1.0, 0.9),
+        (1.51, 0.9),
+        (2.04, 0.8),
+        (2.74, 0.8),
+        (3.62, 0.6),
+        (4.9, 0.4),
+    ] {
+        let f = f * r * d.vary(1.0, 0.012);
+        let beat = d.range(1.012, 1.02);
+        for (f, loud) in [(f, loud), (f * beat, 0.7 * loud)] {
+            l.add(&glide(len, f * 0.9, f * 1.06, len * 0.4, swell), 0.0, loud);
+        }
     }
-    let mut air = band4(&pink(d, samples(len)), 450.0, 1700.0);
-    shape(&mut air, swell);
-    l.add(&air, 0.0, 0.25);
+    let throb = wander(d, len, 0.014);
+    for (x, w) in l.buf.iter_mut().zip(&throb) {
+        *x *= 0.65 + 0.35 * w;
+    }
     lowpass4(&l.buf, 3000.0)
 }
 
@@ -148,19 +170,12 @@ pub(super) fn siphon(d: &mut Dice) -> Vec<f32> {
 /// short push of air with it.
 pub(super) fn ambush(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
-    let (f0, f1) = (d.vary(150.0, 0.06), d.vary(62.0, 0.05));
-    let thud = glide(0.32, f0, f1, 0.03, |t| ad(t, 0.003, 0.06));
+    let f = d.vary(62.0, 0.05);
+    let thud = heft(d, f, 170.0, 0.06);
     l.add(&thud, 0.0, 1.0);
     let f = d.vary(185.0, 0.06);
-    let body = modal(
-        &tap(d, 0.002, 1200.0),
-        &[
-            (f, 0.2, 1.0),
-            (f * d.range(1.55, 1.62), 0.13, 0.5),
-            (f * d.range(2.25, 2.4), 0.08, 0.25),
-        ],
-        0.3,
-    );
+    let hit = tap(d, 0.002, 1500.0);
+    let body = solid(d, &hit, f, &[1.0, 1.58, 2.3], 0.2, 1500.0);
     l.add(&body, 0.0, 0.6);
     let mut push = band4(&brown(d, samples(0.1)), 80.0, 500.0);
     shape(&mut push, |t| ad(t, 0.002, 0.025));
