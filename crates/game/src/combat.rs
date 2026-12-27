@@ -10875,7 +10875,8 @@ mod tests {
         for x in [5.5, 5.9, 6.0] {
             let mut c = with_enemy(EnemyKind::Skeleton, Vec2::new(x, 1.5));
             c.enemies[0].mind = Mind::Chasing;
-            c.fixed.push((Vec2::new(x, 2.7), crate::town::PORTAL_RADIUS));
+            c.fixed
+                .push((Vec2::new(x, 2.7), crate::town::PORTAL_RADIUS));
             let mut player = Vec2::new(x, 5.5);
             let events = run(&mut c, &g, &mut player, NORTH, false, 6.0);
             let struck = |e: &Event| matches!(e, Event::EnemyBlow { .. });
