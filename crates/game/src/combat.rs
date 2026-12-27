@@ -4000,6 +4000,8 @@ impl Combat {
         self.props.clear();
         self.fixed.clear();
         self.shots.clear();
+        self.lobs.clear();
+        self.blazes.clear();
         self.traps = floor.traps.iter().map(|&t| Trap::new(t, depth)).collect();
         self.crew.dismiss();
         self.fighter.slain.clear();
@@ -7111,6 +7113,33 @@ mod tests {
         f.swing = Swing::Recovering { t: 0.0 };
         let mid = f.swing_progress().unwrap();
         assert!(mid > 0.0 && mid < 1.0);
+    }
+
+    #[test]
+    fn no_fire_comes_along_to_the_next_floor() {
+        let mut c = Combat::new();
+        c.lobs.push(Lobbed {
+            kind: EnemyKind::Imp,
+            from: Vec2::ZERO,
+            to: Vec2::ONE,
+            flight: 1.0,
+            t: 0.0,
+            radius: 1.0,
+            damage: 5.0,
+            burn: 1.0,
+            lasts: 3.0,
+        });
+        c.blazes.push(Blaze {
+            kind: EnemyKind::Imp,
+            pos: Vec2::ONE,
+            radius: 1.0,
+            lasts: 3.0,
+            left: 3.0,
+            burn: 1.0,
+            beat: BLAZE_BEAT,
+        });
+        c.populate(&crate::run::Run::new(11).generate_floor(), 11);
+        assert!(c.lobs.is_empty() && c.blazes.is_empty());
     }
 
     #[test]
