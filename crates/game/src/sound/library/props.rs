@@ -4,13 +4,16 @@
 //! Smashing a thing has to feel good every time: a crack at the front that
 //! is over in milliseconds, one thick crunch of a body under it, and then
 //! its pieces coming down when they please. Wood is a bank of short board
-//! modes, fired clay a few stiff, ringing ones; contact and grit are pink
-//! noise in steep bands, the tearing of fibres a crackle of tiny breaks
-//! ringing the split wood. Nothing but the crack reaches past [`CEILING`].
+//! modes, fired clay a few stiff, ringing ones; what gives way is many small
+//! breaks (see [`crunch`]), the tearing of fibres a crackle of tiny ones
+//! ringing the split wood, and only the contact itself is noise. Nothing but
+//! the crack reaches past [`CEILING`].
 
 use std::f32::consts::TAU;
 
-use super::materials::WOOD;
+use super::blows::crunch;
+use super::combat::{burst, thud};
+use super::materials::{WOOD, solid};
 use crate::sound::dsp::*;
 
 /// Nothing smashed but the crack of it reaches past this, in Hz.
@@ -47,39 +50,11 @@ fn tap(d: &mut Dice, width: f32, bright: f32) -> Vec<f32> {
     lowpass4(&raw, bright)
 }
 
-/// The scuff of contact: pink noise falling away over `tau` seconds, kept
-/// between `lo` and `hi` Hz by steep filters.
-fn burst(d: &mut Dice, seconds: f32, tau: f32, lo: f32, hi: f32) -> Vec<f32> {
-    let mut raw = pink(d, samples(seconds));
-    shape(&mut raw, |t| (-t / tau).exp());
-    raw.resize(raw.len() + samples(0.004), 0.0);
-    band4(&raw, lo, hi)
-}
-
-/// A low thud: a clean sine falling in pitch from `f0` to `f1` Hz.
-fn thud(d: &mut Dice, f0: f32, f1: f32, tau: f32) -> Vec<f32> {
-    let f0 = d.vary(f0, 0.06);
-    let f1 = d.vary(f1, 0.05);
-    glide(tau * 6.0 + 0.05, f0, f1, tau * 0.6, |t| ad(t, 0.003, tau))
-}
-
-/// A board struck: its modes from `freq` Hz up, each shorter and fainter
-/// than the one below, the lowest gone in `t60` seconds. A narrow, bright
-/// tap is a crack; a wide, dark one a knock.
+/// A board struck: its modes from `freq` Hz up, the lowest gone in `t60`
+/// seconds. A narrow, bright tap is a crack; a wide, dark one a knock.
 fn board(d: &mut Dice, freq: f32, t60: f32, width: f32, bright: f32) -> Vec<f32> {
-    let partials: Vec<Partial> = WOOD
-        .iter()
-        .enumerate()
-        .map(|(i, &r)| {
-            let k = i as f32;
-            (
-                freq * r * d.vary(1.0, 0.04),
-                t60 * 0.55f32.powf(k) * d.vary(1.0, 0.2),
-                0.5f32.powf(k) * d.vary(1.0, 0.25),
-            )
-        })
-        .collect();
-    modal(&tap(d, width, bright), &partials, t60 * 1.4 + 0.02)
+    let hit = tap(d, width, bright);
+    solid(d, &hit, freq, &WOOD, t60, (freq * 8.0).min(bright))
 }
 
 /// Fired clay struck: the shell's modes from `freq` Hz, ringing a little
@@ -118,7 +93,7 @@ fn splinter(d: &mut Dice, seconds: f32, rate0: f32, rate1: f32, res: &[f32]) -> 
     let ticks = lowpass4(&ticks, 3500.0);
     let mut out = vec![0.0; ticks.len()];
     for &f in res {
-        let rung = filter(&ticks, Shape::BandPass, d.vary(f, 0.08), d.range(3.0, 6.0));
+        let rung = filter(&ticks, Shape::BandPass, d.vary(f, 0.08), d.range(6.0, 11.0));
         for (o, x) in out.iter_mut().zip(rung) {
             *o += x;
         }
@@ -142,7 +117,7 @@ fn shard(d: &mut Dice, freq: f32) -> Vec<f32> {
     let mut l = Layers::new();
     let t60 = d.range(0.02, 0.045);
     l.add(&shell(d, freq, t60, 0.00012), 0.0, 1.0);
-    l.add(&burst(d, 0.005, 0.0007, 1500.0, 5000.0), 0.0, 0.3);
+    l.add(&burst(d, 0.005, 0.0007, 1500.0, 5000.0), 0.0, 0.15);
     l.buf
 }
 
@@ -157,22 +132,21 @@ pub(super) fn wood_smash(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
     // The crunch: the blow's weight, the hollow of the thing, and a quick
     // run of staves giving, pressed into one.
-    let mut crunch = Layers::new();
-    crunch.add(&thud(d, 135.0, 60.0, 0.04), 0.0, 0.6);
+    let mut heap = Layers::new();
+    heap.add(&thud(d, 135.0, 60.0, 0.04), 0.0, 0.6);
     let f = d.vary(215.0, 0.12);
-    crunch.add(&board(d, f, 0.12, 0.0012, 3000.0), 0.0, 1.0);
-    crunch.add(&burst(d, 0.12, 0.03, 350.0, 3000.0), 0.0, 1.3);
+    heap.add(&board(d, f, 0.12, 0.0012, 3000.0), 0.0, 1.0);
+    heap.add(&crunch(d, 0.12, 0.03, 350.0, 2600.0), 0.0, 1.3);
     let mut at = d.range(0.003, 0.01);
     let mut gain = 1.0;
     for _ in 0..d.int(4, 6) {
         let f = d.range(430.0, 1050.0);
-        crunch.add(&board(d, f, 0.05, 0.0004, 5000.0), at, gain);
-        crunch.add(&burst(d, 0.012, 0.002, 700.0, 5000.0), at, 0.7 * gain);
+        heap.add(&board(d, f, 0.05, 0.0004, 5000.0), at, gain);
         at += d.range(0.006, 0.026);
         gain *= d.range(0.75, 0.95);
     }
-    drive(&mut crunch.buf, 2.6);
-    l.add(&crunch.buf, 0.0, 1.0);
+    drive(&mut heap.buf, 2.6);
+    l.add(&heap.buf, 0.0, 1.0);
     l.add(&snap(d, 0.0018, 900.0, 11_000.0), 0.0, 0.55);
     // Now and then a stave holds out, and goes with a crack of its own.
     if d.chance(0.5) {
@@ -187,9 +161,9 @@ pub(super) fn wood_smash(d: &mut Dice) -> Vec<f32> {
         d.range(1250.0, 1700.0),
         d.range(2100.0, 2900.0),
     ];
-    let mut fibres = splinter(d, tear, 620.0, 50.0, &res);
+    let mut fibres = splinter(d, tear, 260.0, 45.0, &res);
     drive(&mut fibres, 1.6);
-    l.add(&fibres, 0.008, 0.7);
+    l.add(&fibres, 0.008, 0.6);
     // The heavy boards landing, each with its own weight.
     let mut at = d.range(0.13, 0.2);
     let mut gain = d.range(0.5, 0.65);
@@ -243,13 +217,13 @@ pub(super) fn clay_smash(d: &mut Dice) -> Vec<f32> {
     let hollow = modal(&tap(d, 0.002, 1200.0), &[(f, 0.07, 1.0)], 0.1);
     shatter.add(&hollow, 0.0, 0.5);
     shatter.add(&thud(d, 165.0, 85.0, 0.025), 0.0, 0.2);
-    shatter.add(&burst(d, 0.08, 0.016, 500.0, 5000.0), 0.0, 0.8);
+    shatter.add(&crunch(d, 0.09, 0.018, 600.0, 3600.0), 0.0, 0.8);
     for _ in 0..d.int(4, 7) {
         let (at, f) = (d.range(0.002, 0.035), d.range(900.0, 1900.0));
         let g = d.range(0.4, 0.8);
         shatter.add(&shell(d, f, 0.035, 0.00015), at, g);
     }
-    drive(&mut shatter.buf, 2.4);
+    drive(&mut shatter.buf, 3.4);
     l.add(&shatter.buf, 0.0, 1.0);
     l.add(&snap(d, 0.0018, 1500.0, 11_000.0), 0.0, 0.7);
     // The big pieces clunking down.
@@ -306,7 +280,7 @@ pub(super) fn wood_knock(d: &mut Dice) -> Vec<f32> {
     body.add(&board(d, f, 0.03, 0.001, 3500.0), 0.0, 0.5);
     body.add(&thud(d, 125.0, 70.0, 0.025), 0.0, 0.32);
     body.add(&burst(d, 0.025, 0.005, 300.0, 2200.0), 0.0, 0.5);
-    drive(&mut body.buf, 2.2);
+    drive(&mut body.buf, 3.6);
     l.add(&body.buf, 0.0, 1.0);
     l.add(&snap(d, 0.001, 900.0, 7000.0), 0.0, 0.25);
     let mut at = d.range(0.035, 0.06);
