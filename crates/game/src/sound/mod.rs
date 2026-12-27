@@ -30,6 +30,7 @@ use engine::{
 pub use library::{LOOP_RATE, LoopId, SoundId};
 
 use crate::{
+    bestiary::Rank,
     combat::{Chest, EnemyKind, Event, Feat, ShotKind, Stroke},
     decor::{PropKind, Stuff},
     enchants::Enchant,
@@ -472,7 +473,9 @@ pub fn tier(id: SoundId) -> f32 {
         Slam => 4.0,
         BonesRise => 0.0,
         PlayerHurt | SecretDoor | LevelUp => 0.0,
-        NoticeLord | DeathBrute | DeathLord | GuardBreak | PlayerDeath | BoltBurst => 4.0,
+        NoticeLord | DeathBrute | DeathLord | PlayerDeath | BoltBurst => 4.0,
+        // Over the best the player can do to them.
+        GuardBreak => 5.0,
         Scrabble => -4.0,
         Rush => -2.0,
         BraceGhoul | BraceLord | Crash => 2.0,
@@ -560,12 +563,18 @@ pub fn tier(id: SoundId) -> f32 {
         DartRelease => -3.0,
         DartImpact => -2.0,
         DartWall => -6.0,
-        BiteBlade | BiteFist | HurtGhoul | HurtBrute | HurtBloat | HurtGuardian
-        | HurtBroodmother | HurtWight | HurtGaoler => -3.0,
-        BiteAxe | BiteBlunt | HurtLord | HurtAbbot | HurtTroll | DropEpic => -2.0,
-        BiteKnife | HurtSpider | HandleBlade => -5.0,
-        KillBlow => 1.0,
-        HeavyReady | HandleCloth | HandleJewel | HandleGlass | PackOpen => -7.0,
+        HurtGhoul | HurtBrute | HurtBloat | HurtGuardian | HurtBroodmother | HurtWight
+        | HurtGaoler => -3.0,
+        HurtLord | HurtAbbot | HurtTroll | DropEpic => -2.0,
+        HurtSpider | HandleBlade => -5.0,
+        // What a blow is struck with lies over what it struck, which gives
+        // way a little for it. The killing blow comes under both.
+        BiteAxe | BiteBlunt => -4.0,
+        BiteBlade | BiteFist => -4.5,
+        BiteKnife => -6.0,
+        KillBlow => -1.0,
+        HeavyDraw => -7.0,
+        HandleCloth | HandleJewel | HandleGlass | PackOpen => -7.0,
         HurtSkeleton | HurtImp | StepGiant | DropRare => -4.0,
         HurtRat | HandlePlate | HandleMail | HandleLeather | HandleWood | Heartbeat => -6.0,
         // Something coming: over the player's own feet where it is close by,
@@ -591,10 +600,16 @@ fn base_gain(id: SoundId) -> f32 {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hand {
     Fists,
-    /// Sword, axe: quick.
+    /// Sword, spear: quick, and sharp.
     Light,
-    /// Mace, great axe: slow and heavy.
+    /// Axe: as quick, but it chops.
+    Hatchet,
+    /// Quarterstaff: as quick, and blunt.
+    Pole,
+    /// Mace, warhammer: slow, heavy and blunt.
     Heavy,
+    /// Great axe: as slow and heavy, but it chops.
+    Cleaver,
     /// Dagger: hardly more than a hand moving.
     Knife,
     Bow,
@@ -607,6 +622,54 @@ impl Hand {
     pub fn of(held: Option<WeaponKind>) -> Self {
         held.map_or(Hand::Fists, |k| k.def().hand)
     }
+}
+
+/// What `hand` strikes with, heard over the sound of what it struck: an edge,
+/// an axe's head, a weight, a point or a fist. `stroke` is how hard: each
+/// step of a chain comes a little higher than the last, so that a chain is
+/// heard climbing, and a finisher or a heavy lands lower and fuller. Nothing
+/// for what shoots.
+fn bite_cue(hand: Hand, stroke: Stroke) -> Option<Cue> {
+    let (id, rate, gain) = match hand {
+        Hand::Fists => (SoundId::BiteFist, 1.0, 0.8),
+        Hand::Light => (SoundId::BiteBlade, 1.0, 1.0),
+        Hand::Hatchet => (SoundId::BiteAxe, 1.05, 0.9),
+        Hand::Pole => (SoundId::BiteBlunt, 1.1, 0.7),
+        Hand::Heavy => (SoundId::BiteBlunt, 0.95, 1.0),
+        Hand::Cleaver => (SoundId::BiteAxe, 0.88, 1.1),
+        Hand::Knife => (SoundId::BiteKnife, 1.0, 1.0),
+        Hand::Bow | Hand::Staff | Hand::Wand => return None,
+    };
+    let (climb, force) = match stroke {
+        Stroke::Light { step } => (1.0 + 0.045 * f32::from(step.clamp(1, 3) - 1), 1.0),
+        Stroke::Finisher => (0.92, 1.15),
+        Stroke::Heavy { charge } => (0.92 - 0.06 * charge.clamp(0.0, 1.0), 1.2),
+    };
+    Some(Cue::new(id).rate(rate * climb).gain(gain * force))
+}
+
+/// How much of itself the sound of what is struck keeps under what struck it:
+/// the two together come out about as loud as a blow should.
+const UNDER_BITE: f32 = 0.68;
+/// Seconds the killing blow's own sound waits on the blow, so that the two
+/// cracks do not pile onto one instant; the ear still hears one.
+const KILL_AFTER: f32 = 0.012;
+
+/// The blow that felled `kind`, over the blow itself: bigger and lower for an
+/// elite and more so for a boss, and small for what comes in packs.
+fn kill_cue(kind: EnemyKind, elite: bool, pos: Vec2) -> Cue {
+    let def = kind.def();
+    let (rate, gain) = match def.rank {
+        Rank::SubBoss | Rank::Boss => (0.82, 1.2),
+        Rank::Ordinary if elite => (0.9, 1.1),
+        Rank::Ordinary if def.pack.is_some() => (1.15, 0.6),
+        Rank::Ordinary => (1.0, 1.0),
+    };
+    Cue::new(SoundId::KillBlow)
+        .at(pos)
+        .rate(rate)
+        .gain(gain)
+        .delay(KILL_AFTER)
 }
 
 /// The sound of a blow landing on `kind`.
@@ -748,12 +811,14 @@ fn swing_cue(hand: Hand, big: bool) -> Cue {
     match (hand, big) {
         (Hand::Fists, false) => Cue::new(SoundId::SwingLight).gain(0.55).rate(1.15),
         (Hand::Fists, true) => Cue::new(SoundId::SwingHeavy).gain(0.6).rate(1.2),
-        (Hand::Light, false) => Cue::new(SoundId::SwingLight),
-        (Hand::Light, true) => Cue::new(SoundId::SwingHeavy).rate(1.12),
+        (Hand::Light | Hand::Hatchet | Hand::Pole, false) => Cue::new(SoundId::SwingLight),
+        (Hand::Light | Hand::Hatchet | Hand::Pole, true) => {
+            Cue::new(SoundId::SwingHeavy).rate(1.12)
+        }
         (Hand::Knife, false) => Cue::new(SoundId::SwingLight).gain(0.7).rate(MAX_REPITCH),
         (Hand::Knife, true) => Cue::new(SoundId::SwingLight).gain(1.05).rate(0.95),
-        (Hand::Heavy, false) => Cue::new(SoundId::SwingHeavy),
-        (Hand::Heavy, true) => Cue::new(SoundId::SwingHeavy).gain(1.15).rate(0.85),
+        (Hand::Heavy | Hand::Cleaver, false) => Cue::new(SoundId::SwingHeavy),
+        (Hand::Heavy | Hand::Cleaver, true) => Cue::new(SoundId::SwingHeavy).gain(1.15).rate(0.85),
         (Hand::Bow, _) => Cue::new(SoundId::BowDraw),
         (Hand::Staff, _) => Cue::new(SoundId::Cast),
         (Hand::Wand, _) => Cue::new(SoundId::Cast).gain(0.6).rate(1.12),
@@ -875,7 +940,7 @@ fn wound_up_cue(id: SoundId, hand: Hand) -> Cue {
     match hand {
         Hand::Fists => cue.gain(0.6).rate(1.15),
         Hand::Knife => cue.gain(0.8).rate(1.2),
-        Hand::Heavy => cue.gain(1.1).rate(0.8).delay(0.08),
+        Hand::Heavy | Hand::Cleaver => cue.gain(1.1).rate(0.8).delay(0.08),
         _ => cue,
     }
 }
@@ -1037,6 +1102,8 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
     let mut landed: Option<Skill> = None;
     let mut staggered = 0;
     let mut died = 0;
+    // The first thing a blow felled this tick.
+    let mut felled: Option<Cue> = None;
     // Blows wait for the swing or shot that dealt them, which says how.
     let mut struck: Vec<(EnemyKind, Vec2)> = Vec::new();
     // Props wait the same way, and are heard after the bodies the blow
@@ -1093,14 +1160,15 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
                 let body = struck.first().map(|s| s.0);
                 let big = !matches!(stroke, Stroke::Light { .. });
                 // The thump under a blow is for weight: a heavy weapon, or
-                // a finisher or a heavy with any; a quick cut has none.
+                // a finisher or a heavy with any; a quick cut has only what
+                // is in its bite. A blow that kills has a weight of its own.
                 let (gain, rate, weight) = match (hand, big) {
                     (Hand::Fists, false) => (0.5, 1.1, 0.0),
                     (Hand::Fists, true) => (0.65, 1.05, 0.5),
                     (Hand::Knife, false) => (0.8, 1.2, 0.0),
                     (Hand::Knife, true) => (0.95, 1.05, 0.5),
-                    (Hand::Heavy, false) => (1.0, 0.88, 0.8),
-                    (Hand::Heavy, true) => (1.0, 0.8, 1.0),
+                    (Hand::Heavy | Hand::Cleaver, false) => (1.0, 0.88, 0.8),
+                    (Hand::Heavy | Hand::Cleaver, true) => (1.0, 0.8, 1.0),
                     (_, false) => (1.0, 1.0, 0.0),
                     (_, true) => (1.0, 0.9, 0.9),
                 };
@@ -1110,16 +1178,24 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
                 } else {
                     BLOW_SPREAD
                 };
+                let own = skill_blow_cue(landed, body, first);
+                let bite = bite_cue(hand, stroke).filter(|_| body.is_some() && own.is_none());
+                let gain = if bite.is_some() {
+                    gain * UNDER_BITE
+                } else {
+                    gain
+                };
                 let after = blows(&mut struck, &mut out, gain, rate, spread);
                 smashed(&mut props, &mut out, after);
-                if weight > 0.0 {
+                out.extend(bite.map(|bite| Cue { at: first, ..bite }));
+                if weight > 0.0 && felled.is_none() {
                     let thump = Cue::new(SoundId::Thump).gain(weight);
                     out.push(match first {
                         Some(p) => thump.at(p),
                         None => thump,
                     });
                 }
-                out.extend(skill_blow_cue(landed, body, first));
+                out.extend(own);
             }
             // A whirl that met nothing is still going round: its own
             // whoosh is the follow-through.
@@ -1254,6 +1330,10 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
             Event::EnemyDied {
                 kind, elite, pos, ..
             } => {
+                // Poison and time run out are nobody's blow.
+                if felled.is_none() && !struck.is_empty() {
+                    felled = Some(kill_cue(kind, elite, pos));
+                }
                 if died < MAX_BLOWS {
                     let cue = Cue::new(kind.def().voice.death)
                         .at(pos)
@@ -1556,6 +1636,7 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
         }
     }
     smashed(&mut props, &mut out, after);
+    out.extend(felled);
     out
 }
 
@@ -1955,6 +2036,8 @@ pub struct Sfx {
     muted: bool,
     /// Who has cried out in pain lately.
     cries: Cries,
+    /// A heavy swing is being held back.
+    charging: bool,
     /// The dungeon's own noise, from one tick to the next.
     ambience: ambience::Ambience,
 }
@@ -2070,6 +2153,15 @@ impl Sfx {
         if self.footstep(walked, dt) {
             self.play(Cue::new(SoundId::Footstep), listener, false);
         }
+    }
+
+    /// Told each tick whether the player is holding a heavy swing back: it is
+    /// heard as they begin to.
+    pub fn charging(&mut self, now: bool, listener: Listener) {
+        if now && !self.charging {
+            self.play(Cue::new(SoundId::HeavyDraw), listener, false);
+        }
+        self.charging = now;
     }
 
     /// One tick of the dungeon's own noise, heard from where `around`
@@ -3718,19 +3810,53 @@ mod tests {
                 Hand::Light,
             ))
         };
-        // A quick cut is the blow alone; weight brings a thump under it.
-        assert_eq!(hit(EnemyKind::Skeleton), [SoundId::HitBone]);
-        assert_eq!(hit(EnemyKind::Ghoul), [SoundId::HitFlesh]);
-        assert_eq!(hit(EnemyKind::Bloat), [SoundId::HitFlesh]);
-        assert_eq!(hit(EnemyKind::Imp), [SoundId::HitFlesh]);
-        assert_eq!(hit(EnemyKind::Gaoler), [SoundId::HitFlesh]);
-        assert_eq!(hit(EnemyKind::Brute), [SoundId::HitArmour]);
-        assert_eq!(hit(EnemyKind::Lord), [SoundId::HitArmour]);
-        assert_eq!(hit(EnemyKind::TombGuardian), [SoundId::HitArmour]);
-        assert_eq!(hit(EnemyKind::BoneAbbot), [SoundId::HitBone]);
-        assert_eq!(hit(EnemyKind::Broodmother), [SoundId::HitFlesh]);
-        assert_eq!(hit(EnemyKind::CaveTroll), [SoundId::HitFlesh]);
-        assert_eq!(hit(EnemyKind::Wight), [SoundId::HitFlesh]);
+        // A quick cut is the blow and the blade that dealt it; weight brings
+        // a thump under them.
+        assert_eq!(
+            hit(EnemyKind::Skeleton),
+            [SoundId::HitBone, SoundId::BiteBlade]
+        );
+        assert_eq!(
+            hit(EnemyKind::Ghoul),
+            [SoundId::HitFlesh, SoundId::BiteBlade]
+        );
+        assert_eq!(
+            hit(EnemyKind::Bloat),
+            [SoundId::HitFlesh, SoundId::BiteBlade]
+        );
+        assert_eq!(hit(EnemyKind::Imp), [SoundId::HitFlesh, SoundId::BiteBlade]);
+        assert_eq!(
+            hit(EnemyKind::Gaoler),
+            [SoundId::HitFlesh, SoundId::BiteBlade]
+        );
+        assert_eq!(
+            hit(EnemyKind::Brute),
+            [SoundId::HitArmour, SoundId::BiteBlade]
+        );
+        assert_eq!(
+            hit(EnemyKind::Lord),
+            [SoundId::HitArmour, SoundId::BiteBlade]
+        );
+        assert_eq!(
+            hit(EnemyKind::TombGuardian),
+            [SoundId::HitArmour, SoundId::BiteBlade]
+        );
+        assert_eq!(
+            hit(EnemyKind::BoneAbbot),
+            [SoundId::HitBone, SoundId::BiteBlade]
+        );
+        assert_eq!(
+            hit(EnemyKind::Broodmother),
+            [SoundId::HitFlesh, SoundId::BiteBlade]
+        );
+        assert_eq!(
+            hit(EnemyKind::CaveTroll),
+            [SoundId::HitFlesh, SoundId::BiteBlade]
+        );
+        assert_eq!(
+            hit(EnemyKind::Wight),
+            [SoundId::HitFlesh, SoundId::BiteBlade]
+        );
 
         // The swing differs between light and heavy weapons, and the hand.
         let swing = |hand| ids(&cues_for(&[Event::SwingStarted], hand));
@@ -3757,8 +3883,11 @@ mod tests {
             ],
             Hand::Heavy,
         );
-        assert_eq!(ids(&heavy), [SoundId::HitBone, SoundId::Thump]);
-        assert!(heavy[0].rate < 1.0 && heavy[1].gain > 0.7 * base_gain(SoundId::Thump));
+        assert_eq!(
+            ids(&heavy),
+            [SoundId::HitBone, SoundId::BiteBlunt, SoundId::Thump]
+        );
+        assert!(heavy[0].rate < 1.0 && heavy[2].gain > 0.7 * base_gain(SoundId::Thump));
         assert_eq!(heavy[0].at, Some(p));
 
         // Arrows and bolts, landing on bodies and on stone.
@@ -3971,8 +4100,11 @@ mod tests {
             )
         };
         let (light, finisher) = (landed(Stroke::Light { step: 2 }), landed(Stroke::Finisher));
-        assert_eq!(ids(&light), [SoundId::HitBone]);
-        assert_eq!(ids(&finisher), [SoundId::HitBone, SoundId::Thump]);
+        assert_eq!(ids(&light), [SoundId::HitBone, SoundId::BiteBlade]);
+        assert_eq!(
+            ids(&finisher),
+            [SoundId::HitBone, SoundId::BiteBlade, SoundId::Thump]
+        );
         assert!(finisher[0].rate < light[0].rate);
         let one = |e: Event| ids(&cues_for(&[e], Hand::Light));
         assert_eq!(one(Event::DodgeStarted), [SoundId::Miss]);
@@ -4020,7 +4152,15 @@ mod tests {
             ],
             Hand::Light,
         );
-        assert_eq!(ids(&kill), [SoundId::DeathGhoul, SoundId::HitFlesh]);
+        assert_eq!(
+            ids(&kill),
+            [
+                SoundId::DeathGhoul,
+                SoundId::HitFlesh,
+                SoundId::BiteBlade,
+                SoundId::KillBlow
+            ]
+        );
         assert!(kill[0].delay > kill[1].delay);
 
         // Props: smashed wood and clay, and a knock on wood that holds, all
@@ -4090,7 +4230,10 @@ mod tests {
             ],
             Hand::Light,
         );
-        assert_eq!(ids(&both), [SoundId::HitBone, SoundId::WoodSmash]);
+        assert_eq!(
+            ids(&both),
+            [SoundId::HitBone, SoundId::WoodSmash, SoundId::BiteBlade]
+        );
         assert!(both[1].delay > both[0].delay);
         // A blast among a room of barrels is capped too.
         let mut room = vec![broken(PropKind::Barrel); 6];
@@ -4221,6 +4364,62 @@ mod tests {
             let step = kind.def().voice.step.cue().gain;
             assert!(step < 0.8 * base_gain(SoundId::HitFlesh), "{kind:?}");
         }
+    }
+
+    #[test]
+    fn a_weapon_bites_its_own_way_and_a_chain_climbs() {
+        let light = |step| Stroke::Light { step };
+        let id = |hand| bite_cue(hand, light(1)).map(|c| c.id);
+        assert_eq!(id(Hand::Light), Some(SoundId::BiteBlade));
+        assert_eq!(id(Hand::Cleaver), Some(SoundId::BiteAxe));
+        assert_eq!(id(Hand::Pole), Some(SoundId::BiteBlunt));
+        assert_eq!(id(Hand::Bow), None);
+        for hand in every_hand() {
+            let Some(first) = bite_cue(hand, light(1)) else {
+                continue;
+            };
+            let (second, last) = (
+                bite_cue(hand, light(2)).unwrap(),
+                bite_cue(hand, Stroke::Finisher).unwrap(),
+            );
+            assert!(second.rate > first.rate, "{hand:?}");
+            assert!(last.rate < first.rate && last.gain > first.gain, "{hand:?}");
+        }
+    }
+
+    #[test]
+    fn a_killing_blow_is_heard_and_poison_is_not_one() {
+        let pos = Vec2::new(1.0, 2.0);
+        let kind = EnemyKind::Ghoul;
+        let died = |elite| Event::EnemyDied {
+            kind,
+            elite,
+            pos,
+            loot_seed: 0,
+        };
+        let hit = Event::SwingHit {
+            damage: 30.0,
+            stroke: Stroke::Finisher,
+        };
+        let kills = |events: &[Event]| -> Vec<Cue> {
+            cues_for(events, Hand::Light)
+                .into_iter()
+                .filter(|c| c.id == SoundId::KillBlow)
+                .collect()
+        };
+        let struck = Event::Struck { kind, pos };
+        // One however many fell, in place of the thump, before the fall.
+        let two = [struck, died(false), struck, died(false), hit];
+        let heard = kills(&two);
+        assert_eq!(heard.len(), 1);
+        assert!(heard[0].delay < DEATH_AFTER);
+        assert!(!ids(&cues_for(&two, Hand::Light)).contains(&SoundId::Thump));
+        // An elite's is bigger.
+        let elite = kills(&[struck, died(true), hit]);
+        assert!(elite[0].gain > heard[0].gain && elite[0].rate < heard[0].rate);
+        // Nobody struck what the poison took.
+        assert!(kills(&[Event::PoisonBit { kind, pos }, died(false)]).is_empty());
+        assert!(kills(&[struck, hit]).is_empty());
     }
 
     #[test]
@@ -4690,7 +4889,7 @@ mod tests {
 
     /// Whatever is held, as far as its sound goes.
     fn every_hand() -> Vec<Hand> {
-        every!(Hand: Fists, Light, Heavy, Knife, Bow, Staff, Wand)
+        every!(Hand: Fists, Light, Hatchet, Pole, Heavy, Cleaver, Knife, Bow, Staff, Wand)
     }
 
     /// Every event there is, with every kind of thing it can tell of and
@@ -5045,6 +5244,32 @@ mod tests {
             ),
             ("turned_away_cue", maybe(turned_away_cue(pos))),
         ];
+        let strokes = [
+            Stroke::Light { step: 1 },
+            Stroke::Light { step: 3 },
+            Stroke::Finisher,
+            Stroke::Heavy { charge: 1.0 },
+        ];
+        let made: Vec<(&str, Vec<Cue>)> = made
+            .into_iter()
+            .chain([
+                (
+                    "bite_cue",
+                    every_hand()
+                        .into_iter()
+                        .flat_map(|hand| strokes.map(|stroke| bite_cue(hand, stroke)))
+                        .flatten()
+                        .collect(),
+                ),
+                (
+                    "kill_cue",
+                    EnemyKind::ALL
+                        .iter()
+                        .flat_map(|&kind| [false, true].map(|elite| kill_cue(kind, elite, pos)))
+                        .collect(),
+                ),
+            ])
+            .collect();
         for (name, cues) in &made {
             assert!(!cues.is_empty(), "{name} was not heard");
             for &cue in cues {
@@ -5325,7 +5550,8 @@ mod tests {
             stroke: Stroke::Light { step: 1 },
         });
         let heard = cues_for(&whirl, Hand::Light);
-        assert_eq!(heard.len(), MAX_BLOWS, "{heard:?}");
+        assert_eq!(heard.len(), MAX_BLOWS + 1, "{heard:?}");
+        assert_eq!(heard[MAX_BLOWS].id, SoundId::BiteBlade, "one blade");
         assert!(heard[1].delay >= WHIRL_SPREAD - 1e-6 && heard[2].delay > heard[1].delay);
         assert!(heard[1].gain < heard[0].gain);
         let missed = [
@@ -5502,7 +5728,7 @@ mod tests {
         // Any other blow has no crack in it.
         assert_eq!(
             ids(&heard(&[struck, hit(heavy)], Hand::Light)),
-            [HitFlesh, Thump]
+            [HitFlesh, BiteBlade, Thump]
         );
 
         // A Coup de Grace goes in, and the poison after it; bone gives it
@@ -6331,7 +6557,11 @@ mod tests {
         // Real headroom: the loudest moment well under full scale but not
         // buried, and the limiter a safety net the fight barely touches.
         let peak = scene.peak_db();
-        assert!((-10.0..=-3.0).contains(&peak), "peak {peak} dB");
+        let top = scene
+            .moments
+            .iter()
+            .max_by(|a, b| a.peak_db.total_cmp(&b.peak_db));
+        assert!((-10.0..=-3.0).contains(&peak), "peak {peak} dB, {top:?}");
         let rms = analysis::rms_db(s);
         assert!((-40.0..=-26.0).contains(&rms), "rms {rms} dB");
         let m = scene.meter;

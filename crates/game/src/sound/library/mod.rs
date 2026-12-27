@@ -457,8 +457,9 @@ pub enum SoundId {
     BiteFist,
     /// The blow that kills: a crack and a drop under it, the player's reward.
     KillBlow,
-    /// A heavy swing held to its full charge: a small tight glint of steel.
-    HeavyReady,
+    /// A heavy swing drawn back and held: a grip tightening, up to the moment
+    /// it is let go.
+    HeavyDraw,
     /// A skeleton crying out at a blow.
     HurtSkeleton,
     /// A ghoul crying out at a blow.
@@ -743,7 +744,7 @@ impl SoundId {
         SoundId::BiteKnife,
         SoundId::BiteFist,
         SoundId::KillBlow,
-        SoundId::HeavyReady,
+        SoundId::HeavyDraw,
         SoundId::HurtSkeleton,
         SoundId::HurtGhoul,
         SoundId::HurtBrute,
@@ -993,7 +994,7 @@ impl SoundId {
             SoundId::BiteKnife => "bite_knife",
             SoundId::BiteFist => "bite_fist",
             SoundId::KillBlow => "kill_blow",
-            SoundId::HeavyReady => "heavy_ready",
+            SoundId::HeavyDraw => "heavy_draw",
             SoundId::HurtSkeleton => "hurt_skeleton",
             SoundId::HurtGhoul => "hurt_ghoul",
             SoundId::HurtBrute => "hurt_brute",
@@ -1293,7 +1294,7 @@ impl SoundId {
             SoundId::BiteKnife => blows::bite_knife(d),
             SoundId::BiteFist => blows::bite_fist(d),
             SoundId::KillBlow => blows::kill_blow(d),
-            SoundId::HeavyReady => blows::heavy_ready(d),
+            SoundId::HeavyDraw => blows::heavy_draw(d),
             SoundId::HurtSkeleton => hurts::hurt_skeleton(d),
             SoundId::HurtGhoul => hurts::hurt_ghoul(d),
             SoundId::HurtBrute => hurts::hurt_brute(d),

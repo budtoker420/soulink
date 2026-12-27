@@ -1073,6 +1073,8 @@ impl World {
         );
         let walked = self.player.pos.distance(self.player.prev_pos);
         let floor = &self.floor;
+        self.sfx
+            .charging(self.combat.fighter.charge().is_some(), me);
         self.sfx.hear(&self.events, hand, me, walked, dt, |p| {
             !combat::line_of_sight(floor, me.pos, p)
         });
