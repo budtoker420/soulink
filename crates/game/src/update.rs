@@ -152,10 +152,11 @@ impl Updater {
                 None
             })
         });
-        Self {
-            state: looked.map_or(State::Idle, State::Looking),
-            ..Self::default()
+        let mut updates = Self::default();
+        if let Some(answer) = looked {
+            updates.state = State::Looking(answer);
         }
+        updates
     }
 
     /// Takes in what the threads have to say. True when an update is in place
