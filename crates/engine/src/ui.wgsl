@@ -7,7 +7,7 @@ struct UiGlobals {
 };
 
 @group(0) @binding(0) var<uniform> u: UiGlobals;
-// Font coverage atlas, read texel by texel (no filtering).
+// Font coverage atlas, read texel by texel (see coverage).
 @group(0) @binding(1) var font: texture_2d<f32>;
 // The renderer's material texture array, for images.
 @group(1) @binding(0) var tex: texture_2d_array<f32>;
@@ -54,6 +54,21 @@ fn vs_main(v: VsIn) -> VsOut {
     return o;
 }
 
+// How much of a pixel the font covers, which steps `across` and `down` it in
+// texels to the next: a pixel of text at a whole scale lies in one texel, and
+// one of text shrunk to fit is shared between several.
+fn coverage(uv: vec2<f32>, across: vec2<f32>, down: vec2<f32>) -> f32 {
+    var sum = 0.0;
+    for (var n = 0; n < 16; n++) {
+        let at = (vec2<f32>(f32(n % 4), f32(n / 4)) - 1.5) / 4.0;
+        let texel = vec2<i32>(floor(uv + across * at.x + down * at.y));
+        if all(texel >= vec2<i32>(0)) {
+            sum += textureLoad(font, texel, 0).r;
+        }
+    }
+    return sum / 16.0;
+}
+
 @fragment
 fn fs_main(i: VsOut) -> @location(0) vec4<f32> {
     var c = i.color;
@@ -62,7 +77,7 @@ fn fs_main(i: VsOut) -> @location(0) vec4<f32> {
     let across = dpdx(i.uv);
     let down = dpdy(i.uv);
     if i.mode == MODE_GLYPH {
-        c.a *= textureLoad(font, vec2<i32>(floor(i.uv)), 0).r;
+        c.a *= coverage(i.uv, across, down);
     } else if i.mode == MODE_IMAGE {
         let t = textureSampleLevel(tex, samp, i.uv, i.layer, 0.0);
         c = vec4<f32>(c.rgb * t.rgb, c.a * t.a);

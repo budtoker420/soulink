@@ -172,6 +172,54 @@ fn line_width(scale: u32, spacing: u32, line: &str) -> u32 {
     }
 }
 
+/// The size to lay a screen out at that needs `least` pixels, on one of
+/// `size`, and what it is then to be multiplied by to fit: `size` itself and
+/// 1 wherever there is the room (see [`Ui::at_least`]).
+pub fn fitted(size: (u32, u32), least: (u32, u32)) -> ((u32, u32), f32) {
+    let share = |n: u32, least: u32| n.max(1) as f32 / least.max(1) as f32;
+    let k = share(size.0, least.0).min(share(size.1, least.1));
+    if k >= 1.0 {
+        return (size, 1.0);
+    }
+    let whole = |n: u32| (n.max(1) as f32 / k).round() as u32;
+    ((whole(size.0), whole(size.1)), k)
+}
+
+/// Shrinks one quad to `k` of its size. A box keeps to whole pixels, and is
+/// never under one, so that no thin line is lost; a glyph takes in half a
+/// pixel of its blank margin, for the shader to smooth its edges into.
+fn shrink(quad: &mut [UiVertex], k: f32) {
+    let [left, top] = quad[0].position;
+    let [right, bottom] = quad[2].position;
+    let (mut from, mut to) = ([left * k, top * k], [right * k, bottom * k]);
+    if quad[0].mode == MODE_GLYPH {
+        let (a, b) = (quad[0].uv, quad[2].uv);
+        for i in 0..2 {
+            let half = 0.5 * (b[i] - a[i]) / (to[i] - from[i]);
+            from[i] -= 0.5;
+            to[i] += 0.5;
+            for (v, corner) in quad.iter_mut().zip(CORNERS) {
+                v.uv[i] += (corner[i] * 2.0 - 1.0) * half;
+            }
+        }
+    } else {
+        for i in 0..2 {
+            from[i] = from[i].round();
+            to[i] = to[i].round().max(from[i] + 1.0);
+        }
+    }
+    for (v, [x, y]) in quad.iter_mut().zip(CORNERS) {
+        v.position = [
+            from[0] + x * (to[0] - from[0]),
+            from[1] + y * (to[1] - from[1]),
+        ];
+    }
+}
+
+/// A quad's corners in the order of its vertices: clockwise on screen from
+/// the top left.
+const CORNERS: [[f32; 2]; 4] = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+
 /// One frame's overlay, filled by the game and drawn by the renderer.
 ///
 /// Reuse one across frames with [`Ui::reset`] to keep its allocation.
@@ -212,6 +260,23 @@ impl Ui {
     /// Screen size in pixels, (width, height).
     pub fn size(&self) -> (u32, u32) {
         (self.width, self.height)
+    }
+
+    /// Has `draw` draw as on a screen of at least `least` pixels, whatever
+    /// this one is: on a smaller one all of it is shrunk to fit. What is
+    /// under the mouse is found by way of [`fitted`].
+    pub fn at_least(&mut self, least: (u32, u32), draw: impl FnOnce(&mut Self)) {
+        let real = self.size();
+        let ((w, h), k) = fitted(real, least);
+        let first = self.vertices.len();
+        (self.width, self.height) = (w, h);
+        draw(self);
+        (self.width, self.height) = real;
+        if k < 1.0 {
+            for quad in self.vertices[first..].chunks_exact_mut(4) {
+                shrink(quad, k);
+            }
+        }
     }
 
     /// Whether nothing has been drawn.
@@ -528,6 +593,52 @@ mod tests {
     #[test]
     fn vertex_is_tightly_packed() {
         assert_eq!(std::mem::size_of::<UiVertex>(), 40);
+    }
+
+    #[test]
+    fn what_needs_more_room_than_there_is_is_shrunk_to_fit() {
+        let least = (1280, 720);
+        for size in [(1280, 720), (1300, 900), (2560, 1440)] {
+            assert_eq!(fitted(size, least), (size, 1.0));
+        }
+        for size in [
+            (1024, 576),
+            (800, 600),
+            (1279, 1400),
+            (300, 900),
+            (1, 1),
+            (0, 0),
+        ] {
+            let (laid, k) = fitted(size, least);
+            assert!(laid.0 >= least.0 && laid.1 >= least.1, "{size:?}: {laid:?}");
+            assert!(k < 1.0 && (laid.0 == 1280 || laid.1 == 720), "{size:?}");
+        }
+
+        let mut ui = Ui::new(800, 600);
+        ui.rect(3.0, 3.0, 1.5, 1.5, Color::WHITE);
+        ui.at_least(least, |ui| {
+            assert_eq!(ui.size(), (1280, 960));
+            ui.fill_screen(Color::BLACK);
+            ui.rect(100.0, 50.0, 1.0, 400.0, Color::WHITE);
+            ui.text(160.0, 80.0, 1, Color::WHITE, "A");
+        });
+        assert_eq!(ui.size(), (800, 600));
+        let corners = |i: usize| {
+            let q = &ui.vertices()[i * 4..][..4];
+            (q[0].position, q[2].position)
+        };
+        assert_eq!(corners(0), ([3.0, 3.0], [4.5, 4.5]), "drawn outside it");
+        assert_eq!(corners(1), ([0.0, 0.0], [800.0, 600.0]));
+        // A thin line is still a pixel wide.
+        assert_eq!(corners(2), ([63.0, 31.0], [64.0, 281.0]));
+        // A glyph has half a pixel all round, and as much of its margin.
+        let ([x0, y0], [x1, y1]) = corners(3);
+        assert_eq!([x0, y0], [99.5, 49.5]);
+        assert!((x1 - x0 - (5.0 * 0.625 + 1.0)).abs() < 1e-3, "{x1}");
+        assert!((y1 - y0 - (9.0 * 0.625 + 1.0)).abs() < 1e-3, "{y1}");
+        let glyph = &ui.vertices()[12..];
+        assert!((glyph[2].uv[0] - glyph[0].uv[0] - (5.0 + 1.6)).abs() < 1e-3);
+        assert!((glyph[2].uv[1] - glyph[0].uv[1] - (9.0 + 1.6)).abs() < 1e-3);
     }
 
     #[test]

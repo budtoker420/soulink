@@ -29,8 +29,10 @@ pub(crate) const GLYPH_COUNT: usize = 96;
 /// Atlas slot of the box drawn for characters the font does not have.
 pub(crate) const PLACEHOLDER: usize = GLYPH_COUNT - 1;
 
-/// Atlas layout: glyphs sit in cells one pixel larger than the glyph each way,
-/// so the blank margin stops a neighbour bleeding in.
+/// Atlas layout: glyphs sit in cells this much larger than the glyph each way,
+/// so the blank margin stops a neighbour bleeding in, even to a pixel of text
+/// shrunk to a quarter, which reaches this far past its glyph.
+const MARGIN: u32 = 4;
 pub(crate) const ATLAS_COLUMNS: u32 = 16;
 const ATLAS_ROWS: u32 = (GLYPH_COUNT as u32).div_ceil(ATLAS_COLUMNS);
 /// The largest scale the atlas has written glyphs for. Anything bigger is
@@ -43,7 +45,7 @@ pub(crate) const ATLAS_HEIGHT: u32 = band_top(WRITTEN_MAX + 1);
 
 /// The size of a cell of the atlas at `scale`: the glyph and a margin.
 const fn cell(scale: u32) -> (u32, u32) {
-    (GLYPH_WIDTH * scale + 1, GLYPH_HEIGHT * scale + 1)
+    (GLYPH_WIDTH * scale + MARGIN, GLYPH_HEIGHT * scale + MARGIN)
 }
 
 /// The atlas row where the glyphs of `scale` begin.
@@ -1151,8 +1153,8 @@ pub(crate) fn atlas_rect(index: usize, scale: u32) -> (u32, u32, u32, u32) {
     (
         (i % ATLAS_COLUMNS) * w,
         band_top(s) + (i / ATLAS_COLUMNS) * h,
-        w - 1,
-        h - 1,
+        w - MARGIN,
+        h - MARGIN,
     )
 }
 
@@ -1349,13 +1351,15 @@ mod tests {
         let (ox, oy, ..) = atlas_rect(glyph_index('A'), 1);
         // 'A' starts ".###." so its top-left texel is blank and the next lit.
         assert_eq!((at(ox, oy), at(ox + 1, oy)), (0, 255));
-        // The margin column and row of every cell stay blank.
+        // The margin of every cell stays blank.
         for scale in 1..=WRITTEN_MAX {
             for index in 0..GLYPH_COUNT {
                 let (x, y, w, h) = atlas_rect(index, scale);
-                assert!(x + w < ATLAS_WIDTH && y + h < ATLAS_HEIGHT);
-                assert!((0..=h).all(|dy| at(x + w, y + dy) == 0));
-                assert!((0..=w).all(|dx| at(x + dx, y + h) == 0));
+                for past in 0..MARGIN {
+                    assert!(x + w + past < ATLAS_WIDTH && y + h + past < ATLAS_HEIGHT);
+                    assert!((0..=h).all(|dy| at(x + w + past, y + dy) == 0));
+                    assert!((0..=w).all(|dx| at(x + dx, y + h + past) == 0));
+                }
             }
         }
     }
