@@ -224,6 +224,14 @@ const BACK: &str = "Back";
 /// The headings of a card's last parts.
 const KIT_HEAD: &str = "Sets out with";
 const LEARN_HEAD: &str = "Can learn";
+/// What follows the lines, those everyone of the class learns: said after
+/// the heading, the first of these there is room for on the card. The levels
+/// are [`training::PICK_LEVELS`].
+const PICK_NOTES: [&str; 3] = [
+    "then one of two at 11, 14, 17 and 20",
+    "picks at 11, 14, 17, 20",
+    "picks 11 14 17 20",
+];
 const WEAPON_HEAD: &str = "Specialty";
 const TRAIT_HEAD: &str = "Trait";
 /// The trait row that picks none, and what the card says of that pick.
@@ -315,8 +323,8 @@ const KIT_CELL: f32 = 28.0;
 const KIT_GAP: f32 = 4.0;
 const KIT_TEXT_H: f32 = 22.0;
 const KIT_WORDS_H: f32 = HEAD_AIR + KIT_TEXT_H;
-/// What it can learn: a line for each entry of the trainer's list, perks
-/// and skills in the order they come, packed close (the letters are
+/// What it can learn: a line for each entry of the trainer's list before the
+/// picks, perks and skills in the order they come, packed close (the letters are
 /// capitals, so the line under each is clear of them) to leave the trait
 /// its room on a small window.
 const LEARN_PITCH: f32 = 11.0;
@@ -1721,6 +1729,8 @@ fn draw_card(ui: &mut Ui, l: &ClassLayout, i: usize, screen: &ClassScreen) {
     // What the trainer can teach it, and at what level; a skill marked so,
     // with its key, as the trainer's list has it.
     label.draw(ui, c.x, c.learn_head_y, GOLD, LEARN_HEAD);
+    let (right, y) = (c.x + c.w, c.learn_head_y);
+    small.draw_right(ui, right, y, DIM_TEXT, pick_note(l, c.w));
     for (n, def) in training::catalogue(class)
         .iter()
         .take(LEARN_LINES)
@@ -1848,6 +1858,13 @@ fn trait_row_text_x(l: &ClassLayout, r: Rect) -> f32 {
 /// widest level.
 fn learn_column(l: &ClassLayout) -> f32 {
     l.small().width(&level_text(99)) + 8.0 * l.k()
+}
+
+/// Which of [`PICK_NOTES`] goes after the heading on a card `w` wide.
+fn pick_note(l: &ClassLayout, w: f32) -> &'static str {
+    let room = w - l.label().width(LEARN_HEAD) - 8.0 * l.k();
+    let fits = |note: &&&str| l.small().width(note) <= room;
+    PICK_NOTES.iter().find(fits).copied().unwrap_or("")
 }
 
 /// One line of what a card's class can learn, placed: where its name goes
@@ -2132,7 +2149,7 @@ mod tests {
                 // A skill's boxes too, on any of the lines, clear of the
                 // heading over them and the rule under them.
                 let class = Class::ALL[i];
-                let catalogue = training::catalogue(class);
+                let catalogue = &training::catalogue(class)[..LEARN_LINES];
                 for (n, def) in catalogue.iter().enumerate() {
                     let line = learn_line(&l, &c, n, def);
                     for mark in line.tag.into_iter().chain(line.key) {
@@ -2148,7 +2165,6 @@ mod tests {
                     if offered.is_empty() {
                         continue;
                     }
-                    assert!(catalogue.len() <= LEARN_LINES, "{class:?}");
                     let learned = catalogue
                         .iter()
                         .enumerate()
@@ -2302,7 +2318,8 @@ mod tests {
                 // The perks and skills, whole beside their levels; a skill
                 // with its tag and key after its name, all on the card.
                 let col = learn_column(&l);
-                for (n, def) in training::catalogue(class).iter().enumerate() {
+                let (all, picks) = training::catalogue(class).split_at(LEARN_LINES);
+                for (n, def) in all.iter().enumerate() {
                     let what = format!("{} at {w}x{h}", def.name);
                     assert!(col + small.width(def.name) <= c.w, "{what}");
                     let line = learn_line(&l, &c, n, def);
@@ -2322,7 +2339,16 @@ mod tests {
                         assert!(tag.y < line.y && tag.bottom() <= line.y + LEARN_PITCH * k);
                     }
                 }
-                assert!(training::catalogue(class).len() <= LEARN_LINES);
+                // The lines are all but the picks, and the heading says when
+                // those come, whichever way it does.
+                assert!(all.iter().all(|d| d.level < training::PICK_LEVELS[0]));
+                let note = pick_note(&l, c.w);
+                assert!(!note.is_empty(), "{w}x{h}");
+                for level in training::PICK_LEVELS {
+                    assert!(picks.iter().any(|d| d.level == level));
+                    let said = PICK_NOTES.iter().all(|n| n.contains(&level.to_string()));
+                    assert!(said, "{level}");
+                }
                 assert!(kit_icons(class, WeaponKind::starting(class)).len() <= KIT_MAX);
                 // The trait rows' names, whole past their squares.
                 assert!(trait_choices(class).len() <= TRAIT_ROWS);
