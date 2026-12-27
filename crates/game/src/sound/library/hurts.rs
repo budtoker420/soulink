@@ -45,21 +45,21 @@ pub(super) fn hurt_skeleton(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
     let ribs = d.vary(270.0, 0.12);
     l.add(&knock(d, ribs, 0.08, 0.002, 2600.0), 0.0, 0.9);
-    l.add(&slump(d, 130.0, 75.0, 0.025, 700.0, 0.5), 0.0, 0.5);
+    l.add(&slump(d, 130.0, 75.0, 0.025, 700.0, 0.5), 0.0, 0.3);
     let jaw = d.vary(1150.0, 0.12);
     let mut at = 0.004;
     for k in 0..d.int(2, 3) {
         l.add(
             &snap(d, 0.0016, 2200.0, 9000.0),
             at,
-            0.9 * 0.7f32.powi(k as i32),
+            0.5 * 0.7f32.powi(k as i32),
         );
         let f = jaw * d.vary(1.0, 0.1);
         l.add(&tick(d, f, 0.04), at, 0.9 * 0.8f32.powi(k as i32));
         at += d.range(0.035, 0.06);
     }
     let long = d.range(0.2, 0.32);
-    let bones = grains(d, long, 55.0, (1300.0, 5200.0), 0.004, |t| {
+    let bones = grains(d, long, 55.0, (1100.0, 4200.0), 0.006, |t| {
         (1.0 - t / long).powf(1.4)
     });
     l.add(&bones, 0.02, 0.7);
@@ -245,18 +245,18 @@ const DOWN: f32 = FADE_IN;
 pub(super) fn step_bone(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
     let heel = d.vary(1800.0, 0.15);
-    l.add(&snap(d, 0.002, 2500.0, 9500.0), DOWN, 1.0);
-    l.add(&tick(d, heel, 0.03), DOWN, 0.8);
+    l.add(&snap(d, 0.001, 2500.0, 9500.0), DOWN, 0.6);
+    l.add(&tick(d, heel, 0.06), DOWN, 1.0);
     let shin = d.vary(330.0, 0.12);
     l.add(&knock(d, shin, 0.035, 0.002, 1800.0), DOWN, 0.3);
     let mut at = DOWN + d.range(0.04, 0.07);
     for _ in 0..d.int(2, 4) {
-        let f = heel * d.range(1.3, 1.9);
-        l.add(&tick(d, f, 0.016), at, d.range(0.2, 0.45));
-        l.add(&snap(d, 0.0012, 3000.0, 9000.0), at, d.range(0.15, 0.35));
+        let f = heel * d.range(1.15, 1.7);
+        l.add(&tick(d, f, 0.032), at, d.range(0.3, 0.6));
+        l.add(&snap(d, 0.001, 3000.0, 9000.0), at, d.range(0.03, 0.08));
         at += d.range(0.012, 0.03);
     }
-    thick(l, 3.0, 10_000.0)
+    thick(l, 2.4, 10_000.0)
 }
 
 /// A ghoul's or an imp's foot: a bare sole and claws.
@@ -266,8 +266,8 @@ pub(super) fn step_claw(d: &mut Dice) -> Vec<f32> {
     // The claws touch first, and the sole slaps down behind them.
     for _ in 0..d.int(2, 3) {
         let f = d.range(1700.0, 3000.0);
-        l.add(&tick(d, f, 0.012), at, d.range(0.25, 0.5));
-        l.add(&snap(d, 0.001, 3000.0, 8500.0), at, d.range(0.1, 0.25));
+        l.add(&tick(d, f, 0.014), at, d.range(0.45, 0.8));
+        l.add(&snap(d, 0.001, 3000.0, 8500.0), at, d.range(0.06, 0.15));
         at += d.range(0.005, 0.014);
     }
     let mut sole = band4(&pink(d, samples(0.07)), 180.0, 1300.0);
@@ -275,8 +275,8 @@ pub(super) fn step_claw(d: &mut Dice) -> Vec<f32> {
     l.add(&sole, at, 0.9);
     l.add(&slump(d, 150.0, 85.0, 0.016, 500.0, 0.3), at, 0.4);
     let long = d.range(0.06, 0.1);
-    let drag = rustle(d, long, 700.0, 3800.0, |t| bump(t, 0.0, 0.3 * long, long));
-    l.add(&drag, at + 0.02, 0.16);
+    let drag = chafe(d, long, 260.0, &HIDE, |t| bump(t, 0.0, 0.3 * long, long));
+    l.add(&drag, at + 0.02, 0.25);
     thick(l, 2.2, 9000.0)
 }
 
@@ -287,7 +287,7 @@ pub(super) fn step_boot(d: &mut Dice) -> Vec<f32> {
     let heel = d.vary(420.0, 0.12);
     l.add(&knock(d, heel, 0.03, 0.002, 2200.0), DOWN, 0.9);
     l.add(&snap(d, 0.002, 1800.0, 7000.0), DOWN, 0.3);
-    let grit = grains(d, 0.1, 110.0, (1500.0, 5000.0), 0.0025, |t| 1.0 - t / 0.1);
+    let grit = grains(d, 0.1, 90.0, (900.0, 3400.0), 0.004, |t| 1.0 - t / 0.1);
     l.add(&grit, DOWN + 0.01, 0.16);
     let iron = d.range(0.03, 0.06);
     l.add(&mail(d, 0.12, |t| ad(t, 0.01, 0.035)), iron, 0.17);
@@ -318,17 +318,14 @@ pub(super) fn step_patter(d: &mut Dice) -> Vec<f32> {
     let mut at = DOWN;
     let n = d.int(4, 6);
     for k in 0..n {
-        let f = d.range(1500.0, 3000.0);
+        let f = d.range(1050.0, 2100.0);
         let gain = d.range(0.45, 1.0) * if k + 1 == n { 0.6 } else { 1.0 };
-        l.add(&tick(d, f, 0.009), at, gain);
-        l.add(&snap(d, 0.001, 2500.0, 8000.0), at, 0.3 * gain);
+        l.add(&tick(d, f, 0.024), at, gain);
+        l.add(&snap(d, 0.0008, 2500.0, 8000.0), at, 0.14 * gain);
         at += d.range(0.022, 0.045);
     }
-    l.add(
-        &rustle(d, at, 350.0, 1400.0, |t| bump(t, 0.0, 0.5 * at, at)),
-        0.0,
-        0.2,
-    );
+    let brush = chafe(d, at, 200.0, &HIDE, |t| bump(t, 0.0, 0.5 * at, at));
+    l.add(&brush, 0.0, 0.2);
     thick(l, 2.6, 8000.0)
 }
 
