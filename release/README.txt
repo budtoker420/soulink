@@ -1,4 +1,4 @@
-SOULINK 0.4.0 (pre-alpha)
+SOULINK 0.5.0 (pre-alpha)
 =========================
 
 Soulink is a real-time, first-person 3D roguelike dungeon crawler with a
