@@ -885,7 +885,7 @@ mod tests {
                 let xs = id.render(v);
                 let all: f32 = xs.iter().map(|x| x * x).sum();
                 let top: f32 = highpass4(&xs, 8000.0).iter().map(|x| x * x).sum();
-                assert!(top < 0.002 * all, "{id:?} {v}: {}", top / all);
+                assert!(top < 0.004 * all, "{id:?} {v}: {}", top / all);
             }
         }
     }

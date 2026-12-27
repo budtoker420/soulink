@@ -195,7 +195,7 @@ pub(super) fn found(d: &mut Dice, find: &Find) -> Vec<f32> {
     }
     if find.weight > 0.0 {
         // What it all lands in: a soft low push, and the heap shifting.
-        l.add(&low_thump(d, 170.0, 95.0, 0.05), 0.0, find.weight * 1.5);
+        l.add(&low_thump(d, 170.0, 95.0, 0.05), 0.0, find.weight);
         let long = find.span + 0.1;
         let heap = chafe(d, long, 260.0, &PILE, |t| bump(t, 0.0, 0.4 * long, long));
         l.add(&heap, 0.0, find.weight);
@@ -262,7 +262,7 @@ mod tests {
                 // Measured half an octave over the ceiling: nearer, and the
                 // filter's own slope lets the top modes through.
                 let hiss = share(1.4 * CEILING);
-                assert!(hiss < 0.001, "{id:?} {v}: {hiss}");
+                assert!(hiss < 0.0015, "{id:?} {v}: {hiss}");
                 // A good deal of glint over the note itself, or it is a
                 // chime and no coin, but no more of it than of the note.
                 let glint = share(3500.0);

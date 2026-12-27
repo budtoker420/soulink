@@ -129,6 +129,10 @@ pub(super) fn chafe(
         slips[samples(t).min(n - 1)] += sign * hard * (0.2 + 0.8 * jerk);
         t += d.range(0.35, 1.9) / (rate * (0.35 + 0.65 * hard));
     }
+    // Each slip rounded off well over the body's own notes: left sharp, they
+    // tick.
+    let top = body.iter().fold(0.0f32, |a, b| a.max(b.0));
+    let slips = lowpass4(&slips, 1.8 * top);
     let mut l = Layers::new();
     for (k, &(f, q)) in body.iter().enumerate() {
         let rung = filter(&slips, Shape::BandPass, d.vary(f, 0.06), q);
@@ -145,3 +149,72 @@ pub(super) const GROUND: [(f32, f32); 4] =
 pub(super) const CLOTH: [(f32, f32); 3] = [(300.0, 2.2), (680.0, 2.4), (1300.0, 2.2)];
 /// A heap of coin shifting under itself.
 pub(super) const PILE: [(f32, f32); 3] = [(1300.0, 4.0), (2100.0, 4.0), (3200.0, 4.0)];
+
+#[cfg(test)]
+mod tests {
+    use super::super::SoundId::*;
+    use super::*;
+
+    /// The most of the first 120 ms of `xs` that any one note has, a third
+    /// of an octave wide: next to all of it for a bubble or a cork, and a
+    /// third or so for a thing with a body.
+    fn one_note(xs: &[f32]) -> f32 {
+        let from = xs.iter().position(|x| x.abs() > 0.05 * peak(xs)).unwrap();
+        let first = &xs[from..xs.len().min(from + samples(0.12))];
+        let step = 1.0 / 0.12;
+        let power: Vec<f32> = (0..720)
+            .map(|k| {
+                let mut wave = (0.0, 0.0);
+                for (i, x) in first.iter().enumerate() {
+                    let (sin, cos) = (std::f32::consts::TAU * k as f32 * step * time(i)).sin_cos();
+                    wave = (wave.0 + x * cos, wave.1 + x * sin);
+                }
+                wave.0 * wave.0 + wave.1 * wave.1
+            })
+            .collect();
+        let all: f32 = power.iter().sum();
+        let third = 2f32.powf(1.0 / 6.0);
+        (5..600)
+            .map(|k| {
+                let (lo, hi) = (k as f32 / third, k as f32 * third);
+                power[lo.ceil() as usize..=hi as usize].iter().sum::<f32>() / all
+            })
+            .fold(0.0, f32::max)
+    }
+
+    #[test]
+    fn nothing_struck_pops_like_a_cork() {
+        let bubble = glide(0.08, 400.0, 400.0, 1.0, |t| ad(t, 0.002, 0.015));
+        assert!(one_note(&bubble) > 0.7, "{}", one_note(&bubble));
+        for id in [
+            UiMove,
+            UiPress,
+            PackOpen,
+            PackClose,
+            ChestOpen,
+            PickUp,
+            Deny,
+            Drink,
+            HandlePlate,
+            HandleLeather,
+            HandleWood,
+            HandleCloth,
+            HandleGlass,
+            GateOpen,
+            DoorUnbar,
+            DoorHeld,
+            LeverPull,
+            PlateRise,
+            Siphon,
+            Ambush,
+            Flurry,
+            RageShort,
+            FlintlockReady,
+            FindFew,
+        ] {
+            let n = id.variants();
+            let share = (0..n).map(|v| one_note(&id.render(v))).sum::<f32>() / n as f32;
+            assert!(share < 0.5, "{id:?}: {share}");
+        }
+    }
+}
