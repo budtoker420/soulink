@@ -3025,17 +3025,15 @@ impl Fighter {
         if !wants || self.swing != Swing::Ready || self.stance != Stance::Open {
             return;
         }
-        let weapon = self.weapon;
-        let free = self.attacks_are_free();
-        if weapon.attack == Attack::Magic && self.mana < weapon.mana_cost && !free {
-            // A dry cast: nothing happens, and it costs the recovery.
-            self.swing = Swing::Recovering { t: 0.0 };
-            events.push(Event::OutOfMana);
-            return;
-        }
-        match weapon.attack {
-            Attack::Magic if free => {}
-            Attack::Magic => self.mana -= weapon.mana_cost,
+        match self.weapon.attack {
+            Attack::Magic => {
+                if !self.pay_for_bolt(events) {
+                    // A dry cast: nothing happens, and it costs the recovery.
+                    self.swing = Swing::Recovering { t: 0.0 };
+                    events.push(Event::OutOfMana);
+                    return;
+                }
+            }
             Attack::Ranged => {
                 // Winded, the arrow is still drawn, slowly, and the bar
                 // says why.
@@ -4675,7 +4673,8 @@ impl Combat {
                             self.fire(grid, ShotKind::Arrow, *player_pos, forward, events)
                         }
                         (None, Attack::Magic) => {
-                            self.fire(grid, ShotKind::Bolt, *player_pos, forward, events)
+                            self.fire(grid, ShotKind::Bolt, *player_pos, forward, events);
+                            self.fighter.echo(events);
                         }
                     }
                     self.fighter.knack.dealing = None;
@@ -4997,6 +4996,7 @@ impl Combat {
                     }
                 }
                 *player_pos = to;
+                self.leave_afterimage(grid, from, events);
             }
             Skill::PalmStrike => self.palm_strike(grid, from, forward, events),
             Skill::IronBody => self.fighter.iron_body(),
@@ -5105,6 +5105,7 @@ impl Combat {
             ..self.shot_along(grid, kind, player_pos, forward)
         };
         self.fighter.still_arrow(&mut shot, events);
+        self.fighter.still_bolt(&mut shot, events);
         self.shots.push(shot);
         self.shot_fired(kind, events);
     }
@@ -16093,6 +16094,9 @@ mod barbarian;
 
 /// What the Ranger's passives change.
 mod ranger;
+
+/// What the Mage's passives change.
+mod mage;
 
 /// The Monk's skills: Palm Strike and Iron Body.
 mod monk;

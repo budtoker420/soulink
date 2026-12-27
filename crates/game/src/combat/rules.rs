@@ -847,7 +847,7 @@ impl Fighter {
     pub(super) fn suffer(&mut self, damage: f32, events: &mut Vec<Event>) -> f32 {
         let soaked = self.knack.ward.min(damage).max(0.0);
         self.knack.ward -= soaked;
-        let damage = damage - soaked;
+        let damage = self.glass_skin(damage - soaked, events);
         if damage <= 0.0 {
             return 0.0;
         }

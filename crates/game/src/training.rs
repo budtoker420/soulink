@@ -448,7 +448,7 @@ const MAGE: &[PerkDef] = &[
         level: 9,
         price: PRICE_LEVEL_9,
         effects: &[Effect::SpellPower(0.15)],
-        rules: &[Rule::On(on(When::Landed, Does::Chill(2.0)).by(By::Shot))],
+        rules: &[Rule::On(on(When::Landed, Does::Chill(2.0)).by(By::Bolt))],
         skill: None,
     },
     PerkDef {
@@ -457,7 +457,7 @@ const MAGE: &[PerkDef] = &[
         description: "A chilled enemy bursts as it dies.",
         sigil: Sigil::Shatter,
         rules: &[Rule::On(
-            on(When::Slew, Does::Burst(1.5, 1.0)).given(If::Chilled),
+            on(When::Slew, Does::Burst(1.5, 0.6)).given(If::Chilled),
         )],
         ..pick(0)
     },
@@ -519,7 +519,7 @@ const MAGE: &[PerkDef] = &[
     PerkDef {
         key: "still-waters",
         name: "Still Waters",
-        description: "After a second and a half standing still, a bolt's blast is half as wide again.",
+        description: "After a second and a half standing still, a bolt's blast is twice as wide.",
         sigil: Sigil::StillWaters,
         rules: &[Rule::Twist(Twist::StillWaters)],
         ..pick(3)
