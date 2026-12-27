@@ -4301,12 +4301,22 @@ impl Combat {
         }
     }
 
-    /// The tiles that chests and standing props close to whoever walks.
+    /// The tiles that chests, standing props and whatever is
+    /// [`Combat::fixed`] close to whoever walks.
     fn blocked(&self) -> Vec<(i32, i32)> {
+        // A portal opens anywhere, not on the middle of a tile: it closes
+        // each whose middle it leaves no room to stand on.
+        let fixed = self.fixed.iter().flat_map(|&(centre, radius)| {
+            let (x, y) = tile_of(centre);
+            (-1..=1)
+                .flat_map(move |dy| (-1..=1).map(move |dx| (x + dx, y + dy)))
+                .filter(move |&t| tile_centre(t).distance(centre) < radius + player::RADIUS)
+        });
         self.chests
             .iter()
             .map(|c| c.tile)
             .chain(self.props.iter().filter(|p| p.stands()).map(|p| p.tile))
+            .chain(fixed)
             .collect()
     }
 
@@ -10857,6 +10867,20 @@ mod tests {
         let events = run(&mut c, &g, &mut player, NORTH, false, 6.0);
         let struck = |e: &Event| matches!(e, Event::EnemyBlow { .. });
         assert!(count(&events, struck) > 0, "stuck at {}", c.enemies[0].pos);
+    }
+
+    #[test]
+    fn an_enemy_finds_its_way_round_a_portal() {
+        let g = open_room();
+        for x in [5.5, 5.9, 6.0] {
+            let mut c = with_enemy(EnemyKind::Skeleton, Vec2::new(x, 1.5));
+            c.enemies[0].mind = Mind::Chasing;
+            c.fixed.push((Vec2::new(x, 2.7), crate::town::PORTAL_RADIUS));
+            let mut player = Vec2::new(x, 5.5);
+            let events = run(&mut c, &g, &mut player, NORTH, false, 6.0);
+            let struck = |e: &Event| matches!(e, Event::EnemyBlow { .. });
+            assert!(count(&events, struck) > 0, "stuck at {}", c.enemies[0].pos);
+        }
     }
 
     #[test]
