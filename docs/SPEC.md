@@ -2859,7 +2859,11 @@ once, and leaves the character stronger for some minutes after.
   idle. A skill's is
   the picture in its well on the HUD as well.
 - The window carries the game's own mark in its title bar and on the
-  taskbar: a torch burning in the dark, framed in brass.
+  taskbar: a torch burning in the dark, framed in brass. The program file
+  carries the same mark, for Explorer and shortcuts: `icon/soulink.ico`, by
+  way of `icon/soulink.res`, which is made ahead. If the picture changes,
+  make the `.ico` again, then the `.res`, with
+  `rc.exe /fo soulink.res soulink.rc` in `icon/`.
 - Map: a minimap on the HUD and a full map on M, both showing only what the
   player has explored. An open portal shows as a ring and each of the
   townsfolk as a dot. **(proposed)** A gate or a barred door still shut is
@@ -3030,6 +3034,8 @@ no editor. It provides:
 | `crates/dungeon` | library | Floor generation. Pure logic, no graphics, fully testable. |
 | `crates/engine` | library | Window, input, game loop, renderer, audio, the link to Discord. |
 | `crates/game` | binary | The game itself, built on the two above. |
+
+The program's icon is in `icon/`, and `crates/game/build.rs` links it in.
 
 Rules that keep it testable:
 

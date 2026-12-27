@@ -14,6 +14,8 @@ figures quoted are the ones in force when that day's work landed; the spec
 
 - **The game is called Soulink.** "Dungeon Engine" was a working name. The
   program is now `Soulink.exe`, where it was `DungeonEngine.exe`.
+- **The program has its icon**, the burning torch, in Explorer and on
+  shortcuts. Only the game's window had it before.
 - **Your settings and saves move by themselves.** They are kept in
   `%APPDATA%\Soulink`, and the folder under the old name is renamed to that
   the first time the game starts. 0.4.0 and older look for them under the
