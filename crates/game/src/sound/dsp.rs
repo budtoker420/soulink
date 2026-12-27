@@ -453,8 +453,9 @@ pub fn snap(dice: &mut Dice, tau: f32, lo: f32, hi: f32) -> Vec<f32> {
 
 /// Many small things, each a tick of its own: grit underfoot, mail, rubble,
 /// splinters. Ticks come at random over `seconds`, about `rate` a second
-/// where `env(t)` is 1, each a burst dying with time constant `tau` round a
-/// pitch somewhere from `lo` to `hi` Hz.
+/// where `env(t)` is 1, each a small solid thing struck once: it rings at a
+/// pitch of its own somewhere from `lo` to `hi` Hz, dying with time constant
+/// `tau`. Bits of noise in their place add up to hiss.
 pub fn grains(
     dice: &mut Dice,
     seconds: f32,
@@ -465,16 +466,20 @@ pub fn grains(
 ) -> Vec<f32> {
     let len = samples(tau * 7.0).max(8);
     let mut out = vec![0.0; samples(seconds) + len];
+    // A few samples of push: a harder one would click.
+    let hit = [0.25, 0.75, 0.75, 0.25];
     let mut t = dice.range(0.0, 1.0) / rate;
     while t < seconds {
         let level = env(t).max(0.0);
         if dice.chance(level.min(1.0)) {
             let pitch = lo * (hi / lo).powf(dice.range(0.0, 1.0));
-            let mut f = Biquad::new(Shape::BandPass, pitch, 2.5);
             let gain = level * dice.range(0.25, 1.0);
+            let mut low = Mode::new(pitch, 6.91 * tau, gain);
+            let mut high = Mode::new(pitch * dice.range(1.5, 2.1), 4.0 * tau, 0.5 * gain);
             let start = samples(t);
             for (i, o) in out[start..].iter_mut().take(len).enumerate() {
-                *o += gain * f.tick(dice.white() * (-time(i) / tau).exp());
+                let x = hit.get(i).copied().unwrap_or(0.0);
+                *o += low.tick(x) + high.tick(x);
             }
         }
         t += dice.range(0.3, 1.7) / rate;

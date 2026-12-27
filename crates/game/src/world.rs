@@ -1222,8 +1222,7 @@ impl World {
         let before = self.touch();
         self.tick_all(input, dt);
         if let Some(cue) = self.touch_cue(&before, input, dt) {
-            let me = crate::sound::Listener::of(&self.player);
-            self.sfx.play(cue, me, false);
+            self.sfx.play_close(cue);
         }
     }
 

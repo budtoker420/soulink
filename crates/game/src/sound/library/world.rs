@@ -25,8 +25,8 @@ pub(super) fn tap(d: &mut Dice, width: f32, bright: f32) -> Vec<f32> {
     lowpass4(&raw, bright)
 }
 
-/// A dull knock: a few modes at `ratios` of `freq`, each shorter and
-/// fainter than the one below, set going by a soft tap.
+/// A dull knock on a [`solid`] thing: its strongest modes at `ratios` of
+/// `freq`, set going by a soft tap.
 pub(super) fn dull_knock(
     d: &mut Dice,
     freq: f32,
@@ -35,30 +35,17 @@ pub(super) fn dull_knock(
     width: f32,
     bright: f32,
 ) -> Vec<f32> {
-    let partials: Vec<Partial> = ratios
-        .iter()
-        .enumerate()
-        .map(|(i, &r)| {
-            let k = i as f32;
-            (
-                freq * r * d.vary(1.0, 0.03),
-                t60 * 0.65f32.powf(k) * d.vary(1.0, 0.15),
-                0.5f32.powf(k) * d.vary(1.0, 0.2),
-            )
-        })
-        .collect();
-    modal(&tap(d, width, bright), &partials, t60 * 1.5 + 0.02)
+    let hit = tap(d, width, bright);
+    solid(d, &hit, freq, ratios, t60, bright)
 }
 
 /// Ratios of a stone flag's or a boot heel's first modes: close together
 /// and low, so a knock on them is a thud, never a ring.
 pub(super) const SLAB: [f32; 3] = [1.0, 1.62, 2.7];
 
-/// A low thump: a clean sine falling in pitch, with no drive to roughen it.
+/// A low thump: the weight in a knock, between `f1` and `f0` Hz.
 pub(super) fn low_thump(d: &mut Dice, f0: f32, f1: f32, tau: f32) -> Vec<f32> {
-    let f0 = d.vary(f0, 0.06);
-    let f1 = d.vary(f1, 0.05);
-    glide(tau * 4.0 + 0.05, f0, f1, tau * 0.6, |t| ad(t, 0.004, tau))
+    heft(d, f1, f0, tau)
 }
 
 /// Soft friction or breath: pink noise in a steep band from `lo` to `hi`

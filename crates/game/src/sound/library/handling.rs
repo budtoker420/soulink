@@ -14,8 +14,9 @@
 //! (see [`reward::STRIKE`]), so the two may ring together.
 
 use super::combat::steel;
+use super::materials::{CLOTH, HIDE, WOOD, chafe, solid};
 use super::reward::{STRIKE, mallet, swell};
-use super::world::{dull_knock, groan, low_thump, rub, tap};
+use super::world::{dull_knock, groan, low_thump, tap};
 use crate::sound::dsp::*;
 
 /// The last step of every recipe here: a lead as long as the fade-in every
@@ -51,21 +52,21 @@ fn clank(d: &mut Dice, base: f32, centre: f32, t60: f32) -> Vec<f32> {
 }
 
 /// Something soft with weight in it landing in the hand or against the
-/// body: a dull pat and a low push under it.
+/// body: a dull pat, its own hide creasing, and a low push under it.
 fn pat(d: &mut Dice, f: f32, weight: f32) -> Vec<f32> {
     let mut l = Layers::new();
     l.add(
-        &dull_knock(d, f, &[1.0, 1.7, 2.6], 0.05, 0.004, 1600.0),
+        &dull_knock(d, f * 0.7, &[1.0, 1.7, 2.6], 0.06, 0.004, 2600.0),
         0.0,
         1.0,
     );
     l.add(
-        &rub(d, 0.06, 250.0, 3000.0, |t| ad(t, 0.002, 0.014)),
+        &chafe(d, 0.07, 420.0, &HIDE, |t| ad(t, 0.002, 0.018)),
         0.0,
-        0.8,
+        0.5,
     );
-    l.add(&low_thump(d, 125.0, 65.0, 0.03), 0.0, 0.6 * weight);
-    drive(&mut l.buf, 1.8);
+    l.add(&low_thump(d, 170.0, 70.0, 0.025), 0.0, 0.5 * weight);
+    drive(&mut l.buf, 1.5);
     l.buf
 }
 
@@ -73,7 +74,7 @@ fn pat(d: &mut Dice, f: f32, weight: f32) -> Vec<f32> {
 /// three plates knocking home one on the other, and the weight of them.
 pub(super) fn handle_plate(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
-    let strap = rub(d, 0.36, 300.0, 3200.0, |t| bump(t, 0.0, 0.14, 0.36));
+    let strap = chafe(d, 0.36, 300.0, &HIDE, |t| bump(t, 0.0, 0.14, 0.36));
     l.add(&strap, 0.0, 0.2);
     let base = d.range(330.0, 420.0);
     let first = d.range(0.01, 0.025);
@@ -97,13 +98,13 @@ pub(super) fn handle_mail(d: &mut Dice) -> Vec<f32> {
     let pour = move |t: f32| bump(t, -0.02, peak, end);
     // The rings, in two sizes: the fine ones pour, the heavy ones chink.
     let fine = lowpass4(
-        &grains(d, end, 700.0, (2200.0, 5200.0), 0.004, pour),
+        &grains(d, end, 170.0, (1900.0, 4600.0), 0.009, pour),
         6000.0,
     );
     l.add(&fine, 0.0, 0.9);
-    let chinks = grains(d, end, 90.0, (1300.0, 2600.0), 0.012, pour);
+    let chinks = grains(d, end, 45.0, (1000.0, 2100.0), 0.02, pour);
     l.add(&chinks, 0.0, 0.75);
-    let heap = rub(d, end, 180.0, 1100.0, pour);
+    let heap = chafe(d, end, 260.0, &HIDE, pour);
     l.add(&heap, 0.0, 0.35);
     drive(&mut l.buf, 1.8);
     l.add(&pat(d, 210.0, 0.8), peak, 0.5);
@@ -120,7 +121,7 @@ pub(super) fn handle_leather(d: &mut Dice) -> Vec<f32> {
     shape(&mut creak, |t| bump(t, -0.02, 0.08, 0.2));
     l.add(&creak, 0.0, 0.6);
     l.add(
-        &rub(d, 0.3, 350.0, 4000.0, |t| bump(t, 0.0, 0.14, 0.3)),
+        &chafe(d, 0.3, 260.0, &HIDE, |t| bump(t, 0.0, 0.14, 0.3)),
         0.0,
         0.45,
     );
@@ -128,6 +129,7 @@ pub(super) fn handle_leather(d: &mut Dice) -> Vec<f32> {
     l.add(&snap(d, 0.0015, 900.0, 8000.0), slap, 0.4);
     l.add(&pat(d, 340.0, 0.4), slap, 0.9);
     l.add(&tick(d, 2100.0, 0.035), slap + d.range(0.08, 0.12), 0.4);
+    drive(&mut l.buf, 2.2);
     done(l)
 }
 
@@ -135,12 +137,12 @@ pub(super) fn handle_leather(d: &mut Dice) -> Vec<f32> {
 pub(super) fn handle_cloth(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
     let out = d.range(0.05, 0.08);
-    let shaken = rub(d, 0.2, 260.0, 3000.0, |t| bump(t, 0.0, out, 0.2));
+    let shaken = chafe(d, 0.2, 330.0, &CLOTH, |t| bump(t, 0.0, out, 0.2));
     l.add(&shaken, 0.0, 0.8);
     let at = d.range(0.13, 0.17);
-    let gathered = rub(d, 0.26, 200.0, 2000.0, |t| bump(t, 0.0, 0.05, 0.26));
+    let gathered = chafe(d, 0.26, 260.0, &CLOTH, |t| bump(t, 0.0, 0.05, 0.26));
     l.add(&gathered, at, 1.0);
-    drive(&mut l.buf, 1.6);
+    drive(&mut l.buf, 2.4);
     l.add(&pat(d, 170.0, 0.7), at + 0.03, 0.4);
     done(l)
 }
@@ -174,7 +176,7 @@ pub(super) fn handle_wood(d: &mut Dice) -> Vec<f32> {
     l.add(&pat(d, 420.0, 0.2), 0.0, 0.6);
     let at = d.range(0.07, 0.11);
     let f = d.range(280.0, 340.0);
-    let mut knock = dull_knock(d, f, &super::materials::WOOD, 0.13, 0.0008, 6500.0);
+    let mut knock = dull_knock(d, f, &WOOD, 0.13, 0.0008, 6500.0);
     drive(&mut knock, 2.6);
     l.add(&knock, at, 1.0);
     l.add(&snap(d, 0.0012, 1200.0, 9000.0), at, 0.4);
@@ -243,53 +245,67 @@ pub(super) fn pack_open(d: &mut Dice) -> Vec<f32> {
     l.add(&tick(d, 2300.0, 0.04), d.range(0.03, 0.045), 0.5);
     l.add(&pat(d, 300.0, 0.3), 0.012, 0.5);
     let at = d.range(0.07, 0.1);
-    let flap = rub(d, 0.34, 350.0, 4200.0, |t| bump(t, 0.0, 0.08, 0.34));
+    let flap = chafe(d, 0.34, 240.0, &HIDE, |t| bump(t, 0.0, 0.08, 0.34));
     l.add(&flap, at, 0.8);
     let mut creak = groan(d, 0.18, 70.0, 120.0, &[(420.0, 3.5), (900.0, 4.0)]);
     shape(&mut creak, |t| bump(t, 0.0, 0.08, 0.18));
     l.add(&creak, at, 0.35);
     l.add(&pat(d, 260.0, 0.5), at + d.range(0.1, 0.13), 0.6);
+    drive(&mut l.buf, 2.4);
     done(l)
 }
 
 /// The pack shut again: the flap let fall, and the buckle after it.
 pub(super) fn pack_close(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
-    let flap = rub(d, 0.2, 320.0, 3600.0, |t| bump(t, 0.0, 0.06, 0.2));
+    let flap = chafe(d, 0.2, 240.0, &HIDE, |t| bump(t, 0.0, 0.06, 0.2));
     l.add(&flap, 0.0, 0.7);
     let at = d.range(0.05, 0.07);
     l.add(&pat(d, 240.0, 0.6), at, 0.9);
     l.add(&tick(d, 1500.0, 0.045), at + d.range(0.1, 0.13), 0.55);
+    drive(&mut l.buf, 2.4);
     done(l)
 }
 
-/// The choice moving on a screen: a fingertip on leather, hardly there.
+/// The choice moving on a screen: a fingernail on an iron stud, hardly
+/// there. Several small modes and no one note, so that it never plinks.
 pub(super) fn ui_move(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
-    let f = d.range(430.0, 500.0);
-    l.add(
-        &dull_knock(d, f, &[1.0, 1.7], 0.05, 0.002, 1800.0),
-        0.0,
-        1.0,
-    );
-    l.add(
-        &rub(d, 0.04, 400.0, 2000.0, |t| ad(t, 0.002, 0.008)),
-        0.0,
-        0.3,
-    );
+    let hit = tap(d, 0.0008, 5000.0);
+    let f = d.range(620.0, 720.0);
+    l.add(&solid(d, &hit, f, &[1.0, 1.7, 2.6], 0.04, 5000.0), 0.0, 1.0);
+    l.add(&dull_knock(d, 210.0, &WOOD, 0.05, 0.002, 1500.0), 0.0, 0.5);
+    drive(&mut l.buf, 3.0);
     done(l)
 }
 
-/// Something chosen on a screen: a knuckle on a solid board.
+/// Something chosen on a screen: a small iron latch dropping home on old
+/// oak. The tongue touches, then falls; the board answers under it, and the
+/// iron shivers a moment after.
 pub(super) fn ui_press(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
-    let f = d.range(330.0, 370.0);
-    let mut knock = dull_knock(d, f, &super::materials::WOOD, 0.09, 0.0012, 4000.0);
-    drive(&mut knock, 2.4);
-    l.add(&knock, 0.0, 1.0);
-    l.add(&low_thump(d, 130.0, 85.0, 0.018), 0.0, 0.2);
-    l.add(&snap(d, 0.001, 800.0, 5000.0), 0.0, 0.2);
+    let base = d.range(540.0, 600.0);
+    l.add(&latch(d, base * 1.5, 0.05), 0.0, 0.35);
+    let home = d.range(0.026, 0.034);
+    l.add(&latch(d, base, 0.13), home, 1.0);
+    let hit = tap(d, 0.0015, 4500.0);
+    let board = d.range(125.0, 145.0);
+    l.add(&solid(d, &hit, board, &WOOD, 0.16, 3500.0), home, 1.0);
+    l.add(&low_thump(d, 170.0, 75.0, 0.025), home, 0.35);
+    l.add(
+        &latch(d, base * 1.25, 0.05),
+        home + d.range(0.045, 0.06),
+        0.16,
+    );
+    drive(&mut l.buf, 2.8);
     done(l)
+}
+
+/// A piece of old iron, small and thick, knocking on something: dark, with
+/// no ring to speak of.
+fn latch(d: &mut Dice, freq: f32, t60: f32) -> Vec<f32> {
+    let hit = tap(d, 0.0009, 6500.0);
+    solid(d, &hit, freq, &[1.0, 1.59, 2.3, 3.5], t60, 6500.0)
 }
 
 // ----- rare finds ------------------------------------------------------------------

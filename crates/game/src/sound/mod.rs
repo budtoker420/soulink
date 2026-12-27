@@ -2338,6 +2338,20 @@ impl Sfx {
         self.play_heard(cue, heard);
     }
 
+    /// Plays `cue` in the ears and not in the room: the hands on a screen,
+    /// the heart. A screen that echoes off dungeon walls is an airy thing.
+    pub fn play_close(&mut self, cue: Cue) {
+        self.play_heard(
+            cue,
+            Heard {
+                gain: 1.0,
+                pan: 0.0,
+                cutoff: 20_000.0,
+                reverb: 0.0,
+            },
+        );
+    }
+
     /// Plays `cue` heard as `heard`, wherever it says it is.
     pub fn play_heard(&mut self, cue: Cue, heard: Heard) {
         if !self.ready() {
@@ -2411,12 +2425,7 @@ impl Sfx {
             self.play(cue, listener, false);
         }
         if let Some(cue) = self.heartbeat(body.health, dt) {
-            // In the ears and not in the room.
-            let heard = Heard {
-                reverb: 0.0,
-                ..place(listener, None, false)
-            };
-            self.play_heard(cue, heard);
+            self.play_close(cue);
         }
     }
 
