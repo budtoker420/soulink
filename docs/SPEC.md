@@ -2764,7 +2764,7 @@ once, and leaves the character stronger for some minutes after.
   merchant's and the trainer's; before a run, the characters screen and the
   class screen (sections 4.7 and 4.6), which have the picture to themselves.
   In a window under 1280 x 720 the inventory and character screens are
-  shrunk to fit it.
+  shrunk to fit it, and the pause screen where its panel does not fit.
   The death
   screen says the level reached and the coin that passes on, and Enter on
   it leads to the class screen. Over a character made without permadeath

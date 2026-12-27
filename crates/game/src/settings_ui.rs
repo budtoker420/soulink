@@ -28,7 +28,7 @@
 
 use std::cell::Cell;
 
-use engine::{Color, FrameCap, InputState, KeyCode, MouseButton, Ui, glam::Vec2};
+use engine::{Color, FrameCap, InputState, KeyCode, MouseButton, Ui, glam::Vec2, ui::fitted};
 
 use crate::{
     hud::{self, Lettering},
@@ -212,6 +212,9 @@ const DESIGN_H: f32 = 720.0;
 /// The panel, centred on the design: its height is what the rows, the
 /// hints and the line on saving take.
 const PANEL: (f32, f32, f32, f32) = (360.0, 61.0, 560.0, 598.0);
+/// The least the screen is laid out at, the panel and a little air round it:
+/// in a smaller window it is all shrunk to fit.
+const LEAST: (u32, u32) = (PANEL.2 as u32 + 16, PANEL.3 as u32 + 16);
 /// The blood-red rule under the heading.
 const RULE_Y: f32 = PANEL.1 + 62.0;
 const ROW_X: f32 = 392.0;
@@ -538,13 +541,14 @@ impl PauseMenu {
             out.resume = true;
             return out;
         }
-        let (w, h) = self.screen_size.get();
+        let ((w, h), shrunk) = fitted(self.screen_size.get(), LEAST);
         let layout = PauseLayout::new(w, h);
+        let mouse = input.cursor.map(|c| c / shrunk);
 
         // A drag in progress follows the cursor until the button is let go.
         if let Some(row) = self.dragging {
             if input.mouse_down {
-                if let Some(c) = input.cursor {
+                if let Some(c) = mouse {
                     out.changed |= set_from_slider(row, s, layout.slider_t(row, c.x));
                 }
             } else {
@@ -554,7 +558,7 @@ impl PauseMenu {
 
         // Moving the mouse over a row picks it; a still mouse leaves the
         // keyboard's choice alone.
-        let under = input.cursor.and_then(|c| layout.hit(c));
+        let under = mouse.and_then(|c| layout.hit(c));
         if input.cursor != self.cursor
             && self.dragging.is_none()
             && let Some(hit) = under
@@ -640,6 +644,11 @@ impl PauseMenu {
     /// Draws the screen over whatever is already in `ui`.
     pub fn draw(&self, ui: &mut Ui, s: &Settings) {
         self.screen_size.set(ui.size());
+        ui.at_least(LEAST, |ui| self.draw_whole(ui, s));
+    }
+
+    /// [`PauseMenu::draw`], where there is the room for it.
+    fn draw_whole(&self, ui: &mut Ui, s: &Settings) {
         let l = PauseLayout::new(ui.width(), ui.height());
         let k = l.k;
         let t = |n: u32| n * k as u32;
@@ -1459,6 +1468,54 @@ mod tests {
             for row in Row::ALL {
                 assert!(!value_text(row, &s).contains("987"), "{row:?}");
             }
+        }
+    }
+
+    #[test]
+    fn in_a_small_window_it_is_shrunk_to_fit_and_the_mouse_still_finds_it() {
+        // Left as it is wherever the panel fits.
+        for size in [(1024, 700), (1280, 720), (2560, 1440), LEAST] {
+            assert_eq!(fitted(size, LEAST), (size, 1.0));
+        }
+        for size in [(1024, 576), (800, 500), (640, 400), (300, 900)] {
+            let ((w, h), k) = fitted(size, LEAST);
+            let l = PauseLayout::new(w, h);
+            let screen = Rect::new(0.0, 0.0, w as f32, h as f32);
+            assert!(screen.encloses(&l.panel.inset(-7.0)), "{size:?}");
+            let off = l.panel.center() - screen.center();
+            assert!(off.abs().max_element() <= 1.0, "{size:?}: {off}");
+
+            let (mut m, mut s) = (menu(), Settings::default());
+            m.draw(&mut Ui::new(size.0, size.1), &s);
+            let at = |p: Vec2| keys(|i| i.cursor = Some(p * k));
+            let press = |p: Vec2| PauseInput {
+                click: true,
+                mouse_down: true,
+                ..at(p)
+            };
+            for row in Row::ALL {
+                tick(&mut m, &mut s, at(l.row(row).center()));
+                assert_eq!(m.selected(), row, "{size:?}");
+            }
+            let [_, up] = l.arrows(Row::FrameRate).unwrap();
+            tick(&mut m, &mut s, press(up.center()));
+            assert_eq!(s.fps, FrameCap::Fps(30), "{size:?}");
+            // A slider follows the mouse, off its row and past its ends too.
+            let track = l.track(Row::Volume).unwrap();
+            let along = |t: f32| Vec2::new(track.x + track.w * t, track.center().y);
+            tick(&mut m, &mut s, press(along(0.25)));
+            assert_eq!(s.volume, 25, "{size:?}");
+            for (t, volume) in [(0.6, 60), (1.5, 100), (-0.5, 0)] {
+                let drag = PauseInput {
+                    mouse_down: true,
+                    ..at(along(t) - Vec2::new(0.0, 100.0))
+                };
+                tick(&mut m, &mut s, drag);
+                assert_eq!(s.volume, volume, "{size:?}");
+            }
+            tick(&mut m, &mut s, at(along(0.0)));
+            let out = tick(&mut m, &mut s, press(l.row(Row::Quit).center()));
+            assert!(out.quit, "{size:?}");
         }
     }
 
