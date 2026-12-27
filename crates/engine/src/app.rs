@@ -55,7 +55,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use anyhow::{Context, Result, anyhow, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use glam::Vec2;
 use winit::{
     application::ApplicationHandler,
@@ -230,8 +230,7 @@ struct WindowState {
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
     gpu: Gpu,
-    /// Why the GPU was lost, once it has been.
-    lost: Arc<OnceLock<String>>,
+    faults: Faults,
     renderer: Renderer,
     /// Zero-size (minimised) windows cannot have a configured surface.
     minimised: bool,
@@ -282,14 +281,29 @@ fn fullscreen_mode(fullscreen: bool) -> Option<Fullscreen> {
     fullscreen.then_some(Fullscreen::Borderless(None))
 }
 
-/// Where it is written why `gpu` was lost, if it ever is.
-fn watch_for_loss(gpu: &Gpu) -> Arc<OnceLock<String>> {
-    let lost = Arc::new(OnceLock::new());
-    let told = lost.clone();
-    gpu.device.set_device_lost_callback(move |_, why| {
-        let _ = told.set(why);
-    });
-    lost
+/// What has gone wrong with a GPU, written as it happens.
+#[derive(Clone, Default)]
+struct Faults {
+    /// Why the GPU was lost, once it has been.
+    lost: Arc<OnceLock<String>>,
+    /// The first error it gave (out of memory, say). Left to itself wgpu
+    /// panics on one, and the game would never hear that it is closing.
+    error: Arc<OnceLock<String>>,
+}
+
+impl Faults {
+    fn watch(gpu: &Gpu) -> Self {
+        let faults = Self::default();
+        let Self { lost, error } = faults.clone();
+        gpu.device.set_device_lost_callback(move |_, why| {
+            let _ = lost.set(why);
+        });
+        gpu.device
+            .on_uncaptured_error(Arc::new(move |e: wgpu::Error| {
+                let _ = error.set(e.to_string());
+            }));
+        faults
+    }
 }
 
 /// The present mode for a frame cap: a numeric cap or none at all must not
@@ -373,7 +387,7 @@ impl<G: Game> App<G> {
             .create_surface(window.clone())
             .context("creating the surface")?;
         let gpu = Gpu::new(instance, Some(&surface))?;
-        let lost = watch_for_loss(&gpu);
+        let faults = Faults::watch(&gpu);
 
         let size = window.inner_size();
         let caps = surface.get_capabilities(&gpu.adapter);
@@ -406,7 +420,7 @@ impl<G: Game> App<G> {
             surface,
             config,
             gpu,
-            lost,
+            faults,
             renderer,
             minimised,
             retry_at: None,
@@ -419,10 +433,10 @@ impl<G: Game> App<G> {
     /// Opens the GPU afresh if it was lost, which nothing drawn since would
     /// show for. One lost again before it has drawn a frame is given up on.
     fn regain_gpu(&mut self) -> Result<()> {
-        let Some(old) = self.state.take_if(|state| state.lost.get().is_some()) else {
+        let Some(old) = self.state.take_if(|s| s.faults.lost.get().is_some()) else {
             return Ok(());
         };
-        let why = old.lost.get().cloned().unwrap_or_default();
+        let why = old.faults.lost.get().cloned().unwrap_or_default();
         ensure!(old.presented, "the graphics card stopped working ({why})");
         eprintln!("the graphics card was lost ({why}); opening it again");
         let (window, shown) = (old.window.clone(), old.shown);
@@ -644,6 +658,9 @@ impl<G: Game> App<G> {
         let Some(state) = &mut self.state else {
             return Ok(());
         };
+        if let Some(e) = state.faults.error.get() {
+            bail!("the graphics card could not go on: {e}");
+        }
         if state.minimised {
             // Don't simulate while minimised; resume without a catch-up burst.
             self.timestep.reset();
@@ -948,10 +965,10 @@ mod tests {
         }
     }
 
-    /// `cargo test -p engine a_lost_gpu -- --ignored`.
+    /// `cargo test -p engine a_gpu_s_errors -- --ignored`.
     #[test]
     #[ignore = "needs a GPU"]
-    fn a_lost_gpu_is_noticed() {
+    fn a_gpu_s_errors_and_its_loss_are_noticed() {
         let gpu = match Gpu::new(Gpu::new_instance(), None) {
             Ok(g) => g,
             Err(e) => {
@@ -959,8 +976,16 @@ mod tests {
                 return;
             }
         };
-        let lost = watch_for_loss(&gpu);
+        let Faults { lost, error } = Faults::watch(&gpu);
         let _ = gpu.device.poll(wgpu::PollType::Poll);
+        assert_eq!((lost.get(), error.get()), (None, None));
+        let _ = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: u64::MAX,
+            usage: wgpu::BufferUsages::VERTEX,
+            mapped_at_creation: false,
+        });
+        assert!(error.get().is_some(), "and no panic");
         assert_eq!(lost.get(), None);
         gpu.device.destroy();
         let _ = gpu.device.poll(wgpu::PollType::Poll);
