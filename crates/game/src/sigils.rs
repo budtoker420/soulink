@@ -473,7 +473,8 @@ impl Sigil {
         let best = letters().max_by_key(|&l| vivid(l)).and_then(ink);
         let c = best.unwrap_or([u8::MAX; 3]).map(u32::from);
         let most = c.into_iter().max().unwrap_or(0).max(1);
-        c.into_iter().fold(0, |all, v| all << 8 | v * LIT / most)
+        c.into_iter()
+            .fold(0, |all, v| (all << 8) | (v * LIT / most))
     }
 }
 
@@ -3237,11 +3238,11 @@ mod tests {
     #[test]
     fn a_passive_works_in_a_colour_of_its_picture() {
         for sigil in Sigil::ALL {
-            let c = [16, 8, 0].map(|by| (sigil.light() >> by & 0xff) as i32);
+            let c = [16, 8, 0].map(|by| ((sigil.light() >> by) & 0xff) as i32);
             assert_eq!(c.into_iter().max(), Some(LIT as i32), "{sigil:?}");
         }
         // Blood is red, frost blue and poison green.
-        let of = |sigil: Sigil| [16, 8, 0].map(|by| sigil.light() >> by & 0xff);
+        let of = |sigil: Sigil| [16, 8, 0].map(|by| (sigil.light() >> by) & 0xff);
         let [r, g, b] = of(Sigil::BloodPrice);
         assert!(r > 2 * g && r > 2 * b);
         let [r, g, b] = of(Sigil::DeepFreeze);

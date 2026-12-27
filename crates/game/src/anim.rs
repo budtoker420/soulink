@@ -4583,9 +4583,11 @@ mod tests {
         bled.ails.dose(Lasting::Bleed, 2.0);
         let red = tint(&bled);
         assert!(red.x > 1.4 * red.y && red.x < 1.0, "{red}");
-        // A blow still flashes brighter on either, and each is told from
-        // poison and from a mark at a glance.
-        assert!(HURT_TINT.x > BLEED_TINT.x && HURT_TINT.y < BLEED_TINT.y);
+        // A blow still flashes over it, and each is told from poison and
+        // from a mark at a glance.
+        let mut hurt = bled.clone();
+        hurt.hurt = HURT_TIME;
+        assert_eq!(tint(&hurt), HURT_TINT);
         for (a, b) in [
             (BLEED_TINT, POISON_TINT),
             (BLEED_TINT, MARK_TINT),
