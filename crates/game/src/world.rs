@@ -255,6 +255,16 @@ pub struct World {
     pub(crate) move_wait: f32,
 }
 
+/// What a foot at `pos` on `floor` comes down on, in the run with `seed`.
+fn ground_at(floor: &Floor, town: bool, seed: u64, pos: Vec2) -> crate::sound::Ground {
+    if town {
+        return crate::sound::Ground::Cobbles;
+    }
+    let room = floor.room_index_at(pos.x as u32, pos.y as u32);
+    let theme = room.map(|i| decor::themes(floor, seed)[i]);
+    crate::sound::Ground::of(&crate::strata::finish(floor.depth, theme))
+}
+
 impl World {
     /// Starts on the floor `run` has reached, at its entrance.
     #[cfg(test)]
@@ -1085,14 +1095,7 @@ impl World {
             .charging(self.combat.fighter.charge().is_some(), me);
         let (town, seed) = (self.town.is_some(), self.run.seed);
         let inventory = &self.character.inventory;
-        let ground = || {
-            if town {
-                return crate::sound::Ground::Cobbles;
-            }
-            let room = floor.room_index_at(me.pos.x as u32, me.pos.y as u32);
-            let theme = room.map(|i| decor::themes(floor, seed)[i]);
-            crate::sound::Ground::of(&crate::strata::finish(floor.depth, theme))
-        };
+        let ground = || ground_at(floor, town, seed, me.pos);
         let body = crate::sound::Body {
             walked,
             ground: &ground,
@@ -2737,6 +2740,34 @@ mod tests {
         let player = Player::new(Vec2::new(3.5, 4.5), 0.0);
         let f = frame_params(&player, 1.0, 0.0, 1.0, None);
         assert_eq!(f.camera.position, Vec3::new(3.5, EYE_HEIGHT, 4.5));
+    }
+
+    #[test]
+    fn a_foot_lands_on_what_the_floor_is_laid_with() {
+        use crate::{sound::Ground::*, strata::Stratum};
+        for stratum in Stratum::ALL {
+            let depth = (1..100).find(|&d| Stratum::at(d) == stratum).unwrap();
+            let mut heard = Vec::new();
+            for seed in 1..=6 {
+                let floor = Run::at_depth(seed, depth).generate_floor();
+                for room in &floor.rooms {
+                    let at = centre(room.center());
+                    heard.push(ground_at(&floor, false, seed, at));
+                    assert_eq!(ground_at(&floor, true, seed, at), Cobbles);
+                }
+            }
+            let most = [Stone, Boards, Grit, Cinder, Cobbles]
+                .into_iter()
+                .max_by_key(|g| heard.iter().filter(|h| *h == g).count());
+            let laid = match stratum {
+                Stratum::Cellars | Stratum::Crypt => Stone,
+                Stratum::Caves => Grit,
+                Stratum::BurningDeep => Cinder,
+            };
+            assert_eq!(most, Some(laid), "{stratum:?}: {heard:?}");
+            // Rooms people lived in are boarded, wherever they are.
+            assert!(heard.contains(&Boards), "{stratum:?}: {heard:?}");
+        }
     }
 
     #[test]
