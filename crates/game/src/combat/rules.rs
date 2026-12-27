@@ -1034,7 +1034,6 @@ impl Combat {
         damage: f32,
         events: &mut Vec<Event>,
     ) {
-        events.push(Event::Blast { pos: at, radius });
         for i in 0..self.enemies.len() {
             let e = &self.enemies[i];
             if !e.is_alive()
@@ -1051,6 +1050,7 @@ impl Combat {
             };
             self.strike_and_reap(grid, i, blow, events);
         }
+        events.push(Event::Blast { pos: at, radius });
     }
 }
 

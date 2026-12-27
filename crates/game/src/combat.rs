@@ -3054,7 +3054,8 @@ pub enum Event {
         sigil: crate::sigils::Sigil,
         pos: Option<Vec2>,
     },
-    /// A blast a passive set off, this wide.
+    /// A blast a passive set off, this wide. An [`Event::Struck`] for each
+    /// enemy it caught comes before it.
     Blast {
         pos: Vec2,
         radius: f32,
@@ -3382,7 +3383,8 @@ pub enum Event {
         pos: Vec2,
     },
     /// What a skill left behind it has run out or been used up: Iron Body's
-    /// few breaths, Second Nature's while, a Shadowstep's moment unseen.
+    /// few breaths, Second Nature's while, a Shadowstep's moment unseen. And
+    /// a Nova's blast has struck the last of those it caught.
     SkillEnded {
         skill: Skill,
     },
@@ -4956,6 +4958,7 @@ impl Combat {
                 // one that caught nobody is no miss.
                 if caught {
                     self.fighter.flurry_hit(events);
+                    events.push(Event::SkillEnded { skill });
                 }
                 for i in 0..self.props.len() {
                     let prop = &self.props[i];

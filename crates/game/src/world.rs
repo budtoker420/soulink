@@ -2196,14 +2196,16 @@ impl World {
 }
 
 /// Whether the death reported at `index` of `events` was by magic: of all
-/// that can deal one, only a bolt, or its blast, is.
+/// that can deal one, only a bolt, or its blast, is, and a Nova, and the
+/// blast of a passive.
 pub fn slain_by_magic(events: &[Event], index: usize) -> bool {
     slain_by(events, index) == Some(ShotKind::Bolt)
 }
 
 /// The kind of shot that dealt the death reported at `index` of `events`,
 /// or nothing if a swing did. The blow that dealt it is the next swing or
-/// shot to be reported (see [`Event::Struck`]).
+/// shot to be reported (see [`Event::Struck`]), a blast that is no bolt's
+/// counting as one.
 pub fn slain_by(events: &[Event], index: usize) -> Option<ShotKind> {
     events
         .iter()
@@ -2211,6 +2213,10 @@ pub fn slain_by(events: &[Event], index: usize) -> Option<ShotKind> {
         .find_map(|e| match e {
             Event::SwingHit { .. } | Event::SwingMissed => Some(None),
             Event::ShotHit { kind, .. } | Event::ShotSpent { kind, .. } => Some(Some(*kind)),
+            Event::Blast { .. }
+            | Event::SkillEnded {
+                skill: crate::skills::Skill::Nova,
+            } => Some(Some(ShotKind::Bolt)),
             _ => None,
         })
         .flatten()

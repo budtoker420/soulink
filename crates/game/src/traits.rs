@@ -1798,6 +1798,26 @@ mod in_the_world {
     }
 
     #[test]
+    fn powersurge_takes_a_kill_by_a_nova() {
+        use crate::skills::Skill;
+        let (mut world, enemy) = world(Class::Mage, Trait::Powersurge);
+        let at = |off: Vec2| Enemy {
+            pos: world.player.pos + off,
+            prev_pos: world.player.pos + off,
+            health: 1.0,
+            ..enemy.clone()
+        };
+        world.combat.enemies = vec![at(Vec2::new(0.0, -0.8)), at(Vec2::new(0.0, 0.8))];
+        let fighter = &mut world.combat.fighter;
+        fighter.learn([Some(Skill::Nova), None]);
+        fighter.mana = fighter.max_mana;
+        press(&mut world, crate::world::SKILL_KEYS[0]);
+        wait(&mut world, 0.5);
+        assert_eq!(world.kills, 2);
+        assert_eq!(world.character.trait_state.surges, 2);
+    }
+
+    #[test]
     fn only_a_bolt_s_kill_is_by_magic() {
         let died = Event::EnemyDied {
             kind: EnemyKind::Skeleton,
