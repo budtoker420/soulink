@@ -22,15 +22,14 @@
 //! or the line counts for nothing. It is set in the file only, never on a
 //! screen, and written back only when there is one.
 //!
-//! The file lives in the user's config folder, found from the environment
-//! when the game starts ([`default_path`]). Reading it never fails: a
+//! The file lives beside the game's executable ([`default_path`]), with the
+//! saves in a folder next to it. Reading it never fails: a
 //! missing or unreadable file is the defaults, unknown keys are ignored, a
 //! value out of range is clamped and one that makes no sense is the
 //! default. Writing it never stops the game either; a failure is reported
 //! on stderr and play goes on.
 
 use std::{
-    ffi::OsString,
     fs::File,
     io::{self, Write},
     path::{Path, PathBuf},
@@ -67,13 +66,12 @@ pub const SENSITIVITY_STEP: f32 = 0.05;
 /// The most the volume goes up to, in percent.
 pub const VOLUME_MAX: u32 = 100;
 
-/// The folder and file name the settings are kept under.
-const APP_DIR: &str = "Soulink";
-const XDG_APP_DIR: &str = "soulink";
-/// The folder up to 0.4.0, when the game was called Dungeon Engine.
-const OLD_APP_DIR: &str = "Dungeon Engine";
-const OLD_XDG_APP_DIR: &str = "dungeon-engine";
 const FILE_NAME: &str = "settings.cfg";
+/// The folder the saves are in, beside the settings file.
+pub const SAVES_FOLDER: &str = "saves";
+/// Where in `%APPDATA%` both were kept before, the latest first: 0.4.0 and
+/// older were called Dungeon Engine.
+const OLD_FOLDERS: [&str; 2] = ["Soulink", "Dungeon Engine"];
 
 const KEY_FPS: &str = "fps_cap";
 const KEY_SCREEN_LINES: &str = "screen_lines";
@@ -370,68 +368,75 @@ pub fn volume_gain(percent: u32) -> f32 {
     x.powf(1.0 / 0.6)
 }
 
-/// Where the settings file goes for this user: their config folder as the
-/// environment gives it (`%APPDATA%\Soulink` on Windows,
-/// `$XDG_CONFIG_HOME/soulink` or `~/.config/soulink` elsewhere), or beside
-/// the game's executable if there is none. Moves the folder there from the
-/// game's old name first, if need be. Worked out once, so the settings and
-/// the saves always share a folder.
+/// Where the settings file goes: beside the game's executable. What was kept
+/// in `%APPDATA%` before is copied there first, if need be. Worked out once,
+/// so the settings and the saves always share a folder.
 pub fn default_path() -> Option<PathBuf> {
     static PATH: OnceLock<Option<PathBuf>> = OnceLock::new();
     PATH.get_or_init(|| {
-        let old = if cfg!(windows) {
-            OLD_APP_DIR
-        } else {
-            OLD_XDG_APP_DIR
-        };
-        config_path(cfg!(windows), |key| std::env::var_os(key))
-            .map(|file| bring_over(file, old))
-            .or_else(|| {
-                std::env::current_exe()
-                    .ok()
-                    .and_then(|exe| exe.parent().map(|dir| dir.join(FILE_NAME)))
-            })
+        let exe = std::env::current_exe().ok()?;
+        let roaming = std::env::var_os("APPDATA").map(PathBuf::from);
+        Some(bring_over(exe.parent()?, roaming.as_deref()))
     })
     .clone()
 }
 
-/// Renames the folder called `old` beside the one `file` goes in to that
-/// one, with the settings and saves in it, unless there is one already.
-/// Gives where the settings file then is: in the old folder still if it
-/// would not move, as when an older copy of the game has a save open.
-fn bring_over(file: PathBuf, old: &str) -> PathBuf {
-    let Some(dir) = file.parent() else {
-        return file;
-    };
-    let old = dir.with_file_name(old);
-    if dir.exists() || !old.is_dir() {
+/// Copies the settings and saves from their old folder in `roaming` to
+/// `dir`, unless `dir` has some already. The old ones are left as they were.
+/// Gives where the settings file then is: in the old folder still if the
+/// saves would not copy, and the next start tries again.
+fn bring_over(dir: &Path, roaming: Option<&Path>) -> PathBuf {
+    let file = dir.join(FILE_NAME);
+    let saves = dir.join(SAVES_FOLDER);
+    if file.exists() || saves.exists() {
         return file;
     }
-    match std::fs::rename(&old, dir) {
-        Err(e) if !dir.exists() => {
-            eprintln!("could not move the settings and saves to their new folder: {e}");
+    let old = roaming.and_then(|roaming| {
+        let mut folders = OLD_FOLDERS.iter().map(|name| roaming.join(name));
+        folders.find(|folder| folder.is_dir())
+    });
+    let Some(old) = old else {
+        return file;
+    };
+    match copy_saves(&old.join(SAVES_FOLDER), &saves) {
+        // Another copy of the game may have done it just before this one.
+        Err(e) if !saves.exists() => {
+            eprintln!("could not copy the saves to the game's folder: {e}");
             old.join(FILE_NAME)
         }
-        // Moved, by this copy of the game or by another just before it.
-        _ => file,
+        _ => {
+            let settings = old.join(FILE_NAME);
+            if settings.exists()
+                && let Err(e) = std::fs::copy(settings, &file)
+            {
+                eprintln!("could not copy the settings to the game's folder: {e}");
+            }
+            file
+        }
     }
 }
 
-/// The settings file under the config folder `env` points to, if any.
-/// Only absolute folders count: a relative one would land wherever the game
-/// happened to be started from.
-fn config_path(windows: bool, env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
-    let var = |key: &str| {
-        env(key)
-            .map(PathBuf::from)
-            .filter(|p| p.is_absolute() && !p.as_os_str().is_empty())
-    };
-    if windows {
-        return var("APPDATA").map(|dir| dir.join(APP_DIR).join(FILE_NAME));
-    }
-    var("XDG_CONFIG_HOME")
-        .or_else(|| var("HOME").map(|home| home.join(".config")))
-        .map(|dir| dir.join(XDG_APP_DIR).join(FILE_NAME))
+/// Copies the saves in the folder `from`, if there is one, to a new folder
+/// `to`: all of them, or on any trouble none.
+fn copy_saves(from: &Path, to: &Path) -> io::Result<()> {
+    // Made under another name first, so that `to` is never there in part.
+    let scratch = to.with_extension(format!("{}.tmp", std::process::id()));
+    let copied = std::fs::create_dir(&scratch).and_then(|()| {
+        if from.is_dir() {
+            for entry in std::fs::read_dir(from)? {
+                let path = entry?.path();
+                // Not the locks and scratch files of a copy being played.
+                let kept = path.extension().is_some_and(|e| e == "sav" || e == "cfg");
+                if let Some(name) = path.file_name().filter(|_| kept) {
+                    std::fs::copy(&path, scratch.join(name))?;
+                }
+            }
+        }
+        std::fs::rename(&scratch, to)
+    });
+    copied.inspect_err(|_| {
+        let _ = std::fs::remove_dir_all(&scratch);
+    })
 }
 
 /// Reads the settings at `path`. Any trouble at all gives the defaults.
@@ -994,83 +999,47 @@ mod tests {
     }
 
     #[test]
-    fn the_config_folder_comes_from_the_environment() {
-        // Any absolute folder will do; the temp folder is one on every system.
-        let base = std::env::temp_dir();
-        let env = |pairs: Vec<(&'static str, OsString)>| {
-            move |key: &str| {
-                pairs
-                    .iter()
-                    .find(|(k, _)| *k == key)
-                    .map(|(_, v)| v.clone())
-            }
-        };
-        let abs = |sub: &str| base.join(sub).into_os_string();
-        let p = config_path(true, env(vec![("APPDATA", abs("roaming"))]));
-        assert_eq!(
-            p,
-            Some(base.join("roaming").join("Soulink").join("settings.cfg"))
-        );
-        let p = config_path(
-            false,
-            env(vec![("XDG_CONFIG_HOME", abs("cfg")), ("HOME", abs("home"))]),
-        );
-        assert_eq!(
-            p,
-            Some(base.join("cfg").join("soulink").join("settings.cfg"))
-        );
-        let home = base.join("home").join(".config").join("soulink");
-        let p = config_path(false, env(vec![("HOME", abs("home"))]));
-        assert_eq!(p, Some(home.join("settings.cfg")));
-        // A relative XDG folder is ignored.
-        let p = config_path(
-            false,
-            env(vec![
-                ("XDG_CONFIG_HOME", "rel".into()),
-                ("HOME", abs("home")),
-            ]),
-        );
-        assert_eq!(p, Some(home.join("settings.cfg")));
-        // Nothing set, or only relative or empty paths: no folder.
-        for windows in [true, false] {
-            assert_eq!(config_path(windows, env(vec![])), None);
-            let junk = vec![
-                ("APPDATA", OsString::from("rel")),
-                ("XDG_CONFIG_HOME", "rel".into()),
-                ("HOME", "".into()),
-            ];
-            assert_eq!(config_path(windows, env(junk)), None);
-        }
-    }
-
-    #[test]
-    fn the_folder_of_the_old_name_is_brought_over() {
-        let base = scratch_dir("old-name");
-        let (old, new) = (base.join(OLD_APP_DIR), base.join(APP_DIR));
-        let file = new.join(FILE_NAME);
-        let save = Path::new("saves").join("a.sav");
-        // Neither is there: the new one, not yet made.
-        assert_eq!(bring_over(file.clone(), OLD_APP_DIR), file);
-        assert!(!new.exists());
+    fn what_was_kept_in_appdata_is_copied_beside_the_game() {
+        let base = scratch_dir("bring-over");
+        let (dir, roaming) = (base.join("game"), base.join("roaming"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join(FILE_NAME);
+        let read = |path: PathBuf| std::fs::read_to_string(path).unwrap();
+        let count = || std::fs::read_dir(&dir).unwrap().count();
+        // Nothing was kept before: nothing is made.
+        assert_eq!(bring_over(&dir, None), file);
+        assert_eq!(bring_over(&dir, Some(&roaming)), file);
+        assert_eq!(count(), 0);
+        // The later of the two old folders is the one taken.
+        let [old, older] = OLD_FOLDERS.map(|name| roaming.join(name));
+        write_whole(&older.join(SAVES_FOLDER).join("z.sav"), "older").unwrap();
         write_whole(&old.join(FILE_NAME), "volume = 7").unwrap();
-        write_whole(&old.join(&save), "old").unwrap();
-        // Windows will not move a folder with a file open in it.
-        if cfg!(windows) {
-            let open = File::open(old.join(&save)).unwrap();
-            let stays = bring_over(file.clone(), OLD_APP_DIR);
-            assert_eq!(stays, old.join(FILE_NAME));
-            assert_eq!(load(&stays).volume, 7);
+        for name in ["a.sav", "carried.cfg", "a.lock", "a.sav.tmp"] {
+            write_whole(&old.join(SAVES_FOLDER).join(name), name).unwrap();
+        }
+        // A save that cannot be read: all stays where it was, for now.
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let mut alone = File::options();
+            alone.read(true).share_mode(0);
+            let open = alone.open(old.join(SAVES_FOLDER).join("a.sav")).unwrap();
+            assert_eq!(bring_over(&dir, Some(&roaming)), old.join(FILE_NAME));
+            assert_eq!(count(), 0, "nothing left half made");
             drop(open);
         }
-        assert_eq!(bring_over(file.clone(), OLD_APP_DIR), file);
-        assert!(!old.exists());
+        assert_eq!(bring_over(&dir, Some(&roaming)), file);
         assert_eq!(load(&file).volume, 7);
-        assert_eq!(std::fs::read_to_string(new.join(&save)).unwrap(), "old");
-        // Once there is a new one, an old one is left alone.
-        write_whole(&old.join(&save), "older").unwrap();
-        assert_eq!(bring_over(file.clone(), OLD_APP_DIR), file);
-        assert_eq!(std::fs::read_to_string(new.join(&save)).unwrap(), "old");
-        assert_eq!(std::fs::read_to_string(old.join(&save)).unwrap(), "older");
+        let saves = dir.join(SAVES_FOLDER);
+        assert_eq!(read(saves.join("a.sav")), "a.sav");
+        assert_eq!(read(saves.join("carried.cfg")), "carried.cfg");
+        assert_eq!(std::fs::read_dir(&saves).unwrap().count(), 2);
+        assert_eq!(count(), 2, "the settings and the saves");
+        // The old ones are still there, and are not copied over newer ones.
+        write_whole(&saves.join("a.sav"), "played on").unwrap();
+        assert_eq!(bring_over(&dir, Some(&roaming)), file);
+        assert_eq!(read(saves.join("a.sav")), "played on");
+        assert_eq!(read(old.join(SAVES_FOLDER).join("a.sav")), "a.sav");
         let _ = std::fs::remove_dir_all(&base);
     }
 
@@ -1106,7 +1075,7 @@ mod tests {
             .unwrap()
             .map(|e| e.unwrap().file_name())
             .collect();
-        assert_eq!(names, [OsString::from("settings.cfg")]);
+        assert_eq!(names, ["settings.cfg"]);
         // Something that is not a settings file at all reads as defaults.
         std::fs::write(&path, [0xffu8, 0xfe, 0x00, 0x80]).unwrap();
         assert_eq!(load(&path), Settings::default());

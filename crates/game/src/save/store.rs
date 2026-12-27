@@ -23,15 +23,16 @@ use super::{
     format::{Save, name_in},
     in_order,
 };
-use crate::items::Class;
+use crate::{
+    items::Class,
+    settings::{SAVES_FOLDER, default_path},
+};
 
 /// A saved character's file is its id and this.
 const EXTENSION: &str = ".sav";
 /// The file locked while a character is played is its id and this. It is
 /// not the save itself, which each saving puts a new file in the place of.
 const LOCK_EXTENSION: &str = ".lock";
-/// The folder the saves are in, inside the game's config folder.
-const FOLDER: &str = "saves";
 /// The file that holds the coin passed on, as a plain number.
 const CARRY_FILE: &str = "carried.cfg";
 /// The longest the game stands still for another copy to be done with the
@@ -103,11 +104,11 @@ impl Store {
     }
 
     /// The player's own saves: in a `saves` folder beside their settings
-    /// file ([`crate::settings::default_path`]), or in memory only if there
+    /// file ([`default_path`]), or in memory only if there
     /// is nowhere to keep them.
     pub fn user() -> Self {
-        crate::settings::default_path()
-            .and_then(|file| file.parent().map(|dir| dir.join(FOLDER)))
+        default_path()
+            .and_then(|file| file.parent().map(|dir| dir.join(SAVES_FOLDER)))
             .map_or_else(Self::default, Self::at)
     }
 

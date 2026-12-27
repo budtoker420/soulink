@@ -2945,19 +2945,22 @@ once, and leaves the character stronger for some minutes after.
   (`fps_cap`, `screen_lines`, `fullscreen`, `mouse_sensitivity`, `volume`,
   `discord_presence`; the screen lines as `native` or the number,
   fullscreen and Discord as `on` or `off`, read too as true, yes or 1 and
-  false, no or 0, in any case), in the user's config folder:
-  `%APPDATA%\Soulink` on Windows, `$XDG_CONFIG_HOME/soulink` or
-  `~/.config/soulink` elsewhere, else beside the executable. If there is
-  none by that name, a folder under the game's old name, Dungeon Engine, is
-  renamed to it at the first start, saves and all; if it cannot be renamed,
-  it is used where it is.
-  Written as each change is made, and a game left in fullscreen starts in
-  fullscreen. A missing or broken file is the defaults;
+  false, no or 0, in any case), in the folder of the executable, on every
+  system. Written as each change is made, and a game left in fullscreen
+  starts in fullscreen. A missing or broken file is the defaults;
   unknown keys are ignored and values out of range are clamped, and a
   number of screen lines that is not one of the choices is taken to the
   nearest. The headless runs (`--screenshot`, `--map`, `--sounds`,
   `--textures`) neither read nor write it; `--lines` gives a `--screenshot`
   run its number of screen lines.
+- With neither `settings.cfg` nor a `saves` folder beside the executable,
+  both are copied there at the start from `%APPDATA%\Soulink`, or failing
+  that from `%APPDATA%\Dungeon Engine`, where 0.4.0 and older keep them. The
+  old ones are left as they were, and the two go separate ways from then on.
+  If the saves cannot be copied, the old folder is used where it is, and the
+  next start tries again. With no old folder either, and the game's own not
+  one that can be written to, nothing is kept, and the game says "The game
+  could not be saved".
 - The file may also hold `discord_app_id`, a number: a Discord application
   id of the player's own (4.10). It is never shown or changed on a screen,
   and the line is written only while there is one. It must be a whole

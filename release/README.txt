@@ -100,9 +100,15 @@ A character played in 0.4.0 can still be opened in 0.3.0. One made with
 permadeath off should not be opened in 0.2.0: that version does not know of
 the switch, and death there is the end.
 
-Saves from when the game was called Dungeon Engine are moved across at the
-first start, with your settings. 0.4.0 and older look for them under the old
-name, and will not find them afterwards.
+Your saves are in the "saves" folder beside Soulink.exe, and your settings
+in settings.cfg. Delete the game's folder and they go with it. Keep the game
+somewhere you may write, not in Program Files, or it cannot save. To go on
+in a newer version, copy the "saves" folder and settings.cfg into its folder
+before you first start it.
+
+Saves from when the game was called Dungeon Engine are copied here at the
+first start, with your settings. The old ones stay as they were for 0.4.0
+and older, and what you do in one version does not show in the other.
 
 A save the game cannot read is listed last, in grey, with the reason. It is
 left alone unless you delete it there.

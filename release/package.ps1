@@ -29,6 +29,9 @@ if (-not $line) { throw 'no version in Cargo.toml' }
 $version = $line.Matches[0].Groups[1].Value
 $name = "Soulink-$version-windows-x64"
 if (-not $Out) { $Out = Join-Path $root 'target\package' }
+$stage = Join-Path $Out $name
+# It is deleted below, and the game keeps its saves beside itself.
+if (Test-Path (Join-Path $stage 'saves')) { throw "$stage has saves in it: move them out first" }
 
 # Every folder a source file may be read from, and what it is called
 # in the program. The longest are given last: the last that fits is used.
@@ -58,7 +61,6 @@ finally {
     Remove-Item Env:CARGO_ENCODED_RUSTFLAGS, Env:CARGO_TARGET_DIR -ErrorAction SilentlyContinue
 }
 
-$stage = Join-Path $Out $name
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Force $stage | Out-Null
 Copy-Item (Join-Path $build 'release\game.exe') (Join-Path $stage 'Soulink.exe')

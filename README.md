@@ -65,6 +65,16 @@ away.
 In the inventory, left click picks up and puts down, right click equips or
 uses, and Shift + right click (or X) drops.
 
+## Settings and saves
+
+Both are kept beside the program: `settings.cfg`, and a `saves` folder with a
+`.sav` file for each character. Run with cargo, that is `target/debug` or
+`target/release`, so **`cargo clean` deletes your saves**. Copy them out first.
+
+A game with neither beside it starts with a copy of what an older version kept
+in `%APPDATA%\Soulink` or `%APPDATA%\Dungeon Engine`, if there is any, and
+leaves the originals alone.
+
 ## If you would rather be told
 
 [docs/SPEC.md](docs/SPEC.md) is the whole design, every rule and number in it.
@@ -82,8 +92,7 @@ thing lives and what adding one takes.
 
 The game shows on your Discord profile what you are playing. The pause screen
 turns it off and on. To appear under a Discord application of your own, put its
-id in `settings.cfg` in `%APPDATA%\Soulink` as a line
-`discord_app_id = <the id>`. The game
-talks only to the Discord running on the same machine, and tells it where the
-character is and what they are at, their level and class, and how long the
-game has been open. No names, no seed.
+id in `settings.cfg`, beside the program, as a line
+`discord_app_id = <the id>`. The game talks only to the Discord running on the
+same machine, and tells it where the character is and what they are at, their
+level and class, and how long the game has been open. No names, no seed.

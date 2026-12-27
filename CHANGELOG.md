@@ -16,10 +16,14 @@ figures quoted are the ones in force when that day's work landed; the spec
   program is now `Soulink.exe`, where it was `DungeonEngine.exe`.
 - **The program has its icon**, the burning torch, in Explorer and on
   shortcuts. Only the game's window had it before.
-- **Your settings and saves move by themselves.** They are kept in
-  `%APPDATA%\Soulink`, and the folder under the old name is renamed to that
-  the first time the game starts. 0.4.0 and older look for them under the
-  old name, and will not find them afterwards.
+- **Your settings and saves are kept beside the game**, in `settings.cfg`
+  and a `saves` folder, where they were in `%APPDATA%\Dungeon Engine`. The
+  first time the game starts it copies them from there. The old ones are left
+  as they were for 0.4.0 and older, and what you do in one version no longer
+  shows in the other.
+- **Put the game somewhere you may write**, not in Program Files, or it has
+  nowhere to save. When you unpack a later version in a folder of its own,
+  copy `settings.cfg` and the `saves` folder across to it.
 
 ## 0.4.0, pre-alpha (27 December 2026)
 
