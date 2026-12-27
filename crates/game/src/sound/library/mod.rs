@@ -274,8 +274,8 @@ pub enum SoundId {
     HeaveTroll,
     /// A Cave Troll brought down: a groan, and a hill falling.
     DeathTroll,
-    /// The Swashbuckler's flintlock fired: a crack and a deep bang, and its
-    /// echo running off down the halls.
+    /// The Swashbuckler's flintlock fired: the pan, the crack of the charge,
+    /// and a boom that rolls on and runs off down the halls.
     Gunshot,
     /// The flintlock loaded again: its cock drawn back, two small clicks.
     FlintlockReady,

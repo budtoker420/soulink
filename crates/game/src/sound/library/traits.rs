@@ -112,39 +112,58 @@ pub(super) fn surge(d: &mut Dice) -> Vec<f32> {
     lowpass4(&l.buf, 4500.0)
 }
 
-/// Seconds the gunshot's echo takes to run off down the halls.
-const REPORT: f32 = 0.75;
+/// Seconds from the flint's strike to the charge going off, from that to the
+/// boom coming back off the room, and that the last of it takes to run off
+/// down the halls.
+const PAN: f32 = 0.018;
+const GAP: f32 = 0.03;
+const REPORT: f32 = 1.5;
 
-/// The flintlock fired: the crack of the powder, a deep bang falling away
-/// under it, and the report rolling off along the stone, darker as it goes.
+/// The flintlock fired: the priming spitting in the pan, the charge going
+/// off behind it, a breath of nothing, and then what makes it powder and not
+/// a slap: a boom that rolls on for a third of a second hardly under the
+/// blast itself, before the halls have the last of it.
 pub(super) fn gunshot(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
-    // The crack: a hard edge, all of the top there is.
-    let crack = samples(0.05);
-    let mut edge = band4(&noise(d, crack), 700.0, d.vary(4200.0, 0.08));
-    shape(&mut edge, |t| ad(t, 0.0006, 0.009));
-    l.add(&edge, 0.0, 0.9);
-    // The bang: the powder's body, and the thud of it in the chest.
-    let mut body = band4(&pink(d, samples(0.3)), 90.0, 1100.0);
-    shape(&mut body, |t| ad(t, 0.0015, 0.045));
-    l.add(&body, 0.0, 1.5);
-    let (f0, f1) = (d.vary(170.0, 0.06), d.vary(52.0, 0.06));
-    l.add(&heft(d, f1, f0, 0.07), 0.0, 1.0);
-    // The report: dark noise falling off, with two walls' answers in it.
-    let raw = pink(d, samples(REPORT));
-    let mut tail = sweep(
+    // The pan: flint on steel and a pinch of powder, all top.
+    let mut pan = band4(&noise(d, samples(PAN + 0.012)), 1800.0, 9000.0);
+    shape(&mut pan, |t| ad(t, 0.001, 0.009));
+    l.add(&pan, 0.0, 0.3);
+    // The charge: a hard edge, and the slam behind it, over at once.
+    l.add(&snap(d, 0.003, 500.0, 9000.0), PAN, 0.7);
+    let mut slam = band4(&pink(d, samples(0.06)), 70.0, 1500.0);
+    shape(&mut slam, |t| ad(t, 0.0015, 0.009));
+    drive(&mut slam, 2.5);
+    l.add(&slam, PAN, 1.0);
+    l.add(&heft(d, 80.0, 190.0, 0.007), PAN, 1.1);
+    // The boom: low noise that surges as it rolls, never two shots alike.
+    // Driven before it is shaped, or its first quiet moment would fill the gap.
+    let mut boom = band4(&brown(d, samples(REPORT)), 68.0, 420.0);
+    drive(&mut boom, 2.2);
+    let surge = wander(d, REPORT, 0.05);
+    let (full, gone) = (d.range(0.17, 0.21), d.range(0.1, 0.12));
+    for (i, x) in boom.iter_mut().enumerate() {
+        let t = time(i);
+        *x *= ad(t, 0.05, 1.2) * (-(t - full).max(0.0) / gone).exp() * (0.7 + 0.3 * surge[i]);
+    }
+    l.add(&boom, PAN + GAP, 0.8);
+    // The air torn open over it, darker as it goes: what a small speaker
+    // has of the boom.
+    let raw = pink(d, samples(0.6));
+    let mut tear = sweep(
         &raw,
         Shape::LowPass,
-        |t| 260.0 + 900.0 * (-t / 0.16).exp(),
+        |t| 420.0 + 3200.0 * (-t / 0.1).exp(),
         |_| 0.7,
     );
-    let (near, far) = (d.range(0.07, 0.09), d.range(0.17, 0.21));
-    let answer = |t: f32, attack, tau| ad(t.max(0.0), attack, tau);
-    shape(&mut tail, |t| {
-        ad(t, 0.02, 0.13) + 0.5 * answer(t - near, 0.006, 0.05) + 0.3 * answer(t - far, 0.01, 0.08)
-    });
-    l.add(&tail, 0.004, 0.5);
-    lowpass4(&l.buf, 6000.0)
+    shape(&mut tear, |t| ad(t, 0.03, 0.12));
+    l.add(&tear, PAN + GAP, 0.38);
+    // The report running off down the halls.
+    let mut halls = band4(&pink(d, samples(REPORT)), 130.0, 1100.0);
+    shape(&mut halls, |t| ad(t, 0.12, 0.36));
+    l.add(&halls, PAN + GAP, 0.22);
+    drive(&mut l.buf, 1.3);
+    lowpass4(&l.buf, 9000.0)
 }
 
 /// The flintlock loaded again: the cock drawn back over its two notches,
@@ -173,6 +192,7 @@ pub(super) fn flintlock_ready(d: &mut Dice) -> Vec<f32> {
 #[cfg(test)]
 mod tests {
     use super::super::{SoundId, mean};
+    use super::PAN;
     use crate::sound::{analysis::measure, dsp::samples};
 
     #[test]
@@ -214,17 +234,24 @@ mod tests {
     }
 
     #[test]
-    fn a_gunshot_is_a_crack_a_bang_and_its_echo() {
+    fn a_gunshot_is_a_pan_a_crack_and_a_boom_that_rolls_on() {
         let m = mean(SoundId::Gunshot);
-        assert!((0.4..=1.0).contains(&m.seconds), "{m:?}");
+        assert!((1.0..=1.6).contains(&m.seconds), "{m:?}");
         // Deep in the body, with an edge on it that does not hiss.
         assert!(m.low > 0.15 && m.high < 0.1, "{m:?}");
         for v in 0..SoundId::Gunshot.variants() {
             let s = SoundId::Gunshot.render(v);
             let rms = |a: f32, b: f32| measure(&s[samples(a)..samples(b)]).rms;
-            // All at once, and then the halls: heard, but far under it.
-            let (bang, echo) = (rms(0.0, 0.05), rms(0.15, 0.3));
-            assert!(bang > 4.0 * echo && echo > 0.01 * bang, "variant {v}");
+            let blast = rms(PAN, PAN + 0.02);
+            // The pan spits first, and small.
+            let pan = rms(0.0, 0.8 * PAN);
+            assert!(pan < 0.5 * blast && pan > 0.05 * blast, "variant {v}");
+            // Then a breath, and the boom comes up out of it and holds.
+            let (gap, boom) = (rms(PAN + 0.02, PAN + 0.035), rms(0.12, 0.25));
+            assert!(boom > 1.3 * gap && boom > 0.35 * blast, "variant {v}");
+            // The halls have the last of it, far under.
+            let halls = rms(0.7, 1.0);
+            assert!(halls < 0.1 * boom && halls > 0.001 * boom, "variant {v}");
         }
     }
 
