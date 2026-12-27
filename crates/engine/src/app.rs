@@ -89,7 +89,8 @@ const OPEN_WAIT: Duration = Duration::from_secs(1);
 #[derive(Debug, Clone)]
 pub struct AppConfig {
     pub title: String,
-    /// Initial window size in logical pixels.
+    /// Initial window size in logical pixels. On a monitor with no room for
+    /// that it opens smaller, down to this many real pixels.
     pub size: (u32, u32),
     /// Simulation ticks per second.
     pub tick_hz: f64,
@@ -306,6 +307,61 @@ impl Faults {
     }
 }
 
+/// Height of the Windows taskbar, in logical pixels.
+const TASKBAR: f64 = 48.0;
+
+/// Shrinks and moves a new window, asked for at `size` logical pixels, so
+/// that it is whole on its monitor. Left alone, 1280 x 720 at a scale of
+/// 150% is as big as a 1080p screen, and opens with its foot off the end.
+fn fit_to_monitor(window: &Window, size: (u32, u32)) {
+    let (Some(monitor), Ok(at)) = (window.current_monitor(), window.outer_position()) else {
+        return;
+    };
+    let (inner, outer) = (window.inner_size(), window.outer_size());
+    let (inner, at) = placed(
+        size,
+        window.scale_factor(),
+        PhysicalSize::new(outer.width - inner.width, outer.height - inner.height),
+        at,
+        (monitor.position(), monitor.size()),
+    );
+    let _ = window.request_inner_size(inner);
+    window.set_outer_position(at);
+}
+
+/// The size inside its frame, and the place, of a window put by the system
+/// at `at` on `monitor` (its corner and size), for [`fit_to_monitor`].
+/// `frame` is what the window's borders and title add to its size.
+fn placed(
+    size: (u32, u32),
+    scale: f64,
+    frame: PhysicalSize<u32>,
+    at: PhysicalPosition<i32>,
+    (corner, monitor): (PhysicalPosition<i32>, PhysicalSize<u32>),
+) -> (PhysicalSize<u32>, PhysicalPosition<i32>) {
+    let room = (
+        i64::from(monitor.width),
+        i64::from(monitor.height) - (TASKBAR * scale) as i64,
+    );
+    let most = |room: i64, frame: u32, size: u32| {
+        (room - i64::from(frame)) as f64 / f64::from(size.max(1))
+    };
+    let scale = scale
+        .min(most(room.0, frame.width, size.0))
+        .min(most(room.1, frame.height, size.1))
+        .max(1.0);
+    let inner = LogicalSize::new(size.0, size.1).to_physical::<u32>(scale);
+    let along = |at: i32, corner: i32, room: i64, long: u32| {
+        let last = i64::from(corner) + room - i64::from(long);
+        i64::from(at).min(last).max(i64::from(corner)) as i32
+    };
+    let at = PhysicalPosition::new(
+        along(at.x, corner.x, room.0, inner.width + frame.width),
+        along(at.y, corner.y, room.1, inner.height + frame.height),
+    );
+    (inner, at)
+}
+
 /// The present mode for a frame cap: a numeric cap or none at all must not
 /// wait for the display, or a cap above its refresh would mean nothing.
 fn present_mode(cap: FrameCap) -> wgpu::PresentMode {
@@ -361,7 +417,6 @@ impl<G: Game> App<G> {
             .with_title(self.config.title.clone())
             .with_visible(false)
             .with_inner_size(LogicalSize::new(self.config.size.0, self.config.size.1))
-            .with_fullscreen(fullscreen_mode(self.fullscreen))
             .with_window_icon(icon.clone());
         // Windows keeps a second, larger icon for the taskbar and Alt+Tab.
         #[cfg(windows)]
@@ -374,6 +429,8 @@ impl<G: Game> App<G> {
                 .create_window(attrs)
                 .context("creating the window")?,
         );
+        fit_to_monitor(&window, self.config.size);
+        window.set_fullscreen(fullscreen_mode(self.fullscreen));
         self.state = Some(self.open_gpu(window)?);
         // The cursor is grabbed when the window is shown: grabbed now it
         // would be held by a window nobody can see.
@@ -996,6 +1053,52 @@ mod tests {
     fn fullscreen_is_borderless_on_the_window_s_own_monitor() {
         assert_eq!(fullscreen_mode(false), None);
         assert_eq!(fullscreen_mode(true), Some(Fullscreen::Borderless(None)));
+    }
+
+    #[test]
+    fn a_new_window_is_whole_on_its_monitor() {
+        // The frame of a Windows 11 window, by the scale of the display.
+        let frame = |scale: f64| PhysicalSize::new((16.0 * scale) as u32, (39.0 * scale) as u32);
+        for (w, h, scale) in [
+            (1920, 1080, 1.0),
+            (1920, 1080, 1.25),
+            (1920, 1080, 1.5),
+            (2560, 1440, 2.0),
+            (3840, 2160, 3.0),
+            (3440, 1440, 1.0),
+        ] {
+            let monitor = (
+                PhysicalPosition::new(-w, 40),
+                PhysicalSize::new(w as u32, h as u32),
+            );
+            let at = PhysicalPosition::new(-w + 234, 40 + 234);
+            let (inner, at) = placed((1280, 720), scale, frame(scale), at, monitor);
+            let what = format!("{w}x{h} at {scale}: {inner:?} at {at:?}");
+            let foot = at.y + (inner.height + frame(scale).height) as i32;
+            assert!(at.x >= -w && at.y >= 40, "{what}");
+            assert!(
+                at.x + (inner.width + frame(scale).width) as i32 <= 0,
+                "{what}"
+            );
+            assert!(foot <= 40 + h - (TASKBAR * scale) as i32, "{what}");
+            assert!(inner.width >= 1280 && inner.height >= 720, "{what}");
+            let shape = f64::from(inner.width) / f64::from(inner.height);
+            assert!((shape - 16.0 / 9.0).abs() < 0.01, "{what}");
+        }
+        // Where there is room it is left at the size and place it had.
+        let roomy = (PhysicalPosition::new(0, 0), PhysicalSize::new(1920, 1080));
+        let at = PhysicalPosition::new(130, 130);
+        assert_eq!(
+            placed((1280, 720), 1.0, frame(1.0), at, roomy),
+            (PhysicalSize::new(1280, 720), at)
+        );
+        // Never under the size asked for in real pixels, though it hangs off
+        // the end: its top is on the screen, to move it by.
+        let small = (PhysicalPosition::new(0, 0), PhysicalSize::new(1024, 600));
+        assert_eq!(
+            placed((1280, 720), 1.0, frame(1.0), at, small),
+            (PhysicalSize::new(1280, 720), PhysicalPosition::new(0, 0))
+        );
     }
 
     #[test]

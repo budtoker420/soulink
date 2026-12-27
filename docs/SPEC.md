@@ -2900,6 +2900,8 @@ once, and leaves the character stronger for some minutes after.
   never seen empty (white on Windows), and a game that starts in fullscreen
   is never seen as a window first. Should no frame be drawn within a second
   of loading, it is shown regardless.
+- A window opens at 1280 x 720 times the display's scaling, or as much of
+  that as leaves it whole on its monitor, clear of the taskbar.
 - Mouse: click a row, the arrows of the frame rate, the screen lines,
   Fullscreen or Discord, or a slider, and drag a slider. Keyboard: Up and
   Down (or W and S) choose a row, Left and Right (A and D) change it (held,
