@@ -195,6 +195,9 @@ impl World {
     pub(crate) fn tick_menu(&mut self, input: &InputState, dt: f32) {
         self.time += dt;
         self.player.prev_pos = self.player.pos;
+        if self.session.updates.poll() {
+            self.pause.quit = true;
+        }
         match self.session.menu {
             None => {}
             Some(Menu::Characters) => {

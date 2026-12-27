@@ -636,6 +636,8 @@ fn run(opts: &Options, terminal: bool) -> Result<()> {
             // told goes by it.
             let own_id = world.prefs.values.discord_app_id;
             world.discord = presence::Link::open(own_id.unwrap_or(presence::APP_ID));
+            // Nor does anything else look for a newer release.
+            world.session.updates = update::Updater::open(true);
             // Nor does anything else read or write the player's saves.
             world.session.saves = save::Store::user();
             world.session.next_seed = seed;
@@ -683,7 +685,9 @@ fn run(opts: &Options, terminal: bool) -> Result<()> {
                         show_box(why);
                     }
                 },
-            )
+            )?;
+            update::restart_if_updated();
+            Ok(())
         }
     }
 }

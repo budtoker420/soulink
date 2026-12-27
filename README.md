@@ -24,8 +24,9 @@ look closely, try things, and do not trust a room just because it is quiet.
 Everything seen and heard is made in code: there is no painted art and no
 recorded sound. The look is that of a PC role-playing game from around 2001.
 
-There is no multiplayer, no account, no telemetry, and nothing that contacts a
-server.
+There is no multiplayer, no account and no telemetry. A released build asks
+GitHub at the start whether there is a newer one, and nothing else ever goes
+over the network. "Check for updates" on the pause screen turns that off.
 
 ## Where it stands
 

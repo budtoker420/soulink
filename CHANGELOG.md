@@ -10,6 +10,20 @@ figures quoted are the ones in force when that day's work landed; the spec
 
 ### 27 December 2026
 
+#### Updates from inside the game
+
+- **The game says when a newer version is out**, on the screens before a run,
+  and U fetches it, puts it in place and starts it. Nothing is installed
+  unasked. Your saves and settings are left alone.
+- **An update must be signed.** The game carries the public half of a key and
+  refuses anything the secret half did not sign, and an old version passed
+  off as a new one.
+- **It asks GitHub once, as it starts**, and sends nothing about you. "Check
+  for updates" on the pause screen turns it off. It is the first thing the
+  game has ever done over the network.
+- 0.4.0 and older cannot do this, so this version has to be got by hand. It
+  brings your characters over by itself.
+
 #### A name of its own
 
 - **The game is called Soulink.** "Dungeon Engine" was a working name. The

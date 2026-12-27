@@ -2923,6 +2923,9 @@ once, and leaves the character stronger for some minutes after.
   - **Discord**: On (the default) or Off: whether Discord is told what
     the player is doing (4.10). Off takes the game off their profile at
     once, and On puts it back.
+  - **Check for updates**: On (the default) or Off: whether the game looks
+    for a newer release when it starts (4.11). It counts from the next
+    start.
 - F11 or Alt+Enter flips Fullscreen from anywhere, with no need of the
   pause screen: in play, in [Town], and on any screen or menu. Neither
   press reaches the game as anything else, so Alt+Enter does not also take
@@ -2936,15 +2939,17 @@ once, and leaves the character stronger for some minutes after.
 - A window opens at 1280 x 720 times the display's scaling, or as much of
   that as leaves it whole on its monitor, clear of the taskbar.
 - Mouse: click a row, the arrows of the frame rate, the screen lines,
-  Fullscreen or Discord, or a slider, and drag a slider. Keyboard: Up and
+  Fullscreen, Discord or Check for updates, or a slider, and drag a slider.
+  Keyboard: Up and
   Down (or W and S) choose a row, Left and Right (A and D) change it (held,
-  a slider keeps going; Left is Off and Right is On for Fullscreen and
-  Discord), Enter takes Resume, Main menu or Quit, steps the frame rate or
-  the screen lines or flips Fullscreen or Discord, Escape resumes.
+  a slider keeps going; Left is Off and Right is On for those that are one or
+  the other), Enter takes Resume, Main menu or Quit, steps the frame rate or
+  the screen lines or flips one that is On or Off, Escape resumes.
 - Kept between runs in `settings.cfg`, plain `key = value` lines
   (`fps_cap`, `screen_lines`, `fullscreen`, `mouse_sensitivity`, `volume`,
-  `discord_presence`; the screen lines as `native` or the number,
-  fullscreen and Discord as `on` or `off`, read too as true, yes or 1 and
+  `discord_presence`, `check_for_updates`; the screen lines as `native` or the
+  number, the last two and fullscreen as `on` or `off`, read too as true, yes
+  or 1 and
   false, no or 0, in any case), in the folder of the executable, on every
   system. Written as each change is made, and a game left in fullscreen
   starts in fullscreen. A missing or broken file is the defaults;
@@ -3008,6 +3013,33 @@ once, and leaves the character stronger for some minutes after.
 - The socket other systems use is looked for too, but the game is built
   and tried on Windows only (section 6).
 
+### 4.11 Updates
+- A released game looks, once as it starts and on a thread of its own, at
+  whether the latest release on GitHub is newer than it is. If so the
+  characters screen and the class screen say so in a line, and U fetches it.
+  Nothing is fetched or replaced unless U is pressed. With no answer, or
+  nothing newer, nothing is said.
+- The new program is put in the place of the old one, which is kept beside it
+  as `Soulink.exe.old` until the next start; then the game closes and the new
+  one starts. Saves and settings are not touched. If anything fails the old
+  program stays, the line says what went wrong, and U tries again.
+- **Only what is signed is taken.** Each release has a signature made with a
+  key kept off GitHub and out of the repository, over the program and its
+  version both. The game has the public half (`release/soulink.pub`) and
+  checks the whole download before writing any of it. A program from someone
+  else is refused, whoever holds the GitHub account, and so is an old release
+  under a new number. It never goes to an older version.
+- What it looks at first is the signature alone, a few hundred bytes. Nothing
+  about the player, their characters or their machine is sent, though GitHub
+  sees an address, as any site does. "Check for updates" turned off (4.9), the
+  game never uses the network at all.
+- Only a build made by `release/package.ps1` does any of this: one made with
+  cargo never looks, nor do the headless runs or the tests.
+- Making a release: `release/package.ps1`, then `release/sign.ps1`, which asks
+  for the key's password. The zip, `Soulink.exe` and `Soulink.exe.minisig` go
+  on the GitHub release `v<version>`, which must not be marked a pre-release,
+  or the game does not see it.
+
 ## 5. The engine's job
 
 The engine exists for this one game. It is not a general-purpose engine and has
@@ -3026,7 +3058,8 @@ no editor. It provides:
 - **Platform**: Windows.
 - **Graphics**: wgpu (Direct3D 12 on Windows).
 - **Borrowed libraries**: thin ones for plumbing only: window and input,
-  graphics API, audio output, maths, serialisation.
+  graphics API, audio output, maths, serialisation, fetching over HTTPS and
+  checking signatures.
 - **Ours**: renderer, dungeon generator, combat, enemies, loot, character
   growth, saves.
 
@@ -3100,7 +3133,8 @@ tests fail when the parts no longer come to what the fight has.
 ## 7. Never **(proposed)**
 
 - Multiplayer or any netcode.
-- Accounts, telemetry or anything that contacts a server.
+- Accounts, telemetry, or anything that contacts a server but the check for
+  updates (4.11).
 - Hand-built dungeon levels ([Town] is the one hand-laid-out place).
 - A mod or scripting API before 1.0.
 - General-purpose engine features this game does not use.
