@@ -728,7 +728,7 @@ impl SavesScreen {
         // The game's name and what the screen is.
         let name = l.name_lettering();
         let head = f.p(f.size.x / 2.0, NAME_Y);
-        let title = name.fit("Dungeon Engine", f.panel.w - 64.0 * k);
+        let title = name.fit("Soulink", f.panel.w - 64.0 * k);
         name.draw_centered(ui, head.x, head.y, GOLD, &title);
         let sub = f.p(f.size.x / 2.0, SUBTITLE_Y);
         f.body().draw_centered(ui, sub.x, sub.y, BONE, "Characters");
@@ -1163,7 +1163,7 @@ mod tests {
             assert!(p.line1 + body.height() <= p.line2);
             assert!(p.line2 + small.height() <= r.bottom());
             // The heading, the plates and the hints.
-            assert!(l.name_lettering().width("Dungeon Engine") <= f.panel.w - 64.0 * k);
+            assert!(l.name_lettering().width("Soulink") <= f.panel.w - 64.0 * k);
             for text in [NEW_LABEL, QUIT_LABEL] {
                 assert!(body.width(text) <= l.new.w - 16.0 * k);
             }

@@ -109,7 +109,7 @@ pub struct AppConfig {
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
-            title: "Dungeon Engine".into(),
+            title: "Soulink".into(),
             size: (1280, 720),
             tick_hz: 60.0,
             icon: None,

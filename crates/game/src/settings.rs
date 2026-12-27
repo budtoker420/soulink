@@ -34,6 +34,7 @@ use std::{
     fs::File,
     io::{self, Write},
     path::{Path, PathBuf},
+    sync::OnceLock,
 };
 
 use engine::FrameCap;
@@ -67,8 +68,11 @@ pub const SENSITIVITY_STEP: f32 = 0.05;
 pub const VOLUME_MAX: u32 = 100;
 
 /// The folder and file name the settings are kept under.
-const APP_DIR: &str = "Dungeon Engine";
-const XDG_APP_DIR: &str = "dungeon-engine";
+const APP_DIR: &str = "Soulink";
+const XDG_APP_DIR: &str = "soulink";
+/// The folder up to 0.4.0, when the game was called Dungeon Engine.
+const OLD_APP_DIR: &str = "Dungeon Engine";
+const OLD_XDG_APP_DIR: &str = "dungeon-engine";
 const FILE_NAME: &str = "settings.cfg";
 
 const KEY_FPS: &str = "fps_cap";
@@ -257,7 +261,7 @@ impl Settings {
         let fullscreen = on_off_text(self.fullscreen);
         let discord = on_off_text(self.discord);
         let mut text = format!(
-            "# Dungeon Engine settings. fps_cap is vsync, unlimited or a number\n\
+            "# Soulink settings. fps_cap is vsync, unlimited or a number\n\
              # of frames a second; screen_lines is native or how many lines of\n\
              # pixels to draw the world in (720, 540, 480 or 360);\n\
              # fullscreen is on or off, whether the game covers the whole\n\
@@ -367,15 +371,50 @@ pub fn volume_gain(percent: u32) -> f32 {
 }
 
 /// Where the settings file goes for this user: their config folder as the
-/// environment gives it (`%APPDATA%\Dungeon Engine` on Windows,
-/// `$XDG_CONFIG_HOME/dungeon-engine` or `~/.config/dungeon-engine`
-/// elsewhere), or beside the game's executable if there is none.
+/// environment gives it (`%APPDATA%\Soulink` on Windows,
+/// `$XDG_CONFIG_HOME/soulink` or `~/.config/soulink` elsewhere), or beside
+/// the game's executable if there is none. Moves the folder there from the
+/// game's old name first, if need be. Worked out once, so the settings and
+/// the saves always share a folder.
 pub fn default_path() -> Option<PathBuf> {
-    config_path(cfg!(windows), |key| std::env::var_os(key)).or_else(|| {
-        std::env::current_exe()
-            .ok()
-            .and_then(|exe| exe.parent().map(|dir| dir.join(FILE_NAME)))
+    static PATH: OnceLock<Option<PathBuf>> = OnceLock::new();
+    PATH.get_or_init(|| {
+        let old = if cfg!(windows) {
+            OLD_APP_DIR
+        } else {
+            OLD_XDG_APP_DIR
+        };
+        config_path(cfg!(windows), |key| std::env::var_os(key))
+            .map(|file| bring_over(file, old))
+            .or_else(|| {
+                std::env::current_exe()
+                    .ok()
+                    .and_then(|exe| exe.parent().map(|dir| dir.join(FILE_NAME)))
+            })
     })
+    .clone()
+}
+
+/// Renames the folder called `old` beside the one `file` goes in to that
+/// one, with the settings and saves in it, unless there is one already.
+/// Gives where the settings file then is: in the old folder still if it
+/// would not move, as when an older copy of the game has a save open.
+fn bring_over(file: PathBuf, old: &str) -> PathBuf {
+    let Some(dir) = file.parent() else {
+        return file;
+    };
+    let old = dir.with_file_name(old);
+    if dir.exists() || !old.is_dir() {
+        return file;
+    }
+    match std::fs::rename(&old, dir) {
+        Err(e) if !dir.exists() => {
+            eprintln!("could not move the settings and saves to their new folder: {e}");
+            old.join(FILE_NAME)
+        }
+        // Moved, by this copy of the game or by another just before it.
+        _ => file,
+    }
 }
 
 /// The settings file under the config folder `env` points to, if any.
@@ -488,7 +527,7 @@ mod tests {
     /// A fresh folder under the system's temp folder for one test.
     fn scratch_dir(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
-            "dungeon-engine-settings-test-{name}-{}",
+            "soulink-settings-test-{name}-{}",
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&dir);
@@ -970,11 +1009,7 @@ mod tests {
         let p = config_path(true, env(vec![("APPDATA", abs("roaming"))]));
         assert_eq!(
             p,
-            Some(
-                base.join("roaming")
-                    .join("Dungeon Engine")
-                    .join("settings.cfg")
-            )
+            Some(base.join("roaming").join("Soulink").join("settings.cfg"))
         );
         let p = config_path(
             false,
@@ -982,9 +1017,9 @@ mod tests {
         );
         assert_eq!(
             p,
-            Some(base.join("cfg").join("dungeon-engine").join("settings.cfg"))
+            Some(base.join("cfg").join("soulink").join("settings.cfg"))
         );
-        let home = base.join("home").join(".config").join("dungeon-engine");
+        let home = base.join("home").join(".config").join("soulink");
         let p = config_path(false, env(vec![("HOME", abs("home"))]));
         assert_eq!(p, Some(home.join("settings.cfg")));
         // A relative XDG folder is ignored.
@@ -1006,6 +1041,37 @@ mod tests {
             ];
             assert_eq!(config_path(windows, env(junk)), None);
         }
+    }
+
+    #[test]
+    fn the_folder_of_the_old_name_is_brought_over() {
+        let base = scratch_dir("old-name");
+        let (old, new) = (base.join(OLD_APP_DIR), base.join(APP_DIR));
+        let file = new.join(FILE_NAME);
+        let save = Path::new("saves").join("a.sav");
+        // Neither is there: the new one, not yet made.
+        assert_eq!(bring_over(file.clone(), OLD_APP_DIR), file);
+        assert!(!new.exists());
+        write_whole(&old.join(FILE_NAME), "volume = 7").unwrap();
+        write_whole(&old.join(&save), "old").unwrap();
+        // Windows will not move a folder with a file open in it.
+        if cfg!(windows) {
+            let open = File::open(old.join(&save)).unwrap();
+            let stays = bring_over(file.clone(), OLD_APP_DIR);
+            assert_eq!(stays, old.join(FILE_NAME));
+            assert_eq!(load(&stays).volume, 7);
+            drop(open);
+        }
+        assert_eq!(bring_over(file.clone(), OLD_APP_DIR), file);
+        assert!(!old.exists());
+        assert_eq!(load(&file).volume, 7);
+        assert_eq!(std::fs::read_to_string(new.join(&save)).unwrap(), "old");
+        // Once there is a new one, an old one is left alone.
+        write_whole(&old.join(&save), "older").unwrap();
+        assert_eq!(bring_over(file.clone(), OLD_APP_DIR), file);
+        assert_eq!(std::fs::read_to_string(new.join(&save)).unwrap(), "old");
+        assert_eq!(std::fs::read_to_string(old.join(&save)).unwrap(), "older");
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

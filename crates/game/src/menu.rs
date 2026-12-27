@@ -710,10 +710,8 @@ mod tests {
 
     #[test]
     fn the_dead_whose_save_would_not_go_are_deleted_once_it_will() {
-        let dir = std::env::temp_dir().join(format!(
-            "dungeon-engine-menu-test-dead-{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("soulink-menu-test-dead-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         for closing in [false, true] {
             let mut world = opened(8);
@@ -747,10 +745,8 @@ mod tests {
 
     /// A fresh folder under the system's temp folder for one test.
     fn scratch_dir(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "dungeon-engine-menu-test-{name}-{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("soulink-menu-test-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         dir
     }
@@ -820,7 +816,7 @@ mod tests {
     }
 
     /// Names the folder the other copy of the game is to play in.
-    const OTHER_COPY: &str = "DUNGEON_ENGINE_TEST_OTHER_COPY";
+    const OTHER_COPY: &str = "SOULINK_TEST_OTHER_COPY";
 
     /// Not a test of its own: the other copy of the game in
     /// [`a_character_open_in_another_copy_is_refused_until_it_ends`], which

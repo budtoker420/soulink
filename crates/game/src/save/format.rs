@@ -537,7 +537,7 @@ impl Save {
                 floor_lines(f, &mut line);
             }
         }
-        format!("# A Dungeon Engine character. Written by the game; not meant to be edited.\n{out}")
+        format!("# A Soulink character. Written by the game; not meant to be edited.\n{out}")
     }
 }
 

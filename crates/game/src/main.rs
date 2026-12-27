@@ -150,7 +150,7 @@ fn show_box(text: &str) {
     /// The icon of an error, and in front of the other windows.
     const ERROR_IN_FRONT: u32 = 0x10 | 0x1_0000;
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
-    let (text, title) = (wide(text), wide("Dungeon Engine"));
+    let (text, title) = (wide(text), wide("Soulink"));
     // SAFETY: both are strings that end in a zero and outlive the call, and
     // the box needs no window to belong to.
     unsafe {

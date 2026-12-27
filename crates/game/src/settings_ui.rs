@@ -1758,8 +1758,7 @@ mod tests {
     #[test]
     fn changes_apply_at_once_and_are_kept() {
         use engine::Game;
-        let dir =
-            std::env::temp_dir().join(format!("dungeon-engine-pause-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("soulink-pause-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("settings.cfg");
         let mut world = calm(4);
