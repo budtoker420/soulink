@@ -377,7 +377,70 @@ impl Sigil {
             Sigil::EnGarde => &EN_GARDE,
             Sigil::Shadowstep => &SHADOWSTEP,
             Sigil::CoupDeGrace => &COUP_DE_GRACE,
-            _ => &COUP_DE_GRACE,
+            Sigil::Earthshaker => &EARTHSHAKER,
+            Sigil::Butcher => &BUTCHER,
+            Sigil::Drumbeat => &DRUMBEAT,
+            Sigil::BloodPrice => &BLOOD_PRICE,
+            Sigil::LastStand => &LAST_STAND,
+            Sigil::Executioner => &EXECUTIONER,
+            Sigil::Avalanche => &AVALANCHE,
+            Sigil::RedMist => &RED_MIST,
+            Sigil::BarbedArrows => &BARBED_ARROWS,
+            Sigil::CarryThrough => &CARRY_THROUGH,
+            Sigil::PinningShot => &PINNING_SHOT,
+            Sigil::Quarry => &QUARRY,
+            Sigil::FullQuiver => &FULL_QUIVER,
+            Sigil::ThroughAndThrough => &THROUGH_AND_THROUGH,
+            Sigil::Stillness => &STILLNESS,
+            Sigil::Skirmisher => &SKIRMISHER,
+            Sigil::Shatter => &SHATTER,
+            Sigil::GlassSkin => &GLASS_SKIN,
+            Sigil::Echo => &ECHO,
+            Sigil::Overchannel => &OVERCHANNEL,
+            Sigil::Afterimage => &AFTERIMAGE,
+            Sigil::DeepFreeze => &DEEP_FREEZE,
+            Sigil::Spellstorm => &SPELLSTORM,
+            Sigil::StillWaters => &STILL_WATERS,
+            Sigil::ReturningTide => &RETURNING_TIDE,
+            Sigil::Rooted => &ROOTED,
+            Sigil::HundredHands => &HUNDRED_HANDS,
+            Sigil::PressurePoint => &PRESSURE_POINT,
+            Sigil::FallingStones => &FALLING_STONES,
+            Sigil::EmptyVessel => &EMPTY_VESSEL,
+            Sigil::PerfectMoment => &PERFECT_MOMENT,
+            Sigil::Mountain => &MOUNTAIN,
+            Sigil::MeasuredBlow => &MEASURED_BLOW,
+            Sigil::OpeningMove => &OPENING_MOVE,
+            Sigil::MuscleMemory => &MUSCLE_MEMORY,
+            Sigil::Unbroken => &UNBROKEN,
+            Sigil::EchoingStroke => &ECHOING_STROKE,
+            Sigil::WideLesson => &WIDE_LESSON,
+            Sigil::FlowState => &FLOW_STATE,
+            Sigil::Perfected => &PERFECTED,
+            Sigil::Legion => &LEGION,
+            Sigil::Champion => &CHAMPION,
+            Sigil::BloodTithe => &BLOOD_TITHE,
+            Sigil::GraveRot => &GRAVE_ROT,
+            Sigil::Scapegoat => &SCAPEGOAT,
+            Sigil::NoRest => &NO_REST,
+            Sigil::SecondBurial => &SECOND_BURIAL,
+            Sigil::Procession => &PROCESSION,
+            Sigil::Duellist => &DUELLIST,
+            Sigil::Brawler => &BRAWLER,
+            Sigil::DirtyFighting => &DIRTY_FIGHTING,
+            Sigil::Flourish => &FLOURISH,
+            Sigil::QuickReply => &QUICK_REPLY,
+            Sigil::BladeDance => &BLADE_DANCE,
+            Sigil::Showstopper => &SHOWSTOPPER,
+            Sigil::ThousandCuts => &THOUSAND_CUTS,
+            Sigil::Festering => &FESTERING,
+            Sigil::TwistTheKnife => &TWIST_THE_KNIFE,
+            Sigil::Vanish => &VANISH,
+            Sigil::Opportunist => &OPPORTUNIST,
+            Sigil::ChainOfShadows => &CHAIN_OF_SHADOWS,
+            Sigil::PlagueBearer => &PLAGUE_BEARER,
+            Sigil::Assassin => &ASSASSIN,
+            Sigil::LongGoodbye => &LONG_GOODBYE,
         }
     }
 }
@@ -1815,6 +1878,1302 @@ const COUP_DE_GRACE: Art = [
     "..vVVVvV........",
     "...v.V..v.......",
     "....V...........",
+];
+
+// The Barbarian's picks.
+
+/// A maul brought down, and the ground split every way from under it.
+const EARTHSHAKER: Art = [
+    "................",
+    "......WW........",
+    "......WW........",
+    "......WW........",
+    "......ww........",
+    "...SSSSSSSSSS...",
+    "...SHSSSSSSSs...",
+    "...SSSSSSSSss...",
+    "...SSSSSSSSss...",
+    "...ssssssssss...",
+    ".H....YYYY....H.",
+    "TTTTdTTddTTdTTTT",
+    "TTTddTTdTTTddTTT",
+    "ttddtttddttttddt",
+    "tddttttdtttttttd",
+    "................",
+];
+
+/// A cleaver, wet along its edge.
+const BUTCHER: Art = [
+    "................",
+    "..SSSSSSSSSs....",
+    "..SsSSSSSSSs....",
+    "..SSSSSSSSSs....",
+    "..HSSSSSSSSs....",
+    "..HSSSSSSSSs....",
+    "..HSSSSSSSSs....",
+    "..RRHSRRSSSs....",
+    "..RRRRRRRSSs....",
+    "...R..RR..GG....",
+    "...R...R..LL....",
+    "......R...LL....",
+    "...R......LL....",
+    "..........LL....",
+    "..........ll....",
+    "................",
+];
+
+/// A war drum and the two sticks that beat it.
+const DRUMBEAT: Art = [
+    ".W............W.",
+    ".BW..........WB.",
+    "...W........W...",
+    "....W......W....",
+    ".....B....B.....",
+    "...KKKKKKKKKK...",
+    "..KKBBBBBBBBKK..",
+    "..RKKKKKKKKKKR..",
+    "..RGRRRGGRRRGR..",
+    "..RRGRGRRGRGRR..",
+    "..RRRGRRRRGRRR..",
+    "..RRGRGRRGRGRR..",
+    "..rGrrrGGrrrGr..",
+    "...KKKKKKKKKK...",
+    "....llllllll....",
+    "................",
+];
+
+/// A coin, paid in blood.
+const BLOOD_PRICE: Art = [
+    "................",
+    ".......R........",
+    "......RRR.......",
+    "......RRR.......",
+    ".....RPRRR......",
+    ".....RPRRr......",
+    "......RRr.......",
+    "................",
+    "....GGGGGGGG....",
+    "..GGYYYYYYYGGG..",
+    ".GGYGGRRRRGGYGg.",
+    ".GYGGRRRRRRGGYg.",
+    ".GGYGGRRRRGGYGg.",
+    ".gGGYYYYYYYGGgg.",
+    "..ggggggggggg...",
+    "................",
+];
+
+/// A standard in rags, still up on its heap of stones.
+const LAST_STAND: Art = [
+    ".......G........",
+    ".......W........",
+    ".......WRRRR....",
+    ".......WRRRRRRR.",
+    ".......WRRRRRRR.",
+    ".......WRRGGRRR.",
+    ".......WRRGGRR..",
+    ".......WRRRRR.R.",
+    ".......WRRR.R...",
+    ".......WR.R.....",
+    ".......W........",
+    "......TWTT......",
+    "....TTTWTTTT....",
+    "...TTtTTTTtTT...",
+    ".TTTTTTtTTTTTTT.",
+    "................",
+];
+
+/// A headsman's axe, let fall in the block.
+const EXECUTIONER: Art = [
+    "............ww..",
+    "...........WWw..",
+    "..SSS.....WWw...",
+    ".SSSSSS..WWw....",
+    "HSSSSSSSWWw.....",
+    "HSSSSSSWWS......",
+    "HSSSSSWWSS......",
+    ".HSSSWWSSS......",
+    "..HHSSSSSSs.....",
+    "WWWHHSSSSSsWWWW.",
+    "WKWWWHHHSSWWWKW.",
+    ".WWWWWRRHWWWWW..",
+    ".wWWWWRRWWWWWw..",
+    ".wWwWWRWWWWwWw..",
+    ".wWWWWWWWWWWWw..",
+    "................",
+];
+
+/// Boulders coming down a slope, one over another.
+const AVALANCHE: Art = [
+    "TT..............",
+    "TTTT....TTT.....",
+    "tTTTT..TTTTT....",
+    "ttTTTT.TTtTT....",
+    "tttTTT.tTTTt....",
+    "tttt....ttt.....",
+    "ttttt......TTTT.",
+    "ttttt.TT..TTTTTT",
+    "tttttTTTT.TTTtTT",
+    "tttttTTTT.TTTTTT",
+    "ttttttTT..tTTTTt",
+    "ttttttt....tttt.",
+    "tttttttttTT.....",
+    "tttttttttTTTTT..",
+    "tttttttttttttttt",
+    "................",
+];
+
+/// A red mist, and two eyes alight in it.
+const RED_MIST: Art = [
+    "................",
+    "......RRRR......",
+    "...RRRRRRRRR....",
+    "..RRRRRRRRRRRR..",
+    ".RRRRRRRRRRRRRR.",
+    ".RRYYRRRRRRYYRR.",
+    "RRRRYYRRRRYYRRRR",
+    "rRRRREYRRYERRRRr",
+    ".rRRRRRRRRRRRRr.",
+    "rr..rRRRRRRr..rr",
+    "..rrr......rrr..",
+    "rrr..rrrrrr..rr.",
+    "...rr.....rr....",
+    ".rr..rrrr...rrr.",
+    ".....r....rr....",
+    "................",
+];
+
+// The Ranger's picks.
+
+/// An arrowhead, barbed all the way back, and what it brings out with it.
+const BARBED_ARROWS: Art = [
+    "...........SSSS.",
+    ".........SSSSSH.",
+    ".......SSSSSHHS.",
+    ".....SSSSSHHSSS.",
+    ".......SSHHSSSS.",
+    "......SHHSSSSS..",
+    ".....SWWSSSSSS..",
+    "....S.WW.S.SS...",
+    ".....WW..S.SS...",
+    "....WW...S..S...",
+    "...WW.......S...",
+    "..WW....R...R...",
+    ".WW.........R...",
+    "WW......R..RRR..",
+    "w.......R..RRR..",
+    "............R...",
+];
+
+/// A skull, and the arrow that has done with it and is on its way.
+const CARRY_THROUGH: Art = [
+    "................",
+    "..BBBBBB........",
+    ".BBBBBBBB.......",
+    ".BBBBBBBBB......",
+    ".BdddBBdddB.....",
+    ".BdddBBdddB.S...",
+    ".BBBBddBBBB.SS..",
+    "WWWBBddBBWWWWSSH",
+    "wwwBBBBBBwwwwSSH",
+    ".bBBBBBBBb..SS..",
+    "..BdBdBdB...S...",
+    "..BdBdBdB.......",
+    "..bBbBbBb.......",
+    "................",
+    "................",
+    "................",
+];
+
+/// An arrow driven down through a boot into the ice.
+const PINNING_SHOT: Art = [
+    ".......R.R......",
+    ".......RWR......",
+    ".......RWR......",
+    "........W.......",
+    "...LLLLLWL......",
+    "...LKLLLWL......",
+    "...LLLLLWL......",
+    "...LLLLLWLL.....",
+    "...LLLLLWLLLLL..",
+    "...LLLLLWLLLLLL.",
+    "...lllllWllllll.",
+    ".F......S.....F.",
+    "FHFFFFFFSFFFFHFF",
+    "MFHFFMFFFFFMFFFM",
+    "mMMFFMMMFFMMFMMm",
+    "..mm..mm..mm....",
+];
+
+/// A wolf's head with a green brand on its brow.
+const QUARRY: Art = [
+    ".ii..........ii.",
+    ".iTi........iTi.",
+    ".iTTi......iTTi.",
+    ".iTTTiiiiiiTTTi.",
+    ".iTTTTTVVTTTTTi.",
+    ".TTTTTVNNVTTTTT.",
+    ".TTTTTVNNVTTTTT.",
+    "TTYYTTTVVTTTYYTT",
+    "TTdYYTTTTTTYYdTT",
+    ".TTTTTTttTTTTTT.",
+    "..tTTTttttTTTt..",
+    "...tTTiiiiTTt...",
+    "....tTiiiiTt....",
+    "....tBtiitBt....",
+    "......tttt......",
+    "................",
+];
+
+/// A quiver, and the five arrows that fill it.
+const FULL_QUIVER: Art = [
+    ".R..R..R..R..R..",
+    ".RW.RW.RW.RW.RW.",
+    ".RW.RW.RW.RW.RW.",
+    ".RW.RW.RW.RW.RW.",
+    "..W..W.W.W..W...",
+    "...W.W.W.W.W....",
+    "...GGGGGGGGG....",
+    "...LLLLLLLLl....",
+    "...LKLLLLLLl....",
+    "...LKLLLLLLl....",
+    "...GGGGGGGGg....",
+    "....KLLLLLl.....",
+    "....KLLLLLl.....",
+    "....LLLLLLl.....",
+    "....GGGGGGg.....",
+    "................",
+];
+
+/// One arrow through three, and hotter for each.
+const THROUGH_AND_THROUGH: Art = [
+    "................",
+    "................",
+    "...bb..ee..EE...",
+    "...bb..ee..EE...",
+    "..bbb.eee.EEE...",
+    "..bbb.eee.EEE.S.",
+    "RR.bb..ee..EE.SS",
+    "RRWWWWWWWWWWWWSH",
+    "RRWWWWWWWWWWWWSH",
+    "RR.bb..ee..EE.SS",
+    "..bbb.eee.EEE.S.",
+    "..bbb.eee.EEE...",
+    "...bb..ee..EE...",
+    "...bb..ee..EE...",
+    "................",
+    "................",
+];
+
+/// A bow held at full draw, and not a tremor in it.
+const STILLNESS: Art = [
+    "........WW......",
+    "......BW.WW.....",
+    ".....B....WW....",
+    "....B......WW...",
+    "...B........W...",
+    "..B.........WW..",
+    ".B...........W..",
+    "RRWWWWWWWWWWWWSH",
+    "RRWWWWWWWWWWWWSH",
+    ".B...........W..",
+    "..B.........WW..",
+    "...B........W...",
+    "....B......WW...",
+    ".....B....WW....",
+    "......BW.WW.....",
+    "........WW......",
+];
+
+/// An arrow gone wide, and the one sent back for it.
+const SKIRMISHER: Art = [
+    "................",
+    "..............R.",
+    "...S.........RR.",
+    "..SS........RR..",
+    ".HSrrrrrrrrrrR..",
+    "..SS........RR..",
+    "...S.........RR.",
+    "..............R.",
+    "................",
+    ".R.........S....",
+    ".RR........SS...",
+    "..RR.......SSS..",
+    "..RWWWWWWWWSSSH.",
+    "..RR.......SSS..",
+    ".RR........SS...",
+    ".R.........S....",
+];
+
+// The Mage's picks.
+
+/// A crystal of ice flying apart.
+const SHATTER: Art = [
+    "F......F......F.",
+    ".F....FF..F..F..",
+    ".....FHF.FF.....",
+    "....FHHF.FFM....",
+    "...FHHF.FFFFM...",
+    "...FHHF.FFFMM...",
+    "F..FHFF..FFMM..F",
+    "FF.FHF..FFFMM.FF",
+    "...FHFF.FFFMM...",
+    "...FFHF..FFMM...",
+    "...FFFM.FFMMM...",
+    "....FFM.FFMM....",
+    ".....FF..MM.....",
+    "..F...F.FM...F..",
+    ".F......F.....F.",
+    "................",
+];
+
+/// Someone all of glass, cracked, with mana where the blood would be.
+const GLASS_SKIN: Art = [
+    "......CCCC......",
+    ".....CHccCC.....",
+    ".....CHccCC.....",
+    "......CccC......",
+    ".......CC.......",
+    "....CCCCCCCC....",
+    "...CHcccccccC...",
+    "...CHccMMcccC...",
+    "...CcCcMMcCcC...",
+    "...CcCMMMMCcC...",
+    "...CcCdMMMCcC...",
+    "...CcCMdMMCcC...",
+    "...HcCMMdMCcC...",
+    ".....CMdMMC.....",
+    ".....CMMCMC.....",
+    ".....CC..CC.....",
+];
+
+/// A bolt of cold light, and the same bolt again behind it.
+const ECHO: Art = [
+    "................",
+    "................",
+    "..........FFF...",
+    "........FFFFFF..",
+    "...mmm.FFFHHFFF.",
+    ".mmmmm.FFHHHHFF.",
+    ".mm...MFFHHHHFFF",
+    "mm...MMFFHHHHFFF",
+    "mm...MMFFFHHFFF.",
+    "mm...MM.FFFFFFF.",
+    "mm....MM.FFFFF..",
+    ".mm....MMMMMM...",
+    ".mmmmm..........",
+    "...mmmmm........",
+    "................",
+    "................",
+];
+
+/// A heart, and the lightning wrung out of it.
+const OVERCHANNEL: Art = [
+    "................",
+    "..RRRR....RRRR..",
+    ".RRRRRR..RRRRRR.",
+    "RRPPRRRFFFRRRRRR",
+    "RRPRRRFHFRRRRRRR",
+    "RRRRRFHFRRRRRRRr",
+    "RRRRFHFFFFRRRRRr",
+    ".RRRRRRFHFRRRRr.",
+    "..RRRRFHFRRRRr..",
+    "...RRFHFRRRRr...",
+    "....RFFRRRRr....",
+    "....FF.RRRr.....",
+    "....F...Rr......",
+    "...FF...........",
+    "...F............",
+    "................",
+];
+
+/// The dim shape of someone gone, and a ring of cold light opening from it.
+const AFTERIMAGE: Art = [
+    ".....FFFFFF.....",
+    "...FFM....MFF...",
+    "..FM...mm...MF..",
+    ".FM...mmmm...MF.",
+    ".F....mmmm....F.",
+    "FM.....mm.....MF",
+    "F....mmmmmm....F",
+    "F...mmmmmmmm...F",
+    "F...m.mmmm.m...F",
+    "F...m.mmmm.m...F",
+    "FM....mmmm....MF",
+    ".F....m..m....F.",
+    ".FM...m..m...MF.",
+    "..FM..m..m..MF..",
+    "...FFM....MFF...",
+    ".....FFFFFF.....",
+];
+
+/// A flake of snow, every arm of it.
+const DEEP_FREEZE: Art = [
+    ".......FF.......",
+    ".....F.FF.F.....",
+    "..F...FFFF...F..",
+    "..FF...FF...FF..",
+    ".FFFF..FF..FFFF.",
+    "...FFM.FF.MFF...",
+    "....MFFHHFFM....",
+    "FFFFFFHHHHFFFFFF",
+    "FFFFFFHHHHFFFFFF",
+    "....MFFHHFFM....",
+    "...FFM.FF.MFF...",
+    ".FFFF..FF..FFFF.",
+    "..FF...FF...FF..",
+    "..F...FFFF...F..",
+    ".....F.FF.F.....",
+    ".......FF.......",
+];
+
+/// A black cloud, and three bolts out of it at once.
+const SPELLSTORM: Art = [
+    "................",
+    ".....iiiii......",
+    "...iisssssi.ii..",
+    "..issSSssssisii.",
+    ".issSSssssssssi.",
+    ".issssssssssssii",
+    "iisssssssssssssi",
+    ".iiiiiiiiiiiiii.",
+    "...FF..FF...FF..",
+    "...F...F....F...",
+    "..FF..FF...FF...",
+    ".FFFF.FFFF.FFFF.",
+    "...FF...FF...FF.",
+    "..FF...FF...FF..",
+    "..F....F....F...",
+    ".F....F....F....",
+];
+
+/// A pool without a breath on it, and one drop to send the ring wide.
+const STILL_WATERS: Art = [
+    ".......F........",
+    ".......F........",
+    "......FHF.......",
+    "......FMF.......",
+    ".......F........",
+    "................",
+    ".....MMMMMM.....",
+    "..MMMmmmmmmMMM..",
+    ".MmmmFFFFFFmmmM.",
+    "MmmFFmmmmmmFFmmM",
+    "MmFmmmFHHFmmmFmM",
+    "MmmFFmmmmmmFFmmM",
+    ".MmmmFFFFFFmmmM.",
+    "..MMMmmmmmmMMM..",
+    ".....MMMMMM.....",
+    "................",
+];
+
+// The Monk's picks.
+
+/// A wave rearing back the way it came, with an arrow in its curl.
+const RETURNING_TIDE: Art = [
+    "................",
+    "......FHHHF.....",
+    "....FHFMMMFH....",
+    "...FFMMMMMMFF...",
+    "..FMMM....MMF...",
+    "..FMM.......F...",
+    ".FMM..S.....F...",
+    ".FMM.SS.....R.R.",
+    ".MMMSHWWWWWWWR..",
+    ".MMM.SS.....R.R.",
+    "MMMMM.S.........",
+    "MMMMMM..........",
+    "MmMMMMMM....FFF.",
+    "mmmMMMMMMMMMMMMF",
+    "mmmmmmMMMMmmmMMM",
+    "................",
+];
+
+/// A tree, and as much of it under the ground as over.
+const ROOTED: Art = [
+    ".....VVVVVV.....",
+    "...VVVVvVVVVV...",
+    "..VVVVVVVVvVVV..",
+    "..VvVVVVVVVVVV..",
+    "...VVVvVVVvVV...",
+    ".....VWVVWV.....",
+    ".......WW.......",
+    ".......WW.......",
+    "gGGGGGGWWGGGGGGg",
+    "......WWWW......",
+    "....WWWWwWWW....",
+    "..WWW.WWW..WWw..",
+    ".WW..WW.WW...WW.",
+    ".W..WW...WW...W.",
+    "W..W..W...WW..W.",
+    "...W..W....W....",
+];
+
+/// Someone sitting still, with more arms than anyone should have.
+const HUNDRED_HANDS: Art = [
+    "................",
+    "KK....KKK....KK.",
+    "KK...KKKKK...KK.",
+    ".KK..KKKKK..KK..",
+    "..KK..KKK..KK...",
+    "KK.KK.LKL.KK.KK.",
+    "KKKKKKRRRKKKKKK.",
+    "....KKRRRKK.....",
+    "...KKRRRRRKK....",
+    "KKKK.RRRRR.KKKK.",
+    "KK...RRRRR...KK.",
+    ".....GGGGG......",
+    "....RRRRRRR.....",
+    "..RRRRRRRRRRR...",
+    "..rrrrrrrrrrr...",
+    "................",
+];
+
+/// One finger, and the one place it needs to touch.
+const PRESSURE_POINT: Art = [
+    "................",
+    ".............v..",
+    "...........v..V.",
+    "............VV..",
+    "RR.........VNNV.",
+    "RRKKKKKKKKKVNNV.",
+    "RRKKKKKKKKK.VV..",
+    "RRKKKKLLL.....V.",
+    "RRKKKKKK...v....",
+    "RRKKLLLL.....v..",
+    "RRKKKKKK........",
+    "RRKKLLL.........",
+    "rrKKKKK.........",
+    "rrLLLL..........",
+    "................",
+    "................",
+];
+
+/// Stones coming down, and the ground broken up where they strike.
+const FALLING_STONES: Art = [
+    ".t...t...t......",
+    ".t...t...t..t...",
+    ".........t..t...",
+    "..TTT.......t...",
+    ".TTTTT..........",
+    ".TTtTT...TTTT...",
+    ".tTTTt..TTTTTT..",
+    "..ttt...TTtTTT..",
+    "........tTTTTt..",
+    ".Y.......tttt..Y",
+    "..E..T......T.E.",
+    ".T.E..E.YY.E.E..",
+    "TTTtTTddYYddTTTT",
+    "ttttttTdddtttTtt",
+    "tttdttttdtttdttt",
+    "................",
+];
+
+/// A jar tipped out, and what was in it still warm.
+const EMPTY_VESSEL: Art = [
+    "................",
+    ".....LLLLL......",
+    "...LLKKLLLLL.GG.",
+    "..LLKLLLLLLLLGG.",
+    ".LLKLLLLLLLLLGPR",
+    ".LLKLLLLLLLLLGRR",
+    ".LLLLLLLLLLLLGRR",
+    "..lLLLLLLLLLlGRR",
+    "...llLLLLLll.GRR",
+    ".....lllll...RPR",
+    "............RRRR",
+    "............RPRR",
+    "...........RRRR.",
+    "......RRRRRRPRRR",
+    "....rRRPPRRRRRRR",
+    "................",
+];
+
+/// A dial, its one shadow on the one hour.
+const PERFECT_MOMENT: Art = [
+    ".......YY.......",
+    ".....GGYYGG.....",
+    "...GGBBYYBBGG...",
+    "..GBBBBEEBBBBG..",
+    "..GBBBBiiBBBBG..",
+    ".GBBBBBiiBBBBBG.",
+    ".GBBBBBiiBBBBBG.",
+    ".GbbBBBGGBBBbbG.",
+    ".GbbBBBGGBBBbbG.",
+    ".GBBBBBBBBBBBBG.",
+    ".GBBBBBBBBBBBBG.",
+    "..GBBBBBBBBBBG..",
+    "..GBBBBbbBBBBG..",
+    "...GGBBbbBBGG...",
+    ".....GGGGGG.....",
+    "................",
+];
+
+/// A crag of iron, hot at its heart, and a blade broken on it.
+const MOUNTAIN: Art = [
+    ".......SS.......",
+    "......SHSs......",
+    ".....SSHSss.....",
+    ".....SHSSss.....",
+    "....SSHSSsss....",
+    "....SSSEEsss....",
+    "...SSSEYYEsss...",
+    "...SSSEYYEssi...",
+    "..SSSSSEEsssii..",
+    "..SSSSSssssiii..",
+    ".SSSSsssssssiii.",
+    ".SSssssssssiiii.",
+    "SSsssssssiiiiiii",
+    ".............H..",
+    ".GLG.SHHS..HS...",
+    "................",
+];
+
+// The Apprentice's picks.
+
+/// A pair of dividers, stepped out to the inch.
+const MEASURED_BLOW: Art = [
+    ".......GG.......",
+    "......GYYG......",
+    "......GYYG......",
+    ".......GG.......",
+    "......GggG......",
+    "......G..G......",
+    ".....SG..GS.....",
+    ".....SS..SS.....",
+    "....SS....SS....",
+    "....SGGGGGGS....",
+    "...SS......SS...",
+    "...SS......SS...",
+    "..SS........SS..",
+    "..S....RR....S..",
+    ".R.R.R.RR.R.R.R.",
+    "................",
+];
+
+/// A pawn, sent out two squares.
+const OPENING_MOVE: Art = [
+    "......BBBB......",
+    ".....BBBBBB.....",
+    ".....BBBBBb.....",
+    "......BBBb......",
+    ".....bbbbbb.....",
+    "......BBBb......",
+    "......BBBb......",
+    ".....BBBBBb.....",
+    "....BBBBBBBb....",
+    "...BBBBBBBBBb...",
+    "...bbbbbbbbbb...",
+    "WWWWiiiiWWWWiiii",
+    "WWWWiiiiWWWWiiii",
+    "iiiiWWWWiiiiWWWW",
+    "iiiiWWWWiiiiWWWW",
+    "................",
+];
+
+/// An arm that has done it a thousand times.
+const MUSCLE_MEMORY: Art = [
+    "................",
+    "..KKKKKK........",
+    ".KKLKLKKK.......",
+    ".KKLKLKKK.......",
+    ".KKKKKKLL.......",
+    "..KKKKKL........",
+    "..KKKKK..KKK....",
+    "..KKKKK.KKKKKK..",
+    "..KKKKKKKBBKKKRR",
+    ".KKKKKKKBKKKKKRR",
+    ".KKKKKKKKKKKKKRR",
+    ".KKKKKKKKKKKKKRR",
+    "..KKKLKKKKKKKLRR",
+    "...LLLLKKKKLLLRR",
+    ".......LLLL...rr",
+    "................",
+];
+
+/// A shield with not a scratch on it.
+const UNBROKEN: Art = [
+    "................",
+    "..GGGGGGGGGGGG..",
+    "..GSSSSSSSSSSG..",
+    "..GSHHSSSSSSsG..",
+    "..GSHSSSGGSSsG..",
+    "..GSHSSSGGSSsG..",
+    "..GSSSGGGGGGsG..",
+    "..GSSSGGGGGGsG..",
+    "..GSSSSSGGSSsG..",
+    "...GSSSSGGSsG...",
+    "...GSSSSGGSsG...",
+    "....GSSSSSsG....",
+    ".....GSSSsG.....",
+    "......GSsG......",
+    ".......GG.......",
+    "................",
+];
+
+/// A stroke of light, and after it the ghost of the same.
+const ECHOING_STROKE: Art = [
+    "............HHH.",
+    "..........HHHH..",
+    "........HHHH....",
+    "......YHHH...bbb",
+    ".....YHH...bbb..",
+    "....YHH..bbb....",
+    "...YHH..bb......",
+    "..YHH..bb.....ll",
+    "..YH..bb....lll.",
+    ".YHH.bb...lll...",
+    ".YH..b...ll.....",
+    ".YH.bb..ll......",
+    ".Y..b..ll.......",
+    ".Y..b..l........",
+    "....b..l........",
+    "................",
+];
+
+/// One blade set down, and the blow of it going out all round.
+const WIDE_LESSON: Art = [
+    ".......GG.......",
+    ".......LL.......",
+    ".....GGGGGG.....",
+    ".......SH.......",
+    ".......SH.......",
+    ".......SH.......",
+    ".......SH.......",
+    "..EE...SH...EE..",
+    ".E.....SH.....E.",
+    "E...YYYSHYYY...E",
+    "E..Y...YY...Y..E",
+    "E..Y........Y..E",
+    ".E..YYYYYYYY..E.",
+    "..EE........EE..",
+    "....EEEEEEEE....",
+    "................",
+];
+
+/// A ribbon with neither end nor beginning.
+const FLOW_STATE: Art = [
+    "................",
+    "................",
+    "................",
+    "..MMMM....MMMM..",
+    ".MFFFMM..MFFFFM.",
+    "MFM..MFMMFM..MFM",
+    "FM....MFFM....MF",
+    "FM.....FF.....MF",
+    "FM....MFFM....MF",
+    "MFM..MFMMFM..MFM",
+    ".MFFFFM..MMFFFM.",
+    "..MMMM....MMMM..",
+    "................",
+    "................",
+    "................",
+    "................",
+];
+
+/// The guild's seal on it, and the brand it leaves.
+const PERFECTED: Art = [
+    "....GGGGGGGG....",
+    "...GYYYYYYYYG...",
+    "..GYggggggggYG..",
+    ".GYggg.NN.gggYG.",
+    ".GYgg..NN..ggYG.",
+    ".GYgNNNNNNNNgYG.",
+    ".GYgg.NNNN.ggYG.",
+    ".GYgg.NNNN.ggYG.",
+    ".GYggNN..NNggYG.",
+    "..GYggggggggYG..",
+    "...GYYYYYYYYG...",
+    "....GGGGGGGG....",
+    "...RRRR..RRRR...",
+    "...RRRR..RRRR...",
+    "..RRRR....RRRR..",
+    "..R..R....R..R..",
+];
+
+// The Necromancer's picks.
+
+/// Three skulls, where another would have two.
+const LEGION: Art = [
+    "......BBBB......",
+    ".....BBBBBB.....",
+    ".....NNBBNN.....",
+    ".....ddBBdd.....",
+    ".....BBddBB.....",
+    "......BdBB......",
+    "......BdBB......",
+    "..BBBB....BBBB..",
+    ".BBBBBB..BBBBBB.",
+    ".NNBBNN..NNBBNN.",
+    ".ddBBdd..ddBBdd.",
+    ".BBddBB..BBddBB.",
+    "..BdBB....BBdB..",
+    "..BdBB....BBdB..",
+    "................",
+    "................",
+];
+
+/// One dead warrior in a great horned helm.
+const CHAMPION: Art = [
+    "B..............B",
+    "BB............BB",
+    ".BB..SSSSSS..BB.",
+    ".bBBSSHSSSSSBBb.",
+    "..bBSHSSSSSsBb..",
+    "...SSHSSSSSss...",
+    "...SSSSSSSSss...",
+    "...GGGGGGGGGG...",
+    "...SddddddddS...",
+    "...SdNNddNNdS...",
+    "...SSddSSddSs...",
+    "...SSSdSSdSSs...",
+    "...SSBdBBdBss...",
+    "....SBdBBdBs....",
+    ".....bBbbBb.....",
+    "................",
+];
+
+/// A cup held out, and the drops that fill it.
+const BLOOD_TITHE: Art = [
+    ".......R........",
+    ".......R........",
+    "......RRR.......",
+    "......RPR...R...",
+    "...R...R....R...",
+    "................",
+    "..GGGGGGGGGGGG..",
+    "..GRRRPRRRRRRg..",
+    "..GGRRRRRRRRgg..",
+    "...GGYGGGGGgg...",
+    "....GGGGGGgg....",
+    "......GGGg......",
+    ".......Gg.......",
+    ".......Gg.......",
+    ".....GGGGgg.....",
+    "................",
+];
+
+/// Old bones crossed, and the green that eats them.
+const GRAVE_ROT: Art = [
+    ".BB..........BB.",
+    "BBBB........BBBB",
+    "BBBBB......BBBBB",
+    ".BBBBb....bBBBB.",
+    "...bBVv..vVBb...",
+    "....bBVVVVBb....",
+    ".....VVBBVV.....",
+    "......VBBV......",
+    ".....BVVVVB.....",
+    "....BBbVVbBB....",
+    ".BBBBb.VV.bVBBB.",
+    "BBBBV..v...VBBBB",
+    "BBBVV..V...VBBBB",
+    ".BB.V......v.BB.",
+    "....V..v...V....",
+    "................",
+];
+
+/// A goat, and it does not know yet.
+const SCAPEGOAT: Art = [
+    ".bb..........bb.",
+    "bbBb........bBbb",
+    "bB.Bb......bB.Bb",
+    "bB..Bb....bB..Bb",
+    "bB...BBBBBB...Bb",
+    ".bB..BBBBBB..Bb.",
+    "..bKKBBBBBBKKb..",
+    ".KKKKBBBBBBKKKK.",
+    "..KKBYdBBdYBKK..",
+    "....BBBBBBBB....",
+    ".....BBBBBB.....",
+    ".....BBBBBB.....",
+    "......BPPB......",
+    "......BddB......",
+    ".......bb.......",
+    ".......b........",
+];
+
+/// A hand of bone, up out of its grave.
+const NO_REST: Art = [
+    "......B.B.......",
+    "....B.B.B.B.....",
+    "....B.B.B.B.....",
+    "....b.b.b.b.....",
+    "....B.B.B.B..B..",
+    "....B.B.B.B.B...",
+    "....bBBBBBbbB...",
+    ".....BBBBBBB....",
+    "......BBBB......",
+    ".......BB.......",
+    ".......BB.......",
+    "....t..Bb..t....",
+    "...tlltBBtllt...",
+    ".tlLLllbbllLLlt.",
+    "llLLllLLLLllLLll",
+    "................",
+];
+
+/// A coffin with its lid pushed aside, and a light on in it.
+const SECOND_BURIAL: Art = [
+    "................",
+    ".....WWWWWW.....",
+    "....WKKKKKKwN...",
+    "...WKKKGGKKKwNN.",
+    "...WKKKGGKKKwNNn",
+    "..WKKGGGGGGKKwNN",
+    "..WKKGGGGGGKKwNN",
+    "...WKKKGGKKKwNNn",
+    "...WKKKGGKKKwNN.",
+    "...WKKKGGKKKwNn.",
+    "....WKKGGKKwNN..",
+    "....WKKKKKKwNn..",
+    "....WKKKKKKwN...",
+    ".....WKKKKwNn...",
+    ".....wwwwwwn....",
+    "................",
+];
+
+/// Hooded dead in file, a light carried before them.
+const PROCESSION: Art = [
+    "................",
+    ".............E..",
+    "............EYE.",
+    ".KK...KK...KKW..",
+    "KKKK.KKKK.KKKW..",
+    "KBBK.KBBK.KBBW..",
+    "KddK.KddK.KddW..",
+    "KBBK.KBBK.KBBW..",
+    "LLLL.LLLL.LLLK..",
+    "LLLL.LLLL.LLLW..",
+    "LLLL.LLLL.LLLW..",
+    "LLLL.LLLL.LLLW..",
+    "LLLL.LLLL.LLLW..",
+    "lLLl.lLLl.lLLW..",
+    ".ll...ll...llW..",
+    "tttttttttttttttt",
+];
+
+// The Swashbuckler's picks.
+
+/// Two at the ends of their blades, and nobody else.
+const DUELLIST: Art = [
+    "................",
+    "..BB........bb..",
+    "..BB........bb..",
+    "...R........i...",
+    "..RRR.S..S.iii..",
+    ".RRRRKSHHSbiiii.",
+    ".RRR...SS...iii.",
+    ".RRR..S..S..iii.",
+    "..RR........ii..",
+    "..LLL......iii..",
+    ".LL.LL....ii.ii.",
+    ".L...L....i...i.",
+    "LL...LL..ii...ii",
+    "................",
+    "TTTTTTTTTTTTTTTT",
+    "................",
+];
+
+/// A bottle, held by the wrong end.
+const BRAWLER: Art = [
+    ".............KK.",
+    "............KKKK",
+    "...........CKKKK",
+    "..........CcKKK.",
+    ".........CcCK...",
+    "...C....CcCc....",
+    "..CC..CCcCCc....",
+    ".C.CCCHcccCc....",
+    ".CCHHccccCcc....",
+    "..CHccccCcc.....",
+    "CCCccccCcc......",
+    ".CcccCccc.......",
+    "...CcCcc........",
+    ".C..C.c...H.....",
+    "........C.......",
+    "....H...........",
+];
+
+/// A handful of grit, on its way to somebody's eye.
+const DIRTY_FIGHTING: Art = [
+    "..........BBBB..",
+    ".........BBiiBB.",
+    "........BBBiiBBB",
+    ".......G.BBiiBB.",
+    ".....B..G.BBBB..",
+    "....G.B..G......",
+    "...K.G..B.......",
+    ".K.KK.B..G......",
+    ".KK.KK.G........",
+    ".KKKKKK.........",
+    "KKKKKKK.........",
+    "KKKKKK..........",
+    ".KKKK...........",
+    "RRLL............",
+    "RRR.............",
+    "rR..............",
+];
+
+/// A hat swept off, and the plume on it.
+const FLOURISH: Art = [
+    "................",
+    "RRRR............",
+    "RPRRRR..........",
+    ".RPPRRRR........",
+    "..RRPPRRR.......",
+    "....RRPRRR......",
+    ".....RPRRLLLL...",
+    "......RPRLLLLL..",
+    "......RRLLLLLL..",
+    ".......GGGGGGG..",
+    "......LLLLLLLL..",
+    ".KKLLLLLLLLLLLK.",
+    "KLLLLLLLLLLLLLLK",
+    ".lllllllllllll..",
+    "...lllllllll....",
+    "................",
+];
+
+/// The answer, and it is a sharp one.
+const QUICK_REPLY: Art = [
+    "................",
+    "..BBBBBBBBBBBB..",
+    ".BBBBBBBBBBBBBB.",
+    "BBBBGBBBBBBBBBBB",
+    "BBBBGBBBBBBBBBBB",
+    "BLLLGSSSSSSSSBBB",
+    "BLLLGsssssssssSB",
+    "BBBBGBBBBBBBBBBB",
+    "BBBBGBBBBBBBBBBB",
+    ".BBBBBBBBBBBBBB.",
+    "..BBBBBBBBBBBB..",
+    "...BBB..........",
+    "..BBB...........",
+    "..BB............",
+    ".B..............",
+    "................",
+];
+
+/// Four blades wheeling round one still point.
+const BLADE_DANCE: Art = [
+    "....HSS.........",
+    "......HSS.......",
+    ".......HSS.....H",
+    ".......HSS....HS",
+    ".......HSS...HSS",
+    "......HSS...HSS.",
+    "HHHH..GGLL.HSS..",
+    "SSSSSSGYYGHSS...",
+    ".SSSSSGYYGSSHHHH",
+    "...SSHLLGGSSSSSS",
+    "..SSH...SSHSSSS.",
+    ".SSH...SSH......",
+    "SSH...SSH.......",
+    "SH....SSH.......",
+    "H.....SSH.......",
+    ".......SSH......",
+];
+
+/// The curtain up, and one star between.
+const SHOWSTOPPER: Art = [
+    "GGGGGGGGGGGGGGGG",
+    "RRRRRRRRRRRRRRRR",
+    "RrRRrRRrRRrRRrRR",
+    "RRrRR.rRr.RRrRRR",
+    "RRrRr......rRrRR",
+    "RrRR...YY...RRrR",
+    "RrRr...YY...rRrR",
+    "RrR..YYYYYY..RrR",
+    "RGG...YYYY...GGR",
+    "GRr...YYYY...rRG",
+    "RrR..YY..YY..RrR",
+    "RrRr........rRrR",
+    "RrRr........rRrR",
+    "RrRRr......rRRrR",
+    "WWWWWWWWWWWWWWWW",
+    "wwwwwwwwwwwwwwww",
+];
+
+/// Cut after cut after cut.
+const THOUSAND_CUTS: Art = [
+    "..R....R....R...",
+    ".RR...RR...RR..R",
+    ".R....R....R..RR",
+    "R....R....R...R.",
+    "....R....R...R..",
+    "...RR...RR..RR..",
+    "..RR...RR..RR..R",
+    "..R....R...R..RR",
+    ".R....R...R...R.",
+    "R....R...R...R..",
+    "....RR..RR..RR..",
+    "...RR..RR..RR...",
+    "...R...R...R...R",
+    "..R...R...R...RR",
+    ".R...R...R...RR.",
+    "R...R...R....R..",
+];
+
+// The Rogue's picks.
+
+/// A wound that has gone bad.
+const FESTERING: Art = [
+    "................",
+    "......KKKK......",
+    "...KKKKrrKKKK...",
+    "..KKKrRRRRrKKK..",
+    "..KKrRVVVRRrKK..",
+    ".KKrRVVVVVRrKKK.",
+    ".KKrRVNVVVVRrKK.",
+    ".KKrVVVVVNVRrKK.",
+    ".KKrRVVNVVVRrKK.",
+    ".KKKrRVVVVRrKKK.",
+    "..KKrRRVVVRrKK..",
+    "..KKKrRRVRrKKK..",
+    "...KKKKrVrKKK...",
+    ".....KKKVKK.....",
+    "........V.......",
+    "........v.......",
+];
+
+/// A knife in, and turned.
+const TWIST_THE_KNIFE: Art = [
+    ".......GG.......",
+    ".......LL.......",
+    "..VVV..LL.......",
+    ".VV....LL..VV...",
+    "VV...GGGGGG.VV..",
+    "V......SH....VV.",
+    "V......SH.....V.",
+    "V......SH.....V.",
+    "VV.....SH.....V.",
+    ".VV....SH....VV.",
+    "..VVV..SH..VVV..",
+    "....VVVSHVVV..V.",
+    ".......SH...V.V.",
+    ".......SR....VV.",
+    ".......RR..VVVV.",
+    ".......R........",
+];
+
+/// Someone in a cloak, already half smoke.
+const VANISH: Art = [
+    "......iiii......",
+    ".....iiiiii.....",
+    "....iiiddiii....",
+    "....iiddddii....",
+    "....iiddddii....",
+    "...iiiiddiiii...",
+    "..iiiiiiiiiiii..",
+    "..iiisiiiisiii..",
+    "..iisiisiiiis.i.",
+    "...s.ii.iis.i...",
+    ".s..s..i.s..s.s.",
+    "..ss.s..s.s..s..",
+    ".s..ss.s...ss..s",
+    "s.ss..s.ss..s.s.",
+    "..s.s...s.s..s..",
+    ".....s.s....s...",
+];
+
+/// An eye that has seen its moment, a blade for its pupil.
+const OPPORTUNIST: Art = [
+    "................",
+    "................",
+    ".....GGGGGG.....",
+    "...GGBBSSBBGG...",
+    "..GBBBGSHGBBBG..",
+    ".GBBBGGSHGGBBBG.",
+    "GBBBGGYSHYGGBBBG",
+    "GBBBGGYSHYGGBBBG",
+    "GBBBGGYSHYGGBBBG",
+    ".GBBBGGSHGGBBBG.",
+    "..GBBBGSHGBBBG..",
+    "...GGBBSHBBGG...",
+    ".....GGGGGG.....",
+    ".......LL.......",
+    ".......LL.......",
+    "................",
+];
+
+/// A dark chain running from one knife to the next.
+const CHAIN_OF_SHADOWS: Art = [
+    "S...............",
+    "HS..............",
+    ".HSG............",
+    "..GGiii.........",
+    "..GiisSi........",
+    "...iS..Si.......",
+    "...is..siss.....",
+    "...iS..Ssi.s....",
+    "....issisi.is...",
+    ".....iisi..is...",
+    "......s....is...",
+    "......ss..isi...",
+    ".......siisiiG..",
+    "........sssiGG..",
+    "............GGS.",
+    "..............HS",
+];
+
+/// The long beak of a plague mask.
+const PLAGUE_BEARER: Art = [
+    "....llllll......",
+    "..llllllllll....",
+    "llllllllllllll..",
+    "...LLLLLLLL.....",
+    "..LLLKKKKKLL....",
+    "..LLKCCCKKKL....",
+    "..LLKCVCKKKKL...",
+    "..LLKCCCKKKKKL..",
+    "..LLLKKKKKKKKKL.",
+    "..lLLLKKLKKKKKKK",
+    "...lLLLLLLLLKKKK",
+    "....lLLLLl..LLKK",
+    "....llllll....LK",
+    "...llllllll.....",
+    "..llllllllll....",
+    "................",
+];
+
+/// A heart, and the thin blade that knew where it was.
+const ASSASSIN: Art = [
+    ".............LL.",
+    "............LLl.",
+    ".........G.LLl..",
+    "..RRRR...GGLl...",
+    ".RRRRRR.RRGG....",
+    "RRPPRRRRRHSGG...",
+    "RRPRRRRRHSRR....",
+    "RRRRRRRHSRRRr...",
+    "RRRRRRHSRRRRr...",
+    ".RRRRHSRRRRr....",
+    "..RRHSRRRRr.....",
+    "...HSRRRRr......",
+    "..HSRRRRr.......",
+    ".HS..RRr........",
+    "HS....r.........",
+    "S...............",
+];
+
+/// A tall bottle of it, and all eight drops to come.
+const LONG_GOODBYE: Art = [
+    "................",
+    "..WW............",
+    "..WW......V...V.",
+    ".CCCC....VVV.VVV",
+    "..CC......v...v.",
+    "..CC............",
+    ".CCCC.....V...V.",
+    "CHccCC...VVV.VVV",
+    "CHVVVC....v...v.",
+    "CHVVvC..........",
+    "CBBBBC....V...V.",
+    "CBddBC...VVV.VVV",
+    "CBBBBC....v...v.",
+    "CVVVvC....V...V.",
+    "CCCCCC...VVV.VVV",
+    "..........v...v.",
 ];
 
 #[cfg(test)]
