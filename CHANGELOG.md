@@ -1,10 +1,23 @@
 # Changelog
 
-Everything that has gone into Dungeon Engine, newest first.
+Everything that has gone into Soulink, newest first.
 
 Each release is a heading, and under it the days its work landed on. The
 figures quoted are the ones in force when that day's work landed; the spec
 (`docs/SPEC.md`) holds the current ones.
+
+## Unreleased
+
+### 27 December 2026
+
+#### A name of its own
+
+- **The game is called Soulink.** "Dungeon Engine" was a working name. The
+  program is now `Soulink.exe`, where it was `DungeonEngine.exe`.
+- **Your settings and saves move by themselves.** They are kept in
+  `%APPDATA%\Soulink`, and the folder under the old name is renamed to that
+  the first time the game starts. 0.4.0 and older look for them under the
+  old name, and will not find them afterwards.
 
 ## 0.4.0, pre-alpha (27 December 2026)
 

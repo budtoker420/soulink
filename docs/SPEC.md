@@ -1,6 +1,6 @@
-# Dungeon Engine: game and engine spec
+# Soulink: game and engine spec
 
-Working name: **Dungeon Engine**. This document is the source of truth for what
+Name: **Soulink**. This document is the source of truth for what
 we are building and in what order. Items marked **(proposed)** were recommended
 during planning and stand until overruled; everything else was decided outright.
 
@@ -2942,8 +2942,11 @@ once, and leaves the character stronger for some minutes after.
   `discord_presence`; the screen lines as `native` or the number,
   fullscreen and Discord as `on` or `off`, read too as true, yes or 1 and
   false, no or 0, in any case), in the user's config folder:
-  `%APPDATA%\Dungeon Engine` on Windows, `$XDG_CONFIG_HOME/dungeon-engine`
-  or `~/.config/dungeon-engine` elsewhere, else beside the executable.
+  `%APPDATA%\Soulink` on Windows, `$XDG_CONFIG_HOME/soulink` or
+  `~/.config/soulink` elsewhere, else beside the executable. If there is
+  none by that name, a folder under the game's old name, Dungeon Engine, is
+  renamed to it at the first start, saves and all; if it cannot be renamed,
+  it is used where it is.
   Written as each change is made, and a game left in fullscreen starts in
   fullscreen. A missing or broken file is the defaults;
   unknown keys are ignored and values out of range are clamped, and a
@@ -3134,7 +3137,6 @@ currency to the next one.
 - Whether a door should ever shut again, and whether an enemy should ever
   open one. Neither happens now. (A gate on the way to the stairs is
   settled: there is none.)
-- The game's real name. "Dungeon Engine" stays as the working name for now.
 
 ## 10. Build order
 

@@ -1,8 +1,8 @@
-# Dungeon Engine
+# Soulink
 
 A first-person dungeon crawler with real-time fights, a new dungeon every run,
-and a great deal of gear to find. "Dungeon Engine" is a working name. It is
-written in Rust for Windows, on a small engine built for this one game.
+and a great deal of gear to find. It is written in Rust for Windows, on a small
+engine built for this one game.
 
 You go down. Floors come in layers, every layer ends in something large, and
 between layers there is a town where what you carried out can be put to use.
@@ -82,7 +82,7 @@ thing lives and what adding one takes.
 
 The game shows on your Discord profile what you are playing. The pause screen
 turns it off and on. To appear under a Discord application of your own, put its
-id in `settings.cfg` in `%APPDATA%\Dungeon Engine` as a line
+id in `settings.cfg` in `%APPDATA%\Soulink` as a line
 `discord_app_id = <the id>`. The game
 talks only to the Discord running on the same machine, and tells it where the
 character is and what they are at, their level and class, and how long the

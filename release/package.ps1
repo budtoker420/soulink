@@ -4,7 +4,7 @@
 #   release/package.ps1 -Out <dir> write the zip (and the folder it is made
 #                                  from) there instead
 #
-# The zip holds DungeonEngine.exe, README.txt and CHANGELOG.md, in a folder
+# The zip holds Soulink.exe, README.txt and CHANGELOG.md, in a folder
 # named for the version in Cargo.toml.
 #
 # What makes this build different from `cargo build --release`:
@@ -27,7 +27,7 @@ $line = Select-String -Path (Join-Path $root 'Cargo.toml') -Pattern '^version = 
     Select-Object -First 1
 if (-not $line) { throw 'no version in Cargo.toml' }
 $version = $line.Matches[0].Groups[1].Value
-$name = "DungeonEngine-$version-windows-x64"
+$name = "Soulink-$version-windows-x64"
 if (-not $Out) { $Out = Join-Path $root 'target\package' }
 
 # Every folder a source file may be read from, and what it is called
@@ -36,7 +36,7 @@ $remaps = [ordered]@{}
 $remaps[$env:USERPROFILE] = 'home'
 if ($env:RUSTUP_HOME) { $remaps[$env:RUSTUP_HOME] = 'rustup' }
 if ($env:CARGO_HOME) { $remaps[$env:CARGO_HOME] = 'cargo' }
-$remaps[$root] = 'dungeon-engine'
+$remaps[$root] = 'soulink'
 $flags = @()
 foreach ($from in $remaps.Keys) {
     $flags += "--remap-path-prefix=$from=$($remaps[$from])"
@@ -61,7 +61,7 @@ finally {
 $stage = Join-Path $Out $name
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Force $stage | Out-Null
-Copy-Item (Join-Path $build 'release\game.exe') (Join-Path $stage 'DungeonEngine.exe')
+Copy-Item (Join-Path $build 'release\game.exe') (Join-Path $stage 'Soulink.exe')
 Copy-Item (Join-Path $root 'release\README.txt') $stage
 Copy-Item (Join-Path $root 'CHANGELOG.md') $stage
 

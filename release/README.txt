@@ -1,13 +1,13 @@
-DUNGEON ENGINE 0.4.0 (pre-alpha)
-================================
+SOULINK 0.4.0 (pre-alpha)
+=========================
 
-Dungeon Engine is a real-time, first-person 3D roguelike dungeon crawler
-with a heavy emphasis on looting gear. Pick one of eight classes, go down
-through layers of five floors that are different every run, beat the boss
-at the bottom of each, and trade and train in town before the next. Death
-ends the run, and a small share of your coin passes to your next character,
-unless you turn permadeath off when you make the character. Everything you
-see and hear is generated in code.
+Soulink is a real-time, first-person 3D roguelike dungeon crawler with a
+heavy emphasis on looting gear. Pick one of eight classes, go down through
+layers of five floors that are different every run, beat the boss at the
+bottom of each, and trade and train in town before the next. Death ends the
+run, and a small share of your coin passes to your next character, unless
+you turn permadeath off when you make the character. Everything you see and
+hear is generated in code.
 
 This is unfinished: expect bugs, and saves may not carry over between
 versions.
@@ -16,7 +16,7 @@ versions.
 STARTING THE GAME
 -----------------
 
-Run DungeonEngine.exe. There is nothing to install. It takes a few seconds
+Run Soulink.exe. There is nothing to install. It takes a few seconds
 to load, and nothing shows until it has.
 
 Windows SmartScreen may warn you because the file is unsigned. To get past
@@ -99,6 +99,10 @@ through in 0.2.0 always begins again so, once.
 A character played in 0.4.0 can still be opened in 0.3.0. One made with
 permadeath off should not be opened in 0.2.0: that version does not know of
 the switch, and death there is the end.
+
+Saves from when the game was called Dungeon Engine are moved across at the
+first start, with your settings. 0.4.0 and older look for them under the old
+name, and will not find them afterwards.
 
 A save the game cannot read is listed last, in grey, with the reason. It is
 left alone unless you delete it there.

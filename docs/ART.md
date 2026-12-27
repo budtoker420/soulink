@@ -1,4 +1,4 @@
-# Dungeon Engine: art direction
+# Soulink: art direction
 
 This is the source of truth for how the game looks. It sits under section 4.8
 of [SPEC.md](SPEC.md). Everything is still generated in code; this document
