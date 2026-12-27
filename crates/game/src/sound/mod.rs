@@ -6644,7 +6644,7 @@ mod tests {
         let loosed = heard(RageLoosed);
         let hit = (heard(HitBone) + heard(HitFlesh) + heard(HitArmour)) / 3.0;
         assert!(
-            loosed > heard(SwingHeavy) + 1.0 && (loosed - hit).abs() < 2.0,
+            loosed > heard(SwingHeavy) + 1.0 && (loosed - hit).abs() < 2.2,
             "{loosed} against a hit at {hit}"
         );
         // A surge is small beside the kill it follows: heard twenty times

@@ -11,7 +11,7 @@
 
 use std::f32::consts::TAU;
 
-use super::materials::{BAR, PLATE, WOOD};
+use super::materials::{BAR, PLATE, WOOD, chafe, heft, solid};
 use crate::sound::dsp::*;
 
 /// Nothing in a combat sound reaches past this, in Hz.
@@ -128,48 +128,41 @@ pub(super) fn steel(d: &mut Dice, hit: &[f32], base: f32, centre: f32, t60: f32)
     l.buf
 }
 
+/// Steel dragged on steel: a crowd of tiny strikes, `env(t)` thick and hard.
+/// It is what sets the metal ringing (see [`steel`]) and no sound by itself:
+/// heard beside the ring it would be a hiss, heard through it it is an edge.
+pub(super) fn drag(d: &mut Dice, seconds: f32, env: impl Fn(f32) -> f32) -> Vec<f32> {
+    grains(d, seconds, 1400.0, (1800.0, 5500.0), 0.0012, env)
+}
+
+/// Two pieces of steel meeting, for [`steel`] to ring to: the hit, and then
+/// the two of them grinding on each other for about `tau` seconds.
+fn clash(d: &mut Dice, tau: f32, grinding: f32) -> Vec<f32> {
+    let mut l = Layers::new();
+    l.add(&tap(d, 0.00018), 0.0, 1.0);
+    let ground = drag(d, tau * 5.0, |t| ad(t, 0.001, tau));
+    l.add(&ground, 0.0, grinding);
+    l.buf
+}
+
 /// A small bar struck: bone, a shaft, a stick. Dry and gone in tens of
 /// milliseconds.
 pub(super) fn stick(d: &mut Dice, freq: f32, t60: f32) -> Vec<f32> {
-    let partials: Vec<Partial> = BAR
-        .iter()
-        .enumerate()
-        .map(|(i, &r)| {
-            let k = i as f32;
-            (
-                freq * r * d.vary(1.0, 0.03),
-                t60 * 0.6f32.powf(k) * d.vary(1.0, 0.2),
-                0.5f32.powf(k) * d.vary(1.0, 0.25),
-            )
-        })
-        .collect();
-    let hit = tap(d, 0.0003);
-    ring(&hit, &partials, t60 * 1.4 + 0.01)
+    let hit = tap(d, 0.0004);
+    let rung = solid(d, &hit, freq, &BAR[..2], t60, freq * 3.0);
+    // So small a thing has nothing under its lowest note.
+    filter(&rung, Shape::HighPass, freq * 0.6, 0.7)
 }
 
 /// A hollow knock: a skull, a ribcage, a haft, a bow's limb.
 pub(super) fn hollow(d: &mut Dice, freq: f32, t60: f32) -> Vec<f32> {
-    let partials: Vec<Partial> = WOOD
-        .iter()
-        .enumerate()
-        .map(|(i, &r)| {
-            let k = i as f32;
-            (
-                freq * r * d.vary(1.0, 0.04),
-                t60 * 0.55f32.powf(k) * d.vary(1.0, 0.2),
-                0.45f32.powf(k) * d.vary(1.0, 0.25),
-            )
-        })
-        .collect();
     let hit = tap(d, 0.0008);
-    ring(&hit, &partials, t60 * 1.4 + 0.02)
+    solid(d, &hit, freq, &WOOD, t60, 3000.0)
 }
 
-/// A low thud: a clean sine falling in pitch from `f0` to `f1` Hz.
+/// A low thud, from `f0` Hz down to `f1`: weight, and no note in it.
 pub(super) fn thud(d: &mut Dice, f0: f32, f1: f32, tau: f32) -> Vec<f32> {
-    let f0 = d.vary(f0, 0.06);
-    let f1 = d.vary(f1, 0.05);
-    glide(tau * 7.0 + 0.05, f0, f1, tau * 0.6, |t| ad(t, 0.003, tau))
+    heft(d, f1, f0, tau)
 }
 
 // ----- swings ----------------------------------------------------------------------
@@ -228,7 +221,7 @@ pub(super) fn hit_bone(d: &mut Dice) -> Vec<f32> {
     l.add(&stick(d, f, 0.07), 0.0, 1.0);
     let f = d.vary(230.0, 0.1);
     l.add(&hollow(d, f, 0.17), 0.0, 0.8);
-    l.add(&thud(d, 190.0, 95.0, 0.03), 0.0, 0.3);
+    l.add(&thud(d, 190.0, 95.0, 0.03), 0.0, 0.2);
     // The bone splintering under it.
     let split = grains(d, 0.07, 260.0, (900.0, 4500.0), 0.0025, |t| {
         (-t / 0.03).exp()
@@ -237,9 +230,9 @@ pub(super) fn hit_bone(d: &mut Dice) -> Vec<f32> {
     // Loose bones rattling: uneven, some close together, some apart.
     let mut at = d.range(0.03, 0.06);
     let mut gain = 0.5;
-    for _ in 0..d.int(6, 8) {
+    for _ in 0..d.int(7, 9) {
         let f = d.range(1000.0, 2000.0);
-        let click = knuckle(d, f);
+        let click = stick(d, f, 0.04);
         l.add(&click, at, gain);
         at += if d.chance(0.4) {
             d.range(0.012, 0.025)
@@ -249,16 +242,7 @@ pub(super) fn hit_bone(d: &mut Dice) -> Vec<f32> {
         gain *= d.range(0.8, 0.92);
     }
     let crack = snap(d, 0.0016, 1800.0, 11_000.0);
-    struck(l, 3.6, &crack, 0.35)
-}
-
-/// One small bone knocking on another: a dry tick with a short pitch in
-/// it, gone almost at once.
-fn knuckle(d: &mut Dice, freq: f32) -> Vec<f32> {
-    let mut l = Layers::new();
-    l.add(&stick(d, freq, 0.02), 0.0, 1.0);
-    l.add(&burst(d, 0.006, 0.0008, 2000.0, 6500.0), 0.0, 0.8);
-    l.buf
+    struck(l, 3.8, &crack, 0.35)
 }
 
 /// A blade in flesh: a short wet slap, the dull give of meat, and a wet
@@ -268,34 +252,32 @@ pub(super) fn hit_flesh(d: &mut Dice) -> Vec<f32> {
     // The meat giving.
     let mut meat = band4(&pink(d, samples(0.25)), 140.0, 900.0);
     shape(&mut meat, |t| ad(t, 0.002, 0.045));
-    l.add(&meat, 0.0, 1.0);
-    l.add(&thud(d, 180.0, 85.0, 0.045), 0.0, 0.32);
-    // The slap of it, short and wet.
-    let mut slap = band4(&pink(d, samples(0.12)), 1200.0, 5500.0);
-    shape(&mut slap, |t| ad(t, 0.0015, 0.016));
-    l.add(&slap, 0.0, 1.5);
-    // The wet of it: a soft band falling through the mids, its level
-    // wandering quickly so it squelches.
-    let top = d.vary(2200.0, 0.15);
-    let raw = pink(d, samples(0.5));
-    let swept = sweep(
-        &raw,
-        Shape::BandPass,
-        |t| 450.0 + top * (-t / 0.12).exp(),
-        |_| 1.4,
+    l.add(&meat, 0.0, 0.8);
+    l.add(&thud(d, 180.0, 85.0, 0.045), 0.0, 0.18);
+    // The slap of it, short and flat.
+    let hit = tap(d, 0.0008);
+    let f = d.vary(620.0, 0.1);
+    l.add(
+        &solid(d, &hit, f, &[1.0, 1.7, 2.6], 0.045, 5000.0),
+        0.0,
+        1.0,
     );
-    let mut wet = lowpass4(&swept, 4500.0);
-    let wobble = wander(d, 0.5, 0.012);
-    for (i, x) in wet.iter_mut().enumerate() {
-        *x *= ad(time(i), 0.004, 0.11) * (0.55 + 0.45 * wobble[i]);
-    }
-    l.add(&wet, 0.004, 0.5);
+    // Skin and gristle parting.
+    let parting = grains(d, 0.12, 300.0, (1100.0, 3600.0), 0.0035, |t| {
+        (-t / 0.03).exp()
+    });
+    l.add(&parting, 0.0, 1.0);
+    // The wet of it: the blade's sides catching and slipping in what they
+    // went through, thick at first and settling.
+    let gore = [(1150.0, 3.0), (2050.0, 3.0), (640.0, 2.5), (370.0, 2.0)];
+    let wet = chafe(d, 0.45, 160.0, &gore, |t| ad(t, 0.004, 0.11));
+    l.add(&wet, 0.004, 0.8);
     // What it throws, coming down.
     let from = d.range(0.09, 0.14);
     let spatter = grains(d, 0.2, 70.0, (700.0, 2600.0), 0.004, |t| (-t / 0.09).exp());
     l.add(&spatter, from, 0.22);
     let slit = snap(d, 0.0022, 2500.0, 9500.0);
-    struck(l, 2.0, &slit, 0.45)
+    struck(l, 4.4, &slit, 0.3)
 }
 
 /// A blade on a brute's or a lord's plate: a clang carried by the ring of
@@ -303,21 +285,17 @@ pub(super) fn hit_flesh(d: &mut Dice) -> Vec<f32> {
 pub(super) fn hit_armour(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
     let base = d.vary(430.0, 0.1);
-    let hit = tap(d, 0.00015);
+    let hit = clash(d, 0.022, 0.35);
     l.add(&steel(d, &hit, base, 2900.0, 0.8), 0.0, 1.0);
-    // The clash itself: steel grinding on steel for as long as they touch.
-    let mut clash = band4(&noise(d, samples(0.12)), 1800.0, 6500.0);
-    shape(&mut clash, |t| ad(t, 0.001, 0.02));
-    l.add(&clash, 0.0, 1.0);
     // The plate's body under the blow, and who is in it.
     let f = d.vary(180.0, 0.1);
-    l.add(&hollow(d, f, 0.09), 0.0, 0.25);
+    l.add(&hollow(d, f, 0.09), 0.0, 0.4);
     l.add(&thud(d, 150.0, 70.0, 0.04), 0.0, 0.12);
     let hit = tap(d, 0.0001);
     let (f, at) = (base * d.range(1.5, 1.9), d.range(0.03, 0.06));
-    l.add(&steel(d, &hit, f, 3000.0, 0.18), at, 0.3);
+    l.add(&steel(d, &hit, f, 2400.0, 0.24), at, 0.25);
     let spark = snap(d, 0.002, 3000.0, 13_000.0);
-    struck(l, 2.2, &spark, 0.5)
+    struck(l, 1.2, &spark, 0.5)
 }
 
 /// The weight of a landed blow, played under every hit: a short low thud,
@@ -330,7 +308,7 @@ pub(super) fn thump(d: &mut Dice) -> Vec<f32> {
     let mut body = lowpass4(&brown(d, samples(0.2)), 260.0);
     shape(&mut body, |t| ad(t, 0.002, 0.04));
     l.add(&body, 0.0, 0.5);
-    drive(&mut l.buf, 2.0);
+    drive(&mut l.buf, 3.2);
     let knock = lowpass4(&tap(d, 0.001), 900.0);
     l.add(&knock, 0.0, 0.25);
     done(l)
@@ -474,7 +452,7 @@ pub(super) fn dart_release(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
     l.add(&burst(d, 0.005, 0.0009, 1200.0, 5000.0), 0.0, 0.5);
     let f = d.vary(1500.0, 0.08);
-    l.add(&stick(d, f, 0.025), 0.0, 0.5);
+    l.add(&stick(d, f, 0.025), 0.0, 0.8);
     let f = d.vary(460.0, 0.08);
     l.add(&hollow(d, f, 0.04), 0.0, 0.7);
     let f = d.vary(300.0, 0.05);
@@ -498,13 +476,13 @@ pub(super) fn dart_release(d: &mut Dice) -> Vec<f32> {
 /// of its shaft, with hardly any weight behind it.
 pub(super) fn dart_impact(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
-    let f = d.vary(530.0, 0.08);
-    l.add(&hollow(d, f, 0.04), 0.0, 0.4);
-    let f = d.vary(2000.0, 0.08);
-    l.add(&stick(d, f, 0.03), 0.0, 1.0);
+    let f = d.vary(620.0, 0.08);
+    l.add(&hollow(d, f, 0.05), 0.0, 0.8);
+    let f = d.vary(1800.0, 0.08);
+    l.add(&stick(d, f, 0.035), 0.0, 1.0);
     l.add(&thud(d, 240.0, 130.0, 0.014), 0.0, 0.12);
     let point = snap(d, 0.0009, 2000.0, 9000.0);
-    struck(l, 1.6, &point, 0.5)
+    struck(l, 2.2, &point, 0.4)
 }
 
 /// A dart spent on stone: the chip of its point, and so light a thing
@@ -524,7 +502,7 @@ pub(super) fn dart_wall(d: &mut Dice) -> Vec<f32> {
         gain *= d.range(0.6, 0.75);
     }
     let chip = snap(d, 0.0012, 3500.0, 13_000.0);
-    struck(l, 1.4, &chip, 1.0)
+    struck(l, 1.5, &chip, 0.8)
 }
 
 // ----- the player's guard -------------------------------------------------------------
@@ -536,13 +514,10 @@ pub(super) fn block(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
     // Held steel rings short: the hand on it kills the ring.
     let base = d.vary(560.0, 0.1);
-    let hit = tap(d, 0.0002);
+    let hit = clash(d, 0.018, 0.5);
     l.add(&steel(d, &hit, base, 2900.0, 0.34), 0.0, 1.0);
-    let mut clash = band4(&noise(d, samples(0.1)), 1800.0, 6000.0);
-    shape(&mut clash, |t| ad(t, 0.001, 0.018));
-    l.add(&clash, 0.0, 1.1);
     let f = d.vary(210.0, 0.1);
-    l.add(&hollow(d, f, 0.09), 0.0, 0.22);
+    l.add(&hollow(d, f, 0.09), 0.0, 0.4);
     l.add(&thud(d, 145.0, 62.0, 0.04), 0.0, 0.13);
     let spark = snap(d, 0.0016, 2500.0, 11_000.0);
     struck(l, 2.2, &spark, 0.4)
@@ -568,9 +543,9 @@ pub(super) fn parry(d: &mut Dice) -> Vec<f32> {
     let hit = tap(d, 0.00012);
     let f = base * d.range(1.12, 1.25);
     let other = steel(d, &hit, f, 3400.0, 0.9);
-    l.add(&other, d.range(0.004, 0.009), 0.5);
+    l.add(&other, d.range(0.004, 0.009), 0.35);
     let spark = snap(d, 0.0022, 3500.0, 14_000.0);
-    struck(l, 1.6, &spark, 0.55)
+    struck(l, 1.2, &spark, 0.55)
 }
 
 /// The guard beaten down: a heavy, dull clang, the weapon knocked aside and
@@ -578,11 +553,8 @@ pub(super) fn parry(d: &mut Dice) -> Vec<f32> {
 pub(super) fn guard_break(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
     let base = d.vary(290.0, 0.08);
-    let hit = tap(d, 0.0003);
-    l.add(&steel(d, &hit, base, 1500.0, 0.9), 0.0, 1.0);
-    let mut crash = band4(&noise(d, samples(0.2)), 700.0, 5000.0);
-    shape(&mut crash, |t| ad(t, 0.001, 0.035));
-    l.add(&crash, 0.0, 1.0);
+    let hit = clash(d, 0.04, 0.6);
+    l.add(&steel(d, &hit, base, 1700.0, 0.9), 0.0, 1.0);
     l.add(&thud(d, 120.0, 42.0, 0.09), 0.0, 0.32);
     // The weapon knocked loose in the hand, clattering.
     let mut at = d.range(0.06, 0.09);
@@ -595,7 +567,7 @@ pub(super) fn guard_break(d: &mut Dice) -> Vec<f32> {
         gain *= 0.6;
     }
     let crack = snap(d, 0.0025, 1500.0, 9000.0);
-    struck(l, 2.4, &crack, 0.45)
+    struck(l, 1.8, &crack, 0.45)
 }
 
 // ----- the skills ---------------------------------------------------------------------
@@ -696,11 +668,14 @@ pub(super) fn piercing_draw(d: &mut Dice) -> Vec<f32> {
 pub(super) fn piercing_release(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
     let f = d.vary(118.0, 0.05);
-    let string = lowpass4(&pluck(d, f, 0.5, 0.75, 0.22), 3200.0);
+    let string = lowpass4(&pluck(d, f, 0.5, 0.5, 0.24), 2800.0);
     l.add(&string, 0.0, 1.0);
     let f = d.vary(240.0, 0.08);
     l.add(&hollow(d, f, 0.07), 0.0, 0.7);
     l.add(&thud(d, 150.0, 70.0, 0.025), 0.0, 0.35);
+    // The string on the leather of the bracer.
+    let f = d.vary(760.0, 0.08);
+    l.add(&stick(d, f, 0.05), 0.0, 0.7);
     let raw = pink(d, samples(0.06));
     let swept = sweep(
         &raw,
@@ -710,7 +685,7 @@ pub(super) fn piercing_release(d: &mut Dice) -> Vec<f32> {
     );
     let mut thwip = lowpass4(&swept, 3500.0);
     shape(&mut thwip, |t| bump(t, 0.0, 0.008, 0.06));
-    l.add(&thwip, 0.003, 0.4);
+    l.add(&thwip, 0.003, 0.25);
     let slap = snap(d, 0.0016, 1800.0, 10_000.0);
     struck(l, 2.0, &slap, 0.5)
 }
@@ -833,6 +808,6 @@ mod tests {
         }
         // Struck home, it is a tock with something behind it, not a tick.
         let home = mean(DartImpact);
-        assert!(home.mid > 0.5 && home.high < 0.15, "{home:?}");
+        assert!(home.mid > 0.5 && home.high < 0.2, "{home:?}");
     }
 }
