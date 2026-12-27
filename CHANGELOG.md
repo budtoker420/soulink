@@ -20,12 +20,15 @@ figures quoted are the ones in force when that day's work landed; the spec
   So is the pause screen, where its panel does not fit.
 - **A character is played in one copy of the game at a time.** Another copy
   says who is being played, and will not carry them on or delete them. The
-  last copy to save used to win, which could undo a death.
+  last copy to save used to win, which could undo a death. 0.3.0 does not
+  check, so do not have one character open in both versions.
 - **Coin a dead character passed on** is collected once, and all of it,
   however many copies are open.
-- **Discord needs no setting up.** The game has an application id built in.
-  A `discord_app_id` in `settings.cfg` is still used in its place, and the
-  pause screen still turns it off.
+- **Discord shows what you are playing** without any setting up: your class
+  and level, where you are and for how long, whenever Discord is running.
+  It is on to begin with, and the pause screen turns it off. The game now
+  has an application id built in; a `discord_app_id` in `settings.cfg` is
+  still used in its place.
 
 #### Hardening
 
@@ -56,8 +59,11 @@ figures quoted are the ones in force when that day's work landed; the spec
   game are no longer taken as pressed.
 - **Discord** is asked again after a refusal that may pass.
 - **`--pos`** off the floor is an error.
-- **Saves** keep their format and version. A saved floor where a pack stood
-  at a lever may start afresh and say that it has shifted.
+- **Saves** keep their format and version, and 0.3.0 can open one from this
+  version. A saved floor where one of a pack stood at a lever is nearly
+  always as it was left. A few start afresh, once, and say that they have
+  shifted: what lay there is gone, the slain stand again and the chests are
+  shut. The character, gear and coin are as they were.
 
 #### Saves that tell you
 
@@ -70,6 +76,8 @@ figures quoted are the ones in force when that day's work landed; the spec
   each enemy left on the floor is. If a later version of the game would
   stand others there, the floor starts afresh and says that it has shifted,
   where some used to be swapped without a word.
+- **A character who fell** on a floor that has since shifted is told so when
+  they wake in town.
 - **Saves** keep their format and version. One from before says nothing of
   kinds and is taken as it always was, and 0.3.0 reads a new one, passing
   over what it does not know.
