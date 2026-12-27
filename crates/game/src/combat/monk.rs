@@ -10,8 +10,12 @@
 //! Strike ([`Combat::palm_strike`]) drives its mark back, tick by tick
 //! ([`Combat::tick_hurled`]), and hurts it again if something solid stops
 //! it on the way ([`Combat::slam`]).
+//!
+//! What the Monk's own passives change ([`Twist`]) is here too: a parried
+//! shot that flies back, a stance that has taken root, the ground a slam
+//! breaks and what Iron Body leaves behind it.
 
-use super::*;
+use super::{rules::Twist, *};
 
 /// Palm Strike: the weapon's damage is multiplied by this.
 pub const PALM_DAMAGE: f32 = 1.2;
@@ -49,6 +53,19 @@ pub const PENT_TIME: f32 = 6.0;
 /// Iron Body: the most it holds, in times the damage of the weapon in hand.
 pub const PENT_CAP: f32 = 3.0;
 
+/// Returning Tide: how far a shot flies back, in tiles: past the furthest
+/// any was loosed from.
+const RETURN_RANGE: f32 = 14.0;
+/// Rooted: the share of its stamina a block costs one who has stood still
+/// for [`STEADY_TIME`].
+pub(super) const ROOTED_COST: f32 = 0.5;
+/// Falling Stones: how wide the ground bursts round a slam, in tiles, and
+/// how many seconds of the weapon's attacking it deals.
+const STONES_RADIUS: f32 = 2.0;
+const STONES_CASTING: f32 = 0.75;
+/// Empty Vessel: the share of what Iron Body holds that heals as it ends.
+const VESSEL_SHARE: f32 = 0.25;
+
 /// What stopped an enemy a Palm Strike was driving back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Stop {
@@ -75,6 +92,10 @@ impl Fighter {
                 events.push(Event::SkillEnded {
                     skill: Skill::IronBody,
                 });
+                let held = self.pent;
+                if held > 0.0 && self.has(Twist::EmptyVessel) && self.heal(VESSEL_SHARE * held) {
+                    self.tell(Twist::EmptyVessel, None, events);
+                }
             }
         } else if self.pent_left > 0.0 {
             self.pent_left -= dt;
@@ -83,6 +104,24 @@ impl Fighter {
                 self.pent_left = 0.0;
             }
         }
+    }
+
+    /// Whether a block costs less for the ground the player has held.
+    pub(super) fn is_rooted(&self) -> bool {
+        self.has(Twist::Rooted) && self.still >= STEADY_TIME
+    }
+
+    /// The player has parried `shot`, an enemy's or a trap's. With Returning
+    /// Tide it turns about and is theirs. Whether it did.
+    pub(crate) fn returns(&self, shot: &mut Shot, events: &mut Vec<Event>) -> bool {
+        if !self.has(Twist::ReturningTide) {
+            return false;
+        }
+        shot.side = Side::Player;
+        shot.dir = -shot.dir;
+        shot.left = RETURN_RANGE;
+        self.tell(Twist::ReturningTide, Some(shot.pos), events);
+        true
     }
 
     /// The most Iron Body holds with the weapon now in hand.
@@ -251,7 +290,8 @@ impl Combat {
     /// says. If it was another enemy that stopped it, that one takes
     /// [`SLAM_SHARE`] of as much and the strike's impact, which throws an
     /// ordinary one off its feet and wears at a sub-boss or a boss. What
-    /// this slays the player has slain, with a heavy.
+    /// this slays the player has slain, with a heavy. With Falling Stones
+    /// the ground bursts there besides ([`Combat::blast`]).
     fn slam(
         &mut self,
         grid: &impl TileGrid,
@@ -285,6 +325,12 @@ impl Combat {
                 impact: PALM_IMPACT,
             };
             self.strike_and_reap(grid, other, into_other, events);
+        }
+        if self.fighter.has(Twist::FallingStones) {
+            let at = self.enemies[index].pos;
+            self.fighter.tell(Twist::FallingStones, Some(at), events);
+            let damage = self.fighter.weapon_for(STONES_CASTING);
+            self.blast(grid, at, STONES_RADIUS, damage, events);
         }
     }
 
@@ -879,5 +925,274 @@ mod tests {
         let slam = find(|e| matches!(e, Event::Slammed { .. })).expect("it is slammed");
         assert!(hit < slam);
         assert_eq!((slams(&events), struck(&events)), (1, 2));
+    }
+}
+
+/// What each of the Monk's passives does in the fight, and when it does
+/// nothing.
+#[cfg(test)]
+mod passives {
+    use super::{super::rules::tests::*, *};
+
+    const LIGHT: Stroke = Stroke::Light { step: 1 };
+
+    /// A Monk's fight with the perks `keys` and both skills, among
+    /// skeletons at `at`.
+    fn among(keys: &[&str], at: &[Vec2]) -> Combat {
+        let mut c = fight(keys, WeaponKind::Quarterstaff);
+        c.fighter
+            .learn([Some(Skill::PalmStrike), Some(Skill::IronBody)]);
+        c.enemies
+            .extend(at.iter().map(|&pos| foe(EnemyKind::Skeleton, pos)));
+        c
+    }
+
+    fn lost(e: &Enemy) -> f32 {
+        1000.0 - e.health
+    }
+
+    #[test]
+    fn stone_body_wards_for_a_parry_and_not_for_a_block() {
+        let mut c = among(&["stone-body"], &[before(0.9)]);
+        struck(&mut c, 0, 5.0, Some(1.0));
+        assert_eq!(c.fighter.knack.ward, 0.0);
+        struck(&mut c, 0, 5.0, Some(0.0));
+        nearly(c.fighter.knack.ward, 0.06 * 200.0);
+    }
+
+    #[test]
+    fn open_palm_hurls_with_the_third_blow_of_a_chain() {
+        let far = |keys: &[&str], stroke, kind| {
+            let mut c = among(keys, &[]);
+            c.enemies.push(foe(kind, before(1.0)));
+            let events = swing(&mut c, stroke);
+            go(&mut c, Controls::default(), 2.0 * KNOCK_TIME);
+            (c.enemies[0].pos.distance(HERE) - 1.0, events)
+        };
+        let (driven, events) = far(&["open-palm"], Stroke::Finisher, EnemyKind::Skeleton);
+        assert!((driven - PALM_DRIVE).abs() < 0.01, "{driven}");
+        assert_eq!(told(&events, "open-palm"), 1);
+        for (keys, stroke, kind) in [
+            (&["open-palm"][..], LIGHT, EnemyKind::Skeleton),
+            (&[], Stroke::Finisher, EnemyKind::Skeleton),
+            (&["open-palm"], Stroke::Finisher, EnemyKind::TombGuardian),
+        ] {
+            let (driven, events) = far(keys, stroke, kind);
+            assert!(driven < 0.5, "{kind:?} {stroke:?}: {driven}");
+            assert_eq!(told(&events, "open-palm"), 0);
+        }
+        // Into another, and it takes the weapon's own blow again and the
+        // other half of it.
+        let mut c = among(&["open-palm"], &[before(0.9), before(2.6)]);
+        swing(&mut c, Stroke::Finisher);
+        let blow = lost(&c.enemies[0]);
+        let events = go(&mut c, Controls::default(), 2.0 * KNOCK_TIME);
+        let slam = |e: &&Event| matches!(e, Event::Slammed { .. });
+        assert_eq!(events.iter().filter(slam).count(), 1);
+        nearly(lost(&c.enemies[0]) - blow, 10.0 * SLAM_DAMAGE);
+        nearly(lost(&c.enemies[1]), 10.0 * SLAM_SHARE);
+    }
+
+    #[test]
+    fn light_step_quickens_only_for_a_blow_that_passed_through() {
+        let mut c = among(&["light-step"], &[before(0.9)]);
+        let dodge = Controls {
+            dodge: true,
+            ..Controls::default()
+        };
+        let mut events = go(&mut c, dodge, DT);
+        assert_eq!(c.fighter.quickness(), 0.0);
+        let stance = c.fighter.stance;
+        for _ in 0..2 {
+            let f = &mut c.fighter;
+            f.stance = stance;
+            assert_eq!(f.receive(5.0, NORTH, NORTH, &mut events), Outcome::Dodged);
+        }
+        nearly(c.fighter.quickness(), 0.2);
+        // Once a dodge, and for two seconds.
+        assert_eq!(told(&events, "light-step"), 1);
+        go(&mut c, Controls::default(), 2.0 + DT);
+        assert_eq!(c.fighter.quickness(), 0.0);
+    }
+
+    #[test]
+    fn unmoved_puts_a_sixth_of_a_blow_blocked_into_the_next_swing() {
+        let mut c = among(&["unmoved"], &[before(0.9)]);
+        struck(&mut c, 0, 30.0, None);
+        struck(&mut c, 0, 30.0, Some(0.0));
+        assert_eq!(c.fighter.pent, 0.0);
+        c.enemies[0].mind = Mind::Recovering { t: 0.0 };
+        struck(&mut c, 0, 30.0, Some(1.0));
+        nearly(c.fighter.pent, 5.0);
+        swing(&mut c, LIGHT);
+        nearly(lost(&c.enemies[0]), 10.0 + 5.0);
+        // All of it, in the one.
+        assert_eq!(c.fighter.pent, 0.0);
+    }
+
+    #[test]
+    fn returning_tide_sends_a_parried_shot_back() {
+        for side in [Side::Enemy, Side::Trap] {
+            for (keys, guard, back) in [
+                (&["returning-tide"][..], Some(0.0), true),
+                (&["returning-tide"], Some(1.0), false),
+                (&[], Some(0.0), false),
+            ] {
+                let mut c = among(keys, &[before(5.0)]);
+                c.fighter.stance = guard.map_or(Stance::Open, |t| Stance::Guarding { t });
+                let from = before(2.0);
+                c.shots.push(Shot {
+                    kind: ShotKind::Arrow,
+                    side,
+                    passed: false,
+                    pos: from,
+                    prev_pos: from,
+                    dir: -NORTH,
+                    speed: 20.0,
+                    damage: 12.0,
+                    knockback: 0.0,
+                    impact: 0.0,
+                    splash: 0.0,
+                    left: 2.0,
+                    pierce: 0,
+                    practised: false,
+                    skill: None,
+                });
+                let (g, mut pos, mut events) = (hall(), HERE, Vec::new());
+                let hold = Controls {
+                    guard: true,
+                    ..Controls::default()
+                };
+                for _ in 0..40 {
+                    c.tick(&g, &mut pos, NORTH, hold, DT, &mut events);
+                }
+                assert_eq!(told(&events, "returning-tide"), usize::from(back));
+                nearly(lost(&c.enemies[0]), if back { 12.0 } else { 0.0 });
+                assert!(c.shots.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn rooted_halves_what_a_block_costs_one_who_stands() {
+        let cost = |keys: &[&str], still: f32| {
+            let mut c = among(keys, &[before(0.9)]);
+            go(&mut c, Controls::default(), still);
+            let had = c.fighter.stamina;
+            struck(&mut c, 0, 20.0, Some(1.0));
+            had - c.fighter.stamina
+        };
+        let whole = 20.0 * BLOCK_COST;
+        nearly(cost(&["rooted"], STEADY_TIME + DT), whole * ROOTED_COST);
+        nearly(cost(&["rooted"], STEADY_TIME - 0.1), whole);
+        nearly(cost(&[], STEADY_TIME + DT), whole);
+        // So a guard holds that would have broken.
+        let mut c = among(&["rooted"], &[before(0.9)]);
+        go(&mut c, Controls::default(), STEADY_TIME + DT);
+        c.fighter.stamina = whole * 0.6;
+        assert_eq!(struck(&mut c, 0, 20.0, Some(1.0)).0, Outcome::Blocked);
+    }
+
+    #[test]
+    fn hundred_hands_bring_the_palm_nearer_by_the_hit() {
+        let mut c = among(&["hundred-hands"], &[]);
+        c.fighter.cooldowns = [7.0, 20.0];
+        swing(&mut c, LIGHT);
+        nearly(c.fighter.cooldowns[0], 7.0);
+        // However many the one swing reached.
+        for x in [-0.3, 0.3] {
+            let at = before(0.9) + Vec2::X * x;
+            c.enemies.push(foe(EnemyKind::Skeleton, at));
+        }
+        swing(&mut c, LIGHT);
+        nearly(c.fighter.cooldowns[0], 6.7);
+        nearly(c.fighter.cooldowns[1], 20.0);
+    }
+
+    #[test]
+    fn pressure_point_marks_whom_the_palm_strikes() {
+        let mut c = among(&["pressure-point"], &[before(0.9), before(4.5)]);
+        c.enemies[1].marked = 8.0;
+        swing(&mut c, Stroke::Heavy { charge: 0.0 });
+        assert!(!c.enemies[0].is_marked());
+        skill(&mut c, 0);
+        assert!((3.5..=4.0).contains(&c.enemies[0].marked));
+        assert!(!c.enemies[1].is_marked(), "one mark at a time");
+    }
+
+    #[test]
+    fn falling_stones_strike_all_near_a_slam() {
+        let aside = |c: &Combat| lost(&c.enemies[1]);
+        // Driven into the wall three tiles off, with one a step aside of it.
+        let slammed = |keys: &[&str], wall: bool| {
+            let at = if wall { 2.2 } else { 5.0 };
+            let mut c = among(keys, &[HERE, HERE]);
+            let from = Vec2::new(6.5, at + 0.9);
+            c.enemies[0].pos = Vec2::new(6.5, at);
+            c.enemies[1].pos = Vec2::new(8.0, 1.5);
+            let mut events = Vec::new();
+            c.palm_strike(&hall(), from, NORTH, &mut events);
+            for _ in 0..20 {
+                c.tick_hurled(&hall(), DT, &mut events);
+            }
+            (aside(&c), events)
+        };
+        let (hurt, events) = slammed(&["falling-stones"], true);
+        let w = Weapon::of(WeaponKind::Quarterstaff, 10.0);
+        nearly(hurt, 10.0 / (w.windup + w.recover) * STONES_CASTING);
+        assert_eq!(told(&events, "falling-stones"), 1);
+        assert_eq!(slammed(&["falling-stones"], false).0, 0.0);
+        assert_eq!(slammed(&[], true).0, 0.0);
+    }
+
+    #[test]
+    fn empty_vessel_mends_by_what_is_held_as_iron_body_ends() {
+        for (keys, pent, mended) in [
+            (&["empty-vessel"][..], 20.0, 5.0),
+            (&["empty-vessel"], 0.0, 0.0),
+            (&[], 20.0, 0.0),
+        ] {
+            let mut c = among(keys, &[]);
+            (c.fighter.health, c.fighter.iron) = (100.0, 0.5);
+            (c.fighter.pent, c.fighter.pent_left) = (pent, PENT_TIME);
+            go(&mut c, Controls::default(), 0.4);
+            nearly(c.fighter.health, 100.0);
+            let events = go(&mut c, Controls::default(), 0.2);
+            nearly(c.fighter.health, 100.0 + mended);
+            assert_eq!(told(&events, "empty-vessel") > 0, mended > 0.0);
+            // It is still there for the next blow.
+            nearly(c.fighter.pent, pent);
+        }
+    }
+
+    #[test]
+    fn a_perfect_moment_readies_the_palm_once_in_a_while() {
+        let mut c = among(&["perfect-moment"], &[before(0.9)]);
+        c.fighter.cooldowns = [7.0, 20.0];
+        struck(&mut c, 0, 5.0, Some(1.0));
+        nearly(c.fighter.cooldowns[0], 7.0);
+        struck(&mut c, 0, 5.0, Some(0.0));
+        assert_eq!(c.fighter.cooldowns, [0.0, 20.0]);
+        c.fighter.cooldowns[0] = 7.0;
+        struck(&mut c, 0, 5.0, Some(0.0));
+        nearly(c.fighter.cooldowns[0], 7.0);
+        c.fighter.tick_knack(6.0 + DT);
+        struck(&mut c, 0, 5.0, Some(0.0));
+        assert_eq!(c.fighter.cooldowns[0], 0.0);
+    }
+
+    #[test]
+    fn whoever_strikes_the_mountain_loses_their_footing() {
+        for (iron, guard, falls) in [
+            (0.0, None, false),
+            (IRON_TIME, None, true),
+            (IRON_TIME, Some(1.0), true),
+        ] {
+            let mut c = among(&["mountain"], &[before(0.9)]);
+            c.fighter.iron = iron;
+            let (_, events) = struck(&mut c, 0, 5.0, guard);
+            assert_eq!(c.enemies[0].is_staggered(), falls, "{iron} {guard:?}");
+            assert_eq!(told(&events, "mountain"), usize::from(falls));
+        }
     }
 }

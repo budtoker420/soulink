@@ -2462,9 +2462,14 @@ impl Fighter {
                 if t <= PARRY_WINDOW + 1e-4 {
                     return self.parry(events);
                 }
-                let cost = (BLOCK_COST * damage).max(BLOCK_COST_MIN);
+                let rooted = self.is_rooted();
+                let share = if rooted { ROOTED_COST } else { 1.0 };
+                let cost = (BLOCK_COST * damage).max(BLOCK_COST_MIN) * share;
                 if self.stamina >= cost || self.iron > 0.0 {
                     self.spend(cost);
+                    if rooted {
+                        self.tell(Twist::Rooted, None, events);
+                    }
                     let taken = self.armoured(damage) * self.block_share;
                     let taken = self.withstand(taken);
                     let taken = self.suffer(taken, events);
@@ -5233,6 +5238,9 @@ impl Combat {
                     if outcome == Outcome::Dodged {
                         // Through where they had been, and on its way.
                         shot.passed = true;
+                        continue;
+                    }
+                    if outcome == Outcome::Parried && self.fighter.returns(shot, events) {
                         continue;
                     }
                     self.burst(grid, shot, Direct::Player, player, events);
@@ -16047,6 +16055,7 @@ mod barbarian;
 
 /// The Monk's skills: Palm Strike and Iron Body.
 mod monk;
+use monk::ROOTED_COST;
 pub use monk::{IRON_TIME, PENT_TIME};
 
 /// The Apprentice's skills: Master Stroke and Second Nature.

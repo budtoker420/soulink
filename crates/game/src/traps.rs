@@ -497,6 +497,9 @@ impl Combat {
                     dart.passed = true;
                     return false;
                 }
+                if outcome == Outcome::Parried && self.fighter.returns(dart, events) {
+                    return false;
+                }
                 events.push(Event::ShotSpent { kind, pos });
             }
             Some((_, Met::Ally(id))) => {
