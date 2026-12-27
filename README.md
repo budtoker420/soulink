@@ -79,8 +79,9 @@ leaves the originals alone.
 ## If you would rather be told
 
 [docs/SPEC.md](docs/SPEC.md) is the whole design, every rule and number in it.
+[docs/DESIGN.md](docs/DESIGN.md) is how its systems are meant to link,
 [docs/ART.md](docs/ART.md) describes the look, and [CHANGELOG.md](CHANGELOG.md)
-says what went in and when. All three spoil things, the spec most of all.
+says what went in and when. All four spoil things, the spec most of all.
 
 ## The code
 

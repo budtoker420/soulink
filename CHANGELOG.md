@@ -6,6 +6,28 @@ Each release is a heading, and under it the days its work landed on. The
 figures quoted are the ones in force when that day's work landed; the spec
 (`docs/SPEC.md`) holds the current ones.
 
+## Unreleased
+
+### 27 December 2026
+
+#### Gear carries modifiers
+
+- **Uncommon gear and better now rolls modifiers**: melee, ranged or spell
+  damage, attack and casting speed, magic damage on hit, all attributes,
+  health, mana, stamina recovery, pace, skill cooldown, companion damage and
+  poison. One to a piece, two on a legendary, each in place of one of the
+  attribute bonuses it used to roll.
+- **Skills, companions and poison can be built for**: gear can make skills
+  ready sooner, a raised skeleton or a deckhand hit harder and a Rogue's
+  poison bite deeper. The last two are only found by those who can use them.
+- **The same modifier on several pieces adds up, to a cap**, and multiplies
+  with perks and traits. A random kit is about as strong as it was; one hunted
+  for deals some 15 to 25% more than that.
+- The item card, the comparison with what is worn and the character screen all
+  tell of them. Gear in an old save is as it was.
+- [docs/DESIGN.md](docs/DESIGN.md) is new: the rules for how the game's systems
+  link.
+
 ## 0.5.2, pre-alpha (27 December 2026)
 
 The seventh release, and still a pre-alpha. It is all about sound: blows land

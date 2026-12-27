@@ -817,7 +817,8 @@ once, and leaves the character stronger for some minutes after.
   skeleton falls to five or six light blows of a one-handed sword and about
   three of a greataxe, a ghoul to about two thirds as many; a fully charged
   heavy with a greataxe leaves a skeleton a sliver of health; no light
-  blow, finisher or arrow fells an ordinary enemy at once; a sub-boss
+  blow or arrow fells an ordinary enemy at once, nor a finisher or that
+  heavy but in the odd lucky run (about one in fifty); a sub-boss
   takes about half a minute of blows landed back to back with a sword, and
   a boss about a minute. A bow deals about three quarters of what a sword
   does, from safety, so a Ranger's fights last longer. A bare-handed
@@ -1460,7 +1461,64 @@ once, and leaves the character stronger for some minutes after.
   legendary 1.75, and each floor further down adds 10%: slower than enemy
   health grows, so a player keeps level only with rarer finds, attribute
   points and perks together (section 4.4).
-- **(proposed)** **Enchants.** Where a bonus moves a number, an enchant
+- **(proposed)** **Modifiers.** A modifier is one narrow number that always
+  counts: a share more ranged damage, a skill ready sooner. How it stands
+  beside attributes, enchants and traits is in [DESIGN.md](DESIGN.md).
+  - **How many.** Each takes the place of an attribute bonus the piece would
+    have rolled, so a piece says more without being worth more:
+
+    | Rarity | Attributes | Modifiers | Enchants |
+    |---|---|---|---|
+    | Common | 1 | 0 | 0 |
+    | Uncommon | 1 | 1 | 0 |
+    | Rare | 2 | 1 | 1 |
+    | Epic | 3 | 1 | 2 |
+    | Legendary | 3 | 2 | 3 |
+
+    The one bonus more that some bases and forms carry comes on top. No
+    piece carries the same modifier twice.
+  - **How strong.** Each rolls in its range below, in the part of it the
+    rarity gives, as an enchant's power does. Shares do not grow with depth;
+    points of damage and health grow by 10% for each floor further down the
+    piece is made for.
+  - **Worn modifiers add up**, each to a cap of its own, and the total then
+    multiplies with what attributes, perks, the passive and the trait make
+    of the same number.
+
+    | Modifier | One piece | Cap | Found on |
+    |---|---|---|---|
+    | Melee damage | 3 to 6% | 35% | Melee weapons, shoulders, jewellery |
+    | Ranged damage | 3 to 6% | 35% | Bows, crossbows, quivers, jewellery |
+    | Spell power | 3 to 6% | 35% | Staves, wands, foci, the head, jewellery |
+    | Attack speed (melee, bare hands and bows) | 2 to 4% | 10% | Melee and ranged weapons, the hands |
+    | Casting speed | 2 to 4% | 10% | Staves, wands, foci, the hands |
+    | Magic on hit | 1 to 2 points, scaled by spell power | none | Melee weapons |
+    | All attributes | 1 to 3 points of each | none | Jewellery |
+    | Maximum health | 10 to 25 points, before any share | none | Shields, shoulders, chest, waist, legs, jewellery |
+    | Maximum mana | 4 to 8% | 30% | Staves, wands, foci, the head, cloaks, jewellery |
+    | Stamina recovery | 4 to 8% | 30% | Every weapon but a staff or a wand, shields, quivers, chest, waist, legs, feet, jewellery |
+    | Movement speed | 1 to 3% | 8% | Feet, cloaks, jewellery |
+    | Skill cooldown | 2 to 4% shorter | 15% | Weapons, the head, shoulders, amulets, trinkets |
+    | Companion damage | 5 to 10% | 30% | Foci, shoulders, jewellery |
+    | Poison damage | 5 to 10% | 30% | Swords, daggers, the hands, jewellery |
+
+  - **Magic on hit** is the number Runed (below) gives, from another source:
+    the two add together and show alike. No bow or crossbow carries it, since
+    a Volley would land it three times.
+  - **All attributes** is made into the piece's own attribute bonuses, on top
+    of any it rolled, and the card tells it as one line.
+  - **Whose they are.** The roll leans to what the class gets something from,
+    four times in five, as with enchants. Companion damage is made only for
+    those with a companion (a Necromancer, a Captain) and poison only for a
+    Rogue: nobody else could ever use them.
+  - **What they come to.** Measured in full kits on floors 1 to 20 and
+    averaged over the classes, a random one deals and withstands what it did
+    before there were modifiers, within about 5%, but for health far down: 7%
+    less on the twentieth floor, and 8 to 10% less from the tenth in a
+    legendary kit. One hunted for, with every
+    modifier on the wearer's own attack, deals 15 to 25% more than a random
+    one of its rarity, and a legendary one, where the caps are met, 10 to 20%.
+- **(proposed)** **Enchants.** Where a modifier moves a number, an enchant
   answers something that happens: a blow landing, a kill, a parry, a dodge,
   standing still or going unnoticed. Each is a borrowed piece of a way to
   play, so a Barbarian with Flurry and Plunder fights like a swashbuckler
@@ -1605,10 +1663,10 @@ once, and leaves the character stronger for some minutes after.
   **(proposed)** The item under the mouse or the selection shows a card
   beside its cell, and that card is the only place the inventory describes
   an item, so it says everything: its name, quality and kind, its damage or
-  armour and how a weapon handles, every bonus, the floor it was made for,
+  armour and how a weapon handles, every bonus and modifier, the floor it was made for,
   what it sells for, each enchant and what it does, and last what it would
   take the place of and what wearing it would change: the damage dealt, the
-  attributes, the share of a blow turned, the light and the enchants; or
+  attributes, the share of a blow turned, the light, the modifiers and the enchants; or
   that the character's trait refuses it. A bare equipment cell's card
   names the slot. No card shows while an item is being moved, or with the
   mouse off every cell, and none covers the bar. The bar along the bottom
@@ -1667,8 +1725,9 @@ once, and leaves the character stronger for some minutes after.
   amulet, 60 for an off-hand piece, a cloak, a quiver, a ring or a trinket,
   55 for legs, 50 for a head and 40 for any other armour; times 1, 2, 3, 5
   or 8 by rarity, common to legendary; plus 6 for each point of its
-  bonuses. An enchant adds nothing of its own: rarity sets how many a
-  piece carries, and so already prices them. A valuable's worth is its
+  bonuses. A modifier is worth the attribute bonus it took the place of. An
+  enchant adds nothing of its own: rarity sets how many a piece carries, and
+  so already prices them. A valuable's worth is its
   kind's times its rarity's own for valuables (above), and nothing else. A health
   potion is worth 15, a mana potion 12, a sight elixir 30, a waystone 60,
   a smoke bomb 24 and a venom vial 20.
@@ -1842,8 +1901,8 @@ once, and leaves the character stronger for some minutes after.
 - **(proposed)** **A number is taken apart by where it comes from.** Its
   parts are listed in the order they are applied, each by the name of its
   source: what everyone has, the class, points spent, each piece of gear,
-  an attribute at its total, a perk, the class's passive, the trait, an
-  enchant, a rest. A Barbarian's 219 health with Thick Hide is "Everyone
+  an attribute at its total, a perk, a worn modifier, the class's passive,
+  the trait, an enchant, a rest. A Barbarian's 219 health with Thick Hide is "Everyone
   50", "Vitality 14 +140", "Thick Hide +15%". What quickens a blow is told
   as the speed it adds. A part that counts only some of the time says when
   ("+12% to the staggered", "+12% while unnoticed") and is left out of the
@@ -1862,7 +1921,7 @@ once, and leaves the character stronger for some minutes after.
   a number or does something in a fight, in this order: a rest's buff with
   its time left, the run's trait with its costs and its count, the class's
   passive, the perks and skills trained, each piece of gear worn, and each
-  enchant worn, once, at its total over all that carries it (and if more is
+  modifier and enchant worn, once, at its total over all that carries it (and if more is
   worn than counts, both figures). Each says where it comes from ("Perk",
   "Skill on Z", "Mage's passive", "Worn on the head", "Long rest, 8:12
   left") and what it gives. What it works on is found by reckoning the
@@ -3145,7 +3204,8 @@ to hold every one, in the order they are declared. All of it is in
 | Weapon | `weapons.rs`, `WeaponKind::def` | A kind and its row: name, save word, attack, handedness, whether it is a one-handed blade, class, name words, damage per second, how it handles in the player's hand and in an enemy's, how often an enemy carries it, model, icon, grip, sound and how it moves in the player's hands. Then a model, an icon and its moves (`moves/`): a set for one that is swung, in `one_handed.rs` or `two_handed.rs`, or its ways of shooting, in `shooting.rs`. `--hold <name> --moves <file.png>` pictures them all. A new grip or sound family only if none fits. |
 | Weapon form | `forms.rs`, `Form::def` | A kind and its row: name, the kind of weapon it is, how often it is made, its share of the kind's damage, the attribute it favours. Then its model, in `models/arsenal/`, about the size of the kind's others, with what a better one has by the rule in `models/finery.rs` (its fittings of `Art::fitting`, a stone, inlay): it is built once for each rarity. Its picture and its place in the hand follow from that. |
 | Enchant | `enchants.rs`, `Enchant::def` | A kind and its row: name, key, prefix, suffix, unit, range, cap, what it says it does, the classes it does not suit. The colour of its light (`light`), its sound, if it makes one (`enchant_cue`), how it shows at its work (`particles/hooks/magic.rs`, `tell`) and where it fits. One that only scales a number the fight already reads needs no more; a new effect also needs its number in `Gear` and the line in `combat.rs` that reads it. |
-| Rarity | `items.rs`, `Rarity::def` | A kind and its row: name, save number, colour, shine, damage and armour, bonuses, enchants, name words, drop and stock weights, worth, and what a valuable of it is made of and is worth. Then how a weapon or a piece of armour of it is made: its row in `textures/makes.rs` (`Make::of`: how worn, how polished, how much it shines), the metal of its fittings in `models/finery.rs` (`Art::fitting`), and whether it carries a stone or inlay. Every finish and sheet in `layer::MADE` is then painted for it, and every weapon, armour and shield built for it, by themselves. |
+| Modifier | `modifiers.rs`, `Modifier::def` | A kind and its row: name, key, unit, range, cap, whether it grows with depth, what it says it does. Then where it fits (`fits`), whose it is (`suits`, and `works_for` if only some could ever use it) and the `Effect` it has (`effect`). One that moves a number no `Boons` field holds needs that field and the line that reads it. |
+| Rarity | `items.rs`, `Rarity::def` | A kind and its row: name, save number, colour, shine, damage and armour, bonuses, modifiers, enchants, name words, drop and stock weights, worth, and what a valuable of it is made of and is worth. Then how a weapon or a piece of armour of it is made: its row in `textures/makes.rs` (`Make::of`: how worn, how polished, how much it shines), the metal of its fittings in `models/finery.rs` (`Art::fitting`), and whether it carries a stone or inlay. Every finish and sheet in `layer::MADE` is then painted for it, and every weapon, armour and shield built for it, by themselves. |
 | Base piece of gear | `gear.rs`, `Base::def` | A kind and its row: name, where it goes, its make if it is armour, its share of the usual armour, the attribute it favours, how often it is made. Then its model (armour in `models/wardrobe/`, the rest in `models/regalia/`); armour and shields are built once for each rarity, with what a better one has by the rule in `models/finery.rs`. Its picture follows from that. The four makes of armour are a table beside it, `Make::def`: name, share of armour, the attributes it is for. |
 | Valuable | `valuables.rs`, `Valuable::def` | A kind and its row: name, save word, worth, how often it turns up, picture, and the model it lies on the floor as. Then the picture. |
 | Trove | `loot.rs`, `Trove::def` | A kind and its row: name, how many things it holds, the share of them that are valuables, what the rest are rolled as, its luck. Then the prop that stands for it. |

@@ -1,0 +1,117 @@
+# Soulink: how systems link
+
+The rules for making a new thing in Soulink and tying it to what is already
+there. [SPEC.md](SPEC.md) says what the game does and holds every number; this
+says how to decide what to add. The aim is one question the player keeps
+asking: *what if I put these two together?*
+
+## 1. Four layers, each with its own question
+
+| Layer | The question it answers | Example |
+|---|---|---|
+| Attributes | Who are you? | +3 Dexterity |
+| Modifiers | What are you good at? | +5% ranged damage |
+| Enchants | What do you do? | After a parry, the next blow hits harder |
+| Traits and skills | How do you play? | Kills store rage, loosed on a key |
+
+Attributes are broad and always count. A modifier is one narrow number that
+always counts. An enchant answers a moment in the fight. A trait or a skill is
+a rule of one class's own. If a new idea could sit in two layers, it is not
+sharp enough yet.
+
+Rarity climbs the same ladder. A common piece has attributes, an uncommon one
+adds a modifier, a rare one an enchant, and a legendary one more of each.
+
+## 2. Makers and takers
+
+Every mechanic either makes a state or cashes one in. A new one names both
+ends: what it makes, and what already takes it, or the other way about. A
+state with one maker and one taker is a combination someone wrote. A state
+with several of each is one the player finds.
+
+| State | Made by | Cashed in by | Room for more |
+|---|---|---|---|
+| Staggered | Sundering, a parry, War Cry, heavy blows | Cruel, the stagger bonus | Little: this is the model |
+| Unaware | Smoke Bomb, Shadowstep, distance | Ambush | No melee weapon carries Ambush |
+| Poisoned | A Rogue's blade, a Venom Vial | Coup de Grace | Nothing else cares |
+| Death Marked | Death Mark | More damage, raising | No gear touches it |
+| Just blocked, just dodged | The guard, the dodge | Thorns, Slipstream | Few payoffs |
+| Low health | Being hit | Berserk | One payoff |
+| Standing still | Choosing to | Steady | One payoff |
+
+When looking for the next thing to make, start from the last column.
+
+## 3. One number, one home
+
+- A number that always counts is a field of `Boons` (`training.rs`), and
+  whatever moves it is an `Effect`, be it a perk, a passive, a trait or a
+  modifier.
+- Something that answers a moment is a field of `Gear` (`enchants.rs`), and
+  says so with `Event::Proc` when it does its work.
+- Nothing keeps a multiplier of its own on the side.
+
+This is what makes links nobody planned. Spell power drives a staff, the magic
+a blade adds to each hit and a Rogue's poison, because all three read the one
+number. So a Rogue has a use for a wizard's ring, and nobody had to write that.
+
+## 4. Add within a layer, multiply across layers
+
+The same bonus from two pieces adds up, to a cap. Bonuses from different layers
+multiply. So the fifth ring of melee damage is worth less than the first piece
+of something new, and mixing beats stacking. A share has a cap. Points that
+grow with depth cannot, so what gives them is kept to few slots.
+
+## 5. The harder to trigger, the bigger the payoff
+
+| When it counts | About how much, a piece |
+|---|---|
+| Always | 3 to 6% |
+| Against elites and bosses | 8 to 15% |
+| Against the staggered, or low on health | 15 to 30% |
+| After a parry | 30 to 60% |
+| Against the unaware | 40 to 70% |
+
+A bonus that always counts should never be the best thing on a piece for
+someone who plays well.
+
+## 6. Borrowed, not barred, and never dead
+
+Anyone may wear anything, and a piece made for another way to play should tempt.
+But nobody should find a line that could never do anything for them. Loot leans
+to what suits the class, and leaves out what only another class could use.
+
+## 7. Nothing feeds itself
+
+Nothing sets itself off, and what an action gives back is less than what it
+costs. No skill strengthens the player for as long as the shortest wait for it.
+A strong combination is strong for a moment, or for a price.
+
+## 8. If it works, it shows
+
+Every bonus is on the item's card, in the comparison with what is worn and on
+the character screen, with its share of each number it moves. What answers a
+moment also has its light and its sound in the fight. A bonus that is idle says
+why.
+
+## Before adding anything
+
+1. What state does it make or cash in, and what is at the other end?
+2. Which two classes want it, for different reasons?
+3. What does it compete with in its slot?
+4. What is the most it can stack to, with everything at once?
+5. Which number or event does it go through?
+6. How does the player find out that it worked?
+
+An idea with no answer to the first two is a number, and probably a modifier.
+
+## Three builds to test the rules by
+
+- **Venom scholar** (Rogue): spell power and poison on the jewellery, magic on
+  hit on the dagger. Everything pays into Coup de Grace.
+- **First mate** (Captain): melee damage and companion damage. The deckhand
+  strikes for a share of the player's blow, so the two multiply.
+- **War drum** (Barbarian): skill cooldown on the head and shoulders, Cruel on
+  the axe. War Cry staggers, and comes round sooner to do it again.
+
+If a change makes one of these plainly the best thing to wear for everyone, or
+no longer worth trying, the change is wrong.
