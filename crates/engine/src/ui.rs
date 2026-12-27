@@ -188,7 +188,7 @@ pub fn fitted(size: (u32, u32), least: (u32, u32)) -> ((u32, u32), f32) {
 /// Shrinks one quad to `k` of its size. A box keeps to whole pixels, and is
 /// never under one, so that no thin line is lost; a glyph takes in half a
 /// pixel of its blank margin, for the shader to smooth its edges into.
-fn shrink(quad: &mut [UiVertex], k: f32) {
+fn shrink(quad: &mut [UiVertex; 4], k: f32) {
     let [left, top] = quad[0].position;
     let [right, bottom] = quad[2].position;
     let (mut from, mut to) = ([left * k, top * k], [right * k, bottom * k]);
@@ -273,7 +273,7 @@ impl Ui {
         draw(self);
         (self.width, self.height) = real;
         if k < 1.0 {
-            for quad in self.vertices[first..].chunks_exact_mut(4) {
+            for quad in self.vertices[first..].as_chunks_mut().0 {
                 shrink(quad, k);
             }
         }
