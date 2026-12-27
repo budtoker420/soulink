@@ -62,6 +62,12 @@ impl InputState {
         }
     }
 
+    /// Records a key found to be down already, as when the window gets the
+    /// focus: held from here on, but no fresh press.
+    pub fn key_already_down(&mut self, key: KeyCode) {
+        self.held.insert(key);
+    }
+
     /// Whether `button` is currently held down.
     pub fn mouse_held(&self, button: MouseButton) -> bool {
         self.buttons_held & button.bit() != 0
@@ -169,6 +175,20 @@ mod tests {
         assert!(!i.was_pressed(KeyCode::KeyW));
         i.key(KeyCode::KeyW, false);
         assert!(!i.is_held(KeyCode::KeyW));
+    }
+
+    #[test]
+    fn a_key_already_down_is_held_and_was_not_pressed() {
+        let mut i = InputState::default();
+        i.key_already_down(KeyCode::KeyW);
+        assert!(i.is_held(KeyCode::KeyW));
+        assert!(!i.was_pressed(KeyCode::KeyW));
+        // Nor do its repeats make a press of it.
+        i.key(KeyCode::KeyW, true);
+        assert!(!i.was_pressed(KeyCode::KeyW));
+        i.key(KeyCode::KeyW, false);
+        i.key(KeyCode::KeyW, true);
+        assert!(i.was_pressed(KeyCode::KeyW));
     }
 
     #[test]

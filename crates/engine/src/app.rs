@@ -457,6 +457,38 @@ impl<G: Game> App<G> {
         self.input.take_mouse_delta();
     }
 
+    /// A key went down or up. `synthetic` is one made up by the window
+    /// system as the focus comes or goes, for a key held at the time: it
+    /// was pressed in another window (the Escape that closed that one, say)
+    /// and is no press in this. True if it asks to quit.
+    fn key(&mut self, code: KeyCode, down: bool, repeat: bool, synthetic: bool) -> bool {
+        if down && synthetic {
+            self.input.key_already_down(code);
+            return false;
+        }
+        let alt = self.input.is_held(KeyCode::AltLeft) || self.input.is_held(KeyCode::AltRight);
+        if down && is_fullscreen_key(code, alt) {
+            // Held down it repeats; only the first press counts.
+            if !repeat {
+                self.game.toggle_fullscreen();
+            }
+            return false;
+        }
+        if code == KeyCode::Escape && down && !repeat {
+            let to_game = self.menu_cursor || self.game.takes_escape();
+            match route_escape(self.grabbed, to_game) {
+                EscapeAction::ToGame => {}
+                EscapeAction::Release => {
+                    self.set_grab(false);
+                    return false;
+                }
+                EscapeAction::Quit => return true,
+            }
+        }
+        self.input.key(code, down);
+        false
+    }
+
     /// Grabs a grabbed cursor afresh at the middle of the window, after
     /// the window changed size. The grab holds the cursor at one spot of
     /// the screen (or within the window's old bounds), and going into or
@@ -676,35 +708,18 @@ impl<G: Game> ApplicationHandler for App<G> {
             WindowEvent::MouseWheel { delta, .. } if self.grabbed || self.menu_cursor => {
                 self.input.mouse_wheel(wheel_notches(delta));
             }
-            WindowEvent::KeyboardInput { event, .. } => {
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic,
+                ..
+            } => {
                 let PhysicalKey::Code(code) = event.physical_key else {
                     return;
                 };
                 let down = event.state == ElementState::Pressed;
-                let alt =
-                    self.input.is_held(KeyCode::AltLeft) || self.input.is_held(KeyCode::AltRight);
-                if down && is_fullscreen_key(code, alt) {
-                    // Held down it repeats; only the first press counts.
-                    if !event.repeat {
-                        self.game.toggle_fullscreen();
-                    }
-                    return;
+                if self.key(code, down, event.repeat, is_synthetic) {
+                    event_loop.exit();
                 }
-                if code == KeyCode::Escape && down && !event.repeat {
-                    let to_game = self.menu_cursor || self.game.takes_escape();
-                    match route_escape(self.grabbed, to_game) {
-                        EscapeAction::ToGame => {}
-                        EscapeAction::Release => {
-                            self.set_grab(false);
-                            return;
-                        }
-                        EscapeAction::Quit => {
-                            event_loop.exit();
-                            return;
-                        }
-                    }
-                }
-                self.input.key(code, down);
             }
             WindowEvent::RedrawRequested => {
                 if let Err(e) = self.redraw() {
@@ -913,6 +928,26 @@ mod tests {
         app.regrab();
         app.grabbed = true;
         app.regrab();
+    }
+
+    #[test]
+    fn keys_held_as_the_focus_comes_are_no_presses() {
+        let mut app = App::new(AppConfig::default(), Closer::default());
+        for key in [KeyCode::Escape, KeyCode::F11, KeyCode::KeyW] {
+            assert!(!app.key(key, true, false, true), "{key:?} does not quit");
+            assert!(app.input.is_held(key) && !app.input.was_pressed(key));
+        }
+        assert!(!app.game.fullscreen);
+        // Let go, which may be told either way, and pressed for real.
+        for (key, synthetic) in [(KeyCode::Escape, true), (KeyCode::KeyW, false)] {
+            app.key(key, false, false, synthetic);
+            assert!(!app.input.is_held(key), "{key:?}");
+        }
+        app.key(KeyCode::KeyW, true, false, false);
+        assert!(app.input.was_pressed(KeyCode::KeyW));
+        app.key(KeyCode::F11, true, false, false);
+        assert!(app.game.fullscreen);
+        assert!(app.key(KeyCode::Escape, true, false, false));
     }
 
     #[test]
