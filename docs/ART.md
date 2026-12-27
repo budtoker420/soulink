@@ -179,7 +179,10 @@ off):
 - **What flies off a blow is small, dull and soon gone.** Blood, chips,
   splinters, sparks and motes are flecks: flat, hard-edged scraps a few
   pixels across, never soft puffs, and never larger in the view than a
-  sixtieth of its height however near they come. Blood is the palette's
+  sixtieth of its height however near they come. The one exception is black
+  powder: a pistol blows out a soft cloud, warm from its flash and then a
+  faint grey, that parts first in the middle of the view and is gone in
+  about two seconds, and burning grains in thin streaks. Blood is the palette's
   Blood and darker, a few drops to a blow and a couple of dozen to a kill;
   those that land lie on the floor for some seconds and dwindle away. No
   gore and no parts of bodies. What is not flesh does not bleed: old bone
