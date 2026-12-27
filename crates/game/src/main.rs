@@ -93,6 +93,7 @@ mod traits;
 mod traps;
 mod trim;
 mod trophies;
+mod update;
 mod valuables;
 mod waystone;
 mod weapons;

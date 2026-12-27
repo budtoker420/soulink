@@ -80,6 +80,8 @@ pub struct Session {
     /// The seed the next new run takes. Each is made from the one before,
     /// so the first decides them all.
     pub next_seed: u64,
+    /// Word of a newer release. Idle unless the game opens it.
+    pub updates: crate::update::Updater,
     /// Seconds of play since the run was last saved.
     since_save: f32,
     /// A save has failed and the player has been told: not again until one
@@ -98,6 +100,7 @@ impl Default for Session {
             classes: ClassScreen::new(),
             listing: Vec::new(),
             next_seed: 1,
+            updates: crate::update::Updater::default(),
             since_save: 0.0,
             save_failed: false,
         }
