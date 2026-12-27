@@ -252,7 +252,7 @@ const QUIT_LABEL: &str = "Quit";
 
 /// The least the screen is laid out at, which its columns and its plates
 /// take: in a smaller window it is all shrunk to fit.
-const LEAST: (u32, u32) = (800, 400);
+pub(crate) const LEAST: (u32, u32) = (800, 400);
 /// A row's height and the step from one to the next, at the design size.
 const ROW: f32 = 40.0;
 const PITCH: f32 = 44.0;

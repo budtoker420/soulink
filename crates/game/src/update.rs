@@ -107,6 +107,11 @@ enum State {
 #[derive(Default)]
 pub struct Updater {
     state: State,
+    /// For the tests of the screens: a line to show, and the presses heard.
+    #[cfg(test)]
+    pub said: Option<String>,
+    #[cfg(test)]
+    pub presses: u32,
 }
 
 impl std::fmt::Debug for Updater {
@@ -149,6 +154,7 @@ impl Updater {
         });
         Self {
             state: looked.map_or(State::Idle, State::Looking),
+            ..Self::default()
         }
     }
 
@@ -180,6 +186,10 @@ impl Updater {
 
     /// What to tell the player on the screens before a run, if anything.
     pub fn line(&self) -> Option<String> {
+        #[cfg(test)]
+        if self.said.is_some() {
+            return self.said.clone();
+        }
         match &self.state {
             State::Idle | State::Looking(_) => None,
             State::Offered(Release { version, .. }, None) => {
@@ -196,6 +206,10 @@ impl Updater {
 
     /// The player pressed the update key: gets the release on offer.
     pub fn press(&mut self) {
+        #[cfg(test)]
+        {
+            self.presses += 1;
+        }
         let State::Offered(release, _) = &self.state else {
             return;
         };

@@ -23,15 +23,17 @@
 //! The character being played is held for as long as they are ([`Lock`]),
 //! so another copy of the game cannot carry them on and save over them.
 
-use engine::{InputState, Ui};
+use engine::{InputState, KeyCode, Ui};
 
 use crate::{
-    class_ui::{ClassChoice, ClassInfo, ClassScreen},
+    class_ui::{self, ClassChoice, ClassInfo, ClassScreen},
+    inventory_ui::{Rect, SELECT},
     items::Class,
     rng::Rng,
     run::Run,
     save::{self, Held, Lock, SaveId, Store, Summary},
-    saves_ui::{SavesChoice, SavesScreen},
+    saves_ui::{self, SavesChoice, SavesScreen},
+    shop_ui::TownFrame,
     world::{Phase, World},
 };
 
@@ -39,6 +41,12 @@ use crate::{
 pub const AUTOSAVE_EVERY: f32 = 60.0;
 /// Names the stream the seeds of new runs come from.
 const SEED_SALT: u64 = 0xDEAD;
+/// Gets the newer release the screens before a run tell of. Neither screen
+/// has a use for it.
+const UPDATE_KEY: KeyCode = KeyCode::KeyU;
+/// Word of a newer release, up from the design's bottom: the last line in
+/// the panel, under all that either screen has.
+const UPDATE_UP: f32 = 27.0;
 
 /// The seed of the run after the one that took `seed`: each is made from
 /// the one before, so the first decides them all.
@@ -53,6 +61,27 @@ pub enum Menu {
     Characters,
     /// The classes: who the new character is to be.
     Classes,
+}
+
+impl Menu {
+    /// The least its screen is laid out at.
+    fn least(self) -> (u32, u32) {
+        match self {
+            Menu::Characters => saves_ui::LEAST,
+            Menu::Classes => class_ui::LEAST,
+        }
+    }
+}
+
+/// `line` as it fits across the panel of `f`, which both screens have, and
+/// where it goes.
+fn update_line(f: &TownFrame, line: &str) -> (String, Rect) {
+    let lt = f.label();
+    let text = lt.fit(line, f.status.w);
+    let at = f.p(f.size.x / 2.0, f.size.y - UPDATE_UP);
+    let wide = lt.width(&text);
+    let r = Rect::new((at.x - wide / 2.0).round(), at.y, wide, lt.height());
+    (text, r)
 }
 
 /// What lasts from one run to the next while the game is open: the saves,
@@ -198,6 +227,9 @@ impl World {
         if self.session.updates.poll() {
             self.pause.quit = true;
         }
+        if input.was_pressed(UPDATE_KEY) {
+            self.session.updates.press();
+        }
         match self.session.menu {
             None => {}
             Some(Menu::Characters) => {
@@ -259,6 +291,7 @@ impl World {
     }
 
     /// Draws the screen that is up before a run, alone: no HUD under it.
+    /// Word of a newer release goes over whichever it is.
     pub(crate) fn draw_menu(&self, ui: &mut Ui, menu: Menu) {
         match menu {
             Menu::Characters => {
@@ -267,6 +300,13 @@ impl World {
                     .draw(ui, &self.session.listing, save::now());
             }
             Menu::Classes => self.session.classes.draw(ui, &self.class_info()),
+        }
+        if let Some(line) = self.session.updates.line() {
+            ui.at_least(menu.least(), |ui| {
+                let f = TownFrame::new(ui.width(), ui.height());
+                let (text, r) = update_line(&f, &line);
+                f.label().draw(ui, r.x, r.y, SELECT, &text);
+            });
         }
     }
 
@@ -412,7 +452,7 @@ impl World {
 mod tests {
     use super::*;
     use crate::{items::Slot, save::Where, town::Role};
-    use engine::KeyCode;
+    use engine::ui::fitted;
 
     const DT: f32 = 1.0 / 60.0;
 
@@ -1064,5 +1104,119 @@ mod tests {
                 .any(|(_, item)| *item == bought)
         );
         assert_eq!(world.dealing, None, "nobody's screen is up");
+    }
+
+    /// The longest word there is of a newer release.
+    const UPDATE_LINE: &str = "Update 0.10.12 did not work: \
+        the game's file could not be replaced - press U to try again";
+
+    /// Windows with room for the screens, and without.
+    const WINDOWS: [(u32, u32); 12] = [
+        (1280, 720),
+        (1920, 1080),
+        (2560, 1440),
+        (3840, 2160),
+        (1366, 768),
+        (1024, 768),
+        (800, 600),
+        (800, 400),
+        (640, 480),
+        (640, 320),
+        (300, 900),
+        (900, 300),
+    ];
+
+    /// A game on `menu` with one character saved.
+    fn opened_on(menu: Menu) -> World {
+        let mut world = opened(8);
+        world.begin(Class::Mage);
+        world.open_characters();
+        world.session.menu = Some(menu);
+        world
+    }
+
+    #[test]
+    fn word_of_a_newer_release_is_drawn_on_both_screens_and_only_when_there_is_one() {
+        for menu in [Menu::Characters, Menu::Classes] {
+            let mut world = opened_on(menu);
+            for (w, h) in WINDOWS {
+                let quads = |world: &World| {
+                    let mut ui = Ui::new(w, h);
+                    world.draw_ui(&mut ui);
+                    ui.quad_count()
+                };
+                // The screen by itself, which knows nothing of it.
+                let mut alone = Ui::new(w, h);
+                let session = &world.session;
+                match menu {
+                    Menu::Characters => {
+                        let screen = &session.characters;
+                        screen.draw(&mut alone, &session.listing, save::now());
+                    }
+                    Menu::Classes => session.classes.draw(&mut alone, &world.class_info()),
+                }
+                world.session.updates.said = None;
+                assert_eq!(quads(&world), alone.quad_count(), "{menu:?} {w}x{h}");
+                world.session.updates.said = Some(UPDATE_LINE.to_string());
+                let letters = UPDATE_LINE.chars().filter(|&c| c != ' ').count();
+                let with = alone.quad_count() + letters;
+                assert_eq!(quads(&world), with, "{menu:?} {w}x{h}");
+            }
+        }
+    }
+
+    #[test]
+    fn word_of_a_newer_release_is_whole_and_clear_of_all_that_is_on_either_screen() {
+        use crate::{class_ui::ClassLayout, saves_ui::SavesLayout};
+        for size in WINDOWS {
+            for menu in [Menu::Characters, Menu::Classes] {
+                let ((w, h), _) = fitted(size, menu.least());
+                let (text, r) = update_line(&TownFrame::new(w, h), UPDATE_LINE);
+                assert_eq!(text, UPDATE_LINE, "{menu:?} {size:?}");
+                let (panel, k, parts) = match menu {
+                    Menu::Characters => {
+                        let l = SavesLayout::new(w, h);
+                        let f = &l.frame;
+                        let hints = f.hints(saves_ui::SAVES_HINTS, saves_ui::SAVES_HINTS_SHORT);
+                        let hints = f.hints_rect(hints);
+                        let parts = vec![l.list.plate, l.new, l.quit, f.status, hints];
+                        (f.panel, f.k(), parts)
+                    }
+                    Menu::Classes => {
+                        let l = ClassLayout::new(w, h, 0);
+                        let mut parts = vec![l.back, l.permadeath, l.view_line()];
+                        parts.extend(l.chips.iter().chain(&l.cards));
+                        for weapon in [false, true] {
+                            parts.push(l.hints_rect(&l.hints_for(true, weapon)));
+                        }
+                        (l.panel, l.k(), parts)
+                    }
+                };
+                // Inside the iron round the panel, too.
+                assert!(panel.inset(5.0 * k).encloses(&r), "{menu:?} {size:?}");
+                for part in parts {
+                    assert!(!part.overlaps(&r), "{menu:?} {size:?}: {part:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn u_gets_the_newer_release_on_both_screens_and_in_no_run() {
+        for menu in [Menu::Characters, Menu::Classes] {
+            let mut world = opened_on(menu);
+            ticks(&mut world, &[], 1);
+            let screens = |world: &World| {
+                let s = &world.session;
+                format!("{:?} {:?} {:?}", s.menu, s.characters, s.classes)
+            };
+            let before = screens(&world);
+            ticks(&mut world, &[UPDATE_KEY], 5);
+            assert_eq!(world.session.updates.presses, 1, "{menu:?}: once a press");
+            assert_eq!(screens(&world), before, "and nothing else");
+            world.begin(Class::Mage);
+            ticks(&mut world, &[UPDATE_KEY], 5);
+            assert_eq!(world.session.updates.presses, 1, "{menu:?}: in a run");
+        }
     }
 }

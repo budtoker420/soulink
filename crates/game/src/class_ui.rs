@@ -245,7 +245,7 @@ const DESIGN_W: f32 = inv::DESIGN_W as f32;
 const DESIGN_H: f32 = inv::DESIGN_H as f32;
 /// The least the screen is laid out at: with less, words are cut and parts
 /// run into each other, so in a smaller window it is all shrunk to fit.
-const LEAST: (u32, u32) = (800, 600);
+pub(crate) const LEAST: (u32, u32) = (800, 600);
 /// The panel's margin from the design's edges, and the content's.
 const MARGIN_X: f32 = 16.0;
 const MARGIN_Y: f32 = 12.0;
@@ -277,8 +277,9 @@ const CARDS_UP: f32 = 42.0;
 /// row of weapons takes: a window without the room shows fewer.
 const CARDS_MAX: usize = 4;
 pub const CARD_MIN: f32 = 227.0;
-/// The hints up from the design's bottom.
-const HINTS_UP: f32 = 33.0;
+/// The hints up from the design's bottom, with room under them for word of
+/// a newer release ([`crate::menu`]).
+const HINTS_UP: f32 = 37.0;
 /// Between two cards.
 const CARD_GAP: f32 = 12.0;
 /// Between the coin on the line under the heading and its words.
