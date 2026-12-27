@@ -386,7 +386,7 @@ fn run(opts: &Options, terminal: bool) -> Result<()> {
         }
         return Ok(());
     }
-    world.player = start_player(&world.floor, world.player, opts);
+    world.player = start_player(&world.floor, world.player, opts)?;
     world.look_around();
     if opts.loot {
         world.loot_everything();
@@ -826,8 +826,12 @@ fn moves_sheet(world: &World, path: &std::path::Path) -> Result<()> {
 
 /// Where the player starts: where the world has put them, unless the
 /// options say otherwise.
-fn start_player(floor: &dungeon::Floor, mut player: Player, opts: &Options) -> Player {
+fn start_player(floor: &dungeon::Floor, mut player: Player, opts: &Options) -> Result<Player> {
     if let Some((x, z)) = opts.pos {
+        let (w, h) = (floor.width, floor.height);
+        if !(0.0..w as f32).contains(&x) || !(0.0..h as f32).contains(&z) {
+            anyhow::bail!("--pos: {x} {z} is off the floor, which is {w} by {h} tiles");
+        }
         player = Player::new(Vec2::new(x, z), player.yaw);
         if floor.blocks(x.floor() as i32, z.floor() as i32) {
             eprintln!("warning: --pos {x} {z} is inside a wall");
@@ -838,12 +842,31 @@ fn start_player(floor: &dungeon::Floor, mut player: Player, opts: &Options) -> P
     if let Some(deg) = opts.yaw_degrees {
         player.yaw = deg.to_radians().rem_euclid(std::f32::consts::TAU);
     }
-    player
+    Ok(player)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nobody_starts_off_the_floor() {
+        let world = World::new(Run::at_depth(1, 1));
+        let start = |x, z| {
+            let opts = Options {
+                pos: Some((x, z)),
+                ..Options::default()
+            };
+            start_player(&world.floor, world.player, &opts)
+        };
+        let at = world.player.pos;
+        assert_eq!(start(at.x, at.y).unwrap().pos, at);
+        assert!(start(0.5, 0.5).is_ok(), "in a wall is only warned of");
+        let (w, h) = (world.floor.width as f32, world.floor.height as f32);
+        for (x, z) in [(-0.1, 2.0), (2.0, -5.0), (w, 2.0), (2.0, h), (1e30, 1e30)] {
+            assert!(start(x, z).is_err(), "{x} {z}");
+        }
+    }
 
     #[test]
     fn a_game_that_has_to_stop_says_why() {
