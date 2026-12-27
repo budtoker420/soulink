@@ -1538,6 +1538,62 @@ mod tests {
     }
 
     #[test]
+    fn losing_the_focus_pauses_a_run_that_is_being_played() {
+        use engine::Game;
+        let kind = crate::rest::Kind::Short;
+        for phase in [
+            Phase::Playing,
+            Phase::Resting { t: 0.0, kind },
+            Phase::Leaving { t: 0.0 },
+            Phase::Arriving { t: 0.0 },
+        ] {
+            let mut world = calm(2);
+            world.phase = phase;
+            world.focus_lost();
+            assert!(world.pause.open, "{phase:?}");
+            // It stays up until the player takes it down, and play goes on
+            // from where it was.
+            run_ticks(&mut world, &[], 60);
+            assert!(world.pause.open && world.phase == phase, "{phase:?}");
+            run_ticks(&mut world, &[KeyCode::Escape], 1);
+            assert!(!world.pause.open);
+        }
+        // Play goes on under the map, so that pauses too, the map kept.
+        let mut world = calm(2);
+        run_ticks(&mut world, &[crate::map_ui::MAP_KEY], 1);
+        world.focus_lost();
+        assert!(world.pause.open && world.map_open);
+        // Up already, it is left as it is.
+        run_ticks(&mut world, &[KeyCode::ArrowDown], 1);
+        let row = world.pause.selected();
+        assert_ne!(row, Row::Resume);
+        world.focus_lost();
+        assert_eq!(world.pause.selected(), row);
+    }
+
+    #[test]
+    fn losing_the_focus_leaves_what_is_not_being_played_alone() {
+        use engine::Game;
+        let still: [fn(&mut World); 5] = [
+            |w| w.inventory_open = true,
+            |w| w.character_open = true,
+            |w| {
+                w.enter_town(3);
+                w.phase = Phase::Playing;
+                w.dealing = Some(crate::town::Role::Trainer);
+            },
+            |w| w.session.menu = Some(crate::menu::Menu::Characters),
+            |w| w.phase = Phase::Dead { t: 0.0 },
+        ];
+        for (i, set) in still.into_iter().enumerate() {
+            let mut world = calm(2);
+            set(&mut world);
+            world.focus_lost();
+            assert!(!world.pause.open, "{i}");
+        }
+    }
+
+    #[test]
     fn nothing_moves_while_paused() {
         // A fight in progress: enemies about, the player walking.
         let mut world = World::new(Run::new(5));

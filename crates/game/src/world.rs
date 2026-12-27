@@ -2396,6 +2396,14 @@ impl engine::Game for World {
             || self.session.menu.is_some()
     }
 
+    fn focus_lost(&mut self) {
+        // A screen that has the cursor has stopped the dungeon already, and
+        // nothing more can happen to the dead.
+        if !self.wants_cursor() && !matches!(self.phase, Phase::Dead { .. }) {
+            self.open_pause();
+        }
+    }
+
     fn frame_cap(&self) -> engine::FrameCap {
         self.prefs.values.fps
     }

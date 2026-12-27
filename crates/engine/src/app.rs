@@ -42,6 +42,10 @@
 //! brought to the front, and the cursor is grabbed at its middle unless a
 //! menu wants it free or the window did not get the focus.
 //!
+//! Losing the focus: every key and button is let go, the cursor is freed and
+//! the game is told ([`Game::focus_lost`]), as it is if the window is shown
+//! and does not get the focus.
+//!
 //! Losing the graphics card: a driver that crashes or is updated takes
 //! everything on the card with it. The loop opens the card afresh and calls
 //! [`Game::setup`] again; if that brings no frame up it ends in an error.
@@ -155,6 +159,11 @@ pub trait Game {
     fn takes_escape(&self) -> bool {
         false
     }
+
+    /// The player's keys and mouse have gone to another window, so nothing
+    /// they do reaches the game until they are back, though the ticks go on.
+    /// The default does nothing.
+    fn focus_lost(&mut self) {}
 
     /// How fast to draw frames. Checked once per frame, so a change takes
     /// effect at once. The default is vsync.
@@ -544,6 +553,9 @@ impl<G: Game> App<G> {
             self.set_grab(true);
             self.regrab();
         }
+        if !self.focused {
+            self.game.focus_lost();
+        }
     }
 
     fn fail(&mut self, event_loop: &ActiveEventLoop, e: anyhow::Error) {
@@ -571,6 +583,21 @@ impl<G: Game> App<G> {
         }
         // Drop any motion gathered across the transition.
         self.input.take_mouse_delta();
+    }
+
+    /// The window got the focus or lost it.
+    fn focus(&mut self, focused: bool) {
+        self.focused = focused;
+        if focused {
+            return;
+        }
+        self.input.clear();
+        self.set_grab(false);
+        // Until the window is shown, [`App::open`] has yet to ask for the
+        // focus, and tells the game itself if it does not get it.
+        if self.state.as_ref().is_none_or(|s| s.shown) {
+            self.game.focus_lost();
+        }
     }
 
     /// A key went down or up. `synthetic` is one made up by the window
@@ -806,13 +833,7 @@ impl<G: Game> ApplicationHandler for App<G> {
                 self.regrab();
             }
             WindowEvent::Moved(_) => self.regrab(),
-            WindowEvent::Focused(focused) => {
-                self.focused = focused;
-                if !focused {
-                    self.input.clear();
-                    self.set_grab(false);
-                }
-            }
+            WindowEvent::Focused(focused) => self.focus(focused),
             WindowEvent::CursorMoved { position, .. } => {
                 self.input
                     .set_cursor_pos(Some(Vec2::new(position.x as f32, position.y as f32)));
@@ -974,11 +995,12 @@ fn route_escape(grabbed: bool, to_game: bool) -> EscapeAction {
 mod tests {
     use super::*;
 
-    /// A game that only counts how often it is told it is closing, and
-    /// keeps whether it wants the whole screen.
+    /// A game that only counts how often it is told it is closing or has
+    /// lost the focus, and keeps whether it wants the whole screen.
     #[derive(Default)]
     struct Closer {
         closings: u32,
+        focus_losses: u32,
         fullscreen: bool,
     }
 
@@ -996,6 +1018,9 @@ mod tests {
         }
         fn toggle_fullscreen(&mut self) {
             self.fullscreen = !self.fullscreen;
+        }
+        fn focus_lost(&mut self) {
+            self.focus_losses += 1;
         }
         fn closing(&mut self) {
             self.closings += 1;
@@ -1144,6 +1169,20 @@ mod tests {
         app.key(KeyCode::F11, true, false, false);
         assert!(app.game.fullscreen);
         assert!(app.key(KeyCode::Escape, true, false, false));
+    }
+
+    #[test]
+    fn the_game_is_told_when_the_focus_goes_and_not_when_it_comes() {
+        let mut app = App::new(AppConfig::default(), Closer::default());
+        app.focus(true);
+        assert_eq!(app.game.focus_losses, 0);
+        app.input.key(KeyCode::KeyW, true);
+        app.focus(false);
+        assert_eq!(app.game.focus_losses, 1);
+        assert!(!app.focused && !app.input.is_held(KeyCode::KeyW));
+        app.focus(true);
+        assert_eq!(app.game.focus_losses, 1);
+        assert!(app.focused);
     }
 
     #[test]

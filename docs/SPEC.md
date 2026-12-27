@@ -2861,6 +2861,14 @@ once, and leaves the character stronger for some minutes after.
   the same dungeon again.
   While it is up the dungeon stands still (nothing ticks) and the mouse is
   free. The click that closes it never reaches the fight.
+- **Going to another window pauses.** When the game's window loses the focus
+  (Alt+Tab, a click on another window or monitor, minimising it), or opens
+  without it, the pause screen goes up over a run being played: in the
+  dungeon or [Town], under the full map, on a rest, and in the fade between
+  floors. A screen that has stopped the dungeon already (the inventory, the
+  character screen, one of the townsfolk's, or the pause screen itself), the
+  menus before a run and the death screen stay as they are. Coming back does
+  not resume: the player does, as after Escape.
 - From the top: Resume, the six settings, Main menu, Quit.
 - Six settings, each applied at once:
   - **Frame rate**: VSync (the default), 30, 60, 90, 120, 144, 165 or 240
