@@ -197,22 +197,23 @@ pub(super) fn hurt_wight(d: &mut Dice) -> Vec<f32> {
     thick(l, 2.4, 6500.0)
 }
 
-/// A spider hurt: its shell cracked like a nut, and a stuttering hiss let
-/// out through its jaws as it draws its legs in.
+/// A spider hurt: its shell cracked like a nut, and its legs dragged
+/// rasping over each other as it draws them in.
 pub(super) fn hurt_spider(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
     let hz = d.vary(1250.0, 0.12);
-    l.add(&snap(d, 0.0015, 2500.0, 10_000.0), 0.0, 0.5);
+    l.add(&snap(d, 0.0015, 2500.0, 10_000.0), 0.0, 0.4);
     l.add(&tick(d, hz, 0.04), 0.0, 0.9);
     let long = d.range(0.2, 0.28);
-    let rate = d.range(48.0, 66.0);
-    let hiss = rasp(d, long, (1500.0, 5200.0), rate, |t| {
-        ad(t, 0.012, 0.3 * long)
-    });
-    l.add(&hiss, 0.008, 1.0);
+    let rate = d.range(85.0, 105.0);
+    let drawn = |t: f32| ad(t, 0.012, 0.3 * long);
+    let shell = rasp(d, long, (1500.0, 4200.0), rate, drawn);
+    l.add(&shell, 0.008, 0.4);
+    let under = rasp(d, long, (560.0, 1350.0), 0.7 * rate, drawn);
+    l.add(&under, 0.008, 1.0);
     let legs = patter(d, 0.2, |u| 50.0 - 30.0 * u, 1.5 * hz, |u| 1.0 - 0.7 * u);
-    l.add(&legs, 0.06, 0.35);
-    thick(l, 2.0, 7000.0)
+    l.add(&legs, 0.06, 0.4);
+    thick(l, 2.4, 7000.0)
 }
 
 /// An imp hurt: a shriek with no laugh left in it.

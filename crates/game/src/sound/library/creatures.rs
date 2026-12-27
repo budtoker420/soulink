@@ -1614,15 +1614,17 @@ pub(super) fn patter(
     while at < seconds {
         let u = at / seconds;
         let f = hz * d.range(0.72, 1.35);
-        let t60 = d.range(0.006, 0.014);
+        let t60 = d.range(0.012, 0.024);
         l.add(&tick(d, f, t60), at, loud(u) * d.range(0.45, 1.0));
         at += d.range(0.55, 1.45) / rate(u).max(1.0);
     }
     l.buf
 }
 
-/// A leg drawn over the ridges of its shell: a band of noise cut up into
-/// `rate` rasps a second, under `env(t)`.
+/// A leg drawn over the ridges of its shell under `env(t)`: about `rate`
+/// ridges a second, never two alike in time, each caught and let go with a
+/// dry crack of the shell from `lo` to `hi` Hz. All of its voice is this: a
+/// band of noise in its place is only steam.
 pub(super) fn rasp(
     d: &mut Dice,
     seconds: f32,
@@ -1630,22 +1632,22 @@ pub(super) fn rasp(
     rate: f32,
     env: impl Fn(f32) -> f32,
 ) -> Vec<f32> {
-    let unsteady = wander(d, seconds, 0.03);
-    let mut phase = 0.0;
-    let teeth: Vec<f32> = unsteady
-        .iter()
-        .map(|w| {
-            phase += rate * (1.0 + 0.25 * w) / SR;
-            // Each ridge is caught and let go.
-            0.25 + 0.75 * (1.0 - phase.fract()).powi(2)
-        })
-        .collect();
-    let mut out = band4(&pink(d, samples(seconds)), lo, hi);
-    for (x, k) in out.iter_mut().zip(teeth) {
-        *x *= k;
+    let n = samples(seconds);
+    let mut ridges = vec![0.0; n + samples(0.02)];
+    let mut t = d.range(0.0, 1.0) / rate;
+    while t < seconds {
+        let sign = if d.chance(0.5) { 1.0 } else { -1.0 };
+        ridges[samples(t)] += sign * env(t) * d.range(0.4, 1.0);
+        t += d.range(0.55, 1.5) / rate;
     }
-    shape(&mut out, env);
-    out
+    let mut l = Layers::new();
+    for (k, u) in [0.1, 0.5, 0.9].into_iter().enumerate() {
+        let f = d.vary(lo * (hi / lo).powf(u), 0.05);
+        // Rings as short whatever its pitch: a shell, not a bell.
+        let rung = filter(&ridges, Shape::BandPass, f, f / 150.0);
+        l.add(&rung, 0.0, 0.8f32.powi(k as i32));
+    }
+    l.buf
 }
 
 /// Two bursts of clicking, the second longer and faster than the first.
@@ -1659,33 +1661,40 @@ pub(super) fn notice_spider(d: &mut Dice) -> Vec<f32> {
     let run = patter(
         d,
         long,
-        |u| 44.0 + 30.0 * u,
+        |u| 40.0 + 24.0 * u,
         1.12 * hz,
         |u| 1.0 - 0.55 * u * u,
     );
     l.add(&run, at, 1.0);
-    let scrape = rasp(d, long, (1300.0, 4200.0), 62.0, |t| {
+    let scrape = rasp(d, long, (700.0, 3400.0), 80.0, |t| {
         bump(t, 0.0, 0.3 * long, long)
     });
-    l.add(&scrape, at, 0.45);
-    thick(l, 2.2, 6500.0)
+    l.add(&scrape, at, 0.3);
+    thick(l, 1.7, 6500.0)
 }
 
-/// How long a spider's hiss lasts: it rears for no longer.
-const HISS: f32 = 0.33;
+/// How long a spider chitters at what it is about to bite: it rears for no
+/// longer.
+const CHITTER: f32 = 0.33;
 
-/// A hiss swelling to the bite, its shell rasping under it.
+/// Its fangs chattering and its legs dragged hard over its shell, both
+/// quicker and louder up to the bite, with hardly a breath behind them.
 pub(super) fn tell_spider(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
-    let long = d.vary(HISS, 0.04);
-    let breath = rustle(d, long, 1800.0, 4600.0, |t| bump(t, 0.0, 0.72 * long, long));
-    l.add(&breath, 0.0, 1.0);
-    let rate = d.vary(74.0, 0.1);
-    let under = rasp(d, long, (900.0, 2600.0), rate, |t| {
-        bump(t, 0.0, 0.6 * long, long)
-    });
-    l.add(&under, 0.0, 0.8);
-    darken(&l, 5000.0)
+    let long = d.vary(CHITTER, 0.04);
+    let swell = move |t: f32| bump(t, 0.0, 0.72 * long, long);
+    let rate = d.vary(85.0, 0.1);
+    let shell = rasp(d, long, (1500.0, 3900.0), rate, swell);
+    l.add(&shell, 0.0, 0.32);
+    // The rest of it, that the shell is stretched over.
+    let under = rasp(d, long, (480.0, 1250.0), 0.8 * rate, swell);
+    l.add(&under, 0.0, 1.0);
+    let hz = d.vary(2200.0, 0.08);
+    let fangs = patter(d, long, |u| 28.0 + 34.0 * u, hz, |u| swell(u * long));
+    l.add(&fangs, 0.0, 1.0);
+    let breath = rustle(d, long, 1800.0, 4600.0, swell);
+    l.add(&breath, 0.0, 0.05);
+    thick(l, 2.0, 5500.0)
 }
 
 /// Eight feet at once, over in a moment: a skitter that starts at its
@@ -1696,9 +1705,11 @@ pub(super) fn dart_spider(d: &mut Dice) -> Vec<f32> {
     let hz = d.vary(1650.0, 0.08);
     let feet = patter(d, long, |u| 88.0 - 40.0 * u, hz, |u| 1.0 - 0.6 * u);
     l.add(&feet, 0.0, 1.0);
-    let grit = rustle(d, long, 600.0, 2800.0, |t| bump(t, 0.0, 0.2 * long, long));
-    l.add(&grit, 0.0, 0.35);
-    darken(&l, 6000.0)
+    let grit = grains(d, long, 70.0, (500.0, 1700.0), 0.006, |t| {
+        bump(t, 0.0, 0.2 * long, long)
+    });
+    l.add(&grit, 0.0, 0.45);
+    thick(l, 1.6, 6000.0)
 }
 
 /// Its shell going like a nut with something wet in it, and its legs
@@ -1738,7 +1749,7 @@ pub(super) fn idle_spider(d: &mut Dice) -> Vec<f32> {
         }
     }
     let long = at + 0.05;
-    let rub = rasp(d, long, (900.0, 3000.0), 34.0, |t| {
+    let rub = rasp(d, long, (700.0, 2600.0), 45.0, |t| {
         let slow = 0.5 - 0.5 * (TAU * t / (0.5 * long)).cos();
         bump(t, 0.0, 0.5 * long, long) * (0.35 + 0.65 * slow)
     });
@@ -2556,7 +2567,7 @@ mod tests {
         ];
         for id in SPIDER {
             for v in 0..id.variants() {
-                // Clicks and hisses: nothing in it holds a note, as every
+                // Clicks and rasps: nothing in it holds a note, as every
                 // squeak of a rat's does.
                 let xs = id.render(v);
                 let r = periodicity(loudest(&xs, 0.08));
@@ -2565,14 +2576,14 @@ mod tests {
             let m = mean(id);
             assert!(m.low < 0.3 && m.seconds < 1.4, "{id:?}: {m:?}");
         }
-        // The hiss is the highest of them and the crack the lowest and
+        // The chitter is the highest of them and the crack the lowest and
         // wettest, and a skitter is over nearly as soon as the dart is.
         let [_, tell, dart, death, _] = SPIDER.map(mean);
         assert!(tell.centroid > death.centroid * 1.4, "{tell:?} {death:?}");
         assert!(dart.centroid > death.centroid, "{dart:?} {death:?}");
         assert!(dart.seconds < 0.4, "{dart:?}");
         assert!(death.mid > 0.4, "{death:?}");
-        // And the hiss swells to the bite, and is over with it.
+        // And the chitter swells to the bite, and is over with it.
         let windup = crate::combat::EnemyKind::Spider.base().windup;
         assert!(tell.seconds < windup + 0.1, "{tell:?}");
         for v in 0..SoundId::TellSpider.variants() {
