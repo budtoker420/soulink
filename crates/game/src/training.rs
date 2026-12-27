@@ -279,7 +279,7 @@ const RANGER: &[PerkDef] = &[
         level: 2,
         price: PRICE_LEVEL_2,
         effects: &[Effect::RangedDamage(0.12)],
-        rules: &[Rule::More(By::Shot, [If::Whole, If::Always], 0.3)],
+        rules: &[Rule::More(By::Arrow, [If::Whole, If::Always], 0.3)],
         skill: None,
     },
     teaches("volley", Skill::Volley, SKILL_LEVELS[0], SKILL_PRICES[0]),
@@ -302,9 +302,7 @@ const RANGER: &[PerkDef] = &[
         level: 6,
         price: PRICE_LEVEL_6,
         effects: &[Effect::RangedSpeed(0.12)],
-        rules: &[Rule::On(
-            on(When::Slew, Does::Quicken(0.25, 2.0)).by(By::Shot),
-        )],
+        rules: &[Rule::On(on(When::Slew, Does::Quicken(0.25, 2.0)))],
         skill: None,
     },
     teaches(
@@ -323,8 +321,11 @@ const RANGER: &[PerkDef] = &[
         effects: &[Effect::MaxStamina(25.0)],
         rules: &[Rule::On(
             on(When::Landed, Does::Stamina(crate::combat::ARROW_COST))
-                .by(By::Shot)
-                .given(If::Staggered),
+                .by(By::Arrow)
+                .given(If::Staggered)
+                // Quicker than any bow is drawn: a skill's arrows between
+                // them do not give back more than it cost.
+                .every(0.3),
         )],
         skill: None,
     },
@@ -333,7 +334,7 @@ const RANGER: &[PerkDef] = &[
         name: "Barbed Arrows",
         description: "Arrows leave the enemy bleeding.",
         sigil: Sigil::BarbedArrows,
-        rules: &[Rule::On(on(When::Landed, Does::Bleed(1)).by(By::Shot))],
+        rules: &[Rule::On(on(When::Landed, Does::Bleed(1)).by(By::Arrow))],
         ..pick(0)
     },
     PerkDef {
@@ -349,17 +350,17 @@ const RANGER: &[PerkDef] = &[
         name: "Pinning Shot",
         description: "Arrows chill what they strike for 1.5 seconds.",
         sigil: Sigil::PinningShot,
-        rules: &[Rule::On(on(When::Landed, Does::Chill(1.5)).by(By::Shot))],
+        rules: &[Rule::On(on(When::Landed, Does::Chill(1.5)).by(By::Arrow))],
         ..pick(1)
     },
     PerkDef {
         key: "quarry",
         name: "Quarry",
-        description: "An arrow into an elite or a boss at full health leaves a Death Mark for 4 seconds.",
+        description: "An arrow into an elite or a boss at full health leaves a Death Mark for 8 seconds.",
         sigil: Sigil::Quarry,
         rules: &[Rule::On(
-            on(When::Landed, Does::Mark(4.0))
-                .by(By::Shot)
+            on(When::Landed, Does::Mark(crate::combat::DEATH_MARK_TIME))
+                .by(By::Arrow)
                 .given(If::Big)
                 .given(If::Whole),
         )],
@@ -376,7 +377,7 @@ const RANGER: &[PerkDef] = &[
     PerkDef {
         key: "through-and-through",
         name: "Through and Through",
-        description: "A Piercing Shot hits 25% harder for each enemy it has gone through.",
+        description: "A Piercing Shot hits 50% harder for each enemy it has gone through.",
         sigil: Sigil::ThroughAndThrough,
         rules: &[Rule::Twist(Twist::ThroughAndThrough)],
         ..pick(2)

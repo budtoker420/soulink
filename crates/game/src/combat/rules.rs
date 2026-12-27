@@ -372,6 +372,9 @@ pub struct Knack {
     /// What is landing now a rule loosed, and it sets off no other
     /// ([`Shot::unbidden`]).
     pub hushed: bool,
+    /// Seconds stood still since an arrow last went through everyone for
+    /// it ([`Twist::Stillness`]).
+    pub stood: f32,
     /// Bolts loosed, for the one in five that comes twice.
     pub casts: u32,
     /// Seconds Flow State has added to the Second Nature that is up.

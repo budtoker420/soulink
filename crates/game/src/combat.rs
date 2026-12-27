@@ -1591,7 +1591,8 @@ pub struct Shot {
     pub kind: ShotKind,
     pub side: Side,
     /// An enemy's shot, or a trap's, that has flown through the player's
-    /// dodge: it can no longer hit them.
+    /// dodge: it can no longer hit them. Or an arrow of the player's that
+    /// has flown on past one it killed ([`Twist::CarryThrough`]).
     pub passed: bool,
     pub pos: Vec2,
     /// Position before the last tick, for smooth rendering between ticks.
@@ -2333,6 +2334,11 @@ impl Fighter {
             0.0
         } else {
             (self.still + dt).min(STEADY_TIME)
+        };
+        self.knack.stood = if self.still > 0.0 {
+            self.knack.stood + dt
+        } else {
+            0.0
         };
     }
 
@@ -4921,8 +4927,9 @@ impl Combat {
                 }
             }
             Skill::Volley => {
-                let middle = (VOLLEY_ARROWS as f32 - 1.0) / 2.0;
-                for k in 0..VOLLEY_ARROWS {
+                let arrows = self.fighter.volley_arrows(events);
+                let middle = (arrows as f32 - 1.0) / 2.0;
+                for k in 0..arrows {
                     let turn = Vec2::from_angle((k as f32 - middle) * VOLLEY_SPREAD);
                     self.fire(grid, ShotKind::Arrow, from, turn.rotate(forward), events);
                 }
@@ -5077,10 +5084,11 @@ impl Combat {
             .any(|(centre, radius)| centre.distance(p) < radius + player::RADIUS)
     }
 
-    /// Whether `shot` is a piercing one that has struck someone still on
-    /// the floor: spent on a wall after that, it is no miss.
+    /// Whether `shot` of the player's has gone through someone, still on the
+    /// floor if it is a piercing one: spent on a wall after that, it is no
+    /// miss.
     fn pierced_any(&self, shot: &Shot) -> bool {
-        shot.pierce != 0 && self.enemies.iter().any(|e| e.pierced == shot.pierce)
+        shot.passed || shot.pierce != 0 && self.enemies.iter().any(|e| e.pierced == shot.pierce)
     }
 
     /// Looses a shot of `kind` from the player along `forward`.
@@ -5092,10 +5100,11 @@ impl Combat {
         forward: Vec2,
         events: &mut Vec<Event>,
     ) {
-        let shot = Shot {
+        let mut shot = Shot {
             practised: self.fighter.own,
             ..self.shot_along(grid, kind, player_pos, forward)
         };
+        self.fighter.still_arrow(&mut shot, events);
         self.shots.push(shot);
         self.shot_fired(kind, events);
     }
@@ -5280,7 +5289,7 @@ impl Combat {
                     .map(|(i, _)| i);
                 if let Some(i) = struck {
                     let blow = Blow {
-                        damage: shot.damage,
+                        damage: shot.damage * self.gone_through(shot, events),
                         dir: shot.dir,
                         knockback: shot.knockback,
                         impact: shot.impact,
@@ -5303,6 +5312,13 @@ impl Combat {
                         // Through it and on: this one will not be struck
                         // again, and the next in line may be.
                         self.enemies[i].pierced = shot.pierce;
+                        events.push(Event::ShotHit {
+                            kind: shot.kind,
+                            pos: shot.pos,
+                        });
+                        continue;
+                    }
+                    if self.carries_through(grid, shot, i, events) {
                         events.push(Event::ShotHit {
                             kind: shot.kind,
                             pos: shot.pos,
@@ -16074,6 +16090,9 @@ pub use rules::{Told, When};
 
 /// The Barbarian's own of those.
 mod barbarian;
+
+/// What the Ranger's passives change.
+mod ranger;
 
 /// The Monk's skills: Palm Strike and Iron Body.
 mod monk;
