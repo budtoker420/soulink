@@ -120,13 +120,21 @@ const VANISHED_LIGHT_RADIUS: f32 = 1.8;
 const APPEARED_FLASH_TIME: f32 = 0.26;
 const APPEARED_LIGHT: Vec3 = Vec3::new(4.4, 2.0, 0.5);
 const APPEARED_LIGHT_RADIUS: f32 = 4.5;
+/// Seconds a blast that a passive sets off is seen for, its light, how far
+/// that reaches against the blast itself, and its motes' own colour: pale,
+/// for it may be ice or stone or a blow, and only as much as says how far it
+/// went.
+const BLAST_FLASH_TIME: f32 = 0.35;
+const BLAST_LIGHT: Vec3 = Vec3::new(2.2, 2.1, 2.0);
+const BLAST_LIGHT_REACH: f32 = 1.8;
+const BLAST_GLOW: Vec3 = Vec3::new(3.0, 1.8, 1.0);
 /// How far from its middle a burst's rings set off, and how high: one at
 /// the belly that stays up, and one that falls to the floor.
 const BURST_RING_START: f32 = 0.25;
 const BURST_RING_HIGH: f32 = 0.55;
 
 /// What went off where a burst of light is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum FlashKind {
     /// A bolt landing.
     Bolt,
@@ -163,6 +171,9 @@ pub enum FlashKind {
     Vanished,
     /// Where it comes out: the same orange, far brighter.
     Appeared,
+    /// A blast that a passive of the player's sets off, which reaches this
+    /// many tiles: pale, with one ring along the floor out to there.
+    Blast(f32),
 }
 
 impl FlashKind {
@@ -181,6 +192,7 @@ impl FlashKind {
             FlashKind::Venom => VENOM_FLASH_TIME,
             FlashKind::Vanished => VANISHED_FLASH_TIME,
             FlashKind::Appeared => APPEARED_FLASH_TIME,
+            FlashKind::Blast(_) => BLAST_FLASH_TIME,
         }
     }
 
@@ -199,6 +211,7 @@ impl FlashKind {
             FlashKind::Venom => (VENOM_LIGHT, VENOM_LIGHT_RADIUS),
             FlashKind::Vanished => (VANISHED_LIGHT, VANISHED_LIGHT_RADIUS),
             FlashKind::Appeared => (APPEARED_LIGHT, APPEARED_LIGHT_RADIUS),
+            FlashKind::Blast(radius) => (BLAST_LIGHT, BLAST_LIGHT_REACH * radius),
         }
     }
 
@@ -211,6 +224,7 @@ impl FlashKind {
             FlashKind::Slam(kind) => kind.slam().map(|s| s.radius),
             FlashKind::Unbound => Some(UNBIND_RADIUS),
             FlashKind::Slammed => Some(SLAMMED_REACH),
+            FlashKind::Blast(radius) => Some(radius),
             FlashKind::Bolt
             | FlashKind::Blink
             | FlashKind::Muzzle
@@ -294,6 +308,11 @@ fn draw_flash(scene: &mut Scene, models: &ModelSet, flash: &Flash) {
             BURST_RING_START,
             SLAMMED_GLOW,
             &[(NOVA_RING_LOW, NOVA_RING_HIGH)],
+        ),
+        FlashKind::Blast(_) => (
+            BURST_RING_START,
+            BLAST_GLOW,
+            &[(BURST_RING_HIGH, NOVA_RING_LOW)],
         ),
         FlashKind::Slam(_) => (
             BURST_RING_START,
@@ -1472,6 +1491,24 @@ mod tests {
         assert!(light.color.z > light.color.x && light.radius > UNBIND_RADIUS);
         let gone = drawn(kind.life());
         assert_eq!((gone.light_count(), gone.len()), (0, 0));
+    }
+
+    #[test]
+    fn a_passive_s_blast_is_ringed_as_far_as_it_reaches() {
+        let pos = Vec2::new(4.5, 6.5);
+        for radius in [0.8, 1.5, 2.5] {
+            let kind = FlashKind::Blast(radius);
+            let age = kind.life() * 0.99;
+            let mut scene = Scene::new();
+            draw_flash(&mut scene, &no_models(), &Flash { kind, pos, age });
+            assert_eq!(scene.len(), NOVA_MOTES);
+            for i in scene.instances() {
+                let p = i.transform.transform_point3(Vec3::ZERO);
+                let far = Vec2::new(p.x, p.z).distance(pos);
+                assert!((far - radius).abs() < 0.02, "{far} of {radius}");
+            }
+            assert!(scene.lights()[0].radius > radius);
+        }
     }
 
     #[test]

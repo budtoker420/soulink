@@ -454,7 +454,31 @@ impl Sigil {
             cells: rows.flat_map(|row| row.bytes().map(ink)).collect(),
         }
     }
+
+    /// The light its passive shows itself in as it works: the most vivid
+    /// colour there is much of in the picture, so that the motes over a
+    /// fight and the sigil lit below it are known for one another. As bright
+    /// as an enchant's.
+    pub(crate) fn light(self) -> u32 {
+        let letters = || self.art().iter().flat_map(|row| row.bytes());
+        let vivid = |letter: u8| {
+            let [low, high] = ink(letter).map_or([0, 0], |c| {
+                [
+                    c.into_iter().min().unwrap_or(0),
+                    c.into_iter().max().unwrap_or(0),
+                ]
+            });
+            u32::from(high - low).pow(2) * letters().filter(|&l| l == letter).count() as u32
+        };
+        let best = letters().max_by_key(|&l| vivid(l)).and_then(ink);
+        let c = best.unwrap_or([u8::MAX; 3]).map(u32::from);
+        let most = c.into_iter().max().unwrap_or(0).max(1);
+        c.into_iter().fold(0, |all, v| all << 8 | v * LIT / most)
+    }
 }
+
+/// The strongest part of the colour in [`Sigil::light`].
+const LIT: u32 = 216;
 
 /// Draws `sigil` with its top-left at (`x`, `y`), `u` screen pixels to
 /// each of its own.
@@ -3208,6 +3232,22 @@ mod tests {
                 assert_ne!(a.art(), b.art(), "{a:?} and {b:?}");
             }
         }
+    }
+
+    #[test]
+    fn a_passive_works_in_a_colour_of_its_picture() {
+        for sigil in Sigil::ALL {
+            let c = [16, 8, 0].map(|by| (sigil.light() >> by & 0xff) as i32);
+            assert_eq!(c.into_iter().max(), Some(LIT as i32), "{sigil:?}");
+        }
+        // Blood is red, frost blue and poison green.
+        let of = |sigil: Sigil| [16, 8, 0].map(|by| sigil.light() >> by & 0xff);
+        let [r, g, b] = of(Sigil::BloodPrice);
+        assert!(r > 2 * g && r > 2 * b);
+        let [r, g, b] = of(Sigil::DeepFreeze);
+        assert!(b > g && g > r);
+        let [r, g, b] = of(Sigil::TwistTheKnife);
+        assert!(g > r && g > b);
     }
 
     #[test]

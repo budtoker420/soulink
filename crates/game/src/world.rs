@@ -1055,6 +1055,9 @@ impl World {
                 Event::Slammed { pos, .. } => self
                     .flashes
                     .push(actors::Flash::new(actors::FlashKind::Slammed, *pos)),
+                Event::Blast { pos, radius } => self
+                    .flashes
+                    .push(actors::Flash::new(actors::FlashKind::Blast(*radius), *pos)),
                 Event::PoisonSpent { pos, .. } => self
                     .flashes
                     .push(actors::Flash::new(actors::FlashKind::Venom, *pos)),
@@ -4457,10 +4460,14 @@ mod tests {
                 pos: there,
                 share: 1.0,
             },
+            Event::Blast {
+                pos: there,
+                radius: 1.5,
+            },
         ];
         run_ticks(&mut world, &[], 1);
-        use actors::FlashKind::{Mark, Slammed, Unbound, Venom};
-        assert_eq!(kinds(&world), [Unbound, Mark, Slammed, Venom]);
+        use actors::FlashKind::{Blast, Mark, Slammed, Unbound, Venom};
+        assert_eq!(kinds(&world), [Unbound, Mark, Slammed, Venom, Blast(1.5)]);
         assert!(world.flashes.iter().all(|f| f.pos == there));
         run_ticks(&mut world, &[], ticks_for(Unbound.life()) + 30);
         assert!(world.flashes.is_empty());

@@ -4,7 +4,7 @@
 
 use engine::glam::{Vec2, Vec3};
 
-use super::{Effect, FAR, Particles};
+use super::{Effect, FAR, Particles, colour};
 use crate::{
     actors::{SHOT_HEIGHT, linear},
     combat::{Combat, EnemyKind, Event, Feat, ShotKind},
@@ -340,6 +340,26 @@ impl Particles {
                 Event::PoisonBit { kind, pos } => {
                     let at = over(pos, chest_height(kind));
                     self.burst(Effect::Poison, at, Vec3::Y, 0.6);
+                }
+                // A drop or two wherever it stands: what it sheds to a blow.
+                Event::Bled { kind, pos } => {
+                    let at = over(pos, chest_height(kind));
+                    self.burst(kind.def().sheds, at, Vec3::Y, 0.25);
+                }
+                // A passive at its work on someone: a few motes in the
+                // colour of its own sigil, which lights by the skill wells.
+                Event::Perk {
+                    sigil,
+                    pos: Some(pos),
+                } if !events[..i].contains(event) => {
+                    let at = over(pos - me.toward(pos) * BULK, SHOT_HEIGHT);
+                    let tint = colour(sigil.light());
+                    self.burst_in(Effect::Charm, at, Vec3::Y, 0.75, tint);
+                }
+                // The floor under a passive's blast. (The reach of it is the
+                // flash's to show.)
+                Event::Blast { pos, radius } => {
+                    self.round(Effect::Dust, pos, 0.5 * radius, 0.05, 0.5);
                 }
                 Event::SmokeBurst { pos } => {
                     self.round(Effect::Gunsmoke, pos, 0.7, 0.25, 1.5);

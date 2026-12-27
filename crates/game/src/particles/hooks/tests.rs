@@ -8,6 +8,7 @@ use crate::{
     items::Class,
     player::Player,
     run::Run,
+    sigils::Sigil,
 };
 
 const DT: f32 = 1.0 / 60.0;
@@ -337,6 +338,35 @@ fn poison_shows_as_it_takes_hold_and_works_and_a_bomb_smokes_all_round() {
     assert!(flecks(&bit, Effect::Poison) > 0.0);
     let smoke = seen(&[Event::SmokeBurst { pos }]);
     assert!(flecks(&smoke, Effect::Gunsmoke) > 40.0);
+}
+
+#[test]
+fn a_passive_works_in_its_sigil_s_colour_and_the_bleeding_drip() {
+    let (pos, kind) = (Vec2::new(3.5, 2.5), EnemyKind::Ghoul);
+    let perk = |sigil, pos| Event::Perk { sigil, pos };
+    let (a, b) = (Sigil::Shatter, Sigil::BarbedArrows);
+    // Once a tick for each of them there, however often it is told of, and
+    // not at all for what it did to the player alone.
+    let p = seen(&[
+        perk(a, Some(pos)),
+        perk(a, Some(pos)),
+        perk(b, Some(pos)),
+        perk(b, None),
+    ]);
+    let tints: Vec<_> = p.asked.iter().map(|ask| ask.tint).collect();
+    assert_eq!(tints, [colour(a.light()), colour(b.light())]);
+    assert!((4.0..=8.0).contains(&flecks(&p, Effect::Charm)));
+    // Far less than a blow draws.
+    let drops = flecks(&seen(&[Event::Bled { kind, pos }]), kind.def().sheds);
+    assert!((1.0..=3.0).contains(&drops), "{drops}");
+    // A blast raises the dust inside of its reach.
+    let radius = 1.5;
+    let blast = seen(&[Event::Blast { pos, radius }]);
+    assert!(!blast.asked.is_empty());
+    for ask in &blast.asked {
+        let off = Vec2::new(ask.pos.x, ask.pos.z).distance(pos);
+        assert!(off < radius && ask.pos.y < 0.1);
+    }
 }
 
 #[test]
