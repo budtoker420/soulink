@@ -459,33 +459,33 @@ pub enum SoundId {
     KillBlow,
     /// A heavy swing held to its full charge: a small tight glint of steel.
     HeavyReady,
-    /// A skeleton hurt by a blow that does not stagger it.
+    /// A skeleton crying out at a blow.
     HurtSkeleton,
-    /// A ghoul hurt by a blow that does not stagger it.
+    /// A ghoul crying out at a blow.
     HurtGhoul,
-    /// A brute hurt by a blow that does not stagger it.
+    /// A brute crying out at a blow.
     HurtBrute,
-    /// A lord hurt by a blow that does not stagger it.
+    /// A lord crying out at a blow.
     HurtLord,
-    /// A bloat hurt by a blow that does not stagger it.
+    /// A bloat crying out at a blow.
     HurtBloat,
-    /// A rat hurt by a blow that does not stagger it.
+    /// A rat crying out at a blow.
     HurtRat,
-    /// A Tomb Guardian hurt by a blow that does not stagger it.
+    /// A Tomb Guardian crying out at a blow.
     HurtGuardian,
-    /// A Bone Abbot hurt by a blow that does not stagger it.
+    /// A Bone Abbot crying out at a blow.
     HurtAbbot,
-    /// A Broodmother hurt by a blow that does not stagger it.
+    /// A Broodmother crying out at a blow.
     HurtBroodmother,
-    /// A Cave Troll hurt by a blow that does not stagger it.
+    /// A Cave Troll crying out at a blow.
     HurtTroll,
-    /// A wight hurt by a blow that does not stagger it.
+    /// A wight crying out at a blow.
     HurtWight,
-    /// A spider hurt by a blow that does not stagger it.
+    /// A spider crying out at a blow.
     HurtSpider,
-    /// An imp hurt by a blow that does not stagger it.
+    /// An imp crying out at a blow.
     HurtImp,
-    /// A gaoler hurt by a blow that does not stagger it.
+    /// A gaoler crying out at a blow.
     HurtGaoler,
     /// A skeleton's foot: dry bone on stone.
     StepBone,

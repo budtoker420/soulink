@@ -277,9 +277,9 @@ pub struct Voice {
     pub crash: Call,
     /// Springing aside from a shot: claws scrabbling on the stone.
     pub sidestep: Call,
-    /// Its cry as it is thrown off balance, a touch higher than at rest
-    /// (any higher and a voice turns into a chipmunk).
-    pub cry: Call,
+    /// Its cry of pain at a blow (see [`Cries`]); thrown off balance, it
+    /// gives the same one deeper and louder.
+    pub hurt: Call,
     /// What it mutters to itself while it has not noticed the player.
     pub idle: Call,
 }
@@ -762,6 +762,89 @@ const STAGGER_SPREAD: f32 = 0.06;
 /// Seconds a pack thrown off its feet by a war cry waits to reel: the
 /// bellow is heard first, and they answer it.
 const AFTER_CRY: f32 = 0.12;
+
+/// How a creature's cry of pain is played as it is thrown off balance.
+const REEL_RATE: f32 = 0.92;
+const REEL_GAIN: f32 = 1.25;
+/// Seconds a cry of pain waits after the blow that caused it: heard as two
+/// things, and still as one act.
+const CRY_AFTER: f32 = 0.04;
+/// Creatures heard crying out at one blow at most, and the seconds between
+/// one and the next, which is softer.
+const MAX_CRIES: usize = 2;
+const CRY_SPREAD: f32 = 0.07;
+/// Seconds before one that has cried out does so again: longer than the
+/// cry, and than the gap between the cuts of a quick weapon, so that a
+/// flurry draws a cry every few blows and not a yelp at each. A boss, which
+/// takes far more of them, is slower to it still.
+const CRY_REST: f32 = 0.65;
+const BOSS_CRY_REST: f32 = 1.2;
+/// Tiles within which one of the same kind struck again is taken for the
+/// one that has just cried out: an event says where, and not who.
+const CRY_REACH: f32 = 1.5;
+
+/// The creatures' cries of pain. A blow cannot say on its own whether its
+/// victim has only just cried out at the last one, so who has lately is
+/// kept here, beside [`cues_for`] and not in it.
+#[derive(Debug, Clone, Default)]
+pub struct Cries {
+    /// What cried out, where, and the seconds until it may again.
+    lately: Vec<(EnemyKind, Vec2, f32)>,
+}
+
+impl Cries {
+    /// The cries one tick's `events` draw, `dt` seconds after the last: one
+    /// for each creature struck that has not cried out lately, unless its
+    /// death or its reel speaks for it (see [`cues_for`]).
+    pub fn tick(&mut self, events: &[Event], dt: f32) -> Vec<Cue> {
+        for cried in &mut self.lately {
+            cried.2 -= dt;
+        }
+        self.lately.retain(|cried| cried.2 > 0.0);
+        let earlier = self.lately.len();
+        let mut first = CRY_AFTER;
+        for event in events {
+            match *event {
+                Event::EnemyStaggered { kind, pos } => self.lately.push((kind, pos, rest(kind))),
+                // What it strikes is struck once the point is there.
+                Event::Countered { .. } => first += COUNTER_LANDS,
+                _ => {}
+            }
+        }
+        let mut out: Vec<Cue> = Vec::new();
+        for event in events {
+            let Event::Struck { kind, pos } = *event else {
+                continue;
+            };
+            let slain = |e: &Event| matches!(*e, Event::EnemyDied { kind: k, pos: p, .. } if k == kind && p == pos);
+            // Of the same tick only the very same one counts: a blow
+            // through a pack hurts several, side by side.
+            let cried = self.lately.iter().enumerate().any(|(i, &(k, p, _))| {
+                k == kind && (p == pos || i < earlier && p.distance(pos) < CRY_REACH)
+            });
+            if out.len() == MAX_CRIES || cried || events.iter().any(slain) {
+                continue;
+            }
+            self.lately.push((kind, pos, rest(kind)));
+            let cue = kind.def().voice.hurt.cue().at(pos);
+            out.push(if out.is_empty() {
+                cue.delay(first)
+            } else {
+                cue.gain(0.6).delay(first + CRY_SPREAD)
+            });
+        }
+        out
+    }
+}
+
+/// Seconds before one of `kind` that has cried out does so again.
+fn rest(kind: EnemyKind) -> f32 {
+    if kind.is_boss_tier() {
+        BOSS_CRY_REST
+    } else {
+        CRY_REST
+    }
+}
 
 /// Seconds between the raised bursting at once, the later ones softer: they
 /// go off one after another, each from where it stood.
@@ -1339,8 +1422,8 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
                 ShotKind::Dart => Cue::new(SoundId::DartRelease).at(pos),
             }),
             // Thrown off balance: a heavy jolt, and the thing itself
-            // crying out in its own voice, a touch higher than at rest (any
-            // higher and a voice turns into a chipmunk). A pack thrown off
+            // crying out in its own voice, deeper and louder than at a blow
+            // that only hurts it. A pack thrown off
             // its feet at once (a war cry, which they answer once its
             // bellow is heard) is a few of them, one after another, the
             // later ones softer.
@@ -1363,10 +1446,11 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
                     out.push(
                         kind.def()
                             .voice
-                            .cry
+                            .hurt
+                            .rate(REEL_RATE)
                             .cue()
                             .at(pos)
-                            .gain(0.7 * soft)
+                            .gain(REEL_GAIN * soft)
                             .delay(at + 0.04),
                     );
                 }
@@ -1862,6 +1946,8 @@ pub struct Sfx {
     to_next_step: f32,
     /// The volume is all the way down: nothing is played at all.
     muted: bool,
+    /// Who has cried out in pain lately.
+    cries: Cries,
     /// The dungeon's own noise, from one tick to the next.
     ambience: ambience::Ambience,
 }
@@ -1969,7 +2055,8 @@ impl Sfx {
         if !self.ready() {
             return;
         }
-        for cue in cues_for(events, hand) {
+        let cries = self.cries.tick(events, dt);
+        for cue in cues_for(events, hand).into_iter().chain(cries) {
             let blocked = cue.at.is_some_and(&occluded);
             self.play(cue, listener, blocked);
         }
@@ -4027,6 +4114,64 @@ mod tests {
             ids(&cues_for(&[broken(PropKind::Urn)], Hand::Light)),
             [SoundId::ClaySmash]
         );
+    }
+
+    #[test]
+    fn a_creature_cries_out_after_the_blow_and_not_at_every_one() {
+        let dt = 1.0 / 60.0;
+        let kind = EnemyKind::Ghoul;
+        let at = |x: f32| Vec2::new(x, 2.0);
+        let struck = |x: f32| Event::Struck { kind, pos: at(x) };
+        let mut cries = Cries::default();
+        // One cry, its own, just behind the blow.
+        let first = cries.tick(&[struck(1.0)], dt);
+        assert_eq!(ids(&first), [SoundId::HurtGhoul]);
+        assert!((0.03..=0.05).contains(&first[0].delay));
+        assert_eq!(first[0].at, Some(at(1.0)));
+        // A knife at it five times a second, pushing it back as it goes,
+        // draws one every few cuts, for as long as that goes on.
+        let mut heard = 0;
+        for i in 1..=300 {
+            let blow = [struck(1.0 + 0.001 * i as f32)];
+            let events = if i % 12 == 0 { &blow[..] } else { &[] };
+            heard += cries.tick(events, dt).len();
+        }
+        assert!((5..=8).contains(&heard), "{heard} cries at 25 cuts");
+        // One across the room is another, and cries for itself.
+        assert_eq!(cries.tick(&[struck(1.3)], 5.0).len(), 1);
+        assert_eq!(cries.tick(&[struck(9.0)], dt).len(), 1);
+        // A blow through a pack: two of them, the second softer and after.
+        let pack: Vec<Event> = (0..5).map(|i| struck(1.0 + 0.4 * i as f32)).collect();
+        let two = cries.tick(&pack, 5.0);
+        assert_eq!(two.len(), MAX_CRIES);
+        assert!(two[1].gain < two[0].gain && two[1].delay > two[0].delay);
+        // Slain, its death speaks for it, and thrown off balance its reel
+        // does, that tick and just after; the one beside it is still heard.
+        let died = Event::EnemyDied {
+            kind,
+            elite: false,
+            pos: at(1.0),
+            loot_seed: 0,
+        };
+        let reeled = Event::EnemyStaggered { kind, pos: at(1.0) };
+        assert!(cries.tick(&[struck(1.0), died], 5.0).is_empty());
+        assert!(cries.tick(&[reeled, struck(1.0)], 5.0).is_empty());
+        assert!(cries.tick(&[struck(1.0)], dt).is_empty());
+        let beside = cries.tick(&[struck(1.0), died, struck(1.4)], 5.0);
+        assert_eq!(beside.len(), 1);
+        assert_eq!(beside[0].at, Some(at(1.4)));
+        // Each kind has a cry of its own, and reels with the same, deeper
+        // and louder than it takes a blow.
+        let mut all: Vec<SoundId> = Vec::new();
+        for kind in EnemyKind::ALL {
+            let pos = at(0.0);
+            let cry = Cries::default().tick(&[Event::Struck { kind, pos }], dt)[0];
+            let reel = cues_for(&[Event::EnemyStaggered { kind, pos }], Hand::Light)[1];
+            assert_eq!(cry.id, reel.id, "{kind:?}");
+            assert!(reel.rate < cry.rate && reel.gain > cry.gain, "{kind:?}");
+            assert!(!all.contains(&cry.id), "{kind:?}");
+            all.push(cry.id);
+        }
     }
 
     #[test]

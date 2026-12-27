@@ -209,7 +209,7 @@ const SKELETON: EnemyDef = EnemyDef {
         blade: None,
         crash: Call::new(SoundId::Crash).rate(1.15).gain(0.6),
         sidestep: Call::new(SoundId::Scrabble).rate(1.1),
-        cry: Call::new(SoundId::NoticeSkeleton).rate(1.08),
+        hurt: Call::new(SoundId::HurtSkeleton),
         idle: Call::new(SoundId::IdleSkeleton),
     },
 };
@@ -266,7 +266,7 @@ const RAT: EnemyDef = EnemyDef {
         blade: None,
         crash: Call::new(SoundId::Crash).rate(1.2).gain(0.3),
         sidestep: Call::new(SoundId::Scrabble).rate(1.2).gain(0.6),
-        cry: Call::new(SoundId::NoticeRat).rate(1.08),
+        hurt: Call::new(SoundId::HurtRat),
         idle: Call::new(SoundId::IdleRat),
     },
 };
@@ -331,7 +331,7 @@ const GHOUL: EnemyDef = EnemyDef {
         blade: None,
         crash: Call::new(SoundId::Crash).rate(1.18).gain(0.6),
         sidestep: Call::new(SoundId::Scrabble),
-        cry: Call::new(SoundId::NoticeGhoul).rate(1.1),
+        hurt: Call::new(SoundId::HurtGhoul),
         idle: Call::new(SoundId::IdleGhoul),
     },
 };
@@ -396,7 +396,7 @@ const BLOAT: EnemyDef = EnemyDef {
         blade: None,
         crash: Call::new(SoundId::Crash).rate(1.05).gain(0.8),
         sidestep: Call::new(SoundId::Scrabble).rate(0.9),
-        cry: Call::new(SoundId::NoticeBloat).rate(1.08),
+        hurt: Call::new(SoundId::HurtBloat),
         idle: Call::new(SoundId::IdleBloat),
     },
 };
@@ -461,7 +461,7 @@ const BRUTE: EnemyDef = EnemyDef {
         blade: None,
         crash: Call::new(SoundId::Crash),
         sidestep: Call::new(SoundId::Scrabble).rate(0.85).gain(1.2),
-        cry: Call::new(SoundId::NoticeBrute).rate(1.06),
+        hurt: Call::new(SoundId::HurtBrute),
         idle: Call::new(SoundId::IdleBrute),
     },
 };
@@ -533,7 +533,7 @@ const LORD: EnemyDef = EnemyDef {
         blade: Some(Call::new(SoundId::SwingHeavy).rate(0.88)),
         crash: Call::new(SoundId::Crash).rate(0.95).gain(0.85),
         sidestep: Call::new(SoundId::Scrabble).rate(0.85).gain(1.2),
-        cry: Call::new(SoundId::NoticeBrute).rate(0.92),
+        hurt: Call::new(SoundId::HurtLord),
         idle: Call::new(SoundId::IdleBrute).rate(0.9),
     },
 };
@@ -597,7 +597,7 @@ const TOMB_GUARDIAN: EnemyDef = EnemyDef {
         blade: None,
         crash: Call::new(SoundId::Crash).rate(0.95),
         sidestep: Call::new(SoundId::Scrabble).rate(0.85).gain(1.2),
-        cry: Call::new(SoundId::NoticeGuardian).rate(1.08),
+        hurt: Call::new(SoundId::HurtGuardian),
         // Its weight easing, as the rest of the place does (which is far
         // off, and so set quieter).
         idle: Call::new(SoundId::Settle).rate(1.1).gain(2.0),
@@ -674,8 +674,7 @@ const BONE_ABBOT: EnemyDef = EnemyDef {
         blade: None,
         crash: Call::new(SoundId::Crash).gain(0.8),
         sidestep: Call::new(SoundId::Scrabble).gain(1.1),
-        // Its two long notes, set down to a reel's size.
-        cry: Call::new(SoundId::NoticeAbbot).rate(1.08).gain(0.65),
+        hurt: Call::new(SoundId::HurtAbbot),
         idle: Call::new(SoundId::IdleAbbot),
     },
 };
@@ -748,7 +747,7 @@ const BROODMOTHER: EnemyDef = EnemyDef {
         blade: None,
         crash: Call::new(SoundId::Crash).rate(1.05),
         sidestep: Call::new(SoundId::Scrabble).rate(0.85).gain(1.2),
-        cry: Call::new(SoundId::NoticeBroodmother).rate(1.08),
+        hurt: Call::new(SoundId::HurtBroodmother),
         idle: Call::new(SoundId::IdleGhoul).rate(0.9),
     },
 };
@@ -822,7 +821,7 @@ const CAVE_TROLL: EnemyDef = EnemyDef {
         blade: None,
         crash: Call::new(SoundId::Crash).rate(0.9),
         sidestep: Call::new(SoundId::Scrabble).rate(0.85).gain(1.2),
-        cry: Call::new(SoundId::NoticeTroll).rate(1.08).gain(0.65),
+        hurt: Call::new(SoundId::HurtTroll),
         idle: Call::new(SoundId::IdleBloat).rate(0.9),
     },
 };
@@ -886,7 +885,7 @@ const WIGHT: EnemyDef = EnemyDef {
         blade: None,
         crash: Call::new(SoundId::Crash).rate(1.05).gain(0.8),
         sidestep: Call::new(SoundId::Scrabble).rate(0.9),
-        cry: Call::new(SoundId::NoticeWight).rate(1.08),
+        hurt: Call::new(SoundId::HurtWight),
         idle: Call::new(SoundId::IdleWight),
     },
 };
@@ -948,7 +947,7 @@ const SPIDER: EnemyDef = EnemyDef {
         blade: None,
         crash: Call::new(SoundId::Crash).rate(1.2).gain(0.3),
         sidestep: Call::new(SoundId::DartSpider).rate(1.12).gain(0.85),
-        cry: Call::new(SoundId::NoticeSpider).rate(1.08),
+        hurt: Call::new(SoundId::HurtSpider),
         idle: Call::new(SoundId::IdleSpider),
     },
 };
@@ -1032,7 +1031,7 @@ const IMP: EnemyDef = EnemyDef {
         blade: None,
         crash: Call::new(SoundId::Crash).rate(1.2).gain(0.4),
         sidestep: Call::new(SoundId::Scrabble).rate(1.15).gain(0.7),
-        cry: Call::new(SoundId::NoticeImp).rate(1.08),
+        hurt: Call::new(SoundId::HurtImp),
         idle: Call::new(SoundId::IdleImp),
     },
 };
@@ -1100,7 +1099,7 @@ const GAOLER: EnemyDef = EnemyDef {
         blade: None,
         crash: Call::new(SoundId::Crash).rate(1.0).gain(0.8),
         sidestep: Call::new(SoundId::Scrabble).rate(0.9),
-        cry: Call::new(SoundId::NoticeGaoler).rate(1.08),
+        hurt: Call::new(SoundId::HurtGaoler),
         idle: Call::new(SoundId::IdleGaoler),
     },
 };
@@ -1509,7 +1508,7 @@ mod tests {
                 .count();
             assert_eq!(bodies, 1, "{kind:?} shares its body");
             let v = def.voice;
-            let calls = [v.tell, v.swing, v.rush, v.crash, v.sidestep, v.cry, v.idle];
+            let calls = [v.tell, v.swing, v.rush, v.crash, v.sidestep, v.hurt, v.idle];
             let burst = def.burst.map(|burst| burst.sound);
             let feats: Vec<Call> = [
                 def.slam.map(|s| s.tell),
